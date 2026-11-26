@@ -167,6 +167,7 @@
         <p data-scene="hub" id="subtitle" data-zone-line>The Island of Caves</p>
         <p data-scene="dsb" data-zone-line hidden>DSB LAND</p>
         <p data-scene="poker" data-zone-line hidden>EMBER DEN</p>
+        <p data-scene="chess" data-zone-line hidden>THE GAMBIT CAVE</p>
         <p data-scene="lab" data-zone-line hidden>EntropyLab cave</p>
         <p data-scene="studio" hidden>Studio</p>
         <p data-scene="factory" data-zone-line hidden>Lightning Factory</p>
@@ -220,6 +221,11 @@
         <button type="button" data-preset="forge">Forge</button>
         <button type="button" data-preset="treasury">Treasury</button>
         <button type="button" data-action="factory-mute">Sound</button>
+        <button type="button" class="leave" data-action="leave">Leave<span> cave</span></button>
+      </nav>
+      <nav class="presets" aria-label="The Gambit Cave" data-scene="chess" hidden>
+        <button type="button" data-preset="entrance">Cave</button>
+        <button type="button" data-preset="board">Board</button>
         <button type="button" class="leave" data-action="leave">Leave<span> cave</span></button>
       </nav>
       <nav class="presets" aria-label="Lightning Jet Hangar" data-scene="hangar" hidden>
@@ -384,6 +390,7 @@
         <button type="button" data-preset="core">Core</button>
         <button type="button" data-preset="dsb">DSB</button>
         <button type="button" data-preset="poker">Poker</button>
+        <button type="button" data-preset="chess">Chess</button>
         <button type="button" data-preset="sky">Sky</button>
         <button type="button" data-action="bifrost-mute">Sound</button>
         <button type="button" class="leave" data-action="leave">Leave<span> chamber</span></button>
@@ -2263,6 +2270,76 @@
         <div><button type="button" class="poker-primary" data-htlc="pay">Pay 1 pretend sat</button></div>
       </dialog>
     </div>
+    <div class="race chess" id="chess" data-scene="chess" hidden>
+      <aside class="chess-panel fold-panel fold-right" id="chess-panel" aria-label="The Gambit Cave">
+        <div class="panel-head"><h3>The Gambit Cave</h3><button class="panel-fold" type="button" data-fold="chess-panel" aria-label="Fold the chess panel">−</button></div>
+        <p class="chess-status" data-chess="status" role="status">Walk to a station, or choose a side.</p>
+        <div class="chess-start" data-chess="start">
+          <p class="section-head">Play the CPU</p>
+          <div class="actions">
+            <button type="button" data-chess-action="start" data-chess-side="w">Play white</button>
+            <button type="button" data-chess-action="start" data-chess-side="b">Play black</button>
+          </div>
+        </div>
+        <div class="chess-game" data-chess="game" hidden>
+          <p class="section-head">Clocks</p>
+          <div class="chess-clocks">
+            <p class="chess-clock" data-chess="clock-w"><small>Bone</small><b data-chess="time-w">10:00</b></p>
+            <p class="chess-clock" data-chess="clock-b"><small>Charcoal</small><b data-chess="time-b">10:00</b></p>
+          </div>
+          <p class="section-head">Taken</p>
+          <p class="chess-taken"><small>Bone took</small><span data-chess="taken-w">nothing yet</span></p>
+          <p class="chess-taken"><small>Charcoal took</small><span data-chess="taken-b">nothing yet</span></p>
+          <p class="section-head">Moves</p>
+          <ol class="chess-moves" data-chess="moves" aria-label="Moves played. Choose one to see the board after it"></ol>
+          <div class="chess-steps">
+            <button type="button" data-chess-action="step" data-chess-ply="-1" aria-label="One move back">‹</button>
+            <button type="button" data-chess-action="step" data-chess-ply="1" aria-label="One move on">›</button>
+            <button type="button" data-chess-action="live" data-chess="live" hidden>Now</button>
+          </div>
+          <div class="actions" data-chess="controls">
+            <button type="button" data-chess-action="pause" data-chess="pause">Pause</button>
+            <button type="button" data-chess-action="ask-resign">Resign</button>
+          </div>
+          <div class="chess-confirm" data-chess="confirm" hidden>
+            <p class="chess-status">Resign this game? The CPU wins.</p>
+            <div class="actions">
+              <button type="button" data-chess-action="resign">Resign</button>
+              <button type="button" data-chess-action="keep">Keep playing</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+      <button class="panel-edge panel-edge-right" type="button" data-fold="chess-panel">Chess</button>
+      <section class="race-results" id="chess-results" hidden aria-label="Game over">
+        <h2><span data-sign data-chess="result-title">Checkmate</span></h2>
+        <p class="help" data-chess="result-line"></p>
+        <div class="actions">
+          <button type="button" data-chess-action="again">Play again</button>
+          <button type="button" data-chess-action="close">Walk the board</button>
+          <button type="button" data-action="leave">Back to ₿IFRÖST</button>
+        </div>
+      </section>
+      <section class="race-results game-intro" data-intro="chess" hidden aria-label="Welcome to The Gambit Cave">
+        <p class="game-intro-kicker">Caveman chess</p>
+        <h2 class="game-intro-title"><span data-sign>The Gambit Cave</span></h2>
+        <svg class="game-intro-coin" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true">
+          <path fill="#d8c7a2" d="M3 0h3v1H3zM2 1h5v2H2zM3 3h3v3H3zM2 6h5v1H2zM1 7h7v2H1z" />
+          <path fill="#5e4a3a" d="M4 1h1v1H4zM3 4h1v1H3zM2 8h5v1H2z" />
+        </svg>
+        <p class="game-intro-goal">Walk the board, give the orders, mate the CPU.</p>
+        <ul class="game-rules">
+          <li><b>Life-size pieces</b><small>Monkeys, jaguars, gorillas and cavemen walk their own moves.</small></li>
+          <li><b>Pick a station</b><small>Bone moves first. Stand at a station or choose a side in the panel.</small></li>
+          <li><b>Give an order</b><small data-coarse="Tap one of your pieces, then a glowing square.">Click one of your pieces, then a glowing square. Or Space where your Ooga faces.</small></li>
+          <li><b>Look down</b><small>The Board view looks straight down on the game.</small></li>
+          <li><b>Ten minutes each</b><small>A clock runs only on your turn, and only while you are here.</small></li>
+          <li><b>Come back to it</b><small>Leave mid-game and it waits for you.</small></li>
+        </ul>
+        <button type="button" class="game-intro-go" data-action="intro-go">Enter The Gambit Cave</button>
+        <button type="button" data-action="leave">Exit Game</button>
+      </section>
+    </div>
     <!-- The donation dialog (#donation-popup) is built here by donation-popup.js, shared with Ooga Chat. -->
     <div id="factory-donation-fields" hidden></div>
     <!-- Continues Holo-Elfstone's native controls dialog from PR #57. -->
@@ -3432,6 +3509,13 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/keep-halls-layout.js" data-defer="keep-scene"></script>
   <script src="js/keep-halls-models.js" data-defer="keep-scene"></script>
   <script src="js/scene-keep-halls.js" data-defer="keep-scene"></script>
+  <script src="js/chess-sim.js" data-defer="chess"></script>
+  <script src="js/chess-cpu.js" data-defer="chess"></script>
+  <script src="js/chess-models.js" data-defer="chess"></script>
+  <script src="js/chess-pieces.js" data-defer="chess"></script>
+  <script src="js/chess-audio.js" data-defer="chess"></script>
+  <script src="js/chess-hud.js" data-defer="chess"></script>
+  <script src="js/scene-chess.js"></script>
   <!-- HALLOWEEN: only the herald is present at entry; the hunt loads when a player starts or joins. -->
   <script src="js/ghost-herald-data.js" data-defer="arcade-scene"></script>
   <script src="js/ghost-entry.js" data-defer="arcade-scene"></script>

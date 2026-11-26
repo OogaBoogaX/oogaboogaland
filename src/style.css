@@ -11440,6 +11440,9 @@ body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: de
 .race:has(> [data-intro]:not([hidden])) .garage,
 .race:has(> [data-intro]:not([hidden])) .panel-edge,
 #poker:has(> [data-intro]:not([hidden])) .poker-return,
+.chess:has(> [data-intro]:not([hidden])) .chess-panel,
+.chess:has(> [data-intro]:not([hidden])) .panel-edge,
+.chess:has(> #chess-results:not([hidden])) .chess-panel,
 #poker:has(> [data-intro]:not([hidden])) .poker-focus {
   visibility: hidden;
 }
@@ -11571,6 +11574,17 @@ body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: de
   line-height: 1.3;
 }
 
+/* The Gambit Cave's rule tiles contain text only, with no leading icon column. */
+[data-intro="chess"] .game-rules li {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 3px;
+  align-content: start;
+}
+
+[data-intro="chess"] .game-rules b {
+  white-space: normal;
+}
+
 .game-intro .actions {
   justify-content: center;
 }
@@ -11624,6 +11638,13 @@ body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: de
 @media (max-width: 520px) {
   .game-rules {
     grid-template-columns: 1fr;
+  }
+
+  /* In one column the Gambit Cave's headings sit beside their lines, so the card clears the touch controls. */
+  [data-intro="chess"] .game-rules li {
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 8px;
+    align-items: baseline;
   }
 
   .game-intro .game-intro-title {
@@ -18150,3 +18171,148 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
 @media (pointer: coarse) {
   .keep-side .keep-ship { flex-direction: column; }
 }
+/* The Gambit Cave's panel: whose move it is, the two clocks, what each side has taken. */
+.chess-panel {
+  position: absolute;
+  right: calc(14px + var(--safe-right));
+  top: calc(96px + var(--safe-top));
+  width: min(260px, calc(100vw - 28px));
+  padding: 12px 14px 14px;
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  background: var(--planks);
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35);
+  color: var(--paper);
+}
+
+.chess-panel .panel-head h3 {
+  padding-right: 32px;
+}
+
+.chess-status {
+  margin: 8px 0 10px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7);
+}
+
+.chess-panel .actions {
+  grid-template-columns: 1fr 1fr;
+}
+
+.chess-clocks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.chess-clock {
+  margin: 0;
+  padding: 6px 8px;
+  border: 2px solid var(--stone-dk);
+  border-radius: 7px 6px 8px 6px;
+  background: var(--tablet);
+  box-shadow: var(--tablet-shadow);
+}
+
+.chess-clock small,
+.chess-taken small {
+  display: block;
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.chess-clock b {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chess-clock.active {
+  border-color: var(--accent);
+}
+
+.chess-clock.low b {
+  color: var(--danger);
+}
+
+.chess-taken {
+  margin: 0 0 8px;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+/* The score sheet: a row a move pair, each move a button showing the board after it. */
+.chess-moves {
+  display: grid;
+  gap: 2px;
+  max-height: 132px;
+  margin: 0 0 6px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 2px solid var(--stone-dk);
+  border-radius: 7px 6px 8px 6px;
+  background: var(--tablet);
+  box-shadow: var(--tablet-shadow);
+  list-style: none;
+}
+
+.chess-moves:empty::before {
+  content: "No moves yet";
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.chess-moves li {
+  display: grid;
+  grid-template-columns: 26px 1fr 1fr;
+  align-items: center;
+  gap: 2px;
+}
+
+.chess-moves span {
+  color: var(--muted);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chess-moves button {
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--paper);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.chess-moves button:hover {
+  border-color: var(--stone-dk);
+}
+
+.chess-moves button.on {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.chess-steps {
+  display: grid;
+  grid-template-columns: 34px 34px 1fr;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.chess-steps button {
+  min-width: 0;
+  padding: 4px 0;
+}
+
+.chess-panel [data-chess-action="pause"].on {
+  border-color: var(--accent);
+}
+

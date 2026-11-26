@@ -18,7 +18,7 @@
     ["block", "Block Frenzy"], ["drop", "Ooga Drop"], ["mine", "Ooga Mine"], ["race", "Ooga Rally"], ["orbit", "Ooga Orbit"], ["raid", "Ooga Raid"],
     ["poker", "Poker table"], ["room", "Room hum"], ["temple", "Temple bells"], ["newblock", "New block chime"],
     ["lecture", "Lecture"], ["genesis", "Museum voice"], ["dsb", "DSB Land"],
-    ["workshop", "Workshop hum"], ["wallets", "Wallet alarms"], ["keep", "Valhodl"]
+    ["workshop", "Workshop hum"], ["wallets", "Wallet alarms"], ["keep", "Valhodl"], ["chess", "Gambit Cave"]
   ];
   const channelsById = new Map();
   for (const [id, label] of NAMES) channelsById.set(id, { id, label, level: 1, refs: 0, nodes: new Map(), listeners: new Set() });

@@ -52,6 +52,11 @@
     key: "keep", bands: [[0, 0.2, "#22331f", 0.4], [0.2, 0.27, "#1f5a6e", 0.7], [0.27, 0.6, "#4a3f37", 0.45], [0.6, 1, "#0d1230", 0.8]],
     dots: ["#ffbe5c", "#ffe9a8"], dotY: [0.33, 0.24]
   };
+  // The Gambit Cave's: a dark rock wall over its board of bone and charcoal, torches burning along it.
+  const CHESS_STAND = {
+    key: "chess", bands: [[0, 0.18, "#5e4a3a", 0.45], [0.18, 0.3, "#d8c7a2", 0.55], [0.3, 0.72, "#3a2c22", 0.35], [0.72, 1, "#1a120c", 0.5]],
+    dots: ["#ff9a3a", "#ffd27a"], dotY: [0.5, 0.18]
+  };
   // The windows, left to right as the tunnel looks in, at their bearings round the wall. Only an open world carries a
   // label, a `tint` (the colour its frame's rim and light glow in, the colour of that world) and a `stand`-in; a world
   // whose looks come from a file loaded after this one gives all of them through `look`. `instant` crosses without the fade, as that world's own way
@@ -63,7 +68,7 @@
     { id: "keep", kind: "travel", scene: "keep", via: ["keephalls"], name: "Valhodl", label: "VALHODL", tint: "#a56bff", stand: KEEP_STAND, lazy: true, art: "valhodl" },
     { id: "dsb", kind: "travel", scene: "dsb", name: "DSB Land", label: "DSB", tint: "#3f8cff", stand: DSB_STAND },
     { id: "poker", kind: "travel", scene: "poker", name: "The Ember Den", label: "EMBER DEN", instant: true, look: () => pokerLook() },
-    { id: "east", kind: "mirror" }
+    { id: "chess", kind: "travel", scene: "chess", name: "The Gambit Cave", label: "CHESS", tint: "#ff9a3a", instant: true, stand: CHESS_STAND }
   ];
   const SLOTS = [-1.95, -2.75, 2.75, 1.95];
   if (WINDOWS.length !== SLOTS.length) throw new Error("₿IFRÖST has a window without a slot");
