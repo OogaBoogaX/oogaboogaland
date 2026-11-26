@@ -943,7 +943,7 @@
     // its silhouette. A deep body held high on straight forelegs and sloping hind legs, the neck rising to a head
     // above the back, and a long tail hanging from the rump to the ground. The coat is its palette as a mosaic of
     // small facets: black over about two-fifths, tawny, brown and sand, pale peach underneath, on the jaw and paws.
-    jaguar: () => {
+    jaguar: (loft) => {
       const rand = mulberry32(6101), ink = hexToRgb("#0e0a07"), tawny = hexToRgb("#f0a860"), sand = hexToRgb("#d8c090"), brown = hexToRgb("#906030"), pale = hexToRgb("#f0c0a8"), nose = hexToRgb("#c07070");
       const coat = (spots, belly, paleSpots = 0.1) => (x, y, z, nx, ny) => {
         const r = rand();
@@ -984,7 +984,7 @@
     },
     // Reddish-brown fur in two close tones, a mauve face mask, peach muzzle, ears, hands and feet. Knuckle-walks on
     // arms longer than its legs, head low and forward; a short curled tail keeps it a monkey.
-    monkey: () => {
+    monkey: (loft) => {
       const rand = mulberry32(6103), fur = hexToRgb("#8e4a1a"), furDk = hexToRgb("#7a3e16"), mask = hexToRgb("#784848"), peach = hexToRgb("#f0c090"), ink = hexToRgb("#141010");
       const coat = () => rand() < 0.3 ? furDk : fur;
       const limbPaint = (hand) => (x, y) => y < hand ? peach : coat();
@@ -1010,7 +1010,7 @@
     // Black plumage, a sunny yellow bib, a red vent and lime face skin; the keel bill runs lime, orange and red in
     // bands. It perches upright like the reference parrot on blue-grey feet, with folded wings that open to fly
     // and a long tail.
-    toucan: () => {
+    toucan: (loft) => {
       const rand = mulberry32(6102), black = hexToRgb("#16161c"), sheen = hexToRgb("#262a3a"), bib = hexToRgb("#f2d640"), bibEdge = hexToRgb("#f7ecb0"), vent = hexToRgb("#c8322e");
       const lime = hexToRgb("#9ad04a"), orange = hexToRgb("#f0972a"), red = hexToRgb("#d83a2a"), blue = hexToRgb("#2c4c8a"), foot = hexToRgb("#5e7aa0"), ink = hexToRgb("#0c0c10");
       const plumage = () => rand() < 0.2 ? sheen : black;
@@ -1039,7 +1039,9 @@
     }
   };
   const RIGS = {};
-  const beastRig = (kind) => RIGS[kind] || (RIGS[kind] = RIG_BUILDERS[kind]());
+  const beastRig = (kind) => RIGS[kind] || (RIGS[kind] = RIG_BUILDERS[kind](loft));
+  // The same rig built through another loft of `loft`'s signature (the Gambit Cave's smooth one), uncached.
+  const beastRigWith = (kind, lofter) => RIG_BUILDERS[kind](lofter);
 
   // A flower patch: a rosette of leaves on the ground and seven stems, each topped with a five-petal flower.
   const PATCH_LEAVES = ["#3f7f2c", "#5b9a3a"].map(hexToRgb), STEM = hexToRgb(LEAF_LT);
@@ -1358,9 +1360,9 @@
   };
   BL.poolModels = {
     prepareSteps,
-    SITE, UNIT, BEARING, DIR, WATER, FOAM, spot, build, latheBy, islet, rampFloor, membrane, membraneRock, chamberBacking, chamberVines, crossing, CROSSING, NEST_BEDS, bridge, caveSign, torchPost, wallTorch, VEINS, roots,
+    SITE, UNIT, BEARING, loft, DIR, WATER, FOAM, spot, build, latheBy, islet, rampFloor, membrane, membraneRock, chamberBacking, chamberVines, crossing, CROSSING, NEST_BEDS, bridge, caveSign, torchPost, wallTorch, VEINS, roots,
     TORCH_STEM_H, carve, carveCells, panelFrom, chainPanel, chainBoard, chainBoardLegs, CHAIN_BOARD, infoSign, infoSignLeg, INFO_SIGN, CANOPY, UNDERGROWTH, fern, shrub, mossRock, deckY,
-    beastRig, flowers, log,
+    beastRig, beastRigWith, flowers, log,
     COLORS: { LEAF, LEAF_DK, LEAF_LT, BARK, BARK_LT, STONE, STONE_DK, MOSS, WET, GOLD }
   };
 })();
