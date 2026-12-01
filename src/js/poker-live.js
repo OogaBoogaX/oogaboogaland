@@ -53,6 +53,33 @@
     const tables = snapshots.map((_, i) => ({ snapshot: () => snapshots[i], get version() { return revisions[i]; }, get playing() { return !["waiting", "showdown"].includes(snapshots[i].phase); } }));
     // The table version a move was sent at, until the server's state answers it (moved on, or `you.ack` refusing it).
     let link = null, selected = 0, last = null, failed = false, account = null, summaryTimer = 0, pending = -1;
+    // At a blind table (#974, poker-blind-seat.js): this page's seat in the encrypted deck, whose key never leaves it.
+    let blindSeat = null, blindWork = false;
+    const blindAct = (s) => {
+      if (!blindSeat || !s.blind || !s.you || s.you.seat < 0 || blindWork) return;
+      blindWork = true;
+      blindSeat.act(s.blind, s.you.seat, s.game).catch(e => notice("Blind deal: " + e.message)).finally(() => { blindWork = false; warnIdentity(); if (last && last.blind) blindAct(last); });
+    };
+    // A player whose device identity this browser has not seen for them before, when it had pinned another: said once a
+    // hand, with the code to compare by voice (poker-identity.js).
+    let warned = "";
+    const warnIdentity = () => {
+      const id = blindSeat && blindSeat.identity();
+      if (!id || !id.changed.length) return;
+      const key = blindSeat.hand.n + id.changed.join(",");
+      if (warned === key) return;
+      warned = key;
+      notice(`${id.changed.join(", ")} ${id.changed.length === 1 ? "is" : "are"} playing from a device this browser has not seen for them. Compare the hand code by voice before trusting this hand.`);
+    };
+    // This seat's own two cards, opened here, in place of the face-down pair the table sends.
+    const ownCards = (s) => {
+      if (!blindSeat || !s.blind || s.blind.phase !== "play" || !s.you || s.you.seat < 0) return s.game;
+      const cards = blindSeat.cards(s.you.seat, s.game);
+      if (!cards || cards.some(c => c === null)) return s.game;
+      const seats = s.game.seats.slice(), own = seats[s.you.seat];
+      if (own) seats[s.you.seat] = { ...own, cards };
+      return { ...s.game, seats };
+    };
     // This page's part in the next hand's proof: the nonces it has answered and revealed.
     const answered = new Set(), revealed = new Set();
     const takePart = (i, s) => {
@@ -77,7 +104,9 @@
     // The fairness line's phase (poker-hud.js `fairName`): proving the next deal, a misdeal just now, the hand in play
     // shuffled by seeds, without them or by the table alone (one person and NPCs), and a hand recorded.
     const fairPhase = () => {
-      const p = last && last.proof, phase = last ? last.game.phase : "waiting";
+      const p = last && last.proof, phase = last ? last.game.phase : "waiting", b = last && last.blind;
+      // A blind table's setup and shares, in the encrypted deck's own words (poker-hud.js `fairName`).
+      if (b) return b.phase === "keys" ? "keys" : b.phase === "shuffle" ? "shuffle" : b.phase !== "play" ? "ack" : last.game.board.some(c => c === null) ? "board" : "betting";
       if (!p) return fairOf(phase);
       if (p.misdeal && Date.now() - p.misdeal.at < MISDEAL_SHOWN_MS) return p.misdeal.reason === "restored-stale" || p.misdeal.reason === "save-failed" || p.misdeal.reason === "deploy" ? "void" : "misdeal";
       if (phase === "waiting" || phase === "showdown") return p.next && p.next.phase !== "ready" ? "shuffle" : p.last ? "complete" : "idle";
@@ -94,14 +123,17 @@
     const follow = i => {
       if (link) link.close();
       selected = i; last = null; pending = -1;
-      link = BL.gameNet.open("poker", `table-${i + 1}`, { state: msg => {
+      if (blindSeat) blindSeat.dispose();
+      blindSeat = BL.pokerBlindSeat ? BL.pokerBlindSeat.create({ table: i, send: m => link && link.send(m), login: BL.net.state.me ? BL.net.state.me.login : "" }) : null;
+      link = BL.gameNet.open("poker", `table-${i + 1}`, { other: msg => { if (msg.t === "blind" && blindSeat) { blindSeat.heard(msg); if (last) { blindAct(last); snapshots[i] = { ...ownCards(last), clock: null, fairPhase: fairOf(last.game.phase) }; revisions[i]++; changed(); } } }, state: msg => {
         const s = msg.s;
         if (!s || s.v !== 1 || s.table !== i) return;
         if (pending >= 0 && (s.game.version !== pending || s.you && s.you.ack === pending)) pending = -1;
         // The server keeps the turn's clocks itself (`s.clock`); the rules' own practice clock, which it never ticks, is
         // left out, so the panel draws no clock that stands still.
-        last = s; snapshots[i] = { ...s.game, clock: null, fairPhase: fairOf(s.game.phase) }; revisions[i]++;
+        last = s; snapshots[i] = { ...ownCards(s), clock: null, fairPhase: fairOf(s.game.phase) }; revisions[i]++;
         takePart(i, s);
+        blindAct(s);
         changed();
       } });
       changed();
@@ -154,7 +186,8 @@
       get departing() { return !!(last && last.you && last.you.seat >= 0 && last.you.standing); },
       get fairness() {
         const p = last && last.proof, hand = p && (p.hand || p.next);
-        return { phase: last ? fairPhase() : "idle", root: hand ? hand.deck : "", exportable: !!(p && p.last) };
+        const id = last && last.blind && blindSeat ? blindSeat.identity() : null;
+        return { phase: last ? fairPhase() : "idle", root: hand ? hand.deck : "", exportable: !!(p && p.last), code: id ? id.code : "", changed: id ? id.changed : [] };
       },
       get connection() { return failed || link && link.state === "refused" ? "failed" : link && link.state === "live" ? "live" : "connecting"; },
       // A move in flight; a dropped link lets it go, since the state after the reconnect answers for the table.
@@ -166,7 +199,7 @@
       // A seat may post or wait for the big blind here (the external tables take no such choice).
       plans: true,
       disconnect(message) { failed = true; if (link) link.close(); changed(); notice(message); },
-      dispose() { clearInterval(summaryTimer); if (link) link.close(); link = null; } };
+      dispose() { clearInterval(summaryTimer); if (blindSeat) blindSeat.dispose(); blindSeat = null; if (link) link.close(); link = null; } };
   };
   const external = (changed, notice) => {
     let worker = null, identity = "", revision = 0, fairness = null, connected = false, failed = false;
