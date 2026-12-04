@@ -42,7 +42,7 @@ import {
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
   chatLog, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
   BLEND, BLEND_HZ, seenTogether, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, roomCatalog, equipmentRoom, sessionGone, cleanupPass,
-  copyRoom, COPY_FEATURE, TRAVEL_FEATURE,
+  copyRoom, COPY_FEATURE, TRAVEL_FEATURE, shareRoom,
 } from "./protocol.js";
 import { sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
@@ -217,6 +217,8 @@ export class Room extends DurableObject {
       await this.restoring(null, () => {
         if (this.studio.hostId && (!this.players.has(this.studio.hostId) || this.players.get(this.studio.hostId).zone !== STUDIO_ZONE || !studioHostAllowed(env, this.studio.hostId))) this.suspendStudio();
       });
+      // A share whose presenter a deploy took off the list ends (room-share.js).
+      await this.restoring(null, () => shareRoom.restore(this));
       if (env.EQUIPMENT_ENABLED === "1") await this.restoring(null, () => equipmentRoom.refreshAll(this, true));
       // Stored cleanup retries from an alarm due now, never inside this block: several bounded SFU calls can accumulate, and a
       // block past 30 s resets the island's only room, presence and voice with it.
@@ -312,7 +314,7 @@ export class Room extends DurableObject {
 
   attachment(p) {
     const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null } : {};
-    return { cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, w: p.w, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, inHub: p.inHub, props: !!p.props, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
+    return { cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, w: p.w, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, share: p.share || null, shareSub: p.shareSub || null, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, inHub: p.inHub, props: !!p.props, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
   }
 
   view(p) {
@@ -653,7 +655,7 @@ export class Room extends DurableObject {
     const path = new URL(request.url).pathname;
     // A copy has no voice and no Ooga Chat members.
     if (this.copy && (path.startsWith("/voice/") || path === "/community")) return new Response("Not found", { status: 404 });
-    const cleanup = ["/voice/leave", "/voice/unpublish", "/voice/close"].includes(path);
+    const cleanup = ["/voice/leave", "/voice/unpublish", "/voice/close", "/voice/share-stop", "/voice/share-leave"].includes(path);
     if (this.catalog.enabled && !cleanup) { await this.catalog.refresh(this.ctx.storage); this.catalogChanged(); }
     if (path.startsWith("/voice/")) return this.voiceRequest(path.slice("/voice/".length), request);
     const cast = this.catalog.current();
@@ -796,6 +798,7 @@ export class Room extends DurableObject {
     step("passes", () => this.clearPasses(p));
     step("studio", () => this.leaveStudio(p));
     step("chalk", () => this.chalkLetGo(p));
+    step("share", () => shareRoom.leave(this, p, "disconnected"));
     step("pm", () => this.privateLeave(p));
     step("tess", () => tessQueue.presence(this, p, true));
     step("audience", () => audienceRoom.hold(this, p));
@@ -853,6 +856,7 @@ export class Room extends DurableObject {
     if (lock) this.send(p.ws, { t: "door", op: "room-pin", room: p.roomLock.room, pin: lock.pin });
     hockey.arrive(this, p);
     block.arrive(this, p);
+    shareRoom.tell(this, p);
     this.replayDoor(p);
   }
 
@@ -1026,6 +1030,7 @@ export class Room extends DurableObject {
         p.blendTo = across ? BLEND.place(from) : null; p.blendK = across ? BLEND.STEPS - p.blendK : 0;
       }
       if (leavingStudio) this.leaveStudio(p);
+      shareRoom.moved(this, p, from);
       this.walletsArrive(p);
       if (p.zone === STUDIO_ZONE) { this.enforceStudio(); this.sendStudio(p); }
       this.broadcast({ t: "zone", id: p.id, name: p.zone });
@@ -1268,6 +1273,7 @@ export class Room extends DurableObject {
     step("studio", () => this.leaveStudio(p));
     step("chalk", () => this.chalkLetGo(p));
     step("voice", () => this.background(this.clearVoice(p)));
+    step("share", () => shareRoom.leave(this, p, reason === "revoked" ? "revoked" : "left"));
     step("pm", () => this.privateLeave(p));
     this.players.delete(p.id);
     this.sockets.delete(p.ws);
@@ -1843,6 +1849,8 @@ export class Room extends DurableObject {
     const p = this.players.get(Number(request.headers.get("x-player-id")));
     if (!p) return new Response(JSON.stringify({ error: "join the island first" }), { status: 409, headers: { "content-type": "application/json" } });
     if (!p.connectionToken || request.headers.get("x-room-token") !== p.connectionToken) return new Response(JSON.stringify({ error: "connection replaced" }), { status: 409, headers: { "content-type": "application/json" } });
+    // The Lecture Hall's screen share (room-share.js): its own sessions and checks, apart from the voice queue.
+    if (op.startsWith("share-") && !this.copy) return shareRoom.request(this, op.slice("share-".length), request, p);
     if (op === "ice") {
       const cast = this.catalog.current();
       if (!cast) return new Response(JSON.stringify({ error: "character catalog unavailable" }), { status: 503, headers: { "cache-control": "no-store", "content-type": "application/json" } });
@@ -2373,6 +2381,7 @@ export class Room extends DurableObject {
     if (jobs.length < CLEANUP_JOBS_MAX) return true;
     const held = new Set();
     for (const p of this.players.values()) { if (p.voice.pub) held.add(p.voice.pub); if (p.voice.sub) held.add(p.voice.sub); }
+    shareRoom.held(this, held);
     const busy = this.cleanupTasks || new Map();
     const free = jobs.filter(job => !held.has(job.session) && !busy.has(job.session)).sort((a, b) => (a.at || 0) - (b.at || 0));
     const shed = free.slice(0, jobs.length - CLEANUP_JOBS_MAX + 1);

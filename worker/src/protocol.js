@@ -13,6 +13,8 @@ import { audienceRoom, overhearing } from "./room-audience.js";
 export { audienceRoom, overhearing };
 import { commonsRoom } from "./room-commons.js";
 export { commonsRoom };
+// The Lecture Hall's screen share (room-share.js, #719).
+export { shareRoom, SHARE_ZONES } from "./room-share.js";
 // A hosted chat's copy of its zone, and the island's side of a trip there (room-copy.js).
 export { copyRoom, COPY_FEATURE, COPY_MESSAGES } from "./room-copy.js";
 export { chatMembersRoom } from "./room-chat-members.js";

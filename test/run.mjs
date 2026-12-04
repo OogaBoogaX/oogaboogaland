@@ -50172,6 +50172,19 @@ const roomSocketChecks = async BL => {
   back.document.hidden = false; back.events.get("visibilitychange")();
   run(back, [15000]);
   record("hidden tab: coming back after a warning stops the rest and keeps the room", back.voice.warnings.join() === "0" && back.voice.hangUps === 0 && back.sockets[0].readyState === 1, JSON.stringify({ warnings: back.voice.warnings, hangUps: back.voice.hangUps }));
+  // Presenting a screen hides this tab behind the one shared (#719): the room, voice and the share stay, and the five
+  // minutes start over once the presenter stops.
+  const presenting = netFixture(BL, reply);
+  presenting.document.hidden = true;
+  await presenting.net.start();
+  presenting.sockets[0].onopen();
+  presenting.net.setPresenting(true);
+  run(presenting, [270000]);
+  const stayed = presenting.sockets[0].readyState === 1 && !presenting.voice.warnings.length && !presenting.voice.hangUps;
+  presenting.net.setPresenting(false);
+  run(presenting, [270000, 15000]);
+  record("hidden tab: a page presenting its screen keeps the room and voice, and leaves on the usual clock once it stops", stayed && presenting.voice.warnings.join() === "0,1" && presenting.net.state.room === "paused",
+    JSON.stringify({ stayed, warnings: presenting.voice.warnings, room: presenting.net.state.room }));
 };
 const cabinetNetworkChecks = async BL => {
   const C = BL.arcadeCabinets;
