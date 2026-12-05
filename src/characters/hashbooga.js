@@ -97,9 +97,11 @@
       skull(k, v) {
         const skin = k.skinJ;
         v.fill(0, 6, 0, 5, 0, 5, skin);
-        v.fill(0, 6, 0, 2, 6, 6, skin);
+        v.fill(1, 5, 0, 1, 6, 6, skin);
         v.fill(-1, -1, 0, 2, 2, 5, skin);
         v.fill(7, 7, 0, 2, 2, 5, skin);
+        v.fill(-1, -1, 0, 2, 6, 6, skin);
+        v.fill(7, 7, 0, 2, 6, 6, skin);
         for (const x of [-1, 7]) v.fill(x, x, 3, 4, 2, 3, k.P.skinDk);
         for (const x of [0, 1, 2, 3, 4, 5, 6]) {
           v.del(x, 5, 0);
@@ -107,7 +109,7 @@
         }
         v.del(0, 4, 0);
         v.del(6, 4, 0);
-        for (const cx of [1, 5]) v.fill(cx - 1, cx + 1, 6, 6, 3, 5, skin);
+        for (const cx of [1, 5]) v.fill(cx - 1, cx + 1, 6, 6, 3, 4, skin);
         return true;
       },
       eyes(k, v) {
