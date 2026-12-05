@@ -1,16 +1,52 @@
 {
   "version": 1,
   "lane": "manual",
-  "openedOn": "2026-11-23",
-  "round": "7890535f95062629875a7536e317ae6c1183528c",
+  "openedOn": "2026-12-05",
+  "round": "ce479fcfab568b7d97e3fb500001d7de5b88cdeb",
   "entries": [
     {
-      "pr": 894,
-      "head": "44333c524a487b6ae9fafc3ab6de69fe9117ae31",
-      "author": "getfoxy",
-      "path": "src/characters/getfoxy.js",
+      "pr": null,
+      "head": "b678225eeb05f0a573db3157228d02b8cb1f4d8d",
+      "author": "w-s-bitcoin",
+      "path": "src/characters/callebtc.js",
       "base": null,
-      "hash": "1d589db0b7831aa06a5bc043db7f82be4e40cb1ef9efe4f16a0128e502b90378",
+      "hash": "870163711765f56a3d77851faa10fed4abead1f1e4415c8c50c404991cc53104",
+      "lane": "manual"
+    },
+    {
+      "pr": null,
+      "head": "b678225eeb05f0a573db3157228d02b8cb1f4d8d",
+      "author": "w-s-bitcoin",
+      "path": "src/characters/mononaut.js",
+      "base": null,
+      "hash": "3a7270dbc9f7cd3c824b7c97bfd8c2bcb91568328f2e551c4d0e5eb532e8494b",
+      "lane": "manual"
+    },
+    {
+      "pr": null,
+      "head": "b678225eeb05f0a573db3157228d02b8cb1f4d8d",
+      "author": "w-s-bitcoin",
+      "path": "src/characters/moonsettler.js",
+      "base": null,
+      "hash": "04999b1c236ee37f0cacd83a61682b0ce97d2a94a4985ea15a949caa286f1e6f",
+      "lane": "manual"
+    },
+    {
+      "pr": null,
+      "head": "b678225eeb05f0a573db3157228d02b8cb1f4d8d",
+      "author": "w-s-bitcoin",
+      "path": "src/characters/reardencode.js",
+      "base": null,
+      "hash": "667294ec3e9482bf91df2770ffccff0ef2cc280c6bd35402bca1ea8834e3f5c4",
+      "lane": "manual"
+    },
+    {
+      "pr": null,
+      "head": "b678225eeb05f0a573db3157228d02b8cb1f4d8d",
+      "author": "w-s-bitcoin",
+      "path": "src/characters/rot13maxi.js",
+      "base": null,
+      "hash": "f0306fb7505ca7b01914221c97bfc6f25298a014f625b0b4a8f9539c9d1427b6",
       "lane": "manual"
     }
   ]
