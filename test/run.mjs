@@ -7347,8 +7347,11 @@ const cosmosChecks = async () => {
     const drive = driver(rig.update), still = driver(idle);
     setFlagsFromString("--expose-gc");
     const fullGc = runInNewContext("gc");
-    let gcs = 0;
-    const watch = new PerformanceObserver((list) => { gcs += list.getEntries().length; });
+    // A collection counts only when it starts inside a window's frames: the driver's own boxed numbers (16 bytes a frame)
+    // can fill the young generation past the share at which V8 posts a scavenge task, which then runs in the wait after
+    // the window, where it is no frame's doing.
+    let gcs = 0, from = Infinity, to = -Infinity;
+    const watch = new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (entry.startTime >= from && entry.startTime <= to) gcs++; });
     watch.observe({ entryTypes: ["gc"] });
     const ring = new Array(64);
     // A window of 100,000 frames after a full collection and a flush of the young generation; its growth and collections.
@@ -7362,7 +7365,9 @@ const cosmosChecks = async () => {
       }
       await new Promise((resolve) => setTimeout(resolve, 20));
       const g0 = gcs, h0 = getHeapStatistics().used_heap_size;
+      from = performance.now();
       run(100000);
+      to = performance.now();
       const grew = getHeapStatistics().used_heap_size - h0;
       await new Promise((resolve) => setTimeout(resolve, 20));
       return { grew, gcs: gcs - g0 };
@@ -7646,8 +7651,11 @@ const cosmosSkyChecks = async () => {
     const drive = driver(rig.update), still = driver(idle);
     setFlagsFromString("--expose-gc");
     const fullGc = runInNewContext("gc");
-    let gcs = 0;
-    const watch = new PerformanceObserver((list) => { gcs += list.getEntries().length; });
+    // A collection counts only when it starts inside a window's frames: the driver's own boxed numbers (16 bytes a frame)
+    // can fill the young generation past the share at which V8 posts a scavenge task, which then runs in the wait after
+    // the window, where it is no frame's doing.
+    let gcs = 0, from = Infinity, to = -Infinity;
+    const watch = new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (entry.startTime >= from && entry.startTime <= to) gcs++; });
     watch.observe({ entryTypes: ["gc"] });
     const ring = new Array(64);
     const measure = async (run) => {
@@ -7660,7 +7668,9 @@ const cosmosSkyChecks = async () => {
       }
       await new Promise((resolve) => setTimeout(resolve, 20));
       const g0 = gcs, h0 = getHeapStatistics().used_heap_size;
+      from = performance.now();
       run(100000);
+      to = performance.now();
       const grew = getHeapStatistics().used_heap_size - h0;
       await new Promise((resolve) => setTimeout(resolve, 20));
       return { grew, gcs: gcs - g0 };
@@ -46125,8 +46135,11 @@ const pokerSmokeChecks = async (BL) => {
     const drive = driver(rig.update), still = driver(idle);
     setFlagsFromString("--expose-gc");
     const fullGc = runInNewContext("gc");
-    let gcs = 0;
-    const watch = new PerformanceObserver((list) => { gcs += list.getEntries().length; });
+    // A collection counts only when it starts inside a window's frames: the driver's own boxed numbers (16 bytes a frame)
+    // can fill the young generation past the share at which V8 posts a scavenge task, which then runs in the wait after
+    // the window, where it is no frame's doing.
+    let gcs = 0, from = Infinity, to = -Infinity;
+    const watch = new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (entry.startTime >= from && entry.startTime <= to) gcs++; });
     watch.observe({ entryTypes: ["gc"] });
     const ring = new Array(64);
     const measure = async (run) => {
@@ -46139,7 +46152,9 @@ const pokerSmokeChecks = async (BL) => {
       }
       await new Promise((resolve) => setTimeout(resolve, 20));
       const g0 = gcs, h0 = getHeapStatistics().used_heap_size;
+      from = performance.now();
       run(100000);
+      to = performance.now();
       const grew = getHeapStatistics().used_heap_size - h0;
       await new Promise((resolve) => setTimeout(resolve, 20));
       return { grew, gcs: gcs - g0 };
@@ -49330,8 +49345,11 @@ const pokerPlaylistChecks = async (BL) => {
     const drive = driver(W), still = driver(F);
     setFlagsFromString("--expose-gc");
     const fullGc = runInNewContext("gc");
-    let gcs = 0;
-    const watch = new PerformanceObserver((list) => { gcs += list.getEntries().length; });
+    // A collection counts only when it starts inside a window's frames: the driver's own boxed numbers (16 bytes a frame)
+    // can fill the young generation past the share at which V8 posts a scavenge task, which then runs in the wait after
+    // the window, where it is no frame's doing.
+    let gcs = 0, from = Infinity, to = -Infinity;
+    const watch = new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (entry.startTime >= from && entry.startTime <= to) gcs++; });
     watch.observe({ entryTypes: ["gc"] });
     const ring = new Array(64);
     const measure = async (run) => {
@@ -49344,7 +49362,9 @@ const pokerPlaylistChecks = async (BL) => {
       }
       await new Promise((resolve) => setTimeout(resolve, 20));
       const g0 = gcs, h0 = getHeapStatistics().used_heap_size;
+      from = performance.now();
       run(100000);
+      to = performance.now();
       const grew = getHeapStatistics().used_heap_size - h0;
       await new Promise((resolve) => setTimeout(resolve, 20));
       return { grew, gcs: gcs - g0 };
