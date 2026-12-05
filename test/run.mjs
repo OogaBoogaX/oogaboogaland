@@ -46597,6 +46597,21 @@ const waterChecks = BL => {
   let time=0;
   const step=(seconds,x=0,z=0,speed=1)=>{for(let i=0;i<Math.ceil(seconds*60);i++){input.steer(x,z,0,z,x,speed);crew.update(1/60,time);I.update(1/60,time,A);time+=1/60;}};
   const locate=ratio=>{const p=point(ratio);crew.relocatePlayer(p,0);I.clear();step(.02);return p;};
+  const decor=BL.dsbAtmosphere.create({root:W.root,land:L,renderer});
+  decor.setCamera(camera);decor.dress(W.enrichment);
+  const glowNodes=decor.group.children.flatMap(n=>[n,...n.children]).filter(n=>n.geometry&&n.glow===0);
+  const opts={lights:new Float32Array(32*8),lampFactor:1,lightCount:4,sunAltitude:-12};
+  opts.lights.fill(.125,0,32);
+  const caps=[];
+  for(const [tier,max,neon] of [["high",32,8],["medium",20,5],["low",10,2]]){
+    renderer.quality=tier;opts.lightCount=4;decor.lights(opts);
+    const colors=Array.from({length:opts.lightCount},(_,i)=>opts.lights[i*8+7]).filter(v=>v===.25);
+    caps.push({tier,count:opts.lightCount,colors:colors.length,ok:opts.lightCount===max&&colors.length===neon&&opts.lights.slice(0,32).every(v=>v===.125)});
+  }
+  record("DSB nightlife: preserve scene lamps and stay inside all three renderer light budgets",caps.every(t=>t.ok)&&glowNodes.length>20&&glowNodes.every(n=>n.visible&&n.glow>0),JSON.stringify(caps));
+  opts.lightCount=4;opts.sunAltitude=25;decor.lights(opts);
+  record("DSB nightlife: daytime hides trim and never sends colored lights to the sea shader",glowNodes.every(n=>!n.visible&&n.glow===0)&&Array.from({length:opts.lightCount},(_,i)=>opts.lights[i*8+7]).every(v=>v!==.25));
+  decor.dispose();renderer.quality="high";
   const golden=waterGolden(W);
   record("DSB water: protected terrain, Olympus geometry, bridges, lots and Clearwater FFT match starting checkpoint",JSON.stringify(golden)===JSON.stringify(WATER_GOLDEN),JSON.stringify(golden));
   const sails=O.group.children.flatMap(n=>n.children),angles=sails.map(n=>n.rotation.z);O.update(.5,0);
@@ -52766,7 +52781,8 @@ const raceRigChecks = async () => {
     // which keep the Ooga and the enemies near it lit while the land darkens (was 00d52eb4); the loop ends at once
     // with uRelitCount 0, as it is in every other scene and moment, so ordinary output is unchanged.
     // The casino chandeliers add a round-beam path to the glass shader. Flat shafts keep the axial fade.
-    "cbc0576a851f80ca74cd24c77db4bf5f3e13f1b1a81a93fac1cd79975b44ade9",
+    // DSB harbor water shades bounded, tagged nightlife glints; vertex/shadow paths are unchanged.
+    "2372864b34289a592c16069400b875f0288d1a18e753778c55a5a2cb87f5bf36",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
