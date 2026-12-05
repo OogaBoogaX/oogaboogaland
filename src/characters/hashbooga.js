@@ -34,7 +34,8 @@
       hairless: true,
       cleanShaven: true,
       noBrow: true,
-      noFlaps: true
+      noFlaps: true,
+      portrait: { min: [-1, -2, -1], max: [7, 8, 8] }
     },
     voice: {
       poke: "Oh. Hi. Ooga is here, I guess.",
@@ -92,6 +93,18 @@
             geometry: letter(side)
           }));
         }
+      },
+      skull(k, v) {
+        const skin = k.skinJ;
+        v.fill(0, 6, 0, 4, 0, 5, skin);
+        v.fill(1, 5, 0, 1, 6, 6, skin);
+        for (const x of [-1, 7]) v.fill(x, x, 2, 3, 2, 3, k.P.skinDk);
+        v.fill(0, 6, 5, 5, 0, 5, skin);
+        for (const [x, z] of [[0, 0], [0, 5], [6, 0], [6, 5]]) v.del(x, 5, z);
+        v.fill(1, 5, 6, 6, 0, 5, skin);
+        for (const [x, z] of [[1, 0], [1, 5], [5, 0], [5, 5]]) v.del(x, 6, z);
+        v.fill(2, 4, 7, 7, 1, 4, skin);
+        return true;
       },
       eyes(k, v) {
         const lid = k.color("#c99a8a"), lidDk = k.color("#a77c6e"), bag = k.color("#b98470");
