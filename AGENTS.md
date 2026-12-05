@@ -537,10 +537,13 @@ For an explicitly scoped browser check that must not rerun the global tier, `nod
 | `retro-games.js` | `invaders`, `snake`, `pong`, `stampede`, `flap`, `breaker`, `dash`, `stacker` |
 | anything shared (`director.js`, `scene.js`, the renderers, `icon-renderer.js`, `crew.js`, `pile.js`, `fx.js`, `game.js`, `hud.js`, `sheet.js`, `players.js`, `zone-map.js`, `models.js`, `terrain.js`, `deferred.js`, `scene-deferred.js`, `build-tasks.js`) | `full` |
 
+`npm test -- changed` picks them for you from everything the branch changed since it left `rock` (`CHANGED_BASE` names another base), uncommitted and untracked files included, and `node test/run.mjs changed --list` prints the choice and the file behind each scene without running anything. It follows this table (`SCENE_FILES` in `test/run.mjs`), every script `src/index.html` tags `data-defer` by its group (`DEFER_SCENES`), and, for an edit to `test/run.mjs` itself, the scene registrations that reach the edited statement. Any other file under `src/` and the runner's own machinery ask for `full`; docs, scripts and the Worker add nothing to the global tier (the Worker's checks are `node --test "worker/test/*.test.mjs"`). A new eager file that belongs to some scenes gets its row in both this table and `SCENE_FILES`.
+
 | Command | Runs | Takes |
 |---|---|---|
-| `npm run test:unit` or `npm test` | the global tier: the rules as functions in Node, no Chrome (the mine's seeded sim, every game's saves, the tickets a machine spends and the jackpot wheel's odds, rocket parts and flights, Ooga Raid's stages, enemies (every attack told by its wind-up), terrain, two players, campaign, autopilot, art and music, characters, activity, feeds, adaptive quality, island geometry, collision, sight guides, the Mempool island's layout and its water, Merge Rock's list, layout and feed and the meadow totems' golden) | about 3 s |
+| `npm run test:unit` or `npm test` | the global tier: the rules as functions in Node, no Chrome (the mine's seeded sim, every game's saves, the tickets a machine spends and the jackpot wheel's odds, rocket parts and flights, Ooga Raid's stages, enemies (every attack told by its wind-up), terrain, two players, campaign, autopilot, art and music, characters, activity, feeds, adaptive quality, island geometry, collision, sight guides, the Mempool island's layout and its water, Merge Rock's list, layout and feed and the meadow totems' golden) | about two minutes on one machine; CI splits it in five (`UNIT_PART`) |
 | `npm test -- <scene> …` | the global tier plus those scenes | about 5–15 s a scene, in parallel |
+| `npm test -- changed` | the global tier plus the scenes the branch's changes can reach | as the scenes it picks |
 | `npm run test:perf` | the frame-rate floor alone; close other Chrome windows first | one serial session |
 | `npm run test:full` | every scene and the perf floor | under a minute |
 

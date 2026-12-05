@@ -4458,7 +4458,145 @@ const orbitFlow = async (b) => {
 // and a GPU context loss during the full suite.
 const SCENES = ["hub", "lab", "studio", "race", "drop", "block", "orbit", "mine", "dsb", "factory", "hangar", "cleanroom", "bifrost", "keep", "keephalls", "timechain", "poker", "arcade", "raid", "skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride", "invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
 const LANES = Number(process.env.LANES) || 2;
-const ARGS = process.argv.slice(2);
+// `changed` picks the scenes the branch's changes can reach: everything since it left rock (CHANGED_BASE names another
+// base) plus uncommitted and untracked files. A script tagged `data-defer` in src/index.html runs only in its group's
+// scenes (DEFER_SCENES); an eager one only where SCENE_FILES names it; anything else under src/, and the runner itself,
+// can reach every scene and asks for `full`. `changed --list` prints the choice and why, and runs nothing.
+const CARNIVAL = ["skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride"], RETRO = ["invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
+const DEFER_SCENES = [
+  [/^poker|^lounge-track/, ["poker"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
+  [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
+  [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
+  [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
+  [/^terrain-cache$|^hq-den$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
+];
+// The eager scripts that belong to some scenes, from AGENTS.md's Testing table; a file matching several takes them all.
+const SCENE_FILES = [
+  [/^(scene-hub|duel|duel-rules|voice-blend|bca-models|critters|chain|mempool|npc-paths|npc-ghosts|pilot)\.js$|^(hub-|repo-island|repo-feed|headquarters|pool-|totem-|weather|jumbotron)/, ["hub"]],
+  [/^outdoor-(scope|voice)\.js$/, ["hub", "dsb"]], [/^timechain-(models|gate|rooms)\.js$/, ["hub", "timechain"]],
+  [/^(scene-lab|lab-(?!doors))/, ["lab"]], [/^lab-doors\.js$/, ["cleanroom", "hub"]],
+  [/^(agent|clanker-model|clanker-body|clanker-dress|clankers|clanker-play)\.js$/, ["hub", "arcade", "factory", "hangar", "poker", "block"]],
+  [/^(scene-studio|equipment-wardrobe|character-wardrobe)\.js$/, ["studio", "equipment-app"]],
+  [/^(scene-race|racers)\.js$|^race-/, ["race"]], [/^(scene-drop|skydiver)\.js$|^drop-/, ["drop"]], [/^(scene-block\.js|block-)/, ["block"]],
+  [/^(scene-orbit\.js|rocket)/, ["orbit"]], [/^(scene-mine\.js|mine-)/, ["mine"]], [/^(scene-raid\.js|raid-)/, ["raid"]],
+  [/^(scene-factory|door-ready)\.js$|^(factory-|kortik)/, ["factory"]], [/^(scene-hangar|forklift-models|sis-models|sis)\.js$|^(hangar-|jet-)/, ["hangar"]],
+  [/^(scene-cleanroom\.js|cleanroom-)/, ["cleanroom"]], [/^tess\.js$/, ["factory", "hub"]],
+  [/^(scene-timechain|model-viewer|whitepaper-pages)\.js$|^timechain-/, ["timechain"]],
+  [/^(scene-bifrost\.js|bifrost-)/, ["bifrost", "hub"]], [/^(scene-keep|scene-keep-halls)\.js$|^keep-/, ["keep", "keephalls", "bifrost"]],
+  [/^(scene-arcade|game-net|game-wire|game-timeline)\.js$|^(arcade-|ghost-)/, ["arcade", "hub"]],
+  [/^arcade-(games|models|scene-models)\.js$/, [...CARNIVAL, ...RETRO]], [/^(scene-carnival|carnival-audio)\.js$/, [...CARNIVAL, ...RETRO]], [/^retro-games\.js$/, RETRO],
+  [/^(scene-dsb\.js|dsb-)/, ["dsb"]], [/^(scene-poker\.js|poker-)/, ["poker"]]
+];
+// A change to this file selects what it can reach: each changed line's top-level statement (statementsOf: a line at column
+// 0 outside any bracket, string, template or comment starts one, and every identifier in it, template text included, is
+// kept), then every statement that names it, and theirs, up to the statements that register scenes (`scene("hub"`, a
+// task's `scene: "hub"`, an ARGS test for a check that runs apart, STANDALONE). A registration with a computed id takes
+// every scene it names, or all of them; the ARGS tests that narrow the unit tier (`dsb-menus-unit` and the like) are
+// never picked, since the global tier runs anyway; a changed statement that declares nothing and registers nothing (the run itself) asks for `full`.
+// Names are matched as words, so a local name shared with a top-level one only widens the choice, never narrows it.
+const statementsOf = (text) => {
+  const starts = [], names = [], stack = [];
+  const WORD = /[A-Za-z0-9_$]/, REGEX_AFTER = "(,=:[!&|?{};+-*%<>~^", REGEX_WORDS = new Set(["return", "typeof", "case", "in", "of", "new", "delete", "void", "throw", "else", "do", "await", "yield"]);
+  let i = 0, line = 1, atLineStart = true, prev = "", prevWord = "", words = null;
+  const n = text.length;
+  const word = () => { let j = i; while (j < n && WORD.test(text[j])) j++; const w = text.slice(i, j); i = j; if (words) words.add(w); return w; };
+  while (i < n) {
+    const c = text[i];
+    if (stack[stack.length - 1] === "`") {
+      if (c === "\\") { if (text[i + 1] === "\n") line++; i += 2; }
+      else if (c === "\n") { line++; i++; }
+      else if (c === "`") { stack.pop(); i++; prev = ")"; }
+      else if (c === "$" && text[i + 1] === "{") { stack.push("${"); i += 2; prev = "("; }
+      else if (WORD.test(c)) word();
+      else i++;
+      continue;
+    }
+    if (c === "\n") { line++; i++; atLineStart = true; continue; }
+    if (atLineStart) {
+      atLineStart = false;
+      if (!stack.length && !/[\s})\]]/.test(c) && text.slice(i, i + 2) !== "//") { starts.push(line); names.push(words = new Set()); }
+    }
+    if (c === " " || c === "\t" || c === "\r") { i++; continue; }
+    if (c === "/" && text[i + 1] === "/") { while (i < n && text[i] !== "\n") i++; continue; }
+    if (c === "/" && text[i + 1] === "*") { i += 2; while (i < n && !(text[i] === "*" && text[i + 1] === "/")) { if (text[i] === "\n") line++; i++; } i += 2; continue; }
+    if (c === '"' || c === "'") { i++; while (i < n && text[i] !== c) { if (text[i] === "\n") throw new Error(`a string runs past line ${line}`); if (text[i] === "\\") i++; i++; } i++; prev = ")"; continue; }
+    if (c === "`") { stack.push("`"); i++; continue; }
+    if (c === "/") {
+      if (!prev || REGEX_AFTER.includes(prev) || (prev === "w" && REGEX_WORDS.has(prevWord))) {
+        let inClass = false;
+        for (i++; i < n; i++) {
+          const t = text[i];
+          if (t === "\\") i++;
+          else if (t === "[") inClass = true;
+          else if (t === "]") inClass = false;
+          else if (t === "/" && !inClass) break;
+          else if (t === "\n") throw new Error(`a regular expression runs past line ${line}`);
+        }
+        i++; while (i < n && /[a-z]/.test(text[i])) i++;
+        prev = ")"; continue;
+      }
+      i++; prev = "/"; continue;
+    }
+    if (WORD.test(c)) { prevWord = word(); prev = /^[0-9]/.test(prevWord) ? ")" : "w"; continue; }
+    if (c === "{" || c === "(" || c === "[") stack.push(c);
+    else if (c === "}" || c === ")" || c === "]") { const open = stack.pop(); if (open === "${") { i++; continue; } }
+    prev = c === "}" || c === ")" || c === "]" ? ")" : c;
+    i++;
+  }
+  if (stack.length) throw new Error(`brackets left open at the end: ${stack.join(" ")}`);
+  return { starts, names, lines: line };
+};
+const STANDALONE = ["full", "perf", "poker-protocol", "cloud-hopper-arcade", "cloud-hopper-record", "ooga-chat-app", "character-catalog-app", "equipment-app"];
+const reachOf = (text, changed) => {
+  const { starts, names } = statementsOf(text), lines = text.split("\n"), declared = new Map(), ids = [];
+  const at = (line) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= line) lo = mid; else hi = mid - 1; } return lo; };
+  for (let k = 0; k < starts.length; k++) {
+    const source = lines.slice(starts[k] - 1, k + 1 < starts.length ? starts[k + 1] - 1 : lines.length).join("\n"), head = lines[starts[k] - 1];
+    for (const [, name] of head.matchAll(/(?:^(?:export\s+)?(?:const|let|var)\s+|,\s*)([A-Za-z_$][\w$]*)\s*=(?![=>])/g)) declared.set(name, k);
+    const fn = head.match(/^(?:async\s+)?(?:function\*?|class)\s+([A-Za-z_$][\w$]*)/); if (fn) declared.set(fn[1], k);
+    if (/^import\b/.test(head)) for (const [, name] of source.replace(/ from .*/s, "").matchAll(/([A-Za-z_$][\w$]*)(?=\s*[,}]|\s+from)/g)) declared.set(name, k);
+    const literal = [...source.matchAll(/(?:^|[^.\w$])scene\(\s*"([\w-]+)"|scene:\s*"([\w-]+)"|ARGS\.includes\("([\w-]+)"\)/g)].map((m) => m[1] || m[2] || m[3]);
+    const computed = /(?:^|[^.\w$])scene\(\s*[A-Za-z_$]|scene:\s*[A-Za-z_$][\w$]*\s*[,}]/.test(source) && /tasks\.push|(?:^|[^.\w$])scene\(/.test(source);
+    const named = computed ? SCENES.filter((id) => source.includes(`"${id}"`)) : [];
+    ids.push(computed && !named.length ? ["full"] : [...new Set([...literal, ...named])].filter((id) => SCENES.includes(id) || STANDALONE.includes(id)));
+  }
+  const users = starts.map(() => []);
+  names.forEach((words, k) => { for (const w of words) { const d = declared.get(w); if (d !== undefined && d !== k) users[d].push(k); } });
+  const seen = new Set(), queue = [], out = new Set(), owns = new Set(declared.values());
+  for (const line of changed) { const k = at(line); if (k < 0 || starts[k] > line) continue; if (!owns.has(k) && !ids[k].length) return ["full"]; if (!seen.has(k)) { seen.add(k); queue.push(k); } }
+  while (queue.length) { const k = queue.pop(); ids[k].forEach((id) => out.add(id)); for (const u of users[k]) if (!seen.has(u)) { seen.add(u); queue.push(u); } }
+  return [...out];
+};
+const changedArgs = (args) => {
+  const git = (...a) => { const r = spawnSync("git", a, { cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8" }); if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr.trim()}`); return r.stdout; };
+  const base = process.env.CHANGED_BASE || git("merge-base", "HEAD", git("rev-parse", "--verify", "-q", "origin/rock").trim() ? "origin/rock" : "rock").trim();
+  const files = new Set([...git("diff", "--name-only", base).split("\n"), ...git("ls-files", "--others", "--exclude-standard").split("\n")].filter(Boolean));
+  const groups = new Map([...readFileSync(new URL("../src/index.html", import.meta.url), "utf8").matchAll(/<script src="js\/([^"]+)"([^>]*)>/g)].map(([, file, rest]) => [file, (rest.match(/data-defer="([^"]+)"/) || [, ""])[1]]));
+  const why = new Map(), want = (name, file) => { if (!why.has(name)) why.set(name, file); };
+  for (const file of files) {
+    const js = file.match(/^src\/js\/([^/]+\.js)$/), name = js && js[1];
+    if (file === "test/run.mjs") {
+      const changed = [];
+      for (const [, from, count = "1", added] of git("diff", "-U0", base, "--", file).matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@[^\n]*\n((?:[-+][^\n]*\n?)*)/gm)) {
+        if (added.split("\n").every((l) => !l || /^[-+]\s*(\/\/.*)?$/.test(l))) continue;
+        for (let l = +from - (+count ? 0 : 0); l < +from + Math.max(+count, 1); l++) changed.push(Math.max(l, 1));
+      }
+      for (const name of reachOf(readFileSync(new URL("./run.mjs", import.meta.url), "utf8"), changed)) want(name, file);
+    } else if (/^test\/|^package\.json$/.test(file)) want("full", file);
+    else if (name && groups.get(name)) { const rule = DEFER_SCENES.find(([test]) => test.test(groups.get(name))); rule ? rule[1].forEach((s) => want(s, file)) : want("full", file); }
+    else if (name && SCENE_FILES.some(([test]) => test.test(name))) for (const [test, scenes] of SCENE_FILES) { if (test.test(name)) scenes.forEach((s) => want(s, file)); }
+    else if (/^src\/characters\/|^src\/equipment\//.test(file)) { want("studio", file); want("equipment-app", file); }
+    else if (/^src\/ooga-chat\//.test(file)) want("ooga-chat-app", file);
+    else if (file === "src/poker-panel.css") want("poker", file);
+    else if (/^src\//.test(file) && !/^src\/map\//.test(file)) want("full", file);
+  }
+  const picked = why.has("full") ? ["full"] : [...why.keys()];
+  console.log(`changed since ${base.slice(0, 8)}: ${files.size} files → ${picked.length ? picked.map((s) => `${s} (${why.get(s)})`).join(", ") : "the global tier alone"}`);
+  if ([...files].some((f) => f.startsWith("worker/"))) console.log("changed: the Worker changed too; its checks run apart: node --test \"worker/test/*.test.mjs\"");
+  if (args.includes("--list")) process.exit(0);
+  return [...args.filter((a) => a !== "changed" && a !== "--list"), ...picked];
+};
+const ARGS = process.argv.slice(2).includes("changed") ? changedArgs(process.argv.slice(2)) : process.argv.slice(2);
 for (const a of ARGS) if (!SCENES.includes(a) && !["--browser-only", "unit", "poker-unit", "cloud-hopper-arcade", "cloud-hopper-record", "cloud-hopper-controller", "highscores-unit", "chat-unit", "integration-unit", "ooga-chat-app", "character-catalog-app", "equipment-app", "svrn-unit", "svrn-review", "vacancy-unit", "rescue-unit", "wallets-unit", "portal-unit", "water-baseline", "water-review", "water-unit", "stackchain-review", "stackchain-unit", "dsb-menus-unit", "maxis-unit", "exterior-unit", "rulers-unit", "ink-unit", "big-unit", "perf", "full", "poker-protocol"].includes(a)) throw new Error(`Unknown argument "${a}" (unit | perf | full | poker-protocol | --browser-only <scene> | ${SCENES.join(" | ")})`);
 const ONLY = process.env.ONLY || ""; // Optional comma-separated substrings within the requested scenes.
 const onlyMatches = value => ONLY.split(",").some(part => value.includes(part));
