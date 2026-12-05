@@ -88,7 +88,7 @@
         k.parts.legR.geometry = k.parts.legL.geometry = out;
         for (const side of [-1, 1]) {
           addChild(k.parts[side < 0 ? "legR" : "legL"], createNode({
-            position: { x: side * 2.2 * k.u, y: -5.4 * k.u, z: 0.3 * k.u },
+            position: { x: side * 2.2 * k.u, y: -5.75 * k.u, z: 0.3 * k.u },
             scale: { x: k.u, y: k.u, z: k.u },
             geometry: letter(side)
           }));
