@@ -1,22 +1,24 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  const { box, merge, makeVox } = BL.models;
+  const { makeVox, geometry, pushVert, face } = BL.models;
   const { createNode, addChild } = BL.scene;
   const letter = (side) => {
-    const parts = [], rows = 9, tall = 1.0, cell = tall / rows, wide = 0.85, stem = 0.23, lean = 0.4;
-    const stroke = (color, dz, dy, depth) => {
-      for (let r = 0; r < rows; r++) {
-        const t = r / (rows - 1), y = (0.5 - t) * tall + dy, shift = (0.5 - t) * lean + dz;
-        const mid = -wide / 2 + stem * 0.5 + (wide - stem) * t;
-        for (const [from, to] of [[-wide / 2, -wide / 2 + stem], [wide / 2 - stem, wide / 2], [mid - 0.17, mid + 0.17]]) {
-          parts.push(box({ w: depth, h: cell * 1.02, d: to - from, color, offset: { x: side * depth / 2, y, z: -side * ((from + to) / 2 + shift) } }));
-        }
+    const g = geometry(), ink = [140, 144, 150], rows = 9, tall = 1.0, cell = tall / rows, wide = 0.85, stem = 0.23, lean = 0.4;
+    for (let r = 0; r < rows; r++) {
+      const t = r / (rows - 1), y = (0.5 - t) * tall, shift = (0.5 - t) * lean;
+      const mid = -wide / 2 + stem * 0.5 + (wide - stem) * t;
+      const y0 = y - cell * 0.51, y1 = y + cell * 0.51;
+      for (const [from, to] of [[-wide / 2, -wide / 2 + stem], [wide / 2 - stem, wide / 2], [mid - 0.17, mid + 0.17]]) {
+        const z0 = -side * (from + shift), z1 = -side * (to + shift);
+        const a = pushVert(g, 0, y0, z0), b = pushVert(g, 0, y0, z1), c = pushVert(g, 0, y1, z1), d = pushVert(g, 0, y1, z0);
+        face(g, [a, b, c, d], ink);
+        face(g, [a, d, c, b], ink);
       }
-    };
-    stroke("#3a3d42", -0.07, -0.07, 0.05);
-    stroke("#8c9096", 0, 0, 0.09);
-    return merge(...parts);
+    }
+    g.castShadow = false;
+    g.depthOffset = true;
+    return g;
   };
   BL.characters.add({
     handle: "hashbooga",
@@ -88,7 +90,7 @@
         k.parts.legR.geometry = k.parts.legL.geometry = out;
         for (const side of [-1, 1]) {
           addChild(k.parts[side < 0 ? "legR" : "legL"], createNode({
-            position: { x: side * 2.2 * k.u, y: -5.75 * k.u, z: 0.3 * k.u },
+            position: { x: side * 1.7 * k.u, y: -5.75 * k.u, z: 0.3 * k.u },
             scale: { x: k.u, y: k.u, z: k.u },
             geometry: letter(side)
           }));
