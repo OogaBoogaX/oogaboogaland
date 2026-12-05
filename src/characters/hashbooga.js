@@ -1,0 +1,143 @@
+(() => {
+  "use strict";
+  const BL = window.BL;
+  const { box, merge, makeVox } = BL.models;
+  const { createNode, addChild } = BL.scene;
+  const letter = (side) => {
+    const parts = [], rows = 9, tall = 1.0, cell = tall / rows, wide = 0.85, stem = 0.23, lean = 0.4;
+    const stroke = (color, dz, dy, depth) => {
+      for (let r = 0; r < rows; r++) {
+        const t = r / (rows - 1), y = (0.5 - t) * tall + dy, shift = (0.5 - t) * lean + dz;
+        const mid = -wide / 2 + stem * 0.5 + (wide - stem) * t;
+        for (const [from, to] of [[-wide / 2, -wide / 2 + stem], [wide / 2 - stem, wide / 2], [mid - 0.17, mid + 0.17]]) {
+          parts.push(box({ w: depth, h: cell * 1.02, d: to - from, color, offset: { x: side * depth / 2, y, z: -side * ((from + to) / 2 + shift) } }));
+        }
+      }
+    };
+    stroke("#3a3d42", -0.07, -0.07, 0.05);
+    stroke("#8c9096", 0, 0, 0.09);
+    return merge(...parts);
+  };
+  BL.characters.add({
+    handle: "hashbooga",
+    joined: 1796507881,
+    lastCommit: 1796507881,
+    look: {
+      build: "normal",
+      height: 0.8,
+      skin: "#dcae96",
+      hair: "#dcae96",
+      fur: "#b98470",
+      eyeColor: "#1c1512",
+      face: "none",
+      bald: true,
+      hairless: true,
+      cleanShaven: true,
+      noBrow: true,
+      noFlaps: true
+    },
+    voice: {
+      poke: "Oh. Hi. Ooga is here, I guess.",
+      idle: [
+        "Ooga is fine. Ooga is just resting his eyes.",
+        "Nice day. Probably. Ooga has not checked.",
+        "Shorts are comfy. That is the whole plan.",
+        "One tear. Very small tear. Ooga is okay.",
+        "Number go up, number go down. Ooga naps.",
+        "Walk later. Sit now.",
+        "Ooga is not sad. Ooga is just built like this.",
+        "Round is a good shape. Ooga checked.",
+        "Maybe snack. Maybe not. Ooga will see.",
+        "Everything is okay. Mostly. Sort of."
+      ]
+    },
+    dress: {
+      torso(k, v) {
+        const tee = k.color("#111111"), teeDk = k.color("#0a0a0a"), collar = k.color("#262626");
+        const denim = k.color("#2b4a86"), denimDk = k.color("#213a6b");
+        const belt = k.color("#1a1a1a"), buckle = k.color("#b8b8b8"), buckleDk = k.color("#8e8e8e"), mark = k.color("#9aa0a6");
+        v.fill(0, 8, 0, 2, 0, 5, k.jit(denim, denimDk, 0.12));
+        v.fill(0, 8, 4, 7, 0, 5, k.jit(tee, teeDk, 0.1));
+        v.fill(2, 6, 7, 7, 5, 5, collar);
+        v.fill(0, 8, 3, 3, 0, 5, belt);
+        v.fill(3, 5, 3, 3, 5, 5, buckle);
+        v.set(3, 3, 5, buckleDk);
+        v.set(5, 3, 5, buckleDk);
+        v.set(6, 6, 5, mark);
+      },
+      gear(k) {
+        const tee = k.color("#111111"), teeDk = k.color("#0a0a0a"), skin = k.skinJ;
+        const denim = k.color("#2b4a86"), denimDk = k.color("#213a6b");
+        const white = k.color("#eeeeee"), sole = k.color("#cfcfcf"), heel = k.color("#4a4d52");
+        const arm = makeVox();
+        arm.fill(-1, 3, 8, 10, -1, 3, k.jit(tee, teeDk, 0.1));
+        arm.fill(-1, 3, 8, 8, -1, 3, teeDk);
+        arm.fill(0, 2, 2, 7, 0, 2, skin);
+        arm.fill(-1, 3, 0, 1, -1, 3, skin);
+        const geo = k.vg(arm, { x: -1.5 * k.u, y: -11 * k.u, z: -1.5 * k.u });
+        k.parts.armR.geometry = k.parts.armL.geometry = geo;
+        const leg = makeVox();
+        leg.fill(0, 3, 3, 3, 0, 3, skin);
+        leg.fill(0, 3, 4, 4, 0, 3, k.jit(denim, denimDk, 0.12));
+        leg.fill(0, 3, 2, 2, 0, 3, white);
+        leg.fill(0, 3, 1, 1, 0, 5, white);
+        leg.fill(0, 3, 0, 0, 0, 5, sole);
+        leg.fill(0, 3, 1, 1, 0, 0, heel);
+        const out = k.vg(leg, { x: -2 * k.u, y: -5 * k.u, z: -2.5 * k.u });
+        k.parts.legR.geometry = k.parts.legL.geometry = out;
+        for (const side of [-1, 1]) {
+          addChild(k.parts[side < 0 ? "legR" : "legL"], createNode({
+            position: { x: side * 2.2 * k.u, y: -5.4 * k.u, z: 0.3 * k.u },
+            scale: { x: k.u, y: k.u, z: k.u },
+            geometry: letter(side)
+          }));
+        }
+      },
+      eyes(k, v) {
+        const lid = k.color("#c99a8a"), lidDk = k.color("#a77c6e"), bag = k.color("#b98470");
+        const white = k.color("#e9dfd4"), dark = k.color("#1c1512");
+        for (const cx of [1, 5]) {
+          v.fill(cx - 1, cx + 1, 4, 5, 5, 5, lid);
+          v.fill(cx - 1, cx + 1, 4, 4, 5, 5, lidDk);
+          v.set(cx - 1, 3, 5, white);
+          v.set(cx + 1, 3, 5, white);
+          v.set(cx, 3, 5, dark);
+          v.fill(cx - 1, cx + 1, 2, 2, 5, 5, bag);
+          k.eyeCells.push([cx, 3]);
+        }
+        return true;
+      },
+      mark(k, v) {
+        const lip = k.color("#b07a68"), lipDk = k.color("#8d5d4e"), tear = k.color("#99d6e8"), tearHi = k.color("#c9ecf5");
+        v.fill(1, 5, 1, 1, 6, 6, lip);
+        v.fill(1, 5, 0, 0, 6, 6, lipDk);
+        v.set(0, 1, 5, lip);
+        v.set(6, 1, 5, lip);
+        v.fill(0, 0, 0, 2, 5, 5, tear);
+        v.set(0, 2, 5, tearHi);
+      },
+      model(k, wear) {
+        const u = k.u, body = wear(), S = BL.heroBody.trunk(!!k.traits.slim);
+        const low = S.low, span = S.top - low, verts = body.torso.verts;
+        const wide = [[0, 1.56], [0.22, 1.78], [0.42, 1.55], [0.62, 1.34], [0.82, 1.28], [1, 1.22]];
+        const front = [[0, 1.14], [0.22, 1.28], [0.45, 1.16], [0.65, 1.22], [0.85, 1.16], [1, 1.06]];
+        const back = [[0, 0.92], [0.22, 0.94], [0.55, 0.98], [1, 1]];
+        const at = (knots, t) => {
+          const x = t < 0 ? 0 : t > 1 ? 1 : t;
+          let i = 1;
+          while (i < knots.length - 1 && x > knots[i][0]) i++;
+          const a = knots[i - 1], b = knots[i];
+          return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
+        };
+        const cap = at(wide, 1);
+        body.armX *= cap < 1.3 ? 1.3 : cap;
+        for (let i = 0; i < verts.length; i += 3) {
+          const y = verts[i + 1] / u, t = (y - low) / span, s = at(wide, t), cz = S.ring(y)[3] * u;
+          verts[i] *= s;
+          verts[i + 2] = cz + (verts[i + 2] - cz) * (verts[i + 2] > cz ? s * at(front, t) : at(back, t));
+        }
+        return body;
+      }
+    }
+  });
+})();
