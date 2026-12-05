@@ -1220,3 +1220,72 @@ test("the bridge's /catalog: only Ooga Chat's edge of the same environment, answ
   assert.equal(off.status, 404, "no catalog bound: the island's own catalog_disabled");
   assert.equal((await off.json()).error, "catalog_disabled");
 });
+
+test("throwables: anyone in a chat throws at its stage, everyone there sees it once from the sender's own id; the sender's, the target's and the chat's limits, the target's own word, a host's pause, a wake and a reconnect", async () => {
+  now += START_GAP_MS;
+  const { THROW_GAP_MS, THROW_TARGET_BURST, THROW_CHAT_BURST } = await import("../src/audience.js");
+  const w = await world();
+  const { chat } = await startChat(w.env, host(1), { title: "Throws", zone: "main" });
+  const amy = await connect(w, chat.id, 1), cyd = await connect(w, chat.id, 3), dot = await connect(w, chat.id, 4);
+  const { a, ctx } = w.objects.get(chatName(chat.id));
+  const thrown = (p) => p.ws.sent.filter((m) => m.type === "throw");
+  // A listener throws at the host, naming someone else as the sender: the server's own id goes out, once to each.
+  const first = await ask(cyd, { type: "throw", item: "poop", to: "gh:1", from: "gh:4" });
+  assert.equal(first.ok, true);
+  for (const p of [amy, cyd, dot]) assert.deepEqual(thrown(p).map(({ item, from, to }) => ({ item, from, to })), [{ item: "poop", from: "gh:3", to: "gh:1" }]);
+  assert.equal(new Set([amy, cyd, dot].map((p) => thrown(p)[0].eventId)).size, 1, "one event, one id");
+  // The same request again is answered as before and throws nothing more.
+  const retried = cyd.ws.sent.length;
+  await cyd.a.webSocketMessage(cyd.ws, JSON.stringify({ requestId: rid - 1, type: "throw", item: "poop", to: "gh:1" }));
+  assert.equal(cyd.ws.sent.length, retried + 1);
+  assert.equal(thrown(amy).length, 1, "a retried request is never a second throw");
+  assert.deepEqual((await ask(cyd, { type: "throw", item: "rocket", to: "gh:1" })).error, { code: "cooldown", retryable: true, retryAfter: THROW_GAP_MS / 1000 }, "the sender waits");
+  for (const [msg, code] of [[{ item: "pie", to: "gh:1" }, "malformed"], [{ item: "poop", to: "nobody" }, "malformed"], [{ item: "poop", to: "gh:4" }, "not_speaking"], [{ item: "poop", to: "gh:3" }, "not_allowed"], [{ item: "poop", to: "gh:7" }, "not_speaking"]]) {
+    now += THROW_GAP_MS;
+    assert.equal((await ask(cyd, { type: "throw", ...msg })).error.code, code, JSON.stringify(msg));
+  }
+  // Many senders at one person: past the target's burst, refused; the chat's own burst bounds the room.
+  now += 60 * 1000;
+  const crowd = [];
+  for (let n = 5; n < 5 + THROW_CHAT_BURST + 2; n++) crowd.push(await connect(w, chat.id, n));
+  const atAmy = [];
+  for (const p of crowd.slice(0, THROW_TARGET_BURST + 1)) { const r = await ask(p, { type: "throw", item: "rocket", to: "gh:1" }); atAmy.push(r.ok || r.error.code); }
+  assert.deepEqual(atAmy, [...Array(THROW_TARGET_BURST).fill(true), "target_busy"]);
+  // Many senders across the stage: the chat's own burst runs out before any one target's does.
+  now += 60 * 1000;
+  for (const [p, id] of [[cyd, "gh:3"], [dot, "gh:4"]]) { await ask(amy, { type: "cohost", id, on: true }); assert.equal((await ask(p, { type: "cohostAnswer", accept: true })).ok, true); }
+  const room = [];
+  for (let i = 0; i <= THROW_CHAT_BURST; i++) { const r = await ask(crowd[i], { type: "throw", item: "poop", to: ["gh:1", "gh:3", "gh:4"][i % 3] }); room.push(r.ok || r.error.code); }
+  assert.deepEqual(room, [...Array(THROW_CHAT_BURST).fill(true), "rate_limited"], "co-hosts are thrown at too; the chat holds the room's rate");
+  // The throw the chat's limit refused cost its target nothing: their bucket stands where the accepted ones left it.
+  const target = ["gh:1", "gh:3", "gh:4"][THROW_CHAT_BURST % 3], held = a.throwTargets.get(target).tokens;
+  assert.equal((await ask(crowd[THROW_CHAT_BURST + 1], { type: "throw", item: "poop", to: target })).error.code, "rate_limited");
+  assert.equal(a.throwTargets.get(target).tokens, held, "a refused throw spends none of the target's burst");
+  // The target's own word: off, refused, kept over a wake; back on, thrown at again.
+  now += 60 * 1000;
+  assert.equal((await ask(amy, { type: "catching", on: false })).ok, true);
+  assert.equal((await ask(dot, { type: "throw", item: "poop", to: "gh:1" })).error.code, "not_catching");
+  const woken = new Audience(ctx, w.env);
+  await ctx.ready;
+  assert.deepEqual([...woken.noCatch], ["gh:1"], "a wake keeps it");
+  assert.equal((await ask(amy, { type: "catching", on: true })).ok, true);
+  now += THROW_GAP_MS;
+  assert.equal((await ask(dot, { type: "throw", item: "poop", to: "gh:1" })).ok, true);
+  // A host pauses them for the chat: everyone hears it; a listener can't; back on, they go again.
+  now += THROW_GAP_MS;
+  assert.equal((await ask(crowd[0], { type: "throws", on: false })).error.code, "not_host");
+  assert.equal((await ask(amy, { type: "throws", on: false })).ok, true);
+  assert.equal(cyd.ws.sent.filter((m) => m.type === "chat").at(-1).chat.throws, false);
+  assert.equal((await ask(cyd, { type: "throw", item: "poop", to: "gh:1" })).error.code, "throws_paused");
+  assert.equal((await ask(amy, { type: "throws", on: true })).ok, true);
+  assert.equal((await ask(cyd, { type: "throw", item: "poop", to: "gh:1" })).ok, true);
+  // A reconnect: the new connection's snapshot holds no throw, and nothing earlier is sent again.
+  const before = thrown(dot).length;
+  const back = await connect(w, chat.id, 4);
+  assert.equal(thrown(back).length, 0, "a new connection hears no earlier throw");
+  assert.equal(thrown(dot).length, before);
+  assert.equal(a.throwSeq > 0 && !JSON.stringify(await ctx.storage.get("roles")).includes("throw\":"), true, "throws are never kept");
+  // An ended chat keeps nobody's word.
+  await ask(amy, { type: "end" });
+  assert.equal(await ctx.storage.get("catching"), undefined);
+});

@@ -6,7 +6,7 @@
 // the name on one line, cut short with its whole self in the title; then
 // the role, a speaker's voice mark first. Reads nothing at load but window.BL, so Ooga Chat shares it.
 // `create(list, { mic(id), menu(id, tile) })` takes the <ul>, what a press on a voice mark does and, optionally, on a
-// portrait or Enter or Space on a focused tile (a hosted chat's tile menu). Returns:
+// portrait or a name or Enter or Space on a focused tile (a hosted chat's tile menu). Returns:
 //   draw(items, describe)  one pass in the list's order: `describe(item, tile)` writes each item into one scratch tile
 //                          ({ id, display, role, source, walking, face, look, hand, self, micDisabled, micPressed, micWords, and
 //                          and a hosted chat's `rank` and `request` as `data-` attributes, `chat` saying "speaking",
@@ -196,7 +196,7 @@
     const onClick = (event) => {
       const button = event.target.closest(".cloud-mic"), li = button && button.closest(".cloud-tile");
       if (li && !button.disabled) mic(li.dataset.id);
-      const face = menu && event.target.closest(".cloud-face");
+      const face = menu && event.target.closest(".cloud-face, .cloud-name");
       if (face && list.contains(face)) menu(face.parentElement.dataset.id, face.parentElement);
     };
     list.addEventListener("click", onClick);

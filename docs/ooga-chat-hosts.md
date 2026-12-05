@@ -223,6 +223,51 @@ zone.
 `OOGA_CHAT_FEATURES`, the edge's `cloud`), and are removed in a follow-up once hosted chats are live. Clouds come back
 in the second PR inside each chat's copy.
 
+## Throwables
+
+Approved by the maintainer on #730 (2026-11-29): a first, free version, portrait to portrait, in Ooga Chat and the
+island's Ooga Chat panel. Physical projectiles between 3D characters, and any payment, are not part of it.
+
+- **Sending.** A press on a host's, co-host's or speaker's picture or name (or Enter or Space on their focused tile)
+  opens the tile menu: their picture, name and role at its head, then **Lob poop 💩** and **Launch rocket 🚀**, large and
+  labelled. One press sends and closes it, with no confirmation. Anyone in the chat may throw, listener or speaker; no
+  microphone is needed. Under them the viewer's own controls (Mute for me or Unmute for me, a voice muted for this
+  viewer alone), then, apart under "Host controls", what the viewer's rank allows, as before. On a desktop the menu
+  stands beside the tile; under 600 px it is a sheet at the screen's foot with 44 px controls.
+- **Seeing.** Everyone in the chat, sender and recipient included, sees each accepted throw live, drawn between the two
+  portraits as their own roster lays them out (`src/js/chat-throws.js`, one fixed layer clipped to the roster's visible
+  box). Poop goes in an arc from the sender's picture to the recipient's and lands with a little splat that fades; the
+  rocket points at the target, speeds up with a short trail and ends in a small burst. Both are silent and last about
+  two seconds at most past their flight, take no presses, and never touch the tiles, so faces, names, raised hands,
+  reactions and microphones stay readable. The recipient also hears it in words through the chat's live region.
+- **From off screen.** A flight starts from the sender's actual picture, wherever the roster's scroll has it. It flies at
+  one speed, so from a picture below the visible roster it is hidden until its path reaches the roster's box and comes
+  in from the bottom then, as late as the distance makes it: there is no shortcut, no stand-in for the sender and no
+  edge marker for them, and nothing scrolls. Each flight reads both pictures' places every frame, so a scroll mid-flight
+  carries it with them, and each viewer sees the part their own scroll shows. A recipient out of sight gets a brief
+  marker at the roster's edge with the item and an arrow toward them; the view never scrolls to them. However far down
+  the sender, the flight keeps its speed. A sender with no tile on this viewer's roster gets the reduced-motion blip.
+- **Reduced motion.** No flight: the item shows briefly on the sender's picture, then on the recipient's.
+- **Cooldown and limits.** After a throw the chat accepted, the menu's throwables wait 3 s, saying "Ready again in N s" under them, and come
+  back by themselves while the menu is open. The server holds the same wait for each account across its tabs
+  (`THROW_GAP_MS`), at most 3 at one person refilled one every 2 s (`THROW_TARGET_BURST`, `THROW_TARGET_HZ`), and 6 in
+  the chat refilled 2 a second (`THROW_CHAT_BURST`, `THROW_CHAT_HZ`). These are a first release's choice, to review, not
+  a measured capacity.
+- **Settings.** A host or co-host pauses throwables for the chat with the switch in the Requests pop-up (`throws`; the
+  chat's word carries `throws`, and the throwables show disabled with "A host paused throwables"). Anyone turns off
+  being thrown at with the switch in their own tile's menu ("Let people throw things at me"), kept in this browser
+  (localStorage `ooga-chat-catching`) and told to each chat, on or off, as it is joined; the chat keeps it by account until it ends.
+  A voice muted here keeps its sender's throws off this viewer's screen. Removal still keeps a removed person out.
+- **Wire.** `{ type: "throw", requestId, item: "poop" | "rocket", to }`: the chat checks, as it stands now, that the
+  chat runs and throwables are on, that the target is someone else in the chat and on its stage (a host, co-host or
+  speaker) and takes throws, then the three limits, and sends every connection in the chat
+  `{ type: "throw", eventId, item, from, to, at }`, `from` the sending connection's own account. Refusals are
+  `malformed`, `not_allowed`, `not_speaking`, `throws_paused`, `not_catching`, `cooldown` (with `retryAfter`),
+  `target_busy` and `rate_limited`. A retried request gets its first answer and throws nothing more. A throw is never
+  stored or sent again, so a reconnect's snapshot holds none and nothing replays; pages also draw each `eventId` once.
+  `{ type: "catching", requestId, on }` is a person's own word; `{ type: "throws", requestId, on }` a host's or
+  co-host's switch. The chat lists `throw-v1` in its features.
+
 ## Notifications
 
 | Event | Who | What |
@@ -238,6 +283,7 @@ in the second PR inside each chat's copy.
 | host handed over | everyone | the badge moves; a toast for the new host |
 | removed from the chat | that person | "A host removed you from this chat", back to the list |
 | the chat ended | everyone in it | "The chat ended", back to the list |
+| a throw at them | the recipient | "bea lobbed poop at you" or "bea launched a rocket at you" |
 
 Screen readers hear every one of these through one polite live region a panel; nothing is announced twice across the
 toast and the region.
@@ -249,7 +295,7 @@ toast and the region.
 - The queue is a list whose rows each have two named buttons ("Approve bea", "Decline bea").
 - The invite card takes focus when it opens (it is the one thing waiting on the person) and closes on Not now or
   Escape.
-- Under 400 px the tile menu and the queue open as sheets from the panel's foot, 44 px controls.
+- Under 600 px the tile menu, and under 400 px the queue, open as sheets from the panel's foot, 44 px controls.
 - Every pop-up follows AGENTS.md's look (wood frame, words on slabs, one amber action) and joins `pad-focus.js`.
 
 ## Server

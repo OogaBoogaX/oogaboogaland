@@ -78,7 +78,8 @@
       },
       subscribe: () => () => {}
     };
-    const view = BL.chatHosts.create({ node, head, space, chats, joinVoice: () => ctx.actions.joinVoice(), mute: () => ctx.actions.mute(), faceOf, islandView, goThere });
+    const localMute = { muted: (id) => ctx.media.mutedLocally(id), toggle: (id) => ctx.media.muteLocal(id, !ctx.media.mutedLocally(id)) };
+    const view = BL.chatHosts.create({ node, head, space, chats, joinVoice: () => ctx.actions.joinVoice(), mute: () => ctx.actions.mute(), faceOf, islandView, goThere, localMute });
     // The list tabs' footers end or leave the chat as the Ooga Chat tab's does (ooga-chat-panels.js `accountRow`).
     ctx.actions.endChat = (at) => view.endFrom(at);
     ctx.actions.leaveChat = (at) => view.leaveFrom(at);
