@@ -132,8 +132,8 @@
         v.fill(1, 5, 0, 0, 6, 6, lipDk);
         v.set(0, 1, 5, lip);
         v.set(6, 1, 5, lip);
-        v.fill(0, 0, 0, 2, 5, 5, tear);
-        v.set(0, 2, 5, tearHi);
+        v.fill(0, 0, 0, 2, 6, 6, tear);
+        v.set(0, 2, 6, tearHi);
       },
       model(k, wear) {
         const u = k.u, body = wear(), S = BL.heroBody.trunk(!!k.traits.slim);
