@@ -115,8 +115,8 @@
   BL.characters.add({
     handle: "hashbooga",
     display: "Hash Brown",
-    joined: 1796507881,
-    lastCommit: 1796522980,
+    joined: 1796523166,
+    lastCommit: 1796523170,
     look: {
       build: "normal",
       height: 0.8,
