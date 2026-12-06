@@ -117,7 +117,7 @@
   ));
   const frogPet = (k) => {
     const H = BL.heroBody, u = k.u, h = k.h;
-    const G = "#4fd45c", D = "#2d9a3c", B = "#eaf6cc", L = "#a0543c", LD = "#7a3828", W = "#f7f5ec", I = "#1a1816", C = "#3aa746";
+    const G = "#4fd45c", D = "#2d9a3c", B = "#eaf6cc", L = "#a4453a", LD = "#7a3228", W = "#f7f5ec", I = "#1a1816", C = "#3aa746";
     const g = geometry();
     H.loft(g, [[0.2, 1.15, 1.05, 0.45, 0, 0.1], [1.2, 1.65, 1.45, 0.6, 0, 0.18], [2.4, 1.7, 1.5, 0.62, 0, 0.15], [3.3, 1.2, 1.15, 0.45, 0, 0.05]], G);
     H.loft(g, [[0.45, 0.9, 0.22, 0.12, 0, 0.95], [1.35, 1.2, 0.26, 0.14, 0, 1.28], [2.25, 1.15, 0.24, 0.14, 0, 1.2], [3.0, 0.7, 0.16, 0.1, 0, 0.85]], B);
@@ -129,8 +129,9 @@
       const px = cx - 0.42, py = cy - 0.12, pz = cz + 1.05;
       H.loft(g, [[py - 0.38, 0.38, 0.38, 0.16, px, pz], [py, 0.44, 0.44, 0.18, px, pz], [py + 0.38, 0.38, 0.38, 0.16, px, pz]], I);
     }
-    H.loft(g, [[4.75, 1.85, 0.22, 0.1, 0, 2.35], [5.05, 2.35, 0.36, 0.16, 0, 2.65], [5.35, 1.85, 0.22, 0.1, 0, 2.28]], L);
-    H.loft(g, [[4.95, 1.25, 0.1, 0.05, 0, 2.52], [5.12, 1.7, 0.12, 0.06, 0, 2.72], [5.28, 1.2, 0.1, 0.05, 0, 2.48]], LD);
+    H.slab(g, [[-2.7, 5.02, 2.82], [-0.45, 5.38, 3.12], [0.45, 5.38, 3.12], [2.7, 5.02, 2.82], [2.45, 4.92, 2.88], [-2.45, 4.92, 2.88]], [0, 0.25, 1], 0.22, 1, L);
+    H.slab(g, [[-2.65, 4.92, 2.86], [-0.35, 4.82, 3.14], [0.35, 4.82, 3.14], [2.65, 4.92, 2.86], [2.4, 4.48, 2.84], [0, 4.38, 3.05], [-2.4, 4.48, 2.84]], [0, -0.2, 1], 0.26, 1, L);
+    H.slab(g, [[-2.35, 4.94, 3.0], [0, 5.02, 3.18], [2.35, 4.94, 3.0], [2.2, 4.86, 3.0], [0, 4.84, 3.18], [-2.2, 4.86, 3.0]], [0, 0, 1], 0.08, 1, LD);
     const node = createNode({ position: { x: 0.62 * h, y: -k.legH, z: -0.18 * h }, geometry: H.scaled(g, u) });
     const fore = H.scaled(H.loft(geometry(), [[0, 0.4, 0.44, 0.16], [-1.35, 0.36, 0.4, 0.14], [-1.85, 0.3, 0.34, 0.12], [-2.2, 0.4, 0.46, 0.14, 0, 0.16]], [D, G, G]), u);
     const hind = H.scaled(H.loft(geometry(), [[0, 0.62, 0.74, 0.24, 0, 0.14], [-1.1, 0.8, 0.9, 0.28, 0, 0.32], [-2.0, 0.52, 0.58, 0.2, 0, 0.14], [-2.5, 0.62, 0.8, 0.22, 0, 0.42]], [D, G, G]), u);
@@ -212,6 +213,30 @@
     const a = rings[i - 1], b = rings[i], t = (y - a.y) / (b.y - a.y);
     return { w: a.w + (b.w - a.w) * t, f: a.f + (b.f - a.f) * t, k: a.k + (b.k - a.k) * t, m: a.m + (b.m - a.m) * t };
   };
+  const dropBelt = (geo, k, tee) => {
+    const u = k.u, czOf = (y) => BL.heroBody.trunk(!!k.traits.slim).ring(y)[3] * u;
+    const drop = new Set(["26,26,26", "184,184,184", "142,142,142", "138,138,138", "221,221,221"]);
+    const n = geo.verts.length / 3, belt = new Uint8Array(n), keep = new Uint8Array(n);
+    for (const f of geo.faces) {
+      const c = f.color, hit = drop.has(c[0] + "," + c[1] + "," + c[2]);
+      if (hit) f.color = tee.slice();
+      for (const i of f.i) (hit ? belt : keep)[i] = 1;
+    }
+    const shirt = [];
+    const v = geo.verts;
+    for (let i = 0; i < v.length; i += 3) if (!belt[i / 3] || keep[i / 3]) shirt.push(v[i], v[i + 1], v[i + 2]);
+    if (!shirt.length) return;
+    const rings = ringsOf(shirt, u);
+    for (let i = 0; i < v.length; i += 3) if (belt[i / 3] && !keep[i / 3]) {
+      const y = v[i + 1] / u, r = atRing(rings, y), cz = czOf(y);
+      const dx = v[i], dz = v[i + 2] - cz, rad = Math.hypot(dx, dz);
+      if (rad < 1e-9) continue;
+      const a = r.w, b = dz >= 0 ? Math.max(r.f - cz, 1e-6) : Math.max(cz - r.k, 1e-6);
+      const c = dx / rad, si = dz / rad, out = 1 / Math.sqrt((c * c) / (a * a + 1e-12) + (si * si) / (b * b + 1e-12));
+      v[i] = c * out;
+      v[i + 2] = cz + si * out;
+    }
+  };
   const form = (body, k) => {
     const u = k.u, S = BL.heroBody.trunk(!!k.traits.slim);
     const low = S.low, span = S.top - low, verts = body.torso.verts, czOf = (y) => S.ring(y)[3] * u;
@@ -289,7 +314,7 @@
     handle: "hashbooga",
     display: "Hash Brown",
     joined: 1796523166,
-    lastCommit: 1796530895,
+    lastCommit: 1796532350,
     look: {
       build: "normal",
       height: 0.8,
@@ -303,7 +328,6 @@
       cleanShaven: true,
       noBrow: true,
       noFlaps: true,
-      cigarette: true,
       portrait: { min: [-1, -2, -1], max: [7, 7, 8] }
     },
     voice: {
@@ -412,7 +436,7 @@
         const pocket = createNode({ geometry: pocketGeo("#2a2a2a", "#3d3d3d", "#141414", u) });
         pocket.surface = true;
         addChild(k.parts.torso, pocket);
-        pairs.push([pocket.geometry, pocketGeo("#d5d0c8", "#c4bfb6", "#b0aaa0", u)]);
+        pairs.push([pocket.geometry, pocketGeo("#e8772e", "#c45f1e", "#a84e18", u)]);
         const mouse = createNode({ geometry: mouseGeo(u) });
         mouse.surface = true;
         addChild(k.parts.torso, mouse);
@@ -431,6 +455,7 @@
           const paint = { "17,17,17": [244, 241, 234], "10,10,10": [228, 224, 216], "38,38,38": [208, 204, 196], "43,74,134": [232, 119, 46], "33,58,107": [196, 95, 30] };
           const altPal = opt.palette.map((c) => paint[c[0] + "," + c[1] + "," + c[2]] || c);
           const alt = form(wear0(k, { ...opt, palette: altPal }), k);
+          dropBelt(alt.torso, k, [244, 241, 234]);
           for (const key of ["torso", "arm", "armL", "forearm", "forearmL", "leg", "legL", "handR"]) {
             if (body[key] && alt[key] && body[key] !== alt[key]) pairs.push([body[key], alt[key]]);
           }
