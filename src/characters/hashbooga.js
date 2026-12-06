@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  const { makeVox, geometry, pushVert, face, box, merge, bevelBox } = BL.models;
+  const { makeVox, geometry, pushVert, face, box, merge, bevelBox, lathe, noShadow } = BL.models;
   const { createNode, addChild } = BL.scene;
   const letter = (side) => {
     const g = geometry(), ink = [140, 144, 150], rows = 9, tall = 1.0, cell = tall / rows, wide = 0.85, stem = 0.23, lean = 0.4;
@@ -20,6 +20,23 @@
     g.depthOffset = true;
     return g;
   };
+
+  const jointGeometry = (u) => merge(
+    lathe({ profile: [[0.08 * u, -0.22 * u], [0.18 * u, -0.06 * u], [0.28 * u, 0.18 * u], [0.32 * u, 0.48 * u]], segments: 8, color: "#d4cbb6" }),
+    lathe({ profile: [[0.32 * u, 0.22 * u], [0.36 * u, 0.38 * u], [0.34 * u, 1.55 * u], [0.3 * u, 1.7 * u]], segments: 8, color: "#6b4224" }),
+    box({ w: 0.7 * u, h: 0.12 * u, d: 0.7 * u, color: "#4a2c16", offset: { y: 0.3 * u } }),
+    lathe({ profile: [[0.3 * u, 1.65 * u], [0.32 * u, 1.9 * u], [0.4 * u, 3.5 * u], [0.48 * u, 5.4 * u], [0.5 * u, 5.9 * u]], segments: 8, color: "#f1ead8" }),
+    box({ w: 0.08 * u, h: 4.5 * u, d: 0.04 * u, color: "#d4cbb6", offset: { x: 0.38 * u, y: 3.55 * u } }),
+    lathe({ profile: [[0.5 * u, 5.7 * u], [0.56 * u, 5.95 * u], [0.5 * u, 6.18 * u], [0.4 * u, 6.28 * u]], segments: 8, color: "#555555" }),
+    lathe({ profile: [[0.4 * u, 6.1 * u], [0.36 * u, 6.4 * u], [0.18 * u, 6.58 * u], [0, 6.72 * u]], segments: 8, color: "#ff5a1f", emissive: 0.85 }),
+    box({ w: 0.2 * u, h: 0.16 * u, d: 0.2 * u, color: "#ff8a3d", emissive: 1, offset: { y: 6.42 * u } })
+  );
+  const puff = (u, color) => lathe({ profile: [[0, 0], [0.22 * u, 0.1 * u], [0.2 * u, 0.32 * u], [0.1 * u, 0.48 * u], [0, 0.55 * u]], segments: 6, color });
+  const smokeGeometry = (u) => noShadow(merge(
+    BL.models.moved(puff(u, "#c2c2c2"), 0.06 * u, 0, 0.05 * u),
+    BL.models.moved(puff(0.82 * u, "#cccccc"), 0.22 * u, 0.48 * u, -0.1 * u),
+    BL.models.moved(puff(0.62 * u, "#d8d8d8"), -0.08 * u, 0.95 * u, 0.16 * u)
+  ));
   const at = (knots, t) => {
     const x = t < 0 ? 0 : t > 1 ? 1 : t;
     let i = 1;
@@ -152,6 +169,9 @@
         v.set(0, 2, 6, tearHi);
       },
 
+      club(k) {
+        return { default: jointGeometry(k.u), rest: { x: 0.5, z: 0 }, carry: { x: 0.95, z: 0 } };
+      },
       extras(k) {
         const u = k.u, B = (w, h, d, color, x, y, z) => box({ w: w * u, h: h * u, d: d * u, color, offset: { x: x * u, y: y * u, z: z * u } });
         const cloth = "#2a2a2a", seam = "#3d3d3d", slit = "#141414";
@@ -184,6 +204,7 @@
         const node = createNode({ geometry: merge(...parts) });
         node.surface = true;
         addChild(k.parts.torso, node);
+        addChild(k.parts.club, createNode({ position: { x: 0.04 * k.u, y: 6.9 * k.u, z: 0.04 * k.u }, geometry: smokeGeometry(k.u) }));
       },
       model(k, wear) {
         const u = k.u, body = wear(), S = BL.heroBody.trunk(!!k.traits.slim);
