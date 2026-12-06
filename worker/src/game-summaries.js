@@ -19,7 +19,7 @@ const stubOf = (env, name) => {
 // A venue's kept records (game-host.js `kept`): a poker table's hand record, which never changes once kept, and its
 // misdeal log, which changes as misdeals come.
 export const RECORD_MAX_AGE = 86400, LOG_MAX_AGE = 15;
-const RECORD_ID = /^(\d{1,15})-([0-9a-f]{32})$/;
+const RECORD_ID = /^(\d{1,15})-([0-9a-f]{32}|[0-9a-f]{64})$/;
 
 /** GET /api/games/<kind>/<venue>/hands/<at>-<nonce> and /api/games/<kind>/<venue>/misdeals: public, cached at the edge,
  * and an edge miss counted against the address (`GAME_WATCH_LIMITER`, the watchers' own). */

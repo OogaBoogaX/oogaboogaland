@@ -60,7 +60,7 @@
     const have = new Set(openings.map(o => o.slot));
     return { ...record, openings: openings.concat(mine.filter(o => !have.has(o.slot))), you: mine.map(o => o.slot), seedNotice };
   };
-  const proofWords = check => check.ok ? `Hand checked · ${check.opened} cards match the deck committed before the deal${check.seeds ? ` · shuffled by ${check.seeds} player seed${check.seeds === 1 ? "" : "s"}` : " · dealt without player seeds"}` : `Hand record does not check: ${check.problems[0]}`;
+  const proofWords = check => check.ok && check.kind === "blind" ? `Blind record checked · ${check.opened} public cards match the agreed deck · betting and departures are table-reported` : check.ok ? `Hand checked · ${check.opened} cards match the deck committed before the deal${check.seeds ? ` · shuffled by ${check.seeds} player seed${check.seeds === 1 ? "" : "s"}` : " · dealt without player seeds"}` : `Hand record does not check: ${check.problems[0]}`;
   // One table followed at a time over its game-net.js socket (the one the visitor watches or sits at; `watch` moves it),
   // the rest from the lobby's summaries every SUMMARY_MS while shown. The server deals and keeps the clocks.
   const createHosted = (changed, notice) => {
@@ -69,6 +69,49 @@
     const tables = snapshots.map((_, i) => ({ snapshot: () => snapshots[i], get version() { return revisions[i]; }, get playing() { return !["waiting", "showdown"].includes(snapshots[i].phase); } }));
     // The table version a move was sent at, until the server's state answers it (moved on, or `you.ack` refusing it).
     let link = null, selected = 0, last = null, failed = false, account = null, summaryTimer = 0, pending = -1;
+    // At a blind table (#974, poker-blind-seat.js): this page's seat in the encrypted deck, whose key never leaves it.
+    let blindSeat = null, blindWork = false, blindAgain = false, blindTimer = 0;
+    const checkRecord = r => r && r.kind === "blind" ? BL.pokerBlindSeat.verify(r) : Promise.resolve(BL.pokerProof.verify(r));
+    const blindView = s => s && (s.blind || blindSeat?.hand?.observed?.hand === s.game.hand && { phase: "play", n: blindSeat.hand.n });
+    const stopBlind = e => { failed = true; if (link) link.close(); notice("Blind deal stopped: " + e.message); changed(); };
+    const blindAct = s => {
+      const view = blindView(s);
+      if (failed || !blindSeat || !view) return;
+      if (blindWork) { blindAgain = true; return; }
+      blindWork = true;
+      const client = blindSeat;
+      client.act(view, s.you ? s.you.seat : -1, s.game).then(() => {
+        if (client !== blindSeat || !last) return;
+        snapshots[selected] = { ...ownCards(last), clock: null, fairPhase: fairOf(last.game.phase) }; revisions[selected]++; changed();
+      }).catch(stopBlind).finally(() => {
+        blindWork = false;
+        if (client !== blindSeat || failed) return;
+        warnIdentity();
+        if (blindAgain) { blindAgain = false; blindAct(last); }
+      });
+    };
+    // A player whose device identity this browser has not seen for them before, when it had pinned another: said once a
+    // hand, with the code to compare by voice (poker-identity.js).
+    let warned = "";
+    const warnIdentity = () => {
+      const id = blindSeat && blindSeat.identity();
+      if (!id || !id.changed.length) return;
+      const key = blindSeat.hand.n + id.changed.join(",");
+      if (warned === key) return;
+      warned = key;
+      notice(`${id.changed.join(", ")} ${id.changed.length === 1 ? "is" : "are"} playing from a device this browser has not seen for them. Compare the hand code by voice before trusting this hand.`);
+    };
+    // This seat's own two cards, opened here, in place of the face-down pair the table sends.
+    const ownCards = (s) => {
+      if (!blindSeat || !blindView(s)) return s.game;
+      const visible = blindSeat.visible(s.game);
+      if (!s.you || s.you.seat < 0) return visible;
+      const cards = blindSeat.cards(s.you.seat, s.game);
+      if (!cards || cards.some(c => c === null)) return visible;
+      const seats = visible.seats.slice(), own = seats[s.you.seat];
+      if (own) seats[s.you.seat] = { ...own, cards };
+      return { ...visible, seats };
+    };
     // This page's part in the next hand's proof: the nonces it has answered and revealed.
     let answered = "", revealed = "", seedNotice = "", checkedId = "", checkingId = "";
     const takePart = (i, s) => {
@@ -86,9 +129,9 @@
       // Check the record as soon as it arrives, even when the player does not press Verify.
       if (p && p.last && p.last !== checkedId && p.last !== checkingId) {
         const id = p.last; checkingId = id;
-        record().then(r => {
+        record().then(async r => {
+          const check = await checkRecord(r);
           if (selected !== i) return;
-          const check = BL.pokerProof.verify(r);
           checkedId = id;
           if (r.seedNotice) seedNotice = r.seedNotice;
           if (!check.ok || r.seedNotice) notice(r.seedNotice || proofWords(check));
@@ -115,7 +158,9 @@
     // The fairness line's phase (poker-hud.js `fairName`): proving the next deal, a misdeal just now, the hand in play
     // shuffled by seeds, without them or by the table alone (one person and NPCs), and a hand recorded.
     const fairPhase = () => {
-      const p = last && last.proof, phase = last ? last.game.phase : "waiting";
+      const p = last && last.proof, phase = last ? last.game.phase : "waiting", b = last && last.blind;
+      // A blind table's setup and shares, in the encrypted deck's own words (poker-hud.js `fairName`).
+      if (b) return b.phase === "keys" ? "keys" : b.phase === "shuffle" ? "shuffle" : b.phase !== "play" ? "ack" : last.game.board.some(c => c === null) ? "board" : "betting";
       if (!p) return fairOf(phase);
       if (p.misdeal && Date.now() - p.misdeal.at < MISDEAL_SHOWN_MS) return p.misdeal.reason === "restored-stale" || p.misdeal.reason === "save-failed" || p.misdeal.reason === "deploy" ? "void" : "misdeal";
       if (phase === "waiting" || phase === "showdown") return p.next && p.next.phase !== "ready" ? "shuffle" : p.last ? "complete" : "idle";
@@ -127,19 +172,22 @@
       const r = await fetch(`/api/games/poker/table-${selected + 1}/hands/${id}`).catch(() => null);
       const body = r && r.ok ? await r.json().catch(() => null) : null;
       if (!body) throw new Error("The hand's record could not be read");
-      return withMine(body);
+      return body.kind === "blind" ? body : withMine(body);
     };
     const follow = i => {
       if (link) link.close();
       selected = i; last = null; pending = -1; answered = revealed = seedNotice = checkedId = checkingId = "";
-      link = BL.gameNet.open("poker", `table-${i + 1}`, { state: msg => {
+      if (blindSeat) blindSeat.dispose();
+      blindSeat = BL.pokerBlindSeat ? BL.pokerBlindSeat.create({ table: i, send: m => link && link.send(m), login: BL.net.state.me ? BL.net.state.me.login : "" }) : null;
+      link = BL.gameNet.open("poker", `table-${i + 1}`, { other: msg => { if (msg.t === "blind" && blindSeat) { try { blindSeat.heard(msg); } catch (e) { stopBlind(e); return; } if (last) { blindAct(last); snapshots[i] = { ...ownCards(last), clock: null, fairPhase: fairOf(last.game.phase) }; revisions[i]++; changed(); } } }, state: msg => {
         const s = msg.s;
         if (!s || s.v !== 1 || s.table !== i) return;
         if (pending >= 0 && (s.game.version !== pending || s.you && s.you.ack === pending)) pending = -1;
         // The server keeps the turn's clocks itself (`s.clock`); the rules' own practice clock, which it never ticks, is
         // left out, so the panel draws no clock that stands still.
-        last = s; snapshots[i] = { ...s.game, clock: null, fairPhase: fairOf(s.game.phase) }; revisions[i]++;
+        last = s; snapshots[i] = { ...ownCards(s), clock: null, fairPhase: fairOf(s.game.phase) }; revisions[i]++;
         try { takePart(i, s); } catch (e) { notice(e.message); }
+        blindAct(s);
         changed();
       } });
       changed();
@@ -158,6 +206,7 @@
       if (pending >= 0) throw new Error("Your previous move is still being confirmed");
       const v = Number.isSafeInteger(expectedVersion) ? expectedVersion : snapshots[selected].version;
       send(a === "raise" ? { t: "act", a, n, h: hand(), v } : { t: "act", a, h: hand(), v });
+      if (blindSeat && last && last.you) blindSeat.action(a, n, last.you.seat, snapshots[selected]);
       pending = v; changed();
     };
     return { tables,
@@ -166,6 +215,7 @@
         follow(table);
         readSummaries();
         summaryTimer = setInterval(() => { if (!document.hidden) readSummaries(); }, SUMMARY_MS);
+        blindTimer = setInterval(() => { if (last) blindAct(last); }, 1000);
       },
       action(name, value, expectedVersion) {
         if (name === "watch") { if (Number.isInteger(value) && value >= 0 && value < count && value !== selected) follow(value); return; }
@@ -179,8 +229,7 @@
         else if (name === "call") { const l = snapshots[selected].legal; act(l && l.check ? "check" : "call", expectedVersion); }
         else if (name === "raise") act("raise", expectedVersion, value);
         else if (name === "verify") {
-          if (value) { try { const r = withMine(value); notice(proofWords(BL.pokerProof.verify(r)) + (r.seedNotice ? " · " + r.seedNotice : "")); } catch (e) { notice(e.message); } }
-          else record().then(r => notice(proofWords(BL.pokerProof.verify(r)) + (r.seedNotice ? " · " + r.seedNotice : "")), e => notice(e.message));
+          Promise.resolve().then(() => value ? value.kind === "blind" ? value : withMine(value) : record()).then(async r => notice(proofWords(await checkRecord(r)) + (r.seedNotice ? " · " + r.seedNotice : ""))).catch(e => notice(e.message));
         } else if (name === "export") record().then(r => {
           const url = URL.createObjectURL(new Blob([JSON.stringify(r, null, 1)], { type: "application/json" })), a = document.createElement("a");
           a.href = url; a.download = `ember-den-table-${selected + 1}-hand-${r.hand}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -192,7 +241,8 @@
       get departing() { return !!(last && last.you && last.you.seat >= 0 && last.you.standing); },
       get fairness() {
         const p = last && last.proof, hand = p && (p.hand || p.next);
-        return { phase: last ? fairPhase() : "idle", note: seedNotice, root: hand ? hand.deck : "", exportable: !!(p && p.last) };
+        const id = last && last.blind && blindSeat ? blindSeat.identity() : null;
+        return { phase: last ? fairPhase() : "idle", note: [seedNotice, last && (last.blind || blindView(last)) ? "Experimental · the table can still read hands by misreporting play" : ""].filter(Boolean).join(" · "), root: hand ? hand.deck : "", exportable: !!(p && p.last), code: id ? id.code : "", changed: id ? id.changed : [] };
       },
       get connection() { return failed || link && link.state === "refused" ? "failed" : link && link.state === "live" ? "live" : "connecting"; },
       // A move in flight; a dropped link lets it go, since the state after the reconnect answers for the table.
@@ -204,7 +254,7 @@
       // A seat may post or wait for the big blind here (the external tables take no such choice).
       plans: true,
       disconnect(message) { failed = true; if (link) link.close(); changed(); notice(message); },
-      dispose() { clearInterval(summaryTimer); if (link) link.close(); link = null; } };
+      dispose() { clearInterval(summaryTimer); clearInterval(blindTimer); if (blindSeat) blindSeat.dispose(); blindSeat = null; if (link) link.close(); link = null; } };
   };
   const external = (changed, notice) => {
     let worker = null, identity = "", revision = 0, fairness = null, connected = false, failed = false;
