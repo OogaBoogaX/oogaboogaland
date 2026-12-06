@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  const { makeVox, geometry, pushVert, face } = BL.models;
+  const { makeVox, geometry, pushVert, face, box, merge, bevelBox } = BL.models;
   const { createNode, addChild } = BL.scene;
   const letter = (side) => {
     const g = geometry(), ink = [140, 144, 150], rows = 9, tall = 1.0, cell = tall / rows, wide = 0.85, stem = 0.23, lean = 0.4;
@@ -19,6 +19,21 @@
     g.castShadow = false;
     g.depthOffset = true;
     return g;
+  };
+  const at = (knots, t) => {
+    const x = t < 0 ? 0 : t > 1 ? 1 : t;
+    let i = 1;
+    while (i < knots.length - 1 && x > knots[i][0]) i++;
+    const a = knots[i - 1], b = knots[i];
+    return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
+  };
+  const WIDE = [[0, 1.56], [0.22, 1.78], [0.42, 1.55], [0.62, 1.34], [0.82, 1.28], [1, 1.22]];
+  const FRONT = [[0, 1.14], [0.22, 1.28], [0.45, 1.16], [0.65, 1.22], [0.85, 1.16], [1, 1.06]];
+  const BACK = [[0, 0.92], [0.22, 0.94], [0.55, 0.98], [1, 1]];
+  const eggAt = (S, u, x, y, d) => {
+    const p = S.lift([x, y, S.face(x, y, 1)], [0, 0, 1], d);
+    const t = (p[1] - S.low) / (S.top - S.low), s = at(WIDE, t), fs = s * at(FRONT, t), cz = S.ring(p[1])[3];
+    return { x: p[0] * s * u, y: p[1] * u, z: (cz + (p[2] - cz) * fs) * u };
   };
   BL.characters.add({
     handle: "hashbooga",
@@ -58,7 +73,7 @@
       torso(k, v) {
         const tee = k.color("#111111"), teeDk = k.color("#0a0a0a"), collar = k.color("#262626");
         const denim = k.color("#2b4a86"), denimDk = k.color("#213a6b");
-        const belt = k.color("#1a1a1a"), buckle = k.color("#b8b8b8"), buckleDk = k.color("#8e8e8e"), mark = k.color("#9aa0a6");
+        const belt = k.color("#1a1a1a"), buckle = k.color("#b8b8b8"), buckleDk = k.color("#8e8e8e");
         v.fill(0, 8, 0, 2, 0, 5, k.jit(denim, denimDk, 0.12));
         v.fill(0, 8, 4, 7, 0, 5, k.jit(tee, teeDk, 0.1));
         v.fill(2, 6, 7, 7, 5, 5, collar);
@@ -66,7 +81,6 @@
         v.fill(3, 5, 3, 3, 5, 5, buckle);
         v.set(3, 3, 5, buckleDk);
         v.set(5, 3, 5, buckleDk);
-        v.set(6, 6, 5, mark);
       },
       gear(k) {
         const tee = k.color("#111111"), teeDk = k.color("#0a0a0a"), skin = k.skinJ;
@@ -137,25 +151,55 @@
         v.fill(0, 0, 0, 2, 6, 6, tear);
         v.set(0, 2, 6, tearHi);
       },
+
+      extras(k) {
+        const u = k.u, B = (w, h, d, color, x, y, z) => box({ w: w * u, h: h * u, d: d * u, color, offset: { x: x * u, y: y * u, z: z * u } });
+        const cloth = "#2a2a2a", seam = "#3d3d3d", slit = "#141414";
+        const fur = "#9a9a9e", furDk = "#7c7c82", pink = "#f2a5b5", blush = "#e88a9a", ink = "#1a1a1a";
+        const parts = [
+          B(2.05, 1.85, 0.12, cloth, 0, -0.08, 0.28),
+          B(0.12, 1.85, 0.32, cloth, -0.965, -0.08, 0.16),
+          B(0.12, 1.85, 0.32, cloth, 0.965, -0.08, 0.16),
+          B(2.05, 0.12, 0.32, cloth, 0, -0.965, 0.16),
+          B(2.12, 0.1, 0.05, seam, 0, 0.82, 0.35),
+          B(2.12, 0.08, 0.05, seam, 0, -0.98, 0.35),
+          B(0.08, 1.92, 0.05, seam, -1.02, -0.08, 0.35),
+          B(0.08, 1.92, 0.05, seam, 1.02, -0.08, 0.35),
+          B(1.72, 0.18, 0.08, slit, 0, 0.78, 0.22),
+          bevelBox({ w: 0.95 * u, h: 0.85 * u, d: 0.85 * u, color: fur, bevel: 0.16 * u, offset: { y: 1.05 * u, z: 0.2 * u } }),
+          B(0.32, 0.38, 0.14, furDk, -0.32, 1.52, 0.16),
+          B(0.32, 0.38, 0.14, furDk, 0.32, 1.52, 0.16),
+          B(0.2, 0.24, 0.08, pink, -0.32, 1.5, 0.26),
+          B(0.2, 0.24, 0.08, pink, 0.32, 1.5, 0.26),
+          B(0.14, 0.14, 0.08, ink, -0.2, 1.08, 0.6),
+          B(0.14, 0.14, 0.08, ink, 0.2, 1.08, 0.6),
+          B(0.16, 0.12, 0.1, blush, 0, 0.92, 0.64),
+          B(0.3, 0.14, 0.24, fur, -0.48, 0.88, 0.5),
+          B(0.3, 0.14, 0.24, fur, 0.48, 0.88, 0.5)
+        ];
+        for (const s of [-1, 1]) {
+          parts.push(B(0.48, 0.05, 0.05, furDk, s * 0.46, 0.96, 0.66));
+          parts.push(B(0.44, 0.05, 0.05, furDk, s * 0.44, 0.88, 0.66));
+        }
+        const node = createNode({ geometry: merge(...parts) });
+        node.surface = true;
+        addChild(k.parts.torso, node);
+      },
       model(k, wear) {
         const u = k.u, body = wear(), S = BL.heroBody.trunk(!!k.traits.slim);
         const low = S.low, span = S.top - low, verts = body.torso.verts;
-        const wide = [[0, 1.56], [0.22, 1.78], [0.42, 1.55], [0.62, 1.34], [0.82, 1.28], [1, 1.22]];
-        const front = [[0, 1.14], [0.22, 1.28], [0.45, 1.16], [0.65, 1.22], [0.85, 1.16], [1, 1.06]];
-        const back = [[0, 0.92], [0.22, 0.94], [0.55, 0.98], [1, 1]];
-        const at = (knots, t) => {
-          const x = t < 0 ? 0 : t > 1 ? 1 : t;
-          let i = 1;
-          while (i < knots.length - 1 && x > knots[i][0]) i++;
-          const a = knots[i - 1], b = knots[i];
-          return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
-        };
-        const cap = at(wide, 1);
+        const cap = at(WIDE, 1);
         body.armX *= cap < 1.3 ? 1.3 : cap;
         for (let i = 0; i < verts.length; i += 3) {
-          const y = verts[i + 1] / u, t = (y - low) / span, s = at(wide, t), cz = S.ring(y)[3] * u;
+          const y = verts[i + 1] / u, t = (y - low) / span, s = at(WIDE, t), cz = S.ring(y)[3] * u;
           verts[i] *= s;
-          verts[i + 2] = cz + (verts[i + 2] - cz) * (verts[i + 2] > cz ? s * at(front, t) : at(back, t));
+          verts[i + 2] = cz + (verts[i + 2] - cz) * (verts[i + 2] > cz ? s * at(FRONT, t) : at(BACK, t));
+        }
+        const p = eggAt(S, u, 2.15, 6.15, 0.12);
+        for (const n of k.parts.torso.children) if (n.surface) {
+          n.position.x = p.x;
+          n.position.y = p.y;
+          n.position.z = p.z;
         }
         return body;
       }
