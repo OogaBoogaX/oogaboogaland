@@ -88,7 +88,7 @@
   const BACK = [[0, 0.92], [0.22, 0.94], [0.55, 0.98], [1, 1]];
   const ease = (t) => { const x = t < 0 ? 0 : t > 1 ? 1 : t; return 0.5 - 0.5 * Math.cos(Math.PI * x); };
   const wave = (y, y0, y1, a, b) => a + (b - a) * ease((y - y0) / (y1 - y0));
-  const eggW = (y) => y >= 9.2 ? 2.44 : y >= 8.45 ? wave(y, 8.45, 9.2, 4.5, 2.44) : y >= 1.55 ? wave(y, 1.55, 8.45, 6.55, 4.5) : wave(y, -0.4, 1.55, 6.2, 6.55);
+  const eggW = (y) => y >= 9.2 ? 2.44 : y >= 8.45 ? wave(y, 8.45, 9.2, 5.6, 2.44) : y >= 1.55 ? wave(y, 1.55, 8.45, 6.55, 5.6) : wave(y, -0.4, 1.55, 6.2, 6.55);
   const eggF = (y) => y >= 9.2 ? 2.2 : y >= 8.45 ? wave(y, 8.45, 9.2, 3.4, 2.2) : y >= 1.55 ? wave(y, 1.55, 8.45, 5.55, 3.4) : wave(y, -0.4, 1.55, 4.05, 5.55);
   const ringsOf = (verts, u) => {
     const pts = [];
@@ -278,7 +278,7 @@
         for (let i = 0; i < verts.length; i += 3) {
           const y = verts[i + 1] / u, r = atRing(box, y), cz = czOf(y);
           const tw = Math.max(r.w, eggW(y) * u), tf = Math.max(r.f - cz, eggF(y) * u);
-          const sx = Math.min(1.25, tw / Math.max(r.w, 1e-6)), sz = Math.min(1.25, tf / Math.max(r.f - cz, 1e-6));
+          const cap = y > 7.5 ? 1.7 : 1.25, sx = Math.min(cap, tw / Math.max(r.w, 1e-6)), sz = Math.min(1.25, tf / Math.max(r.f - cz, 1e-6));
           verts[i] *= sx;
           if (verts[i + 2] > cz) verts[i + 2] = cz + (verts[i + 2] - cz) * sz;
         }
@@ -293,8 +293,7 @@
           }
           r.m = Math.min(k, 1.28);
         }
-        let armOut = 0;
-        for (let i = 0; i < verts.length; i += 3) {
+                for (let i = 0; i < verts.length; i += 3) {
           const y = verts[i + 1] / u, r = atRing(mid, y), cz = czOf(y), dx = verts[i], dz = verts[i + 2] - cz, rad = Math.hypot(dx, dz);
           const wall = rad > 0.82 * Math.max(r.w, 1e-6);
           if (wall && rad > 0) {
@@ -308,9 +307,18 @@
             const q = Math.min(1, rad / Math.max(r.w, 1e-6));
             verts[i + 1] = (low - 0.4 * (1 - q * q)) * u;
           }
-          if (y > 5.5 && y < 9) armOut = Math.max(armOut, Math.abs(verts[i]));
         }
-        body.armX = Math.max(body.armX * 1.3, armOut + 2.2 * u);
+        body.armX = 7.05 * u;
+        const sleeve = body.arm, top = -0.34 * u, join = -1.5 * u;
+        const widen = (geo) => {
+          const v = geo.verts;
+          for (let i = 0; i < v.length; i += 3) if (v[i + 1] > join) {
+            const t = (v[i + 1] - join) / (top - join), e = t * t * (3 - 2 * t);
+            v[i] += (v[i] < 0 ? -1 : 1) * 0.55 * e * u;
+          }
+        };
+        widen(sleeve);
+        if (body.armL && body.armL !== sleeve) widen(body.armL);
         const q = S.lift([2.15, 6.15, S.face(2.15, 6.15, 1)], [0, 0, 1], 0.12);
         const yq = q[1], tq = (yq - low) / span, sq = at(WIDE, tq), czq = czOf(yq);
         let px = q[0] * u * sq, pz = czq + (q[2] * u - czq) * sq * at(FRONT, tq);
