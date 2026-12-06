@@ -181,37 +181,37 @@
     return node;
   };
   const pocketGeo = (cloth, seam, slit, u) => {
-    const B = (w, h, d, color, x, y, z) => box({ w: w * u, h: h * u, d: d * u, color, offset: { x: x * u, y: y * u, z: z * u } });
+    const S = 1.5, B = (w, h, d, color, x, y, z) => box({ w: w * u, h: h * u, d: d * u, color, offset: { x: x * u, y: y * u, z: z * u } });
     return merge(
-      B(2.05, 1.85, 0.12, cloth, 0, -0.08, 0.28),
-      B(0.12, 1.85, 0.32, cloth, -0.965, -0.08, 0.16),
-      B(0.12, 1.85, 0.32, cloth, 0.965, -0.08, 0.16),
-      B(2.05, 0.12, 0.32, cloth, 0, -0.965, 0.16),
-      B(2.12, 0.1, 0.05, seam, 0, 0.82, 0.35),
-      B(2.12, 0.08, 0.05, seam, 0, -0.98, 0.35),
-      B(0.08, 1.92, 0.05, seam, -1.02, -0.08, 0.35),
-      B(0.08, 1.92, 0.05, seam, 1.02, -0.08, 0.35),
-      B(1.72, 0.18, 0.08, slit, 0, 0.78, 0.22)
+      B(2.05 * S, 1.85 * S, 0.12, cloth, 0, -0.08 * S, 0.28),
+      B(0.12, 1.85 * S, 0.32, cloth, -0.965 * S, -0.08 * S, 0.16),
+      B(0.12, 1.85 * S, 0.32, cloth, 0.965 * S, -0.08 * S, 0.16),
+      B(2.05 * S, 0.12, 0.32, cloth, 0, -0.965 * S, 0.16),
+      B(2.12 * S, 0.1, 0.05, seam, 0, 0.82 * S, 0.35),
+      B(2.12 * S, 0.08, 0.05, seam, 0, -0.98 * S, 0.35),
+      B(0.08, 1.92 * S, 0.05, seam, -1.02 * S, -0.08 * S, 0.35),
+      B(0.08, 1.92 * S, 0.05, seam, 1.02 * S, -0.08 * S, 0.35),
+      B(1.72 * S, 0.18, 0.08, slit, 0, 0.78 * S, 0.22)
     );
   };
   const mouseGeo = (u) => {
-    const B = (w, h, d, color, x, y, z) => box({ w: w * u, h: h * u, d: d * u, color, offset: { x: x * u, y: y * u, z: z * u } });
+    const S = 1.5, B = (w, h, d, color, x, y, z) => box({ w: w * u, h: h * u, d: d * u, color, offset: { x: x * u, y: y * u, z: z * u } });
     const fur = "#9a9a9e", furDk = "#7c7c82", pink = "#f2a5b5", blush = "#e88a9a", ink = "#1a1a1a";
     const parts = [
-      bevelBox({ w: 0.95 * u, h: 0.85 * u, d: 0.85 * u, color: fur, bevel: 0.16 * u, offset: { y: 1.05 * u, z: 0.2 * u } }),
-      B(0.32, 0.38, 0.14, furDk, -0.32, 1.52, 0.16),
-      B(0.32, 0.38, 0.14, furDk, 0.32, 1.52, 0.16),
-      B(0.2, 0.24, 0.08, pink, -0.32, 1.5, 0.26),
-      B(0.2, 0.24, 0.08, pink, 0.32, 1.5, 0.26),
-      B(0.14, 0.14, 0.08, ink, -0.2, 1.08, 0.6),
-      B(0.14, 0.14, 0.08, ink, 0.2, 1.08, 0.6),
-      B(0.16, 0.12, 0.1, blush, 0, 0.92, 0.64),
-      B(0.3, 0.14, 0.24, fur, -0.48, 0.88, 0.5),
-      B(0.3, 0.14, 0.24, fur, 0.48, 0.88, 0.5)
+      bevelBox({ w: 0.95 * S * u, h: 0.85 * S * u, d: 0.85 * u, color: fur, bevel: 0.16 * S * u, offset: { y: 1.05 * S * u, z: 0.2 * u } }),
+      B(0.32 * S, 0.38 * S, 0.14, furDk, -0.32 * S, 1.52 * S, 0.16),
+      B(0.32 * S, 0.38 * S, 0.14, furDk, 0.32 * S, 1.52 * S, 0.16),
+      B(0.2 * S, 0.24 * S, 0.08, pink, -0.32 * S, 1.5 * S, 0.26),
+      B(0.2 * S, 0.24 * S, 0.08, pink, 0.32 * S, 1.5 * S, 0.26),
+      B(0.14 * S, 0.14 * S, 0.08, ink, -0.2 * S, 1.08 * S, 0.6),
+      B(0.14 * S, 0.14 * S, 0.08, ink, 0.2 * S, 1.08 * S, 0.6),
+      B(0.16 * S, 0.12 * S, 0.1, blush, 0, 0.92 * S, 0.64),
+      B(0.3 * S, 0.14 * S, 0.24, fur, -0.48 * S, 0.88 * S, 0.5),
+      B(0.3 * S, 0.14 * S, 0.24, fur, 0.48 * S, 0.88 * S, 0.5)
     ];
     for (const s of [-1, 1]) {
-      parts.push(B(0.48, 0.05, 0.05, furDk, s * 0.46, 0.96, 0.66));
-      parts.push(B(0.44, 0.05, 0.05, furDk, s * 0.44, 0.88, 0.66));
+      parts.push(B(0.48 * S, 0.05, 0.05, furDk, s * 0.46 * S, 0.96 * S, 0.66));
+      parts.push(B(0.44 * S, 0.05, 0.05, furDk, s * 0.44 * S, 0.88 * S, 0.66));
     }
     return merge(...parts);
   };
@@ -352,7 +352,7 @@
     handle: "hashbooga",
     display: "Hash Brown",
     joined: 1796523166,
-    lastCommit: 1796536493,
+    lastCommit: 1796538477,
     look: {
       build: "normal",
       height: 0.8,
