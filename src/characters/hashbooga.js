@@ -3,6 +3,46 @@
   const BL = window.BL;
   const { makeVox, geometry, pushVert, face, box, merge, bevelBox, lathe, noShadow } = BL.models;
   const { createNode, addChild } = BL.scene;
+  const { hexToRgb } = BL.math;
+  const twins = new Map();
+  let slots = null;
+  const pairs = [];
+  const colors = (k) => {
+    if (slots) return slots;
+    const pair = (from, to) => {
+      const slot = k.color(from);
+      twins.set(slot, to);
+      return slot;
+    };
+    return slots = {
+      tee: pair("#111111", "#f4f1ea"),
+      teeDk: pair("#0a0a0a", "#e4e0d8"),
+      collar: pair("#262626", "#d0ccc4"),
+      denim: pair("#2b4a86", "#e8772e"),
+      denimDk: pair("#213a6b", "#c45f1e"),
+      belt: k.color("#1a1a1a"),
+      buckle: k.color("#b8b8b8"),
+      buckleDk: k.color("#8e8e8e"),
+      white: k.color("#eeeeee"),
+      sole: k.color("#cfcfcf"),
+      heel: k.color("#4a4d52")
+    };
+  };
+  const make = BL.models.caveman;
+  if (!make.hbTint) {
+    const wrap = (traits) => {
+      const cave = make(traits);
+      if (traits.name === "hashbooga" && cave.tint) {
+        for (let i = 0; i < pairs.length; i++) {
+          const a = pairs[i][0], b = pairs[i][1];
+          if (a && b && a !== b) { cave.tint.set(a, b).set(b, a); a.characterPart = b.characterPart = true; }
+        }
+      }
+      return cave;
+    };
+    wrap.hbTint = 1;
+    BL.models.caveman = wrap;
+  }
   const letter = (side) => {
     const g = geometry(), ink = [140, 144, 150], rows = 9, tall = 1.0, cell = tall / rows, wide = 0.85, stem = 0.23, lean = 0.4;
     for (let r = 0; r < rows; r++) {
@@ -20,7 +60,6 @@
     g.depthOffset = true;
     return g;
   };
-
   const GAP = [-0.53, -1.9, -0.85], HOLD = 1.4, TILT = [0.38, 0.3];
   const norm = (v) => { const n = Math.hypot(v[0], v[1], v[2]); return [v[0] / n, v[1] / n, v[2] / n]; };
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -76,6 +115,67 @@
     BL.models.moved(puff(0.82 * u, "#cccccc"), 0.22 * u, 0.48 * u, -0.1 * u),
     BL.models.moved(puff(0.62 * u, "#d8d8d8"), -0.08 * u, 0.95 * u, 0.16 * u)
   ));
+  const frogPet = (k) => {
+    const H = BL.heroBody, u = k.u, h = k.h;
+    const G = "#4fd45c", D = "#2d9a3c", B = "#eaf6cc", L = "#a0543c", LD = "#7a3828", W = "#f7f5ec", I = "#1a1816", C = "#3aa746";
+    const g = geometry();
+    H.loft(g, [[0.2, 1.15, 1.05, 0.45, 0, 0.1], [1.2, 1.65, 1.45, 0.6, 0, 0.18], [2.4, 1.7, 1.5, 0.62, 0, 0.15], [3.3, 1.2, 1.15, 0.45, 0, 0.05]], G);
+    H.loft(g, [[0.45, 0.9, 0.22, 0.12, 0, 0.95], [1.35, 1.2, 0.26, 0.14, 0, 1.28], [2.25, 1.15, 0.24, 0.14, 0, 1.2], [3.0, 0.7, 0.16, 0.1, 0, 0.85]], B);
+    H.loft(g, [[2.85, 1.7, 1.55, 0.6, 0, 0.3], [4.15, 3.05, 2.7, 1.15, 0, 0.55], [5.7, 3.15, 2.8, 1.2, 0, 0.5], [7.0, 2.45, 2.25, 0.95, 0, 0.28], [7.85, 1.1, 1.05, 0.4, 0, 0.06]], G);
+    for (const s of [-1, 1]) {
+      const cx = s * 1.15, cy = 6.55, cz = 2.15;
+      H.loft(g, [[cy - 1.15, 1.15, 1.15, 0.5, cx, cz], [cy - 0.2, 1.35, 1.35, 0.58, cx, cz], [cy + 0.7, 1.2, 1.2, 0.52, cx, cz], [cy + 1.2, 0.4, 0.4, 0.16, cx, cz]], W);
+      H.loft(g, [[cy + 0.05, 1.22, 1.22, 0.28, cx, cz + 0.12], [cy + 0.55, 1.28, 1.28, 0.3, cx, cz + 0.18], [cy + 1.15, 0.95, 0.95, 0.22, cx, cz + 0.08], [cy + 1.32, 0.28, 0.28, 0.1, cx, cz]], C);
+      const px = cx - 0.42, py = cy - 0.12, pz = cz + 1.05;
+      H.loft(g, [[py - 0.38, 0.38, 0.38, 0.16, px, pz], [py, 0.44, 0.44, 0.18, px, pz], [py + 0.38, 0.38, 0.38, 0.16, px, pz]], I);
+    }
+    H.loft(g, [[4.75, 1.85, 0.22, 0.1, 0, 2.35], [5.05, 2.35, 0.36, 0.16, 0, 2.65], [5.35, 1.85, 0.22, 0.1, 0, 2.28]], L);
+    H.loft(g, [[4.95, 1.25, 0.1, 0.05, 0, 2.52], [5.12, 1.7, 0.12, 0.06, 0, 2.72], [5.28, 1.2, 0.1, 0.05, 0, 2.48]], LD);
+    const node = createNode({ position: { x: 0.62 * h, y: -k.legH, z: -0.18 * h }, geometry: H.scaled(g, u) });
+    const fore = H.scaled(H.loft(geometry(), [[0, 0.4, 0.44, 0.16], [-1.35, 0.36, 0.4, 0.14], [-1.85, 0.3, 0.34, 0.12], [-2.2, 0.4, 0.46, 0.14, 0, 0.16]], [D, G, G]), u);
+    const hind = H.scaled(H.loft(geometry(), [[0, 0.62, 0.74, 0.24, 0, 0.14], [-1.1, 0.8, 0.9, 0.28, 0, 0.32], [-2.0, 0.52, 0.58, 0.2, 0, 0.14], [-2.5, 0.62, 0.8, 0.22, 0, 0.42]], [D, G, G]), u);
+    node.legs = [[-0.95, 1.1], [0.95, 1.1], [-1.25, -1.2], [1.25, -1.2]].map(([x, z], i) => {
+      const n = createNode({ position: { x: x * u, y: (i < 2 ? 2.2 : 2.5) * u, z: z * u }, geometry: i < 2 ? fore : hind });
+      addChild(node, n);
+      return n;
+    });
+    return node;
+  };
+  const pocketGeo = (cloth, seam, slit, u) => {
+    const B = (w, h, d, color, x, y, z) => box({ w: w * u, h: h * u, d: d * u, color, offset: { x: x * u, y: y * u, z: z * u } });
+    return merge(
+      B(2.05, 1.85, 0.12, cloth, 0, -0.08, 0.28),
+      B(0.12, 1.85, 0.32, cloth, -0.965, -0.08, 0.16),
+      B(0.12, 1.85, 0.32, cloth, 0.965, -0.08, 0.16),
+      B(2.05, 0.12, 0.32, cloth, 0, -0.965, 0.16),
+      B(2.12, 0.1, 0.05, seam, 0, 0.82, 0.35),
+      B(2.12, 0.08, 0.05, seam, 0, -0.98, 0.35),
+      B(0.08, 1.92, 0.05, seam, -1.02, -0.08, 0.35),
+      B(0.08, 1.92, 0.05, seam, 1.02, -0.08, 0.35),
+      B(1.72, 0.18, 0.08, slit, 0, 0.78, 0.22)
+    );
+  };
+  const mouseGeo = (u) => {
+    const B = (w, h, d, color, x, y, z) => box({ w: w * u, h: h * u, d: d * u, color, offset: { x: x * u, y: y * u, z: z * u } });
+    const fur = "#9a9a9e", furDk = "#7c7c82", pink = "#f2a5b5", blush = "#e88a9a", ink = "#1a1a1a";
+    const parts = [
+      bevelBox({ w: 0.95 * u, h: 0.85 * u, d: 0.85 * u, color: fur, bevel: 0.16 * u, offset: { y: 1.05 * u, z: 0.2 * u } }),
+      B(0.32, 0.38, 0.14, furDk, -0.32, 1.52, 0.16),
+      B(0.32, 0.38, 0.14, furDk, 0.32, 1.52, 0.16),
+      B(0.2, 0.24, 0.08, pink, -0.32, 1.5, 0.26),
+      B(0.2, 0.24, 0.08, pink, 0.32, 1.5, 0.26),
+      B(0.14, 0.14, 0.08, ink, -0.2, 1.08, 0.6),
+      B(0.14, 0.14, 0.08, ink, 0.2, 1.08, 0.6),
+      B(0.16, 0.12, 0.1, blush, 0, 0.92, 0.64),
+      B(0.3, 0.14, 0.24, fur, -0.48, 0.88, 0.5),
+      B(0.3, 0.14, 0.24, fur, 0.48, 0.88, 0.5)
+    ];
+    for (const s of [-1, 1]) {
+      parts.push(B(0.48, 0.05, 0.05, furDk, s * 0.46, 0.96, 0.66));
+      parts.push(B(0.44, 0.05, 0.05, furDk, s * 0.44, 0.88, 0.66));
+    }
+    return merge(...parts);
+  };
   const at = (knots, t) => {
     const x = t < 0 ? 0 : t > 1 ? 1 : t;
     let i = 1;
@@ -112,11 +212,84 @@
     const a = rings[i - 1], b = rings[i], t = (y - a.y) / (b.y - a.y);
     return { w: a.w + (b.w - a.w) * t, f: a.f + (b.f - a.f) * t, k: a.k + (b.k - a.k) * t, m: a.m + (b.m - a.m) * t };
   };
+  const form = (body, k) => {
+    const u = k.u, S = BL.heroBody.trunk(!!k.traits.slim);
+    const low = S.low, span = S.top - low, verts = body.torso.verts, czOf = (y) => S.ring(y)[3] * u;
+    for (let i = 0; i < verts.length; i += 3) {
+      const y = verts[i + 1] / u, t = (y - low) / span, s = at(WIDE, t), cz = czOf(y);
+      verts[i] *= s;
+      verts[i + 2] = cz + (verts[i + 2] - cz) * (verts[i + 2] > cz ? s * at(FRONT, t) : at(BACK, t));
+    }
+    const box = ringsOf(verts, u);
+    for (let i = 0; i < verts.length; i += 3) {
+      const y = verts[i + 1] / u, r = atRing(box, y), cz = czOf(y);
+      const tw = Math.max(r.w, eggW(y) * u), tf = Math.max(r.f - cz, eggF(y) * u);
+      const cap = y > 7.5 ? 1.7 : 1.25, sx = Math.min(cap, tw / Math.max(r.w, 1e-6)), sz = Math.min(1.25, tf / Math.max(r.f - cz, 1e-6));
+      verts[i] *= sx;
+      if (verts[i + 2] > cz) verts[i + 2] = cz + (verts[i + 2] - cz) * sz;
+    }
+    const mid = ringsOf(verts, u);
+    for (const r of mid) {
+      let k = 1;
+      for (let i = 0; i < verts.length; i += 3) {
+        const y = verts[i + 1] / u;
+        if (Math.abs(y - r.y) > 0.45) continue;
+        const cz = czOf(y), dx = verts[i], dz = verts[i + 2] - cz;
+        if (dz >= 0 && r.w > 0 && r.f - cz > 0) k = Math.max(k, Math.sqrt((dx * dx) / (r.w * r.w) + (dz * dz) / ((r.f - cz) * (r.f - cz))));
+      }
+      r.m = Math.min(k, 1.28);
+    }
+    for (let i = 0; i < verts.length; i += 3) {
+      const y = verts[i + 1] / u, r = atRing(mid, y), cz = czOf(y), dx = verts[i], dz = verts[i + 2] - cz, rad = Math.hypot(dx, dz);
+      const wall = rad > 0.82 * Math.max(r.w, 1e-6);
+      if (wall && rad > 0) {
+        const front = dz >= 0, a = r.w * r.m, b = front ? Math.max(r.f - cz, 1e-6) * r.m : Math.max(cz - r.k, 1e-6) * Math.min(r.m, 1.05);
+        const c = dx / rad, si = dz / rad, rEll = 1 / Math.sqrt((c * c) / (a * a + 1e-12) + (si * si) / (b * b + 1e-12));
+        const out = Math.max(rad, rEll);
+        verts[i] = c * out;
+        verts[i + 2] = cz + si * out;
+      }
+      if (y <= low + 0.05 && rad > 0) {
+        const q = Math.min(1, rad / Math.max(r.w, 1e-6));
+        verts[i + 1] = (low - 0.4 * (1 - q * q)) * u;
+      }
+    }
+    body.armX = 7.05 * u;
+    const sleeve = body.arm, top = -0.34 * u, join = -1.5 * u;
+    const widen = (geo) => {
+      const v = geo.verts;
+      for (let i = 0; i < v.length; i += 3) if (v[i + 1] > join) {
+        const t = (v[i + 1] - join) / (top - join), e = t * t * (3 - 2 * t);
+        v[i] += (v[i] < 0 ? -1 : 1) * 0.55 * e * u;
+      }
+    };
+    widen(sleeve);
+    if (body.armL && body.armL !== sleeve) widen(body.armL);
+    const q = S.lift([2.15, 6.15, S.face(2.15, 6.15, 1)], [0, 0, 1], 0.12);
+    const yq = q[1], tq = (yq - low) / span, sq = at(WIDE, tq), czq = czOf(yq);
+    let px = q[0] * u * sq, pz = czq + (q[2] * u - czq) * sq * at(FRONT, tq);
+    const rb = atRing(box, yq), tw = Math.max(rb.w, eggW(yq) * u), tf = Math.max(rb.f - czq, eggF(yq) * u);
+    px *= Math.min(1.25, tw / Math.max(rb.w, 1e-6));
+    pz = czq + (pz - czq) * Math.min(1.25, tf / Math.max(rb.f - czq, 1e-6));
+    const rm = atRing(mid, yq), rad = Math.hypot(px, pz - czq);
+    if (rad > 0) {
+      const a = rm.w * rm.m, b = Math.max(rm.f - czq, 1e-6) * rm.m, c = px / rad, si = (pz - czq) / rad;
+      const rEll = 1 / Math.sqrt((c * c) / (a * a + 1e-12) + (si * si) / (b * b + 1e-12)), out = Math.max(rad, rEll);
+      px = c * out;
+      pz = czq + si * out;
+    }
+    for (const n of k.parts.torso.children) if (n.surface) {
+      n.position.x = px;
+      n.position.y = yq * u;
+      n.position.z = pz;
+    }
+    return body;
+  };
   BL.characters.add({
     handle: "hashbooga",
     display: "Hash Brown",
     joined: 1796523166,
-    lastCommit: 1796523170,
+    lastCommit: 1796530895,
     look: {
       build: "normal",
       height: 0.8,
@@ -130,6 +303,7 @@
       cleanShaven: true,
       noBrow: true,
       noFlaps: true,
+      cigarette: true,
       portrait: { min: [-1, -2, -1], max: [7, 7, 8] }
     },
     voice: {
@@ -144,40 +318,41 @@
         "Ooga is not sad. Ooga is just built like this.",
         "Round is a good shape. Ooga checked.",
         "Maybe snack. Maybe not. Ooga will see.",
-        "Everything is okay. Mostly. Sort of."
+        "Everything is okay. Mostly. Sort of.",
+        "Hello room",
+        "You said…!",
+        "Good Evening",
+        "COOL IT!"
       ]
     },
     dress: {
       torso(k, v) {
-        const tee = k.color("#111111"), teeDk = k.color("#0a0a0a"), collar = k.color("#262626");
-        const denim = k.color("#2b4a86"), denimDk = k.color("#213a6b");
-        const belt = k.color("#1a1a1a"), buckle = k.color("#b8b8b8"), buckleDk = k.color("#8e8e8e");
-        v.fill(0, 8, 0, 2, 0, 5, k.jit(denim, denimDk, 0.12));
-        v.fill(0, 8, 4, 7, 0, 5, k.jit(tee, teeDk, 0.1));
-        v.fill(2, 6, 7, 7, 5, 5, collar);
-        v.fill(0, 8, 3, 3, 0, 5, belt);
-        v.fill(3, 5, 3, 3, 5, 5, buckle);
-        v.set(3, 3, 5, buckleDk);
-        v.set(5, 3, 5, buckleDk);
+        pairs.length = 0;
+        const C = colors(k);
+        v.fill(0, 8, 0, 2, 0, 5, k.jit(C.denim, C.denimDk, 0.12));
+        v.fill(0, 8, 4, 7, 0, 5, k.jit(C.tee, C.teeDk, 0.1));
+        v.fill(2, 6, 7, 7, 5, 5, C.collar);
+        v.fill(0, 8, 3, 3, 0, 5, C.belt);
+        v.fill(3, 5, 3, 3, 5, 5, C.buckle);
+        v.set(3, 3, 5, C.buckleDk);
+        v.set(5, 3, 5, C.buckleDk);
       },
       gear(k) {
-        const tee = k.color("#111111"), teeDk = k.color("#0a0a0a"), skin = k.skinJ;
-        const denim = k.color("#2b4a86"), denimDk = k.color("#213a6b");
-        const white = k.color("#eeeeee"), sole = k.color("#cfcfcf"), heel = k.color("#4a4d52");
+        const C = colors(k), skin = k.skinJ;
         const arm = makeVox();
-        arm.fill(-1, 3, 8, 10, -1, 3, k.jit(tee, teeDk, 0.1));
-        arm.fill(-1, 3, 8, 8, -1, 3, teeDk);
+        arm.fill(-1, 3, 8, 10, -1, 3, k.jit(C.tee, C.teeDk, 0.1));
+        arm.fill(-1, 3, 8, 8, -1, 3, C.teeDk);
         arm.fill(0, 2, 2, 7, 0, 2, skin);
         arm.fill(-1, 3, 0, 1, -1, 3, skin);
         const geo = k.vg(arm, { x: -1.5 * k.u, y: -11 * k.u, z: -1.5 * k.u });
         k.parts.armR.geometry = k.parts.armL.geometry = geo;
         const leg = makeVox();
         leg.fill(0, 3, 3, 3, 0, 3, skin);
-        leg.fill(0, 3, 4, 4, 0, 3, k.jit(denim, denimDk, 0.12));
-        leg.fill(0, 3, 2, 2, 0, 3, white);
-        leg.fill(0, 3, 1, 1, 0, 5, white);
-        leg.fill(0, 3, 0, 0, 0, 5, sole);
-        leg.fill(0, 3, 1, 1, 0, 0, heel);
+        leg.fill(0, 3, 4, 4, 0, 3, k.jit(C.denim, C.denimDk, 0.12));
+        leg.fill(0, 3, 2, 2, 0, 3, C.white);
+        leg.fill(0, 3, 1, 1, 0, 5, C.white);
+        leg.fill(0, 3, 0, 0, 0, 5, C.sole);
+        leg.fill(0, 3, 1, 1, 0, 0, C.heel);
         const out = k.vg(leg, { x: -2 * k.u, y: -5 * k.u, z: -2.5 * k.u });
         k.parts.legR.geometry = k.parts.legL.geometry = out;
         for (const side of [-1, 1]) {
@@ -229,117 +404,43 @@
         v.fill(0, 0, 0, 2, 6, 6, tear);
         v.set(0, 2, 6, tearHi);
       },
-
       club(k) {
         return { default: jointGeometry(k.u), rest: { x: 0.5, z: 0 } };
       },
       extras(k) {
-        const u = k.u, B = (w, h, d, color, x, y, z) => box({ w: w * u, h: h * u, d: d * u, color, offset: { x: x * u, y: y * u, z: z * u } });
-        const cloth = "#2a2a2a", seam = "#3d3d3d", slit = "#141414";
-        const fur = "#9a9a9e", furDk = "#7c7c82", pink = "#f2a5b5", blush = "#e88a9a", ink = "#1a1a1a";
-        const parts = [
-          B(2.05, 1.85, 0.12, cloth, 0, -0.08, 0.28),
-          B(0.12, 1.85, 0.32, cloth, -0.965, -0.08, 0.16),
-          B(0.12, 1.85, 0.32, cloth, 0.965, -0.08, 0.16),
-          B(2.05, 0.12, 0.32, cloth, 0, -0.965, 0.16),
-          B(2.12, 0.1, 0.05, seam, 0, 0.82, 0.35),
-          B(2.12, 0.08, 0.05, seam, 0, -0.98, 0.35),
-          B(0.08, 1.92, 0.05, seam, -1.02, -0.08, 0.35),
-          B(0.08, 1.92, 0.05, seam, 1.02, -0.08, 0.35),
-          B(1.72, 0.18, 0.08, slit, 0, 0.78, 0.22),
-          bevelBox({ w: 0.95 * u, h: 0.85 * u, d: 0.85 * u, color: fur, bevel: 0.16 * u, offset: { y: 1.05 * u, z: 0.2 * u } }),
-          B(0.32, 0.38, 0.14, furDk, -0.32, 1.52, 0.16),
-          B(0.32, 0.38, 0.14, furDk, 0.32, 1.52, 0.16),
-          B(0.2, 0.24, 0.08, pink, -0.32, 1.5, 0.26),
-          B(0.2, 0.24, 0.08, pink, 0.32, 1.5, 0.26),
-          B(0.14, 0.14, 0.08, ink, -0.2, 1.08, 0.6),
-          B(0.14, 0.14, 0.08, ink, 0.2, 1.08, 0.6),
-          B(0.16, 0.12, 0.1, blush, 0, 0.92, 0.64),
-          B(0.3, 0.14, 0.24, fur, -0.48, 0.88, 0.5),
-          B(0.3, 0.14, 0.24, fur, 0.48, 0.88, 0.5)
-        ];
-        for (const s of [-1, 1]) {
-          parts.push(B(0.48, 0.05, 0.05, furDk, s * 0.46, 0.96, 0.66));
-          parts.push(B(0.44, 0.05, 0.05, furDk, s * 0.44, 0.88, 0.66));
-        }
-        const node = createNode({ geometry: merge(...parts) });
-        node.surface = true;
-        addChild(k.parts.torso, node);
-        addChild(k.parts.club, createNode({ position: { x: tipAt(k.u)[0], y: tipAt(k.u)[1] + 0.2 * k.u, z: tipAt(k.u)[2] }, geometry: smokeGeometry(k.u) }));
+        const u = k.u;
+        const pocket = createNode({ geometry: pocketGeo("#2a2a2a", "#3d3d3d", "#141414", u) });
+        pocket.surface = true;
+        addChild(k.parts.torso, pocket);
+        pairs.push([pocket.geometry, pocketGeo("#d5d0c8", "#c4bfb6", "#b0aaa0", u)]);
+        const mouse = createNode({ geometry: mouseGeo(u) });
+        mouse.surface = true;
+        addChild(k.parts.torso, mouse);
+        addChild(k.parts.club, createNode({ position: { x: tipAt(u)[0], y: tipAt(u)[1] + 0.2 * u, z: tipAt(u)[2] }, geometry: smokeGeometry(u) }));
+        k.parts.dog = frogPet(k);
+        addChild(k.root, k.parts.dog);
       },
       model(k, wear) {
-        const u = k.u, body = wear(), S = BL.heroBody.trunk(!!k.traits.slim);
-        const low = S.low, span = S.top - low, verts = body.torso.verts, czOf = (y) => S.ring(y)[3] * u;
-        for (let i = 0; i < verts.length; i += 3) {
-          const y = verts[i + 1] / u, t = (y - low) / span, s = at(WIDE, t), cz = czOf(y);
-          verts[i] *= s;
-          verts[i + 2] = cz + (verts[i + 2] - cz) * (verts[i + 2] > cz ? s * at(FRONT, t) : at(BACK, t));
-        }
-        const box = ringsOf(verts, u);
-        for (let i = 0; i < verts.length; i += 3) {
-          const y = verts[i + 1] / u, r = atRing(box, y), cz = czOf(y);
-          const tw = Math.max(r.w, eggW(y) * u), tf = Math.max(r.f - cz, eggF(y) * u);
-          const cap = y > 7.5 ? 1.7 : 1.25, sx = Math.min(cap, tw / Math.max(r.w, 1e-6)), sz = Math.min(1.25, tf / Math.max(r.f - cz, 1e-6));
-          verts[i] *= sx;
-          if (verts[i + 2] > cz) verts[i + 2] = cz + (verts[i + 2] - cz) * sz;
-        }
-        const mid = ringsOf(verts, u);
-        for (const r of mid) {
-          let k = 1;
-          for (let i = 0; i < verts.length; i += 3) {
-            const y = verts[i + 1] / u;
-            if (Math.abs(y - r.y) > 0.45) continue;
-            const cz = czOf(y), dx = verts[i], dz = verts[i + 2] - cz;
-            if (dz >= 0 && r.w > 0 && r.f - cz > 0) k = Math.max(k, Math.sqrt((dx * dx) / (r.w * r.w) + (dz * dz) / ((r.f - cz) * (r.f - cz))));
-          }
-          r.m = Math.min(k, 1.28);
-        }
-                for (let i = 0; i < verts.length; i += 3) {
-          const y = verts[i + 1] / u, r = atRing(mid, y), cz = czOf(y), dx = verts[i], dz = verts[i + 2] - cz, rad = Math.hypot(dx, dz);
-          const wall = rad > 0.82 * Math.max(r.w, 1e-6);
-          if (wall && rad > 0) {
-            const front = dz >= 0, a = r.w * r.m, b = front ? Math.max(r.f - cz, 1e-6) * r.m : Math.max(cz - r.k, 1e-6) * Math.min(r.m, 1.05);
-            const c = dx / rad, si = dz / rad, rEll = 1 / Math.sqrt((c * c) / (a * a + 1e-12) + (si * si) / (b * b + 1e-12));
-            const out = Math.max(rad, rEll);
-            verts[i] = c * out;
-            verts[i + 2] = cz + si * out;
-          }
-          if (y <= low + 0.05 && rad > 0) {
-            const q = Math.min(1, rad / Math.max(r.w, 1e-6));
-            verts[i + 1] = (low - 0.4 * (1 - q * q)) * u;
+        const wear0 = BL.heroBody.wear;
+        let opt = null;
+        BL.heroBody.wear = (kit, o) => { opt = o; return wear0(kit, o); };
+        const body = wear();
+        BL.heroBody.wear = wear0;
+        form(body, k);
+        if (opt && opt.palette) {
+          const paint = { "17,17,17": [244, 241, 234], "10,10,10": [228, 224, 216], "38,38,38": [208, 204, 196], "43,74,134": [232, 119, 46], "33,58,107": [196, 95, 30] };
+          const altPal = opt.palette.map((c) => paint[c[0] + "," + c[1] + "," + c[2]] || c);
+          const alt = form(wear0(k, { ...opt, palette: altPal }), k);
+          for (const key of ["torso", "arm", "armL", "forearm", "forearmL", "leg", "legL", "handR"]) {
+            if (body[key] && alt[key] && body[key] !== alt[key]) pairs.push([body[key], alt[key]]);
           }
         }
-        body.armX = 7.05 * u;
-        const sleeve = body.arm, top = -0.34 * u, join = -1.5 * u;
-        const widen = (geo) => {
-          const v = geo.verts;
-          for (let i = 0; i < v.length; i += 3) if (v[i + 1] > join) {
-            const t = (v[i + 1] - join) / (top - join), e = t * t * (3 - 2 * t);
-            v[i] += (v[i] < 0 ? -1 : 1) * 0.55 * e * u;
-          }
-        };
-        widen(sleeve);
-        if (body.armL && body.armL !== sleeve) widen(body.armL);
-        const q = S.lift([2.15, 6.15, S.face(2.15, 6.15, 1)], [0, 0, 1], 0.12);
-        const yq = q[1], tq = (yq - low) / span, sq = at(WIDE, tq), czq = czOf(yq);
-        let px = q[0] * u * sq, pz = czq + (q[2] * u - czq) * sq * at(FRONT, tq);
-        const rb = atRing(box, yq), tw = Math.max(rb.w, eggW(yq) * u), tf = Math.max(rb.f - czq, eggF(yq) * u);
-        px *= Math.min(1.25, tw / Math.max(rb.w, 1e-6));
-        pz = czq + (pz - czq) * Math.min(1.25, tf / Math.max(rb.f - czq, 1e-6));
-        const rm = atRing(mid, yq), rad = Math.hypot(px, pz - czq);
-        if (rad > 0) {
-          const a = rm.w * rm.m, b = Math.max(rm.f - czq, 1e-6) * rm.m, c = px / rad, si = (pz - czq) / rad;
-          const rEll = 1 / Math.sqrt((c * c) / (a * a + 1e-12) + (si * si) / (b * b + 1e-12)), out = Math.max(rad, rEll);
-          px = c * out;
-          pz = czq + si * out;
-        }
-        for (const n of k.parts.torso.children) if (n.surface) {
-          n.position.x = px;
-          n.position.y = yq * u;
-          n.position.z = pz;
-        }
-        body.handR = openHand(body.handR, u);
+        body.handR = openHand(body.handR, k.u);
         return body;
+      },
+      tint: (k, palette) => {
+        colors(k);
+        return palette.map((rgb, i) => twins.has(i) ? hexToRgb(twins.get(i)) : rgb);
       }
     }
   });
