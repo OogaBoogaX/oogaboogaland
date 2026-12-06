@@ -293,7 +293,8 @@
         goThere: { state: (room) => BL.chatCopy.button(room), press: () => BL.chatCopy.toggle(), subscribe: BL.chatCopy.subscribe },
         // The island view: the page's own copy of the map, Live view on the renderer the page has, over the island the hub built.
         // The island view: the page's own copy of the map. The island page is the island already, so it keeps the flat view.
-        islandView: { picture: BL.islandViewArt.main }, pageVoice: true, mute: () => calls.media.mute() });
+        islandView: { picture: BL.islandViewArt.main }, pageVoice: true, mute: () => calls.media.mute(),
+        localMute: { muted: (id) => calls.media.mutedLocally(id), toggle: (id) => { calls.media.muteLocal(id, !calls.media.mutedLocally(id)); paintChat(); } } });
       else {
         hosts?.dispose(); hosts = null;
         delete panel.dataset.space;
