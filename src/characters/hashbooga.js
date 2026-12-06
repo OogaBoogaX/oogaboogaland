@@ -144,8 +144,8 @@
       nz /= nl;
       return { p: [x + nx * out, y, z + nz * out], n: [nx, 0, nz] };
     };
-    const puff = (line, ru, rn, taper, color) => {
-      const N = 8, rings = [];
+    const puff = (line, ru, rn, taper, out, color) => {
+      const N = 8, clear = 0.16, rings = [];
       for (let i = 0; i < line.length; i++) {
         const q = line[i], a = line[Math.max(0, i - 1)].p, b = line[Math.min(line.length - 1, i + 1)].p;
         const T = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], tl = Math.hypot(T[0], T[1], T[2]) || 1;
@@ -154,14 +154,18 @@
         T[2] /= tl;
         let u = [T[1] * q.n[2] - T[2] * q.n[1], T[2] * q.n[0] - T[0] * q.n[2], T[0] * q.n[1] - T[1] * q.n[0]], ul = Math.hypot(u[0], u[1], u[2]) || 1;
         u = [u[0] / ul, u[1] / ul, u[2] / ul];
-        const k = Math.sin(i / (line.length - 1) * Math.PI), au = ru * (taper + (1 - taper) * k), an = rn * (taper + (1 - taper) * k), idx = [];
-        for (let j = 0; j < N; j++) {
-          const ang = j / N * Math.PI * 2, ca = Math.cos(ang), sa = Math.sin(ang);
+        const k = Math.sin(i / (line.length - 1) * Math.PI), au = ru * (taper + (1 - taper) * k), an = rn * (taper + (1 - taper) * k);
+        const sMin = Math.max(-0.99, (clear - out) / Math.max(an, 1e-6)), a0 = Math.asin(Math.max(-1, Math.min(1, sMin))), a1 = Math.PI - a0, idx = [];
+        for (let j = 0; j <= N; j++) {
+          const ang = a0 + (a1 - a0) * (j / N), ca = Math.cos(ang), sa = Math.sin(ang);
           idx.push(pushVert(g, q.p[0] + ca * au * u[0] + sa * an * q.n[0], q.p[1] + ca * au * u[1] + sa * an * q.n[1], q.p[2] + ca * au * u[2] + sa * an * q.n[2]));
         }
         rings.push(idx);
       }
-      for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < N; j++) face(g, [rings[i][j], rings[i][(j + 1) % N], rings[i + 1][(j + 1) % N], rings[i + 1][j]], color);
+      for (let i = 0; i < rings.length - 1; i++) {
+        for (let j = 0; j < N; j++) face(g, [rings[i][j], rings[i][j + 1], rings[i + 1][j + 1], rings[i + 1][j]], color);
+        face(g, [rings[i][0], rings[i + 1][0], rings[i + 1][N], rings[i][N]], color);
+      }
       face(g, rings[0], color);
       face(g, rings[rings.length - 1], color);
     };
@@ -171,7 +175,7 @@
         const x = -half + 2 * half * i / 10, w = x / half;
         line.push(sit(x, yC + (yK - yC) * w * w, out));
       }
-      puff(line, ru, rn, taper, color);
+      puff(line, ru, rn, taper, out, color);
     };
     stroke(5.42, 4.98, 2.55, 0.52, 0.4, 0.52, 0.32, lipP);
     stroke(4.42, 4.16, 2.5, 0.46, 0.36, 0.42, 0.32, lipP);
@@ -358,7 +362,7 @@
     handle: "hashbooga",
     display: "Hash Brown",
     joined: 1796523166,
-    lastCommit: 1796532974,
+    lastCommit: 1796533565,
     look: {
       build: "normal",
       height: 0.8,
