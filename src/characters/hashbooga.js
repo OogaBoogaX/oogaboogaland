@@ -21,16 +21,55 @@
     return g;
   };
 
-  const jointGeometry = (u) => merge(
-    lathe({ profile: [[0.08 * u, -0.22 * u], [0.18 * u, -0.06 * u], [0.28 * u, 0.18 * u], [0.32 * u, 0.48 * u]], segments: 8, color: "#d4cbb6" }),
-    lathe({ profile: [[0.32 * u, 0.22 * u], [0.36 * u, 0.38 * u], [0.34 * u, 1.55 * u], [0.3 * u, 1.7 * u]], segments: 8, color: "#6b4224" }),
-    box({ w: 0.7 * u, h: 0.12 * u, d: 0.7 * u, color: "#4a2c16", offset: { y: 0.3 * u } }),
-    lathe({ profile: [[0.3 * u, 1.65 * u], [0.32 * u, 1.9 * u], [0.4 * u, 3.5 * u], [0.48 * u, 5.4 * u], [0.5 * u, 5.9 * u]], segments: 8, color: "#f1ead8" }),
-    box({ w: 0.08 * u, h: 4.5 * u, d: 0.04 * u, color: "#d4cbb6", offset: { x: 0.38 * u, y: 3.55 * u } }),
-    lathe({ profile: [[0.5 * u, 5.7 * u], [0.56 * u, 5.95 * u], [0.5 * u, 6.18 * u], [0.4 * u, 6.28 * u]], segments: 8, color: "#555555" }),
-    lathe({ profile: [[0.4 * u, 6.1 * u], [0.36 * u, 6.4 * u], [0.18 * u, 6.58 * u], [0, 6.72 * u]], segments: 8, color: "#ff5a1f", emissive: 0.85 }),
-    box({ w: 0.2 * u, h: 0.16 * u, d: 0.2 * u, color: "#ff8a3d", emissive: 1, offset: { y: 6.42 * u } })
-  );
+  const GAP = [-0.53, -1.9, -0.85], HOLD = 1.4, TILT = [0.38, 0.3];
+  const norm = (v) => { const n = Math.hypot(v[0], v[1], v[2]); return [v[0] / n, v[1] / n, v[2] / n]; };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const AXIS = norm([-Math.sin(TILT[0]), -Math.sin(TILT[1]), -Math.cos(TILT[0]) * Math.cos(TILT[1])]);
+  const SIDE = norm([1 - AXIS[0] * AXIS[0], -AXIS[0] * AXIS[1], -AXIS[0] * AXIS[2]]);
+  const DEPTH = cross(SIDE, AXIS);
+  const seat = (geo, u, shift = 0) => {
+    const v = geo.verts, o = [GAP[0] - HOLD * AXIS[0], GAP[1] - HOLD * AXIS[1], GAP[2] - HOLD * AXIS[2]];
+    for (let i = 0; i < v.length; i += 3) {
+      const x = v[i] / u, y = v[i + 1] / u + shift, z = v[i + 2] / u;
+      const hx = o[0] + x * SIDE[0] + y * AXIS[0] + z * DEPTH[0], hy = o[1] + x * SIDE[1] + y * AXIS[1] + z * DEPTH[1], hz = o[2] + x * SIDE[2] + y * AXIS[2] + z * DEPTH[2];
+      v[i] = hz * u;
+      v[i + 1] = -hx * u;
+      v[i + 2] = -hy * u;
+    }
+    return geo;
+  };
+  const tipAt = (u) => {
+    const g = { verts: [0, 6.7 * u, 0], faces: [], lines: [] };
+    seat(g, u);
+    return g.verts;
+  };
+  const jointGeometry = (u) => seat(merge(
+    lathe({ profile: [[0.05 * u, -0.05 * u], [0.2 * u, 0.0], [0.26 * u, 0.3 * u], [0.26 * u, 1.55 * u]], segments: 8, color: "#6b4224" }),
+    box({ w: 0.62 * u, h: 0.1 * u, d: 0.62 * u, color: "#4a2c16", offset: { y: 0.1 * u } }),
+    lathe({ profile: [[0.26 * u, 1.5 * u], [0.3 * u, 1.65 * u], [0.62 * u, 5.55 * u]], segments: 8, color: "#f1ead8" }),
+    lathe({ profile: [[0.3 * u, 1.65 * u], [0.62 * u, 5.55 * u]], segments: 8, color: "#e4dbc5" }),
+    lathe({ profile: [[0.6 * u, 5.45 * u], [0.68 * u, 5.7 * u], [0.68 * u, 6.0 * u], [0.55 * u, 6.2 * u]], segments: 8, color: "#555555" }),
+    lathe({ profile: [[0.55 * u, 6.1 * u], [0.52 * u, 6.4 * u], [0.3 * u, 6.6 * u], [0, 6.75 * u]], segments: 8, color: "#ff5a1f", emissive: 0.85 }),
+    box({ w: 0.36 * u, h: 0.16 * u, d: 0.36 * u, color: "#ff8a3d", emissive: 1, offset: { y: 6.5 * u } })
+  ), u);
+  const SKIN = "#dcae96";
+  const openHand = (stock, u) => {
+    const { loft, scaled } = BL.heroBody, g = geometry(), v = stock.verts;
+    let top = -Infinity;
+    for (let i = 1; i < v.length; i += 3) if (v[i] > top) top = v[i];
+    const hs = top / (1.88 * u);
+    let hx = 0, hz = -Infinity, edge = -Infinity;
+    for (let i = 1; i < v.length; i += 3) if (v[i] > top - 1e-6) { hx = Math.max(hx, Math.abs(v[i - 1]) / (hs * u)); hz = Math.max(hz, v[i + 1] / (hs * u)); }
+    for (let i = 1; i < v.length; i += 3) if (v[i] > top - 1e-6 && Math.abs(v[i - 1]) / (hs * u) > hx - 1e-6) edge = Math.max(edge, v[i + 1] / (hs * u));
+    const b = hz - edge, upper = 1.18, low = 0.01, eased = upper - (1.6 - hx) / 0.58 > low + 0.2, full = eased ? upper - (1.6 - hx) / 0.58 : low;
+    loft(g, [[1.88, hx, hz, b], [upper, hx, hz, b], ...(eased ? [[full, 1.6, 1.2, 0.45, 0, -0.1]] : []), [low, 1.6, 1.2, 0.45, 0, -0.1], [-0.4, 1.6, 0.85, 0.4, 0, -0.45], [-0.85, 1.6, 0.46, 0.2, 0, -0.84]], SKIN);
+    const finger = (cx, reach) => loft(g, [[-0.7, 0.41, 0.46, 0.17, cx, -0.84], [-2.1, 0.4, 0.44, 0.17, cx, -0.8], [-3.1 - reach, 0.37, 0.4, 0.16, cx, -0.68], [-3.3 - reach, 0.28, 0.3, 0.12, cx, -0.64]], SKIN);
+    finger(-1.19, 0);
+    finger(0.13, 0.2);
+    loft(g, [[-0.05, 0.52, 1.2, 0.35, 1.075, -0.1], [-1.0, 0.52, 1.2, 0.35, 1.075, -0.1], [-1.45, 0.5, 0.8, 0.35, 1.075, -0.1], [-1.58, 0.42, 0.45, 0.2, 1.075, -0.1]], SKIN);
+    loft(g, [[0.9, 0.4, 0.4, 0.16, -1.3, 0.85], [-0.3, 0.38, 0.38, 0.16, -1.2, 0.8], [-1.1, 0.32, 0.34, 0.14, -1.0, 0.75], [-1.5, 0.24, 0.26, 0.1, -0.85, 0.7]], SKIN);
+    return scaled(g, hs * u);
+  };
   const puff = (u, color) => lathe({ profile: [[0, 0], [0.22 * u, 0.1 * u], [0.2 * u, 0.32 * u], [0.1 * u, 0.48 * u], [0, 0.55 * u]], segments: 6, color });
   const smokeGeometry = (u) => noShadow(merge(
     BL.models.moved(puff(u, "#c2c2c2"), 0.06 * u, 0, 0.05 * u),
@@ -170,7 +209,7 @@
       },
 
       club(k) {
-        return { default: jointGeometry(k.u), rest: { x: 0.5, z: 0 }, carry: { x: 0.95, z: 0 } };
+        return { default: jointGeometry(k.u), rest: { x: 0.5, z: 0 } };
       },
       extras(k) {
         const u = k.u, B = (w, h, d, color, x, y, z) => box({ w: w * u, h: h * u, d: d * u, color, offset: { x: x * u, y: y * u, z: z * u } });
@@ -204,7 +243,7 @@
         const node = createNode({ geometry: merge(...parts) });
         node.surface = true;
         addChild(k.parts.torso, node);
-        addChild(k.parts.club, createNode({ position: { x: 0.04 * k.u, y: 6.9 * k.u, z: 0.04 * k.u }, geometry: smokeGeometry(k.u) }));
+        addChild(k.parts.club, createNode({ position: { x: tipAt(k.u)[0], y: tipAt(k.u)[1] + 0.2 * k.u, z: tipAt(k.u)[2] }, geometry: smokeGeometry(k.u) }));
       },
       model(k, wear) {
         const u = k.u, body = wear(), S = BL.heroBody.trunk(!!k.traits.slim);
@@ -222,6 +261,7 @@
           n.position.y = p.y;
           n.position.z = p.z;
         }
+        body.handR = openHand(body.handR, u);
         return body;
       }
     }
