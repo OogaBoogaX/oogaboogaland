@@ -117,7 +117,7 @@
   ));
   const frogPet = (k) => {
     const H = BL.heroBody, u = k.u, h = k.h;
-    const G = "#4fd45c", D = "#2d9a3c", B = "#eaf6cc", L = "#a4453a", LD = "#7e3029", W = "#f7f5ec", I = "#1a1816", C = "#3aa746";
+    const G = "#4fd45c", D = "#2d9a3c", B = "#eaf6cc", L = "#a4453a", W = "#f7f5ec", I = "#1a1816", C = "#3aa746";
     const g = geometry();
     H.loft(g, [[0.2, 1.15, 1.05, 0.45, 0, 0.1], [1.2, 1.65, 1.45, 0.6, 0, 0.18], [2.4, 1.7, 1.5, 0.62, 0, 0.15], [3.3, 1.2, 1.15, 0.45, 0, 0.05]], G);
     H.loft(g, [[0.45, 0.9, 0.22, 0.12, 0, 0.95], [1.35, 1.2, 0.26, 0.14, 0, 1.28], [2.25, 1.15, 0.24, 0.14, 0, 1.2], [3.0, 0.7, 0.16, 0.1, 0, 0.85]], B);
@@ -129,7 +129,7 @@
       const px = cx - 0.42, py = cy - 0.12, pz = cz + 1.05;
       H.loft(g, [[py - 0.38, 0.38, 0.38, 0.16, px, pz], [py, 0.44, 0.44, 0.18, px, pz], [py + 0.38, 0.38, 0.38, 0.16, px, pz]], I);
     }
-    const lipP = hexToRgb(L), lipD = hexToRgb(LD);
+    const lipP = hexToRgb(L);
     const headAt = (y) => {
       const R = [[2.85, 1.7, 1.55, 0.3], [4.15, 3.05, 2.7, 0.55], [5.7, 3.15, 2.8, 0.5], [7, 2.45, 2.25, 0.28]];
       let i = 1;
@@ -137,49 +137,39 @@
       const a = R[i - 1], b = R[i], t = (y - a[0]) / (b[0] - a[0]);
       return [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t];
     };
-    const sit = (x, y, out) => {
+    const put = (x, y, out) => {
       const [hx, hz, cz] = headAt(y), w = Math.min(1, Math.abs(x) / hx), front = cz + hz, z = front - hz * 0.18 * w * w;
       let nx = 0.32 * (x / hx), nz = 1, nl = Math.hypot(nx, nz);
       nx /= nl;
       nz /= nl;
-      return { p: [x + nx * out, y, z + nz * out], n: [nx, 0, nz] };
+      return pushVert(g, x + nx * out, y, z + nz * out);
     };
-    const puff = (line, ru, rn, taper, out, color) => {
-      const N = 8, clear = 0.16, rings = [];
-      for (let i = 0; i < line.length; i++) {
-        const q = line[i], a = line[Math.max(0, i - 1)].p, b = line[Math.min(line.length - 1, i + 1)].p;
-        const T = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], tl = Math.hypot(T[0], T[1], T[2]) || 1;
-        T[0] /= tl;
-        T[1] /= tl;
-        T[2] /= tl;
-        let u = [T[1] * q.n[2] - T[2] * q.n[1], T[2] * q.n[0] - T[0] * q.n[2], T[0] * q.n[1] - T[1] * q.n[0]], ul = Math.hypot(u[0], u[1], u[2]) || 1;
-        u = [u[0] / ul, u[1] / ul, u[2] / ul];
-        const k = Math.sin(i / (line.length - 1) * Math.PI), au = ru * (taper + (1 - taper) * k), an = rn * (taper + (1 - taper) * k);
-        const sMin = Math.max(-0.99, (clear - out) / Math.max(an, 1e-6)), a0 = Math.asin(Math.max(-1, Math.min(1, sMin))), a1 = Math.PI - a0, idx = [];
-        for (let j = 0; j <= N; j++) {
-          const ang = a0 + (a1 - a0) * (j / N), ca = Math.cos(ang), sa = Math.sin(ang);
-          idx.push(pushVert(g, q.p[0] + ca * au * u[0] + sa * an * q.n[0], q.p[1] + ca * au * u[1] + sa * an * q.n[1], q.p[2] + ca * au * u[2] + sa * an * q.n[2]));
-        }
-        rings.push(idx);
+    {
+      const half = 2.42, sC = 4.82, sK = 4.52, M = 14, zb = 0.2, rings = [];
+      for (let i = 0; i <= M; i++) {
+        const s = i / M, x = -half + 2 * half * s, w = x / half, t = Math.pow(Math.sin(s * Math.PI), 0.6);
+        const y = sC + (sK - sC) * w * w, pu = 0.7 * t, pl = 0.64 * t, zf = zb + 1.06 * t, zs = zf - 0.035 * t, zm = zb + 0.58 * t;
+        rings.push([
+          put(x, y + pu * 0.32, zb),
+          put(x, y + pu * 0.92, zm * 0.7 + zb * 0.3),
+          put(x, y + pu, zm),
+          put(x, y + pu * 0.62, zf),
+          put(x, y + pu * 0.1, zf),
+          put(x, y, zs),
+          put(x, y - pl * 0.1, zf),
+          put(x, y - pl * 0.62, zf),
+          put(x, y - pl, zm),
+          put(x, y - pl * 0.92, zm * 0.7 + zb * 0.3),
+          put(x, y - pl * 0.32, zb)
+        ]);
       }
       for (let i = 0; i < rings.length - 1; i++) {
-        for (let j = 0; j < N; j++) face(g, [rings[i][j], rings[i][j + 1], rings[i + 1][j + 1], rings[i + 1][j]], color);
-        face(g, [rings[i][0], rings[i + 1][0], rings[i + 1][N], rings[i][N]], color);
+        const a = rings[i], b = rings[i + 1], n = a.length;
+        for (let j = 0; j < n; j++) face(g, [a[j], a[(j + 1) % n], b[(j + 1) % n], b[j]], lipP);
       }
-      face(g, rings[0], color);
-      face(g, rings[rings.length - 1], color);
-    };
-    const stroke = (yC, yK, half, out, ru, rn, taper, color) => {
-      const line = [];
-      for (let i = 0; i <= 10; i++) {
-        const x = -half + 2 * half * i / 10, w = x / half;
-        line.push(sit(x, yC + (yK - yC) * w * w, out));
-      }
-      puff(line, ru, rn, taper, out, color);
-    };
-    stroke(5.42, 4.98, 2.55, 0.52, 0.4, 0.52, 0.32, lipP);
-    stroke(4.42, 4.16, 2.5, 0.46, 0.36, 0.42, 0.32, lipP);
-    stroke(4.9, 4.54, 2.22, 0.86, 0.08, 0.12, 0.45, lipD);
+      face(g, rings[0], lipP);
+      face(g, rings[rings.length - 1].slice().reverse(), lipP);
+    }
     const node = createNode({ position: { x: 0.62 * h, y: -k.legH, z: -0.18 * h }, geometry: H.scaled(g, u) });
     const fore = H.scaled(H.loft(geometry(), [[0, 0.4, 0.44, 0.16], [-1.35, 0.36, 0.4, 0.14], [-1.85, 0.3, 0.34, 0.12], [-2.2, 0.4, 0.46, 0.14, 0, 0.16]], [D, G, G]), u);
     const hind = H.scaled(H.loft(geometry(), [[0, 0.62, 0.74, 0.24, 0, 0.14], [-1.1, 0.8, 0.9, 0.28, 0, 0.32], [-2.0, 0.52, 0.58, 0.2, 0, 0.14], [-2.5, 0.62, 0.8, 0.22, 0, 0.42]], [D, G, G]), u);
@@ -362,7 +352,7 @@
     handle: "hashbooga",
     display: "Hash Brown",
     joined: 1796523166,
-    lastCommit: 1796533565,
+    lastCommit: 1796534463,
     look: {
       build: "normal",
       height: 0.8,
