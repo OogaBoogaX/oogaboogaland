@@ -352,7 +352,7 @@
     handle: "hashbooga",
     display: "Hash Brown",
     joined: 1796523166,
-    lastCommit: 1796534463,
+    lastCommit: 1796536493,
     look: {
       build: "normal",
       height: 0.8,
@@ -369,7 +369,7 @@
       portrait: { min: [-1, -2, -1], max: [7, 7, 8] }
     },
     voice: {
-      poke: "Oh. Hi. Ooga is here, I guess.",
+      poke: "HAY COOL IT!",
       idle: [
         "Ooga is fine. Ooga is just resting his eyes.",
         "Nice day. Probably. Ooga has not checked.",
