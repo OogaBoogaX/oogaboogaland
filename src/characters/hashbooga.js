@@ -86,10 +86,31 @@
   const WIDE = [[0, 1.56], [0.22, 1.78], [0.42, 1.55], [0.62, 1.34], [0.82, 1.28], [1, 1.22]];
   const FRONT = [[0, 1.14], [0.22, 1.28], [0.45, 1.16], [0.65, 1.22], [0.85, 1.16], [1, 1.06]];
   const BACK = [[0, 0.92], [0.22, 0.94], [0.55, 0.98], [1, 1]];
-  const eggAt = (S, u, x, y, d) => {
-    const p = S.lift([x, y, S.face(x, y, 1)], [0, 0, 1], d);
-    const t = (p[1] - S.low) / (S.top - S.low), s = at(WIDE, t), fs = s * at(FRONT, t), cz = S.ring(p[1])[3];
-    return { x: p[0] * s * u, y: p[1] * u, z: (cz + (p[2] - cz) * fs) * u };
+  const ease = (t) => { const x = t < 0 ? 0 : t > 1 ? 1 : t; return 0.5 - 0.5 * Math.cos(Math.PI * x); };
+  const wave = (y, y0, y1, a, b) => a + (b - a) * ease((y - y0) / (y1 - y0));
+  const eggW = (y) => y >= 9.2 ? 2.44 : y >= 8.45 ? wave(y, 8.45, 9.2, 4.5, 2.44) : y >= 1.55 ? wave(y, 1.55, 8.45, 6.55, 4.5) : wave(y, -0.4, 1.55, 6.2, 6.55);
+  const eggF = (y) => y >= 9.2 ? 2.2 : y >= 8.45 ? wave(y, 8.45, 9.2, 3.4, 2.2) : y >= 1.55 ? wave(y, 1.55, 8.45, 5.55, 3.4) : wave(y, -0.4, 1.55, 4.05, 5.55);
+  const ringsOf = (verts, u) => {
+    const pts = [];
+    for (let i = 0; i < verts.length; i += 3) pts.push([verts[i + 1] / u, Math.abs(verts[i]), verts[i + 2]]);
+    const ys = Array.from(new Set(pts.map((p) => Math.round(p[0] * 10) / 10))).sort((a, b) => a - b);
+    return ys.map((y) => {
+      const r = { y, w: 0, f: -1e9, k: 1e9, m: 1 };
+      for (const p of pts) if (Math.abs(p[0] - y) <= 0.45) {
+        r.w = Math.max(r.w, p[1]);
+        r.f = Math.max(r.f, p[2]);
+        r.k = Math.min(r.k, p[2]);
+      }
+      return r;
+    });
+  };
+  const atRing = (rings, y) => {
+    if (y <= rings[0].y) return rings[0];
+    if (y >= rings[rings.length - 1].y) return rings[rings.length - 1];
+    let i = 1;
+    while (i < rings.length - 1 && y > rings[i].y) i++;
+    const a = rings[i - 1], b = rings[i], t = (y - a.y) / (b.y - a.y);
+    return { w: a.w + (b.w - a.w) * t, f: a.f + (b.f - a.f) * t, k: a.k + (b.k - a.k) * t, m: a.m + (b.m - a.m) * t };
   };
   BL.characters.add({
     handle: "hashbooga",
@@ -247,19 +268,66 @@
       },
       model(k, wear) {
         const u = k.u, body = wear(), S = BL.heroBody.trunk(!!k.traits.slim);
-        const low = S.low, span = S.top - low, verts = body.torso.verts;
-        const cap = at(WIDE, 1);
-        body.armX *= cap < 1.3 ? 1.3 : cap;
+        const low = S.low, span = S.top - low, verts = body.torso.verts, czOf = (y) => S.ring(y)[3] * u;
         for (let i = 0; i < verts.length; i += 3) {
-          const y = verts[i + 1] / u, t = (y - low) / span, s = at(WIDE, t), cz = S.ring(y)[3] * u;
+          const y = verts[i + 1] / u, t = (y - low) / span, s = at(WIDE, t), cz = czOf(y);
           verts[i] *= s;
           verts[i + 2] = cz + (verts[i + 2] - cz) * (verts[i + 2] > cz ? s * at(FRONT, t) : at(BACK, t));
         }
-        const p = eggAt(S, u, 2.15, 6.15, 0.12);
+        const box = ringsOf(verts, u);
+        for (let i = 0; i < verts.length; i += 3) {
+          const y = verts[i + 1] / u, r = atRing(box, y), cz = czOf(y);
+          const tw = Math.max(r.w, eggW(y) * u), tf = Math.max(r.f - cz, eggF(y) * u);
+          const sx = Math.min(1.25, tw / Math.max(r.w, 1e-6)), sz = Math.min(1.25, tf / Math.max(r.f - cz, 1e-6));
+          verts[i] *= sx;
+          if (verts[i + 2] > cz) verts[i + 2] = cz + (verts[i + 2] - cz) * sz;
+        }
+        const mid = ringsOf(verts, u);
+        for (const r of mid) {
+          let k = 1;
+          for (let i = 0; i < verts.length; i += 3) {
+            const y = verts[i + 1] / u;
+            if (Math.abs(y - r.y) > 0.45) continue;
+            const cz = czOf(y), dx = verts[i], dz = verts[i + 2] - cz;
+            if (dz >= 0 && r.w > 0 && r.f - cz > 0) k = Math.max(k, Math.sqrt((dx * dx) / (r.w * r.w) + (dz * dz) / ((r.f - cz) * (r.f - cz))));
+          }
+          r.m = Math.min(k, 1.28);
+        }
+        let armOut = 0;
+        for (let i = 0; i < verts.length; i += 3) {
+          const y = verts[i + 1] / u, r = atRing(mid, y), cz = czOf(y), dx = verts[i], dz = verts[i + 2] - cz, rad = Math.hypot(dx, dz);
+          const wall = rad > 0.82 * Math.max(r.w, 1e-6);
+          if (wall && rad > 0) {
+            const front = dz >= 0, a = r.w * r.m, b = front ? Math.max(r.f - cz, 1e-6) * r.m : Math.max(cz - r.k, 1e-6) * Math.min(r.m, 1.05);
+            const c = dx / rad, si = dz / rad, rEll = 1 / Math.sqrt((c * c) / (a * a + 1e-12) + (si * si) / (b * b + 1e-12));
+            const out = Math.max(rad, rEll);
+            verts[i] = c * out;
+            verts[i + 2] = cz + si * out;
+          }
+          if (y <= low + 0.05 && rad > 0) {
+            const q = Math.min(1, rad / Math.max(r.w, 1e-6));
+            verts[i + 1] = (low - 0.4 * (1 - q * q)) * u;
+          }
+          if (y > 5.5 && y < 9) armOut = Math.max(armOut, Math.abs(verts[i]));
+        }
+        body.armX = Math.max(body.armX * 1.3, armOut + 2.2 * u);
+        const q = S.lift([2.15, 6.15, S.face(2.15, 6.15, 1)], [0, 0, 1], 0.12);
+        const yq = q[1], tq = (yq - low) / span, sq = at(WIDE, tq), czq = czOf(yq);
+        let px = q[0] * u * sq, pz = czq + (q[2] * u - czq) * sq * at(FRONT, tq);
+        const rb = atRing(box, yq), tw = Math.max(rb.w, eggW(yq) * u), tf = Math.max(rb.f - czq, eggF(yq) * u);
+        px *= Math.min(1.25, tw / Math.max(rb.w, 1e-6));
+        pz = czq + (pz - czq) * Math.min(1.25, tf / Math.max(rb.f - czq, 1e-6));
+        const rm = atRing(mid, yq), rad = Math.hypot(px, pz - czq);
+        if (rad > 0) {
+          const a = rm.w * rm.m, b = Math.max(rm.f - czq, 1e-6) * rm.m, c = px / rad, si = (pz - czq) / rad;
+          const rEll = 1 / Math.sqrt((c * c) / (a * a + 1e-12) + (si * si) / (b * b + 1e-12)), out = Math.max(rad, rEll);
+          px = c * out;
+          pz = czq + si * out;
+        }
         for (const n of k.parts.torso.children) if (n.surface) {
-          n.position.x = p.x;
-          n.position.y = p.y;
-          n.position.z = p.z;
+          n.position.x = px;
+          n.position.y = yq * u;
+          n.position.z = pz;
         }
         body.handR = openHand(body.handR, u);
         return body;
