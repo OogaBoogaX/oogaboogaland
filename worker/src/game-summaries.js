@@ -6,7 +6,7 @@
 // while a page follows it). It is cached at the edge for SUMMARY_MAX_AGE seconds, so however many pages poll it, each
 // table is woken at most once in that time per data centre.
 import { GAME_KINDS, gameName } from "./games.js";
-import { allowed, getSessionFromRequest, json } from "./http.js";
+import { allowed, clientIp, getSessionFromRequest, json } from "./http.js";
 
 export const SUMMARY_MAX_AGE = 15;
 
@@ -16,10 +16,42 @@ const stubOf = (env, name) => {
   return env.GAMES.get(env.GAMES.idFromName(name), hint ? { locationHint: hint } : undefined);
 };
 
+// A venue's kept records (game-host.js `kept`): a poker table's hand record, which never changes once kept, and its
+// misdeal log, which changes as misdeals come.
+export const RECORD_MAX_AGE = 86400, LOG_MAX_AGE = 15;
+const RECORD_ID = /^(\d{1,15})-([0-9a-f]{32}|[0-9a-f]{64})$/;
+
+/** GET /api/games/<kind>/<venue>/hands/<at>-<nonce> and /api/games/<kind>/<venue>/misdeals: public, cached at the edge,
+ * and an edge miss counted against the address (`GAME_WATCH_LIMITER`, the watchers' own). */
+const keptRead = async (request, env, url, ctx, cache, [id, venue, what, which]) => {
+  const kind = GAME_KINDS.get(id);
+  if (!kind || !kind.kept || !kind.venues.includes(venue) || !env.GAMES || url.search) return json({ error: "not found" }, 404);
+  let key = "", age = LOG_MAX_AGE;
+  if (what === "hands" && which && RECORD_ID.test(which)) { const [, at, nonce] = RECORD_ID.exec(which); key = `hand:${at.padStart(15, "0")}:${nonce}`; age = RECORD_MAX_AGE; }
+  else if (what !== "misdeals" || which !== undefined) return json({ error: "not found" }, 404);
+  // A cache read must not extend the record's retention beyond its original timestamp.
+  if (key) {
+    const at = Number(RECORD_ID.exec(which)[1]);
+    age = Math.min(age, Math.floor((at + kind.kept["hand:"] - Date.now()) / 1000));
+    if (age <= 0) return json({ error: "not found" }, 404);
+  }
+  const cacheKey = new Request(url.origin + url.pathname), hit = cache ? await cache.match(cacheKey) : null;
+  if (hit) return hit;
+  if (env.GAME_WATCH_LIMITER && !(await allowed(env.GAME_WATCH_LIMITER, `ip:${clientIp(request)}`))) return json({ error: "too many requests" }, 429);
+  const name = gameName(id, venue), stub = stubOf(env, name);
+  const body = key ? await stub.keptRead(name, key) : { entries: await stub.keptRecent(name, "misdeal:", 50) };
+  if (!body) return json({ error: "not found" }, 404);
+  const response = json(body, 200, { "cache-control": `public, max-age=${age}, must-revalidate` });
+  if (cache) ctx.waitUntil(cache.put(cacheKey, response.clone()));
+  return response;
+};
+
 /** GET /api/games/<kind>: `{ kind, venues: { <venue>: summary or null }, at }`, public and cached briefly. */
 export const createGameSummaries = (cacheOf = () => globalThis.caches && globalThis.caches.default, session = getSessionFromRequest) => async (request, env, url, ctx) => {
   if (request.method !== "GET") return json({ error: "method not allowed" }, 405, { allow: "GET" });
-  const id = url.pathname.slice("/api/games/".length), kind = GAME_KINDS.get(id);
+  const parts = url.pathname.slice("/api/games/".length).split("/");
+  if (parts.length > 1) return parts.length <= 4 ? keptRead(request, env, url, ctx, cacheOf(), parts) : json({ error: "not found" }, 404);
+  const id = parts[0], kind = GAME_KINDS.get(id);
   const named = id === "blackjack" && url.search === "?seating=1";
   if (!kind || !kind.lobby || !env.GAMES || url.search && !named) return json({ error: "not found" }, 404);
   // Public summaries keep seat labels. Named seats are only read inside a signed-in session.
