@@ -444,7 +444,7 @@ test("an outage's settlement: those still in get back what they put in and split
   for (const [id, seat] of [["a", 0], ["b", 3], ["c", 6]]) r.join(id, id, false, seat);
   r.start("blind");
   let s = r.snapshot(null);
-  // Everyone calls the big blind, then the first to act on the flop bets and one calls.
+  // Everyone matches the big blind before the outage.
   for (let i = 0; i < 6 && s.phase === "preflop"; i++) { const who = s.seats[s.turn]; r.act(who.id, r.snapshot(who.id).legal.check ? "check" : "call"); s = r.snapshot(null); }
   const total = s.seats.reduce((n, x) => n + (x ? x.stack + x.totalBet : 0), 0), put = s.seats.map((x) => x ? x.totalBet : 0);
   r.forfeit(["a"]);
@@ -455,6 +455,37 @@ test("an outage's settlement: those still in get back what they put in and split
   assert.equal(s.result.revealed, false, "no card shown");
 });
 
+
+test("an outage pays unequal contributions and the odd chip, or refunds every seat when no contender remains", () => {
+  for (const refund of [false, true]) {
+    const rules = globalThis.BL.pokerRules.create({ racks: true });
+    const players = ["button", "small", "big", "short", "other"];
+    const buyIns = [100, 100, 100, 3, 100];
+    players.forEach((id, seat) => rules.join(id, id, false, seat, null, buyIns[seat]));
+    rules.start("blind");
+    rules.act("short", "call");
+    rules.act("other", "call");
+    rules.act("button", "call");
+    rules.act("small", "fold");
+    rules.act("big", "check");
+
+    // The folded small blind contributed 5. The two absent callers contributed another 20.
+    // Short is all in for 3 and Button has 10 in. Short sits first to the button's left.
+    rules.forfeit(refund ? [] : ["button", "short"]);
+    const end = rules.snapshot(null);
+    const stacks = end.seats.slice(0, players.length).map(s => s.stack);
+    if (refund) {
+      assert.equal(end.phase, "waiting");
+      assert.deepEqual(stacks, buyIns);
+      assert.equal(end.result, null);
+    } else {
+      assert.equal(end.phase, "showdown");
+      assert.deepEqual(end.result.awards.slice(0, players.length), [22, 0, 0, 16, 0]);
+      assert.deepEqual(stacks, [112, 95, 90, 16, 90]);
+      assert.equal(end.result.revealed, false);
+    }
+  }
+});
 
 test("a restored hand gives the entire grace to share and escrow-partial holders", { timeout: 180000 }, async () => {
   const { g, pages, clock, pump } = setup();
