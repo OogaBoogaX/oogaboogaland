@@ -1,14 +1,29 @@
-// The Gambit Cave's practice tables and wall of local results.
+// The Gambit Cave's practice tables and wall of local results. Two tables stand along each side of the balcony round
+// the pit, either side of the side walls' middle piers, along the far wall, and across the entry floor either side of
+// the way from the mirror to the stair's head, which they leave clear. Each is square to its own stretch of balcony: its
+// frame is turned by `yaw` (`c`, `s` its cosine and sine), white's chair at its +z and black's at its -z, so its two
+// players sit along the balcony rather than across it.
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
-  const TABLES = [{ x: -22, z: 24 }, { x: -15, z: 24 }, { x: -22, z: 32 }, { x: -15, z: 32 }];
-  const LIGHTS = [{ x: -18.5, y: 5.7, z: 24 }, { x: -18.5, y: 5.7, z: 33 }];
+  const TABLES = Object.freeze([
+    ...[-1, 1].flatMap((side) => [-7, 7].map((z) => ({ x: side * 17.5, z, yaw: 0 }))),
+    ...[-8, 8].map((x) => ({ x, z: -22, yaw: Math.PI / 2 })),
+    ...[-12.5, 12.5].map((x) => ({ x, z: 30, yaw: 0 }))
+  ].map((t) => Object.freeze({ ...t, c: Math.cos(t.yaw), s: Math.sin(t.yaw) })));
+  const LIGHTS = Object.freeze(TABLES.map((t) => Object.freeze({ x: t.x, y: 5.7, z: t.z })));
   const HALF = 1.16, TOP = 1.18, W = 512, PAGE = 6, KEY = "ooga-chess-elo/";
+  // A chair stands CHAIR from its table's middle; its seat's top is SEAT_Y.
+  const CHAIR = 2.08, SEAT_Y = 0.79;
+  // A point in table t's frame (`toLocal`) and back (`toWorld`), into `out`.
+  const toLocal = (t, x, z, out) => { const dx = x - t.x, dz = z - t.z; out.x = dx * t.c - dz * t.s; out.z = dx * t.s + dz * t.c; return out; };
+  const toWorld = (t, lx, lz, out) => { out.x = t.x + lx * t.c + lz * t.s; out.z = t.z - lx * t.s + lz * t.c; return out; };
+  const at = { x: 0, z: 0 };
   const blocks = (x, z, r) => {
     for (const t of TABLES) {
-      const dx = Math.abs(x - t.x), dz = Math.abs(z - t.z);
-      if (dx < 1.42 + r && dz < 1.42 + r || dx < 0.55 + r && Math.abs(dz - 2.08) < 0.53 + r) return true;
+      toLocal(t, x, z, at);
+      const dx = Math.abs(at.x), dz = Math.abs(at.z);
+      if (dx < 1.42 + r && dz < 1.42 + r || dx < 0.55 + r && Math.abs(dz - CHAIR) < 0.53 + r) return true;
     }
     return false;
   };
@@ -51,25 +66,29 @@
     try { const n = localStorage.getItem(key); if (n !== null && Number.isSafeInteger(Number(n))) return Number(n); } catch { /* storage unavailable */ }
     return null;
   };
-  const create = (root, register, rear) => {
-    const tables = [], mesh = furniture(), ctx = canvas(W, W), ink = canvas(960, 552), ratings = new Map();
+  // `release(i)` is asked to paint table i when the visitor's game leaves it; without one it goes back to the start.
+  const create = (root, register, rear, release = null) => {
+    const tables = [], mesh = furniture(), ctx = canvas(W, W), ink = canvas(960, 552), ratings = new Map(), hit = { x: 0, z: 0 };
     const start = BL.chessSim.create(0).state().board;
     let active = -1, page = 0;
     tableInk(ctx, start, -1, null);
     for (const [i, t] of TABLES.entries()) {
       const surface = BL.poolModels.panelFrom(ctx, W, W, 2 * HALF / W, 2 * HALF / W, null);
-      const face = S.createNode({ geometry: surface, position: { x: t.x - HALF, y: TOP, z: t.z + HALF }, rotation: { x: -Math.PI / 2, y: 0, z: 0 } });
-      S.addChild(root, S.createNode({ geometry: mesh, position: { x: t.x, y: 0, z: t.z } }), face);
+      const group = S.createNode({ position: { x: t.x, y: 0, z: t.z }, rotation: { x: 0, y: t.yaw, z: 0 } });
+      const face = S.createNode({ geometry: surface, position: { x: -HALF, y: TOP, z: HALF }, rotation: { x: -Math.PI / 2, y: 0, z: 0 } });
+      S.addChild(group, S.createNode({ geometry: mesh }), face);
+      S.addChild(root, group);
       const owner = { kind: "practice-table", table: i, square: -1, pickRay: ray => {
         if (ray.dy >= 0) return NaN;
-        const k = (TOP - ray.oy) / ray.dy, dx = ray.ox + k * ray.dx - t.x, dz = ray.oz + k * ray.dz - t.z;
-        if (Math.abs(dx) >= HALF || Math.abs(dz) >= HALF) return NaN;
-        owner.square = Math.floor(4 + 4 * dx / HALF) + 8 * Math.floor(4 - 4 * dz / HALF);
+        const k = (TOP - ray.oy) / ray.dy;
+        toLocal(t, ray.ox + k * ray.dx, ray.oz + k * ray.dz, hit);
+        if (Math.abs(hit.x) >= HALF || Math.abs(hit.z) >= HALF) return NaN;
+        owner.square = Math.floor(4 + 4 * hit.x / HALF) + 8 * Math.floor(4 - 4 * hit.z / HALF);
         return k;
       } };
       register(face, owner); tables.push(face);
     }
-    // Amber pendants hang from forged hoops above the tables.
+    // An amber pendant hangs from a forged hoop above each table.
     const hoop = M.lathe({ segments: 12, profile: [[1.16, 0], [1.3, 0], [1.3, 0.18], [1.16, 0.18], [1.16, 0]], color: "#946b42" });
     const lamps = [hoop, box(2.5, 0.1, 0.12, "#785a3e", 0, 0.12, 0), box(0.12, 0.1, 2.5, "#785a3e", 0, 0.12, 0)];
     const chain = BL.chessModels.CEILING - LIGHTS[0].y;
@@ -81,8 +100,8 @@
     }
     const pendant = M.merge(...lamps);
     for (const l of LIGHTS) S.addChild(root, S.createNode({ geometry: pendant, position: l }));
-    // The tablet faces back into the room, above the two pairs of tables.
-    const wall = S.createNode({ position: { x: -18.5, y: 1.05, z: rear - 0.8 }, rotation: { x: 0, y: Math.PI, z: 0 } });
+    // The tablet faces back into the room from the rear wall, behind the entry floor's left table.
+    const wall = S.createNode({ position: { x: -14.5, y: 1.05, z: rear - 0.8 }, rotation: { x: 0, y: Math.PI, z: 0 } });
     const face = S.createNode({ position: { x: -6, y: 0.2, z: 0.28 } });
     S.addChild(wall, S.createNode({ geometry: M.merge(box(12.7, 7.45, 0.48, "#51423a", 0, 3.65, 0),
       box(12.25, 7.14, 0.15, "#c19560", 0, 3.65, 0.15)) }), face);
@@ -118,11 +137,15 @@
     };
     return {
       page() { page++; paintWall(); },
+      // The visitor's own game, on the table it is played at.
       display(table, board, selected, legal) {
-        if (active !== table && active >= 0) paintTable(active, start, -1, null);
+        if (active !== table && active >= 0) { const was = active; active = -1; if (release) release(was); else paintTable(was, start, -1, null); }
         active = table;
         if (active >= 0) paintTable(active, board, selected, legal);
       },
+      // Anyone else's game, or the starting files, on table i.
+      paint(i, board) { paintTable(i, board || start, -1, null); },
+      get active() { return active; },
       result(name, score) {
         const rating = read(KEY + name) ?? ratings.get(name) ?? 1200;
         const expected = 1 / (1 + 10 ** ((1200 - rating) / 400));
@@ -133,5 +156,5 @@
       }
     };
   };
-  BL.chessGallery = { TABLES, LIGHTS, blocks, create };
+  BL.chessGallery = { TABLES, LIGHTS, CHAIR, SEAT_Y, TOP, toLocal, toWorld, blocks, create };
 })();
