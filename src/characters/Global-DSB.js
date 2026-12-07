@@ -225,9 +225,9 @@
 
         return true;
       },
-
-      club(k) {
-        return {
+club(k) {
+  return {};
+},
           default: boulderGeometry(k.h),
           rest: { x: 0, y: Math.PI / 2, z: 0.24 },
           carry: { x: 0, y: Math.PI / 2, z: 0.95 }
