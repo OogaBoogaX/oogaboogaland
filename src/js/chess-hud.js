@@ -59,7 +59,7 @@
         : view.phase === "over" ? "Game over."
           : paused ? "Paused. Both clocks are stopped."
           : view.turn === view.side ? (view.check ? "Check! Your move." : `Your move, ${SIDE[view.side]}.`)
-            : view.thinking ? "The CPU is thinking…" : view.check ? "Check! The CPU's move." : "The CPU's move.";
+            : view.thinking ? `${view.opponent || "The CPU"} is thinking…` : view.check ? `Check! ${view.opponent || "The CPU"}'s move.` : `${view.opponent || "The CPU"}'s move.`;
       // A notice holds until the position it was given in moves on.
       if (notice && noticeFor !== status) notice = "";
       setText(el.status, "status", notice || status);
@@ -87,7 +87,7 @@
       if (!r) return;
       el.title.textContent = r.words;
       el.line.textContent = !r.winner ? "A draw. Nobody's king falls today."
-        : r.winner === r.side ? `You win, playing ${SIDE[r.side]}.` : `The CPU wins, playing ${SIDE[r.winner]}.`;
+        : r.winner === r.side ? `You win, playing ${SIDE[r.side]}.` : `${r.opponent || "The CPU"} wins, playing ${SIDE[r.winner]}.`;
       el.results.querySelector('[data-chess-action="again"]').focus();
     };
     // The score sheet: a row a move pair, each move a button; the one shown is lit, the board as it stands when none is.

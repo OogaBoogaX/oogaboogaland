@@ -154,8 +154,8 @@
   const chessLight = () => {
     if (CHESS_LIGHT.lightCount) return CHESS_LIGHT;
     const CM = BL.chessModels;
-    for (const l of CM.LAMPS) CHESS_LIGHT.lights.set([l.x, l.y, l.z, 22, 1.45, 1.2, 0.88, 0], CHESS_LIGHT.lightCount++ * 8);
-    for (const b of CM.BRAZIERS) CHESS_LIGHT.lights.set([b.x, 1.66, b.z, 11, 1.15, 0.69, 0.32, 0], CHESS_LIGHT.lightCount++ * 8);
+    for (const l of CM.LAMPS) CHESS_LIGHT.lights.set([l.x, l.y, l.z, 30, 1.45, 1.2, 0.88, 0], CHESS_LIGHT.lightCount++ * 8);
+    for (const b of CM.BRAZIERS) CHESS_LIGHT.lights.set([b.x, b.y + 0.41, b.z, 11, 1.15, 0.69, 0.32, 0], CHESS_LIGHT.lightCount++ * 8);
     for (const t of CM.TORCHES) CHESS_LIGHT.lights.set([t.side ? t.x - t.side * 0.5 : t.x, t.y + 0.4, t.side ? t.z : t.z + 0.5, 8.5, 1, 0.6, 0.28, 0], CHESS_LIGHT.lightCount++ * 8);
     return CHESS_LIGHT;
   };
@@ -169,7 +169,7 @@
       build: () => pokerRoom(), opts: () => pokerLight()
     },
     chess: {
-      width: 360, up: 0.42, eye: { x: 0, y: 7, z: 19 }, look: { x: 0, y: 0.8, z: -1 }, colour: 0.83, mist: 0.05, haze: [70, 120, 235],
+      width: 360, up: 0.42, eye: { x: 0, y: 7.5, z: 23 }, look: { x: 0, y: -2.6, z: -2 }, colour: 0.83, mist: 0.05, haze: [70, 120, 235],
       build: () => BL.chessModels.build().root, opts: chessLight
     }
   };

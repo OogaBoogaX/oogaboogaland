@@ -43126,7 +43126,7 @@ scene("poker", { label: "steady panel", query: "character=portlandhodl", opts: P
 scene("hub", { label: "gorilla population restoration", query: "status=clankin&islandworld=0", opts: { motion: true }, steps: [hubGorillaPopulation] });
 // The Gambit Cave: squares are clicked where the overhead view draws them, through the scene's own picking.
 const chessClick = async (b, square) => {
-  const at = await b.evaluate(`(() => { const B = window.__ooga, c = BL.chessModels.squareCenter(${square}, {}), p = B.renderer.project(c.x, 0.05, c.z, {}), r = document.getElementById("scene").getBoundingClientRect();
+  const at = await b.evaluate(`(() => { const B = window.__ooga, c = BL.chessModels.squareCenter(${square}, {}), p = B.renderer.project(c.x, BL.chessModels.FLOOR + 0.05, c.z, {}), r = document.getElementById("scene").getBoundingClientRect();
     return { x: r.left + p.x * r.width / B.renderer.size.width, y: r.top + p.y * r.height / B.renderer.size.height }; })()`);
   await b.click(at.x, at.y);
   await b.evaluate(`window.__ooga.advance(0.1, 1 / 60)`);
