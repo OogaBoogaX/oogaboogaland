@@ -30,7 +30,7 @@ const open = (g, a, now) => {
 
 // A blind table with people at free seats, their pages' clients wired to it (a page that has `left` hears and says
 // nothing), and a pump that delivers the table's messages, lets each page answer and waits for the table's checks.
-const setup = ({ count = 2, now = 1.7e12, tamper = null, env } = {}) => {
+const setup = ({ count = 2, now = 1.7e12, tamper = null, env, checkWire = false } = {}) => {
   const g = funded(now, env);
   const free = g.debug.rules.snapshot(null).seats.map((s, i) => s ? -1 : i).filter((i) => i >= 0);
   const clock = { now };
@@ -40,6 +40,10 @@ const setup = ({ count = 2, now = 1.7e12, tamper = null, env } = {}) => {
     g.message(x.p, { t: "sit", seat: x.seat }, now);
     x.client = SeatClient.create({ table: BLIND_TABLES[0], login: x.p.login, send: (m) => {
       if (x.left) return;
+      if (checkWire) {
+        const chars=JSON.stringify(m).length;
+        assert.ok(chars<=poker.limits.chars || chars<=g.largeLimit(x.p,m.t), m.t+" must fit its live seat allowance");
+      }
       if (tamper === x.p.id && m.t === "bl-shuffle") m = { ...m, gates: m.gates.map((gate, i) => i ? gate : { ...gate, proof: [...gate.proof.slice(0, 5), "0".repeat(63) + "1"] }) };
       // Junk sealed to every holder: the piece inside cannot be opened.
       if (tamper === -x.p.id && m.t === "bl-escrow") m = { ...m, sealed: m.sealed.map(([o, [iv, ct]]) => [o, [iv, "0".repeat(ct.length)]]) };
@@ -90,7 +94,7 @@ test("with blind dealing disabled, an eligible table keeps its configured ordina
 });
 
 test("a blind hand: the table never sees a person's hole cards, each opens their own, and it settles with no chip lost", { timeout: 180000 }, async () => {
-  const { g, pages, clock, pump, playOut, chips } = setup();
+  const { g, pages, clock, pump, playOut, chips } = setup({checkWire:true});
   const rules = g.debug.rules, before = chips();
   clock.now += FIRST_DEAL_MS;
   await pump(() => dealt(g) && !g.debug.blind.waiting, 400);
@@ -335,6 +339,35 @@ test("at a showdown no contender's hand opens until every contender has shown, s
   await playOut();
   if (held) assert.equal(early, false, "page 1's cards stayed closed while page 2 had not shown");
   assert.equal(g.debug.rules.snapshot(null).phase, "showdown");
+});
+
+test("the blind roster holds a pending buy-in and bounds proof traffic to its current participants", () => {
+  const now=1.7e12, g=poker.create(now,{POKER_BLIND_DEAL:"1"},TABLE), bank=memoryBank();
+  const drain=()=>{for(let jobs=g.jobs();jobs.length;jobs=g.jobs())for(const j of jobs)g.ran(j,bank.run(j,now),now);};
+  const players=[1,2,3].map(id=>({id,login:"p"+id,display:"P"+id}));
+  const free=g.debug.rules.snapshot(null).seats.flatMap((s,i)=>s?[]:[i]);
+  for(const [i,p] of players.entries()){
+    g.join(p,now);g.message(p,{t:"sit",seat:free[i],plan:i===2?"look":"post"},now);drain();
+  }
+  open(g,players[0],now);drain();
+  const look=players[2], q=g.debug.people.get(look.id);
+  assert.equal(q.look,true);
+  g.message(look,{t:"plan",plan:"post",chips:500},now);
+  const jobs=g.jobs(),buy=jobs.find(j=>j.t==="buy");assert.ok(buy);
+  g.step(now+FIRST_DEAL_MS);
+  assert.equal(g.debug.blind.phase,"keys");
+  assert.equal(g.largeLimit(look,"bl-shuffle"),0);
+  assert.equal(g.largeLimit(players[0],"bl-shuffle"),0);
+  assert.equal(g.largeLimit({...players[0],watcher:true},"bl-key"),0);
+  assert.equal(g.largeLimit(players[0],"bl-key"),2048);
+  for(const j of jobs)g.ran(j,bank.run(j,now),now);
+  assert.equal(q.look,true);assert.ok(q.due>0);
+  for(const t of ["refill","back","plan"])assert.equal(g.message(look,{t,plan:"post"},now),false);
+  assert.equal(g.debug.rules.snapshot(null).seats[free[2]].stack,0);
+  assert.equal(poker.limits.chars,96);
+  const n="a".repeat(64),gates=globalThis.BL.pokerCrypto.math.gateCount(52);
+  for(const gate of [-1,gates])assert.equal(poker.parse({t:"bl-bad",n,seat:1,gate}),null);
+  assert.equal(poker.parse({t:"bl-bad",n,seat:1,gate:gates-1}).gate,gates-1);
 });
 
 test("failing a setup on purpose doubles how many hands are sat out", () => {

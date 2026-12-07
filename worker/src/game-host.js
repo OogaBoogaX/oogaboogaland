@@ -241,19 +241,34 @@ export class GameHost extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  acceptMessage(p, type, now) {
+    const name = this.kind.bucketOf(type), b = this.kind.buckets[name];
+    const bucket = p.buckets[name] || (p.buckets[name] = {tokens:b.burst, at:now});
+    return takeToken(bucket, b.rate, now, b.burst);
+  }
+
   webSocketMessage(ws, message) {
     const p = this.byWs(ws);
     if (!p) return;
     this.inspect.count("in");
-    if (typeof message !== "string" || message.length > this.kind.limits.chars) { this.close(p, "unreadable message"); return; }
+    if (typeof message !== "string") { this.close(p, "unreadable message"); return; }
+    const now = Date.now();
+    let largeType = "";
+    if (message.length > this.kind.limits.chars) {
+      if (!this.game.largeLimit || p.watcher) { this.close(p, "unreadable message"); return; }
+      // Our protocol clients serialize the type first. Inspect only a bounded prefix before parsing a proof.
+      const match = /^\s*\{\s*"t"\s*:\s*"([a-z-]+)"\s*[,}]/.exec(message.slice(0, 64));
+      if (!match || message.length > this.game.largeLimit(p, match[1])) return;
+      largeType = match[1];
+      if (!this.acceptMessage(p, largeType, now)) return;
+    }
     let raw;
     try { raw = JSON.parse(message); } catch { this.close(p, "unreadable message"); return; }
+    if (largeType && raw?.t !== largeType) return;
     const msg = this.kind.parse(raw);
     if (msg === false) { this.close(p, "unreadable message"); return; }
     if (!msg) return;
-    const now = Date.now(), name = this.kind.bucketOf(msg.t), b = this.kind.buckets[name];
-    const bucket = p.buckets[name] || (p.buckets[name] = { tokens: b.burst, at: now });
-    if (!takeToken(bucket, b.rate, now, b.burst)) return;
+    if (!largeType && !this.acceptMessage(p, msg.t, now)) return;
     // Saved before the state goes out, so a durable kind's page hears only what storage holds.
     const changed = this.game.message(p, msg, now);
     if (changed) this.save(now);

@@ -334,11 +334,14 @@ const create = (now, env, name = "", host = null) => {
     return any;
   };
   // Chips drawn for a seat come to it: one watching joins the game with them, and one playing is topped up between hands.
+  const enterWithChips = (q, got) => {
+    still(() => rules.buyIn(q.seatId, got, q.plan));
+    q.look = false; q.out = 0; q.outAt = 0;
+  };
   const seatChips = (q, got) => {
-    if (q.look) {
-      still(() => rules.buyIn(q.seatId, got, q.plan));
-      q.look = false; q.out = 0; q.outAt = 0;
-    } else if (rules.playing) q.due += got;
+    if (blind?.active && (!rules.playing || q.look)) { q.due += got; return; }
+    if (q.look) enterWithChips(q, got);
+    else if (rules.playing) q.due += got;
     else rules.topUp(q.seatId, got, setup.stack);
   };
   // The host gone from their seat: the person playing longest hosts (else the one watching longest), or with nobody seated the table is as it was made.
@@ -629,7 +632,13 @@ const create = (now, env, name = "", host = null) => {
     else startHand(now);
   };
   // Chips that came during a hand, onto the felt.
-  const topUps = () => { for (const q of people.values()) if (q.due && seatOf(q) >= 0) { const got = q.due; q.due = 0; rules.topUp(q.seatId, got, setup.stack); } };
+  const topUps = () => {
+    for (const q of people.values()) if (q.due && seatOf(q) >= 0) {
+      const got = q.due; q.due = 0;
+      if (q.look) enterWithChips(q, got);
+      else rules.topUp(q.seatId, got, setup.stack);
+    }
+  };
   const handEnded = (now) => {
     live = false;
     topUps();
@@ -793,6 +802,21 @@ const create = (now, env, name = "", host = null) => {
   };
 
   return {
+    largeLimit(p, type) {
+      const q = !p.watcher && people.get(p.id), seat = q ? seatOf(q) : -1;
+      if (seat < 0) return 0;
+      if (type === "seed" || type === "reveal") return proof ? 256 : 0;
+      if (!blind?.acceptsLarge(seat, type)) return 0;
+      switch (type) {
+        case "bl-shuffle": return 400000;
+        case "bl-bundle": return 40000;
+        case "bl-partials": case "bl-bshares": case "bl-own": case "bl-allin": return 22000;
+        case "bl-escrow": return 6000;
+        case "bl-key": return 2048;
+        case "bl-ack": case "bl-piece": case "bl-bad": case "bl-check": return 1024;
+        default: return 0;
+      }
+    },
     join(p, at, kept = null) {
       if (connected++ === 0 && pausedAt) { if (!peopleInHand()) shift(at - pausedAt); pausedAt = 0; }
       if (!rules.playing && !nextHandAt) nextHandAt = at + FIRST_DEAL_MS;
@@ -882,7 +906,7 @@ const create = (now, env, name = "", host = null) => {
       }
       // Watching from the chair: any of these draws the chips and joins.
       if (seated && q.look && (m.t === "plan" || m.t === "refill" || m.t === "back")) {
-        if (q.want) return false;
+        if (q.want || blind?.active) return false;
         q.plan = m.t === "plan" ? m.plan : "post";
         return draw(q, m.chips || 0);
       }
@@ -1225,7 +1249,7 @@ export const poker = {
   keptLimits: { "hand:": HANDS_KEPT, "misdeal:": MISDEALS_KEPT },
   // At most 24 watchers a table; the other sockets are signed-in players', and a player takes a watcher's place.
   // A blind table's shuffle transcript is a few hundred KB (260 proved switches); every other message is short.
-  limits: { sockets: 48, watchers: 24, chars: 400000 },
+  limits: { sockets: 48, watchers: 24, chars: 96 },
   buckets: { poker: { rate: 4, burst: 8 } },
   bucketOf: () => "poker",
   // The host runs the tables' changes to players' chips (poker-bank.js). What a seat holds is only for the leaderboard: one

@@ -155,7 +155,8 @@
           if (selected !== i) return;
           checkedId = id;
           if (r.seedNotice) seedNotice = r.seedNotice;
-          if (!check.ok || r.seedNotice) notice(r.seedNotice || proofWords(check));
+          if (!check.ok) notice(proofWords(check) + (r.seedNotice ? " · " + r.seedNotice : ""));
+          else if (r.seedNotice) notice(r.seedNotice);
           changed();
         }).catch(e => { if (selected === i) { checkedId = id; notice(e.message); } }).finally(() => { if (checkingId === id) checkingId = ""; });
       }

@@ -30,7 +30,7 @@ export const parseBlind = (m) => {
     ? { t, n: m.n, x: m.x, b: m.b, e: m.e, px: m.px, pb: m.pb, pe: m.pe, id: m.id, ids: m.ids } : null;
   if (t === "bl-shuffle") return Array.isArray(m.gates) ? { t, n: m.n, gates: m.gates } : null;
   if (t === "bl-ack") return HEX64.test(m.root) && Number.isInteger(m.dealer) && Array.isArray(m.inHand) && m.inHand.length === R.SEATS && isSig(m.sig) ? { t, n: m.n, root: m.root, dealer: m.dealer, inHand: m.inHand.map(Boolean), sig: m.sig } : null;
-  if (t === "bl-bad") return Number.isInteger(m.seat) && Number.isInteger(m.gate) ? { t, n: m.n, seat: m.seat, gate: m.gate } : null;
+  if (t === "bl-bad") return Number.isInteger(m.seat) && m.seat >= 0 && m.seat < R.SEATS && Number.isInteger(m.gate) && m.gate >= 0 && m.gate < C.math.gateCount(52) ? { t, n: m.n, seat: m.seat, gate: m.gate } : null;
   if (t === "bl-escrow") {
     if (!Array.isArray(m.commitments) || m.commitments.length > 9 || !m.commitments.every((c) => POINT.test(c))) return null;
     if (!HEX64.test(m.server) || !POINT.test(m.serverPublic) || !Array.isArray(m.sealed) || m.sealed.length > 9 || !m.sealed.every((x) => Array.isArray(x) && x.length === 2 && Number.isInteger(x[0]) && Array.isArray(x[1]) && x[1].length === 2 && x[1].every((v) => typeof v === "string" && v.length <= 200))) return null;
@@ -344,6 +344,7 @@ export const createBlind = ({ table, rules, preview, changed, misdeal, drop, awa
       if (hand.phase !== "ack" && hand.phase !== "shuffle") return;
       const e = hand.events.find((x) => x.k === "shuffle" && x.seat === m.seat);
       if (!e) { restart(at, [seat]); return; }
+      if (!Number.isInteger(m.gate) || m.gate < 0 || m.gate >= e.gates.length) return;
       const input = await deckBefore(e.at);
       if (!live()) return;
       const ok = await C.gateValid(input, hand.aggregate, [hand.context, "shuffle", e.at, await C.digest(input)], { gates: e.gates }, m.gate);
@@ -459,7 +460,7 @@ export const createBlind = ({ table, rules, preview, changed, misdeal, drop, awa
       const want = new Set(escrowed().map(([d, p]) => `${d}:${p}`)), took = [];
       for (const [dealer, p, proof] of m.partials) {
         const key = `${dealer}:${p}`, es = hand.escrow.get(dealer);
-        if (!want.has(key) || hand.partials.get(key)?.has(seat) || !es) continue;
+        if (!want.has(key) || hand.partials.get(key)?.has(seat) || !es || !pieceHolders(dealer).includes(seat)) continue;
         const card = escrowCard(dealer, p);
         if (!card || !await C.shareValid(E.publicPiece(es.commitments, seat), card, ctx("escrow", dealer, seat, p), proof)) return;
         took.push([key, dealer, p, proof]);
@@ -495,6 +496,10 @@ export const createBlind = ({ table, rules, preview, changed, misdeal, drop, awa
 
   return {
     get active() { return !!hand; },
+    acceptsLarge(seat, type) {
+      if (!hand || !isPerson(seat)) return false;
+      return type !== "bl-shuffle" || hand.phase === "shuffle" && hand.shufflers[hand.shuffleAt] === seat;
+    },
     get ready() { return !!hand && hand.phase === "ready"; },
     // Absolute protocol deadline for a sleeping table. A missing share can wait through the restart grace.
     wakeAt() {
