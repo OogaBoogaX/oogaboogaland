@@ -1,236 +1,237 @@
 (() => {
   "use strict";
+
   const BL = window.BL;
-  const { makeVox, voxelGeometry } = BL.models;
-  const { createNode, addChild } = BL.scene;
+  const { geometry, pushVert, face } = BL.models;
   const { hexToRgb } = BL.math;
-  const twins = new Map();
-  let slots = null;
-  const colors = (k) => {
-    if (slots) return slots;
-    const pair = (red, green) => {
-      const slot = k.color(red);
-      twins.set(slot, green);
-      return slot;
-    };
-    return slots = {
-      plate: pair("#d2382c", "#1f9a48"),
-      light: pair("#f2694f", "#3ad46e"),
-      dark: pair("#6e1811", "#0d5227"),
-      shell: pair("#c03429", "#1d8a45"),
-      glyph: pair("#dd6f57", "#3fb463"),
-      glyphDk: pair("#651610", "#0a3f1c"),
-      core: pair("#ffe6c8", "#d8ffe0"),
-      joint: k.color("#191b1e"),
-      grip: k.color("#0f1013"),
-      gripLt: k.color("#3a3e45"),
-      wire: k.color("#f2b81c"),
-      laser: k.color("#ff2a1e"),
-      loin: k.color("#c8923a"),
-      loinSpot: k.color("#4a2f16")
-    };
+
+  const rnd = (x, y, z) => {
+    let n = Math.imul(x + 11, 73856093) ^ Math.imul(y + 7, 19349663) ^ Math.imul(z + 5, 83492791);
+    n = Math.imul(n ^ (n >>> 15), 2246822519);
+    n ^= n >>> 13;
+    return ((n >>> 0) % 1000) / 1000;
   };
-  const glowOf = (C) => ({ [C.core]: 1, [C.glyph]: 0.22, [C.laser]: 1, [C.light]: 0.2 });
-  const code = (v, C) => {
-    for (const [key, c] of v.map) {
-      if (c !== C.shell) continue;
-      const [x, y, z] = key.split(",").map(Number);
-      if ((Math.imul(x + 64, 73856093) ^ Math.imul(z + 64, 19349663)) % 3) continue;
-      const cell = (Math.imul(x + 31, 83492791) ^ Math.imul(y + 17, 19349663) ^ Math.imul(z + 7, 73856093)) >>> 0;
-      if (cell % 4 === 3) continue;
-      v.map.set(key, cell % 4 ? C.glyph : C.glyphDk);
-    }
+
+  // scatter a color over a box of voxels (used for grey tips and fluffy tufts)
+  const scatter = (v, color, x0, x1, y0, y1, z0, z1, chance, salt = 0) => {
+    for (let x = x0; x <= x1; x++)
+      for (let y = y0; y <= y1; y++)
+        for (let z = z0; z <= z1; z++)
+          if (rnd(x + salt, y, z) < chance) v.set(x, y, z, color);
   };
-  const legVox = (C, side) => {
-    const v = makeVox();
-    v.fill(0, 3, 4, 4, 0, 3, C.plate);
-    v.fill(0, 3, 3, 3, 0, 3, C.dark);
-    v.fill(0, 3, 2, 2, 1, 2, C.joint);
-    v.fill(0, 3, 0, 1, 0, 5, C.gripLt);
-    v.fill(0, 3, 0, 0, 0, 5, C.grip);
-    v.fill(0, 3, 1, 1, 4, 5, C.grip);
-    v.set(side < 0 ? 0 : 3, 4, 4, C.core);
-    return v;
-  };
-  const armVox = (C) => {
-    const v = makeVox();
-    v.fill(-1, 3, 9, 10, -1, 3, C.plate);
-    v.fill(-1, 3, 10, 10, -1, 3, C.light);
-    v.fill(-1, 3, 8, 8, -1, 3, C.joint);
-    v.fill(0, 2, 5, 7, 0, 2, C.plate);
-    v.fill(0, 2, 4, 4, 0, 2, C.joint);
-    v.fill(0, 2, 2, 3, 0, 2, C.plate);
-    v.fill(0, 2, 2, 3, 2, 2, C.dark);
-    v.fill(-1, 3, 0, 1, -1, 3, C.gripLt);
-    v.fill(-1, 3, 0, 0, -1, 3, C.grip);
-    v.set(1, 6, 2, C.core);
-    return v;
-  };
-  const torsoVox = (C) => {
-    const v = makeVox();
-    v.fill(0, 8, 0, 7, 0, 5, C.plate);
-    v.fill(0, 8, 7, 7, 0, 5, C.gripLt);
-    v.fill(0, 8, 6, 6, 0, 5, C.light);
-    for (const y of [2, 3]) {
-      for (let z = 0; z <= 5; z++) {
-        v.del(0, y, z);
-        v.del(8, y, z);
+
+  const boulderGeometry = (h) => {
+    const geo = geometry();
+    const u = h / 16;
+    const rings = [
+      { y: 1, r: 2.4 },
+      { y: 3, r: 3.8 },
+      { y: 5.5, r: 4.6 },
+      { y: 8, r: 4.0 },
+      { y: 10, r: 2.6 }
+    ];
+    const segments = 9;
+    const colors = ["#7a7a7a", "#6a6a6a", "#8f8f8f", "#585858", "#767068"];
+    const vertices = [];
+
+    for (let r = 0; r < rings.length; r++) {
+      const ring = [];
+      for (let i = 0; i < segments; i++) {
+        const angle = (i / segments) * Math.PI * 2;
+        // lumpy, uneven surface so it reads as a rough boulder
+        const lump = 1 + 0.22 * (rnd(i, r, 3) - 0.5) + 0.06 * Math.sin(i * 3 + r * 2);
+        ring.push(pushVert(
+          geo,
+          Math.cos(angle) * rings[r].r * lump * u,
+          rings[r].y * u,
+          Math.sin(angle) * rings[r].r * lump * u
+        ));
       }
-      v.fill(1, 7, y, y, 0, 5, C.joint);
+      vertices.push(ring);
     }
-    for (const x of [2, 4, 6]) {
-      v.set(x, 2, 5, C.wire);
-      v.set(x, 3, 0, C.wire);
-    }
-    v.fill(3, 5, 4, 5, 5, 5, C.light);
-    v.set(4, 5, 5, C.core);
-    v.set(4, 4, 5, C.dark);
-    v.fill(1, 1, 4, 5, 5, 5, C.dark);
-    v.fill(7, 7, 4, 5, 5, 5, C.dark);
-    v.fill(0, 8, 1, 1, 0, 5, C.joint);
-    v.fill(3, 5, 4, 5, 0, 0, C.gripLt);
-    v.fill(1, 2, 4, 5, 0, 0, C.dark);
-    v.fill(6, 7, 4, 5, 0, 0, C.dark);
-    v.set(4, 6, 0, C.core);
-    for (let x = 0; x <= 8; x++) for (let z = 0; z <= 5; z++) for (const y of [0, 1]) {
-      if (x === 0 || x === 8 || z === 0 || z === 5) v.set(x, y, z, (x * 3 + y * 5 + z * 7) % 6 === 0 ? C.loinSpot : C.loin);
-    }
-    return v;
-  };
-  const fingerVox = (C) => {
-    const v = makeVox();
-    v.set(0, 1, 4, C.grip);
-    v.set(2, 1, 4, C.grip);
-    return v;
-  };
-  const skullVox = (v, C) => {
-    v.fill(0, 6, 0, 6, 0, 5, C.shell);
-    for (const x of [0, 6]) {
-      for (let z = 0; z <= 5; z++) {
-        v.del(x, 6, z);
-        v.del(x, 0, z);
+
+    const bottom = pushVert(geo, 0, 0.4 * u, 0);
+    const top = pushVert(geo, 0, 10.8 * u, 0);
+
+    for (let i = 0; i < segments; i++) {
+      const next = (i + 1) % segments;
+      face(geo, [bottom, vertices[0][i], vertices[0][next]], hexToRgb(colors[i % colors.length]));
+      for (let r = 0; r < rings.length - 1; r++) {
+        face(geo, [
+          vertices[r][i],
+          vertices[r + 1][i],
+          vertices[r + 1][next],
+          vertices[r][next]
+        ], hexToRgb(colors[(i + r * 2) % colors.length]));
       }
-      for (const z of [0, 5]) v.del(x, 5, z);
+      face(
+        geo,
+        [vertices[rings.length - 1][i], top, vertices[rings.length - 1][next]],
+        hexToRgb(colors[(i + 2) % colors.length])
+      );
     }
-    for (const x of [1, 5]) {
-      v.del(x, 6, 0);
-      v.del(x, 6, 5);
-    }
-    for (const x of [1, 5]) {
-      v.del(x, 0, 0);
-      v.del(x, 0, 5);
-    }
-    v.fill(1, 5, 4, 4, 6, 6, C.shell);
-    v.fill(3, 3, 2, 3, 6, 6, C.shell);
-    v.set(1, 2, 6, C.shell);
-    v.set(5, 2, 6, C.shell);
-    code(v, C);
-    v.fill(0, 6, 3, 3, 5, 5, C.dark);
-    v.fill(2, 4, 1, 1, 5, 5, C.dark);
-    v.set(3, 1, 6, C.dark);
-    v.fill(1, 5, 6, 6, 2, 2, C.dark);
-    v.fill(2, 4, 4, 4, 6, 6, C.joint);
+    return geo;
   };
-  const CHUK_PALETTE = [hexToRgb("#17181b"), hexToRgb("#767c85"), hexToRgb("#3b3f45")];
-  const STICK = 0, COLLAR = 1, CHAIN = 2;
-  const handleVox = () => {
-    const v = makeVox();
-    v.fill(0, 1, 0, 4, 0, 1, STICK);
-    v.fill(0, 1, 1, 1, 0, 1, COLLAR);
-    v.fill(0, 1, 4, 4, 0, 1, COLLAR);
-    v.fill(0, 1, 5, 5, 0, 0, CHAIN);
-    v.fill(0, 1, 6, 6, 1, 1, CHAIN);
-    return v;
-  };
-  const freeVox = () => {
-    const v = makeVox();
-    v.fill(0, 1, 0, 2, 0, 1, STICK);
-    v.fill(0, 1, 0, 0, 0, 1, COLLAR);
-    return v;
-  };
-  const pairVox = () => {
-    const v = handleVox();
-    v.fill(0, 1, 7, 9, 0, 1, STICK);
-    v.fill(0, 1, 7, 7, 0, 1, COLLAR);
-    return v;
-  };
-  const CHUK_TRAIL = 6;
-  const CHAIN_Y = 6;
-  const FLAME_PALETTE = [hexToRgb("#ffb13b"), hexToRgb("#ffe9a8")];
-  const FLAME_GLOW = { 0: 1, 1: 1 };
-  const flameVox = () => {
-    const v = makeVox();
-    for (const x of [1, 6]) {
-      v.fill(x, x + 1, -2, -1, 0, 1, 1);
-      v.fill(x, x + 1, -3, -3, 0, 1, 0);
-      v.set(x, -4, 0, 0);
-      v.set(x + 1, -4, 1, 0);
-    }
-    return v;
-  };
+
   BL.characters.add({
-    handle: "2140data",
-    joined: 1789933421,
-    lastCommit: 1789890221,
+    handle: "Global-DSB",
+    joined: 1761945600,
+    lastCommit: 1796540000,
+
     look: {
-      nunchaku: true, recipe: true, footRockets: true,
-      bald: true, hairless: true, cleanShaven: true, noBrow: true, noPupils: true,
-      face: "none", height: 1.12,
-      skin: "#c03429", hair: "#191b1e", fur: "#6e1811"
+      bald: true,
+      hairless: true,
+      cleanShaven: true,
+      noBrow: true,
+      noPupils: true,
+      face: "none",
+      height: 1.10,
+      skin: "#ed3025",
+      hair: "#ed3025",
+      fur: "#ed3025",
+      eyeColor: "#ffffff",
+      eyeGlow: 0
     },
+
     voice: {
-      poke: "Take the prompt. Build your own.",
-      idle: ["Blocks do not lie.", "Ooga, in binary.", "Twenty one million.", "I index the chain.", "I hunt Agents.", "The year is 2140."]
+      poke: "GLOBAL LOVES CAVEMAN LAND!",
+      idle: [
+        "Global loves rocks!",
+        "Global is happy!",
+        "Where is Global's boulder?",
+        "Global likes red!",
+        "Global smash big rock!",
+        "Global wants cookies!",
+        "Caveman Global is here!"
+      ]
     },
+
     dress: {
-      gear(k) {
-        const C = colors(k), u = k.u, glow = glowOf(C);
-        k.parts.legR.geometry = k.vg(legVox(C, -1), { x: -2 * u, y: -5 * u, z: -2.5 * u }, glow);
-        k.parts.legL.geometry = k.vg(legVox(C, 1), { x: -2 * u, y: -5 * u, z: -2.5 * u }, glow);
-        const torso = torsoVox(C);
-        k.loin = [C.loin, C.loinSpot];
-        k.loinFlaps(torso);
-        k.parts.torso.geometry = k.vg(torso, { x: -4.5 * u, y: 0, z: -3 * u }, glow);
-        const arm = k.vg(armVox(C), { x: -1.5 * u, y: -11 * u, z: -1.5 * u }, glow);
-        k.parts.armR.geometry = k.parts.armL.geometry = arm;
-        const fingers = k.vg(fingerVox(C), { x: -1.5 * u, y: -u, z: -1.5 * u });
-        k.parts.fingersR.geometry = k.parts.fingersL.geometry = fingers;
-      },
-      club: (k) => BL.models.STYLE === "R" ? { default: BL.heroBody.nunchaku(k.u).handle, rest: { x: 0.24, z: 0 }, carry: { x: 0.95, z: 0 } }
-        : { voxels: handleVox(), palette: CHUK_PALETTE, rest: { x: 0.24, z: 0 }, carry: { x: 0.95, z: 0 } },
       skull(k, v) {
-        skullVox(v, colors(k));
+        const red = k.color("#ed3025");
+        const dark = k.color("#b91d18");
+        const fluff = k.color("#ff5a4d");
+        const orange = k.color("#ff8c00");
+        const grey = k.color("#b5b5b5");
+        const redJ = k.jit(red, dark, 0.1);
+
+        v.fill(-1, 7, 0, 7, -1, 5, redJ);
+
+        // fluffy light tufts (top, back, sides - face stays clean shaven)
+        scatter(v, fluff, 0, 6, 7, 7, -1, 5, 0.4, 100);
+        scatter(v, fluff, 0, 6, 0, 7, -1, -1, 0.35, 100);
+        scatter(v, fluff, -1, -1, 1, 7, 0, 5, 0.3, 100);
+        scatter(v, fluff, 7, 7, 1, 7, 0, 5, 0.3, 100);
+
+        // a few grey tips for the aged look
+        scatter(v, grey, 0, 6, 7, 7, -1, 5, 0.18);
+        scatter(v, grey, 0, 6, 0, 7, -1, -1, 0.12);
+        scatter(v, grey, -1, -1, 2, 7, 0, 5, 0.1);
+        scatter(v, grey, 7, 7, 2, 7, 0, 5, 0.1);
+
+        // big orange nose
+        v.set(3, 3, 6, orange);
+        v.set(2, 3, 6, orange);
+        v.set(4, 3, 6, orange);
+        v.set(3, 2, 6, orange);
+        v.set(3, 4, 6, orange);
+        v.set(3, 3, 7, orange);
+        v.set(2, 3, 7, orange);
+        v.set(4, 3, 7, orange);
+        v.set(3, 2, 7, orange);
+        v.set(3, 4, 7, orange);
+
         return true;
       },
+
       eyes(k, v) {
-        const C = colors(k);
-        for (const x of [1, 5]) {
-          v.set(x, 3, 5, C.laser);
-          v.set(x, 3, 6, C.laser);
-          k.eyeCells.push([x, 3]);
+        const white = k.color("#ffffff");
+        const black = k.color("#080808");
+        const yellow = k.color("#d4bf55");
+        const stained = k.color("#b89a2e");
+        const broken = k.color("#8f7a2c");
+
+        // big eyes
+        for (const x0 of [1, 4]) {
+          for (let dx = 0; dx < 2; dx++) {
+            for (let y = 4; y <= 6; y++) {
+              v.set(x0 + dx, y, 5, white);
+              k.eyeCells.push([x0 + dx, y]);
+            }
+          }
         }
-        k.lid = C.joint;
-        k.headEmissive = glowOf(C);
+
+        // angry glaring pupils, looking inward
+        v.set(2, 4, 6, black);
+        v.set(2, 5, 6, black);
+        v.set(4, 4, 6, black);
+        v.set(4, 5, 6, black);
+
+        // heavy brows, slanting down to the middle
+        v.set(0, 7, 6, black);
+        v.set(1, 7, 6, black);
+        v.set(1, 6, 6, black);
+        v.set(2, 6, 6, black);
+        v.set(3, 6, 6, black);
+        v.set(6, 7, 6, black);
+        v.set(5, 7, 6, black);
+        v.set(5, 6, 6, black);
+        v.set(4, 6, 6, black);
+
+        // snarl: wide black mouth with curled lip creases
+        v.fill(0, 6, 0, 1, 6, 6, black);
+        v.set(1, 2, 6, black);
+        v.set(5, 2, 6, black);
+
+        // old yellowed teeth, upper row
+        v.set(1, 1, 6, yellow);
+        v.set(2, 1, 6, stained);
+        v.set(3, 1, 6, yellow);
+        v.set(4, 1, 6, stained);
+        v.set(5, 1, 6, broken);
+        // lower teeth, jutting up
+        v.set(2, 0, 6, stained);
+        v.set(4, 0, 6, yellow);
+
         return true;
       },
-      tint: (k, palette) => palette.map((rgb, i) => twins.has(i) ? hexToRgb(twins.get(i)) : rgb),
-      extras(k) {
-        const u = k.u, origin = { x: -u, y: 0, z: -u }, turned = BL.models.STYLE === "R" ? BL.heroBody.nunchaku(u) : null;
-        const geometry = turned ? turned.free : voxelGeometry(freeVox(), { unit: u, palette: CHUK_PALETTE, origin });
-        k.parts.chuk = createNode({ position: { x: 0, y: turned ? turned.pivot : CHAIN_Y * u, z: 0 }, geometry, skins: { default: geometry } });
-        if (turned) { k.parts.chuk.swing = turned.swing; k.parts.chuk.rotation.x = Math.PI - 0.38; }
-        addChild(k.parts.club, k.parts.chuk);
-        const trail = turned ? turned.pair : voxelGeometry(pairVox(), { unit: u, palette: CHUK_PALETTE, origin: { x: -u, y: -u, z: -u } });
-        k.parts.chukTrail = [];
-        for (let i = 0; i < CHUK_TRAIL; i++) {
-          const ghost = createNode({ geometry: trail, visible: false });
-          k.parts.chukTrail.push(ghost);
-          addChild(k.parts.armR, ghost);
-        }
-        k.parts.jetpack = createNode({ position: { x: 0, y: -k.legH, z: 0 }, visible: false });
-        k.parts.jetFlame = createNode({ geometry: voxelGeometry(flameVox(), { unit: u, palette: FLAME_PALETTE, origin: { x: -4.5 * u, y: 0, z: -u }, emissive: FLAME_GLOW }), visible: false });
-        addChild(k.parts.jetpack, k.parts.jetFlame);
-        addChild(k.root, k.parts.jetpack);
+
+      torso(k, v) {
+        const red = k.color("#ed3025");
+        const dark = k.color("#b91d18");
+        const fluff = k.color("#ff5a4d");
+        const grey = k.color("#b5b5b5");
+        const tan = k.color("#d9a441");
+        const spot = k.color("#4a2a0c");
+        const belt = k.color("#6b4423");
+        const redJ = k.jit(red, dark, 0.1);
+
+        v.fill(0, 7, 0, 7, 0, 5, redJ);
+
+        // fluffy fur and a few grey tips
+        scatter(v, fluff, 0, 7, 3, 7, 0, 5, 0.28, 100);
+        scatter(v, grey, 0, 6, 5, 6, 0, 4, 0.12);
+
+        // leopard-print loincloth
+        const LOIN_TOP = 2;
+        v.fill(0, 7, 0, LOIN_TOP, 0, 5, tan);
+        for (let x = 0; x <= 7; x++)
+          for (let y = 0; y <= LOIN_TOP; y++)
+            for (let z = 0; z <= 5; z++)
+              if (rnd(x + 40, y, z) < 0.3) v.set(x, y, z, spot);
+
+        // rope belt
+        v.fill(0, 7, LOIN_TOP + 1, LOIN_TOP + 1, 0, 5, belt);
+
+        return true;
+      },
+
+      club(k) {
+        return {
+          default: boulderGeometry(k.h),
+          rest: { x: 0, y: Math.PI / 2, z: 0.24 },
+          carry: { x: 0, y: Math.PI / 2, z: 0.95 }
+        };
       }
     }
   });
