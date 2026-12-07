@@ -1,234 +1,204 @@
+
 (() => {
   "use strict";
 
   const BL = window.BL;
-  const { geometry, pushVert, face } = BL.models;
+  const { makeVox, voxelGeometry } = BL.models;
   const { hexToRgb } = BL.math;
 
-  const rnd = (x, y, z) => {
-    let n = Math.imul(x + 11, 73856093) ^ Math.imul(y + 7, 19349663) ^ Math.imul(z + 5, 83492791);
-    n = Math.imul(n ^ (n >>> 15), 2246822519);
-    n ^= n >>> 13;
-    return ((n >>> 0) % 1000) / 1000;
+  // ---------- COLOURS ----------
+
+  const RED = "#e53935";
+  const ORANGE = "#ff7900";
+  const BROWN = "#a66b32";
+  const DARK_BROWN = "#49301c";
+  const YELLOW = "#ffdc35";
+  const CREAM = "#fff0a0";
+
+  // ---------- BITCOIN BOULDER ----------
+
+  const boulderVoxels = () => {
+    const v = makeVox();
+
+    // Rough stone shape.
+    v.fill(1, 4, 1, 4, 0, 2, 0);
+    v.fill(0, 5, 2, 4, 1, 3, 0);
+    v.fill(1, 4, 0, 5, 2, 4, 0);
+
+    // Irregular edges.
+    v.del(0, 2, 1);
+    v.del(5, 3, 3);
+    v.del(1, 1, 0);
+    v.del(4, 4, 4);
+
+    // Stone highlights.
+    v.set(1, 4, 5, 1);
+    v.set(4, 2, 5, 2);
+    v.set(2, 1, 5, 1);
+
+    // Bitcoin symbol on the front face.
+    // The orange pixels make a simple B-like glyph.
+    v.set(2, 1, 5, 3);
+    v.set(2, 2, 5, 3);
+    v.set(2, 3, 5, 3);
+    v.set(2, 4, 5, 3);
+    v.set(3, 1, 5, 3);
+    v.set(4, 2, 5, 3);
+    v.set(3, 3, 5, 3);
+    v.set(4, 4, 5, 3);
+
+    return v;
   };
 
-  // scatter a color over a box of voxels (used for grey tips and fluffy tufts)
-  const scatter = (v, color, x0, x1, y0, y1, z0, z1, chance, salt = 0) => {
-    for (let x = x0; x <= x1; x++)
-      for (let y = y0; y <= y1; y++)
-        for (let z = z0; z <= z1; z++)
-          if (rnd(x + salt, y, z) < chance) v.set(x, y, z, color);
+  const BOULDER_PALETTE = [
+    hexToRgb("#777d83"),
+    hexToRgb("#a6adb2"),
+    hexToRgb("#484e54"),
+    hexToRgb("#ffb52e")
+  ];
+
+  // ---------- CAVEMAN COLOURS ----------
+
+  let C = null;
+
+  const colours = (k) => {
+    if (C) return C;
+
+    return C = {
+      red: k.color(RED),
+      orange: k.color(ORANGE),
+      brown: k.color(BROWN),
+      darkBrown: k.color(DARK_BROWN),
+      yellow: k.color(YELLOW),
+      cream: k.color(CREAM),
+      black: k.color("#30251c")
+    };
   };
 
-  const boulderGeometry = (h) => {
-    const geo = geometry();
-    const u = h / 16;
-    const rings = [
-      { y: 1, r: 2.4 },
-      { y: 3, r: 3.8 },
-      { y: 5.5, r: 4.6 },
-      { y: 8, r: 4.0 },
-      { y: 10, r: 2.6 }
-    ];
-    const segments = 9;
-    const colors = ["#7a7a7a", "#6a6a6a", "#8f8f8f", "#585858", "#767068"];
-    const vertices = [];
+  // ---------- LEOPARD CAVEMAN OUTFIT ----------
 
-    for (let r = 0; r < rings.length; r++) {
-      const ring = [];
-      for (let i = 0; i < segments; i++) {
-        const angle = (i / segments) * Math.PI * 2;
-        // lumpy, uneven surface so it reads as a rough boulder
-        const lump = 1 + 0.22 * (rnd(i, r, 3) - 0.5) + 0.06 * Math.sin(i * 3 + r * 2);
-        ring.push(pushVert(
-          geo,
-          Math.cos(angle) * rings[r].r * lump * u,
-          rings[r].y * u,
-          Math.sin(angle) * rings[r].r * lump * u
-        ));
+  const torsoVoxels = (C) => {
+    const v = makeVox();
+
+    // Red torso.
+    v.fill(0, 8, 0, 7, 0, 5, C.red);
+
+    // Brown loincloth.
+    v.fill(0, 8, 0, 2, 0, 5, C.brown);
+
+    // Leopard spots.
+    for (let x = 0; x <= 8; x++) {
+      for (let z = 0; z <= 5; z++) {
+        if ((x * 7 + z * 3) % 5 === 0) {
+          v.set(x, 1, z, C.darkBrown);
+        }
       }
-      vertices.push(ring);
     }
 
-    const bottom = pushVert(geo, 0, 0.4 * u, 0);
-    const top = pushVert(geo, 0, 10.8 * u, 0);
+    // Rope belt.
+    v.fill(0, 8, 3, 3, 0, 5, C.cream);
+    v.set(4, 3, 5, C.orange);
 
-    for (let i = 0; i < segments; i++) {
-      const next = (i + 1) % segments;
-      face(geo, [bottom, vertices[0][i], vertices[0][next]], hexToRgb(colors[i % colors.length]));
-      for (let r = 0; r < rings.length - 1; r++) {
-        face(geo, [
-          vertices[r][i],
-          vertices[r + 1][i],
-          vertices[r + 1][next],
-          vertices[r][next]
-        ], hexToRgb(colors[(i + r * 2) % colors.length]));
-      }
-      face(
-        geo,
-        [vertices[rings.length - 1][i], top, vertices[rings.length - 1][next]],
-        hexToRgb(colors[(i + 2) % colors.length])
-      );
-    }
-    return geo;
+    return v;
   };
+
+  // ---------- FLUFFY YELLOW SLIPPERS ----------
+
+  const slipperLeg = (C) => {
+    const v = makeVox();
+
+    // Red lower leg.
+    v.fill(0, 3, 3, 7, 0, 3, C.red);
+
+    // Yellow fluffy slipper.
+    v.fill(0, 3, 0, 2, 0, 5, C.yellow);
+    v.fill(0, 3, 1, 1, 0, 5, C.cream);
+
+    // Fluffy edges.
+    v.set(0, 2, 1, C.cream);
+    v.set(3, 2, 1, C.cream);
+    v.set(0, 2, 3, C.cream);
+    v.set(3, 2, 3, C.cream);
+
+    return v;
+  };
+
+  // ---------- CHARACTER ----------
 
   BL.characters.add({
     handle: "Global-DSB",
-    joined: 1761945600,
-    lastCommit: 1796540000,
+    github: "Global-DSB",
+    display: "Global-DSB",
+
+    joined: 1796674200,
+    lastCommit: 1796674200,
 
     look: {
+      skin: RED,
       bald: true,
       hairless: true,
       cleanShaven: true,
-      noBrow: true,
-      noPupils: true,
       face: "none",
-      height: 1.10,
-      skin: "#ed3025",
-      hair: "#ed3025",
-      fur: "#ed3025",
-      eyeColor: "#ffffff",
-      eyeGlow: 0
+      height: 1
     },
 
     voice: {
-      poke: "GLOBAL LOVES CAVEMAN LAND!",
+      poke: "OOGA BOOGA! That's my Bitcoin rock!",
       idle: [
-        "Global loves rocks!",
-        "Global is happy!",
-        "Where is Global's boulder?",
-        "Global likes red!",
-        "Global smash big rock!",
-        "Global wants cookies!",
-        "Caveman Global is here!"
+        "Me Stone Age Elmo!",
+        "OOGA BOOGA!",
+        "Me love shiny Bitcoin!",
+        "Who take my boulder?",
+        "Rock is best weapon!"
       ]
     },
 
     dress: {
-      skull(k, v) {
-        const red = k.color("#ed3025");
-        const dark = k.color("#b91d18");
-        const fluff = k.color("#ff5a4d");
-        const orange = k.color("#ff8c00");
-        const grey = k.color("#b5b5b5");
-        const redJ = k.jit(red, dark, 0.1);
+      gear(k) {
+        const P = colours(k);
+        const u = k.u;
 
-        v.fill(-1, 7, 0, 7, -1, 5, redJ);
+        // Caveman torso and spotted loincloth.
+        const torso = torsoVoxels(P);
+        k.parts.torso.geometry = k.vg(
+          torso,
+          { x: -4.5 * u, y: 0, z: -3 * u }
+        );
 
-        // fluffy light tufts (top, back, sides - face stays clean shaven)
-        scatter(v, fluff, 0, 6, 7, 7, -1, 5, 0.4, 100);
-        scatter(v, fluff, 0, 6, 0, 7, -1, -1, 0.35, 100);
-        scatter(v, fluff, -1, -1, 1, 7, 0, 5, 0.3, 100);
-        scatter(v, fluff, 7, 7, 1, 7, 0, 5, 0.3, 100);
+        // Custom fluffy footwear.
+        const leg = k.vg(
+          slipperLeg(P),
+          { x: -2 * u, y: -5 * u, z: -2.5 * u }
+        );
 
-        // a few grey tips for the aged look
-        scatter(v, grey, 0, 6, 7, 7, -1, 5, 0.18);
-        scatter(v, grey, 0, 6, 0, 7, -1, -1, 0.12);
-        scatter(v, grey, -1, -1, 2, 7, 0, 5, 0.1);
-        scatter(v, grey, 7, 7, 2, 7, 0, 5, 0.1);
-
-        // big orange nose
-        v.set(3, 3, 6, orange);
-        v.set(2, 3, 6, orange);
-        v.set(4, 3, 6, orange);
-        v.set(3, 2, 6, orange);
-        v.set(3, 4, 6, orange);
-        v.set(3, 3, 7, orange);
-        v.set(2, 3, 7, orange);
-        v.set(4, 3, 7, orange);
-        v.set(3, 2, 7, orange);
-        v.set(3, 4, 7, orange);
-
-        return true;
+        k.parts.legR.geometry = leg;
+        k.parts.legL.geometry = leg;
       },
 
-      eyes(k, v) {
-        const white = k.color("#ffffff");
-        const black = k.color("#080808");
-        const yellow = k.color("#d4bf55");
-        const stained = k.color("#b89a2e");
-        const broken = k.color("#8f7a2c");
+      skull(k, v) {
+        const P = colours(k);
 
-        // big eyes
-        for (const x0 of [1, 4]) {
-          for (let dx = 0; dx < 2; dx++) {
-            for (let y = 4; y <= 6; y++) {
-              v.set(x0 + dx, y, 5, white);
-              k.eyeCells.push([x0 + dx, y]);
-            }
-          }
+        // Rounded red head.
+        v.fill(0, 6, 0, 6, 0, 5, P.red);
+
+        // Shape the corners.
+        for (const x of [0, 6]) {
+          v.del(x, 6, 0);
+          v.del(x, 6, 5);
+          v.del(x, 0, 0);
+          v.del(x, 0, 5);
         }
 
-        // angry glaring pupils, looking inward
-        v.set(2, 4, 6, black);
-        v.set(2, 5, 6, black);
-        v.set(4, 4, 6, black);
-        v.set(4, 5, 6, black);
-
-        // heavy brows, slanting down to the middle
-        v.set(0, 7, 6, black);
-        v.set(1, 7, 6, black);
-        v.set(1, 6, 6, black);
-        v.set(2, 6, 6, black);
-        v.set(3, 6, 6, black);
-        v.set(6, 7, 6, black);
-        v.set(5, 7, 6, black);
-        v.set(5, 6, 6, black);
-        v.set(4, 6, 6, black);
-
-        // snarl: wide black mouth with curled lip creases
-        v.fill(0, 6, 0, 1, 6, 6, black);
-        v.set(1, 2, 6, black);
-        v.set(5, 2, 6, black);
-
-        // old yellowed teeth, upper row
-        v.set(1, 1, 6, yellow);
-        v.set(2, 1, 6, stained);
-        v.set(3, 1, 6, yellow);
-        v.set(4, 1, 6, stained);
-        v.set(5, 1, 6, broken);
-        // lower teeth, jutting up
-        v.set(2, 0, 6, stained);
-        v.set(4, 0, 6, yellow);
-
-        return true;
-      },
-
-      torso(k, v) {
-        const red = k.color("#ed3025");
-        const dark = k.color("#b91d18");
-        const fluff = k.color("#ff5a4d");
-        const grey = k.color("#b5b5b5");
-        const tan = k.color("#d9a441");
-        const spot = k.color("#4a2a0c");
-        const belt = k.color("#6b4423");
-        const redJ = k.jit(red, dark, 0.1);
-
-        v.fill(0, 7, 0, 7, 0, 5, redJ);
-
-        // fluffy fur and a few grey tips
-        scatter(v, fluff, 0, 7, 3, 7, 0, 5, 0.28, 100);
-        scatter(v, grey, 0, 6, 5, 6, 0, 4, 0.12);
-
-        // leopard-print loincloth
-        const LOIN_TOP = 2;
-        v.fill(0, 7, 0, LOIN_TOP, 0, 5, tan);
-        for (let x = 0; x <= 7; x++)
-          for (let y = 0; y <= LOIN_TOP; y++)
-            for (let z = 0; z <= 5; z++)
-              if (rnd(x + 40, y, z) < 0.3) v.set(x, y, z, spot);
-
-        // rope belt
-        v.fill(0, 7, LOIN_TOP + 1, LOIN_TOP + 1, 0, 5, belt);
+        // Orange nose sticking out from the face.
+        v.fill(2, 4, 2, 3, 6, 7, P.orange);
 
         return true;
       },
 
       club(k) {
         return {
-          default: boulderGeometry(k.h),
+          voxels: boulderVoxels(),
+          palette: BOULDER_PALETTE,
           rest: { x: 0, y: Math.PI / 2, z: 0.24 },
           carry: { x: 0, y: Math.PI / 2, z: 0.95 }
         };
