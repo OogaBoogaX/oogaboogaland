@@ -6,16 +6,17 @@
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
   const SQUARE = 2.4, BOARD_HALF = 4 * SQUARE;
-  const HALF_X = 15, FRONT_Z = -18, REAR_WALL_Z = 20, CEILING = 11;
+  const HALF_X = 30, FRONT_Z = -36, REAR_WALL_Z = 40, CEILING = 11;
   const PORTAL_Z = REAR_WALL_Z - BL.bifrostModels.MIRROR_Z - 0.05;
   const EXIT_Z = PORTAL_Z + BL.bifrostModels.MIRROR_Z;
   // Where each side's station stands, and where its player stands behind it, facing the board.
   const STATION_Z = BOARD_HALF + 3.2, STAND_Z = STATION_Z + 1.3;
   const STATIONS = [{ side: "w", x: 0, z: STATION_Z, stand: STAND_Z, yaw: Math.PI }, { side: "b", x: 0, z: -STATION_Z, stand: -STAND_Z, yaw: 0 }];
   const BRAZIERS = [-1, 1].flatMap((end) => [-6, 6].map((x) => ({ x, y: 1.25, z: end * STATION_Z })));
+  const PIER_Z = [-29, -17, -4, 9, 21, 34];
   const TORCHES = [
     ...[-1, 1].flatMap((side) => [-14, -5, 4, 13].map((z) => ({ x: side * (HALF_X - 0.4), y: 3.05, z, side }))),
-    ...[-6, 6].map((x) => ({ x, y: 3.05, z: FRONT_Z + 0.65, side: 0 }))
+    ...[-18, 18].map((x) => ({ x, y: 3.05, z: FRONT_Z + 0.65, side: 0 }))
   ];
   // Glowing crystal clusters hanging over the board's four quarters, its light; `y` is where their light shines from.
   const LAMPS = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => ({ x: sx * BOARD_HALF / 2, y: CEILING - 2.4, z: sz * BOARD_HALF / 2 })));
@@ -357,6 +358,18 @@
       paint.push(onWall(painting(p.w, p.h, p.draw), p.wall, p.along, p.wall === "F" ? 1.35 : 1.4));
       stone.push(onWall(paintFrame(p.w, p.h), p.wall, p.along, p.wall === "F" ? 1.35 : 1.4));
     }
+    // Woven knight standards mark the outer galleries. A stepped hem hangs below the bronze rail.
+    const knight = ["  ##  # ", "  ##### ", " ###### ", "#### ## ", "##  ### ", "   #### ", "  ##### ", " ###### ", "########"];
+    for (const side of ["L", "R"]) {
+      const cloth = side === "L" ? "#315b56" : "#834732", thread = side === "L" ? "#e7c78a" : "#f3d8a4";
+      const banner = [flat(3.5, 4.5, 0.09, cloth, 0, 0.45), box(4, 0.18, 0.22, "#b9894e", 0, 2.75),
+        flat(3.5, 0.1, 0.04, thread, 0, 2.37, 0.06), flat(2.7, 0.3, 0.09, cloth, 0, -1.94), flat(1.8, 0.3, 0.09, cloth, 0, -2.22)];
+      for (let y = 0; y < knight.length; y++) for (let x = 0; x < knight[y].length; x++) {
+        if (knight[y][x] === "#") banner.push(flat(0.265, 0.265, 0.035, thread, (x - 3.5) * 0.26, 1.45 - y * 0.26, 0.06, 0.18));
+      }
+      const weave = M.merge(...banner);
+      for (const z of [-24, 27]) stone.push(onWall(weave, side, z, 4.5));
+    }
     paint.push(country());
     for (const [x, z] of PAMPAS) { const c = pampas(rand, x, z); round.push(...c.round); flatParts.push(...c.flat); }
     const glow = M.merge(...paint);
@@ -391,6 +404,18 @@
       const along = -BOARD_HALF - 0.45 + (k + 0.5) * run, c = BRICK[(k + (s > 0 ? 1 : 0)) % 2];
       shell.push(box(run - 0.03, 0.09, 0.35, c, along, 0.045, s * (BOARD_HALF + 0.27)));
       shell.push(box(0.35, 0.09, run - 0.03, BRICK[(k + (s > 0 ? 0 : 1)) % 2], s * (BOARD_HALF + 0.27), 0.045, along));
+    }
+    // Ochre seams lead from the mirror to the arena and west to the tables.
+    for (const side of [-1, 1]) {
+      shell.push(flat(0.12, 0.025, 24, "#bc8750", side * 1.9, 0.012, 26.8));
+      shell.push(flat(16, 0.025, 0.12, "#bc8750", -10, 0.012, 25 + side * 1.9));
+    }
+    // Split basalt piers mark the long side aisles, with a copper band catching the torchlight.
+    for (const side of [-1, 1]) for (const z of PIER_Z) {
+      const shaft = M.lathe({ segments: 6, profile: [[1.35, 0], [1.3, 0.5], [0.85, 1.1],
+        [0.68, CEILING - 2.3], [1.4, CEILING - 0.7], [1.65, CEILING]], color: STONE[2] });
+      shell.push(M.moved(shaft, side * (HALF_X - 2), 0, z),
+        M.moved(disk(0.93, 1.1, 1.25, "#ae7141", 6), side * (HALF_X - 2), 0, z));
     }
     const rock = caveWalls(), dressed = scenery();
     shell.push(rock.stone, dressed.stone);
@@ -488,6 +513,10 @@
     const r = actor?.bodyRadius || 0.4;
     const rear = Math.abs(bx) < BL.bifrostModels.WINDOW.halfW - r ? REAR_WALL_Z - 0.01 : REAR_WALL_Z - 1 - r;
     if (Math.abs(bx) > HALF_X - 1 - r || bz < FRONT_Z + 1 + r || bz > rear) return false;
+    if (BL.chessGallery.blocks(bx, bz, r) && !BL.chessGallery.blocks(ax, az, r)) return false;
+    for (const z of PIER_Z) {
+      if (Math.hypot(Math.abs(bx) - HALF_X + 2, bz - z) < 1.35 + r && Math.hypot(Math.abs(ax) - HALF_X + 2, az - z) >= 1.35 + r) return false;
+    }
     for (const b of BRAZIERS) {
       const vx = bx - ax, vz = bz - az, dd = vx * vx + vz * vz;
       const k = dd ? Math.max(0, Math.min(1, ((b.x - ax) * vx + (b.z - az) * vz) / dd)) : 0;
@@ -537,17 +566,26 @@
     }
     return M.characterGeometry(M.voxelGeometry(v, { unit: u / 2, palette: ["#f2ead8", GOLD[0], "#c0392b"], origin: { x: -3.5 * u, y: 0, z: -3 * u } }));
   });
-  // A lion's mane round a rig head's neck end: a shaggy shell of blocks behind its eyes, sized from the head itself.
-  const maneFor = (headGeo, palette) => keyed(`mane/${palette.join()}`, () => {
-    let x0 = Infinity, x1 = -Infinity, ry = 0, rz = 0;
-    const p = headGeo.verts;
-    for (let i = 0; i < p.length; i += 3) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); ry = Math.max(ry, Math.abs(p[i + 1])); rz = Math.max(rz, Math.abs(p[i + 2])); }
-    const cell = 0.035, v = M.makeVox(), r0 = Math.max(ry, rz) * 0.85, r1 = r0 + cell * 4.5;
-    const mix = (a, b, c) => ((Math.imul(a + 11, 73856093) ^ Math.imul(b + 29, 19349663) ^ Math.imul(c + 7, 83492791)) >>> 0) % 100;
-    const front = x0 + (x1 - x0) * 0.42;
-    for (let ix = Math.floor((x0 - 0.08) / cell); ix * cell <= front; ix++) for (let iy = -12; iy <= 12; iy++) for (let iz = -12; iz <= 12; iz++) {
-      const d = Math.hypot(iy * cell, iz * cell), shag = r1 - (mix(ix, iy, iz) % 3) * cell * 0.5 - (ix * cell > front - cell * 2 ? cell * 1.5 : 0);
-      if (d >= r0 && d <= shag) v.set(ix, iy, iz, mix(iz, ix, iy) % 3);
+  // Solid cross-sections running from the withers up to the cheeks. The throat hangs lower than the nape.
+  const maneFor = (palette) => keyed(`mane/${palette.join()}`, () => {
+    const v = M.makeVox(), cell = 0.035;
+    // Bottom, top and half-width at each step along the back.
+    const sections = [[-4, 1, 3], [-5, 2, 4], [-6, 3, 4], [-7, 4, 5], [-8, 5, 5], [-8, 5, 6],
+      [-8, 6, 6], [-7, 6, 6], [-7, 6, 6], [-6, 5, 6], [-5, 5, 5], [-4, 4, 5], [-3, 3, 4]];
+    sections.forEach(([bottom, top, half], i) => {
+      for (let y = bottom; y <= top; y++) {
+        const edge = Math.min(top - y, y - bottom), width = half - Math.max(0, 2 - edge) - (y < -5 ? 1 : 0);
+        for (let z = -width; z < width; z++) {
+          const flank = Math.abs(z + 0.5);
+          v.set(i - 10, y, z, y < -3 || flank > 3 && i < 5 ? 1 : y >= top - 1 && i > 3 ? 2 : 0);
+        }
+      }
+    });
+    // The bib covers the throat and tapers back toward the forelegs.
+    for (let y = -9; y < -2; y++) {
+      const half = Math.min(y < -5 ? 3 : 4, y + 11);
+      const front = Math.min(3, y + 8);
+      for (let x = -3; x <= front; x++) for (let z = -half; z < half; z++) v.set(x, y, z, y < -6 ? 1 : 0);
     }
     return M.characterGeometry(M.voxelGeometry(v, { unit: cell, palette, origin: { x: 0, y: 0, z: 0 } }));
   });

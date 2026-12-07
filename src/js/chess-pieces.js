@@ -18,13 +18,15 @@
   const SIZE = { 1: 2.0, 2: 1.75, 3: 1.1, 4: 1.2, 5: 1.12, 6: 1.25 };
   const RADIUS = { 1: 0.42, 2: 0.55, 3: 0.45, 4: 0.6, 5: 0.45, 6: 0.5 };
   const HEIGHT = { 1: 1.1, 2: 1.5, 3: 2.1, 4: 1.9, 5: 2.0, 6: 2.4 };
-  const STRIKE = 0.9, HIT = 0.45, PROMO = 0.45, STAGGER = 0.4, REACH = 0.95;
+  const STRIKE = 0.9, HIT = 0.45, PROMO = 0.45, STAGGER = 0.4;
+  // Forward reach beyond the walking radius, from the posed mesh at the end of the approach.
+  const REACH = [0, 0.91, 1.03, 0.31, 1.24, 0.1, 0.62];
   // A knight leaps a piece standing within `CLEAR` of its line (one on the two squares the line crosses), its feet
   // `OVER` above the piece's top.
-  const CLEAR = 1.4, OVER = 0.15;
+  const CLEAR = 1.65, OVER = 0.65;
   // In a castle the king and rook pass each other: the king steps KING_BOW toward the board, the rook ROOK_BOW out
   // behind him, both bowing most where they pass (`bk`, the share of the walk), which they take in step.
-  const KING_BOW = 0.45, ROOK_BOW = 1.15;
+  const KING_BOW = 0.3, ROOK_BOW = 2.65;
   // A figure's kind as the sound knows it, and its footfalls each stride (four for those on all fours).
   const VOICE = { monkey: 0, jaguar: 1, agent: 2, man: 3 }, FALLS = { monkey: 4, jaguar: 4, agent: 2, man: 2 };
   const IDLE = 0, WALK = 1, ACT = 2;
@@ -280,7 +282,7 @@
   // The rainforest rigs through the pieces' smooth loft, each coat's mosaic of tones folded into one (`FOLD`: a rig
   // colour to the one it reads as; a jaguar's black spot under the belly to its pale, so the knight is a plain lion).
   const rgb = BL.math.hexToRgb;
-  const FUR = rgb("#8e4a1a"), FUR_DK = rgb("#7a3e16"), MASK = rgb("#784848"), PEACH = rgb("#f0c090"), INK = rgb("#141010");
+  const FUR = rgb("#8e4a1a"), FUR_DK = rgb("#7a3e16"), PEACH = rgb("#f0c090");
   const TAWNY = rgb("#f0a860"), PALE = rgb("#f0c0a8");
   const FOLD = {
     monkey: (c) => c[0] === FUR_DK[0] && c[1] === FUR_DK[1] && c[2] === FUR_DK[2] ? FUR : c,
@@ -296,61 +298,62 @@
     }
     return rig;
   };
-  // The monkey's head, in the rig head's frame (+x its gaze): the rounded skull, a heart of a face under a heavy
-  // brow, the muzzle with its nostrils and mouth, eyes with whites, a brown iris and a pupil, and cupped ears. Its
-  // fur, mask, skin and ink are the rig's own colours, so a side's map dresses it; the eyes keep theirs.
-  const EYE = { white: "#f4ecdc", iris: "#7a4a1e", pupil: "#100a06" };
+  // A capuchin's cap, face mask and ears in the rig's palette, seen against the board from above.
+  const EYE = { white: "#f4ecdc", pupil: "#100a06" };
+  const block = (x, y, z, w, h, d, color) => M.box({ w, h, d, color, offset: { x, y, z } });
   const monkeyHead = () => {
-    const g = { verts: [], faces: [], lines: [] }, tone = (c) => "#" + ((1 << 24) | c[0] << 16 | c[1] << 8 | c[2]).toString(16).slice(1);
-    CM.smoothLoft(g, [[-0.02, 0, 0, 0.08, 0.08], [0.04, 0.03, 0, 0.12, 0.12], [0.12, 0.04, 0, 0.125, 0.12], [0.19, 0.02, 0, 0.1, 0.1], [0.24, -0.02, 0, 0.07, 0.08], [0.27, -0.04, 0, 0.04, 0.05]], 14,
-      () => FUR);
-    CM.blob(g, 0.245, 0.025, 0, 0.04, 0.065, 0.08, tone(MASK));
-    CM.blob(g, 0.275, -0.03, 0, 0.038, 0.04, 0.058, tone(PEACH));
-    CM.smoothLoft(g, [[0.258, 0.06, -0.066, 0, 0], [0.274, 0.068, -0.034, 0.013, 0.015], [0.279, 0.066, 0, 0.01, 0.012], [0.274, 0.068, 0.034, 0.013, 0.015], [0.258, 0.06, 0.066, 0, 0]], 12, () => FUR_DK);
-    CM.smoothLoft(g, [[0.291, -0.05, -0.032, 0, 0], [0.3, -0.056, -0.015, 0.004, 0.004], [0.304, -0.058, 0, 0.004, 0.004], [0.3, -0.056, 0.015, 0.004, 0.004], [0.291, -0.05, 0.032, 0, 0]], 12, () => INK);
-    for (const s of [-1, 1]) {
-      CM.blob(g, 0.272, 0.035, s * 0.032, 0.019, 0.019, 0.019, EYE.white);
-      CM.blob(g, 0.288, 0.035, s * 0.032, 0.006, 0.012, 0.012, EYE.iris);
-      CM.blob(g, 0.293, 0.035, s * 0.032, 0.004, 0.007, 0.007, EYE.pupil);
-      CM.blob(g, 0.305, -0.008, s * 0.009, 0.004, 0.004, 0.0035, tone(INK));
-      CM.blob(g, 0.065, 0.05, s * 0.125, 0.012, 0.045, 0.03, tone(PEACH), true);
-      CM.blob(g, 0.075, 0.05, s * 0.128, 0.006, 0.03, 0.02, tone(MASK), true);
-    }
-    // A macaque's face is flat: everything in front of the skull's crown drawn back toward it.
-    for (let i = 0; i < g.verts.length; i += 3) if (g.verts[i] > 0.12) g.verts[i] = 0.12 + (g.verts[i] - 0.12) * 0.7;
-    return g;
+    const pieces = [
+      block(0.095, 0.035, 0, 0.21, 0.196, 0.215, "#8e4a1a"),
+      block(0.159, 0.128, 0, 0.112, 0.035, 0.186, "#7a3e16"),
+      block(0.2, 0.043, 0, 0.044, 0.113, 0.19, "#784848"),
+      block(0.211, -0.018, 0, 0.069, 0.075, 0.145, "#f0c090"),
+      block(0.245, 0.008, 0, 0.009, 0.015, 0.04, "#141010")
+    ];
+    for (const s of [-1, 1]) pieces.push(
+      block(0.074, 0.049, s * 0.116, 0.065, 0.076, 0.045, "#8e4a1a"),
+      block(0.079, 0.051, s * 0.14, 0.038, 0.046, 0.008, "#f0c090"),
+      block(0.222, 0.058, s * 0.054, 0.009, 0.029, 0.03, EYE.white),
+      block(0.228, 0.056, s * 0.05, 0.005, 0.025, 0.019, EYE.pupil));
+    return M.merge(...pieces);
   };
   // The lion's own head, in the rig's colours so its side's palette takes it: a broad skull, heavy brows over amber
   // eyes, small round ears, a broad pale muzzle with a dark nose and its whisker pads. The jaw is a part of its own
   // (`LION_JAW`, hinged under the muzzle), shut over its fangs but while the lion strikes.
-  const LION_JAW = [0.16, -0.078, 0];
+  const LION_JAW = [0.16, -0.068, 0];
   const LION_INK = { w: { nose: "#6e3a2c", eye: "#d89a2a", mouth: "#4a1612" }, b: { nose: "#141110", eye: "#c8a040", mouth: "#2a0e0c" } };
   const lionHead = (side) => {
     const g = { verts: [], faces: [], lines: [] }, ink = LION_INK[side];
     CM.smoothLoft(g, [[-0.03, 0.03, 0, 0.1, 0.1], [0.04, 0.05, 0, 0.13, 0.125], [0.12, 0.05, 0, 0.13, 0.12], [0.18, 0.045, 0, 0.11, 0.1], [0.23, 0.04, 0, 0.07, 0.075], [0.245, 0.035, 0, 0.03, 0.04]], 14, () => TAWNY);
-    CM.smoothLoft(g, [[0.17, -0.03, 0, 0.05, 0.07], [0.23, -0.035, 0, 0.048, 0.068], [0.27, -0.038, 0, 0.038, 0.055], [0.29, -0.04, 0, 0.018, 0.03]], 14, () => PALE);
-    CM.blob(g, 0.262, 0.028, 0, 0.032, 0.02, 0.026, "#f0a860");
     for (const s of [-1, 1]) {
-      CM.blob(g, 0.272, -0.048, s * 0.026, 0.024, 0.026, 0.028, "#f0c0a8");
       CM.blob(g, 0.226, 0.086, s * 0.05, 0.02, 0.014, 0.034, "#906030");
       CM.blob(g, 0.24, 0.062, s * 0.052, 0.011, 0.015, 0.016, ink.eye);
       CM.blob(g, 0.25, 0.062, s * 0.053, 0.004, 0.011, 0.005, EYE.pupil);
-      CM.blob(g, 0.11, 0.14, s * 0.075, 0.015, 0.025, 0.025, "#f0a860");
-      CM.blob(g, 0.118, 0.14, s * 0.075, 0.006, 0.015, 0.015, "#906030");
-      CM.blob(g, 0.255, -0.086, s * 0.022, 0.005, 0.01, 0.005, EYE.white);
+      CM.blob(g, 0.115, 0.102, s * 0.118, 0.023, 0.032, 0.031, "#f0a860");
+      CM.blob(g, 0.133, 0.102, s * 0.12, 0.009, 0.021, 0.02, "#906030");
+      CM.blob(g, 0.255, -0.069, s * 0.022, 0.005, 0.01, 0.005, EYE.white);
     }
-    CM.blob(g, 0.292, -0.002, 0, 0.012, 0.014, 0.024, ink.nose);
-    CM.blob(g, 0.293, -0.032, 0, 0.005, 0.013, 0.003, ink.nose);
-    CM.blob(g, 0.215, -0.08, 0, 0.04, 0.003, 0.032, ink.mouth);
-    return g;
+    const pale = CM.SIDES[side].jaguar["#f0c0a8"];
+    // The forelock turns with the skull. Its broad root sits inside the shoulder mane,
+    // and the shorter side locks leave the ears and brows exposed.
+    const hair = M.makeVox();
+    for (let x = -3; x <= 8; x++) {
+      const half = x < 5 ? 4 : x < 7 ? 3 : 2;
+      const top = x < 3 ? 8 : x < 6 ? 7 : x < 8 ? 6 : 5;
+      for (let z = -half; z < half; z++) {
+        const edge = z === -half || z === half - 1;
+        for (let y = top - 3; y <= top - edge; y++) hair.set(x, y, z, y === top && x < 6 ? 2 : 0);
+      }
+    }
+    const forelock = M.voxelGeometry(hair, { unit: 0.025, palette: CM.SIDES[side].mane });
+    return M.merge(g, forelock, muzzleBlock(0.204, -0.029, 0, 0.154, 0.095, 0.151, pale),
+      muzzleBlock(0.262, -0.029, -0.032, 0.071, 0.077, 0.08, pale),
+      muzzleBlock(0.262, -0.029, 0.032, 0.071, 0.077, 0.08, pale),
+      muzzleBlock(0.282, 0.009, 0, 0.045, 0.033, 0.071, ink.nose));
   };
-  const lionJaw = (side) => {
-    const g = { verts: [], faces: [], lines: [] };
-    CM.smoothLoft(g, [[-0.01, -0.025, 0, 0.022, 0.06], [0.05, -0.028, 0, 0.026, 0.06], [0.1, -0.016, 0, 0.02, 0.045], [0.125, -0.008, 0, 0.012, 0.024]], 12, () => PALE);
-    CM.blob(g, 0.06, -0.003, 0, 0.05, 0.005, 0.04, LION_INK[side].mouth);
-    for (const s of [-1, 1]) CM.blob(g, 0.1, 0.004, s * 0.022, 0.005, 0.012, 0.005, EYE.white);
-    return g;
-  };
+  const muzzleBlock = (x, y, z, w, h, d, color) => M.bevelBox({ w, h, d, color, offset: { x, y, z } });
+  const lionJaw = (side) => M.merge(
+    muzzleBlock(0.052, 0.005, 0, 0.158, 0.044, 0.13, CM.SIDES[side].jaguar["#f0c0a8"]),
+    block(0.075, 0.027, 0, 0.105, 0.009, 0.093, LION_INK[side].mouth));
   const beastParts = M.scopedMap();
   const beast = (kind, side) => {
     const key = `${kind}/${side}`;
@@ -364,7 +367,7 @@
       // The tuft at its tail's end in a colour of its own, the jaw on its hinge and the mane round it all.
       CM.blob(parts.tail.geometry, -0.35, -0.585, 0, 0.055, 0.04, 0.04, P.mane[1]);
       parts.jaw = { at: LION_JAW, parent: "head", geometry: M.characterGeometry(CM.recolour(lionJaw(side), map)) };
-      parts.mane = { at: [0, 0, 0], parent: "head", geometry: CM.maneFor(rig.head.geometry, P.mane) };
+      parts.mane = { at: rig.head.at, parent: "body", geometry: CM.maneFor(P.mane) };
     }
     if (kind === "monkey") {
       const g = { verts: [], faces: [], lines: [] };
@@ -394,8 +397,8 @@
     S.addChild(root, group);
     const figures = [], at = new Int16Array(64).fill(-1);
     // The queue: each slot a copied record, the figures it moves resolved when it was enqueued.
-    const slots = Array.from({ length: QUEUE }, () => ({ mover: -1, from: 0, to: 0, victim: -1, victimSq: -1, rook: -1, rookFrom: -1, rookTo: -1, promo: -1, ep: false }));
-    let head = 0, count = 0, stage = 0, stageT = 0, stageDur = 0, struck = false;
+    const slots = Array.from({ length: QUEUE }, () => ({ mover: -1, from: 0, to: 0, victim: -1, victimSq: -1, rook: -1, rookFrom: -1, rookTo: -1, promo: -1 }));
+    let head = 0, count = 0, stage = 0, stageT = 0, stageDur = 0, struck = false, overhead = false, strikeOffset = 0;
     const centre = { x: 0, z: 0 }, seen = { x: 0, z: 0 };
 
     // A figure: its outer node stands on the board facing +z at rotation 0; `body` is what each kind poses.
@@ -403,7 +406,7 @@
       const outer = S.createNode({ visible: false });
       const f = { type, side, kind: "", root: outer, body: null, parts: null, agent: null, man: null, radius: RADIUS[type], height: HEIGHT[type],
         x: 0, z: 0, y: 0, heading: 0, yaw: 0, sit: 1, rest: side === "w" ? Math.PI : 0, square: -1, shown: false, seed: figures.length * 1.37,
-        mode: IDLE, sx: 0, sz: 0, ex: 0, ez: 0, bx: 0, bz: 0, bk: 0.5, t: 0, dur: 1, hop: 0, k0: 0, k1: 0, air: -1, speed: 0, phase: 0, act: 0, actT: 0, stagger: 0, beatAt: 6 + (figures.length * 2.3) % 9 };
+        mode: IDLE, sx: 0, sz: 0, ex: 0, ez: 0, bx: 0, bz: 0, bk: 0.5, t: 0, dur: 1, hop: 0, air: -1, speed: 0, phase: 0, act: 0, actT: 0, targetHeight: 0, stagger: 0, beatAt: 6 + (figures.length * 2.3) % 9 };
       const scale = SIZE[type];
       if (type === PAWN || type === KNIGHT) {
         const kind = type === PAWN ? "monkey" : "jaguar", rig = beast(kind, side), inner = S.createNode({ rotation: { x: 0, y: -Math.PI / 2, z: 0 }, scale: { x: scale, y: scale, z: scale } }), parts = {};
@@ -431,6 +434,15 @@
       }
       S.addChild(group, outer);
       if (input) input.add(pickNode(f), { kind: "chess-piece", piece: f, pickRay: (ray) => pickRay(f, ray) });
+      let nodes = 0;
+      const countParts = (node) => {
+        nodes++;
+        if (node.geometry) S.boundsOf(node.geometry);
+        for (const child of node.children) countParts(child);
+      };
+      countParts(outer);
+      if (f.man) { S.boundsOf(f.man.headOpen); S.boundsOf(f.man.headClosed); }
+      f.boxes = new Float32Array(nodes * 6);
       figures.push(f);
       return f;
     };
@@ -487,7 +499,6 @@
       if (m < 0) throw new Error(`chess pieces: no figure on ${SIM.algebraic(record.from)}`);
       const slot = slots[(head + count) % QUEUE];
       slot.mover = m; slot.from = record.from; slot.to = record.to; slot.victim = -1; slot.victimSq = -1; slot.rook = -1; slot.promo = -1;
-      slot.ep = !!(record.flags & FLAG.EP);
       if (record.flags & FLAG.CAPTURE) {
         slot.victimSq = record.victim; slot.victim = at[record.victim];
         figures[slot.victim].square = -1; at[record.victim] = -1;
@@ -512,26 +523,19 @@
       CM.squareCenter(square, centre);
       let ex = centre.x, ez = centre.z;
       const dx = ex - f.x, dz = ez - f.z, d = Math.hypot(dx, dz) || 1;
-      if (stop) { ex -= dx / d * stop; ez -= dz / d * stop; }
+      if (stop) { stop = Math.min(d, stop); ex -= dx / d * stop; ez -= dz / d * stop; }
       f.sx = f.x; f.sz = f.z; f.ex = ex; f.ez = ez; f.hop = 0; f.bx = f.bz = 0; f.bk = 0.5;
-      // A knight goes straight for its square. Whatever stands in its way (its victim aside) it leaps in one bound,
-      // from just before the first piece to just past the last, high enough to clear the tallest.
+      // Rise before crossing the occupied squares, then descend over the landing spot.
       if (leap) {
-        const vx = ex - f.x, vz = ez - f.z, len2 = vx * vx + vz * vz || 1, len = Math.sqrt(len2);
-        let lo = 1, hi = 0, top = 0;
+        const vx = ex - f.x, vz = ez - f.z, len2 = vx * vx + vz * vz || 1;
         for (let i = 0; i < figures.length; i++) {
           const o = figures[i];
           if (o === f || o === skip || !o.shown) continue;
           const t = ((o.x - f.x) * vx + (o.z - f.z) * vz) / len2;
           if (t <= 0 || t >= 1) continue;
           const px = f.x + vx * t - o.x, pz = f.z + vz * t - o.z;
-          if (px * px + pz * pz > CLEAR * CLEAR) continue;
-          const m = (o.radius + f.radius) / len;
-          if (t - m < lo) lo = t - m;
-          if (t + m > hi) hi = t + m;
-          if (o.height > top) top = o.height;
+          if (px * px + pz * pz < CLEAR * CLEAR) f.hop = Math.max(f.hop, o.height + OVER);
         }
-        if (hi > lo) { f.k0 = Math.max(0.05, lo); f.k1 = Math.min(0.97, hi); f.hop = top + OVER; }
       }
       // It turns to its way first, then sets off.
       f.heading = Math.atan2(dx, dz);
@@ -541,8 +545,17 @@
     const begin = () => {
       const s = slots[head], f = figures[s.mover];
       struck = false; stageT = 0;
-      const capture = s.victim >= 0 && !s.ep;
-      stageDur = walkTo(f, s.to, capture ? REACH : 0, f.type === KNIGHT, s.victim >= 0 ? figures[s.victim] : null);
+      const v = s.victim >= 0 ? figures[s.victim] : null;
+      strikeOffset = 0;
+      // If the knight must cross a piece to capture, finish the leap over the victim.
+      // Stopping short there could put the landing spot inside the intervening piece.
+      overhead = false;
+      if (v && f.type === KNIGHT) {
+        stageDur = walkTo(f, s.to, 0, true, v);
+        overhead = f.hop > 0;
+        if (overhead) f.hop = Math.max(f.hop, v.height + OVER);
+      }
+      if (!overhead) stageDur = walkTo(f, v ? s.victimSq : s.to, v ? f.radius + REACH[f.type] + v.radius + REACH[v.type] : 0, f.type === KNIGHT, v);
       if (s.rook >= 0) {
         const r = figures[s.rook];
         walkTo(r, s.rookTo, 0, false);
@@ -571,8 +584,8 @@
       }
       for (let k = 0; k < 4; k++) { const a = k * 1.57 + 0.4; fx.puff(v.x + Math.cos(a) * 0.3, v.y + 0.15, v.z + Math.sin(a) * 0.3, Math.cos(a) * 0.6, 0.25, Math.sin(a) * 0.6, 0.9); }
     };
-    const strike = (f) => {
-      f.mode = ACT; f.act = STRIKE; f.actT = 0;
+    const strike = (f, victim) => {
+      f.mode = ACT; f.act = STRIKE; f.actT = 0; f.targetHeight = victim.height;
       say("attack", f);
       if (f.kind === "agent") f.agent.pound();
     };
@@ -586,8 +599,8 @@
         if (f.mode === WALK || s.rook >= 0 && figures[s.rook].mode === WALK) return;
         if (s.victim >= 0) {
           const v = figures[s.victim];
-          facePoint(f, v.x, v.z); facePoint(v, f.x, f.z);
-          strike(f); stage = 2; stageT = 0;
+          if (!overhead) { facePoint(f, v.x, v.z); facePoint(v, f.x, f.z); }
+          strike(f, v); stage = 2; stageT = 0;
         } else if (s.promo >= 0) { stage = 4; stageT = 0; }
         else finish();
       } else if (stage === 2) {
@@ -595,8 +608,9 @@
         if (!struck && stageT >= HIT - STAGGER && v.stagger <= 0) v.stagger = STAGGER;
         if (!struck && stageT >= HIT) { struck = true; say("hit", f); burst(v); show(v, false); }
         if (stageT >= STRIKE) {
-          if (s.ep) { f.heading = f.rest; stage = s.promo >= 0 ? 4 : 5; stageT = 0; }
-          else { walkTo(f, s.to, 0, false); stage = 3; stageT = 0; }
+          if (overhead) { f.heading = f.rest; say("land", f); finish(); return; }
+          f.x = f.root.position.x; f.z = f.root.position.z;
+          walkTo(f, s.to, 0, f.type === KNIGHT); stage = 3; stageT = 0;
         }
       } else if (stage === 3) {
         if (f.mode === WALK) return;
@@ -632,38 +646,39 @@
     const poseBeast = (f, dt, elapsed) => {
       const P = f.parts, monkey = f.kind === "monkey", moving = f.mode === WALK, air = moving ? f.air : -1;
       const sw = moving && air < 0 ? 0.55 : 0, ph = f.phase, act = f.mode === ACT ? f.actT / STRIKE : -1;
+      const stride = Math.sin(TAU * ph), cross = Math.cos(TAU * ph);
       let lift = 0, front = 0, pitch = 0;
       // In a leap the lion stretches out, forelegs reaching ahead and hind legs back, nose up as it rises and down as it lands.
       if (air >= 0) { const k = Math.sin(Math.PI * air); front = 0.8 * k; pitch = 0.35 * Math.cos(Math.PI * air); }
       if (act >= 0) {
         const k = Math.sin(Math.PI * act);
-        if (monkey) { lift = k * 0.35; front = -1.2 * k; }
+        if (monkey) { lift = k * 0.1 * f.targetHeight; front = k * (0.2 + 0.43 * f.targetHeight); }
         else { pitch = -0.5 * Math.sin(TAU * act) * (1 - act); front = 0.9 * k; }
       }
-      const w = (o) => Math.sin(TAU * (ph + o));
+
       if (monkey) {
-        const flail = act >= 0 ? Math.sin(elapsed * 40) * 0.6 * Math.sin(Math.PI * act) : 0;
+        const flail = act >= 0 ? Math.sin(elapsed * 24) * 0.15 * Math.sin(Math.PI * act) : 0;
         // Sitting (`sit` 1) it is the squat; walking it is up on all fours, the rig's own stance.
         const k = f.sit, T = SQUAT.pitch * k, A = SQUAT.arm, L = SQUAT.leg;
-        limb(P.armL, P.armL1, P.armL2, A, 1, k, front + sw * w(0.25) + flail, -sw * 0.5 * Math.max(0, w(0.5)));
-        limb(P.armR, P.armR1, P.armR2, A, -1, k, front + sw * w(0.75) - flail, -sw * 0.5 * Math.max(0, w(0)));
-        limb(P.legL, P.legL1, P.legL2, L, 1, k, sw * w(0), -sw * 0.9 * Math.max(0, w(0.25)));
-        limb(P.legR, P.legR1, P.legR2, L, -1, k, sw * w(0.5), -sw * 0.9 * Math.max(0, w(0.75)));
+        limb(P.armL, P.armL1, P.armL2, A, 1, k, front + sw * cross + flail, -sw * 0.5 * Math.max(0, -stride));
+        limb(P.armR, P.armR1, P.armR2, A, -1, k, front - sw * cross - flail, -sw * 0.5 * Math.max(0, stride));
+        limb(P.legL, P.legL1, P.legL2, L, 1, k, sw * stride, -sw * 0.9 * Math.max(0, cross));
+        limb(P.legR, P.legR1, P.legR2, L, -1, k, -sw * stride, -sw * 0.9 * Math.max(0, -cross));
         P.tail.rotation.z = (0.6 - SQUAT.pitch) * k + Math.sin(elapsed * 0.9 + f.seed) * 0.15;
         P.body.rotation.z = T;
-        P.body.position.y = f.bodyY - SQUAT.drop * k - HIP[1] * (1 - k) + (moving ? Math.abs(w(0)) * 0.012 : Math.sin(elapsed * 1.7 + f.seed) * 0.004) + lift / SIZE[PAWN];
+        P.body.position.y = f.bodyY - SQUAT.drop * k - HIP[1] * (1 - k) + (moving ? Math.abs(stride) * 0.012 : Math.sin(elapsed * 1.7 + f.seed) * 0.004) + lift / SIZE[PAWN];
         P.head.rotation.z = -T;
         P.head.rotation.y = moving ? 0 : Math.sin(elapsed * 0.6 + f.seed) * 0.35;
       } else {
         // Seated, the forelegs stand straight under the raised chest and the hind legs lie folded along the ground.
         const sit = f.sit, tip = SIT_PITCH * sit;
-        P.legFL.rotation.z = front + sw * w(0.25) - tip;
-        P.legFR.rotation.z = front + sw * w(0.75) - tip;
+        P.legFL.rotation.z = front + sw * cross - tip;
+        P.legFR.rotation.z = front - sw * cross - tip;
         const tuck = air >= 0 ? 0.6 * Math.sin(Math.PI * air) : 0;
-        hind(P.legBL, P.legBL1, P.legBL2, sw * w(0) - tuck, -sw * 0.7 * Math.max(0, w(0.25)), sit);
-        hind(P.legBR, P.legBR1, P.legBR2, sw * w(0.5) - tuck, -sw * 0.7 * Math.max(0, w(0.75)), sit);
+        hind(P.legBL, P.legBL1, P.legBL2, sw * stride - tuck, -sw * 0.7 * Math.max(0, cross), sit);
+        hind(P.legBR, P.legBR1, P.legBR2, -sw * stride - tuck, -sw * 0.7 * Math.max(0, -cross), sit);
         P.body.rotation.z = pitch + tip;
-        P.body.position.y = f.bodyY - SIT_DROP * sit + (moving ? Math.abs(w(0)) * 0.015 : Math.sin(elapsed * 1.6 + f.seed) * 0.004);
+        P.body.position.y = f.bodyY - SIT_DROP * sit + (moving ? Math.abs(stride) * 0.015 : Math.sin(elapsed * 1.6 + f.seed) * 0.004);
         P.head.rotation.z = -tip * 0.7;
         P.tail.rotation.y = Math.sin(elapsed * 1.2 + f.seed) * 0.35;
         P.head.rotation.y = moving ? 0 : Math.sin(elapsed * 0.5 + f.seed) * 0.3;
@@ -678,13 +693,69 @@
       let armR = sw * 0.7 * s;
       if (f.mode === ACT) {
         // The club: raised high, then brought down hard; the king lifts it over his head with both shoulders.
-        const a = f.actT / STRIKE, up = a < 0.45 ? smooth(a / 0.45) : 1 - smooth((a - 0.45) / 0.55);
-        armR = -(f.type === KING ? 2.9 : 2.3) * up + (a > 0.45 ? 0.6 * Math.sin(Math.PI * (a - 0.45) / 0.55) : 0);
+        const t = f.actT, wind = f.type === KING ? -2.9 : -2.3;
+        const contact = -0.5 - 0.35 * f.targetHeight, ready = HIT * 0.52;
+        if (t < ready) armR = wind * smooth(t / ready);
+        else if (t < HIT) armR = wind + (contact - wind) * smooth((t - ready) / (HIT - ready));
+        else armR = contact * (1 - smooth((t - HIT) / (STRIKE - HIT)));
         if (f.type === KING) P.armL.rotation.x = armR * 0.8;
       }
       P.armR.rotation.x = f.armR.x + armR;
       f.body.position.y = f.hipY + (moving ? Math.abs(s) * 0.03 : Math.sin(elapsed * 1.4 + f.seed) * 0.006);
       P.head.rotation.y = moving ? 0 : Math.sin(elapsed * 0.45 + f.seed) * 0.25;
+    };
+    // Part boxes in strike coordinates (forward, sideways, up). A staff can pass above a
+    // pawn, so only parts sharing height and width limit the step into contact.
+    const projectParts = (node, dx, dz, out, n) => {
+      if (node.geometry && node.geometry.verts.length) {
+        const b = S.boundsOf(node.geometry), m = node.world;
+        for (let axis = 0; axis < 3; axis++) {
+          const x = axis === 0 ? dx : axis === 1 ? -dz : 0;
+          const y = axis === 2 ? 1 : 0, z = axis === 0 ? dz : axis === 1 ? dx : 0;
+          let lo = m[12] * x + m[13] * y + m[14] * z, hi = lo;
+          for (let i = 0; i < 3; i++) {
+            const a = m[i * 4] * x + m[i * 4 + 1] * y + m[i * 4 + 2] * z;
+            lo += a * (a > 0 ? b.min[i] : b.max[i]); hi += a * (a > 0 ? b.max[i] : b.min[i]);
+          }
+          out[n++] = lo; out[n++] = hi;
+        }
+      }
+      for (let i = 0; i < node.children.length; i++) {
+        const child = node.children[i];
+        if (child.visible) n = projectParts(child, dx, dz, out, n);
+      }
+      return n;
+    };
+    const spaceCapture = () => {
+      const s = slots[head];
+      if (s.victim < 0 || stage > 2) return;
+      const f = figures[s.mover], v = figures[s.victim];
+      const x = v.x - f.x, z = v.z - f.z, d = Math.hypot(x, z);
+      if (d > 5 || !d && !overhead) return;
+      const dx = d ? x / d : 0, dz = d ? z / d : 1;
+      if (v.shown) {
+        S.updateWorld(f.root); S.updateWorld(v.root);
+        const a = f.boxes, b = v.boxes;
+        const an = projectParts(f.root, dx, dz, a, 0), bn = projectParts(v.root, dx, dz, b, 0);
+        let gap = Infinity;
+        for (let i = 0; i < an; i += 6) for (let j = 0; j < bn; j += 6) {
+          if (a[i + 2] > b[j + 3] || b[j + 2] > a[i + 3]) continue;
+          if (overhead) {
+            if (a[i] <= b[j + 1] && b[j] <= a[i + 1]) gap = Math.min(gap, a[i + 4] - b[j + 5]);
+          } else if (a[i + 4] <= b[j + 5] && b[j + 4] <= a[i + 5]) gap = Math.min(gap, b[j] - a[i + 1]);
+        }
+        if (!Number.isFinite(gap)) gap = 0;
+        // Stop on the near side throughout the approach. Close the remaining space on the beat.
+        const reach = stage === 2 ? smooth(Math.min(1, stageT / (HIT - 0.035))) : 0;
+        if (overhead && d < 0.02) gap -= 0.25 * (1 - reach);
+        strikeOffset = gap < 0 ? gap : gap * reach;
+      }
+      if (overhead) {
+        const settle = struck ? 1 - smooth(clamp((stageT - HIT) / (STRIKE - HIT), 0, 1)) : 1;
+        f.root.position.y -= strikeOffset * settle;
+      } else {
+        f.root.position.x += dx * strikeOffset; f.root.position.z += dz * strikeOffset;
+      }
     };
     const update = (dt, elapsed) => {
       play(dt);
@@ -696,23 +767,23 @@
         // A walk waits on its first step until the figure faces its way and a seated lion is up.
         if (f.mode === WALK && (f.t > 0 || Math.abs(turn) < 0.3 && (f.kind !== "jaguar" && f.kind !== "monkey" || f.sit < 0.25))) {
           f.t += dt;
-          const u = Math.min(1, f.t / f.dur), k = smooth(u), bow = smooth(k < f.bk ? k / f.bk : (1 - k) / (1 - f.bk));
+          const u = Math.min(1, f.t / f.dur), k = f.hop ? smooth(clamp((u - 0.2) / 0.6, 0, 1)) : smooth(u), bow = smooth(k < f.bk ? k / f.bk : (1 - k) / (1 - f.bk));
           const x = f.sx + (f.ex - f.sx) * k + f.bx * bow, z = f.sz + (f.ez - f.sz) * k + f.bz * bow;
           const dx = x - f.x, dz = z - f.z, step = Math.hypot(dx, dz);
           if (step > 1e-4) f.heading = Math.atan2(dx, dz);
           f.speed = dt > 0 ? step / dt : 0;
           const was = f.air;
-          f.air = f.hop && k > f.k0 && k < f.k1 ? (k - f.k0) / (f.k1 - f.k0) : -1;
+          f.air = f.hop && u > 0 && u < 1 ? u : -1;
           if (was < 0 && f.air >= 0) say("leap", f);
-          else if (was >= 0 && f.air < 0) say("land", f);
+          else if (was >= 0 && f.air < 0 && !overhead) say("land", f);
           if (f.air < 0) {
             const n = FALLS[f.kind], before = Math.floor(f.phase * n);
             f.phase = (f.phase + step / (f.type === PAWN ? 1.1 : 1.4)) % 1;
             if (Math.floor(f.phase * n) !== before) say("step", f);
           }
           f.x = x; f.z = z;
-          f.y = groundAt(x, z) + (f.air >= 0 ? Math.sin(Math.PI * f.air) * f.hop : 0);
-          if (u >= 1) { f.mode = IDLE; f.speed = 0; f.heading = f.rest; f.y = groundAt(x, z); f.hop = 0; f.air = -1; }
+          f.y = groundAt(x, z) + (f.air >= 0 ? smooth(Math.min(1, u / 0.24, (1 - u) / 0.24)) * f.hop : 0);
+          if (u >= 1) { f.mode = IDLE; f.speed = 0; if (!overhead) f.heading = f.rest; f.y = groundAt(x, z); f.hop = 0; f.air = -1; }
         } else {
           f.y = groundAt(f.x, f.z);
           if (f.mode === ACT && (f.actT += dt) >= f.act) { f.mode = IDLE; f.act = 0; }
@@ -734,6 +805,7 @@
         } else if (f.kind === "man") poseMan(f, dt, elapsed);
         else poseBeast(f, dt, elapsed);
       }
+      if (count) spaceCapture();
     };
 
     // True when a walker's step from (ax, az) to (bx, bz) would take it deeper into a standing piece: a step that

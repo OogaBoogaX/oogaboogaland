@@ -226,6 +226,7 @@
       <nav class="presets" aria-label="The Gambit Cave" data-scene="chess" hidden>
         <button type="button" data-preset="entrance">Cave</button>
         <button type="button" data-preset="board">Board</button>
+        <button type="button" data-preset="practice">Practice tables</button>
         <button type="button" class="leave" data-action="leave">Leave<span> cave</span></button>
       </nav>
       <nav class="presets" aria-label="Lightning Jet Hangar" data-scene="hangar" hidden>
@@ -2296,8 +2297,10 @@
             <button type="button" data-chess-action="step" data-chess-ply="-1" aria-label="One move back">‹</button>
             <button type="button" data-chess-action="step" data-chess-ply="1" aria-label="One move on">›</button>
             <button type="button" data-chess-action="live" data-chess="live" hidden>Now</button>
+            <button type="button" class="chess-resume" data-chess-action="resume" data-chess="resume" hidden>Play on from here</button>
           </div>
           <div class="actions" data-chess="controls">
+            <button type="button" data-chess-action="undo" data-chess="undo" title="Take back your last move, and the CPU's answer to it">Undo</button>
             <button type="button" data-chess-action="pause" data-chess="pause">Pause</button>
             <button type="button" data-chess-action="ask-resign">Resign</button>
           </div>
@@ -2316,6 +2319,7 @@
         <p class="help" data-chess="result-line"></p>
         <div class="actions">
           <button type="button" data-chess-action="again">Play again</button>
+          <button type="button" data-chess-action="undo" data-chess="result-undo" hidden>Take back</button>
           <button type="button" data-chess-action="close">Walk the board</button>
           <button type="button" data-action="leave">Back to ₿IFRÖST</button>
         </div>
@@ -2329,8 +2333,8 @@
         </svg>
         <p class="game-intro-goal">Walk the board, give the orders, mate the CPU.</p>
         <ul class="game-rules">
-          <li><b>Life-size pieces</b><small>Monkeys, jaguars, gorillas and cavemen walk their own moves.</small></li>
-          <li><b>Pick a station</b><small>Bone moves first. Stand at a station or choose a side in the panel.</small></li>
+          <li><b>Challengers’ Hall</b><small>Finish a game to put your character’s Elo on the practice hall wall.</small></li>
+          <li><b>Pick a station</b><small>Choose a side in the panel, or tap a practice table to play there.</small></li>
           <li><b>Give an order</b><small data-coarse="Tap one of your pieces, then a glowing square.">Click one of your pieces, then a glowing square. Or Space where your Ooga faces.</small></li>
           <li><b>Look down</b><small>The Board view looks straight down on the game.</small></li>
           <li><b>Ten minutes each</b><small>A clock runs only on your turn, and only while you are here.</small></li>
@@ -3512,6 +3516,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/chess-sim.js" data-defer="chess"></script>
   <script src="js/chess-cpu.js" data-defer="chess"></script>
   <script src="js/chess-models.js" data-defer="chess"></script>
+  <script src="js/chess-gallery.js" data-defer="chess"></script>
   <script src="js/chess-pieces.js" data-defer="chess"></script>
   <script src="js/chess-audio.js" data-defer="chess"></script>
   <script src="js/chess-hud.js" data-defer="chess"></script>

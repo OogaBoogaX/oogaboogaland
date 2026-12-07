@@ -7,8 +7,9 @@
   // and picked up again on the next visit; its clocks run on this scene's own time, so nothing ticks while away.
   const BL = window.BL, S = BL.scene;
   const presets = { entrance: { yaw: 0, pitch: 0.42, dist: 18, target: { x: 0, y: 1, z: 15 } },
+    practice: { yaw: 0, pitch: 1.26, dist: 3.7, target: { x: -15, y: 1.18, z: 24 } },
     board: { yaw: 0, pitch: 1.48, dist: 10, target: { x: 0, y: 0, z: 0 } } };
-  const VIEW_NAMES = { entrance: "Overview", board: "Board" };
+  const VIEW_NAMES = { entrance: "Overview", board: "Board", practice: "Practice tables" };
   // The Board view frames the board's rim and letters (`BOARD_FRAME` past the board's edge, on the floor) and the tops of
   // its tallest corner pieces (`BOARD_TOPS` past the corner squares' middles, `BOARD_TOP_Y` up), with `BOARD_PAD` to spare.
   // A drag up or down there swings its eye along an arc `BOARD_ARC` out from the board, between `BOARD_PITCH`'s angles,
@@ -18,13 +19,14 @@
   const BOARD_PITCH = [0.12, 1.48], BOARD_TILT = 4e-3, BOARD_EYE_BACK = 11.6, BOARD_ARC = 30;
   const BOARD_FRAME = 1.3, BOARD_TOPS = 0.6, BOARD_TOP_Y = 1.95, BOARD_PAD = 1.07;
   const renderOpts = { clear: [0.06, 0.05, 0.04], sky: [0.42, 0.33, 0.24], ground: [0.2, 0.16, 0.12],
-    direct: [0.95, 0.66, 0.38], directStrength: 0.16, ambientFloor: 0.36, sun: { x: -0.2, y: 1, z: 0.25 },
+    direct: [0.95, 0.66, 0.38], directStrength: 0.16, ambientFloor: 0.42, sun: { x: -0.2, y: 1, z: 0.25 },
     shadowCenter: { x: 0, y: 1.5, z: 0 }, shadowExtent: 30, bloomStrength: 0.42,
     lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 0 };
   const FIRE = [1, 0.6, 0.28], BRAZIER_REACH = 11, TORCH_REACH = 8.5, LAMP = [1.45, 1.2, 0.88], LAMP_REACH = 22;
   const CPU_DELAY = 1, CPU_SLICE = 3, FOV = 55 * Math.PI / 180;
   const clamp = BL.math.clamp;
   let root, camera, input, hud, panel, pilot, fx, people, avatar, room, mirror, pieces, game, world, go, ctxGame, renderer;
+  let gallery = null;
   let remotes = null, footsteps = null, audio = null, unsubscribeAccount = null, leaving = false, boardView = false, actPrompt = false;
   // The game: this page's own, against the CPU. `side` is the visitor's; `gameTime` the scene's seconds while it runs.
   let play = null, cpu = null, cpuWait = 0, gameTime = 0, selected = -1, shownResult = null;
@@ -64,12 +66,18 @@
   const freshCaptured = () => ({ w: [0, 0, 0, 0, 0, 0, 0], b: [0, 0, 0, 0, 0, 0, 0] });
   const dropCpu = () => { if (cpu) cpu.cancel(); cpu = null; cpuWait = 0; };
   const deselect = () => { selected = -1; legal.fill(0); };
+  const showTable = () => {
+    if (!play) return;
+    const board = play.view < 0 ? game.state().board : replay(play.view).state().board;
+    gallery.display(play.table, board, selected, legal);
+  };
   const showGame = () => {
     const s = game.state();
     panel.update({ phase: s.result ? "over" : "playing", side: play.side, turn: s.turn, thinking: !!cpu, check: !s.result && game.inCheck(),
-      paused: play.paused, view: play.view, note: play.view > 0 ? play.notes[play.view - 1] : "" });
+      paused: play.paused, undo: undoTo() >= 0, resume: play.view >= 0 && mayCut(), view: play.view, note: play.view > 0 ? play.notes[play.view - 1] : "" });
     panel.captured(play.captured);
     panel.moves(play.notes, play.view);
+    showTable();
   };
   // A move as the score sheet writes it, read from the position before it: the piece's letter (none for a pawn, whose
   // file stands in when it takes), its file or rank where another of its kind could go there too, x for a take, and
@@ -119,11 +127,11 @@
     presets.board.yaw = side === "b" ? Math.PI : 0;
     if (boardView) pilot.goPreset("board");
   };
-  const begin = (side, fen) => {
+  const begin = (side, fen, table = -1) => {
     dropCpu(); deselect();
     gameTime = 0;
     game = BL.chessSim.create(0, fen);
-    play = { side, seed: seedFrom(), captured: freshCaptured(), start: fen || BL.chessSim.START, moves: [], notes: [], view: -1, paused: false };
+    play = { side, table, player: fen ? null : (people.player || avatar).traits.name, seed: seedFrom(), captured: freshCaptured(), start: fen || BL.chessSim.START, moves: [], notes: [], view: -1, paused: false };
     pieces.setup(game.state());
     faceBoard(side);
     shownResult = null; panel.results(null); showGame();
@@ -132,7 +140,7 @@
     dropCpu();
     gameTime = 0;
     game = BL.chessSim.load(saved.snapshot, gameTime * 1000);
-    play = { side: saved.side, seed: saved.seed, captured: saved.captured, start: saved.snapshot.start, moves: [], notes: [], view: -1, paused: false };
+    play = { side: saved.side, table: saved.table ?? -1, player: saved.player === undefined ? avatar.traits.name : saved.player, seed: saved.seed, captured: saved.captured, start: saved.snapshot.start, moves: [], notes: [], view: -1, paused: false };
     // The score sheet, written again from the snapshot's moves.
     const SIM = BL.chessSim, g = SIM.create(0, play.start);
     for (const m of saved.snapshot.moves) {
@@ -162,6 +170,7 @@
     const r = game.state().result;
     if (!r || shownResult) return;
     shownResult = r;
+    if (play.player) gallery.result(play.player, r.winner ? Number(r.winner === play.side) : 0.5);
     dropCpu(); deselect();
     const words = RESULT_WORDS[r.kind] || r.kind, won = r.winner === play.side;
     hud.toast(r.winner ? `${words} · ${won ? "you win" : "the CPU wins"}` : `${words} · a draw`);
@@ -190,19 +199,52 @@
     if (own && square !== selected) {
       deselect();
       const list = moveList || (moveList = new Int32Array(BL.chessSim.MAX_MOVES)), n = game.movesFrom(square, list);
-      if (!n) { hud.hint("That piece has nowhere to go"); return true; }
+      if (!n) { showTable(); hud.hint("That piece has nowhere to go"); return true; }
       const take = BL.chessSim.FLAG.CAPTURE | BL.chessSim.FLAG.EP;
       for (let i = 0; i < n; i++) legal[BL.chessSim.moveTo(list[i])] = BL.chessSim.moveFlags(list[i]) & take ? 2 : 1;
-      selected = square;
+      selected = square; showTable();
       return true;
     }
-    if (selected >= 0) { deselect(); return true; }
+    if (selected >= 0) { deselect(); showTable(); return true; }
     return false;
+  };
+  // Cutting the game back to its first `ply` moves and playing on from there: Undo cuts back to the visitor's own last
+  // turn (their move and the CPU's answer to it, or only their move while the CPU still thinks), and Play on from here
+  // to the move being looked back at, whoever moves next. Either works as often as the visitor likes, even after the
+  // game has ended, but for a lost flag: the clocks keep the time already spent. The game is rebuilt from its own
+  // snapshot cut short, and the figures stand at once where it now stands.
+  const turnAt = ply => (ply + (play.start.split(/\s+/)[1] === "b" ? 1 : 0)) % 2 ? "b" : "w";
+  const mayCut = () => !!play && !!game && game.state().result?.kind !== "flag";
+  const undoTo = () => {
+    if (!mayCut()) return -1;
+    let ply = play.moves.length - 1;
+    if (ply >= 0 && turnAt(ply) !== play.side) ply--;
+    return ply;
+  };
+  const cutTo = (ply, words) => {
+    if (!mayCut() || ply < 0 || ply >= play.moves.length) return;
+    dropCpu(); deselect();
+    const snap = game.save();
+    snap.moves.length = ply; snap.result = null;
+    game = BL.chessSim.load(snap, gameTime * 1000);
+    play.moves.length = ply; play.notes.length = ply; play.view = -1;
+    const captured = freshCaptured(), g = BL.chessSim.create(0, play.start);
+    for (const m of play.moves) {
+      const record = g.move(0, m.from, m.to, m.promo);
+      if (record.captured) captured[record.piece > 0 ? "w" : "b"][Math.abs(record.captured)]++;
+    }
+    play.captured = captured;
+    pieces.setup(game.state());
+    shownResult = null; panel.results(null);
+    hud.toast(words);
+    showGame();
   };
   const action = (name, value) => {
     if (name === "start") { if (!running()) begin(value === "b" ? "b" : "w"); return; }
-    if (name === "again") { begin(play ? play.side : "w"); return; }
+    if (name === "again") { begin(play ? play.side : "w", undefined, play?.table ?? -1); return; }
     if (name === "resign") { if (running()) { game.resign(play.side, gameTime * 1000); finished(); } return; }
+    if (name === "undo") { cutTo(undoTo(), "Move taken back"); return; }
+    if (name === "resume") { if (play && play.view >= 0) cutTo(play.view, "Playing on from there"); return; }
     if (name === "close") { panel.results(null); return; }
     if (name === "pause") { if (running()) { play.paused = !play.paused; if (play.paused) deselect(); showGame(); } return; }
     if (name === "view") { if (play) review(Number(value)); return; }
@@ -226,7 +268,7 @@
   };
   const keep = () => {
     if (!world) return;
-    world.chess = game && !game.state().result ? { snapshot: game.save(), seed: play.seed, side: play.side, captured: play.captured } : null;
+    world.chess = game && !game.state().result ? { snapshot: game.save(), seed: play.seed, side: play.side, captured: play.captured, player: play.player, table: play.table } : null;
   };
 
   // ---- the room's light ----
@@ -246,6 +288,11 @@
       const f = flames[nt + i].node, o = n++ * 8, k = BL.blaze.flare(elapsed, (nt + i) * 1.7);
       L[o] = f.position.x; L[o + 1] = f.position.y + 0.6; L[o + 2] = f.position.z; L[o + 3] = BRAZIER_REACH * (1 + k * 0.4);
       L[o + 4] = FIRE[0] * 1.15; L[o + 5] = FIRE[1] * 1.15; L[o + 6] = FIRE[2] * 1.15; L[o + 7] = 0;
+    }
+    for (const l of BL.chessGallery.LIGHTS) {
+      const o = n++ * 8;
+      L[o] = l.x; L[o + 1] = l.y; L[o + 2] = l.z; L[o + 3] = 16;
+      L[o + 4] = 1.35; L[o + 5] = 1.14; L[o + 6] = 0.85; L[o + 7] = 0;
     }
     const cx = camera.target.x, cz = camera.target.z;
     for (let i = 0; i < nt; i++) {
@@ -290,13 +337,33 @@
     for (const s of BL.chessModels.STATIONS) if ((x - s.x) ** 2 + (z - s.stand) ** 2 < reach * reach) return s;
     return null;
   };
+  const practiceNear = (x, z, reach) => {
+    const tables = BL.chessGallery.TABLES;
+    for (let i = 0; i < tables.length; i++) {
+      if (Math.abs(x - tables[i].x) < reach && Math.abs(z - tables[i].z) < reach + 1.4) return i;
+    }
+    return -1;
+  };
+  const practice = (i, square) => {
+    const t = BL.chessGallery.TABLES[i];
+    if (running() && play.table === i && square >= 0) return actAt(square);
+    if (!running()) begin((people.player || avatar).root.position.z < t.z ? "b" : "w", undefined, i);
+    else { play.table = i; live(); showTable(); }
+    presets.practice.target.x = t.x; presets.practice.target.z = t.z;
+    presets.practice.yaw = play.side === "b" ? Math.PI : 0;
+    boardView = false; pilot.goPreset("practice"); hud.setDetachedView("practice", true); pilot.freeCursor();
+    return true;
+  };
   const useNear = (x, z, reach) => {
+    const table = practiceNear(x, z, reach);
+    if (table >= 0) return practice(table, -1);
     if (!running()) { const s = stationNear(x, z, reach); if (s) { action("start", s.side); return true; } return false; }
     return avatar ? actAt(facing(avatar)) : false;
   };
   const actLabel = drivenHere => {
     if (!drivenHere) return null;
     const p = drivenHere.root.position;
+    if (practiceNear(p.x, p.z, 2.4) >= 0) return "PRACTICE";
     if (!running()) return stationNear(p.x, p.z, 2.4) ? "PLAY CHESS" : null;
     if (!mayMove()) return null;
     const square = facing(drivenHere);
@@ -359,6 +426,8 @@
     camera.orthoMix = m; camera.orthoHeight = m > 1e-6 ? 2 * (out * k / m) * tanHalf : 0;
   };
   const tapOwner = o => {
+    if (o?.kind === "practice-table") return practice(o.table, o.square);
+    if (o?.kind === "chess-ratings") { gallery.page(); return true; }
     if (o?.kind === "chess-piece") return o.piece.square >= 0 && actAt(o.piece.square);
     if (o?.kind === "chess-square") return actAt(o.square);
     if (o?.kind === "chess-exit") { leaveFloor(); return true; }
@@ -377,7 +446,7 @@
     const CM = BL.chessModels, BM = BL.bifrostModels;
     world = ctx.world; go = ctx.go; ctxGame = ctx.game; leaving = false; boardView = false; actPrompt = false;
     if (ctx.from === "bifrost") document.querySelector('[data-intro="chess"]').hidden = true;
-    root = S.createNode(); camera = S.createCamera({ fov: 55, near: 0.2, far: 80 });
+    root = S.createNode(); camera = S.createCamera({ fov: 55, near: 0.2, far: 120 });
     hud = BL.hud.create({ signal: ctx.signal, roster: BL.contributors.activeRoster });
     const hooks = {};
     renderer = ctx.renderer;
@@ -394,6 +463,8 @@
         const o = hit?.owner;
         if (o?.kind === "chess-piece") hud.tooltip.show(`${CM.SIDES[o.piece.side].name} ${NAMES[o.piece.type]}`, p.x, p.y);
         else if (o?.kind === "chess-square") hud.tooltip.show(BL.chessSim.algebraic(o.square), p.x, p.y);
+        else if (o?.kind === "practice-table") hud.tooltip.show(running() && play.table === o.table ? BL.chessSim.algebraic(o.square) : "Play at this table", p.x, p.y);
+        else if (o?.kind === "chess-ratings") hud.tooltip.show("Character Elo", p.x, p.y);
         else if (o?.kind === "chess-exit") hud.tooltip.show("Back to ₿IFRÖST", p.x, p.y);
         else hud.tooltip.hide();
       },
@@ -420,6 +491,7 @@
     hud.onAction((a, v) => { if (a === "leave") leaveFloor(); else if (a === "reset-view") pilot.resetCamera(); else if (a === "act") pilot.action(); else if (a === "mode-preset") presetView(v); else if (!leaving && a.startsWith("mode-")) pilot.modeAction(a); });
     fx = BL.fx.create({ root, input, hooks, hud, game: ctx.game, world, renderer: ctx.renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 6, z: CM.FRONT_Z + 1 } });
     room = CM.build(); S.addChild(root, room.root);
+    gallery = BL.chessGallery.create(room.root, (node, owner) => { input.add(node, owner); targets.push(node); }, CM.REAR_WALL_Z);
     for (let i = 0; i < 64; i++) { input.add(room.squares[i], { kind: "chess-square", square: i, pickRay: squarePick(i) }); targets.push(room.squares[i]); }
     // The return mirror is set into the rear wall behind white's station, as the Ember Den's is.
     const face = BM.mirror(4), portalZ = CM.PORTAL_Z;
@@ -521,7 +593,7 @@
     if (BL.controls.matches(e, "view") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !leaving && pilot.modeAction("mode-toggle")) { e.preventDefault(); return true; }
     // Escape only steps back: out of the resign question, the piece picked up, a look such as the Board view (back to
     // the Ooga's own view as it was), or a captured cursor. It never leaves the cave; the mirror and Leave do that.
-    if (BL.controls.matches(e, "escape")) { if (panel.asking) panel.cancel(); else if (selected >= 0) deselect(); else pilot.escape(); return true; }
+    if (BL.controls.matches(e, "escape")) { if (panel.asking) panel.cancel(); else if (selected >= 0) { deselect(); showTable(); } else pilot.escape(); return true; }
     if (BL.controls.matches(e, "resetView") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) return pilot.resetCamera();
     return false;
   };
@@ -542,7 +614,7 @@
     while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]);
     const count = input.targetCount; input.dispose();
     scene.input = scene.debug = null;
-    hud = panel = pilot = fx = people = avatar = room = mirror = pieces = input = game = play = world = go = ctxGame = renderer = null;
+    hud = panel = pilot = fx = people = avatar = room = gallery = mirror = pieces = input = game = play = world = go = ctxGame = renderer = null;
     return { targets: count };
   };
   const liveGeometry = set => {

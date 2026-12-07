@@ -1,8 +1,9 @@
 // The Gambit Cave's panel: the start buttons (a side against the CPU), whose move it is, both clocks, what each side
 // has taken, the score sheet (each move a button that shows the board as it stood after it), Pause, Resign, and the
 // results card. The scene calls it every frame; it writes the page only when what it shows changes. Its buttons go to
-// the scene's `action(name, value)`: start (with a side), pause, resign, view (a move's number of plies), step (one
-// back or on), live, again, close. Resign asks first, here: the panel's Resign only opens the question, and the
+// the scene's `action(name, value)`: start (with a side), pause, resign, undo, view (a move's number of plies), step
+// (one back or on), live, resume, again, close. Undo and Play on from here are offered only while the scene's view
+// says the game may be cut back (`undo`, `resume`). Resign asks first, here: the panel's Resign only opens the question, and the
 // scene hears resign only from its answer.
 (() => {
   "use strict";
@@ -14,7 +15,7 @@
     const host = document.getElementById("chess"), stop = new AbortController();
     const q = (name) => host.querySelector(`[data-chess="${name}"]`);
     const el = { status: q("status"), start: q("start"), game: q("game"), clockW: q("clock-w"), clockB: q("clock-b"), timeW: q("time-w"), timeB: q("time-b"),
-      takenW: q("taken-w"), takenB: q("taken-b"), moves: q("moves"), live: q("live"), pause: q("pause"), controls: q("controls"), confirm: q("confirm"), results: document.getElementById("chess-results"), title: q("result-title"), line: q("result-line") };
+      takenW: q("taken-w"), takenB: q("taken-b"), moves: q("moves"), live: q("live"), pause: q("pause"), undo: q("undo"), resultUndo: q("result-undo"), resume: q("resume"), controls: q("controls"), confirm: q("confirm"), results: document.getElementById("chess-results"), title: q("result-title"), line: q("result-line") };
     host.addEventListener("click", (e) => {
       const b = e.target.closest("[data-chess-action]");
       if (!b) return;
@@ -34,7 +35,7 @@
       el.controls.hidden = on || shown.phase !== "playing";
       if (on) el.confirm.querySelector('[data-chess-action="keep"]').focus();
     };
-    const shown = { status: "", phase: "", w: -1, b: -1, active: "", lowW: false, lowB: false, takenW: "", takenB: "", paused: null, notes: -1, at: -2, first: null };
+    const shown = { status: "", phase: "", w: -1, b: -1, active: "", lowW: false, lowB: false, takenW: "", takenB: "", paused: null, undo: null, resume: null, notes: -1, at: -2, first: null };
     const plies = [];
     const setText = (node, key, text) => { if (shown[key] !== text) { shown[key] = text; node.textContent = text; } };
     let notice = "", noticeFor = "";
@@ -48,6 +49,10 @@
       }
       const paused = !!view.paused;
       if (shown.paused !== paused) { shown.paused = paused; el.pause.textContent = paused ? "Resume" : "Pause"; el.pause.classList.toggle("on", paused); }
+      const undo = !!view.undo;
+      if (shown.undo !== undo) { shown.undo = undo; el.undo.disabled = !undo; el.resultUndo.hidden = !undo; }
+      const resume = !!view.resume;
+      if (shown.resume !== resume) { shown.resume = resume; el.resume.hidden = !resume; }
       const ply = view.view ?? -1;
       const status = ply >= 0 ? (ply ? `Looking back: after ${Math.ceil(ply / 2)}${ply % 2 ? "." : "…"} ${view.note}. Press Now to return.` : "Looking back: the opening position. Press Now to return.")
         : view.phase === "idle" ? "Walk to a station, or choose a side."
@@ -117,7 +122,7 @@
       el.timeW.textContent = el.timeB.textContent = time(BL.chessSim.CLOCK_MS);
       el.clockW.classList.remove("active", "low"); el.clockB.classList.remove("active", "low");
       ask(false);
-      el.moves.replaceChildren(); el.live.hidden = true; el.pause.textContent = "Pause"; el.pause.classList.remove("on");
+      el.moves.replaceChildren(); el.live.hidden = true; el.undo.disabled = true; el.resultUndo.hidden = true; el.resume.hidden = true; el.pause.textContent = "Pause"; el.pause.classList.remove("on");
     };
     return { update, clocks, captured, moves, results, notice: setNotice, dispose,
       get asking() { return asking; }, cancel: () => ask(false) };
