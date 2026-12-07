@@ -82,10 +82,13 @@
         }
         return r;
       });
+      const legBack = new Map([[0, -2.45], [-1.6, -2.15], [-2.8, -1.9], [-3.4, -1.75], [-5.6, -1.5], [-6.1, -1.5]]);
+      const corner = Math.max(...B.leg.slice(0, 2).map(l => B.legX + l[1] - l[3] - Math.max((l[5] || 0) - l[2], legBack.get(l[0]) ?? -Infinity))) + 0.25;
       B.torso = B.torso.map(r => {
         if (r[0] > TOP) return r;
         r[1] = Math.max(B.thigh + 0.25, r[1] * (r[0] < MID ? 0.62 + 0.38 * arc(MID - r[0], 2.4) : 0.96 + 0.04 * arc(r[0] - MID, 3.8)));
         r[3] = Math.max(r[3], 0.55 * Math.min(r[1], r[2]));
+        if (r[0] < MID) r[3] = Math.max(0.6, Math.min(r[3], r[1] + r[2] - r[5] - corner + 2.5 * Math.max(0, r[0] - 0.1)));
         return r;
       });
       const base = BL.heroBody.BUILD.regular.torso;
@@ -100,7 +103,6 @@
         out[5] = (front + back) / 2;
         return out;
       };
-      const legBack = new Map([[0, -2.45], [-1.6, -2.15], [-2.8, -1.9], [-3.4, -1.75], [-5.6, -1.5], [-6.1, -1.5]]);
       B.leg = B.leg.map(r => capBack(r, legBack.get(r[0])));
       B.foot = B.foot.map(r => capBack(r, -1.5));
     }
