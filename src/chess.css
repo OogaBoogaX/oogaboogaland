@@ -54,6 +54,10 @@
   grid-template-columns: 1fr 1fr;
 }
 
+.chess-panel [data-chess="controls"] {
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .chess-clocks {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -164,6 +168,10 @@
 .chess-steps button {
   min-width: 0;
   padding: 4px 0;
+}
+
+.chess-steps .chess-resume {
+  grid-column: 1 / -1;
 }
 
 .chess-panel [data-chess-action="pause"].on {
