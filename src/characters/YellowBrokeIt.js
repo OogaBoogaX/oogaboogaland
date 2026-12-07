@@ -68,8 +68,9 @@
       const oldFront = y => at(rings, y, 2) + at(rings, y, 5);
       const profile = [[-0.4, oldFront(-0.4)], [0.4, 6.6], [1, 7.9], [1.5, 8.2], [2, 8], [2.5, 7.6],
         [3.2, 6.5], [4, 4.7], [5.15, 3.25], [5.4, 3.15], [5.72, 3.05], [7.05, 3.05], [7.85, 2.7], [8.45, 2.25]];
-      const front = y => y > B.shoulder ? oldFront(y) : (oldFront(y) + at(profile, y, 1)) / 2;
-      const heights = [...new Set([...rings.map(r => r[0]), ...profile.map(r => r[0])])].sort((a, b) => a - b);
+      const UNDER = [[-0.4, 3.5], [-0.15, 4.35], [0.15, 5.25], [0.5, 6.05], [0.9, 6.7], [1.3, 7.1], [1.7, 7.32], [2, (oldFront(2) + 8) / 2]];
+      const front = y => y > B.shoulder ? oldFront(y) : y <= 2 ? at(UNDER, y, 1) : (oldFront(y) + at(profile, y, 1)) / 2;
+      const heights = [...new Set([...rings.map(r => r[0]), ...profile.map(r => r[0]), ...UNDER.map(r => r[0])])].sort((a, b) => a - b);
       B.torso = heights.map(y => {
         const r = [y, ...[1, 2, 3, 4, 5].map(i => at(rings, y, i))];
         if (y <= B.shoulder) {
@@ -79,11 +80,18 @@
         }
         return r;
       });
+      const TAPER = [[-0.4, 0.72], [-0.15, 0.8], [0.15, 0.87], [0.5, 0.93], [0.9, 0.97], [1.5, 1], [2.6, 1], [4, 0.97], [5.15, 1]];
+      B.torso = B.torso.map(r => {
+        if (r[0] > 5.15) return r;
+        r[1] *= at(TAPER, r[0], 1);
+        r[3] = Math.max(r[3], 0.42 * Math.min(r[1], r[2]));
+        return r;
+      });
       const base = BL.heroBody.BUILD.regular.torso;
       B.depthAt = y => front(y) / (at(base, y, 2) + at(base, y, 5));
       B.chest = [B.chest[0], B.chest[1], front(B.chest[0]), front(B.chest[1])];
-      B.belt = [...B.belt.slice(0, 3), Math.max(front(B.belt[0]), front(B.belt[1]),
-        ...profile.filter(([y]) => y >= B.belt[0] && y <= B.belt[1]).map(([y]) => front(y))) + 0.2];
+      B.belt = [-0.35, 0.3, B.belt[2], Math.max(front(-0.35), front(0.3),
+        ...UNDER.filter(([y]) => y >= -0.35 && y <= 0.3).map(([y]) => front(y))) + 0.2];
       const capBack = (r, back) => {
         if (back === undefined || (r[5] || 0) - r[2] >= back) return r;
         const out = r.slice(), front = (r[5] || 0) + r[2];
