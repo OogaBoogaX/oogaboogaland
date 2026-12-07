@@ -131,7 +131,7 @@ The setup and the hand were reviewed adversarially: by us, and by an independent
 
 Every board and showdown card is recomputed from the agreed encrypted deck, checked conversions and shares. Escrow openings additionally check the gone marker, dealer commitments, table partial and threshold of distinct human holders' proved partials. Missing evidence leaves a card face down; a mismatch stops the page and its actions. A new street's shares require the preceding street to have opened locally. A state may arrive before the proof events, so the page waits for those events before drawing it.
 
-A `kind: "blind"` hand record uses the existing `/hands/<at>-<nonce>` route, retention and caps. It holds the signed deck/deal, public key proofs, bundles, shares, gone markers, partials, openings, outage state and final public state. It contains no login, account or device identity, private scalar, table escrow piece or unrevealed card. Shuffle transcripts are omitted: this record checks openings against the deck the seats signed, not shuffle fairness or real-world identities. `BL.pokerBlindSeat.verify(record)` replays each public opening, including escrow opens; the panel's Verify and Download use it.
+A `kind: "blind"` hand record uses the existing `/hands/<at>-<nonce>` route, retention and caps. It holds the signed deck/deal, public key proofs, bundles, shares, gone markers, partials, openings, outage state and final public state. It contains no login, account or device identity, private scalar, table escrow piece or unrevealed card. Shuffle transcripts are omitted: this record checks openings against the deck the seats signed, not shuffle fairness or real-world identities. `BL.pokerBlindSeat.verify(record)` replays each public opening, including escrow opens; the panel's Verify and Download use it. To check a downloaded record offline, run `npm run poker:verify -- hand.json`. The command reports the verified opening count and lists the table’s gone markers as zero-based seat numbers in `reportedGoneSeats`.
 
 **A table can choose an outage.** It controls message delivery and can stall past `HAND_MAX_MS` when a favoured player is losing. Outage and stale-restart records preserve the public state and gone markers so a pattern can be examined, but cannot prevent it or prove that a departure was real. A table can also omit or falsify unsigned actions or settlement; the record verifier makes no claim to authenticate those.
 
@@ -143,6 +143,6 @@ A `kind: "blind"` hand record uses the existing `/hands/<at>-<nonce>` route, ret
   - if the table restarts while setting up a hand, it starts the setup again
   - if the table restarts mid-hand, it keeps what it needs to carry on
 - **Not yet:**
-  - re-splitting pieces after each departure (#974); a run of departures can still reach the refund
+  - re-splitting pieces after each departure (#974); when too few holders remain, each remaining human contender recovers their contribution and they split the forfeited chips. The hand is refunded if no human contender remains
   - mucking at the showdown for players who are present
   - encrypted key recovery

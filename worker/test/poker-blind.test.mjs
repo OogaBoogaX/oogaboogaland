@@ -3,6 +3,11 @@
 // leaves, before the deal or during the hand, all in or not, never cancels it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { poker, BLIND_TABLES, FIRST_DEAL_MS } from "../src/games/poker.js";
 import { memoryBank } from "../src/games/poker-bank.js";
 import { KEY_MS, GONE_MS, SHARE_MS, RESTORE_GRACE_MS } from "../src/games/poker-blind.js";
@@ -163,8 +168,8 @@ test("a person who leaves mid-hand is stood in for by the escrow: the hand finis
   if (end.board.length === 5 && end.board.every(Number.isInteger)) assert.ok(seen.has("partials"), "the board opened through the escrow");
 });
 
-test("an all-in player who leaves is shown at the showdown through the escrow", { timeout: 180000 }, async () => {
-  const { g, pages, clock, pump, playOut, chips, misdeals } = setup();
+test("an all-in player who leaves is shown at the showdown through the escrow", { timeout: 180000 }, async t => {
+  const { g, pages, clock, pump, playOut, chips } = setup();
   const before = chips();
   clock.now += FIRST_DEAL_MS;
   await pump(() => dealt(g) && !g.debug.blind.waiting, 400);
@@ -184,8 +189,25 @@ test("an all-in player who leaves is shown at the showdown through the escrow", 
   assert.equal(end.phase, "showdown");
   assert.ok(!them.folded && them.cards.every(Number.isInteger), `their hand was shown: ${JSON.stringify(them.cards)}`);
   assert.equal(chips(), before);
-  assert.deepEqual(misdeals(), []);
-  void pump;
+  const records = g.keptWrites().map(([, value]) => value);
+  assert.deepEqual(records.filter(value => value && value.reason), []);
+  const record = records.find(value => value?.kind === "blind");
+  assert.ok(record, "the escrowed showdown is retained");
+  const dir = mkdtempSync(join(tmpdir(), "poker-verify-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "hand.json"), cli = fileURLToPath(new URL("../../server/poker/verify.mjs", import.meta.url));
+  const replay = () => {
+    writeFileSync(file, JSON.stringify(record));
+    return spawnSync(process.execPath, [cli, file], { encoding: "utf8" });
+  };
+  const result = replay();
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.deepEqual(report.reportedGoneSeats, [pages[1].seat]);
+  assert.ok(report.cardsOpenedPublicly >= 7, "five board cards and the departed player's showdown hand");
+  record.state.board[0] = (record.state.board[0] + 1) % 52;
+  const changed = replay();
+  assert.equal(changed.status, 1, "a changed board card fails offline verification");
 });
 
 test("a shuffle whose proof fails is named by another page, checked by the table, and its shuffler dropped: no misdeal", { timeout: 240000 }, async () => {
