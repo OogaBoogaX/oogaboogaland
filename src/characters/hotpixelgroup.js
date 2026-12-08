@@ -1,12 +1,88 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  const { makeVox, voxelGeometry, bevelBox, merge } = BL.models;
-  const { createNode, addChild } = BL.scene;
+  const { makeVox, voxelGeometry, bevelBox, merge, moved, turnedZ, geometry, pushVert, face } = BL.models;
   const { hexToRgb } = BL.math;
-  const GREEN = "#1bcd6e", DARK = "#080a0e", CHARCOAL = "#161b28";
-  const CLUB_PALETTE = ["#38291f", "#594231", "#947657"].map(hexToRgb);
+  const GREEN = "#1bcd6e", CHARCOAL = "#191919";
+  const CLUB_PALETTE = ["#262a29", "#555d58", "#a5b3ae"].map(hexToRgb);
 
+  const GRAPHITE = "#292c33", CREAM = "#e8debf";
+  const JADE = "#16854d", DEEP_JADE = "#124632";
+
+  // Sampled from the Hot Pixel Group website's logo-flame.svg.
+  const FLAME = [
+    ".................................",
+    "................#................",
+    "...............##................",
+    "...............##................",
+    "..............###................",
+    "..............####...............",
+    "..............#####..............",
+    ".........#....######.............",
+    ".........#.....#####.............",
+    "..........#.....####.............",
+    "..........#.....####.............",
+    "..........##.....##..............",
+    "..........##.....#...............",
+    "..........###...##.......##......",
+    "..........###...........##.......",
+    "..........####.........##........",
+    "..........####........###........",
+    "..........#####......###......#..",
+    ".........######.....####......#..",
+    "........#######....#####.....###.",
+    "........#######....#####....####.",
+    ".......########...######....####.",
+    "...#..#########..#######...####..",
+    "..##.##########..########..####..",
+    "..#############..########...##...",
+    ".##############..########....#...",
+    ".##############......#####...#...",
+    ".#############........#####......",
+    ".#############.........####......",
+    ".############...........####.....",
+    ".############............###.....",
+    ".###########............#.###....",
+    "###########.............#.###....",
+    "##########..............##.##....",
+    "#########...............######...",
+    "#########...............######...",
+    "########...............#######...",
+    "#######............#..########...",
+    "#######.............#.########...",
+    "#######.............##########...",
+    "######..............##########...",
+    ".#####..............##########...",
+    ".#####..............#########....",
+    "..#####.............#########....",
+    "..#####.............########.....",
+    "...#####........#..#########.....",
+    "....#####......############......",
+    "....######################.......",
+    "......###################........",
+    ".......#################.........",
+    ".........#############...........",
+    "...........########.............."
+  ];
+
+  // The central upper-back panel is flat, with the ink just above its surface.
+  const backTattoo = (u) => {
+    const ink = geometry(), color = hexToRgb("#16623c"), pixel = 0.067 * u;
+    const halfWidth = FLAME[0].length / 2;
+    for (let row = 0; row < FLAME.length; row++) {
+      const top = 7.28 * u - row * pixel;
+      for (const run of FLAME[row].matchAll(/#+/g)) {
+        const x = (halfWidth - run.index) * pixel, end = x - run[0].length * pixel;
+        const z = -2.014 * u;
+        face(ink, [pushVert(ink, end, top, z), pushVert(ink, x, top, z),
+          pushVert(ink, x, top - pixel, z), pushVert(ink, end, top - pixel, z)], color);
+      }
+    }
+    return ink;
+  };
+
+  // A white/cyan faceted fist: palm, four folded fingers and a crossing thumb.
+  // Opaque facets keep the diamond readable in both renderers without a new material.
   const diamondFist = (u) => {
     const pieces = [];
     const gem = (x, y, z, w, h, d, color) => {
@@ -14,12 +90,14 @@
         w: w * u, h: h * u, d: d * u, bevel: Math.min(w, h, d) * u * 0.28,
         color, emissive: 0.15, offset: { x: x * u, y: y * u, z: z * u }
       });
+      const [red, green, blue] = hexToRgb(color);
+      const cool = [Math.round(red * 0.58), Math.round(green * 0.83), Math.round(blue * 0.96)];
       const facets = [];
       for (const face of geo.faces) {
         if (face.i.length !== 4) { facets.push(face); continue; }
         const [a, b, c, d] = face.i;
         facets.push({ i: [a, b, c], color: face.color, emissive: face.emissive });
-        facets.push({ i: [a, c, d], color: hexToRgb("#b9edff"), emissive: 0.15 });
+        facets.push({ i: [a, c, d], color: cool, emissive: 0.12 });
       }
       geo.faces = facets;
       pieces.push(geo);
@@ -36,49 +114,6 @@
     return merge(...pieces);
   };
 
-  const LOGO = [
-    "000000000000000000000000",
-    "000000000000000000000000",
-    "000000000001000000000000",
-    "000000000001100000000000",
-    "000000000011100000000000",
-    "000000000001110000000000",
-    "000000000001111000000000",
-    "000000000000111000000000",
-    "000000001000110000000000",
-    "000000001000010000000000",
-    "000000001100000000000000",
-    "000000001100000000100000",
-    "000000001100000001100000",
-    "000000011110000011000000",
-    "000000011110000111000011",
-    "000000111110001111000011",
-    "000000111110001111000111",
-    "001001111110011111000111",
-    "011011111110011111000110",
-    "011111111110011111100100",
-    "011111111110000011100000",
-    "011111111110000001110000",
-    "011111111100000000110000",
-    "011111111000000000011000",
-    "111111111000000000001000",
-    "111111110000000000101100",
-    "111111100000000000111100",
-    "111111000000000000111100",
-    "111111000000000001111110",
-    "111110000000000001111110",
-    "111110000000000111111100",
-    "111110000000000111111100",
-    "011110000000000111111100",
-    "011110000000000111111100",
-    "001110000000000111111000",
-    "001111000000101111111000",
-    "000111110011111111110000",
-    "000011111111111111100000",
-    "000000111111111110000000",
-    "000000001111111000000000"
-  ];
-
   BL.characters.add({
     handle: "hotpixelgroup",
     joined: 1790600000,
@@ -86,13 +121,18 @@
     display: "hotpixelgroup",
     github: "hotpixelgroup",
     look: {
-      skin: "#c48253",
-      hair: DARK,
+      skin: "#a37453",
+      hair: "#543b31",
+      bald: true,
+      noBrow: true,
+      noPupils: true,
       fur: CHARCOAL,
       height: 1.08,
-      eyeColor: "#e8eaf0",
-      face: "beard",
-      portrait: { min: [-2, -2, -1], max: [8, 18, 8] }
+      eyeColor: "#ff801c",
+      eyeGlow: 1,
+      face: "nose",
+      hatY: 9,
+      portrait: { min: [-2, -2, -3], max: [8, 9, 8] }
     },
     voice: {
       poke: "Hot pixels, forged blocks.",
@@ -104,29 +144,71 @@
       ]
     },
     dress: {
+      model(k) {
+        const H = BL.heroBody, S = H.trunk(false), u = k.u;
+        const body = H.build(k, {
+          skin: k.traits.skin, torso: S.heights.slice(1).map(y => y > S.top ? k.traits.skin : CHARCOAL),
+          legs: GRAPHITE, belt: { color: GRAPHITE },
+          cuffs: { wrap: CHARCOAL, wrapDark: GRAPHITE, trim: DEEP_JADE },
+          boot: { color: CHARCOAL, sole: JADE }
+        });
+        const cloth = geometry(), front = H.FRONT, rear = [0, 0, -1];
+        // Cut each section at the trunk's own rings, including the raised chest.
+        const along = [S.belt, ...S.heights.filter(y => y > S.belt && y < S.top), S.top];
+        const strip = (y, sign) => {
+          const t = (y - S.belt) / (S.top - S.belt);
+          const centre = -2.55 + 5.02 * t;
+          return [-0.87, -0.54, 0.87].map(dx => {
+            const x = centre + dx;
+            return [x, y, S.face(x, y, sign) + sign * (0.12 + S.beltOut(y))];
+          });
+        };
+        for (const sign of [1, -1]) {
+          const rows = along.map(y => strip(y, sign));
+          for (let i = 1; i < rows.length; i++) for (let j = 0; j < 2; j++) {
+            const a = rows[i - 1], b = rows[i];
+            H.poly(cloth, [a[j], a[j + 1], b[j + 1], b[j]], j ? JADE : GREEN, sign > 0 ? front : rear);
+          }
+        }
+        const topFront = strip(S.top, 1), topBack = strip(S.top, -1);
+        for (let j = 0; j < 2; j++) H.poly(cloth, [topFront[j], topFront[j + 1], topBack[j + 1], topBack[j]],
+          j ? JADE : GREEN, [0, 1, 0]);
+        const hip = strip(S.belt, -1);
+        const tip = [-3.75, -1.55, -3.24], fold = [-3.10, -0.75, -3.40];
+        H.both(cloth, [hip[0], hip[1], fold, tip], GREEN, DEEP_JADE);
+        H.both(cloth, [hip[1], hip[2], [-2.16, 0.05, -3.16], fold], JADE, DEEP_JADE);
+        const buckleX = 1.55, buckleY = S.top - 1.16;
+        const buckleZ = S.face(buckleX, buckleY, 1) + 0.28;
+        const buckle = moved(turnedZ(bevelBox({ w: 1.66, h: 1.10, d: 0.24, color: GREEN }), -0.60),
+          buckleX, buckleY, buckleZ);
+        const slot = moved(turnedZ(bevelBox({ w: 1.15, h: 0.58, d: 0.12, color: DEEP_JADE }), -0.60),
+          buckleX, buckleY, buckleZ + 0.13);
+        // A cut-out in the vest shows the ink on the upper back.
+        const backRows = S.heights.filter(y => y >= 4 && y <= S.top);
+        for (let i = 1; i < backRows.length; i++) {
+          const points = [];
+          for (const [x, y] of [[-1.45, backRows[i - 1]],[1.45, backRows[i - 1]],[1.45, backRows[i]],[-1.45, backRows[i]]])
+            points.push([x, y, S.face(x, y, -1) - 0.018]);
+          H.poly(cloth, points, k.traits.skin, rear);
+        }
+        const ink = backTattoo(u);
+        for (let i = 0; i < ink.verts.length; i += 3) {
+          ink.verts[i + 2] = (S.face(ink.verts[i] / u, ink.verts[i + 1] / u, -1) - 0.030) * u;
+        }
+        body.torso = merge(body.torso, H.scaled(merge(cloth, buckle, slot), u), ink);
+        const strap = geometry();
+        H.loft(strap, [[-1.15, 1.81, 2.09, 0.55, 0, 0.05],[-1.70, 1.81, 2.09, 0.55, 0, 0.05]], CREAM);
+        body.leg = merge(body.leg, H.scaled(strap, u));
+        return body;
+      },
       torso(k, v) {
-        const dark = k.color(DARK), charcoal = k.color(CHARCOAL);
-        const green = k.color(GREEN), shade = k.color("#13a356");
-        const bone = k.color("#e8e5d5"), leather = k.color("#38291f");
-        k.loin = [charcoal, dark];
-        v.fill(1, 7, 3, 7, 1, 4, k.skinJ);
-        v.fill(0, 8, 0, 2, 0, 5, (x, y, z) => (x + z) % 4 === 0 ? dark : charcoal);
-        v.fill(0, 8, 3, 3, 0, 5, leather);
-        for (let x = 6; x <= 9; x++) for (let z = 0; z <= 5; z++) {
-          const hem = 5 + (x + z) % 2;
-          v.fill(x, x, hem, 8, z, z, (a, y) => (a + y + z) % 5 === 0 ? shade : green);
-        }
-        const badge = makeVox();
-        badge.fill(0, 35, 0, 43, 0, 1, bone);
-        badge.fill(2, 33, 2, 41, 2, 2, green);
-        for (let row = 0; row < LOGO.length; row++) for (let x = 0; x < 24; x++) {
-          if (LOGO[row][x] === "1") badge.set(x + 6, 41 - row, 3, dark);
-        }
-        addChild(k.root, createNode({
-          position: { x: 0, y: 2.7 * k.u, z: 3.5 * k.u },
-          geometry: k.vg(badge, { x: -18 * k.u, y: -22 * k.u, z: 0 }),
-          scale: { x: 0.125, y: 0.125, z: 0.125 }
-        }));
+        const black = k.color(CHARCOAL), seam = k.color(GRAPHITE);
+        k.loin = [black, seam];
+        v.fill(0, 8, 0, 2, 0, 5, black);
+        v.fill(1, 7, 3, 7, 1, 4, black);
+        v.fill(0, 8, 2, 2, 0, 5, seam);
+        v.fill(2, 6, 4, 7, 1, 1, k.P.skin);
+        v.fill(3, 5, 7, 7, 4, 4, k.P.skin);
       },
       club(k) {
         const v = makeVox(), u = k.u;
@@ -138,62 +220,126 @@
         const handle = voxelGeometry(v, {
           unit: u, palette: CLUB_PALETTE, origin: { x: -u, y: -u, z: -u }
         });
-        const geo = merge(handle, diamondFist(u));
-        return { voxels: v, default: geo,
-          rest: { x: 0.2, z: -0.05 }, carry: { x: 0.35, z: 0 } };
-      },
-      hat(k, v) {
-        v.fill(-1, 7, 6, 7, -1, 6, k.color(CHARCOAL));
-      },
-      hatNodes(k) {
-        const dark = k.color(CHARCOAL);
-        const green = k.color(GREEN), light = k.color("#2ee085"), shade = k.color("#13a356");
-        const outline = [
-          "000000100", "000001100", "000011100", "000111000",
-          "001111000", "001111100", "011111110", "011111110",
-          "111111111", "111111111", "011111110", "001111100"
-        ];
-        const tongues = [[-6, 0, 0.7], [3, 4, 1], [12, 0, 0.7]];
-        for (const [x0, y0, size] of tongues) {
-          const v = makeVox();
-          for (let row = 0; row < outline.length; row++) for (let x = 0; x < 9; x++) {
-            if (outline[row][x] !== "1") continue;
-            const y = y0 + outline.length - 1 - row;
-            const inset = x > 0 && x < 8 && outline[row][x - 1] === "1"
-              && outline[row][x + 1] === "1" && row < outline.length - 1;
-            v.fill(x0 + x, x0 + x, y, y, 0, 3, inset ? shade : dark);
-            if (inset) {
-              v.set(x0 + x, y, 4, x < 4 ? light : green);
-              v.set(x0 + x, y, -1, green);
-            }
-          }
-          addChild(k.parts.head, createNode({
-            position: { x: (x0 + 4.5 - 7) * 0.5 * k.u, y: (8 + y0 * 0.5) * k.u, z: 0 },
-            geometry: k.vg(v, { x: -(x0 + 4.5) * k.u, y: -y0 * k.u, z: 0 }),
-            scale: { x: 0.5 * size, y: 0.5 * size, z: 0.5 * size }
-          }));
+        for (let i = 0; i < handle.verts.length; i += 3) {
+          handle.verts[i] = (handle.verts[i] + 0.5 * u) * 0.48;
+          handle.verts[i + 2] = (handle.verts[i + 2] + 0.5 * u) * 0.48;
         }
+        const geo = merge(handle, moved(diamondFist(0.78 * u), 0, 2.17 * u, 0));
+        // Swag keeps the crystal fist instead of replacing it with a gold club.
+        return { voxels: v, default: geo, gold: geo,
+          rest: { x: 0.58, z: 0.52 }, carry: { x: 0.55, z: 0.4 } };
+      },
+      crown(k, v) {
+        // Step the bald crown in from the temples on the roster's seven-cell skull.
+        for (const x of [0, 6]) for (const z of [0, 5]) v.del(x, 5, z);
+        v.fill(1, 5, 6, 6, 1, 4, k.P.skin);
+      },
+      eyes(k, v) {
+        const orange = k.color(k.traits.eyeColor), core = k.color("#ffd054");
+        k.headEmissive = { [orange]: 1, [core]: 1 };
+        k.lid = k.P.skinDk;
+        for (const [outer, inner] of [[1, 2], [5, 4]]) {
+          for (const x of [outer, inner]) {
+            v.set(x, 3, 5, x === inner ? core : orange);
+            k.eyeCells.push([x, 3]);
+            v.set(x, 4, 6, k.P.hair);
+          }
+        }
+        return true;
       },
       mark(k, v) {
-        const green = k.color(GREEN);
-        for (const x of [0, 1, 5, 6]) v.set(x, 1, 7, green);
+        const stubble = k.color("#785a45"), shadow = k.color("#684c3d");
+        for (const x of [0, 6]) {
+          v.fill(x, x, 0, 0, 2, 5, stubble);
+          v.set(x, 1, 4, stubble);
+        }
+        v.fill(1, 5, 0, 0, 6, 6, stubble);
+        v.set(2, 0, 6, shadow);
+        v.set(4, 0, 6, shadow);
+        v.fill(2, 4, 1, 1, 6, 6, k.color("#805842"));
+
+        if (k.traits.equipmentBare) return;
+        const cloth = k.color(CHARCOAL), fold = k.color("#101010"), edge = k.color("#343434");
+        // The kerchief crests over the nose and drops to a point below the chin.
+        v.fill(0, 6, 1, 2, 6, 6, cloth);
+        v.fill(1, 5, 0, 0, 6, 6, cloth);
+        v.fill(2, 4, -1, -1, 6, 6, edge);
+        v.set(3, -2, 6, cloth);
+        v.fill(2, 4, 1, 2, 7, 7, cloth);
+        v.set(3, 3, 6, edge);
+        v.set(3, 2, 7, edge);
+        v.set(3, 0, 7, fold);
+        for (const x of [0, 6]) {
+          v.set(x, 1, 6, edge);
+          v.set(x === 0 ? 1 : 5, 0, 6, edge);
+          // The tie passes under each ear and rises again at the nape.
+          v.fill(x, x, 1, 2, 4, 5, cloth);
+          v.fill(x, x, 1, 1, 2, 3, fold);
+          v.fill(x, x, 2, 2, 0, 1, cloth);
+        }
+        v.fill(0, 6, 2, 2, 0, 0, cloth);
+        v.fill(2, 3, 2, 3, -1, -1, fold);
+        v.fill(2, 3, 2, 2, -2, -2, edge);
+        // Two ends emerge from opposite sides of the knot, with one hanging lower.
+        v.fill(2, 4, 1, 1, -2, -2, cloth);
+        v.fill(4, 5, 0, 0, -2, -2, cloth);
+        v.set(5, -1, -2, edge);
+        v.fill(1, 2, 1, 1, -3, -3, cloth);
+        v.set(1, 0, -3, edge);
       },
       gear(k) {
-        if (BL.models.STYLE !== "R") return;
-        const H = BL.heroBody, band = BL.models.geometry();
-        H.loft(band, [[0.5, 1.7, 1.76, 0.52], [0.36, 1.78, 1.84, 0.55], [-0.36, 1.72, 1.78, 0.53], [-0.5, 1.6, 1.66, 0.5]], ["#d6d2c0", "#e8e5d5", "#d6d2c0"]);
-        const geometry = H.scaled(band, k.u);
-        for (const arm of [k.parts.armR, k.parts.armL]) { const worn = createNode({ geometry }); worn.forearm = 0.84; addChild(arm, worn); }
-      },
-      refine(k, part, v) {
-        if (part !== "arm") return;
-        const bone = k.color("#e8e5d5"), band = [];
-        const f = k.fine;
-        for (let y = 3 * f; y < 5 * f; y++) for (let x = -2 * f; x <= 5 * f; x++) for (let z = -2 * f; z <= 5 * f; z++) {
-          if (v.has(x, y, z)) continue;
-          if (v.has(x + 1, y, z) || v.has(x - 1, y, z) || v.has(x, y, z + 1) || v.has(x, y, z - 1)) band.push(x, y, z);
+        if (BL.models.STYLE === "R") return;
+        const { u, parts } = k;
+        const plate = (x, y, z, w, h, d, color, angle = 0) => {
+          const geo = bevelBox({ w: w * u, h: h * u, d: d * u, color });
+          if (angle) turnedZ(geo, angle);
+          return moved(geo, x * u, y * u, z * u);
+        };
+
+        // A single length of folded cloth crosses the chest, turns over the
+        // bare left shoulder and trails behind the opposite hip.
+        const sash = geometry();
+        const folds = [
+          [[-4.65, 0.4, 2.45], [-4.18, 1.6, 3.40], [-4.35, 3.4, 2.70]],
+          [[-2.20, 1.2, 3.26], [-2.50, 2.8, 3.58], [-3.74, 4.0, 3.16]],
+          [[0.35, 3.6, 2.30], [-0.15, 4.8, 2.66], [-1.62, 5.9, 2.26]],
+          [[4.38, 7.2, 2.18], [3.68, 7.9, 2.55], [2.00, 8.1, 2.18]],
+          [[4.94, 7.8, -1.55], [3.74, 8.40, -1.85], [2.03, 8.18, -1.85]],
+          [[4.90, 4.5, -2.63], [3.05, 5.20, -3.43], [1.69, 5.5, -2.60]],
+          [[1.85, 0.8, -3.63], [0.38, 1.9, -4.34], [-1.53, 2.3, -3.63]],
+          [[-2.0, -3.8, -4.22], [-3.20, -2.55, -5.04], [-4.75, -1.75, -4.32]]
+        ].map(row => row.map(([x, y, z]) => pushVert(sash, x * u, y * u, z * u)));
+        for (let i = 1; i < folds.length; i++) {
+          for (let j = 0; j < 2; j++) {
+            const quad = [folds[i - 1][j], folds[i][j], folds[i][j + 1], folds[i - 1][j + 1]];
+            face(sash, quad, hexToRgb(j ? JADE : GREEN));
+            face(sash, quad.slice().reverse(), hexToRgb(DEEP_JADE));
+          }
         }
-        for (let i = 0; i < band.length; i += 3) v.set(band[i], band[i + 1], band[i + 2], bone);
+        parts.torso.geometry = merge(parts.torso.geometry, sash, backTattoo(u),
+          plate(2.72, 6.91, 2.66, 1.70, 1.53, 0.36, GREEN, -0.43),
+          plate(2.72, 6.91, 2.87, 1.10, 0.88, 0.15, DEEP_JADE, -0.43)
+        );
+
+        // Dress the shared voxel limbs at their native shoulder and hip pivots.
+        const cuff = plate(0, -7.6, 0, 3.35, 1.18, 3.35, CHARCOAL);
+        const trouser = k.color(CHARCOAL), boot = k.color(GRAPHITE), sole = k.color(DEEP_JADE);
+        for (const side of [-1, 1]) {
+          const right = side < 0;
+          const arm = right ? parts.armR : parts.armL;
+          arm.geometry = merge(arm.geometry, cuff);
+          const v = makeVox();
+          v.fill(0, 3, 2, 4, 0, 3, trouser);
+          v.fill(0, 3, 1, 1, 0, 5, boot);
+          v.fill(0, 3, 0, 0, 0, 5, sole);
+          v.fill(0, 3, 1, 1, 4, 5, k.color(JADE));
+          v.fill(1, 2, 2, 2, 4, 4, k.color(GREEN));
+          const shoe = k.vg(v, { x: -2 * u, y: -5 * u, z: -2.5 * u });
+          if (right) parts.legR.geometry = merge(shoe,
+            plate(0, -1.0, -0.5, 4.16, 0.83, 4.16, CREAM),
+            plate(-1.16, -1.0, 1.65, 0.95, 0.86, 0.24, GRAPHITE));
+          else parts.legL.geometry = shoe;
+        }
       }
     }
   });
