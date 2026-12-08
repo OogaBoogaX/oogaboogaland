@@ -1,134 +1,80 @@
-
 (() => {
   "use strict";
 
   const BL = window.BL;
-  const { makeVox, voxelGeometry } = BL.models;
+  const { makeVox, geometry, pushVert, face } = BL.models;
   const { hexToRgb } = BL.math;
-
-  // ---------- COLOURS ----------
 
   const RED = "#e53935";
   const ORANGE = "#ff7900";
-  const BROWN = "#a66b32";
-  const DARK_BROWN = "#49301c";
-  const YELLOW = "#ffdc35";
-  const CREAM = "#fff0a0";
+  const WHITE = "#ffffff";
+  const BLACK = "#111111";
+  const DARK = "#8b1717";
+  const boulderGeometry = (h) => {
+    const geo = geometry();
+    const u = h / 16;
 
-  // ---------- BITCOIN BOULDER ----------
+    const rings = [
+      { y: 1, r: 1.7 },
+      { y: 2, r: 2.5 },
+      { y: 4, r: 3.1 },
+      { y: 6, r: 2.8 },
+      { y: 7, r: 1.9 }
+    ];
 
-  const boulderVoxels = () => {
-    const v = makeVox();
+    const segments = 8;
+    const colors = ["#777777", "#686868", "#929292", "#555555"];
+    const vertices = [];
 
-    // Rough stone shape.
-    v.fill(1, 4, 1, 4, 0, 2, 0);
-    v.fill(0, 5, 2, 4, 1, 3, 0);
-    v.fill(1, 4, 0, 5, 2, 4, 0);
+    for (let r = 0; r < rings.length; r++) {
+      const ring = [];
 
-    // Irregular edges.
-    v.del(0, 2, 1);
-    v.del(5, 3, 3);
-    v.del(1, 1, 0);
-    v.del(4, 4, 4);
+      for (let i = 0; i < segments; i++) {
+        const angle = (i / segments) * Math.PI * 2;
+        const wobble = 1 + 0.08 * Math.sin(i * 4 + r * 2);
 
-    // Stone highlights.
-    v.set(1, 4, 5, 1);
-    v.set(4, 2, 5, 2);
-    v.set(2, 1, 5, 1);
-
-    // Bitcoin symbol on the front face.
-    // The orange pixels make a simple B-like glyph.
-    v.set(2, 1, 5, 3);
-    v.set(2, 2, 5, 3);
-    v.set(2, 3, 5, 3);
-    v.set(2, 4, 5, 3);
-    v.set(3, 1, 5, 3);
-    v.set(4, 2, 5, 3);
-    v.set(3, 3, 5, 3);
-    v.set(4, 4, 5, 3);
-
-    return v;
-  };
-
-  const BOULDER_PALETTE = [
-    hexToRgb("#777d83"),
-    hexToRgb("#a6adb2"),
-    hexToRgb("#484e54"),
-    hexToRgb("#ffb52e")
-  ];
-
-  // ---------- CAVEMAN COLOURS ----------
-
-  let C = null;
-
-  const colours = (k) => {
-    if (C) return C;
-
-    return C = {
-      red: k.color(RED),
-      orange: k.color(ORANGE),
-      brown: k.color(BROWN),
-      darkBrown: k.color(DARK_BROWN),
-      yellow: k.color(YELLOW),
-      cream: k.color(CREAM),
-      black: k.color("#30251c")
-    };
-  };
-
-  // ---------- LEOPARD CAVEMAN OUTFIT ----------
-
-  const torsoVoxels = (C) => {
-    const v = makeVox();
-
-    // Red torso.
-    v.fill(0, 8, 0, 7, 0, 5, C.red);
-
-    // Brown loincloth.
-    v.fill(0, 8, 0, 2, 0, 5, C.brown);
-
-    // Leopard spots.
-    for (let x = 0; x <= 8; x++) {
-      for (let z = 0; z <= 5; z++) {
-        if ((x * 7 + z * 3) % 5 === 0) {
-          v.set(x, 1, z, C.darkBrown);
-        }
+        ring.push(pushVert(
+          geo,
+          Math.cos(angle) * rings[r].r * wobble * u,
+          rings[r].y * u,
+          Math.sin(angle) * rings[r].r * wobble * u
+        ));
       }
+
+      vertices.push(ring);
     }
 
-    // Rope belt.
-    v.fill(0, 8, 3, 3, 0, 5, C.cream);
-    v.set(4, 3, 5, C.orange);
+    const bottom = pushVert(geo, 0, 0.5 * u, 0);
+    const top = pushVert(geo, 0, 7.5 * u, 0);
 
-    return v;
+    for (let i = 0; i < segments; i++) {
+      const next = (i + 1) % segments;
+
+      face(geo, [bottom, vertices[0][i], vertices[0][next]], hexToRgb(colors[i % 4]));
+
+      for (let r = 0; r < rings.length - 1; r++) {
+        face(geo, [
+          vertices[r][i],
+          vertices[r + 1][i],
+          vertices[r + 1][next],
+          vertices[r][next]
+        ], hexToRgb(colors[(i + r) % 4]));
+      }
+
+      face(geo, [
+        vertices[rings.length - 1][i],
+        top,
+        vertices[rings.length - 1][next]
+      ], hexToRgb(colors[(i + 2) % 4]));
+    }
+
+    return geo;
   };
-
-  // ---------- FLUFFY YELLOW SLIPPERS ----------
-
-  const slipperLeg = (C) => {
-    const v = makeVox();
-
-    // Red lower leg.
-    v.fill(0, 3, 3, 7, 0, 3, C.red);
-
-    // Yellow fluffy slipper.
-    v.fill(0, 3, 0, 2, 0, 5, C.yellow);
-    v.fill(0, 3, 1, 1, 0, 5, C.cream);
-
-    // Fluffy edges.
-    v.set(0, 2, 1, C.cream);
-    v.set(3, 2, 1, C.cream);
-    v.set(0, 2, 3, C.cream);
-    v.set(3, 2, 3, C.cream);
-
-    return v;
-  };
-
-  // ---------- CHARACTER ----------
 
   BL.characters.add({
     handle: "Global-DSB",
     github: "Global-DSB",
-    display: "Global-DSB",
+    display: "Elmo",
 
     joined: 1796674200,
     lastCommit: 1796674200,
@@ -137,68 +83,65 @@
       skin: RED,
       bald: true,
       hairless: true,
-      cleanShaven: true,
+      cleanShaven: true, noBrow: true,
       face: "none",
       height: 1
     },
 
     voice: {
-      poke: "OOGA BOOGA! That's my Bitcoin rock!",
+      poke: "Elmo loves you!",
       idle: [
-        "Me Stone Age Elmo!",
-        "OOGA BOOGA!",
-        "Me love shiny Bitcoin!",
-        "Who take my boulder?",
-        "Rock is best weapon!"
+        "Hi! Elmo!",
+        "Elmo is happy!",
+        "La la la!",
+        "Elmo loves playing!"
       ]
     },
 
     dress: {
-      gear(k) {
-        const P = colours(k);
-        const u = k.u;
+        eyes(k, v) { return true; },
+        skull(k, v) {
+        const red = k.color(RED);
+        const orange = k.color(ORANGE);
+        const white = k.color(WHITE);
+        const black = k.color(BLACK);
+        const dark = k.color(DARK);
 
-        // Caveman torso and spotted loincloth.
-        const torso = torsoVoxels(P);
-        k.parts.torso.geometry = k.vg(
-          torso,
-          { x: -4.5 * u, y: 0, z: -3 * u }
-        );
+        // Big rounded red head.
+        v.fill(0, 6, 0, 6, 0, 5, red);
 
-        // Custom fluffy footwear.
-        const leg = k.vg(
-          slipperLeg(P),
-          { x: -2 * u, y: -5 * u, z: -2.5 * u }
-        );
-
-        k.parts.legR.geometry = leg;
-        k.parts.legL.geometry = leg;
-      },
-
-      skull(k, v) {
-        const P = colours(k);
-
-        // Rounded red head.
-        v.fill(0, 6, 0, 6, 0, 5, P.red);
-
-        // Shape the corners.
+        // Round off the corners.
         for (const x of [0, 6]) {
-          v.del(x, 6, 0);
-          v.del(x, 6, 5);
           v.del(x, 0, 0);
+          v.del(x, 6, 0);
           v.del(x, 0, 5);
+          v.del(x, 6, 5);
         }
 
-        // Orange nose sticking out from the face.
-        v.fill(2, 4, 2, 3, 6, 7, P.orange);
+        // New custom Elmo face.
+
+// White square eyes.
+v.fill(1, 2, 4, 5, 5, 5, white);
+v.fill(4, 5, 4, 5, 5, 5, white);
+
+// Black pupils centred inside the eyes.
+v.set(2, 4, 6, black);
+v.set(4, 4, 6, black);
+
+// Large square orange nose in the centre.
+v.fill(2, 4, 2, 3, 6, 7, orange);
+
+// Angry mouth underneath the nose.
+v.set(1, 1, 6, dark);
+v.fill(2, 4, 0, 0, 6, 6, dark);
+v.set(5, 1, 6, dark);
 
         return true;
       },
 
       club(k) {
         return {
-          voxels: boulderVoxels(),
-          palette: BOULDER_PALETTE,
+          default: boulderGeometry(k.h),
           rest: { x: 0, y: Math.PI / 2, z: 0.24 },
           carry: { x: 0, y: Math.PI / 2, z: 0.95 }
         };
