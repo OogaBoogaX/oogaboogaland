@@ -1,4 +1,4 @@
-// The Gambit Cave's 32 figures and the theatre that plays each move out on the board. Monkeys are pawns, gorillas
+// Ooga's Gambit's 32 figures and the theatre that plays each move out on the board. Monkeys are pawns, gorillas
 // rooks, maned jaguars knights, mitred cavemen bishops, a crowned cave-woman the queen and a crowned caveman with his
 // club the king, in bone for white and charcoal for black. A move record from chess-sim.js is copied into a
 // queue of at most QUEUE slots and played in order: the mover walks (a knight straight for its square, leaping any piece in its way), strikes its victim, which
@@ -391,11 +391,17 @@
     return parts;
   };
 
-  const create = ({ root, fx, groundAt, input = null, sound = null }) => {
+  // `grabbable(f)` says whether the visitor may pick a figure up by hand (its target's `grab`, read at a press); then
+  // `lift`, `hold` and `lower` carry it, HOLD_UP over the board.
+  // Let go, it eases down from there over HOLD_EASE s (`drop`), wherever it walks.
+  const HOLD_UP = 0.8, HOLD_EASE = 0.3;
+  const create = ({ root, fx, groundAt, input = null, sound = null, grabbable = null }) => {
     const say = (name, f) => { if (sound) sound(name, VOICE[f.kind], f.x, f.z); };
     const group = S.createNode();
     S.addChild(root, group);
     const figures = [], at = new Int16Array(64).fill(-1);
+    // The figure the visitor carries by hand, or null.
+    let held = null;
     // The queue: each slot a copied record, the figures it moves resolved when it was enqueued.
     const slots = Array.from({ length: QUEUE }, () => ({ mover: -1, from: 0, to: 0, victim: -1, victimSq: -1, rook: -1, rookFrom: -1, rookTo: -1, promo: -1 }));
     let head = 0, count = 0, stage = 0, stageT = 0, stageDur = 0, struck = false, overhead = false, strikeOffset = 0;
@@ -406,7 +412,7 @@
       const outer = S.createNode({ visible: false });
       const f = { type, side, kind: "", root: outer, body: null, parts: null, agent: null, man: null, radius: RADIUS[type], height: HEIGHT[type],
         x: 0, z: 0, y: 0, heading: 0, yaw: 0, sit: 1, rest: side === "w" ? Math.PI : 0, square: -1, shown: false, seed: figures.length * 1.37,
-        mode: IDLE, sx: 0, sz: 0, ex: 0, ez: 0, bx: 0, bz: 0, bk: 0.5, t: 0, dur: 1, hop: 0, air: -1, speed: 0, phase: 0, act: 0, actT: 0, targetHeight: 0, stagger: 0, beatAt: 6 + (figures.length * 2.3) % 9 };
+        mode: IDLE, sx: 0, sz: 0, ex: 0, ez: 0, bx: 0, bz: 0, bk: 0.5, t: 0, dur: 1, hop: 0, air: -1, speed: 0, phase: 0, act: 0, actT: 0, targetHeight: 0, stagger: 0, drop: 0, beatAt: 6 + (figures.length * 2.3) % 9 };
       const scale = SIZE[type];
       if (type === PAWN || type === KNIGHT) {
         const kind = type === PAWN ? "monkey" : "jaguar", rig = beast(kind, side), inner = S.createNode({ rotation: { x: 0, y: -Math.PI / 2, z: 0 }, scale: { x: scale, y: scale, z: scale } }), parts = {};
@@ -433,7 +439,7 @@
         f.armR = { x: man.parts.armR.rotation.x, z: man.parts.armR.rotation.z };
       }
       S.addChild(group, outer);
-      if (input) input.add(pickNode(f), { kind: "chess-piece", piece: f, pickRay: (ray) => pickRay(f, ray) });
+      if (input) input.add(pickNode(f), { kind: "chess-piece", piece: f, get grab() { return !!grabbable && grabbable(f); }, pickRay: (ray) => pickRay(f, ray) });
       let nodes = 0;
       const countParts = (node) => {
         nodes++;
@@ -471,6 +477,8 @@
     };
     const show = (f, on) => { f.shown = on; f.root.visible = on; };
     const place = (f, square) => {
+      if (held === f) held = null;
+      f.drop = 0;
       CM.squareCenter(square, centre);
       f.x = centre.x; f.z = centre.z; f.heading = f.yaw = f.rest; f.sit = 1; f.mode = IDLE; f.speed = 0; f.hop = 0; f.air = -1; f.act = 0; f.stagger = 0;
       if (f.body && f.kind !== "agent") f.body.position.y = f.kind === "man" ? f.hipY : 0;
@@ -484,7 +492,7 @@
     for (const side of ["w", "b"]) for (const type of [ROOK, KNIGHT, BISHOP, QUEEN, KING, BISHOP, KNIGHT, ROOK, PAWN, PAWN, PAWN, PAWN, PAWN, PAWN, PAWN, PAWN]) build(type, side);
 
     const setup = (state) => {
-      count = 0; stage = 0; at.fill(-1);
+      count = 0; stage = 0; at.fill(-1); held = null;
       for (const f of figures) { f.square = -1; show(f, false); }
       const board = state.board;
       for (let s = 0; s < 64; s++) {
@@ -524,13 +532,15 @@
       let ex = centre.x, ez = centre.z;
       const dx = ex - f.x, dz = ez - f.z, d = Math.hypot(dx, dz) || 1;
       if (stop) { stop = Math.min(d, stop); ex -= dx / d * stop; ez -= dz / d * stop; }
+      // A figure carried there by hand walks on from where it was let go.
+      if (held === f) { held = null; f.drop = HOLD_UP; }
       f.sx = f.x; f.sz = f.z; f.ex = ex; f.ez = ez; f.hop = 0; f.bx = f.bz = 0; f.bk = 0.5;
       // Rise before crossing the occupied squares, then descend over the landing spot.
       if (leap) {
         const vx = ex - f.x, vz = ez - f.z, len2 = vx * vx + vz * vz || 1;
         for (let i = 0; i < figures.length; i++) {
           const o = figures[i];
-          if (o === f || o === skip || !o.shown) continue;
+          if (o === f || o === skip || !o.shown || o === held) continue;
           const t = ((o.x - f.x) * vx + (o.z - f.z) * vz) / len2;
           if (t <= 0 || t >= 1) continue;
           const px = f.x + vx * t - o.x, pz = f.z + vz * t - o.z;
@@ -785,9 +795,10 @@
           f.y = groundAt(x, z) + (f.air >= 0 ? smooth(Math.min(1, u / 0.24, (1 - u) / 0.24)) * f.hop : 0);
           if (u >= 1) { f.mode = IDLE; f.speed = 0; if (!overhead) f.heading = f.rest; f.y = groundAt(x, z); f.hop = 0; f.air = -1; }
         } else {
-          f.y = groundAt(f.x, f.z);
+          f.y = groundAt(f.x, f.z) + (held === f ? HOLD_UP : 0);
           if (f.mode === ACT && (f.actT += dt) >= f.act) { f.mode = IDLE; f.act = 0; }
         }
+        if (f.drop > 0) { f.drop = Math.max(0, f.drop - dt * HOLD_UP / HOLD_EASE); f.y += f.drop; }
         turn = f.heading - f.yaw;
         turn -= TAU * Math.round(turn / TAU);
         f.yaw += turn * ease(TURN, dt);
@@ -814,7 +825,7 @@
       const vx = bx - ax, vz = bz - az, dd = vx * vx + vz * vz;
       for (let i = 0; i < figures.length; i++) {
         const f = figures[i];
-        if (!f.shown) continue;
+        if (!f.shown || f === held) continue;
         const R = f.radius + r, d0 = (ax - f.x) ** 2 + (az - f.z) ** 2, d1 = (bx - f.x) ** 2 + (bz - f.z) ** 2;
         if (d1 > d0) continue;
         const k = dd ? clamp(((f.x - ax) * vx + (f.z - az) * vz) / dd, 0, 1) : 0;
@@ -823,6 +834,28 @@
       return false;
     };
     const pieceAt = (square) => at[square] >= 0 ? figures[at[square]] : null;
+    // The visitor's hand on a figure: `lift` takes the one standing on `square` (none walking), `hold` carries it over
+    // the world point (x, z), kept over the board, and `lower` stands it back on its square.
+    const lift = (square) => {
+      const f = pieceAt(square);
+      if (!f || !f.shown || f.mode === WALK) return false;
+      held = f;
+      return true;
+    };
+    const hold = (x, z) => {
+      if (!held) return;
+      const edge = 4 * CM.SQUARE;
+      held.x = clamp(x, -edge, edge); held.z = clamp(z, -edge, edge);
+    };
+    const lower = () => {
+      if (!held) return;
+      const f = held;
+      held = null;
+      f.drop = HOLD_UP;
+      if (f.square < 0) return;
+      CM.squareCenter(f.square, centre);
+      f.x = centre.x; f.z = centre.z;
+    };
     const busy = () => count > 0;
     const liveGeometry = (set) => {
       for (const f of figures) {
@@ -843,7 +876,7 @@
       S.removeChild(root, group);
       figures.length = 0;
     };
-    return { setup, enqueue, update, pieceAt, blockAt, busy, liveGeometry, stats, dispose, figures, QUEUE };
+    return { setup, enqueue, update, pieceAt, blockAt, busy, lift, hold, lower, get holding() { return !!held; }, liveGeometry, stats, dispose, figures, QUEUE };
   };
 
   BL.chessPieces = { create, QUEUE };

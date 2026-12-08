@@ -4,6 +4,9 @@
 // back where it started (the clocks and anything reading the game see the real position), and the next step plays
 // the path back on. How the search is sliced never changes what it finds. Moves within EPS of the best are equals,
 // one picked by mulberry32(seed); a mate is never traded for a slower one. Nothing allocates after `create`.
+// `slack` (centipawns) makes a weaker player: every root move within it of the best keeps an exact score, and the one
+// played is the best after each is given a random handicap of up to `slack` (seeded as ever), so it misses the best
+// move more often the more it gives away, and never anything worse than `slack` behind it, nor a mate.
 (() => {
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window;
@@ -55,8 +58,10 @@
   const clock = () => performance.now();
   const DESCEND = 0, PICK = 1, ASCEND = 2;
 
-  const create = ({ game, seed, maxDepth = 3 }) => {
+  const create = ({ game, seed, maxDepth = 3, slack = 0 }) => {
     if (!(maxDepth >= 1)) throw new Error("chess cpu: maxDepth must be at least 1");
+    if (!(slack >= 0)) throw new Error("chess cpu: slack must not be negative");
+    const band = Math.max(EPS, slack);
     const M = S.MAX_MOVES, plies = maxDepth + QDEPTH + 1;
     const moves = new Int32Array(plies * M), order = new Int32Array(plies * M), lists = [], ranks = [];
     for (let p = 0; p < plies; p++) { lists.push(moves.subarray(p * M, p * M + M)); ranks.push(order.subarray(p * M, p * M + M)); }
@@ -128,15 +133,22 @@
       next[p] = i0 + 1;
       return m;
     };
-    const margin = (score) => score >= MATE_BOUND ? 0 : EPS;
+    const margin = (score) => score >= MATE_BOUND ? 0 : band;
     const finish = () => {
       const n = count[0], list = lists[0];
       let top = -INF, k = 0;
       for (let i = 0; i < n; i++) if (rootScore[i] > top) top = rootScore[i];
       const floor = top - margin(top);
       for (let i = 0; i < n; i++) if (rootScore[i] >= floor) k++;
-      let r = Math.floor(rng() * k), m = 0;
-      for (let i = 0; i < n; i++) if (rootScore[i] >= floor && r-- === 0) { m = list[i]; break; }
+      let m = 0;
+      if (band > EPS && top < MATE_BOUND) {
+        // A weaker player: the best after a random handicap each.
+        let pickScore = -INF;
+        for (let i = 0; i < n; i++) if (rootScore[i] >= floor) { const v = rootScore[i] - rng() * band; if (v > pickScore) { pickScore = v; m = list[i]; } }
+      } else {
+        let r = Math.floor(rng() * k);
+        for (let i = 0; i < n; i++) if (rootScore[i] >= floor && r-- === 0) { m = list[i]; break; }
+      }
       const promo = S.movePromo(m);
       choice = { from: S.moveFrom(m), to: S.moveTo(m), promo: promo ? PROMO[promo] : undefined };
       done = true;

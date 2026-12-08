@@ -1040,7 +1040,7 @@
   };
   const RIGS = {};
   const beastRig = (kind) => RIGS[kind] || (RIGS[kind] = RIG_BUILDERS[kind](loft));
-  // The same rig built through another loft of `loft`'s signature (the Gambit Cave's smooth one), uncached.
+  // The same rig built through another loft of `loft`'s signature (Ooga's Gambit's smooth one), uncached.
   const beastRigWith = (kind, lofter) => RIG_BUILDERS[kind](lofter);
 
   // A flower patch: a rosette of leaves on the ground and seven stems, each topped with a five-petal flower.

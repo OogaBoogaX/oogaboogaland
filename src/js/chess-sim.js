@@ -9,8 +9,13 @@
 // `movesFrom`, `allMoves` write legal moves into a caller's Int32Array of MAX_MOVES and return the count;
 // `make`/`unmake` play one on the board without the clocks, for search. Neither allocates. `move(now, from, to,
 // promo)` is the game's own move: it checks the move is legal, charges the clock, plays it and declares a result (mate, stalemate, the fifty-move rule, threefold repetition, insufficient
-// material); `advance(now)` charges the side to move and lets a flag fall. A snapshot (`save`, module `load`) is the
+// material); `advance(now)` charges the side to move and lets a flag fall. The time control is the game's own: each side
+// starts with `limit` ms and gains `inc` ms on every move it makes (Fischer's increment), CLOCK_MS and none unless the
+// game was made with another (`create(now, fen, { limit, inc })`, CONTROL_LIMITS its bounds). A snapshot (`save`, module `load`) is the
 // start position and the moves since, so a loaded game repeats positions exactly as the original did.
+// As on chess.com, no clock runs until each side has made its first move: each has FIRST_MS for it instead (from the
+// game's start, then from the first move), and a side that lets that pass aborts the game (`abort`, no winner);
+// `state().first` is the ms that side has left, -1 once the clocks run.
 // `state()` fills and returns one live object (its `board` is the game's own), so a reader copies what it keeps.
 (() => {
   "use strict";
@@ -20,7 +25,14 @@
   const PAWN = 1, KNIGHT = 2, BISHOP = 3, ROOK = 4, QUEEN = 5, KING = 6;
   const FLAG = { CAPTURE: 1, EP: 2, CASTLE: 4, DOUBLE: 8, PROMO: 16 };
   const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-  const CLOCK_MS = 600000;
+  const CLOCK_MS = 600000, FIRST_MS = 30000;
+  // The longest start a time control may give each side and the most it may add a move, which a snapshot is held to.
+  const CONTROL_LIMITS = Object.freeze({ limit: 3 * 3600000, inc: 60000 });
+  const control = (c) => {
+    const limit = c && c.limit !== undefined ? c.limit : CLOCK_MS, inc = c && c.inc !== undefined ? c.inc : 0;
+    if (!Number.isFinite(limit) || limit <= 0 || limit > CONTROL_LIMITS.limit || !Number.isFinite(inc) || inc < 0 || inc > CONTROL_LIMITS.inc) throw new Error("chess: bad time control");
+    return { limit, inc };
+  };
   // More than any position's pseudo-legal moves, which are written into the caller's list before the illegal ones go.
   const MAX_MOVES = 320;
   // Plies a game can hold: the fifty-move rule ends any game well inside it, with room for a search on top.
@@ -73,20 +85,22 @@
   const Z_SIDE = 12 * 64, Z_CASTLE = Z_SIDE + 1, Z_EP = Z_CASTLE + 16;
   const pieceKey = (p, s) => ((p > 0 ? p - 1 : 5 - p) << 6) + s;
 
-  const KINDS = ["mate", "stalemate", "flag", "resign", "fifty", "threefold", "material"];
+  const KINDS = ["mate", "stalemate", "flag", "resign", "fifty", "threefold", "material", "abort"];
 
   // The game and, for `load` alone, the way to fill it from a snapshot.
-  const build = (now, fen) => {
+  const build = (now, fen, timing) => {
+    const { limit, inc } = control(timing);
     const board = new Int8Array(64);
     let side = 1, castling = 0, ep = -1, halfmove = 0, fullmove = 1, ply = 0, moveCount = 0, hi = 0, lo = 0;
     const kings = new Int8Array(2); // white's square, black's
     // The undo stack, one entry a ply: the move, what it took, and the state it changed.
     const uMove = new Int32Array(MAX_PLY), uCaptured = new Int8Array(MAX_PLY), uCastling = new Uint8Array(MAX_PLY), uEp = new Int8Array(MAX_PLY);
     const uHalf = new Int32Array(MAX_PLY), uHi = new Int32Array(MAX_PLY), uLo = new Int32Array(MAX_PLY);
-    const clocks = { w: CLOCK_MS, b: CLOCK_MS };
-    let last = now, result = null;
+    const clocks = { w: limit, b: limit };
+    // `since` is when the side to move's turn began, for its first move's window.
+    let last = now, since = now, result = null;
     const scratch = new Int32Array(MAX_MOVES);
-    const view = { board, turn: "w", castling: 0, ep: -1, halfmove: 0, fullmove: 1, clocks, result: null, hash: 0, moveCount: 0 };
+    const view = { board, turn: "w", castling: 0, ep: -1, halfmove: 0, fullmove: 1, clocks, limit, inc, result: null, hash: 0, moveCount: 0, first: -1 };
 
     const toggle = (i) => { hi ^= ZH[i]; lo ^= ZL[i]; };
     const rehash = () => {
@@ -314,6 +328,8 @@
 
     const charge = (t) => {
       if (result || !(t > last)) return;
+      // Before each side's first move no clock runs; the first move's window may run out instead.
+      if (moveCount < 2) { last = t; if (t - since >= FIRST_MS) end("abort", null); return; }
       const key = side > 0 ? "w" : "b";
       clocks[key] -= t - last;
       last = t;
@@ -342,6 +358,8 @@
       const victim = flags & FLAG.EP ? to - side * 8 : board[to] ? to : -1;
       make(m);
       moveCount++;
+      since = t;
+      clocks[piece > 0 ? "w" : "b"] += inc;
       const record = { from, to, piece, captured: uCaptured[ply - 1], flags, promo: (m >> 17) & 7, victim,
         rookFrom: castle ? (kingSide ? from + 3 : from - 4) : -1, rookTo: castle ? (kingSide ? from + 1 : from - 1) : -1 };
       judge();
@@ -360,6 +378,7 @@
     const refresh = () => {
       view.turn = side > 0 ? "w" : "b"; view.castling = castling; view.ep = ep; view.halfmove = halfmove; view.fullmove = fullmove;
       view.result = result; view.moveCount = moveCount;
+      view.first = !result && moveCount < 2 ? Math.max(0, FIRST_MS - (last - since)) : -1;
       // 53 bits of the 64, a whole number JavaScript holds exactly.
       view.hash = (hi & 0x1fffff) * 4294967296 + (lo >>> 0);
       return view;
@@ -367,7 +386,7 @@
     const state = refresh;
     const save = () => {
       if (ply !== moveCount) throw new Error("chess: save during a search");
-      return { v: 1, start: fen, moves: Array.from(uMove.subarray(0, ply)), clocks: { w: clocks.w, b: clocks.b }, at: last, result: result ? { kind: result.kind, winner: result.winner } : null };
+      return { v: 1, start: fen, moves: Array.from(uMove.subarray(0, ply)), clocks: { w: clocks.w, b: clocks.b }, limit, inc, at: last, result: result ? { kind: result.kind, winner: result.winner } : null };
     };
     // Load's replay: each move must be legal where it stands.
     const replay = (m) => {
@@ -379,10 +398,10 @@
       for (const m of snap.moves) replay(m);
       for (const k of ["w", "b"]) {
         const v = snap.clocks && snap.clocks[k];
-        if (!Number.isFinite(v) || v < 0 || v > CLOCK_MS) throw new Error("chess: bad snapshot clock");
+        if (!Number.isFinite(v) || v < 0 || v > limit + inc * MAX_PLY) throw new Error("chess: bad snapshot clock");
         clocks[k] = v;
       }
-      last = t;
+      last = since = t;
       const r = snap.result;
       if (r && (!KINDS.includes(r.kind) || (r.winner !== null && r.winner !== "w" && r.winner !== "b"))) throw new Error("chess: bad snapshot result");
       result = r ? { kind: r.kind, winner: r.winner } : null;
@@ -393,15 +412,16 @@
     return { game: { state, movesFrom, allMoves, move, advance, resign, inCheck, make, unmake, save }, restore };
   };
   // `fen` is a starting position other than the usual one (a puzzle, a test).
-  const create = (now, fen = START) => build(now, fen).game;
+  const create = (now, fen = START, timing = null) => build(now, fen, timing).game;
 
   // A game from a snapshot; `now` rebases its clock onto the loader's own (the snapshot's `at` when left out).
   const load = (snap, now) => {
     if (!snap || snap.v !== 1 || typeof snap.start !== "string" || !Array.isArray(snap.moves) || !Number.isFinite(snap.at)) throw new Error("chess: bad snapshot");
-    const t = now === undefined ? snap.at : now, built = build(t, snap.start);
+    // A snapshot from before time controls carries neither, and was CLOCK_MS a side with no increment.
+    const t = now === undefined ? snap.at : now, built = build(t, snap.start, { limit: snap.limit, inc: snap.inc });
     built.restore(snap, t);
     return built.game;
   };
 
-  BL.chessSim = { create, load, sq, algebraic, parse, moveFrom, moveTo, moveFlags, movePromo, FLAG, PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING, MAX_MOVES, CLOCK_MS, START };
+  BL.chessSim = { create, load, sq, algebraic, parse, moveFrom, moveTo, moveFlags, movePromo, FLAG, PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING, MAX_MOVES, CLOCK_MS, FIRST_MS, CONTROL_LIMITS, START };
 })();

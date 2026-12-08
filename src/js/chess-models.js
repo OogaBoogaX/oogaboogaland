@@ -1,4 +1,4 @@
-// The Gambit Cave: a torch-lit cavern off ₿IFRÖST's chamber with a life-size board sunk in a pit in its middle, and the
+// Ooga's Gambit: a torch-lit cavern off ₿IFRÖST's chamber with a life-size board sunk in a pit in its middle, and the
 // shared materials its pieces are dressed in. The board's squares are SQUARE metres, a1 = 0 at white's left (-x, +z):
 // white plays from the entry end (+z, where the return mirror stands), black from the far wall. A station at each
 // baseline starts a game. The cave's own floor is a balcony railed round the pit; a wide stair comes down from the
@@ -556,7 +556,7 @@
     }
     const sign = BL.poolModels.carve("PLAY CHESS", { cell: 0.11, color: "#ffd38a", emissive: 0.6 });
     sign.geometry.castShadow = false;
-    const title = BL.poolModels.carve("THE GAMBIT CAVE", { cell: 0.24, color: "#e6a04a", emissive: 0.3 });
+    const title = BL.poolModels.carve("OOGA'S GAMBIT", { cell: 0.24, color: "#e6a04a", emissive: 0.3 });
     // A border lit round a square: a move's landing in gold, a capture's in red, the piece picked up in white.
     const ring = (color) => {
       const w = 0.24, o = SQUARE - 0.1, a = o / 2 - w / 2, g = M.merge(
