@@ -1,3 +1,4 @@
+
 (() => {
   "use strict";
 
@@ -10,6 +11,7 @@
   const WHITE = "#ffffff";
   const BLACK = "#111111";
   const DARK = "#8b1717";
+
   const boulderGeometry = (h) => {
     const geo = geometry();
     const u = h / 16;
@@ -74,7 +76,7 @@
   BL.characters.add({
     handle: "Global-DSB",
     github: "Global-DSB",
-    display: "Elmo",
+    display: "Stone Age Elmo",
 
     joined: 1796674200,
     lastCommit: 1796674200,
@@ -83,24 +85,33 @@
       skin: RED,
       bald: true,
       hairless: true,
-      cleanShaven: true, noBrow: true,
+      cleanShaven: true,
+      noBrow: true,
       face: "none",
       height: 1
     },
 
     voice: {
-      poke: "Elmo loves you!",
+      poke: "OOGA BOOGA! That's my ROCCO!",
       idle: [
-        "Hi! Elmo!",
-        "Elmo is happy!",
-        "La la la!",
-        "Elmo loves playing!"
+        "Me Stone Age Global!",
+        "OOGA BOOGA!",
+        "Me love shiny Bitcoin!",
+        "Who take my boulder?",
+        "Rock is best weapon!",
+        "Rocco's not an NFT",
+        "DSB4LIFE",
+        "LVBV",
+        "BRITISH HODL is GHAY!"
       ]
     },
 
     dress: {
-        eyes(k, v) { return true; },
-        skull(k, v) {
+      eyes(k, v) {
+        return true;
+      },
+
+      skull(k, v) {
         const red = k.color(RED);
         const orange = k.color(ORANGE);
         const white = k.color(WHITE);
@@ -118,23 +129,21 @@
           v.del(x, 6, 5);
         }
 
-        // New custom Elmo face.
+        // White square eyes.
+        v.fill(1, 2, 4, 5, 5, 5, white);
+        v.fill(4, 5, 4, 5, 5, 5, white);
 
-// White square eyes.
-v.fill(1, 2, 4, 5, 5, 5, white);
-v.fill(4, 5, 4, 5, 5, 5, white);
+        // Black pupils centred inside the eyes.
+        v.set(2, 4, 6, black);
+        v.set(4, 4, 6, black);
 
-// Black pupils centred inside the eyes.
-v.set(2, 4, 6, black);
-v.set(4, 4, 6, black);
+        // Large square orange nose in the centre.
+        v.fill(2, 4, 2, 3, 6, 7, orange);
 
-// Large square orange nose in the centre.
-v.fill(2, 4, 2, 3, 6, 7, orange);
-
-// Angry mouth underneath the nose.
-v.set(1, 1, 6, dark);
-v.fill(2, 4, 0, 0, 6, 6, dark);
-v.set(5, 1, 6, dark);
+        // Angry mouth underneath the nose.
+        v.set(1, 1, 6, dark);
+        v.fill(2, 4, 0, 0, 6, 6, dark);
+        v.set(5, 1, 6, dark);
 
         return true;
       },
