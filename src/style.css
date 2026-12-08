@@ -11574,7 +11574,7 @@ body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: de
   line-height: 1.3;
 }
 
-/* The Gambit Cave's rule tiles contain text only, with no leading icon column. */
+/* Ooga's Gambit's rule tiles contain text only, with no leading icon column. */
 [data-intro="chess"] .game-rules li {
   grid-template-columns: minmax(0, 1fr);
   row-gap: 3px;
@@ -11640,7 +11640,7 @@ body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: de
     grid-template-columns: 1fr;
   }
 
-  /* In one column the Gambit Cave's headings sit beside their lines, so the card clears the touch controls. */
+  /* In one column Ooga's Gambit's headings sit beside their lines, so the card clears the touch controls. */
   [data-intro="chess"] .game-rules li {
     grid-template-columns: max-content minmax(0, 1fr);
     column-gap: 8px;
@@ -18171,7 +18171,7 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
 @media (pointer: coarse) {
   .keep-side .keep-ship { flex-direction: column; }
 }
-/* The Gambit Cave's panel: whose move it is, the two clocks, what each side has taken. */
+/* Ooga's Gambit's panel: whose move it is, the two clocks, what each side has taken. */
 .chess-panel {
   position: absolute;
   right: calc(14px + var(--safe-right));
@@ -18240,6 +18240,16 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
 
 .chess-clock.low b {
   color: var(--danger);
+}
+
+/* Each side's first move, off the clock, against its window. */
+.chess-first {
+  margin: -4px 0 10px;
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: bold;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
 }
 
 .chess-taken {
@@ -18324,3 +18334,147 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
   border-color: var(--accent);
 }
 
+
+/* Ooga's Gambit's waiting line: what the visitor waits for at the practice tables, on its slab over its buttons. */
+.chess-wait {
+  margin: 0 0 10px;
+}
+
+.chess-wait .slab {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* A practice table's card: what is on at the table on its slab, the time control as three toggles, and the offers,
+   each a label over a line saying what it does. */
+.chess-card {
+  width: 360px;
+}
+
+.chess-card .panel-head h2 {
+  margin: 0;
+  color: var(--paper);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.chess-card-line {
+  margin: 10px 0 12px;
+  padding: 9px 11px;
+  color: rgba(243, 239, 228, 0.88);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.chess-controls {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.chess-controls button {
+  display: grid;
+  place-content: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 4px 6px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: var(--wood-edge);
+  color: var(--paper);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chess-controls button small {
+  font-size: 9.5px;
+  font-weight: 400;
+  opacity: 0.82;
+}
+
+.chess-controls button[aria-pressed="true"] {
+  background: linear-gradient(#e2a04a, var(--accent));
+  color: var(--ink);
+  box-shadow: 0 3px 0 var(--nail);
+}
+
+.chess-card-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.chess-card-actions button {
+  display: grid;
+  gap: 3px;
+  min-height: 44px;
+  padding: 8px 11px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: var(--stone);
+  color: var(--paper);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chess-card-actions button:hover:not(:disabled) {
+  background: var(--stone-lt);
+}
+
+.chess-card-actions button b {
+  font-size: 12px;
+}
+
+.chess-card-actions button small {
+  font-size: 10px;
+  opacity: 0.82;
+}
+
+.chess-wait .chess-wait-ready,
+.chess-card-actions .chess-card-primary {
+  background: linear-gradient(#e2a04a, var(--accent));
+  color: var(--ink);
+  box-shadow: 0 3px 0 var(--nail);
+}
+
+.chess-wait .chess-wait-ready:hover,
+.chess-card-actions .chess-card-primary:hover:not(:disabled) {
+  background: linear-gradient(#f0b05a, #e2a04a);
+}
+
+.chess-card-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* A long list of offers (whom to challenge) scrolls under the card's title, each group under a one-line caption in
+   the accent's lettering with a dark shadow, as a note straight on the wood is written. */
+.chess-card-actions.chess-card-list {
+  max-height: min(52vh, 440px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.chess-card-caption {
+  margin: 4px 0 -2px;
+  color: var(--accent-text);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.chess-card button:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}

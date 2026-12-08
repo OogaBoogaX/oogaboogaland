@@ -1463,7 +1463,7 @@
     };
     const aimPointer = (e) => {
       if (!active || externalControl || e.pointerType !== "mouse") return;
-      // A look the scene answers clicks in (`lookClicks`, the Gambit Cave's Board view) leaves the mouse to the scene.
+      // A look the scene answers clicks in (`lookClicks`, Ooga's Gambit's Board view) leaves the mouse to the scene.
       if (ctx.lookClicks?.() && looking()) return;
       if (menuOpen) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (crew && crew.sleeping) {

@@ -1,10 +1,11 @@
-// The Gambit Cave's sound, on the Factory's pattern: one AudioContext opened only after a gesture the browser has
+// Ooga's Gambit's sound, on the Factory's pattern: one AudioContext opened only after a gesture the browser has
 // activated, pooled tone and noise voices gated by gain and panned, the page-wide mute, closed in `dispose`. Every
 // sound is a figure's, placed where it happens: `listen` says where the visitor hears from and which way the view
 // faces, and `cue(name, kind, x, z)` plays it there, quieter with distance (half at REF) and panned to its side.
 // `kind` is the figure's (0 a monkey, 1 a lion, 2 a gorilla, 3 a caveman): its footfalls (`step`), the cry it
 // raises as it strikes (`attack`) and the blow that bursts its victim (`hit`); a lion's bound (`leap`, `land`) and a
-// pawn's promotion (`promote`) are their own. Nothing is allocated per cue; `heard` counts every cue asked for.
+// pawn's promotion (`promote`) are their own, as are a practice table's piece set down on its board (`place`) and a
+// hand slapping its chess clock (`clock`), which take no kind. Nothing is allocated per cue; `heard` counts every cue asked for.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -146,6 +147,12 @@
     };
     const leap = () => { hiss(0, "bandpass", 500, 1400, 1.4, 0.35, 0.22, 0.05); tone(0, "sawtooth", 210, 120, 0.3, 0.12, 700, 0.03); };
     const land = () => { tone(0, "sine", 88, 54, 0.17, 0.34); hiss(0, "lowpass", 520, 250, 0.7, 0.16, 0.26); };
+    // A piece set down on a practice table's board, a wooden tock, and a hand on its chess clock, a plastic clack.
+    const setDown = () => { tone(0, "triangle", 640, 430, 0.07, 0.2, 2600, 0.002); hiss(0, "bandpass", 1900, 1300, 2.2, 0.035, 0.1); };
+    const press = () => {
+      hiss(0, "highpass", 3400, 2600, 1, 0.03, 0.16, 0.002);
+      tone(0, "square", 220, 150, 0.045, 0.08, 1500, 0.002); tone(0.035, "sine", 940, 900, 0.035, 0.05);
+    };
     const promote = () => {
       hiss(0, "lowpass", 1300, 380, 0.7, 0.5, 0.3, 0.05);
       const notes = [523.25, 659.25, 783.99, 1046.5];
@@ -169,6 +176,8 @@
       else if (name === "leap") leap();
       else if (name === "land") land();
       else if (name === "promote") promote();
+      else if (name === "place") setDown();
+      else if (name === "clock") press();
       else throw new Error(`chess audio: no cue ${name}`);
     };
     const offSound = BL.sound.subscribe((on) => {

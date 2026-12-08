@@ -167,7 +167,7 @@
         <p data-scene="hub" id="subtitle" data-zone-line>The Island of Caves</p>
         <p data-scene="dsb" data-zone-line hidden>DSB LAND</p>
         <p data-scene="poker" data-zone-line hidden>EMBER DEN</p>
-        <p data-scene="chess" data-zone-line hidden>THE GAMBIT CAVE</p>
+        <p data-scene="chess" data-zone-line hidden>OOGA'S GAMBIT</p>
         <p data-scene="lab" data-zone-line hidden>EntropyLab cave</p>
         <p data-scene="studio" hidden>Studio</p>
         <p data-scene="factory" data-zone-line hidden>Lightning Factory</p>
@@ -223,7 +223,7 @@
         <button type="button" data-action="factory-mute">Sound</button>
         <button type="button" class="leave" data-action="leave">Leave<span> cave</span></button>
       </nav>
-      <nav class="presets" aria-label="The Gambit Cave" data-scene="chess" hidden>
+      <nav class="presets" aria-label="Ooga's Gambit" data-scene="chess" hidden>
         <button type="button" data-preset="entrance">Cave</button>
         <button type="button" data-preset="board">Board</button>
         <button type="button" data-preset="practice">Practice tables</button>
@@ -2272,11 +2272,19 @@
       </dialog>
     </div>
     <div class="race chess" id="chess" data-scene="chess" hidden>
-      <aside class="chess-panel fold-panel fold-right" id="chess-panel" aria-label="The Gambit Cave">
-        <div class="panel-head"><h3>The Gambit Cave</h3><button class="panel-fold" type="button" data-fold="chess-panel" aria-label="Fold the chess panel">−</button></div>
-        <p class="chess-status" data-chess="status" role="status">Walk to a station, or choose a side.</p>
+      <aside class="chess-panel fold-panel fold-right" id="chess-panel" aria-label="Ooga's Gambit">
+        <div class="panel-head"><h3>Ooga's Gambit</h3><button class="panel-fold" type="button" data-fold="chess-panel" aria-label="Fold the chess panel">−</button></div>
+        <p class="chess-status" data-chess="status" role="status">Walk to a station or a practice table, or choose a side.</p>
+        <div class="chess-wait" data-chess="wait" hidden>
+          <p class="slab" data-chess="wait-line" role="status"></p>
+          <div class="actions">
+            <button type="button" class="chess-wait-ready" data-chess-action="wait-ready" data-chess="wait-ready" hidden>Ready</button>
+            <button type="button" data-chess-action="wait-call" data-chess="wait-call" hidden>Call a regular</button>
+            <button type="button" data-chess-action="wait-stop" data-chess="wait-stop">Stop waiting</button>
+          </div>
+        </div>
         <div class="chess-start" data-chess="start">
-          <p class="section-head">Play the CPU</p>
+          <p class="section-head" data-chess="cpu-head">Play the CPU</p>
           <div class="actions">
             <button type="button" data-chess-action="start" data-chess-side="w">Play white</button>
             <button type="button" data-chess-action="start" data-chess-side="b">Play black</button>
@@ -2288,6 +2296,7 @@
             <p class="chess-clock" data-chess="clock-w"><small>Bone</small><b data-chess="time-w">10:00</b></p>
             <p class="chess-clock" data-chess="clock-b"><small>Charcoal</small><b data-chess="time-b">10:00</b></p>
           </div>
+          <p class="chess-first" data-chess="first" hidden></p>
           <p class="section-head">Taken</p>
           <p class="chess-taken"><small>Bone took</small><span data-chess="taken-w">nothing yet</span></p>
           <p class="chess-taken"><small>Charcoal took</small><span data-chess="taken-b">nothing yet</span></p>
@@ -2314,33 +2323,45 @@
         </div>
       </aside>
       <button class="panel-edge panel-edge-right" type="button" data-fold="chess-panel">Chess</button>
+      <dialog class="modal chess-card" data-chess="card" aria-labelledby="chess-card-title" aria-describedby="chess-card-line">
+        <div class="panel-head"><h2 id="chess-card-title" data-chess="card-title">Practice table</h2><button type="button" class="modal-close" data-chess-action="table-close" aria-label="Close">&times;</button></div>
+        <p class="slab chess-card-line" id="chess-card-line" data-chess="card-line"></p>
+        <div class="chess-card-control" data-chess="card-control">
+          <div class="chess-controls" role="group" aria-label="Time control for your game">
+            <button type="button" data-chess-action="control" data-chess-control="bullet" aria-pressed="false">Bullet<small>2 min + 1 s</small></button>
+            <button type="button" data-chess-action="control" data-chess-control="blitz" aria-pressed="true">Blitz<small>5 min + 3 s</small></button>
+            <button type="button" data-chess-action="control" data-chess-control="rapid" aria-pressed="false">Rapid<small>10 min</small></button>
+          </div>
+        </div>
+        <div class="chess-card-actions" data-chess="card-actions"></div>
+      </dialog>
       <section class="race-results" id="chess-results" hidden aria-label="Game over">
         <h2><span data-sign data-chess="result-title">Checkmate</span></h2>
         <p class="help" data-chess="result-line"></p>
         <div class="actions">
           <button type="button" data-chess-action="again">Play again</button>
           <button type="button" data-chess-action="undo" data-chess="result-undo" hidden>Take back</button>
-          <button type="button" data-chess-action="close">Walk the board</button>
+          <button type="button" data-chess-action="close" data-chess="result-close">Walk the board</button>
           <button type="button" data-action="leave">Back to ₿IFRÖST</button>
         </div>
       </section>
-      <section class="race-results game-intro" data-intro="chess" hidden aria-label="Welcome to The Gambit Cave">
+      <section class="race-results game-intro" data-intro="chess" hidden aria-label="Welcome to Ooga's Gambit">
         <p class="game-intro-kicker">Caveman chess</p>
-        <h2 class="game-intro-title"><span data-sign>The Gambit Cave</span></h2>
+        <h2 class="game-intro-title"><span data-sign>Ooga's Gambit</span></h2>
         <svg class="game-intro-coin" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true">
           <path fill="#d8c7a2" d="M3 0h3v1H3zM2 1h5v2H2zM3 3h3v3H3zM2 6h5v1H2zM1 7h7v2H1z" />
           <path fill="#5e4a3a" d="M4 1h1v1H4zM3 4h1v1H3zM2 8h5v1H2z" />
         </svg>
-        <p class="game-intro-goal">Walk the board, give the orders, mate the CPU.</p>
+        <p class="game-intro-goal">Walk the board, give the orders, mate the CPU, or take on the regulars.</p>
         <ul class="game-rules">
-          <li><b>Challengers’ Hall</b><small>Finish a game to put your character’s Elo on the practice hall wall.</small></li>
-          <li><b>Pick a station</b><small>Choose a side in the panel, or tap a practice table to play there.</small></li>
+          <li><b>Pick a station</b><small>Choose a side in the panel to play the CPU on the big board.</small></li>
+          <li><b>Practice tables</b><small>Sit down to call a regular over or wait for a challenger. Two playing? Play the winner.</small></li>
           <li><b>Give an order</b><small data-coarse="Tap one of your pieces, then a glowing square.">Click one of your pieces, then a glowing square. Or Space where your Ooga faces.</small></li>
-          <li><b>Look down</b><small>The Board view looks straight down on the game.</small></li>
-          <li><b>Ten minutes each</b><small>A clock runs only on your turn, and only while you are here.</small></li>
-          <li><b>Come back to it</b><small>Leave mid-game and it waits for you.</small></li>
+          <li><b>Chess clocks</b><small>Ten minutes each on the big board. At a table, Bullet, Blitz or Rapid, running only while both sit.</small></li>
+          <li><b>Challengers’ Hall</b><small>Finish a game to put your character’s Elo on the practice hall wall.</small></li>
+          <li><b>Come back to it</b><small>Get up from a table, or leave, and your game waits for you.</small></li>
         </ul>
-        <button type="button" class="game-intro-go" data-action="intro-go">Enter The Gambit Cave</button>
+        <button type="button" class="game-intro-go" data-action="intro-go">Enter Ooga's Gambit</button>
         <button type="button" data-action="leave">Exit Game</button>
       </section>
     </div>

@@ -19,7 +19,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const source = (name) => readFileSync(join(root, "src", "js", `${name}.js`), "utf8");
 
 // Zones the map leaves off: nowhere, between scenes, and the lab's debug-only hall.
-// The Gambit Cave's zone stays off the map while its scene is unfinished (`wip`; WINDOW_PLACES.chess).
+// Ooga's Gambit's zone stays off the map while its scene is unfinished (`wip`; WINDOW_PLACES.chess).
 export const DROPPED = Object.freeze(["none", "scene-transition", "lab.hall", "chess-cavern"]);
 // A zone the game reports with no parent in zone-map.js, and the zone it is reached from.
 export const ORPHANS = Object.freeze({ "block-frenzy": "arcade.hall" });

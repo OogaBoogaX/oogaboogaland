@@ -30,7 +30,7 @@
   // A window's view stands between it and the mechanism, looking out at it.
   const toward = (i, dist = 10.5) => { const b = SLOTS[i], r = HALL.r - 0.6; return view(Math.sin(b) * r, 3.3, Math.cos(b) * r, b + Math.PI, 0.1, dist); };
   // `entrance` stands just inside the way in and looks across the mechanism at the far windows.
-  const VIEW_NAMES = { entrance: "Overview", core: "Core", dsb: "DSB", poker: "Ember Den", chess: "Gambit Cave", sky: "Sky" };
+  const VIEW_NAMES = { entrance: "Overview", core: "Core", dsb: "DSB", poker: "Ember Den", chess: "Ooga's Gambit", sky: "Sky" };
   const PRESETS = {
     entrance: view(0, 3.2, -2, 0, 0.12, 13),
     core: view(0, 3.4, 0, 0.5, 0.16, 9.5),
@@ -146,7 +146,7 @@
     addChild(room, BL.pokerThemes.hang({ canvas: renderer.kind === "canvas2d", sparse: renderer.kind === "canvas2d", scale: POKER_SKY_SCALE, ship: false }).root);
     return room;
   };
-  // The Gambit Cave by its own fire: the braziers by the stations and the torches along its walls.
+  // Ooga's Gambit by its own fire: the braziers by the stations and the torches along its walls.
   const CHESS_LIGHT = {
     clear: [0.06, 0.05, 0.04], sky: [0.42, 0.33, 0.24], ground: [0.2, 0.16, 0.12], direct: [0.95, 0.66, 0.38], directStrength: 0.16, ambientFloor: 0.36,
     sun: { x: -0.2, y: 1, z: 0.25 }, shadowCenter: { x: 0, y: 1.5, z: 0 }, shadowExtent: 30, bloomStrength: 0.42, lights: new Float32Array(32 * 8), lightCount: 0
@@ -746,7 +746,7 @@
       },
       ...pilot.hooks
     });
-    // The Gambit Cave's view and button only once its window opens (an unfinished game leaves the slot a mirror).
+    // Ooga's Gambit's view and button only once its window opens (an unfinished game leaves the slot a mirror).
     const chessOpen = !!BL.scenes.chess;
     document.querySelector('[data-scene="bifrost"] [data-preset="chess"]').hidden = !chessOpen;
     hud.setDestinations(Object.keys(VIEW_NAMES).filter((name) => chessOpen || name !== "chess"), VIEW_NAMES);

@@ -43124,7 +43124,7 @@ scene("poker", { label: "steady panel", query: "character=portlandhodl", opts: P
 // The island world (island-world.js) decides an NPC's state where it runs, over the `override`s this check sets by hand to
 // test the gorillas' beds; off, the crew's own state decides, as the gorillas read it either way.
 scene("hub", { label: "gorilla population restoration", query: "status=clankin&islandworld=0", opts: { motion: true }, steps: [hubGorillaPopulation] });
-// The Gambit Cave: squares are clicked where the overhead view draws them, through the scene's own picking.
+// Ooga's Gambit: squares are clicked where the overhead view draws them, through the scene's own picking.
 const chessClick = async (b, square) => {
   const at = await b.evaluate(`(() => { const B = window.__ooga, c = BL.chessModels.squareCenter(${square}, {}), p = B.renderer.project(c.x, BL.chessModels.FLOOR + 0.05, c.z, {}), r = document.getElementById("scene").getBoundingClientRect();
     return { x: r.left + p.x * r.width / B.renderer.size.width, y: r.top + p.y * r.height / B.renderer.size.height }; })()`);
@@ -43133,7 +43133,7 @@ const chessClick = async (b, square) => {
 };
 const chessState = (b) => b.evaluate(`(() => { const C = BL.scenes.chess.debug.chess, g = C.game, s = g && g.state(); let lit = 0; for (let i = 0; i < 64; i++) lit += C.legal[i];
   return { playing: !!g, moves: s ? s.moveCount : -1, turn: s && s.turn, result: s && s.result, selected: C.selected, lit, busy: C.pieces.busy(), results: !document.getElementById("chess-results").hidden,
-    title: document.querySelector('[data-chess="result-title"]').textContent }; })()`);
+    title: (e => e.getAttribute("aria-label") || e.textContent)(document.querySelector('[data-chess="result-title"]')) }; })()`);
 const chessPlay = { name: "chess game", why: "playthrough: a visitor picks a side at the panel, orders pieces by clicking squares, the CPU answers, and a mate ends on the results card", run: async (b) => {
   await b.evaluate(`document.querySelector('[data-intro="chess"] .game-intro-go').click()`);
   const walking = await walkKeys(b, "portlandhodl", 0, 10, [0, 2.2], 0.45);
@@ -43155,7 +43155,8 @@ const chessPlay = { name: "chess game", why: "playthrough: a visitor picks a sid
   // A capture acted out costs neither clock, nor does the CPU's pause before it searches.
   const theatre = await b.evaluate(`(() => { const B = window.__ooga, C = BL.scenes.chess.debug.chess, P = BL.chessSim.parse;
     C.position("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1", "w"); B.advance(0.5, 1 / 60);
-    C.order(P("e4"), P("d5")); const s = C.game.state(), w0 = s.clocks.w, b0 = s.clocks.b;
+    // Each side's first move is off the clock, so the kings step first and the capture is played with the clocks running.
+    C.order(P("e1"), P("f1")); C.order(P("e8"), P("f8")); C.order(P("e4"), P("d5")); const s = C.game.state(), w0 = s.clocks.w, b0 = s.clocks.b;
     let frames = 0; while (C.pieces.busy() && frames < 900) { B.advance(1 / 60, 1 / 60); frames++; }
     B.advance(0.9, 1 / 60);
     return { frames, w0, w: s.clocks.w, b0, b: s.clocks.b, thinking: !!C.cpu }; })()`);
@@ -43192,11 +43193,10 @@ const chessKeep = { name: "chess kept", why: "rule: a game left unfinished comes
   await b.evaluate(`(() => { const C = BL.scenes.chess.debug.chess; C.action("resign"); })()`);
   await tourGo(b, "hub"); await tourGo(b, "chess");
   const after = await b.evaluate(`({ playing: !!BL.scenes.chess.debug.chess.game, kept: !!window.__ooga.scene && !!BL.scenes.chess.debug.chess })`);
-  record("chess kept: an unfinished game returns move for move with its clocks as left, and a resigned one does not", back.moves === before.moves && back.d4 === 1 && Math.abs(back.w - (before.w - (back.turn === "w" ? back.spent : 0))) < 1 && Math.abs(back.b - (before.b - (back.turn === "b" ? back.spent : 0))) < 1 && !after.playing, JSON.stringify({ before, back, after }));
+  record("chess kept: an unfinished game returns move for move with its clocks as left, and a resigned one does not", back.moves === before.moves && back.d4 === 1 && Math.abs(back.w - (before.w - (back.turn === "w" && back.moves >= 2 ? back.spent : 0))) < 1 && Math.abs(back.b - (before.b - (back.turn === "b" && back.moves >= 2 ? back.spent : 0))) < 1 && !after.playing, JSON.stringify({ before, back, after }));
 } };
 scene("chess", { query: "chessseed=7&character=portlandhodl", steps: [chessPlay, chessKeep, trip("chess")] });
 scene("chess", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("chess", { card: '[data-intro="chess"]', required: ["#joy-move", "#joy-look", '[data-chess-action="start"]', "#leave-hud"] })] });
-scene("hub", { label: "gorilla population restoration", query: "status=clankin", exclusive: true, opts: { motion: true }, steps: [hubGorillaPopulation] });
 scene("hub", { label: "weapons", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&weapon=2&mag=1&ammo=6&jetpack=1&gorillarage=1", steps: [hubCombatGate, ...[hubAk, hubMelee, hubJetpack].map(gameCombat)] });
 // Her greeting comes once a page, to a fresh landing nothing has moved, so the guide has its own page.
 scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1", steps: [hubGuide, hubAsk, hubTourInput, hubSharedGuide] });
@@ -47798,7 +47798,7 @@ const chessChecks = (BL) => {
     const context = { window: {} };
     runInNewContext(readFileSync(join(root, "src/js/chess-sim.js"), "utf8"), context);
     const lone = context.window.BL.chessSim, g = lone.create(0), rec = g.move(10, lone.parse("e2"), lone.parse("e4")), st = g.state();
-    record("chess sim: loads alone in a bare context and plays a move", !!rec && st.turn === "b" && st.board[lone.parse("e4")] === 1 && st.clocks.w === 599990 && st.clocks.b === 600000 && st.moveCount === 1,
+    record("chess sim: loads alone in a bare context and plays a move", !!rec && st.turn === "b" && st.board[lone.parse("e4")] === 1 && st.clocks.w === 600000 && st.clocks.b === 600000 && st.moveCount === 1,
       JSON.stringify({ rec, turn: st.turn, clocks: st.clocks }));
   }
   {
@@ -47863,7 +47863,9 @@ const chessChecks = (BL) => {
       JSON.stringify({ fr, seen, mr }));
   }
   {
+    // Each side's first move is off the clock (as on chess.com); from then on the side to move is charged.
     const g = S.create(1000);
+    g.move(1000, at("e2"), at("e4")); g.move(1000, at("e7"), at("e5"));
     g.advance(1000); g.advance(400);
     const frozen = g.state().clocks.w === 600000 && g.state().clocks.b === 600000;
     g.advance(1000);
@@ -47875,6 +47877,27 @@ const chessChecks = (BL) => {
     record("chess sim: a frozen clock charges nothing, time is charged to the side to move, a fallen flag loses and nothing moves after; resign ends it",
       frozen && charged && r && r.kind === "flag" && r.winner === "b" && g.state().clocks.w === 0 && g.move(1000 + 600001, at("e2"), at("e4")) === null && ok && rr.kind === "resign" && rr.winner === "b",
       JSON.stringify({ clocks: g.state().clocks, r, rr }));
+  }
+  {
+    // The first move's window: White's from the start, Black's from White's first move; letting it pass aborts the
+    // game with no winner, and once both have moved the window is gone and the clocks run.
+    const w = S.create(0), firstW = w.state().first;
+    w.advance(S.FIRST_MS - 1);
+    const open = !w.state().result && w.state().first === 1;
+    w.advance(S.FIRST_MS);
+    const aw = w.state().result;
+    const b = S.create(0);
+    b.advance(20000); b.move(20000, at("e2"), at("e4")); b.advance(20000 + S.FIRST_MS - 1);
+    const stillB = !b.state().result && b.state().first === 1 && b.state().clocks.w === 600000 && b.state().clocks.b === 600000;
+    b.advance(20000 + S.FIRST_MS);
+    const ab = b.state().result;
+    const r = S.create(0);
+    r.move(29000, at("e2"), at("e4")); r.move(58000, at("e7"), at("e5")); r.advance(200000);
+    const running = !r.state().result && r.state().first === -1 && r.state().clocks.w === 600000 - 142000;
+    const kept = S.load(JSON.parse(JSON.stringify(w.save()))).state().result;
+    record("chess sim: as on chess.com each side's first move is off the clock with FIRST_MS for it, a side that lets it pass aborts the game with no winner, and the clocks run from then on",
+      firstW === S.FIRST_MS && open && aw && aw.kind === "abort" && aw.winner === null && w.move(S.FIRST_MS + 1, at("e2"), at("e4")) === null && stillB && ab && ab.kind === "abort" && running && kept && kept.kind === "abort",
+      JSON.stringify({ firstW, open, aw, stillB, ab, running, clocks: r.state().clocks, kept }));
   }
   {
     const g = S.create(0), shuffle = [["g1", "f3"], ["g8", "f6"], ["f3", "g1"], ["f6", "g8"]];
@@ -47901,12 +47924,13 @@ const chessChecks = (BL) => {
     const or = over.state().result;
     // A fallen flag loses to anything but a bare king.
     const bishop = S.create(0, "6bk/8/8/8/8/8/8/6QK w - - 0 1"), bare = S.create(0, "7k/8/8/8/8/8/8/6QK w - - 0 1");
+    bishop.move(0, at("g1"), at("f1")); bishop.move(0, at("g8"), at("f7")); bare.move(0, at("g1"), at("f1")); bare.move(0, at("h8"), at("h7"));
     bishop.advance(600001); bare.advance(600001);
     // A refused move charges nothing, and the state read before a move is the state after it.
     const g = S.create(0), live = g.state(), refused = g.move(5000, at("e2"), at("e5"));
     const clean = refused === null && g.state().clocks.w === 600000;
     g.move(6000, at("e2"), at("e4"));
-    const fresh = live.turn === "b" && live.moveCount === 1 && live.clocks.w === 594000;
+    const fresh = live.turn === "b" && live.moveCount === 1 && live.clocks.w === 600000;
     g.resign("b", 6000);
     const resigned = live.result && live.result.kind === "resign";
     record("chess sim: a phantom en passant leaves the hash alone, a terminal start is judged, a flag loses but to a bare king, a refused move costs nothing, and the state object stays current",
@@ -47927,6 +47951,21 @@ const chessChecks = (BL) => {
       JSON.stringify({ re, rc, rq, rp }));
   }
   if (!C) return record("chess cpu: the CPU module loads", false, "BL.chessCpu missing");
+  {
+    // A weak player (a wide `slack`) still mates in one and still takes a queen left hanging, every seed, but does not
+    // always play the same opening move; a negative slack is refused.
+    const play = (fen, seed, maxDepth, slack) => { const cpu = C.create({ game: S.create(0, fen), seed, maxDepth, slack }); let m; while (!(m = cpu.step(50))); return S.algebraic(m.from) + S.algebraic(m.to); };
+    const mates = [], takes = [], openings = new Set();
+    for (let seed = 1; seed <= 12; seed++) {
+      mates.push(play("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1", seed, 1, 320));
+      takes.push(play("6k1/5ppp/8/8/q7/8/5PPP/R5K1 w - - 0 1", seed, 1, 320));
+      openings.add(play(undefined, seed, 2, 200));
+    }
+    let refused = false;
+    try { C.create({ game: S.create(0), seed: 1, slack: -1 }); } catch { refused = true; }
+    record("chess cpu: a weak CPU (slack) still mates in one and takes a hanging queen, varies its play, and a negative slack is refused",
+      mates.every(m => m === "a1a8") && takes.every(m => m === "a1a4") && openings.size > 1 && refused, JSON.stringify({ mates, takes, openings: [...openings], refused }));
+  }
   {
     // Mates and stalemates are seen at the search's edge, not stood past.
     const forced = [];
