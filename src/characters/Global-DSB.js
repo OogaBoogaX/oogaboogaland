@@ -143,13 +143,19 @@
     },
 
     voice: {
-      poke: "OOGA BOOGA! That's my Bitcoin rock!",
+      poke: "OOGA BOOGA! That's my ROCCO!",
       idle: [
-        "Me Stone Age Elmo!",
+        "Me Stone Age Global!",
         "OOGA BOOGA!",
         "Me love shiny Bitcoin!",
         "Who take my boulder?",
         "Rock is best weapon!"
+        "Rocco's not an NFT"
+        "DSB4LIFE"
+        "LVBV"
+        "BRITISH HODL is GHAY!"     
+        
+
       ]
     },
 
