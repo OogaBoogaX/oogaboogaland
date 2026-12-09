@@ -3,20 +3,5 @@
   "lane": "manual",
   "openedOn": "2026-12-09",
   "round": "54a27aff9a1cf5b3bcd1c3996ba458810c4e8ad0",
-  "entries": [
-    {
-      "pr": 1190,
-      "head": "fc9df3eb14f0d1093bf2824359e6a1b8bb3b84ac",
-      "author": "MrHodlX",
-      "path": "src/characters/MrHodlX.js",
-      "base": "9a1a15d999d82a44c70c9bdba8cf79b316b16485",
-      "hash": "60075f7a5e1bfc9a9f2d5fe9b10ce1d32ac8107ad02b62a849fe04cfee26e48f",
-      "lane": "manual",
-      "queuedAt": "2026-12-09T15:35:21.641Z",
-      "versions": {
-        "day": "2026-12-09",
-        "count": 1
-      }
-    }
-  ]
+  "entries": []
 }
