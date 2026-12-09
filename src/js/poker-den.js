@@ -48,6 +48,10 @@
       words.append(name, note); head.append(no, words, side); li.append(head, more);
       rows.push({ li, head, note, side, more, key: "", people: 0, open: 0 });
     }
+    // Every table stands in the open list from the start, in the room's order, so the first paint fills rows already laid
+    // out instead of popping the list in and pushing what is under it (a layout shift).
+    lists[1].replaceChildren(...rows.map((row) => row.li)); lists[1].previousElementSibling.hidden = false;
+    shown = rows.map((_, i) => i).join();
     // One table as the list says it.
     const read = i => {
       const s = room(i), people = [], chairs = s.seats.filter(p => !p).length, bots = s.seats.filter(p => p && p.bot).length;

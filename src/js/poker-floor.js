@@ -512,21 +512,30 @@
   });
   // Every geometry for one set (lite: Canvas 2D's, with fewer veins in one colour, coarser medallions, no corner decals
   // or rosettes, and the field's pattern cut into one plain tile). `band` is the white tiles beside the runner.
-  const parts = lite => once(lite ? "lite" : "full", () => {
+  // As a construction step: a checkpoint before each tile and piece, built in the same order either way.
+  const partsSteps = function* (lite, slice = null) {
+    const key = lite ? "lite" : "full";
+    if (cache.has(key)) return cache.get(key);
     const wl = lite ? BOLD : FINE, nb = lite ? 1 : 4, tf = lite ? VEINS.field.slice(0, 1) : VEINS.field, tb = lite ? VEINS.border.slice(0, 1) : VEINS.border;
-    return {
-      field: lite ? [liteTile(3.98, 3.98)] : [0, 1, 2, 3, 4, 5].map(i => tile(3.98, 3.98, 11 + i, WHITE, tf, 8, FINE)),
-      border: [0, 1].map(i => tile(3.98, 3.98, 21 + i, NERO, tb, nb)),
-      band: [0, 1, 2].map(i => tile(6 - RUNNER_HALF - 0.02, 3.98, 51 + i, WHITE, tf, lite ? 1 : 4, wl)),
+    const at = function* (make) { if (slice) yield* BL.buildTasks.pause(slice); return make(); };
+    const each = function* (list, make) { const out = []; for (const v of list) out.push(yield* at(() => make(v))); return out; };
+    const p = {
+      field: lite ? [liteTile(3.98, 3.98)] : yield* each([0, 1, 2, 3, 4, 5], i => tile(3.98, 3.98, 11 + i, WHITE, tf, 8, FINE)),
+      border: yield* each([0, 1], i => tile(3.98, 3.98, 21 + i, NERO, tb, nb)),
+      band: yield* each([0, 1, 2], i => tile(6 - RUNNER_HALF - 0.02, 3.98, 51 + i, WHITE, tf, lite ? 1 : 4, wl)),
       narrow: tile(AISLE.x0 - 18 - 0.02, 3.98, 61, WHITE, tf, lite ? 1 : 2, wl),
-      wide: [0, 1].map(i => tile(22 - AISLE.x1 - 0.02, 3.98, 62 + i, WHITE, tf, lite ? 1 : 3, wl)),
-      lounge: lounge(lite), runner: inset(runner(RUNS[0][0], RUNS[0][1], lite), spans, lite), rosette: lite ? null : rosette(),
-      aisle: inlay(AISLE.x1 - AISLE.x0, AISLE.z1 - AISLE.z0, AISLE_FRAME, lite, 903),
-      panel: inlay(RUG_AT.x1 - RUG_AT.x0, RUG_AT.z1 - RUG_AT.z0, PANEL_FRAME, lite, 905),
-      medallions: MEDALLIONS.map(m => inset(medallion(m, lite), spans, lite && !m.bedY)), lines: goldLines(), corners: lite ? null : corners()
+      wide: yield* each([0, 1], i => tile(22 - AISLE.x1 - 0.02, 3.98, 62 + i, WHITE, tf, lite ? 1 : 3, wl)),
+      lounge: yield* at(() => lounge(lite)), runner: yield* at(() => inset(runner(RUNS[0][0], RUNS[0][1], lite), spans, lite)), rosette: lite ? null : yield* at(rosette),
+      aisle: yield* at(() => inlay(AISLE.x1 - AISLE.x0, AISLE.z1 - AISLE.z0, AISLE_FRAME, lite, 903)),
+      panel: yield* at(() => inlay(RUG_AT.x1 - RUG_AT.x0, RUG_AT.z1 - RUG_AT.z0, PANEL_FRAME, lite, 905)),
+      medallions: yield* each(MEDALLIONS, m => inset(medallion(m, lite), spans, lite && !m.bedY)), lines: yield* at(goldLines), corners: lite ? null : yield* at(corners)
     };
-  });
+    cache.set(key, p);
+    return p;
+  };
+  const parts = lite => { const it = partsSteps(lite); let n; do n = it.next(); while (!n.done); return n.value; };
   // The tile geometries placed on the open field and the border, for the room's record.
+  const tilesSteps = function* (lite = false, slice = null) { const p = yield* partsSteps(lite, slice); return { field: p.field, border: p.border }; };
   const tiles = (lite = false) => { const p = parts(lite); return { field: p.field, border: p.border }; };
   const build = (lite = false) => {
     const p = parts(lite), root = S.createNode(), medallions = [];
@@ -565,5 +574,5 @@
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, gloss, medallions, dispose };
   };
-  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, bridgeSlab, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, MEDALLIONS, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, loungeZ, build, tiles, mark, rosette });
+  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, bridgeSlab, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, MEDALLIONS, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, loungeZ, build, tiles, tilesSteps, mark, rosette });
 })();

@@ -78,7 +78,30 @@
     return Math.max(EDGE, Math.min(Math.max(EDGE, viewH - boxH - EDGE), top));
   };
   // The font, and where its baseline falls in the name's line as the tooltip's CSS lays it out: read once.
-  let nameFont = "", nameBaseline = 0;
+  // The tooltip's hidden copy forces a layout, so it is measured in an idle moment after the first pool is made (`create`),
+  // never in a frame unless a plate draws before then.
+  let nameFont = "", nameBaseline = 0, plateQueued = false;
+  const measurePlate = () => {
+    if (nameFont) return;
+    const mono = getComputedStyle(document.documentElement).getPropertyValue("--mono").trim() || "ui-monospace, monospace";
+    nameFont = `bold ${NAME_SIZE}px ${mono}`;
+    // Measured on a hidden copy of the tooltip itself, once: a zero-size inline block stands on the line's baseline.
+    const box = document.createElement("div"), text = document.createElement("span"), probe = document.createElement("span");
+    box.className = "tooltip tooltip--name"; box.style.visibility = "hidden";
+    probe.style.cssText = "display:inline-block;width:0;height:0";
+    text.textContent = "Mg"; text.appendChild(probe); box.appendChild(text); document.body.appendChild(box);
+    nameBaseline = probe.getBoundingClientRect().bottom - text.getBoundingClientRect().top;
+    box.remove();
+    if (!(nameBaseline > 0 && nameBaseline < NAME_LINE)) {
+      const ctx = document.createElement("canvas").getContext("2d");
+      ctx.font = nameFont;
+      const metrics = ctx.measureText("Mg");
+      nameBaseline = (NAME_LINE - metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2 + metrics.fontBoundingBoxAscent;
+    }
+  };
+  // The window's size for the plates, read on resize rather than in the frame, where it can force a layout.
+  let winW = window.innerWidth, winH = window.innerHeight;
+  window.addEventListener("resize", () => { winW = window.innerWidth; winH = window.innerHeight; });
   const NAME_STROKE = "rgba(20, 14, 8, 0.85)", NAME_FILL = "#f3efe4", BAR_TRACK = "rgba(0, 0, 0, 0.55)", ONLINE = "#22c55e", CLOUD_DOT = "#b18aff";
   // A reaction's emoji and the raised hand, in CSS pixels over the nameplate's box (or the head's top): how long a
   // reaction shows, how far it rises (further from a raised hand, to clear it), its pop and fade.
@@ -120,6 +143,11 @@
   // `unarmed` is a place with no weapons: however a body's last pose reads, it shows neither club nor gun there.
   const create = ({ root, crew = null, fx = null, player = null, posed = null, visible = sameZone, hide = null, createGorilla = null, hideGorilla = null, ghost = null, unarmed = false, cloudSeat = null, cloudsShown = null }) => {
     const net = BL.net;
+    // (Node's checks make pools with no document to measure in.)
+    if (!nameFont && !plateQueued && typeof document !== "undefined" && typeof getComputedStyle === "function") {
+      plateQueued = true;
+      (window.requestIdleCallback || ((fn) => window.setTimeout(fn, 1)))(measurePlate, { timeout: 3000 });
+    }
     const bodies = new Map();
     const pets = crew?.pets || BL.crew.createPets({ fx }, root);
     // The chat subscription, taken on the first update and again after a kept hub's suspend disposed it; the
@@ -896,22 +924,7 @@
       ctx.restore();
     };
     const setPlateType = ctx => {
-      if (!nameFont) {
-        const mono = getComputedStyle(document.documentElement).getPropertyValue("--mono").trim() || "ui-monospace, monospace";
-        nameFont = `bold ${NAME_SIZE}px ${mono}`;
-        // Measured on a hidden copy of the tooltip itself, once: a zero-size inline block stands on the line's baseline.
-        const box = document.createElement("div"), text = document.createElement("span"), probe = document.createElement("span");
-        box.className = "tooltip tooltip--name"; box.style.visibility = "hidden";
-        probe.style.cssText = "display:inline-block;width:0;height:0";
-        text.textContent = "Mg"; text.appendChild(probe); box.appendChild(text); document.body.appendChild(box);
-        nameBaseline = probe.getBoundingClientRect().bottom - text.getBoundingClientRect().top;
-        box.remove();
-        if (!(nameBaseline > 0 && nameBaseline < NAME_LINE)) {
-          ctx.font = nameFont;
-          const metrics = ctx.measureText("Mg");
-          nameBaseline = (NAME_LINE - metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2 + metrics.fontBoundingBoxAscent;
-        }
-      }
+      measurePlate();
       ctx.font = nameFont;
       ctx.letterSpacing = NAME_SPACING;
       ctx.textAlign = "left";
@@ -954,7 +967,7 @@
         if (headTop === Infinity) continue;
         // A speaker seated on a cloud whose head is wholly out of the view has no plate: clamped to the edge, a bench's
         // names would float there in a stack over nobody. (A walking player's plate keeps to the edge, as an NPC's does.)
-        if (viewW === undefined) { viewW = window.innerWidth; viewH = window.innerHeight; }
+        if (viewW === undefined) { viewW = winW; viewH = winH; }
         if (entry.cloud && (headMaxX < 0 || headMinX > viewW || headTop > viewH)) continue;
         // Setting a canvas font can force style resolution. Wait until a plate will actually draw.
         if (!placedN) { ctx.save(); setPlateType(ctx); }

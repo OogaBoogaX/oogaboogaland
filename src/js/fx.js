@@ -65,35 +65,69 @@
   };
   // `text` is one row, or a beat's rows with `tw` the widest; `more` widens the bubble for the arrow, and `bob` lifts
   // it a pixel.
-  const drawBubble = (ctx, text, x, y, alpha, tw, more = false, bob = 0) => {
-    ctx.globalAlpha = alpha;
-    ctx.font = "bold 10px ui-monospace, monospace";
-    if (tw === undefined) tw = ctx.measureText(text).width;
-    const rows = Array.isArray(text) ? text.length : 1;
-    const px = 3;
-    const bw = Math.ceil((tw + 28 + (more ? MORE_W : 0)) / px) * px;
-    const bh = 11 * px + (rows - 1) * ROW_H;
-    const bx = Math.round(Math.max(8, Math.min(window.innerWidth - bw - 8, x - bw / 2)) / px) * px;
-    const by = Math.round(Math.max(8, Math.min(window.innerHeight - bh - 14, y - bh - 14)) / px) * px;
+  // A bubble's box and words are painted once into a canvas of their own and stamped each frame: setting a font on the
+  // overlay, which lives in the document, restyles it every time, and filling text is the costliest part of a bubble.
+  // The tail and the arrow, which move, are still drawn live. At most BOX_CACHE boxes are kept, keyed by their words
+  // (and whether the arrow widens them), the least recently stamped repainted for a new line; their canvases are reused.
+  const BOX_CACHE = 24, BUBBLE_FONT = "bold 10px ui-monospace, monospace", BUBBLE_BG = "rgba(18,18,18,0.95)", BUBBLE_RIM = "#d8892b";
+  const boxes = new Map();
+  let boxFrame = 0, boxDpr = 1, boundW = 0, boundH = 0;
+  const paintBox = (box, text, tw, more, dpr) => {
+    const rows = Array.isArray(text) ? text.length : 1, px = 3;
+    if (tw === undefined) tw = measureBubble(text);
+    const bw = Math.ceil((tw + 28 + (more ? MORE_W : 0)) / px) * px, bh = 11 * px + (rows - 1) * ROW_H;
+    box.bw = bw; box.bh = bh; box.dpr = dpr;
+    const canvas = box.canvas, c = box.ctx;
+    canvas.width = Math.ceil(bw * dpr); canvas.height = Math.ceil(bh * dpr);
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.fillStyle = BUBBLE_BG;
+    c.fillRect(px, px, bw - 2 * px, bh - 2 * px);
+    c.fillStyle = BUBBLE_RIM;
+    c.fillRect(px, 0, bw - 2 * px, px);
+    c.fillRect(px, bh - px, bw - 2 * px, px);
+    c.fillRect(0, px, px, bh - 2 * px);
+    c.fillRect(bw - px, px, px, bh - 2 * px);
+    c.font = BUBBLE_FONT;
+    c.fillStyle = "#eeeeee";
+    c.textAlign = "center";
+    const cx = (bw - (more ? MORE_W : 0)) / 2, mid = bh / 2 + 4;
+    if (rows === 1) c.fillText(Array.isArray(text) ? text[0] : text, cx, mid);
+    else for (let r = 0; r < rows; r++) c.fillText(text[r], cx, mid + (r - (rows - 1) / 2) * ROW_H);
+  };
+  const boxFor = (key, text, tw, more) => {
+    let box = boxes.get(key);
+    if (!box) {
+      if (boxes.size >= BOX_CACHE) {
+        let oldest = null;
+        for (const entry of boxes.values()) if (!oldest || entry.used < oldest.used) oldest = entry;
+        boxes.delete(oldest.key);
+        box = oldest;
+      } else {
+        const canvas = document.createElement("canvas");
+        box = { key: "", canvas, ctx: canvas.getContext("2d"), bw: 0, bh: 0, dpr: 0, used: 0 };
+      }
+      box.key = key;
+      boxes.set(key, box);
+      paintBox(box, text, tw, more, boxDpr);
+    } else if (box.dpr !== boxDpr) paintBox(box, text, tw, more, boxDpr);
+    box.used = boxFrame;
+    return box;
+  };
+  // `key` names the words as drawn: a speaker's bubble carries its own (`showBeat`); a scene's line is its own text.
+  const drawBubble = (ctx, text, x, y, alpha, tw, more = false, bob = 0, key = null) => {
+    if (key === null) key = (Array.isArray(text) ? text.join("\n") : text) + (more ? "\u0001" : "");
+    const box = boxFor(key, text, tw, more);
+    const px = 3, bw = box.bw, bh = box.bh;
+    const bx = Math.round(Math.max(8, Math.min(boundW - bw - 8, x - bw / 2)) / px) * px;
+    const by = Math.round(Math.max(8, Math.min(boundH - bh - 14, y - bh - 14)) / px) * px;
     const tx = Math.round(Math.max(bx + 2 * px, Math.min(bx + bw - 2 * px, x)) / px) * px;
-    const bg = "rgba(18,18,18,0.95)";
-    ctx.fillStyle = bg;
-    ctx.fillRect(bx + px, by + px, bw - 2 * px, bh - 2 * px);
-    ctx.fillStyle = "#d8892b";
-    ctx.fillRect(bx + px, by, bw - 2 * px, px);
-    ctx.fillRect(bx + px, by + bh - px, bw - 2 * px, px);
-    ctx.fillRect(bx, by + px, px, bh - 2 * px);
-    ctx.fillRect(bx + bw - px, by + px, px, bh - 2 * px);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(box.canvas, bx, by, bw, bh);
+    ctx.fillStyle = BUBBLE_RIM;
     ctx.fillRect(tx - 2 * px, by + bh, 4 * px, px);
     ctx.fillRect(tx - px, by + bh + px, 2 * px, px);
-    ctx.fillStyle = bg;
+    ctx.fillStyle = BUBBLE_BG;
     ctx.fillRect(tx - px, by + bh - px, 2 * px, 2 * px);
-    ctx.fillStyle = "#eeeeee";
-    ctx.textAlign = "center";
-    const cx = bx + (bw - (more ? MORE_W : 0)) / 2, mid = by + bh / 2 + 4;
-    if (rows === 1) ctx.fillText(Array.isArray(text) ? text[0] : text, cx, mid);
-    else for (let r = 0; r < rows; r++) ctx.fillText(text[r], cx, mid + (r - (rows - 1) / 2) * ROW_H);
-    ctx.textAlign = "left";
     if (more) {
       const ax = bx + bw - px - MORE_W - 1, ay = by + bh - px - 7 + bob;
       ctx.fillStyle = "#d8892b";
@@ -215,6 +249,7 @@
     const showBeat = (b, i) => {
       const rows = b.beats[i];
       b.beat = i; b.rows = rows; b.t = 0; b.letters = 0; b.tw = 0;
+      b.key = rows.join("\n") + (i + 1 < b.beats.length ? "\u0001" : "");
       for (const row of rows) { b.letters += row.length; b.tw = Math.max(b.tw, measureBubble(row)); }
       b.life = i < b.beats.length - 1 ? readTime(b.letters) : b.hold ? Infinity : b.dur;
     };
@@ -240,7 +275,7 @@
       let b = bubbleOf(cave);
       if (!b) {
         if (bubbles.length >= MAX_BUBBLES) bubbles.shift();
-        bubbles.push(b = { cave, at: null, beats, beat: 0, rows: null, letters: 0, tw: 0, t: 0, life: 0, dur, hold, sx: 0, sy: 0, placed: false });
+        bubbles.push(b = { cave, at: null, beats, beat: 0, rows: null, key: "", letters: 0, tw: 0, t: 0, life: 0, dur, hold, sx: 0, sy: 0, placed: false });
       }
       b.beats = beats; b.dur = dur; b.hold = hold;
       showBeat(b, 0);
@@ -249,7 +284,7 @@
       const beats = beatsOf(text);
       if (!beats.length) return;
       if (bubbles.length >= MAX_BUBBLES) bubbles.shift();
-      const b = { cave: null, at: { x, y, z }, beats, beat: 0, rows: null, letters: 0, tw: 0, t: 0, life: 0, dur, hold: false, sx: 0, sy: 0, placed: false };
+      const b = { cave: null, at: { x, y, z }, beats, beat: 0, rows: null, key: "", letters: 0, tw: 0, t: 0, life: 0, dur, hold: false, sx: 0, sy: 0, placed: false };
       showBeat(b, 0);
       bubbles.push(b);
     };
@@ -317,12 +352,12 @@
         if (!visibility.anchor(cave, speechScreen)) return;
         x = speechScreen.x; y = speechScreen.y;
       }
-      paintSpeech(ctx, text, x, y, alpha, cave, tw, more, bob);
+      paintSpeech(ctx, text, x, y, alpha, cave, tw, more, bob, null);
     };
     // A speaker with a nameplate of its own over the head (remote-players.js) lifts its bubble by `speechLift` pixels.
-    const paintSpeech = (ctx, text, x, y, alpha, cave, tw, more, bob) => {
+    const paintSpeech = (ctx, text, x, y, alpha, cave, tw, more, bob, key) => {
       const space = (hud ? hud.tooltip.speechSpace(cave) : 0) + (cave && cave.speechLift || 0);
-      const bottom = drawBubble(ctx, text, x, y - space, alpha, tw, more, bob);
+      const bottom = drawBubble(ctx, text, x, y - space, alpha, tw, more, bob, key);
       if (hud) hud.tooltip.belowSpeech(cave, bottom);
     };
     // drawExtra paints between the bubbles and the ticker.
@@ -344,6 +379,8 @@
       }
       const ctx = overlayCtx;
       ctx.clearRect(0, 0, w, h);
+      // The bubbles keep inside the overlay and stamp boxes painted at its density.
+      boxDpr = dpr; boundW = w; boundH = h; boxFrame++;
       if (damageCount) {
         ctx.save();
         ctx.font = "bold 12px ui-monospace, monospace";
@@ -403,7 +440,7 @@
         // The box fades in with the line's first beat and out with its last; the beats between follow on in it.
         const more = b.beat + 1 < b.beats.length;
         const fade = Math.min(1, b.beat ? 1 : b.t / 0.2, more ? 1 : (b.life - b.t) / 0.3);
-        paintSpeech(ctx, b.rows, pos.x, pos.y, fade, b.cave, b.tw, more, Math.floor(b.t * 2.5) % 2);
+        paintSpeech(ctx, b.rows, pos.x, pos.y, fade, b.cave, b.tw, more, Math.floor(b.t * 2.5) % 2, b.key);
       }
       drawExtra(ctx, project, drawSpeech);
       if (hud) hud.tooltip.update();

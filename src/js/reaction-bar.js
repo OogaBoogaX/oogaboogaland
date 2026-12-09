@@ -152,10 +152,14 @@
     // would round each step of the leader's glide; it snaps again once the visitor reaches for it, from a snap point,
     // since the leader came to rest on one.
     let offset = 0;
+    // Each row's scroll as its own scroll events last said, or as last set here: reading `scrollLeft` in a follower's
+    // resize or after another row's write forced a layout.
+    const scrolled = new WeakMap();
     const follow = (g) => {
-      if (Math.abs(g.scrollLeft - offset) < 1) return;
+      if (Math.abs((scrolled.get(g) || 0) - offset) < 1) return;
       g.style.scrollSnapType = "none";
       g.scrollLeft = offset;
+      scrolled.set(g, offset);
     };
     const lead = (g) => { if (g.style.scrollSnapType) g.style.scrollSnapType = ""; };
     const makeBar = (host, handAllowed = null) => {
@@ -177,11 +181,13 @@
       const { syncMore } = scrolling(scroller, grid);
       grid.addEventListener("scroll", () => {
         // A follower's own scroll (or one clamped short by a narrower row) is never passed back.
-        if (grid.style.scrollSnapType === "none" || Math.abs(grid.scrollLeft - offset) < 1 || !grid.clientWidth) return;
-        offset = grid.scrollLeft;
+        const left = grid.scrollLeft;
+        scrolled.set(grid, left);
+        if (grid.style.scrollSnapType === "none" || Math.abs(left - offset) < 1 || !grid.clientWidth) return;
+        offset = left;
         for (const other of bars) if (other.grid !== grid) follow(other.grid);
       }, { passive: true });
-      if (typeof ResizeObserver === "function") new ResizeObserver(() => { follow(grid); syncMore(); }).observe(grid);
+      if (typeof ResizeObserver === "function") new ResizeObserver(() => { scrolled.delete(grid); follow(grid); syncMore(); }).observe(grid);
       for (const type of ["pointerdown", "focusin", "wheel"]) scroller.addEventListener(type, () => lead(grid), { passive: true });
       card.append(scroller, divider, hand);
       host.append(card);

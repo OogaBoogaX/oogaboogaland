@@ -14,11 +14,15 @@
 // rooms', Cloud Hopper's art, the herald's views) as same-origin files under audio/ and art/; `npm run build:site` and `npm run serve` pass both, and the portable page stays whole.
 // `--page-assets`, last, moves the page's own script and stylesheet out of every route page into js/main-<hash>.js and
 // css/style-<hash>.css, with the jumbotron's snapshot, which every deploy rebakes, in its own
-// js/jumbotron-data-<hash>.js before the code (`externalizePage`), so the 24 pages share one cached copy. The favicons go out as files too (favicon-32.png,
+// js/jumbotron-data-<hash>.js before the code (`externalizePage`, both `defer`), so the 24 pages share one cached copy.
+// Every staged js/<group>-<hash>.js, main, the snapshot and the two stylesheets (the game's and the map's) go out
+// minified (scripts/distribution-minify.mjs: comments and whitespace only), and every route page preconnects to the
+// live feeds' origins. The favicons go out as files too (favicon-32.png,
 // favicon-64.png, favicon.ico, apple-touch-icon.png and its -precomposed twin), so none of those addresses answers 404. `--headers
 // <file>` writes that file as _headers plus one immutable rule per file under js/, css/ and audio/ (all named by their
 // content hash): exact paths, so a 404 there
 // (a page from one deploy asking another) is never cached for a year. `npm run build:site` passes both.
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,6 +36,7 @@ import { writeMicFilter } from "./distribution-mic.mjs";
 import { bakeKeepGeometry, writeKeepGeometry } from "./distribution-keep.mjs";
 import { writeHiddenClock } from "./distribution-clock.mjs";
 import { catalogPageAttributes } from "./character-catalog-build.mjs";
+import { pack } from "./distribution-minify.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(root, process.argv[2] || "untracked/site");
@@ -85,8 +90,8 @@ const hostedModule = (src, text) => {
   if (src === portableLounge) return "";
   return pictures && PICTURE_MODULES.includes(src) ? externalizePictures(src, text, out) : text;
 };
-shell = externalizeModules(shell, out, deferred, block, writeTerrainWorker(root, out), hostedModule, [...inlinePictures, portableLounge], writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out));
-if (process.argv.includes("--page-assets")) shell = externalizePage(shell, out, block, ["js/jumbotron-data.js"]);
+shell = externalizeModules(shell, out, deferred, block, writeTerrainWorker(root, out), hostedModule, [...inlinePictures, portableLounge], writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out), pack);
+if (process.argv.includes("--page-assets")) shell = externalizePage(shell, out, block, ["js/jumbotron-data.js"], pack);
 if (shell.split("</title>").length !== 2 || shell.split("</head>").length !== 2) throw new Error("oogaboogaland.html: expected one <title> and one </head>");
 
 const esc = (text) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -109,10 +114,14 @@ const head = (entry) => {
     `<meta name="twitter:card" content="summary_large_image">`
   ].join("\n  ");
 };
+// The live feeds' origins, warmed while the page loads: the oogatron stats (oogatron-live.js), the price sources and
+// mempool.space's REST (chain.js). Each is a credential-less CORS fetch, so its preconnect is `crossorigin`.
+const FEEDS = ["https://oogatron.wickedsmartbitcoin.workers.dev", "https://api.exchange.coinbase.com", "https://api.kraken.com", "https://mempool.space"];
+const preconnect = FEEDS.map((origin) => `<link rel="preconnect" href="${origin}" crossorigin>`).join("\n  ");
 for (const entry of list) {
   const page = shell
     .replace(/<title>[^<]*<\/title>/, `<title>${esc(routes.title(entry))}</title>`)
-    .replace("</head>", `  <link rel="manifest" href="manifest.webmanifest">\n  ${head(entry)}\n</head>`);
+    .replace("</head>", `  <link rel="manifest" href="manifest.webmanifest">\n  ${preconnect}\n  ${head(entry)}\n</head>`);
   writeFileSync(join(out, entry.path ? `${entry.path}.html` : "index.html"), page);
   if (!entry.image) continue;
   const image = join(root, "cards", `${entry.image}.jpg`);
@@ -120,7 +129,14 @@ for (const entry of list) {
   copyFileSync(image, join(out, "cards", `${entry.image}.jpg`));
 }
 // The World Map (scripts/distribution-map.mjs): a page of its own, not the game's, at /map.
-stageMap(root, out, head(MAP_ENTRY));
+// Its stylesheet goes out minified like the game's, under the name of its minified bytes.
+const { css: mapCss } = stageMap(root, out, head(MAP_ENTRY));
+const mapSheet = pack(readFileSync(join(out, mapCss), "utf8"), "css");
+const mapCssPacked = `/css/map-${createHash("sha256").update(mapSheet, "utf8").digest("hex").slice(0, 16)}.css`, mapPage = readFileSync(join(out, "map.html"), "utf8");
+if (mapPage.split(`"${mapCss}"`).length !== 2) throw new Error("map.html: expected its stylesheet once");
+rmSync(join(out, mapCss));
+writeFileSync(join(out, mapCssPacked), mapSheet);
+writeFileSync(join(out, "map.html"), mapPage.replace(`"${mapCss}"`, () => `"${mapCssPacked}"`));
 writeFileSync(join(out, "404.html"), `<!doctype html>
 <html lang="en">
 <head>

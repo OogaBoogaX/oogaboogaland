@@ -293,18 +293,48 @@
     if (c !== null) { const face = design(c); print(face, levels(c, face), -1, -1, 1); }
     return cache[key] = geo;
   };
+  // Each face is printed once per deck of inks into an SVG data URL (the policy's img-src allows data:), and a HUD card
+  // shows it through one <image>: a few nodes under the card instead of one per printed shape (about 300 for a court
+  // card), which kept the Ember Den's page heavy to style and lay out. Bounded: 53 cards, two inks, with or without the
+  // traced ranks. The first card of a deck asks for the rest to be decoded while the page is idle, so a card dealt later
+  // has its picture ready rather than blank for a frame.
+  const urls = new Map(), warmed = new Set();
+  const idle = window.requestIdleCallback || (f => setTimeout(f, 200));
+  const art = (c, fontRanks) => {
+    const key = (inks === FOUR ? 4 : 2) * 1000 + (fontRanks ? 100 : 0) + (c === null ? 52 : c);
+    let url = urls.get(key);
+    if (url) return url;
+    let markup = `<svg xmlns="${NS}" viewBox="0 0 100 140"><rect x="0.6" y="0.6" width="98.8" height="138.8" rx="7" fill="${PAPER}" stroke="#d8cdb9" stroke-width="1.2"/>`;
+    for (const shape of design(c)) {
+      if (fontRanks && shape.rank) continue;
+      markup += `<path d="M${shape.points.map(p => p.map(v => v.toFixed(2)).join(",")).join("L")}Z" fill="${inkOf(c, shape)}"/>`;
+    }
+    urls.set(key, url = "data:image/svg+xml," + encodeURIComponent(markup + "</svg>"));
+    return url;
+  };
+  const warm = fontRanks => {
+    const deck = (inks === FOUR ? 4 : 2) + (fontRanks ? 1 : 0);
+    if (warmed.has(deck)) return;
+    warmed.add(deck);
+    const at = inks;
+    let next = -1;
+    const step = deadline => {
+      while (next < 52 && at === inks && (!deadline || deadline.timeRemaining() > 2)) {
+        const img = new Image(); img.src = art(next < 0 ? null : next, fontRanks); img.decode().catch(() => {}); next++;
+      }
+      if (next < 52 && at === inks) idle(step);
+    };
+    idle(step);
+  };
   const svg = (c, fontRanks = false) => {
     const root = document.createElementNS(NS, "svg");
     root.setAttribute("viewBox", "0 0 100 140"); root.setAttribute("aria-hidden", "true"); root.setAttribute("focusable", "false");
-    const paper = document.createElementNS(NS, "rect");
-    for (const [k, v] of Object.entries({ x: 0.6, y: 0.6, width: 98.8, height: 138.8, rx: 7, fill: PAPER, stroke: "#d8cdb9", "stroke-width": 1.2 })) paper.setAttribute(k, String(v));
-    root.appendChild(paper);
-    for (const shape of design(c)) {
-      if (fontRanks && shape.rank) continue;
-      const path = document.createElementNS(NS, "path");
-      path.setAttribute("d", "M" + shape.points.map(p => p.map(v => v.toFixed(2)).join(",")).join("L") + "Z");
-      path.setAttribute("fill", inkOf(c, shape)); if (shape.suit) path.dataset.ink = Math.floor(c / 13); root.appendChild(path);
-    }
+    const image = document.createElementNS(NS, "image");
+    image.setAttribute("width", "100"); image.setAttribute("height", "140"); image.setAttribute("href", art(c, fontRanks));
+    // (setSuits prints the card again by these; `data-ink` keeps its suits' ink, as the printed paths' did)
+    image.dataset.art = c === null ? 52 : c; if (fontRanks) image.dataset.ranks = "";
+    if (c !== null) { image.dataset.ink = Math.floor(c / 13); image.setAttribute("fill", inks[Math.floor(c / 13)]); }
+    root.appendChild(image);
     if (fontRanks && c !== null) for (let half = 0; half < 2; half++) {
       const text = document.createElementNS(NS, "text"), value = c % 13 + 2;
       for (const [k, v] of Object.entries({ x: 6, y: 24, fill: inks[Math.floor(c / 13)], "font-family": "system-ui, sans-serif", "font-size": value === 10 ? 15 : 19, "font-weight": 700 })) text.setAttribute(k, String(v));
@@ -312,6 +342,7 @@
       if (half) text.setAttribute("transform", "translate(100 140) rotate(180)");
       text.textContent = value <= 10 ? String(value) : "JQKA"[value - 11]; root.appendChild(text);
     }
+    warm(fontRanks);
     return root;
   };
   const label = c => c === null ? "Face-down card" : ["Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Jack", "Queen", "King", "Ace"][c % 13] + " of " + ["clubs", "diamonds", "hearts", "spades"][Math.floor(c / 13)];
@@ -324,6 +355,7 @@
     const again = (geo, c) => { if (!geo || c > 51) return; const rgb = BL.math.hexToRgb(inks[Math.floor(c / 13)]); for (const f of geo.faces) if (f.suit) f.color = rgb; changed(geo); };
     meshes.forEach(again);
     for (const n of document.querySelectorAll("[data-ink]")) n.setAttribute("fill", inks[n.dataset.ink]);
+    for (const n of document.querySelectorAll("image[data-art]")) { const c = +n.dataset.art; n.setAttribute("href", art(c === 52 ? null : c, n.hasAttribute("data-ranks"))); }
     for (const cache of [bends, tightBends]) cache.forEach((geo, k) => again(geo, Math.floor(k / (BENDS + 1))));
   };
   BL.pokerCards = { setSuits, geometry, bent, bendAngle, BENDS, svg, label, STEP, LEVELS, STACK };

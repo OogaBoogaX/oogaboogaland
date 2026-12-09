@@ -77,7 +77,7 @@
   };
   const buildSteps=function* (renderer){
     const slice={budget:BL.buildTasks.SLICE_MS,until:0,work:0};
-    const root=S.createNode(),g=BL.pokerModels.geometry(),parts=[],windows=[];
+    const g=yield* BL.pokerModels.geometrySteps(slice),root=S.createNode(),parts=[],windows=[];
     const add=(geo,x=0,y=0,z=0,ry=0,sx=1,sz=1)=>{
       const n=S.createNode({geometry:geo,position:{x,y,z},rotation:{x:0,y:ry,z:0}});
       n.scale.x=sx;n.scale.z=sz;S.addChild(root,n);return n;

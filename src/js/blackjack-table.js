@@ -782,8 +782,11 @@
       const i = Math.floor(chair/R.SEATS), j = chair % R.SEATS;
       masks[i] |= 1 << j; PM.sitPose(cave); models[i].dealer.poseSignal(cave,j); return true;
     };
+    // At most one new seated figure built a frame across the tables (a build is a whole caveman), the rest on later frames.
+    const build = { left: 0 };
     const figures = () => {
-      for (let i=0;i<R.TABLES;i++) models[i].figures(table === i ? mine : -1, masks[i]);
+      build.left = 1;
+      for (let i=0;i<R.TABLES;i++) models[i].figures(table === i ? mine : -1, masks[i], build);
       masks.fill(0);
     };
     const inPlay = () => {

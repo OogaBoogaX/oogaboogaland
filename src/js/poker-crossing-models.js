@@ -286,11 +286,13 @@
         (255*(right-left)*(bottom-top));
     };
   });
-  const scatterImage = (side, diffuse) => once("fog:scatter:"+side+":"+diffuse, () => {
+  // Each fan's picture, painted a few rows at a time (`pause` between them): the scene paints all four behind its curtain
+  // (`prepareSteps`), and a picture asked for before that is painted in one go.
+  const scatterSteps = function* (side, diffuse, pause) {
     const size=256,c=document.createElement("canvas"); c.width=c.height=size;
     const ctx=c.getContext("2d"), raster=ctx.createImageData(size,size), data=raster.data;
     const sample=beamAperture(), noise=makeNoise(731);
-    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    for(let y=0;y<size;y++){ if (pause && (y & 15) === 0) yield* pause(); for(let x=0;x<size;x++){
       const u=(x+.5)/size,v=(y+.5)/size;
       const curl=noise(5*u,4*v), roll=noise(3*u+.8*curl,8*v+.7*curl);
       const fold=noise(9*u+1.7*roll,13*v+curl);
@@ -312,9 +314,18 @@
       const i=(y*size+x)*4;
       data[i]=255;data[i+1]=185+49*light;data[i+2]=111+78*light;
       data[i+3]=Math.round(255*light*share);
-    }
+    } }
     ctx.putImageData(raster,0,0);return c;
-  });
+  };
+  const scatterKey = (side, diffuse) => "fog:scatter:"+side+":"+diffuse;
+  const scatterImage = (side, diffuse) => once(scatterKey(side, diffuse), () => { const g = scatterSteps(side, diffuse, null); let r; while (!(r = g.next()).done); return r.value; });
+  const prepareSteps = function* (slice) {
+    const pause = () => BL.buildTasks.pause(slice);
+    for (const side of [0, 1]) for (const diffuse of [false, true]) {
+      const key = scatterKey(side, diffuse);
+      if (!cache.has(key)) { const c = yield* scatterSteps(side, diffuse, pause); if (!cache.has(key)) cache.set(key, c); }
+    }
+  };
   // Seen obliquely beside the mural, each fan has a continuous, softly feathered profile
   // between the pupil and the last illuminated mist. Its axis follows the same sweep as the rays.
   const shaftImage = () => once("fog:lamp-shaft", () => {
@@ -537,5 +548,5 @@
     };
     return { root, update, dispose, get clock(){return clock;} };
   };
-  BL.pokerCrossingModels = Object.freeze({ SPAN, EDGE, LANTERNS, PIERS, TRUSS_Y, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, SHAPES, SKIRT, COUNTS, bank });
+  BL.pokerCrossingModels = Object.freeze({ SPAN, EDGE, LANTERNS, PIERS, TRUSS_Y, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, SHAPES, SKIRT, COUNTS, bank, prepareSteps });
 })();
