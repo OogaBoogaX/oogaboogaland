@@ -71,9 +71,13 @@ test("character repos: <login>/ooga-characters is found by itself and publishes 
   const list = await (await handleCharacterRepos(new Request("https://site.test/api/characters/published"), env, new URL("https://site.test/api/characters/published"))).json();
   assert.deepEqual(list.characters, [{ handle: "w-s-bitcoin", digest: DIGEST, body: "hero-1" }]);
   const url = new URL(`https://site.test/api/characters/published/${DIGEST}`), file = await handleCharacterRepos(new Request(url), env, url);
-  assert.equal(file.headers.get("content-encoding"), "gzip");
+  assert.equal(file.headers.get("content-encoding"), null);
   assert.match(file.headers.get("cache-control"), /immutable/);
-  assert.equal(gunzipSync(Buffer.from(await file.arrayBuffer())).toString(), CANONICAL);
+  assert.equal(await file.text(), CANONICAL);
+  const freshPath = new URL(`https://site.test/api/characters/published/json/${DIGEST}`);
+  const fresh = await handleCharacterRepos(new Request(freshPath), env, freshPath);
+  assert.equal(fresh.headers.get("content-encoding"), null);
+  assert.equal(await fresh.text(), CANONICAL);
   const off = await handleCharacterRepos(new Request(url), { ...env, CHARACTER_REPOS: "0" }, url);
   assert.equal(off.status, 404);
 });

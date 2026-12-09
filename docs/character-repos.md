@@ -45,8 +45,11 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     is shown in `error`; a character the manifest stops naming is withdrawn.
   - Storage: the canonical JSON gzipped in D1 by its SHA-256, not R2 (Bitcoin-Bill is 271 KB gzipped, well inside a
     row). Deleting the account deletes the link and everything it published.
-  - Public: `GET /api/characters/published` (the list, at the edge for 30 s) and `/api/characters/published/<digest>`
-    (the file, gzipped and immutable). The room's `charactersPublished` tells every live page of a change.
+  - Public: `GET /api/characters/published` (the list, at the edge for 30 s) and
+    `/api/characters/published/json/<digest>` (the immutable JSON that current clients fetch). The Worker decompresses
+    the gzip stored in D1 and sends plain JSON, leaving transport compression to the edge. The older
+    `/api/characters/published/<digest>` path stays for tabs that were already open. The room's
+    `charactersPublished` tells every live page of a change.
 - `src/js/character-live.js`: a page whose Worker reads repositories reads the list once and the room's notices after,
   fetches a revision it lacks by digest, checks it with the same validator and puts it in the registry. The page's
   built copy carries its digest, so a page built from the published file fetches nothing. The visitor's own Ooga and

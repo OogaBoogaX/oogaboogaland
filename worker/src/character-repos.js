@@ -342,7 +342,7 @@ const handleRepo = async (request, env, url) => {
 // Public: what is published, at the edge for LIST_S, and one published file by its digest, for good.
 const handlePublished = async (request, env, url, ctx) => {
   if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method not allowed" }, 405, { allow: "GET, HEAD" });
-  const digest = url.pathname.slice("/api/characters/published/".length);
+  const digest = url.pathname.slice("/api/characters/published/".length).replace(/^json\//, "");
   if (url.pathname === "/api/characters/published") {
     const hit = await caches.default.match(LIST_KEY);
     if (hit) return hit;
@@ -352,13 +352,15 @@ const handlePublished = async (request, env, url, ctx) => {
     return reply;
   }
   if (!DIGEST.test(digest)) return json({ error: "not found" }, 404);
-  const cache = new Request(`https://characters.invalid/published/${digest}`);
+  const cache = new Request(`https://characters.invalid/published/json/${digest}`);
   const hit = await caches.default.match(cache);
   if (hit) return hit;
   const row = await env.DB.prepare("SELECT data FROM character_published WHERE digest = ? LIMIT 1").bind(digest).first();
   if (!row) return json({ error: "not found" }, 404);
-  const reply = new Response(new Uint8Array(row.data), { encodeBody: "manual", headers: { "content-type": "application/json; charset=utf-8",
-    "content-encoding": "gzip", "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
+  // D1 is compressed at rest; serve JSON bytes and let the edge negotiate transport compression once.
+  const jsonBody = new Blob([new Uint8Array(row.data)]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const reply = new Response(jsonBody, { headers: { "content-type": "application/json; charset=utf-8",
+    "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
   ctx?.waitUntil(caches.default.put(cache, reply.clone()).catch(() => {}));
   return reply;
 };
