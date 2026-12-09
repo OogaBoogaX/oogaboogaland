@@ -49,7 +49,7 @@
     if (own && own.digest === digest) { show(current.handle, own); return; }
     let data;
     try {
-      const text = await fetchText(`${LIST}/${digest}`, LIMIT);
+      const text = await fetchText(`${LIST}/json/${digest}`, LIMIT);
       data = JSON.parse(text);
       const problem = BL.characterBaked.validate(data);
       if (problem) throw new Error(problem);
