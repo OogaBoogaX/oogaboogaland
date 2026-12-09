@@ -31,7 +31,8 @@ all CI; it keeps unfinished submissions out of character intake and review.
 PR creation, new commits, reopening and ready-for-review events trigger trusted
 code from `rock`. Draft PRs wait. A read-only push signal covers repository branch
 commits without a PR; fork commits become visible through PRs. Periodic sweeps
-recover dropped events and inspect open PRs and standalone branch heads. Standalone
+recover dropped events and inspect open PRs and standalone branch heads (not `pr-assets/`
+branches, which only hold a PR description's pictures). Standalone
 submissions require a verified signature with the same linked GitHub author and
 committer. A PR's authenticated author is its ownership authority; an arbitrary
 commit name or email is insufficient.
