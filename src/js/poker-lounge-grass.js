@@ -86,7 +86,7 @@
       if(solids.some(s=>Math.abs(s.x-x)<s.w+.16 && Math.abs(s.z-z)<s.d+.16) || BL.pokerDesertGarden.inBed(r,x,z))continue;
       const facing=rand()*tau,s=.79+.42*rand(),c=Math.cos(facing)*s,sn=Math.sin(facing)*s,o=count++*20;
       data[o]=c;data[o+2]=-sn;data[o+5]=.76+.45*rand();data[o+8]=sn;data[o+10]=c;
-      data[o+12]=r.x+x;data[o+13]=r.y+soilY;data[o+14]=r.z+z;data[o+15]=data[o+16]=1;
+      data[o+12]=r.z+z;data[o+13]=r.y+soilY;data[o+14]=-r.x-x;data[o+15]=data[o+16]=1;
     }
     return {ground:yield* turf(r,lite,slice),leaves:blades(lite),data:data.subarray(0,count*20),count};
   };
@@ -94,7 +94,7 @@
     const ground=S.createNode({geometry:built.ground,position:{x:0,y:soilY,z:0},rotation:{x:-Math.PI/2,y:0,z:0},sightHidden:true});
     const data=lite?built.data.slice():built.data;
     const node=S.createNode({geometry:built.leaves,instanceData:data,instanceCount:built.count,instanceVersion:1,sightHidden:true,
-      cullSphere:[r.x,r.y+.14,r.z,Math.hypot(r.w,r.d)/2+.4]});
+      cullSphere:[r.z,r.y+.14,-r.x,Math.hypot(r.w,r.d)/2+.4]});
     S.addChild(room,ground,node);
     let last=-1;
     return (time,calm,tier)=>{

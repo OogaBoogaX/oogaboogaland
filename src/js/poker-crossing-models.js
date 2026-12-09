@@ -1,5 +1,5 @@
 // Ember Den's bridge to the chapel's island, laid out by `BL.pokerCrossing`. A white marble deck on the walkway's level
-// leaves the bar end's terrace through its balustrade's gap, runs out over the pool, past its far edge and on over open
+// leaves the west terrace through its balustrade's gap, runs out over the pool, past its far edge and on over open
 // space to the island's rim; the walkway's own balustrade (`pokerGlazing.balustrade`) follows it out on darker kerbs
 // either side, standing on the gap's newels' line. Over the water marble piers carry it down to the pool's bed, the
 // last short of the water's edge (`WATER_EDGE_Z`); from that last bent on, a shallow timber truss runs along under each
@@ -49,16 +49,14 @@
       if (far) G.balustrade(parts, lite, true, C.X + s * EDGE, SPLIT, C.LAND_Z, SEGMENTS - NEAR_BAYS, true);
       else {
         const x=C.X+s*EDGE;
-        if(s>0)G.balustrade(parts,lite,true,x,START,SPLIT,NEAR_BAYS,true);
+        if(s<0)G.balustrade(parts,lite,true,x,START,SPLIT,NEAR_BAYS,true);
         else {
-          const walk=BL.pokerPromenade,before=walk.joinZ+walk.half,after=walk.joinZ-walk.half;
+          const walk=BL.pokerPromenade,before=walk.joinX+walk.half,after=walk.joinX-walk.half;
           G.balustrade(parts,lite,true,x,START,before,Math.max(1,Math.round((START-before)/SPAN)),true);
           G.balustrade(parts,lite,true,x,after,SPLIT,Math.round((after-SPLIT)/SPAN),true);
         }
       }
     }
-    // A capped lookout at the old bridge's inner end. Visitors enter from its western side.
-    if(!far)G.balustrade(parts,lite,false,C.HEAD_Z,C.X-EDGE,C.X+EDGE,1,true);
     // A bent on each of PIERS' lines (over the water, so all in the near part): two square piers under the kerbs from
     // the pool's bed to a capping beam under the deck.
     const bed = BL.pokerAquarium.BED, tall = UNDER - 0.3 - bed;
@@ -129,11 +127,29 @@
     for(let k=0;k<SEGMENTS;k++){
       const z1=k?C.HEAD_Z-k*SPAN:START,z0=C.HEAD_Z-(k+1)*SPAN;
       const clear=smooth((z0+z1)/2,SPLIT-12,SPLIT+18);
-      if(clear>0)strip(C.X-C.HALF+.04,C.X+C.HALF-.04,z0+.018,z1-.018,clear);
+      if(clear>0)strip(z0+.018,z1-.018,-C.HALF+.04,C.HALF-.04,clear);
     }
     g.reflector=true; g.gloss=BL.pokerFloor.GLOSS; g.trimReflectionInstances=true; g.castShadow=false;
     return g;
   });
+  // One scrolling atlas and one mesh repeated down the centre in five-metre spans.
+  const runner=(root,far,lite)=>{
+    if(typeof CanvasRenderingContext2D==="undefined")return null;
+    const half=C.HALF*.66, g=M.geometry();
+    const rain=BL.pokerHall.amberRain(16,192,[-half,0,2*half,SPAN],lite);
+    const rows=lite?8:1;
+    for(let j=0;j<rows;j++){
+      const a=j*SPAN/rows,b=(j+1)*SPAN/rows;
+      M.face(g,[[-half,a],[half,a],[half,b],[-half,b]].map(([x,y])=>M.pushVert(g,x,y,0)),[255,255,255],{emissive:1});
+    }
+    g.castShadow=false;g.imageSurface=rain.surface;
+    for(let k=0;k<SEGMENTS;k++){
+      const n=S.createNode({geometry:g,position:{x:C.X,y:C.DECK_Y+.009,z:START-k*SPAN},
+        rotation:{x:-Math.PI/2,y:0,z:0},sightHidden:true});
+      n.glow=1;n.depthBias=lite?-LITE_BIAS-.02:0;S.addChild(k<NEAR_BAYS?root:far,n);
+    }
+    return rain.scroll;
+  };
   const bridge = lite => {
     const root = S.createNode(), far = S.createNode(), lanterns = [], bias = lite ? -LITE_BIAS : 0;
     for (const inside of [false, true]) {
@@ -147,8 +163,8 @@
     }
     const polish = lite ? null : S.createNode({ geometry: { ...promenadePolish() }, position: {x:0,y:C.DECK_Y+.012,z:0},
       rotation:{x:-Math.PI/2,y:0,z:0}, sightHidden:true });
-    if(polish)S.addChild(root,polish);
-    return { root, far, lanterns, polish };
+    root.rotation.y=Math.PI/2;
+    return { root, far, lanterns, polish, scroll:runner(root,far,lite) };
   };
 
   // Deep layers enclose the island. Detached banks roll over the water closer to the casino.
@@ -369,6 +385,7 @@
   // held at least that strong once the hall is hidden behind them, so from the island the bridge runs back into fog.
   const bank = (tier, lite, phase = 0) => {
     const root = S.createNode({ sightHidden: true }), count = lite ? 0 : COUNTS[tier] || COUNTS.low;
+    root.rotation.y=Math.PI/2;
     let sheets = null, last = 0, clock = phase;
     const shapes = [];
     if (lite) {
@@ -457,7 +474,7 @@
           const sideWeight = Math.abs(yaw) === H ? 1 - .95 * frontView : 1;
           const opacity = sideWeight * (yaw === 0 && z >= F - BACK ? Math.min(1, strength + back) : strength) * smooth(RECT.facing, 0.08, 0.4) * near;
           // Every other sheet mirrored, so neighbours do not repeat the picture.
-          writeUpright(d, i * FLOATS, sx, y, sz, yaw, i & 1 ? -w : w, h, opacity);
+          writeUpright(d, i * FLOATS, sz, y, -sx, yaw+H, i & 1 ? -w : w, h, opacity);
         }
         sheets.instanceVersion++;
         sheets.visible = Math.max(strength, back) > 0.002;

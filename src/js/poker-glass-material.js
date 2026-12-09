@@ -63,7 +63,7 @@
     if(!surface)return;
     const src=surface.canvas||surface.fallback();
     const room=window.BL.pokerSalons.ROOMS[0];
-    surface.glazing={map:yield* relief(src,kind,slice),fire:new Float32Array([room.x,room.y+1.85,room.z-room.d/2+2.2]),
+    surface.glazing={map:yield* relief(src,kind,slice),fire:new Float32Array([room.z-room.d/2+2.2,room.y+1.85,-room.x]),
       sky:kind==="roof"?1.04:kind==="hearth"?.99:kind==="entrance"?.84:kind==="shade"?.86:.96};
   };
   window.BL.pokerGlassMaterial={fitSteps};

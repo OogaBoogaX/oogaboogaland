@@ -891,7 +891,7 @@
     S.addChild(environment, floor.root, vault.root, glazing.root);
     if (trees.length) S.addChild(environment, BL.pokerHoliday.build(trees, lite, date instanceof Date ? date : undefined));
     // A colonnade of round columns before the glass.
-    for (const side of [-1, 1]) for (const z of BL.pokerGlazing.COLUMN_Z) if (side < 0 || z !== 0) S.addChild(environment, node(geo.column, BL.pokerGlazing.columnX(side,z), 0, z));
+    for (const side of [-1, 1]) for (const z of BL.pokerGlazing.COLUMN_Z) if (z !== 0) S.addChild(environment, node(geo.column, BL.pokerGlazing.columnX(side,z), 0, z));
     for (let f = 0; f < 3; f++) {
       const z = (f - 1) * 24;
       S.addChild(fixtures, node(geo.chandelier, 0, CHANDELIER_LIFT, z));

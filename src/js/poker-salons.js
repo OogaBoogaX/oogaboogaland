@@ -260,6 +260,7 @@
       // Built after the glass install: it hangs copies of the finished glasswork (windows, end murals, vault) and the entry's leaves.
       if(exterior)S.removeChild(root,exterior);
       exterior=BL.pokerLoungeExterior.build(r,glasswork,entry,lite).root;
+      exterior.rotation.y=Math.PI/2;
       S.addChild(exterior,gardens);S.addChild(root,exterior);
       const surfaces=new Set();
       const gather=node=>{if(node.geometry)surfaces.add(node.geometry);for(const child of node.children)gather(child);};
@@ -275,7 +276,8 @@
     ROOMS.forEach((r, i) => {
       if(i===2){rooms.push(high.deck);solids.push(high.solids);return;}
       if(i===0){
-        rooms.push(add(root,null,r.x,r.y,r.z));solids.push([]);return;
+        const nave=add(root,null,r.z,r.y,-r.x);nave.rotation.y=Math.PI/2;
+        rooms.push(nave);solids.push([]);return;
       }
       const g = interior(i, lite), room = add(root, g.geometry, r.x, r.y, r.z);
       rooms.push(room); solids.push(i===1 ? g.solids.slice() : g.solids);
@@ -305,8 +307,8 @@
       if (i === 1) { targets.push(storageDoor); return; }
       const p = origin(from);
       if (i === 6) {
-        const card = add(root, BL.pokerSpeakeasy.passCard(), p.x + x, p.y + .539, p.z + z);
-        card.rotation.x=-Math.PI/2;card.rotation.y=.20;
+        const card = add(root, BL.pokerSpeakeasy.passCard(), p.z + z, p.y + .539, -p.x - x);
+        card.rotation.x=-Math.PI/2;card.rotation.y=Math.PI/2+.20;
         targets.push(card); return;
       }
       const parts = [mesh(1.9, 0.51, 0.12, LACQUER, 0, 0, 0), mesh(1.94, 0.045, 0.15, GOLD, 0, 0.27, 0),
@@ -329,8 +331,8 @@
     // Build in slices even if a flying visitor reaches the far end before the chapel is ready.
     const approach=(position,id)=>{
       if(lounge.ready || id!==-1 || BL.offlineLoungePack)return;
-      const C=BL.pokerCrossing,out=C.zoneAt(position.x,position.z)!==C.ZONE.HALL;
-      if(out || Math.abs(position.y)<6 && Math.hypot(position.x-C.X,position.z-C.HEAD_Z)<8)lounge.step(4);
+      const C=BL.pokerCrossing,out=C.worldZone(position.x,position.z)!==C.ZONE.HALL;
+      if(out || Math.abs(position.y)<6 && Math.hypot(position.x-C.HEAD_Z,position.z+C.X)<8)lounge.step(4);
     };
     // The chapel built at once, for a spawn inside it or out on the crossing.
     const finish=()=>{if(!lounge.ready && !BL.offlineLoungePack)lounge.step(Infinity);};

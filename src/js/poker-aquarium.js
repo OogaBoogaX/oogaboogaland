@@ -3,7 +3,7 @@
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
   const TOP=BL.pokerFloor.TOP, BED=TOP-26, G=BL.pokerGlazing;
-  const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=BL.pokerCrossing.WATER_EDGE_Z, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
+  const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=rear-150, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
   const vault=BL.pokerTreasury.bounds;
   // The vault meets the rear wall. The chapel stands on its own island out past the water (poker-crossing.js).
   // The east and south arms join the existing water around the dry casino. The old
@@ -31,8 +31,10 @@
     const random=BL.math.mulberry32(60138);
     // Clip the water sheet to the stair-core frames. Keep the existing Canvas tile grid and
     // the continuous bed below; only tiles crossed by an enclosure need shorter faces.
+    // The crossing runs west. Leave open space under its truss and the floating island.
+    const C=BL.pokerCrossing;
+    const dry=[...BL.pokerVaultStairs.shells,{x0:C.BANK.z0,x1:C.WATER_EDGE_Z,z0:-C.BANK.x1,z1:-C.BANK.x0}];
     const waterTile=(x0,x1,z0,z1,at=0)=>{
-      const dry=BL.pokerVaultStairs.shells;
       for(let i=at;i<dry.length;i++){
         const h=dry[i],a=Math.max(h.x0,x0),b=Math.min(h.x1,x1),c=Math.max(h.z0,z0),d=Math.min(h.z1,z1);
         if(a>=b || c>=d)continue;

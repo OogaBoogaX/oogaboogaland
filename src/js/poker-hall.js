@@ -480,12 +480,14 @@
     }
     ctx.putImageData(image,0,0);return canvas;
   };
+  const amberRain=(columns,rows,rect,lite)=>codeRain(columns,rows,192,1749,rect,
+    "#191311",["#653318","#8e4619","#b95d1d","#e48430","#ffb656"],!lite);
   const lineChannel = (root,panels,lite) => {
     const rect=[-CODE_WIDTH*DIAGONAL/2,0,CODE_WIDTH*DIAGONAL,CODE_LENGTH];
     // The two palettes have identical glyphs and scroll phases, so only their ink changes.
     const stream=(back,ink)=>codeRain(72,192,192,1749,rect,back,ink,!lite);
     const warm=typeof CanvasRenderingContext2D==="undefined"?null:
-      stream("#191311",["#653318","#8e4619","#b95d1d","#e48430","#ffb656"]);
+      amberRain(72,192,rect,lite);
     const cold=warm && stream(ICE_BACK,ICE_INK);
     const skins=new Map(), blends=[], outflows=[], half=Math.PI/8;
     const wash=warm && outletWash(warm.surface.canvas.width,2*warm.ctx.canvas.height);
@@ -767,5 +769,5 @@
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, clock, vaultDoor, iceChain, halving, aquarium, observe, blockRibbon, update, dispose };
   };
-  BL.pokerHall = Object.freeze({ build, hangMoon, lunarSurface });
+  BL.pokerHall = Object.freeze({ amberRain, build, hangMoon, lunarSurface });
 })();
