@@ -12,10 +12,40 @@
   const { clamp } = BL.math;
   const TONES = 12, NOISES = 12, NOISE_SECONDS = 2, MASTER = 0.6, REF = 9, PAN = 0.75;
 
+  // Vocal folds and vocal tract: pitch in Hz, two mouth resonances, how uneven successive
+  // pulses are, and how much air escapes. The cat's alternating pulses give its roar a rasp.
+  const THROATS = [
+    { pitch: 440, mouth: 1200, throat: 2750, rough: 0.12, air: 0.10, length: 0.32 },
+    { pitch: 86, mouth: 390, throat: 880, rough: 0.76, air: 0.36, length: 0.65 },
+    { pitch: 67, mouth: 320, throat: 710, rough: 0.36, air: 0.14, length: 0.38 },
+    { pitch: 129, mouth: 640, throat: 1250, rough: 0.15, air: 0.17, length: 0.34 }
+  ];
+  // Bake one breath of irregular glottal pulses per throat. End the loop between pulses.
+  const breath = (ctx, spec) => {
+    const rate = 16000, buf = ctx.createBuffer(1, rate, rate), data = buf.getChannelData(0);
+    let start = 0, alternate = false;
+    while (start < rate) {
+      const period = Math.round(rate / spec.pitch * (0.94 + 0.12 * Math.random()));
+      if (start + period > rate) break;
+      const strength = (0.85 + 0.15 * Math.random()) * (alternate ? 1 - spec.rough : 1);
+      const opening = 0.36 + 0.1 * Math.random();
+      for (let i = 0; i < period; i++) {
+        const phase = i / period;
+        // Airflow rises gradually and closes sharply. Its derivative drives the vocal tract.
+        const pulse = phase < opening ? Math.sin(Math.PI * phase / opening) * 0.22 :
+          phase < opening + 0.12 ? -Math.sin(Math.PI * (phase - opening) / 0.12) * (0.22 * opening / 0.12) : 0;
+        data[start + i] = strength * pulse + spec.air * (Math.random() * 2 - 1) * Math.sin(Math.PI * phase);
+      }
+      start += period;
+      alternate = !alternate;
+    }
+    return { buffer: buf, end: start / rate };
+  };
+
   const create = () => {
     let ctx = null, master = null, buffer = null, muted = BL.sound.muted, toneNext = 0, noiseNext = 0, heard = 0;
     const soundChannel = BL.sound.channel("chess");
-    const tones = [], noises = [];
+    const tones = [], noises = [], voices = [];
     const ear = { x: 0, z: 0, fx: 0, fz: -1 }, AT = { level: 0, pan: 0 };
 
     const gain = (value, to) => { const g = ctx.createGain(); g.gain.value = value; g.connect(to); return g; };
@@ -42,6 +72,20 @@
         const pan = panner(), g = gain(0, pan), f = filter("bandpass", 1000, 1, g), s = ctx.createBufferSource();
         s.buffer = buffer; s.loop = true; s.connect(f); s.start(0, Math.random() * NOISE_SECONDS);
         noises.push({ filter: f, gain: g, pan, until: 0 });
+      }
+      for (const spec of THROATS) {
+        const air = breath(ctx, spec), pair = [];
+        // Two of the same kind can answer one another across a capture.
+        for (let i = 0; i < 2; i++) {
+          const pan = panner(), g = gain(0, pan);
+          const upper = filter("peaking", spec.throat, 1.7, g), lower = filter("peaking", spec.mouth, 2.1, upper);
+          upper.gain.value = 7; lower.gain.value = 10;
+          const source = ctx.createBufferSource();
+          source.buffer = air.buffer; source.loop = true; source.loopEnd = air.end;
+          source.connect(lower); source.start(0, Math.random() * air.end);
+          pair.push({ source, lower, upper, gain: g, pan, until: 0 });
+        }
+        voices.push(pair);
       }
       return true;
     };
@@ -117,22 +161,34 @@
       () => { tone(0, "sine", 64, 42, 0.2, 0.42); hiss(0, "lowpass", 400, 200, 0.7, 0.16, 0.26); },
       () => { hiss(0, "lowpass", 720, 500, 0.7, 0.09, 0.16); tone(0, "sine", 82, 70, 0.07, 0.18); }
     ];
-    const ATTACK = [
-      // A monkey's shriek, twice.
-      () => {
-        tone(0, "sawtooth", 900, 1550, 0.12, 0.16, 3800); tone(0.12, "sawtooth", 1550, 820, 0.22, 0.14, 3800);
-        tone(0.34, "sawtooth", 1100, 1700, 0.1, 0.12, 3800); tone(0.44, "sawtooth", 1700, 900, 0.18, 0.1, 3800);
-      },
-      // A lion's roar, a falling saw in a growl of low noise.
-      () => { tone(0, "sawtooth", 150, 74, 0.85, 0.34, 850, 0.07); hiss(0, "bandpass", 420, 240, 0.8, 0.85, 0.26, 0.07); },
-      // A gorilla's grunt and its chest beaten.
-      () => {
-        tone(0, "sawtooth", 96, 70, 0.32, 0.22, 600, 0.03);
-        for (let i = 0; i < 4; i++) tone(0.06 + i * 0.09, "sine", 125, 72, 0.07, 0.36);
-      },
-      // A caveman's grunt as the club goes up, and its swing whooshing down.
-      () => { tone(0, "sawtooth", 165, 120, 0.18, 0.14, 800, 0.02); hiss(0.2, "bandpass", 300, 1600, 1.5, 0.24, 0.22, 0.12); }
-    ];
+    // Open the mouth into a call, then close it on the exhale. A startled reply pitches
+    // up sharply; carrying effort stays short and closed-mouthed, below the fighting calls.
+    const vocal = (kind, name, register, strength = 0) => {
+      const spec = THROATS[kind], pair = voices[kind], v = pair[0].until <= pair[1].until ? pair[0] : pair[1];
+      const effort = name === "drag" || name === "lift", hurt = name === "hurt", t = ctx.currentTime;
+      const variation = 0.90 + 0.20 * Math.random();
+      const dur = strength ? 0.12 * variation : spec.length * variation * (effort ? 0.57 : hurt ? 0.75 : 1);
+      const peak = t + dur * (hurt ? 0.13 : 0.27), end = t + dur;
+      const pitch = register * variation * (hurt ? 1.23 : effort ? 0.85 + 0.28 * strength : 1);
+      const rate = v.source.playbackRate;
+      glide(rate, t, pitch * 0.86, pitch * (kind === 0 || hurt ? 1.52 : 1.16), peak - t);
+      rate.exponentialRampToValueAtTime(pitch * 0.78, end);
+      const mouth = spec.mouth * variation * (effort ? 0.76 + 0.42 * strength : 1);
+      glide(v.lower.frequency, t, mouth * 0.66, mouth * 1.18, peak - t);
+      v.lower.frequency.exponentialRampToValueAtTime(mouth * 0.72, end);
+      glide(v.upper.frequency, t, spec.throat * variation, spec.throat * variation * 0.84, dur);
+      const g = v.gain.gain, level = Math.max(0.0003, AT.level * (effort ? 0.19 + 0.43 * strength : hurt ? 0.31 : 0.4));
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(0.0001, t);
+      g.linearRampToValueAtTime(level, peak);
+      g.exponentialRampToValueAtTime(level * 0.68, t + 0.67 * dur);
+      g.exponentialRampToValueAtTime(0.0001, end);
+      g.setValueAtTime(0, end + 0.005);
+      v.pan.pan.setValueAtTime(AT.pan, t);
+      v.until = end + 0.005;
+      // The lion's chest resonates beneath the airy rasp, following the same exhale.
+      if (kind === 1 && effort) tone(0, "triangle", 112 * pitch, 76 * pitch, dur, 0.19 + 0.18 * strength, 320, peak - t);
+    };
     const HIT = [
       () => { clicks(0, 1200, 5, 0.06, 0.03, 0.34); },
       () => { hiss(0, "lowpass", 900, 300, 0.7, 0.26, 0.34); tone(0, "sine", 82, 50, 0.22, 0.34); },
@@ -165,13 +221,18 @@
       ear.x = x; ear.z = z;
       if (d > 1e-4) { ear.fx = fx / d; ear.fz = fz / d; }
     };
-    const cue = (name, kind, x, z) => {
+    const cue = (name, kind, x, z, register = 1, strength = 0) => {
       heard++;
       if (muted || !open()) return;
       if (ctx.state === "suspended") ctx.resume().catch(() => {});
       place(x, z);
       if (name === "step") STEP[kind]();
-      else if (name === "attack") ATTACK[kind]();
+      else if (name === "attack") {
+        vocal(kind, name, register, strength);
+        if (kind === 2) for (let i = 0; i < 4; i++) tone(0.06 + i * 0.09, "sine", 125, 72, 0.07, 0.27);
+        if (kind === 3) hiss(0.2, "bandpass", 300, 1600, 1.5, 0.24, 0.22, 0.12);
+      }
+      else if (name === "hurt" || name === "lift" || name === "drag") vocal(kind, name, register, strength);
       else if (name === "hit") { HIT[kind](); shatter(); }
       else if (name === "leap") leap();
       else if (name === "land") land();
@@ -189,7 +250,7 @@
       document.removeEventListener("visibilitychange", onVisibility);
       if (ctx) ctx.close().catch(() => {});
       ctx = master = buffer = null;
-      tones.length = noises.length = 0;
+      tones.length = noises.length = voices.length = 0;
     };
     return { listen, cue, dispose, get heard() { return heard; }, get open() { return !!ctx; } };
   };
