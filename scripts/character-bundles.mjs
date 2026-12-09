@@ -336,9 +336,10 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
         const review = await reviewDecision(gh, pr);
         await status(pr.head.sha, STATUS, "success", "System bundle: source ownership revalidated");
         await status(pr.head.sha, IDENTITY_STATUS, checked.entries.length ? "success" : "pending", checked.entries.length ? "Bundled identities and immutable sources verified" : "Empty placeholder; waiting for submissions");
-        // Custom code is reviewed once its author has stopped changing it.
+        // Custom code is put to a maintainer once its author has stopped changing it; their
+        // approval of this exact head is the review, so it never waits on the settle.
         const settles = checked.lane === "manual" ? settledAt(checked.state) : 0, settling = settles > now().getTime();
-        const ready = checked.entries.length > 0 && !review.changesRequested && !settling && (checked.lane === "daily" || review.approved);
+        const ready = checked.entries.length > 0 && !review.changesRequested && (checked.lane === "daily" || review.approved);
         await status(pr.head.sha, BUNDLE_STATUS, ready ? "success" : "pending", ready ? "Scanned provenance and review policy satisfied"
           : !checked.entries.length ? "Empty bundle waiting for character submissions"
           : settling ? `Settling until ${new Date(settles).toISOString().slice(0, 16).replace("T", " ")} UTC: a version changed in the last ${SETTLE_HOURS} hours`

@@ -986,17 +986,26 @@ test("a version already replaced never comes back over its replacement, from any
 test("a manual bundle asks for review only once every version has sat unchanged for a day", async () => {
   const f = pacingFixture();
   await f.intake();
-  f.review(true);
   f.clock.now = NOW + 23 * 3600000;
   await f.coordinator.intake({ pr: f.manual.number });
   assert.equal(f.gate().state, "pending");
   assert.match(f.gate().description, /Settling until 2026-10-05 12:00 UTC/);
   f.clock.now = NOW + 24 * 3600000 + 1;
   await f.coordinator.intake({ pr: f.manual.number });
-  assert.equal(f.gate().state, "success");
-  f.review(false);
-  await f.coordinator.intake({ pr: f.manual.number });
   assert.equal(f.gate().state, "pending", "settling never stands in for approval");
+  assert.match(f.gate().description, /approve this exact head/);
+  f.review(true);
+  await f.coordinator.intake({ pr: f.manual.number });
+  assert.equal(f.gate().state, "success");
+});
+
+test("a maintainer's approval of a manual bundle passes it while it still settles", async () => {
+  const f = pacingFixture();
+  await f.intake();
+  f.review(true);
+  f.clock.now = NOW + 23 * 3600000;
+  await f.coordinator.intake({ pr: f.manual.number });
+  assert.equal(f.gate().state, "success");
 });
 
 test("queued custom identities reserve defaults without executing source and require trusted provenance", async () => {
