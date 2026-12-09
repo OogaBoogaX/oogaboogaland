@@ -4495,7 +4495,7 @@ const LANES = Number(process.env.LANES) || (availableParallelism() >= 12 ? 3 : 2
 // can reach every scene and asks for `full`. `changed --list` prints the choice and why, and runs nothing.
 const CARNIVAL = ["skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride"], RETRO = ["invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
 const DEFER_SCENES = [
-  [/^poker|^lounge-track/, ["poker"]], [/^chess$/, ["chess"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
+  [/^poker|^lounge-track/, ["poker"]], [/^chess$/, ["chess", "bifrost"]], [/^chess-scene$/, ["chess"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
   [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
@@ -5127,13 +5127,6 @@ const doorReadyChecks = async () => {
   }
 };
 const deferredLoadingChecks = async () => {
-  {
-    const loads = [], BL = { scene: {}, scenes: {}, math: { clamp() {} },
-      glRenderer: { POINT_LIGHT_CAPACITY: 32 }, deferred: { load: id => { loads.push(id); return Promise.resolve(); } } };
-    runInNewContext(await readFile(join(root, "src/js/scene-chess.js"), "utf8"), { window: { BL } });
-    await BL.scenes.chess.prepare();
-    record("Chess shell stays unfinished and prepares the chess bundle alone", loads.length === 1 && loads[0] === "chess" && BL.scenes.chess.wip === true, JSON.stringify({ loads, wip: BL.scenes.chess.wip }));
-  }
   const source = await readFile(join(root, "src/js/deferred.js"), "utf8"), rows = [];
   // `gone` names the files a deploy has removed: their HEAD probe answers 404, any other 200.
   const fixture = (gone = [], stalled = false, id = "drop") => {
@@ -5145,12 +5138,17 @@ const deferredLoadingChecks = async () => {
     const context = { window: { BL: { deferredScripts: { [baseGroup]: baseFile, [`${id}-scene`]: "/scene.js" } } }, document, fetch, AbortController,
       setTimeout: fn => { timers.set(++serial, fn); return serial; }, clearTimeout: id => timers.delete(id) };
     runInNewContext(source, context);
-    const BL = context.window.BL, shell = BL.deferred.scene(id);
+    const BL = context.window.BL;
+    if (id === "chess") {
+      BL.arcadeModels = { CABINETS: [] };
+      runInNewContext(readFileSync(join(root, "src/js/scene-deferred.js"), "utf8"), context);
+    }
+    const shell = BL.scenes?.[id] || BL.deferred.scene(id);
     if (id === "hangar") BL.deferred.scene("factory");
     const scripts = () => nodes.filter(n => n.tag === "script"), links = () => nodes.filter(n => n.tag === "link");
     const base = () => {
       if (id === "hangar") BL.deferred.scene("factory", { enter() {} });
-      else BL[{ poker: "pokerHud", drop: "dropAudio", race: "raceAudio", mine: "mineCrew", orbit: "rocketAudio" }[id]] = {};
+      else BL[{ poker: "pokerHud", chess: "chessHud", drop: "dropAudio", race: "raceAudio", mine: "mineCrew", orbit: "rocketAudio" }[id]] = {};
       scripts().find(n => n.src.startsWith(baseFile)).onload();
     };
     const timeout = () => { const [id, fn] = timers.entries().next().value; timers.delete(id); fn(); };
@@ -5231,7 +5229,7 @@ const deferredLoadingChecks = async () => {
   }
   // The three game helper groups and the hangar's Factory prerequisite must finish before their scenes execute.
   // Loading a scene starts its prerequisite and scene preload together; the definition alone cannot settle it.
-  for (const id of ["race", "mine", "orbit", "hangar", "poker"]) {
+  for (const id of ["race", "mine", "orbit", "hangar", "poker", "chess"]) {
     const f = fixture([], false, id), group = `${id}-scene`, pending = f.BL.deferred.load(group);
     let settled = false; pending.then(() => { settled = true; });
     const beside = f.scripts().length === 1 && f.scripts()[0].src === f.baseFile
@@ -5244,17 +5242,24 @@ const deferredLoadingChecks = async () => {
     if (!script) { rows.push({ path: `${id} helpers precede their scene`, ok: false, script: false }); continue; }
     const ordered = f.BL.deferred.present(f.baseGroup) && !f.BL.deferred.present(group) && !settled;
     const enter = () => id;
-    if (id === "poker") {
+    if (id === "chess") {
+      f.BL.glRenderer = { POINT_LIGHT_CAPACITY: 32 };
+      runInNewContext(await readFile(join(root, "src/js/math.js"), "utf8"), f.context);
+      runInNewContext(await readFile(join(root, "src/js/scene-chess.js"), "utf8"), f.context);
+    } else if (id === "poker") {
       f.BL.pokerThemes = { club: {} };
       f.BL.glRenderer = { POINT_LIGHT_CAPACITY: 32 };
       runInNewContext(await readFile(join(root, "src/js/math.js"), "utf8"), f.context);
       runInNewContext(await readFile(join(root, "src/js/scene-poker.js"), "utf8"), f.context);
     } else f.BL.deferred.scene(id, { id, enter });
     const scene = f.BL.scenes[id];
+    let definitionOK = scene.enter === enter;
+    if (id === "poker") definitionOK = typeof scene.enter === "function" && scene.voiceZone === "emberden";
+    if (id === "chess") definitionOK = typeof scene.enter === "function" && scene.wip && scene.voiceZone === "chess-cavern";
     const waitsForLoad = !settled;
     script.onload(); await pending;
     rows.push({ path: `${id} helpers precede their scene`, ok: beside && held && ordered && waitsForLoad && settled
-      && scene === f.shell && (id === "poker" ? typeof scene.enter === "function" && scene.voiceZone === "emberden" : f.shell.enter === enter) && f.BL.deferred.load(group) === null && !f.links().length && !f.timers.size });
+      && scene === f.shell && definitionOK && f.BL.deferred.load(group) === null && !f.links().length && !f.timers.size });
   }
   // After a deploy the hashed file is gone: the error is probed, found 404, marked stale and reported once.
   {
@@ -43139,6 +43144,12 @@ const chessPlay = { name: "chess game", why: "playthrough: a visitor picks a sid
   const walking = await walkKeys(b, "portlandhodl", 0, 10, [0, 2.2], 0.45);
   record("chess walking: the Ooga moves with WASD from two camera angles round the board", allWalk(walking), JSON.stringify(walking));
   await b.evaluate(`(() => { document.querySelector('[data-chess-action="start"][data-chess-side="w"]').click(); document.querySelector('[data-scene="chess"] [data-preset="board"]').click(); window.__ooga.advance(1, 1 / 60); })()`);
+  const collision = await b.evaluate(`(() => {
+    const C = BL.scenes.chess.debug.chess, f = C.pieces.pieceAt(BL.chessSim.parse("e2"));
+    const blocked = feet => C.pieces.blockAt(f.x, f.z - 1, f.x, f.z, 0.3, feet, 1);
+    return blocked(f.y) && !blocked(f.y + f.height + 0.1);
+  })()`);
+  record("chess walking: a pawn blocks a step at its height and allows a step over its head", collision);
   const S = (n) => `BL.chessSim.parse("${n}")`, sq = (n) => b.evaluate(S(n));
   await chessClick(b, await sq("e2"));
   const picked = await chessState(b);
@@ -43190,12 +43201,48 @@ const chessKeep = { name: "chess kept", why: "rule: a game left unfinished comes
   await tourGo(b, "hub"); await tourGo(b, "chess");
   // The restored clocks start from `gameTime` 0, so the side to move has spent exactly the scene's time since arrival.
   const back = await b.evaluate(`(() => { const C = BL.scenes.chess.debug.chess, s = C.game.state(); return { moves: s.moveCount, turn: s.turn, spent: C.gameTime * 1000, w: s.clocks.w, b: s.clocks.b, d4: s.board[BL.chessSim.parse("d4")] }; })()`);
+  const paused = await b.evaluate(`(() => {
+    const C = BL.scenes.chess.debug.chess; C.action("pause");
+    const s = C.game.state(); return [s.moveCount, s.first, s.clocks.w, s.clocks.b];
+  })()`);
+  await tourGo(b, "hub"); await tourGo(b, "chess");
+  const resumed = await b.evaluate(`(() => {
+    const C = BL.scenes.chess.debug.chess; window.__ooga.advance(3, 1 / 30);
+    const s = C.game.state(); return { paused: C.play.paused, clocks: [s.moveCount, s.first, s.clocks.w, s.clocks.b] };
+  })()`);
+  record("chess kept: a paused game stays paused across a visit", resumed.paused && paused.every((v, i) => v === resumed.clocks[i]), JSON.stringify({ paused, resumed }));
   await b.evaluate(`(() => { const C = BL.scenes.chess.debug.chess; C.action("resign"); })()`);
   await tourGo(b, "hub"); await tourGo(b, "chess");
   const after = await b.evaluate(`({ playing: !!BL.scenes.chess.debug.chess.game, kept: !!window.__ooga.scene && !!BL.scenes.chess.debug.chess })`);
   record("chess kept: an unfinished game returns move for move with its clocks as left, and a resigned one does not", back.moves === before.moves && back.d4 === 1 && Math.abs(back.w - (before.w - (back.turn === "w" && back.moves >= 2 ? back.spent : 0))) < 1 && Math.abs(back.b - (before.b - (back.turn === "b" && back.moves >= 2 ? back.spent : 0))) < 1 && !after.playing, JSON.stringify({ before, back, after }));
 } };
-scene("chess", { query: "chessseed=7&character=portlandhodl", steps: [chessPlay, chessKeep, trip("chess")] });
+const chessPracticeUndo = { name: "chess practice undo", why: "rule: only the seated board moves, and a takeback removes the discarded increment and rating", run: async b => {
+  const square = await b.evaluate(`(() => {
+    const d = BL.scenes.chess.debug, C = d.chess, me = d.crew.player;
+    const i = C.club.tables.find(t => C.club.waitingAt(t.index)).index, spot = {};
+    C.gallery.behind(i, 1 - C.club.waitingAt(i).seat.k, 0, spot);
+    Object.assign(me.root.position, { x: spot.x, y: me.baseY, z: spot.z });
+    C.practice(i, -1); C.tableAction("control", "blitz"); C.tableAction("table-play"); C.tableAction("table-colour", "w");
+    C.practice(i, BL.chessSim.parse("e2"));
+    document.querySelector('[data-scene="chess"] [data-preset="entrance"]').click();
+    window.__ooga.advance(1, 1 / 60);
+    return BL.chessSim.parse("e4");
+  })()`);
+  await chessClick(b, square);
+  const r = await b.evaluate(`(() => {
+    const C = BL.scenes.chess.debug.chess, i = C.play.table, at = BL.chessSim.parse;
+    const isolated = i >= 0 && C.selected === at("e2") && C.game.state().moveCount === 0;
+    const clock = () => C.game.state().clocks.w, key = "ooga-chess-elo/" + C.play.player;
+    const rating = () => localStorage.getItem(key), before = rating(), start = clock();
+    C.practice(i, at("e4")); const moved = clock();
+    C.action("resign"); const rated = rating();
+    C.action("undo"); const reset = rating() === before && clock() === start;
+    C.practice(i, at("e2")); C.practice(i, at("e4")); C.action("resign");
+    return { isolated, reset, once: rated !== before && rating() === rated, increment: moved - start };
+  })()`);
+  record("chess practice: a pit click cannot order a table move, and replaying a result earns exactly one increment and one rating change", r.isolated && r.reset && r.once && r.increment === 3000, JSON.stringify(r));
+} };
+scene("chess", { query: "chessseed=7&character=portlandhodl", steps: [chessPlay, chessKeep, chessPracticeUndo, trip("chess")] });
 scene("chess", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("chess", { card: '[data-intro="chess"]', required: ["#joy-move", "#joy-look", '[data-chess-action="start"]', "#leave-hud"] })] });
 scene("hub", { label: "weapons", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&weapon=2&mag=1&ammo=6&jetpack=1&gorillarage=1", steps: [hubCombatGate, ...[hubAk, hubMelee, hubJetpack].map(gameCombat)] });
 // Her greeting comes once a page, to a fresh landing nothing has moved, so the guide has its own page.
@@ -47884,6 +47931,9 @@ const chessChecks = (BL) => {
     const w = S.create(0), firstW = w.state().first;
     w.advance(S.FIRST_MS - 1);
     const open = !w.state().result && w.state().first === 1;
+    const oneLeft = S.load(w.save(), 100);
+    oneLeft.advance(101);
+    record("chess sim: a rebased first-move deadline expires after its remaining millisecond", oneLeft.state().result?.kind === "abort");
     w.advance(S.FIRST_MS);
     const aw = w.state().result;
     const b = S.create(0);
@@ -47951,6 +48001,12 @@ const chessChecks = (BL) => {
       JSON.stringify({ re, rc, rq, rp }));
   }
   if (!C) return record("chess cpu: the CPU module loads", false, "BL.chessCpu missing");
+  {
+    const g = S.create(0, "7k/8/8/8/8/8/P7/R5K1 w - - 99 1"), cpu = C.create({ game: g, seed: 1, maxDepth: 2 });
+    let choice;
+    while (!(choice = cpu.step(50)));
+    record("chess cpu: resets the fifty-move counter to preserve a winning advantage", choice.from === at("a2"), JSON.stringify(choice));
+  }
   {
     // A weak player (a wide `slack`) still mates in one and still takes a queen left hanging, every seed, but does not
     // always play the same opening move; a negative slack is refused.

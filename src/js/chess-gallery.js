@@ -394,6 +394,15 @@
       if (pages > 1) { ink.font = "20px sans-serif"; ink.fillText(`Tap for next page  ·  ${page + 1} / ${pages}`, 50, 519); }
       face.geometry = BL.poolModels.panelFrom(ink, 960, 552, 1 / 80, 1 / 80, null, face.geometry);
     };
+    const currentRating = name => read(KEY + name) ?? ratings.get(name) ?? null;
+    const setRating = (name, value) => {
+      if (value === null) ratings.delete(name); else ratings.set(name, value);
+      try {
+        if (value === null) localStorage.removeItem(KEY + name);
+        else localStorage.setItem(KEY + name, String(value));
+      } catch { /* keep the result on the wall */ }
+      paintWall();
+    };
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
@@ -685,12 +694,18 @@
       reset() { for (let i = 0; i < N; i++) finish(i); },
       // A finished game's `score` (1, 0.5 or 0) for `name` against an opponent rated `against`.
       result(name, score, against = 1200) {
-        const rating = read(KEY + name) ?? ratings.get(name) ?? 1200;
+        const previous = currentRating(name);
+        const rating = previous ?? 1200;
         const expected = 1 / (1 + 10 ** ((against - rating) / 400));
         const next = Math.round(rating + 32 * (score - expected));
-        ratings.set(name, next);
-        try { localStorage.setItem(KEY + name, String(next)); } catch { /* keep the result on the wall */ }
-        paintWall();
+        setRating(name, next);
+        return { previous, next };
+      },
+      undoResult(name, award) {
+        // Other games in this browser may have changed the rating since this award.
+        const current = currentRating(name) ?? 1200;
+        const delta = award.next - (award.previous ?? 1200);
+        setRating(name, current === award.next ? award.previous : current - delta);
       }
     };
   };

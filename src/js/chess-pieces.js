@@ -887,11 +887,11 @@
     // True when a walker's step from (ax, az) to (bx, bz) would take it deeper into a standing piece: a step that
     // leaves a piece's reach as deep or shallower is always allowed, so a piece walking onto someone never traps them.
     const provoke = f => say("hurt", f);
-    const blockAt = (ax, az, bx, bz, r, bump = false) => {
+    const blockAt = (ax, az, bx, bz, r, feet, height, bump = false) => {
       const vx = bx - ax, vz = bz - az, dd = vx * vx + vz * vz;
       for (let i = 0; i < figures.length; i++) {
         const f = figures[i];
-        if (!f.shown || f === held) continue;
+        if (!f.shown || f === held || feet >= f.y + f.height || feet + height <= f.y) continue;
         const R = f.radius + r, d0 = (ax - f.x) ** 2 + (az - f.z) ** 2, d1 = (bx - f.x) ** 2 + (bz - f.z) ** 2;
         if (d1 > d0) continue;
         const k = dd ? clamp(((f.x - ax) * vx + (f.z - az) * vz) / dd, 0, 1) : 0;

@@ -377,7 +377,7 @@
     game = BL.chessSim.load(saved.snapshot, gameTime * 1000);
     const chair = saved.chair ?? (saved.side === "b" ? 1 : 0);
     if (saved.table >= 0) gallery.orient(saved.table, (saved.side === "b" ? 1 : 0) !== chair);
-    play = { side: saved.side, chair, table: saved.table ?? -1, bot: club.byId(saved.bot), player: saved.player === undefined ? avatar.traits.name : saved.player, seed: saved.seed, captured: saved.captured, start: saved.snapshot.start, moves: [], notes: [], view: -1, paused: false };
+    play = { side: saved.side, chair, table: saved.table ?? -1, bot: club.byId(saved.bot), player: saved.player === undefined ? avatar.traits.name : saved.player, seed: saved.seed, captured: saved.captured, start: saved.snapshot.start, moves: [], notes: [], view: -1, paused: !!saved.paused };
     if (play.table < 0) placePitPlayers(people.player || avatar, false);
     // The score sheet, written again from the snapshot's moves.
     const SIM = BL.chessSim, g = SIM.create(0, play.start);
@@ -428,7 +428,7 @@
     shownResult = r;
     // An aborted game (a first move not made in time) is no game: nobody's rating moves.
     const aborted = r.kind === "abort", mine = aborted && game.state().turn === play.side;
-    if (play.player && !aborted) gallery.result(play.player, r.winner ? Number(r.winner === play.side) : 0.5, play.bot ? play.bot.rating : BL.chessClub.CPU_RATING);
+    if (play.player && !aborted) play.award = gallery.result(play.player, r.winner ? Number(r.winner === play.side) : 0.5, play.bot ? play.bot.rating : BL.chessClub.CPU_RATING);
     dropCpu(); deselect();
     const words = RESULT_WORDS[r.kind] || r.kind, won = r.winner === play.side;
     hud.toast(aborted ? `${words} · ${mine ? "you didn't" : `${opponent()} didn't`} make a first move in time` : r.winner ? `${words} · ${won ? "you win" : (play.bot ? play.bot.display : "the CPU") + " wins"}` : `${words} · a draw`);
@@ -487,12 +487,21 @@
   };
   const cutTo = (ply, words) => {
     if (!mayCut() || ply < 0 || ply >= play.moves.length) return;
+    const snap = game.save();
+    // Keep the time spent thinking, including time spent after a discarded increment.
+    const removed = snap.moves.length - ply, first = turnAt(ply);
+    snap.clocks[first] -= Math.ceil(removed / 2) * snap.inc;
+    snap.clocks[first === "w" ? "b" : "w"] -= Math.floor(removed / 2) * snap.inc;
+    if (snap.clocks.w <= 0 || snap.clocks.b <= 0) {
+      hud.hint("Too little time left to take back those moves");
+      return;
+    }
     clearPitGestures();
     dropCpu(); deselect();
     { const held = choose || draw; if (held) { choose = draw = null; hidePawns(); if (held.table !== play.table) club.release(held.table); } }
-    const snap = game.save();
-    snap.moves.length = ply; snap.result = null;
+    snap.moves.length = ply; snap.result = null; snap.firstElapsed = 0;
     game = BL.chessSim.load(snap, gameTime * 1000);
+    if (play.award) { gallery.undoResult(play.player, play.award); play.award = null; }
     play.moves.length = ply; play.notes.length = ply; play.view = -1;
     const captured = freshCaptured(), g = BL.chessSim.create(0, play.start);
     for (const m of play.moves) {
@@ -565,7 +574,7 @@
   };
   const keep = () => {
     if (!world) return;
-    world.chess = game && !game.state().result ? { snapshot: game.save(), seed: play.seed, side: play.side, chair: play.chair, captured: play.captured, player: play.player, table: play.table, bot: play.bot ? play.bot.id : null } : null;
+    world.chess = game && !game.state().result ? { snapshot: game.save(), paused: play.paused, seed: play.seed, side: play.side, chair: play.chair, captured: play.captured, player: play.player, table: play.table, bot: play.bot ? play.bot.id : null } : null;
   };
 
   // ---- the room's light ----
@@ -1168,7 +1177,7 @@
     const table = practiceNear(x, z, reach);
     if (table >= 0) return practice(table, -1);
     if (!running()) { const s = BL.chessModels.standAt(x, z); if (s) { standCard(s); return true; } return false; }
-    return avatar ? actAt(facing(avatar)) : false;
+    return !!avatar && !atTable() && actAt(facing(avatar));
   };
   const actLabel = drivenHere => {
     if (!drivenHere) return null;
@@ -1510,9 +1519,9 @@
     const playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
     const walkable = (ax, az, bx, bz, y, height, actor) => {
       if (!CM.walkable(ax, az, bx, bz, y, height, actor)) return false;
-      const bump = actor && actor === people?.player && walkingPit() && y < CM.FLOOR + 1 &&
+      const bump = actor && actor === people?.player && walkingPit() &&
         ax === actor.root.position.x && az === actor.root.position.z;
-      return !pieces.blockAt(ax, az, bx, bz, actor?.bodyRadius || 0.4, bump);
+      return !pieces.blockAt(ax, az, bx, bz, actor?.bodyRadius || 0.4, y, height, bump);
     };
     const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: true, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: (x, z) => CM.groundAt(x, z), walkable, useNear,
       residentPose: cave => { if (!seated || cave !== seated.cave) return false; seatedPose(cave); return true; } };
@@ -1786,14 +1795,12 @@
   };
   const stats = () => { let allNodes = 0, visibleNodes = 0; const walk = n => { allNodes++; for (const c of n.children) walk(c); }; walk(root); S.traverseVisible(root, () => visibleNodes++); return { allNodes, visibleNodes, targets: input.targetCount, tweens: S.tweenCount(), ...fx.stats(), ...pieces.stats(), ...club.stats(), ...(remotes ? remotes.stats() : {}) }; };
   // Voice zone: Ooga's Gambit, a portal of its own off the ₿IFRÖST chamber.
-  const scene = { id: "chess", wip: true, voiceZone: "chess-cavern", micKey: true, enter, update, overlay: dt => fx.drawOverlay(dt, extra), onKey, leave, liveGeometry, stats, renderOpts,
+  const scene = BL.deferred.scene("chess", { id: "chess", wip: true, voiceZone: "chess-cavern", micKey: true, enter, update, overlay: dt => fx.drawOverlay(dt, extra), onKey, leave, liveGeometry, stats, renderOpts,
     onDonation(donation, counted = null) {
       ctxGame.recordDonation(donation, counted && counted.exact);
       world.level = Math.min(BL.pile.MAX_BANANAS, world.level + (counted ? counted.exact : BL.game.bananasFor(donation.sats)));
     }, root: null, camera: null, input: null, debug: null,
-    agent: null, agentView: null, agentControls: null, agentHandoff: null, get inMotion() { return !!room; } };
-  scene.prepare = () => { const loading = BL.deferred.load("chess"); return loading ? loading.then(() => null) : null; };
+    agent: null, agentView: null, agentControls: null, agentHandoff: null, get inMotion() { return !!room; } });
   scene.controlsHelp = touch => { const help = pilot.controlsHelp(touch); help.title = "Ooga's Gambit · " + help.title; return help; };
   scene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
-  BL.scenes.chess = scene;
 })();
