@@ -205,7 +205,7 @@
     // The highest a panel whose left side is at x may stand, its tabs over it where it docks at the foot (the new layout
     // has none: `floating`).
     const ceiling = (b, dock, x) => dock === "bottom" ? Math.max(b.y, banner.foot) + (floating() ? 0 : TAB_EDGE)
-      : Math.max(b.y, x - (dock === "right" ? TAB_EDGE : 0) > banner.edge ? banner.corner : banner.foot);
+      : Math.max(b.y, x - (dock === "right" ? tabEdge() : 0) > banner.edge ? banner.corner : banner.foot);
     const nearestDock = (r) => {
       const b = viewport(), left = Math.abs(r.x - b.x), right = Math.abs(b.x + b.width - r.x - r.width);
       const bottom = Math.abs(b.y + b.height - r.y - r.height);
@@ -214,6 +214,8 @@
     // The new layout (game-menu.js, docs/hud-layout.md) has no tabs to keep on an edge: a window moved stands where it is
     // let go ("free"), `fit` holding it inside the screen and under the banner. Its title row moves it, as a title bar does.
     const floating = () => document.body.dataset.ui === "next";
+    // The room the tabs keep beside a panel docked at a side: none in the new layout, where a panel reaches the screen's edge.
+    const tabEdge = () => floating() ? 0 : TAB_EDGE;
     const dockAfterMove = (r) => floating() ? "free" : nearestDock(r);
     const titleBar = (target) => floating() && !phone.matches && !target.closest("button, a, input, select, textarea, label, [contenteditable]")
       ? target.closest(".sheet-content > .panel > .panel-title") : null;
@@ -252,7 +254,7 @@
       const b = viewport(), preferred = w.rect, r = w.bounds || (w.bounds = { ...preferred });
       if (!w.dock || w.dock === "free" && !floating()) w.dock = nearestDock(preferred);
       // A phone's panels stay a full-width drawer at the foot of the screen: only their height moves. The dock stays saved.
-      const dock = phone.matches ? "bottom" : w.dock, atBottom = dock === "bottom", width = Math.max(1, b.width - (atBottom ? 0 : TAB_EDGE)), foot = b.y + b.height;
+      const dock = phone.matches ? "bottom" : w.dock, atBottom = dock === "bottom", width = Math.max(1, b.width - (atBottom ? 0 : tabEdge())), foot = b.y + b.height;
       // Fitting a keyboard-reduced viewport must not overwrite the saved size.
       // Minimum sizes belong to explicit resizing, not closing a short default drawer.
       r.width = phone.matches ? width : Math.min(width, Math.max(1, preferred.width));
@@ -479,7 +481,7 @@
       if (e.isTrusted) handle.setPointerCapture(e.pointerId);
     });
     const resize = (w, r, corner, dx, dy) => {
-      const dock = w.node.dataset.dock, b = viewport(), minLeft = b.x + (dock === "right" ? TAB_EDGE : 0), maxRight = b.x + b.width - (dock === "left" ? TAB_EDGE : 0);
+      const dock = w.node.dataset.dock, b = viewport(), minLeft = b.x + (dock === "right" ? tabEdge() : 0), maxRight = b.x + b.width - (dock === "left" ? tabEdge() : 0);
       const minTop = ceiling(b, dock, r.x), minWidth = Math.min(300, Math.max(1, maxRight - minLeft)), minHeight = Math.min(coarse.matches && dock === "bottom" ? drawerHeight(b) : 263, Math.max(1, b.y + b.height - minTop));
       let left = r.x, top = r.y, right = r.x + r.width, foot = r.y + r.height;
       if (corner.includes("w")) left = Math.max(minLeft, Math.min(right - minWidth, left + dx));

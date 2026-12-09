@@ -401,6 +401,12 @@ export class Room extends DurableObject {
     for (const p of this.players.values()) if (p.zone === zone) this.send(p.ws, text);
   }
 
+  // Whether anyone signed in is in the Ember Den (blackjack and the poker floor alike): a kept poker table plays on until nobody is.
+  denOccupied() {
+    for (const p of this.players.values()) if (p.zone === "emberden" || p.zone === "ember-den" || typeof p.zone === "string" && p.zone.startsWith("emberden.")) return true;
+    return false;
+  }
+
   deckGuest(id) {
     const p=this.players.get(id),s=this.rollers;
     return !!p && !!p.body && !p.held && p.zone==="emberden" && rollers.deck(p) &&

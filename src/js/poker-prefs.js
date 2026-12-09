@@ -1,9 +1,10 @@
 // How the visitor likes the Ember Den to look, kept in this browser (localStorage KEY) and changed on the Ember Den tab's
-// Settings page (poker-den.js): the names over players, bets in big blinds, a colour a suit, and the player list's size.
+// Settings page (poker-den.js): the names over players, bets in big blinds, a colour a suit, the player list's size, and
+// whether Fold on the visitor's turn is held to fold (`holdFold`, poker-hud.js `holdToFold`).
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const KEY = "ooga-poker-prefs", BASE = { names: true, blinds: false, suits: false };
+  const KEY = "ooga-poker-prefs", BASE = { names: true, blinds: false, suits: false, holdFold: true };
   const state = { ...BASE }, listeners = new Set();
   try { const saved = JSON.parse(localStorage.getItem(KEY)); for (const k in BASE) if (saved && typeof saved[k] === "boolean") state[k] = saved[k]; } catch { /* nothing saved, or storage refused */ }
   const set = (key, on) => {

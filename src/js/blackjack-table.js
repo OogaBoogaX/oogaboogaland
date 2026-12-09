@@ -623,19 +623,27 @@
       }
       if (e.key === "Escape" && glance) { e.preventDefault(); setGlance(0); return true; }
       if (e.key === "Escape") { e.preventDefault(); close(); return true; }
+      // − and + lower and raise the bet by the table's least, while bets are open.
+      const nudge = e.key === "-" || e.key === "_" ? -1 : e.key === "=" || e.key === "+" ? 1 : 0;
+      if (nudge && !e.metaKey && !e.ctrlKey && !e.altKey && e.target !== typed && !slider.disabled) { const l = limits(); if (l) { e.preventDefault(); setAmount(amount + nudge * l.min); return true; } }
+      // 1 to 4: Min, ½, 2× and Max, as their buttons.
+      const size = { 1: "min", 2: "half", 3: "double", 4: "max" }[e.key];
+      if (size && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && e.target !== typed && !slider.disabled) { const l = limits(); if (l) { e.preventDefault(); sizeTo(size, l); return true; } }
       if (e.key.toLowerCase() === "b" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && e.target !== typed && mine >= 0) { e.preventDefault(); command("bet"); return true; }
       const s = current(), move = shortcuts[e.key.toLowerCase()];
       if (move && !busy && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && e.target !== typed &&
           mine >= 0 && may(move)) { e.preventDefault(); command(move); }
       return true;
     };
+    // A bet size (`data-bj-size`, or 1 to 4 on the keys): the least, half, double or the most.
+    const sizeTo = (kind, l) => setAmount(kind === "min" ? l.min : kind === "max" ? l.max : kind === "half" ? amount / 2 : amount * 2);
     const click = e => {
       const side = e.target.closest("[data-bj-side]");
       if (side) { if (!side.disabled) { const k = Number(side.dataset.bjSide); sidesOn[k] = !sidesOn[k]; showAmount(); } return; }
       const picked = e.target.closest("[data-bj-size],[data-bj-rule],[data-bj-bots],[data-bj-view]");
       if (picked) {
         const d = picked.dataset, l = limits();
-        if (d.bjSize && l) setAmount(d.bjSize === "min" ? l.min : d.bjSize === "max" ? l.max : d.bjSize === "half" ? amount / 2 : amount * 2);
+        if (d.bjSize && l) sizeTo(d.bjSize, l);
         else if (d.bjRule) {
           draft[d.bjRule] = Number(picked.value);
           showRules();

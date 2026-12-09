@@ -406,19 +406,19 @@
     "2820:3966.5643:428.6844|9624:9759.9776:336.2238": [0.9407414655408856,0,-0.016751575215354253,0.05952003972867406],
     "768:706.1088:132.4177|9624:9759.9776:336.2238": [0.8114918520100001,0,0.03367948139449989,0.10554048887940004],
     "348:61.1200:3.6874|9624:9759.9776:336.2238": [0.9407414655408856,0,0.49881482931081766,0.10484107305910355],
-    "750:94.6000:29.8856|9624:9759.9776:336.2238": [0.8114918520100001,0,0.5043447555603,0.19480459260050004]
+    "792:93.3400:29.8982|9624:9759.9776:336.2238|0.05": [0.8867390569713315,0,0.4566021717091399,0.1985669528485666]
   };
   // HATS-END
   const print = (geo) => { const V = geo.verts; let a = 0, b = 0; for (let i = 0; i < V.length; i += 3) { a += V[i] + V[i + 1] * 3 + V[i + 2] * 7; b += V[i + 1] * V[i + 1]; } return V.length + ":" + a.toFixed(4) + ":" + b.toFixed(4); };
   const BROW = 0.48, SNUG = 0.7, hatFits = new WeakMap();
-  const hatFit = (headGeo, geometry) => { let per = hatFits.get(geometry); if (!per) hatFits.set(geometry, per = new WeakMap()); let fit = per.get(headGeo); if (fit) return fit;
-    const baked = HATS[print(geometry) + "|" + print(headGeo)]; if (baked) { fit = { s: baked[0], pos: [baked[1], baked[2], baked[3]] }; per.set(headGeo, fit); return fit; }
+  const hatFit = (headGeo, geometry, drop = 0) => { let per = hatFits.get(geometry); if (!per) hatFits.set(geometry, per = new WeakMap()); let fits = per.get(headGeo); if (!fits) per.set(headGeo, fits = {}); let fit = fits[drop]; if (fit) return fit;
+    const baked = HATS[print(geometry) + "|" + print(headGeo) + (drop ? "|" + drop : "")]; if (baked) { fit = fits[drop] = { s: baked[0], pos: [baked[1], baked[2], baked[3]] }; return fit; }
     const hb = boundsOf(geometry), V = geometry.verts, mid = (hb.min[1] + hb.max[1]) / 2; let cz0 = 1e9, cz1 = -1e9;
     for (let i = 0; i < V.length; i += 3) if (V[i + 1] > mid) { cz0 = Math.min(cz0, V[i + 2]); cz1 = Math.max(cz1, V[i + 2]); }
     const crownZ = (cz0 + cz1) / 2, H = headGeo.verts; let z0 = 1e9, z1 = -1e9; for (let i = 0; i < H.length; i += 3) if (H[i + 1] >= BROW) { z0 = Math.min(z0, H[i + 2]); z1 = Math.max(z1, H[i + 2]); }
-    const headZ = (z0 + z1) / 2, posOf = (s) => [0, BROW - hb.min[1] * s, headZ - crownZ * s];
+    const headZ = (z0 + z1) / 2, posOf = (s) => [0, BROW - drop - hb.min[1] * s, headZ - crownZ * s];
     let s = SNUG, k = 0; while (encloses(geometry, headGeo, posOf(s), s) && k++ < 30) s *= 1.03;
-    fit = { s, pos: posOf(s) }; per.set(headGeo, fit); return fit; };
+    fit = fits[drop] = { s, pos: posOf(s) }; return fit; };
 
   // What sat on the old head's face (the Ember Den's sunglasses and earpiece), on the new one's: the old eye line
   // (y 0.39) at the new one (0.33, under the brow), the old brow's front (z 0.395) at the new face's (0.53), narrowed to the new head's
@@ -451,7 +451,9 @@
   // to all fours) raises its belly into: they are fitted again for each of LEANS (`leans`), and the dresser shows the one
   // nearest the body's stance (`after`), as the body shows the torso weld nearest it. The belt (`leans` null) is hidden
   // while the body leans: the jacket hangs over it then.
-  const LEANS = [1, 0.9, 0.8, 0.7, 0.6, 0.5], LEAN_SLACK = 0.07;
+  // (down to all fours, so a gorilla walking on its knuckles wears a skirt fitted to that, never a dealer's half-lean one
+  // standing out behind its hips)
+  const LEANS = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0], LEAN_SLACK = 0.07;
   const leanOf = (t) => { let best = LEANS[0]; for (const l of LEANS) if (Math.abs(l - t) < Math.abs(best - t)) best = l; return best; };
   // An outfit's chest cloth as fitted at a lean `t`: its front, its tie and a jacket's skirt, each a maker (LEAN_PIECES).
   const LEAN_PIECES = {};
@@ -632,7 +634,7 @@
       outfit: (name) => { if (!OUTFITS[name]) throw new Error(`clanker-dress: no outfit ${name}`); outfit = name; outfitKey = "ape:" + name; },
       get wearing() { return outfit; },
       // a hat seated on the head
-      hat: (geometry) => { const fit = hatFit(ref(form()).head.geometry, geometry); return wear("head", geometry, "", { position: { x: fit.pos[0], y: fit.pos[1], z: fit.pos[2] }, scale: { x: fit.s, y: fit.s, z: fit.s } }); },
+      hat: (geometry, drop) => { const fit = hatFit(ref(form()).head.geometry, geometry, drop); return wear("head", geometry, "", { position: { x: fit.pos[0], y: fit.pos[1], z: fit.pos[2] }, scale: { x: fit.s, y: fit.s, z: fit.s } }); },
       // a vest modelled on the old box torso, wrapped onto the new one
       vest: (geometry, opts) => wear("abdomen", wrap(form(), geometry, opts)),
       // a belt round the hips

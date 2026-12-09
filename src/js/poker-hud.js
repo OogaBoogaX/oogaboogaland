@@ -18,6 +18,58 @@
     }
     return BL.pokerRules.snapBet(amount, floor, l.max, l.step || 1);
   };
+  // Fold on the visitor's own turn is a press held FOLD_HOLD_MS, the button filling left to right as it is held, so a
+  // stray click never throws a hand away: letting go first folds nothing, and a click or Enter on its own does nothing
+  // then. Off the turn the button is left to its click (Check/Fold chosen ahead). `turn()` says whether it is the
+  // visitor's turn, `fold()` folds; a hold the turn ends under stops empty. Nothing runs but while a press is held.
+  // A table's key for Fold (F) holds it the same way: `press()` on its keydown, `release()` on its keyup. The visitor
+  // can turn the hold off in the Ember Den's settings (`pokerPrefs` holdFold): Fold and F then fold at once.
+  const FOLD_HOLD_MS = 700;
+  const holdToFold = (button, onTurn, fold) => {
+    const turn = () => BL.pokerPrefs.state.holdFold && onTurn();
+    let start = -1, frame = 0, pointer = null, byKey = false;
+    const paint = k => {
+      if (k > 0) button.style.setProperty("--fold-hold", (k * 100).toFixed(1) + "%"); else button.style.removeProperty("--fold-hold");
+      if (button.hasAttribute("data-fold-hold") !== k > 0) button.toggleAttribute("data-fold-hold", k > 0);
+    };
+    const stop = () => { if (frame) cancelAnimationFrame(frame); frame = 0; start = -1; pointer = null; byKey = false; paint(0); };
+    const tick = now => {
+      frame = 0; if (start < 0) return;
+      if (button.disabled || !turn()) { stop(); return; }
+      const k = Math.min(1, (now - start) / FOLD_HOLD_MS); paint(k);
+      if (k >= 1) { stop(); button.blur(); fold(); } else frame = requestAnimationFrame(tick);
+    };
+    const begin = () => { start = performance.now(); paint(0.001); frame = requestAnimationFrame(tick); };
+    const down = e => {
+      if (e.button !== 0 || button.disabled || !turn() || start >= 0) return;
+      e.preventDefault(); pointer = e.pointerId; try { button.setPointerCapture(pointer); } catch { /* the press already ended */ }
+      begin();
+    };
+    const up = e => { if (pointer !== null && e.pointerId === pointer) stop(); };
+    const keyDown = e => {
+      if (e.key !== " " && e.key !== "Enter") return;
+      if (!turn() || button.disabled) return;
+      e.preventDefault(); e.stopPropagation(); if (!e.repeat && start < 0 && pointer === null) begin();
+    };
+    const keyUp = e => { if ((e.key === " " || e.key === "Enter") && pointer === null && start >= 0) { e.preventDefault(); stop(); } };
+    const click = e => { if (turn()) { e.preventDefault(); e.stopImmediatePropagation(); } };
+    const menu = e => { if (start >= 0) e.preventDefault(); };
+    button.addEventListener("pointerdown", down); button.addEventListener("pointerup", up); button.addEventListener("pointercancel", up);
+    button.addEventListener("lostpointercapture", up); button.addEventListener("keydown", keyDown); button.addEventListener("keyup", keyUp);
+    button.addEventListener("blur", stop); button.addEventListener("click", click); button.addEventListener("contextmenu", menu);
+    return {
+      stop,
+      press() { if (start >= 0 || button.disabled || !turn()) return; byKey = true; begin(); },
+      release() { if (byKey) stop(); },
+      get holding() { return start >= 0; },
+      dispose() {
+        stop();
+        button.removeEventListener("pointerdown", down); button.removeEventListener("pointerup", up); button.removeEventListener("pointercancel", up);
+        button.removeEventListener("lostpointercapture", up); button.removeEventListener("keydown", keyDown); button.removeEventListener("keyup", keyUp);
+        button.removeEventListener("blur", stop); button.removeEventListener("click", click); button.removeEventListener("contextmenu", menu);
+      }
+    };
+  };
   // Three chip stacks under the pot number, each at most eight chips high.
   const potChips = (pot, out) => {
     out[0] = pot > 0 ? Math.min(8, Math.ceil(pot / 25)) : 0;
@@ -386,6 +438,8 @@
     sheet.addEventListener("cancel", cancelSheet);
     phone.addEventListener("change", seatButtons);
     // `force` opens it with the table panel closed too: the seated 3D view's Table tools (`openTools`).
+    // A chair the visitor, seated at a live table, may change to: an empty one or an NPC's, never their own.
+    const movable = seat => !!live && !!live.serverDeals && !!viewerId && !!snapshot && snapshot.seats.some(p => p?.id === viewerId) && snapshot.seats[seat]?.id !== viewerId && (!snapshot.seats[seat] || snapshot.seats[seat].bot && !snapshot.seats[seat].claimed);
     const openSheet = (kind, seat = -1, force = false) => {
       if (!focused && !force) return;
       const tool = panes.some(pane => pane.dataset.tablePane === kind);
@@ -407,6 +461,15 @@
           const choose = make("button","poker-primary",content); choose.type="button"; choose.dataset.chooseSeat=seat;
           choose.textContent = node.npc ? "Ask Ooga to move" : live && snapshot.seats[seat]?.bot && snapshot.seats[seat].inHand && !snapshot.seats[seat].folded ? "Claim this seat" : "Take this seat";
         }
+        // Seated at a live table: another chair, empty or an NPC's (who takes theirs), once every ten minutes.
+        if (movable(seat)) {
+          const asked = live.moveTo === seat, wait = Math.ceil(live.moveAt - live.now());
+          const move = make("button","poker-primary",content); move.type="button"; move.dataset.moveSeat=seat;
+          move.textContent = asked ? "Keep my seat" : snapshot.seats[seat] ? `Swap seats with ${snapshot.seats[seat].name}` : "Move to this seat";
+          if (wait > 0 && !asked) { move.disabled = true; move.textContent += ` · in ${Math.ceil(wait / 60)} min`; }
+          const note = make("p","",content);
+          note.textContent = asked ? "You move after this hand." : "You can change seats once every 10 minutes." + (snapshot.phase !== "waiting" && snapshot.phase !== "showdown" ? " During a hand, you move when it ends." : "");
+        }
         // A computer opponent at a practice table can be sent away outright, between hands (the rules empty no seat mid-hand).
         if (snapshot.seats[seat]?.bot && !live) {
           const remove = make("button","",content); remove.type="button"; remove.dataset.removeBot=seat; remove.textContent="Remove bot";
@@ -426,15 +489,21 @@
       hud.dismissOutside(sheet, closeSheet);
       hud.dismissOutside(leaveDialog, () => leaveDialog.close());
     }
-    let leaveHand = -1;
+    let leaveHand = -1, heldText = "";
+    const holdButton = el.querySelector('[data-poker="hold-leave"]');
     const requestWalk = () => {
       closeEmoteMenu();
       if (!viewerId) { action("walk"); return; }
       if (leaveDialog.open) return;
+      // At a live table, a seat already sitting out is held as its Ooga gets up and walks (`away`), with nothing to ask.
+      const mine = snapshot.seats.find(p => p?.id === viewerId);
+      if (live && mine?.state === "sittingOut") { action("away"); return; }
+      holdButton.hidden = !live;
       leaveHand = snapshot.hand;
       el.querySelector("#poker-leave-title").textContent = "Leave " + themes[lastIndex][0] + "?";
       const active = live ? !["idle","complete","aborted"].includes(snapshot.fairPhase) : !["waiting","showdown"].includes(snapshot.phase);
       leaveDetail.textContent = active ? (live ? "Your next available turn folds. Keep this tab connected until the hand settles and your seat is released." : "Your remaining playable hand folds. The practice hand settles and your seat opens immediately.") + " Chips already all in stay in the pot." : "Your seat will open and you can join another table.";
+      if (live) leaveDetail.textContent += " Or sit out and walk around: your seat and chips are kept for 10 minutes" + (active ? ", and your hand is checked or folded." : ".");
       leaveDialog.showModal(); by("stay").focus();
     };
     // Table tools docked in the seated 3D view's Ember Den tab (`dockTools(host)`): its tabs and panes moved there from
@@ -485,6 +554,7 @@
       else if (b.dataset.poker === "rules-cancel") leaveRules();
       else if (b.dataset.poker === "rules-open") { b.blur(); action("rules-open"); }
       else if (b.dataset.poker === "stay") leaveDialog.close();
+      else if (b.dataset.poker === "hold-leave" && leaveDialog.open) { leaveDialog.close(); if (viewerId && snapshot.hand === leaveHand) action("away"); }
       else if (b.dataset.poker === "confirm-leave" && leaveDialog.open) {
         leaveDialog.close(); if (viewerId && snapshot.hand === leaveHand) action("depart");
       } else if (b.dataset.pokerAction === "walk") requestWalk();
@@ -492,6 +562,7 @@
       else if (b.dataset.poker === "tools") openSheet("history");
       else if (b.dataset.poker === "close-sheet") closeSheet();
       else if (b.dataset.sheet) openSheet(b.dataset.sheet);
+      else if (b.dataset.moveSeat !== undefined) { const seat = Number(b.dataset.moveSeat); closeSheet(); action("move", seat); }
       else if (b.dataset.removeBot !== undefined) {
         const seat = inspectedSeat, version = sheetVersion;
         if (seat >= 0 && version === snapshot.version) { closeSheet(); action("bot-leave", seat, version); }
@@ -545,6 +616,10 @@
     try { if (localStorage.getItem(SOUND_KEY) === "1") { sound.checked = true; if (navigator.userActivation?.hasBeenActive) startSound(false); else { addEventListener("pointerdown", wake, true); addEventListener("keydown", wake, true); } } } catch {}
     el.addEventListener("click", onClick); el.addEventListener("input", onInput); el.addEventListener("change", onChange);
     settings.addEventListener("click", onClick); settings.addEventListener("change", onChange);
+    // (the table panel's Fold shows only on the visitor's turn)
+    const foldHold = holdToFold(by("fold"), () => !!snapshot && !!snapshot.legal, () => {
+      noticeText(""); const version = sheetKind === "bet" ? sheetVersion : snapshot?.version; if (sheetKind === "bet") closeSheet(); action("fold", 0, version);
+    });
     const setFocused = value => {
       // Returning to the floor gives Space back to the walker.
       const leaving = focused && !value;
@@ -590,7 +665,7 @@
       by("private-label").textContent = own ? "YOUR HAND" : "WATCHING THE TABLE";
       by("return").hidden = focused || !viewer; by("return").disabled = pendingStand;
       by("return-label").textContent = `Your seat · Table ${String(index + 1).padStart(2, "0")}`;
-      by("floor-turn").textContent = pendingStand ? "Leaving when the live hand settles" : blocked ? live?.connection === "failed" ? "Reconnect to recover your seat" : "Waiting for the table to confirm…" : legal ? "Your turn — return to act" : own?.folded ? "You folded · the hand continues" : own?.stack === 0 && own.inHand ? "All in · waiting for the result" : idle ? "Ready for the next hand" : "Your seat is waiting for you";
+      by("floor-turn").textContent = heldText || (pendingStand ? "Leaving when the live hand settles" : blocked ? live?.connection === "failed" ? "Reconnect to recover your seat" : "Waiting for the table to confirm…" : legal ? "Your turn — return to act" : own?.folded ? "You folded · the hand continues" : own?.stack === 0 && own.inHand ? "All in · waiting for the result" : idle ? "Ready for the next hand" : "Your seat is waiting for you");
       el.dataset.yourTurn = String(!!legal && !paused && !pendingStand && !blocked);
       by("pot-label").textContent = s.result ? "LAST POT" : "TOTAL POT";
       const pot = s.result ? s.result.pots.reduce((n, p) => p.refund ? n : n + p.amount, 0) : s.pot;
@@ -637,7 +712,7 @@
         }
         // A practice seat can be taken mid-hand (it waits out the hand); a live one between hands.
         node.available = npc ? npc === 1 && !blocked : (!p || p.bot) && !viewer && !p?.claimed && (idle || !live || !!p) && !paused && !blocked;
-        node.b.disabled = !p && !node.available;
+        node.b.disabled = !p && !node.available && !movable(i);
         node.b.setAttribute("aria-label", phone.matches || p?.bot ? `Seat ${i+1} · ${p?.name || "Open"} · Details` : npc ? `Ask ${p ? p.name : "the guest at seat " + (i + 1)} to move${npc === 2 ? ", after this hand" : ""}` : p ? `${p.name}, ${chips(p.stack)} chips${i === s.turn ? ", acting now" : ""}${p.lastAction ? ", " + p.lastAction : ""}` : `Take seat ${i + 1}`);
         cards(node.cards, p?.inHand ? p.folded ? [null, null] : p.cards : [], false, fresh);
         emphasize(node.cards, highlights?.seats[i] || 0, !!s.result?.revealed);
@@ -833,6 +908,13 @@
       toggleTableSounds() { sound.click(); },
       dealerTurnSound() {
         if (sound.checked && !BL.sound.muted && audio?.state === "running") foley?.play("turn", true, 0, 0, .6);
+      },
+      // The seat menu for a chair tapped in the seated 3D view (scene-poker.js `onChairUp`), where it offers a change of seats.
+      seatMenu(seat) { if (movable(seat)) openSheet("seat", seat, true); },
+      // A held seat's line under Your seat (scene-poker.js `heldClock`), with Give up seat beside it; "" for none.
+      held(text) {
+        heldText = text; by("give-up").hidden = !text;
+        if (text) by("floor-turn").textContent = text;
       }, actions, get autoRefill() { return autoRefill.checked; }, get autoTopUp() { return autoTopUp.checked; }, get topTo() { return topTo; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setPracticeRules, closeRules() { if (rulesDialog.open) rulesDialog.close(); }, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); if (rulesDialog.open) rulesDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet); rulesDialog.removeEventListener("cancel", cancelRules);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
@@ -844,7 +926,7 @@
       closeEmoteMenu(); for (let i = 0; i < seats.length; i++) showEmote(i, "");
       emoteOn = false; emoteLabel(false); for (const b of emoteButtons) b.hidden = true;
       if (hud) window.removeEventListener("pointerdown", notePress, true);
-      undockTools(); settings.removeEventListener("click", onClick); settings.removeEventListener("change", onChange); el.removeEventListener("click", onClick); el.removeEventListener("input", onInput); el.removeEventListener("change", onChange);
+      foldHold.dispose(); undockTools(); settings.removeEventListener("click", onClick); settings.removeEventListener("change", onChange); el.removeEventListener("click", onClick); el.removeEventListener("input", onInput); el.removeEventListener("change", onChange);
       seatRoot.replaceChildren(); board.replaceChildren(); hand.replaceChildren(); potRoot.replaceChildren(); by("history").replaceChildren();
       el.removeAttribute("data-your-turn"); el.removeAttribute("data-connection");
       el.removeAttribute("data-hand-complete");
@@ -928,5 +1010,5 @@
     };
     return { openLock, openPay, refuse, hold, dispose, get lockOpen() { return lock.open; }, get shown() { return lock.open || card.open; } };
   };
-  BL.pokerHud = { create, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, creditsBoard, CREDIT_NOTE, AUTO_KEY };
+  BL.pokerHud = { create, holdToFold, FOLD_HOLD_MS, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, creditsBoard, CREDIT_NOTE, AUTO_KEY };
 })();

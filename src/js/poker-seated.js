@@ -299,13 +299,13 @@
       if (keep) try { if (moveX || moveY) localStorage.setItem(MOVE_KEY, moveX + "," + moveY); else localStorage.removeItem(MOVE_KEY); } catch { /* storage refused: this page only */ }
     };
     try { const at = (localStorage.getItem(MOVE_KEY) || "").split(",").map(Number); if (at.length === 2 && at.every(Number.isFinite)) setMove(at[0], at[1], false); } catch { /* storage refused */ }
-    // The window as drawn (the panel, and the betting panel under it while that shows), and the room it has: the screen
-    // less the rail's gap at the sides and foot, and the banner's foot at the top (hud.js `--banner-foot`).
-    const BOX = { left: 0, top: 0, right: 0, bottom: 0, gap: 6, ceil: 63, w: 0, h: 0 };
+    // The window as drawn (the panel, and the betting panel under it while that shows), and the room it has: the whole
+    // screen at the sides and foot, right up to its edges, and the banner's foot at the top (hud.js `--banner-foot`).
+    const BOX = { left: 0, top: 0, right: 0, bottom: 0, gap: 0, ceil: 63, w: 0, h: 0 };
     const box = () => {
       const a = ownPanel.getBoundingClientRect(), b = !actions.hidden && actions.offsetHeight ? actions.getBoundingClientRect() : a, body = getComputedStyle(document.body);
       BOX.left = Math.min(a.left, b.left); BOX.top = Math.min(a.top, b.top); BOX.right = Math.max(a.right, b.right); BOX.bottom = Math.max(a.bottom, b.bottom);
-      BOX.gap = parseFloat(body.getPropertyValue("--ui-gap")) || 6; BOX.ceil = parseFloat(body.getPropertyValue("--banner-foot")) || 63;
+      BOX.ceil = parseFloat(body.getPropertyValue("--banner-foot")) || 63;
       BOX.w = window.innerWidth; BOX.h = window.innerHeight;
       return BOX;
     };
@@ -545,6 +545,7 @@
     // Between hands: who took the pot and with what, and how long until the next deal, shown from the moment the dealer
     // shows the result (never ahead of it) until the next hand. The lines are made on a table change; the scene says
     // each frame whether the card is up and the seconds left (-1 unknown), and the DOM is written only when those change.
+    const betweenClock = by("between-clock"), betweenBar = by("between-clock-bar"), betweenNum = by("between-clock-num"), betweenWord = by("between-clock-word");
     const betweenEl = by("between"), betweenTitle = by("between-title"), betweenSub = by("between-sub"), betweenNext = by("between-next"), betweenCards = by("between-cards");
     // `deal`: the practice table waits for the visitor to deal (auto deal off), so the card offers Deal next hand.
     const dealB = betweenEl.querySelector('[data-seated-act="start"]'), showB = betweenEl.querySelector('[data-seated-act="show"]');
@@ -568,7 +569,7 @@
     let dealMax = 0, dealWord = "", dealPhase = "", dealLeft = 0;
     const dealing = (raw, word = "Dealing", dt = 1 / 60, phase = word) => {
       // (handing the place back, its last picture stays up until the turn's clock repaints it, so it never blinks out)
-      if (!(raw >= 0)) { if (dealingIn >= 0) { dealingIn = -1; dealMax = 0; dealWord = dealPhase = ""; clockStage = ""; clockStep = clockShown = -2; write(turn, "turn", turnText); } return; }
+      if (!(raw >= 0)) { if (dealingIn >= 0) { dealingIn = -1; dealMax = 0; dealWord = dealPhase = ""; clockStage = ""; clockStep = clockShown = -2; write(turn, "turn", turnText); popClock(); } return; }
       if (phase !== dealPhase) { dealPhase = phase; dealWord = word; dealMax = 0; dealingIn = -2; dealLeft = raw; }
       else if (word !== dealWord) { dealWord = word; dealingIn = -2; }
       // Down only: with the clock, and eased toward a sooner end when the time left drops below it, never back up for a
@@ -576,11 +577,12 @@
       else { dealLeft = Math.max(0, dealLeft - dt); if (raw < dealLeft) dealLeft += (raw - dealLeft) * (1 - Math.exp(-dt / DEAL_EASE)); }
       const left = dealLeft, seconds = Math.ceil(left);
       if (left > dealMax) dealMax = left;
-      if (seconds !== dealingIn) { dealingIn = seconds; write(turn, "turn", word); clockNum.textContent = SECONDS[Math.min(99, seconds)]; }
+      if (seconds !== dealingIn) { dealingIn = seconds; write(turn, "turn", word); clockNum.textContent = betweenNum.textContent = SECONDS[Math.min(99, seconds)]; }
       const step = dealMax > 0 ? Math.round(left / dealMax * 100) : 0;
       if (clockEl.hasAttribute("data-off")) clockEl.removeAttribute("data-off");
       if (clockStage !== "deal") { clockStage = "deal"; clockEl.dataset.stage = "deal"; }
-      if (step !== clockStep) { clockStep = step; clockBar.style.transform = "scaleX(" + step / 100 + ")"; }
+      if (step !== clockStep) { clockStep = step; clockBar.style.transform = betweenBar.style.transform = "scaleX(" + step / 100 + ")"; }
+      popClock();
     };
     let betweenOn = false, betweenIn = -2, betweenDeal = "", betweenShuffle = -2, titleText = "", subText = "", cardsKey = "", broke = false;
     // `shuffle`: the seconds the dealer's shuffle has left (-1 while it is not shuffling), which the card's last line shows
@@ -597,8 +599,18 @@
       for (const b of [dealB, dealRow]) { b.disabled = held; if (deal) b.firstChild.data = deal; }
       if (!on) return;
       write(betweenTitle, "betweenTitle", titleText); write(betweenSub, "betweenSub", subText);
-      write(betweenNext, "betweenNext", broke ? "Refill your chips to play the next hand" : shuffle >= 0 ? "Shuffling \u00b7 " + shuffle + " s" : deal && seconds < 0 ? "" : seconds > 0 ? "Next hand in " + seconds + " s" : seconds === 0 ? "Dealing the next hand" : "The dealer is shuffling");
+      // (the seconds themselves are the rail's countdown under it, `popClock`)
+      write(betweenNext, "betweenNext", broke ? "Refill your chips to play the next hand" : shuffle >= 0 ? "Shuffling" : deal && seconds < 0 ? "" : seconds > 0 ? "Next hand" : seconds === 0 ? "Dealing the next hand" : "The dealer is shuffling");
+      popClock();
     };
+    // The card shows the rail's countdown to the next deal (`dealing`'s, the same word, bar and seconds, in a row across
+    // it) while it is up for one.
+    function popClock() {
+      const on = betweenOn && !broke && !announced && dealPhase === "between" && dealingIn >= 0;
+      if (betweenClock.hidden === on) betweenClock.hidden = !on;
+      // (its word, Next hand or Shuffling, at its left, in place of the card's own last line)
+      if (on) { write(betweenWord, "betweenWord", dealWord); write(betweenNext, "betweenNext", ""); }
+    }
     // The draw for the button over the result card's place: `title` and `sub` while it runs ("" hands the card back to
     // `between`, which writes it afresh), with no buttons, cards or countdown of its own.
     // `card`: the card that won it, shown under the line once its winner is named (-1 none).
@@ -880,6 +892,8 @@
     };
     amount.addEventListener("focus", onAmountFocus); amount.addEventListener("keydown", onAmountKey); amount.addEventListener("change", typed); amount.addEventListener("blur", typed);
     for (const host of tab ? [el, tab] : [el]) { host.addEventListener("click", onClick); host.addEventListener("input", onInput); }
+    // On the visitor's turn Fold folds only when held (`pokerHud.holdToFold`); waiting, its click still chooses Check/Fold ahead.
+    const foldHold = foldB ? BL.pokerHud.holdToFold(foldB, () => actions.dataset.mode === "turn", () => act("fold", 0, version)) : null;
     // A press of the pointer anywhere in the seated panels gives the focus back to the page once it lets go (a button, the
     // slider, an emote, the rail's grips), so the table's keys (Space to peek, F, C, R…) work straight after, as they do
     // before any press: a focused button would take Space for itself, and the slider every key. Typing in the amount keeps
@@ -1334,7 +1348,8 @@
       const k = e.key.toLowerCase();
       // Space held before a card has landed waits for it (`spaceHeld`): the peek starts as the first card lands.
       if (k === " ") { spaceHeld = true; if (!e.repeat) setPeek(true); return true; }
-      if (e.repeat) return false;
+      // (− and + held keep stepping the amount, a step a repeat; every other key acts once a press)
+      if (e.repeat && !("-_=+".includes(k) && !actions.hidden && !idle)) return false;
       // Left Shift held shuffles (the scene's). Never the right one: held, it turns R into the page's reset (director.js).
       if (leftShift(e)) { shiftHeld = true; return true; }
       if (k === "p") { setPeek(!peekOn, true); return true; }
@@ -1344,17 +1359,21 @@
       if (k === "d" && betweenDeal && !dealHeld) { act("start"); return true; }
       if (k === "s" && !showB.hidden) { act("show", 0, version); return true; }
       if (actions.hidden || idle) return false;
-      if (k === "f") { if (waiting) queue("fold"); else act("fold", 0, version); return true; }
+      // (on the turn F is held to fold, as the button is)
+      if (k === "f") { if (waiting) queue("fold"); else if (foldHold && BL.pokerPrefs.state.holdFold) foldHold.press(); else act("fold", 0, version); return true; }
       if (k === "c") { if (waiting) queue("call"); else act("call", 0, version); return true; }
       if (k === "r" && !raiseB.disabled) { if (waiting) queue("raise"); else act("raise", raiseTo(), version); return true; }
+      // − and + lower and raise the amount by the table's least bet, the big blind (on the turn's range and step).
+      const nudge = k === "-" || k === "_" ? -1 : k === "=" || k === "+" ? 1 : 0;
+      if (nudge && !raiseB.disabled) { setAmount(raiseTo() + nudge * bigBlind()); requeue(); return true; }
       const preset = k === "1" ? "min" : k === "2" ? "half" : k === "3" ? "pot" : k === "4" ? "all" : "";
       if (preset && !raiseB.disabled) { setAmount(sizeNow(preset)); requeue(); return true; }
       return false;
     };
-    const keyUp = e => { if (leftShift(e)) shiftHeld = false; if (e.key === " ") spaceHeld = false; if (shown && e.key === " " && peekOn && !peekLatched) setPeek(false); };
+    const keyUp = e => { if (foldHold && e.key.toLowerCase() === "f") foldHold.release(); if (leftShift(e)) shiftHeld = false; if (e.key === " ") spaceHeld = false; if (shown && e.key === " " && peekOn && !peekLatched) setPeek(false); };
     window.addEventListener("keyup", keyUp, true);
     // (a key let go while the page has no focus is never heard: the hold ends with the focus)
-    const holdsLost = () => { spaceHeld = shiftHeld = false; };
+    const holdsLost = () => { spaceHeld = shiftHeld = false; if (foldHold) foldHold.release(); };
     window.addEventListener("blur", holdsLost);
     const dispose = () => {
       if (actionsSize) actionsSize.disconnect();
@@ -1371,6 +1390,7 @@
       for (const row of railRows) if (row.popping) { row.popping.cancel(); row.popping = null; }
       watch(null); show(false);
       for (const host of tab ? [el, tab] : [el]) { host.removeEventListener("click", onClick); host.removeEventListener("input", onInput); }
+      if (foldHold) foldHold.dispose();
       el.removeEventListener("pointerup", unfocus); el.removeEventListener("pointercancel", unfocus);
       amount.removeEventListener("focus", onAmountFocus); amount.removeEventListener("keydown", onAmountKey); amount.removeEventListener("change", typed); amount.removeEventListener("blur", typed);
       canvas.removeEventListener("pointerdown", down, true); canvas.removeEventListener("pointermove", hover); canvas.removeEventListener("pointerleave", unhover);
@@ -1395,8 +1415,8 @@
     H.row([], "Fold, check or call, bet or raise", "Buttons on your turn"), H.row([], "3D first person or the 2D table", "View buttons"),
     H.row([], "Shuffle your chips, any time you are seated", "The chip first in the emotes (Emote)"), H.row([], "Stand up", "Stand up")
   ] : [
-    H.row(["f"], "Fold"), H.row(["c"], "Check or call"), H.row(["r"], "Bet or raise to the amount chosen"),
-    H.row(["1", "2", "3", "4"], "Bet size: min, half pot, pot, all in"), H.row([" "], "Hold to peek at your cards"), H.row(["p"], "Peek on or off"),
+    H.row(["f"], BL.pokerPrefs.state.holdFold ? "Fold (hold on your turn)" : "Fold"), H.row(["c"], "Check or call"), H.row(["r"], "Bet or raise to the amount chosen"),
+    H.row(["1", "2", "3", "4"], "Bet size: min, half pot, pot, all in"), H.row(["-", "="], "Lower or raise the amount by the big blind"), H.row([" "], "Hold to peek at your cards"), H.row(["p"], "Peek on or off"),
     H.row(["arrowleft", "arrowright", "arrowup", "arrowdown"], "Look round the table"), H.row([], "Look round the table", "Drag"), H.row([], "See the board's cards up close", "Point at the board"),
     H.row([], "Shuffle your chips, any time you are seated", "Hold Left Shift, right-click, or the chip first in the emotes (Emote)"), H.row(["t"], "Open the table panel"), H.row(["a"], "Auto deal on or off"), H.row(["d"], "Deal the next hand (auto deal off)"), H.row(["s"], "Show your cards after a hand won by folds"), H.row(["o"], "Sit out on or off"),
     H.row(["escape"], "Stand up")

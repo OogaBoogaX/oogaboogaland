@@ -160,6 +160,41 @@
       box(0.13, 0.035, tb.max[2] - tb.min[2] + 0.05, STONE, tb.max[0] * 0.55, tb.max[1] + 0.005, (tb.min[2] + tb.max[2]) / 2));
   };
 
+  // December's Santa hat on the head's bounds, in the head's frame as the wreath is: a fur band round the brow over the
+  // laurel, a red cone swept along a curve that rises and then droops back (away from the room, -z) and a little to the
+  // right, and a pompom on its tip, in the gorillas' hat colours (poker-holiday.js `santaHat`, fitted to a clanker's head
+  // and not a caveman's). Its pieces keep their colours, as the gold does.
+  const HAT_RED = hexToRgb("#c8162e"), HAT_FOLD = hexToRgb("#a8122a"), FUR = "#f5f0e8";
+  const santaHat = (b, lite) => {
+    const segments = lite ? 8 : 14, rings = lite ? 6 : 10, cx = (b.min[0] + b.max[0]) / 2, cz = (b.min[2] + b.max[2]) / 2;
+    const h = b.max[1] - b.min[1], r = Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) / 2 + 0.035;
+    const bh = Math.max(0.05, h * 0.18), yb = b.min[1] + h * 0.8, H = h * 0.55, ball = Math.max(0.03, h * 0.12);
+    const band = M.moved(M.lathe({ segments, color: FUR, profile: [[r * 0.94, -bh / 2], [r, -bh * 0.3], [r * 1.03, 0], [r, bh * 0.3], [r * 0.9, bh / 2]] }), cx, yb, cz);
+    // The cone's spine, a cubic from the band's middle: up, over the crown, and down behind the head.
+    const P = [[0, 0, 0], [0, H, 0], [r * 0.15, H * 1.25, -r * 0.65], [r * 0.3, H * 0.6, -r * 1.1]];
+    const at = (t) => { const u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return [0, 1, 2].map(i => k.reduce((n, w, j) => n + w * P[j][i], 0)); };
+    const cone = M.geometry(), ringsOf = [];
+    let u = [1, 0, 0];
+    for (let i = 0; i <= rings; i++) {
+      const t = i / rings, c = at(t), n = at(Math.min(1, t + 0.01)), q = at(Math.max(0, t - 0.01));
+      let d = [n[0] - q[0], n[1] - q[1], n[2] - q[2]], l = Math.hypot(...d); d = d.map(x => x / l);
+      // Keep the ring's frame turning with the spine (u across it, w = u x d), so the lathe's winding faces out.
+      const dot = u[0] * d[0] + u[1] * d[1] + u[2] * d[2]; u = [u[0] - dot * d[0], u[1] - dot * d[1], u[2] - dot * d[2]]; l = Math.hypot(...u); u = u.map(x => x / l);
+      const w = [u[1] * d[2] - u[2] * d[1], u[2] * d[0] - u[0] * d[2], u[0] * d[1] - u[1] * d[0]], rad = 0.012 + (r * 0.9 - 0.012) * Math.pow(1 - t, 1.1), ring = [];
+      for (let k = 0; k < segments; k++) {
+        const a = k / segments * Math.PI * 2, ca = Math.cos(a) * rad, sa = Math.sin(a) * rad;
+        ring.push(M.pushVert(cone, cx + c[0] + u[0] * ca + w[0] * sa, yb + bh * 0.3 + c[1] + u[1] * ca + w[1] * sa, cz + c[2] + u[2] * ca + w[2] * sa));
+      }
+      ringsOf.push(ring);
+    }
+    for (let i = 0; i < rings; i++) for (let k = 0; k < segments; k++) {
+      const k2 = (k + 1) % segments;
+      M.face(cone, [ringsOf[i][k], ringsOf[i + 1][k], ringsOf[i + 1][k2], ringsOf[i][k2]], k % 2 ? HAT_FOLD : HAT_RED);
+    }
+    const tip = at(1), pompom = M.lathe({ segments, color: FUR, profile: [[0, -ball], [ball * 0.7, -ball * 0.7], [ball, 0], [ball * 0.7, ball * 0.7], [0, ball]] });
+    return M.merge(band, cone, M.moved(pompom, cx + tip[0], yb + bh * 0.3 + tip[1] - ball * 0.4, cz + tip[2]));
+  };
+
   // ---- baking ----------------------------------------------------------------------------------------------------
 
   // Appends a node's geometry, moved by its world matrix and scaled to the statue, into `out`; `own` marks the pieces
@@ -197,8 +232,8 @@
     return geo;
   };
   const cache = M.scopedMap();
-  const statueGeometry = (index, lite) => {
-    const key = index + ":" + (lite ? 1 : 0);
+  const statueGeometry = (index, lite, festive) => {
+    const key = index + ":" + (lite ? 1 : 0) + (festive ? ":x" : "");
     if (cache.has(key)) return cache.get(key);
     const pose = POSES[index], fig = M.caveman(traits()), p = fig.parts, own = new Set(), root = fig.root;
     const add = (parent, geo, x = 0, y = 0, z = 0) => { const n = S.createNode({ geometry: geo, position: { x, y, z } }); own.add(n); S.addChild(parent, n); return n; };
@@ -225,6 +260,7 @@
     }
     const headBounds = S.boundsOf(fig.headOpen), seg = lite ? 8 : 14;
     add(p.head, wreath(headBounds, lite));
+    if (festive) add(p.head, santaHat(headBounds, lite));
     add(root, skirt(lite));
     add(p.torso, sash(S.boundsOf(p.torso.geometry)));
     // The piece held, at its grip in the figure's frame, upright and toward the room.
@@ -329,7 +365,34 @@
     };
     update(0,true);return update;
   };
-  const build = (lite) => {
+  // December's holly wreath for the looking glass, hung on the frame's crown before its fan: pointed leaves laid along
+  // the ring in two rows, clusters of three red berries, and a red bow with two loops and two tails at its foot.
+  const HOLLY = Object.freeze({ R: 0.17, y: 1.24, z: 0.14 }), LEAVES = ["#1d553a", "#256446", "#2f7451"], BERRY = "#c8102e", BOW = "#b3192d";
+  const hollyKit = M.scopedMap();
+  const holly = (lite) => {
+    if (hollyKit.has(lite)) return hollyKit.get(lite);
+    const { R } = HOLLY, n = lite ? 10 : 16, parts = [];
+    const leaf = (color) => M.prism([[-0.03, 0], [-0.012, -0.011], [0.012, -0.011], [0.03, 0], [0.012, 0.011], [-0.012, 0.011]], 0.006, color);
+    for (let i = 0; i < n; i++) {
+      for (const [row, off] of [[-1, 0], [1, 0.5]]) {
+        const a = (i + off) / n * Math.PI * 2, rr = R + row * 0.016;
+        parts.push(M.moved(M.turnedZ(leaf(LEAVES[(i + (row > 0 ? 1 : 0)) % 3]), a + Math.PI / 2 + row * 0.35), Math.cos(a) * rr, Math.sin(a) * rr, row > 0 ? 0.004 : 0));
+      }
+      if (i % 2 === 0) for (const [dx, dy] of [[-0.008, 0], [0.008, 0], [0, 0.009]]) {
+        const a = (i + 0.25) / n * Math.PI * 2;
+        parts.push(box(0.011, 0.011, 0.011, BERRY, Math.cos(a) * R + dx, Math.sin(a) * R + dy, 0.011));
+      }
+    }
+    parts.push(box(0.03, 0.026, 0.018, BOW, 0, -R, 0.016));
+    for (const s of [-1, 1]) {
+      parts.push(M.moved(M.turnedZ(box(0.05, 0.03, 0.01, BOW), s * 0.35), s * 0.035, -R + 0.008, 0.013));
+      parts.push(M.moved(M.turnedZ(box(0.014, 0.06, 0.007, BOW), s * 0.4), s * 0.018, -R - 0.035, 0.012));
+    }
+    const geo = M.merge(...parts);
+    hollyKit.set(lite, geo);
+    return geo;
+  };
+  const build = (lite, festive) => {
     const root = S.createNode(), plaques = [];
     let mirror, update;
     for (let i = 0; i < FIGURES.length; i++) {
@@ -340,8 +403,9 @@
         const kit=mirrorKit(), frame=node(kit.frame,0,MIRROR_Y,0);
         mirror=node(kit.glass,0,0,MIRROR_Z);
         S.addChild(frame,mirror);update=codeBorder(frame);
+        if (festive) S.addChild(frame, node(holly(!!lite), 0, HOLLY.y, HOLLY.z));
         S.addChild(group,node(K.plinth({w:PLINTH.w,h:FOOT_H})),frame,plaque);
-      } else S.addChild(group, node(K.plinth(PLINTH)), node(statueGeometry(i, !!lite), 0, PLINTH.h, 0), plaque);
+      } else S.addChild(group, node(K.plinth(PLINTH)), node(statueGeometry(i, !!lite, !!festive), 0, PLINTH.h, 0), plaque);
       S.addChild(root, group);
       plaques.push(Object.freeze({ node: plaque, index: i }));
     }

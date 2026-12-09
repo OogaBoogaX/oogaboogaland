@@ -705,7 +705,7 @@ leaving the room stops it.
 
 - No-limit Texas Hold'em; blinds 5/10, free starting stack 1,000.
 - Best five of seven cards, including ace-low straights; heads-up blind/action order.
-- Integer chip accounting, side pots, uncalled excess refunds, ties and odd chips
+- Integer chip accounting, side pots, uncalled excess refunds (an all in called by shorter stacks gets its uncalled part back as the betting closes, before the runout), ties and odd chips
   clockwise from the dealer button. Zero rake.
 - The Raise input is the **total contribution for this betting round**, not the
   additional amount. A short raise is allowed only when all in. A short all-in
@@ -847,11 +847,36 @@ unless you are in the hand being played there.
 
 The host also chooses the **Time between hands**: 10, 15 or 20 seconds from a hand's
 end to the next deal. **Deal now** (D) skips the rest of it once the result has been
-shown. With more than one player in the game, at least 51% of them have to press it.
+shown. With more than one player in the game, at least half of them have to press it.
 
 No NPC takes a chair a player has left. The host's count of computer opponents
 (Table rules as the game starts, then − and + in **Options** at any time) holds
 from the next hand: fewer leave, and more sit down only when the host adds them.
+
+A live table someone has opened stays as they made it after its last player gets
+up: its rules, its NPCs and the chips those NPCs hold. The NPCs play on against
+each other on the server, whether anyone watches or not, as long as anyone signed
+in is still in the Ember Den (at any table, blackjack included). The next person to
+sit there hosts it as it stands, with no rules to choose. Once nobody is left in the
+Ember Den, the table goes back to the practice tables' own rules and NPCs.
+
+**Stand up** at a live table offers **Sit out and walk around**: the seat and its
+chips are held for 10 minutes (a hand under way is checked or folded at once) while
+the Ooga walks the Ember Den, blackjack included, however long the page is away from
+the table. **Your seat** at the top right counts the time down, with **Give up seat**
+under it; Return, or Space at the chair, sits back down still sitting out. Stand up
+while already sitting out walks off with the seat held, nothing asked. Ten minutes
+on, the seat is let go and its chips go back to the player's total.
+
+Seated at a live table, a click on another chair (in 2D, or a tap on it in the
+seated 3D view) opens its menu with **Move to this seat**, or **Swap seats with**
+the NPC sitting there, who takes the player's old chair with its own chips. One
+change every 10 minutes; asked during a hand, it is made as the next starts.
+
+An NPC whose chair a player takes gets up with its chips and sits again at the
+next chance: in a free chair nobody has asked for, else in the chair of the NPC
+holding the fewest chips, who leaves (or, holding fewer than every other NPC, it
+leaves itself). A full table so ends one NPC fewer, and the host's count follows.
 
 Players at a table hear spectators standing within 8 m of them, unless **Hear
 spectators nearby** is off in **Options**. Anyone who walks within 8 m of a table's

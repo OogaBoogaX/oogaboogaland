@@ -882,7 +882,8 @@
     if (transition && transition.entering) { e.stopImmediatePropagation(); return; }
     if (!active) return;
     if (e.key === "Shift" && (e.code === "ShiftRight" || e.location === 2)) rightShift = true;
-    if (e.repeat) return;
+    // (a key held repeats only where the scene asks for it, `repeatKey(e)`: the Ember Den's − and + stepping a bet)
+    if (e.repeat && !(active.repeatKey && active.repeatKey(e))) return;
     if (window.BL.controls.uiKey(e)) return;
     const intro = openIntro();
     if (cabinetView.active && e.key === "Escape" && (intro || active.cabinetMenu)) {

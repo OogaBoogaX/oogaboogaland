@@ -76,7 +76,8 @@
       for (let i = 0; i < count; i++) if (i !== selected) {
         const v = body.venues[`table-${i + 1}`];
         snapshots[i] = fromSummary(v, i); revisions[i]++;
-        served[i] = v && v.people > 0 ? 1 : 0; place(i);
+        // (a kept table, its NPCs playing on after its players have gone, is the server's too)
+        served[i] = v && (v.people > 0 || v.kept) ? 1 : 0; place(i);
       }
       changed();
     };
@@ -116,6 +117,10 @@
         else if (name === "refill") send({ t: "refill" });
         // Sitting out and back (at once between hands, else from the next deal; asked again, taken back).
         else if (name === "sitout" || name === "back") send({ t: name });
+        // Sitting out to walk the Ember Den, the seat held for its player (worker/src/games/poker.js `walk`).
+        else if (name === "walk") send({ t: "walk" });
+        // Another chair at this table, once every ten minutes; asked during a hand, made as the next starts.
+        else if (name === "move") send({ t: "move", seat: value });
         // Showing the visitor's cards once a hand they won by folds is over.
         else if (name === "show") send({ t: "show" });
         else if (name === "fold") act("fold", expectedVersion);
@@ -129,6 +134,9 @@
       // clock, 0 for none), worker/src/games/poker.js.
       get sitWish() { return last && last.you ? last.you.out || 0 : 0; },
       get releaseAt() { return last && last.you && last.you.releaseAt ? last.you.releaseAt / 1000 : 0; },
+      // The chair asked for (-1 none) and when the next change of chairs may be made (s on the server's clock, 0 now).
+      get moveTo() { return last && last.you && Number.isInteger(last.you.moveTo) ? last.you.moveTo : -1; },
+      get moveAt() { return last && last.you && last.you.moveAt ? last.you.moveAt / 1000 : 0; },
       // When the next hand is dealt (s on the server's clock, 0 unknown), and who wants it now: `{ votes, need }`, null in a hand.
       get nextAt() { return last && last.nextHandAt ? last.nextHandAt / 1000 : 0; },
       get hurry() { return last && last.hurry && Number.isInteger(last.hurry.need) ? last.hurry : null; }, get hurried() { return !!(last && last.you && last.you.hurried); },

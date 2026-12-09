@@ -45885,6 +45885,27 @@ const pokerMarbleHallChecks = (BL) => {
     const up = x => Math.ceil(x / 0.05 - 1e-9) * 0.05;
     record("poker statues: every statue's baked bounds lie inside the exported walk-block footprint, measured from the bakes and rounded up to 0.05 m",
       inFootprint && Math.abs(P.PLINTH.reach - up(reach)) < 1e-9 && Math.abs(P.PLINTH.side - up(side)) < 1e-9, JSON.stringify({ reach, side }));
+    // Rule: in December (`build(lite, true)`) each figure wears a Santa hat and the glass a holly wreath; the hats stay
+    // inside the same walk-block footprint, the groups keep their shape, and the plain bakes are the same objects as before.
+    const festive = { ok: true, hats: 0 };
+    for (const lite of [false, true]) {
+      const plain = P.build(lite), dressed = P.build(lite, true), red = BL.math.hexToRgb("#c8162e").join();
+      dressed.root.children.forEach((group, i) => {
+        const [, statue] = group.children, before = plain.root.children[i].children[1];
+        festive.ok = festive.ok && group.children.length === 3;
+        if (i === 6) { festive.ok = festive.ok && statue.children.length === before.children.length + 1; return; }
+        const g = statue.geometry, v = g.verts;
+        for (let k = 0; k < v.length; k += 3) if (Math.abs(v[k]) > P.PLINTH.side || v[k + 2] > P.PLINTH.reach || v[k + 2] < -P.PLINTH.w / 2) festive.ok = false;
+        const hat = g.faces.some(f => f.color.join() === red);
+        if (hat) festive.hats++;
+        festive.ok = festive.ok && hat && g !== before.geometry && g.faces.length > before.geometry.faces.length && statue.children.length === 0
+          && !before.geometry.faces.some(f => f.color.join() === red);
+      });
+      festive.ok = festive.ok && P.build(lite).root.children.every((group, i) => group.children[1].geometry === plain.root.children[i].children[1].geometry);
+      plain.dispose(); dressed.dispose();
+    }
+    record("poker statues: in December each figure wears a Santa hat and the glass a holly wreath, inside the same footprint, and the plain bakes are untouched",
+      festive.ok && festive.hats === 14, JSON.stringify(festive));
     record("poker statues: each of the seven figures is one cached geometry on its plinth under 3.2 m, with the same invented face", statuesOk && names.size === 1 && !names.has(undefined));
     record("poker gallery: the seventh plinth holds a full-length live mirror inside a flowing border of original Hub glyphs that settles under reduced motion", mirrorOk);
     // Rule: each plaque carries its figure's name, first name over surname, in carved cells on the shared plate and inside it.
@@ -47544,6 +47565,16 @@ const pokerChecks = (BL) => {
   const stolen = steal.snapshot(null), at = stolen.seats.findIndex(s => s && s.id === thief);
   record("poker pots: uncalled excess is refunded, and is no part of what was won", refund.awards[2] === 100 && refund.pots.at(-1).refund && refund.pots.at(-1).amount === 100 && R.won(refund, 2) === 0
     && stolen.result.awards[at] === 515 && R.won(stolen.result, at) === 25 && stolen.seats[at].stack === R.BUY_IN + 15 && stolen.history.some(line => line.endsWith("+25")), JSON.stringify(stolen.result));
+  // An all in called by a shorter stack: the part nobody can call goes straight back as the betting closes, before the
+  // board runs out, so the table shows it back in its owner's stack while the runout plays (scene-poker.js `presented`).
+  const shove = R.create();
+  shove.join("a", "A", false, 0, undefined, 1000); shove.join("b", "B", false, 1, undefined, 300); shove.start();
+  const opener = shove.snapshot(null).seats[shove.snapshot(null).turn].id;
+  shove.act(opener, "raise", shove.snapshot(opener).legal.max);
+  shove.act(shove.snapshot(null).seats[shove.snapshot(null).turn].id, "call");
+  const shoved = shove.snapshot(null), log = shoved.history, back = log.indexOf(`${opener.toUpperCase()} takes back 700 uncalled`);
+  record("poker pots: an all in's uncalled part goes back as the betting closes, before the runout", back >= 0 && back < log.indexOf("Flop") && shoved.lastPot === 600
+    && !shoved.result.pots.some(p => p.refund) && shoved.seats[0].stack + shoved.seats[1].stack === 1300, JSON.stringify(log));
   const tieSeats = new Array(R.SEATS).fill(null);
   for (let i = 0; i < 3; i++) tieSeats[i] = { cards: cards(hands[i]), totalBet: 1, inHand: true, folded: i === 1 };
   const tie = R.settle(tieSeats, cards("Ts Js Qs Ks As"), 0);
