@@ -651,6 +651,8 @@
             <p class="chat-retention">Shared while the room is awake. Your page keeps up to 100 lines until reload or sign-out. No chat database.</p>
           </details>
           <span class="panel-chip" id="chat-room" data-tone="idle">Offline</span>
+          <button type="button" class="chat-tool" id="chat-name-toggle" aria-expanded="false" aria-controls="chat-identity" aria-label="Change your name" title="Change your name" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 2.4l3 3L5.8 13.2 2 14l.8-3.8z" /><path d="M9.2 3.8l3 3" /></svg></button>
+          <button type="button" class="chat-tool chat-full-toggle" id="chat-full" aria-pressed="false" aria-label="Chat full screen" title="Chat full screen"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="chat-full-open" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /><path class="chat-full-shut" d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" /></svg><span class="chat-full-label">Back to game</span></button>
         </header>
         <div class="pm-switch" id="pm-switch" role="group" aria-label="Which conversation" hidden>
           <button type="button" class="pm-switch-button" data-pm-view="island" aria-pressed="true">Island</button>

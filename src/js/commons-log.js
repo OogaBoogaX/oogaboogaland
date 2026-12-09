@@ -70,6 +70,11 @@
       drawn = true;
     };
     const atFoot = () => log.scrollHeight - log.scrollTop - log.clientHeight <= FOLLOW_PX;
+    // A log that changes size (a phone's drawer settling after the rows are drawn, its keyboard, full screen) keeps the
+    // newest line in sight while the visitor was following it, as a new line does.
+    let following = true;
+    log.addEventListener("scroll", () => { following = atFoot(); }, { passive: true });
+    new ResizeObserver(() => { if (following && showing) log.scrollTop = log.scrollHeight; }).observe(log);
 
     // From the room: one new line, or (joined) everything it holds on a join. Answers how many lines from others this
     // page had not had: none for the first lines a page is handed, and on a rejoin only those newer than any it had.

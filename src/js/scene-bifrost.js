@@ -81,7 +81,7 @@
   // Tooltip and tap words; a window's tooltip is its world's name and the first.
   const TIPS = {
     core: ["₿IFRÖST · the mechanism", "The heart of ₿IFRÖST. It turns for now; one day it may do more."],
-    exit: ["The way out", "Back to the island."],
+    exit: ["The way out · walk through", "Walk an Ooga back out through the field to return to the island."],
     travel: ["walk through to travel", "Walk an Ooga through the field to go there."],
     mirror: ["Linked mirror · walk through", "Walk through the glass to come out of the next mirror in the chamber."]
   };
@@ -715,7 +715,8 @@
       onTap: (hit) => {
         if (!hit) return;
         const o = hit.owner;
-        if (o.kind === "exit") return leaveChamber();
+        // A doorway is walked through, never clicked through: a tap on the way out only says so.
+        if (o.kind === "exit") return hud.toast(TIPS.exit[1]);
         if (o.kind === "window") {
           const w = o.window;
           if (PRESETS[w.row.id]) pilot.goPreset(w.row.id);

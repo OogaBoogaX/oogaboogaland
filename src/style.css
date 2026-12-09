@@ -1217,6 +1217,102 @@ body[data-active-scene="block"] .mode-hud {
   #players-diagnostics-info { width: 30px; height: 30px; }
 }
 
+/* The title's phone tools: the pencil that opens the name editor, and full screen. Both hide past a phone. */
+.chat-tool { display: none; }
+.chat-tool svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.chat-full-toggle[aria-pressed="false"] .chat-full-shut,
+.chat-full-toggle[aria-pressed="true"] .chat-full-open,
+.chat-full-label { display: none; }
+
+/* The Commons on a phone. The drawer stands about half the screen (the sticks still fit over it, so the visitor can walk
+   while reading); the log takes every pixel the title and the composer leave, so the composer and its Send never scroll
+   out of reach; the name editor folds behind the pencil; type is a size a thumb and an eye can use, and the field's 16px
+   keeps iOS from zooming the page when it takes focus. Full screen (chat.js `setFull`) hands the whole screen to it. */
+@media (pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  :root:has(#sheet[data-dock="bottom"][data-sized="false"] #chat-panel:not([hidden])) {
+    --drawer-height: min(50dvh, calc(100dvh - var(--stick-size) - var(--drawer-clear) - 86px - var(--safe-top)));
+  }
+
+  /* The log takes the spare height; a screen too short for the whole panel (a phone on its side with its keyboard up)
+     scrolls the panel instead, so the title's buttons can always be swiped back into view. */
+  #chat-panel { overflow-x: hidden; overflow-y: auto; gap: 6px; padding: 8px 10px 6px; }
+  #chat-panel > .panel-title { flex: none; gap: 6px; min-height: 40px; }
+  #chat-panel > .panel-title .panel-chip { margin-left: auto; }
+  #chat-panel .chat-tool:not([hidden]) {
+    display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px;
+    min-width: 40px; height: 40px; padding: 0 10px;
+    border: 2px solid var(--wood-edge); border-radius: 8px;
+    background: linear-gradient(var(--plank), var(--wood)); color: var(--paper);
+    font: inherit; font-size: 12px; font-weight: 700; letter-spacing: 0.04em;
+    cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  }
+  #chat-panel .chat-tool[aria-expanded="true"],
+  #chat-panel .chat-tool[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); }
+  #chat-panel .chat-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  #chat-panel > .panel-title .people-close { flex: none; min-width: 40px; height: 40px; }
+  #chat-panel > .panel-title h2 { min-width: 0; }
+
+  /* The drawer's room goes to the conversation: the about note waits for full screen, and the account's voice buttons
+     and name share one row under the composer. */
+  #chat-panel > .panel-title > .chat-about { display: none; }
+  #chat-panel > .panel-foot > .account { flex-wrap: nowrap; justify-content: space-between; gap: 8px; }
+  #chat-panel > .panel-foot > .account > .account-actions { flex: 0 1 auto; min-width: 0; }
+  #chat-panel > .panel-foot > .account > .account-who { flex: 0 1 auto; justify-content: flex-end; gap: 8px; }
+
+  /* Folded until the pencil opens it, or a keyboard or script focuses its field. */
+  #chat-panel:not([data-naming]) > .chat-identity:not(:focus-within) { height: 0; margin-bottom: -6px; overflow: hidden; }
+
+  #chat-panel > .chat-log { flex: 1 1 0; min-height: 56px; }
+  #chat-panel .chat-row { padding: 9px 0; }
+  #chat-panel .chat-name { font-size: 13px; }
+  #chat-panel .chat-login-name { font-size: 11px; }
+  #chat-panel .chat-time { font-size: 10.5px; }
+  #chat-panel .chat-text { margin-top: 3px; font-size: 15px; line-height: 1.4; }
+  #chat-panel .chat-log:empty::before { font-size: 13px; }
+  #chat-panel .chat-status { font-size: 11px; }
+  #chat-panel .chat-status:has(> span:empty) { display: none; }
+
+  #chat-panel .chat-form { gap: 8px; }
+  #chat-panel .chat-form input,
+  #chat-panel .chat-display-form input { min-height: 48px; font-size: 16px; }
+  #chat-panel .chat-left { font-size: 11px; }
+  #chat-panel .chat-send { min-width: 76px; min-height: 48px; padding: 0 16px; font-size: 13px; font-weight: 700; }
+  #chat-panel .chat-display-save { min-height: 48px; padding: 0 14px; font-size: 11px; }
+  #chat-panel .pm-switch-button { min-height: 40px; font-size: 11px; }
+
+  /* Full screen: the drawer covers the visible screen (over the keyboard's top when it is up), with no tabs, resize
+     handles, sticks or act button, and the pencil's editor and the about note have the room to stay open. */
+  .sheet[data-chat-full="true"] {
+    top: var(--chat-offset, 0px) !important; left: 0 !important; right: 0 !important; bottom: auto !important;
+    width: 100% !important; height: var(--chat-viewport, 100dvh) !important; max-height: none !important;
+    border-radius: 0; transform: none !important; z-index: 1000 !important;
+  }
+  .sheet[data-chat-full="true"] :is(.sheet-panels, .sheet-toggle, .sheet-expand, .sheet-drag, .sheet-edge, .sheet-corner) { display: none !important; }
+  .sheet[data-chat-full="true"] .sheet-body {
+    border-width: 0; border-radius: 0; box-shadow: none;
+    padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  }
+  .sheet[data-chat-full="true"][data-keyboard] .sheet-body { padding-bottom: 0; }
+  .sheet[data-chat-full="true"] #chat-panel { padding: 10px 12px 8px; gap: 8px; }
+  /* Back to game is the way out, so the title keeps no × beside it; a narrow phone wraps the row rather than clip it. */
+  .sheet[data-chat-full="true"] #chat-panel > .panel-title { flex-wrap: wrap; row-gap: 6px; }
+  .sheet[data-chat-full="true"] #chat-panel > .panel-title > .people-close { display: none; }
+  .sheet[data-chat-full="true"] .chat-full-label { display: inline; white-space: nowrap; }
+  .sheet[data-chat-full="true"] ~ :is(.joysticks, .bottom-hud) { visibility: hidden; }
+}
+/* A phone on its side has no room for the sticks over a readable chat: the drawer stands under the banner and the sticks
+   and act button step aside while The Commons is up, as they do for its keyboard, and come back when it closes. */
+@media (pointer: coarse) and (max-height: 500px) {
+  :root:has(#sheet[data-dock="bottom"][data-sized="false"] #chat-panel:not([hidden])) {
+    --drawer-height: calc(100dvh - 64px - var(--safe-top));
+  }
+  .sheet[data-dock="bottom"][data-open="true"]:not([hidden]):has(#chat-panel:not([hidden])) ~ :is(.joysticks, .bottom-hud > .act) { display: none !important; }
+  #chat-panel > .panel-title { min-height: 36px; }
+  #chat-panel .chat-tool:not([hidden]), #chat-panel > .panel-title .people-close { height: 36px; min-width: 36px; }
+  #chat-panel .chat-form input, #chat-panel .chat-display-form input, #chat-panel .chat-send, #chat-panel .chat-display-save { min-height: 44px; }
+  #chat-panel .chat-row { padding: 6px 0; }
+}
+
 .panel h2 {
   margin: 0 0 10px;
   font-size: 14px;
