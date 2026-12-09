@@ -96,6 +96,7 @@
       // Mate and stalemate are seen at every depth, the capture search's included.
       const checked = game.inCheck();
       if (!n) { ret = checked ? -(MATE - p) : 0; return false; }
+      if (game.drawKind()) { ret = 0; return false; }
       if (depth[p] > 0 || checked) {
         // Past the depth, a side in check searches every way out rather than standing pat.
         if (p >= plies - 1) { ret = evaluate(sign); return false; }

@@ -319,11 +319,15 @@
       return true;
     };
     const end = (kind, winner) => { result = { kind, winner }; };
+    // Called on the live board and on positions reached by make/unmake during search.
+    const drawKind = () => {
+      if (insufficient()) return "material";
+      if (repeats() >= 2) return "threefold";
+      return halfmove >= 100 ? "fifty" : null;
+    };
     const judge = () => {
       if (!allMoves(scratch)) end(inCheck() ? "mate" : "stalemate", inCheck() ? (side > 0 ? "b" : "w") : null);
-      else if (insufficient()) end("material", null);
-      else if (repeats() >= 2) end("threefold", null);
-      else if (halfmove >= 100) end("fifty", null);
+      else { const draw = drawKind(); if (draw) end(draw, null); }
     };
 
     const charge = (t) => {
@@ -386,7 +390,7 @@
     const state = refresh;
     const save = () => {
       if (ply !== moveCount) throw new Error("chess: save during a search");
-      return { v: 1, start: fen, moves: Array.from(uMove.subarray(0, ply)), clocks: { w: clocks.w, b: clocks.b }, limit, inc, at: last, result: result ? { kind: result.kind, winner: result.winner } : null };
+      return { v: 1, start: fen, moves: Array.from(uMove.subarray(0, ply)), clocks: { w: clocks.w, b: clocks.b }, limit, inc, at: last, firstElapsed: moveCount < 2 ? Math.min(FIRST_MS, last - since) : 0, result: result ? { kind: result.kind, winner: result.winner } : null };
     };
     // Load's replay: each move must be legal where it stands.
     const replay = (m) => {
@@ -401,7 +405,9 @@
         if (!Number.isFinite(v) || v < 0 || v > limit + inc * MAX_PLY) throw new Error("chess: bad snapshot clock");
         clocks[k] = v;
       }
-      last = since = t;
+      const elapsed = snap.firstElapsed ?? 0;
+      if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed > FIRST_MS) throw new Error("chess: bad first-move clock");
+      last = t; since = t - elapsed;
       const r = snap.result;
       if (r && (!KINDS.includes(r.kind) || (r.winner !== null && r.winner !== "w" && r.winner !== "b"))) throw new Error("chess: bad snapshot result");
       result = r ? { kind: r.kind, winner: r.winner } : null;
@@ -409,7 +415,7 @@
     };
 
     setup(fen);
-    return { game: { state, movesFrom, allMoves, move, advance, resign, inCheck, make, unmake, save }, restore };
+    return { game: { state, movesFrom, allMoves, move, advance, resign, inCheck, drawKind, make, unmake, save }, restore };
   };
   // `fen` is a starting position other than the usual one (a puzzle, a test).
   const create = (now, fen = START, timing = null) => build(now, fen, timing).game;
