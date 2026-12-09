@@ -59,13 +59,13 @@ The panels' own bells are gone. A closed tab still shows its own count.
   Sign out button stays hidden while the bell shows; Sign out is still in Contributing Oogas. Signed out there, the classic banner's Sign in
   button stays and the bell steps aside, since it would only offer the same.
 - **Controller.** A pad drives the list through `pad-focus.js` (`#notifications` is one of its layers).
-- **Fixture.** `?debug=1&reviews=fixture` shows four sample reviews, signed in or not, and reads none.
+- **Fixture.** `?debug=1&reviews=fixture` shows five samples (four reviews and a merge), signed in or not, and reads none.
 
 ## The Worker (`worker/src/review-notices.js`)
 
 ### Webhook: `POST /api/github/webhook`
 
-GitHub's `pull_request_review` webhook, signed with the `GITHUB_WEBHOOK_SECRET` secret.
+GitHub's `pull_request_review` and `pull_request` webhooks, signed with the `GITHUB_WEBHOOK_SECRET` secret.
 
 | Condition | Status |
 |---|---|
@@ -74,9 +74,9 @@ GitHub's `pull_request_review` webhook, signed with the `GITHUB_WEBHOOK_SECRET` 
 | Body larger than 1 MiB | 413 |
 | Bad `x-hub-signature-256` (HMAC-SHA256 of the raw body, checked in constant time) | 401 |
 | `ping` event | 200 |
-| Any event other than `pull_request_review` | 202 |
+| Any event other than `pull_request_review` or `pull_request` | 202 |
 | Malformed JSON | 400 |
-| Not a review worth telling anyone about | 202 |
+| Not a review or merge worth telling anyone about | 202 |
 | The author has no island account | 202 |
 | Stored | 201 |
 
@@ -95,13 +95,18 @@ Who gets one:
 - Anyone else reviewing their own pull request is no news.
 - Watchtower's ` (N required fixes)` suffix is taken off the title, since the verdict already says it.
 
+A merge (`mergedFrom`) is worth a notice when the action is `closed` with `merged` true, in an `OogaBoogaX` repository,
+with whole-number ids and a `https://github.com/` link, and someone other than the author merged it. Its state is
+`merged`, its reviewer whoever merged it, its `verdict` the branch it went into (the chip reads "Merged into rock"), and
+its id `MERGED_BASE` (2^52) plus GitHub's pull request id, so it never meets a review's. A redelivery keeps one.
+
 After storing a notice, the webhook pushes it to the author's page through the island room's binding-only RPC
 `notifyReview(id, notice)`. That RPC sends `{ t: "review", notice }` to the page when the account has a live,
 unheld connection. Push errors are swallowed: the notice is already stored, and the page reads it at its next look.
 
 ### Storage
 
-D1 `review_notices` (migration `0024_review_notices.sql`). A row is one review:
+D1 `review_notices` (migration `0024_review_notices.sql`; `0025_review_notices_merged.sql` lets `state` be `merged`). A row is one review or merge:
 
 - GitHub's review id
 - the author's numeric account id, as `player_id` (`ON DELETE CASCADE`)
@@ -145,7 +150,7 @@ These routes need a signed-in island account with an Ooga. Anything but GET must
    - **Payload URL:** the site's `/api/github/webhook`
    - **Content type:** `application/json`
    - **Secret:** the same secret
-   - **Events:** "Pull request reviews" only
+   - **Events:** "Pull request reviews" and "Pull requests" (only a merge makes a notice)
 
    GitHub's ping should come back 200. Staging can have a webhook of its own, pointed at the staging Worker.
 

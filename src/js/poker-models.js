@@ -895,6 +895,9 @@
     for (const p of [...TABLES, ...GAMES]) S.addChild(fixtures, node(geo.shade, p.x, 0, p.z));
     S.addChild(environment, floor.root, vault.root, glazing.root);
     if (trees.length) S.addChild(environment, BL.pokerHoliday.build(trees, lite, date instanceof Date ? date : undefined));
+    // The Arizona Bitcoiners' western tree stands with the December display, in the far west corner.
+    const westernTree = trees.length ? BL.pokerWesternTree.build() : null;
+    if (westernTree) S.addChild(environment, westernTree.root);
     // A colonnade of round columns before the glass.
     for (const side of [-1, 1]) for (const z of BL.pokerGlazing.COLUMN_Z) if (z !== 0) S.addChild(environment, node(geo.column, BL.pokerGlazing.columnX(side,z), 0, z));
     for (let f = 0; f < 3; f++) {
@@ -952,7 +955,7 @@
     for (const sheet of geo.vaultRime) S.addChild(environment, node(sheet, 0, 0, -BL.pokerGlazing.END_Z));
     S.addChild(environment, node(geo.vaultSign, -6, signY, -36.18),
       node(geo.title.geometry, -6, signY, -35.85));
-    return { root, updateInstruments, tables, wallSeats, fixtures, sparkle, rays, hall, statues, floor, vault, glazing, games, blackjack, waterfrontSign, cashier };
+    return { root, updateInstruments, tables, wallSeats, fixtures, sparkle, rays, hall, statues, floor, vault, glazing, games, blackjack, waterfrontSign, cashier, westernTree };
   };
   // Banana Club's fittings as axis-aligned boxes (centre, half-extents) in room coordinates; the geometry is built from
   // the same table. `solid` ones stop walkers, while the high-roller corner is only a mark round the high-roller table.
@@ -1054,6 +1057,7 @@
       }
     }
     for (const tree of holidayTrees) if (crosses(ax, az, bx, bz, r, tree)) return false;
+    if (holidayTrees.length && crosses(ax, az, bx, bz, r, BL.pokerWesternTree.FOOT)) return false;
     let blockers = solids;
     if (Math.abs(vx) + r <= PAD && Math.abs(vz) + r <= PAD) {
       const col = Math.floor((ax - GRID_X) / CELL), row = Math.floor((az - GRID_Z) / CELL);
