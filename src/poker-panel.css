@@ -342,7 +342,7 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
    (hud.js `--rail-room`, less the table's own side padding, which `100%` in a padding gives). The watcher's tools keep
    their place, empty, for the Emote menu that opens under them. */
 body[data-ui="next"][data-poker-table-view] .rail { z-index: 30; }
-body[data-ui="next"][data-poker-table-view] #rail-people { display: none; }
+body[data-ui="next"][data-poker-table-view] :is(#game-menu-panels, .game-menu-panel) { display: none; }
 body[data-ui="next"] #poker:not([data-chair-view]) .poker-focus { padding-top: calc(var(--ui-gap) + var(--safe-top, 0px)); }
 body[data-ui="next"] #poker:not([data-chair-view]) .poker-table-head { align-items: flex-start; padding-right: max(0px, calc(var(--rail-room, 160px) + 8px - (100vw - 100%) / 2)); }
 body[data-ui="next"] #poker:not([data-chair-view]) .poker-crest { width: 44px; height: 44px; }

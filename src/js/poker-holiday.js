@@ -593,11 +593,15 @@
     const [tx, ty, tz] = spine[spine.length - 1];
     return M.shaded([
       cap,
-      lathe([[.34, -.03], [.43, -.02], [.47, .06], [.45, .14], [.36, .17], [.3, .16]], FUR, 14, .1),
+      // (the band runs in from the middle along its underside, so the hat is closed underneath: no looking up into it)
+      lathe([[0, -.03], [.34, -.03], [.43, -.02], [.47, .06], [.45, .14], [.36, .17], [.3, .16]], FUR, 14, .1),
       M.moved(lathe(Array.from({ length: 7 }, (_, k) => { const t = Math.PI * k / 6; return [Math.sin(t) * .1, -Math.cos(t) * .1]; }), FUR, 10, .1), tx + .02, ty - .1, tz)
     ], []);
   });
-  const santa = (agent, date) => { if (treesFor(date).length) agent.wear.hat(santaHat()); };
+  // Seated a little under the brow, so the fur band comes down over the top of the forehead, and fitted there (a little
+  // wider, as need be) so the head's corners stay inside the band.
+  const SANTA_DROP = 0.05;
+  const santa = (agent, date) => { if (treesFor(date).length) agent.wear.hat(santaHat(), undefined, SANTA_DROP); };
 
   // Light snow outside the glass. Each flake keeps its own spot in a shell round the pavilion (most of them close to the
   // glass, where they are seen from inside, a fifth over the vault, falling onto it), drifts a little as it falls and
@@ -668,5 +672,5 @@
     return { node, update, count: N };
   };
 
-  BL.pokerHoliday = Object.freeze({ treesFor, candlesLit, build, snow, santa, santaHat });
+  BL.pokerHoliday = Object.freeze({ treesFor, candlesLit, build, snow, santa, santaHat, SANTA_DROP });
 })();

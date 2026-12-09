@@ -1738,7 +1738,7 @@
       // a painted outfit (clanker-dress.js OUTFITS: "staff", "hivis", "poker", "pitBoss", "security", "waiter")
       outfit: (name) => { if (fitted) newBody.outfit(name); },
       // a hat on the head; `old` its place on the old head
-      hat: (geometry, old) => fitted ? fitted.hat(geometry) : oldOn(parts.head, geometry, old),
+      hat: (geometry, old, drop) => fitted ? fitted.hat(geometry, drop) : oldOn(parts.head, geometry, old),
       // a vest modelled on the old box torso (its options clanker-dress.js's wrap's)
       vest: (geometry, opts) => fitted ? fitted.vest(geometry, opts) : oldOn(parts.torso, geometry),
       // a belt round the hips (the new body's alone: the old one's vests carry their own)

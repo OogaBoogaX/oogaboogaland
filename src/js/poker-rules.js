@@ -272,6 +272,18 @@
       for (const s of seats) if (s) { s.roundBet = 0; s.acted = false; s.lastActedBet = 0; if (!s.folded && s.stack > 0) s.lastAction = ""; }
       log(phase[0].toUpperCase() + phase.slice(1));
     };
+    // Betting over with chips nobody else can match (an all in called by shorter stacks): the bet's uncalled part goes
+    // straight back to its owner, before the board runs out, as a card room hands it back; `finish` then has none to return.
+    const giveBack = () => {
+      const live = s => s.totalBet - (s.dead || 0), all = seats.concat(gone).filter(Boolean);
+      let top = null;
+      for (const s of all) if (!top || live(s) > live(top)) top = s;
+      if (!top || !seats.includes(top) || !top.inHand || top.folded) return;
+      const x = Math.min(top.roundBet, live(top) - Math.max(0, ...all.filter(s => s !== top).map(live)));
+      if (x <= 0) return;
+      top.totalBet -= x; top.roundBet -= x; top.stack += x;
+      log(`${top.name} takes back ${x} uncalled`);
+    };
     const advance = from => {
       if (contenders().length === 1) { finish(); return; }
       const funded = contenders().filter(s => s.stack > 0);
@@ -282,6 +294,7 @@
         // Betting is over with the board still to come: the hands are turned up now, before the runout, as a card room
         // does (a sealed table's hole cards open only at the showdown, so it turns them there).
         if (!sealed && !turnedEarly && phase !== "river") { turnOver(); turnedEarly = true; }
+        giveBack();
         while (playing() && phase !== "reveal") street();
         return;
       }
@@ -545,6 +558,16 @@
     // A seat up from the table mid-hand, its turn or not (a computer opponent picked up): its hand folds, its stack goes
     // with it and its chair is free at once, while its bets stay in the pot. The turn under way stays where it is, unless it
     // was that seat's or betting is now over. False between hands, when `leave` does it.
+    // A seat moved to an empty chair between hands, all of it with it: its chips, rack, state and blinds owed; `name`, its
+    // new name where names follow the chair. The last hand's result is taken off the table, since its chairs no longer hold
+    // the players who won and lost it (even where the next deal then fails).
+    const move = (id, index, name) => {
+      const i = seats.findIndex(s => s && s.id === id);
+      if (i < 0 || playing()) throw new Error("Change seats between hands");
+      if (!Number.isInteger(index) || index < 0 || index >= SEATS || seats[index]) throw new Error("That seat is taken");
+      if (index === i) return;
+      seats[index] = seats[i]; seats[i] = null; result = null; if (name !== undefined) seats[index].name = String(name).slice(0, 32); log(`${seats[index].name} moves to seat ${index + 1}`);
+    };
     const quit = id => {
       const i = seats.findIndex(s => s && s.id === id), s = seats[i];
       if (!playing() || sealed || !s) return false;
@@ -615,7 +638,7 @@
       s.rack -= add; s.stack += add; log(`${s.name} tops up to ${s.stack}`);
     };
     const newGame = () => { freshGame = true; };
-    const api = { join, leave, buyIn, topUp, choose, back, show, newGame, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, setActTime, start, act, quit, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
+    const api = { join, leave, move, buyIn, topUp, choose, back, show, newGame, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, setActTime, start, act, quit, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
     // The whole table, deck and position in it included, for a hosted table's own storage (worker/src/games/poker.js), so
     // a restarted server object carries on with the same hand; `load` puts one back. Never sent to a page.
     if (!sealed) Object.assign(api, {

@@ -13401,6 +13401,12 @@ body[data-raid-mirror] #overlay {
 .poker-seated-between-cards .poker-seated-card[data-used] { outline: 2px solid var(--pk-accent); outline-offset: 2px; filter: drop-shadow(0 3px 6px #0008); }
 .poker-seated-between-next:empty { display: none; }
 .poker-seated-between-next { margin-top: 4px; font-size: 11px; color: var(--pk-muted); white-space: nowrap; }
+/* The rail's own countdown to the next deal, its word at the left, then the same bar and seconds, across the card. */
+#poker .poker-seated-between .poker-seated-between-clock { width: 100%; margin: 0; }
+/* (close round it: the cards' gap under them and the buttons' over them both a little, while it shows) */
+.poker-seated-between-cards:has(~ .poker-seated-between-clock:not([hidden])) { margin-bottom: 6px; }
+#poker .poker-seated-between-clock:not([hidden]) ~ :is(.poker-seated-deal, .poker-seated-show) { margin-top: 6px; }
+.poker-seated-between-word { font: 700 13px var(--ui-font); color: #c9cdcb; white-space: nowrap; }
 #poker .poker-seated-buttons button { min-height: 48px; font-size: 12px; }
 /* A phone: the corner group narrows, and on a narrow screen the actions take the whole bottom with the visitor's
    numbers stacked over them. */
@@ -13617,8 +13623,9 @@ body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visib
 .den-hands small { font-size: 11px; color: #b4b1a8; }
 .den-hands .poker-players-five { display: grid; grid-template-columns: repeat(5, 26px); gap: 3px; }
 .den-hands .poker-seated-card { box-sizing: border-box; width: 26px; }
-/* Tall enough for every table, until the visitor sizes the panel themselves. */
-.sheet[data-dock="right"][data-sized="false"]:has(#poker-panel:not([hidden])) { height: 740px; }
+/* All the way down to the screen's foot, until the visitor sizes the panel themselves; seated, the rules below still keep it over the betting panel. */
+.sheet[data-dock="right"][data-sized="false"]:has(#poker-panel:not([hidden])) { height: calc(100% - 72px - var(--safe-top) - var(--safe-bottom, 0px)); }
+body:where(:has(#poker-panel:not([hidden]))) .sheet[data-dock="right"][data-sized="false"] { max-height: none; }
 .poker-sheet-content > .den-page { display: grid; margin: 0; padding: 12px 0 20px; border: 0; background: none; box-shadow: none; }
 #poker[data-seated-hud] .poker-sheet :is(.poker-mode-picker, .poker-mode-note, .poker-lobby-options), .poker-tab-tools-body :is(.poker-mode-picker, .poker-mode-note, .poker-lobby-options, details.poker-rules) { display: none; }
 body[data-poker-suits] .poker-seated-card[data-suit="♦"], body[data-poker-suits] .poker-card[data-suit="♦"] { color: #1f5fae; }
@@ -13887,6 +13894,9 @@ body[data-poker-seated-table] #poker .poker-seated-actions:has(> .poker-seated-d
 }
 /* Seated in 3D the way back to the table only repeats what the seat shows, so it stands aside. */
 body[data-poker-seated-3d] #poker .poker-return { display: none; }
+/* A held seat's Give up seat, under Your seat (scene-poker.js `heldClock`). */
+#poker .poker-give-up { position: absolute; right: max(12px,var(--safe-right)); top: calc(134px + var(--safe-top)); padding: 6px 10px; font-size: 12px; pointer-events: auto; }
+#poker .poker-give-up[hidden] { display: none; }
 #poker .poker-primary { background: linear-gradient(120deg, var(--pk-bright), var(--pk-accent)); color: var(--pk-ink); border-color: var(--pk-bright); font-weight: 750; }
 /* One filled button a screen: beside Sit down, Open table is an ordinary one. */
 #poker .poker-carry-actions > .poker-primary:not([hidden]) ~ .poker-primary { color: var(--pk-text); background: color-mix(in srgb, var(--pk-text) 6%, transparent); border-color: color-mix(in srgb, var(--pk-text) 16%, transparent); }
@@ -17549,6 +17559,10 @@ dialog.poker-chips > p:empty { display:none; }
 #poker[data-poker-era] .poker-actions button[data-poker="fold"] { color: #ffd2c8; background: #b8393933; border-color: #e5533d80; }
 #poker :is([data-seated-act="fold"], .poker-actions button[data-poker="fold"]):not(:disabled):hover,
 #poker[data-poker-era] .poker-actions button[data-poker="fold"]:not(:disabled):hover { background: #b839394d; border-color: #e5533d; }
+/* On the visitor's turn Fold is held to fold (poker-hud.js `holdToFold`): it fills red left to right while held, and a
+   press on it never scrolls, selects or opens a menu; the fill wins over the hover and the era's colours. */
+#poker :is([data-seated-act="fold"], .poker-actions button[data-poker="fold"]) { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#poker#poker :is([data-seated-act="fold"], .poker-actions button[data-poker="fold"])[data-fold-hold] { background-image: linear-gradient(90deg, #e5533dcc var(--fold-hold, 0%), transparent var(--fold-hold, 0%)); border-color: #e5533d; color: #fff; }
 #poker :is([data-seated-act="call"], .poker-actions button[data-poker="call"]),
 #poker[data-poker-era] .poker-actions button[data-poker="call"] { color: #d4f7e2; background: #2e7d5b40; border-color: #4fd08f80; }
 #poker :is([data-seated-act="call"], .poker-actions button[data-poker="call"]):not(:disabled):hover,
@@ -17593,7 +17607,8 @@ body[data-ui="next"] {
   /* The one margin between the screen's edges and the buttons at its top: over the rail and the equipment row, beside
      them at both sides, and (hud.js `fitNext`) under them, as far as a panel may come up. */
   --ui-gap: 6px;
-  --ui-glass: #0f1211eb; --ui-edge: #ffffff1f; --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* The poker player rail's glass (#poker's own), which every pop-up panel shares. */
+  --ui-glass: #0f1211e0; --ui-edge: #ffffff1f; --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
   --ui-text: #ece9e2; --ui-muted: #a9a59c; --ui-face: #ffffff0f; --ui-face-edge: #ffffff26; --ui-face-hover: #ffffff1a;
   --ui-on: #4fd08f; --ui-on-text: #c9f5dd; --ui-on-face: #2e7d5b33; --ui-on-ring: inset 0 0 0 1px #4fd08f55;
   --ui-gold: #dfbe77; --ui-gold-bright: #f4dda2; --ui-gold-ink: #213023;
@@ -17643,6 +17658,11 @@ body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top)
   backdrop-filter: blur(10px);
 }
 body[data-ui="next"] .rail > [hidden] { display: none !important; }
+/* The Ember Den's chips, left of the bell: the icon and the count on one line, as tall as the rail's buttons. */
+body[data-ui="next"] .rail > .chips-hud { flex-direction: row; gap: 7px; width: auto; height: 44px; padding: 0 12px 0 10px; color: var(--ui-text); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+body[data-ui="next"] .rail > .chips-hud:hover { background: #1a1f1d; border-color: #ffffff4d; }
+body[data-ui="next"] .rail > .chips-hud .chips-icon { width: 26px; height: 18px; }
+body[data-ui="next"] .rail > .chips-hud .chips-tip { left: auto; right: 0; transform: none; }
 body[data-ui="next"] .rail > * > svg { width: 22px; height: 22px; filter: none; }
 body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top):hover { background: #1a1f1d; border-color: #ffffff4d; }
 body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top):focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
@@ -17875,40 +17895,16 @@ body[data-ui="next"] .sheet .sheet-edge:is(:active, :focus-visible)::after { opa
   }
 }
 
-/* The list of the panels (#people-menu, game-menu.js), with no title: the panels' button opens it under itself, sized
-   to its rows, never resized. The rows keep the tabs' pixel icons and the panels' carved titles, the panels that are up
-   lit. Each panel's title carries an × that closes its window, in place of the drawer's lower button. */
-.people-menu, .people-close { display: none; }
+/* Each panel's title carries an × that closes its window, in place of the drawer's lower button; the panels open from
+   the menu's rows (below). */
+.people-close { display: none; }
 body[data-ui="next"] .sheet .sheet-expand { display: none; }
-body[data-ui="next"] .people-menu:not([hidden]) {
-  position: fixed; top: var(--people-menu-top, calc(62px + var(--safe-top))); right: var(--people-menu-right, 12px); z-index: 96;
-  display: flex; flex-direction: column; gap: 10px; box-sizing: border-box;
-  width: min(340px, calc(100vw - 16px)); max-height: calc(100dvh - var(--people-menu-top, 62px) - 12px); overflow: auto; overscroll-behavior: contain;
-  padding: 10px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: var(--ui-glass); color: var(--ui-text);
-  box-shadow: 0 14px 40px #0009; font-family: var(--ui-font); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-}
-body[data-ui="next"] .people-menu-list { display: flex; flex-direction: column; gap: 2px; padding: 4px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r-btn); background: var(--ui-face); }
-body[data-ui="next"] .people-row {
-  display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 12px;
-  width: 100%; margin: 0; padding: 10px; border: 0; border-radius: var(--ui-r-in);
-  background: transparent; color: var(--ui-text); font: inherit; text-align: left; cursor: pointer;
-}
-body[data-ui="next"] .people-row:is(:hover, :focus-visible) { background: var(--ui-face-hover); outline: none; }
-body[data-ui="next"] .people-row[data-open="true"] { background: var(--ui-on-face); box-shadow: var(--ui-on-ring); }
-body[data-ui="next"] .people-row:disabled { opacity: 0.4; cursor: default; background: none; }
-body[data-ui="next"] .people-row-icon { display: grid; place-items: center; width: 34px; height: 34px; }
-body[data-ui="next"] .people-row-icon svg { width: 28px; height: 28px; }
-body[data-ui="next"] .people-row-words { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-body[data-ui="next"] .people-row-title { font-size: 14px; line-height: 1; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6)); }
-body[data-ui="next"] .people-row small { color: var(--ui-muted); font: 12px/1.3 var(--ui-font); }
 body[data-ui="next"] .people-close {
   position: relative; flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0;
   border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in); background: var(--ui-face); color: var(--ui-text);
   font: 18px/1 var(--ui-font); cursor: pointer;
 }
 body[data-ui="next"] .people-close:is(:hover, :focus-visible) { background: var(--ui-face-hover); }
-body[data-ui="next"] .people-row .tab-count { margin: 0; background: #e5484d; color: #fff; font: 700 11px/18px var(--ui-font); min-width: 18px; }
-body[data-ui="next"] .people-row .tab-count[hidden] { display: none; }
 
 /* Glass needs no carved lettering, nail heads or drop shadows: titles read as plain text. */
 body[data-ui="next"] :is(.sheet, .notifications, .sound-mixer, .game-menu) [data-sign][aria-label] > svg.sign { display: none; }
@@ -17957,6 +17953,32 @@ body[data-ui="next"] .game-menu {
   backdrop-filter: blur(12px);
 }
 body[data-ui="next"] .game-menu[hidden] { display: none; }
+/* Every pop-up panel is the poker player rail's glass: its colour and edge, as see-through, with nothing blurred behind it
+   (the Ember Den's dialogs keep their felt heading). */
+body[data-ui="next"] :is(.sheet-body, .notification-pop, .notifications, .sound-mixer, .game-menu) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+body[data-ui="next"] #poker dialog:is(.poker-leave, .poker-sheet) { background: var(--ui-glass); border: 1px solid var(--ui-edge); box-shadow: 0 6px 18px #0006; }
+/* The emoji picker floats over the middle of the view, where the scene is busiest, so it stands nearly solid (the slab's
+   own colour here is almost clear). */
+body[data-ui="next"] .reaction-picker { background: #0f1211f7; box-shadow: 0 10px 40px #000b, 0 0 0 1px var(--ui-edge); }
+/* Every panel's close button is the panels' own × (Oogas, The Commons and the rest): a 28px square of the glass's face
+   with its thin edge, the light × in the middle, a little lighter under the pointer; 40px on a touch screen. */
+body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close, .duel-close,
+  .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
+  #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button) {
+  flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; min-width: 0; min-height: 0; margin: 0; padding: 0;
+  border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in); background: var(--ui-face); color: var(--ui-text); box-shadow: none; opacity: 1;
+  font: 400 18px/1 var(--ui-font); cursor: pointer;
+}
+body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close, .duel-close,
+  .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
+  #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button):is(:hover, :focus-visible, .virtual-hover) {
+  background: var(--ui-face-hover); border-color: var(--ui-face-edge); color: var(--ui-text);
+}
+@media (pointer: coarse) {
+  body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close, .duel-close,
+    .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
+    #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button) { width: 40px; height: 40px; }
+}
 .game-menu-head { display: flex; align-items: flex-start; gap: 8px; padding: 2px 2px 0 4px; }
 .game-menu-head > div { flex: 1; min-width: 0; }
 /* The title is carved in the island's letters (game-menu.js `carve`), as the panels' titles are. */
@@ -17975,7 +17997,18 @@ body[data-ui="next"] .game-menu[hidden] { display: none; }
 .game-menu-list > button:hover > svg { color: var(--ui-text); }
 /* The place's own items (game-menu.js `menuItems`, the Ember Den's 2D table's buttons): their words alone, the one switched
    on (the view shown) marked as the rail's are, and a pair (the 3D and 2D views) side by side in one row, centred. */
-.game-menu-here[hidden] { display: none; }
+.game-menu-here[hidden], .game-menu-panels[hidden] { display: none; }
+/* A panel's row (game-menu.js): the tab's pixel icon, its name over what it holds, its unread count at the end; lit while
+   the panel is up, greyed out while it needs a sign-in. The Ember Den's stands among the place's items, in the same form. */
+.game-menu-list > button.game-menu-panel { grid-template-columns: 22px minmax(0, 1fr) auto; min-height: 52px; font-weight: 400; }
+.game-menu-panel > span { grid-column: 2; grid-row: 1; }
+.game-menu-panel > small { grid-column: 2; grid-row: 2; }
+.game-menu-panel-icon { grid-column: 1; grid-row: 1 / 3; display: grid; place-items: center; width: 22px; height: 22px; }
+.game-menu-panel-icon svg { width: 22px; height: 22px; }
+.game-menu-panel > .tab-count { grid-column: 3; grid-row: 1 / 3; margin: 0; padding: 0 5px; min-width: 18px; border-radius: var(--ui-r-pill); background: #e5484d; color: #fff; font: 700 11px/18px var(--ui-font); text-align: center; }
+.game-menu-panel > .tab-count[hidden] { display: none; }
+.game-menu-list > button.game-menu-panel[data-open="true"] { background: var(--ui-on-face); box-shadow: var(--ui-on-ring); }
+.game-menu-list > button.game-menu-panel:disabled { opacity: 0.4; cursor: default; background: none; }
 .game-menu-here > button { grid-template-columns: minmax(0, 1fr); min-height: 44px; font-weight: 700; font-size: 14px; }
 .game-menu-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
 .game-menu-pair > button { min-height: 44px; padding: 6px 10px; border: 0; border-radius: var(--ui-r-in); background: none; color: var(--ui-text); font: 700 14px var(--ui-font); text-align: center; cursor: pointer; }

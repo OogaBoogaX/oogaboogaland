@@ -23,8 +23,6 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   - Sign in, a gold button, shown only while signed out where the page has a backend
   - the bell, with every notification (`docs/review-notices.md`); signed out it shows too, and its list says what signing
     in brings, with Sign in where the page can
-  - the panels' button, a people icon with no name (its hidden label, for screen readers, is Panels), which opens the
-    list of the panels, or puts the list away; the panels that are up stay up
   - the menu, which holds Map, so the rail has no Map of its own and no place shows the classic Map tile
 - **New notifications**, on a desktop (wider than 720px, with a mouse), pop up under the rail as cards in its glass,
   newest on top, at most three: whatever the bell would list (someone signing in or out, a run of new lines in The
@@ -37,6 +35,10 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   - Map, which in ₿IFRÖST also lists the other lands and the independent sites
   - Controls
   - Sound
+  - the panels (Bananas, Contributing Oogas, Online Oogas, The Commons, Ooga Chat), each with its tab's pixel icon, its
+    name, a line on what it holds and its unread count, the panels that are up lit and, signed out, the ones that need a
+    sign-in greyed out. The Ember Den's own panel comes first among them, in the Ember Den. Choosing one opens it
+    and puts the menu away. In the Ember Den's table view, where the panels lie under the table, they are left out.
   - Leave, back to the parent of the zone the visitor is in, named for where it goes: DSB Studio to DSB Land, DSB Land
     to the ₿IFRÖST chamber, the chamber to its islet, the islet, Merge Rock, the rainforest or the Sphere's porch to
     the island at the foot of its bridge, the cave under the lake to the rainforest, the basement to HQ, HQ to the
@@ -46,13 +48,9 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
 
   Each item presses the control it stands for, so no scene's wiring changes. Escape, × or a press outside closes it.
   The menu names a game with no zone line of its own (Ooga Drop, Orbit, Mine, Block Frenzy) by its title card.
-- **The list of the panels**: a menu with no title under the panels' button, sized to its rows and never resized, that
-  lists the panels (Bananas, Contributing Oogas, Online Oogas, The Commons, Ooga Chat, and the Ember Den's in the Ember
-  Den), each with its tab's pixel icon, its carved title, a line on what it holds and its unread count, the panels that
-  are up lit. Choosing a row puts it away; Escape, the button again or a press outside closes it too.
 - **The panels' windows** have no tabs. A row of the list opens its panel, as its tab did, and clears its count: in the
   drawer while the drawer is down, else in a window of its own a step down and left of the window in front, the same
-  size, so several panels can be up at once; the panels' button opens the list again for the next. A row whose panel is
+  size, so several panels can be up at once; the menu opens the next. A row whose panel is
   up brings its window to the front, and a notification opens its panel the same way. Each panel keeps its carved
   title, with an × after it that closes its window alone, in place of a phone's lower button; a window stays up until
   then, or until Escape closes the window in front. A closed window keeps its place and size, and its panel opens there
@@ -112,5 +110,5 @@ Someone else's Ooga or gorilla, tapped, simply stays put: the refusal that it is
 - The suite runs every page under `ui=classic`, so no check measures the new layout yet, and the phone-layout checks
   still measure the classic banner.
 - The games' own HUDs, title cards and dialogs keep their wood. Only what reads the shared tokens has turned to glass.
-- Escape does not open the menu, and there is no key for the panels' button.
+- Escape does not open the menu.
 - A game whose own HUD stands at the top left may meet the messages there.
