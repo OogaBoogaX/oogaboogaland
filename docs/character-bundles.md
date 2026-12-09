@@ -282,7 +282,18 @@ base blob SHA and SHA-256 of queued output. Signed commits use an expected-head
 comparison; concurrent changes fail instead of being overwritten. Before merging,
 the coordinator re-reads source history, ownership permissions, current `rock`, registry
 and the entire bundle diff. It rejects unexpected paths, changed sources/output,
-duplicate identities, changed base character files and non-bot bundle heads.
+duplicate identities, changed base character files and bundle heads anyone else moved.
+
+A bundle head is the bot's signed commit, or a maintainer's **Update branch** on top
+of it (`trustedHead` in `scripts/character-submissions.mjs`): a merge GitHub made
+(committer `web-flow`, signed) by w-s-bitcoin or 2140data with current
+Maintain/Admin permission, its first parent the bot's head (or another such merge,
+at most `MAINTAINER_UPDATES`, 8, stacked) and its second already in `rock`. That
+proves only who moved the branch; the bundle's whole diff is still validated against
+`rock` as above. So a maintainer can merge a bundle early: press Update branch,
+wait for its checks, and merge (a manual bundle's new head needs its approval
+again). A merge pushed from a machine, a commit of anyone's own, or a rock side not
+on `rock` is still refused, and the bot's next write goes on top of a trusted head.
 
 The schedule targets `00:00 UTC`, with recovery attempts at minutes 17, 37 and 57.
 GitHub schedules can be delayed or dropped: midnight is a target, not an exact
@@ -295,7 +306,7 @@ GitHub's expected-head update API and waits for fresh checks. A manual bundle's
 new head also requires a new approval.
 
 Contributor onboarding reserves the handles and GitHub aliases in open bundles
-before generating defaults. It reads signed bot heads and checks manifest hashes
+before generating defaults. It reads trusted bundle heads and checks manifest hashes
 as text; it never executes queued character code. The artifact writer rechecks
 these reservations while sharing the coordinator's concurrency group, with
 pending runs queued so intake events cannot cancel an artifact commit.

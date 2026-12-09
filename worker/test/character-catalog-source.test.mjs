@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { safeCharacterSource } from "../../scripts/character-safety.mjs";
 import { digest, manifestPath } from "../../scripts/character-submissions.mjs";
 import { verifyMergedCatalogBundle } from "../../scripts/character-catalog-source.mjs";
+import { OPERATORS } from "../../scripts/character-operators.mjs";
 
 const NOW = Date.parse("2026-11-20T16:00:00Z"), REPO = "example/island", BOT = "character-catalog[bot]";
 const BASE = "1".repeat(40), HEAD = "2".repeat(40), MERGE = "3".repeat(40), SOURCE = "4".repeat(40), LATER = "5".repeat(40);
@@ -101,6 +102,18 @@ test("a squash merge is accepted only when its complete resulting tree matches t
   assert.equal((await f.verify()).merge, MERGE);
   f.put(MERGE, "src/js/director.js", "// An unrelated engine change slipped into the squash.\n");
   await assert.rejects(f.verify());
+});
+
+test("a maintainer's Update branch over the bot's head publishes only when its rock side is in the merge's base", async () => {
+  const f = fixture(), BOT_HEAD = "6".repeat(40), ROCK_SIDE = "7".repeat(40);
+  f.replies.set(`commits/${HEAD}`, { sha: HEAD, author: { ...OPERATORS[0], type: "User" }, committer: { login: "web-flow" },
+    commit: { verification: { verified: true } }, parents: [{ sha: BOT_HEAD }, { sha: ROCK_SIDE }] });
+  f.replies.set(`commits/${BOT_HEAD}`, { sha: BOT_HEAD, author: { login: BOT }, commit: { verification: { verified: true } } });
+  f.replies.set(`collaborators/${OPERATORS[0].login}/permission`, { permission: "admin" });
+  f.replies.set(`compare/${ROCK_SIDE}...${BASE}`, { status: "ahead" });
+  assert.equal((await f.verify()).head, HEAD);
+  f.replies.set(`compare/${ROCK_SIDE}...${BASE}`, { status: "diverged" });
+  await assert.rejects(f.verify(), /not signed by the trusted bot/);
 });
 
 test("closed, unrelated and unsigned pull requests cannot impersonate a published bundle", async (t) => {

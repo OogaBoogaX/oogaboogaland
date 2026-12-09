@@ -127,21 +127,42 @@ export const checkRegistry = async (gh, rock, entries) => {
 
 // The initial empty PRs were opened by Actions; a configured App can adopt them.
 // The current head must still be a verified commit by the configured bot.
+// A bundle head is the bot's signed commit, or GitHub's own merge of rock into one: a
+// w-s-bitcoin or 2140data Update branch, made on GitHub (committer web-flow, signed),
+// whose rock side is already in `base`, up to MAINTAINER_UPDATES stacked. This proves
+// only who moved the branch; validateBundle checks the whole diff against rock.
+// `base` is that rock's SHA, or a function giving it, asked only on a maintainer's merge.
+export const MAINTAINER_UPDATES = 8;
+export const trustedHead = async (gh, sha, bot, base) => {
+  for (let step = 0; step <= MAINTAINER_UPDATES; step++) {
+    const commit = await gh.api(`commits/${sha}`);
+    if (commit?.commit?.verification?.verified !== true) return false;
+    if (commit.author?.login === bot) return true;
+    const parents = commit.parents || [];
+    if (!isOperator(commit.author) || commit.committer?.login !== "web-flow" || parents.length !== 2
+      || !await isMaintainer(gh, commit.author.login)) return false;
+    if (typeof base === "function") base = await base();
+    const side = await gh.api(`compare/${parents[1].sha}...${base}`);
+    if (!["ahead", "identical"].includes(side?.status)) return false;
+    sha = parents[0].sha;
+  }
+  return false;
+};
+
 export const isBundle = (pr, bot) => bot && [bot, BOT].includes(pr.user.login) && pr.head.repo?.full_name === pr.base.repo.full_name
   && LANES.some((lane) => pr.head.ref.startsWith(branchPrefix(lane)));
 
 // Every queued file from signed bot heads, hash-checked as text but not parsed.
 export const queuedEntries = async (gh, bot) => {
   if (!/^[A-Za-z0-9-]+\[bot\]$/.test(bot || "")) throw new Error("Missing trusted character bot login");
-  const queued = [];
+  const queued = [], rock = async () => (await gh.api("git/ref/heads/rock")).object.sha;
   for (const listed of await gh.list("pulls?state=open&base=rock")) {
     if (!isBundle(listed, bot)) continue;
     const pr = await gh.api(`pulls/${listed.number}`);
     if (pr.state !== "open") continue;
     if (!isBundle(pr, bot) || pr.base.ref !== "rock") throw new Error("Untrusted bundle identity");
     const lane = LANES.find((value) => pr.head.ref.startsWith(branchPrefix(value)));
-    const head = await gh.api(`commits/${pr.head.sha}`);
-    if (head.author?.login !== bot || !head.commit.verification?.verified) throw new Error("Bundle head is not a verified commit by the trusted automation");
+    if (!await trustedHead(gh, pr.head.sha, bot, rock)) throw new Error("Bundle head is not a verified commit by the trusted automation");
     const manifest = await gh.file(pr.head.sha, manifestPath(lane), 262144);
     if (!manifest) throw new Error("Bundle provenance is missing");
     for (const entry of readManifest(manifest.source, lane).entries) {
@@ -191,8 +212,7 @@ export const validateBundle = async (gh, pr, bot, rock) => {
   const manifest = await gh.file(pr.head.sha, manifestPath(lane), 262144);
   if (!manifest) throw new Error("Bundle provenance is missing");
   const state = readManifest(manifest.source, lane), entries = [];
-  const head = await gh.api(`commits/${pr.head.sha}`);
-  if (head.author?.login !== bot || !head.commit.verification?.verified) throw new Error("Bundle head is not a verified commit by the trusted automation");
+  if (!await trustedHead(gh, pr.head.sha, bot, rock)) throw new Error("Bundle head is not a verified commit by the trusted automation");
   const groups = new Map();
   for (const entry of state.entries) {
     const key = `${entry.pr}:${entry.head}`;
