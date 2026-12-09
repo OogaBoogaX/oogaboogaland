@@ -948,7 +948,9 @@
         toHall(P, x, 0, z, BURST);
         at.push(BURST.x, BURST.z, Math.atan2(EYE.x * 0.8 + LOOK.x * 0.2 - BURST.x, EYE.z * 0.8 + LOOK.z * 0.2 - BURST.z));
       }
-      cave.root.position.x = at[0]; cave.root.position.y = P.y || 0; cave.root.position.z = at[1];
+      // The model stands its root at its hips, its legs' length up, so the floor is added to that: set to the floor
+      // alone, a watcher stood sunk to the waist.
+      cave.root.position.x = at[0]; cave.root.position.y += P.y || 0; cave.root.position.z = at[1];
       cave.root.rotation.y = at[2];
       addChild(root, cave.root);
       watchers.push({ cave, at, t: i * 2.1 + 0.7, mood: 0, moodT: 0, delay: 0, lean: 0, armR: -0.12, armL: -0.12, spread: 0.1, head: 0, look: 0, sway: 0 });
@@ -1129,7 +1131,7 @@
     scene.input = input;
     // `crack` and `flop` stage a big moment or a miss at a point in the played machine's frame; `watchers` counts them
     // and `spots` lists where each stands in the hall, [x, z, facing] on a wide screen, then on a tall one.
-    scene.debug = { hud, carnival: { get kind() { return kind; }, get machineId() { return machine.scoreId; }, get phase() { return phase; }, get status() { return play.status; }, get shared() { return hockeySession?.table || null; }, get side() { return hockeySide; }, get wire() { return kind === "hockey" ? play.capture() : null; }, act, again, finish: (s) => { finish(s); }, tickets: (s) => play.tickets(s),
+    scene.debug = { hud, carnival: { get kind() { return kind; }, get machineId() { return machine.scoreId; }, get phase() { return phase; }, get status() { return play.status; }, get shared() { return hockeySession?.table || null; }, get side() { return hockeySide; }, get watcherRoots() { return watchers.map((w) => w.cave.root); }, get floor() { return machine.y || 0; }, get wire() { return kind === "hockey" ? play.capture() : null; }, act, again, finish: (s) => { finish(s); }, tickets: (s) => play.tickets(s),
       crack: (lx, ly, lz, big) => crack(machine, lx, ly, lz, big), flop, get watchers() { return watchers.length; }, get spots() { return watchers.map((w) => w.at); } } };
   };
 
