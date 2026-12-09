@@ -20,13 +20,13 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const KEEP = 30, ISLAND_KEEP = 12, STALE_MS = 60000, RING_MS = 1400, POP_MAX = 3, POP_MS = 6000, POP_FADE_MS = 300;
-  const SIGN_IN = "Sign in to see here when players come online, new lines in The Commons and reviews of your pull requests.";
+  const SIGN_IN = "Sign in to see here when players come online, new lines in The Commons and reviews and merges of your pull requests.";
   const NO_SIGN_IN = "Notifications come with signing in, which this copy of the page can't do.";
   let desktop = null;
   const popsUp = () => document.body.dataset.ui === "next" && (desktop = desktop || window.matchMedia("(min-width: 721px) and (pointer: fine)")).matches;
-  const STATES = new Set(["approved", "changes", "commented", "watchtower"]);
-  const HEARD = { approved: "approved", changes: "asked for changes", commented: "commented" };
-  const CHIP = { approved: "Approved", changes: "Changes requested", commented: "Commented" };
+  const STATES = new Set(["approved", "changes", "commented", "watchtower", "merged"]);
+  const HEARD = { approved: "approved", changes: "asked for changes", commented: "commented", merged: "merged" };
+  const CHIP = { approved: "Approved", changes: "Changes requested", commented: "Commented", merged: "Merged" };
   // Watchtower's mark: a lookout tower, drawn in the banner's stroke.
   const TOWER = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M7 21h10M9 21l1-10h4l1 10M8 11h8M7 7l5-4 5 4v4H7z"/><path d="M12 7v1"/></svg>';
   const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -40,9 +40,12 @@
       reviewerId: n.reviewerId, state: n.state, verdict: words(n.verdict, 80), url: n.url, at: n.at, seen: n.seen === true };
   };
   // Same review thread: a newer review by the same reviewer replaces one not yet seen, as the Worker keeps them.
-  const sameThread = (a, b) => a.repo === b.repo && a.number === b.number && a.reviewerId === b.reviewerId && (a.state === "watchtower") === (b.state === "watchtower");
+  const sameThread = (a, b) => a.repo === b.repo && a.number === b.number && a.reviewerId === b.reviewerId && kindOf(a) === kindOf(b);
+  const kindOf = (n) => n.state === "watchtower" ? 1 : n.state === "merged" ? 2 : 0;
   // The chip's words and tone: Watchtower's verdict as it wrote it, a reviewer's state otherwise.
   const chipOf = (n) => {
+    // (a merge says into which branch, its `verdict`)
+    if (n.state === "merged") return { text: n.verdict ? `Merged into ${n.verdict}` : CHIP.merged, tone: "good" };
     if (n.state !== "watchtower") return { text: CHIP[n.state], tone: n.state === "approved" ? "good" : n.state === "changes" ? "fix" : "plain" };
     const v = n.verdict;
     if (/malicious/i.test(v)) return { text: "Possible malicious code", tone: "bad" };
@@ -57,6 +60,7 @@
   const heading = (n) => n.state === "watchtower" ? "Watchtower reviewed" : `${n.reviewer} ${HEARD[n.state]}`;
   const sample = (now) => [
     { id: 9001, repo: "oogaboogaland", number: 1125, title: "Ember Den table rules and live clock", reviewer: "watchtower", reviewerId: 0, state: "watchtower", verdict: "10 required fixes", url: "https://github.com/OogaBoogaX/oogaboogaland/pull/1125", at: now - 120, seen: false },
+    { id: 9005, repo: "oogaboogaland", number: 1119, title: "Merged notices under the bell", reviewer: "cave-maintainer", reviewerId: 0, state: "merged", verdict: "rock", url: "https://github.com/OogaBoogaX/oogaboogaland/pull/1119", at: now - 900, seen: false },
     { id: 9002, repo: "oogaboogaland", number: 1122, title: "Poker seat entry in first person", reviewer: "ooga-reviewer", reviewerId: 0, state: "approved", verdict: "", url: "https://github.com/OogaBoogaX/oogaboogaland/pull/1122", at: now - 2400, seen: false },
     { id: 9003, repo: "bananapayserver", number: 88, title: "Lightning invoice expiry follows the kiosk's timer", reviewer: "cave-maintainer", reviewerId: 0, state: "changes", verdict: "", url: "https://github.com/OogaBoogaX/bananapayserver/pull/88", at: now - 9000, seen: false },
     { id: 9004, repo: "oogaboogaland", number: 1118, title: "Merge Rock bridge lanterns flicker less", reviewer: "watchtower", reviewerId: 0, state: "watchtower", verdict: "No required fixes", url: "https://github.com/OogaBoogaX/oogaboogaland/pull/1118", at: now - 90000, seen: true },
@@ -124,7 +128,7 @@
       top.append(who, when); body.append(top, title, chip); link.append(face, body);
       link.setAttribute("aria-label", `${heading(n)} ${where(n)}, ${n.title}: ${c.text}. Opens on GitHub`);
       drop.type = "button"; drop.className = "notification-drop"; drop.textContent = "×"; drop.dataset.id = String(n.id);
-      drop.setAttribute("aria-label", `Remove the review on ${where(n)}`);
+      drop.setAttribute("aria-label", `Remove the ${n.state === "merged" ? "merge" : "review"} notice on ${where(n)}`);
       li.append(link, drop);
       return li;
     };
@@ -252,7 +256,7 @@
       if (!panel.hidden) readAll();
       else if (!quiet) {
         ring(); chime();
-        live.textContent = `New review on ${where(n)}: ${n.state === "watchtower" ? chipOf(n).text : `${n.reviewer} ${HEARD[n.state]}`}`;
+        live.textContent = n.state === "merged" ? `${where(n)} merged by ${n.reviewer}` : `New review on ${where(n)}: ${n.state === "watchtower" ? chipOf(n).text : `${n.reviewer} ${HEARD[n.state]}`}`;
         pop(`review${n.id}`, reviewRow(n, Math.floor(Date.now() / 1000)), n.id);
       }
       paintButton(); render();

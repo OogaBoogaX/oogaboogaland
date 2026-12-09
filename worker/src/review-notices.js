@@ -5,12 +5,14 @@
 // A Watchtower review (its hidden `watchtower:reviewed=` mark) carries its verdict line and counts on the author's own
 // pull requests too; anyone else reviewing their own pull request is no news. A newer review by the same reviewer
 // replaces one not yet seen, so a run of replies to review threads is one notice, not many.
+// A pull request merged (a `pull_request` event, `closed` and merged) is a notice for its author too, unless they merged it
+// themselves, with who merged it and into which branch; its id is MERGED_BASE plus the pull request's, apart from reviews'.
 // The page reads them with `GET /api/reviews`, marks those it showed seen (`POST /api/reviews/seen`, `{ ids }`) and
 // removes one (`DELETE /api/reviews/<id>`) or all (`DELETE /api/reviews`).
 
 import { fromSite, getSessionFromRequest, json, readBody, text } from "./http.js";
 
-export const RETAIN = 7 * 86400, CAP = 30;
+export const RETAIN = 7 * 86400, CAP = 30, MERGED_BASE = 2 ** 52;
 const BODY_MAX = 1024 * 1024, OWNER = "oogaboogax", MARK = "watchtower:reviewed=";
 const STATES = { APPROVED: "approved", CHANGES_REQUESTED: "changes", COMMENTED: "commented" };
 // The fix count Watchtower writes on the end of a title, which the notice's verdict already says.
@@ -53,6 +55,20 @@ export const noticeFrom = (event) => {
     reviewerId: reviewer, state, verdict, url };
 };
 
+/** The notice a `pull_request` event makes when it merges one, or null when it is not one to tell anyone about. */
+export const mergedFrom = (event) => {
+  const pull = event?.pull_request, repo = event?.repository;
+  if (event?.action !== "closed" || !pull || pull.merged !== true || !repo) return null;
+  if (String(repo.owner?.login || "").toLowerCase() !== OWNER) return null;
+  const author = pull.user?.id, by = pull.merged_by?.id;
+  if (!id(author) || !id(by) || !id(pull.id) || pull.id >= MERGED_BASE || !id(pull.number) || author === by) return null;
+  const url = String(pull.html_url || "");
+  if (!url.startsWith("https://github.com/") || url.length > 300) return null;
+  return { id: MERGED_BASE + pull.id, player: author, repo: clean(repo.name, 100), number: pull.number,
+    title: clean(String(pull.title || "").replace(COUNT, ""), 200), reviewer: clean(pull.merged_by.login, 39),
+    reviewerId: by, state: "merged", verdict: clean(pull.base?.ref, 80), url };
+};
+
 // A row as the page reads it.
 const shape = (row) => ({ id: row.id, repo: row.repo, number: row.number, title: row.title, reviewer: row.reviewer,
   reviewerId: row.reviewer_id, state: row.state, verdict: row.verdict, url: row.url, at: row.created_at, seen: !!row.seen });
@@ -63,11 +79,12 @@ const list = async (db, player) => (await db.prepare(`SELECT * FROM review_notic
 /** Keeps `n` for its author if they have an island account; the stored notice as the page reads it, or null. */
 export const storeNotice = async (db, n) => {
   const now = Math.floor(Date.now() / 1000);
-  const watchtower = n.state === "watchtower" ? 1 : 0;
+  // (a reviewer's run, Watchtower's and a merge each replace only their own kind)
+  const kind = n.state === "watchtower" ? 1 : n.state === "merged" ? 2 : 0;
   const result = await db.batch([
     db.prepare("DELETE FROM review_notices WHERE created_at < ?1").bind(now - RETAIN),
     db.prepare(`DELETE FROM review_notices WHERE player_id = ?1 AND repo = ?2 AND number = ?3 AND reviewer_id = ?4 AND seen = 0
-      AND (state = 'watchtower') = ?5`).bind(n.player, n.repo, n.number, n.reviewerId, watchtower),
+      AND (CASE state WHEN 'watchtower' THEN 1 WHEN 'merged' THEN 2 ELSE 0 END) = ?5`).bind(n.player, n.repo, n.number, n.reviewerId, kind),
     // Only an account that has signed in on the island and is not banned; an Ooga Chat contributor's record never has.
     db.prepare(`INSERT OR IGNORE INTO review_notices (id, player_id, created_at, repo, number, title, reviewer, reviewer_id, state, verdict, url)
       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
@@ -95,10 +112,10 @@ export const createWebhookHandler = (push = pushToRoom) => async (request, env) 
   if (!(await signedBy(env.GITHUB_WEBHOOK_SECRET, raw, request.headers.get("x-hub-signature-256")))) return text("Bad signature", 401);
   const kind = request.headers.get("x-github-event");
   if (kind === "ping") return text("pong", 200);
-  if (kind !== "pull_request_review") return text("Ignored", 202);
+  if (kind !== "pull_request_review" && kind !== "pull_request") return text("Ignored", 202);
   let event;
   try { event = JSON.parse(raw); } catch { return text("Bad JSON", 400); }
-  const notice = noticeFrom(event);
+  const notice = kind === "pull_request" ? mergedFrom(event) : noticeFrom(event);
   if (!notice) return text("Ignored", 202);
   const stored = await storeNotice(env.DB, notice);
   if (!stored) return text("No island account", 202);

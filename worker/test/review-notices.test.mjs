@@ -11,12 +11,13 @@ import { routeFixture } from "./routes.mjs";
 const SITE = "https://site.test", SECRET = "webhook-secret";
 // The author owns an Ooga, as every island account does, so a session finds them.
 const routes = routeFixture({ cast: [{ handle: "user7", github_login: "user7", joined_at: "2026-09-01T00:00:00Z", last_commit_at: "2026-10-01T00:00:00Z" }] });
-const { createWebhookHandler, createReviewsHandler, noticeFrom, signedBy, pruneReviewNotices, CAP } = routes;
+const { createWebhookHandler, createReviewsHandler, noticeFrom, mergedFrom, signedBy, pruneReviewNotices, CAP, MERGED_BASE } = routes;
 const database = () => {
   const sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys = ON");
   for (const name of ["0001_init.sql", "0019_rescue_deletion.sql", "0024_review_notices.sql"])
     sql.exec(readFileSync(new URL(`../migrations/${name}`, import.meta.url), "utf8"));
+  sql.exec(readFileSync(new URL("../migrations/0025_review_notices_merged.sql", import.meta.url), "utf8"));
   const statement = (query, args = []) => {
     const execute = (method) => {
       const values = [];
@@ -82,6 +83,28 @@ test("review notices: a review by someone else, or Watchtower's on any pull requ
   for (const n of [event({ action: "edited" }), event({ action: "dismissed" }), event({ owner: "SomeoneElse" }), event({ state: "PENDING" }),
     event({ url: "https://evil.test/x" }), event({ author: 0 }), { action: "submitted" }, null]) assert.equal(noticeFrom(n), null);
   assert.equal(noticeFrom(event({ title: "a\u0000b\u001fc" })).title, "a b c");
+});
+
+const merge = ({ author = AUTHOR, by = REVIEWER, action = "closed", merged = true, owner = "OogaBoogaX", number = 1122, pr = 5551 } = {}) => ({
+  action,
+  pull_request: { id: pr, number, merged, title: "Poker seat entry (1 required fix)", html_url: `https://github.com/OogaBoogaX/oogaboogaland/pull/${number}`,
+    user: { id: author, login: `user${author}` }, merged_by: merged ? { id: by, login: `user${by}` } : null, base: { ref: "rock" } },
+  repository: { name: "oogaboogaland", owner: { login: owner } },
+});
+
+test("review notices: a pull request merged by someone else is a notice for its author, kept apart from its reviews", async (t) => {
+  const n = mergedFrom(merge());
+  assert.deepEqual([n.id, n.player, n.state, n.reviewer, n.verdict, n.title], [MERGED_BASE + 5551, AUTHOR, "merged", "user9", "rock", "Poker seat entry"]);
+  for (const e of [merge({ merged: false }), merge({ action: "opened" }), merge({ by: AUTHOR }), merge({ owner: "SomeoneElse" }), merge({ pr: 0 }), null])
+    assert.equal(mergedFrom(e), null);
+  const { DB, env, pushed, webhook } = await setup(t);
+  assert.equal((await webhook(hook(event()), env)).status, 201);
+  assert.equal((await webhook(hook(merge({ merged: false }), { kind: "pull_request" }), env)).status, 202);
+  assert.equal((await webhook(hook(merge(), { kind: "pull_request" }), env)).status, 201);
+  // A redelivery keeps one, and the reviewer's own review stays beside it.
+  await webhook(hook(merge(), { kind: "pull_request" }), env);
+  assert.deepEqual(rows(DB).map((r) => r.state).sort(), ["approved", "merged"]);
+  assert.deepEqual([pushed[1].notice.state, pushed[1].notice.verdict, pushed[1].notice.id], ["merged", "rock", MERGED_BASE + 5551]);
 });
 
 test("review notices: the webhook stores a signed review for an island account and pushes it to the room", async (t) => {
