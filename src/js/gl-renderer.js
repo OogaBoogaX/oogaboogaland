@@ -4175,23 +4175,25 @@ uniform float uDiffuseFloor;`)
       vec3 bent = cross(dFdx(vWorld),dFdy(vWorld));
       if (dot(bent,bent)>1e-12) n = normalize(bent);
     }
-    // Trace this animated surface point back to the actual glass in world space.
+    // The chapel faces east. Trace in the same local frame as its baked glass atlas.
+    vec3 chapelPoint = vec3(-vWorld.z,vWorld.y,vWorld.x);
+    vec3 glassLight = vec3(uProjectionDirection.z,uProjectionDirection.y,-uProjectionDirection.x);
     ivec2 atlasSize = textureSize(uCharacterProjection,0);
     float slots = float(atlasSize.x / atlasSize.y);
-    vec2 roofUV = 0.5 + (vWorld.xz-uProjectionVault.xy)/uProjectionVault.zw;
+    vec2 roofUV = 0.5 + (chapelPoint.xz-uProjectionVault.xy)/uProjectionVault.zw;
     if (min(roofUV.x,roofUV.y)>=0.0 && max(roofUV.x,roofUV.y)<=1.0) {
       vec3 skyGlass = texture(uCharacterProjection,vec2((slots-1.0+roofUV.x)/slots,roofUV.y)).rgb;
       lightFactor += skyGlass * (0.60 * max(n.y,0.0));
     }
-    float distanceToGlass = (uProjectionOrigin.x - vWorld.x) * uProjectionShape.w;
-    vec3 hit = vWorld + distanceToGlass * uProjectionDirection;
+    float distanceToGlass = (uProjectionOrigin.x - chapelPoint.x) * uProjectionShape.w;
+    vec3 hit = chapelPoint + distanceToGlass * uProjectionDirection;
     float bay = floor((hit.z - uProjectionOrigin.z) / uProjectionOrigin.w + 0.5);
     float u = 0.5 + uProjectionShape.z * (hit.z - uProjectionOrigin.z - bay * uProjectionOrigin.w) / uProjectionShape.x;
     float v = 1.0 - (hit.y - uProjectionOrigin.y) / uProjectionShape.y;
-    float hearthDistance = (uProjectionHearth.y - vWorld.z) / uProjectionDirection.z;
+    float hearthDistance = (uProjectionHearth.y - chapelPoint.z) / uProjectionDirection.z;
     bool onHearth = hearthDistance > 0.0 && hearthDistance < distanceToGlass;
     if (onHearth) {
-      hit = vWorld + hearthDistance * uProjectionDirection;
+      hit = chapelPoint + hearthDistance * uProjectionDirection;
       u = 0.5 + (hit.x - uProjectionHearth.x) / uProjectionHearth.z;
       v = 1.0 - (hit.y - 0.02) / uProjectionHearth.w;
       bay = slots-2.0;
@@ -4202,11 +4204,11 @@ uniform float uDiffuseFloor;`)
       vec2 margin = vec2(exp2(ceil(lod))*.5/float(atlasSize.y));
       vec2 sampleUV=clamp(vec2(u,v),margin,1.0-margin);
       vec3 transmission = textureLod(uCharacterProjection,vec2((bay+sampleUV.x)/slots,sampleUV.y),lod).rgb;
-      float incidence = dot(n,uProjectionDirection);
+      float incidence = dot(n,glassLight);
       if (uReceiveProjection == 2) {
         // Thin leaves transmit some light from the back. The waxy surface
         // returns a broader, lightly coloured highlight as it tips toward the eye.
-        vec3 halfVector = uProjectionDirection + normalize(viewTowardEye(vWorld));
+        vec3 halfVector = glassLight + normalize(viewTowardEye(vWorld));
         float facing = max(dot(n,halfVector)*inversesqrt(max(dot(halfVector,halfVector),1e-8)),0.0);
         leafSheen = transmission * (.21 * pow(facing,12.0) * max(incidence,0.0));
         incidence = max(incidence,-.38*incidence);

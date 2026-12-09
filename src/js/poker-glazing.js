@@ -26,7 +26,7 @@
   // Room-facing edge of the marble coping, including the west wing's translation.
   const innerSideX = side => side * (SILL.inner - SILL.copingOverhang) - (side < 0 ? extension : 0);
   const COLUMN_X = 23.8, COLUMN_Z = Object.freeze(Array.from({ length: 9 }, (_, k) => -34 + k * 8.5)), SCONCE_Y = 3.2;
-  // Every column stands in line at x +-COLUMN_X, the west one at z 0 too: the halving dial hangs above its sconce.
+  // Both long elevations leave their central bay open.
   const columnX = side => side * COLUMN_X - (side < 0 ? extension : 0);
   const GOLD = K.GOLD, PALE_GOLD = "#e0c27e", WHITE = K.WHITE, SHADE = K.SHADE, FLAME = "#ffd27a", WAX = "#f4ead6", GLOW = "#ffe2a8";
   // The terrace, its podium and the balustrade stand outside under the moon alone, where no lamp reaches: their faces
@@ -52,8 +52,8 @@
   const splits = (a, b) => { const n = Math.ceil((b - a) / LIGHT - 1e-9), out = []; for (let k = 1; k < n; k++) out.push(a + (b - a) * k / n); return out; };
   // One division across the entire elevation keeps the grid in phase through the west extension.
   const grid = (a,b,count) => Object.freeze(Array.from({length:count+1},(_,i)=>a+(b-a)*i/count));
-  const sideGrid=grid(-END_Z,END_Z,18), endGrid=grid(WEST_X,SIDE_X,13);
-  const sidePosts=()=>sideGrid, endPosts=()=>endGrid;
+  const endGrid=grid(WEST_X,SIDE_X,13);
+  const sidePosts=()=>eastGrid, endPosts=()=>endGrid;
   // Bays as [a, b] between neighbouring posts.
   const bays = posts => posts.slice(0, -1).map((a, k) => [a, posts[k + 1]]);
   // One pane: a unit quad in the plane x 0, y 0 to 1, z -0.5 to 0.5, facing -x (into the hall from the +x wall). A node
@@ -87,26 +87,27 @@
   const OPEN = 4.25;
   // The terrace door's upper light: glass from the top of the TERRACE sign over the door (poker-terrace.js) to the head.
   const OPEN_TOP = 4.74;
+  const westDoor=Object.freeze({half:OPEN-1.6,top:OPEN_TOP-.59});
   const eastWing=grid(OPEN,END_Z,8);
   const eastGrid=Object.freeze([...eastWing].reverse().map(z=>-z).concat(eastWing));
-  const side = (lite, east = false) => once("side:" + lite + ":" + east, () => {
-    const len = east ? SILL.endOuter - OPEN : SILL.endOuter * 2, x0 = SILL.inner, x1 = SILL.outer, w = x1 - x0, mid = (x0 + x1) / 2, tall = HEAD - SILL_TOP, ym = (SILL_TOP + HEAD) / 2;
+  const side = lite => once("side:" + lite, () => {
+    const len = SILL.endOuter - OPEN, x0 = SILL.inner, x1 = SILL.outer, w = x1 - x0, mid = (x0 + x1) / 2, tall = HEAD - SILL_TOP, ym = (SILL_TOP + HEAD) / 2;
     const parts = [M.merge(K.slab({ w, h: SILL.body, d: len, seed: 51, veins: 8, offset: { x: mid, y: SILL.body / 2, z: 0 } })),
       box(w + 0.04, 0.09, len + 0.02, SHADE, mid, 0.045, 0),
       box(0.02, 0.025, len - 0.2, GOLD, x0 - 0.005, 0.34, 0),
       box(w + 0.02, SILL.bead - SILL.body, len + 0.02, GOLD, mid, (SILL.body + SILL.bead) / 2, 0),
       box(w + 0.1, SILL_TOP - SILL.bead, len + 0.1, WHITE, mid + .05 - SILL.copingOverhang, (SILL.bead + SILL_TOP) / 2, 0, MOONLIT),
       box(0.09, 0.04, len - 0.4, PALE_GOLD, SIDE_X, SILL_TOP + 0.02, 0)];
-    if (east) {
+    {
       const half = M.merge(...parts), midZ = OPEN + len / 2;
       parts.length = 0;
       parts.push(M.moved(M.merge(half), 0, 0, midZ), M.moved(half, 0, 0, -midZ));
     }
     parts.push(box(TRANSOM.d, 0.06, END_Z * 2, PALE_GOLD, SIDE_X, HEAD - 0.03, 0));
-    const posts = east?eastGrid:sideGrid;
+    const posts = eastGrid;
     for (const z of posts) parts.push(box(POST.d, tall, Math.abs(z) === END_Z ? POST.d : POST.w, GOLD, SIDE_X, ym, z));
     for (const [a, b] of bays(posts)) {
-      if (east && Math.abs((a+b)/2)<OPEN) {
+      if (Math.abs((a+b)/2)<OPEN) {
         if (!lite) for (const z of splits(a, b)) parts.push(box(MULLION.d, HEAD - OPEN_TOP, MULLION.w, GOLD, SIDE_X, (OPEN_TOP + HEAD) / 2, z));
         parts.push(box(TRANSOM.d, TRANSOM.h, b - a, GOLD, SIDE_X, OPEN_TOP + TRANSOM.h / 2, (a + b) / 2));
         continue;
@@ -119,8 +120,7 @@
   // An end wall's frame, built at +z (a node turned half about y stands it at -z): sill and coping between the long
   // sides', a marble head over the glass from the cornice out to the glass, equally spaced posts (the
   // corners are the long sides'), mullions, the transom and the head rail.
-  // The bridge to the chapel leaves the bar end's walkway at x = -BRIDGE_X (local +x turns west on the bar end), through
-  // a gap in the balustrade as wide as the chapel's door (BRIDGE_HALF either side).
+  // The bar keeps its ice doorway. The west bridge shares the chapel door width.
   const BRIDGE_X = 19.58, BRIDGE_HALF = BL.pokerLoungeDoor.half;
   // The threshold, crown and chapel deck share one axis. The ice clips the regular
   // glass grid where it crosses a bay. World x offsets are shared with collision.
@@ -230,7 +230,7 @@
     if(east){rail(-24.9,-BL.pokerTerrace.halfSpan);rail(BL.pokerTerrace.halfSpan,RAIL.z);}
     else {
       const walk=BL.pokerPromenade;
-      rail(-24.9,walk.exitZ-walk.half);rail(walk.exitZ+walk.half,RAIL.z);
+      rail(-24.9,walk.exitZ-walk.half);rail(walk.exitZ+walk.half,-BRIDGE_HALF);rail(BRIDGE_HALF,RAIL.z);
     }
     return noShadow(moonlit(M.merge(...parts)));
   });
@@ -352,7 +352,7 @@
     return { westFrame: noShadow(M.merge(...frame)), westApron: noShadow(moonlit(M.merge(...apron))) };
   });
   // Every geometry of one set, for the room's record and the checks.
-  const parts = (lite = false) => ({ ...waterfront(lite), pane: pane(), paneLow: paneLow(), side: side(lite), eastSide: side(lite, true), eastTerrace: terraceSide(lite, true), end: end(lite), barEnd:end(lite,true), bridgeTerrace:terraceEnd(lite,true), terraceSide: terraceSide(lite), terraceEnd: terraceEnd(lite), abacus: abacus(),
+  const parts = (lite = false) => ({ ...waterfront(lite), pane: pane(), paneLow: paneLow(), side: side(lite), eastSide: side(lite), eastTerrace: terraceSide(lite, true), end: end(lite), barEnd:end(lite,true), bridgeTerrace:terraceEnd(lite,true), terraceSide: terraceSide(lite), terraceEnd: terraceEnd(lite), abacus: abacus(),
     sconce: lite ? null : sconce(), flame: lite ? null : flame(), cup: cup(), portal: portal(), shard: lite ? null : shard() });
   // The panes, one a bay and tier on every wall, in the order the glazing stands them (a pane's id is its place here):
   // the +x side's bays and tiers, the +z end's, then the -x side's and the -z end's. Each describes its glass for an
@@ -377,8 +377,8 @@
         x, z, ry: alongZ ? (s > 0 ? 0 : Math.PI) : -s * Math.PI / 2, len }));
     };
     for (const s of [1, -1]) {
-      for (const [a,b] of bays(s>0?eastGrid:sideGrid)) {
-        if(s>0 && Math.abs((a+b)/2)<OPEN){ add("+x",1,s,a,b,true,OPEN_TOP); continue; }
+      for (const [a,b] of bays(eastGrid)) {
+        if(Math.abs((a+b)/2)<OPEN){ add(s>0?"+x":"-x",1,s,a,b,true,OPEN_TOP); continue; }
         for(const tier of [0,1])add(s>0?"+x":"-x",tier,s,a,b,true);
       }
       for(const {left,right,mid,open} of endLights(s<0)){
@@ -394,7 +394,7 @@
     return frozen;
   };
   const panes = (lite = false) => layout(lite);
-  // What stands inside the glass and stops a throw short of it: the eighteen columns (vertical cylinders to the head),
+  // What stands inside the glass and stops a throw short of it: the sixteen columns (vertical cylinders to the head),
   // the arrival mirror's freestanding back and entablature, and the BANANA POKER sign over the bar (boxes). The room's
   // furniture (the bar, the cage) is the scene's to add, through `pokerCarry.box` and `cylinder`. Every blocker has the
   // one shape poker-carry.js reads (`kind`, a cylinder's `x`, `z`, `r`, and the box's or the cylinder's bounds), each
@@ -404,7 +404,7 @@
   const slab = (x0, x1, y0, y1, z0, z1) => blocker("box", (x0 + x1) / 2, (z0 + z1) / 2, 0, x0, x1, y0, y1, z0, z1);
   const barGlass=Object.freeze({left:-V.HALF_SPAN,right:-2,z:-36.24});
   const BLOCKERS = Object.freeze([
-    ...[-1, 1].flatMap(s => COLUMN_Z.filter(z => s < 0 || z !== 0).map(z => cylinder(columnX(s,z), z, COLUMN_BASE, 0, HEAD))),
+    ...[-1, 1].flatMap(s => COLUMN_Z.filter(z => z !== 0).map(z => cylinder(columnX(s,z), z, COLUMN_BASE, 0, HEAD))),
     slab(-OUTER - 0.3, OUTER + 0.3, 0, ARCH_TOP + 0.26, PORTAL_Z - BM.FRAME.courseFront - 0.15, SILL.endInner),
     slab(barDoor.x+barDoor.cut,-9,0,HEAD,barGlass.z-.02,barGlass.z+.02),
     slab(-9,-3,6,HEAD,barGlass.z-.02,barGlass.z+.02),slab(-3,barGlass.right,0,HEAD,barGlass.z-.02,barGlass.z+.02),
@@ -425,7 +425,7 @@
   };
   // Where the uplight cups stand: two at each column's flanks and two before each statue's plinth, as [x, z].
   const CUPS = Object.freeze([
-    ...[-1, 1].flatMap(s => COLUMN_Z.filter(z => s < 0 || z !== 0).flatMap(z => [[columnX(s) + s * .1, z - 0.66], [columnX(s) + s * .1, z + 0.66]])),
+    ...[-1, 1].flatMap(s => COLUMN_Z.filter(z => z !== 0).flatMap(z => [[columnX(s) + s * .1, z - 0.66], [columnX(s) + s * .1, z + 0.66]])),
     ...BL.pokerStatues.SLOTS.flatMap(({ x, z }) => { const front = x - Math.sign(x) * (BL.pokerStatues.PLINTH.w / 2 + 0.16); return [[front, z - 0.45], [front, z + 0.45]]; })
   ].map(p => Object.freeze(p)));
   const build = (lite = false) => {
@@ -440,6 +440,28 @@
       put(s>0?p.eastTerrace:p.terraceSide, s < 0 ? -extension : 0, 0, 0, ry, walkway).glow = 1;
       put(s<0?p.bridgeTerrace:p.terraceEnd, 0, 0, 0, ry, walkway).glow = 1;
     }
+    // Open walnut double doors, recessed into the two sides of the central bay.
+    // A continuous stone sill joins the interior floor to the raised outer walk.
+    const door = once("chapel-entry",()=>{
+      const parts=[box(1.1,.14,2*OPEN,WHITE,WEST_X+.08,TERRACE.top-.07,0),
+        box(.58,.55,2*OPEN,"#40261f",WEST_X,OPEN_TOP-.28,0),
+        box(.62,.055,2*OPEN,GOLD,WEST_X,OPEN_TOP-.55,0)];
+      for(const s of [-1,1]){
+        const z=s*(OPEN-.78);
+        parts.push(box(.28,4.18,1.56,"#552e25",WEST_X,2.12,z));
+        for(const dz of [-.72,.72])parts.push(box(.38,4.18,.085,GOLD,WEST_X,2.12,z+dz));
+        for(const y of [.18,1.18,3.98])parts.push(box(.36,.08,1.45,PALE_GOLD,WEST_X,y,z));
+        for(const face of [-1,1]){
+          const x=WEST_X+face*.18;
+          parts.push(box(.055,2.55,1.21,"#39201c",x,2.57,z));
+          for(const a of [-1,1])for(const b of [-1,1])
+            parts.push(M.beam(x+face*.04,2.57+a*.98,z,x+face*.04,2.57,z+b*.49,.044,GOLD,.25));
+          parts.push(M.beam(x+face*.07,1.4,z-s*.48,x+face*.07,2.35,z-s*.48,.065,GOLD,.36));
+        }
+      }
+      return M.merge(...parts);
+    });
+    put(door,0,0,0).glow=1;
     put(p.westFrame, 0, 0, 0);
     put(p.westApron, 0, 0, 0, 0, walkway).glow = 1;
     // The panes, one a bay and tier on every wall, all one geometry: the long sides facing -x / +x, the ends -z / +z.
@@ -451,7 +473,7 @@
       return n;
     });
     for (const s of [1, -1]) for (const z of COLUMN_Z) {
-      if (s > 0 && z === 0) continue;
+      if (z === 0) continue;
       const pier = columnX(s,z);
       put(p.abacus, pier, 0, z);
       if (p.sconce) { const x = pier - s * .41, ry = s > 0 ? 0 : Math.PI; put(p.sconce, x, SCONCE_Y, z, ry); const f = put(p.flame, x, SCONCE_Y, z, ry); f.glow = 1; flames.push(f); }
@@ -561,6 +583,6 @@
     return { root, walkway, glass, flames, shardNodes:shards, dispose, panes: () => list, blockers, shatter, update, intact, broken, shards: shardsOut, reset };
   };
   // `balustrade` (a run of the walkway's rail, newels and balusters) and `moonlit` dress the chapel's bridge in the same family.
-  BL.pokerGlazing = Object.freeze({ barDoor, barHeadroom, barGlass, OPEN, OPEN_TOP, BRIDGE_X, BRIDGE_HALF, SIDE_X, WEST_X, innerSideX, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
+  BL.pokerGlazing = Object.freeze({ westDoor, barDoor, barHeadroom, barGlass, OPEN, OPEN_TOP, BRIDGE_X, BRIDGE_HALF, SIDE_X, WEST_X, innerSideX, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
     supportAt, HEAL_AFTER, HEAL_TIME, SHARD_LIFE, SHARDS_PER, SHARD_CAP, MAX_BROKEN, sidePosts, endPosts, parts, panes, blockers, build, balustrade: run, moonlit });
 })();

@@ -132,7 +132,7 @@
     const hop=1.15,displayEnd=4.15,end=displayEnd+hop;
     const sing=(bird,audio)=>{
       const p=bird.root.position;
-      audio?.cue("bird",r.x+p.x,r.z+p.z);
+      audio?.cue("bird",r.z+p.z,-r.x-p.x);
     };
     return (dt,audio)=>{
       const before=age;age=Math.min(end,age+dt);

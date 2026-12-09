@@ -4,8 +4,8 @@
   const BL = window.BL;
   const half = 1.75, railY = 1.05, exitX = -40.05;
   // x, floor y, z and the offset to the left edge per metre. At a corner the offset meets both straight edges.
-  const crossing=BL.pokerCrossing, joinZ=-104.9, joinX=crossing.X-crossing.HALF;
-  const stations = [[-38.4,.04,-21,0,1],[-47,.4,-21,-1,1],[-47,.4,-45,-1,-1],[-30.5,.4,-45,-1,-1],[-30.5,.4,joinZ,-1,-1],[joinX,crossing.DECK_Y,joinZ,0,-1]];
+  const crossing=BL.pokerCrossing, joinX=crossing.HEAD_Z-3*crossing.SPAN, joinZ=-crossing.HALF;
+  const stations = [[-38.4,.04,-21,0,1],[joinX,.4,-21,1,1],[joinX,crossing.DECK_Y,joinZ,1,0]];
   const at = (s, offset) => [s[0]+offset*s[3],s[1],s[2]+offset*s[4]];
   const surface = [], rails = [];
   const strips = [-half,-1.61,-1.56,-1.45,0,1.45,1.56,1.61,half];

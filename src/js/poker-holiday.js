@@ -548,12 +548,12 @@
     put(fir(height, tree.hx, lite), tree.x, 0, tree.z);
     for (const z of V.RIBS) if (Math.abs(z) <= 18) put(canopy(lite, 4100 + z), 0, 0, z);
     const greens = swag(lite), ring = wreath(lite), pitch = G.COLUMN_Z[1] - G.COLUMN_Z[0];
-    // A swag in every bay between two columns along both long walls; the east wall's two beside the terrace door stay bare.
+    // A swag in every bay between two columns along both long walls; leave both doorways bare.
     for (const side of [-1, 1]) {
       const wall = side < 0 ? G.WEST_X : G.SIDE_X, yaw = -side * Math.PI / 2;
       for (let bay = -4; bay < 4; bay++) {
         const z = (bay + .5) * pitch;
-        if (side > 0 && Math.abs(z) < G.OPEN + pitch / 2) continue;
+        if (Math.abs(z) < G.OPEN + pitch / 2) continue;
         put(greens, wall - side * .25, 5.6, z, yaw);
         if (bay === -2 || bay === 2) put(ring, wall - side * .28, 4.27, z, yaw);
       }

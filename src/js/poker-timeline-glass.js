@@ -282,7 +282,10 @@
     const size=192,filter=canvas(size,size),ctx=filter.getContext("2d",{willReadFrequently:true});
     const [left,sill,width,height]=rect,top=sill+height;
     ctx.beginPath();
-    for(const {i:ids} of glass.faces){
+    // Each lancet quad is paired with its reverse for two-sided viewing.
+    // Trace it once so the opposite windings don't cancel in the clip.
+    for(let face=0;face<glass.faces.length;face+=2){
+      const ids=glass.faces[face].i;
       for(let i=0;i<ids.length;i++){
         const v=ids[i]*3,x=(glass.verts[v]-left)*size/width,y=(top-glass.verts[v+1])*size/height;
         if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);

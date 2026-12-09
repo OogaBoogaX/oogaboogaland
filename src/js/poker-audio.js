@@ -169,7 +169,7 @@
       const now=ctx.currentTime;
       if(now<nextFlutter)return;
       nextFlutter=now+.05;
-      const p=bird.position,flat=place(origin.x+p.x,origin.z+p.z);
+      const p=bird.position,flat=place(origin.z+p.z,-origin.x-p.x);
       const distance=Math.hypot(flat,origin.y+p.y-earY);
       if(distance>=3.4){stopFlutter();return;}
       if(!flutter){
@@ -877,7 +877,7 @@
       if (chapel > 0 && !muted && !document.hidden && (hearthWait -= dt) <= 0) {
         hearthWait = between(.09,.43);
         const r = BL.pokerSalons.ROOMS[0], z = r.z-r.d/2+2;
-        const distance = place(r.x,z), now = ctx.currentTime;
+        const distance = place(z,-r.x), now = ctx.currentTime;
         const voice = free(noises,noiseNext,now);
         if (voice) {
           // The vaulted room carries a little of the fire all the way to its doorway.

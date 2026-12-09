@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const BL=window.BL, M=BL.models, S=BL.scene;
-  const x=BL.pokerGlazing.columnX(-1,0)+.72, z=0;
+  const x=BL.pokerGlazing.columnX(-1)+.72, z=BL.pokerGlazing.COLUMN_Z[5];
   const gold="#deae65", ivory="#f8e6be";
   const part=(parent,geometry,x=0,y=0,z=0)=>{
     const n=S.createNode({geometry,position:{x,y,z}}); S.addChild(parent,n); return n;
