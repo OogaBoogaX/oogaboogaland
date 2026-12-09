@@ -1115,6 +1115,22 @@
   // anywhere else it goes back to its square, still picked up. Let go where it was pressed, it is a click (a second
   // click on a piece already picked up puts it down).
   const drag = { on: false, table: -1, square: -1, sx: 0, sy: 0, moved: false, was: false, lifted: false };
+  const stroke = { x: 0, y: 0, time: 0, dx: 0, dy: 0, fast: false };
+  // Sample travel in screen pixels so zoom and the suspended figure's own sway cannot
+  // trigger a cry. One brisk stroke sounds once, then a reversal or slowdown rearms it.
+  const shakeStrength = (x, y) => {
+    const dx = x - stroke.x, dy = y - stroke.y, distance = Math.hypot(dx, dy);
+    if (distance < 8) return 0;
+    const now = performance.now(), ms = now - stroke.time;
+    const speed = distance / Math.max(4, ms); // pixels per millisecond
+    const reversed = dx * stroke.dx + dy * stroke.dy < -0.35 * distance;
+    if (reversed || speed < 0.14 || ms > 160) stroke.fast = false;
+    stroke.x = x; stroke.y = y; stroke.time = now;
+    stroke.dx = dx / distance; stroke.dy = dy / distance;
+    if (stroke.fast || speed < 0.30) return 0;
+    stroke.fast = true;
+    return Math.min(1, speed / 1.2);
+  };
   const dragAt = { x: 0, y: 0, z: 0 };
   const own = square => { const v = game.state().board[square]; return !!v && (v > 0) === (play.side === "w"); };
   const grabbable = square => square >= 0 && !!game && mayMove() && own(square);
@@ -1127,6 +1143,8 @@
     const table = o.kind === "practice-table" ? o.table : -1, was = selected === square;
     if (!was) actAt(square);
     drag.on = true; drag.table = table; drag.square = square; drag.sx = p.x; drag.sy = p.y; drag.moved = false; drag.was = was;
+    stroke.x = p.x; stroke.y = p.y; stroke.time = performance.now();
+    stroke.dx = stroke.dy = 0; stroke.fast = false;
     // A piece with nowhere to go is not lifted (`actAt` has said so).
     drag.lifted = selected === square && (table >= 0 ? gallery.lift(table, square) : pieces.lift(square));
     hud.tooltip.hide();
@@ -1135,14 +1153,53 @@
   const grabMove = (hit, p) => {
     if (!drag.on) return;
     if (!drag.moved && Math.hypot(p.x - drag.sx, p.y - drag.sy) > 7) drag.moved = true;
-    if (drag.lifted && dragPoint(p)) { if (drag.table >= 0) gallery.hold(dragAt.x, dragAt.z); else pieces.hold(dragAt.x, dragAt.z); }
+    if (drag.lifted && dragPoint(p)) { if (drag.table >= 0) gallery.hold(dragAt.x, dragAt.z); else pieces.hold(dragAt.x, dragAt.z, drag.moved, drag.moved ? shakeStrength(p.x, p.y) : 0); }
+  };
+  const walkingPit = () => people?.player && !boardView && !pilot.looking && !seated && !atTable();
+  const pound = { time: 0, posed: null, shoulder: 0, elbow: 0 };
+  const restorePound = () => {
+    if (!pound.posed) return;
+    pound.posed.armR.rotation.x = pound.shoulder;
+    if (pound.posed.forearmR) pound.posed.forearmR.rotation.x = pound.elbow;
+    pound.posed = null;
+  };
+  const poke = f => {
+    if (!f?.shown || !walkingPit()) return false;
+    const me = people.player, p = me.root.position, feet = p.y - me.baseY;
+    if (feet > f.y + f.height || feet + me.bodyHeight < f.y ||
+        Math.hypot(p.x - f.x, p.z - f.z) > me.bodyRadius + f.radius + 0.85) return false;
+    if (pound.time <= 0) {
+      pound.time = 0.32;
+      pieces.provoke(f);
+    }
+    return true;
+  };
+  const stepPound = dt => {
+    if (!pound.time) return;
+    pound.time = Math.max(0, pound.time - dt);
+    if (!walkingPit()) { pound.time = 0; return; }
+    const p = pound.posed = people.player.parts, t = 1 - pound.time / 0.32;
+    const lift = Math.sin(Math.PI * Math.min(1, t / 0.65));
+    const drive = Math.sin(Math.PI * clamp((t - 0.2) / 0.8, 0, 1));
+    pound.shoulder = p.armR.rotation.x;
+    p.armR.rotation.x -= 1.3 * lift + 0.7 * drive;
+    if (p.forearmR) {
+      pound.elbow = p.forearmR.rotation.x;
+      p.forearmR.rotation.x -= 0.9 * lift;
+    }
   };
   const grabEnd = (hit, p, dropHit, cancelled) => {
     if (!drag.on) return;
     drag.on = false;
+    if (cancelled || !game) { if (drag.lifted) dropDrag(); return; }
+    if (!drag.moved) {
+      if (drag.lifted) dropDrag();
+      // A mouse click on one's own figure arrives as a grab with no travel.
+      if (drag.table < 0) poke(pieces.pieceAt(drag.square));
+      if (drag.lifted && drag.was && selected === drag.square) { deselect(); showTable(); }
+      return;
+    }
     if (!drag.lifted) return;
-    if (cancelled || !game) { dropDrag(); return; }
-    if (!drag.moved) { dropDrag(); if (drag.was && selected === drag.square) { deselect(); showTable(); } return; }
     const to = !dragPoint(p) ? -1 : drag.table >= 0 ? gallery.squareAt(drag.table, dragAt.x, dragAt.z) : BL.chessModels.squareAt(dragAt.x, dragAt.z);
     if (to < 0 || to === drag.square || selected !== drag.square || !legal[to] || !mayMove()) { dropDrag(); return; }
     // A figure that would wait its turn behind the CPU's move still walking stands back on its square to set off.
@@ -1154,7 +1211,11 @@
     if (o?.kind === "chess-fist") return pickFist(o.hand);
     if (o?.kind === "practice-table") return practice(o.table, o.square);
     if (o?.kind === "chess-ratings") { gallery.page(); return true; }
-    if (o?.kind === "chess-piece") return o.piece.square >= 0 && actAt(o.piece.square);
+    if (o?.kind === "chess-piece") {
+      const square = o.piece.square;
+      if (poke(o.piece) && !(mayMove() && (own(square) || selected >= 0 && legal[square]))) return true;
+      return square >= 0 && actAt(square);
+    }
     if (o?.kind === "chess-square") return actAt(o.square);
     if (o?.kind === "chess-exit") { leaveFloor(); return true; }
     return false;
@@ -1275,7 +1336,12 @@
     world.pilot = null;
     // The visitor's weapons and rounds are the page's; the cave has none, so they wait parked until the Ooga leaves.
     const playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-    const walkable = (ax, az, bx, bz, y, height, actor) => CM.walkable(ax, az, bx, bz, y, height, actor) && !pieces.blockAt(ax, az, bx, bz, actor?.bodyRadius || 0.4);
+    const walkable = (ax, az, bx, bz, y, height, actor) => {
+      if (!CM.walkable(ax, az, bx, bz, y, height, actor)) return false;
+      const bump = actor && actor === people?.player && walkingPit() && y < CM.FLOOR + 1 &&
+        ax === actor.root.position.x && az === actor.root.position.z;
+      return !pieces.blockAt(ax, az, bx, bz, actor?.bodyRadius || 0.4, bump);
+    };
     const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: true, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: (x, z) => CM.groundAt(x, z), walkable, useNear,
       residentPose: cave => { if (!seated || cave !== seated.cave) return false; seatedPose(cave); return true; } };
     people = shared.crew = BL.crew.create(shared);
@@ -1338,6 +1404,7 @@
     } };
   };
   const update = (dt, elapsed) => {
+    restorePound();
     if (seated) {
       if (seated.cave !== people.player) standUp();
       else {
@@ -1418,6 +1485,7 @@
     // The figures are heard from where the view looks, facing the way it looks: the Ooga, or the board from above.
     { const c = camera.position, t = camera.target; audio.listen(t.x, t.z, t.x - c.x, t.z - c.z); }
     pieces.update(dt, elapsed);
+    stepPound(dt);
     glowSquares(elapsed);
     lightUp(elapsed);
     const label = actLabel(drivenHere);
@@ -1479,6 +1547,7 @@
     // A search in progress holds the game mid-move, so it is let go before the game is saved. A piece in hand is
     // forgotten with the figures it stands among.
     drag.on = false;
+    restorePound(); pound.time = 0;
     dropCpu(); deselect();
     if (seated) { BL.crew.bendKnees(seated.cave.parts, false); seated = null; }
     dropFists(); waitAt = queueAt = cardTable = lookAt = -1; readyBot = null; choose = draw = null; drawPawns.length = 0;

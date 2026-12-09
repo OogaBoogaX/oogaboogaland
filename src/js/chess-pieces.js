@@ -396,12 +396,12 @@
   // Let go, it eases down from there over HOLD_EASE s (`drop`), wherever it walks.
   const HOLD_UP = 0.8, HOLD_EASE = 0.3;
   const create = ({ root, fx, groundAt, input = null, sound = null, grabbable = null }) => {
-    const say = (name, f) => { if (sound) sound(name, VOICE[f.kind], f.x, f.z); };
+    const say = (name, f, strength = 0) => { if (sound) sound(name, VOICE[f.kind], f.x, f.z, f.type === QUEEN ? 1.55 : 1, strength); };
     const group = S.createNode();
     S.addChild(root, group);
     const figures = [], at = new Int16Array(64).fill(-1);
     // The figure the visitor carries by hand, or null.
-    let held = null;
+    let held = null, gruntWait = 0;
     // The queue: each slot a copied record, the figures it moves resolved when it was enqueued.
     const slots = Array.from({ length: QUEUE }, () => ({ mover: -1, from: 0, to: 0, victim: -1, victimSq: -1, rook: -1, rookFrom: -1, rookTo: -1, promo: -1 }));
     let head = 0, count = 0, stage = 0, stageT = 0, stageDur = 0, struck = false, overhead = false, strikeOffset = 0;
@@ -412,7 +412,7 @@
       const outer = S.createNode({ visible: false });
       const f = { type, side, kind: "", root: outer, body: null, parts: null, agent: null, man: null, radius: RADIUS[type], height: HEIGHT[type],
         x: 0, z: 0, y: 0, heading: 0, yaw: 0, sit: 1, rest: side === "w" ? Math.PI : 0, square: -1, shown: false, seed: figures.length * 1.37,
-        mode: IDLE, sx: 0, sz: 0, ex: 0, ez: 0, bx: 0, bz: 0, bk: 0.5, t: 0, dur: 1, hop: 0, air: -1, speed: 0, phase: 0, act: 0, actT: 0, targetHeight: 0, stagger: 0, drop: 0, beatAt: 6 + (figures.length * 2.3) % 9 };
+        mode: IDLE, sx: 0, sz: 0, ex: 0, ez: 0, bx: 0, bz: 0, bk: 0.5, t: 0, dur: 1, hop: 0, air: -1, speed: 0, phase: 0, act: 0, actT: 0, targetHeight: 0, stagger: 0, bumpTime: 0, drop: 0, beatAt: 6 + (figures.length * 2.3) % 9 };
       const scale = SIZE[type];
       if (type === PAWN || type === KNIGHT) {
         const kind = type === PAWN ? "monkey" : "jaguar", rig = beast(kind, side), inner = S.createNode({ rotation: { x: 0, y: -Math.PI / 2, z: 0 }, scale: { x: scale, y: scale, z: scale } }), parts = {};
@@ -478,7 +478,7 @@
     const show = (f, on) => { f.shown = on; f.root.visible = on; };
     const place = (f, square) => {
       if (held === f) held = null;
-      f.drop = 0;
+      f.drop = f.bumpTime = 0;
       CM.squareCenter(square, centre);
       f.x = centre.x; f.z = centre.z; f.heading = f.yaw = f.rest; f.sit = 1; f.mode = IDLE; f.speed = 0; f.hop = 0; f.air = -1; f.act = 0; f.stagger = 0;
       if (f.body && f.kind !== "agent") f.body.position.y = f.kind === "man" ? f.hipY : 0;
@@ -616,7 +616,7 @@
       } else if (stage === 2) {
         const v = figures[s.victim];
         if (!struck && stageT >= HIT - STAGGER && v.stagger <= 0) v.stagger = STAGGER;
-        if (!struck && stageT >= HIT) { struck = true; say("hit", f); burst(v); show(v, false); }
+        if (!struck && stageT >= HIT) { struck = true; say("hit", f); say("hurt", v); burst(v); show(v, false); }
         if (stageT >= STRIKE) {
           if (overhead) { f.heading = f.rest; say("land", f); finish(); return; }
           f.x = f.root.position.x; f.z = f.root.position.z;
@@ -768,10 +768,12 @@
       }
     };
     const update = (dt, elapsed) => {
+      gruntWait = Math.max(0, gruntWait - dt);
       play(dt);
       for (let i = 0; i < figures.length; i++) {
         const f = figures[i];
         if (!f.shown) continue;
+        f.bumpTime = Math.max(0, f.bumpTime - dt);
         let turn = f.heading - f.yaw;
         turn -= TAU * Math.round(turn / TAU);
         // A walk waits on its first step until the figure faces its way and a seated lion is up.
@@ -821,7 +823,8 @@
 
     // True when a walker's step from (ax, az) to (bx, bz) would take it deeper into a standing piece: a step that
     // leaves a piece's reach as deep or shallower is always allowed, so a piece walking onto someone never traps them.
-    const blockAt = (ax, az, bx, bz, r) => {
+    const provoke = f => say("hurt", f);
+    const blockAt = (ax, az, bx, bz, r, bump = false) => {
       const vx = bx - ax, vz = bz - az, dd = vx * vx + vz * vz;
       for (let i = 0; i < figures.length; i++) {
         const f = figures[i];
@@ -829,7 +832,15 @@
         const R = f.radius + r, d0 = (ax - f.x) ** 2 + (az - f.z) ** 2, d1 = (bx - f.x) ** 2 + (bz - f.z) ** 2;
         if (d1 > d0) continue;
         const k = dd ? clamp(((f.x - ax) * vx + (f.z - az) * vz) / dd, 0, 1) : 0;
-        if ((ax + k * vx - f.x) ** 2 + (az + k * vz - f.z) ** 2 < R * R) return true;
+        if ((ax + k * vx - f.x) ** 2 + (az + k * vz - f.z) ** 2 < R * R) {
+          // Sliding tests both axes, and a held movement key keeps testing every frame.
+          // Let one approach sound once, rearming after the visitor stops pushing.
+          if (bump && dd > 0) {
+            if (!f.bumpTime) provoke(f);
+            f.bumpTime = 0.22;
+          }
+          return true;
+        }
       }
       return false;
     };
@@ -839,13 +850,18 @@
     const lift = (square) => {
       const f = pieceAt(square);
       if (!f || !f.shown || f.mode === WALK) return false;
-      held = f;
+      held = f; gruntWait = 1.3;
+      say("lift", f);
       return true;
     };
-    const hold = (x, z) => {
+    const hold = (x, z, moved = false, strength = 0) => {
       if (!held) return;
       const edge = 4 * CM.SQUARE;
       held.x = clamp(x, -edge, edge); held.z = clamp(z, -edge, edge);
+      if (moved && (strength > 0 || !gruntWait)) {
+        say("drag", held, strength);
+        gruntWait = 1.3 + Math.random() * 0.7;
+      }
     };
     const lower = () => {
       if (!held) return;
@@ -876,7 +892,7 @@
       S.removeChild(root, group);
       figures.length = 0;
     };
-    return { setup, enqueue, update, pieceAt, blockAt, busy, lift, hold, lower, get holding() { return !!held; }, liveGeometry, stats, dispose, figures, QUEUE };
+    return { setup, enqueue, update, pieceAt, blockAt, provoke, busy, lift, hold, lower, get holding() { return !!held; }, liveGeometry, stats, dispose, figures, QUEUE };
   };
 
   BL.chessPieces = { create, QUEUE };
