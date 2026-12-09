@@ -556,8 +556,10 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     // standalone branch heads as well; fork commits become visible through PRs.
     // One lookup a branch, three sweeps an hour: 500 branches stay well inside the app's rate limit.
     for (const branch of await gh.list("branches", 5)) {
-      // Override branches act only through their PRs, never as standalone submissions.
+      // Override branches act only through their PRs, never as standalone submissions; a pr-assets/ branch only
+      // holds a PR description's pictures, with no history in common with rock to compare.
       if (branch.name === "rock" || branch.name.startsWith("automation/characters-") || branch.name.startsWith("automation/site-artifact-")
+        || branch.name.startsWith("pr-assets/")
         || branch.name.startsWith(OVERRIDE_PREFIX)) continue;
       const prs = await gh.list(`commits/${branch.commit.sha}/pulls`);
       if (prs.some((pr) => pr.base.ref === "rock")) continue;
