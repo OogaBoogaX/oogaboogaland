@@ -256,7 +256,10 @@ What tends to go wrong, from the Oogas already here:
   grip over the shoulder. A slim build's fist is three quarters the size.
 - **A pet that slides.** Build it as `parts.dog`, standing at `-k.legH`, and list its four
   `legs` (hinged at the hips) and its `tail` on the node, with `packAt` for its jetpack.
-  The crew then walks it, wags it, flies it and lays it down beside the hammock.
+  The crew then walks it, wags it, flies it and lays it down beside the hammock. A pet
+  with four modelled legs and a body at least 0.64 m tall and 0.52 m long at its current
+  scale also runs with a distinct gait when its Ooga sprints or when it falls behind on
+  foot. It goes back to walking once it catches up. No extra character flag is needed.
 - **A face that does not match the body.** A block head carries the renderer's block detail;
   the modelled body is one flat colour.
 - **Random detail that moves other Oogas.** Vary by a fixed hash of the cell, never by
