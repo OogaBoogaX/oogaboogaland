@@ -1034,6 +1034,19 @@ body[data-active-scene="block"] .mode-hud {
   cursor: default;
 }
 
+/* The Commons' emoji button, the Ember Den's Emote button (#poker .poker-seated-plan [data-seated-act="emote"]) as it
+   is: a quiet translucent square with the line smiley, ringed and lit green while its picker is open. */
+.commons-emoji {
+  flex: none; display: grid; place-items: center; width: 44px; min-height: 38px; padding: 0;
+  color: #f5efdf; background: color-mix(in srgb, #f5efdf 6%, transparent);
+  border: 1px solid color-mix(in srgb, #f5efdf 16%, transparent); border-radius: 10px; box-shadow: none; cursor: pointer;
+}
+.commons-emoji:not(:disabled):hover { background: color-mix(in srgb, #f5efdf 11%, transparent); border-color: color-mix(in srgb, #f5efdf 32%, transparent); }
+.commons-emoji:focus-visible { outline: 3px solid #f4dda2; outline-offset: 3px; }
+.commons-emoji[aria-expanded="true"] { background: #2e7d5b4d; border-color: #6fe0a4; }
+.commons-emoji[aria-expanded="true"] .poker-emote-line { color: #6fe0a4; }
+.commons-emoji:disabled { opacity: 0.45; cursor: default; }
+
 /* Private conversations (#188): a switch between the island's chat and the private one, which has its own blue tint
    and lock, so a line meant for one person is never typed into the island's by mistake. */
 .pm-switch { display: flex; flex: none; gap: 6px; }
@@ -1253,12 +1266,8 @@ body[data-active-scene="block"] .mode-hud {
   #chat-panel > .panel-title .people-close { flex: none; min-width: 40px; height: 40px; }
   #chat-panel > .panel-title h2 { min-width: 0; }
 
-  /* The drawer's room goes to the conversation: the about note waits for full screen, and the account's voice buttons
-     and name share one row under the composer. */
+  /* The drawer's room goes to the conversation: the about note waits for full screen. */
   #chat-panel > .panel-title > .chat-about { display: none; }
-  #chat-panel > .panel-foot > .account { flex-wrap: nowrap; justify-content: space-between; gap: 8px; }
-  #chat-panel > .panel-foot > .account > .account-actions { flex: 0 1 auto; min-width: 0; }
-  #chat-panel > .panel-foot > .account > .account-who { flex: 0 1 auto; justify-content: flex-end; gap: 8px; }
 
   /* Folded until the pencil opens it, or a keyboard or script focuses its field. */
   #chat-panel:not([data-naming]) > .chat-identity:not(:focus-within) { height: 0; margin-bottom: -6px; overflow: hidden; }
@@ -1277,6 +1286,7 @@ body[data-active-scene="block"] .mode-hud {
   #chat-panel .chat-form input,
   #chat-panel .chat-display-form input { min-height: 48px; font-size: 16px; }
   #chat-panel .chat-left { font-size: 11px; }
+  #chat-panel .commons-emoji { min-height: 48px; }
   #chat-panel .chat-send { min-width: 76px; min-height: 48px; padding: 0 16px; font-size: 13px; font-weight: 700; }
   #chat-panel .chat-display-save { min-height: 48px; padding: 0 14px; font-size: 11px; }
   #chat-panel .pm-switch-button { min-height: 40px; font-size: 11px; }
@@ -1310,7 +1320,7 @@ body[data-active-scene="block"] .mode-hud {
   .sheet[data-dock="bottom"][data-open="true"]:not([hidden]):has(#chat-panel:not([hidden])) ~ :is(.joysticks, .bottom-hud > .act) { display: none !important; }
   #chat-panel > .panel-title { min-height: 36px; }
   #chat-panel .chat-tool:not([hidden]), #chat-panel > .panel-title .people-close { height: 36px; min-width: 36px; }
-  #chat-panel .chat-form input, #chat-panel .chat-display-form input, #chat-panel .chat-send, #chat-panel .chat-display-save { min-height: 44px; }
+  #chat-panel .chat-form input, #chat-panel .chat-display-form input, #chat-panel .chat-send, #chat-panel .commons-emoji, #chat-panel .chat-display-save { min-height: 44px; }
   #chat-panel .chat-row { padding: 6px 0; }
 }
 
@@ -2413,46 +2423,28 @@ body[data-active-scene="block"] .mode-hud {
 
 .reaction-picker-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 
-.reaction-tones { display: flex; gap: 4px; }
 
-.reaction-tone {
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 2px solid transparent;
-  border-radius: 50%;
-  background: #ffcc4d;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
-  cursor: pointer;
-}
-
-.reaction-tone[data-tone="1"] { background: #f7dece; }
-.reaction-tone[data-tone="2"] { background: #f3d2a2; }
-.reaction-tone[data-tone="3"] { background: #d5ab88; }
-.reaction-tone[data-tone="4"] { background: #af7e57; }
-.reaction-tone[data-tone="5"] { background: #7c533e; }
-.reaction-tone[aria-checked="true"] { border-color: var(--accent); }
-.reaction-tone:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-
-.reaction-hearts {
+/* The slot's emoji in each of its colours, under the search (reaction-bar.js `paintColours`). */
+.reaction-colours {
   display: flex;
-  flex-wrap: wrap;
   gap: 2px;
 }
+.reaction-colours[hidden], .reaction-colour[hidden] { display: none; }
 
-.reaction-heart {
-  width: 24px;
-  height: 24px;
+.reaction-colour {
+  flex: 0 1 30px;
+  min-width: 0;
+  height: 30px;
   padding: 0;
   border: 2px solid transparent;
   border-radius: 50%;
   background: none;
-  font: 14px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font: 18px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   cursor: pointer;
 }
 
-.reaction-heart[aria-checked="true"] { border-color: var(--accent); background: rgba(216, 137, 43, 0.14); }
-.reaction-heart:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.reaction-colour[aria-checked="true"] { border-color: var(--accent); background: rgba(216, 137, 43, 0.14); }
+.reaction-colour:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .reaction-picker-nav {
   display: flex;
@@ -2473,7 +2465,12 @@ body[data-active-scene="block"] .mode-hud {
   cursor: pointer;
 }
 
-.reaction-picker-jump { flex: 1; height: 26px; font-size: 16px; }
+/* The group bar, as on the iPhone's emoji keyboard: white line icons, dimmed but for the group in view, which a rounded
+   highlight stands behind (reaction-bar.js `spy`). */
+.reaction-picker-jump { flex: 1; display: grid; place-items: center; height: 30px; color: rgba(243, 239, 228, 0.5); }
+.reaction-picker-jump[hidden] { display: none; }
+.reaction-picker-jump svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.reaction-picker-jump[data-active] { color: #fff; background: rgba(243, 239, 228, 0.16); }
 
 .reaction-picker-jump:hover,
 .reaction-choice:hover,
@@ -2509,7 +2506,7 @@ body[data-active-scene="block"] .mode-hud {
   grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
 }
 
-.reaction-choice { height: 34px; font-size: 22px; }
+.reaction-choice { height: 34px; font-size: 22px; -webkit-touch-callout: none; user-select: none; }
 
 .reaction-picker-foot { display: flex; justify-content: flex-end; }
 .reaction-picker .reaction-picker-reset { color: var(--muted); font-size: 10px; }
@@ -2518,8 +2515,7 @@ body[data-active-scene="block"] .mode-hud {
   .reaction { height: 44px; }
   .reaction-choice { height: 40px; }
   .reaction-picker-set { grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); }
-  .reaction-tone { width: 26px; height: 26px; }
-  .reaction-heart { width: 32px; height: 32px; font-size: 18px; }
+  .reaction-colour { flex-basis: 36px; height: 36px; font-size: 20px; }
 }
 
 /* Dropout consent stays compact; its explanation opens from the adjacent question mark. */

@@ -41,6 +41,28 @@
   { keep: CHAT_KEEP, send: (text, clientId) => net.sendChat(text, clientId), unicode: () => net.state.chatUnicode,
     escape: () => BL.sheet.tabFor(panel)?.focus({ preventScroll: true }) });
 
+  // The emoji button between the input and Send opens the reaction picker (reaction-bar.js `insert`) to put an emoji in
+  // the draft at the caret, as typing it would; it works while the input does.
+  const emojiButton = $("chat-emoji");
+  const syncEmoji = () => {
+    emojiButton.disabled = input.disabled;
+    if (input.disabled && BL.reactions && BL.reactions.inserting) BL.reactions.close();
+  };
+  new MutationObserver(syncEmoji).observe(input, { attributes: true, attributeFilter: ["disabled"] });
+  syncEmoji();
+  const putEmoji = (emoji) => {
+    if (input.disabled) return;
+    const start = input.selectionStart ?? input.value.length, end = input.selectionEnd ?? start;
+    if (input.value.length - (end - start) + emoji.length > input.maxLength) { input.focus({ preventScroll: true }); return; }
+    input.setRangeText(emoji, start, end, "end");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.focus({ preventScroll: true });
+  };
+  emojiButton.addEventListener("click", () => {
+    if (BL.reactions.inserting) BL.reactions.close(true);
+    else BL.reactions.insert(putEmoji, input, emojiButton);
+  });
+
   // From the room: one new line, or (joined) everything it holds on a join. The panel's private view (private-chat.js)
   // hides the island's lines, so they still count there.
   const heard = (list, joined, receipt) => {
