@@ -41,7 +41,7 @@
       name.className = "chat-name";
       name.textContent = line.name;
       text.className = "chat-text";
-      text.textContent = line.text;
+      if (BL.reactionPolicy) BL.reactionPolicy.inline(text, line.text); else text.textContent = line.text;
       login.className = "chat-login-name";
       login.textContent = "@" + line.login;
       li.append(name, login);

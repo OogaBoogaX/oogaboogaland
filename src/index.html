@@ -706,12 +706,9 @@
             <input type="text" id="chat-input" aria-label="Say something to everyone on the island" aria-describedby="chat-left chat-status-text" maxlength="320" enterkeyhint="send" spellcheck="true" disabled>
             <span class="chat-left" id="chat-left" title="Characters left">160</span>
           </span>
+          <button type="button" class="commons-emoji" id="chat-emoji" aria-haspopup="dialog" aria-expanded="false" aria-label="Insert emoji" title="Insert emoji" disabled><svg class="poker-emote-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M8.2 14.2q3.8 3.6 7.6 0"/><path d="M9 9.4v.9M15 9.4v.9"/></svg></button>
           <button type="submit" class="chat-send" id="chat-send" disabled>Send</button>
         </form>
-        <div class="panel-foot">
-          <div class="reactions" id="chat-reactions" hidden></div>
-          <div data-account-copy="chat"></div>
-        </div>
       </section>
       <section class="panel" data-panel="cloud" id="cloud-panel" role="tabpanel" aria-labelledby="cloud-tab" hidden>
         <header class="panel-title">
@@ -2969,6 +2966,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/private-chat.js"></script>
   <script src="js/connection-reports.js"></script>
   <script src="js/players.js"></script>
+  <script src="js/emoji-keywords.js"></script>
   <script src="js/reaction-bar.js"></script>
   <script src="js/reactions.js"></script>
   <script src="js/audience-tiles.js"></script>

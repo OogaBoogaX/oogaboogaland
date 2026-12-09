@@ -30,7 +30,7 @@ const app = join(root, "src", "ooga-chat");
 export const SHARED = ["../js/microphone-picker.js", "../js/sign-glyphs.js", "../js/native-icons.js", "../js/donations.js", "../js/banana-panel.js", "../js/qr.js", "../js/banana-icon.js",
   "../js/jumbotron-font.js", "../js/factory-kiosk-core.js", "../js/factory-kiosk.js", "../js/donation-popup.js", "../js/chat-policy.js", "../js/emoji-data.js", "../js/reaction-policy.js",
   "../js/zone-map.js", "../js/commons-log.js", "../js/format-large.js", "../js/roster-panel.js", "../js/contributor-identities.js", "../js/activity-repos.js",
-  "../js/audience-tiles.js", "../js/reaction-bar.js", "../js/voice-handoff.js", "../js/duel-listening.js", "../js/chat-hosts.js",
+  "../js/audience-tiles.js", "../js/emoji-keywords.js", "../js/reaction-bar.js", "../js/voice-handoff.js", "../js/duel-listening.js", "../js/chat-hosts.js",
   // The island view (island-view.js, with the hosted chats), and its 3D view: the game's own renderer, its models and the
   // cast to build each speaker's Ooga from, what dresses it as the island does (the hat and wardrobe catalogs and the
   // modules that put them on a body), and the baked scenery's reader (OPT_IN, fetched only for a device that can carry
