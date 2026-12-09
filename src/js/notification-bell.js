@@ -1,7 +1,7 @@
 // The banner's bell (docs/review-notices.md): every notification for a signed-in visitor, in one place. Two kinds:
 // what happens on the island while they are not looking, which the panels count (sheet.js `notices`: players coming
-// online and going, runs of new lines in The Commons, requests to speak in Ooga Chat), and reviews on their own pull
-// requests, which the Worker keeps a week (worker/src/review-notices.js) and its room pushes as each comes
+// online and going, runs of new lines in The Commons, requests to speak in Ooga Chat), and private updates about
+// pull requests and accepted character revisions, which the Worker keeps a week and its room pushes as each comes
 // (`net.subscribeReviews`). The bell shows with the count of everything unread; its press opens the list under it,
 // which reads them all (signed out, which has none of them, the list says what signing in brings, with Sign in where
 // the page has a backend): the reviews are marked seen and each counted tab is told it was looked at
@@ -24,27 +24,31 @@
   const NO_SIGN_IN = "Notifications come with signing in, which this copy of the page can't do.";
   let desktop = null;
   const popsUp = () => document.body.dataset.ui === "next" && (desktop = desktop || window.matchMedia("(min-width: 721px) and (pointer: fine)")).matches;
-  const STATES = new Set(["approved", "changes", "commented", "watchtower", "merged"]);
+  const STATES = new Set(["approved", "changes", "commented", "watchtower", "merged", "character"]);
   const HEARD = { approved: "approved", changes: "asked for changes", commented: "commented", merged: "merged" };
   const CHIP = { approved: "Approved", changes: "Changes requested", commented: "Commented", merged: "Merged" };
   // Watchtower's mark: a lookout tower, drawn in the banner's stroke.
   const TOWER = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M7 21h10M9 21l1-10h4l1 10M8 11h8M7 7l5-4 5 4v4H7z"/><path d="M12 7v1"/></svg>';
   const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   const positive = (v) => Number.isSafeInteger(v) && v > 0;
+  const noticeId = (v) => Number.isSafeInteger(v) && v !== 0;
+  const characterCommit = /^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+\/commit\/[0-9a-f]{40}$/;
   const words = (v, max) => typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max) : "";
   // A review from the Worker, checked at the boundary; null when it is not one.
   const accept = (n) => {
-    if (!object(n) || !positive(n.id) || !positive(n.number) || !STATES.has(n.state) || !Number.isSafeInteger(n.reviewerId) || !Number.isSafeInteger(n.at)) return null;
+    if (!object(n) || !noticeId(n.id) || !STATES.has(n.state) || !Number.isSafeInteger(n.reviewerId) || !Number.isSafeInteger(n.at)) return null;
     if (typeof n.url !== "string" || !n.url.startsWith("https://github.com/") || n.url.length > 300) return null;
+    if (n.state === "character" ? n.id >= 0 || n.number !== 0 || !characterCommit.test(n.url) : n.id <= 0 || !positive(n.number)) return null;
     return { id: n.id, repo: words(n.repo, 100), number: n.number, title: words(n.title, 200), reviewer: words(n.reviewer, 39),
       reviewerId: n.reviewerId, state: n.state, verdict: words(n.verdict, 80), url: n.url, at: n.at, seen: n.seen === true };
   };
   // Same review thread: a newer review by the same reviewer replaces one not yet seen, as the Worker keeps them.
-  const sameThread = (a, b) => a.repo === b.repo && a.number === b.number && a.reviewerId === b.reviewerId && kindOf(a) === kindOf(b);
+  const sameThread = (a, b) => a.state !== "character" && b.state !== "character" && a.repo === b.repo && a.number === b.number && a.reviewerId === b.reviewerId && kindOf(a) === kindOf(b);
   const kindOf = (n) => n.state === "watchtower" ? 1 : n.state === "merged" ? 2 : 0;
   // The chip's words and tone: Watchtower's verdict as it wrote it, a reviewer's state otherwise.
   const chipOf = (n) => {
     // (a merge says into which branch, its `verdict`)
+    if (n.state === "character") return { text: "Published", tone: "good" };
     if (n.state === "merged") return { text: n.verdict ? `Merged into ${n.verdict}` : CHIP.merged, tone: "good" };
     if (n.state !== "watchtower") return { text: CHIP[n.state], tone: n.state === "approved" ? "good" : n.state === "changes" ? "fix" : "plain" };
     const v = n.verdict;
@@ -57,7 +61,7 @@
     return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
   };
   const where = (n) => `${n.repo && n.repo !== "oogaboogaland" ? n.repo : ""}#${n.number}`;
-  const heading = (n) => n.state === "watchtower" ? "Watchtower reviewed" : `${n.reviewer} ${HEARD[n.state]}`;
+  const heading = (n) => n.state === "character" ? "Character updated" : n.state === "watchtower" ? "Watchtower reviewed" : `${n.reviewer} ${HEARD[n.state]}`;
   const sample = (now) => [
     { id: 9001, repo: "oogaboogaland", number: 1125, title: "Ember Den table rules and live clock", reviewer: "watchtower", reviewerId: 0, state: "watchtower", verdict: "10 required fixes", url: "https://github.com/OogaBoogaX/oogaboogaland/pull/1125", at: now - 120, seen: false },
     { id: 9005, repo: "oogaboogaland", number: 1119, title: "Merged notices under the bell", reviewer: "cave-maintainer", reviewerId: 0, state: "merged", verdict: "rock", url: "https://github.com/OogaBoogaX/oogaboogaland/pull/1119", at: now - 900, seen: false },
@@ -119,16 +123,16 @@
         img.alt = ""; img.width = img.height = 32; img.loading = "lazy"; img.decoding = "async"; img.src = `/api/avatar/${n.reviewerId}`;
         img.addEventListener("error", () => { img.remove(); face.textContent = (n.reviewer[0] || "?").toUpperCase(); }, { once: true });
         face.append(img);
-      } else face.textContent = (n.reviewer[0] || "?").toUpperCase();
+      } else face.textContent = n.state === "character" ? "✓" : (n.reviewer[0] || "?").toUpperCase();
       body.className = "notification-body"; top.className = "notification-top"; who.className = "notification-who"; who.textContent = heading(n);
       when.className = "notification-when"; when.dateTime = new Date(n.at * 1000).toISOString(); when.textContent = ago(n.at, now);
-      title.className = "notification-title"; title.textContent = `${where(n)} ${n.title}`;
+      title.className = "notification-title"; title.textContent = n.state === "character" ? n.title : `${where(n)} ${n.title}`;
       const c = chipOf(n);
       chip.className = "notification-chip"; chip.dataset.tone = c.tone; chip.textContent = c.text;
       top.append(who, when); body.append(top, title, chip); link.append(face, body);
-      link.setAttribute("aria-label", `${heading(n)} ${where(n)}, ${n.title}: ${c.text}. Opens on GitHub`);
+      link.setAttribute("aria-label", n.state === "character" ? `Character updated: ${n.title}. Opens the accepted commit on GitHub` : `${heading(n)} ${where(n)}, ${n.title}: ${c.text}. Opens on GitHub`);
       drop.type = "button"; drop.className = "notification-drop"; drop.textContent = "×"; drop.dataset.id = String(n.id);
-      drop.setAttribute("aria-label", `Remove the ${n.state === "merged" ? "merge" : "review"} notice on ${where(n)}`);
+      drop.setAttribute("aria-label", n.state === "character" ? `Remove the character update notice for ${n.title}` : `Remove the ${n.state === "merged" ? "merge" : "review"} notice on ${where(n)}`);
       li.append(link, drop);
       return li;
     };
@@ -247,7 +251,7 @@
     // One review, pushed by the room or handed on by another tab; `quiet` for one another tab already rang for.
     const receive = (raw, quiet = false) => {
       const n = accept(raw);
-      if (!n) return false;
+      if (!n || (n.state === "character" && reviews.some((x) => x.id === n.id))) return false;
       reviews = reviews.filter((x) => x.id !== n.id && !(sameThread(x, n) && !x.seen));
       reviews.unshift(n);
       if (reviews.length > KEEP) reviews.length = KEEP;
@@ -256,7 +260,7 @@
       if (!panel.hidden) readAll();
       else if (!quiet) {
         ring(); chime();
-        live.textContent = n.state === "merged" ? `${where(n)} merged by ${n.reviewer}` : `New review on ${where(n)}: ${n.state === "watchtower" ? chipOf(n).text : `${n.reviewer} ${HEARD[n.state]}`}`;
+        live.textContent = n.state === "character" ? "Character updated" : n.state === "merged" ? `${where(n)} merged by ${n.reviewer}` : `New review on ${where(n)}: ${n.state === "watchtower" ? chipOf(n).text : `${n.reviewer} ${HEARD[n.state]}`}`;
         pop(`review${n.id}`, reviewRow(n, Math.floor(Date.now() / 1000)), n.id);
       }
       paintButton(); render();
@@ -332,7 +336,7 @@
       if (!object(m) || !account || m.account !== account) return;
       if (m.notice) receive(m.notice, true);
       else if (Array.isArray(m.seen)) { for (const n of reviews) if (m.seen.includes(n.id)) n.seen = true; paintButton(); render(); }
-      else if (positive(m.removed)) remove(m.removed);
+      else if (noticeId(m.removed)) remove(m.removed);
       else if (m.cleared === true) { reviews = []; paintButton(); render(); }
     };
     // Signed in, out or as someone else: a new account starts empty, with the list closed, and reads its own.

@@ -27213,14 +27213,27 @@ const hubObservatoryAdmission = { name: "hub observatory admission", why: "rule:
     atMirror(0.8); room.update(1.1); atMirror(0.4); room.update(0.01); B.advance(2, 1 / 60);
     const entered = room.active && room.contains(a.root.position.x, F, a.root.position.z)
       && S.supportAt(0, 7.8, F, F, a) === F && BL.net.state.zone === "mirror";
+    // The swivelling seat follows its plinth and five caster assemblies in the room's scene graph.
+    const nodes = room.group.children, top = nodes.findIndex(n => !n.geometry && n.children.length > 8
+      && n.position.x === 0 && n.position.y === 0 && n.position.z === 0 && Math.abs(n.rotation.y - room.seat.ry) < 1e-9);
+    const plinth = nodes[top - 1], casters = top >= 6 ? nodes.slice(top - 6, top - 1) : [];
+    const chair = [];
+    const collect = n => { if (n.geometry) chair.push(n.geometry); for (const child of n.children) collect(child); };
+    const chairFound = top >= 6 && !!plinth.geometry && casters.every(n => !n.geometry && n.children.length === 5);
+    if (chairFound) for (const n of [...casters, plinth, nodes[top]]) collect(n);
+    const smallChairMeshes = chair.filter(g => BL.scene.boundsOf(g).radius < 1.25).length;
+    const keepsChair = chairFound && smallChairMeshes > 0 && chair.every(g => g.characterPart === true);
     const other = [...B.cavemen.values()].find(c => c !== a);
     const foreign = !!other && !room.contains(0, F, 7.8, other) && S.supportAt(0, 7.8, F, F, other) < F;
     place(0, F, BL.architectCave.RADIUS); room.update(0.1); B.advance(2, 1 / 60);
     const exited = !room.active && !room.contains(0, F, 7.8) && BL.net.state.zone !== "mirror";
-    return { outside, shaft, respawn, entered, foreign, exited };
+    return { outside, shaft, respawn, entered, foreign, exited, keepsChair, smallChairMeshes };
   })()`);
+  const { keepsChair, smallChairMeshes, ...admission } = result;
   record("Observatory admission: abyss flyers keep equipment and respawn; only mirror crossings enable room physics and zone",
-    Object.values(result).every(Boolean), JSON.stringify(result));
+    Object.values(admission).every(Boolean), JSON.stringify(admission));
+  record("Observatory mirror: reduced captures keep the entire chair, including its small meshes",
+    keepsChair, JSON.stringify({ smallChairMeshes }));
 } };
 
 const hubObservatoryLake = { name: "hub observatory lake", why: "rule: a visible lake camera follows mined blocks without waking outdoor effects", run: async b => {

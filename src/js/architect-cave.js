@@ -500,7 +500,7 @@
       returnMirror = add(glass, portal, { x: 0, y: RETURN_HEIGHT / 2, z: 0 });
       returnMirror.reflectionRevision = 0;
       // Sculpted black leather over a reclining shell, on a real five-spoke swivel pedestal.
-      const metal = "#dce3e8", dark = "#171c20";
+      const chairFrom = meshes.length, metal = "#dce3e8", dark = "#171c20";
       const base = [lathe({ profile: [[0, 0.15], [0.18, 0.15], [0.18, 0.25], [0.12, 0.31], [0.075, 0.31], [0.075, 0.56], [0, 0.56]],
         segments: 20, color: metal })];
       const wheel = lathe({ profile: [[0, -0.035], [0.08, -0.035], [0.11, -0.02], [0.11, 0.02], [0.08, 0.035], [0, 0.035]],
@@ -548,6 +548,8 @@
       chairFrame.push(chairTube([[0.18, 0.51, 0.05], [0.58, 0.48, 0.13]], 0.028));
       add(chrome(merge(...chairFrame)), chairTop);
       pad(0.19, 0.055, 0.085, 0.025, dark, 0.57, 0.48, 0.13);
+      // Lower-tier reflections keep only large parts and characters; keep the chair with its sitter.
+      for (let i = chairFrom; i < meshes.length; i++) meshes[i].characterPart = true;
       const penGeometry = merge(lathe({ profile: [[0.012, -0.13], [0.016, -0.1], [0.016, 0.15], [0.012, 0.17]],
         segments: 8, color: "#202932", emissive: 0.2 }),
         lathe({ profile: [[0.002, -0.18], [0.012, -0.13]], segments: 8, color: "#c9d0d4", emissive: 0.35 }),
