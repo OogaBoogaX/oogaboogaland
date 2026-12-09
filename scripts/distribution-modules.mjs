@@ -5,6 +5,8 @@
 // (oogaboogaland.html) keeps every module inline, so file:// and a single download still work. `transform(src, text)`
 // may rewrite a module's text as it enters its bundle: `--image-assets` writes the DSB rooms' pictures out of the dsb
 // bundle that way (`externalizePictures`), and `inline` names modules left in the page whose text it rewrites in place.
+// `pack(text, kind)` rewrites each file's whole text as it is written, before it is hashed and named: scripts/site.mjs
+// passes scripts/distribution-minify.mjs's `pack`, so the staged files go out minified and the portable page does not.
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -14,7 +16,7 @@ const hash = (text, encoding) => createHash("sha256").update(text, "utf8").diges
 // (about 18 MB), which would carry the single file past GitHub's 50 MB warning. The hosted pages still serve each as
 // its own same-origin file; the portable page carries its own smaller mono encodings.
 export const hostedOnly = (group) => group.startsWith("lounge-track-");
-export function externalizeModules(html, out, deferred, block, terrainWorker = null, transform = (src, text) => text, inline = [], micFilter = null, keepGeometry = null, hiddenClock = null) {
+export function externalizeModules(html, out, deferred, block, terrainWorker = null, transform = (src, text) => text, inline = [], micFilter = null, keepGeometry = null, hiddenClock = null, pack = (text) => text) {
   const script = html.match(/<script>([\s\S]*?)<\/script>/);
   if (!script) throw new Error("distribution: no inline script");
   const oldPolicy = `script-src 'sha256-${hash(script[1], "base64")}'`;
@@ -38,10 +40,11 @@ export function externalizeModules(html, out, deferred, block, terrainWorker = n
     const scope = group.endsWith("-scene") ? group.slice(0, -6) : group;
     // A copy that runs after its group is present (a late arrival after a timed-out load) returns before redefining
     // anything: the live modules keep their state.
-    parts.unshift(`(window.BL.models?.withScope || ((_scope, build) => build()))(${JSON.stringify(scope)}, () => {`,
+    parts.unshift(`(window.BL.models?.withScope || ((_scope, build) => build()))(${JSON.stringify(scope)}, (() => {`,
       `if (window.BL.deferred && window.BL.deferred.present(${JSON.stringify(group)})) return;`);
-    parts.push("});");
-    const bundle = `${parts.join("\n\n")}\n`, name = `${group}-${hash(bundle, "hex").slice(0, 16)}.js`;
+    // the parentheses mark the arrow as run at once, so V8 compiles it eagerly instead of parsing it twice
+    parts.push("}));");
+    const bundle = pack(`${parts.join("\n\n")}\n`, "js"), name = `${group}-${hash(bundle, "hex").slice(0, 16)}.js`;
     writeFileSync(join(out, "js", name), bundle);
     named[group] = `/js/${name}`;
   }
@@ -74,16 +77,21 @@ export function externalizeModules(html, out, deferred, block, terrainWorker = n
 // can cache the script's compiled code; every route page names the same files. Each module in `data` (the jumbotron's
 // snapshot, rebaked by every deploy) leaves the main script for js/<module>-<hash>.js, loaded just before it, so a
 // deploy that changes only that data keeps the code's file. Such a module must read nothing at load but window.BL.
-// The policies keep 'self' and the data-early hashes and drop the two blocks' hashes.
-export function externalizePage(html, out, block, data = []) {
+// The policies keep 'self' and the data-early hashes and drop the two blocks' hashes. The scripts are `defer`: they
+// keep their order, nothing inline follows them, and the page's own script already ran after the markup before it,
+// so neither blocks the first paint (it now also finds the few dialogs after it parsed). `pack(text, kind)` rewrites
+// each file before it is hashed, as in `externalizeModules`.
+export function externalizePage(html, out, block, data = [], pack = (text) => text) {
   const script = html.match(/<script>([\s\S]*?)<\/script>/), style = html.match(/<style>([\s\S]*?)<\/style>/);
   if (!script || !style) throw new Error("distribution: expected one inline script and one inline style");
   const scriptHash = ` 'sha256-${hash(script[1], "base64")}'`, stylePolicy = `style-src 'sha256-${hash(style[1], "base64")}'`;
   if (html.split(scriptHash).length !== 2 || !html.includes(`script-src 'self'${scriptHash}`) || html.split(stylePolicy).length !== 2) throw new Error("distribution: page hashes not found");
+  // A deferred script runs after the whole page is parsed, so a script after this one would run before it.
+  if (html.slice(script.index + script[0].length).includes("<script")) throw new Error("distribution: a script follows the page's own");
   const write = (dir, name, text) => {
     mkdirSync(join(out, dir), { recursive: true });
-    const file = `${name}-${hash(text, "hex").slice(0, 16)}.${dir}`;
-    writeFileSync(join(out, dir, file), text);
+    const packed = pack(text, dir), file = `${name}-${hash(packed, "hex").slice(0, 16)}.${dir}`;
+    writeFileSync(join(out, dir, file), packed);
     return `/${dir}/${file}`;
   };
   let body = script[1];
@@ -91,9 +99,9 @@ export function externalizePage(html, out, block, data = []) {
     const text = block(src);
     if (body.split(text).length !== 2) throw new Error(`distribution: ${src} is not in the page exactly once`);
     body = body.split(text).join("");
-    return `<script src="${write("js", basename(src, ".js"), `${text}\n`)}"></script>`;
+    return `<script defer src="${write("js", basename(src, ".js"), `${text}\n`)}"></script>`;
   });
-  tags.push(`<script src="${write("js", "main", body)}"></script>`);
+  tags.push(`<script defer src="${write("js", "main", body)}"></script>`);
   const sheet = write("css", "style", style[1]);
   return html.replace(script[0], () => tags.join("\n"))
     .replace(style[0], () => `<link rel="stylesheet" href="${sheet}">`)

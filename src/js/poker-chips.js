@@ -77,22 +77,30 @@
   // all in as two 500s, not one 1K).
   const greedy = (v, out) => capped(v, out, 2);
   // The most chips below the top colour either composition ever gives, worked out once over every amount to TOTAL.
-  const lowMax = fn => { const c = new Int32Array(N); let most = 0; for (let v = 0; v <= Math.max(TOTAL, TOP - 1); v++) { fn(v, c); let n = 0; for (let d = 0; d < PLAQUE - 1; d++) n += c[d]; if (n > most) most = n; } return most; };
-  const SPREAD_LOW = lowMax(spread), GREEDY_LOW = lowMax(greedy);
+  const lowMax = function* (fn, slice) { const c = new Int32Array(N); let most = 0; for (let v = 0; v <= Math.max(TOTAL, TOP - 1); v++) { if (slice && BL.buildTasks.due(slice, 1023)) yield* BL.buildTasks.pause(slice); fn(v, c); let n = 0; for (let d = 0; d < PLAQUE - 1; d++) n += c[d]; if (n > most) most = n; } return most; };
   // Past TOTAL (`dense`) a stack or a pot stands as a stack: in the highest colour it holds at least FEW of, the rest
   // the fewest chips under it, so 10,000 is ten 1Ks rather than one 10K; one too small for five 5s the fewest chips.
   // A bet is always the fewest chips.
   const FEW = 5;
   const stacked = (v, out) => capped(v, out, FEW);
   // The most chips a dense pile or bet ever holds, over every amount under a plaque.
-  const DENSE_MOST = (() => { const c = new Int32Array(N); let most = 0; for (let v = 0; v < DENOMS[PLAQUE]; v++) for (let f = 0; f < 2; f++) { (f ? greedy : stacked)(v, c); let n = 0; for (let d = 0; d < N; d++) n += c[d]; if (n > most) most = n; } return most; })();
+  const denseMost = function* (slice) { const c = new Int32Array(N); let most = 0; for (let v = 0; v < DENOMS[PLAQUE]; v++) { if (slice && BL.buildTasks.due(slice, 1023)) yield* BL.buildTasks.pause(slice); for (let f = 0; f < 2; f++) { (f ? greedy : stacked)(v, c); let n = 0; for (let d = 0; d < N; d++) n += c[d]; if (n > most) most = n; } } return most; };
   // The pool, the larger of two cases, each with SPARE for chips still shrinking away: up to TOTAL, nine stacks and
   // eight pots spread, nine bets greedy and every top chip at the table; dense, every bucket its most and the plaques (and the 10Ks a stack keeps of them). It holds any
   // table to MAX_TOTAL, the rules' FELT_MAX.
   const SPARE = 48;
   // The most chips a seat's stacks hold (`fill`, `sort`).
   const FILLED = (FULL + 2) * Math.max(...R.STYLE_STACKS);
-  const CAP = Math.max(SEATS * Math.max(SPREAD_LOW, FILLED) + POTS * SPREAD_LOW + SEATS * GREEDY_LOW + Math.ceil(TOTAL / TOP), SEATS * Math.max(DENSE_MOST, FILLED) + (BUCKETS - SEATS) * DENSE_MOST) + SPARE + 2 * R.FELT_MAX / DENOMS[PLAQUE];
+  // SPREAD_LOW, GREEDY_LOW, DENSE_MOST and CAP sweep every amount, so they are worked out on first use rather than as the
+  // code loads: as a construction step in the room's build (`limitsSteps`), or at once by any earlier read (`limits`).
+  let bounds = null;
+  const limitsSteps = function* (slice = null) {
+    if (bounds) return bounds;
+    const SPREAD_LOW = yield* lowMax(spread, slice), GREEDY_LOW = yield* lowMax(greedy, slice), DENSE_MOST = yield* denseMost(slice);
+    const CAP = Math.max(SEATS * Math.max(SPREAD_LOW, FILLED) + POTS * SPREAD_LOW + SEATS * GREEDY_LOW + Math.ceil(TOTAL / TOP), SEATS * Math.max(DENSE_MOST, FILLED) + (BUCKETS - SEATS) * DENSE_MOST) + SPARE + 2 * R.FELT_MAX / DENOMS[PLAQUE];
+    return bounds = Object.freeze({ SPREAD_LOW, GREEDY_LOW, DENSE_MOST, CAP });
+  };
+  const limits = () => { const it = limitsSteps(); let n; do n = it.next(); while (!n.done); return n.value; };
   const MAX_TOTAL = R.FELT_MAX;
   // Over 100K the chips under it are composed as ever, with a plaque for each 100K in a bet or a pot and ten 10Ks for
   // each in a stack, which `shorten` then turns into plaques once they would stand too high.
@@ -412,7 +420,7 @@
   // One table's chips. `root` is the table group the pool hangs from (table-local positions).
   // `deal`, the table's dealer (poker-deal.js) where it has one: a hand's awards wait until it shows the result.
   const createTable = (index, root, geos, deal) => {
-    const holder = S.createNode(), heaps = HEAPS(); S.addChild(root, holder);
+    const CAP = limits().CAP, holder = S.createNode(), heaps = HEAPS(); S.addChild(root, holder);
     const nodes = new Array(CAP), den = new Int8Array(CAP), bucket = new Int16Array(CAP).fill(-1), mode = new Uint8Array(CAP), sorted = new Uint8Array(CAP);
     // Chips in a sitter's hand (`lend`): seat + 1, else 0. They stay in their stack's bucket, at rest, out of its columns.
     const held = new Uint8Array(CAP);
@@ -1200,10 +1208,11 @@
       reach: (i, j) => list[i].reach(j),
       settle: () => { for (const t of list) t.settle(); },
       liveGeometry: set => { for (const g of geos) set.add(g); },
-      stats: () => { let used = 0, busy = 0; for (const t of list) { used += t.used; busy += t.busy; } return { used, busy, cap: CAP * list.length }; },
+      stats: () => { let used = 0, busy = 0; for (const t of list) { used += t.used; busy += t.busy; } return { used, busy, cap: limits().CAP * list.length }; },
       dispose: () => { for (const t of list) t.dispose(); list.length = 0; }
     };
   };
-  BL.pokerChips = Object.freeze({ DENOMS, COLORS, CHIP_H, GAP, FELT, STEP, BET, POT, POTS, BUCKETS, TOTAL, CAP, MAX_TOTAL, PLAQUE, TALL, FULL, LEAST, FILLED, HEAPS, fill, sort, arrange, GROUPS, shorten, LEND, SPREAD_LOW, GREEDY_LOW, DENSE_MOST, FEW,
-    spread, greedy, stacked, compose, targets, settleInto, geometry, gloss, create });
+  BL.pokerChips = Object.freeze({ DENOMS, COLORS, CHIP_H, GAP, FELT, STEP, BET, POT, POTS, BUCKETS, TOTAL, get CAP() { return limits().CAP; }, MAX_TOTAL, PLAQUE, TALL, FULL, LEAST, FILLED, HEAPS, fill, sort, arrange, GROUPS, shorten, LEND,
+    get SPREAD_LOW() { return limits().SPREAD_LOW; }, get GREEDY_LOW() { return limits().GREEDY_LOW; }, get DENSE_MOST() { return limits().DENSE_MOST; }, FEW,
+    spread, greedy, stacked, compose, targets, settleInto, geometry, gloss, create, limitsSteps });
 })();

@@ -3344,8 +3344,12 @@
   };
   const buildSteps=function* (ctx){
     BL.pokerModels.setLite(ctx.renderer.kind === "canvas2d");
+    // The chip pool's bounds sweep every amount: worked out here, a slice at a time, before any table's chips are made.
+    yield* BL.pokerChips.limitsSteps({ budget: BL.buildTasks.SLICE_MS, until: 0, work: 0 });
     preparedBasement=yield* BL.pokerBasement.buildSteps(ctx.renderer);
     preparedTreasury=yield* BL.pokerTreasury.buildSteps(ctx.renderer);
+    // The crossing's beam fans, which the hall shows from its first frame, painted here rather than as they are first drawn.
+    yield* BL.pokerCrossingModels.prepareSteps({ budget: BL.buildTasks.SLICE_MS, until: 0, work: 0 });
   };
   const enter = ctx => {
     // The table views wait for the deferred models; nearly overhead, the dealer's side at the bottom, the eye below

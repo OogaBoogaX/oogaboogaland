@@ -261,8 +261,11 @@
   const TURN = 4, LOOK = 1.1, WAIT = 1.5, REACH = 0.6, ARRIVE = 0.35, STRIDE = 6.5;
   const DRUNK_PERIOD = 2.3, DRUNK_SWAY = 0.35, TAU = Math.PI * 2;
   // The router serves pending routes in turn round the pool, at least one a frame and at most `ROUTES_MAX`, stopping
-  // once `ROUTE_BUDGET` ms have gone; members are built at least one a frame while `BUILD_BUDGET` ms allow.
-  const ROUTES_MAX = 6, ROUTE_BUDGET = 1.5, BUILD_BUDGET = 3;
+  // once `ROUTE_BUDGET` ms have gone. Members are built between frames, a slice of `BUILD_SLICE` ms a task
+  // (BL.buildTasks), each whole and dressed before it joins the room; a frame builds one itself (at least one, while
+  // `BUILD_BUDGET` ms allow) only once `BUILD_STARVED` frames have passed without a slice between them (a debug advance,
+  // a starved task queue).
+  const ROUTES_MAX = 6, ROUTE_BUDGET = 1.5, BUILD_BUDGET = 3, BUILD_SLICE = 8, BUILD_STARVED = 4;
   // Giving way looks at the members in the 3 by 3 cells of `GRID` m round each walker, bucketed once a frame.
   const GRID = 2, GX0 = -24 - BL.pokerFloor.WEST_EXTENSION, GZ0 = -36, GCOLS = 24 + BL.pokerFloor.WEST_EXTENSION / GRID, GROWS = 36;
   const STEP = { bodyRadius: 0.3 };
@@ -617,11 +620,46 @@
     };
     // Its mind changed: it sets off again now, or as soon as it is up from its seat.
     const recall = m => { if (m.state === "walk" || m.state === "idle") next(m); else m.clock = 0; };
-    // Who is still to be built: the members on the floor first, then the residents.
-    const buildNext = () => {
-      for (let k = 0; k < members.length; k++) if (members[k].on && !members[k].root) { build(members[k]); return true; }
-      for (let k = 0; k < residents.length; k++) if (residents[k].spot && !residents[k].root) { buildResident(residents[k]); return true; }
-      return false;
+    // Who is still to be built, the members on the floor first, then the residents, a piece a step: a staff gorilla's
+    // outfit made ready a piece at a time first (clanker-dress.js `outfitSteps`), so the step that builds and dresses it
+    // only finds its cloth cached. A member is added to the room only once built and dressed, in one step.
+    const slice = { until: 0, budget: BUILD_SLICE, work: 0 }, pause = BL.buildTasks.pause;
+    let made = 0;
+    const buildSteps = function* () {
+      // (BL.buildTasks.run takes its first step at once, inside the frame asking)
+      yield;
+      slice.until = performance.now() + slice.budget;
+      for (;;) {
+        let m = null;
+        for (let k = 0; k < members.length && !m; k++) if (members[k].on && !members[k].root) m = members[k];
+        if (m) {
+          if (m.rig === "gorilla" && BL.clankerDress) { yield* BL.clankerDress.outfitSteps(m.type, slice); if (!m.on || m.root) continue; }
+          build(m); made++;
+        } else {
+          for (let k = 0; k < residents.length && !m; k++) if (residents[k].spot && !residents[k].root) m = residents[k];
+          if (!m) { buildPending = false; return; }
+          buildResident(m); made++;
+        }
+        yield* pause(slice);
+      }
+    };
+    // The build under way (`building`), stepped between frames by its runner, which marks each step it takes.
+    let building = null, starved = 0;
+    const buildStop = new AbortController();
+    const runner = function* (steps) { for (;;) { starved = 0; if (steps.next().done) return; yield; } };
+    const startBuild = () => {
+      const steps = building = buildSteps(); starved = 0;
+      BL.buildTasks.run(runner(steps), "poker", buildStop.signal).then(() => { if (building === steps) building = null; },
+        e => { if (building === steps) building = null; if (!buildStop.signal.aborted) throw e; });
+    };
+    // A frame's own step, after BUILD_STARVED frames without one between them: one member (or more, within BUILD_BUDGET).
+    const buildInFrame = () => {
+      const budget = slice.budget;
+      slice.budget = BUILD_BUDGET; slice.until = performance.now() + BUILD_BUDGET;
+      // at least one whole member a frame, as before the build moved between frames, however many outfit pieces it takes
+      const was = made;
+      try { while (building && (made === was || performance.now() < slice.until)) if (building.next().done) building = null; }
+      finally { slice.budget = budget; }
     };
 
     // ---- routes ----
@@ -1120,10 +1158,7 @@
 
     const update = (dt, elapsed = 0, eye = null, compact = false) => {
       listener=eye?.position || eye;
-      if (buildPending) {
-        const t0 = performance.now();
-        do { buildPending = buildNext(); } while (buildPending && performance.now() - t0 < BUILD_BUDGET);
-      }
+      if (buildPending) { if (!building) startBuild(); else if (++starved > BUILD_STARVED) buildInFrame(); }
       bucket(dt);
       pollClock += dt;
       if (pollClock >= POLL) { pollClock = 0; poll(); }
@@ -1212,6 +1247,9 @@
     };
     const liveGeometry = set => { for (let k = 0; k < members.length; k++) if (members[k].agent) members[k].agent.liveGeometry(set); };
     const dispose = () => {
+      // the build under way stops where it is: a member it has not added to the room yet never is
+      buildStop.abort();
+      if (building) { building.return(); building = null; }
       for (let k = 0; k < members.length; k++) {
         const m = members[k];
         park(m);

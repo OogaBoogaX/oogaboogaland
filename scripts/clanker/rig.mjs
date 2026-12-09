@@ -2116,7 +2116,8 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       // (a host painted over, as the NPC ghost's twin is, names the mesh it restyles; its rain takes the same look)
       for (const [n, L] of r.rainHosts) { const g = n.geometry, base = g && g.restyled || g, src = n.visible && rainSrcOf.get(base), frame = src ? rainFrame(src, f) : null;
         L.geometry = frame && base !== g ? g.restyle(frame) : frame; } };
-    pose(r, 1); pose(r, 0); return r;
+    // (standing it once queues the standing weld rather than building it here; the rig is left on all fours)
+    poseSoon(r, 1); pose(r, 0); return r;
   };
   // A rig's weld for step k, made the first time it is asked for on a rig of the form's own (making one poses its rig), and
   // passed through the rig's onWeld (an outfit paints it, the body gives it an outline stand-in).
@@ -2124,6 +2125,28 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
   const weldAt = (r, k) => { let g = r.weldGeos[k]; if (g) return g; const key = r.form + ":" + k;
     if (!MERGED.has(key)) MERGED.set(key, buildMerged(BUILDERS[r.form] || (BUILDERS[r.form] = bare(sets.B, r.form)), r.form, k / (WELDS - 1)));
     const W = MERGED.get(key); g = W.sleeve ? W.belly : W; if (r.onWeld) g = r.onWeld(g, k); r.weldGeos[k] = g; if (W.sleeve) r.weldEdges[k] = W.live.a; return g; };
+  // A pose asked for inside a frame (poseSoon: the bodies' sampled poses) never builds a weld there: a weld not made yet
+  // is queued (once, in a queue of fixed size) and built a slice a task (BL.buildTasks) on the form's builder, and the
+  // pose shows the nearest step made meanwhile; r.weldShort is the step it wanted (-1 when it shows it). The welds are
+  // the page's, kept across visits, so a build still queued as a scene leaves only fills that cache.
+  const WKEYS = {}, keysOf = (form) => { let a = WKEYS[form]; if (!a) { a = WKEYS[form] = []; for (let k = 0; k < WELDS; k++) a.push(form + ":" + k); } return a; };
+  const weldMade = (r, k) => !!r.weldGeos[k] || MERGED.has(keysOf(r.form)[k]);
+  const QCAP = 2 * WELDS, QF = new Array(QCAP).fill(""), QK = new Int16Array(QCAP), QUEUED = {};
+  let LAZY = false, qAt = 0, qLen = 0, qRun = false;
+  const queueSteps = function* (slice) {
+    while (qLen > 0) { yield* PAUSE(slice); const form = QF[qAt], k = QK[qAt], key = keysOf(form)[k]; qAt = (qAt + 1) % QCAP; qLen--;
+      if (!MERGED.has(key)) { const g = yield* buildMergedSteps(BUILDERS[form] || (BUILDERS[form] = bare(sets.B, form)), form, k / (WELDS - 1), slice); if (!MERGED.has(key)) MERGED.set(key, g); }
+      QUEUED[form][k] = 0; }
+    qRun = false; };
+  const queueWeld = (form, k) => { const q = QUEUED[form] || (QUEUED[form] = new Uint8Array(WELDS)); if (q[k] || qLen >= QCAP) return; q[k] = 1;
+    const i = (qAt + qLen) % QCAP; QF[i] = form; QK[i] = k; qLen++; if (qRun) return; qRun = true;
+    BL.buildTasks.run(queueSteps({ until: 0, budget: 8, work: 0 }), null).catch(() => { qRun = false; qLen = 0; for (const f in QUEUED) QUEUED[f].fill(0); }); };
+  const weldNear = (r, k) => { r.weldShort = -1;
+    if (!LAZY || !BL.buildTasks || typeof setTimeout === "undefined" || weldMade(r, k)) { weldAt(r, k); return k; }
+    queueWeld(r.form, k); r.weldShort = k; const K = r.weldGeos.length;
+    for (let d = 1; d < K; d++) { if (k - d >= 0 && weldMade(r, k - d)) { weldAt(r, k - d); return k - d; } if (k + d < K && weldMade(r, k + d)) { weldAt(r, k + d); return k + d; } }
+    return 0; };
+  const poseSoon = (r, t, g, act) => { LAZY = true; try { return pose(r, t, g, act); } finally { LAZY = false; } };
   // b57: the torso's forward tip on all fours, found once: the tip (degrees) at which the knuckles and the feet stand
   // level, by bisection (the longer back and straighter legs each change it)
   let ABDLOW = 0, ABDTOP = 0, ABDBACK = 0, ABDREADY = false; const abdRange = () => { if (ABDREADY) return; ABDREADY = true; const V = sets.B.ape.abdomen.verts; for (let i = 1; i < V.length; i += 3) { ABDLOW = Math.min(ABDLOW, V[i] / CELL); ABDTOP = Math.max(ABDTOP, V[i] / CELL); ABDBACK = Math.min(ABDBACK, V[i + 1] / CELL); } };
@@ -2173,8 +2196,8 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
     const LP = act && act.lay ? LAYPOSES[act.layPose | 0] || LAYPOSES[0] : null, TOP = act && act.layTop === "L" ? "L" : "R", UNDER = TOP === "R" ? "L" : "R", TS = TOP === "R" ? 1 : -1;
     // the torso is always one piece (b133): the welded back in every pose, climbing too, its live sleeve following the
     // chest and belly wherever they turn
-    const welded = !!r.weldGeos, weldK = welded ? Math.round(Math.max(0, Math.min(1, t)) * (r.weldGeos.length - 1)) : -1, weldF = welded && t < 0.5, weldS = welded && t >= 0.5;
-    if (welded) weldAt(r, weldK);
+    const welded = !!r.weldGeos, weldF = welded && t < 0.5, weldS = welded && t >= 0.5;
+    const weldK = welded ? weldNear(r, Math.round(Math.max(0, Math.min(1, t)) * (r.weldGeos.length - 1))) : -1;
     if (g) {
       // b54: the in-game gorillas' timing (agent.js OFFSETS): walking, a four-beat walk, each limb a quarter cycle after
       // the one before (right leg, right arm, left leg, left arm); running (g.run toward 1), a gallop, both legs
@@ -2578,7 +2601,7 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
   const ready = (form) => { if (READY.has(form)) return true; if (!SETS[form]) return false;
     for (let k = 0; k < WELDS; k++) if (!MERGED.has(form + ":" + k)) return false;
     READY.add(form); return true; };
-  BL.clankerModel = { sets, rig, pose, layPoses: LAYPOSES, prepareSteps, ready, weld: weldAt, parts: OUT, groups: [["head", ["head"]], ["torso", ["chest", "abdomen"]], ["upper-arms", ["armR", "armL"]], ["forearms-hands", ["foreR", "foreL"]], ["thighs", ["legR", "legL"]], ["shins-feet", ["shinR", "shinL"]]] };
+  BL.clankerModel = { sets, rig, pose, poseSoon, weldMade, layPoses: LAYPOSES, prepareSteps, ready, weld: weldAt, parts: OUT, groups: [["head", ["head"]], ["torso", ["chest", "abdomen"]], ["upper-arms", ["armR", "armL"]], ["forearms-hands", ["foreR", "foreL"]], ["thighs", ["legR", "legL"]], ["shins-feet", ["shinR", "shinL"]]] };
 })();
 `);
 console.log("waist", WST.map((v) => v.toFixed(2)).join(" "), Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.cells.length])));

@@ -653,12 +653,15 @@
     return g;
   };
   const cache = BL.models.scopedMap(), scoped = M.track(() => cache.clear());
-  const geometry = () => {
+  // As a construction step (the poker build's), a checkpoint before each piece, built in the same order either way.
+  const geometrySteps = function* (slice = null) {
     scoped.use();
     const key = lite ? "gatsby-lite" : "gatsby";
     if (cache.has(key)) return cache.get(key);
+    const at = function* (make) { if (slice) yield* BL.buildTasks.pause(slice); return make(); };
     const shell = [], bars = [];
     clubFurniture(shell,bars);
+    yield* at(() => null);
     // The marble floor tiles, wall panels and columns are a few cached geometries placed as nodes in `build`; the walls
     // are `poker-glazing.js`'s glass and the roof `poker-vault.js`'s glass vault, both stood in `build`.
     // Each table lamp's cable hangs from the vault's purlin over its row on a slim gold rod at either end.
@@ -685,43 +688,44 @@
       box(0.1, 0.48, 0.09, "#e6b634", 0, 0.52, 0.42),
       box(0.18, 0.14, 0.1, "#f7d052", 0, 0.84, 0.42));
     const built = {
-      shell: K.staticMesh(M.merge(...shell)), bars, shade, chair: ornateChair(), jacket,
+      shell: K.staticMesh(M.merge(...shell)), bars, shade, chair: yield* at(ornateChair), jacket,
       sleeve: box(0.4, 0.78, 0.43, "#292f33", 0, -0.29, 0.025),
       cuff: box(0.41, 0.12, 0.44, "#e6e1ce", 0, -0.73, 0.025),
-      base: pedestal(), stone: stoneTop(), rim: rail(), felt: disk(1, FELT_Y - 0.02, FELT_Y, T.felt), pinstripe: inlay(), slots: slotOutlines(),
-      back: BL.pokerCards.geometry(null), chip: disk(0.17, 0, 0.055, "#e2b43c"),
+      base: yield* at(pedestal), stone: yield* at(stoneTop), rim: yield* at(rail), felt: disk(1, FELT_Y - 0.02, FELT_Y, T.felt), pinstripe: yield* at(inlay), slots: yield* at(slotOutlines),
+      back: yield* at(() => BL.pokerCards.geometry(null)), chip: disk(0.17, 0, 0.055, "#e2b43c"),
       button: M.merge(disk(0.16, 0, 0.055, "#ece3c7"), dealerMark(0.055)),
       allIn: M.merge(disk(0.17, 0, 0.045, "#b3262b"), disk(0.145, 0.045, 0.05, "#7c1418"), allInMark(0.05)),
       // The MISSED BLIND button, in front of a seat that owes a blind until it posts it (the rules' `owe`).
       missed: M.merge(disk(0.16, 0, 0.04, "#f4efe1"), disk(0.135, 0.04, 0.045, "#d9cfb2"), chipWords(0.045, "MISSED", "BLIND", 0.0095, "#7c1418")),
-      vaultRime: [true, false].map(west => K.staticMesh(BL.pokerIce.wallRime(west,lite))),
-      vaultSign: BL.pokerIce.sign(lite),
-      title: BL.pokerIce.line("GENESIS VAULT", 0.213, "#e0f4ff", lite),
-      stool: stool(), tealStool: stool("#28615c"), sofa: sofa(), armchair: armchair(), lowTable: lowTable(),
+      vaultRime: [yield* at(() => K.staticMesh(BL.pokerIce.wallRime(true,lite))), yield* at(() => K.staticMesh(BL.pokerIce.wallRime(false,lite)))],
+      vaultSign: yield* at(() => BL.pokerIce.sign(lite)),
+      title: yield* at(() => BL.pokerIce.line("GENESIS VAULT", 0.213, "#e0f4ff", lite)),
+      stool: yield* at(stool), tealStool: yield* at(() => stool("#28615c")), sofa: yield* at(sofa), armchair: yield* at(armchair), lowTable: yield* at(lowTable),
       // Floor tiles (the floor module's six veined white seeds and two dark ones for the border).
-      tiles: BL.pokerFloor.tiles(lite),
-      column: K.column({ h: 8.8 }), palm: palm(), post: ropePost(), chandelier: chandelierFrame(), crystals: crystals(), ray: chandelierRay(),
+      tiles: yield* BL.pokerFloor.tilesSteps(lite, slice),
+      column: yield* at(() => K.column({ h: 8.8 })), palm: yield* at(palm), post: yield* at(ropePost), chandelier: yield* at(chandelierFrame), crystals: yield* at(crystals), ray: yield* at(chandelierRay),
       pinstripeGold: M.lathe({ segments: 64, profile: [[1, FELT_Y + 0.005], [0.993, FELT_Y + 0.005]], color: "#f2cf6e", emissive: 0.45 }),
-      cashier: BL.poolModels.carve("CASHIER", { joined:true, cell: 0.12, color: "#ffe1a0", emissive: 1 })
+      cashier: yield* at(() => BL.poolModels.carve("CASHIER", { joined:true, cell: 0.12, color: "#ffe1a0", emissive: 1 }))
     };
     built.eras = [];
-    built.instruments = BL.pokerEraTables.instrumentKit();
+    built.instruments = yield* at(() => BL.pokerEraTables.instrumentKit());
     // Each era's felt and rail leather, by table. Its theme piece stands on the side table by its sign (`stand`), off
     // the felt; Satoshi's table also keeps its stitched rail and its founder's chair (`art`).
-    built.stand = sideTable();
+    built.stand = yield* at(sideTable);
     for (const [key, felt, leather] of [
       [0,"#315442","#833639"],[1,"#343933","#574538"],[2,"#173b5d","#29344b"],[3,"#484037","#42342d"],
       [4,"#394b33",OXBLOOD],[5,"#5e3635","#5b3532"],[6,"#292d39","#201e28"],[7,"#324049","#353038"]
     ]) {
+      yield* at(() => null);
       let art=key===0 ? M.merge(BL.pokerEraTables.founder(built.chair,FOUNDER.x+0.28,FOUNDER.z),BL.pokerSatoshi.table(RAIL_A,RAIL_B,lite)) : null, sign=BL.pokerEraTables.sign(key);
       if(key===0) sign=M.merge(sign,BL.pokerSatoshi.signTrim());
       built.eras[key] = { felt:disk(1,FELT_Y-.02,FELT_Y,felt), rim:leather===OXBLOOD?built.rim:rail(leather),
         art:art && K.staticMesh(art), sign:K.staticMesh(sign), piece:K.staticMesh(BL.pokerEraTables.piece(key,lite)) };
     }
     const founder=built.eras[0];
-    founder.felt=BL.pokerSatoshi.felt(founder.felt,lite,FELT_Y,"#315442");
-    founder.top=stoneTop("#74452d",lite ? .81 : 0);
-    built.satoshiBay=BL.pokerSatoshi.bay(lite);
+    founder.felt=yield* BL.pokerSatoshi.feltSteps(founder.felt,lite,FELT_Y,"#315442",slice);
+    founder.top=yield* at(() => stoneTop("#74452d",lite ? .81 : 0));
+    built.satoshiBay=yield* at(() => BL.pokerSatoshi.bay(lite));
     built.cashier.geometry.castShadow = false;
     // The evening hall's haze takes nothing off what glows: the crystals, the lanterns' lit glass and the cashier's
     // sign stay crisp down the hall.
@@ -729,6 +733,7 @@
     for (const g of [...built.crystals, built.cashier.geometry, built.shade]) g.fogPierce = 1;
     cache.set(key, built); return built;
   };
+  const geometry = () => { const it = geometrySteps(); let n; do n = it.next(); while (!n.done); return n.value; };
   const card = c => BL.pokerCards.geometry(c);
   // The tells' sweat (poker-tells.js): a pale drop on the brow, then a second running down beside it, two meshes shared
   // by every table, built about a seat's bead node with +z toward the table. The node stands at a seated
@@ -1240,6 +1245,6 @@
   const CHANDELIER_SLOT = TABLES.length, HALL_SLOTS = TABLES.length + 3;
   BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, CHANDELIER_SLOT, HALL_SLOTS, TABLE_K, CARD_K, CARD_W, CARD_L, CHIP_R, BOARD_GAP, BOARD_PITCH, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, EDGE_A, EDGE_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS,
     PLAQUE_HW, PLAQUE_HD, CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, BLACKJACK, ROW_GAP, GAMES, SEATS,
-    SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, card, CARD_LIFT, cardRise, riseCards, build, holidays, walkable, planWalkable, crosses, setLite, nearestClear,
+    SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, geometrySteps, card, CARD_LIFT, cardRise, riseCards, build, holidays, walkable, planWalkable, crosses, setLite, nearestClear,
     chairOut, seatChair, stepChairs, chairHip, seatFwd, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, spectatorLegs, sitPose, standPose };
 })();

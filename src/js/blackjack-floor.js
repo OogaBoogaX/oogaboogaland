@@ -196,11 +196,14 @@
       S.addChild(root, agent.root);
       const dealer = BL.blackjackDealer.create(root, agent, DEALER, seats);
       let lastResult = -1, occupied = [];
-      const figures = (mine, remoteMask) => {
+      const figures = (mine, remoteMask, build) => {
         for (let j = 0; j < occupied.length; j++) {
           const p = occupied[j], visible = p && j !== mine && !(remoteMask & (1 << j));
           let cave = actors[j];
           if (visible && (!cave || cave.blackjackName !== p.name)) {
+            // (out of builds this frame: the chair stays empty, or its old figure hidden, until a later frame)
+            if (build && build.left <= 0) { if (cave) cave.root.visible = false; continue; }
+            if (build) build.left--;
             if (cave) S.removeChild(root, cave.root);
             const traits = BL.contributors.traitsFor(p.name), a = seats[j];
             cave = actors[j] = M.caveman(traits); cave.blackjackName = p.name;

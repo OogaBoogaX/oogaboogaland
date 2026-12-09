@@ -1241,6 +1241,18 @@
         if (destroyed) { models.release(first.id, []); return; }
         bootFailed(error); return;
       }
+      // Its meshes too, in slices behind the curtain, so the first frame does not build every one of them at once.
+      // Out of the boot measure as before, when that first frame built them unmeasured.
+      const beforeUpload = window.BL.buildTasks.cpu;
+      try {
+        holdInput(true);
+        await window.BL.buildTasks.run(renderer.prepareSteps(first.root, activeMeshRigs, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }), first.id, bootBuildController.signal);
+        holdInput(false);
+      } catch (error) {
+        if (destroyed) { models.release(first.id, []); return; }
+        bootFailed(error); return;
+      }
+      uploadCPU = window.BL.buildTasks.cpu - beforeUpload;
     }
     mark("core-ready");
     mark("ready");

@@ -61,7 +61,7 @@
   const samplers = {};
   const sampler = (form) => { let s = samplers[form]; if (s) return s; const M = BL.clankerModel, r = M.rig(M.sets.B, form), nodes = walk(r);
     const sleeve = r.sleeveLive ? r.sleeveLive.g.verts.length : 0;
-    s = samplers[form] = { r, nodes, sleeve, size: nodes.length * FIELDS + 2 + sleeve, cache: new Map(), made: 0, rest: null }; return s; };
+    s = samplers[form] = { r, nodes, sleeve, size: nodes.length * FIELDS + 2 + sleeve, cache: new Map(), short: new Map(), made: 0, rest: null }; return s; };
   const record = (s, out) => { const N = s.nodes, r = s.r; let k = 0;
     for (let i = 0; i < N.length; i++) { const n = N[i], q = n.quaternion;
       if (q) { out[k] = q[0]; out[k + 1] = q[1]; out[k + 2] = q[2]; out[k + 3] = q[3]; } else { out[k] = 0; out[k + 1] = 0; out[k + 2] = 0; out[k + 3] = 1; }
@@ -103,14 +103,19 @@
   const sample = (s, ti, pi, ui) => { const ki = q4(IN.k), ri = q4(IN.run), ai = q4(IN.air), li = q4(IN.land), ci = q4(IN.climb), si = q4(IN.sit), yi = q4(IN.lay), ly = yi ? IN.layPose * 2 + IN.layTop : 0, kind = IN.kind, sub = kind ? IN.sub : 0, periodic = kind > 0 && IN.periodic;
     const climbing = ci > 0 && IN.hold > 0, mi = ci > 0 ? q4(climbing ? IN.move : 0) : 0, moving = ki > 0 && ai === 0 && !climbing && si === 0 && yi === 0, p = moving || climbing || periodic ? pi % PHASES : 0;
     const key = ((((((((((((((ti * PHASES + p) * 5 + ki) * 5 + ri) * 5 + ai) * 5 + li) * 5 + ci) * 5 + si) * 5 + yi) * 5 + mi) * 2 + (climbing ? 1 : 0)) * KINDS + kind) * SUBS + sub) * (AS + 1) + (kind ? ui : 0)) * 2 + (periodic ? 1 : 0)) * 32 + ly;
-    let out = s.cache.get(key); if (out) return out;
+    // (a sample posed while its torso weld was still being made shows the nearest made (poseSoon), and is posed again
+    // into the same record once its own is made)
+    let out = s.cache.get(key);
+    if (out) { const w = s.short.size ? s.short.get(key) : undefined; if (w === undefined || !BL.clankerModel.weldMade(s.r, w)) return out; s.short.delete(key); }
     // full: the older half goes (a Map keeps its keys in the order they came)
-    if (s.cache.size >= LIMIT) { let n = LIMIT >> 1; for (const old of s.cache.keys()) { s.cache.delete(old); if (--n <= 0) break; } }
+    else if (s.cache.size >= LIMIT) { let n = LIMIT >> 1; for (const old of s.cache.keys()) { s.cache.delete(old); s.short.delete(old); if (--n <= 0) break; } }
     const ph = p / PHASES * Math.PI * 2, k = ki / 4;
     const gait = moving ? { phase: ph, amp: 24 * k, lift: 28 * k, sway: 3 * k, run: ri / 4 } : null;
     const act = { air: ai / 4, land: li / 4, climb: ci / 4, climbPhase: climbing ? ph : 0, climbMove: mi / 4, sit: si / 4, lay: yi / 4, layPose: IN.layPose, layTop: IN.layTop ? "L" : "R" };
     if (kind) fill(act, kind, sub, ui / AS, periodic ? ph : 0);
-    BL.clankerModel.pose(s.r, ti / TS, gait, act);
+    BL.clankerModel.poseSoon(s.r, ti / TS, gait, act);
+    if (s.r.weldShort >= 0) s.short.set(key, s.r.weldShort);
+    if (out) return record(s, out);
     out = record(s, new Float32Array(s.size)); s.cache.set(key, out); s.made++; return out; };
   // The pose at IN, blended between the samples either side in stance, phase and a move's amount, into `out`; the
   // visibility flags and the chest's weld from the nearest sample.

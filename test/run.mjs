@@ -15,6 +15,7 @@ import v8 from "node:v8";
 import { createHash, webcrypto } from "node:crypto";
 import { externalizeAudio } from "../scripts/distribution-audio.mjs";
 import { PICTURE_MODULES, externalizeModules, externalizePage, externalizePictures } from "../scripts/distribution-modules.mjs";
+import { minifyCss, minifyJs, pack } from "../scripts/distribution-minify.mjs";
 import { launch as launchChrome, acquire as acquireChrome, dispose, driverError } from "./browser.mjs";
 import { writeCharacters } from "../scripts/characters.mjs";
 // Every page the suite opens runs the classic banner (`ui=classic`), which its checks measure, unless the address names a
@@ -55092,20 +55093,61 @@ const distributionAudioChecks = async () => {
     const early = "\nwindow.curtain = 1;\n", css = "\nbody { color: red; }\n";
     const main = `\nwindow.BL = window.BL || {};\n${jumbo}\n\nwindow.BL.read = window.BL.jumbotronData.meta.org + window.curtain;\n`;
     const shell = `<meta content="default-src 'none'; script-src 'sha256-${hash(main)}' 'sha256-${hash(early)}'; style-src 'sha256-${hash(css)}'"><style>${css}</style><script data-early>${early}</script><script>${main}</script>`;
-    const paged = externalizePage(externalizeModules(shell, out, new Map(), src => src), out, src => src === "js/jumbotron-data.js" ? jumbo : null, ["js/jumbotron-data.js"]);
-    const named = (re) => [...paged.matchAll(re)].map(m => m[1]), mains = named(/<script src="(\/js\/main-[0-9a-f]{16}\.js)"><\/script>/g);
-    const order = named(/<script src="([^"]+)"><\/script>/g), sheets = named(/<link rel="stylesheet" href="(\/css\/style-[0-9a-f]{16}\.css)">/g);
+    const paged = externalizePage(externalizeModules(shell, out, new Map(), src => src, null, undefined, [], null, null, null, pack), out, src => src === "js/jumbotron-data.js" ? jumbo : null, ["js/jumbotron-data.js"], pack);
+    const named = (re) => [...paged.matchAll(re)].map(m => m[1]), mains = named(/<script defer src="(\/js\/main-[0-9a-f]{16}\.js)"><\/script>/g);
+    const order = named(/<script defer src="([^"]+)"><\/script>/g), sheets = named(/<link rel="stylesheet" href="(\/css\/style-[0-9a-f]{16}\.css)">/g);
     const exact = (path) => path.includes(createHash("sha256").update(readFileSync(join(out, path))).digest("hex").slice(0, 16));
     const policy = paged.match(/script-src ([^;]*);/)[1], loaded = { window: { curtain: 1 } }, inline = { window: { curtain: 1 } };
     for (const path of order) runInNewContext(readFileSync(join(out, path), "utf8"), loaded);
     runInNewContext(main, inline);
     const headers = readFileSync(join(root, "worker/_headers"), "utf8"), site = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts["build:site"].split(/\s+/);
-    record("distribution page: a staged page carries no main inline script or style, names one existing hashed main script after its data and one stylesheet, and its policy pins only the early block (rule: a stale hash or a cached 404 blanks the page)",
+    record("distribution page: a staged page carries no main inline script or style, names one existing hashed main script after its data (both deferred, minified, named by their minified bytes and reading the same) and one stylesheet, and its policy pins only the early block (rule: a stale hash or a cached 404 blanks the page)",
       !/<script>|<style>/.test(paged) && mains.length === 1 && order.length === 2 && order[1] === mains[0] && /^\/js\/jumbotron-data-/.test(order[0]) && sheets.length === 1
       && [...order, ...sheets].every(exact) && policy === `'self' 'sha256-${hash(early)}'` && paged.includes("style-src 'self'\"") && loaded.window.BL.read === inline.window.BL.read
       && !/^\/(js|css)\/\*/m.test(headers) && site.includes("--page-assets") && site[site.indexOf("--headers") + 1] === "worker/_headers",
       JSON.stringify({ order, sheets, policy, read: [loaded.window.BL.read, inline.window.BL.read] }));
   } finally { rmSync(out, { recursive: true, force: true }); }
+};
+// rule: the staged site's scripts and stylesheets go out minified (scripts/distribution-minify.mjs), so a minifier slip
+// would break every hosted page at once: a program full of its hazards (automatic semicolons, regular expressions
+// beside division, nested templates, operators that would fuse) must compute the same after it, licence notices must
+// stay, and the CSS keeps descendant combinators, calc() spacing, strings and url() as written.
+const distributionMinifyChecks = () => {
+  const program = [
+    "var out = [];",
+    "var a = 1",
+    "var b = a",
+    "++b",
+    "out.push(a, b) // gone",
+    "var c = 4, g = 2, d = c / 2 / g",
+    "var re = /\\/[/]+ x/g; out.push(re.source, 'a//b'.replace(/\\//g, '-'))",
+    "if (d) /x y/.test('x y') && out.push('ctrl')",
+    "var t = `a ${ {k: `b ${d} // in a template`}.k } /* in a template */`; out.push(t)",
+    "out.push(a + +b, a - -b, b++ + a, b-- - a, 's // t', 's /* u */')",
+    "out.push(1 .toFixed(1), 'k' in {k: 1}, {in: 6}.in / 3 / 1)",
+    "function f() { return",
+    "  1 }",
+    "out.push(f())",
+    "var h = a",
+    ";[1, 2].forEach(function (v) { out.push(v) })",
+    "var z = function () { return 5 }",
+    "(function () { return 7 })",
+    "out.push(z)",
+    "var tag = (s, ...v) => s.raw.join('|') + v.join(); out.push(tag`x${1}y${`n${2}`}z`)",
+    "/*! notice kept */",
+    "// Copyright line kept",
+    "out"
+  ].join("\n");
+  const run = (code) => JSON.stringify(runInNewContext(code, {}));
+  const packed = pack(program, "js"), lifehash = pack(readFileSync(join(root, "src/js/lifehash.js"), "utf8"), "js");
+  let refused = false;
+  try { minifyJs("var s = 'open"); } catch { refused = true; }
+  const css = minifyCss("/* gone */\n/*! kept */\na :hover , .b  >  .c { margin : calc( 1px + 2px ) ; content: \"x  ;  y\" ; background: url( a.png ) ; }\n@media (min-width: 10px) and (max-width: 20px) { .d .e { color: red ; } }\n.f/**/.g { --x: ; }\n");
+  const want = "/*! kept */ a :hover,.b > .c{margin :calc( 1px + 2px );content:\"x  ;  y\";background:url( a.png )}@media (min-width:10px) and (max-width:20px){.d .e{color:red}}.f.g{--x: }";
+  record("distribution minify: a program full of minifier hazards computes the same minified, notices stay and comments go, unterminated input is refused, lifehash keeps its licence, and CSS keeps combinators, calc() spacing, strings and url()",
+    run(packed) === run(program) && packed.length < program.length && packed.includes("/*! notice kept */") && packed.includes("// Copyright line kept") && !packed.includes("// gone")
+      && refused && lifehash.includes("SPDX-License-Identifier: BSD-2-Clause-Patent") && lifehash.includes("Redistributions in binary form must reproduce") && css === want,
+    JSON.stringify({ before: run(program), after: run(packed), css }));
 };
 const qualityFramebufferChecks = async () => {
   const source = await readFile(new URL("../src/js/gl-renderer.js", import.meta.url), "utf8");
@@ -59967,6 +60009,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   record("visibility separate bodies (#501): a driven Ooga or gorilla body is a registry character from before the registry exists, reads in sight in the open and covered behind a blocker, keeps both head states through refreshes with its sightHidden effects left out, and is forgotten before it is detached with nothing left take after take",
     Object.values(separateBodies).every(Boolean), JSON.stringify(separateBodies));
   await distributionAudioChecks();
+  distributionMinifyChecks();
   await worldMapChecks();
   unitWorkflowChecks();
 };

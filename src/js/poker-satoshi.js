@@ -7,13 +7,16 @@
   const face = (g,pts,color,emissive=0) => M.face(g,pts.map(p=>M.pushVert(g,...p)),BL.math.hexToRgb(color),{emissive});
 
   // The three projection cells share the same paper. Only the upper face carries the wool and marquetry.
-  const cloth = M.cached(() => {
+  // Its 640 rows of per-pixel wool and grain run as a construction step: a row at a time, the clock read every 16th.
+  const cloth = M.cachedSteps(function* (slice = null) {
     const size=640, canvas=document.createElement("canvas");
     canvas.width=3*size; canvas.height=size;
     const ctx=canvas.getContext("2d"), rand=BL.math.mulberry32(20090103);
     ctx.fillStyle="#684330"; ctx.fillRect(0,0,canvas.width,size);
     const tile=ctx.createImageData(size,size), bytes=tile.data;
-    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    for(let y=0;y<size;y++){
+      if(slice && BL.buildTasks.due(slice,15))yield* BL.buildTasks.pause(slice);
+      for(let x=0;x<size;x++){
       const u=(x+.5-size/2)/(size*.4922), v=(y+.5-size/2)/(size*.4922);
       const r=Math.hypot(u,v), i=4*(y*size+x), noise=rand()-.5;
       if(r>.868){
@@ -28,11 +31,11 @@
         bytes[i]=41+wool*.7; bytes[i+1]=91+wool; bytes[i+2]=69+wool*.86;
       }
       bytes[i+3]=255;
-    }
+    }}
     ctx.putImageData(tile,2*size,0);
     return {canvas,version:0,atlas:true,atlasMin:[-1,0,-1],atlasMax:[1,1,1],rect:[0,0,1,1]};
   });
-  const felt = (g,lite,y,color) => {
+  const feltSteps = function* (g,lite,y,color,slice=null) {
     if(lite){
       // Short radial faces sort against the cards in the painter. A single full-length wedge can hide the flop.
       const radii=[1, .985, .97, .89, .877, .868, .73, .57, .41, .25, .12, 0];
@@ -42,10 +45,11 @@
     if(typeof CanvasRenderingContext2D!=="undefined"){
       const white=BL.math.hexToRgb("#ffffff");
       for(const f of g.faces) f.color=white;
-      g.imageSurface=cloth();
+      g.imageSurface=yield* cloth.steps(slice);
     }
     return g;
   };
+  const felt = (g,lite,y,color) => { const it=feltSteps(g,lite,y,color); let n; do n=it.next(); while(!n.done); return n.value; };
 
   // Satoshi's rail, at the rail's own size (A by B its middle): a stitched crown and a stepped walnut apron under the
   // cushion. Nothing on the felt: the table's piece is the genesis plaque on its side table (poker-era-tables.js).
@@ -120,5 +124,5 @@
     p.push(block(0,.904,.17,7.55,.065,.33,brass,.28));
     return BL.pokerMarble.staticMesh(M.turnedY(M.merge(...p),Math.PI/2));
   };
-  BL.pokerSatoshi=Object.freeze({felt,table,signTrim,bay});
+  BL.pokerSatoshi=Object.freeze({felt,feltSteps,table,signTrim,bay});
 })();

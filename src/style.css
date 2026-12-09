@@ -353,7 +353,6 @@ body[data-active-scene="hub"] .home-link {
   box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35);
   /* With the panel's own 10px, room for a footer button's 3px drop shadow and then the same 10px seen above it. */
   padding-bottom: 3px;
-  transition: visibility 0s;
   overflow: auto;
 }
 
@@ -369,7 +368,9 @@ body[data-active-scene="hub"] .home-link {
   pointer-events: none;
 }
 .sheet[data-dock="left"][data-open="false"] { transform: translateX(-100%); }
-.sheet[data-open="false"] .sheet-body { visibility: hidden; transition-delay: 0.28s; }
+/* Hidden once the slide is over: sheet.js holds data-sliding for the 0.28s after closing, as no compositor runs a
+   visibility transition. */
+.sheet[data-open="false"]:not([data-sliding]) .sheet-body { visibility: hidden; }
 .sheet[data-open="false"] .sheet-toggle { pointer-events: auto; }
 
 /* Scrolling game panels keep a thin wooden scrollbar instead of the platform's grey one. */
@@ -13455,7 +13456,8 @@ body[data-raid-mirror] #overlay {
 .den-games b { font-size: 17px; }
 .den-games small { font-size: 12px; font-weight: 500; }
 .den-page .den-play { display: block; height: auto; padding: 10px 14px; text-align: left; }
-.den-play b, .den-play small { display: block; line-height: 1.35; }
+/* Each line stands before its words are written, so the list under the button never moves when they are. */
+.den-play b, .den-play small { display: block; min-height: 1lh; line-height: 1.35; }
 .den-play b { font-size: 16px; }
 .den-play small { font-size: 12px; font-weight: 500; }
 .den-list, .den-people, .den-hands { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -13578,7 +13580,8 @@ body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visib
 .den-page .den-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 7px 10px 7px 8px; border: 0; background: none; text-align: left; }
 .den-no { display: grid; place-items: center; width: 32px; height: 32px; border: 2px solid #0006; border-radius: 50%; color: #fff; font-size: 13px; }
 .den-words b { display: block; font-size: 13.5px; color: #fff; }
-.den-words small { font-size: 11.5px; font-weight: 500; color: #b4b1a8; }
+/* The note's line is kept while it is empty, so a table's blinds arriving never move its name (no layout shift). */
+.den-words small { display: block; min-height: 1lh; font-size: 11.5px; font-weight: 500; color: #b4b1a8; }
 .den-side { display: flex; font-size: 12px; color: var(--pk-accent); white-space: nowrap; }
 .den-page canvas, .den-ooga { width: 28px; height: 28px; border-radius: 50%; background: #2a2c2a; image-rendering: pixelated; }
 .den-ooga { display: grid; place-items: center; }

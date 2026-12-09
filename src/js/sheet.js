@@ -10,10 +10,37 @@
   const STICK_ROOM = 320;
   // A phone's tabs start 16px in and stop short of the 44px chevron tab at the far right.
   const PHONE_TAB_INSET = 80;
+  // Whether a sheet has a box, as a ResizeObserver last reported it: its answers come after layout, so asking forces
+  // none, where `getClientRects` after the HUD's writes forces one each frame. A sheet with no box (display: none above
+  // it) reports 0x0. Until it has reported, or while it reports none, the exact read decides, so only a sheet coming
+  // back into view pays for a layout.
+  const boxed = new WeakMap();
+  let boxWatch = null;
+  const hasBox = (owner) => {
+    const known = boxed.get(owner);
+    if (known) return true;
+    if (known === undefined) {
+      if (!boxWatch) boxWatch = new ResizeObserver((entries) => {
+        for (const entry of entries) { const size = entry.borderBoxSize[0]; boxed.set(entry.target, size.inlineSize > 0 || size.blockSize > 0); }
+      });
+      boxWatch.observe(owner);
+      boxed.set(owner, false);
+    }
+    return !!owner.getClientRects().length;
+  };
   const visible = (panel) => {
     const owner = panel.closest(".sheet");
-    return !!owner && !panel.hidden && !owner.hidden && owner.dataset.open === "true" && !!owner.getClientRects().length;
+    return !!owner && !panel.hidden && !owner.hidden && owner.dataset.open === "true" && hasBox(owner);
   };
+  // The visual viewport, read again only after it or the window changed: its reads force a layout once the HUD has
+  // written. These listeners are the page's first, so the sheet's own `layout` on the same events reads it fresh.
+  const view = { x: 0, y: 0, width: 0, height: 0 };
+  let viewStale = true;
+  const staleView = () => { viewStale = true; };
+  window.addEventListener("resize", staleView);
+  if (window.visualViewport) { window.visualViewport.addEventListener("resize", staleView); window.visualViewport.addEventListener("scroll", staleView); }
+  // A touch drawer's default height in percent of the screen, from native.css's :root, read once a page when first needed.
+  let drawerShare = NaN;
   const tabFor = (panel) => panel.closest(".sheet")?.querySelector(`[data-tab="${panel.dataset.panel}"]`);
   // Unread counts on the players and chat tabs (#430), and on Ooga Chat's for a hosted chat's requests to speak
   // (cloud-panel.js), belong to the page, not to one scene's sheet: those files keep them, and whichever sheet is up
@@ -114,8 +141,10 @@
     const windows = [], listeners = [], bottom = window.matchMedia("(width < 1140px)"), coarse = window.matchMedia("(pointer: coarse)");
     const phone = window.matchMedia("(pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px)");
     // A touch drawer's default height, from style.css: it can be dragged back to this, and the sticks always fit over it.
-    const drawerShare = parseFloat(getComputedStyle(root).getPropertyValue("--drawer-share")) / 100;
-    const drawerHeight = (b) => Math.ceil(b.height * drawerShare);
+    const drawerHeight = (b) => {
+      if (Number.isNaN(drawerShare)) drawerShare = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--drawer-share")) / 100;
+      return Math.ceil(b.height * drawerShare);
+    };
     // Where a phone's up tab lifts the drawer: the default, or in landscape, where that shows hardly anything, most of the screen.
     const fullHeight = (b) => b.width > b.height ? Math.ceil(b.height * 0.6) : drawerHeight(b);
     // A phone on its side leaves too short a drawer to stack the Bananas panel's title, a row of its slab and its 44px
@@ -161,9 +190,14 @@
     const scheduleSave = () => {
       if (!disposed && !saveTimer) saveTimer = window.setTimeout(save, 100);
     };
+    // The one viewport box (`view`), refreshed when stale; nothing here writes into it.
     const viewport = () => {
-      const v = window.visualViewport;
-      return { x: v?.offsetLeft || 0, y: v?.offsetTop || 0, width: v?.width || window.innerWidth, height: v?.height || window.innerHeight };
+      if (viewStale) {
+        const v = window.visualViewport;
+        view.x = v?.offsetLeft || 0; view.y = v?.offsetTop || 0; view.width = v?.width || window.innerWidth; view.height = v?.height || window.innerHeight;
+        viewStale = false;
+      }
+      return view;
     };
     // No panel stands over the top banner: `foot` is as high as one may reach under its controls (hud.js, fitBanner), and
     // `corner` under the smaller buttons at its right end, for one wholly right of `edge`.
@@ -183,8 +217,26 @@
     const dockAfterMove = (r) => floating() ? "free" : nearestDock(r);
     const titleBar = (target) => floating() && !phone.matches && !target.closest("button, a, input, select, textarea, label, [contenteditable]")
       ? target.closest(".sheet-content > .panel > .panel-title") : null;
+    // A closed window's body stops painting once its slide or fade is over: it stays shown while closing
+    // (style.css `[data-sliding]`), a timer where a visibility transition was, which no compositor can run. Reduced
+    // motion has no slide to wait for. `w.wasOpen` is the state last fitted, so only a window that was open slides.
+    const SLIDE_MS = 280, still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const unslide = (w) => {
+      window.clearTimeout(w.shutTimer); w.shutTimer = 0;
+      if (w.node.dataset.sliding !== undefined) delete w.node.dataset.sliding;
+    };
+    const settle = (w) => {
+      const open = w.node.dataset.open === "true", was = w.wasOpen;
+      w.wasOpen = open;
+      if (open) { unslide(w); return; }
+      if (!was || still.matches) return;
+      unslide(w);
+      w.node.dataset.sliding = "";
+      w.shutTimer = window.setTimeout(() => unslide(w), SLIDE_MS);
+    };
     const fit = (w) => {
       w.node.dataset.open = String(isOpen(w));
+      settle(w);
       // Only the untouched launcher and a folded panel use the default edge.
       // Keep the open rectangle; CSS slides the whole panel and rail to its edge.
       if (!w.rect || w.node === root && folded) {
@@ -229,7 +281,7 @@
       const chrome = document.getElementById("sheet-chrome").content.cloneNode(true);
       if (node === root) chrome.querySelector('[data-corner="se"]').id = "sheet-resize";
       node.append(...chrome.children);
-      const w = { node, tab, rect, dock: DOCKS.includes(dock) ? dock : null, open: node.dataset.open === "true", nav: node.querySelector(".sheet-panels"), body: node.querySelector(".sheet-body"), content: node.querySelector(".sheet-content") };
+      const w = { node, tab, rect, shutTimer: 0, wasOpen: node.dataset.open === "true", dock: DOCKS.includes(dock) ? dock : null, open: node.dataset.open === "true", nav: node.querySelector(".sheet-panels"), body: node.querySelector(".sheet-body"), content: node.querySelector(".sheet-content") };
       w.tabs = [...w.nav.children];
       windows.push(w);
       observe.observe(node, { attributes: true, attributeFilter: ["data-open", "hidden"] });
@@ -282,11 +334,22 @@
       }
     };
     const expand = root.querySelector(".sheet-expand");
+    // The drawer's height as its ResizeObserver last reported it, after layout, so pointing the arrow never forces one;
+    // a change in it points the arrow again.
+    let mainHeight = 0;
     const showExpand = () => {
-      const open = isOpen(main), up = !open || main.node.getBoundingClientRect().height < fullHeight(viewport()) - 1;
-      const label = !open ? "Open panel" : up ? "Raise panel" : "Close panel";
-      expand.dataset.dir = up ? "up" : "down"; expand.title = label; expand.setAttribute("aria-label", label);
+      const open = isOpen(main), up = !open || mainHeight < fullHeight(viewport()) - 1;
+      const label = !open ? "Open panel" : up ? "Raise panel" : "Close panel", dir = up ? "up" : "down";
+      if (expand.dataset.dir !== dir) expand.dataset.dir = dir;
+      if (expand.title !== label) { expand.title = label; expand.setAttribute("aria-label", label); }
     };
+    const heightWatch = new ResizeObserver((entries) => {
+      const height = entries[entries.length - 1].borderBoxSize[0].blockSize;
+      if (height === mainHeight) return;
+      mainHeight = height;
+      if (!disposed) showExpand();
+    });
+    heightWatch.observe(root);
     paintBadges = showCounts;
     const refresh = () => {
       // Retain the selected content during the closing slide. The closed body
@@ -333,6 +396,8 @@
       if (w.node.contains(document.activeElement)) document.activeElement.blur();
       for (const panel of [...w.content.children]) content.append(panel);
       windows.splice(windows.indexOf(w), 1); w.node.remove();
+      window.clearTimeout(w.shutTimer);
+      if (boxWatch) boxWatch.unobserve(w.node);
       // Reconnect the bounded set, so a removed window is not kept by the observer.
       observe.disconnect();
       for (const current of windows) observe.observe(current.node, { attributes: true, attributeFilter: ["data-open", "hidden"] });
@@ -602,12 +667,13 @@
       },
       setHidden(on) { if (hidden === !!on) return; finish(); hidden = !!on; if (hidden && document.activeElement?.closest(".sheet")) document.activeElement.blur(); refresh(); },
       dispose() {
-        setPlaying(false); finish(); unyield(); save(); disposed = true; observe.disconnect(); unsubscribe();
+        setPlaying(false); finish(); unyield(); save(); disposed = true; observe.disconnect(); heightWatch.disconnect(); unsubscribe();
+        for (const w of windows) unslide(w);
         if (paintBadges === showCounts) paintBadges = null;
         for (const off of listeners) off();
         listeners.length = 0;
         for (const panel of panels) { content.append(panel); panel.hidden = !available(panel.dataset.panel) || panel.dataset.panel !== main.tab; }
-        for (const w of windows) if (w !== main) w.node.remove();
+        for (const w of windows) if (w !== main) { if (boxWatch) boxWatch.unobserve(w.node); w.node.remove(); }
         main.body.inert = false; main.body.removeAttribute("aria-hidden");
         root.querySelector(".sheet-drag").remove();
         for (const handle of root.querySelectorAll(".sheet-corner, .sheet-edge")) handle.remove();
