@@ -596,6 +596,9 @@ const create = (now, env, name = "") => {
       names.set(s.name, q.name);
       if (q.login) s.login = q.login;
       if (q.standing || q.forgotten) s.leaving = true; else if (!q.connected) s.gone = true;
+      // (and a seat held while its player walks the Ember Den: when it is let go, for the ghost in its chair and the
+      // countdown over its Ooga on every signed-in page)
+      if (keptOut(q)) s.heldUntil = releaseOf(q);
     }
     if (!names.size) return;
     const swap = (text) => text.replace(/Player [1-9]/g, (m) => names.get(m) ?? m);
@@ -1000,14 +1003,17 @@ const create = (now, env, name = "") => {
       return true;
     },
     /** The table's public summary for the lobby: who sits where with what, the pot and the phase; never a card in hand. */
-    summary(at) {
+    summary(at, named = false) {
       const s = rules.snapshot(null);
       let seated = 0, free = 0;
       const seats = s.seats.map((x) => {
         if (!x) { free++; return null; }
         if (!x.bot) seated++;
         const o = !x.bot ? personAt(x.id) : null;
-        return { name: x.name, bot: x.bot, style: o && o.style >= 0 ? o.style : x.style, stack: x.stack, roundBet: x.roundBet, totalBet: x.totalBet, inHand: x.inHand, folded: x.folded };
+        const seat = { name: x.name, bot: x.bot, style: o && o.style >= 0 ? o.style : x.style, stack: x.stack, roundBet: x.roundBet, totalBet: x.totalBet, inHand: x.inHand, folded: x.folded };
+        // Signed in (`named`), a seat held while its player walks the Ember Den says whose and until when.
+        if (named && o && keptOut(o)) { seat.heldUntil = releaseOf(o); if (o.login) seat.login = o.login; }
+        return seat;
       });
       return { v: 1, table: index, hand: s.hand, phase: s.phase, pot: s.pot, board: s.board, blinds: s.blinds, seats, people: seated, free, watching: connected, kept: setup.kept, at };
     },

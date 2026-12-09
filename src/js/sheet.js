@@ -134,6 +134,9 @@
   let firstVisit = null, live = null;
   // Tabs a scene offers while it needs them (`offer`): the Ember Den's seat (`poker`) while seated in 3D.
   const offered = new Set();
+  // Whether each offered tab was showing when last seen (`offers` in the saved layout): the next offer opens it, or
+  // leaves it on the rail, as the visitor left it, and only a tab never seen before follows the scene's `open`.
+  let offerShown = null;
   const create = ({ signal }) => {
     const root = document.getElementById("sheet"), parent = root.parentElement;
     const content = root.querySelector(".sheet-content"), nav = root.querySelector(".sheet-panels");
@@ -165,6 +168,11 @@
     }
     const saved = shared;
     folded = saved?.folded === true;
+    if (!offerShown) {
+      offerShown = {};
+      const kept = saved?.offers;
+      if (kept && typeof kept === "object") for (const name of NAMES) if (typeof kept[name] === "boolean") offerShown[name] = kept[name];
+    }
     // Online Oogas and The Commons (`chat`) are for signed-in visitors only; Ooga Chat (`cloud`, the last tab) only
     // where the room speaks its audience protocol (cloud-panel.js), so an older backend keeps the panels it had.
     const available = (name) => NAMES.includes(name) && (name === "cloud" ? !!BL.cloudPanel && BL.cloudPanel.available()
@@ -183,7 +191,8 @@
     const save = () => {
       window.clearTimeout(saveTimer); saveTimer = 0;
       if (disposed || playing) return;
-      shared = { open: main.open, tab: main.tab, folded, drawer: 2,
+      for (const name of offered) { const w = ownerOf(name); offerShown[name] = !!w && isOpen(w); }
+      shared = { open: main.open, tab: main.tab, folded, drawer: 2, offers: offerShown,
         height: savedHeight, rect: main.rect, dock: main.dock, windows: windows.filter((w) => w !== main).map((w) => ({ open: w.open, tab: w.tab, rect: w.rect, dock: w.dock })) };
       try { localStorage.setItem(KEY, JSON.stringify(shared)); } catch { /* Storage may be unavailable. */ }
     };
@@ -645,6 +654,7 @@
         if (offered.has(name) === !!on) return;
         finish();
         if (on) {
+          if (typeof offerShown[name] === "boolean") open = offerShown[name];
           offered.add(name);
           offerBefore = open ? { tab: main.tab, open: main.open, folded } : null;
           if (open) show(name); else { refresh(); save(); }

@@ -20,7 +20,7 @@ const stubOf = (env, name) => {
 export const createGameSummaries = (cacheOf = () => globalThis.caches && globalThis.caches.default, session = getSessionFromRequest) => async (request, env, url, ctx) => {
   if (request.method !== "GET") return json({ error: "method not allowed" }, 405, { allow: "GET" });
   const id = url.pathname.slice("/api/games/".length), kind = GAME_KINDS.get(id);
-  const named = id === "blackjack" && url.search === "?seating=1";
+  const named = (id === "blackjack" || id === "poker") && url.search === "?seating=1";
   if (!kind || !kind.lobby || !env.GAMES || url.search && !named) return json({ error: "not found" }, 404);
   // Public summaries keep seat labels. Named seats are only read inside a signed-in session.
   if (named) {

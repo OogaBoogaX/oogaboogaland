@@ -523,7 +523,8 @@
         m.agent = BL.agent.create({ groundAt: ground, walkable: gorillaWalkable, form: "ape", x: s.x, z: s.z, heading: s.yaw, scale: GORILLA_SCALE });
         m.root = m.agent.root; m.parts = m.agent.parts; m.bodyRadius = GORILLA.bodyRadius;
         dressStaff(m);
-        BL.pokerHoliday.santa(m.agent);
+        // (the floor's watchers, security and the pit boss, keep a bare head; the waiters wear December's hat)
+        if (m.type !== "security" && m.type !== "pitBoss") BL.pokerHoliday.santa(m.agent);
       } else {
         dressed(m, m.traits);
         const p = m.parts, r = m.rest;

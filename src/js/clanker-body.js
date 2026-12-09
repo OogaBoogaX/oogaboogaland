@@ -82,7 +82,7 @@
   // The moves, and the rig's act fields each is sampled with (u its amount, ph its phase in radians). A smash runs one
   // path through u: the fists rising overhead to a third of the way, struck down onto the ground to two thirds, and the
   // body recovering from the blow to 1.
-  const K_SMASH = 1, K_TAP = 2, K_BEAT = 3, K_DRAG = 4, K_SWIM = 5, K_GROOM = 6, K_REST = 7, K_EAT = 8, K_OFFICE = 9, K_LAB = 10, K_ROLL = 11, KINDS = 12, SUBS = 8;
+  const K_SMASH = 1, K_TAP = 2, K_BEAT = 3, K_DRAG = 4, K_SWIM = 5, K_GROOM = 6, K_REST = 7, K_EAT = 8, K_OFFICE = 9, K_LAB = 10, K_ROLL = 11, K_HUG = 12, KINDS = 13, SUBS = 8;
   const W_TYPE = 1, W_ABACUS = 2, W_LOOK = 3, W_TOUCH = 2, W_CARRY = 3;
   // a carried lab item's arm, its swing in degrees from straight down (negative ahead), over u
   const CARRY0 = -130, CARRY1 = 20;
@@ -91,6 +91,7 @@
     else if (kind === K_TAP) act.pound = 0.6 * u;
     else if (kind === K_BEAT) act.beat = u;
     else if (kind === K_DRAG) { act.drag = 1; act.throw = u; }
+    else if (kind === K_HUG) act.hug = u;
     else if (kind === K_SWIM) act.swim = u;
     else if (kind === K_GROOM) act.groom = u;
     else if (kind === K_REST) act.rest = u;
@@ -239,6 +240,7 @@
     const moveOf = (lounge) => { let kind = 0, sub = 0, u = 0, ph = 0, periodic = false;
       const lab = managed && state.lab && !state.labRunIn && !lounge && !state.air && state.rollBlend <= 0.001 && state.climbBlend <= 0.001 && state.pound <= 0 && !state.poundCharge ? state.labWork : "";
       if (managed && state.dragging) { kind = K_DRAG; u = state.throwProgress; }
+      else if (managed && state.hugging) { kind = K_HUG; u = 1; }
       else if (managed && state.rollBlend > 0.001) { kind = K_ROLL; u = state.rollBlend; }
       else if (lounge === "sit" && state.groomBlend > 0.05) { kind = K_GROOM; u = state.groomBlend; sub = state.groomSide < 0 ? 1 : 0; ph = state.groomTime * 10.5; periodic = true; }
       else if (lounge === "sit") { kind = K_REST; u = restMotion(); ph = restTime() * 0.9; periodic = true; }
@@ -262,11 +264,15 @@
     const restTime = () => state.groomTime + droot.position.x * 0.61 + droot.position.z * 0.37;
     const restMotion = () => { const c = ((restTime() % 9) + 9) % 9; return c > 2 ? Math.sin((c - 2) * Math.PI / 7) ** 2 * (1 - state.groomBlend) : 0; };
     // The head's own turn, as the driver turns it seated or at a desk, laid over the rig's (its look about the vertical,
-    // and seated its nod), into the pose's head
-    const turnHead = (kind) => { if (kind !== K_GROOM && kind !== K_REST && kind !== K_OFFICE) return; const k = rig.headAt, y = d.parts.head.rotation.y;
-      const x = kind === K_REST ? Math.sin(restTime() * 0.65) * 0.055 * restMotion() - Math.abs(state.sitLook || 0) * 0.065 : 0;
+    // and seated its nod), into the pose's head; and in any move the scene's own turn of the head from the body's heading
+    // (`motion.headYaw`, and `motion.headPitch` up: a guard watching the Ooga it chases)
+    const turnHead = (kind) => { const own = kind === K_GROOM || kind === K_REST || kind === K_OFFICE, aim = managed ? state.headYaw || 0 : 0, up = managed ? state.headPitch || 0 : 0;
+      if (!own && !aim && !up) return;
+      const k = rig.headAt, y = (own ? d.parts.head.rotation.y : 0) + aim;
+      const x = (kind === K_REST ? Math.sin(restTime() * 0.65) * 0.055 * restMotion() - Math.abs(state.sitLook || 0) * 0.065 : 0) - up;
       qh[0] = Math.sin(x / 2); qh[1] = 0; qh[2] = 0; qh[3] = Math.cos(x / 2); qp[0] = 0; qp[1] = Math.sin(y / 2); qp[2] = 0; qp[3] = Math.cos(y / 2);
-      qmul(qa, qh, qp); qc[0] = pose[k]; qc[1] = pose[k + 1]; qc[2] = pose[k + 2]; qc[3] = pose[k + 3]; qmul(qb, qa, qc);
+      // (the scene's aim tips the head about its own side axis, then turns it: up at a target off to one side)
+      if (aim || up) qmul(qa, qp, qh); else qmul(qa, qh, qp); qc[0] = pose[k]; qc[1] = pose[k + 1]; qc[2] = pose[k + 2]; qc[3] = pose[k + 3]; qmul(qb, qa, qc);
       pose[k] = qb[0]; pose[k + 1] = qb[1]; pose[k + 2] = qb[2]; pose[k + 3] = qb[3]; };
     let clock = typeof performance !== "undefined" ? performance.now() : 0;
     // The driver's parts as last synced (each one's rotation, position and scale), to tell whether anything moved them.
@@ -350,7 +356,9 @@
       if (r.weldGeos) swap(r.weldNode, BL.clankerModel.weld(r, pose[nodes.length * FIELDS + 1] | 0));
       if (r.sleeveLive) { const g = r.sleeveLive.g, V = g.verts; for (let i = 0; i < V.length; i++) V[i] = pose[sleeveAt + i]; g.revision = (g.revision || 0) + 1;
         // a look painted over the sleeve (the NPC ghost's twin) takes its live shape too
-        const shown = r.sleeveNode.geometry; if (shown !== g && shown.verts.length === V.length) { const W = shown.verts; for (let i = 0; i < V.length; i++) W[i] = V[i]; shown.revision = (shown.revision || 0) + 1; } }
+        const shown = r.sleeveNode.geometry; if (shown !== g && shown.verts.length === V.length) { const W = shown.verts; for (let i = 0; i < V.length; i++) W[i] = V[i]; shown.revision = (shown.revision || 0) + 1; }
+        // and the glyph form's rain on it laid on that shape
+        if (r.sleeveLive.rainPlace) r.sleeveLive.rainPlace(); }
       if (r.rain) r.rain((typeof performance !== "undefined" ? performance.now() : 0) / 1000);
       // The driver's whole-body turn at its hips, but for lying and sitting, which the new rig poses itself.
       if (lounge) { tilt.quaternion[0] = tilt.quaternion[1] = tilt.quaternion[2] = 0; tilt.quaternion[3] = 1; } else qset(tilt.quaternion, dq.hips);

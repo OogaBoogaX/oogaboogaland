@@ -277,6 +277,62 @@
   const box = (w, h, d, color, x = 0, y = 0, z = 0, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
   const jacket = (cloth, shirt, tie) => M.merge(box(0.92, 0.96, 0.66, cloth, 0, 0.49),
     box(0.31, 0.62, 0.08, shirt, 0, 0.64, 0.36), box(0.08, 0.46, 0.09, tie, 0, 0.56, 0.41), box(0.14, 0.1, 0.1, tie, 0, 0.82, 0.41));
+  // The floor's watchers' head piece (security, the pit boss, the High Rollers guards), on the old head's face as
+  // clanker-dress.js's FACE seats it: rimless faceted sunglasses, their lenses dark grey with a faint sheen, a thin bar
+  // and bridge, arms back to the ears; and a security earpiece, a bud in the right ear and its clear coiled wire down
+  // behind the ear to the collar.
+  let watcherHead = null;
+  const watcher = () => {
+    if (watcherHead) return watcherHead;
+    const LENS = "#16171a", FRAME = "#101114", CLEAR = "#c8d2d8", parts = [];
+    // rimless lenses after Agent Smith's: each a flat plate a little wider than tall with seven edges (`LENS_AT`, the
+    // right lens's outline, +x out): a top rising a little outward, a short cut to its outer point, a long slant in to a
+    // short flat bottom, a slant up at the nose, a short inner side and a small cut at its inner top; a thin metal bar
+    // across each lens a little below its top, a low bridge and thin arms from the outer ends back to the ears
+    const LENS_AT = [[-0.093, 0.075], [0.076, 0.081], [0.12, 0.026], [0.05, -0.075], [-0.052, -0.075], [-0.1, -0.018], [-0.1, 0.063]];
+    const plate = (pts, s, depth, color) => { const q = pts.map(([x, y]) => [x * s, y]); return M.prism(s > 0 ? q.reverse() : q, depth, color); };
+    for (const s of [-1, 1]) {
+      const lens = M.merge(plate(LENS_AT, s, 0.012, LENS), plate([[0.04, 0.07], [0.085, 0.07], [0.04, -0.06], [-0.005, -0.06]], s, 0.014, "#1f2227"),
+        box(0.23, 0.01, 0.016, FRAME, 0.015 * s, 0.033, 0.009));
+      parts.push(M.moved(M.turnedY(lens, 0.12 * s), 0.12 * s, 0.325, 0.415));
+      // (each arm lies close along the side of the head (half 0.25 to 0.265 wide here), from a short hinge at the lens's
+      // outer end halfway back to the ear)
+      parts.push(box(0.03, 0.012, 0.016, FRAME, 0.245 * s, 0.358, 0.4));
+      parts.push(M.tube({ rings: 2, segments: 4, radius: () => 0.0065, path: (t) => ({ x: s * (0.258 + 0.007 * t), y: 0.358, z: 0.4 - 0.215 * t }), colorFn: () => FRAME }));
+    }
+    parts.push(M.tube({ rings: 8, segments: 4, radius: () => 0.006, path: (t) => ({ x: -0.03 + 0.06 * t, y: 0.358 + 0.005 * Math.sin(Math.PI * t), z: 0.422 }), colorFn: () => FRAME }));
+    // the earpiece on the right ear (its middle at (-0.31, 0.423, -0.1) here, its outer face at x -0.309, its top at
+    // 0.515, its back at -0.164): the bud set a little into it, the wire out of the bud's front, up round the ear's front
+    // edge, then back over the whole top of the ear as close as it goes without crossing it, in one smooth curve, then down behind it
+    // as the coil, which ends where the jacket's fabric starts at the neck (0.014)
+    parts.push(M.moved(M.turnedY(M.prism(Array.from({ length: 16 }, (_, i) => [0.034 * Math.cos(i * Math.PI / 8), 0.034 * Math.sin(i * Math.PI / 8)]), 0.05, CLEAR), Math.PI / 2), -0.322, 0.423, -0.1));
+    // (built turned an eighth about y and turned back, because M.tube's ring frame folds where the path runs straight
+    // along z, as the wire does over the ear's top)
+    const wire = (rings, path) => {
+      const c = Math.cos(Math.PI / 4), sn = Math.sin(Math.PI / 4), q = { x: 0, y: 0, z: 0 };
+      const turned = (t) => { const p = path(t); q.x = p.x * c - p.z * sn; q.y = p.y; q.z = p.x * sn + p.z * c; return { x: q.x, y: q.y, z: q.z }; };
+      parts.push(M.turnedY(M.tube({ rings, segments: 8, radius: () => 0.009, path: turned, colorFn: () => CLEAR, emissive: 0.08 }), Math.PI / 4));
+    };
+    const bez = (a, b, c, d) => (t) => { const u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return { x: k[0] * a[0] + k[1] * b[0] + k[2] * c[0] + k[3] * d[0], y: k[0] * a[1] + k[1] * b[1] + k[2] * c[1] + k[3] * d[1], z: k[0] * a[2] + k[1] * b[2] + k[2] * c[2] + k[3] * d[2] }; };
+    // (the wire lies on the ear's face only beside the bud, then along the ear's top next to the head over it, and on the head's side (0.265 out, the ear 0.309) once
+    // it is clear of the ear, down on the head as soon as it has cleared the ear's edge by its own thickness, in front of
+    // the ear and over it alike; the coil runs down the head's side behind the ear, touching it)
+    const R = 0.024, ON_EAR = -0.318, ON_HEAD = -0.274, top = 0.47, foot = 0.03, turns = 8, Z = -0.192;
+    const smooth = (a, b, v) => { const k = Math.max(0, Math.min(1, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
+    // (out of the bud's front, up round the ear's front edge, back over its whole top and down its back to the coil)
+    const hookSegs = [bez([0, 0.423, -0.066], [0, 0.423, -0.04], [0, 0.44, -0.027], [0, 0.47, -0.027]),
+      bez([0, 0.47, -0.027], [0, 0.5, -0.027], [0, 0.53, -0.03], [0, 0.532, -0.06]),
+      bez([0, 0.532, -0.06], [0, 0.534, -0.09], [0, 0.534, -0.14], [0, 0.531, -0.172]),
+      bez([0, 0.531, -0.172], [0, 0.528, -0.2], [0, 0.49, -0.2], [0, top, Z])];
+    const hookYZ = (t) => { const k = Math.min(3, Math.floor(t * 4)); return hookSegs[k](t * 4 - k); };
+    // (one tube from the bud to the collar: the hook its first `HOOK` share, the coil the rest)
+    const HOOK = 0.3, ON_TOP = -0.28, hook = (t) => {
+      const p = hookYZ(t), side = Math.max(-0.164 - p.z, p.z + 0.036), over = ON_EAR + (ON_TOP - ON_EAR) * smooth(0.43, 0.47, p.y);
+      p.x = over + (ON_HEAD - over) * smooth(0, 0.012, side); return p; };
+    const coil = (t) => { const a = t * turns * Math.PI * 2, ax = ON_HEAD - R, az = Z - 0.06 * t; return { x: ax + Math.cos(a) * R, y: top + (foot - top) * t, z: az + Math.sin(a) * R }; };
+    wire(96 + turns * 16, (t) => (t < HOOK ? hook(t / HOOK) : coil((t - HOOK) / (1 - HOOK))));
+    return (watcherHead = M.merge(...parts));
+  };
   const staffDresses = new Map();
   // The waiter carries the tray on a right arm held forward at `TRAY_ARM`: the tray is built level at the hand as the
   // arm holds it, then turned back into the hanging arm's frame.
@@ -300,13 +356,13 @@
       };
     } else if (type === "pitBoss") {
       dress = {
-        head: M.merge(box(0.06, 0.07, 0.07, "#1b1b1d", -0.36, 0.39, 0.04), box(0.02, 0.34, 0.02, "#d9d6cf", -0.36, 0.2, -0.02)),
+        head: watcher(),
         torso: jacket("#202327", SHIRT, "#6e1f2a"), arm: null,
         sleeve: M.merge(box(0.4, 0.78, 0.43, "#202327", 0, -0.29, 0.025), box(0.41, 0.12, 0.44, SHIRT, 0, -0.73, 0.025))
       };
     } else if (type === "security") {
       dress = {
-        head: M.merge(box(0.66, 0.11, 0.05, "#08080a", 0, 0.39, 0.37), box(0.03, 0.04, 0.28, "#08080a", -0.32, 0.4, 0.22), box(0.03, 0.04, 0.28, "#08080a", 0.32, 0.4, 0.22)),
+        head: watcher(),
         torso: jacket("#0d0d10", SHIRT, BLACK), arm: null,
         sleeve: M.merge(box(0.4, 0.78, 0.43, "#0d0d10", 0, -0.29, 0.025), box(0.41, 0.12, 0.44, SHIRT, 0, -0.73, 0.025))
       };
@@ -373,5 +429,5 @@
     drunk: Object.freeze(["Was it red? It was red.", "Who moved the floor?", "I'm fine. The room isn't.", "Where did my hat go? Oh.", "One more hand. Or two.", "Hic. Excuse me, chair."])
   });
 
-  BL.pokerCrowdModels = { CAST, TYPES, LOUNGE, SMOKERS, CIGAR_TIP, HIP, castFor, staffFor, seatTraits, seatFigure, staffDress, TRAY_ARM, TRAY_HAND: HAND, LINES };
+  BL.pokerCrowdModels = { watcher, CAST, TYPES, LOUNGE, SMOKERS, CIGAR_TIP, HIP, castFor, staffFor, seatTraits, seatFigure, staffDress, TRAY_ARM, TRAY_HAND: HAND, LINES };
 })();

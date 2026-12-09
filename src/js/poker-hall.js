@@ -449,7 +449,9 @@
     if (cache.has(key)) return cache.get(key);
     const n = lite ? 16 : 32;
     const plinth = turn([[0, 0], [2.3, 0], [2.3, 0.14], [1.98, 0.24], [1.86, 0.49], [1.78, 0.56], [0, 0.56]], BLACK, n);
-    const bronze = BL.pokerMarble.staticMesh(BL.pokerBull.build(lite));
+    const cast = BL.pokerBull.build(lite);
+    BL.pokerBull.survey(cast);
+    const bronze = BL.pokerMarble.staticMesh(cast);
     const base = M.merge(plinth, turn([[1.88, 0.41], [1.91, 0.44], [1.9, 0.48], [1.86, 0.49]], BRASS, n));
     const block = packetMesh();
     block.frostZ = [FROST_START, 1/(FROST_START-FROZEN)];
@@ -595,7 +597,7 @@
     // Fixed lengths of amber inlay run from the hourglass, past the bull's west flank, to the vault.
     const ribbon=child(root,null), ribbonParts=[], amber=box(0,0,0,.27,.018,1,"#ffc364",1);
     amber.castShadow=false;ribbon.visible=false;
-    const pathX=t=>BL.pokerHourglass.X*(1-t)-9.65*t-2.15*Math.sin(Math.PI*t);
+    const pathX=t=>BL.pokerHourglass.X*(1-t)-3.65*t-2.15*Math.sin(Math.PI*t);
     for(let i=0;i<32;i++){
       const a=i/32,b=(i+1)/32, x=pathX(a),dx=pathX(b)-x, dz=(-31.05-BL.pokerHourglass.Z)/32;
       const n=child(ribbon,amber,x+dx/2,.038,BL.pokerHourglass.Z+(i+.5)*dz);
@@ -616,9 +618,10 @@
     bronze.scale.x = bronze.scale.z = 1.04;
     bronze.scale.y = 1.10;
     bronze.rotation.y = BULL_YAW;
+    Object.assign(BL.pokerBull.pose, { yaw: BULL_YAW, y: 0.56, sx: 1.04, sy: 1.10 });
     let bullTurn = 0;
     const quote=bullQuote(root);
-    const vaultDoor = child(root,g.safe,-9.65,0,-33.28);
+    const vaultDoor = child(root,g.safe,-3.65,0,-33.28);
     vaultDoor.rotation.y=Math.PI/2;vaultDoor.scale.x=.89;vaultDoor.scale.z=.69;
     const aquarium = BL.pokerAquarium.build(lite);
     const random = BL.math.mulberry32(210000);
@@ -686,7 +689,7 @@
       if(floorVisible)quote(chain,now);
       // The bronze turns on its plinth like a carousel; reduced motion holds it where it stands.
       if(!calm)bullTurn=(bullTurn+dt*BULL_SPIN)%(2*Math.PI);
-      bronze.rotation.y=BULL_YAW+bullTurn;
+      bronze.rotation.y=BL.pokerBull.pose.yaw=BULL_YAW+bullTurn;
       waves.count=0;
       waves.surface[3]=time*.75;
       waves.basin[1]=calm?0:.075;

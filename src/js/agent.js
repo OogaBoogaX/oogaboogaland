@@ -565,7 +565,7 @@
       pace: null, driven: false, walkStyle: "knuckle", inX: 0, inZ: 0, inRun: false,
       vy: 0, air: false, jumps: 0, revealFor: 0, pound: 0, chewing: 0, biped: false, lounge: "", hipHeight: HIP,
       poundCharge: 0, takeoff: 0, landing: 0, crouch: 0, roll: 0, rollBlend: 0, rollAngle: 0, rollTarget: 0, rollSide: 0,
-      smash: false, dragging: false, throwProgress: 0, hipOffsetZ: 0, sideAngle: 0, swim: 0, swimBlend: 0,
+      smash: false, dragging: false, hugging: false, headYaw: 0, headPitch: 0, throwProgress: 0, hipOffsetZ: 0, sideAngle: 0, swim: 0, swimBlend: 0,
       climb: 0, climbBlend: 0, climbPose: NaN, climbStride: 0, climbDirection: 0, climbSide: 0,
       climbMove: 0, climbLean: 0, climbApproach: 0, haul: NaN, haulTop: 0,
       groom: 0, groomBlend: 0, groomSide: 1, groomTime: 0, sitLook: 0, sitShift: 0,
@@ -1312,11 +1312,14 @@
       if (motion && Number.isFinite(motion.groomPhase)) state.groomTime = motion.groomPhase;
       state.smash = !!(motion && motion.smash && !state.roll);
       state.dragging = !!(motion && motion.dragging);
+      state.hugging = !state.dragging && !!(motion && motion.hugging);
+      state.headYaw = motion && Number.isFinite(motion.headYaw) ? motion.headYaw : 0;
+      state.headPitch = motion && Number.isFinite(motion.headPitch) ? motion.headPitch : 0;
       state.throwProgress = state.dragging ? clamp(motion.throwProgress || 0, 0, 1) : 0;
       if (state.dragging) { state.labWork = ""; state.pound = state.beat = 0; }
       state.lounge = !airborne && state.speed <= 0.1 && (lounge === "sit" || lounge === "back" || lounge === "left" || lounge === "right"
         || lounge === "lean-left" || lounge === "lean-right" || lounge === "lean-back") ? lounge : "";
-      if (state.dragging) state.lounge = "";
+      if (state.dragging || state.hugging) state.lounge = "";
       if (state.roll > 0 || airborne || state.climb > 0) state.lounge = "";
       if (state.lounge || state.roll > 0 || airborne && !state.smash || state.climb > 0) state.pound = state.beat = state.chewing = 0;
       if (state.speed > 0.1 || airborne) state.beat = 0;

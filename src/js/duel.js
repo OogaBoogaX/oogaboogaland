@@ -24,6 +24,26 @@
   // holds CHIP_HOLD seconds, then follows over CHIP_EASE, the same times as the HUD's chip in style.css (.duel-chip).
   const BAR_W = 84, BAR_H = 9, BAR_GAP = 7, BAR_EASE = 270, BAR_ROOM = BAR_H + BAR_GAP + 4, CHIP_HOLD = 0.35, CHIP_EASE = 0.7;
   const BAR_EDGE = "rgba(20, 14, 8, 0.9)", BAR_TRACK = "rgba(0, 0, 0, 0.6)", BAR_HIGH = "#4ade80", BAR_MID = "#f2c94c", BAR_LOW = "#ff9a3d", BAR_CHIP = "#e0261b";
+  // The crew's three stun birds in pixels at clock `t` (seconds), circling the ellipse (rx, ry) about (cx, cy), each
+  // `size` pixels a unit and larger and plainer as it comes round the near side. The casino's thrown Oogas wear them too.
+  const birds = (ctx, cx, cy, rx, ry, size, t) => {
+    for (let i = 0; i < 3; i++) {
+      const turn = t * 5.5 + i * Math.PI * 2 / 3, near = Math.cos(turn) * 0.5 + 0.5, u = Math.round(size * (0.6 + 0.4 * near));
+      const x = Math.round(cx + Math.sin(turn) * rx), y = Math.round(cy + Math.cos(turn) * ry + Math.sin(t * 7 + i * 2.1) * size * 0.5);
+      ctx.globalAlpha = 0.6 + 0.4 * near;
+      // A body between two raised wings, each edged dark.
+      ctx.fillStyle = BAR_EDGE;
+      ctx.fillRect(x - 5 * u - 2, y - 2 * u - 2, 3 * u + 4, u + 4);
+      ctx.fillRect(x + 2 * u - 2, y - 2 * u - 2, 3 * u + 4, u + 4);
+      ctx.fillRect(x - 2 * u - 2, y - u - 2, 4 * u + 4, 2 * u + 4);
+      ctx.fillStyle = "#f2b83b";
+      ctx.fillRect(x - 5 * u, y - 2 * u, 3 * u, u);
+      ctx.fillRect(x + 2 * u, y - 2 * u, 3 * u, u);
+      ctx.fillStyle = "#ffd84a";
+      ctx.fillRect(x - 2 * u, y - u, 4 * u, 2 * u);
+    }
+    ctx.globalAlpha = 1;
+  };
   // The arrow toward a blow's source: how many at once, how long each shows, and its ring's share of the view.
   const ARROW_MAX = 4, ARROW_LIFE = 1.4, ARROW_RING = 0.24;
   const level = (hp) => hp > R.HP / 2 ? "high" : hp > R.HP / 4 ? "mid" : "low";
@@ -527,26 +547,7 @@
       ctx.fillStyle = lv === "high" ? BAR_HIGH : lv === "mid" ? BAR_MID : BAR_LOW;
       ctx.fillRect(left, top, Math.round(BAR_W * k), BAR_H);
     };
-    // The crew's three stun birds in pixels, circling the ellipse (rx, ry) about (cx, cy), each `size` pixels a unit and
-    // larger and plainer as it comes round the near side.
-    const drawBirds = (ctx, cx, cy, rx, ry, size) => {
-      for (let i = 0; i < 3; i++) {
-        const turn = t * 5.5 + i * Math.PI * 2 / 3, near = Math.cos(turn) * 0.5 + 0.5, u = Math.round(size * (0.6 + 0.4 * near));
-        const x = Math.round(cx + Math.sin(turn) * rx), y = Math.round(cy + Math.cos(turn) * ry + Math.sin(t * 7 + i * 2.1) * size * 0.5);
-        ctx.globalAlpha = 0.6 + 0.4 * near;
-        // A body between two raised wings, each edged dark.
-        ctx.fillStyle = BAR_EDGE;
-        ctx.fillRect(x - 5 * u - 2, y - 2 * u - 2, 3 * u + 4, u + 4);
-        ctx.fillRect(x + 2 * u - 2, y - 2 * u - 2, 3 * u + 4, u + 4);
-        ctx.fillRect(x - 2 * u - 2, y - u - 2, 4 * u + 4, 2 * u + 4);
-        ctx.fillStyle = "#f2b83b";
-        ctx.fillRect(x - 5 * u, y - 2 * u, 3 * u, u);
-        ctx.fillRect(x + 2 * u, y - 2 * u, 3 * u, u);
-        ctx.fillStyle = "#ffd84a";
-        ctx.fillRect(x - 2 * u, y - u, 4 * u, 2 * u);
-      }
-      ctx.globalAlpha = 1;
-    };
+    const drawBirds = (ctx, cx, cy, rx, ry, size) => birds(ctx, cx, cy, rx, ry, size, t);
     // Which way the view's right lies across the ground for a forward (fx, fz): measured once through the projection
     // itself (two points ahead of the eye, one a step to the side), never worked out on paper.
     const sideOf = (ux, uz, measurable) => {
@@ -657,7 +658,7 @@
   };
 
   BL.duel = {
-    create,
+    create, birds,
     // For Online Oogas: whether a player can be challenged from here, and the challenge.
     offered: (id) => !!active && !!BL.net.state.duel && id !== BL.net.state.selfId,
     challenge: (id) => active ? active.challenge(id) : false,

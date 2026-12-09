@@ -754,7 +754,7 @@
       if(salon<0 && y>=-.06 && y<BL.pokerTreasury.bounds.ceiling){
         const v=BL.pokerTreasury;
         if(westPassage(ax,az,bx,bz,actor.bodyRadius,y+h) || barPassage(ax,az,bx,bz,actor.bodyRadius,y+h))return true;
-        if(v.inside(ax,az) || v.inside(bx,bz) || v.throat(ax,az) || v.throat(bx,bz))
+        if(v.inside(ax,az) || v.walled(bx,bz,actor.bodyRadius) || v.throat(ax,az) || v.throat(bx,bz))
           return v.clear(ax,az,bx,bz,actor.bodyRadius);
       }
       if(y>.18 && onTerrace(ax,az) && !onTerrace(bx,bz))return false;
@@ -792,7 +792,7 @@
     return BL.pokerModels.walkable(ax,az,bx,bz,y,h,actor);
   };
   const sectionalReach=1.9,seatedReach=1.55;
-  let loungeChair=null,bridgeTime=0,bridgeHeight=0;
+  let loungeChair=null,bridgeTime=0,bridgeHeight=0,bullSeen=0;
   // The stained glass room names what Action will do on the act button, never over the cursor: the same order as
   // `useNear` tries it. Null hands the button back to the pilot's own label.
   // The act button shows only with touch sticks, so a desktop visitor reads the same action as a line: "Space: sit",
@@ -1042,6 +1042,11 @@
       if(height!==-Infinity)return height;
     }
     if(promenade || salon<0 && (westThreshold(x,z) || barThreshold(x,z)))return BL.pokerGlazing.TERRACE.top;
+    // The bull's plinth and casting, and the tables no live player sits at, stand the visitor's Ooga on their tops.
+    if(salon<0 && avatar){
+      const top=BL.pokerModels.surfaceAt(x,z,Number.isFinite(from)?from:avatar.root.position.y-avatar.baseY);
+      if(top>0)return top;
+    }
     return salon>=0?currentSalon().y:0;
   };
   // Match the flying body's headroom to the arched doorway and the stone vault above the nave.
@@ -1110,7 +1115,7 @@
     if(i===1 && !game.coldStorageOpen()){hud.toast(doorHint(i));return;}
     if(i===2 || i===5){
       if(BL.net.state.room!=="live"){hud.toast("Sign in to ride the High Rollers lift.");return;}
-      BL.net.callLift(i===2?0:15.2);
+      BL.net.callLift(i===2?0:BL.rollerMotion.height);
       return;
     }
     arrive(i);
@@ -1146,43 +1151,111 @@
     keepCameraInside(); hud.setAreaLabel(r ? r.name : "Ember Den"); hud.toast(r ? r.name : "Ember Den");
   };
   const motionPose={},carPose={};
+  // A lying body rests on its back: the root comes down from its standing height as the body tips over.
   const applyMotion=(body,pose)=>{
-    const p=body.root.position;
-    p.x=pose.x;p.y=pose.y+body.baseY;p.z=pose.z;
+    const p=body.root.position,flat=Math.abs(Math.sin(pose.tilt));
+    p.x=pose.x;p.y=pose.y+body.baseY-flat*Math.max(0,body.baseY-.16);p.z=pose.z;
     body.root.rotation.x=pose.tilt;
+  };
+  // A catch on this page, out of the island's old pieces: the guard drags the Ooga by the ankle with the gorilla rig's
+  // own dragging arm, on its other three limbs, and swings it over its head to throw; it rides the gorillas' roof beam
+  // (the sleep beam's glyphs, the rig in its code form) up to an Ooga hovering over the deck and down again with it;
+  // the roof pane bursts into the terrace glass's shards; and the duel's stun birds circle the Ooga's head where it
+  // lands. The Ooga is posed as the island's gorillas held theirs (scene-hub.js `grabbedOogaPose`).
+  const dragHand=new Float64Array(3),dragFoot=new Float64Array(3),launchFrom={event:-1,x:0,y:0,z:0,tilt:0};
+  const dragMotion={dragging:false,hugging:false,throwProgress:0,walkGait:"gallop"},chaseMotion={headYaw:0,headPitch:0};
+  const SHARDS=60,SHARD_LIFE=2.9,shardMotion=new Float64Array(SHARDS*11),shardNodes=[];
+  // Each guard glyphs out into its code form as a chase starts (or a beam catch does), stays so through the drag and
+  // the throw, and glyphs back once it has let go or the chase ends: `on` says
+  // whether it wants the form, `t` the seconds since that changed, `form` what it wore before.
+  const guardCode=[{on:false,t:9,form:"",look:0,up:0},{on:false,t:9,form:"",look:0,up:0}];
+  let rollerBeam=null,shownImpact=-1,guardHeading=NaN;
+  const heldBody=id=>id===BL.net.state.selfId?avatar:remotes.body(id);
+  const turnToward=(from,to,k)=>from+Math.atan2(Math.sin(to-from),Math.cos(to-from))*k;
+  // The guard's dragging hand hangs at its side, so the Ooga trails out from that side and back, clear of its flank.
+  const dragOoga=(body,hand,guard,heading,hang)=>{
+    const r=body.root,parts=body.parts,q=r.position,fx=Math.sin(heading),fz=Math.cos(heading);
+    const side=Math.sign((hand[0]-guard.x)*fz-(hand[2]-guard.z)*fx) || 1;
+    r.quaternion=null;r.rotation.y=Math.atan2(fx-side*fz,fz+side*fx);r.rotation.z=0;
+    r.rotation.x=hang?-Math.PI*.97:-Math.acos(clamp((BL.rollerMotion.height+.12-hand[1])/((body.traits?.height||1.5)*.9),-.7,.3));
+    parts.legL.rotation.x=parts.legR.rotation.x=-.1;
+    parts.armR.quaternion=parts.armL.quaternion=null;
+    parts.armR.rotation.x=hang?-2.7:-1.1;parts.armL.rotation.x=hang?-2.9:-1.35;
+    parts.head.rotation.x=.2;
+    q.x=hand[0];q.y=hand[1];q.z=hand[2];
+    S.updateWorld(r,r.parent.world);
+    const foot=parts.legR,b=S.boundsOf(foot.geometry);
+    BL.math.mat4.transformPoint(dragFoot,foot.world,b.center[0],b.min[1],b.center[2]);
+    q.x+=hand[0]-dragFoot[0];q.y+=hand[1]-dragFoot[1];q.z+=hand[2]-dragFoot[2];
+  };
+  const endBeam=()=>{
+    guardCode.forEach((c,i)=>{const rig=salons?.guards[i];if(rig && c.form && rig.form==="code")rig.setForm(c.form);c.on=false;c.t=9;c.form="";});
+    if(rollerBeam)for(let i=0;i<3;i++)rollerBeam.hide(i);
+  };
+  // The pane's glass falls in the terrace glazing's shards (its own diced fragment), pooled, from the 2.6 m hole.
+  const shatterRoof=(paneY)=>{
+    for(let i=0;i<shardNodes.length;i++){
+      const n=shardNodes[i],m=i*11,dx=(Math.random()-.5)*2.4,dz=(Math.random()-.5)*2.4;
+      shardMotion[m]=4.1+dx;shardMotion[m+1]=paneY-.1*Math.random();shardMotion[m+2]=-27+dz;
+      shardMotion[m+3]=dx*1.3;shardMotion[m+4]=-1-3.5*Math.random();shardMotion[m+5]=dz*1.3+2.2;
+      shardMotion[m+6]=(Math.random()-.5)*14;shardMotion[m+7]=(Math.random()-.5)*14;shardMotion[m+8]=(Math.random()-.5)*14;
+      shardMotion[m+9]=3+4*Math.random();shardMotion[m+10]=0;
+      BL.math.quat.fromEuler(n.quaternion,Math.random()*6,Math.random()*6,0);n.visible=true;
+    }
+  };
+  const stepShards=dt=>{
+    for(let i=0;i<shardNodes.length;i++){
+      const n=shardNodes[i],m=i*11;
+      if(!n.visible)continue;
+      const t=shardMotion[m+10]+=dt;
+      if(t>=SHARD_LIFE){n.visible=false;continue;}
+      shardMotion[m+4]-=9.81*dt;
+      shardMotion[m]+=shardMotion[m+3]*dt;shardMotion[m+1]+=shardMotion[m+4]*dt;shardMotion[m+2]+=shardMotion[m+5]*dt;
+      if(shardMotion[m+1]<.014){
+        shardMotion[m+1]=.014;shardMotion[m+4]=shardMotion[m+4]<-.7?-shardMotion[m+4]*.21:0;
+        const f=Math.exp(-12*dt);shardMotion[m+3]*=f;shardMotion[m+5]*=f;shardMotion[m+6]*=f;shardMotion[m+7]*=f;shardMotion[m+8]*=f;
+      }
+      BL.math.quat.integrate(n.quaternion,n.quaternion,shardMotion[m+6],shardMotion[m+7],shardMotion[m+8],dt);
+      n.position.x=shardMotion[m];n.position.y=shardMotion[m+1];n.position.z=shardMotion[m+2];
+      n.scale.x=n.scale.y=n.scale.z=shardMotion[m+9]*Math.min(1,(SHARD_LIFE-t)/.32);
+    }
   };
   const receiveRollers=msg=>{
     if(msg?.error){hud.toast(msg.error);return;}
     if(msg && rollerState && msg.revision<=rollerState.revision)return;
     const previous=rollerState?.held;
     if(previous && previous.id!==msg?.held?.id){
-      const body=remotes.body(previous.id);
-      if(body)body.root.rotation.x=0;
+      const body=heldBody(previous.id);
+      if(body)body.root.rotation.x=body.root.rotation.z=0;
     }
     rollerState=msg;
     if(!msg)return;
     const id=BL.net.state.selfId,passenger=msg.trip?.riders.find(r=>r.id===id);
     if(passenger)liftRide={trip:msg.trip,passenger};
-    else if(msg.held?.id===id)liftRide={held:msg.held};
+    else if(msg.held?.id===id){if(!liftRide && avatar.jet)people.cutJet(avatar);liftRide={held:msg.held};}
     else if(liftRide)finishRide();
   };
   const finishRide=()=>{
     const ride=liftRide;
-    liftRide=null;avatar.root.rotation.x=0;
-    const upper=ride.trip?.to===15.2;
+    liftRide=null;avatar.root.rotation.x=avatar.root.rotation.z=0;
+    if(ride.held)people.recoverDragged(avatar);
+    const upper=ride.trip?.to===BL.rollerMotion.height;
     salon=upper?2:-1;atClub=upper;showSalon(salon);
-    const x=ride.held?4.5:-16+ride.passenger.dx,z=ride.held?-26:upper?-38.5:-27.5;
-    pilot.navigate({position:{x,y:upper?15.2:0,z},yaw:upper?0:Math.PI,pitch:.18,dist:3});
+    const x=ride.held?4.5:BL.pokerVault.LIFT.x+ride.passenger.dx,z=ride.held?-26:upper?-38.5:-27.5;
+    pilot.navigate({position:{x,y:upper?BL.rollerMotion.height:0,z},yaw:upper?0:Math.PI,pitch:.18,dist:3});
     hud.setAreaLabel(upper?"High Rollers":"Ember Den");
   };
   const stepLift=()=>{
     const now=BL.net.serverNow(),ride=liftRide,m=BL.rollerMotion;
     if(now>=(ride.held?.end ?? ride.trip.end)){finishRide();return;}
-    if(ride.held)m.caught(ride.held,now,motionPose);
-    else m.rider(ride.trip,ride.passenger,now,motionPose);
-    avatar.hop=avatar.hopV=0;applyMotion(avatar,motionPose);
+    avatar.hop=avatar.hopV=0;
+    // A catch poses the visitor's Ooga with everyone else's, after the crew (showRollers).
+    if(ride.held)return;
+    m.rider(ride.trip,ride.passenger,now,motionPose);
+    applyMotion(avatar,motionPose);
   };
   const showRollers=dt=>{
+    stepShards(dt);
     const s=rollerState;
     if(!s)return;
     const now=BL.net.serverNow(),m=BL.rollerMotion;
@@ -1195,36 +1268,102 @@
       }
     }else salons.liftPose(s.floor,1);
     for(const n of room.vault.impact)n.visible=!s.pane.broken;
+    const a=s.held,live=!!a && now<a.release,mp=motionPose,body=a?heldBody(a.id):null;
+    if(a)m.caught(a,now,mp);
+    if(!live)guardHeading=NaN;
+    const glyphs=!!rollerBeam && !rollerBeam.still;
     for(let i=0;i<s.guards.length;i++){
-      const g=s.guards[i],rig=salons.guards[i],p=rig.root.position;
-      if(!rig.root.visible)continue;
-      const held=s.held?.guard===i && now<s.held.release;
-      if(held){
-        m.caught(s.held,now,motionPose);
-        p.x=motionPose.x-.5;p.z=motionPose.z;rig.root.rotation.y=Math.PI/2;
+      const g=s.guards[i],rig=salons.guards[i],p=rig.root.position,code=guardCode[i];
+      // (the guard holding an Ooga is posed even when hidden from this floor: the Ooga it drags and throws follows its pose)
+      if(!rig.root.visible && !(live && a.guard===i))continue;
+      const catching=live && a.guard===i,want=glyphs && (!!g.target || catching);
+      if(want!==code.on){code.on=want;code.t=0;if(want && rig.form!=="code"){code.form=rig.form || "ape";rig.setForm("code");}}
+      code.t+=dt;
+      if(!code.on && code.form && code.t>=m.BEAM/1000){if(rig.form==="code")rig.setForm(code.form);code.form="";}
+      if(catching){
+        // (shown for its own world update, which skips a hidden node, so its hand is where the Ooga is dragged from;
+        // hidden again once it has gripped)
+        const hidden=!rig.root.visible;rig.root.visible=true;
+        guardHeading=Number.isFinite(guardHeading)?turnToward(guardHeading,mp.gh,Math.min(1,dt*9)):mp.gh;
+        rig.root.rotation.y=guardHeading;
+        dragMotion.dragging=mp.drag;dragMotion.hugging=mp.hug;dragMotion.throwProgress=mp.throw;
+        rig.poseManaged(dt,mp.gx,mp.gy,mp.gz,guardHeading,mp.speed,mp.air && !mp.hug,mp.hug,"",dragMotion);
+        S.updateWorld(rig.root,rig.root.parent.world);
+        if(mp.hug && body){
+          // In the air it stands upright behind the Ooga, arms round it, their middles level.
+          const head=rig.drawn("head").world[13]-p.y+.2;
+          p.y+=((body.bodyHeight||1.5)-head)/2;S.updateWorld(rig.root,rig.root.parent.world);
+        }
+        rig.grip("armL",dragHand);
+        if(hidden)rig.root.visible=false;
       }else{
-        const z=m.patrol(g,i,now);
-        if(p.x!==g.x || p.z!==z)rig.root.rotation.y=Math.atan2(g.x-p.x,z-p.z);
-        p.x=g.x;p.z=z;
+        // A chase gallops on all fours, eased toward the room's steps so it runs smoothly between them.
+        const z=m.patrol(g,i,now),k=g.target?Math.min(1,dt*12):1,x=p.x+(g.x-p.x)*k,zz=p.z+(z-p.z)*k;
+        if(Math.hypot(x-p.x,zz-p.z)>1e-4)rig.root.rotation.y=Math.atan2(x-p.x,zz-p.z);
+        const speed=g.target ? 7.6 : g.patrol ? .37 : 0;
+        // its head turned to the Ooga it chases, as far as a neck turns, and tipped back to look up at one overhead, easing
+        // back once it has none
+        const prey=g.target?heldBody(g.target):null,to=prey?prey.root.position:null;
+        const look=to?Math.max(-1.2,Math.min(1.2,Math.atan2(Math.sin(Math.atan2(to.x-x,to.z-zz)-rig.root.rotation.y),Math.cos(Math.atan2(to.x-x,to.z-zz)-rig.root.rotation.y)))):0;
+        const up=to?Math.max(0,Math.min(1.25,Math.atan2(to.y-(m.height+1),Math.hypot(to.x-x,to.z-zz)))):0;
+        code.look+=(look-code.look)*Math.min(1,dt*10);code.up+=(up-code.up)*Math.min(1,dt*10);chaseMotion.headYaw=code.look;chaseMotion.headPitch=code.up;
+        rig.poseManaged(dt,x,m.height,zz,rig.root.rotation.y,speed,false,!g.target,"",chaseMotion);
       }
-      let speed=g.target ? 3.8 : g.patrol ? .37 : 0;
-      if(held)speed=now-s.held.start>1150 && now<s.held.release-550 ? 4 : 0;
-      rig.poseManaged(dt,p.x,m.height,p.z,rig.root.rotation.y,speed,false,true);
-      if(held){
-        const lift=clamp((now-s.held.start)/350,0,1),throwing=clamp((now-s.held.release+550)/550,0,1);
-        rig.parts.armR.rotation.x=-.6-1.71*lift-.64*throwing;
-        rig.parts.armL.rotation.x=-.6-1.71*lift-.64*throwing;
+      if(!glyphs)continue;
+      if(catching && mp.beam>=0)rollerBeam.show(i,p.x,p.y,p.z,guardHeading,mp.beam,mp.beamIn,rig.root);
+      else if(code.t<m.BEAM/1000)rollerBeam.show(i,p.x,p.y,p.z,rig.root.rotation.y,code.t*1000/m.BEAM,!code.on,rig.root);
+      else rollerBeam.hide(i);
+    }
+    let beaming=false;
+    if(a && body){
+      const r=body.root;
+      if(live && mp.drag)dragOoga(body,dragHand,salons.guards[a.guard].root.position,guardHeading,false);
+      else if(live){
+        // Frozen where it hovered until the guard beams in on it, then held upright facing the guard's way.
+        r.quaternion=null;r.rotation.x=r.rotation.z=0;r.position.x=mp.x;r.position.y=mp.y+body.baseY;r.position.z=mp.z;
+        if(mp.hug){r.rotation.y=mp.gh;body.parts.armR.quaternion=body.parts.armL.quaternion=null;body.parts.armR.rotation.x=body.parts.armL.rotation.x=-.45;}
+      }else{
+        if(launchFrom.event!==a.event){
+          launchFrom.event=a.event;launchFrom.x=r.position.x;launchFrom.y=r.position.y-body.baseY;launchFrom.z=r.position.z;launchFrom.tilt=r.rotation.x;
+        }
+        // Out of the guard's hand into the arc over a fifth of the flight.
+        const u=clamp((now-a.release)/((a.impact-a.release)*.2),0,1),k=now<a.impact?u*u*(3-2*u):1;
+        mp.x+=(launchFrom.x-mp.x)*(1-k);mp.y+=(launchFrom.y-mp.y)*(1-k);mp.z+=(launchFrom.z-mp.z)*(1-k);
+        mp.tilt+=(launchFrom.tilt-mp.tilt)*(1-k);
+        r.quaternion=null;applyMotion(body,mp);
+        // Arms flung over its head in the air and lying stunned, lowered once the stun is over, before it gets up.
+        if(now>=a.release && now<a.end-m.UP){const k=1-mp.lower,P=body.parts;P.armR.quaternion=P.armL.quaternion=null;
+          // flailing while it falls: arms windmilling out of step, legs kicking
+          const f=now<a.land?1:0,w=now/1000;
+          P.armR.rotation.x=-2.7*k+f*1.1*Math.sin(w*13);P.armL.rotation.x=-2.9*k+f*1.1*Math.sin(w*13+2.1);
+          P.armR.rotation.z=f*.6*Math.sin(w*9+1);P.armL.rotation.z=-f*.6*Math.sin(w*9+2.4);
+          P.legL.rotation.x=.4*k+f*.8*Math.sin(w*11);P.legR.rotation.x=-.4*k+f*.8*Math.sin(w*11+Math.PI);
+          if(!f)P.armR.rotation.z=P.armL.rotation.z=0;}
+        r.rotation.z=0;
       }
+      if(glyphs && live && mp.carry){rollerBeam.show(2,r.position.x,r.position.y,r.position.z,r.rotation.y,mp.beam,mp.beamIn,r);beaming=true;}
     }
-    if(s.held){
-      const body=remotes.body(s.held.id);
-      if(body){m.caught(s.held,now,motionPose);applyMotion(body,motionPose);}
-    }
+    if(!beaming && rollerBeam)rollerBeam.hide(2);
+    if(a && now>=a.impact && shownImpact!==a.event){shownImpact=a.event;if(now-a.impact<700 && shardNodes.length)shatterRoof(a.paneY);}
+  };
+  // The stun birds over a thrown Ooga's head while it lies stunned, from its landing until it gets up.
+  const drawCaught=(c,project)=>{
+    const a=rollerState?.held,now=a?BL.net.serverNow():0;
+    if(!a || now<a.land || now>=a.end-BL.rollerMotion.UP-BL.rollerMotion.LOWER)return;
+    const body=heldBody(a.id);
+    if(!body || !body.root.visible || body===avatar && pilot.view==="first-person")return;
+    const h=body.parts.head.world,at=project(h[12],h[13]+.45,h[14]);
+    if(!at)return;
+    c.save();BL.duel.birds(c,at.x,at.y,40,10,5,now/1000);c.restore();
   };
   const upperView = () => liftRide || roofLevel() || roofApproach();
+  // Over the glass roof the view stays above it; from the High Rollers deck and its bridge, level with the cornice, a
+  // view drawn back into the hall stays under it.
   const clampUpper = p => {
-    if(!liftRide && p.x<=BL.pokerVault.WALL_X && Math.abs(p.z)<=BL.pokerVault.WALL_Z)
-      p.y=Math.max(p.y,BL.pokerVault.surfaceAt(p.x,renderer.kind==="canvas2d")+.26);
+    if(liftRide || p.x>BL.pokerVault.WALL_X || Math.abs(p.z)>BL.pokerVault.WALL_Z)return;
+    const roof=BL.pokerVault.surfaceAt(p.x,renderer.kind==="canvas2d"),a=avatar.root.position;
+    if(a.y-avatar.baseY<BL.rollerMotion.height+1 && (BL.pokerSalons.onDeck(a.x,a.z) || BL.pokerSalons.onBridge(a.x,a.z)))p.y=Math.min(p.y,roof-.35);
+    else p.y=Math.max(p.y,roof+.26);
   };
   // The walkway and the terrace are one outdoors to the camera: while the Ooga stands on either, only the floor holds the
   // camera and its target, so stepping from one to the other moves neither (a camera trailing over the walkway was pulled
@@ -2456,6 +2595,46 @@
       c.restore();
     }
   };
+  // The time left on each held seat, over its player's Ooga as it walks the Ember Den, for everyone signed in to see
+  // (the visitor's own over its head, unless they look out of its eyes; another's over its nameplate). The text is
+  // written again only as the second changes.
+  const HELD_AT = { x: 0, y: 0 }, heldText = [], heldLeft = [];
+  let heldRec = null;
+  const seekRec = rec => { if (rec.login === seek) { const b = remotes.body(rec.id); if (b && b.root.visible) heldRec = rec; } };
+  const drawHeld = (c, project) => {
+    if (salon >= 0 || !session.live || !session.live.serverDeals) return;
+    const now = session.live.now();
+    for (let k = 0; k < CHAIRS; k++) {
+      const s = snapshots[(k / 9) | 0], p = s && s.seats[k % 9];
+      if (!p || p.bot || !(p.heldUntil > 0)) continue;
+      let x, y;
+      if (p.id === HERO) {
+        if (seated || pilot.view === "first-person") continue;
+        const r = avatar.root.position, at = project(r.x, r.y - (avatar.baseY || 0) + (avatar.bodyHeight || 1.4) + 0.35, r.z);
+        if (!at) continue;
+        x = at.x; y = at.y;
+      } else {
+        if (!p.login) continue;
+        seek = p.login; heldRec = null; BL.net.remotes.forEach(seekRec);
+        if (!heldRec || !remotes.plateTop(heldRec.id, HELD_AT)) continue;
+        x = HELD_AT.x; y = HELD_AT.y - 16;
+      }
+      const left = Math.max(0, Math.ceil(p.heldUntil / 1000 - now));
+      if (left !== heldLeft[k]) { heldLeft[k] = left; heldText[k] = `Seat held ${(left / 60) | 0}:${String(left % 60).padStart(2, "0")}`; }
+      c.save();
+      c.font = STARTING_FONT; c.textAlign = "center"; c.textBaseline = "middle";
+      const w = c.measureText(heldText[k]).width + 16, cx = Math.round(x), cy = Math.round(y);
+      c.fillStyle = "rgba(20,40,32,0.86)"; c.fillRect(cx - w / 2, cy - 12, w, 24);
+      c.fillStyle = "#f4dda2"; c.fillText(heldText[k], cx, cy);
+      c.restore();
+    }
+  };
+  // A held seat's ghost: its figure redrawn in the replay ghosts' look (ghost-style.js), one twin a source mesh for the visit.
+  const ghostTwins = new Map();
+  const ghostly = node => {
+    if (node.geometry && !node.instanceData) { let g = ghostTwins.get(node.geometry); if (!g) ghostTwins.set(node.geometry, g = BL.ghostStyle(node.geometry)); node.geometry = g; }
+    for (const c of node.children) ghostly(c);
+  };
   const seatFigures = (i, snap = false) => {
     const s = snapshots[i], view = room.tables[i];
     for (let j = 0; j < BL.pokerModels.SEATS.length; j++) {
@@ -2471,20 +2650,23 @@
       const person = !!session.live && !!p && !p.bot && p.id !== HERO ? 1 : 0;
       if (person && !sat[k9] && !owner[k9]) arriving[k9] = performance.now() / 1000 + ARRIVE_S;
       sat[k9] = person;
-      const visibleActor = bot || figure || person && !owner[k9] && !arriving[k9] && !(p.login && onFloor(p.login));
+      // A seat held while its player walks the Ember Den (`heldUntil`) keeps their ghost in its chair, the visitor's own too,
+      // until they sit back down or it is let go.
+      const held = !!session.live && !!p && !p.bot && p.heldUntil > 0 && (p.id === HERO ? !seated : !owner[k9]);
+      const visibleActor = bot || figure || held || person && !owner[k9] && !arriving[k9] && !(p.login && onFloor(p.login));
       // A computer opponent sits as its seat's cast member, a live player as the hashed stand-in, never a real
       // contributor; when the seat changes hands, empties or is the visitor's, the old figure leaves the table.
-      const traits = visibleActor ? person && p.login ? traitsOf(p.login) : BL.pokerCrowdModels.seatFigure(i, j, bot || figure) : null;
+      const traits = !visibleActor ? null : held && p.id === HERO ? avatar.traits : (person || held) && p.login ? traitsOf(p.login) : BL.pokerCrowdModels.seatFigure(i, j, bot || figure);
       // A figure leaving is never written again and one arriving starts in the plain sitting pose, so the chair's tell restarts.
-      if (view.actors[j] && view.actors[j].traits !== traits) {
+      if (view.actors[j] && (view.actors[j].traits !== traits || view.actors[j].ghost !== held)) {
         const left = view.actors[j];
         if (left.npc && !calm && crowd) getUp(i, j); else { S.removeChild(view.root, left.root); view.actors[j] = null; resetChair(k9); }
       }
       if (visibleActor && !view.actors[j]) {
         resetChair(i * 9 + j);
         const actor = BL.models.caveman(traits);
-        actor.npc = bot;
-        if (person && p.login) { BL.crew.preparePresentation(actor); for (const part of ["snack", "jetpack", "jetFlame", "dog"]) if (actor.parts[part]) actor.parts[part].visible = false; }
+        actor.npc = bot; actor.ghost = held;
+        if ((person || held) && p.login) { BL.crew.preparePresentation(actor); for (const part of ["snack", "jetpack", "jetFlame", "dog"]) if (actor.parts[part]) actor.parts[part].visible = false; }
         // At the game's scale 1, as every Ooga, its hip over the seat as the visitor's sits, on its chair where it stands.
         BL.pokerModels.sitPose(actor);
         const hip = BL.pokerModels.chairHip(j, view.chairAt[j], BL.pokerModels.seatFwd(actor), HIP);
@@ -2495,6 +2677,7 @@
         // Held a little up in the hand, clear of the seat it would rest in.
         else if (actor.parts.club?.visible) actor.parts.club.position.y += 0.11;
         if (actor.parts.gun) actor.parts.gun.visible = false;
+        if (held) ghostly(actor.root);
         view.actors[j] = actor; S.addChild(view.root, actor.root);
       }
     }
@@ -3346,7 +3529,7 @@
   // (`cashTops`: the server's answers as they asked, so the next is theirs)
   let cashAsked = 0, cashTops = 0;
   // The Arizona Bitcoiners' western tree, standing with the December display: its greeting is read from beside it.
-  const nearWesternTree = () => !seated && seatTable < 0 && !!avatar && pilot.player === avatar && salon < 0 && !roofLevel() && !!room.westernTree &&
+  const nearWesternTree = () => !seated && (seatTable < 0 || holding()) && !!avatar && pilot.player === avatar && salon < 0 && !roofLevel() && !!room.westernTree &&
     BL.pokerWesternTree.near(avatar.root.position.x, avatar.root.position.z, avatar.root.position.y - avatar.baseY);
   const readGreeting = () => hud.openBoard(BL.pokerWesternTree.greetingBoard());
   const nearCashier = () => !seated && !!avatar && pilot.player === avatar && salon < 0 && !roofLevel() && room.cashier.near(avatar.root.position.x, avatar.root.position.z);
@@ -3562,6 +3745,9 @@
     };
     treasury=preparedTreasury;preparedTreasury=null;
     salons = BL.pokerSalons.build(ctx.renderer.kind === "canvas2d", treasury.storageDoor, game.state.emberDen,registerLounge,ctx.renderer.prepareGeometry); S.addChild(root, salons.root);
+    rollerBeam = BL.sleepBeam ? BL.sleepBeam.create({ root, capacity: 3 }) : null;
+    const shard = BL.pokerGlazing.parts(ctx.renderer.kind === "canvas2d").shard;
+    if (shard) for (let i = 0; i < SHARDS; i++) { const n = S.createNode({ geometry: shard, visible: false, sightHidden: true }); n.quaternion = BL.math.quat.create(); S.addChild(root, n); shardNodes.push(n); }
     // The bridge from the west walkway out to the chapel's island, and the fog bank over its far part: on the scene's
     // root, out of the hall's room, so they stand while the fog hides the hall.
     crossingBridge = BL.pokerCrossingModels.bridge(ctx.renderer.kind === "canvas2d"); S.addChild(root, crossingBridge.root);
@@ -3690,6 +3876,8 @@
       cave.parts.club.visible = cave.parts.gun.visible = false;
     }
     pilot.bind(shared); avatar = people.cavemen.get(name);
+    BL.pokerModels.setClimber(avatar, i => !humanAt || !humanAt[i]);
+    bullSeen = BL.pokerBull.pose.yaw;
     room.statues.mirror.reflectedActor = avatar.root;
     avatar.root.position.x = 0; avatar.root.position.y = avatar.baseY; avatar.root.position.z = 29;
     avatar.root.rotation.y = Math.PI; pilot.possess(avatar);
@@ -3990,6 +4178,13 @@
     }
     const riding=!!liftRide, tookOffOutside=roofApproach();
     const feet=avatar.root.position, fromTerrace=onTerrace(feet.x,feet.z), fromBridge=crossing===BL.pokerCrossing.ZONE.BRIDGE;
+    // The bull turns on its plinth like a carousel, and an Ooga standing on the casting turns with it.
+    const bullYaw=BL.pokerBull.pose.yaw,turn=bullYaw-bullSeen;
+    if(salon<0 && turn && avatar.hop===0 && feet.y-avatar.baseY>.6 && feet.x*feet.x+feet.z*feet.z<BL.pokerFountain.RADIUS**2){
+      const c=Math.cos(turn),s=Math.sin(turn),x=feet.x,z=feet.z;
+      feet.x=x*c+z*s; feet.z=-x*s+z*c; avatar.root.rotation.y+=turn;
+    }
+    bullSeen=bullYaw;
     supportBeforeStep=feet.y-avatar.baseY-avatar.hop;
     startedInAir=avatar.hop>0;
     people.update(dt, elapsed);
@@ -4246,12 +4441,12 @@
     basement.visible=inLowerCore;
     if(inLowerCore)suiteVisit.update(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z);
     treasury.root.visible=salon!==1 && (!inLowerCore || camera.position.z< -30);
-    treasury.furnishings.visible=!inLowerCore && camera.position.z< -12 && camera.position.y<14.6;
+    treasury.furnishings.visible=!inLowerCore && camera.position.z< -12 && camera.position.y<BL.pokerTreasury.bounds.ceiling;
     salons.showStaff(!hallHidden && !inLowerCore && salon!==1 &&
       (camera.position.z< -6 || !!rollerState?.trip));
     // The thick ice occludes deck furniture from the treasury. Moving bodies remain
     // separate, so a passing visitor can still be seen through the slab.
-    const elevated=camera.position.y>14.55 || upperView();
+    const elevated=camera.position.y>BL.pokerTreasury.bounds.ceiling-.05 || upperView();
     salons.roofShown(!hallHidden && salon!==1 && !inLowerCore && (elevated ||
       camera.position.z< -34 && !inTreasury()));
     for(const guard of salons.guards)guard.root.visible=salons.high.deck.visible || inTreasury() && !inLowerCore;
@@ -4528,7 +4723,7 @@
     c.fillStyle = "#f4dda2"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(startingText, Math.round(at.x), y + 17);
     c.restore();
   };
-  const extra = (c, project) => { remotes.drawNames(c, project); if (seatedUi) seatedUi.draw(c, project); drawStarting(c, project); drawNotes(c, project); if (bolt >= 0 && !calm) drawStreaks(c, project); };
+  const extra = (c, project) => { remotes.drawNames(c, project); if (seatedUi) seatedUi.draw(c, project); drawStarting(c, project); drawNotes(c, project); drawHeld(c, project); drawCaught(c, project); if (bolt >= 0 && !calm) drawStreaks(c, project); };
   const onKey = e => {
     if (blackjack?.active) return blackjack.key(e);
     if (blackjack?.nearby >= 0 && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && ["y","v"].includes(e.key.toLowerCase())) {
@@ -4545,6 +4740,7 @@
     }
     if(liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return true; if(salons?.heirlooms?.modal)return true; if(photo.active){if(e.key==="Escape")photo.close();return true;} if (telescope.active) { if (e.key === "Escape") telescope.close(); return true; } if (BL.controls.matches(e,"jetpack") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && toggleTerracePack()) {e.preventDefault();return true;} if (BL.controls.matches(e, "view") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && modeAction("mode-toggle")) { e.preventDefault(); return true; } if (BL.controls.matches(e, "escape")) { if (panel.closeEmoteMenu()) return true; if (carry.phase >= LIFT) { if (carry.npc) putDown(); return true; } if (carry.phase === WALK) { dropRequest(); return true; } if (panel.focused) panel.requestWalk(); else if (seatTable >= 0 && !pendingStand) action("stand"); else if (!pilot.escape()) { e.preventDefault(); askLeave(); } return true; } if (BL.controls.matches(e, "resetView") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) return pilot.resetCamera(); return false; };
   const leave = () => {
+    ghostTwins.clear(); heldText.length = heldLeft.length = 0; heldRec = null;
     blackjack.dispose(); blackjack = null;
     for (const t of room.blackjack) t.agent.dispose();
     visit++; pendingLive?.dispose(); pendingLive = null;
@@ -4570,13 +4766,14 @@
     Themes.light(renderOpts, renderer.kind);
     if(room.floor.gloss?.parent===hallSide)S.removeChild(hallSide,room.floor.gloss);
     hud.closeBoard(); room.hall.dispose(); room.statues.dispose(); room.floor.dispose(); cosmos.dispose();
-    BL.pokerModels.setLite(false);
+    BL.pokerModels.setLite(false); BL.pokerModels.setClimber(null);
     remotes.dispose(); remotes = null; footsteps.dispose(); footsteps = null;
     crowd.dispose(); crowd = null; crowdBodies.length = 0; renderer = null;
     for (const r of seatSmokes) r.dispose(); seatSmokes = null; seatSmoked.fill(null);
     // After the crowd, so no footfall reaches a closed context.
     audio.dispose(); audio = null; cheers = false;
     unlistenRollers();unlistenRollers=null;rollerState=null;
+    endBeam();if(rollerBeam){rollerBeam.dispose();rollerBeam=null;}shardNodes.length=0;guardHeading=NaN;shownImpact=launchFrom.event=-1;
     suiteVisit.dispose();suiteVisit=null;
     unlistenExhibits();unlistenExhibits=null;treasury=null;stationActive=-1;
     photo.dispose();photo=null;basement=terraceScope=updateWall=shownWins=null;
@@ -4608,7 +4805,7 @@
     for (const f of faces) { f.cave = f.tag = null; f.key = ""; }
     return { targets: count };
   };
-  const liveGeometry = set => { if (room) { for (const t of room.tables) t.agent.liveGeometry(set); for (const t of room.blackjack) t.agent.liveGeometry(set); room.games.liveGeometry(set); room.cashier.liveGeometry(set); } if (chips) chips.liveGeometry(set); if (avatar) set.add(avatar.headOpen).add(avatar.headClosed); if (remotes) remotes.liveGeometry(set); if (crowd) crowd.liveGeometry(set);
+  const liveGeometry = set => { if (rollerBeam) rollerBeam.liveGeometry(set); if (room) { for (const t of room.tables) t.agent.liveGeometry(set); for (const t of room.blackjack) t.agent.liveGeometry(set); room.games.liveGeometry(set); room.cashier.liveGeometry(set); } if (chips) chips.liveGeometry(set); if (avatar) set.add(avatar.headOpen).add(avatar.headClosed); if (remotes) remotes.liveGeometry(set); if (crowd) crowd.liveGeometry(set);
     // The night's ship, its puffs and the shooting stars hidden between their runs.
     if (cosmos) cosmos.liveGeometry(set); };
   const stats = () => { let allNodes = 0, visibleNodes = 0; const walk = n => { allNodes++; for (const c of n.children) walk(c); }; walk(root); S.traverseVisible(root, () => visibleNodes++); return { allNodes, visibleNodes, targets: input.targetCount, tweens: S.tweenCount(), ...fx.stats(), ...(remotes ? remotes.stats() : {}), ...(crowd ? crowd.stats() : {}) }; };

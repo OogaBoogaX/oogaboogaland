@@ -6,7 +6,7 @@
   const ROOMS = [
     { name: "Cypherpunk Lounge", x: BL.pokerCrossing.X, z: BL.pokerCrossing.CHAPEL_Z, y: 0, ...BL.pokerCrossing.CHAPEL },
     { name: "Cold Storage", x: 1, z: 0, y: -23, w: 13, d: 11, h: 5 },
-    { name: "High Rollers", x: -6, z: -53.25, y: 15.2, w: 40, d: 32.5, h: 6 }
+    { name: "High Rollers", x: 0, z: -53.25, y: BL.rollerMotion.height, w: 40, d: 32.5, h: 6 }
   ];
   // Where the secret way's tube comes up in Cold Storage, local to ROOMS[1]: near the front wall, clear of the plinth.
   const TUBE = Object.freeze({ x: -4.3, z: 3.2 });
@@ -18,7 +18,6 @@
   const onDeck = (x,z) => Math.abs(x-club.x)<=club.w/2 && Math.abs(z-club.z)<=club.d/2;
   const onBridge = (x,z) => Math.abs(x-shaft.x)<=2.25 && z>=-37 && z<=-34.25;
   const roofHeight = (x,z,lite) => {
-    if (Math.abs(x-shaft.x)<=shaft.half && Math.abs(z-shaft.z)<=shaft.half) return club.y+4.2;
     if (onDeck(x,z) || onBridge(x,z)) return club.y;
     return BL.pokerVault.surfaceAt(x,lite);
   };
@@ -27,10 +26,10 @@
   // From, to, local x/z of the control, and local x/z where the player arrives. -1 is the main floor.
   const DOORS = [
     [-1, 0, ROOMS[0].x, BL.pokerCrossing.FRONT_Z, 0, 3.5, "Chapel"],
-    [-1, 1, -6, -68.35, 0, 3.5, "Cold Storage"],
+    [-1, 1, 0, -68.35, 0, 3.5, "Cold Storage"],
     [-1, 2, shaft.x-1.9, -29.47, shaft.x-club.x, -38.7-club.z, "High Rollers"],
     [0, -1, 0, 5.1, -19.53, -34.0, "Back to the bar"],
-    [1, -1, 0, 5.1, -6, -66, "Back to the treasury"],
+    [1, -1, 0, 5.1, 0, -66, "Back to the treasury"],
     [2, -1, shaft.x-club.x-1.9, -34.65-club.z, shaft.x, -27.5, "Gaming floor"],
     [0, 0, .035, BL.pokerLoungeStone.tableZ(ROOMS[0])-.43, 0, 0, "Founders pass"]
   ];
@@ -296,7 +295,7 @@
       }
     });
     const {car,liftPose,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,mesh);
-    const roofScope=BL.pokerTerrace.mount({x:-6,y:club.y+1.62,z:-68});
+    const roofScope=BL.pokerTerrace.mount({x:0,y:club.y+1.62,z:-68});
     high.solids.push({x:0,z:-14.75,w:.62,d:.62});
     S.addChild(root,roofScope.root);
     // The chapel's own door is no control of the hall's, so it keeps an empty place among the targets as the way back

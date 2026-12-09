@@ -21,7 +21,9 @@
     snap.board = Array.isArray(s.board) ? s.board.slice(0, 5) : [];
     if (Array.isArray(s.blinds) && s.blinds.length === 2 && s.blinds.every(b => b > 0)) snap.blinds = s.blinds.map(Number);
     snap.seats = s.seats.map((x, k) => x ? { id: x.bot ? BL.pokerCarry.botId(i, k) : `seat-${k}`, name: String(x.name), bot: !!x.bot, style: Number.isInteger(x.style) ? x.style : 0, stack: Number(x.stack) || 0,
-      inHand: !!x.inHand, folded: !!x.folded, roundBet: Number(x.roundBet) || 0, totalBet: Number(x.totalBet) || 0, lastAction: "", cards: x.inHand ? [null, null] : [] } : null);
+      inHand: !!x.inHand, folded: !!x.folded, roundBet: Number(x.roundBet) || 0, totalBet: Number(x.totalBet) || 0, lastAction: "", cards: x.inHand ? [null, null] : [],
+      // (a seat held while its player walks the Ember Den, in the signed-in summary: whose, and when it is let go)
+      ...(!x.bot && Number(x.heldUntil) > 0 ? { state: "sittingOut", heldUntil: Number(x.heldUntil), login: typeof x.login === "string" ? x.login : "" } : null) } : null);
     return { ...snap, fairPhase: fairOf(snap.phase) };
   };
   // One table followed at a time over its game-net.js socket (the one the visitor watches or sits at; `watch` moves it),
@@ -70,7 +72,9 @@
       changed();
     };
     const readSummaries = async () => {
-      const r = await fetch("/api/games/poker").catch(() => null);
+      // (signed in, the named summary, which says whose seats are held; the public one if it is refused)
+      let r = await fetch("/api/games/poker?seating=1").catch(() => null);
+      if (!r || !r.ok) r = await fetch("/api/games/poker").catch(() => null);
       const body = r && r.ok ? await r.json().catch(() => null) : null;
       if (!body || !body.venues || !link) return;
       for (let i = 0; i < count; i++) if (i !== selected) {

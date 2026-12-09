@@ -40,8 +40,10 @@
   const rgbs = new Map(), rgb = hex => { if (!rgbs.has(hex)) rgbs.set(hex, hexToRgb(hex)); return rgbs.get(hex); };
   // A point on the arch at angle a from the ridge (positive toward +x), r from the centre: [x, y].
   const at = (a, r = RADIUS) => [r * Math.sin(a), CENTRE_Y + r * Math.cos(a)];
-  // The west lift crosses two bays. The landing pane fits between the ridge and first purlin on both tiers.
-  const LIFT = Object.freeze({ x:-16, z:-32, half:2.5 });
+  // The west lift crosses two bays, its frame under the glass: the rib and purlins over it stop either side of it. Its
+  // upper landing is the High Rollers deck, level with the cornice (FOOT), reached across a bridge through a doorway
+  // in the back lunette (`DOORWAY`, x either side of the lift's middle and its head over FOOT).
+  const LIFT = Object.freeze({ x:-10, z:-32, half:2.5 }), DOORWAY = Object.freeze({ half: 2.35, head: 3.2 });
   const facets = {};
   for (const tier of ["full", "lite"]) facets[tier] = JOINS[tier].map(a => at(a));
   const surfaceAt = (x, lite) => {
@@ -140,7 +142,22 @@
   // A lunette for the +z end wall, in the plane z END_Z and facing the hall (a node turned half about y stands it at the
   // -z end): its glass from the cornice to the end rib's arch, and gold mullions from the cornice up to each facet join
   // but the ridge, on rays from (0, FAN_Y), so the middle stays open between the ridge's two neighbours.
-  const lunette = lite => once(lite ? "lunette-lite" : "lunette", () => {
+  // The parts of a convex polygon ([x, y] points) on the side of the line a*x + b*y <= c.
+  const clipHalf = (pts, a, b, c) => {
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length], dp = a * p[0] + b * p[1] - c, dq = a * q[0] + b * q[1] - c;
+      if (dp <= 0) out.push(p);
+      if (dp * dq < 0) { const t = dp / (dp - dq); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
+    }
+    return out;
+  };
+  // A lunette for the +z end wall, or with `door` the back one's (a node turned half about y stands it at -z, so its
+  // doorway for the lift's bridge is cut at -LIFT.x here): its panes and mullions leave the doorway open, a gold frame
+  // round it.
+  const lunette = (lite, door = false) => once((lite ? "lunette-lite" : "lunette") + (door ? ":door" : ""), () => {
+    const dx0 = -LIFT.x - DOORWAY.half, dx1 = -LIFT.x + DOORWAY.half, dy = FOOT + DOORWAY.head;
+    const pieces = pts => !door ? [pts] : [clipHalf(pts, 1, 0, dx0), clipHalf(pts, -1, 0, -dx1), clipHalf(clipHalf(clipHalf(pts, -1, 0, -dx0), 1, 0, dx1), 0, -1, -dy)].filter(q => q.length > 2);
     const js = JOINS[lite ? "lite" : "full"], arc = both(js).map(a => at(a)), n = arc.length, mid = (n - 1) / 2;
     // Where the ray from the fan point to the join at index i meets the cornice's top.
     const foot = i => { const [x, y] = arc[i]; return [x * (FOOT - FAN_Y) / (y - FAN_Y), FOOT]; };
@@ -154,10 +171,23 @@
       if (i !== 0) pts.push(foot(i));
       for (let m = i; m <= j; m++) pts.push(arc[m]);
       if (j !== n - 1) pts.push(foot(j));
-      quad(glass, pts.map(([x, y]) => [x, y, z]), GLAZE.color, toward);
+      for (const piece of pieces(pts)) quad(glass, piece.map(([x, y]) => [x, y, z]), GLAZE.color, toward);
     }
     glaze(glass, GLAZE.wall);
-    for (const i of spokes) { const [fx, fy] = foot(i), [x, y] = arc[i]; frame.push(M.beam(fx, fy, z - 0.05, x, y, z - 0.05, 0.1, GOLD)); }
+    for (const i of spokes) {
+      const [fx, fy] = foot(i), [x, y] = arc[i];
+      // (a mullion through the doorway keeps only what lies outside it)
+      let lo = 0, hi = 1;
+      if (door) for (const [p, d, a, b] of [[fx, x - fx, dx0, dx1], [fy, y - fy, -Infinity, dy]]) {
+        if (Math.abs(d) < 1e-9) { if (p < a || p > b) { lo = 1; hi = 0; } continue; }
+        const t0 = (a - p) / d, t1 = (b - p) / d; lo = Math.max(lo, Math.min(t0, t1)); hi = Math.min(hi, Math.max(t0, t1));
+      }
+      const spans = door && lo < hi ? [[0, lo], [hi, 1]] : [[0, 1]];
+      for (const [a, b] of spans) if (b - a > 0.01) frame.push(M.beam(fx + (x - fx) * a, fy + (y - fy) * a, z - 0.05, fx + (x - fx) * b, fy + (y - fy) * b, z - 0.05, 0.1, GOLD));
+    }
+    if (door) frame.push(M.box({ w: 0.12, h: DOORWAY.head, d: 0.16, color: GOLD, offset: { x: dx0 - 0.06, y: FOOT + DOORWAY.head / 2, z: z - 0.02 } }),
+      M.box({ w: 0.12, h: DOORWAY.head, d: 0.16, color: GOLD, offset: { x: dx1 + 0.06, y: FOOT + DOORWAY.head / 2, z: z - 0.02 } }),
+      M.box({ w: dx1 - dx0 + 0.24, h: 0.14, d: 0.16, color: GOLD, offset: { x: -LIFT.x, y: dy + 0.07, z: z - 0.02 } }));
     return { glass, frame: M.merge(...frame) };
   });
   const waterfrontPane = () => once("waterfront-pane", () => {
@@ -185,7 +215,7 @@
       p.panes.forEach((geo, k) => { for (const side of [1, -1]) {
         const [x0,y0]=at(js[k]),[x1,y1]=at(js[k+1]);
         const start=z-length/2,end=z+length/2;
-        const opening=side<0?LIFT:{x:4.1,z:-27,half:1.28};
+        const opening={x:4.1,z:-27,half:1.28};
         const left=Math.max(x0,Math.abs(opening.x)-opening.half),right=Math.min(x1,Math.abs(opening.x)+opening.half);
         const near=Math.max(start,opening.z-opening.half),far=Math.min(end,opening.z+opening.half);
         // Scale the actual facet in its own plane, including the reflected west half.
@@ -197,7 +227,7 @@
           if(side<0)n.rotation.y=Math.PI;
           return n;
         };
-        if(right<=left || far<=near){strip(x0,x1,start,end);continue;}
+        if(side<0 || right<=left || far<=near){strip(x0,x1,start,end);continue;}
         strip(x0,x1,start,near);strip(x0,x1,far,end);
         strip(x0,left,near,far);strip(right,x1,near,far);
         if(side>0)impact.push(strip(left,right,near,far));
@@ -214,7 +244,7 @@
         }else run(start,end);
       }
     }
-    for (const s of [1, -1]) for (const geo of [p.lunette.glass, p.lunette.frame]) { const n = put(geo, 0, 0, 0); if (s < 0) n.rotation.y = Math.PI; }
+    for (const s of [1, -1]) { const l = s < 0 ? lunette(lite, true) : p.lunette; for (const geo of [l.glass, l.frame]) { const n = put(geo, 0, 0, 0); if (s < 0) n.rotation.y = Math.PI; } if (s < 0) glass.push(l.glass); }
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, glass, impact, dispose };
   };
@@ -227,5 +257,5 @@
   };
   /** The underside of the purlin over the lamp rows, at x on that row (|x| near LAMP_X). */
   const lampHang = x => CENTRE_Y + Math.sqrt((RADIUS - PURLIN.depth + 0.01) ** 2 - x * x) - 0.01;
-  BL.pokerVault = Object.freeze({ WALL_X, WALL_Z, LIFT, surfaceAt, SPRING, FOOT, RIDGE, RADIUS, CENTRE_Y, HALF_SPAN, LAMP_X, END_Z, RIBS, BAYS, JOINS, GLAZE, glaze, build, parts, hang, lampHang, feet });
+  BL.pokerVault = Object.freeze({ WALL_X, WALL_Z, LIFT, DOORWAY, surfaceAt, SPRING, FOOT, RIDGE, RADIUS, CENTRE_Y, HALF_SPAN, LAMP_X, END_Z, RIBS, BAYS, JOINS, GLAZE, glaze, build, parts, hang, lampHang, feet });
 })();

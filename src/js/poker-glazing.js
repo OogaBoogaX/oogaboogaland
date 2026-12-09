@@ -131,14 +131,14 @@
       [.58,6.79],[1.09,6.75],[1.71,6.71],[2.20,6.65],[2.70,6.55],
       [3.08,6.20],[3.48,5.83],[3.63,5.36],[3.82,4.87],[4.115,4.10]
     ].map(Object.freeze)) });
-  const entryHead=x=>Math.abs(x+6)<3?6:Math.abs(x-barDoor.x)<barDoor.cut?barDoor.top:0;
+  const entryHead=x=>Math.abs(x)<3?6:Math.abs(x-barDoor.x)<barDoor.cut?barDoor.top:0;
   const inBarDoor = x => entryHead(x)>0;
   // Clip the panes and transom at the jambs while keeping the upstairs bars on their grid.
   const endLights = bar => {
     const lights=[];
     for(const [a,b] of bays(endGrid)){
       const mid=(a+b)/2, cuts=[a];
-      if(bar)for(const jamb of [barDoor.x-barDoor.cut,barDoor.x+barDoor.cut,-9,-3])
+      if(bar)for(const jamb of [barDoor.x-barDoor.cut,barDoor.x+barDoor.cut,-3,3])
         if(jamb>a && jamb<b)cuts.push(jamb);
       cuts.push(b);
       for(const [left,right] of bays(cuts))lights.push({left,right,mid,open:bar && inBarDoor((left+right)/2)});
@@ -167,7 +167,7 @@
     };
     if(bar){
       const centre=-barDoor.x;
-      sill(-SILL.inner,3);sill(9,centre-barDoor.cut);sill(centre+barDoor.cut,SILL.inner+extension);
+      sill(-SILL.inner,-3);sill(3,centre-barDoor.cut);sill(centre+barDoor.cut,SILL.inner+extension);
       const start=36.2;
       parts.push(K.slab({w:2*barDoor.cut,h:.14,d:z1-start,seed:62,veins:3,on:"top",
         offset:{x:centre,y:TERRACE.top-.07,z:(start+z1)/2}}));
@@ -402,12 +402,12 @@
   const blocker = (kind, x, z, r, x0, x1, y0, y1, z0, z1) => ({ kind, x, z, r, x0, x1, y0, y1, z0, z1 });
   const cylinder = (x, z, r, y0, y1) => blocker("cylinder", x, z, r, x - r, x + r, y0, y1, z - r, z + r);
   const slab = (x0, x1, y0, y1, z0, z1) => blocker("box", (x0 + x1) / 2, (z0 + z1) / 2, 0, x0, x1, y0, y1, z0, z1);
-  const barGlass=Object.freeze({left:-V.HALF_SPAN,right:-2,z:-36.24});
+  const barGlass=Object.freeze({left:-V.HALF_SPAN,right:-3,z:-36.24});
   const BLOCKERS = Object.freeze([
     ...[-1, 1].flatMap(s => COLUMN_Z.filter(z => z !== 0).map(z => cylinder(columnX(s,z), z, COLUMN_BASE, 0, HEAD))),
     slab(-OUTER - 0.3, OUTER + 0.3, 0, ARCH_TOP + 0.26, PORTAL_Z - BM.FRAME.courseFront - 0.15, SILL.endInner),
-    slab(barDoor.x+barDoor.cut,-9,0,HEAD,barGlass.z-.02,barGlass.z+.02),
-    slab(-9,-3,6,HEAD,barGlass.z-.02,barGlass.z+.02),slab(-3,barGlass.right,0,HEAD,barGlass.z-.02,barGlass.z+.02),
+    slab(barDoor.x+barDoor.cut,-3,0,HEAD,barGlass.z-.02,barGlass.z+.02),
+    slab(-3,3,6,HEAD,barGlass.z-.02,barGlass.z+.02),
     slab(barGlass.left,barDoor.x+barDoor.cut,barDoor.top,HEAD,barGlass.z-.02,barGlass.z+.02),
     slab(-6.75, 6.75, 4.6, 8.2, -36.6, -36.1)].map(b => Object.freeze(b)));
   const blockers = () => BLOCKERS;
