@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 
 const { syncRepository, syncOnVisit, sweepRepositories, handleCharacterRepos } = await import("../src/character-repos.js");
+const { CAP, createReviewsHandler, storeNotice } = await import("../src/review-notices.js");
 const BAKED = readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url), "utf8");
 const CANONICAL = JSON.stringify(JSON.parse(BAKED)), DIGEST = createHash("sha256").update(CANONICAL).digest("hex");
 const SHA = (n) => String(n).repeat(40).slice(0, 40);
@@ -80,6 +81,114 @@ test("character repos: <login>/ooga-characters is found by itself and publishes 
   assert.equal(await fresh.text(), CANONICAL);
   const off = await handleCharacterRepos(new Request(url), { ...env, CHARACTER_REPOS: "0" }, url);
   assert.equal(off.status, 404);
+});
+
+test("character repos: only accepted changed revisions add a private bell receipt", async (t) => {
+  const { DB, env, gh, me } = setup(t), notices = [];
+  DB.raw.prepare("UPDATE players SET last_login_at = 1").run();
+  const notify = (_env, player, notice) => notices.push([player, notice]);
+  const sync = () => syncRepository(env, me, { force: true, notify });
+  const site = "https://site.test";
+  env.SITE_ORIGIN = site;
+  let viewer = me.id;
+  const handler = createReviewsHandler(async () => ({ player: { id: viewer } }));
+  const call = (path = "/api/reviews", method = "GET", body) => {
+    const url = new URL(path, site);
+    return handler(new Request(url, { method, headers: { origin: site, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }), env, url);
+  };
+  const list = async () => (await (await call()).json()).reviews;
+
+  await sync();
+  const first = notices[0][1];
+  assert.equal(notices[0][0], me.id);
+  assert.equal(first.state, "character");
+  assert.ok(first.id < 0);
+  assert.equal(first.title, "w-s-bitcoin");
+  assert.equal(first.url, `https://github.com/w-s-bitcoin/ooga-characters/commit/${SHA(1)}`);
+  assert.deepEqual(await list(), [first]);
+
+  // A different commit can carry unchanged content; a broken file keeps the last good version.
+  Object.assign(gh, { head: SHA(2) }); gh.files[SHA(2)] = CANONICAL;
+  await sync();
+  const bad = JSON.parse(CANONICAL); bad.geometries[0].verts = "!!!";
+  Object.assign(gh, { head: SHA(3) }); gh.files[SHA(3)] = JSON.stringify(bad);
+  assert.match((await sync()).error, /^w-s-bitcoin: character:/);
+  assert.equal(notices.length, 1);
+  assert.deepEqual(await list(), [first]);
+
+  // A valid change relays a second receipt, not a replacement for the first.
+  const changed = JSON.parse(CANONICAL); changed.character.lastCommit += 1;
+  Object.assign(gh, { head: SHA(4) }); gh.files[SHA(4)] = JSON.stringify(changed);
+  assert.equal((await sync()).error, null);
+  await sync();
+  assert.equal(notices.length, 2);
+  const second = notices[1][1];
+  assert.ok(second.id < first.id);
+  assert.deepEqual((await list()).map((n) => n.id), [second.id, first.id]);
+
+  viewer = 200;
+  assert.deepEqual(await list(), []);
+  assert.equal((await call("/api/reviews/seen", "POST", { ids: [first.id] })).status, 200);
+  assert.equal((await call(`/api/reviews/${second.id}`, "DELETE")).status, 204);
+  viewer = me.id;
+  assert.ok((await list()).every((n) => !n.seen), "another account cannot read, mark or dismiss either update");
+  assert.equal((await call("/api/reviews/seen", "POST", { ids: [first.id] })).status, 200);
+  assert.equal((await list()).find((n) => n.id === first.id).seen, true);
+  assert.equal((await call(`/api/reviews/${second.id}`, "DELETE")).status, 204);
+  assert.deepEqual((await list()).map((n) => n.id), [first.id]);
+
+  gh.manifest = '{"standard":1,"characters":[]}';
+  await sync();
+  assert.equal(notices.length, 2, "withdrawal does not ring");
+  assert.equal((await call("/api/reviews", "DELETE")).status, 204);
+  assert.deepEqual(await list(), []);
+});
+
+test("character repos: publications and reviews keep a shared 30, in the bell's exact order", async (t) => {
+  const now = 1796820000;
+  t.mock.method(Date, "now", () => now * 1000);
+  const { DB, env, me } = setup(t), pushed = [];
+  DB.raw.prepare("UPDATE players SET last_login_at = 1 WHERE id = ?").run(me.id);
+  const review = (id) => ({
+    id, player: me.id, repo: "oogaboogaland", number: id, title: "Review fixture",
+    reviewer: "reviewer", reviewerId: 200, state: "approved", verdict: "", url: "https://github.com/o/repo"
+  });
+  const character = DB.raw.prepare(`INSERT INTO character_update_notices (id, player_id, created_at, handle, commit_sha, digest, url)
+    VALUES (?, ?, ?, 'w-s-bitcoin', ?, ?, 'https://github.com/player/repo/commit/1')`);
+  for (let id = 100; id < 100 + CAP; id++) await storeNotice(DB, review(id));
+  // An actual publication inherits sequence ID 110, matching a review ID in the same second.
+  character.run(109, me.id, now, SHA(6), "temporary");
+  DB.raw.prepare("DELETE FROM character_update_notices WHERE id = 109").run();
+  await syncRepository(env, me, { force: true, notify: (_env, _id, n) => pushed.push(n.id) });
+  const stored = () => DB.raw.prepare(`SELECT id, seen FROM review_notices WHERE player_id = ?1
+    UNION ALL SELECT -id, seen FROM character_update_notices WHERE player_id = ?1`).all({ 1: me.id });
+  assert.deepEqual(pushed, [-110]);
+  assert.equal(stored().length, CAP);
+  assert.ok(!stored().some((n) => n.id === 100), "publication writer prunes the oldest review, not just a character row");
+
+  const site = env.SITE_ORIGIN = "https://site.test";
+  const handler = createReviewsHandler(async () => ({ player: me }));
+  const call = async (path, method = "GET", body) => {
+    const url = new URL(path, site);
+    return handler(new Request(url, { method, headers: { origin: site, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }), env, url);
+  };
+  const list = async () => (await (await call("/api/reviews")).json()).reviews;
+  const all = await list(), ordered = all.map((n) => n.id);
+  assert.equal(all.length, CAP);
+  assert.equal(ordered[ordered.indexOf(110) + 1], -110, "equal timestamp and absolute ID have a deterministic tie-break");
+  assert.deepEqual([...ordered].sort((a, b) => a - b), stored().map((n) => n.id).sort((a, b) => a - b));
+
+  await call("/api/reviews/seen", "POST", { ids: ordered });
+  await call("/api/reviews/129", "DELETE");
+  const afterDismiss = await list();
+  assert.equal(afterDismiss.length, CAP - 1);
+  assert.ok(afterDismiss.every((n) => n.seen), "a dismissal must not reveal previously hidden, unseen rows");
+
+  character.run(111, me.id, now - 1, SHA(7), "older");
+  await storeNotice(DB, review(500));
+  assert.equal(stored().length, CAP);
+  assert.ok(stored().some((n) => n.id === -110));
+  assert.ok(!stored().some((n) => n.id === -111), "review writer prunes the oldest character receipt");
 });
 
 test("character repos: a broken revision keeps the last good one and says why", async (t) => {

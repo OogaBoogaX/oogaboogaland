@@ -11,6 +11,7 @@
 // published. GET /api/characters/published lists what is published, GET /api/characters/published/<digest> serves one
 // (immutable), and the island room tells every live page of a change, which swaps that Ooga in place (character-live.js).
 
+import { characterNotice, pushNoticeToRoom, retainNoticeStatements } from "./review-notices.js";
 import "../../src/js/character-baked.js";
 import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 import { fromSite, getSessionFromRequest, json, readBody } from "./http.js";
@@ -109,11 +110,11 @@ const headOf = async (env, repoId, head) => {
 // A known one costs one conditional request for its head commit; who owns it and whether it is public is checked again
 // when that moves, and at least every VERIFY_EVERY_S. `force` reads everything (Check now). `tell` hears what changed
 // (the island room passes its own broadcast). Never throws for GitHub's sake: what went wrong is kept in `error`.
-export const syncRepository = async (env, player, { force = false, tell = tellRoom } = {}) => {
+export const syncRepository = async (env, player, { force = false, tell = tellRoom, notify = pushNoticeToRoom } = {}) => {
   const playerId = player.id, now = Math.floor(Date.now() / 1000);
   const link = await env.DB.prepare("SELECT repo_id, repo, head, verified_at, error FROM character_repos WHERE player_id = ?").bind(playerId).first() || {};
   let error = link.error ?? null, head = link.head ?? null, repo = link.repo ?? null, repoId = link.repo_id ?? null, verified = link.verified_at ?? 0;
-  const changes = [];
+  const changes = [], notices = [];
   const forget = async () => { changes.push(...await withdrawAll(env, playerId)); repoId = repo = head = null; verified = 0; };
   try {
     let sha = null, missing = false, settled = false;
@@ -149,10 +150,27 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
               if (old && old.player_id !== playerId) throw refusal(`${handle}: published by another account`);
               kept.add(handle.toLowerCase());
               if (old?.digest === digest) continue;
-              await env.DB.prepare(`INSERT INTO character_published (handle, player_id, digest, body, commit_sha, data, published_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(handle) DO UPDATE SET digest = excluded.digest, body = excluded.body, commit_sha = excluded.commit_sha, data = excluded.data, published_at = excluded.published_at`)
-                .bind(handle, playerId, digest, body, sha, await gzip(text), now).run();
-              changes.push({ handle, digest });
+              // Record a receipt in the same transaction as the actual publication, not for a webhook or an
+              // unchanged file. Recheck the row inside the write to handle a push and a sweep racing.
+              const url = `https://github.com/${repo.split("/").map(encodeURIComponent).join("/")}/commit/${sha}`;
+              const result = await env.DB.batch([
+                env.DB.prepare(`INSERT OR IGNORE INTO character_update_notices (player_id, created_at, handle, commit_sha, digest, url)
+                  SELECT ?1, ?2, ?3, ?4, ?5, ?6
+                  WHERE EXISTS (SELECT 1 FROM players WHERE id = ?1 AND last_login_at > 0 AND banned_at IS NULL)
+                    AND NOT EXISTS (SELECT 1 FROM character_published WHERE handle = ?3 AND (player_id <> ?1 OR digest = ?5))`)
+                  .bind(playerId, now, handle, sha, digest, url),
+                env.DB.prepare(`INSERT INTO character_published (handle, player_id, digest, body, commit_sha, data, published_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+                  ON CONFLICT(handle) DO UPDATE SET digest = excluded.digest, body = excluded.body, commit_sha = excluded.commit_sha, data = excluded.data, published_at = excluded.published_at
+                  WHERE character_published.player_id = excluded.player_id AND character_published.digest <> excluded.digest`)
+                  .bind(handle, playerId, digest, body, sha, await gzip(text), now),
+                ...retainNoticeStatements(env.DB, playerId, now),
+              ]);
+              if (result[1].meta.changes) changes.push({ handle, digest });
+              if (result[0].meta.changes) {
+                const row = await env.DB.prepare(`SELECT id, handle, url, created_at FROM character_update_notices
+                  WHERE player_id = ? AND handle = ? AND commit_sha = ? AND digest = ?`).bind(playerId, handle, sha, digest).first();
+                if (row) notices.push(characterNotice(row));
+              }
             } catch (e) {
               if (!e.refusal) throw e;
               problems.push(e.message);
@@ -180,6 +198,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
     checked_at = excluded.checked_at, error = excluded.error`).bind(playerId, repoId, repo, head, verified, now, error).run();
   if (changes.length) await caches.default.delete(LIST_KEY).catch(() => false);
   await tell(env, changes);
+  for (const notice of notices) await Promise.resolve().then(() => notify(env, playerId, notice)).catch(() => {});
   return { repo, head, error, checkedAt: now, changes };
 };
 
@@ -192,7 +211,7 @@ const claim = async (env, playerId, now, before) => !!(await env.DB.prepare(`INS
 // them within about a minute, with no timer of its own and nothing while the room is empty. A sweep reads at most
 // SWEEP_MAX accounts, the longest unread first, and starts none past SWEEP_BUDGET_MS, so a slow GitHub never holds
 // the room's alarm for long.
-export const sweepRepositories = async (env, ids, tell) => {
+export const sweepRepositories = async (env, ids, tell, notify) => {
   if (!characterReposEnabled(env) || !ids.length) return 0;
   const started = Date.now(), now = Math.floor(started / 1000), list = ids.slice(0, 64);
   const { results } = await env.DB.prepare(`SELECT r.player_id AS id, p.login FROM character_repos r JOIN players p ON p.id = r.player_id
@@ -201,7 +220,7 @@ export const sweepRepositories = async (env, ids, tell) => {
   let read = 0;
   for (const row of results) {
     if (Date.now() - started > SWEEP_BUDGET_MS) break;
-    if (await claim(env, row.id, now, now - SWEEP_EVERY_S)) { await syncRepository(env, { id: row.id, login: row.login }, { tell }); read++; }
+    if (await claim(env, row.id, now, now - SWEEP_EVERY_S)) { await syncRepository(env, { id: row.id, login: row.login }, { tell, notify }); read++; }
   }
   return read;
 };

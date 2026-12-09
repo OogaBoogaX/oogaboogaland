@@ -15,9 +15,8 @@ const { createWebhookHandler, createReviewsHandler, noticeFrom, mergedFrom, sign
 const database = () => {
   const sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys = ON");
-  for (const name of ["0001_init.sql", "0019_rescue_deletion.sql", "0024_review_notices.sql"])
+  for (const name of ["0001_init.sql", "0019_rescue_deletion.sql", "0024_review_notices.sql", "0025_review_notices_merged.sql", "0026_character_update_notices.sql"])
     sql.exec(readFileSync(new URL(`../migrations/${name}`, import.meta.url), "utf8"));
-  sql.exec(readFileSync(new URL("../migrations/0025_review_notices_merged.sql", import.meta.url), "utf8"));
   const statement = (query, args = []) => {
     const execute = (method) => {
       const values = [];

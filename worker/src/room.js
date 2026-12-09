@@ -884,7 +884,7 @@ export class Room extends DurableObject {
     if (p) this.evict(p, "revoked");
   }
 
-  // A review on a pull request this player opened (review-notices.js), already stored: their page hears it now if it is
+  // A private bell receipt, already stored: their page hears it now if it is
   // here, and reads the rest from /api/reviews. Binding-only, as refreshHighscores is; no page can send it.
   notifyReview(id, notice) {
     const p = this.players.get(id);
@@ -2910,7 +2910,7 @@ export class Room extends DurableObject {
     if (next !== null) { await this.ctx.storage.setAlarm(next); this.alarmRegisteredAt = next; }
     // Connected players' character repositories, a few conditional requests at most (character-repos.js), last of all:
     // evictions, the other sweeps and the next alarm never wait behind a GitHub slow to answer.
-    if (sweepDue && !this.copy && this.players.size) try { await sweepRepositories(this.env, [...this.players.keys()], (_env, changes) => this.charactersPublished(changes)); } catch { /* Read again at the next sweep. */ }
+    if (sweepDue && !this.copy && this.players.size) try { await sweepRepositories(this.env, [...this.players.keys()], (_env, changes) => this.charactersPublished(changes), (_env, id, notice) => this.notifyReview(id, notice)); } catch { /* Read again at the next sweep. */ }
     this.alarmFinished = Date.now();
     this.inspect.tick();
     this.world.tick();
