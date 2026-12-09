@@ -31800,6 +31800,16 @@ const hockeyPilot = { name: "hockey pilot", why: "rule: the real hockey physics 
   console.log("HOCKEY_MEASURE "+JSON.stringify({...result,samples:undefined,poseSamples:result.samples.length,maxHandError:Math.max(...result.samples.map(s=>s.error))}));
 } };
 const carnivalPlay = (kind, step) => ({ name: `${kind} playthrough`, why: "playthrough: the carnival game runs from its title card through its rounds to results, and saves its best and the tickets it paid", run: async (b) => {
+  // The watchers stand on the machine's floor: a model's root is at its hips, so one put at the floor's height sank
+  // to the waist. Each one's lowest point, at rest on the title card, is within a few centimetres of the floor.
+  const stood = await b.evaluate(`(() => { const B = window.__ooga, C = B.carnival, S = BL.scene, lows = [];
+    S.updateWorld(BL.scenes[B.scene].root);
+    const low = (n, out) => { if (!n.visible) return; if (n.geometry && n.geometry.verts) { const m = n.world, q = S.boundsOf(n.geometry);
+      for (const x of [q.min[0], q.max[0]]) for (const y of [q.min[1], q.max[1]]) for (const z of [q.min[2], q.max[2]]) out.y = Math.min(out.y, m[1] * x + m[5] * y + m[9] * z + m[13]); }
+      for (const c of n.children) low(c, out); };
+    for (const r of C.watcherRoots) { const out = { y: Infinity }; low(r, out); lows.push(+(out.y - C.floor).toFixed(3)); }
+    return { floor: C.floor, lows }; })()`);
+  record(`${kind} playthrough: regression: every watcher stands on the floor, not sunk to the waist in it (#1193) or floating`, (kind === "hockey" || stood.lows.length > 0) && stood.lows.every((d) => Math.abs(d) < 0.06), JSON.stringify(stood));
   const before = await b.evaluate("window.__ooga.game.state.arcade.tickets");
   await b.key("Enter");
   await b.evaluate("window.__ooga.advance(3.5, 1 / 60)");
