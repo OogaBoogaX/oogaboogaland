@@ -18238,7 +18238,21 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
   border-color: var(--accent);
 }
 
+.chess-clock.low {
+  border-color: var(--accent);
+  background: #3a2716;
+}
+
 .chess-clock.low b {
+  color: #ffd27a;
+}
+
+.chess-clock.critical {
+  border-color: var(--danger);
+  background: #3a201b;
+}
+
+.chess-clock.critical b {
   color: var(--danger);
 }
 

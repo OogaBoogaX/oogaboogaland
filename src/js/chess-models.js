@@ -21,7 +21,7 @@
   // How high a walker steps up on foot, and how far a balustrade stands in from the edge it guards.
   const CLIMB = 0.55, RAIL_IN = 0.15, RAIL_REACH = 0.18;
   // Where each side's station stands, and where its player stands behind it, facing the board.
-  const STATION_Z = BOARD_HALF + 3.2, STAND_Z = STATION_Z + 1.3;
+  const STATION_Z = BOARD_HALF + 3.2, STAND_Z = STATION_Z;
   const STATIONS = [{ side: "w", x: 0, z: STATION_Z, stand: STAND_Z, yaw: Math.PI }, { side: "b", x: 0, z: -STATION_Z, stand: -STAND_Z, yaw: 0 }];
   const BRAZIERS = [-1, 1].flatMap((end) => [-6, 6].map((x) => ({ x, y: FLOOR + 1.25, z: end * STATION_Z })));
   const PIER_Z = [-20, 0, 17, 31];
@@ -61,8 +61,10 @@
     return file >= 0 && file < 8 && rank >= 0 && rank < 8 ? rank * 8 + file : -1;
   };
   // The floor's height at a point: the balcony (the cave's floor), the pit's, or a tread of the stair.
+  const standAt = (x, z) => Math.abs(x) <= 1.5 && Math.abs(Math.abs(z) - STATION_Z) <= 1 ? STATIONS[z < 0 ? 1 : 0] : null;
   const groundAt = (x, z) => {
     const ax = Math.abs(x);
+    if (standAt(x, z)) return FLOOR + 0.48;
     if (ax < PIT.x && z > PIT.far && z < PIT.near) {
       if (z < STAIR.front || ax >= STAIR.landing + STAIR.side) return FLOOR;
       if (ax < STAIR.landing) return MID;
@@ -207,10 +209,8 @@
   const station = (side) => {
     const P = SIDES[side];
     return M.merge(
-      box(1.9, 0.18, 1.0, STONE[3], 0, 0.09), box(1.6, 0.9, 0.7, STONE[1], 0, 0.6),
-      box(1.8, 0.12, 0.9, STONE[5], 0, 1.11), flat(1.5, 0.03, 0.6, P.light, 0, 1.18, 0, 0.12),
-      box(0.18, 2.3, 0.18, STONE[3], -0.95, 1.15, 0.35), box(0.18, 2.3, 0.18, STONE[3], 0.95, 1.15, 0.35),
-      box(2.4, 0.62, 0.16, STONE[2], 0, 2.42, 0.35)
+      box(3, 0.44, 2, STONE[2], 0, 0.22),
+      flat(3, 0.04, 2, P.light, 0, 0.46)
     );
   };
 
@@ -554,8 +554,7 @@
         marks.push(g);
       }
     }
-    const sign = BL.poolModels.carve("PLAY CHESS", { cell: 0.11, color: "#ffd38a", emissive: 0.6 });
-    sign.geometry.castShadow = false;
+
     const title = BL.poolModels.carve("OOGA'S GAMBIT", { cell: 0.24, color: "#e6a04a", emissive: 0.3 });
     // A border lit round a square: a move's landing in gold, a capture's in red, the piece picked up in white.
     const ring = (color) => {
@@ -586,7 +585,7 @@
     return {
       shell: M.merge(...shell), bed: M.merge(...bed), roof, veins, paint: dressed.glow, plants: dressed.plants, tusks: dressed.tusks, marks: M.merge(...marks), light: square("#d8c7a2"), dark: square("#5e4a3a"),
       ring: { move: ring("#ffe066"), take: ring("#ff4a2a"), pick: ring("#fff8e8") }, crystals: crystals(),
-      bracket: [-1, 0, 1].map(bracket), brazier: brazier(), station: { w: station("w"), b: station("b") }, sign, title
+      bracket: [-1, 0, 1].map(bracket), brazier: brazier(), station: { w: station("w"), b: station("b") }, title
     };
   });
 
@@ -620,10 +619,7 @@
     for (const b of BRAZIERS) { S.addChild(root, node(g.brazier, b.x, FLOOR, b.z)); flame(b.x, FLOOR + 1.06, b.z, 2.2); }
     for (const s of STATIONS) {
       const group = S.createNode({ position: { x: s.x, y: FLOOR, z: s.z }, rotation: { x: 0, y: s.yaw, z: 0 } });
-      // The sign's letters face the player behind the station (local -z), the board beyond it.
-      const sign = node(g.sign.geometry, g.sign.width / 2 - 0.05, 2.7, 0.39);
-      sign.glow = 1; sign.rotation.y = Math.PI;
-      S.addChild(group, node(g.station[s.side]), sign);
+      S.addChild(group, node(g.station[s.side]));
       S.addChild(root, group);
     }
     S.addChild(root, node(g.title.geometry, -g.title.width / 2, 6.6, FRONT_Z + 0.65));
@@ -673,7 +669,6 @@
     }
     if (Math.abs(Math.abs(bx) - TUSK_AT) < TUSK_REACH + r && Math.abs(Math.abs(bz) - TUSK_AT) < TUSK_REACH + r
       && !(Math.abs(Math.abs(ax) - TUSK_AT) < TUSK_REACH + r && Math.abs(Math.abs(az) - TUSK_AT) < TUSK_REACH + r)) return false;
-    for (const s of STATIONS) if (Math.abs(bx - s.x) < 1.0 + r && Math.abs(bz - s.z) < 0.5 + r && !(Math.abs(ax - s.x) < 1.0 + r && Math.abs(az - s.z) < 0.5 + r)) return false;
     return true;
   };
   // Whether a body of radius `r` with its feet at `y` may stand at (x, z) at all: inside the cavern, on a floor within
@@ -688,7 +683,6 @@
     for (const pz of PIER_Z) if (Math.hypot(Math.abs(x) - HALF_X + 2, z - pz) < 1.35 + r) return false;
     for (const b of BRAZIERS) if ((x - b.x) ** 2 + (z - b.z) ** 2 < (r + 0.5) ** 2) return false;
     if (Math.abs(Math.abs(x) - TUSK_AT) < TUSK_REACH + r && Math.abs(Math.abs(z) - TUSK_AT) < TUSK_REACH + r) return false;
-    for (const s of STATIONS) if (Math.abs(x - s.x) < 1.0 + r && Math.abs(z - s.z) < 0.5 + r) return false;
     return true;
   };
 
@@ -763,6 +757,6 @@
 
   BL.chessModels = {
     SQUARE, BOARD_HALF, HALF_X, FRONT_Z, REAR_WALL_Z, CEILING, PORTAL_Z, EXIT_Z, FLOOR, PIT, STAIR, STATIONS, TORCHES, BRAZIERS, LAMPS, SIDES, GOLD, SILVER,
-    squareCenter, squareAt, groundAt, build, walkable, standable, recolour, smoothLoft, blob, crownGeometry, mitreGeometry, maneFor, pixelsFor
+    squareCenter, squareAt, standAt, groundAt, build, walkable, standable, recolour, smoothLoft, blob, crownGeometry, mitreGeometry, maneFor, pixelsFor
   };
 })();
