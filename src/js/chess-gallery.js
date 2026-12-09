@@ -150,7 +150,8 @@
     const cell = W / 8;
     for (let i = 0; i < 64; i++) {
       const x = (i & 7) * cell, y = (7 - (i >> 3)) * cell;
-      ctx.fillStyle = i === selected ? "#d9aa48" : legal && legal[i] ? "#91a66a" : ((i & 7) + (i >> 3)) % 2 ? "#b3a586" : "#544a42";
+      const light = ((i & 7) + (i >> 3)) % 2, move = legal && legal[i];
+      ctx.fillStyle = i === selected ? "#d9aa48" : move === 2 ? "#c77f69" : move ? (light ? "#a7b97e" : "#88aa60") : light ? "#b3a586" : "#544a42";
       ctx.fillRect(x, y, cell, cell);
     }
   };
@@ -191,6 +192,7 @@
   const create = (root, register, rear, release = null, sound = null, grabbable = null) => {
     const tables = [], mesh = M.merge(furniture(), clockCase()), seatMesh = chair(), ctx = canvas(W, W), ink = canvas(960, 552), ratings = new Map(), hit = { x: 0, z: 0 };
     const clockInk = canvas(CW, CH), buttonMesh = button(), F = BL.jumbotronFont;
+    const { MINUTE_MS, COUNTDOWN_MS } = BL.chessAudio;
     const start = BL.chessSim.create(0).state().board;
     const N = TABLES.length;
     let active = -1, page = 0, beaconAt = -1, time = 0, focusAt = -1;
@@ -217,6 +219,10 @@
     const deckAt = { x: 0, z: 0 };
     // A world point on table i in its board's own frame (the table's, turned half round with the board).
     const toDeck = (i, wx, wz, out) => { toLocal(TABLES[i], wx, wz, out); if (flip[i]) { out.x = -out.x; out.z = -out.z; } return out; };
+    // One emissive inset on the visitor's board. Moving or pulsing it never uploads the board texture.
+    const landing = S.createNode({ visible: false, geometry: M.box({ w: SQUARE * 0.82, d: SQUARE * 0.82,
+      h: 0.001, color: "#ffd978", emissive: 1 }) });
+    landing.geometry.castShadow = false;
     tableInk(ctx, -1, null);
     for (const [i, t] of TABLES.entries()) {
       const surface = BL.poolModels.panelFrom(ctx, W, W, 2 * HALF / W, 2 * HALF / W, null);
@@ -294,12 +300,88 @@
     S.addChild(wall, S.createNode({ geometry: M.merge(box(12.7, 7.45, 0.48, "#51423a", 0, 3.65, 0),
       box(12.25, 7.14, 0.15, "#c19560", 0, 3.65, 0.15)) }), face);
     S.addChild(root, wall);
+    const matchInk = canvas(768, 192);
+    const displayFace = (x, y, z, yaw, width, height) => {
+      const n = S.createNode({ position: { x, y, z }, rotation: { x: 0, y: yaw, z: 0 } });
+      S.addChild(root, n);
+      return { n, width, height, key: null };
+    };
+    const CM = BL.chessModels;
+    const plates = CM.STATIONS.map(s => displayFace(-1.45 * Math.cos(s.yaw), CM.FLOOR + 0.03,
+      s.z + Math.cos(s.yaw) * 1.01, s.yaw, 2.9, 0.38));
+    // Each eight-metre screen fits between the middle torch and the next one eleven metres along the wall.
+    const screens = [-1, 1].map(side => displayFace(side * (CM.PIT.x - 0.25), CM.FLOOR + 0.55,
+      side * (5.5 - 4), -side * Math.PI / 2, 8, 2.4));
+    const uploadDisplay = face => {
+      face.n.geometry = BL.poolModels.panelFrom(matchInk, 768, 192, face.width / 768, face.height / 192, null, face.n.geometry);
+    };
+    const clearDisplay = () => {
+      matchInk.fillStyle = "#111e20"; matchInk.fillRect(0, 0, 768, 192);
+      matchInk.textAlign = "center";
+    };
+    const paintDisplay = (face, top, bottom, turn = false) => {
+      const key = top + "\n" + bottom + "\n" + turn;
+      if (key === face.key) return;
+      face.key = key;
+      clearDisplay();
+      if (turn) { matchInk.fillStyle = "#ffd38a"; matchInk.fillRect(8, 8, 752, 84); }
+      matchInk.fillStyle = turn ? "#182124" : "#ffd38a"; matchInk.font = "bold 57px sans-serif";
+      matchInk.fillText(top, 384, 78, 740);
+      matchInk.fillStyle = "#e6efe5"; matchInk.font = "54px sans-serif"; matchInk.fillText(bottom, 384, 160, 740);
+      uploadDisplay(face);
+    };
+    const sides = ["w", "b"], names = ["", ""], captures = ["", ""];
+    let whiteSec = -1, blackSec = -1, lastTurn = "";
+    // Both walls share a surface. A ticking clock only uploads it when a displayed second changes.
+    const matchClocks = (state, changed = false) => {
+      const w = Math.ceil(state.clocks.w / 1000), b = Math.ceil(state.clocks.b / 1000), turn = state.result ? "" : state.turn;
+      if (!changed && whiteSec === w && blackSec === b && lastTurn === turn) return;
+      whiteSec = w; blackSec = b; lastTurn = turn;
+      clearDisplay();
+      matchInk.fillStyle = "#53615c"; matchInk.fillRect(383, 8, 2, 176);
+      for (let i = 0; i < 2; i++) {
+        const left = i * 384, x = left + 192, side = sides[i], on = side === turn;
+        if (on) { matchInk.fillStyle = "#ffd38a"; matchInk.fillRect(left + 8, 6, 368, 51); }
+        matchInk.fillStyle = on ? "#182124" : "#e6efe5"; matchInk.font = "bold 39px sans-serif";
+        matchInk.fillText(names[i], x, 46, 348);
+        const ms = state.clocks[side], low = ms <= MINUTE_MS, critical = ms <= COUNTDOWN_MS;
+        if (low) { matchInk.fillStyle = critical ? "#542921" : "#44341c"; matchInk.fillRect(left + 8, 63, 368, 69); }
+        matchInk.fillStyle = critical ? "#ff8b72" : low ? "#ffd27a" : "#fff1cf"; matchInk.font = "bold 52px monospace";
+        matchInk.fillText(fmt(ms), x, 118, 354);
+        matchInk.fillStyle = "#d3ded8"; matchInk.font = "40px sans-serif";
+        matchInk.fillText(captures[i], x, 174, 354);
+      }
+      screens[0].key = null;
+      uploadDisplay(screens[0]);
+      screens[1].n.geometry = screens[0].n.geometry;
+    };
+    const match = (play, rival, rivalRating, state) => {
+      const active = play && play.table < 0 && !play.letGo;
+      let changed = whiteSec < 0;
+      for (let i = 0; i < 2; i++) {
+        const side = sides[i], own = active && side === play.side, name = active ? (own ? play.player || "Challenger" : rival) : "";
+        paintDisplay(plates[i], name || (i ? "Black" : "White"), active ? String(own ? ratings.get(name) ?? 1200 : rivalRating) + " Elo" : "Open",
+          !!active && !state.result && state.turn === side);
+        const symbols = i ? " ♙♘♗♖♕" : " ♟♞♝♜♛";
+        let taken = "";
+        if (active) for (let t = 1; t <= 5; t++) taken += symbols[t].repeat(play.captured[side][t]);
+        if (!taken) taken = "—";
+        if (name !== names[i] || taken !== captures[i]) changed = true;
+        names[i] = name; captures[i] = taken;
+      }
+      if (active) matchClocks(state, changed);
+      else {
+        whiteSec = blackSec = -1;
+        paintDisplay(screens[0], "Main board", "Awaiting players");
+        screens[1].n.geometry = screens[0].n.geometry;
+      }
+    };
     const paintWall = () => {
       const rows = Array.from(ratings).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
       const pages = Math.max(1, Math.ceil(rows.length / PAGE));
       page %= pages;
       ink.fillStyle = "#242a29"; ink.fillRect(0, 0, 960, 552);
-      ink.textAlign = "left"; ink.fillStyle = "#eaba78"; ink.font = "bold 42px Georgia, serif"; ink.fillText("Challengers’ Hall", 48, 68);
+      ink.textAlign = "left"; ink.fillStyle = "#eaba78"; ink.font = "bold 42px Georgia, serif"; ink.fillText("Leaders", 48, 68);
       ink.font = "21px sans-serif"; ink.fillStyle = "#d7cbb4"; ink.fillText("Character Elo  ·  This browser", 50, 109);
       ink.fillStyle = "#a68558"; ink.fillRect(48, 130, 864, 3);
       if (!rows.length) { ink.font = "28px Georgia, serif"; ink.fillText("Finish a game to earn a place here.", 50, 224); }
@@ -445,8 +527,9 @@
       c.fillStyle = "#15110d"; c.fillRect(0, 0, CW, CH);
       for (let k = 0; k < 2; k++) {
         const ms = clockMs[i * 2 + k], on = run === k + 1, text = fmt(ms), x0 = k * half;
-        if (on) { c.fillStyle = "#3a2a12"; c.fillRect(x0 + 3, 3, half - 6, CH - 6); }
-        F.drawText(c, text, x0 + Math.round((half - F.measureText(text, 3)) / 2), 9, ms <= 0 ? "#ff5a3a" : on ? "#ffd27a" : "#8a7656", 3);
+        const low = ms <= MINUTE_MS, critical = ms <= COUNTDOWN_MS;
+        if (on || low) { c.fillStyle = critical ? "#542921" : "#3a2a12"; c.fillRect(x0 + 3, 3, half - 6, CH - 6); }
+        F.drawText(c, text, x0 + Math.round((half - F.measureText(text, 3)) / 2), 9, critical ? "#ff8b72" : low || on ? "#ffd27a" : "#8a7656", 3);
         paintedSec[i * 2 + k] = Math.ceil(Math.max(0, ms) / 1000);
       }
       c.fillStyle = "#4a3c2c"; c.fillRect(half - 1, 4, 2, CH - 8);
@@ -461,6 +544,19 @@
     const scratch = { side: "", glide: -1, press: -1 };
     const placeChair = j => { chairs[j].position.z = (j & 1 ? -1 : 1) * (DEPTH + chairAt[j]); };
     return {
+      destination(square, pulse) {
+        landing.visible = active >= 0 && square >= 0;
+        if (!landing.visible) return;
+        if (landing.parent !== decks[active]) {
+          if (landing.parent) S.removeChild(landing.parent, landing);
+          S.addChild(decks[active], landing);
+        }
+        landing.position.x = ((square & 7) - 3.5) * SQUARE;
+        landing.position.z = (3.5 - (square >> 3)) * SQUARE;
+        landing.position.y = TOP + 0.002;
+        landing.glow = 0.1 + 0.9 * pulse;
+        landing.highlight = pulse;
+      },
       page() { page++; paintWall(); },
       // The visitor's own game, on the table it is played at.
       display(table, board, selected, legal) {
@@ -584,6 +680,7 @@
       behind(i, k, lx, out) { return toWorld(TABLES[i], lx, (k ? -1 : 1) * (DEPTH + CHAIR_OUT + 0.9), out); },
       // Table i's board turned so white plays from chair 1 (`on`), or back; and whether it is.
       orient(i, on) { flip[i] = on ? 1 : 0; decks[i].rotation.y = on ? Math.PI : 0; },
+      match, matchClocks,
       flipped: i => flip[i],
       reset() { for (let i = 0; i < N; i++) finish(i); },
       // A finished game's `score` (1, 0.5 or 0) for `name` against an opponent rated `against`.

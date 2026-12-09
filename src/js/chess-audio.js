@@ -1,9 +1,9 @@
 // Ooga's Gambit's sound, on the Factory's pattern: one AudioContext opened only after a gesture the browser has
 // activated, pooled tone and noise voices gated by gain and panned, the page-wide mute, closed in `dispose`. Every
-// sound is a figure's, placed where it happens: `listen` says where the visitor hears from and which way the view
+// sound in the room is placed where it happens: `listen` says where the visitor hears from and which way the view
 // faces, and `cue(name, kind, x, z)` plays it there, quieter with distance (half at REF) and panned to its side.
 // `kind` is the figure's (0 a monkey, 1 a lion, 2 a gorilla, 3 a caveman): its footfalls (`step`), the cry it
-// raises as it strikes (`attack`) and the blow that bursts its victim (`hit`); a lion's bound (`leap`, `land`) and a
+// raises as it strikes (`attack`), its victim’s answer (`hurt`), the blow (`hit`) and its effort in hand (`drag`); a lion's bound (`leap`, `land`) and a
 // pawn's promotion (`promote`) are their own, as are a practice table's piece set down on its board (`place`) and a
 // hand slapping its chess clock (`clock`), which take no kind. Nothing is allocated per cue; `heard` counts every cue asked for.
 (() => {
@@ -11,6 +11,7 @@
   const BL = window.BL = window.BL || {};
   const { clamp } = BL.math;
   const TONES = 12, NOISES = 12, NOISE_SECONDS = 2, MASTER = 0.6, REF = 9, PAN = 0.75;
+  const MINUTE_MS = 60000, COUNTDOWN_MS = 20000;
 
   // Vocal folds and vocal tract: pitch in Hz, two mouth resonances, how uneven successive
   // pulses are, and how much air escapes. The cat's alternating pulses give its roar a rasp.
@@ -209,6 +210,11 @@
       hiss(0, "highpass", 3400, 2600, 1, 0.03, 0.16, 0.002);
       tone(0, "square", 220, 150, 0.045, 0.08, 1500, 0.002); tone(0.035, "sine", 940, 900, 0.035, 0.05);
     };
+    const minute = () => {
+      tone(0, "sine", 523.25, 523.25, 0.18, 0.18);
+      tone(0.16, "sine", 783.99, 783.99, 0.24, 0.18);
+    };
+    const clockBeep = (at, level) => tone(at, "sine", 880, 880, 0.13, level);
     const promote = () => {
       hiss(0, "lowpass", 1300, 380, 0.7, 0.5, 0.3, 0.05);
       const notes = [523.25, 659.25, 783.99, 1046.5];
@@ -225,7 +231,8 @@
       heard++;
       if (muted || !open()) return;
       if (ctx.state === "suspended") ctx.resume().catch(() => {});
-      place(x, z);
+      if (x === undefined) { AT.level = 1; AT.pan = 0; }
+      else place(x, z);
       if (name === "step") STEP[kind]();
       else if (name === "attack") {
         vocal(kind, name, register, strength);
@@ -239,6 +246,9 @@
       else if (name === "promote") promote();
       else if (name === "place") setDown();
       else if (name === "clock") press();
+      else if (name === "clock-minute") minute();
+      else if (name === "clock-second") clockBeep(0, 0.065);
+      else if (name === "clock-flag") { for (let i = 0; i < 4; i++) clockBeep(i * 0.23, 0.27); }
       else throw new Error(`chess audio: no cue ${name}`);
     };
     const offSound = BL.sound.subscribe((on) => {
@@ -255,5 +265,5 @@
     return { listen, cue, dispose, get heard() { return heard; }, get open() { return !!ctx; } };
   };
 
-  BL.chessAudio = { create };
+  BL.chessAudio = { create, MINUTE_MS, COUNTDOWN_MS };
 })();

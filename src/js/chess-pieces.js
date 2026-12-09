@@ -274,7 +274,15 @@
     }
     g = {
       crown: M.characterGeometry(M.voxelGeometry(v, { unit: U / 2, palette: [P.light, P.dark], origin: { x: 0, y: 0, z: 0 } })),
-      tabard: M.characterGeometry(M.merge(M.box({ w: 0.95, h: 0.14, d: 0.7, color: P.dark, offset: { y: 0.14 } }), M.box({ w: 0.5, h: 0.62, d: 0.05, color: P.light, offset: { y: 0.46, z: 0.36 } })))
+      tabard: M.characterGeometry(M.merge(
+        block(0, 0.49, 0.34, 0.5, 0.92, 0.035, P.light),
+        block(0, 0.49, -0.34, 0.5, 0.92, 0.035, P.light),
+        ...[-0.18, 0.18].flatMap(x => [
+          block(x, 1.04, 0.34, 0.14, 0.18, 0.035, P.light),
+          block(x, 1.04, -0.34, 0.14, 0.18, 0.035, P.light),
+          block(x, 1.14, 0, 0.14, 0.02, 0.715, P.light)
+        ]))),
+      belt: M.characterGeometry(block(0, 0.14, 0, 0.92, 0.10, 0.74, P.dark))
     };
     rookGear.set(side, g);
     return g;
@@ -395,13 +403,25 @@
   // `lift`, `hold` and `lower` carry it, HOLD_UP over the board.
   // Let go, it eases down from there over HOLD_EASE s (`drop`), wherever it walks.
   const HOLD_UP = 0.8, HOLD_EASE = 0.3;
-  const create = ({ root, fx, groundAt, input = null, sound = null, grabbable = null }) => {
+  const create = ({ root, fx, groundAt, input = null, sound = null, grabbable = null, onOrder = null, onCapture = null }) => {
     const say = (name, f, strength = 0) => { if (sound) sound(name, VOICE[f.kind], f.x, f.z, f.type === QUEEN ? 1.55 : 1, strength); };
     const group = S.createNode();
     S.addChild(root, group);
     const figures = [], at = new Int16Array(64).fill(-1);
     // The figure the visitor carries by hand, or null.
-    let held = null, gruntWait = 0;
+    let held = null, heldFloor = 0, heldTime = 0, stillTime = 0, trailX = 0, trailZ = 0, swingX = 0, swingZ = 0, glance = 0;
+    // Only one hand can carry a figure. Keep the normal pose of its four limb roots and head
+    // so a release, a new position or the next animation frame starts with the rig's own pose.
+    const joints = new Array(5), beforeHold = new Float64Array(15);
+    let posedHand = false, nextGrunt = 0;
+    const restoreJoints = () => {
+      if (!posedHand) return;
+      for (let i = 0; i < joints.length; i++) {
+        const r = joints[i].rotation;
+        r.x = beforeHold[i * 3]; r.y = beforeHold[i * 3 + 1]; r.z = beforeHold[i * 3 + 2];
+      }
+      posedHand = false;
+    };
     // The queue: each slot a copied record, the figures it moves resolved when it was enqueued.
     const slots = Array.from({ length: QUEUE }, () => ({ mover: -1, from: 0, to: 0, victim: -1, victimSq: -1, rook: -1, rookFrom: -1, rookTo: -1, promo: -1 }));
     let head = 0, count = 0, stage = 0, stageT = 0, stageDur = 0, struck = false, overhead = false, strikeOffset = 0;
@@ -425,7 +445,9 @@
         agent.poseManaged(1, 0, 0, 0, 0, 0, false, false);
         const gear = rookParts(side);
         S.addChild(agent.parts.head, S.createNode({ geometry: gear.crown }));
-        S.addChild(agent.parts.torso, S.createNode({ geometry: gear.tabard }));
+        agent.wear.vest(gear.tabard, { gap: 0.022, drape: false, surfaceNormals: true });
+        if (agent.wear.fitted) agent.wear.belt({ color: CM.SIDES[side].dark, off: 0.06, h: 0.085, buckle: false });
+        else S.addChild(agent.parts.torso, S.createNode({ geometry: gear.belt }));
         S.addChild(outer, agent.root);
         f.kind = "agent"; f.agent = agent; f.body = agent.root; f.parts = agent.parts;
       } else {
@@ -555,6 +577,7 @@
     const begin = () => {
       const s = slots[head], f = figures[s.mover];
       struck = false; stageT = 0;
+      if (onOrder) onOrder(f.side, s.from, s.to);
       const v = s.victim >= 0 ? figures[s.victim] : null;
       strikeOffset = 0;
       // If the knight must cross a piece to capture, finish the leap over the victim.
@@ -616,7 +639,10 @@
       } else if (stage === 2) {
         const v = figures[s.victim];
         if (!struck && stageT >= HIT - STAGGER && v.stagger <= 0) v.stagger = STAGGER;
-        if (!struck && stageT >= HIT) { struck = true; say("hit", f); say("hurt", v); burst(v); show(v, false); }
+        if (!struck && stageT >= HIT) {
+          struck = true; say("hit", f); say("hurt", v); burst(v); show(v, false);
+          if (onCapture) onCapture(v.side);
+        }
         if (stageT >= STRIKE) {
           if (overhead) { f.heading = f.rest; say("land", f); finish(); return; }
           f.x = f.root.position.x; f.z = f.root.position.z;
@@ -714,6 +740,42 @@
       f.body.position.y = f.hipY + (moving ? Math.abs(s) * 0.03 : Math.sin(elapsed * 1.4 + f.seed) * 0.006);
       P.head.rotation.y = moving ? 0 : Math.sin(elapsed * 0.45 + f.seed) * 0.25;
     };
+    const poseHeld = (f, dt) => {
+      const animal = f.kind === "monkey" || f.kind === "jaguar";
+      const yaw = f.yaw + (animal ? -Math.PI / 2 : 0), c = Math.cos(yaw), s = Math.sin(yaw);
+      // The suspended limbs follow a point trailing the hand in board space. Turn its offset
+      // into joint space: rotating a downward limb about z sends its end toward +x, about x toward -z.
+      const dx = trailX - f.x, dz = trailZ - f.z, follow = ease(8, dt), respond = ease(18, dt);
+      swingZ += (clamp((c * dx - s * dz) * 0.7, -0.8, 0.8) - swingZ) * respond;
+      swingX += (clamp(-(s * dx + c * dz) * 0.7, -0.8, 0.8) - swingX) * respond;
+      trailX -= dx * follow; trailZ -= dz * follow;
+      heldTime += dt; stillTime += dt;
+      const settle = smooth(Math.min(1, heldTime / 0.22));
+      // Each animal has a quiet interval between short bouts of twisting and kicking.
+      const monkey = f.kind === "monkey", cycle = monkey ? 2.7 : 3.8;
+      const beat = (heldTime + f.seed % (cycle * 0.5)) % cycle;
+      const burst = animal && beat < 0.85 ? Math.sin(Math.PI * beat / 0.85) ** 2 : 0;
+      const kick = burst * Math.sin(beat * (monkey ? 22 : 15));
+      for (let i = 0; i < joints.length; i++) {
+        const r = joints[i].rotation;
+        beforeHold[i * 3] = r.x; beforeHold[i * 3 + 1] = r.y; beforeHold[i * 3 + 2] = r.z;
+      }
+      posedHand = true;
+      for (let i = 0; i < 4; i++) {
+        const r = joints[i].rotation, arm = i < 2, side = i % 2 ? -1 : 1;
+        const reach = arm ? 0.8 : 1;
+        r.x += settle * (swingX * reach + (animal ? side * (0.08 + 0.22 * kick) : arm ? 0.10 : -0.12));
+        r.z += settle * (swingZ * reach + (animal ? (arm ? 1 : -1) * side * kick * 0.6 : side * (arm ? 0.14 : 0.06)));
+      }
+      // Face forward during a drag, then turn the head to inspect either side after a pause.
+      const look = stillTime > 0.75 ? Math.sin((stillTime - 0.75) * 1.8 + f.seed) * 0.65 : 0;
+      glance += (look - glance) * ease(4, dt);
+      const head = joints[4].rotation;
+      head.y = glance + 0.18 * kick;
+      // The animals face +x in their rigs, the people and gorilla +z.
+      if (animal) head.z -= 0.75;
+      else head.x += 0.75;
+    };
     // Part boxes in strike coordinates (forward, sideways, up). A staff can pass above a
     // pawn, so only parts sharing height and width limit the step into contact.
     const projectParts = (node, dx, dz, out, n) => {
@@ -768,7 +830,7 @@
       }
     };
     const update = (dt, elapsed) => {
-      gruntWait = Math.max(0, gruntWait - dt);
+      restoreJoints();
       play(dt);
       for (let i = 0; i < figures.length; i++) {
         const f = figures[i];
@@ -797,7 +859,7 @@
           f.y = groundAt(x, z) + (f.air >= 0 ? smooth(Math.min(1, u / 0.24, (1 - u) / 0.24)) * f.hop : 0);
           if (u >= 1) { f.mode = IDLE; f.speed = 0; if (!overhead) f.heading = f.rest; f.y = groundAt(x, z); f.hop = 0; f.air = -1; }
         } else {
-          f.y = groundAt(f.x, f.z) + (held === f ? HOLD_UP : 0);
+          f.y = held === f ? heldFloor + HOLD_UP : groundAt(f.x, f.z);
           if (f.mode === ACT && (f.actT += dt) >= f.act) { f.mode = IDLE; f.act = 0; }
         }
         if (f.drop > 0) { f.drop = Math.max(0, f.drop - dt * HOLD_UP / HOLD_EASE); f.y += f.drop; }
@@ -805,18 +867,19 @@
         turn -= TAU * Math.round(turn / TAU);
         f.yaw += turn * ease(TURN, dt);
         // A lion rises for anything but resting; a monkey drops onto all fours only to walk, and sits up to fight.
-        if (f.kind === "jaguar") f.sit += ((f.mode === IDLE && f.stagger <= 0 ? 1 : 0) - f.sit) * ease(SIT_RATE, dt);
-        else if (f.kind === "monkey") f.sit += ((f.mode === WALK ? 0 : 1) - f.sit) * ease(SIT_RATE, dt);
+        if (f.kind === "jaguar") f.sit += ((held !== f && f.mode === IDLE && f.stagger <= 0 ? 1 : 0) - f.sit) * ease(SIT_RATE, dt);
+        else if (f.kind === "monkey") f.sit += ((held === f || f.mode === WALK ? 0 : 1) - f.sit) * ease(SIT_RATE, dt);
         let wobble = 0;
         if (f.stagger > 0) { f.stagger = Math.max(0, f.stagger - dt); wobble = Math.sin(f.stagger * 38) * 0.22; }
         const r = f.root;
         r.position.x = f.x; r.position.y = f.y; r.position.z = f.z;
         r.rotation.y = f.yaw; r.rotation.z = wobble;
         if (f.kind === "agent") {
-          if (f.mode === IDLE && !count && elapsed >= f.beatAt) { f.agent.beat(); f.beatAt = elapsed + 9 + (f.seed * 7) % 8; }
+          if (held !== f && f.mode === IDLE && !count && elapsed >= f.beatAt) { f.agent.beat(); f.beatAt = elapsed + 9 + (f.seed * 7) % 8; }
           f.agent.poseManaged(dt, 0, 0, 0, 0, f.mode === WALK ? Math.min(f.speed, 2.4) : 0, false, false);
         } else if (f.kind === "man") poseMan(f, dt, elapsed);
         else poseBeast(f, dt, elapsed);
+        if (held === f) poseHeld(f, dt);
       }
       if (count) spaceCapture();
     };
@@ -847,21 +910,63 @@
     const pieceAt = (square) => at[square] >= 0 ? figures[at[square]] : null;
     // The visitor's hand on a figure: `lift` takes the one standing on `square` (none walking), `hold` carries it over
     // the world point (x, z), kept over the board, and `lower` stands it back on its square.
+    let back = null, backX = 0, backY = 0, backZ = 0;
+    const grip = new Float64Array(3);
     const lift = (square) => {
       const f = pieceAt(square);
       if (!f || !f.shown || f.mode === WALK) return false;
-      held = f; gruntWait = 1.3;
+      restoreJoints();
+      const p = f.parts, lion = f.kind === "jaguar";
+      joints[0] = lion ? p.legFL : p.armL; joints[1] = lion ? p.legFR : p.armR;
+      joints[2] = lion ? p.legBL : p.legL; joints[3] = lion ? p.legBR : p.legR;
+      joints[4] = p.head;
+      if (lion || f.kind === "monkey") {
+        back = p.body; backX = lion ? 0.232 : 0.24; backY = lion ? 0.181 : 0.26; backZ = 0;
+      } else {
+        back = f.agent ? f.agent.drawn("torso") : p.torso;
+        const mesh = f.agent?.body?.rig.chestGeo || back.geometry;
+        const b = S.boundsOf(mesh);
+        backX = b.center[0]; backY = b.min[1] + 0.78 * (b.max[1] - b.min[1]); backZ = b.min[2];
+      }
+      held = f; heldFloor = groundAt(f.x, f.z); trailX = f.x; trailZ = f.z;
+      heldTime = stillTime = swingX = swingZ = glance = 0;
+      nextGrunt = 1.3;
+      f.drop = 0;
       say("lift", f);
       return true;
     };
-    const hold = (x, z, moved = false, strength = 0) => {
+    const hold = (x, z) => {
       if (!held) return;
+      stillTime = 0;
       const edge = 4 * CM.SQUARE;
       held.x = clamp(x, -edge, edge); held.z = clamp(z, -edge, edge);
-      if (moved && (strength > 0 || !gruntWait)) {
-        say("drag", held, strength);
-        gruntWait = 1.3 + Math.random() * 0.7;
+    };
+    // Put the posed upper back on the pointer ray. The square beneath the figure's feet
+    // is both the preview and the move requested on release, including in a tilted view.
+    const carry = (ray, moved, strength = 0) => {
+      const f = held;
+      if (!f) return -1;
+      if (moved) stillTime = 0;
+      S.updateWorld(f.root);
+      BL.math.mat4.transformPoint(grip, back.world, backX, backY, backZ);
+      const p = f.root.position, liftY = heldFloor + HOLD_UP;
+      const y = liftY + grip[1] - p.y;
+      const t = (y - ray.oy) / ray.dy;
+      // A ray along or above the carrying plane still holds the back under the cursor.
+      // Keep it at the board's depth there, with no destination outside the playable plane.
+      CM.squareCenter(f.square, centre);
+      const depth = (centre.x - ray.ox) * ray.dx + (y - ray.oy) * ray.dy + (centre.z - ray.oz) * ray.dz;
+      const onPlane = t > 0.2 && Math.abs(t - depth) <= CM.BOARD_HALF * 3;
+      const reach = onPlane ? t : Math.max(0.21, depth);
+      f.x = p.x + (ray.ox + reach * ray.dx - grip[0]);
+      f.z = p.z + (ray.oz + reach * ray.dz - grip[2]);
+      f.y = onPlane ? liftY : p.y + (ray.oy + reach * ray.dy - grip[1]);
+      p.x = f.x; p.y = f.y; p.z = f.z;
+      if (moved && (strength > 0 || heldTime >= nextGrunt)) {
+        say("drag", f, strength);
+        nextGrunt = heldTime + 1.3 + Math.random() * 0.7;
       }
+      return onPlane ? CM.squareAt(f.x, f.z) : -1;
     };
     const lower = () => {
       if (!held) return;
@@ -892,7 +997,8 @@
       S.removeChild(root, group);
       figures.length = 0;
     };
-    return { setup, enqueue, update, pieceAt, blockAt, provoke, busy, lift, hold, lower, get holding() { return !!held; }, liveGeometry, stats, dispose, figures, QUEUE };
+    return { setup, enqueue, update, pieceAt, blockAt, provoke, busy, lift, hold, carry, lower,
+      get holding() { return !!held; }, get heldPiece() { return held; }, liveGeometry, stats, dispose, figures, QUEUE };
   };
 
   BL.chessPieces = { create, QUEUE };

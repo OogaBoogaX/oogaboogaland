@@ -522,6 +522,23 @@
       }
       return best || sitter;
     };
+    // A main-board opponent leaves its balcony activity and occupies the other stand.
+    let pitPlayer = null;
+    const pitAvailable = m => !m.duty && !m.callTo && (m === pitPlayer || m.state === "idle" || m.state === "watch" || m.state === "walk" ||
+      m.state === "wait" && !tables[m.seat.table].visitor);
+    const clearPit = () => {
+      if (!pitPlayer) return;
+      const m = pitPlayer, spot = freeSpot(rails, m) || rails[0];
+      pitPlayer = null;
+      place(m, spot.x, spot.z, spot.yaw); idle(m, 1); standPose(m);
+    };
+    const occupyPit = (m, station) => {
+      if (m !== pitPlayer) clearPit();
+      if (m.state === "wait") gallery.seat(m.seat.table, m.seat.k, false);
+      letGo(m); m.pending = false; m.bow = 0; m.state = "pit"; pitPlayer = m;
+      place(m, station.x, station.z, station.yaw); standPose(m);
+      m.root.position.y += CM.groundAt(station.x, station.z);
+    };
     // The nearest free regular sent to table i's chair k for the visitor; null when none is free.
     const summon = (i, k) => {
       const s = tables[i].seats[k], m = freeRegular(s.x, s.z);
@@ -730,6 +747,7 @@
         const m = members[k];
         if (m.hello > 0) m.hello -= dt;
         const st = m.state;
+        if (st === "pit") continue;
         if (st === "walk") walk(m, dt);
         else if (st === "slide") slideStep(m, dt);
         else if (st === "idle") { m.clock -= dt; m.wander -= dt; standPose(m); faceTo(m, dt); if (m.clock <= 0) next(m); }
@@ -815,7 +833,7 @@
     // Whether the visitor may challenge regular `m`: not one already bound for the visitor's table or playing them.
     // One getting up from a table the visitor took (bumped by their butting in) is free.
     const leaving = m => m.state === "slide" && m.slide.next === "up" && !m.callTo;
-    const mayChallenge = m => !m.duty && !m.callTo && m.state !== "versus" && !(m.seat && tables[m.seat.table].visitor && !leaving(m));
+    const mayChallenge = m => m.state !== "pit" && !m.duty && !m.callTo && m.state !== "versus" && !(m.seat && tables[m.seat.table].visitor && !leaving(m));
     // Regular `m` challenged by the visitor sat at table i in chair k: it comes over and plays them (`joined` once it
     // sits), getting up from a table where it waits, or once the game it plays is over. False if it cannot come.
     const challengeBot = (i, k, m) => {
@@ -834,6 +852,7 @@
     // What regular `m` is doing, in a few words for the visitor.
     const statusOf = m => {
       const W = G.WHERE;
+      if (m.state === "pit") return "At the main board";
       if (m.callTo || m.duty) return "Coming to play you";
       if (m.state === "versus") return "Playing you";
       if ((m.state === "play" || m.state === "over") && m.seat) {
@@ -918,6 +937,10 @@
       if (m) { members.splice(members.indexOf(m), 1); members.unshift(m); first = 1; sitAt(m, t.seats[1 - hold.chair]); m.state = "versus"; m.bow = 0.35; }
       members.forEach((r, i) => { r.index = i; });
     }
+    if (hold && hold.table < 0 && hold.bot) {
+      const m = members.find(r => r.id === hold.bot);
+      if (m) { members.splice(members.indexOf(m), 1); members.push(m); members.forEach((r, i) => { r.index = i; }); }
+    }
     for (let g = 0; g < 2; g++) { const t = tables[order[o++]]; sitAt(members[first + 2 * g], t.seats[0]); sitAt(members[first + 2 * g + 1], t.seats[1]); begin(t); }
     for (let w = first + 4; w < first + 6; w++) sitAt(members[w], tables[order[o++]].seats[Math.floor(rand() * 2)]);
     for (let k = first + 6; k < members.length; k++) {
@@ -932,7 +955,7 @@
     };
     const stats = () => ({ regulars: members.length, games: tables.reduce((n, t) => n + (t.game ? 1 : 0), 0), started: games, moves,
       waiting: members.filter((m) => m.state === "wait").length, walking: members.filter((m) => m.state === "walk").length });
-    return { update, claim, buttIn, vacate, call, challenge, pick, challengeBot, mayChallenge, statusOf, invite, mayInvite, queue, pendingAt, finished, release, waitingAt, playersAt, opponentAt, byId: id => members.find((m) => m.id === id) || null,
+    return { update, freeRegular, pitAvailable, occupyPit, clearPit, claim, buttIn, vacate, call, challenge, pick, challengeBot, mayChallenge, statusOf, invite, mayInvite, queue, pendingAt, finished, release, waitingAt, playersAt, opponentAt, byId: id => members.find((m) => m.id === id) || null,
       thinkTime: (bot, ply, left, inc) => thinkTime(bot.pace, ply, bot.rand, left, inc), queued: i => tables[i].queued, members, tables, stats, dispose };
   };
 

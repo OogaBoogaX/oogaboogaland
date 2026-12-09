@@ -13,7 +13,6 @@
   const BL = window.BL;
   const NAMES = ["", "pawn", "knight", "bishop", "rook", "queen", "king"], PLURAL = ["", "pawns", "knights", "bishops", "rooks", "queens", "kings"];
   const SIDE = { w: "Bone", b: "Charcoal" };
-  const LOW_MS = 60000;
   const create = (action) => {
     const host = document.getElementById("chess"), stop = new AbortController();
     const q = (name) => host.querySelector(`[data-chess="${name}"]`);
@@ -83,7 +82,7 @@
       el.controls.hidden = on || shown.phase !== "playing";
       if (on) el.confirm.querySelector('[data-chess-action="keep"]').focus();
     };
-    const shown = { status: "", phase: "", w: -1, b: -1, active: "", lowW: false, lowB: false, takenW: "", takenB: "", paused: null, undo: null, resume: null, notes: -1, at: -2, first: null };
+    const shown = { status: "", phase: "", w: -1, b: -1, active: "", takenW: "", takenB: "", paused: null, undo: null, resume: null, notes: -1, at: -2, first: null };
     const plies = [];
     const setText = (node, key, text) => { if (shown[key] !== text) { shown[key] = text; node.textContent = text; } };
     let notice = "", noticeFor = "";
@@ -115,15 +114,20 @@
       noticeFor = status;
     };
     const time = (ms) => { const s = Math.ceil(Math.max(0, ms) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+    const { MINUTE_MS, COUNTDOWN_MS } = BL.chessAudio;
+    const clockText = (side, clock, text, ms) => {
+      const sec = Math.ceil(Math.max(0, ms) / 1000);
+      if (shown[side] === sec) return;
+      shown[side] = sec;
+      text.textContent = time(ms);
+      clock.classList.toggle("low", sec * 1000 <= MINUTE_MS);
+      clock.classList.toggle("critical", sec * 1000 <= COUNTDOWN_MS);
+    };
     const clocks = (w, b, active) => {
-      const sw = Math.ceil(Math.max(0, w) / 1000), sb = Math.ceil(Math.max(0, b) / 1000);
-      if (shown.w !== sw) { shown.w = sw; el.timeW.textContent = time(w); }
-      if (shown.b !== sb) { shown.b = sb; el.timeB.textContent = time(b); }
+      clockText("w", el.clockW, el.timeW, w);
+      clockText("b", el.clockB, el.timeB, b);
       const a = active || "";
       if (shown.active !== a) { shown.active = a; el.clockW.classList.toggle("active", a === "w"); el.clockB.classList.toggle("active", a === "b"); }
-      const lowW = w < LOW_MS, lowB = b < LOW_MS;
-      if (shown.lowW !== lowW) { shown.lowW = lowW; el.clockW.classList.toggle("low", lowW); }
-      if (shown.lowB !== lowB) { shown.lowB = lowB; el.clockB.classList.toggle("low", lowB); }
     };
     // Before each side's first move no clock runs: the seconds the side to move has left for it (`ms` -1 once the
     // clocks run), whether that side is the visitor's, and who the other is.
