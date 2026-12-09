@@ -5,7 +5,7 @@ import { createGitHub } from "./character-github.mjs";
 import { BOT, OPERATORS, isOperator } from "./character-operators.mjs";
 import { CharacterRejection, touchesCharacters } from "./character-safety.mjs";
 import { inspectAccountRename } from "./character-account-rename.mjs";
-import { LANES, manifestPath, branchPrefix, dayOf, due, digest, inspectSubmission, readManifest, checkRegistry, isBundle, validateBundle, reviewDecision, queuedCharacters, isMaintainer } from "./character-submissions.mjs";
+import { LANES, manifestPath, branchPrefix, dayOf, due, digest, inspectSubmission, readManifest, checkRegistry, isBundle, validateBundle, reviewDecision, queuedCharacters, isMaintainer, trustedHead } from "./character-submissions.mjs";
 import { OVERRIDE_PREFIX, OVERRIDE_VERIFIED, isOverride, inspectOverride, overrideAudit, overridePaths, overrideRecord, readRecord, supersededBy, supersededLine } from "./character-override.mjs";
 
 const serializable = (entry) => Object.fromEntries(Object.entries(entry).filter(([key]) => key !== "source"));
@@ -73,8 +73,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       if (files.some(touchesCharacters)) return true;
       const bundles = await openBundles();
       for (const bundle of bundles) {
-        const head = await gh.api(`commits/${bundle.head.sha}`);
-        if (head.author?.login !== bot || !head.commit.verification?.verified) throw new Error("Bundle head is not a verified commit by the trusted automation");
+        if (!await trustedHead(gh, bundle.head.sha, bot, rock)) throw new Error("Bundle head is not a verified commit by the trusted automation");
         const lane = LANES.find((value) => bundle.head.ref.startsWith(branchPrefix(value)));
         const manifest = await gh.file(bundle.head.sha, manifestPath(lane), 262144);
         if (!manifest) throw new Error("Bundle provenance is missing");
@@ -164,8 +163,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     const pr = await ensure(lane), file = await gh.file(pr.head.sha, manifestPath(lane), 262144);
     if (!file) throw new Error("Bundle has no manifest");
     const state = readManifest(file.source, lane);
-    const commit = await gh.api(`commits/${pr.head.sha}`);
-    if (commit.author?.login !== bot || !commit.commit.verification?.verified) throw new Error("Bundle head was edited outside the trusted automation");
+    if (!await trustedHead(gh, pr.head.sha, bot, () => ref("rock"))) throw new Error("Bundle head was edited outside the trusted automation");
     return { pr, state };
   };
   const updateBase = async (pr, rock) => {

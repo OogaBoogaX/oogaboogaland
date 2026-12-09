@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { BOT } from "./character-operators.mjs";
 import { parseSafeCharacter } from "./character-safety.mjs";
-import { branchPrefix, checkRegistry, digest, inspectSubmission, manifestPath, readManifest } from "./character-submissions.mjs";
+import { branchPrefix, checkRegistry, digest, inspectSubmission, manifestPath, readManifest, trustedHead } from "./character-submissions.mjs";
 
 const SHA = /^[a-f0-9]{40}$/;
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
@@ -46,14 +46,14 @@ export const verifyMergedCatalogBundle = async (gh, { pr, merge, bot, now = Date
     || bundle.head?.repo?.full_name !== gh.repo || !bundle.head.ref?.startsWith(branchPrefix("daily"))
     || !SHA.test(bundle.head.sha || "") || ![bot, BOT].includes(bundle.user?.login)) fail("not a merged daily bundle in this repository");
   const head = bundle.head.sha;
-  const headCommit = await gh.api(`commits/${head}`);
-  if (headCommit?.sha !== head || headCommit.author?.login !== bot || headCommit.commit?.verification?.verified !== true) fail("bundle head is not signed by the trusted bot");
   const mergeCommit = await gh.api(`commits/${merge}`);
   const parents = mergeCommit?.parents;
   if (mergeCommit?.sha !== merge || !Array.isArray(parents) || ![1, 2].includes(parents.length)
     || parents.some((parent) => !SHA.test(parent.sha || "")) || parents[0].sha === merge
     || parents.length === 2 && parents[1].sha !== head) fail("merge does not identify the reviewed head and base");
   const base = parents[0].sha;
+  // The bot's signed head, or a maintainer's Update branch over it whose rock was already in base.
+  if (!await trustedHead(gh, head, bot, base)) fail("bundle head is not signed by the trusted bot");
   const before = await leaves(gh, base), reviewed = await leaves(gh, head), after = await leaves(gh, merge);
   // A squash has no head parent. GitHub's merged PR binds the two commits, and
   // exact leaf-tree equality proves that the squash shipped the reviewed tree.
