@@ -324,6 +324,23 @@
   // Equipment changes are events, not frame work. Keep the pet's loop phase, quaternion and leap state while
   // measuring the newly visible headwear; clones with the same version and size share the bounded cached seat.
   const refreshHatRide = (cave) => { if (cave.pet?.ride) cave.pet.ride.seat = hatSeatOf(cave); };
+  // Use the authored pack anchor or sit on top of the rendered mesh.
+  const fitPetPack = (node, pack) => {
+    const at = node.packAt, size = at ? at.scale : 0.25;
+    let top = 0;
+    if (!at) for (let i = 1; i < node.geometry.verts.length; i += 3) top = Math.max(top, node.geometry.verts[i]);
+    pack.position.y = at ? at.y : top;
+    pack.position.z = at ? at.z : 0;
+    pack.scale.x = pack.scale.y = pack.scale.z = size;
+  };
+  // A published revision changes the pet's authored fit, not its position, gait or ride state in this scene.
+  const refreshPet = (cave, source) => {
+    const pet = cave.pet, node = pet.node;
+    pet.side = source.position.x;
+    pet.lift = source.position.y;
+    pet.drop = node.legs ? 0.75 * node.legs[0].position.y * node.scale.y : 0;
+    fitPetPack(node, pet.pack);
+  };
   // A worn wardrobe (character-wardrobe.js) gave this body new geometry: what was measured from the old is measured again.
   const refreshBody = (cave) => {
     if (cave.clubSlingProfile) cave.clubSlingProfile = clubSlingProfile(cave.parts.club.geometry);
@@ -416,12 +433,9 @@
       addChild(root, node);
       node.visible = false;
       // The pack sits on top of the pet, or where the pet's file puts it (`packAt`: its height, how far along, its size).
-      const at = node.packAt, size = at ? at.scale : 0.25;
-      const pack = createNode({ geometry: BL.hubModels.jetpack(), rotation: { x: Math.PI / 2, y: 0, z: 0 }, scale: { x: size, y: size, z: size }, visible: false });
+      const pack = createNode({ geometry: BL.hubModels.jetpack(), rotation: { x: Math.PI / 2, y: 0, z: 0 }, visible: false });
       const flame = createNode({ geometry: BL.hubModels.jetFlame(), visible: false });
-      let top = 0;
-      for (let i = 1; i < node.geometry.verts.length; i += 3) top = Math.max(top, node.geometry.verts[i]);
-      pack.position.y = at ? at.y : top; pack.position.z = at ? at.z : 0; addChild(pack, flame); addChild(node, pack);
+      fitPetPack(node, pack); addChild(pack, flame); addChild(node, pack);
       // Its spot: `back` behind its Ooga, as DSB's adopted dogs keep (`COMPANION_FOLLOW`), and `side` to its own side.
       const pet = cave.pet = { node, pack, flame, side: p.x, back: COMPANION_FOLLOW.back, lift: p.y, x: 0, y: 0, z: 0, feet: 0, heading: 0, step: 0, wag: 0, puff: 0,
         speed: 0, phase: 0, mode: 0, fall: 0, stuck: 0, warm: false, ride: cave.traits.petRidesHat ? hatRide(cave) : null,
@@ -470,7 +484,8 @@
         ride.sx = p.x; ride.sy = p.y; ride.sz = p.z; ride.t = 0; ride.vy = HAT_RIDE.hopUp; ride.free = !!off;
         ride.ex = off ? off.x : side > 0 ? tx : side < 0 ? mx : p.x; ride.ez = off ? off.z : side > 0 ? tz : side < 0 ? mz : p.z;
         node.quaternion = null; node.cameraHidden = false;
-        node.rotation.x = node.rotation.z = 0; node.rotation.y = Math.atan2(ride.ex - p.x, ride.ez - p.z);
+        node.rotation.x = cave.template.parts.dog.rotation.x; node.rotation.z = 0;
+        node.rotation.y = Math.atan2(ride.ex - p.x, ride.ez - p.z);
         pet.mode = 5; ride.kind = 0;
       } else if (kind && (pet.mode !== 3 && pet.mode !== 4 || kind !== ride.kind)) {
         ride.sx = p.x; ride.sy = p.y; ride.sz = p.z;
@@ -8899,5 +8914,5 @@
       }
     };
   };
-  BL.crew = { strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();
