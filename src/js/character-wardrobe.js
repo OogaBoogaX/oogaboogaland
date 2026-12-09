@@ -122,33 +122,60 @@
     return map;
   };
   const at = (map, node) => map === IDENTITY ? node : map.get(node);
-  const swap = (cave, state, target) => {
+  const swap = (cave, state, target, livePet = false) => {
     const from = state.current, base = state.base, mapFrom = mapping(base, from), mapTo = mapping(base, target);
     if (mapFrom === undefined || mapTo === undefined) return false;
+    const dog = cave.parts.dog, nextDog = target.parts.dog;
+    if (livePet) {
+      const mapsTo = (node, next) => node ? at(mapTo, BL.models.templateNode(node)) === next : !next;
+      if (!mapsTo(dog, nextDog) || (dog && (!mapsTo(dog.tail, nextDog.tail)
+        || (dog.legs?.length || 0) !== (nextDog.legs?.length || 0)
+        || dog.legs?.some((leg, i) => !mapsTo(leg, nextDog.legs[i]))))) return false;
+    }
     const closed = cave.parts.head.geometry === cave.headClosed;
     // A part where the old build left it (or turned it) goes where the new one puts it: a female build's arms and legs
     // stand closer in. One the crew has posed away keeps its pose, and the next pose reads the new build's measures.
     const resting = (v, w) => v.x === w.x && v.y === w.y && v.z === w.z;
     const follow = (v, w) => { v.x = w.x; v.y = w.y; v.z = w.z; };
-    const visit = (node) => {
-      // The pet keeps the size its file built it at, whatever height its Ooga is worn at (its own is the Pet slot's).
-      if (node === cave.parts.dog) return;
+    const visit = (node, petBranch = false) => {
+      const petRoot = node === dog;
+      // An outfit never changes the pet, whose size is its own slot. A new published revision visits it once,
+      // separately: a walking pet is parented to the scene, not to the Ooga.
+      if (petRoot && !petBranch) return;
       const source = BL.models.templateNode(node);
       if (source) {
         const a = at(mapFrom, source), b = at(mapTo, source);
         if (a && b && a !== b) {
-          if (node.geometry === a.geometry) node.geometry = b.geometry;
-          else if (from.tint && node.geometry && from.tint.get(a.geometry) === node.geometry) node.geometry = target.tint?.get(b.geometry) || b.geometry;
+          if (from.tint && node.geometry && node.geometry !== a.geometry && from.tint.get(a.geometry) === node.geometry)
+            node.geometry = target.tint?.get(b.geometry) || b.geometry;
+          // An attached NPC pet can still show a mesh from an older build. A published pet is authoritative for
+          // its own authored nodes; the live pack and other scene children have no template mapping and stay put.
+          else if (petBranch || node.geometry === a.geometry) node.geometry = b.geometry;
           if (node !== cave.root) {
-            if (resting(node.position, a.position)) follow(node.position, b.position);
+            if ((!petRoot || !cave.pet) && resting(node.position, a.position)) follow(node.position, b.position);
             if (resting(node.scale, a.scale)) follow(node.scale, b.scale);
-            if (resting(node.rotation, a.rotation)) follow(node.rotation, b.rotation);
+            if (petBranch && !petRoot) {
+              // The gait drives leg pitch and tail pitch/yaw. Keep those moving angles, but apply
+              // the authored axes even when the rest of the rotation vector is no longer at rest.
+              const walking = cave.pet && dog.legs, tail = walking && node === dog.tail;
+              const leg = walking && dog.legs.includes(node);
+              if (!tail && !leg) node.rotation.x = b.rotation.x;
+              if (!tail) node.rotation.y = b.rotation.y;
+              node.rotation.z = b.rotation.z;
+            } else if (petRoot && cave.pet) {
+              // The follower drives yaw/roll and a ride uses a quaternion. The model still owns its pitch.
+              node.rotation.x = b.rotation.x;
+            } else if (resting(node.rotation, a.rotation)) follow(node.rotation, b.rotation);
           }
         }
       }
-      for (const child of node.children) visit(child);
+      for (const child of node.children) visit(child, petBranch);
     };
     visit(cave.root);
+    if (livePet && dog) {
+      visit(dog, true);
+      dog.packAt = nextDog.packAt ? { ...nextDog.packAt } : undefined;
+    }
     const weaponChanged = from.skins.club.default !== target.skins.club.default;
     cave.headOpen = target.headOpen; cave.headClosed = target.headClosed;
     cave.parts.head.geometry = closed ? target.headClosed : target.headOpen;
@@ -185,6 +212,7 @@
       node.position.x = shown.position.x; node.position.y = shown.position.y; node.position.z = shown.position.z;
       node.rotation.x = shown.rotation.x; node.rotation.y = shown.rotation.y; node.rotation.z = shown.rotation.z;
     }
+    if (livePet && cave.pet && nextDog) BL.crew?.refreshPet?.(cave, nextDog);
     return true;
   };
   // The pet at `size` per cent of the size its file built it (0: that size), its lying-down drop with it.
@@ -276,7 +304,7 @@
   const wearing = (cave) => { const state = worn.get(cave); return state && (state.key !== state.baseKey || state.maskKey || state.pet) ? state.key + "|" + state.maskKey + (state.pet ? "|pet@" + state.pet : "") : ""; };
   // A body rebuilt from a new revision of its character (character-live.js): `base` the template its nodes were cloned
   // from, false where the two builds differ in shape.
-  const rebuild = (cave, base, target) => swap(cave, { base, current: cave.template }, target);
+  const rebuild = (cave, base, target) => swap(cave, { base, current: cave.template }, target, true);
   // Back to the build the body was made in, all it wore taken off, and forgotten (a new revision is coming).
   const reset = (cave) => {
     const state = worn.get(cave);
