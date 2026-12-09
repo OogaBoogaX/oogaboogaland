@@ -477,7 +477,8 @@
       "creators": [
         "hotpixelgroup"
       ],
-      "version": "2657e045c17a55c0f9ae038ab077e5e52a0b77e93b60bb97c86fff19a10ba637"
+      "version": "2657e045c17a55c0f9ae038ab077e5e52a0b77e93b60bb97c86fff19a10ba637",
+      "retired": true
     },
     {
       "id": "hair-5031261de5cdbf1a",
@@ -588,7 +589,8 @@
       "creators": [
         "hotpixelgroup"
       ],
-      "version": "223f1b9e1f119d8351e87afd60cd84d26e6dc422652893b2bccff5dc4b530477"
+      "version": "223f1b9e1f119d8351e87afd60cd84d26e6dc422652893b2bccff5dc4b530477",
+      "retired": true
     },
     {
       "id": "eyes-956f6e4f03cd5a1a",
@@ -673,13 +675,23 @@
       "version": "743efa19c9a4c770451d6be24100da660c4398a2c7e744d5b51705bf07af69fa"
     },
     {
+      "id": "mask-c4b05fd3a4656398",
+      "slot": "mask",
+      "label": "Gas mask (MrHodlX)",
+      "creators": [
+        "MrHodlX"
+      ],
+      "version": "c4b05fd3a4656398ad99ba4e165f14dc8355ff54b9fa57f39e9215669deba906"
+    },
+    {
       "id": "mask-dafda4959b10cd8b",
       "slot": "mask",
       "label": "Gas mask",
       "creators": [
         "MrHodlX"
       ],
-      "version": "dafda4959b10cd8b43fa4d7ce948465d7043cd4cb2135ff267e984233640ee9d"
+      "version": "dafda4959b10cd8b43fa4d7ce948465d7043cd4cb2135ff267e984233640ee9d",
+      "retired": true
     },
     {
       "id": "mask-2bdd74c63b7f6276",
@@ -778,15 +790,6 @@
       "version": "4c68414c16b6c6f0e57350aee1dff448f1cf361b362650bef99cf658c1b76ec6"
     },
     {
-      "id": "beard-f3e132d4d66b4525",
-      "slot": "beard",
-      "label": "Black beard (hotpixelgroup)",
-      "creators": [
-        "hotpixelgroup"
-      ],
-      "version": "f3e132d4d66b452519e148e1be35a6b733b9cee98a35f1772a5f0a6761c8c041"
-    },
-    {
       "id": "beard-1f02701ee03f5a2e",
       "slot": "beard",
       "label": "Black beard (NEEDcreations)",
@@ -794,6 +797,16 @@
         "NEEDcreations"
       ],
       "version": "1f02701ee03f5a2e6334b6c43d8b49c96c528bcc28d603fe0d0c7f819e955fbe"
+    },
+    {
+      "id": "beard-f3e132d4d66b4525",
+      "slot": "beard",
+      "label": "Black beard (hotpixelgroup)",
+      "creators": [
+        "hotpixelgroup"
+      ],
+      "version": "f3e132d4d66b452519e148e1be35a6b733b9cee98a35f1772a5f0a6761c8c041",
+      "retired": true
     },
     {
       "id": "beard-6915633cf2b62085",
@@ -976,7 +989,8 @@
       "creators": [
         "hotpixelgroup"
       ],
-      "version": "019ad98c7181687f2bcec83c8e4b77575cebb90a45517ae13dd5cc93d806bf78"
+      "version": "019ad98c7181687f2bcec83c8e4b77575cebb90a45517ae13dd5cc93d806bf78",
+      "retired": true
     },
     {
       "id": "shirt-4d58bf6f50dc648f",
@@ -1006,6 +1020,15 @@
       "version": "70aa63b6b6630715a5071f9e8e484121a757d46fe54f2fdb1d37e0d821ed34f5"
     },
     {
+      "id": "shirt-1364e3e5148130de",
+      "slot": "shirt",
+      "label": "MrHodlX's shirt",
+      "creators": [
+        "MrHodlX"
+      ],
+      "version": "1364e3e5148130de69187b022c91d80c77dff0f637601283462571cd860f8182"
+    },
+    {
       "id": "shirt-ff5b8abb84bba7a6",
       "slot": "shirt",
       "label": "Optimus Ooga's shirt",
@@ -1024,15 +1047,6 @@
       "version": "abd30424d896210659a0cf5c0e10c02a0cc33c082b06ef2f3aaca5bbcccb4157"
     },
     {
-      "id": "shirt-796f740b30ab6c69",
-      "slot": "shirt",
-      "label": "Red fur with hide vest (Global-DSB)",
-      "creators": [
-        "Global-DSB"
-      ],
-      "version": "796f740b30ab6c696023899e8379fae159f1c521b5dbe4a13d0d17564079674b"
-    },
-    {
       "id": "shirt-c89e96b6e4e6d225",
       "slot": "shirt",
       "label": "Red fur with hide vest",
@@ -1040,6 +1054,16 @@
         "Global-DSB"
       ],
       "version": "c89e96b6e4e6d2255f6bd76afc3ad9d2db9fd910851becb921e638ae3c6e36eb",
+      "retired": true
+    },
+    {
+      "id": "shirt-796f740b30ab6c69",
+      "slot": "shirt",
+      "label": "Red fur with hide vest (Global-DSB)",
+      "creators": [
+        "Global-DSB"
+      ],
+      "version": "796f740b30ab6c696023899e8379fae159f1c521b5dbe4a13d0d17564079674b",
       "retired": true
     },
     {
@@ -1141,7 +1165,8 @@
       "creators": [
         "Global-DSB"
       ],
-      "version": "94ad10aaa555af4b422e851a3f6cba761fd77087995bcd3edfc06c4471a08d61"
+      "version": "94ad10aaa555af4b422e851a3f6cba761fd77087995bcd3edfc06c4471a08d61",
+      "retired": true
     },
     {
       "id": "belt-f311d03d951fed28",
@@ -1150,7 +1175,8 @@
       "creators": [
         "hotpixelgroup"
       ],
-      "version": "f311d03d951fed28d116547f8332e15c17680ea3c047e12d4d3646e10215c85c"
+      "version": "f311d03d951fed28d116547f8332e15c17680ea3c047e12d4d3646e10215c85c",
+      "retired": true
     },
     {
       "id": "belt-f2742625b739ac0d",
@@ -1250,7 +1276,8 @@
       "creators": [
         "hotpixelgroup"
       ],
-      "version": "3defbb3620421dacba6846a5dc05f1f57f910c68e0f7144f89d6a19846bfe029"
+      "version": "3defbb3620421dacba6846a5dc05f1f57f910c68e0f7144f89d6a19846bfe029",
+      "retired": true
     },
     {
       "id": "pants-1c9f51915f0fda8c",
@@ -1280,6 +1307,15 @@
       "version": "5cfa8884fedb321769b98913274210f49a37de59038798a6a32474f92332c3bc"
     },
     {
+      "id": "pants-c4210ceceb31a0e1",
+      "slot": "pants",
+      "label": "MrHodlX's pants",
+      "creators": [
+        "MrHodlX"
+      ],
+      "version": "c4210ceceb31a0e1a7d4da2cfce5d54b4a01034a4fc9d4bcb1e7759a3e121688"
+    },
+    {
       "id": "pants-14364aa1b437721d",
       "slot": "pants",
       "label": "Optimus Ooga's pants",
@@ -1289,15 +1325,6 @@
       "version": "14364aa1b437721d82a7f50b1ac17f97760a221848d38fc6ce7b691036d2559f"
     },
     {
-      "id": "pants-690ae94c60ecb479",
-      "slot": "pants",
-      "label": "Red fur pants (Global-DSB)",
-      "creators": [
-        "Global-DSB"
-      ],
-      "version": "690ae94c60ecb47964872f6a1245f531be6f003dff8e98571cd0cfc33e5a8d87"
-    },
-    {
       "id": "pants-9f9cc3eb6f12b4ea",
       "slot": "pants",
       "label": "Red fur pants",
@@ -1305,6 +1332,16 @@
         "Global-DSB"
       ],
       "version": "9f9cc3eb6f12b4eabff780788b84f7eba66c01fa0a71eef243f272d93839dd52",
+      "retired": true
+    },
+    {
+      "id": "pants-690ae94c60ecb479",
+      "slot": "pants",
+      "label": "Red fur pants (Global-DSB)",
+      "creators": [
+        "Global-DSB"
+      ],
+      "version": "690ae94c60ecb47964872f6a1245f531be6f003dff8e98571cd0cfc33e5a8d87",
       "retired": true
     },
     {
@@ -1400,6 +1437,15 @@
       "version": "769521ebf4000fe9ee33cd40e6e18beda4582f65df948780d4f9a7a4641c4ca6"
     },
     {
+      "id": "shoes-3305b44226337a58",
+      "slot": "shoes",
+      "label": "MrHodlX's shoes",
+      "creators": [
+        "MrHodlX"
+      ],
+      "version": "3305b44226337a583a649db96bd110f28543cb9be563b9a670368a3e3b98d358"
+    },
+    {
       "id": "shoes-38a692a9ede69ef9",
       "slot": "shoes",
       "label": "Rijndael's shoes",
@@ -1424,7 +1470,8 @@
       "creators": [
         "hotpixelgroup"
       ],
-      "version": "60fd0d09da54c5221df1a388354b8773aa1b5ca7bff8226693b4ec1d4be1a405"
+      "version": "60fd0d09da54c5221df1a388354b8773aa1b5ca7bff8226693b4ec1d4be1a405",
+      "retired": true
     },
     {
       "id": "back-1c175c70f3572c8b",
@@ -1573,13 +1620,23 @@
       "version": "c613e3d3ce156d6c3b069c8260819b3d19e061494eb0db797b7d33b039a7a3ee"
     },
     {
+      "id": "weapon-06d21993173a0c9d",
+      "slot": "weapon",
+      "label": "hotpixelgroup's weapon (hotpixelgroup)",
+      "creators": [
+        "hotpixelgroup"
+      ],
+      "version": "06d21993173a0c9de1c4be6b7fafc0331cbf408dca843644a9ee3ef68ad60b4f"
+    },
+    {
       "id": "weapon-838746bd59babb14",
       "slot": "weapon",
       "label": "hotpixelgroup's weapon",
       "creators": [
         "hotpixelgroup"
       ],
-      "version": "838746bd59babb14584068807802b83d075cdf15e83cdf1b3f91a8786e481d84"
+      "version": "838746bd59babb14584068807802b83d075cdf15e83cdf1b3f91a8786e481d84",
+      "retired": true
     },
     {
       "id": "weapon-299350c0d7cd2115",
