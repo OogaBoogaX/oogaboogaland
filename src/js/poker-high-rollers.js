@@ -6,14 +6,16 @@
   const places=[];
   for(const kind of ["poker","blackjack"])for(const z of [-47,-60])for(const side of [-1,1]){
     const index=places.length%4, poker=kind==="poker";
-    places.push({kind,index,x:-6+side*(poker?6:13.635),z,yaw:side*Math.PI/2,
+    places.push({kind,index,x:side*(poker?6:13.635),z,yaw:side*Math.PI/2,
       name:"hr-"+(poker?"p":"b")+(index+1),label:(poker?"Poker":"Blackjack")+" "+(index+1)});
   }
   const near=(x,z)=>places.find(q=>Math.abs(q.x-x)<3.65 && Math.abs(q.z-z)<4.25);
-  const staff=(parent,x,z,yaw)=>{
+  const staff=(parent,x,z,yaw,watch=false)=>{
     const rig=BL.agent.create({groundAt:()=>0,x,z,managed:true,scale:BL.pokerModels.DEALER_SCALE});
     rig.poseManaged(1,x,0,z,yaw,0,false,true);
-    if(rig.wear.fitted)rig.wear.outfit("poker");
+    if(rig.wear.fitted){rig.wear.outfit(watch?"security":"poker");
+      // a guard watching the deck wears the floor's sunglasses and earpiece
+      if(watch)rig.wear.piece("head",BL.pokerCrowdModels.watcher(),BL.clankerDress.FACE,"head");}
     S.addChild(parent,rig.root);return rig;
   };
   const build=(root,lite)=>{
@@ -23,8 +25,8 @@
       S.addChild(parent,n);return n;
     };
     const box=(x,y,z,w,h,d,color,emissive=0)=>parts.push(M.box({w,h,d,color,emissive,offset:{x,y,z}}));
-    const block=(x,z,w,d)=>solids.push({x:x+6,z:z+53.25,w,d});
-    const deck=add(root,null,0,15.2,0);
+    const block=(x,z,w,d)=>solids.push({x:x-BL.pokerSalons.ROOMS[2].x,z:z+53.25,w,d});
+    const deck=add(root,null,0,BL.rollerMotion.height,0);
     const chips=["#aa4145","#e1bd74","#287664","#e6d9c2"].map(color=>
       M.lathe({segments:8,color,profile:[[.08,0],[.08,lite?.09:.028]]}));
     const blackjack=BL.blackjackFloor.build(places.slice(4),kit,lite);
@@ -84,12 +86,13 @@
       }
       for(const y of [.17,.54,1])parts.push(M.beam(x,y,z,xx,y,zz,y===1?.11:.055,y===.54?green:gold));
     };
-    rail(-25.85,-69.35,13.85,-69.35);rail(-25.85,-37.15,-18.25,-37.15);rail(-13.75,-37.15,13.85,-37.15);
-    for(const x of [-25.85,13.85])rail(x,-69.35,x,-37.15);
-    for(const x of [-18.25,-13.75])rail(x,-37.15,x,-34.25);
-    box(-16,-.06,-35.625,4.5,.12,2.75,stone);
-    for(const dx of [-1.9,-1.7,1.7,1.9])box(-16+dx,.014,-35.625,.065,.024,2.75,gold);
-    for(const x of [-20,8]){
+    const liftX=BL.pokerVault.LIFT.x;
+    rail(-19.85,-69.35,19.85,-69.35);rail(-19.85,-37.15,liftX-2.25,-37.15);rail(liftX+2.25,-37.15,19.85,-37.15);
+    for(const x of [-19.85,19.85])rail(x,-69.35,x,-37.15);
+    for(const x of [liftX-2.25,liftX+2.25])rail(x,-37.15,x,-34.25);
+    box(liftX,-.06,-35.625,4.5,.12,2.75,stone);
+    for(const dx of [-1.9,-1.7,1.7,1.9])box(liftX+dx,.014,-35.625,.065,.024,2.75,gold);
+    for(const x of [-14,14]){
       for(const side of [-1,1]){
         const xx=x+side*2.1;
         box(xx,1.82,-66.45,.26,3.64,.26,green);box(xx,.24,-66.45,.48,.48,.48,brass);
@@ -118,13 +121,14 @@
     return {deck,seats,solids,blackjack,dealers};
   };
   const lift=(root,add,mesh)=>{
-    const {x,z}=BL.pokerVault.LIFT,height=15.2,frame=[],cab=[];
+    // The frame stands from the floor to just over the cab at the deck, under the glass roof.
+    const {x,z}=BL.pokerVault.LIFT,height=BL.rollerMotion.height,top=height+4.3,frame=[],cab=[];
     for(const side of [-1,1]){
       for(const end of [-1,1]){
         const dx=side*2.32,dz=end*2.32;
-        frame.push(mesh(.21,19.8,.21,green,dx,9.9,dz),mesh(.08,19.8,.08,gold,dx-side*.11,9.9,dz-end*.11));
-        for(const y of [.25,3.75,4.2,15.2,19.4])frame.push(mesh(.37,.19,.37,gold,dx,y,dz));
-        for(let y=5;y<15;y+=1.2)frame.push(mesh(.1,.53,.1,cream,dx,y,dz+.11,.72));
+        frame.push(mesh(.21,top,.21,green,dx,top/2,dz),mesh(.08,top,.08,gold,dx-side*.11,top/2,dz-end*.11));
+        for(const y of [.25,3.75,4.2,height,top-.1])frame.push(mesh(.37,.19,.37,gold,dx,y,dz));
+        for(let y=5;y<height;y+=1.2)frame.push(mesh(.1,.53,.1,cream,dx,y,dz+.11,.72));
       }
       cab.push(mesh(.13,1,4.43,green,side*2.16,.5,0),mesh(.16,.09,4.48,gold,side*2.16,1,0));
       for(let k=-2;k<=2;k++)cab.push(mesh(.09,4.2,.07,brass,side*2.17,2.1,k));
@@ -133,19 +137,19 @@
       }
     }
     for(const side of [-1,1]){
-      for(let i=-2;i<=2;i++)frame.push(mesh(.035,19.76,.035,gold,side*2.44,9.88,2.32+i*.039));
+      for(let i=-2;i<=2;i++)frame.push(mesh(.035,top-.04,.035,gold,side*2.44,top/2,2.32+i*.039));
       for(const end of [-1,1]){
         const xx=side*2.31;
-        for(let k=0;k<6;k++){
+        for(let k=0;4.56+1.66*(k+1)<=height;k++){
           const y=4.56+1.66*k;
           frame.push(M.beam(xx,y,end*2.23,xx,y+1.66,end*.55,.065,brass),
             M.beam(xx,y,end*.55,xx,y+1.66,end*2.23,.065,gold));
         }
-        for(const y of [2.6,17.8])frame.push(mesh(.32,.74,.29,cream,xx,y,end*2.44,.91));
+        for(const y of [2.6,height+2.6])frame.push(mesh(.32,.74,.29,cream,xx,y,end*2.44,.91));
       }
       cab.push(mesh(.15,.7,4.22,"#653d28",side*2.12,.48,0),mesh(.09,.08,4.32,gold,side*1.96,1.14,0));
     }
-    for(let k=0;k<4;k++)frame.push(mesh(5.14-.53*k,.21,5.14-.53*k,k%2?brass:gold,0,19.7+k*.21,0));
+    frame.push(mesh(5.14,.21,5.14,gold,0,top,0));
     for(const y of [0,height]){
       const side=y?-1:1;
       frame.push(mesh(3.2,.46,.18,stone,0,y+3.67,side*2.39));
@@ -169,7 +173,7 @@
       leaves.push({end,side,leaf});
     }
     const operator=staff(car,1.2,-1,Math.PI/2),usher=staff(root,x,-28.7,0);
-    const guards=[staff(root,-6,-48.5,0),staff(root,-6,-61.5,Math.PI)];
+    const guards=[staff(root,0,-48.5,0,true),staff(root,0,-61.5,Math.PI,true)];
     for(const g of guards)g.root.position.y=height;
     add(car,mesh(.42,.75,.61,brass,0,.38,0),1.89,0,-.72);
     const lever=add(car,mesh(.1,.78,.1,gold,0,.39,0),1.9,.78,-.72);

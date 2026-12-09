@@ -2,16 +2,16 @@
 (() => {
   "use strict";
   const BL=globalThis.BL=globalThis.BL || {};
-  const bounds=Object.freeze({x0:-26,x1:14,z0:-69.5,z1:-37,ceiling:14.6,deck:15.2});
+  const bounds=Object.freeze({x0:-20,x1:20,z0:-69.5,z1:-37,ceiling:9.3,deck:9.9});
   const stations=[
-    ["Counting machine",-21.5,-49,3.2,2,1.6,"The rollers count a demonstration batch of 21 chips."],
-    ["Sorting bench",-14.2,-49,3.4,2,1.2,"The sorter separates chips into three denominations."],
-    ["Mechanical ledger",-21.5,-55.2,3.2,1.8,1.5,"Account balance"],
-    ["Stamp press",-14.2,-55.2,3.4,2,1.5,"The press stamps a treasury receipt for this demonstration."],
-    ["Display safe",9.2,-49,3.4,2,2.5,"Gold bars and coloured chips fill the display safe."],
-    ["Inspection desk",1.9,-49,3.4,2,1.2,"A bitcoin divides into 100,000,000 satoshis."],
-    ["Genesis exhibit",9.2,-55.2,3.4,2,2.2,"Bitcoin block 0 dates to 3 January 2009. Its coinbase records that day's Times headline."],
-    ["Lock demonstration",1.9,-55.2,3.4,2,1.8,"The wheel drives the model's radial locking bolts."]
+    ["Counting machine",-15.5,-49,3.2,2,1.6,"The rollers count a demonstration batch of 21 chips."],
+    ["Sorting bench",-8.2,-49,3.4,2,1.2,"The sorter separates chips into three denominations."],
+    ["Mechanical ledger",-15.5,-55.2,3.2,1.8,1.5,"Account balance"],
+    ["Stamp press",-8.2,-55.2,3.4,2,1.5,"The press stamps a treasury receipt for this demonstration."],
+    ["Display safe",15.2,-49,3.4,2,2.5,"Gold bars and coloured chips fill the display safe."],
+    ["Inspection desk",7.9,-49,3.4,2,1.2,"A bitcoin divides into 100,000,000 satoshis."],
+    ["Genesis exhibit",15.2,-55.2,3.4,2,2.2,"Bitcoin block 0 dates to 3 January 2009. Its coinbase records that day's Times headline."],
+    ["Lock demonstration",7.9,-55.2,3.4,2,1.8,"The wheel drives the model's radial locking bolts."]
   ];
   const near=(x,z)=>{
     for(let i=0;i<stations.length;i++){

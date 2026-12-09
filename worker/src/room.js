@@ -189,7 +189,7 @@ export class Room extends DurableObject {
         this.cloudsRev = clouds && Number.isSafeInteger(clouds.revision) ? clouds.revision : 0;
       }, () => { this.clouds = []; this.cloudsRev = 0; });
       await this.restoring("rollers",state=>{
-        if(!state)return;
+        if(!state || state.layout!==rollers.LAYOUT)return;
         this.rollers=state;
         for(const g of state.grants.slice())if(!this.players.has(g.id) && !g.until)rollers.disconnect(state,g.id,Date.now());
         if(state.catch && !this.players.has(state.catch.id))rollers.disconnect(state,state.catch.id,Date.now());
@@ -444,13 +444,13 @@ export class Room extends DurableObject {
   async rollerEntry(p,floor) {
     const s=this.rollers,token=p.connectionToken;
     if(!s || this.copy || p.suite || p.suiteEntry || p.rollerCheck || p.held || !p.body || p.zone!=="emberden" || p.cabinet ||
-      rollers.controlled(s,p.id) || (floor==null?!rollers.deck(p):!rollers.near(p,floor)))return;
+      rollers.controlled(s,p.id) || (floor==null?!rollers.over(p):!rollers.near(p,floor)))return;
     p.rollerCheck=true;
     try{
-      const qualified=floor===15.2 || !!rollers.guest(s,p.id) || await rollers.qualifies(this.env,p.id);
+      const qualified=floor===rollers.HEIGHT || !!rollers.guest(s,p.id) || await rollers.qualifies(this.env,p.id);
       if(this.players.get(p.id)!==p || p.connectionToken!==token || !p.body || p.held || p.zone!=="emberden")return;
       if(floor==null){
-        if(!rollers.deck(p))return;
+        if(!rollers.over(p))return;
         rollers.visit(s,p,qualified,Date.now());
       }else{
         const error=rollers.request(s,p,floor,qualified,Date.now());
@@ -467,10 +467,10 @@ export class Room extends DurableObject {
     const s=this.rollers;
     if(rollers.controlled(s,p.id))return false;
     const grant=rollers.guest(s,p.id),chasing=s.chase.some(a=>a.id===p.id);
-    if(rollers.deck(msg)){
+    if(rollers.over(msg)){
       if(grant)grant.until=0;
       else if(!chasing && !p.rollerCheck)this.background(Promise.resolve().then(()=>this.rollerEntry(p,null)));
-    }else if((grant || chasing) && !rollers.near(msg,15.2)){
+    }else if((grant || chasing) && !rollers.near(msg,rollers.HEIGHT)){
       rollers.leave(s,p.id);this.advanceRollers();
     }
     return true;

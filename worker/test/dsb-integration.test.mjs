@@ -693,7 +693,7 @@ test("High Rollers room sends two visitors and a late arrival the same manifest 
   room.sockets=new Map();room.players=new Map();room.rollers=protocol.rollers.fresh();room.pinTries=new Map();room.chatBuckets=new Map();
   const join=id=>{
     const sent=[],ws={serializeAttachment(){},send:raw=>sent.push(JSON.parse(raw))};
-    const p=room.record(ws,{id,login:"YellowBrokeIt",body:"YellowBrokeIt",zone:"emberden",x:-16,y:0,z:-28});
+    const p=room.record(ws,{id,login:"YellowBrokeIt",body:"YellowBrokeIt",zone:"emberden",x:-10,y:0,z:-28});
     room.players.set(id,p);room.sockets.set(ws,p);
     return {p,sent,call:()=>room.webSocketMessage(ws,JSON.stringify({t:"lift",floor:0}))};
   };
@@ -711,8 +711,10 @@ test("High Rollers room sends two visitors and a late arrival the same manifest 
   room.rollers=structuredClone(saved.get("rollers"));
   now=room.rollers.trip.end;room.advanceRollers();
   assert.ok(room.deckGuest(1));
-  Object.assign(b.p,{x:-6,y:15.2,z:-48.5});
+  Object.assign(b.p,{x:0,y:9.9,z:-48.5});
   await room.rollerEntry(b.p,null);
+  assert.equal(b.sent.at(-1).held,null);
+  now+=3000;room.advanceRollers();
   const held=b.sent.at(-1).held;
   assert.equal(held.id,2);
   assert.deepEqual(a.sent.at(-1).held,c.sent.at(-1).held);
@@ -760,7 +762,7 @@ test("treasury visitors share one timed machine movement, including arrivals and
   room.env={};room.sockets=new Map();room.players=new Map();room.chatBuckets=new Map();room.pinTries=new Map();
   const add=(id,zone)=>{
     const heard=[],ws={send:text=>heard.push(JSON.parse(text)),serializeAttachment() {}};
-    const p=room.record(ws,{id,zone,login:"YellowBrokeIt",body:"YellowBrokeIt",x:-21.5,y:0,z:-47});
+    const p=room.record(ws,{id,zone,login:"YellowBrokeIt",body:"YellowBrokeIt",x:-15.5,y:0,z:-47});
     room.players.set(id,p);room.sockets.set(ws,p);
     return {p,heard};
   };

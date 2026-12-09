@@ -485,7 +485,7 @@ export const parseClientMessage = (text) => {
     if (typeof msg.on !== "boolean" || msg.roster !== undefined && (typeof msg.roster !== "string" || !/^[a-f0-9]{64}$/.test(msg.roster))) return null;
     return { t: "hub", on: msg.on, ...(msg.props === true ? { props: true } : {}), ...(msg.roster !== undefined ? { roster: msg.roster } : {}) };
   }
-  if(msg.t==="lift")return msg.floor===0 || msg.floor===15.2?{t:"lift",floor:msg.floor}:null;
+  if(msg.t==="lift")return msg.floor===0 || msg.floor===rollers.HEIGHT?{t:"lift",floor:msg.floor}:null;
   if (msg.t === "suite")return pokerSuites.parse(msg);
   if (msg.t === "treasury") return Number.isInteger(msg.index) && msg.index>=0 && msg.index<TREASURY.stations.length ? {t:msg.t,index:msg.index} : null;
   if (msg.t === "prop") return PROP_KINDS.has(msg.k) && Array.isArray(msg.a) && msg.a.length === 6 && msg.a.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= PROP_RANGE) ? { t: "prop", k: msg.k, a: msg.a } : null;

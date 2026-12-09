@@ -953,8 +953,8 @@
     S.addChild(environment, cashier.root);
     const signY = 6.4;
     for (const sheet of geo.vaultRime) S.addChild(environment, node(sheet, 0, 0, -BL.pokerGlazing.END_Z));
-    S.addChild(environment, node(geo.vaultSign, -6, signY, -36.18),
-      node(geo.title.geometry, -6, signY, -35.85));
+    S.addChild(environment, node(geo.vaultSign, 0, signY, -36.18),
+      node(geo.title.geometry, 0, signY, -35.85));
     return { root, updateInstruments, tables, wallSeats, fixtures, sparkle, rays, hall, statues, floor, vault, glazing, games, blackjack, waterfrontSign, cashier, westernTree };
   };
   // Banana Club's fittings as axis-aligned boxes (centre, half-extents) in room coordinates; the geometry is built from
@@ -966,7 +966,8 @@
   const HIGH_ROLLER = 7;
   const FURNITURE = Object.freeze([
     { kind: "lift", x: BL.pokerVault.LIFT.x, z: BL.pokerVault.LIFT.z, hx: BL.pokerVault.LIFT.half, hz: BL.pokerVault.LIFT.half, solid: true },
-    { kind: "bar", x: 10, z: -34.55, hx: 8, hz: 1.65, solid: true, stools: [-6,-3,0,3,6] },
+    // Its inner end stops clear of the vault arch's east post (x 3.48).
+    { kind: "bar", x: 11.25, z: -34.55, hx: 6.75, hz: 1.65, solid: true, stools: [-6,-3,0,3,6] },
     // Each table's sign and its theme piece's side table, boxed round as turned (SIGN_YAW).
     ...TABLES.flatMap(t=>[{kind:"eraSign",x:t.x+SIGN_X,z:t.z+SIGN_Z,hx:.85,hz:.65,solid:true},{kind:"eraStand",x:t.x+STAND_X,z:t.z+STAND_Z,hx:.53,hz:.48,solid:true}]),
     {kind:"founderChair",x:TABLES[0].x+FOUNDER.x,z:TABLES[0].z+FOUNDER.z,hx:1.04,hz:.81,solid:true},
@@ -1033,7 +1034,46 @@
   };
   // `live` tests each chair where it stands (`chairOut`); otherwise every chair is taken as drawn out, for what is laid
   // once and must hold whatever the tables do: the crowd's lattice, its places round the room.
-  const walkableAt = (ax, az, bx, bz, actor, live) => {
+  // Climbing (the visitor's own Ooga alone, `setClimber`): the plinth and the bronze bull on it, and each table the scene
+  // calls `open` (none of its players live), are surfaces to stand on. A body at feet `y` is held off one only below
+  // a step under its top, and `surfaceAt` gives the highest top within a step over the feet, as the hub's layered ground does.
+  const CLIMB = BL.pilot.WALK.step, PLINTH_TOP = 0.56;
+  let climber = null, tableOpen = null;
+  const setClimber = (actor, open) => { climber = actor || null; tableOpen = open || null; };
+  // A table counts while the scene has it open, and stays ground under the climber standing on it after it closes (a live
+  // player sitting down at it), so the Ooga up there is never dropped inside it: it walks or jumps off as from any table.
+  const onTop = (i) => { if (!climber || !climber.root) return false; const p = climber.root.position, t = TABLES[i], u = (p.x - t.x) / TOP_A, w = (p.z - t.z) / TOP_B;
+    return u * u + w * w <= 1 && p.y - (climber.baseY || 0) >= RAIL_TOP - CLIMB; };
+  const tableGround = (i) => tableOpen(i) || onTop(i);
+  const plinthTop = (x, z) => {
+    const dx = x - F.X, dz = z - F.Z;
+    return dx * dx + dz * dz > F.RADIUS * F.RADIUS ? -Infinity : Math.max(PLINTH_TOP, BL.pokerBull.worldTop(dx, dz));
+  };
+  // The highest of the plinth and bull under a body's footprint: its middle and four points round it.
+  const plinthUnder = (x, z, r) => {
+    const k = r * 0.7;
+    return Math.max(plinthTop(x, z), plinthTop(x + k, z), plinthTop(x - k, z), plinthTop(x, z + k), plinthTop(x, z - k));
+  };
+  const tableUnder = (x, z) => {
+    if (!tableOpen) return -Infinity;
+    for (let i = 0; i < TABLES.length; i++) {
+      const t = TABLES[i], u = (x - t.x) / TOP_A, w = (z - t.z) / TOP_B;
+      if (u * u + w * w > 1 || !tableGround(i)) continue;
+      const fu = (x - t.x) / FELT_A, fw = (z - t.z) / FELT_B;
+      return fu * fu + fw * fw <= 1 ? FELT_Y : RAIL_TOP;
+    }
+    return -Infinity;
+  };
+  // The climbable surface highest within a step over `feet` at (x, z), or -Infinity.
+  const surfaceAt = (x, z, feet) => {
+    let top = -Infinity;
+    const p = plinthTop(x, z), t = tableUnder(x, z);
+    if (p <= feet + CLIMB) top = p;
+    if (t <= feet + CLIMB && t > top) top = t;
+    return top;
+  };
+  const walkableAt = (ax, az, bx, bz, actor, live, y) => {
+    const climbing = actor && actor === climber && y !== undefined;
     const r = actor?.bodyRadius || 0.4;
     // Leave room to reach the glass, but never continue through the wall behind it.
     const rear = Math.abs(bx) < BL.bifrostModels.WINDOW.halfW - r ? REAR_WALL_Z - 0.01 : 35.5 - r;
@@ -1046,9 +1086,13 @@
     for (let i = 0; i < TABLES.length; i++) {
       const t = TABLES[i];
       if (t.x < left || t.x > right || t.z < near || t.z > far) continue;
+      if (climbing && y >= RAIL_TOP - CLIMB && tableOpen && tableGround(i)) continue;
       const x = (ax - t.x) / rx, z = (az - t.z) / rz;
+      // (the climber already inside a table's reach, come down off one that closed under it, walks out of it: any step
+      // that takes it no further in)
+      const ex = (bx - t.x) / rx, ez = (bz - t.z) / rz, inside = actor && actor === climber && x * x + z * z < 1 && ex * ex + ez * ez >= x * x + z * z;
       const u = d ? Math.max(0, Math.min(1, -(x * dx + z * dz) / d)) : 0;
-      if ((x + u * dx) ** 2 + (z + u * dz) ** 2 < 1) return false;
+      if (!inside && (x + u * dx) ** 2 + (z + u * dz) ** 2 < 1) return false;
       for (let j = 0; j < SEATS.length; j++) {
         const s = SEATS[j], at = live ? chairOut[i * SEATS.length + j] : CHAIR_OUT;
         const sx = t.x + s.edgeX + s.nx * at, sz = t.z + s.edgeZ + s.nz * at;
@@ -1065,10 +1109,12 @@
     }
     for (let i = 0; i < blockers.length; i++) if (crosses(ax, az, bx, bz, r, blockers[i])) return false;
     // The swept step must clear the Charging Bull’s plinth, including the walker’s own radius.
+    // A climber may stand on it wherever its top is within a step of the feet.
+    if (climbing) return plinthUnder(bx, bz, r) <= y + CLIMB;
     const k = dd ? Math.max(0, Math.min(1, ((F.X - ax) * vx + (F.Z - az) * vz) / dd)) : 0;
     return (ax + k * vx - F.X) ** 2 + (az + k * vz - F.Z) ** 2 >= (F.RADIUS + r) ** 2;
   };
-  const walkable = (ax, az, bx, bz, y, height, actor) => walkableAt(ax, az, bx, bz, actor, true), walkableNow = walkable;
+  const walkable = (ax, az, bx, bz, y, height, actor) => walkableAt(ax, az, bx, bz, actor, true, y), walkableNow = walkable;
   const planWalkable = (ax, az, bx, bz, y, height, actor) => walkableAt(ax, az, bx, bz, actor, false);
   /** Writes into `out` the nearest point, on rings 0.5 m apart out to 4 m in sixteen directions, where a body may stand
    *  (`plan`: whatever the chairs do). */
@@ -1249,6 +1295,6 @@
   const CHANDELIER_SLOT = TABLES.length, HALL_SLOTS = TABLES.length + 3;
   BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, CHANDELIER_SLOT, HALL_SLOTS, TABLE_K, CARD_K, CARD_W, CARD_L, CHIP_R, BOARD_GAP, BOARD_PITCH, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, EDGE_A, EDGE_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS,
     PLAQUE_HW, PLAQUE_HD, CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, BLACKJACK, ROW_GAP, GAMES, SEATS,
-    SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, geometrySteps, card, CARD_LIFT, cardRise, riseCards, build, holidays, walkable, planWalkable, crosses, setLite, nearestClear,
+    SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, geometrySteps, card, CARD_LIFT, cardRise, riseCards, build, holidays, walkable, planWalkable, crosses, setLite, nearestClear, setClimber, surfaceAt,
     chairOut, seatChair, stepChairs, chairHip, seatFwd, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, spectatorLegs, sitPose, standPose };
 })();

@@ -562,6 +562,9 @@
     // Its boughs reach about 0.9 over its middle and its bow's tails about 1.3 under it, at its own size.
     const GREAT = 1.9, great = S.createNode({ geometry: ring, position: { x: G.SIDE_X - .45, y: G.HEAD - .1 - .9 * GREAT, z: 0 } });
     great.rotation.y = -Math.PI / 2; great.scale.x = great.scale.y = great.scale.z = GREAT; S.addChild(root, great);
+    // Its twin over the west door, the way out over the bridge to the chapel, at the same height on the glass.
+    const west = S.createNode({ geometry: ring, position: { x: G.WEST_X + .45, y: great.position.y, z: 0 } });
+    west.rotation.y = Math.PI / 2; west.scale.x = west.scale.y = west.scale.z = GREAT; S.addChild(root, west);
     // A single nine-light hanukkiah, between the trays on the green marble bar, lit for the night the room is built in.
     put(menorahPlinth(lite), 9.15, 1.02 - MENORAH_BASE, -33.52);
     put(menorah(lite, candlesLit(date)), 9.15, 1.02 + MENORAH_LIFT, -33.52);
