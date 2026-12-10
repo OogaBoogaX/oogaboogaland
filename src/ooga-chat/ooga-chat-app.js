@@ -80,6 +80,7 @@
       memory,
       preferenceKey: storageKey(adapter.kind, "muted."),
       bareKey: storageKey(adapter.kind, "voice-bare"),
+      micKey: storageKey(adapter.kind, "voice-mic"),
       // A voice connection dropped, or a lease went unanswered: the feed's socket is asked whether it still lives.
       stall: () => feed?.wake?.(true),
       broker: () => state.mode === "live" && state.boot ? adapter.media(state.boot, state.room?.id) : null,

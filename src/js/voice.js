@@ -115,6 +115,10 @@
     && typeof window.AudioWorkletNode === "function" && typeof window.AudioContext === "function" ? BL.micFilter.url : "";
   // Every other player's voice at once (the speaker button's panel, sound-panel.js), for this browser on every visit.
   const PLAYERS_KEY = "oogaboogaland.voice-players-level";
+  // The microphone last picked (`selectDevice`), for this browser on every visit: a join, where nothing has been chosen
+  // this page, asks for it as an `ideal`, so a reload opens the same one and a device that is gone falls back to the
+  // browser's choice. A pick of the default (`""`) clears it and means the browser's default.
+  const MIC_KEY = "oogaboogaland.voice-mic";
   // Gains support a modest +6 dB boost on desktop as well as iOS, whose elements ignore their volume.
   // Without Web Audio, keep the element path and expose only the volume range it can actually play.
   const volumeProbe = document.createElement("audio");
@@ -785,8 +789,22 @@
       if (token === lifecycle) { stats.joining = false; emit(); }
     }
   };
-  const micConstraints = (deviceId = stats.deviceId) => ({ audio: { echoCancellation: true, noiseSuppression: true,
-    autoGainControl: true, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } });
+  const savedMic = () => {
+    try { return localStorage.getItem(MIC_KEY) || ""; } catch { return ""; }
+  };
+  const rememberMic = (deviceId) => {
+    try {
+      if (deviceId) localStorage.setItem(MIC_KEY, deviceId);
+      else localStorage.removeItem(MIC_KEY);
+    } catch {
+      // Storage off: the choice lasts this page.
+    }
+  };
+  const micConstraints = (deviceId = stats.deviceId, useSaved = false) => {
+    const saved = !deviceId && useSaved ? savedMic() : "";
+    return { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+      ...(deviceId ? { deviceId: { exact: deviceId } } : saved ? { deviceId: { ideal: saved } } : {}) } };
+  };
   const devices = async () => {
     const list = await navigator.mediaDevices.enumerateDevices();
     return list.filter((device) => device.kind === "audioinput").map((device) => ({ deviceId: device.deviceId, label: device.label }));
@@ -839,7 +857,12 @@
   // the new one. A leave, reconnect or revoked microphone invalidates both awaits; a late capture is stopped.
   const selectDevice = async (deviceId) => {
     if (switchingMic || stats.joining || stats.reconnecting) return false;
-    if (!mic) return microphoneWanted ? false : preflight(deviceId);
+    if (!mic) {
+      if (microphoneWanted) return false;
+      const ok = await preflight(deviceId);
+      if (ok) rememberMic(String(deviceId || ""));
+      return ok;
+    }
     if (!stats.publishing && !stats.preflight) return false;
     const old = mic, sender = pubPc && pubSender, pc = pubPc, token = lifecycle, generation = micGeneration;
     const valid = () => mic === old && lifecycle === token && micGeneration === generation && pubPc === pc;
@@ -860,6 +883,7 @@
       dropFilter(); dropMeter();
       mic = stream; stream = null;
       stats.deviceId = String(deviceId || "");
+      rememberMic(stats.deviceId);
       track.onended = micLost;
       micMeter = ownMeter(mic);
       gate();
@@ -948,9 +972,12 @@
     emit();
     let openingReceiver = false, openingPublisher = false;
     try {
-      const stream = mic || await navigator.mediaDevices.getUserMedia(micConstraints());
+      const stream = mic || await navigator.mediaDevices.getUserMedia(micConstraints(stats.deviceId, true));
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) { for (const track of stream.getTracks()) track.stop(); return; }
       mic = stream; stats.permission = "granted";
+      // Opened on the saved pick: name it, so the pickers show it and a later capture asks for it again.
+      const opened = mic.getAudioTracks()[0]?.getSettings?.().deviceId;
+      if (!stats.deviceId && opened && opened === savedMic()) stats.deviceId = opened;
       for (const track of mic.getAudioTracks()) { track.enabled = !stats.muted; track.onended = micLost; }
       micMeter = micMeter || ownMeter(mic);
       // Never awaited: the join publishes the raw track and changes over once the filter stands.
