@@ -43141,7 +43141,9 @@ const chessState = (b) => b.evaluate(`(() => { const C = BL.scenes.chess.debug.c
     title: (e => e.getAttribute("aria-label") || e.textContent)(document.querySelector('[data-chess="result-title"]')) }; })()`);
 const chessPlay = { name: "chess game", why: "playthrough: a visitor picks a side at the panel, orders pieces by clicking squares, the CPU answers, and a mate ends on the results card", run: async (b) => {
   await b.evaluate(`document.querySelector('[data-intro="chess"] .game-intro-go').click()`);
-  const walking = await walkKeys(b, "portlandhodl", 0, 10, [0, 2.2], 0.45);
+  // From the board's middle, where its empty ranks leave room every way: from beside it a step back lands on a stand,
+  // whose card would take the keys.
+  const walking = await walkKeys(b, "portlandhodl", 0, 0, [0, 2.2], 0.45);
   record("chess walking: the Ooga moves with WASD from two camera angles round the board", allWalk(walking), JSON.stringify(walking));
   await b.evaluate(`(() => { document.querySelector('[data-chess-action="start"][data-chess-side="w"]').click(); document.querySelector('[data-scene="chess"] [data-preset="board"]').click(); window.__ooga.advance(1, 1 / 60); })()`);
   const collision = await b.evaluate(`(() => {
@@ -43246,7 +43248,7 @@ const chessPracticeUndo = { name: "chess practice undo", why: "rule: only the se
   record("chess practice: a pit click cannot order a table move, replaying a result earns exactly one increment and one rating change, and a takeback is free only within its grace", r.isolated && r.reset && r.once && r.late && r.increment === 3000, JSON.stringify(r));
 } };
 scene("chess", { query: "chessseed=7&character=portlandhodl", steps: [chessPlay, chessKeep, chessPracticeUndo, trip("chess")] });
-scene("chess", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("chess", { card: '[data-intro="chess"]', required: ["#joy-move", "#joy-look", '[data-chess-action="start"]', "#leave-hud"] })] });
+scene("chess", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("chess", { card: '[data-intro="chess"]', required: ["#joy-move", "#joy-look", '[data-chess-action="start"]', PHONE_LEAVE] })] });
 scene("hub", { label: "weapons", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&weapon=2&mag=1&ammo=6&jetpack=1&gorillarage=1", steps: [hubCombatGate, ...[hubAk, hubMelee, hubJetpack].map(gameCombat)] });
 // Her greeting comes once a page, to a fresh landing nothing has moved, so the guide has its own page.
 scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1", steps: [hubGuide, hubAsk, hubTourInput, hubSharedGuide] });
