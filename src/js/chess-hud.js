@@ -206,8 +206,12 @@
         : r.winner === r.side ? `${me} DEFEATS ${them}` : `${them} DEFEATS ${me}`);
     };
     // Words in the carved signs' lettering where the signs spell every letter of them (a name may not), else as text.
+    const signable = (raw) => {
+      for (const ch of String(raw)) if (ch !== " " && !BL.signGlyphs.SIGN_GLYPHS[ch]) return false;
+      return true;
+    };
     const sign = (node, words) => {
-      if (BL.signGlyphs.signable(words)) { BL.signGlyphs.letter(node, words); return; }
+      if (signable(words)) { BL.signGlyphs.letter(node, words); return; }
       node.removeAttribute("role"); node.removeAttribute("aria-label");
       node.textContent = words;
     };
