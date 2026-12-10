@@ -168,9 +168,7 @@
         stone.push(box(depth, height, 5.8, STONE[band % 3], side * (HALF_X + 0.05), y, mid));
       }
       const length = 0.6 + rand() * 0.7;
-      const drip = M.lathe({ segments: 6, profile: [[0.65, 0], [0.4, -length * 0.45], [0, -length]], color: STONE[2] });
-      for (let i = 0; i < drip.verts.length; i += 3) { drip.verts[i] += side * (HALF_X + 0.1); drip.verts[i + 1] += CEILING + 0.1; drip.verts[i + 2] += z; }
-      stone.push(drip);
+      stone.push(M.moved(M.lathe({ segments: 6, profile: [[0.65, 0], [0.4, -length * 0.45], [0, -length]], color: STONE[2] }), side * (HALF_X + 0.1), CEILING + 0.1, z));
       for (let k = 0; k < 6; k++) veins.push(flat(0.07, 0.6, 0.11, EMBER[k % 2], side * (HALF_X - 0.38), 0.9 + k * 0.7, z + 1.4 + (k % 3) * 0.18, 0.6));
     }
     for (let k = 0; k * 1.25 < CEILING - 0.6; k++) stone.push(box(2 * HALF_X, 0.4, 0.22, STONE[k % 3], 0, 0.8 + k * 1.25, FRONT_Z + 0.65));
@@ -179,16 +177,12 @@
     return { stone: M.merge(...stone), veins: glow };
   };
   // A torch: a stone bracket out of the wall, a bowl on it, a flame in the bowl (the flame is the scene's node).
-  const moveVerts = (geo, x, y, z) => {
-    for (let i = 0; i < geo.verts.length; i += 3) { geo.verts[i] += x; geo.verts[i + 1] += y; geo.verts[i + 2] += z; }
-    return geo;
-  };
   const bracket = (side) => {
     const ox = side === 0 ? 0 : -side, oz = side === 0 ? 1 : 0, parts = [];
     const at = (along, up, w, h, d, color) => parts.push(box(side === 0 ? w : d, h, side === 0 ? d : w, color, ox * along, up, oz * along));
     at(0.18, -0.5, 0.26, 0.9, 0.36, STONE[3]);
     at(0.38, -0.08, 0.3, 0.16, 0.5, STONE[1]);
-    parts.push(moveVerts(M.lathe({ segments: 10, profile: [[0, -0.05], [0.16, -0.04], [0.22, 0.08], [0.2, 0.14], [0, 0.12]], color: "#3a2a20" }), ox * 0.5, 0, oz * 0.5));
+    parts.push(M.moved(M.lathe({ segments: 10, profile: [[0, -0.05], [0.16, -0.04], [0.22, 0.08], [0.2, 0.14], [0, 0.12]], color: "#3a2a20" }), ox * 0.5, 0, oz * 0.5));
     return M.merge(...parts);
   };
   const brazier = () => M.merge(
@@ -332,8 +326,8 @@
       for (let y = 0; y < knight.length; y++) for (let x = 0; x < knight[y].length; x++) {
         if (knight[y][x] === "#") banner.push(flat(0.265, 0.265, 0.035, thread, (x - 3.5) * 0.26, 1.45 - y * 0.26, 0.06, 0.18));
       }
-      const weave = M.merge(...banner);
-      for (const z of [-23, 35]) stone.push(onWall(weave, side, z, 4.5));
+      // A copy for each placement: `onWall` turns and moves the geometry it is given in place.
+      for (const z of [-23, 35]) stone.push(onWall(M.merge(...banner), side, z, 4.5));
     }
     for (const [x, z] of PAMPAS) { const c = pampas(rand, x, z); round.push(...c.round); flatParts.push(...c.flat); }
     const glow = M.merge(...paint);
@@ -492,10 +486,10 @@
     };
     // A cluster of pale crystals growing down out of a rock boss in the roof.
     const crystals = () => {
-      const parts = [moveVerts(M.lathe({ segments: 7, profile: [[0, 0.3], [1.1, 0.25], [0.8, -0.35], [0, -0.55]], color: STONE[3] }), 0, CEILING, 0)];
+      const parts = [M.moved(M.lathe({ segments: 7, profile: [[0, 0.3], [1.1, 0.25], [0.8, -0.35], [0, -0.55]], color: STONE[3] }), 0, CEILING, 0)];
       for (let k = 0; k < 7; k++) {
         const a = k * 2.4, r = k ? 0.45 + (k % 3) * 0.12 : 0, len = k ? 0.9 + (k % 3) * 0.35 : 1.9;
-        parts.push(moveVerts(M.lathe({ segments: 6, profile: [[0, 0], [0.16, -0.12], [0.13, -len * 0.75], [0, -len]], color: k % 2 ? "#ffe2a8" : "#fff2d0", emissive: 0.95 }),
+        parts.push(M.moved(M.lathe({ segments: 6, profile: [[0, 0], [0.16, -0.12], [0.13, -len * 0.75], [0, -len]], color: k % 2 ? "#ffe2a8" : "#fff2d0", emissive: 0.95 }),
           Math.cos(a) * r, CEILING - 0.3, Math.sin(a) * r));
       }
       const g = M.merge(...parts);
