@@ -87,7 +87,19 @@
   const OPEN = 4.25;
   // The terrace door's upper light: glass from the top of the TERRACE sign over the door (poker-terrace.js) to the head.
   const OPEN_TOP = 4.74;
-  const westDoor=Object.freeze({half:OPEN-1.6,top:OPEN_TOP-.59});
+  const westDoor=Object.freeze({half:OPEN-1.6,top:OPEN_TOP-.59,
+    sillInner:WEST_X+.78,sillOuter:-SILL.outer-extension});
+  const westSillHeight = x => TERRACE.top * Math.max(0, Math.min(1,
+    (westDoor.sillInner - x) / (westDoor.sillInner - westDoor.sillOuter)));
+  // A fitted wedge meets the terrace at its inner edge and feathers onto the hall tiles.
+  const westSill = () => {
+    const {sillInner:inner,sillOuter:outer}=westDoor;
+    const stone=box(inner-outer,TERRACE.top+.14,2*OPEN,WHITE,(inner+outer)/2,(TERRACE.top-.14)/2,0,MOONLIT);
+    const v=stone.verts;
+    for(let i=0;i<v.length;i+=3)if(v[i+1]>0 && v[i]>(inner+outer)/2)
+      v[i+1]=BL.pokerFloor.TOP+.006;
+    return stone;
+  };
   const eastWing=grid(OPEN,END_Z,8);
   const eastGrid=Object.freeze([...eastWing].reverse().map(z=>-z).concat(eastWing));
   const side = lite => once("side:" + lite, () => {
@@ -122,6 +134,7 @@
   // corners are the long sides'), mullions, the transom and the head rail.
   // The bar end is glass all along, the vault's doorway apart. The west bridge shares the chapel door width.
   const BRIDGE_X = 19.58, BRIDGE_HALF = BL.pokerLoungeDoor.half;
+  const BRIDGE_KERB = BRIDGE_HALF + .1, BRIDGE_CUT = BRIDGE_KERB + .045;
   // The threshold, crown and chapel deck share one axis. The ice clips the regular
   // glass grid where it crosses a bay. World x offsets are shared with collision.
   const barDoor = Object.freeze({ x:-BRIDGE_X, cut:4.68,
@@ -203,22 +216,26 @@
     const T=TERRACE,parts=[],sign=east?1:-1;
     const left=east?-35.9:24.9,right=east?-24.9:35.9;
     // Keep the full terrace beside each stair core, cutting only the strip above its descending flight.
-    const section=(a,b,outer,trim)=>{
+    const section=(a,b,outer,trim,square=false)=>{
       const mid=(a+b)/2,d=b-a,w=outer-SILL.outer;
-      parts.push(M.merge(K.slab({w,h:T.top-T.under,d,seed:61,veins:10,on:"top",
-        offset:{x:(SILL.outer+outer)/2,y:(T.top+T.under)/2,z:mid}})));
+      parts.push(K.slab({w,h:T.top-T.under,d,seed:61,veins:10,on:"top",square,
+        offset:{x:(SILL.outer+outer)/2,y:(T.top+T.under)/2,z:mid}}));
       if(trim)parts.push(box(.05,.1,d,GOLD,outer+.02,T.top-.05,mid));
       const end=Math.min(outer,T.podiumOut),start=Math.max(a,-T.podiumEnd),stop=Math.min(b,T.podiumEnd);
       if(stop>start)parts.push(box(end-T.podiumIn,T.under-T.podium,stop-start,SHADE,(T.podiumIn+end)/2,(T.under+T.podium)/2,(start+stop)/2));
     };
-    section(-T.endOut,left,T.out,true);section(left,right,26.3,false);section(right,T.endOut,T.out,true);
+    if(east)section(-T.endOut,left,T.out,true);
+    else {
+      // The bridge starts at the rail, inset from the terrace nosing. Butt a square edge against it.
+      section(-T.endOut,-BRIDGE_CUT,T.out,true,true);
+      section(-BRIDGE_CUT,BRIDGE_CUT,RAIL.x,false,true);
+      section(BRIDGE_CUT,left,T.out,true,true);
+    }
+    section(left,right,26.3,false);section(right,T.endOut,T.out,true);
     const rail=(a,b)=>run(parts,lite,true,RAIL.x,sign*a,sign*b,Math.max(1,Math.round(RAIL.sideSegments*(b-a)/(2*RAIL.z))),true);
     rail(-RAIL.z,-35.9);
     if(east){rail(-24.9,-BL.pokerTerrace.halfSpan);rail(BL.pokerTerrace.halfSpan,RAIL.z);}
-    else {
-      const walk=BL.pokerPromenade;
-      rail(-24.9,walk.exitZ-walk.half);rail(walk.exitZ+walk.half,-BRIDGE_HALF);rail(BRIDGE_HALF,RAIL.z);
-    }
+    else {rail(-24.9,-BRIDGE_HALF);rail(BRIDGE_HALF,RAIL.z);}
     return noShadow(moonlit(M.merge(...parts)));
   });
   // What lies outside an end wall, built at +z, fitted between the long sides' pieces.
@@ -429,7 +446,7 @@
     // Open walnut double doors, recessed into the two sides of the central bay.
     // A continuous stone sill joins the interior floor to the raised outer walk.
     const door = once("chapel-entry",()=>{
-      const parts=[box(1.1,.14,2*OPEN,WHITE,WEST_X+.08,TERRACE.top-.07,0),
+      const parts=[westSill(),
         box(.58,.55,2*OPEN,"#40261f",WEST_X,OPEN_TOP-.28,0),
         box(.62,.055,2*OPEN,GOLD,WEST_X,OPEN_TOP-.55,0)];
       for(const s of [-1,1]){
@@ -569,6 +586,6 @@
     return { root, walkway, glass, flames, shardNodes:shards, dispose, panes: () => list, blockers, shatter, update, intact, broken, shards: shardsOut, reset };
   };
   // `balustrade` (a run of the walkway's rail, newels and balusters) and `moonlit` dress the chapel's bridge in the same family.
-  BL.pokerGlazing = Object.freeze({ westDoor, barDoor, barGlass, OPEN, OPEN_TOP, BRIDGE_X, BRIDGE_HALF, SIDE_X, WEST_X, innerSideX, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
+  BL.pokerGlazing = Object.freeze({ westDoor, westSillHeight, barDoor, barGlass, OPEN, OPEN_TOP, BRIDGE_X, BRIDGE_HALF, BRIDGE_KERB, BRIDGE_CUT, SIDE_X, WEST_X, innerSideX, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
     supportAt, HEAL_AFTER, HEAL_TIME, SHARD_LIFE, SHARDS_PER, SHARD_CAP, MAX_BROKEN, sidePosts, endPosts, parts, panes, blockers, build, balustrade: run, moonlit });
 })();

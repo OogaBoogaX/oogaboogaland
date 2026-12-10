@@ -39,11 +39,11 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
     name, a line on what it holds and its unread count, the panels that are up lit and, signed out, the ones that need a
     sign-in greyed out. The Ember Den's own panel comes first among them, in the Ember Den. Choosing one opens it
     and puts the menu away. In the Ember Den's table view, where the panels lie under the table, they are left out.
-  - Leave, back to the parent of the zone the visitor is in, named for where it goes: DSB Studio to DSB Land, DSB Land
-    to the ₿IFRÖST chamber, the chamber to its islet, the islet, Merge Rock, the rainforest or the Sphere's porch to
-    the island at the foot of its bridge, the cave under the lake to the rainforest, the basement to HQ, HQ to the
-    island before its mouth, Ghost Hunter's Arena and its hallway to the Arcade hall (a hunter leaves the hunt first, as
-    Exit hunt does). None on the island itself or on a bridge. The banner's own Leave is kept out of sight.
+  - Leave, where the place still has its banner Leave, pressing it, named for where it goes. Every portal and
+    doorway is walked through, so there is none on the island and its lands, in ₿IFRÖST, DSB Land, the Ember Den or
+    Ooga Arcade (each scene's `wayOut` returns null). A game keeps its Leave, back to where it was opened; a walked
+    place that still has a banner Leave gives directions rather than moving the Ooga. The banner's own Leave is kept
+    out of sight.
   - the account: who is signed in, with Sign out, or Sign in with GitHub
 
   Each item presses the control it stands for, so no scene's wiring changes. Escape, × or a press outside closes it.

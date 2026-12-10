@@ -492,24 +492,7 @@
   // The promenade joins the loggia inside both end posts. Keep a swept body between the sill and rail.
   const promenadeClear=(ax,az,bx,bz,r)=>{
     const limit=RAIL.x-.10-r;
-    const walk=BL.pokerPromenade, west=-limit-wing;
-    // In the ordinary terrace bounds the original sill and furniture checks still apply.
-    // Beyond them, both ends of a sweep must have floor, and the body must clear every railing it crosses.
-    if(Math.min(ax,bx)<west || Math.max(Math.abs(az),Math.abs(bz))>RAIL.z-.10-r){
-      const a=walk.heightAt(ax,az),b=walk.heightAt(bx,bz);
-      if(a===-Infinity && b===-Infinity)return false;
-      if(a===-Infinity || b===-Infinity){
-        const x=a===-Infinity?ax:bx,z=a===-Infinity?az:bz;
-        if(x<west || x>limit || Math.abs(z)>RAIL.z-.10-r)return false;
-      }
-      if((ax<west)!==(bx<west)){
-        const z=az+(bz-az)*(west-ax)/(bx-ax);
-        // A crossing on another bridge leg is already wholly outside the terrace.
-        if((a===-Infinity || b===-Infinity || Math.max(az,bz)>-30) && Math.abs(z-walk.exitZ)>walk.half-.10-r)return false;
-      }
-      if(!walk.railsClear(ax,az,bx,bz,r))return false;
-    }
-    if(Math.max(ax,bx)>limit)return false;
+    if(Math.min(ax,bx)<-limit-wing || Math.max(ax,bx)>limit || Math.max(Math.abs(az),Math.abs(bz))>RAIL.z-.10-r)return false;
     if(BL.pokerModels.crosses(ax,az,bx,bz,r,hall))return false;
     // Only the loggia has furniture. All other stretches are clear between the sill and the rail.
     return Math.max(ax,bx)<inner || Math.min(az,bz)>halfSpan || Math.max(az,bz)<-halfSpan || fixturesClear(ax,az,bx,bz,r);
@@ -590,7 +573,6 @@
     const install = () => {
       const g=K.staticMesh(M.merge(...p));g.castShadow=false;add(root,g);p.length=0;
     };
-    S.addChild(root,BL.pokerPromenade.build(terraceLamp));
     S.addChild(root,BL.pokerVaultStairs.build());
     const floor=BL.pokerFloor.tiles(lite);
     // Reuse full-size casino marble. At the two chamfers only the outermost tile is tapered.
@@ -733,5 +715,5 @@
     for(const y of [-.43,-.13,.23,.60]){const r=y>.2?.165:.134;const band=turned(0,0,0,[[r,y],[r+.007,y+.016],[r,y+.044]],dark,16);S.addChild(pitch,S.createNode({geometry:M.turnedX(band,Math.PI/2)}));}
     const target=add(pitch,M.turnedX(tube,Math.PI/2));return {root,yaw,pitch,target,station};
   };
-  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,bar,mount,build});
+  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,bar,mount,terraceLamp,build});
 })();

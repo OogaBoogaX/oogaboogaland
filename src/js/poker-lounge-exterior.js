@@ -81,7 +81,9 @@
       // Never out past the rim: under it the rock falls away inward, at least a quarter of each metre down.
       d=Math.min(d*belly*chisel*(1+spur(th,y)),R.reach(th,.6-.25*y));
     }
-    return {y,d:d+g.off};
+    // Keep the moss lip behind the bridge recess, including the two rim segments beside the gap.
+    const landing=g.off && Math.cos(th)>0 && Math.abs(Math.sin(th)*d)<I.a*Math.sin(tau/RIM_LITE)+BL.pokerCrossing.GAP_HALF;
+    return {y,d:landing?d:d+g.off};
   };
   // The rock's distance out at bearing th and height y, between its rings (the point under the chapel at -DEPTH).
   const radiusAt=(th,y)=>{

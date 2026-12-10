@@ -1306,7 +1306,7 @@
     if (BL.controls.matches(e, "escape")) {
       // The guide closes before the cursor, the Ooga and the cave are left.
       if (greeter && greeter.escape()) return true;
-      if (!pilot.escape()) leaveCave();
+      pilot.escape();
       return true;
     }
     return false;
@@ -1890,7 +1890,7 @@
         if (scene.booth.mode) return boothTap(scene, p);
         if (!hit) return;
         const o = hit.owner;
-        if (o.kind === "exit") return leaveCave();
+        if (o.kind === "exit") return hud.toast("Walk through the shield to return to the island.");
         if (o.kind === "kiosk") return openBooth(scene);
         if (o.kind === "board") return hud.openBoard(scene.boardView);
         if (o.kind === "greeter") return greeter.greet();
@@ -1928,7 +1928,7 @@
     hud.onPreset(presetView);
     hud.onAction((action, value) => {
       if (action === "reset") { game.resetAll(); location.reload(); }
-      else if (action === "leave") leaveCave();
+      else if (action === "leave") hud.toast("Walk through the shield to return to the island.");
       else if (action === "factory-mute") hud.toast(audio.setMuted(!audio.muted) ? "Sound off" : "Sound on");
       else if (action === "reset-view") pilot.resetCamera();
       else if (action === "mode-preset") return presetView(value);

@@ -162,7 +162,7 @@
   let pictureEpoch = 0, pictureJob = 0, pictureIdle = false, pictureLoading = false, pictureIndex = 0;
   // DSB Land's geography (about 350 ms whole) is built for its picture in small slices during play, not in one task.
   const PLAY_SLICE_MS = 8;
-  let preparedDsb = null, pictureAbort = null, pictureShot = null, travelTo = null;
+  let preparedDsb = null, pictureAbort = null, pictureShot = null;
   const NO_ACTORS = [];
   // The chamber's sound (bifrost-audio.js) and what it follows, written in place each frame: the charge, the world it
   // answers, that window's side of the view and how far the view looks up.
@@ -425,7 +425,7 @@
       if (pilot.modeAction("mode-toggle")) { e.preventDefault(); return true; }
     }
     if (BL.controls.matches(e, "escape")) {
-      if (!pilot.escape()) leaveChamber();
+      pilot.escape();
       return true;
     }
     return false;
@@ -719,7 +719,6 @@
         if (o.kind === "exit") return hud.toast(TIPS.exit[1]);
         if (o.kind === "window") {
           const w = o.window;
-          if (PRESETS[w.row.id]) pilot.goPreset(w.row.id);
           return hud.toast(TIPS[w.kind][1]);
         }
         if (o.kind === "core") {
@@ -741,7 +740,7 @@
     };
     hud.onPreset(presetView);
     hud.onAction((action, value) => {
-      if (action === "leave") leaveChamber();
+      if (action === "leave") hud.toast(TIPS.exit[1]);
       else if (action === "bifrost-mute") hud.toast(audio.setMuted(!audio.muted) ? "Sound off" : "Sound on");
       else if (action === "reset-view") pilot.resetCamera();
       else if (action === "mode-preset") return presetView(value);
@@ -814,15 +813,6 @@
     }) : null;
     lightUp(scene);
     leaving = false;
-    // Map's lands (`navigationLands`) go straight to a world, as walking through its window does in the end.
-    travelTo = (id) => {
-      if (leaving) return false;
-      world.pilot = pilot.player ? pilot.player.traits.name : null;
-      leaving = go(id, null);
-      if (leaving) audio.cue("leave");
-      return leaving;
-    };
-
     bifrostScene.root = root;
     bifrostScene.camera = camera;
     bifrostScene.input = input;
@@ -1155,7 +1145,6 @@
 
   const leave = () => {
     gateWalk?.reset(); gateWalk = null;
-    travelTo = null;
     stopPictures();
     // Left by Back or Forward rather than by a way out of its own, the chamber hands the Ooga on, so the next scene
     // plays the same one; the way out to the island and a window have handed theirs over already.
@@ -1226,14 +1215,14 @@
   BL.scenes = BL.scenes || {};
   bifrostScene.controlsHelp = touch => { const help = pilot.controlsHelp(touch); help.title = "₿IFRÖST · " + help.title; return help; };
   bifrostScene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
-  // Map's list here goes on past the chamber's views to the lands beyond it: each world with a window, travelled to at
-  // once, and the independent sites of the reviewed registry (cave-directory.js, docs/cave-connections.md), each a
+  // Map lists the worlds reached on foot and the independent sites of the reviewed registry (cave-directory.js, docs/cave-connections.md), each a
   // same-tab link that carries nothing of OBL with it, and its source repository.
   const SITE_NOTE = "Opens in this tab; Back returns here. Your OBL identity, inventory and voice stay here, and the site receives normal browser request metadata.";
+  bifrostScene.wayOut = () => null;
   bifrostScene.navigationLands = () => {
     const worlds = [], sites = [];
     for (const w of BL.bifrostModels.WINDOWS) if (w.kind === "travel" && BL.scenes[w.scene]) {
-      worlds.push({ id: `world-${w.id}`, label: w.name, kind: "Through its window", about: `Travel straight to ${w.name}, as through its window in this chamber.`, travel: () => !!travelTo && travelTo(w.scene) });
+      worlds.push({ id: `world-${w.id}`, label: w.name, kind: "Through its window", about: `Walk through the ${w.name} window in the chamber.`, walk: true });
     }
     for (const row of BL.caveDirectory.registry.entries) {
       const host = new URL(row.url).hostname, open = row.status === "open";
