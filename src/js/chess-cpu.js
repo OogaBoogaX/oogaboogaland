@@ -9,7 +9,8 @@
 // move more often the more it gives away, and never anything worse than `slack` behind it, nor a mate.
 // Once done it also says what it found for a coach: `best` (the top-scoring root move, whatever was played) and
 // `rate(from, to, promo)` (a root move's score and the top's, in centipawns for the side to move; a move more than
-// `slack` behind the top scores at most that far behind, and null for a move it did not search).
+// `slack` behind the top scores at most that far behind, and null for a move it did not search). With `queenOnly`,
+// for a player who can promote to a queen alone, `best` and the top are the best of the moves that player can make.
 (() => {
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window;
@@ -61,7 +62,7 @@
   const clock = () => performance.now();
   const DESCEND = 0, PICK = 1, ASCEND = 2;
 
-  const create = ({ game, seed, maxDepth = 3, slack = 0 }) => {
+  const create = ({ game, seed, maxDepth = 3, slack = 0, queenOnly = false }) => {
     if (!(maxDepth >= 1)) throw new Error("chess cpu: maxDepth must be at least 1");
     if (!(slack >= 0)) throw new Error("chess cpu: slack must not be negative");
     const band = Math.max(EPS, slack);
@@ -138,6 +139,8 @@
       return m;
     };
     const margin = (score) => Math.abs(score) >= MATE_BOUND ? 0 : band;
+    // A root move the coach's player can make: every move but a promotion to less than a queen, with `queenOnly`.
+    const playable = (m) => !queenOnly || !S.movePromo(m) || PROMO[S.movePromo(m)] === "q";
     const finish = () => {
       const n = count[0], list = lists[0];
       let top = -INF, k = 0;
@@ -155,8 +158,10 @@
       }
       const promo = S.movePromo(m);
       choice = { from: S.moveFrom(m), to: S.moveTo(m), promo: promo ? PROMO[promo] : undefined };
-      for (let i = 0; i < n; i++) if (rootScore[i] === top) { const b = list[i], bp = S.movePromo(b); best0 = { from: S.moveFrom(b), to: S.moveTo(b), promo: bp ? PROMO[bp] : undefined }; break; }
-      topScore = top;
+      let shown = -INF;
+      for (let i = 0; i < n; i++) if (playable(list[i]) && rootScore[i] > shown) shown = rootScore[i];
+      for (let i = 0; i < n; i++) if (playable(list[i]) && rootScore[i] === shown) { const b = list[i], bp = S.movePromo(b); best0 = { from: S.moveFrom(b), to: S.moveTo(b), promo: bp ? PROMO[bp] : undefined }; break; }
+      topScore = shown;
       done = true;
     };
 
@@ -191,7 +196,8 @@
           ply--;
           const score = -ret;
           if (!ply) rootScore[next[0] - 1] = score;
-          if (score > best[ply]) best[ply] = score;
+          // The root's best narrows the window for the moves after it: with `queenOnly`, only a move the player can make.
+          if (score > best[ply] && (ply || playable(made[0]))) best[ply] = score;
           if (score > alpha[ply]) alpha[ply] = score;
           if (ply && alpha[ply] >= beta[ply]) ret = best[ply];
           else mode = PICK;
