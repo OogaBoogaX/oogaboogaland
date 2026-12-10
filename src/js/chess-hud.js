@@ -18,9 +18,41 @@
   const BL = window.BL;
   const NAMES = ["", "pawn", "knight", "bishop", "rook", "queen", "king"], PLURAL = ["", "pawns", "knights", "bishops", "rooks", "queens", "kings"];
   const SIDE = { w: "Bone", b: "Charcoal" };
+  // Build the intro emblem once. Each strip joins two octagonal rings of the pawn.
+  const buildEmblem = (board) => {
+    if (board.childElementCount) return;
+    const face = (width, height, transform, color) => {
+      const node = document.createElement("i");
+      node.style.width = width + "px"; node.style.height = height + "px";
+      node.style.marginLeft = -width / 2 + "px";
+      node.style.transform = transform; node.style.backgroundColor = color;
+      board.append(node);
+      return node;
+    };
+    const edges = ["#946432", "#79512d", "#a67542", "#81552f"];
+    for (let side = 0; side < 4; side++) {
+      face(52, 5, `rotateZ(${side * 90}deg) translateY(26px) rotateX(-90deg)`, edges[side]);
+    }
+    // Radius and height from the foot, through the collar, to the top of the head.
+    const profile = [[9, 0], [9, 2], [7, 4], [6, 5], [3, 12], [5, 13], [5, 15], [3, 16], [5, 18], [6, 21], [5, 24], [3, 26], [0, 27]];
+    const shades = ["#e5c89a", "#cfac7e", "#bc986d", "#d6b78c", "#ebd2aa", "#fff0cc", "#f8e4bf", "#eed8b1"];
+    const halfSide = Math.sin(Math.PI / 8), apothem = Math.cos(Math.PI / 8);
+    for (let ring = 1; ring < profile.length; ring++) {
+      const [r, z] = profile[ring - 1], [next, top] = profile[ring];
+      const width = 2 * halfSide * Math.max(r, next), run = (next - r) * apothem;
+      const height = Math.hypot(top - z, run), pitch = Math.atan2(top - z, run);
+      const inset = radius => (width / 2 - radius * halfSide) + "px";
+      for (let side = 0; side < 8; side++) {
+        const transform = `translate3d(13px, -13px, ${z}px) rotateZ(${45 * side}deg) translateY(${r * apothem}px) rotateX(${pitch}rad)`;
+        const node = face(width, height, transform, shades[side]);
+        node.style.clipPath = `polygon(${inset(r)} 0, calc(100% - ${inset(r)}) 0, calc(100% - ${inset(next)}) 100%, ${inset(next)} 100%)`;
+      }
+    }
+  };
   const create = (action) => {
     const host = document.getElementById("chess"), stop = new AbortController();
     const q = (name) => host.querySelector(`[data-chess="${name}"]`);
+    buildEmblem(q("emblem"));
     const el = { card: q("card"), cardTitle: q("card-title"), cardLine: q("card-line"), cardControl: q("card-control"), cardActions: q("card-actions"),
       wait: q("wait"), waitLine: q("wait-line"), waitReady: q("wait-ready"), waitCall: q("wait-call"), waitStop: q("wait-stop"), status: q("status"), start: q("start"), game: q("game"), clockW: q("clock-w"), clockB: q("clock-b"), timeW: q("time-w"), timeB: q("time-b"), first: q("first"),
       takenW: q("taken-w"), takenB: q("taken-b"), moves: q("moves"), live: q("live"), pause: q("pause"), undo: q("undo"), resign: q("ask-resign"), again: q("again"), leave: q("leave"), resume: q("resume"), controls: q("controls"), confirm: q("confirm"), results: document.getElementById("chess-results"), resultTitle: q("result-title"), line: q("result-line"), resultClose: q("result-close"),

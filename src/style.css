@@ -11496,6 +11496,48 @@ body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: de
   animation: game-coin 2.6s ease-in-out infinite;
 }
 
+/* The four-square board lies in the XY plane. Its pawn and stone edges have real depth along Z. */
+.chess-intro-emblem {
+  width: 76px;
+  height: 58px;
+  margin: 12px auto;
+  position: relative;
+}
+
+.chess-intro-board {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  width: 52px;
+  height: 52px;
+  transform-style: preserve-3d;
+  transform: rotateX(55deg) rotateZ(45deg);
+  animation: chess-intro-turn 7s linear infinite;
+}
+
+.chess-intro-board::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(#b67d42 25%, #e8d2ae 0 50%, #b67d42 0 75%, #e8d2ae 0);
+}
+
+.chess-intro-board > i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform-origin: 50% 0;
+}
+
+@keyframes chess-intro-turn {
+  from { transform: rotateX(55deg) rotateZ(45deg); }
+  to { transform: rotateX(55deg) rotateZ(405deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chess-intro-board { animation: none; }
+}
+
 .game-intro-goal {
   margin: 0;
   font-size: 14px;
