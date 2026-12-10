@@ -80,7 +80,7 @@
   };
 
   // `hold(on)` keeps the scene's walker still while the flight runs; `muted()` is the scene's mute; `onArrive` hands
-  // the camera back to the walk; `onLeave` goes back to ₿IFRÖST from inside the passage.
+  // the camera back to the walk; `onLeave` answers Leave and Escape inside the passage with the way out on foot.
   const create = ({ root, camera, avatar, pilot, fx, exterior, scene, renderOpts, land, gate, hold, muted, onArrive, onLeave }) => {
     const K = kit(), rand = BL.math.mulberry32(51037), a = avatar.root.position, height = avatar.bodyHeight;
     const home = { x: a.x, y: a.y, z: a.z, yaw: avatar.root.rotation.y }, foot = { x: gate.root.position.x, y: land.heightAt(gate.root.position.x, gate.root.position.z), z: gate.root.position.z };

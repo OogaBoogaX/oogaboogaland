@@ -333,6 +333,13 @@
     const commit = (solo = false) => {
       const room = ROOMS.get(g.selection);
       if (!room || g.state !== "keypad" && g.state !== "account") return;
+      if (g.remote) {
+        const cave = crew.player, p = cave?.root.position;
+        if (!p || !nearKeypad(p.x, p.y - cave.baseY + 1.1, p.z)) {
+          show("Walk up to the keypad beside the doors to enter");
+          return;
+        }
+      }
       const net = BL.net.state;
       if (!solo && lockedRoom(room.id) && g.pass !== room.id) { askPin(room.id); return; }
       if (!solo && !net.resolved) {
@@ -343,7 +350,7 @@
       g.room = room;
       g.mode = !solo && net.me ? "shared" : "solo";
       g.login = g.mode === "shared" ? net.me.login : null;
-      // From the bridge, the view glides into the Ooga's eyes where it stands, and the walk in starts from there.
+      // A selection made from the bridge can enter once the Ooga reaches the keypad.
       g.bridged = g.remote;
       if (g.remote) { g.remote = false; zoomIn(); }
       const cave = crew.player;

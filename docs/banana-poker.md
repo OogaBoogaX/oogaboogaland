@@ -25,7 +25,7 @@ The local poker browser playthrough covers practice hands, the ₿IFRÖST return
 
 Follow the stream of amber blocks past the Bitcoin-orange Charging Bull to the Genesis Vault. Walk through the open door and use **Act** at the eight treasury exhibits. The ledger shows your available chips. Cold Storage opens from the far end of the treasury.
 
-To find the Cypherpunk Lounge, go through the open double doors in the casino’s west wall. Walk straight across the terrace and follow the strip of amber code down the middle of the 150 m marble bridge to the chapel island. The lantern walk joins the bridge from the side. Farther along the bridge, flecks of amber light resolve into a ₿. Stars, lanterns and the chapel light reflect in the dark marble between the bridge’s ivory borders. The reflections fade as slow banks of fog cross the path. In the thickest stretch you can see just a few spans ahead. The hooded figure’s eyes cast the same amber light in a slow sweep that continues over the forecourt. Follow it until the fog lifts and reveals the chapel, its parapet and the roots hanging below the island. Zoom is held short on the bridge and the bird's-eye view is refused there, and a player in the chapel is not drawn to one in the hall. The doors slide open onto the finished stained-glass nave. Follow the white marble path through the flowering desert garden to walk all the way around the chapel. Hummingbirds visit the trumpet flowers along the path, and from the parapet you can look down at the roots. Look on the front of the central lectern for the founder’s pass, then return to the treasury to enter Cold Storage. Inside the glacier cave, an ice carving of the ₿IFRÖST core glyph turns above a fractured plinth.
+To find the Cypherpunk Lounge, go through the open double doors in the casino’s west wall. Walk straight across the terrace and follow the 150 m marble bridge to the chapel island. Amber blocks float above scrolling code under the same brass-edged glass as the casino floor. Lanterns stand above bronze rings and gold diamonds along both rails. Farther along the bridge, flecks of amber light resolve into a ₿. Stars, lanterns and the chapel light reflect in the bridge’s softly glowing white marble. The reflections fade as slow banks of fog cross the path. In the thickest stretch you can see just a few spans ahead. The hooded figure’s eyes cast the same amber light in a slow sweep that continues over the forecourt. Follow it until the fog lifts and reveals the chapel, its parapet and the roots hanging below the island. Zoom is held short on the bridge and the bird's-eye view is refused there, and a player in the chapel is not drawn to one in the hall. The doors slide open onto the finished stained-glass nave. Follow the white marble path through the flowering desert garden to walk all the way around the chapel. Hummingbirds visit the trumpet flowers along the path, and from the parapet you can look down at the roots. Look on the front of the central lectern for the founder’s pass, then return to the treasury to enter Cold Storage. Inside the glacier cave, an ice carving of the ₿IFRÖST core glyph turns above a fractured plinth.
 
 Once Cold Storage is open there is a second way in, from the island. A ring glows under the back of the ₿IFRÖST islet. Fly up into it on the jetpack and your Ooga rises out of an ice tube in Cold Storage, facing the room. While the room is locked, the ring says so once and the Ooga falls on. The founder’s pass, a big win and the twenty-first visit all open it, and the game reads them in one place, `game.coldStorageOpen()`.
 
@@ -43,7 +43,7 @@ Fly above the eastern cornice and release Jump over the glass to land on the cur
 
 Upstairs are four poker and four blackjack tables, the telescope and two seating areas overlooking the water. Use **Act** near a table to join. Use the lift to ride back down for free. Arriving by jetpack takes the same chip check. Guards chase unauthorized visitors and can send them back through the glass to the main floor.
 
-The vault-side jazz stage counts blocks until the next halving. The river, dome and Whale Watch aquarium also use recent transactions sampled by the existing mempool socket. A passing whale represents a transaction with at least 10 BTC in total outputs, including change. A new high in Kraken’s BTC/USD trading history brings up the hall lights and sounds a short fanfare. The first reading establishes a silent baseline.
+The river, dome and Whale Watch aquarium use recent transactions sampled by the existing mempool socket. A passing whale represents a transaction with at least 10 BTC in total outputs, including change. A new high in Kraken’s BTC/USD trading history brings up the hall lights and sounds a short fanfare. The first reading establishes a silent baseline.
 
 ## Play
 
@@ -68,9 +68,10 @@ it shows a picture of the room. The same Ooga appears directly in the room,
 without a title card or transition animation. Opening the room's address
 directly puts the player straight into the room too; the room has no title card,
 and its tips are in the Controls dialog. The return mirror brings them
-back to ₿IFRÖST, in front of that window, as does the HUD's Leave. Escape on foot,
-with nothing else to close, asks first: **Stay** (the default) keeps the player in
-the room, as do Escape and a press outside the question; **Leave** goes.
+back to ₿IFRÖST, in front of that window; it is the only way out. The HUD's Leave
+says so. Escape on foot, with nothing else to close, asks first: **Stay** (the
+default) keeps the player in the room, as do Escape and a press outside the
+question; **Got it** also keeps them there and points them to the mirror.
 
 On the gaming floor, walk up to a chair to see its table number and name. Facing an empty one, **Sit down** (Y on a keyboard) takes that seat. **Watch** (V, or on the Ember Den tab) keeps that table's players, board and pot in a panel at the left while you walk the room; press its name to fold it, or the cross to stop. Jump lets you move past tables.
 

@@ -189,11 +189,13 @@ server.listen(port, host, () => {
   console.log(`serving http://${host}:${port}/ (the staged site; try /rally) and http://${host}:${port}/src/ (sources)`);
   if (!watching) return;
   let timer = null;
-  // The build writes the cast's generated file itself (scripts/characters.mjs); watching it would rebuild forever.
-  // A change to the cast is a change under src/characters/, which is watched.
-  const generated = join("js", "characters.gen.js");
+  // Watch the character and equipment sources, skipping the files the build writes itself.
+  const generated = new Set([
+    "characters.gen.js", "equipment-hats.gen.js", "equipment-hat-data.gen.js",
+    "equipment-wardrobe.gen.js", "equipment-wardrobe-data.gen.js",
+  ].map(name => join("js", name)));
   watch(src, { recursive: true }, (_, file) => {
-    if (file === generated) return;
+    if (generated.has(file)) return;
     if (file) console.log(`changed ${file}`);
     clearTimeout(timer);
     timer = setTimeout(rebuild, 100);

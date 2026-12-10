@@ -708,7 +708,7 @@
     const mapProvider = {
       names: () => destinationNames, label: name => destinationLabels[name], selected: () => detachedPreset,
       controlled: () => document.body.dataset.activeScene === "hub" && !!(modeActor || gorillaEntry),
-      travels: () => document.body.dataset.activeScene === "hub" && !!gorillaEntry,
+      directionsOnly: () => !!gorillaEntry,
       available: () => modeVisible && destinationNames.length > 0 && !el.modeDestination.hidden,
       position: () => (gorillaEntry || modeActor)?.root.position || null,
       travel: name => actionHandler ? actionHandler("mode-preset", name) : false

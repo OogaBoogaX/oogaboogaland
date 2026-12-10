@@ -82,10 +82,12 @@
   // between the two. Ties go to the top, then to the z faces. `on` overrides the rule: "top" veins the top alone, and
   // "sides" goes round the four upright faces (+z, +x, -z, -x) from a face the seed picks, for a block whose top is
   // hidden, as a plinth's is under its statue.
-  const slab = ({ w, h, d, seed, color = WHITE, veins = 6, offset = {}, on = "largest" }) => {
+  const slab = ({ w, h, d, seed, color = WHITE, veins = 6, offset = {}, on = "largest", square = false }) => {
     const ox = offset.x || 0, oy = offset.y || 0, oz = offset.z || 0, count = veinCount(veins);
-    return once(["slab", w, h, d, seed, color, count, ox, oy, oz, on].join(":"), () => {
-      const bevel = Math.min(w, h, d, 0.3) * 0.2, geo = M.bevelBox({ w, h, d, color, bevel, offset: { x: ox, y: oy, z: oz } });
+    return once(["slab", w, h, d, seed, color, count, ox, oy, oz, on, square].join(":"), () => {
+      const bevel = square ? 0 : Math.min(w, h, d, 0.3) * 0.2;
+      const spec = { w, h, d, color, offset: { x: ox, y: oy, z: oz } };
+      const geo = square ? M.box(spec) : M.bevelBox({ ...spec, bevel });
       const rand = BL.math.mulberry32(seed), rgb = hexToRgb(VEIN), top = w * d, front = w * h, side = d * h;
       const face = on === "sides" ? -1 : on === "top" || top >= front && top >= side ? 1 : front >= side ? 2 : 0;
       for (let i = 0; i < count; i++) {

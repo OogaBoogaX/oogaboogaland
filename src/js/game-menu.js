@@ -135,7 +135,7 @@
     };
     // The way out of where the visitor stands, back to its parent zone: the place's Leave button, named by its words or,
     // for a place's name alone ("Arcade", "Factory"), back to it, unless the scene says otherwise (`wayOut(banner)`,
-    // `{ label, take }` or null: the island and its sub-areas, DSB Land, the Ember Den, Ooga Arcade's arena and hallway).
+    // `{ label, take }` or null: ₿IFRÖST, DSB Land, the Ember Den and Ooga Arcade, left only on foot).
     let way = null;
     const wayOut = (scene) => {
       const leave = scene && document.querySelector(`.topbar [data-scene="${scene}"] [data-action="leave"], .topbar [data-scene="${scene}"][data-action="leave"]`);

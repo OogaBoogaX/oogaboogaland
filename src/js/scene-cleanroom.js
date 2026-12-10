@@ -123,7 +123,7 @@
       if (pilot.modeAction("mode-toggle")) { e.preventDefault(); return true; }
     }
     if (BL.controls.matches(e, "escape")) {
-      if (!pilot.escape()) leaveRoom();
+      pilot.escape();
       return true;
     }
     return false;
@@ -370,7 +370,7 @@
       onTap: (hit) => {
         if (!hit) return;
         const o = hit.owner;
-        if (o.kind === "exit") return leaveRoom();
+        if (o.kind === "exit") return hud.toast("Walk through the doors to return to the island.");
         if (o.kind === "bay") return openLesson(BAYS[o.bay].id);
         if (o.kind === "lesson") return openLesson(o.id);
         if (o.kind === "rule") return openLesson("offline");
@@ -392,7 +392,7 @@
     };
     hud.onPreset(presetView);
     hud.onAction((action, value) => {
-      if (action === "leave") leaveRoom();
+      if (action === "leave") hud.toast("Walk through the doors to return to the island.");
       else if (action === "reset-view") pilot.resetCamera();
       else if (action === "mode-preset") return presetView(value);
       else if (action === "act") pilot.action();

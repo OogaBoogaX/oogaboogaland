@@ -987,7 +987,9 @@
     let musicOut = false;
     const walkOut = () => {
       if (guide.stage || leaving) return;
-      if (!avatar || !nearExit() && Math.hypot(avatar.root.position.x - L.doorStep.x, avatar.root.position.z - L.doorStep.z) > 3) { handOff(); return; }
+      if (!avatar) { handOff(); return; }
+      // Out of reach of the doors, the visitor walks there first: no exit moves an Ooga without a walk.
+      if (!nearExit() && Math.hypot(avatar.root.position.x - L.doorStep.x, avatar.root.position.z - L.doorStep.z) > 3) { hud.toast("Walk up to the Exit button, then press it"); return; }
       // The doorway hands the island an eye pose, even when the room was explored in orbit or detached.
       if (pilot.player !== avatar && !pilot.possess(avatar)) return;
       exitView = pilot.viewState();

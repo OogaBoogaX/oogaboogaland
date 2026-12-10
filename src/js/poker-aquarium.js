@@ -27,17 +27,22 @@
     return g;
   };
   const scenery=lite=>{
-    const reef=M.geometry(), surface=M.geometry(), roomWater=M.geometry(), falls=M.geometry();
+    const reef=M.geometry(), surface=M.geometry(), roomWater=M.geometry(), bridgeWater=M.geometry(), falls=M.geometry();
     const random=BL.math.mulberry32(60138);
     // Clip the water sheet to the stair-core frames. Keep the existing Canvas tile grid and
     // the continuous bed below; only tiles crossed by an enclosure need shorter faces.
     // The crossing runs west. Leave open space under its truss and the floating island.
     const C=BL.pokerCrossing;
-    const dry=[...BL.pokerVaultStairs.shells,{x0:C.BANK.z0,x1:C.WATER_EDGE_Z,z0:-C.BANK.x1,z1:-C.BANK.x0}];
+    // Where the deck displaces the surface, keep water below the solid base of the channel.
+    const underBridge={x0:C.WATER_EDGE_Z,x1:C.HEAD_Z,z0:-C.X-C.HALF,z1:-C.X+C.HALF};
+    const underY=C.DECK_UNDER-.02;
+    const dry=[...BL.pokerVaultStairs.shells,
+      {x0:C.BANK.z0,x1:C.WATER_EDGE_Z,z0:-C.BANK.x1,z1:-C.BANK.x0},underBridge];
     const waterTile=(x0,x1,z0,z1,at=0)=>{
       for(let i=at;i<dry.length;i++){
         const h=dry[i],a=Math.max(h.x0,x0),b=Math.min(h.x1,x1),c=Math.max(h.z0,z0),d=Math.min(h.z1,z1);
         if(a>=b || c>=d)continue;
+        if(h===underBridge)face(bridgeWater,[[a,underY,c],[a,underY,d],[b,underY,d],[b,underY,c]],[29,91,103],.50);
         if(x0<a)waterTile(x0,a,z0,z1,i+1);
         if(b<x1)waterTile(b,x1,z0,z1,i+1);
         if(z0<c)waterTile(a,b,z0,c,i+1);
@@ -113,7 +118,7 @@
         prevWater=vertices;
       }
     }
-    for(const [g,alpha] of [[surface,.53],[roomWater,.53],[falls,.72]]){
+    for(const [g,alpha] of [[surface,.53],[roomWater,.53],[bridgeWater,.53],[falls,.72]]){
       for(const f of g.faces) f.water=g===falls?(lite?true:"codefall"):"moonlit";
       g.glass=alpha;g.twoSided=true;g.castShadow=false;
     }
@@ -174,7 +179,7 @@
       const mesh=M.merge(...bed.stones,bed.plants);mesh.castShadow=false;return pack(mesh);
     });
     const whale=BL.pokerBlueWhale.geometry(lite);
-    return {bedMeshes,shafts:pack(shafts),reef:pack(reef),surface:pack(surface),roomWater:pack(roomWater),falls:pack(falls),whale,offshoreWhale:lite?whale:BL.pokerBlueWhale.geometry(true)};
+    return {bedMeshes,shafts:pack(shafts),reef:pack(reef),surface:pack(surface),roomWater:pack(roomWater),bridgeWater:pack(bridgeWater),falls:pack(falls),whale,offshoreWhale:lite?whale:BL.pokerBlueWhale.geometry(true)};
   };
 
   // One circuit per resident per three minutes. Timestamps keep the lunge, flight and return
@@ -300,12 +305,13 @@
   const build=lite=>{
     if(!cache.has(lite))cache.set(lite,scenery(lite));
     const g=cache.get(lite),root=S.createNode();
-    for(const geom of [g.reef,...g.bedMeshes,g.surface,g.roomWater,g.falls])add(root,geom);
+    for(const geom of [g.reef,...g.bedMeshes,g.surface,g.roomWater,g.bridgeWater,g.falls])add(root,geom);
     const tails=lite?canvasTails(root):null;
     const rays=add(root,g.shafts);
     // Offsets from the bar feeding site, ordered as one outward and returning storm track.
     // Each resident swims locally while the single school, wave and waterfall surge follow the cloud.
-    const sites=[[0,0],[-127,3],[-110,70],[-265,71],[-430,69],[-595,65],
+    // The two stops flanking the island keep the lightning and the feeding site together over water.
+    const sites=[[0,0],[-127,3],[-170,70],[-350,71],[-430,69],[-595,65],
       [-550,8],[-417,4],[-288,7],[-151,4],[0,0],[0,0]];
     const sizes=[1.43,1.32,1.01];
     const residents=sites.map(([x,z],i)=>{
@@ -339,8 +345,10 @@
       const since=clock-(turn+1)*INTERVAL,u=since/INTERVAL,blend=u*u*(3-2*u);
       const from=turn<0?residents[1]:residents[active],to=residents[(turn+1)%residents.length];
       const wind=Math.sin(Math.PI*u)**2;
-      const x=from.offsetX+(to.offsetX-from.offsetX)*blend+wind*3*Math.sin(2*Math.PI*u);
-      const z=from.offsetZ+(to.offsetZ-from.offsetZ)*blend-wind*8;
+      const x=from.offsetX+(to.offsetX-from.offsetX)*blend+wind*2*Math.sin(2*Math.PI*u);
+      // Bow the outbound leg around the island. The wind and its slope vanish at both strikes.
+      const bow=from===residents[2]?46:-8;
+      const z=from.offsetZ+(to.offsetZ-from.offsetZ)*blend+wind*bow;
       const w=residents[active];
       breach.update(since-10,w,calm,x,z,w?w.spillZ-w.offsetZ:rear);
       rays.position.x=calm?0:.38*Math.sin(time*.16);

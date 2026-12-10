@@ -471,7 +471,7 @@
     }
     if (BL.controls.matches(e, "escape")) {
       if (scene && scene.guide.escape()) { e.preventDefault(); return true; }
-      if (!pilot.escape()) leaveHangar();
+      pilot.escape();
       return true;
     }
     return false;
@@ -1642,7 +1642,7 @@
         // A tap on Tess while she watches the faint shape: she leaves it be and answers as she would at work.
         if (o.kind === "tess") { if (scene.tessFor === "shimmer") { scene.unsettled.reset(); scene.guide.lend(null); scene.tessFor = null; } return scene.guide.tap(); }
         if (scene.guide.holding) return;
-        if (o.kind === "exit") return leaveHangar();
+        if (o.kind === "exit") return hud.toast("Walk through the exit to return to the Factory.");
         if (o.kind === "stats" || o.kind === "timeline") return hud.openBoard(scene.boardViews[o.kind]);
         if (o.kind === "firetest" && scene.fire.near && scene.fire.press()) return;
         if (o.kind === "sis" && scene.sis.near && scene.sis.poke()) return;
@@ -1670,7 +1670,7 @@
     };
     hud.onPreset(presetView);
     hud.onAction((action, value) => {
-      if (action === "leave") leaveHangar();
+      if (action === "leave") hud.toast("Walk through the exit to return to the Factory.");
       else if (action === "reset-view") pilot.resetCamera();
       else if (action === "mode-preset") return presetView(value);
       else if (action === "act") pilot.action();

@@ -40,6 +40,7 @@
   // Cross sections of the glazed channel. The same corners cut the stone, support
   // the brass frame and bound each pane. Both lanes share a pane until they fork.
   const FORK = 6, BANK = 2.84, CHANNEL_HALF = MEDALLIONS[1].ro*Math.sin(Math.PI/8), OUTLET = 28, TRACK_Y = -.68;
+  const CODE_BED = TRACK_Y-.074, PANE_Y = TOP+.032;
   const bankAt = z => BANK * Math.max(0, 1-z*z/(FORK*FORK))**3;
   const channelRows = [LOCK_WELL.near, -22, -18, -14, -10];
   for(let k=0;k<=48;k++) channelRows.push(FORK*(k/24-1));
@@ -56,9 +57,9 @@
   // The channel stays deep under the carriers; either shoulder eases up to the round brass rim.
   const outletBed = x => {
     const t=Math.max(0,Math.min(1,(Math.abs(x)/CHANNEL_HALF-.56)/.44));
-    return TRACK_Y-.074+(TOP-(TRACK_Y-.074))*t*t*(3-2*t);
+    return CODE_BED+(TOP-CODE_BED)*t*t*(3-2*t);
   };
-  const gallery = Object.freeze({outletBed,spans, bankAt, FORK, BANK, CHANNEL_HALF, OUTLET, TRACK_Y});
+  const gallery = Object.freeze({outletBed,spans, bankAt, FORK, BANK, CHANNEL_HALF, OUTLET, TRACK_Y, CODE_BED, PANE_Y, PANE_GLOSS});
   // Split a convex face at a vertical plane, preserving its winding and height.
   const split = (points, distance) => {
     const inside=[], outside=[];
@@ -209,19 +210,19 @@
     const source=tile(w,d,seed,"#f0f1f1",["#b9bec2","#cdd0d1","#acb1b7"],lite?2:6,FINE);
     return M.moved(M.merge(source),x,-TILE_H/2,z);
   };
-  // A span of the chapel walk. The marble ribbon uses the runner's forked veins with ivory
-  // shoulders and a flush brass joint. Each strip has its own stone underneath the polish.
-  const bridgeSlab = (w,h,d,seed,lite) => {
-    const y=h/2, hw=w/2, hd=d/2, runner=hw*.66, seam=.025;
-    const g=M.merge(K.slab({w,h,d,seed,color:WHITE,veins:0})), rand=BL.math.mulberry32(seed*7919);
-    rect(g,-runner,-hd+.018,runner,hd-.018,y+LIFT,NERO);
-    veins(g,rand,0,0,runner-.04,hd-.06,y+2*LIFT,lite?4:14,DARK_VEINS,null,lite?BOLD:FINE);
+  // Leave the centre open down to the code bed. The hall's pane carries its own brass edges.
+  const bridgeSlab = (w,h,d,runner,seed,lite) => {
+    // Set the stone back a centimetre so its inner face cannot flicker through the animated lining.
+    const y=h/2, hd=d/2, edge=runner+.01, shoulder=w/2-edge, rand=BL.math.mulberry32(seed*7919);
+    const parts=[M.box({w:edge*2,h:.025,d,color:NERO,offset:{y:.0125-y}})];
     for(const side of [-1,1]){
-      const x=side*(runner+seam);
-      rect(g,x-seam,-hd+.018,x+seam,hd-.018,y+LIFT,GOLD);
-      veins(g,rand,side*(hw+runner)/2,0,(hw-runner)/2-.07,hd-.08,y+LIFT,lite?2:6,VEINS.field,null,lite?BOLD:FINE);
+      const x=side*(edge+shoulder/2);
+      const g=M.box({w:shoulder,h:h+TOP,d,color:K.WHITE,offset:{x,y:TOP/2}});
+      rect(g,side<0?-edge:runner,-hd,side<0?-runner:edge,hd,y+TOP,K.WHITE);
+      veins(g,rand,x,0,shoulder/2-.05,hd-.05,y+TOP+LIFT,lite?1:3,VEINS.field,null,lite?BOLD:FINE);
+      parts.push(g);
     }
-    return g;
+    return M.merge(...parts);
   };
   // Canvas 2D's field tile: the pattern cut into its top side by side (a white octagon, or a diamond, and the four dark
   // corner triangles), since its painter's sort cannot draw a flat laid over a larger one; plain sides, no veins.
@@ -480,10 +481,13 @@
       const ids = ordered.map(p => { geo.verts.push(p[0], -p[1], 0); return geo.verts.length / 3 - 1; });
       geo.faces.push({ i: ids, color: [0, 0, 0], emissive: 0, glossScale });
     };
-    const xs = new Set([-24.25 - WEST_EXTENSION, 24.25, -6, 6,-LOCK_WELL.half,LOCK_WELL.half]), zs = new Set([-36.4, 36.4, -6, 6,26,34,LOCK_WELL.near,LOCK_WELL.far]);
+    const G=BL.pokerGlazing;
+    const xs = new Set([-24.25 - WEST_EXTENSION, G.westDoor.sillInner, 24.25, -6, 6,-LOCK_WELL.half,LOCK_WELL.half]);
+    const zs = new Set([-36.4, 36.4, -6, 6, -G.OPEN, G.OPEN, 26,34,LOCK_WELL.near,LOCK_WELL.far]);
     const X = [...xs].sort((a, b) => a - b), Z = [...zs].sort((a, b) => a - b);
     const bare = (x, z) => (Math.abs(x) < 6 && (Math.abs(z) < 6 || (z>26 && z<34))) ||
-      (Math.abs(x)<LOCK_WELL.half && z>LOCK_WELL.far && z<LOCK_WELL.near);
+      (Math.abs(x)<LOCK_WELL.half && z>LOCK_WELL.far && z<LOCK_WELL.near) ||
+      (x<G.westDoor.sillInner && Math.abs(z)<G.OPEN);
     for (let k = 0; k + 1 < Z.length; k++) {
       const z0 = Z[k], z1 = Z[k + 1], mz = (z0 + z1) / 2;
       for (let i = 0; i + 1 < X.length;) {

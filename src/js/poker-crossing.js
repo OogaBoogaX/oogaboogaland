@@ -14,6 +14,7 @@
   "use strict";
   const BL = window.BL, G = BL.pokerGlazing;
   const X = 0, HEAD_Z = -G.RAIL.x - BL.pokerFloor.WEST_EXTENSION, HALF = 2, DECK_Y = G.TERRACE.top;
+  const DECK_UNDER = DECK_Y + BL.pokerFloor.gallery.CODE_BED - .04;
   const SPAN = 5, FOG_Z = HEAD_Z - 18 * SPAN, WATER_EDGE_Z = FOG_Z + 3.5;
   const SPACE = 60, LENGTH = HEAD_Z - FOG_Z + SPACE, LAND_Z = HEAD_Z - LENGTH;
   // The island's outline, |dx/a|^n + |dz/b|^n <= 1 about (cx, cz), its north rim at LAND_Z; the parapet stands on it,
@@ -179,7 +180,7 @@
   // The island, its interior and the mist share one local frame, facing back towards the casino.
   const worldZone = (x,z) => zoneAt(-z,x);
   const worldBank = (x,z) => inBank(-z,x);
-  BL.pokerCrossing = Object.freeze({ worldZone, worldBank, X, HEAD_Z, LENGTH, LAND_Z, HALF, DECK_Y, FORECOURT, APRON, CHAPEL, FRONT_Z, CHAPEL_Z, BACK_Z, DOOR_HALF,
+  BL.pokerCrossing = Object.freeze({ worldZone, worldBank, X, HEAD_Z, LENGTH, LAND_Z, HALF, DECK_Y, DECK_UNDER, FORECOURT, APRON, CHAPEL, FRONT_Z, CHAPEL_Z, BACK_Z, DOOR_HALF,
     WATER_EDGE_Z, SPAN, FOG_Z, SPACE, ISLE, PARAPET, GAP_HALF, rim,
     PIER, SURROUND, BLOCKS, ISLAND, ZONE, progress, zoneAt, clear, BANK, THICK, START, ENTER, SWAP, OPEN, ZOOM_MAX, inBank, veil });
 })();
