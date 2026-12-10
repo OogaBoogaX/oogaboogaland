@@ -100,6 +100,8 @@
       const l = rows[i-1], r = rows[i];
       for (let j = 0; j < bands.length - 1; j++) M.face(shape, [l[j], r[j], r[j+1], l[j+1]], j < 2 ? wood : leather);
     }
+    // The top's underside, closed so the floor's reflection shows wood instead of looking up through the table.
+    for (let i = 2; i <= segments; i++) M.face(shape, [rows[0][0], rows[i][0], rows[i-1][0]], wood);
     // The felt in four pieces round the float's recess.
     const x0 = FLOAT.x - floatWide() / 2, x1 = FLOAT.x + floatWide() / 2, z0 = FLOAT.z - FLOAT.deep / 2, z1 = FLOAT.z + FLOAT.deep / 2;
     const middle = keepSide(keepSide(felt, 0, 1, x0), 0, -1, x1);
@@ -155,8 +157,17 @@
     parts.push(M.moved(M.turnedX(M.merge(...sign), -.35), -1.9, .796, -.64));
     return M.merge(...parts);
   };
+  // The poker table's pedestal, cut flush with the back panel's face toward the dealer: what reached past it is pressed onto
+  // that plane, which then faces the dealer as a flat cut.
+  const cutBase = base => {
+    const g = M.merge(base), v = g.verts, normals = new Array(v.length).fill(0), cut = BACK - .045;
+    g.smooth = base.smooth;
+    for (let i = 2; i < v.length; i += 3) if (v[i] < cut) { v[i] = cut; normals[i] = -1; }
+    g.normals = normals;
+    return g;
+  };
   const build = (places, kit, lite) => {
-    const PM = BL.pokerModels, felt = top(lite), chips = BL.pokerChips;
+    const PM = BL.pokerModels, felt = top(lite), chips = BL.pokerChips, base = cutBase(kit.base);
     const chipsByDetail = chips.geometry();
     const tray = floatTray(lite);
     const racks = new Map();
@@ -200,7 +211,7 @@
       const numerals = BL.poolModels.carve(String(i + 1), { joined: true, cell: .09, color: "#ffe1a1", emissive: .55 });
       const digit = M.moved(numerals.geometry, -numerals.width / 2 + .09, 4.76, 0);
       node(root, M.merge(M.box({ w: .66, h: .62, d: .12, color: "#16423e", offset: { x: 0, y: 4.57, z: 0 } }), digit, M.turnedY(M.merge(digit), Math.PI)));
-      node(root, kit.base);
+      node(root, base);
       // The float behind the betting arc uses the same denominations as the wagers on the felt.
       let colours = lite ? chipsByDetail.lite : chipsByDetail.full;
       const rack = node(root, rackMesh(colours), FLOAT.x, FELT_Y - .004, FLOAT.z);
