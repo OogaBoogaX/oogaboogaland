@@ -56645,7 +56645,7 @@ const studioCatalogueProof = async () => {
 // Exercise the shipped voice lifecycle with deferred permissions/signaling and no real devices/network.
 const studioVoiceLifecycleProof = async () => {
   const source=await readFile(join(root,"src/js/native-icons.js"),"utf8")+await readFile(join(root,"src/js/duel-listening.js"),"utf8")+await readFile(join(root,"src/js/room-acoustics.js"),"utf8")+await readFile(join(root,"src/js/voice.js"),"utf8");
-  const fixture=(gathering="complete",candidate=true,failFirstPeer=false,voiceTurn=false,stunDead=false)=>{
+  const fixture=(gathering="complete",candidate=true,failFirstPeer=false,voiceTurn=false,stunDead=false,storage=null)=>{
     const calls=[],streams=[],peers=[],elements=[],timers=new Map(),failing=new Map(),clock={at:null};let timerId=0,gum=0,permission=null,publishResponse=null,deferred=null,peerAttempts=0;
     class Peer {
       constructor(config){this.config=config;if(++peerAttempts===1&&failFirstPeer)throw Error("probe construction failed");peers.push(this);this.connectionState=stunDead&&config.iceServers.some(s=>s.urls.startsWith("stun:"))?"new":"connected";this.iceGatheringState=gathering;this.localDescription=null;this.handlers=new Map();}
@@ -56662,7 +56662,7 @@ const studioVoiceLifecycleProof = async () => {
     class Sound {constructor(){this.pending=[];elements.push(this);}play(){return new Promise((resolve,reject)=>this.pending.push({resolve,reject}));}pause(){this.pauses=(this.pauses||0)+1;}}
     const makeStream=()=>{const track={enabled:true,stops:0,stop(){this.stops++;}},stream={track,getTracks:()=>[track],getAudioTracks:()=>[track]};streams.push(stream);return stream;};
     const win={BL:{net:{state:{room:"live",voiceTurn,connectionToken:"synthetic",me:{id:900,login:"listener"}},remotes:new Map(),voiceLink:()=>"none",subscribe:()=>()=>{},setMuted:on=>calls.push({op:"mute",on}),probe:()=>calls.push({op:"probe"})}},setTimeout:(fn,delay)=>{timers.set(++timerId,{fn,delay});return timerId;},clearTimeout:id=>timers.delete(id),setInterval:fn=>{timers.set(++timerId,fn);return timerId;},clearInterval:id=>timers.delete(id)};
-    const context={window:win,Date:{now:()=>clock.at??Date.now()},document:{createElement:()=>({})},localStorage:{getItem:()=>null,setItem(){},removeItem(){}},AbortController,RTCPeerConnection:Peer,Audio:Sound,MediaStream:class {constructor(tracks){this.tracks=tracks;}getTracks(){return this.tracks;}},navigator:{mediaDevices:{enumerateDevices:async()=>[{kind:"audioinput",deviceId:"synthetic-mic",label:"Synthetic mic"},{kind:"videoinput",deviceId:"camera",label:"Camera"}],getUserMedia:constraints=>{gum++;calls.push({op:"capture",constraints});return permission||Promise.resolve(makeStream());}}},
+    const context={window:win,Date:{now:()=>clock.at??Date.now()},document:{createElement:()=>({})},localStorage:storage||{getItem:()=>null,setItem(){},removeItem(){}},AbortController,RTCPeerConnection:Peer,Audio:Sound,MediaStream:class {constructor(tracks){this.tracks=tracks;}getTracks(){return this.tracks;}},navigator:{mediaDevices:{enumerateDevices:async()=>[{kind:"audioinput",deviceId:"synthetic-mic",label:"Synthetic mic"},{kind:"videoinput",deviceId:"camera",label:"Camera"}],getUserMedia:constraints=>{gum++;calls.push({op:"capture",constraints});return permission||Promise.resolve(makeStream());}}},
       fetch:async(url,options)=>{const op=url.split("/").at(-1);calls.push({op,body:JSON.parse(options.body)});if(failing.get(op)>0){failing.set(op,failing.get(op)-1);return {ok:false,status:502,json:async()=>({error:"synthetic failure"})};}if(deferred?.op===op)return deferred.promise;if(op==="publish"&&publishResponse)return publishResponse;if(op==="pull")return {ok:true,json:async()=>({tracks:JSON.parse(options.body).ids.map(id=>({id,mid:String(id)}))})};return {ok:true,json:async()=>({sessionDescription:{type:"answer",sdp:"synthetic"}})};}};
     runInNewContext(source,context);
     return {net:win.BL.net,media:context.navigator.mediaDevices,clock,failNext(op,n=1){failing.set(op,n);},fire(delay){const found=[...timers].find(([,task])=>task.delay===delay);if(!found)return false;timers.delete(found[0]);return found[1].fn();},defer(op){let finish;const promise=new Promise(resolve=>{finish=resolve;});deferred={op,promise};return data=>{deferred=null;finish({ok:true,json:async()=>data});};},voice:win.BL.voice,calls,streams,peers,elements,timers,get gum(){return gum;},makeStream,denyPermission(){permission=Promise.reject(Object.assign(Error("denied"),{name:"NotAllowedError"}));},deferPermission(){permission=new Promise(resolve=>{this.resolvePermission=resolve;});},deferPublish(){publishResponse=new Promise(resolve=>{this.resolvePublish=()=>resolve({ok:true,json:async()=>({sessionDescription:{type:"answer",sdp:"synthetic"}})});});}};
@@ -56740,6 +56740,17 @@ const studioVoiceLifecycleProof = async () => {
   }
   record("OBL microphone picker: unplugging a released selection cannot block rejoin, revocation recovery, a cancelled preview or returning Unmute",
     releasedDevices.every(r=>r.publishing&&r.defaultInput),JSON.stringify(releasedDevices));
+  {
+    // A page each side of a reload, one localStorage between them.
+    const store=new Map(),storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
+    const before=fixture("complete",true,false,false,false,storage);await before.voice.enable();await before.voice.selectDevice("usb");before.voice.dispose();await drain();
+    const after=fixture("complete",true,false,false,false,storage);await after.voice.enable();
+    const captures=()=>after.calls.filter(c=>c.op==="capture").map(c=>c.constraints.audio.deviceId||null),join=captures()[0];
+    await after.voice.selectDevice("");const last=captures().at(-1);
+    record("regression: OBL microphone picker: the pick outlives a reload as an ideal for the next join, and picking the default clears it",
+      join?.ideal==="usb"&&last===null&&!store.has("oogaboogaland.voice-mic"),JSON.stringify({join,captures:captures(),saved:[...store]}));
+    after.voice.dispose();await drain();
+  }
   const preview=fixture();const deviceList=await preview.voice.devices();await preview.voice.selectDevice("synthetic-mic");
   const localPreview=preview.voice.stats.preflight&&preview.voice.stats.permission==="granted"&&!preview.voice.stats.publishing&&preview.calls.filter(c=>c.op!=="capture").length===0&&preview.calls[0].constraints.audio.deviceId.exact==="synthetic-mic"&&deviceList.length===1;
   preview.voice.cancelPreflight();const previewReleased=preview.streams[0].track.stops===1&&!preview.voice.stats.preflight;
@@ -57422,7 +57433,7 @@ const oogaChatChecks = async () => {
   const account = (provider, login, state, extra = {}) => ({ identity: { principal: `p:${provider}:${login}`, provider, login, display: login, ...extra.identity },
     capabilities: all, eligibility: { state, ...extra.eligibility }, expiresAt: extra.expiresAt ?? NOW + 3_600_000 });
   const parse = (raw) => C.parseSession(raw, NOW);
-  const big = "1790000000000000001", stored = new Map([["ooga-chat.v1.tab", "chat"], ["ooga-chat.v1.zone", "dsb"], ["ooga-chat.v1.screen", "choice"],
+  const big = "1790000000000000001", stored = new Map([["ooga-chat.v1.tab", "chat"], ["ooga-chat.v1.zone", "dsb"], ["ooga-chat.v1.voice-mic", "usb"], ["ooga-chat.v1.voice-bare", "1"], ["ooga-chat.v1.screen", "choice"],
     ["ooga-chat.v1.speaker", "true"], ["ooga-chat.role", "speaker"], ["ooga-chat.fixture.v1.tab", "bananas"], ["other", "1"]]);
   const storage = { get length() { return stored.size; }, key: (i) => [...stored.keys()][i] ?? null, removeItem: (key) => stored.delete(key) };
   C.sweep(storage, "http");
@@ -57446,7 +57457,7 @@ const oogaChatChecks = async () => {
     returned: C.parseReturn("?state=x&signin=denied&provider=github").result === "denied" && C.parseReturn("?signin=code123&provider=evil").result === "failed"
       && C.parseReturn("?signin=code123&provider=evil").provider === null && C.parseReturn("?state=x") === null,
     dropped: C.withoutReturn("?state=listener&signin=ok&provider=x&reason=y") === "?state=listener" && C.withoutReturn("?signin=ok") === "",
-    swept: [...stored.keys()].join() === "ooga-chat.v1.tab,ooga-chat.v1.zone,ooga-chat.fixture.v1.tab,other",
+    swept: [...stored.keys()].join() === "ooga-chat.v1.tab,ooga-chat.v1.zone,ooga-chat.v1.voice-mic,ooga-chat.v1.voice-bare,ooga-chat.fixture.v1.tab,other",
     zone: C.parseZone("dsb") === "dsb" && C.parseZone("interior") === "main"
   };
   record("Ooga Chat session: only a GitHub account the server reports eligible speaks or sees contributor tabs, X never does whatever it claims, unknown is not eligible, identity needs the opaque principal, an X id stays a string, names and pictures are cleaned, and a sign-in return or saved screen or speaker flag cannot survive",
@@ -57990,7 +58001,7 @@ const oogaChatChecks = async () => {
   const voiceCheck = async () => {
     const M = load(["src/js/duel-listening.js", "src/ooga-chat/ooga-chat-media.js"], { window: {}, setTimeout, clearTimeout, Math, Date, Promise, Object, Number, Map, Set, Error }).oogaChatMedia;
     const flush = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
-    const rig = ({ deny = null, holdPlay = false, allowed = true, memory = null, stunDead = false } = {}) => {
+    const rig = ({ deny = null, holdPlay = false, allowed = true, memory = null, stunDead = false, micKey = "", localStorage = undefined } = {}) => {
       const log = [], asked = [], listeners = new Map(), tracks = [], pcs = [], elements = [];
       let delay = null, nextMid = 0, playHeld = holdPlay, failing = null, stalls = 0;
       // Waits of a second or more are held for the check to fire by hand (`waits`); shorter ones run as they are.
@@ -58020,9 +58031,9 @@ const oogaChatChecks = async () => {
       const rtc = { PeerConnection: PC, stream: (t) => ({ t }),
         getUserMedia: async () => { captures++; if (deny) throw Object.assign(new Error("no"), { name: deny }); const track = { enabled: true, readyState: "live", stops: 0, on: {}, stop() { this.stops++; this.readyState = "ended"; }, addEventListener(t, fn) { this.on[t] = fn; }, removeEventListener(t) { delete this.on[t]; } }; tracks.push(track); return { getAudioTracks: () => [track], getTracks: () => [track] }; },
         audio: () => { const el = { srcObject: null, played: 0, play() { this.played++; return playHeld ? Promise.reject(Object.assign(new Error("held"), { name: "NotAllowedError" })) : Promise.resolve(); }, pause() {} }; elements.push(el); return el; } };
-      const target = { addEventListener: (t, fn) => listeners.set(t, fn), removeEventListener: (t) => listeners.delete(t) };
+      const target = { addEventListener: (t, fn) => listeners.set(t, fn), removeEventListener: (t) => listeners.delete(t), localStorage };
       let requestId = 0;
-      const c = M.create({ broker: () => broker, rtc, target, memory, timers, allowed: () => allowed, stall: () => { stalls++; }, request: (type, fields) => { asked.push({ type, ...fields, id: ++requestId }); return requestId; } });
+      const c = M.create({ broker: () => broker, rtc, target, memory, timers, micKey, allowed: () => allowed, stall: () => { stalls++; }, request: (type, fields) => { asked.push({ type, ...fields, id: ++requestId }); return requestId; } });
       const answer = (ok, you, error) => c.heard({ type: "result", requestId: asked.at(-1).id, ok, you, ...(error ? { error: { code: error, retryable: false } } : {}) });
       return { c, rtc, log, asked, tracks, pcs, elements, listeners, answer, get captures() { return captures; }, get stalls() { return stalls; }, hold: (op) => { let go; delay = { op, until: new Promise((r) => { go = r; }) }; return () => { delay = null; go(); }; },
         play: (held) => { playHeld = held; }, failNext: (op) => { failing = op; },
@@ -58074,6 +58085,24 @@ const oogaChatChecks = async () => {
     }
     record("Ooga Chat microphone picker: unplugging a released selection cannot block rejoin or recovery after the hold expires",
       releasedDevices.every(r => r.speaker && r.defaultInput), JSON.stringify(releasedDevices));
+    {
+      // A page each side of a reload, one localStorage between them.
+      const store = new Map(), localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+      const page = () => {
+        const f = rig({ micKey: "test.voice-mic", localStorage }), capture = f.rtc.getUserMedia, seen = [];
+        f.rtc.getUserMedia = (constraints) => { seen.push(constraints.audio.deviceId || null); return capture(constraints); };
+        return { f, seen };
+      };
+      const speak = async (f) => { f.c.zone("main"); snap(f, "reload", "eligible"); await flush(); const join = f.c.join(); await flush(); f.answer(true, { id: "gh:1", speak: "pending", lease: 21 }); await join; await flush(); };
+      const before = page(); await speak(before.f); await before.f.c.selectDevice("usb"); before.f.c.dispose();
+      const after = page(); await speak(after.f);
+      const reused = JSON.stringify(after.seen[0]) === JSON.stringify({ ideal: "usb" });
+      await after.f.c.selectDevice("");
+      const cleared = !store.has("test.voice-mic") && after.seen.at(-1) === null;
+      after.f.c.dispose();
+      record("regression: Ooga Chat microphone picker: the pick outlives a reload as an ideal for the next join, and picking the default clears it",
+        reused && cleared, JSON.stringify({ before: before.seen, after: after.seen, saved: [...store] }));
+    }
     // A listener: hears the zone, never captures, can't join.
     let r = rig({ allowed: false });
     r.c.zone("main"); snap(r, "c1", "none"); await flush();

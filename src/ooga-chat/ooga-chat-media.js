@@ -43,13 +43,15 @@
 // speaks again the same way.
 // `release(reason)` (the account's seam, ooga-chat-auth.js) ends speaking and keeps listening; `stop` ends both.
 //
-// `create({ broker, rtc, request, allowed, onChange, timers, target, memory, preferenceKey, bareKey, stall })`: `stall()` asks the feed to check
+// `create({ broker, rtc, request, allowed, onChange, timers, target, memory, preferenceKey, bareKey, micKey, stall })`: `stall()` asks the feed to check
 // its socket now (the app's `feed.wake(true)`), `broker()` the adapter's `{ call(op, body) }` or
 // null, `rtc` the browser's WebRTC and media (the fixture passes its own), `request(type, fields)` sends a request over
 // the audience feed and returns its id (0 when it can't), `allowed()` whether the deployment lets anyone speak now,
 // `memory` the tab's own `{ take(), keep(record | null) }` (the app's session storage; none remembers nothing),
 // `preferenceKey` the localStorage prefix for each listener's mute and volume choices (empty saves nothing),
-// `bareKey` the localStorage key for whether this browser connects without the STUN server (empty saves nothing).
+// `bareKey` the localStorage key for whether this browser connects without the STUN server (empty saves nothing),
+// `micKey` the localStorage key for the microphone last picked (`selectDevice`; empty saves nothing): a capture with
+// nothing picked this page asks for it as an `ideal`, so a reload keeps it, and a pick of the default clears it.
 // `rtc.AudioContext` may override the receiver's context (null for synthetic fixture tracks).
 // Returns `{ heard(msg), status(feedStatus), zone(next), join(), leave(), mute(), identify(id), muteLocal(id, on), mutedLocally(id), setVolume(id, value), volumeOf(id), VOLUME_MAX, release(reason), stop(), retry(),
 // remember(on), dispose(), available, why, state, stats }`; `state` is `{ role, muted, phase, busy, notice, blocked, hearing, speaking,
@@ -124,7 +126,7 @@
   };
   const IDLE = Object.freeze({ role: "listener", muted: true, phase: "off", busy: false, notice: "", blocked: false, hearing: 0, speaking: false, talking: Object.freeze([]), elsewhere: "", localVersion: 0, muteDuels: false });
   const create = ({ broker, rtc = browser(), request = () => 0, allowed = () => true, onChange = () => {},
-    timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) }, target = window, memory = null, preferenceKey = "", bareKey = "", stall = () => {} } = {}) => {
+    timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) }, target = window, memory = null, preferenceKey = "", bareKey = "", micKey = "", stall = () => {} } = {}) => {
     const R = rtc, HearContext = R.AudioContext === undefined ? target.AudioContext || target.webkitAudioContext : R.AudioContext;
     const VOLUME_MAX = HearContext ? 2 : 1, GAIN_TAU = 0.05;
     let state = IDLE, phase = "off", notice = "", blocked = false, disposed = false;
@@ -647,9 +649,15 @@
       emit();
     }
     let deviceId = "", switchingMic = false, switchError = "";
-    const capture = async (id = deviceId) => {
+    const savedMic = () => {
+      if (micKey) try { return target.localStorage.getItem(micKey) || ""; } catch { /* Nothing saved. */ }
+      return "";
+    };
+    // `useSaved`: a join or recapture with nothing picked this page; a pick (even of the default, `""`) never.
+    const capture = async (id = deviceId, useSaved = false) => {
+      const saved = !id && useSaved ? savedMic() : "";
       const stream = await R.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true,
-        ...(id ? { deviceId: { exact: id } } : {}) }, video: false });
+        ...(id ? { deviceId: { exact: id } } : saved ? { deviceId: { ideal: saved } } : {}) }, video: false });
       const track = stream && stream.getAudioTracks()[0];
       // Off from its first frame: nothing is published, and nothing would be heard, until the speaker unmutes.
       if (track) track.enabled = false;
@@ -684,6 +692,7 @@
         }
         releaseMic();
         deviceId = String(id || "");
+        if (micKey) try { if (deviceId) target.localStorage.setItem(micKey, deviceId); else target.localStorage.removeItem(micKey); } catch { /* This page only. */ }
         hold(got); got = null;
         mic.track.enabled = !muted;
         return true;
@@ -786,7 +795,7 @@
         releaseMic();
         let got;
         try {
-          got = await capture();
+          got = await capture(deviceId, true);
         } catch (err) {
           if (live()) endSpeaking(resumed ? NOTICE.reconnected : micNotice(err), false);
           return;
@@ -898,7 +907,7 @@
         recapturing = true;
         let got = null;
         try {
-          got = await capture();
+          got = await capture(deviceId, true);
           if (!got.track) throw failure("nodevice");
           if (ticket === joinTicket && speaker && pub) await pub.tx.sender.replaceTrack(got.track);
         } catch (err) {

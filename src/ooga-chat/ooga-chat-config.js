@@ -102,7 +102,9 @@
   // `sweep` removes any other key under this adapter's prefix and any older unversioned `ooga-chat.` key (a saved
   // screen, role or speaker flag), so nothing saved can bring back a choice panel or a microphone. The one word a
   // speaker leaves is the tab's own, in session storage (`speaker`, ooga-chat-app.js): for the page that replaces it at once.
-  const STORED = ["tab", "zone", "recent-bar", "donor", "roster-sort", "island-live"];
+  // `voice-mic` is which microphone a join asks for (ooga-chat-media.js's `micKey`), never whether to capture one, and
+  // `voice-bare` how this browser's voice connections last came up (its `bareKey`, with or without the STUN server).
+  const STORED = ["tab", "zone", "recent-bar", "donor", "roster-sort", "island-live", "voice-mic", "voice-bare"];
   const prefixOf = (adapter) => `ooga-chat.${adapter === "fixture" ? "fixture." : ""}v1.`;
   const storageKey = (adapter, name) => `${prefixOf(adapter)}${name}`;
   const sweep = (storage, adapter) => {

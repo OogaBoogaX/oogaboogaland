@@ -133,7 +133,8 @@
   // The controller, made the first time a chat opens: it listens without a microphone and asks for one only on a press.
   const controller = () => media ||= BL.oogaChatMedia.create({
     broker: () => room && transport() ? transport().media(boot(), room.id) : null,
-    ...(fixture && fake ? { rtc: fake.adapter.rtc } : {}),
+    // The island's own key (voice.js), so a pick made in either keeps for both; a fixture's devices are not saved.
+    ...(fixture && fake ? { rtc: fake.adapter.rtc } : { micKey: "oogaboogaland.voice-mic" }),
     request: (type, fields) => request(type, fields),
     allowed: () => !!room,
     stall: () => feed && feed.wake && feed.wake(true),
