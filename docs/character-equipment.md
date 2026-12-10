@@ -221,8 +221,10 @@ choice as `{ item: "custom", version: null, species: "bearded-dragon", size: 100
 The crocodile uses `"crocodile"`. Existing size-only choices still size the native pet.
 
 Both reptiles walk on the shared articulated gait. With a jetpack equipped, the
-crocodile gets its own pack. The bearded dragon hops onto the measured head or hat,
-uses the shoulder if the crown cannot support it, and hops down after unequip.
+crocodile gets its own pack. The bearded dragon hops onto the head or hat and stands
+still facing forward, opposite the leaf on the apple head, with its tail hanging
+over the back. It uses the shoulder if
+the crown cannot support it and hops down when the jetpack comes off.
 Changing the size slider preserves the species' jetpack behavior.
 
 The colour slots take a swatch from a short palette, the character's own colour

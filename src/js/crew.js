@@ -310,6 +310,19 @@
       seat.y[a] = heights[mid];
       if (dog.petSize === "small" && !Number.isFinite(seat.y[a])) seat.shoulder = true;
     }
+    if (dog.reptile && dog.tail && dog.petSize === "small" && !seat.shoulder) {
+      // In model units, the tail lies along -Z until it clears the rear edge of the crown.
+      const edge = (cz - minZ) * head.scale.z / dog.scale.z;
+      let behind = -(dog.spine?.[0].position.z || 0), previous = 0;
+      seat.tailBend = [];
+      for (let joint = dog.tail; joint; joint = joint.children[0]) {
+        behind -= joint.position.z;
+        const t = clamp((behind - edge + .35) / 1.22, 0, 1);
+        const pitch = -1.42 * t * t * (3 - 2 * t);
+        seat.tailBend.push(pitch - previous);
+        previous = pitch;
+      }
+    }
     if (seats.size >= HAT_SEAT_LIMIT) seats.delete(seats.keys().next().value);
     seats.set(key, seat);
     return seat;
@@ -383,6 +396,12 @@
   // parent frame, so the pet keeps to the hat through every turn and tilt of the head. Writes in place; allocates nothing.
   const poseHatRide = (ride, node, m, dt) => {
     const seat = ride.seat, n = seat.r.length, calm = CALM.matches;
+    // The dragon plants its feet opposite the apple leaf (+X) and looks along the head's forward axis (+Z).
+    if (seat.tailBend) {
+      const side = 3 * n / 4;
+      posePetFrame(ride, node, m, seat.cx - seat.r[side], seat.y[side], seat.cz, 0, 0, 0);
+      return;
+    }
     if (dt > 0 && !calm) {
       const go = HAT_RIDE.speed * dt;
       ride.angle += ride.dir * go; ride.run += go; ride.step += go * 9;
@@ -578,8 +597,18 @@
       const airborne = equipped && feet > ownerFloor + (powered ? 0.02 : 1.2);
       // A pet riding the hat never wears its own little jetpack.
       pet.pack.visible = equipped && !pet.ride;
-      if (pet.ride) { if (rideHat(cave, dt, equipped, tx, tz, resting)) { if (pet.reptile) BL.reptileGait.release(pet.reptile); resetPetRun(pet); return; } }
-      else if (airborne && (powered || cave.hopV >= -0.05)) pet.mode = 1;
+      if (pet.ride) {
+        if (rideHat(cave, dt, equipped, tx, tz, resting)) {
+          const ride = pet.ride;
+          if (pet.reptile) {
+            const hoppingDown = pet.mode === 5;
+            const drape = hoppingDown ? pet.reptile.perched : ride.kind === 1;
+            BL.reptileGait.release(pet.reptile, drape && ride.seat.tailBend, hoppingDown ? 1 - ride.t : ride.t);
+          }
+          resetPetRun(pet);
+          return;
+        }
+      } else if (airborne && (powered || cave.hopV >= -0.05)) pet.mode = 1;
       else if (pet.mode === 1) { pet.mode = 2; pet.fall = Math.min(0, cave.hopV); }
       if (pet.mode && !(dt > 0)) return;
       if (pet.mode && dt > 0) {
