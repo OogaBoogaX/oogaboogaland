@@ -68,6 +68,21 @@ test("wardrobe: the pet takes any whole per cent from 50 to 150 of the size its 
   assert.throws(() => equipmentCommand({ revision: 0, wardrobe: { height: size(100) } }));
 });
 
+test("wardrobe: both shared reptile choices survive an equipment save and reload", async (t) => {
+  const { db, account } = await setup(t), token = account.session.token_hash;
+  let revision = 0;
+  for (const species of ["crocodile", "bearded-dragon"]) {
+    const pet = { item: "custom", version: null, size: 100, species };
+    const saved = await writeEquipment(db, 1, token, { revision, wardrobe: { pet } });
+    assert.equal(saved.status, 200);
+    assert.deepEqual((await readEquipment(db, 1, token)).wardrobe.pet, pet);
+    assert.ok(equipmentWardrobe.key({ pet }).includes(species));
+    revision = saved.equipment.revision;
+  }
+  for (const species of ["unknown", ["crocodile"], null, "constructor"])
+    assert.throws(() => equipmentWardrobe.choice("pet", { item: "custom", version: null, size: 100, species }));
+});
+
 test("wardrobe: an Ooga's own colours also take a colour the player mixed, as a lower-case hex, and no other slot does", () => {
   const custom = (color) => ({ item: "custom", version: null, color });
   assert.deepEqual(equipmentCommand({ revision: 0, wardrobe: { skin: custom("#a0522d"), eyeColor: custom("#12ab34") } }),

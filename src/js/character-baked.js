@@ -16,7 +16,7 @@
   const HOOKS = Object.freeze(["torso", "club", "gear", "skull", "hat", "crown", "eyes", "mark", "hatNodes", "headgear", "extras", "refine", "model", "tint"]);
   // What a node may carry beyond its transform, by kind: numbers, flags, small objects of numbers, and references.
   const NODE_NUMBERS = Object.freeze(["glow", "highlight", "scorch", "ember", "poseYaw", "poseLean", "poseLeanY", "poseTip", "ammoPopAt", "swing", "forearm", "hang", "flatDrop", "depthBias", "smokeOpacity"]);
-  const NODE_FLAGS = Object.freeze(["visible", "cameraHidden", "ammoReloading", "hand", "portraitHidden", "surface", "flat", "sightHidden"]);
+  const NODE_FLAGS = Object.freeze(["visible", "cameraHidden", "ammoReloading", "hand", "portraitHidden", "surface", "flat", "sightHidden", "reptile"]);
   const NODE_OBJECTS = Object.freeze(["ride", "packAt"]);
   const GEO_NUMBERS = Object.freeze(["weaponLength", "slingTurn", "combatTurn"]);
   const GEO_FLAGS = Object.freeze(["characterPart", "stoneAxe", "castShadow", "slingHiltUp", "depthOffset", "smooth"]);
@@ -123,13 +123,15 @@
     if (verts > LIMITS.verts || faces > LIMITS.faces) return fail("too detailed");
     for (let n = 0; n < N.length; n++) {
       const x = N[n], where = "node " + n;
-      if (!plain(x) || !only(x, ["parent", "position", "rotation", "scale", "quaternion", "geometry", "legs", "tail", "skins", ...NODE_NUMBERS, ...NODE_FLAGS, ...NODE_OBJECTS])) return fail(where + " fields");
+      if (!plain(x) || !only(x, ["parent", "position", "rotation", "scale", "quaternion", "geometry", "legs", "tail", "spine", "skins", ...NODE_NUMBERS, ...NODE_FLAGS, ...NODE_OBJECTS])) return fail(where + " fields");
       if (n === 0 ? x.parent !== -1 : !(Number.isInteger(x.parent) && x.parent >= 0 && x.parent < n)) return fail(where + " parent");
       if (!numbers(x.position, 3) || !numbers(x.rotation, 3) || !numbers(x.scale, 3)) return fail(where + " transform");
       if (!x.position.every((p) => Math.abs(p) <= LIMITS.reach) || !x.scale.every((s) => Math.abs(s) <= LIMITS.scale)) return fail(where + " transform range");
       if (x.quaternion !== undefined && !numbers(x.quaternion, 4)) return fail(where + " quaternion");
       if (x.geometry !== undefined && !geo(x.geometry)) return fail(where + " geometry");
       if (x.legs !== undefined && (!Array.isArray(x.legs) || x.legs.length > 8 || !x.legs.every(node))) return fail(where + " legs");
+      if (x.spine !== undefined && (!x.reptile || !Array.isArray(x.spine) || x.spine.length !== 3 ||
+        !x.spine.every(node) || new Set(x.spine).size !== 3)) return fail(where + " spine");
       if (x.tail !== undefined && !node(x.tail)) return fail(where + " tail");
       if (x.skins !== undefined && (!plain(x.skins) || Object.keys(x.skins).length > 8 || !Object.entries(x.skins).every(([k, g]) => KEY.test(k) && geo(g)))) return fail(where + " skins");
       for (const k of NODE_NUMBERS) if (x[k] !== undefined && !finite(x[k])) return fail(where + " " + k);
@@ -139,6 +141,30 @@
     const P = data.parts;
     if (!plain(P) || Object.keys(P).length > 64) return fail("parts");
     for (const [k, v] of Object.entries(P)) if (!KEY.test(k) || !(node(v) || (Array.isArray(v) && v.length <= 32 && v.every(node)))) return fail("parts." + k);
+    // The reptile selector describes a bounded rig using the same parent/leg references as any baked pet.
+    for (let i = 0; i < N.length; i++) if (N[i].reptile) {
+      const pet = N[i], children = (id) => N.filter((n) => n.parent === id);
+      if (P.dog !== i || pet.legs?.length !== 4 || new Set(pet.legs).size !== 4 ||
+        pet.scale.some((s) => s <= 0) || pet.quaternion || pet.rotation[0] || pet.rotation[2]) return fail("reptile root");
+      const joint = (n) => n && !n.quaternion && n.rotation.every((r) => r === 0) && n.scale.every((s) => s === 1);
+      const spine = pet.spine;
+      if (spine && (!spine.every((id) => joint(N[id]) && !pet.legs.includes(id) && pet.tail !== id) ||
+        N[spine[0]].parent !== i || N[spine[1]].parent !== i || N[spine[2]].parent !== spine[1])) return fail("reptile spine");
+      for (const [index, id] of pet.legs.entries()) {
+        const hip = N[id], knees = children(id), knee = knees[0], feet = knee && children(N.indexOf(knee)), foot = feet?.[0];
+        if (hip.parent !== (spine ? spine[index < 2 ? 1 : 0] : i) || !joint(hip) || knees.length !== 1 || !joint(knee) || feet.length !== 1 || !joint(foot) ||
+          !knee.position[2] || Math.min(Math.hypot(...knee.position), Math.hypot(...foot.position)) < 0.025) return fail("reptile limb");
+      }
+      if (pet.tail !== undefined) {
+        if (N[pet.tail].parent !== (spine ? spine[0] : i) || pet.legs.includes(pet.tail)) return fail("reptile tail");
+        let segment = N[pet.tail], count = 0;
+        while (segment) {
+          const next = children(N.indexOf(segment));
+          if (!joint(segment) || ++count > 8 || next.length > 1) return fail("reptile tail");
+          segment = next[0];
+        }
+      }
+    }
     const b = data.build;
     if (!plain(b) || !only(b, ["modelled", "elbow", "back", "armScale", "fist", "hip", "headOffset", "headOpen", "headClosed", "portraitHead", "skins", "clubRest", "clubCarry", "tint", "gunHeadBounds", "height", "slim"])) return fail("build fields");
     if (typeof b.modelled !== "boolean" || !finite(b.hip) || !finite(b.headOffset)) return fail("build numbers");
@@ -196,6 +222,7 @@
     visit(template.root, -1);
     // References to other nodes, once every node has its number.
     for (const [n, id] of nodes) {
+      if (n.spine) N[id].spine = n.spine.map((joint) => nodes.get(joint));
       if (n.legs) N[id].legs = n.legs.map((leg) => nodes.get(leg));
       if (n.tail) N[id].tail = nodes.get(n.tail);
     }
@@ -261,6 +288,7 @@
     });
     data.nodes.forEach((x, i) => {
       if (x.parent >= 0) addChild(N[x.parent], N[i]);
+      if (x.spine) N[i].spine = x.spine.map((id) => N[id]);
       if (x.legs) N[i].legs = x.legs.map((l) => N[l]);
       if (x.tail !== undefined) N[i].tail = N[x.tail];
     });

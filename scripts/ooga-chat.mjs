@@ -40,7 +40,7 @@ export const SHARED = ["../js/microphone-picker.js", "../js/sign-glyphs.js", "..
   "../js/mirror-ripples.js", "../js/mirror-body.js", "../js/dsb-water.js", "../js/gl-renderer.js", "../js/build-tasks.js", "../js/models.js", "../js/blaze.js",
   "../js/hero-body.js", "../js/characters.js", "../js/character-baked.js", "../js/characters.gen.js", "../js/character-catalog-schema.js", "../js/island-scene.js", "../js/equipment-hats.js",
   "../js/equipment-hats.gen.js", "../js/character-equipment.js", "../js/equipment-wardrobe.js", "../js/equipment-wardrobe.gen.js",
-  "../js/character-wardrobe.js", "../js/island-view-live.js", "../js/equipment-hat-data.gen.js", "../js/equipment-wardrobe-data.gen.js",
+  "../js/reptile-pets.js", "../js/character-wardrobe.js", "../js/island-view-live.js", "../js/equipment-hat-data.gen.js", "../js/equipment-wardrobe-data.gen.js",
   "../js/hub-models.js"];
 // Deferred groups a visit fetches only on the visitor's word, never ahead of it: kept out of the idle prefetch
 // (ooga-chat-chunks.js) and the service worker's shell, so an install never downloads them either.

@@ -26,6 +26,7 @@ import { contributorForEnv } from "./contributor-access.js";
 import { oogatron, readContributorSnapshot } from "./contributor-policy.js";
 import { bridgeFeatures } from "./chat-bridge-protocol.js";
 import { COPY_REVISION, freeCopySeat, SEAT_REVISION } from "./cloud-seats.js";
+import "../../src/js/equipment-wardrobe.js";
 import "../../src/js/emoji-data.js";
 import "../../src/js/reaction-policy.js";
 import { CLEANUP_BACKLOG_MAX, createMediaBroker, MEDIA_BODY_MAX } from "./audience-media.js";
@@ -100,11 +101,20 @@ const LOOK_HASH = /^[a-f0-9]{64}$/, LOOK_ITEM = /^[a-z0-9][a-z0-9-]{0,79}$/, LOO
 const lookChoice = (v) => lookPlain(v) && Object.keys(v).length <= 3 && Object.entries(v).every(([k, x]) => k === "item" ? typeof x === "string" && (x === "none" || x === "custom" || LOOK_ITEM.test(x))
   : k === "version" ? x === null || typeof x === "string" && LOOK_HASH.test(x) : k === "color" ? typeof x === "string" && LOOK_COLOR.test(x)
   : (k === "size" || k === "height") && Number.isInteger(x) && x >= 0 && x <= 200);
+// Species choices have a fourth field. Validate those against the island's pet contract;
+// old size-only looks and other slots keep their existing wire shape.
+const lookSlot = (slot, choice) => {
+  if (slot === "pet" && lookPlain(choice) && Object.hasOwn(choice, "species")) {
+    try { globalThis.BL.equipmentWardrobe.choice(slot, choice); return true; }
+    catch { return false; }
+  }
+  return lookChoice(choice);
+};
 const lookEquipment = (e) => e === null || lookPlain(e) && Object.keys(e).every((k) => k === "selection" || k === "size" || k === "wardrobe")
   && (e.selection === null || e.selection === undefined || lookChoice(e.selection))
   && (e.size === undefined || Number.isInteger(e.size) && e.size >= 80 && e.size <= 120)
   && (e.wardrobe === null || e.wardrobe === undefined || lookPlain(e.wardrobe) && Object.keys(e.wardrobe).length <= 32
-    && Object.entries(e.wardrobe).every(([k, x]) => /^[a-zA-Z]{1,16}$/.test(k) && lookChoice(x)));
+    && Object.entries(e.wardrobe).every(([k, x]) => /^[a-zA-Z]{1,16}$/.test(k) && lookSlot(k, x)));
 const validLook = (v) => lookPlain(v) && Object.keys(v).every((k) => k === "e" || k === "w" || k === "j")
   && (v.e === undefined || lookEquipment(v.e)) && (v.w === undefined || v.w === 1 || v.w === 2) && (v.j === undefined || v.j === 1);
 // A transient reaction's life on every client (players.js shows the island's for the same time), and the limits on

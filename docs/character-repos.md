@@ -6,7 +6,7 @@ built, and one character has moved: w-s-bitcoin's Ooga is read from
 production (`CHARACTER_REPOS`), each with its own GitHub App for saving from the studio (Saving from the island,
 below). New players start here: their Ooga goes to their repository and one joining file to the cast. Still to do: a
 "Check now" button in the page, the studio changing a joined Ooga's body and colours (its code is not in the cast,
-so only its hat, mask and pet's size change there), and the body version
+so its hat, mask, pet species and pet size can change there), and the body version
 rules (Body versions and lands, agreed and not yet built). How a contributor's
 agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
 
@@ -62,7 +62,7 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
   wore). Where a page has that same code (`reproducible`), the revision is that code wearing that look, so the wardrobe
   works on it as on any Ooga: a change is built from the code with the new look. A revision made from other code is
   shown as baked, and only what goes on over it can change: shared hats (measured on its head, never the per-handle
-  fittings reviewed on its code), a mask and a pet's size.
+  fittings reviewed on its code), a mask, either shared reptile and the companion's size.
 
 ## Saving from the island
 
@@ -78,8 +78,7 @@ Both ways, with the repository the one place the look is kept:
   digest (the studio then shows the newest), commits `characters/<handle>/character.json` as the player (their no-reply
   address as author) and adds the handle to `ooga.json` if it is missing, then reads the repository at once. The
   room's notice brings the new revision to every page round them. At most one save every 10 s an account.
-- **What is kept where.** The look (body, height, colours, head pieces and paint) is the repository's. The hat, mask, a
-  pet's size and the weapon go on over it and stay with the account, as for everyone (`characterWardrobe.EQUIPPED`):
+- **What is kept where.** The look (body, height, colours, head pieces and paint) is the repository's. The hat, mask, pet species and size, and the weapon go on over it and stay with the account, as for everyone (`characterWardrobe.EQUIPPED`):
   a published Ooga's own look slots saved with the account are not worn.
 - **Writing needs the island's GitHub App.** The Worker reads public repositories with its own token, which writes
   nothing. To save from the studio a player installs the App once on `ooga-characters` alone (GitHub asks which

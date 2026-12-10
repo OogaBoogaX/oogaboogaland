@@ -793,13 +793,18 @@ test("the island view's looks: to viewers alone, on change, the last to a viewer
   assert.equal(looksOf(bea).length, 0, "nothing said yet: nothing to start with");
   const hat = { item: "bc1gui-green-beanie", version: "5fdd8f47b975be5461f88b2bb9464ad08a106a50064e2d783751ef96101aa86c" };
   const look = { "gh:1": { e: { selection: hat, size: 110, wardrobe: { pet: { item: "custom", version: null, size: 120 } } }, w: 2, j: 1 } };
+  const reptile = { item: "custom", version: null, size: 100, species: "bearded-dragon" };
+  look["gh:2"] = { e: { wardrobe: { pet: reptile } } };
+  look["gh:3"] = { e: { wardrobe: { pet: { ...reptile, species: "crocodile" } } } };
   assert.deepEqual(await a.looks(5, look), { ok: true });
   assert.deepEqual(looksOf(bea).at(-1), { type: "looks", looks: look }, "a viewer hears them");
   assert.equal(looksOf(amy).length + looksOf(cyd).length, 0, "only those viewing");
   assert.deepEqual(await a.looks(6, look), { ok: true });
   assert.equal(looksOf(bea).length, 1, "unchanged: nothing sent");
   assert.equal((await a.looks(6, { "gh:1": {} })).ok, false, "an older call is dropped");
-  for (const bad of [{ "gh:1": { w: 3 } }, { "gh:1": { e: { selection: { item: "Bad Hat", version: null } } } }, { "gh:1": { e: { size: 200 } } }, { "x:1": {} },
+  for (const bad of [{ "gh:2": { e: { wardrobe: { pet: { ...reptile, species: "unknown" } } } } },
+    { "gh:2": { e: { wardrobe: { shirt: reptile } } } }, { "gh:2": { e: { selection: reptile } } },
+    { "gh:1": { w: 3 } }, { "gh:1": { e: { selection: { item: "Bad Hat", version: null } } } }, { "gh:1": { e: { size: 200 } } }, { "x:1": {} },
     { "gh:1": { e: { wardrobe: { shirt: { item: "shirt-1", version: "nothex" } } } } }, { "gh:1": { owner: 1 } }, { "gh:1": { e: { wardrobe: { shirt: { item: "x".repeat(5000) } } } } }])
     assert.equal((await a.looks(7, bad)).ok, false, `malformed: ${JSON.stringify(bad).slice(0, 60)}`);
   assert.equal(looksOf(bea).length, 1, "and none relayed");

@@ -560,7 +560,7 @@
       repo: null, committing: false, repoError: "" };
     const owns = () => BL.net.ownCharacter()?.handle.toLowerCase() === state.name.toLowerCase();
     const hatKey = (s) => s ? s.item === "none" ? "none" : `${s.item}@${s.version}` : "authored";
-    const pieceKey = (c) => c ? c.item === "none" ? "none" : c.item === "custom" ? "custom:" + (c.color || c.height || c.size) : c.version : "original";
+    const pieceKey = (c) => c ? c.item === "none" ? "none" : c.species ? c.species : c.item === "custom" ? "custom:" + (c.color || c.height || c.size) : c.version : "original";
     const nameOf = (handle) => BL.characters.get(handle)?.display || handle;
     const credits = (creators) => {
       if (!creators.length) return "";
@@ -610,7 +610,7 @@
       body.id = `studio-editor-${slot.id}`; body.dataset.slot = slot.id; body.hidden = !colour;
       select.id = slot.id === "hat" ? "studio-hat-choices" : `studio-slot-${slot.id}`;
       select.setAttribute("aria-label", slot.label);
-      select.hidden = valued;
+      select.hidden = colour;
       note.hidden = true;
       if (value) heading.append(value);
       body.append(heading, select, credit);
@@ -668,8 +668,8 @@
       row.options.push(entry);
       return entry;
     };
-    // The Pet section only for an Ooga with a pet.
-    const rows = W.SLOTS.filter((slot) => slot.id !== "pet" || cave.parts.dog).map(makeRow), hatRow = rows.find((row) => row.slot.id === "hat"), tiled = rows.filter((row) => row.tile);
+    // Shared companions also fit a character with no native pet.
+    const rows = W.SLOTS.map(makeRow), hatRow = rows.find((row) => row.slot.id === "hat"), tiled = rows.filter((row) => row.tile);
     for (const row of rows) if (COLOUR_IN[row.slot.id]) { const host = rows.find((r) => r.slot.id === COLOUR_IN[row.slot.id]); host.body.insertBefore(row.body, host.note); }
     for (const row of tiled) row.tile.addEventListener("click", () => choose(view.open === row.slot.id ? null : row), { signal });
     choose(tiled.find((row) => row.slot.id === view.open) || hatRow);
@@ -686,10 +686,16 @@
       add(row, "Original look", [], () => null);
       if (row.slot.none) add(row, row.slot.none, [], () => ({ item: "none", version: null }));
       for (const item of W.slotItems(row.slot.id)) add(row, item.label, item.creators, () => ({ item: item.id, version: item.version }), 0, { item });
+      if (row.slot.id === "pet") for (const [species,label] of Object.entries(W.PET_SPECIES)) {
+        add(row,label,[],() => ({ item: "custom", version: null, species,
+          size: view.worn?.pet?.species === species ? row.mixed || 100 : 100 }),0,{species});
+      }
       // A colour the player mixed: the picker's, or one typed as a hex.
       if (COLOUR_IN[row.slot.id] || row.slot.id === "pet") row.custom = add(row, "Custom", [], () => row.slot.id === "height" ? { item: "custom", version: null, height: row.mixed }
         : row.slot.id === "pet" ? { item: "custom", version: null, size: row.mixed } : { item: "custom", version: null, color: row.mixed });
     }
+    const petRow = rows.find(row => row.slot.id === "pet");
+    petRow.custom.option.hidden = true;
     // The Ooga's own colours choose from swatches over the list: its own colour first, then the palette. Their colours
     // are the pieces' own, so they are painted once the pieces' chunk is here (equipment.js `loadWardrobe`).
     const TONES = { skin: "skin", hairColor: "hair", eyeColor: "eyeColor" }, OWN_EYES = "#f4f0e6";
@@ -763,7 +769,7 @@
     const SLIDERS = {
       height: { field: "height", range: W.HEIGHT, label: "Height", own: () => Math.round(BL.contributors.traitsFor(state.name).height * 100),
         show: (v) => (crownOf(cave.template) * v / 100).toFixed(2) + " m" },
-      pet: { field: "size", range: W.PET, label: "Pet height", own: () => 100, show: (v) => (petTall() * v / 100).toFixed(2) + " m" }
+      pet: { field: "size", range: W.PET, label: "Pet height", own: () => 100, show: (v) => view.worn?.pet?.species ? v + "%" : petTall() ? (petTall() * v / 100).toFixed(2) + " m" : "No pet" }
     };
     for (const row of rows.filter((row) => SLIDERS[row.slot.id])) {
       const at = row.slider = SLIDERS[row.slot.id], id = row.slot.id, line = element("div", "studio-size-line studio-height-line"), range = element("input"), reset = element("button", "link", "Original");
@@ -781,14 +787,14 @@
         row.mixed = v;
         // Only the Ooga's own height is Original: one outside the slider's range is never a slider position, so every
         // position there is a custom height.
-        const entry = v === at.own() ? row.options[0] : row.custom;
-        if (entry === row.custom ? worn?.[at.field] === v : !worn) return;
+        const entry = worn?.species ? row.options.find(o => o.species === worn.species) : v === at.own() ? row.options[0] : row.custom;
+        if (entry === row.custom || entry.species ? worn?.[at.field] === v : !worn) return;
         row.select.value = entry.option.value; row.select.dispatchEvent(new Event("change"));
       };
       range.addEventListener("input", () => { row.value.textContent = at.show(Number(range.value)); range.setAttribute("aria-valuetext", row.value.textContent); timers(); rest = setTimeout(() => { rest = 0; wear(); }, MIX_REST); }, { signal });
       range.addEventListener("change", () => { timers(); wear(); }, { signal });
       // Original takes the slot off, whatever the slider can show (an Ooga's own height may lie outside its range).
-      reset.addEventListener("click", () => { timers(); if (view.worn?.[id]) { row.select.value = row.options[0].option.value; row.select.dispatchEvent(new Event("change")); } }, { signal });
+      reset.addEventListener("click", () => { timers(); if (view.worn?.[id]?.species) { range.value = String(at.own()); wear(); return; } if (view.worn?.[id]) { row.select.value = row.options[0].option.value; row.select.dispatchEvent(new Event("change")); } }, { signal });
     }
     // Painted now where the pieces are already here (the portable page, a second visit), else once they arrive.
     const paintSwatches = () => {
@@ -808,6 +814,7 @@
         return saved.get(row.slot.id + hatKey(worn)) || null;
       }
       if (!worn) return row.options[0];
+      if (worn.species) { row.mixed = worn.size; return row.options.find(o => o.species === worn.species); }
       if (worn.item === "custom") { row.mixed = worn.color || worn.height || worn.size; return row.custom; }
       return row.options.find((o) => worn.item === "none" ? !o.item && o.pick()?.item === "none" : o.item?.version === worn.version)
         || saved.get(row.slot.id + pieceKey(worn)) || null;
@@ -852,11 +859,11 @@
         // A body or an Ooga's own colour is the game's, credited to nobody.
         row.credit.textContent = row.slot.id === "body" || row.swatches ? "" : credits(entry.creators);
         if (row.slider) {
-          const tall = entry === row.custom ? row.mixed : row.slider.own();
+          const tall = entry === row.custom || entry.species ? row.mixed : row.slider.own();
           if (document.activeElement !== row.tall) row.tall.value = String(tall);
           row.value.textContent = row.slider.show(tall);
           row.tall.setAttribute("aria-valuetext", row.value.textContent);
-          row.tallReset.disabled = entry !== row.custom;
+          row.tallReset.disabled = tall === row.slider.own();
         }
         if (row.swatches) {
           const tone = toneOf(row, entry), mixed = entry === row.custom;
@@ -877,7 +884,7 @@
         row.details.toggleAttribute("data-unsupported", !ok);
         row.select.disabled = !ok;
         if (row.swatches) for (const control of [...row.swatches, row.wheel, row.hex]) control.disabled = !ok;
-        if (row.slider) { row.tall.disabled = !ok; if (!ok) row.tallReset.disabled = true; }
+        if (row.slider) { row.tall.disabled = !ok || row.slot.id === "pet" && !worn?.species && !cave.template.parts.dog; if (!ok) row.tallReset.disabled = true; }
         row.note.hidden = ok;
         if (!ok) row.note.textContent = row === hatRow ? "This character needs a hat fitting before it can wear shared hats."
           : cave.template.baked && !BL.characterBaked.reproducible(cave.traits) ? "This Ooga is published from its owner's repository as it was baked there; change this in that repository."
