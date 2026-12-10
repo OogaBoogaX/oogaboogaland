@@ -315,7 +315,7 @@
     };
     for (const path of paths) sheet(path,true);
     if(west){
-      const door=G.barDoor, x=door.x, crown=door.crown;
+      const x=G.barDoor.x;
       // Runoff from the hanging sheet spreads over the cold glass at the west shoulder.
       // The other bank is steeper, where the bottle racks shelter the foot of the ice.
       sheet([[-30.4,7.71,.28],[x-7.1,7.53,.48],[x-5.26,6.71,.74],[x-5.1,5.23,.48],
@@ -323,62 +323,6 @@
       sheet([[x-5.25,5.98,.40],[x-6.55,5.17,.30],[x-7.35,4.98,.16],[-30.78,4.12,.025]],true);
       sheet([[-11.1,5.1,.46],[x+6.72,6.85,.42],[x+5.58,7.17,.56],[x+4.99,6.18,.37],[x+4.75,4.53,.13]],true);
 
-      // Cross-sections through one continuous ice mass. The courtyard face swells out
-      // at the feet; above, a fractured overhang and thin flakes catch the hall light.
-      const left=crown[0][0], right=crown[crown.length-1][0], cut=door.cut;
-      const sections=[
-        [left,0,-cut-1.18,0],[left,.62,-cut-.83,.79],[left,1.33,-cut-.70,1.55],
-        [left,2.06,-cut-.93,2.37],
-        ...crown.map(([u,y],i)=>{
-          const side=Math.abs(u/cut), outer=u*(1.17+.11*side)+.11*Math.sin(u*2.4);
-          const outerY=door.top+.46+.32*Math.sin(1.17*u)+.20*Math.cos(2.77*u);
-          return [u,y,i===0?-cut-.96:i===crown.length-1?cut+.84:outer,outerY];
-        }),
-        [right,3.05,cut+.82,3.34],[right,2.24,cut+.50,2.09],
-        [right,1.12,cut+.64,1.42],[right,.55,cut+.59,.64],[right,0,cut+.80,0]
-      ];
-      const shades=[3,2,2,4,5,3,4,2], veins=[];
-      let last;
-      for(const [u,y,outer,outerY] of sections){
-        const dx=outer-u,dy=outerY-y, face=G.END_Z+glass.z;
-        const bulge=.23+.21*Math.cos(u*1.36+y*.8)+.12*random();
-        const ridge=.42+.11*Math.sin(u*1.6-y);
-        const row=[[outer,outerY,-.18],[u+.32*dx,y+.32*dy,-.55-bulge],
-          [u+.07*dx,y+.07*dy,-.32],[u,y,.08],[u+.12*dx,y+.12*dy,face+.13+bulge],
-          [u+ridge*dx,y+ridge*dy,face+.38+bulge],[u+.77*dx,y+.77*dy,face+.14],[outer,outerY,face+.018]]
-          .map(([xx,yy,z])=>M.pushVert(g,x+xx,yy,z));
-        if(last)for(let i=0;i<row.length;i++){
-          const next=(i+1)%row.length, tone=shades[i];
-          M.face(g,[last[i],row[i],row[next]],rgb(palette[tone]),{emissive:.31});
-          M.face(g,[last[i],row[next],last[next]],rgb(palette[tone+(random()<.44?1:0)]),{emissive:.35});
-        }
-        // A pale pressure seam emerges from the face, dies away, then reappears
-        // across a different plate. The gaps leave broad stretches of blue ice.
-        veins.push([x+u+ridge*dx,y+ridge*dy,face+.40+bulge]);
-        last=row;
-      }
-      for(const [start,end,width] of [[1,8,.085],[9,16,.052],[17,24,.105],[26,30,.068]])
-        rimeSeam(parts,veins.slice(start,end),width,random);
-
-      // Pendant families grow at runoff lips. The tips stop above the shared
-      // clearance profile and leave the bridge visible in the broad central bay.
-      for(const [centre,span,drop] of [[-3.62,.64,.84],[-2.56,.46,.49],[.36,.41,.33],[2.89,.69,.67]]){
-        const count=lite?3:6;
-        for(let j=0;j<count;j++){
-          const t=(j+.28+.44*random())/count, u=centre+(t-.5)*span;
-          const length=drop*(.28+.72*Math.sin(Math.PI*t))*(.74+.35*random());
-          const yy=G.barHeadroom(x+u)+.08+length;
-          parts.push(shard(x+u,yy,front(x+u,yy)+.19,.047+length*.11,-length,.05*(random()-.5),random));
-        }
-      }
-      // Split fins approach the foot of the arch from the wall, like broken
-      // pressure plates embedded in the sill. Their tips lean away from the aisle.
-      for(const side of [-1,1]){
-        for(let j=0;j<(lite?3:6);j++){
-          const t=j/6, u=side*(cut+.20+t*.74), h=(.39+random()*.9)*(1-.48*t);
-          spray(parts,x+u,.01,.18+.57*random(),-side*(.18+.46*t),h,.12+.12*random(),random);
-        }
-      }
     }
     const frozen=ice(M.merge(...parts),lite);
     // Frost scatters light while the basin remains visible through the thin sheets.

@@ -13,7 +13,8 @@
     for(const dx of [-2.04,2.04])rect(x+dx,-62.3,3.9,1.18);
     rect(x,-64.5,2.55,1.15);
   }
-  rect(-3.65,-33.28,.88,5.05);
+  rect(-3.06,-33.3,.92,6.1);
+  rect(-11.5,-37.6,15.2,.9);
   const inside=(x,z)=>x>=bounds.x0 && x<=bounds.x1 && z>=bounds.z0 && z<=bounds.z1;
   // Within a body's reach of its outer walls (the hall's own back wall stands at its front), so no one stands in the ice.
   const walled=(x,z,r)=>x>=bounds.x0-r && x<=bounds.x1+r && z>=bounds.z0-r && z<=bounds.z1;
@@ -73,7 +74,12 @@
     const back=[];
     for(let i=0;i<10;i++)for(let j=0;j<COURSES;j++)back.push(bevel(bounds.x0+2+i*4,(j+.5)*course,-69.05,4.02,course+.02,.9,
       (i+j)%2?"#46758b":"#365d76",.15));
-    node(ice(M.merge(...back)));yield* BL.buildTasks.pause(slice);
+    node(ice(M.merge(...back)));
+    // Solid ice from the west wall to the west jamb, behind the High Rollers lift too, just inside the hall's glass, so
+    // the vault is closed all along that side of its doorway.
+    const beside=[],from=bounds.x0+.9,to=-3.9;
+    for(let j=0;j<COURSES;j++)beside.push(bevel((from+to)/2,(j+.5)*course,-37.6,to-from,course+.02,.9,j%2?"#46758b":"#365d76",.15));
+    node(ice(M.merge(...beside)));yield* BL.buildTasks.pause(slice);
     // The lower casino roof meets a solid ice return along its actual faceted elevation.
     const returnWall=M.geometry();
     for(let x=bounds.x0;x<bounds.x1;x+=.5){

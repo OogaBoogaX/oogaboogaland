@@ -120,7 +120,7 @@
   // An end wall's frame, built at +z (a node turned half about y stands it at -z): sill and coping between the long
   // sides', a marble head over the glass from the cornice out to the glass, equally spaced posts (the
   // corners are the long sides'), mullions, the transom and the head rail.
-  // The bar keeps its ice doorway. The west bridge shares the chapel door width.
+  // The bar end is glass all along, the vault's doorway apart. The west bridge shares the chapel door width.
   const BRIDGE_X = 19.58, BRIDGE_HALF = BL.pokerLoungeDoor.half;
   // The threshold, crown and chapel deck share one axis. The ice clips the regular
   // glass grid where it crosses a bay. World x offsets are shared with collision.
@@ -131,28 +131,19 @@
       [.58,6.79],[1.09,6.75],[1.71,6.71],[2.20,6.65],[2.70,6.55],
       [3.08,6.20],[3.48,5.83],[3.63,5.36],[3.82,4.87],[4.115,4.10]
     ].map(Object.freeze)) });
-  const entryHead=x=>Math.abs(x)<3?6:Math.abs(x-barDoor.x)<barDoor.cut?barDoor.top:0;
+  const entryHead=x=>Math.abs(x)<3?6:0;
   const inBarDoor = x => entryHead(x)>0;
   // Clip the panes and transom at the jambs while keeping the upstairs bars on their grid.
   const endLights = bar => {
     const lights=[];
     for(const [a,b] of bays(endGrid)){
       const mid=(a+b)/2, cuts=[a];
-      if(bar)for(const jamb of [barDoor.x-barDoor.cut,barDoor.x+barDoor.cut,-3,3])
+      if(bar)for(const jamb of [-3,3])
         if(jamb>a && jamb<b)cuts.push(jamb);
       cuts.push(b);
       for(const [left,right] of bays(cuts))lights.push({left,right,mid,open:bar && inBarDoor((left+right)/2)});
     }
     return lights;
-  };
-  const barHeadroom = x => {
-    const u=x-barDoor.x, line=barDoor.crown;
-    if(u<line[0][0])return 0;
-    for(let i=1;i<line.length;i++){
-      const a=line[i-1],b=line[i];
-      if(u<=b[0])return a[1]+(b[1]-a[1])*(u-a[0])/(b[0]-a[0]);
-    }
-    return 0;
   };
   const end = (lite,bar=false) => once("end:"+lite+":"+bar, () => {
     const z0 = SILL.endInner, z1 = SILL.endOuter, d = z1 - z0, mid = (z0 + z1) / 2, span = SILL.inner * 2;
@@ -166,11 +157,7 @@
         box(w,.04,.09,PALE_GOLD,x,SILL_TOP+.02,END_Z));
     };
     if(bar){
-      const centre=-barDoor.x;
-      sill(-SILL.inner,-3);sill(3,centre-barDoor.cut);sill(centre+barDoor.cut,SILL.inner+extension);
-      const start=36.2;
-      parts.push(K.slab({w:2*barDoor.cut,h:.14,d:z1-start,seed:62,veins:3,on:"top",
-        offset:{x:centre,y:TERRACE.top-.07,z:(start+z1)/2}}));
+      sill(-SILL.inner,-3);sill(3,SILL.inner+extension);
     }else sill(-SILL.inner-extension,SILL.inner);
     parts.push(box(span+extension, 0.06, TRANSOM.d, PALE_GOLD, (bar?1:-1)*extension/2, HEAD - 0.03, END_Z),
       // The head: the cornice's line carried out over the glass, its top a hair under the cornice's.
@@ -406,9 +393,8 @@
   const BLOCKERS = Object.freeze([
     ...[-1, 1].flatMap(s => COLUMN_Z.filter(z => z !== 0).map(z => cylinder(columnX(s,z), z, COLUMN_BASE, 0, HEAD))),
     slab(-OUTER - 0.3, OUTER + 0.3, 0, ARCH_TOP + 0.26, PORTAL_Z - BM.FRAME.courseFront - 0.15, SILL.endInner),
-    slab(barDoor.x+barDoor.cut,-3,0,HEAD,barGlass.z-.02,barGlass.z+.02),
+    slab(barGlass.left,-3,0,HEAD,barGlass.z-.02,barGlass.z+.02),
     slab(-3,3,6,HEAD,barGlass.z-.02,barGlass.z+.02),
-    slab(barGlass.left,barDoor.x+barDoor.cut,barDoor.top,HEAD,barGlass.z-.02,barGlass.z+.02),
     slab(-6.75, 6.75, 4.6, 8.2, -36.6, -36.1)].map(b => Object.freeze(b)));
   const blockers = () => BLOCKERS;
   const HEAL_AFTER = 3, HEAL_TIME = 2.5, SHARD_LIFE = 2.9, SHARDS_PER = 88, MAX_BROKEN = 2, SHARD_CAP = SHARDS_PER * MAX_BROKEN;
@@ -583,6 +569,6 @@
     return { root, walkway, glass, flames, shardNodes:shards, dispose, panes: () => list, blockers, shatter, update, intact, broken, shards: shardsOut, reset };
   };
   // `balustrade` (a run of the walkway's rail, newels and balusters) and `moonlit` dress the chapel's bridge in the same family.
-  BL.pokerGlazing = Object.freeze({ westDoor, barDoor, barHeadroom, barGlass, OPEN, OPEN_TOP, BRIDGE_X, BRIDGE_HALF, SIDE_X, WEST_X, innerSideX, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
+  BL.pokerGlazing = Object.freeze({ westDoor, barDoor, barGlass, OPEN, OPEN_TOP, BRIDGE_X, BRIDGE_HALF, SIDE_X, WEST_X, innerSideX, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
     supportAt, HEAL_AFTER, HEAL_TIME, SHARD_LIFE, SHARDS_PER, SHARD_CAP, MAX_BROKEN, sidePosts, endPosts, parts, panes, blockers, build, balustrade: run, moonlit });
 })();

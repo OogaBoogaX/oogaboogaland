@@ -456,7 +456,7 @@
         speed: 0, phase: 0, mode: 0, fall: 0, stuck: 0, warm: false, ride: cave.traits.petRidesHat ? hatRide(cave) : null,
         // How far it has lain down (0 standing, 1 down), how far its body comes down when it has, and how long a step
         // it could not take has kept it from its spot by the bed.
-        down: 0, drop: node.legs ? 0.75 * node.legs[0].position.y * node.scale.y : 0, wait: 0,
+        down: 0, sit: 0, pitch: node.rotation.x, drop: node.legs ? 0.75 * node.legs[0].position.y * node.scale.y : 0, wait: 0,
         // Where its Ooga stood last frame, for the lead in flight and the drift in a fall, and how long it has been held up.
         ownX: NaN, ownY: NaN, ownZ: NaN, lag: 0,
         // A spot a scene holds it at in place of its trailing one (`hold`: x, z and the way it faces, as the Ember Den's
@@ -688,14 +688,17 @@
         const walk = moving ? Math.min(1, pet.speed / QUAD_GAIT.pace) : 0;
         pet.wag += dt;
         // Beside its Ooga at rest in the hammock it lies down, its tail still wagging a little.
-        pet.down += ((resting && !moving ? 1 : 0) - pet.down) * Math.min(1, dt * QUAD_GAIT.settle);
-        const down = pet.down;
+        // Held at a spot that says `sit`, it sits there once it has arrived: hind legs folded, front legs straight.
+        const sits = !!hold?.sit && !moving && d < PET_ARRIVE;
+        pet.down += ((resting && !moving || sits ? 1 : 0) - pet.down) * Math.min(1, dt * QUAD_GAIT.settle);
+        pet.sit += ((sits ? 1 : 0) - pet.sit) * Math.min(1, dt * QUAD_GAIT.settle);
+        const down = pet.down, sit = Math.min(pet.sit, down), lie = down - sit;
         const run = pet.runMix * (1 - down), phase = pet.step;
         const bound = (0.5 + 0.5 * Math.cos(phase)) * RUN.bob;
         node.position.y = cave.baseY + pet.feet + pet.lift
-          + lerp(Math.abs(Math.cos(phase)) * QUAD_GAIT.bob * walk, bound, run) - down * pet.drop;
-        node.rotation.z = 0;
-        poseQuadruped(node, QUAD_GAIT.lieFront * down, QUAD_GAIT.lieHind * down, Math.sin(phase) * QUAD_GAIT.swing * walk * (1 - down), Math.sin(pet.wag * 7) * 0.25 * (1 - 0.6 * down), 0);
+          + lerp(Math.abs(Math.cos(phase)) * QUAD_GAIT.bob * walk, bound, run) - lie * pet.drop - sit * 0.5 * pet.drop;
+        node.rotation.z = 0; node.rotation.x = pet.pitch - 0.4 * sit;
+        poseQuadruped(node, QUAD_GAIT.lieFront * lie + 0.35 * sit, QUAD_GAIT.lieHind * down, Math.sin(phase) * QUAD_GAIT.swing * walk * (1 - down), Math.sin(pet.wag * 7) * 0.25 * (1 - 0.6 * down), 0);
         if (run > 0.001) {
           // Gather the front pair, then the rear pair, with a slight lead step rather than the walk's diagonal swing.
           for (let i = 0; i < 4; i++) {

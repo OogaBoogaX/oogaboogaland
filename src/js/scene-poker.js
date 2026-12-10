@@ -543,6 +543,32 @@
   const highTerrace = (x,y,z) => salon<0 && x>=BL.pokerVault.WALL_X && Math.abs(z)<=BL.pokerTerrace.halfSpan && y>=BL.pokerVault.FOOT-.02;
   const roofApproach = () => avatar && highTerrace(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z);
   const roofHeight = (x,z) => BL.pokerSalons.roofHeight(x,z,renderer.kind==="canvas2d");
+  // Out past the hall's roof, the High Rollers' ice and its bridge, up on the rooftop: open water a flyer may cross,
+  // west only as far as the crossing's water and never past the basin's far reaches.
+  // The ground outside the glass a flyer may come down on: the west lantern walk, and the marble walkway round the hall
+  // between the glass and its balustrade (the east terrace is the terrace's own). `walkGround` is its floor's height where
+  // the visitor's Ooga stands wholly inside the rails, or -Infinity; `nearGround` takes in its rails too, and what stands
+  // over that is never the water. Over the rails themselves a flyer stays on the rooftop, and comes down into the water.
+  const inWalls = (x,z) => Math.abs(z)<=BL.pokerVault.WALL_Z && x>=-BL.pokerVault.WALL_X-BL.pokerFloor.WEST_EXTENSION && x<=BL.pokerVault.WALL_X;
+  const walkwayBand = (x,z,grow) => { const G=BL.pokerGlazing;
+    return x<BL.pokerTerrace.inner && !inWalls(x,z) && Math.abs(z)<=G.RAIL.z+grow && x>=-G.RAIL.x-BL.pokerFloor.WEST_EXTENSION-grow; };
+  const walkGround = (x,z) => {
+    const P=BL.pokerPromenade,r=avatar?avatar.bodyRadius:.4,h=P.heightAt(x,z);
+    // On the lantern walk with room all round, its own height; else (its last metres over the walkway too) the walkway's.
+    if(h>-Infinity && P.heightAt(x-r,z)>-Infinity && P.heightAt(x+r,z)>-Infinity && P.heightAt(x,z-r)>-Infinity &&
+      P.heightAt(x,z+r)>-Infinity && P.railsClear(x,z,x,z,r))return h;
+    return walkwayBand(x,z,-.1-r)?BL.pokerGlazing.TERRACE.top:-Infinity;
+  };
+  const nearGround = (x,z) => { const P=BL.pokerPromenade;
+    return walkwayBand(x,z,.6) || P.heightAt(x,z)>-Infinity || P.heightAt(x-1,z)>-Infinity || P.heightAt(x+1,z)>-Infinity ||
+      P.heightAt(x,z-1)>-Infinity || P.heightAt(x,z+1)>-Infinity; };
+  // Over that ground, the height a flyer must keep to pass over its rails.
+  const railTop = (x,z) => { const h=walkGround(x,z); return (h>-Infinity?h:BL.pokerGlazing.TERRACE.top)+BL.pokerGlazing.RAIL.h+.25; };
+  const overWater = (x,z) => {
+    const R=BL.pokerSalons;
+    if(R.onDeck(x,z) || R.onBridge(x,z) || x>=BL.pokerTerrace.inner || inWalls(x,z) || nearGround(x,z))return false;
+    return x>=-80 && z>=-180 && z<=75 && BL.pokerCrossing.worldZone(x,z)===BL.pokerCrossing.ZONE.HALL;
+  };
   const onTerrace = (x, z) => salon < 0 && BL.pokerTerrace.contains(x, z);
   const terracePackAllowed = cave => cave === avatar && pilot.player === cave && !seated && !cave.camp.seat && !panel.focused && !leaving &&
     carry.phase === IDLE && !liftRide && !loungeChair && !bridgeTime && (roofLevel() || roofApproach() || salon === 0 || outdoors() && !belowTerrace());
@@ -697,17 +723,6 @@
   // The walkway's gap at the bridge head: the strip within the deck's width between the walkway's own walk and the
   // balustrade's line, which the walkway's rule leaves out because the rail stands there either side of the gap.
   const headGap = (x,z,r) => { const C=BL.pokerCrossing; return x>C.HEAD_Z && x<C.HEAD_Z+1 && Math.abs(z)<=C.HALF-r; };
-  // Overlap the hall walk limit and the outside edge of the coping. Restrict this
-  // short connection to the clear aisle beside the bar and below the faceted crown.
-  const barThreshold=(x,z)=>{
-    const G=BL.pokerGlazing;
-    return z<=G.barGlass.z && z>=-G.SILL.endOuter-.8 && Math.abs(x-G.barDoor.x)<G.barDoor.cut;
-  };
-  const barPassage = (ax,az,bx,bz,r,top) => {
-    const G=BL.pokerGlazing;
-    if(Math.min(az,bz)<-G.SILL.endOuter-r-.35 || Math.max(az,bz)>-35.5+r+.35)return false;
-    return top<=Math.min(G.barHeadroom(Math.min(ax,bx)-r),G.barHeadroom(Math.max(ax,bx)+r));
-  };
   const floorWalk = (ax,az,bx,bz,y,h,actor) => {
     if(actor===avatar){
       if(liftRide)return false;
@@ -719,15 +734,21 @@
         const deck=R.onDeck(bx,bz),bridge=R.onBridge(bx,bz);
         if(deck || bridge){
           if(y<c.y-.24)return false;
-          if(y<c.y+1.05){
-            if(!R.onDeck(ax,az) && !R.onBridge(ax,az))return false;
+          // A flyer comes down onto the ice from anywhere round it; a walker on it keeps inside its rails.
+          if(y<c.y+1.05 && (R.onDeck(ax,az) || R.onBridge(ax,az))){
             if(bridge && Math.abs(bx-shaft.x)>2.15-r)return false;
-            if(deck && (Math.abs(bx-c.x)>c.w/2-r-.18 || bz< -69.32+r ||
+            if(deck && R.onDeck(ax,az) && (Math.abs(bx-c.x)>c.w/2-r-.18 || bz< -69.32+r ||
               bz> -37.18-r && Math.abs(bx-shaft.x)>2.15-r))return false;
           }
           return y>c.y+2 || R.clear(salons.solids[2],c,ax,az,bx,bz,r,false);
         }
-        if(Math.abs(bz)>V.WALL_Z-r || bx < -V.WALL_X-BL.pokerFloor.WEST_EXTENSION+r)return false;
+        if(overWater(bx,bz))return true;
+        // Over the walkways a flyer above the rails passes; lower, the hall's walkway rules judge it (see the update).
+        if(nearGround(bx,bz))return y>railTop(bx,bz) || walkGround(ax,az)>-Infinity && walkGround(bx,bz)>-Infinity;
+        // A walker stops a body's width short of the roof's edge; a flyer a metre over it passes out over the edge.
+        if(Math.abs(bz)>V.WALL_Z-r || bx < -V.WALL_X-BL.pokerFloor.WEST_EXTENSION+r){
+          if(y<V.FOOT+1 || !inWalls(bx,bz))return false;
+        }
         if(bx>V.WALL_X && (Math.abs(bz)>BL.pokerTerrace.halfSpan-r || bx>BL.pokerTerrace.outer(bz)-r))return false;
         if(bx>=BL.pokerTerrace.inner)return true;
         if(Math.abs(bx-shaft.x)<shaft.half+r && Math.abs(bz-shaft.z)<shaft.half+r && y<c.y+4.2)return false;
@@ -753,7 +774,7 @@
       }
       if(salon<0 && y>=-.06 && y<BL.pokerTreasury.bounds.ceiling){
         const v=BL.pokerTreasury;
-        if(westPassage(ax,az,bx,bz,actor.bodyRadius,y+h) || barPassage(ax,az,bx,bz,actor.bodyRadius,y+h))return true;
+        if(westPassage(ax,az,bx,bz,actor.bodyRadius,y+h))return true;
         if(v.inside(ax,az) || v.walled(bx,bz,actor.bodyRadius) || v.throat(ax,az) || v.throat(bx,bz))
           return v.clear(ax,az,bx,bz,actor.bodyRadius);
       }
@@ -782,7 +803,6 @@
             Math.max(Math.abs(az),Math.abs(bz))<=C.HALF-r;
         }
       }
-      if(salon<0 && barPassage(ax,az,bx,bz,actor.bodyRadius,y+h))return true;
       if(salon<0 && (promenade || onTerrace(ax,az))){
         if(BL.pokerTerrace.promenadeClear(ax,az,bx,bz,actor.bodyRadius))return true;
         if(promenade && !onTerrace(ax,az))return false;
@@ -792,7 +812,7 @@
     return BL.pokerModels.walkable(ax,az,bx,bz,y,h,actor);
   };
   const sectionalReach=1.9,seatedReach=1.55;
-  let loungeChair=null,bridgeTime=0,bridgeHeight=0,bullSeen=0;
+  let loungeChair=null,bridgeTime=0,bridgeHeight=0,bullSeen=0,bullHold=null;
   // The stained glass room names what Action will do on the act button, never over the cursor: the same order as
   // `useNear` tries it. Null hands the button back to the pilot's own label.
   // The act button shows only with touch sticks, so a desktop visitor reads the same action as a line: "Space: sit",
@@ -1022,7 +1042,12 @@
   const ground = (x,z,from,to,actor) => {
     if(actor && actor!==avatar)return 0;
     if(liftRide || tubeRise>0)return avatar.root.position.y-avatar.baseY;
-    if(roofLevel() || roofApproach())return x>=BL.pokerTerrace.inner?0:roofHeight(x,z);
+    if(roofLevel() || roofApproach()){
+      if(x>=BL.pokerTerrace.inner)return 0;
+      if(overWater(x,z))return BL.pokerFloor.TOP;
+      if(nearGround(x,z)){const h=walkGround(x,z);return h>-Infinity?h:BL.pokerFloor.TOP;}
+      return roofHeight(x,z);
+    }
     if(salon<0 && avatar){
       const feet=Number.isFinite(from)?from:avatar.root.position.y-avatar.baseY;
       const level=BL.pokerBasement.floorAt(x,z,feet);
@@ -1041,7 +1066,7 @@
       const height=BL.pokerPromenade.heightAt(x,z);
       if(height!==-Infinity)return height;
     }
-    if(promenade || salon<0 && (westThreshold(x,z) || barThreshold(x,z)))return BL.pokerGlazing.TERRACE.top;
+    if(promenade || salon<0 && westThreshold(x,z))return BL.pokerGlazing.TERRACE.top;
     // The bull's plinth and casting, and the tables no live player sits at, stand the visitor's Ooga on their tops.
     if(salon<0 && avatar){
       const top=BL.pokerModels.surfaceAt(x,z,Number.isFinite(from)?from:avatar.root.position.y-avatar.baseY);
@@ -1245,6 +1270,15 @@
     pilot.navigate({position:{x,y:upper?BL.rollerMotion.height:0,z},yaw:upper?0:Math.PI,pitch:.18,dist:3});
     hud.setAreaLabel(upper?"High Rollers":"Ember Den");
   };
+  // Fallen into the water off the rooftop: back on the casino floor just outside the bull's plinth, facing it.
+  const splashHome=()=>{
+    salon=-1;atClub=false;showSalon(-1);
+    if(avatar.jet)people.cutJet(avatar);
+    avatar.hop=avatar.hopV=0;
+    const F=BL.pokerFountain;
+    pilot.navigate({position:{x:F.X,y:0,z:F.Z+F.RADIUS+1.4},yaw:0,pitch:.18,dist:4});
+    hud.setAreaLabel("Ember Den");hud.toast("Splash! Back beside the bull");
+  };
   const stepLift=()=>{
     const now=BL.net.serverNow(),ride=liftRide,m=BL.rollerMotion;
     if(now>=(ride.held?.end ?? ride.trip.end)){finishRide();return;}
@@ -1371,7 +1405,7 @@
   // The bridge and the island are outdoors too, and so is the forecourt to a view the Ooga has walked in ahead of.
   const onCrossing = () => { const Z = BL.pokerCrossing.ZONE; return crossing === Z.BRIDGE || crossing === Z.ISLAND; };
   const inTreasury=()=>salon<0 && avatar && avatar.root.position.y-avatar.baseY>=-.06 && BL.pokerTreasury.inside(avatar.root.position.x,avatar.root.position.z);
-  const outdoors = () => inTreasury() || promenade || onCrossing() || !!avatar && (onTerrace(avatar.root.position.x, avatar.root.position.z) || salon<0 && (westThreshold(avatar.root.position.x,avatar.root.position.z) || barThreshold(avatar.root.position.x,avatar.root.position.z)));
+  const outdoors = () => inTreasury() || promenade || onCrossing() || !!avatar && (onTerrace(avatar.root.position.x, avatar.root.position.z) || salon<0 && westThreshold(avatar.root.position.x,avatar.root.position.z));
   const undergroundCeiling=(x,z,feet,actor)=>actor===avatar && salon<0 && feet<-.07?
     Math.min(BL.pokerBasement.ceilingAt(x,z,feet),BL.pokerVaultStairs.ceilingAt(x,z,feet)):Infinity;
   const belowTerrace=()=>salon<0 && avatar && avatar.root.position.y-avatar.baseY<-.07;
@@ -3608,7 +3642,7 @@
       VIEW_NAMES[name] = `Table ${i + 1}`;
     }
     visit++; if (btnSeat) btnSeat.fill(-1); if (btnSlide) for (let k = 6; k < btnSlide.length; k += 7) btnSlide[k] = 1;
-    claim = -1; claimSent = false; unclaim = false; ghostSeat = false; retake = false; seated = false; salon = -1; liftRide=null; atClub=false; promenade=false; tubeRise=0; tubeFx=false; crossing=0; doorSlide=0;
+    claim = -1; claimSent = false; unclaim = false; ghostSeat = false; retake = false; seated = false; salon = -1; bullHold=null; liftRide=null; atClub=false; promenade=false; tubeRise=0; tubeFx=false; crossing=0; doorSlide=0;
     tableView = false; botsHeld = false;
     if (!snapshots) {
       TABLE_N = BL.pokerRules.TABLES; CHAIRS = TABLE_N * BL.pokerRules.SEATS; snapshots = new Array(TABLE_N);
@@ -4178,13 +4212,24 @@
     }
     const riding=!!liftRide, tookOffOutside=roofApproach();
     const feet=avatar.root.position, fromTerrace=onTerrace(feet.x,feet.z), fromBridge=crossing===BL.pokerCrossing.ZONE.BRIDGE;
-    // The bull turns on its plinth like a carousel, and an Ooga standing on the casting turns with it.
-    const bullYaw=BL.pokerBull.pose.yaw,turn=bullYaw-bullSeen;
-    if(salon<0 && turn && avatar.hop===0 && feet.y-avatar.baseY>.6 && feet.x*feet.x+feet.z*feet.z<BL.pokerFountain.RADIUS**2){
+    // The bull turns on its plinth like a carousel, and an Ooga standing anywhere on the plinth or the casting turns with
+    // it, round the bull and in its own heading (the turn taken the short way across the bull's wrap at a full turn).
+    const bullYaw=BL.pokerBull.pose.yaw,turn=Math.atan2(Math.sin(bullYaw-bullSeen),Math.cos(bullYaw-bullSeen));
+    if(salon<0 && turn && avatar.hop===0 && feet.y-avatar.baseY>.5 && feet.x*feet.x+feet.z*feet.z<BL.pokerFountain.RADIUS**2){
       const c=Math.cos(turn),s=Math.sin(turn),x=feet.x,z=feet.z;
       feet.x=x*c+z*s; feet.z=-x*s+z*c; avatar.root.rotation.y+=turn;
     }
     bullSeen=bullYaw;
+    // While the Ooga is up on the bull's plinth its pet waits on the floor just outside it, sitting, facing the bull,
+    // where it already was round the plinth, until the Ooga comes back off.
+    if(avatar.pet){
+      const F=BL.pokerFountain,dx=feet.x-F.X,dz=feet.z-F.Z,on=salon<0 && feet.y-avatar.baseY>.4 && dx*dx+dz*dz<F.RADIUS**2;
+      if(on && !bullHold){
+        const q=avatar.pet.node.position,a=q.x-F.X || q.z-F.Z?Math.atan2(q.x-F.X,q.z-F.Z):Math.atan2(dx,dz);
+        bullHold={x:F.X+Math.sin(a)*(F.RADIUS+.7),y:0,z:F.Z+Math.cos(a)*(F.RADIUS+.7),yaw:a+Math.PI,sit:true};
+        avatar.pet.hold=bullHold;
+      } else if(!on && bullHold){if(avatar.pet.hold===bullHold)avatar.pet.hold=null;bullHold=null;}
+    }
     supportBeforeStep=feet.y-avatar.baseY-avatar.hop;
     startedInAir=avatar.hop>0;
     people.update(dt, elapsed);
@@ -4194,15 +4239,20 @@
     // The walkway is the promenade up to the balustrade's line, its gap at the bridge head included; past it is the deck.
     const stair=salon<0 && BL.pokerVaultStairs.heightAt(pos.x,pos.z,stairFeet(pos.y-avatar.baseY))!==-Infinity;
     const privateFloor=salon<0 && BL.pokerBasement.floorAt(pos.x,pos.z,pos.y-avatar.baseY)!==-Infinity;
-    promenade=privateFloor || stair || !riding && salon<0 && (promenade || fromTerrace || fromBridge || inTreasury() || westThreshold(pos.x,pos.z) || barThreshold(pos.x,pos.z)) && !onTerrace(pos.x,pos.z) &&
+    promenade=privateFloor || stair || !riding && salon<0 && (promenade || fromTerrace || fromBridge || inTreasury() || westThreshold(pos.x,pos.z)) && !onTerrace(pos.x,pos.z) &&
       (BL.pokerTerrace.promenadeClear(pos.x,pos.z,pos.x,pos.z,avatar.bodyRadius) || headGap(pos.x,pos.z,avatar.bodyRadius));
     if(riding || salon>0)crossing=C.ZONE.HALL;
     else crossing=inTreasury()?C.ZONE.HALL:C.worldZone(pos.x,pos.z);
     if(riding)stepLift();
     else if(pilot.player && (salon<0 || roofLevel())){
       const p=avatar.root.position, feet=p.y-avatar.baseY;
-      const upper=p.x<BL.pokerTerrace.inner && feet>=BL.pokerVault.FOOT-.24 && (roofLevel() || tookOffOutside);
+      // A flyer out over the water stays up on the rooftop until it falls in, and then comes back beside the bull.
+      if(roofLevel() && feet<=BL.pokerFloor.TOP+.3 && (overWater(p.x,p.z) || nearGround(p.x,p.z) && walkGround(p.x,p.z)===-Infinity))splashHome();
+      // Over a walkway it keeps the rooftop while over the rails, and below them is the hall's, on the walkway.
+      const upper=p.x<BL.pokerTerrace.inner && (feet>=BL.pokerVault.FOOT-.24 || roofLevel() && (overWater(p.x,p.z) ||
+        nearGround(p.x,p.z) && (feet>railTop(p.x,p.z) || walkGround(p.x,p.z)===-Infinity))) && (roofLevel() || tookOffOutside);
       if(upper!==roofLevel()){
+        if(!upper && walkGround(p.x,p.z)>-Infinity)promenade=true;
         salon=upper?2:-1;showSalon(salon);atClub=false;hud.setAreaLabel(upper?"Casino rooftop":"Ember Den");
       }
       const insideClub=upper && BL.pokerSalons.onDeck(p.x,p.z);
@@ -4468,7 +4518,7 @@
     // Sample the hall's moving shadows at 20 Hz on phones; the visible figures still move every frame.
     renderOpts.shadowSample = compactFloor.matches && salon < 0 && room.root.visible ? Math.floor(elapsed * 20) : undefined;
     room.hall.iceChain.update(dt,calm,sealNote);
-    room.hall.update(dt, elapsed, calm, room.root.visible);
+    room.hall.update(dt, elapsed, calm, room.root.visible, camera);
     salons.iceExhibit.update(room.hall.iceChain.headers[0]);
     cosmos.update(dt, elapsed, renderOpts);
     if (snow) { snow.node.visible = cosmos.root.visible; if (snow.node.visible) snow.update(elapsed); }
