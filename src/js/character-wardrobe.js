@@ -20,9 +20,9 @@
   const supports = (cave, id, slim = cave?.template?.traits.slim) => {
     const slot = W.SLOT.get(id), dress = own(cave);
     if (!slot || id === "hat" || !cave?.template || !cave.parts?.head) return false;
-    if (id === "pet") return !!cave.parts.dog;
+    if (id === "pet") return true;
     // A baked character (character-baked.js) made from code this page does not have can be built no other way, so it
-    // wears only what goes on over it: a pet's size, and a mask on a head it did not shape itself.
+    // can choose a companion, size it, and wear a mask on a head it did not shape itself.
     if (cave.template.baked && !BL.characterBaked.reproducible(cave.traits)) return id === "mask" && !(dress.model || dress.skull);
     if (id === "body" || id === "height") return !dress.model || REVIEWED_BODIES.has(cave.traits.name.toLowerCase());
     // An Ooga's own colours, where its file does not paint its body itself; eyes only where it draws none of its own.
@@ -100,8 +100,9 @@
     if (paint.length) traits.paint = paint;
     if (weapon) traits.weapon = weapon;
     // The pet's size is its own, set on its node (`setPet`), so it builds nothing again.
-    const pet = value && value.pet && supports(cave, "pet") ? value.pet.size : 0;
-    return { key: keys.join(","), traits, body, axe, mask, maskKey: mask ? (mask.version || "none") + "@" + mask.size + "@" + h : "", pet };
+    const species = value?.pet?.species || "";
+    const pet = value?.pet && (species || cave.parts.dog) ? value.pet.size : 0;
+    return { key: keys.join(","), traits, body, axe, mask, maskKey: mask ? (mask.version || "none") + "@" + mask.size + "@" + h : "", pet, species };
   };
   // Each node of a build, by the node of the character's first build it was made beside: two builds of one character
   // have the same nodes in the same places. Null where they do not.
@@ -128,7 +129,8 @@
     const dog = cave.parts.dog, nextDog = target.parts.dog;
     if (livePet) {
       const mapsTo = (node, next) => node ? at(mapTo, BL.models.templateNode(node)) === next : !next;
-      if (!mapsTo(dog, nextDog) || (dog && (!mapsTo(dog.tail, nextDog.tail)
+      if (!mapsTo(dog, nextDog) || (dog && (!!dog.reptile !== !!nextDog.reptile || !mapsTo(dog.tail, nextDog.tail)
+        || !!dog.spine !== !!nextDog.spine || dog.spine?.some((joint, i) => !mapsTo(joint, nextDog.spine[i]))
         || (dog.legs?.length || 0) !== (nextDog.legs?.length || 0)
         || dog.legs?.some((leg, i) => !mapsTo(leg, nextDog.legs[i]))))) return false;
     }
@@ -160,7 +162,7 @@
               const walking = cave.pet && dog.legs, tail = walking && node === dog.tail;
               const leg = walking && dog.legs.includes(node);
               if (!tail && !leg) node.rotation.x = b.rotation.x;
-              if (!tail) node.rotation.y = b.rotation.y;
+              if (!tail && !cave.pet?.reptile?.tail.includes(node) && !dog.spine?.includes(node)) node.rotation.y = b.rotation.y;
               node.rotation.z = b.rotation.z;
             } else if (petRoot && cave.pet) {
               // The follower drives yaw/roll and a ride uses a quaternion. The model still owns its pitch.
@@ -191,6 +193,7 @@
       if (Number.isFinite(cave.baseY)) cave.baseY += lift;
       // The pet stands on the ground, which its Ooga's hip is now `lift` further over (crew.js `attachPet`).
       if (cave.pet) cave.pet.lift -= lift;
+      if (state.nativePet) state.nativePet.lift -= lift;
     }
     cave.tint = target.tint; cave.gunHeadBounds = target.gunHeadBounds;
     if (cave.skins.club.default === from.skins.club.default) cave.skins.club.default = target.skins.club.default;
@@ -221,8 +224,40 @@
     if (!node) return;
     if (!state.petScale) state.petScale = { x: node.scale.x, y: node.scale.y, z: node.scale.z };
     const k = size ? size / 100 : 1;
+    // Planted feet are stored in world space. Replant them at the new reach on the next pose.
+    if (cave.pet?.reptile && node.scale.x !== state.petScale.x * k) BL.reptileGait.release(cave.pet.reptile);
     node.scale.x = state.petScale.x * k; node.scale.y = state.petScale.y * k; node.scale.z = state.petScale.z * k;
     if (cave.pet && node.legs) cave.pet.drop = 0.75 * node.legs[0].position.y * node.scale.y;
+  };
+  // A native companion can already be following its owner in the scene. Keep that rig for Original.
+  const setSpecies = (cave, state, species) => {
+    if (species === state.species) return;
+    if (!state.species) {
+      setPet(cave, state, 0);
+      state.nativeDog = cave.parts.dog;
+      state.nativePet = cave.pet;
+      state.nativeParent = cave.parts.dog?.parent;
+    }
+    const old = cave.parts.dog;
+    if (old?.parent) removeChild(old.parent, old);
+    state.petScale = null;
+    state.species = species;
+    if (species) {
+      cave.pet = null;
+      const node = cave.parts.dog = BL.reptilePets.create(species,cave);
+      addChild(cave.root,node);
+      cave.attachCompanion?.(cave);
+    } else {
+      cave.pet = state.nativePet;
+      if (state.nativeDog) {
+        cave.parts.dog = state.nativeDog;
+        if (cave.pet) {
+          cave.pet.warm = false;
+          addChild(state.nativeParent, state.nativeDog);
+        } else addChild(cave.root,state.nativeDog);
+      } else delete cave.parts.dog;
+      state.nativeParent = state.nativeDog = state.nativePet = null;
+    }
   };
   const MASK_AT = [0, 2.5, 3];
   const setMask = (cave, state, mask) => {
@@ -271,8 +306,8 @@
     const r = resolve(cave, value), baseKey = state ? state.baseKey : keyOfBase(cave);
     if (!r || baseKey === null) return false;
     if (!state && r.key === baseKey && !r.maskKey && !r.pet) return true;
-    if (state && state.key === r.key && state.maskKey === r.maskKey && state.pet === r.pet) return true;
-    if (!state) worn.set(cave, state = { base: cave.template, current: cave.template, key: baseKey, baseKey, maskKey: "", mask: null, nativeVisible: null, axe: cave.traits.stoneAxe, pet: 0, petScale: null });
+    if (state && state.key === r.key && state.maskKey === r.maskKey && state.pet === r.pet && state.species === r.species) return true;
+    if (!state) worn.set(cave, state = { base: cave.template, current: cave.template, key: baseKey, baseKey, maskKey: "", mask: null, nativeVisible: null, axe: cave.traits.stoneAxe, pet: 0, species: "", petScale: null });
     let target = null;
     if (state.key !== r.key) {
       target = state.base;
@@ -297,11 +332,11 @@
     }
     if (state.maskKey !== r.maskKey) { setMask(cave, state, r.mask); state.maskKey = r.maskKey; }
     if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size);
-    if (state.pet !== r.pet) { setPet(cave, state, r.pet); state.pet = r.pet; }
+    if (state.pet !== r.pet || state.species !== r.species) { setSpecies(cave,state,r.species); setPet(cave, state, r.pet); state.pet = r.pet; }
     BL.crew?.refreshBody(cave);
     return true;
   };
-  const wearing = (cave) => { const state = worn.get(cave); return state && (state.key !== state.baseKey || state.maskKey || state.pet) ? state.key + "|" + state.maskKey + (state.pet ? "|pet@" + state.pet : "") : ""; };
+  const wearing = (cave) => { const state = worn.get(cave); return state && (state.key !== state.baseKey || state.maskKey || state.pet) ? state.key + "|" + state.maskKey + (state.pet ? "|pet@" + state.species + state.pet : "") : ""; };
   // A body rebuilt from a new revision of its character (character-live.js): `base` the template its nodes were cloned
   // from, false where the two builds differ in shape.
   const rebuild = (cave, base, target) => swap(cave, { base, current: cave.template }, target, true);
@@ -312,7 +347,7 @@
     const hat = BL.characterEquipment?.detach(cave);
     if (state.current !== state.base && !swap(cave, state, state.base)) { if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size); return false; }
     cave.template = state.base; cave.traits.stoneAxe = state.axe;
-    setMask(cave, state, null); setPet(cave, state, 0);
+    setMask(cave, state, null); setSpecies(cave,state,""); setPet(cave, state, 0);
     worn.delete(cave);
     if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size);
     return true;

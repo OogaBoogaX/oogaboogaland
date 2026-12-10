@@ -1,0 +1,156 @@
+// Ground pose for a side-mounted hip, knee and ankle. The joints are read from each clone's own tree.
+(() => {
+  "use strict";
+  const BL = window.BL, { quat } = BL.math;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const neutral = (n) => n && !n.quaternion && !n.rotation.x && !n.rotation.y && !n.rotation.z &&
+    n.scale.x === 1 && n.scale.y === 1 && n.scale.z === 1;
+  const length = (v) => Math.hypot(v.x, v.y, v.z);
+  // A live geometry revision can change the sole and bone lengths without replacing a contact.
+  const measure = (rig) => {
+    for (const l of rig.legs) {
+      l.sole = l.foot.geometry ? BL.scene.boundsOf(l.foot.geometry).min[1] : 0;
+      l.la = length(l.knee.position); l.lb = length(l.foot.position);
+    }
+  };
+  const create = (node) => {
+    if (!node.reptile || node.legs?.length !== 4 || new Set(node.legs).size !== 4 ||
+      !(node.scale.x > 0 && node.scale.y > 0 && node.scale.z > 0) || node.rotation.x || node.rotation.z || node.quaternion) return null;
+    const legs = [], tail = [], spine = node.spine;
+    if (spine && (!Array.isArray(spine) || spine.length !== 3 || new Set(spine).size !== 3 ||
+      !spine.every((n) => neutral(n) && !node.legs.includes(n) && n !== node.tail) ||
+      spine[0].parent !== node || spine[1].parent !== node || spine[2].parent !== spine[1])) return null;
+    for (const hip of node.legs) {
+      const knee = hip?.children[0], foot = knee?.children[0];
+      const girdle = spine ? spine[legs.length < 2 ? 1 : 0] : null;
+      if (hip?.parent !== (girdle || node) || !neutral(hip) || !neutral(knee) || !neutral(foot) ||
+        hip.children.length !== 1 || knee.children.length !== 1 || !knee.position.z ||
+        Math.min(length(knee.position), length(foot.position)) < 0.025) return null;
+      legs.push({ hip, knee, foot, girdle, yaw: 0, sole: 0, la: 0, lb: 0, upper: quat.create(), lower: quat.create(), ankle: quat.create(),
+        x: 0, z: 0, y: 0, lift: 0, stance: false, cycle: -1 });
+    }
+    for (let t = node.tail; t; t = t.children[0]) {
+      if (t.parent !== (tail.length ? tail[tail.length - 1] : spine?.[0] || node) || t.children.length > 1 ||
+        node.legs.includes(t) || !neutral(t) || tail.length === 8) return null;
+      tail.push(t);
+    }
+    const rig = { legs, tail, spine, motion: 0, steering: 0, tailYaw: new Float64Array(tail.length), inverse: quat.create(), absolute: quat.create(), phase: 0, heading: 0, warm: false };
+    measure(rig);
+    return rig;
+  };
+  const inverse = (out, q) => { out[0] = -q[0]; out[1] = -q[1]; out[2] = -q[2]; out[3] = q[3]; };
+  // Shortest rotation from the authored bone vector to the solved bone vector.
+  const aim = (q, v, x, y, z) => {
+    q[0] = v.y * z - v.z * y; q[1] = v.z * x - v.x * z; q[2] = v.x * y - v.y * x;
+    q[3] = length(v) * Math.hypot(x, y, z) + v.x * x + v.y * y + v.z * z;
+    if (Math.hypot(q[0], q[1], q[2], q[3]) < 1e-8) {
+      if (Math.abs(v.x) > Math.abs(v.y)) { q[0] = -v.z; q[1] = 0; q[2] = v.x; }
+      else { q[0] = 0; q[1] = v.z; q[2] = -v.y; }
+      q[3] = 0;
+    }
+    quat.normalize(q);
+  };
+  // Intersect two spheres at the ankle and hip. The authored elbow/knee chooses the bend plane.
+  const solve = (rig, leg, x, y, z) => {
+    const a = leg.knee.position, b = leg.foot.position, la = leg.la, lb = leg.lb;
+    const radius = Math.max(1e-6, Math.hypot(x, y, z)), d = clamp(radius, Math.abs(la - lb) + 1e-5, la + lb - 1e-5);
+    x /= radius; y /= radius; z /= radius;
+    const along = (d*d + la*la - lb*lb) / (2*d), bend = Math.sqrt(Math.max(0, la*la - along*along));
+    const dot = a.x*x + a.y*y + a.z*z;
+    let px = a.x - dot*x, py = a.y - dot*y, pz = a.z - dot*z;
+    if (Math.hypot(px, py, pz) < 1e-6) {
+      if (Math.abs(y) < 0.9) { px = -z; py = 0; pz = x; }
+      else { px = 0; py = -z; pz = y; }
+    }
+    const k = bend / Math.hypot(px, py, pz);
+    const ex = along*x + px*k, ey = along*y + py*k, ez = along*z + pz*k;
+    aim(leg.upper, a, ex, ey, ez);
+    aim(rig.absolute, b, d*x - ex, d*y - ey, d*z - ez);
+    inverse(rig.inverse, leg.upper);
+    quat.multiply(leg.lower, rig.inverse, rig.absolute);
+    inverse(leg.ankle, rig.absolute);
+    leg.hip.quaternion = leg.upper; leg.knee.quaternion = leg.lower; leg.foot.quaternion = leg.ankle;
+  };
+  const release = (rig) => {
+    if (!rig.warm) return;
+    for (const l of rig.legs) l.hip.quaternion = l.knee.quaternion = l.foot.quaternion = null;
+    for (const t of rig.tail) t.rotation.x = t.rotation.y = 0;
+    if (rig.spine) for (const joint of rig.spine) joint.rotation.y = 0;
+    rig.tailYaw.fill(0); rig.steering = rig.motion = 0;
+    rig.warm = false;
+  };
+  const pose = (cave, distance, dt) => {
+    const pet = cave.pet, rig = pet.reptile, node = pet.node, scale = node.scale;
+    const run = pet.runMix, duty = 0.70 - 0.13 * run, h = pet.heading;
+    const sh = Math.sin(h), ch = Math.cos(h), floor = cave.baseY + pet.feet + pet.lift;
+    const reach = rig.legs[0].la + rig.legs[0].lb;
+    const stride = reach * (1.30 + 0.40 * run), turn = rig.warm ? Math.atan2(Math.sin(h-rig.heading), Math.cos(h-rig.heading)) : 0;
+    const travel = distance / scale.z + Math.abs(turn) * reach;
+    rig.phase += node.petSize === "small" ? Math.min(travel / stride, dt * (5 + 4 * run)) : travel / stride;
+    const beat = rig.phase * 2 * Math.PI;
+    const moving = Math.min(1, travel / (dt * reach * 1.5)) * (1 - pet.down);
+    rig.motion += (moving - rig.motion) * (1 - Math.exp(-dt * 15));
+    rig.steering += (clamp(-turn / dt * 0.11, -0.42, 0.42) - rig.steering) * (1 - Math.exp(-dt * 9));
+    let shift = 0;
+    if (rig.spine) {
+      const [pelvis, chest, neck] = rig.spine;
+      // The two girdles rotate against each other. Carry the waist toward the loaded side and steady the muzzle.
+      const bend = rig.motion * (0.28 - 0.13 * run);
+      pelvis.rotation.y = -bend * Math.cos(beat) + rig.steering * 0.30;
+      chest.rotation.y = bend * Math.cos(beat + 0.25) - rig.steering * 0.24;
+      neck.rotation.y = -0.77 * chest.rotation.y;
+      shift = -reach * 0.105 * rig.motion * Math.cos(beat + 0.18);
+    }
+    const height = reach * (0.11 * run - 0.15 * pet.down);
+    node.position.x = pet.x + ch * shift * scale.x;
+    node.position.z = pet.z - sh * shift * scale.x;
+    node.position.y = floor + height * scale.y;
+    node.rotation.x = node.rotation.z = 0;
+    for (let i = 0; i < 4; i++) {
+      const l = rig.legs[i], hip = l.hip.position, a = l.knee.position, b = l.foot.position;
+      const phase = rig.phase + ((i === 1 || i === 2) ? 0.5 : 0) + (i < 2 ? 0.19 * (1-run) : 0);
+      const cycle = Math.floor(phase), u = phase-cycle, stance = u < duty;
+      const swing = stance ? 0 : (u-duty)/(1-duty);
+      const advance = stance ? duty/2-u : -duty/2 + swing*swing*(3-2*swing) - (u-duty);
+      const pivot = l.girdle?.position, gx = pivot?.x || 0, gy = pivot?.y || 0, gz = pivot?.z || 0;
+      // Aim for the unbent footprint. The leg solves back from that world contact through its moving girdle.
+      const lx = gx + hip.x + (a.x + b.x) * (pivot ? 0.85 : 1);
+      const lz = gz + hip.z + a.z + b.z + advance * stride;
+      // Save a world-space contact on touchdown. Swing smoothly catches up to the next contact.
+      if (!rig.warm || !stance || !l.stance || cycle !== l.cycle) {
+        l.yaw = h;
+        l.x = pet.x + ch*lx*scale.x + sh*lz*scale.z;
+        l.z = pet.z - sh*lx*scale.x + ch*lz*scale.z;
+        const ground = pet.floorAt(l.x, l.z, pet.feet + 0.45);
+        l.y = Number.isFinite(ground) && Math.abs(ground-pet.feet) <= 0.45 ? ground : pet.feet;
+      }
+      const lift = Math.sin(swing*Math.PI) ** 2 * reach * (0.14 + 0.11*run);
+      l.lift = travel > 0.00001 ? lift : l.lift * Math.max(0, 1-dt*16);
+      const dx = l.x-pet.x, dz = l.z-pet.z;
+      const yaw = l.girdle?.rotation.y || 0, cos = Math.cos(yaw), sin = Math.sin(yaw);
+      const x = (ch*dx-sh*dz)/scale.x - shift - gx, z = (sh*dx+ch*dz)/scale.z - gz;
+      solve(rig, l, cos*x - sin*z - hip.x,
+        -gy-hip.y-l.sole + (l.y-pet.feet)/scale.y - height + l.lift, sin*x + cos*z - hip.z);
+      if (rig.spine) {
+        // Lift the toes on recovery, then flatten the sole and hold the foot's bearing through stance.
+        quat.fromEuler(rig.absolute, -0.26 * Math.sin(Math.PI*swing) * rig.motion, l.yaw-h-yaw, 0);
+        quat.multiply(l.ankle, l.ankle, rig.absolute);
+      }
+      l.stance = stance; l.cycle = cycle;
+    }
+    // Each station chases a heading in body space. Phase delay travels to the tip even on a straight path.
+    // Subtract the parent's heading to get a joint angle without accumulating a bend at every hinge.
+    let parentYaw = rig.spine ? rig.spine[0].rotation.y : 0;
+    for (let i = 0; i < rig.tail.length; i++) {
+      const t = rig.tail[i], along = (i + 1) / rig.tail.length;
+      const sweep = -Math.cos(beat - 0.30 - 1.9 * along) * (0.23 + 0.14 * along) * (1 - 0.40 * run);
+      const target = sweep * rig.motion + rig.steering * (0.75 + 0.80 * along);
+      rig.tailYaw[i] += (target - rig.tailYaw[i]) * (1 - Math.exp(-dt * (30 - 12 * along)));
+      t.rotation.y = rig.tailYaw[i] - parentYaw;
+      parentYaw = rig.tailYaw[i];
+      t.rotation.x = rig.spine && i === 0 ? -Math.atan2(height, reach * 3.4) : 0;
+    }
+    rig.heading = h; rig.warm = true;
+  };
+  BL.reptileGait = { create, measure, release, pose };
+})();
