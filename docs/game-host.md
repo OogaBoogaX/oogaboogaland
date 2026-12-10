@@ -442,7 +442,12 @@ Cards come from a shoe of six decks that carries over from hand to hand, its fir
 dealt until the dealer's shuffle has played. Pages hear only the shoe's number, how many cards it holds and whether its cut
 card is out. A shoe played to its last card finishes the hand from the cards already played.
 
-Players can split pairs up to four hands and surrender their first two cards for half their bet. The dealer peeks under an ace or a ten before play, without offering insurance or even money. Two side bets, Perfect Pairs and 21+3, are each the table's minimum, settled with the round; a bet message's
+Players can split pairs up to four hands and surrender their first two cards for half their bet. With an ace up, every
+player is offered insurance (half their bet, 2 to 1) at once for `INSURE_MS` after the last card lands, closing as soon
+as all have answered with an `insure` message (`{ t: "insure", take }`); a player with blackjack is offered even money
+instead, and no answer declines. The dealer peeks under an ace once insurance closes, and under a ten before play. A
+bust, a blackjack, a surrender, the side bets and insurance are settled as soon as they are decided, the rest with the
+round. Two side bets, Perfect Pairs and 21+3, are each the table's minimum, settled on the first cards; a bet message's
 `sides` gives them (`[0, 0]` when left out, so older pages still bet).
 
 Voice works as at the poker tables: the room numbers the blackjack tables after them (8 to 14), so a seated player hears

@@ -18,8 +18,8 @@
     const at = (u, v) => [ex + nz * u - nx * v, ez - nx * u - nz * v];
     const [x, z] = at(0, -.53), [betX, betZ] = at(0, .41), [cardX, cardZ] = at(0, .94);
     // The side bets' rings either side of the bet toward the dealer, Perfect Pairs on the left.
-    const sides = [at(-.25, .64), at(.25, .64)];
-    return { x, z, yaw: Math.atan2(-nx, -nz), nx, nz, betX, betZ, cardX, cardZ, at,
+    const sides = [at(-.25, .64), at(.25, .64)], [insureX, insureZ] = at(0, .66);
+    return { x, z, yaw: Math.atan2(-nx, -nz), nx, nz, betX, betZ, cardX, cardZ, insureX, insureZ, at,
       sideX: sides.map(p => p[0]), sideZ: sides.map(p => p[1]) };
   });
   const layout = () => Array.from({ length: R.TABLES }, (_, i) => ({
@@ -112,14 +112,47 @@
       parts.push(M.moved(M.ring({ r: .18, thickness: .009, y: .795, color: "#dcc98a", segments: lite ? 12 : 24 }), p.betX, 0, p.betZ));
       for (let k = 0; k < 2; k++) parts.push(M.moved(M.ring({ r: .1, thickness: .007, y: .795, color: k ? "#9fd0c4" : "#e3a6a0", segments: lite ? 10 : 18 }), p.sideX[k], 0, p.sideZ[k]));
     }
-    const line = BL.poolModels.carve("BLACKJACK PAYS 3 TO 2", { joined: true, cell: .012, color: "#f7e8ad", emissive: .3 });
-    const flat = line.geometry.verts;
-    for (let k = 2; k < flat.length; k += 3) flat[k] = (flat[k] - .16) * .025;
-    parts.push(M.moved(M.turnedX(M.moved(line.geometry, -line.width / 2, 0, 0), -Math.PI / 2), 0, .796, .55));
-    const letters = BL.poolModels.carve("BLACKJACK", { joined: true, cell: .035, color: "#f7e8ad", emissive: .36 });
+    // The layout's small print, set on arcs round the dealer as a casino's felt is: each line from `r` out from the table's
+    // back edge toward the players.
+    const arc = (words, r, cell, color, emissive) => {
+      const line = BL.poolModels.carve(words, { joined: true, cell, color, emissive });
+      const flat = line.geometry.verts;
+      for (let k = 2; k < flat.length; k += 3) flat[k] = (flat[k] - .16) * .025;
+      const g = M.turnedX(M.moved(line.geometry, -line.width / 2, 0, 0), -Math.PI / 2), v = g.verts;
+      for (let k = 0; k < v.length; k += 3) {
+        const t = v[k] / r, rr = r + v[k+2];
+        v[k] = rr * Math.sin(t); v[k+1] += .796; v[k+2] = BACK + rr * Math.cos(t);
+      }
+      parts.push(g);
+    };
+    // Two groups: the title with its payout under it, then insurance in a gold band of its own nearer the cards.
+    arc("BLACKJACK PAYS 3 TO 2", 1.175, .014, "#f7e8ad", .32);
+    arc("INSURANCE PAYS 2 TO 1", 1.42, .011, "#e9c46a", .32);
+    const gold = BL.math.hexToRgb("#d9b25a"), band = (r, w, span) => {
+      const g = M.geometry(), n = lite ? 16 : 40, ring = [];
+      for (let i = 0; i <= n; i++) {
+        const t = -span + 2 * span * i / n;
+        ring.push([r - w / 2, r + w / 2].map(rr => M.pushVert(g, rr * Math.sin(t), .7966, BACK + rr * Math.cos(t))));
+      }
+      for (let i = 0; i < n; i++) M.face(g, [ring[i][0], ring[i][1], ring[i+1][1], ring[i+1][0]], gold, { emissive: .3 });
+      parts.push(g);
+    };
+    band(1.385, .008, .48); band(1.525, .008, .48);
+    const letters = BL.poolModels.carve("BLACKJACK", { joined: true, cell: .032, color: "#f7e8ad", emissive: .36 });
     const vertices = letters.geometry.verts;
     for (let k = 2; k < vertices.length; k += 3) vertices[k] = (vertices[k] - .16) * .025;
-    parts.push(M.moved(M.turnedX(M.moved(letters.geometry, -letters.width / 2, 0, 0), -Math.PI / 2), 0, .796, .2));
+    parts.push(M.moved(M.turnedX(M.moved(letters.geometry, -letters.width / 2, 0, 0), -Math.PI / 2), 0, .796, .08));
+    // The table's rule on a brass placard by the dealer's left, leaning back toward the players as a casino's limit sign does.
+    const sign = [M.box({ w: .46, h: .17, d: .018, color: "#1d2a27", offset: { x: 0, y: .085, z: 0 } }),
+      ...[[.46, .012, 0, .006], [.46, .012, 0, .164], [.012, .17, -.224, .085], [.012, .17, .224, .085]].map(([w, h, x, y]) =>
+        M.box({ w, h, d: .024, color: "#c9a35a", emissive: .12, offset: { x, y, z: 0 } }))];
+    for (const [words, y] of [["DEALER STANDS", .095], ["ON ALL 17S", .035]]) {
+      const line = BL.poolModels.carve(words, { joined: true, cell: .0085, color: "#f2dc9b", emissive: .4 });
+      const flat = line.geometry.verts;
+      for (let k = 2; k < flat.length; k += 3) flat[k] = (flat[k] - .16) * .02 + .012;
+      sign.push(M.moved(line.geometry, -line.width / 2, y, 0));
+    }
+    parts.push(M.moved(M.turnedX(M.merge(...sign), -.35), -1.9, .796, -.64));
     return M.merge(...parts);
   };
   const build = (places, kit, lite) => {
@@ -157,7 +190,7 @@
     const seatRing = M.ring({ r: .42, thickness: .045, y: .06, color: "#f6d389", segments: 24 });
     return places.map((p, i) => {
       const root = S.createNode({ position: { x: p.x, y: 0, z: p.z } });
-      const body = node(root, felt), chairs = [], wagers = [], actors = [], stacks = seats.map(() => []), held = new Int32Array(R.SEATS).fill(-1);
+      const body = node(root, felt), chairs = [], wagers = [], gives = seats.map(() => []), actors = [], stacks = seats.map(() => []), held = new Int32Array(R.SEATS).fill(-1);
       const composition = new Uint16Array(chips.DENOMS.length);
       const marker = node(root, seatRing); marker.visible = false;
       const markChair = j => {
@@ -177,7 +210,7 @@
         if (next === colours) return;
         colours = next; rack.geometry = rackMesh(next);
         for (const pile of stacks) for (const n of pile) n.geometry = column(next, n.denom, n.chips);
-        for (const pile of wagers) for (const chip of pile) chip.geometry = next[chip.denom];
+        for (const pile of [...wagers, ...gives]) for (const chip of pile) chip.geometry = next[chip.denom];
       };
       const shade = node(root, kit.shade);
       node(root, cable);
@@ -195,7 +228,10 @@
       BL.pokerHoliday.santa(agent);
       S.addChild(root, agent.root);
       const dealer = BL.blackjackDealer.create(root, agent, DEALER, seats);
+      // Each seat's bets settled early this round (`handled`: a bit a spot, for the round `handledRound`), and how many of its
+      // own chips they hold.
       let lastResult = -1, occupied = [];
+      const handled = new Int32Array(R.SEATS), handledRound = new Int32Array(R.SEATS).fill(-1), ownUsed = new Int32Array(R.SEATS);
       const figures = (mine, remoteMask, build) => {
         for (let j = 0; j < occupied.length; j++) {
           const p = occupied[j], visible = p && j !== mine && !(remoteMask & (1 << j));
@@ -245,16 +281,55 @@
         const settled = s.phase === "result", paying = settled && !snap && lastResult !== s.round;
         if (snap || s.phase === "bets") dealer.resetChips();
         dealer.sync(s, snap);
+        const rackX = FLOAT.x, rackZ = FLOAT.z;
         s.seats.forEach((p, j) => {
-          const a = seats[j], pile = wagers[j];
-          // Each spot's chips: the bet, the two side bets, what was staked there and, settled, what it paid.
+          const a = seats[j], pile = wagers[j], own = gives[j];
+          // A new round, or the table seen afresh: what was settled early is laid out again from nothing.
+          if (snap || s.phase === "bets" || handledRound[j] !== s.round) {
+            handled[j] = 0; handledRound[j] = s.round; ownUsed[j] = 0;
+            for (const chip of own) chip.visible = false;
+          }
+          // Each spot's chips: [stake, paid, x, z, its bit, settled early, surrendered]. The bet (split, each hand's on the
+          // betting line under its own cards), the two side bets and insurance, in front of the bet between them.
           const extras = p?.extras || [], extra = kind => extras.find(x => x.kind === kind);
-          const spots = !p ? [] : [[p.wager || p.hands.reduce((sum,h) => sum + h.bet, 0), p.hands.reduce((sum,h) => sum + h.paid, 0), a.betX, a.betZ],
-            ...R.SIDES.map((kind, k) => [p.sides?.[k] || extra(kind)?.bet || 0, extra(kind)?.paid || 0, a.sideX[k], a.sideZ[k]])];
-          const paid = settled ? spots.reduce((sum, spot) => sum + spot[1], 0) : 0;
-          // What was paid is still on the betting spots: it joins the stack as betting opens.
+          const n = p ? p.hands.length : 0, handAt = BL.blackjackDealer.handAt, spots = [];
+          if (p) {
+            if (!n) spots.push([p.wager, 0, a.betX, a.betZ, 0, false, false]);
+            p.hands.forEach((h, k) => spots.push([h.bet, h.paid, n > 1 ? a.betX + a.nz * handAt(k, n, j) : a.betX, n > 1 ? a.betZ - a.nx * handAt(k, n, j) : a.betZ, 1 << k, !!h.settled, !!h.gave]));
+            R.SIDES.forEach((kind, k) => { const x = extra(kind); spots.push([p.sides?.[k] || x?.bet || 0, x?.paid || 0, a.sideX[k], a.sideZ[k], 16 << k, !!x?.settled, false]); });
+            const insured = extra("Insurance");
+            if (insured) spots.push([insured.bet, insured.paid, a.insureX, a.insureZ, 64, !!insured.settled, false]);
+          }
+          // A bet settled before the round's end the dealer settles where it stands, once, with chips of its own: a loss raked
+          // to the rack, a win paid beside the bet from the rack, a surrender cut in two (half raked, half pushed back to the
+          // stack). What a win leaves on the felt joins the stack as betting opens, as at the round's end.
+          const side = j === 0 ? 1 : -1, [homeX, homeZ] = a.at(side * .6, .27);
+          const put = (amount, x, z, toX, toZ, collect, base) => {
+            chips.greedy(amount, composition);
+            let level = base;
+            for (let d = composition.length - 1; d >= 0; d--) for (let k = 0; k < composition[d]; k++) {
+              const chip = own[ownUsed[j]] || (own[ownUsed[j]] = node(root, null));
+              ownUsed[j]++; chip.denom = d; chip.geometry = colours[d]; chip.visible = true; chip.position.y = .798 + level++ * chips.STEP;
+              chip.position.x = x; chip.position.z = z;
+              if (x === toX && z === toZ) continue;
+              if (snap) { chip.position.x = toX; chip.position.z = toZ; chip.visible = !collect; }
+              else dealer.slideChips(chip, x, z, toX, toZ, collect, j);
+            }
+            return level;
+          };
+          let paid = 0;
+          for (const [stake, won, x, z, bit, early, gave] of spots) {
+            if (!early) { if (settled) paid += won; continue; }
+            if (!gave) paid += won;
+            if (!stake || handled[j] & bit) continue;
+            handled[j] |= bit;
+            if (gave) { put(stake / 2, x, z, homeX, homeZ, true, put(stake / 2, x, z, rackX, rackZ, true, 0)); continue; }
+            const top = put(Math.min(stake, won), x, z, x, z, false, 0);
+            if (stake > won) put(stake - won, x, z, rackX, rackZ, true, top);
+            if (won > stake) put(won - stake, rackX, rackZ, x + .2, z, false, 0);
+          }
           stackAt(j, p ? p.stack - paid : 0);
-          // Keep the returned wager in place. Only the lost chips or the house's profit payment travel.
+          // The rest stay in place until the round's end. Only the lost chips or the house's profit payment travel.
           if (!settled || paying || snap) {
             let count = 0;
             const pileAt = (amount, x, z, toX, toZ, collect, base) => {
@@ -267,9 +342,8 @@
                 if (x !== toX || z !== toZ) dealer.slideChips(chip, x, z, toX, toZ, collect, j);
               }
             };
-            const rackX = FLOAT.x, rackZ = FLOAT.z;
-            for (const [stake, won, x, z] of spots) {
-              if (!stake) continue;
+            for (const [stake, won, x, z, , early] of spots) {
+              if (!stake || early) continue;
               const back = settled ? won : 0, at = count;
               pileAt(paying ? Math.min(stake, back) : settled ? back : stake, x, z, x, z, false, 0);
               if (paying && back < stake) pileAt(stake-back, x, z, rackX, rackZ, true, count - at);

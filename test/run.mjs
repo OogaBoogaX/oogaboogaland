@@ -42573,9 +42573,9 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
         choose('[data-bj-rule="min"][value="20"]'); choose('[data-bj-rule="max"][value="500"]'); choose('[data-bj-bots="1"]'); choose('[data-bj="rules-done"]');
         const ready=asked && !setup.open && !action("bet").disabled && !action("bet").hidden && action("bet").textContent.startsWith("Bet 20") &&
           panel.querySelector("[data-bj-slider]").max==="500" && panel.querySelector("[data-bj-count]").textContent==="4 seated";
-        action("options").click(); const options=document.getElementById("blackjack-options"), rules=options.querySelector(".bj-rules"); rules.open=true;
-        const terms=options.open && rules.textContent.includes("3:2") && rules.textContent.includes("all 17s");
-        options.querySelector('[data-bj="options-done"]').click();
+        // The table's options and terms are in the den's My seat tab while seated, as at poker.
+        const options=document.getElementById("blackjack-options"), rules=options.querySelector(".bj-rules"); rules.open=true;
+        const terms=!options.hidden && rules.textContent.includes("3:2") && rules.textContent.includes("all 17s"); rules.open=false;
         action("bet").click();
         for (let i=0;i<400 && !(recap.hidden===false && status.textContent==="Place your bet");i++) {
           tick(.25); if (!action("stand").hidden && !action("stand").disabled) action("stand").click();
@@ -42609,7 +42609,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
         const saved=game.dump(); saved.deck=[6,8,6,7,12,0,4].reverse(); game.restore(saved); game.step(4001);
         table.open(0); push();
         const split=btn("split").getAttribute("aria-label"); move("split");
-        const soft=panel.querySelector("[data-bj-hand][data-turn] .bj-total")?.getAttribute("aria-label"), first=state();
+        const soft=panel.querySelector(".bj-own-hand[data-turn] .bj-total")?.getAttribute("aria-label"), first=state();
         move("stand"); const second=state(), double=btn("double").getAttribute("aria-label");
         move("double"); game.step(game.state.due); push(); advance();
         const items=[...panel.querySelectorAll(".bj-recap li")].map(n=>n.textContent);
