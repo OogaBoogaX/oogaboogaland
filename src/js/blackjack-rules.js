@@ -92,6 +92,14 @@
       return touch();
     };
     const occupied = p => p && (p.wager || s.phase !== "bets" && s.phase !== "result" && p.hands.length);
+    // A wager is still the player's own until the cards come out: standing up before the deal takes it back.
+    const withdraw = index => {
+      const p = s.seats[index];
+      if (!p || s.phase !== "bets" || !staked(p)) return false;
+      p.stack += staked(p); p.wager = 0; p.sides = [0, 0];
+      if (!s.seats.some(q => q?.wager)) { s.called = false; s.due = 0; }
+      return touch();
+    };
     const leave = index => {
       if (!s.seats[index] || occupied(s.seats[index])) return false;
       s.seats[index] = null; return touch();
@@ -301,7 +309,7 @@
       dealer: s.phase === "players" || s.phase === "insurance" ? [s.dealer[0], null] : s.dealer.slice(),
       seats: s.seats.map(p => p && { ...p, sides: p.sides.slice(), extras: p.extras.map(x => ({ ...x })), hands: p.hands.map(h => ({ ...h, cards: h.cards.slice() })) }),
       actions: s.turn < 0 ? [] : legal(s.turn) });
-    return { join, leave, forfeit, setRules, setBots, bet, act, insure, step, botsBet, credit, snapshot, get state() { return s; },
+    return { join, leave, withdraw, forfeit, setRules, setBots, bet, act, insure, step, botsBet, credit, snapshot, get state() { return s; },
       dump: () => structuredClone(s), restore: data => {
         s = { called: false, rules: { ...DEFAULTS }, shoes: 0, cut: CUT, ready: 0, ...structuredClone(data) };
         s.seats = s.seats.map(p => p && { sides: [0, 0], extras: [], ...p });

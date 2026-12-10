@@ -43,7 +43,7 @@
   // together, MARK_PAD out from them, its corners rounded as the cards' own are (poker-cards.js: 0.034 of a unit card,
   // CARD_K a metre), drawn as unit bars stretched and turned along it.
   // How long a hand settled before the round's end stays on the felt to be read before its cards are taken.
-  const SETTLE_HOLD = .8;
+  const SETTLE_HOLD = .8, LAYER = BL.pokerCards.STACK * PM.CARD_K;
   const MARK_PAD = .004, MARK_T = .006, MARK_ARC = Math.PI / 12;
   const markRadius = (size) => .034 * PM.CARD_K * size + MARK_PAD + MARK_T / 2;
   const markBar = M.cached(() => { const g = M.merge(M.box({ w: 1, h: .003, d: 1, color: "#4fd08f", emissive: .9 })); g.castShadow = false; return g; });
@@ -230,7 +230,9 @@
       }
       round = s.round;
       // (`sideways`: a doubled hand's one card, laid across as a casino deals it)
-      const place = (id, k, value, hands = 1, sideways = false) => {
+      // Each card lies a whole card's STACK (poker-cards.js) over the one under it, so no lower card's print rises through it;
+      // a split hand's cards each lie under the one before (`count`, its cards), the last on the felt.
+      const place = (id, k, value, hands = 1, sideways = false, count = 0) => {
         const lane = lanes[id], j = Math.floor((id - 1) / H), seat = seats[j], size = SIZE[hands];
         // A single hand spreads its cards along the edge; split hands cascade theirs in toward the dealer (DROP a card, a little
         // aside, SLIDE), so each keeps about a card's width and four of them stay inside the seat's own stretch of felt, each card
@@ -238,7 +240,7 @@
         const yaw = (id ? seat.yaw + Math.PI : 0) + (sideways ? Math.PI / 2 : 0), split = hands > 1, step = Math.min(k, split ? 7 : 10);
         const dx = (split ? step * SLIDE * size : step * .088 - .09) + handAt((id - 1) % H, hands, j), dv = split ? step * DROP * size : 0;
         const x = (id ? seat.cardX - seat.nx * dv : 0) + Math.cos(yaw) * dx;
-        const z = (id ? seat.cardZ - seat.nz * dv : -.38) - Math.sin(yaw) * dx, y = id ? .808 + (split ? Math.max(0, 7 - k) : k) * .002 : .812 + (k === 1 && value === null ? -.006 : k * .008);
+        const z = (id ? seat.cardZ - seat.nz * dv : -.38) - Math.sin(yaw) * dx, y = .808 + (id ? (split ? Math.max(0, count - 1 - k) : k) : k === 1 && value === null ? -1 : k) * LAYER;
         let n = lane[k], fresh = !n;
         if (fresh) lane[k] = n = acquire();
         const moved = !fresh && (n.tx !== x || n.tz !== z || n.ty !== y);
@@ -288,7 +290,7 @@
           // discard tray there and then, as a casino dealer does, a beat after its last card lands so it can be read.
           const id = first + part;
           if (h.settled && swept[id] === s.round) return;
-          if (!(h.settled && immediate)) h.cards.forEach((v, k) => place(id, k, v, n, h.doubled && k === 2));
+          if (!(h.settled && immediate)) h.cards.forEach((v, k) => place(id, k, v, n, h.doubled && k === 2, h.cards.length));
           if (!h.settled) return;
           swept[id] = s.round;
           if (gather(lanes[id], immediate, Math.max(time, end) + (h.gave ? 0 : SETTLE_HOLD), 0)) next = end;
