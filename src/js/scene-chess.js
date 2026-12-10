@@ -179,7 +179,7 @@
     const moveCount = game.state().moveCount;
     if (!coach || coachGame !== game || coachAt !== moveCount) {
       if (coach) coach.cancel();
-      coach = BL.chessCpu.create({ game, seed: 1, maxDepth: COACH_DEPTH, slack: COACH_SLACK });
+      coach = BL.chessCpu.create({ game, seed: 1, maxDepth: COACH_DEPTH, slack: COACH_SLACK, queenOnly: true });
       coachGame = game; coachAt = moveCount; hintFrom = hintTo = -1;
     }
     if (!coach.done) coach.step(budget);
@@ -195,7 +195,7 @@
     const c = settleCoach(), r = c && c.rate(from, to, promo), best = c && c.best;
     if (!r || !best) return;
     const M = BL.chessCpu.MATE_BOUND, cap = v => v >= M ? 5000 : v <= -M ? -5000 : Math.max(-3000, Math.min(3000, v));
-    const loss = cap(r.top) - cap(r.score), top = best.from === from && best.to === to;
+    const loss = cap(r.top) - cap(r.score), top = best.from === from && best.to === to && (best.promo || "q") === (promo || "q");
     const better = top ? "" : noteFor(game, best.from, best.to, best.promo || "q");
     const say = (line, grade) => { coachLine = line; coachGrade = grade; };
     if (top) say(r.top >= M ? "Best move: it leads to mate." : "Best move.", "good");
@@ -605,7 +605,7 @@
     const chair = saved.chair ?? (saved.side === "b" ? 1 : 0);
     if (saved.table >= 0) gallery.orient(saved.table, (saved.side === "b" ? 1 : 0) !== chair);
     play = { side: saved.side, chair, table: saved.table ?? -1, bot: club.byId(saved.bot), player: saved.player === undefined ? avatar.traits.name : saved.player, seed: saved.seed, captured: saved.captured, start: saved.snapshot.start, moves: [], notes: [], view: -1, paused: !!saved.paused,
-      control: saved.control || null, coach: !!saved.coach };
+      control: saved.control || null, coach: !!saved.coach, grace: saved.grace || 0 };
     dropCoach(); kingAlarm = 0;
     if (play.table < 0) placePitPlayers(people.player || avatar, false);
     // The score sheet, written again from the snapshot's moves.
@@ -838,7 +838,7 @@
   };
   const keep = () => {
     if (!world) return;
-    world.chess = game && !game.state().result ? { snapshot: game.save(), paused: play.paused, seed: play.seed, side: play.side, chair: play.chair, captured: play.captured, player: play.player, table: play.table, bot: play.bot ? play.bot.id : null, control: play.control, coach: play.coach } : null;
+    world.chess = game && !game.state().result ? { snapshot: game.save(), paused: play.paused, seed: play.seed, side: play.side, chair: play.chair, captured: play.captured, player: play.player, table: play.table, bot: play.bot ? play.bot.id : null, control: play.control, coach: play.coach, grace: play.grace || 0 } : null;
   };
 
   // ---- the room's light ----
