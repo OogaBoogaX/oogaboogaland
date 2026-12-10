@@ -417,30 +417,79 @@
     }};
   };
 
-  // A two-sided quotation board faces both approaches to the bull.
-  const bullQuote = root => {
-    const y=4.42, width=3.8, top=y+.55, join=top+.62;
-    const frame=M.merge(box(0,y,0,width,1.10,.12,BRASS,.37),
-      box(0,y,0,width-.08,1.02,.15,"#131d21",.28),
-      M.beam(-1.44,top,0,0,join,0,.022,BRASS),M.beam(1.44,top,0,0,join,0,.022,BRASS),
-      M.beam(0,join,0,0,BL.pokerVault.hang(0),0,.019,BRASS));
-    const board=child(root,frame), lines=[];
-    for(const yaw of [0,Math.PI]){
-      const face=child(board,null,0,y,0);face.rotation.y=yaw;
-      BL.pokerClub.line(face,0,.22,2,9,.125)("BTC / USD");
-      const digits=child(face,null,0,-.30,.135);
-      digits.scale.x=digits.scale.y=2.6;
-      lines.push(BL.pokerClub.line(digits,0,0,(width-.32)/2.6,14,0));
+  // The price floats over the bull under its BTC / USD heading in glowing letters: green while it stands at or over
+  // the UTC day's open, red under it, and pale gold while the open is not known yet.
+  const QUOTE_INKS = Object.freeze({ up:[34,214,84], down:[232,46,40], flat:[236,184,92] });
+  // Each lit pixel of the 5x7 font is a block `QUOTE_DEPTH` deep (in letter heights): its face lit in the ink, and its
+  // sides, where no lit neighbour covers them, in a darker shade of it, so the letters read as solid from any side.
+  const QUOTE_DEPTH = .26;
+  const quoteGlyphs = new Map();
+  const quoteGlyph = (ink, ch) => {
+    const key = ink + ch;
+    if (quoteGlyphs.has(key)) return quoteGlyphs.get(key);
+    const rows = BL.jumbotronFont.FONT[ch] || BL.jumbotronFont.FONT["?"], g = M.geometry(), cell = 1 / 6, D = QUOTE_DEPTH;
+    const face = QUOTE_INKS[ink], side = face.map(c => Math.round(c * .42));
+    const lit = (x, y) => x >= 0 && x < 5 && y >= 0 && y < rows.length && !!(rows[y] & (16 >> x));
+    const quad = (pts, color, emissive) => {
+      const ids = pts.map(([x, y, z]) => M.pushVert(g, x, y, z));
+      M.face(g, ids, color, { emissive });
+      M.face(g, ids.slice().reverse(), color, { emissive });
+    };
+    for (let y = 0; y < rows.length; y++) for (let x = 0; x < 5; x++) if (lit(x, y)) {
+      const x0 = x * cell - .5, x1 = x0 + cell, y1 = 1 - y * cell, y0 = y1 - cell;
+      quad([[x0, y1, 0], [x0, y0, 0], [x1, y0, 0], [x1, y1, 0]], face, .6);
+      quad([[x0, y1, -D], [x1, y1, -D], [x1, y0, -D], [x0, y0, -D]], face, .6);
+      if (!lit(x - 1, y)) quad([[x0, y1, 0], [x0, y1, -D], [x0, y0, -D], [x0, y0, 0]], side, .3);
+      if (!lit(x + 1, y)) quad([[x1, y1, 0], [x1, y0, 0], [x1, y0, -D], [x1, y1, -D]], side, .3);
+      if (!lit(x, y - 1)) quad([[x0, y1, 0], [x1, y1, 0], [x1, y1, -D], [x0, y1, -D]], side, .45);
+      if (!lit(x, y + 1)) quad([[x0, y0, 0], [x0, y0, -D], [x1, y0, -D], [x1, y0, 0]], side, .25);
     }
-    const usd=new Intl.NumberFormat("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
-    let shown;
-    return (snap,now)=>{
-      const price=snap.priceAt>0 && now-snap.priceAt<90000 && Number.isFinite(snap.priceUsd) && snap.priceUsd>0
-        ? Math.round(snap.priceUsd*100) : 0;
-      if(price===shown)return;
-      shown=price;
-      const label=price?usd.format(price/100):"AWAITING PRICE";
-      for(const line of lines)line(label);
+    g.castShadow = false;
+    quoteGlyphs.set(key, g); return g;
+  };
+  // Turned with the bull and laid along it, nose to tail (its model faces +x). From the flank where the head is on the
+  // left it reads BTC / USD and the dollar price; from the other flank, USD / BTC and what a dollar buys in bitcoin,
+  // to eight places. Only the side toward the eye shows.
+  const bullQuote = root => {
+    const MAX = 14, SIZE = .5, HEAD = SIZE * .5, board = child(root, null, 0, 4.6, 0);
+    const side = (turn, head) => {
+      const n = child(board, null), cells = [];
+      n.rotation.y = turn;
+      for (let i = 0; i < MAX; i++) cells.push(child(n, null));
+      for (let j = 0; j < head.length; j++) if (head[j] !== " ") {
+        const c = child(n, quoteGlyph("flat", head[j]), (j - (head.length - 1) / 2) * HEAD, SIZE * 1.45, 0);
+        c.scale.x = c.scale.y = c.scale.z = HEAD;
+      }
+      return { node: n, cells };
+    };
+    const dollars = side(Math.PI, "BTC / USD"), sats = side(0, "USD / BTC");
+    const write = (cells, str, ink, size) => {
+      for (let j = 0; j < MAX; j++) {
+        const n = cells[j];
+        n.visible = j < str.length && str[j] !== " ";
+        if (!n.visible) continue;
+        n.geometry = quoteGlyph(ink, str[j]);
+        n.scale.x = n.scale.y = n.scale.z = size;
+        n.position.x = (j - (str.length - 1) / 2) * size;
+      }
+    };
+    const usd = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const day = 86400000;
+    let shown, shownInk;
+    return (snap, now, camera) => {
+      const yaw = BL.pokerBull.pose.yaw;
+      board.rotation.y = yaw;
+      const headLeft = !camera || (camera.position.x - board.position.x) * Math.sin(yaw) + (camera.position.z - board.position.z) * Math.cos(yaw) < 0;
+      dollars.node.visible = headLeft; sats.node.visible = !headLeft;
+      const price = snap.priceAt > 0 && now - snap.priceAt < 90000 && Number.isFinite(snap.priceUsd) && snap.priceUsd > 0
+        ? Math.round(snap.priceUsd * 100) : 0;
+      const open = snap.priceDayOpenAt === Math.floor(now / day) * day && snap.priceDayOpenUsd > 0 ? snap.priceDayOpenUsd : 0;
+      const ink = !price || !open ? "flat" : price / 100 >= open ? "up" : "down";
+      if (price === shown && ink === shownInk) return;
+      shown = price; shownInk = ink;
+      const size = price ? SIZE : SIZE * .6;
+      write(dollars.cells, price ? usd.format(price / 100) : "AWAITING PRICE", ink, size);
+      write(sats.cells, price ? (100 / price).toFixed(8) : "AWAITING PRICE", ink, size);
     };
   };
 
@@ -621,8 +670,10 @@
     Object.assign(BL.pokerBull.pose, { yaw: BULL_YAW, y: 0.56, sx: 1.04, sy: 1.10 });
     let bullTurn = 0;
     const quote=bullQuote(root);
-    const vaultDoor = child(root,g.safe,-3.65,0,-33.28);
-    vaultDoor.rotation.y=Math.PI/2;vaultDoor.scale.x=.89;vaultDoor.scale.z=.69;
+    // Swung a quarter turn out on the west jamb's barrel hinges (-3.34, -35.34): its own hinge collars on their pins,
+    // the leaf out into the hall, its face to the west.
+    const vaultDoor = child(root,g.safe,-3.0,0,-33.39);
+    vaultDoor.rotation.y=-Math.PI/2;vaultDoor.scale.x=.89;vaultDoor.scale.z=.69;
     const aquarium = BL.pokerAquarium.build(lite);
     const random = BL.math.mulberry32(210000);
     const seeded=CELLS+6;
@@ -674,7 +725,7 @@
       backlog.copyWithin(0,taken);backlog.length-=taken;
       for(let i=0;i<backlog.length;i++)dock(backlog[i],i);
     };
-    const update = (dt, time, calm=false, floorVisible=true) => {
+    const update = (dt, time, calm=false, floorVisible=true, camera=null) => {
       aquarium.update(dt,time,calm);
       for(const s of streaks)if(s.visible){
         s.position.x-=dt*.52;s.position.y-=dt*1.72;
@@ -686,7 +737,7 @@
       if(cycle!==iceChain.cycle){cycle=iceChain.cycle;releaseBatch();}
       const step=dt*(fresh?1+chain.gale*2:.65), assembly=iceChain.assembly;
       const settle=1-Math.exp(-dt*5);
-      if(floorVisible)quote(chain,now);
+      if(floorVisible)quote(chain,now,camera);
       // The bronze turns on its plinth like a carousel; reduced motion holds it where it stands.
       if(!calm)bullTurn=(bullTurn+dt*BULL_SPIN)%(2*Math.PI);
       bronze.rotation.y=BL.pokerBull.pose.yaw=BULL_YAW+bullTurn;

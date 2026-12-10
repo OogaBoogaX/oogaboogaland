@@ -104,6 +104,8 @@
     // Mining and market
     progressPercent: 0, difficultyChange: 0, remainingBlocks: 0, remainingTime: 0, avgBlockMs: 0,
     hashrate: 0, difficulty: 0, priceUsd: 0, priceOpenUsd: 0, priceSource: null,
+    // The open of the current UTC day (`priceDayOpenAt` that day's midnight, UTC ms), from Coinbase's daily candle.
+    priceDayOpenUsd: 0, priceDayOpenAt: 0,
     // Derived weather axes, 0..1
     soak: 0, gale: 0
   };
@@ -444,8 +446,30 @@
   });
   // Price is its own minute cycle, whatever the chain provider is doing, so a fallback session keeps
   // its ticker and Ooga Mine's candles move with the real coin; it stands down while the socket prices.
+  // The UTC day's open, asked once a day (and again five minutes after a miss) of Coinbase Exchange's daily candles,
+  // whose rows ([time s, low, high, open, close, volume], newest first) start at midnight UTC.
+  const DAY_MS = 86400000, DAY_OPEN_URL = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=86400";
+  let dayOpenRetry = 0;
+  const pollDayOpen = async () => {
+    const now = Date.now(), day = Math.floor(now / DAY_MS) * DAY_MS;
+    if (snapshot.priceDayOpenAt === day || now < dayOpenRetry) return false;
+    dayOpenRetry = now + 300000;
+    try {
+      const rows = await getUrl(DAY_OPEN_URL);
+      const row = Array.isArray(rows) ? rows.find(r => Array.isArray(r) && Number(r[0]) * 1000 === day) : null;
+      const open = row ? Number(row[3]) : 0;
+      if (!(open > 0)) return false;
+      snapshot.priceDayOpenUsd = open;
+      snapshot.priceDayOpenAt = day;
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const pollTicker = guard("price", async () => {
-    if (priceFresh() || !(await pollPrice())) return;
+    const opened = await pollDayOpen();
+    const priced = !priceFresh() && await pollPrice();
+    if (!opened && !priced) return;
     emit();
     save();
   });
@@ -540,7 +564,7 @@
     "count", "vsize", "totalFee", "deep", "floor", "nextFee", "fastestFee", "halfHourFee", "hourFee",
     "economyFee", "minimumFee", "height", "lastTxCount", "lastWeight", "lastSize", "lastBlockAt",
     "pace", "progressPercent", "difficultyChange", "remainingBlocks", "remainingTime", "avgBlockMs", "hashrate",
-    "difficulty", "priceUsd", "priceOpenUsd", "paying", "payEma", "payAt"
+    "difficulty", "priceUsd", "priceOpenUsd", "priceDayOpenUsd", "priceDayOpenAt", "paying", "payEma", "payAt"
   ];
   const save = () => {
     try {
