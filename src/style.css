@@ -17645,6 +17645,450 @@ dialog.poker-chips > p:empty { display:none; }
 .poker-tab-tools-body input[type="checkbox"] { accent-color: #4fd08f; }
 .poker-tab-tools-body label { display: flex; align-items: center; gap: 6px; }
 /* In the Ember Den tab the seat's own Auto deal button stands for it, so Table tools leaves its checkbox out there. */
+/* Ooga's Gambit's panel: whose move it is, the two clocks, what each side has taken. */
+.chess-panel {
+  position: absolute;
+  right: calc(14px + var(--safe-right));
+  top: calc(96px + var(--safe-top));
+  width: min(260px, calc(100vw - 28px));
+  padding: 12px 14px 14px;
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  background: var(--planks);
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35);
+  color: var(--paper);
+}
+
+/* On a phone the banner's buttons wrap lower, so the panel hangs under them, and a folded panel slides down out of
+   sight: it hangs from the top, so its own height would leave it on screen. */
+@media (max-width: 720px) {
+  .chess-panel {
+    top: calc(var(--banner-controls-bottom, calc(96px + var(--safe-top))) + 6px);
+  }
+
+  .chess-panel[data-folded="true"] {
+    transform: translateY(100vh);
+  }
+}
+
+.chess-panel .panel-head h3 {
+  padding-right: 32px;
+}
+
+.chess-status {
+  margin: 8px 0 10px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7);
+}
+
+.chess-panel .actions {
+  grid-template-columns: 1fr 1fr;
+}
+
+.chess-panel [data-chess="controls"] {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+/* Once the game is over the row holds the results' choices instead: Play again and Take back, then the ways out. */
+.chess-panel [data-chess="controls"][data-phase="over"] {
+  grid-template-columns: 1fr 1fr;
+}
+
+.chess-panel [data-chess="controls"][data-phase="over"]:has(> [data-chess="undo"][hidden]) > [data-chess="again"] {
+  grid-column: 1 / -1;
+}
+
+/* How the game ended, faded in over the upper view so the board and the panel's score sheet stay in sight. */
+.chess-over {
+  position: absolute;
+  left: 50%;
+  top: calc(18% + var(--safe-top));
+  z-index: 5;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  pointer-events: none;
+  text-align: center;
+  transform: translateX(-50%);
+  animation: chess-over-in 0.9s ease-out backwards;
+}
+
+.chess-over-title {
+  margin: 0;
+  color: #ffe27a;
+  font-size: clamp(40px, 8vw, 96px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  text-shadow: 0 5px 0 #24100e, -3px 0 0 #24100e, 3px 0 0 #24100e, 0 -3px 0 #24100e, 0 0 26px rgba(0, 0, 0, 0.75);
+}
+
+/* In the carved signs' lettering, its dark outline drawn round the letters' cells. */
+.chess-over-title .sign {
+  max-width: calc(100vw - 32px);
+  filter: drop-shadow(0 4px 0 #24100e) drop-shadow(2px 0 0 #24100e) drop-shadow(-2px 0 0 #24100e) drop-shadow(0 0 14px rgba(0, 0, 0, 0.75));
+}
+
+.chess-over-line .sign {
+  height: 1.45em;
+  max-width: 100%;
+}
+
+.chess-over[data-result="draw"] .chess-over-title,
+.chess-over[data-result="none"] .chess-over-title {
+  color: var(--paper);
+}
+
+.chess-over-line {
+  margin: 0;
+  padding: 6px 14px;
+  border: 2px solid var(--wood-edge);
+  border-radius: var(--radius);
+  background: rgba(22, 20, 18, 0.88);
+  color: var(--paper);
+  font-size: clamp(13px, 2.2vw, 19px);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+@keyframes chess-over-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(-10px) scale(0.94); }
+}
+
+@keyframes chess-over-fade {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chess-over { animation-name: chess-over-fade; }
+}
+
+.chess-clocks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.chess-clock {
+  margin: 0;
+  padding: 6px 8px;
+  border: 2px solid var(--stone-dk);
+  border-radius: 7px 6px 8px 6px;
+  background: var(--tablet);
+  box-shadow: var(--tablet-shadow);
+}
+
+.chess-clock small,
+.chess-taken small {
+  display: block;
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.chess-clock b {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chess-clock.active {
+  border-color: var(--accent);
+}
+
+.chess-clock.low {
+  border-color: var(--accent);
+  background: #3a2716;
+}
+
+.chess-clock.low b {
+  color: #ffd27a;
+}
+
+.chess-clock.critical {
+  border-color: var(--danger);
+  background: #3a201b;
+}
+
+.chess-clock.critical b {
+  color: var(--danger);
+}
+
+/* Each side's first move, off the clock, against its window. */
+.chess-coach {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  align-items: stretch;
+  margin-bottom: 10px;
+}
+
+.chess-coach .slab {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.chess-coach[data-grade="good"] .slab {
+  color: #b9f0a6;
+}
+
+.chess-coach[data-grade="slip"] .slab {
+  color: #ffd27a;
+}
+
+.chess-coach[data-grade="bad"] .slab {
+  color: #ff9a82;
+}
+
+.chess-first {
+  margin: -4px 0 10px;
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: bold;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.chess-taken {
+  margin: 0 0 8px;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+/* The score sheet: a row a move pair, each move a button showing the board after it. */
+.chess-moves {
+  display: grid;
+  gap: 2px;
+  max-height: 132px;
+  margin: 0 0 6px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 2px solid var(--stone-dk);
+  border-radius: 7px 6px 8px 6px;
+  background: var(--tablet);
+  box-shadow: var(--tablet-shadow);
+  list-style: none;
+}
+
+.chess-moves:empty::before {
+  content: "No moves yet";
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.chess-moves li {
+  display: grid;
+  grid-template-columns: 26px 1fr 1fr;
+  align-items: center;
+  gap: 2px;
+}
+
+.chess-moves span {
+  color: var(--muted);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chess-moves button {
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--paper);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.chess-moves button:hover {
+  border-color: var(--stone-dk);
+}
+
+.chess-moves button.on {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.chess-steps {
+  display: grid;
+  grid-template-columns: 34px 34px 1fr;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.chess-steps button {
+  min-width: 0;
+  padding: 4px 0;
+}
+
+.chess-steps .chess-resume {
+  grid-column: 1 / -1;
+}
+
+.chess-panel [data-chess-action="pause"].on {
+  border-color: var(--accent);
+}
+
+
+/* Ooga's Gambit's waiting line: what the visitor waits for at the practice tables, on its slab over its buttons. */
+.chess-wait {
+  margin: 0 0 10px;
+}
+
+.chess-wait .slab {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* A practice table's card: what is on at the table on its slab, the time control as three toggles, and the offers,
+   each a label over a line saying what it does. */
+.chess-card {
+  width: 360px;
+}
+
+.chess-card .panel-head h2 {
+  margin: 0;
+  color: var(--paper);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.chess-card-line {
+  margin: 10px 0 12px;
+  padding: 9px 11px;
+  color: rgba(243, 239, 228, 0.88);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.chess-controls {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.chess-controls button {
+  display: grid;
+  grid-column: span 2;
+  place-content: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 4px 6px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: var(--wood-edge);
+  color: var(--paper);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Three clocks on the first row, the two untimed choices on the second. */
+.chess-controls button:nth-child(n + 4) {
+  grid-column: span 3;
+}
+
+.chess-controls button small {
+  font-size: 9.5px;
+  font-weight: 400;
+  opacity: 0.82;
+}
+
+.chess-controls button[aria-pressed="true"] {
+  background: linear-gradient(#e2a04a, var(--accent));
+  color: var(--ink);
+  box-shadow: 0 3px 0 var(--nail);
+}
+
+.chess-card-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.chess-card-actions button {
+  display: grid;
+  gap: 3px;
+  min-height: 44px;
+  padding: 8px 11px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: var(--stone);
+  color: var(--paper);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chess-card-actions button:hover:not(:disabled) {
+  background: var(--stone-lt);
+}
+
+.chess-card-actions button b {
+  font-size: 12px;
+}
+
+.chess-card-actions button small {
+  font-size: 10px;
+  opacity: 0.82;
+}
+
+.chess-wait .chess-wait-ready,
+.chess-card-actions .chess-card-primary {
+  background: linear-gradient(#e2a04a, var(--accent));
+  color: var(--ink);
+  box-shadow: 0 3px 0 var(--nail);
+}
+
+.chess-wait .chess-wait-ready:hover,
+.chess-card-actions .chess-card-primary:hover:not(:disabled) {
+  background: linear-gradient(#f0b05a, #e2a04a);
+}
+
+.chess-card-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* A long list of offers (whom to challenge) scrolls under the card's title, each group under a one-line caption in
+   the accent's lettering with a dark shadow, as a note straight on the wood is written. */
+.chess-card-actions.chess-card-list {
+  max-height: min(52vh, 440px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.chess-card-caption {
+  margin: 4px 0 -2px;
+  color: var(--accent-text);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.chess-card button:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
 
 /* The new layout (game-menu.js, docs/hud-layout.md), on every page but one opened with ui=classic. Its look is the Ember Den's (the poker tab's
    den pages): dark glass with a hairline edge, system lettering, quiet translucent buttons, green for what is on and
@@ -18169,448 +18613,4 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
 
 @media (pointer: coarse) {
   .keep-side .keep-ship { flex-direction: column; }
-}
-/* Ooga's Gambit's panel: whose move it is, the two clocks, what each side has taken. */
-.chess-panel {
-  position: absolute;
-  right: calc(14px + var(--safe-right));
-  top: calc(96px + var(--safe-top));
-  width: min(260px, calc(100vw - 28px));
-  padding: 12px 14px 14px;
-  border: 3px solid var(--wood-edge);
-  border-radius: var(--radius);
-  background: var(--planks);
-  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35);
-  color: var(--paper);
-}
-
-/* On a phone the banner's buttons wrap lower, so the panel hangs under them, and a folded panel slides down out of
-   sight: it hangs from the top, so its own height would leave it on screen. */
-@media (max-width: 720px) {
-  .chess-panel {
-    top: calc(var(--banner-controls-bottom, calc(96px + var(--safe-top))) + 6px);
-  }
-
-  .chess-panel[data-folded="true"] {
-    transform: translateY(100vh);
-  }
-}
-
-.chess-panel .panel-head h3 {
-  padding-right: 32px;
-}
-
-.chess-status {
-  margin: 8px 0 10px;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7);
-}
-
-.chess-panel .actions {
-  grid-template-columns: 1fr 1fr;
-}
-
-.chess-panel [data-chess="controls"] {
-  grid-template-columns: repeat(3, 1fr);
-}
-
-/* Once the game is over the row holds the results' choices instead: Play again and Take back, then the ways out. */
-.chess-panel [data-chess="controls"][data-phase="over"] {
-  grid-template-columns: 1fr 1fr;
-}
-
-.chess-panel [data-chess="controls"][data-phase="over"]:has(> [data-chess="undo"][hidden]) > [data-chess="again"] {
-  grid-column: 1 / -1;
-}
-
-/* How the game ended, faded in over the upper view so the board and the panel's score sheet stay in sight. */
-.chess-over {
-  position: absolute;
-  left: 50%;
-  top: calc(18% + var(--safe-top));
-  z-index: 5;
-  display: grid;
-  justify-items: center;
-  gap: 10px;
-  max-width: calc(100vw - 32px);
-  margin: 0;
-  pointer-events: none;
-  text-align: center;
-  transform: translateX(-50%);
-  animation: chess-over-in 0.9s ease-out backwards;
-}
-
-.chess-over-title {
-  margin: 0;
-  color: #ffe27a;
-  font-size: clamp(40px, 8vw, 96px);
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-  text-shadow: 0 5px 0 #24100e, -3px 0 0 #24100e, 3px 0 0 #24100e, 0 -3px 0 #24100e, 0 0 26px rgba(0, 0, 0, 0.75);
-}
-
-/* In the carved signs' lettering, its dark outline drawn round the letters' cells. */
-.chess-over-title .sign {
-  max-width: calc(100vw - 32px);
-  filter: drop-shadow(0 4px 0 #24100e) drop-shadow(2px 0 0 #24100e) drop-shadow(-2px 0 0 #24100e) drop-shadow(0 0 14px rgba(0, 0, 0, 0.75));
-}
-
-.chess-over-line .sign {
-  height: 1.45em;
-  max-width: 100%;
-}
-
-.chess-over[data-result="draw"] .chess-over-title,
-.chess-over[data-result="none"] .chess-over-title {
-  color: var(--paper);
-}
-
-.chess-over-line {
-  margin: 0;
-  padding: 6px 14px;
-  border: 2px solid var(--wood-edge);
-  border-radius: var(--radius);
-  background: rgba(22, 20, 18, 0.88);
-  color: var(--paper);
-  font-size: clamp(13px, 2.2vw, 19px);
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-
-@keyframes chess-over-in {
-  from { opacity: 0; transform: translateX(-50%) translateY(-10px) scale(0.94); }
-}
-
-@keyframes chess-over-fade {
-  from { opacity: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chess-over { animation-name: chess-over-fade; }
-}
-
-.chess-clocks {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.chess-clock {
-  margin: 0;
-  padding: 6px 8px;
-  border: 2px solid var(--stone-dk);
-  border-radius: 7px 6px 8px 6px;
-  background: var(--tablet);
-  box-shadow: var(--tablet-shadow);
-}
-
-.chess-clock small,
-.chess-taken small {
-  display: block;
-  color: var(--muted);
-  font-size: 9px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.chess-clock b {
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-}
-
-.chess-clock.active {
-  border-color: var(--accent);
-}
-
-.chess-clock.low {
-  border-color: var(--accent);
-  background: #3a2716;
-}
-
-.chess-clock.low b {
-  color: #ffd27a;
-}
-
-.chess-clock.critical {
-  border-color: var(--danger);
-  background: #3a201b;
-}
-
-.chess-clock.critical b {
-  color: var(--danger);
-}
-
-/* Each side's first move, off the clock, against its window. */
-.chess-coach {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 6px;
-  align-items: stretch;
-  margin-bottom: 10px;
-}
-
-.chess-coach .slab {
-  margin: 0;
-  padding: 6px 8px;
-  font-size: 11px;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.chess-coach[data-grade="good"] .slab {
-  color: #b9f0a6;
-}
-
-.chess-coach[data-grade="slip"] .slab {
-  color: #ffd27a;
-}
-
-.chess-coach[data-grade="bad"] .slab {
-  color: #ff9a82;
-}
-
-.chess-first {
-  margin: -4px 0 10px;
-  color: var(--accent-text);
-  font-size: 11px;
-  font-weight: bold;
-  overflow-wrap: anywhere;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
-}
-
-.chess-taken {
-  margin: 0 0 8px;
-  font-size: 10px;
-  overflow-wrap: anywhere;
-}
-
-/* The score sheet: a row a move pair, each move a button showing the board after it. */
-.chess-moves {
-  display: grid;
-  gap: 2px;
-  max-height: 132px;
-  margin: 0 0 6px;
-  padding: 4px;
-  overflow-y: auto;
-  border: 2px solid var(--stone-dk);
-  border-radius: 7px 6px 8px 6px;
-  background: var(--tablet);
-  box-shadow: var(--tablet-shadow);
-  list-style: none;
-}
-
-.chess-moves:empty::before {
-  content: "No moves yet";
-  color: var(--muted);
-  font-size: 10px;
-}
-
-.chess-moves li {
-  display: grid;
-  grid-template-columns: 26px 1fr 1fr;
-  align-items: center;
-  gap: 2px;
-}
-
-.chess-moves span {
-  color: var(--muted);
-  font-size: 9.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.chess-moves button {
-  padding: 2px 5px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: none;
-  color: var(--paper);
-  font: inherit;
-  font-size: 11px;
-  text-align: left;
-  cursor: pointer;
-  box-shadow: none;
-}
-
-.chess-moves button:hover {
-  border-color: var(--stone-dk);
-}
-
-.chess-moves button.on {
-  border-color: var(--accent);
-  color: var(--accent-text);
-}
-
-.chess-steps {
-  display: grid;
-  grid-template-columns: 34px 34px 1fr;
-  gap: 6px;
-  margin-bottom: 10px;
-}
-
-.chess-steps button {
-  min-width: 0;
-  padding: 4px 0;
-}
-
-.chess-steps .chess-resume {
-  grid-column: 1 / -1;
-}
-
-.chess-panel [data-chess-action="pause"].on {
-  border-color: var(--accent);
-}
-
-
-/* Ooga's Gambit's waiting line: what the visitor waits for at the practice tables, on its slab over its buttons. */
-.chess-wait {
-  margin: 0 0 10px;
-}
-
-.chess-wait .slab {
-  margin: 0 0 8px;
-  padding: 8px 10px;
-  font-size: 11.5px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-/* A practice table's card: what is on at the table on its slab, the time control as three toggles, and the offers,
-   each a label over a line saying what it does. */
-.chess-card {
-  width: 360px;
-}
-
-.chess-card .panel-head h2 {
-  margin: 0;
-  color: var(--paper);
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
-}
-
-.chess-card-line {
-  margin: 10px 0 12px;
-  padding: 9px 11px;
-  color: rgba(243, 239, 228, 0.88);
-  font-size: 12px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-.chess-controls {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 6px;
-  margin-bottom: 12px;
-}
-
-.chess-controls button {
-  display: grid;
-  grid-column: span 2;
-  place-content: center;
-  gap: 2px;
-  min-height: 44px;
-  padding: 4px 6px;
-  border: 2px solid var(--wood-edge);
-  border-radius: 6px;
-  background: var(--wood-edge);
-  color: var(--paper);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-/* Three clocks on the first row, the two untimed choices on the second. */
-.chess-controls button:nth-child(n + 4) {
-  grid-column: span 3;
-}
-
-.chess-controls button small {
-  font-size: 9.5px;
-  font-weight: 400;
-  opacity: 0.82;
-}
-
-.chess-controls button[aria-pressed="true"] {
-  background: linear-gradient(#e2a04a, var(--accent));
-  color: var(--ink);
-  box-shadow: 0 3px 0 var(--nail);
-}
-
-.chess-card-actions {
-  display: grid;
-  gap: 8px;
-}
-
-.chess-card-actions button {
-  display: grid;
-  gap: 3px;
-  min-height: 44px;
-  padding: 8px 11px;
-  border: 2px solid var(--wood-edge);
-  border-radius: 6px;
-  background: var(--stone);
-  color: var(--paper);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.chess-card-actions button:hover:not(:disabled) {
-  background: var(--stone-lt);
-}
-
-.chess-card-actions button b {
-  font-size: 12px;
-}
-
-.chess-card-actions button small {
-  font-size: 10px;
-  opacity: 0.82;
-}
-
-.chess-wait .chess-wait-ready,
-.chess-card-actions .chess-card-primary {
-  background: linear-gradient(#e2a04a, var(--accent));
-  color: var(--ink);
-  box-shadow: 0 3px 0 var(--nail);
-}
-
-.chess-wait .chess-wait-ready:hover,
-.chess-card-actions .chess-card-primary:hover:not(:disabled) {
-  background: linear-gradient(#f0b05a, #e2a04a);
-}
-
-.chess-card-actions button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-/* A long list of offers (whom to challenge) scrolls under the card's title, each group under a one-line caption in
-   the accent's lettering with a dark shadow, as a note straight on the wood is written. */
-.chess-card-actions.chess-card-list {
-  max-height: min(52vh, 440px);
-  overflow-y: auto;
-  padding-right: 2px;
-}
-
-.chess-card-caption {
-  margin: 4px 0 -2px;
-  color: var(--accent-text);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
-}
-
-.chess-card button:focus-visible {
-  outline: 2px solid var(--accent-text);
-  outline-offset: 2px;
 }
