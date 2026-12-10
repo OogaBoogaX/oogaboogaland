@@ -556,7 +556,8 @@
     }
 
     const title = BL.poolModels.carve("OOGA'S GAMBIT", { cell: 0.24, color: "#e6a04a", emissive: 0.3 });
-    // A border lit round a square: a move's landing in gold, a capture's in red, the piece picked up in white.
+    // A border lit round a square: a move's landing in gold, a capture's in red, the piece picked up in white, and the
+    // king in check, when a piece that cannot help it is reached for, in deep red.
     const ring = (color) => {
       const w = 0.24, o = SQUARE - 0.1, a = o / 2 - w / 2, g = M.merge(
         flat(o, 0.04, w, color, 0, 0.05, a, 1), flat(o, 0.04, w, color, 0, 0.05, -a, 1),
@@ -584,7 +585,7 @@
     };
     return {
       shell: M.merge(...shell), bed: M.merge(...bed), roof, veins, paint: dressed.glow, plants: dressed.plants, tusks: dressed.tusks, marks: M.merge(...marks), light: square("#d8c7a2"), dark: square("#5e4a3a"),
-      ring: { move: ring("#ffe066"), take: ring("#ff4a2a"), pick: ring("#fff8e8") }, crystals: crystals(),
+      ring: { move: ring("#ffe066"), take: ring("#ff4a2a"), pick: ring("#fff8e8"), alarm: ring("#ff1e10") }, crystals: crystals(),
       bracket: [-1, 0, 1].map(bracket), brazier: brazier(), station: { w: station("w"), b: station("b") }, title
     };
   });

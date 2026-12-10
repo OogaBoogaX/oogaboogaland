@@ -11442,7 +11442,6 @@ body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: de
 #poker:has(> [data-intro]:not([hidden])) .poker-return,
 .chess:has(> [data-intro]:not([hidden])) .chess-panel,
 .chess:has(> [data-intro]:not([hidden])) .panel-edge,
-.chess:has(> #chess-results:not([hidden])) .chess-panel,
 #poker:has(> [data-intro]:not([hidden])) .poker-focus {
   visibility: hidden;
 }
@@ -18204,6 +18203,83 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
   grid-template-columns: repeat(3, 1fr);
 }
 
+/* Once the game is over the row holds the results' choices instead: Play again and Take back, then the ways out. */
+.chess-panel [data-chess="controls"][data-phase="over"] {
+  grid-template-columns: 1fr 1fr;
+}
+
+.chess-panel [data-chess="controls"][data-phase="over"]:has(> [data-chess="undo"][hidden]) > [data-chess="again"] {
+  grid-column: 1 / -1;
+}
+
+/* How the game ended, faded in over the upper view so the board and the panel's score sheet stay in sight. */
+.chess-over {
+  position: absolute;
+  left: 50%;
+  top: calc(18% + var(--safe-top));
+  z-index: 5;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  pointer-events: none;
+  text-align: center;
+  transform: translateX(-50%);
+  animation: chess-over-in 0.9s ease-out backwards;
+}
+
+.chess-over-title {
+  margin: 0;
+  color: #ffe27a;
+  font-size: clamp(40px, 8vw, 96px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  text-shadow: 0 5px 0 #24100e, -3px 0 0 #24100e, 3px 0 0 #24100e, 0 -3px 0 #24100e, 0 0 26px rgba(0, 0, 0, 0.75);
+}
+
+/* In the carved signs' lettering, its dark outline drawn round the letters' cells. */
+.chess-over-title .sign {
+  max-width: calc(100vw - 32px);
+  filter: drop-shadow(0 4px 0 #24100e) drop-shadow(2px 0 0 #24100e) drop-shadow(-2px 0 0 #24100e) drop-shadow(0 0 14px rgba(0, 0, 0, 0.75));
+}
+
+.chess-over-line .sign {
+  height: 1.45em;
+  max-width: 100%;
+}
+
+.chess-over[data-result="draw"] .chess-over-title,
+.chess-over[data-result="none"] .chess-over-title {
+  color: var(--paper);
+}
+
+.chess-over-line {
+  margin: 0;
+  padding: 6px 14px;
+  border: 2px solid var(--wood-edge);
+  border-radius: var(--radius);
+  background: rgba(22, 20, 18, 0.88);
+  color: var(--paper);
+  font-size: clamp(13px, 2.2vw, 19px);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+@keyframes chess-over-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(-10px) scale(0.94); }
+}
+
+@keyframes chess-over-fade {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chess-over { animation-name: chess-over-fade; }
+}
+
 .chess-clocks {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -18257,6 +18333,34 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
 }
 
 /* Each side's first move, off the clock, against its window. */
+.chess-coach {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  align-items: stretch;
+  margin-bottom: 10px;
+}
+
+.chess-coach .slab {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.chess-coach[data-grade="good"] .slab {
+  color: #b9f0a6;
+}
+
+.chess-coach[data-grade="slip"] .slab {
+  color: #ffd27a;
+}
+
+.chess-coach[data-grade="bad"] .slab {
+  color: #ff9a82;
+}
+
 .chess-first {
   margin: -4px 0 10px;
   color: var(--accent-text);
@@ -18388,13 +18492,14 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
 
 .chess-controls {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 6px;
   margin-bottom: 12px;
 }
 
 .chess-controls button {
   display: grid;
+  grid-column: span 2;
   place-content: center;
   gap: 2px;
   min-height: 44px;
@@ -18407,6 +18512,11 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+}
+
+/* Three clocks on the first row, the two untimed choices on the second. */
+.chess-controls button:nth-child(n + 4) {
+  grid-column: span 3;
 }
 
 .chess-controls button small {

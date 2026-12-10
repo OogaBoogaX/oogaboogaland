@@ -111,6 +111,10 @@
   // (`PICK`: half sizes, middle, cosine and sine of its turn, and its axis, flat for a pick that allocates nothing).
   // PICK_R is a round enclosing every piece, which a ray is looked at inside.
   const MARCH = 96, PICK_R = 0.46, OUTLINES = [null], PICK = [null];
+  // A press that misses every piece as drawn still takes one the visitor may pick up when it passes within GRAB_R
+  // squares of its axis at half its height, so a piece is easy to lift from any view; never over a square lit for the
+  // piece already chosen, which a click there moves to.
+  const GRAB_R = 0.65;
   for (let type = 1; type <= 6; type++) {
     OUTLINES.push(Float64Array.from(PROFILES[type].flat()));
     const b = BLOCKS[type];
@@ -186,11 +190,11 @@
     return null;
   };
   // `release(i)` is asked to paint table i when the visitor's game leaves it; without one it goes back to the start.
-  // `sound(name, x, z)` plays a table's `place` and `clock` cues where they happen.
+  // `sound(name, x, z, i)` plays table i's `place` and `clock` cues where they happen.
   // `grabbable(i, square, piece)` says whether the visitor may pick up the piece under the pointer on table i by hand
   // (its owner's `grab`, which interact.js reads at a press), and then `lift`, `hold` and `lower` carry it.
   const create = (root, register, rear, release = null, sound = null, grabbable = null) => {
-    const tables = [], mesh = M.merge(furniture(), clockCase()), seatMesh = chair(), ctx = canvas(W, W), ink = canvas(960, 552), ratings = new Map(), hit = { x: 0, z: 0 };
+    const tables = [], mesh = furniture(), caseMesh = clockCase(), seatMesh = chair(), ctx = canvas(W, W), ink = canvas(960, 552), ratings = new Map(), hit = { x: 0, z: 0 };
     const clockInk = canvas(CW, CH), buttonMesh = button(), F = BL.jumbotronFont;
     const { MINUTE_MS, COUNTDOWN_MS } = BL.chessAudio;
     const start = BL.chessSim.create(0).state().board;
@@ -199,14 +203,14 @@
     // What each table shows: the position its figures stand in (`shown`), the one a move under way ends in (`target`),
     // which figure stands on each square (`nodeAt`), and the move acted out: its time (-1 none), the mover's side (1
     // white, 2 black), the figures that glide or shrink (-1 none) and where from and to, and whether its press is done.
-    const shown = new Int8Array(N * 64), target = new Int8Array(N * 64), nodeAt = new Int8Array(N * 64).fill(-1);
+    const lit = new Uint8Array(64), shown = new Int8Array(N * 64), target = new Int8Array(N * 64), nodeAt = new Int8Array(N * 64).fill(-1);
     const animT = new Float64Array(N).fill(-1), mover = new Uint8Array(N), pressed = new Uint8Array(N), knight = new Uint8Array(N);
     const glider = new Int8Array(N * 2).fill(-1), victim = new Int8Array(N).fill(-1), path = new Float64Array(N * 8);
     // How high over the board a piece carried by hand was let go, eased out over its glide.
     const rise = new Float64Array(N);
     // The clocks: each side's time (ms) and the side running (0 none, 1 white, 2 black) as given, and as last painted.
     const clockMs = new Float64Array(N * 2), clockRun = new Uint8Array(N), paintedSec = new Int32Array(N * 2).fill(-1), paintedRun = new Uint8Array(N).fill(9);
-    const buttonY = new Float64Array(N * 2), faces = [], buttons = [], pendants = [], taken = [], gone = new Int8Array(16);
+    const buttonY = new Float64Array(N * 2), faces = [], cases = [], buttons = [], pendants = [], taken = [], gone = new Int8Array(16);
     // Each table's two chairs, table i's chair k at i * 2 + k: its centre's distance out from the table's edge, how long
     // it is held drawn out, and whether an Ooga sits on it. Doubles, so a chair reaches its goal exactly and stops.
     const chairAt = new Float64Array(TABLES.length * 2).fill(CHAIR_TUCK), chairHold = new Float64Array(TABLES.length * 2);
@@ -223,6 +227,9 @@
     const landing = S.createNode({ visible: false, geometry: M.box({ w: SQUARE * 0.82, d: SQUARE * 0.82,
       h: 0.001, color: "#ffd978", emissive: 1 }) });
     landing.geometry.castShadow = false;
+    // The same in red: the visitor's king in check, when they reach for a piece that cannot help it.
+    const alarm = S.createNode({ visible: false, geometry: M.box({ w: SQUARE * 0.82, d: SQUARE * 0.82, h: 0.001, color: "#ff3a24", emissive: 1 }) });
+    alarm.geometry.castShadow = false;
     tableInk(ctx, -1, null);
     for (const [i, t] of TABLES.entries()) {
       const surface = BL.poolModels.panelFrom(ctx, W, W, 2 * HALF / W, 2 * HALF / W, null);
@@ -230,7 +237,10 @@
       const face = S.createNode({ geometry: surface, position: { x: -HALF, y: TOP, z: HALF }, rotation: { x: -Math.PI / 2, y: 0, z: 0 } });
       const deck = S.createNode({});
       decks.push(deck);
-      S.addChild(group, S.createNode({ geometry: mesh }), deck);
+      // The clock's case is a node of its own, put away with its face and buttons for an untimed game.
+      const caseNode = S.createNode({ geometry: caseMesh });
+      cases.push(caseNode);
+      S.addChild(group, S.createNode({ geometry: mesh }), caseNode, deck);
       S.addChild(deck, face);
       for (let k = 0; k < 2; k++) {
         const c = S.createNode({ geometry: seatMesh, position: { x: 0, y: 0, z: (k ? -1 : 1) * (DEPTH + CHAIR_TUCK) }, rotation: { x: 0, y: k ? Math.PI : 0, z: 0 } });
@@ -276,8 +286,21 @@
         const k = (TOP - ray.oy) / ray.dy;
         toLocal(t, ray.ox + k * ray.dx, ray.oz + k * ray.dz, hit);
         if (flip[i]) { hit.x = -hit.x; hit.z = -hit.z; }
-        if (Math.abs(hit.x) >= HALF || Math.abs(hit.z) >= HALF) return NaN;
-        owner.square = Math.floor(4 + 4 * hit.x / HALF) + 8 * Math.floor(4 - 4 * hit.z / HALF);
+        const on = Math.abs(hit.x) < HALF && Math.abs(hit.z) < HALF;
+        const under = on ? Math.floor(4 + 4 * hit.x / HALF) + 8 * Math.floor(4 - 4 * hit.z / HALF) : -1;
+        if (grabbable && !(active === i && under >= 0 && lit[under])) {
+          let near = GRAB_R * SQUARE, at = Infinity;
+          for (let sq = 0; sq < 64; sq++) {
+            const v = shown[i * 64 + sq];
+            if (!v || !grabbable(i, sq, v)) continue;
+            const m = (TOP + PIECE_TALL[Math.abs(v)] * SQUARE / 2 - ray.oy) / ray.dy;
+            const qx = ox + m * dx - ((sq & 7) - 3.5) * SQUARE, qz = oz + m * dz - (3.5 - (sq >> 3)) * SQUARE, d = Math.hypot(qx, qz);
+            if (d < near) { near = d; square = sq; at = m; }
+          }
+          if (square >= 0) { owner.square = square; owner.piece = shown[i * 64 + square]; return at; }
+        }
+        if (!on) return NaN;
+        owner.square = under;
         return k;
       } };
       register(face, owner); tables.push(face);
@@ -301,6 +324,12 @@
       box(12.25, 7.14, 0.15, "#c19560", 0, 3.65, 0.15)) }), face);
     S.addChild(root, wall);
     const matchInk = canvas(768, 192);
+    // A board's words in the carved signs' lettering, `size` tall over the baseline `y`, as the world's signs are; words
+    // the signs cannot spell (a name, the pieces' symbols) in `font` instead.
+    const label = (c, text, x, y, size, align, max, font) => {
+      if (BL.signGlyphs.signable(text)) { BL.signGlyphs.paint(c, text, x, y - size, size, align, max); return; }
+      c.font = font; c.textAlign = align; c.fillText(text, x, y, max);
+    };
     const displayFace = (x, y, z, yaw, width, height) => {
       const n = S.createNode({ position: { x, y, z }, rotation: { x: 0, y: yaw, z: 0 } });
       S.addChild(root, n);
@@ -325,16 +354,16 @@
       face.key = key;
       clearDisplay();
       if (turn) { matchInk.fillStyle = "#ffd38a"; matchInk.fillRect(8, 8, 752, 84); }
-      matchInk.fillStyle = turn ? "#182124" : "#ffd38a"; matchInk.font = "bold 57px sans-serif";
-      matchInk.fillText(top, 384, 78, 740);
-      matchInk.fillStyle = "#e6efe5"; matchInk.font = "54px sans-serif"; matchInk.fillText(bottom, 384, 160, 740);
+      matchInk.fillStyle = turn ? "#182124" : "#ffd38a";
+      label(matchInk, top, 384, 74, 48, "center", 740, "bold 57px sans-serif");
+      matchInk.fillStyle = "#e6efe5"; label(matchInk, bottom, 384, 156, 46, "center", 740, "54px sans-serif");
       uploadDisplay(face);
     };
     const sides = ["w", "b"], names = ["", ""], captures = ["", ""];
     let whiteSec = -1, blackSec = -1, lastTurn = "";
     // Both walls share a surface. A ticking clock only uploads it when a displayed second changes.
     const matchClocks = (state, changed = false) => {
-      const w = Math.ceil(state.clocks.w / 1000), b = Math.ceil(state.clocks.b / 1000), turn = state.result ? "" : state.turn;
+      const w = state.untimed ? -1 : Math.ceil(state.clocks.w / 1000), b = state.untimed ? -1 : Math.ceil(state.clocks.b / 1000), turn = state.result ? "" : state.turn;
       if (!changed && whiteSec === w && blackSec === b && lastTurn === turn) return;
       whiteSec = w; blackSec = b; lastTurn = turn;
       clearDisplay();
@@ -342,14 +371,14 @@
       for (let i = 0; i < 2; i++) {
         const left = i * 384, x = left + 192, side = sides[i], on = side === turn;
         if (on) { matchInk.fillStyle = "#ffd38a"; matchInk.fillRect(left + 8, 6, 368, 51); }
-        matchInk.fillStyle = on ? "#182124" : "#e6efe5"; matchInk.font = "bold 39px sans-serif";
-        matchInk.fillText(names[i], x, 46, 348);
-        const ms = state.clocks[side], low = ms <= MINUTE_MS, critical = ms <= COUNTDOWN_MS;
+        matchInk.fillStyle = on ? "#182124" : "#e6efe5";
+        label(matchInk, names[i], x, 44, 32, "center", 348, "bold 39px sans-serif");
+        const ms = state.untimed ? -1 : state.clocks[side], low = ms >= 0 && ms <= MINUTE_MS, critical = ms >= 0 && ms <= COUNTDOWN_MS;
         if (low) { matchInk.fillStyle = critical ? "#542921" : "#44341c"; matchInk.fillRect(left + 8, 63, 368, 69); }
-        matchInk.fillStyle = critical ? "#ff8b72" : low ? "#ffd27a" : "#fff1cf"; matchInk.font = "bold 52px monospace";
-        matchInk.fillText(fmt(ms), x, 118, 354);
-        matchInk.fillStyle = "#d3ded8"; matchInk.font = "40px sans-serif";
-        matchInk.fillText(captures[i], x, 174, 354);
+        matchInk.fillStyle = critical ? "#ff8b72" : low ? "#ffd27a" : "#fff1cf";
+        if (ms >= 0) label(matchInk, fmt(ms), x, 116, 46, "center", 354, "bold 52px monospace");
+        matchInk.fillStyle = "#d3ded8";
+        label(matchInk, captures[i], x, 174, 34, "center", 354, "40px sans-serif");
       }
       screens[0].key = null;
       uploadDisplay(screens[0]);
@@ -372,7 +401,7 @@
       if (active) matchClocks(state, changed);
       else {
         whiteSec = blackSec = -1;
-        paintDisplay(screens[0], "Main board", "Awaiting players");
+        paintDisplay(screens[0], "Gambit Pit", "Awaiting players");
         screens[1].n.geometry = screens[0].n.geometry;
       }
     };
@@ -381,17 +410,18 @@
       const pages = Math.max(1, Math.ceil(rows.length / PAGE));
       page %= pages;
       ink.fillStyle = "#242a29"; ink.fillRect(0, 0, 960, 552);
-      ink.textAlign = "left"; ink.fillStyle = "#eaba78"; ink.font = "bold 42px Georgia, serif"; ink.fillText("Leaders", 48, 68);
-      ink.font = "21px sans-serif"; ink.fillStyle = "#d7cbb4"; ink.fillText("Character Elo  ·  This browser", 50, 109);
+      ink.fillStyle = "#eaba78"; label(ink, "Leaders", 48, 70, 42, "left", 864, "bold 42px Georgia, serif");
+      ink.fillStyle = "#d7cbb4"; label(ink, "Character Elo - This browser", 50, 109, 20, "left", 864, "21px sans-serif");
       ink.fillStyle = "#a68558"; ink.fillRect(48, 130, 864, 3);
-      if (!rows.length) { ink.font = "28px Georgia, serif"; ink.fillText("Finish a game to earn a place here.", 50, 224); }
+      if (!rows.length) label(ink, "Finish a game to earn a place here.", 50, 224, 24, "left", 864, "28px Georgia, serif");
       for (let i = page * PAGE; i < Math.min(rows.length, (page + 1) * PAGE); i++) {
         const y = 185 + (i % PAGE) * 53;
-        ink.font = "22px sans-serif"; ink.fillStyle = "#cba672"; ink.fillText(String(i + 1), 50, y);
-        ink.font = "30px Georgia, serif"; ink.fillStyle = "#fff0ce"; ink.fillText(rows[i][0], 110, y, 640);
-        ink.textAlign = "right"; ink.fillText(String(rows[i][1]), 908, y); ink.textAlign = "left";
+        ink.fillStyle = "#cba672"; label(ink, String(i + 1), 50, y, 22, "left", 50, "22px sans-serif");
+        ink.fillStyle = "#fff0ce"; label(ink, rows[i][0], 110, y, 26, "left", 640, "30px Georgia, serif");
+        label(ink, String(rows[i][1]), 908, y, 26, "right", 160, "30px Georgia, serif");
       }
-      if (pages > 1) { ink.font = "20px sans-serif"; ink.fillText(`Tap for next page  ·  ${page + 1} / ${pages}`, 50, 519); }
+      ink.fillStyle = "#d7cbb4";
+      if (pages > 1) label(ink, `Tap for next page - ${page + 1}/${pages}`, 50, 519, 18, "left", 864, "20px sans-serif");
       face.geometry = BL.poolModels.panelFrom(ink, 960, 552, 1 / 80, 1 / 80, null, face.geometry);
     };
     const currentRating = name => read(KEY + name) ?? ratings.get(name) ?? null;
@@ -509,7 +539,7 @@
     const sameTarget = (i, board) => { for (let s = 0; s < 64; s++) if (target[i * 64 + s] !== board[s]) return false; return true; };
     // Where a table's sound is heard from, and what it is.
     const at2 = { x: 0, z: 0 };
-    const cue = (i, name) => { if (sound) { toWorld(TABLES[i], 0, 0, at2); sound(name, at2.x, at2.z); } };
+    const cue = (i, name) => { if (sound) { toWorld(TABLES[i], 0, 0, at2); sound(name, at2.x, at2.z, i); } };
     // A move under way cut short: its position stood at once and its button pressed.
     const finish = i => {
       if (animT[i] < 0) return;
@@ -529,17 +559,19 @@
       BL.poolModels.panelFrom(ctx, W, W, 2 * HALF / W, 2 * HALF / W, null, tables[i].geometry);
       settle(i, board);
     };
-    // A clock's face: each side's time in the jumbotron's letters, the running side's lit, a fallen flag red.
-    const fmt = ms => { const s = Math.ceil(Math.max(0, ms) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+    // A clock's face: each side's time in the jumbotron's letters, the running side's lit, a fallen flag red. An untimed
+    // game's times are under 0, and read as none.
+    const fmt = ms => { if (ms < 0) return "--:--"; const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+    const secOf = ms => ms < 0 ? -1 : Math.ceil(ms / 1000);
     const paintClock = (i, run) => {
       const c = clockInk, half = CW / 2;
       c.fillStyle = "#15110d"; c.fillRect(0, 0, CW, CH);
       for (let k = 0; k < 2; k++) {
         const ms = clockMs[i * 2 + k], on = run === k + 1, text = fmt(ms), x0 = k * half;
-        const low = ms <= MINUTE_MS, critical = ms <= COUNTDOWN_MS;
+        const low = ms >= 0 && ms <= MINUTE_MS, critical = ms >= 0 && ms <= COUNTDOWN_MS;
         if (on || low) { c.fillStyle = critical ? "#542921" : "#3a2a12"; c.fillRect(x0 + 3, 3, half - 6, CH - 6); }
         F.drawText(c, text, x0 + Math.round((half - F.measureText(text, 3)) / 2), 9, critical ? "#ff8b72" : low || on ? "#ffd27a" : "#8a7656", 3);
-        paintedSec[i * 2 + k] = Math.ceil(Math.max(0, ms) / 1000);
+        paintedSec[i * 2 + k] = secOf(ms);
       }
       c.fillStyle = "#4a3c2c"; c.fillRect(half - 1, 4, 2, CH - 8);
       faces[i].geometry = BL.poolModels.panelFrom(c, CW, CH, FACE_W / CW, FACE_W / CW, null, faces[i].geometry);
@@ -566,11 +598,26 @@
         landing.glow = 0.1 + 0.9 * pulse;
         landing.highlight = pulse;
       },
+      // The red inset over `square` of the visitor's board at `level` (0 hides it).
+      warn(square, level) {
+        alarm.visible = active >= 0 && square >= 0 && level > 0;
+        if (!alarm.visible) return;
+        if (alarm.parent !== decks[active]) {
+          if (alarm.parent) S.removeChild(alarm.parent, alarm);
+          S.addChild(decks[active], alarm);
+        }
+        alarm.position.x = ((square & 7) - 3.5) * SQUARE;
+        alarm.position.z = (3.5 - (square >> 3)) * SQUARE;
+        alarm.position.y = TOP + 0.003;
+        alarm.glow = level;
+        alarm.highlight = level;
+      },
       page() { page++; paintWall(); },
       // The visitor's own game, on the table it is played at.
       display(table, board, selected, legal) {
         if (active !== table && active >= 0) { const was = active; active = -1; if (release) release(was); else paintTable(was, start, -1, null); }
         active = table;
+        for (let s = 0; s < 64; s++) lit[s] = legal && legal[s] ? 1 : 0;
         if (active >= 0) paintTable(active, board, selected, legal);
       },
       // Anyone else's game, or the starting files, on table i; none sets its clock back to `ms` (5:00 unless given).
@@ -614,6 +661,16 @@
         held = heldTable = heldSquare = -1;
       },
       get holding() { return held >= 0; },
+      // Whether any piece on table i stands within `squares` squares of the world point (x, z), its middle to the point.
+      nearPiece(i, x, z, squares) {
+        toDeck(i, x, z, deckAt);
+        const r = squares * SQUARE;
+        for (let sq = 0; sq < 64; sq++) {
+          if (!shown[i * 64 + sq]) continue;
+          if (Math.hypot(deckAt.x - ((sq & 7) - 3.5) * SQUARE, deckAt.z - (3.5 - (sq >> 3)) * SQUARE) < r) return true;
+        }
+        return false;
+      },
       squareAt(i, x, z) {
         toDeck(i, x, z, deckAt);
         if (Math.abs(deckAt.x) >= HALF || Math.abs(deckAt.z) >= HALF) return -1;
@@ -662,18 +719,24 @@
             continue;
           }
           if (was < GLIDE) { standTarget(i); cue(i, "place"); }
+          // No clock to press in an untimed game: the move is over once the piece is down.
+          if (clockMs[i * 2] < 0) { pressed[i] = mover[i]; animT[i] = -1; continue; }
           if (!pressed[i] && t >= GLIDE + PRESS * CLICK) { pressed[i] = mover[i]; cue(i, "clock"); }
           if (t >= GLIDE + PRESS) animT[i] = -1;
         }
         let repaints = 0;
         for (let i = 0; i < N; i++) {
+          // An untimed game's clock (its times under 0) stands put away.
+          const timed = clockMs[i * 2] >= 0;
+          if (cases[i].visible !== timed) cases[i].visible = faces[i].visible = buttons[i * 2].visible = buttons[i * 2 + 1].visible = timed;
+          if (!timed) continue;
           const run = shownRun(i);
           for (let k = 0; k < 2; k++) {
             const up = run === k + 1 ? 0 : run ? -BUTTON_DROP : -BUTTON_DROP / 2, j = i * 2 + k, d = up - buttonY[j];
             if (d) { buttonY[j] += Math.sign(d) * Math.min(Math.abs(d), BUTTON_SPEED * dt); buttons[j].position.y = CLOCK_BACK + buttonY[j]; }
           }
           if (repaints >= 2) continue;
-          if (paintedRun[i] !== run || paintedSec[i * 2] !== Math.ceil(Math.max(0, clockMs[i * 2]) / 1000) || paintedSec[i * 2 + 1] !== Math.ceil(Math.max(0, clockMs[i * 2 + 1]) / 1000)) { paintClock(i, run); repaints++; }
+          if (paintedRun[i] !== run || paintedSec[i * 2] !== secOf(clockMs[i * 2]) || paintedSec[i * 2 + 1] !== secOf(clockMs[i * 2 + 1])) { paintClock(i, run); repaints++; }
         }
         if (beaconAt >= 0) pendants[beaconAt].glow = 1.4 + 0.9 * Math.sin(time * 4);
         for (let j = 0; j < chairAt.length; j++) {
@@ -701,6 +764,8 @@
         setRating(name, next);
         return { previous, next };
       },
+      // `points` taken off `name`'s rating: a takeback past its grace.
+      penalize(name, points) { setRating(name, (currentRating(name) ?? 1200) - points); },
       undoResult(name, award) {
         // Other games in this browser may have changed the rating since this award.
         const current = currentRating(name) ?? 1200;

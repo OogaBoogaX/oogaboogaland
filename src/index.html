@@ -2273,7 +2273,7 @@
     </div>
     <div class="race chess" id="chess" data-scene="chess" hidden>
       <aside class="chess-panel fold-panel fold-right" id="chess-panel" aria-label="Ooga's Gambit">
-        <div class="panel-head"><h3>Ooga's Gambit</h3><button class="panel-fold" type="button" data-fold="chess-panel" aria-label="Fold the chess panel">−</button></div>
+        <div class="panel-head"><h3><span data-sign data-chess="title">Gambit Pit</span></h3><button class="panel-fold" type="button" data-fold="chess-panel" aria-label="Fold the chess panel">−</button></div>
         <p class="chess-status" data-chess="status" role="status">Walk to a station or a practice table, or choose a side.</p>
         <div class="chess-wait" data-chess="wait" hidden>
           <p class="slab" data-chess="wait-line" role="status"></p>
@@ -2284,19 +2284,30 @@
           </div>
         </div>
         <div class="chess-start" data-chess="start">
-          <p class="section-head" data-chess="cpu-head">Play the CPU</p>
+          <p class="section-head" data-chess="cpu-head">Gambit Pit · the CPU</p>
+          <div class="chess-controls" role="group" aria-label="Time control for your game" data-chess="start-control">
+            <button type="button" data-chess-action="control" data-chess-control="bullet" aria-pressed="false">Bullet<small>2 min + 1 s</small></button>
+            <button type="button" data-chess-action="control" data-chess-control="blitz" aria-pressed="true">Blitz<small>5 min + 3 s</small></button>
+            <button type="button" data-chess-action="control" data-chess-control="rapid" aria-pressed="false">Rapid<small>10 min</small></button>
+            <button type="button" data-chess-action="control" data-chess-control="untimed" aria-pressed="false">Untimed<small>no clock</small></button>
+            <button type="button" data-chess-action="control" data-chess-control="coached" aria-pressed="false">Coached<small>untimed, with hints</small></button>
+          </div>
           <div class="actions">
             <button type="button" data-chess-action="start" data-chess-side="w">Play white</button>
             <button type="button" data-chess-action="start" data-chess-side="b">Play black</button>
           </div>
         </div>
         <div class="chess-game" data-chess="game" hidden>
-          <p class="section-head">Clocks</p>
-          <div class="chess-clocks">
+          <p class="section-head" data-chess="clocks-head">Clocks</p>
+          <div class="chess-clocks" data-chess="clocks">
             <p class="chess-clock" data-chess="clock-w"><small>Bone</small><b data-chess="time-w">10:00</b></p>
             <p class="chess-clock" data-chess="clock-b"><small>Charcoal</small><b data-chess="time-b">10:00</b></p>
           </div>
           <p class="chess-first" data-chess="first" hidden></p>
+          <div class="chess-coach" data-chess="coach" hidden>
+            <p class="slab" data-chess="coach-line" role="status">Your coach watches every move you make.</p>
+            <button type="button" data-chess-action="hint" data-chess="hint">Hint</button>
+          </div>
           <p class="section-head">Taken</p>
           <p class="chess-taken"><small>Bone took</small><span data-chess="taken-w">nothing yet</span></p>
           <p class="chess-taken"><small>Charcoal took</small><span data-chess="taken-b">nothing yet</span></p>
@@ -2309,9 +2320,12 @@
             <button type="button" class="chess-resume" data-chess-action="resume" data-chess="resume" hidden>Play on from here</button>
           </div>
           <div class="actions" data-chess="controls">
-            <button type="button" data-chess-action="undo" data-chess="undo" title="Take back your last move, and the answer to it">Undo</button>
+            <button type="button" data-chess-action="again" data-chess="again" hidden>Play again</button>
+            <button type="button" data-chess-action="undo" data-chess="undo" title="Take back your last move, and the answer to it: free for 5 seconds after your move, then 8 rating points">Undo</button>
             <button type="button" data-chess-action="pause" data-chess="pause">Pause</button>
-            <button type="button" data-chess-action="ask-resign">Resign</button>
+            <button type="button" data-chess-action="ask-resign" data-chess="ask-resign">Resign</button>
+            <button type="button" data-chess-action="close" data-chess="result-close" hidden>Walk the board</button>
+            <button type="button" data-action="leave" data-chess="leave" hidden>Back to ₿IFRÖST</button>
           </div>
           <div class="chess-confirm" data-chess="confirm" hidden>
             <p class="chess-status">Resign this game? It counts as a loss.</p>
@@ -2331,19 +2345,15 @@
             <button type="button" data-chess-action="control" data-chess-control="bullet" aria-pressed="false">Bullet<small>2 min + 1 s</small></button>
             <button type="button" data-chess-action="control" data-chess-control="blitz" aria-pressed="true">Blitz<small>5 min + 3 s</small></button>
             <button type="button" data-chess-action="control" data-chess-control="rapid" aria-pressed="false">Rapid<small>10 min</small></button>
+            <button type="button" data-chess-action="control" data-chess-control="untimed" aria-pressed="false">Untimed<small>no clock</small></button>
+            <button type="button" data-chess-action="control" data-chess-control="coached" aria-pressed="false">Coached<small>untimed, with hints</small></button>
           </div>
         </div>
         <div class="chess-card-actions" data-chess="card-actions"></div>
       </dialog>
-      <section class="race-results" id="chess-results" hidden aria-label="Game over">
-        <h2><span data-sign data-chess="result-title">Checkmate</span></h2>
-        <p class="help" data-chess="result-line"></p>
-        <div class="actions">
-          <button type="button" data-chess-action="again">Play again</button>
-          <button type="button" data-chess-action="undo" data-chess="result-undo" hidden>Take back</button>
-          <button type="button" data-chess-action="close" data-chess="result-close">Walk the board</button>
-          <button type="button" data-action="leave">Back to ₿IFRÖST</button>
-        </div>
+      <section class="chess-over" id="chess-results" hidden role="status" aria-label="Game over">
+        <h2 class="chess-over-title"><span data-sign data-chess="result-title">Checkmate</span></h2>
+        <p class="chess-over-line"><span data-chess="result-line"></span></p>
       </section>
       <section class="race-results game-intro" data-intro="chess" hidden aria-label="Welcome to Ooga's Gambit">
         <p class="game-intro-kicker">Caveman chess</p>
@@ -2352,13 +2362,13 @@
           <path fill="#d8c7a2" d="M3 0h3v1H3zM2 1h5v2H2zM3 3h3v3H3zM2 6h5v1H2zM1 7h7v2H1z" />
           <path fill="#5e4a3a" d="M4 1h1v1H4zM3 4h1v1H3zM2 8h5v1H2z" />
         </svg>
-        <p class="game-intro-goal">Walk the board, give the orders, mate the CPU, or take on the regulars.</p>
+        <p class="game-intro-goal">Play the club's regulars or the CPU in the Gambit Pit, or take a seat at a practice table.</p>
         <ul class="game-rules">
-          <li><b>Pick a station</b><small>Choose a side in the panel to play the CPU on the big board.</small></li>
-          <li><b>Practice tables</b><small>Sit down to call a regular over or wait for a challenger. Two playing? Play the winner.</small></li>
-          <li><b>Give an order</b><small data-coarse="Tap one of your pieces, then a glowing square.">Click one of your pieces, then a glowing square. Or Space where your Ooga faces.</small></li>
-          <li><b>Chess clocks</b><small>Ten minutes each on the big board. At a table, Bullet, Blitz or Rapid, running only while both sit.</small></li>
-          <li><b>Challengers’ Hall</b><small>Finish a game to put your character’s Elo on the practice hall wall.</small></li>
+          <li><b>Gambit Pit</b><small>Step onto the Bone or Charcoal stand to choose your opponent. For a CPU game, pick your side in the panel.</small></li>
+          <li><b>Practice tables</b><small>Walk up and select a table to play a waiting regular. Two already playing? Watch, play the winner, or butt in.</small></li>
+          <li><b>Make a move</b><small data-coarse="Tap a piece, then a marked square. To drag a piece, press and hold it first.">Click a piece, then a marked square, or drag it. You can also press Space to select the square your Ooga faces.</small></li>
+          <li><b>Chess clocks</b><small>Choose Bullet (2+1), Blitz (5+3), Rapid (10+0), Untimed, or Coached: untimed, with hints and a word on each of your moves, and never rated.</small></li>
+          <li><b>Leaders</b><small>Finish a game to put your character’s Elo on the practice hall wall.</small></li>
           <li><b>Come back to it</b><small>Get up from a table, or leave, and your game waits for you.</small></li>
         </ul>
         <button type="button" class="game-intro-go" data-action="intro-go">Enter Ooga's Gambit</button>

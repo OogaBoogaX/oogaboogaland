@@ -432,7 +432,8 @@
       const outer = S.createNode({ visible: false });
       const f = { type, side, kind: "", root: outer, body: null, parts: null, agent: null, man: null, radius: RADIUS[type], height: HEIGHT[type],
         x: 0, z: 0, y: 0, heading: 0, yaw: 0, sit: 1, rest: side === "w" ? Math.PI : 0, square: -1, shown: false, seed: figures.length * 1.37,
-        mode: IDLE, sx: 0, sz: 0, ex: 0, ez: 0, bx: 0, bz: 0, bk: 0.5, t: 0, dur: 1, hop: 0, air: -1, speed: 0, phase: 0, act: 0, actT: 0, targetHeight: 0, stagger: 0, bumpTime: 0, drop: 0, beatAt: 6 + (figures.length * 2.3) % 9 };
+        mode: IDLE, sx: 0, sz: 0, ex: 0, ez: 0, bx: 0, bz: 0, bk: 0.5, t: 0, dur: 1, hop: 0, air: -1, speed: 0, phase: 0, act: 0, actT: 0, targetHeight: 0, stagger: 0, bumpTime: 0, drop: 0, beatAt: 6 + (figures.length * 2.3) % 9,
+        stroll: false, sy: 0, ey: 0 };
       const scale = SIZE[type];
       if (type === PAWN || type === KNIGHT) {
         const kind = type === PAWN ? "monkey" : "jaguar", rig = beast(kind, side), inner = S.createNode({ rotation: { x: 0, y: -Math.PI / 2, z: 0 }, scale: { x: scale, y: scale, z: scale } }), parts = {};
@@ -501,6 +502,7 @@
     const place = (f, square) => {
       if (held === f) held = null;
       f.drop = f.bumpTime = 0;
+      f.rest = f.side === "w" ? Math.PI : 0; f.stroll = false;
       CM.squareCenter(square, centre);
       f.x = centre.x; f.z = centre.z; f.heading = f.yaw = f.rest; f.sit = 1; f.mode = IDLE; f.speed = 0; f.hop = 0; f.air = -1; f.act = 0; f.stagger = 0;
       if (f.body && f.kind !== "agent") f.body.position.y = f.kind === "man" ? f.hipY : 0;
@@ -554,6 +556,10 @@
       let ex = centre.x, ez = centre.z;
       const dx = ex - f.x, dz = ez - f.z, d = Math.hypot(dx, dz) || 1;
       if (stop) { stop = Math.min(d, stop); ex -= dx / d * stop; ez -= dz / d * stop; }
+      return walkToPoint(f, ex, ez, leap, skip);
+    };
+    const walkToPoint = (f, ex, ez, leap, skip) => {
+      const dx = ex - f.x, dz = ez - f.z;
       // A figure carried there by hand walks on from where it was let go.
       if (held === f) { held = null; f.drop = HOLD_UP; }
       f.sx = f.x; f.sz = f.z; f.ex = ex; f.ez = ez; f.hop = 0; f.bx = f.bz = 0; f.bk = 0.5;
@@ -573,6 +579,20 @@
       f.heading = Math.atan2(dx, dz);
       f.t = 0; f.dur = clamp(0.9 + Math.hypot(ex - f.x, ez - f.z) * 0.18 + (f.hop ? 0.4 : 0), 1.5, 2.9); f.mode = WALK;
       return f.dur;
+    };
+    // Off the board and back (the main board's celebration): figure `f` walks to (x, z), whose floor is `y`, rising or
+    // falling to it evenly along the way and leaping any figure in its path, and there faces `rest` (null, its own
+    // side's way). It stands there until it is walked again or the figures are set up afresh.
+    const stroll = (f, x, z, y, rest = null) => {
+      if (count || !f.shown || held === f) return 0;
+      const dur = walkToPoint(f, x, z, true, null);
+      f.stroll = true; f.sy = f.y; f.ey = y;
+      f.rest = rest === null ? (f.side === "w" ? Math.PI : 0) : rest;
+      return dur;
+    };
+    const kingOf = side => {
+      for (const f of figures) if (f.type === KING && f.side === side && f.shown) return f;
+      return null;
     };
     const begin = () => {
       const s = slots[head], f = figures[s.mover];
@@ -856,10 +876,10 @@
             if (Math.floor(f.phase * n) !== before) say("step", f);
           }
           f.x = x; f.z = z;
-          f.y = groundAt(x, z) + (f.air >= 0 ? smooth(Math.min(1, u / 0.24, (1 - u) / 0.24)) * f.hop : 0);
-          if (u >= 1) { f.mode = IDLE; f.speed = 0; if (!overhead) f.heading = f.rest; f.y = groundAt(x, z); f.hop = 0; f.air = -1; }
+          f.y = (f.stroll ? f.sy + (f.ey - f.sy) * k : groundAt(x, z)) + (f.air >= 0 ? smooth(Math.min(1, u / 0.24, (1 - u) / 0.24)) * f.hop : 0);
+          if (u >= 1) { f.mode = IDLE; f.speed = 0; if (!overhead || f.stroll) f.heading = f.rest; f.y = f.stroll ? f.ey : groundAt(x, z); f.hop = 0; f.air = -1; }
         } else {
-          f.y = held === f ? heldFloor + HOLD_UP : groundAt(f.x, f.z);
+          f.y = held === f ? heldFloor + HOLD_UP : f.stroll ? f.ey : groundAt(f.x, f.z);
           if (f.mode === ACT && (f.actT += dt) >= f.act) { f.mode = IDLE; f.act = 0; }
         }
         if (f.drop > 0) { f.drop = Math.max(0, f.drop - dt * HOLD_UP / HOLD_EASE); f.y += f.drop; }
@@ -997,7 +1017,7 @@
       S.removeChild(root, group);
       figures.length = 0;
     };
-    return { setup, enqueue, update, pieceAt, blockAt, provoke, busy, lift, hold, carry, lower,
+    return { setup, enqueue, update, pieceAt, blockAt, provoke, busy, lift, hold, carry, lower, stroll, kingOf, walking: f => f.mode === WALK,
       get holding() { return !!held; }, get heldPiece() { return held; }, liveGeometry, stats, dispose, figures, QUEUE };
   };
 

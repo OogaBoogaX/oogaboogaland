@@ -43216,7 +43216,7 @@ const chessKeep = { name: "chess kept", why: "rule: a game left unfinished comes
   const after = await b.evaluate(`({ playing: !!BL.scenes.chess.debug.chess.game, kept: !!window.__ooga.scene && !!BL.scenes.chess.debug.chess })`);
   record("chess kept: an unfinished game returns move for move with its clocks as left, and a resigned one does not", back.moves === before.moves && back.d4 === 1 && Math.abs(back.w - (before.w - (back.turn === "w" && back.moves >= 2 ? back.spent : 0))) < 1 && Math.abs(back.b - (before.b - (back.turn === "b" && back.moves >= 2 ? back.spent : 0))) < 1 && !after.playing, JSON.stringify({ before, back, after }));
 } };
-const chessPracticeUndo = { name: "chess practice undo", why: "rule: only the seated board moves, and a takeback removes the discarded increment and rating", run: async b => {
+const chessPracticeUndo = { name: "chess practice undo", why: "rule: only the seated board moves, and a takeback removes the discarded increment and rating, free for 5 s after the move and 8 rating points later", run: async b => {
   const square = await b.evaluate(`(() => {
     const d = BL.scenes.chess.debug, C = d.chess, me = d.crew.player;
     const i = C.club.tables.find(t => C.club.waitingAt(t.index)).index, spot = {};
@@ -43238,9 +43238,12 @@ const chessPracticeUndo = { name: "chess practice undo", why: "rule: only the se
     C.action("resign"); const rated = rating();
     C.action("undo"); const reset = rating() === before && clock() === start;
     C.practice(i, at("e2")); C.practice(i, at("e4")); C.action("resign");
-    return { isolated, reset, once: rated !== before && rating() === rated, increment: moved - start };
+    const once = rated !== before && rating() === rated;
+    window.__ooga.advance(6, 1 / 60); C.action("undo");
+    const late = Number(rating()) === (before === null ? 1200 : Number(before)) - 8;
+    return { isolated, reset, once, late, increment: moved - start };
   })()`);
-  record("chess practice: a pit click cannot order a table move, and replaying a result earns exactly one increment and one rating change", r.isolated && r.reset && r.once && r.increment === 3000, JSON.stringify(r));
+  record("chess practice: a pit click cannot order a table move, replaying a result earns exactly one increment and one rating change, and a takeback is free only within its grace", r.isolated && r.reset && r.once && r.late && r.increment === 3000, JSON.stringify(r));
 } };
 scene("chess", { query: "chessseed=7&character=portlandhodl", steps: [chessPlay, chessKeep, chessPracticeUndo, trip("chess")] });
 scene("chess", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("chess", { card: '[data-intro="chess"]', required: ["#joy-move", "#joy-look", '[data-chess-action="start"]', "#leave-hud"] })] });

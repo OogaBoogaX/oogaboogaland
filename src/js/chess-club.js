@@ -41,7 +41,10 @@
   const CONTROLS = Object.freeze([
     Object.freeze({ id: "bullet", name: "Bullet 2+1", limit: 120000, inc: 1000 }),
     Object.freeze({ id: "blitz", name: "Blitz 5+3", limit: 300000, inc: 3000 }),
-    Object.freeze({ id: "rapid", name: "Rapid 10+0", limit: 600000, inc: 0 })]);
+    Object.freeze({ id: "rapid", name: "Rapid 10+0", limit: 600000, inc: 0 }),
+    // No clocks at all; coached adds a hint on request and a word on every move the visitor makes, and is never rated.
+    Object.freeze({ id: "untimed", name: "Untimed", untimed: true }),
+    Object.freeze({ id: "coached", name: "Untimed, coached", untimed: true, coach: true })]);
   const HOUSE = CONTROLS[1];
   const LINES = {
     hello: ["Fancy a game?", "Sit down, I'll go easy.", "Pick a side!", "Care for a game?"],
@@ -301,7 +304,7 @@
   const SAY = 2.6, TALK = 3, BUBBLES = 2, HELLO_R = 3.2, HELLO_EVERY = 40, SEARCH_MS = 2, MAX_PLIES = 200, REMATCH = 14;
   // The visitor's waits: a challenger sent after CHALLENGE (to CHALLENGE + CHALLENGE_MORE) s, a call tried again every
   // RETRY s while nobody is free, a regular's wait for the visitor RESERVE s, and a way to a table given up after TRIES.
-  const CHALLENGE = 20, CHALLENGE_MORE = 20, RETRY = 5, RESERVE = 75, TRIES = 6;
+  const CHALLENGE = 20, CHALLENGE_MORE = 20, RETRY = 5, RESERVE = 75, TRIES = 6, HOST_EVERY = 1;
   const TAU = Math.PI * 2, turnTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
   // A seated regular's tells, as the Ember Den's players have theirs (poker-tells.js): a cheer at a win and a slump at a
   // loss, and while it waits on the other side's move, now and then a drum of the fingers or a glance aside, every
@@ -361,6 +364,8 @@
       S.addChild(root, model.root);
       return {
         id, display, pace, rating, depth, slack, index, traits, root: model.root, parts: p, baseY: model.root.position.y, armRZ: p.armR.rotation.z, armLZ: p.armL.rotation.z,
+        // Its arm's measures, for the crew's arm solver (`crew.reachArm`), which the main board's celebration poses it by.
+        elbow: model.elbow, armScale: model.armScale,
         rand: Mth.mulberry32(Mth.fnv1a(id) ^ index), x: 0, z: 0, yaw: 0, want: 0, bodyRadius: 0.4,
         state: "idle", clock: 0, phase: 0, route: new Float32Array(WAYPOINTS * 2), n: 0, i: 0, tx: 0, tz: 0, pending: false, stuck: 0,
         gait: 0, gaitPhase: 0, gaitMix: 0, closeSide: 0, closeBack: false,
@@ -440,6 +445,35 @@
       return null;
     };
     const busy = t => !!t.game || t.visitor;
+    // A regular always waits for a game at one of the two tables by the entrance, the first a visitor comes to (the
+    // host): while neither has one sat or on its way, the free regular nearest one is sent (`keepHost`, every HOST_EVERY
+    // s), and a host waiting alone there neither gives up nor is taken for a game by another regular.
+    const ENTRANCE = tables.map(t => t.index >= 0 && G.TABLES[t.index].z > 20);
+    let hosts = 0, hostT = 0;
+    const hosting = m => {
+      if (!m.seat || !ENTRANCE[m.seat.table] || m.duty || m.callTo) return false;
+      const t = tables[m.seat.table];
+      return !t.visitor && !t.game && (m.state === "wait" || m.state === "walk" || m.state === "slide" && m.slide.next === "sit");
+    };
+    const keepHost = () => {
+      hosts = 0;
+      for (const m of members) if (hosting(m)) hosts++;
+      if (hosts) return;
+      let best = null, seat = null, bestD = Infinity;
+      for (const t of tables) {
+        if (!ENTRANCE[t.index] || busy(t) || t.over > 0 || t.sat[0] || t.sat[1]) continue;
+        for (const m of members) {
+          if (m.duty || m.callTo || m === pitPlayer || m.seat || !(m.state === "walk" || m.state === "idle" || m.state === "watch")) continue;
+          const d = (m.x - t.seats[0].x) ** 2 + (m.z - t.seats[0].z) ** 2;
+          if (d < bestD) { bestD = d; best = m; seat = t.seats[Math.floor(m.rand() * 2)]; }
+        }
+      }
+      if (!best) return;
+      letGo(best);
+      best.seat = seat; tables[seat.table].sat[seat.k] = best; best.plan = "play"; best.wander = 0; best.stuck = 0;
+      send(best, seat.ax, seat.az);
+      hosts = 1;
+    };
     // Where to watch from: a free spot at a game under way, now and then the pit from a rail.
     const watchSpot = m => {
       const pick = Math.floor(m.rand() * tables.length);
@@ -458,7 +492,7 @@
       for (const t of tables) if (t.visitor && t.pending === "wait" && !t.sat[1 - t.vk]) { m.duty = true; m.tries = 0; return t.seats[1 - t.vk]; }
       let waiting = 0, join = null;
       for (const t of tables) {
-        if (busy(t) || t.over > 0) continue;
+        if (busy(t) || t.over > 0 || ENTRANCE[t.index] && hosts <= 1) continue;
         const a = t.sat[0], b = t.sat[1];
         if (a && !b && a.state === "wait" || b && !a && b.state === "wait") { waiting++; if (!join || m.rand() < 0.5) join = t; }
       }
@@ -742,6 +776,7 @@
         if (t.rematch > 0 && (t.rematch -= dt) <= 0 && !t.visitor) for (const m of t.sat) if (m && m.state === "versus") { m.plan = "wander"; m.wander = 40 + 80 * m.rand(); standUp(m); }
       }
       search();
+      if ((hostT -= dt) <= 0) { hostT = HOST_EVERY; keepHost(); }
       const v = visitor();
       for (let k = 0; k < members.length; k++) {
         const m = members[k];
@@ -759,7 +794,7 @@
           seatedPose(m, dt);
           if (v && m.hello <= 0 && (v.x - m.x) ** 2 + (v.z - m.z) ** 2 < HELLO_R * HELLO_R) { m.hello = HELLO_EVERY; speak(m, "hello"); }
           // Nobody came: it gets up and wanders a little before trying again.
-          if ((m.clock -= dt) <= 0 && !tables[m.seat.table].visitor) { m.plan = "wander"; m.wander = 15 + 25 * m.rand(); standUp(m); }
+          if ((m.clock -= dt) <= 0 && !tables[m.seat.table].visitor && !(hosts <= 1 && hosting(m))) { m.plan = "wander"; m.wander = 15 + 25 * m.rand(); standUp(m); }
         } else seatedPose(m, dt);
       }
     };
@@ -917,6 +952,19 @@
       if (t.rematch <= 0) t.rematch = 1 + rand() * 2;
       gallery.paint(i, null);
     };
+    // The visitor wants someone else at table i: the regular waiting there, or sitting on after its game with them,
+    // gets up and wanders off.
+    const dismiss = i => {
+      const t = tables[i];
+      t.rematch = 0;
+      for (const m of t.sat) {
+        if (!m || !(m.state === "wait" || m.state === "versus")) continue;
+        if (m.duty || m.callTo) abandon(m);
+        m.duty = false; m.callTo = null; m.plan = "wander"; m.wander = 40 + 80 * m.rand(); m.tell = "";
+        speak(m, "tired");
+        if (m.state === "wait" || m.state === "versus") standUp(m);
+      }
+    };
     const waitingAt = i => { for (const m of tables[i].sat) if (m && m.state === "wait") return m; return null; };
     const playersAt = i => { const t = tables[i]; return t.game ? t.sat : null; };
     const opponentAt = i => { for (const m of tables[i].sat) if (m && m.state === "versus") return m; return null; };
@@ -941,6 +989,8 @@
       const m = members.find(r => r.id === hold.bot);
       if (m) { members.splice(members.indexOf(m), 1); members.push(m); members.forEach((r, i) => { r.index = i; }); }
     }
+    // The first waiter sits by the entrance (`keepHost`), at a table the visitor's held game does not hold.
+    { const e = order.findIndex((i, k) => k >= o && ENTRANCE[i]); if (e >= 0) { const x = order[o + 4]; order[o + 4] = order[e]; order[e] = x; } }
     for (let g = 0; g < 2; g++) { const t = tables[order[o++]]; sitAt(members[first + 2 * g], t.seats[0]); sitAt(members[first + 2 * g + 1], t.seats[1]); begin(t); }
     for (let w = first + 4; w < first + 6; w++) sitAt(members[w], tables[order[o++]].seats[Math.floor(rand() * 2)]);
     for (let k = first + 6; k < members.length; k++) {
@@ -955,7 +1005,7 @@
     };
     const stats = () => ({ regulars: members.length, games: tables.reduce((n, t) => n + (t.game ? 1 : 0), 0), started: games, moves,
       waiting: members.filter((m) => m.state === "wait").length, walking: members.filter((m) => m.state === "walk").length });
-    return { update, freeRegular, pitAvailable, occupyPit, clearPit, claim, buttIn, vacate, call, challenge, pick, challengeBot, mayChallenge, statusOf, invite, mayInvite, queue, pendingAt, finished, release, waitingAt, playersAt, opponentAt, byId: id => members.find((m) => m.id === id) || null,
+    return { update, freeRegular, pitAvailable, occupyPit, clearPit, claim, buttIn, vacate, call, challenge, pick, challengeBot, mayChallenge, statusOf, invite, mayInvite, queue, pendingAt, finished, release, dismiss, waitingAt, playersAt, opponentAt, byId: id => members.find((m) => m.id === id) || null,
       thinkTime: (bot, ply, left, inc) => thinkTime(bot.pace, ply, bot.rand, left, inc), queued: i => tables[i].queued, members, tables, stats, dispose };
   };
 

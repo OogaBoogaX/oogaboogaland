@@ -42,9 +42,20 @@
   // Against a regular of the club (`play.bot`) the search runs at once and its move waits out the regular's own think
   // (`cpuThink`), the clock running all the while; against the house CPU it waits CPU_DELAY first.
   let play = null, cpu = null, cpuChoice = null, cpuWait = 0, cpuThink = 0, gameTime = 0, selected = -1, shownResult = null;
+  // In check, reaching for a piece that cannot help the king pulses the king's square red (`kingAlarm` s left of it).
+  const ALARM_TIME = 1.2;
+  let kingAlarm = 0, kingAlarmAt = -1;
+  // The coach of a coached game: a search of the position on the visitor's turn (`coach`, for the game and move count
+  // in `coachGame` and `coachAt`), its window wide enough (COACH_SLACK) to score every sensible move exactly. Its best is
+  // the hint (`hintFrom`, `hintTo`, whose landing pulses while that piece is picked up) and it grades the move made there.
+  const COACH_DEPTH = 3, COACH_SLACK = 400, COACH_HELLO = "Your coach grades each move you make. Stuck? Ask for a hint.";
+  let coach = null, coachGame = null, coachAt = -1, coachLine = COACH_HELLO, coachGrade = "", hintFrom = -1, hintTo = -1;
   // The legal moves' lists, made the first time a piece is picked up or a move written down (the rules arrive with
   // the deferred bundle).
   let moveList = null, noteList = null;
+  // A takeback is free for UNDO_GRACE s after the visitor's own move (`play.grace`, counted down while the game is not
+  // paused), so a piece let go on the wrong square costs nothing; any other costs the visitor UNDO_COST rating points.
+  const UNDO_GRACE = 5, UNDO_COST = 8;
   const legal = new Uint8Array(64), targets = [], NO_ACTORS = [], NO_NOTES = [];
   const torchOrder = new Int8Array(32), torchDist = new Float32Array(32);
   const ahead = { x: 0, z: 0 }, local = { x: 0, z: 0 }, self = { x: 0, z: 0, radius: 0.45 }, bodies = [], spot = { x: 0, z: 0 };
@@ -83,9 +94,14 @@
   // `scale` times that), a drag up or down tilting it between OVER_PITCH's angles as the pit's Board view tilts. Another view (the
   // Overview) lets go of the camera (`on` false) with the Ooga still in its chair.
   let tableCam = null;
+  const tiltAt = { x: 0, z: 0 };
   // The Board button, which seated at a table reads as the view it switches to (`boardLabel` the words it shows).
   let boardButton = null, boardLabel = "Board";
   const SEAT_BACK = 0.95, SEAT_UP = 0.55, SEAT_LOOK = [0.75, 0.55], SEAT_TURN = 0.004, OVER_PITCH = [0.5, 1.5], OVER_SCALE = [0.6, 1.6];
+  // The Board view tilts only for a drag that starts on open ground, its press at least TILT_CLEAR squares from every
+  // piece on the table (`tiltOpen`, set at each press), so reaching for a piece never swings the board instead.
+  const TILT_CLEAR = 0.75;
+  let tiltOpen = true;
   // A table game starts in the Board view tilted this far (radians up from level), the far side of the board in view.
   const OVER_TILT = 1.1;
   const TABLE_REACH = 1.12, CAM_EASE = 10;
@@ -95,7 +111,7 @@
   let control = "blitz";
   const controlOf = id => BL.chessClub.CONTROLS.find(c => c.id === id) || BL.chessClub.HOUSE;
   const readControl = () => { try { const v = localStorage.getItem(CONTROL_KEY); if (v && BL.chessClub.CONTROLS.some(c => c.id === v)) control = v; } catch { /* storage unavailable */ } };
-  const keepControl = () => { try { localStorage.setItem(CONTROL_KEY, control); } catch { /* the choice lasts the visit */ } };
+  const keepControl = () => { if (panel) panel.control(control); try { localStorage.setItem(CONTROL_KEY, control); } catch { /* the choice lasts the visit */ } };
   const mayPossess = cave => BL.net.mayDrive(cave.traits.name, BL.contributors.stateFor(cave.contributor) === "working");
   const mayPick = c => !BL.net.mayDrive(c.name, BL.contributors.stateFor(c) === "working");
   const accountChanged = () => {
@@ -152,6 +168,59 @@
   };
   const freshCaptured = () => ({ w: [0, 0, 0, 0, 0, 0, 0], b: [0, 0, 0, 0, 0, 0, 0] });
   const dropCpu = () => { if (cpu) cpu.cancel(); cpu = null; cpuChoice = null; cpuWait = 0; };
+  const dropCoach = (line = COACH_HELLO) => {
+    if (coach) coach.cancel();
+    coach = coachGame = null; coachAt = -1; hintFrom = hintTo = -1; coachLine = line; coachGrade = "";
+  };
+  // A few ms of the coach's search a frame on the visitor's turn; `settleCoach` finishes it at once (a hint asked for, a
+  // move made before it was done) and returns it, or null where there is no coaching to be had.
+  const stepCoach = budget => {
+    if (!play || !play.coach || !running() || !myTurn() || play.view >= 0) return null;
+    const moveCount = game.state().moveCount;
+    if (!coach || coachGame !== game || coachAt !== moveCount) {
+      if (coach) coach.cancel();
+      coach = BL.chessCpu.create({ game, seed: 1, maxDepth: COACH_DEPTH, slack: COACH_SLACK });
+      coachGame = game; coachAt = moveCount; hintFrom = hintTo = -1;
+    }
+    if (!coach.done) coach.step(budget);
+    return coach;
+  };
+  const settleCoach = () => {
+    const c = stepCoach(0);
+    for (let n = 0; c && !c.done && n < 400; n++) c.step(25);
+    return c && c.done ? c : null;
+  };
+  // The coach's word on the visitor's move from `from` to `to`, worked out before it is played.
+  const gradeMove = (from, to, promo) => {
+    const c = settleCoach(), r = c && c.rate(from, to, promo), best = c && c.best;
+    if (!r || !best) return;
+    const M = BL.chessCpu.MATE_BOUND, cap = v => v >= M ? 5000 : v <= -M ? -5000 : Math.max(-3000, Math.min(3000, v));
+    const loss = cap(r.top) - cap(r.score), top = best.from === from && best.to === to;
+    const better = top ? "" : noteFor(game, best.from, best.to, best.promo || "q");
+    const say = (line, grade) => { coachLine = line; coachGrade = grade; };
+    if (top) say(r.top >= M ? "Best move: it leads to mate." : "Best move.", "good");
+    else if (loss <= 20) say("Excellent move.", "good");
+    else if (loss <= 60) say(`Good move. ${better} was a touch better.`, "good");
+    else if (r.score <= -M && r.top > -M) say(`Blunder: that lets ${opponent()} mate. ${better} was better.`, "bad");
+    else if (r.top >= M && r.score < M) say(`Missed a mate: ${better} wins by force.`, "bad");
+    else if (loss <= 150) say(`Inaccuracy. ${better} was better.`, "slip");
+    else if (loss <= 300) say(`Mistake. ${better} was better.`, "bad");
+    else say(`Blunder. ${better} was much better.`, "bad");
+    if (coachGrade === "bad") hud.toast(`Coach: ${coachLine}`);
+  };
+  const hint = () => {
+    if (!play || !play.coach || !mayMove()) return;
+    const c = settleCoach(), best = c && c.best;
+    if (!best) return;
+    hintFrom = best.from; hintTo = best.to;
+    coachLine = `Hint: try ${noteFor(game, best.from, best.to, best.promo || "q")}.`; coachGrade = "";
+    if (selected !== best.from) actAt(best.from);
+  };
+  const showCoach = () => panel.coach(play && play.coach ? { text: coachLine, grade: coachGrade, hint: mayMove() } : null);
+  const alarmKing = () => {
+    const k = play.side === "w" ? BL.chessSim.KING : -BL.chessSim.KING;
+    kingAlarmAt = game.state().board.indexOf(k); kingAlarm = ALARM_TIME;
+  };
   const opponent = () => play && play.bot ? play.bot.display : "The CPU";
   // A regular named with its rating, wherever the visitor chooses whom to play; the pit's CPU plays at CPU_RATING.
   const rated = m => `${m.display} (${m.rating})`;
@@ -241,6 +310,7 @@
   };
   const live = () => {
     if (!play || play.view < 0) return;
+    clearCheer();
     play.view = -1;
     pieces.setup(game.state());
     showGame();
@@ -253,7 +323,7 @@
   const pitView = () => {
     boardView = true; pilot.goPreset("board"); hud.setDetachedView("board", true); pilot.freeCursor();
   };
-  let pitVisitor = null, housePlayer = null;
+  let pitVisitor = null, housePlayer = null, wasInPit = false;
   const pitJoints = ["head", "armR", "armL", "forearmR", "forearmL"];
   const pitGestures = Array.from({ length: 2 }, () => ({
     time: -1, loss: false, from: { x: 0, z: 0 }, to: { x: 0, z: 0 }, posed: null, pose: new Float64Array(pitJoints.length * 3)
@@ -267,7 +337,154 @@
     g.posed = null;
   };
   const clearPitGestures = () => {
+    clearCheer();
     for (const g of pitGestures) { restorePitPose(g); g.time = -1; }
+  };
+  // The main board's celebration (`cheer`): a game there won, the winning side's king walks off the board up onto its
+  // player's stand, to their right, takes their right hand in his left and lifts it high (his club kept down) while they
+  // raise their other arm, and both look about, nodding, for CHEER.hold s; then the arms come down and the king walks
+  // back to his square. The visitor's own Ooga, in the pit and not on its stand, walks there first; any move of theirs
+  // lets it go (`out`), and the king lifts his hand beside where it would have stood all the same. The view looks at the
+  // stand from over the board until they move. Posed over the crew's and the pieces' own poses each frame, and put back
+  // at the top of the next (`restoreCheer`), as the pit's gestures are.
+  // Nothing starts until the winning move has been acted out on the board and CHEER.beat more has passed, so it is seen.
+  const CHEER = { gap: 1.05, rate: 5, hold: 5.5, walk: 6, arrive: 0.3, reach: 0.9, beat: 1 };
+  let cheer = null;
+  const cheerView = { yaw: 0, pitch: 0.3, dist: 7.5, target: { x: 0, y: 0, z: 0 } };
+  const cheerSlots = Array.from({ length: 2 }, () => ({ parts: null, hx: 0, hy: 0, fl: 0, fr: 0, ql: new Float32Array(4), qr: new Float32Array(4) }));
+  const cheerInverse = BL.math.mat4.create(), cheerAt = new Float32Array(3), shoulderP = new Float32Array(3), shoulderK = new Float32Array(3), cheerOut = new Float32Array(3);
+  const restoreCheer = () => {
+    for (const c of cheerSlots) {
+      const p = c.parts;
+      if (!p) continue;
+      p.head.rotation.x = c.hx; p.head.rotation.y = c.hy;
+      if (p.forearmL) p.forearmL.rotation.x = c.fl;
+      if (p.forearmR) p.forearmR.rotation.x = c.fr;
+      if (p.armL.quaternion === c.ql) p.armL.quaternion = null;
+      if (p.armR.quaternion === c.qr) p.armR.quaternion = null;
+      c.parts = null;
+    }
+  };
+  const clearCheer = () => {
+    restoreCheer();
+    if (cheer && cheer.walking && people) people.steer(0, 0, 0, 0, 0);
+    cheer = null;
+  };
+  const startCheer = (side) => {
+    const st = BL.chessModels.STATIONS[side === "w" ? 0 : 1], CM = BL.chessModels, rx = -Math.cos(st.yaw), rz = Math.sin(st.yaw);
+    const mine = side === play.side, me = mine ? people.player : null, p = me && me === pitVisitor ? me.root.position : null;
+    const inPit = !!p && (CM.groundAt(p.x, p.z) < CM.FLOOR + 0.1 || !!CM.standAt(p.x, p.z));
+    cheer = { side, station: st, yaw: st.yaw, px: st.x, pz: st.z, kx: st.x + rx * CHEER.gap, kz: st.z + rz * CHEER.gap, rx, rz,
+      partner: mine ? (inPit ? me : null) : play.bot || housePlayer, mine, walking: inPit, out: mine && !inPit, walkT: 0,
+      phase: "wait", t: 0, pw: 0, kw: 0, king: null };
+  };
+  // The view looks at the stand from over the board, the stand's own way round.
+  const lookAtCheer = () => {
+    const c = cheer, v = cheerView, CM = BL.chessModels;
+    v.yaw = c.yaw; v.target.x = (c.px + c.kx) / 2; v.target.z = (c.pz + c.kz) / 2; v.target.y = CM.groundAt(c.px, c.pz) + 1.4;
+    if (tableCam && tableCam.on) return;
+    boardView = false;
+    pilot.look(v);
+  };
+  // After the pilot reads the visitor's input: their Ooga walks itself to its stand, unless they move it themselves.
+  const steerCheer = (dt) => {
+    if (!cheer || !cheer.mine || cheer.out) return;
+    if (pilot.controls.moving() || people.player !== cheer.partner) {
+      if (cheer.walking) people.steer(0, 0, 0, 0, 0);
+      cheer.walking = false; cheer.out = true;
+      return;
+    }
+    if (!cheer.walking || cheer.phase === "wait") return;
+    const p = cheer.partner.root.position, dx = cheer.px - p.x, dz = cheer.pz - p.z, d = Math.hypot(dx, dz);
+    cheer.walkT += dt;
+    if (d < CHEER.arrive || cheer.walkT > CHEER.walk) {
+      people.steer(0, 0, 0, 0, 0);
+      cheer.walking = false;
+      if (d >= CHEER.arrive) cheer.out = true;
+      return;
+    }
+    people.steer(dx / d, dz / d, 0, 1, 0, 1);
+  };
+  // A shoulder's place in the world, and how far its hand reaches there.
+  const shoulder = (frame, arm, out) => { BL.math.mat4.transformPoint(out, frame.world, arm.position.x, arm.position.y, arm.position.z); };
+  const reachOf = (rig, frame) => {
+    const e = rig.elbow, w = frame.world;
+    return (Math.hypot(e.y, e.z) + e.length) * rig.armScale * Math.hypot(w[0], w[1], w[2]);
+  };
+  // One arm's hand toward the world point (x, y, z), `w` of the way from hanging at its side, its elbow out to `px`.
+  const raiseArm = (rig, frame, arm, forearm, q, sh, reach, x, y, z, w, px) => {
+    const hx = sh[0], hy = sh[1] - reach * 0.95, hz = sh[2];
+    BL.math.mat4.invert(cheerInverse, frame.world);
+    BL.math.mat4.transformPoint(cheerAt, cheerInverse, hx + (x - hx) * w, hy + (y - hy) * w, hz + (z - hz) * w);
+    BL.crew.reachArm(rig, arm, forearm, q, cheerAt[0], cheerAt[1], cheerAt[2], px, 0, -0.4);
+  };
+  const keepSlot = (slot, parts) => {
+    slot.parts = parts; slot.hx = parts.head.rotation.x; slot.hy = parts.head.rotation.y;
+    slot.fl = parts.forearmL ? parts.forearmL.rotation.x : 0; slot.fr = parts.forearmR ? parts.forearmR.rotation.x : 0;
+  };
+  const nod = (parts, t, w, seed) => {
+    parts.head.rotation.y += w * 0.55 * Math.sin(t * 1.1 + seed);
+    parts.head.rotation.x += w * 0.18 * Math.max(0, Math.sin(t * 6 + seed));
+  };
+  const stepCheer = (dt) => {
+    if (!cheer) return;
+    const c = cheer, CM = BL.chessModels;
+    c.t += dt;
+    if (c.phase === "wait") {
+      // The game's last move acted out first, and a beat to see it.
+      if (pieces.busy()) { c.t = 0; return; }
+      if (c.t < CHEER.beat) return;
+      c.king = pieces.kingOf(c.side);
+      if (!c.king || !pieces.stroll(c.king, c.kx, c.kz, CM.groundAt(c.kx, c.kz), c.yaw)) { cheer = null; return; }
+      c.phase = "walk"; c.t = 0;
+      lookAtCheer();
+    }
+    const k = c.king;
+    if (c.phase === "walk" && !pieces.walking(k)) { c.phase = "raise"; c.t = 0; }
+    else if (c.phase === "raise" && c.t >= CHEER.hold) { c.phase = "lower"; c.t = 0; }
+    else if (c.phase === "lower" && c.kw < 0.02) {
+      CM.squareCenter(k.square, spot);
+      pieces.stroll(k, spot.x, spot.z, CM.FLOOR);
+      c.phase = "back"; c.t = 0;
+    } else if (c.phase === "back" && !pieces.walking(k)) { cheer = null; return; }
+    const partner = c.out ? null : c.partner;
+    // Joined: on the stand and done walking (the visitor's Ooga), or an opponent standing there all along.
+    const joined = !!partner && !c.walking && partner.root.visible;
+    const up = c.phase === "raise", e = Math.min(1, dt * CHEER.rate);
+    c.kw += ((up ? 1 : 0) - c.kw) * e;
+    c.pw += ((up && joined ? 1 : 0) - c.pw) * e;
+    if (c.kw < 0.01 && c.pw < 0.01) return;
+    const K = k.man, KP = K.parts, frameK = K.root;
+    S.updateWorld(k.root);
+    shoulder(frameK, KP.armL, shoulderK);
+    const reachK = reachOf(K, frameK);
+    // Where the joined hands meet: over the middle of the two shoulders, as high as both arms reach.
+    let mx = shoulderK[0] - c.rx * 0.35 * reachK, my = shoulderK[1] + CHEER.reach * reachK, mz = shoulderK[2] - c.rz * 0.35 * reachK;
+    const P = partner && c.pw > 0.01 ? partner.parts : null;
+    let reachP = 0;
+    if (P) {
+      S.updateWorld(partner.root);
+      shoulder(partner.root, P.armR, shoulderP);
+      reachP = reachOf(partner, partner.root);
+      const dh = Math.hypot(shoulderK[0] - shoulderP[0], shoulderK[2] - shoulderP[2]) / 2, top = (s, r) => s + Math.sqrt(Math.max(0, (CHEER.reach * r) ** 2 - dh * dh));
+      mx = (shoulderK[0] + shoulderP[0]) / 2; mz = (shoulderK[2] + shoulderP[2]) / 2;
+      my = Math.min(top(shoulderP[1], reachP), top(shoulderK[1], reachK));
+    }
+    if (c.kw > 0.01 && K.elbow && KP.forearmL) {
+      keepSlot(cheerSlots[0], KP);
+      raiseArm(K, frameK, KP.armL, KP.forearmL, cheerSlots[0].ql, shoulderK, reachK, mx, my, mz, c.kw, 1);
+      nod(KP, c.t, c.kw, 0);
+    }
+    if (P && partner.elbow && P.forearmR && P.forearmL) {
+      const slot = cheerSlots[1];
+      keepSlot(slot, P);
+      partner.root.rotation.y = c.yaw;
+      raiseArm(partner, partner.root, P.armR, P.forearmR, slot.qr, shoulderP, reachP, mx, my, mz, c.pw, -1);
+      // The other arm straight up and a little out, away from the king.
+      shoulder(partner.root, P.armL, cheerOut);
+      raiseArm(partner, partner.root, P.armL, P.forearmL, slot.ql, cheerOut, reachP, cheerOut[0] - c.rx * 0.3 * reachP, cheerOut[1] + CHEER.reach * reachP, cheerOut[2] - c.rz * 0.3 * reachP, c.pw, 1);
+      nod(P, c.t, c.pw, 1.7);
+    }
   };
   const placeOnStand = (cave, station) => {
     const p = cave.root.position;
@@ -360,7 +577,9 @@
     // At a table the visitor plays from the chair they sit in, the board turned so their colour plays from it.
     const chair = table >= 0 && seated && seated.table === table ? seated.k : side === "b" ? 1 : 0;
     if (table >= 0) gallery.orient(table, (side === "b" ? 1 : 0) !== chair);
-    play = { side, chair, table, bot, player: fen ? null : (people.player || avatar).traits.name, seed: seedFrom(), captured: freshCaptured(), start: fen || BL.chessSim.START, moves: [], notes: [], view: -1, paused: false };
+    play = { side, chair, table, bot, player: fen ? null : (people.player || avatar).traits.name, seed: seedFrom(), captured: freshCaptured(), start: fen || BL.chessSim.START, moves: [], notes: [], view: -1, paused: false,
+      control: timing && timing.id || null, coach: !!(timing && timing.coach) };
+    dropCoach(); kingAlarm = 0;
     pieces.setup(game.state());
     faceBoard(side);
     if (table < 0) {
@@ -377,7 +596,9 @@
     game = BL.chessSim.load(saved.snapshot, gameTime * 1000);
     const chair = saved.chair ?? (saved.side === "b" ? 1 : 0);
     if (saved.table >= 0) gallery.orient(saved.table, (saved.side === "b" ? 1 : 0) !== chair);
-    play = { side: saved.side, chair, table: saved.table ?? -1, bot: club.byId(saved.bot), player: saved.player === undefined ? avatar.traits.name : saved.player, seed: saved.seed, captured: saved.captured, start: saved.snapshot.start, moves: [], notes: [], view: -1, paused: !!saved.paused };
+    play = { side: saved.side, chair, table: saved.table ?? -1, bot: club.byId(saved.bot), player: saved.player === undefined ? avatar.traits.name : saved.player, seed: saved.seed, captured: saved.captured, start: saved.snapshot.start, moves: [], notes: [], view: -1, paused: !!saved.paused,
+      control: saved.control || null, coach: !!saved.coach };
+    dropCoach(); kingAlarm = 0;
     if (play.table < 0) placePitPlayers(people.player || avatar, false);
     // The score sheet, written again from the snapshot's moves.
     const SIM = BL.chessSim, g = SIM.create(0, play.start);
@@ -397,6 +618,7 @@
     if (housePlayer) housePlayer.root.visible = false;
     dropCpu(); deselect();
     game = null; play = null; shownResult = null;
+    dropCoach(); kingAlarm = 0;
     pieces.setup(BL.chessSim.create(0).state());
     panel.results(null); panel.first(-1); panel.update({ phase: "idle", side: "w", turn: "w", thinking: false, check: false });
     gallery.match(null);
@@ -428,23 +650,28 @@
     shownResult = r;
     // An aborted game (a first move not made in time) is no game: nobody's rating moves.
     const aborted = r.kind === "abort", mine = aborted && game.state().turn === play.side;
-    if (play.player && !aborted) play.award = gallery.result(play.player, r.winner ? Number(r.winner === play.side) : 0.5, play.bot ? play.bot.rating : BL.chessClub.CPU_RATING);
+    // A coached game is never rated.
+    if (play.player && !aborted && !play.coach) play.award = gallery.result(play.player, r.winner ? Number(r.winner === play.side) : 0.5, play.bot ? play.bot.rating : BL.chessClub.CPU_RATING);
     dropCpu(); deselect();
     const words = RESULT_WORDS[r.kind] || r.kind, won = r.winner === play.side;
     hud.toast(aborted ? `${words} · ${mine ? "you didn't" : `${opponent()} didn't`} make a first move in time` : r.winner ? `${words} · ${won ? "you win" : (play.bot ? play.bot.display : "the CPU") + " wins"}` : `${words} · a draw`);
     // An aborted game is no game to the regular either: nothing said for it (`undefined`), as for neither a win nor a draw.
     if (play.bot && play.table >= 0) club.finished(play.table, aborted ? undefined : r.winner ? !won : null);
     panel.first(-1);
-    panel.results({ kind: r.kind, winner: r.winner, side: play.side, words, opponent: opponent(), mine, table: play.table >= 0 });
+    if (r.winner && play.table < 0 && !play.letGo && play.view < 0) startCheer(r.winner);
+    panel.results({ kind: r.kind, winner: r.winner, side: play.side, words, opponent: opponent(), me: play.player ? BL.characters.displayOf(play.player) : "", mine, table: play.table >= 0 });
     showGame();
   };
   // The one way a move is made: the sim checks it and plays it, then the figures act it out from its record.
   const order = (from, to, promo = "q") => {
+    if (play.coach && game.state().turn === play.side && play.view < 0) gradeMove(from, to, promo);
+    hintFrom = hintTo = -1;
     const note = noteFor(game, from, to, promo);
     const record = game.move(gameTime * 1000, from, to, promo);
     if (!record) throw new Error(`chess: ${BL.chessSim.algebraic(from)}${BL.chessSim.algebraic(to)} refused`);
     if (record.captured) play.captured[record.piece > 0 ? "w" : "b"][Math.abs(record.captured)]++;
     play.moves.push({ from, to, promo }); play.notes.push(note + checkMark(game));
+    if ((record.piece > 0) === (play.side === "w")) play.grace = UNDO_GRACE;
     // Looking back, the figures keep the old position; the move is acted out only on the board as it stands, and at a
     // practice table on the table too, its mover's hand pressing the clock.
     if (play.view < 0) { pieces.enqueue(record); if (play.table >= 0) gallery.move(play.table, record, game.state().board); }
@@ -461,7 +688,12 @@
     if (own && square !== selected) {
       deselect();
       const list = moveList || (moveList = new Int32Array(BL.chessSim.MAX_MOVES)), n = game.movesFrom(square, list);
-      if (!n) { showTable(); hud.hint("That piece has nowhere to go"); return true; }
+      if (!n) {
+        showTable();
+        if (game.inCheck()) { alarmKing(); hud.hint("Your king is in check · that piece can't save it"); }
+        else hud.hint("That piece has nowhere to go");
+        return true;
+      }
       const take = BL.chessSim.FLAG.CAPTURE | BL.chessSim.FLAG.EP;
       for (let i = 0; i < n; i++) legal[BL.chessSim.moveTo(list[i])] = BL.chessSim.moveFlags(list[i]) & take ? 2 : 1;
       selected = square; showTable();
@@ -473,35 +705,47 @@
   // Cutting the game back to its first `ply` moves and playing on from there: Undo cuts back to the visitor's own last
   // turn (their move and the CPU's answer to it, or only their move while the CPU still thinks), and Play on from here
   // to the move being looked back at, whoever moves next. Either works as often as the visitor likes, even after the
-  // game has ended, but for a lost flag: the clocks keep the time already spent. The game is rebuilt from its own
+  // game has ended, but for a lost flag: the clocks keep the time already spent. A takeback within UNDO_GRACE (5 s) of the visitor's own move is free; any later one costs UNDO_COST (8) rating points. The game is rebuilt from its own
   // snapshot cut short, and the figures stand at once where it now stands.
   const turnAt = ply => (ply + (play.start.split(/\s+/)[1] === "b" ? 1 : 0)) % 2 ? "b" : "w";
   const mayCut = () => !!play && !!game && !play.letGo && game.state().result?.kind !== "flag";
   // A finished table game the visitor has left: the table is let go (`showTable` showing none any more releases it to
   // the club), and the game is never cut back, since its regular has gone.
+  // The clocks cut back to `ply` keep the time spent thinking, the increments of the moves taken back given up: false
+  // where that leaves either side no time, so no takeback is offered.
+  const cutClocks = (clocks, inc, ply) => {
+    const removed = play.moves.length - ply, first = turnAt(ply), other = first === "w" ? "b" : "w";
+    clocks[first] -= Math.ceil(removed / 2) * inc;
+    clocks[other] -= Math.floor(removed / 2) * inc;
+    return clocks.w > 0 && clocks.b > 0;
+  };
+  const left = { w: 0, b: 0 };
   const undoTo = () => {
     if (!mayCut()) return -1;
     let ply = play.moves.length - 1;
     if (ply >= 0 && turnAt(ply) !== play.side) ply--;
-    return ply;
+    if (ply < 0) return ply;
+    const s = game.state();
+    left.w = s.clocks.w; left.b = s.clocks.b;
+    return cutClocks(left, s.inc, ply) ? ply : -1;
   };
   const cutTo = (ply, words) => {
     if (!mayCut() || ply < 0 || ply >= play.moves.length) return;
     const snap = game.save();
-    // Keep the time spent thinking, including time spent after a discarded increment.
-    const removed = snap.moves.length - ply, first = turnAt(ply);
-    snap.clocks[first] -= Math.ceil(removed / 2) * snap.inc;
-    snap.clocks[first === "w" ? "b" : "w"] -= Math.floor(removed / 2) * snap.inc;
-    if (snap.clocks.w <= 0 || snap.clocks.b <= 0) {
+    if (!cutClocks(snap.clocks, snap.inc, ply)) {
       hud.hint("Too little time left to take back those moves");
       return;
     }
+    const free = play.grace > 0 && ply === undoTo();
+    play.grace = 0;
     clearPitGestures();
     dropCpu(); deselect();
     { const held = choose || draw; if (held) { choose = draw = null; hidePawns(); if (held.table !== play.table) club.release(held.table); } }
     snap.moves.length = ply; snap.result = null; snap.firstElapsed = 0;
     game = BL.chessSim.load(snap, gameTime * 1000);
+    if (play.coach) dropCoach();
     if (play.award) { gallery.undoResult(play.player, play.award); play.award = null; }
+    if (!free && play.player && !play.coach) { gallery.penalize(play.player, UNDO_COST); words += ` · ${UNDO_COST} rating points`; }
     play.moves.length = ply; play.notes.length = ply; play.view = -1;
     const captured = freshCaptured(), g = BL.chessSim.create(0, play.start);
     for (const m of play.moves) {
@@ -515,12 +759,13 @@
     showGame();
   };
   const action = (name, value) => {
-    if (name === "start") { if (!running()) begin(value === "b" ? "b" : "w"); return; }
+    if (name === "start") { if (!running()) begin(value === "b" ? "b" : "w", undefined, -1, null, controlOf(control)); return; }
+    if (name === "hint") { hint(); return; }
     if (name === "again") {
       // A table game the visitor has left is played again only by sitting at a table, never in the pit.
       if (play && play.letGo) { panel.results(null); hud.hint("Sit at a practice table to play a regular again"); return; }
       const table = play ? play.table : -1;
-      if (table < 0) { begin(play ? play.side : "w", undefined, -1, play?.bot, play?.bot ? controlOf(control) : undefined); return; }
+      if (table < 0) { begin(play ? play.side : "w", undefined, -1, play?.bot, controlOf(play?.control || control)); return; }
       // At a table: the regular still there plays again, else one is called over, the visitor in their chair.
       if (!seated || seated.table !== table) { hud.hint(`Sit at ${BL.chessGallery.WHERE[table]} to play again`); return; }
       // A rematch: the visitor chooses the colours again, outright or by a fist.
@@ -539,8 +784,11 @@
     }
     if (name === "undo") { cutTo(undoTo(), "Move taken back"); return; }
     if (name === "resume") { if (play && play.view >= 0) cutTo(play.view, "Playing on from there"); return; }
-    // Leave the table: up from the chair, and the table let go. In the pit, the card only steps aside.
-    if (name === "close") { panel.results(null); if (play && play.table >= 0 && !running()) { if (seated) standUp(); letTableGo(); } return; }
+    // Done with a finished game: up from its chair and its table let go, and the board and panel cleared for the next.
+    if (name === "close") {
+      if (play && !running()) { if (play.table >= 0 && seated) standUp(); idle(); } else panel.results(null);
+      return;
+    }
     if (name === "pause") { if (running() && !adjourned()) { play.paused = !play.paused; if (play.paused) deselect(); showGame(); } return; }
     if (name === "view") { if (play) review(Number(value)); return; }
     if (name === "step") { if (play) review(Math.max(0, (play.view < 0 ? play.moves.length : play.view) + Number(value))); return; }
@@ -574,7 +822,7 @@
   };
   const keep = () => {
     if (!world) return;
-    world.chess = game && !game.state().result ? { snapshot: game.save(), paused: play.paused, seed: play.seed, side: play.side, chair: play.chair, captured: play.captured, player: play.player, table: play.table, bot: play.bot ? play.bot.id : null } : null;
+    world.chess = game && !game.state().result ? { snapshot: game.save(), paused: play.paused, seed: play.seed, side: play.side, chair: play.chair, captured: play.captured, player: play.player, table: play.table, bot: play.bot ? play.bot.id : null, control: play.control, coach: play.coach } : null;
   };
 
   // ---- the room's light ----
@@ -625,9 +873,12 @@
   const glowSquares = elapsed => {
     const table = play ? play.table : -1, pit = table < 0;
     const over = drag.on ? (drag.moved && drag.table === table ? drag.destination : -1) : hoverTable === table ? hoverSquare : -1;
-    const destination = selected >= 0 && legal[over] && mayMove() ? over : -1;
+    const destination = selected < 0 || !mayMove() ? -1 : legal[over] ? over : selected === hintFrom && legal[hintTo] ? hintTo : -1;
     const pulse = 0.5 + 0.5 * Math.sin(elapsed * 5), R = room.ringGeometry;
     gallery.destination(pit ? -1 : destination, pulse);
+    // The king's alarm: three red pulses fading over ALARM_TIME.
+    const ak = kingAlarm / ALARM_TIME, alarm = kingAlarm > 0 ? ak * (0.5 - 0.5 * Math.cos((1 - ak) * Math.PI * 6)) : 0;
+    gallery.warn(pit || !alarm ? -1 : kingAlarmAt, alarm);
     const ply = play && pit ? (play.view < 0 ? play.moves.length : play.view) : 0, last = ply ? play.moves[ply - 1] : null;
     const lastFrom = last ? last.from : -1, lastTo = last ? last.to : -1;
     for (let i = 0; i < 64; i++) {
@@ -636,9 +887,10 @@
       const slab = room.squares[i];
       slab.glow = tone * (landing ? 0.25 + 0.75 * pulse : picked ? 0.9 : move ? 0.5 : i === lastFrom || i === lastTo ? 0.2 : 0);
       slab.highlight = landing ? (light ? 0.45 : 1) * pulse : move && !light ? 0.18 : 0;
-      const r = room.rings[i];
-      r.visible = !!(picked || move);
+      const r = room.rings[i], warned = pit && alarm > 0 && i === kingAlarmAt;
+      r.visible = !!(picked || move || warned);
       if (!r.visible) continue;
+      if (warned) { r.geometry = R.alarm; r.glow = 0.2 + 1.6 * alarm; continue; }
       r.geometry = picked ? R.pick : move === 2 ? R.take : R.move;
       r.glow = landing ? 0.15 + 0.85 * pulse : picked ? 1.3 : 0.45;
     }
@@ -941,11 +1193,11 @@
   };
   // The visitor sits at table i to wait there: for a regular called over ("call") or the next challenger ("wait").
   // A regular who sat down there meanwhile plays them at once (`claim` sends any still walking to it elsewhere).
-  const waitFor = (i, mode) => {
+  const waitFor = (i, mode, chair = -1) => {
     if (club.playersAt(i) || (!seated || seated.table !== i) && !maySit()) return false;
     const opp = club.claim(i);
     if (opp) return seatVersus(i, 1 - opp.bot.seat.k, opp.bot);
-    const k = seated && seated.table === i ? seated.k : nearChair(i);
+    const k = seated && seated.table === i ? seated.k : chair >= 0 ? chair : nearChair(i);
     if (!seated || seated.table !== i) { if (!sitDown(i, k)) return false; }
     dropWaits(i);
     waitAt = i;
@@ -987,7 +1239,7 @@
     pitWait = null; standOffer = station; cardTable = -1; cardMode = mode;
     pilot.freeCursor();
     const picking = mode === "challenge";
-    panel.card({ title: "Main board · " + BL.chessModels.SIDES[station.side].name,
+    panel.card({ title: "Gambit Pit · " + BL.chessModels.SIDES[station.side].name,
       line: picking ? "Whom do you challenge?" : "Choose a time control and an opponent.",
       control: !picking, chosen: control, list: picking, keep, options: picking ? challengeOptions(true) : emptyOffers });
     return true;
@@ -1040,6 +1292,10 @@
     } else if (waiting) {
       line = `${rated(waiting)} waits for a game.`;
       options.push({ action: "table-play", label: `Play ${rated(waiting)}`, note: "Sit down across the board.", primary: true });
+      // Someone else instead: the regular sat here gets up first.
+      options.push({ action: "table-call", label: "Call a different regular", note: `${waiting.display} gets up, and the nearest free regular comes over.` });
+      options.push({ action: "table-wait", label: "Wait for a challenger", note: `${waiting.display} gets up, and the next available regular plays you.` });
+      options.push({ action: "table-challenge-pick", label: "Challenge an Ooga", note: `${waiting.display} gets up. Choose an Ooga in the cave to play you.` });
     } else if (queueAt === i && club.tables[i].over > 0) {
       // The game the visitor waits on has just ended: its winner sits down for them in a moment.
       line = "The game here has ended. Its winner stays on to play you in a moment.";
@@ -1133,14 +1389,17 @@
       if (opp) seatVersus(i, 1 - opp.bot.seat.k, opp.bot);
       return;
     }
+    // Asked for someone else at a table where a regular sits: it gets up, and the visitor takes the other chair.
+    const sitting = club.waitingAt(i) || club.opponentAt(i), chair = sitting ? 1 - sitting.seat.k : -1;
+    if (sitting) club.dismiss(i);
     if (name === "table-challenge-pick") {
       // Nobody sat down meanwhile: one who did plays the visitor as `claim` finds it.
       const opp = club.claim(i);
-      if (opp) seatVersus(i, 1 - opp.bot.seat.k, opp.bot); else sitToChallenge(i, nearChair(i), "pick");
+      if (opp) seatVersus(i, 1 - opp.bot.seat.k, opp.bot); else sitToChallenge(i, chair >= 0 ? chair : nearChair(i), "pick");
       return;
     }
-    if (name === "table-call") waitFor(i, "call");
-    else if (name === "table-wait") waitFor(i, "wait");
+    if (name === "table-call") waitFor(i, "call", chair);
+    else if (name === "table-wait") waitFor(i, "wait", chair);
   };
   // At a table: the visitor's own game there is played (or, adjourned, sat back down to), a table kept for them sat
   // at, and any other offered on its card once the visitor stands beside it; a tap from afar only looks.
@@ -1161,6 +1420,8 @@
       if (waitAt === i) hud.hint(`Walk up to ${G.WHERE[i]} to sit down`);
       return tableView(i, nearChair(i));
     }
+    // A finished game elsewhere is put away as the visitor turns to this table.
+    if (play && play.table !== i) idle();
     if (waitAt === i && club.pendingAt(i)?.mode === "invite") return takeKept(i);
     return tableCard(i);
   };
@@ -1418,6 +1679,14 @@
     const hooks = {};
     renderer = ctx.renderer;
     input = BL.interact.create({ canvas: ctx.canvas, renderer: ctx.renderer, camera, hooks });
+    tiltOpen = true;
+    ctx.canvas.addEventListener("pointerdown", e => {
+      tiltOpen = true;
+      if (!tableCam || !tableCam.on || tableCam.mode !== "over" || !seated) return;
+      const r = ctx.canvas.getBoundingClientRect(), locked = document.pointerLockElement === ctx.canvas;
+      const x = locked ? r.width / 2 : e.clientX - r.left, y = locked ? r.height / 2 : e.clientY - r.top;
+      if (input.groundPoint(x, y, BL.chessGallery.TOP, tiltAt)) tiltOpen = !gallery.nearPiece(seated.table, tiltAt.x, tiltAt.z, TILT_CLEAR);
+    }, { signal: ctx.signal, capture: true });
     pilot = BL.pilot.create({ carry: true, renderer: ctx.renderer, canvas: ctx.canvas, camera, hud, presets, landing: "entrance", pitch: [-0.1, 1.5], dist: [3, 24],
       follow: { y: 0.9, min: 3, max: 7, pitch: [0.25, 0.8] },
       clampTarget, clampCamera, observeOrbit: keepCameraInside, ceilingAt: () => CM.CEILING - 0.4, coarse: matchMedia("(pointer: coarse)").matches, mayPossess,
@@ -1453,7 +1722,7 @@
       },
       onOrbit: (dx, dy) => {
         if (tableCam && tableCam.on) {
-          if (tableCam.mode === "over") { if (dy) tableCam.pitch = clamp(tableCam.pitch + dy * BOARD_TILT, OVER_PITCH[0], OVER_PITCH[1]); return; }
+          if (tableCam.mode === "over") { if (dy && tiltOpen) tableCam.pitch = clamp(tableCam.pitch + dy * BOARD_TILT, OVER_PITCH[0], OVER_PITCH[1]); return; }
           tableCam.lookYaw = clamp(tableCam.lookYaw - dx * SEAT_TURN, -SEAT_LOOK[0], SEAT_LOOK[0]);
           tableCam.lookPitch = clamp(tableCam.lookPitch - dy * SEAT_TURN, -SEAT_LOOK[1], SEAT_LOOK[1]);
           return;
@@ -1487,7 +1756,7 @@
     fx = BL.fx.create({ root, input, hooks, hud, game: ctx.game, world, renderer: ctx.renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 6, z: CM.FRONT_Z + 1 } });
     room = CM.build(); S.addChild(root, room.root);
     audio = BL.chessAudio.create();
-    gallery = BL.chessGallery.create(room.root, (node, owner) => { input.add(node, owner); targets.push(node); }, CM.REAR_WALL_Z, i => club.release(i), (name, x, z) => audio.cue(name, 0, x, z),
+    gallery = BL.chessGallery.create(room.root, (node, owner) => { input.add(node, owner); targets.push(node); }, CM.REAR_WALL_Z, i => club.release(i), (name, x, z, i) => { if (play && play.table === i) audio.cue(name, 0, x, z); },
       (i, square) => seatedHere() && play.table === i && grabbable(square));
     for (let i = 0; i < 64; i++) { input.add(room.squares[i], { kind: "chess-square", square: i, pickRay: squarePick(i) }); targets.push(room.squares[i]); }
     // The two pawns a draw for the colours hides in a pair of fists, Bone's first.
@@ -1571,7 +1840,8 @@
     } });
     readControl();
     panel = BL.chessHud.create(action);
-    document.querySelector('[data-chess="cpu-head"]').textContent = `Play the CPU (${BL.chessClub.CPU_RATING})`;
+    panel.control(control);
+    document.querySelector('[data-chess="cpu-head"]').textContent = `Gambit Pit · the CPU (${BL.chessClub.CPU_RATING})`;
     hud.dismissOutside(panel.cardNode, () => { panel.closeCard(); cardTable = -1; cardMode = ""; });
     if (world.chess) restore(world.chess); else idle();
     lightUp(0);
@@ -1601,6 +1871,7 @@
   };
   const update = (dt, elapsed) => {
     restorePound();
+    restoreCheer();
     for (const g of pitGestures) restorePitPose(g);
     if (seated) {
       if (seated.cave !== people.player) standUp();
@@ -1618,6 +1889,7 @@
     if (lookAt >= 0 && !pilot.looking) lookAt = -1;
     { const me = people.player; gallery.focus(seated ? seated.table : lookAt >= 0 ? lookAt : me ? practiceNear(me.root.position.x, me.root.position.z, 2.4) : -1); }
     pilot.readInput(dt);
+    steerCheer(dt);
     people.update(dt, elapsed);
     pilot.update(dt);
     if (boardView && pilot.player && !pilot.looking) {
@@ -1641,7 +1913,7 @@
     const onStand = pos && Math.abs(pos.y - drivenHere.baseY - CM.groundAt(pos.x, pos.z)) < 0.12 ? CM.standAt(pos.x, pos.z) : null;
     if (onStand !== standHere) {
       standHere = onStand; pitWait = null;
-      if (onStand && !running() && !panel.cardOpen) standCard(onStand);
+      if (onStand && !running() && !panel.cardOpen && !cheer) standCard(onStand);
     }
     if (!panel.cardOpen) standOffer = null;
     if (pitWait && pitWait.station === onStand && !running() && (pitWait.delay -= dt) <= 0) {
@@ -1669,14 +1941,20 @@
       showGame();
     }
     showWait();
-    // Walked well away from a table whose game is over, the visitor lets it go.
+    panel.seated(!!seated);
+    // Walked well away from a table whose game is over, or up out of the pit onto the stair from a finished game on
+    // the main board, the visitor is done with it: the board and panel are cleared for the next.
     if (drivenHere && play && play.table >= 0 && !running() && !seatedHere()) {
       BL.chessGallery.toLocal(BL.chessGallery.TABLES[play.table], self.x, self.z, local);
-      if (local.x * local.x + local.z * local.z > 64) letTableGo();
+      if (local.x * local.x + local.z * local.z > 64) idle();
     }
+    const inPit = !!pos && (CM.groundAt(pos.x, pos.z) < CM.FLOOR + 0.1 || !!CM.standAt(pos.x, pos.z));
+    if (pos && !inPit && wasInPit && play && play.table < 0 && !play.letGo && !running()) idle();
+    wasInPit = inPit;
     mirror.phase.update(dt, elapsed); mirror.body.update(dt); mirror.body.time = mirror.phase.ripples.time;
     if (pilot.player && Math.abs(avatar.root.position.x) < BL.bifrostModels.WINDOW.halfW
       && avatar.root.position.z + avatar.bodyRadius > BL.chessModels.EXIT_Z && !leaving) leaveFloor();
+    if (play && play.grace > 0 && !play.paused) play.grace -= dt;
     if (running()) {
       // The clocks run on the side to move's thinking alone: never while the pieces act a move out, nor through the
       // CPU's pause before it searches, only while the visitor may move or the CPU's search runs. `gameTime` only
@@ -1685,14 +1963,17 @@
       if (!play.paused && !adjourned() && !showing() && (myTurn() || cpu || cpuChoice)) gameTime += dt;
       advanceClock();
       if (game.state().result) finished();
-      else thinkCpu(dt);
+      else { thinkCpu(dt); stepCoach(2); }
     }
+    if (kingAlarm > 0) kingAlarm = Math.max(0, kingAlarm - dt);
+    showCoach();
+    panel.title(seated || atTable() ? "Practice table" : "Gambit Pit");
     if (game) {
       // Before each side's first move no clock runs: neither is lit, and the side to move's window counts down instead.
       const s = game.state(), active = s.result || play.paused || adjourned() || s.first >= 0 ? "" : s.turn;
-      panel.clocks(s.clocks.w, s.clocks.b, active);
+      panel.clocks(s.untimed ? -1 : s.clocks.w, s.untimed ? -1 : s.clocks.b, active);
       panel.first(adjourned() ? -1 : s.first, s.turn === play.side, opponent());
-      if (atTable()) gallery.clock(play.table, s.clocks.w, s.clocks.b, active);
+      if (atTable()) gallery.clock(play.table, s.untimed ? -1 : s.clocks.w, s.untimed ? -1 : s.clocks.b, active);
       else if (!play.letGo) gallery.matchClocks(s);
     }
     // The figures are heard from where the view looks, facing the way it looks: the Ooga, or the board from above.
@@ -1700,6 +1981,7 @@
     pieces.update(dt, elapsed);
     if (drag.on && drag.lifted) drag.destination = carryTo(drag.x, drag.y, false);
     stepPitGestures(dt);
+    stepCheer(dt);
     stepPound(dt);
     glowSquares(elapsed);
     lightUp(elapsed);
@@ -1762,8 +2044,8 @@
     // A search in progress holds the game mid-move, so it is let go before the game is saved. A piece in hand is
     // forgotten with the figures it stands among.
     drag.on = false; hoverSquare = -1;
-    restorePound(); pound.time = 0;
-    clearPitGestures(); pitVisitor = housePlayer = null;
+    restorePound(); pound.time = 0; clearCheer();
+    clearPitGestures(); pitVisitor = housePlayer = null; wasInPit = false;
     dropCpu(); deselect();
     if (seated) { BL.crew.bendKnees(seated.cave.parts, false); seated = null; }
     standHere = standOffer = pitWait = null;
