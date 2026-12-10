@@ -401,12 +401,12 @@
   let rollerState=null,unlistenRollers=null;
   let wantTerracePack = true, liftRide = null, atClub = false, promenade = false;
   // Out on the crossing (poker-crossing.js): `crossing` is the zone the visitor's Ooga stands in this frame (`ZONE`: the
-  // hall, the bridge, the island, the chapel), `doorSlide` how far the chapel's inner leaves stand open (by the Ooga's
-  // distance to the door: 1 within 3 m, 0 past 8), `chapelLit` whether the light array holds the chapel's set rather than
+  // hall, the bridge, the island, the chapel), `doorOpen` how far the chapel's hinged leaves stand open (0 shut,
+  // 1 fully open), `chapelLit` whether the light array holds the chapel's set rather than
   // the hall's, and `fillShown` how far the chapel's fill is mixed into the hall's (0 while the hall's own stands).
   // `packGate` and `packControl` are the offline edition's closed landing and its plaque at the bridge head, while the
   // lounge's art is still to choose.
-  let crossing = 0, doorSlide = 0, chapelLit = false, fillShown = 0, packGate = null, packControl = null;
+  let crossing = 0, doorOpen = 0, chapelLit = false, fillShown = 0, packGate = null, packControl = null;
   // The fog over the crossing (poker-crossing.js `veil`), written into `veil` each frame from the walker's progress:
   // `crossingBridge` the bridge (its `far` part inside the fog bank), `fogBank` the bank itself and `bankTier` the
   // renderer tier it was built for, `chapelShown` whether the chapel, its island and the far bridge are drawn this frame,
@@ -3646,7 +3646,7 @@
       VIEW_NAMES[name] = `Table ${i + 1}`;
     }
     visit++; if (btnSeat) btnSeat.fill(-1); if (btnSlide) for (let k = 6; k < btnSlide.length; k += 7) btnSlide[k] = 1;
-    claim = -1; claimSent = false; unclaim = false; ghostSeat = false; retake = false; seated = false; salon = -1; bullHold=null; liftRide=null; atClub=false; promenade=false; tubeRise=0; tubeFx=false; crossing=0; doorSlide=0;
+    claim = -1; claimSent = false; unclaim = false; ghostSeat = false; retake = false; seated = false; salon = -1; bullHold=null; liftRide=null; atClub=false; promenade=false; tubeRise=0; tubeFx=false; crossing=0; doorOpen=0;
     tableView = false; botsHeld = false;
     if (!snapshots) {
       TABLE_N = BL.pokerRules.TABLES; CHAIRS = TABLE_N * BL.pokerRules.SEATS; snapshots = new Array(TABLE_N);
@@ -4132,7 +4132,7 @@
     const hide = !veil.hallShown && salon <= 0;
     // (`showSalon` keeps the rooftop hidden across a salon change while this holds.)
     if (hide !== hallHidden) { hallHidden = hide; hallSide.visible = !hide; salons.roofShown(!hide && salon !== 1); }
-    salons.nave(chapelShown && (salon === 0 || doorSlide > 0));
+    salons.nave(chapelShown && (salon === 0 || doorOpen > 0));
     if (salons.exterior) salons.exterior.visible = chapelShown;
     crossingBridge.cradle.visible = !veil.hallShown || chapelShown;
     const polish = crossingBridge.polish;
@@ -4151,7 +4151,6 @@
     // The sky's bodies stand while any sky does: once the veil has the whole sky they go with it (their pictures and
     // Canvas 2D's lighter rig would otherwise show through the fog), and come back as it opens over the island.
     cosmos.root.visible = salon !== 1 && veil.sky < 1;
-    if(salon!==1)crossingBridge.scroll?.(elapsed,calm);
     crossingBridge.root.visible = fogBank.root.visible = salon !== 1;
     if (fogBank.root.visible) fogBank.update(elapsed, chapelPoint(camera.position), veil.sheets, veil.beams, calm, 1 - veil.sheets, veil.sky);
   };
@@ -4191,19 +4190,19 @@
     if(shownWins!==game.state.emberDen.wins){shownWins=game.state.emberDen.wins;updateWall(shownWins);}
     salons.approach(avatar.root.position,salon);
     {
-      // The chapel's inner leaves open to an Ooga on the island or inside, by its distance to the door.
       const C=BL.pokerCrossing,p=avatar.root.position;
-      doorSlide=salons.facadeReady && (crossing===C.ZONE.ISLAND || crossing===C.ZONE.CHAPEL) ? clamp((8-Math.hypot(p.x-C.FRONT_Z,p.z+C.X))/5,0,1) : 0;
+      const near=salons.facadeReady && (crossing===C.ZONE.ISLAND || crossing===C.ZONE.CHAPEL);
+      doorOpen=salons.entry?.swing(near?Math.hypot(p.x-C.FRONT_Z,p.z+C.X):Infinity,dt) ?? 0;
     }
-    salons.entry?.slide(doorSlide);
     const hearthPulse=salons.hearth?.(elapsed,calm) ?? 0;
-    renderOpts.windTime=calm && (salon===0 || crossing===BL.pokerCrossing.ZONE.ISLAND || doorSlide>0)?0:undefined;
+    renderOpts.windTime=calm && (salon===0 || crossing===BL.pokerCrossing.ZONE.ISLAND || doorOpen>0)?0:undefined;
     if(chapelShown && salon<0 && salons.gardenLife){
       const wind=calm?0:performance.now()*.001%3600;
       renderOpts.windTime=wind;
-      salons.gardenLife(dt,calm,wind);
+      const p=avatar.root.position,C=BL.pokerCrossing;
+      salons.gardenLife(dt,calm,wind,elapsed,Math.hypot(p.x-C.FRONT_Z,p.z+C.X),doorOpen,(now-blockLightStart)*.001);
     }
-    if(salon===0 || doorSlide>0)salons.wind(elapsed,calm,renderer.quality);
+    if(salon===0 || doorOpen>0)salons.wind(elapsed,calm,renderer.quality);
     if(salon===0)salons.heirlooms.update(dt,calm,renderer.quality,chapelPoint(avatar.root.position),audio);
     pilot.readInput(dt);
     carry.elapsed = elapsed;
@@ -4402,7 +4401,7 @@
     const heardZone=C.worldZone(heard.x,heard.z), along=C.progress(heard.x);
     const chapel=heardZone===C.ZONE.CHAPEL ? .6+.4*clamp((C.FRONT_Z-heard.x)/2,0,1) :
       heardZone===C.ZONE.BRIDGE || heardZone===C.ZONE.ISLAND ? .6*along*along*(3-2*along) : 0;
-    const doorPass = salon===0 ? .45*doorSlide*clamp(1-Math.hypot(heard.x-C.FRONT_Z,heard.z+C.X)/14,0,1) : 1;
+    const doorPass = salon===0 ? .45*doorOpen*clamp(1-Math.hypot(heard.x-C.FRONT_Z,heard.z+C.X)/14,0,1) : 1;
     audio.update(dt, EAR, elapsed, engineBlockAge, chapel, doorPass);
     if(tubeFx){
       tubeFx=false;
@@ -4521,11 +4520,12 @@
     }
     if (room.floor.gloss) room.floor.gloss.visible = salon < 0 || salon === 2;
     // (and from the chapel while its doors stand open, out over the water)
-    room.hall.aquarium.root.visible = salon < 0 || salon === 2 || salon === 0 && doorSlide > 0;
+    room.hall.aquarium.root.visible = salon < 0 || salon === 2 || salon === 0 && doorOpen > 0;
     // Sample the hall's moving shadows at 20 Hz on phones; the visible figures still move every frame.
     renderOpts.shadowSample = compactFloor.matches && salon < 0 && room.root.visible ? Math.floor(elapsed * 20) : undefined;
     room.hall.iceChain.update(dt,calm,sealNote);
     room.hall.update(dt, elapsed, calm, room.root.visible, camera);
+    if(salon!==1)crossingBridge.scroll?.(elapsed,calm);
     salons.iceExhibit.update(room.hall.iceChain.headers[0]);
     cosmos.update(dt, elapsed, renderOpts);
     if (snow) { snow.node.visible = cosmos.root.visible; if (snow.node.visible) snow.update(elapsed); }
@@ -4604,6 +4604,7 @@
         const x=lights[i];lights[i]=lights[i+2];lights[i+2]=-x;
       }
     }
+    if(chapelLit && salon<0)BL.pokerChapelLights.illuminate(lights,BL.pokerSalons.ROOMS[0],elapsed,calm,doorOpen,fillK,blockAge*.001);
     if (veil.set === 1) renderOpts.lightCount = 0;
     if (salon < 0 && !inLowerCore && camera.position.x > 17 && Math.abs(camera.position.z) < 11) {
       // Borrow the two far-end table lamps for the brass lanterns while looking out from this bay.

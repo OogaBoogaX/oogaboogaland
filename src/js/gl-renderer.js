@@ -523,14 +523,28 @@ vec4 canvasColor() {
   vec2 local = vLocal.xy;
   if (uCanvasCurve.x > 0.0) local = vec2(atan(vLocal.x, uCanvasCurve.x - vLocal.z) * uCanvasCurve.x - uCanvasCurve.y, vLocal.y - uCanvasCurve.z);
   vec2 uv = (local - uCanvasRect.xy) / uCanvasRect.zw;
-  if(uCanvasCurve.x == -2.0){
+  if(uCanvasCurve.x <= -2.0){
     ivec2 size=textureSize(uCanvasImage,0);
-    ivec2 p=clamp(ivec2(vec2(uv.x,1.0-uv.y)*vec2(float(size.x),uRainLayout.y)),
+    vec2 texel=vec2(uv.x,1.0-uv.y)*vec2(float(size.x),uRainLayout.y);
+    ivec2 p=clamp(ivec2(texel),
       ivec2(0),ivec2(size.x-1,int(uRainLayout.y)-1));
     vec2 pixel=vec2(p)+0.5;
     int column=p.x/6;
     p.y=(p.y+uRainShifts[column/4][column%4])%int(uRainLayout.x);
     vec3 ink=texelFetch(uCanvasImage,p,0).rgb;
+    // The long glass walk compresses multiple glyph rows into a pixel at grazing angles.
+    // Sample along the scroll direction only, wrapping within the same stream.
+    if(uCanvasCurve.x == -3.0){
+      float span=min(fwidth(texel.y),8.0);
+      if(span>1.0){
+        int period=int(uRainLayout.x);
+        vec2 taps=fract(texel.y)+vec2(-1.,1.)*span/3.;
+        ivec2 rows=(ivec2(floor(taps))+p.y+period)%period;
+        ink=(ink+texelFetch(uCanvasImage,ivec2(p.x,rows.x),0).rgb+
+                 texelFetch(uCanvasImage,ivec2(p.x,rows.y),0).rgb)/3.;
+      }
+      return vec4(ink,1.);
+    }
     if(uRainLayout.w>0.0){
       vec3 ice=texelFetch(uCanvasImage,p+ivec2(0,int(uRainLayout.x)),0).rgb;
       ink=mix(ink,ice,clamp((uRainLayout.z-vWorld.z)*uRainLayout.w,0.0,1.0));
@@ -4302,7 +4316,9 @@ uniform float uDiffuseFloor;`)
       }
       let identity = canvas ? canvasSurfaces.get(surface) : 0;
       if (canvas && !identity) { identity = ++canvasSurfaceSerial; canvasSurfaces.set(surface, identity); }
-      if (program.canvasSurfaceId !== identity || canvas && program.canvasSurfaceVersion !== version) {
+      const filterRows=!!rec.geometry.filterRows;
+      if (program.canvasSurfaceId !== identity || program.filterRows!==filterRows || canvas && program.canvasSurfaceVersion !== version) {
+        program.filterRows=filterRows;
         gl.uniform1f(program.u.uCanvasSurface, canvas ? (surface.softVolume ? 3 : surface.blend ? 2 : 1) : 0);
         gl.uniform1f(program.u.uCanvasFeed, feedReady ? 1 : 0);
         // Keep only a number: an idle depth program must never retain a departed scene's canvas.
@@ -4315,7 +4331,7 @@ uniform float uDiffuseFloor;`)
           gl.uniform2f(program.u.uCanvasScale, (surface.width || canvas.width) / canvas.width, (surface.height || canvas.height) / canvas.height);
           const bg = surface.background;
           gl.uniform3f(program.u.uCanvasBackground, bg ? bg[0] / 255 : 0, bg ? bg[1] / 255 : 0, bg ? bg[2] / 255 : 0);
-          if(surface.rain)gl.uniform3f(program.u.uCanvasCurve,-2,surface.rain.washStart||0,surface.rain.washScale||0);
+          if(surface.rain)gl.uniform3f(program.u.uCanvasCurve,filterRows?-3:-2,surface.rain.washStart||0,surface.rain.washScale||0);
           else if (surface.lunar) gl.uniform3f(program.u.uCanvasCurve, -1, 0, 0);
           else if (surface.curve) gl.uniform3fv(program.u.uCanvasCurve, surface.curve);
           else gl.uniform3f(program.u.uCanvasCurve, 0, 0, 0);

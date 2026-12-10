@@ -12,7 +12,8 @@
   // The balustrade's line, on the gap's newels; the walk keeps to the deck's HALF inside the kerbs.
   const EDGE = G.BRIDGE_HALF, KERB = G.BRIDGE_KERB;
   // The slab and transverse beams sit below the channel lining, including at the pier caps.
-  const RUNNER = BL.pokerFloor.gallery.CHANNEL_HALF, UNDER = C.DECK_UNDER;
+  const RUNNER = C.HALF*.66, UNDER = C.DECK_UNDER;
+  const APPROACH=2.495,SILL=.45,END=C.FRONT_Z+SILL;
   const CAP = .04, RETURN = CAP + .005;
   const START = C.HEAD_Z, FLAME = "#ffd27a", BRONZE = "#5a4630";
   const box = (w, h, d, color, x, y, z, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
@@ -41,8 +42,8 @@
       for (const s of [-1, 1]) deck.push(K.slab({ w: KERB - C.HALF, h, d, seed: 97 + k, color: K.WHITE, veins: 2, on: "top", square: k === 0, offset: { x: C.X + s * (C.HALF + KERB) / 2, y: y - h / 2, z } }));
     }
     const from = far ? SPLIT : START, to = far ? C.LAND_Z : SPLIT, len = from - to, mid = (from + to) / 2;
-    // Close only the two ends, leaving a continuous recess through the fog split.
-    parts.push(box(2*RUNNER,h,CAP,BRONZE,C.X,y-h/2,far ? to+CAP/2 : from-CAP/2));
+    // The island end continues into the garden without a transverse cap.
+    if(!far)parts.push(box(2*RUNNER,h,CAP,BRONZE,C.X,y-h/2,from-CAP/2));
     for (const s of [-1, 1]) parts.push(box(0.05, 0.1, len, K.GOLD, C.X + s * (KERB + 0.02), y - 0.05, mid));
     // A bent on each of PIERS' lines (over the water, so all in the near part): two square piers under the kerbs from
     // the pool's bed to a capping beam under the deck.
@@ -135,35 +136,48 @@
   // Start at the island so the fog boundary falls on a complete four-metre loop.
   const runner=(root,far,lite,channel)=>{
     if(!channel?.surface)return null;
-    const length=BL.pokerHall.CODE_LENGTH, full=BL.pokerHall.bridgeChannel(lite,channel.surface,length);
-    const bias=lite?-LITE_BIAS:0;
-    for(let offset=0;offset<C.LENGTH;offset+=length){
-      const z=C.LAND_Z+offset,parent=z<SPLIT-1e-6?far:root,remaining=C.LENGTH-offset;
-      const side=offset===0?-1:remaining<=length?1:0;
-      const tile=side?BL.pokerHall.bridgeChannel(lite,channel.surface,Math.min(length,remaining),side):full;
+    const hall=BL.pokerHall,length=hall.CODE_LENGTH,surface=channel.surface;
+    const full=hall.bridgeChannel(lite,surface,length,RUNNER),bias=lite?-LITE_BIAS-.32:0;
+    const put=(parent,z,tile)=>{
       for(const geometry of [tile.lining,tile.pane,tile.frame]){
         const n=S.createNode({geometry,position:{x:C.X,y:C.DECK_Y,z},sightHidden:true});
         if(geometry===tile.lining)n.quaternion=tile.rotation;
         n.glow=1;n.depthBias=bias;S.addChild(parent,n);
       }
+    };
+    for(let offset=0;offset<C.LENGTH;offset+=length){
+      const z=C.LAND_Z+offset,remaining=C.LENGTH-offset;
+      put(z<SPLIT-1e-6?far:root,z,remaining<=length?hall.bridgeChannel(lite,surface,remaining,RUNNER,1):full);
     }
-    BL.pokerHall.bridgeEnd(root,lite,channel.surface,C.X,C.DECK_Y,START-RETURN,C.LENGTH-RETURN,1,bias);
-    BL.pokerHall.bridgeEnd(far,lite,channel.surface,C.X,C.DECK_Y,C.LAND_Z+RETURN,RETURN,-1,bias);
+    // Count backwards from the same texture origin to keep the code continuous at the landing.
+    const garden=S.createNode(),court=hall.bridgeChannel(lite,surface,length,APPROACH,0,true);
+    S.addChild(far,garden);
+    let z=C.LAND_Z;
+    while(z>END+1e-6){
+      z-=length;
+      put(garden,z,z<END?hall.bridgeChannel(lite,surface,length,APPROACH,0,true,END-z):court);
+    }
+    hall.bridgeEnd(root,lite,surface,C.X,C.DECK_Y,START-RETURN,C.LENGTH-RETURN,1,bias,-RUNNER,RUNNER);
+    for(const side of [-1,1]){
+      const left=side<0?-APPROACH:RUNNER,right=side<0?-RUNNER:APPROACH;
+      hall.bridgeEnd(far,lite,surface,C.X,C.DECK_Y,C.LAND_Z-.012,length-.012,1,bias,left,right);
+    }
+    hall.bridgeEnd(garden,lite,surface,C.X,C.DECK_Y,END,END-z,-1,bias,-APPROACH,APPROACH);
     // Mirror the hall's transaction sizes and speed without touching its vault queue.
-    const blocks=[],count=Math.ceil(C.LENGTH/(lite?4:2));
+    const run=START-END,blocks=[],count=Math.ceil(run/(lite?4:2));
     for(let i=0;i<count;i++){
       const p=channel.packets[i%channel.packets.length];
       const n=S.createNode({geometry:channel.block,sightHidden:true});
       n.rotation.y=p.turn;n.depthBias=bias;n.glow=1;S.addChild(root,n);
-      blocks.push({n,p,offset:i*C.LENGTH/count});
+      blocks.push({n,p,offset:i*run/count});
     }
     return (time,calm)=>{
       channel.paint(time,calm);
       for(const {n,p,offset} of blocks){
-        const d=(offset+channel.travel)%C.LENGTH,z=START-d;
+        const d=(offset+channel.travel)%run,z=START-d;
         n.visible=z>=SPLIT || far.visible;
         if(!n.visible)continue;
-        const clearance=Math.min(d,C.LENGTH-d)-RETURN;
+        const clearance=Math.min(d-RETURN,run-d);
         if(clearance<=0){n.visible=false;continue;}
         const size=p.size*smooth(clearance,0,p.size);
         n.scale.x=n.scale.y=n.scale.z=size;
@@ -570,5 +584,5 @@
     };
     return { root, update, dispose, get clock(){return clock;} };
   };
-  BL.pokerCrossingModels = Object.freeze({ SPAN, EDGE, LANTERNS, PIERS, TRUSS_Y, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, SHAPES, SKIRT, COUNTS, bank, prepareSteps });
+  BL.pokerCrossingModels = Object.freeze({ SPAN, RUNNER, APPROACH, SILL, EDGE, LANTERNS, PIERS, TRUSS_Y, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, SHAPES, SKIRT, COUNTS, bank, prepareSteps });
 })();

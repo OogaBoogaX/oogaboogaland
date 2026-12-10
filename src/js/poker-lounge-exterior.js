@@ -108,7 +108,20 @@
       const row=[];
       for(let i=0;i<N;i++){const th=i/N*tau,p=ringAt(th,j);row.push(M.pushVert(g,Math.sin(th)*p.d,p.y,Math.cos(th)*p.d));}
       // Wound to face out and down (the bearings run clockwise seen from above).
-      if(j)for(let i=0;i<N;i++){const k=(i+1)%N;M.face(g,[rows[j-1][i],row[i],row[k],rows[j-1][k]],tone(RINGS[j].color,i,j));}
+      if(j)for(let i=0;i<N;i++){
+        const k=(i+1)%N,above=rows[j-1];
+        let a=above[i],b=row[i],c=row[k],d=above[k];
+        // Trim only the two rim faces crossing the channel, down past its bed.
+        if(j<=3 && (i===0 || k===0)){
+          const edge=(u,v)=>{
+            const p=3*u,q=3*v,t=BL.pokerCrossingModels.APPROACH/Math.abs(g.verts[q]);
+            return M.pushVert(g,...[0,1,2].map(h=>g.verts[p+h]+t*(g.verts[q+h]-g.verts[p+h])));
+          };
+          if(i===0){a=edge(a,d);b=edge(b,c);}
+          else{c=edge(c,b);d=edge(d,a);}
+        }
+        M.face(g,[a,b,c,d],tone(RINGS[j].color,i,j));
+      }
       rows.push(row);
     }
     const tip=M.pushVert(g,0,BOTTOM,0),last=rows[rows.length-1],dark=rgb("#3a2f29");
@@ -195,33 +208,44 @@
   };
   const AISLE=2.75, BEND=6, TRAIL=14.5, TRAIL_HALF=1.35;
   const trailDistance=(r,x,z)=>Math.hypot(Math.max(0,Math.abs(x)-r.w/2+BEND),Math.max(0,Math.abs(z)-r.d/2+BEND));
-  // The beds follow the walks. Leave room for the whole mature plant beside each path.
+  // Reserve the continuous border and candle beds for their own planting.
   const bedSpace=(r,x,z,rad)=>{
     const a=r.w/2,b=r.d/2;
     return BL.pokerCrossing.rim(r.x+x,r.z+z,P.t+rad+.6) &&
       (Math.abs(x)>a+3.6+rad || Math.abs(z)>b+.6+rad) &&
-      (z<b || Math.abs(x)>AISLE+rad) && Math.abs(trailDistance(r,x,z)-TRAIL)>TRAIL_HALF+rad;
+      (z<b || Math.abs(x)>4.95+rad) && Math.abs(trailDistance(r,x,z)-TRAIL)>TRAIL_HALF+rad;
   };
-  const trailMesh=r=>{
-    const g=M.geometry(),cx=r.w/2-BEND,cz=r.d/2-BEND,rows=[];
-    for(let k=0;k<4;k++)for(let j=0;j<=9;j++){
-      const angle=(k+j/9)*Math.PI/2,dx=Math.cos(angle),dz=Math.sin(angle);
-      const x=k===0||k===3?cx:-cx,z=k<2?cz:-cz;
-      rows.push([x,z,dx,dz]);
-      if(k===0 && j===9)rows.push([AISLE,z,0,1],[-AISLE,z,0,1]);
+  // Follow one half of the old perimeter walk from the candle beds to the rear
+  // centreline. The other half is its reflection, including the rounded corners.
+  const gardenLoop=function* (r,parent,pair,carpet,lite,slice){
+    const cx=r.w/2-BEND,cz=r.d/2-BEND,rows=[[5.14,cz,0,1]],g=M.geometry();
+    for(const side of [1,-1])for(let i=0;i<=9;i++){
+      const a=(side>0?9-i:-i)*tau/36;
+      rows.push([cx,side*cz,Math.cos(a),Math.sin(a)]);
     }
-    const widths=[-TRAIL_HALF-.09,-TRAIL_HALF,TRAIL_HALF,TRAIL_HALF+.09];
-    const edging=rgb("#afa596");
-    for(let i=0;i<rows.length;i++){
-      const a=rows[i],b=rows[(i+1)%rows.length];
-      if(a[0]===AISLE && b[0]===-AISLE)continue;
-      const point=([x,z,dx,dz],w)=>[x+dx*(TRAIL+w),.024,z+dz*(TRAIL+w)];
-      for(const j of [0,2]){
-        const pts=[point(a,widths[j]),point(b,widths[j]),point(b,widths[j+1]),point(a,widths[j+1])];
-        M.face(g,pts.map(p=>M.pushVert(g,...p)),edging);
+    rows.push([0,-cz,0,-1]);
+    const soil=rgb("#907965"),plant=BL.pokerDesertGarden.geometryOf;
+    let station=0;
+    for(let i=1;i<rows.length;i++){
+      const [x,z,u,v]=rows[i-1],[xx,zz,uu,vv]=rows[i];
+      const at=(t,d)=>[x+(xx-x)*t+(u+(uu-u)*t)*(TRAIL+d),z+(zz-z)*t+(v+(vv-v)*t)*(TRAIL+d)];
+      const a=at(0,0),b=at(1,0),steps=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/(lite?1.95:1.53));
+      for(let j=0;j<steps;j++,station++){
+        const t=j/steps,next=(j+1)/steps,w=TRAIL_HALF+.09;
+        const strip=[at(t,-w),at(t,w),at(next,w),at(next,-w)];
+        for(const side of [-1,1]){
+          const ids=strip.map(([px,pz])=>M.pushVert(g,side*px,.028,pz));
+          M.face(g,side>0?ids:ids.reverse(),soil);
+        }
+        const turn=station*2.4,d=.42*Math.cos(turn);
+        pair(carpet[station%4],...at((j+.5)/steps,d),1.05,turn);
+        const kind=["agave1","golden","aloe","agave0","pearPurple"][station%5];
+        pair(plant(kind,station%2,lite),...at((j+.32)/steps,d>0?-.78:.78),.9,turn+.6);
+        if(!lite)pair(carpet[(station+2)%4],...at((j+.75)/steps,d>0?-.65:.65),.67,turn+.9);
       }
+      yield* BL.buildTasks.pause(slice);
     }
-    g.castShadow=false;return g;
+    g.castShadow=false;add(parent,g).sightHidden=true;
   };
   // A branching green trunk carries loose parasols of tiny yellow blossoms.
   const paloVerde=(seed,lite)=>{
@@ -299,10 +323,55 @@
     }
     g.twoSided=true;g.sway=.105;return g;
   };
+  // Pair each plant with a reflected copy. Reverse the winding once per model so
+  // the renderer can instance both banks without a negative scale or inverted faces.
+  const candleBeds=function* (parent,r,lite,carpet,slice){
+    const {first,count,spacing}=BL.pokerChapelLights.border,{APPROACH,LITE_BIAS}=BL.pokerCrossingModels;
+    const mirrors=new Map(),plant=BL.pokerDesertGarden.geometryOf;
+    const sand=[],stones=M.geometry(),rand=BL.math.mulberry32(2741);
+    const tones=["#8e715b","#ae9273","#c9ae89","#d6bd98"].map(rgb);
+    const pair=(g,x,z,size,yaw)=>{
+      let other=mirrors.get(g);
+      if(!other){
+        other=M.merge(g);
+        for(let i=0;i<other.verts.length;i+=3)other.verts[i]*=-1;
+        for(const f of other.faces)f.i.reverse();
+        other.smooth=g.smooth;other.twoSided=g.twoSided;other.sway=g.sway;
+        mirrors.set(g,other);
+      }
+      for(const side of [-1,1]){
+        const n=add(parent,side<0?other:g,side*x,.035,z);
+        n.rotation.y=side*yaw;n.scale.x=n.scale.y=n.scale.z=size;n.sightHidden=true;
+        if(lite)n.depthBias=-LITE_BIAS;
+      }
+    };
+    const back=["pearPurple","agave0","aloe","agave1","pear"],edge=["golden","agave2","pin","agave2","fishhook"];
+    for(let i=0;i<count;i++){
+      const z=first+i*spacing,k=i%5,turn=i*2.4;
+      // Short panels keep the gravel behind the plants in the Canvas painter.
+      for(const side of [-1,1])sand.push(box(side*(APPROACH+1.33),.012,z,2.66,.048,spacing,"#907965"));
+      for(let j=0;j<(lite?5:15);j++){
+        const x=APPROACH+.18+2.3*rand(),dz=(rand()-.5)*1.1,d=.035+.105*rand();
+        BL.hubModels.puff(stones,x,0,z+dz,d,.46*d,.79*d,tones,rand,2,5);
+      }
+      pair(plant(edge[k],i%2,lite),APPROACH+.45,z,.93,turn);
+      if(i+1<count){
+        pair(carpet[k%4],APPROACH+.54,z+spacing/2,.39,turn+.4);
+        pair(carpet[(k+1)%4],APPROACH+1.31,z+spacing/2,.55,turn+1.1);
+      }
+      pair(plant(back[k],i%2,lite),APPROACH+1.55+.18*Math.sin(turn),z,[.85,1.21,.86,1.2,.84][k],turn);
+      pair(carpet[(k+2)%4],APPROACH+2.15,z+.14,.65,turn+.8);
+      yield* BL.buildTasks.pause(slice);
+    }
+    pair(stones,0,0,1,0);
+    yield* gardenLoop(r,parent,pair,carpet,lite,slice);
+    const bed=add(parent,M.merge(...sand));
+    bed.sightHidden=true;bed.geometry.castShadow=false;
+    if(lite)bed.depthBias=-LITE_BIAS+.95;
+  };
   const gardenSteps=function* (parent,r,lite,slice){
     const rand=BL.math.mulberry32(17021),H=BL.hubModels,trees=[],flowers=[],stone=M.geometry();
     const minerals=["#a57564","#bf927a","#d6aa87","#ead0a6"].map(rgb);
-    add(parent,trailMesh(r));
     const soil=M.geometry(),gravel=["#bfaa91","#cbb59b","#d5c0a6"].map(rgb);
     // Shallow gravel pockets under planting leave visible marble between the beds.
     const pocket=(x,z,radius)=>{
@@ -318,7 +387,7 @@
     };
     for(let i=0;i<3;i++){trees.push(paloVerde(478+i,lite));yield* BL.buildTasks.pause(slice);}
     for(let i=0;i<4;i++){flowers.push(wildflowers(i,lite));yield* BL.buildTasks.pause(slice);}
-    for(const [x,z,s] of [[-8,32,1.08],[12,22,.93],[22,31,1.2],[-21,21,1.15],[31,10,1.3],[-32,4,1.06],
+    for(const [x,z,s] of [[-19.6,33,1.08],[19.5,21.7,.93],[22,31,1.2],[-21,21,1.15],[31,10,1.3],[-32,4,1.06],
       [30,-18,1.08],[-31,-16,1.23],[-16,-30,1.04],[7,-33,1.26],[23,-23,1.07]])
       if(bedSpace(r,x,z,.62))place(trees[Math.floor(rand()*3)],x,z,s);
     // Each colony has its own dominant species and bloom colour. Broad sweeps change palette as the path turns.
@@ -345,7 +414,7 @@
       if(i%8===0)yield* BL.buildTasks.pause(slice);
     }
     // Silhouettes for the walker's eye line: saguaro spires above prickly pear and blue agave.
-    for(const [x,z,yaw] of [[-6.7,35.5,.45],[8.4,30.3,2.2],[-8.2,20.8,3.5],[12.2,38,1.2],
+    for(const [x,z,yaw] of [[-13.4,35.5,.45],[14.1,30.3,2.2],[-19.8,20.8,3.5],[13.7,38,1.2],
       [31,5,1.7],[-31,-10,2.7],[26,-26,.8],[-5,-32,3.7],[-22,29,1.1]]){
       const group=[["saguaro",0,0,1.73],["pearPurple",1.35,.5,1.65],["agave0",-1.45,.4,2.1],
         ["golden",.8,-1.35,1.63],["yucca",-1.1,-1.55,1.5],["agave1",1.9,-.9,1.5]];
@@ -357,13 +426,14 @@
     }
     // A continuous flowering edge brings the landscape right up to the arrival walk.
     for(const side of [-1,1])for(let i=0;i<21;i++){
-      const z=r.d/2+1+i*1.07,x=side*(AISLE+1.45+.6*Math.sin(i*.48+side));
+      const z=r.d/2+1+i*1.07,x=side*(AISLE+3.65+.6*Math.sin(i*.48+side));
       if(!bedSpace(r,x,z,.76))continue;
       place(flowers[(Math.floor(i/6)+(side>0?2:0))%4],x,z,.9+.25*rand());
       if(i%4===1)place(BL.pokerDesertGarden.geometryOf("agave1",i%2,lite),x+side*1.2,z,1.5);
     }
     const trumpets=[0,1,2].map(i=>trumpetPlant(i,lite));
     const carpet=lite?flowers:[0,1,2,3].map(i=>wildflowers(i,true));
+    yield* candleBeds(parent,r,lite,carpet,slice);
     const stops=[[],[],[],[],[]],visitors=[],stems=[];
     // Flowering borders on both shores of the loop, with larger drifts behind them.
     // The lattice is jittered but repeatable, including on the far side of the building.
@@ -385,8 +455,8 @@
     }
     // Each bird works a short run of blooming penstemon in one bed, away from the masonry.
     const runs=[
-      [[-4.35,38],[-4.6,34.5],[-5.4,30],[-7,32]],
-      [[4.1,20.2],[4.5,22.4],[8,22],[6.8,19.3]],
+      [[-7.35,38],[-6.6,34.5],[-7.4,30],[-7,32]],
+      [[6.1,20.2],[7.5,22.4],[8,22],[6.8,19.3]],
       [[28,11],[28.8,7],[28.3,2],[30,5]],
       [[-28.4,2],[-29,-3],[-28.5,-8],[-30,-5]],
       [[1,-29],[4,-30],[8,-29.8],[5,-31.3]]
@@ -409,7 +479,9 @@
       yield* BL.buildTasks.pause(slice);
     }
     soil.castShadow=false;add(parent,soil);add(parent,stone);
-    return (dt,calm,wind)=>{
+    const lights=yield* BL.pokerChapelLights.build(parent,r,lite,slice);
+    return (dt,calm,wind,time,distance,opening,age)=>{
+      lights(time,calm,distance,opening,age);
       for(const update of visitors)update(dt,calm,wind);
       // Canvas has no wind shader. Lean its feeding stalks around their planted feet.
       for(const s of stems){
@@ -448,14 +520,20 @@
     };
     const xs=[...cells(-I.a,-a),...cells(-a,-AISLE),[-AISLE,0],[0,AISLE],...cells(AISLE,a),...cells(a,I.a)];
     const zs=[...cells(-I.b,-b),...cells(-b,b),...cells(b,I.b)];
+    // Recess the stone faces behind the forecourt lining to avoid depth flicker.
+    const {SILL,APPROACH}=BL.pokerCrossingModels,cut=APPROACH+.012;
+    parts.push(box(0,-.04,b+(SILL-.012)/2,2*cut,.08,SILL-.012,stone));
     let seed=131;
     for(const [xa,xb] of xs)for(const [za,zb] of zs){
       const x=(xa+xb)/2,z=(za+zb)/2;
       if(Math.abs(x)<a && Math.abs(z)<b)continue;
-      const cell=[[xa,zb],[xb,zb],[xb,za],[xa,za]],polygon=clipTo(cell,hull);
+      // The bridge lining owns the channel walls. Stop the flagstones just outside the glass.
+      const aisle=za>=b && Math.abs(x)<AISLE;
+      const left=aisle && xa===0?cut:xa,right=aisle && xb===0?-cut:xb;
+      const cell=[[left,zb],[right,zb],[right,za],[left,za]],polygon=clipTo(cell,hull);
       if(polygon.length<3)continue;
       if(polygon.length===4 && cell.every(([u,v])=>polygon.some(([cx,cz])=>cx===u && cz===v))){
-        parts.push(BL.pokerFloor.chapelFlag(xb-xa,zb-za,x,z,++seed,lite));
+        parts.push(BL.pokerFloor.chapelFlag(right-left,zb-za,(left+right)/2,z,++seed,lite));
       }else flat(trim,polygon,rgb("#eceeec"));
     }
     return M.merge(...parts,trim);
@@ -611,7 +689,11 @@
       }else{
         const doorway=add(shell,null,0,0,2*b+.45);doorway.rotation.y=Math.PI;
         add(doorway,BL.pokerLoungeDoor.surround(),0,0,b);
-        for(const leaf of entry.leaves)add(doorway,leaf.geometry).position=leaf.position;
+        // The reversal swaps jambs. Both faces of each panel follow one hinge.
+        for(let i=0;i<2;i++){
+          const leaf=entry.leaves[i],outer=add(doorway,leaf.geometry);
+          outer.position=leaf.position;outer.rotation=entry.leaves[1-i].rotation;
+        }
       }
       for(const dir of [-1,1]){
         beam([dir*(a+ROOF.hangX),eave,s*(b+ROOF.hangZ)],[0,ridge+.14,s*(b+ROOF.hangZ)],.28,stone);
@@ -654,6 +736,10 @@
         push(wx,r.y+level-height/2,z-half,wx+s*out,r.y+level+height/2+.115,z+half);
       }
       push(wx,r.y+18.9,z-.76,wx+s*1.23,r.y+22.22,z+.76);
+    }
+    for(const s of [-1,1])for(const z of X.GROVE.rows){
+      const x=r.x+s*X.GROVE.x,d=X.GROVE.radius;
+      push(x-d,r.y,r.z+z-d,x+d,r.y+9,r.z+z+d);
     }
     // The gap's newels (`parapet`), 0.7 m square to the top of their balls, standing on the rim either side of the gap.
     for(const s of [-1,1])push(X.X+s*X.GAP_HALF,r.y-.1,X.LAND_Z-.6,X.X+s*(X.GAP_HALF+.7),r.y+1.75,X.LAND_Z+.1);
