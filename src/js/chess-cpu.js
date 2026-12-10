@@ -137,18 +137,18 @@
       next[p] = i0 + 1;
       return m;
     };
-    const margin = (score) => score >= MATE_BOUND ? 0 : band;
+    const margin = (score) => Math.abs(score) >= MATE_BOUND ? 0 : band;
     const finish = () => {
       const n = count[0], list = lists[0];
       let top = -INF, k = 0;
       for (let i = 0; i < n; i++) if (rootScore[i] > top) top = rootScore[i];
-      const floor = top - margin(top);
+      const spread = margin(top), floor = top - spread;
       for (let i = 0; i < n; i++) if (rootScore[i] >= floor) k++;
       let m = 0;
-      if (band > EPS && top < MATE_BOUND) {
+      if (spread > EPS) {
         // A weaker player: the best after a random handicap each.
         let pickScore = -INF;
-        for (let i = 0; i < n; i++) if (rootScore[i] >= floor) { const v = rootScore[i] - rng() * band; if (v > pickScore) { pickScore = v; m = list[i]; } }
+        for (let i = 0; i < n; i++) if (rootScore[i] >= floor) { const v = rootScore[i] - rng() * spread; if (v > pickScore) { pickScore = v; m = list[i]; } }
       } else {
         let r = Math.floor(rng() * k);
         for (let i = 0; i < n; i++) if (rootScore[i] >= floor && r-- === 0) { m = list[i]; break; }
@@ -183,7 +183,7 @@
             depth[c] = depth[ply] - 1;
             alpha[c] = -beta[ply];
             // At the root every move near the best keeps an exact score, for the even pick.
-            beta[c] = ply ? -alpha[ply] : best[0] === -INF ? INF : -(best[0] - margin(best[0]) - 1);
+            beta[c] = ply ? -alpha[ply] : best[0] === -INF ? INF : -Math.min(MATE_BOUND - 1, best[0] - margin(best[0]) - 1);
             ply = c; mode = DESCEND;
           }
         } else {

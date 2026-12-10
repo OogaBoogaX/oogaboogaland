@@ -186,7 +186,7 @@
     p.head.rotation.y = (c ? 0.35 : -0.35) * e;
   };
   const read = key => {
-    try { const n = localStorage.getItem(key); if (n !== null && Number.isSafeInteger(Number(n))) return Number(n); } catch { /* storage unavailable */ }
+    try { const raw = localStorage.getItem(key); if (raw !== null && raw.trim() !== "") { const n = Number(raw); if (Number.isSafeInteger(n)) return n; } } catch { /* storage unavailable */ }
     return null;
   };
   // `release(i)` is asked to paint table i when the visitor's game leaves it; without one it goes back to the start.
@@ -240,8 +240,8 @@
       // The clock's case is a node of its own, put away with its face and buttons for an untimed game.
       const caseNode = S.createNode({ geometry: caseMesh });
       cases.push(caseNode);
-      S.addChild(group, S.createNode({ geometry: mesh }), caseNode, deck);
-      S.addChild(deck, face);
+      S.addChild(group, S.createNode({ geometry: mesh }), deck);
+      S.addChild(deck, face, caseNode);
       for (let k = 0; k < 2; k++) {
         const c = S.createNode({ geometry: seatMesh, position: { x: 0, y: 0, z: (k ? -1 : 1) * (DEPTH + CHAIR_TUCK) }, rotation: { x: 0, y: k ? Math.PI : 0, z: 0 } });
         chairs.push(c); S.addChild(group, c);
@@ -284,6 +284,7 @@
         owner.piece = 0;
         if (ray.dy >= 0) return NaN;
         const k = (TOP - ray.oy) / ray.dy;
+        if (k <= 0) return NaN;
         toLocal(t, ray.ox + k * ray.dx, ray.oz + k * ray.dz, hit);
         if (flip[i]) { hit.x = -hit.x; hit.z = -hit.z; }
         const on = Math.abs(hit.x) < HALF && Math.abs(hit.z) < HALF;
@@ -294,6 +295,7 @@
             const v = shown[i * 64 + sq];
             if (!v || !grabbable(i, sq, v)) continue;
             const m = (TOP + PIECE_TALL[Math.abs(v)] * SQUARE / 2 - ray.oy) / ray.dy;
+            if (m <= 0) continue;
             const qx = ox + m * dx - ((sq & 7) - 3.5) * SQUARE, qz = oz + m * dz - (3.5 - (sq >> 3)) * SQUARE, d = Math.hypot(qx, qz);
             if (d < near) { near = d; square = sq; at = m; }
           }

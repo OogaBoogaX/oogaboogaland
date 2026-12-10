@@ -87,7 +87,7 @@
     : LOOKS[id] === "beard" ? { bald: true, face: "beard", noFlaps: true } : { bald: true, cleanShaven: true, noFlaps: true };
   // A pleated skirt from the waist to above the knee, at a height of one (the node scaled by the Ooga's), the root at
   // the hip: sixteen pleats with a darker band at the hem.
-  const skirts = new Map();
+  const skirts = M.scopedMap();
   const skirtOf = (color) => {
     let geo = skirts.get(color);
     if (!geo) {
@@ -990,7 +990,7 @@
       if (m) { members.splice(members.indexOf(m), 1); members.push(m); members.forEach((r, i) => { r.index = i; }); }
     }
     // The first waiter sits by the entrance (`keepHost`), at a table the visitor's held game does not hold.
-    { const e = order.findIndex((i, k) => k >= o && ENTRANCE[i]); if (e >= 0) { const x = order[o + 4]; order[o + 4] = order[e]; order[e] = x; } }
+    { const e = order.findIndex((i, k) => k >= o && ENTRANCE[i]); if (e >= 0) { const x = order[o + 2]; order[o + 2] = order[e]; order[e] = x; } }
     for (let g = 0; g < 2; g++) { const t = tables[order[o++]]; sitAt(members[first + 2 * g], t.seats[0]); sitAt(members[first + 2 * g + 1], t.seats[1]); begin(t); }
     for (let w = first + 4; w < first + 6; w++) sitAt(members[w], tables[order[o++]].seats[Math.floor(rand() * 2)]);
     for (let k = first + 6; k < members.length; k++) {

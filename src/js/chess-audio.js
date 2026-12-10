@@ -110,6 +110,7 @@
       g.setValueAtTime(0.0001, t);
       g.exponentialRampToValueAtTime(Math.max(0.0002, level), t + attack);
       g.exponentialRampToValueAtTime(0.0001, t + dur);
+      g.setValueAtTime(0, t + dur + 0.005);
       v.pan.pan.setValueAtTime(AT.pan, t);
       v.until = t + dur + 0.02;
     };
@@ -152,6 +153,7 @@
         g.exponentialRampToValueAtTime(0.0001, t + len);
         t += Math.max(len + 0.004, gap * (0.6 + Math.random() * 0.8));
       }
+      g.setValueAtTime(0, t + 0.005);
       v.until = t + 0.02;
     };
 
