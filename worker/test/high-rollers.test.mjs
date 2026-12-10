@@ -63,9 +63,10 @@ test("low intruders can evade, two guards reserve only one target, recovery surv
   assert.equal(s.catch,null);
   p.z=-72;R.leave(s,p.id);R.advance(s,players,1200);
   assert.equal(s.catch,null);assert.equal(R.delay(s,1200),Infinity);
-  p.z=-48.5;
+  s.guards[1].phase=0;
+  ({x:p.x,z:p.z}=M.patrol(s.guards[0],0,5000));
   R.visit(s,p,false,2000);
-  s.guards[1].z=s.guards[0].z;R.advance(s,players,2000);R.advance(s,players,4900);
+  R.advance(s,players,2000);R.advance(s,players,4900);
   assert.equal(s.catch,null);assert.equal(s.guards[0].target,0);
   R.advance(s,players,5000);
   const held=s.catch;assert.equal(held.id,7);
@@ -115,7 +116,7 @@ test("a cancelled boarding frees only its own place and an abandoned hold releas
   assert.equal(R.request(s,c,0,true,1300),"");
   assert.notEqual(R.passenger(s,b.id).slot,R.passenger(s,c.id).slot);
   R.advance(s,new Map([[2,b],[3,c]]),s.trip.end);
-  const intruder=player(4,0,9.9,-48.5);
+  const intruder=player(4,0,9.9,0);({x:intruder.x,z:intruder.z}=M.patrol(s.guards[0],0,18000));
   R.visit(s,intruder,false,15000);
   R.advance(s,new Map([[4,intruder]]),15000);R.advance(s,new Map([[4,intruder]]),18000);
   assert.ok(s.catch);

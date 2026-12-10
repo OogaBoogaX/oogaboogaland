@@ -618,7 +618,7 @@
     };
   };
   // The bull's resting yaw, and its carousel turn: one revolution a minute.
-  const BULL_YAW = -0.72, BULL_SPIN = 2 * Math.PI / 60;
+  const BULL_YAW = -0.72, BULL_PERIOD = 60000;
   const build = lite => {
     const g = gallery(lite), root = S.createNode(), packets = [], backlog=[];
     const count=CAPACITY+(lite?16:40);
@@ -738,8 +738,9 @@
       const step=dt*(fresh?1+chain.gale*2:.65), assembly=iceChain.assembly;
       const settle=1-Math.exp(-dt*5);
       if(floorVisible)quote(chain,now,camera);
-      // The bronze turns on its plinth like a carousel; reduced motion holds it where it stands.
-      if(!calm)bullTurn=(bullTurn+dt*BULL_SPIN)%(2*Math.PI);
+      // The bronze turns on its plinth like a carousel, a turn a minute on the room's clock, so every live player sees it
+      // (and anyone riding it) at the same angle; reduced motion holds it where it stands.
+      if(!calm)bullTurn=(BL.net.serverNow()%BULL_PERIOD)/BULL_PERIOD*2*Math.PI;
       bronze.rotation.y=BL.pokerBull.pose.yaw=BULL_YAW+bullTurn;
       waves.count=0;
       waves.surface[3]=time*.75;

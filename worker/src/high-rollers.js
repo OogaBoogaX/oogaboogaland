@@ -104,6 +104,12 @@ function route(from,to){
   }
   add(to.x,to.z);return path;
 }
+// A guard with nobody left to chase walks back to its patrol: along its aisle to the nearer of the deck's outer cross
+// aisles and on round the loop from there, all on the clock (`M.patrol`), so nothing is stepped or sent meanwhile.
+function resume(g,now){
+  g.ax=nearest(lanes,g.x);g.az=Math.abs(g.z+40)<Math.abs(g.z+65)?-40:-65;g.back=now;g.patrol=true;g.target=0;
+  g.phase=now+(Math.abs(g.ax-g.x)+Math.abs(g.az-g.z))/M.WALK-M.loopTime(g.ax,g.az);
+}
 // From where the drag starts, along the aisles to the launch spot in the middle aisle between the front tables, set
 // back from the ledge, the last leg facing the hall.
 function carryPath(p){
@@ -118,13 +124,13 @@ function under(p){
 }
 // A guard grabs the Ooga by the ankle where they stand, or, standing under one hovering, beams up to it and down again.
 function capture(s,p,index,g,now,beam){
-  const gz=beam?g.z:M.patrol(g,index,now);
-  const path=carryPath({x:g.x,z:gz});
+  const at=beam?g:M.patrol(g,index,now),gx=at.x,gz=at.z;
+  const path=carryPath({x:gx,z:gz});
   let length=0;
   for(let i=1;i<path.length;i++)length+=Math.hypot(path[i][0]-path[i-1][0],path[i][1]-path[i-1][1]);
   let dh=0;
   for(let i=1;i<path.length;i++)if(Math.hypot(path[i][0]-path[0][0],path[i][1]-path[0][1])>1e-6){dh=Math.atan2(path[i][0]-path[0][0],path[i][1]-path[0][1]);break;}
-  const start=now,a={id:p.id,event:s.revision+1,guard:index,start,beam,x:p.x,y:p.y,z:p.z,gx:g.x,gz,gh:Math.atan2(p.x-g.x,p.z-gz),dh,path};
+  const start=now,a={id:p.id,event:s.revision+1,guard:index,start,beam,x:p.x,y:p.y,z:p.z,gx,gz,gh:Math.atan2(p.x-gx,p.z-gz),dh,path};
   // (the swing starts in its last strides, so the throw follows the drag with no pause)
   a.release=M.dragStart(a)+Math.ceil(length/M.DRAG)+M.WINDUP-200;
   // Faceted surface at x=4.1, between the ridge and the first full-detail join.
@@ -144,10 +150,10 @@ function pursue(s,players,now){
     for(const a of s.chase){
       const p=players.get(a.id);
       if(!p || p.held || !over(p) || p.cabinet || p.pokerVoice!=null || controlled(s,p.id) || now-a.since<CHASE)continue;
-      const d=Math.hypot(g.x-p.x,M.patrol(g,index,now)-p.z);
+      const at=M.patrol(g,index,now),d=Math.hypot(at.x-p.x,at.z-p.z);
       if(d<distance){distance=d;target=p;}
     }
-    if(target && g.patrol){g.z=M.patrol(g,index,now);g.patrol=false;}
+    if(target && g.patrol){const at=M.patrol(g,index,now);g.x=at.x;g.z=at.z;g.patrol=false;g.back=0;}
     g.target=target?.id || 0;
     if(!target)continue;
     // a hovering Ooga: run to the deck under it first, then beam up
@@ -204,6 +210,7 @@ export function advance(s,players,now){
     if(p)M.caught(a,now,p);
     s.catch=null;
   }
+  if(!s.chase.length)for(const [index,g] of s.guards.entries())if(!g.patrol && s.catch?.guard!==index)resume(g,now);
   if(s.pane.broken && now>=s.pane.repair){
     const occupied=Array.from(players.values()).some(p=>p.zone==="emberden" && Math.abs(p.x-4.1)<1.8 && Math.abs(p.z+27)<1.8 && p.y>13 && p.y<18);
     if(occupied)s.pane.repair=now+1000;

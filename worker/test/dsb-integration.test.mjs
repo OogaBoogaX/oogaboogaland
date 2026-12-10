@@ -711,7 +711,8 @@ test("High Rollers room sends two visitors and a late arrival the same manifest 
   room.rollers=structuredClone(saved.get("rollers"));
   now=room.rollers.trip.end;room.advanceRollers();
   assert.ok(room.deckGuest(1));
-  Object.assign(b.p,{x:0,y:9.9,z:-48.5});
+  const at=globalThis.BL.rollerMotion.patrol(room.rollers.guards[0],0,now+3000);
+  Object.assign(b.p,{x:at.x,y:9.9,z:at.z});
   await room.rollerEntry(b.p,null);
   assert.equal(b.sent.at(-1).held,null);
   now+=3000;room.advanceRollers();

@@ -8,8 +8,51 @@
   const clamp=t=>Math.max(0,Math.min(1,t));
   const ease=t=>{t=clamp(t);return t*t*(3-2*t);};
   const mix=(a,b,t)=>a+(b-a)*t;
-  // Idle patrols use the shared clock. The room samples the same path once when pursuit starts.
-  const patrol=(guard,index,now)=>guard.z+(guard.patrol ? .82*Math.sin(now/2200+index*Math.PI):0);
+  // Idle patrols walk the deck's outer aisles upright on the shared clock, round and round, stopping a while now and then
+  // to look out (`LOOP`: each corner or stop, how long it stops there in ms and which way it faces meanwhile), the two
+  // guards half a lap apart. A guard back from a chase (the room's `resume`: `back`, when it set off, and `ax`, `az`, the
+  // loop's point it walks to, along its aisle and then its cross aisle) picks the loop up there (`phase`). The room
+  // samples the same path once when pursuit starts.
+  const WALK=.0011,LOOP=[[-17.85,-40,0,NaN],[0,-40,7000,0],[17.85,-40,0,NaN],[17.85,-65,6000,Math.PI/2],[-17.85,-65,0,NaN]];
+  const legs=[];let PERIOD=0;
+  for(let i=0;i<LOOP.length;i++){
+    const [x,z,hold,face]=LOOP[i],[nx,nz]=LOOP[(i+1)%LOOP.length],walk=Math.hypot(nx-x,nz-z)/WALK;
+    legs.push({x,z,hold,face,nx,nz,at:PERIOD,walk});PERIOD+=hold+walk;
+  }
+  const loopAt=(t,out)=>{
+    t=(t%PERIOD+PERIOD)%PERIOD;
+    for(const l of legs){
+      if(t<l.at+l.hold){out.x=l.x;out.z=l.z;out.moving=false;out.face=l.face;return out;}
+      if(t<l.at+l.hold+l.walk){
+        const k=(t-l.at-l.hold)/l.walk;
+        out.x=mix(l.x,l.nx,k);out.z=mix(l.z,l.nz,k);out.moving=true;out.face=Math.atan2(l.nx-l.x,l.nz-l.z);return out;
+      }
+    }
+    return out;
+  };
+  // When in the loop a guard walks on from (x, z), a point on it.
+  const loopTime=(x,z)=>{
+    let best=Infinity,time=0;
+    for(const l of legs){
+      const dx=l.nx-l.x,dz=l.nz-l.z,k=clamp(((x-l.x)*dx+(z-l.z)*dz)/(dx*dx+dz*dz)),d=Math.hypot(l.x+dx*k-x,l.z+dz*k-z);
+      if(d<best){best=d;time=l.at+l.hold+k*l.walk;}
+    }
+    return time;
+  };
+  const SPOT={x:0,z:0,moving:false,face:NaN};
+  const patrol=(guard,index,now,out=SPOT)=>{
+    if(!guard.patrol){out.x=guard.x;out.z=guard.z;out.moving=false;out.face=NaN;return out;}
+    if(guard.back){
+      const d1=Math.abs(guard.ax-guard.x),d2=Math.abs(guard.az-guard.z),k=(now-guard.back)*WALK;
+      if(k<d1+d2){
+        out.moving=true;
+        if(k<d1){out.x=mix(guard.x,guard.ax,k/d1);out.z=guard.z;out.face=Math.atan2(guard.ax-guard.x,0);}
+        else{out.x=guard.ax;out.z=mix(guard.z,guard.az,(k-d1)/d2);out.face=Math.atan2(0,guard.az-guard.z);}
+        return out;
+      }
+    }
+    return loopAt(now-(guard.phase ?? -index*PERIOD/2),out);
+  };
   const cabin=(trip,now,out)=>{
     const moving=now-trip.close-doors,progress=ease(moving/travel);
     out.y=mix(trip.from,trip.to,progress);
@@ -90,5 +133,5 @@
     out.lower=ease((now-a.end+UP+LOWER)/LOWER);out.daze=1-out.lower;
     return out;
   };
-  BL.rollerMotion={height,toss,board,doors,travel,exit,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,cabin,rider,caught};
+  BL.rollerMotion={height,toss,board,doors,travel,exit,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,rider,caught};
 })();
