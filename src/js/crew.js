@@ -473,6 +473,8 @@
     };
     const attachPet = (cave) => {
       const node = cave.parts.dog, p = node.position;
+      // Published character files carry the reptile rig and hat-rider trait, but no wardrobe size class.
+      if (!node.petSize && node.reptile && cave.traits.petRidesHat) node.petSize = "small";
       removeChild(cave.root, node);
       addChild(root, node);
       node.visible = false;
@@ -666,6 +668,11 @@
         return;
       }
       pet.flame.visible = false;
+      // A grounded pet stays where it is while its owner aims from a fixed spot.
+      // A scene's assigned mark, a landing or a relocation still gets its normal placement.
+      const planted = dt > 0 && cave.weapon?.aiming && pet.warm && !rehold && !hold && !seat && !resting && !beside
+        && Math.abs(mx) + Math.abs(my) + Math.abs(mz) < 1e-7;
+      if (planted) { tx = pet.x; tz = pet.z; pet.speed = 0; }
       const dx = tx - pet.x, dz = tz - pet.z, d = Math.hypot(dx, dz);
       let moving = false, distance = 0, snap = d > PET_SNAP, along = 0;
       const large = !!pet.reptile || pet.runHeight * node.scale.y >= RUN.height && pet.runLength * node.scale.z >= RUN.length;
@@ -715,7 +722,7 @@
           }
         }
         // At its spot and still, it turns the way its Ooga faces (or the way a held spot says).
-        if (d < 0.25 && pet.speed < 0.2) pet.heading += wrapAngle(face - pet.heading) * Math.min(1, dt * 3);
+        if (!planted && d < 0.25 && pet.speed < 0.2) pet.heading += wrapAngle(face - pet.heading) * Math.min(1, dt * 3);
       }
       // Kept from its spot by the bed (up on the cloth, a step too high to come down), it turns up there.
       pet.wait = beside && !moving && d > PET_ARRIVE ? pet.wait + Math.max(0, dt) : 0;
