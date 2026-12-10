@@ -4,7 +4,6 @@
 // key is silently skipped by the world's carvers and the reading loses a letter. Rows are three to five cells wide;
 // fixed-width labels fit each glyph into their existing slot. `lettering(text)` draws text as one pixel path in an
 // SVG scaled by its element's CSS height; `letter(el, words)` swaps an element's words for that lettering and labels it.
-// `signable(text)` says whether the alphabet spells every character of a text (a name may not).
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -122,9 +121,5 @@
     el.setAttribute("aria-label", text);
     el.replaceChildren(lettering(text));
   };
-  const signable = (raw) => {
-    for (const ch of String(raw)) if (ch !== " " && !SIGN_GLYPHS[ch]) return false;
-    return true;
-  };
-  BL.signGlyphs = { SIGN_GLYPHS, lettering, letter, signable };
+  BL.signGlyphs = { SIGN_GLYPHS, lettering, letter };
 })();
