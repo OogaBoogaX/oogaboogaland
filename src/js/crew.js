@@ -305,9 +305,15 @@
         if (fits && hi < 0) hi = s;
         if (hi >= 0) { if (fits) lo = s; else break; }
       }
-      const mid = Math.round((lo + hi) / 2);
-      seat.r[a] = reach * mid / steps;
-      seat.y[a] = heights[mid];
+      let stand = Math.round((lo + hi) / 2);
+      // On the dragon's side of a raised crown, tuck its flank against the stem.
+      // Stop before its footprint would climb above the original standing surface.
+      if (dog.reptile && dog.petSize === "small" && a === 3 * n / 4 && lo > 0 && heights[lo - 1] > heights[stand]) {
+        const surface = heights[stand];
+        while (stand > lo && heights[stand - 1] === surface) stand--;
+      }
+      seat.r[a] = reach * stand / steps;
+      seat.y[a] = heights[stand];
       if (dog.petSize === "small" && !Number.isFinite(seat.y[a])) seat.shoulder = true;
     }
     if (dog.reptile && dog.tail && dog.petSize === "small" && !seat.shoulder) {
