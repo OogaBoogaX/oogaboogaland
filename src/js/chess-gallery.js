@@ -324,11 +324,16 @@
       box(12.25, 7.14, 0.15, "#c19560", 0, 3.65, 0.15)) }), face);
     S.addChild(root, wall);
     const matchInk = canvas(768, 192);
-    // A board's words in the carved signs' lettering, `size` tall over the baseline `y`, as the world's signs are; words
-    // the signs cannot spell (a name, the pieces' symbols) in `font` instead.
-    const label = (c, text, x, y, size, align, max, font) => {
-      if (BL.signGlyphs.signable(text)) { BL.signGlyphs.paint(c, text, x, y - size, size, align, max); return; }
-      c.font = font; c.textAlign = align; c.fillText(text, x, y, max);
+    // The boards are lettered and coloured as the island's Oogatron is: its 5x7 capitals (`jumbotronFont`) on its dark
+    // screen, headings in its orange, names in white, ranks dim and ratings in its blue. `say` draws words `scale` pixels
+    // a font pixel from `top` down, aligned on `x`, a step smaller (to half, then cut short) where they would pass `max`.
+    const INK = { bg: "#0a0c0a", text: "#f3efe4", dim: "#a6a6a2", accent: "#d8892b", blue: "#6f9fca", red: "#e5533d", amber: "#f5c542" };
+    const say = (c, raw, x, top, scale, align, max, color) => {
+      const J = BL.jumbotronFont, min = Math.max(1, Math.ceil(scale / 2));
+      let s = scale;
+      while (s > min && J.measureText(raw, s) > max) s--;
+      const text = J.fitText(raw, max, s), w = J.measureText(text, s);
+      J.drawText(c, text, align === "center" ? Math.round(x - w / 2) : align === "right" ? x - w : x, top + (scale - s) * 3.5, color, s);
     };
     const displayFace = (x, y, z, yaw, width, height) => {
       const n = S.createNode({ position: { x, y, z }, rotation: { x: 0, y: yaw, z: 0 } });
@@ -345,18 +350,17 @@
       face.n.geometry = BL.poolModels.panelFrom(matchInk, 768, 192, face.width / 768, face.height / 192, null, face.n.geometry);
     };
     const clearDisplay = () => {
-      matchInk.fillStyle = "#111e20"; matchInk.fillRect(0, 0, 768, 192);
-      matchInk.textAlign = "center";
+      matchInk.fillStyle = INK.bg; matchInk.fillRect(0, 0, 768, 192);
     };
-    const paintDisplay = (face, top, bottom, turn = false) => {
+    // `head` letters the top line as a heading (the idle screen's name), else as a name; `turn` lights it.
+    const paintDisplay = (face, top, bottom, turn = false, head = false) => {
       const key = top + "\n" + bottom + "\n" + turn;
       if (key === face.key) return;
       face.key = key;
       clearDisplay();
-      if (turn) { matchInk.fillStyle = "#ffd38a"; matchInk.fillRect(8, 8, 752, 84); }
-      matchInk.fillStyle = turn ? "#182124" : "#ffd38a";
-      label(matchInk, top, 384, 74, 48, "center", 740, "bold 57px sans-serif");
-      matchInk.fillStyle = "#e6efe5"; label(matchInk, bottom, 384, 156, 46, "center", 740, "54px sans-serif");
+      if (turn) { matchInk.fillStyle = INK.accent; matchInk.fillRect(8, 8, 752, 84); }
+      say(matchInk, top, 384, 22, 7, "center", 740, turn ? INK.bg : head ? INK.accent : INK.text);
+      say(matchInk, bottom, 384, 116, 6, "center", 740, head ? INK.dim : INK.blue);
       uploadDisplay(face);
     };
     const sides = ["w", "b"], names = ["", ""], captures = ["", ""];
@@ -367,18 +371,15 @@
       if (!changed && whiteSec === w && blackSec === b && lastTurn === turn) return;
       whiteSec = w; blackSec = b; lastTurn = turn;
       clearDisplay();
-      matchInk.fillStyle = "#53615c"; matchInk.fillRect(383, 8, 2, 176);
+      matchInk.fillStyle = INK.dim; matchInk.fillRect(383, 8, 2, 176);
       for (let i = 0; i < 2; i++) {
         const left = i * 384, x = left + 192, side = sides[i], on = side === turn;
-        if (on) { matchInk.fillStyle = "#ffd38a"; matchInk.fillRect(left + 8, 6, 368, 51); }
-        matchInk.fillStyle = on ? "#182124" : "#e6efe5";
-        label(matchInk, names[i], x, 44, 32, "center", 348, "bold 39px sans-serif");
+        if (on) { matchInk.fillStyle = INK.accent; matchInk.fillRect(left + 8, 6, 368, 51); }
+        say(matchInk, names[i], x, 14, 5, "center", 348, on ? INK.bg : INK.text);
         const ms = state.untimed ? -1 : state.clocks[side], low = ms >= 0 && ms <= MINUTE_MS, critical = ms >= 0 && ms <= COUNTDOWN_MS;
-        if (low) { matchInk.fillStyle = critical ? "#542921" : "#44341c"; matchInk.fillRect(left + 8, 63, 368, 69); }
-        matchInk.fillStyle = critical ? "#ff8b72" : low ? "#ffd27a" : "#fff1cf";
-        if (ms >= 0) label(matchInk, fmt(ms), x, 116, 46, "center", 354, "bold 52px monospace");
-        matchInk.fillStyle = "#d3ded8";
-        label(matchInk, captures[i], x, 174, 34, "center", 354, "40px sans-serif");
+        if (low) { matchInk.fillStyle = critical ? "#3a1410" : "#2e2410"; matchInk.fillRect(left + 8, 63, 368, 69); }
+        if (ms >= 0) say(matchInk, fmt(ms), x, 74, 7, "center", 354, critical ? INK.red : low ? INK.amber : INK.text);
+        say(matchInk, captures[i], x, 148, 4, "center", 354, INK.dim);
       }
       screens[0].key = null;
       uploadDisplay(screens[0]);
@@ -391,17 +392,17 @@
         const side = sides[i], own = active && side === play.side, name = active ? (own ? play.player || "Challenger" : rival) : "";
         paintDisplay(plates[i], name || (i ? "Black" : "White"), active ? String(own ? ratings.get(name) ?? 1200 : rivalRating) + " Elo" : "Open",
           !!active && !state.result && state.turn === side);
-        const symbols = i ? " ♙♘♗♖♕" : " ♟♞♝♜♛";
+        // What the side took, heaviest first, by its letters: "Q 2N 3P".
         let taken = "";
-        if (active) for (let t = 1; t <= 5; t++) taken += symbols[t].repeat(play.captured[side][t]);
-        if (!taken) taken = "—";
+        if (active) for (let t = 5; t >= 1; t--) { const n = play.captured[side][t]; if (n) taken += (taken ? " " : "") + (n > 1 ? n : "") + "PNBRQ"[t - 1]; }
+        if (!taken) taken = "-";
         if (name !== names[i] || taken !== captures[i]) changed = true;
         names[i] = name; captures[i] = taken;
       }
       if (active) matchClocks(state, changed);
       else {
         whiteSec = blackSec = -1;
-        paintDisplay(screens[0], "Gambit Pit", "Awaiting players");
+        paintDisplay(screens[0], "Gambit Pit", "Awaiting players", false, true);
         screens[1].n.geometry = screens[0].n.geometry;
       }
     };
@@ -409,19 +410,18 @@
       const rows = Array.from(ratings).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
       const pages = Math.max(1, Math.ceil(rows.length / PAGE));
       page %= pages;
-      ink.fillStyle = "#242a29"; ink.fillRect(0, 0, 960, 552);
-      ink.fillStyle = "#eaba78"; label(ink, "Leaders", 48, 70, 42, "left", 864, "bold 42px Georgia, serif");
-      ink.fillStyle = "#d7cbb4"; label(ink, "Character Elo - This browser", 50, 109, 20, "left", 864, "21px sans-serif");
-      ink.fillStyle = "#a68558"; ink.fillRect(48, 130, 864, 3);
-      if (!rows.length) label(ink, "Finish a game to earn a place here.", 50, 224, 24, "left", 864, "28px Georgia, serif");
+      ink.fillStyle = INK.bg; ink.fillRect(0, 0, 960, 552);
+      say(ink, "Leaders", 48, 44, 6, "left", 520, INK.accent);
+      say(ink, "Elo · This browser", 912, 62, 3, "right", 360, INK.dim);
+      ink.fillStyle = INK.dim; ink.fillRect(40, 102, 880, 3);
+      if (!rows.length) say(ink, "Finish a game to earn a place here.", 50, 140, 4, "left", 860, INK.dim);
       for (let i = page * PAGE; i < Math.min(rows.length, (page + 1) * PAGE); i++) {
-        const y = 185 + (i % PAGE) * 53;
-        ink.fillStyle = "#cba672"; label(ink, String(i + 1), 50, y, 22, "left", 50, "22px sans-serif");
-        ink.fillStyle = "#fff0ce"; label(ink, rows[i][0], 110, y, 26, "left", 640, "30px Georgia, serif");
-        label(ink, String(rows[i][1]), 908, y, 26, "right", 160, "30px Georgia, serif");
+        const y = 128 + (i % PAGE) * 53;
+        say(ink, String(i + 1), 50, y, 5, "left", 50, i === 0 ? INK.accent : INK.dim);
+        say(ink, rows[i][0], 110, y, 5, "left", 640, INK.text);
+        say(ink, String(rows[i][1]), 908, y, 5, "right", 160, INK.blue);
       }
-      ink.fillStyle = "#d7cbb4";
-      if (pages > 1) label(ink, `Tap for next page - ${page + 1}/${pages}`, 50, 519, 18, "left", 864, "20px sans-serif");
+      if (pages > 1) say(ink, `Tap for next page · ${page + 1}/${pages}`, 50, 508, 3, "left", 860, INK.dim);
       face.geometry = BL.poolModels.panelFrom(ink, 960, 552, 1 / 80, 1 / 80, null, face.geometry);
     };
     const currentRating = name => read(KEY + name) ?? ratings.get(name) ?? null;

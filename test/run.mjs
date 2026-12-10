@@ -43180,7 +43180,7 @@ const chessPlay = { name: "chess game", why: "playthrough: a visitor picks a sid
   await chessClick(b, await sq("a1")); await chessClick(b, await sq("a8"));
   await b.evaluate(`window.__ooga.advance(6, 1 / 30)`);
   const mated = await chessState(b);
-  record("chess playthrough: the rook's mate ends the game, shows Checkmate on the results card, and the pieces finish acting it out", mated.result && mated.result.kind === "mate" && mated.result.winner === "w" && mated.results && mated.title === "Checkmate" && !mated.busy, JSON.stringify(mated));
+  record("chess playthrough: the rook's mate ends the game, shows Checkmate on the results card, and the pieces finish acting it out", mated.result && mated.result.kind === "mate" && mated.result.winner === "w" && mated.results && mated.title === "CHECKMATE" && !mated.busy, JSON.stringify(mated));
   await b.evaluate(`document.querySelector('[data-chess-action="again"]').click()`);
   const again = await chessState(b);
   // More moves than the queue holds, ordered at once: every figure still ends on the sim's own square.

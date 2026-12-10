@@ -1967,7 +1967,7 @@
     }
     if (kingAlarm > 0) kingAlarm = Math.max(0, kingAlarm - dt);
     showCoach();
-    panel.title(seated || atTable() ? "Practice table" : "Gambit Pit");
+    panel.title(seated || atTable() ? "PRACTICE TABLE" : "GAMBIT PIT");
     if (game) {
       // Before each side's first move no clock runs: neither is lit, and the side to move's window counts down instead.
       const s = game.state(), active = s.result || play.paused || adjourned() || s.first >= 0 ? "" : s.turn;

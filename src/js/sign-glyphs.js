@@ -4,10 +4,7 @@
 // key is silently skipped by the world's carvers and the reading loses a letter. Rows are three to five cells wide;
 // fixed-width labels fit each glyph into their existing slot. `lettering(text)` draws text as one pixel path in an
 // SVG scaled by its element's CSS height; `letter(el, words)` swaps an element's words for that lettering and labels it.
-// `signable(text)` says whether the alphabet spells every character of a text (a name may not); `paint(ctx, text,
-// x, y, size, align, max)` draws it on a 2D canvas in the context's fill style, its letters `size` pixels tall from
-// `y` down, aligned "left", "center" or "right" on `x` and squeezed to `max` pixels wide where given, and returns how
-// wide it drew (a character it cannot spell is left out).
+// `signable(text)` says whether the alphabet spells every character of a text (a name may not).
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -129,24 +126,5 @@
     for (const ch of String(raw)) if (ch !== " " && !SIGN_GLYPHS[ch]) return false;
     return true;
   };
-  const paint = (ctx, raw, x, y, size, align = "left", max = Infinity) => {
-    const text = signText(String(raw));
-    let cells = -1;
-    for (const ch of text) cells += ch === " " ? 2 : SIGN_GLYPHS[ch] ? 4 : 0;
-    if (cells <= 0) return 0;
-    const cell = Math.min(size / 5, max / cells), width = cells * cell;
-    let left = align === "center" ? x - width / 2 : align === "right" ? x - width : x, cursor = 0;
-    for (const ch of text) {
-      if (ch === " ") { cursor += 2; continue; }
-      const glyph = SIGN_GLYPHS[ch];
-      if (!glyph) continue;
-      const sx = 3 / glyph[0].length, w = 0.82 * sx * cell, h = 0.82 * cell;
-      for (let row = 0; row < glyph.length; row++) {
-        for (let col = 0; col < glyph[row].length; col++) if (glyph[row][col] === "1") ctx.fillRect(left + (cursor + col * sx) * cell, y + row * cell, w, h);
-      }
-      cursor += 4;
-    }
-    return width;
-  };
-  BL.signGlyphs = { SIGN_GLYPHS, lettering, letter, signable, paint };
+  BL.signGlyphs = { SIGN_GLYPHS, lettering, letter, signable };
 })();
