@@ -52253,6 +52253,13 @@ const petRideChecks = BL => {
   records.get(81).rest=[0,3,0,0,0,0];tick(1);const remoteExit=R.pet.ride.kind===0;
   records.get(81).rest=0;tick(180);
   const remoteRestDown=atHeel();
+  const rec=records.get(81), fixed={x:R.pet.x,z:R.pet.z,yaw:R.pet.heading,step:R.pet.step};
+  rec.weapon=4;
+  for(let i=0;i<90;i++){rec.yaw+=Math.PI/45;tick(1);}
+  const planted=R.pet.x===fixed.x&&R.pet.z===fixed.z&&R.pet.heading===fixed.yaw&&R.pet.step===fixed.step;
+  for(let i=0;i<30;i++){rec.x+=0.04;tick(1);}
+  record("pets: turning in combat holds a remote companion in place until its owner moves",
+    planted&&R.pet.step>fixed.step&&Math.hypot(R.pet.x-fixed.x,R.pet.z-fixed.z)>0.1);
   records.delete(81);tick(1);const removed=!rdog.parent;
   record("pets: a live player's dog trots after their shared movement, catches up, relocates and disposes cleanly, and rides the hat from the existing jet state",
     remoteHeel&&remoteUp&&remoteFlying&&remoteDown&&lag&&remoteTrots&&followed&&snapped&&remoteRest&&remoteExit&&remoteRestDown&&removed,JSON.stringify({remoteHeel,remoteUp,remoteFlying,remoteDown,lag,remoteTrots,followed,snapped,remoteRest,remoteExit,remoteRestDown,removed}));
