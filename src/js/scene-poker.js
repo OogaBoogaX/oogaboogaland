@@ -755,6 +755,10 @@
         if(roofHeight(bx,bz)>y+.24)return false;
         return y>c.y+1.05 || !R.onDeck(ax,az) && !R.onBridge(ax,az);
       }
+      // A jetpacker on a walkway who has risen over its rails flies out over them; out there the rooftop's rules take it
+      // (see the update), over the water and up onto the vault.
+      if(salon<0 && actor.jet && nearGround(ax,az) && y>railTop(ax,az) &&
+        (overWater(bx,bz) || nearGround(bx,bz) && walkGround(bx,bz)===-Infinity))return true;
       if(salon<0){
         const stairs=BL.pokerVaultStairs,r=actor.bodyRadius, treadFeet=stairFeet(y);
         if((BL.pokerBasement.floorAt(ax,az,y)!==-Infinity || BL.pokerBasement.floorAt(bx,bz,y)!==-Infinity)){
@@ -784,6 +788,9 @@
         // Out on the crossing the bridge and the island are the crossing's to judge, the chapel the lounge's; the
         // walkway's gap at the bridge head lets a body through only within the deck's width.
         const C=BL.pokerCrossing,r=actor.bodyRadius,za=C.worldZone(ax,az),zb=C.worldZone(bx,bz);
+        // Up on the chapel's roof (or over it) a flyer goes where it likes over it; off its edge only out over the island.
+        if(salon<0 && (onChapelRoof(ax,az,y) || chapelRoofAt(bx,bz)>-Infinity && y>=chapelRoofAt(bx,bz)-BL.pilot.WALK.step))
+          return chapelRoofAt(bx,bz)>-Infinity ? y>=chapelRoofAt(bx,bz)-BL.pilot.WALK.step : C.clear(-bz,bx,-bz,bx,r);
         if(y+h>chapelCeiling(bx,bz,r))return false;
         if(za===C.ZONE.CHAPEL && zb===C.ZONE.CHAPEL)return BL.pokerSalons.loungeWalk(salons,-az,ax,-bz,bx,r);
         const walk=BL.pokerPromenade;
@@ -1050,6 +1057,7 @@
     }
     if(salon<0 && avatar){
       const feet=Number.isFinite(from)?from:avatar.root.position.y-avatar.baseY;
+      if(onChapelRoof(x,z,feet))return chapelRoofAt(x,z);
       const level=BL.pokerBasement.floorAt(x,z,feet);
       if(level!==-Infinity)return level;
       const stair=BL.pokerVaultStairs.heightAt(x,z,stairFeet(feet));
@@ -1075,6 +1083,16 @@
     return salon>=0?currentSalon().y:0;
   };
   // Match the flying body's headroom to the arched doorway and the stone vault above the nave.
+  // The chapel's gable roof as ground for a flyer: its top's height over a world point (the ridge along the nave, falling
+  // to the eaves past the walls, as poker-lounge-exterior.js lays its stone and copper), or -Infinity off it. An Ooga at
+  // or over it (`onChapelRoof`) is outside on the island, never in the nave under it.
+  const chapelRoofAt = (worldX,worldZ) => {
+    const C=BL.pokerCrossing,F=BL.pokerLoungeExterior.ROOF,a=C.CHAPEL.w/2+F.hangX,u=Math.abs(-worldZ-C.X);
+    if(u>a || Math.abs(worldX-C.CHAPEL_Z)>C.CHAPEL.d/2+F.hangZ)return -Infinity;
+    const eave=C.CHAPEL.h-F.eaveDrop, ridge=eave+F.rise+.14;
+    return ridge+(eave-ridge)*u/a+.2;
+  };
+  const onChapelRoof = (x,z,feet) => { const h=chapelRoofAt(x,z); return h>-Infinity && feet>=h-BL.pilot.WALK.step; };
   const chapelCeiling = (worldX,worldZ,radius) => {
     const x=-worldZ,z=worldX;
     const C=BL.pokerCrossing;
@@ -1188,7 +1206,7 @@
   // the roof pane bursts into the terrace glass's shards; and the duel's stun birds circle the Ooga's head where it
   // lands. The Ooga is posed as the island's gorillas held theirs (scene-hub.js `grabbedOogaPose`).
   const dragHand=new Float64Array(3),dragFoot=new Float64Array(3),launchFrom={event:-1,x:0,y:0,z:0,tilt:0};
-  const dragMotion={dragging:false,hugging:false,throwProgress:0,walkGait:"gallop"},chaseMotion={headYaw:0,headPitch:0};
+  const dragMotion={dragging:false,hugging:false,throwProgress:0,walkGait:"gallop"},chaseMotion={headYaw:0,headPitch:0},guardAt={x:0,z:0,moving:false,face:NaN};
   const SHARDS=60,SHARD_LIFE=2.9,shardMotion=new Float64Array(SHARDS*11),shardNodes=[];
   // Each guard glyphs out into its code form as a chase starts (or a beam catch does), stays so through the drag and
   // the throw, and glyphs back once it has let go or the chase ends: `on` says
@@ -1332,9 +1350,11 @@
         if(hidden)rig.root.visible=false;
       }else{
         // A chase gallops on all fours, eased toward the room's steps so it runs smoothly between them.
-        const z=m.patrol(g,i,now),k=g.target?Math.min(1,dt*12):1,x=p.x+(g.x-p.x)*k,zz=p.z+(z-p.z)*k;
+        // Patrolling it walks upright round the deck's outer aisles, turning to look out where it stops.
+        const at=m.patrol(g,i,now,guardAt),k=g.target?Math.min(1,dt*12):1,x=p.x+(at.x-p.x)*k,zz=p.z+(at.z-p.z)*k;
         if(Math.hypot(x-p.x,zz-p.z)>1e-4)rig.root.rotation.y=Math.atan2(x-p.x,zz-p.z);
-        const speed=g.target ? 7.6 : g.patrol ? .37 : 0;
+        else if(!g.target && Number.isFinite(at.face))rig.root.rotation.y=turnToward(rig.root.rotation.y,at.face,Math.min(1,dt*3));
+        const speed=g.target ? 7.6 : at.moving ? m.WALK*1000 : 0;
         // its head turned to the Ooga it chases, as far as a neck turns, and tipped back to look up at one overhead, easing
         // back once it has none
         const prey=g.target?heldBody(g.target):null,to=prey?prey.root.position:null;
@@ -3878,7 +3898,7 @@
     const name = [world.pilot, requested, BL.net.preferredCharacter()?.handle].find(n => BL.contributors.activeRoster.some(c => c.name === n && mayPick(c))) || (BL.contributors.activeRoster.find(mayPick) || BL.contributors.activeRoster[0]).name;
     world.pilot = null;
     const playerWorld = { level: 0, weapons: new Map(), magazine: { owned: false, count: 0, ammo: 0, carrier: null } };
-    const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: false, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: ground, walkable: floorWalk, ceilingAt: (x,z,feet,cave) => Math.min(undergroundCeiling(x,z,feet,cave), cave===avatar && salon<=0 ? chapelCeiling(x,z,cave.bodyRadius) : Infinity), jetpackAllowed:terracePackAllowed, useNear: () => { if(blackjack?.active || blackjack?.approach(true) || liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return true; if (carry.phase === HOLD) { throwNow(); return true; } if (scripted()) return true; if(salons.heirlooms?.modal)return true; if(loungeChair){sitLounge(loungeChair.node);return true;} if (avatar.hop > .18 && (salon===0 || avatar.jet)) return false; if(salon===0 && useLoungeItem() || useStation())return true; const feet=avatar.root.position; if(roofLevel() && suiteVisit.openDeck(BL.highRollers.near(feet.x,feet.z),rollerState?.admitted))return true; if(salon<0 && !seated && seatTable<0 && suiteVisit.use(feet.x,feet.y-avatar.baseY,feet.z))return true; const chair=chairNear(); if(chair){sitLounge(chair);return true;} const spectatorSeat=nearbyVisitorSeat(); if(spectatorSeat && sitOnFurniture(spectatorSeat))return true; const boothSeat=nearbyBoothSeat(); if(boothSeat && sitAtBooth(boothSeat))return true; if (nearPhoto()) { usePhoto(); return true; } if (nearWesternTree()) { readGreeting(); return true; } if (nearScope()) { useScope(); return true; } if (nearCoin()) { openHtlc(); return true; } if (nearCashier()) { useCashier(); return true; } const ice=nearIce(); if(ice){useIce(ice);return true;} const door = nearDoor(); if (door >= 0) { useDoor(door); return true; } if (nearPackControl()) { chooseLoungePack(); return true; } if (roofLevel() || salon===0 && avatar.jet) return false; if (salon >= 0) return true; const i = nearPlacard(); if (i >= 0) openPlacard(i); else if (nearMusic()) openCredits(); else if (nearGame()) hud.toast(BL.pokerGames.WATCH_ONLY); else return false; return true; }, residentPose: cave => {
+    const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: false, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: ground, walkable: floorWalk, ceilingAt: (x,z,feet,cave) => Math.min(undergroundCeiling(x,z,feet,cave), cave===avatar && salon<=0 && !(salon<0 && onChapelRoof(x,z,feet)) ? chapelCeiling(x,z,cave.bodyRadius) : Infinity), jetpackAllowed:terracePackAllowed, useNear: () => { if(blackjack?.active || blackjack?.approach(true) || liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return true; if (carry.phase === HOLD) { throwNow(); return true; } if (scripted()) return true; if(salons.heirlooms?.modal)return true; if(loungeChair){sitLounge(loungeChair.node);return true;} if (avatar.hop > .18 && (salon===0 || avatar.jet)) return false; if(salon===0 && useLoungeItem() || useStation())return true; const feet=avatar.root.position; if(roofLevel() && suiteVisit.openDeck(BL.highRollers.near(feet.x,feet.z),rollerState?.admitted))return true; if(salon<0 && !seated && seatTable<0 && suiteVisit.use(feet.x,feet.y-avatar.baseY,feet.z))return true; const chair=chairNear(); if(chair){sitLounge(chair);return true;} const spectatorSeat=nearbyVisitorSeat(); if(spectatorSeat && sitOnFurniture(spectatorSeat))return true; const boothSeat=nearbyBoothSeat(); if(boothSeat && sitAtBooth(boothSeat))return true; if (nearPhoto()) { usePhoto(); return true; } if (nearWesternTree()) { readGreeting(); return true; } if (nearScope()) { useScope(); return true; } if (nearCoin()) { openHtlc(); return true; } if (nearCashier()) { useCashier(); return true; } const ice=nearIce(); if(ice){useIce(ice);return true;} const door = nearDoor(); if (door >= 0) { useDoor(door); return true; } if (nearPackControl()) { chooseLoungePack(); return true; } if (roofLevel() || salon===0 && avatar.jet) return false; if (salon >= 0) return true; const i = nearPlacard(); if (i >= 0) openPlacard(i); else if (nearMusic()) openCredits(); else if (nearGame()) hud.toast(BL.pokerGames.WATCH_ONLY); else return false; return true; }, residentPose: cave => {
       // Walking to a chair, lifting, winding up and throwing, the scene poses the visitor's Ooga itself.
       if(cave===avatar && blackjack?.pose())return true;
       if(cave===avatar && (liftRide || tubeRise>0))return true;
@@ -4242,15 +4262,19 @@
     promenade=privateFloor || stair || !riding && salon<0 && (promenade || fromTerrace || fromBridge || inTreasury() || westThreshold(pos.x,pos.z)) && !onTerrace(pos.x,pos.z) &&
       (BL.pokerTerrace.promenadeClear(pos.x,pos.z,pos.x,pos.z,avatar.bodyRadius) || headGap(pos.x,pos.z,avatar.bodyRadius));
     if(riding || salon>0)crossing=C.ZONE.HALL;
-    else crossing=inTreasury()?C.ZONE.HALL:C.worldZone(pos.x,pos.z);
+    else crossing=inTreasury()?C.ZONE.HALL:onChapelRoof(pos.x,pos.z,pos.y-avatar.baseY)?C.ZONE.ISLAND:C.worldZone(pos.x,pos.z);
     if(riding)stepLift();
     else if(pilot.player && (salon<0 || roofLevel())){
       const p=avatar.root.position, feet=p.y-avatar.baseY;
       // A flyer out over the water stays up on the rooftop until it falls in, and then comes back beside the bull.
       if(roofLevel() && feet<=BL.pokerFloor.TOP+.3 && (overWater(p.x,p.z) || nearGround(p.x,p.z) && walkGround(p.x,p.z)===-Infinity))splashHome();
       // Over a walkway it keeps the rooftop while over the rails, and below them is the hall's, on the walkway.
+      // A jetpacker who took off from a walkway outside the glass takes the rooftop's rules once out over its rails or up at
+      // the roof's height, so the vault is solid under it and the water splashes it home.
+      const flownOut=salon<0 && !!avatar.jet && !inWalls(p.x,p.z) && (overWater(p.x,p.z) || nearGround(p.x,p.z));
       const upper=p.x<BL.pokerTerrace.inner && (feet>=BL.pokerVault.FOOT-.24 || roofLevel() && (overWater(p.x,p.z) ||
-        nearGround(p.x,p.z) && (feet>railTop(p.x,p.z) || walkGround(p.x,p.z)===-Infinity))) && (roofLevel() || tookOffOutside);
+        nearGround(p.x,p.z) && (feet>railTop(p.x,p.z) || walkGround(p.x,p.z)===-Infinity)) ||
+        flownOut && feet>railTop(p.x,p.z) && walkGround(p.x,p.z)===-Infinity) && (roofLevel() || tookOffOutside || flownOut);
       if(upper!==roofLevel()){
         if(!upper && walkGround(p.x,p.z)>-Infinity)promenade=true;
         salon=upper?2:-1;showSalon(salon);atClub=false;hud.setAreaLabel(upper?"Casino rooftop":"Ember Den");
