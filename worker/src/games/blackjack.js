@@ -60,6 +60,7 @@ const create = (now, env, name) => {
   const cash = (q, at) => {
     if (q.job) return;
     if (q.seat >= 0) {
+      game.withdraw(q.seat);
       const stack = game.state.seats[q.seat].stack;
       if (!game.leave(q.seat)) return;
       q.kept = stack; q.seat = -1;

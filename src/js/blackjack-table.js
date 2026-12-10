@@ -653,6 +653,7 @@
       else if (j >= 0) {
         const t = rules[i];
         if (lose) t.forfeit(j, clock);
+        t.withdraw(j);
         let left = t.state.seats[j].stack;
         while (!t.leave(j)) {
           if (t.state.turn === j) t.act(j, "stand", t.state.due, false);
