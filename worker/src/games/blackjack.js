@@ -20,7 +20,8 @@ const parse = m => {
     if (m.open !== true || m.friend !== 0 && (typeof m.friend !== "string" || !sittingToken.test(m.friend)) || typeof m.pair !== "boolean") return null;
     return { t: m.t, seat: m.seat, open: true, friend: m.friend, pair: m.pair };
   }
-  if (m.t === "leave" || m.t === "refill") return { t: m.t };
+  if (m.t === "leave") return m.forfeit === true ? { t: m.t, forfeit: true } : { t: m.t };
+  if (m.t === "refill") return { t: m.t };
   if (m.t === "setup") return R.validSetup(m) ? { t: m.t, min: m.min, max: m.max, stack: m.stack, act: m.act, pace: m.pace, bots: m.bots } : null;
   if (!Number.isSafeInteger(m.v) || m.v < 0) return null;
   if (m.t === "bet" && Number.isInteger(m.n) && m.n >= R.MINS[0] && m.n <= R.MAXS.at(-1) && !(m.n % 2)) {
@@ -29,6 +30,7 @@ const parse = m => {
     if (!Array.isArray(sides) || sides.length !== R.SIDES.length || !sides.every(n => n === 0 || R.MINS.includes(n))) return null;
     return { t: m.t, n: m.n, v: m.v, round: m.round, sides };
   }
+  if (m.t === "insure") return typeof m.take === "boolean" ? { t: m.t, take: m.take, v: m.v } : null;
   return m.t === "act" && moves.has(m.a) ? { t: m.t, a: m.a, v: m.v } : null;
 };
 
@@ -157,7 +159,8 @@ const create = (now, env, name) => {
       const q = people.get(p.id), before = game.state.phase;
       if (m.t === "sit") { take(p, m, at); return true; }
       if (!q || q.seat < 0) return false;
-      if (m.t === "leave") { release(q, at); return true; }
+      // (standing up from a hand in play, once the player has agreed to, forfeits it; a dropped connection never does)
+      if (m.t === "leave") { if (m.forfeit) game.forfeit(q.seat, at); release(q, at); return true; }
       if (m.t === "setup") {
         if (setup.host !== q.id || q.leaving) return true;
         setup.want = m;
@@ -175,6 +178,8 @@ const create = (now, env, name) => {
         if ((first || m.v === game.state.version) && game.bet(q.seat, m.n, at, m.sides)) game.botsBet(at);
       }
       else if (m.t === "act" && m.v === game.state.version) game.act(q.seat, m.a, at);
+      // (answered by everyone at once, so it never waits on the latest revision)
+      else if (m.t === "insure") game.insure(q.seat, m.take, at);
       changed(before, at); return true;
     },
     step(at) {

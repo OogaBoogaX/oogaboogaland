@@ -39,6 +39,21 @@
     parts.push(M.box({ w: W, h: H, d: .014, color: "#1d2429", offset: { x: 0, y: H / 2, z: -L / 2 } }));
     return M.merge(...parts);
   });
+  // The hand being played, outlined on the felt in the panel's turn green: one line round the outside of all its cards
+  // together, MARK_PAD out from them, its corners rounded as the cards' own are (poker-cards.js: 0.034 of a unit card,
+  // CARD_K a metre), drawn as unit bars stretched and turned along it.
+  // How long a hand settled before the round's end stays on the felt to be read before its cards are taken.
+  const SETTLE_HOLD = .8;
+  const MARK_PAD = .004, MARK_T = .006, MARK_ARC = Math.PI / 12;
+  const markRadius = (size) => .034 * PM.CARD_K * size + MARK_PAD + MARK_T / 2;
+  const markBar = M.cached(() => { const g = M.merge(M.box({ w: 1, h: .003, d: 1, color: "#4fd08f", emissive: .9 })); g.castShadow = false; return g; });
+  // And a flat triangle on the felt past each of the hand's two ends, the dealer's and the player's, pointing at it (its tip
+  // along +x; MARK_AHEAD is the dealer's side of the hand's frame).
+  const MARK_TIP = .026, MARK_GAP = .022, MARK_AHEAD = -1;
+  const markTip = M.cached(() => { const g = M.lathe({ segments: 3, profile: [[0, 0], [MARK_TIP, 0], [MARK_TIP, .003], [0, .003]], color: "#4fd08f", emissive: .9 }); g.castShadow = false; return g; });
+  // How a seat's split hands share its room: GAP apart (their cards SIZE of a card, in `create`), the group SHIFT along the
+  // edge toward the table's middle at the outer seats, so four hands of six cards stay on the felt and clear of the next seat.
+  const GAP = [0, 0, .28, .22, .18], SHIFT = [.14, .12, .03, 0, -.03, -.12, -.14];
   const blockMesh = M.cached(() => M.merge(M.box({ w: PM.CARD_L, h: PM.CARD_W * .86, d: 1, color: "#efe9da", offset: { x: 0, y: PM.CARD_W * .43, z: -.5 } })));
   const create = (root, agent, dealerZ, seats) => {
     const offset = dealerZ - PM.DEALER_Z, back = PM.card(null);
@@ -51,6 +66,67 @@
     const lean = S.createNode({ position: { x: 0, y: .13, z: FRONT + .05 }, rotation: { x: 1.12, y: 0, z: 0 } });
     S.addChild(lean, S.createNode({ geometry: back, rotation: { x: 0, y: Math.PI / 2, z: 0 }, scale: { x: PM.CARD_K, y: PM.CARD_K, z: PM.CARD_K } }));
     S.addChild(shoe, block, lean); S.addChild(root, shoe, S.createNode({ geometry: peekMesh(), position: { x: PEEK.x, y: PEEK.y, z: PEEK.z } }), S.createNode({ geometry: trayMesh(), position: { x: TRAY.x, y: TRAY.y, z: TRAY.z } }));
+    // The outline's pieces, enough for the longest hand (MARK_CARDS cards): a bar along each side of the hull round the
+    // cards' corner circles, and the turn at each of its corners in bars MARK_ARC apart at most (a whole turn in all).
+    const MARK_CARDS = 12, HULL = 4 * MARK_CARDS, mark = S.createNode({ position: { x: 0, y: .805, z: 0 } });
+    const bars = Array.from({ length: HULL + Math.ceil(2 * Math.PI / MARK_ARC) + HULL }, () => S.createNode({ geometry: markBar() }));
+    const tips = [MARK_AHEAD, -MARK_AHEAD].map(side => S.createNode({ geometry: markTip(), rotation: { x: 0, y: side * Math.PI / 2, z: 0 } }));
+    S.addChild(mark, ...bars, ...tips); S.addChild(root, mark); mark.visible = false;
+    const PU = new Float64Array(HULL), PV = new Float64Array(HULL), PY = new Float64Array(HULL), ORDER = new Int32Array(HULL), RING = new Int32Array(2 * HULL + 1);
+    let used = 0;
+    // One bar from (u0, v0) to (u1, v1) at height y, a little long so the pieces meet.
+    const bar = (u0, v0, u1, v1, y) => {
+      if (used >= bars.length) return;
+      const du = u1 - u0, dv = v1 - v0, len = Math.hypot(du, dv), n = bars[used++];
+      n.visible = true; n.position.x = (u0 + u1) / 2; n.position.y = y; n.position.z = (v0 + v1) / 2;
+      n.rotation.y = Math.atan2(-dv, du); n.scale.x = len + MARK_T / 2; n.scale.z = MARK_T;
+    };
+    const cross = (o, p, q) => (PU[p] - PU[o]) * (PV[q] - PV[o]) - (PV[p] - PV[o]) * (PU[q] - PU[o]);
+    // Round the lane's cards where they are going, once the dealer has asked for the move; hidden otherwise. The hull of
+    // every card's corner circles (Andrew's monotone chain, counter-clockwise), pushed out by the circles' radius.
+    const outline = (lane, yaw) => {
+      const c = Math.cos(yaw), sn = Math.sin(yaw), a = lane[0], size = Math.round(a.scale.x / PM.CARD_K * 50) / 50, count = Math.min(lane.length, MARK_CARDS);
+      const r = markRadius(size), ex = PM.CARD_W * size / 2 + MARK_PAD + MARK_T / 2 - r, ez = PM.CARD_L * size / 2 + MARK_PAD + MARK_T / 2 - r;
+      let n = 0;
+      for (let i = 0; i < count; i++) {
+        const dx = lane[i].tx - a.tx, dz = lane[i].tz - a.tz, u = dx * c - dz * sn, v = dx * sn + dz * c, y = Math.max(0, lane[i].ty - .808);
+        const across = lane[i].sideways, wu = across ? ez : ex, wv = across ? ex : ez;
+        for (let k = 0; k < 4; k++) { PU[n] = u + (k & 1 ? wu : -wu); PV[n] = v + (k & 2 ? wv : -wv); PY[n] = y; ORDER[n] = n; n++; }
+      }
+      for (let i = 1; i < n; i++) {
+        const o = ORDER[i];
+        let j = i - 1;
+        while (j >= 0 && (PU[ORDER[j]] > PU[o] || PU[ORDER[j]] === PU[o] && PV[ORDER[j]] > PV[o])) { ORDER[j + 1] = ORDER[j]; j--; }
+        ORDER[j + 1] = o;
+      }
+      let h = 0, lo = Infinity, hi = -Infinity, v0 = Infinity, v1 = -Infinity, top = 0;
+      for (let i = 0; i < n; i++) { lo = Math.min(lo, PU[i]); hi = Math.max(hi, PU[i]); v0 = Math.min(v0, PV[i]); v1 = Math.max(v1, PV[i]); top = Math.max(top, PY[i]); }
+      for (let k = 0; k < 2; k++) { tips[k].position.x = (lo + hi) / 2; tips[k].position.y = top; }
+      const out = r + MARK_GAP + MARK_TIP, ahead = MARK_AHEAD > 0 ? v1 + out : v0 - out, behind = MARK_AHEAD > 0 ? v0 - out : v1 + out;
+      tips[0].position.z = ahead; tips[1].position.z = behind;
+      for (let i = 0; i < n; i++) { while (h >= 2 && cross(RING[h - 2], RING[h - 1], ORDER[i]) <= 0) h--; RING[h++] = ORDER[i]; }
+      for (let i = n - 2, low = h + 1; i >= 0; i--) { while (h >= low && cross(RING[h - 2], RING[h - 1], ORDER[i]) <= 0) h--; RING[h++] = ORDER[i]; }
+      h--;
+      used = 0;
+      for (let i = 0; i < h; i++) {
+        const p = RING[i], q = RING[(i + 1) % h], z = RING[(i + h - 1) % h];
+        // This side's outward normal (counter-clockwise, so to its right), and the side before it's.
+        let du = PU[q] - PU[p], dv = PV[q] - PV[p], l = Math.hypot(du, dv);
+        const nu = dv / l, nv = -du / l;
+        du = PU[p] - PU[z]; dv = PV[p] - PV[z]; l = Math.hypot(du, dv);
+        const a0 = Math.atan2(-du / l, dv / l), a1 = Math.atan2(nv, nu);
+        let turn = a1 - a0;
+        while (turn < 0) turn += 2 * Math.PI;
+        const steps = Math.max(1, Math.ceil(turn / MARK_ARC));
+        for (let k = 0; k < steps; k++) {
+          const t0 = a0 + turn * k / steps, t1 = a0 + turn * (k + 1) / steps;
+          bar(PU[p] + r * Math.cos(t0), PV[p] + r * Math.sin(t0), PU[p] + r * Math.cos(t1), PV[p] + r * Math.sin(t1), PY[p]);
+        }
+        bar(PU[p] + r * nu, PV[p] + r * nv, PU[q] + r * nu, PV[q] + r * nv, (PY[p] + PY[q]) / 2);
+      }
+      for (let k = used; k < bars.length; k++) bars[k].visible = false;
+      mark.position.x = a.tx; mark.position.z = a.tz; mark.rotation.y = yaw; mark.visible = true;
+    };
     // The cards in the shoe and in the tray as they stand on the felt.
     let inShoe = R.SHOE, discarded = 0, shoeNo = -1;
     const stock = (left, played) => {
@@ -61,16 +137,15 @@
     const shuffleClock = new Float64Array([0,1]);
     const sampleShuffle = D.bindShuffle(feltShuffle(), packets, wanted, shuffleClock, 0, 1);
     const sourceX = MOUTH.x, sourceZ = MOUTH.z;
-    const H = R.HANDS, lanes = Array.from({ length: 1 + seats.length * H }, () => []);
-    // How a seat's hands share its room: spread GAP apart, their cards SIZE of a card, as many as it has.
-    const GAP = [0, 0, .56, .34, .25], SIZE = [1, 1, .82, .68, .58];
+    const H = R.HANDS, lanes = Array.from({ length: 1 + seats.length * H }, () => []), swept = new Int32Array(lanes.length).fill(-1);
+    const SIZE = [1, 1, .82, .66, .5], DROP = .075, SLIDE = .015;
     const events = [], spare = [], signals = [];
     const headPitch = agent.parts.head.rotation.x;
     let lastSignal = -1, ack = null, ackUntil = 0;
     const acknowledge = sign => { ack = sign; ackUntil = time + 1.4; changed++; };
     let time = 0, next = 0, end = 0, shuffleAt = -Infinity, riffle = -1;
     let part = -1, cueRound = -1, cueSeat = -1, cuePart = -1, cueAt = -Infinity, still = false;
-    let round = -1, turn = -1, changed = 0, cards = 0, riffles = 0;
+    let round = -1, turn = -1, changed = 0, cards = 0, riffles = 0, peeked = -1;
     let resting = false;
     const chipSlides = [];
     agent.chest.rotation.x = D.LEAN;
@@ -78,8 +153,9 @@
     const home = () => {
       for (const deck of packets) deck.visible = false;
       stock(inShoe, discarded);
-      // The left hand at the shoe's mouth, the right on the rail.
-      wanted[0] = sourceX + .02; wanted[1] = .93; wanted[2] = sourceZ - .12;
+      // The left hand beside the shoe's mouth, the right on the rail: each well inside the arm's reach, so the elbows bend and
+      // the shoulders stay down.
+      wanted[0] = sourceX - .02; wanted[1] = .98; wanted[2] = sourceZ - .32;
       wanted[3] = D.REST_R.x; wanted[4] = D.REST_R.y; wanted[5] = D.REST_R.z + offset;
     };
     home(); hands.set(wanted);
@@ -98,14 +174,17 @@
         events.length = 0; next = end = time; shuffleAt = -Infinity;
       }
       let gathered = 0;
-      for (const lane of lanes) {
-        for (const n of lane) {
-          if (snap) release(n);
-          else schedule("collect", n, TRAY.x, TRAY.y + .01 + THIN * (discarded + gathered++), TRAY.z, 0, null, gatherAt + gathered * .012, .46);
-        }
-        lane.length = 0;
-      }
+      for (const lane of lanes) gathered = gather(lane, snap, gatherAt, gathered);
       if (gathered) next = end;
+    };
+    // One lane's cards to the discard tray (or straight away, `snap`), after `gathered` others from `at`.
+    const gather = (lane, snap, at, gathered) => {
+      for (const n of lane) {
+        if (snap) release(n);
+        else schedule("collect", n, TRAY.x, TRAY.y + .01 + THIN * (discarded + gathered++), TRAY.z, 0, null, at + gathered * .012, .46);
+      }
+      lane.length = 0;
+      return gathered;
     };
     // Keep destinations on the event. Later snapshots can arrive while earlier cards are still in flight.
     const schedule = (kind, n, x, y, z, yaw, face, start, duration) => {
@@ -124,7 +203,7 @@
       const stand = s.shoe || { n: 0, left: R.SHOE };
       if (immediate) {
         inShoe = stand.left;
-        discarded = Math.max(0, R.SHOE - inShoe - s.dealer.length - s.seats.reduce((n, p) => n + (p ? p.hands.reduce((m, h) => m + h.cards.length, 0) : 0), 0));
+        discarded = Math.max(0, R.SHOE - inShoe - s.dealer.length - s.seats.reduce((n, p) => n + (p ? p.hands.reduce((m, h) => m + (h.settled ? 0 : h.cards.length), 0) : 0), 0));
       } else if (stand.n !== shoeNo) {
         // All six decks riffled, cut and stood back in the shoe, then one card burned.
         shuffleAt = Math.max(time, end); riffle = -1; next = end = shuffleAt + R.SHUFFLE_S;
@@ -150,18 +229,22 @@
         }
       }
       round = s.round;
-      const place = (id, k, value, hands = 1) => {
+      // (`sideways`: a doubled hand's one card, laid across as a casino deals it)
+      const place = (id, k, value, hands = 1, sideways = false) => {
         const lane = lanes[id], j = Math.floor((id - 1) / H), seat = seats[j], size = SIZE[hands];
-        const yaw = id ? seat.yaw + Math.PI : 0, spacing = .088 * (hands > 1 ? size * .9 : 1);
-        const dx = Math.min(k, 10) * spacing - .09 + (hands > 1 ? ((id - 1) % H - (hands - 1) / 2) * GAP[hands] : 0);
-        const x = (id ? seat.cardX : 0) + Math.cos(yaw) * dx;
-        const z = (id ? seat.cardZ : -.38) - Math.sin(yaw) * dx, y = id ? .808 + k * .008 : .812 + (k === 1 && value === null ? -.006 : k * .008);
+        // A single hand spreads its cards along the edge; split hands cascade theirs in toward the dealer (DROP a card, a little
+        // aside, SLIDE), so each keeps about a card's width and four of them stay inside the seat's own stretch of felt, each card
+        // lying under the one before it so its upright corner shows past that card's top.
+        const yaw = (id ? seat.yaw + Math.PI : 0) + (sideways ? Math.PI / 2 : 0), split = hands > 1, step = Math.min(k, split ? 7 : 10);
+        const dx = (split ? step * SLIDE * size : step * .088 - .09) + handAt((id - 1) % H, hands, j), dv = split ? step * DROP * size : 0;
+        const x = (id ? seat.cardX - seat.nx * dv : 0) + Math.cos(yaw) * dx;
+        const z = (id ? seat.cardZ - seat.nz * dv : -.38) - Math.sin(yaw) * dx, y = id ? .808 + (split ? Math.max(0, 7 - k) : k) * .002 : .812 + (k === 1 && value === null ? -.006 : k * .008);
         let n = lane[k], fresh = !n;
         if (fresh) lane[k] = n = acquire();
         const moved = !fresh && (n.tx !== x || n.tz !== z || n.ty !== y);
         const reveal = !fresh && n.face !== value;
         n.scale.x = n.scale.z = PM.CARD_K * size; n.scale.y = PM.CARD_K;
-        n.tx = x; n.tz = z; n.ty = y; n.face = value;
+        n.tx = x; n.tz = z; n.ty = y; n.face = value; n.sideways = sideways;
         if (immediate) {
           n.visible = true; n.position.x = x; n.position.y = y; n.position.z = z;
           n.rotation.y = yaw; n.rotation.z = 0; n.geometry = PM.card(value); n.shown = value;
@@ -183,7 +266,10 @@
           place(0, k, k === 1 ? null : s.dealer[k]);
         }
       }
-      if (!immediate && opening && lanes[0].length === 2 && R.peeks(s.dealer[0])) {
+      // The dealer looks under an ace or a ten once the cards are out, and under an ace only once insurance has closed.
+      if (immediate) peeked = s.round;
+      if (!immediate && peeked !== s.round && s.phase !== "insurance" && s.phase !== "bets" && lanes[0].length === 2 && R.peeks(s.dealer[0])) {
+        peeked = s.round;
         const start = Math.max(end, time);
         for (const n of lanes[0]) schedule("peek", n, n.tx, n.ty, n.tz, 0, n.face, start, R.PEEK_S);
         next = end;
@@ -192,18 +278,29 @@
         if (!p) return;
         const first = 1 + j*H, n = p.hands.length;
         p.hands.forEach((h, k) => {
-          // A hand split off: the second card of the one it came from moves over to start it, before either draws.
+          // A hand split off: the second card of the one it came from moves over to start it, before either draws. (Its lane is
+          // empty again once a settled hand's cards have been taken: that is not a new split.)
           const from = lanes[first + (h.from ?? 0)];
-          if (k && !lanes[first+k].length && from.length === 2) lanes[first+k].push(from.pop());
+          if (k && swept[first+k] !== s.round && !lanes[first+k].length && from.length === 2) lanes[first+k].push(from.pop());
         });
-        p.hands.forEach((h, part) => h.cards.forEach((v, k) => place(first + part, k, v, n)));
+        p.hands.forEach((h, part) => {
+          // A hand settled before the round's end (a bust, a blackjack, even money, a surrender) has its cards taken to the
+          // discard tray there and then, as a casino dealer does, a beat after its last card lands so it can be read.
+          const id = first + part;
+          if (h.settled && swept[id] === s.round) return;
+          if (!(h.settled && immediate)) h.cards.forEach((v, k) => place(id, k, v, n, h.doubled && k === 2));
+          if (!h.settled) return;
+          swept[id] = s.round;
+          if (gather(lanes[id], immediate, Math.max(time, end) + (h.gave ? 0 : SETTLE_HOLD), 0)) next = end;
+        });
       });
       s.dealer.forEach((v, k) => place(0, k, v));
       if (immediate) { changed++; home(); }
     };
     // The dealer rakes a losing bet to the rack and sends a winning stack out along the felt.
     const slideChips = (node, x, z, toX, toZ, collect, seat) => {
-      chipSlides.push({node, x, z, toX, toZ, collect, start: Math.max(time, end) + seat * .17});
+      // (from the end of the table play finishes at back to the one it starts from, as a casino dealer settles)
+      chipSlides.push({node, x, z, toX, toZ, collect, start: Math.max(time, end) + (R.SEATS - 1 - seat) * .17});
       resting = false;
     };
     const poseSignal = (cave, j) => {
@@ -319,6 +416,8 @@
       if (turn >= 0 && !keep && !signals.length && (round !== cueRound || turn !== cueSeat || part !== cuePart)) {
         cueRound = round; cueSeat = turn; cuePart = part; cueAt = time;
       }
+      const lit = turn >= 0 && cueRound === round && cueSeat === turn && cuePart === part ? lanes[1 + turn * H + part] : null;
+      if (lit?.length) outline(lit, seats[turn].yaw + Math.PI); else mark.visible = false;
       const age = time - cueAt, inviting = turn >= 0 && age < .65 && !acknowledging && !keep && !still;
       if (inviting) {
         const chair = seats[turn], reach = Math.sin(Math.PI * age / .65);
@@ -350,5 +449,7 @@
       shown(id) { return lanes[id].filter(n => n.shown !== undefined).map(n => n.shown); },
       get changed() { return changed; }, get cards() { return cards; }, get riffles() { return riffles; } };
   };
-  BL.blackjackDealer = { create };
+  // How far along the edge split hand `k` of `n` at seat `j` stands from the seat's middle (its chips line up under it, blackjack-floor.js).
+  const handAt = (k, n, j) => n > 1 ? (k - (n - 1) / 2) * GAP[n] + SHIFT[j] : 0;
+  BL.blackjackDealer = { create, handAt };
 })();
