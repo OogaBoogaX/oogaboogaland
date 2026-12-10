@@ -34,7 +34,7 @@
         node.legs.includes(t) || !neutral(t) || tail.length === 8) return null;
       tail.push(t);
     }
-    const rig = { legs, tail, spine, motion: 0, steering: 0, tailYaw: new Float64Array(tail.length), inverse: quat.create(), absolute: quat.create(), phase: 0, heading: 0, warm: false };
+    const rig = { legs, tail, spine, motion: 0, steering: 0, tailYaw: new Float64Array(tail.length), inverse: quat.create(), absolute: quat.create(), phase: 0, heading: 0, warm: false, perched: false };
     measure(rig);
     return rig;
   };
@@ -71,10 +71,14 @@
     inverse(leg.ankle, rig.absolute);
     leg.hip.quaternion = leg.upper; leg.knee.quaternion = leg.lower; leg.foot.quaternion = leg.ankle;
   };
-  const release = (rig) => {
+  const release = (rig, tailBend = null, amount = 0) => {
+    if (rig.warm || tailBend || rig.perched) {
+      for (let i = 0; i < rig.tail.length; i++) rig.tail[i].rotation.x = tailBend ? tailBend[i] * amount : 0;
+      rig.perched = !!tailBend;
+    }
     if (!rig.warm) return;
     for (const l of rig.legs) l.hip.quaternion = l.knee.quaternion = l.foot.quaternion = null;
-    for (const t of rig.tail) t.rotation.x = t.rotation.y = 0;
+    for (const t of rig.tail) t.rotation.y = 0;
     if (rig.spine) for (const joint of rig.spine) joint.rotation.y = 0;
     rig.tailYaw.fill(0); rig.steering = rig.motion = 0;
     rig.warm = false;
