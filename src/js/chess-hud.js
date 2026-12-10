@@ -195,14 +195,15 @@
     const results = (r) => {
       el.results.hidden = !r;
       if (!r) return;
-      sign(el.resultTitle, r.words);
+      sign(el.resultTitle, r.words.toUpperCase());
       // At a practice table the way out gets the visitor up from it; in the pit it only leaves the game there.
       el.resultClose.textContent = r.table ? "Leave the table" : "Walk the board";
-      const them = r.opponent || "The CPU", me = r.me || "You";
+      // Every word in capitals but the players' names, which stand as they are written.
+      const them = r.opponent && r.opponent !== "The CPU" ? r.opponent : "THE CPU", me = r.me || "YOU";
       el.results.dataset.result = r.kind === "abort" ? "none" : !r.winner ? "draw" : r.winner === r.side ? "won" : "lost";
-      sign(el.line, r.kind === "abort" ? `${r.mine ? me : them} didn't make a first move in time. Nobody wins, nothing is rated.`
-        : !r.winner ? `${me} and ${them} draw`
-        : r.winner === r.side ? `${me} defeats ${them}` : `${them} defeats ${me}`);
+      sign(el.line, r.kind === "abort" ? `${r.mine ? me : them} DIDN'T MAKE A FIRST MOVE IN TIME. NOBODY WINS, NOTHING IS RATED.`
+        : !r.winner ? `${me} AND ${them} DRAW`
+        : r.winner === r.side ? `${me} DEFEATS ${them}` : `${them} DEFEATS ${me}`);
     };
     // Words in the carved signs' lettering where the signs spell every letter of them (a name may not), else as text.
     const sign = (node, words) => {
@@ -211,7 +212,7 @@
       node.textContent = words;
     };
     // The panel's carved title: the Gambit Pit's, or a practice table's while the visitor plays or sits at one.
-    let titleShown = "Gambit Pit";
+    let titleShown = "GAMBIT PIT";
     const title = (words) => { if (words !== titleShown) { titleShown = words; sign(el.title, words); } };
     // The score sheet: a row a move pair, each move a button; the one shown is lit, the board as it stands when none is.
     const moves = (notes, view) => {
@@ -244,7 +245,7 @@
       el.results.hidden = true;
       el.timeW.textContent = el.timeB.textContent = time(BL.chessSim.CLOCK_MS);
       el.clocks.hidden = el.clocksHead.hidden = false;
-      title("Gambit Pit");
+      title("GAMBIT PIT");
       el.clockW.classList.remove("active", "low"); el.clockB.classList.remove("active", "low");
       ask(false);
       el.moves.replaceChildren(); el.live.hidden = true; el.resume.hidden = true; el.pause.textContent = "Pause"; el.pause.classList.remove("on");

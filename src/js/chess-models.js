@@ -215,9 +215,9 @@
   };
 
   // ---- the cavern dressed ----------------------------------------------------------------------------------
-  // The Oogas' paintings, the open country through the mouth, vines round it, pampas at the walls' feet and tusks
-  // at the board's corners. The paintings and the country are drawn flat with the arcade's brushes on a plane
-  // facing +z (x across, y up) and stood on their walls: `onWall` turns one to face into the room.
+  // The Oogas' paintings, pampas at the walls' feet and tusks at the board's corners. The paintings are drawn flat with
+  // the arcade's brushes on a plane facing +z (x across, y up) and stood on their walls: `onWall` turns one to face
+  // into the room.
   const PAINT = 0.5, PAINT_Z = 0.046;
   const onWall = (geo, wall, along, y) => {
     if (wall === "L") return M.moved(M.turnedY(geo, Math.PI / 2), -(HALF_X - 0.42), y, along);
@@ -293,66 +293,6 @@
       for (const [x, r, c] of [[-2.4, 0.2, K.EARTH_CHALK], [-0.6, -0.15, K.EARTH_RED], [2.0, 0.1, K.EARTH_CHALK], [3.55, -0.25, K.EARTH_RED]]) K.daubHand(g, x, 1.95, 0.4, r, c, PAINT, z);
     } }
   ];
-  // The country through the mouth, flat layers stood ever further out behind it: a sky warm at the horizon, the sun
-  // and pixel clouds, blue peaks capped in snow, green hills, three trees and the grass up to the sill. All of it
-  // glows by daylight of its own.
-  const country = () => {
-    const K = BL.arcadeModelsSceneKit, rect = (g, x0, x1, y0, y1, color, e = 0.9, z = 0) => K.daubPoly(g, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], color, e, z);
-    const layer = (x, paint) => { const g = K.geometry(); paint(g); return M.moved(M.turnedY(g, -Math.PI / 2), x, 0, 0); };
-    const PX = 0.5, base = OPENING.y0;
-    const sky = layer(HALF_X + 11, (g) => {
-      rect(g, -36, 16, base - 1, 3, "#f3d9a2", 0.95);
-      rect(g, -36, 16, 3, 6, "#bfe0ec", 0.95);
-      rect(g, -36, 16, 6, 10, "#8cc6e6", 0.95);
-      rect(g, -36, 16, 10, 22, "#62a6dc", 0.95);
-      rect(g, -7.5, -5.5, 8.5, 10.5, "#fff3b8", 1, 0.01);
-      rect(g, -7.0, -6.0, 8.0, 11.0, "#fff3b8", 1, 0.01);
-      for (const [cx, cy, n] of [[-16, 11, 5], [-3, 13, 4], [-24, 8, 4], [4, 9, 3]]) for (let k = 0; k < n; k++) {
-        rect(g, cx + k * PX * 2 - n * PX, cx + k * PX * 2 + PX - n * PX + PX, cy, cy + PX, "#ffffff", 0.95, 0.02);
-        if (k > 0 && k < n - 1) rect(g, cx + k * PX * 2 - n * PX, cx + k * PX * 2 - n * PX + 2 * PX, cy + PX, cy + 2 * PX, "#ffffff", 0.95, 0.02);
-      }
-    });
-    // A pixel peak: rows half a metre tall narrowing by a pixel each side, the top rows in snow.
-    const peak = (g, c, h, color, snow, z) => {
-      const rows = Math.round(h / PX);
-      for (let r = 0; r < rows; r++) {
-        const half = (rows - r) * PX * 0.9;
-        rect(g, c - half, c + half, base + r * PX, base + (r + 1) * PX, snow && r >= rows - 3 ? "#eef2fa" : color, 0.85, z);
-      }
-    };
-    const peaks = layer(HALF_X + 10, (g) => {
-      [[-22, 6.5], [-15, 8.5], [-7, 10.5], [0, 7.5], [7, 6]].forEach(([c, h], i) => peak(g, c, h, i % 2 ? "#6f7fae" : "#7a8bb8", true, i * 0.012));
-    });
-    const hills = layer(HALF_X + 8, (g) => {
-      [[-18, 3, "#5d9a4c"], [-10.5, 3.5, "#5d9a4c"], [-3, 2.5, "#5d9a4c"], [-14, 2, "#4c8840"], [-6.5, 2, "#4c8840"]].forEach(([c, h, color], i) => {
-        const rows = Math.round(h / PX);
-        for (let r = 0; r < rows; r++) {
-          const half = Math.sqrt(1 - (r / rows) ** 2) * h * 1.8;
-          rect(g, c - half, c + half, base + r * PX, base + (r + 1) * PX, color, 0.8, i * 0.012);
-        }
-      });
-    });
-    const trees = [];
-    for (const [x, z, h] of [[HALF_X + 4.5, -13.2, 3.4], [HALF_X + 5.5, -8.6, 4.2], [HALF_X + 3.6, -6.4, 2.8]]) {
-      trees.push(flat(0.35, h * 0.45, 0.35, "#6b4a2c", x, base + h * 0.225, z, 0.55));
-      for (const [y, w] of [[0.45, 1.8], [0.68, 1.3], [0.88, 0.7]]) trees.push(flat(w, h * 0.22, w, "#3f8a3a", x, base + h * y, z, 0.6));
-    }
-    const ground = flat(10, 0.2, 14, "#5f9a48", HALF_X + 6, base - 0.1, OPENING.z, 0.6);
-    const g = M.merge(sky, peaks, hills, ground, ...trees);
-    g.castShadow = false;
-    return g;
-  };
-  // Vines hung over the mouth from its lintel and down its jambs, on the room's side.
-  const vines = () => {
-    const K = BL.arcadeModelsSceneKit, g = K.geometry(), rand = BL.math.mulberry32(4242), LEAF = ["#3f7a32", "#5c9a3c", "#2f6a2a"];
-    for (let k = 0; k < 11; k++) {
-      const x = OPENING.z0 - 0.3 + k * (OPENING.z1 - OPENING.z0 + 0.6) / 10, len = 0.8 + rand() * (k % 3 === 0 ? 2.6 : 1.2), top = OPENING.y1 + 0.4, pts = [];
-      for (let i = 0; i <= 8; i++) pts.push([x + Math.sin(i * 0.9 + k) * 0.08, top - len * i / 8]);
-      K.daubTaper(g, pts, (t) => 0.07 - 0.04 * t, LEAF[2], 0, 0);
-      for (let i = 1; i <= 8; i++) K.daubDot(g, pts[i][0] + (i % 2 ? 0.08 : -0.08), pts[i][1], 0.09, 0.05, LEAF[i % 2], 0, i % 2 ? 0.5 : -0.5, 0.004, 6);
-    }
-    return M.moved(M.turnedY(g, -Math.PI / 2), HALF_X - 0.44, 0, 0);
-  };
   // A clump of pampas: long blades round its foot and tall stalks leaning out under pale plumes.
   const pampas = (rand, x, z) => {
     const round = [], flatParts = [];
@@ -404,11 +344,10 @@
       const weave = M.merge(...banner);
       for (const z of [-23, 35]) stone.push(onWall(weave, side, z, 4.5));
     }
-    paint.push(country());
     for (const [x, z] of PAMPAS) { const c = pampas(rand, x, z); round.push(...c.round); flatParts.push(...c.flat); }
     const glow = M.merge(...paint);
     glow.castShadow = false;
-    return { glow, stone: M.merge(...stone, vines()), plants: M.shaded(round, flatParts), tusks: tusks() };
+    return { glow, stone: M.merge(...stone), plants: M.shaded(round, flatParts), tusks: tusks() };
   };
 
   // ---- the pit ----------------------------------------------------------------------------------------------
