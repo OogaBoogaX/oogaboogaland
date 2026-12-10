@@ -178,7 +178,7 @@
     return pane;
   };
   const glassColor=BL.math.hexToRgb("#bad3d4");
-  const channelMesh = (lite,sections=spans) => {
+  const channelMesh = (lite,sections=spans,forecourt=false) => {
     const frame=M.geometry(), pane=channelPane();
     const brass=BL.math.hexToRgb(BRASS);
     const glass=sections===spans?glassColor:[255,255,255];
@@ -199,7 +199,13 @@
         if(inner)band(frame,za,end,a,b,b+.035,a+.035,PANE_Y+.001,brass,.62,side);
         else band(frame,za,end,a-.035,b-.035,b,a,PANE_Y+.001,brass,.62,side);
       };
-      edge(oa,ob,false);
+      // Close the recessed stone joint under the planting with the channel's dark backing.
+      if(forecourt){
+        // Short faces let Canvas sort the lip behind each candle base.
+        const steps=lite?Math.ceil((end-za)/.48):1;
+        for(let i=0;i<steps;i++)band(frame,za+(end-za)*i/steps,za+(end-za)*(i+1)/steps,
+          oa,ob,ob+.055,oa+.055,PANE_Y,[25,19,17],.85,side);
+      }else edge(oa,ob,false);
       if(ia || ib)edge(ia,ib,true);
       if(lakeJoin){
         // Meet the circular pane on its actual rim vertices, including on Canvas.
@@ -552,28 +558,28 @@
   const amberRain=(columns,rows,rect,lite)=>codeRain(columns,rows,rows,1749,rect,
     "#191311",["#653318","#8e4619","#b95d1d","#e48430","#ffb656"],!lite);
   // Use the hall's straight cross-section and live atlas, including for a short end tile.
-  const bridgeChannel = (lite,surface,length,threshold=0) => {
-    const sections=[-1,1].map(side=>({za:0,zb:length,side,ia:0,ib:0,oa:CHANNEL_HALF,ob:CHANNEL_HALF}));
-    const {frame,pane,lining}=channelMesh(lite,sections);
+  const bridgeChannel = (lite,surface,length,width,threshold=0,forecourt=false,za=0) => {
+    const sections=[-1,1].map(side=>({za,zb:length,side,ia:0,ib:0,oa:width,ob:width}));
+    const {frame,pane,lining}=channelMesh(lite,sections,forecourt);
     if(threshold){
       // Close the glass between the two brass strips without doubling their corner faces.
-      const x=CHANNEL_HALF-.035,y=PANE_Y+.001;
+      const x=width-.035,y=PANE_Y+.001;
       const end=threshold>0?length:.035;
       const ids=[[-x,end-.035],[-x,end],[x,end],[x,end-.035]].map(([a,z])=>M.pushVert(frame,a,y,z));
       M.face(frame,ids,BL.math.hexToRgb(BRASS),{emissive:.62});
     }
-    return {frame,pane,lining:{...lining[0].mesh,imageSurface:surface},rotation:codeRotation()};
+    return {frame,pane,lining:{...lining[0].mesh,imageSurface:surface,filterRows:true},rotation:codeRotation()};
   };
   // Fold up at the casino and down at the island. Split at a loop boundary so the
   // texture never clamps to a single row, even on the short return at the landing.
-  const bridgeEnd=(parent,lite,surface,x,y,z,row,side,bias)=>{
+  const bridgeEnd=(parent,lite,surface,x,y,z,row,side,bias,left,right)=>{
     const height=PANE_Y-CODE_BED;
     for(let h=0;h<height-1e-6;){
       const start=side>0?row%CODE_LENGTH:row%CODE_LENGTH||CODE_LENGTH;
       const span=Math.min(height-h,side>0?CODE_LENGTH-start:start);
       const end=start+side*span,g=M.geometry();
-      foldCode(g,lite,-CHANNEL_HALF,CHANNEL_HALF,CODE_BED,Math.min(start,end),Math.max(start,end));
-      g.castShadow=false;g.imageSurface=surface;
+      foldCode(g,lite,left,right,CODE_BED,Math.min(start,end),Math.max(start,end));
+      g.castShadow=false;g.imageSurface=surface;g.filterRows=true;
       const n=child(parent,g,x-CODE_BED,y+CODE_BED+h-side*start,z);
       n.sightHidden=true;n.scale.x=1/DIAGONAL;n.depthBias=bias;n.glow=1;
       if(side<0)n.rotation.x=Math.PI;

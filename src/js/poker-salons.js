@@ -364,18 +364,16 @@
   // crossing's, poker-crossing.js): between the inner leaves while they stand part shut, through the door's slot in the
   // front wall, then clear of the nave's furniture. A diagonal cannot cut either jamb.
   const loungeWalk=(salons,ax,az,bx,bz,radius)=>{
-    const r=ROOMS[0],sill=r.z+r.d/2,front=sill-radius-.14,half=BL.pokerLoungeDoor.half,plane=sill+.085;
+    const r=ROOMS[0],sill=r.z+r.d/2,front=sill-radius-.14,half=BL.pokerLoungeDoor.half,plane=sill+.225;
     // A step wholly clear of the nave and of the doorway's mouth is the crossing's alone.
     const near=(x,z)=>Math.abs(x-r.x)<r.w/2 && z<=sill && z>=sill-r.d || Math.abs(x-r.x)<half+radius && z>sill && z<=plane+radius+.14;
     if(!near(ax,az) && !near(bx,bz))return true;
     const slope=az===bz?0:(bx-ax)/(bz-az);
     // Whether `ok` holds where the step meets z0 and z1 (both ends of a step along x).
     const span=(z0,z1,ok)=>az===bz?ok(ax)&&ok(bx):ok(ax+slope*(z0-az))&&ok(ax+slope*(z1-az));
-    const lo=Math.max(Math.min(az,bz),plane-radius-.14),hi=Math.min(Math.max(az,bz),plane+radius+.14);
-    if(lo<=hi){
-      const limit=(salons.entry?salons.entry.gap:0)-radius;
-      if(!span(lo,hi,x=>Math.abs(x-r.x)>=half || Math.abs(x-r.x)<=limit))return false;
-    }
+    if(salons.entry){
+      if(!salons.entry.clear(ax,az,bx,bz,radius))return false;
+    }else if(Math.min(az,bz)<=plane+radius+.14 && Math.max(az,bz)>=plane-radius-.14)return false;
     const low=Math.max(front,Math.min(az,bz)),high=Math.min(sill,Math.max(az,bz));
     if(low<=high && !span(low,high,x=>Math.abs(x-r.x)<=half-radius))return false;
     if(Math.min(az,bz)>=front)return true;

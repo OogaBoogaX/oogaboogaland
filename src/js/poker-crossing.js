@@ -60,6 +60,17 @@
     return Float64Array.from(list);
   })();
 
+  // Tree trunks keep both the transverse walk and the middle of the forecourt open.
+  const GROVE=Object.freeze({rows:Object.freeze([38.8,35.1,31.55,22.25]),x:16.7,radius:1.16});
+  const walkBlocks=(()=>{
+    const list=Array.from(BLOCKS),d=GROVE.radius;
+    for(const s of [-1,1])for(const z of GROVE.rows){
+      const x=X+s*GROVE.x;
+      list.push(x-d,CHAPEL_Z+z-d,x+d,CHAPEL_Z+z+d);
+    }
+    return Float64Array.from(list);
+  })();
+
   // The parapet's gap where the deck lands: GAP_HALF either side of X, from 1.5 m inside the parapet out to the rim.
   const inGap = (x, z, r) => Math.abs(x - X) <= GAP_HALF - r && z >= LAND_Z - PARAPET.t - 1.5 && z <= LAND_Z - r;
   const progress = (z) => Math.min(1, Math.max(0, (HEAD_Z - z) / LENGTH));
@@ -95,8 +106,8 @@
   // may step out or along it, never deeper, so it can always walk away; out by the face it is nearest, never on through
   // the block past the face across from it.
   const blocked = (ax, az, bx, bz, r) => {
-    for (let i = 0; i < BLOCKS.length; i += 4) {
-      const x0 = BLOCKS[i] - r, z0 = BLOCKS[i + 1] - r, x1 = BLOCKS[i + 2] + r, z1 = BLOCKS[i + 3] + r;
+    for (let i = 0; i < walkBlocks.length; i += 4) {
+      const x0 = walkBlocks[i] - r, z0 = walkBlocks[i + 1] - r, x1 = walkBlocks[i + 2] + r, z1 = walkBlocks[i + 3] + r;
       const fx0 = ax - x0, fx1 = x1 - ax, fz0 = az - z0, fz1 = z1 - az, depth = Math.min(fx0, fx1, fz0, fz1);
       if (depth >= 0) {
         if (Math.min(bx - x0, x1 - bx, bz - z0, z1 - bz) > depth) return true;
@@ -182,5 +193,5 @@
   const worldBank = (x,z) => inBank(-z,x);
   BL.pokerCrossing = Object.freeze({ worldZone, worldBank, X, HEAD_Z, LENGTH, LAND_Z, HALF, DECK_Y, DECK_UNDER, FORECOURT, APRON, CHAPEL, FRONT_Z, CHAPEL_Z, BACK_Z, DOOR_HALF,
     WATER_EDGE_Z, SPAN, FOG_Z, SPACE, ISLE, PARAPET, GAP_HALF, rim,
-    PIER, SURROUND, BLOCKS, ISLAND, ZONE, progress, zoneAt, clear, BANK, THICK, START, ENTER, SWAP, OPEN, ZOOM_MAX, inBank, veil });
+    PIER, SURROUND, BLOCKS, GROVE, ISLAND, ZONE, progress, zoneAt, clear, meetsBox, BANK, THICK, START, ENTER, SWAP, OPEN, ZOOM_MAX, inBank, veil });
 })();
