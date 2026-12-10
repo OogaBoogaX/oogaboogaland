@@ -18184,6 +18184,18 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
   color: var(--paper);
 }
 
+/* On a phone the banner's buttons wrap lower, so the panel hangs under them, and a folded panel slides down out of
+   sight: it hangs from the top, so its own height would leave it on screen. */
+@media (max-width: 720px) {
+  .chess-panel {
+    top: calc(var(--banner-controls-bottom, calc(96px + var(--safe-top))) + 6px);
+  }
+
+  .chess-panel[data-folded="true"] {
+    transform: translateY(100vh);
+  }
+}
+
 .chess-panel .panel-head h3 {
   padding-right: 32px;
 }

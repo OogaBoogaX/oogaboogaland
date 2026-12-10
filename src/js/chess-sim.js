@@ -43,7 +43,8 @@
   const LETTERS = "pnbrqk", PROMOS = { n: KNIGHT, b: BISHOP, r: ROOK, q: QUEEN };
 
   const sq = (file, rank) => rank * 8 + file;
-  const algebraic = (i) => "abcdefgh"[i & 7] + ((i >> 3) + 1);
+  const validSquare = (s) => Number.isInteger(s) && s >= 0 && s < 64;
+  const algebraic = (i) => validSquare(i) ? "abcdefgh"[i & 7] + ((i >> 3) + 1) : "-";
   const parse = (text) => {
     if (typeof text !== "string" || text.length !== 2) return -1;
     const f = text.charCodeAt(0) - 97, r = text.charCodeAt(1) - 49;
@@ -241,7 +242,7 @@
       : to === ep ? push(out, n, encode(s, to, FLAG.CAPTURE | FLAG.EP)) : n;
     const pseudo = (s, out, n) => {
       const p = board[s], t = p * side;
-      if (t <= 0) return n;
+      if (!(t > 0)) return n;
       if (t === PAWN) {
         const fwd = side * 8, r = s >> 3, f = s & 7, one = s + fwd, promote = r === (side > 0 ? 6 : 1);
         if (!board[one]) {
@@ -290,7 +291,7 @@
       }
       return k;
     };
-    const movesFrom = (s, out) => legal(out, 0, pseudo(s, out, 0));
+    const movesFrom = (s, out) => validSquare(s) ? legal(out, 0, pseudo(s, out, 0)) : 0;
     const allMoves = (out) => {
       let n = 0;
       for (let s = 0; s < 64; s++) if (board[s] * side > 0) n = pseudo(s, out, n);
@@ -332,7 +333,7 @@
     };
 
     const charge = (t) => {
-      if (result || !(t > last)) return;
+      if (result || !Number.isFinite(t) || !(t > last)) return;
       if (untimed) { last = t; return; }
       // Before each side's first move no clock runs; the first move's window may run out instead.
       if (moveCount < 2) { last = t; if (t - since >= FIRST_MS) end("abort", null); return; }
@@ -350,7 +351,7 @@
     // the theatre needs (the board has moved on by the time it is read): `flags` is FLAG bits alone, `promo` the
     // promoted type or 0, `victim` the taken piece's square or -1, `rookFrom`/`rookTo` a castle's rook or -1.
     const move = (t, from, to, promo = "q") => {
-      if (result || !(from >= 0 && from < 64 && to >= 0 && to < 64)) return null;
+      if (result || !validSquare(from) || !validSquare(to)) return null;
       const n = movesFrom(from, scratch), want = PROMOS[promo] || QUEEN;
       let m = -1;
       for (let i = 0; i < n && m < 0; i++) {
@@ -364,7 +365,7 @@
       const victim = flags & FLAG.EP ? to - side * 8 : board[to] ? to : -1;
       make(m);
       moveCount++;
-      since = t;
+      since = last;
       clocks[piece > 0 ? "w" : "b"] += inc;
       const record = { from, to, piece, captured: uCaptured[ply - 1], flags, promo: (m >> 17) & 7, victim,
         rookFrom: castle ? (kingSide ? from + 3 : from - 4) : -1, rookTo: castle ? (kingSide ? from + 1 : from - 1) : -1 };
@@ -413,6 +414,7 @@
       const r = snap.result;
       if (r && (!KINDS.includes(r.kind) || (r.winner !== null && r.winner !== "w" && r.winner !== "b"))) throw new Error("chess: bad snapshot result");
       result = r ? { kind: r.kind, winner: r.winner } : null;
+      if (!result) judge();
       refresh();
     };
 
@@ -420,13 +422,13 @@
     return { game: { state, movesFrom, allMoves, move, advance, resign, inCheck, drawKind, make, unmake, save }, restore };
   };
   // `fen` is a starting position other than the usual one (a puzzle, a test).
-  const create = (now, fen = START, timing = null) => build(now, fen, timing).game;
+  const create = (now, fen = START, timing = null) => build(Number.isFinite(now) ? now : 0, fen, timing).game;
 
   // A game from a snapshot; `now` rebases its clock onto the loader's own (the snapshot's `at` when left out).
   const load = (snap, now) => {
     if (!snap || snap.v !== 1 || typeof snap.start !== "string" || !Array.isArray(snap.moves) || !Number.isFinite(snap.at)) throw new Error("chess: bad snapshot");
     // A snapshot from before time controls carries neither, and was CLOCK_MS a side with no increment.
-    const t = now === undefined ? snap.at : now, built = build(t, snap.start, { limit: snap.limit, inc: snap.inc, untimed: snap.untimed });
+    const t = Number.isFinite(now) ? now : snap.at, built = build(t, snap.start, { limit: snap.limit, inc: snap.inc, untimed: snap.untimed });
     built.restore(snap, t);
     return built.game;
   };

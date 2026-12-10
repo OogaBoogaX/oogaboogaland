@@ -88,7 +88,7 @@
       el.controls.hidden = on || shown.phase === "idle";
       if (on) el.confirm.querySelector('[data-chess-action="keep"]').focus();
     };
-    const shown = { status: "", phase: "", w: -1, b: -1, active: "", takenW: "", takenB: "", paused: null, undo: null, resume: null, notes: -1, at: -2, first: null };
+    const shown = { status: "", phase: "", w: -1, b: -1, active: "", takenW: "", takenB: "", paused: null, undo: null, resume: null, notes: -1, at: -2, first: null, last: null };
     const plies = [];
     const setText = (node, key, text) => { if (shown[key] !== text) { shown[key] = text; node.textContent = text; } };
     let notice = "", noticeFor = "";
@@ -175,11 +175,12 @@
     };
     // Before each side's first move no clock runs: the seconds the side to move has left for it (`ms` -1 once the
     // clocks run), whether that side is the visitor's, and who the other is.
-    let firstShown = -2;
+    let firstShown = -2, firstWho = null;
     const first = (ms, mine, opponent) => {
       const key = ms < 0 ? -1 : Math.ceil(ms / 1000) * 2 + (mine ? 1 : 0);
-      if (key === firstShown) return;
-      firstShown = key;
+      const who = opponent || "";
+      if (key === firstShown && who === firstWho) return;
+      firstShown = key; firstWho = who;
       el.first.hidden = ms < 0;
       if (ms < 0) return;
       const left = Math.ceil(ms / 1000);
@@ -201,7 +202,7 @@
       // Every word in capitals but the players' names, which stand as they are written.
       const them = r.opponent && r.opponent !== "The CPU" ? r.opponent : "THE CPU", me = r.me || "YOU";
       el.results.dataset.result = r.kind === "abort" ? "none" : !r.winner ? "draw" : r.winner === r.side ? "won" : "lost";
-      sign(el.line, r.kind === "abort" ? `${r.mine ? me : them} DIDN'T MAKE A FIRST MOVE IN TIME. NOBODY WINS, NOTHING IS RATED.`
+      sign(el.line, r.kind === "abort" ? `${r.mine ? me : them} DIDN'T MAKE A FIRST MOVE IN TIME. NOBODY WINS. NOTHING IS RATED.`
         : !r.winner ? `${me} AND ${them} DRAW`
         : r.winner === r.side ? `${me} DEFEATS ${them}` : `${them} DEFEATS ${me}`);
     };
@@ -220,8 +221,8 @@
     const title = (words) => { if (words !== titleShown) { titleShown = words; sign(el.title, words); } };
     // The score sheet: a row a move pair, each move a button; the one shown is lit, the board as it stands when none is.
     const moves = (notes, view) => {
-      if (shown.notes !== notes.length || shown.first !== notes[0]) {
-        shown.notes = notes.length; shown.first = notes[0]; shown.at = -2;
+      if (shown.notes !== notes.length || shown.first !== notes[0] || shown.last !== notes[notes.length - 1]) {
+        shown.notes = notes.length; shown.first = notes[0]; shown.last = notes[notes.length - 1]; shown.at = -2;
         el.moves.replaceChildren(); plies.length = 0;
         for (let i = 0; i < notes.length; i += 2) {
           const row = document.createElement("li");
@@ -240,7 +241,13 @@
       shown.at = at;
       el.live.hidden = view < 0;
       const b = plies[at - 1];
-      if (b) { b.classList.add("on"); b.scrollIntoView({ block: "nearest" }); }
+      // Only the score sheet scrolls to it: scrollIntoView would scroll the page too, bringing a folded panel back.
+      if (b) {
+        b.classList.add("on");
+        const box = el.moves.getBoundingClientRect(), r = b.getBoundingClientRect();
+        if (r.top < box.top) el.moves.scrollTop += r.top - box.top;
+        else if (r.bottom > box.bottom) el.moves.scrollTop += r.bottom - box.bottom;
+      }
       else if (!at) el.moves.scrollTop = 0;
     };
     const setNotice = (text) => { notice = text; shown.status = ""; };
@@ -250,7 +257,8 @@
       el.timeW.textContent = el.timeB.textContent = time(BL.chessSim.CLOCK_MS);
       el.clocks.hidden = el.clocksHead.hidden = false;
       title("GAMBIT PIT");
-      el.clockW.classList.remove("active", "low"); el.clockB.classList.remove("active", "low");
+      el.clockW.classList.remove("active", "low", "critical"); el.clockB.classList.remove("active", "low", "critical");
+      el.first.hidden = true;
       ask(false);
       el.moves.replaceChildren(); el.live.hidden = true; el.resume.hidden = true; el.pause.textContent = "Pause"; el.pause.classList.remove("on");
       shown.phase = ""; shown.undo = false; row();

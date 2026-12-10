@@ -37,7 +37,7 @@
   const clamp = BL.math.clamp;
   let root, camera, input, hud, panel, pilot, fx, people, avatar, room, mirror, pieces, game, world, go, ctxGame, renderer;
   let gallery = null, club = null;
-  let remotes = null, footsteps = null, audio = null, unsubscribeAccount = null, leaving = false, boardView = false, actPrompt = false;
+  let remotes = null, footsteps = null, audio = null, unsubscribeAccount = null, leaving = false, boardView = false, actPrompt = false, reticleHeld = false;
   // The game: this page's own, against the CPU. `side` is the visitor's; `gameTime` the scene's seconds while it runs.
   // Against a regular of the club (`play.bot`) the search runs at once and its move waits out the regular's own think
   // (`cpuThink`), the clock running all the while; against the house CPU it waits CPU_DELAY first.
@@ -216,7 +216,12 @@
     coachLine = `Hint: try ${noteFor(game, best.from, best.to, best.promo || "q")}.`; coachGrade = "";
     if (selected !== best.from) actAt(best.from);
   };
-  const showCoach = () => panel.coach(play && play.coach ? { text: coachLine, grade: coachGrade, hint: mayMove() } : null);
+  const coachView = { text: "", grade: "", hint: false };
+  const showCoach = () => {
+    if (!play || !play.coach) { panel.coach(null); return; }
+    coachView.text = coachLine; coachView.grade = coachGrade; coachView.hint = mayMove();
+    panel.coach(coachView);
+  };
   const alarmKing = () => {
     const k = play.side === "w" ? BL.chessSim.KING : -BL.chessSim.KING;
     kingAlarmAt = game.state().board.indexOf(k); kingAlarm = ALARM_TIME;
@@ -302,6 +307,7 @@
   // written down); the last move, or `live`, puts them back where the game stands. Nothing may be moved meanwhile.
   const review = ply => {
     if (!play || ply < 0 || ply >= play.moves.length) { live(); return; }
+    cancelDrag();
     clearPitGestures();
     deselect();
     play.view = ply;
@@ -310,6 +316,7 @@
   };
   const live = () => {
     if (!play || play.view < 0) return;
+    cancelDrag();
     clearCheer();
     play.view = -1;
     pieces.setup(game.state());
@@ -463,6 +470,7 @@
     const P = partner && c.pw > 0.01 ? partner.parts : null;
     let reachP = 0;
     if (P) {
+      if (partner.elbow && P.forearmR && P.forearmL) partner.root.rotation.y = c.yaw;
       S.updateWorld(partner.root);
       shoulder(partner.root, P.armR, shoulderP);
       reachP = reachOf(partner, partner.root);
@@ -478,7 +486,6 @@
     if (P && partner.elbow && P.forearmR && P.forearmL) {
       const slot = cheerSlots[1];
       keepSlot(slot, P);
-      partner.root.rotation.y = c.yaw;
       raiseArm(partner, partner.root, P.armR, P.forearmR, slot.qr, shoulderP, reachP, mx, my, mz, c.pw, -1);
       // The other arm straight up and a little out, away from the king.
       shoulder(partner.root, P.armL, cheerOut);
@@ -561,6 +568,7 @@
     }
   };
   const begin = (side, fen, table = -1, bot = null, timing = null) => {
+    cancelDrag();
     pitWait = null;
     clearPitGestures();
     pitVisitor = null;
@@ -613,6 +621,12 @@
     shownResult = null; showGame();
   };
   const idle = () => {
+    cancelDrag();
+    if (play && play.table < 0) club.clearPit();
+    else if (play) {
+      const held = choose || draw;
+      if (waitAt !== play.table && !(seated && seated.table === play.table) && !(held && held.table === play.table)) gallery.display(-1);
+    }
     clearPitGestures();
     pitVisitor = null;
     if (housePlayer) housePlayer.root.visible = false;
@@ -648,6 +662,7 @@
     const r = game.state().result;
     if (!r || shownResult) return;
     shownResult = r;
+    cancelDrag();
     // An aborted game (a first move not made in time) is no game: nobody's rating moves.
     const aborted = r.kind === "abort", mine = aborted && game.state().turn === play.side;
     // A coached game is never rated.
@@ -738,6 +753,7 @@
     }
     const free = play.grace > 0 && ply === undoTo();
     play.grace = 0;
+    cancelDrag();
     clearPitGestures();
     dropCpu(); deselect();
     { const held = choose || draw; if (held) { choose = draw = null; hidePawns(); if (held.table !== play.table) club.release(held.table); } }
@@ -789,7 +805,7 @@
       if (play && !running()) { if (play.table >= 0 && seated) standUp(); idle(); } else panel.results(null);
       return;
     }
-    if (name === "pause") { if (running() && !adjourned()) { play.paused = !play.paused; if (play.paused) deselect(); showGame(); } return; }
+    if (name === "pause") { if (running() && !adjourned()) { play.paused = !play.paused; if (play.paused) { cancelDrag(); deselect(); } showGame(); } return; }
     if (name === "view") { if (play) review(Number(value)); return; }
     if (name === "step") { if (play) review(Math.max(0, (play.view < 0 ? play.moves.length : play.view) + Number(value))); return; }
     if (name === "live") { live(); return; }
@@ -1014,6 +1030,7 @@
   // Up from a game under way, it is adjourned (its clocks stop, the regular stays); up from a wait, the wait is over.
   const standUp = (keepInput = false) => {
     if (!seated) return;
+    cancelDrag();
     const G = BL.chessGallery, { table, k, cave } = seated, t = G.TABLES[table], r = cave.bodyRadius || 0.45, p = cave.parts;
     const wasPlaying = atTable() && play.table === table && running(), held = choose || draw;
     seated = null;
@@ -1256,7 +1273,7 @@
     const bot = name === "table-challenge" ? club.byId(value) : name === "table-call" ? club.freeRegular(station.x, station.z) : null;
     if (bot && club.pitAvailable(bot)) { begin(station.side, undefined, -1, bot, controlOf(control)); return; }
     if (name === "table-challenge" && (!bot || !club.mayChallenge(bot))) { standCard(station, "challenge"); return; }
-    pitWait = { station, bot, delay: name === "table-call" ? 1 : 8 };
+    pitWait = { station, bot, delay: 1 };
     hud.toast(`Waiting for ${bot ? bot.display : "a regular"} · step off the stand to cancel`);
   };
   const tableCard = (i, mode = "", keep = false) => {
@@ -1538,6 +1555,7 @@
     hoverSquare = o?.kind === "chess-piece" ? o.piece.square : o?.kind === "chess-square" || hoverTable >= 0 ? o.square : -1;
   };
   const drag = { on: false, table: -1, square: -1, destination: -1, sx: 0, sy: 0, x: 0, y: 0, moved: false, was: false, lifted: false };
+  const cancelDrag = () => { if (drag.on) input.reset(); };
   const stroke = { x: 0, y: 0, time: 0, dx: 0, dy: 0, fast: false };
   // Sample travel in screen pixels so zoom and the suspended figure's own sway cannot
   // trigger a cry. One brisk stroke sounds once, then a reversal or slowdown rearms it.
@@ -1666,7 +1684,9 @@
   const clickAt = (x, y) => tapOwner(input.pick(x, y)?.owner);
   const reticleClick = down => {
     if (!down) return false;
-    const r = document.getElementById("weapon-reticle").getBoundingClientRect();
+    const reticle = document.getElementById("weapon-reticle");
+    if (reticle.hidden) return false;
+    const r = reticle.getBoundingClientRect();
     return clickAt(r.left + r.width / 2, r.top + r.height / 2);
   };
 
@@ -1892,12 +1912,10 @@
     steerCheer(dt);
     people.update(dt, elapsed);
     pilot.update(dt);
-    if (boardView && pilot.player && !pilot.looking) {
-      boardView = false;
-      document.getElementById("weapon-reticle").hidden = !pilot.player.weapon.aiming;
-    }
-    // No crosshair over the board: it is played with the cursor.
-    if (boardView) document.getElementById("weapon-reticle").hidden = true;
+    if (boardView && pilot.player && !pilot.looking) boardView = false;
+    // No crosshair over the board: it is played with the cursor, and given back however the board view ends.
+    if (boardView) { document.getElementById("weapon-reticle").hidden = true; reticleHeld = true; }
+    else if (reticleHeld) { reticleHeld = false; document.getElementById("weapon-reticle").hidden = !(pilot.player && pilot.player.weapon.aiming); }
     const tableHeld = !!tableCam && tableCam.on && !!seated;
     const boardWords = seated && tableCam ? overView() ? "FPV" : "Overhead" : "Board";
     if (boardWords !== boardLabel && boardButton) { boardLabel = boardWords; boardButton.textContent = boardWords; }
@@ -2043,10 +2061,10 @@
   const leave = () => {
     // A search in progress holds the game mid-move, so it is let go before the game is saved. A piece in hand is
     // forgotten with the figures it stands among.
-    drag.on = false; hoverSquare = -1;
+    drag.on = false; hoverSquare = hoverTable = -1; waitKey = -1; cardMode = ""; shownResult = null; reticleHeld = false;
     restorePound(); pound.time = 0; clearCheer();
     clearPitGestures(); pitVisitor = housePlayer = null; wasInPit = false;
-    dropCpu(); deselect();
+    dropCpu(); dropCoach(); deselect();
     if (seated) { BL.crew.bendKnees(seated.cave.parts, false); seated = null; }
     standHere = standOffer = pitWait = null;
     dropFists(); waitAt = queueAt = cardTable = lookAt = -1; readyBot = null; choose = draw = null; drawPawns.length = 0;
@@ -2072,7 +2090,7 @@
     return { targets: count };
   };
   const liveGeometry = set => {
-    if (room) set.add(room.ringGeometry.move).add(room.ringGeometry.take).add(room.ringGeometry.pick);
+    if (room) set.add(room.ringGeometry.move).add(room.ringGeometry.take).add(room.ringGeometry.pick).add(room.ringGeometry.alarm);
     if (pieces) pieces.liveGeometry(set); if (avatar) set.add(avatar.headOpen).add(avatar.headClosed); if (remotes) remotes.liveGeometry(set);
   };
   const stats = () => { let allNodes = 0, visibleNodes = 0; const walk = n => { allNodes++; for (const c of n.children) walk(c); }; walk(root); S.traverseVisible(root, () => visibleNodes++); return { allNodes, visibleNodes, targets: input.targetCount, tweens: S.tweenCount(), ...fx.stats(), ...pieces.stats(), ...club.stats(), ...(remotes ? remotes.stats() : {}) }; };

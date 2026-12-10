@@ -48,8 +48,6 @@
   const GOLD = ["#f2b523", "#ffd768", "#c4861a", "#d61f2c"], SILVER = ["#b8bcc2", "#e4e7ea", "#7e848a", "#3a6fd8"];
   const STONE = ["#5b4d42", "#4a3f37", "#6b5a4b", "#3a322c", "#2b2521", "#7a6553"];
   const EMBER = ["#ff8a2a", "#ffb04a"];
-  // The mouth in the right wall onto the open country outside, across one of its courses: its sill and its lintel.
-  const OPENING = { z: -10, z0: -12.4, z1: -7.6, y0: 0.6, y1: 5.4 };
 
   const squareCenter = (i, out = { x: 0, z: 0 }) => {
     out.x = ((i & 7) - 3.5) * SQUARE;
@@ -165,22 +163,15 @@
   const caveWalls = () => {
     const stone = [], veins = [], rand = BL.math.mulberry32(8181);
     for (const side of [-1, 1]) for (let z = FRONT_Z + 2; z <= REAR_WALL_Z - 2; z += 6) {
-      const open = side === 1 && z === OPENING.z;
       for (let band = 0; band * 1.8 < CEILING; band++) {
         const depth = 0.5 + rand() * 0.25, height = 1.6 + rand() * 0.4, mid = z + (band % 2 ? 0.2 : -0.2), y = 0.9 + band * 1.8;
-        if (!open || y - height / 2 > OPENING.y1) { stone.push(box(depth, height, 5.8, STONE[band % 3], side * (HALF_X + 0.05), y, mid)); continue; }
-        // The course broken for the mouth: a jamb either side of it.
-        for (const [a, b] of [[mid - 2.9, OPENING.z0], [OPENING.z1, mid + 2.9]]) stone.push(box(depth, height, b - a, STONE[band % 3], side * (HALF_X + 0.05), y, (a + b) / 2));
-      }
-      if (open) {
-        stone.push(box(0.8, OPENING.y0, OPENING.z1 - OPENING.z0, STONE[1], HALF_X + 0.1, OPENING.y0 / 2, OPENING.z));
-        stone.push(box(0.85, 0.55, OPENING.z1 - OPENING.z0 + 0.8, STONE[0], HALF_X + 0.05, OPENING.y1 + 0.2, OPENING.z));
+        stone.push(box(depth, height, 5.8, STONE[band % 3], side * (HALF_X + 0.05), y, mid));
       }
       const length = 0.6 + rand() * 0.7;
       const drip = M.lathe({ segments: 6, profile: [[0.65, 0], [0.4, -length * 0.45], [0, -length]], color: STONE[2] });
       for (let i = 0; i < drip.verts.length; i += 3) { drip.verts[i] += side * (HALF_X + 0.1); drip.verts[i + 1] += CEILING + 0.1; drip.verts[i + 2] += z; }
       stone.push(drip);
-      if (!open) for (let k = 0; k < 6; k++) veins.push(flat(0.07, 0.6, 0.11, EMBER[k % 2], side * (HALF_X - 0.38), 0.9 + k * 0.7, z + 1.4 + (k % 3) * 0.18, 0.6));
+      for (let k = 0; k < 6; k++) veins.push(flat(0.07, 0.6, 0.11, EMBER[k % 2], side * (HALF_X - 0.38), 0.9 + k * 0.7, z + 1.4 + (k % 3) * 0.18, 0.6));
     }
     for (let k = 0; k * 1.25 < CEILING - 0.6; k++) stone.push(box(2 * HALF_X, 0.4, 0.22, STONE[k % 3], 0, 0.8 + k * 1.25, FRONT_Z + 0.65));
     const glow = M.merge(...veins);
@@ -442,13 +433,8 @@
       tiles(shell, s > 0 ? STAIR.half : -HALF_X, s > 0 ? HALF_X : -STAIR.half, PIT.near, STAIR.top, 0);
     }
     tiles(shell, -PIT.x, PIT.x, PIT.far, PIT.near, FLOOR);
-    // The wall's backing rock, the right one cut round the mouth.
-    const backing = (side, z0, z1, y0, y1) => shell.push(box(1.2, y1 - y0, z1 - z0, STONE[3], side * (HALF_X + 0.75), (y0 + y1) / 2, (z0 + z1) / 2));
-    backing(-1, FRONT_Z - 1, REAR_WALL_Z + 1, -0.5, CEILING + 0.5);
-    backing(1, FRONT_Z - 1, OPENING.z0, -0.5, CEILING + 0.5);
-    backing(1, OPENING.z1, REAR_WALL_Z + 1, -0.5, CEILING + 0.5);
-    backing(1, OPENING.z0, OPENING.z1, -0.5, OPENING.y0);
-    backing(1, OPENING.z0, OPENING.z1, OPENING.y1, CEILING + 0.5);
+    // The side walls' backing rock.
+    for (const side of [-1, 1]) shell.push(box(1.2, CEILING + 1, REAR_WALL_Z - FRONT_Z + 2, STONE[3], side * (HALF_X + 0.75), CEILING / 2, (REAR_WALL_Z + FRONT_Z) / 2));
     shell.push(box(2 * HALF_X + 2, CEILING + 1, 1, STONE[4], 0, CEILING / 2, FRONT_Z - 0.2));
     shell.push(box(2 * HALF_X + 2, CEILING + 1, 1, STONE[4], 0, CEILING / 2, REAR_WALL_Z + 0.5));
     // The roof is a mesh of its own: the scene puts it away under the Board view, which looks down through it.
