@@ -7,6 +7,9 @@
 // `slack` (centipawns) makes a weaker player: every root move within it of the best keeps an exact score, and the one
 // played is the best after each is given a random handicap of up to `slack` (seeded as ever), so it misses the best
 // move more often the more it gives away, and never anything worse than `slack` behind it, nor a mate.
+// Once done it also says what it found for a coach: `best` (the top-scoring root move, whatever was played) and
+// `rate(from, to, promo)` (a root move's score and the top's, in centipawns for the side to move; a move more than
+// `slack` behind the top scores at most that far behind, and null for a move it did not search).
 (() => {
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window;
@@ -69,7 +72,7 @@
     const best = new Int32Array(plies), depth = new Int32Array(plies), made = new Int32Array(plies), rootScore = new Int32Array(M);
     const st = game.state(), board = st.board, rootSign = st.turn === "w" ? 1 : -1, key = st.hash, moveCount = st.moveCount;
     const rng = mulberry32(seed);
-    let ply = 0, mode = DESCEND, ret = 0, done = false, dead = !!st.result, choice = null;
+    let ply = 0, mode = DESCEND, ret = 0, done = false, dead = !!st.result, choice = null, best0 = null, topScore = 0;
     depth[0] = maxDepth; alpha[0] = -INF; beta[0] = INF;
 
     // The position's worth to the side `sign`.
@@ -152,6 +155,8 @@
       }
       const promo = S.movePromo(m);
       choice = { from: S.moveFrom(m), to: S.moveTo(m), promo: promo ? PROMO[promo] : undefined };
+      for (let i = 0; i < n; i++) if (rootScore[i] === top) { const b = list[i], bp = S.movePromo(b); best0 = { from: S.moveFrom(b), to: S.moveTo(b), promo: bp ? PROMO[bp] : undefined }; break; }
+      topScore = top;
       done = true;
     };
 
@@ -199,8 +204,19 @@
     // Gives up the search; the board is already home.
     const cancel = () => { if (!done) dead = true; };
 
-    return { step, cancel, get done() { return done; } };
+    const rated = { score: 0, top: 0 };
+    const rate = (from, to, promo) => {
+      if (!done) return null;
+      const list = lists[0];
+      for (let i = 0; i < count[0]; i++) {
+        const m = list[i], p = S.movePromo(m);
+        if (S.moveFrom(m) === from && S.moveTo(m) === to && (!p || PROMO[p] === (promo || "q"))) { rated.score = rootScore[i]; rated.top = topScore; return rated; }
+      }
+      return null;
+    };
+
+    return { step, cancel, rate, get done() { return done; }, get best() { return best0; } };
   };
 
-  BL.chessCpu = { create };
+  BL.chessCpu = { create, MATE_BOUND };
 })();

@@ -1,13 +1,18 @@
 // Ooga's Gambit's panel: the start buttons (a side against the CPU), whose move it is, both clocks, what each side
-// has taken, the score sheet (each move a button that shows the board as it stood after it), Pause, Resign, and the
-// results card. The scene calls it every frame; it writes the page only when what it shows changes. Its buttons go to
-// the scene's `action(name, value)`: start (with a side), pause, resign, undo, view (a move's number of plies), step
-// (one back or on), live, resume, again, close. Undo and Play on from here are offered only while the scene's view
-// says the game may be cut back (`undo`, `resume`). Resign asks first, here: the panel's Resign only opens the question, and the
+// has taken, the score sheet (each move a button that shows the board as it stood after it), Pause, Resign, and how
+// the game ended (`results`: its words faded in over the upper view, never over the board or the panel, so the game
+// stays there to look back over). The scene calls it every frame; it writes the page only when what it shows changes.
+// Its buttons go to the scene's `action(name, value)`: start (with a side), pause, resign, undo, view (a move's number
+// of plies), step (one back or on), live, resume, again, close. Once the game is over the row of Undo, Pause and Resign
+// holds Play again, Take back (Undo's button, while the clocks leave time to take back), and the ways out instead.
+// Undo and Play on from here are offered only while the scene's view says the game may be cut back (`undo`, `resume`). Resign asks first, here: the panel's Resign only opens the question, and the
 // scene hears resign only from its answer. A practice table's card (`card`: a modal dialog with the table's name, what is
 // going on there, the time control to choose and what the visitor may do) sends its choices on as `table-…` actions and
 // `control` (the time control's id); the panel's waiting line (`wait`) says what the visitor waits for at the tables, with
 // `wait-ready` (a regular sat down across and asks whether the visitor is ready), `wait-call` and `wait-stop`.
+// The start row chooses the time control too (`control(id)` lights the one chosen); an untimed game's clocks (a time under
+// 0) are put away, and a coached one shows its coach's line (`coach`: the words, how the last move was graded,
+// whether Hint may be asked for), whose Hint sends `hint`.
 (() => {
   "use strict";
   const BL = window.BL;
@@ -18,7 +23,8 @@
     const q = (name) => host.querySelector(`[data-chess="${name}"]`);
     const el = { card: q("card"), cardTitle: q("card-title"), cardLine: q("card-line"), cardControl: q("card-control"), cardActions: q("card-actions"),
       wait: q("wait"), waitLine: q("wait-line"), waitReady: q("wait-ready"), waitCall: q("wait-call"), waitStop: q("wait-stop"), status: q("status"), start: q("start"), game: q("game"), clockW: q("clock-w"), clockB: q("clock-b"), timeW: q("time-w"), timeB: q("time-b"), first: q("first"),
-      takenW: q("taken-w"), takenB: q("taken-b"), moves: q("moves"), live: q("live"), pause: q("pause"), undo: q("undo"), resultUndo: q("result-undo"), resume: q("resume"), controls: q("controls"), confirm: q("confirm"), results: document.getElementById("chess-results"), title: q("result-title"), line: q("result-line"), resultClose: q("result-close") };
+      takenW: q("taken-w"), takenB: q("taken-b"), moves: q("moves"), live: q("live"), pause: q("pause"), undo: q("undo"), resign: q("ask-resign"), again: q("again"), leave: q("leave"), resume: q("resume"), controls: q("controls"), confirm: q("confirm"), results: document.getElementById("chess-results"), resultTitle: q("result-title"), line: q("result-line"), resultClose: q("result-close"),
+      startControl: q("start-control"), clocks: q("clocks"), clocksHead: q("clocks-head"), title: q("title"), coach: q("coach"), coachLine: q("coach-line"), hint: q("hint") };
     host.addEventListener("click", (e) => {
       const b = e.target.closest("[data-chess-action]");
       if (!b) return;
@@ -79,29 +85,53 @@
       if (asking === on) return;
       asking = on;
       el.confirm.hidden = !on;
-      el.controls.hidden = on || shown.phase !== "playing";
+      el.controls.hidden = on || shown.phase === "idle";
       if (on) el.confirm.querySelector('[data-chess-action="keep"]').focus();
     };
     const shown = { status: "", phase: "", w: -1, b: -1, active: "", takenW: "", takenB: "", paused: null, undo: null, resume: null, notes: -1, at: -2, first: null };
     const plies = [];
     const setText = (node, key, text) => { if (shown[key] !== text) { shown[key] = text; node.textContent = text; } };
     let notice = "", noticeFor = "";
+    // The row's buttons by the game's phase: Undo, Pause and Resign while it runs; Play again, Take back (only while it
+    // may be done) and the ways out once it is over.
+    // The side buttons start a game against the CPU on the main board, from nothing: never while a game is on or over
+    // (Play again stands in for them then), nor while the visitor sits at a practice table, which they would leave.
+    let seatedAt = false;
+    const start = () => { el.start.hidden = shown.phase !== "idle" || seatedAt; };
+    const seated = (on) => { if (seatedAt !== on) { seatedAt = on; start(); } };
+    const row = () => {
+      const over = shown.phase === "over";
+      // Looking back over a finished game there is no Now: its way back is to the final position.
+      el.live.textContent = over ? "Final position" : "Now";
+      el.controls.dataset.phase = over ? "over" : "playing";
+      el.undo.textContent = over ? "Take back" : "Undo";
+      el.undo.disabled = !shown.undo;
+      el.undo.hidden = over && !shown.undo;
+      el.pause.hidden = el.resign.hidden = over;
+      el.again.hidden = el.resultClose.hidden = el.leave.hidden = !over;
+    };
     const update = (view) => {
-      if (shown.phase !== view.phase) {
-        shown.phase = view.phase;
-        el.start.hidden = view.phase === "playing";
-        el.game.hidden = view.phase === "idle";
-        if (view.phase !== "playing") ask(false);
-        el.controls.hidden = asking || view.phase !== "playing";
+      const undo = !!view.undo;
+      if (shown.phase !== view.phase || shown.undo !== undo) {
+        const phase = shown.phase !== view.phase;
+        shown.phase = view.phase; shown.undo = undo;
+        if (phase) {
+          start();
+          el.game.hidden = view.phase === "idle";
+          if (view.phase !== "playing") ask(false);
+          el.controls.hidden = asking || view.phase === "idle";
+        }
+        row();
       }
       const paused = !!view.paused;
       if (shown.paused !== paused) { shown.paused = paused; el.pause.textContent = paused ? "Resume" : "Pause"; el.pause.classList.toggle("on", paused); }
-      const undo = !!view.undo;
-      if (shown.undo !== undo) { shown.undo = undo; el.undo.disabled = !undo; el.resultUndo.hidden = !undo; }
       const resume = !!view.resume;
       if (shown.resume !== resume) { shown.resume = resume; el.resume.hidden = !resume; }
       const ply = view.view ?? -1;
-      const status = ply >= 0 ? (ply ? `Looking back: after ${Math.ceil(ply / 2)}${ply % 2 ? "." : "…"} ${view.note}. Press Now to return.` : "Looking back: the opening position. Press Now to return.")
+      // Looking back puts the result's words away for good.
+      if (ply >= 0 && !el.results.hidden) el.results.hidden = true;
+      const back = view.phase === "over" ? "Press Final position to return." : "Press Now to return.";
+      const status = ply >= 0 ? (ply ? `Looking back: after ${Math.ceil(ply / 2)}${ply % 2 ? "." : "…"} ${view.note}. ${back}` : `Looking back: the opening position. ${back}`)
         : view.phase === "idle" ? "Walk to a station or a practice table, or choose a side."
         : view.phase === "over" ? "Game over."
           : view.adjourned ? `Adjourned. Both clocks are stopped; sit back down at ${view.adjourned} to play on.`
@@ -116,14 +146,28 @@
     const time = (ms) => { const s = Math.ceil(Math.max(0, ms) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
     const { MINUTE_MS, COUNTDOWN_MS } = BL.chessAudio;
     const clockText = (side, clock, text, ms) => {
-      const sec = Math.ceil(Math.max(0, ms) / 1000);
+      const sec = ms < 0 ? -1 : Math.ceil(ms / 1000);
       if (shown[side] === sec) return;
       shown[side] = sec;
-      text.textContent = time(ms);
-      clock.classList.toggle("low", sec * 1000 <= MINUTE_MS);
-      clock.classList.toggle("critical", sec * 1000 <= COUNTDOWN_MS);
+      text.textContent = sec < 0 ? "Untimed" : time(ms);
+      clock.classList.toggle("low", sec >= 0 && sec * 1000 <= MINUTE_MS);
+      clock.classList.toggle("critical", sec >= 0 && sec * 1000 <= COUNTDOWN_MS);
+    };
+    const control = (id) => { for (const b of el.startControl.querySelectorAll("[data-chess-control]")) b.setAttribute("aria-pressed", String(b.dataset.chessControl === id)); };
+    const shownCoach = { text: null, grade: null, hint: null };
+    const coach = (view) => {
+      const text = view ? view.text : "", grade = view ? view.grade || "" : "", hint = !!(view && view.hint);
+      if (shownCoach.text === text && shownCoach.grade === grade && shownCoach.hint === hint) return;
+      shownCoach.text = text; shownCoach.grade = grade; shownCoach.hint = hint;
+      el.coach.hidden = !view;
+      el.coachLine.textContent = text;
+      if (grade) el.coach.dataset.grade = grade; else delete el.coach.dataset.grade;
+      el.hint.disabled = !hint;
     };
     const clocks = (w, b, active) => {
+      // An untimed game has no clocks to show.
+      const none = w < 0;
+      if (el.clocks.hidden !== none) el.clocks.hidden = el.clocksHead.hidden = none;
       clockText("w", el.clockW, el.timeW, w);
       clockText("b", el.clockB, el.timeB, b);
       const a = active || "";
@@ -147,17 +191,28 @@
       return parts.length ? parts.join(", ") : "nothing yet";
     };
     const captured = (c) => { setText(el.takenW, "takenW", tally(c.w)); setText(el.takenB, "takenB", tally(c.b)); };
+    // How the game ended, `r.me` and `r.opponent` the two players' names; shown again (a fresh fade) for each result.
     const results = (r) => {
       el.results.hidden = !r;
       if (!r) return;
-      BL.signGlyphs.letter(el.title, r.words);
-      // At a practice table the card's way out gets the visitor up from it; in the pit it only steps off the card.
+      sign(el.resultTitle, r.words);
+      // At a practice table the way out gets the visitor up from it; in the pit it only leaves the game there.
       el.resultClose.textContent = r.table ? "Leave the table" : "Walk the board";
-      el.line.textContent = r.kind === "abort" ? (r.mine ? "You didn't make your first move in time. Nobody wins, nothing is rated." : `${r.opponent || "The CPU"} didn't make a first move in time. Nobody wins, nothing is rated.`)
-        : !r.winner ? "A draw. Nobody's king falls today."
-        : r.winner === r.side ? `You win, playing ${SIDE[r.side]}.` : `${r.opponent || "The CPU"} wins, playing ${SIDE[r.winner]}.`;
-      el.results.querySelector('[data-chess-action="again"]').focus();
+      const them = r.opponent || "The CPU", me = r.me || "You";
+      el.results.dataset.result = r.kind === "abort" ? "none" : !r.winner ? "draw" : r.winner === r.side ? "won" : "lost";
+      sign(el.line, r.kind === "abort" ? `${r.mine ? me : them} didn't make a first move in time. Nobody wins, nothing is rated.`
+        : !r.winner ? `${me} and ${them} draw`
+        : r.winner === r.side ? `${me} defeats ${them}` : `${them} defeats ${me}`);
     };
+    // Words in the carved signs' lettering where the signs spell every letter of them (a name may not), else as text.
+    const sign = (node, words) => {
+      if (BL.signGlyphs.signable(words)) { BL.signGlyphs.letter(node, words); return; }
+      node.removeAttribute("role"); node.removeAttribute("aria-label");
+      node.textContent = words;
+    };
+    // The panel's carved title: the Gambit Pit's, or a practice table's while the visitor plays or sits at one.
+    let titleShown = "Gambit Pit";
+    const title = (words) => { if (words !== titleShown) { titleShown = words; sign(el.title, words); } };
     // The score sheet: a row a move pair, each move a button; the one shown is lit, the board as it stands when none is.
     const moves = (notes, view) => {
       if (shown.notes !== notes.length || shown.first !== notes[0]) {
@@ -188,12 +243,15 @@
       stop.abort();
       el.results.hidden = true;
       el.timeW.textContent = el.timeB.textContent = time(BL.chessSim.CLOCK_MS);
+      el.clocks.hidden = el.clocksHead.hidden = false;
+      title("Gambit Pit");
       el.clockW.classList.remove("active", "low"); el.clockB.classList.remove("active", "low");
       ask(false);
-      el.moves.replaceChildren(); el.live.hidden = true; el.undo.disabled = true; el.resultUndo.hidden = true; el.resume.hidden = true; el.pause.textContent = "Pause"; el.pause.classList.remove("on");
-      closeCard(); el.cardActions.replaceChildren(); wait(null);
+      el.moves.replaceChildren(); el.live.hidden = true; el.resume.hidden = true; el.pause.textContent = "Pause"; el.pause.classList.remove("on");
+      shown.phase = ""; shown.undo = false; row();
+      closeCard(); el.cardActions.replaceChildren(); wait(null); coach(null);
     };
-    return { update, clocks, first, captured, moves, results, notice: setNotice, card, closeCard, wait, dispose,
+    return { update, seated, clocks, control, coach, title, first, captured, moves, results, notice: setNotice, card, closeCard, wait, dispose,
       get asking() { return asking; }, cancel: () => ask(false), get cardOpen() { return el.card.open; }, cardNode: el.card };
   };
   BL.chessHud = { create };

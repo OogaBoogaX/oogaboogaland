@@ -15,7 +15,8 @@
 // start position and the moves since, so a loaded game repeats positions exactly as the original did.
 // As on chess.com, no clock runs until each side has made its first move: each has FIRST_MS for it instead (from the
 // game's start, then from the first move), and a side that lets that pass aborts the game (`abort`, no winner);
-// `state().first` is the ms that side has left, -1 once the clocks run.
+// `state().first` is the ms that side has left, -1 once the clocks run. An untimed game (`{ untimed: true }`, kept in
+// its snapshot and on `state().untimed`) runs neither: its clocks stand still and no first-move window runs out.
 // `state()` fills and returns one live object (its `board` is the game's own), so a reader copies what it keeps.
 (() => {
   "use strict";
@@ -31,7 +32,7 @@
   const control = (c) => {
     const limit = c && c.limit !== undefined ? c.limit : CLOCK_MS, inc = c && c.inc !== undefined ? c.inc : 0;
     if (!Number.isFinite(limit) || limit <= 0 || limit > CONTROL_LIMITS.limit || !Number.isFinite(inc) || inc < 0 || inc > CONTROL_LIMITS.inc) throw new Error("chess: bad time control");
-    return { limit, inc };
+    return { limit, inc, untimed: !!(c && c.untimed) };
   };
   // More than any position's pseudo-legal moves, which are written into the caller's list before the illegal ones go.
   const MAX_MOVES = 320;
@@ -89,7 +90,7 @@
 
   // The game and, for `load` alone, the way to fill it from a snapshot.
   const build = (now, fen, timing) => {
-    const { limit, inc } = control(timing);
+    const { limit, inc, untimed } = control(timing);
     const board = new Int8Array(64);
     let side = 1, castling = 0, ep = -1, halfmove = 0, fullmove = 1, ply = 0, moveCount = 0, hi = 0, lo = 0;
     const kings = new Int8Array(2); // white's square, black's
@@ -100,7 +101,7 @@
     // `since` is when the side to move's turn began, for its first move's window.
     let last = now, since = now, result = null;
     const scratch = new Int32Array(MAX_MOVES);
-    const view = { board, turn: "w", castling: 0, ep: -1, halfmove: 0, fullmove: 1, clocks, limit, inc, result: null, hash: 0, moveCount: 0, first: -1 };
+    const view = { board, turn: "w", castling: 0, ep: -1, halfmove: 0, fullmove: 1, clocks, limit, inc, untimed, result: null, hash: 0, moveCount: 0, first: -1 };
 
     const toggle = (i) => { hi ^= ZH[i]; lo ^= ZL[i]; };
     const rehash = () => {
@@ -332,6 +333,7 @@
 
     const charge = (t) => {
       if (result || !(t > last)) return;
+      if (untimed) { last = t; return; }
       // Before each side's first move no clock runs; the first move's window may run out instead.
       if (moveCount < 2) { last = t; if (t - since >= FIRST_MS) end("abort", null); return; }
       const key = side > 0 ? "w" : "b";
@@ -382,7 +384,7 @@
     const refresh = () => {
       view.turn = side > 0 ? "w" : "b"; view.castling = castling; view.ep = ep; view.halfmove = halfmove; view.fullmove = fullmove;
       view.result = result; view.moveCount = moveCount;
-      view.first = !result && moveCount < 2 ? Math.max(0, FIRST_MS - (last - since)) : -1;
+      view.first = !result && !untimed && moveCount < 2 ? Math.max(0, FIRST_MS - (last - since)) : -1;
       // 53 bits of the 64, a whole number JavaScript holds exactly.
       view.hash = (hi & 0x1fffff) * 4294967296 + (lo >>> 0);
       return view;
@@ -390,7 +392,7 @@
     const state = refresh;
     const save = () => {
       if (ply !== moveCount) throw new Error("chess: save during a search");
-      return { v: 1, start: fen, moves: Array.from(uMove.subarray(0, ply)), clocks: { w: clocks.w, b: clocks.b }, limit, inc, at: last, firstElapsed: moveCount < 2 ? Math.min(FIRST_MS, last - since) : 0, result: result ? { kind: result.kind, winner: result.winner } : null };
+      return { v: 1, start: fen, moves: Array.from(uMove.subarray(0, ply)), clocks: { w: clocks.w, b: clocks.b }, limit, inc, untimed, at: last, firstElapsed: moveCount < 2 ? Math.min(FIRST_MS, last - since) : 0, result: result ? { kind: result.kind, winner: result.winner } : null };
     };
     // Load's replay: each move must be legal where it stands.
     const replay = (m) => {
@@ -424,7 +426,7 @@
   const load = (snap, now) => {
     if (!snap || snap.v !== 1 || typeof snap.start !== "string" || !Array.isArray(snap.moves) || !Number.isFinite(snap.at)) throw new Error("chess: bad snapshot");
     // A snapshot from before time controls carries neither, and was CLOCK_MS a side with no increment.
-    const t = now === undefined ? snap.at : now, built = build(t, snap.start, { limit: snap.limit, inc: snap.inc });
+    const t = now === undefined ? snap.at : now, built = build(t, snap.start, { limit: snap.limit, inc: snap.inc, untimed: snap.untimed });
     built.restore(snap, t);
     return built.game;
   };

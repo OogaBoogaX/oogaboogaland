@@ -3,7 +3,7 @@
 // sound in the room is placed where it happens: `listen` says where the visitor hears from and which way the view
 // faces, and `cue(name, kind, x, z)` plays it there, quieter with distance (half at REF) and panned to its side.
 // `kind` is the figure's (0 a monkey, 1 a lion, 2 a gorilla, 3 a caveman): its footfalls (`step`), the cry it
-// raises as it strikes (`attack`), its victim’s answer (`hurt`), the blow (`hit`) and its effort in hand (`drag`); a lion's bound (`leap`, `land`) and a
+// raises as it strikes (`attack`), its victim’s answer (`hurt`), the blow (`hit`) and its effort in hand (`drag`); a lion's bound (`leap`, a roar, and `land`) and a
 // pawn's promotion (`promote`) are their own, as are a practice table's piece set down on its board (`place`) and a
 // hand slapping its chess clock (`clock`), which take no kind. Nothing is allocated per cue; `heard` counts every cue asked for.
 (() => {
@@ -202,7 +202,29 @@
       clicks(0.02, 2600, 9, 0.03, 0.025, 0.3);
       tone(0.01, "sine", 120, 60, 0.18, 0.2);
     };
-    const leap = () => { hiss(0, "bandpass", 500, 1400, 1.4, 0.35, 0.22, 0.05); tone(0, "sawtooth", 210, 120, 0.3, 0.12, 700, 0.03); };
+    // A lion's bound is a roar: its own throat opening wide and swelling into it, held, then dying away low, with the
+    // chest's rumble and a rush of breath under it.
+    const roar = (register) => {
+      const spec = THROATS[1], pair = voices[1], v = pair[0].until <= pair[1].until ? pair[0] : pair[1], t = ctx.currentTime;
+      const variation = 0.92 + 0.16 * Math.random(), dur = 1.15 * variation, peak = t + dur * 0.3, end = t + dur, pitch = register * variation;
+      const rate = v.source.playbackRate;
+      glide(rate, t, pitch * 0.8, pitch * 1.1, peak - t);
+      rate.exponentialRampToValueAtTime(pitch * 0.62, end);
+      glide(v.lower.frequency, t, spec.mouth * 0.6, spec.mouth * 1.35, peak - t);
+      v.lower.frequency.exponentialRampToValueAtTime(spec.mouth * 0.7, end);
+      glide(v.upper.frequency, t, spec.throat, spec.throat * 0.8, dur);
+      const g = v.gain.gain, level = Math.max(0.0003, AT.level * 0.62);
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(0.0001, t);
+      g.linearRampToValueAtTime(level, peak);
+      g.exponentialRampToValueAtTime(level * 0.7, t + 0.7 * dur);
+      g.exponentialRampToValueAtTime(0.0001, end);
+      g.setValueAtTime(0, end + 0.005);
+      v.pan.pan.setValueAtTime(AT.pan, t);
+      v.until = end + 0.005;
+      tone(0, "triangle", 104 * pitch, 58 * pitch, dur, 0.34, 320, peak - t);
+      hiss(0, "lowpass", 900, 260, 0.7, dur * 0.8, 0.12, peak - t);
+    };
     const land = () => { tone(0, "sine", 88, 54, 0.17, 0.34); hiss(0, "lowpass", 520, 250, 0.7, 0.16, 0.26); };
     // A piece set down on a practice table's board, a wooden tock, and a hand on its chess clock, a plastic clack.
     const setDown = () => { tone(0, "triangle", 640, 430, 0.07, 0.2, 2600, 0.002); hiss(0, "bandpass", 1900, 1300, 2.2, 0.035, 0.1); };
@@ -215,6 +237,30 @@
       tone(0.16, "sine", 783.99, 783.99, 0.24, 0.18);
     };
     const clockBeep = (at, level) => tone(at, "sine", 880, 880, 0.13, level);
+    // A flag falling rings the clock's bell: a hammer striking it `strikes` times `gap` apart, each a bell's partials
+    // (RING: its pitch's multiple and share, a near twin beating against the first) jumping up and falling back
+    // between blows, and the last left to ring out.
+    const RING = [1, 1, 1.0065, 0.6, 2.76, 0.32, 5.4, 0.1];
+    const ring = (at, f, strikes, gap, level) => {
+      const now = ctx.currentTime, t0 = now + at, end = t0 + strikes * gap;
+      for (let p = 0; p < RING.length; p += 2) {
+        const v = pick(tones, toneNext = (toneNext + 1) % TONES), g = v.gain.gain;
+        v.osc.type = "sine";
+        glide(v.osc.frequency, t0, f * RING[p], f * RING[p], 0);
+        glide(v.filter.frequency, t0, 9000, 9000, 0);
+        g.cancelScheduledValues(now);
+        g.setTargetAtTime(0.0001, now, 0.004);
+        v.pan.pan.setValueAtTime(AT.pan, t0);
+        for (let i = 0; i < strikes; i++) {
+          const t = t0 + i * gap, k = level * AT.level * RING[p + 1] * (0.85 + 0.15 * Math.random());
+          g.setValueAtTime(Math.max(0.0001, k * 0.35), t);
+          g.linearRampToValueAtTime(k, t + 0.003);
+          g.setTargetAtTime(k * 0.3, t + 0.003, 0.02);
+        }
+        g.setTargetAtTime(0, end, 0.3);
+        v.until = end + 2;
+      }
+    };
     const promote = () => {
       hiss(0, "lowpass", 1300, 380, 0.7, 0.5, 0.3, 0.05);
       const notes = [523.25, 659.25, 783.99, 1046.5];
@@ -241,14 +287,15 @@
       }
       else if (name === "hurt" || name === "lift" || name === "drag") vocal(kind, name, register, strength);
       else if (name === "hit") { HIT[kind](); shatter(); }
-      else if (name === "leap") leap();
+      // A lion roars as it bounds; anyone else (the king up onto his stand) only grunts with the effort.
+      else if (name === "leap") { if (kind === 1) roar(register); else vocal(kind, "lift", register, 0.6); }
       else if (name === "land") land();
       else if (name === "promote") promote();
       else if (name === "place") setDown();
       else if (name === "clock") press();
       else if (name === "clock-minute") minute();
       else if (name === "clock-second") clockBeep(0, 0.065);
-      else if (name === "clock-flag") { for (let i = 0; i < 4; i++) clockBeep(i * 0.23, 0.27); }
+      else if (name === "clock-flag") ring(0, 1320, 26, 0.055, 0.2);
       else throw new Error(`chess audio: no cue ${name}`);
     };
     const offSound = BL.sound.subscribe((on) => {
