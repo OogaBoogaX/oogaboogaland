@@ -297,7 +297,7 @@
       const height = BL.crew.bodyHeightOf(cave);
       addChild(root, cave.root);
       cave.baseY = cave.root.position.y; cave.bodyHeight = height; cave.jetFuel = 1; cave.hopV = 0;
-      if (cave.parts.dog) {
+      cave.attachCompanion = () => {
         // The shared terrain queries read the owner's standing envelope and passenger origin.
         cave.bodyRadius = BL.crew.bodyRadiusOf(cave); cave.hop = 0;
         cave.riding = { support: null, outside: null, x, y: y + cave.baseY, z };
@@ -305,7 +305,8 @@
         pets.attach(cave);
         // Detached from the sightHidden root, and as late to the outline registry as the body it follows.
         cave.pet.node.sightHidden = true;
-      }
+      };
+      if (parts.dog) cave.attachCompanion();
       return cave;
     };
     // The body taken off the pool: its rest equipment, speech, root and pet.
@@ -324,6 +325,7 @@
       cave.root.position.y += old.root.position.y - old.baseY;
       cave.root.rotation.y = old.root.rotation.y; cave.root.visible = old.root.visible;
       if (old.hammockRest) cave.hammockRest = old.hammockRest;
+      pets.resume(cave.pet, old.pet);
       unbody(old);
       entry.cave = cave; entry.pickOwner.cave = cave; entry.jetNode = entry.jetFlame = null;
       idlePicks(0); pickCount = 0;

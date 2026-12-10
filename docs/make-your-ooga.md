@@ -260,6 +260,15 @@ What tends to go wrong, from the Oogas already here:
   with four modelled legs and a body at least 0.64 m tall and 0.52 m long at its current
   scale also runs with a distinct gait when its Ooga sprints or when it falls behind on
   foot. It goes back to walking once it catches up. No extra character flag is needed.
+  For a sprawling reptile, set `parts.dog.reptile = true`. List the fore left, fore right,
+  hind left and hind right hip nodes in that order. Each hip has one knee or elbow child
+  and that joint has one ankle child. Model the bend in their positions with neutral rotations
+  and unit joint scales. The optional tail is a chain of up to eight segments. The follower
+  plants its feet on the walk and raises its body into a diagonal trot at speed.
+  To bend the trunk, set `dog.spine = [pelvis, chest, neck]`. The pelvis and chest are
+  children of the pet root, with the neck under the chest. Attach the rear legs and
+  tail to the pelvis and the front legs to the chest. Put the pivots inside overlapping
+  body rings. The tail follows the stride with a delay that increases toward its tip.
 - **A face that does not match the body.** A block head carries the renderer's block detail;
   the modelled body is one flat colour.
 - **Random detail that moves other Oogas.** Vary by a fixed hash of the cell, never by
@@ -600,7 +609,7 @@ a change to the character file's own code.
 
    The baked file records the hash of the code it was baked from. Until that same code
    reaches the island's cast (the usual pull request, section 9), the island shows this
-   revision exactly as baked, and its studio can change only the hat, mask and pet's size
+   revision exactly as baked, and its studio can change the hat, mask, pet species and pet size
    over it. Tell the player so.
 3. Commit and push, with the player's OK:
 
@@ -654,13 +663,13 @@ work round it in a character file: no hook, data or file layout changes what a p
 With the repository made, the player can change their Ooga's look in the island's studio
 (signed in, on an island where repositories are read) and press **Save my look**: the island
 bakes the Ooga as it now looks and commits it to `ooga-characters`, as the player, and
-everyone around them sees it within seconds. Their hat, mask, pet's size and weapon are saved
+everyone around them sees it within seconds. Their hat, mask, pet species and size, and weapon are saved
 with their account as before. A push made meanwhile is never written over: the studio shows
 the newest look and the player chooses again.
 
 For now the studio changes a body, a height and colours only on an Ooga whose code is in the
 island's cast. A player who joined with the joining file (section 8) has only the hat, the
-mask and the pet's size there; every other change to their look is baked and pushed by hand
+mask, pet species and pet size there; every other change to their look is baked and pushed by hand
 (**Bake and push a change**), from the source kept in their repository.
 
 Writing needs the island's GitHub App, installed once. The studio links to its install page
