@@ -26,4 +26,3 @@ worker/src/tess-facts.gen.json
 
 # Test artifacts (screenshots written by test/ scripts)
 test/*.png
-.playwright-mcp/
