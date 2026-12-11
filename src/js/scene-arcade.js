@@ -2017,14 +2017,19 @@
     };
     // Under the mezzanine the camera keeps below the deck, easing down as the Ooga walks in, so the deck's edge
     // never fills the view.
+    // The eye takes the rules of the room or passage it stands in, not only the one the Ooga stands in, so a view left
+    // behind as the Ooga walks between the hall and Block Frenzy's hall or the haunted hallway stays where it is, rather
+    // than being thrown onto a wall the moment the Ooga crosses (the pilot's `lineClamp` brings it in along the line).
+    const eyeInBlockHall = (p) => p.z < HALL.back + 0.8 && p.x > BH.x0 && p.x < BH.x1 && p.y > BH.y && p.y < BH.y + BH.h;
+    const eyeInHaunt = (p) => p.x > HALL.halfW - 0.8 && p.y > HAUNT.y && p.y < HAUNT.y + HAUNT.h && p.z > HAUNT.z0 && p.z < HAUNT.z1;
     const clampCamera = (p) => {
-      if (inBlockHall()) {
+      if (eyeInBlockHall(p) || inBlockHall() && p.z < HALL.back + 0.8) {
         if (p.z < BH.z0) return;
         p.x = clamp(p.x, BH.x0 + 0.3, BH.x1 - 0.3); p.y = clamp(p.y, BH.y + 0.3, BH.y + BH.h - 0.3);
         p.z = Math.min(p.z, HALL.back + 1.5);
         return;
       }
-      if (haunting() && p.x > HALL.halfW - 0.8) {
+      if ((haunting() || eyeInHaunt(p)) && p.x > HALL.halfW - 0.8) {
         keepHaunted(p, 0.4);
         return;
       }
@@ -2038,7 +2043,7 @@
       // The visitor's view, combat and weapon come in from the last scene and go on to the next (pilot.js `carried`).
       carry: true,
       renderer, canvas: ctx.canvas, camera, hud, presets: views, landing: "entrance", pitch: PITCH, dist: DIST,
-      follow: FOLLOW, clampTarget, clampCamera, ceilingAt: () => HALL.h - 1, coarse: COARSE, mayPossess, combatOnly: () => gameMode && armed,
+      follow: FOLLOW, clampTarget, clampCamera: BL.pilot.lineClamp(clampCamera, () => pilot && pilot.orbit.target), ceilingAt: () => HALL.h - 1, coarse: COARSE, mayPossess, combatOnly: () => gameMode && armed,
       // HALLOWEEN: a hunter in a hunt under way may take combat overhead, the one place that offers it.
       birdsEye: () => gameMode && armed,
       // HALLOWEEN: in combat view a click on the herald under the dot wakes it, as a click does in carry; so does the
