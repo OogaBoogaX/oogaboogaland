@@ -378,7 +378,7 @@
   const panel = (key, image, blend, bright) => once(key, () => {
     const g = BL.pokerTimelineGlass.hazePanel(1, 1);
     g.castShadow = false;
-    g.imageSurface = { rect: [-0.5, -0.5, 1, 1], blend, cutout: true, soft: true, bright, fallback: image };
+    g.imageSurface = { rect: [-0.5, -0.5, 1, 1], blend, cutout: true, soft: true, featherEdge: true, bright, fallback: image };
     return g;
   });
   // Backlit strands carried across the deck. Large eddies bend the narrow streaks inside them.

@@ -13,6 +13,29 @@
   const shore=[[west,G.END_Z],[G.SIDE_X,G.END_Z],[G.SIDE_X,rear],[vault.x1,rear],
     [vault.x1,vault.z0],[vault.x0,vault.z0],[vault.x0,rear],[west,rear]];
   const shores=[outline,shore];
+  const crossing=BL.pokerCrossing;
+  const chapelCove={x0:crossing.BANK.z0,x1:crossing.WATER_EDGE_Z,z0:-crossing.BANK.x1,z1:-crossing.BANK.x0};
+  // The deep spill returns gradually beyond the chapel frontage.
+  const spillHeight=(x,z)=>BL.pokerWhaleBreach.smooth(0,40,
+    Math.max(chapelCove.x0-x,x-west,chapelCove.z0-20-z,z-chapelCove.z1-20));
+  // Both renderers use the wet portions of the perimeter. A cut in the water's
+  // surface must also cut the hanging sheet and its lower trails.
+  const spillRuns=[];
+  for(let i=0;i<outline.length;i++){
+    const a=outline[i],b=outline[(i+1)%outline.length],dx=b[0]-a[0],dz=b[1]-a[1];
+    const cuts=[0,1],bounds=dx?[chapelCove.x0-40,chapelCove.x0,chapelCove.x1,west,west+40]:
+      [chapelCove.z0-60,chapelCove.z0-20,chapelCove.z0,chapelCove.z1,chapelCove.z1+20,chapelCove.z1+60];
+    for(const bound of bounds){
+      const t=dx?(bound-a[0])/dx:(bound-a[1])/dz;
+      if(t>0 && t<1)cuts.push(t);
+    }
+    cuts.sort((p,q)=>p-q);
+    for(let j=1;j<cuts.length;j++){
+      const start=cuts[j-1],end=cuts[j],mid=(start+end)*.5,x=a[0]+mid*dx,z=a[1]+mid*dz;
+      if(x>chapelCove.x0 && x<chapelCove.x1 && z>chapelCove.z0 && z<chapelCove.z1)continue;
+      spillRuns.push({edge:i,a:[a[0]+start*dx,a[1]+start*dz],b:[a[0]+end*dx,a[1]+end*dz],start:start===0,end:end===1});
+    }
+  }
   const spillX=54, spillWidth=12;
   const cache = M.scopedMap();
   const face = (g, pts, color, glow) => M.face(g, pts.map(p => M.pushVert(g,...p)), color.map(Math.round), {emissive:glow});
@@ -36,8 +59,7 @@
     // Where the deck displaces the surface, keep water below the solid base of the channel.
     const underBridge={x0:C.WATER_EDGE_Z,x1:C.HEAD_Z,z0:-C.X-C.HALF,z1:-C.X+C.HALF};
     const underY=C.DECK_UNDER-.02;
-    const dry=[...BL.pokerVaultStairs.shells,
-      {x0:C.BANK.z0,x1:C.WATER_EDGE_Z,z0:-C.BANK.x1,z1:-C.BANK.x0},underBridge];
+    const dry=[...BL.pokerVaultStairs.shells,chapelCove,underBridge];
     const waterTile=(x0,x1,z0,z1,at=0)=>{
       for(let i=at;i<dry.length;i++){
         const h=dry[i],a=Math.max(h.x0,x0),b=Math.min(h.x1,x1),c=Math.max(h.z0,z0),d=Math.min(h.z1,z1);
@@ -99,27 +121,33 @@
       const a=outline[i],b=outline[(i+1)%outline.length],n=Math.hypot(b[0]-a[0],b[1]-a[1]);
       return [(a[1]-b[1])/n,(b[0]-a[0])/n];
     };
-    for(let i=0;i<outline.length;i++){
-      const a=outline[i],b=outline[(i+1)%outline.length],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+    for(const {edge:i,a,b,start,end} of spillRuns){
+      const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+      const shallow=spillHeight(...a)===0 && spillHeight(...b)===0;
       const [nx,nz]=normal(i), n=Math.ceil(len/(len>600?(lite?32:18):len>180?(lite?12:6):(lite?3.1:1.6)));
       const first=normal((i+outline.length-1)%outline.length),last=normal((i+1)%outline.length);
       let prevWater;
       for(let j=0;j<=n;j++){
         const u=j/n,x=a[0]+dx*u,z=a[1]+dz*u;
-        const edgeX=nx+(j===0?first[0]:j===n?last[0]:0),edgeZ=nz+(j===0?first[1]:j===n?last[1]:0);
-        const at=(out,y)=>[x+edgeX*out,y,z+edgeZ*out];
-        const waterRow=[at(0,TOP),at(.27,TOP-.055),at(.65,TOP-.43),at(1.05,TOP-1.8),at(1.36,TOP-6.2)];
-        if(!lite)waterRow.push(at(1.62,TOP-24),at(1.78,TOP-150));
+        const edgeX=nx+(j===0 && start?first[0]:j===n && end?last[0]:0),edgeZ=nz+(j===0 && start?first[1]:j===n && end?last[1]:0);
+        const deep=spillHeight(x,z),ripple=.5+.25*Math.sin(.54*x+.32*z)+.25*Math.sin(.17*x-.47*z);
+        const at=(out,drop)=>{
+          const lip=Math.min(out/1.36,1),reach=deep*out+(1-deep)*lip*(.35+.34*ripple);
+          return [x+edgeX*reach,TOP-deep*drop-(1-deep)*lip*lip*(.17+.31*ripple),z+edgeZ*reach];
+        };
+        const waterRow=[at(0,0),at(.27,.055),at(.65,.43),at(1.05,1.8),at(1.36,6.2)];
+        if(!lite && !shallow)waterRow.push(at(1.62,24),at(1.78,150));
         const vertices=waterRow.map(p=>M.pushVert(falls,...p));
         if(prevWater)for(let k=1;k<vertices.length;k++){
           const c=k===1?[169,221,216]:j%7===0?[124,200,207]:[75,158,181];
           M.face(falls,[prevWater[k-1],prevWater[k],vertices[k],vertices[k-1]],c,{emissive:k===1?.78:.64});
+          falls.faces[falls.faces.length-1].water=shallow?"moonlit":lite?true:"codefall";
         }
         prevWater=vertices;
       }
     }
     for(const [g,alpha] of [[surface,.53],[roomWater,.53],[bridgeWater,.53],[falls,.72]]){
-      for(const f of g.faces) f.water=g===falls?(lite?true:"codefall"):"moonlit";
+      if(g!==falls)for(const f of g.faces)f.water="moonlit";
       g.glass=alpha;g.twoSided=true;g.castShadow=false;
     }
     // Keep the basin walls together, but cull the detailed bed by region. From the bar
@@ -295,14 +323,17 @@
       }
       return bitmap;
     }};
-    for(let i=0;i<outline.length;i++){
-      const a=outline[i],b=outline[(i+1)%outline.length],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+    for(const {a,b,start,end} of spillRuns){
+      if(!spillHeight(...a) && !spillHeight(...b))continue;
+      const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
       const tx=dx/len,tz=dz/len,steps=Math.ceil(len/width),join=1.36;
-      const start=-join,span=len+2*join;
+      const offset=start?-join:0,span=len-offset+(end?join:0);
       for(let j=0;j<steps;j++){
-        const along=start+span*j/steps;
-        const tile=add(root,g,a[0]+tx*along-tz*join,TOP-6.2,a[1]+tz*along+tx*join);
+        const along=offset+span*j/steps,mid=along+.5*span/steps;
+        const deep=spillHeight(a[0]+tx*mid,a[1]+tz*mid);
+        const tile=add(root,g,a[0]+tx*along-tz*join,TOP-6.2*deep,a[1]+tz*along+tx*join);
         tile.rotation.y=-Math.atan2(dz,dx);tile.scale.x=span/(steps*width);
+        tile.scale.y=deep;tile.smokeOpacity=deep;
       }
     }
     return dt=>{time+=dt;};
