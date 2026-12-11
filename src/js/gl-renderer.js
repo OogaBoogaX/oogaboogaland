@@ -1698,6 +1698,7 @@ uniform sampler2D uImage;
 uniform bool uReady;
 uniform bool uCutout;
 uniform bool uSoft;
+uniform bool uFeatherEdge;
 uniform bool uBlend;
 uniform float uBright;
 uniform float uDim;
@@ -1791,6 +1792,10 @@ layout(location=0) out vec4 oColor;
 layout(location=1) out vec4 oBright;
 void main() {
   bool inside = all(greaterThanEqual(vUv, vec2(0.0))) && all(lessThanEqual(vUv, vec2(1.0)));
+#ifndef RELIEF_PICTURE
+  // Measure the texture footprint before edge fragments diverge at the cutout.
+  vec2 dx = dFdx(vUv), dy = dFdy(vUv);
+#endif
   // A cut-out picture (a sprite) has a hard edge where its alpha crosses a half, or when soft covers by its alpha;
   // either way times the node's opacity, in the same ordered coverage a see-through node uses. An ordinary picture is
   // an opaque screen.
@@ -1798,7 +1803,14 @@ void main() {
 #ifdef RELIEF_PICTURE
   vec4 texel = uReady ? reliefPicture(vUv) : vec4(.30, .41, .40, 1.0);
 #else
-  vec4 texel = uReady && inside ? texture(uImage, vUv) : vec4(0.0, 0.0, 0.0, 1.0);
+  vec4 texel = uReady && inside ? textureGrad(uImage, vUv, dx, dy) : vec4(0.0, 0.0, 0.0, 1.0);
+  if (uFeatherEdge) {
+    // A coarse mip can carry mist or light into a clear margin. Keep the
+    // silhouette transparent even where only part of a pixel covers the quad.
+    vec2 edgePixels = min(vUv, 1.0 - vUv) / max(abs(dx) + abs(dy), vec2(1e-7));
+    texel.a *= smoothstep(0.5, 1.5, min(edgePixels.x, edgePixels.y));
+    if (texel.a * vOpacity <= 0.0) discard;
+  }
 #endif
 #ifdef LEADED_GLASS
   texel=leadedGlass(texel);
@@ -2705,7 +2717,7 @@ void main() {
       const matrixSampling = gl.getExtension("OES_shader_multisample_interpolation");
       const meshFragment = matrixSampling ? ORDINARY_MESH_FS.replace("#version 300 es", "#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION") : ORDINARY_MESH_FS;
       res.programs = {
-        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uRect", "uImage", "uReady", "uCutout", "uSoft", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
+        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uRect", "uImage", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
         mesh: compile(ORDINARY_MESH_VS, meshFragment, MESH_UNIFORMS),
         depth: compile(ORDINARY_MESH_VS, DEPTH_MESH_FS, MESH_UNIFORMS),
         plain: compile(ORDINARY_MESH_VS, meshFragment.replace("#version 300 es", "#version 300 es\n#define PLAIN"), MESH_UNIFORMS),
@@ -4693,6 +4705,11 @@ uniform float uDiffuseFloor;`)
       gl.uniform1i(p.u.uReady, rec.imageTexture && (!dynamic || ready) ? 1 : 0);
       gl.uniform1i(p.u.uCutout, surface.cutout ? 1 : 0);
       gl.uniform1i(p.u.uSoft, surface.soft ? 1 : 0);
+      const featherEdge = !!surface.featherEdge;
+      if (p.featherEdge !== featherEdge) {
+        gl.uniform1i(p.u.uFeatherEdge, featherEdge ? 1 : 0);
+        p.featherEdge = featherEdge;
+      }
       gl.uniform1i(p.u.uBlend, blendPass ? 1 : 0);
       if (blendPass) gl.blendFunc(gl.SRC_ALPHA, surface.blend === "add" ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
       gl.uniform1f(p.u.uBright, surface.bright || 0);

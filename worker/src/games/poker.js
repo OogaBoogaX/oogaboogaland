@@ -42,7 +42,7 @@
 //
 // Time (#959 part 12): every turn has an action clock (ACTION_MS) and, behind it, the player's time bank (BANK_MS,
 // carried between hands, BANK_REFILL_MS back every BANK_EVERY hands), drawn on only if their page is connected when the
-// action clock runs out. A clock that runs out checks if it may, else folds. An NPC decides at its turn's start with the rules' `botAction`, which reads only its own seat's view, and
+// action clock runs out. A clock that runs out checks if it may, else folds. An NPC decides at its turn's start with the rules' `botAction` (at a high roller table, `hr-p`, its table mind's `decide`, poker-mind.js), which reads only its own seat's view, and
 // acts after a think time drawn for the spot, always inside its action clock. Hands come HAND_GAP_MS apart. All of it
 // runs only while a page follows the table (`running`). With nobody connected the host keeps no timer. A hand with
 // nobody but NPCs dealt in sleeps where it stood, and its clocks carry on from there when someone comes back. A hand a
@@ -95,11 +95,12 @@
 import "../../../src/js/math.js";
 import { privateVenues } from "../poker-suites.js";
 import "../../../src/js/poker-rules.js";
+import "../../../src/js/poker-mind.js";
 import "../../../src/js/poker-carry.js";
 import { createPlay } from "./poker-play.js";
 import { BIG, FREE, run, IDLE_MS, LINE } from "./poker-bank.js";
 
-const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry;
+const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry, MIND = globalThis.BL.pokerMind;
 /** The floor's tables: the rules' one count of them (poker-rules.js `TABLES`). */
 export const TABLE_COUNT = RULES.TABLES;
 export const VENUES = Object.freeze(Array.from({ length: TABLE_COUNT }, (_, i) => `table-${i + 1}`));
@@ -156,6 +157,9 @@ const create = (now, env, name = "") => {
   const high = venue?.startsWith("hr-p"), blinds = high ? RULES.HIGH_BLINDS : RULES.BLINDS;
   const defaultStack = high ? RULES.HIGH_STACKS[0] : BUY_IN;
   const rules = RULES.create({ racks: true, draw: true });
+  // A high roller table's NPCs play from its own memory of everyone at it (poker-mind.js); the others keep the rules' own.
+  const mind = high ? MIND.create() : null;
+  if (mind) rules.watch(mind.hear);
   CARRY.preseat(rules, index);
   if(high){
     rules.setStack(defaultStack);rules.setBlinds(...blinds[0]);
@@ -551,7 +555,8 @@ const create = (now, env, name = "") => {
     if (!who) return;
     if (who.bot) {
       decision.a = "";
-      RULES.botAction(proxy, who.id);
+      if (mind) { const d = mind.decide(rules, who.id); if (d) { decision.a = d.action; decision.n = d.amount || 0; } }
+      else RULES.botAction(proxy, who.id);
       const view = rules.snapshot(who.id), l = view.legal, own = view.seats[view.turn];
       const big = decision.a === "raise" || decision.a === "call" && (l.call >= own.stack || view.board.length === 5);
       const range = decision.a === "fold" || decision.a === "check" ? THINK_EASY : big ? Math.random() < TANK_CHANCE ? TANK : THINK_BIG : THINK_CALL;
@@ -915,14 +920,17 @@ const create = (now, env, name = "") => {
     },
     /** The table's record while a person is seated or the table is kept (null otherwise): enough to carry on the same hand after a restart. */
     save() {
+      // (the mind's counts on a person go into it only while they sit here and have not deleted their account; an NPC's always)
+      const remembered = (seatId) => { const q = personAt(seatId); return seatId[0] !== "u" || !!q && !q.forgotten && seatOf(q) >= 0; };
       if (!setup.kept && ![...people.values()].some((q) => seatOf(q) >= 0)) return null;
       // (a kept table with nobody seated keeps no one's id or name: its people's rows go, the chips owed stay to be paid)
       const seated = [...people.values()].some((q) => seatOf(q) >= 0);
-      return { v: 1, rules: rules.dump(), people: seated ? [...people.values()].map((q) => PERSON.map((k) => q[k])) : [], turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump(), setup: { ...setup }, sat, held: [...held], debts: [...debts], displaced: [...displaced] };
+      return { v: 1, rules: rules.dump(), people: seated ? [...people.values()].map((q) => PERSON.map((k) => q[k])) : [], turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump(), setup: { ...setup }, sat, held: [...held], debts: [...debts], displaced: [...displaced], ...(mind ? { mind: mind.dump(remembered) } : null) };
     },
     restore(data, at) {
       if (!data || data.v !== 1) return;
       rules.load(data.rules);
+      if (mind) mind.load(data.mind);
       people.clear();
       for (const row of data.people) {
         const q = Object.fromEntries(PERSON.map((k, i) => [k, row[i]]));
@@ -1000,6 +1008,8 @@ const create = (now, env, name = "") => {
      * checked or folded meanwhile, and nothing more written for it. True when the table changed. */
     forget(id, at) {
       writes.delete(id); held.delete(id); debts.delete(id);
+      // (and everything the table's mind learned of them, at once, seated or not)
+      if (mind) mind.forget("u" + id);
       const q = people.get(id);
       if (!q) return false;
       q.forgotten = true; q.pending = NONE;
@@ -1028,7 +1038,7 @@ const create = (now, env, name = "") => {
       const s = rules.snapshot(null);
       return { hand: s.hand, phase: s.phase, people: s.seats.filter((x) => x && !x.bot).length, npcs: s.seats.filter((x) => x && x.bot).length, watching: connected };
     },
-    debug: { rules, people, turn, setup }
+    debug: { rules, people, turn, setup, mind }
   };
 };
 
