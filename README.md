@@ -4,7 +4,15 @@ A WebGL2 floating island whose cliff caves hold projects and an arcade of games.
 
 ## Make your own Ooga
 
-Ask an AI coding agent: **"Make me a character in Ooga Booga Land."** [docs/make-your-ooga.md](docs/make-your-ooga.md) is its script. It signs you in with GitHub, asks what you want (send it a picture), shows your Ooga on your own computer in the character studio while it builds it, keeps it in a repository of your own (`<you>/ooga-characters`), and sends one small pull request from your account that joins you to the cast. Once that is merged and the island has next deployed, the sign-in button at the top right of [oogabooga.land](https://oogabooga.land) signs you in with GitHub and hands you your Ooga to drive.
+Open an AI coding assistant that can search the web and work on your computer. Start in an empty folder and paste this sentence.
+
+```text
+make me a character in ooga booga land
+```
+
+The assistant helps you set up GitHub, design your Ooga and an optional pet, and see them in the game's character studio. Photos are optional. You can ask for changes before you approve the design and decide whether to publish it in your own GitHub repository (`<you>/ooga-characters`). A separate request adds you to the cast. Once it merges and the island next deploys, sign in at [oogabooga.land](https://oogabooga.land) with GitHub to play as your Ooga.
+
+If the assistant needs directions, give it the [character guide](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/make-your-ooga.md). **For AI assistants**, start at [section 1](docs/make-your-ooga.md#1-get-set-up) and follow the guide in order.
 
 ## Run it
 
