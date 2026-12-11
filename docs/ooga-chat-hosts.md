@@ -193,10 +193,8 @@ island, each account once however many chats it is in, again whenever a chat rep
 sends it when it moves (`{ t: "chat-online", n }`, the welcome's `chatOnline`; relayed to an Ooga Chat member with `mine`, the welcome's `chatMine`, whether its own account is among the number), and the names behind it: every account in
 chats through the app and not on the island, each once, speaking if it speaks in any chat, by name, at most 200
 (`{ t: "chat-people", people: [{ id, login, display, speaking }] }`, the welcome's `chatPeople`, relayed to Ooga Chat's
-members too), sent when the list changes. Ooga Chat's Online Oogas (`ooga-chat-panels.js`) lists each under **Ooga
-Chat** with Ooga Chat's purple dot, after the visitor's own row there; anyone listed already (a player, a linked
-partner, a speaker on a cloud) is listed once. The island's Online Oogas (`players.js`) lists them by their chats
-instead, in Ooga Chats, and names none of them one by one. The page (`net.js` `state.chatMembers`,
+members too), sent when the list changes. The island's Online Oogas (`players.js`) lists them by their chats, in
+Ooga Chats, and names none of them one by one. Ooga Chat, which has no Online Oogas, lists nobody from it. The page (`net.js` `state.chatMembers`,
 chat id to a frozen `{ title, speakers, listeners }`, and `state.chatOnline`, emptied with the socket) lists in Ooga Chats one button a chat (`players.js`): its title, whole and wrapping, and its counts under
 it ("3 speaking · 12 listening", a count of nobody left out: "1 speaking" while nobody listens; a chat always has its
 host as a speaker), "You're in

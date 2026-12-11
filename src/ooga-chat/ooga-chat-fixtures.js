@@ -41,7 +41,7 @@
     features: { github: true, x, voice: true, speak, feed, commons: true, chats },
     paths: { session: "/fixture/session", logout: "/fixture/logout", audience: "/fixture/audience", login: { github: "/fixture/login/github", x: "/fixture/login/x" }, ...(chats ? { chats: "/fixture/chats" } : {}) } });
   const github = (n, login, state, capabilities = {}) => ({ identity: { principal: `fixture:github:${n}`, participant: `gh:${n}`, provider: "github", providerUserId: String(n), login, display: login },
-    capabilities, eligibility: { state } });
+    capabilities, eligibility: { state }, ...(state === "eligible" ? { character: { handle: login } } : {}) });
   const ACCOUNTS = {
     listener: { identity: { principal: "fixture:x:1", participant: "x:1790000000000000001", provider: "x", providerUserId: "1790000000000000001", login: "sample_contributor", display: "sample contributor" },
       capabilities: { speak: true, contributor: true }, eligibility: { state: "eligible" } },
@@ -787,8 +787,26 @@
       named = clean;
       resolve({ ok: true, display: clean });
     }, 300));
+    // Character Profiles, kept for the page life as the island would keep them (worker/src/profiles.js).
+    const profiles = new Map();
+    const profile = (handle) => new Promise((resolve) => setTimeout(() => {
+      const key = handle.toLowerCase(), kept = profiles.get(key);
+      const display = key === "sample-contributor" && named ? named : kept?.display || BL.characters?.get(handle)?.display || handle;
+      resolve({ handle, revision: 0, equipment: null, ...kept, display });
+    }, 150));
+    const saveProfile = (body) => new Promise((resolve) => setTimeout(() => {
+      if (!account || !account.character) return resolve({ status: 403 });
+      const { profile: clean, errors } = BL.profilePolicy.clean(body), key = account.character.handle.toLowerCase(), kept = profiles.get(key) || { revision: 0 };
+      if (Object.keys(errors).length) return resolve({ status: 400, errors });
+      if (body.revision !== kept.revision) return resolve({ status: 409, profile: { handle: account.character.handle, display: named || account.identity.display, equipment: null, ...kept } });
+      if (clean.display) named = clean.display;
+      const next = { ...clean, revision: kept.revision + 1 };
+      delete next.display;
+      profiles.set(key, next);
+      resolve({ status: 200, profile: { handle: account.character.handle, display: named || account.identity.display, equipment: null, ...next } });
+    }, 300));
     const contributors = async () => state === "unavailable" ? null : PUBLIC(now());
-    return { kind: "fixture", state, bootstrap, session, signIn, signOut, audience, commons, commonsName, media, chats, startChat, chatPreview, rtc, contributors, dispose, pending: 0, demo };
+    return { kind: "fixture", state, bootstrap, session, signIn, signOut, audience, commons, commonsName, profile, saveProfile, media, chats, startChat, chatPreview, rtc, contributors, dispose, pending: 0, demo };
   };
-  BL.oogaChatFixtures = { create, STATES, ROSTERS, VOICES, CHATS, rtc: null };
+  BL.oogaChatFixtures = { create, STATES, ROSTERS, VOICES, CHATS, demo, rtc: null };
 })();

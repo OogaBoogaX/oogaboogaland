@@ -52,6 +52,28 @@
   box-sizing: border-box;
 }
 
+/* The current look (game-menu.js, docs/hud-layout.md), the Ember Den's: dark glass with a hairline edge, system lettering,
+   quiet translucent buttons, green for what is on and gold for the one thing to press. The island sets data-ui="next" on
+   every page but one opened with ui=classic; Ooga Chat always does. The wood and stone tokens turn to the glass here, so
+   every panel and dialog built from them follows without a rule of its own. */
+body[data-ui="next"] {
+  --ui-r: 12px; --ui-r-btn: 10px; --ui-r-in: 7px; --ui-r-pill: 99px;
+  /* A window's resize lines: an edge's line, and a corner's, drawn just outside the window's own corner. */
+  --ui-r-line: 2px; --ui-r-glow: calc(var(--ui-r) + 1px);
+  /* The one margin between the screen's edges and the buttons at its top: over the rail and the equipment row, beside
+     them at both sides, and (hud.js `fitNext`) under them, as far as a panel may come up. */
+  --ui-gap: 6px;
+  /* The poker player rail's glass (#poker's own), which every pop-up panel shares. */
+  --ui-glass: #0f1211e0; --ui-edge: #ffffff1f; --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ui-text: #ece9e2; --ui-muted: #a9a59c; --ui-face: #ffffff0f; --ui-face-edge: #ffffff26; --ui-face-hover: #ffffff1a;
+  --ui-on: #4fd08f; --ui-on-text: #c9f5dd; --ui-on-face: #2e7d5b33; --ui-on-ring: inset 0 0 0 1px #4fd08f55;
+  --ui-gold: #dfbe77; --ui-gold-bright: #f4dda2; --ui-gold-ink: #213023;
+  --planks: var(--ui-glass); --plank: #1c201e; --wood: #161a18; --wood-dk: #111413; --wood-edge: var(--ui-edge); --nail: transparent;
+  --stone: #171a19; --stone-dk: #ffffff14; --stone-lt: #1f2422; --slab-dark: #ffffff08; --tablet: #121514;
+  --ink: var(--ui-text); --ink-muted: #ece9e2b8; --ink-faint: #ece9e280;
+  --tablet-shadow: none;
+}
+
 /* The microphone dialog uses the voice-handoff title, slab and actions, and the same planked frame as the chat
    dialogs. Both apps load those shared rules; this dialog needs only its sizing and input layout here. */
 .microphone-dialog {
@@ -88,6 +110,29 @@
 @media (pointer: coarse) {
   .microphone-dialog .foot-button, .microphone-picker.foot-button { min-height: 44px; }
 }
+
+/* The one slider the island's Sound panel, the hangar's, the Ember Den's pages and Ooga Chat's Sound share: a 6px
+   track whose accent runs to --fill (set from script on every change) and a paper thumb. */
+:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 0; background: transparent; cursor: pointer; }
+:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 100%), rgba(243, 239, 228, 0.16) var(--fill, 100%));
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.5);
+}
+:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
+}
+:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(243, 239, 228, 0.16); }
+:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--wood-edge); border-radius: 50%; background: var(--paper); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
 
 button,
 input,
@@ -514,3 +559,124 @@ select {
 .cloud-icon .cloud-near,
 .sheet:not([data-dock="bottom"]) .cloud-icon .cloud-wide { display: none; }
 .sheet:not([data-dock="bottom"]) .cloud-icon .cloud-near { display: inline; }
+
+/* A Character Profile (character-profile.js), the island's and Ooga Chat's alike, in the new layout's look (style.css,
+   `body[data-ui="next"]`, the Ember Den's): dark glass with a hairline edge, system lettering, quiet translucent
+   buttons and gold for the one thing to press. Its own tokens, so it looks the same on a page without the new layout's. */
+.profile-dialog {
+  --pf-glass: #0f1211f0; --pf-edge: #ffffff1f; --pf-text: #ece9e2; --pf-muted: #a9a59c; --pf-faint: #ece9e280;
+  --pf-face: #ffffff0f; --pf-face-edge: #ffffff26; --pf-face-hover: #ffffff1a; --pf-gold: #dfbe77; --pf-gold-bright: #f4dda2;
+  --pf-gold-ink: #213023; --pf-on: #4fd08f; --pf-bad: #ff9c8a; --pf-r: 12px; --pf-r-btn: 10px; --pf-r-in: 7px;
+  --pf-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  width: min(440px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--pf-edge);
+  border-radius: var(--pf-r);
+  background: var(--pf-glass);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 40px #0009;
+  color: var(--pf-text);
+  font: 13px/1.4 var(--pf-font);
+}
+.profile-dialog[open] { display: flex; flex-direction: column; }
+.profile-dialog::backdrop { background: #0008; }
+.profile-dialog button { font-family: var(--pf-font); }
+.profile-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 16px; }
+.profile-title { flex: 1; margin: 0; font-size: 15px; font-weight: 650; letter-spacing: normal; text-transform: none; text-shadow: none; }
+.profile-close { width: 32px; height: 32px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 17px; line-height: 1; cursor: pointer; }
+.profile-close:hover, .profile-close:focus-visible { background: var(--pf-face-hover); outline: none; border-color: var(--pf-gold-bright); }
+.profile-view, .profile-form { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 0 14px 14px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.profile-view[hidden], .profile-form[hidden] { display: none; }
+.profile-stage-wrap { position: relative; flex: none; height: min(300px, 42dvh); border: 1px solid var(--pf-edge); border-radius: var(--pf-r); background: radial-gradient(ellipse at 50% 40%, #1f2422, #0b0d0c 75%); overflow: hidden; }
+.profile-stage { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
+.profile-stage[data-turning] { cursor: grabbing; }
+.profile-stage:focus-visible { box-shadow: inset 0 0 0 2px var(--pf-gold-bright); }
+.profile-stage-wrap:not([data-state="ready"]) .profile-stage { visibility: hidden; }
+.profile-hint, .profile-stage-note { position: absolute; left: 0; right: 0; margin: 0; text-align: center; pointer-events: none; }
+.profile-hint { bottom: 8px; color: var(--pf-faint); font-size: 11px; }
+.profile-stage-wrap:not([data-state="ready"]) .profile-hint { display: none; }
+.profile-stage-note { top: 50%; transform: translateY(-50%); color: var(--pf-muted); font-size: 12px; }
+.profile-dialog .slab { border: 1px solid var(--pf-edge); border-radius: var(--pf-r); background: var(--pf-face); box-shadow: none; }
+.profile-body { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; }
+.profile-name { margin: 0; font-size: 19px; font-weight: 650; overflow-wrap: anywhere; }
+.profile-handle { margin: -10px 0 0; color: var(--pf-muted); font-size: 12px; }
+.profile-bio { margin: 0; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.45; }
+.profile-section { display: grid; gap: 6px; }
+.profile-section[hidden] { display: none; }
+.profile-section-head { margin: 0; padding: 0; color: var(--pf-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.profile-sayings { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.profile-dialog .profile-sayings li { justify-self: start; max-width: 100%; padding: 6px 10px; font-size: 13px; border-radius: 12px 12px 12px 4px; background: var(--pf-face-hover); border: 1px solid var(--pf-face-edge); color: var(--pf-text); overflow-wrap: anywhere; }
+.profile-links, .profile-tips { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.profile-links li, .profile-tips li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.profile-label { flex: none; width: 78px; color: var(--pf-muted); font-size: 12px; }
+.profile-link { min-width: 0; color: var(--pf-gold-bright); overflow-wrap: anywhere; }
+.profile-code { flex: 1; min-width: 0; font-family: ui-monospace, Menlo, monospace; font-size: 11px; white-space: nowrap; overflow: hidden; }
+.profile-copy { flex: none; min-width: 64px; min-height: 30px; padding: 0 10px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 12px; cursor: pointer; }
+.profile-copy:hover, .profile-copy:focus-visible { background: var(--pf-face-hover); border-color: var(--pf-gold-bright); outline: none; }
+.profile-tips-note { margin: 0; color: var(--pf-faint); font-size: 11px; }
+.profile-copy-area { position: fixed; left: -9999px; top: 0; }
+.profile-status { margin: 0; color: var(--pf-muted); font-size: 12px; }
+.profile-status:empty { display: none; }
+.profile-edit[hidden] { display: none; }
+.profile-dialog .panel-primary { min-height: 44px; border: 0; border-radius: var(--pf-r-btn); background: var(--pf-gold); color: var(--pf-gold-ink); font: 600 14px var(--pf-font); box-shadow: none; text-shadow: none; cursor: pointer; }
+.profile-dialog .panel-primary:hover, .profile-dialog .panel-primary:focus-visible { background: var(--pf-gold-bright); outline: none; }
+.profile-dialog .panel-primary:disabled { background: var(--pf-face); color: var(--pf-faint); filter: none; cursor: default; }
+.profile-group { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px 14px 14px; }
+.profile-group legend { float: left; width: 100%; margin-bottom: 2px; }
+.profile-field { display: grid; gap: 4px; min-width: 0; }
+.profile-field-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.profile-field-label { font-size: 12px; color: var(--pf-text); }
+.profile-count { color: var(--pf-faint); font-size: 11px; }
+.profile-count[data-over="true"] { color: var(--pf-bad); }
+.profile-input { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-in); background: #00000059; color: var(--pf-text); font: 16px var(--pf-font); resize: vertical; }
+.profile-input::placeholder { color: var(--pf-faint); }
+.profile-input:focus-visible { outline: none; border-color: var(--pf-gold-bright); box-shadow: 0 0 0 1px var(--pf-gold-bright); }
+.profile-input[aria-invalid="true"] { border-color: var(--pf-bad); box-shadow: 0 0 0 1px var(--pf-bad); }
+.profile-help { margin: 0; color: var(--pf-muted); font-size: 12px; line-height: 1.35; }
+.profile-error { margin: 0; color: var(--pf-bad); font-size: 12px; }
+.profile-error:empty { display: none; }
+.profile-saying-list, .profile-link-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.profile-row-line { display: flex; gap: 4px; align-items: center; min-width: 0; }
+.profile-row-line .profile-input { flex: 1 1 auto; }
+.profile-row-line .profile-link-label { flex: 0 0 30%; }
+.profile-icon { flex: none; width: 36px; height: 36px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 15px; line-height: 1; cursor: pointer; }
+.profile-icon:hover, .profile-icon:focus-visible { background: var(--pf-face-hover); border-color: var(--pf-gold-bright); outline: none; }
+.profile-remove { color: var(--pf-bad); }
+.profile-add-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.profile-add { justify-self: start; min-height: 32px; padding: 0 12px; border: 1px dashed var(--pf-face-edge); border-radius: var(--pf-r-btn); background: transparent; color: var(--pf-gold-bright); font-size: 12px; cursor: pointer; }
+.profile-add:hover, .profile-add:focus-visible { background: var(--pf-face); outline: none; }
+.profile-add[hidden] { display: none; }
+.profile-add:disabled, .profile-icon:disabled { opacity: 0.45; cursor: default; }
+.profile-actions { position: sticky; bottom: -14px; display: flex; gap: 8px; margin: 0 -14px -14px; padding: 10px 14px 14px; border-top: 1px solid var(--pf-edge); background: var(--pf-glass); }
+.profile-actions .panel-primary { flex: 1; }
+.profile-cancel { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 14px; cursor: pointer; }
+.profile-cancel:hover, .profile-cancel:focus-visible { background: var(--pf-face-hover); outline: none; }
+.profile-form-error { font-size: 12px; }
+.profile-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline dotted #ece9e280; text-underline-offset: 3px; cursor: pointer; }
+.profile-open:hover, .profile-open:focus-visible { color: #f4dda2; outline: none; }
+@media (max-width: 520px) {
+  .profile-dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; border-width: 0; }
+  .profile-stage-wrap { height: min(280px, 38dvh); }
+}
+@media (pointer: coarse) {
+  .profile-copy, .profile-add { min-height: 40px; }
+  .profile-icon { width: 40px; height: 40px; }
+}
+.roster-stats-profile { grid-column: 1 / -1; justify-self: start; font-size: 11px; color: var(--accent-text); }
+.profile-note { display: grid; gap: 10px; padding: 12px 14px; }
+.profile-note[hidden] { display: none; }
+.profile-note-lead { margin: 0; line-height: 1.45; }
+.profile-note-steps { display: grid; gap: 10px; margin: 0; padding-left: 20px; }
+ul.profile-note-steps { padding-left: 0; list-style: none; }
+.profile-note-steps li::marker { color: #dfbe77; font-weight: 600; }
+.profile-note-text { margin: 0; line-height: 1.45; }
+.profile-note-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.profile-dialog .profile-note-act { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border: 1px solid #ffffff26; border-radius: 10px; background: #ffffff0f; color: #ece9e2; font: 600 13px system-ui, -apple-system, "Segoe UI", sans-serif; text-decoration: none; cursor: pointer; }
+.profile-dialog .profile-note-act:hover, .profile-dialog .profile-note-act:focus-visible { background: #ffffff1a; border-color: #f4dda2; outline: none; }
+.profile-dialog .profile-note-act.panel-primary { min-height: 36px; border: 0; background: #dfbe77; color: #213023; }
+.profile-dialog .profile-note-act.panel-primary:hover, .profile-dialog .profile-note-act.panel-primary:focus-visible { background: #f4dda2; }
+@media (pointer: coarse) { .profile-dialog .profile-note-act { min-height: 44px; } }
+.profile-body[hidden] { display: none; }
