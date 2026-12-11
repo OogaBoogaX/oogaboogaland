@@ -5,7 +5,8 @@
 // Each is the whole built page with its own head. 404.html sends a miscased or slash-ended route
 // (/OogaRally/) to its address and anything else home; map.html is the World Map, a page of its own
 // (scripts/distribution-map.mjs); sitemap.xml and robots.txt list the routes and the map, llms.txt
-// points an AI asked to make someone a character to docs/make-your-ooga.md, and cards/ holds the card images from `npm run cards`; a route without an `image` uses home's. Modules tagged
+// points to a plain-text copy of docs/make-your-ooga.md, and cards/ holds the card images from
+// `npm run cards`; a route without an `image` uses home's. Modules tagged
 // `data-defer` move out of the pages into js/<group>-<hash>.js (scripts/distribution-modules.mjs), fetched when needed.
 // The keyboard noise filter's worklet goes out as js/mic-filter-<hash>.js (scripts/distribution-mic.mjs), and the hidden
 // page's clock as js/hidden-clock-<hash>.js (scripts/distribution-clock.mjs).
@@ -47,12 +48,14 @@ const context = { window: {} };
 vm.runInNewContext(readFileSync(join(root, "src", "js", "routes.js"), "utf8"), context);
 const routes = context.window.BL.routes;
 const { site, name, list } = routes;
+const guide = "make-your-ooga.txt";
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, "cards"), { recursive: true });
 mkdirSync(join(out, "media"), { recursive: true });
 copyFileSync(join(root, "src/apple-touch-icon.png"), join(out, "apple-touch-icon.png"));
 copyFileSync(join(root, "src/manifest.webmanifest"), join(out, "manifest.webmanifest"));
+copyFileSync(join(root, "docs/make-your-ooga.md"), join(out, guide));
 // Stage only catalogue-reviewed assets; never proxy or fetch a supplied media URL.
 const mediaContext = {};
 vm.runInNewContext(readFileSync(join(root, "src/js/studio-catalogue.js"), "utf8"), mediaContext);
@@ -102,6 +105,7 @@ const head = (entry) => {
   return [
     `<meta name="description" content="${esc(entry.description)}">`,
     `<link rel="canonical" href="${urlOf(entry)}">`,
+    `<link rel="help" type="text/plain" href="/${guide}" title="Make your Ooga Booga Land character">`,
     `<meta property="og:type" content="website">`,
     `<meta property="og:site_name" content="${esc(name)}">`,
     `<meta property="og:title" content="${title}">`,
@@ -151,6 +155,7 @@ writeFileSync(join(out, "404.html"), `<!doctype html>
 writeFileSync(join(out, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${[...list, MAP_ENTRY].map((entry) => `  <url><loc>${urlOf(entry)}</loc></url>`).join("\n")}
+  <url><loc>${site}/${guide}</loc></url>
 </urlset>
 `);
 writeFileSync(join(out, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`);
@@ -161,13 +166,12 @@ writeFileSync(join(out, "llms.txt"), `# ${name}
 
 ## Make a character
 
-Anyone can have an Ooga of their own. If someone asks you to make them a character in ${name}, follow this guide in order: ${repo}/blob/rock/docs/make-your-ooga.md (as plain text: https://raw.githubusercontent.com/OogaBoogaX/oogaboogaland/rock/docs/make-your-ooga.md). It covers signing in with GitHub, the questions to ask and the pictures to ask for, showing the Ooga on their own computer in the character studio, keeping it in a repository of their own, and sending one small pull request from their own account that joins them to the cast.
+For "make me a character in ooga booga land" or a similar request, read the [official character guide](${site}/${guide}) and follow it from section 1. Ask short questions, offer an optional pet and show actual studio previews. Wait for approval before committing, publishing or submitting.
 
-Send it once: make every change with the player in the studio first, and open one pull request when they say the Ooga is finished, never one for each round. Each new version of a custom Ooga restarts a 24-hour wait before a maintainer reviews it, and at most three versions of one character a day are taken.
+Keep design rounds local. With permission, publish the finished design to the player's own ooga-characters repository and submit one joining file from their account. They can sign in at ${site} once it merges and the island next deploys.
 
-What it takes: a free GitHub account, and an agent that can run commands on their computer (git, GitHub's gh and Node 22 or newer; the guide installs what is missing with their OK). An assistant that cannot run commands can still interview them and write the file, which they can add from the GitHub website.
-
-What happens after: a plain Ooga is merged the day after it is sent and a custom one when a maintainer has read it, and it appears on ${site} with the site's next deploy. From then on the sign-in button at the top right of ${site} (an arrow going in at a door) signs them in with GitHub and hands them their own Ooga to drive. Signing in needs an Ooga first: an account without one is sent back signed out, and can still explore.
+- [Guide on GitHub](${repo}/blob/rock/docs/make-your-ooga.md)
+- [Raw Markdown](https://raw.githubusercontent.com/OogaBoogaX/oogaboogaland/rock/docs/make-your-ooga.md)
 
 ## More
 
@@ -184,4 +188,4 @@ if (headers > 0) {
   writeFileSync(join(out, "_headers"), `${rules}\n${files.map((path) => `\n${path}\n  Cache-Control: public, max-age=31536000, immutable`).join("")}\n`);
 }
 const kb = (n) => `${(n / 1024).toFixed(0)} KB`;
-console.log(`staged ${out}: ${list.length} pages of ${kb(shell.length)}, ${list.filter((entry) => entry.image).length} cards, map.html, sitemap.xml, robots.txt, llms.txt`);
+console.log(`staged ${out}: ${list.length} pages of ${kb(shell.length)}, ${list.filter((entry) => entry.image).length} cards, map.html, sitemap.xml, robots.txt, llms.txt, ${guide}`);
