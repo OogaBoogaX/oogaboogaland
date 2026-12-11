@@ -195,9 +195,16 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
 ## Valhodl (the Byzantine Keep)
 
 `worker/src/games/keep.js` hosts a land rather than a match: kind `keep` at the venue `keep`, one object
-(`keep:keep:v1`) holding Valhodl's (the Byzantine Keep's) quest state. It runs `src/js/keep-rules.js` unchanged.
+(`keep:keep:v1`) holding Valhodl's (the Byzantine Keep's) ships, enemies and ShipWars.
 
-- **Messages.** `act { id, part }` works one part of a puzzle; `here` says a page is still in the land, once a minute.
+- **Messages.** `here` says a page is still in the land, every four minutes.
+- **When it ticks.** Only while something in the land is live (`running`): somebody at a helm or an oar, or the raiders
+  still awake after (20 s, or one going down); a gun manned; a player within 160 m of a shared enemy, or one fallen
+  and due back; a ShipWars lobby or match, or anyone within 100 m of its dock; or a ship's row not yet saved, which
+  its last tick saves. Otherwise it has no timer and may hibernate with its sockets open, which clears its memory: the
+  ships and the raiders (where each lies, its hull and how long sunk, `sea` in the record) come back from the record,
+  the sea's, land's and ShipWars' events number on from the clock so a page never passes one over, and a page whose
+  level the state lacks says its level and weapon again (a joiner's arrival sends that state to everyone).
 - **What players do, handed on.** `ship { k, x, z, yaw, v, hp, max, sink, helm, use }` (a player's own ship or rowboat,
   `k` its kind, `small`, `large`, `galleon` or `row`; `{ k, off: 1 }` once she is gone), `gun { o, k, g }` (the gun
   `g` of player `o`'s ship of kind `k` they man, `{ off: 1 }` letting go), `mend { o, k, n }` (a crewmate's point of
@@ -210,29 +217,30 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
 - **The ships kept.** One ship and one rowboat a player, at most 80 in all, kept by `owner:kind` past their owner's page
   closing, for `TTL` (an hour) from their owner's last `helm` or `use`, checked as the land ticks and as a player
   joins, never on a timer. They are saved with the record, and the kind's `keepMs` (an hour, in place of
-  `RESUME_MS`) keeps that record and its sweep's alarm for as long; a restart picks the ships up within their hour,
-  the quest's open passages only within 10 minutes of the last save (`RULES_MS`, `restore(data, now, at)`). Limits: 320
+  `RESUME_MS`) keeps that record and its sweep's alarm for as long; a restart picks the ships up within their hour. Limits: 320
   characters a message; `ship` 24 a second, `gun` 2, `mend` 1, `shot` 12, `arm` 1, `atk` 10.
-- **The enemy ships.** While anyone is in the land (`running`: every player who joined or has been heard from), it
+- **The enemy ships.** While anybody is afloat, and for 20 s after, it
   ticks every 100 ms and runs the raiders of no quest (`src/js/keep-sea-sim.js`, pure and seeded, imported
   unchanged), sending them in the state every other tick (`sea`: a row a raider, x, z, yaw, speed, hull, sinking and
   hunting, and the latest 16 events, each numbered: `fire` a ball's start and velocity, `sink` the raider and the
   player whose own gun sank her, `back` one returned). Their marks are the ships and rowboats somebody steers or rows
   (`helm`). A page's hit is `hit { r, n, mine }`. With nobody
-  in the land it has no timer and sleeps; about 1% of a CPU while it runs.
-- **The land enemies.** On the same tick it runs Cold Storj's, Shards' and the arena's enemies (`src/js/keep-foes-sim.js`,
+  afloat they sleep where they lie (`asleep`); a sunk one's time to return waits too. A hit while they sleep sends the
+  state round and saves it at once, and pages keep the object's last rows for as long as their link is live, so a
+  shore cannon's hit is always the object's to take.
+- **The land enemies.** On the same tick it runs Cold Storj's, Shards' and Outpost Island's enemies (`src/js/keep-foes-sim.js`,
   pure and seeded, imported unchanged: 49 in `posts()`'s order; the islet's skeletons, the dragon and the keep's halls
   stay each page's own), sending in the state those within 160 m of a player and the fallen (`land`: a row an enemy,
   f, x, z, y, yaw, speed, swing, cut, health, dead, whom it hunts and leaping or grabbing, and the latest 24 events:
   `leap` from and to, `grab` whom a wolf took, `shot` the point fired at, `die` whose blow brought it down, `home`).
-  Their marks are the players on foot in the yard (`pos { x, y, z }` four times a second, `{ off: 1 }`, forgotten 3 s
+  Their marks are the players on foot in the yard (`pos { x, y, z }` four times a second within 180 m of an enemy's post, near the ShipWars dock or in a
+  match, else one `{ off: 1 }`; forgotten 3 s
   after the last). Each page works out what lands on its own visitor from what it shows (a swing coming down, a leap's
   landing, a shot's flight); a page's blow is `fhit { f, n, push, dx, dz, hold, ash, mine }`, at most 64 a blow,
   bounded rather than proven. Limits: `pos` 6 a second, `fhit` 20.
-- **What is kept.** While anything has been touched, each change and each `here` saves the rules' snapshot, so the
-  land keeps its open passages while anyone is there and for 10 minutes after the last has gone. `here` also sends
-  the state round again, which puts a page right after the object restarted under it. With the ships, the record
-  names their owners' accounts and display names, for an hour from each ship's last use.
+- **What is kept.** While any ship lies in the land or a raider has stirred, each change and each `here` saves the
+  record. `here` also sends the state round again, which puts a page right after the object restarted under it. With
+  the ships, the record names their owners' accounts and display names, for an hour from each ship's last use.
 - **ShipWars.** On the same tick it runs the faction sea battle of the ShipWars dock (`src/js/keep-shipwars.js`,
   pure and seeded, imported unchanged). Its lobby is whoever's `pos` stands in a zone on the dock; a page sends
   `swready { on }`, and in a match `swship { s, x, z, yaw, v }` (a captain's ship), `swhit { s, n }` (a ball that met
