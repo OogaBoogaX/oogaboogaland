@@ -18,12 +18,13 @@
     }
     return BL.pokerRules.snapBet(amount, floor, l.max, l.step || 1);
   };
-  // Fold on the visitor's own turn is a press held FOLD_HOLD_MS, the button filling left to right as it is held, so a
+  // With the visitor's choice to hold Fold (the Ember Den's settings, `pokerPrefs` holdFold, off until they turn it on),
+  // Fold on their own turn is a press held FOLD_HOLD_MS, the button filling left to right as it is held, so a
   // stray click never throws a hand away: letting go first folds nothing, and a click or Enter on its own does nothing
   // then. Off the turn the button is left to its click (Check/Fold chosen ahead). `turn()` says whether it is the
   // visitor's turn, `fold()` folds; a hold the turn ends under stops empty. Nothing runs but while a press is held.
-  // A table's key for Fold (F) holds it the same way: `press()` on its keydown, `release()` on its keyup. The visitor
-  // can turn the hold off in the Ember Den's settings (`pokerPrefs` holdFold): Fold and F then fold at once.
+  // A table's key for Fold (F) holds it the same way: `press()` on its keydown, `release()` on its keyup. With the hold
+  // off, Fold and F fold at once.
   const FOLD_HOLD_MS = 700;
   const holdToFold = (button, onTurn, fold) => {
     const turn = () => BL.pokerPrefs.state.holdFold && onTurn();

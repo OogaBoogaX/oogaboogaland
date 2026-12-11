@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
+import { isDeepStrictEqual } from "node:util";
 import { getHeapStatistics, setFlagsFromString } from "node:v8";
 import { PerformanceObserver } from "node:perf_hooks";
 import { dirname, extname, join, resolve, sep } from "node:path";
@@ -22162,17 +22163,25 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
 const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pets run with their Ooga or catch up before using safe relocation", run: async (b) => {
   const out = await b.evaluate(`(() => {
     const { createNode, addChild } = BL.scene, dt = 1 / 60, walk = BL.pilot.WALK.speed, sprint = walk * BL.pilot.WALK.run;
-    const make = (name, blocked = false) => {
+    const make = (name, blocked = false, species = null) => {
       const root = createNode(), cave = BL.models.caveman(BL.contributors.traitsFor(name));
       addChild(root, cave.root);
       cave.baseY = cave.root.position.y; cave.root.visible = true;
       const pets = BL.crew.createPets({ groundAt: () => 0, walkable: (x, z, nx, nz) => !blocked || x === nx && z === nz }, root);
+      if (species) {
+        // A published rig has no wardrobe size tag and can still have its previous pet's hat flag.
+        BL.scene.removeChild(cave.root, cave.parts.dog);
+        const node = cave.parts.dog = BL.reptilePets.create(species, cave);
+        delete node.petSize;
+        cave.traits = { ...cave.traits, petRidesHat: true };
+        addChild(cave.root, node);
+      }
       pets.attach(cave);
       const step = (speed = 0) => { cave.root.position.z += speed * dt; pets.update(cave, dt); };
       step();
       const pet = cave.pet;
       const gap = () => cave.root.position.z - pet.back - pet.z;
-      return { cave, pet, step, gap };
+      return { cave, pet, step, gap, pets };
     };
     const runner = make("timechainb"), small = make("reardencode"), legless = make("Bitcoin-Bill");
     let foreSwing = 0, speed = 0, maxGap = 0;
@@ -22209,6 +22218,57 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     const relocated = Math.abs(blocked.gap()) < 0.01 && !blocked.pet.running;
     for (const fixture of [small, legless]) { fixture.pet.z -= 6; fixture.step(walk); }
 
+    const croc = make("timechainb", false, "crocodile"), dragon = make("timechainb", false, "bearded-dragon");
+    const { pet, cave, pets } = croc, rig = pet.reptile, chest = rig.spine[1];
+    let turn = 0, bend = 0, lateral = 0, beat = 0, follows = true;
+    for (const pace of [walk, sprint, walk, 0]) {
+      if (pace === sprint) cave.root.rotation.y = Math.PI / 2;
+      for (let i = 0; i < 180; i++) {
+        const yaw = pet.heading, angle = chest.rotation.y, phase = rig.phase, x = pet.node.position.x, z = pet.node.position.z;
+        cave.root.position.x += Math.sin(cave.root.rotation.y) * pace * dt;
+        cave.root.position.z += Math.cos(cave.root.rotation.y) * pace * dt;
+        pets.update(cave, dt);
+        turn = Math.max(turn, Math.abs(pet.heading - yaw));
+        bend = Math.max(bend, Math.abs(chest.rotation.y - angle));
+        beat = Math.max(beat, (rig.phase - phase) / dt);
+        if (pace === walk) lateral = Math.max(lateral, Math.abs((pet.node.position.x - x) * Math.cos(yaw) - (pet.node.position.z - z) * Math.sin(yaw)));
+      }
+      follows &&= Math.abs(pet.speed - pace) < 0.1 && (pace === sprint ? pet.runMix > 0.95 : pet.runMix < 0.05);
+    }
+    const gait = { turn, bend, lateral, beat, follows };
+    // Turn on the spot, then reverse and pause. The crocodile should walk round
+    // to its new spot without teleporting, then keep up when the owner walks again.
+    const startYaw = cave.root.rotation.y, startPhase = rig.phase;
+    let maxStep = 0;
+    for (let i = 1; i <= 450; i++) {
+      const x = pet.x, z = pet.z;
+      cave.root.rotation.y = startYaw + Math.PI * (i <= 240 ? i / 120 : i <= 270 ? 2 - (i - 240) / 30 : 1);
+      pets.update(cave, dt);
+      maxStep = Math.max(maxStep, Math.hypot(pet.x - x, pet.z - z));
+    }
+    const circled = rig.phase > startPhase && maxStep <= 14.4 * dt + 1e-6 && pet.speed < 0.01
+      && Math.hypot(pet.x - cave.root.position.x - pet.back, pet.z - cave.root.position.z - pet.side) < 0.16;
+    const beforeWalk = pet.x, phase = rig.phase;
+    for (let i = 0; i < 120; i++) {
+      cave.root.position.x -= walk * dt;
+      pets.update(cave, dt);
+    }
+    const resumed = pet.x < beforeWalk - 5 && rig.phase > phase && pet.speed > walk - 0.1;
+    const low = BL.reptilePets.create("crocodile", cave);
+    delete low.petSize; low.scale.y = 0.2;
+    const broad = BL.reptileGait.sizeOf(low, cave.traits) === "large";
+    for (const f of [croc, dragon]) {
+      f.cave.jet = { power: 1, thrust: true }; f.cave.jetFuel = 1;
+      f.cave.root.position.y += 2; f.cave.hopV = 0;
+      for (let i = 0; i < 60; i++) f.step();
+    }
+    const tanks = BL.scene.boundsOf(pet.pack.geometry), centre = (tanks.min[1] + tanks.max[1]) / 2;
+    const anchor = pet.node.packAt, scale = pet.pack.scale;
+    const fitted = scale.x >= 2 * anchor.scale && scale.x === scale.y && scale.y === scale.z
+      && Math.abs(pet.pack.position.z + centre * scale.y - (anchor.z + centre * anchor.scale)) < 1e-6;
+    const flies = !pet.ride && pet.pack.parent === pet.node && pet.pack.visible && pet.flame.visible && pet.mode === 1 && pet.feet > 1;
+    const rides = !!dragon.pet.ride && dragon.pet.mode === 4 && !dragon.pet.pack.visible && !dragon.pet.flame.visible;
+
     // No keyboard controls on this copy: its ordinary remote player rig follows the room's sampled poses.
     const observer = BL.remotePlayers.create({ root: createNode(), visible: () => true });
     const id = 930005, rec = { id, login: "timechainb", body: "timechainb", display: "Lion", zone: "outside",
@@ -22230,9 +22290,16 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+    return { gait, circled, resumed, maxStep, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
   })()`);
+  record("hub large pet run: a crocodile walks round on stationary turns, settles and follows the next step",
+    out.circled && out.resumed, JSON.stringify(out));
+  record("hub large pet run: a published crocodile flies on its own pack and a miniature dragon still perches", out.flies && out.rides && out.broad, JSON.stringify(out));
+  record("hub large pet run: the crocodile's larger jetpack stays centred over its original mount", out.fitted, JSON.stringify(out));
+  const g = out.gait;
+  record("hub large pet run: a crocodile keeps pace, rounds a corner and settles with bounded turns, cadence and sway",
+    g.follows && g.turn > 0 && g.turn < 0.08 && g.bend > 0 && g.bend < 0.07 && g.beat > 3 && g.beat < 5 && g.lateral < 0.02, JSON.stringify(g));
   record("hub large pet run: actual sprint speed produces a distinct running gait and the dog eases to walking on foot",
     out.sprinting && out.speed > out.sprint - 0.1 && out.speed < 14.41 && out.foreSwing > 0.6 && out.maxGap < 3 && out.walking, JSON.stringify(out));
   record("hub large pet run: catch up before snapping, allow blocked-path recovery and preserve small pets and door relocations",
@@ -63709,6 +63776,85 @@ const equipmentAppChecks = async () => {
     }
     await choose("original","pet");
     await wait("!__ooga.studio.cave.pet","Original did not restore a previously petless avatar");
+    // An owner with a saved dragon publishes a different companion. Use the actual equipment endpoint fixture
+    // and a validated bake, including a mesh below the pet root and a newer save during a download.
+    const prior = writes.length, pinBefore = saved.selection, sizeBefore = saved.size;
+    saved = { ...saved, revision: saved.revision + 1, wardrobe: { ...saved.wardrobe, ...look } };
+    const publication = await b.evaluate(`(async () => {
+      const E = BL.equipment, live = BL.characterLive, who = BL.net.ownCharacter(), real = window.fetch;
+      await E.refresh();
+      const donor = BL.models.caveman(BL.contributors.traitsFor("reardencode"));
+      const data = BL.characterWardrobe.bake(donor, {});
+      data.character.handle = who.handle; delete data.character.github;
+      const tail = data.nodes[data.nodes[data.parts.dog].tail], mesh = data.geometries[tail.geometry];
+      const paint = () => { const bytes = atob(mesh.colors); mesh.colors = btoa(String.fromCharCode(bytes.charCodeAt(0) ^ 1) + bytes.slice(1)); };
+      const publish = (key, room = true) => live.want(who.handle, key.repeat(64), room);
+      let release, held;
+      window.fetch = async (u, o) => {
+        if (!String(u).includes("/api/characters/published/json/")) return real(u, o);
+        if (held) await held;
+        return Response.json(data);
+      };
+      try {
+        await publish("a", false);
+        data.character.display = "New name"; await publish("b");
+        const retained = E.state.record.wardrobe?.pet?.species === "bearded-dragon";
+        const chosen = E.state.record, old = chosen.wardrobe;
+        paint(); await publish("c");
+        const fresh = BL.models.caveman(BL.contributors.traitsFor(who.handle));
+        E.applyLocal(fresh);
+        const original = !!fresh.parts.dog && fresh.parts.dog.geometry === fresh.template.parts.dog?.geometry && !E.state.record.wardrobe?.pet;
+        await E.save(chosen.selection, chosen.size, old);
+        held = new Promise((done) => { release = done; });
+        paint(); const pending = publish("d");
+        await E.save(chosen.selection, chosen.size, { ...old, pet: { ...old.pet, size: 105 } });
+        release(); await pending;
+        return { retained, original, latest: E.state.record.wardrobe?.pet?.size === 105, shown: BL.characters.get(who.handle).digest };
+      } finally { window.fetch = real; }
+    })()`);
+    record("shared pets: only a live change to the published pet clears an older species, keeping clothes, hat and a later studio save",
+      publication.retained && publication.original && publication.latest && publication.shown === "d".repeat(64)
+      && writes.length === prior + 3 && JSON.stringify(writes[prior].wardrobe) === JSON.stringify(look)
+      && !Object.hasOwn(writes[prior], "selection") && saved.selection?.version === pinBefore.version && saved.size === sizeBefore
+      && saved.wardrobe?.pet?.size === 105 && !b.logs.length, JSON.stringify({ publication, writes: writes.slice(prior), logs: b.logs }));
+    // Reload the actual hosted page with the same account and browser storage, missing the room notice.
+    const offline = async (key, publishedAt, recolor) => {
+      await b.open(address); await untilReady(b,30000);
+      await wait(`BL.equipment.state.record.revision===${saved.revision}`, "Offline wardrobe did not load");
+      await b.evaluate(`(() => {
+        const handle = BL.net.ownCharacter().handle, real = window.fetch;
+        const data = BL.characterWardrobe.bake(BL.models.caveman(BL.contributors.traitsFor("reardencode")), {});
+        data.character.handle = handle; delete data.character.github;
+        data.character.display = "Edition " + ${publishedAt};
+        const mesh = data.geometries[data.nodes[data.nodes[data.parts.dog].tail].geometry];
+        if (${recolor}) mesh.colors = btoa(String.fromCharCode(5, 211, 245) + atob(mesh.colors).slice(3));
+        const row = { handle, digest: "${key}".repeat(64), publishedAt: ${publishedAt} };
+        window.fetch = (u, o) => {
+          if (u === "/api/characters/repo") return Promise.resolve(Response.json({ characters: [row] }));
+          if (u === "/api/characters/published/json/" + row.digest) return Promise.resolve(Response.json(data));
+          return real(u, o);
+        };
+        BL.characterLive.start();
+      })()`);
+    };
+    const beforeOffline = writes.length;
+    await offline("a", 1, false);
+    await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 1", "First visit did not remember the published pet");
+    await offline("b", 2, false);
+    await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 2", "Unrelated revision did not preserve the pet");
+    saved = { ...saved, revision: saved.revision + 1 };
+    await offline("c", 3, true);
+    await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 3", "Newer equipment did not take precedence");
+    record("shared pets: first visit, unrelated publication and a newer offline wardrobe save all preserve the choice",
+      writes.length === beforeOffline && saved.wardrobe.pet.size === 105);
+    const { pet: priorPet, ...remaining } = saved.wardrobe;
+    const expected = { ...saved, revision: saved.revision + 1, wardrobe: remaining };
+    await offline("d", 4, false);
+    await wait("!BL.equipment.state.busy && !BL.equipment.state.record.wardrobe?.pet", "Missed publication did not restore Original");
+    record("shared pets: a changed pet published offline clears just the previously observed species on return",
+      priorPet.species === "bearded-dragon" && isDeepStrictEqual(remaining, look) && isDeepStrictEqual(saved, expected)
+      && isDeepStrictEqual(writes.slice(beforeOffline), [{ revision: expected.revision - 1, wardrobe: remaining }])
+      && !b.logs.length, JSON.stringify({ saved, expected, writes: writes.slice(beforeOffline), logs: b.logs }));
     writeFileSync(join(shots, "acceptance.json"), JSON.stringify({ fixture: true, network, versions: [item.current, second, third], screenshots: ["studio.png", "apple-hat.png", "apple-helmet-minimum.png", "hat-variants-phone.png"] }, null, 2) + "\n");
   } finally {
     releaseArchive?.();

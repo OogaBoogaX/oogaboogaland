@@ -130,6 +130,7 @@
     if (livePet) {
       const mapsTo = (node, next) => node ? at(mapTo, BL.models.templateNode(node)) === next : !next;
       if (!mapsTo(dog, nextDog) || (dog && (!!dog.reptile !== !!nextDog.reptile || !mapsTo(dog.tail, nextDog.tail)
+        || (dog.reptile && cave.pet && BL.reptileGait.sizeOf(dog, cave.traits) !== BL.reptileGait.sizeOf(nextDog, target.traits))
         || !!dog.spine !== !!nextDog.spine || dog.spine?.some((joint, i) => !mapsTo(joint, nextDog.spine[i]))
         || (dog.legs?.length || 0) !== (nextDog.legs?.length || 0)
         || dog.legs?.some((leg, i) => !mapsTo(leg, nextDog.legs[i]))))) return false;
