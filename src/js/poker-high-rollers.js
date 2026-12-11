@@ -357,13 +357,24 @@
       for(const face of [-1,1])add(deck,plate.geometry,mx+face*.085*Math.sin(yaw),2.89,mz+face*.085*Math.cos(yaw),yaw+(face<0?Math.PI:0));
     }
     const {x:liftX,z:liftZ,half}=BL.pokerVault.LIFT;
-    BL.highRollerIce.build(deck,lite);
+    const lampPosts=BL.highRollerIce.build(deck,lite);
     const bear=BL.pokerIceBear.build(deck,add,lite,centerZ);
+    const concert=BL.pokerConcert.build(deck,centerZ,lampPosts,lite);
+    block(0,concert.stageZ,6.12,2.67);
+    solids[solids.length-1].oval=true;
+    const [bar,booth]=BL.pokerTreasuryLayout.outline.wings;
+    block(bar.x,bar.z-.35,bar.w,1.42);
+    block(booth.x,booth.z+booth.tableZ,booth.tableW,booth.tableD);solids[solids.length-1].oval=true;
+    for(const side of [-1,1])block(booth.x+side*booth.lampX,booth.z+booth.lampZ,.34,.34);
+    for(const seat of concert.visitors){
+      const r=seat.x<0?.45:.72;
+      block(seat.x,seat.z,r,r);solids[solids.length-1].oval=true;
+    }
     // The rear shaft wall supplies the rest of the sill, right up to the car floor.
     const rearZ=liftZ-half;
     box(liftX,-.06,(rearZ+bounds.z1)/2,4.5,.12,rearZ-bounds.z1,"#86b5c8");
     add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
-    return {deck,bear,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights)};
+    return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights)};
   };
   // Joined island sign glyphs, carved in relief. Bright faces and blue cut edges read against the ice.
   const liftInscription=()=>{
@@ -632,7 +643,7 @@
       }
       if(!lower.wear.fitted)lower.parts.head.rotation.y=look.headYaw;
     };
-    const guards=[staff(root,centerX,centerZ+4.75,0,true),staff(root,centerX,centerZ-8.25,Math.PI,true)];
+    const guards=[staff(root,centerX,centerZ+4.75,0,true),staff(root,centerX,centerZ-8.25,Math.PI,true),staff(root,BL.pokerTreasuryLayout.deck.lanes[4],centerZ,0,true)];
     for(const g of guards)g.root.position.y=height;
     // A leather perch on a bronze pedestal; the operator's right fist rides the brass controller.
     const ox=operatorAt.x,oz=operatorAt.z;

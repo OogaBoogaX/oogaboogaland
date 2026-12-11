@@ -40,6 +40,17 @@ export function externalizeLoungeTrack(src, text, out) {
   return `(window.BL.loungeMusic ||= {}).${key} = "/audio/${name}";`;
 }
 
+// The hosted quartet streams one complete movement at a time. The portable build retains the Minuet.
+export function stageQuartet(root, out) {
+  const urls = ["mozart-andante", "borodin-notturno"].map(key => {
+    const bytes = readFileSync(join(root, "src/audio/quartet", key + ".m4a"));
+    const name = key + "-" + hash(bytes, "hex").slice(0, 16) + ".m4a";
+    writeFileSync(join(out, "audio", name), bytes);
+    return "/audio/" + name;
+  });
+  return "\nwindow.BL.pokerMusicSpace.recordings = " + JSON.stringify(urls) + ";";
+}
+
 // The table pack has a tiny deferred descriptor; only the enabled table/room player fetches its recordings.
 export function externalizePokerFoley(text, out) {
   const context = { window: {} };

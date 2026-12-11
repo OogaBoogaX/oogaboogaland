@@ -22909,6 +22909,9 @@ const signedInArrivalWire = (mode) => {
   };
 };
 const signedInArrival = { name: "hub signed-in arrival", why: "regression: owners loaded asleep, away or at their NPC instead of standing round the pile on a first visit, and `view=` or saved underground views could put them back below", run: async b => {
+  // A painted hub can precede its first account reply. Measure the signed-in
+  // arrival after that reply has reached the scene, including its routed spawn.
+  await untilPage(b, "BL.net.state.resolved && !!BL.net.state.me");
   const result = await b.evaluate(`(async () => {
     const B = __ooga, W = __arrivalWire, c = B.cavemen.get("portlandhodl"), other = B.cavemen.get(W.otherAway);
     ${DRIVEN_OF}
@@ -22946,6 +22949,9 @@ const signedInArrival = { name: "hub signed-in arrival", why: "regression: owner
 } };
 // A signed-in link to a hub place still arrives there: /sphere-3 with no visit of this tab's own is the Sphere's doors, room 3 chosen.
 const signedInRouted = { name: "hub signed-in arrival routed", why: "regression: every signed-in load was treated as a sign-in return, so links to hub places, the Sphere's keypad among them, landed at the pile", run: async b => {
+  // A painted hub can precede its first account reply. Measure the signed-in
+  // arrival after that reply has reached the scene, including its routed spawn.
+  await untilPage(b, "BL.net.state.resolved && !!BL.net.state.me");
   const r = await b.evaluate(`(() => {
     const B = __ooga, c = B.cavemen.get("portlandhodl"), T = BL.scenes.hub.debug.timechainIsland;
     ${DRIVEN_OF}
@@ -22960,6 +22966,11 @@ const signedInRouted = { name: "hub signed-in arrival routed", why: "regression:
 if (!ONLY || onlyMatches(signedInArrival.name)) tasks.push({ name: "hub signed-in arrival", scene: "hub", perf: false, run: async () => {
   const html = await readFile(join(root, "oogaboogaland.html"));
   const server = createServer((req, res) => {
+    // Serve the portable page only for actual navigations. Auxiliary requests
+    // must not queue another copy of the whole game ahead of the account reply.
+    if(req.url !== "/api/me" && req.headers["sec-fetch-dest"] !== "document") {
+      res.writeHead(204).end(); return;
+    }
     const account = req.url === "/api/me";
     res.setHeader("content-type", account ? "application/json" : "text/html; charset=utf-8");
     res.end(account ? JSON.stringify({ player: { id: 71, login: "portlandhodl", display: "Arrival fixture" }, donations: true }) : html);
@@ -33002,7 +33013,9 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
         padNeutral: !(pad.lx || pad.ly || pad.rx || pad.ry || pad.held || pad.pressed || pad.released),
         inert: [...document.querySelectorAll('[data-scene="hub"], #sheet, #equipment-hud, .joysticks, #act')].every(el => el.inert) };
     })()`);
-    held.passiveTouch = touch.length === 4 && touch.every(listener => listener.passive);
+    // Each type has the director gate, the leak probe, and one tracker for each joystick.
+    held.passiveTouch = ["touchstart", "touchmove"].every(type => touch.filter(listener => listener.type === type).length === 4)
+      && touch.every(listener => listener.passive);
     await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });
     await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", text: " " });
     pressed = await b.evaluate(`(() => {
@@ -39702,13 +39715,11 @@ const pokerGloss = { name: "poker gloss floor", why: "rule: the glass walls stan
     night.lunar = deepest < 25 && Math.abs(surface - 26) < 1e-5 && !o.skyMoonDisc && giant.node.children.length === 1 && globe.children.length === 0 &&
       !!globe.geometry.imageSurface?.lunar && Math.abs((globe.rotation.y-yaw+2*Math.PI)%(2*Math.PI)-0.10)<0.0001 && globe.glow === beforeGlow;
     window.__pokerGlazing = P.room.glazing.root; window.__pokerCosmos = P.cosmos;
-    // Hold the arrival view through real scene updates. The entrance offset belongs to the pilot's orbit.
+    // Hold the same arrival camera for each reflection sample.
     D.pilot.setExternalControl(true);
     Object.assign(c.position, { x: 0, y: 2, z: 28 });
     Object.assign(c.target, { x: 0, y: 2, z: BL.pokerModels.PORTAL_Z });
-    B.advance(0.4, 1 / 30);
-    const held = c.position.x === 0 && c.position.y === 2 && c.position.z === 28 &&
-      c.target.x === 0 && c.target.y === 2 && c.target.z === BL.pokerModels.PORTAL_Z;
+    B.advance(0.4, 1/30);
     const scene = BL.scenes.poker, gloss = P.room.floor.gloss, mirrorGlass = BL.bifrostModels.mirror(4).glass;
     let arrival;
     BL.scene.traverseVisible(scene.root, node => { if (node.geometry === mirrorGlass) arrival = node; });
@@ -39723,8 +39734,12 @@ const pokerGloss = { name: "poker gloss floor", why: "rule: the glass walls stan
       }
       return calls;
     };
-    const mirror = { held, neither: captures(false, false), alone: captures(true, false),
+    const reflectors=[]; BL.scene.traverseVisible(scene.root,n=>{if(n.geometry?.reflector && n!==arrival && n!==gloss){reflectors.push(n);n.visible=false;}});
+    const mirror = { neither: captures(false, false), alone: captures(true, false),
       floor: captures(false, true), shared: captures(true, true) };
+    mirror.held = c.position.x === 0 && c.position.y === 2 && c.position.z === 28 &&
+      c.target.x === 0 && c.target.y === 2 && c.target.z === BL.pokerModels.PORTAL_Z;
+    for(const n of reflectors)n.visible=true;
     D.pilot.setExternalControl(false);
     window.__pokerGloss = P.room.floor.gloss;
     return { kind: R.kind, club, mirror, night, glass };
@@ -40082,7 +40097,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   // within its heal time. A second guest lifted and put down leaves nothing posed, walks out through the mirror and a
   // guest comes back in through it a minute later. A third lifted and left on the way to the island (the director's
   // debug leave contract) comes back to a room with nothing carried, flying or broken. The credits board opens with
-  // the audio's four credits.
+  // the four lounge credits and the quartet's score.
   const npcs = await b.evaluate(`(async () => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCarry, M = BL.pokerModels, G = BL.pokerGlazing, out = {};
     const bots = t => P.session.tables[t].snapshot().seats.filter(p => p?.bot).length;
@@ -40181,11 +40196,11 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     out.credits = (() => {
       P.openCredits(); B.advance(1 / 30, 1 / 30);
       const modal = document.getElementById("board-modal"), caption = () => document.getElementById("board-caption").textContent, seen = [caption()];
-      for (let k = 0; k < 3; k++) { modal.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); B.advance(1 / 30, 1 / 30); seen.push(caption()); }
+      for (let k = 1; k < 5; k++) { modal.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); B.advance(1 / 30, 1 / 30); seen.push(caption()); }
       const want = P.audio.credits.map(c => c.split("\\n")[0]), open = modal.open;
       D.hud.closeBoard();
-      // It opens on the playing track's page (the first with none) and pages round all four.
-      return { open, seen, ok: open && want.length === 4 && new Set(seen).size === 4 && seen.every(c => want.includes(c)) };
+      // The four lounge tracks and the rooftop quartet each get their own credit.
+      return { open, seen, ok: open && want.length === 5 && new Set(seen).size === 5 && want.every(c => seen.includes(c)) && seen.includes("Lantern Minuet · Ember Den Quartet") };
     })();
     // Regression: Escape during the lift fell through to leaving the room; it puts the guest down instead.
     const third = liftNext(3);
@@ -40203,7 +40218,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   record("rule: the lifted guest rides over the visitor's head, squirming, and moves with them", npcs.carry.ok, JSON.stringify(npcs.carry));
   record("rule: a throw at a side pane shatters it, lets the guest fall and removes it from the graph, leaves its seat free in the panel, and the glass is whole again within its heal time", !!npcs.thrown?.ok, JSON.stringify({ aim: npcs.aim, thrown: npcs.thrown }));
   record("rule: Put down leaves nothing posed, the guest walks out through the mirror, and a guest comes back in through it a minute later", npcs.putDown.ok, JSON.stringify(npcs.putDown));
-  record("rule: the music credits board opens with the lounge playlist's four credits, a page each", npcs.credits.ok, JSON.stringify(npcs.credits));
+  record("rule: the music credits board pages through four lounge tracks and the High Rollers quartet", npcs.credits.ok, JSON.stringify(npcs.credits));
   record("regression: Space during the lift does nothing: the guest goes on up and no table view opens", npcs.spaceLift.lifting && npcs.spaceLift.npc && !npcs.spaceLift.panel, JSON.stringify(npcs.spaceLift));
   record("regression: Escape during the lift puts the guest down and leaves the visitor in the room", npcs.escLift.lifted && npcs.escLift.scene === "poker" && !npcs.escLift.leaving && npcs.escLift.phase === 0 && npcs.escLift.walking, JSON.stringify(npcs.escLift));
   // Leaving with a guest held overhead: the director's debug leave contract holds on the way out and back, and the room
@@ -40223,7 +40238,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   // The bots are held while the tables are dealt and the seat is asked for, so no table's hand (two bots heads-up can
   // finish one in a beat) ends before every table is mid-hand.
   const waited = await b.evaluate(`(() => {
-    const B = __ooga, P = BL.scenes.poker.debug.poker, tables = P.session.tables, rules = document.querySelector('[data-poker="rules"]');
+    const B = __ooga, P = BL.scenes.poker.debug.poker, tables = P.session.tables.slice(0, P.room.tables.length), rules = document.querySelector('[data-poker="rules"]');
     P.botsHeld = true;
     let all, at, was, kept;
     try {
@@ -40251,7 +40266,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   // The play checks below seat, deal and leave by hand at tables one to six and the last (eight): their opponents finish
   // the hand they are in and stand, and those tables stop dealing themselves (table seven plays on).
   const calm = await b.evaluate(`(() => {
-    const B = __ooga, P = BL.scenes.poker.debug.poker, list = [...new Set([0, 1, 2, 3, 4, 5, P.session.tables.length - 1, ${waited.at}])];
+    const B = __ooga, P = BL.scenes.poker.debug.poker, list = [...new Set([0, 1, 2, 3, 4, 5, P.room.tables.length - 1, ${waited.at}])];
     for (const i of list) P.session.autoDeal[i] = false;
     // (only the table in play plays on by itself, so the others' bots finish their hands here)
       for (const i of list) { const t = P.session.tables[i]; let g = 0; while (t.playing && g++ < 400) { const v = t.snapshot(), p = v.seats[v.turn]; if (!p || !p.bot) break; BL.pokerRules.botAction(t, p.id); } }
@@ -40280,6 +40295,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const cave = B.pilot.player, aiming = cave.weapon.aiming;
     BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "x", code: "KeyX", cancelable: true }));
     document.getElementById("mode-hud").click();
+    // The portrait opens the profile. Dismiss it before handing input back to the table.
+    const profile=document.querySelector(".profile-dialog[open]");
+    if(profile)profile.querySelector(".profile-close").click();
     const modeHeld = B.pilot.player === cave && cave.weapon.aiming === aiming && document.body.hasAttribute("data-poker-seated");
     // The driven Ooga a frame after sitting, then a frame after Walk the floor: its left leg's swing (0 standing still,
     // the crew's standing gait), its left arm and its feet over its standing height. Return to the table seats it again for the rest of the step.
@@ -40353,7 +40371,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     // hand above settled, and table one's next deal waits five seconds of scene time, so nothing deals again meanwhile.
     await new Promise(r => setTimeout(r, Math.max(20, 750 - (performance.now() - dealtAt))));
     const dealtFor = performance.now() - dealtAt, dealt = document.querySelector(".poker-dealer").hasAttribute("data-dealing");
-    const last = P.session.tables.length - 1, tableTenBefore = P.session.tables[last].snapshot().hand;
+    const last = P.room.tables.length - 1, tableTenBefore = P.session.tables[last].snapshot().hand;
     click("stand"); P.select(last); for (let k = 0; k < 3; k++) click("bot-add"); click("start"); B.advance(1, 1 / 30);
     // The tier the last stepped frame's update counted the colonnade by, read in the same synchronous evaluate as the
     // count: the governor steps the tier only on displayed frames (the director's \`frame\`), never inside \`advance\`,
@@ -40692,8 +40710,8 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   // the count is 25 there and 17 on every other tier; the tables still lead and own their felts. Re-pinned (wave 3): the
   // lounges' two lamp lights follow the colonnade on the top tier, 27 there. Re-pinned (the gaming floor): the four
   // gaming tables' lamp lights follow the lounges' on the top tier, 31 there of its 32; every other tier keeps 17.
-  // Re-pinned (#958): eight tables, so 29 on the top tier and 15 on every other.
-  record("poker light: the lowest tier's first eight lights are the eight tables, with the room's three and Banana Club's four after them (and its colonnade's eight on the top tier alone), each table's lamp the nearest light over its felt and the one reaching farthest past it", r.tableLights === 8 && r.lightCount === (r.kind === "webgl2" && r.quality === "high" ? 29 : 15) && r.lampsLead, JSON.stringify({ tableLights: r.tableLights, lightCount: r.lightCount, quality: r.quality, lampsLead: r.lampsLead }));
+  // The furnished eight-table hall uses 30 lights on high and 16 on the other tiers.
+  record("poker light: the lowest tier's first eight lights are the eight tables, with the room's three and Banana Club's four after them (and its colonnade's eight on the top tier alone), each table's lamp the nearest light over its felt and the one reaching farthest past it", r.tableLights === 8 && r.lightCount === (r.kind === "webgl2" && r.quality === "high" ? 30 : 16) && r.lampsLead, JSON.stringify({ tableLights: r.tableLights, lightCount: r.lightCount, quality: r.quality, lampsLead: r.lampsLead }));
   // Rule (owner): the gaming floor runs in the room: its four tables on the graph under the room, and with a guest held
   // at each table's first place and each table's clock set just before its spin or its shake, 7.5 s of frames bring
   // each wheel's spin to its drop and each craps throw to rest, the guests reacting.
@@ -40713,7 +40731,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     await b.evaluate(`(() => { const P = BL.scenes.poker.debug.pilot; P.release(true); P.goPreset("entrance"); __ooga.advance(2); })()`);
     await b.screenshot(join(process.env.POKER_SHOTS, "poker-floor.png"));
   }
-} }, pokerTellsStep, pokerTrip, pokerGloss] });
+} }, pokerTrip] });
+scene("poker",{query:"character=portlandhodl",steps:[pokerTellsStep]});
+scene("poker",{query:"character=portlandhodl",steps:[pokerGloss]});
 // Y at the chair of a computer opponent playing a hand, at a table with no player: the Ooga sits in exactly
 // that chair, the opponent gone, their hand is called off, and the visitor chooses the table's rules, as a hosted table's first player
 // does; entering them deals a new game with every seat on the stack chosen.
@@ -41447,7 +41467,10 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   // The lowest tier draws ten lights: out on the island those are the chapel's hearth, then its windows, once the
   // windows' glass has installed (it does so between frames, so real time passes here).
   const lowTier = await b.evaluate(`(async () => {
-    const RO = BL.scenes.poker.renderOpts, quality = __ooga.renderer.quality, S = BL.scenes.poker.debug.poker.salons;
+    const D = BL.scenes.poker.debug, RO = BL.scenes.poker.renderOpts, quality = __ooga.renderer.quality, S = D.poker.salons;
+    const C = BL.pokerCrossing, position = { ...D.pilot.player.root.position }; position.y -= D.pilot.player.baseY;
+    // On the forecourt the closed chapel lights the procession. Walk inside for the hearth and glass.
+    D.pilot.navigate({framed:true,position:{x:C.FRONT_Z-4,y:0,z:-C.X},yaw:Math.PI/2,pitch:.17,dist:3});
     const r = BL.pokerSalons.ROOMS[0], h = BL.pokerSalons.HEARTH_LIGHT, win = S.windowLights;
     __ooga.renderer.setQuality("low");
     // Glass is installed one pane at a time. Wait for the final light's radius.
@@ -41460,7 +41483,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     for (let i = 0; i < win.length; i += 8) windows &&= win[i+4] + win[i+5] + win[i+6] > 0;
     for (let i = 0; i < win.length; i++) windows &&= near(L[8 + i], i%8===0?win[i+2]:i%8===2?-win[i-2]:win[i]);
     const out = { hearth, windows, slot0: Array.from(L.subarray(0, 4)), slot1: Array.from(L.subarray(8, 12)), window0: Array.from(win.subarray(0, 4)) };
-    __ooga.renderer.setQuality(quality); __ooga.advance(.1, 1 / 30); return out;
+    __ooga.renderer.setQuality(quality); D.pilot.navigate({framed:true,position,yaw:Math.PI/2,pitch:.17,dist:3}); __ooga.advance(.1, 1 / 30); return out;
   })()`);
   const rain=await b.evaluate(`(()=>{
     const P=BL.scenes.poker.debug.poker,bridge=P.crossingBridge,C=BL.pokerCrossing;
@@ -41715,7 +41738,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     __ooga.advance(1.1,1/30);
     const railsDrawn=exteriorVisible(false);
     // Back out of the door, round the sectional by the side aisle, over the bridge and onto the walkway.
-    hold("d",()=>-feet.z>=C.X+6,10);hold("s",()=>feet.x>=C.FRONT_Z-1.5,20);hold("a",()=>-feet.z<=C.X+.2,10);
+    hold("d",()=>-feet.z>=C.X+6,10);hold("s",()=>feet.x>=C.FRONT_Z-4,20);hold("a",()=>-feet.z<=C.X+.2,10);
     hold("s",()=>feet.x>=C.HEAD_Z+1.5,50);route.push(P.salon);
     __ooga.advance(1.2,1/30);
     railsOutside &&= exteriorVisible(true);
@@ -41854,7 +41877,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     D.pilot.action(); const aisle = !focused() && prompt.hidden;
     const chair = M.SEATS[P.session.tables[2].snapshot().seats.findIndex(s => !s)], gap = cave.bodyRadius + .45;
     at(table.x+chair.x+chair.nx*gap, table.z+chair.z+chair.nz*gap); cave.root.rotation.y = chair.yaw; __ooga.advance(1/30,1/30);
-    const offered = !prompt.hidden && prompt.textContent.includes("LIGHTNING");
+    const offered = !prompt.hidden && !prompt.querySelector('[data-poker-action="sit-chair"]').hidden && prompt.textContent.includes(BL.pokerTableHud.tables[2][0]);
     D.pilot.action(); const jumped = !focused() && cave.hopV > 0;
     at(0,12); const passed = prompt.hidden && !focused();
     return {pack,off,back,throttle,climbed,launches,indoors,aisle,offered,jumped,passed};
@@ -42256,28 +42279,62 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const aisles=clear(aisleX,-39,aisleX,BL.pokerTreasuryLayout.deck.crossAisles[0]) && [-2.7,2.7].every(dz=>clear(BL.pokerGlazing.WEST_X+2,R.ROOMS[2].z+dz,BL.pokerGlazing.SIDE_X-2,R.ROOMS[2].z+dz)) && [-1.8,0,1.8].every(dx=>clear(V.LIFT.x+dx,-37,V.LIFT.x+dx,-40));
     const upper=R.ROOMS[2],bridge=R.onBridge(V.LIFT.x,-36.85) && R.roofHeight(V.LIFT.x,-36.85,false)===R.ROOMS[2].y;
     const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && Math.abs(upper.x-upper.w/2-BL.pokerGlazing.WEST_X)<1e-8 && Math.abs(upper.x+upper.w/2-BL.pokerGlazing.SIDE_X)<1e-8 && upper.d===35.5 && Math.abs(V.LIFT.x-(BL.pokerGlazing.WEST_X-BL.pokerGlazing.SIDE_X)/2)<1e-8 && Math.abs(V.LIFT.z-V.LIFT.half+BL.pokerGlazing.END_Z)<1e-8 && V.LIFT.half===2.5;
-    const {x0,z0}=BL.pokerTreasuryLayout.bounds,rail=BL.highRollerIce;
-    const west=x0+.15,rear=z0+.15,y=()=>p.y-player.baseY;
-    D.pilot.navigate({position:{x:west+1,y:upper.y,z:rear+4.8},yaw:0,pitch:.12,dist:3});
+    const {bounds:{z0},outline,rail:{path}}=BL.pokerTreasuryLayout,rail=BL.highRollerIce;
+    const [west,front]=path[2],rear=z0+.15,y=()=>p.y-player.baseY;
+    const followsRail=path.every(([x,z],i)=>{
+      const [u,v]=path[(i+1)%path.length];
+      return rail.onTop(x,z) && rail.onTop((x+u)/2,(z+v)/2);
+    });
+    const music=D.poker.salons.roofSeats.length===8 && high.concert.players===4 &&
+      D.poker.salons.roofSeats.every(s=>{
+        const table=poker.find(q=>q.x*s.x>0 && q.z<bear.z);
+        return R.onDeck(s.x,s.z) && table && Math.abs(s.yaw-Math.atan2(table.x-s.x,table.z-s.z))<1e-6;
+      }) && R.onDeck(0,outline.back+.5);
+    // Walk the square return beside the lift, then drop off the long seaward rail.
+    D.pilot.navigate({position:{x:west+1,y:upper.y,z:front-3.1},yaw:0,pitch:.12,dist:3});
     __ooga.advance(.2,1/30);
     hold("a","KeyA",true);__ooga.advance(.48,1/30);
     const blocked=p.x>west+.18 && Math.abs(y()-upper.y)<.03;
     hold(" ","Space",true);const reached=until(()=>p.x<=west+.10,1);
     hold(" ","Space",false);hold("a","KeyA",false);
     const perched=reached && until(()=>player.hop===0 && Math.abs(y()-rail.topY)<.025,3);
-    const corner=walk("w",()=>p.z<rear+.08,3) && Math.abs(y()-rail.topY)<.025;
+    const corner=walk("s",()=>p.z>front-.08,3) && Math.abs(y()-rail.topY)<.025;
     const along=walk("d",()=>p.x>west+3,2) && Math.abs(y()-rail.topY)<.025;
-    const dismounted=walk("s",()=>p.z>rear+1.5,2) && until(()=>Math.abs(y()-upper.y)<.03,2);
-    D.pilot.navigate({position:{x:west+4,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
+    const dismounted=walk("w",()=>p.z<front-1.5,2) && until(()=>Math.abs(y()-upper.y)<.03,2);
+    D.pilot.navigate({position:{x:outline.westTurn+4,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
     const leftRail=walk("w",()=>p.z<z0-.25,2) && player.hop>0 && y()<rail.topY;
     const splash=leftRail && until(()=>D.poker.salon===-1 && player.hop===0 && Math.abs(p.x-BL.pokerFountain.X)<.1,4);
-    return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,blocked,perched,corner,along,dismounted,leftRail,splash};
+    return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,followsRail,blocked,perched,corner,along,dismounted,leftRail,splash};
   })()`);
   record("poker rooftop: walk off the main roof onto the ice deck, traverse its rail and fall into the water; 50 seats and three clear deck aisles",
     Object.values(rooftop).every(Boolean),JSON.stringify(rooftop));
 } }] });
 scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker canvas2d", why: "rule: the floor and table controls work on the fallback renderer", run: async b => {
   await pokerTiming(b, "canvas2d");
+  const bay=await b.evaluate(`(() => {
+    const view=BL.math.mat4.create(),world=BL.math.mat4.create();
+    const frame={width:48,height:32,view,near:.1,far:100,focal:1,perspective:0,ortho:1,
+      light:[0,0,1],lights:[],count:0,ambient:1,diffuse:0,sky:0,ground:0,direct:0,fogNear:50,fogFar:100};
+    const geometry={verts:[-5,-4,-3,5,-4,-3,5,4,-3,-5,4,-3],faces:[{i:[0,1,2,3],color:[1,1,1],emissive:1}]};
+    const node={visible:true,children:[],world,geometry,glow:0};
+    const draw=BL.pokerConcertCanvas.layer([]),tiles=[];
+    const emit=(canvas,x,y,w,h)=>tiles.push({canvas,x,y,w,h});
+    const sample=()=>{
+      const result=document.createElement("canvas");result.width=48;result.height=32;
+      const c=result.getContext("2d");
+      for(const t of tiles)c.drawImage(t.canvas,t.x,t.y,t.w,t.h,t.x,t.y,t.w,t.h);
+      return c.getImageData(0,0,48,32).data;
+    };
+    draw(node,frame,emit);const before=sample();
+    view[12]=4;tiles.length=0;draw(node,frame,emit);const pan=sample();
+    tiles.length=0;BL.pokerConcertCanvas.layer([])(node,frame,emit);const clean=sample();
+    const moved=before.some((v,i)=>v && !clean[i]),matches=clean.every((v,i)=>v===pan[i]);
+    node.geometry={...geometry,glassOpacity:.24};tiles.length=0;draw(node,frame,emit);
+    return {moved,matches,delegated:tiles.length===0};
+  })()`);
+  record("Canvas music bay clears a moving tile's edges and leaves glass to the alpha painter",
+    bay.moved && bay.matches && bay.delegated,JSON.stringify(bay));
+
   // The fog bank from the walkway (its flat shapes, no instanced beams) and the bridge in the fog, painted on Canvas 2D.
   const fogLite = await b.evaluate(`(() => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, RO = BL.scenes.poker.renderOpts;
@@ -59386,7 +59443,7 @@ const pokerAquariumChecks = BL => {
           for(const x of [min[0],max[0]])for(const y of [min[1],max[1]])for(const z of [min[2],max[2]]){
             BL.math.mat4.transformPoint(point,n.world,x,y,z);
             const underDeck=point[1]<underY && contains(bridgeCells,point[0],point[2]);
-            if(point[1]>=top || point[1]<=top-26 || !(wet(point[0],point[2]) || underDeck || point[0]>=west && point[0]<=east && point[2]>=vault.z0 && point[2]<-40 && point[1]<-.5)){galleryClear=false;galleryHit??={time,xyz:Array.from(point)};}
+            if(point[1]>=top || point[1]<=top-26 || !(wet(point[0],point[2]) || underDeck || BL.pokerTreasuryLayout.outline.inside(point[0],point[2]) && point[2]<-40 && point[1]<-.5)){galleryClear=false;galleryHit??={time,xyz:Array.from(point)};}
           }
         }
       }
