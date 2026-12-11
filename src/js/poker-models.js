@@ -971,10 +971,11 @@
   const CONVERSATION_SPOTS = [...[-17, 17].flatMap(x => [22.5, 7.5, 0, -7.5].map(z => [x, z])), ...[-5.5, 5.5].flatMap(x => [22.5, 7.5, -7.5].map(z => [x, z])), [-5.5, -22.5]];
   // The high-roller table (MT. GOX, gold pinstripe) at the east bank's back row.
   const HIGH_ROLLER = 7;
-  // Each booth's inner front corner meets a rear corner of the white marble at Bifrost.
+  // Flank the Bifrost marble. The sill's foot projects 2 cm and the booth's rear trim projects 3 cm.
   const CAGES = [-1, 1].map(side => {
-    const [left, , right, rear] = BL.pokerFloor.MEDALLIONS[1].block, hx = 2.5, hz = 1;
-    return { kind: "cage", x: (side < 0 ? left : right) + side * hx, z: rear + hz, hx, hz, solid: true };
+    const [left, , right] = BL.pokerFloor.MEDALLIONS[1].block, hx = 2.5, hz = 1;
+    const back = BL.pokerGlazing.SILL.endInner - 0.02 - 0.03;
+    return { kind: "cage", x: (side < 0 ? left : right) + side * hx, z: back - hz, hx, hz, solid: true };
   });
   const FURNITURE = Object.freeze([
     { kind: "lift", x: BL.pokerVault.LIFT.x, z: BL.pokerVault.LIFT.z, hx: BL.pokerVault.LIFT.half, hz: BL.pokerVault.LIFT.half, solid: true },
