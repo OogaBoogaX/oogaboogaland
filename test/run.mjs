@@ -42222,8 +42222,12 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const rugs=high.deck.children.filter(n=>n.geometry?.imageSurface?.pile && n.position.y===.030);
     const centered=poker.every(t=>poker.some(q=>q.x+t.x===2*bear.x && q.z+t.z===2*bear.z));
     const lamps=high.lights.length===tables.length*8 && tables.every((q,i)=>high.lights[i*8]===Math.fround(q.x) && high.lights[i*8+2]===Math.fround(q.z));
-    const furnished=centered && lamps && rugs.length===6 && rugs.every(n=>Math.abs(n.geometry.imageSurface.rect[2]-11.4)<1e-6 &&
-      Math.abs(n.geometry.imageSurface.rect[3]-8.775)<1e-6 && tables.some(q=>q.x===n.position.x && q.z===n.position.z)) && high.seats.length===50 && high.blackjack.length===2 &&
+    const fitted=rugs.length===6 && tables.every(q=>{
+      const rug=rugs.find(n=>q.x===n.position.x && q.z===n.position.z);
+      const rect=rug?.geometry.imageSurface.rect,isPoker=q.kind==="poker";
+      return rect && Math.abs(rect[2]-(isPoker?13.68:11.4))<1e-6 && Math.abs(rect[3]-(isPoker?10.53:8.775))<1e-6;
+    });
+    const furnished=centered && lamps && fitted && high.seats.length===50 && high.blackjack.length===2 &&
       tables.filter(q=>q.kind==="poker").length===4 && new Set(high.seats).size===50 && tables.filter(q=>q.kind==="poker").every((q,i)=>q.x===BL.pokerModels.TABLES[i].x && !q.yaw) && tables.filter(q=>q.kind==="blackjack").every(q=>q.yaw===Math.PI/2 && q.x===BL.pokerModels.BLACKJACK[0].x);
     const mount=high.bear.pedestal.children.at(-1),skin=mount.children[0].geometry.verts,soles=[Infinity,Infinity];
     let crown=-Infinity,px=0,pz=0;
@@ -42471,13 +42475,13 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   const cashier = await b.evaluate(`(() => { const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, KEY = "ooga-poker-total", was = [P.session.chips, localStorage.getItem(KEY)], p = D.pilot.player.root.position, from = [p.x, p.z];
     const at = (chips, x, z) => { P.session.chips = chips; p.x = x; p.z = z; B.advance(0.2, 1 / 30); P.useCashier(); return [P.session.chips, ...P.room.cashiers.map(c => c.paying ? c.worth : 0)]; };
     try {
-      const out = [at(250, 12, 31), at(250, 20.4, 31)];
-      for (const x of [-8.5, 8.5]) { out.push(at(250, x, 33)); B.advance(4, 0.1); out.push(at(1700, x, 33)); }
+      const out = [at(250, 12, 31), at(250, 20.4, 31), at(250, -8.5, 33)];
+      for (const x of [-8.5, 8.5]) { out.push(at(250, x, 34)); B.advance(4, 0.1); out.push(at(1700, x, 34)); }
       return out;
     }
     finally { P.session.chips = was[0]; if (was[1] === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, was[1]); p.x = from[0]; p.z = from[1]; B.advance(1 / 30, 1 / 30); }
   })()`);
-  record("poker cashier: at either window a visitor under 1,000 chips is topped up to it, in chips worth exactly what they were short, and nobody is anywhere else or with more", cashier.join() === "250,0,0,250,0,0,1000,750,0,1700,0,0,1000,0,750,1700,0,0", JSON.stringify(cashier));
+  record("poker cashier: at either window a visitor under 1,000 chips is topped up to it, in chips worth exactly what they were short, and nobody is anywhere else or with more", cashier.join() === "250,0,0,250,0,0,250,0,0,1000,750,0,1700,0,0,1000,0,750,1700,0,0", JSON.stringify(cashier));
   // Regression: a table that has not dealt yet deals to a visitor seated in 3D, and waits for players, Auto deal kept on.
   const dealt = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, I = 6, n = BL.pokerRules.create({ racks: true, draw: true });
     P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);
@@ -47035,6 +47039,10 @@ const pokerGlazingChecks = (BL) => {
         if (t.node.geometry === g.sofa) continue;
         const zone = t.every(q => q[0] > 24.3 || q[0] < -24.3 - BL.pokerFloor.WEST_EXTENSION) || t.every(q => Math.abs(q[2]) > 36.4);
         if (!zone || Math.max(...ys) < 0.75 || Math.min(...ys) > 9.05 || t.every(sign) || t.every(gate)) continue;
+        // Only the cabinets and marble rear panels fit against the glass within each booth.
+        if (room.cashiers.some(c => (t.node === c.booth || t.node === shell) &&
+          t.every(([x,y,z]) => Math.abs(x-c.root.position.x) <= 2.401 && y <= 3.401 &&
+            z >= c.root.position.z + (t.node === shell ? .699 : .34) && z <= c.root.position.z + .801))) continue;
         const ext = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.max(...zs) - Math.min(...zs)].sort((a, b) => b - a);
         if (ext[1] > 0.4) solid.push(t.map(q => q.map(v => +v.toFixed(2))));
       }
@@ -47093,7 +47101,7 @@ const pokerGlazingChecks = (BL) => {
       const field = !!frame && frame.position.x===0 && !!title && centred(title) &&
         Math.abs((span(title,1)[1] + span(title,1)[0]) / 2 - frame.position.y) < 1e-6 &&
         span(title,0)[0] > span(frame,0)[0] + 0.4 && span(title,0)[1] < span(frame,0)[1] - 0.4;
-      const BM = BL.bifrostModels, glz = trisUnder(room.glazing.root).flat();
+      const BM = BL.bifrostModels, glazingTris = trisUnder(room.glazing.root), glz = glazingTris.flat();
       const inMirror = glz.filter(q => Math.abs(q[0]) < BM.WINDOW.halfW - 0.01 && q[1] < BM.WINDOW_TOP - 0.01 && q[2] > 34 && q[2] < 36.48);
       const boardY = BM.WINDOW_TOP + BM.FRAME.band + 1.15, inBoard = glz.filter(q => Math.abs(q[0]) < 1.1 && Math.abs(q[1] - boardY) < 0.37 && Math.abs(q[2] - 36.45) < 0.035);
       const placed = field &&
@@ -47107,13 +47115,20 @@ const pokerGlazingChecks = (BL) => {
         G.COLUMN_Z.every((z, k) => z === -34 + k * 8.5) && G.COLUMN_X === 23.8;
       const slots = BL.pokerStatues.SLOTS.map(s => [s.x, s.z]).join(";") === "-34.3,18;22.3,18;-34.3,7;22.3,7;-34.3,-7;22.3,-7;-34.3,-18;22.3,-18";
       const bars=P.FURNITURE.filter(f=>f.kind==="bar"),eastBar=bars[0],cages=P.FURNITURE.filter(f=>f.kind==="cage");
-      const [leftCorner,,rightCorner,rearEdge]=BL.pokerFloor.MEDALLIONS[1].block;
+      const [leftCorner,,rightCorner]=BL.pokerFloor.MEDALLIONS[1].block;
+      const touchesSill=c=>{
+        const v=g.shell.verts;
+        let back=-Infinity;
+        for(let i=0;i<v.length;i+=3)if(Math.abs(v[i]-c.x)<=c.hx && v[i+1]<=.12)back=Math.max(back,v[i+2]);
+        const gap=first([c.x,.06,35],[0,0,1],glazingTris).s+35-back;
+        return Math.abs(gap)<1e-5 && Math.abs(back-(c.z+c.hz+.03))<1e-5;
+      };
       const boxes=bars.length===1 && eastBar.x===11.25 && eastBar.z===-34.55 && eastBar.hx===6.75 && eastBar.hz===1.65 &&
         cages.length===2 && cages[0].x+cages[0].hx===leftCorner && cages[1].x-cages[1].hx===rightCorner &&
-        cages.every(c=>c.solid && c.z-c.hz===rearEdge && c.hx===2.5 && c.hz===1) && P.walkable(0,32,0,36,0,2,{bodyRadius:.4}) &&
+        cages.every(c=>c.solid && touchesSill(c) && c.hx===2.5 && c.hz===1) && P.walkable(0,32,0,36,0,2,{bodyRadius:.4}) &&
         P.walkable(0,-31,0,-35,0,2,{bodyRadius:.4}) && P.walkable(lift.x-2,lift.floorExitZ,lift.x,lift.floorExitZ,0,2,{bodyRadius:.4}) &&
         !P.walkable(lift.x,lift.floorExitZ,lift.x,lift.z,0,2,{bodyRadius:.4});
-      record("poker glazing: the service bar remains, both cashiers meet the Bifrost marble corners and the foyer stays clear",
+      record("poker glazing: the service bar remains, both cashiers touch the back wall and the foyer stays clear",
         colsOk && slots && boxes,JSON.stringify({cols:cols.length,slots,boxes}));
       // The planters are the entry’s two walk blocks. The glazing adds no pick target, point light or vault part: the room
       // keeps its three top-level parts, the club's furniture and lights are the same list, the walk bounds hold at the
@@ -47136,8 +47151,10 @@ const pokerGlazingChecks = (BL) => {
       const winter = BL.pokerHoliday, trees = winter.treesFor(new Date("2026-12-31T23:59:59Z"));
       const january = winter.treesFor(new Date("2027-01-01T00:00:00Z"));
       const western = BL.pokerWesternTree.FOOT;
-      record("poker holidays: the fir and western tree sit on opposite full diamonds at Bifrost",
-        trees[0].x === 18 && trees[0].z === 30 && western.x === -trees[0].x && western.z === trees[0].z);
+      record("poker holidays: both trees sit at the centres of the first white diamonds at Bifrost",
+        trees[0].x === 20 && trees[0].z === 32 && western.x === -trees[0].x && western.z === trees[0].z &&
+        [trees[0], western].every(t => room.floor.root.children.some(n =>
+          n.position.x === t.x && n.position.z === t.z && g.tiles.field.includes(n.geometry))));
       record("poker holidays: one December tree footprint and no seasonal mesh or blocker in January",
         trees.length === 1 && january.length === 0 && winter.build(january,false).children.length === 0);
       for (const lowDetail of [false,true]) {
@@ -48249,7 +48266,7 @@ const pokerChecks = (BL) => {
     // the row aisles' last metre by the wall.
     const westTable = P.FURNITURE.find(f => f.kind === "lowTable" && f.x < 0);
     const club = !walk(0, 34, 0, -34, 0, 2, a) && round(1) && round(-1) && walk(-20.4, 18, 20.4, 18, 0, 2, a) && walk(-20.4, -18, 20.4, -18, 0, 2, a) && !walk(-21, 18, 21, 18, 0, 2, a) &&
-      !walk(10, -33, 10, -34.8, 0, 2, a) && [-8.5, 8.5].every(x => walk(x, 32, x, 33, 0, 2, a) && !walk(x, 33, x, 34.5, 0, 2, a)) && !walk(westTable.x+2, westTable.z, westTable.x, westTable.z, 0, 2, a) &&
+      !walk(10, -33, 10, -34.8, 0, 2, a) && [-8.5, 8.5].every(x => walk(x, 32, x, 34, 0, 2, a) && !walk(x, 34, x, 34.5, 0, 2, a)) && !walk(westTable.x+2, westTable.z, westTable.x, westTable.z, 0, 2, a) &&
       walk(3.9, -30, 3.9, -18, 0, 2, a) && !walk(5.6, high.z - 2.1, 7.0, high.z - 2.1, 0, 2, { bodyRadius: 0.4 }) && walk(5.6, high.z, 7.2, high.z, 0, 2, { bodyRadius: .4 });
     const moved = P.nearestClear(10, -35.3, a, out), kept = P.nearestClear(0, 29, a, { x: 0, z: 0 });
     const clear = Math.hypot(moved.x - 10, moved.z + 35.3) <= 4 && walk(moved.x, moved.z, moved.x, moved.z, 0, 2, a) && kept.x === 0 && kept.z === 29;
@@ -48304,7 +48321,7 @@ const pokerChecks = (BL) => {
     }
     record("poker furniture lights: two lamps at the bar, one at each cashier and one at the fountain",
       L.length === 40 && L[0] === -10 && L[8] === 10 && L[16] === -8.5 && L[24] === 8.5 &&
-      [16, 24].every(i => L[i + 1] === Math.fround(2.4) && L[i + 2] === Math.fround(33.2) && L[i + 3] === 7) &&
+      [16, 24].every(i => L[i + 1] === Math.fround(2.4) && L[i + 2] === Math.fround(34.06) && L[i + 3] === 7) &&
       L[32] === BL.pokerFountain.X && L[34] === BL.pokerFountain.Z && L[33] > 2.8 && L[35] === 6);
     const room = P.build();
     try {
