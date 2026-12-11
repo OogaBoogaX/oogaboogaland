@@ -82,18 +82,24 @@
     // Divide each complete run first. Only the spaces between piers take spindles.
     const pier=shaft([[.125,.261,.261,blue],[.228,.261,.261,clear],[.29,.206,.206,blue],
       [.785,.206,.206,blue],[.867,.252,.252,clear],[.965,.252,.252,blue]],lite);
-    const posts=[];
-    for(let i=0;i<dirs.length;i++){
-      const [dx,dz,len]=dirs[i],[x,z]=path[i],bays=Math.max(1,Math.round(len/5.05));
-      const pitch=len/bays,divisions=Math.max(1,Math.round(pitch/.66)),yaw=Math.atan2(-dz,dx);
-      for(let bay=0;bay<bays;bay++){
-        const px=x+dx*pitch*bay,pz=z+dz*pitch*bay;
-        posts.push([px,pz]);mount(deck,pier,px,pz);
-        for(let j=1;j<divisions;j++){
-          const d=pitch*j/divisions;
-          mount(deck,spindle,px+dx*d,pz+dz*d,yaw);
-        }
+    // Measure whole runs, not the short facets that approximate each curve.
+    // Anchor both lift returns, the casino corners and the centre of the bay.
+    const posts=[],end=dirs.length,apex=path.findIndex((p,i)=>i>0 && p[1]<path[i-1][1] && p[1]<path[i+1][1]);
+    let start=0;
+    for(const stop of [1,2,apex,end-3,end-2,end-1,end]){
+      let length=0;
+      for(let i=start;i<stop;i++)length+=dirs[i][2];
+      const bays=Math.max(1,Math.round(length/5.05)),divisions=Math.max(1,Math.round(length/bays/.66));
+      let i=start,base=0;
+      for(let j=0;j<bays*divisions;j++){
+        const d=length*j/(bays*divisions);
+        while(i+1<stop && d>=base+dirs[i][2])base+=dirs[i++][2];
+        const [dx,dz]=dirs[i],x=path[i][0]+dx*(d-base),z=path[i][1]+dz*(d-base);
+        const lamp=j%divisions===0;
+        if(lamp)posts.push([x,z]);
+        mount(deck,lamp?pier:spindle,x,z,Math.atan2(-dz,dx));
       }
+      start=stop;
     }
     return posts;
   };

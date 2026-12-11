@@ -8,7 +8,7 @@
   const warningMs=5000;
   const {bounds,lift,rail}=BL.pokerTreasuryLayout;
   // Network poses report the height of the feet, including while the camera is above the ice.
-  const overDeck=(x,y,z)=>y>=height-.001 && x>=bounds.x0 && x<=bounds.x1 && z>=bounds.z0 && z<=bounds.z1;
+  const overDeck=(x,y,z)=>y>=height-.001 && BL.pokerTreasuryLayout.outline.inside(x,z);
   // Keep an existing visit through a jump on the sill or a walk along the crown outside the slab.
   const atLanding=(x,y,z)=>y>=height-.001 && y<height+2.75 &&
     ((Math.abs(x-lift.x)<=lift.half && z>=bounds.z1 && z<=lift.z+lift.half) || rail.onTop(x,z));
@@ -30,7 +30,7 @@
   // Returning from a chase, a guard rejoins the same loop at its saved phase.
   const {lanes,crossAisles}=BL.pokerTreasuryLayout.deck;
   const [backAisle,,frontAisle]=crossAisles;
-  const WALK=.0011,LOOP=[[lanes[0],frontAisle],[lanes[4],frontAisle],[lanes[4],backAisle],[7,backAisle],[5,backAisle+3],[-5,backAisle+3],[-7,backAisle],[lanes[0],backAisle]];
+  const WALK=.0011,LOOP=[[lanes[0],frontAisle],[lanes[4],frontAisle],[lanes[4],backAisle],[lanes[0],backAisle]];
   const legs=[];let PERIOD=0;
   for(let i=0;i<LOOP.length;i++){
     const [x,z]=LOOP[i],[nx,nz]=LOOP[(i+1)%LOOP.length],walk=Math.hypot(nx-x,nz-z)/WALK;

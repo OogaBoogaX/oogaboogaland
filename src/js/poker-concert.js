@@ -2,7 +2,7 @@
 (() => {
  "use strict";
  const BL=window.BL;
- const build=(deck,z,posts)=>{
+ const build=(deck,z,posts,lite)=>{
  const M=BL.models,sc=BL.scene,pi=Math.PI,TAU=2*pi;
  const brass="#d49b48",ink="#20232b",gold="#ffda87",wood="#572823",green="#103d36",red="#79233b",opal="#ffdf9a";
  function put(parent,g,x=0,y=0,z=0,yaw=0){
@@ -74,7 +74,7 @@
  }
  put(deck,rose,0,0,z);
  // A scalloped walnut apron with brass edging, fluted pilasters and pleated velvet.
- const stageZ=BL.pokerTreasuryLayout.bounds.z0+3.19,band=put(deck,null,0,0,stageZ),v=[];
+ const stageZ=BL.pokerTreasuryLayout.outline.stageZ,band=put(deck,null,0,0,stageZ),v=[];
  for(const [w,d,y,h,c] of [[12.3,5.42,.09,.16,wood],[12.25,5.36,.18,.055,brass],[11.97,5.18,.26,.14,"#371f24"],[11.94,5.14,.34,.045,gold],[11.85,5.04,.38,.043,red],[11.41,4.67,.408,.016,brass],[11.29,4.57,.425,.02,"#651934"]])v.push(oval(0,y,0,w,h,d,c,.46));
  for(let k=0;k<46;k++){let a=TAU*k/46;v.push(oval(5.97*Math.sin(a),.263,2.585*Math.cos(a),.047,.057,.047,opal,1.1))}
  for(const side of [-1,1]){
@@ -110,6 +110,83 @@
  v.push(box(0,3.60,-1.187,.66,.057,.07,brass,.66),box(0,2.79,-1.19,.53,.076,.124,gold,.69));
  for(let k=-3;k<=3;k++)v.push(box(k*.076,3.25,-1.19,.016,.697,.015,gold,.72));
  put(band,M.merge(...v));
+ // The two wings of the music bay share a carpet, a brass rim and a low
+ // silhouette. Leave the centre aisle open from the bear to the footlights.
+ const {wings}=BL.pokerTreasuryLayout.outline,visitors=[];
+ const floor=BL.pokerTreasuryLayout.bounds.deck;
+ const [bar,booth]=wings;
+ const counter=put(deck,null,bar.x,0,bar.z),salon=put(deck,null,booth.x,0,booth.z);
+ const plush="#a03950",lacquer="#371f28",jade="#175447",cream="#ffebc2";
+ const rug=M.merge(oval(0,.018,0,6.28,.028,4.96,brass),oval(0,.041,0,6.14,.025,4.82,red),
+   oval(0,.058,0,5.81,.015,4.5,"#bd7845"),oval(0,.069,0,5.73,.014,4.43,"#552037"));
+ put(counter,rug);put(salon,rug);
+ const goblet=(x,y,z)=>lat(x,y,z,[[0,0],[.106,0],[.085,.024],[.019,.032],[.016,.16],[.14,.24],[.155,.31],[.125,.32],[.11,.29],[0,.29]],cream,.64,10);
+ const bottle=(x,y,z,c,h)=>{
+   const g=lat(x,y,z,[[0,0],[.108,0],[.112,.08],[.106,h*.61],[.047,h*.75],[.041,h*.98],[0,h]],c,.56,8);
+   return M.merge(g,lat(x,y,z,[[.113,.1],[.113,.237]],"#eecb92",.56,8),lat(x,y,z,[[.055,h-.09],[.054,h],[0,h]],brass,.63,8));
+ };
+ const parts=[box(0,1.51,-1.56,4.77,2.94,.26,wood),box(0,1.67,-1.4,4.52,2.49,.12,green)];
+ for(const h of [.89,1.64,2.39,2.98]){
+   parts.push(box(0,h,-1.32,4.88,.112,.61,wood),box(0,h,-1,4.92,.043,.035,brass,.66),
+     box(0,h-.064,-1.19,4.62,.025,.07,opal,.94));
+ }
+ for(let i=-2;i<=2;i++)parts.push(box(i*1.15,1.68,-1.28,.075,2.61,.19,brass));
+ for(let row=0;row<2;row++)for(let j=0;j<12;j++){
+   const i=j+row*3,c=[jade,"#913d44","#28778a","#cf7834","#33856f"][i%5];
+   parts.push(bottle((j-5.5)*.38,.95+.75*row,-1.155,c,.43+.065*(i%3)));
+ }
+ for(const side of [-1,1]){
+   parts.push(box(side*2.41,1.54,-1.34,.2,3.01,.45,green),box(side*2.41,2.92,-1.34,.27,.1,.51,gold,.54));
+   put(counter,lamp,side*2.41,2.98,-1.34);
+   for(let i=0;i<3;i++)parts.push(goblet(side*(1.37+i*.33),2.46,-1.15));
+ }
+ parts.push(box(0,2.69,-1.05,2.58,.51,.16,green),box(0,2.99,-1.12,2.81,.075,.3,brass));
+ put(counter,BL.pokerIce.line("MINUET",.055,gold,lite).geometry,0,2.71,-.95);
+ // Short chords form a continuous bowed walnut counter. Pair each fluted
+ // front panel with the foot rail at the same angle.
+ const front=x=>.59-.085*x*x;
+ for(let i=-7;i<=7;i++){
+   const x=i*.35,z=front(x),yaw=Math.atan(.17*x),width=.35/Math.cos(yaw);
+   const part=(y,d,w,h,depth,c,e)=>parts.push(M.moved(M.turnedY(box(0,0,d,w,h,depth,c,e),yaw),x,y,z));
+   part(.66,0,width+.025,1.17,.66,jade);
+   part(.66,.343,.036,1.08,.064,brass);
+   part(.19,0,width+.064,.14,.81,wood);
+   part(1.17,0,width+.064,.092,.88,brass,.63);
+   part(1.27,0,width+.064,.136,.96,lacquer);
+   part(1.337,0,width+.064,.026,.97,"#c98555",.44);
+   part(.31,.53,width+.056,.054,.054,gold,.53);
+ }
+ for(const x of [-2.05,-1.65,.94,1.35])parts.push(goblet(x,1.354,front(x)));
+ for(const x of [-1.12,1.93])parts.push(bottle(x,1.354,front(x),jade,.58));
+ put(counter,M.merge(...parts));
+ const keeper=BL.pokerCrowdModels.houseAgent(counter,0,0,0);
+ keeper.poseManaged(1,0,.08,-.49,0,0,false,true);
+ const stool=M.merge(lat(0,0,0,[[0,.07],[.42,.07],[.405,.14],[.14,.22],[.096,.58],[.33,.67],[0,.67]],brass,.48),
+   lat(0,0,0,[[.23,.28],[.25,.305],[.25,.34],[.23,.36]],gold,.53),
+   oval(0,.685,0,.85,.1,.85,wood),oval(0,.74,0,.88,.07,.88,gold,.54),oval(0,.815,0,.86,.14,.86,plush,.44));
+ for(const x of [-1.96,-.66,.66,1.96]){
+   const z=front(x)+1.17,node=put(counter,stool,x,0,z);
+   visitors.push({node,label:"Minuet bar",x:bar.x+x,z:bar.z+z,floor,top:.885,yaw:pi+Math.atan(.17*x)});
+ }
+ // Four individually selectable velvet cushions face the music. Each back
+ // has a piped crest and a pair of brass buttons.
+ const cushion=M.merge(box(0,.32,0,1.38,.49,1.1,wood),box(0,.21,0,1.31,.086,1.15,brass),
+   box(0,.566,0,1.28,.074,1.1,gold),M.bevelBox({w:1.28,h:.22,d:1.12,bevel:.07,color:plush,emissive:.42,offset:{x:0,y:.68,z:0}}),
+   box(0,1.08,-.52,1.72,1.34,.27,red),box(0,1.77,-.52,1.79,.067,.31,brass),
+   ...[-1,1].flatMap(s=>[box(s*.34,1.28,-.37,.061,.061,.045,gold,.61),box(s*.74,1.15,-.37,.029,1.18,.04,brass)]));
+ for(const a of [-.99,-.33,.33,.99]){
+   const x=-.65+1.99*Math.cos(a),z=1.99*Math.sin(a),yaw=-pi/2-a;
+   const node=put(salon,cushion,x,0,z,yaw);
+   visitors.push({node,label:"Listening booth",x:booth.x+x,z:booth.z+z,floor,top:.79,yaw});
+ }
+ const table=[lat(-.69,.077,0,[[0,0],[.57,0],[.58,.07],[.19,.18],[.15,.54],[.63,.69]],brass),
+   oval(-.69,.78,0,1.76,.14,1.76,wood),oval(-.69,.86,0,1.79,.055,1.79,gold,.56),oval(-.69,.899,0,1.72,.036,1.72,green)];
+ table.push(goblet(-.45,.92,.56),goblet(-.43,.92,-.56),bottle(-.99,.92,.15,jade,.55));
+ put(salon,M.merge(...table));
+ for(const side of [-1,1]){
+   put(salon,lat(-.26,0,side*2.38,[[0,.04],[.34,.04],[.27,.19],[.095,.29],[.09,1.61],[.29,1.68],[0,1.76]],brass,.5));
+   put(salon,lamp,-.26,1.76,side*2.38);
+ }
  const bows=[],players=[];
  function instrument(tone){
   const pieces=[],shape=[[0,-.56],[.19,-.535],[.304,-.44],[.338,-.32],[.307,-.19],[.242,-.116],[.186,-.108],[.161,-.022],[.184,.085],[.23,.119],[.251,.236],[.228,.346],[.17,.412],[.068,.438],[0,.442]];
@@ -260,7 +337,7 @@
    }
  };
  play(0,false);
- return {stageZ,play,posts,players:players.length,dispose(){for(const rig of players)rig.dispose();}};
+ return {stageZ,play,posts,visitors,players:players.length,dispose(){keeper.dispose();for(const rig of players)rig.dispose();}};
  };
  BL.pokerConcert={build};
 })();

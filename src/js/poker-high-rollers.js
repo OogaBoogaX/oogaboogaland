@@ -359,9 +359,17 @@
     const {x:liftX,z:liftZ,half}=BL.pokerVault.LIFT;
     const lampPosts=BL.highRollerIce.build(deck,lite);
     const bear=BL.pokerIceBear.build(deck,add,lite,centerZ);
-    const concert=BL.pokerConcert.build(deck,centerZ,lampPosts);
+    const concert=BL.pokerConcert.build(deck,centerZ,lampPosts,lite);
     block(0,concert.stageZ,6.12,2.67);
     solids[solids.length-1].oval=true;
+    const [bar,booth]=BL.pokerTreasuryLayout.outline.wings;
+    block(bar.x,bar.z-.35,bar.w,1.42);
+    block(booth.x-.69,booth.z,.9,.9);solids[solids.length-1].oval=true;
+    for(const side of [-1,1])block(booth.x-.26,booth.z+side*2.38,.27,.27);
+    for(const seat of concert.visitors){
+      const r=seat.x<0?.45:.72;
+      block(seat.x,seat.z,r,r);solids[solids.length-1].oval=true;
+    }
     // The rear shaft wall supplies the rest of the sill, right up to the car floor.
     const rearZ=liftZ-half;
     box(liftX,-.06,(rearZ+bounds.z1)/2,4.5,.12,rearZ-bounds.z1,"#86b5c8");

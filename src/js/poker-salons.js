@@ -3,7 +3,7 @@
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
   const GOLD = "#b8893b", LACQUER = "#191713", IVORY = "#efe6d2", WALNUT = "#3c271e", ICE = "#9cc9e3";
-  const {bounds,deck}=BL.pokerTreasuryLayout;
+  const {bounds,deck,outline}=BL.pokerTreasuryLayout;
   const ROOMS = [
     { name: "Cypherpunk Lounge", x: BL.pokerCrossing.X, z: BL.pokerCrossing.CHAPEL_Z, y: 0, ...BL.pokerCrossing.CHAPEL },
     { name: "Cold Storage", x: 1, z: 0, y: -23, w: 13, d: 11, h: 5 },
@@ -16,7 +16,7 @@
   // where a walker reaches the mouth clear of the chairs at z -0.4 and of the tube.
   const ALCOVES = Object.freeze({ satoshi: Object.freeze({ x: -5.5, z: 1, yaw: Math.PI / 2 }), coin: Object.freeze({ x: 5.5, z: 1, yaw: -Math.PI / 2 }) });
   const club = ROOMS[2], shaft = BL.pokerVault.LIFT;
-  const onDeck = (x,z) => Math.abs(x-club.x)<=club.w/2 && Math.abs(z-club.z)<=club.d/2;
+  const onDeck = outline.inside;
   const onBridge = (x,z) => Math.abs(x-shaft.x)<=2.25 && z>=bounds.z1 && z<=shaft.sillZ;
   const inShaft=(x,z)=>Math.abs(x-shaft.x)<=shaft.half && Math.abs(z-shaft.z)<=shaft.half;
   const roofHeight = (x,z,lite,carY=0) => {
@@ -29,10 +29,10 @@
   // From, to, local x/z of the control, and local x/z where the player arrives. -1 is the main floor.
   const DOORS = [
     [-1, 0, ROOMS[0].x, BL.pokerCrossing.FRONT_Z, 0, 3.5, "Chapel"],
-    [-1, 1, 0, bounds.z0+1.67, 0, 3.5, "Cold Storage"],
+    [-1, 1, 0, outline.back+1.75, 0, 3.5, "Cold Storage"],
     [-1, 2, shaft.x-2.04, shaft.z+2.52, shaft.x-club.x, -38.7-club.z, "High Rollers"],
     [0, -1, 0, 5.1, -19.53, -34.0, "Back to the bar"],
-    [1, -1, 0, 5.1, 0, bounds.z0+3.5, "Back to the treasury"],
+    [1, -1, 0, 5.1, 0, outline.back+3.5, "Back to the treasury"],
     [2, -1, shaft.x-club.x-shaft.half, bounds.z1-.38-club.z, shaft.x, shaft.floorExitZ, "Gaming floor"],
     [0, 0, .035, BL.pokerLoungeStone.tableZ(ROOMS[0])-.43, 0, 0, "Founders pass"]
   ];
@@ -275,6 +275,7 @@
     };
     const lounge=BL.doorReady.create({code:"poker",scope:"poker",steps:buildLounge});
     const high=BL.highRollers.build(root,lite);
+    roofSeats.push(...high.concert.visitors);
     ROOMS.forEach((r, i) => {
       if(i===2){rooms.push(high.deck);solids.push(high.solids);return;}
       if(i===0){
@@ -353,8 +354,9 @@
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.
   const clear = (set, r, ax, az, bx, bz, radius, bounds = true, feet = 0) => {
+    if (bounds && r === club && !outline.allows(bx,bz,radius+.14)) return false;
     ax -= r.x; az -= r.z; bx -= r.x; bz -= r.z;
-    if (bounds && (Math.abs(bx) > r.w / 2 - radius - 0.14 || bz < -r.d / 2 + radius + .14 || r !== ROOMS[0] && bz > r.d / 2 - radius - .14)) return false;
+    if (bounds && r !== club && (Math.abs(bx) > r.w / 2 - radius - 0.14 || bz < -r.d / 2 + radius + .14 || r !== ROOMS[0] && bz > r.d / 2 - radius - .14)) return false;
     for (const f of set) {
       if (feet >= f.top - BL.pilot.WALK.step) continue;
       const dx = bx - ax, dz = bz - az, w = f.w + radius, d = f.d + radius;

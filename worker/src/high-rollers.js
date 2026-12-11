@@ -30,7 +30,7 @@ export async function qualifies(env,id){
 // The deck's layout the saved state was made in: the lift's floors, the guards' posts and the trips between them. A state
 // saved under another (an older deploy) is dropped for a fresh one rather than restored, as its cab, trips and guards
 // stand where the deck no longer is. Bump it whenever the deck moves.
-export const LAYOUT=6;
+export const LAYOUT=7;
 export const fresh=()=>({layout:LAYOUT,revision:0,floor:0,trip:null,shaft:null,calls:[],grants:[],...guards.fresh()});
 export const over=p=>M.overDeck(p.x,p.y,p.z);
 export const withinVisit=p=>M.withinVisit(p.x,p.y,p.z);

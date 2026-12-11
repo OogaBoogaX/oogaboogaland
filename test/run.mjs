@@ -42255,22 +42255,29 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const aisles=clear(aisleX,-39,aisleX,BL.pokerTreasuryLayout.deck.crossAisles[0]) && [-2.7,2.7].every(dz=>clear(BL.pokerGlazing.WEST_X+2,R.ROOMS[2].z+dz,BL.pokerGlazing.SIDE_X-2,R.ROOMS[2].z+dz)) && [-1.8,0,1.8].every(dx=>clear(V.LIFT.x+dx,-37,V.LIFT.x+dx,-40));
     const upper=R.ROOMS[2],bridge=R.onBridge(V.LIFT.x,-36.85) && R.roofHeight(V.LIFT.x,-36.85,false)===R.ROOMS[2].y;
     const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && Math.abs(upper.x-upper.w/2-BL.pokerGlazing.WEST_X)<1e-8 && Math.abs(upper.x+upper.w/2-BL.pokerGlazing.SIDE_X)<1e-8 && upper.d===35.5 && Math.abs(V.LIFT.x-(BL.pokerGlazing.WEST_X-BL.pokerGlazing.SIDE_X)/2)<1e-8 && Math.abs(V.LIFT.z-V.LIFT.half+BL.pokerGlazing.END_Z)<1e-8 && V.LIFT.half===2.5;
-    const {x0,z0}=BL.pokerTreasuryLayout.bounds,rail=BL.highRollerIce;
-    const west=x0+.15,rear=z0+.15,y=()=>p.y-player.baseY;
-    D.pilot.navigate({position:{x:west+1,y:upper.y,z:rear+4.8},yaw:0,pitch:.12,dist:3});
+    const {bounds:{z0},outline,rail:{path}}=BL.pokerTreasuryLayout,rail=BL.highRollerIce;
+    const [west,front]=path[2],rear=z0+.15,y=()=>p.y-player.baseY;
+    const followsRail=path.every(([x,z],i)=>{
+      const [u,v]=path[(i+1)%path.length];
+      return rail.onTop(x,z) && rail.onTop((x+u)/2,(z+v)/2);
+    });
+    const music=D.poker.salons.roofSeats.length===8 && high.concert.players===4 &&
+      D.poker.salons.roofSeats.every(s=>R.onDeck(s.x,s.z)) && R.onDeck(0,outline.back+.5);
+    // Walk the square return beside the lift, then drop off the long seaward rail.
+    D.pilot.navigate({position:{x:west+1,y:upper.y,z:front-3.1},yaw:0,pitch:.12,dist:3});
     __ooga.advance(.2,1/30);
     hold("a","KeyA",true);__ooga.advance(.48,1/30);
     const blocked=p.x>west+.18 && Math.abs(y()-upper.y)<.03;
     hold(" ","Space",true);const reached=until(()=>p.x<=west+.10,1);
     hold(" ","Space",false);hold("a","KeyA",false);
     const perched=reached && until(()=>player.hop===0 && Math.abs(y()-rail.topY)<.025,3);
-    const corner=walk("w",()=>p.z<rear+.08,3) && Math.abs(y()-rail.topY)<.025;
+    const corner=walk("s",()=>p.z>front-.08,3) && Math.abs(y()-rail.topY)<.025;
     const along=walk("d",()=>p.x>west+3,2) && Math.abs(y()-rail.topY)<.025;
-    const dismounted=walk("s",()=>p.z>rear+1.5,2) && until(()=>Math.abs(y()-upper.y)<.03,2);
-    D.pilot.navigate({position:{x:west+4,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
+    const dismounted=walk("w",()=>p.z<front-1.5,2) && until(()=>Math.abs(y()-upper.y)<.03,2);
+    D.pilot.navigate({position:{x:outline.westTurn+4,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
     const leftRail=walk("w",()=>p.z<z0-.25,2) && player.hop>0 && y()<rail.topY;
     const splash=leftRail && until(()=>D.poker.salon===-1 && player.hop===0 && Math.abs(p.x-BL.pokerFountain.X)<.1,4);
-    return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,blocked,perched,corner,along,dismounted,leftRail,splash};
+    return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,followsRail,blocked,perched,corner,along,dismounted,leftRail,splash};
   })()`);
   record("poker rooftop: walk off the main roof onto the ice deck, traverse its rail and fall into the water; 50 seats and three clear deck aisles",
     Object.values(rooftop).every(Boolean),JSON.stringify(rooftop));

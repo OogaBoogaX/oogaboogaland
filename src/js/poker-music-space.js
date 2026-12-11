@@ -29,7 +29,7 @@
       out.damp = min(1, d/17);
       out.pan = .68 * (-dx*ear.fz + dz*ear.fx) / max(5,d);
       // The entire ice slab radiates. A point immediately beyond a corner recedes diagonally.
-      const deck = Math.hypot(max(0,b.x0-x,x-b.x1), max(0,b.z0-z,z-b.z1), y-b.deck);
+      const deck = Math.hypot(max(0,-BL.pokerTreasuryLayout.outline.clearance(x,z)), y-b.deck);
       out.strings = roll(deck, 26);
     }
     return out;

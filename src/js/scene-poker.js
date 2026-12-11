@@ -830,8 +830,8 @@
           // A flyer comes down onto the ice from anywhere round it; a walker on it keeps inside its rails.
           if(y<c.y+1.05 && (R.onDeck(ax,az) || R.onBridge(ax,az))){
             if(bridge && Math.abs(bx-shaft.x)>2.15-r)return false;
-            if(deck && R.onDeck(ax,az) && (Math.abs(bx-c.x)>c.w/2-r-.18 || bz<c.z-c.d/2+.18+r ||
-              bz>c.z+c.d/2-.18-r && Math.abs(bx-shaft.x)>2.15-r))return false;
+            const throat=bz>BL.pokerTreasuryLayout.bounds.z1-r-.18 && Math.abs(bx-shaft.x)<=2.15-r;
+            if(deck && !throat && !BL.pokerTreasuryLayout.outline.allows(bx,bz,r+.18))return false;
           }
           if(salons.high.bear.surfaceAt(bx,bz,y,y+h)===Infinity)return false;
           return y>c.y+2 || R.clear(salons.solids[2],c,ax,az,bx,bz,r,false,y-c.y);
@@ -3663,7 +3663,7 @@
   const seatSpot = (table,x,z,out) => BL.pokerModels.nearestClear(x,z,avatar,out,false,
     table.y ? roofWalk : BL.pokerModels.walkable);
   const seatPaths = table => table.y
-    ? (roofPaths ||= BL.pokerCrowd.router(roofWalk,BL.pokerTreasuryLayout.bounds)) : crowd;
+    ? (roofPaths ||= BL.pokerCrowd.router(roofWalk,BL.pokerTreasuryLayout.outline.extents)) : crowd;
   // Leave the practice seat before walking behind the requested chair.
   const begin = () => {
     const t = carry.table, T = pokerPlaces[t], chair = BL.pokerModels.SEATS[carry.seat];
@@ -4629,7 +4629,7 @@
       // A jetpacker who took off from a walkway outside the glass takes the rooftop's rules once out over its rails or up at
       // the roof's height, so the vault is solid under it and the water splashes it home.
       const flownOut=salon<0 && !!avatar.jet && !inWalls(p.x,p.z) && (overWater(p.x,p.z) || nearGround(p.x,p.z));
-      const upper=(p.x<BL.pokerTerrace.inner || overWater(p.x,p.z) || nearGround(p.x,p.z)) && (feet>=BL.pokerVault.FOOT-.24 || roofLevel() && (overWater(p.x,p.z) ||
+      const upper=(BL.pokerSalons.onDeck(p.x,p.z) || p.x<BL.pokerTerrace.inner || overWater(p.x,p.z) || nearGround(p.x,p.z)) && (feet>=BL.pokerVault.FOOT-.24 || roofLevel() && (overWater(p.x,p.z) ||
         nearGround(p.x,p.z) && (feet>railTop(p.x,p.z) || walkGround(p.x,p.z)===-Infinity)) ||
         flownOut && feet>railTop(p.x,p.z) && walkGround(p.x,p.z)===-Infinity) && (roofLevel() || tookOffOutside || flownOut);
       if(upper!==roofLevel()){

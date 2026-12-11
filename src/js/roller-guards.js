@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const BL=globalThis.BL,M=BL.rollerMotion;
-  const {bounds,deck:{centerX,centerZ,pokerX,blackjackX,rowGap,lanes,crossAisles:rows}}=BL.pokerTreasuryLayout;
+  const {bounds,outline,deck:{centerX,centerZ,pokerX,blackjackX,rowGap,lanes,crossAisles:rows}}=BL.pokerTreasuryLayout;
   const over=p=>M.overDeck(p.x,p.y,p.z);
   const fresh=()=>({chase:[],guardAt:0,guards:[{x:centerX,z:centerZ+4.75,patrol:true},{x:centerX,z:centerZ-8.25,patrol:true},{x:lanes[4],z:centerZ,patrol:true}],catch:null,pane:{broken:false,event:0,repair:0}});
   // Walk the longitudinal aisles between chair banks, changing lanes only in a cross aisle.
@@ -22,10 +22,15 @@
     if(Math.abs(from.z-to.z)<1 && Math.abs(from.z-nearest(rows,from.z))<1.5){
       add(to.x,to.z);return path;
     }
-    if(start===end){
+    // Rejoin the clear cross aisle before changing lanes around the stage.
+    if(from.z<backAisle && to.z>=backAisle){
+      add(from.x,backAisle);add(end,backAisle);add(end,to.z);
+    }else if(to.z<backAisle && from.z>=backAisle){
+      add(start,from.z);add(start,backAisle);add(to.x,backAisle);
+    }else if(start===end){
       add(start,from.z);add(end,to.z);
     }else{
-      const row=nearest(rows,(from.z+to.z)/2);
+      const row=Math.min(from.z,to.z)<backAisle?backAisle:nearest(rows,(from.z+to.z)/2);
       if(Math.abs(from.z-row)>1.6)add(start,from.z);
       add(Math.abs(from.z-row)>1.6?start:from.x,row);
       if(Math.abs(to.z-row)>1.6){add(end,row);add(end,to.z);}
@@ -55,6 +60,8 @@
   // Use the shared layout so the room and a solo visit agree without loading the meshes.
   function perched(p){
     if(p.y<M.height+.40)return false;
+    for(const w of outline.wings)if(Math.abs(p.x-w.x)<w.w && Math.abs(p.z-w.z)<w.d)return true;
+    if((p.x/6.15)**2+((p.z-outline.stageZ)/2.71)**2<1)return true;
     const dz=Math.abs(p.z-centerZ);
     if(p.x*p.x+dz*dz<=3.2*3.2)return true;
     const row=Math.abs(dz-rowGap/2);
@@ -144,14 +151,15 @@
     }
   }
   // Clearance around the bear, the musicians, and both banks of tables.
-  const avoid=[[0,centerZ,2.99,2.99],[0,bounds.z0+3.19,6.47,3.02]];
+  const avoid=[[0,centerZ,2.99,2.99],[0,outline.stageZ,6.47,3.02]];
+  for(const w of outline.wings)avoid.push([w.x,w.z,w.w+.8,w.d+.85]);
   for(const sign of [-1,1]){
     const z=centerZ+sign*rowGap/2;
     for(const x of [-pokerX,pokerX])avoid.push([x,z,3.99,3.12]);
     avoid.push([blackjackX,z,3.17,3.97]);
   }
   function open(x,z){
-    if(x<bounds.x0+.62 || x>bounds.x1-.62 || z<bounds.z0+.62 || z>bounds.z1-.62)return false;
+    if(!outline.allows(x,z,.62))return false;
     for(const b of avoid)if(((x-b[0])/b[2])**2+((z-b[1])/b[3])**2<1)return false;
     return true;
   }
@@ -177,13 +185,14 @@
     }
     const angle=Math.atan2(dest.z-g.z,dest.x-g.x),reach=Math.hypot(dest.x-g.x,dest.z-g.z);
     const length=Math.min(step,reach);
+    const startedOpen=open(g.x,g.z);
     let x=g.x,z=g.z,score=Infinity;
     for(let k=0;k<24;k++){
       const theta=angle+(k%2?1:-1)*Math.ceil(k/2)*Math.PI/12;
       const arrived=k===0 && length===reach;
       const u=arrived?dest.x:g.x+Math.cos(theta)*length,v=arrived?dest.z:g.z+Math.sin(theta)*length;
       const dx=u-g.x,dz=v-g.z;
-      if(!open(u,v) && open(g.x,g.z))continue;
+      if(startedOpen && !open(u,v))continue;
       let safe=true,cost=Math.hypot(dest.x-u,dest.z-v)+.008*k;
       for(const b of all){
         if(a===b)continue;

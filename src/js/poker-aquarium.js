@@ -4,7 +4,7 @@
   const BL = window.BL, M = BL.models, S = BL.scene;
   const TOP=BL.pokerFloor.TOP, BED=TOP-26, G=BL.pokerGlazing;
   const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=rear-150, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
-  const vault=BL.pokerTreasury.bounds;
+  const {outer:rim,extents:vault}=BL.pokerTreasuryLayout.outline;
   // The vault meets the rear wall. The chapel stands on its own island out past the water (poker-crossing.js).
   // The east and south arms join the existing water around the dry casino. The old
   // falls still meet the feeding sites beyond the two shoulders of the new cove.
@@ -96,6 +96,14 @@
           face(reef,quad(BED),[24,71,83],.60);
         }
       }
+    }
+    // Fill the two crescents between the rectangular basin cut and the
+    // ice. Follow each actual facet right up to the waterline.
+    for(let i=1;i<rim.length;i++){
+      const [x,z]=rim[i-1],[u,v]=rim[i];
+      if(Math.abs(v-z)<1e-8)continue;
+      const edge=v<z?vault.x0:vault.x1;
+      face(surface,[[edge,TOP,v],[edge,TOP,z],[x,TOP,z],[u,TOP,v]],[29,91,103],.50);
     }
     // Sea and bed continue beneath the ice slab. Keep the water surface below its underside.
     {

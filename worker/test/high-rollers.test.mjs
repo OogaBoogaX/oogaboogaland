@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as R from "../src/high-rollers.js";
 const M=globalThis.BL.rollerMotion;
-const {bounds,lift,deck:{lanes,crossAisles,centerZ,pokerX,rowGap,blackjackX}}=globalThis.BL.pokerTreasuryLayout;
+const {bounds,outline,lift,deck:{lanes,crossAisles,centerZ,pokerX,rowGap,blackjackX}}=globalThis.BL.pokerTreasuryLayout;
 const player=(id,x=lift.x,y=0,z=lift.floorExitZ)=>({id,x,y,z,body:"Ooga",zone:"emberden"});
 test("100k includes live stacks once, excludes pots and retries a racing cash-out",async()=>{
   const row={chips:99999,play:"{}",revision:1};
@@ -125,8 +125,8 @@ test("the upper exit opens at docking and the rope closes before descent",()=>{
 });
 test("all three guards walk without pauses through every corner of a full patrol",()=>{
   const {guards}=R.fresh(),[back,,front]=globalThis.BL.pokerTreasuryLayout.deck.crossAisles;
-  // The two diagonal legs past the stage each replace two metres of the back aisle.
-  const lap=2*(lanes[4]-lanes[0]+front-back+Math.hypot(2,3)-2)/M.WALK;
+  // The quartet now sits beyond the uninterrupted rear cross aisle.
+  const lap=2*(lanes[4]-lanes[0]+front-back)/M.WALK;
   assert.equal(guards.length,3);
   for(const [index,g] of guards.entries()){
     const start=M.patrol(g,index,0,{}),p={},step=250;
@@ -147,7 +147,7 @@ test("low intruders can evade, three guards reserve only one target, recovery su
   p.y=9.9;p.z=-54;
   R.visit(s,p,false,1000);R.advance(s,players,1100);
   assert.equal(s.catch,null);
-  p.z=bounds.z0-2;R.leave(s,p.id);R.advance(s,players,1200);
+  p.z=outline.back-2;R.leave(s,p.id);R.advance(s,players,1200);
   assert.equal(s.catch,null);assert.equal(R.delay(s,1200),Infinity);
   s.guards[1].phase=0;
   const deadline=2000+M.warningMs;
@@ -271,10 +271,24 @@ test("guards reach the outside aisles without crossing a table, including after 
   }
 });
 test("deck admission reaches the glass on both wings",()=>{
-  for(const [x,direction] of [[bounds.x0,-1],[bounds.x1,1]]){
-    const p=player(1,x-direction*.02,M.height,centerZ),s=R.fresh();
+  for(const [x,direction] of [[outline.extents.x0,-1],[outline.extents.x1,1]]){
+    const p=player(1,x-direction*.02,M.height,-62.5),s=R.fresh();
     assert.ok(R.deck(p));R.visit(s,p,true,0);assert.ok(R.guest(s,p.id));
     p.x=x+direction*.02;assert.equal(R.over(p),false);
+  }
+});
+test("the bay, both curved wings and the vault share one mitred wall line",()=>{
+  assert.ok(Math.abs(outline.back+79.1)<1e-8);
+  assert.ok(M.overDeck(0,M.height,outline.back+.02));
+  assert.ok(!M.overDeck(0,M.height,outline.back-.02));
+  assert.ok(!M.overDeck(bounds.x0,M.height,bounds.z0));
+  for(let i=1;i<outline.outer.length;i++){
+    const [x,z]=outline.outer[i-1],[u,v]=outline.outer[i],dx=u-x,dz=v-z,len=Math.hypot(dx,dz);
+    const [a,b]=outline.inner[i];
+    assert.ok(Math.abs(((b-z)*dx-(a-x)*dz)/len-1.5)<1e-8);
+    const k=.01/len,m=(x+u)/2,n=(z+v)/2;
+    assert.ok(M.overDeck(m-k*dz,M.height,n+k*dx));
+    assert.ok(!M.overDeck(m+k*dz,M.height,n-k*dx));
   }
 });
 test("a saved state carries the deck's layout, so an older deploy's is dropped",()=>{
