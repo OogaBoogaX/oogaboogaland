@@ -2424,6 +2424,9 @@
     };
     // The next `navigate`, in this same tick, keeps this look, pitch and zoom from the Ooga's new heading.
     let arriving = null, arrivalMovement = false;
+    // A crossing inside a scene (`navigate` with `keepView`) keeps the look the visitor has now, as an arrival keeps the
+    // carried one: its angle from the Ooga's heading, its pitch and its zoom.
+    const crossingKeep = { relYaw: 0, pitch: 0, distance: 0 };
     // A scene's arrival with the visitor's own Ooga: possessed with the view and combat it last had where they carry, its
     // weapon back in hand where this scene allows (the primary when the rifle is not), and the next `navigate` keeping the
     // look, pitch and zoom. Nothing blends in from the old scene's camera, whose coordinates mean nothing here. Before
@@ -3634,7 +3637,12 @@
       const cave = player(), position = destination.position;
       // An arrival keeps the carried look as an angle from the heading this scene gives, and the carried pitch and zoom; a
       // scripted crossing that carries its own camera through a shield says `framed` and keeps its framing.
-      const keep = cave && !destination.framed ? arriving : null;
+      // `keepView` (a doorway inside a scene) keeps the look shown now the same way.
+      let keep = cave && !destination.framed ? arriving : null;
+      if (!keep && cave && destination.keepView && !destination.framed) {
+        crossingKeep.relYaw = orbit.yaw - cave.root.rotation.y; crossingKeep.pitch = orbit.pitch; crossingKeep.distance = orbit.dist;
+        keep = crossingKeep;
+      }
       arriving = null;
       const yaw = keep ? destination.yaw + Math.PI + keep.relYaw : destination.yaw, pitch = keep ? clamp(keep.pitch, TRAILING_PITCH[0], TRAILING_PITCH[1]) : destination.pitch;
       const dist = keep ? clamp(keep.distance, DIST_MIN, DIST_MAX) : destination.dist;
@@ -4147,7 +4155,34 @@
       return viewPitch;
     } };
   };
-  BL.pilot = { get carried() { return carried; }, create, WALK, YAW_RATE, PITCH_RATE, combatEntryView, BIRDS_EYE_FIXTURE,
+  // A scene's camera limits applied along the line from the view's target to the eye, across the floor: the eye comes in
+  // along that line, at the height the scene's own `clamp` gives it, to the last point that clamp leaves where it is,
+  // rather than being projected onto whichever room's bounds the eye happens to be in, so walking from one room or
+  // passage into another never throws the view across the gap between their bounds. The height limits (floor, ceiling)
+  // stay projections, so a view pitched up from a distance keeps its distance and is not drawn in to the Ooga.
+  // `target()` names the point the view follows (null keeps the scene's clamp as it was), and one the scene's clamp would
+  // itself move keeps it too. Allocation-free: a scratch point and a march of `LINE_STEP` metres, then a bisection.
+  const LINE_STEP = 0.2;
+  const lineClamp = (clamp, target) => {
+    const q = { x: 0, y: 0, z: 0 };
+    const fits = (x, y, z) => { q.x = x; q.y = y; q.z = z; clamp(q); return Math.abs(q.x - x) + Math.abs(q.y - y) + Math.abs(q.z - z) < 1e-6; };
+    return (p) => {
+      const x = p.x, y = p.y, z = p.z;
+      if (fits(x, y, z)) return false;
+      q.x = x; q.y = y; q.z = z; clamp(q);
+      const h = q.y, t = target();
+      if (!t || !fits(t.x, h, t.z)) { clamp(p); return true; }
+      p.y = h;
+      if (fits(x, h, z)) return true;
+      const tx = t.x, tz = t.z, dx = x - tx, dz = z - tz, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / LINE_STEP));
+      let lo = 0, hi = 1;
+      for (let i = 1; i <= n; i++) { const k = i / n; if (!fits(tx + dx * k, h, tz + dz * k)) { hi = k; break; } lo = k; }
+      for (let i = 0; i < 8; i++) { const m = (lo + hi) / 2; if (fits(tx + dx * m, h, tz + dz * m)) lo = m; else hi = m; }
+      p.x = tx + dx * lo; p.z = tz + dz * lo;
+      return true;
+    };
+  };
+  BL.pilot = { get carried() { return carried; }, create, lineClamp, WALK, YAW_RATE, PITCH_RATE, combatEntryView, BIRDS_EYE_FIXTURE,
     turnToward: (x, y, z) => turnActive ? turnActive(x, y, z) : false,
     // The director's last word before each draw: every live pilot judges the heads its camera shows (`settle`).
     settle: (camera) => { for (let i = 0; i < livePilots.length; i++) livePilots[i](camera); } };
