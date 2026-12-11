@@ -60,7 +60,18 @@ Before normal scene construction, a signed-out visitor gets the remembered chara
 
 ## What is stored
 
-For a signed-in player: GitHub id, login, avatar URL, the chosen display name, sign-in and last-seen times, and for each session its token hash, times and the first 120 characters of the user agent. Completed games can also set public high scores: Cloud Hopper's top 1,024 times carry GitHub usernames; arcade machine bests carry only permanent machine IDs. Attributed records retain the stable GitHub ID privately so a login rename follows its account and deleting the account removes its records. See [Shared game high scores](highscores.md). Nothing is uploaded from signed-out games or old local saves. No GitHub token is ever stored. The room also keeps the shared EntropyLab chalkboard's marks (see The EntropyLab chalkboard): what is drawn and written on it, with no names or ids.
+For a signed-in player: GitHub id, login, avatar URL, the chosen display name, what they publish in their Character Profile (see Character Profiles), sign-in and last-seen times, and for each session its token hash, times and the first 120 characters of the user agent. Completed games can also set public high scores: Cloud Hopper's top 1,024 times carry GitHub usernames; arcade machine bests carry only permanent machine IDs. Attributed records retain the stable GitHub ID privately so a login rename follows its account and deleting the account removes its records. See [Shared game high scores](highscores.md). Nothing is uploaded from signed-out games or old local saves. No GitHub token is ever stored. The room also keeps the shared EntropyLab chalkboard's marks (see The EntropyLab chalkboard): what is drawn and written on it, with no names or ids.
+
+## Character Profiles
+
+A contributor's profile (`worker/src/profiles.js`, migration `0027_player_profiles.sql`): what they choose to publish beside their Ooga, every field optional and checked by `src/js/profile-policy.js` in the page and the Worker alike: display name, bio, sayings, X handle, Nostr npub, up to four links, and mainnet tip details (LNURL or Lightning Address, an on-chain address, a Silent Payments address).
+
+- `GET /api/profile/<handle>`: public. The Ooga by its handle or its GitHub login, its owner's saved profile, its outfit (the same equipment record the island dresses it in) and its display name; an Ooga with no saved profile answers with its name alone.
+- `PUT /api/profile`: signed in, same site, the visitor's own Ooga only, rate limited (`EQUIPMENT_LIMITER`, `<id>:profile`), 8 KiB at most. The body carries the revision it was read at: a newer one already saved answers 409 with it, so nothing is overwritten. A changed display name goes through the same rename as `/api/me` (`updateDisplay`, `announceRename`): the login, the Ooga it owns and its contributions are untouched. Bad fields answer 400 with an error by field.
+- `GET /api/profiles/sayings`: every saved list of sayings by handle, which the page says in place of the character files' idle lines.
+- Ooga Chat reaches the same over the bridge (`profile`, `profileSave`), an eligible GitHub contributor alone saving, at `/api/chat/profile/<handle>` and `PUT /api/chat/profile`.
+
+A profile row is the account's: deleting the account removes it.
 
 ## Presence
 
