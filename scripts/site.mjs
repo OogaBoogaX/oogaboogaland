@@ -28,7 +28,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { externalizeAudio, externalizeLoungeTrack, externalizePokerFoley } from "./distribution-audio.mjs";
+import { externalizeAudio, externalizeLoungeTrack, externalizePokerFoley, stageQuartet } from "./distribution-audio.mjs";
 import { stageIcons } from "./distribution-icons.mjs";
 import { MAP_ENTRY, stageMap } from "./distribution-map.mjs";
 import { PICTURE_MODULES, externalizeModules, externalizePage, externalizePictures } from "./distribution-modules.mjs";
@@ -90,6 +90,7 @@ const inlinePictures = pictures ? PICTURE_MODULES.filter((src) => ![...deferred.
 const hostedModule = (src, text) => {
   if (process.argv.includes("--audio-assets") && src === "js/poker-foley-data.js") return externalizePokerFoley(text, out);
   if (process.argv.includes("--audio-assets") && src.startsWith("js/lounge-track-")) return externalizeLoungeTrack(src, text, out);
+  if (process.argv.includes("--audio-assets") && src === "js/poker-music-space.js") return text + stageQuartet(root, out);
   if (src === portableLounge) return "";
   return pictures && PICTURE_MODULES.includes(src) ? externalizePictures(src, text, out) : text;
 };

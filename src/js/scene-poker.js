@@ -830,8 +830,8 @@
           // A flyer comes down onto the ice from anywhere round it; a walker on it keeps inside its rails.
           if(y<c.y+1.05 && (R.onDeck(ax,az) || R.onBridge(ax,az))){
             if(bridge && Math.abs(bx-shaft.x)>2.15-r)return false;
-            if(deck && R.onDeck(ax,az) && (Math.abs(bx-c.x)>c.w/2-r-.18 || bz<c.z-c.d/2+.18+r ||
-              bz>c.z+c.d/2-.18-r && Math.abs(bx-shaft.x)>2.15-r))return false;
+            const throat=bz>BL.pokerTreasuryLayout.bounds.z1-r-.18 && Math.abs(bx-shaft.x)<=2.15-r;
+            if(deck && !throat && !BL.pokerTreasuryLayout.outline.allows(bx,bz,r+.18))return false;
           }
           if(salons.high.bear.surfaceAt(bx,bz,y,y+h)===Infinity)return false;
           return y>c.y+2 || R.clear(salons.solids[2],c,ax,az,bx,bz,r,false,y-c.y);
@@ -1305,7 +1305,7 @@
   // Each guard glyphs out into its code form as a chase starts (or a beam catch does), stays so through the drag and
   // the throw, and glyphs back once it has let go or the chase ends: `on` says
   // whether it wants the form, `t` the seconds since that changed, `form` what it wore before.
-  const guardCode=[{on:false,t:9,form:"",look:0,up:0},{on:false,t:9,form:"",look:0,up:0}];
+  const guardCode=Array.from({length:3},()=>({on:false,t:9,form:"",look:0,up:0}));
   let rollerBeam=null,shownImpact=-1,guardHeading=NaN;
   // Zero means an idle patrol target, so give the solo Ooga a distinct local id.
   const SOLO_VISITOR=-1;
@@ -1544,7 +1544,7 @@
           g.chase.push({id:player.id,since:now});g.revision++;g.next=now;
         } else if(!intruding && g.chase.length){g.chase.length=0;g.next=now;}
         // The room steps pursuit at 8 Hz. The grip, throw and visible impact follow the clock every frame.
-        if(now>=g.next && (g.chase.length || g.guards[0].target || g.guards[1].target) || g.catch || g.pane.broken){
+        if(now>=g.next && (g.chase.length || g.guards.some(guard=>guard.target)) || g.catch || g.pane.broken){
           BL.rollerGuards.advance(g,g.players,now);g.next=now+125;
         }
         until=g.chase.length ? g.chase[0].since+m.warningMs : 0;
@@ -1651,11 +1651,12 @@
         rig.grip("armL",dragHand);
         if(hidden)rig.root.visible=false;
       }else{
-        // Pursuit follows the room's steps. Between calls both guards walk the shared loop.
+        // Pursuit follows the room's steps. Between calls the guards walk the shared loop.
         const at=m.patrol(g,i,now,guardAt),k=g.target?Math.min(1,dt*12):1,x=p.x+(at.x-p.x)*k,zz=p.z+(at.z-p.z)*k;
         if(at.moving)rig.root.rotation.y=turnToward(rig.root.rotation.y,at.face,Math.min(1,dt*12));
         else if(Math.hypot(x-p.x,zz-p.z)>1e-4)rig.root.rotation.y=Math.atan2(x-p.x,zz-p.z);
-        const speed=g.target ? 7.6 : at.moving ? m.WALK*1000 : 0;
+        if(g.target && g.hold)rig.root.rotation.y=turnToward(rig.root.rotation.y,g.face,Math.min(1,dt*9));
+        const speed=g.target ? (g.hold?0:7.6) : at.moving ? m.WALK*1000 : 0;
         // its head turned to the Ooga it chases, as far as a neck turns, and tipped back to look up at one overhead, easing
         // back once it has none
         const prey=g.target?heldBody(g.target):null,to=prey?prey.root.position:null;
@@ -3662,7 +3663,7 @@
   const seatSpot = (table,x,z,out) => BL.pokerModels.nearestClear(x,z,avatar,out,false,
     table.y ? roofWalk : BL.pokerModels.walkable);
   const seatPaths = table => table.y
-    ? (roofPaths ||= BL.pokerCrowd.router(roofWalk,BL.pokerTreasuryLayout.bounds)) : crowd;
+    ? (roofPaths ||= BL.pokerCrowd.router(roofWalk,BL.pokerTreasuryLayout.outline.extents)) : crowd;
   // Leave the practice seat before walking behind the requested chair.
   const begin = () => {
     const t = carry.table, T = pokerPlaces[t], chair = BL.pokerModels.SEATS[carry.seat];
@@ -3895,7 +3896,7 @@
   };
   // The lounge music's credits board, on the playing track's page.
   const openCredits = () => {
-    const board = BL.pokerHud.creditsBoard(audio.credits), np = audio.nowPlaying, k = np ? BL.pokerAudio.TRACKS.findIndex(t => t.key === np.key) : 0;
+    const board = BL.pokerHud.creditsBoard(audio.credits), np = audio.nowPlaying, k = np === BL.pokerMusicSpace.track ? audio.credits.length-1 : np ? [...BL.pokerAudio.TRACKS, ...BL.pokerMusicSpace.quartet].findIndex(t => t.key === np.key) : 0;
     board.go(Math.max(0, k)); hud.openBoard(board);
   };
   // Whether the visitor's Ooga stands within 1.2 m of a gaming table's edge (they are for watching; the act button there
@@ -4628,7 +4629,7 @@
       // A jetpacker who took off from a walkway outside the glass takes the rooftop's rules once out over its rails or up at
       // the roof's height, so the vault is solid under it and the water splashes it home.
       const flownOut=salon<0 && !!avatar.jet && !inWalls(p.x,p.z) && (overWater(p.x,p.z) || nearGround(p.x,p.z));
-      const upper=(p.x<BL.pokerTerrace.inner || overWater(p.x,p.z) || nearGround(p.x,p.z)) && (feet>=BL.pokerVault.FOOT-.24 || roofLevel() && (overWater(p.x,p.z) ||
+      const upper=(BL.pokerSalons.onDeck(p.x,p.z) || p.x<BL.pokerTerrace.inner || overWater(p.x,p.z) || nearGround(p.x,p.z)) && (feet>=BL.pokerVault.FOOT-.24 || roofLevel() && (overWater(p.x,p.z) ||
         nearGround(p.x,p.z) && (feet>railTop(p.x,p.z) || walkGround(p.x,p.z)===-Infinity)) ||
         flownOut && feet>railTop(p.x,p.z) && walkGround(p.x,p.z)===-Infinity) && (roofLevel() || tookOffOutside || flownOut);
       if(upper!==roofLevel()){
@@ -4765,6 +4766,15 @@
     // straight down keeps the last facing.
     const heard = (drivenHere || avatar).root.position, lx = camera.target.x - camera.position.x, lz = camera.target.z - camera.position.z, fl = Math.hypot(lx, lz);
     EAR.x = heard.x; EAR.z = heard.z;
+    EAR.y = heard.y - (drivenHere || avatar).baseY;
+    EAR.car = liftRide?.passenger ? salons.car.position.y : null;
+    const overIce = BL.pokerSalons.onDeck(heard.x,heard.z);
+    const atClubFloor = BL.rollerMotion.withinVisit(heard.x,EAR.y,heard.z) ||
+      salon===2 && overIce && EAR.y>=BL.rollerMotion.height-1;
+    const inHall = heard.x>=BL.pokerGlazing.WEST_X && heard.x<=BL.pokerGlazing.SIDE_X &&
+      Math.abs(heard.z)<=BL.pokerGlazing.END_Z && EAR.y>-.4 && EAR.y<BL.pokerVault.surfaceAt(heard.x,renderer.kind==="canvas2d")-.05;
+    EAR.place = atClubFloor && EAR.y<=BL.rollerMotion.height+2 ? "club" :
+      inHall ? "hall" : overIce && EAR.y>=-.1 && EAR.y<=BL.pokerTreasuryLayout.bounds.ceiling ? "vault" : "outside";
     if (fl > 1e-4) { EAR.fx = lx / fl; EAR.fz = lz / fl; }
     engineBlockAge += dt;
     room.hall.clock.update(dt, elapsed, BL.chain.snapshot, now, camera.position, onDenBlock);
@@ -4901,6 +4911,8 @@
     room.hall.iceChain.update(dt,calm,sealNote);
     room.hall.update(dt, elapsed, calm, room.root.visible, camera);
     if(salons.high.deck.visible){
+      salons.high.concert.play(audio.quartetTime ?? elapsed,calm);
+      salons.high.concert.serve(dt,exhibitNow*.001,calm,avatar.camp.seat?.place,visitorSeatTaken);
       const bear=salons.high.bear,yaw=BL.pokerBull.pose.yaw,turn=yaw-bear.pedestal.rotation.y;
       const p=avatar.root.position,feet=p.y-avatar.baseY;
       if(turn && salon===2 && pilot.player===avatar && !avatar.hop && !liftRide &&
