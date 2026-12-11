@@ -376,6 +376,7 @@
       addChild(root, n);
       q.head = n;
     }
+    headSeat = headCave = null;
   };
   // The free seat a body at (x, z) with its feet at `feet` stands beside, or null.
   let actPrompt = "";
@@ -786,6 +787,7 @@
 
   const leave = () => {
     BL.keepPack.stop();
+    headSeat = headCave = null;
     strike = null;
     if (scene && scene.foes) { scene.foes.undarken(RENDER_OPTS); scene.foes.settleFlights(); }
     if (!leaving) world.pilot = pilot.player ? pilot.player.traits.name : null;

@@ -246,7 +246,9 @@ const create = (at, env) => {
       if (m.t === "atk") return relay(m);
       if (m.t === "pos") { if (m.off) stands.delete(p.id); else stands.set(p.id, { id: p.id, x: m.x, y: m.y, z: m.z, at: Date.now() }); return false; }
       if (m.t === "fhit") { land.hurt(m.f, m.n, m.mine ? p.id : 0, m.push, m.dx, m.dz, m.hold, m.ash); return false; }
-      if (m.t === "hit") { sea.hit(m.r, m.n, m.mine ? p.id : 0); return false; }
+      // A hit while the raiders sleep: no tick will send or save it, so the state goes out and is saved now (one that
+      // sinks her wakes the ticks until she is gone).
+      if (m.t === "hit") { const asleep = sea.asleep, hit = sea.hit(m.r, m.n, m.mine ? p.id : 0); if (hit && !asleep) unsaved = true; return hit && asleep; }
       expire(now);
       return m.t === "lv" ? level(p, m.lv) : ships.size > 0;
     },

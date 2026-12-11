@@ -225,7 +225,9 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   hunting, and the latest 16 events, each numbered: `fire` a ball's start and velocity, `sink` the raider and the
   player whose own gun sank her, `back` one returned). Their marks are the ships and rowboats somebody steers or rows
   (`helm`). A page's hit is `hit { r, n, mine }`. With nobody
-  afloat they sleep where they lie (`asleep`); a sunk one's time to return waits too.
+  afloat they sleep where they lie (`asleep`); a sunk one's time to return waits too. A hit while they sleep sends the
+  state round and saves it at once, and pages keep the object's last rows for as long as their link is live, so a
+  shore cannon's hit is always the object's to take.
 - **The land enemies.** On the same tick it runs Cold Storj's, Shards' and Outpost Island's enemies (`src/js/keep-foes-sim.js`,
   pure and seeded, imported unchanged: 49 in `posts()`'s order; the islet's skeletons, the dragon and the keep's halls
   stay each page's own), sending in the state those within 160 m of a player and the fallen (`land`: a row an enemy,

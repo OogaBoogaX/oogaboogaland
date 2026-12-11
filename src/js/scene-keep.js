@@ -10038,8 +10038,9 @@
       landHeard(s.land);
       if (!Array.isArray(s.lv)) return;
       const me = BL.net.state.me && BL.net.state.me.id;
-      // An object that slept or started again has forgotten this page's level and weapon: told again.
-      if (me && !s.lv.some((r) => Array.isArray(r) && r[0] === me) && performance.now() - retold > 5000) { retold = performance.now(); sendArm(); sendLevel(); }
+      // An object that slept or started again has forgotten this page's level and weapon: each told again.
+      const lost = me && (!s.lv.some((r) => Array.isArray(r) && r[0] === me) || (armed && armed.id && Array.isArray(s.arms) && !s.arms.some((r) => Array.isArray(r) && r[0] === me)));
+      if (lost && performance.now() - retold > 5000) { retold = performance.now(); sendArm(); sendLevel(); }
       levels.clear();
       for (const row of s.lv) {
         if (!Array.isArray(row) || row.length !== 3) continue;
@@ -10055,7 +10056,7 @@
       if (!net && BL.gameNet.offers("keep")) { net = BL.gameNet.open("keep", "keep", { state: (msg) => { if (!told) { sendLevel(); sendArm(); } heard(msg.s); if (onState) onState(msg); }, relay: relayed }); since = 0; told = false; }
       return net;
     };
-    const here = (dt) => { if (!net || net.state !== "live" || (since += dt) < 240) return; since = 0; net.send({ t: "here" }); sendLevel(); };
+    const here = (dt) => { if (!net || net.state !== "live" || (since += dt) < 240) return; since = 0; net.send({ t: "here" }); sendLevel(); sendArm(); };
     const drop = () => { if (net) net.close(); net = null; levels.clear(); ups.clear(); ships.clear(); guns.clear(); shipsHeard = false; arms.clear(); told = false; seaRows = null; seaSeq = 0; seaPrimed = false; swState = null; landRows.clear(); landAt = 0; landSeq = 0; landPrimed = false; standing = false; };
     const handoff = () => { if (net) handing = true; };
     const leave = () => {
@@ -10075,9 +10076,9 @@
        *  helm, name), whether the object has said yet, the gun each player mans (`fn(id, { o, k, g })`), and the weapon
        *  each holds. */
       eachShip: (fn) => ships.forEach((m, key) => fn(key, m)), mended, get shipsHeard() { return shipsHeard; }, eachGun: (fn) => guns.forEach((m, id) => fn(id, m)), gunOf: (id) => guns.get(id) || null, armOf: (id) => arms.get(id) || null,
-      /** The land's raiders' rows as the object last sent them, while that was within the last two seconds, else null
-       *  (the page then runs its own). */
-      get sea() { return seaRows && net && net.state === "live" && performance.now() - seaAt < 2000 ? seaRows : null; },
+      /** The land's raiders' rows as the object last sent them, for as long as the link is live (sleeping, the object
+       *  sends none, and the raiders lie where its last rows have them), else null (the page then runs its own). */
+      get sea() { return seaRows && net && net.state === "live" ? seaRows : null; },
       /** ShipWars' match as the object last sent it, while that was within the last two seconds, else null; and its
        *  leaderboard as last heard. */
       get sw() { return swState && net && net.state === "live" && performance.now() - swAt < 2000 ? swState : null; },

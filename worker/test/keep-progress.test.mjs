@@ -248,6 +248,20 @@ test("rule: the Keep's raiders sleep till somebody is afloat, then run, hunting 
   assert.equal(game.running(now), false, "nobody here: no tick");
 });
 
+test("rule: a hit on a sleeping raider is sent round and saved, and one saved part-way down goes on sinking after a restart", () => {
+  const game = keep.create(), a = { id: 1 }, now = Date.now();
+  game.join(a, now);
+  assert.equal(game.debug.sea.asleep, true);
+  assert.equal(game.message(a, keep.parse({ t: "hit", r: 0, n: 1, mine: true }), now), true, "while they sleep the hit goes out and is saved at once");
+  assert.equal(game.running(now), false, "a hit that leaves her afloat wakes nothing");
+  assert.ok(JSON.parse(game.save()).sea, "the hull it took is in the record");
+  game.message(a, keep.parse({ t: "hit", r: 0, n: 20, mine: true }), now);
+  assert.equal(game.running(now), true, "one that sinks her ticks until she is gone");
+  const half = keep.create();
+  assert.equal(half.restore(game.save(), now, now), true);
+  assert.equal(half.debug.sea.asleep, false, "restored part-way down, she goes on sinking");
+});
+
 test("rule: the Keep runs the land's enemies for whoever stands near them, and names whose blow brought one down", () => {
   const game = keep.create(), a = { id: 1 }, b = { id: 2 }, F = globalThis.BL.keepFoesSim;
   game.join(a); game.join(b);

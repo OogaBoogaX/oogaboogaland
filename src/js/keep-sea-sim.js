@@ -49,7 +49,7 @@
     const rand = mulberry32(seed), events = [];
     let seq = from, carry = 0;
     // How long nobody has been afloat, s, and how many raiders are going down now.
-    let calm = Infinity, sinking = 0;
+    let calm = Infinity, sinking = 0, touched = false;
     // A circle of water the raiders keep out of while it is set (`step`'s `avoid`: ShipWars' arena during a match).
     let avoid = null;
     const shunned = (x, z, pad = 0) => !!avoid && Math.hypot(x - avoid.x, z - avoid.z) < avoid.r + pad;
@@ -235,12 +235,15 @@
       /** Whether every raider lies asleep, so nothing need step them until somebody is afloat. */
       get asleep() { return calm >= CALM && !sinking; },
       /** Where each lies and how it is (`[x, z, yaw, hp, sink]`), for a restart to pick up; null while none has ever
-       *  woken. */
-      save: () => calm === Infinity ? null : ships.map((w) => [w.g.x, w.g.z, w.g.yaw, w.hp, w.sink]),
+       *  woken or been hit. */
+      save: () => calm === Infinity && !touched ? null : ships.map((w) => [w.g.x, w.g.z, w.g.yaw, w.hp, w.sink]),
       load(rows) {
         if (!Array.isArray(rows) || rows.length !== ships.length || !rows.every((r) => Array.isArray(r) && r.length === 5 && r.every(Number.isFinite))) return false;
         rows.forEach((r, i) => { const w = ships[i]; [w.g.x, w.g.z, w.g.yaw, w.hp, w.sink] = r; });
         calm = CALM;
+        // One saved part-way down goes on sinking, so she is not left half-sunk until somebody sails.
+        sinking = ships.filter((w) => w.sink >= 0 && w.sink <= RAID.sink).length;
+        touched = true;
         return true;
       },
       /** `n` points off raider `r`'s hull, from the player `by` (0 none): a player's own gun's hit counts them in the
@@ -249,6 +252,7 @@
         const w = ships[r];
         if (!w || w.sink >= 0 || !(n > 0)) return false;
         if (by) w.mine.add(by);
+        touched = true;
         w.hp = Math.max(0, w.hp - n);
         if (w.hp > 0.01) return true;
         w.sink = 0; w.v = 0; w.rip = -1; w.hunting = false; sinking++;
