@@ -40,15 +40,57 @@ export function externalizeLoungeTrack(src, text, out) {
   return `(window.BL.loungeMusic ||= {}).${key} = "/audio/${name}";`;
 }
 
-// The hosted quartet streams one complete movement at a time. The portable build retains the Minuet.
+// The two original AAC-LC performances, remuxed to ADTS without re-encoding.
+export function splitMusic(audio) {
+  const packets = 282, preroll = 4, secondsPerPacket = 1024 / 48000;
+  const offsets = [];
+  for (let i = 0; i < audio.length;) {
+    const size = ((audio[i + 3] & 3) << 11) | (audio[i + 4] << 3) | (audio[i + 5] >> 5);
+    // 48 kHz stereo AAC-LC, one 1024-sample block per ADTS packet.
+    if (audio[i] !== 255 || audio[i+1] !== 241 || audio[i+2] !== 0x4c ||
+        audio[i+3] >> 6 !== 2 || (audio[i+6] & 3) || size <= 7 || i + size > audio.length)
+      throw new Error("Invalid music AAC packet at " + i);
+    offsets.push(i);
+    i += size;
+  }
+  const total = offsets.length;
+  if (total < packets) throw new Error("Incomplete music program");
+  offsets.push(audio.length);
+  const parts = [];
+  for (let i = 0; i < total; i += packets) {
+    // Give each decoder the previous four packets for AAC overlap, including at
+    // the loop. The player skips this preroll when scheduling the audible part.
+    const lead = i || total;
+    const part = Buffer.concat([audio.subarray(offsets[lead-preroll], offsets[lead]),
+      audio.subarray(offsets[i], offsets[Math.min(i+packets, total)])]);
+    parts.push(part);
+  }
+  return { parts, segment: packets * secondsPerPacket, preroll: preroll * secondsPerPacket,
+    count: parts.length, duration: total * secondsPerPacket };
+}
+
+function publishMusic(out, prefix, { parts, ...metadata }) {
+  const digest = createHash("sha256").update(JSON.stringify(metadata));
+  for (const part of parts) digest.update(part);
+  const name = prefix + "-" + digest.digest("hex").slice(0, 16);
+  const dir = join(out, "audio", name);
+  mkdirSync(dir, { recursive: true });
+  parts.forEach((part, i) => writeFileSync(join(dir, i + ".aac"), part));
+  return JSON.stringify({ ...metadata, url: "/audio/" + name + "/" });
+}
+
 export function stageQuartet(root, out) {
-  const urls = ["mozart-andante", "borodin-notturno"].map(key => {
-    const bytes = readFileSync(join(root, "src/audio/quartet", key + ".m4a"));
-    const name = key + "-" + hash(bytes, "hex").slice(0, 16) + ".m4a";
-    writeFileSync(join(out, "audio", name), bytes);
-    return "/audio/" + name;
-  });
-  return "\nwindow.BL.pokerMusicSpace.recordings = " + JSON.stringify(urls) + ";";
+  const program = splitMusic(readFileSync(join(root, "src/audio/quartet/concert.aac")));
+  return "\nwindow.BL.pokerMusicSpace.recordings = " + publishMusic(out, "quartet", program) + ";";
+}
+
+export function stageJazz(text, out) {
+  const scope = { window: { BL: {} } };
+  vm.runInNewContext(text, scope);
+  const jazz = scope.window.BL.pokerJazzProgram;
+  return "window.BL.pokerJazzProgram = " + publishMusic(out, "jazz", {
+    ...jazz, parts: jazz.parts.map(s => Buffer.from(s, "base64"))
+  }) + ";";
 }
 
 // The table pack has a tiny deferred descriptor; only the enabled table/room player fetches its recordings.
