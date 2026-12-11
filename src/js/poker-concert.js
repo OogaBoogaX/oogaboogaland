@@ -292,7 +292,7 @@
      BL.pokerCrowd.sipPose(r.parts,sip);
    }
  };
- const bows=[],players=[];
+ const bows=[],players=[],moving=[];
  function instrument(tone){
   const pieces=[],shape=[[0,-.56],[.19,-.535],[.304,-.44],[.338,-.32],[.307,-.19],[.242,-.116],[.186,-.108],[.161,-.022],[.184,.085],[.23,.119],[.251,.236],[.228,.346],[.17,.412],[.068,.438],[0,.442]];
   function belly(scale,depth,col,off){const g=M.geometry(),poly=shape.concat(shape.slice(1,-1).reverse().map(([x,y])=>[-x,y]));const f=poly.map(([x,y])=>M.pushVert(g,x*scale,y*scale,off+depth)),b=poly.map(([x,y])=>M.pushVert(g,x*scale,y*scale,off-depth));let middle=M.pushVert(g,0,0,off+depth+.028);for(let j=0;j<f.length;j++){let n=(j+1)%f.length;for(const idx of [[middle,f[j],f[n]],[f[j],b[j],b[n],f[n]]]){M.face(g,idx,BL.math.hexToRgb(col),{emissive:.54});M.face(g,idx.slice().reverse(),BL.math.hexToRgb(col),{emissive:.54})}}return g}
@@ -383,6 +383,7 @@
    sleeve([[0,.798],[.103,.798],[.096,.913],[.083,.928],[0,.928]],"#e7d7b7",.51));
  const arm=(side)=>{
    const shoulder=put(seat,jacket),wrist=put(seat,cuff);
+   if(side<0)moving.push(shoulder,wrist);
    const sx=.304*side,sy=1.49,sz=.152;
    const point=(n,x,y,z,u,v,w)=>{
      const dx=u-x,dy=v-y,dz=w-z;
@@ -404,15 +405,54 @@
      point(shoulder,sx,sy,sz,ex,ey,ez);point(wrist,ex,ey,ez,x,y,z);
    };
  };
- const left=map(cello?.101:-.096,.638,.01);
- // Left palm supports the neck, thumb behind, four fingertips over the fingerboard.
  const skin="#35333b",finger="#4d4750";
- stool.push(oval(...left,.208,.188,.20,skin,.46),beam(left,map(.044,.588,-.027),.072,skin,.52));
- for(let f=0;f<4;f++){
-   const s=cello?1:-1,along=.553+f*.062,q=map(s*.122,along,.122),p=map(s*.012,along,.186);
-   stool.push(beam(map(s*.124,along,.037),q,.042,skin,.56),beam(q,p,.038,finger,.52));
+ if(cello){
+   const left=map(.101,.638,.01);
+   stool.push(oval(...left,.208,.188,.20,skin,.46),beam(left,map(.044,.588,-.027),.072,skin,.52));
+   for(let f=0;f<4;f++){
+     const along=.553+f*.062,q=map(.122,along,.122),p=map(.012,along,.186);
+     stool.push(beam(map(.124,along,.037),q,.042,skin,.56),beam(q,p,.038,finger,.52));
+   }
+   arm(1)(...left);
+ }else{
+   // Approach from below the neck. The thumb rests on the G-string side and
+   // the knuckles rise on the E-string side. The index is nearest the scroll.
+   // A continuous faceted glove leaves a rounded knuckle and a narrow fingertip
+   // even in a close shot. Each ring lies across its local finger segment.
+   const digit=(joints,color)=>{
+     const g=M.geometry(),rgb=BL.math.hexToRgb(color),rings=[];
+     for(let j=0;j<joints.length;j++){
+       const joint=joints[j],a=joints[Math.max(0,j-1)],b=joints[Math.min(joints.length-1,j+1)];
+       const tangent=unit([b[0]-a[0],b[1]-a[1],b[2]-a[2]]);
+       const across=unit(cross(tangent,[0,1,0])),along=cross(tangent,across),ring=[];
+       for(let k=0;k<8;k++){
+         const c=Math.cos(k*pi/4)*joint[3],d=Math.sin(k*pi/4)*joint[3];
+         ring.push(M.pushVert(g,...map(...[0,1,2].map(i=>joint[i]+c*across[i]+d*along[i]))));
+       }
+       if(j)for(let k=0;k<8;k++){
+         const n=(k+1)%8,last=rings[j-1];
+         M.face(g,[last[k],last[n],ring[n],ring[k]],rgb,{emissive:.50});
+       }
+       rings.push(ring);
+     }
+     M.face(g,rings[0].slice().reverse(),rgb,{emissive:.50});
+     M.face(g,rings[rings.length-1],rgb,{emissive:.50});
+     return g;
+   };
+   const wrist=map(.09,.54,-.19),palm=map(.115,.62,-.078);
+   arm(1)(...wrist);
+   stool.push(beam(wrist,palm,.092,skin,.49),
+     beam(map(.116,.515,-.062),map(.126,.732,-.031),.101,skin,.49),
+     digit([[.098,.619,-.078,.058],[.013,.654,-.090,.048],[-.063,.684,-.059,.041],
+       [-.079,.72,.01,.035],[-.069,.744,.074,.032],[-.064,.752,.086,.018]],finger));
+   for(let f=0;f<4;f++){
+     const along=.747-f*.076,raised=[0,.038,.056,.079][f];
+     stool.push(digit([[.133,along,-.047,.043],[.153,along,.077,.037],
+       [.126,along+.012,.177+raised,.033],[.082,along+.024,.213+raised,.031],
+       [.036,along+.031,.209+raised,.027],[.012,along+.033,.19+raised,.023],
+       [.007,along+.033,.18+raised,.011]],finger));
+   }
  }
- arm(1)(...left);
  const bowArm=arm(-1);
  const axis=X.map(n=>cello?n:-n),contact=map(0,-.026,.181);
  const at=(d,lift=0,along=0)=>axis.map((n,k)=>d*n+Z[k]*lift+Y[k]*along);
@@ -427,6 +467,7 @@
  }
  frog.push(beam(at(-.08,.037,-.047),at(.001,-.023,-.016),.048,skin,.5));
  const bow=put(seat,M.merge(...frog));
+ moving.push(bow);
  bows.push({bow,axis,contact,bowArm,cello});
  put(seat,M.merge(...stool));
  }
@@ -441,6 +482,18 @@
      bowArm(p.x,p.y,p.z);
    }
  };
+ if(lite){
+   // The three fixtures and their guests share one depth buffer in Canvas.
+   // Their original local transforms still refer to the deck.
+   const bay=sc.createNode({});
+   for(const part of [band,counter,salon,...patrons.map(guest=>guest.root)]){
+     sc.removeChild(deck,part);
+     sc.addChild(bay,part);
+   }
+   moving.push(work,server.root,...patrons.map(guest=>guest.root));
+   const carrier=put(deck,box(0,2.2,0,36,5,10,wood),0,0,stageZ);
+   carrier.canvasLayer={root:bay,draw:BL.pokerConcertCanvas.layer(moving)};
+ }
  play(0,false);
  return {stageZ,play,serve,posts,visitors,players:players.length,dispose(){keeper.agent.dispose();server.dispose();for(const rig of players)rig.dispose();}};
  };

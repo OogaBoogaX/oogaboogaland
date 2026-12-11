@@ -231,6 +231,7 @@
         pool.push({ pts: coordinatePage.subarray(start, start + FACE_COORDS), n: 0, depth: 0, depthOffset: false, style: "", coreStyle: "", line: false, lineGlow: 0, smokeOpacity: 1, frost: false, mirror: false, mirrorNode: null, imageNode: null, imageA: 0, imageB: 0, imageC: 0, imageD: 0, canvasR: 1, canvasG: 1, canvasB: 1, canvasAddR: 0, canvasAddG: 0, canvasAddB: 0, mirrorMinX: 0, mirrorMaxX: 0, mirrorMinY: 0, mirrorMaxY: 0, portal: false, matrix: 0, matrixGlyph: false, matrixGlyphOpacity: 1, matrixWall: 0, matrixNx: 0, matrixNy: 0, matrixNz: 0, matrixPlane: 0, matrixCenterDepth: 0, matrixMinX: 0, matrixMaxX: 0, matrixMinY: 0, matrixMaxY: 0, matrixRed: 0, matrixGreen: 0, matrixBlue: 0, matrixCave: 0, matrixLocal: false, matrixLiving: false, matrixDynamic: false, matrixPermanentOnly: false, matrixPartial: false, matrixBacking: false, matrixFaceNx: 0, matrixFaceNy: 0, matrixFaceNz: 0, matrixFacePlane: 0, scrMinX: 0, scrMinY: 0, scrMaxX: 0, scrMaxY: 0 });
       }
       const rec = pool[poolUsed++];
+      rec.tile = null;
       if (rec.pts.length < vertices * 2) rec.pts = new Float32Array(Math.min(CLIP_VERTICES * 2, Math.max(vertices * 2, rec.pts.length * 2)));
       return rec;
     };
@@ -1385,7 +1386,22 @@
     // The per-frame gather callback is module-level: render() re-arms the two
     // scratch fields instead of allocating a closure each frame.
     let gatheredMirror = null;
+    const layerFrame = {};
+    const emitTile = (canvas,x,y,w,h,depth) => {
+      const rec=acquire();rec.tile=canvas;rec.depth=depth;rec.depthOffset=rec.matrixGlyph=rec.line=false;
+      rec.pts[0]=x;rec.pts[1]=y;rec.pts[2]=w;rec.pts[3]=h;
+    };
     const gatherNode = (node) => {
+      if(node.canvasLayer){
+        if(outsideView(node) || pastFog(node))return;
+        const layer=node.canvasLayer;
+        updateWorld(layer.root,node.parent.world);
+        Object.assign(layerFrame,{width,height,view,near,fogNear,fogFar,fogRgb,light:lightDir,focal:lastF,perspective:perspectiveWeight,
+          ortho:orthographicDepth,ambient:ambientFloor,diffuse:diffuseFloor,direct:directStrength,sky:skyLuma,
+          ground:groundLuma,lights:pointLights,count:pointLightCount});
+        layer.draw(layer.root,layerFrame,emitTile);
+        return;
+      }
       if (environmentCapture && (node.mirror || node.mirrorPortal || node.mirrorShard || node.mirrorRippleOnly)) return;
       if (node.mirror || node.mirrorPortal) {
         if (mirrorDebug.active) throw new Error("A scene may contain at most one mirror node");
@@ -2330,6 +2346,7 @@
       perspectiveWeight = 1 - orthoMix;
       orthographicDepth = orthoMix * Math.max(0, camera.orthoHeight || 0) / (2 * Math.tan(camera.fov / 2));
       near = camera.near;
+      layerFrame.far = camera.far;
       eye = camera.position;
       mat4.lookAt(view, camera.position, camera.target, camera.up || UP);
       const llen = Math.hypot(light.x, light.y, light.z) || 1;
@@ -2511,6 +2528,11 @@
           continue;
         }
         if (glyphBlend) { ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over"; glyphBlend = false; lastAlpha = 1; }
+        if(rec.tile){
+          const p=rec.pts;ctx.globalAlpha=1;lastAlpha=1;
+          ctx.drawImage(rec.tile,p[0],p[1],p[2],p[3],p[0],p[1],p[2],p[3]);
+          continue;
+        }
         ctx.beginPath();
         ctx.moveTo(rec.pts[0], rec.pts[1]);
         if (rec.line) {
