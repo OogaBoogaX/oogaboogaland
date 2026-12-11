@@ -81,7 +81,11 @@ function publishMusic(out, prefix, { parts, ...metadata }) {
 
 export function stageQuartet(root, out) {
   const program = splitMusic(readFileSync(join(root, "src/audio/quartet/concert.aac")));
-  return "\nwindow.BL.pokerMusicSpace.recordings = " + publishMusic(out, "quartet", program) + ";";
+  // Offline score alignment belongs only to the hosted concert. Keep its
+  // timeline out of the portable Minuet and out of the AAC cache key.
+  const parts = JSON.parse(readFileSync(join(root, "src/audio/quartet/performance.json"), "utf8"));
+  return "\nwindow.BL.pokerMusicSpace.recordings = " + publishMusic(out, "quartet", program) + ";" +
+    "\nwindow.BL.pokerMusicSpace.parts = " + JSON.stringify(parts) + ";";
 }
 
 export function stageJazz(text, out) {
