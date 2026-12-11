@@ -185,22 +185,80 @@
    const z=front(x)+1.17,node=put(counter,stool,x,0,z);
    visitors.push({node,label:"Minuet bar",x:bar.x+x,z:bar.z+z,floor,top:.885,yaw:seatYaw(x,z)});
  }
- // Four individually selectable velvet cushions face the poker row. Each back
- // has a piped crest and a pair of brass buttons.
- const cushion=M.merge(box(0,.32,0,1.38,.49,1.1,wood),box(0,.21,0,1.31,.086,1.15,brass),
-   box(0,.566,0,1.28,.074,1.1,gold),M.bevelBox({w:1.28,h:.22,d:1.12,bevel:.07,color:plush,emissive:.42,offset:{x:0,y:.68,z:0}}),
-   box(0,1.08,-.52,1.405,1.34,.27,red),box(0,1.77,-.52,1.42,.067,.31,brass),
-   ...[-1,1].flatMap(s=>[box(s*.34,1.28,-.37,.061,.061,.045,gold,.61),box(s*.65,1.15,-.37,.029,1.18,.04,brass)]));
+ // A woven lozenge border follows the oval rug. Each repeat has four
+ // shaded leaves, drawn into one shallow mesh above the pile.
+ const border=M.geometry(),weave=["#875056","#ad8362","#67424b","#8f6758"].map(BL.math.hexToRgb);
+ const thread=(angle,radius)=>M.pushVert(border,2.86*radius*Math.cos(angle),.079,2.24*radius*Math.sin(angle));
+ for(let i=0;i<48;i++){
+   const a=i*TAU/48,b=(i+1)*TAU/48,mid=(a+b)/2;
+   const ends=[thread(a,.97),thread(mid,.93),thread(b,.97),thread(mid,1)],center=thread(mid,.97);
+   for(let j=0;j<4;j++)M.face(border,[ends[j],ends[(j+1)%4],center],weave[(i+j)%4],{emissive:.29});
+ }
+ put(salon,border);
+ // Upholster each selectable cushion separately so its piped edges follow
+ // the fitted arc. Use the same mesh for all four seats.
+ const padded=(x,y,z,w,h,d,tone,bevel)=>M.bevelBox({w,h,d,color:tone,bevel,emissive:.37,offset:{x,y,z}});
+ const cushionParts=[box(0,.32,0,1.33,.49,1.1,wood),box(0,.21,0,1.32,.052,1.12,brass),
+   padded(0,.545,0,1.29,.10,1.1,"#a95f58",.04),padded(0,.68,0,1.28,.22,1.12,plush,.07),
+   padded(0,1.28,-.53,1.37,1.65,.28,wood,.045),box(0,1.95,-.526,1.33,.26,.29,green),
+   box(0,2.095,-.53,1.35,.042,.30,brass),box(0,1.803,-.515,1.31,.042,.32,brass)];
+ for(const x of [-.44,0,.44]){
+   cushionParts.push(padded(x,1.28,-.34,.432,.99,.205,x===0?"#8c3148":"#812a42",.075));
+   for(const y of [1.06,1.48])cushionParts.push(box(x,y,-.232,.041,.04,.017,"#c88762",.4));
+ }
+ for(const side of [-1,1]){
+   cushionParts.push(box(side*.656,1.27,-.373,.025,1.04,.044,brass));
+   for(let k=1;k<=3;k++)cushionParts.push(beam([0,1.836,-.369],[side*(.135*k),2.041-.022*k,-.369],.016,"#c49960",.47));
+ }
+ const cushion=M.merge(...cushionParts),armrest=M.merge(
+   padded(0,.82,.035,.16,.23,1.00,wood,.035),padded(0,.947,.035,.18,.095,1.02,plush,.042));
  for(const x of [-1.98,-.66,.66,1.98]){
    const z=-1.13+.045*x*x,yaw=seatYaw(x,z);
    const node=put(salon,cushion,x,0,z,yaw);
+   if(Math.abs(x)>1)put(node,armrest,Math.sign(x)*.61,0,0);
    visitors.push({node,label:"Listening booth",x:booth.x+x,z:booth.z+z,floor,top:.79,yaw});
  }
  const {tableZ,tableW,tableD,lampX,lampZ}=booth;
- const table=[lat(0,.077,0,[[0,0],[.49,0],[.5,.07],[.19,.18],[.15,.54],[.52,.69]],brass),
-   oval(0,.78,0,2*tableW-.04,.14,2*tableD-.04,wood),oval(0,.86,0,2*tableW,.055,2*tableD,gold,.56),
-   oval(0,.899,0,2*tableW-.07,.036,2*tableD-.07,green)];
- table.push(goblet(-.61,.92,.12),goblet(.61,.92,.12),bottle(0,.92,-.16,jade,.55));
+ const table=[lat(0,.077,0,[[0,0],[.49,0],[.50,.055],[.47,.079],[.27,.12],[.14,.21],
+   [.13,.46],[.18,.51],[.24,.54],[.32,.62],[.53,.69]],wood,.38),
+   oval(0,.78,0,2*tableW-.04,.14,2*tableD-.04,wood),oval(0,.854,0,2*tableW,.035,2*tableD,brass,.48),
+   oval(0,.884,0,2*tableW-.045,.049,2*tableD-.045,green),
+   oval(0,.91,0,2*tableW-.17,.012,2*tableD-.17,"#a27d4e",.42),
+   oval(0,.918,0,2*tableW-.202,.012,2*tableD-.202,"#204b42",.39)];
+ for(let i=0;i<12;i++){
+   const a=TAU*i/12,x=Math.cos(a),z=Math.sin(a);
+   table.push(beam([.16*x,.265,.16*z],[.16*x,.55,.16*z],.031,brass,.43));
+ }
+ // A rolled silver rim and a dark inner wall leave the cubes visible
+ // around the tilted neck of the bottle.
+ const top=.924,bucketZ=-.21;
+ const bucket=lat(0,top,bucketZ,[[0,0],[.147,0],[.153,.025],[.137,.044],[.154,.12],[.199,.31],
+   [.206,.321],[.206,.34],[.191,.345],[.183,.33],[.173,.277],[0,.261]],"#9caeb0",.32,24);
+ bucket.chrome=.32;
+ put(salon,bucket,0,0,tableZ);
+ table.push(lat(0,top,bucketZ,[[.195,.294],[.201,.30],[.20,.306]],"#d2d8d3",.44,24),
+   lat(0,top,bucketZ,[[.153,.106],[.158,.115],[.159,.127]],brass,.47,24));
+ for(const side of [-1,1]){
+   const handle=M.ring({r:.054,thickness:.012,color:brass,emissive:.43,segments:12});
+   table.push(M.moved(M.turnedZ(handle,pi/2),side*.202,top+.245,bucketZ));
+ }
+ const wine=M.merge(lat(0,0,0,[[0,0],[.078,0],[.08,.21],[.071,.24],[.033,.29],[.03,.43],[0,.43]],jade,.32),
+   lat(0,0,0,[[.035,.299],[.033,.393],[.04,.399],[.04,.438],[0,.438]],brass,.49));
+ table.push(M.moved(M.turnedZ(wine,-.24),-.048,top+.205,bucketZ));
+ for(let i=0;i<7;i++){
+   const a=TAU*i/7,d=.117,ice=padded(0,0,0,.082,.068,.085,i%2?"#b7e5e7":"#81b9c6",.012);
+   table.push(M.moved(M.turnedY(M.turnedZ(ice,.19*(i%3)),a),d*Math.cos(a),top+.304+.012*(i%2),bucketZ+d*Math.sin(a)));
+ }
+ // The four recipes share their glass, garnish and liquid with the casino bar.
+ const drinks=[[-.69,-.08,2],[-.40,.235,0],[.40,.21,1],[.71,-.085,3]];
+ const coasterProfile=[[0,0],[.155,0],[.157,.013],[.15,.018],[0,.018]];
+ for(const [x,z,kind] of drinks){
+   table.push(lat(x,top,z,coasterProfile,brass,.4,16),
+     lat(x,top+.018,z,[[0,0],[.138,0],[.138,.007],[0,.007]],lacquer,.33,16));
+   const glass=BL.pokerTerrace.makeCocktail(kind,{x,y:top+.025,z:tableZ+z});
+   glass.rotation.y=(kind-1)*.45;
+   sc.addChild(salon,glass);
+ }
  put(salon,M.merge(...table),0,0,tableZ);
  for(const side of [-1,1]){
    put(salon,lat(side*lampX,0,lampZ,[[0,.04],[.34,.04],[.27,.19],[.095,.29],[.09,1.61],[.29,1.68],[0,1.76]],brass,.5));
