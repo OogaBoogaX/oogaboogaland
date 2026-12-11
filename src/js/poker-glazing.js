@@ -100,6 +100,26 @@
       v[i+1]=BL.pokerFloor.TOP+.006;
     return stone;
   };
+  // Room-side pots flank the existing clear opening.
+  const entryPlanters = Object.freeze([1, -1].map(side => Object.freeze({
+    x: WEST_X + 1.16, z: side * (westDoor.half + .83), radius: .79, side
+  })));
+  const entryPlanter = () => once("chapel-entry-planter", () => {
+    const parts = [];
+    const course = (profile, color, emissive) => M.lathe({ profile, color, emissive, segments: 8 });
+    const radius = entryPlanters[0].radius;
+    parts.push(course([[.66, 0], [.74, .08], [.7, .14], [.72, .41], [radius, .45],
+      [radius, .51], [.66, .51], [.63, .45], [0, .45]], "#d5c9ae", .25),
+      course([[.715, .35], [.723, .35], [.725, .373]], GOLD, .36),
+      course([[.628, .451], [0, .451]], "#4e4938", .17));
+    // A trio of votives sits in the soil on the room-facing edge of the pot.
+    for (const [x, z, h] of [[.48, -.24, .13], [.55, -.04, .22], [.49, .17, .16]]) {
+      const candle = M.merge(course([[.047, 0], [.047, h], [0, h]], WAX, .48),
+        course([[0, h], [.021, h + .038], [0, h + .112]], FLAME, 1));
+      parts.push(M.moved(candle, x, .455, z));
+    }
+    return M.merge(...parts);
+  });
   const eastWing=grid(OPEN,END_Z,8);
   const eastGrid=Object.freeze([...eastWing].reverse().map(z=>-z).concat(eastWing));
   const side = lite => once("side:" + lite, () => {
@@ -379,8 +399,8 @@
   const layout = lite => {
     if (layouts.has(lite)) return layouts.get(lite);
     const list = [];
-    const add = (wall, tier, s, a, b, alongZ, y0=TIERS[tier][0], bars=splits(a,b)) => {
-      const y1=TIERS[tier][1], mid = s * (a + b) / 2, len = b - a;
+    const add = (wall, tier, s, a, b, alongZ, y0=TIERS[tier][0], bars=splits(a,b), y1=TIERS[tier][1]) => {
+      const mid = s * (a + b) / 2, len = b - a;
       const members = Object.freeze(lite ? [] : bars.map(m => s * m).sort((p, q) => p - q));
       const x = alongZ ? (s < 0 ? WEST_X : SIDE_X) : mid, z = alongZ ? mid : s * END_Z;
       list.push(({ id: list.length, wall, tier, cx: x, cy: (y0 + y1) / 2, cz: z, nx: alongZ ? s : 0, ny: 0, nz: alongZ ? 0 : s, ux: alongZ ? 0 : 1, uz: alongZ ? 1 : 0,
@@ -399,6 +419,8 @@
         add(s>0?"+z":"-z",1,s,a,b,false,open?entryHead((left+right)/2):TRANSOM_Y,bars);
       }
     }
+    // One uninterrupted transom above the trees, appended to preserve the wall panes' IDs.
+    add("-x", 1, -1, -OPEN, OPEN, true, westDoor.top, [], OPEN_TOP);
     // Frozen only once all exist: by then every pane has the one map with its fields' final representations, so the
     // frozen panes share one map too and an aim's reads of them stay monomorphic and box nothing.
     const frozen = Object.freeze(list.map(d => Object.freeze(d)));
@@ -451,28 +473,15 @@
       put(s>0?p.eastTerrace:p.terraceSide, s < 0 ? -extension : 0, 0, 0, ry, walkway).glow = 1;
       put(s<0?p.bridgeTerrace:p.terraceEnd, 0, 0, 0, ry, walkway).glow = 1;
     }
-    // Open walnut double doors, recessed into the two sides of the central bay.
-    // A continuous stone sill joins the interior floor to the raised outer walk.
-    const door = once("chapel-entry",()=>{
-      const parts=[westSill(),
-        box(.58,.55,2*OPEN,"#40261f",WEST_X,OPEN_TOP-.28,0),
-        box(.62,.055,2*OPEN,GOLD,WEST_X,OPEN_TOP-.55,0)];
-      for(const s of [-1,1]){
-        const z=s*(OPEN-.78);
-        parts.push(box(.28,4.18,1.56,"#552e25",WEST_X,2.12,z));
-        for(const dz of [-.72,.72])parts.push(box(.38,4.18,.085,GOLD,WEST_X,2.12,z+dz));
-        for(const y of [.18,1.18,3.98])parts.push(box(.36,.08,1.45,PALE_GOLD,WEST_X,y,z));
-        for(const face of [-1,1]){
-          const x=WEST_X+face*.18;
-          parts.push(box(.055,2.55,1.21,"#39201c",x,2.57,z));
-          for(const a of [-1,1])for(const b of [-1,1])
-            parts.push(M.beam(x+face*.04,2.57+a*.98,z,x+face*.04,2.57,z+b*.49,.044,GOLD,.25));
-          parts.push(M.beam(x+face*.07,1.4,z-s*.48,x+face*.07,2.35,z-s*.48,.065,GOLD,.36));
-        }
-      }
-      return M.merge(...parts);
-    });
-    put(door,0,0,0).glow=1;
+    put(once("chapel-entry-sill", westSill), 0, 0, 0).glow = 1;
+    for (const bed of entryPlanters) {
+      const [wood, leaves, stars] = BL.pokerChapelLights.entryTree(lite, bed.side);
+      put(entryPlanter(), bed.x, BL.pokerFloor.TOP, bed.z).glow = 1;
+      const tree = put(null, bed.x, BL.pokerFloor.TOP + .45, bed.z, bed.side * Math.PI / 2);
+      put(wood, 0, 0, 0, 0, tree).glow = 1;
+      put(leaves, 0, 0, 0, 0, tree).glow = 1;
+      put(stars, 0, 0, 0, 0, tree).glow = .92;
+    }
     put(p.westFrame, 0, 0, 0);
     put(p.westApron, 0, 0, 0, 0, walkway).glow = 1;
     // The panes, one a bay and tier on every wall, all one geometry: the long sides facing -x / +x, the ends -z / +z.
@@ -594,6 +603,6 @@
     return { root, walkway, glass, flames, shardNodes:shards, dispose, panes: () => list, blockers, shatter, update, intact, broken, shards: shardsOut, reset };
   };
   // `balustrade` (a run of the walkway's rail, newels and balusters) and `moonlit` dress the chapel's bridge in the same family.
-  BL.pokerGlazing = Object.freeze({ westDoor, westSillHeight, barDoor, barGlass, OPEN, OPEN_TOP, BRIDGE_X, BRIDGE_HALF, BRIDGE_KERB, BRIDGE_CUT, SIDE_X, WEST_X, innerSideX, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
+  BL.pokerGlazing = Object.freeze({ westDoor, entryPlanters, westSillHeight, barDoor, barGlass, OPEN, OPEN_TOP, BRIDGE_X, BRIDGE_HALF, BRIDGE_KERB, BRIDGE_CUT, SIDE_X, WEST_X, innerSideX, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
     supportAt, HEAL_AFTER, HEAL_TIME, SHARD_LIFE, SHARDS_PER, SHARD_CAP, MAX_BROKEN, sidePosts, endPosts, parts, panes, blockers, build, balustrade: run, moonlit });
 })();

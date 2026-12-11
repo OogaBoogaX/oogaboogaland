@@ -978,6 +978,8 @@
   });
   const FURNITURE = Object.freeze([
     { kind: "lift", x: BL.pokerVault.LIFT.x, z: BL.pokerVault.LIFT.z, hx: BL.pokerVault.LIFT.half, hz: BL.pokerVault.LIFT.half, solid: true },
+    ...BL.pokerGlazing.entryPlanters.map(bed =>
+      ({ kind: "chapelEntryPlanter", x: bed.x, z: bed.z, hx: bed.radius, hz: bed.radius, solid: true })),
     // Its inner end stops clear of the vault arch's east post (x 3.48).
     { kind: "bar", x: 11.25, z: -34.55, hx: 6.75, hz: 1.65, solid: true, stools: [-6,-3,0,3,6] },
     // Each table's sign and its theme piece's side table, boxed round as turned (SIGN_YAW).
