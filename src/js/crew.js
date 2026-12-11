@@ -8657,8 +8657,9 @@
       if (!npcPaused && combatEnabled) updateFireThreats();
       for (let i = 0; i < members.length; i++) if (!members[i].puppet && (!npcPaused || members[i] === player)) updateMember(members[i], dt);
       // After all poses, including players held by a table or lounge chair.
-      for (const cave of members) if (cave.traits.gasMask || cave.maskBreath) {
-        BL.bitcoinSmoke.breathe(cave, root, ctx.fx, now,
+      for (let i = 0; i < members.length; i++) {
+        const cave = members[i];
+        if (cave.traits.gasMask || cave.maskBreath) BL.bitcoinSmoke.breathe(cave, root, ctx.fx, now,
           cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
       }
       // A paused NPC's companion waits too; the driven Ooga's pet still follows.
