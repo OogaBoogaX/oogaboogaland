@@ -522,49 +522,65 @@
    n.quaternion=BL.math.quat.create();
    fingers.push(n);knuckles.push(pivot);
  };
-   // A continuous faceted finger leaves a rounded knuckle and a narrow fingertip
-   // even in a close shot. Each ring lies across its local finger segment.
-   const digit=(joints,color,place=map)=>{
-     const g=M.geometry(),rgb=BL.math.hexToRgb(color),rings=[];
-     for(let j=0;j<joints.length;j++){
-       const joint=joints[j],a=joints[Math.max(0,j-1)],b=joints[Math.min(joints.length-1,j+1)];
-       const tangent=unit([b[0]-a[0],b[1]-a[1],b[2]-a[2]]);
-       const across=unit(cross(tangent,place===map ? [0,1,0] : [1,0,0])),along=cross(tangent,across),ring=[];
-       for(let k=0;k<8;k++){
-         const radius=joint[3]*1.13,c=Math.cos(k*pi/4)*radius,d=Math.sin(k*pi/4)*radius;
-         ring.push(M.pushVert(g,...place(...[0,1,2].map(i=>joint[i]+c*across[i]+d*along[i]))));
-       }
-       if(j)for(let k=0;k<8;k++){
-         const n=(k+1)%8,last=rings[j-1];
-         M.face(g,[last[k],last[n],ring[n],ring[k]],rgb,{emissive:.50});
-       }
-       rings.push(ring);
+ // Broad, faceted pads follow the local axes of the neck or the bow.
+ // The ridge spans all four knuckles so the fingers emerge from one palm.
+ const bolster=(place,x,y,z,w,h,d,color)=>{
+   const g=lat(0,0,0,[[0,-.5],[.32,-.45],[.47,-.29],[.5,.05],[.45,.31],[.3,.46],[0,.5]],color,.43,10);
+   const v=g.verts;
+   for(let j=0;j<v.length;j+=3){
+     const pt=place(x+v[j]*w,y+v[j+1]*h,z+v[j+2]*d);
+     v[j]=pt[0];v[j+1]=pt[1];v[j+2]=pt[2];
+   }
+   return g;
+ };
+ // A continuous faceted finger leaves a rounded knuckle and a narrow fingertip
+ // even in a close shot. Each ring lies across its local finger segment.
+ const digit=(joints,color,place=map)=>{
+   const g=M.geometry(),rgb=BL.math.hexToRgb(color),rings=[];
+   for(let j=0;j<joints.length;j++){
+     const joint=joints[j],a=joints[Math.max(0,j-1)],b=joints[Math.min(joints.length-1,j+1)];
+     const tangent=unit([b[0]-a[0],b[1]-a[1],b[2]-a[2]]);
+     const across=unit(cross(tangent,place===map ? [0,1,0] : [1,0,0])),along=cross(tangent,across),ring=[];
+     for(let k=0;k<8;k++){
+       const radius=joint[3]*1.13,c=Math.cos(k*pi/4)*radius,d=Math.sin(k*pi/4)*radius;
+       ring.push(M.pushVert(g,...place(...[0,1,2].map(i=>joint[i]+c*across[i]+d*along[i]))));
      }
-     M.face(g,rings[0].slice().reverse(),rgb,{emissive:.50});
-     M.face(g,rings[rings.length-1],rgb,{emissive:.50});
-     return g;
-   };
+     if(j)for(let k=0;k<8;k++){
+       const n=(k+1)%8,last=rings[j-1];
+       M.face(g,[last[k],last[n],ring[n],ring[k]],rgb,{emissive:j===2 ? .62 : j===3 ? .41 : .5});
+     }
+     rings.push(ring);
+   }
+   M.face(g,rings[0].slice().reverse(),rgb,{emissive:.50});
+   M.face(g,rings[rings.length-1],rgb,{emissive:.50});
+   return g;
+ };
  if(cello){
-   palmMesh.push(oval(...wrist,.243,.217,.233,skin,.46),beam(wrist,map(.044,.588,-.027),.072,skin,.52));
+   palmMesh.push(bolster(map,.14,.636,.028,.217,.326,.217,skin),
+     bolster(map,.155,.635,.104,.167,.306,.153,"#1e1e20"),
+     bolster(map,.047,.629,-.053,.182,.206,.131,skin),
+     digit([[.075,.617,-.05,.053],[-.014,.641,-.068,.043],
+       [-.077,.662,-.019,.034],[-.068,.673,.027,.023]],finger));
    for(let f=0;f<4;f++){
-     const along=.731-f*.062;
-     fingerAt(digit([[.124,along,.037,.031],[.128,along,.119,.027],
-       [.095,along,.179,.025],[.049,along,.205,.023],[.018,along,.198,.019],
-       [.005,along,.181,.011]],finger),map(.124,along,.037));
+     const along=.745-f*.069,arch=f===3?-.009:f===1?.006:0;
+     fingerAt(digit([[.151,along,.092,.041],[.147,along,.155,.037],
+       [.115,along,.193+arch,.034],[.077,along,.209+arch,.029],
+       [.039,along,.211,.028],[.014,along,.196,.024],
+       [.005,along,.18,.014]],finger),map(.151,along,.092));
    }
  }else{
-   // Approach from below the neck, index nearest the scroll.
-   const palm=map(.115,.62,-.078);
-   palmMesh.push(beam(wrist,palm,.128,skin,.49),
-     beam(map(.116,.515,-.062),map(.126,.732,-.031),.12,skin,.49),
-     digit([[.098,.619,-.078,.058],[.013,.654,-.090,.048],[-.063,.684,-.059,.041],
-       [-.079,.72,.01,.035],[-.069,.744,.074,.032],[-.064,.752,.086,.018]],finger));
+   // The thumb opposes the knuckle ridge from underneath the neck.
+   palmMesh.push(bolster(map,.129,.614,-.053,.244,.407,.291,skin),
+     bolster(map,.162,.631,.045,.196,.378,.218,"#1e1e20"),
+     bolster(map,.034,.626,-.107,.238,.276,.155,skin),
+     digit([[.098,.619,-.078,.067],[.013,.654,-.09,.057],[-.063,.684,-.059,.05],
+       [-.079,.72,.01,.044],[-.069,.744,.074,.038],[-.064,.752,.086,.022]],finger));
    for(let f=0;f<4;f++){
-     const along=.747-f*.076;
-     fingerAt(digit([[.133,along,-.047,.043],[.153,along,.077,.037],
-       [.126,along+.012,.177,.033],[.082,along+.024,.213,.031],
-       [.036,along+.031,.209,.027],[.012,along+.033,.19,.023],
-       [.007,along+.033,.18,.011]],finger),map(.133,along,-.047));
+     const along=.765-f*.086,arch=f===3?-.012:f===1?.009:0;
+     fingerAt(digit([[.16,along,.036,.056],[.164,along,.117,.049],
+       [.126,along+.012,.184+arch,.043],[.083,along+.024,.214+arch,.038],
+       [.043,along+.031,.215,.036],[.018,along+.033,.198,.03],
+       [.007,along+.033,.18,.016]],finger),map(.16,along,.036));
    }
  }
  put(hand,M.merge(...palmMesh));
@@ -572,20 +588,34 @@
  const bowArm=arm(-1);
  const axis=X.map(n=>cello?n:-n),contact=map(0,-.026,.181);
  const at=(d,lift=0,along=0)=>axis.map((n,k)=>d*n+Z[k]*lift+Y[k]*along);
+ // The cello uses the opposite bow direction. Preserve outward normals
+ // when mapping the hand from the stick to the instrument frame.
+ const gripMesh=g=>{
+   if(cello)for(const face of g.faces)face.i.reverse();
+   return g;
+ };
  const L=cello?1.48:1.364;
  const frog=[beam(at(-.112,.053),at(L,.053),.026,"#73381e",.53),
    beam(at(0),at(L),.014,"#fff5da",1),beam(at(L),at(L,.065),.038,"#b47b47",.67),
    beam(at(-.095,.021),at(.076,.021),.059,"#271e24"),beam(at(-.118,.044),at(-.08,.044),.043,brass,.78),
-   oval(...at(-.022,.079,-.025),.229,.182,.184,skin,.43)];
+   gripMesh(bolster(at,-.016,.093,-.047,.304,.206,.196,skin)),
+   gripMesh(bolster(at,-.016,.106,.021,.283,.157,.153,"#1e1e20")),
+   gripMesh(bolster(at,-.034,.038,-.071,.174,.146,.147,skin))];
+ // Fur ridges follow the back of the hand into the curled knuckles.
+ for(let j=0;j<4;j++){
+   const x=.079-j*.065,z=j===0 || j===3 ? -.098 : -.116;
+   frog.push(gripMesh(digit([[x*.73,.067,z,.026],[x,.112,z,.031],
+     [x,.154,z+.041,.035],[x,.146,.012,.029]],"#222224",at)));
+ }
  // Three fingers close around the stick in a staggered grip. The thumb
  // bends under the frog opposite the middle finger, even while plucking.
  for(let j=0;j<3;j++){
-   const d=.018-j*.055,h=.079-j*.009;
-   frog.push(digit([[d,.112,-.018,.033],[d,.119,h*.62,.031],[d,.088,h,.029],
-     [d-.004,.031,h,.026],[d-.01,.012,h-.034,.018]],finger,at));
+   const d=.014-j*.064,h=.095-j*.009;
+   frog.push(gripMesh(digit([[d,.128,.016,.042],[d,.136,h*.73,.037],[d,.095,h,.032],
+     [d-.004,.041,h,.03],[d-.01,.012,h-.034,.021]],finger,at)));
  }
- frog.push(digit([[-.065,.058,-.063,.042],[-.011,.013,-.06,.036],
-   [.017,-.008,-.028,.031],[.028,.01,.002,.022]],finger,at));
+ frog.push(gripMesh(digit([[-.065,.058,-.063,.054],[-.011,.013,-.06,.046],
+   [.017,-.008,-.028,.039],[.028,.01,.002,.025]],finger,at)));
  const bow=put(frame,M.merge(...frog));
  bow.quaternion=quat.create();
  // Point the entire bow from its frog. During pizzicato the remaining
@@ -603,10 +633,10 @@
  };
  const parked=aim(cello?[-.24,-.36,.91]:[-.095,-.37,-.924]);
  const held=cello ? aim([-.22,-.43,.88]) : aim([-.42,-.34,.84],1.37);
- const palmCenter=at(-.022,.079,-.025);
+ const palmCenter=at(-.016,.093,-.047);
  const grip=at(.067,.095,.014),curl=at(.074,.104,.074),pad=at(.068,.052,.086),tip=at(.063,.014,.058);
  const joint=(r,end)=>put(frame,sleeve([[0,-.24],[r,-.04],[r,.44],[end,1],[end*.7,1.18],[0,1.26]],finger,.46));
- const proximal=joint(.037,.034),middleBone=joint(.034,.03),distal=joint(.03,.024);
+ const proximal=joint(.047,.041),middleBone=joint(.041,.035),distal=joint(.035,.027);
  if(cello)moving.push(bow,proximal,middleBone,distal);
  const base=new Float64Array(3),middle=new Float64Array(3),last=new Float64Array(3),end=new Float64Array(3);
  // The treble players pluck near the bridge end of the fingerboard.
@@ -710,9 +740,9 @@
    for(let f=0;f<4;f++){
      const down=scored ? pose.press[f] : f===0 ? 1 : 0;
      const released=1-down*detail;
-     const angle=(.176+f*.041)*released;
+     const angle=(.225+f*.044)*released;
      // Uncurl at the knuckle while lifting the fingertip clear of the string.
-     const n=fingers[f],base=knuckles[f],rise=scale*(.021+f*.005)*released;
+     const n=fingers[f],base=knuckles[f],rise=scale*(.011+f*.002)*released;
      n.position.x=base[0]+Z[0]*rise;
      n.position.y=base[1]+Z[1]*rise;
      n.position.z=base[2]+Z[2]*rise;
