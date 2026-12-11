@@ -470,7 +470,7 @@
     // step; with a jetpack owner aloft, in the air beside it through the shared flight helper, leading its Ooga's move,
     // and drifting with it as it falls; or, with `petRidesHat` in the owner's look, up onto the hat (`rideHat`). Out of
     // reach (`PET_SNAP`, a door, a relocation) it turns up at its spot. Hidden with its Ooga. Allocates nothing.
-    const PET_SNAP = 7, PET_STEP = 0.45, PET_HEIGHT = 0.5, PET_ARRIVE = 0.15;
+    const PET_SNAP = 7, PET_STEP = 0.45, PET_HEIGHT = 0.5, PET_ARRIVE = 0.15, PET_YAW = 1.5;
     const RUN = { height: 0.64, length: 0.52, walk: 8.2, sprint: 14.4, start: 2.6, stop: 1.0, settle: 0.5,
       blocked: 0.85, beyond: 3, walkStride: 4.6, stride: 2.8, bob: 0.095 };
     const resetPetRun = (pet) => {
@@ -500,7 +500,9 @@
         // portrait booth sets it, null to let go), and the hold it last answered, so a new one or a let-go snaps it there.
         // A hold on another floor than its Ooga's names that floor's height too (`y`, as the EntropyLab clean room's
         // viewing deck does for a pet whose Ooga is down on the lab floor): it then turns up only at that spot.
-        hold: null, held: null };
+        hold: null, held: null,
+        // Its Ooga's facing, eased: an Ooga at work snaps its aim about, and the spot a step behind it would swing with it.
+        yaw: NaN };
       pet.reptile = node.reptile ? BL.reptileGait.create(node) : null;
       measurePetRun(pet);
       resetPetRun(pet);
@@ -592,11 +594,14 @@
         if (pet.ride) { pet.ride.kind = 0; node.quaternion = null; node.cameraHidden = false; }
         return;
       }
-      const F = COMPANION_FOLLOW, h = r.rotation.y, sh = Math.sin(h), ch = Math.cos(h);
-      let tx = r.position.x - sh * pet.back + ch * pet.side, tz = r.position.z - ch * pet.back - sh * pet.side;
+      const F = COMPANION_FOLLOW;
       // Its Ooga's move since last frame; a jump further than a frame's walk is a relocation, which leads nothing.
       const mx = r.position.x - pet.ownX, my = r.position.y - pet.ownY, mz = r.position.z - pet.ownZ, relocated = !(Math.abs(mx) + Math.abs(mz) <= F.moved);
       pet.ownX = r.position.x; pet.ownY = r.position.y; pet.ownZ = r.position.z;
+      if (relocated || !pet.warm || !(pet.yaw === pet.yaw)) pet.yaw = r.rotation.y;
+      else if (dt > 0) pet.yaw = wrapAngle(pet.yaw + wrapAngle(r.rotation.y - pet.yaw) * Math.min(1, dt * PET_YAW));
+      const h = pet.yaw, sh = Math.sin(h), ch = Math.cos(h);
+      let tx = r.position.x - sh * pet.back + ch * pet.side, tz = r.position.z - ch * pet.back - sh * pet.side;
       // A legged companion keeps off the bed its Ooga is in: its spot is the ground beside the bed.
       const beside = node.legs && !pet.ride && ctx.petLanding && (resting || seat?.kind === "hammock") ? ctx.petLanding(r.position.x, r.position.z, true) : null;
       if (beside) { tx = beside.x; tz = beside.z; }
