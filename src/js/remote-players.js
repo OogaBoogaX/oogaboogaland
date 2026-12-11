@@ -765,10 +765,6 @@
           if (seat) playCabinet(entry, seat, dt);
           else unplayCabinet(entry);
           if (entry.cave.traits.gasMask || entry.cave.maskBreath) {
-            // Its owner's B raises the pose's flag 64 (crew.js `puff`) for a second: the mark goes up here as it rises.
-            const puffed = !!(rec.visual && rec.visual[3] & 64);
-            if (puffed && !entry.puffed) entry.cave.maskBreath?.cue();
-            entry.puffed = puffed;
             BL.bitcoinSmoke.breathe(entry.cave, root, fx, jetClock, !entry.cloud && !entry.beamIn);
           }
           if (entry.cave.pet) {
