@@ -790,5 +790,5 @@
     const contributors = async () => state === "unavailable" ? null : PUBLIC(now());
     return { kind: "fixture", state, bootstrap, session, signIn, signOut, audience, commons, commonsName, media, chats, startChat, chatPreview, rtc, contributors, dispose, pending: 0, demo };
   };
-  BL.oogaChatFixtures = { create, STATES, ROSTERS, VOICES, CHATS, rtc: null };
+  BL.oogaChatFixtures = { create, STATES, ROSTERS, VOICES, CHATS, demo, rtc: null };
 })();

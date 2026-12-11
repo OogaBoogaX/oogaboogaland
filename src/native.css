@@ -52,6 +52,28 @@
   box-sizing: border-box;
 }
 
+/* The current look (game-menu.js, docs/hud-layout.md), the Ember Den's: dark glass with a hairline edge, system lettering,
+   quiet translucent buttons, green for what is on and gold for the one thing to press. The island sets data-ui="next" on
+   every page but one opened with ui=classic; Ooga Chat always does. The wood and stone tokens turn to the glass here, so
+   every panel and dialog built from them follows without a rule of its own. */
+body[data-ui="next"] {
+  --ui-r: 12px; --ui-r-btn: 10px; --ui-r-in: 7px; --ui-r-pill: 99px;
+  /* A window's resize lines: an edge's line, and a corner's, drawn just outside the window's own corner. */
+  --ui-r-line: 2px; --ui-r-glow: calc(var(--ui-r) + 1px);
+  /* The one margin between the screen's edges and the buttons at its top: over the rail and the equipment row, beside
+     them at both sides, and (hud.js `fitNext`) under them, as far as a panel may come up. */
+  --ui-gap: 6px;
+  /* The poker player rail's glass (#poker's own), which every pop-up panel shares. */
+  --ui-glass: #0f1211e0; --ui-edge: #ffffff1f; --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ui-text: #ece9e2; --ui-muted: #a9a59c; --ui-face: #ffffff0f; --ui-face-edge: #ffffff26; --ui-face-hover: #ffffff1a;
+  --ui-on: #4fd08f; --ui-on-text: #c9f5dd; --ui-on-face: #2e7d5b33; --ui-on-ring: inset 0 0 0 1px #4fd08f55;
+  --ui-gold: #dfbe77; --ui-gold-bright: #f4dda2; --ui-gold-ink: #213023;
+  --planks: var(--ui-glass); --plank: #1c201e; --wood: #161a18; --wood-dk: #111413; --wood-edge: var(--ui-edge); --nail: transparent;
+  --stone: #171a19; --stone-dk: #ffffff14; --stone-lt: #1f2422; --slab-dark: #ffffff08; --tablet: #121514;
+  --ink: var(--ui-text); --ink-muted: #ece9e2b8; --ink-faint: #ece9e280;
+  --tablet-shadow: none;
+}
+
 /* The microphone dialog uses the voice-handoff title, slab and actions, and the same planked frame as the chat
    dialogs. Both apps load those shared rules; this dialog needs only its sizing and input layout here. */
 .microphone-dialog {
@@ -88,6 +110,29 @@
 @media (pointer: coarse) {
   .microphone-dialog .foot-button, .microphone-picker.foot-button { min-height: 44px; }
 }
+
+/* The one slider the island's Sound panel, the hangar's, the Ember Den's pages and Ooga Chat's Sound share: a 6px
+   track whose accent runs to --fill (set from script on every change) and a paper thumb. */
+:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 0; background: transparent; cursor: pointer; }
+:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 100%), rgba(243, 239, 228, 0.16) var(--fill, 100%));
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.5);
+}
+:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
+}
+:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(243, 239, 228, 0.16); }
+:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+:is(.sound-mixer, .hangar-sound, .den-page, .oc-sound) input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--wood-edge); border-radius: 50%; background: var(--paper); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
 
 button,
 input,

@@ -1,7 +1,8 @@
 /* Ooga Chat's own layout. The look (tokens, sign lettering, slabs, chips, the amber button) comes from ../native.css,
    which the island shares, and every panel wears the island's own rules (src/style.css, taken by scripts/ooga-chat.mjs
-   ISLAND_RULES); this file only places them: native tabs on top of one plank frame, the island's drawer, sized for a
-   phone first and centred on wider screens. */
+   ISLAND_RULES); this file only places them: a bar of the island rail's buttons (the face and the menu) over one glass
+   frame, the island's drawer, sized for a phone first and centred on wider screens. The page wears the island's current
+   look (body data-ui="next", native.css). */
 html,
 body {
   margin: 0;
@@ -30,58 +31,87 @@ body {
 
 .oc > * { flex: none; }
 
-.oc-tabs {
+/* The bar over the frame (ooga-chat-menu.js): the visitor's Ooga's face, the way back to the chats from The Commons,
+   and the menu at the right, each the island rail's glass button (style.css `.rail > .rail-button`). */
+.oc { position: relative; }
+.oc-bar {
   position: relative;
   z-index: 1;
   display: flex;
-  gap: 6px;
-  padding: 0 6px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 8px;
 }
 
-.oc-tab {
-  width: 58px;
-  height: 46px;
+.oc-bar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  height: 44px;
   padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-r);
+  background: var(--ui-glass);
+  box-shadow: 0 6px 18px #0006;
+  color: var(--ui-text);
+  font: 700 13px var(--ui-font);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+.oc-bar-button:hover { background: #1a1f1d; border-color: #ffffff4d; }
+.oc-bar-button:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+.oc-bar-button[aria-expanded="true"] { color: var(--ui-on-text); background: #13241c; border-color: var(--ui-on); box-shadow: var(--ui-on-ring), 0 6px 18px #0006; }
+.oc-bar-button svg { width: 22px; height: 22px; }
+.oc-back { padding: 0 14px 0 10px; }
+.oc-back span { font-size: 20px; line-height: 1; }
+.oc-menu-button { margin-left: auto; }
+/* The face fills its button, round-cornered inside the glass edge. */
+.oc-face { overflow: hidden; }
+.oc-face canvas { display: block; width: 42px; height: 42px; image-rendering: pixelated; }
 
-.oc-tab-face {
+/* The menu hangs under the bar at its right, the island's menu (style.css `.game-menu-*`) in its glass. */
+.oc .game-menu {
+  position: absolute;
+  top: calc(var(--safe-top) + 16px + 50px);
+  right: calc(var(--safe-right) + 16px);
+  z-index: 20;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  padding: 6px 13px 4px;
-  border: 3px solid var(--wood-edge);
-  border-bottom: 0;
-  border-radius: 8px 8px 0 0;
-  background: linear-gradient(180deg, var(--wood), var(--wood-dk));
-  box-shadow: 0 -2px 0 rgba(0, 0, 0, 0.2) inset;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 16px));
+  max-height: calc(100dvh - 90px - var(--safe-top) - var(--safe-bottom));
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-r);
+  background: #0f1211f7;
+  box-shadow: 0 14px 40px #0009;
+  color: var(--ui-text);
+  font: 500 13px/1.4 var(--ui-font);
+  outline: none;
 }
+.oc .game-menu[hidden] { display: none; }
+.oc .game-menu-list > button:disabled { opacity: 0.45; cursor: default; background: none; }
+.oc .game-menu-list > button:disabled > svg { color: var(--ui-muted); }
 
-.oc-tab svg { display: block; width: 100%; height: auto; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.5)); }
-.oc-tab:hover .oc-tab-face { background: linear-gradient(180deg, var(--plank), var(--wood)); }
-/* The chosen tab's face runs on over the frame's top border, so it reads as part of the frame. */
-.oc-tab[aria-selected="true"] .oc-tab-face {
-  height: calc(100% + 3px);
-  background: linear-gradient(180deg, #b8844a, var(--plank));
-  box-shadow: none;
-}
-.oc-tab:focus-visible { outline: none; }
-.oc-tab:focus-visible .oc-tab-face { outline: 2px solid var(--accent); outline-offset: -3px; }
+/* Sound: the microphone dialog's frame, a row naming the level over its slider, then the duelists' switch. */
+.oc-sound-row { display: flex !important; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px !important; }
+.oc-sound-value { color: var(--accent-text); font-family: var(--mono); font-size: 12px; }
+.oc-sound-check { display: flex !important; align-items: center; gap: 8px; font-size: 12px !important; }
+.oc-sound p { color: var(--ui-muted); font-size: 11px; }
 
 .oc > .oc-frame {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  border: 3px solid var(--wood-edge);
-  border-radius: var(--radius);
-  background: var(--planks);
-  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-r);
+  background: var(--ui-glass);
+  box-shadow: 0 14px 40px #0009;
   color: var(--paper);
 }
 
@@ -117,8 +147,8 @@ body {
 .oc-foot,
 .oc-note span {
   margin: 0;
-  color: #bbb4a6;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ui-muted);
+  font-family: var(--ui-font);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -150,22 +180,20 @@ body {
   margin-top: 12px;
 }
 
-/* A sign-in button, the design's: the plank's wood, its edge and nail shadow, the label in the panels' own type. */
+/* A sign-in button: the glass's quiet face, as the menu's account buttons are. */
 .oc-provider {
   min-height: 51px;
   padding: 9px 12px;
-  border: 2px solid var(--wood-edge);
-  border-radius: 6px;
-  background: linear-gradient(var(--plank), var(--wood));
-  color: var(--paper);
-  font: inherit;
-  font-weight: 600;
-  box-shadow: 0 3px 0 var(--nail);
+  border: 1px solid var(--ui-face-edge);
+  border-radius: var(--ui-r-btn);
+  background: var(--ui-face);
+  color: var(--ui-text);
+  font: 700 14px var(--ui-font);
   cursor: pointer;
 }
 
-.oc-provider:hover:not(:disabled) { filter: brightness(1.12); }
-.oc-provider:focus-visible { outline: 2px solid #ffd9a0; outline-offset: 2px; }
+.oc-provider:hover:not(:disabled) { background: var(--ui-face-hover); border-color: #ffffff4d; }
+.oc-provider:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
 .oc-provider:disabled { opacity: 0.4; cursor: default; }
 
 .oc-note {
@@ -173,12 +201,12 @@ body {
   gap: 6px;
   margin: 8px 0 1px;
   padding: 13px;
-  border: 1px solid #51483b;
-  border-radius: 5px;
-  background: #24211d;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-r-btn);
+  background: var(--slab-dark);
 }
 
-.oc-note strong { color: #ffd9a0; font-size: 12px; }
+.oc-note strong { color: var(--ui-gold-bright); font-size: 12px; }
 
 /* In the account row, the sign-in button spans the panel as it does on the sign-in screen. */
 .account > .oc-account-signin { flex: 1 1 100%; }
@@ -212,7 +240,7 @@ body {
   margin: 0;
   padding: 8px 12px;
   border: 1px solid rgba(216, 137, 43, 0.42);
-  border-radius: 6px;
+  border-radius: var(--ui-r-btn);
   background: rgba(216, 137, 43, 0.08);
   color: var(--paper);
 }
@@ -271,32 +299,33 @@ body {
   overflow: auto;
   margin: auto;
   padding: 16px 18px 18px;
-  border: 3px solid var(--wood-edge);
-  border-radius: var(--radius);
-  background: var(--planks);
-  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-r);
+  background: var(--ui-glass);
+  box-shadow: 0 14px 40px #0009;
   color: var(--paper);
   font: inherit;
 }
 .donation-popup::backdrop { background: rgba(0, 0, 0, 0.6); }
 .donation-popup .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.donation-popup h2 { margin: 0 0 12px; font-size: 14px; color: var(--paper); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.5)); }
+.donation-popup h2 { margin: 0 0 12px; font: 700 15px/1.2 var(--ui-font); color: var(--ui-text); }
 .donation-popup .modal-close {
   flex: none;
+  display: inline-grid;
+  place-items: center;
   width: 28px;
   height: 28px;
   margin: -4px -4px 0 0;
   padding: 0;
-  border: 2px solid var(--wood-edge);
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.22);
-  color: var(--paper);
-  font-size: 18px;
-  line-height: 1;
+  border: 1px solid var(--ui-face-edge);
+  border-radius: var(--ui-r-in);
+  background: var(--ui-face);
+  color: var(--ui-text);
+  font: 400 18px/1 var(--ui-font);
   cursor: pointer;
 }
 .donation-popup .modal-close:hover,
-.donation-popup .modal-close:focus-visible { background: rgba(0, 0, 0, 0.38); }
+.donation-popup .modal-close:focus-visible { background: var(--ui-face-hover); }
 #donation-fields {
   position: fixed;
   left: 0;
@@ -313,14 +342,12 @@ body {
 .donation-popup .help {
   margin: 12px 0 0;
   padding: 8px 12px;
-  border: 2px solid var(--stone-dk);
-  border-radius: 9px 7px 10px 8px;
+  border: 1px solid var(--stone-dk);
+  border-radius: var(--ui-r-btn);
   background: var(--tablet);
-  box-shadow: var(--tablet-shadow);
   color: var(--paper);
   font-size: 11px;
   line-height: 1.5;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
 }
 
 .oc-device { display: grid; gap: 6px; margin: 12px 4px 0; color: rgba(243, 239, 228, 0.78); font-size: 12px; }
@@ -338,7 +365,7 @@ body {
   margin: 12px 0 0;
   padding: 8px 12px;
   border: 1px solid var(--accent);
-  border-radius: 6px;
+  border-radius: var(--ui-r-btn);
   background: #241810;
   color: var(--paper);
 }
@@ -347,9 +374,7 @@ body {
 
 @media (max-width: 420px) {
   .oc { padding: calc(8px + var(--safe-top)) calc(8px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(8px + var(--safe-left)); }
-  .oc-tabs { gap: 4px; padding: 0 4px; }
-  .oc-tab { width: 52px; height: 42px; }
-  .oc-tab-face { padding: 6px 11px 4px; }
+  .oc .game-menu { top: calc(var(--safe-top) + 8px + 50px); right: calc(var(--safe-right) + 8px); }
   .oc-slab { padding: 14px 16px; }
 }
 /* At every width the panels keep tight: their own padding at 6px over and under and 8px at the sides, their rows 6px apart, the emoji bar and the footer
@@ -365,6 +390,8 @@ body {
   .oc > .oc-frame { border-right-width: 0; border-left-width: 0; border-radius: 0; box-shadow: none; }
   .oc-fixture-note { margin: 8px 8px 0; }
   .oc-device { margin: 6px 8px 0; }
+  .oc-bar { padding: 0 8px 6px; }
+  .oc .game-menu { top: calc(var(--safe-top) + 4px + 50px); right: calc(var(--safe-right) + 8px); }
 }
 /* With hosted chats on and no chat joined, the other tabs' emoji bars stand down: reactions belong to a chat
    (ooga-chat-panels.js `outOfChat`). */
@@ -376,7 +403,7 @@ body {
 html.iv-full .oc { position: fixed; z-index: 41; top: 0; right: 0; bottom: 0; width: var(--iv-side, min(420px, 42vw)); max-width: none; height: 100dvh; min-height: 0; margin: 0; }
 @media (max-aspect-ratio: 1 / 1) { html.iv-full .oc { top: var(--iv-split, 55dvh); left: 0; width: auto; height: calc(100dvh - var(--iv-split, 55dvh)); } }
 /* Full screen keeps the chat alone in that column, with no tabs over it. */
-html.iv-full .oc-tabs, html.iv-full .oc-fixture-note, html.iv-full .oc-device { display: none !important; }
+html.iv-full .oc-bar, html.iv-full .oc-tabs, html.iv-full .oc-fixture-note, html.iv-full .oc-device { display: none !important; }
 /* In a chat, full screen gives its title line a solid bar of its own across the view's top (Back, the chat's title over
    its counts, a host's Requests and Share), safe from the status bar, the land's tag and the fold button left out; the
    view starts under it and the chat's panel at its roster right under the view. A host's Requests panel drops from the
@@ -391,7 +418,7 @@ html.iv-full .oc-chat[data-space="on"] .hc-dock:not(:empty) {
   position: fixed; z-index: 43; margin: 0; top: calc(var(--iv-bar) + var(--safe-top)); left: 0; right: 0; max-height: calc(var(--iv-split, 55dvh) - var(--iv-bar) - var(--safe-top));
   padding: 0 var(--safe-right) 0 var(--safe-left); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
-html.iv-full .oc-chat[data-space="on"] .hc-dock > .hc-pop.hc-docked { margin: 0; border-width: 0 0 3px; border-radius: 0; }
+html.iv-full .oc-chat[data-space="on"] .hc-dock > .hc-pop.hc-docked { margin: 0; border-width: 0 0 1px; border-radius: 0; }
 @media (min-aspect-ratio: 1 / 1) {
   html.iv-full .oc-chat[data-space="on"] > .panel-title, html.iv-full .oc-chat[data-space="on"] .hc-dock:not(:empty) { right: var(--iv-side, min(420px, 42vw)); }
   html.iv-full .oc-chat[data-space="on"] .hc-dock:not(:empty) { max-height: calc(100dvh - var(--iv-bar) - var(--safe-top)); }

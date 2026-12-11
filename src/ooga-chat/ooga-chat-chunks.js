@@ -1,6 +1,5 @@
 // The code a staged Ooga Chat fetches only once a tab needs it, as the island's deferred.js does for its scenes:
-// `bananas` (the Bananas tab and Feed the Oogas, with donations.js), `panels` (Contributing Oogas, Online Oogas and
-// The Commons), `emoji` (the emoji bar and its picker with the whole emoji list, wanted only signed in), `hosts`
+// `bananas` (Feed the Oogas, with donations.js), `panels` (The Commons), `emoji` (the emoji bar and its picker with the whole emoji list, wanted only signed in), `hosts`
 // (hosted chats, ooga-chat-hosts.js, with the island view) and `live` (the island view's Live view: the game's renderer
 // and the island's ground, fetched only when the visitor turns it on), with what dresses its walkers, each fetched only
 // once one wears it (island-view-live.js): `hats` (the hats' geometry), `wardrobe` (the wardrobe's pieces) and `gear`
@@ -20,7 +19,7 @@
   const BL = window.BL = window.BL || {};
   const TIMEOUT_MS = 20000;
   // How each group shows it has arrived: the view its last module registers.
-  const PRESENT = { bananas: () => !!BL.oogaChatViews?.bananas, panels: () => !!BL.oogaChatViews?.online, emoji: () => !!BL.reactionBar,
+  const PRESENT = { bananas: () => !!BL.oogaChatDonor, panels: () => !!BL.oogaChatViews?.commons, emoji: () => !!BL.reactionBar,
     hosts: () => !!BL.oogaChatHosts, live: () => !!BL.islandViewLive, hats: () => !!BL.characterEquipment?.loaded,
     wardrobe: () => !!BL.equipmentWardrobe?.seeded, gear: () => !!BL.hubModels };
   // Fetched only on the visitor's word (the 3D view, and a look it shows), never by `prefetch` (scripts/ooga-chat.mjs OPT_IN).

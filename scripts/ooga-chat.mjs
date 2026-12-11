@@ -27,9 +27,9 @@ import { catalogBaseline } from "./character-catalog-build.mjs";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const app = join(root, "src", "ooga-chat");
 // The island modules the app may share: each loads nothing at load but window.BL and the document.
-export const SHARED = ["../js/microphone-picker.js", "../js/sign-glyphs.js", "../js/native-icons.js", "../js/donations.js", "../js/banana-panel.js", "../js/qr.js", "../js/banana-icon.js",
+export const SHARED = ["../js/microphone-picker.js", "../js/sign-glyphs.js", "../js/native-icons.js", "../js/donations.js", "../js/qr.js", "../js/banana-icon.js",
   "../js/jumbotron-font.js", "../js/factory-kiosk-core.js", "../js/factory-kiosk.js", "../js/donation-popup.js", "../js/chat-policy.js", "../js/emoji-data.js", "../js/reaction-policy.js",
-  "../js/zone-map.js", "../js/commons-log.js", "../js/format-large.js", "../js/roster-panel.js", "../js/contributor-identities.js", "../js/activity-repos.js",
+  "../js/commons-log.js",
   "../js/audience-tiles.js", "../js/emoji-keywords.js", "../js/reaction-bar.js", "../js/voice-handoff.js", "../js/duel-listening.js", "../js/chat-hosts.js",
   // The island view (island-view.js, with the hosted chats), and its 3D view: the game's own renderer, its models and the
   // cast to build each speaker's Ooga from, what dresses it as the island does (the hat and wardrobe catalogs and the
@@ -69,6 +69,8 @@ export const OPT_IN = ["live", "hats", "wardrobe", "gear"];
 // (docs/ooga-chat-hosts.md) put their views and look in a chunk of their own, `hosts`, with its own stylesheet, and only
 // their glue in the first load (the adapter's routes, the roster's ranks, the chosen chat, the tile menu's hook): 156.0 KB.
 // On 2026-11-23 the maintainer raised the budget to 256 KB for hosted chats, the first load then about 155.9 KB.
+// The app then lost its tabs for a bar and menu (ooga-chat-menu.js) in the island's glass: about 176.3 KB, with the
+// Bananas, Contributing Oogas and Online Oogas views gone from their chunks (bananas 35.4 KB, panels 8.6 KB).
 export const FIRST_LOAD_BUDGET = 256 * 1024;
 // The island's own rules for the panels the app shows as the island does (src/style.css), taken by selector each time
 // the app builds, so the two look the same from one source: every rule whose selectors begin with one of ISLAND_RULES
@@ -78,7 +80,7 @@ export const FIRST_LOAD_BUDGET = 256 * 1024;
 export const ISLAND_RULES = [".roster", ".players-", ".chat-", ".section-head", ".panel .chat-status", '.panel[data-panel="chat"] > .panel-title',
   ".help", ".link", ".account", ".foot-button", ".foot-primary", ".cloud-status", ".panel > .cloud-roster", ".cloud-tile",
   ".cloud-face", ".cloud-portrait", ".cloud-react", ".cloud-hand", ".cloud-pop", ".cloud-name", ".cloud-role",
-  ".cloud-mic", ".cloud-foot", ".cloud-mute", ".cloud-voice", ".reaction", ".panel-foot", ".voice-handoff", ".mic-icon"];
+  ".cloud-mic", ".cloud-foot", ".cloud-mute", ".cloud-voice", ".reaction", ".panel-foot", ".voice-handoff", ".mic-icon", ".game-menu"];
 // Pictures the app loads only when they are wanted, never on a first visit: the face sheet, when a stats strip opens, and
 // the island view's map, when a chat's speaker walks its island.
 export const LAZY_ART = ["ooga-faces.png", "island-view-main.webp"];

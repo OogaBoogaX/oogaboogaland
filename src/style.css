@@ -10283,26 +10283,6 @@ body[data-active-scene] :is(.world-clock, .world-block) {
 .sound-mixer[data-muted="true"] .sound-mixer-slab { opacity: 0.5; }
 .sound-mixer-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sound-mixer-foot p { margin: 0; font-size: 10px; line-height: 1; white-space: nowrap; color: var(--accent-text); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6)); }
-:is(.sound-mixer, .hangar-sound, .den-page) input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 0; background: transparent; cursor: pointer; }
-:is(.sound-mixer, .hangar-sound, .den-page) input[type="range"]::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 3px;
-  background: linear-gradient(to right, var(--accent) var(--fill, 100%), rgba(243, 239, 228, 0.16) var(--fill, 100%));
-  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.5);
-}
-:is(.sound-mixer, .hangar-sound, .den-page) input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 16px;
-  height: 16px;
-  margin-top: -5px;
-  border: 2px solid var(--wood-edge);
-  border-radius: 50%;
-  background: var(--paper);
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
-}
-:is(.sound-mixer, .hangar-sound, .den-page) input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(243, 239, 228, 0.16); }
-:is(.sound-mixer, .hangar-sound, .den-page) input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
-:is(.sound-mixer, .hangar-sound, .den-page) input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--wood-edge); border-radius: 50%; background: var(--paper); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
 @media (max-width: 380px) {
   .sound-mixer-row { grid-template-columns: minmax(0, 1fr) 38px; gap: 0 10px; padding: 6px 0 2px; }
   .sound-mixer-row input[type="range"] { grid-row: 2; grid-column: 1 / -1; }
@@ -18108,25 +18088,8 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
 /* The new layout (game-menu.js, docs/hud-layout.md), on every page but one opened with ui=classic. Its look is the Ember Den's (the poker tab's
    den pages): dark glass with a hairline edge, system lettering, quiet translucent buttons, green for what is on and
    gold for the one thing to press. The wood and stone the classic look is made of turn to that glass through their own
-   tokens, so every panel follows without a rule of its own; the rules below only take off what glass has no use for
+   tokens (native.css, shared with Ooga Chat), so every panel follows without a rule of its own; the rules below only take off what glass has no use for
    (carved lettering, nail heads, drop shadows) and place the rail, the menu, the drawer and the equipment row. */
-body[data-ui="next"] {
-  --ui-r: 12px; --ui-r-btn: 10px; --ui-r-in: 7px;
-  /* A window's resize lines: an edge's line, and a corner's, drawn just outside the window's own corner. */
-  --ui-r-line: 2px; --ui-r-glow: calc(var(--ui-r) + 1px);
-  /* The one margin between the screen's edges and the buttons at its top: over the rail and the equipment row, beside
-     them at both sides, and (hud.js `fitNext`) under them, as far as a panel may come up. */
-  --ui-gap: 6px;
-  /* The poker player rail's glass (#poker's own), which every pop-up panel shares. */
-  --ui-glass: #0f1211e0; --ui-edge: #ffffff1f; --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --ui-text: #ece9e2; --ui-muted: #a9a59c; --ui-face: #ffffff0f; --ui-face-edge: #ffffff26; --ui-face-hover: #ffffff1a;
-  --ui-on: #4fd08f; --ui-on-text: #c9f5dd; --ui-on-face: #2e7d5b33; --ui-on-ring: inset 0 0 0 1px #4fd08f55;
-  --ui-gold: #dfbe77; --ui-gold-bright: #f4dda2; --ui-gold-ink: #213023;
-  --planks: var(--ui-glass); --plank: #1c201e; --wood: #161a18; --wood-dk: #111413; --wood-edge: var(--ui-edge); --nail: transparent;
-  --stone: #171a19; --stone-dk: #ffffff14; --stone-lt: #1f2422; --slab-dark: #ffffff08; --tablet: #121514;
-  --ink: var(--ui-text); --ink-muted: #ece9e2b8; --ink-faint: #ece9e280;
-  --tablet-shadow: none;
-}
 
 /* The banner: no title, zone line, clock or block height, and no shade behind its buttons; the controls and sound
    buttons live in the menu. */
