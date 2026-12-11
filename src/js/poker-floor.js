@@ -267,19 +267,8 @@
   // and two below, 0.5 m tall, in its own xz plane with its top toward -z, centred on its origin. Flat convex pieces,
   // one cached geometry.
   const mark = () => once("mark", () => {
-    const geo = M.merge(), y = 0, hex = MARK.mark, dx = 0.01;
-    // In the mark's (u, v): u to its right, v up; the room's (x, z) = (u, -v).
-    const box = (u0, v0, u1, v1) => flat(geo, [[u0 + dx, -v0], [u1 + dx, -v0], [u1 + dx, -v1], [u0 + dx, -v1]], y, hex);
-    box(-0.13, -0.19, -0.06, 0.19);
-    box(-0.06, 0.13, 0, 0.19); box(-0.06, -0.03, 0, 0.07); box(-0.06, -0.19, 0, -0.13);
-    for (const u of [-0.105, -0.035]) { box(u - 0.0175, 0.19, u + 0.0175, 0.25); box(u - 0.0175, -0.25, u + 0.0175, -0.19); }
-    const bowl = (cv, r0, r1, n) => {
-      for (let i = 0; i < n; i++) {
-        const t0 = -Math.PI / 2 + i * Math.PI / n, t1 = t0 + Math.PI / n, at = (r, t) => [Math.cos(t) * r + dx, -(cv + Math.sin(t) * r)];
-        flat(geo, [at(r0, t0), at(r1, t0), at(r1, t1), at(r0, t1)], y, hex);
-      }
-    };
-    bowl(0.1, 0.03, 0.09, 8); bowl(-0.08, 0.05, 0.11, 8);
+    const geo = M.merge();
+    BL.bitcoinSmoke.markFaces(points => flat(geo,points,0,MARK.mark));
     geo.castShadow = false;
     return geo;
   });

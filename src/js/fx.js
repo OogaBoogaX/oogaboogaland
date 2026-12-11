@@ -494,6 +494,7 @@
     };
     const stats = () => ({ particles: particles.length, pool: particlePool.length, bubbles: bubbles.length, zzz: zzz.length, damageNumbers: damageCount });
     return {
+      camera, liteSmoke: renderer?.kind === "canvas2d",
       spawnParticle, burst, puff, clearParticles, say, sayAt, next, more, said, hush, speech: bubbleOf, zzzAt, damageNumber, showTicker, drawOverlay, warmVisibility, warmBlockers: visibility.warm, update: stepParticles, trimPool, reset, dispose, stats,
       // The overlay's projection without the scene's visibility gate, into one reused point (remote-players.js nameplates).
       projectRaw,
