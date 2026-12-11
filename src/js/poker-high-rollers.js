@@ -312,7 +312,7 @@
     const base=tableBase(lite),pokerChair=clubChair("#774854","#905f68",lite),bjChair=clubChair("#395c55","#56766b",lite);
     const blackjack=BL.blackjackFloor.build(blackjackPlaces,{...kit,chair:bjChair,base},lite,false);
     const pokerTables=[];
-    const rugs=[false,true].map(blue=>carpet(4.56*1.25,3.51*1.25,blue,lite));
+    const rugs=[1.5,1.25].map((scale,i)=>carpet(4.56*scale,3.51*scale,i===1,lite));
     const standZ=[PM.DEALER_Z-1.2,BL.blackjackFloor.DEALER_Z-1.2];
     const lamps=standZ.map(z=>readingLamp(lite,z));
     const apron=oval(PM.TOP_A,PM.TOP_B,[[.984,.686],[1.002,.69],[1.002,.716],[.986,.724]],champagne,lite?24:48);
