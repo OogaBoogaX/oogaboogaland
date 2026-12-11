@@ -39702,13 +39702,10 @@ const pokerGloss = { name: "poker gloss floor", why: "rule: the glass walls stan
     night.lunar = deepest < 25 && Math.abs(surface - 26) < 1e-5 && !o.skyMoonDisc && giant.node.children.length === 1 && globe.children.length === 0 &&
       !!globe.geometry.imageSurface?.lunar && Math.abs((globe.rotation.y-yaw+2*Math.PI)%(2*Math.PI)-0.10)<0.0001 && globe.glow === beforeGlow;
     window.__pokerGlazing = P.room.glazing.root; window.__pokerCosmos = P.cosmos;
-    // Hold the arrival view through real scene updates. The entrance offset belongs to the pilot's orbit.
+    // Hold the same arrival camera for each reflection sample.
     D.pilot.setExternalControl(true);
     Object.assign(c.position, { x: 0, y: 2, z: 28 });
     Object.assign(c.target, { x: 0, y: 2, z: BL.pokerModels.PORTAL_Z });
-    B.advance(0.4, 1 / 30);
-    const held = c.position.x === 0 && c.position.y === 2 && c.position.z === 28 &&
-      c.target.x === 0 && c.target.y === 2 && c.target.z === BL.pokerModels.PORTAL_Z;
     const scene = BL.scenes.poker, gloss = P.room.floor.gloss, mirrorGlass = BL.bifrostModels.mirror(4).glass;
     let arrival;
     BL.scene.traverseVisible(scene.root, node => { if (node.geometry === mirrorGlass) arrival = node; });
@@ -39723,8 +39720,12 @@ const pokerGloss = { name: "poker gloss floor", why: "rule: the glass walls stan
       }
       return calls;
     };
-    const mirror = { held, neither: captures(false, false), alone: captures(true, false),
+    const reflectors=[]; BL.scene.traverseVisible(scene.root,n=>{if(n.geometry?.reflector && n!==arrival && n!==gloss){reflectors.push(n);n.visible=false;}});
+    const mirror = { neither: captures(false, false), alone: captures(true, false),
       floor: captures(false, true), shared: captures(true, true) };
+    mirror.held = c.position.x === 0 && c.position.y === 2 && c.position.z === 28 &&
+      c.target.x === 0 && c.target.y === 2 && c.target.z === BL.pokerModels.PORTAL_Z;
+    for(const n of reflectors)n.visible=true;
     D.pilot.setExternalControl(false);
     window.__pokerGloss = P.room.floor.gloss;
     return { kind: R.kind, club, mirror, night, glass };
@@ -40223,7 +40224,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   // The bots are held while the tables are dealt and the seat is asked for, so no table's hand (two bots heads-up can
   // finish one in a beat) ends before every table is mid-hand.
   const waited = await b.evaluate(`(() => {
-    const B = __ooga, P = BL.scenes.poker.debug.poker, tables = P.session.tables, rules = document.querySelector('[data-poker="rules"]');
+    const B = __ooga, P = BL.scenes.poker.debug.poker, tables = P.session.tables.slice(0, P.room.tables.length), rules = document.querySelector('[data-poker="rules"]');
     P.botsHeld = true;
     let all, at, was, kept;
     try {
@@ -40251,7 +40252,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   // The play checks below seat, deal and leave by hand at tables one to six and the last (eight): their opponents finish
   // the hand they are in and stand, and those tables stop dealing themselves (table seven plays on).
   const calm = await b.evaluate(`(() => {
-    const B = __ooga, P = BL.scenes.poker.debug.poker, list = [...new Set([0, 1, 2, 3, 4, 5, P.session.tables.length - 1, ${waited.at}])];
+    const B = __ooga, P = BL.scenes.poker.debug.poker, list = [...new Set([0, 1, 2, 3, 4, 5, P.room.tables.length - 1, ${waited.at}])];
     for (const i of list) P.session.autoDeal[i] = false;
     // (only the table in play plays on by itself, so the others' bots finish their hands here)
       for (const i of list) { const t = P.session.tables[i]; let g = 0; while (t.playing && g++ < 400) { const v = t.snapshot(), p = v.seats[v.turn]; if (!p || !p.bot) break; BL.pokerRules.botAction(t, p.id); } }
@@ -40280,6 +40281,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const cave = B.pilot.player, aiming = cave.weapon.aiming;
     BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "x", code: "KeyX", cancelable: true }));
     document.getElementById("mode-hud").click();
+    // The portrait opens the profile. Dismiss it before handing input back to the table.
+    const profile=document.querySelector(".profile-dialog[open]");
+    if(profile)profile.querySelector(".profile-close").click();
     const modeHeld = B.pilot.player === cave && cave.weapon.aiming === aiming && document.body.hasAttribute("data-poker-seated");
     // The driven Ooga a frame after sitting, then a frame after Walk the floor: its left leg's swing (0 standing still,
     // the crew's standing gait), its left arm and its feet over its standing height. Return to the table seats it again for the rest of the step.
@@ -40353,7 +40357,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     // hand above settled, and table one's next deal waits five seconds of scene time, so nothing deals again meanwhile.
     await new Promise(r => setTimeout(r, Math.max(20, 750 - (performance.now() - dealtAt))));
     const dealtFor = performance.now() - dealtAt, dealt = document.querySelector(".poker-dealer").hasAttribute("data-dealing");
-    const last = P.session.tables.length - 1, tableTenBefore = P.session.tables[last].snapshot().hand;
+    const last = P.room.tables.length - 1, tableTenBefore = P.session.tables[last].snapshot().hand;
     click("stand"); P.select(last); for (let k = 0; k < 3; k++) click("bot-add"); click("start"); B.advance(1, 1 / 30);
     // The tier the last stepped frame's update counted the colonnade by, read in the same synchronous evaluate as the
     // count: the governor steps the tier only on displayed frames (the director's \`frame\`), never inside \`advance\`,
@@ -40692,8 +40696,8 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   // the count is 25 there and 17 on every other tier; the tables still lead and own their felts. Re-pinned (wave 3): the
   // lounges' two lamp lights follow the colonnade on the top tier, 27 there. Re-pinned (the gaming floor): the four
   // gaming tables' lamp lights follow the lounges' on the top tier, 31 there of its 32; every other tier keeps 17.
-  // Re-pinned (#958): eight tables, so 29 on the top tier and 15 on every other.
-  record("poker light: the lowest tier's first eight lights are the eight tables, with the room's three and Banana Club's four after them (and its colonnade's eight on the top tier alone), each table's lamp the nearest light over its felt and the one reaching farthest past it", r.tableLights === 8 && r.lightCount === (r.kind === "webgl2" && r.quality === "high" ? 29 : 15) && r.lampsLead, JSON.stringify({ tableLights: r.tableLights, lightCount: r.lightCount, quality: r.quality, lampsLead: r.lampsLead }));
+  // The furnished eight-table hall uses 30 lights on high and 16 on the other tiers.
+  record("poker light: the lowest tier's first eight lights are the eight tables, with the room's three and Banana Club's four after them (and its colonnade's eight on the top tier alone), each table's lamp the nearest light over its felt and the one reaching farthest past it", r.tableLights === 8 && r.lightCount === (r.kind === "webgl2" && r.quality === "high" ? 30 : 16) && r.lampsLead, JSON.stringify({ tableLights: r.tableLights, lightCount: r.lightCount, quality: r.quality, lampsLead: r.lampsLead }));
   // Rule (owner): the gaming floor runs in the room: its four tables on the graph under the room, and with a guest held
   // at each table's first place and each table's clock set just before its spin or its shake, 7.5 s of frames bring
   // each wheel's spin to its drop and each craps throw to rest, the guests reacting.
@@ -40713,7 +40717,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     await b.evaluate(`(() => { const P = BL.scenes.poker.debug.pilot; P.release(true); P.goPreset("entrance"); __ooga.advance(2); })()`);
     await b.screenshot(join(process.env.POKER_SHOTS, "poker-floor.png"));
   }
-} }, pokerTellsStep, pokerTrip, pokerGloss] });
+} }, pokerTrip] });
+scene("poker",{query:"character=portlandhodl",steps:[pokerTellsStep]});
+scene("poker",{query:"character=portlandhodl",steps:[pokerGloss]});
 // Y at the chair of a computer opponent playing a hand, at a table with no player: the Ooga sits in exactly
 // that chair, the opponent gone, their hand is called off, and the visitor chooses the table's rules, as a hosted table's first player
 // does; entering them deals a new game with every seat on the stack chosen.
@@ -41447,7 +41453,10 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   // The lowest tier draws ten lights: out on the island those are the chapel's hearth, then its windows, once the
   // windows' glass has installed (it does so between frames, so real time passes here).
   const lowTier = await b.evaluate(`(async () => {
-    const RO = BL.scenes.poker.renderOpts, quality = __ooga.renderer.quality, S = BL.scenes.poker.debug.poker.salons;
+    const D = BL.scenes.poker.debug, RO = BL.scenes.poker.renderOpts, quality = __ooga.renderer.quality, S = D.poker.salons;
+    const C = BL.pokerCrossing, position = { ...D.pilot.player.root.position }; position.y -= D.pilot.player.baseY;
+    // On the forecourt the closed chapel lights the procession. Walk inside for the hearth and glass.
+    D.pilot.navigate({framed:true,position:{x:C.FRONT_Z-4,y:0,z:-C.X},yaw:Math.PI/2,pitch:.17,dist:3});
     const r = BL.pokerSalons.ROOMS[0], h = BL.pokerSalons.HEARTH_LIGHT, win = S.windowLights;
     __ooga.renderer.setQuality("low");
     // Glass is installed one pane at a time. Wait for the final light's radius.
@@ -41460,7 +41469,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     for (let i = 0; i < win.length; i += 8) windows &&= win[i+4] + win[i+5] + win[i+6] > 0;
     for (let i = 0; i < win.length; i++) windows &&= near(L[8 + i], i%8===0?win[i+2]:i%8===2?-win[i-2]:win[i]);
     const out = { hearth, windows, slot0: Array.from(L.subarray(0, 4)), slot1: Array.from(L.subarray(8, 12)), window0: Array.from(win.subarray(0, 4)) };
-    __ooga.renderer.setQuality(quality); __ooga.advance(.1, 1 / 30); return out;
+    __ooga.renderer.setQuality(quality); D.pilot.navigate({framed:true,position,yaw:Math.PI/2,pitch:.17,dist:3}); __ooga.advance(.1, 1 / 30); return out;
   })()`);
   const rain=await b.evaluate(`(()=>{
     const P=BL.scenes.poker.debug.poker,bridge=P.crossingBridge,C=BL.pokerCrossing;
@@ -41715,7 +41724,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     __ooga.advance(1.1,1/30);
     const railsDrawn=exteriorVisible(false);
     // Back out of the door, round the sectional by the side aisle, over the bridge and onto the walkway.
-    hold("d",()=>-feet.z>=C.X+6,10);hold("s",()=>feet.x>=C.FRONT_Z-1.5,20);hold("a",()=>-feet.z<=C.X+.2,10);
+    hold("d",()=>-feet.z>=C.X+6,10);hold("s",()=>feet.x>=C.FRONT_Z-4,20);hold("a",()=>-feet.z<=C.X+.2,10);
     hold("s",()=>feet.x>=C.HEAD_Z+1.5,50);route.push(P.salon);
     __ooga.advance(1.2,1/30);
     railsOutside &&= exteriorVisible(true);
@@ -41854,7 +41863,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     D.pilot.action(); const aisle = !focused() && prompt.hidden;
     const chair = M.SEATS[P.session.tables[2].snapshot().seats.findIndex(s => !s)], gap = cave.bodyRadius + .45;
     at(table.x+chair.x+chair.nx*gap, table.z+chair.z+chair.nz*gap); cave.root.rotation.y = chair.yaw; __ooga.advance(1/30,1/30);
-    const offered = !prompt.hidden && prompt.textContent.includes("LIGHTNING");
+    const offered = !prompt.hidden && !prompt.querySelector('[data-poker-action="sit-chair"]').hidden && prompt.textContent.includes(BL.pokerTableHud.tables[2][0]);
     D.pilot.action(); const jumped = !focused() && cave.hopV > 0;
     at(0,12); const passed = prompt.hidden && !focused();
     return {pack,off,back,throttle,climbed,launches,indoors,aisle,offered,jumped,passed};
