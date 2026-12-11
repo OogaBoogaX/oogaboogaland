@@ -114,8 +114,9 @@
         const value=choices[key][indices[key]++];
         button.value=String(value);button.textContent=say(value);
       }
-      const setup=on && lastRules && stacks.includes(lastRules.stack) ? lastRules : currentSetup();
-      Object.assign(draft,setup);
+      // (only the rules: a live table's set-up also carries `host`, `awaiting` and the like, which must not ride the reply)
+      const { min, max, stack, act, pace, bots } = on && lastRules && stacks.includes(lastRules.stack) ? lastRules : currentSetup();
+      Object.assign(draft, { min, max, stack, act, pace, bots });
       if(!choices.min.includes(draft.min))draft.min=choices.min[0];
       if(!choices.max.includes(draft.max))draft.max=choices.max[2];
       if(!stacks.includes(draft.stack))draft.stack=stacks[0];
@@ -130,7 +131,8 @@
     const cancelRules = e => { e.preventDefault(); leaveRules(); };
     const startRules = () => {
       rulesDialog.close(); lastRules = { ...draft };
-      if (link) { chosen = first; send({ t: "setup", ...draft }); return; }
+      // (the table's server refuses a message over 120 characters by closing the connection)
+      if (link) { chosen = first; send({ t: "setup", min: draft.min, max: draft.max, stack: draft.stack, act: draft.act, pace: draft.pace, bots: draft.bots }); return; }
       const t = rules[table], set = practice;
       if (!t.setRules(draft)) { set.next = { ...draft }; hud.toast("Your rules start with the next hand."); return; }
       set.bots = t.setBots(draft.bots, botName(table));

@@ -42906,14 +42906,15 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
       seen.both && seen.bet && seen.label.startsWith("Bet 10 + 10 side") && seen.kept==="true" && seen.dropped==="false" && seen.off, JSON.stringify(seen));
   }
 }, {
-  name: "blackjack keeps the table when poker restores a seat", why: "regression: a live poker seat arriving after Sit closed blackjack during Reaching the live table and returned the Ember Den to My seat", run: async b => {
+  name: "blackjack keeps the table when poker restores a seat", why: "regression: Start game sent the live set-up's own fields with the rules, over the table server's 120-character limit, so it closed the connection and the rules came back after Reaching the live table (#1223); and a live poker seat arriving after Sit closed blackjack", run: async b => {
     const seen = await b.evaluate(`(async () => {
       const N = BL.net.state, G = BL.gameNet, B = __ooga, P = () => BL.scenes.poker.debug.poker;
       const was = { me: N.me, games: N.games, open: G.open, fetch: window.fetch };
       const sent = [];
       let pokerHooks = null, pokerAt = -1, bjReceive = null;
       const pokerLink = { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} };
-      const bjLink = { state: "connecting", refused: "", serverNow: () => Date.now(), send: () => bjLink.state === "live", close() { bjLink.state = "closed"; } };
+      const bjSent = [];
+      const bjLink = { state: "connecting", refused: "", serverNow: () => Date.now(), send: m => { bjSent.push(JSON.stringify(m)); return bjLink.state === "live"; }, close() { bjLink.state = "closed"; } };
       const game = BL.blackjackRules.create();
       window.fetch = (url, opts) => String(url).startsWith("/api/games/") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : was.fetch.call(window, url, opts);
       G.open = (kind, venue, h) => {
@@ -42940,11 +42941,14 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
         bjReceive({ s: { game: game.snapshot(), seat: 3, rest: 0, afar: 0, purse: 1000, pending: true, leaving: false, setup: { host: true, awaiting: true, waiting: false, bots: 2, ...game.state.rules } } });
         B.advance(1 / 30, 1 / 30);
         const before = { active: bj.active, seat: bj.seat, note: document.querySelector("[data-bj-note]")?.textContent || "", status: document.querySelector("[data-bj-status]")?.textContent || "", rules: !!document.querySelector("#blackjack-rules")?.open };
+        // Start game sends only the rules, inside the table server's 120-character limit, which closes the connection on a longer message.
+        document.querySelector('#blackjack-rules [data-bj="rules-done"]')?.click();
+        const setup = bjSent.find(m => m.includes('"setup"')) || "";
         table.join("u7", "portlandhodl", false, 2, undefined, 1000);
         pokerHooks.state({ s: { v: 1, table: pokerAt, game: table.snapshot("u7"), setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: 2, standing: false }, clock: null } });
         B.advance(1 / 30, 1 / 30);
         return {
-          opened, connecting, before,
+          opened, connecting, before, setup,
           after: { active: bj.active, seat: bj.seat, note: document.querySelector("[data-bj-note]")?.textContent || "", status: document.querySelector("[data-bj-status]")?.textContent || "", rules: !!document.querySelector("#blackjack-rules")?.open, den: document.querySelector("#poker-panel")?.dataset.den || "", pokerSeated: document.body.hasAttribute("data-poker-seated") }
         };
       } finally {
@@ -42955,6 +42959,9 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
     record("blackjack: a poker seat restored after Sit leaves the blackjack table open instead of closing it during Reaching the live table",
       seen.opened && /Reaching the live table/.test(seen.connecting) && seen.before.active && seen.before.seat === 3 &&
       seen.after.active && seen.after.seat === 3 && !seen.after.pokerSeated, JSON.stringify(seen));
+    const setup = seen.setup ? JSON.parse(seen.setup) : null;
+    record("blackjack: Start game sends only the rules, inside the table server's 120-character message limit",
+      !!setup && seen.setup.length <= 120 && Object.keys(setup).sort().join() === "act,bots,max,min,pace,stack,t" && !seen.after.rules, JSON.stringify(seen));
   }
 }, {
   name: "blackjack friend seat preview", why: "regression: a directory refresh must invalidate a stale adjacent seat choice", run: async b => {
