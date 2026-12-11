@@ -3,7 +3,7 @@
 // quests done and battles survived; what each level opens (weapons to buy and raise, health, a rank); a weapon's
 // mastery, earned by using it; and a ship level, 1 to `SHIP_CAP`, from sailing and sea fights, which opens the helm's
 // abilities, the larger ships to buy and their upgrades. Pure: no DOM, clock or randomness, loadable in Node and the
-// Worker, as keep-rules.js is.
+// Worker.
 (() => {
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window;
@@ -29,6 +29,8 @@
   const FOE_XP = [0, 20, 40, 70, 110, 160, 220, 300];
   const SHIP_CLASSES = ["small", "large", "galleon"];
   const SINK_XP = { small: 150, large: 400, galleon: 800 };
+  // The bananas a ship of each class pays whoever sank her (out at sea: a ShipWars match pays its win instead).
+  const SINK_BANANAS = { small: 25, large: 60, galleon: 120 };
   const TOWER_XP = 120;
   const QUEST_XP = { crystal: 300, cannon: 600, sails: 1500, shards: 1200, lanes: 800, outpost: 1500, redgalleon: 3000, wall: 4000 };
   const SEA_QUESTS = ["cannon", "sails", "lanes", "outpost", "redgalleon", "wall"];
@@ -234,7 +236,7 @@
       && Object.keys(sent.p.upgrades || {}).every((c) => ranks(SU[c], sent.p.upgrades[c], BU[c]));
   };
 
-  BL.keepProgress = { CAP, SHIP_CAP, TOTAL, SHIP_TOTAL, MAX_XP, MAX_SHIP_XP, need, shipNeed, levelOf, shipLevelOf, part, shipPart, FOE_XP, SINK_XP, QUEST_XP, BATTLE_XP, SEA_BATTLE_XP, SAIL_XP, TOWER_XP, SHIP_CLASSES,
+  BL.keepProgress = { CAP, SHIP_CAP, TOTAL, SHIP_TOTAL, MAX_XP, MAX_SHIP_XP, need, shipNeed, levelOf, shipLevelOf, part, shipPart, FOE_XP, SINK_XP, SINK_BANANAS, QUEST_XP, BATTLE_XP, SEA_BATTLE_XP, SAIL_XP, TOWER_XP, SHIP_CLASSES,
     scale, shipScale, HEALTH, healthAt, RANKS, rankOf, WEAPON_GATES, WEAPONS, MASTERY, MAX_MASTERY, gate, canBuy, canRaise, ACT_LEVEL, SHIP_BUY, UPGRADES, UPGRADE_IDS, UPGRADE_PRICE, COST, canBuyShip, rankOfUpgrade, nextUpgrade, fitted,
     SHOT, FIRE_SHOT, SHOT_KINDS, firesFire, canFireShot, enemyFires, GEAR, GEAR_IDS, canBuyGear,
     QUEST_GATE, QUEST_BANANAS, SEA_QUESTS, SHIPWARS_XP, SHIPWARS_BANANAS, shipwars, canTakeQuest, SHIP_RANKS, shipRankOf, summary,
