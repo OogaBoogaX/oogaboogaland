@@ -789,6 +789,8 @@
         row.style.setProperty("--place-ink", GROUP_INK[info.group] || "var(--ui-muted)");
         name.textContent = info.label;
         far.textContent = info.level || (Number.isFinite(info.x) ? `${metresTo(info.x, info.z)} m` : "");
+        // The place last chosen for a look, as the dialog marked it: its row says so, to a reader too.
+        if (info.selected) { row.setAttribute("aria-current", "true"); far.textContent = far.textContent ? `${far.textContent} · Last chosen` : "Last chosen"; }
         row.append(iconOf(info.name), name, far);
         row.addEventListener("click", () => pickPlace(info));
         section.append(row);
@@ -1000,7 +1002,10 @@
       // With the corner minimap off, closing the map let go of the place, which the next frame learns again: a Map
       // pressed before then learns it now, or it would open the old dialog in the map's place.
       if (!fullOpen && !mode) update(performance.now());
-      if (fullOpen || !mode || blocked || document.querySelector("dialog:modal")) return false;
+      // Asked afresh: the radar's own reading of it is up to `HIDE_CHECK_MS` old, and a Map pressed as the Controls panel
+      // closes would otherwise open the old dialog.
+      const scene = current();
+      if (fullOpen || !mode || !scene || blockedIn(scene)) return false;
       owner = current();
       places = BL.destinationMap.places?.() || []; lands = BL.destinationMap.lands?.() || [];
       buildPlaces(); setTab("places"); showSettings();
@@ -1075,6 +1080,11 @@
       sampled = shaded = painted = recheckAt = hideAt = 0; under = false;
       pin.on = false; tracked = selected.kind = ""; playerCount = 0;
     };
+    // A game, game mode or a modal dialog over the radar keep it hidden and the full map closed.
+    const blockedIn = scene => {
+      const body = document.body.classList;
+      return body.contains("game-mode") || body.contains("cloud-hopper-active") || body.contains("arcade-game") || GAMES.has(scene.id) || !fullOpen && !!document.querySelector("dialog:modal");
+    };
     const update = now => {
       // The radar's work runs only while it shows or the full map is open; otherwise the place is only kept known, so
       // the full map opens at once wherever it can draw.
@@ -1094,8 +1104,7 @@
           clearSurvey(); lastZone = zone; floorTitle = place; recheckAt = 0;
         }
         refresh(now);
-        const body = document.body.classList;
-        blocked = body.contains("game-mode") || body.contains("cloud-hopper-active") || body.contains("arcade-game") || GAMES.has(scene.id) || !fullOpen && !!document.querySelector("dialog:modal");
+        blocked = blockedIn(scene);
         // Under the ground (HQ, its basement, a chamber under a lake) the surface's map says nothing true: the floor plan.
         const top = map ? map.surfaceAt(at.x, at.z) : NaN;
         under = Number.isFinite(top) && at.y < top - UNDER;

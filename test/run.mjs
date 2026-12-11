@@ -24839,7 +24839,8 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
     const full = document.getElementById("minimap-full"), map = document.getElementById("destination-hud");
     return { open: full.open, oldClosed: !document.getElementById("destination-map").open, count: full.querySelectorAll("#minimap-places [data-place]").length,
       stayed: document.getElementById("detached-destination-name").textContent === "Pile",
-      focus: document.activeElement.id === "minimap-full-close", expanded: map.getAttribute("aria-expanded") };
+      focus: document.activeElement.id === "minimap-full-close", expanded: map.getAttribute("aria-expanded"),
+      current: full.querySelector('#minimap-places [aria-current="true"]')?.dataset.place };
   })()`);
   const preview = await b.evaluate(`(() => {
     const P = __ooga.pilot, actor = P.player, at = actor && { ...actor.root.position }, camera = { ...__ooga.camera.position };
@@ -24881,8 +24882,24 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape" });
   const closed = await b.evaluate(`!document.getElementById("minimap-full").open && document.activeElement.id === "destination-hud" && document.getElementById("destination-hud").getAttribute("aria-expanded") === "false" && __ooga.scene === "hub"`);
   const buttonClosed = await b.evaluate(`(() => { document.getElementById("destination-hud").click(); document.getElementById("minimap-full-close").click(); return !document.getElementById("minimap-full").open && document.activeElement.id === "destination-hud"; })()`);
+  // I opens the same map but is not the Map button: closing leaves the focus off it, or the next Space would press Map.
+  await b.evaluate(`document.getElementById("scene").focus()`);
+  for (const key of [["i", "KeyI"], ["Escape", "Escape"]]) {
+    await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: key[0], code: key[1] });
+    await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: key[0], code: key[1] });
+    if (key[0] === "i") await b.evaluate(`window.__keyOpened = document.getElementById("minimap-full").open`);
+  }
+  const keyed = await b.evaluate(`({ opened: __keyOpened, closed: !document.getElementById("minimap-full").open, focus: document.activeElement.id !== "destination-hud", expanded: document.getElementById("destination-hud").getAttribute("aria-expanded") === "false" })`);
+  // Map pressed as the Controls panel (a modal) closes opens the merged map, never the old dialog behind it.
+  const afterModal = await b.evaluate(`(() => {
+    document.getElementById("controls-help-button").click(); const shown = document.getElementById("controls-help").open;
+    document.getElementById("controls-help-close").click(); document.getElementById("destination-hud").click();
+    const r = { shown, merged: document.getElementById("minimap-full").open, old: !document.getElementById("destination-map").open };
+    BL.destinationMap.close(); return r;
+  })()`);
+  record("destinations: I opens and closes the map without moving the focus to Map, and Map pressed as Controls closes opens the merged map", Object.values(keyed).concat(Object.values(afterModal)).every(Boolean), JSON.stringify({ keyed, afterModal }));
   record("destinations: Map lists all thirteen named places, opens without travelling and Escape restores its focus",
-    opened.open && opened.oldClosed && opened.count === 13 && opened.stayed && opened.focus && opened.expanded === "true" && closed && buttonClosed
+    opened.open && opened.oldClosed && opened.count === 13 && opened.stayed && opened.current === "pile" && opened.focus && opened.expanded === "true" && closed && buttonClosed
       && names.every(name => tree.result.nodes.some(node => node.role?.value === "button" && node.name?.value.startsWith(name))), JSON.stringify({ opened, closed, buttonClosed }));
   await b.evaluate(`document.getElementById("destination-hud").click(); window.__mapElapsed = BL.scenes.hub.elapsed`);
   await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });

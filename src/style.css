@@ -18157,6 +18157,7 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
 .minimap-list button[hidden] { display: none; }
 .minimap-list button:hover { background: #ffffff0f; }
 .minimap-list button[aria-pressed="true"] { background: #f2c14e24; }
+.minimap-list button[aria-current="true"] { box-shadow: inset 2px 0 0 #f3efe480; }
 .minimap-list button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .minimap-list button small { flex: none; color: #a9a59c; font-size: 12px; }
 .minimap-list button svg {
