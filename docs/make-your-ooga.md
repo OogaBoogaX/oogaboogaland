@@ -1,48 +1,47 @@
-# Make your Ooga
+# Make your Ooga Booga Land character
 
-For a player and the AI helping them. If someone has asked you for a character in Ooga Booga
-Land, in any words ("make me a character in Ooga Booga Land", "add me to the game", "make my
-Ooga"), this page is the whole job: follow it in order, from section 1.
+Open an AI coding assistant that can search the web and work on your computer.
+In an empty folder, ask it to do one thing.
 
-An Ooga lives in the player's own public GitHub repository, `<login>/ooga-characters`,
-baked into plain data the island reads and checks (section 10). The player owns it and
-changes it there whenever they like, with no review. One small pull request to
-[OogaBoogaX/oogaboogaland](https://github.com/OogaBoogaX/oogaboogaland), a file of three
-lines, adds them to the island's cast once; that is what lets them sign in. This page says
-how to get the player set up, what to ask, how to build and show the Ooga on their own
-computer, and how to send it. `AGENTS.md` (Adding things, A contributor) holds the full
-build contract, [character-repos.md](character-repos.md) the repository's, and
-[character-bundles.md](character-bundles.md) the intake rules; this page is the short way in.
+```text
+make me a character in ooga booga land
+```
 
-Tell the player at the start what it takes from them, and do the rest yourself:
+You choose how your Ooga looks, what it says and whether it has a pet. You can
+use photos or just describe what you want. You'll see the result in the character
+studio on your computer and can change it before deciding whether to share it.
 
-- make a GitHub account, if they have none, and approve one sign-in in their browser;
-- answer a few questions at a time, and send a picture or two if they have them;
-- look at their Ooga in the studio, a page on their own computer, and say what to change;
-- say yes before anything is sent, once, when the Ooga is finished (section 8): it makes
-  their repository and opens the joining pull request;
-- install the island's GitHub App on that one repository, so the island's studio can save
-  their look to it later (a click on GitHub, section 10);
-- wait for it to go live: the joining pull request merges the next day, and the island
-  shows their Ooga after its next deploy. Only then can they sign in (section 9). Until
-  then they can visit [oogabooga.land](https://oogabooga.land) signed out.
+**For the assistant.** This is the official guide for that request, including
+"add me to the game" and "make my Ooga". Start at section 1 and follow it in order.
+Build the character and pet together in `src/characters/<handle>.js` in a local copy of
+[OogaBoogaX/oogaboogaland](https://github.com/OogaBoogaX/oogaboogaland).
+The player keeps the finished design in their public `<login>/ooga-characters`
+repository. Only a small joining file goes to the island (section 8). After
+it merges and the site deploys, the player can sign in. Later changes go
+straight to their repository (section 10).
 
-Every change after that goes to their repository, and shows within seconds.
+Read the [build rules](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/AGENTS.md)
+under **A contributor**, the [contribution rules](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/CONTRIBUTING.md),
+the [character repository guide](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-repos.md)
+and the [submission rules](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-bundles.md).
 
 ## 1. Get set up
 
-Do this first, before the file. Every step runs on the player's own computer. Ask before
-installing anything and before opening their browser. Never ask for a password, a token or
-a code: the player types those into GitHub themselves.
+Keep it direct. Ask one or two short questions at a time and wait for the answers.
+Skip the pep talk, emojis, praise and long checklist. A first message can be as
+short as "I'll help you set up the studio and show you the result before you
+decide whether to share it. Do you have a GitHub account?"
 
-**An agent that runs commands.** The studio, the check and the PR all run on the player's
-computer. A chat assistant that cannot run commands there can still hold the interview
-(section 2) and write the file, but say so plainly and offer the easy way on: a coding agent
-that works on their computer (Claude Code, Codex or another), started in an empty folder with
-the same request. A player who wants only plain data (section 4) can also send it from the
-browser without seeing it first: on GitHub, in the repository's `src/characters` folder,
-**Add file**, **Create new file** named `<login>.js`, paste the file, **Propose changes**, and
-open the pull request. GitHub makes the fork and the PR in their name.
+Do the technical work yourself where you can. Check what's already installed,
+reuse what works and troubleshoot errors. When the player needs to act, give
+one specific instruction at a time. Ask before installing software or opening
+the browser. Never ask for a password, token or code. The player enters those
+on GitHub themselves.
+
+**If you can't run commands on their computer**, say so. You can still help with
+the design in section 2. Give them a short summary of their choices to take to
+a local coding assistant in an empty folder, along with this guide. Pick up from
+what they already decided.
 
 **A GitHub account.** The Ooga belongs to one: its handle is the account's login, only that
 account (or a maintainer) can change it, and signing in on the island with it is what hands
@@ -79,12 +78,16 @@ That answer is the handle. Use it, never a login typed in the chat, and show it 
 check it is the account they mean: the intake takes the PR's author as the character's
 owner, and refuses a file named for anyone else.
 
-**The tools.** `git --version`, and `node --version` for Node 22 or newer. Install what is
-missing with their OK (Node from [nodejs.org](https://nodejs.org), or `brew install node`).
-Nothing else: there is no `npm install`.
+**The tools.** Check Git, Node 22 or newer and Chrome for the preview pictures.
+Install what's missing with their OK (Node from [nodejs.org](https://nodejs.org),
+or `brew install node`). There is no `npm install`.
 
-**Their copy of the repository.** Players cannot push to OogaBoogaX's repository; every Ooga
-arrives as a PR from the player's own fork:
+**Their copy of the repository.** Offer to set up a public copy on their GitHub
+account (a fork), download it and prepare a branch for their Ooga. Get permission
+for this setup first. It doesn't publish their design. Reuse an existing fork or
+local copy when possible. Check for work in progress before syncing or switching
+branches. For a new copy, use the commands below. Substitute the verified login
+for `<login>` or `<handle>` throughout.
 
 ```bash
 gh repo fork OogaBoogaX/oogaboogaland --clone --default-branch-only -- --depth 1
@@ -95,8 +98,10 @@ git switch -c ooga/<login>
 `--depth 1` fetches only the newest commit, about 100 MB in a few seconds. The whole
 history is several times that, and an Ooga needs none of it.
 
-A player who already has the clone: `git switch rock`, `gh repo sync`, `git pull`, then the
-branch.
+Look for their login in the cast and in `src/characters/`. If a character
+already exists, check for their `ooga-characters` repository. Use the current
+source as described in section 10, show it and ask what to keep. Avoid
+overwriting their work or sending a second joining request.
 
 **Commits in their name.** The intake reads every commit that changes the file, and each
 must belong on GitHub to the account that opens the PR; a commit whose author GitHub cannot
@@ -108,29 +113,29 @@ git config user.name "$(gh api user --jq .login)"
 git config user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
 ```
 
-**Open the studio now.** With their OK, start it and leave it running in the background for
-the whole session (section 7 says what it shows):
+**Open the studio now.** Ask to open the studio, take local previews as you work
+and run the character checks in section 7. With their OK, leave the studio
+running in the background for the session.
 
 ```bash
 npm run character:studio -- <login>
 ```
 
-With no file yet it shows the Ooga their login already gets, which is the place to start
-the interview: this is you today; what should change?
+With no file yet it shows the default Ooga for their login. Save a first preview
+for comparison before editing. Ask "What would you like to change?"
 
 ## 2. Interview first
 
-Do not write the file from one sentence. Ask a few questions at a time, in plain words,
-never as a form, and wait for the answers.
+Ask whether they have a photo, avatar, drawing or outfit in mind, or want to
+start from scratch. Pictures are optional. Keep reference images and private
+details out of the repository and submission. If you can't see an image, ask
+for a description. Confirm details you're unsure of and skip questions already
+answered. The studio's list at the top right puts any Ooga on the pad for
+comparison.
 
-**Pictures first.** Ask for anything to work from: a photo of themselves, their avatar, a
-drawing, a character or an outfit they like. Several help, and front, side and back help
-most. If you can see images, say back what you take from each (colours, hair, clothes, what
-they hold, a pet) and check it with them; if you cannot, ask them to describe it. Without a
-picture, offer the Oogas already on the island: the studio's list at the top right puts any
-of them on the pad, and "like that one, but" is a good start.
-
-Then, part by part, with the picture beside you:
+Use these as reminders as you go. Never send the whole list as a form. Ask
+what makes them recognisable, whether it's a favourite colour, a hobby or an
+inside joke. Offer a recommendation when they're unsure and accept "you decide".
 
 - **Build.** A male or a female Ooga? (`build: "normal"` or `build: "slim"`.) The studio's
   **Female** button shows a file-less Ooga in the other build, and
@@ -140,21 +145,34 @@ Then, part by part, with the picture beside you:
 - **Outfit.** What they wear on the chest, hips, legs and feet.
 - **Head.** Hair shape, a hat, a crown, glasses, earrings.
 - **In the hand.** A club is the default. A sword, an axe, a staff, a guitar, a bouquet?
-- **Company.** A pet at their heel? A bag, a shield, a pack?
+- **Accessories.** A bag, a shield, a pack?
 - **Voice.** One line for when they are poked and up to 24 idle lines, 160 characters each.
   Ask what they are like and what they would say: a catchphrase, a joke, how they talk.
 - **Name.** The handle is their GitHub login (section 1). A `display` name is cosmetic.
-- **How long they will wait.** Their joining pull request merges on its own the next day,
-  whatever their Ooga is drawn with, because the island draws it from their repository
-  (section 8).
 
-Before building, say the whole plan back in a few lines, sorted as section 3 sorts it, and
-wait for a yes.
+### A pet
+
+Ask explicitly, unless they've already answered. **"Would you like a pet? It
+could be one you know or one we invent."** If they decline, move on.
+
+For a real pet, ask for an optional photo and the detail they'd recognise
+from across the island. For an imaginary one, offer a couple of ideas. Find
+out its name, species or breed, size beside the Ooga, colours and markings.
+Use its personality to guide the expression, ears, tail and any collar or
+accessories. Let the player change the pet without changing the Ooga.
+
+Show examples in the studio. Try `timechainb` for a lion cub that follows on
+foot, flies with a jetpack and rests beside the hammock. Try `Bitcoin-Bill`
+for a pet that rides on the Ooga's head in flight and rests on its stomach
+in the hammock. Explain which existing movements fit their idea. A custom pet
+is baked with the Ooga in their repository. New behaviours need a game change
+(section 6).
 
 ## 3. Sort every wish before you build
 
-Tell the player which column each wish falls in, and offer the nearest plain-data choice
-where a wish does not fit.
+If they're undecided, offer two or three designs and let them mix details.
+Summarise the chosen look, pet and dialogue in a few lines. Explain how their
+choices fit the game, offer alternatives and **wait for a yes before building**.
 
 | | What it covers | How it reaches the island |
 |---|---|---|
@@ -226,7 +244,7 @@ your character file. Normal builds use the committed wearable archives; changes
 to your voice, body or hat do not require you to edit the shared catalog. Your
 authored Ooga changes with the reviewed character release. A maintainer separately
 reviews and publishes any shared hat update, retaining older wearable versions
-for players who keep them; see [Live character hats](character-equipment.md).
+for players who keep them; see [Live character hats](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-equipment.md).
 
 The limits a maintainer cannot waive:
 
@@ -285,7 +303,7 @@ a change to the game, reviewed as ordinary code, so ask a maintainer before prom
 - anything other players' pages must agree on beyond the shape itself;
 - a change to the shared bodies (how shoulders, hands or hips are built for everyone);
 - a new plain-data option;
-- a panel tab of their own. That is planned: [custom-tabs.md](custom-tabs.md) describes it
+- a panel tab of their own. That is planned: [custom-tabs.md](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/custom-tabs.md) describes it
   (text and a pixel icon, for everyone, signed-in players or contributors as the builder
   chooses, off by default until a visitor adds it). Until it is built, don't
   add a `tab` field; help the player write the tab's title, who should see it and its text in an issue instead.
@@ -338,10 +356,12 @@ and `<handle>:slim` its female build.
   page stays as it was; a hook that throws is named at the foot of the page, with the
   default Ooga standing in until it is mended.
 
-**Taking notes.** Tell the player how to give them: say what to change in plain words and
-where they saw it ("in the chair, the skirt cuts through her legs"), or send a screenshot of
-the studio. Take one note at a time, save, let the page reload in front of them, and ask
-whether it is right before the next.
+**After each design round**, inspect the result yourself, fix obvious problems
+and show fresh pictures from the game. Check that the studio loaded the custom
+Ooga successfully. Show the pet close up and beside its owner. Include the
+portrait and any angles or poses that show what changed. Ask "What would you
+like to change?" Accept plain words or a marked-up screenshot. Keep the parts
+they like and offer side-by-side comparisons when useful.
 
 Look at every round in each place, because each shows something else: standing from all
 round; the rifle out, for how the held thing lies on the back; the jetpack on, for the
@@ -350,50 +370,64 @@ fire, for hems, skirts and legs; the bed, on each side, for hair and hats on the
 stood beside it; the hammock, for the pet lying down beside it; night, for anything that
 glows; its own eyes, for what the hand holds.
 
-**A picture.** For a still to send or to set beside a reference:
+**Show the still and spin every round.** Run this for the default Ooga and
+again after each round of edits.
 
 ```bash
 npm run character:preview -- <handle>
 ```
 
-draws the Ooga from the front, three-quarter, side and back, with its head, trunk, legs,
-held thing and pet close up, to `untracked/character-preview/<handle>.png`, and turns it
-once round in `untracked/character-preview/<handle>.gif`. Take the player's notes one at a
-time. Expect many small rounds.
+Show the player both files in the chat, inline or as attachments. The PNG
+shows the front, three-quarter, side and back views with close-ups of the
+head, trunk, legs, held item and pet. The GIF turns the Ooga all the way
+round. Each run replaces `untracked/character-preview/<handle>.png` and
+`<handle>.gif`. Keep separate copies of the first preview and versions the
+player wants to compare.
 
-**Show the spin every round.** After each round the player approves, run the preview and
-put the GIF in front of them in the chat itself (inline, or as an attachment where your chat
-cannot show it inline), so they see the change from all round without opening anything.
-The same GIF suits the PR's description; keep it out of the PR's diff, which holds only the
-character file.
+When local capture tools allow, show a short studio clip of walking and
+flying with the pet or settling at the hammock. Otherwise use screenshots
+and the live studio. If capture fails, say so and help the player see it
+locally. Use actual game renders for approval.
 
-**The check.**
+**Final checks.** With the player's permission, run these on the finished design.
 
 ```bash
 npm run character:check -- <handle>
-```
-
-runs the intake's own screen on the file and says which lane it lands in, why, and how
-full the file is. It cannot check ownership: GitHub settles that from the PR.
-
-```bash
+npm run build
+node --check src/characters/<handle>.js
 npm run test:unit
 ```
 
-must pass before the PR. It builds every Ooga and checks their stowed gear, and takes a
-minute or two. If it names the player's own handle under `characters:`, look at the file's
-`joined` and `lastCommit` first (section 4).
+The character check reports size and how intake would treat the whole file.
+With a personal repository, the bake checks the design and only the joining
+file goes through intake. GitHub checks
+ownership on the pull request. The unit tests build every Ooga and check its
+stowed gear. Fix problems and repeat affected checks. Report any gaps. The
+unit tests must pass before submission. If they name the player's handle
+under `characters:`, check `joined` and `lastCommit` first (section 4).
+
+**Final approval.** Show the starting and finished Ooga together, the pet,
+dialogue and check results. Offer the player their favourite pictures and
+clips to keep outside the submission. Ask "Are you happy with this version,
+or would you like to change anything?" Wait for explicit approval of the
+finished design before asking to commit. Approval of the plan or praise for
+one detail doesn't count.
 
 ## 8. Send it: the repository and the joining PR
 
-**Send it once, finished.** Every round of changes happens on the player's computer, in the
-studio, before anything is sent. Send it when the player says the Ooga is done, not after
-each round. Ask the player before each step: both put their work on GitHub, in public.
+**Send it once, finished.** Keep design rounds local. Ask separately before
+creating a public repository, committing locally, pushing to GitHub and
+submitting the joining PR. Explain what each step will share and stop where
+the player chooses. Check the author and staged files before each commit.
+Keep private details, reference photos and previews out of both repositories.
 
 **1. Their repository.** Make `<login>/ooga-characters` as section 10 says (**Make it**),
 then bake the Ooga into it and push (**Bake and push a change**, steps 2 and 3). Bake from
 the character file you built in sections 4 to 7; the bake copies that file into the
 repository too, so it is kept there, in the player's own hands, from now on.
+
+Give them a link to their repository after the push. Ask "Would you like me
+to submit your Ooga to the game for review?"
 
 **2. The joining PR.** The island reads a repository only for a handle already in its cast,
 and signs in only an account whose Ooga it has. One small file puts them there. On the
@@ -451,7 +485,8 @@ file and the plan from section 2, sorted as section 3 sorts it, as the PR's desc
 
 ## 9. Tell them what happens next
 
-Finish by telling the player, in plain words, where their Ooga is and what is left:
+Give the player the PR link. Explain what happens next and verify the live
+site before saying their Ooga is playable.
 
 - **It is sent, not live.** The bot's comment on the PR says which bundle took it. The
   joining file merges at or after the next midnight UTC (a whole file sent without a
@@ -479,7 +514,7 @@ Finish by telling the player, in plain words, where their Ooga is and what is le
 A player keeps their Ooga in a repository of their own and changes it there: no PR, no
 bundle, no waiting for a maintainer. The island finds the repository by
 its name, reads it when they sign in, checks it, and shows the new look to everyone around
-them. The whole design is in [character-repos.md](character-repos.md); this section is what
+them. The whole design is in [character-repos.md](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-repos.md); this section is what
 you do.
 
 **The joining file first.** The island reads a repository only for a handle already in its
@@ -611,11 +646,12 @@ a change to the character file's own code.
    reaches the island's cast (the usual pull request, section 9), the island shows this
    revision exactly as baked, and its studio can change the hat, mask, pet species and pet size
    over it. Tell the player so.
-3. Commit and push, with the player's OK:
+3. With the player's permission, commit the files locally. Ask before pushing
+   the commit to their public repository.
 
    ```bash
    cd ../ooga-characters
-   git add ooga.json characters
+   git add ooga.json characters/<login>/character.json characters/<login>/src/<login>.js
    git commit -m "Update <login>'s Ooga"
    git push
    ```
@@ -655,7 +691,7 @@ for them, in these words:
   new body allows it, and otherwise shows their default Ooga until they upgrade.
 - Wherever a fallback shows, their tooltip and the studio say so.
 
-The whole rule is Body versions and lands in [character-repos.md](character-repos.md). Never
+The whole rule is Body versions and lands in [character-repos.md](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-repos.md). Never
 work round it in a character file: no hook, data or file layout changes what a place draws.
 
 ### Save from the studio
