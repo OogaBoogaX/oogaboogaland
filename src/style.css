@@ -539,7 +539,8 @@ body[data-active-scene="hub"] .home-link {
    `.mode-hud` buttons (character, sound and the controls reference, which has no rows for this scene) stay out of it;
    its panels are hidden through the HUD (`setPanelsHidden`), as every game's are. */
 body[data-active-scene="block"] .world-block,
-body[data-active-scene="block"] .mode-hud {
+body[data-active-scene="block"] .mode-hud,
+body[data-active-scene="block"] .view-hud {
   display: none;
 }
 
@@ -5845,7 +5846,8 @@ button.keep-level-card:focus-visible {
 .weapon-hud,
 .rescue-hud,
 .magazine-hud,
-.jetpack-hud {
+.jetpack-hud,
+.view-hud {
   grid-column: 1;
   position: relative;
   display: flex;
@@ -5887,7 +5889,9 @@ button.keep-level-card:focus-visible {
 .magazine-hud:focus-visible,
 .jetpack-hud:hover:not(:disabled),
 .jetpack-hud.virtual-hover:not(:disabled),
-.jetpack-hud:focus-visible {
+.jetpack-hud:focus-visible,
+.view-hud:hover,
+.view-hud:focus-visible {
   /* A solid colour, as at rest: the background fades between two colours, never a colour and a gradient, which would
      show the button see-through for the length of the fade. */
   background: #2a2622;
@@ -5901,7 +5905,8 @@ button.keep-level-card:focus-visible {
 .weapon-hud:active,
 .rescue-hud:active,
 .magazine-hud:active:not(:disabled),
-.jetpack-hud:active:not(:disabled) {
+.jetpack-hud:active:not(:disabled),
+.view-hud:active {
   transform: translateY(1px);
 }
 
@@ -6129,6 +6134,20 @@ body[data-ui="next"] .presets [data-action="leave"] {
   justify-content: center;
   padding: 0;
   cursor: pointer;
+}
+
+/* The view's button beside the face (hud.js): a target, lit amber in combat. Touch screens only; a mouse has X. */
+.view-hud {
+  flex: none;
+  justify-content: center;
+  width: 52px;
+  padding: 0;
+  cursor: pointer;
+}
+.view-hud-icon { width: 26px; height: 26px; color: rgba(243, 239, 228, 0.78); }
+.view-hud[data-combat="true"] .view-hud-icon { color: var(--accent); }
+@media not (pointer: coarse) {
+  #view-hud { display: none; }
 }
 
 .jetpack-hud[data-equipped="true"] .jetpack-icon {
@@ -14211,7 +14230,7 @@ body[data-poker-seated="true"] #joy-move, body[data-poker-seated="true"] #joy-lo
 body[data-poker-table-view="true"] #joy-move, body[data-poker-table-view="true"] #joy-look, body[data-poker-table-view="true"] #act { visibility: hidden; }
 /* At a card table (seated at poker or blackjack, or a poker table's 2D view) the view is the table's, so the face
    button, which switches between carry and combat, has nothing to do. */
-body:is([data-poker-seated="true"], [data-poker-table-view="true"], :has(#blackjack-panel:not([hidden]))) #mode-hud { display: none; }
+body:is([data-poker-seated="true"], [data-poker-table-view="true"], :has(#blackjack-panel:not([hidden]))) :is(#mode-hud, #view-hud) { display: none; }
 @keyframes poker-deal { from { opacity: 0; translate: 0 -9px; } to { opacity: 1; translate: 0 0; } }
 @media (max-width: 1080px) {
   .poker-table-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -15764,7 +15783,7 @@ body[data-active-scene="arcade"] #destination-hud:not([hidden]) { display: flex;
 .mode-roster-icon { width: 34px; height: 44px; }
 #mode-hud[data-selected="true"] .mode-roster-icon { display: none; }
 /* While the next place enters in slices (director.js `arriving` to `arrived`) its HUD has not been told whose face to show. */
-body[data-entering] #mode-hud { visibility: hidden; }
+body[data-entering] :is(#mode-hud, #view-hud) { visibility: hidden; }
 
 /* Cloud Hopper keeps the route visible beneath a small clock; its title and results share the arcade's wood and stone. */
 .cloud-hopper-hud {
@@ -16222,8 +16241,8 @@ body[data-active-scene] #controls-help-button { display: flex; align-items: cent
 #cabinet-backdrop[hidden], #cabinet-foreground[hidden] { display: none; }
 #cabinet-foreground { width: 100vw; height: 100vh; max-width: none; max-height: none; pointer-events: none; z-index: 200; margin: 0; padding: 0; }
 .stage.cabinet-display { position: absolute; overflow: hidden; isolation: isolate; background: #080604; container-type: inline-size; --safe-top: 0px; --safe-bottom: 0px; --safe-left: 0px; --safe-right: 0px; }
-.cabinet-display :is(.topbar, .bottom-bar, .joysticks, #equipment-hud, #mode-hud, #act, #position-debug) { visibility: hidden; }
-body[data-cabinet-phase]:not([data-cabinet-phase="idle"]):not([data-cabinet-phase="playing"]) :is(#position-debug, .equipment-hud, .mode-hud, .joysticks) { visibility: hidden; }
+.cabinet-display :is(.topbar, .bottom-bar, .joysticks, #equipment-hud, #mode-hud, #view-hud, #act, #position-debug) { visibility: hidden; }
+body[data-cabinet-phase]:not([data-cabinet-phase="idle"]):not([data-cabinet-phase="playing"]) :is(#position-debug, .equipment-hud, .mode-hud, .view-hud, .joysticks) { visibility: hidden; }
 body[data-cabinet-phase]:not([data-cabinet-phase="idle"]):not([data-cabinet-phase="playing"]) .sheet { visibility: hidden; }
 .cabinet-display .race:has(.game-intro:not([hidden])) :is(.race-hud, .carnival-coach, .carnival-touch) { visibility: hidden; }
 .cabinet-display .game-intro:not([hidden]) {
@@ -18147,6 +18166,21 @@ body[data-ui="next"] .rail > .account-top[data-signed="true"] { display: none; }
 body[data-ui="next"] .rail > .account-top[data-signed="false"] { width: auto; padding: 0 14px 0 10px; gap: 6px; color: var(--ui-gold-ink); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold)); border-color: var(--ui-gold-bright); }
 body[data-ui="next"] .rail > .account-top[data-signed="false"]::after { content: "Sign in"; font: 700 13px var(--ui-font); }
 body[data-ui="next"] .rail > .account-top[data-signed="false"] .account-out { display: none; }
+/* The driven Ooga's face, left of the bell, a rail button like the others: the face centred in it, nothing else of the
+   equipment row's face tile (its name, health or roster mark) beside it. */
+body[data-ui="next"] .rail > .mode-hud#mode-hud {
+  position: relative; inset: auto; display: flex; align-items: center; justify-content: center; flex: none;
+  box-sizing: border-box; width: 44px; min-width: 0; height: 44px; margin: 0; padding: 0;
+  border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: var(--ui-glass); box-shadow: 0 6px 18px #0006;
+  color: var(--ui-text); cursor: pointer; transform: none; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
+body[data-ui="next"] .rail > .mode-hud#mode-hud:hover { background: #1a1f1d; border-color: #ffffff4d; }
+body[data-ui="next"] .rail > .mode-hud#mode-hud:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+body[data-ui="next"] .rail > #mode-hud[hidden] { display: none; }
+body[data-ui="next"] .rail > #mode-hud .mode-face-icon { position: absolute; inset: 0; display: block; width: 34px; height: 34px; margin: auto; transform: none; object-fit: contain; }
+body[data-ui="next"] .rail > #mode-hud :is(.mode-health, .mode-name) { display: none; }
+/* Sign in as tall as every other rail button, whatever the equipment's own button rules say. */
+body[data-ui="next"] .rail > .account-top[data-signed="false"] { box-sizing: border-box; height: 44px; min-height: 44px; max-height: 44px; }
 
 /* The place's own strip at the top left (its views, its game's buttons), as quiet glass buttons. */
 body[data-ui="next"] .topbar > .presets { gap: 6px; }
@@ -18219,12 +18253,15 @@ body.game-mode .notification-pops { display: none; }
   body[data-ui="next"] .message-log > :nth-last-child(n+5) { display: none; }
   body[data-ui="next"]:has(#message-stack > :not([hidden])) .message-log { top: calc(var(--banner-controls-bottom, 64px) + 52px); }
 }
-body[data-ui="next"] :is(.mode-hud, .chips-hud, .gorilla-hud, .primary-hud, .weapon-hud, .rescue-hud, .magazine-hud, .jetpack-hud) {
+body[data-ui="next"] :is(.mode-hud, .chips-hud, .gorilla-hud, .primary-hud, .weapon-hud, .rescue-hud, .magazine-hud, .jetpack-hud, .view-hud) {
   border: 1px solid var(--ui-edge);
   border-radius: var(--ui-r);
   background: var(--ui-glass);
   box-shadow: 0 6px 18px #0006;
 }
+/* The club alone needs no more room than its icon: a square as tall as the row, the club in its middle. */
+body[data-ui="next"] .primary-hud { width: 52px; justify-content: center; }
+body[data-ui="next"] .primary-hud .weapon-toggle { display: flex; align-items: center; justify-content: center; margin: 0 auto; }
 
 /* The panels' drawer has no tabs: the panels' button in the rail opens the list of the panels, which opens one in the
    drawer, or in a window of its own beside it (sheet.js) while the drawer is up on another. */

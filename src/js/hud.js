@@ -322,6 +322,7 @@
       boardHead: $("board-head"), boardPause: $("board-pause"), boardResize: $("board-resize"),
       act: $("act"),
       mode: $("mode-hud"),
+      view: $("view-hud"),
       modeDestination: $("destination-hud"),
       modeDestinationLabel: $("destination-hud-label"),
       modeFree: $("freeroam-icon"),
@@ -767,6 +768,8 @@
       const stateChanged = combat !== modeCombat || view !== modeView || combatEnabled !== modeCombatEnabled;
       const showMode = visible;
       if (el.mode.hidden === showMode) el.mode.hidden = !showMode;
+      const showView = showMode && !!cave;
+      if (el.view && el.view.hidden === showView) el.view.hidden = !showView;
       const showDestinations = visible && destinationNames.length > 0;
       if (el.modeDestination.hidden === showDestinations) el.modeDestination.hidden = !showDestinations;
       const geometry = selected ? (gorilla ? (gorilla.visualHead || gorilla.parts.head).geometry : cave.parts.head.geometry) : null;
@@ -801,15 +804,25 @@
         el.mode.dataset.shooter = String(selected && combat && combatEnabled);
         el.mode.dataset.combat = String(selected && combat);
         el.mode.dataset.view = selected ? view : "detached";
-        el.mode.setAttribute("aria-pressed", String(selected && combat));
+        // With profiles the face opens one and switches nothing, so it is not a toggle (the rail lights a pressed button).
+        if (BL.profileOpen) el.mode.removeAttribute("aria-pressed");
+        else el.mode.setAttribute("aria-pressed", String(selected && combat));
         const look = combatEnabled || gorilla ? combat ? "combat" : "carry" : combat ? "cursor look" : "drag to look";
         const change = combatEnabled || gorilla ? "combat or carry mode" : "cursor look or click-and-drag look";
+        const press = BL.profileOpen ? "Press for the profile" : `Press to switch ${change}`;
         el.mode.setAttribute("aria-label", gorilla
-          ? `${shown}'s gorilla; ${view} view; ${look}. Press to switch ${change}`
+          ? `${shown}'s gorilla; ${view} view; ${look}. ${press}`
           : selected
-          ? `${shown}; ${view} view; ${look}. Press to switch ${change}`
+          ? `${shown}; ${view} view; ${look}. ${press}`
           : "Choose an Ooga. Open the Oogas panel");
-        el.mode.title = gorilla ? `${shown}'s gorilla · ${view} · ${look}` : selected ? `${shown} · ${view} · ${look}` : "Choose an Ooga";
+        if (el.view) {
+          const next = combatEnabled || gorilla ? combat ? "carry" : "combat" : combat ? "click-and-drag look" : "cursor look";
+          el.view.dataset.combat = String(selected && combat);
+          el.view.setAttribute("aria-pressed", String(selected && combat));
+          el.view.setAttribute("aria-label", `Switch to ${next}`);
+          el.view.title = `Switch to ${next}`;
+        }
+        el.mode.title = BL.profileOpen && selected ? `${shown} · Profile` : gorilla ? `${shown}'s gorilla · ${view} · ${look}` : selected ? `${shown} · ${view} · ${look}` : "Choose an Ooga";
       }
     };
     setDetachedView(detachedPreset);
@@ -1924,8 +1937,11 @@
     on(window, "blur", () => finishAttack(true));
     on(document, "visibilitychange", () => { if (document.hidden) finishAttack(true); });
     on(el.attack, "contextmenu", (e) => e.preventDefault());
+    // The face opens the driven Ooga's Character Profile (profile-island.js; a gorilla's, its Ooga's), where its owner
+    // edits it; carry or combat is X, or on a touch screen the target beside it (`view`). With no profiles on the page
+    // it switches them as it did.
     const pressMode = () => {
-      if (modeSelected) { if (actionHandler) actionHandler("mode-toggle"); }
+      if (modeSelected) { if (BL.profileOpen && modeName) BL.profileOpen(modeName); else if (actionHandler) actionHandler("mode-toggle"); }
       else {
         document.body.dataset.bannerOogas = "true";
         sheet.selectTab("roster");
