@@ -331,6 +331,8 @@
     }
     // N spins a driven Ooga's nunchaku, C changes the colourway of one built with two.
     if (BL.controls.matches(e, "twirl") && !e.repeat && crew.twirl()) return;
+    // B puffs the Bitcoin mark from a driven Ooga's gas mask; the director passes the key on for one (`ownKey`).
+    if (BL.controls.matches(e, "puff") && crew.player?.traits.gasMask) { if (!e.repeat) crew.puff(); return; }
     if (BL.controls.matches(e, "tint") && !e.repeat && crew.toggleTint(crew.player)) return;
     if (BL.controls.matches(e, "swapWeapon")) pilot.weaponAction("weapon-toggle");
     if (BL.controls.matches(e, "attack")) pilot.weaponAction("weapon-fire");
@@ -531,6 +533,7 @@
     voiceZone: "lab.hall",
     micKey: true,
     id: "lab", enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, leave, stats, liveGeometry,
+    ownKey: e => BL.controls.matches(e, "puff") && !!crew?.player?.traits.gasMask,
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null, summonAgent: null,
     get inMotion() {
       return pile.inMotion || fx.inMotion;
@@ -542,6 +545,7 @@
     if (!touch && player) {
       if (!pilot.birdsEye && player.traits.nunchaku && player.state !== "sleeping" && !player.camp.burning && !player.camp.rolling) help.rows.push(H.row(BL.controls.shortcutKeys("twirl"), "Twirl nunchaku"));
       if (player.tint) help.rows.push(H.row(BL.controls.shortcutKeys("tint"), "Change colourway"));
+      if (player.traits.gasMask) help.rows.push(H.row(BL.controls.shortcutKeys("puff"), "Puff a ₿ from your mask"));
     }
     help.title = "Lab · " + help.title; return help;
   };
