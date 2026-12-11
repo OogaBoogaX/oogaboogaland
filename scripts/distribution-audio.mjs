@@ -40,15 +40,38 @@ export function externalizeLoungeTrack(src, text, out) {
   return `(window.BL.loungeMusic ||= {}).${key} = "/audio/${name}";`;
 }
 
-// The hosted quartet streams one complete movement at a time. The portable build retains the Minuet.
+// The losslessly remuxed AAC has a VOD index of contiguous fMP4 byte ranges.
+// Publish each range as its own asset so a late listener can start at any passage
+// even on a static host that answers Range with the entire file.
 export function stageQuartet(root, out) {
-  const urls = ["mozart-andante", "borodin-notturno"].map(key => {
-    const bytes = readFileSync(join(root, "src/audio/quartet", key + ".m4a"));
-    const name = key + "-" + hash(bytes, "hex").slice(0, 16) + ".m4a";
-    writeFileSync(join(out, "audio", name), bytes);
-    return "/audio/" + name;
+  const source = join(root, "src/audio/quartet");
+  const bytes = readFileSync(join(source, "concert.mp4"));
+  const index = readFileSync(join(source, "concert.m3u8"), "utf8");
+  const name = "quartet-" + hash(Buffer.concat([bytes, Buffer.from(index)]), "hex").slice(0, 16);
+  const dir = join(out, "audio", name);
+  mkdirSync(dir, { recursive: true });
+  let cursor = 0, seconds = 0;
+  const starts = [];
+  function extract(file, size, offset) {
+    if (+offset !== cursor || +size <= 0 || cursor + +size > bytes.length) throw new Error("Invalid quartet byte range: " + file);
+    writeFileSync(join(dir, file), bytes.subarray(cursor, cursor + +size));
+    cursor += +size;
+  }
+  const playlist = index.replace(/#EXT-X-MAP:URI="concert\.mp4",BYTERANGE="(\d+)@(\d+)"/, (_, size, offset) => {
+    extract("init.mp4", size, offset);
+    return '#EXT-X-MAP:URI="init.mp4"';
+  }).replace(/#EXTINF:([\d.]+),\n#EXT-X-BYTERANGE:(\d+)@(\d+)\nconcert\.mp4/g, (_, duration, size, offset) => {
+    const file = starts.length + ".m4s";
+    extract(file, size, offset);
+    starts.push(Math.round(seconds * 1000));
+    seconds += Number(duration);
+    return "#EXTINF:" + duration + ",\n" + file;
   });
-  return "\nwindow.BL.pokerMusicSpace.recordings = " + JSON.stringify(urls) + ";";
+  if (!starts.length || cursor !== bytes.length) throw new Error("Incomplete quartet index");
+  writeFileSync(join(dir, "concert.m3u8"), playlist);
+  return "\nwindow.BL.pokerMusicSpace.recordings = " + JSON.stringify({
+    url: "/audio/" + name + "/", starts, duration: seconds
+  }) + ";";
 }
 
 // The table pack has a tiny deferred descriptor; only the enabled table/room player fetches its recordings.

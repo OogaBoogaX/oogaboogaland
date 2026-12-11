@@ -52494,6 +52494,29 @@ const pokerPortableChecks = async () => {
   const out = mkdtempSync(join(tmpdir(), "ooga-portable-"));
   let staged = null, refused = false;
   try {
+    // A late listener must be able to fetch the middle of either movement from a
+    // plain static server. The published segments must reconstruct the entire AAC.
+    const { stageQuartet } = await import("../scripts/distribution-audio.mjs");
+    let roomMs = 0;
+    const scope = { window: { BL: { pokerMusicSpace: {}, net: { serverNow: () => roomMs } } } };
+    runInNewContext(stageQuartet(root, out), scope);
+    runInNewContext(readFileSync(join(root, "src/js/poker-quartet-stream.js"), "utf8"), scope);
+    const program = scope.window.BL.pokerMusicSpace.recordings, concert = scope.window.BL.pokerQuartetStream;
+    const dir = join(out, program.url), manifest = readFileSync(join(dir, "concert.m3u8"), "utf8");
+    const fragments = manifest.split("\n").filter(line => line.endsWith(".m4s"));
+    const audio = Buffer.concat(["init.mp4", ...fragments].map(file => readFileSync(join(dir, file))));
+    const index = program.starts;
+    record("quartet: independently fetchable fragments cover the complete concert on the shared timeline",
+      fragments.length === index.length && index[0] === 0 && index.every((t, i) => !i || t > index[i-1] && t - index[i-1] < 7000)
+      && program.duration - index.at(-1) / 1000 < 7 && !manifest.includes("BYTERANGE")
+      && audio.equals(readFileSync(join(root, "src/audio/quartet/concert.mp4"))));
+    roomMs = (program.duration * 9 + 451) * 1000;
+    const late = concert.phase(program.duration);
+    roomMs = (program.duration * 10 + .125) * 1000;
+    const loop = concert.phase(program.duration);
+    record("quartet: a late arrival joins Borodin in progress and the room clock wraps to Mozart",
+      Math.abs(late - 451) < .001 && concert.slot(late) === 1 && Math.abs(concert.movementTime(late) - 135.768) < .01
+      && concert.slot(loop) === 0 && Math.abs(concert.movementTime(loop) - .125) < .001);
     const html = externalizeModules(page(`\n${block("js/p.js")}\n`), out, deferred, block), files = readdirSync(join(out, "js"));
     const lounge = files.find(f => f.startsWith("lounge-track-x-"));
     staged = { files, carried: !!lounge && readFileSync(join(out, "js", lounge), "utf8").includes(block("js/x.js")), inPage: html.includes("js/x.js ----") };
