@@ -29987,13 +29987,9 @@ const factoryWeapons = { name: "factory no weapons", why: "rule: the Lightning F
     key(); const carryKey = !P.aiming && reticle.hidden;
     const centered = !reticle.style.left && !reticle.style.top;
     key(); const combatKey = P.aiming && !reticle.hidden;
-    const mode = document.getElementById("mode-hud");
-    const press = () => {
-      for (const type of ["pointerdown", "pointerup"]) mode.dispatchEvent(new PointerEvent(type, {
-        button: 0, buttons: type === "pointerdown" ? 1 : 0, pointerId: 78, bubbles: true
-      }));
-      B.advance(0.1, 1 / 60);
-    };
+    // The touch screen's target switches the mode; the face opens the Ooga's profile and leaves it be.
+    const view = document.getElementById("view-hud");
+    const press = () => { view.click(); B.advance(0.1, 1 / 60); };
     press(); const carryButton = !P.aiming && reticle.hidden;
     press(); const combatButton = P.aiming && !reticle.hidden;
     P.hooks.onZoom(1.2, {}); B.advance(1.5, 1 / 60);
@@ -30004,7 +30000,7 @@ const factoryWeapons = { name: "factory no weapons", why: "rule: the Lightning F
     return { carryKey, centered, combatKey, carryButton, combatButton, shoulder, first, returned: P.mode === "shoulder" };
   })()`);
   record("factory weapons: the crosshair clears inherited birdseye coordinates and returns to the screen centre", views.centered, JSON.stringify(views));
-  record("factory views: X and the mode button share mainland cursor-look/drag-look behavior; with nothing in hand, zooming out stops at the shoulder (no bird's-eye here), zooming in crosses to first person, and close views center the crosshair",
+  record("factory views: X and the view button share mainland cursor-look/drag-look behavior; with nothing in hand, zooming out stops at the shoulder (no bird's-eye here), zooming in crosses to first person, and close views center the crosshair",
     views.carryKey && views.combatKey && views.carryButton && views.combatButton && views.shoulder && views.first && views.returned, JSON.stringify(views));
   const hits = await b.evaluate(`(() => {
     const B = __ooga, a = B.cavemen.get("portlandhodl"), s = B.factory.scene, rows = [];
@@ -30570,11 +30566,22 @@ const walkingModeControls = async (b, scene) => {
     canvas.focus(); tap();
     const toggled = cave.weapon.aiming !== initial && portrait.dataset.combat === String(cave.weapon.aiming);
     let ignored = true;
-    for (const options of [{ repeat: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }]) { tap(options); ignored &&= cave.weapon.aiming !== initial; }
-    portrait.click();
-    return { selected: P.player === cave, toggled, ignored, portrait: cave.weapon.aiming === initial && portrait.dataset.combat === String(initial) };
+    const taps = [];
+    for (const options of [{ repeat: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }]) { tap(options); taps.push(cave.weapon.aiming); ignored &&= cave.weapon.aiming !== initial; }
+    const view = document.getElementById("view-hud");
+    // One frame, so a mode the button asks for is applied, without walking the Ooga anywhere meanwhile.
+    const step = () => __ooga.advance(1 / 60, 1 / 60);
+    // Measured from the mode the button meets, whatever the keys above left it in.
+    const before = cave.weapon.aiming;
+    view.click(); step();
+    const viewed = cave.weapon.aiming !== before;
+    view.click(); step();
+    portrait.click(); step();
+    const dialog = document.querySelector(".profile-dialog"), profile = !!dialog && dialog.open;
+    if (dialog && dialog.open) dialog.close();
+    return { selected: P.player === cave, toggled, ignored, taps: taps.join(), at: __ooga.scene, viewed, portrait: profile && cave.weapon.aiming === before && portrait.dataset.combat === String(before) };
   })()`);
-  record(scene + " modes: X and the portrait toggle the same Ooga once, while repeat and modified keys keep its mode", Object.values(state).every(Boolean), JSON.stringify(state));
+  record(scene + " modes: X and the view button toggle the same Ooga once, while repeat and modified keys keep its mode, and the portrait opens its profile without changing it", Object.entries(state).every(([k, v]) => k === "taps" || k === "at" || v), JSON.stringify(state));
 };
 const bifrostWalking = { name: "bifrost walking", why: "rule: W A S D walk the visitor's Ooga their way on screen in the chamber", run: async (b) => {
   const ooga = await walkKeys(b, "portlandhodl", 0, 7.5, [0, 2.2], 0.5);
@@ -30585,11 +30592,14 @@ const bifrostWalking = { name: "bifrost walking", why: "rule: W A S D walk the v
     portrait.dispatchEvent(new PointerEvent("pointerdown", { button: 0, pointerId: 71, bubbles: true, cancelable: true }));
     await new Promise(resolve => setTimeout(resolve, 700));
     portrait.dispatchEvent(new PointerEvent("pointerup", { button: 0, pointerId: 71, bubbles: true, cancelable: true }));
+    const dialog = document.querySelector(".profile-dialog"), profile = !!dialog && dialog.open;
+    if (profile) dialog.close();
     const kept = P.player === cave && __ooga.scene === "bifrost";
+    const state = { kept, profile, player: P.player ? P.player.name : null, scene: __ooga.scene };
     if (P.player !== cave) P.possess(cave);
-    return kept;
+    return state;
   })()`);
-  record("bifrost portrait: holding it never lets go of the Ooga, which the visitor keeps driving in the chamber", released);
+  record("bifrost portrait: holding it never lets go of the Ooga, which the visitor keeps driving in the chamber", released.kept, JSON.stringify(released));
 } };
 const bifrostExit = { name: "bifrost exit", why: "playthrough: walking back out through the field returns the same Ooga to the bridge's end, and Escape stays in the chamber", run: async (b) => {
   // ONLY may omit the entrance/walking steps on this shared hub page.
