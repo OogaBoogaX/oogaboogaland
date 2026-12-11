@@ -995,6 +995,7 @@
       sink: (cls) => award(PROG.sink(state(), cls)),
       tower: () => award(PROG.tower(state())),
       shipwars: (won) => award(PROG.shipwars(state(), won)),
+      fud: (xp) => award(PROG.fud(state(), xp)),
       quest: (id) => award(PROG.quest(state(), id)),
       /** Forgets that quest `id` paid, so done again it pays again (a quest reset on a debug page). */
       unpay(id) { const d = state().done, i = d.indexOf(id); if (i < 0) return; d.splice(i, 1); tell(null); },
@@ -1253,14 +1254,14 @@
       if (r.to > r.from) {
         const list = opens(r.to);
         announce(`Level ${r.to}`, PROG.rankOf(r.to));
-        if (list.length) hud.toast(`Level ${r.to}: ${list.join(" · ")}`);
+        if (list.length && hooks) hooks.toast(`Level ${r.to}: ${list.join(" · ")}`);
         if (hooks) { hooks.beams(); hooks.chime(); }
         BL.keepHealth.levelled();
         BL.keepLink.level(r.to);
       } else if (r.shipTo > r.shipFrom) {
         const list = shipOpens(r.shipTo);
         announce("Ship level", String(r.shipTo));
-        if (list.length) hud.toast(`Ship level ${r.shipTo}: ${list.join(" · ")}`);
+        if (list.length && hooks) hooks.toast(`Ship level ${r.shipTo}: ${list.join(" · ")}`);
         if (hooks) hooks.chime();
       }
     };
@@ -1836,6 +1837,8 @@
         return world.keepHealth === 0;
       },
       fill() { top = maxHp(); world.keepHealth = top; world.keepRegen = 0; draw(); },
+      // Back on their feet with the share `k` of their health (a revive on FUD Island), one point at least.
+      part(k) { top = maxHp(); world.keepHealth = Math.max(1, Math.round(top * k)); world.keepRegen = 0; draw(); },
       // A level gained: the health it adds, at once.
       levelled() { if (!world) return; const m = maxHp(); world.keepHealth = Math.min(m, world.keepHealth + Math.max(0, m - top)); top = m; draw(); },
       // A hit point back for every `REGEN` seconds spent short of full, in either of the land's scenes.
@@ -1848,7 +1851,7 @@
         world.keepRegen = (world.keepRegen || 0) + dt;
         if (world.keepRegen >= REGEN) { world.keepRegen -= REGEN; world.keepHealth += 1; draw(); }
       },
-      report() { BL.net.setHealth(world.keepHealth * 100 / top, false); },
+      report(down = false) { BL.net.setHealth(world.keepHealth * 100 / top, down); },
     };
   })();
   BL.keepHealth = health;
@@ -2144,6 +2147,7 @@
       shut
     };
   })();
+  BL.keepTalk = talk;
   // The quest log: the Quests button beside the health and bananas (`#keep-quests-open`, a dot on it while a quest is
   // under way) opens `#keep-quests`, each accepted quest with whether it is under way or done and what to do now.
   // Shown and hidden with the status by each of the land's scenes, which hand it `hold` to stop the Ooga while it is open.
@@ -2436,6 +2440,9 @@
   // pace), every enemy within reach held where it stands meanwhile (a foe's `held`, as the rain holds them).
   const LIGHTNING = { span: 5, every: 0.22, freeze: 1, count: 5, reach: 10, life: 0.6, hard: 2, wide: [0.6, 0.9], flicker: 0.05, burst: 0.55, sparks: 26, quake: 0.8, variants: 4 };
   const foeWorld = (env) => {
+  // Where its shared enemies' rows come from and its blows on them go: the land's own (`BL.keepLink`'s), or the
+  // scene's (`env.link`: `live`, `row(f)`, `age`, `hit(fields)`; a FUD Island run's enemies).
+  const link = env.link || { get live() { return BL.keepLink.land; }, row: (f) => BL.keepLink.landRow(f), get age() { return BL.keepLink.landAge; }, hit: (fields) => BL.keepLink.fhit(fields) };
   const st = { rumble: 0, foes: [], tame: [], stunLater: 0, stunCave: null, stunWait: 0, hurt: 0, hurtOn: null, smoke: null, smokeGrey: null, smokeT: -1, pulses: null, beam: null, beamCave: null, beamT: 0, beamBurst: -1, beamFeet: 0, eyeX: 0, eyeY: 0, eyeZ: 0, swooshes: null, rings: null, quake: 0, quakeAmp: 1, blows: [{ t: 0, charge: 0, cave: null, cut: null }, { t: 0, charge: 0, cave: null, cut: null }, { t: 0, charge: 0, cave: null, cut: null }], flights: null, bolts: null, shots: null, pickT: 0, spellCave: null, spellT: -1, spellLead: 2, spellMote: 0, dark: 0, flash: 0, orb: null, beamWide: 7, lines: null, lineAt: 0, heldFor: 0, holdHeard: false, heldLast: 0, sky: null, skyLevel: 0, ball: null };
   const BONES_LIE = 2.2, BONES_SINK = 1.6;
   const FLASH = 0.45;
@@ -3004,6 +3011,8 @@
   const boltBurst = (b) => {
     b.live = false; b.n.visible = false;
     if (b.spirit) { spiritBurst(b, b.struck); return; }
+    // A clod of thrown dirt only scatters.
+    if (b.dirt) { for (let i = 0; i < 12; i++) { const a = Math.random() * Math.PI * 2, sp = 1 + Math.random() * 3; env.fx.spawnParticle(DIRT_BITS[i % DIRT_BITS.length], b.x, b.y, b.z, Math.cos(a) * sp, 1 + Math.random() * 2.5, Math.sin(a) * sp, 0.4 + Math.random() * 0.4, 9, 2, b.y - 2); } return; }
     // Green fire bursts green, in sparks of its own, wherever it is.
     if (b.green) {
       env.audio().fireHit(b.x, b.y, b.z);
@@ -4103,7 +4112,7 @@
     // One the Keep object runs: the blow is its to take (where it stands, how far it is pushed, its health), and its
     // fall (`landEvent`'s `die`) says whose it was.
     if (shared(k)) {
-      BL.keepLink.fhit({ f: S.share, n: damage, push: Math.min(8, push), dx: dx / d, dz: dz / d, ash, mine: credit });
+      link.hit({ f: S.share, n: damage, push: Math.min(8, push), dx: dx / d, dz: dz / d, ash, mine: credit });
       k.hpHeld = 1;
       if (k.hp < 0) k.hp = 0;
       return;
@@ -4382,11 +4391,13 @@
   // meets as a blow does (`foeHit`) and bursting in sparks on whatever else it meets.
   const SHOTS = 8, MUZZLE = { x: 0, y: 0, z: 0 };
   // The goblin's green fire's sparks.
+  const DIRT_BITS = [["#3a2a1c", 0.1], ["#4a3624", 0.08], ["#2a1e14", 0.07]].map(([color, w]) => BL.models.box({ w, h: w, d: w, color }));
   const GREEN_BITS = [["#3fd65a", 0.09], ["#9dff8a", 0.07], ["#e6ffd8", 0.05], ["#1f9e3a", 0.08]].map(([color, w]) => BL.models.box({ w, h: w, d: w, color, emissive: 1 }));
+  const HAND_MUZZLE = { x: 0.35, y: 0.75, z: 0.5 };
   const muzzleOf = (k, o) => {
     // A staff's head: up its length from the grip, by where the rig last stood it (its node's `world`).
-    if (k.S.shot.green && k.sword) { const m = k.sword.world, t = k.D.tip; o.x = m[4] * t + m[12]; o.y = m[5] * t + m[13]; o.z = m[6] * t + m[14]; return; }
-    const M = k.D.muzzle, sn = Math.sin(k.yaw), cs = Math.cos(k.yaw);
+    if (k.S.shot && k.S.shot.green && k.sword) { const m = k.sword.world, t = k.D.tip; o.x = m[4] * t + m[12]; o.y = m[5] * t + m[13]; o.z = m[6] * t + m[14]; return; }
+    const M = k.D.muzzle || HAND_MUZZLE, sn = Math.sin(k.yaw), cs = Math.cos(k.yaw);
     o.x = k.x + sn * M.z + cs * M.x; o.y = k.y + k.D.hip + M.y; o.z = k.z + cs * M.z - sn * M.x;
   };
   const sighted = (k, cave) => {
@@ -4410,19 +4421,20 @@
     return st.shots;
   };
   const shoot = (k, cave, aim = null) => {
-    const F = k.S.shot, list = shots(), p = cave && cave.root.position;
+    const F = k.S.shot || k.S.toss, list = shots(), p = cave && cave.root.position;
     let b = list[0];
     for (let i = 0; i < list.length; i++) { if (!list[i].live) { b = list[i]; break; } if (list[i].gone > b.gone) b = list[i]; }
     muzzleOf(k, MUZZLE);
     // With nobody to aim at (a tame one's practice), straight out the way he faces and a little up.
     // Followed, at the point the Keep object aimed it (`aim`).
     const dx = aim ? aim.x - MUZZLE.x : p ? p.x - MUZZLE.x : Math.sin(k.yaw), dy = aim ? aim.y - MUZZLE.y : p ? p.y - cave.baseY + cave.traits.height * 0.55 - MUZZLE.y : 0.3, dz = aim ? aim.z - MUZZLE.z : p ? p.z - MUZZLE.z : Math.cos(k.yaw), l = Math.hypot(dx, dy, dz) || 1;
-    b.green = !!F.green; b.n.geometry = b.green ? KM.greenFireball() : KM.fireball(); b.bits = b.green ? GREEN_BITS : BOLT_BITS;
-    b.live = true; b.by = k; b.x = MUZZLE.x; b.y = MUZZLE.y; b.z = MUZZLE.z; b.vx = dx / l * BOLT.speed; b.vy = dy / l * BOLT.speed; b.vz = dz / l * BOLT.speed; b.gone = 0; b.trail = 0;
+    b.green = !!F.green; b.dirt = !!F.dirt; b.n.geometry = b.dirt ? KM.dirtClod() : b.green ? KM.greenFireball() : KM.fireball(); b.bits = b.dirt ? DIRT_BITS : b.green ? GREEN_BITS : BOLT_BITS;
+    b.speed = F.speed || BOLT.speed;
+    b.live = true; b.by = k; b.x = MUZZLE.x; b.y = MUZZLE.y; b.z = MUZZLE.z; b.vx = dx / l * b.speed; b.vy = dy / l * b.speed; b.vz = dz / l * b.speed; b.gone = 0; b.trail = 0;
     // It bursts as a fireball held drawn up does.
     b.burst = BOLT.level;
     b.n.visible = true; b.n.scale.x = b.n.scale.y = b.n.scale.z = BOLT.size; b.n.position.x = b.x; b.n.position.y = b.y; b.n.position.z = b.z;
-    env.audio().fireball(b.x, b.y, b.z, BOLT.level);
+    if (b.dirt) env.audio().swish(b.x, b.y, b.z); else env.audio().fireball(b.x, b.y, b.z, BOLT.level);
     for (let i = 0; i < 6; i++) env.fx.spawnParticle(b.bits[i % b.bits.length], b.x, b.y, b.z, b.vx * 0.15 + (Math.random() - 0.5) * 3, b.vy * 0.15 + (Math.random() - 0.5) * 3, b.vz * 0.15 + (Math.random() - 0.5) * 3, 0.2 + Math.random() * 0.2, 6, 2, b.y - 3);
   };
   const shotsUpdate = (dt) => {
@@ -4431,13 +4443,13 @@
     for (let i = 0; i < st.shots.length; i++) {
       const b = st.shots[i];
       if (!b.live) continue;
-      const F = b.by.S.shot, steps = Math.max(1, Math.ceil(BOLT.speed * dt / BOLT.step)), h = dt / steps;
+      const F = b.by.S.shot || b.by.S.toss, steps = Math.max(1, Math.ceil(b.speed * dt / BOLT.step)), h = dt / steps;
       for (let sub = 0; sub < steps && b.live; sub++) {
         const ax = b.x, az = b.z;
-        b.x += b.vx * h; b.y += b.vy * h; b.z += b.vz * h; b.gone += BOLT.speed * h;
+        b.x += b.vx * h; b.y += b.vy * h; b.z += b.vz * h; b.gone += b.speed * h;
         if (p && !env.leaving() && !b.by.S.tame) {
           const feet = p.y - cave.baseY;
-          if (Math.hypot(p.x - b.x, p.z - b.z) < (cave.bodyRadius || 0.4) + F.hit && b.y > feet - 0.15 && b.y < feet + cave.traits.height + 0.2) { boltBurst(b); foeHit(b.by, cave); break; }
+          if (Math.hypot(p.x - b.x, p.z - b.z) < (cave.bodyRadius || 0.4) + F.hit && b.y > feet - 0.15 && b.y < feet + cave.traits.height + 0.2) { boltBurst(b); if (b.dirt) { if (env.dirt) env.dirt(cave, b.by); } else foeHit(b.by, cave); break; }
         }
         if (b.gone > F.range || env.ground(b.x, b.z, b.y) > b.y || env.air && !env.air(ax, az, b.x, b.z, b.y)) { boltBurst(b); break; }
       }
@@ -4679,7 +4691,7 @@
     }
   };
   // The enemies the Keep object runs for everyone (keep-foes-sim.js; the yard's alone carry a `share`), while it does.
-  const shared = (k) => k.S.share !== undefined && BL.keepLink.land;
+  const shared = (k) => k.S.share !== undefined && link.live;
   // Where whoever a followed enemy hunts stands (its row's `whom`): the visitor, or another player as the room last put
   // them; null for nobody here.
   const FOLLOW_AT = { x: 0, y: 0, z: 0 };
@@ -4701,7 +4713,7 @@
   // has yet to hear), whom it hunts, a swing it has begun or the next cut of a chain, a grab let go, and its fall or
   // return where its event went unheard. A leap this page plays itself from its event (`landEvent`).
   const followFoe = (k, dt, cave) => {
-    const row = BL.keepLink.landRow(k.S.share);
+    const row = link.row(k.S.share);
     k.hpHeld = Math.max(0, (k.hpHeld || 0) - dt);
     if (!row) { k.v = 0; k.hunting = false; k.whom = 0; return; }
     const [, x, z, y, yaw, v, swing, cut, hp, dead, whom, flags] = row;
@@ -4714,7 +4726,7 @@
     if (k.hpHeld <= 0 || hp < k.hp) k.hp = hp;
     if (!(flags & 2) && k.grabT >= 0 && !k.grabMine) k.grabT = -1;
     if (k.leapT < 0) {
-      const ahead = Math.min(0.3, BL.keepLink.landAge), tx = x + Math.sin(yaw) * v * ahead, tz = z + Math.cos(yaw) * v * ahead, e = Math.min(1, dt * 10);
+      const ahead = Math.min(0.3, link.age), tx = x + Math.sin(yaw) * v * ahead, tz = z + Math.cos(yaw) * v * ahead, e = Math.min(1, dt * 10);
       if (Math.abs(tx - k.x) > 6 || Math.abs(tz - k.z) > 6) { k.x = tx; k.z = tz; k.y = y; }
       else { k.x += (tx - k.x) * e; k.z += (tz - k.z) * e; k.y += (y - k.y) * e; }
       let gap = yaw - k.yaw; gap = Math.atan2(Math.sin(gap), Math.cos(gap)); k.yaw += gap * e;
@@ -4752,7 +4764,7 @@
       k.grabMine = !!me && e[3] === me.id && !!cave && !cave.camp.seat;
       if (k.grabMine) grabStart(k, cave);
       else { k.grabT = 0; k.grabHits = 0; k.v = 0; k.swing = -1; env.audio().growl(k.x, k.y + k.D.hip, k.z); }
-    } else if (kind === "shot" && S.shot) {
+    } else if (kind === "shot" && (S.shot || S.toss)) {
       SHOT_AT.x = e[3]; SHOT_AT.y = e[4]; SHOT_AT.z = e[5];
       shoot(k, null, SHOT_AT);
     }
@@ -4823,7 +4835,7 @@
     }
     if (k.grabT >= 0 && (k.frozen > 0 || k.held > 0)) k.grabT = -1;
     // Held where it stands by this page's spell: the object is told, so it stands there for everyone.
-    if (follow && (k.frozen > 0 || k.held > 0) && (k.holdSent -= dt) <= 0) { k.holdSent = 0.4; BL.keepLink.fhit({ f: S.share, n: 0, hold: 0.6, mine: true }); }
+    if (follow && (k.frozen > 0 || k.held > 0) && (k.holdSent -= dt) <= 0) { k.holdSent = 0.4; link.hit({ f: S.share, n: 0, hold: 0.6, mine: true }); }
     // Struck by the frost blade's lightning: it stands where it is, in the pose it was struck in, glowing white.
     if (k.frozen > 0) {
       k.frozen -= dt; k.v = 0; k.swing = -1;
@@ -4989,7 +5001,23 @@
     echo: echoAttack,
     rumble: (amp) => { st.quake = SLAM.settle; st.quakeAmp = amp; }, strike: (k, cave) => foeHit(k, cave, undefined, false), blast, homeAll: () => { for (let i = 0; i < st.foes.length; i++) if (st.foes[i].dead < 0) foeHome(st.foes[i]); }, get foes() { return st.foes; }, get tame() { return st.tame; }, hurt: (k) => foeHurt(k, 1, 0, 1), settleFlights, pay: dropBananas, get swooshes() { return st.swooshes; }, get smoke() { return st.smoke; }, get beam() { return st.beam; }, get pulses() { return st.pulses; }, shake, unshake, get quake() { return st.quake; }, get flights() { return st.flights; } };
   };
-  BL.keepFoes = { LIGHTNING, create: foeWorld, LEVELS: FOE_LEVELS, KINDS: FOE_KINDS, tip: foeTip, OGRE, YELLOW_OGRE, SKEL, BLUE_SKEL, GREEN_SKEL, TROLL, WOLF, GOBLIN, WRAITH, ICE_WRAITH };
+  // FUD Island's enemies (keep-foes-sim.js `AI.banker`, `chairman`, `gravedigger`, which the Keep object runs: these
+  // are how each looks and strikes here): the banker, a skeleton's rules in a top hat and suit with a ledger cane; the
+  // bank chairman, a banker half again the size, slower and heavier; the gravedigger, a skeleton with a shovel that
+  // also throws dirt (`toss`: a clod that hurts nobody and slows whoever it hits, the scene's `dirt`). Each at
+  // the level its run gives it (`fudSpec`), `tough` times its hit points and `hard` more its blow as the object has it.
+  const FUD_BASE = { respawn: Infinity, sprint: true, chase: "fud", walk: 2.3, run: 5.6, near: 1.7, far: 6, accel: 9, turn: 6, r: 0.38, stride: 3.1, swing: 0.9, every: [0.7, 1.3], reach: 2.4, arc: 0.9, at: 0.5, grace: 1.5, tall: 2, pick: 1.1,
+    hold: [-0.2, -1.35, -0.08], raised: [0.95, -1.7, -0.85], struck: [-1.15, -0.1, 1.85], post: null };
+  const FUD_SPECS = {
+    banker: { ...FUD_BASE, kind: "keep-banker", name: "The banker", tip: "A banker · keep clear of his cane", model: () => KM.banker(), dims: () => KM.SKELETON },
+    chairman: { ...FUD_BASE, kind: "keep-chairman", name: "The bank chairman", tip: "The bank chairman · slow, heavy, and hard to bring down", model: () => KM.banker(true), dims: () => KM.SKELETON, scale: 1.5, sprint: false,
+      walk: 2, run: 4.4, near: 2.55, far: 9, accel: 6, turn: 4, r: 0.57, stride: 2.1, swing: 1.2, every: [0.9, 1.6], reach: 3.45, tall: 3, pick: 1.7, tough: 4, hard: 1 },
+    gravedigger: { ...FUD_BASE, kind: "keep-gravedigger", name: "The gravedigger", tip: "A gravedigger · his dirt slows you, his shovel does the rest", model: () => KM.skeleton("digger"), dims: () => KM.SKELETON, bones: true, reach: 2.6,
+      toss: { range: 16, hit: 0.45, dirt: true, speed: 15 } }
+  };
+  /** A FUD Island enemy of `kind` at `level`, the object's index for it `share`, standing at `post`. */
+  const fudSpec = (kind, level, share, post) => { const S = FUD_SPECS[kind], L7 = FOE_LEVELS[level]; return { ...S, level, hp: L7.hp * (S.tough || 1), blow: L7.blow + (S.hard || 0), bounty: Math.round(L7.bounty * (S.tough ? 2 : 0.5)), share, post }; };
+  BL.keepFoes = { LIGHTNING, create: foeWorld, fudSpec, LEVELS: FOE_LEVELS, KINDS: FOE_KINDS, tip: foeTip, OGRE, YELLOW_OGRE, SKEL, BLUE_SKEL, GREEN_SKEL, TROLL, WOLF, GOBLIN, WRAITH, ICE_WRAITH };
 
   // The lanterns under the keep's balconies, three times a lantern's size on their chains, each hung from a pivot
   // under the deck's edge and swinging slowly about it (`swing`); `light(x, y, z, glass)` lights each where it hangs.
@@ -10148,6 +10176,22 @@
       for (let i = 0; i < POSTS.length; i++) if (Math.abs(POSTS[i].x - x) < STIR && Math.abs(POSTS[i].z - z) < STIR) return true;
       return false;
     };
+    // FUD Island (src/js/keep-fud.js) as the object last sent it: its lobby and this page's own run (`fud`), the run's
+    // enemies' rows by their index, and each new event handed once: the run's to `onFud(e, run)`, its enemies' to
+    // `onFudFoe(e)`. A run already under way when this page first hears of it plays none of its old events.
+    let fudState = null, fudAt = 0, fudRun = 0, fudSeq = 0, fudFoeSeq = 0, fudPrimed = false, onFud = null, onFudFoe = null, fudT = 0, fudOn = false;
+    const fudRows = new Map();
+    const fudHeard = (f) => {
+      if (!f || typeof f !== "object" || !f.lobby || !Array.isArray(f.lobby.on)) return;
+      const first = !fudPrimed, run = f.run && Array.isArray(f.run.who) && Array.isArray(f.run.ev) ? f.run : null;
+      fudPrimed = true; fudState = f; fudAt = performance.now();
+      fudRows.clear();
+      if (!run) { fudRun = 0; return; }
+      if (run.id !== fudRun) { fudRun = run.id; fudSeq = fudFoeSeq = 0; }
+      if (Array.isArray(run.rows)) for (const r of run.rows) if (Array.isArray(r) && r.length === 12) fudRows.set(r[0], r);
+      for (const e of run.ev) { if (!Array.isArray(e) || !(e[0] > fudSeq)) continue; fudSeq = e[0]; if (!first && onFud) onFud(e, run); }
+      if (Array.isArray(run.fev)) for (const e of run.fev) { if (!Array.isArray(e) || !(e[0] > fudFoeSeq)) continue; fudFoeSeq = e[0]; if (!first && onFudFoe) onFudFoe(e); }
+    };
     // ShipWars as the object last sent it (`sw`, src/js/keep-shipwars.js `state`) and its leaderboard (`swb`).
     let swState = null, swAt = 0, swBoard = null, swBoardKey = "", swBoardV = 0;
     const landHeard = (land) => {
@@ -10206,6 +10250,7 @@
       if (s.swb && typeof s.swb === "object") { const key = JSON.stringify(s.swb); if (key !== swBoardKey) { swBoardKey = key; swBoard = s.swb; swBoardV++; } }
       seaHeard(s.sea);
       landHeard(s.land);
+      fudHeard(s.fud);
       if (!Array.isArray(s.lv)) return;
       const me = BL.net.state.me && BL.net.state.me.id;
       // An object that slept or started again has forgotten this page's level and weapon: each told again.
@@ -10227,7 +10272,7 @@
       return net;
     };
     const here = (dt) => { if (!net || net.state !== "live" || (since += dt) < 240) return; since = 0; net.send({ t: "here" }); sendLevel(); sendArm(); };
-    const drop = () => { if (net) net.close(); net = null; levels.clear(); ups.clear(); ships.clear(); guns.clear(); shipsHeard = false; arms.clear(); told = false; seaRows = null; seaSeq = 0; seaPrimed = false; swState = null; landRows.clear(); landAt = 0; landSeq = 0; landPrimed = false; standing = false; };
+    const drop = () => { if (net) net.close(); net = null; levels.clear(); ups.clear(); ships.clear(); guns.clear(); shipsHeard = false; arms.clear(); told = false; seaRows = null; seaSeq = 0; seaPrimed = false; fudState = null; fudRun = 0; fudPrimed = false; fudOn = false; fudRows.clear(); swState = null; landRows.clear(); landAt = 0; landSeq = 0; landPrimed = false; standing = false; };
     const handoff = () => { if (net) handing = true; };
     const leave = () => {
       onState = null;
@@ -10271,6 +10316,20 @@
         if ((standT -= dt) > 0 && standing) return;
         standT = 0.25; standing = true;
         net.send({ t: "pos", x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, z: Math.round(z * 100) / 100 });
+      },
+      /** FUD Island's lobby and this page's run (`{ lobby, run }`), while heard within the last two seconds, else null. */
+      get fud() { return fudState && net && net.state === "live" && performance.now() - fudAt < 2000 ? fudState : null; },
+      /** The row of this page's run's enemy `f`, or null; how long ago the rows were heard, s. */
+      fudRow: (f) => fudRows.get(f) || null,
+      get fudAge() { return (performance.now() - fudAt) / 1000; },
+      set onFud(fn) { onFud = fn; }, set onFudFoe(fn) { onFudFoe = fn; },
+      /** Where the visitor stands inside FUD Island (the halls' coordinates), told five times a second; null once out. */
+      fudStand(dt, x, z) {
+        if (!net || net.state !== "live") return;
+        if (x === null) { if (fudOn) { net.send({ t: "fudpos", off: 1 }); fudOn = false; } return; }
+        if ((fudT -= dt) > 0 && fudOn) return;
+        fudT = 0.2; fudOn = true;
+        net.send({ t: "fudpos", x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100 });
       },
       /** A blow on the shared enemy `f`. */
       fhit: (fields) => !!net && net.state === "live" && net.send({ t: "fhit", ...fields }) };

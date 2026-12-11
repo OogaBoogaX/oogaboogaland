@@ -78,7 +78,8 @@
     {
       id: "dead", title: "Bitcoin is dead", year: 2011, cam: "topdown",
       headline: "2011 · Bitcoin is dead", truthRune: "Still here.", blockHeight: 155000,
-      room: { w: 30, d: 30, h: 9 }, entry: { x: 0, z: 13 }, spawn: spots(12.4, [-2.4, -0.8, 0.8, 2.4]),
+      // Tall, for the view from overhead.
+      room: { w: 30, d: 30, h: 15 }, entry: { x: 0, z: 13 }, spawn: spots(12.4, [-2.4, -0.8, 0.8, 2.4]),
       exit: { x: 0, z: -15, half: 1.8 }, circle: { x: 0, z: -11.2, r: 3 },
       // Eight grave plots, two rows of four.
       solids: [-5, 5].flatMap((z) => [-9, -3, 3, 9].map((x) => ({ x, z, w: 1.6, d: 2.8, h: 0.6 }))),

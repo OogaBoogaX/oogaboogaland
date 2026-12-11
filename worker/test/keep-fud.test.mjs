@@ -418,3 +418,12 @@ test("rule: the Keep gives each page the lobby and its own run, never another's"
   assert.equal(game.debug.fud.runOf(1), null);
   assert.equal(game.debug.fud.active(), false);
 });
+
+test("rule: the zones the halls report FUD Island's rooms under stand where the stages' own layout puts them", async () => {
+  globalThis.window = globalThis;
+  await import("../../src/js/zone-map.js");
+  const halls = globalThis.BL.zoneMap.FRAME_SETS["keep-halls"], at = (zone) => halls.find((f) => f.zone === zone);
+  assert.equal(at("byzantine-keep.hfudlobby").x, LOBBY.x);
+  for (let slot = 0; slot < SLOTS; slot++) for (let n = 0; n < STAGES.length; n++) assert.equal(at(`byzantine-keep.hfud${slot}s${n}`).x, A.originX(slot, n), `slot ${slot} stage ${n}`);
+  assert.equal(halls.filter((f) => f.zone.startsWith("byzantine-keep.hfud")).length, 1 + SLOTS * STAGES.length);
+});

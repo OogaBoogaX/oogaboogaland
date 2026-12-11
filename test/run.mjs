@@ -38286,9 +38286,75 @@ const keepPieces = { name: "keep pieces", why: "rule: Valhodl's crates and barre
     return { kinds: kinds.map(([k, c]) => [k, !!c && c.picks.length / 6, !!c && c.geometry.faces.length > 0]) }; })()`);
   record("keep pieces: the crates, casks and barrels are built from the set-dressing kit with a pick sphere for every piece", r.kinds.every(([, n, faces]) => n >= 1 && faces), JSON.stringify(r));
 } };
-scene("keep", { query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, trip("keep")] });
+// FUD Island (keep-layout.js `FUD`): the skull and its mountain a wall to everything but for the channel in through
+// the mouth, and the way in and out by boat.
+const keepFud = { name: "keep fud island", why: "rule: FUD Island is entered only by boat through the skull's mouth, and the way back out puts the visitor in their boat off its face", run: async (b) => {
+  const wall = await b.evaluate(`(() => { const L = BL.keepLayout, F = L.FUD, f = F.face, M = F.mountain;
+    return { mouth: L.navigable(F.x, f + 3) && L.navigable(F.x, f - 12), cheek: L.navigable(F.x + 30, f - 10), mountain: L.navigable(M.x, M.z), offshore: L.navigable(F.x, f + 40),
+      over: L.flyClear(F.x, f + 30, F.x, f - 20, 60, 0.4), high: L.flyClear(F.x + 20, f + 30, F.x + 30, f - 30, 220, 0.4), peak: L.flyClear(M.x, M.z + 120, M.x, M.z, 180, 0.4), channel: L.flyClear(F.x, f + 6, F.x, f - 4, L.SEA + 3, 0.4), palate: L.flyClear(F.x, f + 6, F.x, f - 4, L.SEA + 40, 0.4),
+      in: L.fudMouth(F.x, f - F.enter - 2, F.x, f - 2), short: L.fudMouth(F.x, f - 2, F.x, f + 3) }; })()`);
+  record("keep fud island: the skull and its mountain are a wall to a boat and to a flier at any height, but for the channel in through the mouth under its palate",
+    wall.mouth && !wall.cheek && !wall.mountain && wall.offshore && !wall.over && !wall.high && !wall.peak && wall.channel && !wall.palate && wall.in && !wall.short, JSON.stringify(wall));
+  await keepGo(b, "keephalls", "fud");
+  const inside = await b.evaluate(`(() => { const H = BL.scenes.keephalls.debug, c = H.crew.player, p = c.root.position; return { zone: BL.net.state.zone, lobby: !!(H.halls.here && H.halls.here.fud && H.halls.here.fud.lobby), x: +p.x.toFixed(1), z: +p.z.toFixed(1) }; })()`);
+  // On past the end of the dock: back out of the mouth, sat in a boat looking out to sea.
+  const out = await b.evaluate(`(async () => { const B = window.__ooga, L = BL.keepHallsLayout, c = BL.scenes.keephalls.debug.crew.player, t0 = performance.now();
+    c.root.position.x = L.FUD_LOBBY.x; c.root.position.z = L.FUD_LOBBY.out + 0.6;
+    while ((B.transitioning || B.scene !== "keep") && performance.now() - t0 < 60000) { if (!B.transitioning && B.scene === "keephalls") B.advance(0.2, 1 / 30); await new Promise((r) => setTimeout(r, 50)); }
+    B.advance(0.5, 1 / 60);
+    const k = BL.scenes.keep.debug.crew.player, p = k.root.position, F = BL.keepLayout.FUD;
+    return { scene: B.scene, seat: !!k.camp.seat && k.camp.seat.kind, ahead: +(p.z - F.face).toFixed(1), across: +(p.x - F.x).toFixed(1), yaw: +k.root.rotation.y.toFixed(2) }; })()`);
+  // Astern into the mouth: the stern passes the dark and the visitor is inside again.
+  await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "s", code: "KeyS" });
+  const back = await b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now();
+    while ((B.transitioning || B.scene !== "keephalls") && performance.now() - t0 < 60000) { if (!B.transitioning && B.scene === "keep") B.advance(0.5, 1 / 30); await new Promise((r) => setTimeout(r, 30)); }
+    B.advance(0.3, 1 / 60);
+    const H = BL.scenes.keephalls.debug; return { scene: B.scene, lobby: !!(H && H.halls.here && H.halls.here.fud && H.halls.here.fud.lobby) }; })()`);
+  await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "s", code: "KeyS" });
+  await keepGo(b, "keep");
+  record("keep fud island: a traveller in through the mouth stands on the sea cave's dock in the lobby's zone; walking on past the dock's end seats them in a boat off the skull's face looking out to sea, and rowing astern through the mouth goes back in",
+    inside.zone === "byzantine-keep.hfudlobby" && inside.lobby && out.scene === "keep" && out.seat === "boat" && out.ahead > 10 && out.ahead < 30 && Math.abs(out.across) < 3 && Math.abs(out.yaw) < 0.2 && back.scene === "keephalls" && back.lobby, JSON.stringify({ inside, out, back }));
+} };
+scene("keep", { query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepFud, keepLink, keepPieces, trip("keep")] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
-scene("keephalls", { query: `wip=keep&character=${KEEP_OOGA}`, steps: [trip("keephalls", null, "keep")] });
+// A FUD Island run by a party of one, which the page holds itself where there is no backend (keep-fud-run.js `solo`,
+// the server's own rules): its enemies are brought down through the run's own blows (`sweep`).
+const keepFudRun = { name: "keephalls fud run", why: "playthrough: a party of one readies up on FUD Island's marker, plays stage 1 in third person and stage 2 from overhead, both without a jetpack, gathers in the circle to open each way on, and is back in the lobby as it came with the stages' experience paid", run: async (b) => {
+  await keepGo(b, "keephalls", "fud");
+  const r = await b.evaluate(`(() => { const B = window.__ooga, H = BL.scenes.keephalls.debug, L = BL.keepHallsLayout, FS = BL.keepFudStages, c = H.crew.player, p = c.root.position, f = H.fud, out = {};
+    const run = () => f.state && f.state.run, at = (x, z) => { p.x = x; p.z = z; }, step = (s) => B.advance(s, 1 / 30);
+    const until = (test, most, each) => { for (let t = 0; t < most && !test(); t += 1) { if (each) each(); step(1); } return test(); };
+    const xp0 = BL.keepProgressStore.progress.state.xp, view0 = H.pilot.view, jet0 = !!c.jet;
+    at(L.FUD_LOBBY.x + FS.LOBBY.marker.x, FS.LOBBY.marker.z); step(0.5);
+    out.prompt = f.prompt(); f.act(); step(0.5);
+    out.ready = f.prompt();
+    out.started = until(() => !!run(), 8) && !L.FUD_LOBBY.fud.shut;
+    at(L.FUD_LOBBY.x, FS.LOBBY.door.z - L.FUD_PASS.through - 0.6); step(0.6);
+    const R0 = L.fudRoom(run().slot, 0), R1 = L.fudRoom(run().slot, 1);
+    out.stage1 = { here: H.halls.here === R0, cam: f.cam, view: H.pilot.view, jet: !!c.jet, zone: BL.net.state.zone };
+    out.played1 = until(() => run().state === 1, 12) && until(() => run().state === 2, 60, () => f.sweep());
+    out.shut1 = R0.fud.shut;
+    at(R0.x + FS.STAGES[0].circle.x, FS.STAGES[0].circle.z);
+    out.open1 = until(() => run().state === 3, 8) && !R0.fud.shut;
+    at(R0.x + FS.STAGES[0].exit.x, FS.STAGES[0].exit.z - L.FUD_PASS.through - 0.5);
+    out.on = until(() => run().n === 1 && H.halls.here === R1, 10);
+    step(0.5);
+    out.stage2 = { cam: f.cam, view: H.pilot.view, jet: !!c.jet, zone: BL.net.state.zone };
+    at(R1.x, 12);
+    out.played2 = until(() => run().state === 1, 12) && until(() => run().state === 2, 240, () => f.sweep());
+    out.obits = run().count.slice();
+    at(R1.x + FS.STAGES[1].circle.x, FS.STAGES[1].circle.z);
+    out.open2 = until(() => run().state === 3, 8);
+    at(R1.x + FS.STAGES[1].exit.x, FS.STAGES[1].exit.z - L.FUD_PASS.through - 0.5);
+    out.done = until(() => !run(), 20);
+    step(0.5);
+    out.after = { lobby: !!(H.halls.here && H.halls.here.fud && H.halls.here.fud.lobby), cam: f.cam, view: H.pilot.view === view0, jet: !!c.jet === jet0, xp: BL.keepProgressStore.progress.state.xp - xp0, pays: FS.STAGES[0].xp + FS.STAGES[1].xp + FS.CONFIG.runXp };
+    return out; })()`);
+  record("keephalls fud run: readying up on the marker starts a run and opens the lobby's door; stage 1 is played in third person and stage 2 from overhead, both without the jetpack; each stage's enemies down passes it, the circle opens the way on, and after the last the visitor stands in the lobby in the view and with the jetpack they came with, the stages' and the run's experience paid",
+    r.prompt === "READY" && r.ready === "UNREADY" && r.started && r.stage1.here && r.stage1.cam === "third" && r.stage1.view !== "birds-eye" && !r.stage1.jet && r.stage1.zone === "byzantine-keep.hfud0s0" && r.played1 && r.shut1 && r.open1 && r.on
+    && r.stage2.cam === "topdown" && r.stage2.view === "birds-eye" && !r.stage2.jet && r.stage2.zone === "byzantine-keep.hfud0s1" && r.played2 && r.obits[0] === 5 && r.open2 && r.done && r.after.lobby && r.after.cam === null && r.after.view && r.after.jet && r.after.xp > 0 && r.after.xp <= r.after.pays, JSON.stringify(r));
+} };
+scene("keephalls", { query: `wip=keep&character=${KEEP_OOGA}`, steps: [keepFudRun, trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {
   const result = await b.evaluate(`(() => {
     const S = BL.scene, M = BL.models, C = BL.crew, stage = S.createNode(), rows = [], shots = [];

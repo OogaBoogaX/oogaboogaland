@@ -66,6 +66,8 @@
   let renderer, canvas, game, world, go, root, camera, hud, hooks, input, pilot, fx, strike = null;
   // What a click in the halls is for rather than a strike (scene-keep.js `BL.keepCarryStrike`).
   const HALL_TAPPED = new Set(["keep-portal", "keep-piece", "keep-merchant"]);
+  // FUD Island's runs for this visit (keep-fud-run.js), while the visitor drives an Ooga here.
+  let fud = null;
   let people = null, avatar = null, playerWorld = null, scene = null, leaving = false, unsubscribeAccount = null, remotes = null, footsteps = null, unRelay = null;
   let here = null, shown = null, audio = null;
   const targets = [];
@@ -190,6 +192,9 @@
         }
         addChild(root, node);
         s.fud.rooms.push({ R, node, exit });
+        // Its light: a lamp toward each corner and one over the way on.
+        for (const [kx, kz] of [[-0.3, -0.28], [0.3, -0.28], [-0.3, 0.28], [0.3, 0.28]]) lamp(s, R.x + kx * stage.room.w, Math.min(6, stage.room.h - 2), kz * stage.room.d, 15, FUD_TINT);
+        lamp(s, R.x + stage.exit.x, 3.4, stage.exit.z + 2.2, 9, FUD_SEA_TINT);
       }
     }
     // Cold Storj's ice caves: the one carved ice stood at each, the night at its mouth, its glyphs, and the fire in its
@@ -449,6 +454,7 @@
   const useNear = (x, z, reach, feet) => {
     // Held still by a loadup (scene-keep.js `loading`): Space neither jumps nor sits (with a jetpack on, it flies).
     if (scene && scene.foes && scene.foes.loading) return !(pilot.player && pilot.player.jet);
+    if (fud && fud.act()) return true;
     if (atMerchant(x, z, feet)) return BL.keepMerchant.trade(MERCHANT_HOST);
     const seat = seatNear(x, z, feet);
     return !!seat && people.sitPlayer(seat);
@@ -502,6 +508,7 @@
   const toggleJetpack = () => {
     const cave = people && people.player;
     if (!cave || !cave.jetpackOwned || leaving) return false;
+    if (fud && fud.inStage) { hud.toast("No jetpacks inside FUD Island's stages"); return true; }
     if (cave.jet) { people.removeJetpack(cave); hud.toast("Jetpack off"); }
     else if (people.wearJetpack(cave, BL.hubModels.jetpack(), BL.hubModels.jetFlame())) hud.toast("Jetpack on!");
     else return false;
@@ -549,6 +556,8 @@
       // Tab opens the weapon wheel, the mouse left captured (scene-keep.js `BL.keepArms.wheel`).
       tabKey: () => BL.keepArms.wheel(),
       holdMove: (cave) => BL.keepLoadupHold(scene && scene.foes, cave),
+      // A FUD Island stage is played in its own view (keep-fud-run.js `cam`): from overhead, or never from there.
+      birdsEye: () => !!fud && fud.cam === "topdown", noOverhead: () => !!fud && !!fud.cam && fud.cam !== "topdown", combatOnly: () => !!fud && fud.cam === "topdown",
       renderer, canvas, camera, hud, presets: PRESETS, landing: "lounge", pitch: PITCH, dist: DIST,
       follow: FOLLOW, clampTarget, clampCamera, ceilingAt: () => 60, coarse: COARSE, mayPossess, jetpackStatus,
       close: { eyeHeight: 1.1, eyeRatio: 0.95, eyeForward: 0.16, pitch: [-1.35, 1.35], trailingDist: 3.5, orbitDist: 4.5, maxStep: 0.6, groundAt: groundFor }
@@ -608,7 +617,7 @@
     if (playerName) {
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
       const shared = { root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, onSwing: (cave, charge, step) => scene && scene.foes && scene.foes.swung(cave, charge, step), onCast: (cave, charge) => scene && scene.foes && scene.foes.cast(cave, charge, shared.aimTarget), onSpell: (cave, phase, lead) => scene && scene.foes && scene.foes.spell(cave, phase, lead), viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
-        groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, ceilingAt: ceilingFor, jetpackAllowed: () => true, useNear };
+        groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, ceilingAt: ceilingFor, jetpackAllowed: () => !(fud && fud.inStage), useNear };
       people = shared.crew = BL.crew.create(shared);
       world.weapons = playerWorld.weapons;
       world.magazine = playerWorld.magazine;
@@ -635,7 +644,7 @@
     // The ogre in the dungeon (scene-keep.js `BL.keepFoes`), after whoever comes down to it, and back by its post when
     // they go up again. Struck down to no health, the visitor wakes on the islet.
     audio = BL.keepAudio.create();
-    scene.foes = BL.keepFoes.create({
+    const foeEnv = {
       root, input, targets, fx, renderer, audio: () => audio, crew: () => people, leaving: () => leaving, step: L.STEP,
       walk: (ax, az, bx, bz, feet, r, tall) => {
         const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.2));
@@ -649,7 +658,11 @@
       air: (ax, az, bx, bz, y) => L.airAt(bx, y, bz),
       chase: (k, p, feet) => !(here && here.n) && feet < L.LEVELS.ground.floor - 1.5 && Math.hypot(p.x - KC.x, p.z - KC.z) < L.R,
       down: (cave, k) => { BL.keepHealth.fill(); hud.toast(k.S.name + " struck you down. You wake by the portal."); leaveTo("keep", "islet"); }
-    });
+    };
+    scene.foes = scene.foesHome = BL.keepFoes.create(foeEnv);
+    // FUD Island's runs: the room's enemies take the place of the dungeon's while a stage is played.
+    if (people) fud = BL.keepFudRun.create({ root, layout: L, nodes: scene.fud, hud, fx, input, renderer, renderOpts: RENDER_OPTS, pilot: () => pilot, crew: () => people, audio: () => audio, leaving: () => leaving,
+      walk: foeEnv.walk, ground: foeEnv.ground, air: foeEnv.air, foes: (w) => { scene.foes = w || scene.foesHome; } });
     scene.foes.add({ ...BL.keepFoes.OGRE, post: OGRE_POST });
     scene.foes.add({ ...BL.keepFoes.GREEN_SKEL, chase: "dungeon", tip: GREEN_TIP, post: GREEN_POST });
     here = shown = null;
@@ -662,7 +675,8 @@
     BL.keepPack.start(root);
     hallsScene.debug = {
       hud, camera, controls: pilot.controls, pilot, crew: people, cavemen: people ? people.cavemen : null,
-      halls: { get scene() { return scene; }, get avatar() { return avatar; }, get here() { return here; }, layout: L }
+      halls: { get scene() { return scene; }, get avatar() { return avatar; }, get here() { return here; }, layout: L },
+      get fud() { return fud; }
     };
   };
 
@@ -685,7 +699,7 @@
       const p = drivenHere.root.position, zone = ZM.frameZone("keep-halls", p.x, p.z, BL.net.state.zone), at = ZM.originOf(zone);
       BL.net.setZone(zone);
       BL.net.sendPose(p.x - at.x, p.y - drivenHere.baseY, p.z - at.z, drivenHere.root.rotation.y, null, 0, BL.crew.weaponFlags(drivenHere), BL.crew.visualState(drivenHere));
-      BL.keepHealth.report();
+      BL.keepHealth.report(!!(fud && fud.frozen));
       BL.keepHealth.tick(dt);
       if (!leaving) BL.visitSpot.note("keephalls", "", drivenHere);
     }
@@ -752,6 +766,7 @@
       const a = Math.random() * Math.PI * 2, r = Math.random() * 1.25;
       fx.spawnParticle(BREW_DUST[(Math.random() * BREW_DUST.length) | 0], KC.x + Math.cos(a) * r, UPF + 0.98, KC.z + Math.sin(a) * r, Math.cos(a) * 0.12, 0.6 + Math.random() * 0.6, Math.sin(a) * 0.12, 1.6 + Math.random() * 1.2, 3, -0.4, -100);
     }
+    if (fud && !leaving) fud.update(dt, elapsed, here);
     if (s.foes) s.foes.update(dt, elapsed);
     // Standing in the cave's lava.
     if (drivenHere && !leaving && s.foes && L.lavaAt(who.x, who.z, feet)) {
@@ -770,7 +785,7 @@
     // Before Aras-Son's counter the act button reads TRADE, and beside a free seat SIT.
     if (drivenHere) {
       const dp = drivenHere.root.position, near = !drivenHere.camp.seat && seatNear(dp.x, dp.z, feet);
-      const want = !drivenHere.camp.seat && atMerchant(dp.x, dp.z, feet) ? "TRADE" : near ? "SIT" : "";
+      const want = (fud && fud.prompt()) || (!drivenHere.camp.seat && atMerchant(dp.x, dp.z, feet) ? "TRADE" : near ? "SIT" : "");
       if (want !== actPrompt) { actPrompt = want; if (want) hud.setAct(want); else pilot.showAct(); }
     }
     if (drivenHere && !leaving) {
@@ -795,7 +810,7 @@
     stepTweens(dt);
     fx.update(dt, elapsed);
   };
-  const drawExtra = (ctx2d, project) => { remotes.drawNames(ctx2d, project, true); if (scene && scene.foes) scene.foes.drawFlights(ctx2d); };
+  const drawExtra = (ctx2d, project) => { remotes.drawNames(ctx2d, project, true); if (scene && scene.foes) scene.foes.drawFlights(ctx2d); if (fud) fud.draw(ctx2d, project); };
   const overlay = (dt) => fx.drawOverlay(dt, drawExtra);
   const onKey = (e) => {
     if (BL.controls.matches(e, "resetView") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !leaving) return pilot.resetCamera();
@@ -824,6 +839,7 @@
     BL.keepPack.stop();
     headSeat = headCave = null;
     strike = null;
+    if (fud) { fud.dispose(); fud = null; }
     if (scene && scene.foes) { scene.foes.undarken(RENDER_OPTS); scene.foes.settleFlights(); }
     if (!leaving) world.pilot = pilot.player ? pilot.player.traits.name : null;
     BL.keepLink.leave();

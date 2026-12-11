@@ -1862,9 +1862,55 @@
     if (green) for (const f of sword.faces) if (f.color === pal[STEEL] || f.color === pal[STEEL_D] || f.color === pal[STEEL_L]) f.emissive = 0.95;
     return { head, torso, cape, upperArm, forearm, thigh, shin, sword };
   };
+  // FUD Island's banker, on the skeleton's own joints (`SKELETON`) and in its own parts' places: a pale face under a
+  // top hat, a monocle and a moustache, a dark suit over a white shirt and a red tie, coat tails for the cape, and
+  // for the sword a ledger cane with a gold knob. `chair`: the bank chairman, his hat's band and his buttons in gold
+  // (the scene stands him half again the size).
+  const BANKER_HEX = [null, "#1b1b22", "#24242d", "#141419", "#0c0c10", "#050506", "#c9b39a", "#b59d85", "#e8e6df", "#a01f24", "#d2a94a", "#3a0e12", "#8d8d95"];
+  const buildBanker = (chair) => {
+    const u = SKELETON.u, hex = BANKER_HEX.slice();
+    if (chair) { hex[11] = "#d2a94a"; hex[1] = "#221a26"; hex[2] = "#2c2231"; }
+    const pal = hex.map((c) => c && hexToRgb(c)), SUIT = [1, 1, 2, 1, 3], SKIN = [6, 6, 7, 6, 7], DARK = 4, VOID = 5, WHITE = 8, RED = 9, GOLD = 10, BAND = 11, GREY = 12;
+    const part = (W, H, D, px, py, pz, draw) => { const t = guardTools(W, H, D); draw(t); return T.gridGeometry(t.g, { unit: u, palette: pal, origin: { x: -px * u, y: -py * u, z: -pz * u } }); };
+    const head = part(16, 23, 15, 8, 0, 7.5, ({ fill, speck }) => {
+      speck(1, 14, 0, 12, 1, 13, SKIN, 3, 1);
+      for (const x of [3, 10]) { fill(x, x + 2, 6, 8, 13, 13, WHITE); fill(x + 1, x + 1, 6, 7, 13, 13, VOID); }
+      // The monocle on his left eye, its chain down his cheek.
+      fill(9, 13, 5, 5, 14, 14, GOLD); fill(9, 13, 9, 9, 14, 14, GOLD); fill(9, 9, 5, 9, 14, 14, GOLD); fill(13, 13, 5, 9, 14, 14, GOLD); fill(13, 13, 1, 4, 14, 14, GOLD);
+      fill(4, 11, 3, 3, 13, 14, DARK); fill(3, 4, 2, 2, 13, 14, DARK); fill(11, 12, 2, 2, 13, 14, DARK); fill(6, 9, 1, 1, 13, 13, VOID); fill(7, 8, 4, 5, 13, 14, 7);
+      // The top hat: its brim, its crown and its band.
+      fill(0, 15, 12, 12, 0, 14, DARK); fill(2, 13, 13, 22, 2, 12, 3); fill(2, 13, 13, 14, 2, 12, BAND); fill(2, 13, 22, 22, 2, 12, 1);
+    });
+    const torso = part(18, 11, 9, 9, 0, 4.5, ({ fill, speck }) => {
+      speck(3, 14, 0, 10, 2, 7, SUIT, 3, 2); fill(1, 16, 8, 10, 2, 7, 2); fill(6, 11, 2, 10, 7, 7, WHITE); fill(8, 9, 3, 9, 8, 8, RED); fill(8, 9, 10, 10, 8, 8, RED);
+      fill(5, 6, 4, 10, 8, 8, 3); fill(11, 12, 4, 10, 8, 8, 3); fill(8, 9, 1, 1, 8, 8, chair ? GOLD : GREY); fill(8, 9, 0, 0, 8, 8, chair ? GOLD : GREY);
+      // A handkerchief in his breast pocket.
+      fill(12, 13, 7, 7, 8, 8, WHITE);
+    });
+    const cape = part(12, 14, 2, 6, 14, 1, ({ fill }) => { for (const x of [0, 1, 2, 3, 4, 7, 8, 9, 10, 11]) { const len = 9 + (x * 5) % 3; fill(x, x, 14 - len, 13, 0, 0, x & 1 ? 1 : 2); } });
+    const limb = (len, w) => part(w + 2, len, w + 2, (w + 2) / 2, len, (w + 2) / 2, ({ speck }) => { speck(1, w, 0, len - 1, 1, w, SUIT, 2, len); });
+    const upperArm = limb(6, 2), thigh = limb(7, 2);
+    const forearm = part(6, 9, 6, 3, 9, 3, ({ fill, speck }) => { speck(1, 4, 3, 8, 1, 4, SUIT, 2, 3); fill(1, 4, 2, 2, 1, 4, WHITE); fill(1, 4, 0, 1, 1, 4, 6); });
+    const shin = part(6, 8, 8, 3, 8, 3, ({ fill, speck }) => { speck(1, 4, 2, 7, 1, 4, SUIT, 2, 4); fill(1, 4, 0, 1, 1, 7, DARK); });
+    const sword = part(5, 34, 5, 2.5, 4, 2.5, ({ fill }) => { fill(2, 2, 2, 30, 2, 2, DARK); fill(1, 3, 31, 33, 1, 3, GOLD); fill(2, 2, 0, 1, 2, 2, GREY); });
+    for (const f of sword.faces) if (f.color === pal[GOLD]) f.emissive = 0.35;
+    return { head, torso, cape, upperArm, forearm, thigh, shin, sword };
+  };
+  const bankerParts = cached(() => buildBanker(false)), chairmanParts = cached(() => buildBanker(true));
+  /** The banker's parts, or with `true` the bank chairman's. */
+  const banker = (chair = false) => chair ? chairmanParts() : bankerParts();
+  // The gravedigger: the white skeleton with a shovel for its sword, its shaft of wood and its blade of iron.
+  const diggerSkeleton = cached(() => {
+    const u = SKELETON.u, pal = [null, "#5a4028", "#4a331f", "#7b828c", "#5c626b", "#9aa2ad"].map((c) => c && hexToRgb(c)), t = guardTools(9, 36, 3);
+    t.fill(4, 4, 0, 24, 1, 1, 1); t.fill(4, 4, 6, 6, 1, 1, 2); t.fill(4, 4, 15, 15, 1, 1, 2); t.fill(3, 5, 0, 1, 0, 2, 2);
+    t.fill(2, 6, 25, 33, 1, 1, 3); t.fill(3, 5, 34, 35, 1, 1, 3); t.fill(2, 2, 25, 33, 1, 1, 5); t.fill(6, 6, 25, 33, 1, 1, 5); t.fill(2, 6, 25, 25, 0, 2, 4);
+    return { ...whiteSkeleton(), sword: T.gridGeometry(t.g, { unit: u, palette: pal, origin: { x: -4.5 * u, y: -4 * u, z: -1.5 * u } }) };
+  });
+  // A clod of the dirt a gravedigger throws, a unit across.
+  const dirtClod = cached(() => noShadow(merge(bevelBox({ w: 0.42, h: 0.34, d: 0.4, bevel: 0.08, color: "#3a2a1c" }), bevelBox({ w: 0.24, h: 0.22, d: 0.26, bevel: 0.06, color: "#4a3624", offset: { x: 0.12, y: 0.12, z: 0.06 } }))));
   const whiteSkeleton = cached(() => buildSkeleton(null)), greenSkeleton = cached(() => buildSkeleton("green")), blueSkeleton = cached(() => buildSkeleton("blue")), frostSkeleton = cached(() => buildSkeleton("frost"));
   /** The skeleton's parts: white, or with `true` the green one, `"blue"` the light blue one, `"frost"` the frost one. */
-  const skeleton = (variant = false) => variant === "blue" ? blueSkeleton() : variant === "frost" ? frostSkeleton() : variant ? greenSkeleton() : whiteSkeleton();
+  const skeleton = (variant = false) => variant === "digger" ? diggerSkeleton() : variant === "blue" ? blueSkeleton() : variant === "frost" ? frostSkeleton() : variant ? greenSkeleton() : whiteSkeleton();
   // The islet's ogre, from the maintainer's concept art, a jointed rig as the skeleton is and three times an Ooga's
   // height: a great blue belly under a small tusked head sunk in a dark fur collar, a spiked fur pauldron on his left
   // shoulder and an iron gauntlet with a plate on that forearm, a studded belt with an orange boss, a red sash, a
@@ -4623,6 +4669,6 @@
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.45, 0, Math.PI * 2); g.stroke();
   }));
 
-  BL.keepModels = { fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudSmoke, fudRock, fudCandle, fudHeadline, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, spiritBall, purpleOrb, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjTower, storjMountain, storjWays, storjCave, STORJ_CAVE, storjDock, storjShards, stoneKnight, storjPlinth, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
+  BL.keepModels = { banker, dirtClod, fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudSmoke, fudRock, fudCandle, fudHeadline, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, spiritBall, purpleOrb, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjTower, storjMountain, storjWays, storjCave, STORJ_CAVE, storjDock, storjShards, stoneKnight, storjPlinth, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
     lanternPost, standLantern, hangLantern, fireArrow, arrowFlame, ARROW, warship, WARSHIP_LIGHTS, westBridge, westPortcullis, shipyard, armoryDock, longhouse, wrightHouse, hallHouse, yardProp, COUNTER_SHIPS, FURNACE, wordSign, galleon, GALLEON_LIGHTS, barkeep, shipwright, smith, alchemist, leaf, chainLink, portcullis, knight, KNIGHT_UNIT, viking, GUARD_UNIT, firefly, wallBracket, BRACKET, yard, crow, gargoyle };
 })();

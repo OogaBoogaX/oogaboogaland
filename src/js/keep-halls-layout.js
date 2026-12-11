@@ -404,7 +404,7 @@
     room: FS.LOBBY.room, door: FS.LOBBY.door, marker: FS.LOBBY.marker, arch: { half: 4.5, tall: 5.25 }, sea: { half: 16.5, z1: 48, tall: 11.25 }, dock: { half: 3, z1: 28.5 }, water: -0.9, bed: -2.25, out: 26.6,
     boat: { x: 4.3, z: 23.5, yaw: Math.PI } };
   FUD_LOBBY.arrive = { x: FUD_LOBBY.x, z: 21.5, yaw: Math.PI };
-  const FUD_ROOMS = FS.STAGES.map((stage, n) => ({ n, stage, unit: 2 * U, grid: { x0: -17.25, x1: 17.25, z0: -23.25, z1: 23.25, y0: -1.5, y1: 10.5 } }));
+  const FUD_ROOMS = FS.STAGES.map((stage, n) => ({ n, stage, unit: 2 * U, grid: { x0: -17.25, x1: 17.25, z0: -23.25, z1: 23.25, y0: -1.5, y1: 16.5 } }));
   // Every slot's rooms, by where they stand: `FUD_AT[1 + slot * STAGE_MAX + n]`, the lobby `FUD_AT[0]`.
   const FUD_AT = [FUD_LOBBY];
   for (let slot = 0; slot < FS.SLOTS; slot++) FUD_ROOMS.forEach((R, n) => {

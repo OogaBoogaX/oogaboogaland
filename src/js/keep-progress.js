@@ -174,6 +174,9 @@
   const tower = (state) => give(state, TOWER_XP, TOWER_XP);
   /** A ShipWars match played to its end (src/js/keep-shipwars.js): `SHIPWARS_XP` for a win, a loss or a draw. */
   const shipwars = (state, won) => { const X = SHIPWARS_XP[won ? "win" : "loss"]; return give(state, X, X / 2); };
+  /** A FUD Island stage passed or run finished (src/js/keep-fud.js says how much, `FUD_XP_MAX` at most at once). */
+  const FUD_XP_MAX = 600;
+  const fud = (state, xp) => give(state, Math.min(FUD_XP_MAX, xp), 0);
   const quest = (state, id) => {
     if (!Object.hasOwn(QUEST_XP, id) || state.done.includes(id)) return give(state, 0, 0);
     state.done.push(id);
@@ -239,6 +242,6 @@
   BL.keepProgress = { CAP, SHIP_CAP, TOTAL, SHIP_TOTAL, MAX_XP, MAX_SHIP_XP, need, shipNeed, levelOf, shipLevelOf, part, shipPart, FOE_XP, SINK_XP, SINK_BANANAS, QUEST_XP, BATTLE_XP, SEA_BATTLE_XP, SAIL_XP, TOWER_XP, SHIP_CLASSES,
     scale, shipScale, HEALTH, healthAt, RANKS, rankOf, WEAPON_GATES, WEAPONS, MASTERY, MAX_MASTERY, gate, canBuy, canRaise, ACT_LEVEL, SHIP_BUY, UPGRADES, UPGRADE_IDS, UPGRADE_PRICE, COST, canBuyShip, rankOfUpgrade, nextUpgrade, fitted,
     SHOT, FIRE_SHOT, SHOT_KINDS, firesFire, canFireShot, enemyFires, GEAR, GEAR_IDS, canBuyGear,
-    QUEST_GATE, QUEST_BANANAS, SEA_QUESTS, SHIPWARS_XP, SHIPWARS_BANANAS, shipwars, canTakeQuest, SHIP_RANKS, shipRankOf, summary,
+    QUEST_GATE, QUEST_BANANAS, SEA_QUESTS, SHIPWARS_XP, SHIPWARS_BANANAS, shipwars, fud, FUD_XP_MAX, canTakeQuest, SHIP_RANKS, shipRankOf, summary,
     fresh, load, kill, practise, sink, tower, quest, battle, sailed, allowance, POOL, merge, holds };
 })();
