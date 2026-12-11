@@ -40,13 +40,23 @@
   }
   function layer(moving) {
     const dynamic=new Set(moving), staticView=new Float64Array(16);
-    let stillPixels,stillDepth,stillBounds,stillLens=0,stillOrtho=0,stillPerspective=0,stillNear=0,stillFar=0;
+    const stillBounds=new Int32Array(4);
+    let stillPixels,stillDepth,haveStill=false,stillLens=0,stillOrtho=0,stillPerspective=0,stillNear=0,stillFar=0;
     const canvas=document.createElement("canvas"), ctx=canvas.getContext("2d");
     const worldView=BL.math.mat4.create(), colors=new WeakMap();
     let image,pixels,depth,W,H,projected=new Float32Array(0),viewDepth=new Float32Array(0);
     const clipped=new Float64Array(12);
     let view,frame,light,lights,count,lightingChanged,previous=new Float32Array(64);
     let x0,y0,x1,y1;
+    function differentMatrix(a,b){
+      for(let i=0;i<16;i++)if(a[i]!==b[i])return true;
+      return false;
+    }
+    let lightIndex=0;
+    function track(v){
+      if(Math.abs(v-previous[lightIndex])>.004){lightingChanged=true;previous[lightIndex]=v;}
+      lightIndex++;
+    }
     function triangle(ax,ay,az,bx,by,bz,cx,cy,cz,ink) {
       const dx=bx-ax,dy=by-ay,ex=cx-ax,ey=cy-ay,area=dx*ey-dy*ex;
       if (area>=-1e-7) return;
@@ -89,14 +99,14 @@
     }
     const visit=node=>{
       const g=node.geometry;
-      if(!g)return;
+      if(!g || g.glassOpacity || g.glass)return;
       const m=mesh(g),w=node.world,v=m.v,f=m.surface,indices=m.triangles;
       let rec=colors.get(node);
       if(!rec || rec.mesh!==m){
         rec={mesh:m,w:new Float32Array(16),ink:new Uint32Array(f.length/7)};
         colors.set(node,rec);
       }
-      if(lightingChanged || rec.glow!==node.glow || w.some((value,i)=>value!==rec.w[i])){
+      if(lightingChanged || rec.glow!==node.glow || differentMatrix(w,rec.w)){
         rec.glow=node.glow;
         rec.w.set(w);
         // All points on one small part see the same nearby lamps. Its local normals retain the carved facets.
@@ -167,22 +177,21 @@
       W=f.width;H=f.height;
       if(!image || image.width!==W || image.height!==H){
         canvas.width=W;canvas.height=H;image=ctx.createImageData(W,H);pixels=new Uint32Array(image.data.buffer);depth=new Float32Array(W*H);
-        stillPixels=new Uint32Array(W*H);stillDepth=new Float32Array(W*H);stillBounds=null;
+        stillPixels=new Uint32Array(W*H);stillDepth=new Float32Array(W*H);haveStill=false;
       }
-      let index=0;lightingChanged=false;
-      const track=v=>{if(Math.abs(v-previous[index])>.004){lightingChanged=true;previous[index]=v;}index++;};
+      lightIndex=0;lightingChanged=false;
       track(f.ambient);track(f.diffuse);track(f.sky);track(f.ground);track(f.direct);for(const n of light)track(n);
       track(count);for(let i=0;i<count*8;i++)track(lights[i]);
       // The bandstand and furnishings can stay fixed while the bows, arms and lounge staff move.
       // Reuse the exact colour and depth for that same view. Moving the camera rebuilds the static layer.
       const changed=staticChanged(root);
-      if(changed || !stillBounds || lightingChanged || stillNear!==f.near || stillFar!==f.far || stillLens!==f.focal || stillOrtho!==f.ortho || stillPerspective!==f.perspective || view.some((v,i)=>v!==staticView[i])){
+      if(changed || !haveStill || lightingChanged || stillNear!==f.near || stillFar!==f.far || stillLens!==f.focal || stillOrtho!==f.ortho || stillPerspective!==f.perspective || differentMatrix(view,staticView)){
         depth.fill(0);pixels.fill(0);x0=W;y0=H;x1=y1=-1;
         drawStatic(root);
-        stillBounds=[x0,y0,x1,y1];stillDepth.set(depth);stillPixels.set(pixels);staticView.set(view);
+        stillBounds[0]=x0;stillBounds[1]=y0;stillBounds[2]=x1;stillBounds[3]=y1;haveStill=true;stillDepth.set(depth);stillPixels.set(pixels);staticView.set(view);
         stillNear=f.near;stillFar=f.far;stillLens=f.focal;stillOrtho=f.ortho;stillPerspective=f.perspective;
       }else{
-        depth.set(stillDepth);pixels.set(stillPixels);[x0,y0,x1,y1]=stillBounds;
+        depth.set(stillDepth);pixels.set(stillPixels);x0=stillBounds[0];y0=stillBounds[1];x1=stillBounds[2];y1=stillBounds[3];
       }
       for(const part of moving)S.traverseVisible(part,visit);
       if(x1<x0)return;
@@ -203,7 +212,9 @@
         }
         emit(canvas,x,y,w,h,-d);
       }
-      ctx.putImageData(image,0,0,x0,y0,x1-x0+1,y1-y0+1);
+      // Edge tiles also composite their transparent margins when the bay moves.
+      const left=(x0>>4)*TILE,top=(y0>>4)*TILE;
+      ctx.putImageData(image,0,0,left,top,Math.min(W,((x1>>4)+1)*TILE)-left,Math.min(H,((y1>>4)+1)*TILE)-top);
     };
   }
   BL.pokerConcertCanvas={layer};

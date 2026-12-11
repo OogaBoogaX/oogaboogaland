@@ -151,6 +151,9 @@
     const playlist = { loaded: [], decoding: null, playing: null, failed: [], fallback: true, held: 0, played: 0, off: false };
     let doorGain, doorFilter, doorPan, lastDistance = -1, lastPan = -2, bellPass = 1;
     const musicChannel = BL.sound.channel("music"), roomChannel = BL.sound.channel("room");
+    // Keep exact endpoints (silence, full volume and centred pan), and coalesce small movements.
+    const mixChanged = (last, next, threshold) => Math.abs(last-next) >= threshold ||
+      last !== next && (next === 0 || next === 1 || next === -1);
     const mix = { jazz: 1, strings: 0, damp: 0, pan: 0 };
     let quartet = null, stringBus = null, stringGain = null, scoreStart = 0;
     let lastJazz = -1, lastStrings = -1, quartetStarted = false;
@@ -925,14 +928,14 @@
       if (ear.place) BL.pokerMusicSpace.spatial(ear, mix);
       if (stringBus && !quartetStarted && !muted && (mix.strings > 0 || ear.car != null)) startConcert();
       const at = ctx.currentTime;
-      if (lastJazz !== mix.jazz) doorGain.gain.setTargetAtTime(lastJazz = mix.jazz, at, .075);
-      if (stringGain && lastStrings !== mix.strings) stringGain.gain.setTargetAtTime(lastStrings = mix.strings, at, .075);
-      if (lastDistance !== mix.damp) {
+      if (mixChanged(lastJazz, mix.jazz, .004)) doorGain.gain.setTargetAtTime(lastJazz = mix.jazz, at, .075);
+      if (stringGain && mixChanged(lastStrings, mix.strings, .004)) stringGain.gain.setTargetAtTime(lastStrings = mix.strings, at, .075);
+      if (mixChanged(lastDistance, mix.damp, .004)) {
         const top = Math.min(22000, ctx.sampleRate * .49);
         doorFilter.frequency.setTargetAtTime(top * Math.pow(1600 / top, mix.damp), at, .09);
         lastDistance = mix.damp;
       }
-      if (lastPan !== mix.pan) {
+      if (mixChanged(lastPan, mix.pan, .008)) {
         doorPan.pan.setTargetAtTime(mix.pan, at, .09);
         lastPan = mix.pan;
       }
