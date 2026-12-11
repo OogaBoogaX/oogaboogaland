@@ -42221,8 +42221,12 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const rugs=high.deck.children.filter(n=>n.geometry?.imageSurface?.pile && n.position.y===.030);
     const centered=poker.every(t=>poker.some(q=>q.x+t.x===2*bear.x && q.z+t.z===2*bear.z));
     const lamps=high.lights.length===tables.length*8 && tables.every((q,i)=>high.lights[i*8]===Math.fround(q.x) && high.lights[i*8+2]===Math.fround(q.z));
-    const furnished=centered && lamps && rugs.length===6 && rugs.every(n=>Math.abs(n.geometry.imageSurface.rect[2]-11.4)<1e-6 &&
-      Math.abs(n.geometry.imageSurface.rect[3]-8.775)<1e-6 && tables.some(q=>q.x===n.position.x && q.z===n.position.z)) && high.seats.length===50 && high.blackjack.length===2 &&
+    const fitted=rugs.length===6 && tables.every(q=>{
+      const rug=rugs.find(n=>q.x===n.position.x && q.z===n.position.z);
+      const rect=rug?.geometry.imageSurface.rect,isPoker=q.kind==="poker";
+      return rect && Math.abs(rect[2]-(isPoker?13.68:11.4))<1e-6 && Math.abs(rect[3]-(isPoker?10.53:8.775))<1e-6;
+    });
+    const furnished=centered && lamps && fitted && high.seats.length===50 && high.blackjack.length===2 &&
       tables.filter(q=>q.kind==="poker").length===4 && new Set(high.seats).size===50 && tables.filter(q=>q.kind==="poker").every((q,i)=>q.x===BL.pokerModels.TABLES[i].x && !q.yaw) && tables.filter(q=>q.kind==="blackjack").every(q=>q.yaw===Math.PI/2 && q.x===BL.pokerModels.BLACKJACK[0].x);
     const mount=high.bear.pedestal.children.at(-1),skin=mount.children[0].geometry.verts,soles=[Infinity,Infinity];
     let crown=-Infinity,px=0,pz=0;
@@ -42470,13 +42474,13 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   const cashier = await b.evaluate(`(() => { const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, KEY = "ooga-poker-total", was = [P.session.chips, localStorage.getItem(KEY)], p = D.pilot.player.root.position, from = [p.x, p.z];
     const at = (chips, x, z) => { P.session.chips = chips; p.x = x; p.z = z; B.advance(0.2, 1 / 30); P.useCashier(); return [P.session.chips, ...P.room.cashiers.map(c => c.paying ? c.worth : 0)]; };
     try {
-      const out = [at(250, 12, 31), at(250, 20.4, 31)];
-      for (const x of [-8.5, 8.5]) { out.push(at(250, x, 33)); B.advance(4, 0.1); out.push(at(1700, x, 33)); }
+      const out = [at(250, 12, 31), at(250, 20.4, 31), at(250, -8.5, 33)];
+      for (const x of [-8.5, 8.5]) { out.push(at(250, x, 34)); B.advance(4, 0.1); out.push(at(1700, x, 34)); }
       return out;
     }
     finally { P.session.chips = was[0]; if (was[1] === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, was[1]); p.x = from[0]; p.z = from[1]; B.advance(1 / 30, 1 / 30); }
   })()`);
-  record("poker cashier: at either window a visitor under 1,000 chips is topped up to it, in chips worth exactly what they were short, and nobody is anywhere else or with more", cashier.join() === "250,0,0,250,0,0,1000,750,0,1700,0,0,1000,0,750,1700,0,0", JSON.stringify(cashier));
+  record("poker cashier: at either window a visitor under 1,000 chips is topped up to it, in chips worth exactly what they were short, and nobody is anywhere else or with more", cashier.join() === "250,0,0,250,0,0,250,0,0,1000,750,0,1700,0,0,1000,0,750,1700,0,0", JSON.stringify(cashier));
   // Regression: a table that has not dealt yet deals to a visitor seated in 3D, and waits for players, Auto deal kept on.
   const dealt = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, I = 6, n = BL.pokerRules.create({ racks: true, draw: true });
     P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);
@@ -42897,6 +42901,57 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
     })()`);
     record("blackjack: side bets the stack can no longer cover are let go, the bet stays open, and a chosen one can always be turned off",
       seen.both && seen.bet && seen.label.startsWith("Bet 10 + 10 side") && seen.kept==="true" && seen.dropped==="false" && seen.off, JSON.stringify(seen));
+  }
+}, {
+  name: "blackjack keeps the table when poker restores a seat", why: "regression: a live poker seat arriving after Sit closed blackjack during Reaching the live table and returned the Ember Den to My seat", run: async b => {
+    const seen = await b.evaluate(`(async () => {
+      const N = BL.net.state, G = BL.gameNet, B = __ooga, P = () => BL.scenes.poker.debug.poker;
+      const was = { me: N.me, games: N.games, open: G.open, fetch: window.fetch };
+      const sent = [];
+      let pokerHooks = null, pokerAt = -1, bjReceive = null;
+      const pokerLink = { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} };
+      const bjLink = { state: "connecting", refused: "", serverNow: () => Date.now(), send: () => bjLink.state === "live", close() { bjLink.state = "closed"; } };
+      const game = BL.blackjackRules.create();
+      window.fetch = (url, opts) => String(url).startsWith("/api/games/") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : was.fetch.call(window, url, opts);
+      G.open = (kind, venue, h) => {
+        if (kind === "poker") { pokerAt = Number(venue.slice(6)) - 1; pokerHooks = h; return pokerLink; }
+        if (kind === "blackjack") { bjReceive = h.state; return bjLink; }
+        return was.open(kind, venue, h);
+      };
+      N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker", "blackjack"];
+      try {
+        B.go("poker");
+        const t0 = performance.now();
+        while ((B.transitioning || B.scene !== "poker" || !P()?.session?.live || !pokerHooks) && performance.now() - t0 < 20000) {
+          B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0));
+        }
+        const table = BL.pokerRules.create();
+        table.join("bot-a", "Bot", true, 0); table.join("bot-b", "Bot", true, 1);
+        const empty = () => pokerHooks.state({ s: { v: 1, table: pokerAt, game: table.snapshot(null), setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: -1, standing: false }, clock: null } });
+        empty(); B.advance(1 / 30, 1 / 30);
+        const bj = P().blackjack;
+        const opened = bj.open(0, 3);
+        const connecting = document.querySelector("[data-bj-note]")?.textContent || "";
+        bjLink.state = "live";
+        game.join(3, "portlandhodl", false, 0);
+        bjReceive({ s: { game: game.snapshot(), seat: 3, rest: 0, afar: 0, purse: 1000, pending: true, leaving: false, setup: { host: true, awaiting: true, waiting: false, bots: 2, ...game.state.rules } } });
+        B.advance(1 / 30, 1 / 30);
+        const before = { active: bj.active, seat: bj.seat, note: document.querySelector("[data-bj-note]")?.textContent || "", status: document.querySelector("[data-bj-status]")?.textContent || "", rules: !!document.querySelector("#blackjack-rules")?.open };
+        table.join("u7", "portlandhodl", false, 2, undefined, 1000);
+        pokerHooks.state({ s: { v: 1, table: pokerAt, game: table.snapshot("u7"), setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: 2, standing: false }, clock: null } });
+        B.advance(1 / 30, 1 / 30);
+        return {
+          opened, connecting, before,
+          after: { active: bj.active, seat: bj.seat, note: document.querySelector("[data-bj-note]")?.textContent || "", status: document.querySelector("[data-bj-status]")?.textContent || "", rules: !!document.querySelector("#blackjack-rules")?.open, den: document.querySelector("#poker-panel")?.dataset.den || "", pokerSeated: document.body.hasAttribute("data-poker-seated") }
+        };
+      } finally {
+        try { P()?.blackjack?.close(); } catch {}
+        N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch;
+      }
+    })()`);
+    record("blackjack: a poker seat restored after Sit leaves the blackjack table open instead of closing it during Reaching the live table",
+      seen.opened && /Reaching the live table/.test(seen.connecting) && seen.before.active && seen.before.seat === 3 &&
+      seen.after.active && seen.after.seat === 3 && !seen.after.pokerSeated, JSON.stringify(seen));
   }
 }, {
   name: "blackjack friend seat preview", why: "regression: a directory refresh must invalidate a stale adjacent seat choice", run: async b => {
@@ -46089,7 +46144,7 @@ const pokerMarbleHallChecks = (BL) => {
       // Rule: the ₿IFRÖST window's poker colours (the preset's ui block) and felt, and the room's own lights, stay as they were.
       const preset = T.club;
       record("poker marble hall: Banana Club keeps its window palette and fixture lights with deep green gaming felt", preset.felt === "#1f4a3a" && JSON.stringify(preset.ui) === JSON.stringify({ accent: "#dfbe77", bright: "#f4dda2", deep: "#142820", feltLight: "#3b7963" }) &&
-        hashValue(Array.from(P.CLUB_LIGHTS)) === "b99d0966", JSON.stringify({ ui: hashValue(JSON.stringify({ ui: preset.ui, felt: preset.felt })), lights: hashValue(Array.from(P.CLUB_LIGHTS)), seats: hashValue(P.SEATS.map(s => [s.x, s.z, s.yaw]).flat()) }));
+        hashValue(Array.from(P.CLUB_LIGHTS)) === "cbbbaa06", JSON.stringify({ ui: hashValue(JSON.stringify({ ui: preset.ui, felt: preset.felt })), lights: hashValue(Array.from(P.CLUB_LIGHTS)), seats: hashValue(P.SEATS.map(s => [s.x, s.z, s.yaw]).flat()) }));
     }
   }
   // The fountain (Task 3).
@@ -47034,6 +47089,10 @@ const pokerGlazingChecks = (BL) => {
         if (t.node.geometry === g.sofa) continue;
         const zone = t.every(q => q[0] > 24.3 || q[0] < -24.3 - BL.pokerFloor.WEST_EXTENSION) || t.every(q => Math.abs(q[2]) > 36.4);
         if (!zone || Math.max(...ys) < 0.75 || Math.min(...ys) > 9.05 || t.every(sign) || t.every(gate)) continue;
+        // Only the cabinets and marble rear panels fit against the glass within each booth.
+        if (room.cashiers.some(c => (t.node === c.booth || t.node === shell) &&
+          t.every(([x,y,z]) => Math.abs(x-c.root.position.x) <= 2.401 && y <= 3.401 &&
+            z >= c.root.position.z + (t.node === shell ? .699 : .34) && z <= c.root.position.z + .801))) continue;
         const ext = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.max(...zs) - Math.min(...zs)].sort((a, b) => b - a);
         if (ext[1] > 0.4) solid.push(t.map(q => q.map(v => +v.toFixed(2))));
       }
@@ -47092,7 +47151,7 @@ const pokerGlazingChecks = (BL) => {
       const field = !!frame && frame.position.x===0 && !!title && centred(title) &&
         Math.abs((span(title,1)[1] + span(title,1)[0]) / 2 - frame.position.y) < 1e-6 &&
         span(title,0)[0] > span(frame,0)[0] + 0.4 && span(title,0)[1] < span(frame,0)[1] - 0.4;
-      const BM = BL.bifrostModels, glz = trisUnder(room.glazing.root).flat();
+      const BM = BL.bifrostModels, glazingTris = trisUnder(room.glazing.root), glz = glazingTris.flat();
       const inMirror = glz.filter(q => Math.abs(q[0]) < BM.WINDOW.halfW - 0.01 && q[1] < BM.WINDOW_TOP - 0.01 && q[2] > 34 && q[2] < 36.48);
       const boardY = BM.WINDOW_TOP + BM.FRAME.band + 1.15, inBoard = glz.filter(q => Math.abs(q[0]) < 1.1 && Math.abs(q[1] - boardY) < 0.37 && Math.abs(q[2] - 36.45) < 0.035);
       const placed = field &&
@@ -47106,13 +47165,20 @@ const pokerGlazingChecks = (BL) => {
         G.COLUMN_Z.every((z, k) => z === -34 + k * 8.5) && G.COLUMN_X === 23.8;
       const slots = BL.pokerStatues.SLOTS.map(s => [s.x, s.z]).join(";") === "-34.3,18;22.3,18;-34.3,7;22.3,7;-34.3,-7;22.3,-7;-34.3,-18;22.3,-18";
       const bars=P.FURNITURE.filter(f=>f.kind==="bar"),eastBar=bars[0],cages=P.FURNITURE.filter(f=>f.kind==="cage");
-      const [leftCorner,,rightCorner,rearEdge]=BL.pokerFloor.MEDALLIONS[1].block;
+      const [leftCorner,,rightCorner]=BL.pokerFloor.MEDALLIONS[1].block;
+      const touchesSill=c=>{
+        const v=g.shell.verts;
+        let back=-Infinity;
+        for(let i=0;i<v.length;i+=3)if(Math.abs(v[i]-c.x)<=c.hx && v[i+1]<=.12)back=Math.max(back,v[i+2]);
+        const gap=first([c.x,.06,35],[0,0,1],glazingTris).s+35-back;
+        return Math.abs(gap)<1e-5 && Math.abs(back-(c.z+c.hz+.03))<1e-5;
+      };
       const boxes=bars.length===1 && eastBar.x===11.25 && eastBar.z===-34.55 && eastBar.hx===6.75 && eastBar.hz===1.65 &&
         cages.length===2 && cages[0].x+cages[0].hx===leftCorner && cages[1].x-cages[1].hx===rightCorner &&
-        cages.every(c=>c.solid && c.z-c.hz===rearEdge && c.hx===2.5 && c.hz===1) && P.walkable(0,32,0,36,0,2,{bodyRadius:.4}) &&
+        cages.every(c=>c.solid && touchesSill(c) && c.hx===2.5 && c.hz===1) && P.walkable(0,32,0,36,0,2,{bodyRadius:.4}) &&
         P.walkable(0,-31,0,-35,0,2,{bodyRadius:.4}) && P.walkable(lift.x-2,lift.floorExitZ,lift.x,lift.floorExitZ,0,2,{bodyRadius:.4}) &&
         !P.walkable(lift.x,lift.floorExitZ,lift.x,lift.z,0,2,{bodyRadius:.4});
-      record("poker glazing: the service bar remains, both cashiers meet the Bifrost marble corners and the foyer stays clear",
+      record("poker glazing: the service bar remains, both cashiers touch the back wall and the foyer stays clear",
         colsOk && slots && boxes,JSON.stringify({cols:cols.length,slots,boxes}));
       // The planters are the entry’s two walk blocks. The glazing adds no pick target, point light or vault part: the room
       // keeps its three top-level parts, the club's furniture and lights are the same list, the walk bounds hold at the
@@ -47135,8 +47201,10 @@ const pokerGlazingChecks = (BL) => {
       const winter = BL.pokerHoliday, trees = winter.treesFor(new Date("2026-12-31T23:59:59Z"));
       const january = winter.treesFor(new Date("2027-01-01T00:00:00Z"));
       const western = BL.pokerWesternTree.FOOT;
-      record("poker holidays: the fir and western tree sit on opposite full diamonds at Bifrost",
-        trees[0].x === 18 && trees[0].z === 30 && western.x === -trees[0].x && western.z === trees[0].z);
+      record("poker holidays: both trees sit at the centres of the first white diamonds at Bifrost",
+        trees[0].x === 20 && trees[0].z === 32 && western.x === -trees[0].x && western.z === trees[0].z &&
+        [trees[0], western].every(t => room.floor.root.children.some(n =>
+          n.position.x === t.x && n.position.z === t.z && g.tiles.field.includes(n.geometry))));
       record("poker holidays: one December tree footprint and no seasonal mesh or blocker in January",
         trees.length === 1 && january.length === 0 && winter.build(january,false).children.length === 0);
       for (const lowDetail of [false,true]) {
@@ -48248,7 +48316,7 @@ const pokerChecks = (BL) => {
     // the row aisles' last metre by the wall.
     const westTable = P.FURNITURE.find(f => f.kind === "lowTable" && f.x < 0);
     const club = !walk(0, 34, 0, -34, 0, 2, a) && round(1) && round(-1) && walk(-20.4, 18, 20.4, 18, 0, 2, a) && walk(-20.4, -18, 20.4, -18, 0, 2, a) && !walk(-21, 18, 21, 18, 0, 2, a) &&
-      !walk(10, -33, 10, -34.8, 0, 2, a) && [-8.5, 8.5].every(x => walk(x, 32, x, 33, 0, 2, a) && !walk(x, 33, x, 34.5, 0, 2, a)) && !walk(westTable.x+2, westTable.z, westTable.x, westTable.z, 0, 2, a) &&
+      !walk(10, -33, 10, -34.8, 0, 2, a) && [-8.5, 8.5].every(x => walk(x, 32, x, 34, 0, 2, a) && !walk(x, 34, x, 34.5, 0, 2, a)) && !walk(westTable.x+2, westTable.z, westTable.x, westTable.z, 0, 2, a) &&
       walk(3.9, -30, 3.9, -18, 0, 2, a) && !walk(5.6, high.z - 2.1, 7.0, high.z - 2.1, 0, 2, { bodyRadius: 0.4 }) && walk(5.6, high.z, 7.2, high.z, 0, 2, { bodyRadius: .4 });
     const moved = P.nearestClear(10, -35.3, a, out), kept = P.nearestClear(0, 29, a, { x: 0, z: 0 });
     const clear = Math.hypot(moved.x - 10, moved.z + 35.3) <= 4 && walk(moved.x, moved.z, moved.x, moved.z, 0, 2, a) && kept.x === 0 && kept.z === 29;
@@ -48303,7 +48371,7 @@ const pokerChecks = (BL) => {
     }
     record("poker furniture lights: two lamps at the bar, one at each cashier and one at the fountain",
       L.length === 40 && L[0] === -10 && L[8] === 10 && L[16] === -8.5 && L[24] === 8.5 &&
-      [16, 24].every(i => L[i + 1] === Math.fround(2.4) && L[i + 2] === Math.fround(33.2) && L[i + 3] === 7) &&
+      [16, 24].every(i => L[i + 1] === Math.fround(2.4) && L[i + 2] === Math.fround(34.06) && L[i + 3] === 7) &&
       L[32] === BL.pokerFountain.X && L[34] === BL.pokerFountain.Z && L[33] > 2.8 && L[35] === 6);
     const room = P.build();
     try {
