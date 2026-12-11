@@ -2,15 +2,11 @@
 // noise voices gated by gain, the page-wide mute through the `keep` channel (sound.js), closed in `dispose`. Every cue
 // is placed by its distance from whoever listens (`listen`), quieter the further off it is.
 //
-// `turn` is a knight's quarter turn on its plinth: stone grinding on stone, a low rumble under it, settling with a
-// thud. `drawbridge(moving, x, y, z)`, once a frame, plays the recorded drawbridge (keep-audio-data.js `bridge`) from
-// its start as the leaf begins to come down or the portcullis to go up, on while either moves and fading out as they
-// stop; `land` is the leaf coming down on the abutment. `choir` is the ghost hunt's elixir choir, heard as the knights
-// first face each other. The boat: `wash` is the water each pull of the oars pushes past (a soft swell of noise), and
-// `wake(level, x, y, z)`, once a frame, the recorded water (`wake`) looping along its hull, as loud as it goes fast;
-// `rowing(on, lead)`, once a frame, the sailing music (keep-music-data.js `row`, `ivar` and `armory`, in a random order,
-// `row` first while `lead`) on the page's music channel, faded in as a visitor sits down to row or takes a helm, playing
-// on while they do and faded out as they get out.
+// The boat: `wash` is the water each pull of the oars pushes past (a soft swell of noise), and `wake(level, x, y, z)`,
+// once a frame, the recorded water (`wake`) looping along its hull, as loud as it goes fast; `rowing(on, lead)`, once
+// a frame, the sailing music (keep-music-data.js `row`, `ivar` and `armory`, in a random order, `row` first while
+// `lead`) on the page's music channel, faded in as a visitor sits down to row or takes a helm, playing on while they
+// do and faded out as they get out.
 //
 // `BL.keepAudio.music` is the places' music, one for the page and apart from either scene's sounds, so it plays on
 // through the keep's door: `play(name)`, once a frame from the yard and the halls, the music of where the visitor is
@@ -30,9 +26,9 @@
   // A page opened from disk (the portable page) has no Worker to ask, so it asks nothing and the land is silent.
   const fetchTrack = (file) => location.protocol === "file:" ? Promise.reject(new Error("no track")) : fetch(TRACK_AT + file).then((r) => { if (!r.ok) throw new Error("no track"); return r.arrayBuffer(); });
   const MASTER = 0.5, TONES = 14, NOISES = 10, NOISE_SECONDS = 2, REF = 14;
-  // The drawbridge's level and how long it fades as the leaf or portcullis stops; the wake's level at full speed and
+  // The wake's level at full speed and
   // how much of each end of its loop is left out (an MP3's padding, so the loop never clicks).
-  const BRIDGE = 0.9, BRIDGE_FADE = 0.7, WAKE = 0.375, WAKE_TRIM = 0.05;
+  const WAKE = 0.375, WAKE_TRIM = 0.05;
   // The sailing music's level, how long it takes to fade in and out, and its songs, played in a random order each
   // time a visitor sits down to row or takes a ship's helm, `row` first on their first crossing to the castle island.
   const ROW = 0.55, ROW_FADE = 2.5, ROW_SONGS = ["row", "ivar", "armory"];
@@ -54,7 +50,7 @@
     let ctx = null, master = null, noise = null, muted = BL.sound.muted;
     const soundChannel = BL.sound.channel("keep"), musicChannel = BL.sound.channel("music");
     const tones = [], noises = [];
-    let rowGain = null, rowSrc = null, rowOn = false, rowTurn = 0, rowOrder = ROW_SONGS, toneNext = 0, noiseNext = 0, wakeGain = null, wakeSrc = null, wakeLevel = 0, bridgeGain = null, bridgeSrc = null;
+    let rowGain = null, rowSrc = null, rowOn = false, rowTurn = 0, rowOrder = ROW_SONGS, toneNext = 0, noiseNext = 0, wakeGain = null, wakeSrc = null, wakeLevel = 0;
     // The recordings, each decoded once the context is open: name to its buffer (null while it decodes).
     const recorded = new Map();
     const ear = { x: 0, y: 0, z: 0 };
@@ -83,9 +79,8 @@
         noises.push({ src, band, gain });
       }
       wakeGain = ctx.createGain(); wakeGain.gain.value = 0; wakeGain.connect(master);
-      bridgeGain = ctx.createGain(); bridgeGain.gain.value = 0; bridgeGain.connect(master);
       rowGain = ctx.createGain(); rowGain.gain.value = 0; rowGain.connect(musicChannel.node(ctx));
-      for (const name of ["bridge", "wake", "choir", "cannonShot", "cannonFire", "cannonHit", "questStart", "questItem", "sword1", "sword2", "sword3", "maulSwing", "slam", "skeletonDie", "wolfGrab", "wolfHowl", "ogreDie", "ogreFall", "spellHold", "spellCharge", "wandFire", "swordRaise", "swordBolt", "lightningHit", "staffRune", "staffPulse", "wandRain", "wandStart"]) decode(name);
+      for (const name of ["wake", "cannonShot", "cannonFire", "cannonHit", "questStart", "questItem", "sword1", "sword2", "sword3", "maulSwing", "slam", "skeletonDie", "wolfGrab", "wolfHowl", "ogreDie", "ogreFall", "spellHold", "spellCharge", "wandFire", "swordRaise", "swordBolt", "lightningHit", "staffRune", "staffPulse", "wandRain", "wandStart"]) decode(name);
     };
     const decode = (name, from = BL.keepAudioData) => {
       if (recorded.has(name) || !from || !from[name]) return;
@@ -133,64 +128,6 @@
       shape(v.gain.gain, t, peak, attack, hold, release);
     };
 
-    // A knight's quarter turn: a grinding scrape of stone (low noise through a narrow band, wavering as it catches),
-    // a rumble under it, and the thud of it settling.
-    const turn = (x, y, z) => {
-      if (!live()) return;
-      const t = ctx.currentTime, k = near(x, y, z), D = 0.62;
-      burst(t, "bandpass", 260, 180, 1.6, 0.9 * k, 0.06, D - 0.2, 0.25);
-      burst(t + 0.03, "bandpass", 520, 360, 3.5, 0.32 * k, 0.05, D - 0.25, 0.22);
-      burst(t, "lowpass", 140, 110, 0.8, 0.7 * k, 0.1, D - 0.2, 0.3);
-      // The catches: short bright scrapes as the stone drags.
-      for (let i = 0; i < 4; i++) burst(t + 0.08 + i * 0.13 + Math.random() * 0.05, "bandpass", 900 + Math.random() * 500, 700, 5, 0.18 * k, 0.01, 0.02, 0.07);
-      ping(t, "sine", 48, 40, 0.35 * k, 0.12, D - 0.25, 0.3);
-      // Settled: a dull knock of stone on stone.
-      burst(t + D, "lowpass", 380, 120, 0.9, 0.9 * k, 0.004, 0.02, 0.22);
-      ping(t + D, "sine", 92, 46, 0.55 * k, 0.004, 0.02, 0.28);
-    };
-    // A chain link clinking: a short bright ring of iron, a little noise under it.
-    const link = (t, k) => {
-      const f = 1900 + Math.random() * 1700;
-      ping(t, "triangle", f, f * 0.98, 0.07 * k, 0.002, 0.004, 0.06 + Math.random() * 0.05);
-      burst(t, "bandpass", 4200 + Math.random() * 2400, 3000, 6, 0.12 * k, 0.002, 0.004, 0.035);
-    };
-    // The ratchet's clank: a heavy iron knock with an inharmonic ring.
-    const clank = (t, k) => {
-      burst(t, "bandpass", 820, 380, 1.4, 0.55 * k, 0.003, 0.01, 0.12);
-      ping(t, "square", 310, 280, 0.08 * k, 0.002, 0.01, 0.16);
-      ping(t, "triangle", 743, 735, 0.12 * k, 0.002, 0.01, 0.3);
-      ping(t, "triangle", 1187, 1180, 0.06 * k, 0.002, 0.01, 0.22);
-    };
-    // The recorded drawbridge: started from its beginning as the motion starts (and again should it outlast the
-    // recording), followed by its listener's distance, faded out once the motion stops.
-    const drawbridge = (moving, x, y, z) => {
-      if (!moving && !bridgeSrc) return;
-      if (!live()) return;
-      const t = ctx.currentTime, buffer = recorded.get("bridge");
-      if (moving && !bridgeSrc && buffer) {
-        const src = ctx.createBufferSource();
-        src.buffer = buffer; src.connect(bridgeGain);
-        src.onended = () => { if (bridgeSrc === src) bridgeSrc = null; };
-        bridgeGain.gain.cancelScheduledValues(t); bridgeGain.gain.setValueAtTime(0, t); bridgeGain.gain.linearRampToValueAtTime(BRIDGE * near(x, y, z), t + 0.08);
-        src.start(t);
-        bridgeSrc = src;
-      } else if (moving && bridgeSrc) bridgeGain.gain.setTargetAtTime(BRIDGE * near(x, y, z), t, 0.2);
-      else if (!moving && bridgeSrc) {
-        bridgeGain.gain.cancelScheduledValues(t); bridgeGain.gain.setValueAtTime(bridgeGain.gain.value, t); bridgeGain.gain.linearRampToValueAtTime(0, t + BRIDGE_FADE);
-        bridgeSrc.stop(t + BRIDGE_FADE + 0.05);
-        bridgeSrc = null;
-      }
-    };
-    // The leaf down on the abutment: a deep wooden boom, iron rattling with it.
-    const land = (x, y, z) => {
-      if (!live()) return;
-      const t = ctx.currentTime, k = near(x, y, z);
-      burst(t, "lowpass", 520, 90, 0.8, 1.2 * k, 0.004, 0.04, 0.6);
-      ping(t, "sine", 70, 34, 0.9 * k, 0.004, 0.05, 0.7);
-      for (let i = 0; i < 5; i++) link(t + 0.04 + i * 0.05 + Math.random() * 0.03, k * 1.4);
-      clank(t + 0.02, k);
-    };
-    // The knights face to face: the ghost hunt's elixir choir, decoded once the first time it is wanted.
     // A recording played the same wherever the visitor stands: a new quest taken on (its chime), or a quest's item
     // taken (its sparkle).
     const flat = (name, loud) => {
@@ -205,16 +142,6 @@
     };
     const quest = () => flat("questStart", 0.7);
     const item = () => flat("questItem", 0.75);
-    const choir = () => {
-      if (!live()) return;
-      const buffer = recorded.get("choir");
-      if (!buffer) return;
-      const src = ctx.createBufferSource(), g = ctx.createGain();
-      src.buffer = buffer;
-      g.gain.value = 0.65;
-      src.connect(g); g.connect(master);
-      src.start();
-    };
     // A pull of the oars: the water pushed past, a slow swell of low noise and a softer hiss over it.
     const wash = (x, y, z) => {
       if (!live()) return;
@@ -608,16 +535,15 @@
       for (const v of noises) v.src.stop();
       ctx.close();
       if (wakeSrc) wakeSrc.stop();
-      if (bridgeSrc) bridgeSrc.stop();
       if (rowSrc) { const r = rowSrc; rowSrc = null; r.stop(); }
       holdSrc = holdGain = null;
       recorded.clear();
-      ctx = master = noise = wakeGain = wakeSrc = bridgeGain = bridgeSrc = rowGain = rowSrc = null;
+      ctx = master = noise = wakeGain = wakeSrc = rowGain = rowSrc = null;
       rowOn = false;
       wakeLevel = 0;
       tones.length = noises.length = 0;
     };
-    return { maul, wandRain, wandRainStop, staffPulse, staffRune, swordRaise, lightningHit, crash, ram, turn, drawbridge, land, choir, quest, item, wash, wake, rowing, loose, flight, strike, swish, cut, growl, yelp, howl, smash, bones, pling, click, sword, slam, ogreDie, ogreFall, cannon, plunge, blast, rumble, erupt, hull, hammer, fireCast, fireball, spellHold, spellHoldStop, spellCharge, fireHit, burn, listen, setMuted, dispose, get open() { return !!ctx; } };
+    return { maul, wandRain, wandRainStop, staffPulse, staffRune, swordRaise, lightningHit, crash, ram, quest, item, wash, wake, rowing, loose, flight, strike, swish, cut, growl, yelp, howl, smash, bones, pling, click, sword, slam, ogreDie, ogreFall, cannon, plunge, blast, rumble, erupt, hull, hammer, fireCast, fireball, spellHold, spellHoldStop, spellCharge, fireHit, burn, listen, setMuted, dispose, get open() { return !!ctx; } };
   };
 
   // ---------- the places' music ----------
