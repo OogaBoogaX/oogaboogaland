@@ -144,16 +144,20 @@
     const vertices = letters.geometry.verts;
     for (let k = 2; k < vertices.length; k += 3) vertices[k] = (vertices[k] - .16) * .025;
     parts.push(M.moved(M.turnedX(M.moved(letters.geometry, -letters.width / 2, 0, 0), -Math.PI / 2), 0, .796, .08));
-    // The table's rule on a brass placard by the dealer's left, leaning back toward the players as a casino's limit sign does.
-    const sign = [M.box({ w: .46, h: .17, d: .018, color: "#1d2a27", offset: { x: 0, y: .085, z: 0 } }),
-      ...[[.46, .012, 0, .006], [.46, .012, 0, .164], [.012, .17, -.224, .085], [.012, .17, .224, .085]].map(([w, h, x, y]) =>
+    // The table's rules on a brass placard by the dealer's left, leaning back toward the players as a casino's limit sign
+    // does: the dealer's rule and how many decks the shoe holds, each line inside the frame. A carved line's letters run
+    // from half a cell left of its start to a cell and a half short of its `width`, and from four and a half cells under
+    // its y to half a cell over it, so each is centred by those.
+    const SW = .46, SH = .21, RIM = .012, CELL = .008, PITCH = 7.5 * CELL;
+    const sign = [M.box({ w: SW, h: SH, d: .018, color: "#1d2a27", offset: { x: 0, y: SH / 2, z: 0 } }),
+      ...[[SW, RIM, 0, RIM / 2], [SW, RIM, 0, SH - RIM / 2], [RIM, SH, RIM / 2 - SW / 2, SH / 2], [RIM, SH, SW / 2 - RIM / 2, SH / 2]].map(([w, h, x, y]) =>
         M.box({ w, h, d: .024, color: "#c9a35a", emissive: .12, offset: { x, y, z: 0 } }))];
-    for (const [words, y] of [["DEALER STANDS", .095], ["ON ALL 17S", .035]]) {
-      const line = BL.poolModels.carve(words, { joined: true, cell: .0085, color: "#f2dc9b", emissive: .4 });
+    ["DEALER STANDS", "ON ALL 17S", BL.blackjackRules.SHOE / 52 + " DECKS"].forEach((words, i) => {
+      const line = BL.poolModels.carve(words, { joined: true, cell: CELL, color: "#f2dc9b", emissive: .4 });
       const flat = line.geometry.verts;
       for (let k = 2; k < flat.length; k += 3) flat[k] = (flat[k] - .16) * .02 + .012;
-      sign.push(M.moved(line.geometry, -line.width / 2, y, 0));
-    }
+      sign.push(M.moved(line.geometry, CELL - line.width / 2, SH / 2 + (1 - i) * PITCH + 2 * CELL, 0));
+    });
     parts.push(M.moved(M.turnedX(M.merge(...sign), -.35), -1.9, .796, -.64));
     return M.merge(...parts);
   };
