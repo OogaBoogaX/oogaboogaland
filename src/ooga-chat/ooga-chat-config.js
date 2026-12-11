@@ -75,7 +75,9 @@
     const eligible = state === "eligible";
     return { identity: { principal: who.principal, participant, provider: who.provider, providerUserId, login: who.login, display, avatar },
       capabilities: { speak: eligible && raw.capabilities?.speak === true, contributor: eligible && raw.capabilities?.contributor === true },
-      eligibility: { state, checkedAt, staleAfter }, expiresAt };
+      eligibility: { state, checkedAt, staleAfter }, expiresAt,
+      // The Ooga this account owns, as the island decided (its Character Profile is theirs to edit), or null.
+      character: eligible && typeof raw.character?.handle === "string" && /^[A-Za-z0-9-]{1,39}$/.test(raw.character.handle) ? raw.character.handle : null };
   };
   // Where the server's sign-in sends the browser back: `?signin=<result>&provider=<provider>` on the app's own page, a
   // result code and nothing else (the server keeps the OAuth code, verifier and tokens). The app reads it once and drops

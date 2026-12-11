@@ -24,6 +24,7 @@ import { handleCharacterPortrait, portraitsFor } from "./character-portraits.js"
 import { handleCharacterCatalog } from "./character-catalog-http.js";
 import { publicOps } from "./chat-public.js";
 import { displayOps } from "./chat-display.js";
+import { profileOps } from "./profiles.js";
 import { deleteChatOnlyPlayer, getPlayer } from "./db.js";
 import { AUDIENCE_NAME, chatName, CHAT_ID, DIRECTORY_NAME } from "./audience.js";
 import { previewChat, revokeChats, startChat } from "./chat-directory.js";
@@ -121,7 +122,7 @@ export const chatOps = ({ contributorForEnv: lookup }) => ({
 });
 
 export const OPS = { ...BASE_OPS, ...chatOps({ contributorForEnv }), ...capabilityOps({ contributorForEnv }), ...publicOps({ catalogFor, portraitsFor }), ...revokeOps, ...readinessOps,
-  ...displayOps({ contributorForEnv }) };
+  ...displayOps({ contributorForEnv }), ...profileOps({ contributorForEnv }) };
 
 const SOCKET_HEADERS = ["upgrade", "connection", "sec-websocket-key", "sec-websocket-version", "sec-websocket-extensions"];
 /**

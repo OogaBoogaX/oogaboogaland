@@ -391,7 +391,27 @@
     town.subscribe((kind) => {
       if (kind === "renamed" && town.state.you) auth.renamed(town.state.you.display);
     });
-    const ctx = { actions, media, install: () => device.install(), reload: () => device.reload(), storageKey: (name) => storageKey(adapter.kind, name),
+    // Character Profiles (src/js/character-profile.js): one dialog a page, its code fetched on the first opening (the
+    // `profile` chunk, and the `live` chunk with the game's renderer for its 3D Ooga). A name saved there is the
+    // island's display name, which the island announces back (the Commons' `renamed`); the account is read again too.
+    let profiles = null;
+    const openProfile = async (handle, options = {}) => {
+      try { await BL.oogaChatChunks.load("profile"); } catch { return false; }
+      profiles ||= BL.characterProfile.create({
+        load: (who) => adapter.profile(who),
+        save: async (body) => {
+          const answer = await adapter.saveProfile(body);
+          if (answer.status === 200 && body.display) auth.check("rename");
+          return answer;
+        },
+        mine: () => state.mode === "live" && state.session ? state.session.character : null,
+        lines: (who) => BL.characters?.get(who)?.voice?.idle || null,
+        preview: async () => { await BL.oogaChatChunks.load("live"); return !!BL.characterPreview; },
+      });
+      return profiles.open(handle, options);
+    };
+    BL.profileOpen = openProfile;
+    const ctx = { actions, media, profile: { open: openProfile, mine: () => state.mode === "live" && state.session ? state.session.character : null }, install: () => device.install(), reload: () => device.reload(), storageKey: (name) => storageKey(adapter.kind, name),
       demo: fixture ? adapter.demo : null, feed: feedOogas, commons: { model: town, send: (data) => !!member && member.send(data),
         // The name field: saved as the island's display name, then the Commons is joined again so the Room's welcome,
         // and every line after it, carries the new name (as an island page joins again after its own rename). The

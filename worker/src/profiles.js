@@ -1,0 +1,163 @@
+// Character Profiles (src/js/character-profile.js): what an Ooga's owner chose to show about it, read by anyone and
+// written by the owner alone. The rules for every field are src/js/profile-policy.js, shared with the pages.
+//   GET /api/profile/<handle>   the profile of the Ooga with that handle: its display name (the island's own, `players`),
+//                               bio, sayings, links and tipping details, and the outfit its owner wears now (for the
+//                               preview). No account id. An Ooga whose owner saved nothing answers its name alone.
+//   PUT /api/profile            the signed-in owner's own Ooga: `{ revision, display?, bio?, sayings?, x?, npub?, links?,
+//                               lnurl?, onchain?, silent? }`. `revision` is the one read (0 for none yet), so a save from
+//                               a stale editor is refused (409, with the current profile) rather than overwriting.
+//                               A display name sent and changed is saved exactly as `PATCH /api/me` saves it.
+//   GET /api/profiles/sayings   every Ooga's own sayings, `{ sayings: { <handle>: [...] } }`, for the island's idle lines.
+// Ooga Chat reaches the same through the bridge (`profile`, `profileSave`, chat-bridge.js), its principal checked by the
+// island's contributor rule as the Commons name is (chat-display.js). The account's GitHub login, the character's
+// ownership and its contributions are never changed here.
+
+import "../../src/js/profile-policy.js";
+import { BridgeRefusal } from "./chat-bridge-protocol.js";
+import { decideCapability, githubAccount } from "./chat-capability.js";
+import { catalogFor } from "./character-catalog.js";
+import { ensureChatPlayer, updateDisplay } from "./db.js";
+import { equipmentRecord } from "./equipment-model.js";
+import { allowed, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
+import { announceRename } from "./renames.js";
+
+const P = globalThis.BL.profilePolicy;
+const HANDLE = /^[A-Za-z0-9-]{1,39}$/, BODY_MAX = 8192;
+const KEYS = ["bio", "sayings", "x", "npub", "links", "lnurl", "onchain", "silent"];
+
+const parse = (text) => { try { const v = JSON.parse(text); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+const outfit = (row) => {
+  if (!row || row.revision === null || row.revision === undefined) return null;
+  try { const r = equipmentRecord(row); return { selection: r.selection, size: r.size, wardrobe: r.wardrobe }; } catch { return null; }
+};
+
+// The Ooga's owner as the cast names it (its row's GitHub login), found by the Ooga's handle or its owner's login; null
+// for an unbundled contributor, whose Ooga is their login.
+const ownerLogin = async (env, handle) => {
+  let snapshot = null;
+  try { snapshot = await catalogFor(env).read(); } catch { snapshot = null; }
+  const key = handle.toLowerCase(), rows = snapshot ? snapshot.rows : [];
+  const row = rows.find((r) => r.handle.toLowerCase() === key) || rows.find((r) => (r.github_login || "").toLowerCase() === key);
+  return row ? { login: row.github_login || row.handle, handle: row.handle, display: row.display || row.handle } : null;
+};
+
+const EQUIPMENT = `LEFT JOIN player_equipment e ON e.player_id = p.id`;
+const COLUMNS = `p.id, p.login, p.display, e.item, e.version, e.size, e.revision, e.declined, e.wardrobe`;
+
+/** The public profile of the Ooga with `handle` (or whose owner's login it is), or null when there is no such Ooga. */
+export const readProfile = async (env, handle) => {
+  if (typeof handle !== "string" || !HANDLE.test(handle)) return null;
+  const owner = await ownerLogin(env, handle);
+  const saved = await env.DB.prepare(`SELECT ${COLUMNS}, pr.character, pr.body, pr.revision AS profile_revision
+    FROM player_profiles pr JOIN players p ON p.id = pr.player_id ${EQUIPMENT}
+    WHERE lower(pr.character) = lower(?1) AND p.banned_at IS NULL ORDER BY pr.updated_at DESC LIMIT 1`).bind(owner ? owner.handle : handle).first();
+  // A profile is kept under the handle its owner held; one saved by an account that no longer owns the Ooga (a login
+  // given up) is not this Ooga's.
+  const holds = (row) => !owner || row.login.toLowerCase() === owner.login.toLowerCase();
+  if (saved && holds(saved)) {
+    const body = parse(saved.body), profile = { handle: owner ? owner.handle : saved.character, display: saved.display || (owner && owner.display) || saved.login, revision: saved.profile_revision };
+    for (const key of KEYS) if (body[key] !== undefined) profile[key] = body[key];
+    return { ...profile, equipment: outfit(saved) };
+  }
+  if (!owner) {
+    // An unbundled contributor's Ooga is their login: only once they have played here is there anyone to name.
+    const row = await env.DB.prepare(`SELECT ${COLUMNS} FROM players p ${EQUIPMENT} WHERE lower(p.login) = lower(?1) AND p.banned_at IS NULL LIMIT 1`).bind(handle).first();
+    return row ? { handle: row.login, display: row.display || row.login, revision: 0, equipment: outfit(row) } : null;
+  }
+  const row = await env.DB.prepare(`SELECT ${COLUMNS} FROM players p ${EQUIPMENT} WHERE lower(p.login) = lower(?1) AND p.banned_at IS NULL LIMIT 1`).bind(owner.login).first();
+  return { handle: owner.handle, display: (row && row.display) || owner.display, revision: 0, equipment: outfit(row) };
+};
+
+/** Saves the owner's profile. `character` is the handle their account owns now (the caller decided it). */
+export const saveProfile = async (env, { id, login, character }, value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value) || !Number.isSafeInteger(value.revision) || value.revision < 0)
+    return { status: 400, error: "invalid_profile", errors: { profile: "Not a profile." } };
+  const { profile, errors } = P.clean(value);
+  if (Object.keys(errors).length) return { status: 400, error: "invalid_profile", errors };
+  const body = {};
+  for (const key of KEYS) if (profile[key] !== undefined) body[key] = profile[key];
+  const now = Math.floor(Date.now() / 1000);
+  const row = await env.DB.prepare(`INSERT INTO player_profiles (player_id, character, body, revision, updated_at)
+    SELECT ?1, ?2, ?3, 1, ?4 WHERE ?5 = 0 AND NOT EXISTS (SELECT 1 FROM player_profiles WHERE player_id = ?1)
+    ON CONFLICT(player_id) DO NOTHING RETURNING revision`).bind(id, character, JSON.stringify(body), now, value.revision).first()
+    || await env.DB.prepare(`UPDATE player_profiles SET character = ?2, body = ?3, revision = revision + 1, updated_at = ?4
+      WHERE player_id = ?1 AND revision = ?5 RETURNING revision`).bind(id, character, JSON.stringify(body), now, value.revision).first();
+  if (!row) return { status: 409, error: "conflict", profile: await readProfile(env, character) };
+  if (profile.display) {
+    const current = await env.DB.prepare("SELECT display FROM players WHERE id = ?1").bind(id).first();
+    if (!current || current.display !== profile.display) {
+      await updateDisplay(env.DB, id, profile.display);
+      await announceRename(env, id, profile.display);
+    }
+  }
+  return { status: 200, profile: await readProfile(env, character) };
+};
+
+/** Every saved list of sayings by the handle it was saved for. */
+export const readSayings = async (env) => {
+  const { results } = await env.DB.prepare(`SELECT pr.character, pr.body, p.login FROM player_profiles pr JOIN players p ON p.id = pr.player_id
+    WHERE p.banned_at IS NULL AND json_extract(pr.body, '$.sayings') IS NOT NULL ORDER BY pr.updated_at`).all();
+  let snapshot = null;
+  try { snapshot = await catalogFor(env).read(); } catch { snapshot = null; }
+  const owners = new Map((snapshot ? snapshot.rows : []).map((r) => [r.handle.toLowerCase(), (r.github_login || r.handle).toLowerCase()]));
+  const sayings = {};
+  for (const row of results || []) {
+    const handle = row.character.toLowerCase(), owner = owners.get(handle);
+    if (owner ? owner !== row.login.toLowerCase() : handle !== row.login.toLowerCase()) continue;
+    const list = parse(row.body).sayings;
+    if (Array.isArray(list)) sayings[handle] = list;
+  }
+  return sayings;
+};
+
+export const handleProfiles = async (request, env, url) => {
+  if (!env.DB) return json({ error: "unavailable" }, 503);
+  if (url.pathname === "/api/profiles/sayings") {
+    if (request.method !== "GET") return json({ error: "method not allowed" }, 405, { allow: "GET" });
+    try { return json({ sayings: await readSayings(env) }); } catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
+  }
+  if (url.pathname.startsWith("/api/profile/")) {
+    if (request.method !== "GET") return json({ error: "method not allowed" }, 405, { allow: "GET" });
+    let profile;
+    try { profile = await readProfile(env, decodeURIComponent(url.pathname.slice("/api/profile/".length))); }
+    catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
+    return profile ? json({ profile }) : json({ error: "not found" }, 404);
+  }
+  if (url.pathname !== "/api/profile") return json({ error: "not found" }, 404);
+  if (request.method !== "PUT") return json({ error: "method not allowed" }, 405, { allow: "PUT" });
+  if (!fromSite(request, env.SITE_ORIGIN)) return json({ error: "forbidden" }, 403);
+  let found;
+  try { found = await getSessionFromRequest(request, env, true); } catch { return json({ error: "unavailable" }, 503, { "retry-after": "5" }); }
+  if (!found) return json({ error: "unauthenticated" }, 401);
+  const character = found.character && typeof found.character.handle === "string" ? found.character.handle : null;
+  if (!character) return json({ error: "no_ooga" }, 403);
+  if (!(await allowed(env.EQUIPMENT_LIMITER, `${found.player.id}:profile`))) return json({ error: "limited" }, 429, { "retry-after": "60" });
+  const raw = await readBody(request, BODY_MAX);
+  if (raw === null) return json({ error: "too large" }, 413);
+  let value;
+  try { value = JSON.parse(raw); } catch { return json({ error: "bad json" }, 400); }
+  const { status, ...answer } = await saveProfile(env, { id: found.player.id, login: found.player.login, character }, value);
+  return json(answer, status);
+};
+
+// Ooga Chat's side, over the private bridge: reading for anyone, saving for a GitHub principal the island's contributor
+// rule says owns an Ooga now (whatever the edge's cached answer said).
+export const profileOps = ({ contributorForEnv }) => ({
+  profile: { run: async (env, envelope) => {
+    if (!env.DB) throw new BridgeRefusal("unavailable", true);
+    const handle = envelope.payload && envelope.payload.handle;
+    const profile = await readProfile(env, handle);
+    if (!profile) throw new BridgeRefusal("not_found");
+    return { profile };
+  } },
+  profileSave: { run: async (env, envelope) => {
+    if (!env.DB) throw new BridgeRefusal("unavailable", true);
+    const { id, login } = githubAccount(envelope.principal);
+    const decision = await decideCapability(env, envelope.principal, contributorForEnv(env));
+    if (decision.state === "unknown") throw new BridgeRefusal("unavailable", true);
+    if (decision.state !== "eligible" || !decision.character) throw new BridgeRefusal("capability_required");
+    await ensureChatPlayer(env.DB, { id, login });
+    const { status, ...answer } = await saveProfile(env, { id, login, character: decision.character }, envelope.payload && envelope.payload.profile);
+    return { status, ...answer };
+  } },
+});
