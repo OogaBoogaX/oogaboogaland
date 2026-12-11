@@ -2,7 +2,8 @@
 // OogaBoogaX organisation (`POST /api/github/webhook`, signed with the GITHUB_WEBHOOK_SECRET secret), and the pull
 // request's author, when they have signed in on the island, gets a notice for the banner's bell (notification-bell.js): kept in
 // D1 a week, at most CAP an account, and pushed at once to their page if it is in the island's room (`notifyReview`).
-// A Watchtower review (its hidden `watchtower:reviewed=` mark) carries its verdict line and counts on the author's own
+// A Watchtower review (its hidden `watchtower:reviewed=` mark, or a supplemental one's `watchtower-supplement:reviewed=`,
+// which another maintainer's Watchtower posts under their own account) carries its verdict line and counts on the author's own
 // pull requests too; anyone else reviewing their own pull request is no news. A newer review by the same reviewer
 // replaces one not yet seen, so a run of replies to review threads is one notice, not many.
 // A pull request merged (a `pull_request` event, `closed` and merged) is a notice for its author too, unless they merged it
@@ -14,7 +15,9 @@
 import { fromSite, getSessionFromRequest, json, readBody, text } from "./http.js";
 
 export const RETAIN = 7 * 86400, CAP = 30, MERGED_BASE = 2 ** 52;
-const BODY_MAX = 1024 * 1024, OWNER = "oogaboogax", MARK = "watchtower:reviewed=";
+const BODY_MAX = 1024 * 1024, OWNER = "oogaboogax";
+// Watchtower's mark, or a supplemental Watchtower review's.
+const MARK = /<!-- watchtower(?:-supplement)?:reviewed=[0-9a-f]{7,40} -->/;
 const STATES = { APPROVED: "approved", CHANGES_REQUESTED: "changes", COMMENTED: "commented" };
 // The fix count Watchtower writes on the end of a title, which the notice's verdict already says.
 const COUNT = / \(\d+ required fix(?:es)?\)$/;
@@ -41,7 +44,7 @@ export const noticeFrom = (event) => {
   if (!id(author) || !id(reviewer) || !id(review.id) || !id(pull.number)) return null;
   const body = typeof review.body === "string" ? review.body : "";
   let state, verdict = "";
-  if (body.includes(MARK)) {
+  if (MARK.test(body)) {
     state = "watchtower";
     const line = /^\*\*Verdict:\*\*\s*`?([^`\n]+)`?/m.exec(body);
     if (line) verdict = clean(line[1], 80);
