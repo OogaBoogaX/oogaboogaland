@@ -391,3 +391,31 @@ html.iv-full .hc-room-strip { display: none; }
 .hc-danger { background: linear-gradient(#ef6a55, var(--danger)); color: #fff; }
 .hc-danger:is(:hover, :focus-visible) { background: linear-gradient(#f5806d, #ef5a44); }
 .hc-pop-cancel { margin-top: 4px; }
+/* A tile's menu (#730): the person's picture, name and role at its head, then the two throwables, large and labelled. */
+.hc-menu-who { display: flex; align-items: center; gap: 10px; padding-bottom: 6px; border-bottom: 1px solid rgba(243, 239, 228, 0.1); }
+.hc-menu-face { display: grid; place-items: center; flex: none; width: 40px; height: 40px; overflow: hidden; border-radius: 50%; background: var(--slab-dark); }
+.hc-menu-face img, .hc-menu-face svg { width: 100%; height: 100%; object-fit: cover; }
+.hc-menu-text { display: grid; min-width: 0; }
+.hc-menu-name { font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.hc-menu-role { font-size: 11px; color: rgba(243, 239, 228, 0.78); }
+.hc-pop-slab > .foot-button.hc-throw-go { min-height: 44px; font-size: 14px; font-weight: 700; }
+.hc-catch-switch { padding-top: 2px; }
+/* On a phone (and a narrow window) a tile's menu is a sheet at the screen's foot. */
+@media (max-width: 599px) {
+  .hc-pop.hc-pop-menu { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); top: auto; width: auto; max-width: none; }
+  .hc-pop.hc-pop-menu .foot-button { min-height: 44px; }
+}
+/* Throwables in the air (chat-throws.js): one fixed layer over the page, clipped to the roster's visible box, taking no
+   presses and read by nothing (an accepted throw at the visitor is said in words). Silent, short and over the tiles
+   without touching them. */
+.hc-throws { position: fixed; inset: 0; z-index: 970; overflow: hidden; pointer-events: none; }
+.hc-throws > span { position: absolute; left: 0; top: 0; line-height: 1; will-change: transform, opacity; }
+.hc-throw { font-size: 28px; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45)); }
+.hc-throw-trail { width: 8px; height: 8px; border-radius: 50%; background: radial-gradient(#fff2b0, #ff9a3c 60%, rgba(255, 120, 40, 0)); }
+.hc-throw-splat { font-size: 30px; opacity: 0.92; filter: drop-shadow(0 0 6px rgba(120, 70, 20, 0.55)); }
+.hc-throw-spark { width: 6px; height: 6px; border-radius: 50%; background: #ffd257; box-shadow: 0 0 6px #ff9a3c; }
+.hc-throw-edge {
+  padding: 2px 6px; border: 2px solid var(--wood-edge); border-radius: 10px; background: var(--slab-dark); color: var(--paper);
+  font-size: 14px; transform: translate(-50%, -50%); animation: hc-throw-edge 1.4s ease-out forwards;
+}
+@keyframes hc-throw-edge { 0% { opacity: 0; } 12% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; } }

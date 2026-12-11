@@ -202,6 +202,7 @@
   };
   // `chats` defaults to the page's own `?chats=`, so the app needs no word of it.
   const pageChats = () => typeof location === "object" && new URLSearchParams(location.search).get("chats") || "off";
+  const demoThrows = typeof location === "object" && new URLSearchParams(location.search).get("throws") === "demo";
   const create = ({ state = "signed-out", roster = "mixed", voice = "ok", chats: offered = pageChats(), now = () => Date.now() } = {}) => {
     if (!STATES.includes(state)) throw new Error(`Unknown fixture state "${state}" (${STATES.join(", ")})`);
     if (!ROSTERS.includes(roster)) throw new Error(`Unknown fixture roster "${roster}" (${ROSTERS.join(", ")})`);
@@ -210,14 +211,17 @@
     // The directory: each chat's roles as chat-roles.js keeps them, its members, and the feeds open on it.
     const rooms = new Map();
     const room = (id, title, zone, ago, cast, roles = {}) => rooms.set(id, { id, title, zone, startedAt: now() - ago, cast, host: roles.host, cohosts: new Map((roles.cohosts || []).map((c) => [c, now() - 500000])),
-      queue: new Map(roles.queue || []), invites: new Map(roles.invites || []), offers: new Map(), stage: new Set(), removed: new Set(), removedInfo: new Map(), cooldown: new Map(), ended: false, sample: true, feeds: new Set() });
+      queue: new Map(roles.queue || []), invites: new Map(roles.invites || []), offers: new Map(), stage: new Set(), removed: new Set(), removedInfo: new Map(), cooldown: new Map(), ended: false, sample: true, feeds: new Set(),
+      throwsOff: false, noCatch: new Set(), thrownAt: new Map() });
     if (offered === "on" || offered === "mine") {
       // Listening and speaking from both apps (`via`), each here or on the stage since a different moment (`since`).
       const ago = (s) => now() - s * 1000;
       room("fixtureChatOak01", "Sample Oak's chat", "main", 600000, [member(1, "sample-oak", "speaker", { via: "island", since: ago(590), walking: true }),
         member(2, "sample-fern", "speaker", { via: "app", reconnecting: true, since: ago(400) }), member(3, "sample-reed", "speaker", { via: "island", muted: true, since: ago(300), walking: true, character: "timechainb" }),
         member(4, "sample-wren", "listener", { via: "island", since: ago(500) }), member(5, "sample-kite", "listener", { via: "app", since: ago(200) }),
-        member(6, "sample-lark", "listener", { via: "app", since: ago(100) }), member(7, "sample-heron", "listener", { via: "island", since: ago(550) })],
+        member(6, "sample-lark", "listener", { via: "app", since: ago(100) }), member(7, "sample-heron", "listener", { via: "island", since: ago(550) }),
+        // `&roster=crowd`: sixty more listening, so the roster scrolls (a throw from a picture out of sight, #730).
+        ...roster === "crowd" ? Array.from({ length: 60 }, (_, i) => member(100 + i, `sample-listener-${String(i + 1).padStart(2, "0")}`, "listener", { via: "app", since: ago(90 - i) })) : []],
       { host: "gh:9001", cohosts: ["gh:9002"], queue: [["gh:9004", now() - 30000], ["gh:9005", now() - 10000]], invites: [["gh:9006", now() + 60000]] });
       room("fixtureChatDune1", "Building DSB Land", "dsb", 120000, [member(11, "sample-dune", "speaker", { via: "island", since: ago(110) }),
         member(12, "sample-gull", "listener", { via: "app", since: ago(60) })], { host: "gh:9011" });
@@ -241,7 +245,13 @@
       return { id: r.id, title: r.title, zone: r.zone, startedAt: r.startedAt, host: { login: host.login, display: host.display || host.login, character: null }, speakers, listeners: r.cast.length + r.feeds.size - speakers, open: !!r.open };
     }).sort((a, b) => b.speakers + b.listeners - a.speakers - a.listeners || b.startedAt - a.startedAt);
     const chats = async () => ({ chats: listing() });
-    const chatInfo = (r) => ({ id: r.id, title: r.title, zone: r.zone, startedAt: r.startedAt, host: r.host, cohosts: [...r.cohosts.keys()], offers: [...r.offers.keys()], open: !!r.open });
+    const chatInfo = (r) => ({ id: r.id, title: r.title, zone: r.zone, startedAt: r.startedAt, host: r.host, cohosts: [...r.cohosts.keys()], offers: [...r.offers.keys()], open: !!r.open, throws: !r.throwsOff });
+    // Throwables (#730), as the chat's server sends one it accepted, to the feeds open on a chat: `throwIn(from, to, item)`
+    // for review (`?throws=demo` has the samples throw on their own), checked as audience.js `throwAt` checks a throw.
+    let thrown = 0;
+    const throwFrame = (from, to, item, eventId = `fixture-t${++thrown}`) => ({ type: "throw", eventId, item, from, to, at: now() });
+    // `eventId` names one to send again, as a replayed frame would be.
+    const throwIn = (from, to, item = "poop", eventId) => { const frame = throwFrame(from, to, item, eventId); for (const r of rooms.values()) for (const f of r.feeds) f.hear?.(frame); };
     // How a sample answers a co-host offer, a moment after it is made: Sample Pebble accepts, Sample Otter says not now,
     // and everyone else leaves it open, so a host sees every state (docs/ooga-chat-hosts.md, Roles).
     const COHOST_ANSWERS = { "sample-pebble": true, "sample-otter": false };
@@ -317,6 +327,13 @@
         if (p.length) message({ type: "walk", seq: walkSeq, p });
         after(500, walkFrame);
       };
+      const throwDemo = () => after(3500, () => {
+        const stage = people.filter((p) => p.role === "speaker" || level(r, p.id)), n = thrown;
+        const from = people[people.length - 1 - n % people.length], to = stage[n % Math.max(1, stage.length)];
+        if (from && to && from.id !== to.id) message(throwFrame(from.id, to.id, n % 2 ? "rocket" : "poop"));
+        else thrown++;
+        throwDemo();
+      });
       const joinedAt = now();
       const held = new Map();
       const contributor = () => !!account && account.identity.provider === "github" && account.eligibility.state === "eligible";
@@ -407,6 +424,23 @@
         const me = self()[0]?.id, target = fields.id, mine = level(r, me), row = people.find((p) => p.id === target);
         const no = (code, extra = {}) => ({ ok: false, error: { code, retryable: !!extra.retryAfter, ...extra } });
         if (r.ended) return no("ended");
+        if (type === "catching") { if (fields.on === false) r.noCatch.add(me); else r.noCatch.delete(me); return { ok: true }; }
+        if (type === "throw") {
+          const to = people.find((p) => p.id === fields.to), wait = (r.thrownAt.get(me) || -Infinity) + 3000 - now();
+          if (!["poop", "rocket"].includes(fields.item) || !to || to.id === me) return no("malformed");
+          if (r.throwsOff) return no("throws_paused");
+          if (to.role !== "speaker" && !level(r, to.id)) return no("not_speaking");
+          if (r.noCatch.has(to.id)) return no("not_catching");
+          if (wait > 0) return no("cooldown", { retryAfter: Math.ceil(wait / 1000) });
+          r.thrownAt.set(me, now());
+          after(0, () => message(throwFrame(me, to.id, fields.item)));
+          return { ok: true };
+        }
+        if (type === "throws") {
+          if (!mine) return no("not_host");
+          if (r.throwsOff !== (fields.on === false)) { r.throwsOff = fields.on === false; message({ type: "chat", chat: chatInfo(r) }); }
+          return { ok: true };
+        }
         if (type === "ask") {
           if (lease || mayLease(r, me)) return no("already_allowed");
           const until = r.cooldown.get(me) || 0;
@@ -542,6 +576,8 @@
           message({ type: "snapshot", zone, epoch, revision, participants: people, you: you(), connection,
             chat: chatInfo(r) });
           if (level(r, self()[0]?.id)) removedList();
+          // `?throws=demo`: the samples throw at the stage on their own, the roster's last first, round and round.
+          if (r.sample && demoThrows) throwDemo();
           // A chat the visitor started fills up: one sample listening from the island, then two who ask to speak, one
           // from each app, a moment apart, and later one more listening from Ooga Chat (a fourth to offer co-hosting to).
           if (!r.sample && !r.cast.length) [[23, "sample-heron", "island", false, 1000], [21, "sample-pebble", "app", true, 2000], [22, "sample-otter", "island", true, 3200], [24, "sample-moss", "app", false, 5500]]
@@ -702,6 +738,8 @@
           setTimeout(() => status("ended"), 50);
         },
         speaking: () => active,
+        // A throw the chat accepted from someone else (`throwIn`).
+        hear: (msg) => { if (!closed) message(msg); },
         // A sample member's connection dropped or back: their row reconnecting, as the server's quiet hold shows it.
         drop(login, on) {
           const p = people.find((q) => q.login === login);
@@ -788,7 +826,9 @@
       resolve({ ok: true, display: clean });
     }, 300));
     const contributors = async () => state === "unavailable" ? null : PUBLIC(now());
-    return { kind: "fixture", state, bootstrap, session, signIn, signOut, audience, commons, commonsName, media, chats, startChat, chatPreview, rtc, contributors, dispose, pending: 0, demo };
+    const adapter = { kind: "fixture", state, bootstrap, session, signIn, signOut, audience, commons, commonsName, media, chats, startChat, chatPreview, rtc, contributors, dispose, pending: 0, demo, throwIn };
+    BL.oogaChatFixtures.current = adapter;
+    return adapter;
   };
   BL.oogaChatFixtures = { create, STATES, ROSTERS, VOICES, CHATS, rtc: null };
 })();

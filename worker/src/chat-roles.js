@@ -37,7 +37,7 @@ export const createRoles = ({ host, now = 0, saved = null } = {}) => {
   let state;
   if (saved) {
     state = {
-      host: saved.host, ended: saved.ended === true, hostAway: Number(saved.hostAway) || 0, open: saved.open === true,
+      host: saved.host, ended: saved.ended === true, hostAway: Number(saved.hostAway) || 0, open: saved.open === true, throwsOff: saved.throwsOff === true,
       cohosts: new Map(saved.cohosts || []), queue: new Map(saved.queue || []), invites: new Map(saved.invites || []),
       cooldown: new Map(saved.cooldown || []), lastAsk: new Map(saved.lastAsk || []), stage: new Map(saved.stage || []),
       // A removal keeps when it happened and the name to list it by; an older save's bare ids read as unnamed.
@@ -47,7 +47,7 @@ export const createRoles = ({ host, now = 0, saved = null } = {}) => {
   } else {
     if (!ID.test(host)) throw new Error("a chat needs a host");
     // The host must connect within the hold, as if they had just dropped.
-    state = { host, ended: false, open: false, hostAway: now + HOST_HOLD_MS, cohosts: new Map(), queue: new Map(), invites: new Map(),
+    state = { host, ended: false, open: false, throwsOff: false, hostAway: now + HOST_HOLD_MS, cohosts: new Map(), queue: new Map(), invites: new Map(),
       cooldown: new Map(), lastAsk: new Map(), stage: new Map(), offers: new Map(), cleared: new Map(), removed: new Map() };
   }
 
@@ -107,6 +107,15 @@ export const createRoles = ({ host, now = 0, saved = null } = {}) => {
     const invited = [];
     if (on) for (const id of [...state.queue.keys()]) { state.queue.delete(id); state.invites.set(id, now + INVITE_MS); invited.push(id); }
     return { ok: true, changed: true, invited };
+  };
+
+  /** A host or co-host pauses throwables for the chat (#730), or lets them go again. */
+  const setThrows = (actor, on) => {
+    if (state.ended) return refuse("ended");
+    if (!manages(actor)) return refuse("not_host");
+    if (state.throwsOff === !on) return SAME;
+    state.throwsOff = !on;
+    return OK;
   };
 
   const cancel = (id) => state.queue.delete(id) ? OK : SAME;
@@ -310,12 +319,12 @@ export const createRoles = ({ host, now = 0, saved = null } = {}) => {
   const queue = () => [...state.queue].sort((a, b) => a[1] - b[1]).map(([id, at]) => ({ id, at }));
 
   const save = () => ({
-    host: state.host, ended: state.ended, open: state.open, hostAway: state.hostAway, cohosts: [...state.cohosts], offers: [...state.offers], queue: [...state.queue],
+    host: state.host, ended: state.ended, open: state.open, throwsOff: state.throwsOff, hostAway: state.hostAway, cohosts: [...state.cohosts], offers: [...state.offers], queue: [...state.queue],
     invites: [...state.invites], cooldown: [...state.cooldown], lastAsk: [...state.lastAsk], stage: [...state.stage], cleared: [...state.cleared], removed: [...state.removed],
   });
 
   return {
-    get host() { return state.host; }, get ended() { return state.ended; }, get open() { return state.open; }, setOpen, get hostAway() { return state.hostAway; },
+    get host() { return state.host; }, get ended() { return state.ended; }, get open() { return state.open; }, setOpen, get throws() { return !state.throwsOff; }, setThrows, get hostAway() { return state.hostAway; },
     get cohosts() { return [...state.cohosts.keys()]; }, get offers() { return [...state.offers.keys()]; },
     answerCohost, dropOffer,
     rankOf, manages, mayWalk, onStage: (id, now) => staged(id, now), rankSince: (id) => state.cohosts.get(id) || 0, allowBack, removedList, outranks, mayLease, requestOf, inviteUntil: (id, now) => invited(id, now) ? state.invites.get(id) : 0,

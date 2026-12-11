@@ -65,9 +65,20 @@ export const chatName = (id) => `chat:${id}`;
 export const CHAT_LANDS = ["main", "dsb", "none"];
 export const isChatLand = (land) => CHAT_LANDS.includes(land);
 export const rosterZone = (land) => (land === "dsb" ? "dsb" : "main");
-export const CHAT_OPS = new Set(["ask", "cancel", "invite", "answer", "decline", "mute", "demote", "cohost", "cohostAnswer", "handover", "remove", "allow", "open", "end"]);
+export const CHAT_OPS = new Set(["ask", "cancel", "invite", "answer", "decline", "mute", "demote", "cohost", "cohostAnswer", "handover", "remove", "allow", "open", "throws", "end"]);
 const TARGETED = new Set(["invite", "answer", "mute", "demote", "cohost", "handover", "remove", "allow"]);
-export const AUDIENCE_FEATURES = ["roles-v1", "reactions-v1", "hand-emoji-v1", "walk-v1", "handoff-v1"];
+export const AUDIENCE_FEATURES = ["roles-v1", "reactions-v1", "hand-emoji-v1", "walk-v1", "handoff-v1", "throw-v1"];
+// Throwables (#730, docs/ooga-chat-hosts.md, Throwables): in a hosted chat, anyone in it throws one of THROW_ITEMS at a
+// host, co-host or speaker (`{ type: "throw", requestId, item, to }`); the server checks the chat, both people and the
+// target's own word (`catching`), takes a token from the sender's, the target's and the chat's buckets, and sends
+// every connection in the chat `{ type: "throw", eventId, item, from, to, at }`, never kept, never sent again. The
+// sender's identity is the connection's own. One a sender every THROW_GAP_MS across its tabs; THROW_TARGET_BURST at
+// one person, refilled at THROW_TARGET_HZ; THROW_CHAT_BURST in a chat, at THROW_CHAT_HZ. Chosen for a first release,
+// not measured: the effects last about two seconds and stay readable at these rates.
+export const THROW_ITEMS = Object.freeze(["poop", "rocket"]);
+// At most CATCH_MAX people a chat keep throws off; each a stored identity until the chat ends.
+export const CATCH_MAX = 1000;
+export const THROW_GAP_MS = 3000, THROW_TARGET_HZ = 0.5, THROW_TARGET_BURST = 3, THROW_CHAT_HZ = 2, THROW_CHAT_BURST = 6;
 // Go there (docs/ooga-chat-hosts.md): a speaker's page asks for a ticket (`handoff`), one a speaker at a time, kept in
 // storage HANDOFF_MS with whether their microphone was open; the island's page, opened in the same tab, hands it back
 // (`redeem`) on a connection of the same account, once, and so takes the voice straight over with no card. A link
@@ -228,6 +239,13 @@ export class Audience extends DurableObject {
     this.zoneBuckets = new Map();
     this.reactSeq = 0;
     this.cloudsSig = null;
+    // #730: each sender's last throw, the throwables' buckets by target and for the chat, and the event counter.
+    this.throwLast = new Map();
+    this.throwTargets = new Map();
+    this.throwChat = new Map();
+    this.throwSeq = 0;
+    // Who said not to throw at them (`catching`), by identity: stored, so a wake keeps it.
+    this.noCatch = new Set();
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
       let meta = await ctx.storage.get("meta");
@@ -240,6 +258,7 @@ export class Audience extends DurableObject {
         this.walkers = new Set(copy.walkers || []);
         this.copyOpened = copy.opened === true;
         this.copySeats = new Map(copy.seats || []);
+        this.noCatch = new Set(((await ctx.storage.get("catching")) || []).filter((id) => typeof id === "string" && ID.test(id)));
         const looks = await ctx.storage.get("looks");
         this.looksText = typeof looks === "string" ? looks : "";
       }
@@ -576,6 +595,46 @@ export class Audience extends DurableObject {
     return this.model.setHand(c.connId, emoji || P.toned(P.HAND, tone));
   }
 
+  /**
+   * A throwable (#730) from this connection's identity at a host, co-host or speaker in the chat, checked as it stands
+   * now: the chat's switch, the target's presence, standing and own word, then the sender's, the target's and the chat's
+   * buckets. Accepted, every connection in the chat hears it once.
+   */
+  throwAt(c, msg) {
+    const to = typeof msg.to === "string" && ID.test(msg.to) ? msg.to : null;
+    if (!THROW_ITEMS.includes(msg.item) || !to) return { ok: false, code: "malformed" };
+    if (!c.zone) return { ok: false, code: "zone_required" };
+    if (to === c.id) return { ok: false, code: "not_allowed" };
+    if (this.roles.ended) return { ok: false, code: "ended" };
+    if (!this.roles.throws) return { ok: false, code: "throws_paused" };
+    const row = this.model.zones[c.zone].rows.get(to), target = this.model.people.get(to);
+    if (!row || !target || !(row.role === "speaker" || this.roles.rankOf(to))) return { ok: false, code: "not_speaking" };
+    if (this.noCatch.has(to)) return { ok: false, code: "not_catching" };
+    const now = Date.now(), gap = this.throwLast.get(c.id) || 0;
+    if (now - gap < THROW_GAP_MS) return { ok: false, code: "cooldown", retryable: true, retryAfter: Math.ceil((gap + THROW_GAP_MS - now) / 1000) };
+    if (!this.bucket(this.throwTargets, to, THROW_TARGET_HZ, THROW_TARGET_BURST, now)) return { ok: false, code: "target_busy", retryable: true };
+    // Refused by the chat's limit, the target's token is given back: a throw that never went costs nobody.
+    if (!this.bucket(this.throwChat, "chat", THROW_CHAT_HZ, THROW_CHAT_BURST, now)) { this.throwTargets.get(to).tokens += 1; this.inspect.count("throwsLimited"); return { ok: false, code: "rate_limited", retryable: true }; }
+    for (const [k, at] of this.throwLast) if (now - at >= THROW_GAP_MS) this.throwLast.delete(k);
+    this.throwLast.set(c.id, now);
+    this.inspect.count("throws");
+    this.throwSeq = Math.max(now, this.throwSeq + 1);
+    const text = JSON.stringify({ type: "throw", eventId: `t${this.throwSeq}`, item: msg.item, from: c.id, to, at: now });
+    for (const o of this.model.conns.values()) { const ws = o.zone === c.zone && this.sockets.get(o.connId); if (ws) this.send(ws, text); }
+    return { ok: true };
+  }
+
+  /** A person's own word on being thrown at in this chat, kept (stored, for a wake) until it ends: off or back on. */
+  async catching(c, msg) {
+    if (typeof msg.on !== "boolean") return { ok: false, code: "malformed" };
+    if (msg.on !== this.noCatch.has(c.id)) return { ok: true };
+    if (msg.on) this.noCatch.delete(c.id);
+    else if (this.noCatch.size >= CATCH_MAX) return { ok: false, code: "rate_limited", retryable: true };
+    else this.noCatch.add(c.id);
+    await this.ctx.storage.put("catching", [...this.noCatch]);
+    return { ok: true };
+  }
+
   snapshotFor(c) {
     const snap = this.model.snapshot(c.zone);
     return { type: "snapshot", zone: c.zone, epoch: snap.epoch, revision: snap.rev, participants: snap.rows.map((row) => appRow(row, c.id)),
@@ -822,7 +881,7 @@ export class Audience extends DurableObject {
       return;
     }
     if (msg.type === "setRole" || msg.type === "setMic" || msg.type === "reaction" || msg.type === "hand" || this.roles && CHAT_OPS.has(msg.type)
-      || this.chat && (msg.type === "handoff" || msg.type === "redeem")) return this.onRequest(c, msg);
+      || this.chat && (msg.type === "handoff" || msg.type === "redeem" || msg.type === "throw" || msg.type === "catching")) return this.onRequest(c, msg);
   }
 
   async onJoin(c, msg) {
@@ -878,6 +937,8 @@ export class Audience extends DurableObject {
     } else if (this.roles && CHAT_OPS.has(msg.type)) outcome = await this.chatOp(c, msg);
     else if (msg.type === "reaction") outcome = typeof msg.emoji === "string" && msg.emoji.length <= 32 ? this.react(c, msg.emoji) : { ok: false, code: "malformed" };
     else if (msg.type === "hand") outcome = this.hand(c, msg);
+    else if (msg.type === "throw") outcome = this.throwAt(c, msg);
+    else if (msg.type === "catching") outcome = await this.catching(c, msg);
     else if (msg.type === "handoff") outcome = await this.mintHandoff(c);
     else if (msg.type === "redeem") outcome = await this.redeemHandoff(c, msg);
     else if (msg.role === "listener") { const lease = this.model.endLease(c.connId); if (lease) this.leaseEnded(c.connId, lease, "listener"); outcome = { ok: true }; }
@@ -1009,7 +1070,7 @@ export class Audience extends DurableObject {
 
   chatInfo() {
     const { id, title, zone, startedAt } = this.chat;
-    return { id, title, zone, startedAt, host: this.roles.host, cohosts: this.roles.cohosts, offers: this.roles.offers, open: this.roles.open };
+    return { id, title, zone, startedAt, host: this.roles.host, cohosts: this.roles.cohosts, offers: this.roles.offers, open: this.roles.open, throws: this.roles.throws };
   }
 
   /** The chat's own word changed (its host, co-hosts, an open stage): everyone in it hears `{ type: "chat", chat }`. */
@@ -1379,7 +1440,7 @@ export class Audience extends DurableObject {
     const R = this.roles, me = c.id, now = Date.now();
     const target = typeof msg.id === "string" && ID.test(msg.id) ? msg.id : null;
     if (TARGETED.has(msg.type) && !target) return { ok: false, code: "malformed" };
-    if ((msg.type === "answer" || msg.type === "cohost" || msg.type === "open") && typeof (msg.type === "answer" ? msg.approve : msg.on) !== "boolean") return { ok: false, code: "malformed" };
+    if ((msg.type === "answer" || msg.type === "cohost" || msg.type === "open" || msg.type === "throws") && typeof (msg.type === "answer" ? msg.approve : msg.on) !== "boolean") return { ok: false, code: "malformed" };
     if (msg.type === "cohostAnswer" && typeof msg.accept !== "boolean") return { ok: false, code: "malformed" };
     const conns = (id) => { const p = this.model.people.get(id); return p ? [...p.conns.values()] : []; };
     const speaking = (id) => conns(id).some((o) => o.lease && o.lease.state === "active");
@@ -1397,6 +1458,10 @@ export class Audience extends DurableObject {
           for (const id of res.invited) { this.touchId(id); this.notify([id], { kind: "invited", by: me, until: R.inviteUntil(id, now), open: true }); this.tellYouId(id); }
           this.sendChatInfo();
         }
+        break;
+      case "throws":
+        res = R.setThrows(me, msg.on);
+        if (res.ok && res.changed) this.sendChatInfo();
         break;
       case "cancel": res = R.cancel(me); if (res.changed) this.touchId(me); break;
       case "decline": res = R.decline(me); if (res.changed) { this.touchId(me); this.notify(this.managers(), { kind: "not_now", id: me }); } break;
@@ -1522,7 +1587,7 @@ export class Audience extends DurableObject {
     }
     // Nothing else of an ended chat is kept: its title, host and every account id its roles named go (media cleanup's own
     // bookkeeping stays until it drains). Woken again, the object has no chat and refuses every socket as ended.
-    await this.ctx.storage.delete(["chat", "roles", "meta", "world", "watch", "sourcesSig", "cloudsSig", "copy", "quiet", "handoffs", "looks", ...(this.islandWords.size ? [] : ["islandWords"])]);
+    await this.ctx.storage.delete(["chat", "roles", "meta", "world", "watch", "sourcesSig", "cloudsSig", "copy", "quiet", "handoffs", "looks", "catching", ...(this.islandWords.size ? [] : ["islandWords"])]);
     await this.scheduleAlarm();
   }
 

@@ -8,7 +8,8 @@
 // fields), hear(fn) }`; `joinVoice()` its Join voice, called inside Start speaking's press; `faceOf(character)` a
 // portrait's address; `startZone()` the zone Start a chat chooses first; `toast(text)` the page's own announced toast,
 // if it has one; `shown()` whether the panel can be seen now; `rowFace(row)` a preview tile's portrait; `speakNow`
-// whether Request to speak reads Speak now on an open stage; `goThere`, `{ state(room), press(), subscribe(fn) }`: Go
+// whether Request to speak reads Speak now on an open stage; `localMute`, `{ muted(id), toggle(id) }`, the page's own
+// mute of one voice for this viewer alone; `goThere`, `{ state(room), press(), subscribe(fn) }`: Go
 // there on the island view (the island's: its Ooga onto the chat's island, Go back while there, chat-copy.js; Ooga
 // Chat's: the chat opened on the island, ooga-chat-hosts.js), `state` its `{ label, words, disabled, title }` or null for none; `islandView`, `{ picture, loadLive(), liveAllowed(), scenery, fullscreen }`, the island view's
 // map picture, how the page brings the 3D view's code (none: the flat view alone, as the island page has it), where its
@@ -39,8 +40,13 @@
 //   pop-up the host's switch for it (`open`);
 //   the invite card, focused as it opens, Start speaking being Join voice inside its press; the co-host offer card
 //   (Accept, then Join voice off stage; Not now), again when a co-host left the stage; and a tile's menu, opened by
-//   a press on its portrait or Enter or Space on the focused tile, offering what the viewer's rank allows over that
-//   participant (`actionsFor`);
+//   a press on its portrait or name or Enter or Space on the focused tile: the person's picture, name and role, then for
+//   a host, co-host or speaker the two throwables (#730, Lob poop 💩 and Launch rocket 🚀, one press sending and closing
+//   it, held for THROW_GAP_MS after each), the viewer's own Mute for me (`localMute`), and apart under them what the
+//   viewer's rank allows over that participant (`actionsFor`); on the viewer's own tile, their switch for being thrown
+//   at (localStorage `ooga-chat-catching`, told to each chat as it is joined); in the Requests pop-up a host's or
+//   co-host's switch for the chat's throwables; an accepted throw drawn between the portraits (chat-throws.js), a
+//   voice muted here kept out of it;
 // - one polite live region (`.hc-chat-notice`, or the page's toast) for every notice and refused request, in words
 //   (`noticeText`), a burst of requests joined into one line at most every ASKED_MS, nothing said twice.
 // - the island view (island-view.js) in `.hc-room-strip` over the roster, in every Main Island chat: the island standing
@@ -183,7 +189,15 @@
   const REFUSED = { cooldown: (s) => `You can ask again in ${s || 60} s`, rate_limited: (s) => s ? `Wait ${s} s, then try again` : "Wait a moment, then try again",
     queue_full: () => "Too many people are asking. Try again soon.", cohosts_full: () => SLOTS_FULL, not_offered: () => "That invitation has gone", not_asked: () => "That request is gone",
     not_speaking: () => "They aren't speaking now", already_allowed: () => "You may speak already: Join voice", ended: () => "The chat ended",
-    not_host: () => "Only a host can do that", not_allowed: () => "You can't do that here", not_removed: () => "They can join already" };
+    not_host: () => "Only a host can do that", not_allowed: () => "You can't do that here", not_removed: () => "They can join already",
+    throws_paused: () => "A host paused throwables", not_catching: () => "They aren't taking throws right now", target_busy: () => "They've had plenty thrown at them. Try again in a moment." };
+  // The throwables' own word for a sender's wait (the server's `cooldown`).
+  const THROW_WORDS = { cooldown: (s) => `Ready to throw again in ${s || 3} s` };
+  // A sender's wait between throws, as the server holds it (worker/src/audience.js THROW_GAP_MS).
+  const THROW_GAP_MS = 3000;
+  const CATCH_KEY = "ooga-chat-catching";
+  // Who a throwable is for: a host, a co-host or a speaker.
+  const throwable = (row) => !!row && (row.role === "speaker" || row.rank === "host" || row.rank === "cohost");
   const STARTS = { bad_title: () => "Give it a title of 1–60 characters.", zone_unavailable: () => "That place isn't open for chats.",
     already_hosting: () => "You're hosting a chat already.", rate_limited: (s) => `You started one a moment ago. Try again in ${s || 300} s.`,
     chats_full: () => "Every chat spot is taken. Try again soon.", capability_required: () => "Starting a chat is for Team Ooga Booga contributors.",
@@ -262,11 +276,11 @@
   };
 
   const create = ({ node, head, space, chats, joinVoice, faceOf: portrait = () => "", startZone = () => "none", toast = null, shown = () => !node.closest("[hidden]"),
-    rowFace = (p) => p.face || (p.character ? portrait(p.character) : ""), speakNow = false, goThere = null, islandView = null, pageVoice = false, mute = null }) => {
+    rowFace = (p) => p.face || (p.character ? portrait(p.character) : ""), speakNow = false, goThere = null, islandView = null, pageVoice = false, mute = null, localMute = null }) => {
     const listeners = new AbortController(), { signal } = listeners;
     let state = null, room = null, me = null, rank = "", people = [], timer = 0, shownTimer = 0, askedTimer = 0, askedAt = -Infinity;
     // `asked` the burst's ids, `askedNames` each one's name as it asked (they may have gone by the time it is said).
-    const asked = [], askedNames = new Map(), said = new Map(), mine = new Map();
+    const asked = [], askedNames = new Map(), said = new Map(), mine = new Map(), worded = new Map();
     const nameOf = (id) => people.find((p) => p.id === id)?.display || "Someone";
 
     // --- the one live region ---
@@ -566,6 +580,11 @@
     Object.assign(openSwitch, { type: "checkbox" });
     openSwitch.setAttribute("role", "switch");
     openSwitch.addEventListener("change", () => send("open", { on: openSwitch.checked }, () => paint()), { signal });
+    // A host's or co-host's switch, there too: the chat's throwables, on until paused.
+    const throwsSwitch = make("input"), throwsLabel = make("label", "hc-open-switch", throwsSwitch, make("span", "", "Throwables: anyone here may throw at the stage"));
+    Object.assign(throwsSwitch, { type: "checkbox" });
+    throwsSwitch.setAttribute("role", "switch");
+    throwsSwitch.addEventListener("change", () => send("throws", { on: throwsSwitch.checked }, () => paint()), { signal });
     const inviteHead = make("strong", "", "A host invited you to speak"), startSpeaking = button("foot-button foot-primary", "Start speaking"), notNow = button("foot-button", "Not now");
     inviteHead.id = "hc-invite-head";
     const invite = make("div", "slab hc-invite", inviteHead, make("span", "hc-invite-note", "You'll join muted. Unmute when you're ready."), make("span", "hc-invite-go", startSpeaking, notNow));
@@ -573,10 +592,11 @@
     invite.setAttribute("role", "dialog");
     invite.setAttribute("aria-labelledby", inviteHead.id);
     let inviteShown = false, inviteTimer = 0;
-    const send = (type, fields = {}, after = null) => {
+    const send = (type, fields = {}, after = null, words = null) => {
       const id = chats.request(type, fields);
       if (!id) { say("Not connected. Try again in a moment."); return 0; }
       mine.set(id, after);
+      if (words) worded.set(id, words);
       return id;
     };
     startSpeaking.addEventListener("click", () => joinVoice(), { signal });
@@ -656,8 +676,15 @@
     };
     const place = () => {
       if (pop.hidden || !anchor || pop.parentNode === dock) return;
-      if (matchMedia("(max-width: 399px)").matches) { pop.style.removeProperty("top"); pop.style.removeProperty("left"); return; }
+      const tileMenu = popKind.startsWith("menu:");
+      if (matchMedia(tileMenu ? "(max-width: 599px)" : "(max-width: 399px)").matches) { pop.style.removeProperty("top"); pop.style.removeProperty("left"); return; }
       const a = anchor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+      // A tile's menu stands beside the tile, on whichever side has the room.
+      if (tileMenu) {
+        pop.style.left = `${a.right + 8 + w <= innerWidth - 8 ? a.right + 8 : Math.max(8, a.left - w - 8)}px`;
+        pop.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, a.top + a.height / 2 - h / 2))}px`;
+        return;
+      }
       pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, a.left + a.width / 2 - w / 2))}px`;
       pop.style.top = `${a.bottom + h + 8 > innerHeight ? Math.max(8, a.top - h - 6) : a.bottom + 6}px`;
     };
@@ -676,10 +703,10 @@
         close.setAttribute("aria-label", "Close requests");
         close.addEventListener("click", () => closePop());
         slab.append(make("div", "hc-pop-top", make("p", "hc-pop-head", heading), close));
-      } else slab.append(make("p", "hc-pop-head", heading));
+      } else if (!items[0]?.head) slab.append(make("p", "hc-pop-head", heading));
       for (const item of items) {
         if (item.node) { slab.append(item.node); continue; }
-        const el = button(`foot-button${item.primary ? " foot-primary" : ""}${item.danger ? " hc-danger" : ""}${item.cancel ? " hc-pop-cancel" : ""}`, item.label);
+        const el = button(`foot-button${item.primary ? " foot-primary" : ""}${item.danger ? " hc-danger" : ""}${item.cancel ? " hc-pop-cancel" : ""}${item.className ? ` ${item.className}` : ""}`, item.label);
         if (role === "menu") el.setAttribute("role", "menuitem");
         if (item.name) el.setAttribute("aria-label", item.name);
         slab.append(el);
@@ -697,6 +724,7 @@
       pop.replaceChildren(slab);
       const docked = kind === "queue";
       pop.classList.toggle("hc-docked", docked);
+      pop.classList.toggle("hc-pop-menu", kind.startsWith("menu:"));
       // A confirmation asked for from another panel (End chat or Leave chat in a list tab's footer, `endFrom`,
       // `leaveFrom`) stands in that panel, the one on screen.
       const home = !docked && at && at.closest && at.closest(".panel") || node;
@@ -735,18 +763,74 @@
         { label: "Cancel", cancel: true, run: () => closePop() }], "dialog", focus);
     };
     const confirm = (at, words, label, run, danger = false) => openPop("confirm", at, words, [{ label, primary: true, danger, run: () => { closePop(); run(); } }, { label: "Cancel", run: () => closePop() }], "dialog");
-    const menu = (id, tile) => {
+    // Throwables (#730): drawn between the portraits (chat-throws.js), a voice muted here kept out; the viewer's own wait
+    // after a throw; their word on being thrown at, told to each chat once as it is joined (the chat keeps it by account).
+    const throws = BL.chatThrows.create({ list: space.parts.list, shown: () => shown(), hidden: (id) => !!localMute && localMute.muted(id) });
+    let thrownAt = -Infinity, throwTimer = 0, catchSent = "";
+    let catching = true;
+    try { catching = localStorage.getItem(CATCH_KEY) !== "off"; } catch { /* storage off: on, as by default */ }
+    const roleWords = (row) => row.rank === "host" ? "Host" : row.rank === "cohost" ? "Co-host" : row.role === "speaker" ? "Speaker" : "Listener";
+    // The menu's head: the person's picture as their tile shows it, their name and their role.
+    const menuHead = (row, tile) => {
+      const face = make("span", "hc-menu-face"), shownFace = tile && tile.querySelector(".cloud-portrait img");
+      if (shownFace && shownFace.src) { const img = make("img"); img.alt = ""; img.src = shownFace.src; face.append(img); } else face.append(BL.nativeIcons.svg("roster"));
+      const name = make("span", "hc-menu-name", row.display);
+      name.title = row.display;
+      return { head: true, node: make("div", "hc-menu-who", face, make("span", "hc-menu-text", name, make("span", "hc-menu-role", row.id === me ? `${roleWords(row)} · you` : roleWords(row)))) };
+    };
+    const menu = (id, tile, focus = true) => {
       const row = people.find((p) => p.id === id);
       if (!room || !row) return;
+      clearTimeout(throwTimer);
+      const cancel = { label: "Cancel", cancel: true, run: () => closePop() };
+      // Their own tile: whether they may be thrown at.
+      if (id === me) {
+        const box = make("input"), label = make("label", "hc-open-switch hc-catch-switch", box, make("span", "", "Let people throw things at me"));
+        Object.assign(box, { type: "checkbox", checked: catching });
+        box.setAttribute("role", "switch");
+        box.addEventListener("change", () => {
+          catching = box.checked;
+          try { localStorage.setItem(CATCH_KEY, catching ? "on" : "off"); } catch { /* storage off: kept for the page */ }
+          if (send("catching", { on: catching })) catchSent = room.id;
+        });
+        return openPop(`menu:${id}`, tile, row.display, [menuHead(row, tile), { node: label }, cancel], "menu", focus);
+      }
+      const items = [];
+      if (throwable(row)) {
+        const paused = room.chat?.throws === false, wait = thrownAt + THROW_GAP_MS - Date.now();
+        for (const kind of Object.keys(BL.chatThrows.ITEMS)) {
+          const item = BL.chatThrows.ITEMS[kind];
+          items.push({ label: `${item.label} ${item.glyph}`, name: `${item.label} at ${row.display}`, className: "hc-throw-go", disabled: paused || wait > 0,
+            reason: paused ? "A host paused throwables" : `Ready again in ${Math.ceil(wait / 1000)} s`,
+            // Held at once, so a second press can't go before the answer; a refusal that took no wait gives it back, and the
+            // server's own wait (`cooldown`) is the one shown.
+            run: () => {
+              closePop();
+              const at = Date.now(), sent = send("throw", { item: kind, to: id }, (msg) => {
+                if (msg.ok || thrownAt !== at) return;
+                thrownAt = msg.error?.code === "cooldown" ? Date.now() + (msg.error.retryAfter || 0) * 1000 - THROW_GAP_MS : -Infinity;
+              }, THROW_WORDS);
+              if (sent) thrownAt = at;
+            } });
+        }
+        // Its wait over, an open menu offers them again where it stands.
+        if (!paused && wait > 0) throwTimer = setTimeout(() => { if (popKind === `menu:${id}` && anchor === tile) menu(id, tile, pop.contains(document.activeElement)); }, wait + 50);
+      }
+      // The viewer's own controls, then, apart, what their rank allows.
+      if (localMute && row.role === "speaker") {
+        const muted = localMute.muted(id);
+        items.push({ label: muted ? "Unmute for me" : "Mute for me", run: () => { closePop(); localMute.toggle(id); } });
+      }
       const chat = room.chat || {}, slots = (Array.isArray(chat.cohosts) ? chat.cohosts.length : 0) + (Array.isArray(chat.offers) ? chat.offers.length : 0);
-      const items = actionsFor({ id: me, rank, slots }, row);
-      if (!items.length) return;
-      openPop(`menu:${id}`, tile, row.display, [...items.map((a) => ({ label: a.label, disabled: a.disabled, reason: a.reason, danger: a.type === "remove", run: () => {
+      const host = actionsFor({ id: me, rank, slots }, row);
+      if (host.length) items.push({ node: make("p", "hc-pop-section", "Host controls") }, ...host.map((a) => ({ label: a.label, disabled: a.disabled, reason: a.reason, danger: a.type === "remove", run: () => {
         const fields = { id, ...(a.on === undefined ? {} : { on: a.on }), ...(a.approve === undefined ? {} : { approve: a.approve }) };
         if (a.confirm) return confirm(tile, a.confirm, a.label, () => send(a.type, fields), a.type === "remove");
         closePop();
         send(a.type, fields);
-      } })), { label: "Cancel", cancel: true, run: () => closePop() }]);
+      } })));
+      if (!items.length) return;
+      openPop(`menu:${id}`, tile, row.display, [menuHead(row, tile), ...items, cancel], "menu", focus);
     };
     space.setMenu(menu);
     const queue = () => people.filter((p) => p.request === "asked").sort((a, b) => a.askedAt - b.askedAt);
@@ -783,7 +867,7 @@
         row.classList.add("hc-queue-removed");
         return { node: row };
       })] : [];
-      openPop("queue", requests, "Requests to speak", [...rank === "host" ? [{ node: openLabel }] : [], ...waiting.length ? waiting.map((p) => ({ node: rowOf(p,
+      openPop("queue", requests, "Requests to speak", [...rank === "host" ? [{ node: openLabel }] : [], { node: throwsLabel }, ...waiting.length ? waiting.map((p) => ({ node: rowOf(p,
         round("approve", "M5 12.5l4.5 4.5L19 7.5", `Approve ${p.display}`, () => send("answer", { id: p.id, approve: true })),
         round("decline", "M6.5 6.5l11 11M17.5 6.5l-11 11", `Decline ${p.display}`, () => send("answer", { id: p.id, approve: false }))) }))
         : [{ node: make("p", "hc-pop-note", "No requests right now.") }], ...back], "dialog", opening);
@@ -798,11 +882,18 @@
       if (msg.type === "walk") { isle?.walk(msg); return; }
       if (msg.type === "looks") { isle?.looks(msg); return; }
       if (msg.type === "clouds") { isle?.clouds(msg); return; }
+      // A throw the chat accepted: drawn between the two portraits, and said to the one it was at.
+      if (msg.type === "throw") {
+        if (!room || !throws.play(msg) || msg.to !== me || msg.from === me) return;
+        const item = BL.chatThrows.ITEMS[msg.item];
+        say(`${nameOf(msg.from)} ${item.verb} you`);
+        return;
+      }
       if (msg.type === "result") {
         if (!mine.has(msg.requestId)) return;
-        const after = mine.get(msg.requestId);
-        mine.delete(msg.requestId);
-        if (!msg.ok) say((REFUSED[msg.error?.code] || (() => "That didn't work. Try again."))(msg.error?.retryAfter));
+        const after = mine.get(msg.requestId), words = worded.get(msg.requestId);
+        mine.delete(msg.requestId); worded.delete(msg.requestId);
+        if (!msg.ok) say((words?.[msg.error?.code] || REFUSED[msg.error?.code] || (() => "That didn't work. Try again."))(msg.error?.retryAfter));
         after?.(msg);
         return;
       }
@@ -843,6 +934,7 @@
       set(ask, "textContent", you.request === "asked" ? "Requested · Cancel" : speakNow && open ? "Speak now" : "Request to speak");
       openTag.hidden = !open;
       set(openSwitch, "checked", open);
+      set(throwsSwitch, "checked", r?.chat?.throws !== false);
       set(ask, "disabled", !!asking || !state.device.online);
       attr(ask, "aria-pressed", String(you.request === "asked"));
       end.hidden = !r || you.rank !== "host";
@@ -967,11 +1059,14 @@
         starter.close();
         if (preview.open) { previewFrom = null; preview.close(); }
       }
-      if (room !== was) { closePop(false); asked.length = 0; askedNames.clear(); clearTimeout(askedTimer); askedTimer = 0; mine.clear(); asking = 0; removed = []; autoSpeak = ""; autoFor = "invite"; offerAgain = false; offered = false; answering = 0; viewSent = null; }
+      if (room !== was) { throws.clear(); if (!room) catchSent = ""; closePop(false); asked.length = 0; askedNames.clear(); clearTimeout(askedTimer); askedTimer = 0; mine.clear(); asking = 0; removed = []; autoSpeak = ""; autoFor = "invite"; offerAgain = false; offered = false; answering = 0; viewSent = null; }
       if (!was && room) { readAt = -Infinity; }
       me = next.session?.identity.participant || null;
       rank = room?.you?.rank || "";
       people = next.audience.list;
+      // This visitor's word on being thrown at, as this browser keeps it: the chat is told once, as its roster comes in,
+      // on or off, so a choice made on another device never stands here unseen.
+      if (room && catchSent !== room.id && next.audience.status === "live" && chats.request("catching", { on: catching })) catchSent = room.id;
       // Rejoined the chat it was speaking in within the hold: voice comes back by itself, as it was.
       if (room && room !== was && !returning) {
         const k = keptBack();
@@ -1087,6 +1182,8 @@
       clearTimeout(inviteTimer);
       clearInterval(previewTimer);
       previewTiles.dispose();
+      clearTimeout(throwTimer);
+      throws.dispose();
       off();
       offGo();
       isle?.dispose();
