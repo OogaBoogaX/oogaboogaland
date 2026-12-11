@@ -3896,7 +3896,7 @@
   };
   // The lounge music's credits board, on the playing track's page.
   const openCredits = () => {
-    const board = BL.pokerHud.creditsBoard(audio.credits), np = audio.nowPlaying, k = np === BL.pokerMusicSpace.track ? audio.credits.length-1 : np ? [...BL.pokerAudio.TRACKS, ...BL.pokerMusicSpace.quartet].findIndex(t => t.key === np.key) : 0;
+    const board = BL.pokerHud.creditsBoard(audio.credits), np = audio.nowPlaying, k = np === BL.pokerMusicSpace.track ? audio.credits.length-1 : np ? [...audio.loungeTracks, ...BL.pokerMusicSpace.quartet].findIndex(t => t.key === np.key) : 0;
     board.go(Math.max(0, k)); hud.openBoard(board);
   };
   // Whether the visitor's Ooga stands within 1.2 m of a gaming table's edge (they are for watching; the act button there

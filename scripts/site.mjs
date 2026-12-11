@@ -28,7 +28,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { externalizeAudio, externalizeLoungeTrack, externalizePokerFoley, stageQuartet } from "./distribution-audio.mjs";
+import { externalizeAudio, externalizeLoungeTrack, externalizePokerFoley, stageQuartet, stageJazz } from "./distribution-audio.mjs";
 import { stageIcons } from "./distribution-icons.mjs";
 import { MAP_ENTRY, stageMap } from "./distribution-map.mjs";
 import { PICTURE_MODULES, externalizeModules, externalizePage, externalizePictures } from "./distribution-modules.mjs";
@@ -42,7 +42,7 @@ import { pack } from "./distribution-minify.mjs";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(root, process.argv[2] || "untracked/site");
 const keepGeometry = bakeKeepGeometry(root);
-const { deferred, block, portableLounge } = await import("./build.mjs");
+const { deferred, block } = await import("./build.mjs");
 
 const context = { window: {} };
 vm.runInNewContext(readFileSync(join(root, "src", "js", "routes.js"), "utf8"), context);
@@ -91,10 +91,10 @@ const hostedModule = (src, text) => {
   if (process.argv.includes("--audio-assets") && src === "js/poker-foley-data.js") return externalizePokerFoley(text, out);
   if (process.argv.includes("--audio-assets") && src.startsWith("js/lounge-track-")) return externalizeLoungeTrack(src, text, out);
   if (process.argv.includes("--audio-assets") && src === "js/poker-music-space.js") return text + stageQuartet(root, out);
-  if (src === portableLounge) return "";
+  if (src === "js/lounge-portable.js") return stageJazz(text, out);
   return pictures && PICTURE_MODULES.includes(src) ? externalizePictures(src, text, out) : text;
 };
-shell = externalizeModules(shell, out, deferred, block, writeTerrainWorker(root, out), hostedModule, [...inlinePictures, portableLounge], writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out), pack);
+shell = externalizeModules(shell, out, deferred, block, writeTerrainWorker(root, out), hostedModule, inlinePictures, writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out), pack);
 if (process.argv.includes("--page-assets")) shell = externalizePage(shell, out, block, ["js/jumbotron-data.js"], pack);
 if (shell.split("</title>").length !== 2 || shell.split("</head>").length !== 2) throw new Error("oogaboogaland.html: expected one <title> and one </head>");
 
@@ -182,7 +182,7 @@ Keep design rounds local. With permission, publish the finished design to the pl
 `);
 const headers = process.argv.indexOf("--headers");
 if (headers > 0) {
-  const files = ["js", "css", "audio"].flatMap((dir) => existsSync(join(out, dir)) ? readdirSync(join(out, dir)).sort().map((file) => `/${dir}/${file}`) : []);
+  const files = ["js", "css", "audio"].flatMap((dir) => existsSync(join(out, dir)) ? readdirSync(join(out, dir)).sort().map((file) => `/${dir}/${file}${dir === "audio" && /^(?:quartet|jazz)-/.test(file) ? "/*" : ""}`) : []);
   // Cloudflare reads at most 100 rules from _headers.
   const rules = readFileSync(resolve(root, process.argv[headers + 1]), "utf8").trimEnd();
   if (files.length + rules.split("\n").filter((line) => line.startsWith("/")).length > 100) throw new Error("_headers: more than 100 rules");

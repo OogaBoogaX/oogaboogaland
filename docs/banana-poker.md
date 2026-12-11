@@ -689,34 +689,32 @@ and the Canvas 2D set beyond one picture.
 
 ## Sound
 
-The room plays four recorded lounge tracks by Kevin MacLeod (CC BY 4.0; see
-[CREDITS.md](../CREDITS.md)). “Lobby Time” starts on entry, followed by “Cool Vibes,”
-“Vibing Over Venus,” and “Bossa Antigua” in shuffled order. The hosted site
-streams the stereo recordings through the music mixer, preloading the next recording near the end.
-The downloadable page decodes one embedded mono recording at a time. A browser that requires a separate gesture for a media element can play the hosted recording through its already-unlocked audio context.
-On a direct launch, the first player gesture enables sound. When a track starts, a small line under the header names it for
-six seconds ("♪ "Lobby Time" · Kevin MacLeod"); a tap on it, or on the brass
-**Music** plate on the front of the bar, opens the credits, a page a track. The
-synthesized music is the fallback, and fills the gap between tracks: a bass, a
-piano and brushes in swing time, three tunes in turn with a short rest between
-them. A browser that cannot decode the recordings hears the synthesized music
-alone. Under it is the murmur of
-the room, louder near the bar and the tables, with chips clicking at the tables
-and glasses at the bar. The ladies' heels are heard where they step, quieter further away and to the side they are on.
+The casino floor plays Kevin MacLeod’s “I Knew a Guy,” “Backbay Lounge,” and
+“Night on the Docks - Sax” in that order. All three use the CC BY 4.0 license.
+The program loops on the room clock. Walk in halfway through a track and you
+hear the same passage as the players already at the tables. The hosted site streams six-second stereo
+AAC fragments from its own origin, buffering the next two. The downloadable
+page plays the same program from embedded fragments. A click or key enables
+audio. Synthesized swing plays while the first jazz fragment loads and serves
+as a fallback if playback fails. [Recording credits and licenses](../CREDITS.md)
 
-The music plays on the speaker panel's **Music** row, the one every place's
-music shares, and while you are in the room the panel shows **Room hum** for
-the murmur and every placed sound. The table's own deal, turn and win sounds
-keep their **Poker table** row. The page mute silences all of them.
+On the hosted High Rollers deck, the Musopen String Quartet plays Mozart’s
+Andante from K. 421 and Borodin’s Notturno from Quartet No. 2 on the same room
+clock. The downloadable page plays “Lantern Minuet,” the deck’s original score,
+which also serves as the hosted quartet’s fallback. Outside, the jazz fades
+with distance from the casino entrances and the strings fade with distance
+from the deck. The elevator crossfades between them as the car rises or descends.
 
-The music dips while a table's playing view is open, and dips further for a
-moment when a hand ends at the table you sit at or watch, then comes back. It
-does not dip for a hand that had already ended when you came in.
+When the audible track changes, its title and performer appear under the header
+for six seconds. Tap the title or the brass **Music** plate on the bar to open
+the credits on that track. The board has one page per jazz recording, one for
+each hosted quartet movement when available, and one for “Lantern Minuet.”
 
-Everything but the four recordings is synthesized in the page
-(`src/js/poker-audio.js`); the recordings come from the page's own origin, never
-another site. Nothing sounds until the page has had a click or a key, and
-leaving the room stops it.
+The speaker panel’s **Music** row controls both programs. The mix dips while a
+table’s playing view is open and briefly dips further when a hand ends at the
+table you sit at or watch. **Room hum** controls positional sounds such as
+footsteps, and **Poker table** controls deal, turn and win sounds. The page mute
+silences all three. Leaving the scene stops playback.
 
 ## Chips and rules
 
