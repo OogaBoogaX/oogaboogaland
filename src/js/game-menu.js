@@ -1,6 +1,6 @@
 // The layout every page runs (docs/hud-layout.md): the banner's title, zone line, clock, block height, controls and sound
-// buttons give way to a rail of icons at the top right. In order: Sign in while signed out, the Ember Den's chips, the bell
-// (notification-bell.js) and the menu. The menu says where the visitor is and when, and holds Map, the panels, Controls,
+// buttons give way to a rail of icons at the top right. In order: Sign in while signed out, the Ember Den's chips, the
+// driven Ooga's face (hud.js: it opens its Character Profile), the bell (notification-bell.js) and the menu. The menu says where the visitor is and when, and holds Map, the panels, Controls,
 // Sound, Leave and, at its foot, the account, each pressing the control it stands for, so every scene's own wiring is
 // unchanged. Leave goes back to the parent of the
 // zone the visitor is in (zone-map.js `parentOf`): where the scene says (`wayOut`), else by the place's Leave button.
@@ -26,9 +26,9 @@
     const leaveItem = $("game-menu-leave"), mapItem = $("game-menu-map"), hereList = $("game-menu-here");
     const destination = $("destination-hud"), sheetNode = $("sheet");
     const signIn = $("account-top"), bell = $("notification-bell");
-    // The bell and Sign in join the rail, left of the menu, for as long as the page lives, and the Ember Den's chip
-    // count left of the bell (shown only there, scene-poker.js).
-    rail.prepend(signIn, $("chips-hud"), bell);
+    // The bell, the face and Sign in join the rail, left of the menu, for as long as the page lives, and the Ember Den's
+    // chip count left of the face (shown only there, scene-poker.js).
+    rail.prepend(signIn, $("chips-hud"), $("mode-hud"), bell);
     rail.hidden = false;
     const listeners = [];
     const on = (node, type, fn, options) => { node.addEventListener(type, fn, options); listeners.push(() => node.removeEventListener(type, fn, options)); };
