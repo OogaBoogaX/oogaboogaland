@@ -18,6 +18,13 @@ Freesound inputs are the publicly available HQ MP3 previews, not WAV masters. Ed
 
 ## Music
 
+The High Rollers quartet plays two complete performances by the Musopen String Quartet. The source pages identify the recordings as public domain. The hosted site serves stereo AAC encodes of the original FLAC files.
+
+- Wolfgang Amadeus Mozart, String Quartet No. 15 in D minor, K. 421, II. Andante (5:15). [Source recording and dedication](https://commons.wikimedia.org/wiki/File:Mozart_-_String_Quartet_No._15_in_D_minor,_K421_-_II._Andante_%28Musopen_String_Quartet%29.flac)
+- Alexander Borodin, String Quartet No. 2 in D major, III. Notturno (9:07). [Source recording and dedication](https://commons.wikimedia.org/wiki/File:Borodin_-_String_Quartet_No._2_in_D_major_-_III._Notturno._Andante_%28Musopen_String_Quartet%29.flac)
+
+“Lantern Minuet” in High Rollers is an original 24-bar piece for two violins, viola and cello. The 36-second stereo recording was rendered with the macOS software instruments for this project. The score and performance are contributed under the Ooga Booga License.
+
 The Ember Den's lounge playlist (`src/js/lounge-track-*.js`), played in the poker room. Each track was re-encoded from the published MP3 to AAC (M4A) at 96 kbps stereo; nothing was cut or mixed.
 
 - "Lobby Time" Kevin MacLeod (incompetech.com)

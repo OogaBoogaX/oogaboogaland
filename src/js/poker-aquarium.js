@@ -4,7 +4,7 @@
   const BL = window.BL, M = BL.models, S = BL.scene;
   const TOP=BL.pokerFloor.TOP, BED=TOP-26, G=BL.pokerGlazing;
   const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=rear-150, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
-  const vault=BL.pokerTreasury.bounds;
+  const {outer:rim,extents:vault}=BL.pokerTreasuryLayout.outline;
   // The vault meets the rear wall. The chapel stands on its own island out past the water (poker-crossing.js).
   // The east and south arms join the existing water around the dry casino. The old
   // falls still meet the feeding sites beyond the two shoulders of the new cove.
@@ -97,13 +97,31 @@
         }
       }
     }
-    // Sea and bed continue beneath the ice slab. Keep the water surface below its underside.
+    // Fill the two crescents between the rectangular basin cut and the
+    // ice. Follow each actual facet right up to the waterline.
+    for(let i=1;i<rim.length;i++){
+      const [x,z]=rim[i-1],[u,v]=rim[i];
+      if(Math.abs(v-z)<1e-8)continue;
+      const edge=v<z?vault.x0:vault.x1;
+      face(surface,[[edge,TOP,v],[edge,TOP,z],[x,TOP,z],[u,TOP,v]],[29,91,103],.50);
+      // Each side runs monotonically from the casino to the central apex.
+      // End the lower water at that same facet so it never doubles up
+      // with the exposed surface outside the curved wall.
+      const cols=lite?Math.ceil(Math.max(Math.abs(x),Math.abs(u))/4):1;
+      for(let j=0;j<cols;j++){
+        const a=j/cols,b=(j+1)/cols;
+        const row=[[x*a,-.52,z],[u*a,-.52,v],[u*b,-.52,v],[x*b,-.52,z]];
+        if(Math.abs(x)<1e-8)row.pop();
+        if(Math.abs(u)<1e-8)row.splice(2,1);
+        face(roomWater,row,[29,91,103],.50);
+      }
+    }
+    // The bed continues beneath the entire basin.
     {
       const left=vault.x0,right=vault.x1,back=vault.z0;
       for(let x=left;x<right;x+=4)for(let z=back;z<rear;z+=4){
         const xx=Math.min(right,x+4),zz=Math.min(rear,z+4);
         const quad=y=>[[x,y,z],[x,y,zz],[xx,y,zz],[xx,y,z]];
-        face(roomWater,quad(-.52),[29,91,103],.50);
         face(reef,quad(BED),[24,71,83],.60);
       }
     }

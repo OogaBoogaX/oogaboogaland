@@ -491,7 +491,7 @@
   };
   // All work positions are metres from the centre of the bartender's station,
   // with z=0 through the two glasses. The rig bends its elbows to the driver hands.
-  const barMotion=(station,add,agent,lipZ,glasses)=>{
+  const barMotion=(station,add,agent,lipZ,glasses,serviceX)=>{
     const silver="#bcc8cc", nickel="#637682", gold="#dbb271";
     const metal=(profile,color)=>turned(0,0,0,profile,color,20,.37);
     const tin=M.merge(
@@ -674,8 +674,8 @@
       }
     };
   };
-  const service=(root,add)=>{
-    const bar=BL.pokerModels.FURNITURE.find(f=>f.kind==="bar"), lipZ=counterZ(bar.z)+.165;
+  // Both bars use the same apron, driver arms, tools and pour positions.
+  const bartender=(root,add,serviceX,lipZ)=>{
     const z=lipZ-1.22, agent=BL.agent.create({groundAt:()=>0,x:serviceX,z,managed:true,scale:.96});
     agent.poseManaged(1,serviceX,0,z,0,0,false,true);
     const p=agent.parts, d=BL.pokerCrowdModels.staffDress("waiter");
@@ -686,7 +686,12 @@
     else { add(p.torso,d.torso); add(p.torso,apron); add(p.armL,d.sleeve); add(p.armR,d.sleeve); }
     BL.pokerHoliday.santa(agent);
     S.addChild(root,agent.root);
-    const glasses=[], animate=barMotion(add(root,null,serviceX,0,lipZ),add,agent,lipZ,glasses);
+    const glasses=[], animate=barMotion(add(root,null,serviceX,0,lipZ),add,agent,lipZ,glasses,serviceX);
+    return {agent,glasses,animate};
+  };
+  const service=(root,add)=>{
+    const bar=BL.pokerModels.FURNITURE.find(f=>f.kind==="bar"), lipZ=counterZ(bar.z)+.165;
+    const {glasses,animate}=bartender(root,add,serviceX,lipZ);
     // Mirror the working drinks at the other end of the runner. The pour and spoon
     // stay over the bartender's own glasses on the right.
     const counter=[], signs=[], models=[0,1,2,3].map(kind=>cocktail(kind));
@@ -1239,5 +1244,5 @@
     for(const y of [-.43,-.13,.23,.60]){const r=y>.2?.165:.134;const band=turned(0,0,0,[[r,y],[r+.007,y+.016],[r,y+.044]],dark,16);S.addChild(pitch,S.createNode({geometry:M.turnedX(band,Math.PI/2)}));}
     const target=add(pitch,M.turnedX(tube,Math.PI/2));return {root,yaw,pitch,target,station};
   };
-  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,makeCocktail,counterZ,bar,mount,terraceLamp,entranceSign,build});
+  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,makeCocktail,bartender,counterZ,bar,mount,terraceLamp,entranceSign,build});
 })();

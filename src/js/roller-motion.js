@@ -8,7 +8,7 @@
   const warningMs=5000;
   const {bounds,lift,rail}=BL.pokerTreasuryLayout;
   // Network poses report the height of the feet, including while the camera is above the ice.
-  const overDeck=(x,y,z)=>y>=height-.001 && x>=bounds.x0 && x<=bounds.x1 && z>=bounds.z0 && z<=bounds.z1;
+  const overDeck=(x,y,z)=>y>=height-.001 && BL.pokerTreasuryLayout.outline.inside(x,z);
   // Keep an existing visit through a jump on the sill or a walk along the crown outside the slab.
   const atLanding=(x,y,z)=>y>=height-.001 && y<height+2.75 &&
     ((Math.abs(x-lift.x)<=lift.half && z>=bounds.z1 && z<=lift.z+lift.half) || rail.onTop(x,z));
@@ -26,7 +26,7 @@
   const clamp=t=>Math.max(0,Math.min(1,t));
   const ease=t=>{t=clamp(t);return t*t*(3-2*t);};
   const mix=(a,b,t)=>a+(b-a)*t;
-  // Both guards walk the outer aisles on the shared clock, half a lap apart.
+  // Three guards walk the aisles on the shared clock, a third of a lap apart.
   // Returning from a chase, a guard rejoins the same loop at its saved phase.
   const {lanes,crossAisles}=BL.pokerTreasuryLayout.deck;
   const [backAisle,,frontAisle]=crossAisles;
@@ -65,7 +65,7 @@
         return out;
       }
     }
-    return loopAt(now-(guard.phase ?? -index*PERIOD/2),out);
+    return loopAt(now-(guard.phase ?? -index*PERIOD/3),out);
   };
   const cabin=(trip,now,out)=>{
     const moving=now-trip.close-doors,progress=ease(moving/travel);
