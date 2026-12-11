@@ -3291,10 +3291,16 @@
       // for and let go as it was given. They move to the chair chosen, unless the hand under way has them in the other.
       else if (seatTable >= 0 && claim >= 0 && elsewhere(live)) sendClaim(live);
       else if (seatTable >= 0 && (previous < 0 && session.away !== seatTable || claim >= 0)) {
-        if (claim >= 0 && claim !== heldSeat(live)) hud.toast("You're still in the hand at this seat.");
-        claim = -1; claimSent = false; quitColdStorage(); selected = seatTable; pendingStand = false;
-        if (blackjack?.active) blackjack.close();
-        sit(live.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO)); setView(true);
+        // Already at blackjack: keep that table. A poker seat the server still held is stood up from without
+        // pulling the visitor out of blackjack (the old close left them on My seat after Reaching the live table).
+        if (blackjack?.active) {
+          claim = -1; claimSent = false; ghostSeat = true; pendingStand = true;
+          try { live.action("depart"); } catch { /* the link dropped: the seat waits for the visitor */ }
+        } else {
+          if (claim >= 0 && claim !== heldSeat(live)) hud.toast("You're still in the hand at this seat.");
+          claim = -1; claimSent = false; quitColdStorage(); selected = seatTable; pendingStand = false;
+          sit(live.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO)); setView(true);
+        }
       }
       else if (claim >= 0) sendClaim(live);
       // Moved to another chair at the same table (`move`): the Ooga, its view and its peek go with it.
