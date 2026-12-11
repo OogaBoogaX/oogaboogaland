@@ -7207,6 +7207,8 @@ body.tess-touring #joy-look {
 }
 
 .recipe {
+  -webkit-user-select: text;
+  user-select: text;
   margin: 10px 0 0;
   padding: 10px 12px;
   background: var(--tablet);
