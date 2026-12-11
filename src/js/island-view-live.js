@@ -505,5 +505,5 @@
     aim();
     return self;
   };
-  BL.islandViewLive = { prepare, create, HOME, TICK, cloudPlan, cloudAt, seatOf };
+  BL.islandViewLive = { prepare, create, HOME, TICK, cloudPlan, cloudAt, seatOf, wardrobeOf, wardrobeReady, hatOf, fetchGroup, HERE };
 })();

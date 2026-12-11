@@ -735,13 +735,19 @@
         { label: "Cancel", cancel: true, run: () => closePop() }], "dialog", focus);
     };
     const confirm = (at, words, label, run, danger = false) => openPop("confirm", at, words, [{ label, primary: true, danger, run: () => { closePop(); run(); } }, { label: "Cancel", run: () => closePop() }], "dialog");
-    const menu = (id, tile) => {
+    const menu = (id, tile, given = null) => {
       const row = people.find((p) => p.id === id);
       if (!room || !row) return;
+      // Ooga Chat's tiles name the Ooga; the island's pass only the id, so it is worked out the same way from the row:
+      // its character, else a GitHub account's login (an unbundled contributor's Ooga is their login).
+      const profile = given || row.character || (typeof row.id === "string" && row.id.startsWith("gh:") ? row.login : null) || null;
       const chat = room.chat || {}, slots = (Array.isArray(chat.cohosts) ? chat.cohosts.length : 0) + (Array.isArray(chat.offers) ? chat.offers.length : 0);
       const items = actionsFor({ id: me, rank, slots }, row);
-      if (!items.length) return;
-      openPop(`menu:${id}`, tile, row.display, [...items.map((a) => ({ label: a.label, disabled: a.disabled, reason: a.reason, danger: a.type === "remove", run: () => {
+      // Their Character Profile (character-profile.js), first, wherever the page offers profiles.
+      const view = profile && BL.profileOpen ? [{ label: "View profile", run: () => { closePop(); BL.profileOpen(profile); } }] : [];
+      if (!items.length && !view.length) return;
+      if (!items.length) return view[0].run();
+      openPop(`menu:${id}`, tile, row.display, [...view, ...items.map((a) => ({ label: a.label, disabled: a.disabled, reason: a.reason, danger: a.type === "remove", run: () => {
         const fields = { id, ...(a.on === undefined ? {} : { on: a.on }), ...(a.approve === undefined ? {} : { approve: a.approve }) };
         if (a.confirm) return confirm(tile, a.confirm, a.label, () => send(a.type, fields), a.type === "remove");
         closePop();
