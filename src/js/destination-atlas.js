@@ -2,19 +2,20 @@
 (() => {
   "use strict";
   const BL = window.BL, W = 720, H = 600, NS = "http://www.w3.org/2000/svg";
+  // Each landmark's mark, a 24-unit path; the minimap (minimap.js) draws the same ones.
+  const ICONS = {
+    pile: "M5 14Q12 3 19 14Q12 22 5 14", lab: "M9 3h6M10 3v6L5 19h14L14 9V3M8 14h8",
+    mirror: "M6 3h12v18H6zM9 15l6-6", underground: "M3 10l9-7 9 7M5 9v12h14V9M10 21v-7h4v7",
+    basement: "M3 5h5v5h5v5h5v5h4", mempool: "M3 8q4-5 9 0t9 0M3 15q4-5 9 0t9 0",
+    factory: "M14 2L5 13h6l-1 9 9-13h-6z", arcade: "M5 9h14l3 10-5-1-3-3h-4l-3 3-5 1zM6 10v5M4 12h5M16 11v2M19 14v2",
+    bca: "M5 4h14v17H5zM8 8h8M8 12h2M14 12h2M8 16h2M14 16h2",
+    gate: "M4 21V8q8-10 16 0v13M8 21V9q4-5 8 0v12", bifrost: "M3 20Q12-11 21 20M7 20Q12 0 17 20",
+    repos: "M5 3h14v18H5zM8 7h8M8 12h8M8 17h8",
+    timechain: "M12 2a10 10 0 1 0 .01 0M12 6v6l4 3"
+  };
   const create = (canvas, overlay, pins) => {
     const ctx = canvas.getContext("2d"), markers = [];
     let data = null, bounds = null, picked = "", origin = null, layer = "all";
-    const ICONS = {
-      pile: "M5 14Q12 3 19 14Q12 22 5 14", lab: "M9 3h6M10 3v6L5 19h14L14 9V3M8 14h8",
-      mirror: "M6 3h12v18H6zM9 15l6-6", underground: "M3 10l9-7 9 7M5 9v12h14V9M10 21v-7h4v7",
-      basement: "M3 5h5v5h5v5h5v5h4", mempool: "M3 8q4-5 9 0t9 0M3 15q4-5 9 0t9 0",
-      factory: "M14 2L5 13h6l-1 9 9-13h-6z", arcade: "M5 9h14l3 10-5-1-3-3h-4l-3 3-5 1zM6 10v5M4 12h5M16 11v2M19 14v2",
-      bca: "M5 4h14v17H5zM8 8h8M8 12h2M14 12h2M8 16h2M14 16h2",
-      gate: "M4 21V8q8-10 16 0v13M8 21V9q4-5 8 0v12", bifrost: "M3 20Q12-11 21 20M7 20Q12 0 17 20",
-      repos: "M5 3h14v18H5zM8 7h8M8 12h8M8 17h8",
-      timechain: "M12 2a10 10 0 1 0 .01 0M12 6v6l4 3"
-    };
     const svg = (tag, attrs) => {
       const node = document.createElementNS(NS, tag);
       for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
@@ -127,5 +128,5 @@
     };
     return { show, clear, filter(value) { layer = value; layout(); }, select(name, at) { picked = name; origin = at; layout(); }, dispose() { resize.disconnect(); clear(); } };
   };
-  BL.destinationAtlas = { create };
+  BL.destinationAtlas = { create, ICONS };
 })();

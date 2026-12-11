@@ -2275,7 +2275,7 @@
         <p id="controls-help-context"></p>
         <p id="controls-help-note">Try the keys here. Your character stays still while this panel is open.</p>
       </div>
-      <button type="button" class="controls-help-pad" id="controls-help-pad">Controller settings</button>
+      <div class="controls-help-buttons"><button type="button" class="controls-help-pad" id="controls-help-pad">Controller settings</button><button type="button" class="controls-help-minimap" id="minimap-toggle" aria-pressed="false" title="I turns the minimap on or off">Minimap: off</button></div>
       <div class="controls-list" id="controls-help-list"></div>
     </dialog>
     <dialog class="modal destination-map" id="destination-map" aria-labelledby="destination-map-title">
@@ -2308,6 +2308,34 @@
     <div id="destination-map-effect" aria-hidden="true" hidden></div>
     <aside id="destination-map-receipt" class="destination-map-receipt" role="status" aria-live="polite" aria-atomic="true" hidden></aside>
     <button type="button" id="destination-return" hidden>Return to my Ooga</button>
+    <div class="minimap" id="minimap" hidden>
+      <canvas class="minimap-canvas" id="minimap-canvas" role="img" aria-label="Minimap. Click to open the full map"></canvas>
+      <div class="minimap-zoom" role="group" aria-label="Minimap controls">
+        <button type="button" id="minimap-expand" aria-label="Open the full map" title="Full map" aria-haspopup="dialog" aria-controls="minimap-full">&#x2922;</button>
+        <button type="button" id="minimap-zoom-in" aria-label="Zoom the minimap in">+</button>
+        <button type="button" id="minimap-zoom-out" aria-label="Zoom the minimap out">&minus;</button>
+      </div>
+      <p class="minimap-caption" aria-hidden="true"><span id="minimap-title"></span><span id="minimap-scale"></span></p>
+    </div>
+    <dialog class="minimap-full" id="minimap-full" aria-labelledby="minimap-full-title">
+      <canvas class="minimap-full-canvas" id="minimap-full-canvas" role="img" aria-label="Full map. Drag to pan, scroll or pinch to zoom, tap a player or place"></canvas>
+      <div class="minimap-full-bar">
+        <h2 id="minimap-full-title">Map</h2>
+        <div class="minimap-full-tools" role="group" aria-label="Map controls">
+          <button type="button" id="minimap-full-center" title="Follow me again (C)">Recenter</button>
+          <button type="button" id="minimap-full-orient" aria-pressed="true" title="North up or heading up (N)">North up</button>
+          <button type="button" id="minimap-full-out" aria-label="Zoom out">&minus;</button>
+          <button type="button" id="minimap-full-in" aria-label="Zoom in">+</button>
+        </div>
+        <button type="button" class="modal-close" id="minimap-full-close" aria-label="Close the full map">&times;</button>
+      </div>
+      <p class="minimap-full-help">Drag to pan · scroll or pinch to zoom · tap a player, a place or the ground</p>
+      <div class="minimap-full-scale" id="minimap-full-scale" aria-hidden="true"></div>
+      <section class="minimap-card" id="minimap-card" aria-live="polite" hidden>
+        <div class="slab"><h3 id="minimap-card-title"></h3><p id="minimap-card-text"></p></div>
+        <div class="actions"><button type="button" class="minimap-card-go" id="minimap-card-a"></button><button type="button" id="minimap-card-b"></button></div>
+      </section>
+    </dialog>
     <aside id="destination-waypoint" aria-label="Walking directions" hidden><span id="destination-waypoint-arrow" aria-hidden="true">↑</span><span id="destination-waypoint-text"></span><button type="button" id="destination-waypoint-stop" aria-label="Stop walking directions">×</button></aside>
     <dialog class="modal pad-settings" id="pad-settings" aria-labelledby="pad-settings-title">
       <div class="panel-head">
@@ -3453,6 +3481,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/controls-help.js"></script>
   <script src="js/destination-atlas.js"></script>
   <script src="js/destination-map.js"></script>
+  <script src="js/minimap.js"></script>
   <script src="js/sound-panel.js"></script>
   <script src="js/notification-bell.js"></script>
   <script src="js/game-menu.js"></script>
