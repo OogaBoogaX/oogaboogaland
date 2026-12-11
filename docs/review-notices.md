@@ -96,7 +96,9 @@ A review is worth a notice only when all of these hold:
 - The ids are whole numbers.
 - The review links to `https://github.com/`.
 - Its state is approved, changes requested or commented. A Watchtower review is the exception to that rule; it carries
-  the hidden `watchtower:reviewed=` mark, and its chip is its `**Verdict:**` line.
+  the hidden `<!-- watchtower:reviewed=<head> -->` mark (or a supplemental review's
+  `<!-- watchtower-supplement:reviewed=<head> -->`, which another maintainer's Watchtower posts under their own
+  account), and its chip is its `**Verdict:**` line.
 
 Who gets one:
 
