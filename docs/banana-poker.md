@@ -88,6 +88,20 @@ has nine player seats plus a suited gorilla dealer.
 
 ### Computer opponents and Ask Ooga To Move
 
+The computer opponents at the High Rollers tables play a stronger game than the
+ones downstairs, and each table remembers who it has played (`src/js/poker-mind.js`).
+It counts, for every seat it deals in, how often they put chips in and raise
+before the flop, reraise, fold to a bet, bet rather than call, and, from the hands
+turned up at a showdown, how often their betting was a bluff. A person's counts
+go into the table's saved record only while they sit at it, and deleting your
+account erases them at once. Its opponents play
+position-based ranges, put everyone on a range narrowed by those counts and by
+how each street's betting fit the board, and from their equity against those
+ranges they value-bet thinner against players who never fold, bluff those who
+fold too much, call down lighter against bluffers and check-raise strong hands
+into aggressive players. Played against the downstairs opponents they win about
+40 big blinds a hundred hands, about 13 of it from what they remember.
+
 When you walk in, every practice table nobody is playing at already has two to
 five computer opponents in evening dress, spread round it, and they play real
 hands among themselves whether or not you sit down. The count is fixed per table
