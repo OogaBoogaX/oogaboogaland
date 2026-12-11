@@ -166,11 +166,28 @@
     }
     // FUD Island's inside: the lobby with its harbour (black water, a pale light where the cave opens to the skull's
     // mouth, and moored at the dock the vessel a traveller came in by, of each kind one, shown as it is wanted, with
-    // the white ring where she is boarded), its ready marker and the door to the stages; every slot's rooms, each the
-    // one carved room stood at its place; and the way out after the last stage. Each drawn only while the visitor is in it.
+    // the white ring where she is boarded), its ready marker and the doorway to the stages; every slot's rooms, each
+    // the one carved room stood at its place; and the way out after the last stage. Each drawn only while the visitor
+    // is in it. Every room is lined in the keep's blocks and flagged (keep-halls-models.js `fudLiner`), and every
+    // doorway is a frame with an iron fence across it as the Ghost Hunter arena's hallway is barred (`fudDoorway`,
+    // haunt-models.js `ironFence`), which keep-fud-run.js sinks as the way opens (`doors`).
     {
-      const C = L.FUD_LOBBY, lobby = createNode({ visible: false });
+      const C = L.FUD_LOBBY, P = L.FUD_PASS, lobby = createNode({ visible: false }), doors = [];
+      // A doorway in a wall at (x, z) of `parent`'s frame, turned `yaw` (0: its face looking +z), for region `R`;
+      // `sealed` when it never opens (the one a party came in by).
+      const doorway = (parent, R, x, z, yaw, half, sealed) => {
+        const D = HM.fudDoorway(Math.round(half * 10)), g = createNode({ position: { x, y: 0, z }, rotation: { x: 0, y: yaw, z: 0 } }), F = BL.hauntModels.IRON_FENCE;
+        const fence = createNode({ geometry: BL.hauntModels.ironFence(), position: { x: 0, y: 0, z: -0.35 } });
+        fence.scale.x = (half * 2 + 0.3) / F.w; fence.scale.y = (P.tall + 0.2) / F.h;
+        const veil = createNode({ geometry: D.veil, visible: false, sightHidden: true }), arrow = createNode({ geometry: D.arrow, visible: false, sightHidden: true });
+        addChild(g, createNode({ geometry: D.frame }), fence, veil, arrow);
+        addChild(parent, g);
+        const d = { R, fence, veil, arrow, sealed, k: 0, x, z, wx: 0, wz: z };
+        doors.push(d);
+        return d;
+      };
       addChild(lobby, createNode({ geometry: HM.fudLobby() }), createNode({ geometry: HM.fudWater(), position: { x: C.x, y: 0, z: 0 }, sightHidden: true }));
+      addChild(lobby, createNode({ geometry: HM.fudLiner(0), position: { x: C.x, y: 0, z: 0 } }));
       addChild(lobby, createNode({ geometry: BL.models.box({ w: 26, h: 18, d: 0.1, color: "#0b1a2a", emissive: 0.5 }), position: { x: C.x, y: 7, z: C.sea.z1 - 1.5 }, sightHidden: true }));
       // The vessels at the dock, built as the yard builds them (still, no flags), bow toward the cave's mouth.
       const W = KM.warship(), G = KM.galleon(), vessels = {};
@@ -184,21 +201,24 @@
         vessels[kind] = { V, node: n };
       }
       const ring = BL.keepMarks.mark(lobby, C.x + L.VESSELS.row.ring.x, 0.06, L.VESSELS.row.ring.z, L.VESSELS.row.ring.r / BL.keepMarks.R);
-      // The ready marker: a green ring with a fence of light turning round its edge, as a ship's boarding ring.
+      // The ready marker: the boarding ring's white ring and fence of light, larger.
       const marker = BL.keepMarks.mark(lobby, C.x + C.marker.x, 0.06, C.marker.z, C.marker.r / BL.keepMarks.R, BL.keepFudRun.CIRCLE);
-      const door = createNode({ geometry: HM.fudDoor(Math.round(C.door.half * 10)), position: { x: C.x + C.door.x, y: 0, z: C.door.z - 0.3 } });
-      addChild(lobby, door);
+      const door = doorway(lobby, C, C.x + C.door.x, C.door.z, 0, C.door.half, false);
+      door.wx = C.x + C.door.x;
       addChild(root, lobby);
-      lamp(s, C.x, 5.5, 0, 17, FUD_TINT); lamp(s, C.x, 3, C.marker.z, 9, FUD_TINT);
-      for (const z of [24, 44, 64]) lamp(s, C.x, 7, z, 24, FUD_SEA_TINT);
+      lamp(s, C.x, 7, 0, 30, FUD_TINT); lamp(s, C.x - 14, 6, -18, 18, FUD_TINT); lamp(s, C.x + 14, 6, -18, 18, FUD_TINT); lamp(s, C.x, 4, C.marker.z, 12, FUD_TINT);
+      lamp(s, C.x + C.door.x, 3.2, C.door.z - P.len + 1.4, 10, FUD_SEA_TINT);
+      for (const z of [40, 60, 80]) lamp(s, C.x, 7, z, 24, FUD_SEA_TINT);
       lamp(s, C.x, 14, C.sea.z1 - 8, 30, FUD_SEA_TINT);
-      s.fud = { lobby, marker, door, ring, vessels, vessel: null, rooms: [], end: null, shown: null };
+      s.fud = { lobby, marker, door, doors, ring, vessels, vessel: null, rooms: [], end: null, shown: null };
       for (const R of L.FUD_AT) {
         if (!R || !R.fud.stage) continue;
-        const stage = R.fud.stage, node = createNode({ position: { x: R.x, y: 0, z: 0 }, visible: false }), exit = createNode({ geometry: HM.fudDoor(Math.round(stage.exit.half * 10)), position: { x: stage.exit.x, y: 0, z: stage.exit.z - 0.3 } });
-        addChild(node, createNode({ geometry: HM.fudRoom(R.fud.n)(), position: { x: -L.fudRoom(0, R.fud.n).x, y: 0, z: 0 } }), exit);
-        // The sealed door they came in by, on the wall behind them.
-        addChild(node, createNode({ geometry: HM.fudDoor(18), position: { x: stage.entry.x, y: 0, z: stage.room.d / 2 - 0.12 } }));
+        const stage = R.fud.stage, node = createNode({ position: { x: R.x, y: 0, z: 0 }, visible: false });
+        addChild(node, createNode({ geometry: HM.fudRoom(R.fud.n)(), position: { x: -L.fudRoom(0, R.fud.n).x, y: 0, z: 0 } }), createNode({ geometry: HM.fudLiner(2 + R.fud.n) }));
+        const exit = doorway(node, R, stage.exit.x, stage.exit.z, 0, stage.exit.half, false);
+        exit.wx = R.x + stage.exit.x;
+        // The doorway they came in by, on the wall behind them, its fence up for good.
+        doorway(node, R, stage.entry.x, stage.room.d / 2, Math.PI, stage.exit.half, true);
         for (const k of stage.solids) {
           const solid = k.r !== undefined ? createNode({ geometry: HM.fudPillar(Math.round(stage.room.h)), position: { x: k.x, y: 0, z: k.z } }) : createNode({ geometry: HM.fudGrave(), position: { x: k.x, y: 0, z: k.z } });
           if (k.r !== undefined) solid.scale.x = solid.scale.z = k.r; else { solid.scale.x = k.w; solid.scale.z = k.d; }
@@ -206,18 +226,21 @@
         }
         addChild(root, node);
         s.fud.rooms.push({ R, node, exit });
-        // Its light: a lamp toward each corner and one over the way on.
-        for (const [kx, kz] of [[-0.3, -0.28], [0.3, -0.28], [-0.3, 0.28], [0.3, 0.28]]) lamp(s, R.x + kx * stage.room.w, Math.min(6, stage.room.h - 2), kz * stage.room.d, 15, FUD_TINT);
-        lamp(s, R.x + stage.exit.x, 3.4, stage.exit.z + 2.2, 9, FUD_SEA_TINT);
+        // Its light: a lamp toward each corner, one in the middle, and one in the passage beyond the way on.
+        for (const [kx, kz] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3], [0, 0]]) lamp(s, R.x + kx * stage.room.w, Math.min(8, stage.room.h - 2), kz * stage.room.d, 22, FUD_TINT);
+        lamp(s, R.x + stage.exit.x, 3.2, stage.exit.z - P.len + 1.4, 10, FUD_SEA_TINT);
       }
-      // The way out: its room, the sealed door behind, THE WAY OUT carved over its open door, its lamps.
+      // The way out: its room, the doorway behind sealed and the one ahead always open, THE WAY OUT carved over it.
       {
         const E = L.FUD_END, node = createNode({ position: { x: E.x, y: 0, z: 0 }, visible: false });
-        addChild(node, createNode({ geometry: HM.fudEnd(), position: { x: -E.x, y: 0, z: 0 } }), createNode({ geometry: HM.fudDoor(18), position: { x: 0, y: 0, z: E.room.d / 2 - 0.12 } }));
-        addChild(node, createNode({ geometry: KM.wordSign("THE WAY OUT", 0.6), position: { x: E.exit.x, y: L.FUD_PASS.tall + 1.2, z: -E.room.d / 2 + 0.14 }, sightHidden: true }));
+        addChild(node, createNode({ geometry: HM.fudEnd(), position: { x: -E.x, y: 0, z: 0 } }), createNode({ geometry: HM.fudLiner(1) }));
+        const out = doorway(node, E, E.exit.x, E.exit.z, 0, E.exit.half, false);
+        out.wx = E.x + E.exit.x;
+        doorway(node, E, 0, E.room.d / 2, Math.PI, E.exit.half, true);
+        addChild(node, createNode({ geometry: KM.wordSign("THE WAY OUT", 0.6), position: { x: E.exit.x, y: P.tall + 1.9, z: E.exit.z + 0.62 }, sightHidden: true }));
         addChild(root, node);
-        for (const [kx, kz] of [[-0.3, -0.25], [0.3, -0.25], [0, 0.3]]) lamp(s, E.x + kx * E.room.w, 5, kz * E.room.d, 13, FUD_TINT);
-        lamp(s, E.x + E.exit.x, 3.2, E.exit.z + 1.6, 8, FUD_SEA_TINT);
+        for (const [kx, kz] of [[-0.3, -0.25], [0.3, -0.25], [0, 0.3]]) lamp(s, E.x + kx * E.room.w, 6, kz * E.room.d, 18, FUD_TINT);
+        lamp(s, E.x + E.exit.x, 3.2, E.exit.z - P.len + 1.4, 10, FUD_SEA_TINT);
         s.fud.end = node;
       }
     }
@@ -740,7 +763,7 @@
     here = L.placeAt(who.x, who.z, feet);
     for (let i = 0; i < s.outposts.length; i++) { const o = s.outposts[i], on = here === o.t; if (o.nodes[0].visible !== on) o.nodes[0].visible = o.nodes[1].visible = on; }
     // FUD Island's lobby and its rooms likewise, each only while the visitor is in it; a door stands while it is shut.
-    { const F = s.fud, show = here && here.fud ? here : null; if (show !== F.shown) { F.shown = show; F.lobby.visible = !!(show && show.fud.lobby); F.end.visible = !!(show && show.fud.end); for (let i = 0; i < F.rooms.length; i++) F.rooms[i].node.visible = F.rooms[i].R === show; } F.door.visible = L.FUD_LOBBY.fud.shut; for (let i = 0; i < F.rooms.length; i++) F.rooms[i].exit.visible = F.rooms[i].R.fud.shut; }
+    { const F = s.fud, show = here && here.fud ? here : null; if (show !== F.shown) { F.shown = show; F.lobby.visible = !!(show && show.fud.lobby); F.end.visible = !!(show && show.fud.end); for (let i = 0; i < F.rooms.length; i++) F.rooms[i].node.visible = F.rooms[i].R === show; } }
     // Each level's name as the visitor comes to it, under the header where the islands are named (scene-keep.js
     // `BL.keepArea`); a tower's room as a hint.
     if (here !== shown) {

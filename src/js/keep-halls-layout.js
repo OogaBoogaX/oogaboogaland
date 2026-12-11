@@ -402,15 +402,15 @@
   // last stage, a passage through its -z wall leading to the dock. The doors are this page's to open and shut
   // (`setFudDoor`).
   const FS = BL.keepFudStages;
-  const FUD_PASS = { len: 6.75, tall: 4.125, through: 3.2, door: 0.75 };
-  const FUD_LOBBY = { id: "fud-lobby", name: "FUD Island", cave: true, fud: { lobby: true }, x: FS.LOBBY.x, z: 44.25, unit: 0.75, grid: { x0: -30, x1: 30, z0: -66.75, z1: 66.75, y0: -10.5, y1: 58.5 },
-    room: FS.LOBBY.room, door: FS.LOBBY.door, marker: FS.LOBBY.marker, arch: { half: 4.5, tall: 5.25 }, sea: { half: 27, z1: 110, tall: 57 }, dock: { half: 3, z1: 72 }, water: -0.9, bed: -9 };
+  const FUD_PASS = { len: 6.75, tall: 4.5, through: 3.2, door: 0.75 };
+  const FUD_LOBBY = { id: "fud-lobby", name: "FUD Island", cave: true, fud: { lobby: true }, x: FS.LOBBY.x, z: 44.25, unit: 0.75, grid: { x0: -30, x1: 30, z0: -81.75, z1: 81.75, y0: -10.5, y1: 58.5 },
+    room: FS.LOBBY.room, door: FS.LOBBY.door, marker: FS.LOBBY.marker, arch: { half: 4.5, tall: 5.25 }, sea: { half: 27, z1: 125, tall: 57 }, dock: { half: 3, z1: 87 }, water: -0.9, bed: -9 };
   // Each kind of vessel at the dock: `x`, `z` her middle (her `half` length and `beam` half her breadth, `scale` as she
   // sails), `ring` where to stand to board her, `arrive` where one stands coming in.
   const VESSELS = (() => {
     const out = {}, dockSide = FUD_LOBBY.dock.half + 0.6;
     const put = (kind, half, beam, scale) => {
-      const z = 21 + half, x = dockSide + beam;
+      const z = FUD_LOBBY.room.d / 2 + 6 + half, x = dockSide + beam;
       out[kind] = { kind, half, beam, scale, x, z, ring: { x: FUD_LOBBY.dock.half - 0.9, z: Math.min(z, FUD_LOBBY.dock.z1 - 4), r: 1.1 }, arrive: { x: 0, z: Math.min(z, FUD_LOBBY.dock.z1 - 4) - 4.5, yaw: Math.PI } };
     };
     put("row", 2.4, 0.9, 1);
@@ -420,10 +420,10 @@
     return out;
   })();
   FUD_LOBBY.arrive = { x: FUD_LOBBY.x, z: VESSELS.row.arrive.z, yaw: Math.PI };
-  const FUD_END = { id: "fud-end", name: "The Way Out", cave: true, fud: { end: true, shut: false }, x: FS.END.x, z: 0, unit: 2 * U, grid: { x0: -9.75, x1: 9.75, z0: -15.75, z1: 15.75, y0: -1.5, y1: 9.75 },
+  const FUD_END = { id: "fud-end", name: "The Way Out", cave: true, fud: { end: true, shut: false }, x: FS.END.x, z: 0, unit: 0.75, grid: { x0: -17.25, x1: 17.25, z0: -24, z1: 24, y0: -1.5, y1: 11.25 },
     room: FS.END.room, exit: FS.END.exit };
   FUD_END.arrive = { x: FUD_END.x + FS.END.arrive.x, z: FS.END.arrive.z, yaw: Math.PI };
-  const FUD_ROOMS = FS.STAGES.map((stage, n) => ({ n, stage, unit: 2 * U, grid: { x0: -17.25, x1: 17.25, z0: -23.25, z1: 23.25, y0: -1.5, y1: 16.5 } }));
+  const FUD_ROOMS = FS.STAGES.map((stage, n) => ({ n, stage, unit: 0.75, grid: { x0: -31.5, x1: 31.5, z0: -38.25, z1: 38.25, y0: -1.5, y1: 16.5 } }));
   // Every slot's rooms, by where they stand: `FUD_AT[1 + slot * STAGE_MAX + n]`, the lobby `FUD_AT[0]`.
   const FUD_AT = [FUD_LOBBY];
   for (let slot = 0; slot < FS.SLOTS; slot++) FUD_ROOMS.forEach((R, n) => {
@@ -439,7 +439,8 @@
   };
   /** A slot's room for a stage, and the lobby's door or a room's exit door opened or shut on this page. */
   const fudRoom = (slot, n) => FUD_AT[1 + slot * FS.STAGE_MAX + n] || null;
-  const setFudDoor = (C, open) => { C.fud.shut = !open; };
+  // The way out's door is never shut.
+  const setFudDoor = (C, open) => { if (!C.fud.end) C.fud.shut = !open; };
   // What a column of a FUD region's air is: its floor, the dock, the sea cave's water, a passage.
   const FUD_KIND = { FLOOR: 0, DOCK: 1, WATER: 2, PASS: 3 };
   const fudShape = (C, lx, lz) => {

@@ -905,12 +905,58 @@
     const C = HL.FUD_LOBBY, z0 = C.room.d / 2 + 0.75, geo = noShadow(BL.models.box({ w: C.sea.half * 2 + 4, h: 0.1, d: C.sea.z1 - z0, color: "#04100c", emissive: 0.18, offset: { y: C.water - 0.05, z: (z0 + C.sea.z1) / 2 } }));
     return geo;
   });
-  const fudDoor = variants((tenths) => {
-    const half = tenths / 10, tall = HL.FUD_PASS.tall, parts = [B(half * 2, tall, 0.22, "#241a12", 0, tall / 2, 0)];
-    for (let i = -2; i <= 2; i++) parts.push(B(0.06, tall, 0.26, "#120d09", i * half * 0.4, tall / 2, 0));
-    for (const y of [0.5, tall / 2, tall - 0.5]) parts.push(B(half * 2, 0.22, 0.3, "#1b1d21", 0, y, 0));
-    parts.push(B(0.3, 0.3, 0.36, "#3a3d42", half * 0.62, tall * 0.48, 0));
-    return merge(...parts);
+  // FUD Island's rooms lined as the keep's are (`liner`): blocks a metre square of the arena's dark rock, lapping,
+  // chamfered and bulging, a little in and out at random, on each room's four inner walls from its floor to its
+  // ceiling, open where a doorway's frame or the harbour's arch stands; and floored in the yard's own flagstones. In
+  // the room's own frame, about its middle. `which`: 0 the lobby's hall, 1 the way out, 2 + n stage n's room.
+  const fudRoomOf = (which) => {
+    const P = HL.FUD_PASS, gap = (half) => half + 1.25, tallGap = P.tall + 1.3;
+    if (which === 0) { const C = HL.FUD_LOBBY; return { room: C.room, open: [{ side: -1, x: C.door.x, half: gap(C.door.half), tall: tallGap }, { side: 1, x: 0, half: C.arch.half + 0.3, tall: C.arch.tall + 0.4 }] }; }
+    if (which === 1) { const E = HL.FUD_END; return { room: E.room, open: [{ side: -1, x: E.exit.x, half: gap(E.exit.half), tall: tallGap }, { side: 1, x: 0, half: gap(E.exit.half), tall: tallGap }] }; }
+    const st = HL.FUD_ROOMS[which - 2].stage;
+    return { room: st.room, open: [{ side: -1, x: st.exit.x, half: gap(st.exit.half), tall: tallGap }, { side: 1, x: st.entry.x, half: gap(st.exit.half), tall: tallGap }] };
+  };
+  const fudLiner = variants((which) => {
+    const { room, open } = fudRoomOf(which), rand = mulberry32(7301 + which * 97), crag = geometry(), UPV = [0, 1, 0], hw = room.w / 2 - 0.07, hd = room.d / 2 - 0.07, rows = Math.round(room.h / 0.95), ch = room.h / rows;
+    const STYLE = { lap: LINER.lap, depth: LINER.depth, chamfer: LINER.chamfer, bulge: LINER.bulge, back: 0.12 };
+    // Each wall: its lower corner, along it, its face's normal (into the room), how long it is, and which side's doors it has.
+    for (const [o, r, n, len, side] of [[[-hw, 0, -hd], [1, 0, 0], [0, 0, 1], room.w, -1], [[hw, 0, hd], [-1, 0, 0], [0, 0, -1], room.w, 1], [[hw, 0, -hd], [0, 0, 1], [-1, 0, 0], room.d, 0], [[-hw, 0, hd], [0, 0, -1], [1, 0, 0], room.d, 0]]) {
+      const cols = Math.round(len / LINER.block), cw = len / cols;
+      const free = (i, j) => {
+        const along = (i + 0.5) * cw, x = o[0] + r[0] * along, y = (j + 0.5) * ch;
+        for (const d of open) if (d.side === side && side !== 0 && Math.abs(x - d.x) < d.half && y < d.tall) return false;
+        return true;
+      };
+      KM.blockFace(crag, rand, o, r, UPV, n, cols, rows, cw, ch, KM.BIG_BLOCKS, STYLE, free);
+    }
+    const floor = KM.paved((x, z) => Math.abs(x) < room.w / 2 - 0.15 && Math.abs(z) < room.d / 2 - 0.15, -room.w / 2, room.w / 2, -room.d / 2, room.d / 2, 1.55, 6301 + which * 31);
+    return merge(shaded([crag]), floor);
+  });
+  // A doorway of FUD Island's rooms, as the Ghost Hunter arena's hallway is barred (haunt-models.js `ironFence`, which
+  // the scene stands across it and sinks into the floor as it opens): in its wall's frame, the face at z 0 looking +z
+  // into the room and the passage behind it toward -z, `tenths` tenths of a metre to its opening's half width.
+  // `frame`: two posts and a heavy lintel of the wall's dark blocks, a skull on each post whose eyes glow green as the
+  // arena's do. `veil`: the passage's far end lit, so the way through reads from across the room. `arrow`: an arrow
+  // glowing on the floor just inside it, pointing through. The scene shows the veil and the arrow while it is open.
+  const FUD_GLOW = "#46ff72";
+  // A skull `S` times life size facing +z on y 0, its eyes a part of the same mesh, glowing.
+  const fudSkull = cached(() => {
+    const S = 2.4, bone = "#cfc3a4", k = (v) => v * S;
+    return merge(lathe({ profile: [[0, 0.06], [0.1, 0.07], [0.13, 0.13], [0.13, 0.19], [0.1, 0.245], [0, 0.265]].map(([r, y]) => [k(r), k(y)]), segments: 10, color: bone }),
+      bevelBox({ w: k(0.16), h: k(0.07), d: k(0.12), color: bone, bevel: k(0.02), offset: { y: k(0.04), z: k(0.035) } }),
+      ...[-1, 1].map((f) => box({ w: k(0.05), h: k(0.05), d: k(0.02), color: FUD_GLOW, emissive: 0.95, offset: { x: k(f * 0.047), y: k(0.155), z: k(0.118) } })));
+  });
+  const fudDoorway = variants((tenths) => {
+    const half = tenths / 10, tall = HL.FUD_PASS.tall, post = 1.1, lint = 1.05, rand = mulberry32(911 + tenths), crag = geometry(), UPV = [0, 1, 0], STYLE = { lap: 0.06, depth: 0.7, chamfer: 0.14, bulge: 0.08, back: 0.05 };
+    // The posts and the lintel, each its own face of blocks, standing proud of the wall.
+    for (const sx of [-1, 1]) KM.blockFace(crag, rand, [sx * (half + post / 2) - post / 2, 0, 0.35], [1, 0, 0], UPV, [0, 0, 1], 1, Math.round(tall / 0.75), post, tall / Math.round(tall / 0.75), [[1, 1]], STYLE);
+    KM.blockFace(crag, rand, [-(half + post), tall, 0.45], [1, 0, 0], UPV, [0, 0, 1], Math.round((half + post) * 2 / 0.9), 1, (half + post) * 2 / Math.round((half + post) * 2 / 0.9), lint, [[1, 1]], STYLE);
+    const frame = [shaded([crag]), B(half * 2 + 0.2, 0.08, 1.4, "#121316", 0, 0.04, -0.4)];
+    // The skulls, one on each post a little under the lintel, their eyes glowing.
+    for (const sx of [-1, 1]) frame.push(moved(merge(fudSkull()), sx * (half + post / 2), tall - 1.1, 0.75));
+    const veil = noShadow(box({ w: half * 2 + 0.1, h: tall, d: 0.08, color: "#bfffd6", emissive: 1, offset: { x: 0, y: tall / 2, z: -HL.FUD_PASS.len + 0.25 } }));
+    veil.fogPierce = 1;
+    return { frame: merge(...frame), veil, arrow: moved(KM.doorArrow(), 0, 0, -1.6) };
   });
   // A pillar of a stage's hall, a unit to its radius, `tall` high from the floor: a drum of the wall's blocks.
   const fudPillar = variants((tall) => {
@@ -1026,11 +1072,13 @@
     yield* fudLobby.steps(slice);
     for (let n = 0; n < HL.FUD_ROOMS.length; n++) yield* fudRoom(n).steps(slice);
     yield* fudEnd.steps(slice);
+    for (let i = 0; i < 2 + HL.FUD_ROOMS.length; i++) { yield* pause(slice); fudLiner(i); }
+    yield* pause(slice); fudDoorway(21);
     for (let i = 0; i < HL.ICE_CAVES.length; i++) { yield* pause(slice); iceGlyphs(i); }
     for (const p of HL.PROPS) { yield* pause(slice); prop(p); }
     for (const t of TOWERS) for (const [k, x, z, turnBy] of t.props) { yield* pause(slice); prop({ k, x, z, turn: turnBy }); }
     lamps(); torch(); floatCandle(); floatCandle(true);
   };
 
-  BL.keepHallsModels = { fudLobby, fudRoom, fudEnd, fudWater, fudDoor, fudPillar, fudGrave, cave, shardsCave, shardsCaveCrystals, iceCave, iceGlyphs, HEX, buildSteps, halls, liner, floors, towerLiner, towerInside, prop, torch, FLAME, lamps, glimpse, floatCandle };
+  BL.keepHallsModels = { fudLiner, fudDoorway, fudLobby, fudRoom, fudEnd, fudWater, fudPillar, fudGrave, cave, shardsCave, shardsCaveCrystals, iceCave, iceGlyphs, HEX, buildSteps, halls, liner, floors, towerLiner, towerInside, prop, torch, FLAME, lamps, glimpse, floatCandle };
 })();

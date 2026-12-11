@@ -31,9 +31,13 @@
   // A tombstone: how long it stands where it landed, and how far it falls to get there.
   const TOMB = { stand: 2.4, fall: 9, pool: 14 };
   const SACKS = 14, POSTERS = 4;
-  // The circles to stand in together (the lobby's ready marker, each stage's gathering circle): green boarding rings
-  // with a fence of green light turning round their edges (scene-keep.js `BL.keepMarks`), beams about 1.6 m tall.
-  const CIRCLE = { tone: 1, beam: 0, beams: 22, tall: 0.26, wide: 0.09 };
+  // The circles to stand in together (the lobby's ready marker, each stage's gathering circle): the boarding ring's own
+  // white ring with its fence of white light turning round its edge (scene-keep.js `BL.keepMarks`), larger, with more
+  // beams, each about 1.6 m tall.
+  const CIRCLE = { tone: 0, beam: 3, beams: 22, tall: 0.26, wide: 0.09 };
+  // A doorway's iron fence sinking into the floor as the way opens, and rising as it shuts, over `FENCE_S` s (the Ghost
+  // Hunter arena's hallway's `FENCE_S`).
+  const FENCE_S = 1.4;
   const tomb = () => BL.models.merge(BL.models.bevelBox({ w: 1.5, h: 2.1, d: 0.5, bevel: 0.2, color: "#4a4d52", offset: { y: 1.05 } }), BL.models.box({ w: 1.9, h: 0.3, d: 0.9, color: "#2e3034", offset: { y: 0.15 } }),
     BL.models.box({ w: 0.7, h: 0.12, d: 0.06, color: "#17181b", offset: { y: 1.45, z: 0.27 } }), BL.models.box({ w: 0.12, h: 0.7, d: 0.06, color: "#17181b", offset: { y: 1.45, z: 0.27 } }));
   const sack = () => BL.models.merge(BL.models.bevelBox({ w: 0.6, h: 0.55, d: 0.5, bevel: 0.14, color: "#7a6238", offset: { y: 0.28 } }), BL.models.box({ w: 0.24, h: 0.16, d: 0.24, color: "#5a4628", offset: { y: 0.62 } }),
@@ -91,9 +95,9 @@
       if (R.dress) return R.dress;
       const stage = R.fud.stage, node = N.rooms.find((q) => q.R === R).node, half = stage.room.d / 2, wall = -half + 0.14, put = (geometry, x, y, z, ry = 0) => { const n = createNode({ geometry, position: { x, y, z }, rotation: { x: 0, y: ry, z: 0 }, sightHidden: true }); addChild(node, n); return n; };
       const D = R.dress = { rune: null, circle: null, fill: null, count: null, counted: -1 };
-      put(KM.wordSign(stage.headline.toUpperCase(), 0.62), stage.exit.x, 6.2, wall);
-      put(KM.wordSign("BLOCK " + stage.blockHeight, 0.34), stage.exit.x, L.FUD_PASS.tall + 0.55, wall);
-      D.rune = put(KM.wordSign(stage.truthRune.toUpperCase(), 0.5), stage.exit.x, 7.6, wall); D.rune.visible = false;
+      put(KM.wordSign(stage.headline.toUpperCase(), 0.62), stage.exit.x, L.FUD_PASS.tall + 3.2, wall);
+      put(KM.wordSign("BLOCK " + stage.blockHeight, 0.34), stage.exit.x, L.FUD_PASS.tall + 0.5, wall + 0.62);
+      D.rune = put(KM.wordSign(stage.truthRune.toUpperCase(), 0.5), stage.exit.x, L.FUD_PASS.tall + 4.6, wall); D.rune.visible = false;
       D.circle = BL.keepMarks.mark(node, stage.circle.x, 0.07, stage.circle.z, stage.circle.r / BL.keepMarks.R, CIRCLE);
       D.fill = put(KM.glowDisc(), stage.circle.x, 0.09, stage.circle.z); D.fill.rotation.x = -Math.PI / 2; D.fill.visible = false;
       if (stage.script.kind === "obits") D.count = put(KM.wordSign("OBITUARIES 0", 0.5), -stage.room.w / 2 + 0.14, 5.2, 0, Math.PI / 2);
@@ -259,8 +263,11 @@
     const update = (dt, elapsed, here) => {
       const people = env.crew(), cave = people && people.player;
       if (!cave) return;
-      const p = cave.root.position, feet = p.y - cave.baseY, inside = !!(here && here.fud), F = K().fud, mine = me();
+      const p = cave.root.position, feet = p.y - cave.baseY, inside = !!(here && here.fud), mine = me();
       K().stand(dt, inside && mine ? p.x : null, p.z);
+      // Read after `stand`, which a run held on this page steps.
+      const F = K().fud;
+      doorsUpdate(dt, inside);
       const run = F && F.run, lobby = inside && here.fud.lobby;
       // The lobby's door stands open only for a party whose run waits for it beyond.
       L.setFudDoor(LOBBY, !!run && run.n === 0 && run.state === STATE.enter);
@@ -280,8 +287,9 @@
         return;
       }
       // The run done: each member stood in the way out, in the view and with the jetpack they came with.
+      // Once only: a member who walks on out of it while the run is still finishing (`CONFIG.done` s) is not put back.
       if (run && run.state === STATE.done) {
-        if (!end) { reset(); leaveStages(); BL.keepHealth.fill(); place(cave, END.x + FS.END.arrive.x, FS.END.arrive.z, Math.PI); BL.keepArea.show("The Way Out"); }
+        if (S.ended !== run.id) { S.ended = run.id; reset(); leaveStages(); BL.keepHealth.fill(); place(cave, END.x + FS.END.arrive.x, FS.END.arrive.z, Math.PI); BL.keepArea.show("The Way Out"); }
         return;
       }
       if (!run) {
@@ -335,13 +343,26 @@
       const passed = run.state === STATE.pass || run.state === STATE.open || run.state === STATE.done;
       D.rune.visible = passed; D.rune.glow = 0.75 + 0.25 * Math.sin(elapsed * 3);
       // Dim, its fence down, until the stage is passed.
-      D.circle.ring.smokeOpacity = passed ? 0.75 + 0.25 * Math.sin(elapsed * 3.4) : 0.3;
-      for (let i = 0; i < D.circle.fence.length; i++) D.circle.fence[i].n.visible = passed;
+      // The gathering circle out of sight while the round is played, and there once it is passed.
+      D.circle.visible = passed;
       if (passed) BL.keepMarks.turn(D.circle, R.x + stage.circle.x, stage.circle.z, 0, elapsed, env.eye());
       D.fill.visible = run.state === STATE.pass && run.gather > 0.01; D.fill.scale.x = D.fill.scale.y = stage.circle.r * 2 * Math.max(0.05, run.gather);
       L.setFudDoor(R, run.state === STATE.open || run.state === STATE.done);
       if (run.state === STATE.pass && elapsed - S.hint > 4) { const inC = who.filter((w) => w[W.circle]).length, all = who.filter((w) => !w[W.away]).length; S.hint = elapsed; hud.hint(who.some((w) => w[W.frozen]) ? "Revive your teammate, then gather in the circle" : `Stand in the circle together · ${inC} of ${all}`, 3600); }
       if (run.state === STATE.open && !S.through && p.z < stage.exit.z - L.FUD_PASS.through && feet < 2) { S.through = true; send("fudthrough"); if (who.some((w) => !w[W.through] && w[W.id] !== mine && !w[W.away])) hud.hint("Waiting for your party to come through", 4000); }
+    };
+    // The doorways (the scene's `doors`): each fence sinking as its region's door opens and rising as it shuts, with a
+    // grinding thud as it starts to sink; the lit veil at the passage's end and the arrow before it once it is down.
+    const doorsUpdate = (dt, inside) => {
+      const doors = N.doors, tall = L.FUD_PASS.tall + 0.3, audio = env.audio();
+      for (let i = 0; i < doors.length; i++) {
+        const d = doors[i], want = d.sealed || d.R.fud.shut ? 0 : 1;
+        if (d.k === want) continue;
+        if (d.k === 0 && want === 1 && inside && audio) audio.smash(d.wx, 0, d.wz);
+        d.k = Math.max(0, Math.min(1, d.k + Math.sign(want - d.k) * dt / FENCE_S));
+        d.fence.position.y = -tall * d.k; d.fence.visible = d.k < 1;
+        d.veil.visible = d.arrow.visible = d.k > 0.5;
+      }
     };
     // Where a teammate stands, as the room last put them (the halls' coordinates), or null.
     const AT = { x: 0, z: 0, y: 0 };
@@ -428,7 +449,7 @@
       if (S.reviving) send("fudrevive", { id: S.reviving, on: 0 });
       closeFail();
       unbuild();
-      for (const R of L.FUD_AT) if (R) { R.dress = null; L.setFudDoor(R, false); }
+      for (const R of L.FUD_AT) if (R) { R.dress = null; if (!R.fud.end) L.setFudDoor(R, false); }
     };
     /** Every enemy of the room that has come up, brought down (for a check). */
     const sweep = () => { if (S.world) for (const k of S.world.foes) if (K().row(k.S.share) && k.dead < 0) send("fudhit", { f: k.S.share, n: 999, push: 0, dx: 0, dz: 1, hold: 0, ash: false, mine: true }); };

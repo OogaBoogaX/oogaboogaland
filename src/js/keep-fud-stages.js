@@ -39,8 +39,8 @@
   // The way out (`END`): one room for every party, past the last slot's rooms, where a party stands once its last
   // stage is behind it: `room`, where it arrives (`arrive`, the sealed door it came by behind it) and the `exit`
   // through its -z wall, which leads to the sea cave's dock. (The reward chamber, the Galleon's unlock, will be here.)
-  const END = { x: FUD_X + SPAN * (1 + SLOTS * STAGE_MAX), z: 0, room: { w: 16, d: 16, h: 8 }, arrive: { x: 0, z: 5 }, exit: { x: 0, z: -8, half: 1.8 } };
-  const LOBBY = { x: FUD_X, z: 0, room: { w: 24, d: 30, h: 8 }, arrive: { x: 0, z: 11 }, marker: { x: 0, z: -5, r: 4.5 }, door: { x: 0, z: -15, half: 1.8 }, back: { x: 0, z: -11.5 } };
+  const END = { x: FUD_X + SPAN * (1 + SLOTS * STAGE_MAX), z: 0, room: { w: 32, d: 32, h: 10 }, arrive: { x: 0, z: 11 }, exit: { x: 0, z: -16, half: 2.1 } };
+  const LOBBY = { x: FUD_X, z: 0, room: { w: 48, d: 60, h: 10 }, arrive: { x: 0, z: 22 }, marker: { x: 0, z: -12, r: 4.5 }, door: { x: 0, z: -30, half: 2.1 }, back: { x: 0, z: -21 } };
 
   // An enemy's hit points and what one of its blows takes, by level 1 to 7.
   const LEVELS = [null, { hp: 3, blow: 1 }, { hp: 6, blow: 1 }, { hp: 10, blow: 2 }, { hp: 16, blow: 3 }, { hp: 24, blow: 3 }, { hp: 32, blow: 4 }, { hp: 42, blow: 4 }];
@@ -70,12 +70,12 @@
     {
       id: "criminals", title: "It's only for criminals", year: 2011, cam: "third",
       headline: "2011 · It's only for criminals", truthRune: "A tool is not a crime.", blockHeight: 130000,
-      room: { w: 30, d: 30, h: 9 }, entry: { x: 0, z: 13 }, spawn: spots(12.4, [-2.4, -0.8, 0.8, 2.4]),
-      exit: { x: 0, z: -15, half: 1.8 }, circle: { x: 0, z: -10.2, r: 4 },
+      room: { w: 60, d: 60, h: 12 }, entry: { x: 0, z: 28 }, spawn: spots(26, [-3, -1, 1, 3]),
+      exit: { x: 0, z: -30, half: 2.1 }, circle: { x: 0, z: -24, r: 4 },
       // Six pillars, two rows down the hall.
-      solids: [-7.5, 0, 7.5].flatMap((z) => [{ x: -7.5, z, r: 1 }, { x: 7.5, z, r: 1 }]),
+      solids: [-15, 0, 15].flatMap((z) => [{ x: -15, z, r: 1.4 }, { x: 15, z, r: 1.4 }]),
       // The bankers come in along the side walls and the far end.
-      posts: [{ x: -13, z: -9 }, { x: 13, z: -9 }, { x: -13, z: -3 }, { x: 13, z: -3 }, { x: -13, z: 3.5 }, { x: 13, z: 3.5 }, { x: -5, z: -13 }, { x: 5, z: -13 }, { x: -10, z: -13 }, { x: 10, z: -13 }],
+      posts: [{ x: -26, z: -18 }, { x: 26, z: -18 }, { x: -26, z: -6 }, { x: 26, z: -6 }, { x: -26, z: 7 }, { x: 26, z: 7 }, { x: -10, z: -26 }, { x: 10, z: -26 }, { x: -20, z: -26 }, { x: 20, z: -26 }],
       xp: CONFIG.stageXp,
       script: { kind: "waves", gap: 2.5, waves: [{ banker: 4 }, { banker: 6 }, { banker: 5, chairman: 1 }] }
     },
@@ -83,15 +83,15 @@
       id: "dead", title: "Bitcoin is dead", year: 2011, cam: "topdown",
       headline: "2011 · Bitcoin is dead", truthRune: "Still here.", blockHeight: 155000,
       // Tall, for the view from overhead.
-      room: { w: 30, d: 30, h: 15 }, entry: { x: 0, z: 13 }, spawn: spots(12.4, [-2.4, -0.8, 0.8, 2.4]),
-      exit: { x: 0, z: -15, half: 1.8 }, circle: { x: 0, z: -10.2, r: 4 },
+      room: { w: 60, d: 60, h: 15 }, entry: { x: 0, z: 28 }, spawn: spots(26, [-3, -1, 1, 3]),
+      exit: { x: 0, z: -30, half: 2.1 }, circle: { x: 0, z: -24, r: 4 },
       // Eight grave plots, two rows of four.
-      solids: [-5, 5].flatMap((z) => [-9, -3, 3, 9].map((x) => ({ x, z, w: 1.6, d: 2.8, h: 0.6 }))),
+      solids: [-10, 10].flatMap((z) => [-18, -6, 6, 18].map((x) => ({ x, z, w: 2.2, d: 3.6, h: 0.6 }))),
       // A gravedigger climbs out beside each.
-      posts: [-5, 5].flatMap((z) => [-9, -3, 3, 9].map((x) => ({ x: x + 1.9, z }))),
+      posts: [-10, 10].flatMap((z) => [-18, -6, 6, 18].map((x) => ({ x: x + 2.6, z }))),
       xp: CONFIG.stageXp,
       script: { kind: "obits", of: 5, cap: 30, gap: 3, waves: [3, 3, 4, 4, 5],
-        tiles: { x0: -12, z0: -12, nx: 8, nz: 8, size: 3 }, tomb: { every: [2.2, 3.6], warn: 1.5, aim: 0.6 } }
+        tiles: { x0: -24, z0: -24, nx: 16, nz: 16, size: 3 }, tomb: { every: [2.2, 3.6], warn: 1.5, aim: 0.6 } }
     }
   ];
 

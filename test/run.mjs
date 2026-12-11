@@ -38339,10 +38339,13 @@ const keepFudRun = { name: "keephalls fud run", why: "playthrough: a party of on
     at(L.FUD_LOBBY.x, FS.LOBBY.door.z - L.FUD_PASS.through - 0.6); step(0.6);
     const R0 = L.fudRoom(run().slot, 0), R1 = L.fudRoom(run().slot, 1);
     out.stage1 = { here: H.halls.here === R0, cam: f.cam, view: H.pilot.view, jet: !!c.jet, zone: BL.net.state.zone };
-    out.played1 = until(() => run().state === 1, 12) && until(() => run().state === 2, 60, () => f.sweep());
+    const exitOf = (R) => H.halls.scene.fud.doors.find((d) => d.R === R && !d.sealed);
+    out.played1 = until(() => run().state === 1, 12) && !R0.dress.circle.visible && exitOf(R0).k === 0 && exitOf(R0).fence.visible && until(() => run().state === 2, 60, () => f.sweep());
+    out.circle1 = R0.dress.circle.visible;
     out.shut1 = R0.fud.shut;
     at(R0.x + FS.STAGES[0].circle.x, FS.STAGES[0].circle.z);
-    out.open1 = until(() => run().state === 3, 8) && !R0.fud.shut;
+    out.open1 = until(() => run().state === 3, 14) && !R0.fud.shut;
+    step(1.6); out.fenceDown = exitOf(R0).k === 1 && !exitOf(R0).fence.visible && exitOf(R0).veil.visible;
     at(R0.x + FS.STAGES[0].exit.x, FS.STAGES[0].exit.z - L.FUD_PASS.through - 0.5);
     out.on = until(() => run().n === 1 && H.halls.here === R1, 10);
     step(0.5);
@@ -38351,19 +38354,29 @@ const keepFudRun = { name: "keephalls fud run", why: "playthrough: a party of on
     out.played2 = until(() => run().state === 1, 12) && until(() => run().state === 2, 240, () => f.sweep());
     out.obits = run().count.slice();
     at(R1.x + FS.STAGES[1].circle.x, FS.STAGES[1].circle.z);
-    out.open2 = until(() => run().state === 3, 8);
+    out.open2 = until(() => run().state === 3, 14);
     at(R1.x + FS.STAGES[1].exit.x, FS.STAGES[1].exit.z - L.FUD_PASS.through - 0.5);
     out.ended = until(() => !!(H.halls.here && H.halls.here.fud && H.halls.here.fud.end), 10);
-    out.done = until(() => !run(), 20);
-    step(0.5);
-    out.stays = !!(H.halls.here && H.halls.here.fud && H.halls.here.fud.end);
-    // Through the way out's door: on the harbour's dock.
-    at(L.FUD_END.x + FS.END.exit.x, FS.END.exit.z - L.FUD_PASS.through - 0.5); step(0.5);
+    out.still = !!run() && run().state === 5;
+    // Ready to walk out of the way out while the run is still finishing, facing its door.
+    at(L.FUD_END.x, FS.END.exit.z + 7); c.root.rotation.y = Math.PI; B.pilot.navigate({ position: { x: L.FUD_END.x, y: 0, z: FS.END.exit.z + 7 }, yaw: 0, pitch: 0.3, dist: 6 }); step(0.3);
+    window.__fudRun = { out, xp0, view0, jet0 };
+    return out; })()`);
+  // Walked with the W key through the way out's door (its fence down, the run not yet over): on the harbour's dock, and kept there.
+  await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });
+  await b.sleep(6000);
+  await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW" });
+  const r2 = await b.evaluate(`(() => { const B = window.__ooga, H = BL.scenes.keephalls.debug, L = BL.keepHallsLayout, FS = BL.keepFudStages, c = H.crew.player, p = c.root.position, f = H.fud, { out, xp0, view0, jet0 } = window.__fudRun;
+    const run = () => f.state && f.state.run, step = (s) => B.advance(s, 1 / 30);
+    out.walked = !!(H.halls.here && H.halls.here.fud && H.halls.here.fud.lobby) && p.z > FS.LOBBY.room.d / 2; out.at = [+p.x.toFixed(1), +p.z.toFixed(1), H.halls.here && H.halls.here.id, +c.root.rotation.y.toFixed(2), H.pilot.view];
+    for (let t = 0; t < 10 && run(); t++) step(1);
+    out.done = !run(); step(0.5);
     out.after = { lobby: !!(H.halls.here && H.halls.here.fud && H.halls.here.fud.lobby), dock: p.z > FS.LOBBY.room.d / 2, cam: f.cam, view: H.pilot.view === view0, jet: !!c.jet === jet0, xp: BL.keepProgressStore.progress.state.xp - xp0, pays: FS.STAGES[0].xp + FS.STAGES[1].xp + FS.CONFIG.runXp };
     return out; })()`);
-  record("keephalls fud run: readying up on the marker starts a run and opens the lobby's door; stage 1 is played in third person and stage 2 from overhead, both without the jetpack; each stage's enemies down passes it, the circle opens the way on, and after the last the visitor stands in the way out in the view and with the jetpack they came with, the stages' and the run's experience paid, and its door leads to the harbour's dock",
-    r.prompt === "READY" && r.ready === "UNREADY" && r.started && r.stage1.here && r.stage1.cam === "third" && r.stage1.view !== "birds-eye" && !r.stage1.jet && r.stage1.zone === "byzantine-keep.hfud0s0" && r.played1 && r.shut1 && r.open1 && r.on
-    && r.stage2.cam === "topdown" && r.stage2.view === "birds-eye" && !r.stage2.jet && r.stage2.zone === "byzantine-keep.hfud0s1" && r.played2 && r.obits[0] === 5 && r.open2 && r.ended && r.done && r.stays && r.after.lobby && r.after.dock && r.after.cam === null && r.after.view && r.after.jet && r.after.xp > 0 && r.after.xp <= r.after.pays, JSON.stringify(r));
+  Object.assign(r, r2);
+  record("keephalls fud run: readying up on the marker starts a run and opens the lobby's door; stage 1 is played in third person and stage 2 from overhead, both without the jetpack; the gathering circle is out of sight and the way on's iron fence up while a stage is played; its enemies down passes it, the circle shows, and gathering in it sinks the fence; after the last stage the visitor stands in the way out in the view and with the jetpack they came with, the stages' and the run's experience paid, and walking through its door with W (while the run is still finishing) takes them to the harbour's dock and keeps them there",
+    r.prompt === "READY" && r.ready === "UNREADY" && r.started && r.stage1.here && r.stage1.cam === "third" && r.stage1.view !== "birds-eye" && !r.stage1.jet && r.stage1.zone === "byzantine-keep.hfud0s0" && r.played1 && r.circle1 && r.shut1 && r.open1 && r.fenceDown && r.on
+    && r.stage2.cam === "topdown" && r.stage2.view === "birds-eye" && !r.stage2.jet && r.stage2.zone === "byzantine-keep.hfud0s1" && r.played2 && r.obits[0] === 5 && r.open2 && r.ended && r.still && r.walked && r.done && r.after.lobby && r.after.dock && r.after.cam === null && r.after.view && r.after.jet && r.after.xp > 0 && r.after.xp <= r.after.pays, JSON.stringify(r));
 } };
 scene("keephalls", { query: `wip=keep&character=${KEEP_OOGA}`, steps: [keepFudRun, trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {
