@@ -40,38 +40,37 @@ export function externalizeLoungeTrack(src, text, out) {
   return `(window.BL.loungeMusic ||= {}).${key} = "/audio/${name}";`;
 }
 
-// The losslessly remuxed AAC has a VOD index of contiguous fMP4 byte ranges.
-// Publish each range as its own asset so a late listener can start at any passage
-// even on a static host that answers Range with the entire file.
+// The two original AAC-LC performances, remuxed to ADTS without re-encoding.
 export function stageQuartet(root, out) {
-  const source = join(root, "src/audio/quartet");
-  const bytes = readFileSync(join(source, "concert.mp4"));
-  const index = readFileSync(join(source, "concert.m3u8"), "utf8");
-  const name = "quartet-" + hash(Buffer.concat([bytes, Buffer.from(index)]), "hex").slice(0, 16);
+  const audio = readFileSync(join(root, "src/audio/quartet/concert.aac"));
+  const packets = 282, preroll = 4, secondsPerPacket = 1024 / 48000;
+  const offsets = [];
+  for (let i = 0; i < audio.length;) {
+    const size = ((audio[i + 3] & 3) << 11) | (audio[i + 4] << 3) | (audio[i + 5] >> 5);
+    // 48 kHz stereo AAC-LC, one 1024-sample block per ADTS packet.
+    if (audio[i] !== 255 || audio[i+1] !== 241 || audio[i+2] !== 0x4c ||
+        audio[i+3] >> 6 !== 2 || (audio[i+6] & 3) || size <= 7 || i + size > audio.length)
+      throw new Error("Invalid quartet AAC packet at " + i);
+    offsets.push(i);
+    i += size;
+  }
+  const total = offsets.length;
+  if (total < packets) throw new Error("Incomplete quartet");
+  offsets.push(audio.length);
+  const name = "quartet-" + createHash("sha256").update(packets + "/" + preroll + "/").update(audio).digest("hex").slice(0, 16);
   const dir = join(out, "audio", name);
   mkdirSync(dir, { recursive: true });
-  let cursor = 0, seconds = 0;
-  const starts = [];
-  function extract(file, size, offset) {
-    if (+offset !== cursor || +size <= 0 || cursor + +size > bytes.length) throw new Error("Invalid quartet byte range: " + file);
-    writeFileSync(join(dir, file), bytes.subarray(cursor, cursor + +size));
-    cursor += +size;
+  for (let i = 0; i < total; i += packets) {
+    // Give each decoder the previous four packets for AAC overlap, including at
+    // the loop. The player skips this preroll when scheduling the audible part.
+    const lead = i || total;
+    const part = Buffer.concat([audio.subarray(offsets[lead-preroll], offsets[lead]),
+      audio.subarray(offsets[i], offsets[Math.min(i+packets, total)])]);
+    writeFileSync(join(dir, i / packets + ".aac"), part);
   }
-  const playlist = index.replace(/#EXT-X-MAP:URI="concert\.mp4",BYTERANGE="(\d+)@(\d+)"/, (_, size, offset) => {
-    extract("init.mp4", size, offset);
-    return '#EXT-X-MAP:URI="init.mp4"';
-  }).replace(/#EXTINF:([\d.]+),\n#EXT-X-BYTERANGE:(\d+)@(\d+)\nconcert\.mp4/g, (_, duration, size, offset) => {
-    const file = starts.length + ".m4s";
-    extract(file, size, offset);
-    starts.push(Math.round(seconds * 1000));
-    seconds += Number(duration);
-    return "#EXTINF:" + duration + ",\n" + file;
-  });
-  if (!starts.length || cursor !== bytes.length) throw new Error("Incomplete quartet index");
-  writeFileSync(join(dir, "concert.m3u8"), playlist);
-  return "\nwindow.BL.pokerMusicSpace.recordings = " + JSON.stringify({
-    url: "/audio/" + name + "/", starts, duration: seconds
-  }) + ";";
+  return "\nwindow.BL.pokerMusicSpace.recordings = " + JSON.stringify({ url: "/audio/" + name + "/",
+    segment: packets * secondsPerPacket, preroll: preroll * secondsPerPacket,
+    count: Math.ceil(total / packets), duration: total * secondsPerPacket }) + ";";
 }
 
 // The table pack has a tiny deferred descriptor; only the enabled table/room player fetches its recordings.

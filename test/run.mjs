@@ -52527,21 +52527,51 @@ const pokerPortableChecks = async () => {
     runInNewContext(stageQuartet(root, out), scope);
     runInNewContext(readFileSync(join(root, "src/js/poker-quartet-stream.js"), "utf8"), scope);
     const program = scope.window.BL.pokerMusicSpace.recordings, concert = scope.window.BL.pokerQuartetStream;
-    const dir = join(out, program.url), manifest = readFileSync(join(dir, "concert.m3u8"), "utf8");
-    const fragments = manifest.split("\n").filter(line => line.endsWith(".m4s"));
-    const audio = Buffer.concat(["init.mp4", ...fragments].map(file => readFileSync(join(dir, file))));
-    const index = program.starts;
-    record("quartet: independently fetchable fragments cover the complete concert on the shared timeline",
-      fragments.length === index.length && index[0] === 0 && index.every((t, i) => !i || t > index[i-1] && t - index[i-1] < 7000)
-      && program.duration - index.at(-1) / 1000 < 7 && !manifest.includes("BYTERANGE")
-      && audio.equals(readFileSync(join(root, "src/audio/quartet/concert.mp4"))));
+    const dir = join(out, program.url), chunks = [], leads = [];
+    const samplesPerPacket = 1024 / 48000;
+    for (let i = 0; i < program.count; i++) {
+      const bytes = readFileSync(join(dir, i + ".aac"));
+      let skip = 0;
+      for (let p = 0; p < Math.round(program.preroll / samplesPerPacket); p++)
+        skip += ((bytes[skip+3] & 3) << 11) | (bytes[skip+4] << 3) | (bytes[skip+5] >> 5);
+      leads.push(bytes.subarray(0, skip));
+      chunks.push(bytes.subarray(skip));
+    }
+    record("quartet: independently fetchable AAC segments reconstruct both recordings with continuous decoder preroll",
+      program.segment < 7 && program.count === Math.ceil(program.duration / program.segment) &&
+      Buffer.concat(chunks).equals(readFileSync(join(root, "src/audio/quartet/concert.aac"))) &&
+      leads.every((lead, i) => lead.length > 0 && chunks[(i+chunks.length-1)%chunks.length].subarray(-lead.length).equals(lead)));
     roomMs = (program.duration * 9 + 451) * 1000;
     const late = concert.phase(program.duration);
     roomMs = (program.duration * 10 + .125) * 1000;
     const loop = concert.phase(program.duration);
     record("quartet: a late arrival joins Borodin in progress and the room clock wraps to Mozart",
-      Math.abs(late - 451) < .001 && concert.slot(late) === 1 && Math.abs(concert.movementTime(late) - 135.768) < .01
+      Math.abs(late - 451) < .001 && concert.slot(late) === 1 && Math.abs(concert.movementTime(late) - 135.757) < .01
       && concert.slot(loop) === 0 && Math.abs(concert.movementTime(loop) - .125) < .001);
+    // Delay the first network response while the listener rides the lift. Capture
+    // the actual Web Audio scheduling arguments and the destination of each source.
+    const pending = [], notes = [], bus = {};
+    scope.AbortController = AbortController;
+    scope.performance = { now: () => 0 };
+    scope.fetch = (url, { signal }) => new Promise(resolve => pending.push({url, signal,
+      finish: () => resolve({ok:true, arrayBuffer:async()=>new ArrayBuffer(1)})}));
+    const ctx = { state:"running", currentTime:10, decodeAudioData:async()=>({}),
+      createBufferSource:()=>({ connect(value){this.bus=value;}, start(t,offset,duration){notes.push({t,offset,duration,node:this});},
+        stop(){this.stopped=true;}, disconnect(){} }) };
+    const player = concert.create(ctx, bus, program, () => { throw Error("quartet load failed"); });
+    roomMs = 452000; player.start(); ctx.currentTime += .8; roomMs += 800;
+    for (let i=0;i<3 && pending[i];i++) { pending[i].finish(); await new Promise(setImmediate); }
+    const n = Math.floor(452 / program.segment);
+    record("quartet: delayed join plays the current samples through the spatial bus with two contiguous successors",
+      pending[0].url.endsWith("/"+n+".aac") && notes.length===3 && notes.every(p=>p.node.bus===bus) &&
+      Math.abs(notes[0].offset-(program.preroll+452.8-n*program.segment))<1e-6 &&
+      notes.slice(1).every((p,i)=>Math.abs(p.t-notes[i].t-notes[i].duration)<1e-6));
+    roomMs = (program.duration-.4)*1000; player.sync(true);
+    record("quartet: clock correction retires old voices and requests the end of the program",
+      notes.every(p=>p.node.stopped) && pending.at(-1).url.endsWith("/"+(program.count-1)+".aac"));
+    player.dispose(); pending.at(-1).finish(); await new Promise(setImmediate);
+    record("quartet: leaving aborts outstanding media and a late response cannot restart the concert",
+      pending.at(-1).signal.aborted && notes.length===3);
     const html = externalizeModules(page(`\n${block("js/p.js")}\n`), out, deferred, block), files = readdirSync(join(out, "js"));
     const lounge = files.find(f => f.startsWith("lounge-track-x-"));
     staged = { files, carried: !!lounge && readFileSync(join(out, "js", lounge), "utf8").includes(block("js/x.js")), inPage: html.includes("js/x.js ----") };

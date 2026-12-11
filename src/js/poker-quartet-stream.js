@@ -1,122 +1,86 @@
-// One continuous concert on the room's clock. Safari can consume the VOD playlist
-// directly. The MediaSource path uses the very same init segment and AAC fragments.
+// Stream short AAC parts directly into the venue's Web Audio mix. All clients
+// schedule the same samples against the room clock, including across the loop.
 (() => {
   "use strict";
   const BL = window.BL;
-  const phase = duration => ((BL.net?.serverNow?.() ?? Date.now()) / 1000) % duration;
-  const BORODIN = 315.232333; // First audible Borodin sample in the remuxed concert.
+  const seconds = () => (BL.net?.serverNow?.() ?? Date.now()) / 1000;
+  const phase = duration => seconds() % duration;
+  const BORODIN = 14777 * 1024 / 48000; // End of the original Mozart AAC packets.
   const slot = time => time < BORODIN ? 0 : 1;
   const movementTime = time => time < BORODIN ? time : time - BORODIN;
 
   function create(ctx, bus, program, onFailure) {
-    const player = new Audio(), abort = new AbortController();
-    const gate = ctx.createGain();
-    gate.gain.value = 0;
-    gate.connect(bus);
-    let source, media, objectUrl, buffer, downloading = false, initialized = false;
-    let disposed = false, checkAt = 0, audible = false;
-    player.loop = true;
-    const mime = 'audio/mp4; codecs="mp4a.40.2"';
-    function level(on) {
-      if (on !== audible) gate.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, .012);
-      audible = on;
+    const parts = new Map();
+    let origin, checkAt = 0, disposed = false;
+    function stop(part) {
+      if (part.source) {
+        part.source.stop();
+        part.source.disconnect();
+        part.source = null;
+      }
     }
-    function fail() { if (!disposed) onFailure(); }
+    function discard(key, part) {
+      part.request?.abort();
+      stop(part);
+      parts.delete(key);
+    }
     function dispose() {
-      if (disposed) return;
       disposed = true;
-      abort.abort();
-      player.onloadedmetadata = player.onplaying = player.oncanplay = player.onwaiting = player.onerror = null;
-      if (buffer) buffer.onupdateend = buffer.onerror = null;
-      if (media) media.onsourceopen = null;
-      player.pause(); player.removeAttribute("src"); player.load();
-      source?.disconnect(); gate.disconnect();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      for (const [key, part] of parts) discard(key, part);
     }
-    function segmentAt(time) {
-      let lo = 0, hi = program.starts.length;
-      while (lo + 1 < hi) {
-        const mid = (lo + hi) >> 1;
-        if (program.starts[mid] <= time * 1000) lo = mid; else hi = mid;
-      }
-      return lo;
-    }
-    function bufferedAt(time) {
-      const ranges = buffer.buffered;
-      for (let i = 0; i < ranges.length; i++) {
-        if (ranges.start(i) <= time && time < ranges.end(i)) return true;
-      }
-      return false;
-    }
-    async function append(file) {
-      downloading = true;
+    async function load(key, part) {
+      part.request = new AbortController();
       try {
-        const response = await fetch(program.url + file, { signal: abort.signal });
-        if (!response.ok) throw new Error("Quartet fragment unavailable");
+        const response = await fetch(program.url + part.index + ".aac", { signal: part.request.signal });
+        if (!response.ok) throw new Error("Quartet segment unavailable");
         const bytes = await response.arrayBuffer();
-        if (disposed) return;
-        buffer.appendBuffer(bytes);
-      } catch { fail(); }
-      finally { downloading = false; }
-    }
-    function fill(time) {
-      if (!buffer || downloading || buffer.updating) return;
-      const current = segmentAt(time);
-      // Keep the current fragment and the next two ready, including across the loop.
-      for (let n = 0; n < 3; n++) {
-        const i = (current + n) % program.starts.length;
-        if (!bufferedAt(program.starts[i] / 1000 + .04)) {
-          append(i + ".m4s"); return;
-        }
+        if (parts.get(key) !== part) return;
+        part.buffer = await ctx.decodeAudioData(bytes);
+        if (parts.get(key) !== part) return;
+        part.request = null;
+        sync(true);
+      } catch {
+        if (parts.get(key) === part) onFailure();
       }
-      // Discard played history in batches. Buffering stays bounded on long visits.
-      const ranges = buffer.buffered;
-      if (time > 30 && ranges.length && ranges.start(0) < time - 30 && current + 3 < program.starts.length)
-        buffer.remove(0, time - 18);
-      else if (time < 15 && ranges.length && ranges.end(ranges.length - 1) > time + 30)
-        buffer.remove(time + 24, program.duration);
     }
     function sync(force = false) {
-      if (disposed || !force && performance.now() < checkAt) return;
-      checkAt = performance.now() + 200;
-      const time = phase(program.duration);
-      if (media && initialized) fill(time);
-      if (player.readyState < 1 || player.seeking) { level(false); return; }
-      if (Math.abs(player.currentTime - time) > .25) {
-        level(false);
-        // Native HLS seeks by itself. For MSE only seek after the target is available.
-        if (!media || bufferedAt(time)) player.currentTime = time;
-      } else level(player.readyState >= 3 && !player.paused);
+      if (disposed || ctx.state !== "running" || !force && performance.now() < checkAt) return;
+      checkAt = performance.now() + 150;
+      const now = ctx.currentTime, wall = seconds();
+      // A resume or a correction from the room can invalidate queued sources.
+      if (origin === undefined || Math.abs(now - wall - origin) > .15) {
+        for (const part of parts.values()) stop(part);
+        origin = now - wall;
+      }
+      const time = now - origin, cycle = Math.floor(time / program.duration);
+      const index = Math.min(program.count - 1, Math.floor((time - cycle * program.duration) / program.segment));
+      const first = cycle * program.count + index;
+      for (const [key, part] of parts) if (key < first || key > first + 2) discard(key, part);
+      for (let key = first; key <= first + 2; key++) {
+        const i = key % program.count;
+        let part = parts.get(key);
+        if (!part) {
+          part = { index: i, buffer: null, request: null, source: null };
+          parts.set(key, part);
+        }
+        // Give the current part first use of the network. A late decode starts at
+        // the live offset. Already-buffered successors start on the audio clock.
+        if (!part.buffer) {
+          if (!part.request) load(key, part);
+          break;
+        }
+        if (part.source) continue;
+        const start = origin + Math.floor(key / program.count) * program.duration + i * program.segment;
+        const duration = Math.min(program.segment, program.duration - i * program.segment);
+        const late = Math.max(0, now - start);
+        if (late >= duration) continue;
+        const source = part.source = ctx.createBufferSource();
+        source.buffer = part.buffer;
+        source.connect(bus);
+        source.start(Math.max(start, now), program.preroll + late, duration - late);
+      }
     }
-    function start() {
-      try {
-        source = ctx.createMediaElementSource(player);
-        source.connect(gate);
-        player.onplaying = player.oncanplay = () => sync(true);
-        player.onwaiting = () => level(false);
-        player.onerror = fail;
-        if (window.MediaSource?.isTypeSupported(mime)) {
-          media = new MediaSource();
-          media.onsourceopen = () => {
-            if (disposed || buffer) return;
-            try {
-              buffer = media.addSourceBuffer(mime);
-              media.duration = program.duration;
-              buffer.onerror = fail;
-              buffer.onupdateend = () => { initialized = true; sync(true); };
-              append("init.mp4");
-            } catch { fail(); }
-          };
-          objectUrl = URL.createObjectURL(media);
-          player.src = objectUrl;
-        } else if (player.canPlayType("application/vnd.apple.mpegurl")) {
-          player.src = program.url + "concert.m3u8";
-          player.onloadedmetadata = () => { if (!disposed) player.currentTime = phase(program.duration); };
-        } else { fail(); return; }
-        player.play().catch(fail);
-      } catch { fail(); }
-    }
-    return {start, sync, dispose};
+    return { start: () => sync(true), sync, dispose };
   }
   BL.pokerQuartetStream = { create, phase, slot, movementTime };
 })();
