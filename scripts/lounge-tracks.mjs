@@ -10,11 +10,32 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { splitMusic } from "./distribution-audio.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
 if (!process.argv[2]) throw new Error("usage: node scripts/lounge-tracks.mjs <musicDir>");
 const music = resolve(process.argv[2]);
+
+// Pass --casino after musicDir to rebuild the shared late-night program. Encode
+// the three credited MP3s as 48 kHz stereo AAC-LC ADTS, at 80 kbps. Apply 0,
+// -2.4 and +0.2 dB respectively to match their integrated levels near -23.6 LUFS.
+if (process.argv[3] === "--casino") {
+  const files = ["guy", "backbay", "docks"].map(key => readFileSync(join(music, key + ".aac")));
+  const program = splitMusic(Buffer.concat(files));
+  let start = 0;
+  program.starts = files.map(file => {
+    const at = start;
+    start += splitMusic(file).duration;
+    return at;
+  });
+  program.parts = program.parts.map(part => part.toString("base64"));
+  const header = `/* I Knew a Guy, Backbay Lounge and Night on the Docks - Sax by Kevin MacLeod (incompetech.com).
+ * CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Level-matched stereo AAC. See CREDITS.md.
+ * Hosted builds extract these same segments to independent audio files. */`;
+  writeFileSync(join(root,"src/js/lounge-portable.js"), header + "\nwindow.BL.pokerJazzProgram = " + JSON.stringify(program) + ";\n");
+  process.exit(0);
+}
 
 // key: the group's suffix and the BL.loungeMusic key; file: the encoded file in musicDir; source: the download.
 const TRACKS = [

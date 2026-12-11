@@ -38,5 +38,9 @@
     { key:"mozart-andante", title:"Mozart · Andante, K. 421", by:"Musopen String Quartet" },
     { key:"borodin-notturno", title:"Borodin · Notturno", by:"Musopen String Quartet" }
   ]);
-  BL.pokerMusicSpace = { spatial, quartet, track: Object.freeze({ key:"lantern", title:"Lantern Minuet", by:"Ember Den Quartet" }) };
+  const jazz = [
+    ["guy", "I Knew a Guy"], ["backbay", "Backbay Lounge"], ["docks", "Night on the Docks - Sax"]
+  ].map(([key,title]) => Object.freeze({ key, title, by:"Kevin MacLeod (incompetech.com)",
+    licence:"CC BY 4.0", url:"https://creativecommons.org/licenses/by/4.0/" }));
+  BL.pokerMusicSpace = { spatial, quartet, jazz, track: Object.freeze({ key:"lantern", title:"Lantern Minuet", by:"Ember Den Quartet" }) };
 })();
