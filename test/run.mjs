@@ -52594,9 +52594,9 @@ const pokerPortableChecks = async () => {
     record("quartet: all recordings have four ordered parts with continuous bow travel", valid);
     const pose = { a: {}, b: {}, press: new Float32Array(4) };
     const at = (track, chair, time) => {
-      performance.sample(music[track][chair], chair, time, pose);
+      performance.sample(music[track][chair], chair, time, pose, track);
       return { bow: pose.bow, lift: pose.lift, fingers: [...pose.press], pizz: pose.pizz, shift: pose.shift,
-        lower: pose.lower, pull: pose.pull, release: pose.release, swell: pose.swell, close: pose.close };
+        lower: pose.lower, pull: pose.pull, release: pose.release, recoil: pose.recoil, swell: pose.swell, close: pose.close };
     };
     const solo = at(1, 3, 3), waiting = at(1, 0, 3), melody = at(1, 0, 81);
     const pluck = at(1, 3, 411), arco = at(1, 3, 490);
@@ -52607,9 +52607,14 @@ const pokerPortableChecks = async () => {
       at(2, 1, .8).lower === 0 && at(0, 0, .34).lower === 0 && at(3, 0, 4).lower === 1);
     record("quartet: Minuetto second violin and Lento cello draw and release the string on cue",
       at(2, 1, 107.38).pull > .99 && at(2, 1, 107.45).release === 1 &&
-      at(3, 3, .48).pull > .99 && at(3, 3, .56).release === 1 && at(3, 3, 50).pizz === 0);
+      at(3, 3, .48).pull > .99 && at(3, 3, .56).release === 1 && at(3, 3, .56).recoil > .95 &&
+      at(3, 3, .78).recoil === 0 && at(3, 3, 50).pizz === 0);
     record("quartet: the first violin closes its eyes into a long swell and opens them before changing notes",
       at(0, 0, 19.66).close === 0 && at(0, 0, 20.55).close === 1 && at(0, 0, 21.34).close < .01);
+    record("quartet: first-chair crescendos carry across bow changes in all four recordings",
+      [56.8,243.85,93.65,181.3].every((t, track) =>
+        at(track, 0, t-.65).close === 1 && at(track, 0, t+.37).close === 1) &&
+      at(0, 0, 58.1).close === 0 && at(2, 0, 93.65).close === 1);
     const opening = at(0, 0, .55), changed = at(0, 0, 2.1);
     at(1, 2, 280);
     record("quartet: Mozart changes fingers and a seek across movements reproduces the same pose",
