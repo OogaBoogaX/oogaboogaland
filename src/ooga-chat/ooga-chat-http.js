@@ -2,7 +2,7 @@
 // Every answer passes oogaChatConfig's parsers; a failure becomes an explicit unavailable mode, never mock data.
 // The fixture adapter (ooga-chat-fixtures.js) keeps the same interface: `kind`, `bootstrap()`, `session(boot)`,
 // `signIn(boot, provider)`, `signOut(boot)`, `audience(boot, { message, status }, chat)`, `commons(boot, { message, status })`,
-// `commonsName(display)`, `media(boot, chat)`, `chats(boot)`, `startChat(boot, { title, zone })`, `contributors()`, `dispose()`.
+// `commonsName(display)`, `profile(handle)`, `saveProfile(body)`, `media(boot, chat)`, `chats(boot)`, `startChat(boot, { title, zone })`, `contributors()`, `dispose()`.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -307,12 +307,26 @@
         return { ok: false, error: "Name could not be saved. Try again." };
       }
     };
+    // A Character Profile (src/js/character-profile.js, worker/chat/src/profile.js): any Ooga's, read by its handle or
+    // its owner's login, and the visitor's own saved, answered as the dialog reads them.
+    const profile = async (handle) => {
+      const response = await ask(`/api/chat/profile/${encodeURIComponent(handle)}`, { headers: { accept: "application/json" } });
+      const data = await json(response);
+      return response.ok && data && data.profile ? data.profile : null;
+    };
+    const saveProfile = async (body) => {
+      try {
+        const response = await ask("/api/chat/profile", { method: "PUT", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) });
+        const data = await json(response) || {};
+        return { status: response.status, profile: data.profile || null, errors: data.errors || null };
+      } catch { return { status: 0 }; }
+    };
     const dispose = () => {
       disposed = true;
       for (const controller of pending) controller.abort();
       pending.clear();
     };
-    return { kind: "http", bootstrap, session, signIn, signOut, audience, commons, commonsName, media, ...Object.fromEntries(["chats", "startChat", "chatPreview"].map((n) => [n, (...a) => BL.oogaChatHosts[n](ask, json, ...a)])), contributors, dispose, get pending() { return pending.size; } };
+    return { kind: "http", bootstrap, session, signIn, signOut, audience, commons, commonsName, profile, saveProfile, media, ...Object.fromEntries(["chats", "startChat", "chatPreview"].map((n) => [n, (...a) => BL.oogaChatHosts[n](ask, json, ...a)])), contributors, dispose, get pending() { return pending.size; } };
   };
   BL.oogaChatHttp = { create, TIMEOUT_MS, MEDIA_PATH };
 })();

@@ -311,6 +311,7 @@
     };
     // The body taken off the pool: its rest equipment, speech, root and pet.
     const unbody = (cave) => {
+      cave.maskBreath?.dispose();
       if (cave.restEquipment) cave.restEquipment.release(cave);
       if (fx) fx.hush(cave);
       removeChild(root, cave.root);
@@ -701,6 +702,7 @@
         const rec = net.remotes.get(entry.id);
         // A traveller's body stays where it stood for its beam out, then goes.
         if (!rec && entry.beamOut > 0) {
+          entry.cave.maskBreath?.hide();
           entry.beamOut -= dt;
           if (entry.beamOut > 0) beamShow(entry, 1 - entry.beamOut / BEAM_S, false);
           else drop(entry);
@@ -762,6 +764,9 @@
           const seat = seatOf(rec.id);
           if (seat) playCabinet(entry, seat, dt);
           else unplayCabinet(entry);
+          if (entry.cave.traits.gasMask || entry.cave.maskBreath) {
+            BL.bitcoinSmoke.breathe(entry.cave, root, fx, jetClock, !entry.cloud && !entry.beamIn);
+          }
           if (entry.cave.pet) {
             const p = entry.cave.root.position, riding = entry.cave.riding;
             riding.x = p.x; riding.y = p.y; riding.z = p.z;

@@ -19240,13 +19240,29 @@ const oogaChatAppChecks = async () => {
     await b.sleep(600);
     return b;
   };
+  // The views the app offers (the shell's hidden tablist: the chats, and The Commons for a contributor), each opened as
+  // the visitor opens it: The Commons from the menu, the chats by ‹ Chats.
   const tabs = (b) => b.evaluate("[...document.querySelectorAll('.oc-tab')].filter((t) => !t.hidden).map((t) => t.dataset.tab)");
-  const open = async (b, tab, settle = 450) => { await b.evaluate(`document.getElementById("oc-tab-${tab}").click()`); await b.sleep(settle); };
+  const menuRow = (name) => `document.querySelector(".oc-menu-button").click(); document.querySelector('#oc-menu [data-menu="${name}"]').click()`;
+  const open = async (b, tab, settle = 450) => {
+    await b.evaluate(tab === "commons" ? menuRow("commons") : `document.querySelector(".oc-back:not([hidden])")?.click()`);
+    await b.sleep(settle);
+  };
   // One tab as it stands: inside the frame, titled, no wider page, and the frame's height.
   const measure = (b, tab) => b.evaluate(`(() => {
     const panel = document.getElementById("oc-view-${tab}").firstElementChild, f = document.querySelector(".oc-frame").getBoundingClientRect(), p = panel.getBoundingClientRect();
     return { frame: Math.round(f.height), inside: p.left >= f.left - 1 && p.right <= f.right + 1 && p.top >= f.top - 1 && p.bottom <= f.bottom + 1,
       titled: !!panel.querySelector(".panel-title"), wide: document.documentElement.scrollWidth > innerWidth + 1 };
+  })()`);
+  // The menu open: its rows, which can be pressed, and whether it and the bar stand inside the screen.
+  const menuNow = (b) => b.evaluate(`(() => {
+    document.querySelector(".oc-menu-button").click();
+    const menu = document.getElementById("oc-menu"), r = menu.getBoundingClientRect(), bar = document.querySelector(".oc-bar").getBoundingClientRect();
+    const rows = [...menu.querySelectorAll(".game-menu-list > button")].filter((x) => !x.hidden);
+    const out = { inside: !menu.hidden && r.left >= -1 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1 && bar.right <= innerWidth + 1,
+      rows: rows.map((x) => x.dataset.menu).join(), on: rows.filter((x) => !x.disabled).map((x) => x.dataset.menu).join(),
+      account: menu.querySelector(".game-menu-account button").textContent, face: !document.querySelector(".oc-face").hidden };
+    return out;
   })()`);
   try {
     // Every tab at three widths, for the three kinds of visitor.
@@ -19257,74 +19273,53 @@ const oogaChatAppChecks = async () => {
         try {
           const seen = await tabs(b), each = {};
           for (const tab of seen) {
-            await open(b, tab, tab === "roster" ? 1500 : 450);
+            await open(b, tab, 450);
             each[tab] = await measure(b, tab);
             await b.screenshot(join(shots, `${who}-${w}-${tab}.png`));
           }
-          layout[`${who}@${w}`] = { tabs: seen.join(), ok: Object.values(each).every((m) => m.inside && m.titled && !m.wide),
-            heights: [...new Set(Object.values(each).map((m) => m.frame))], each };
+          await open(b, "chat", 300);
+          const menu = await menuNow(b);
+          await b.sleep(200);
+          await b.screenshot(join(shots, `${who}-${w}-menu.png`));
+          await b.key("Escape");
+          layout[`${who}@${w}`] = { tabs: seen.join(), ok: Object.values(each).every((m) => m.inside && m.titled && !m.wide) && menu.inside,
+            heights: [...new Set(Object.values(each).map((m) => m.frame))], each, menu };
         } finally { b.close(); }
       }
     }
     const tabsFor = (who) => [320, 390, 1024].map((w) => layout[`${who}@${w}`].tabs);
-    const gated = tabsFor("signed-out").every((t) => t === "chat,bananas,roster") && tabsFor("listener").every((t) => t === "chat,bananas,roster")
-      && tabsFor("contributor").every((t) => t === "chat,bananas,roster,players,commons");
+    const menusFor = (who) => [320, 390, 1024].map((w) => layout[`${who}@${w}`].menu);
+    const ROWS = "feed,commons,mic,sound,island";
+    const gated = tabsFor("signed-out").every((t) => t === "chat") && tabsFor("listener").every((t) => t === "chat")
+      && tabsFor("contributor").every((t) => t === "chat,commons")
+      && menusFor("signed-out").every((m) => m.rows === ROWS && m.on === "island" && m.account === "Sign in" && !m.face)
+      && menusFor("listener").every((m) => m.rows === ROWS && m.on === "sound,island" && m.account === "Sign out" && m.face)
+      && menusFor("contributor").every((m) => m.rows === ROWS && m.on === "commons,sound,island" && m.account === "Sign out" && m.face);
     const fits = Object.values(layout).every((l) => l.ok && l.heights.length === 1);
-    record("Ooga Chat page: every tab is the island's own titled panel inside its frame at 320, 390 and 1024 pixels, no page wider than the screen, one frame height for every tab, and the tabs offered by who the visitor is",
-      gated && fits, JSON.stringify(Object.fromEntries(Object.entries(layout).map(([k, l]) => [k, { tabs: l.tabs, ok: l.ok, heights: l.heights }]))));
+    record("Ooga Chat page: the chats and The Commons are the island's own titled panels inside the frame at 320, 390 and 1024 pixels, no page wider than the screen, one frame height, and the bar's face and menu inside the screen, offering The Commons, Sound, Sign in or out and the face by who the visitor is",
+      gated && fits, JSON.stringify(Object.fromEntries(Object.entries(layout).map(([k, l]) => [k, { tabs: l.tabs, ok: l.ok, heights: l.heights, menu: l.menu }]))));
 
-    // Contributing Oogas: every registered Ooga reachable, its sort and its details; an unreadable list says so.
-    let b = await page(1024, "state=signed-out");
-    let roster;
+    // The service unreachable is no feed: the menu's Feed the Oogas stays off, no demo, never a simulated kiosk.
+    let b = await page(1024, "state=unavailable");
+    let unserved;
     try {
-      await open(b, "roster", 1500);
-      roster = await b.evaluate(`(async () => {
-        const wait = (ms) => new Promise((r) => setTimeout(r, ms)), list = () => [...document.querySelectorAll(".oc-roster li[data-name]")];
-        const shown = () => list().filter((li) => !li.hidden).map((li) => li.dataset.name).join();
-        const before = shown(), away = document.querySelector(".oc-roster .roster-away button");
-        away.click(); await wait(100);
-        const all = shown(), sort = document.querySelector(".oc-roster select");
-        sort.value = "most"; sort.dispatchEvent(new Event("change")); await wait(100);
-        const most = shown();
-        sort.value = "recent"; sort.dispatchEvent(new Event("change")); await wait(100);
-        const first = list().find((li) => !li.hidden);
-        first.querySelector(".roster-name").click(); await wait(300);
-        const strip = first.querySelector(".roster-stats");
-        return { rows: list().length, before, all, most, chip: document.querySelector(".oc-roster .panel-chip").textContent,
-          strip: !!strip && !strip.hidden, face: !!strip && !!strip.querySelector("canvas"), kinds: strip ? strip.querySelector(".roster-stats-kinds").textContent : "",
-          repos: strip ? strip.querySelectorAll(".roster-stats-repos a").length : 0 };
-      })()`);
+      await b.evaluate(menuRow("feed"));
+      await b.sleep(450);
+      unserved = await b.evaluate(`({ feed: !document.querySelector('#oc-menu [data-menu="feed"]').disabled, popup: !!document.querySelector('dialog.donation-popup'),
+        real: !!BL.donations?.real, simulate: BL.donations ? BL.donations.config.simulate : false })`);
     } finally { b.close(); }
-    b = await page(1024, "state=unavailable");
-    let unread, unserved;
-    try {
-      await open(b, "roster", 1200);
-      unread = await b.evaluate(`({ rows: document.querySelectorAll(".oc-roster li[data-name]").length,
-        note: (() => { const n = document.querySelector(".oc-roster-note"); return n && !n.hidden ? n.textContent : ""; })() })`);
-      // The service unreachable is no feed: no Feed the Oogas, no demo, and its closed note, never a simulated kiosk.
-      await open(b, "bananas", 450);
-      unserved = await b.evaluate(`({ feed: !document.querySelector('#oc-view-bananas [data-action="feed"]').hidden,
-        note: !document.querySelector('#oc-view-bananas .oc-pending').hidden, popup: !!document.querySelector('dialog.donation-popup'),
-        real: BL.donations.real, simulate: BL.donations.config.simulate })`);
-    } finally { b.close(); }
-    const reachable = roster.rows === 5 && roster.chip === "5 Oogas" && roster.before.split(",").length === 4 && roster.all.split(",").length === 5
-      && roster.all.split(",").includes("sample-moss") && roster.most.startsWith("sample-fern,") && roster.before.startsWith("sample-oak,")
-      && roster.strip && roster.face && /commit/i.test(roster.kinds) && roster.repos >= 1;
-    const honest = unread.rows === 0 && /can.t be reached/.test(unread.note);
-    record("Ooga Chat page: Contributing Oogas lists every registered Ooga (the away one behind Show away), sorts by latest and by most contributions, opens a contributor's details with their face, kinds and repositories, and says a list it can't read can't be reached rather than showing none",
-      reachable && honest, JSON.stringify({ roster, unread }));
 
-    // Tab switches: each view built once and kept, nothing left behind, no WebGL.
+    // View switches: each view built once and kept, nothing left behind, no WebGL.
     b = await page(1024, "state=contributor&roster=empty");
     let hygiene;
     try {
       const seen = await tabs(b);
-      for (const tab of seen) await open(b, tab, tab === "roster" ? 1200 : 300);
+      for (const tab of seen) await open(b, tab, 300);
       // Compare the same visible view: Listen owns a portrait refresh interval only while its tab shows.
       await open(b, "chat", 300);
       const warm = await b.evaluate(`(() => { for (const v of document.querySelectorAll(".oc-view")) v.firstElementChild.__kept = true;
         return { nodes: document.querySelectorAll("*").length, intervals: __oc.intervals.size }; })()`);
-      for (let round = 0; round < 6; round++) for (const tab of seen) await open(b, tab, 60);
+      for (let round = 0; round < 15; round++) for (const tab of seen) await open(b, tab, 60);
       await open(b, "chat", 300);
       hygiene = await b.evaluate(`(() => { const ids = [...document.querySelectorAll("[id]")].map((e) => e.id);
         return { views: document.querySelectorAll(".oc-view").length, kept: [...document.querySelectorAll(".oc-view")].every((v) => v.firstElementChild.__kept === true),
@@ -19334,8 +19329,8 @@ const oogaChatAppChecks = async () => {
       hygiene.tabs = seen.length;
     } finally { b.close(); }
     const clean = hygiene.views === hygiene.tabs && hygiene.kept && hygiene.nodes === hygiene.warm.nodes && hygiene.intervals <= hygiene.warm.intervals
-      && hygiene.duplicates === 0 && hygiene.gl === 0 && hygiene.bars === 3;
-    record("Ooga Chat page: thirty tab switches build each view once and keep it, leave the DOM as it was with no duplicate id or extra interval, keep one emoji bar a panel that has one (Ooga Chat, Contributing Oogas, Online Oogas), and never make a WebGL context",
+      && hygiene.duplicates === 0 && hygiene.gl === 0 && hygiene.bars === 1;
+    record("Ooga Chat page: thirty switches between the chats and The Commons build each view once and keep it, leave the DOM as it was with no duplicate id or extra interval, keep the chats' one emoji bar, and never make a WebGL context",
       clean, JSON.stringify(hygiene));
 
     // Feed the Oogas, signed out on the demo: the minimum, the message bar, the receipt, the name kept and the focus
@@ -19344,16 +19339,16 @@ const oogaChatAppChecks = async () => {
     const press = async (b, ...keys) => { for (const k of keys) { await b.key(k); await b.sleep(120); } return stage(b); };
     const until = async (b, want, ms = 6000) => { for (let t = 0; t < ms && await stage(b) !== want; t += 100) await b.sleep(100); return stage(b); };
     const openFeed = async (b) => {
-      await b.evaluate(`document.querySelector('.oc-bananas [data-action="feed"]').focus(); document.querySelector('.oc-bananas [data-action="feed"]').click()`);
-      await b.sleep(400);
+      await b.evaluate(menuRow("feed"));
+      await b.sleep(600);
     };
-    const bananas = (b) => b.evaluate(`(() => { const q = (r) => document.querySelector('.oc-bananas [data-banana="' + r + '"]');
-      const top = [...q("recent").children].find((li) => !li.hidden);
-      return { donations: q("donations").textContent.trim(), leaders: q("leaders").innerText, top: top ? top.innerText.replace(/\\s+/g, " ").trim() : "" }; })()`);
+    // What the fixture's demo counted (ooga-chat-fixtures.js `demo`): its tips, its leaders and the newest tip with what it carried.
+    const bananas = (b) => b.evaluate(`(() => { const d = BL.oogaChatFixtures.demo.demo(), top = d.recentDonations[0];
+      return { donations: String(d.donations), leaders: d.donors.map((x) => "@" + x.handle).join(" "), top: top ? (top.handle || "") + " " + (top.message || "") : "" }; })()`);
+    const backOnMenu = "({ closed: !document.querySelector('dialog.donation-popup[open]'), focus: document.activeElement?.classList.contains('oc-menu-button') ? 'feed' : document.activeElement?.className || '' })";
     b = await page(1024, "state=demo-payment");
     let feed;
     try {
-      await open(b, "bananas", 600);
       const before = await bananas(b);
       await openFeed(b);
       const opened = await stage(b);
@@ -19370,11 +19365,9 @@ const oogaChatAppChecks = async () => {
       const paid = await until(b, "paid");
       await press(b, "Enter");
       await b.sleep(300);
-      const back = await b.evaluate(`({ closed: !document.querySelector('dialog.donation-popup[open]'), focus: document.activeElement?.dataset?.action || "" })`);
+      const back = await b.evaluate(backOnMenu);
       const small = await bananas(b);
-      await b.evaluate(`(() => { const bar = document.querySelector('.oc-bananas [data-banana="bar"]'); if (bar.checked) bar.click(); })()`);
-      await b.sleep(150);
-      const quiet = (await bananas(b)).top;
+      const quiet = small.top;
       // Again, at the message bar, with a message; the name is the one given last time.
       await openFeed(b);
       const kept = await b.evaluate("document.getElementById('donation-handle').value");
@@ -19397,7 +19390,7 @@ const oogaChatAppChecks = async () => {
       && feed.named === "donation-handle" && feed.invoice === "invoice" && feed.paid === "paid" && feed.back.closed && feed.back.focus === "feed";
     const counted = feed.small === "5" && feed.leader && /sample-tester/.test(feed.quiet) && !/Ooga from the check/.test(feed.quiet)
       && feed.kept === "sample-tester" && feed.after === "6" && /sample-tester/.test(feed.said) && /Ooga from the check/.test(feed.said);
-    record("Ooga Chat page: on the demo, signed out, Feed the Oogas refuses 68 sats and takes 69, names the donor on its own details screen, pays, closes with the focus back on its button, counts the tip in the Bananas panel, keeps the name for the next tip, and carries a message only at 1,000 sats",
+    record("Ooga Chat page: on the demo, signed out, Feed the Oogas, opened from the menu, refuses 68 sats and takes 69, names the donor on its own details screen, pays, closes with the focus back on the menu button, counts the tip, keeps the name for the next tip, and carries a message only at 1,000 sats",
       walked && counted, JSON.stringify(feed));
 
     // The donation's screens at each width, for review, inside the screen.
@@ -19405,7 +19398,6 @@ const oogaChatAppChecks = async () => {
     for (const w of [320, 390, 1024]) {
       b = await page(w, "state=demo-payment");
       try {
-        await open(b, "bananas", 600);
         await openFeed(b);
         const fit = () => b.evaluate(`(() => { const r = document.querySelector('dialog.donation-popup').getBoundingClientRect();
           return r.left >= -1 && r.right <= innerWidth + 1 && r.width > 0 && document.documentElement.scrollWidth <= innerWidth + 1; })()`);
@@ -19428,7 +19420,6 @@ const oogaChatAppChecks = async () => {
     b = await page(1024, "state=real-payment");
     let real;
     try {
-      await open(b, "bananas", 600);
       await b.evaluate(`window.__stages = []; new MutationObserver((list) => { for (const m of list) if (m.target.dataset.stage) __stages.push(m.target.dataset.stage); })
         .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-stage"] })`);
       const before = await bananas(b), tries = {}, posts = {};
@@ -19448,7 +19439,7 @@ const oogaChatAppChecks = async () => {
       await b.sleep(1500);
       tries.held = await stage(b);
       for (let i = 0; i < 4 && await b.evaluate("!!document.querySelector('dialog.donation-popup[open]')"); i++) await press(b, "Escape");
-      const back = await b.evaluate(`({ closed: !document.querySelector('dialog.donation-popup[open]'), focus: document.activeElement?.dataset?.action || "" })`);
+      const back = await b.evaluate(backOnMenu);
       real = { tries, posts, help, back, stages: [...new Set(await b.evaluate("__stages"))], relayed: relayed.slice(), before: before.donations,
         after: (await bananas(b)).donations, real: await b.evaluate("BL.donations.real"), simulate: await b.evaluate("BL.donations.config.simulate") };
     } finally { b.close(); }
@@ -19458,7 +19449,7 @@ const oogaChatAppChecks = async () => {
     const honestReal = real.real && real.simulate === false && !/simulation/i.test(real.help) && real.tries.down === "problem" && real.tries.closed === "problem"
       && real.tries.invoice === "quote" && real.tries.shown === "invoice" && real.tries.held === "invoice" && !real.stages.some((s) => s === "waiting" || s === "paid")
       && real.before === real.after && real.back.closed && real.back.focus === "feed" && asked;
-    const noFallback = !unserved.feed && unserved.note && !unserved.popup && !unserved.real && unserved.simulate === false;
+    const noFallback = !unserved.feed && !unserved.popup && !unserved.real && unserved.simulate === false;
     record("Ooga Chat page: with the service's feed live, Feed the Oogas is the real kiosk, asks the API each time and shows its answer (unreachable, refused, or an invoice no key can mark paid), never simulates or counts a payment and hands the focus back; with the service unreachable there is no Feed at all",
       honestReal && noFallback, JSON.stringify({ real, unserved }));
     // Voice (#654) through the fixture's fake broker and WebRTC: a listener hears the zone's speakers and never captures;
@@ -19772,12 +19763,12 @@ const oogaChatAppChecks = async () => {
       opened: r.opened.openSwitch && r.opened.openTag === 1 && /sample-otter, speaking/.test(r.opened.tiles),
       queue: r.queue.queue === "Approve sample-pebble,Decline sample-pebble,Approve sample-otter,Decline sample-otter" && r.queue.popInside,
       approved: /sample-pebble, speaking/.test(r.approved.tiles) && r.approved.chip === "Requests 1",
-      menu: r.menu.menu === "Mute,Move to listener,Make co-host,Remove from chat" && r.menu.cancel && r.menu.popInside,
+      menu: r.menu.menu === "View profile,Mute,Move to listener,Make co-host,Remove from chat" && r.menu.cancel && r.menu.popInside,
       muted: /sample-pebble, speaking, muted/.test(r.muted.tiles),
-      cohosting: /sample-pebble, co-host, speaking/.test(r.cohosted.tiles) && r.cohostMenu.menu === "Move to listener,Make speaker,Make host,Remove from chat"
+      cohosting: /sample-pebble, co-host, speaking/.test(r.cohosted.tiles) && r.cohostMenu.menu === "View profile,Move to listener,Make speaker,Make host,Remove from chat"
         && /sample-pebble, speaking/.test(r.madeSpeaker.tiles) && !/sample-pebble, co-host/.test(r.madeSpeaker.tiles),
       slotsFull: r.full.disabled === "Make co-host" && r.full.why === "All 3 co-host slots are taken" && r.full.popInside
-        && r.heronMenu.menu === "Withdraw co-host invitation,Remove from chat" && !/heron[^|]*co-host/.test(r.withdrawn.tiles) && r.declined.notice === "sample-otter said not now to co-hosting",
+        && r.heronMenu.menu === "View profile,Withdraw co-host invitation,Remove from chat" && !/heron[^|]*co-host/.test(r.withdrawn.tiles) && r.declined.notice === "sample-otter said not now to co-hosting",
       allowBack: r.removed.allow === "Allow sample-otter back" && !/otter/.test(r.removed.tiles) && r.removed.popInside && r.allowed.notice === "sample-otter can join again"
         && r.allowed.allow === "" && /sample-otter, listening/.test(r.back.tiles),
       ended: r.confirm.popInside && r.ended.space === "list" && r.ended.notice === "The chat ended" && !r.ended.rows.includes("sample-contributor's chat"),
@@ -19866,8 +19857,8 @@ const oogaChatAppChecks = async () => {
           run.map = await ivUntil(b, (s) => s.shown && s.count === 2 && s.faces.length === 2 && s.faces.every((f) => f.green > 0));
           await b.screenshot(join(ivShots, `oc-map-${w}.png`));
         }
-        // Another tab: no places come; back to the chat, they come again.
-        await open(b, "bananas", 1500);
+        // Another view: no places come; back to the chat, they come again.
+        await open(b, "commons", 1500);
         const hidden = await ivNow(b);
         await b.sleep(1500);
         run.paused = { before: hidden.seq, after: (await ivNow(b)).seq };
@@ -29996,13 +29987,9 @@ const factoryWeapons = { name: "factory no weapons", why: "rule: the Lightning F
     key(); const carryKey = !P.aiming && reticle.hidden;
     const centered = !reticle.style.left && !reticle.style.top;
     key(); const combatKey = P.aiming && !reticle.hidden;
-    const mode = document.getElementById("mode-hud");
-    const press = () => {
-      for (const type of ["pointerdown", "pointerup"]) mode.dispatchEvent(new PointerEvent(type, {
-        button: 0, buttons: type === "pointerdown" ? 1 : 0, pointerId: 78, bubbles: true
-      }));
-      B.advance(0.1, 1 / 60);
-    };
+    // The touch screen's target switches the mode; the face opens the Ooga's profile and leaves it be.
+    const view = document.getElementById("view-hud");
+    const press = () => { view.click(); B.advance(0.1, 1 / 60); };
     press(); const carryButton = !P.aiming && reticle.hidden;
     press(); const combatButton = P.aiming && !reticle.hidden;
     P.hooks.onZoom(1.2, {}); B.advance(1.5, 1 / 60);
@@ -30013,7 +30000,7 @@ const factoryWeapons = { name: "factory no weapons", why: "rule: the Lightning F
     return { carryKey, centered, combatKey, carryButton, combatButton, shoulder, first, returned: P.mode === "shoulder" };
   })()`);
   record("factory weapons: the crosshair clears inherited birdseye coordinates and returns to the screen centre", views.centered, JSON.stringify(views));
-  record("factory views: X and the mode button share mainland cursor-look/drag-look behavior; with nothing in hand, zooming out stops at the shoulder (no bird's-eye here), zooming in crosses to first person, and close views center the crosshair",
+  record("factory views: X and the view button share mainland cursor-look/drag-look behavior; with nothing in hand, zooming out stops at the shoulder (no bird's-eye here), zooming in crosses to first person, and close views center the crosshair",
     views.carryKey && views.combatKey && views.carryButton && views.combatButton && views.shoulder && views.first && views.returned, JSON.stringify(views));
   const hits = await b.evaluate(`(() => {
     const B = __ooga, a = B.cavemen.get("portlandhodl"), s = B.factory.scene, rows = [];
@@ -30579,11 +30566,22 @@ const walkingModeControls = async (b, scene) => {
     canvas.focus(); tap();
     const toggled = cave.weapon.aiming !== initial && portrait.dataset.combat === String(cave.weapon.aiming);
     let ignored = true;
-    for (const options of [{ repeat: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }]) { tap(options); ignored &&= cave.weapon.aiming !== initial; }
-    portrait.click();
-    return { selected: P.player === cave, toggled, ignored, portrait: cave.weapon.aiming === initial && portrait.dataset.combat === String(initial) };
+    const taps = [];
+    for (const options of [{ repeat: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }]) { tap(options); taps.push(cave.weapon.aiming); ignored &&= cave.weapon.aiming !== initial; }
+    const view = document.getElementById("view-hud");
+    // One frame, so a mode the button asks for is applied, without walking the Ooga anywhere meanwhile.
+    const step = () => __ooga.advance(1 / 60, 1 / 60);
+    // Measured from the mode the button meets, whatever the keys above left it in.
+    const before = cave.weapon.aiming;
+    view.click(); step();
+    const viewed = cave.weapon.aiming !== before;
+    view.click(); step();
+    portrait.click(); step();
+    const dialog = document.querySelector(".profile-dialog"), profile = !!dialog && dialog.open;
+    if (dialog && dialog.open) dialog.close();
+    return { selected: P.player === cave, toggled, ignored, taps: taps.join(), at: __ooga.scene, viewed, portrait: profile && cave.weapon.aiming === before && portrait.dataset.combat === String(before) };
   })()`);
-  record(scene + " modes: X and the portrait toggle the same Ooga once, while repeat and modified keys keep its mode", Object.values(state).every(Boolean), JSON.stringify(state));
+  record(scene + " modes: X and the view button toggle the same Ooga once, while repeat and modified keys keep its mode, and the portrait opens its profile without changing it", Object.entries(state).every(([k, v]) => k === "taps" || k === "at" || v), JSON.stringify(state));
 };
 const bifrostWalking = { name: "bifrost walking", why: "rule: W A S D walk the visitor's Ooga their way on screen in the chamber", run: async (b) => {
   const ooga = await walkKeys(b, "portlandhodl", 0, 7.5, [0, 2.2], 0.5);
@@ -30594,11 +30592,14 @@ const bifrostWalking = { name: "bifrost walking", why: "rule: W A S D walk the v
     portrait.dispatchEvent(new PointerEvent("pointerdown", { button: 0, pointerId: 71, bubbles: true, cancelable: true }));
     await new Promise(resolve => setTimeout(resolve, 700));
     portrait.dispatchEvent(new PointerEvent("pointerup", { button: 0, pointerId: 71, bubbles: true, cancelable: true }));
+    const dialog = document.querySelector(".profile-dialog"), profile = !!dialog && dialog.open;
+    if (profile) dialog.close();
     const kept = P.player === cave && __ooga.scene === "bifrost";
+    const state = { kept, profile, player: P.player ? P.player.name : null, scene: __ooga.scene };
     if (P.player !== cave) P.possess(cave);
-    return kept;
+    return state;
   })()`);
-  record("bifrost portrait: holding it never lets go of the Ooga, which the visitor keeps driving in the chamber", released);
+  record("bifrost portrait: holding it never lets go of the Ooga, which the visitor keeps driving in the chamber", released.kept, JSON.stringify(released));
 } };
 const bifrostExit = { name: "bifrost exit", why: "playthrough: walking back out through the field returns the same Ooga to the bridge's end, and Escape stays in the chamber", run: async (b) => {
   // ONLY may omit the entrance/walking steps on this shared hub page.
@@ -32404,7 +32405,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     opened: opened.openSwitch && opened.openTag === 1 && /sample-otter, speaking/.test(opened.tiles),
     allowBack: removed.allow === "Allow sample-otter back" && !/otter/.test(removed.tiles) && removed.popInside && allowed.toast === "sample-otter can join again" && /otter/.test(back.tiles),
     queue: queue.queue === "Approve sample-pebble,Decline sample-pebble,Approve sample-otter,Decline sample-otter" && queue.popInside && queue.layer,
-    menu: menu.menu === "Mute,Move to listener,Make co-host,Remove from chat" && menu.popInside, muted: /muted/.test(muted.tiles) && muted.rings.split(",").every((r) => r === "chat"),
+    menu: menu.menu === "View profile,Mute,Move to listener,Make co-host,Remove from chat" && menu.popInside, muted: /muted/.test(muted.tiles) && muted.rings.split(",").every((r) => r === "chat"),
     ended: ended.space === "list" && !ended.call && ended.toast === "The chat ended",
     preview: preview.preview.title === "Sample Oak's chat" && preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /4 listening · 2 waiting to speak/.test(preview.preview.count)
       && preview.preview.inside && !preview.preview.tag && preview.layer && !cancelled.preview && cancelled.focus.startsWith("Sample Oak's chat"),
@@ -32412,7 +32413,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
       && joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample-contributor" && /sample-wren, listening(,| \|)/.test(joined.tiles) && /sample-fern, co-host, speaking, reconnecting/.test(joined.tiles),
     requested: requested.space === "on" && requested.invite === 0, invited: invited.invite === 1 && invited.focus === "Start speaking", speaking: speaking.invite === 0 && speaking.call,
     openStage: openSpeaking.invite === 0 && openSpeaking.openTag === 1 && openSpeaking.foot.includes("Speak") === false,
-    cohosting: /sample-pebble, co-host, speaking/.test(cohosted.tiles) && cohostMenu.menu === "Move to listener,Make speaker,Make host,Remove from chat"
+    cohosting: /sample-pebble, co-host, speaking/.test(cohosted.tiles) && cohostMenu.menu === "View profile,Move to listener,Make speaker,Make host,Remove from chat"
       && /sample-pebble, speaking/.test(madeSpeaker.tiles) && !/sample-pebble, co-host/.test(madeSpeaker.tiles),
     slotsFull: full.disabled === "Make co-host" && full.why === "All 3 co-host slots are taken" && full.popInside && !/heron[^|]*co-host/.test(withdrawn.tiles),
     offer: offer.offerHead === "The host invited you to co-host" && offer.focus === "Accept" && offer.offerInside && offer.layer && /\(you\), co-host, speaking/.test(cohosting.tiles),
@@ -49007,6 +49008,27 @@ const pokerSmokeChecks = async (BL) => {
     record("poker cigar smoke: it draws nothing when its smoker is far from the view or hidden", far === 0 && rig.node.instanceCount === 0, JSON.stringify({ far }));
     rig.dispose(); lite.dispose();
   }
+  // A wisp leaves the mask in head space. Once released, it keeps its direction even if the wearer turns.
+  {
+    const head = S.createNode(), body = S.createNode();
+    S.addChild(root, body); S.addChild(body, head);
+    const rig = BL.bitcoinSmoke.create({ root, seed: 0, filter: true });
+    const lite = BL.bitcoinSmoke.create({ root, seed: 0, filter: true, lite: true });
+    const eye = { position: { x: 0, y: 1, z: 3 }, target: { x: 0, y: 1, z: 0 } };
+    const step = t => { rig.update(t, head, eye, body); lite.update(t, head, eye, body); };
+    step(0); step(.05);
+    const data = rig.node.instanceData, first = [data[12], data[13], data[14]];
+    head.rotation.y = Math.PI / 2; step(.1);
+    const followsRelease = Math.abs(data[12] - first[0]) < .01 && data[14] > first[2];
+    for (let f = 7; f <= 402; f++) step(f / 60);
+    const held = rig.node.instanceCount, small = lite.node.instanceCount;
+    head.visible = false; step(6.8);
+    record("mask smoke leaves the filter, keeps its release direction across a turn, forms the casino mark on WebGL, and clears when hidden",
+      Math.abs(first[0]) < .02 && first[1] > .09 && first[1] < .14 && first[2] > .48 && first[2] < .58 &&
+      followsRelease && held >= K.B && small <= K.WISP && rig.node.instanceCount === 0 && lite.node.instanceCount === 0,
+      JSON.stringify({ first, followsRelease, held, small }));
+    rig.dispose(); lite.dispose();
+  }
   // Rule: the smoke's frame allocates nothing: as cosmosChecks measures it, the least of three pairs of 100,000-frame
   // windows (the driver's own, then the smoke's) grows the heap by less than a byte a frame and runs no collection.
   {
@@ -64061,32 +64083,27 @@ const characterCatalogAppChecks = async () => {
         fixtures.create=(...args)=>{const original=create(...args),http=BL.oogaChatHttp.create();return {...original,contributors:http.contributors,dispose(){original.dispose();http.dispose();}};};
         Object.defineProperty(BL,"oogaChatFixtures",{value:fixtures,writable:true,configurable:true});}});` });
     await b.open(`${origin}/fixture.html?state=signed-out`); deadline = Date.now() + 15000;
-    while (!await b.evaluate("!!document.querySelector('#oc-tab-roster')").catch(() => false)) {
+    while (!await b.evaluate("!!document.querySelector('.oc-menu-button') && document.querySelector('#ooga-chat').dataset.mode !== 'loading'").catch(() => false)) {
       if (Date.now() > deadline) throw new Error("Catalog Chat fixture did not start: " + b.logs.join(" | ")); await b.sleep(40);
     }
-    await b.evaluate("document.querySelector('#oc-tab-roster').click()");
-    while (!await b.evaluate("!!document.querySelector('.oc-roster li[data-name=\"CatalogPreview\"]')").catch(() => false)) {
-      if (Date.now() > deadline) throw new Error("Catalog Chat roster did not load"); await b.sleep(40);
-    }
-    await b.evaluate("document.querySelector('.oc-roster li[data-name=\"CatalogPreview\"] .roster-name').click()");
-    while (!await b.evaluate("!!BL.oogaChatPortraits.canvas('CatalogPreview')").catch(() => false)) {
+    // A face asked for reads the public catalog (as the bar's face and a chat's walkers ask for theirs).
+    while (!await b.evaluate(`!!BL.oogaChatPortraits.canvas('CatalogPreview') && BL.oogaChatPortraits.revision===${JSON.stringify(active.digest)}`).catch(() => false)) {
       if (Date.now() > deadline) throw new Error("Catalog Chat portrait did not load"); await b.sleep(40);
     }
-    const chat = await b.evaluate("({revision:BL.oogaChatPortraits.revision,gl:__portraitGL,face:!!document.querySelector('.oc-roster li[data-name=\"CatalogPreview\"] .roster-stats-face'),width:BL.oogaChatPortraits.canvas('CatalogPreview').width})");
+    const chat = await b.evaluate("({revision:BL.oogaChatPortraits.revision,gl:__portraitGL,face:!!BL.oogaChatPortraits.canvas('CatalogPreview'),width:BL.oogaChatPortraits.canvas('CatalogPreview').width})");
     record("character catalog Chat: the real public adapter paints a newly published face from its same-origin immutable atlas without a 3D engine",
       chat.revision === active.digest && chat.gl === 0 && chat.face && chat.width === 80
       && portraitReads.includes(`/api/chat/public/portraits/${active.digest}/${portraits.image}.png`) && b.logs.length === 0, JSON.stringify({ chat, portraitReads, logs: b.logs }));
-    const faceBefore = await b.evaluate("document.querySelector('.oc-roster li[data-name=\"CatalogPreview\"] .roster-stats-face').toDataURL()");
+    const faceBefore = await b.evaluate("BL.oogaChatPortraits.canvas('CatalogPreview').toDataURL()");
     active = snapshot("#22cc88"); generation++; portraitPng = firstPortraitPng;
     portraits = createPortraitManifest(active.catalog, active.digest, createHash("sha256").update(portraitPng).digest("hex"));
     await b.evaluate("BL.oogaChatHttp.create().contributors().then(()=>true)"); deadline = Date.now() + 10000;
-    while (!await b.evaluate(`(() => { const face=document.querySelector('.oc-roster li[data-name="CatalogPreview"] .roster-stats-face');
-      return BL.oogaChatPortraits.revision===${JSON.stringify(active.digest)}&&!!BL.oogaChatPortraits.canvas('CatalogPreview')
-        &&!!face&&face.toDataURL()!==${JSON.stringify(faceBefore)}; })()`)) {
+    while (!await b.evaluate(`(() => { const face=BL.oogaChatPortraits.canvas('CatalogPreview');
+      return BL.oogaChatPortraits.revision===${JSON.stringify(active.digest)}&&!!face&&face.toDataURL()!==${JSON.stringify(faceBefore)}; })()`)) {
       if (Date.now() > deadline) throw new Error("Updated Chat portrait did not load"); await b.sleep(40);
     }
-    const faceAfter = await b.evaluate("document.querySelector('.oc-roster li[data-name=\"CatalogPreview\"] .roster-stats-face').toDataURL()");
-    record("character catalog Chat: an already open contributor strip replaces its cached crop after a later activation", faceAfter !== faceBefore
+    const faceAfter = await b.evaluate("BL.oogaChatPortraits.canvas('CatalogPreview').toDataURL()");
+    record("character catalog Chat: a cached face crop is replaced after a later activation", faceAfter !== faceBefore
       && portraitReads.includes(`/api/chat/public/portraits/${active.digest}/${portraits.image}.png`) && b.logs.length === 0, JSON.stringify({ portraitReads, logs: b.logs }));
     await b.screenshot(join(shots, "catalog-chat.png"));
   } finally {
