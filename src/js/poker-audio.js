@@ -19,7 +19,8 @@
 // marks). `stats` is one object updated in place, and `pools`, the voice pools by name, are live arrays for tests and
 // debugging to inspect. It honours the page-wide mute, opens no context while muted, and `dispose` closes it.
 //
-// The lounge's playlist: four recordings by Kevin MacLeod (CC BY 4.0, CREDITS.md), each its own deferred group,
+// The live floor uses the room-clock jazz program through its entrance filter and elevator gain.
+// For older distributions without that descriptor, the original playlist uses four recordings by Kevin MacLeod (CC BY 4.0, CREDITS.md), each its own deferred group,
 // `lounge-track-<key>` (lounge-track-*.js; each key listed in deferred.js's `PRESENT` too, or its fetch throws), the one
 // exception here to synthesized sound. Hosted descriptors point to same-origin streaming media. Lobby Time opens the visit, then the other three play shuffled; a new round never opens on
 // the track just heard (ghost-audio.js's `advance` and `shuffle`). The portable path holds at most one decoded track (a decoded
@@ -159,7 +160,33 @@
     let lastJazz = -1, lastStrings = -1, quartetStarted = false;
     let stream = null, quartetTrack = null, minuetBuffer = null, nextMinuetCheck = 0;
     const program = BL.pokerMusicSpace?.recordings;
-    const concert = BL.pokerQuartetStream;
+    const concert = BL.pokerMusicStream, jazz = BL.pokerJazzProgram;
+    const loungeTracks = jazz ? BL.pokerMusicSpace.jazz : NOW;
+    let jazzStream = null, jazzStarted = false, jazzAudible = false;
+    function jazzTitle() {
+      const time = concert.phase(jazz.duration);
+      let i = jazz.starts.length - 1;
+      while (i && time < jazz.starts[i]) i--;
+      return loungeTracks[i];
+    }
+    function stepJazz() {
+      if (!jazz || muted) return;
+      if (!jazzStarted && mix.jazz > 0) {
+        jazzStarted = true;
+        jazzStream = concert.create(ctx, fade, jazz, () => {
+          jazzStream.dispose(); jazzStream = null; jazzAudible = false;
+          playlist.playing = null; playlist.fallback = true;
+          synth.gain.setTargetAtTime(1, ctx.currentTime, .08);
+        }, () => {
+          jazzAudible = true; playlist.fallback = false;
+          fade.gain.setTargetAtTime(TRACK_LEVEL, ctx.currentTime, .08);
+          synth.gain.setTargetAtTime(0, ctx.currentTime, .08);
+        });
+        jazzStream.start();
+      }
+      jazzStream?.sync();
+      if (jazzAudible) playlist.playing = jazzTitle().key;
+    }
     function playMinuet() {
       if (quartet) { quartet.stop(); quartet.disconnect(); }
       quartet = ctx.createBufferSource();
@@ -433,7 +460,7 @@
       timer = 0;
       if (!ready || muted || !document.hidden || ctx.state !== "running") return;
       sequence();
-      step();
+      step(); stepJazz(); stream?.sync();
       timer = setTimeout(hiddenTick, HIDDEN_TICK_MS);
     };
 
@@ -609,7 +636,7 @@
     };
     // Hosted descriptors start a media stream. Portable recordings are decoded after the context opens.
     const want = () => {
-      if (disposed || playlist.off || state !== WAIT) return;
+      if (jazz || disposed || playlist.off || state !== WAIT) return;
       const k = nextTrack();
       if (k < 0) return;
       if (!bytesOf(k)) { fetchTrack(k); return; }
@@ -911,6 +938,7 @@
         }
       }
       if (ear.place) BL.pokerMusicSpace.spatial(ear, mix);
+      stepJazz();
       if (stringBus && !quartetStarted && !muted && (mix.strings > 0 || ear.car != null)) startConcert();
       if (stream) stream.sync();
       else if (minuetBuffer && ctx.currentTime >= nextMinuetCheck) {
@@ -1020,6 +1048,7 @@
       for (const motor of motors) { motor.src.stop(); motor.src.disconnect(); }
       stopFlutter();wingBuffer=null;
       motors.length = 0; exhaust = null;
+      jazzStream?.dispose(); jazzStream = null;
       stream?.dispose(); stream = minuetBuffer = null;
       if (quartet) { quartet.stop(); quartet.disconnect(); }
       quartet = stringBus = stringGain = null;
@@ -1033,21 +1062,25 @@
     // `pools`, the voice pools by name, live, for tests and debugging to inspect.
     const pools = Object.freeze({ triangles, sines, noises, brushes, roomSines });
     // Lobby Time opens each visit. Keep the other three in a fresh order, and shuffle whole rounds thereafter.
-    shuffle(-1);
-    const lobby = order.indexOf(0);
-    [order[0], order[lobby]] = [order[lobby], order[0]];
-    want();
+    if (!jazz) {
+      shuffle(-1);
+      const lobby = order.indexOf(0);
+      [order[0], order[lobby]] = [order[lobby], order[0]];
+      want();
+    }
     // Walking through the portal used a gesture in the previous scene. The room is built after that event;
     // waiting solely for a new keydown left returning or stationary visitors listening to silence.
     if (navigator.userActivation?.hasBeenActive) activate();
     return { update, cue, wingbeats, blockChime, fanfare, setSeated, win, dispose, stats, pools,
-      credits: BL.pokerMusicSpace ? CREDITS.concat(...(BL.pokerMusicSpace.recordings ? BL.pokerMusicSpace.quartet.map(t => t.title + " · " + t.by + "\nPublic-domain recording\nMusopen collection, 2012") : []), "Lantern Minuet · Ember Den Quartet\nTwo violins, viola and cello.\nOoga Booga License") : CREDITS,
+      loungeTracks,
+      credits: BL.pokerMusicSpace ? (jazz ? loungeTracks.map(t => `"${t.title}" ${t.by}\nCC BY 4.0 · Level-matched AAC\n${t.url}`) : CREDITS).concat(...(BL.pokerMusicSpace.recordings ? BL.pokerMusicSpace.quartet.map(t => t.title + " · " + t.by + "\nPublic-domain recording\nMusopen collection, 2012") : []), "Lantern Minuet · Ember Den Quartet\nTwo violins, viola and cello.\nOoga Booga License") : CREDITS,
       get quartetTime() {
         if (minuetBuffer) return concert.phase(minuetBuffer.duration);
         return program ? concert.movementTime(concert.phase(program.duration)) : null;
       },
       get nowPlaying() {
         if (mix.strings > mix.jazz) return stream ? BL.pokerMusicSpace.quartet[concert.slot(concert.phase(program.duration))] : quartetTrack;
+        if (jazz) return jazzAudible && mix.jazz ? jazzTitle() : null;
         return playing < 0 || !mix.jazz ? null : NOW[playing];
       } };
   };

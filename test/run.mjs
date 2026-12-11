@@ -52521,12 +52521,12 @@ const pokerPortableChecks = async () => {
   try {
     // A late listener must be able to fetch the middle of either movement from a
     // plain static server. The published segments must reconstruct the entire AAC.
-    const { stageQuartet } = await import("../scripts/distribution-audio.mjs");
+    const { stageQuartet, stageJazz } = await import("../scripts/distribution-audio.mjs");
     let roomMs = 0;
     const scope = { window: { BL: { pokerMusicSpace: {}, net: { serverNow: () => roomMs } } } };
     runInNewContext(stageQuartet(root, out), scope);
-    runInNewContext(readFileSync(join(root, "src/js/poker-quartet-stream.js"), "utf8"), scope);
-    const program = scope.window.BL.pokerMusicSpace.recordings, concert = scope.window.BL.pokerQuartetStream;
+    runInNewContext(readFileSync(join(root, "src/js/poker-music-stream.js"), "utf8"), scope);
+    const program = scope.window.BL.pokerMusicSpace.recordings, concert = scope.window.BL.pokerMusicStream;
     const dir = join(out, program.url), chunks = [], leads = [];
     const samplesPerPacket = 1024 / 48000;
     for (let i = 0; i < program.count; i++) {
@@ -52572,6 +52572,16 @@ const pokerPortableChecks = async () => {
     player.dispose(); pending.at(-1).finish(); await new Promise(setImmediate);
     record("quartet: leaving aborts outstanding media and a late response cannot restart the concert",
       pending.at(-1).signal.aborted && notes.length===3);
+    const jazzText = readFileSync(join(root,"src/js/lounge-portable.js"),"utf8");
+    runInNewContext(jazzText, scope);
+    const portableJazz = scope.window.BL.pokerJazzProgram;
+    runInNewContext(stageJazz(jazzText,out), scope);
+    const siteJazz = scope.window.BL.pokerJazzProgram;
+    record("casino jazz: hosted listeners stream the same complete three-track program as the portable player",
+      !siteJazz.parts && siteJazz.starts.length===3 && siteJazz.starts[0]===0 &&
+      siteJazz.starts.every((n,i)=>n<siteJazz.duration && (!i || n>siteJazz.starts[i-1])) &&
+      siteJazz.duration===portableJazz.duration && siteJazz.count===portableJazz.parts.length &&
+      portableJazz.parts.every((s,i)=>readFileSync(join(out,siteJazz.url,i+".aac")).equals(Buffer.from(s,"base64"))));
     const html = externalizeModules(page(`\n${block("js/p.js")}\n`), out, deferred, block), files = readdirSync(join(out, "js"));
     const lounge = files.find(f => f.startsWith("lounge-track-x-"));
     staged = { files, carried: !!lounge && readFileSync(join(out, "js", lounge), "utf8").includes(block("js/x.js")), inPage: html.includes("js/x.js ----") };

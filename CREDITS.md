@@ -25,7 +25,13 @@ The High Rollers quartet plays two complete performances by the Musopen String Q
 
 “Lantern Minuet” in High Rollers is an original 24-bar piece for two violins, viola and cello. The 36-second stereo recording was rendered with the macOS software instruments for this project. The score and performance are contributed under the Ooga Booga License.
 
-The Ember Den's lounge playlist (`src/js/lounge-track-*.js`), played in the poker room. Each track was re-encoded from the published MP3 to AAC (M4A) at 96 kbps stereo; nothing was cut or mixed.
+The casino floor plays the following complete instrumental recordings by **Kevin MacLeod (incompetech.com)**, licensed under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). The published MP3s have been level-matched and encoded as 48 kHz stereo AAC for segmented playback. No sections have been cut.
+
+- [I Knew a Guy](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100199)
+- [Backbay Lounge](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700068)
+- [Night on the Docks - Sax](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100137)
+
+The earlier Ember Den lounge recordings (`src/js/lounge-track-*.js`), retained for pages that supply the older playlist format. Each track was re-encoded from the published MP3 to AAC (M4A) at 96 kbps stereo; nothing was cut or mixed.
 
 - "Lobby Time" Kevin MacLeod (incompetech.com)
   Licensed under Creative Commons: By Attribution 4.0

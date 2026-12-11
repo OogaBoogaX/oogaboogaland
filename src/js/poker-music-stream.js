@@ -9,9 +9,9 @@
   const slot = time => time < BORODIN ? 0 : 1;
   const movementTime = time => time < BORODIN ? time : time - BORODIN;
 
-  function create(ctx, bus, program, onFailure) {
+  function create(ctx, bus, program, onFailure, onStart) {
     const parts = new Map();
-    let origin, checkAt = 0, disposed = false;
+    let origin, checkAt = 0, disposed = false, started = false;
     function stop(part) {
       if (part.source) {
         part.source.stop();
@@ -29,11 +29,19 @@
       for (const [key, part] of parts) discard(key, part);
     }
     async function load(key, part) {
+      // The portable edition carries the same independently decodable parts inline.
       part.request = new AbortController();
       try {
-        const response = await fetch(program.url + part.index + ".aac", { signal: part.request.signal });
-        if (!response.ok) throw new Error("Quartet segment unavailable");
-        const bytes = await response.arrayBuffer();
+        let bytes;
+        if (program.parts) {
+          const text = program.parts[part.index];
+          bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(text).buffer :
+            Uint8Array.from(atob(text), ch => ch.charCodeAt(0)).buffer;
+        } else {
+          const response = await fetch(program.url + part.index + ".aac", { signal: part.request.signal });
+          if (!response.ok) throw new Error("Music segment unavailable");
+          bytes = await response.arrayBuffer();
+        }
         if (parts.get(key) !== part) return;
         part.buffer = await ctx.decodeAudioData(bytes);
         if (parts.get(key) !== part) return;
@@ -78,9 +86,10 @@
         source.buffer = part.buffer;
         source.connect(bus);
         source.start(Math.max(start, now), program.preroll + late, duration - late);
+        if (!started) { started = true; onStart?.(); }
       }
     }
     return { start: () => sync(true), sync, dispose };
   }
-  BL.pokerQuartetStream = { create, phase, slot, movementTime };
+  BL.pokerMusicStream = { create, phase, slot, movementTime };
 })();
