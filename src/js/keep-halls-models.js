@@ -530,16 +530,16 @@
       ...candle(0.1, 0.66, -0.05, 0.22), moved(lathe({ profile: [[0, 0], [0.04, 0], [0.02, 0.04], [0.02, 0.1], [0.05, 0.13], [0.055, 0.2], [0, 0.2]], segments: 8, color: GILT }), -0.14, 0.66, 0.08)),
     // The lounge's fireplace, from the maintainer's art, its foot on the floor at the chimney breast's face and its
     // front toward +z: a wall of coursed dark stone round a pointed arch of three moulded orders stepping in to the
-    // hearth, a broad band outside them cut with runes that glow like embers, a cluster of three shafts on a plinth
+    // hearth, a broad band outside them cut with words that glow like embers, a cluster of three shafts on a plinth
     // under a stepped capital either side, a cornice over all and a hearthstone before the fire.
     mantel: () => {
       const HALF = 1.5, PEAK = 2.7, C = 0.4, W = 3.75, TOP = 5.6, STEP = 0.2, STONE = ["#3b3631", "#332e2a", "#443e38", "#2e2925"], MOULD = ["#5a4c40", "#4c4037", "#63544a"], BAND = "#231e1b", RUNE = "#ff8a3a";
       // The top of an arch `grow` out from the hearth's own, at `x` across: two arcs struck from past the middle.
       const arch = (x, grow) => { const ax = Math.abs(x), half = HALF + grow, r = half + C; return ax >= half ? 0 : PEAK - Math.sqrt((HALF + C) ** 2 - C * C) + grow * 0.35 + Math.sqrt(Math.max(0, r * r - (ax + C) ** 2)); };
-      const rand = mulberry32(2207), parts = [], ORDERS = [0, 0.16, 0.32, 0.48, 0.88];
+      const parts = [], ORDERS = [0, 0.16, 0.32, 0.48, 0.88];
       for (let x = -W + STEP / 2; x < W; x += STEP) {
         // The mouldings: each order from the arch inside it to its own, further forward the further out; then the
-        // rune band; then the wall in courses.
+        // words' band; then the wall in courses.
         for (let i = 0; i < 4; i++) {
           const lo = arch(x, ORDERS[i]), hi = arch(x, ORDERS[i + 1]);
           if (hi > lo + 0.01) parts.push(B(STEP, hi - lo, 0.3 + (i + 1) * 0.07, i === 3 ? BAND : MOULD[i], x, (lo + hi) / 2, (0.3 + (i + 1) * 0.07) / 2));
@@ -550,13 +550,17 @@
           if (hi > lo + 0.01) parts.push(B(STEP, hi - lo - 0.02, 0.3, STONE[Math.floor(hash3(block, course, 5) * STONE.length)], x, (lo + hi) / 2, 0.15));
         }
       }
-      // The runes down both jambs and round the arch, each a stave with a stroke or two off it.
-      const rune = (x, y) => { const z = 0.3 + 4 * 0.07 + 0.012; parts.push(B(0.035, 0.2, 0.02, RUNE, x, y, z, 0.75)); for (let k = 0; k < 2; k++) if (rand() < 0.75) parts.push(B(0.1, 0.035, 0.02, RUNE, x + (rand() < 0.5 ? -0.05 : 0.05), y + (rand() - 0.5) * 0.14, z, 0.75)); };
-      const MID = (ORDERS[3] + ORDERS[4]) / 2;
-      for (const sx of [-1, 1]) {
-        for (let y = 0.35; y < 0.95; y += 0.3) rune(sx * (HALF + MID), y);
-        for (let x = HALF + MID - 0.12; x > 0.05; x -= 0.27) rune(sx * x, (arch(x, ORDERS[3]) + arch(x, ORDERS[4])) / 2);
-      }
+      // The words cut round the band in pairs, in the carved signs' letters, up the left jamb, over the arch and down
+      // the right, evenly spaced along the band's middle line and each pair upright.
+      const WORDS = "6F 6F 67 61 20 62 6F 6F 67 61".split(" "), CELL_W = 0.05, FOOT_Y = 0.45;
+      const G = (ORDERS[3] + ORDERS[4]) / 2, r0 = HALF + G + C, yb = PEAK - Math.sqrt((HALF + C) ** 2 - C * C) + G * 0.35, jamb = yb - FOOT_Y, sweep = Math.acos(C / r0), side = jamb + r0 * sweep, z = 0.3 + 4 * 0.07 + 0.012;
+      WORDS.forEach((word, n) => {
+        const at = (n + 0.5) / WORDS.length * 2 * side, d = Math.min(at, 2 * side - at), th = Math.max(0, d - jamb) / r0, sx = at < side ? -1 : 1;
+        const cx = sx * (r0 * Math.cos(th) - C), cy = d < jamb ? FOOT_Y + d : yb + r0 * Math.sin(th);
+        for (let k = 0; k < word.length; k++) BL.signGlyphs.SIGN_GLYPHS[word[k]].forEach((row, r) => {
+          for (const m of row.matchAll(/1+/g)) parts.push(B(m[0].length * CELL_W, CELL_W, 0.02, RUNE, cx + (k * 4 + m.index + m[0].length / 2 - 3.5) * CELL_W, cy + (2 - r) * CELL_W, z, 0.9));
+        });
+      });
       // The clustered columns: a plinth, three shafts ringed at foot and head, a stepped capital and the block over it.
       for (const sx of [-1, 1]) {
         const cx = sx * 3.05;

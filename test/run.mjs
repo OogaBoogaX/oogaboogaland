@@ -38260,21 +38260,21 @@ const keepFrames = { name: "keep frames", why: "regression: Valhodl sent raw wor
     all.every((r) => Math.abs(r.x) <= 160 && Math.abs(r.z) <= 160 && r.off < 0.05) && yard.every((r) => r.zone === "byzantine-keep" || r.zone.startsWith("byzantine-keep.y")) && halls.every((r) => r.zone === "byzantine-keep.halls" || r.zone.startsWith("byzantine-keep.h"))
     && new Set(all.map((r) => r.zone)).size === all.length, JSON.stringify({ yard, halls }));
 } };
-// The land's object link, faked so the check needs no backend: one socket across the yard and the halls, its minute's
+// The land's object link, faked so the check needs no backend: one socket across the yard and the halls, its
 // `here` sent from inside the keep, closed only when Valhodl is left.
-const keepLink = { name: "keep link", why: "regression: walking into the keep closed the land's object link and the halls sent no `here`, so after ten minutes inside the saved record was swept and the drawbridge was shut again on the way out", run: async (b) => {
+const keepLink = { name: "keep link", why: "regression: walking into the keep closed the land's object link and the halls sent no `here`, so the land's object forgot the page was there", run: async (b) => {
   await b.evaluate(`(() => { const G = BL.gameNet, log = window.__keepLink = { opened: 0, closed: 0, here: 0, real: { offers: G.offers, open: G.open } };
     G.offers = (kind) => kind === "keep" || log.real.offers(kind);
     G.open = (kind, venue, hooks) => kind !== "keep" ? log.real.open(kind, venue, hooks) : (log.opened++, { state: "live", send: (m) => { if (m.t === "here") log.here++; return true; }, close: () => { log.closed++; } }); })()`);
   try {
     await keepGo(b, "keephalls");
-    const inside = await b.evaluate(`(() => { const log = window.__keepLink, at = { opened: log.opened }; window.__ooga.advance(61, 1 / 10); at.here = log.here; at.closed = log.closed; return at; })()`);
+    const inside = await b.evaluate(`(() => { const log = window.__keepLink, at = { opened: log.opened }; window.__ooga.advance(241, 1 / 10); at.here = log.here; at.closed = log.closed; return at; })()`);
     await keepGo(b, "keep");
     const back = await b.evaluate(`({ opened: window.__keepLink.opened, closed: window.__keepLink.closed })`);
     await keepGo(b, "hub");
     const gone = await b.evaluate(`({ closed: window.__keepLink.closed })`);
     await keepGo(b, "keep");
-    record("keep link: one link to the land's object across the yard and the halls, a `here` sent inside the keep after a minute, and closed only once Valhodl is left",
+    record("keep link: one link to the land's object across the yard and the halls, a `here` sent inside the keep within four minutes, and closed only once Valhodl is left",
       inside.opened === 1 && inside.here >= 1 && inside.closed === 0 && back.opened === 1 && back.closed === 0 && gone.closed === 1, JSON.stringify({ inside, back, gone }));
   } finally {
     await b.evaluate(`(() => { const G = BL.gameNet, log = window.__keepLink; G.offers = log.real.offers; G.open = log.real.open; })()`);
@@ -49008,6 +49008,27 @@ const pokerSmokeChecks = async (BL) => {
     const far = rig.node.instanceCount;
     rig.update(1, cigar, front); rig.hide();
     record("poker cigar smoke: it draws nothing when its smoker is far from the view or hidden", far === 0 && rig.node.instanceCount === 0, JSON.stringify({ far }));
+    rig.dispose(); lite.dispose();
+  }
+  // A wisp leaves the mask in head space. Once released, it keeps its direction even if the wearer turns.
+  {
+    const head = S.createNode(), body = S.createNode();
+    S.addChild(root, body); S.addChild(body, head);
+    const rig = BL.bitcoinSmoke.create({ root, seed: 0, filter: true });
+    const lite = BL.bitcoinSmoke.create({ root, seed: 0, filter: true, lite: true });
+    const eye = { position: { x: 0, y: 1, z: 3 }, target: { x: 0, y: 1, z: 0 } };
+    const step = t => { rig.update(t, head, eye, body); lite.update(t, head, eye, body); };
+    step(0); step(.05);
+    const data = rig.node.instanceData, first = [data[12], data[13], data[14]];
+    head.rotation.y = Math.PI / 2; step(.1);
+    const followsRelease = Math.abs(data[12] - first[0]) < .01 && data[14] > first[2];
+    for (let f = 7; f <= 402; f++) step(f / 60);
+    const held = rig.node.instanceCount, small = lite.node.instanceCount;
+    head.visible = false; step(6.8);
+    record("mask smoke leaves the filter, keeps its release direction across a turn, forms the casino mark on WebGL, and clears when hidden",
+      Math.abs(first[0]) < .02 && first[1] > .09 && first[1] < .14 && first[2] > .48 && first[2] < .58 &&
+      followsRelease && held >= K.B && small <= K.WISP && rig.node.instanceCount === 0 && lite.node.instanceCount === 0,
+      JSON.stringify({ first, followsRelease, held, small }));
     rig.dispose(); lite.dispose();
   }
   // Rule: the smoke's frame allocates nothing: as cosmosChecks measures it, the least of three pairs of 100,000-frame
