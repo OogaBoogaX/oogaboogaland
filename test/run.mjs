@@ -39719,6 +39719,7 @@ const pokerGloss = { name: "poker gloss floor", why: "rule: the glass walls stan
     D.pilot.setExternalControl(true);
     Object.assign(c.position, { x: 0, y: 2, z: 28 });
     Object.assign(c.target, { x: 0, y: 2, z: BL.pokerModels.PORTAL_Z });
+    B.advance(0.4, 1/30);
     const scene = BL.scenes.poker, gloss = P.room.floor.gloss, mirrorGlass = BL.bifrostModels.mirror(4).glass;
     let arrival;
     BL.scene.traverseVisible(scene.root, node => { if (node.geometry === mirrorGlass) arrival = node; });
@@ -42310,6 +42311,30 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
 } }] });
 scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker canvas2d", why: "rule: the floor and table controls work on the fallback renderer", run: async b => {
   await pokerTiming(b, "canvas2d");
+  const bay=await b.evaluate(`(() => {
+    const view=BL.math.mat4.create(),world=BL.math.mat4.create();
+    const frame={width:48,height:32,view,near:.1,far:100,focal:1,perspective:0,ortho:1,
+      light:[0,0,1],lights:[],count:0,ambient:1,diffuse:0,sky:0,ground:0,direct:0,fogNear:50,fogFar:100};
+    const geometry={verts:[-5,-4,-3,5,-4,-3,5,4,-3,-5,4,-3],faces:[{i:[0,1,2,3],color:[1,1,1],emissive:1}]};
+    const node={visible:true,children:[],world,geometry,glow:0};
+    const draw=BL.pokerConcertCanvas.layer([]),tiles=[];
+    const emit=(canvas,x,y,w,h)=>tiles.push({canvas,x,y,w,h});
+    const sample=()=>{
+      const result=document.createElement("canvas");result.width=48;result.height=32;
+      const c=result.getContext("2d");
+      for(const t of tiles)c.drawImage(t.canvas,t.x,t.y,t.w,t.h,t.x,t.y,t.w,t.h);
+      return c.getImageData(0,0,48,32).data;
+    };
+    draw(node,frame,emit);const before=sample();
+    view[12]=4;tiles.length=0;draw(node,frame,emit);const pan=sample();
+    tiles.length=0;BL.pokerConcertCanvas.layer([])(node,frame,emit);const clean=sample();
+    const moved=before.some((v,i)=>v && !clean[i]),matches=clean.every((v,i)=>v===pan[i]);
+    node.geometry={...geometry,glassOpacity:.24};tiles.length=0;draw(node,frame,emit);
+    return {moved,matches,delegated:tiles.length===0};
+  })()`);
+  record("Canvas music bay clears a moving tile's edges and leaves glass to the alpha painter",
+    bay.moved && bay.matches && bay.delegated,JSON.stringify(bay));
+
   // The fog bank from the walkway (its flat shapes, no instanced beams) and the bridge in the fog, painted on Canvas 2D.
   const fogLite = await b.evaluate(`(() => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, RO = BL.scenes.poker.renderOpts;

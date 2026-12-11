@@ -47,14 +47,33 @@
   // From where the drag starts, along the aisles to the launch spot beyond the front tables, set
   // back from the ledge, the last leg facing the hall.
   function carryPath(p){
-    const path=[[p.x,p.z],...route(p,{x:0,z:-43.25})];
+    const path=[[p.x,p.z]];
+    let at=p;
+    if(p.z<backAisle){
+      const exit={x:nearest(lanes,p.x),z:backAisle};
+      for(let i=0;i<=count;i++){
+        const next=bayStep(at,exit);
+        path.push([next.x,next.z]);at=next;
+        if(at===exit)break;
+      }
+    }
+    path.push(...route(at,{x:0,z:-43.25}));
     path.push([0,-42.6]);
     return path;
   }
   // The deck under a hovering Ooga where a guard can stand: right under it in an aisle, else the nearest aisle beside it.
-  function under(p){
+  function under(p,out){
+    if(p.z<backAisle){
+      out.x=p.x;out.z=p.z;
+      if(open(p.x,p.z))return out;
+      // A hovering visitor can hug a rail more closely than the guard can.
+      for(let r=.4;r<=4;r+=.4)for(let k=0;k<12;k++){
+        const a=k*Math.PI/6,x=p.x+r*Math.cos(a),z=p.z+r*Math.sin(a);
+        if(open(x,z)){out.x=x;out.z=z;return out;}
+      }
+    }
     const x=Math.max(lanes[0],Math.min(lanes[4],p.x)),lane=nearest(lanes,x);
-    return {x:Math.abs(x-lane)<1.2?x:lane,z:Math.max(bounds.z0+2.5,Math.min(frontAisle-1,p.z))};
+    out.x=Math.abs(x-lane)<1.2?x:lane;out.z=Math.max(backAisle,Math.min(frontAisle-1,p.z));return out;
   }
   // Raised furniture can be lower than a jump, and a rider on the bear keeps moving.
   // Use the shared layout so the room and a solo visit agree without loading the meshes.
@@ -87,6 +106,8 @@
   }
   const available=(s,p,now,since)=>p && !p.held && over(p) && !p.cabinet && p.pokerVoice==null &&
     s.catch?.id!==p.id && !s.trip?.riders.some(r=>r.id===p.id) && now-since>=M.warningMs;
+  const active=[],entries=Array.from({length:3},()=>({below:{},flanking:{}}));
+  const byDistance=(a,b)=>a.distance-b.distance || a.i-b.i;
   function pursue(s,players,now){
     const step=Math.min(1.2,Math.max(0,now-s.guardAt)*.0076);
     s.guardAt=now;
@@ -106,7 +127,7 @@
       break;
     }
     // Freeze one set of starts before assigning a lead and two interception lanes.
-    const active=[];
+    active.length=0;
     for(let i=0;i<s.guards.length;i++){
       if(s.catch?.guard===i)continue;
       const g=s.guards[i],at=M.patrol(g,i,now);
@@ -122,10 +143,11 @@
       g.x=at.x;g.z=at.z;g.patrol=false;g.back=0;
       if(g.target!==target.id)g.flank=0;
       g.target=target.id;
-      const up=target.y>M.height+1.25,spot=up?under(target):target;
-      active.push({g,i,target,up,spot,x:g.x,z:g.z,distance:Math.hypot(g.x-spot.x,g.z-spot.z)});
+      const a=entries[i];a.g=g;a.i=i;a.target=target;a.up=target.y>M.height+1.25;
+      a.spot=a.up?under(target,a.below):target;a.x=g.x;a.z=g.z;
+      a.distance=Math.hypot(g.x-a.spot.x,g.z-a.spot.z);active.push(a);
     }
-    active.sort((a,b)=>a.distance-b.distance || a.i-b.i);
+    active.sort(byDistance);
     if(!s.catch)for(const a of active)if(a.distance<=(a.up ? 0 : 1.08)){
       capture(s,a.target,a.i,a.g,now,a.up);break;
     }
@@ -142,7 +164,7 @@
         const turn=(lead.x-p.x)*(a.z-p.z)-(lead.z-p.z)*(a.x-p.x);
         // Keep the assigned flank through the tight turn at the end of a chase.
         g.flank=other?-other.g.flank:g.flank || (turn<0?-1:1);
-        aim=intercept(p,heading,g.flank,other?.aim);
+        aim=intercept(p,heading,g.flank,other?.aim,a.flanking);
       }else g.flank=0;
       a.aim=aim;
       const beforeX=g.x,beforeZ=g.z;
@@ -164,16 +186,56 @@
     for(const b of avoid)if(((x-b[0])/b[2])**2+((z-b[1])/b[3])**2<1)return false;
     return true;
   }
-  function intercept(p,heading,side,other){
+  // Sight lines between the stage, bar and booth. Precompute the shortest clear
+  // routes once. A guard already in the bay never snaps back to a table lane.
+  const gates=[];
+  for(const side of [-1,1]){
+    for(const x of [7,15])for(const dz of [3.7,0,-3.1]){
+      const p={x:side*x,z:outline.stageZ+dz};
+      if(open(p.x,p.z))gates.push(p);
+    }
+  }
+  gates.push({x:0,z:outline.stageZ-3.6});
+  function visible(a,b){
+    // Scenery footprints are ellipses. In unit-circle space, test the nearest
+    // point on the segment. The curved rail still bounds each actual step.
+    for(const e of avoid){
+      const x=(a.x-e[0])/e[2],z=(a.z-e[1])/e[3],u=(b.x-a.x)/e[2],v=(b.z-a.z)/e[3];
+      const t=Math.max(0,Math.min(1,-(x*u+z*v)/(u*u+v*v || 1)));
+      if((x+t*u)**2+(z+t*v)**2<1)return false;
+    }
+    return true;
+  }
+  const count=gates.length,costs=new Float64Array(count*count),tails=new Float64Array(count);
+  const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+  for(let i=0;i<count;i++)for(let j=0;j<count;j++)
+    costs[i*count+j]=visible(gates[i],gates[j])?distance(gates[i],gates[j]):Infinity;
+  for(let k=0;k<count;k++)for(let i=0;i<count;i++)for(let j=0;j<count;j++)
+    costs[i*count+j]=Math.min(costs[i*count+j],costs[i*count+k]+costs[k*count+j]);
+  function bayStep(from,to){
+    if(visible(from,to))return to;
+    for(let i=0;i<count;i++)tails[i]=visible(gates[i],to)?distance(gates[i],to):Infinity;
+    let best=Infinity,next=to;
+    for(let i=0;i<count;i++){
+      const gate=gates[i],leg=distance(from,gate);
+      if(leg<.09 || !visible(from,gate))continue;
+      for(let j=0;j<count;j++){
+        const d=leg+costs[i*count+j]+tails[j];
+        if(d<best){best=d;next=gate;}
+      }
+    }
+    return next;
+  }
+  function intercept(p,heading,side,other,out){
     // The two wings approach 120 degrees either side of the lead. At a rail,
     // search the open arc for two distinct escape lanes instead of clamping
     // three bodies against the same corner.
     for(let n=0;n<24;n++){
       const a=heading+side*(2*Math.PI/3+(n%2?1:-1)*Math.ceil(n/2)*Math.PI/12);
       const x=p.x+3.15*Math.cos(a),z=p.z+3.15*Math.sin(a);
-      if(open(x,z) && (!other || Math.hypot(x-other.x,z-other.z)>2.1))return {x,z};
+      if(open(x,z) && (!other || Math.hypot(x-other.x,z-other.z)>2.1)){out.x=x;out.z=z;return out;}
     }
-    return under(p);
+    return under(p,out);
   }
   const spacing=1.72;
   // Two return paths can rejoin the patrol at the same beat. Reserve a clear
@@ -182,11 +244,15 @@
     for(const other of active){
       if(Math.hypot(at.x-other.x,at.z-other.z)>=spacing)continue;
       const heading=Math.atan2(at.z-other.z,at.x-other.x);
-      for(const radius of [spacing+.01,2*spacing+.02]){
+      for(let ring=1;ring<=2;ring++){
+        const radius=ring*(spacing+.01);
         for(let i=0;i<24;i++){
           const angle=heading+(i%2?1:-1)*Math.ceil(i/2)*Math.PI/12;
           const x=other.x+radius*Math.cos(angle),z=other.z+radius*Math.sin(angle);
-          if(!open(x,z) || active.some(p=>Math.hypot(x-p.x,z-p.z)<spacing))continue;
+          if(!open(x,z))continue;
+          let clear=true;
+          for(const p of active)if(Math.hypot(x-p.x,z-p.z)<spacing){clear=false;break;}
+          if(!clear)continue;
           at.x=x;at.z=z;return;
         }
       }
@@ -195,22 +261,24 @@
   function moveGuard(a,goal,all,step){
     const g=a.g,d=Math.hypot(goal.x-g.x,goal.z-g.z);
     if(!step)return;
-    let dest=goal;
-    if(d>5.5){
+    let destX=goal.x,destZ=goal.z;
+    if(g.z<=backAisle+.1 && goal.z<backAisle){
+      const next=bayStep(g,goal);destX=next.x;destZ=next.z;
+    }else if(d>5.5){
       const path=route(g,goal);
-      if(path.length && Math.hypot(path[0][0]-g.x,path[0][1]-g.z)>.08)dest={x:path[0][0],z:path[0][1]};
+      if(path.length && Math.hypot(path[0][0]-g.x,path[0][1]-g.z)>.08){destX=path[0][0];destZ=path[0][1];}
     }
-    const angle=Math.atan2(dest.z-g.z,dest.x-g.x),reach=Math.hypot(dest.x-g.x,dest.z-g.z);
+    const angle=Math.atan2(destZ-g.z,destX-g.x),reach=Math.hypot(destX-g.x,destZ-g.z);
     const length=Math.min(step,reach);
     const startedOpen=open(g.x,g.z);
     let x=g.x,z=g.z,score=Infinity;
     for(let k=0;k<24;k++){
       const theta=angle+(k%2?1:-1)*Math.ceil(k/2)*Math.PI/12;
       const arrived=k===0 && length===reach;
-      const u=arrived?dest.x:g.x+Math.cos(theta)*length,v=arrived?dest.z:g.z+Math.sin(theta)*length;
+      const u=arrived?destX:g.x+Math.cos(theta)*length,v=arrived?destZ:g.z+Math.sin(theta)*length;
       const dx=u-g.x,dz=v-g.z;
       if(startedOpen && !open(u,v))continue;
-      let safe=true,cost=Math.hypot(dest.x-u,dest.z-v)+.008*k;
+      let safe=true,cost=Math.hypot(destX-u,destZ-v)+.008*k;
       for(const b of all){
         if(a===b)continue;
         // Test the entire simultaneous motion, including two guards trading sides.

@@ -337,3 +337,23 @@ test("guards sharing a patrol phase start the next pursuit in distinct clear pos
     }
   }
 });
+
+test("a stationary visitor on either side of the quartet or behind it is caught",()=>{
+  for(const [x,z,rise] of [[0,-78,0],[9,-76,0],[6,-70,0],[-8,-70,0],[8,-73,0],[4,-77.5,0],[0,-70,3],[4,-77.5,3]]){
+    const p=player(19,x,M.height+rise,z),s=R.fresh(),players=new Map([[p.id,p]]);
+    R.visit(s,p,false,0);
+    for(let t=M.warningMs;t<=M.warningMs+20000 && !s.catch;t+=125)R.advance(s,players,t);
+    assert.equal(s.catch?.id,p.id,`visitor at ${x}, ${z} (+${rise})`);
+    assert.equal(s.catch.beam,Boolean(rise));
+    if(rise)assert.deepEqual([s.catch.gx,s.catch.gz],[x,z]);
+    // The ankle drag also takes a clear aisle back past the musicians.
+    const path=s.catch.path;
+    for(let i=1;i<path.length;i++){
+      const [ax,az]=path[i-1],[bx,bz]=path[i];
+      for(let k=0;k<=10;k++){
+        const u=ax+(bx-ax)*k/10,v=az+(bz-az)*k/10;
+        assert.ok((u/6.47)**2+((v-outline.stageZ)/3.02)**2>=1);
+      }
+    }
+  }
+});

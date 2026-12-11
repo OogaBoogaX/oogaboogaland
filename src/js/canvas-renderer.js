@@ -1387,6 +1387,9 @@
     // scratch fields instead of allocating a closure each frame.
     let gatheredMirror = null;
     const layerFrame = {};
+    const gatherLayerGlass = node => {
+      if ((node.geometry?.glassOpacity || node.geometry?.glass) && !outsideView(node) && !pastFog(node)) shadeNode(node);
+    };
     const emitTile = (canvas,x,y,w,h,depth) => {
       const rec=acquire();rec.tile=canvas;rec.depth=depth;rec.depthOffset=rec.matrixGlyph=rec.line=false;
       rec.pts[0]=x;rec.pts[1]=y;rec.pts[2]=w;rec.pts[3]=h;
@@ -1396,9 +1399,13 @@
         if(outsideView(node) || pastFog(node))return;
         const layer=node.canvasLayer;
         updateWorld(layer.root,node.parent.world);
-        Object.assign(layerFrame,{width,height,view,near,fogNear,fogFar,fogRgb,light:lightDir,focal:lastF,perspective:perspectiveWeight,
-          ortho:orthographicDepth,ambient:ambientFloor,diffuse:diffuseFloor,direct:directStrength,sky:skyLuma,
-          ground:groundLuma,lights:pointLights,count:pointLightCount});
+        traverseVisible(layer.root,gatherLayerGlass);
+        layerFrame.width=width; layerFrame.height=height; layerFrame.view=view; layerFrame.near=near;
+        layerFrame.fogNear=fogNear; layerFrame.fogFar=fogFar; layerFrame.fogRgb=fogRgb;
+        layerFrame.light=lightDir; layerFrame.focal=lastF; layerFrame.perspective=perspectiveWeight;
+        layerFrame.ortho=orthographicDepth; layerFrame.ambient=ambientFloor; layerFrame.diffuse=diffuseFloor;
+        layerFrame.direct=directStrength; layerFrame.sky=skyLuma; layerFrame.ground=groundLuma;
+        layerFrame.lights=pointLights; layerFrame.count=pointLightCount;
         layer.draw(layer.root,layerFrame,emitTile);
         return;
       }
