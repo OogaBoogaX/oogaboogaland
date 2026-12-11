@@ -599,6 +599,12 @@ select {
 .profile-hint { bottom: 8px; color: var(--pf-faint); font-size: 11px; }
 .profile-stage-wrap:not([data-state="ready"]) .profile-hint { display: none; }
 .profile-stage-note { top: 50%; transform: translateY(-50%); color: var(--pf-muted); font-size: 12px; }
+.profile-view-name { position: absolute; top: 8px; left: 0; right: 0; margin: 0; text-align: center; pointer-events: none; color: var(--pf-muted); font-size: 12px; font-weight: 600; }
+.profile-view-step { position: absolute; top: 50%; transform: translateY(-50%); width: 36px; height: 44px; padding: 0 0 3px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: #0b0d0cb3; color: var(--pf-text); font-size: 24px; line-height: 1; cursor: pointer; }
+.profile-view-step:hover, .profile-view-step:focus-visible { background: var(--pf-face-hover); outline: none; border-color: var(--pf-gold-bright); }
+.profile-view-prev { left: 8px; }
+.profile-view-next { right: 8px; }
+.profile-view-step[hidden], .profile-view-name[hidden] { display: none; }
 .profile-dialog .slab { border: 1px solid var(--pf-edge); border-radius: var(--pf-r); background: var(--pf-face); box-shadow: none; }
 .profile-body { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; }
 .profile-name { margin: 0; font-size: 19px; font-weight: 650; overflow-wrap: anywhere; }
