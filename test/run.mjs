@@ -22909,6 +22909,9 @@ const signedInArrivalWire = (mode) => {
   };
 };
 const signedInArrival = { name: "hub signed-in arrival", why: "regression: owners loaded asleep, away or at their NPC instead of standing round the pile on a first visit, and `view=` or saved underground views could put them back below", run: async b => {
+  // A painted hub can precede its first account reply. Measure the signed-in
+  // arrival after that reply has reached the scene, including its routed spawn.
+  await untilPage(b, "BL.net.state.resolved && !!BL.net.state.me");
   const result = await b.evaluate(`(async () => {
     const B = __ooga, W = __arrivalWire, c = B.cavemen.get("portlandhodl"), other = B.cavemen.get(W.otherAway);
     ${DRIVEN_OF}
@@ -22946,6 +22949,9 @@ const signedInArrival = { name: "hub signed-in arrival", why: "regression: owner
 } };
 // A signed-in link to a hub place still arrives there: /sphere-3 with no visit of this tab's own is the Sphere's doors, room 3 chosen.
 const signedInRouted = { name: "hub signed-in arrival routed", why: "regression: every signed-in load was treated as a sign-in return, so links to hub places, the Sphere's keypad among them, landed at the pile", run: async b => {
+  // A painted hub can precede its first account reply. Measure the signed-in
+  // arrival after that reply has reached the scene, including its routed spawn.
+  await untilPage(b, "BL.net.state.resolved && !!BL.net.state.me");
   const r = await b.evaluate(`(() => {
     const B = __ooga, c = B.cavemen.get("portlandhodl"), T = BL.scenes.hub.debug.timechainIsland;
     ${DRIVEN_OF}
@@ -22960,6 +22966,11 @@ const signedInRouted = { name: "hub signed-in arrival routed", why: "regression:
 if (!ONLY || onlyMatches(signedInArrival.name)) tasks.push({ name: "hub signed-in arrival", scene: "hub", perf: false, run: async () => {
   const html = await readFile(join(root, "oogaboogaland.html"));
   const server = createServer((req, res) => {
+    // Serve the portable page only for actual navigations. Auxiliary requests
+    // must not queue another copy of the whole game ahead of the account reply.
+    if(req.url !== "/api/me" && req.headers["sec-fetch-dest"] !== "document") {
+      res.writeHead(204).end(); return;
+    }
     const account = req.url === "/api/me";
     res.setHeader("content-type", account ? "application/json" : "text/html; charset=utf-8");
     res.end(account ? JSON.stringify({ player: { id: 71, login: "portlandhodl", display: "Arrival fixture" }, donations: true }) : html);
@@ -33002,7 +33013,9 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
         padNeutral: !(pad.lx || pad.ly || pad.rx || pad.ry || pad.held || pad.pressed || pad.released),
         inert: [...document.querySelectorAll('[data-scene="hub"], #sheet, #equipment-hud, .joysticks, #act')].every(el => el.inert) };
     })()`);
-    held.passiveTouch = touch.length === 4 && touch.every(listener => listener.passive);
+    // Each type has the director gate, the leak probe, and one tracker for each joystick.
+    held.passiveTouch = ["touchstart", "touchmove"].every(type => touch.filter(listener => listener.type === type).length === 4)
+      && touch.every(listener => listener.passive);
     await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });
     await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", text: " " });
     pressed = await b.evaluate(`(() => {
