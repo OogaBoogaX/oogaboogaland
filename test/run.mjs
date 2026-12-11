@@ -21888,7 +21888,8 @@ const hubGuestLikeness = { name: "hub guest likeness", why: "regression: a guest
   const arcadeLook = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, a = P.player, map = document.getElementById("destination-hud");
     const name = a ? a.traits.name : null, p = a ? { x: a.root.position.x, z: a.root.position.z } : null, mode = P.mode;
-    map.click(); document.querySelector("#destination-map [data-destination]").click(); document.getElementById("destination-map-go").click(); B.advance(0.1, 1 / 60);
+    for (let i = 0; i < 60 && !B.minimap.debug.mode; i++) B.advance(1 / 60, 1 / 60);
+    map.click(); document.querySelector("#minimap-places [data-place]").click(); document.getElementById("minimap-card-b").click(); B.advance(0.1, 1 / 60);
     const looked = !!a && P.looking && P.player === a && Math.hypot(a.root.position.x - p.x, a.root.position.z - p.z) < 1e-6;
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW" })); B.advance(1 / 60, 1 / 60);
     const back = !P.looking && P.player === a && P.mode === mode;
@@ -24130,9 +24131,9 @@ const sharedPanelBuildings = { name: "shared panel buildings", why: "regression:
       const r = await b.evaluate(`(() => { const I = __ooga.dsb.interiors; I.review(${JSON.stringify(id)}, true); __ooga.advance(.5,1/60);
         const s = document.getElementById("sheet"), inside = I.active?.definition.id, shown = !s.hidden && getComputedStyle(s).display !== "none", open = s.dataset.open;
         document.getElementById("destination-hud").click();
-        const map = document.getElementById("destination-map"), entries = map.querySelectorAll("[data-destination]"), outside = map.open && entries.length === 1 && entries[0].dataset.destination === "outside";
-        entries[0]?.click(); const go = document.getElementById("destination-map-go"); go.click();
-        const blocked = go.disabled && !!I.active; document.getElementById("destination-map-close").click();
+        const map = document.getElementById("minimap-full"), entries = map.querySelectorAll("#minimap-places [data-place]"), outside = map.open && entries.length === 1 && entries[0].dataset.place === "outside";
+        entries[0]?.click(); const go = document.getElementById("minimap-card-b"); go.click();
+        const blocked = (go.hidden || go.disabled) && !!I.active; document.getElementById("minimap-full-close").click();
         I.request(I.active.room.exit); __ooga.advance(.5,1/60); return { inside, shown, open, outside, exited: blocked && !I.active && !map.open, after: s.dataset.open, panels: document.querySelectorAll(".sheet").length }; })()`);
       rows.push(r);
       record("shared panel: " + id + " preserves " + (pass ? "closed" : "open") + " state on entry and exit", r.inside === id && r.shown && r.open === String(!pass) && r.after === r.open && r.outside && r.exited && r.panels === 1, JSON.stringify(r));
@@ -24835,55 +24836,54 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
   const tree = await b.send("Accessibility.getFullAXTree");
   const names = ["Pile", "Lab", "Mirror", "HQ", "Basement", "Mempool", "LN Factory", "Ooga Arcade", "B.C.A.", "North gate", "₿IFRÖST", "TC Sphere", "Merge Rock"];
   const opened = await b.evaluate(`(() => {
-    const dialog = document.getElementById("destination-map"), map = document.getElementById("destination-hud");
-    return { open: dialog.open, count: dialog.querySelectorAll("[data-destination]").length,
+    const full = document.getElementById("minimap-full"), map = document.getElementById("destination-hud");
+    return { open: full.open, oldClosed: !document.getElementById("destination-map").open, count: full.querySelectorAll("#minimap-places [data-place]").length,
       stayed: document.getElementById("detached-destination-name").textContent === "Pile",
-      focus: document.activeElement.id === "destination-map-close", expanded: map.getAttribute("aria-expanded"),
-      current: dialog.querySelector('[aria-current="true"]')?.dataset.destination };
+      focus: document.activeElement.id === "minimap-full-close", expanded: map.getAttribute("aria-expanded") };
   })()`);
   const preview = await b.evaluate(`(() => {
     const P = __ooga.pilot, actor = P.player, at = actor && { ...actor.root.position }, camera = { ...__ooga.camera.position };
-    const pin = document.querySelector('[data-map-destination="mempool"]'); pin.click();
+    const row = document.querySelector('#minimap-places [data-place="mempool"]'); row.click();
     const points = BL.scenes.hub.navigationMap().points, hq = points.find(p => p.name === "underground"), basement = points.find(p => p.name === "basement");
+    const view = document.getElementById("minimap-card-b");
     return { stayed: (!actor || Math.hypot(actor.root.position.x - at.x, actor.root.position.z - at.z) < 1e-6) && Math.hypot(__ooga.camera.position.x - camera.x, __ooga.camera.position.z - camera.z) < 1e-6,
-      open: document.getElementById("destination-map").open, selected: pin.getAttribute("aria-pressed") === "true",
-      confirmation: document.getElementById("destination-map-go").textContent === "View Mempool",
-      underground: document.getElementById("destination-map-detail").textContent.includes("beneath the lake"),
-      layers: hq.x === basement.x && hq.z === basement.z && hq.level !== basement.level,
-      pins: document.querySelectorAll("[data-map-destination]").length === 13 };
+      open: document.getElementById("minimap-full").open, selected: row.getAttribute("aria-pressed") === "true",
+      confirmation: document.getElementById("minimap-card-title").textContent === "Mempool" && view.textContent === "View" && !view.hidden && !view.disabled,
+      underground: document.getElementById("minimap-card-text").textContent.includes("beneath the lake"),
+      layers: hq.x === basement.x && hq.z === basement.z && hq.level !== basement.level };
   })()`);
-  record("destinations: a real-world map pin previews without moving camera or actor, requires confirmation, and distinguishes underground floors", Object.values(preview).every(Boolean), JSON.stringify(preview));
+  record("destinations: a place previews without moving camera or actor, requires confirmation, and distinguishes underground floors", Object.values(preview).every(Boolean), JSON.stringify(preview));
   const usability = await b.evaluate(`(() => {
-    const D=BL.destinationMap,H=BL.scenes.hub,P=__ooga.pilot,dialog=document.getElementById("destination-map"),list=document.getElementById("destination-map-list");
-    const layers=document.getElementById("destination-map-layers"), pins=()=>[...document.querySelectorAll("[data-map-destination]")].filter(p=>!p.hidden).map(p=>p.dataset.mapDestination);
-    layers.querySelector('[data-map-layer="hq"]').click();const hq=pins().join()==="underground";
-    layers.querySelector('[data-map-layer="basement"]').click();const basement=pins().join()==="basement";
-    layers.querySelector('[data-map-layer="surface"]').click();const surface=!pins().includes("underground")&&!pins().includes("basement")&&pins().length===11;
+    const D=BL.destinationMap,H=BL.scenes.hub,P=__ooga.pilot,full=document.getElementById("minimap-full"),layers=document.getElementById("minimap-layers");
+    const rows=()=>[...document.querySelectorAll("#minimap-places [data-place]")].filter(r=>!r.hidden).map(r=>r.dataset.place);
+    const place=name=>document.querySelector('#minimap-places [data-place="'+name+'"]');
+    layers.querySelector('[data-map-layer="hq"]').click();const hq=rows().join()==="underground";
+    layers.querySelector('[data-map-layer="basement"]').click();const basement=rows().join()==="basement";
+    layers.querySelector('[data-map-layer="surface"]').click();const surface=!rows().includes("underground")&&!rows().includes("basement")&&rows().length===11;
     layers.querySelector('[data-map-layer="all"]').click();
-    document.getElementById("destination-show-list").click();const listMode=dialog.dataset.display==="list"&&getComputedStyle(list).display!=="none";
-    document.getElementById("destination-show-map").click();const mapMode=dialog.dataset.display==="map";
     P.possess(__ooga.cavemen.get("portlandhodl")); if(__ooga.crew.sleeping)__ooga.crew.wakePlayer(); P.endLook();
     const p=P.player?.root.position, before=p&&JSON.stringify(p), point={};
     const doors=!!p&&["pile","lab","underground","basement","factory","arcade","bca","mirror","mempool","timechain","bifrost","gate","repos"].every(n=>H.navigationWaypoint(n,point)&&[point.x,point.y,point.z].every(Number.isFinite));
-    document.querySelector('[data-map-destination="lab"]').click();document.getElementById("destination-map-guide").click();D.update();
-    const guided=!dialog.open&&!document.getElementById("destination-waypoint").hidden&&JSON.stringify(p)===before&&!P.looking;
+    place("lab").click();document.getElementById("minimap-card-a").click();D.update();
+    const guided=!full.open&&!document.getElementById("destination-waypoint").hidden&&JSON.stringify(p)===before&&!P.looking;
     document.getElementById("destination-waypoint-stop").click();const stopped=document.getElementById("destination-waypoint").hidden;
-    document.getElementById("destination-hud").click();document.querySelector('[data-map-destination="lab"]').click();document.getElementById("destination-map-go").click();D.update();
+    document.getElementById("destination-hud").click();place("lab").click();document.getElementById("minimap-card-b").click();D.update();
     const returnShown=P.looking&&!document.getElementById("destination-return").hidden;
     document.getElementById("destination-return").click();const returned=!P.looking&&JSON.stringify(p)===before;
     document.getElementById("destination-hud").click();
-    const status=H.navigationStatus;H.navigationStatus=()=>"Finish carrying first.";document.querySelector('[data-map-destination="lab"]').click();
-    const refusal=document.getElementById("destination-map-go").disabled&&document.getElementById("destination-map-detail").textContent.includes("Finish carrying first.");H.navigationStatus=status;
-    return {hq,basement,surface,listMode,mapMode,doors,guided,stopped,returnShown,returned,refusal};
+    const status=H.navigationStatus;H.navigationStatus=()=>"Finish carrying first.";
+    D.close();document.getElementById("destination-hud").click();place("lab").click();
+    const refusal=document.getElementById("minimap-card-b").disabled&&document.getElementById("minimap-card-text").textContent.includes("Finish carrying first.");H.navigationStatus=status;
+    return {hq,basement,surface,doors,guided,stopped,returnShown,returned,refusal};
   })()`);
-  record("destinations: floor filters, phone Map/List, entrance bearings, touch return and early refusals preserve the actor",Object.values(usability).every(Boolean),JSON.stringify(usability));
+  record("destinations: floor filters, entrance bearings, touch return and early refusals preserve the actor",Object.values(usability).every(Boolean),JSON.stringify(usability));
   await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape" });
-  const closed = await b.evaluate(`!document.getElementById("destination-map").open && document.activeElement.id === "destination-hud" && __ooga.scene === "hub"`);
-  const buttonClosed = await b.evaluate(`(() => { document.getElementById("destination-hud").click(); document.getElementById("destination-map-close").click(); return !document.getElementById("destination-map").open && document.activeElement.id === "destination-hud"; })()`);
-  record("destinations: Map lists all thirteen named actions with current location, opens without travelling and Escape restores its focus",
-    opened.open && opened.count === 13 && opened.stayed && opened.focus && opened.expanded === "true" && opened.current === "pile" && closed && buttonClosed
-      && names.every(name => tree.result.nodes.some(node => node.role?.value === "button" && node.name?.value.startsWith("Preview " + name))), JSON.stringify({ opened, closed, buttonClosed }));
+  const closed = await b.evaluate(`!document.getElementById("minimap-full").open && document.activeElement.id === "destination-hud" && document.getElementById("destination-hud").getAttribute("aria-expanded") === "false" && __ooga.scene === "hub"`);
+  const buttonClosed = await b.evaluate(`(() => { document.getElementById("destination-hud").click(); document.getElementById("minimap-full-close").click(); return !document.getElementById("minimap-full").open && document.activeElement.id === "destination-hud"; })()`);
+  record("destinations: Map lists all thirteen named places, opens without travelling and Escape restores its focus",
+    opened.open && opened.oldClosed && opened.count === 13 && opened.stayed && opened.focus && opened.expanded === "true" && closed && buttonClosed
+      && names.every(name => tree.result.nodes.some(node => node.role?.value === "button" && node.name?.value.startsWith(name))), JSON.stringify({ opened, closed, buttonClosed }));
   await b.evaluate(`document.getElementById("destination-hud").click(); window.__mapElapsed = BL.scenes.hub.elapsed`);
   await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });
   const held = await b.evaluate(`(__ooga.advance(.2, 1/60), { quiet: __ooga.pilot.controls.read().y === 0, moving: BL.scenes.hub.elapsed > __mapElapsed })`);
@@ -24910,21 +24910,21 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
     const press = async i => { pad.buttons[i].pressed=true; await tick(); pad.buttons[i].pressed=false; await tick(); };
     Object.defineProperty(navigator,"getGamepads",{configurable:true,value:()=>[pad]}); event("gamepadconnected");
     try {
-      await press(9); const opened = document.getElementById("destination-map").open;
-      // pad-focus.js moves to the nearest control below the Close button: a destination, whichever column is nearer.
-      await press(13); const ordered = !!(document.activeElement.dataset.destination || document.activeElement.dataset.mapDestination || document.activeElement.dataset.mapLayer || document.activeElement.id === "destination-show-map");
-      pad.axes[0]=1; await press(1); const closed = !document.getElementById("destination-map").open;
+      await press(9); const opened = document.getElementById("minimap-full").open;
+      // pad-focus.js moves from the Close button to the nearest control below it, inside the map.
+      await press(13); const focused = document.activeElement, ordered = !!focused && document.getElementById("minimap-full").contains(focused) && focused.id !== "minimap-full-close";
+      pad.axes[0]=1; await press(1); const closed = !document.getElementById("minimap-full").open;
       await tick(); const quiet = P.state.lx === 0;
       pad.axes[0]=0; await tick(); pad.axes[0]=1; await tick(); const resumed = P.state.lx > 0;
       await press(9); pad.axes[2]=1; pad.buttons[2].pressed=true; await tick();
       pad.connected=false; event("gamepaddisconnected"); await tick();
       const disconnected = !P.state.connected && !P.state.held && !P.state.lx && !P.state.rx;
       pad.connected=true; event("gamepadconnected"); await tick(); await press(1); await tick();
-      const reconnectHeld = !document.getElementById("destination-map").open && !P.state.lx && !P.state.rx && !(P.state.held & P.BUTTON.x);
+      const reconnectHeld = !document.getElementById("minimap-full").open && !P.state.lx && !P.state.rx && !(P.state.held & P.BUTTON.x);
       await press(9); pad.connected=false; event("gamepaddisconnected"); await tick();
       BL.destinationMap.close(); await tick();
       pad.connected=true; event("gamepadconnected"); await tick();
-      const closeAbsent = !document.getElementById("destination-map").open && !P.state.lx && !P.state.rx;
+      const closeAbsent = !document.getElementById("minimap-full").open && !P.state.lx && !P.state.rx;
       // The neutral requirement also survives an absence after the dialog closes.
       pad.connected=false; event("gamepaddisconnected"); await tick();
       pad.connected=true; event("gamepadconnected"); await tick();
@@ -24942,7 +24942,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
       // Map's capture listener runs first, but a pad's B or Menu over another menu layer is that layer's Escape:
       // it closes the Controls panel and never opens Map.
       pad.axes[0]=pad.axes[2]=0; pad.buttons[2].pressed=false; await tick(); await tick();
-      const help = document.getElementById("controls-help"), map = document.getElementById("destination-map");
+      const help = document.getElementById("controls-help"), map = document.getElementById("minimap-full");
       const otherLayer = [];
       for (const button of [1, 9]) {
         document.getElementById("controls-help-button").click(); await tick();
@@ -24962,51 +24962,35 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
   })()`);
   record("destination gamepad: Menu opens Map, Down moves focus into the destinations, B closes, a held stick waits for neutral, and B or Menu over the Controls panel closes it without opening Map", Object.values(gamepad).every(Boolean), JSON.stringify(gamepad));
   // Real touch activation, including the scrolling needed to reach a narrow phone's controls.
-  const viewport = await b.evaluate(`({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio,mobile:false})`), phoneRows=[], pinFailures=[];
+  const viewport = await b.evaluate(`({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio,mobile:false})`), phoneRows=[];
   const tapMapControl = async selector => {
     const point=await b.evaluate(`(() => {const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:"center"});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),width:r.width,height:r.height};})()`);
     await b.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:point.x,y:point.y,id:1,radiusX:5,radiusY:5,force:1}]});
     await b.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-    return point.hit&&point.width>=44&&point.height>=44;
+    return point.hit&&point.width>=44&&point.height>=44 ? true : { selector, ...point };
   };
   try {
     for(const width of [320,390]){
       await b.send("Emulation.setDeviceMetricsOverride",{width,height:width===320?640:844,deviceScaleFactor:1,mobile:true});
       await b.evaluate(`BL.destinationMap.close();__ooga.pilot.endLook();document.getElementById("destination-hud").click()`);
-      // ResizeObserver lays out the newly shown atlas before its pins can be hit-tested.
       await b.evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
-      const pinTargets=await b.evaluate(`[...document.querySelectorAll('[data-map-destination]')].map(e=>{e.scrollIntoView({block:"center"});const r=e.getBoundingClientRect(),atlas=document.getElementById("destination-atlas"),a=atlas.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {name:e.dataset.mapDestination,x:r.x-a.x,y:r.y-a.y,width:r.width,height:r.height,hit:e.contains(hit),coveredBy:hit?.closest('[data-map-destination]')?.dataset.mapDestination||hit?.id||hit?.tagName,atlas:[a.width,a.height,atlas.scrollLeft,atlas.scrollTop]};})`);
-      const badPins=pinTargets.filter(p=>p.width<44||p.height<44||!p.hit),pins=pinTargets.length===13&&!badPins.length;
-      if(badPins.length)pinFailures.push({width,pins:badPins,layout:pinTargets});
-      if(process.env.MAP_PIN_SHOTS){
-        mkdirSync(process.env.MAP_PIN_SHOTS,{recursive:true});await b.evaluate(`document.getElementById("destination-map").scrollTop=0`);
-        await b.screenshot(join(process.env.MAP_PIN_SHOTS,`map-${width}.png`));
-      }
-      let pinSelection=true;
-      for(const pin of pinTargets){
-        const tapped=await tapMapControl('[data-map-destination="'+pin.name+'"]');
-        const selected=await b.evaluate(`document.querySelector('[data-map-destination="${pin.name}"]').getAttribute("aria-pressed")==="true"&&document.querySelector('[data-destination="${pin.name}"]').getAttribute("aria-pressed")==="true"`);
-        pinSelection=tapped&&selected&&pinSelection;
-      }
-      let targets=await tapMapControl("#destination-show-list");
-      targets=await tapMapControl('[data-destination="basement"]')&&targets;
-      const listed=await b.evaluate(`document.getElementById("destination-map").dataset.display==="list"&&getComputedStyle(document.getElementById("destination-map-list")).display!=="none"&&document.getElementById("destination-map-go").textContent==="View Basement"`);
-      targets=await tapMapControl("#destination-show-map")&&targets;
-      const mapped=await b.evaluate(`document.getElementById("destination-map").dataset.display==="map"&&document.querySelector('[data-map-destination="basement"]').getAttribute("aria-pressed")==="true"`);
-      targets=await tapMapControl("#destination-map-guide")&&targets;
-      const guided=await b.evaluate(`(BL.destinationMap.update(),!document.getElementById("destination-map").open&&!document.getElementById("destination-waypoint").hidden&&!__ooga.pilot.looking)`);
-      targets=await tapMapControl("#destination-waypoint-stop")&&targets;
+      const misses=[];
+      const tap=async selector=>{const r=await tapMapControl(selector);if(r!==true)misses.push(r);};
+      await tap('#minimap-places [data-place="basement"]');
+      const selected=await b.evaluate(`document.querySelector('#minimap-places [data-place="basement"]').getAttribute("aria-pressed")==="true"&&document.getElementById("minimap-card-title").textContent==="Basement"`);
+      await tap("#minimap-card-a");
+      const guided=await b.evaluate(`(BL.destinationMap.update(),!document.getElementById("minimap-full").open&&!document.getElementById("destination-waypoint").hidden&&!__ooga.pilot.looking)`);
+      await tap("#destination-waypoint-stop");
       await b.evaluate(`document.getElementById("destination-hud").click()`);
-      targets=await tapMapControl("#destination-show-list")&&targets;
-      targets=await tapMapControl('[data-destination="repos"]')&&targets;
-      targets=await tapMapControl("#destination-map-go")&&targets;
+      await tap('#minimap-places [data-place="repos"]');
+      await tap("#minimap-card-b");
       const viewed=await b.evaluate(`(BL.destinationMap.update(),__ooga.pilot.looking&&!document.getElementById("destination-return").hidden)`);
-      targets=await tapMapControl("#destination-return")&&targets;
+      await tap("#destination-return");
       const returned=await b.evaluate(`!__ooga.pilot.looking&&document.documentElement.scrollWidth<=innerWidth`);
-      phoneRows.push({width,pins,pinSelection,targets,listed,mapped,guided,viewed,returned});
+      phoneRows.push({width,targets:!misses.length,selected,guided,viewed,returned,misses:JSON.stringify(misses)});
     }
   } finally {await b.send("Emulation.setDeviceMetricsOverride",viewport);await b.evaluate(`BL.destinationMap.close()`);}
-  record("destination phones: 320px and 390px touch targets switch Map/List without losing selection, start and stop guidance, and return from a Merge Rock view",phoneRows.every(r=>Object.entries(r).every(([k,v])=>k==="width"||v===true)),JSON.stringify({phoneRows,pinFailures}));
+  record("destination phones: 320px and 390px touch targets choose a place, start and stop guidance, and return from a Merge Rock view",phoneRows.every(r=>Object.entries(r).every(([k,v])=>k==="width"||k==="misses"||v===true)),JSON.stringify(phoneRows));
 } };
 const hubWalking = { name: "hub walking", why: "regression: steering keys came out mirrored, and the removed hub Agent could still be summoned", run: async (b) => {
   // Seeded scenery places a rock at the old (-8, 8) direction-check start.
@@ -25457,7 +25441,7 @@ const hubMapNavigation = { name: "hub map navigation", why: "rule: a destination
   const r = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, H = B.hud, a = B.cavemen.get("portlandhodl");
     const map = document.getElementById("destination-hud"), label = document.getElementById("detached-destination-name");
-    const choose = name => { if (!document.getElementById("destination-map").open) map.click(); document.querySelector('[data-destination="' + name + '"]')?.click(); document.getElementById("destination-map-go").click(); };
+    const choose = name => { if (!document.getElementById("minimap-full").open) map.click(); document.querySelector('#minimap-places [data-place="' + name + '"]')?.click(); document.getElementById("minimap-card-b").click(); };
     const rows = [], net = BL.net.state, account = net.me, backend = net.backend;
     const character = BL.characters.get(a.traits.name), xyz = p => [p.x, p.y, p.z];
     // The driven Ooga is its own body standing for the roster's (crew.js \`separateBodies\`): read that body.
@@ -33014,9 +32998,9 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
     await untilPage(b, 'B.scene === "hub" && !B.transitioning', 20000);
     resumed = await b.evaluate(`(() => {
       const S = __entryHold, map = document.getElementById("destination-hud"), pad = BL.gamepad.state, axes = S.pilot.controls.read();
-      map.click(); document.querySelector('[data-destination="lab"]')?.click();
-      const previewQuiet = S.actions === 0 && document.getElementById("destination-map").open;
-      document.getElementById("destination-map-go").click();
+      map.click(); document.querySelector('#minimap-places [data-place="lab"]')?.click();
+      const previewQuiet = S.actions === 0 && document.getElementById("minimap-full").open;
+      document.getElementById("minimap-card-b").click();
       return { scene: __ooga.scene, previewQuiet, live: !document.getElementById("equipment-hud").inert, actions: S.actions,
         padNoReplay: S.pad.buttons[0].pressed && pad.connected && !(pad.held || pad.pressed || pad.released),
         padQuiet: axes.x === 0 && axes.y === 0 && axes.up === 0 && axes.yaw === 0 && axes.pitch === 0 };
@@ -33126,7 +33110,7 @@ const hubBootHold = { name: "hub boot hold", why: "regression: sliced cold boot 
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW" });
   await b.evaluate(`__bootHold.released=true`);
   const resumed = await untilPage(b, 'B.scene==="hub"', 20000);
-  const live = await b.evaluate(`(()=>{const map=document.getElementById("destination-hud");map.click();document.querySelector('[data-destination="lab"]')?.click();const previewQuiet=__bootHold.actions===0&&document.getElementById("destination-map").open;document.getElementById("destination-map-go").click();return {previewQuiet,live:!document.getElementById("equipment-hud").inert,actions:__bootHold.actions};})()`);
+  const live = await b.evaluate(`(()=>{const map=document.getElementById("destination-hud");map.click();document.querySelector('#minimap-places [data-place="lab"]')?.click();const previewQuiet=__bootHold.actions===0&&document.getElementById("minimap-full").open;document.getElementById("minimap-card-b").click();return {previewQuiet,live:!document.getElementById("equipment-hud").inert,actions:__bootHold.actions};})()`);
   record("hub boot hold: cold construction refuses HUD, wheel, canvas and Space/W input, then restores a live island", paused && held.scene === null && held.actions === 0 && held.inert && held.quiet && held.unchanged && resumed && live.previewQuiet && live.live && live.actions === 1, JSON.stringify({ held, resumed, live, before }));
 } };
 const hubBootFailure = { name: "hub boot failure", why: "regression: a sliced cold-boot exception left a spinning curtain and live partial controls without recovery", run: async (b) => {
@@ -37543,7 +37527,7 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
         BL.scenes.hub.debug.setGameMode(false);
       }
       const mapRows = [], map = document.getElementById("destination-hud"), label = document.getElementById("detached-destination-name");
-      const choose = name => { if (!document.getElementById("destination-map").open) map.click(); document.querySelector('[data-destination="' + name + '"]')?.click(); document.getElementById("destination-map-go").click(); };
+      const choose = name => { if (!document.getElementById("minimap-full").open) map.click(); document.querySelector('#minimap-places [data-place="' + name + '"]')?.click(); document.getElementById("minimap-card-b").click(); };
       // Camera-only updates above do not finish the preceding charged smash.
       // Travel is tested from an idle body, after the world advances its recovery.
       P.cancelInput(); B.advance(2, 1 / 60);
@@ -37571,10 +37555,10 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
           const before = mapState(); choose(mapRows.length % 2 ? "lab" : "mirror");
           const after = mapState(), delta = after.actor.map((n, i) => n - before.actor[i]);
           const stayed = after.controlled && after.view === view && after.combat === combat
-            && Math.hypot(...delta) < 1e-6 && document.getElementById("destination-map-go").disabled
-            && document.getElementById("destination-map-go").hidden && !document.getElementById("destination-map-guide").disabled
-            && document.getElementById("destination-map-status").textContent.includes("Guide me there");
-          document.getElementById("destination-map-close").click();
+            && Math.hypot(...delta) < 1e-6 && document.getElementById("minimap-card-b").hidden
+            && !document.getElementById("minimap-card-a").hidden && !document.getElementById("minimap-card-a").disabled
+            && document.getElementById("minimap-card-a").textContent === "Guide me there";
+          document.getElementById("minimap-full-close").click();
           if (P.birdsEye) P.zoom(1.15, {}); else P.orbit(30, -20); P.update(1);
           const keyboardBefore = mapState();
           tap("0", "Digit0"); const keyboard = mapState();
@@ -38811,39 +38795,40 @@ const bifrostLands = (mobile = false) => ({ name: "bifrost map lands", why: "rul
   };
   const openMap = async () => {
     await click("#destination-hud");
-    if (!await untilPage(b, 'document.getElementById("destination-map").open', 3000)) throw Error("Map did not open after its pointer activation");
+    if (!await untilPage(b, 'document.getElementById("minimap-full").open', 3000)) throw Error("Map did not open after its pointer activation");
   };
   await openMap();
   await click("[data-land^='world-']");
-  const onFoot = await b.evaluate(`document.getElementById("destination-map-go").hidden && document.getElementById("destination-map-detail").textContent.includes("Walk through") && __ooga.scene === "bifrost"`);
+  const onFoot = await b.evaluate(`document.getElementById("minimap-card-a").hidden && document.getElementById("minimap-card-b").hidden && document.getElementById("minimap-card-text").textContent.includes("Walk through") && __ooga.scene === "bifrost"`);
   record("bifrost map lands: worlds show walking directions and have no travel button", onFoot);
   await click("[data-land='entropylab']");
   const shown = await b.evaluate(`(() => {
-    const d = document.getElementById("destination-map"), a = document.getElementById("destination-map-visit"), s = document.getElementById("destination-map-source"), r = d.getBoundingClientRect(), p = __ooga.pilot.player.root.position;
+    const d = document.getElementById("minimap-full"), a = document.getElementById("minimap-card-a"), s = document.getElementById("minimap-card-source"), card = document.getElementById("minimap-card").getBoundingClientRect(), p = __ooga.pilot.player.root.position;
     window.__mapStart = { x:p.x, y:p.y, z:p.z };
-    return { open:d.open, modal:d.matches(":modal"), shown:!a.hidden, land:a.dataset.externalLand, href:a.href, referrer:a.referrerPolicy, rel:a.rel, target:a.target, source:!s.hidden && s.href, sourceTarget:s.target,
-      fit:r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight, focus:d.contains(document.activeElement),
-      lands:d.textContent.includes("Other lands") && d.textContent.includes("DSB Land") && d.textContent.includes("Independent sites"), caves:document.querySelectorAll("#destination-map-list [data-land^='cave']").length,
+    return { open:d.open, modal:d.matches(":modal"), shown:!a.hidden && a.textContent === "Visit " + document.getElementById("minimap-card-title").textContent + " ↗",
+      selected:document.querySelector("[data-land='entropylab']").getAttribute("aria-pressed") === "true", source:!s.hidden && s.href, sourceTarget:s.target, sourceRel:s.rel,
+      fit:card.left>=0 && card.right<=innerWidth && card.top>=0 && card.bottom<=innerHeight, focus:d.contains(document.activeElement),
+      lands:d.textContent.includes("Other lands") && d.textContent.includes("DSB Land") && d.textContent.includes("Independent sites"), caves:document.querySelectorAll("#minimap-places [data-land^='cave']").length,
       requests:performance.getEntriesByType("resource").filter(r=>r.name.startsWith("https://entropylab.online/")).length };
   })()`);
   await b.key("w");
   const held = await b.evaluate(`(() => { __ooga.advance(.5,1/60); const p=__ooga.pilot.player.root.position, a=__mapStart; return Math.hypot(p.x-a.x,p.z-a.z)<.01; })()`);
   await b.key("Escape");
   await b.sleep(50);
-  const cancelled = await b.evaluate(`!document.getElementById("destination-map").open && __ooga.scene === "bifrost"`);
+  const cancelled = await b.evaluate(`!document.getElementById("minimap-full").open && __ooga.scene === "bifrost"`);
   await openMap();
   // A native close event is queued: reopening before it arrives must not close the new view.
-  const repeated = await b.evaluate(`(() => { const d=document.getElementById("destination-map"); document.getElementById("destination-map-close").click(); document.getElementById("destination-hud").click(); document.getElementById("destination-hud").click(); return d.open; })()`);
+  const repeated = await b.evaluate(`(() => { const d=document.getElementById("minimap-full"); document.getElementById("minimap-full-close").click(); document.getElementById("destination-hud").click(); document.getElementById("destination-hud").click(); return d.open; })()`);
   await b.sleep(50);
-  const staysOpen = await b.evaluate(`document.getElementById("destination-map").open && document.querySelectorAll("[data-land='entropylab']").length===1`);
-  record("bifrost map lands: keyboard/touch entry, the lands listed without the island's caves, bounded layout and safe links, movement hold, Escape and immediate reopen", shown.open && shown.modal && shown.shown && shown.land==="entropylab" && shown.href==="https://entropylab.online/" && shown.referrer==="no-referrer" && shown.rel.includes("noopener") && !shown.target && shown.source==="https://github.com/OogaBoogaX/entropylab" && shown.sourceTarget==="_blank" && shown.fit && shown.focus && shown.lands && shown.caves===0 && shown.requests===0 && held && cancelled && repeated && staysOpen, JSON.stringify({shown,held,cancelled,repeated,staysOpen}));
+  const staysOpen = await b.evaluate(`document.getElementById("minimap-full").open && document.querySelectorAll("[data-land='entropylab']").length===1`);
+  record("bifrost map lands: keyboard/touch entry, the lands listed without the island's caves, bounded layout and safe links, movement hold, Escape and immediate reopen", shown.open && shown.modal && shown.shown && shown.selected && shown.source==="https://github.com/OogaBoogaX/entropylab" && shown.sourceTarget==="_blank" && shown.sourceRel.includes("noopener") && shown.fit && shown.focus && shown.lands && shown.caves===0 && shown.requests===0 && held && cancelled && repeated && staysOpen, JSON.stringify({shown,held,cancelled,repeated,staysOpen}));
   mkdirSync(join(root,"untracked"),{recursive:true});
   await b.screenshot(join(root,"untracked",mobile?"bifrost-map-lands-phone.png":"bifrost-map-lands-desktop.png"));
   await tourGo(b,"lab");
-  const disposed=await b.evaluate(`!document.getElementById("destination-map").open && !document.querySelector("#destination-map-list [data-land]")`);
+  const disposed=await b.evaluate(`!document.getElementById("minimap-full").open && !document.querySelector("#minimap-places [data-land]")`);
   await tourGo(b,"bifrost");
   await openMap();
-  const restored=await b.evaluate(`document.querySelectorAll("[data-land='entropylab']").length===1 && document.getElementById("destination-map").open`);
+  const restored=await b.evaluate(`document.querySelectorAll("[data-land='entropylab']").length===1 && document.getElementById("minimap-full").open`);
   record("bifrost map lands: scene departure closes Map and drops the lands, and the next visit lists them once",disposed&&restored,JSON.stringify({disposed,restored}));
   if (!mobile) {
     let request = null, interceptionError = null;
@@ -38854,15 +38839,15 @@ const bifrostLands = (mobile = false) => ({ name: "bifrost map lands", why: "rul
     await b.send("Fetch.enable",{patterns:[{urlPattern:"https://entropylab.online/*",resourceType:"Document",requestStage:"Request"}]});
     await b.evaluate(`(() => { let voice=0,net=0; const v=BL.voice.dispose,n=BL.net.dispose; BL.voice.dispose=()=>{voice++;v();}; BL.net.dispose=()=>{net++;n();}; addEventListener("pagehide",e=>sessionStorage.setItem("map-land-departure",JSON.stringify({persisted:e.persisted,voice,net})),{once:true}); })()`);
     await click("[data-land='entropylab']");
-    await click("#destination-map-visit");
+    await click("#minimap-card-a");
     for(let n=0;n<100;n++){if(await b.evaluate(`!!document.getElementById("land-fixture")`).catch(()=>false))break;await b.sleep(50);}
     const away=await b.evaluate(`({fixture:!!document.getElementById("land-fixture"),url:location.href,referrer:document.referrer,obl:!!window.BL})`);
     await b.evaluate("history.back()"); await b.sleep(200); await untilReady(b);
-    const back=await b.evaluate(`({scene:__ooga.scene,departure:JSON.parse(sessionStorage.getItem("map-land-departure")),open:document.getElementById("destination-map").open})`);
+    const back=await b.evaluate(`({scene:__ooga.scene,departure:JSON.parse(sessionStorage.getItem("map-land-departure")),open:document.getElementById("minimap-full").open})`);
     await b.send("Fetch.disable"); b.on("Fetch.requestPaused",null);
     record("bifrost map lands: same-tab cross-origin navigation carries only the registered URL, suppresses referrer, leaves the old runtime and supports browser Back",!interceptionError&&request?.url==="https://entropylab.online/"&&!Object.keys(request.headers).some(k=>k.toLowerCase()==="referer")&&away.fixture&&!away.referrer&&!away.obl&&back.scene==="bifrost"&&!back.open&&back.departure&&(back.departure.persisted||back.departure.voice===1&&back.departure.net===1),JSON.stringify({away,back,interceptionError}));
   }
-  await b.evaluate(`document.getElementById("destination-map")?.close()`);
+  await b.evaluate(`document.getElementById("minimap-full")?.close()`);
 } });
 scene("bifrost", { label: "map lands", query: "solo=1&character=portlandhodl&pos=0", steps: [bifrostLands()] });
 scene("bifrost", { label: "map lands phone", query: "solo=1&character=portlandhodl&pos=0", opts: PHONE_SIZE, steps: [bifrostLands(true)] });
@@ -44540,7 +44525,7 @@ scene("dsb", { label: "dsb shared player", url: hubPage(dist), steps: [{ name: "
   record("dsb shared player: DSB Land leaves the Ooga with no weapon in hand, on its body or as a button", await b.evaluate(unarmedInPage("__ooga.pilot.player")));
   const move = await b.evaluate(`(() => { const c = __ooga.pilot.player, z = c.root.position.z; window.dispatchEvent(new KeyboardEvent("keydown", { key: "w" })); __ooga.advance(0.3); window.dispatchEvent(new KeyboardEvent("keyup", { key: "w" })); return Math.abs(c.root.position.z - z); })()`);
   record("dsb shared player: shared walking moves the actor", move > 0.2, String(move));
-  await b.evaluate(`document.getElementById("destination-hud").click(); document.querySelector('#destination-map [data-destination="overview"]').click(); document.getElementById("destination-map-go").click(); __ooga.advance(0.4)`);
+  await b.evaluate(`document.getElementById("destination-hud").click(); document.querySelector('#minimap-places [data-place="overview"]').click(); document.getElementById("minimap-card-b").click(); __ooga.advance(0.4)`);
   record("dsb shared player: the island view selector looks at the overview, keeping its CHORA label, while the visitor keeps their Ooga", await b.evaluate('__ooga.pilot.player === __ooga.dsb.avatar && __ooga.pilot.looking && __ooga.camera.position.y > 5 && document.getElementById("detached-destination-name").textContent === "CHORA"'));
   const resumed = await b.evaluate(`(() => {
     const B = __ooga, a = B.dsb.avatar, p = { ...a.root.position };
@@ -62278,10 +62263,10 @@ scene("dsb",{label:"wallets",query:"&view=wallets-door&weather=clear&time=1200",
   const spot=await b.evaluate(WALLETS_SPOT);await walletsTap(b,spot.x,spot.y,spot.z);
   const mapHold=await b.evaluate(`(()=>{
     const B=__ooga,D=B.dsb,walking=!!D.walletWalk,p={...D.avatar.root.position};
-    document.getElementById("destination-hud").click();const opened=document.getElementById("destination-map").open;
+    document.getElementById("destination-hud").click();const opened=document.getElementById("minimap-full").open;
     B.advance(.3,1/60);const held=!D.walletWalk&&Math.hypot(D.avatar.root.position.x-p.x,D.avatar.root.position.z-p.z)<1e-6&&D.wallets.list()[0].state==="carried";
-    document.getElementById("destination-map-close").click();B.advance(.3,1/60);
-    return {walking,opened,held,closed:!document.getElementById("destination-map").open,stopped:!D.walletWalk&&Math.hypot(D.avatar.root.position.x-p.x,D.avatar.root.position.z-p.z)<1e-6&&D.wallets.list()[0].state==="carried"};
+    document.getElementById("minimap-full-close").click();B.advance(.3,1/60);
+    return {walking,opened,held,closed:!document.getElementById("minimap-full").open,stopped:!D.walletWalk&&Math.hypot(D.avatar.root.position.x-p.x,D.avatar.root.position.z-p.z)<1e-6&&D.wallets.list()[0].state==="carried"};
   })()`);
   record("Wallets browser: Map cancels a click-to-place walk without moving or placing the device behind the dialog, and closing does not resume it",Object.values(mapHold).every(Boolean),JSON.stringify(mapHold));
   await walletsTap(b,spot.x,spot.y,spot.z);const walked=await walletsUntil(b,"!__ooga.dsb.walletWalk");

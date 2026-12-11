@@ -739,7 +739,13 @@
         else cardText.textContent = "There is no way to guide you there from here.";
       } else if (kind === "land") {
         const land = landInfo.get(selected.id);
-        if (land?.href) { closeFull(true); window.location.assign(land.href); }
+        // Same tab, through a link that sends no referrer and no opener, as an independent site's always went
+        // (docs/cave-connections.md): the land gets its registered address and nothing of this page.
+        if (land?.href) {
+          closeFull(true);
+          const link = document.createElement("a");
+          link.href = land.href; link.rel = "noopener noreferrer"; link.referrerPolicy = "no-referrer"; link.click();
+        }
       } else if (kind === "pin") turnTo(pin.x, at.y + 1, pin.z);
       else if (kind === "ground") { pin.on = true; pin.x = selected.x; pin.z = selected.z; select("pin", "", pin.x, pin.z); }
       else { follow = true; select("", "", 0, 0); }
@@ -971,7 +977,9 @@
     const onBlur = () => { down.clear(); swallowed.clear(); };
     const onFullKey = e => {
       const key = e.key, step = 60 * wide.dpr;
-      if (key === "Escape" || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Escape closes the map itself, as the dialog it replaced did, whether or not the browser sends its own cancel.
+      if (key === "Escape") { e.preventDefault(); e.stopPropagation(); closeFull(); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target.closest?.("button") && (key === "Enter" || key === " ")) return;
       if (e.target.closest?.("input") && key !== "i" && key !== "I") return;
       let used = true;
@@ -989,6 +997,9 @@
       if (used) { e.preventDefault(); e.stopPropagation(); }
     };
     const openFull = () => {
+      // With the corner minimap off, closing the map let go of the place, which the next frame learns again: a Map
+      // pressed before then learns it now, or it would open the old dialog in the map's place.
+      if (!fullOpen && !mode) update(performance.now());
       if (fullOpen || !mode || blocked || document.querySelector("dialog:modal")) return false;
       owner = current();
       places = BL.destinationMap.places?.() || []; lands = BL.destinationMap.lands?.() || [];
@@ -1015,8 +1026,11 @@
       places = lands = []; placeInfo.clear(); landInfo.clear(); placesList.replaceChildren(); playersList.replaceChildren(); playersSeen = "";
       if (!on) { releaseScene(); show(false); }
       if (chosen) document.getElementById("scene")?.focus({ preventScroll: true });
+      BL.destinationMap.mergedClosed?.(chosen);
     };
-    const onFullClose = () => { if (fullOpen) closeFull(); };
+    // A close event queued by an earlier closing may arrive after the map has opened again: only a map no longer open
+    // is closed by it.
+    const onFullClose = () => { if (fullOpen && !full.open) closeFull(); };
 
     // ---------- the radar's own controls ----------
     const save = () => { try { localStorage.setItem(KEY, on ? "1" : "0"); localStorage.setItem(ZOOM_KEY, String(zoomIndex)); } catch { /* No persistence. */ } };

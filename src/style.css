@@ -18201,6 +18201,8 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
   .minimap-panel .minimap-card h3 { font-size: 16px; }
   .minimap-settings { margin-top: 4px; padding-top: 8px; }
   .minimap-range { display: none; }
+  /* A phone's fingers: every control in the sheet is at least 44 px tall. */
+  .minimap-panel :is(.minimap-list button, .minimap-card .actions button, .minimap-layers button, .minimap-tabs button) { min-height: 44px; }
 }
 
 /* The new layout (game-menu.js, docs/hud-layout.md), on every page but one opened with ui=classic. Its look is the Ember Den's (the poker tab's

@@ -75,7 +75,7 @@
   BL.destinationMap = BL.destinationMap.create({ current: () => active, ready: () => !!active && !transition });
   const minimap = BL.minimap.create({ current: () => active, ready: () => !!active && !transition });
   // Map opens the full minimap wherever it can draw, and its own dialog elsewhere.
-  BL.destinationMap.useMerged(() => minimap.open());
+  BL.destinationMap.useMerged({ open: () => minimap.open(), close: chosen => minimap.close(chosen) });
   let helpHeld = false;
   // Both panels pause the scene. A pad keeps working inside them: its Menus context reaches no scene while they show.
   const controlsHelp = BL.controlsHelp.create({ current: () => active, ready: () => !!active && !transition,

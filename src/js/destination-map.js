@@ -37,7 +37,7 @@
     const mapTab = $("destination-show-map"), listTab = $("destination-show-list"), layers = $("destination-map-layers");
     const source = $("destination-map-source"), visit = $("destination-map-visit");
     const showSource = repo => { source.hidden = !repo; if (repo) source.href = `https://github.com/${repo}`; };
-    let layer = "all", waypointName = "", waypointOwner = null, waypointAt = 0, openMerged = null;
+    let layer = "all", waypointName = "", waypointOwner = null, waypointAt = 0, merged = null, mergedFromButton = false;
     const waypointPoint = { x: 0, y: 0, z: 0, note: "" }, probe = { x: 0, y: 0, z: 0, note: "" };
     const stopGuidance = () => { waypointName = ""; waypointOwner = null; waypoint.hidden = true; };
     const returnToActor = () => { current()?.navigationReturn?.(); hideReceipt(); returnButton.hidden = true; $("scene").focus({ preventScroll: true }); };
@@ -97,7 +97,7 @@
       go.hidden = false; visit.hidden = true; showSource("");
       dialog.setAttribute("aria-busy", "false");
     };
-    const close = (chosen = false) => { if (dialog.open) dialog.close(); finish(chosen); };
+    const close = (chosen = false) => { merged?.close(chosen); if (dialog.open) dialog.close(); finish(chosen); };
     const closeFromButton = () => close();
     const onClose = () => { if (!dialog.open) finish(); };
     const select = name => {
@@ -162,7 +162,7 @@
     };
     const open = () => {
       // The full minimap is the map wherever it can draw one (minimap.js); this dialog is left for where it cannot.
-      if (openMerged?.()) return true;
+      if (merged?.open()) { mergedFromButton = true; button.setAttribute("aria-expanded", "true"); return true; }
       if (!canOpen() || dialog.open || document.querySelector("dialog:modal, dialog[open]:not(.board-floating)")) return false;
       hideReceipt(); waypoint.hidden = true; owner = current();
       for (const key of down) swallowed.add(key);
@@ -305,7 +305,14 @@
         });
       },
       lands: () => canOpen() ? current().navigationLands?.() || [] : [],
-      useMerged(fn) { openMerged = fn; },
+      // The full minimap's `open` and `close` (minimap.js), and its word that it closed: the Map button it opened from
+      // stops saying it is expanded and takes the focus back, unless a choice handed the keys to the world.
+      useMerged(map) { merged = map; },
+      mergedClosed(chosen) {
+        if (!mergedFromButton) return;
+        mergedFromButton = false; button.setAttribute("aria-expanded", "false");
+        if (!chosen && !button.hidden) button.focus({ preventScroll: true });
+      },
       travel(name) {
         if (!canOpen() || provider.directionsOnly() || !provider.names().includes(name)) return "That view is unavailable right now.";
         const refusal = current().navigationStatus?.(name);
