@@ -216,7 +216,7 @@
       s.merchantBeam = { beam: glow(KM.glowBeam()), aura: glow(KM.glowDisc()), ring: glow(KM.glowRing()), on: false, at: 0, k: 0 };
     }
     // The seats, as the crew sits its player in one: the stand-up spot a pace in front of each.
-    for (const q of L.SEATS) s.seats.push({ kind: "chair", x: q.x, y: q.y, z: q.z, floor: q.floor, ry: q.ry, ground: false, sitter: null, walkAt: q.walk || { x: q.x + Math.sin(q.ry) * 1.0, z: q.z + Math.cos(q.ry) * 1.0 } });
+    for (const q of L.SEATS) s.seats.push({ kind: "chair", x: q.x, y: q.y, z: q.z, floor: q.floor, ry: q.ry, ground: false, sitter: null, head: null, headOf: null, walkAt: q.walk || { x: q.x + Math.sin(q.ry) * 1.0, z: q.z + Math.cos(q.ry) * 1.0 } });
     // The candles floating in a ring over the top level, each at its own height and bob: the first five orange and
     // not lit, the rest burning steadily.
     s.candles = createNode({ position: { x: CANDLES.at.x, y: CANDLES.y, z: CANDLES.at.z } });
@@ -349,6 +349,35 @@
     RENDER_OPTS.lightCount = n;
   };
 
+  // Whoever sits in one of the top level's high seats has their own Ooga's head on the back of it, looking out from
+  // behind, as a ship's captain has on her stern (scene-keep.js `shipEmblem`): `head` m tall, its neck `up` m over the
+  // floor, `out` m behind the seat's middle. The visitor's own seat holds them (`sitter`); another player sits in one
+  // when their Ooga stands within `on` m of it, which a chair lets nobody walking do.
+  const SEAT_HEAD = { head: 0.58, share: 0.36, up: 1.4, out: 0.9, on: 0.3 };
+  let headSeat = null, headCave = null;
+  const seatedHere = (rec) => {
+    const cave = remotes.body(rec.id), p = cave && cave.root.visible ? cave.root.position : null;
+    if (p && Math.abs(p.y - cave.baseY - headSeat.floor) < 1.5 && Math.hypot(p.x - headSeat.x, p.z - headSeat.z) < SEAT_HEAD.on) headCave = cave;
+  };
+  const seatHeads = (s) => {
+    for (let i = 0; i < s.seats.length; i++) {
+      const q = s.seats[i];
+      if (q.floor !== L.ROOF) continue;
+      headSeat = q; headCave = q.sitter;
+      if (!headCave) BL.net.remotes.forEach(seatedHere);
+      if (headCave === q.headOf) continue;
+      if (q.head) { removeChild(root, q.head); q.head = null; }
+      q.headOf = headCave;
+      if (!headCave) continue;
+      const n = BL.keepHeadCopy(headCave.parts.head), k = SEAT_HEAD.head / (SEAT_HEAD.share * (headCave.traits.height || 1));
+      n.position.x = q.x - Math.sin(q.ry) * SEAT_HEAD.out; n.position.y = q.floor + SEAT_HEAD.up; n.position.z = q.z - Math.cos(q.ry) * SEAT_HEAD.out;
+      n.rotation.x = 0; n.rotation.y = q.ry + Math.PI; n.rotation.z = 0; n.quaternion = null; n.visible = true;
+      n.scale.x = n.scale.y = n.scale.z = k;
+      addChild(root, n);
+      q.head = n;
+    }
+    headSeat = headCave = null;
+  };
   // The free seat a body at (x, z) with its feet at `feet` stands beside, or null.
   let actPrompt = "";
   const seatNear = (x, z, feet) => {
@@ -477,9 +506,8 @@
     BL.keepLink.onLevelUp = (id) => { const c = remotes && remotes.body(id); if (c && scene && scene.foes) scene.foes.levelBeams(c); };
     // In the keep the map marks the keep itself, its halls being a frame of their own.
     BL.keepMap.bind({ pose: () => { const K = BL.keepLayout.KEEP, c = people && people.player; return { x: K.x, z: K.z, yaw: c ? c.root.rotation.y : 0 }; }, menu: (on) => { if (pilot) pilot.setMenuOpen(on); } });
-    // The land's object stays connected inside the keep and is told the page is here (scene-keep.js `keepLink`), so
-    // what has been opened outside is kept; the state it sends is kept for the yard to load on the way back out.
-    BL.keepLink.open((msg) => { world.keepState = msg.s; });
+    // The land's object stays connected inside the keep and is told the page is here (scene-keep.js `keepLink`).
+    BL.keepLink.open(null);
     BL.keepQuests.book.show((on) => { if (pilot) pilot.setMenuOpen(on); });
     hooks = {};
     input = BL.interact.create({ canvas, renderer, camera, hooks });
@@ -587,7 +615,7 @@
       ground: (x, z, feet) => L.supportAt(x, z, feet),
       air: (ax, az, bx, bz, y) => L.airAt(bx, y, bz),
       chase: (k, p, feet) => !(here && here.n) && feet < L.LEVELS.ground.floor - 1.5 && Math.hypot(p.x - KC.x, p.z - KC.z) < L.R,
-      down: (cave, k) => { BL.keepHealth.fill(); hud.toast(k.S.name + " struck you down. You wake on the islet."); leaveTo("keep", "islet"); }
+      down: (cave, k) => { BL.keepHealth.fill(); hud.toast(k.S.name + " struck you down. You wake by the portal."); leaveTo("keep", "islet"); }
     });
     scene.foes.add({ ...BL.keepFoes.OGRE, post: OGRE_POST });
     scene.foes.add({ ...BL.keepFoes.GREEN_SKEL, chase: "dungeon", tip: GREEN_TIP, post: GREEN_POST });
@@ -598,6 +626,7 @@
     hallsScene.root = root;
     hallsScene.camera = camera;
     hallsScene.input = input;
+    BL.keepPack.start(root);
     hallsScene.debug = {
       hud, camera, controls: pilot.controls, pilot, crew: people, cavemen: people ? people.cavemen : null,
       halls: { get scene() { return scene; }, get avatar() { return avatar; }, get here() { return here; }, layout: L }
@@ -628,6 +657,7 @@
       if (!leaving) BL.visitSpot.note("keephalls", "", drivenHere);
     }
     remotes.update(dt);
+    seatHeads(s);
     footsteps.update(drivenHere);
 
     const who = drivenHere ? drivenHere.root.position : pilot.orbit.target, feet = drivenHere ? who.y - drivenHere.baseY : who.y;
@@ -756,8 +786,10 @@
   const stay = () => { leaving = false; };
 
   const leave = () => {
+    BL.keepPack.stop();
+    headSeat = headCave = null;
     strike = null;
-    if (scene && scene.foes) scene.foes.undarken(RENDER_OPTS);
+    if (scene && scene.foes) { scene.foes.undarken(RENDER_OPTS); scene.foes.settleFlights(); }
     if (!leaving) world.pilot = pilot.player ? pilot.player.traits.name : null;
     BL.keepLink.leave();
     unsubscribeAccount();
