@@ -57,12 +57,14 @@
       detail.textContent = "Choose a landmark on this floor."; status.textContent = "";
       atlas?.select("", provider?.position?.());
     };
-    const startGuidance = () => {
-      const scene = current(), name = selectedName;
-      if (!canOpen() || !name || !scene.navigationWaypoint?.(name, waypointPoint)) return;
+    const guideTo = name => {
+      const scene = current();
+      if (!canOpen() || !name || !provider.names().includes(name) || !scene.navigationWaypoint?.(name, waypointPoint)) return false;
       waypointName = name; waypointOwner = scene; waypointAt = 0;
-      scene.navigationReturn?.(); close(true); hideReceipt();
+      scene.navigationReturn?.(); hideReceipt();
+      return true;
     };
+    const startGuidance = () => { if (guideTo(selectedName)) close(true); };
     const phase = $("destination-map-phase"), receipt = $("destination-map-receipt"), effect = $("destination-map-effect"), survey = $("destination-atlas");
     const atlas = BL.destinationAtlas?.create($("destination-atlas-ground"), $("destination-atlas-overlay"), $("destination-atlas-pins"));
     let mapData = null, selectedName = "", directionsOnly = false, acting = false, receiptTimer = 0;
@@ -272,6 +274,22 @@
     window.addEventListener("keydown", onDown, true); window.addEventListener("keyup", onUp, true); window.addEventListener("blur", onBlur);
     return {
       open, close,
+      // For the minimap (minimap.js): where the driven Ooga or gorilla stands, and the place Guide me leads to.
+      position: () => provider?.position?.() || null,
+      guiding(out) {
+        if (!waypointName || current() !== waypointOwner) return "";
+        out.x = waypointPoint.x; out.y = waypointPoint.y; out.z = waypointPoint.z;
+        return provider ? provider.label(waypointName) : "";
+      },
+      // The full-screen minimap offers the same walking directions and camera views as Map.
+      label: name => provider?.names().includes(name) ? provider.label(name) : "",
+      directionsOnly: () => !!provider?.directionsOnly(),
+      guide: guideTo,
+      travel(name) {
+        if (!canOpen() || provider.directionsOnly() || !provider.names().includes(name)) return "That view is unavailable right now.";
+        const refusal = current().navigationStatus?.(name);
+        return refusal || provider.travel(name);
+      },
       connect(next) { close(); hideReceipt(); stopGuidance(); provider = next; },
       disconnect(previous) { if (provider === previous) { close(); hideReceipt(); stopGuidance(); returnButton.hidden = true; provider = null; } },
       update() {
