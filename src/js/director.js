@@ -945,7 +945,7 @@
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
     if (key === "l" && plain && net.linkEveryone()) { e.preventDefault(); return; }
     // Every scene's B shortcut adds demo bananas; ordinary visits leave donations to the feed, unless the scene takes the
-    // key for its own (`ownKey(e)`: B places a blackjack bet).
+    // key for its own (`ownKey(e)`: B places a blackjack bet, or puffs the mark from a driven Ooga's gas mask).
     if (key === "b" && !DEBUG && !(active.ownKey && active.ownKey(e))) return;
     const used = active.onKey(e);
     if (key === "h" && plain && !used && window.BL.reactions.toggleHand()) e.preventDefault();
