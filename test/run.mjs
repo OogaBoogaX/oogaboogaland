@@ -52578,6 +52578,30 @@ const pokerPortableChecks = async () => {
     record("quartet: a late arrival joins Borodin in progress and the room clock wraps to Mozart",
       Math.abs(late - 451) < .001 && concert.slot(late) === 1 && Math.abs(concert.movementTime(late) - 135.757) < .01
       && concert.slot(loop) === 0 && Math.abs(concert.movementTime(loop) - .125) < .001);
+    runInNewContext(readFileSync(join(root, "src/js/poker-performance.js"), "utf8"), scope);
+    const music = scope.window.BL.pokerMusicSpace.parts, performance = scope.window.BL.pokerPerformance;
+    const borodin = 14777 * samplesPerPacket;
+    const valid = music.length === 2 && music.every((movement, m) => movement.length === 4 &&
+      movement.every(part => part.length > 0 && part.every(([start, end, pitch, lower, flags, level, from, to], i) =>
+        start >= 0 && start < end && end <= 100 * (m ? program.duration - borodin : borodin) &&
+        pitch >= 36 && pitch <= 100 && lower < pitch && flags >= 0 && flags <= 2 && level <= 100 &&
+        Math.abs(from) <= 50 && Math.abs(to) <= 50 &&
+        (!i || (part[i-1][1] <= start && part[i-1][7] === from)))));
+    record("quartet: both recordings have four ordered parts with continuous bow travel", valid);
+    const pose = { a: {}, b: {}, press: new Float32Array(4) };
+    const at = (track, chair, time) => {
+      performance.sample(music[track][chair], chair, time, pose);
+      return { bow: pose.bow, lift: pose.lift, fingers: [...pose.press], pizz: pose.pizz, shift: pose.shift };
+    };
+    const solo = at(1, 3, 3), waiting = at(1, 0, 3), melody = at(1, 0, 81);
+    const pluck = at(1, 3, 411), arco = at(1, 3, 490);
+    record("quartet: the Borodin cello leads, the first violin rests then joins, and the cellist switches to pizzicato and back",
+      solo.lift === 0 && waiting.lift === 1 && melody.lift === 0 && pluck.pizz === 1 && arco.pizz === 0);
+    const opening = at(0, 0, .55), changed = at(0, 0, 2.1);
+    at(1, 2, 280);
+    record("quartet: Mozart changes fingers and a seek across movements reproduces the same pose",
+      opening.fingers.some((v, i) => changed.fingers[i] !== v) &&
+      JSON.stringify(opening) === JSON.stringify(at(0, 0, .55)));
     // Delay the first network response while the listener rides the lift. Capture
     // the actual Web Audio scheduling arguments and the destination of each source.
     const pending = [], notes = [], bus = {};

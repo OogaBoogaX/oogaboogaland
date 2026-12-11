@@ -4911,7 +4911,7 @@
     room.hall.iceChain.update(dt,calm,sealNote);
     room.hall.update(dt, elapsed, calm, room.root.visible, camera);
     if(salons.high.deck.visible){
-      salons.high.concert.play(audio.quartetTime ?? elapsed,calm);
+      salons.high.concert.play(audio.quartetTime ?? elapsed,calm,camera.position,audio.quartetScore);
       salons.high.concert.serve(dt,exhibitNow*.001,calm,avatar.camp.seat?.place,visitorSeatTaken);
       const bear=salons.high.bear,yaw=BL.pokerBull.pose.yaw,turn=yaw-bear.pedestal.rotation.y;
       const p=avatar.root.position,feet=p.y-avatar.baseY;

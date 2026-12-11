@@ -292,7 +292,7 @@
      BL.pokerCrowd.sipPose(r.parts,sip);
    }
  };
- const bows=[],players=[],moving=[];
+ const musicians=[],players=[],moving=[];
  function instrument(tone){
   const pieces=[],shape=[[0,-.56],[.19,-.535],[.304,-.44],[.338,-.32],[.307,-.19],[.242,-.116],[.186,-.108],[.161,-.022],[.184,.085],[.23,.119],[.251,.236],[.228,.346],[.17,.412],[.068,.438],[0,.442]];
   function belly(scale,depth,col,off){const g=M.geometry(),poly=shape.concat(shape.slice(1,-1).reverse().map(([x,y])=>[-x,y]));const f=poly.map(([x,y])=>M.pushVert(g,x*scale,y*scale,off+depth)),b=poly.map(([x,y])=>M.pushVert(g,x*scale,y*scale,off-depth));let middle=M.pushVert(g,0,0,off+depth+.028);for(let j=0;j<f.length;j++){let n=(j+1)%f.length;for(const idx of [[middle,f[j],f[n]],[f[j],b[j],b[n],f[n]]]){M.face(g,idx,BL.math.hexToRgb(col),{emissive:.54});M.face(g,idx.slice().reverse(),BL.math.hexToRgb(col),{emissive:.54})}}return g}
@@ -308,7 +308,8 @@
  }
  for(let i=0;i<4;i++){
  const cello=i===3, x=[-3.37,-1.19,1.15,3.36][i],dz=[.05,-.51,-.51,.05][i],turn=[.49,.16,-.18,-.5][i];
- const seat=put(band,null,x,.448,dz,turn),rig=BL.pokerCrowdModels.houseAgent(seat,0,0,0);
+ const seat=put(band,null,x,.448,dz,turn),body=put(seat,null);
+ const rig=BL.pokerCrowdModels.houseAgent(body,0,0,0);
  rig.poseManaged(1,0,.58,0,0,0,false,false,"sit",{stool:true});players.push(rig);
  const sync=rig.root.beforeWorld;
  rig.root.beforeWorld=parent=>{
@@ -341,15 +342,73 @@
    for(let j=1;j<arch.length;j++)panel.push(beam([s*arch[j-1][0],arch[j-1][1],-.061],[s*arch[j][0],arch[j][1],-.061],.022,gold,.77));
    for(let j=0;j<4;j++){
      for(let l=0;l<5;l++)panel.push(box(.194*s,.174-j*.099-l*.012,.048,.323,.004,.003,"#634124"));
-     for(let k=0;k<5;k++){
-       const nx=.194*s-.121+.057*k,ny=.147-j*.099+Math.sin(k*5+j+i)*.018;
-       panel.push(box(nx,ny,.05,.022,.014,.005,ink),box(nx+.009,ny+.018,.051,.004,.036,.005,ink));
-     }
    }
  }
  panel.push(box(0,.096,-.061,.185,.018,.018,brass,.79),box(0,-.134,-.063,.136,.02,.019,brass,.8));
  for(let j=-2;j<=2;j++)panel.push(box(.03*j,0,-.056,.009,.187,.011,gold,.61));
  put(desk,M.merge(...panel));
+ // A miniature part on each stand. Group the attacks into spreads of at
+ // most forty, preferring a written rest near the end for a page turn.
+ const notation=put(desk,null), leaf=put(desk,box(.194,0,0,.369,.46,.005,"#fae4b3",.68),0,0,.058);
+ leaf.visible=false;
+ moving.push(leaf);
+ const books=new WeakMap();
+ function book(part){
+   const pages=[];
+   let first=0;
+   while(first<part.length){
+     let end=Math.min(first+40,part.length),pause=0;
+     if(end<part.length)for(let k=end;k>=first+30;k--){
+       const gap=part[k][0]-part[k-1][1];
+       if(gap>pause){pause=gap;end=k;}
+     }
+     pages.push({first,end,turn:Math.min(.5,pause*.01),ink:null});
+     first=end;
+   }
+   books.set(part,pages);
+   return pages;
+ }
+ // Flat ink shares a single mesh per spread. Only the face looking at the
+ // musician carries notes, including two heads for a double stop.
+ function printNotes(part,first,end){
+   const g=M.geometry(),color=BL.math.hexToRgb(ink);
+   function mark(x,y,w,h){
+     const k=M.pushVert(g,x,y,.051);
+     M.pushVert(g,x+w,y,.051);M.pushVert(g,x+w,y+h,.051);M.pushVert(g,x,y+h,.051);
+     M.face(g,[k,k+1,k+2,k+3],color);
+   }
+   for(let n=first;n<end;n++){
+     const k=n-first,x=(k<20?-.194:.194)-.126+.062*(k%5);
+     const y=.147-Math.floor(k%20/5)*.099;
+     const row=part && part[n];
+     const center=[72,69,60,51][i];
+     const top=row ? Math.max(-.026,Math.min(.026,(row[2]-center)*.0035)) : Math.sin(k*5+i)*.018;
+     mark(x-.01,y+top-.006,.021,.012);
+     mark(x+.007,y+top,.004,.032);
+     if(row && row[3])mark(x-.01,y+top-.018,.021,.009);
+   }
+   return g;
+ }
+ const minuetInk=printNotes(null,0,40);
+ notation.geometry=minuetInk;
+ function read(part,index,t){
+   leaf.visible=false;
+   if(!part){notation.geometry=minuetInk;return;}
+   const pages=books.get(part) || book(part);
+   let j=0;
+   while(j+1<pages.length && pages[j].end<=index)j++;
+   const page=pages[j];
+   if(!page.ink)page.ink=printNotes(part,page.first,page.end);
+   notation.geometry=page.ink;
+   if(page.turn>=.22 && page.end<part.length){
+     const remaining=part[page.end][0]*.01-t;
+     if(remaining>0 && remaining<page.turn){
+       leaf.visible=true;
+       const u=remaining/page.turn;
+       leaf.rotation.y=-pi*(1-u*u*(3-2*u));
+     }
+   }
+ }
  // One orthonormal frame per instrument. +Y runs from tailpiece to scroll,
  // +Z points out of the soundboard and X is perpendicular to all four strings.
  const unit=v=>{const n=Math.hypot(...v);return v.map(c=>c/n);};
@@ -366,7 +425,7 @@
  for(let j=0;j<vv.length;j+=3){
    const p=map(vv[j],vv[j+1],vv[j+2]);vv[j]=p[0];vv[j+1]=p[1];vv[j+2]=p[2];
  }
- put(seat,vi);
+ put(body,vi);
  if(cello){
    const foot=map(0,-.56,0);stool.push(beam([foot[0],.008,foot[2]],foot,.029,brass),oval(foot[0],.018,foot[2],.115,.035,.115,ink));
  }else{
@@ -382,8 +441,8 @@
    sleeve([[.112,.758],[.117,.763],[.117,.787],[.109,.79]],brass,.49),
    sleeve([[0,.798],[.103,.798],[.096,.913],[.083,.928],[0,.928]],"#e7d7b7",.51));
  const arm=(side)=>{
-   const shoulder=put(seat,jacket),wrist=put(seat,cuff);
-   if(side<0)moving.push(shoulder,wrist);
+   const shoulder=put(body,jacket),wrist=put(body,cuff);
+   moving.push(shoulder,wrist);
    const sx=.304*side,sy=1.49,sz=.152;
    const point=(n,x,y,z,u,v,w)=>{
      const dx=u-x,dy=v-y,dz=w-z;
@@ -406,17 +465,16 @@
    };
  };
  const skin="#35333b",finger="#4d4750";
- if(cello){
-   const left=map(.101,.638,.01);
-   stool.push(oval(...left,.208,.188,.20,skin,.46),beam(left,map(.044,.588,-.027),.072,skin,.52));
-   for(let f=0;f<4;f++){
-     const along=.553+f*.062,q=map(.122,along,.122),p=map(.012,along,.186);
-     stool.push(beam(map(.124,along,.037),q,.042,skin,.56),beam(q,p,.038,finger,.52));
-   }
-   arm(1)(...left);
- }else{
-   // Approach from below the neck. The thumb rests on the G-string side and
-   // the knuckles rise on the E-string side. The index is nearest the scroll.
+ // Local pivots let each curved finger roll down onto the string without
+ // detaching the knuckle from the hand. The thumb travels with the palm.
+ const hand=put(body,null), palmMesh=[], fingers=[], knuckles=[], leftArm=arm(1);
+ moving.push(hand);
+ const wrist=cello ? map(.101,.638,.01) : map(.09,.54,-.19);
+ const fingerAt=(g,pivot)=>{
+   const n=put(hand,M.moved(g,-pivot[0],-pivot[1],-pivot[2]),...pivot);
+   n.quaternion=BL.math.quat.create();
+   fingers.push(n);knuckles.push(pivot);
+ };
    // A continuous faceted glove leaves a rounded knuckle and a narrow fingertip
    // even in a close shot. Each ring lies across its local finger segment.
    const digit=(joints,color)=>{
@@ -439,20 +497,31 @@
      M.face(g,rings[rings.length-1],rgb,{emissive:.50});
      return g;
    };
-   const wrist=map(.09,.54,-.19),palm=map(.115,.62,-.078);
-   arm(1)(...wrist);
-   stool.push(beam(wrist,palm,.092,skin,.49),
+ if(cello){
+   palmMesh.push(oval(...wrist,.208,.188,.20,skin,.46),beam(wrist,map(.044,.588,-.027),.072,skin,.52));
+   for(let f=0;f<4;f++){
+     const along=.731-f*.062;
+     fingerAt(digit([[.124,along,.037,.031],[.128,along,.119,.027],
+       [.095,along,.179,.025],[.049,along,.205,.023],[.018,along,.198,.019],
+       [.005,along,.181,.011]],finger),map(.124,along,.037));
+   }
+ }else{
+   // Approach from below the neck, index nearest the scroll.
+   const palm=map(.115,.62,-.078);
+   palmMesh.push(beam(wrist,palm,.092,skin,.49),
      beam(map(.116,.515,-.062),map(.126,.732,-.031),.101,skin,.49),
      digit([[.098,.619,-.078,.058],[.013,.654,-.090,.048],[-.063,.684,-.059,.041],
        [-.079,.72,.01,.035],[-.069,.744,.074,.032],[-.064,.752,.086,.018]],finger));
    for(let f=0;f<4;f++){
-     const along=.747-f*.076,raised=[0,.038,.056,.079][f];
-     stool.push(digit([[.133,along,-.047,.043],[.153,along,.077,.037],
-       [.126,along+.012,.177+raised,.033],[.082,along+.024,.213+raised,.031],
-       [.036,along+.031,.209+raised,.027],[.012,along+.033,.19+raised,.023],
-       [.007,along+.033,.18+raised,.011]],finger));
+     const along=.747-f*.076;
+     fingerAt(digit([[.133,along,-.047,.043],[.153,along,.077,.037],
+       [.126,along+.012,.177,.033],[.082,along+.024,.213,.031],
+       [.036,along+.031,.209,.027],[.012,along+.033,.19,.023],
+       [.007,along+.033,.18,.011]],finger),map(.133,along,-.047));
    }
  }
+ put(hand,M.merge(...palmMesh));
+ leftArm(...wrist);
  const bowArm=arm(-1);
  const axis=X.map(n=>cello?n:-n),contact=map(0,-.026,.181);
  const at=(d,lift=0,along=0)=>axis.map((n,k)=>d*n+Z[k]*lift+Y[k]*along);
@@ -463,24 +532,96 @@
    oval(...at(-.012,.07,-.038),.20,.178,.177,skin,.48)];
  for(let j=-1;j<3;j++){
    const d=j*.046-.012;
+   if(cello && j===1)continue;
    frog.push(beam(at(d,.099,.005),at(d,.073,.069),.041,finger,.55),beam(at(d,.073,.069),at(d,.003,.051),.043,skin,.5));
  }
  frog.push(beam(at(-.08,.037,-.047),at(.001,-.023,-.016),.048,skin,.5));
- const bow=put(seat,M.merge(...frog));
+ const bow=put(body,M.merge(...frog));
+ bow.quaternion=BL.math.quat.create();
  moving.push(bow);
- bows.push({bow,axis,contact,bowArm,cello});
+ // The cellist keeps the bow in the other fingers when the index reaches
+ // across the string. Rotate away from the bridge around the held frog.
+ let pluckingFinger;
+ if(cello){
+   pluckingFinger=put(bow,M.merge(
+     beam(at(0,0),at(.018,-.046,.061),.04,finger,.55),
+     beam(at(.018,-.046,.061),at(.022,-.112,.051),.035,skin,.5)),...at(.034,.099,.005));
+   pluckingFinger.quaternion=BL.math.quat.create();
+ }
+ const swing=BL.math.quat.create();
+ const pose={a:{},b:{},press:new Float32Array(4)};
+ const rotated=new Float64Array(3);
+ const quat=BL.math.quat;
+ function perform(t,part,detail,calm){
+   const scored=part && !calm;
+   if(scored)BL.pokerPerformance.sample(part,i,t,pose);
+   if(detail>0)read(scored ? part : null,pose.index,t);
+   else leaf.visible=false;
+   // Lantern Minuet retains its original 24-bar pattern on the portable page.
+   const quick=i===0 && Math.floor(t/1.5)%8!==7;
+   const stroke=scored ? pose.bow*.006 : calm ? 0 :
+     Math.sin(t*pi*(quick?4:2)+i*.087)*(i===0?.207:.256);
+   const lift=scored ? pose.lift : 0, pizz=scored ? pose.pizz : 0;
+   const crossing=scored ? pose.string-1.5 : 0;
+   const pressure=scored ? pose.energy : 0;
+   const travel=((cello?.625:.742)+stroke)*(1-pizz);
+   // Rotate around the selected string and translate the frog by the same
+   // rotated axis. The right wrist and elbow follow it all the way to the tip.
+   const tilt=crossing*.093+lift*.12;
+   quat.fromAxisAngle(bow.quaternion,Y[0],Y[1],Y[2],tilt);
+   if(cello){
+     quat.fromAxisAngle(swing,Z[0],Z[1],Z[2],-pizz*1.03);
+     quat.multiply(bow.quaternion,swing,bow.quaternion);
+     quat.fromAxisAngle(pluckingFinger.quaternion,Y[0],Y[1],Y[2],pizz ? .22-.59*pose.release : 0);
+   }
+   quat.rotateVec(rotated,bow.quaternion,axis[0],axis[1],axis[2]);
+   const reach=pizz ? pizz*(.235+pose.release*.018) : 0;
+   const height=lift*.126-pressure*.003+pizz*.023;
+   const offset=crossing*.018*scale-pizz*.072;
+   const p=bow.position;
+   p.x=contact[0]+X[0]*offset+Z[0]*height+Y[0]*reach-travel*rotated[0];
+   p.y=contact[1]+X[1]*offset+Z[1]*height+Y[1]*reach-travel*rotated[1];
+   p.z=contact[2]+X[2]*offset+Z[2]*height+Y[2]*reach-travel*rotated[2];
+   bowArm(p.x,p.y,p.z);
+
+   const shift=scored ? -pose.shift*scale : 0;
+   const across=crossing*.012*scale;
+   const h=hand.position;
+   h.x=Y[0]*shift+X[0]*across;
+   h.y=Y[1]*shift+X[1]*across;
+   h.z=Y[2]*shift+X[2]*across;
+   leftArm(wrist[0]+h.x,wrist[1]+h.y,wrist[2]+h.z);
+   for(let f=0;f<4;f++){
+     const down=scored ? pose.press[f] : f===0 ? 1 : 0;
+     const released=1-down*detail;
+     const angle=(.176+f*.041)*released;
+     // Uncurl at the knuckle while lifting the fingertip clear of the string.
+     const n=fingers[f],base=knuckles[f],rise=scale*(.021+f*.005)*released;
+     n.position.x=base[0]+Z[0]*rise;
+     n.position.y=base[1]+Z[1]*rise;
+     n.position.z=base[2]+Z[2]*rise;
+     quat.fromAxisAngle(n.quaternion,Y[0],Y[1],Y[2],angle);
+   }
+   // Leave the endpin planted. A small breath carries the violins and their
+   // players together. Canvas keeps the static costumes in its depth cache.
+   if(!lite){
+     body.rotation.x=cello ? 0 : pressure*.017*Math.sin(t*1.57+i);
+     body.rotation.z=cello ? 0 : .016*stroke;
+     rig.parts.head.rotation.x=.055+pressure*.038*Math.sin(t*2.1+i)+lift*.05;
+     const glance=lift*(.5+.5*Math.cos(t*.97+i));
+     rig.parts.head.rotation.y=(cello?1:-1)*(.083+glance*.093);
+   }
+ }
+ musicians.push(perform);
  put(seat,M.merge(...stool));
  }
- const play=(t,calm)=>{
-   for(let i=0;i<4;i++){
-     const {bow,axis,contact,bowArm,cello}=bows[i];
-     const held=i===0 && Math.floor(t/1.5)%8===7;
-     const s=calm?0:Math.sin(t*pi*(i===0&&!held?4:2)+i*.087);
-     const travel=(cello?.625:.742)+s*(i===0?.207:.256);
-     const p=bow.position;
-     p.x=contact[0]-travel*axis[0];p.y=contact[1]-travel*axis[1];p.z=contact[2]-travel*axis[2];
-     bowArm(p.x,p.y,p.z);
-   }
+ const play=(t,calm,eye,score)=>{
+   const clock=BL.pokerMusicStream;
+   const parts=score && score[clock.slot(t)];
+   const time=parts ? clock.movementTime(t) : t;
+   const distance=eye ? Math.hypot(eye.x,eye.z-stageZ) : 0;
+   const detail=Math.max(0,Math.min(1,(11-distance)/4));
+   for(let i=0;i<4;i++)musicians[i](time,parts && parts[i],detail,calm);
  };
  if(lite){
    // The three fixtures and their guests share one depth buffer in Canvas.
