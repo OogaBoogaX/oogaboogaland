@@ -822,14 +822,7 @@
   };
   // A pet's little jetpack sparks as DSB's adopted dogs' do: one spark every PET_PUFF, just behind its pack.
   const PET_PUFF = 0.08;
-  const MASK_SMOKE = { ...models.particleGeometry("#c9cbce", 0.09, 0.15) };
-  const MASK_PORTS = [[0, 0], ...[0, 1, 2, 3, 4, 5].map((i) => [Math.cos(i / 6 * Math.PI * 2) * 0.065, Math.sin(i / 6 * Math.PI * 2) * 0.065])];
-  const MASK_SMOKE_PER_PORT = 2, MASK_SMOKE_SMALL_PER_PORT = 4;
-  const MASK_SMOKE_CAP = MASK_PORTS.length * Math.max(36 * MASK_SMOKE_PER_PORT, 12 * MASK_SMOKE_SMALL_PER_PORT);
-  // Smoke cubes have half-width 0.045; this spacing leaves a little overlap.
-  const MASK_SMOKE_SMALL = 0.34, MASK_SMOKE_MERGE_MAX = 12, MASK_SMOKE_SEPARATION = 0.04;
-  const MASK_SMOKE_MAX = MASK_SMOKE_SMALL * Math.cbrt(MASK_SMOKE_MERGE_MAX);
-  const MASK_SMOKE_RISE = 0.06, MASK_SMOKE_LIFT = 0.12;
+
   const BURN_FLAMES = [models.particleGeometry("#ff8a2a", 0.14, 1), models.particleGeometry("#ffc148", 0.12, 1)];
   const BURN_SMOKE = models.particleGeometry("#70685f", 0.18, 0);
   const ROLL_SECONDS = 3, SOOT_SECONDS = 10, EMBER_HEAT_SECONDS = 4;
@@ -846,7 +839,6 @@
     }
     return points;
   };
-  const SMOKE_LOCAL = new Float32Array(3), SMOKE_INVERSE = math.mat4.create();
   const GUN_ARM = math.quat.create(), GUN_GRIP = math.quat.create(), GUN_SWAP_TARGET = math.quat.create(), GUN_SIGHT = math.quat.create();
   const MELEE_REST_ARM = math.quat.create(), MELEE_REST_CLUB = math.quat.create(), MELEE_REST_GRIP = new Float64Array(3);
   const AXE_FORWARD_ROTATION = math.quat.create(), AXE_UPRIGHT_ROTATION = math.quat.create(), AXE_ARM_INVERSE = math.quat.create();
@@ -2957,17 +2949,7 @@
         hopV: 0,
         jumps: 0,
         rocketJumpTime: 0, rocketJumpHeld: false, rocketPuff: 0,
-        breathAt: 15 + Math.random() * 15,
-        breathPuffs: 0,
-        breathTotal: 12,
-        breathCount: 0,
-        breathHugeAt: 4 + Math.floor(Math.random() * 3),
-        breathHuge: false,
-        breathMerge: 0,
-        breathSerial: 0,
-        breathSmoke: [],
-        breathClusters: null,
-        breathBatch: null,
+        maskBreath: null, breathBatch: null,
         cheer: 0,
         catchT: 0,
         pushT: 0,
@@ -3006,25 +2988,8 @@
       // A pet a character builds (`parts.dog`) walks at its heel rather than riding on the body.
       cave.attachCompanion = attachPet;
       if (cave.parts.dog) attachPet(cave);
-      breatheFor(cave);
       registerHits(cave);
       return cave;
-    };
-    // The mask's breath for a character that wears one (`gasMask`), once a body.
-    const breatheFor = (cave) => {
-      if (cave.traits.gasMask && !cave.breathBatch) {
-        // Fixed-capacity reusable puffs keep normal and huge exhales from growing the FX pool; geometry stays resident.
-        cave.breathBatch = createNode({ geometry: MASK_SMOKE, sightHidden: true, instanceData: new Float32Array(MASK_SMOKE_CAP * 20), instanceCount: 0, instanceVersion: 0, fixedInstanceCapacity: true });
-        cave.breathClusters = new Uint16Array(MASK_SMOKE_CAP);
-        addChild(root, cave.breathBatch);
-        for (let j = 0; j < MASK_SMOKE_CAP; j++) {
-          const node = createNode({ geometry: MASK_SMOKE, sightHidden: true, smokeOpacity: 0, scale: { x: 0, y: 0, z: 0 } });
-          cave.breathSmoke.push({
-            node, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0, size: 0, cubes: 1, serial: 0,
-            born: 0, anchor: -1, anchorBorn: 0, phase: j * 2.399, wrapSide: j & 1 ? -1 : 1
-          });
-        }
-      }
     };
     // Its body's parts as pick and hit targets.
     const registerHits = (cave) => {
@@ -3080,7 +3045,6 @@
       cave.slingRoll = undefined;
       if (parts.jetpack && !cave.traits.footRockets && !cave.jet) cave.jet = { node: parts.jetpack, flame: parts.jetFlame, thrust: false, spending: false, power: 0, puff: 0 };
       if (parts.dog) { attachPet(cave); pets.resume(cave.pet, oldPet); cave.pet.node.visible = root.visible; }
-      breatheFor(cave);
       refreshBody(cave);
       registerHits(cave);
       if (atBed && cave.bedroll) putBedWeapons(cave);
@@ -8458,246 +8422,6 @@
       }
       ctx2d.restore();
     };
-    const wrapMaskSmoke = (cave, puff) => {
-      const node = puff.node, p = node.position, bounds = cave.gunHeadBounds, m = cave.parts.head.world;
-      math.mat4.transformPoint(SMOKE_LOCAL, SMOKE_INVERSE, p.x, p.y, p.z);
-      const radius = 0.09 * node.scale.x * Math.sqrt(3), x = SMOKE_LOCAL[0], y = SMOKE_LOCAL[1], z = SMOKE_LOCAL[2];
-      const minX = bounds.min[0] - radius, maxX = bounds.max[0] + radius;
-      const minY = bounds.min[1] - radius, maxY = bounds.max[1] + radius;
-      const minZ = bounds.min[2] - radius, maxZ = bounds.max[2] + radius;
-      if (y < minY || y > maxY || z < minZ - 0.15 || z > maxZ + 0.2 || x < minX - 0.15 || x > maxX + 0.15) return;
-      // Turn approaching wisps toward either temple before the face catches
-      // them. Keep the same side for a puff as it curls past the head.
-      const side = puff.wrapSide;
-      let nx = x;
-      if (nx > minX && nx < maxX && z > minZ && z < maxZ) nx = side < 0 ? minX - 0.001 : maxX + 0.001;
-      if (nx === x) return;
-      math.mat4.transformPoint(MUZZLE, m, nx, y, z);
-      setVec(p, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
-      const along = puff.vx * m[0] + puff.vy * m[1] + puff.vz * m[2];
-      if (along * side < 0.2) {
-        const push = side * 0.2 - along;
-        puff.vx += m[0] * push; puff.vy += m[1] * push; puff.vz += m[2] * push;
-      }
-    };
-    const runMaskBreath = (cave, dt) => {
-      if (!cave.traits.gasMask) return false;
-      const breathing = cave.root.visible && (cave.state === "working" || cave.state === "chilling");
-      // The last pack counts every live puff. Keep both clocks running through
-      // empty pauses without refreshing the rig or scanning the smoke pool.
-      if (cave.breathBatch.instanceCount === 0 && (!breathing || cave.breathAt > dt)) {
-        cave.breathMerge -= dt;
-        if (cave.breathMerge <= 0) cave.breathMerge = 0.14;
-        if (breathing) cave.breathAt -= dt;
-        return false;
-      }
-      // Refresh the head after movement and animation, even offscreen.
-      BL.scene.updateWorld(cave.root);
-      math.mat4.invert(SMOKE_INVERSE, cave.parts.head.world);
-      const motion = cave.shoulder, walkingSpeed = Math.hypot(motion.motionX, motion.motionZ);
-      const walking = walkingSpeed > 0.25 && cave.hop === 0;
-      const forwardX = walking ? motion.motionX / walkingSpeed : 0;
-      const forwardZ = walking ? motion.motionZ / walkingSpeed : 0;
-      const head = cave.parts.head.world;
-      math.mat4.transformPoint(MUZZLE, head, 0, 0.27 * cave.traits.height, 0);
-      const headX = MUZZLE[0], headY = MUZZLE[1], headZ = MUZZLE[2];
-      for (let i = 0; i < cave.breathSmoke.length; i++) {
-        const puff = cave.breathSmoke[i];
-        if (puff.life <= 0) continue;
-        puff.life = Math.max(0, puff.life - dt);
-        const node = puff.node;
-        const time = puff.maxLife - puff.life;
-        // Keep the initial exhale, then let both sizes settle into a slow upward drift.
-        const exhaling = time < 0.25;
-        const drag = Math.exp(-(exhaling ? 1.3 : 3.2) * dt);
-        puff.vx *= drag; puff.vz *= drag;
-        puff.vy = damp(puff.vy, exhaling ? 0.15 : MASK_SMOKE_RISE, exhaling ? 0.9 : 3.2, dt);
-        if (walking && puff.cubes === 1 && time > 0.12 && time < 2.2) {
-          const p = node.position;
-          const dx = p.x - headX, dz = p.z - headZ;
-          const along = dx * forwardX + dz * forwardZ;
-          if (along > -2.5 && along < 1.5) {
-            // The walking direction shapes the wake without passing the Ooga's
-            // velocity to smoke. Wisps fan around the head, then meet behind it.
-            const across = -dx * forwardZ + dz * forwardX;
-            const wake = clamp((0.1 - along) / 0.7, 0, 1);
-            const spread = lerp(0.42, 0.03, wake);
-            const side = clamp((Math.cos(puff.phase) * spread - across) * 3, -0.9, 0.9);
-            const rise = clamp((Math.sin(puff.phase) * spread * 0.7 - (p.y - headY)) * 2, -0.5, 0.5);
-            puff.vx = damp(puff.vx, -forwardX * 0.22 - forwardZ * side, 4, dt);
-            puff.vy = damp(puff.vy, MASK_SMOKE_RISE + rise, 4, dt);
-            puff.vz = damp(puff.vz, -forwardZ * 0.22 + forwardX * side, 4, dt);
-          }
-        }
-        node.position.x += (puff.vx + Math.sin(time * 3 + puff.phase) * 0.025) * dt;
-        node.position.y += puff.vy * dt;
-        node.position.z += (puff.vz + Math.cos(time * 2.5 + puff.phase) * 0.025) * dt;
-        node.rotation.y += 1.2 * dt;
-        // Individual puffs keep expanding even when the walking wake converges.
-        const age = 1 - puff.life / puff.maxLife;
-        const s = Math.min(MASK_SMOKE_MAX, puff.size * (1 + age * 1.8));
-        node.scale.x = node.scale.y = node.scale.z = s;
-        node.smokeOpacity = 0.85 * Math.min(1, puff.life / (puff.maxLife * 0.65));
-        wrapMaskSmoke(cave, puff);
-      }
-      cave.breathMerge -= dt;
-      if (cave.breathMerge <= 0) {
-        cave.breathMerge = 0.14;
-        // Wisps coalesce before the resulting clusters exert pressure.
-        const smoke = cave.breathSmoke;
-        for (let i = 0; i < smoke.length; i++) {
-          const a = smoke[i];
-          if (a.life <= 0) continue;
-          for (let j = i + 1; j < smoke.length; j++) {
-            const b = smoke[j];
-            if (b.life <= 0) continue;
-            const ap = a.node.position, bp = b.node.position;
-            const dx = bp.x - ap.x, dy = bp.y - ap.y, dz = bp.z - ap.z;
-            const distance2 = dx * dx + dy * dy + dz * dz;
-            const scales = a.node.scale.x + b.node.scale.x;
-            const reach = 0.09 * scales * 1.35;
-            if (distance2 > reach * reach) continue;
-            const av = a.node.scale.x ** 3, bv = b.node.scale.x ** 3;
-            if (a.maxLife - a.life >= 0.2 && b.maxLife - b.life >= 0.2 && a.cubes + b.cubes <= MASK_SMOKE_MERGE_MAX) {
-              const size = Math.cbrt(av + bv);
-              if (size <= MASK_SMOKE_MAX) {
-                const weight = bv / (av + bv);
-                ap.x += dx * weight; ap.y += dy * weight; ap.z += dz * weight;
-                a.vx = lerp(a.vx, b.vx, weight); a.vy = lerp(a.vy, b.vy, weight); a.vz = lerp(a.vz, b.vz, weight);
-                a.serial = lerp(a.serial, b.serial, weight);
-                a.life = Math.max(a.life, b.life); a.maxLife = Math.max(a.maxLife, b.maxLife);
-                a.cubes += b.cubes;
-                a.size = size / (1 + (1 - a.life / a.maxLife) * 1.8);
-                setVec(a.node.scale, size, size, size);
-                a.node.smokeOpacity = Math.max(a.node.smokeOpacity, b.node.smokeOpacity);
-                if (a.anchor === j) a.anchor = -1;
-                if (a.anchor < 0 && b.anchor >= 0 && b.anchor !== i) {
-                  a.anchor = b.anchor; a.anchorBorn = b.anchorBorn;
-                }
-                if (b.cubes > 1) for (let k = 0; k < smoke.length; k++) {
-                  const child = smoke[k];
-                  if (child.anchor === j && child.anchorBorn === b.born) {
-                    child.anchor = k === i ? -1 : i; child.anchorBorn = a.born;
-                  }
-                }
-                b.life = 0; b.node.smokeOpacity = 0;
-                continue;
-              }
-            }
-          }
-        }
-      }
-      // Only formed clusters repel. Compact their indices into reusable scratch
-      // so filter wisps can gather without taking part in the pressure pass.
-      const smoke = cave.breathSmoke, clusters = cave.breathClusters;
-      let clusterCount = 0;
-      for (let i = 0; i < smoke.length; i++) if (smoke[i].life > 0 && smoke[i].cubes > 1) clusters[clusterCount++] = i;
-      const pressure = 1 - Math.exp(-4 * dt);
-      for (let i = 0; i < clusterCount; i++) {
-        const a = smoke[clusters[i]], ap = a.node.position;
-        for (let j = i + 1; j < clusterCount; j++) {
-          const b = smoke[clusters[j]], bp = b.node.position;
-          let dx = bp.x - ap.x, dy = bp.y - ap.y, dz = bp.z - ap.z;
-          let distance2 = dx * dx + dy * dy + dz * dz;
-          const spacing = MASK_SMOKE_SEPARATION * (a.node.scale.x + b.node.scale.x);
-          if (distance2 >= spacing * spacing) continue;
-          if (distance2 < 1e-10) {
-            dx = Math.cos(a.phase) * 0.001; dy = 0; dz = Math.sin(a.phase) * 0.001;
-            distance2 = dx * dx + dz * dz;
-          }
-          const push = (spacing / Math.sqrt(distance2) - 1) * pressure;
-          // Emission order survives merging and pool reuse; incoming clusters
-          // displace older smoke more than they displace themselves.
-          const aShare = a.serial < b.serial ? 0.85 : a.serial > b.serial ? 0.15 : 0.5;
-          const bShare = 1 - aShare;
-          if (a.serial <= b.serial) { a.anchor = clusters[j]; a.anchorBorn = b.born; }
-          else { b.anchor = clusters[i]; b.anchorBorn = a.born; }
-          ap.x -= dx * push * aShare; ap.y -= dy * push * aShare; ap.z -= dz * push * aShare;
-          bp.x += dx * push * bShare; bp.y += dy * push * bShare; bp.z += dz * push * bShare;
-        }
-      }
-      // A displaced cluster stays joined to its pusher instead of drifting
-      // beyond contact. Birth IDs prevent links surviving a pooled puff's reuse.
-      for (let i = 0; i < clusterCount; i++) {
-        const puff = smoke[clusters[i]];
-        if (puff.anchor < 0) continue;
-        const anchor = smoke[puff.anchor];
-        if (anchor.life <= 0 || anchor.born !== puff.anchorBorn) { puff.anchor = -1; continue; }
-        const p = puff.node.position, q = anchor.node.position;
-        const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z;
-        const distance = Math.hypot(dx, dy, dz);
-        const spacing = MASK_SMOKE_SEPARATION * (puff.node.scale.x + anchor.node.scale.x);
-        if (distance <= spacing) continue;
-        const pull = 1 - spacing / distance;
-        p.x += dx * pull; p.y += dy * pull; p.z += dz * pull;
-        puff.vx = lerp(puff.vx, anchor.vx, pressure);
-        puff.vy = lerp(puff.vy, anchor.vy, pressure);
-        puff.vz = lerp(puff.vz, anchor.vz, pressure);
-      }
-      // Coalescence and pressure can move a cluster's centre toward the head.
-      for (let i = 0; i < smoke.length; i++) if (smoke[i].life > 0) wrapMaskSmoke(cave, smoke[i]);
-      if (!breathing) return true;
-      cave.breathAt -= dt;
-      if (cave.breathAt > 0) return true;
-      if (!cave.breathPuffs) {
-        cave.breathHuge = ++cave.breathCount >= cave.breathHugeAt;
-        if (cave.breathHuge) { cave.breathCount = 0; cave.breathHugeAt = 4 + Math.floor(Math.random() * 3); }
-        cave.breathTotal = cave.breathPuffs = cave.breathHuge ? 36 : 12;
-      }
-      // The filter's front is at (0, 0.1, 0.467) in the scaled mask.
-      const m = cave.parts.head.world, h = cave.traits.height;
-      const forwardLength = Math.hypot(m[8], m[9], m[10]);
-      const perPort = cave.breathHuge ? MASK_SMOKE_PER_PORT : MASK_SMOKE_SMALL_PER_PORT;
-      const first = (cave.breathTotal - cave.breathPuffs) * MASK_PORTS.length * perPort;
-      const serial = ++cave.breathSerial;
-      for (let i = 0; i < MASK_PORTS.length * perPort; i++) {
-        // Matches the centre hole and six surrounding holes in MrHodlX's gas mask (src/characters/MrHodlX.js).
-        const port = MASK_PORTS[i % MASK_PORTS.length];
-        math.mat4.transformPoint(MUZZLE, m, (port[0] + (Math.random() - 0.5) * 0.006) * h, (0.1 + port[1] + (Math.random() - 0.5) * 0.006) * h, (0.49 + Math.random() * 0.004) * h);
-        const k = (cave.breathHuge ? 1.35 : 0.16) * (0.8 + Math.random() * 0.4) / forwardLength;
-        const spread = cave.breathHuge ? 3.5 : 0, jitter = cave.breathHuge ? 0.18 : 0.012;
-        const side = port[0] * spread + (Math.random() - 0.5) * jitter;
-        const lift = port[1] * spread + (Math.random() - 0.5) * jitter;
-        const puff = cave.breathSmoke[first + i];
-        setVec(puff.node.position, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
-        puff.size = cave.breathHuge ? 0.48 + Math.random() * 0.16 : MASK_SMOKE_SMALL * (0.75 + Math.random() * 0.25);
-        puff.cubes = 1;
-        puff.serial = serial;
-        puff.born = serial; puff.anchor = -1; puff.anchorBorn = 0;
-        puff.phase = Math.random() * Math.PI * 2;
-        puff.wrapSide = walking ? (Math.cos(puff.phase) < 0 ? -1 : 1)
-          : port[0] ? Math.sign(port[0]) : i & 1 ? -1 : 1;
-        puff.node.rotation.y = puff.phase;
-        setVec(puff.node.scale, puff.size, puff.size, puff.size);
-        puff.node.smokeOpacity = 0.85;
-        puff.vx = m[8] * k + m[0] * side + m[4] * lift;
-        puff.vy = m[9] * k + m[1] * side + m[5] * lift + MASK_SMOKE_LIFT;
-        puff.vz = m[10] * k + m[2] * side + m[6] * lift;
-        puff.life = puff.maxLife = cave.breathHuge ? 4 + Math.random() * 0.6 : 2.6 + Math.random() * 0.6;
-      }
-      cave.breathPuffs--;
-      cave.breathAt = cave.breathPuffs ? (cave.breathHuge ? 0.04 + Math.random() * 0.04 : 0.04 + Math.random() * 0.08) : 15 + Math.random() * 15;
-      return true;
-    };
-    const packMaskSmoke = (cave) => {
-      const batch = cave.breathBatch;
-      if (!batch) return;
-      const data = batch.instanceData;
-      let count = 0;
-      for (let i = 0; i < cave.breathSmoke.length; i++) {
-        const puff = cave.breathSmoke[i];
-        if (puff.life <= 0) continue;
-        const node = puff.node, offset = count++ * 20;
-        math.mat4.fromTRS(node.world, node.position, node.rotation, node.scale);
-        data.set(node.world, offset);
-        data[offset + 16] = 1;
-        data[offset + 17] = 0;
-        data[offset + 18] = -1 - node.smokeOpacity;
-        data[offset + 19] = 0;
-      }
-      batch.instanceCount = count;
-      batch.instanceVersion++;
-    };
     // Resolve a standing stack bottom-up, once per actor, so passengers get this frame's motion in any order.
     const updateMember = (cave, dt) => {
       const riding = cave.riding;
@@ -8873,7 +8597,6 @@
       }
       // Release clears a passive NPC's effects once (clearCombatEffects).
       if (combatEnabled && !cave.nonInteractive) updateCampEffects(cave, dt);
-      if (runMaskBreath(cave, dt)) packMaskSmoke(cave);
       if (wasInBananas && dt > 0 && cave.root.visible && (cave.state === "working" || cave.state === "chilling") && !inBananas(cave) && ctx.pile.spill) {
         const dx = p.x - x, dy = p.y - y, dz = p.z - z;
         // Respawns and scripted arrivals also move during update; only continuous movement carries fruit along.
@@ -8933,6 +8656,12 @@
       if (!npcPaused && combatEnabled && dt > 0) updateFireContacts();
       if (!npcPaused && combatEnabled) updateFireThreats();
       for (let i = 0; i < members.length; i++) if (!members[i].puppet && (!npcPaused || members[i] === player)) updateMember(members[i], dt);
+      // After all poses, including players held by a table or lounge chair.
+      for (let i = 0; i < members.length; i++) {
+        const cave = members[i];
+        if (cave.traits.gasMask || cave.maskBreath) BL.bitcoinSmoke.breathe(cave, root, ctx.fx, now,
+          cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
+      }
       // A paused NPC's companion waits too; the driven Ooga's pet still follows.
       for (let i = 0; i < members.length; i++) if (members[i].pet && (!npcPaused || members[i] === player)) updatePet(members[i], dt);
       if (!npcPaused && combatEnabled) updateStunGear(dt);
