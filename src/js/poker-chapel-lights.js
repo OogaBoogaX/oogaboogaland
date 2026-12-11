@@ -87,6 +87,90 @@
     for(const f of leaves.faces)f.emissive=.86;
     return {wood,leaves,stars};
   };
+  // The trees by the casino grow in metres, with local +x towards the path.
+  // Each stem tapers along one curve, and each fork starts on the parent curve.
+  const entryTrees=M.scopedMap();
+  const entryTree=(lite,side)=>{
+    const key=side+":"+lite;
+    if(entryTrees.has(key))return entryTrees.get(key);
+    const rand=BL.math.mulberry32(side>0?1901:732),limbs=[],leaves=M.geometry(),stars=M.geometry();
+    const point=(x,y,z)=>({x,y,z});
+    const shift=(p,x,y,z)=>point(p.x+x,p.y+y,p.z+z);
+    const stem=(a,b,c,d,r0,r1,rings,sides)=>{
+      const curve=t=>{
+        const u=1-t,i=u*u*u,j=3*u*u*t,k=3*u*t*t,l=t*t*t;
+        return point(i*a.x+j*b.x+k*c.x+l*d.x,i*a.y+j*b.y+k*c.y+l*d.y,i*a.z+j*b.z+k*c.z+l*d.z);
+      };
+      BL.pokerShrineTrees.grow(limbs,curve,r0,r1,rings,sides,rand()*tau);
+      return curve;
+    };
+    const lean=side>0?.85:.48,turn=side>0?1:-1;
+    const bole=stem(point(0,-.03,0),point(-.44,1.08,.12*turn),point(.46,2.24,-.18*turn),
+      point(lean,3.08,.1*turn),.37,.12,14,12);
+    for(let i=0;i<5;i++){
+      const a=i*tau/5+.35*rand(),x=Math.cos(a)*.55,z=Math.sin(a)*.55;
+      stem(bole(.14),point(x*.46,.22,z*.46),point(x*.67,.07,z*.67),point(x,-.012,z),.135,.016,6,6);
+    }
+    // Light catches the silver underside of a blade when a shoot turns.
+    const tones=["#3d5353","#4c6967","#597975","#77958a","#94aa96","#b7c3a9"].map(rgb);
+    const sprig=(p,a,length,rise)=>{
+      const dx=Math.cos(a)*length,dz=Math.sin(a)*length*.64;
+      const twig=stem(p,shift(p,dx*.28,rise*.4+.08,dz*.28),shift(p,dx*.76,rise+.1,dz*.76),
+        shift(p,dx,rise,dz),.012,.002,3,3);
+      const pairs=lite?4:6;
+      for(let n=1;n<=pairs;n++){
+        const at=twig((n-.25)/pairs);
+        for(const hand of [-1,1]){
+          const yaw=a+hand*(.65+.63*rand()),c=Math.cos(yaw),s=Math.sin(yaw);
+          const span=(lite?.27:.215)*(.86+.5*rand()),lift=.47-.91*rand(),width=span*(.14+.075*rand());
+          const x=at.x,y=at.y,z=at.z,mid=span*.46;
+          const ids=[M.pushVert(leaves,x,y,z),M.pushVert(leaves,x+c*mid-s*width,y+lift*mid+.024,z+s*mid+c*width),
+            M.pushVert(leaves,x+c*span,y+lift*span,z+s*span),M.pushVert(leaves,x+c*mid+s*width,y+lift*mid-.009,z+s*mid-c*width)];
+          const tint=1+Math.floor(rand()*4);
+          M.face(leaves,ids,tones[tint],{emissive:.34});
+          M.face(leaves,ids.slice().reverse(),tones[Math.min(5,tint+1)],{emissive:.36});
+        }
+      }
+    };
+    // A broad lateral and a taller leader fork at different heights on each tree.
+    // Staggered secondary fans leave openings through which the sky is visible.
+    const tips=side>0?[
+      [-1.42,2.85,.10],[-.86,4.07,-.24],[.19,4.83,.18],[1.08,4.36,-.08],[2.64,3.68,.13],[1.94,3.06,-.19]
+    ]:[
+      [-1.54,3.58,-.06],[-.48,4.51,.18],[.46,4.16,-.22],[1.42,4.63,.1],[2.96,3.45,-.11],[1.04,2.95,.28]
+    ];
+    for(let i=0;i<tips.length;i++){
+      const end=point(...tips[i]),start=bole([.39,.55,.82,1,.72,.52][i]),run=end.x-start.x;
+      const branch=stem(start,shift(start,.16*run,.58,turn*.11),shift(end,-.55*run,-.18,-turn*.15),
+        end,.105+.065*(1-Math.abs(i-2)/4),.018,lite?6:10,7);
+      for(let k=0;k<5;k++){
+        const base=branch(.32+.155*k),angle=(k*2.4+rand()*.8)+i;
+        const dx=.43*Math.cos(angle)+.12*run,dz=.36*Math.sin(angle);
+        const tip=shift(base,dx,.32+rand()*.27,dz);
+        const fork=stem(base,shift(base,dx*.16,.14,dz*.2),shift(tip,-dx*.3,-.03,-dz*.27),tip,.049,.008,5,5);
+        // Some shoots hang below the branch while others fill its sunward edge.
+        // Distribute them down the fork, leaving the junction with the trunk visible.
+        const shoots=lite?5:10;
+        for(let j=0;j<shoots;j++){
+          const heading=angle+j*2.4+rand()*.52;
+          const rise=j%3===1?-.12-rand()*.19:.13+rand()*.31;
+          sprig(fork(.19+.81*j/(shoots-1)),heading,.26+.37*rand(),rise);
+        }
+        if(k===3)star(stars,tip.x,tip.y+.03,tip.z,.021,rgb("#c3d8cf"));
+      }
+    }
+    const wood=M.merge(...limbs);
+    wood.smooth=true;
+    if(!lite && typeof document!=="undefined"){
+      const bounds=S.boundsOf(wood);
+      wood.imageSurface={canvas:BL.pokerShrineTrees.barkAtlas(),version:1,
+        atlas:true,atlasMin:bounds.min,atlasMax:bounds.max,rect:[0,0,1,1],smooth:true};
+    }
+    leaves.castShadow=stars.castShadow=false;
+    const parts=[wood,leaves,stars].map(BL.pokerMarble.staticMesh);
+    entryTrees.set(key,parts);
+    return parts;
+  };
   // One painted sheet shared by the whole arcade. Draw in metres with the same origin as
   // the ribs. The boundary of the glass is cut by the mesh, so the opening needs no alpha.
   const paintGlass=lite=>{
@@ -384,5 +468,5 @@
       gate.glow=bays[0].n.glow;gate.highlight=bays[0].n.highlight;
     };
   };
-  BL.pokerChapelLights={build,illuminate,border};
+  BL.pokerChapelLights={build,illuminate,border,entryTree};
 })();
