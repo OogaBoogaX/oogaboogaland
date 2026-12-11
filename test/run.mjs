@@ -42904,6 +42904,57 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
       seen.both && seen.bet && seen.label.startsWith("Bet 10 + 10 side") && seen.kept==="true" && seen.dropped==="false" && seen.off, JSON.stringify(seen));
   }
 }, {
+  name: "blackjack keeps the table when poker restores a seat", why: "regression: a live poker seat arriving after Sit closed blackjack during Reaching the live table and returned the Ember Den to My seat", run: async b => {
+    const seen = await b.evaluate(`(async () => {
+      const N = BL.net.state, G = BL.gameNet, B = __ooga, P = () => BL.scenes.poker.debug.poker;
+      const was = { me: N.me, games: N.games, open: G.open, fetch: window.fetch };
+      const sent = [];
+      let pokerHooks = null, pokerAt = -1, bjReceive = null;
+      const pokerLink = { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} };
+      const bjLink = { state: "connecting", refused: "", serverNow: () => Date.now(), send: () => bjLink.state === "live", close() { bjLink.state = "closed"; } };
+      const game = BL.blackjackRules.create();
+      window.fetch = (url, opts) => String(url).startsWith("/api/games/") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : was.fetch.call(window, url, opts);
+      G.open = (kind, venue, h) => {
+        if (kind === "poker") { pokerAt = Number(venue.slice(6)) - 1; pokerHooks = h; return pokerLink; }
+        if (kind === "blackjack") { bjReceive = h.state; return bjLink; }
+        return was.open(kind, venue, h);
+      };
+      N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker", "blackjack"];
+      try {
+        B.go("poker");
+        const t0 = performance.now();
+        while ((B.transitioning || B.scene !== "poker" || !P()?.session?.live || !pokerHooks) && performance.now() - t0 < 20000) {
+          B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0));
+        }
+        const table = BL.pokerRules.create();
+        table.join("bot-a", "Bot", true, 0); table.join("bot-b", "Bot", true, 1);
+        const empty = () => pokerHooks.state({ s: { v: 1, table: pokerAt, game: table.snapshot(null), setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: -1, standing: false }, clock: null } });
+        empty(); B.advance(1 / 30, 1 / 30);
+        const bj = P().blackjack;
+        const opened = bj.open(0, 3);
+        const connecting = document.querySelector("[data-bj-note]")?.textContent || "";
+        bjLink.state = "live";
+        game.join(3, "portlandhodl", false, 0);
+        bjReceive({ s: { game: game.snapshot(), seat: 3, rest: 0, afar: 0, purse: 1000, pending: true, leaving: false, setup: { host: true, awaiting: true, waiting: false, bots: 2, ...game.state.rules } } });
+        B.advance(1 / 30, 1 / 30);
+        const before = { active: bj.active, seat: bj.seat, note: document.querySelector("[data-bj-note]")?.textContent || "", status: document.querySelector("[data-bj-status]")?.textContent || "", rules: !!document.querySelector("#blackjack-rules")?.open };
+        table.join("u7", "portlandhodl", false, 2, undefined, 1000);
+        pokerHooks.state({ s: { v: 1, table: pokerAt, game: table.snapshot("u7"), setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: 2, standing: false }, clock: null } });
+        B.advance(1 / 30, 1 / 30);
+        return {
+          opened, connecting, before,
+          after: { active: bj.active, seat: bj.seat, note: document.querySelector("[data-bj-note]")?.textContent || "", status: document.querySelector("[data-bj-status]")?.textContent || "", rules: !!document.querySelector("#blackjack-rules")?.open, den: document.querySelector("#poker-panel")?.dataset.den || "", pokerSeated: document.body.hasAttribute("data-poker-seated") }
+        };
+      } finally {
+        try { P()?.blackjack?.close(); } catch {}
+        N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch;
+      }
+    })()`);
+    record("blackjack: a poker seat restored after Sit leaves the blackjack table open instead of closing it during Reaching the live table",
+      seen.opened && /Reaching the live table/.test(seen.connecting) && seen.before.active && seen.before.seat === 3 &&
+      seen.after.active && seen.after.seat === 3 && !seen.after.pokerSeated, JSON.stringify(seen));
+  }
+}, {
   name: "blackjack friend seat preview", why: "regression: a directory refresh must invalidate a stale adjacent seat choice", run: async b => {
     const seen = await b.evaluate(`(() => {
       const list = document.querySelector("#blackjack-list").cloneNode(true);
