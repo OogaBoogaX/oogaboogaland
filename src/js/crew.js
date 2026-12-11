@@ -1617,6 +1617,60 @@
     sitArm(cave, parts.armL, parts.forearmL, cave.reachL, ground);
     sitArm(cave, parts.armR, parts.forearmR, cave.reachR, ground);
   };
+  // Sitting at a table (the Ember Den's chairs, Ooga's Gambit's): the thigh swings SIT_LEGS forward and the shin
+  // folds back as far at the knee, so it hangs straight down. `bendKnees(parts, on)` swaps each leg's mesh for its
+  // folded copy (made once a mesh, in the leg's local space; cutting the faces that cross the fold keeps the long voxel
+  // faces and their shorter neighbours joined along the kneecap) and back.
+  const SIT_LEGS = -1.35;
+  const folded = new WeakMap(), straight = new WeakMap();
+  const foldedLeg = source => {
+    if (folded.has(source)) return folded.get(source);
+    const storage = BL.compactGeometry?.storageOf(source), verts = source.verts || storage?.verts;
+    if (!verts?.length) return source;
+    const out = models.geometry(), c = Math.cos(-SIT_LEGS), s = Math.sin(-SIT_LEGS);
+    let bottom = Infinity, top = -Infinity;
+    for (let i=1;i<verts.length;i+=3) { bottom=Math.min(bottom,verts[i]); top=Math.max(top,verts[i]); }
+    const knee=bottom+(top-bottom)*.40, band=(top-bottom)*.085;
+    const cuts=[knee-band,knee+band], raw=Array.from(verts), crossings=new Map();
+    const split=(indices,y) => {
+      const lower=[], upper=[];
+      let a=indices[indices.length-1];
+      for (const b of indices) {
+        const ay=raw[a*3+1], by=raw[b*3+1];
+        if ((ay<y && by>y)||(ay>y && by<y)) {
+          const key=Math.min(a,b)+"/"+Math.max(a,b)+"/"+y;
+          let n=crossings.get(key);
+          if (n===undefined) {
+            const f=(y-ay)/(by-ay); n=raw.length/3; crossings.set(key,n);
+            raw.push(raw[a*3]+f*(raw[b*3]-raw[a*3]),y,raw[a*3+2]+f*(raw[b*3+2]-raw[a*3+2]));
+          }
+          lower.push(n); upper.push(n);
+        }
+        if (by<=y) lower.push(b);
+        if (by>=y) upper.push(b);
+        a=b;
+      }
+      return [lower,upper].filter(poly=>poly.length>=3);
+    };
+    for(let j=0;j<(storage?.count ?? source.faces.length);j++) {
+      const f=storage ? BL.compactGeometry.copyFace(source,j) : source.faces[j];
+      let pieces=[Array.from(f.i)];
+      for(const cut of cuts) pieces=pieces.flatMap(poly=>poly.some(i=>raw[3*i+1]<cut)&&poly.some(i=>raw[3*i+1]>cut)?split(poly,cut):[poly]);
+      for(const i of pieces) out.faces.push({...f,i});
+    }
+    for(let i=0;i<raw.length;i+=3) {
+      const y=raw[i+1], z=raw[i+2], k=Math.max(0,Math.min(1,(knee+band-y)/(2*band)));
+      out.verts.push(raw[i],y+k*((c-1)*(y-knee)-s*z),z+k*(s*(y-knee)+(c-1)*z));
+    }
+    out.characterPart=true;
+    folded.set(source,out); straight.set(out,source); return out;
+  };
+  const bendLeg = (leg,on) => {
+    const g=leg?.geometry;
+    if(g && on && !straight.has(g)) leg.geometry=foldedLeg(g);
+    else if(g && !on && straight.has(g)) leg.geometry=straight.get(g);
+  };
+  const bendKnees = (p,on) => { bendLeg(p.legR,on); bendLeg(p.legL,on); };
   // `wind` and `stroke` as the cut has them; `stance`, 1 until the weapon goes back to its carry and 0 there.
   const swingArm = (cave, wind, stroke, stance) => {
     const parts = cave.parts, w = cave.weapon, arm = parts.armR, fore = parts.forearmR, club = parts.club, e = cave.elbow;
@@ -9061,5 +9115,5 @@
       }
     };
   };
-  BL.crew = { strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { strikeOf, create, createPets, bendKnees, SIT_LEGS, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

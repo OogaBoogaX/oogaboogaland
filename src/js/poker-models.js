@@ -1236,58 +1236,8 @@
   const GAME_LIGHTS = Float32Array.from(GAMES.flatMap(g => [g.x, 3.6, g.z, 7, 1.6, 1.2, 0.75, 0]));
   // The one sitting pose for a caveman at a table, the same for every figure: the legs forward over the chair and both
   // arms brought forward to the rail. Standing restores the original leg meshes and the crew's resting rotations.
-  const SIT_LEGS = -1.35, SIT_ARMS = -0.9, STAND_ARMS = -0.2;
-  // Bend the calf in the leg's local space. Cutting crossing faces at the fold keeps
-  // the long voxel faces and their shorter neighbours joined along the kneecap.
-  const folded = new WeakMap(), straight = new WeakMap();
-  const foldedLeg = source => {
-    if (folded.has(source)) return folded.get(source);
-    const storage = BL.compactGeometry?.storageOf(source), verts = source.verts || storage?.verts;
-    if (!verts?.length) return source;
-    const out = M.geometry(), c = Math.cos(-SIT_LEGS), s = Math.sin(-SIT_LEGS);
-    let bottom = Infinity, top = -Infinity;
-    for (let i=1;i<verts.length;i+=3) { bottom=Math.min(bottom,verts[i]); top=Math.max(top,verts[i]); }
-    const knee=bottom+(top-bottom)*.40, band=(top-bottom)*.085;
-    const cuts=[knee-band,knee+band], raw=Array.from(verts), crossings=new Map();
-    const split=(indices,y) => {
-      const lower=[], upper=[];
-      let a=indices[indices.length-1];
-      for (const b of indices) {
-        const ay=raw[a*3+1], by=raw[b*3+1];
-        if ((ay<y && by>y)||(ay>y && by<y)) {
-          const key=Math.min(a,b)+"/"+Math.max(a,b)+"/"+y;
-          let n=crossings.get(key);
-          if (n===undefined) {
-            const f=(y-ay)/(by-ay); n=raw.length/3; crossings.set(key,n);
-            raw.push(raw[a*3]+f*(raw[b*3]-raw[a*3]),y,raw[a*3+2]+f*(raw[b*3+2]-raw[a*3+2]));
-          }
-          lower.push(n); upper.push(n);
-        }
-        if (by<=y) lower.push(b);
-        if (by>=y) upper.push(b);
-        a=b;
-      }
-      return [lower,upper].filter(poly=>poly.length>=3);
-    };
-    for(let j=0;j<(storage?.count ?? source.faces.length);j++) {
-      const f=storage ? BL.compactGeometry.copyFace(source,j) : source.faces[j];
-      let pieces=[Array.from(f.i)];
-      for(const cut of cuts) pieces=pieces.flatMap(poly=>poly.some(i=>raw[3*i+1]<cut)&&poly.some(i=>raw[3*i+1]>cut)?split(poly,cut):[poly]);
-      for(const i of pieces) out.faces.push({...f,i});
-    }
-    for(let i=0;i<raw.length;i+=3) {
-      const y=raw[i+1], z=raw[i+2], k=Math.max(0,Math.min(1,(knee+band-y)/(2*band)));
-      out.verts.push(raw[i],y+k*((c-1)*(y-knee)-s*z),z+k*(s*(y-knee)+(c-1)*z));
-    }
-    out.characterPart=true;
-    folded.set(source,out); straight.set(out,source); return out;
-  };
-  const bendLeg = (leg,on) => {
-    const g=leg?.geometry;
-    if(g && on && !straight.has(g)) leg.geometry=foldedLeg(g);
-    else if(g && !on && straight.has(g)) leg.geometry=straight.get(g);
-  };
-  const bendKnees = (p,on) => { bendLeg(p.legR,on); bendLeg(p.legL,on); };
+  const SIT_LEGS = BL.crew.SIT_LEGS, SIT_ARMS = -0.9, STAND_ARMS = -0.2;
+  const bendKnees = BL.crew.bendKnees;
   const spectatorLegs = (p, seated) => {
     bendKnees(p, seated);
     const angle = seated ? SIT_LEGS : 0;
