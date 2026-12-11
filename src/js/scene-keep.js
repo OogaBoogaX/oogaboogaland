@@ -2148,6 +2148,8 @@
     };
   })();
   BL.keepTalk = talk;
+  // The boarding ring and its fence of beams (`boardMark`, `turnMark`, `BOARD_MARK.r` its radius in its own units), for the halls.
+  BL.keepMarks = { mark: (...a) => boardMark(...a), turn: (...a) => turnMark(...a), get R() { return BOARD_MARK.r; } };
   // The quest log: the Quests button beside the health and bananas (`#keep-quests-open`, a dot on it while a quest is
   // under way) opens `#keep-quests`, each accepted quest with whether it is under way or done and what to do now.
   // Shown and hidden with the status by each of the land's scenes, which hand it `hold` to stop the Ooga while it is open.
@@ -5493,18 +5495,22 @@
   // Sailed in through the skull's mouth: the visitor's rowboat or the ship they steer, its stem or stern past the
   // dark (keep-layout.js `fudMouth`). The boat stays where it lies, in the mouth; `world.keepFud` says which they
   // came in, for the way back out.
-  const fudSailedIn = (s) => {
-    const w = s.sail, f = !w && s.myBoat && s.myBoat.state === "paddling" && s.myBoat.seat.sitter ? s.myBoat : null, v = w ? w.at : f;
+  // `k`, what they came in (`row`, `small`, `large`, `galleon`), moored at the dock inside (scene-keep-halls.js) and
+  // boarded there to sail out again. One aboard another player's ship (on her deck, not at her helm) goes in with her,
+  // and comes out in a rowboat of their own, since the ship is her helmsman's.
+  const fudSailedIn = (s, elapsed) => {
+    const deck = !s.sail && s.onShip && elapsed - s.onShipAt < 0.5 ? s.onShip : null;
+    const w = s.sail || deck, f = !w && s.myBoat && s.myBoat.state === "paddling" && s.myBoat.seat.sitter ? s.myBoat : null, v = w ? w.at : f;
     if (!v) return false;
     const half = w ? v.bow : FERRY.hull[0][1], sn = Math.sin(v.yaw), cs = Math.cos(v.yaw);
     if (!L.fudMouth(v.x + sn * half, v.z + cs * half, v.x - sn * half, v.z - cs * half)) return false;
-    world.keepFud = { ship: !!w };
+    world.keepFud = { k: s.sail ? shipClass(s.sail) : "row" };
     return true;
   };
   // Back out of the mouth: the boat they went in by lies off the skull's face looking out to sea (a fresh rowboat
   // when theirs is gone), and they sit in it again on the first frame (`s.fud.seat`). Where the visitor arrives.
   const fudOut = (s) => {
-    const F = L.FUD, came = world.keepFud, w = came && came.ship ? s.mine : null;
+    const F = L.FUD, came = world.keepFud, k = came && came.k, w = k && k !== "row" && s.mine && shipClass(s.mine) === k ? s.mine : null;
     world.keepFud = null;
     if (w && w.sail.sink < 0) {
       const z = F.face + F.out + w.at.bow;
@@ -7247,23 +7253,28 @@
   // rune. A rowboat's shows only to a view within `seen` metres.
   const BOARD_MARK = { r: 0.7, beams: 12, tall: 0.38, wide: 0.2, spin: 0.3, seen: 90 };
   // One on `parent` at (x, y, z) in its frame, `k` its scale there (1 on the root, a ship's 1 / her scale on her node).
-  const boardMark = (parent, x, y, z, k = 1) => {
+  // `look`, a mark of another kind (FUD Island's green circles, `BL.keepMarks`): its ring's `tone` and beams' `beam`
+  // (keep-models.js `boardRing`, `auroraBeam`), how many beams (`beams`) and how tall and wide each is (`tall`, `wide`,
+  // in the ring's own units, so as large as `k` makes it).
+  const MARK_LOOK = { tone: 0, beam: 3, beams: BOARD_MARK.beams, tall: BOARD_MARK.tall, wide: BOARD_MARK.wide };
+  const boardMark = (parent, x, y, z, k = 1, look = MARK_LOOK) => {
     const node = createNode({ position: { x, y, z }, scale: { x: k, y: k, z: k }, sightHidden: true }), dk = BOARD_MARK.r / KM.BOARD_R;
-    addChild(node, createNode({ geometry: KM.boardRing(), rotation: { x: -Math.PI / 2, y: 0, z: 0 }, scale: { x: dk, y: dk, z: 1 }, sightHidden: true }));
+    node.ring = createNode({ geometry: KM.boardRing(look.tone), rotation: { x: -Math.PI / 2, y: 0, z: 0 }, scale: { x: dk, y: dk, z: 1 }, sightHidden: true });
+    addChild(node, node.ring);
     const fence = [];
-    for (let i = 0; i < BOARD_MARK.beams; i++) { const n = createNode({ geometry: KM.auroraBeam(3), sightHidden: true }); addChild(node, n); fence.push({ n, phase: i * 1.7 }); }
+    for (let i = 0; i < look.beams; i++) { const n = createNode({ geometry: KM.auroraBeam(look.beam), sightHidden: true }); addChild(node, n); fence.push({ n, phase: i * 1.7 }); }
     addChild(parent, node);
-    node.fence = fence;
+    node.fence = fence; node.look = look;
     return node;
   };
   // Its beams turned round it, each facing the view (`wx`, `wz` where it stands, `yaw` its frame's turn).
-  const turnMark = (node, wx, wz, yaw, t) => {
-    const turn = t * BOARD_MARK.spin, F = node.fence;
+  const turnMark = (node, wx, wz, yaw, t, eye = camera.position) => {
+    const turn = t * BOARD_MARK.spin, F = node.fence, look = node.look;
     for (let i = 0; i < F.length; i++) {
       const f = F[i], n = f.n, a = turn + i / F.length * Math.PI * 2, fx = Math.cos(a) * BOARD_MARK.r * 0.97, fz = -Math.sin(a) * BOARD_MARK.r * 0.97;
       n.position.x = fx; n.position.y = 0; n.position.z = fz;
-      n.rotation.y = Math.atan2(camera.position.x - wx, camera.position.z - wz) - yaw;
-      n.scale.x = BOARD_MARK.wide; n.scale.y = BOARD_MARK.tall * (0.8 + 0.2 * Math.sin(t * 5 + f.phase)); n.scale.z = 1;
+      n.rotation.y = Math.atan2(eye.x - wx, eye.z - wz) - yaw;
+      n.scale.x = look.wide; n.scale.y = look.tall * (0.8 + 0.2 * Math.sin(t * 5 + f.phase)); n.scale.z = 1;
       n.smokeOpacity = 0.6 + 0.4 * Math.sin(t * 6 + f.phase) ** 2;
     }
   };
@@ -9794,7 +9805,7 @@
       if (q.get("debug") === "1" && q.get("castle") === "forge") return { x: L.ARMORY.quay.x0 + 3, y: L.ARMORY.y, z: L.WEST.z, yaw: Math.PI / 2 };
       if (q.get("debug") === "1" && q.get("castle") === "storj") { const d = L.STORJ.docks[0]; return { x: L.STORJ.x + 4, y: d.y, z: d.bank - d.face * 2.5, yaw: d.face > 0 ? 0 : Math.PI }; }
       if (q.get("debug") === "1" && q.get("castle") === "outpost") { const P = L.OUTPOST.arms[1].pier; return { x: P.x1 - 2, y: L.OUTPOST.dock.y, z: (P.z0 + P.z1) / 2, yaw: -Math.PI / 2 }; }
-      if (q.get("debug") === "1" && q.get("castle") === "fud") { world.keepFud = { ship: false }; return fudOut(scene); }
+      if (q.get("debug") === "1" && q.get("castle") === "fud") { world.keepFud = { k: "row" }; return fudOut(scene); }
       if (q.get("debug") === "1" && q.get("castle") === "shards") return { x: L.SHARDS.dock.quay.x0 + 2.5, y: L.SHARDS.dock.y, z: L.SHARDS.z - 4, yaw: Math.PI / 2 };
       if (q.get("debug") === "1" && (q.get("castle") === "volcano" || q.get("castle") === "bigbtc")) return { x: L.VOLCANO.dock.quay.x0 + 2.5, y: L.VOLCANO.dock.y, z: L.VOLCANO.z - 4, yaw: Math.PI / 2 };
       if (q.get("debug") === "1" && q.has("castle") && q.get("castle") !== "0") return { x: 0, y: QUAY.y, z: (QUAY.z0 + QUAY.z1) / 2, yaw: Math.PI };
@@ -10616,7 +10627,7 @@
       // standing on the ground is asked): underground, into its cave.
       else if (!seated && feet - ground < 0.3 && L.caveAt(p.x, p.z)) { world.pilot = drivenHere.traits.name; BL.keepAudio.music.handoff(); leaving = go("keephalls", L.caveAt(p.x, p.z)); if (leaving) BL.keepLink.handoff(); }
       // Sailed in through the skull's mouth: inside FUD Island.
-      else if (!leaving && fudSailedIn(s)) { world.pilot = drivenHere.traits.name; BL.keepAudio.music.handoff(); leaving = go("keephalls", "fud"); if (leaving) BL.keepLink.handoff(); else world.keepFud = null; }
+      else if (!leaving && fudSailedIn(s, elapsed)) { world.pilot = drivenHere.traits.name; BL.keepAudio.music.handoff(); leaving = go("keephalls", "fud"); if (leaving) BL.keepLink.handoff(); else world.keepFud = null; }
       // Flown in through one of the keep's arches: on into the halls' level where it came in, still in the air.
       else if (!leaving && L.arcadeAt(feet) && Math.hypot(p.x - KEEP.x, p.z - KEEP.z) < KEEP.r - 0.8) {
         world.pilot = drivenHere.traits.name;

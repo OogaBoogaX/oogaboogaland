@@ -425,5 +425,6 @@ test("rule: the zones the halls report FUD Island's rooms under stand where the 
   const halls = globalThis.BL.zoneMap.FRAME_SETS["keep-halls"], at = (zone) => halls.find((f) => f.zone === zone);
   assert.equal(at("byzantine-keep.hfudlobby").x, LOBBY.x);
   for (let slot = 0; slot < SLOTS; slot++) for (let n = 0; n < STAGES.length; n++) assert.equal(at(`byzantine-keep.hfud${slot}s${n}`).x, A.originX(slot, n), `slot ${slot} stage ${n}`);
-  assert.equal(halls.filter((f) => f.zone.startsWith("byzantine-keep.hfud")).length, 1 + SLOTS * STAGES.length);
+  assert.equal(at("byzantine-keep.hfudend").x, A.END.x);
+  assert.equal(halls.filter((f) => f.zone.startsWith("byzantine-keep.hfud")).length, 2 + SLOTS * STAGES.length);
 });

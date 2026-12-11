@@ -112,6 +112,8 @@
     // each of its six slots the rooms of a party's run, one a stage (`FUD_STAGES` built so far).
     halls.push(Object.freeze({ zone: "byzantine-keep.hfudlobby", x: FUD_X, z: 0 }));
     for (let s = 0; s < FUD_SLOTS; s++) for (let n = 0; n < FUD_STAGES; n++) halls.push(Object.freeze({ zone: `byzantine-keep.hfud${s}s${n}`, x: FUD_X + 160 * (1 + s * FUD_STAGE_MAX + n), z: 0 }));
+    // And the way out, after the last slot's rooms (keep-fud-stages.js `END`).
+    halls.push(Object.freeze({ zone: "byzantine-keep.hfudend", x: FUD_X + 160 * (1 + FUD_SLOTS * FUD_STAGE_MAX), z: 0 }));
     return Object.freeze({ "keep-yard": Object.freeze(yard), "keep-halls": Object.freeze(halls) });
   })();
   const ORIGINS = new Map();

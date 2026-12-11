@@ -31,6 +31,9 @@
   // A tombstone: how long it stands where it landed, and how far it falls to get there.
   const TOMB = { stand: 2.4, fall: 9, pool: 14 };
   const SACKS = 14, POSTERS = 4;
+  // The circles to stand in together (the lobby's ready marker, each stage's gathering circle): green boarding rings
+  // with a fence of green light turning round their edges (scene-keep.js `BL.keepMarks`), beams about 1.6 m tall.
+  const CIRCLE = { tone: 1, beam: 0, beams: 22, tall: 0.26, wide: 0.09 };
   const tomb = () => BL.models.merge(BL.models.bevelBox({ w: 1.5, h: 2.1, d: 0.5, bevel: 0.2, color: "#4a4d52", offset: { y: 1.05 } }), BL.models.box({ w: 1.9, h: 0.3, d: 0.9, color: "#2e3034", offset: { y: 0.15 } }),
     BL.models.box({ w: 0.7, h: 0.12, d: 0.06, color: "#17181b", offset: { y: 1.45, z: 0.27 } }), BL.models.box({ w: 0.12, h: 0.7, d: 0.06, color: "#17181b", offset: { y: 1.45, z: 0.27 } }));
   const sack = () => BL.models.merge(BL.models.bevelBox({ w: 0.6, h: 0.55, d: 0.5, bevel: 0.14, color: "#7a6238", offset: { y: 0.28 } }), BL.models.box({ w: 0.24, h: 0.16, d: 0.24, color: "#5a4628", offset: { y: 0.62 } }),
@@ -38,7 +41,7 @@
   let tombGeo = null, sackGeo = null, warnGeo = null;
 
   const create = (env) => {
-    const L = env.layout, N = env.nodes, LOBBY = L.FUD_LOBBY, hud = env.hud;
+    const L = env.layout, N = env.nodes, LOBBY = L.FUD_LOBBY, END = L.FUD_END, hud = env.hud;
     // Where the run is held: the Keep's object for a signed-in visitor on a site that has it (`BL.keepLink`), else
     // this page itself, alone (`solo`: the same rules, src/js/keep-fud.js, stepped here ten times a second for a
     // party of one, so the island is played signed out and from the portable page too).
@@ -91,7 +94,7 @@
       put(KM.wordSign(stage.headline.toUpperCase(), 0.62), stage.exit.x, 6.2, wall);
       put(KM.wordSign("BLOCK " + stage.blockHeight, 0.34), stage.exit.x, L.FUD_PASS.tall + 0.55, wall);
       D.rune = put(KM.wordSign(stage.truthRune.toUpperCase(), 0.5), stage.exit.x, 7.6, wall); D.rune.visible = false;
-      D.circle = put(KM.standRing(), stage.circle.x, 0.07, stage.circle.z); D.circle.rotation.x = -Math.PI / 2; D.circle.scale.x = D.circle.scale.y = stage.circle.r / KM.STAND_R;
+      D.circle = BL.keepMarks.mark(node, stage.circle.x, 0.07, stage.circle.z, stage.circle.r / BL.keepMarks.R, CIRCLE);
       D.fill = put(KM.glowDisc(), stage.circle.x, 0.09, stage.circle.z); D.fill.rotation.x = -Math.PI / 2; D.fill.visible = false;
       if (stage.script.kind === "obits") D.count = put(KM.wordSign("OBITUARIES 0", 0.5), -stage.room.w / 2 + 0.14, 5.2, 0, Math.PI / 2);
       return D;
@@ -197,7 +200,7 @@
       else if (kind === "done") {
         const r = BL.keepProgressStore.progress.fud(e[2]);
         BL.keepArea.show("FUD Island");
-        hud.toast(`Every stage built so far is behind you · +${r.xp} XP. More are on their way.`);
+        hud.toast(`Every stage built so far is behind you · +${r.xp} XP. The way out is ahead.`);
         if (audio) audio.quest();
       }
     };
@@ -263,11 +266,28 @@
       L.setFudDoor(LOBBY, !!run && run.n === 0 && run.state === STATE.enter);
       S.onMarker = lobby && Math.hypot(p.x - LOBBY.x - LOBBY.marker.x, p.z - LOBBY.marker.z) < LOBBY.marker.r;
       if (!S.onMarker) S.readySent = false;
-      N.marker.glow = 0.6 + 0.4 * Math.sin(elapsed * 2.4);
+      // At the dock, in the white ring beside the vessel they came in: BOARD.
+      const B = N.board;
+      S.onBoard = lobby && !!B && !cave.camp.seat && feet < 1 && Math.hypot(p.x - B.x, p.z - B.z) < B.r + 0.3;
+      if (lobby) { BL.keepMarks.turn(N.marker, LOBBY.x + LOBBY.marker.x, LOBBY.marker.z, 0, elapsed, env.eye()); if (B) BL.keepMarks.turn(N.ring, B.x, B.z, 0, elapsed, env.eye()); }
+      if (lobby && S.onBoard && elapsed - S.hint > 4) { S.hint = elapsed; hud.hint(COARSE ? "Tap BOARD to sail out" : "Space: board and sail out", 3200); }
+      // The way out, after the last stage: through its door to the dock, before the vessel they came in.
+      const end = inside && !!here.fud.end;
+      if (end && p.z < END.exit.z - L.FUD_PASS.through) {
+        const V = L.VESSELS[N.vessel] || L.VESSELS.row;
+        place(cave, LOBBY.x + V.arrive.x, V.arrive.z + 2.5, 0);
+        hud.hint(COARSE ? "Your vessel is at the dock: tap BOARD in the white ring" : "Your vessel is at the dock: stand in the white ring and press Space", 5000);
+        return;
+      }
+      // The run done: each member stood in the way out, in the view and with the jetpack they came with.
+      if (run && run.state === STATE.done) {
+        if (!end) { reset(); leaveStages(); BL.keepHealth.fill(); place(cave, END.x + FS.END.arrive.x, FS.END.arrive.z, Math.PI); BL.keepArea.show("The Way Out"); }
+        return;
+      }
       if (!run) {
         // No run (none begun, or it is over or left): out of its rooms, back in the lobby as they came.
-        if (S.run) { S.run = 0; S.n = -1; S.state = -1; S.room = null; reset(); leaveStages(); if (inside && !lobby) { place(cave, LOBBY.x + FS.LOBBY.back.x, FS.LOBBY.back.z, 0); BL.keepHealth.fill(); } }
-        else if (inside && !lobby && F) { place(cave, LOBBY.x + FS.LOBBY.back.x, FS.LOBBY.back.z, 0); }
+        if (S.run) { S.run = 0; S.n = -1; S.state = -1; S.room = null; reset(); leaveStages(); if (inside && !lobby && !end) { place(cave, LOBBY.x + FS.LOBBY.back.x, FS.LOBBY.back.z, 0); BL.keepHealth.fill(); } }
+        else if (inside && !lobby && !end && F) { place(cave, LOBBY.x + FS.LOBBY.back.x, FS.LOBBY.back.z, 0); }
         return;
       }
       const R = L.fudRoom(run.slot, run.n), stage = R.fud.stage, who = run.who, row = who.find((w) => w[W.id] === mine);
@@ -314,7 +334,10 @@
       // The truth rune and the circle once the stage is passed; the door once the circle is full.
       const passed = run.state === STATE.pass || run.state === STATE.open || run.state === STATE.done;
       D.rune.visible = passed; D.rune.glow = 0.75 + 0.25 * Math.sin(elapsed * 3);
-      D.circle.glow = passed ? 0.7 + 0.3 * Math.sin(elapsed * 3.4) : 0.18;
+      // Dim, its fence down, until the stage is passed.
+      D.circle.ring.smokeOpacity = passed ? 0.75 + 0.25 * Math.sin(elapsed * 3.4) : 0.3;
+      for (let i = 0; i < D.circle.fence.length; i++) D.circle.fence[i].n.visible = passed;
+      if (passed) BL.keepMarks.turn(D.circle, R.x + stage.circle.x, stage.circle.z, 0, elapsed, env.eye());
       D.fill.visible = run.state === STATE.pass && run.gather > 0.01; D.fill.scale.x = D.fill.scale.y = stage.circle.r * 2 * Math.max(0.05, run.gather);
       L.setFudDoor(R, run.state === STATE.open || run.state === STATE.done);
       if (run.state === STATE.pass && elapsed - S.hint > 4) { const inC = who.filter((w) => w[W.circle]).length, all = who.filter((w) => !w[W.away]).length; S.hint = elapsed; hud.hint(who.some((w) => w[W.frozen]) ? "Revive your teammate, then gather in the circle" : `Stand in the circle together · ${inC} of ${all}`, 3600); }
@@ -341,12 +364,14 @@
     };
     /** The act button's word here ("" for none of this module's). */
     const prompt = () => {
+      if (S.onBoard) return "BOARD";
       if (S.onMarker) { const F = K().fud, mine = me(), row = F && F.lobby.on.find((q) => q[0] === mine); return !mine ? "" : row && row[1] ? "UNREADY" : "READY"; }
       return S.reviving ? "REVIVING" : mateNear() ? "REVIVE" : "";
     };
     /** The act button pressed: true when it was this module's to take. */
     const act = () => {
       const F = K().fud, mine = me();
+      if (S.onBoard) { env.board(); return true; }
       if (S.onMarker) {
         if (!mine) { hud.toast("Sign in to run FUD Island's stages with a party."); return true; }
         if (!F) { hud.toast("The island isn't answering. Try again in a moment."); return true; }
@@ -409,5 +434,5 @@
     const sweep = () => { if (S.world) for (const k of S.world.foes) if (K().row(k.S.share) && k.dead < 0) send("fudhit", { f: k.S.share, n: 999, push: 0, dx: 0, dz: 1, hold: 0, ash: false, mine: true }); };
     return { update, draw, act, prompt, dispose, sweep, get state() { return K().fud; }, get cam() { return S.cam; }, get frozen() { return S.frozen; }, get world() { return S.world; }, get inStage() { return !!S.cam; }, debug: S };
   };
-  BL.keepFudRun = { create, COARSE };
+  BL.keepFudRun = { create, COARSE, CIRCLE };
 })();

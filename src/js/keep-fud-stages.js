@@ -36,7 +36,11 @@
   const FUD_X = 3680, SPAN = 160, SLOTS = 6, STAGE_MAX = 6, FLOOR = 0;
   const originX = (slot, n) => FUD_X + SPAN * (1 + slot * STAGE_MAX + n);
   const origin = (slot, n) => ({ x: originX(slot, n), z: 0 });
-  const LOBBY = { x: FUD_X, z: 0, room: { w: 24, d: 30, h: 8 }, arrive: { x: 0, z: 11 }, marker: { x: 0, z: -6, r: 3 }, door: { x: 0, z: -15, half: 1.8 }, back: { x: 0, z: -11.5 } };
+  // The way out (`END`): one room for every party, past the last slot's rooms, where a party stands once its last
+  // stage is behind it: `room`, where it arrives (`arrive`, the sealed door it came by behind it) and the `exit`
+  // through its -z wall, which leads to the sea cave's dock. (The reward chamber, the Galleon's unlock, will be here.)
+  const END = { x: FUD_X + SPAN * (1 + SLOTS * STAGE_MAX), z: 0, room: { w: 16, d: 16, h: 8 }, arrive: { x: 0, z: 5 }, exit: { x: 0, z: -8, half: 1.8 } };
+  const LOBBY = { x: FUD_X, z: 0, room: { w: 24, d: 30, h: 8 }, arrive: { x: 0, z: 11 }, marker: { x: 0, z: -5, r: 4.5 }, door: { x: 0, z: -15, half: 1.8 }, back: { x: 0, z: -11.5 } };
 
   // An enemy's hit points and what one of its blows takes, by level 1 to 7.
   const LEVELS = [null, { hp: 3, blow: 1 }, { hp: 6, blow: 1 }, { hp: 10, blow: 2 }, { hp: 16, blow: 3 }, { hp: 24, blow: 3 }, { hp: 32, blow: 4 }, { hp: 42, blow: 4 }];
@@ -67,7 +71,7 @@
       id: "criminals", title: "It's only for criminals", year: 2011, cam: "third",
       headline: "2011 · It's only for criminals", truthRune: "A tool is not a crime.", blockHeight: 130000,
       room: { w: 30, d: 30, h: 9 }, entry: { x: 0, z: 13 }, spawn: spots(12.4, [-2.4, -0.8, 0.8, 2.4]),
-      exit: { x: 0, z: -15, half: 1.8 }, circle: { x: 0, z: -11.2, r: 3 },
+      exit: { x: 0, z: -15, half: 1.8 }, circle: { x: 0, z: -10.2, r: 4 },
       // Six pillars, two rows down the hall.
       solids: [-7.5, 0, 7.5].flatMap((z) => [{ x: -7.5, z, r: 1 }, { x: 7.5, z, r: 1 }]),
       // The bankers come in along the side walls and the far end.
@@ -80,7 +84,7 @@
       headline: "2011 · Bitcoin is dead", truthRune: "Still here.", blockHeight: 155000,
       // Tall, for the view from overhead.
       room: { w: 30, d: 30, h: 15 }, entry: { x: 0, z: 13 }, spawn: spots(12.4, [-2.4, -0.8, 0.8, 2.4]),
-      exit: { x: 0, z: -15, half: 1.8 }, circle: { x: 0, z: -11.2, r: 3 },
+      exit: { x: 0, z: -15, half: 1.8 }, circle: { x: 0, z: -10.2, r: 4 },
       // Eight grave plots, two rows of four.
       solids: [-5, 5].flatMap((z) => [-9, -3, 3, 9].map((x) => ({ x, z, w: 1.6, d: 2.8, h: 0.6 }))),
       // A gravedigger climbs out beside each.
@@ -91,5 +95,5 @@
     }
   ];
 
-  BL.keepFudStages = { FUD_X, SPAN, SLOTS, STAGE_MAX, FLOOR, origin, originX, LOBBY, LEVELS, CONFIG, STAGES };
+  BL.keepFudStages = { FUD_X, SPAN, SLOTS, STAGE_MAX, FLOOR, origin, originX, LOBBY, END, LEVELS, CONFIG, STAGES };
 })();

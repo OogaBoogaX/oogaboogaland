@@ -4569,12 +4569,14 @@
   // Where a ship is boarded from her dock or her helm taken: a glowing white ring, `BOARD_R` of a unit across its middle,
   // its inside clear but for a soft glow at its edge, no symbol within (the wand's loadup's ring without its rune).
   const BOARD_R = 0.4;
-  const boardRing = cached(() => lightPicture(256, 256, 128, (g, w) => {
-    const halo = g.createRadialGradient(w / 2, w / 2, w * (BOARD_R - 0.12), w / 2, w / 2, w * (BOARD_R + 0.06));
-    halo.addColorStop(0, "rgba(255, 255, 255, 0)"); halo.addColorStop(0.65, "rgba(235, 242, 255, 0.35)"); halo.addColorStop(1, "rgba(255, 255, 255, 0)");
+  // `tone` 1 the same in green: FUD Island's circles to stand in together (scene-keep-halls.js).
+  const BOARD_TONES = [[[235, 242, 255], [225, 238, 255], [255, 255, 255]], [[90, 255, 150], [70, 255, 140], [190, 255, 210]]];
+  const boardRing = variants((tone = 0) => lightPicture(256, 256, 128, (g, w) => {
+    const [haze, shine, line] = BOARD_TONES[tone], halo = g.createRadialGradient(w / 2, w / 2, w * (BOARD_R - 0.12), w / 2, w / 2, w * (BOARD_R + 0.06));
+    halo.addColorStop(0, rgba(haze, 0)); halo.addColorStop(0.65, rgba(haze, 0.35)); halo.addColorStop(1, rgba(haze, 0));
     g.fillStyle = halo; g.beginPath(); g.arc(w / 2, w / 2, w * (BOARD_R + 0.06), 0, Math.PI * 2); g.fill();
-    g.shadowColor = "rgba(225, 238, 255, 1)"; g.shadowBlur = w * 0.05;
-    g.strokeStyle = "rgba(255, 255, 255, 1)"; g.lineWidth = w * 0.03;
+    g.shadowColor = rgba(shine, 1); g.shadowBlur = w * 0.05;
+    g.strokeStyle = rgba(line, 1); g.lineWidth = w * 0.03;
     g.beginPath(); g.arc(w / 2, w / 2, w * BOARD_R, 0, Math.PI * 2); g.stroke();
   }));
   const glowRing = cached(() => lightPicture(192, 192, 96, (g, w) => {

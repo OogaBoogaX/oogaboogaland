@@ -898,6 +898,7 @@
   };
   const fudLobby = cachedSteps(function* (slice = null) { return yield* fudCarve(HL.FUD_LOBBY, slice); });
   const fudRoom = variants((n) => cachedSteps(function* (slice = null) { return yield* fudCarve(HL.fudRoom(0, n), slice); }));
+  const fudEnd = cachedSteps(function* (slice = null) { return yield* fudCarve(HL.FUD_END, slice); });
   // The sea cave's black water, about the lobby's middle, and what stands at a passage's mouth: a door of dark
   // boards banded in iron, a unit to its doorway's half width (`half`), shut across it.
   const fudWater = cached(() => {
@@ -1024,11 +1025,12 @@
     yield* iceCave.steps(slice);
     yield* fudLobby.steps(slice);
     for (let n = 0; n < HL.FUD_ROOMS.length; n++) yield* fudRoom(n).steps(slice);
+    yield* fudEnd.steps(slice);
     for (let i = 0; i < HL.ICE_CAVES.length; i++) { yield* pause(slice); iceGlyphs(i); }
     for (const p of HL.PROPS) { yield* pause(slice); prop(p); }
     for (const t of TOWERS) for (const [k, x, z, turnBy] of t.props) { yield* pause(slice); prop({ k, x, z, turn: turnBy }); }
     lamps(); torch(); floatCandle(); floatCandle(true);
   };
 
-  BL.keepHallsModels = { fudLobby, fudRoom, fudWater, fudDoor, fudPillar, fudGrave, cave, shardsCave, shardsCaveCrystals, iceCave, iceGlyphs, HEX, buildSteps, halls, liner, floors, towerLiner, towerInside, prop, torch, FLAME, lamps, glimpse, floatCandle };
+  BL.keepHallsModels = { fudLobby, fudRoom, fudEnd, fudWater, fudDoor, fudPillar, fudGrave, cave, shardsCave, shardsCaveCrystals, iceCave, iceGlyphs, HEX, buildSteps, halls, liner, floors, towerLiner, towerInside, prop, torch, FLAME, lamps, glimpse, floatCandle };
 })();
