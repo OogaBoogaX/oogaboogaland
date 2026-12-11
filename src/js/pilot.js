@@ -4155,12 +4155,13 @@
       return viewPitch;
     } };
   };
-  // A scene's camera limits applied along the line from the view's target to the eye: the eye comes in along that line to
-  // the last point the scene's own `clamp` leaves where it is, rather than being projected onto whichever room's bounds
-  // the eye happens to be in, so walking from one room or passage into another never throws the view across the gap
-  // between their bounds. `target()` names the point the view follows (null keeps the scene's clamp as it was), and one
-  // the scene's clamp would itself move keeps it too. Allocation-free: a scratch point and a march of `STEP` metres,
-  // then a bisection.
+  // A scene's camera limits applied along the line from the view's target to the eye, across the floor: the eye comes in
+  // along that line, at the height the scene's own `clamp` gives it, to the last point that clamp leaves where it is,
+  // rather than being projected onto whichever room's bounds the eye happens to be in, so walking from one room or
+  // passage into another never throws the view across the gap between their bounds. The height limits (floor, ceiling)
+  // stay projections, so a view pitched up from a distance keeps its distance and is not drawn in to the Ooga.
+  // `target()` names the point the view follows (null keeps the scene's clamp as it was), and one the scene's clamp would
+  // itself move keeps it too. Allocation-free: a scratch point and a march of `LINE_STEP` metres, then a bisection.
   const LINE_STEP = 0.2;
   const lineClamp = (clamp, target) => {
     const q = { x: 0, y: 0, z: 0 };
@@ -4168,13 +4169,16 @@
     return (p) => {
       const x = p.x, y = p.y, z = p.z;
       if (fits(x, y, z)) return false;
-      const t = target();
-      if (!t || !fits(t.x, t.y, t.z)) { clamp(p); return true; }
-      const tx = t.x, ty = t.y, tz = t.z, dx = x - tx, dy = y - ty, dz = z - tz, n = Math.max(1, Math.ceil(Math.hypot(dx, dy, dz) / LINE_STEP));
+      q.x = x; q.y = y; q.z = z; clamp(q);
+      const h = q.y, t = target();
+      if (!t || !fits(t.x, h, t.z)) { clamp(p); return true; }
+      p.y = h;
+      if (fits(x, h, z)) return true;
+      const tx = t.x, tz = t.z, dx = x - tx, dz = z - tz, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / LINE_STEP));
       let lo = 0, hi = 1;
-      for (let i = 1; i <= n; i++) { const k = i / n; if (!fits(tx + dx * k, ty + dy * k, tz + dz * k)) { hi = k; break; } lo = k; }
-      for (let i = 0; i < 8; i++) { const m = (lo + hi) / 2; if (fits(tx + dx * m, ty + dy * m, tz + dz * m)) lo = m; else hi = m; }
-      p.x = tx + dx * lo; p.y = ty + dy * lo; p.z = tz + dz * lo;
+      for (let i = 1; i <= n; i++) { const k = i / n; if (!fits(tx + dx * k, h, tz + dz * k)) { hi = k; break; } lo = k; }
+      for (let i = 0; i < 8; i++) { const m = (lo + hi) / 2; if (fits(tx + dx * m, h, tz + dz * m)) lo = m; else hi = m; }
+      p.x = tx + dx * lo; p.z = tz + dz * lo;
       return true;
     };
   };
