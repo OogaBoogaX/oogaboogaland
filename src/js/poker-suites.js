@@ -9,7 +9,6 @@
     const linkPattern=/#suite=(\d+)-(\d+)-([A-Za-z0-9_-]{43})$/;
     let invitation=linkPattern.exec(location.hash);
     if(invitation)history.replaceState(history.state,"",location.pathname+location.search);
-    let deckTable=null,blackjack=null;
     let active=-1,live=null,atTable=false,lastState="",approaching=-1,nextRequest=0;
     const element=(tag,text,parent=body)=>{
       const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;
@@ -26,12 +25,10 @@
       net.suiteCommand(op,active,views[active].generation,arg);
     };
     const stop=()=>{
-      blackjack?.close();blackjack=deckTable=null;
       live?.dispose();live=null;lastState="";active=-1;atTable=false;body.replaceChildren();status.textContent="";
       if(dialog.open)dialog.close();
     };
     const dismiss=()=>{
-      blackjack?.send({t:"leave"});
       if(live && (live.playing || live.asked || live.tables[0].snapshot().seats.some(s=>s?.id===live.identity))){
         live.action("stand");
       }
@@ -59,7 +56,7 @@
       if(live.asked)element("p","Your seat is reserved for the next hand.");
       if(!mine)return;
       if(live.host && live.setup.awaiting){
-        const setup=deckTable?{...live.setup,blinds:3,stack:10000}:live.setup;
+        const setup=live.setup;
         element("p","Open with "+BL.pokerRules.BLINDS[setup.blinds].join(" / ")+" blinds and a "+setup.stack+" chip buy-in.");
         button("Open table",()=>act("setup",{...setup,bots:0}));
       }else if(live.looking){
@@ -78,45 +75,6 @@
         button(out?"Return":"Sit out",()=>act(out?"back":"sitout"));
       }
       button("Stand up",()=>act("stand"));
-    };
-    const openDeck=(q,admitted)=>{
-      if(!q)return false;
-      if(!admitted){hud.toast("A High Rollers visit is required to play.");return true;}
-      deckTable=q;dialog.showModal();title.textContent="High Rollers · "+q.label;
-      if(q.kind==="poker"){
-        live=BL.pokerLive.createHosted(table,hud.toast,null,undefined,{name:q.name,index:BL.pokerRules.TABLES+4+q.index});
-        live.connect(0);table();
-      }else{
-        element("p","Connecting to the table…");
-        blackjack=BL.gameNet.open("blackjack",q.name,{state:msg=>{
-          if(!blackjack || deckTable!==q)return;
-          const {seat,game:s,setup,pending,leaving}=msg.s;
-          const key=[seat,s.version,setup.host,setup.awaiting,setup.waiting,pending,leaving].join("/");
-          if(key===lastState)return;
-          lastState=key;body.replaceChildren();
-          const send=m=>blackjack.send(m);
-          const cards=list=>list.map(c=>c===null?"?":BL.pokerRules.cardName(c%52)).join(" ");
-          element("p","Dealer  "+cards(s.dealer)+" · "+s.phase);
-          const row=element("div","");
-          s.seats.forEach((p,i)=>{
-            if(p)element("span",p.name+" · "+p.stack,row);
-            else if(seat<0 && !pending)button("Sit "+(i+1),()=>send({t:"sit",seat:i}),row);
-          });
-          if(seat<0 || pending || leaving)return;
-          const mine=s.seats[seat];
-          for(const h of mine.hands)element("p",cards(h.cards)+" · "+h.bet+" chips "+(h.outcome || ""));
-          if(setup.awaiting && setup.host){
-            button("Open · 100–5,000 · 10,000 buy-in",()=>send({t:"setup",min:100,max:5000,stack:10000,act:30,pace:15,bots:0}));
-          }else if(!setup.awaiting && s.phase==="bets"){
-            const n=field("Bet","number",s.rules.min);
-            n.min=s.rules.min;n.max=Math.min(mine.stack,s.rules.max);n.step=2;
-            button("Bet",()=>{if(n.reportValidity())send({t:"bet",n:n.valueAsNumber,round:s.round,v:s.version});});
-            if(mine.stack<s.rules.min)button("Refill",()=>send({t:"refill"}));
-          }else if(s.turn===seat)for(const a of s.actions)button(a,()=>send({t:"act",a,v:s.version}));
-          button("Stand up",()=>send({t:"leave"}));
-        }});
-      }
-      return true;
     };
     const render=()=>{
       if(active<0 || !dialog.open)return;
@@ -220,7 +178,7 @@
       }
       return true;
     };
-    return {near,use,openDeck,clear,update,dispose(){unsubscribe();stop();close.removeEventListener("click",dismiss);dialog.removeEventListener("cancel",cancel);}};
+    return {near,use,clear,update,dispose(){unsubscribe();stop();close.removeEventListener("click",dismiss);dialog.removeEventListener("cancel",cancel);}};
   };
   BL.pokerSuites={create};
 })();

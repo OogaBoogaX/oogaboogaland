@@ -419,8 +419,8 @@
 
   // One table's chips. `root` is the table group the pool hangs from (table-local positions).
   // `deal`, the table's dealer (poker-deal.js) where it has one: a hand's awards wait until it shows the result.
-  const createTable = (index, root, geos, deal) => {
-    const CAP = limits().CAP, holder = S.createNode(), heaps = HEAPS(); S.addChild(root, holder);
+  const createTable = (index, root, geos, deal, maxTotal = MAX_TOTAL) => {
+    const CAP = limits().CAP + 2 * (maxTotal - MAX_TOTAL) / DENOMS[PLAQUE], holder = S.createNode(), heaps = HEAPS(); S.addChild(root, holder);
     const nodes = new Array(CAP), den = new Int8Array(CAP), bucket = new Int16Array(CAP).fill(-1), mode = new Uint8Array(CAP), sorted = new Uint8Array(CAP);
     // Chips in a sitter's hand (`lend`): seat + 1, else 0. They stay in their stack's bucket, at rest, out of its columns.
     const held = new Uint8Array(CAP);
@@ -950,7 +950,7 @@
     const reconcile = (to, piles, snap) => {
       let total = 0;
       for (let b = 0; b < BUCKETS; b++) total += to[b];
-      if (total > MAX_TOTAL) throw new Error("Poker chips: a table of " + total + " is past the most the pool shows exactly (" + MAX_TOTAL + ")");
+      if (total > maxTotal) throw new Error("Poker chips: a table of " + total + " is past the most the pool shows exactly (" + maxTotal + ")");
       dense = total > TOTAL; potN = piles; gotLoose.fill(0);
       if (snap) held.fill(0);
       for (let b = 0; b < BUCKETS; b++) {
@@ -1194,13 +1194,13 @@
       // A chip's bucket, colour, resting place and turn, for the checks; null for a free one.
       chip: c => bucket[c] >= 0 ? { bucket: bucket[c], den: den[c], sorted: !!sorted[c], x: qx[c], y: qy[c], z: qz[c], yaw: qw[c], ...slopeOf(c) } : null,
       dispose: () => S.removeChild(root, holder),
-      get used() { return used; }, get busy() { return busy; }, get landed() { return flown; }, get potN() { return potN; }, get dense() { return dense; }, get stagePending() { return stagePending; }, get loose() { return loose; }, holder
+      get cap() { return CAP; }, get used() { return used; }, get busy() { return busy; }, get landed() { return flown; }, get potN() { return potN; }, get dense() { return dense; }, get stagePending() { return stagePending; }, get loose() { return loose; }, holder
     };
   };
   /** The room's chips: one table of chips for each of `tables` (the room's table views), on the lite set for Canvas 2D. */
   const create = (tables, lite = false) => {
     const geos = lite ? geometry().lite : geometry().full;
-    const list = tables.map((t, i) => createTable(i, t.root, geos, t.deal));
+    const list = tables.map((t, i) => createTable(i, t.root, geos, t.deal, t.highRoller ? R.HIGH_FELT_MAX : MAX_TOTAL));
     return {
       tables: list,
       sync: (i, s, was, calm) => list[i].sync(s, was, calm),
@@ -1208,7 +1208,7 @@
       reach: (i, j) => list[i].reach(j),
       settle: () => { for (const t of list) t.settle(); },
       liveGeometry: set => { for (const g of geos) set.add(g); },
-      stats: () => { let used = 0, busy = 0; for (const t of list) { used += t.used; busy += t.busy; } return { used, busy, cap: limits().CAP * list.length }; },
+      stats: () => { let used = 0, busy = 0; for (const t of list) { used += t.used; busy += t.busy; } return { used, busy, cap: list.reduce((n,t)=>n+t.cap,0) }; },
       dispose: () => { for (const t of list) t.dispose(); list.length = 0; }
     };
   };

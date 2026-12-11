@@ -1023,7 +1023,7 @@
   const unsubscribeChair = net.subscribeChairInvites(msg => {
     if ("sent" in msg) { BL.hud.toast(msg.sent ? "Chair invitation sent." : "The invitation could not be delivered."); return; }
     offeredChair = msg;
-    chairNotice.querySelector("p").textContent = msg.name + " invites you to seat " + (msg.seat + 1) + " at Blackjack " + (msg.table + 1) + " · " + msg.min + "-chip minimum";
+    chairNotice.querySelector("p").textContent = msg.name + " invites you to seat " + (msg.seat + 1) + " at " + (msg.table >= 7 ? "High Rollers Blackjack " + (msg.table - 6) : "Blackjack " + (msg.table + 1)) + " · " + msg.min + "-chip minimum";
     chairNotice.hidden = false;
   });
   const unsubscribeAccount = net.subscribe(window.BL.hud.showAccount);

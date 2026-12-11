@@ -1,6 +1,6 @@
 // Banana Club's floor: a polished marble hall with a dark border, a field of white veined tiles patterned with dark
 // diamonds, gold lines, two inlaid medallions, the runner of dark veined marble with its rosette of Bitcoin marks,
-// the same dark marble and rosette in an aisle down each side and a framed panel under each lounge (no red or maroon
+// the same dark marble and rosette in an aisle down each side (no red or maroon
 // anywhere on the floor), all flat and laid side by side (no layer stacked on another where it can be cut instead, for
 // the Canvas 2D sort), and on WebGL a gloss sheet over the whole polished floor but the sculpture’s plinth.
 (() => {
@@ -26,17 +26,19 @@
   const MARK = Object.freeze({ mark: "#483a26", gem: "#987341" });
   // The layout, in room metres. The runner's two lengths run between the medallions; its dark stone is STRIP_HALF
   // either side of x = 0 and its frame reaches RUNNER_HALF. The bronze-edged aisles lie between the tables' chairs and the
-  // statues' plinths, the orange panels under the far corners' lounges; each frames one rosette tile across its stone
-  // (`AISLE_FRAME`), the panel two by two (`PANEL_FRAME`), whole tiles only.
-  const WEST_EXTENSION = 12;
+  // statues' plinths; each frames one rosette tile across its stone
+  // (`AISLE_FRAME`), whole tiles only.
+  const WEST_EXTENSION = BL.pokerTreasuryLayout.westExtension;
   const CELL = 4, RUNNER_HALF = 3.65, END = 0.08, RUNS = [[6, 26], [-26, -6]];
-  const AISLE = { x0: 18.4, x1: 21.0, z0: -26, z1: 26 }, RUG_AT = { x0: 19.4, x1: 23.2, z0: -33.4, z1: -28.6 }, AISLE_FRAME = 0.55, PANEL_FRAME = 0.3;
-  const loungeZ = side => side * (RUG_AT.z0 + RUG_AT.z1) / 2;
+  const AISLE_X = 5 * CELL, AISLE_FRAME = 0.55, AISLE_HALF = TILE / 2 + AISLE_FRAME;
+  const AISLE = { x0: AISLE_X - AISLE_HALF, x1: AISLE_X + AISLE_HALF, z0: -26, z1: 26 };
   const LOCK_WELL = Object.freeze({ half:2, near:-26, far:-35.8, depth:1.46 });
   const MEDALLIONS = Object.freeze([
     { x: 0, z: 0, r: 2.6, block: [-6, -6, 6, 6], points: 16, rIn: 1.45, ro: 2.34, tips: [2.34, 1.8, 2.1, 1.8], rings: [[2.34, 2.38, GOLD], [2.38, 2.55, NERO], [2.55, 2.6, GOLD]], seed: 81 },
     { x: 0, z: 29, r: 2.8, bedY: -.85, block: [-6, 26, 6, 34], points: 8, rIn: 0.32, ro: 2.3, tips: [2.3, 1.45], rings: [[2.3, 2.38, GOLD], [2.38, 2.68, NERO], [2.68, 2.8, GOLD]], seed: 82 }
   ].map(m => Object.freeze(m)));
+  // Last full diamond before the border at Bifrost. The opposite one mirrors it across the runner.
+  const ARRIVAL_DIAMOND = Object.freeze({ x: AISLE_X - CELL / 2, z: MEDALLIONS[1].block[3] - CELL });
   // Cross sections of the glazed channel. The same corners cut the stone, support
   // the brass frame and bound each pane. Both lanes share a pane until they fork.
   const FORK = 6, BANK = 2.84, CHANNEL_HALF = MEDALLIONS[1].ro*Math.sin(Math.PI/8), OUTLET = 28, TRACK_Y = -.68;
@@ -123,11 +125,10 @@
   };
   // The runner's dark stone, as rectangles [x0, z0, x1, z1] (polished: under the gloss sheet).
   const STRIP = Object.freeze(RUNS.map(([a, b]) => Object.freeze([-STRIP_HALF, a + END, STRIP_HALF, b - END])));
-  // The orange aisles and lounge panels, as rectangles [x0, z0, x1, z1] (polished, under the gloss sheet; the gold seam
+  // The side aisles, as rectangles [x0, z0, x1, z1] (polished, under the gloss sheet; the gold seam
   // lines stop at them). There is no cloth on the floor.
   const INLAYS = Object.freeze([
-    [AISLE.x0, AISLE.z0, AISLE.x1, AISLE.z1], [-AISLE.x1, AISLE.z0, -AISLE.x0, AISLE.z1],
-    [RUG_AT.x0, RUG_AT.z0, RUG_AT.x1, RUG_AT.z1], [-RUG_AT.x1, -RUG_AT.z1, -RUG_AT.x0, -RUG_AT.z0]
+    [AISLE.x0, AISLE.z0, AISLE.x1, AISLE.z1], [-AISLE.x1, AISLE.z0, -AISLE.x0, AISLE.z1]
   ].map(c => Object.freeze(c)));
   const rgbs = new Map(), rgb = hex => { if (!rgbs.has(hex)) rgbs.set(hex, hexToRgb(hex)); return rgbs.get(hex); };
   // A flat polygon of [x, z] points at height y, wound to face up.
@@ -237,9 +238,7 @@
   // Which part of the floor a 4 m cell is (columns 0 to 12 from x -24, rows 0 to 18 from z -36).
   const kindOf = (col, row) => {
     const edgeCol = col === 0 || col === 12, aisleCol = col === 1 || col === 11;
-    const loungeRow = col < 2 ? 18 - row : row;
     if (col===6 && (row===1 || row===2)) return "lock";
-    if ((edgeCol || aisleCol) && (loungeRow === 1 || loungeRow === 2)) return "lounge";
     if (edgeCol || row === 0 || row === 18) return "border";
     if (row >= 3 && col >= 5 && col <= 7) return "band";
     if (aisleCol && row >= 3 && row <= 15) return "aisle";
@@ -411,23 +410,10 @@
     skirt(geo, bx0, bz0, bx1, bz1, TOP, SKIRT, WHITE);
     return geo;
   };
-  // The stone pieces round a lounge's rug (both lounges), each a veined tile of its own size: field white inside the
-  // border's line at |x| 22, dark beyond it.
-  const lounge = lite => {
-    const parts = [], xs = [18, RUG_AT.x0, 22, RUG_AT.x1, 26], zs = [-34, RUG_AT.z0, -30, RUG_AT.z1, -26];
-    let seed = 70;
-    for (const sx of [-1, 1]) for (let i = 0; i + 1 < xs.length; i++) for (let k = 0; k + 1 < zs.length; k++) {
-      const x0 = xs[i], x1 = xs[i + 1], z0 = zs[k], z1 = zs[k + 1], mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
-      seed++;
-      if (mx > RUG_AT.x0 && mx < RUG_AT.x1 && mz > RUG_AT.z0 && mz < RUG_AT.z1) continue;
-      const dark = mx > 22, g = tile(x1 - x0 - 0.02, z1 - z0 - 0.02, seed, dark ? NERO : WHITE, dark ? VEINS.border : VEINS.field, lite ? 1 : 3, dark || lite ? BOLD : FINE);
-      parts.push(M.moved(M.merge(g), sx * mx, TILE_Y, sx * mz));
-    }
-    return M.merge(...parts);
-  };
   // Gold lines on the seams: the band's edges, every third seam, and a fillet round the field at the border, broken
   // wherever they would cross an inlay or a medallion's block.
   const LINE_ZONES = [[-LOCK_WELL.half,LOCK_WELL.far,LOCK_WELL.half,LOCK_WELL.near], ...RUNS.map(([a, b]) => [-RUNNER_HALF, a, RUNNER_HALF, b]), ...MEDALLIONS.map(m => m.block), ...INLAYS];
+  const seamX = Object.freeze([-22, -18, -6, 6, 18, 22]);
   const goldLines = () => {
     const parts = [], W = 0.04;
     const run = (along, at, from, to) => {
@@ -445,7 +431,7 @@
         a = Math.max(a, c1);
       }
     };
-    for (const x of [-22, -18, -6, 6, 18, 22]) run("z", x, -34, 34);
+    for (const x of seamX) run("z", x, -34, 34);
     for (const z of [-34, -30, -18, -6, 6, 18, 30, 34]) run("x", z, -22, 22);
     const g = M.merge(...parts); g.castShadow = false;
     return g;
@@ -472,7 +458,9 @@
   // The gloss sheet: the hall's floor inside its walls less the sculpture’s plinth, in its node's xy plane
   // facing +z (the node lays it face up, so its y runs along the room's -z).
   const glossGeometry = () => once("gloss", () => {
-    const geo = { verts: [], faces: [], lines: [], castShadow: false, reflector: true, gloss: GLOSS, trimReflectionInstances: true };
+    const {lift,bounds}=BL.pokerTreasuryLayout;
+    const geo = { verts: [], faces: [], lines: [], castShadow: false, reflector: true, gloss: GLOSS, trimReflectionInstances: true,
+      polishRegion:[bounds.x0,bounds.x1,lift.z+lift.half,11] };
     const add = (pts, glossScale = 1) => {
       let area = 0;
       for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; area += a[0] * b[1] - b[0] * a[1]; }
@@ -482,11 +470,12 @@
       geo.faces.push({ i: ids, color: [0, 0, 0], emissive: 0, glossScale });
     };
     const G=BL.pokerGlazing;
-    const xs = new Set([-24.25 - WEST_EXTENSION, G.westDoor.sillInner, 24.25, -6, 6,-LOCK_WELL.half,LOCK_WELL.half]);
-    const zs = new Set([-36.4, 36.4, -6, 6, -G.OPEN, G.OPEN, 26,34,LOCK_WELL.near,LOCK_WELL.far]);
+    const xs = new Set([-24.25 - WEST_EXTENSION, G.westDoor.sillInner, lift.x-lift.half,lift.x+lift.half, 24.25, -6, 6,-LOCK_WELL.half,LOCK_WELL.half]);
+    const zs = new Set([-36.4, lift.z+lift.half, 36.4, -6, 6, -G.OPEN, G.OPEN, 26,34,LOCK_WELL.near,LOCK_WELL.far]);
     const X = [...xs].sort((a, b) => a - b), Z = [...zs].sort((a, b) => a - b);
     const bare = (x, z) => (Math.abs(x) < 6 && (Math.abs(z) < 6 || (z>26 && z<34))) ||
       (Math.abs(x)<LOCK_WELL.half && z>LOCK_WELL.far && z<LOCK_WELL.near) ||
+      (Math.abs(x-lift.x)<lift.half && z<lift.z+lift.half) ||
       (x<G.westDoor.sillInner && Math.abs(z)<G.OPEN);
     for (let k = 0; k + 1 < Z.length; k++) {
       const z0 = Z[k], z1 = Z[k + 1], mz = (z0 + z1) / 2;
@@ -527,11 +516,10 @@
       field: lite ? [liteTile(3.98, 3.98)] : yield* each([0, 1, 2, 3, 4, 5], i => tile(3.98, 3.98, 11 + i, WHITE, tf, 8, FINE)),
       border: yield* each([0, 1], i => tile(3.98, 3.98, 21 + i, NERO, tb, nb)),
       band: yield* each([0, 1, 2], i => tile(6 - RUNNER_HALF - 0.02, 3.98, 51 + i, WHITE, tf, lite ? 1 : 4, wl)),
-      narrow: tile(AISLE.x0 - 18 - 0.02, 3.98, 61, WHITE, tf, lite ? 1 : 2, wl),
-      wide: yield* each([0, 1], i => tile(22 - AISLE.x1 - 0.02, 3.98, 62 + i, WHITE, tf, lite ? 1 : 3, wl)),
-      lounge: yield* at(() => lounge(lite)), runner: yield* at(() => inset(runner(RUNS[0][0], RUNS[0][1], lite), spans, lite)), rosette: lite ? null : yield* at(rosette),
+      aisleInner: tile(AISLE.x0 - 18 - 0.02, 3.98, 61, WHITE, tf, lite ? 1 : 2, wl),
+      aisleOuter: yield* each([0, 1], i => tile(22 - AISLE.x1 - 0.02, 3.98, 62 + i, WHITE, tf, lite ? 1 : 3, wl)),
+      runner: yield* at(() => inset(runner(RUNS[0][0], RUNS[0][1], lite), spans, lite)), rosette: lite ? null : yield* at(rosette),
       aisle: yield* at(() => inlay(AISLE.x1 - AISLE.x0, AISLE.z1 - AISLE.z0, AISLE_FRAME, lite, 903)),
-      panel: yield* at(() => inlay(RUG_AT.x1 - RUG_AT.x0, RUG_AT.z1 - RUG_AT.z0, PANEL_FRAME, lite, 905)),
       medallions: yield* each(MEDALLIONS, m => inset(medallion(m, lite), spans, lite && !m.bedY)), lines: yield* at(goldLines), corners: lite ? null : yield* at(corners)
     };
     cache.set(key, p);
@@ -544,32 +532,39 @@
   const build = (lite = false) => {
     const p = parts(lite), root = S.createNode(), medallions = [];
     const put = (geo, x, y, z, yaw = 0) => { const n = S.createNode({ geometry: geo, position: { x, y, z } }); n.rotation.y = yaw; S.addChild(root, n); return n; };
+    // Cut the last marble course at the vault face. Full squares protrude through the glass into the ice.
+    const { x0, x1, z1: vaultZ } = BL.pokerTreasuryLayout.bounds;
+    const vaultTile = (x, end, seed) => {
+      // At the two corners the course also ends under the side sills.
+      const left = Math.max(x0, x - CELL / 2), right = Math.min(x1, x + CELL / 2);
+      put(tile(right - left - .02, end - vaultZ - .02, seed, NERO, VEINS.border, lite ? 1 : 2),
+        (left + right) / 2, TILE_Y, (vaultZ + end) / 2, seed & 1 ? Math.PI : 0);
+    };
     for (let row = 0; row < 19; row++) for (let col = 0; col < 13; col++) {
       const x = (col - 6) * CELL, z = (row - 9) * CELL, kind = kindOf(col, row), turn = ((row * 5 + col * 3) & 3) * Math.PI / 2;
       if (kind === "field") put(p.field[(row * 7 + col * 3) % p.field.length], x, TILE_Y, z, turn);
-      else if (col===6 && row===0) put(tile(3.98, LOCK_WELL.far+38-.02, 22, NERO, VEINS.border, 2), 0, TILE_Y, (LOCK_WELL.far-38)/2);
+      else if (row === 0) vaultTile(x, col === 6 ? LOCK_WELL.far : z + CELL / 2, 21 + (col & 1));
       else if (kind === "border") put(p.border[(row + col) & 1], x, TILE_Y, z, turn);
       else if (kind === "band" && col !== 6 && runnerRow(row)) put(p.band[(row + col) % 3], Math.sign(x) * (RUNNER_HALF + (6 - RUNNER_HALF) / 2), TILE_Y, z, (row & 1) * Math.PI);
       else if (kind === "aisle") {
         const s = Math.sign(x);
-        put(p.narrow, s * (18 + AISLE.x0) / 2, TILE_Y, z, (row & 1) * Math.PI);
-        put(p.wide[row & 1], s * (22 + AISLE.x1) / 2, TILE_Y, z, (row >> 1 & 1) * Math.PI);
+        put(p.aisleInner, s * (18 + AISLE.x0) / 2, TILE_Y, z, (row & 1) * Math.PI);
+        put(p.aisleOuter[row & 1], s * (22 + AISLE.x1) / 2, TILE_Y, z, (row >> 1 & 1) * Math.PI);
       }
     }
     for (let col = 1; col <= WEST_EXTENSION / CELL; col++) for (let row = 0; row < 19; row++) {
       const border = row === 0 || row === 18 || col === WEST_EXTENSION / CELL;
       const tiles = border ? p.border : p.field;
-      put(tiles[(col + row) % tiles.length], -24 - col * CELL, TILE_Y, (row - 9) * CELL, ((row + col) & 3) * Math.PI / 2);
+      if (row === 0) vaultTile(-24 - col * CELL, -8.5 * CELL, 21 + (col & 1));
+      else put(tiles[(col + row) % tiles.length], -24 - col * CELL, TILE_Y, (row - 9) * CELL, ((row + col) & 3) * Math.PI / 2);
     }
-    put(p.lounge, 0, 0, 0);
     put(p.runner, 0, 0, 0); put(p.runner, 0, 0, 0, Math.PI);
     if (p.rosette) for (const [a, b] of RUNS) for (const [x, z] of tilesAlong(a, b)) put(p.rosette, x, Math.abs(x)<CHANNEL_HALF ? TRACK_Y-.09 : 0, z);
-    const aisleX = (AISLE.x0 + AISLE.x1) / 2, aisleZ = (AISLE.z0 + AISLE.z1) / 2, panelX = (RUG_AT.x0 + RUG_AT.x1) / 2;
+    const aisleZ = (AISLE.z0 + AISLE.z1) / 2;
     for (const s of [-1, 1]) {
-      put(p.aisle, s * aisleX, 0, aisleZ, s < 0 ? Math.PI : 0); put(p.panel, s * panelX, 0, loungeZ(s), s < 0 ? Math.PI : 0);
+      put(p.aisle, s * AISLE_X, 0, aisleZ, s < 0 ? Math.PI : 0);
       if (!p.rosette) continue;
-      for (const [x, z] of inlayTiles(AISLE.x1 - AISLE.x0, AISLE.z1 - AISLE.z0, AISLE_FRAME)) put(p.rosette, s * aisleX + x, 0, aisleZ + z);
-      for (const [x, z] of inlayTiles(RUG_AT.x1 - RUG_AT.x0, RUG_AT.z1 - RUG_AT.z0, PANEL_FRAME)) put(p.rosette, s * panelX + x, 0, loungeZ(s) + z);
+      for (const [x, z] of inlayTiles(AISLE.x1 - AISLE.x0, AISLE.z1 - AISLE.z0, AISLE_FRAME)) put(p.rosette, s * AISLE_X + x, 0, aisleZ + z);
     }
     for (const g of p.medallions) medallions.push(put(g, 0, 0, 0));
     if (p.corners) put(p.corners, 0, 0, 0);
@@ -578,5 +573,5 @@
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, gloss, medallions, dispose };
   };
-  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, bridgeSlab, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, MEDALLIONS, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, loungeZ, build, tiles, tilesSteps, mark, rosette });
+  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, bridgeSlab, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, seamX, RUNNER_HALF, MEDALLIONS, ARRIVAL_DIAMOND, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, build, tiles, tilesSteps, mark, rosette });
 })();

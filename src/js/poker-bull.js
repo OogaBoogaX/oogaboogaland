@@ -105,7 +105,12 @@
       clay(1.51, 1.17, 0.13 + side * 0.3, 0.245, 0.116, 0.135, -0.44, 0.055);
       clay(2.12, 0.82, 0.145 + side * 0.17, 0.11, 0.069, 0.073, -0.43, 0.024, true);
     }
-    const g = M.geometry(),
+    return surface(field,nx,ny,nz,ox,oy,oz,step,ORANGE);
+  };
+
+  // Surface nets shared by the two animal castings. One vertex per boundary cell.
+  const surface = (field,nx,ny,nz,ox,oy,oz,step,color) => {
+    const plane = nx * ny, g = M.geometry(),
       // A quad reads back at most one z plane and one row from its current surface cell.
       cells = new Int32Array(plane + nx + 1),
       strides = [1, nx, plane];
@@ -140,7 +145,7 @@
             const u = strides[(a + 1) % 3],
               v = strides[(a + 2) % 3];
             const quad = [cells[i % cells.length], cells[(i - u) % cells.length], cells[(i - u - v) % cells.length], cells[(i - v) % cells.length]];
-            M.face(g, inside ? quad : quad.reverse(), ORANGE);
+            M.face(g, inside ? quad : quad.reverse(), color);
           }
         }
     return g;
@@ -314,5 +319,5 @@
     const h = topAt((x * c - z * s) / pose.sx, (x * s + z * c) / pose.sx);
     return h === -Infinity ? h : pose.y + h * pose.sy;
   };
-  BL.pokerBull = { build, survey, topAt, worldTop, pose };
+  BL.pokerBull = { build, survey, topAt, worldTop, pose, surface, detail };
 })();

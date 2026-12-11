@@ -22,16 +22,21 @@
     return { x, z, yaw: Math.atan2(-nx, -nz), nx, nz, betX, betZ, cardX, cardZ, insureX, insureZ, at,
       sideX: sides.map(p => p[0]), sideZ: sides.map(p => p[1]) };
   });
-  const layout = () => Array.from({ length: R.TABLES }, (_, i) => ({
-    x: BL.pokerGlazing.WEST_X + 9.6, z: ((R.TABLES - 1) / 2 - i) * 9
-  }));
-  const blocks = tables => tables.flatMap(t => [
-    { x: t.x, z: t.z + BACK + B * .225, hx: A, hz: B * .225 },
-    { x: t.x, z: t.z + BACK + B * .625, hx: A * .9, hz: B * .175 },
-    { x: t.x, z: t.z + BACK + B * .9, hx: A * .6, hz: B * .1 },
-    { x: t.x, z: t.z + DEALER, hx: .5, hz: .43 },
-    ...seats.map(p => ({ x: t.x + p.x, z: t.z + p.z, hx: .38, hz: .36 }))
-  ]);
+  // The dealer's local +z points east into the casino. The two pairs flank the temple door at z=0.
+  const hallYaw=Math.PI/2;
+  const layout=()=>[21.5,9.5,-9.5,-21.5].map(z=>({x:BL.pokerTreasuryLayout.deck.blackjackX,z,yaw:hallYaw}));
+  const hallSeats=seats.map(s=>({x:s.z,z:-s.x,nx:s.nz,nz:-s.nx,yaw:s.yaw+hallYaw}));
+  const footprint=[
+    {x:0,z:BACK+B*.225,hx:A,hz:B*.225},
+    {x:0,z:BACK+B*.625,hx:A*.9,hz:B*.175},
+    {x:0,z:BACK+B*.9,hx:A*.6,hz:B*.1},
+    {x:0,z:DEALER,hx:.5,hz:.43},
+    ...seats.map(s=>({x:s.x,z:s.z,hx:.38,hz:.36}))
+  ];
+  // The hall and terrace tables both face east into the casino.
+  const blocks=tables=>tables.flatMap(t=>footprint.map(b=>({
+    x:t.x+Math.sign(t.yaw)*b.z,z:t.z-Math.sign(t.yaw)*b.x,hx:b.hz,hz:b.hx
+  })));
   // Two brass waves identify the waterfront on the entrance board and above every blackjack felt.
   const wave = (x, y, z, scale) => {
     const lines = [];
@@ -170,7 +175,7 @@
     g.normals = normals;
     return g;
   };
-  const build = (places, kit, lite) => {
+  const build = (places, kit, lite, hallFixtures = true) => {
     const PM = BL.pokerModels, felt = top(lite), chips = BL.pokerChips, base = cutBase(kit.base);
     const chipsByDetail = chips.geometry();
     const tray = floatTray(lite);
@@ -196,7 +201,7 @@
       }
       return columns.get(key);
     };
-    const cable = M.merge(M.beam(0, 3.8, 0, 0, BL.pokerVault.FOOT, 0, .035, "#b49252"),
+    const cable = hallFixtures && M.merge(M.beam(0, 3.8, 0, 0, BL.pokerVault.FOOT, 0, .035, "#b49252"),
       M.box({ w: 1.34, h: .55, d: .11, color: "#16423e", offset: { x: 0, y: 4.17, z: 0 } }),
       wave(0, 4.17, .077, .88), wave(0, 4.17, -.077, .88));
     const node = (root, geometry, x=0, y=0, z=0) => {
@@ -205,6 +210,7 @@
     const seatRing = M.ring({ r: .42, thickness: .045, y: .06, color: "#f6d389", segments: 24 });
     return places.map((p, i) => {
       const root = S.createNode({ position: { x: p.x, y: 0, z: p.z } });
+      root.rotation.y=p.yaw;
       const body = node(root, felt), chairs = [], wagers = [], gives = seats.map(() => []), actors = [], stacks = seats.map(() => []), held = new Int32Array(R.SEATS).fill(-1);
       const composition = new Uint16Array(chips.DENOMS.length);
       const marker = node(root, seatRing); marker.visible = false;
@@ -212,9 +218,11 @@
         marker.visible = j >= 0;
         if (marker.visible) { marker.position.x = seats[j].x; marker.position.z = seats[j].z; }
       };
-      const numerals = BL.poolModels.carve(String(i + 1), { joined: true, cell: .09, color: "#ffe1a1", emissive: .55 });
-      const digit = M.moved(numerals.geometry, -numerals.width / 2 + .09, 4.76, 0);
-      node(root, M.merge(M.box({ w: .66, h: .62, d: .12, color: "#16423e", offset: { x: 0, y: 4.57, z: 0 } }), digit, M.turnedY(M.merge(digit), Math.PI)));
+      if (hallFixtures) {
+        const numerals = BL.poolModels.carve(String(i + 1), { joined: true, cell: .09, color: "#ffe1a1", emissive: .55 });
+        const digit = M.moved(numerals.geometry, -numerals.width / 2 + .09, 4.76, 0);
+        node(root, M.merge(M.box({ w: .66, h: .62, d: .12, color: "#16423e", offset: { x: 0, y: 4.57, z: 0 } }), digit, M.turnedY(M.merge(digit), Math.PI)));
+      }
       node(root, base);
       // The float behind the betting arc uses the same denominations as the wagers on the felt.
       let colours = lite ? chipsByDetail.lite : chipsByDetail.full;
@@ -227,8 +235,8 @@
         for (const pile of stacks) for (const n of pile) n.geometry = column(next, n.denom, n.chips);
         for (const pile of [...wagers, ...gives]) for (const chip of pile) chip.geometry = next[chip.denom];
       };
-      const shade = node(root, kit.shade);
-      node(root, cable);
+      const shade = hallFixtures ? node(root, kit.shade) : null;
+      if (hallFixtures) node(root, cable);
       for (const s of seats) {
         const chair = node(root, kit.chair, s.x, 0, s.z); chair.rotation.y = s.yaw; chairs.push(chair);
         wagers.push([]);
@@ -373,5 +381,5 @@
       return { root, body, chairs, shade, agent, dealer, markChair, figures, chipDetail, sync };
     });
   };
-  BL.blackjackFloor = { FELT_Y, seats, layout, blocks, build, wayfinder };
+  BL.blackjackFloor = { DEALER_Z:DEALER, FELT_Y, seats, hallSeats, layout, blocks, build, wayfinder };
 })();

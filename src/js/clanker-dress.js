@@ -580,7 +580,7 @@
     o[0] = aw * bx + ax * bw + ay * bz - az * by; o[1] = aw * by - ax * bz + ay * bw + az * bx; o[2] = aw * bz + ax * by - ay * bx + az * bw; o[3] = aw * bw - ax * bx - ay * by - az * bz; return o; };
   const qrot = (o, q, x, y, z) => { const qx = q[0], qy = q[1], qz = q[2], qw = q[3], tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
     o[0] = x + qw * tx + qy * tz - qz * ty; o[1] = y + qw * ty + qz * tx - qx * tz; o[2] = z + qw * tz + qx * ty - qy * tx; return o; };
-  const ID = [0, 0, 0, 1], FORES = ["foreR", "foreL"];
+  const ID = [0, 0, 0, 1], FORES = ["foreR", "foreL"], ARMS = ["armR", "armL"], SHINS = ["shinR", "shinL"];
   // A bone's turn in its rig's frame (below the rig's root), into `out`.
   const turnOf = (bone, r, out, chain) => { out[0] = out[1] = out[2] = 0; out[3] = 1; chain.length = 0;
     for (let n = bone; n && n !== r.root; n = n.parent) chain.push(n);
@@ -644,7 +644,8 @@
     // What it wears and holds: { bone, node, kind, hand }, put on whichever rig shows (moved across as the look changes).
     const worn = [];
     let on = null;
-    const bends = { foreR: 0, foreL: 0 }, bent = { foreR: 0, foreL: 0 };
+    const shoulders = { armR: 0, armL: 0 };
+    const twists = { foreR: 0, foreL: 0 }, bends = { foreR: 0, foreL: 0 }, bent = { foreR: 0, foreL: 0 };
     // the lab item's holder on the left fist (its transform makes the item, as the driver poses it, land in the fist)
     const holder = createNode(); holder.quaternion = [0, 0, 0, 1];
     worn.push({ bone: "foreL", node: holder, kind: "item" });
@@ -661,6 +662,29 @@
       bent.foreL = bends.foreL - 1.15 * itemK; bent.foreR = bends.foreR;
       if (r.armL && (bent.foreL || bent.foreR)) { const axes = elbowAxes(form);
         for (let i = 0; i < 2; i++) { const fore = FORES[i], a = bent[fore]; if (!a) continue; const k = axes[fore], s = Math.sin(a / 2); qa[0] = k[0] * s; qa[1] = k[1] * s; qa[2] = k[2] * s; qa[3] = Math.cos(a / 2); const q = r[fore].quaternion; qmul(q, qa, q); } }
+      if (shoulders.armL || shoulders.armR) for (const arm of ARMS) {
+        const a=shoulders[arm]/2;
+        if (!a) continue;
+        qa[0]=Math.sin(a);qa[1]=qa[2]=0;qa[3]=Math.cos(a);
+        const q=r[arm].quaternion;qmul(q,qa,q);
+      }
+      // Roll around the forearm's own length after flexion so the cuff and the hand turn together.
+      if (twists.foreR || twists.foreL) for (const fore of FORES) {
+        const a = twists[fore] / 2;
+        if (!a) continue;
+        qa[0] = qa[2] = 0; qa[1] = Math.sin(a); qa[3] = Math.cos(a);
+        const q = r[fore].quaternion; qmul(q, q, qa);
+      }
+      // On a stool the thighs keep the seated pose, while the calves and shoes hang as they do standing.
+      if (state.stool) {
+        const standing = ref(form);
+        for (const shin of SHINS) {
+          turnOf(r[shin].parent, r, qa, chain);
+          qa[0] = -qa[0]; qa[1] = -qa[1]; qa[2] = -qa[2];
+          turnOf(standing[shin], standing, qb, chain);
+          qmul(r[shin].quaternion, qa, qb);
+        }
+      }
       // the second rig (the outfit's side of a veil) in the same pose
       const r2 = second && rigs[second] ? rigs[second].r : null;
       lean(r, weld, host.swap);
@@ -724,7 +748,10 @@
       // a rigid piece on a bone, at its place there (or `place(box)`, from the bone's box in its own frame)
       piece: (bone, geometry, place) => wear(bone, geometry, "", typeof place === "function" ? place(box(form(), bone)) : place),
       // an elbow bent by `angle` (radians, negative bringing the forearm up ahead) over whatever the body's pose has
-      bend: (hand, angle) => { bends[hand === "R" ? "foreR" : "foreL"] = angle; },
+      bend: (hand, angle, twist = 0, shoulder = 0) => {
+        const i = hand === "R" ? 0 : 1;
+        bends[FORES[i]] = angle; twists[FORES[i]] = twist; shoulders[ARMS[i]] = shoulder;
+      },
       liveGeometry: (set) => { for (const w of worn) { if (w.node.geometry) set.add(w.node.geometry); for (const c of w.node.children) if (c.geometry) set.add(c.geometry); } } };
   };
   // The new head's and forearm's boxes, for pieces placed against them by hand.

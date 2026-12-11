@@ -193,6 +193,7 @@ export class Room extends DurableObject {
         this.rollers=state;
         for(const g of state.grants.slice())if(!this.players.has(g.id) && !g.until)rollers.disconnect(state,g.id,Date.now());
         if(state.catch && !this.players.has(state.catch.id))rollers.disconnect(state,state.catch.id,Date.now());
+        if(state.shaft && !this.players.has(state.shaft.id))state.shaft=null;
         state.chase=state.chase.filter(a=>this.players.has(a.id));
         this.advanceRollers();
       });
@@ -415,40 +416,44 @@ export class Room extends DurableObject {
 
   showRollers(p) {
     if(!this.rollers || p.zone!=="emberden")return;
-    const {revision,floor,trip,guards,catch:held,pane}=this.rollers;
-    this.send(p.ws,{t:"rollers",revision,floor,trip,guards,held,pane,admitted:!!rollers.guest(this.rollers,p.id)});
+    const {revision,floor,trip,calls,guards,catch:held,shaft,pane}=this.rollers;
+    this.send(p.ws,{t:"rollers",revision,floor,trip,lowerCallAt:calls.find(c=>c.floor===0)?.at,guards,held,shaft,pane,warningUntil:rollers.warningUntil(this.rollers,p.id),admitted:!!rollers.guest(this.rollers,p.id)});
   }
 
   advanceRollers() {
     const s=this.rollers,now=Date.now();
     clearTimeout(this.rollerTimer);
-    const prior=s.catch,trip=s.trip;
+    const prior=s.catch,shaft=s.shaft,trip=s.trip;
     rollers.advance(s,this.players,now);
     s.revision++;
     for(const p of this.players.values()){
       if(p.zone!=="emberden")continue;
-      if(prior && !s.catch && prior.id===p.id || trip && trip!==s.trip && trip.riders.some(r=>r.id===p.id)){
+      if(shaft && !s.shaft && p.shaftFall)this.background(this.checkShaftFall(p));
+      if(shaft && !s.shaft && shaft.id===p.id || prior && !s.catch && prior.id===p.id || trip && trip!==s.trip && trip.riders.some(r=>r.id===p.id)){
         this.saveAttachment(p);this.dirty=true;this.scheduleFlush();
       }
       this.showRollers(p);
     }
     // A pursuit can be reconstructed from saved poses. Commit phase transitions and trips,
     // never write storage for each step along a patrol route.
-    if(!s.chase.length || s.catch!==prior || trip!==s.trip || !this.rollerSaved || now-this.rollerSaved>=1000){
-      this.rollerSaved=now;this.background(this.ctx.storage.put("rollers",s));
+    if(!s.chase.length || s.catch!==prior || s.shaft!==this.rollerSavedShaft || trip!==s.trip || !this.rollerSaved || now-this.rollerSaved>=1000){
+      this.rollerSaved=now;this.rollerSavedShaft=s.shaft;this.background(this.ctx.storage.put("rollers",s));
     }
     const wait=rollers.delay(s,now);
     if(Number.isFinite(wait))this.rollerTimer=setTimeout(()=>this.advanceRollers(),wait);
   }
 
-  async rollerEntry(p,floor) {
+  async rollerEntry(p,floor,check=false) {
     const s=this.rollers,token=p.connectionToken;
     if(!s || this.copy || p.suite || p.suiteEntry || p.rollerCheck || p.held || !p.body || p.zone!=="emberden" || p.cabinet ||
       rollers.controlled(s,p.id) || (floor==null?!rollers.over(p):!rollers.near(p,floor)))return;
     p.rollerCheck=true;
     try{
-      const qualified=floor===rollers.HEIGHT || !!rollers.guest(s,p.id) || await rollers.qualifies(this.env,p.id);
+      const qualified=floor===rollers.HEIGHT && !s.trip && s.floor===floor || !!rollers.guest(s,p.id) || await rollers.qualifies(this.env,p.id);
       if(this.players.get(p.id)!==p || p.connectionToken!==token || !p.body || p.held || p.zone!=="emberden")return;
+      if(check){
+        this.send(p.ws,{t:"rollers",eligible:qualified});return;
+      }
       if(floor==null){
         if(!rollers.over(p))return;
         rollers.visit(s,p,qualified,Date.now());
@@ -462,21 +467,45 @@ export class Room extends DurableObject {
     }finally{p.rollerCheck=false;}
   }
 
+  async checkShaftFall(p) {
+    const s=this.rollers,fall=p.shaftFall;
+    if(this.copy || p.suite || p.suiteEntry || p.cabinet || !fall || fall.checking || fall.retry>Date.now() || s.shaft || !rollers.atShaftBottom(p) || !p.body || p.held || p.zone!=="emberden" || rollers.controlled(s,p.id))return;
+    fall.checking=true;
+    try {
+      const qualified=await rollers.qualifies(this.env,p.id);
+      if(this.players.get(p.id)!==p || p.shaftFall!==fall || p.suite || p.suiteEntry || p.cabinet || p.zone!=="emberden" || !p.body || p.held ||
+        !rollers.atShaftBottom(p) || rollers.controlled(s,p.id) || s.shaft)return;
+      p.shaftFall=null;
+      if(qualified)return;
+      rollers.leave(s,p.id);
+      s.shaft=rollers.shaftCatch(p.id,p.x,p.y,p.z,Date.now());
+      this.advanceRollers();
+    } catch {fall.retry=Date.now()+1000;}
+    finally {fall.checking=false;}
+  }
+
   rollerPose(p,msg) {
     if(!this.rollers || p.zone!=="emberden")return true;
     const s=this.rollers;
-    if(rollers.controlled(s,p.id))return false;
+    const rider=rollers.passenger(s,p.id);
+    if(rider){p.shaftFall=null;return rollers.walkPose(s,rider,msg,Date.now());}
+    if(s.shaft?.id===p.id || s.catch?.id===p.id || rollers.vacantEntry(s,p,msg,Date.now()))return false;
+    if(rollers.shaftFall(!!p.shaftFall,p.y,msg.x,msg.y,msg.z)){
+      p.shaftFall??={};
+      if(rollers.atShaftBottom(msg) && !s.shaft && !p.shaftFall.checking)this.background(Promise.resolve().then(()=>this.checkShaftFall(p)));
+    }else p.shaftFall=null;
     const grant=rollers.guest(s,p.id),chasing=s.chase.some(a=>a.id===p.id);
     if(rollers.over(msg)){
       if(grant)grant.until=0;
       else if(!chasing && !p.rollerCheck)this.background(Promise.resolve().then(()=>this.rollerEntry(p,null)));
-    }else if((grant || chasing) && !rollers.near(msg,rollers.HEIGHT)){
+    }else if(chasing || grant && !rollers.withinVisit(msg)){
       rollers.leave(s,p.id);this.advanceRollers();
     }
     return true;
   }
 
   exitRollers(p,lost) {
+    p.shaftFall=null;
     const s=this.rollers;
     if(!s || !rollers.guest(s,p.id) && !s.chase.some(a=>a.id===p.id) && !rollers.controlled(s,p.id))return;
     if(lost)rollers.disconnect(s,p.id,Date.now());
@@ -1195,7 +1224,8 @@ export class Room extends DurableObject {
     // Duels save their own attachments as they change (duel.js).
     if (msg.t === "chair-invite") {
       const q = this.players.get(msg.to);
-      const ok = q && q !== p && BLEND.group(p.zone) === "emberden" && p.pokerVoice === 8 + msg.table &&
+      const ok = q && q !== p && BLEND.group(p.zone) === "emberden" && p.pokerVoice === (msg.table < 7 ? 8 + msg.table : 20 + msg.table - 7) &&
+        (msg.table < 7 || this.deckGuest(p.id)) &&
         !p.pm.blocked.includes(q.id) && !q.pm.blocked.includes(p.id) &&
         takeToken(this.pmAccount(p).invite, PM_INVITE_HZ, p.seenAt, PM_INVITE_BURST);
       if (ok) this.send(q.ws, { t: msg.t, from: p.login, name: p.display || p.login, table: msg.table, seat: msg.seat, friend: msg.friend, min: msg.min });
@@ -1209,7 +1239,15 @@ export class Room extends DurableObject {
       if (!p.controlBucket) p.controlBucket = { tokens: CONTROL_BURST, at: p.seenAt };
       if (!takeToken(p.controlBucket, CONTROL_HZ, p.seenAt, CONTROL_BURST)) return;
     }
-    if(msg.t==="lift")return this.rollerEntry(p,msg.floor);
+    if(msg.t==="lift"){
+      if(msg.exit!==undefined){
+        if(this.rollers && rollers.exitTrip(this.rollers,p,msg.exit,Date.now())){
+          this.saveAttachment(p);this.dirty=true;this.advanceRollers();this.scheduleFlush();
+        }
+        return;
+      }
+      return this.rollerEntry(p,msg.floor,msg.check);
+    }
     if(msg.t==="suite"){if(!p.suitePending)return this.suiteCommand(p,msg);return;}
     if (msg.t === "studio") {
       this.studioMessage(p, msg);
@@ -1317,6 +1355,7 @@ export class Room extends DurableObject {
     } else if (msg.t === "poker-voice") {
       const near = msg.near ?? null;
       if (BLEND.group(p.zone) !== "emberden" || msg.table === p.pokerVoice && String(near) === String(p.pokerNear ?? null)) return;
+      if ((msg.table >= 16 || (Array.isArray(near) ? near.some(id => id >= 16) : near >= 16)) && !this.deckGuest(p.id)) return;
       p.pokerVoice = msg.table; p.pokerNear = near;
       p.sent = null;
       // Also closes the receiver's tracks for players at the table it left.

@@ -40,6 +40,10 @@
   // The starting stacks a hosted table's first player may choose: what a seat sits down with and refills to (10,000 is
   // 100 big blinds at the top blinds). A table playing one holds up to FELT_MAX where players bring their own chips, else nine seats of it (`setStack`).
   const STACKS = Object.freeze([1000, 2500, 5000, 10000]);
+  const HIGH_MULTIPLIER = 50;
+  const HIGH_BLINDS = Object.freeze(BLINDS.map(pair => Object.freeze(pair.map(n => n * HIGH_MULTIPLIER))));
+  const ALL_BLINDS = [...BLINDS, ...HIGH_BLINDS];
+  const HIGH_STACKS = Object.freeze([50000, 100000, 250000, 500000]);
   // The times between hands a table's host may choose, seconds from a hand's end to the next deal: about what the dealer
   // takes to show the result, collect and shuffle, or longer.
   const PACES = Object.freeze([10, 15, 20]);
@@ -67,7 +71,7 @@
   const TABLE_MAX = 20 * BUY_IN;
   // The most any table holds once a hosted table's starting stack raises its own limit (`setStack`). poker-chips.js sizes
   // its pool from this.
-  const FELT_MAX = 1000000;
+  const FELT_MAX = 1000000, HIGH_FELT_MAX = SEATS * HIGH_STACKS[HIGH_STACKS.length-1];
   // A hand's public presentation sequence (#955): what the table shows, in the order the engine did it, as flat triples
   // `kind, a, b` in the snapshot's `sequence` (its index over three is the event's place in the hand, and with `hand`
   // its id). HOLE seat round, one card at a time from left of the button round twice; FOLD seat; BURN; BOARD slot (the
@@ -425,7 +429,7 @@
     // The blinds, one of BLINDS, changed between hands only, from the next hand on.
     const setBlinds = (sb, bb) => {
       if (playing()) throw new Error("Change the blinds between hands");
-      if (!BLINDS.some(b => b[0] === sb && b[1] === bb)) throw new Error("Unknown blinds");
+      if (!ALL_BLINDS.some(b => b[0] === sb && b[1] === bb)) throw new Error("Unknown blinds");
       if (small === sb && big === bb) return;
       small = sb; big = bb; log(`Blinds now ${small}/${big}`);
     };
@@ -437,13 +441,13 @@
     // A hosted table's starting stack, one of STACKS: its limit becomes FELT_MAX where players bring their own chips, else
     // nine seats of it, never under TABLE_MAX nor what it holds now, so its players' starting chips fit on the felt.
     const setStack = stack => {
-      if (!STACKS.includes(stack)) throw new Error("Unknown starting stack");
-      limit = racks ? FELT_MAX : Math.max(TABLE_MAX, SEATS * stack, total());
+      if (!STACKS.includes(stack) && !HIGH_STACKS.includes(stack)) throw new Error("Unknown starting stack");
+      limit = racks ? Math.max(total(), HIGH_STACKS.includes(stack) ? HIGH_FELT_MAX : FELT_MAX) : Math.max(TABLE_MAX, SEATS * stack, total());
     };
     // Up to `to` (BUY_IN, or a hosted table's starting stack, one of STACKS).
     const refill = (id, to = BUY_IN) => {
       if (playing()) throw new Error("Refill between hands");
-      if (to !== BUY_IN && !STACKS.includes(to)) throw new Error("Unknown starting stack");
+      if (to !== BUY_IN && !STACKS.includes(to) && !HIGH_STACKS.includes(to)) throw new Error("Unknown starting stack");
       const s = seats.find(s => s && s.id === id);
       if (!s || s.stack >= to) return;
       makeRoom(to - s.stack);
@@ -651,9 +655,9 @@
         gone = Array.isArray(c.gone) ? c.gone : [];
         draw = Array.isArray(c.draw) && c.draw.length === SEATS ? c.draw : null;
         // A record from before a table had its own blinds plays SMALL/BIG.
-        const b = BLINDS.find(x => x[0] === c.small && x[1] === c.big) || BLINDS[0];
+        const b = ALL_BLINDS.find(x => x[0] === c.small && x[1] === c.big) || BLINDS[0];
         small = b[0]; big = b[1];
-        limit = Number.isSafeInteger(c.limit) && c.limit >= TABLE_MAX && c.limit <= FELT_MAX ? c.limit : TABLE_MAX;
+        limit = Number.isSafeInteger(c.limit) && c.limit >= TABLE_MAX && c.limit <= HIGH_FELT_MAX ? c.limit : TABLE_MAX;
       }
     });
     if (sealed) Object.assign(api, {
@@ -842,6 +846,6 @@
     return passive;
   };
   const botAction = (table, id) => { const d = botDecide(table, id); if (d) table.act(id, d.action, d.amount); };
-  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, PACES, buyRange, unitOf, chipOf, snapBet, STYLES, STYLE_STACKS, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle, won,
+  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, HIGH_FELT_MAX, SMALL, BIG, BLINDS, STACKS, HIGH_MULTIPLIER, HIGH_BLINDS, HIGH_STACKS, PACES, buyRange, unitOf, chipOf, snapBet, STYLES, STYLE_STACKS, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle, won,
     create: ({ racks = false, draw = false } = {}) => create(false, null, racks, draw), createSealed: initial => create(true, initial), botDecide, botAction, botStyle: styleOf, cardName, chen, equity, strength };
 })();

@@ -26,5 +26,5 @@ export const gameName = (kind, venue, env) => {
 export const kindOf = (name) => {
   const [kind, venue, version, rest] = String(name).split(":");
   const k = GAME_KINDS.get(kind);
-  return k && rest === undefined && k.venues.includes(venue) && version === `v${k.version}` ? k : null;
+  return k && rest === undefined && (k.venues.includes(venue) || k.retiredVenues?.includes(venue)) && version === `v${k.version}` ? k : null;
 };

@@ -93,7 +93,7 @@
   // `seat(on)` hears the visitor sit down and stand up (the Ember Den tab turns to their seat).
   // The emote row's scrolling, wired on the first visit and kept with the row for the page life.
   let rowScroll = null;
-  const create = ({ act, emote, shuffle, setView, peek, stand, seat, tools, canvas, hud, faceFor = null, personAt = null }) => {
+  const create = ({ act, emote, shuffle, setView, peek, stand, seat, tools, canvas, hud, places = BL.pokerModels.TABLES, faceFor = null, personAt = null }) => {
     const el = document.querySelector('[data-seated="root"]');
     // What is glanced at now and then lives in the side sheet's Ember Den tab (index.html `#poker-panel`, which sheet.js
     // offers while this shows): the table's facts, the views and the table options, moved there once for the page life.
@@ -955,10 +955,10 @@
       let first = -1, last = -1;
       for (let k = 0; k < 5; k++) if (boardAt[k] >= 0) { if (first < 0) first = k; last = k; }
       if (first < 0) return false;
-      const M = BL.pokerModels, T = M.TABLES[tableAt], slots = M.ZONES.slots, hw = M.CARD_W / 2 + BOARD_PAD, hd = M.CARD_L / 2 + BOARD_PAD;
+      const M = BL.pokerModels, T = places[tableAt], slots = M.ZONES.slots, hw = M.CARD_W / 2 + BOARD_PAD, hd = M.CARD_L / 2 + BOARD_PAD;
       const x0 = T.x + Math.min(slots[first].x, slots[last].x) - hw, x1 = T.x + Math.max(slots[first].x, slots[last].x) + hw, z0 = T.z + slots[first].z - hd, z1 = z0 + 2 * hd;
       for (let i = 0; i < 4; i++) {
-        const at = project(i === 0 || i === 3 ? x0 : x1, M.FELT_Y, i < 2 ? z0 : z1);
+        const at = project(i === 0 || i === 3 ? x0 : x1, (T.y || 0) + M.FELT_Y, i < 2 ? z0 : z1);
         if (!at) return false;
         quadX[i] = at.x; quadY[i] = at.y;
       }
@@ -1282,10 +1282,10 @@
       c.save();
       c.textAlign = "left"; c.textBaseline = "alphabetic"; c.lineJoin = "round";
       if (labelsWanted && shown && tableAt >= 0) {
-        const T = BL.pokerModels.TABLES[tableAt], seats = BL.pokerModels.SEATS;
+        const T = places[tableAt], seats = BL.pokerModels.SEATS;
         for (let j = 0; j < 9; j++) {
           if (!labelOn[j]) continue;
-          const at = project(T.x + seats[j].x, LABEL_Y, T.z + seats[j].z);
+          const at = project(T.x + seats[j].x, (T.y || 0) + LABEL_Y, T.z + seats[j].z);
           if (!at) continue;
           const w = labelW[j], x = Math.round(at.x - w / 2), y = Math.round(at.y);
           c.fillStyle = j === (snap ? snap.turn : -1) ? "rgba(70,52,16,0.86)" : "rgba(20,40,32,0.78)";
@@ -1315,8 +1315,8 @@
       timer.on = on;
       if (!on) return timer;
       labelFonts();
-      const M = BL.pokerModels, T = M.TABLES[tableAt], j = snap.turn, nx = lineFX[j], nz = lineFZ[j];
-      timer.x = T.x + lineCX[j]; timer.z = T.z + lineCZ[j]; timer.y = M.FELT_Y + 0.006; timer.yaw = Math.atan2(-nx, -nz);
+      const M = BL.pokerModels, T = places[tableAt], j = snap.turn, nx = lineFX[j], nz = lineFZ[j];
+      timer.x = T.x + lineCX[j]; timer.z = T.z + lineCZ[j]; timer.y = (T.y || 0) + M.FELT_Y + 0.006; timer.yaw = Math.atan2(-nx, -nz);
       const mine = own >= 0 && snap.turn === own, f = Math.max(0, Math.min(1, mark.fraction)), stage = stageOf(mine, mark.bank, f);
       const seconds = Math.min(99, mark.seconds), steps = Math.round(f * 240);
       // (a number, not a string: built every frame a clock runs, it allocates nothing)

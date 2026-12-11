@@ -416,7 +416,7 @@ test("a table that fails to let go of an account on deletion is asked again", as
     if (id.name === TABLE && n === 1) throw new Error("overloaded");
     return true;
   } }) };
-  assert.equal(await forgetGameAccounts({ GAMES }, 123, [0]), poker.venues.length + blackjack.venues.length + rescue.venues.length, "every table confirmed in the end");
+  assert.equal(await forgetGameAccounts({ GAMES }, 123, [0]), poker.venues.length + blackjack.venues.length + blackjack.retiredVenues.length + rescue.venues.length, "every table confirmed in the end");
   assert.equal(tries.get(TABLE), 2);
   assert.equal(tries.get("poker:table-2:v1"), 1);
 });
@@ -550,14 +550,14 @@ test("the lobby reads every table's public summary once, then serves it from the
 test("deleting an account reaches every table that keeps chips", async () => {
   const forgotten = [];
   const GAMES = { idFromName: (name) => ({ name }), get: (id) => ({ forgetAccount: async (name, who) => { assert.equal(name, id.name); forgotten.push([name, who]); return true; } }) };
-  assert.equal(await forgetGameAccounts({ GAMES }, 123), poker.venues.length + blackjack.venues.length + rescue.venues.length);
-  assert.deepEqual(forgotten.map(([name]) => name), [...poker.venues.map(v => gameName("poker", v)), ...blackjack.venues.map(v => gameName("blackjack", v)), gameName(rescue.id, "dsb")]);
+  assert.equal(await forgetGameAccounts({ GAMES }, 123), poker.venues.length + blackjack.venues.length + blackjack.retiredVenues.length + rescue.venues.length);
+  assert.deepEqual(forgotten.map(([name]) => name), [...poker.venues.map(v => gameName("poker", v)), ...blackjack.venues.map(v => gameName("blackjack", v)), "blackjack:hr-b3:v1", "blackjack:hr-b4:v1", gameName(rescue.id, "dsb")]);
   assert.ok(forgotten.every(([, who]) => who === 123));
   const { worker } = routeFixture({ cast: CAST });
   forgotten.length = 0;
   const response = await worker.fetch(new Request(`${SITE}/api/me`, { method: "DELETE", headers: { origin: SITE, cookie: "__Host-obl_session=held" } }), { SITE_ORIGIN: SITE, DB: database("new-ooga"), GAMES });
   assert.equal(response.status, 204);
-  assert.equal(forgotten.length, poker.venues.length + blackjack.venues.length + rescue.venues.length, "DELETE /api/me asked every table");
+  assert.equal(forgotten.length, poker.venues.length + blackjack.venues.length + blackjack.retiredVenues.length + rescue.venues.length, "DELETE /api/me asked every table");
 });
 
 // ---------- review findings (#967) ----------
@@ -2439,8 +2439,8 @@ test("private voice stays inside an admitted generation, even for linked account
   assert.deepEqual(peers.get(1),[2]);assert.deepEqual(peers.get(2),[1]);assert.deepEqual(peers.get(3),[]);assert.deepEqual(peers.get(4),[]);
 });
 
-test("eight High Rollers venues require the current visit for admission and again when taking a seat",async()=>{
-  for(const kind of ["poker","blackjack"])for(let i=1;i<=4;i++){
+test("six High Rollers venues require the current visit for admission and again when taking a seat",async()=>{
+  for(const [kind,count] of [["poker",4],["blackjack",2]])for(let i=1;i<=count;i++){
     const h=harness({bank:rich(1)}),name=gameName(kind,"hr-"+(kind==="poker"?"p":"b")+i);
     await h.ready();
     let allowed=false;
@@ -2454,6 +2454,7 @@ test("eight High Rollers venues require the current visit for admission and agai
     allowed=false;await h.send(ws,{t:"sit",seat:0});
     assert.equal(ws.closed.reason,"visit ended");
   }
+  for(const venue of ["hr-b3","hr-b4"])assert.equal(gameName("blackjack",venue),"");
 });
 
 test("a private hand uses the shared wallet, hides hole cards from admitted spectators and settles a revoked seat",async()=>{

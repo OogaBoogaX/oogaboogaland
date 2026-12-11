@@ -334,24 +334,22 @@
     return (watcherHead = M.merge(...parts));
   };
   const staffDresses = new Map();
-  // The waiter carries the tray on a right arm held forward at `TRAY_ARM`: the tray is built level at the hand as the
-  // arm holds it, then turned back into the hanging arm's frame.
+  // The tray and both glasses share a level frame at the waiter's right fist.
   const TRAY_ARM = -1.2, HAND = 0.83;
   const staffDress = (type) => {
     let dress = staffDresses.get(type);
     if (dress) return dress;
     if (type === "waiter") {
-      const hy = -HAND * Math.cos(TRAY_ARM) + 0.17, hz = -HAND * Math.sin(TRAY_ARM) + 0.12;
-      const drinks = [-.12,.12].map((x,kind)=>M.turnedX(BL.pokerTerrace.cocktail(x,hy+.03,hz,kind),-TRAY_ARM));
+      const lip = M.lathe({ segments: 24, profile: [[0, 0], [.27, 0], [.303, .029], [.303, .049], [.293, .052], [.28, .027], [0, .027]], color: "#c89c59", emissive: .34 });
+      const liner = M.lathe({ segments: 24, profile: [[.279, .027], [.279, .03], [0, .03]], color: "#193b38", emissive: .19 });
       dress = {
         head: null,
         // A white mess jacket with gold buttons over a black bow tie.
         torso: M.merge(box(0.9, 0.66, 0.64, "#1d1a1c", 0, 0.58), box(0.3, 0.52, 0.08, SHIRT, 0, 0.68, 0.34),
           box(0.06, 0.06, 0.04, "#d8b45a", 0, 0.38, 0.34), box(0.06, 0.06, 0.04, "#d8b45a", 0, 0.26, 0.34),
           box(0.24, 0.09, 0.08, BLACK, 0, 0.88, 0.4), box(0.08, 0.1, 0.1, BLACK, 0, 0.88, 0.42)),
-        // The tray flat on the hand, a little ahead of it, with removable drinks for the service loop.
-        drinks,
-        arm: M.turnedX(M.moved(M.lathe({ segments: 14, profile: [[0, 0], [0.3, 0], [0.3, 0.03], [0, 0.03]], color: "#c9ccd0" }), 0, hy, hz), -TRAY_ARM),
+        arm: M.moved(M.merge(lip, liner), 0, .17, .12),
+        drinks: [-.127, .127].map(x => ({ x, y: .2, z: .12 })),
         sleeve: M.merge(box(0.4, 0.62, 0.43, SHIRT, 0, -0.29, 0.025), box(0.41, 0.1, 0.44, "#dcd6c4", 0, -0.62, 0.025))
       };
     } else if (type === "pitBoss") {
@@ -429,5 +427,13 @@
     drunk: Object.freeze(["Was it red? It was red.", "Who moved the floor?", "I'm fine. The room isn't.", "Where did my hat go? Oh.", "One more hand. Or two.", "Hic. Excuse me, chair."])
   });
 
-  BL.pokerCrowdModels = { watcher, CAST, TYPES, LOUNGE, SMOKERS, CIGAR_TIP, HIP, castFor, staffFor, seatTraits, seatFigure, staffDress, TRAY_ARM, TRAY_HAND: HAND, LINES };
+  const houseAgent=(parent,x,z,yaw,watch=false)=>{
+    const rig=BL.agent.create({groundAt:()=>0,x,z,managed:true,scale:BL.pokerModels.DEALER_SCALE});
+    rig.poseManaged(1,x,0,z,yaw,0,false,true);
+    if(rig.wear.fitted){rig.wear.outfit(watch?"security":"poker");
+      // a guard watching the deck wears the floor's sunglasses and earpiece
+      if(watch)rig.wear.piece("head",watcher(),BL.clankerDress.FACE,"head");}
+    BL.scene.addChild(parent,rig.root);return rig;
+  };
+  BL.pokerCrowdModels = { houseAgent, watcher, CAST, TYPES, LOUNGE, SMOKERS, CIGAR_TIP, HIP, castFor, staffFor, seatTraits, seatFigure, staffDress, TRAY_ARM, TRAY_HAND: HAND, LINES };
 })();
