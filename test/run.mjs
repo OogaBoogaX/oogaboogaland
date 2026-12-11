@@ -47062,8 +47062,28 @@ const pokerCrossingChecks = (BL) => {
     const c = Math.cos(k * Math.PI / 4), s = Math.sin(k * Math.PI / 4), I = C.ISLE, f = v => Math.sign(v) * Math.pow(Math.abs(v), 2 / I.n);
     return [I.cx + (I.a - C.PARAPET.t - 1.5) * f(s), I.cz + (I.b - C.PARAPET.t - 1.5) * f(c)];
   });
-  record("crossing: a lap of the island inside its parapet stays on the ground",
-    ring8.every((p, i, a) => C.clear(p[0], p[1], a[(i + 1) % 8][0], a[(i + 1) % 8][1], r)) &&
+  // The grove's trunks stand against the parapet and plug the rim lane where they stand, so the lap is walked round
+  // them rather than along the chords between the eight points: every point is reached over the island's ground, by
+  // moves the walk rule allows, from the first (the one at the landing), and none sits in a trunk or off the ground.
+  const lap = (() => {
+    const step = .5, seen = new Set(), reached = [], key = (i, j) => i + "," + j, start = ring8[0];
+    const at = (i, j) => [start[0] + i * step, start[1] + j * step], queue = [[0, 0]];
+    seen.add(key(0, 0));
+    while (queue.length) {
+      const [i, j] = queue.pop(), [x, z] = at(i, j);
+      reached.push([x, z]);
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+        const ni = i + di, nj = j + dj, k = key(ni, nj);
+        if (seen.has(k) || (!di && !dj)) continue;
+        const [nx, nz] = at(ni, nj);
+        if (!C.rim(nx, nz, C.PARAPET.t + r) || !C.clear(x, z, nx, nz, r)) continue;
+        seen.add(k);
+        queue.push([ni, nj]);
+      }
+    }
+    return ring8.every(([x, z]) => reached.some(([cx, cz]) => Math.hypot(cx - x, cz - z) <= step && C.clear(cx, cz, x, z, r)));
+  })();
+  record("crossing: a lap of the island inside its parapet stays on the ground, round the grove's trunks", lap &&
     !C.clear(C.ISLAND.x0 + 2, bayMid, C.ISLAND.x0 - 1, bayMid, r));
   record("crossing: the back wall has no door", !C.clear(C.X, C.BACK_Z - 1, C.X, C.BACK_Z + 1, r) && !C.clear(C.X, C.BACK_Z + 1, C.X, C.BACK_Z - 1, r));
   {
@@ -47254,7 +47274,10 @@ const pokerIsleChecks = (BL) => {
       const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
       if (up > 0 && Math.max(a[1], b[1], c[1]) > -.05) covered += up / 2;
     }
-    const share = (covered + C.CHAPEL.w * C.CHAPEL.d) / area;
+    // The garden's glass channel, with its own lining under the glass, takes the ground's place in the slot from the
+    // forecourt's rim to the chapel's sill (the slot is the channel's width, and its lining ends a sill past the front wall).
+    const CMD = BL.pokerCrossingModels, slot = 2 * (CMD.APPROACH + .012) * (C.LAND_Z - C.FRONT_Z - CMD.SILL + .012);
+    const share = (covered + C.CHAPEL.w * C.CHAPEL.d + slot) / area;
     record(`island (${tier}): the ground and the chapel cover the island's outline to within 2%`, Math.abs(share - 1) <= .02,
       JSON.stringify({ covered: +covered.toFixed(1), area: +area.toFixed(1), share: +share.toFixed(4) }));
     // Rule: the parapet stands all round the rim and is open only where the deck lands: a level ray from the island's
@@ -52253,6 +52276,13 @@ const petRideChecks = BL => {
   records.get(81).rest=[0,3,0,0,0,0];tick(1);const remoteExit=R.pet.ride.kind===0;
   records.get(81).rest=0;tick(180);
   const remoteRestDown=atHeel();
+  const rec=records.get(81), fixed={x:R.pet.x,z:R.pet.z,yaw:R.pet.heading,step:R.pet.step};
+  rec.weapon=4;
+  for(let i=0;i<90;i++){rec.yaw+=Math.PI/45;tick(1);}
+  const planted=R.pet.x===fixed.x&&R.pet.z===fixed.z&&R.pet.heading===fixed.yaw&&R.pet.step===fixed.step;
+  for(let i=0;i<30;i++){rec.x+=0.04;tick(1);}
+  record("pets: turning in combat holds a remote companion in place until its owner moves",
+    planted&&R.pet.step>fixed.step&&Math.hypot(R.pet.x-fixed.x,R.pet.z-fixed.z)>0.1);
   records.delete(81);tick(1);const removed=!rdog.parent;
   record("pets: a live player's dog trots after their shared movement, catches up, relocates and disposes cleanly, and rides the hat from the existing jet state",
     remoteHeel&&remoteUp&&remoteFlying&&remoteDown&&lag&&remoteTrots&&followed&&snapped&&remoteRest&&remoteExit&&remoteRestDown&&removed,JSON.stringify({remoteHeel,remoteUp,remoteFlying,remoteDown,lag,remoteTrots,followed,snapped,remoteRest,remoteExit,remoteRestDown,removed}));
@@ -55516,7 +55546,9 @@ const raceRigChecks = async () => {
     // The dealer basin shades displaced water and feathers the opacity at its viewing point.
     // Gallery code samples the static glyph atlas with per-column offsets and world-space cooling.
     // The amber outlet samples the fixed water-to-code wash from the same atlas.
-    "2b48bb748f3cbf19bc95dbaa49fd6c0a75a458bfca860d90403ab8aec0f67729",
+    // The chapel's garden channel (uCanvasCurve -3) filters the glyph rows it compresses at grazing angles; every
+    // other canvas surface keeps its -2 path, so ordinary output is unchanged.
+    "adc9039c35926e4d8f862987a3793b0ef1563af977394cc4788d40402e5dc5a6",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));

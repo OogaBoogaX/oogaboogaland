@@ -305,10 +305,29 @@
         if (fits && hi < 0) hi = s;
         if (hi >= 0) { if (fits) lo = s; else break; }
       }
-      const mid = Math.round((lo + hi) / 2);
-      seat.r[a] = reach * mid / steps;
-      seat.y[a] = heights[mid];
+      let stand = Math.round((lo + hi) / 2);
+      // On the dragon's side of a raised crown, tuck its flank against the stem.
+      // Stop before its footprint would climb above the original standing surface.
+      if (dog.reptile && dog.petSize === "small" && a === 3 * n / 4 && lo > 0 && heights[lo - 1] > heights[stand]) {
+        const surface = heights[stand];
+        while (stand > lo && heights[stand - 1] === surface) stand--;
+      }
+      seat.r[a] = reach * stand / steps;
+      seat.y[a] = heights[stand];
       if (dog.petSize === "small" && !Number.isFinite(seat.y[a])) seat.shoulder = true;
+    }
+    if (dog.reptile && dog.tail && dog.petSize === "small" && !seat.shoulder) {
+      // In model units, the tail lies along -Z until it clears the rear edge of the crown.
+      const edge = (cz - minZ) * head.scale.z / dog.scale.z;
+      let behind = -(dog.spine?.[0].position.z || 0), previous = 0;
+      seat.tailBend = [];
+      for (let joint = dog.tail; joint; joint = joint.children[0]) {
+        behind -= joint.position.z;
+        const t = clamp((behind - edge + .35) / 1.22, 0, 1);
+        const pitch = -1.42 * t * t * (3 - 2 * t);
+        seat.tailBend.push(pitch - previous);
+        previous = pitch;
+      }
     }
     if (seats.size >= HAT_SEAT_LIMIT) seats.delete(seats.keys().next().value);
     seats.set(key, seat);
@@ -383,6 +402,12 @@
   // parent frame, so the pet keeps to the hat through every turn and tilt of the head. Writes in place; allocates nothing.
   const poseHatRide = (ride, node, m, dt) => {
     const seat = ride.seat, n = seat.r.length, calm = CALM.matches;
+    // The dragon plants its feet opposite the apple leaf (+X) and looks along the head's forward axis (+Z).
+    if (seat.tailBend) {
+      const side = 3 * n / 4;
+      posePetFrame(ride, node, m, seat.cx - seat.r[side], seat.y[side], seat.cz, 0, 0, 0);
+      return;
+    }
     if (dt > 0 && !calm) {
       const go = HAT_RIDE.speed * dt;
       ride.angle += ride.dir * go; ride.run += go; ride.step += go * 9;
@@ -448,6 +473,8 @@
     };
     const attachPet = (cave) => {
       const node = cave.parts.dog, p = node.position;
+      // Published character files carry the reptile rig and hat-rider trait, but no wardrobe size class.
+      if (!node.petSize && node.reptile && cave.traits.petRidesHat) node.petSize = "small";
       removeChild(cave.root, node);
       addChild(root, node);
       node.visible = false;
@@ -578,8 +605,18 @@
       const airborne = equipped && feet > ownerFloor + (powered ? 0.02 : 1.2);
       // A pet riding the hat never wears its own little jetpack.
       pet.pack.visible = equipped && !pet.ride;
-      if (pet.ride) { if (rideHat(cave, dt, equipped, tx, tz, resting)) { if (pet.reptile) BL.reptileGait.release(pet.reptile); resetPetRun(pet); return; } }
-      else if (airborne && (powered || cave.hopV >= -0.05)) pet.mode = 1;
+      if (pet.ride) {
+        if (rideHat(cave, dt, equipped, tx, tz, resting)) {
+          const ride = pet.ride;
+          if (pet.reptile) {
+            const hoppingDown = pet.mode === 5;
+            const drape = hoppingDown ? pet.reptile.perched : ride.kind === 1;
+            BL.reptileGait.release(pet.reptile, drape && ride.seat.tailBend, hoppingDown ? 1 - ride.t : ride.t);
+          }
+          resetPetRun(pet);
+          return;
+        }
+      } else if (airborne && (powered || cave.hopV >= -0.05)) pet.mode = 1;
       else if (pet.mode === 1) { pet.mode = 2; pet.fall = Math.min(0, cave.hopV); }
       if (pet.mode && !(dt > 0)) return;
       if (pet.mode && dt > 0) {
@@ -631,6 +668,11 @@
         return;
       }
       pet.flame.visible = false;
+      // A grounded pet stays where it is while its owner aims from a fixed spot.
+      // A scene's assigned mark, a landing or a relocation still gets its normal placement.
+      const planted = dt > 0 && cave.weapon?.aiming && pet.warm && !rehold && !hold && !seat && !resting && !beside
+        && Math.abs(mx) + Math.abs(my) + Math.abs(mz) < 1e-7;
+      if (planted) { tx = pet.x; tz = pet.z; pet.speed = 0; }
       const dx = tx - pet.x, dz = tz - pet.z, d = Math.hypot(dx, dz);
       let moving = false, distance = 0, snap = d > PET_SNAP, along = 0;
       const large = !!pet.reptile || pet.runHeight * node.scale.y >= RUN.height && pet.runLength * node.scale.z >= RUN.length;
@@ -680,7 +722,7 @@
           }
         }
         // At its spot and still, it turns the way its Ooga faces (or the way a held spot says).
-        if (d < 0.25 && pet.speed < 0.2) pet.heading += wrapAngle(face - pet.heading) * Math.min(1, dt * 3);
+        if (!planted && d < 0.25 && pet.speed < 0.2) pet.heading += wrapAngle(face - pet.heading) * Math.min(1, dt * 3);
       }
       // Kept from its spot by the bed (up on the cloth, a step too high to come down), it turns up there.
       pet.wait = beside && !moving && d > PET_ARRIVE ? pet.wait + Math.max(0, dt) : 0;

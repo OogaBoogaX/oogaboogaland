@@ -239,7 +239,10 @@
     // Overlapping, rounded ends keep the hide closed when the pelvic and pectoral girdles turn.
     // A bearded dragon has a broad, low ribcage between its girdles. Keep the nape and tail junction narrow.
     const spread = z => 1 + .56 * Math.sin(Math.PI * Math.max(0, Math.min(1,(z+.91)/1.98))) ** 1.4;
-    const torso = rows => dragon ? rows.map(([z,w,y,h]) => [z,w*spread(z),y,h*(1-.18*(spread(z)-1))]) : rows;
+    const torso = rows => dragon ? rows.map(([z,w,y,h]) => {
+      const breadth = spread(z), fullness = breadth - 1;
+      return [z, w*breadth, y+.06*fullness, h*(1+.43*fullness)];
+    }) : rows;
     // Sample markings in body coordinates so the saddles meet across the moving girdles.
     const dragonPigment = (u,z,noise,tail=0) => {
       const a=u*2*Math.PI, h=Math.sin(a), x=Math.abs(Math.cos(a));
@@ -709,7 +712,7 @@
     node.position.x = dragon ? .72 : 1.75;
     node.position.y = -cave.hip;
     node.position.z = -.35*cave.traits.height;
-    node.scale.x = node.scale.y = node.scale.z = dragon ? .145 : 1;
+    node.scale.x = node.scale.y = node.scale.z = dragon ? .18 : 1;
     return node;
   };
   BL.reptilePets = { create };

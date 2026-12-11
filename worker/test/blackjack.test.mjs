@@ -253,16 +253,19 @@ test("a host who keeps others waiting hands the choice on, and an empty table fo
   assert.deepEqual([host.stateFor(ash).game.rules.min, host.save()], [10, null]);
 });
 
-test("a player who stands up mid-round and sits back down can bet again", () => {
+test("a player who stands up before the deal keeps their bet and can sit back down and bet again", () => {
   const host = blackjack.create(0, {}, "blackjack:blackjack-4:v1"), bank = memoryBank(), oak = { id: 51, login: "oak" };
   const pay = at => { for (let l = host.jobs(); l.length; l = host.jobs()) for (const j of l) host.ran(j, bank.run(j, at), at); };
   host.join(oak, 0); host.message(oak, { t: "sit", seat: 3 }, 1); open(host, oak, bank, 2);
+  const chips = host.stateFor(oak).game.seats[3].stack + bank.wallets.get(51).chips;
   const bet = at => { const s = host.stateFor(oak); host.message(oak, { t: "bet", n: 10, v: s.game.version, round: s.game.round }, at); return host.stateFor(oak).game.seats[3].wager; };
   assert.equal(bet(3), 10);
-  host.message(oak, { t: "leave" }, 4); host.message(oak, { t: "sit", seat: 3 }, 5);
-  assert.deepEqual([host.stateFor(oak).seat, host.stateFor(oak).leaving], [3, false]);
-  for (let at = 4100, k = 0; k < 400 && !(host.stateFor(oak).game.phase === "bets" && host.stateFor(oak).game.round); k++, at += 500) { host.step(at); pay(at); }
-  assert.equal(bet(90000), 10);
+  // Standing up before the deal takes the bet back with the rest of the stack: nothing is lost.
+  host.message(oak, { t: "leave" }, 4); pay(4);
+  assert.deepEqual([host.stateFor(oak).seat, bank.wallets.get(51).chips], [-1, chips]);
+  host.message(oak, { t: "sit", seat: 3 }, 5); open(host, oak, bank, 5);
+  assert.equal(host.stateFor(oak).seat, 3);
+  assert.equal(bet(6), 10);
   // Back while the last sitting is still being paid in: seated again as soon as it is.
   const again = blackjack.create(0, {}, "blackjack:blackjack-4:v1"); again.join(oak, 0);
   again.message(oak, { t: "sit", seat: 3 }, 1); open(again, oak, bank, 2); again.message(oak, { t: "leave" }, 3);

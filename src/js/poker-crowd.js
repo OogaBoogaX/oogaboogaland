@@ -308,7 +308,7 @@
   // `create` keeps a fixed pool of everyone the day could put on the floor (`castFor(day, Infinity)`), built as the
   // cap needs them and shown up to it: `castFor(day, n)` is a subset of that pool, so a cap change only parks or
   // brings back members, and `makeRoom` sends a guest away for each other player here. A member walks a route from the router (a few `find`s a frame across the whole pool, inside
-  // a time budget), gives way to `others()` and to members ahead of it in `TYPES`, and arrives `reached` or short of
+  // a time budget), walks through players (`others()` only keeps it from choosing a spot one stands on), gives way to members ahead of it in `TYPES`, and arrives `reached` or short of
   // its target. Seats are reached by `approach(spot)` and a straight scripted move (`slideIn`, then `slideOut` the
   // same way). What a member does there is its state: `watch` a table, the cage, a rope or the view through the
   // glass, `chat` in a group or at the bar, `sit`, staff at a `post` or a `serve` stop, the drunk waiting for his
@@ -842,11 +842,9 @@
       const rx = x - m.x, rz = z - m.z, t = rx * ux + rz * uz;
       return t > 0 && t <= LOOK + r && Math.abs(rx * uz - rz * ux) < r + m.bodyRadius;
     };
-    // The others' bodies, then the members bucketed in the 3 by 3 cells round m: `LOOK` plus two bodies' radii is
-    // under a cell, so nothing in its path stands further out.
+    // The members bucketed in the 3 by 3 cells round m: `LOOK` plus two bodies' radii is under a cell, so nothing in its
+    // path stands further out. Players' bodies never hold a member up: it walks on through them.
     const blocked = (m, ux, uz) => {
-      const bodies = others();
-      for (let k = 0; k < bodies.length; k++) if (inPath(m, ux, uz, bodies[k].x, bodies[k].z, bodies[k].radius)) return true;
       const ci = Math.min(GCOLS - 1, Math.max(0, Math.floor((m.x - GX0) / GRID))), cj = Math.min(GROWS - 1, Math.max(0, Math.floor((m.z - GZ0) / GRID)));
       for (let j = Math.max(0, cj - 1); j <= Math.min(GROWS - 1, cj + 1); j++) for (let i = Math.max(0, ci - 1); i <= Math.min(GCOLS - 1, ci + 1); i++) {
         for (let k = cellHead[j * GCOLS + i]; k >= 0; k = cellNext[k]) {
