@@ -206,8 +206,10 @@
    put(salon,lat(side*lampX,0,lampZ,[[0,.04],[.34,.04],[.27,.19],[.095,.29],[.09,1.61],[.29,1.68],[0,1.76]],brass,.5));
    put(salon,lamp,side*lampX,1.76,lampZ);
  }
- // Local and remote visitors always have priority over the two regulars.
- const patrons=[1,2].map((i,k)=>BL.pokerCrowd.barGuest(deck,visitors[i],BL.pokerCrowdModels.LOUNGE[k].traits));
+ // Two regulars sit at the bar and two take the end cushions of the couch.
+ // Each yields independently when a local or remote visitor takes that seat.
+ const guestAt=(seat,cast)=>BL.pokerCrowd.barGuest(deck,visitors[seat],BL.pokerCrowdModels.LOUNGE[cast].traits);
+ const patrons=[guestAt(1,0),guestAt(2,1),guestAt(4,3),guestAt(7,5)];
  const serve=(dt,clock,calm,local,taken)=>{
    const t=calm?0:clock;
    // One measured arc around the stools, with a pause to turn at each end.
