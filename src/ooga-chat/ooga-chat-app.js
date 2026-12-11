@@ -1,8 +1,8 @@
 // Ooga Chat's startup, loaded last. It picks the adapter (the production one; the fixture one only on fixture.html,
-// whose root says `data-adapter="fixture"` and which alone loads it), letters the title, builds the shell with the
-// public tabs (Ooga Chat, Bananas, Contributing Oogas) and the contributor tabs (Online Oogas, The Commons), each the
-// island's own panel with its account controls where the island keeps them (every tab but Ooga Chat in a chunk of its
-// own, ooga-chat-chunks.js, fetched once the first view has painted and the page is idle), and moves through loading,
+// whose root says `data-adapter="fixture"` and which alone loads it), letters the title, builds the shell with two
+// views, Ooga Chat and The Commons (the island's own panel, in a chunk of its own, ooga-chat-chunks.js, fetched once
+// the first view has painted and the page is idle), with no tabs: the bar over the frame (ooga-chat-menu.js) holds the
+// visitor's face and the menu, which opens The Commons, Feed the Oogas and the rest, and moves through loading,
 // then live, unavailable or stale. The account is
 // ooga-chat-auth.js's: a sign-in return (`?signin=`) is read once and dropped from the address, the session is checked
 // before any control shows, and again on the session's own deadlines, on a return to the page and on reconnecting.
@@ -35,11 +35,11 @@
     box.hidden = false;
   };
   // The voice seam until the controller is made (and if it can't be): a muted listener that captures nothing.
-  let media = { available: false, why: "", state: BL.oogaChatMedia.IDLE, heard() {}, status() {}, release() {}, join() {}, leave() {}, mute() {}, level: () => 0, ownLevel: () => 0, subscribeLevels: () => () => {}, muteLocal() {}, mutedLocally: () => false, setVolume() {}, volumeOf: () => 1, VOLUME_MAX: 1, duel() {}, setMuteDuels() {}, mutedByDuel: () => false, identify() {}, zone() {}, stop() {}, retry() {}, remember() {}, dispose() {} };
+  let media = { available: false, why: "", state: BL.oogaChatMedia.IDLE, heard() {}, status() {}, release() {}, join() {}, leave() {}, mute() {}, level: () => 0, ownLevel: () => 0, subscribeLevels: () => () => {}, muteLocal() {}, mutedLocally: () => false, setVolume() {}, volumeOf: () => 1, VOLUME_MAX: 1, setEveryone() {}, everyone: () => 1, duel() {}, setMuteDuels() {}, mutedByDuel: () => false, identify() {}, zone() {}, stop() {}, retry() {}, remember() {}, dispose() {} };
   // `relisten` is the feed's 4401 restart timer; pagehide clears it, so it lives out here with what pagehide disposes.
   // `donating` ends the donation socket, opened once the service says its feed is live; `feeding` is Feed the Oogas,
   // the island's own donation popup, made the first time it opens; `member` is the Commons socket.
-  let adapter = null, shell = null, auth = null, feed = null, device = null, bar = null, relisten = 0, donating = null, feeding = null, member = null;
+  let adapter = null, shell = null, menu = null, auth = null, feed = null, device = null, bar = null, relisten = 0, donating = null, feeding = null, member = null;
   const page = new AbortController();
   try {
     // A sign-in return is a result code only; it leaves the address before anything else runs.
@@ -89,12 +89,9 @@
       allowed: () => state.mode === "live" && !!state.boot && (!!state.room || state.boot.features.speak) && !!state.boot.paths.audience,
       onChange: () => { if (shell && bar) set({}); }
     });
-    const tabKey = storageKey(adapter.kind, "tab"), zoneKey = storageKey(adapter.kind, "zone");
-    let remembered, zone;
-    try {
-      sweep(localStorage, adapter.kind);
-      remembered = localStorage.getItem(tabKey) || undefined;
-    } catch { /* Storage may be unavailable. */ }
+    const zoneKey = storageKey(adapter.kind, "zone");
+    let zone;
+    try { sweep(localStorage, adapter.kind); } catch { /* Storage may be unavailable. */ }
     // Main Island alone for now, whatever an earlier visit chose: the space has no zone buttons to change it back.
     zone = parseZone(null);
     const roster = BL.oogaChatRoster.create();
@@ -180,6 +177,7 @@
       if (renamed) queueMicrotask(renameTile);
       shell.update(state);
       bar.update(state);
+      menu.update(state);
       syncLink();
       const elsewhere = state.mode === "live" && !!state.session && !!state.voice.elsewhere && media.available && mayJoin();
       // The voice controller has the server's word on this connection once it is past `off`: read once.
@@ -200,6 +198,9 @@
       const principal = state.mode === "live" && state.session ? state.session.identity.principal : null;
       if (state.room && (!principal || !state.boot.features.chats || state.room.principal !== principal)) state = { ...state, room: null, zone: parseZone(null) };
       const room = state.room, key = principal && (room ? `${principal} ${room.id}` : state.boot.features.chats ? null : principal);
+      // The listening choices (each voice's own, everyone's level from the menu's Sound, the duelists' mute) are the
+      // signed-in account's, held with or without a feed (ooga-chat-media.js `identify`).
+      media.identify(principal ? state.session.identity.participant : null);
       if (key === listening) return;
       clearTimeout(relisten);
       relisten = 0;
@@ -213,7 +214,6 @@
       listening = key;
       if (key !== kept) roster.expect(state.zone);
       if (!key) return hear("off");
-      media.identify(state.session.identity.participant);
       feed = adapter.audience(state.boot, {
         message(msg) {
           if (msg && msg.type === "reaction") {
@@ -391,7 +391,28 @@
     town.subscribe((kind) => {
       if (kind === "renamed" && town.state.you) auth.renamed(town.state.you.display);
     });
-    const ctx = { actions, media, install: () => device.install(), reload: () => device.reload(), storageKey: (name) => storageKey(adapter.kind, name),
+    // Character Profiles (src/js/character-profile.js): one dialog a page, its code fetched on the first opening (the
+    // `profile` chunk, and the `live` chunk with the game's renderer for its 3D Ooga). A name saved there is the
+    // island's display name, which the island announces back (the Commons' `renamed`); the account is read again too.
+    let profiles = null;
+    const openProfile = async (handle, options = {}) => {
+      try { await BL.oogaChatChunks.load("profile"); } catch { return false; }
+      profiles ||= BL.characterProfile.create({
+        load: (who) => adapter.profile(who),
+        save: async (body) => {
+          const answer = await adapter.saveProfile(body);
+          if (answer.status === 200 && body.display) auth.check("rename");
+          return answer;
+        },
+        mine: () => state.mode === "live" && state.session ? state.session.character : null,
+        lines: (who) => BL.characters?.get(who)?.voice?.idle || null,
+        // The cast as published now (ooga-chat-catalog.js), as the island view builds from, not this build's bundled one.
+        preview: async () => { await BL.oogaChatChunks.load("live"); if (BL.oogaChatCatalog) await BL.oogaChatCatalog.apply(); return !!BL.characterPreview; },
+      });
+      return profiles.open(handle, options);
+    };
+    BL.profileOpen = openProfile;
+    const ctx = { actions, media, profile: { open: openProfile, mine: () => state.mode === "live" && state.session ? state.session.character : null }, install: () => device.install(), reload: () => device.reload(), storageKey: (name) => storageKey(adapter.kind, name),
       demo: fixture ? adapter.demo : null, feed: feedOogas, commons: { model: town, send: (data) => !!member && member.send(data),
         // The name field: saved as the island's display name, then the Commons is joined again so the Room's welcome,
         // and every line after it, carries the new name (as an island page joins again after its own rename). The
@@ -415,15 +436,12 @@
       island: () => state.mode === "live" && state.boot ? state.boot.island || null : null,
       chats: { call: (name, ...a) => adapter[name](state.boot, ...a), open: enterRoom, leave: (kind = null) => leaveRoom(kind),
         request: (type, fields) => feed && state.room ? feed.request(type, fields) : 0, hear(fn) { heardChat.add(fn); return () => heardChat.delete(fn); } } };
-    shell = BL.oogaChatShell.create({ root, ctx, selected: back ? "chat" : remembered, onSelect(id) {
-      try { localStorage.setItem(tabKey, id); } catch { /* Storage may be unavailable. */ }
-    }, tabs: [
+    // Every visit opens on the chats; The Commons opens from the menu.
+    shell = BL.oogaChatShell.create({ root, ctx, selected: "chat", tabs: [
       { id: "chat", label: "Ooga Chat", icon: "cloud", visible: () => true, view: chat },
-      { id: "bananas", label: "Bananas", icon: "bananas", visible: () => true, view: deferred("Bananas", "bananas", "bananas") },
-      { id: "roster", label: "Contributing Oogas", icon: "roster", visible: () => true, view: deferred("Contributing Oogas", "panels", "roster") },
-      { id: "players", label: "Online Oogas", icon: "players", visible: contributor, view: deferred("Online Oogas", "panels", "online") },
       { id: "commons", label: "The Commons", icon: "chat", visible: contributor, view: deferred("The Commons", "panels", "commons") }
     ] });
+    menu = BL.oogaChatMenu.create({ root, ctx, shell, install: () => device.install() });
     bar = deviceBar(ctx);
     root.querySelector(".oc-frame").after(bar.node);
     auth = BL.oogaChatAuth.create({ adapter, media, onChange: (next) => {
@@ -488,6 +506,7 @@
     feeding?.dispose();
     device?.dispose();
     bar?.dispose();
+    menu?.dispose();
     auth?.dispose();
     shell?.dispose();
     adapter?.dispose();

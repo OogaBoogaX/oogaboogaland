@@ -53,7 +53,7 @@
 // `micKey` the localStorage key for the microphone last picked (`selectDevice`; empty saves nothing): a capture with
 // nothing picked this page asks for it as an `ideal`, so a reload keeps it, and a pick of the default clears it.
 // `rtc.AudioContext` may override the receiver's context (null for synthetic fixture tracks).
-// Returns `{ heard(msg), status(feedStatus), zone(next), join(), leave(), mute(), identify(id), muteLocal(id, on), mutedLocally(id), setVolume(id, value), volumeOf(id), VOLUME_MAX, release(reason), stop(), retry(),
+// Returns `{ heard(msg), status(feedStatus), zone(next), join(), leave(), mute(), identify(id), muteLocal(id, on), mutedLocally(id), setVolume(id, value), volumeOf(id), VOLUME_MAX, setEveryone(level), everyone(), release(reason), stop(), retry(),
 // remember(on), dispose(), available, why, state, stats }`; `state` is `{ role, muted, phase, busy, notice, blocked, hearing, speaking,
 // talking, elsewhere, localVersion, muteDuels }`; `localVersion` changes with local listening choices. `duel(msg)` takes
 // the Commons' pair-only snapshot/start/end or loss; `setMuteDuels(on)` is the account's opt-in, independent of manual
@@ -142,18 +142,26 @@
     const preferences = new Map(), participantId = (id) => typeof id === "string" && /^(gh|x):[1-9][0-9]{0,19}$/.test(id);
     const duels = BL.duelListening.create();
     let muteDuels = false;
+    // One level for every voice at once (the menu's Sound), on top of each voice's own: 0 to VOLUME_MAX, kept per account.
+    let everyone = 1;
     let preferenceOwner = null, localVersion = 0;
     const mutedLocally = (id) => !!preferences.get(id)?.muted;
     const volumeOf = (id) => preferences.get(id)?.volume ?? 1;
-    const syncPreferences = (id = who) => {
+    // `named` is the account the page says is signed in (`identify`), which holds the choices while no audience
+    // connection names it (the chat list, between chats), so the menu's Sound is saved and kept there.
+    let named = null;
+    const syncPreferences = (id = who || named) => {
       const owner = participantId(id) ? id : null;
       if (owner === preferenceOwner) return;
       preferenceOwner = owner;
       preferences.clear();
       duels.clear();
       muteDuels = false;
+      everyone = 1;
       if (owner && preferenceKey) try {
         muteDuels = target.localStorage.getItem(preferenceKey + owner + ".duels") === "true";
+        const all = Number(target.localStorage.getItem(preferenceKey + owner + ".all") ?? 1);
+        if (Number.isFinite(all) && all >= 0 && all <= 2) everyone = Math.min(VOLUME_MAX, all);
         const raw = target.localStorage.getItem(preferenceKey + owner);
         const saved = raw && raw.length <= 32768 ? JSON.parse(raw) : null;
         if (Array.isArray(saved)) for (const item of saved.slice(0, 512)) {
@@ -167,7 +175,7 @@
       localVersion++;
     };
     // The session can name the listener before an audience connection opens, so a panel can set a choice even then.
-    const identify = (id) => { syncPreferences(id); emit(); };
+    const identify = (id) => { named = participantId(id) ? id : null; syncPreferences(who || named); emit(); };
     const setPreference = (id, muted, volume) => {
       if (disposed || !preferenceOwner || !participantId(id) || id === preferenceOwner) return;
       const previous = preferences.get(id), nextMuted = muted ?? previous?.muted ?? false, nextVolume = volume ?? previous?.volume ?? 1;
@@ -200,6 +208,13 @@
       if (disposed || !preferenceOwner || muteDuels === !!on) return;
       muteDuels = !!on;
       if (preferenceKey) try { target.localStorage.setItem(preferenceKey + preferenceOwner + ".duels", String(muteDuels)); } catch { /* This visit only. */ }
+      refreshDuels();
+    };
+    const setEveryone = (value) => {
+      const level = Math.max(0, Math.min(VOLUME_MAX, Number(value)));
+      if (disposed || !Number.isFinite(level) || level === everyone) return;
+      everyone = level;
+      if (preferenceOwner && preferenceKey) try { target.localStorage.setItem(preferenceKey + preferenceOwner + ".all", String(everyone)); } catch { /* This visit only. */ }
       refreshDuels();
     };
     // Speaking: the join's ticket, the microphone, the publishing connection, the lease's generation and the mute.
@@ -329,7 +344,7 @@
     // As on the island: a muted element keeps the stream alive; its source feeds the meter and a gain/peak limiter.
     // Only the gain path reaches the speakers. Without Web Audio the element plays, capped at ordinary volume.
     const setLevel = (v, immediate = false) => {
-      const muted = mutedLocally(v.participant) || mutedByDuel(v.participant), volume = volumeOf(v.participant);
+      const muted = mutedLocally(v.participant) || mutedByDuel(v.participant), volume = Math.min(VOLUME_MAX, volumeOf(v.participant) * everyone);
       if (!HearContext) { v.el.volume = volume; v.el.muted = muted; }
       else if (v.gain) {
         const param = v.gain.gain, value = muted ? 0 : volume;
@@ -1050,7 +1065,7 @@
     };
     const supported = () => typeof R.PeerConnection === "function" && typeof R.getUserMedia === "function";
     const available = () => supported() && !!allowed();
-    return { heard, status, zone: zoneTo, join, leave, mute, microphone, devices, selectDevice, level, ownLevel, subscribeLevels, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, duel, setMuteDuels, mutedByDuel, identify, release, stop, retry, remember, dispose,
+    return { heard, status, zone: zoneTo, join, leave, mute, microphone, devices, selectDevice, level, ownLevel, subscribeLevels, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, setEveryone, everyone: () => everyone, duel, setMuteDuels, mutedByDuel, identify, release, stop, retry, remember, dispose,
       get available() { return available(); }, get why() { return supported() ? "" : NOTICE.unsupported; },
       get state() { return state; }, get stats() { return { ...stats, voices: voices.size, receiving: !!sub, publishing: !!pub, capturing: !!mic, connection, lease, relay: !!(ice && ice.relay), bare }; } };
   };
