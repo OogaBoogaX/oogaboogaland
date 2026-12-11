@@ -321,3 +321,19 @@ test("the pursuit covers both flanks of a moving Ooga and only one guard grabs",
   assert.ok(surrounded);assert.equal(s.catch?.id,p.id);
   assert.equal(s.chase.length,0);assert.equal(s.guards.filter(g=>!g.patrol).length,1);
 });
+
+test("guards sharing a patrol phase start the next pursuit in distinct clear positions",()=>{
+  const p=player(19,pokerX,M.height,outline.stageZ+4.5),s=R.fresh();
+  const players=new Map([[p.id,p]]);
+  R.visit(s,p,false,1000);
+  // Two guards returning to the same aisle after the previous catch can be in phase.
+  for(const g of s.guards)g.phase=1000;
+  for(let now=1000+M.warningMs;now<1000+M.warningMs+1500;now+=125){
+    R.advance(s,players,now);
+    assert.ok(s.guards.every(g=>!g.patrol && g.target===p.id));
+    for(let i=1;i<s.guards.length;i++)for(let j=0;j<i;j++){
+      const a=s.guards[i],b=s.guards[j];
+      assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>=1.72-1e-8);
+    }
+  }
+});

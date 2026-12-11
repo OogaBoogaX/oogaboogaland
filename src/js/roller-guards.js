@@ -118,6 +118,7 @@
         if(d<distance){distance=d;target=p;}
       }
       if(!target){g.target=0;continue;}
+      spacePursuitStart(at,active);
       g.x=at.x;g.z=at.z;g.patrol=false;g.back=0;
       if(g.target!==target.id)g.flank=0;
       g.target=target.id;
@@ -175,6 +176,22 @@
     return under(p);
   }
   const spacing=1.72;
+  // Two return paths can rejoin the patrol at the same beat. Reserve a clear
+  // start for each body when the patrol hands it to the chase's swept movement.
+  function spacePursuitStart(at,active){
+    for(const other of active){
+      if(Math.hypot(at.x-other.x,at.z-other.z)>=spacing)continue;
+      const heading=Math.atan2(at.z-other.z,at.x-other.x);
+      for(const radius of [spacing+.01,2*spacing+.02]){
+        for(let i=0;i<24;i++){
+          const angle=heading+(i%2?1:-1)*Math.ceil(i/2)*Math.PI/12;
+          const x=other.x+radius*Math.cos(angle),z=other.z+radius*Math.sin(angle);
+          if(!open(x,z) || active.some(p=>Math.hypot(x-p.x,z-p.z)<spacing))continue;
+          at.x=x;at.z=z;return;
+        }
+      }
+    }
+  }
   function moveGuard(a,goal,all,step){
     const g=a.g,d=Math.hypot(goal.x-g.x,goal.z-g.z);
     if(!step)return;
