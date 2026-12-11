@@ -37,8 +37,8 @@
     { x: 0, z: 0, r: 2.6, block: [-6, -6, 6, 6], points: 16, rIn: 1.45, ro: 2.34, tips: [2.34, 1.8, 2.1, 1.8], rings: [[2.34, 2.38, GOLD], [2.38, 2.55, NERO], [2.55, 2.6, GOLD]], seed: 81 },
     { x: 0, z: 29, r: 2.8, bedY: -.85, block: [-6, 26, 6, 34], points: 8, rIn: 0.32, ro: 2.3, tips: [2.3, 1.45], rings: [[2.3, 2.38, GOLD], [2.38, 2.68, NERO], [2.68, 2.8, GOLD]], seed: 82 }
   ].map(m => Object.freeze(m)));
-  // Last full diamond before the border at Bifrost. The opposite one mirrors it across the runner.
-  const ARRIVAL_DIAMOND = Object.freeze({ x: AISLE_X - CELL / 2, z: MEDALLIONS[1].block[3] - CELL });
+  // First white diamond inside the Bifrost border, mirrored across the runner for the western tree.
+  const ARRIVAL_DIAMOND = Object.freeze({ x: AISLE_X, z: MEDALLIONS[1].block[3] - CELL / 2 });
   // Cross sections of the glazed channel. The same corners cut the stone, support
   // the brass frame and bound each pane. Both lanes share a pane until they fork.
   const FORK = 6, BANK = 2.84, CHANNEL_HALF = MEDALLIONS[1].ro*Math.sin(Math.PI/8), OUTLET = 28, TRACK_Y = -.68;
