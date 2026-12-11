@@ -49000,6 +49000,27 @@ const pokerSmokeChecks = async (BL) => {
     record("poker cigar smoke: it draws nothing when its smoker is far from the view or hidden", far === 0 && rig.node.instanceCount === 0, JSON.stringify({ far }));
     rig.dispose(); lite.dispose();
   }
+  // A wisp leaves the mask in head space. Once released, it keeps its direction even if the wearer turns.
+  {
+    const head = S.createNode(), body = S.createNode();
+    S.addChild(root, body); S.addChild(body, head);
+    const rig = BL.bitcoinSmoke.create({ root, seed: 0, filter: true });
+    const lite = BL.bitcoinSmoke.create({ root, seed: 0, filter: true, lite: true });
+    const eye = { position: { x: 0, y: 1, z: 3 }, target: { x: 0, y: 1, z: 0 } };
+    const step = t => { rig.update(t, head, eye, body); lite.update(t, head, eye, body); };
+    step(0); step(.05);
+    const data = rig.node.instanceData, first = [data[12], data[13], data[14]];
+    head.rotation.y = Math.PI / 2; step(.1);
+    const followsRelease = Math.abs(data[12] - first[0]) < .01 && data[14] > first[2];
+    for (let f = 7; f <= 402; f++) step(f / 60);
+    const held = rig.node.instanceCount, small = lite.node.instanceCount;
+    head.visible = false; step(6.8);
+    record("mask smoke leaves the filter, keeps its release direction across a turn, forms the casino mark on WebGL, and clears when hidden",
+      Math.abs(first[0]) < .02 && first[1] > .09 && first[1] < .14 && first[2] > .48 && first[2] < .58 &&
+      followsRelease && held >= K.B && small <= K.WISP && rig.node.instanceCount === 0 && lite.node.instanceCount === 0,
+      JSON.stringify({ first, followsRelease, held, small }));
+    rig.dispose(); lite.dispose();
+  }
   // Rule: the smoke's frame allocates nothing: as cosmosChecks measures it, the least of three pairs of 100,000-frame
   // windows (the driver's own, then the smoke's) grows the heap by less than a byte a frame and runs no collection.
   {
