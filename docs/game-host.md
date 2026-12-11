@@ -345,7 +345,9 @@ player an NPC holding their chips (scene-poker.js `toPractice`).
 
 **Recovery and settlement.** While a person is seated the table keeps a game record (`save`): the rules' whole state
 (`dump`: deck, position in it, board, bets, who has acted, the history), the people (seat, stack, time bank, standing,
-pending sit, their last `ack`), the open turn's clock with an NPC's decision and think time, and the next deal. A
+pending sit, their last `ack`), the open turn's clock with an NPC's decision and think time, and the next deal. A High
+Rollers table (`hr-p`) also keeps its mind's play counts (`src/js/poker-mind.js` `dump`): every NPC's, and a person's
+(by `u<account>`) only while they sit there; deleting the account erases theirs from the object and the record at once. A
 restarted object (every deploy) restores it (`restore`) and carries on the same hand: the clocks keep their deadlines,
 an NPC acts as it had decided, and an act already taken moved the version on, so its message replayed is refused. The
 kind is `durable`: the host writes the record and the accounts' records the game hands over in one storage put,
