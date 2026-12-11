@@ -47,6 +47,16 @@ const COLUMNS = `p.id, p.login, p.display, e.item, e.version, e.size, e.revision
 // The account that owns the Ooga now, found by its owner's GitHub login as `players` holds it today (a renamed login is
 // updated there at its next sign-in), with that account's profile: a profile belongs to an account, never to a handle
 // it once held, so a login given up and taken by someone else shows nothing of the old owner's.
+// The account's login as GitHub vouches for it now, for an account only Ooga Chat keeps up to date (the island's own
+// sign-in rewrites it, `upsertPlayerFromGitHub`): a renamed contributor's profile follows them, and their old login, once
+// given up, no longer leads to it. A login another account holds is refused by `players_identity_update` and left be.
+const refreshLogin = async (env, principal) => {
+  if (!principal || principal.provider !== "github") return;
+  let account;
+  try { account = githubAccount(principal); } catch { return; }
+  try { await env.DB.prepare("UPDATE players SET login = ?2 WHERE id = ?1 AND login <> ?2").bind(account.id, account.login).run(); } catch { /* identity collision */ }
+};
+
 const accountOf = (env, login) => env.DB.prepare(`SELECT ${COLUMNS}, pr.body, pr.revision AS profile_revision
   FROM players p ${EQUIPMENT} LEFT JOIN player_profiles pr ON pr.player_id = p.id
   WHERE lower(p.login) = lower(?1) AND p.banned_at IS NULL ORDER BY p.last_login_at DESC LIMIT 1`).bind(login).first();
@@ -141,6 +151,7 @@ export const profileOps = ({ contributorForEnv }) => ({
   profile: { run: async (env, envelope) => {
     if (!env.DB) throw new BridgeRefusal("unavailable", true);
     const handle = envelope.payload && envelope.payload.handle;
+    if (env.DB) await refreshLogin(env, envelope.principal);
     const profile = await readProfile(env, handle);
     if (profile) return { profile };
     // A contributor who has used only Ooga Chat has no account here yet: their own Ooga still answers, empty, so they can
@@ -161,6 +172,7 @@ export const profileOps = ({ contributorForEnv }) => ({
     if (decision.state === "unknown") throw new BridgeRefusal("unavailable", true);
     if (decision.state !== "eligible" || !decision.character) throw new BridgeRefusal("capability_required");
     await ensureChatPlayer(env.DB, { id, login });
+    await refreshLogin(env, envelope.principal);
     const { status, ...answer } = await saveProfile(env, { id, login, character: decision.character }, envelope.payload && envelope.payload.profile);
     return { status, ...answer };
   } },
