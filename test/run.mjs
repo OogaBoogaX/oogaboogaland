@@ -40097,7 +40097,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   // within its heal time. A second guest lifted and put down leaves nothing posed, walks out through the mirror and a
   // guest comes back in through it a minute later. A third lifted and left on the way to the island (the director's
   // debug leave contract) comes back to a room with nothing carried, flying or broken. The credits board opens with
-  // the four lounge credits and the quartet's score.
+  // a page for every track in this edition.
   const npcs = await b.evaluate(`(async () => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCarry, M = BL.pokerModels, G = BL.pokerGlazing, out = {};
     const bots = t => P.session.tables[t].snapshot().seats.filter(p => p?.bot).length;
@@ -40196,11 +40196,19 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     out.credits = (() => {
       P.openCredits(); B.advance(1 / 30, 1 / 30);
       const modal = document.getElementById("board-modal"), caption = () => document.getElementById("board-caption").textContent, seen = [caption()];
-      for (let k = 1; k < 5; k++) { modal.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); B.advance(1 / 30, 1 / 30); seen.push(caption()); }
-      const want = P.audio.credits.map(c => c.split("\\n")[0]), open = modal.open;
+      const music = BL.pokerMusicSpace;
+      const want = P.audio.loungeTracks.map(t => '"' + t.title + '" ' + t.by);
+      if (music.recordings) want.push(...music.quartet.map(t => t.title + " · " + t.by));
+      want.push(music.track.title + " · " + music.track.by);
+      const start = want.indexOf(seen[0]), open = modal.open;
+      // Opening on the current track, page through the entire program and back to that track.
+      for (let k = 0; k < want.length; k++) {
+        modal.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+        B.advance(1 / 30, 1 / 30); seen.push(caption());
+      }
       D.hud.closeBoard();
-      // The four lounge tracks and the rooftop quartet each get their own credit.
-      return { open, seen, ok: open && want.length === 5 && new Set(seen).size === 5 && want.every(c => seen.includes(c)) && seen.includes("Lantern Minuet · Ember Den Quartet") };
+      return { open, seen, want, ok: open && P.audio.loungeTracks.length === 3 && start >= 0 &&
+        P.audio.credits.length === want.length && seen.every((c, i) => c === want[(start + i) % want.length]) };
     })();
     // Regression: Escape during the lift fell through to leaving the room; it puts the guest down instead.
     const third = liftNext(3);
@@ -40218,7 +40226,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   record("rule: the lifted guest rides over the visitor's head, squirming, and moves with them", npcs.carry.ok, JSON.stringify(npcs.carry));
   record("rule: a throw at a side pane shatters it, lets the guest fall and removes it from the graph, leaves its seat free in the panel, and the glass is whole again within its heal time", !!npcs.thrown?.ok, JSON.stringify({ aim: npcs.aim, thrown: npcs.thrown }));
   record("rule: Put down leaves nothing posed, the guest walks out through the mirror, and a guest comes back in through it a minute later", npcs.putDown.ok, JSON.stringify(npcs.putDown));
-  record("rule: the music credits board pages through four lounge tracks and the High Rollers quartet", npcs.credits.ok, JSON.stringify(npcs.credits));
+  record("rule: the music credits board cycles through the three casino jazz tracks and every quartet credit in this edition", npcs.credits.ok, JSON.stringify(npcs.credits));
   record("regression: Space during the lift does nothing: the guest goes on up and no table view opens", npcs.spaceLift.lifting && npcs.spaceLift.npc && !npcs.spaceLift.panel, JSON.stringify(npcs.spaceLift));
   record("regression: Escape during the lift puts the guest down and leaves the visitor in the room", npcs.escLift.lifted && npcs.escLift.scene === "poker" && !npcs.escLift.leaving && npcs.escLift.phase === 0 && npcs.escLift.walking, JSON.stringify(npcs.escLift));
   // Leaving with a guest held overhead: the director's debug leave contract holds on the way out and back, and the room
