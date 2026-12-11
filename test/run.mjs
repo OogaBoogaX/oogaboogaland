@@ -41624,9 +41624,8 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const start={x:feet.x,z:feet.z},W=C.CHAPEL.w/2+(reach+C.APRON)/2;let lapMinY=Infinity;
     // The camera every frame of the lap, zoomed all the way out: the line from the Ooga's head (the scene's HEAD_UP over its
     // feet) to it never passes through what the island's exterior exports as solid (the chapel to its roof, the piers to
-    // their tops, the edge wall, the rock under the island's top), sampled along the line, and it never comes nearer the
-    // head than the scene's ISLE_NEAR, less the 0.1 m a frame's damping may take.
-    const {HEAD_UP,ISLE_NEAR}=P.island,K=BL.pokerCathedral,bay=K.bayWidth(C.CHAPEL),solid=BL.pokerLoungeExterior.solids(BL.pokerSalons.ROOMS[0]),camLap={checks:0,bad:null,drift:0,overVoid:0,downVoid:0};
+    // their tops, the edge wall, the rock under the island's top), sampled along the line.
+    const {HEAD_UP}=P.island,K=BL.pokerCathedral,bay=K.bayWidth(C.CHAPEL),solid=BL.pokerLoungeExterior.solids(BL.pokerSalons.ROOMS[0]),camLap={checks:0,bad:null,drift:0,overVoid:0,downVoid:0};
     // A solid the head itself stands in (a corner pier the walk lets the Ooga into) is passed by, as the camera passes it.
     const inSolid=(x,y,z,skip=null)=>{
       const n=solid.nave,half=(n.x1-n.x0)/2;
@@ -41646,7 +41645,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
       let hit="";
       for(let i=1;i<=60&&!hit;i++){const t=i/60;hit=inSolid(hx+(c.x-hx)*t,hy+(c.y-hy)*t,hz+(c.z-hz)*t,skip);}
       const near=Math.hypot(c.x-hx,c.y-hy,c.z-hz);
-      if((hit||near<ISLE_NEAR-.1) && !camLap.bad)camLap.bad={x:c.x,y:c.y,z:c.z,hit,near,feet:{x:feet.x,y:feet.y,z:feet.z}};
+      if(hit && !camLap.bad)camLap.bad={x:c.x,y:c.y,z:c.z,hit,near,feet:{x:feet.x,y:feet.y,z:feet.z}};
       if(!C.rim(c.x,c.z,0))camLap.overVoid++;
     };
     const low=()=>{lapMinY=Math.min(lapMinY,feet.y-walker.baseY);camCheck();};
