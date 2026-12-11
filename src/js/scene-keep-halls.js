@@ -53,6 +53,7 @@
   };
   const SHADOW_STEP = 8, SHADOW_RISE = 2;
   // The cave's light: its lava's, and each path's rockfall's; and what lava does to whoever stands in it, every `LAVA_S`.
+  const FUD_TINT = [1.5, 0.95, 0.5], FUD_SEA_TINT = [0.35, 1.25, 0.7];
   const ICE_TINT = [0.45, 0.8, 1.4], ICE_FIRE_TINT = [1.7, 0.85, 0.35], SHARD_TINT = [0.95, 0.45, 1.35], LAVA_TINT = [1.9, 0.62, 0.16], PATH_TINTS = [[1.7, 0.7, 0.2], [0.3, 1.3, 1.15], [1.0, 0.55, 1.6]], LAVA_K = { S: { blow: 1, name: "The lava" } }, LAVA_S = 0.8;
   const LAVA_BITS = ["#ff8a1e", "#ffb347", "#ff5a1a"].map((c) => BL.models.particleGeometry(c, 0.16, 1));
   const INDOOR = { direct: 0.05, ambient: 0.4 }, TOWER = { direct: 0.45, ambient: 0.3 }, ROOFTOP = { direct: 0.5, ambient: 0.32 }, TORCH = 0.75;
@@ -161,6 +162,36 @@
       s.shardSites = [[C.x + H.at, C.z], ...C.tunnels.map((a) => [C.x + H.at + Math.cos(a) * far, C.z + Math.sin(a) * far])];
       C.tunnels.forEach((a) => lamp(s, C.x + H.at + Math.cos(a) * far, deep + 2.5, C.z + Math.sin(a) * far, 9, SHARD_TINT));
     }
+    // FUD Island's inside: the lobby with its sea cave (black water, the boat a traveller came in by moored at its
+    // dock, a pale light where the cave opens to the skull's mouth), its ready marker and the door to the stages; and
+    // every slot's rooms, each the one carved room stood at its place and drawn only while the visitor is in it.
+    {
+      const C = L.FUD_LOBBY, lobby = createNode({ visible: false });
+      addChild(lobby, createNode({ geometry: HM.fudLobby() }), createNode({ geometry: HM.fudWater(), position: { x: C.x, y: 0, z: 0 }, sightHidden: true }));
+      addChild(lobby, createNode({ geometry: KM.boat(), position: { x: C.x + C.boat.x, y: C.water - 0.25, z: C.boat.z }, rotation: { x: 0, y: C.boat.yaw, z: 0 }, sightHidden: true }));
+      addChild(lobby, createNode({ geometry: BL.models.box({ w: 9, h: 7, d: 0.1, color: "#0b1a2a", emissive: 0.5 }), position: { x: C.x, y: 3, z: C.sea.z1 - 0.6 }, sightHidden: true }));
+      const marker = createNode({ geometry: KM.standRing(), position: { x: C.x + C.marker.x, y: 0.06, z: C.marker.z }, rotation: { x: -Math.PI / 2, y: 0, z: 0 }, sightHidden: true });
+      marker.scale.x = marker.scale.y = C.marker.r / KM.STAND_R;
+      const door = createNode({ geometry: HM.fudDoor(Math.round(C.door.half * 10)), position: { x: C.x + C.door.x, y: 0, z: C.door.z - 0.3 } });
+      addChild(lobby, marker, door);
+      addChild(root, lobby);
+      lamp(s, C.x, 5.5, 0, 17, FUD_TINT); lamp(s, C.x, 4.5, 26, 16, FUD_SEA_TINT); lamp(s, C.x, 3, C.marker.z, 9, FUD_TINT);
+      s.fud = { lobby, marker, door, rooms: [], shown: null };
+      for (const R of L.FUD_AT) {
+        if (!R || R.fud.lobby) continue;
+        const stage = R.fud.stage, node = createNode({ position: { x: R.x, y: 0, z: 0 }, visible: false }), exit = createNode({ geometry: HM.fudDoor(Math.round(stage.exit.half * 10)), position: { x: stage.exit.x, y: 0, z: stage.exit.z - 0.3 } });
+        addChild(node, createNode({ geometry: HM.fudRoom(R.fud.n)(), position: { x: -L.fudRoom(0, R.fud.n).x, y: 0, z: 0 } }), exit);
+        // The sealed door they came in by, on the wall behind them.
+        addChild(node, createNode({ geometry: HM.fudDoor(18), position: { x: stage.entry.x, y: 0, z: stage.room.d / 2 - 0.12 } }));
+        for (const k of stage.solids) {
+          const solid = k.r !== undefined ? createNode({ geometry: HM.fudPillar(Math.round(stage.room.h)), position: { x: k.x, y: 0, z: k.z } }) : createNode({ geometry: HM.fudGrave(), position: { x: k.x, y: 0, z: k.z } });
+          if (k.r !== undefined) solid.scale.x = solid.scale.z = k.r; else { solid.scale.x = k.w; solid.scale.z = k.d; }
+          addChild(node, solid);
+        }
+        addChild(root, node);
+        s.fud.rooms.push({ R, node, exit });
+      }
+    }
     // Cold Storj's ice caves: the one carved ice stood at each, the night at its mouth, its glyphs, and the fire in its
     // middle with its glow (its flames below, with the rest); a cold light on the glyphs; the torches are lamps.
     for (let i = 0; i < L.ICE_CAVES.length; i++) {
@@ -232,7 +263,7 @@
     // rooftop's own parapet and corner spires.
     s.outside = createNode({ position: { x: 0, y: 0, z: YARD_SHIFT }, visible: false });
     for (const p of KM.castleParts(renderer.kind !== "canvas2d")) {
-      if (p.tag === "keep-body" || p.tag === "outpost" || p.tag === "outpost-tower") continue;
+      if (p.tag === "keep-body" || p.tag === "outpost" || p.tag === "outpost-tower" || p.tag === "fud") continue;
       const node = createNode({ geometry: p.geometry, position: { x: p.x, y: p.y, z: p.z + (p.tag === "keep-top" ? YARD_SHIFT : 0) }, rotation: { x: 0, y: p.ry, z: 0 }, sightHidden: true });
       if (p.scale) node.scale.x = node.scale.y = node.scale.z = p.scale;
       addChild(p.tag === "keep-top" ? root : s.outside, node);
@@ -480,6 +511,8 @@
   const arrivalFor = (place) => {
     // Flown onto the rooftop from the yard: there, as it came down.
     if (place === "drop" && world.keepDrop) { const d = world.keepDrop; world.keepDrop = null; return d; }
+    // Sailed in through the skull's mouth: on the sea cave's dock, looking in toward the lobby.
+    if (place === "fud") return { ...L.FUD_LOBBY.arrive, y: 0 };
     // In at the volcano's cave mouth.
     if (place === "cave") return { ...L.CAVE.arrive, y: L.supportAt(L.CAVE.arrive.x, L.CAVE.arrive.z, 1) };
     // Down the trench into Shards' caves.
@@ -663,6 +696,8 @@
     const who = drivenHere ? drivenHere.root.position : pilot.orbit.target, feet = drivenHere ? who.y - drivenHere.baseY : who.y;
     here = L.placeAt(who.x, who.z, feet);
     for (let i = 0; i < s.outposts.length; i++) { const o = s.outposts[i], on = here === o.t; if (o.nodes[0].visible !== on) o.nodes[0].visible = o.nodes[1].visible = on; }
+    // FUD Island's lobby and its rooms likewise, each only while the visitor is in it; a door stands while it is shut.
+    { const F = s.fud, show = here && here.fud ? here : null; if (show !== F.shown) { F.shown = show; F.lobby.visible = !!(show && show.fud.lobby); for (let i = 0; i < F.rooms.length; i++) F.rooms[i].node.visible = F.rooms[i].R === show; } F.door.visible = L.FUD_LOBBY.fud.shut; for (let i = 0; i < F.rooms.length; i++) F.rooms[i].exit.visible = F.rooms[i].R.fud.shut; }
     // Each level's name as the visitor comes to it, under the header where the islands are named (scene-keep.js
     // `BL.keepArea`); a tower's room as a hint.
     if (here !== shown) {

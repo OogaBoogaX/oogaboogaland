@@ -4919,10 +4919,12 @@
       return animate && seat.leave ? seat.leave(cave, { x: seat.walkAt.x, y: seat.floor + cave.baseY, z: exitZ,
         ry: moving ? Math.atan2(steer.x, steer.z) : cave.root.rotation.y }, finish) : finish();
     };
-    const sitPlayer = (seat) => {
+    // `anywhere`: sat down wherever they are, off the ground too and with nowhere yet to stand up (a scene putting
+    // its player back in a boat out on the water).
+    const sitPlayer = (seat, anywhere = false) => {
       const cave = player;
-      if (!cave || cave.grabbedBy || cave.camp.burning || cave.camp.rolling || cave.camp.seat || seat.sitter || !grounded(cave)) return false;
-      if (!walkable(seat.walkAt.x, seat.walkAt.z, seat.walkAt.x, seat.walkAt.z, seat.floor, cave.bodyHeight, cave)) return false;
+      if (!cave || cave.grabbedBy || cave.camp.burning || cave.camp.rolling || cave.camp.seat || seat.sitter || (!anywhere && !grounded(cave))) return false;
+      if (!anywhere && !walkable(seat.walkAt.x, seat.walkAt.z, seat.walkAt.x, seat.walkAt.z, seat.floor, cave.bodyHeight, cave)) return false;
       elevatePlayer(0);
       if (seat.keepEquipment && cave.jet) cutJet(cave);
       else removeJetpack(cave);

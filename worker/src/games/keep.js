@@ -50,6 +50,15 @@
 // `sw` and the leaderboard as `swb` (worker/src/shipwars.js: each faction's wins and losses and its top captains),
 // read from D1 as anybody first comes by the dock and after each match, whose result is recorded there once. While a match runs
 // the raiders keep out of its arena.
+//
+// And FUD Island's runs (src/js/keep-fud.js over src/js/keep-fud-stages.js, imported unchanged): parties of up to four
+// readying up on the lobby's marker in the keep's halls and playing its stages, each party in rooms of its own. A
+// page in the lobby or a run says where it stands (`fudpos { x, z }` in the halls' coordinates, a few times a second,
+// `{ off: 1 }` once it is in neither) and sends `fudready { on }`, `fuddown` (its health ran out), `fudrevive { id, on }`
+// (holding a revive on a frozen teammate, or letting go), `fudthrough` (walked into the open exit), `fudretry`,
+// `fudleave` and `fudhit { f, n, push, dx, dz, hold, ash, mine }` (a blow on an enemy of its run, as `fhit`). Every
+// page's state is its own (`stateFor`): the land's, and `fud: { lobby, run }`, `run` the one it is a member of and
+// never another's. Nothing of a run is saved: a restart drops the runs under way.
 import "../../../src/js/keep-progress.js";
 
 import "../../../src/js/keep-layout.js";
@@ -59,6 +68,10 @@ import "../../../src/js/keep-sea-sim.js";
 import "../../../src/js/keep-foes-sim.js";
 
 import "../../../src/js/keep-shipwars.js";
+
+import "../../../src/js/keep-fud-stages.js";
+
+import "../../../src/js/keep-fud.js";
 import { record as recordMatch, board as readBoard } from "../shipwars.js";
 
 const CAP = globalThis.BL.keepProgress.CAP, SEA = globalThis.BL.keepSeaSim, SEA_LEVEL = globalThis.BL.keepLayout.SEA, LAND = globalThis.BL.keepFoesSim, SW = globalThis.BL.keepShipWars, ARENA = globalThis.BL.keepLayout.SHIPWARS.arena;
@@ -67,6 +80,8 @@ const ARENA_CLEAR = 40;
 // Somebody this near the ShipWars dock's board keeps its lobby running.
 const DOCK = globalThis.BL.keepLayout.SHIPWARS.board, DOCK_NEAR = 100;
 const RAIDERS = SEA.SHARED().length, FOES = LAND.posts().length;
+// FUD Island: its runs' rules, how far along the halls its rooms reach, and the most enemies a stage holds.
+const FUD = globalThis.BL.keepFud, FUD_AT = globalThis.BL.keepFudStages, FUD_X0 = FUD_AT.FUD_X - FUD_AT.SPAN, FUD_X1 = FUD_AT.originX(FUD_AT.SLOTS - 1, FUD_AT.STAGE_MAX - 1) + FUD_AT.SPAN, FUD_FOES = 128;
 // A stand's word lasts this long without another (a page gone quiet is no mark).
 const STAND_MS = 3000;
 // What a relayed message may carry: the land's bounds (with room to spare), the kinds of ship, the most guns one
@@ -126,6 +141,19 @@ const parse = (m) => {
     const n = num(m.n ?? 0, 0, 64), push = num(m.push ?? 0, 0, 8), dx = num(m.dx ?? 0, -1, 1), dz = num(m.dz ?? 0, -1, 1), hold = num(m.hold ?? 0, 0, 2);
     return n === null || push === null || dx === null || dz === null || hold === null ? null : { t: "fhit", f: m.f, n, push, dx, dz, hold, ash: m.ash === true, mine: m.mine === true };
   }
+  if (m.t === "fudpos") {
+    if (m.off) return { t: "fudpos", off: true };
+    const x = num(m.x, FUD_X0, FUD_X1), z = num(m.z, -FUD_AT.SPAN, FUD_AT.SPAN);
+    return x === null || z === null ? null : { t: "fudpos", x, z };
+  }
+  if (m.t === "fudready") return { t: "fudready", on: m.on === true || m.on === 1 };
+  if (m.t === "fudrevive") return Number.isSafeInteger(m.id) && m.id > 0 ? { t: "fudrevive", id: m.id, on: m.on === true || m.on === 1 } : null;
+  if (m.t === "fuddown" || m.t === "fudthrough" || m.t === "fudretry" || m.t === "fudleave") return { t: m.t };
+  if (m.t === "fudhit") {
+    if (!Number.isInteger(m.f) || m.f < 0 || m.f >= FUD_FOES) return null;
+    const n = num(m.n ?? 0, 0, 64), push = num(m.push ?? 0, 0, 8), dx = num(m.dx ?? 0, -1, 1), dz = num(m.dz ?? 0, -1, 1), hold = num(m.hold ?? 0, 0, 2);
+    return n === null || push === null || dx === null || dz === null || hold === null ? null : { t: "fudhit", f: m.f, n, push, dx, dz, hold, ash: m.ash === true, mine: m.mine === true };
+  }
   if (m.t === "swready") return { t: "swready", on: m.on === true || m.on === 1 };
   if (m.t === "swship") {
     const x = num(m.x, -SPAN, SPAN), z = num(m.z, -SPAN, SPAN), yaw = num(m.yaw, -10, 10), v = num(m.v, -40, 40);
@@ -153,8 +181,12 @@ const create = (at, env) => {
   const ships = new Map(), guns = new Map();
   // The raiders' seed is fixed, so one put somewhere at random lies in the same place after every restart.
   const sea = SEA.create({ seed: 1, seq }), land = LAND.create({ seed: ((seq * 7) & 0x7fffffff) || 1, seq }), stands = new Map();
-  // `unsaved`: a ship's row changed since the land last ran down.
-  let last = 0, unsaved = false;
+  // FUD Island's runs (src/js/keep-fud.js), and where each player in its lobby or a run stands, as their page says.
+  const fud = FUD.create({ seed: ((seq * 11) & 0x7fffffff) || 1, seq }), fudStands = new Map(), fudOn = [];
+  const levelOf = (id) => { const l = levels.get(id); return l ? l.lv : 1; };
+  // `unsaved`: a ship's row changed since the land last ran down. `shared` and `sharedLobby`: what every page gets,
+  // built once for the pages of one broadcast (`sharedAt`) and dropped by whatever may change it.
+  let last = 0, unsaved = false, shared = null, sharedLobby = null, sharedAt = -1;
   // Every ship and rowboat somebody steers or rows, as the raiders hunt them: a ship's helm a little over the water, a
   // rowboat's thwart lower.
   // One under a smoke screen its page laid (`sm` on its `ship`, seconds left) is hunted but not fired on.
@@ -173,7 +205,7 @@ const create = (at, env) => {
   const freeGuns = (id) => { for (const [key, by] of guns) if (by === id) guns.delete(key); };
   const byDock = () => { for (const s of stands.values()) if (Math.hypot(s.x - DOCK.x, s.z - DOCK.z) < DOCK_NEAR) return true; return false; };
   // Whether anything in the land needs the tick.
-  const live = (now) => !sea.asleep || guns.size > 0 || sw.phase !== SW.PHASE.idle || byDock() || targets(now).length > 0 || land.busy([...stands.values()]);
+  const live = (now) => !sea.asleep || guns.size > 0 || sw.phase !== SW.PHASE.idle || byDock() || targets(now).length > 0 || land.busy([...stands.values()]) || fudStands.size > 0 || fud.active();
   // What a relayed message hands on: itself less its type.
   const relay = (m) => { const { t, ...rest } = m; return { relay: { t, ...rest } }; };
   // A player's level as their page says: a rise counts as a level-up for the others' beams.
@@ -215,12 +247,20 @@ const create = (at, env) => {
   };
   // A row each, in the state: `[owner, kind, x, z, yaw, v, hp, sink, helm, name, max]`.
   const shipRows = () => [...ships.values()].map((s) => [s.owner, s.k, s.x, s.z, s.yaw, s.v, s.hp, s.sink, s.helm ? 1 : 0, s.name, s.max]);
+  const state = () => ({ lv: [...levels].map(([id, l]) => [id, l.lv, l.ups]),
+    ships: shipRows(), guns: [...guns].map(([key, by]) => { const [o, k, g] = key.split(":"); return [by, +o, k, +g]; }),
+    arms: [...arms].map(([id, a]) => [id, a.id, a.level]),
+    sea: { rows: sea.rows(), ev: sea.events.slice(-16) }, land: { rows: land.rows(), ev: land.events.slice(-24) },
+    sw: sw.state(), swb: swBoard });
   return {
     // True when somebody here has no level (an object that slept forgot them): the state goes to everyone, and each page
     // it lacks says its own again.
-    join: (p, now = Date.now()) => { here.add(p.id); expire(now); for (const id of here) if (id !== p.id && !levels.has(id)) return true; return false; },
+    join: (p, now = Date.now()) => { shared = null; here.add(p.id); expire(now); for (const id of here) if (id !== p.id && !levels.has(id)) return true; return false; },
     leave: (p) => {
+      shared = null;
       stands.delete(p.id); levels.delete(p.id); arms.delete(p.id); here.delete(p.id); freeGuns(p.id);
+      // Out of FUD Island's lobby at once; a member of a run has `CONFIG.away` s to come back before they are let go.
+      fudStands.delete(p.id);
       sw.gone(p.id); sw.ungun(p.id);
       // Their ships stay where they lie for whoever comes back for them, steered by nobody.
       for (const s of ships.values()) if (s.owner === p.id) s.helm = false;
@@ -231,8 +271,17 @@ const create = (at, env) => {
     message: (p, m, now = Date.now()) => {
       // Anyone heard from is in the land: an object woken from sleep has its sockets back but no `join` for them.
       here.add(p.id);
+      shared = null;
       names.set(p.id, p.display || p.login || "");
       sw.back(p.id);
+      if (m.t === "fudpos") { if (m.off) fudStands.delete(p.id); else { const s = fudStands.get(p.id); if (s) { s.x = m.x; s.z = m.z; s.at = now; } else fudStands.set(p.id, { id: p.id, x: m.x, z: m.z, name: "", at: now }); } return false; }
+      if (m.t === "fudready") { fud.ready(p.id, m.on); return false; }
+      if (m.t === "fuddown") { fud.down(p.id); return false; }
+      if (m.t === "fudrevive") { fud.revive(p.id, m.id, m.on); return false; }
+      if (m.t === "fudthrough") { fud.through(p.id); return false; }
+      if (m.t === "fudretry") { fud.retry(p.id); return false; }
+      if (m.t === "fudleave") { fud.leave(p.id); return false; }
+      if (m.t === "fudhit") { fud.hit(p.id, m.f, m.n, m.mine, m.push, m.dx, m.dz, m.hold, m.ash); return false; }
       if (m.t === "swready") { sw.ready(p.id, m.on); return false; }
       if (m.t === "swship") { sw.move(p.id, m.s, m.x, m.z, m.yaw, m.v, now / 1000); return false; }
       if (m.t === "swhit") { sw.hit(p.id, m.s, m.n, m.f); settle(); return false; }
@@ -255,6 +304,7 @@ const create = (at, env) => {
     /** The raiders run on to now; the state goes out `stateEvery` ticks. */
     step: (now) => {
       const dt = last ? Math.min(1, (now - last) / 1000) : 0; last = now;
+      shared = null;
       let gone = expire(now);
       sea.step(dt, targets(now), sw.active() ? { x: ARENA.x, z: ARENA.z, r: ARENA.r + ARENA_CLEAR } : null);
       const on = [];
@@ -262,17 +312,22 @@ const create = (at, env) => {
       land.step(dt, on);
       sw.step(dt, on);
       settle();
+      fudOn.length = 0;
+      for (const [id, s] of fudStands) if (now - s.at > STAND_MS) fudStands.delete(id); else { s.name = names.get(id) || ""; fudOn.push(s); }
+      fud.step(dt, fudOn, levelOf);
       if (!boardAsked && byDock()) loadBoard();
       // The last tick before it goes quiet saves what changed.
       if (unsaved && !live(now)) { unsaved = false; gone = true; }
       return gone;
     },
     running: (now = Date.now()) => here.size > 0 && (unsaved || live(now)),
-    state: () => ({ lv: [...levels].map(([id, l]) => [id, l.lv, l.ups]),
-      ships: shipRows(), guns: [...guns].map(([key, by]) => { const [o, k, g] = key.split(":"); return [by, +o, k, +g]; }),
-      arms: [...arms].map(([id, a]) => [id, a.id, a.level]),
-      sea: { rows: sea.rows(), ev: sea.events.slice(-16) }, land: { rows: land.rows(), ev: land.events.slice(-24) },
-      sw: sw.state(), swb: swBoard }),
+    /** The land as everyone gets it, with FUD Island's lobby and no run. */
+    state: () => ({ ...state(), fud: { lobby: fud.lobby(), run: null } }),
+    /** The land as one page gets it: the same, and the FUD run that page's player is a member of (no other). */
+    stateFor: (p, now = Date.now()) => {
+      if (!shared || now !== sharedAt) { shared = state(); sharedLobby = fud.lobby(); sharedAt = now; }
+      return { ...shared, fud: { lobby: sharedLobby, run: p ? fud.runState(p.id) : null } };
+    },
     motion: () => false,
     /** What a restart picks up, or null while no ship lies anywhere and no raider has stirred. */
     save: () => !ships.size && !sea.save() ? null : JSON.stringify({ ships: [...ships.values()], sea: sea.save() }),
@@ -289,7 +344,7 @@ const create = (at, env) => {
       }
       return true;
     },
-    debug: { sea, land, ships, guns, sw }
+    debug: { sea, land, ships, guns, sw, fud, fudStands }
   };
 };
 
@@ -298,7 +353,8 @@ export const keep = {
   // A record outlasts its players this long, for the ships left lying about.
   keepMs: TTL,
   limits: { sockets: 40, chars: 320 },
-  buckets: { here: { rate: 0.1, burst: 2 }, lv: { rate: 0.2, burst: 4 }, ship: { rate: 24, burst: 24 }, gun: { rate: 2, burst: 4 }, mend: { rate: 1, burst: 3 }, shot: { rate: 12, burst: 20 }, arm: { rate: 1, burst: 4 }, atk: { rate: 10, burst: 10 }, hit: { rate: 10, burst: 10 }, pos: { rate: 6, burst: 8 }, fhit: { rate: 20, burst: 30 } , swready: { rate: 2, burst: 6 }, swship: { rate: 24, burst: 24 }, swhit: { rate: 16, burst: 24 }, swmend: { rate: 1, burst: 3 }, swgun: { rate: 2, burst: 4 } },
-  bucketOf: (t) => t === "here" || t === "lv" || t === "ship" || t === "gun" || t === "mend" || t === "shot" || t === "arm" || t === "atk" || t === "hit" || t === "pos" || t === "fhit" || t === "swready" || t === "swship" || t === "swhit" || t === "swmend" || t === "swgun" ? t : "here",
+  buckets: { here: { rate: 0.1, burst: 2 }, lv: { rate: 0.2, burst: 4 }, ship: { rate: 24, burst: 24 }, gun: { rate: 2, burst: 4 }, mend: { rate: 1, burst: 3 }, shot: { rate: 12, burst: 20 }, arm: { rate: 1, burst: 4 }, atk: { rate: 10, burst: 10 }, hit: { rate: 10, burst: 10 }, pos: { rate: 6, burst: 8 }, fhit: { rate: 20, burst: 30 } , swready: { rate: 2, burst: 6 }, swship: { rate: 24, burst: 24 }, swhit: { rate: 16, burst: 24 }, swmend: { rate: 1, burst: 3 }, swgun: { rate: 2, burst: 4 },
+    fudpos: { rate: 6, burst: 8 }, fudready: { rate: 2, burst: 6 }, fuddown: { rate: 1, burst: 3 }, fudrevive: { rate: 4, burst: 8 }, fudthrough: { rate: 1, burst: 3 }, fudretry: { rate: 1, burst: 3 }, fudleave: { rate: 1, burst: 3 }, fudhit: { rate: 20, burst: 30 } },
+  bucketOf: (t) => t === "here" || t === "lv" || t === "ship" || t === "gun" || t === "mend" || t === "shot" || t === "arm" || t === "atk" || t === "hit" || t === "pos" || t === "fhit" || t === "swready" || t === "swship" || t === "swhit" || t === "swmend" || t === "swgun" || t === "fudpos" || t === "fudready" || t === "fuddown" || t === "fudrevive" || t === "fudthrough" || t === "fudretry" || t === "fudleave" || t === "fudhit" ? t : "here",
   parse, create
 };

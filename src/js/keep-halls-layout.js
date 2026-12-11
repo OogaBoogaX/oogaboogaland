@@ -387,15 +387,96 @@
     CAVE_AIR.floor = Math.round(floor / u) * u; CAVE_AIR.ceil = Math.round(ceil / u) * u; CAVE_AIR.lava = false; CAVE_AIR.end = 0;
     return CAVE_AIR.ceil - CAVE_AIR.floor > 0.6;
   };
+  // ---------- FUD Island's inside ----------
+  // Past the ice caves (keep-fud-stages.js: `LOBBY`, `origin`), each a cave region carved from its own air as the
+  // caves are, but laid out about its middle as a room: `x` across, `z` along. The lobby (`FUD_LOBBY`): the hall
+  // itself (`room`), the passage through its -z wall to the stages (`pass` long and tall, behind a door that stands
+  // shut until this page's party's run starts), and through an arch in its +z wall (`arch`) a sea cave (`sea`: `half`
+  // across, out to `z1`, under a rough vault `tall` high) with a stone `dock` down its middle over black water (`water`
+  // its surface), where a traveller sailed in through the skull's mouth stands (`arrive`) beside their boat (`boat`)
+  // and whence they sail back out by walking on past `out` at the dock's end. A stage's room (`FUD_ROOMS`, one a
+  // stage, the same in every slot): its `room` from the stage's own record, the pillars and graves on its floor in
+  // a walker's way, and the passage out through its -z wall behind its exit door (shut until the stage is passed; a
+  // walker past `through` in it has gone on). The doors are this page's own to open and shut (`setFudDoor`).
+  const FS = BL.keepFudStages;
+  const FUD_PASS = { len: 6.75, tall: 4.125, through: 3.2, door: 0.75 };
+  const FUD_LOBBY = { id: "fud-lobby", name: "FUD Island", cave: true, fud: { lobby: true }, x: FS.LOBBY.x, z: 13.5, unit: 2 * U, grid: { x0: -19.5, x1: 19.5, z0: -36.75, z1: 36.75, y0: -3, y1: 12.75 },
+    room: FS.LOBBY.room, door: FS.LOBBY.door, marker: FS.LOBBY.marker, arch: { half: 4.5, tall: 5.25 }, sea: { half: 16.5, z1: 48, tall: 11.25 }, dock: { half: 3, z1: 28.5 }, water: -0.9, bed: -2.25, out: 26.6,
+    boat: { x: 4.3, z: 23.5, yaw: Math.PI } };
+  FUD_LOBBY.arrive = { x: FUD_LOBBY.x, z: 21.5, yaw: Math.PI };
+  const FUD_ROOMS = FS.STAGES.map((stage, n) => ({ n, stage, unit: 2 * U, grid: { x0: -17.25, x1: 17.25, z0: -23.25, z1: 23.25, y0: -1.5, y1: 10.5 } }));
+  // Every slot's rooms, by where they stand: `FUD_AT[1 + slot * STAGE_MAX + n]`, the lobby `FUD_AT[0]`.
+  const FUD_AT = [FUD_LOBBY];
+  for (let slot = 0; slot < FS.SLOTS; slot++) FUD_ROOMS.forEach((R, n) => {
+    const x = FS.originX(slot, n);
+    FUD_AT[1 + slot * FS.STAGE_MAX + n] = { id: `fud-${slot}-${n}`, name: R.stage.title, cave: true, fud: { slot, n, stage: R.stage, shut: true }, x, z: 0, unit: R.unit, grid: R.grid, arrive: { x: x + R.stage.spawn[0].x, z: R.stage.spawn[0].z, yaw: Math.PI } };
+  });
+  FUD_LOBBY.fud.shut = true;
+  /** The FUD region (x, z) lies in, or null. */
+  const fudNear = (x, z) => {
+    const C = FUD_AT[Math.round((x - FS.FUD_X) / FS.SPAN)];
+    return C && x > C.x + C.grid.x0 - 2 && x < C.x + C.grid.x1 + 2 && Math.abs(z - C.z) < C.grid.z1 + 2 ? C : null;
+  };
+  /** A slot's room for a stage, and the lobby's door or a room's exit door opened or shut on this page. */
+  const fudRoom = (slot, n) => FUD_AT[1 + slot * FS.STAGE_MAX + n] || null;
+  const setFudDoor = (C, open) => { C.fud.shut = !open; };
+  // What a column of a FUD region's air is: its floor, the dock, the sea cave's water, a passage.
+  const FUD_KIND = { FLOOR: 0, DOCK: 1, WATER: 2, PASS: 3 };
+  const fudShape = (C, lx, lz) => {
+    const u = C.unit, rz = lz + C.z;
+    let floor = Infinity, ceil = -Infinity, kind = FUD_KIND.FLOOR;
+    if (C.fud.lobby) {
+      const R = C.room, D = C.door, S = C.sea;
+      if (Math.abs(lx) < R.w / 2 && Math.abs(rz) < R.d / 2) { floor = 0; ceil = R.h; }
+      else if (Math.abs(lx - D.x) < D.half && rz <= -R.d / 2 && rz > -R.d / 2 - FUD_PASS.len) { floor = 0; ceil = FUD_PASS.tall; kind = FUD_KIND.PASS; }
+      else if (rz >= R.d / 2 && rz < S.z1) {
+        // Through the arch in the hall's end wall, then the cave: a vault lower toward its sides and its far end.
+        const wall = rz < R.d / 2 + 0.75;
+        if (wall) { if (Math.abs(lx) < C.arch.half) { floor = 0; ceil = C.arch.tall * Math.sqrt(1 - Math.pow(lx / C.arch.half, 4) * 0.55); kind = FUD_KIND.DOCK; } }
+        else {
+          const rough = KL.noise(lx * 0.2 + 3, rz * 0.2 + 41) - 0.5, half = S.half * (1 - 0.5 * KL.smooth((rz - S.z1 + 14) / 14)) + rough * 1.6, k = lx / half;
+          if (Math.abs(k) < 1) {
+            const dock = Math.abs(lx) < C.dock.half && rz < C.dock.z1;
+            floor = dock ? 0 : C.bed; ceil = S.tall * Math.pow(1 - k * k, 0.4) * (1 - 0.45 * KL.smooth((rz - S.z1 + 16) / 16)) + rough * 1.2; kind = dock ? FUD_KIND.DOCK : FUD_KIND.WATER;
+          }
+        }
+      }
+    } else {
+      const R = C.fud.stage.room, E = C.fud.stage.exit;
+      if (Math.abs(lx) < R.w / 2 && Math.abs(rz) < R.d / 2) { floor = 0; ceil = R.h; }
+      else if (Math.abs(lx - E.x) < E.half && rz <= -R.d / 2 && rz > -R.d / 2 - FUD_PASS.len) { floor = 0; ceil = FUD_PASS.tall; kind = FUD_KIND.PASS; }
+    }
+    if (floor === Infinity) return false;
+    CAVE_AIR.floor = Math.round(floor / u) * u; CAVE_AIR.ceil = Math.round(ceil / u) * u; CAVE_AIR.lava = false; CAVE_AIR.end = 0; CAVE_AIR.kind = kind;
+    return CAVE_AIR.ceil - CAVE_AIR.floor > 0.6;
+  };
+  // A FUD region's column for a body: its air (none over the water, but for the view), a shut door across its
+  // passage's mouth, and in a stage's room the pillars and graves on its floor.
+  const fudColumn = (C, x, z, visual) => {
+    if (!caveAir(x, z)) return;
+    const kind = CAVE_AIR.kind, floor = CAVE_AIR.floor, ceil = CAVE_AIR.ceil, lx = x - C.x;
+    if (kind === FUD_KIND.WATER && !visual) return;
+    addAir(kind === FUD_KIND.WATER ? C.water : floor, ceil);
+    const half = (C.fud.lobby ? C.room : C.fud.stage.room).d / 2;
+    if (kind === FUD_KIND.PASS && C.fud.shut && z > -half - FUD_PASS.door) addSolid(floor, ceil);
+    if (C.fud.lobby) return;
+    const solids = C.fud.stage.solids;
+    for (let i = 0; i < solids.length; i++) {
+      const k = solids[i];
+      if (k.r !== undefined) { if (Math.hypot(lx - k.x, z - k.z) < k.r) addSolid(floor, ceil); }
+      else if (!visual && Math.abs(lx - k.x) < k.w / 2 && Math.abs(z - k.z) < k.d / 2) addSolid(floor, floor + k.h);
+    }
+  };
   const CAVES = [CAVE, SHARDS_CAVE, ...ICE_CAVES];
   /** The cave region (x, z) lies in (the volcano's `CAVE`, Shards' `SHARDS_CAVE`, one of `ICE_CAVES`), or null. */
   const caveNear = (x, z) => {
+    if (x > FS.FUD_X - FS.SPAN / 2) return fudNear(x, z);
     for (let i = 0; i < CAVES.length; i++) { const C = CAVES[i]; if (x > C.x + C.grid.x0 - 2 && x < C.x + C.grid.x1 + 2 && Math.abs(z - C.z) < C.grid.z1 + 2) return C; }
     return null;
   };
   // The cave's air over (lx, z) about its mouth, into `CAVE_AIR` (its floor, its roof, whether the floor is lava and
   // which path's end it is by, counted from 1); false in the rock.
-  const CAVE_AIR = { floor: 0, ceil: 0, lava: false, end: 0 };
+  const CAVE_AIR = { floor: 0, ceil: 0, lava: false, end: 0, kind: 0 };
   /** Which of Shards' caves (lx, z) about its mouth is in, counted from 1, or 0 in the chamber and the way in. */
   const shardsRoom = (lx, z) => {
     const C = SHARDS_CAVE, dx = lx - C.chamber.at;
@@ -461,6 +542,7 @@
     if (!C) return false;
     const G = C.grid, u = C.unit, lx = x - C.x, lz = z - C.z;
     if (lx < G.x0 || lx >= G.x1 || lz < G.z0 || lz >= G.z1) return false;
+    if (C.fud) return fudShape(C, G.x0 + (Math.floor((lx - G.x0) / u) + 0.5) * u, G.z0 + (Math.floor((lz - G.z0) / u) + 0.5) * u);
     // Every ice cave is the first's shape about its own mouth.
     return (C === CAVE ? caveShape : C === SHARDS_CAVE ? shardsShape : iceShape)(G.x0 + (Math.floor((lx - G.x0) / u) + 0.5) * u, G.z0 + (Math.floor((lz - G.z0) / u) + 0.5) * u);
   };
@@ -514,6 +596,7 @@
     const t = towerNear(x, z);
     if (t) { towerColumn(t, x - t.x, z - t.z, visual); return finish(out); }
     const cave = caveNear(x, z);
+    if (cave && cave.fud) { fudColumn(cave, x, z, visual); return finish(out); }
     if (cave) {
       if (caveAir(x, z)) {
         addAir(CAVE_AIR.floor, CAVE_AIR.ceil);
@@ -651,12 +734,14 @@
     }
     // Back out of the cave's mouth.
     const cave = caveNear(x, z);
+    // Back out of the skull's mouth: on past the end of the sea cave's dock.
+    if (cave && cave.fud) return cave.fud.lobby && z > FUD_LOBBY.out && feet < 2 ? "fud" : null;
     if (cave) return x - cave.x < 0.9 && feet < 2 ? cave.id : null;
     if (feet > 1) return null;
     if (t) return z - t.z > RO + 0.35 && Math.abs(x - t.x) < TOWER_DOOR.half ? `tower-${t.i}` : null;
     return z > KC.z + RW - 0.35 && Math.abs(x) < KEEP.door.half ? "door" : null;
   };
 
-  BL.keepHallsLayout = { MERCHANT, CAVE, SHARDS_CAVE, ICE_CAVES, CAVES, shardsRoom, caveNear, caveAir, CAVE_AIR, lavaAt, LEVEL_NAMES, TOWER_PROPS, U, T, STEP, RAIL, LEVELS, ROOF, SKY, K, OUT, KC, R, R_EYE, RW, STAIR, HOLES, ROOMS, ROOM, DOORS, STONES, SEGS, CELLS, WINDOWS, ARCADES, HEARTHS, PROPS, SIZE, BOXES, SEATS, FIRE_AT, HEARTH_AT, BREAST, TOWERS, TOWER_SPAN, RI, RO, R_IN, PER, DT, A0, DOOR_ANGLE, FLOOR_SECTOR, SLAB, DOME, TOWER_DOOR,
+  BL.keepHallsLayout = { FUD_LOBBY, FUD_ROOMS, FUD_AT, FUD_PASS, FUD_KIND, fudNear, fudRoom, setFudDoor, MERCHANT, CAVE, SHARDS_CAVE, ICE_CAVES, CAVES, shardsRoom, caveNear, caveAir, CAVE_AIR, lavaAt, LEVEL_NAMES, TOWER_PROPS, U, T, STEP, RAIL, LEVELS, ROOF, SKY, K, OUT, KC, R, R_EYE, RW, STAIR, HOLES, ROOMS, ROOM, DOORS, STONES, SEGS, CELLS, WINDOWS, ARCADES, HEARTHS, PROPS, SIZE, BOXES, SEATS, FIRE_AT, HEARTH_AT, BREAST, TOWERS, TOWER_SPAN, RI, RO, R_IN, PER, DT, A0, DOOR_ANGLE, FLOOR_SECTOR, SLAB, DOME, TOWER_DOOR,
     ceilAt, inRoom, archTop, aroundK, treadOf, stairPart, around, columns, supportAt, ceilingAt, clearAt, airAt, placeAt, exitAt, ARRIVE, towerArrive, towerTopArrive, LANDING_DOOR };
 })();

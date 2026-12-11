@@ -498,6 +498,7 @@
     buildSiegeFires(s);
     buildThor(s);
     buildVolcano(s);
+    buildFud(s);
     buildSkyStrike(s);
     s.foes = foeWorld({
       root, input, targets, fx, renderer, audio: () => audio, crew: () => people, leaving: () => leaving, step: L.STEP,
@@ -5325,6 +5326,170 @@
   const LAVA_TINT = [1.9, 0.62, 0.16], LAVA_K = { S: { blow: 1, name: "The lava" } }, BOMB_AT = { x: 0, y: 0, z: 0 };
   const between = (r) => r[0] + Math.random() * (r[1] - r[0]);
   const faceView = (n) => { const dx = camera.position.x - n.position.x, dy = camera.position.y - n.position.y, dz = camera.position.z - n.position.z; n.rotation.y = Math.atan2(dx, dz); n.rotation.x = -Math.atan2(dy, Math.hypot(dx, dz)); };
+  // ---------- FUD Island ----------
+  // The skull's own life (keep-layout.js `FUD`, keep-models.js `fudSkull`): the green socket's ₿ and its rays and
+  // the amber one's glow, both breathing, a light at each and one deep in the mouth; pale smoke off the chimneys;
+  // sparks drifting up in the mouth's dark; the red-candle rocks in the fog before it; and doom headlines adrift in
+  // that fog round whoever sails through it. All from fixed pools, and still while the view is `seen` or more from it.
+  const FUD_LIFE = { seen: 820, eye: 27, amber: 25, smoke: 34, puff: [7, 26], rise: [3.2, 5.4], life: [7, 11], wind: 1.6, sparks: 22, heads: 5, head: { life: 16, near: 26, far: 95, tall: [3.2, 5], drift: 1.1 } };
+  // The fog on the way there: the land's haze drawn in to `near` and `far` in a tint of its own as the view goes
+  // through the band (keep-layout.js `FUD.fog`), thinning again close under the skull so it looms out of it.
+  const FUD_FOG = { tint: [0.05, 0.082, 0.066], near: 8, far: 125, wide: 280, edge: 90, lift: 0.45 };
+  const BASE_FOG = { tint: [0, 0, 0], near: 0, far: 0 };
+  const buildFud = (s) => {
+    const F = L.FUD, K = F.skull, E = K.eye, face = F.face, sprite = (geometry, visible = false) => { const n = createNode({ geometry, visible, sightHidden: true }); addChild(root, n); return n; };
+    BASE_FOG.tint[0] = RENDER_OPTS.fog[0]; BASE_FOG.tint[1] = RENDER_OPTS.fog[1]; BASE_FOG.tint[2] = RENDER_OPTS.fog[2]; BASE_FOG.near = RENDER_OPTS.fogNear; BASE_FOG.far = RENDER_OPTS.fogFar;
+    const U = s.fud = { on: true, eye: sprite(KM.fudEye(), true), amber: sprite(KM.fudGlow(1), true), maw: sprite(KM.fudGlow(2), true), smoke: [], sparks: [], heads: [], next: 0, spark: 0, head: 2, fog: 0, seat: null };
+    Object.assign(U.eye.position, { x: F.x - E.u, y: L.SEA + E.v, z: face + 1.2 });
+    Object.assign(U.amber.position, { x: F.x + E.u, y: L.SEA + E.v, z: face + 1.2 });
+    Object.assign(U.maw.position, { x: F.x, y: L.SEA + 8, z: face - 22 });
+    U.eyeLamp = lamp(s.lamps, F.x - E.u, L.SEA + E.v, face + 9, 95, [0.3, 1.7, 0.7]);
+    U.amberLamp = lamp(s.lamps, F.x + E.u, L.SEA + E.v, face + 9, 85, [1.8, 0.85, 0.22]);
+    lamp(s.lamps, F.x, L.SEA + 7, face - 14, 42, [1.3, 0.62, 0.2]);
+    for (let i = 0; i < FUD_LIFE.smoke; i++) U.smoke.push({ n: sprite(KM.fudSmoke()), t: -1, life: 1, size: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, spin: 0 });
+    for (let i = 0; i < FUD_LIFE.sparks; i++) U.sparks.push({ n: sprite(KM.fudGlow(2)), t: -1, life: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 });
+    for (let i = 0; i < FUD_LIFE.heads; i++) U.heads.push({ n: sprite(KM.fudHeadline(i)), t: -1, x: 0, y: 0, z: 0, size: 1, way: 1 });
+    // The rocks stand always: each a lump at the waterline and its red candle on it.
+    for (const [x, z, r, tall] of F.rocks) {
+      const rock = createNode({ geometry: KM.fudRock(), position: { x, y: L.SEA - 0.3, z }, rotation: { x: 0, y: L.hash2(x, z) * Math.PI * 2, z: 0 }, sightHidden: true }), candle = createNode({ geometry: KM.fudCandle(), position: { x, y: L.SEA + r * 0.55, z }, sightHidden: true });
+      rock.scale.x = rock.scale.y = rock.scale.z = r; candle.scale.x = candle.scale.z = r * 1.5; candle.scale.y = tall;
+      addChild(root, rock); addChild(root, candle);
+    }
+  };
+  // How deep in the fog the view is, 0 to 1.
+  const fudFogAt = (x, z) => {
+    const B = L.FUD.fog;
+    if (z > B.z1 || z < B.z0 - 30 || Math.abs(x - L.FUD.x) > FUD_FOG.wide + FUD_FOG.edge) return 0;
+    const south = FUD_FOG.lift + (1 - FUD_FOG.lift) * L.smooth((z - (B.z0 - 30)) / 70);
+    return L.smooth((B.z1 - z) / B.ease) * south * (1 - L.smooth((Math.abs(x - L.FUD.x) - FUD_FOG.wide) / FUD_FOG.edge));
+  };
+  const fudUpdate = (s, dt, elapsed) => {
+    const U = s.fud, F = L.FUD, K = F.skull, R = RENDER_OPTS, cx = camera.position.x, cz = camera.position.z;
+    // The fog, eased so it never snaps as the view turns round a boat.
+    U.fog += (fudFogAt(cx, cz) - U.fog) * Math.min(1, dt * 1.6);
+    const k = U.fog < 0.002 ? 0 : U.fog;
+    R.fogNear = BASE_FOG.near + (FUD_FOG.near - BASE_FOG.near) * k; R.fogFar = BASE_FOG.far + (FUD_FOG.far - BASE_FOG.far) * k;
+    for (let c = 0; c < 3; c++) R.fog[c] = BASE_FOG.tint[c] + (FUD_FOG.tint[c] - BASE_FOG.tint[c]) * k;
+    const on = Math.hypot(cx - F.x, cz - (F.face - 40)) < FUD_LIFE.seen;
+    if (!on) {
+      if (U.on) { U.on = false; for (const list of [U.smoke, U.sparks, U.heads]) for (const p of list) { p.t = -1; p.n.visible = false; } }
+      return;
+    }
+    U.on = true;
+    // The sockets breathe, the green one's rays turning slowly.
+    const beat = 0.5 + 0.5 * Math.sin(elapsed * 1.7), flick = 0.92 + 0.08 * Math.sin(elapsed * 11.3);
+    U.eye.scale.x = U.eye.scale.y = FUD_LIFE.eye * (0.94 + 0.1 * beat); U.eye.rotation.z = Math.sin(elapsed * 0.23) * 0.12;
+    U.amber.scale.x = U.amber.scale.y = FUD_LIFE.amber * (0.9 + 0.08 * Math.sin(elapsed * 2.3 + 1)) * flick;
+    U.maw.scale.x = U.maw.scale.y = 30 * (0.8 + 0.2 * Math.sin(elapsed * 3.1)) * flick;
+    U.eyeLamp.want = 0.8 + 0.2 * beat; U.amberLamp.want = 0.85 * flick;
+    // Smoke: a puff off the next chimney in turn, rising, spreading, leaning down the wind and thinning away.
+    U.next -= dt;
+    if (U.next <= 0) {
+      U.next = 0.22;
+      for (let i = 0; i < U.smoke.length; i++) {
+        const p = U.smoke[i];
+        if (p.t >= 0) continue;
+        const c = K.chimneys[(Math.random() * K.chimneys.length) | 0], thin = c[2] < 3;
+        p.t = 0; p.life = between(FUD_LIFE.life) * (thin ? 0.6 : 1); p.size = thin ? 0.45 : 1; p.x = F.x + c[0] + (Math.random() - 0.5) * c[2] * 0.5; p.y = L.SEA + c[3] - 1; p.z = F.face - c[1] + (Math.random() - 0.5) * c[2] * 0.5;
+        p.vx = FUD_LIFE.wind * (0.6 + Math.random() * 0.8); p.vy = between(FUD_LIFE.rise); p.spin = (Math.random() - 0.5) * 0.5; p.n.rotation.z = Math.random() * Math.PI * 2; p.n.visible = true;
+        break;
+      }
+    }
+    for (let i = 0; i < U.smoke.length; i++) {
+      const p = U.smoke[i];
+      if (p.t < 0) continue;
+      p.t += dt;
+      const u = p.t / p.life;
+      if (u >= 1) { p.t = -1; p.n.visible = false; continue; }
+      p.x += p.vx * (0.4 + u) * dt; p.y += p.vy * (1 - 0.45 * u) * dt; p.n.rotation.z += p.spin * dt;
+      p.n.position.x = p.x; p.n.position.y = p.y; p.n.position.z = p.z;
+      p.n.scale.x = p.n.scale.y = (FUD_LIFE.puff[0] + (FUD_LIFE.puff[1] - FUD_LIFE.puff[0]) * u) * p.size;
+      p.n.smokeOpacity = Math.min(1, u * 6) * (1 - u) * (1 - u) * 1.15;
+    }
+    // Sparks in the mouth: up out of the dark and out over the water, winking away.
+    U.spark -= dt;
+    if (U.spark <= 0) {
+      U.spark = 0.09 + Math.random() * 0.16;
+      for (let i = 0; i < U.sparks.length; i++) {
+        const p = U.sparks[i];
+        if (p.t >= 0) continue;
+        p.t = 0; p.life = 1.6 + Math.random() * 2.4; p.x = F.x + (Math.random() - 0.5) * 26; p.y = L.SEA + 1 + Math.random() * 6; p.z = F.face - 8 - Math.random() * 20;
+        p.vx = (Math.random() - 0.5) * 1.6; p.vy = 1.8 + Math.random() * 3.4; p.vz = 0.6 + Math.random() * 2.2; p.n.visible = true;
+        break;
+      }
+    }
+    for (let i = 0; i < U.sparks.length; i++) {
+      const p = U.sparks[i];
+      if (p.t < 0) continue;
+      p.t += dt;
+      const u = p.t / p.life;
+      if (u >= 1) { p.t = -1; p.n.visible = false; continue; }
+      p.x += (p.vx + Math.sin(elapsed * 3 + i) * 0.8) * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      p.n.position.x = p.x; p.n.position.y = p.y; p.n.position.z = p.z;
+      p.n.scale.x = p.n.scale.y = (0.5 + 0.6 * Math.sin(u * Math.PI)) * (0.8 + 0.4 * Math.sin(elapsed * 17 + i * 2.1));
+    }
+    // Headlines: only in the fog, one put out ahead or abeam of the view every few seconds, drifting across.
+    const H = FUD_LIFE.head;
+    U.head -= dt;
+    if (U.head <= 0 && U.fog > 0.35) {
+      U.head = 2.4 + Math.random() * 2.6;
+      for (let i = 0; i < U.heads.length; i++) {
+        const p = U.heads[i];
+        if (p.t >= 0) continue;
+        const look = Math.atan2(camera.target.x - cx, camera.target.z - cz), a = look + (Math.random() * 2 - 1) * 1.15, d = H.near + Math.random() * (H.far - H.near);
+        p.t = 0; p.x = cx + Math.sin(a) * d; p.z = cz + Math.cos(a) * d; p.y = L.SEA + 4 + Math.random() * 16; p.size = between(H.tall); p.way = Math.random() < 0.5 ? -1 : 1;
+        p.n.geometry = KM.fudHeadline((Math.random() * KM.FUD_HEADLINES.length) | 0); p.n.visible = true;
+        break;
+      }
+    }
+    for (let i = 0; i < U.heads.length; i++) {
+      const p = U.heads[i];
+      if (p.t < 0) continue;
+      p.t += dt;
+      const u = p.t / H.life;
+      if (u >= 1) { p.t = -1; p.n.visible = false; continue; }
+      p.x += p.way * H.drift * dt; p.y += Math.sin(elapsed * 0.6 + i * 1.9) * 0.12 * dt;
+      p.n.position.x = p.x; p.n.position.y = p.y; p.n.position.z = p.z;
+      p.n.scale.x = p.n.scale.y = p.size;
+      p.n.smokeOpacity = Math.min(1, u * 5) * Math.min(1, (1 - u) * 4) * Math.min(1, U.fog * 1.6) * 0.8;
+    }
+  };
+  // What of the skull's turns to face the view, once the view is final: the smoke, the sparks and the headlines.
+  const fudFace = (s) => {
+    const U = s.fud;
+    if (!U.on) return;
+    for (let i = 0; i < U.smoke.length; i++) if (U.smoke[i].n.visible) { const n = U.smoke[i].n, roll = n.rotation.z; faceView(n); n.rotation.z = roll; }
+    for (let i = 0; i < U.sparks.length; i++) if (U.sparks[i].n.visible) faceView(U.sparks[i].n);
+    for (let i = 0; i < U.heads.length; i++) if (U.heads[i].n.visible) { const n = U.heads[i].n; n.rotation.y = Math.atan2(camera.position.x - n.position.x, camera.position.z - n.position.z); }
+  };
+  // Sailed in through the skull's mouth: the visitor's rowboat or the ship they steer, its stem or stern past the
+  // dark (keep-layout.js `fudMouth`). The boat stays where it lies, in the mouth; `world.keepFud` says which they
+  // came in, for the way back out.
+  const fudSailedIn = (s) => {
+    const w = s.sail, f = !w && s.myBoat && s.myBoat.state === "paddling" && s.myBoat.seat.sitter ? s.myBoat : null, v = w ? w.at : f;
+    if (!v) return false;
+    const half = w ? v.bow : FERRY.hull[0][1], sn = Math.sin(v.yaw), cs = Math.cos(v.yaw);
+    if (!L.fudMouth(v.x + sn * half, v.z + cs * half, v.x - sn * half, v.z - cs * half)) return false;
+    world.keepFud = { ship: !!w };
+    return true;
+  };
+  // Back out of the mouth: the boat they went in by lies off the skull's face looking out to sea (a fresh rowboat
+  // when theirs is gone), and they sit in it again on the first frame (`s.fud.seat`). Where the visitor arrives.
+  const fudOut = (s) => {
+    const F = L.FUD, came = world.keepFud, w = came && came.ship ? s.mine : null;
+    world.keepFud = null;
+    if (w && w.sail.sink < 0) {
+      const z = F.face + F.out + w.at.bow;
+      raiseShip(w, F.x, z, 0, w.sail.hp);
+      mineAt = Date.now(); keepMine(s);
+      s.fud.seat = { w };
+      return { x: F.x, y: L.SEA + w.at.helm.y, z: z + w.at.helm.a, yaw: 0 };
+    }
+    const f = raiseRow(s, F.x, F.face + F.out + FERRY.hull[0][1], 0, s.myBoat.state === "gone" ? 0 : s.myBoat.hits);
+    keepRow(s);
+    s.fud.seat = { f };
+    return { x: f.seat.x, y: f.seat.y, z: f.seat.z, yaw: 0 };
+  };
   const buildVolcano = (s) => {
     const V = L.VOLCANO, C = V.cone, top = L.landTop(C.x, C.z) + 8, glow = KM.fireGlow(), sprite = (geometry) => { const n = createNode({ geometry, visible: false, sightHidden: true }); addChild(root, n); return n; };
     const E = s.erupt = { next: between(ERUPT.first), t: -1, roared: false, level: 0, quake: 0, blob: 0, puff: 0, lava: 0, top, x: C.x, z: C.z, blobs: [], puffs: [] };
@@ -5956,7 +6121,7 @@
     f.seat.walkAt.x = spot.x; f.seat.walkAt.z = spot.z; f.seat.floor = spot.g; f.seat.lockMovement = false;
     return false;
   };
-  const board = (f) => {
+  const board = (f, anywhere = false) => {
     if (!f) return false;
     // A stand: the visitor's own rowboat put out from beside it (their old one, wherever it lies, gone).
     if (f.stand) {
@@ -5965,7 +6130,7 @@
       f = raiseRow(scene, f.x, f.z, f.yaw);
     }
     scene.ferry = f;
-    if (f.state !== "moored" || !people || !people.sitPlayer(f.seat)) return false;
+    if (f.state !== "moored" || !people || !people.sitPlayer(f.seat, anywhere)) return false;
     f.state = "paddling"; f.t = 0; f.v = 0; f.w = 0; f.stroke = 0; f.swing = null;
     f.seat.lockMovement = true;
     if (scene.first) { scene.first = false; scene.lane = true; markVisited(); if (!COARSE) showKeys(); }
@@ -6697,7 +6862,7 @@
   // The island being come to, named under the header (`#keep-area`) as the visitor comes within `near` of its shore
   // (an arrival too), and gone from it only past `far`, so a walk along the beach shows it once.
   // The shipyard and the Armory are named from the head of the stair down to each.
-  const AREAS = { near: 12, far: 18, portal: "Portal Island", castle: "Citadel Island", shipyard: "The Shipyard", forge: "ShipWars", volcano: "BIG BTC®", storj: "Cold Storj", shards: "Shards Island", outpost: "Outpost Island" };
+  const AREAS = { near: 12, far: 18, portal: "Portal Island", castle: "Citadel Island", shipyard: "The Shipyard", forge: "ShipWars", volcano: "BIG BTC®", storj: "Cold Storj", shards: "Shards Island", outpost: "Outpost Island", fud: "FUD Island" };
   // The castle island's waters, the shipyard's and the Armory's among them: a box round it (`CASTLE_WATERS`,
   // `hold` more to leave it), all of it Castle Island to anyone afloat; ashore, the shipyard and the Armory
   // are named apart, from the head of each one's stair down.
@@ -6710,6 +6875,8 @@
     { const O = L.OUTPOST, v = Math.max(Math.abs(x - O.x), Math.abs(z - O.z)); if (v < O.half + 14 || (was === "outpost" && v < O.half + 20) || L.nearOutpost(x, z) && was === "outpost") return "outpost"; }
     // West past the shipyard's water, Cold Storj (its fjord inside its shore).
     if (x < L.STORJ.east + 60) { const v = L.storjCoast(x, z); return v > -AREAS.near || (was === "storj" && v > -AREAS.far) ? "storj" : null; }
+    // South past the fog, the skull and its mountain.
+    if (z < L.FUD.face + 60 + (was === "fud" ? 20 : 0) && Math.abs(x - L.FUD.x) < 160) return "fud";
     // Out between the islet and BIG BTC, Shards.
     { const v = L.shardsDist(x, z); if (v > -AREAS.near || (was === "shards" && v > -AREAS.far)) return "shards"; }
     if (afloat && inCastleWaters(x, z, was === "castle" ? CASTLE_WATERS.hold : 0)) return "castle";
@@ -7145,7 +7312,7 @@
     return null;
   };
   const CAST_CLEAR = 2;
-  const takeHelm = (w) => {
+  const takeHelm = (w, anywhere = false) => {
     const cave = people && people.player;
     if (!cave || scene.sail || w.sail.sink >= 0 || w.sail.npc) return false;
     // Another player's ship is theirs to steer.
@@ -7176,7 +7343,7 @@
     // Stood up again where they are, until the helm is left somewhere else.
     S.seat.walkAt.x = cave.root.position.x; S.seat.walkAt.z = cave.root.position.z; S.seat.floor = cave.root.position.y - cave.baseY;
     placeHelm(w);
-    if (!people.sitPlayer(S.seat)) return false;
+    if (!people.sitPlayer(S.seat, anywhere)) return false;
     S.seat.lockMovement = true;
     scene.sail = w; S.away = true;
     if (!w.sw) fitShip(w, true);
@@ -9599,6 +9766,7 @@
       if (q.get("debug") === "1" && q.get("castle") === "forge") return { x: L.ARMORY.quay.x0 + 3, y: L.ARMORY.y, z: L.WEST.z, yaw: Math.PI / 2 };
       if (q.get("debug") === "1" && q.get("castle") === "storj") { const d = L.STORJ.docks[0]; return { x: L.STORJ.x + 4, y: d.y, z: d.bank - d.face * 2.5, yaw: d.face > 0 ? 0 : Math.PI }; }
       if (q.get("debug") === "1" && q.get("castle") === "outpost") { const P = L.OUTPOST.arms[1].pier; return { x: P.x1 - 2, y: L.OUTPOST.dock.y, z: (P.z0 + P.z1) / 2, yaw: -Math.PI / 2 }; }
+      if (q.get("debug") === "1" && q.get("castle") === "fud") { world.keepFud = { ship: false }; return fudOut(scene); }
       if (q.get("debug") === "1" && q.get("castle") === "shards") return { x: L.SHARDS.dock.quay.x0 + 2.5, y: L.SHARDS.dock.y, z: L.SHARDS.z - 4, yaw: Math.PI / 2 };
       if (q.get("debug") === "1" && (q.get("castle") === "volcano" || q.get("castle") === "bigbtc")) return { x: L.VOLCANO.dock.quay.x0 + 2.5, y: L.VOLCANO.dock.y, z: L.VOLCANO.z - 4, yaw: Math.PI / 2 };
       if (q.get("debug") === "1" && q.has("castle") && q.get("castle") !== "0") return { x: 0, y: QUAY.y, z: (QUAY.z0 + QUAY.z1) / 2, yaw: Math.PI };
@@ -9609,6 +9777,8 @@
     if ((!place || place === "islet") && !firstVisit()) return L.CITADEL_ARRIVE;
     // Back out of the volcano's cave, at its mouth, looking out over the court.
     if (place === "cave") return { x: L.VOLCANO.mouth.enter - 3.6, y: L.VOLCANO.court.y, z: L.VOLCANO.z, yaw: -Math.PI / 2 };
+    // Back out of FUD Island: in their boat off the skull's face, looking out to sea.
+    if (place === "fud") return fudOut(scene);
     // Back up out of Shards' cave, in the court before its mouth, looking up the trench.
     if (place === "shards") return { x: L.SHARDS.trench.court.x0 + 1.2, y: L.SHARDS.trench.floor, z: L.SHARDS.z, yaw: -Math.PI / 2 };
     // Back out of one of Cold Storj's ice caves, on its mountain's path before its mouth, looking out.
@@ -10182,6 +10352,8 @@
     unflash(RENDER_OPTS);
     if (s.foes) s.foes.undarken(RENDER_OPTS);
     pilot.readInput(dt);
+    // Out of the skull's mouth: sat back in the boat they went in by.
+    if (s.fud.seat) { const seat = s.fud.seat; s.fud.seat = null; if (seat.w) takeHelm(seat.w, true); else board(seat.f, true); }
     pickFerry(s);
     for (let i = 0; i < s.ferries.length; i++) ferryUpdate(s, s.ferries[i], dt, elapsed);
     hullShow(s);
@@ -10198,6 +10370,7 @@
     s.foes.update(dt, elapsed);
     cannonsUpdate(s, dt, elapsed);
     volcanoUpdate(s, dt, elapsed);
+    fudUpdate(s, dt, elapsed);
     repairUpdate(s, dt, elapsed);
     burnUpdate(s, dt, elapsed);
     health.tick(dt);
@@ -10214,6 +10387,7 @@
     // What turns to face the view does so now the view is final: the smoke screen, and the eruption's fire and ash.
     screenUpdate(s, dt);
     volcanoFace(s);
+    fudFace(s);
     questMarks(s, elapsed);
     cannonTick(s, dt);
     siegeTick(s, dt);
@@ -10382,6 +10556,8 @@
       // In under the volcano's arch, Shards' lintel or a mouth up Cold Storj's mountains (well over `L.LOW`, so only
       // standing on the ground is asked): underground, into its cave.
       else if (!seated && feet - ground < 0.3 && L.caveAt(p.x, p.z)) { world.pilot = drivenHere.traits.name; BL.keepAudio.music.handoff(); leaving = go("keephalls", L.caveAt(p.x, p.z)); if (leaving) BL.keepLink.handoff(); }
+      // Sailed in through the skull's mouth: inside FUD Island.
+      else if (!leaving && fudSailedIn(s)) { world.pilot = drivenHere.traits.name; BL.keepAudio.music.handoff(); leaving = go("keephalls", "fud"); if (leaving) BL.keepLink.handoff(); else world.keepFud = null; }
       // Flown in through one of the keep's arches: on into the halls' level where it came in, still in the air.
       else if (!leaving && L.arcadeAt(feet) && Math.hypot(p.x - KEEP.x, p.z - KEEP.z) < KEEP.r - 0.8) {
         world.pilot = drivenHere.traits.name;
@@ -10401,7 +10577,7 @@
   // `from` m off and whole by `full`, on the overlay so the haze never hides it; RED SAILS over Leif's raider is
   // larger (`red`).
   const SKY_NAMES = { from: 70, full: 120, font: "400 14px 'Uncial Antiqua', Georgia, serif", red: "400 28px 'Uncial Antiqua', Georgia, serif", spacing: "1.5px", alpha: 0.5, markFont: "400 10px 'Uncial Antiqua', Georgia, serif", markUp: 4, at: [
-    { name: "PORTAL ISLAND", x: ISLET.x, y: 34, z: ISLET.z }, { name: "CITADEL ISLAND", x: KEEP.x, y: 96, z: KEEP.z }, { name: "BIG BTC®", mark: "BIG BTC", w: 0, mw: 0, x: L.VOLCANO.cone.x, y: 62, z: L.VOLCANO.cone.z }, { name: "COLD STORJ", x: L.STORJ.x, y: 84, z: L.STORJ.z }, { name: "SHARDS ISLAND", x: L.SHARDS.x, y: 30, z: L.SHARDS.z }, { name: "OUTPOST ISLAND", x: L.OUTPOST.x, y: 92, z: L.OUTPOST.z }] };
+    { name: "PORTAL ISLAND", x: ISLET.x, y: 34, z: ISLET.z }, { name: "CITADEL ISLAND", x: KEEP.x, y: 96, z: KEEP.z }, { name: "BIG BTC®", mark: "BIG BTC", w: 0, mw: 0, x: L.VOLCANO.cone.x, y: 62, z: L.VOLCANO.cone.z }, { name: "COLD STORJ", x: L.STORJ.x, y: 84, z: L.STORJ.z }, { name: "SHARDS ISLAND", x: L.SHARDS.x, y: 30, z: L.SHARDS.z }, { name: "OUTPOST ISLAND", x: L.OUTPOST.x, y: 92, z: L.OUTPOST.z }, { name: "FUD ISLAND", x: L.FUD.x, y: 150, z: L.FUD.face - 40 }] };
   const SKY_AT = { x: 0, y: 0, depth: 0 };
   const drawSkyNames = (ctx2d) => {
     const eye = camera.position;

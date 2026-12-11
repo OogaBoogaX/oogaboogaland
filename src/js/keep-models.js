@@ -565,6 +565,8 @@
     const list = [], put = (geometry, x = 0, z = 0, ry = 0, hidden = false, tag = null, y = 0, scale = 1) => list.push({ geometry, x, y, z, ry, hidden, tag, scale });
     const H = CASTLE.half, HZ = CASTLE.halfZ, k = keep();
     put(terrain(0)()); put(terrain(1)()); put(terrain(2)()); put(volcanoCone()); put(water(), 0, 0, 0, true);
+    // FUD Island: the skull and the mountain behind it.
+    put(fudSkull(), 0, 0, 0, false, "fud"); put(fudMountain(), 0, 0, 0, false, "fud");
     // Cold Storj: its ground, its mountains, its paths' ledges, its dock and its caves' mouths.
     put(terrain(3)());
     for (let i = 0; i < L.STORJ.mountains.length; i++) put(storjMountain(i)());
@@ -1077,6 +1079,228 @@
     geo.fogPierce = 0.35;
     return geo;
   }));
+
+  // ---------- FUD Island ----------
+  // The skull (keep-layout.js `FUD.skull`), in the land's frame: a giant skull plated in circuit boards, a metre to
+  // the block, sculpted from the maintainer's concept art. `u` is across it, `v` up from the sea and `w` back from
+  // its face. A cranium and an upper jaw run together, cheekbones out at the sides over hollow temples, two great
+  // sockets (the left as a viewer sees it lined in green light, the right in amber circuitry), a nose cavity split by
+  // a thin ridge, a wide screaming mouth under a row of square upper teeth, the lower jaw at the waterline with its
+  // teeth standing either side of the gap boats sail in through, three flared chimneys and two thin pipes on its
+  // crown, and under it a neck of black and green cables pouring down into the water. Its plates are green boards
+  // seamed in rust, with gold traces, dark chips and solder, rustier low down and toward a viewer's right; everything
+  // glows a little of its own, since the land's night would leave it black.
+  const FUD_SKULL_HEX = [null, "#23794a", "#2c9459", "#38ad6b", "#1d6a3f", "#6fe39c", "#144a2e", "#7a5430", "#9a6a3a", "#66432a", "#d9b257", "#e6d39a", "#0e1512", "#2b3330",
+    "#c6dcb2", "#a3bc92", "#3f8f63", "#2f7350", "#1c2a22", "#0a0d0b", "#1f7a45", "#030403", "#3fe38a", "#ffb347", "#a85412", "#3b2616", "#25c46a", "#0f5a30", "#ff8a1e", "#5a2c0a"];
+  const FUD_SKULL = FUD_SKULL_HEX.map((c) => c && hexToRgb(c));
+  const SK = { GREEN: 1, BRIGHT: 5, DEEP: 6, RUST: 7, GOLD: 10, SOLDER: 11, CHIP: 12, IC: 13, TOOTH: 14, TOOTH2: 15, STACK: 16, STACK2: 17, SOOT: 18, CABLE: 19, CABLE2: 20, DARK: 21, EYE_GREEN: 22, EYE_AMBER: 23, AMBER2: 24, SEAM: 25, EYE_GREEN2: 26, EYE_GREEN3: 27, EYE_AMBER2: 28, EYE_AMBER3: 29 };
+  // The skull's grid: `u0`..`u1` across, `v0`..`v1` up from the sea and `w0`..`w1` back from the face, a metre a cell.
+  const SKULL_GRID = { u0: -46, u1: 46, v0: -8, v1: 128, w0: -5, w1: 74 };
+  const fudSkull = cachedSteps(snap("fudSkull", function* (slice = null) {
+    const F = L.FUD, K = F.skull, G = SKULL_GRID, sx = G.u1 - G.u0, sy = G.v1 - G.v0, sz = G.w1 - G.w0, g = T.makeGrid(sx, sy, sz), d = g.data;
+    const C = K.cranium, J = K.jaw, CH = K.cheek, E = K.eye, N = K.nose, M = K.mouth, sm = L.smooth, h3 = (a, b, c) => L.hash2(a * 31 + c * 17, b * 13 - c * 7);
+    const ell = (du, dv, dw, a, b, c) => (du * du) / (a * a) + (dv * dv) / (b * b) + (dw * dw) / (c * c);
+    // The tooth rows' line across the mouth, curving back at its ends, and the palate's height going in.
+    const arch = (u) => 1.5 + M.arch * (u / M.half) * (u / M.half), palate = (w) => M.top + 3.5 * sm(w / 22);
+    // The mouth's hollow: behind the teeth, under the palate, as wide as the upper row at its top and the lower at the
+    // water, narrowing toward its back.
+    const inMouth = (u, v, w) => {
+      const au = Math.abs(u), half = M.upper + (M.half - M.upper) * sm((M.top - v) / 12) - 0.4 - 8 * sm((w - 14) / 26);
+      return au < half && v < palate(w) - 2 * (au / half) * (au / half) && w > arch(u) + 1.4 && w < M.deep + 1;
+    };
+    const inSocket = (u, v, w, grow) => { const du = (Math.abs(u) - E.u) / (E.a + grow), dv = (v - E.v + 0.16 * (Math.abs(u) - E.u)) / (E.b + grow), dw = w / (E.c + grow); return Math.pow(Math.abs(du), 2.5) + Math.pow(Math.abs(dv), 2.5) + dw * dw < 1; };
+    // The nose: an upside-down heart, two lobes at its foot drawing up to a point.
+    const noseHalf = (v) => { const t = (v - N.v0) / (N.v1 - N.v0); return t < 0 || t > 1 ? 0 : N.half * Math.pow(1 - t, 0.7) * (0.6 + 0.4 * sm(t * 6)); };
+    const front = (u, v) => { const k = 1 - (u * u) / (C.a * C.a) - ((v - C.v) * (v - C.v)) / (C.b * C.b); return k > 0 ? C.w - C.c * Math.sqrt(k) : 99; };
+    const inNose = (u, v, w, grow) => { const half = noseHalf(v) + grow; return half > grow && Math.abs(u) < half && w < Math.min(front(0, v), 3) + N.deep + grow; };
+    // The lower jaw's sides, each a broad plate from the tooth row's end back and up to its hinge under the cheekbone.
+    const ramus = (u, v, w) => {
+      const au = Math.abs(u);
+      if (au < 20.5 || au > 31 || v < -8 || v > 36) return false;
+      const t = Math.max(0, Math.min(1, ((v + 2) * 36 + (w - 9) * 20) / (36 * 36 + 20 * 20))), pv = -2 + 36 * t, pw = 9 + 20 * t;
+      return Math.hypot(v - pv, w - pw) < 7.6 - 1.2 * t;
+    };
+    // The plate a cell is on and what it is painted: boards seamed in rust, gold traces, chips and solder.
+    const plate = (u, v, w) => {
+      const pu = u + 3 * (L.noise(v * 0.13, w * 0.13) - 0.5) * 2, pv = v + 3 * (L.noise(u * 0.11 + 9, w * 0.17) - 0.5) * 2, cu = Math.floor(pu / 7.5), cv = Math.floor(pv / 6.5), cw = Math.floor(w / 9);
+      const fu = pu / 7.5 - cu, fv = pv / 6.5 - cv, id = h3(cu, cv, cw);
+      if (fu < 0.12 || fv < 0.14) return h3(cu, cv, 3) < 0.5 ? SK.SEAM : SK.RUST + 2;
+      const rusty = 0.07 + 0.22 * sm((u + 4) / 34) + 0.2 * sm((20 - v) / 26);
+      if (h3(cu + 5, cv - 3, cw) < rusty) return h3(Math.floor(u), Math.floor(v / 2), Math.floor(w)) < 0.07 ? SK.GOLD : SK.RUST + Math.floor(id * 2.99);
+      const fine = h3(Math.floor(u), Math.floor(v), Math.floor(w));
+      if (h3(Math.floor(u / 2) + cw, Math.floor(v / 2), 77) < 0.06) return id < 0.5 ? SK.CHIP : SK.IC;
+      if (fine < 0.02) return SK.SOLDER;
+      // Traces: lines along the plate, across it or up it by the plate's own bent.
+      if ((id < 0.5 ? Math.floor(v) : Math.floor(u)) % 3 === 0 && h3(cu, cv, 9) < 0.55) return fine < 0.22 ? SK.GOLD : SK.BRIGHT;
+      return id > 0.94 ? SK.DEEP : SK.GREEN + Math.floor(id * 3.99);
+    };
+    const cell = (u, v, w) => {
+      const au = Math.abs(u), mouth = inMouth(u, v, w);
+      // The teeth: the upper row hanging from the palate's front edge, the lower standing on the jaw clear of the gap.
+      if (au < M.lower && Math.abs(w - arch(u)) < 1.5) {
+        const along = (u + M.half) / K.tooth, local = along - Math.floor(along), tone = Math.floor(along) % 2 ? SK.TOOTH2 : SK.TOOTH, taper = 1.1 * Math.abs(local - 0.44);
+        if (local < 0.88) {
+          if (au < M.upper && v >= M.top - M.teeth + taper && v < M.top + 0.5) return tone;
+          if (au > K.gap && v >= 0 && v < K.low - taper) return tone;
+        }
+      }
+      // The gum over the upper row.
+      if (au < M.upper + 1.5 && v >= M.top && v < M.top + 2.2 && Math.abs(w - arch(u)) < 2.2) return SK.RUST + 2;
+      // The lower jaw: its body along the tooth row at the waterline, and its sides up to their hinges.
+      if (v < 0 && au < M.half + 3 && Math.abs(w - arch(u) - 0.6) < 3.4 - 0.12 * v) return plate(u, v, w);
+      if (ramus(u, v, w)) return inMouth(u * 0.93, v, w) ? 0 : plate(u, v, w);
+      // The chimneys on the crown, flared at the foot and open at the top, and the thin pipes.
+      for (let i = 0; i < K.chimneys.length; i++) {
+        const k = K.chimneys[i], r = Math.hypot(u - k[0], w - k[1]);
+        if (r > k[2] || v >= k[3]) continue;
+        const foot = C.v + C.b * Math.sqrt(Math.max(0, 1 - (k[0] * k[0]) / (C.a * C.a) - ((k[1] - C.w) * (k[1] - C.w)) / (C.c * C.c))) - 4;
+        if (v < foot) continue;
+        const thin = k[2] < 3, rise = (v - foot) / 15, radius = thin ? k[2] : k[2] * (0.52 + 0.48 * Math.pow(Math.max(0, 1 - rise), 2));
+        if (r >= radius) continue;
+        if (!thin && v > k[3] - 7 && r < radius - 1.3) return v > k[3] - 6 ? 0 : SK.SOOT;
+        return v > k[3] - 1.2 ? SK.SOOT : (Math.floor(v / 5) + i) % 4 === 0 ? SK.STACK2 : h3(Math.floor(u), Math.floor(v / 3), Math.floor(w)) < 0.1 ? SK.SEAM : SK.STACK;
+      }
+      const bone = ell(u, v - C.v, w - C.w, C.a, C.b, C.c) < 1 || (ell(u, v - J.v, w - J.w, J.a, J.b, J.c) < 1 && v > M.top + 0.5) || ell(au - CH.u, v - CH.v, w - CH.w, CH.a, CH.b, CH.c) < 1;
+      if (!bone) {
+        // The neck under the skull: a mass of cables down into the water, closing the mouth's back in the dark.
+        if (w > M.deep - 1 && v < C.v && (u * u) / 900 + ((w - 48) * (w - 48)) / 729 < 1) return mouth ? 0 : w < M.deep + 2 ? SK.DARK : h3(Math.floor(u * 1.3), 5, Math.floor(w * 1.3)) < 0.42 ? SK.CABLE2 : h3(Math.floor(u), 3, Math.floor(w)) < 0.5 ? SK.CABLE : SK.DARK;
+        return 0;
+      }
+      if (mouth) return 0;
+      // The sockets, the nose and the temples' hollows, each lined: the sockets in their light, brighter the deeper
+      // in, the rest in the dark.
+      if (inSocket(u, v, w, 0)) return 0;
+      if (inSocket(u, v, w, 1.6)) {
+        const deep = w / E.c + 0.25 * (h3(Math.floor(u), Math.floor(v), Math.floor(w)) - 0.5);
+        if (u < 0) return deep > 0.62 ? SK.EYE_GREEN : deep > 0.3 ? SK.EYE_GREEN2 : SK.EYE_GREEN3;
+        // The amber one a board of its own: traces across it.
+        if ((Math.floor(v) % 3 === 0 || Math.floor(u) % 4 === 0) && h3(Math.floor(u / 3), Math.floor(v / 3), 4) < 0.7) return deep > 0.5 ? SK.AMBER2 : SK.EYE_AMBER3;
+        return deep > 0.62 ? SK.EYE_AMBER : deep > 0.3 ? SK.EYE_AMBER2 : SK.AMBER2;
+      }
+      if (inNose(u, v, w, 0)) return au < 0.9 ? plate(u, v, w) : 0;
+      if (inNose(u, v, w, 1.2) && au >= 0.9) return SK.DARK;
+      if (ell(au - 37.5, v - 42, w - 19, 6.5, 8.5, 13) < 1) return 0;
+      if (inMouth(u * 0.94, v - 1.3, w + 1.3)) return SK.DARK;
+      return plate(u, v, w);
+    };
+    for (let x = 0; x < sx; x++) {
+      if ((x & 1) === 0) yield* pause(slice);
+      const u = G.u0 + x + 0.5;
+      for (let z = 0; z < sz; z++) {
+        // The grid runs up the land's z, so the face is at its far end.
+        const w = G.w1 - z - 0.5, base = x * sy * sz + z;
+        for (let y = 0; y < sy; y++) { const c = cell(u, G.v0 + y + 0.5, w); if (c) d[base + y * sz] = c; }
+      }
+    }
+    // The cables: strands out of the jaw's and the cheeks' undersides, sagging down into the water round its foot.
+    const rand = mulberry32(0xf0d15);
+    for (let i = 0; i < 40; i++) {
+      const side = i & 1 ? 1 : -1, su = side * (21 + rand() * 15), sw = 8 + rand() * 28, sv = 2 + rand() * 9, eu = su + side * (3 + rand() * 8), ew = sw - 9 + rand() * 16, tone = rand() < 0.36 ? SK.CABLE2 : SK.CABLE, fat = rand() < 0.25 ? 1 : 0, swell = 1.5 + rand() * 3.5;
+      for (let t = 0; t <= 1; t += 0.012) {
+        const sag = Math.sin(Math.PI * t), u = su + (eu - su) * t + side * swell * sag, v = sv + (-6 - sv) * t * t - 1.5 * sag, w = sw + (ew - sw) * t - 0.6 * swell * sag;
+        for (let a = 0; a <= fat; a++) { const x = Math.floor(u - G.u0) + a, y = Math.floor(v - G.v0), z = Math.floor(G.w1 - w); if (x >= 0 && x < sx && y >= 0 && y < sy && z >= 0 && z < sz && d[(x * sy + y) * sz + z] === 0) d[(x * sy + y) * sz + z] = tone; }
+      }
+    }
+    const geo = yield* T.gridGeometrySteps(g, { unit: 1, palette: FUD_SKULL, origin: { x: F.x + G.u0, y: L.SEA + G.v0, z: F.face - G.w1 } }, slice);
+    // Lit a little of itself: the sockets' linings brightest, then the gold, the boards, the teeth.
+    const glow = new Map([[SK.EYE_GREEN, 0.85], [SK.EYE_GREEN2, 0.7], [SK.EYE_GREEN3, 0.5], [SK.EYE_AMBER, 1], [SK.EYE_AMBER2, 0.8], [SK.AMBER2, 0.6], [SK.EYE_AMBER3, 0.45], [SK.GOLD, 0.5], [SK.BRIGHT, 0.5], [SK.SOLDER, 0.42], [SK.TOOTH, 0.36], [SK.TOOTH2, 0.32],
+      [1, 0.34], [2, 0.36], [3, 0.38], [4, 0.32], [SK.STACK, 0.3], [SK.STACK2, 0.26], [7, 0.26], [8, 0.28], [9, 0.24], [SK.CABLE2, 0.2], [SK.DEEP, 0.2], [SK.SEAM, 0.12]].map(([k, e]) => [FUD_SKULL[k], e]));
+    for (const f of geo.faces) { const e = glow.get(f.color); if (e) f.emissive = e; }
+    geo.fogPierce = 0.3;
+    return geo;
+  }));
+  // The mountain behind the skull (keep-layout.js `FUD.mountain`, `fudPeak`), in the land's frame: blocks two metres
+  // across in dark rock veined with the skull's green and rust, cliffs straight out of the sea to a ridged dome.
+  const FUD_ROCK = [null, "#141518", "#1a1b1f", "#0f1012", "#12301f", "#3a2619", "#1d4a30"].map((c) => c && hexToRgb(c));
+  const fudMountain = cachedSteps(snap("fudMountain", function* (slice = null) {
+    const F = L.FUD, M = F.mountain, u = 2, reach = M.r + M.wobble + 4, x0 = M.x - reach, z0 = M.z - reach, y0 = L.SEA - 4, sx = Math.ceil(reach * 2 / u), sz = Math.ceil(reach * 2 / u), sy = Math.ceil((M.peak + 26) / u), g = T.makeGrid(sx, sy, sz), d = g.data;
+    for (let x = 0; x < sx; x++) {
+      if ((x & 3) === 0) yield* pause(slice);
+      for (let z = 0; z < sz; z++) {
+        const wx = x0 + (x + 0.5) * u, wz = z0 + (z + 0.5) * u;
+        // Nothing of it in the mouth's water, nor in front of the dark at the mouth's back.
+        if (L.fudDist(wx, wz) < 0 || (Math.abs(wx - F.x) < F.skull.mouth.half + 4 && F.face - wz < F.skull.mouth.deep + 6)) continue;
+        const top = Math.min(sy, Math.round((L.fudPeak(wx, wz) - y0) / u)), base = x * sy * sz + z;
+        for (let j = 0; j < top; j++) d[base + j * sz] = (j + (x >> 2) + (z >> 3)) % 13 === 0 ? 4 + ((x + z + j) % 3 === 0 ? 2 : (x + j) & 1) : 1 + Math.floor(L.hash2(x >> 1, (z >> 1) + j * 7) * 3);
+      }
+    }
+    const geo = yield* T.gridGeometrySteps(g, { unit: u, palette: FUD_ROCK, origin: { x: x0, y: y0, z: z0 } }, slice);
+    for (const f of geo.faces) if (f.color === FUD_ROCK[4] || f.color === FUD_ROCK[6]) f.emissive = 0.2;
+    geo.fogPierce = 0.12;
+    return geo;
+  }));
+
+  // The light in the skull's green socket, a unit tall about its middle, facing +z: a burst of rays round a glowing ₿
+  // (the standard mark, factory-models.js `bitcoinOutline`), added to the view as light.
+  const fudEye = cached(() => {
+    const geo = lightPicture(256, 256, 128, (g, w, h) => {
+      const glow = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      glow.addColorStop(0, "rgba(190,255,215,0.95)"); glow.addColorStop(0.22, "rgba(70,255,140,0.7)"); glow.addColorStop(0.6, "rgba(30,200,95,0.22)"); glow.addColorStop(1, "rgba(20,160,70,0)");
+      g.fillStyle = glow; g.fillRect(0, 0, w, h);
+      g.translate(w / 2, h / 2);
+      // The rays, by turns long and short.
+      for (let i = 0; i < 18; i++) {
+        const a = i / 18 * TAU, reach = (i & 1 ? 0.3 : 0.46) * w, wide = 0.05, ray = g.createLinearGradient(0, 0, Math.cos(a) * reach, Math.sin(a) * reach);
+        ray.addColorStop(0, "rgba(160,255,200,0.75)"); ray.addColorStop(1, "rgba(60,255,130,0)");
+        g.fillStyle = ray; g.beginPath(); g.moveTo(Math.cos(a - wide) * 0.1 * w, Math.sin(a - wide) * 0.1 * w); g.lineTo(Math.cos(a) * reach, Math.sin(a) * reach); g.lineTo(Math.cos(a + wide) * 0.1 * w, Math.sin(a + wide) * 0.1 * w); g.fill();
+      }
+      // The mark itself, dark green on the light so it reads at any distance.
+      const k = w * 0.115;
+      g.beginPath();
+      for (const ring of BL.factoryModels.bitcoinOutline()) { ring.forEach(([x, y], i) => (i ? g.lineTo((x - 0.1) * k, -y * k) : g.moveTo((x - 0.1) * k, -y * k))); g.closePath(); }
+      g.fillStyle = "rgba(12,96,48,0.95)"; g.fill("evenodd");
+      g.lineWidth = 2; g.strokeStyle = "rgba(190,255,215,0.9)"; g.stroke();
+    });
+    geo.fogPierce = 1;
+    return geo;
+  });
+  // The amber socket's glow, and a soft round light in a colour of the skull's (0 green, 1 amber, 2 a spark's).
+  const fudGlow = variants((tone) => {
+    const c = [[60, 255, 130], [255, 150, 40], [255, 200, 110]][tone], geo = lightPicture(128, 128, 64, (g, w, h) => {
+      const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      grad.addColorStop(0, rgba(c, 0.9)); grad.addColorStop(0.35, rgba(c, 0.4)); grad.addColorStop(1, rgba(c, 0));
+      g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    });
+    geo.fogPierce = 1;
+    return geo;
+  });
+  // A puff of the chimneys' pale smoke, a unit across, turned to the view.
+  const fudSmoke = cached(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const g = canvas.getContext("2d"), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, "rgba(206,214,208,0.62)"); grad.addColorStop(0.55, "rgba(170,182,176,0.32)"); grad.addColorStop(1, "rgba(140,150,146,0)");
+    g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+    const image = new Image();
+    image.src = canvas.toDataURL("image/png");
+    const geo = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false, fogPierce: 0.6 };
+    geo.imageSurface = { asset: { width: 128, height: 128, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0 };
+    return geo;
+  });
+  // A rock of the fog, a unit to its radius about its foot at the waterline, and the red candle that stands on one:
+  // a falling day off a price chart, its body a unit tall from its foot with a wick above and below.
+  const fudRock = cached(() => noShadow(merge(
+    bevelBox({ w: 1.7, h: 1.5, d: 1.5, bevel: 0.3, color: "#15161a", offset: { y: 0.1 } }), bevelBox({ w: 1.1, h: 1.1, d: 1.2, bevel: 0.25, color: "#1c1d22", offset: { x: 0.45, y: 0.5, z: -0.3 } }),
+    bevelBox({ w: 0.9, h: 0.8, d: 0.9, bevel: 0.2, color: "#101114", offset: { x: -0.6, y: 0.2, z: 0.4 } }))));
+  const fudCandle = cached(() => {
+    const geo = noShadow(merge(box({ w: 0.24, h: 1, d: 0.24, color: "#e02b2b", emissive: 0.85, offset: { y: 0.5 } }), box({ w: 0.05, h: 1.5, d: 0.05, color: "#7a1414", emissive: 0.5, offset: { y: 0.5 } })));
+    geo.fogPierce = 0.8;
+    return geo;
+  });
+  // The doom headlines adrift in the fog on the way to the island, and one of them (`i`) a unit tall about its
+  // middle: pale letters added to the view as light.
+  const FUD_HEADLINES = ["BITCOIN IS DEAD", "IT'S A BUBBLE", "ONLY CRIMINALS USE IT", "IT WILL GO TO ZERO", "BANNED AGAIN", "TULIPS", "IT HAS NO VALUE", "TOO SLOW", "IT BOILS THE OCEANS", "THE END IS NEAR", "SELL NOW", "RAT POISON"];
+  const fudHeadline = variants((i) => {
+    const text = FUD_HEADLINES[i], px = 44, pad = 16, probe = document.createElement("canvas").getContext("2d");
+    probe.font = `400 ${px}px "${FONT.family}", Georgia, serif`;
+    const w = Math.ceil(probe.measureText(text).width) + pad * 2, h = px + pad * 2, geo = lightPicture(w, h, h / 2, (g) => {
+      g.font = probe.font; g.textBaseline = "middle"; g.textAlign = "center";
+      g.shadowColor = "rgba(150,220,180,0.8)"; g.shadowBlur = 10; g.fillStyle = "rgba(214,232,222,0.72)";
+      g.fillText(text, w / 2, h / 2 + 2);
+    });
+    geo.fogPierce = 0.9;
+    return geo;
+  });
 
   // ---------- Cold Storj ----------
   // A mountain of Cold Storj over the terrain's cap (keep-layout.js `STORJ.mountains`), in the land's frame: blocks a
@@ -2523,6 +2747,8 @@
     yield* volcanoCone.steps(slice);
     yield* terrain(3).steps(slice);
     for (let i = 0; i < L.STORJ.mountains.length; i++) yield* storjMountain(i).steps(slice);
+    yield* fudSkull.steps(slice);
+    yield* fudMountain.steps(slice);
     yield* pause(slice);
     storjWays();
     yield* pause(slice);
@@ -4397,6 +4623,6 @@
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.45, 0, Math.PI * 2); g.stroke();
   }));
 
-  BL.keepModels = { ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, spiritBall, purpleOrb, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjTower, storjMountain, storjWays, storjCave, STORJ_CAVE, storjDock, storjShards, stoneKnight, storjPlinth, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
+  BL.keepModels = { fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudSmoke, fudRock, fudCandle, fudHeadline, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, spiritBall, purpleOrb, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjTower, storjMountain, storjWays, storjCave, STORJ_CAVE, storjDock, storjShards, stoneKnight, storjPlinth, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
     lanternPost, standLantern, hangLantern, fireArrow, arrowFlame, ARROW, warship, WARSHIP_LIGHTS, westBridge, westPortcullis, shipyard, armoryDock, longhouse, wrightHouse, hallHouse, yardProp, COUNTER_SHIPS, FURNACE, wordSign, galleon, GALLEON_LIGHTS, barkeep, shipwright, smith, alchemist, leaf, chainLink, portcullis, knight, KNIGHT_UNIT, viking, GUARD_UNIT, firefly, wallBracket, BRACKET, yard, crow, gargoyle };
 })();

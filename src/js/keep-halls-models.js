@@ -884,6 +884,42 @@
     for (const f of geo.faces) f.emissive = 0.08;
     return geo;
   });
+  // FUD Island's inside (keep-halls-layout.js `FUD_LOBBY`, `FUD_ROOMS`), carved the same way in the dungeon's dark
+  // cobbles: courses of blocks in the arena's rock, here and there a vein of the skull's green, floors flagged, the
+  // sea cave's dock in paler stone over a black bed. A stage's room is carved once, at the first slot's place, and
+  // the scene stands it at each slot's (moved by its `x` from the first's).
+  const FUD_RGB = [null, "#101114", "#17181b", "#1d1e22", "#121316", "#232428", "#2e2a27", "#37322e", "#3f3a36", "#050807", "#34373a", "#1c7a45", "#2a2d30"].map((c) => c && BL.math.hexToRgb(c));
+  const fudWall = (x, y, z) => { const course = y >> 1, brick = (x + z + (course & 1) * 2) >> 2; return hash3(x, y, z) < 0.006 ? 11 : 2 + Math.floor(hash3(brick, course, 7) * 3.99); };
+  const fudFloor = (k, x, z) => k === HL.FUD_KIND.WATER ? 9 : k === HL.FUD_KIND.DOCK ? (hash3(x >> 2, 3, z >> 2) < 0.5 ? 10 : 12) : 6 + Math.floor(hash3(x >> 2, 1, (z + ((x >> 2) & 1) * 2) >> 2) * 2.99);
+  const fudCarve = function* (C, slice) {
+    const geo = yield* carveCave(C, FUD_RGB, (A) => A.kind, fudFloor, (x, z) => 2 + ((x >> 3) + (z >> 3)) % 3, fudWall, slice);
+    for (const f of geo.faces) if (f.color === FUD_RGB[11]) f.emissive = 0.55;
+    return geo;
+  };
+  const fudLobby = cachedSteps(function* (slice = null) { return yield* fudCarve(HL.FUD_LOBBY, slice); });
+  const fudRoom = variants((n) => cachedSteps(function* (slice = null) { return yield* fudCarve(HL.fudRoom(0, n), slice); }));
+  // The sea cave's black water, about the lobby's middle, and what stands at a passage's mouth: a door of dark
+  // boards banded in iron, a unit to its doorway's half width (`half`), shut across it.
+  const fudWater = cached(() => {
+    const C = HL.FUD_LOBBY, z0 = C.room.d / 2 + 0.75, geo = noShadow(BL.models.box({ w: C.sea.half * 2 + 4, h: 0.1, d: C.sea.z1 - z0, color: "#04100c", emissive: 0.18, offset: { y: C.water - 0.05, z: (z0 + C.sea.z1) / 2 } }));
+    return geo;
+  });
+  const fudDoor = variants((tenths) => {
+    const half = tenths / 10, tall = HL.FUD_PASS.tall, parts = [B(half * 2, tall, 0.22, "#241a12", 0, tall / 2, 0)];
+    for (let i = -2; i <= 2; i++) parts.push(B(0.06, tall, 0.26, "#120d09", i * half * 0.4, tall / 2, 0));
+    for (const y of [0.5, tall / 2, tall - 0.5]) parts.push(B(half * 2, 0.22, 0.3, "#1b1d21", 0, y, 0));
+    parts.push(B(0.3, 0.3, 0.36, "#3a3d42", half * 0.62, tall * 0.48, 0));
+    return merge(...parts);
+  });
+  // A pillar of a stage's hall, a unit to its radius, `tall` high from the floor: a drum of the wall's blocks.
+  const fudPillar = variants((tall) => {
+    const drum = (r, h, y, color) => moved(lathe({ profile: [[0, 0], [r, 0], [r, h], [0, h]], segments: 10, color }), 0, y, 0), parts = [];
+    for (let y = 0, k = 0; y < tall; y += 0.75, k++) parts.push(drum(1 - 0.06 * (k & 1), 0.75, y, ["#1d1e22", "#17181b", "#232428"][k % 3]));
+    parts.push(drum(1.25, 0.4, 0, "#232428"), drum(1.3, 0.5, tall - 0.5, "#232428"));
+    return merge(...parts);
+  });
+  // A grave plot of the crypt, a unit square about its middle: a low kerb of stone round dark earth.
+  const fudGrave = cached(() => merge(B(1, 0.6, 1, "#1d1e22", 0, 0.3, 0), B(0.86, 0.08, 0.9, "#0d0a08", 0, 0.62, 0)));
   // The glyphs on each ice cave's wall, after what its name means on EntropyLab (entropylab.online): its words
   // (`ICE_WORDS`) in the carved signs' letters (sign-glyphs.js) and its pictures (`ICE_PICTURES`, rows of cells, a
   // die's faces, bits, a sprout, a key tree) between them, in two bands round the chamber's smooth wall (`ICE_BANDS`,
@@ -986,11 +1022,13 @@
     yield* shardsCave.steps(slice);
     if (BL.repoIslandModels) { yield* pause(slice); shardsCaveCrystals(); }
     yield* iceCave.steps(slice);
+    yield* fudLobby.steps(slice);
+    for (let n = 0; n < HL.FUD_ROOMS.length; n++) yield* fudRoom(n).steps(slice);
     for (let i = 0; i < HL.ICE_CAVES.length; i++) { yield* pause(slice); iceGlyphs(i); }
     for (const p of HL.PROPS) { yield* pause(slice); prop(p); }
     for (const t of TOWERS) for (const [k, x, z, turnBy] of t.props) { yield* pause(slice); prop({ k, x, z, turn: turnBy }); }
     lamps(); torch(); floatCandle(); floatCandle(true);
   };
 
-  BL.keepHallsModels = { cave, shardsCave, shardsCaveCrystals, iceCave, iceGlyphs, HEX, buildSteps, halls, liner, floors, towerLiner, towerInside, prop, torch, FLAME, lamps, glimpse, floatCandle };
+  BL.keepHallsModels = { fudLobby, fudRoom, fudWater, fudDoor, fudPillar, fudGrave, cave, shardsCave, shardsCaveCrystals, iceCave, iceGlyphs, HEX, buildSteps, halls, liner, floors, towerLiner, towerInside, prop, torch, FLAME, lamps, glimpse, floatCandle };
 })();

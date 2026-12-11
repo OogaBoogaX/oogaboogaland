@@ -694,9 +694,9 @@
   const TERRAIN = [{ x0: -120, x1: 120, z0: -210, z1: 56 }, { x0: -40, x1: 40, z0: ISLET.z - 40, z1: ISLET.z + 40 }, { x0: 870, x1: 1030, z0: -130, z1: 30 }, { x0: -1252, x1: -772, z0: -286, z1: 186 },
     { x0: 490, x1: 630, z0: 260, z1: 400 }, { x0: -920, x1: -772, z0: 401, z1: 549 }];
   // West and east, past the first grid's edges, the sea is the water's flat sheet alone, out to `x0` beyond the
-  // shipyard and Cold Storj and `z0` behind the castle island, open water to sail in, and, past the Armory
+  // shipyard and Cold Storj and `z0` behind the castle island and FUD Island beyond it, open water to sail in, and, past the Armory
   // and the volcano's island, to `x`.
-  const BOUNDS = { x: 1040, x0: -1420, z0: -450, z1: 760, low: SEA - 1, high: 13, roam: 14 };
+  const BOUNDS = { x: 1040, x0: -1420, z0: -770, z1: 760, low: SEA - 1, high: 13, roam: 14 };
 
   const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
   const smooth = (v) => { const t = clamp01(v); return t * t * (3 - 2 * t); };
@@ -938,6 +938,71 @@
     if (w > 0) { const W = SHARDS.way, t = clamp01((x - W.x0) / (W.top - W.x0)), way = SHARDS.dock.y + 0.15 + (SHARDS.plateau - SHARDS.dock.y - 0.15) * t; h += (way - h) * w; }
     const trench = shardsTrench(x, z);
     return trench === null ? h : trench;
+  };
+
+  // ---------- FUD Island ----------
+  // South of the castle island, across open water: a giant skull of circuit boards at the water's edge with a mountain
+  // joined on behind it (keep-models.js `fudSkull`, `fudMountain`), come to by boat alone and entered only by sailing
+  // into its mouth. The skull looks north (+z), its face's front at `face`; `w` below is how far a point lies behind
+  // that front and `u` how far across from its middle line, heights from the sea. Its `skull` is the sculpture's own
+  // measures: the cranium's middle and radii, the upper jaw's, the eye sockets (the green one, with the ₿, on a
+  // viewer's left as they sail in, the land's -x), the nose, the mouth (`half` either side, `top` its palate,
+  // `upper` and `lower` to the ends of its two tooth rows, `teeth` how far its upper teeth hang, `arch` how far a row
+  // curves back at its ends, `deep` to the dark at its back), the lower jaw's teeth (`low` tall, none within `gap` of
+  // the middle, where boats sail in), the chimneys on its crown (`[u, w, base radius, top]`, the thin ones pipes) and how
+  // far its footprint reaches (`plan`: a rounded oblong `a` across and `b` along about `w` = `c`). Its `mountain` is a dome
+  // `r` to its shore about (`x`, `z`), `peak` high, cliffs straight out of the sea. Nothing of either is anywhere to
+  // stand: to a boat, a walker and a flier it is all a wall (`fudSolid`), but for the `channel` of deep water in
+  // through the mouth (`half` either side, `len` in from the face); a boat whose stem or stern passes `enter` in from
+  // the face has sailed inside (`fudMouth`), and one come back out lies at `out` off the face, looking out to sea.
+  // The `fog` is the band of sea fog on the way there (scene-keep.js), and `rocks` the red-candle rocks in it that a
+  // boat steers round (`[x, z, radius, candle height]`).
+  const FUD = { x: 0, face: -500, fog: { z0: -480, z1: -300, ease: 60 }, channel: { half: 12.5, len: 34, deep: SEA - 9, top: 19 }, enter: 9, out: 16,
+    skull: { cranium: { v: 52, w: 40, a: 36, b: 30, c: 40 }, jaw: { v: 30, w: 27, a: 29, b: 22, c: 29 }, cheek: { u: 27, v: 33, w: 13, a: 9, b: 5.5, c: 12 },
+      eye: { u: 17.5, v: 54, a: 10.5, b: 9, c: 13 }, nose: { v0: 39.5, v1: 57, half: 6.6, deep: 11 }, mouth: { half: 22, upper: 18, lower: 20, top: 26, teeth: 6, arch: 9, deep: 34 },
+      low: 3, gap: 12.5, tooth: 4.4, chimneys: [[-14.5, 24, 9, 104], [-3.5, 20, 9.5, 110], [13, 24, 9, 111], [2, 33, 1.7, 126], [17, 34, 1.4, 118]], plan: { c: 42, a: 40, b: 46 } },
+    mountain: { x: 0, z: -612, r: 82, wobble: 9, peak: 112, cliff: 3.2 } };
+  FUD.rocks = (() => {
+    const list = [], rand = (i, k) => hash2(i * 7 + k, 9173 + k * 31);
+    for (let i = 0; i < 16; i++) {
+      // Spread over the band, none in the middle lane a ship keeps to for the eye, nor close to another.
+      const x = (rand(i, 1) * 2 - 1) * 250, z = FUD.fog.z0 + 20 + rand(i, 2) * (FUD.fog.z1 - FUD.fog.z0 - 40), r = 2.4 + rand(i, 3) * 2.4;
+      if (Math.abs(x) < 34 || list.some((k) => Math.hypot(k[0] - x, k[1] - z) < 30)) continue;
+      list.push([Math.round(x), Math.round(z), Math.round(r * 2) / 2, 5 + Math.round(rand(i, 4) * 9)]);
+    }
+    return list;
+  })();
+  /** How far (x, z) lies inland of the mountain's shore behind the skull, negative out at sea. */
+  const fudDist = (x, z) => { const M = FUD.mountain; return M.r - Math.hypot(x - M.x, z - M.z) + (noise(x * 0.045 + 31, z * 0.045 + 87) - 0.5) * 2 * M.wobble; };
+  /** The mountain's own height at (x, z): cliffs straight up out of the sea to a ridged dome, or the sea bed off it. */
+  const fudPeak = (x, z) => {
+    const M = FUD.mountain, c = fudDist(x, z);
+    if (c < 0) return Math.max(SEA - 30, SEA - 2 + c * 1.5);
+    const d = Math.hypot(x - M.x, z - M.z) / M.r, dome = SEA + M.peak * (1 - d * d) * (0.72 + 0.5 * noise(x * 0.03 + 5, z * 0.03 + 61)) + 9 * noise(x * 0.11 + 17, z * 0.11 + 3);
+    return Math.min(SEA + 3 + c * M.cliff * (0.8 + 0.5 * noise(x * 0.08 + 41, z * 0.08 + 13)), Math.max(SEA + 3, dome));
+  };
+  /** Whether (x, z), grown by `r`, is in the water of the channel in through the skull's mouth. */
+  const fudChannel = (x, z, r = 0) => { const w = FUD.face - z; return Math.abs(x - FUD.x) <= FUD.channel.half - r && w > -9 && w <= FUD.channel.len - r; };
+  /** Whether (x, z), grown by `r`, is under the skull or on the mountain: a wall to everything, at any height, but
+   *  for the channel in through the mouth. */
+  const fudSolid = (x, z, r = 0) => {
+    if (z > FUD.face + 6 + r || z < FUD.mountain.z - FUD.mountain.r - FUD.mountain.wobble - r || Math.abs(x - FUD.x) > FUD.mountain.r + FUD.mountain.wobble + r) return false;
+    if (fudChannel(x, z, -r)) return false;
+    const P = FUD.skull.plan, u = (x - FUD.x) / (P.a + r), w = (FUD.face - z - P.c) / (P.b + r);
+    return u * u * u * u + w * w * w * w < 1 || fudDist(x, z) > -r;
+  };
+  /** The island's ground at (x, z) as the land's other grounds are asked: dry under the skull and the mountain, the
+   *  channel's deep water in through the mouth, a rock in the fog, else no ground of its own. */
+  const fudHeight = (x, z) => {
+    if (z > FUD.fog.z1 + 10 || Math.abs(x - FUD.x) > 270) return -Infinity;
+    if (z > FUD.face + 8) { for (const k of FUD.rocks) if (Math.hypot(x - k[0], z - k[1]) < k[2]) return SEA + 1.2; return -Infinity; }
+    if (fudChannel(x, z)) return FUD.channel.deep;
+    return fudSolid(x, z) ? Math.max(SEA + 3, fudPeak(x, z)) : -Infinity;
+  };
+  /** Whether a boat with its stem at (bx, bz) and its stern at (sx, sz) has sailed in through the skull's mouth. */
+  const fudMouth = (bx, bz, sx, sz) => {
+    const inside = (x, z) => Math.abs(x - FUD.x) < FUD.channel.half + 1 && FUD.face - z > FUD.enter && FUD.face - z < FUD.channel.len + 4;
+    return inside(bx, bz) || inside(sx, sz);
   };
 
   // ---------- Outpost Island ----------
@@ -1384,7 +1449,7 @@
     // Under the stair and the quay, the cliff is cut back so the steps stand clear of it.
     const ax = Math.abs(x);
     if (z >= STAIRS.z0 && z < QUAY.z1 + 0.6 && ax < (z > QUAY.z0 - 0.4 ? QUAY.halfW : STAIRS.halfW) + 0.6) h = Math.min(h, stairsAt(Math.min(ax, STAIRS.halfW), Math.min(z, QUAY.z1)) - 0.6);
-    return Math.max(h, isletHeight(x, z), volcanoHeight(x, z), storjHeight(x, z), shardsHeight(x, z), outpostHeight(x, z));
+    return Math.max(h, isletHeight(x, z), volcanoHeight(x, z), storjHeight(x, z), shardsHeight(x, z), outpostHeight(x, z), fudHeight(x, z));
   };
 
   // What stands in a walker's way on the level: the sentinels and the arches' jambs, [x, z, radius].
@@ -1928,7 +1993,7 @@
     if (ax <= STAIRS.halfW + 0.3 && z >= STAIRS.z0 - 1 && z <= QUAY.z1 + 0.3) return false;
     if (ax <= QUAY.halfW + 0.3 && z >= QUAY.z0 - 0.3 && z <= QUAY.z1 + 0.3) return false;
     if (ax <= DOCK.halfW + 0.3 && z >= DOCK.z0 - 0.3 && z <= DOCK.z1 + 0.3) return false;
-    return !westAt(x, z, 0.5) && !outpostFoul(x, z, 0.5) && shipyardDeck(x, z, 0.3) === null;
+    return !westAt(x, z, 0.5) && !outpostFoul(x, z, 0.5) && !fudSolid(x, z, 0.5) && shipyardDeck(x, z, 0.3) === null;
   };
   /** The plinth's ledge outside the curtain, a walk round the castle's foot. */
   const onLedge = (x, z) => Math.abs(x) <= CASTLE.half + CASTLE.plinthTop && Math.abs(z - CZ) <= CASTLE.halfZ + CASTLE.plinthTop;
@@ -2175,6 +2240,9 @@
       return d + r <= gallery.inner || Math.abs(galleryAngle(gallery, bx, bz)) < GALLERY.open - r / Math.max(d, 1);
     }
     if (westFly(bx, bz, y, r) || hallFly(bx, bz, y, r) || bigBtcFly(bx, bz, y, r) || outpostFly(bx, bz, y, r)) return false;
+    // FUD Island is a wall to a flier at any height: its skull and mountain are nowhere to land, and the channel in
+    // through its mouth is open only under the palate.
+    if (bz < FUD.face + 12 && (fudSolid(bx, bz, r) || (y > SEA + FUD.channel.top && fudChannel(bx, bz, -r - 1)))) return false;
     // Cold Storj is come to by its fjord alone: none flies onto it from the open sea, only from its own land or water.
     if (bx < STORJ.east + 12) {
       if (storjLand(bx, bz) && !storjLand(ax, az) && !storjInner(ax, az)) return false;
@@ -2214,5 +2282,5 @@
   BL.keepLayout = { dockDist, GALLERY, GALLERIES, galleryAt, galleryAir, galleryExit, galleryAngle, wellAt, wellPlace, TURRET, TURRETS, LADDERS, turretAt, turretDeck, LANE, CANDLES, inLane, BANNERS, CZ, CASTLE, KEEP, BALCONY, TORCHES, HUNG, balconyAt, balconyClear, balconyBlocks, inKeep, archTop, arcadeTop, arcadeAt, arcadeClear, MOAT, GATE, YARD, TOWER_DOORS, inYard, LEAF, ABUTMENT, COURT, STAIRS, QUAY, ISLET, DOCK, ISLET_PATH, FERRY, LONGSHIP, longshipHalf, longshipSheer, SHIP, SHIPS, INSTANCES, PARKED, makeInstance, shipHalf, shipTop, shipLevels, shipCeiling, inGunDeck, inHatch, hatchFloor, LEVELS, hullClear, navigable, ARCH, ARRIVE, CITADEL_ARCH, CITADEL_ARRIVE, archCross, STATUES, KNIGHT, GUARDS, CRYSTAL, LEVEL_SIGN, BOUNDS, TERRAIN, BLOCKS, LANTERNS, ISLET_TORCHES,
     SEA, ISLAND, STEP, LOW, TERRAIN_UNIT,
     wanderOut, inCourtyard, courtyardRoute, WEST, westArchTop, fold, ARMORY, SHIPWARS, WEST_BRIDGE, WEST_STAIR, bridgeY, bridgeSoffit, westStairY, wayY, westAt, westHit, SHIPYARD, HALL, HALLS, WRIGHT, hallAt, hallRoof, SEATS, GALLEON, galleonHalf, galleonTop, galleonSheer, shipyardDeck,
-    hash2, noise, smooth, moatDist, playDist, heightAt, standable, coastDist, isletDist, onIsletPath, stairsAt, deckAt, nearDock, parapetAt, seaAt, terrainTop, landTop, OUTPOST, OUTPOST_KEEP, outpostDist, outpostHeight, outpostArm, nearOutpost, outpostWall, outpostTowerTop, outpostKeepTop, spanY, spanSoffit, SHARDS, shardsDist, shardsHeight, onShardsWay, shardsTrench, inShardsNotch, VOLCANO, volcanoDist, volcanoHeight, onVolcanoCourt, inVolcanoMouth, lavaStream, lavaAt, caveAt, mouthArch, bigBtcAt, bigBtcHit, bigBtcWalkY, bigBtcSoffit, wallPlace, STORJ, storjHeight, storjPath, onSpur, onTerrace, storjMirror, storjHouse, storjLand, storjInner, storjCoast, storjInlet, storjCaveAt, pathPoint, pathAt, massif, inWard, wardTop, waterAt, supportAt, inBounds, walkClear, flyClear };
+    hash2, noise, smooth, moatDist, playDist, heightAt, standable, coastDist, isletDist, onIsletPath, stairsAt, deckAt, nearDock, parapetAt, seaAt, terrainTop, landTop, OUTPOST, OUTPOST_KEEP, outpostDist, outpostHeight, outpostArm, nearOutpost, outpostWall, outpostTowerTop, outpostKeepTop, spanY, spanSoffit, FUD, fudDist, fudPeak, fudSolid, fudChannel, fudHeight, fudMouth, SHARDS, shardsDist, shardsHeight, onShardsWay, shardsTrench, inShardsNotch, VOLCANO, volcanoDist, volcanoHeight, onVolcanoCourt, inVolcanoMouth, lavaStream, lavaAt, caveAt, mouthArch, bigBtcAt, bigBtcHit, bigBtcWalkY, bigBtcSoffit, wallPlace, STORJ, storjHeight, storjPath, onSpur, onTerrace, storjMirror, storjHouse, storjLand, storjInner, storjCoast, storjInlet, storjCaveAt, pathPoint, pathAt, massif, inWard, wardTop, waterAt, supportAt, inBounds, walkClear, flyClear };
 })();
