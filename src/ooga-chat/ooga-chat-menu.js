@@ -1,9 +1,10 @@
-// Ooga Chat's bar over its frame, in place of the tabs it had: the visitor's own Ooga's face at the left, a way back to
-// the chats while The Commons is up, and at the right the menu, the island's (game-menu.js) in its look and markup
+// Ooga Chat's bar over its frame, in place of the tabs it had: a way back to the chats while The Commons is up at the
+// left, and at the right the visitor's own Ooga's face, as the island's rail has it, and the menu, the island's (game-menu.js) in its look and markup
 // (`.game-menu-*`): Feed the Oogas, The Commons, Microphone, Sound, Open the island, Install Ooga Chat where the browser
 // offers it, and the account at its foot. `create({ root, ctx, shell, install })` wires the bar index.html holds and
 // builds the menu; `update(state)` follows the app's state; `dispose` takes down everything it added. The face opens the
-// character profile where the page has one (BL.characterProfile), else the menu. Sound is a small dialog of its own, in
+// visitor's own Character Profile (character-profile.js, through `ctx.profile`), the island's face button's pop-up; an
+// account with no Ooga to show (an X account) gets the menu. Sound is a small dialog of its own, in
 // the microphone dialog's frame: one level for everyone's voices (ooga-chat-media.js `setEveryone`) and the duelists'
 // automatic mute, which Online Oogas held.
 (() => {
@@ -95,16 +96,22 @@
       if (!menu.hidden && !menu.contains(event.target) && !open.contains(event.target)) shut(false);
     }, { signal });
 
-    // The face: the character profile where the page has one, else the menu.
+    // The visitor's own Ooga: the one the island says they own, else a GitHub account's by its login (as a tile's is,
+    // ooga-chat-views.js `profileOf`); an X account has none.
+    const own = () => {
+      const session = state?.mode === "live" && state.session;
+      if (!session) return null;
+      return ctx.profile?.mine() || (session.identity.provider === "github" ? session.identity.login : null);
+    };
+    // The face: that Ooga's Character Profile, else the menu.
     face.addEventListener("click", (event) => {
-      const login = state?.session?.identity.login;
-      if (BL.characterProfile?.open && login) BL.characterProfile.open(login);
+      const who = own();
+      if (who && ctx.profile) { shut(false); ctx.profile.open(who); }
       else if (menu.hidden) show(!event.detail); else shut();
     }, { signal });
     const paintFace = () => {
-      const id = state?.mode === "live" && state.session?.identity;
-      if (!id) return;
-      const sheet = BL.oogaChatPortraits?.canvas(id.provider === "github" ? id.login : "");
+      if (!state?.session) return;
+      const sheet = BL.oogaChatPortraits?.canvas(own() || "");
       const g = picture.getContext("2d");
       g.clearRect(0, 0, 80, 80);
       if (sheet) g.drawImage(sheet, 0, 0, 80, 80);
@@ -186,7 +193,13 @@
       set(face, "hidden", !session);
       if (session) {
         const name = session.identity.display;
-        if (face.dataset.who !== name) { face.dataset.who = name; face.setAttribute("aria-label", `${name}'s Ooga`); face.title = name; paintFace(); }
+        const who = own();
+        if (face.dataset.who !== `${name}:${who}`) {
+          face.dataset.who = `${name}:${who}`;
+          face.setAttribute("aria-label", who ? `${name}'s profile` : `${name}'s Ooga`);
+          face.title = who ? `${name} · Profile` : name;
+          paintFace();
+        }
       }
       set(where, "textContent", state.room ? state.room.title || "" : "");
       micPicker.update(ctx.media, !!session);

@@ -31,8 +31,8 @@ body {
 
 .oc > * { flex: none; }
 
-/* The bar over the frame (ooga-chat-menu.js): the visitor's Ooga's face, the way back to the chats from The Commons,
-   and the menu at the right, each the island rail's glass button (style.css `.rail > .rail-button`). */
+/* The bar over the frame (ooga-chat-menu.js): the way back to the chats from The Commons at the left, and at the right
+   the visitor's Ooga's face (its Character Profile) and the menu, each the island rail's glass button (style.css `.rail > .rail-button`). */
 .oc { position: relative; }
 .oc-bar {
   position: relative;
@@ -66,10 +66,11 @@ body {
 .oc-bar-button svg { width: 22px; height: 22px; }
 .oc-back { padding: 0 14px 0 10px; }
 .oc-back span { font-size: 20px; line-height: 1; }
-.oc-menu-button { margin-left: auto; }
-/* The face fills its button, round-cornered inside the glass edge. */
-.oc-face { overflow: hidden; }
-.oc-face canvas { display: block; width: 42px; height: 42px; image-rendering: pixelated; }
+.oc-face { margin-left: auto; }
+/* The face centred in its button, as the island rail's face is (style.css `.rail > #mode-hud`). */
+.oc-face { width: 44px; }
+.oc-face canvas { display: block; width: 34px; height: 34px; image-rendering: pixelated; }
+.oc-face[hidden] + .oc-menu-button { margin-left: auto; }
 
 /* The menu hangs under the bar at its right, the island's menu (style.css `.game-menu-*`) in its glass. */
 .oc .game-menu {

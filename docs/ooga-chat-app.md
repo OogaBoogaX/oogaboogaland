@@ -111,9 +111,10 @@ built the first time it is chosen, then kept. Switching hides it, and `update` p
 nodes and listeners (a draft, a voice control) survive both. `dispose` is the only teardown.
 
 **Bar and menu.** `ooga-chat-menu.js` (`BL.oogaChatMenu.create({ root, ctx, shell, install })`) runs the bar over the
-frame, in the island rail's glass buttons: the visitor's own Ooga's face at the left while signed in (the face sheet's
-crop; it opens the character profile where the page has `BL.characterProfile`, else the menu), "‹ Chats" while The
-Commons is up, and the menu button at the right. The menu is the island's (`.game-menu-*`, taken by `ISLAND_RULES`):
+frame, in the island rail's glass buttons: "‹ Chats" at the left while The Commons is up, and at the right, as the
+island's rail has them, the visitor's own Ooga's face while signed in (the face sheet's crop; it opens their Character
+Profile, `ctx.profile`, the island face button's pop-up, or the menu for an account with no Ooga, an X account) and
+the menu button. The menu is the island's (`.game-menu-*`, taken by `ISLAND_RULES`):
 Feed the Oogas (the donation dialog, greyed out with "Not open right now" while the feed is off), The Commons (for a
 contributor), Microphone (the shared picker, once in voice), Sound (one level for everyone's voices,
 `ooga-chat-media.js` `setEveryone`, kept per account as `<preferenceKey><owner>.all`, and the duelists' automatic
