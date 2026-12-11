@@ -17656,12 +17656,13 @@ dialog.poker-chips > p:empty { display:none; }
 .poker-tab-tools-body label { display: flex; align-items: center; gap: 6px; }
 /* In the Ember Den tab the seat's own Auto deal button stands for it, so Table tools leaves its checkbox out there. */
 
-/* The minimap (minimap.js) sits below the movable windows. A tap opens its full-screen map. */
+/* The minimap (minimap.js) sits below the movable windows and game panels: at the base layer and before them in the page,
+   so a panel or window dragged over it covers it. A tap opens its full-screen map. */
 .minimap {
   position: fixed;
   left: calc(16px + var(--safe-left, 0px));
   bottom: calc(16px + var(--safe-bottom, 0px));
-  z-index: 7;
+  z-index: 0;
   width: 200px;
   pointer-events: none;
 }
@@ -18103,6 +18104,108 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
   body[data-ui="next"] .minimap { right: calc(var(--safe-right) + var(--stick-size) + 88px); }
   body[data-ui="next"] .minimap:not([hidden]) ~ .message-log { max-width: calc(100vw - 230px - var(--stick-size) - var(--safe-left) - var(--safe-right)); }
+}
+
+/* The full map's panel (minimap.js): places by group, players, the chosen one's card and the corner minimap's switch.
+   Beside the map on a wide screen, under it on a narrow one; the map's canvas, toolbar, scale and help keep to the rest. */
+.minimap-full { --panel-w: min(380px, 38vw); --panel-h: 0px; }
+.minimap-full-bar { right: var(--panel-w); }
+/* A canvas keeps its own 300 by 150 unless it is given a size, so it takes one rather than insets. */
+.minimap-full-canvas { inset: 0 auto auto 0; width: calc(100% - var(--panel-w)); height: calc(100% - var(--panel-h)); }
+.minimap-full-help { left: calc((100% - var(--panel-w)) / 2); bottom: calc(14px + var(--panel-h) + var(--safe-bottom, 0px)); }
+.minimap-full-scale { bottom: calc(14px + var(--panel-h) + var(--safe-bottom, 0px)); }
+.minimap-panel {
+  position: absolute; top: 0; right: 0; bottom: 0; width: var(--panel-w);
+  display: flex; flex-direction: column; min-height: 0;
+  padding: calc(8px + var(--safe-top, 0px)) calc(12px + var(--safe-right, 0px)) calc(10px + var(--safe-bottom, 0px)) 12px;
+  box-sizing: border-box;
+  background: #101613f5; border-left: 1px solid #ffffff1f; color: #ece9e2;
+  font: 500 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.minimap-tabs { display: flex; gap: 4px; flex: none; }
+.minimap-tabs button {
+  flex: 1; min-height: 40px; border: 0; border-bottom: 2px solid transparent; background: none;
+  color: #a9a59c; font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1.2; cursor: pointer;
+}
+.minimap-tabs button[aria-selected="true"] { color: #ece9e2; border-bottom-color: #4cc47a; }
+.minimap-panel .minimap-card {
+  position: static; transform: none; width: auto; flex: none; margin: 10px 0 0; padding: 12px;
+  background: #ffffff0d; border: 1px solid #ffffff1f; border-radius: 12px; box-shadow: none;
+}
+.minimap-panel .minimap-card h3 { margin: 2px 0 4px; font-size: 18px; color: #ece9e2; }
+.minimap-panel .minimap-card p { color: #c9c5bc; opacity: 1; }
+.minimap-panel .minimap-card .minimap-card-kicker { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #a9a59c; }
+.minimap-panel .minimap-card .actions { flex-wrap: wrap; align-items: center; }
+.minimap-panel .minimap-card .actions a { color: #a9e0bd; font-size: 12px; white-space: nowrap; }
+.minimap-layers { display: flex; flex-wrap: wrap; gap: 4px; flex: none; margin-top: 10px; }
+.minimap-layers[hidden], .minimap-layers[data-tab="players"] { display: none; }
+.minimap-layers button {
+  min-height: 30px; padding: 0 10px; border: 1px solid #ffffff26; border-radius: 8px; background: #ffffff0f;
+  color: #ece9e2; font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer;
+}
+.minimap-layers button[aria-pressed="true"] { background: #2f7d4f; border-color: #4cc47a; }
+.minimap-list { flex: 1 1 auto; min-height: 60px; overflow-y: auto; margin: 6px -4px 0; padding: 0 4px; }
+.minimap-list[hidden] { display: none; }
+.minimap-list section[hidden] { display: none; }
+.minimap-list h3 { margin: 12px 6px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #a9a59c; }
+.minimap-list > p { margin: 16px 6px; color: #a9a59c; }
+.minimap-list button {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 8px;
+  border: 0; border-radius: 8px; background: none; color: #ece9e2; text-align: left;
+  font-family: inherit; font-size: 14px; font-weight: 500; line-height: 1.25; cursor: pointer;
+}
+.minimap-list button[hidden] { display: none; }
+.minimap-list button:hover { background: #ffffff0f; }
+.minimap-list button[aria-pressed="true"] { background: #f2c14e24; }
+.minimap-list button[aria-current="true"] { box-shadow: inset 2px 0 0 #f3efe480; }
+.minimap-list button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.minimap-list button small { flex: none; color: #a9a59c; font-size: 12px; }
+.minimap-list button svg {
+  flex: none; width: 26px; height: 26px; padding: 4px; box-sizing: border-box; border-radius: 50%;
+  background: #0e1a1c; border: 2px solid var(--place-ink, #a9a59c);
+  fill: none; stroke: #f3e3b5; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+}
+.minimap-list button i {
+  flex: none; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: #13262a; border: 2px solid #5df58a; color: #ece9e2; font-family: inherit; font-size: 10px; font-weight: 700; line-height: 1; font-style: normal;
+}
+.minimap-settings { flex: none; margin: 8px -12px 0; padding: 12px 12px 0; border-top: 1px solid #ffffff1a; }
+.minimap-switch-row { display: flex; align-items: center; gap: 12px; }
+.minimap-switch-row > span { flex: 1; display: flex; flex-direction: column; }
+.minimap-switch-row b { font-size: 14px; }
+.minimap-switch-row small { color: #a9a59c; font-size: 12px; }
+#minimap-switch {
+  position: relative; flex: none; width: 52px; height: 30px; padding: 0; border: 1px solid #ffffff33; border-radius: 15px;
+  background: #ffffff1f; cursor: pointer;
+}
+#minimap-switch span { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left 0.15s; }
+#minimap-switch[aria-checked="true"] { background: #2f9d5c; border-color: #4cc47a; }
+#minimap-switch[aria-checked="true"] span { left: 25px; }
+#minimap-switch:focus-visible, .minimap-tabs button:focus-visible, .minimap-list button:focus-visible, .minimap-layers button:focus-visible { outline: 2px solid #f4dda2; outline-offset: 2px; }
+.minimap-range { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; color: #a9a59c; font-size: 12px; }
+.minimap-range output { color: #ece9e2; }
+.minimap-range input { width: 100%; accent-color: #4cc47a; }
+.minimap-range input:disabled { opacity: 0.45; }
+.minimap-keys { margin: 8px 0 0; color: #a9a59c; font-size: 12px; }
+.minimap-keys kbd {
+  display: inline-block; min-width: 1.4em; padding: 0 4px; border: 1px solid #ffffff33; border-radius: 4px;
+  color: #ece9e2; font-family: inherit; font-size: 11px; font-weight: 600; line-height: 1.5; text-align: center;
+}
+@media (pointer: coarse) { .minimap-keys { display: none; } }
+@media (max-width: 800px) {
+  .minimap-full { --panel-w: 0px; --panel-h: min(48dvh, 420px); }
+  .minimap-panel {
+    top: auto; left: 0; width: auto; height: var(--panel-h);
+    padding: 6px calc(12px + var(--safe-right, 0px)) calc(8px + var(--safe-bottom, 0px)) calc(12px + var(--safe-left, 0px));
+    border-left: 0; border-top: 1px solid #ffffff26; border-radius: 16px 16px 0 0;
+  }
+  .minimap-full-bar { right: 0; }
+  .minimap-panel .minimap-card { margin-top: 6px; padding: 10px; }
+  .minimap-panel .minimap-card h3 { font-size: 16px; }
+  .minimap-settings { margin-top: 4px; padding-top: 8px; }
+  .minimap-range { display: none; }
+  /* A phone's fingers: every control in the sheet is at least 44 px tall. */
+  .minimap-panel :is(.minimap-list button, .minimap-card .actions button, .minimap-layers button, .minimap-tabs button) { min-height: 44px; }
 }
 
 /* The new layout (game-menu.js, docs/hud-layout.md), on every page but one opened with ui=classic. Its look is the Ember Den's (the poker tab's

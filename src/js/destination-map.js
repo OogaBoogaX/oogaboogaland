@@ -37,8 +37,8 @@
     const mapTab = $("destination-show-map"), listTab = $("destination-show-list"), layers = $("destination-map-layers");
     const source = $("destination-map-source"), visit = $("destination-map-visit");
     const showSource = repo => { source.hidden = !repo; if (repo) source.href = `https://github.com/${repo}`; };
-    let layer = "all", waypointName = "", waypointOwner = null, waypointAt = 0;
-    const waypointPoint = { x: 0, y: 0, z: 0, note: "" };
+    let layer = "all", waypointName = "", waypointOwner = null, waypointAt = 0, merged = null, mergedOpen = false, mergedFromButton = false;
+    const waypointPoint = { x: 0, y: 0, z: 0, note: "" }, probe = { x: 0, y: 0, z: 0, note: "" };
     const stopGuidance = () => { waypointName = ""; waypointOwner = null; waypoint.hidden = true; };
     const returnToActor = () => { current()?.navigationReturn?.(); hideReceipt(); returnButton.hidden = true; $("scene").focus({ preventScroll: true }); };
     const setDisplay = view => { dialog.dataset.display = view; mapTab.setAttribute("aria-pressed", String(view === "map")); listTab.setAttribute("aria-pressed", String(view === "list")); };
@@ -97,7 +97,7 @@
       go.hidden = false; visit.hidden = true; showSource("");
       dialog.setAttribute("aria-busy", "false");
     };
-    const close = (chosen = false) => { if (dialog.open) dialog.close(); finish(chosen); };
+    const close = (chosen = false) => { merged?.close(chosen); if (dialog.open) dialog.close(); finish(chosen); };
     const closeFromButton = () => close();
     const onClose = () => { if (!dialog.open) finish(); };
     const select = name => {
@@ -160,7 +160,11 @@
       receipt.hidden = false;
       receiptTimer = window.setTimeout(hideReceipt, 5500);
     };
-    const open = () => {
+    // `fromButton`: the Map button's own press, whose button takes the focus back when the map closes. I and a pad's
+    // Menu open it too, and leave the focus where it was, or the next Space would press Map again.
+    const open = (fromButton = false) => {
+      // The full minimap is the map wherever it can draw one (minimap.js); this dialog is left for where it cannot.
+      if (merged?.open()) { mergedOpen = true; mergedFromButton = fromButton; button.setAttribute("aria-expanded", "true"); return true; }
       if (!canOpen() || dialog.open || document.querySelector("dialog:modal, dialog[open]:not(.board-floating)")) return false;
       hideReceipt(); waypoint.hidden = true; owner = current();
       for (const key of down) swallowed.add(key);
@@ -285,6 +289,33 @@
       label: name => provider?.names().includes(name) ? provider.label(name) : "",
       directionsOnly: () => !!provider?.directionsOnly(),
       guide: guideTo,
+      // The places and lands the full minimap lists beside its map, read once as it opens.
+      groupOf: name => current()?.id === "hub" && PLACES[name] ? PLACES[name][0] : "",
+      places() {
+        if (!canOpen()) return [];
+        const scene = current(), data = scene.navigationMap?.() || null, hub = scene.id === "hub", directions = provider.directionsOnly(), last = provider.selected();
+        return provider.names().map(name => {
+          const info = hub ? PLACES[name] : null, outside = scene.id === "dsb" && name === "outside";
+          const point = data?.points.find(p => p.name === name) || null;
+          return {
+            name, label: provider.label(name), group: info ? info[0] : outside ? "Leave" : "Explore",
+            about: outside ? "Walk up to the exit and use the door." : info ? info[1] : directions ? "" : "Look around this part of the land.",
+            level: point?.level || "", layer: point?.layer || "", x: point ? point.x : NaN, z: point ? point.z : NaN,
+            view: !outside && !directions, guide: !!scene.navigationWaypoint?.(name, probe),
+            refusal: scene.navigationStatus?.(name) || "", repo: hub ? repoOf(name) : "", selected: name === last
+          };
+        });
+      },
+      lands: () => canOpen() ? current().navigationLands?.() || [] : [],
+      // The full minimap's `open` and `close` (minimap.js), and its word that it closed: the Map button it opened from
+      // stops saying it is expanded and takes the focus back, unless a choice handed the keys to the world.
+      useMerged(map) { merged = map; },
+      mergedClosed(chosen) {
+        if (!mergedOpen) return;
+        mergedOpen = false; button.setAttribute("aria-expanded", "false");
+        if (mergedFromButton && !chosen && !button.hidden) button.focus({ preventScroll: true });
+        mergedFromButton = false;
+      },
       travel(name) {
         if (!canOpen() || provider.directionsOnly() || !provider.names().includes(name)) return "That view is unavailable right now.";
         const refusal = current().navigationStatus?.(name);
