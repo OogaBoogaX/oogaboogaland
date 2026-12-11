@@ -1194,7 +1194,7 @@
     return room.y+BL.pokerLoungeStone.ceilingAt(room,x-room.x,z-room.z);
   };
   const salonClamp = (p, r, margin) => {
-    if(salon===0){
+    if(r===BL.pokerSalons.ROOMS[0]){
       p.x=clamp(p.x,r.z-r.d/2+margin,r.z+r.d/2-margin);
       p.z=clamp(p.z,-r.x-r.w/2+margin,-r.x+r.w/2-margin);
       p.y=clamp(p.y,r.y+.55,r.y+BL.pokerLoungeStone.ceilingAt(r,-p.z-r.x,p.x-r.z)-.30);
@@ -1283,7 +1283,8 @@
     room.root.visible = terraceScope.root.visible = cosmos.root.visible = mirror.glass.parent.visible = salon !== 1;
     atClub=salon===2;
     const position = { x: d[4] + (r ? r.x : 0), y: r ? r.y : 0, z: d[5] + (r ? r.z : 0) };
-    pilot.navigate({ position, yaw: salon < 0 || i === 2 ? Math.PI : 0, pitch: 0.2, dist: 3 });
+    // Through a door the visitor's own look, pitch and zoom go with the Ooga, from the heading the door gives it.
+    pilot.navigate({ position, yaw: salon < 0 || i === 2 ? Math.PI : 0, pitch: 0.2, dist: 3, keepView: true });
     constrainOrbit(); hud.setAreaLabel(r ? r.name : "Ember Den"); hud.toast(r ? r.name : "Ember Den");
   };
   const motionPose={},carPose={};
@@ -1485,7 +1486,7 @@
     clearingLowerDoor=!upper && !ride.held;
     atShaftLanding=!!ride.shaft;
     salon=upper?2:-1;atClub=upper;showSalon(salon);
-    if(ride.held)pilot.navigate({position:ride.shaft?BL.rollerMotion.shaftLanding:{x:4.5,y:0,z:-26},yaw:Math.PI,pitch:.18,dist:3});
+    if(ride.held)pilot.navigate({position:ride.shaft?BL.rollerMotion.shaftLanding:{x:4.5,y:0,z:-26},yaw:Math.PI,pitch:.18,dist:3,keepView:true});
     else{
       // Arrival changes the supporting floor only. The walker keeps their position, heading and camera.
       avatar.root.position.y=avatar.baseY+(upper?BL.rollerMotion.height:0)+avatar.hop;
@@ -1761,14 +1762,9 @@
   // their tops, the parapet round the rim and the newels at its gap, and the island under its top, so the rock only where
   // the ray would pass under the ground inside the rim (a camera swung out over the parapet, over the void, looking down
   // at the roots or back at the chapel, is wanted). Each is `ISLE_CLEAR` wider (the low ones
-  // `ISLE_LOW`, but never more than half the head's distance from it), and one the head stands in is passed by. A blocked camera comes in along its ray, but never nearer than
-  // `ISLE_NEAR`: there it holds that distance and rises (the look's pitch with it) to the lowest angle that clears, at
-  // most `ISLE_CAP`. It is a continuous function of where things stand and of the view asked for, so nothing drifts.
-  // `ISLE_CAP` is set by a walker pressed to the nave's wall (the piers stop a body short of themselves): a head r from
-  // the wall keeps r / 2 from its grown face, so the camera must stand within that of straight over the head, acos(r / 7)
-  // (1.524 for the widest Ooga, r 0.33). The cap clears any body radius over 0.11 m: its line stands 3.5 cos(cap), 5.5 cm, out from the
-  // head, inside the pilot's own pitch limit (a hair under straight down).
-  const ISLE_CLEAR = .3, ISLE_LOW = .15, ISLE_NEAR = 3.5, ISLE_CAP = 1.555, HEAD_UP = 1.2;
+  // `ISLE_LOW`, but never more than half the head's distance from it), and one the head stands in is passed by. A blocked camera comes in along its ray, as near the head
+  // as it must; it never rises over the head or changes the visitor's pitch.
+  const ISLE_CLEAR = .3, ISLE_LOW = .15, HEAD_UP = 1.2;
   // Canvas 2D sorts the bridge LITE_BIAS nearer than its centres (poker-crossing-models.js); the Ooga walking it sorts as
   // much nearer with it, or the slab under its feet paints over its legs. The renderer sorts each node by its own
   // depthBias, so every node under the walker carries it: the subtree is walked each frame (`biasWalker`, after the
@@ -1916,28 +1912,27 @@
     if (len < 1e-6) return false;
     const t = isleHit(hx, hy, hz, dx, dy, dz);
     if (t >= 1) return false;
-    const near = Math.min(len, ISLE_NEAR), flat = Math.hypot(dx, dz);
-    if (t * len >= near || flat < 1e-6) { const s = Math.max(0, t); p.x = hx + dx * s; p.y = hy + dy * s; p.z = hz + dz * s; return true; }
-    // Too near: hold `near` and rise round the head to the lowest angle that clears.
-    const ux = dx / flat, uz = dz / flat, e0 = Math.atan2(dy, flat);
-    const cap = Math.max(e0, ISLE_CAP), cc = Math.cos(cap), cs = Math.sin(cap);
-    const tc = isleHit(hx, hy, hz, ux * cc * near, cs * near, uz * cc * near);
-    let e = cap, d = near;
-    if (tc < 1) d = Math.max(0, tc) * near;
-    else {
-      let lo = e0, hi = cap;
-      for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2, c = Math.cos(m); if (isleHit(hx, hy, hz, ux * c * near, Math.sin(m) * near, uz * c * near) < 1) lo = m; else hi = m; }
-      e = hi;
-    }
-    const c = Math.cos(e);
-    p.x = hx + ux * c * d; p.y = hy + Math.sin(e) * d; p.z = hz + uz * c * d;
-    if (pilot && !(mix > 0)) pilot.orbit.pitch += e - e0;
+    // The eye comes in along the line to the head, short of what stands in the way; it never rises over the head or
+    // changes the visitor's pitch, which threw the view up over the chapel's roof.
+    const s = Math.max(0, t); p.x = hx + dx * s; p.y = hy + dy * s; p.z = hz + dz * s;
     return true;
+  };
+  // Just out of the chapel with the view still behind the Ooga in the nave, seen through the open doors: the nave's own
+  // walls hold the view, as they did a step before inside, and not the chapel as a solid from outside, which would throw
+  // the view up over its roof the moment the Ooga crossed the threshold.
+  const throughChapelDoor = p => {
+    if (salon >= 0 || doorOpen < .5 || !avatar || pilot?.player !== avatar) return false;
+    const C = BL.pokerCrossing, D = BL.pokerLoungeDoor, a = avatar.root.position, floor = BL.pokerSalons.ROOMS[0].y;
+    if (p.x >= C.FRONT_Z || a.x < C.FRONT_Z) return false;
+    const hy = a.y + HEAD_UP, t = (C.FRONT_Z - a.x) / (p.x - a.x);
+    const across = -(a.z + (p.z - a.z) * t) - C.X, up = hy + (p.y - hy) * t - floor;
+    return Math.abs(across) < D.half - .15 && up < D.crown(across) - .15;
   };
   const clampCamera = (p, mix) => {
     const x = p.x, y = p.y, z = p.z;
     if (belowTerrace()) clampStairView(p,.22);
     else if (insideCameraRoom(p)) salonClamp(p,currentSalon(),.24);
+    else if (throughChapelDoor(p)) salonClamp(p,BL.pokerSalons.ROOMS[0],.24);
     else {
       p.y=Math.max(.35,y);
       if (islandView()) islandPull(p,mix);
@@ -3291,10 +3286,16 @@
       // for and let go as it was given. They move to the chair chosen, unless the hand under way has them in the other.
       else if (seatTable >= 0 && claim >= 0 && elsewhere(live)) sendClaim(live);
       else if (seatTable >= 0 && (previous < 0 && session.away !== seatTable || claim >= 0)) {
-        if (claim >= 0 && claim !== heldSeat(live)) hud.toast("You're still in the hand at this seat.");
-        claim = -1; claimSent = false; quitColdStorage(); selected = seatTable; pendingStand = false;
-        if (blackjack?.active) blackjack.close();
-        sit(live.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO)); setView(true);
+        // Already at blackjack: keep that table. A poker seat the server still held is stood up from without
+        // pulling the visitor out of blackjack (the old close left them on My seat after Reaching the live table).
+        if (blackjack?.active) {
+          claim = -1; claimSent = false; ghostSeat = true; pendingStand = true;
+          try { live.action("depart"); } catch { /* the link dropped: the seat waits for the visitor */ }
+        } else {
+          if (claim >= 0 && claim !== heldSeat(live)) hud.toast("You're still in the hand at this seat.");
+          claim = -1; claimSent = false; quitColdStorage(); selected = seatTable; pendingStand = false;
+          sit(live.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO)); setView(true);
+        }
       }
       else if (claim >= 0) sendClaim(live);
       // Moved to another chair at the same table (`move`): the Ooga, its view and its peek go with it.
@@ -4444,6 +4445,9 @@
     // The polished floor mirrors the room on WebGL: its gloss sheet stands on the scene's root, off the room's. The night
     // stands over the vault beside the room.
     if (room.floor.gloss && renderer.kind === "webgl2") S.addChild(hallSide, room.floor.gloss);
+    // The walkway and bridge polish lies a few centimetres over the floor's plane, so it draws the floor's capture
+    // whenever both are on screen rather than taking the second capture slot for a second redraw of the hall.
+    if (room.floor.gloss && crossingBridge.polish) crossingBridge.polish.geometry.reflectionShare = room.floor.gloss.geometry;
     plaqueShine = null;
     if (renderer.kind === "webgl2") {
       plaqueShine = S.createNode({ sightHidden: true }); plaqueShine.visible = false;
@@ -4471,8 +4475,8 @@
       // The crossing's fog this frame (`pokerCrossing.veil`'s fields), the bank and the bridge, and whether the chapel is
       // drawn; `forceChapel(true or false)` draws or hides it whatever the veil says, for comparing sightlines, null hands it back.
       veil, get fogBank() { return fogBank; }, get crossingBridge() { return crossingBridge; }, get chapelShown() { return chapelShown; }, forceChapel: on => { chapelForced = on; },
-      // The island camera's head, HEAD_UP over the driven Ooga's root, and the nearest it comes to it, ISLE_NEAR.
-      island: { HEAD_UP, ISLE_NEAR },
+      // The island camera's head, HEAD_UP over the driven Ooga's root.
+      island: { HEAD_UP },
       // The frozen coin's controls, the same paths as Action, Unlock and Pay: `open()` within reach, `submit(text)` a promise.
       htlc: { open: openHtlc, submit: submitHtlc, pay: payHtlc, get solved() { return !!world?.htlc?.solved; } }, action, select, snapshots, renderOpts, crowd, audio, cosmos, games: room.games, react: onReaction, get selected() { return selected; }, get carry() { return carry; }, get flyer() { return flyer; }, get walker() { return walker; }, get returns() { return returns; }, get reticle() { return reticle; }, get musicPlaque() { return musicPlaque; }, openCredits, npcAt,
       // A hosted table's rules dialog as its host sees it (`setup` as the server sends it), for a look without a live table.

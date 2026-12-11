@@ -2597,7 +2597,7 @@ void main() {
     // while stable offsets let the same VAOs read consecutive poses.
     const instanceStream = { buffer: null, data: null, capacity: 0, bytes: 0, end: 0, layout: 1, trimFrame: -1, trimSince: -1 };
     const reflectorNodes = [], reflectorTargets = new Map();
-    let reflectorTurn = 0, reflectorPass = null, reflectorFrame = 0, glossClock = 0;
+    let reflectorTurn = 0, reflectorPass = null, reflectorFrame = 0, glossClock = 0, reflectorList = 0;
     let reducedCapture = false, cameraFeedCapture = false, cameraFeedRoom = false, cameraFeedSource = null, cameraFeedTurn = 0;
     const viewNodes = new WeakMap();
     let scopedView = false, collectingCapture = false, viewInstances = 0, captureOnlyInstances = 0;
@@ -2848,7 +2848,7 @@ void main() {
     };
     const reflectorTarget = (geometry) => {
       let t = reflectorTargets.get(geometry);
-      if (!t) reflectorTargets.set(geometry, t = { fb: null, tex: null, depth: null, size: 0, renderWidth: 0, renderHeight: 0, viewProj: new Float32Array(16), valid: false, area: 0, record: null, at: 0, revision: -1 });
+      if (!t) reflectorTargets.set(geometry, t = { fb: null, tex: null, depth: null, size: 0, renderWidth: 0, renderHeight: 0, viewProj: new Float32Array(16), valid: false, area: 0, record: null, at: 0, revision: -1, list: 0, shared: null, sharers: [], sharerCount: 0, coveredAt: -1 });
       return t;
     };
     // Reflectors use the tier's square mirror size; camera screens use a fixed rectangular target.
@@ -4182,6 +4182,15 @@ void main() {
       // texels offscreen at close range, making reflections blur and crawl.
       mat4.multiply(mirrorViewProj, mirrorProj, mirrorView);
       if (curved ? !curvedMirrorRect(node) : !mirrorRect(node, mirrorViewProj)) return false;
+      // A capture shared with nearly coplanar reflectors (`reflectionShare`) covers their glass too.
+      if (!curved && !own && target.sharerCount) {
+        let l = MIRROR_RECT[0], b = MIRROR_RECT[1], r = MIRROR_RECT[2], tp = MIRROR_RECT[3];
+        for (let i = 0; i < target.sharerCount; i++) {
+          if (!mirrorRect(target.sharers[i], mirrorViewProj)) continue;
+          l = Math.min(l, MIRROR_RECT[0]); b = Math.min(b, MIRROR_RECT[1]); r = Math.max(r, MIRROR_RECT[2]); tp = Math.max(tp, MIRROR_RECT[3]);
+        }
+        MIRROR_RECT[0] = l; MIRROR_RECT[1] = b; MIRROR_RECT[2] = r; MIRROR_RECT[3] = tp;
+      }
       const left = curved ? MIRROR_RECT[0] : Math.max(-1, MIRROR_RECT[0]), right = curved ? MIRROR_RECT[2] : Math.min(1, MIRROR_RECT[2]);
       const bottom = curved ? MIRROR_RECT[1] : Math.max(-1, MIRROR_RECT[1]), top = curved ? MIRROR_RECT[3] : Math.min(1, MIRROR_RECT[3]);
       const cropX = (left + right) * 0.5, cropY = (bottom + top) * 0.5;
@@ -5358,7 +5367,7 @@ uniform float uDiffuseFloor;`)
       gl.activeTexture(gl.TEXTURE2);
       gl.uniform1i(pg.u.uReflection, 2);
       for (const node of reflectorNodes) {
-        const t = reflectorTargets.get(node.geometry), rec = t && t.record, w = node.world;
+        const own = reflectorTargets.get(node.geometry), t = own && (own.shared || own), rec = own && own.record, w = node.world;
         if (!rec || !rec.mesh || !rec.drawCount || rec.offscreen || !t.valid) continue;
         if ((camera.position.x - w[12]) * w[8] + (camera.position.y - w[13]) * w[9] + (camera.position.z - w[14]) * w[10] <= 0) continue;
         applyCutaway(pg, rec.geometry);
@@ -5997,9 +6006,25 @@ uniform float uDiffuseFloor;`)
         // four-frame cadence even nearby. All tiers keep a visible pane's reflection at its capped texture size.
         const n = reflectorNodes.length;
         let best = -1, bestArea = 0, changed = -1, changedArea = 0;
+        const list = ++reflectorList;
         for (let i = 0; i < n; i++) {
-          const node = reflectorNodes[i], t = reflectorTarget(node.geometry);
-          t.area = reflectorArea(node, camera);
+          const t = reflectorTarget(reflectorNodes[i].geometry);
+          t.area = reflectorArea(reflectorNodes[i], camera);
+          t.list = list; t.shared = null; t.sharerCount = 0;
+        }
+        // A reflector sharing another's capture (`geometry.reflectionShare`, a nearly coplanar sheet) widens that one's
+        // crop to cover it while both are listed and on screen, and draws the owner's capture in place of its own once
+        // the owner's latest capture was taken covering it (`coveredAt`); until then it keeps its own.
+        for (let i = 0; i < n; i++) {
+          const node = reflectorNodes[i], share = node.geometry.reflectionShare;
+          if (!share) continue;
+          const t = reflectorTargets.get(node.geometry), o = reflectorTargets.get(share);
+          if (!o || o.list !== list || o.area <= 0 || t.area <= 0) continue;
+          o.sharers[o.sharerCount++] = node; o.area += t.area;
+          if (o.valid && t.coveredAt === o.at) { t.area = 0; t.shared = o; }
+        }
+        for (let i = 0; i < n; i++) {
+          const node = reflectorNodes[i], t = reflectorTargets.get(node.geometry);
           if (t.area > bestArea) { bestArea = t.area; best = i; }
           if ((node.geometry.reflectEveryFrame || node.reflectionRevision !== undefined && node.reflectionRevision !== t.revision) && t.area > changedArea) {
             changed = i; changedArea = t.area;
@@ -6036,6 +6061,7 @@ uniform float uDiffuseFloor;`)
           if (!prepareMirrorCamera(camera, node, t)) continue;
           renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, lx, ly, lz, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight, -1, t);
           t.at = glossClock;
+          for (let s = 0; s < t.sharerCount; s++) reflectorTargets.get(t.sharers[s].geometry).coveredAt = glossClock;
           t.revision = node.reflectionRevision;
         }
       }

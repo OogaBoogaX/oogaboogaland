@@ -1818,21 +1818,25 @@
     on(genesis.portal, "click", (e) => { const button = e.target.closest("[data-action='genesis-portal-close']"); if (button) { button.blur(); showGenesisPortal(false); } });
     on(genesis.reader, "click", (e) => { const button = e.target.closest("[data-action='reader-close']"); if (button) { button.blur(); closeReader(); } });
     dismissOutside(genesis.reader, closeReader);
-    // The prompt is written to be pasted, so it leaves in one click.
-    const copyRecipe = (button) => {
-      const text = el.recipeText.textContent;
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
-      else {
-        const field = document.createElement("textarea");
-        field.value = text;
-        document.body.append(field);
-        field.select();
-        document.execCommand("copy");
-        field.remove();
+    const copyRecipe = async (button) => {
+      // Keep Escape in the dialog after copying, even on browsers that don't focus a clicked button.
+      button.focus({ preventScroll: true });
+      let copied = false;
+      if (navigator.clipboard?.writeText) {
+        try { await navigator.clipboard.writeText(el.recipeText.textContent); copied = true; } catch { }
       }
-      // A toast would sit behind the modal's backdrop, so the button answers.
+      if (signal.aborted || !el.recipe.open) return;
+      if (!copied) {
+        // The rest of the page is inert. Select the prompt inside the modal for legacy or manual copy.
+        const selection = window.getSelection();
+        if (selection) {
+          selection.selectAllChildren(el.recipeText);
+          try { copied = document.execCommand("copy"); } catch { }
+          if (copied) selection.removeAllRanges();
+        }
+      }
       window.clearTimeout(copyTimer);
-      button.textContent = "Copied";
+      button.textContent = copied ? "Copied" : "Copy the selected text";
       copyTimer = window.setTimeout(() => { button.textContent = "Copy prompt"; }, 1600);
     };
     const primaryPointerEvent = (e) => {
@@ -1952,10 +1956,10 @@
       if (b === el.primary && (e.detail !== 0 || primaryPointer >= 0 || primaryKey)) return;
       if (b === el.weapon && (e.detail !== 0 || weaponPointer >= 0)) return;
       if (b === el.mode && e.detail !== 0) return;
+      if (b.dataset.action === "recipe-copy") return copyRecipe(b);
       b.blur();
       if (b.dataset.action === "feed") openFeed();
       else if (b.dataset.action === "recipe-close") closeRecipe();
-      else if (b.dataset.action === "recipe-copy") copyRecipe(b);
       else if (b.dataset.action === "intro-go") b.closest("[data-intro]").hidden = true;
       else if (b === el.modeDestination) BL.destinationMap.open();
       else if (b === el.mode) pressMode();
