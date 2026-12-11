@@ -31,6 +31,16 @@
     <canvas id="overlay" aria-hidden="true"></canvas>
     <div class="scanlines" aria-hidden="true"></div>
     <div class="vignette" aria-hidden="true"></div>
+    <!-- The corner minimap comes before the panels and game windows, so any of them dragged over it covers it. -->
+    <div class="minimap" id="minimap" hidden>
+      <canvas class="minimap-canvas" id="minimap-canvas" role="img" aria-label="Minimap. Click to open the full map"></canvas>
+      <div class="minimap-zoom" role="group" aria-label="Minimap controls">
+        <button type="button" id="minimap-expand" aria-label="Open the full map" title="Full map" aria-haspopup="dialog" aria-controls="minimap-full">&#x2922;</button>
+        <button type="button" id="minimap-zoom-in" aria-label="Zoom the minimap in">+</button>
+        <button type="button" id="minimap-zoom-out" aria-label="Zoom the minimap out">&minus;</button>
+      </div>
+      <p class="minimap-caption" aria-hidden="true"><span id="minimap-title"></span><span id="minimap-scale"></span></p>
+    </div>
     <div class="curtain" id="curtain" aria-hidden="true">
       <svg class="curtain-half left" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <defs>
@@ -2282,7 +2292,7 @@
         <p id="controls-help-context"></p>
         <p id="controls-help-note">Try the keys here. Your character stays still while this panel is open.</p>
       </div>
-      <div class="controls-help-buttons"><button type="button" class="controls-help-pad" id="controls-help-pad">Controller settings</button><button type="button" class="controls-help-minimap" id="minimap-toggle" aria-pressed="false" title="I turns the minimap on or off">Minimap: off</button></div>
+      <div class="controls-help-buttons"><button type="button" class="controls-help-pad" id="controls-help-pad">Controller settings</button><button type="button" class="controls-help-minimap" id="minimap-toggle" aria-pressed="false" title="Shift+I shows or hides the corner minimap · I opens the map">Corner minimap: off</button></div>
       <div class="controls-list" id="controls-help-list"></div>
     </dialog>
     <dialog class="modal destination-map" id="destination-map" aria-labelledby="destination-map-title">
@@ -2315,15 +2325,6 @@
     <div id="destination-map-effect" aria-hidden="true" hidden></div>
     <aside id="destination-map-receipt" class="destination-map-receipt" role="status" aria-live="polite" aria-atomic="true" hidden></aside>
     <button type="button" id="destination-return" hidden>Return to my Ooga</button>
-    <div class="minimap" id="minimap" hidden>
-      <canvas class="minimap-canvas" id="minimap-canvas" role="img" aria-label="Minimap. Click to open the full map"></canvas>
-      <div class="minimap-zoom" role="group" aria-label="Minimap controls">
-        <button type="button" id="minimap-expand" aria-label="Open the full map" title="Full map" aria-haspopup="dialog" aria-controls="minimap-full">&#x2922;</button>
-        <button type="button" id="minimap-zoom-in" aria-label="Zoom the minimap in">+</button>
-        <button type="button" id="minimap-zoom-out" aria-label="Zoom the minimap out">&minus;</button>
-      </div>
-      <p class="minimap-caption" aria-hidden="true"><span id="minimap-title"></span><span id="minimap-scale"></span></p>
-    </div>
     <dialog class="minimap-full" id="minimap-full" aria-labelledby="minimap-full-title">
       <canvas class="minimap-full-canvas" id="minimap-full-canvas" role="img" aria-label="Full map. Drag to pan, scroll or pinch to zoom, tap a player or place"></canvas>
       <div class="minimap-full-bar">
@@ -2338,10 +2339,28 @@
       </div>
       <p class="minimap-full-help">Drag to pan · scroll or pinch to zoom · tap a player, a place or the ground</p>
       <div class="minimap-full-scale" id="minimap-full-scale" aria-hidden="true"></div>
-      <section class="minimap-card" id="minimap-card" aria-live="polite" hidden>
-        <div class="slab"><h3 id="minimap-card-title"></h3><p id="minimap-card-text"></p></div>
-        <div class="actions"><button type="button" class="minimap-card-go" id="minimap-card-a"></button><button type="button" id="minimap-card-b"></button></div>
-      </section>
+      <aside class="minimap-panel" aria-label="Places, players and minimap settings">
+        <div class="minimap-tabs" role="tablist" aria-label="Map lists">
+          <button type="button" role="tab" id="minimap-tab-places" aria-selected="true" aria-controls="minimap-places">Places</button>
+          <button type="button" role="tab" id="minimap-tab-players" aria-selected="false" aria-controls="minimap-players">Players</button>
+        </div>
+        <section class="minimap-card" id="minimap-card" aria-live="polite" hidden>
+          <p class="minimap-card-kicker" id="minimap-card-kicker"></p>
+          <h3 id="minimap-card-title"></h3><p id="minimap-card-text"></p>
+          <div class="actions"><button type="button" class="minimap-card-go" id="minimap-card-a"></button><button type="button" id="minimap-card-b"></button><a id="minimap-card-source" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>Source ↗</a></div>
+        </section>
+        <div class="minimap-layers" id="minimap-layers" role="group" aria-label="Floor" hidden><button type="button" data-map-layer="all" aria-pressed="true">All floors</button><button type="button" data-map-layer="surface" aria-pressed="false">Surface</button><button type="button" data-map-layer="hq" aria-pressed="false">HQ</button><button type="button" data-map-layer="basement" aria-pressed="false">Basement</button></div>
+        <div class="minimap-list" id="minimap-places" role="tabpanel" aria-labelledby="minimap-tab-places"></div>
+        <div class="minimap-list" id="minimap-players" role="tabpanel" aria-labelledby="minimap-tab-players" hidden></div>
+        <section class="minimap-settings" aria-label="Corner minimap">
+          <div class="minimap-switch-row">
+            <span><b>Corner minimap</b><small>The radar in the corner while you walk</small></span>
+            <button type="button" role="switch" id="minimap-switch" aria-checked="false" aria-label="Corner minimap"><span aria-hidden="true"></span></button>
+          </div>
+          <label class="minimap-range"><span>Radar range <output id="minimap-range-out" for="minimap-range">45 m</output></span><input type="range" id="minimap-range" min="0" max="4" step="1" value="2"></label>
+          <p class="minimap-keys"><kbd>I</kbd> opens this map · <kbd>Shift</kbd>+<kbd>I</kbd> shows or hides the corner minimap · also in Controls</p>
+        </section>
+      </aside>
     </dialog>
     <aside id="destination-waypoint" aria-label="Walking directions" hidden><span id="destination-waypoint-arrow" aria-hidden="true">↑</span><span id="destination-waypoint-text"></span><button type="button" id="destination-waypoint-stop" aria-label="Stop walking directions">×</button></aside>
     <dialog class="modal pad-settings" id="pad-settings" aria-labelledby="pad-settings-title">

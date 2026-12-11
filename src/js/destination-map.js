@@ -37,8 +37,8 @@
     const mapTab = $("destination-show-map"), listTab = $("destination-show-list"), layers = $("destination-map-layers");
     const source = $("destination-map-source"), visit = $("destination-map-visit");
     const showSource = repo => { source.hidden = !repo; if (repo) source.href = `https://github.com/${repo}`; };
-    let layer = "all", waypointName = "", waypointOwner = null, waypointAt = 0;
-    const waypointPoint = { x: 0, y: 0, z: 0, note: "" };
+    let layer = "all", waypointName = "", waypointOwner = null, waypointAt = 0, openMerged = null;
+    const waypointPoint = { x: 0, y: 0, z: 0, note: "" }, probe = { x: 0, y: 0, z: 0, note: "" };
     const stopGuidance = () => { waypointName = ""; waypointOwner = null; waypoint.hidden = true; };
     const returnToActor = () => { current()?.navigationReturn?.(); hideReceipt(); returnButton.hidden = true; $("scene").focus({ preventScroll: true }); };
     const setDisplay = view => { dialog.dataset.display = view; mapTab.setAttribute("aria-pressed", String(view === "map")); listTab.setAttribute("aria-pressed", String(view === "list")); };
@@ -161,6 +161,8 @@
       receiptTimer = window.setTimeout(hideReceipt, 5500);
     };
     const open = () => {
+      // The full minimap is the map wherever it can draw one (minimap.js); this dialog is left for where it cannot.
+      if (openMerged?.()) return true;
       if (!canOpen() || dialog.open || document.querySelector("dialog:modal, dialog[open]:not(.board-floating)")) return false;
       hideReceipt(); waypoint.hidden = true; owner = current();
       for (const key of down) swallowed.add(key);
@@ -285,6 +287,25 @@
       label: name => provider?.names().includes(name) ? provider.label(name) : "",
       directionsOnly: () => !!provider?.directionsOnly(),
       guide: guideTo,
+      // The places and lands the full minimap lists beside its map, read once as it opens.
+      groupOf: name => current()?.id === "hub" && PLACES[name] ? PLACES[name][0] : "",
+      places() {
+        if (!canOpen()) return [];
+        const scene = current(), data = scene.navigationMap?.() || null, hub = scene.id === "hub", directions = provider.directionsOnly();
+        return provider.names().map(name => {
+          const info = hub ? PLACES[name] : null, outside = scene.id === "dsb" && name === "outside";
+          const point = data?.points.find(p => p.name === name) || null;
+          return {
+            name, label: provider.label(name), group: info ? info[0] : outside ? "Leave" : "Explore",
+            about: outside ? "Walk up to the exit and use the door." : info ? info[1] : directions ? "" : "Look around this part of the land.",
+            level: point?.level || "", layer: point?.layer || "", x: point ? point.x : NaN, z: point ? point.z : NaN,
+            view: !outside && !directions, guide: !!scene.navigationWaypoint?.(name, probe),
+            refusal: scene.navigationStatus?.(name) || "", repo: hub ? repoOf(name) : ""
+          };
+        });
+      },
+      lands: () => canOpen() ? current().navigationLands?.() || [] : [],
+      useMerged(fn) { openMerged = fn; },
       travel(name) {
         if (!canOpen() || provider.directionsOnly() || !provider.names().includes(name)) return "That view is unavailable right now.";
         const refusal = current().navigationStatus?.(name);
