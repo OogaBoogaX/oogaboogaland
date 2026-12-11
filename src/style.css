@@ -18203,6 +18203,21 @@ body[data-ui="next"] .rail > .account-top[data-signed="true"] { display: none; }
 body[data-ui="next"] .rail > .account-top[data-signed="false"] { width: auto; padding: 0 14px 0 10px; gap: 6px; color: var(--ui-gold-ink); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold)); border-color: var(--ui-gold-bright); }
 body[data-ui="next"] .rail > .account-top[data-signed="false"]::after { content: "Sign in"; font: 700 13px var(--ui-font); }
 body[data-ui="next"] .rail > .account-top[data-signed="false"] .account-out { display: none; }
+/* The driven Ooga's face, left of the bell, a rail button like the others: the face centred in it, nothing else of the
+   equipment row's face tile (its name, health or roster mark) beside it. */
+body[data-ui="next"] .rail > .mode-hud#mode-hud {
+  position: relative; inset: auto; display: flex; align-items: center; justify-content: center; flex: none;
+  box-sizing: border-box; width: 44px; min-width: 0; height: 44px; margin: 0; padding: 0;
+  border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: var(--ui-glass); box-shadow: 0 6px 18px #0006;
+  color: var(--ui-text); cursor: pointer; transform: none; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
+body[data-ui="next"] .rail > .mode-hud#mode-hud:hover { background: #1a1f1d; border-color: #ffffff4d; }
+body[data-ui="next"] .rail > .mode-hud#mode-hud:focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+body[data-ui="next"] .rail > #mode-hud[hidden] { display: none; }
+body[data-ui="next"] .rail > #mode-hud .mode-face-icon { position: absolute; inset: 0; display: block; width: 34px; height: 34px; margin: auto; transform: none; object-fit: contain; }
+body[data-ui="next"] .rail > #mode-hud :is(.mode-health, .mode-name) { display: none; }
+/* Sign in as tall as every other rail button, whatever the equipment's own button rules say. */
+body[data-ui="next"] .rail > .account-top[data-signed="false"] { box-sizing: border-box; height: 44px; min-height: 44px; max-height: 44px; }
 
 /* The place's own strip at the top left (its views, its game's buttons), as quiet glass buttons. */
 body[data-ui="next"] .topbar > .presets { gap: 6px; }
@@ -18281,6 +18296,9 @@ body[data-ui="next"] :is(.mode-hud, .chips-hud, .gorilla-hud, .primary-hud, .wea
   background: var(--ui-glass);
   box-shadow: 0 6px 18px #0006;
 }
+/* The club alone needs no more room than its icon: a square as tall as the row, the club in its middle. */
+body[data-ui="next"] .primary-hud { width: 52px; justify-content: center; }
+body[data-ui="next"] .primary-hud .weapon-toggle { display: flex; align-items: center; justify-content: center; margin: 0 auto; }
 
 /* The panels' drawer has no tabs: the panels' button in the rail opens the list of the panels, which opens one in the
    drawer, or in a window of its own beside it (sheet.js) while the drawer is up on another. */

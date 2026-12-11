@@ -804,7 +804,9 @@
         el.mode.dataset.shooter = String(selected && combat && combatEnabled);
         el.mode.dataset.combat = String(selected && combat);
         el.mode.dataset.view = selected ? view : "detached";
-        el.mode.setAttribute("aria-pressed", String(selected && combat));
+        // With profiles the face opens one and switches nothing, so it is not a toggle (the rail lights a pressed button).
+        if (BL.profileOpen) el.mode.removeAttribute("aria-pressed");
+        else el.mode.setAttribute("aria-pressed", String(selected && combat));
         const look = combatEnabled || gorilla ? combat ? "combat" : "carry" : combat ? "cursor look" : "drag to look";
         const change = combatEnabled || gorilla ? "combat or carry mode" : "cursor look or click-and-drag look";
         const press = BL.profileOpen ? "Press for the profile" : `Press to switch ${change}`;
@@ -820,7 +822,7 @@
           el.view.setAttribute("aria-label", `Switch to ${next}`);
           el.view.title = `Switch to ${next}`;
         }
-        el.mode.title = gorilla ? `${shown}'s gorilla · ${view} · ${look}` : selected ? `${shown} · ${view} · ${look}` : "Choose an Ooga";
+        el.mode.title = BL.profileOpen && selected ? `${shown} · Profile` : gorilla ? `${shown}'s gorilla · ${view} · ${look}` : selected ? `${shown} · ${view} · ${look}` : "Choose an Ooga";
       }
     };
     setDetachedView(detachedPreset);
