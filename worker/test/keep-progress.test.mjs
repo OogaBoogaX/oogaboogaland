@@ -202,17 +202,18 @@ test("rule: one ship and one rowboat a player, kept an hour past their last use 
   assert.equal(keep.keepMs, 60 * 60000, "the record outlasts its players an hour");
 });
 
-test("rule: the Keep runs the land's raiders while anyone is in it, hunting whoever is afloat, and names whose guns sank one", () => {
+test("rule: the Keep's raiders sleep till somebody is afloat, then run, hunting whoever is afloat, and names whose guns sank one", () => {
   const game = keep.create(), a = { id: 1 }, b = { id: 2 };
   assert.equal(game.running(), false, "nobody here: no tick");
   game.join(a);
-  assert.equal(game.running(), true);
+  assert.equal(game.running(), false, "nobody afloat: the raiders sleep");
   const rows = game.state().sea.rows;
   assert.equal(rows.length, globalThis.BL.keepSeaSim.SHARED().length, "a row a raider of no quest");
   // A rowboat beside the first raider's mooring: within a few seconds she hunts it and fires.
   const [x, z] = rows[0];
   game.message(a, keep.parse({ t: "ship", k: "row", x: x + 100, z, yaw: 0, v: 0, hp: 3, sink: -1, helm: 1 }));
-  let now = 1e6;
+  assert.equal(game.running(), true, "an oar wakes them");
+  let now = Date.now();
   for (let i = 0; i < 300; i++) game.step(now += 100);
   const sea = game.state().sea;
   assert.equal(sea.rows[0][6], 1, "she hunts the boat");
@@ -222,11 +223,43 @@ test("rule: the Keep runs the land's raiders while anyone is in it, hunting whoe
   game.message(a, keep.parse({ t: "hit", r: 0, n: 20, mine: true }));
   const sink = game.state().sea.ev.find((e) => e[1] === "sink");
   assert.deepEqual(sink.slice(1), ["sink", 0, 1], "sunk by player 1's own gun");
-  game.message(a, keep.parse({ t: "ship", k: "row", off: 1 }));
-  game.leave(a);
-  assert.equal(game.running(), true, "player 2 is still here");
+  game.message(a, keep.parse({ t: "ship", k: "row", off: 1 }), now);
+  assert.equal(game.running(now), true, "still awake a while after");
+  let saved = false;
+  for (let i = 0; i < 260; i++) if (game.step(now += 100)) saved = true;
+  assert.ok(saved, "the last tick saves");
+  assert.equal(game.running(now), false, "and asleep again once nobody has sailed for a time");
+  const lay = game.state().sea.rows;
+  game.step(now += 1000); game.step(now += 1000);
+  assert.deepEqual(game.state().sea.rows, lay, "asleep, none moves");
+  // A restart (the object slept, or a deploy): the raiders lie where they lay, and events count on past the last.
+  const last = game.state().sea.ev.at(-1)[0], again = keep.create();
+  assert.equal(again.restore(game.save(), now, now), true);
+  assert.deepEqual(again.state().sea.rows.map((r) => r.slice(0, 3)), lay.map((r) => r.slice(0, 3)));
+  assert.equal(again.running(now), false);
+  again.join(a);
+  for (let i = 0; i < 5; i++) again.message(a, keep.parse({ t: "ship", k: "row", x: lay[1][0] + 100, z: lay[1][1], yaw: 0, v: 0, hp: 3, sink: -1, helm: 1 }), now);
+  assert.equal(again.running(now), true);
+  assert.ok(again.debug.sea.seq >= last - 1000, "numbered from the clock");
   game.leave(b);
-  assert.equal(game.running(), false, "and once nobody is, no tick");
+  game.leave(a);
+  game.message(a, keep.parse({ t: "here" }), now);
+  game.leave(a);
+  assert.equal(game.running(now), false, "nobody here: no tick");
+});
+
+test("rule: a hit on a sleeping raider is sent round and saved, and one saved part-way down goes on sinking after a restart", () => {
+  const game = keep.create(), a = { id: 1 }, now = Date.now();
+  game.join(a, now);
+  assert.equal(game.debug.sea.asleep, true);
+  assert.equal(game.message(a, keep.parse({ t: "hit", r: 0, n: 1, mine: true }), now), true, "while they sleep the hit goes out and is saved at once");
+  assert.equal(game.running(now), false, "a hit that leaves her afloat wakes nothing");
+  assert.ok(JSON.parse(game.save()).sea, "the hull it took is in the record");
+  game.message(a, keep.parse({ t: "hit", r: 0, n: 20, mine: true }), now);
+  assert.equal(game.running(now), true, "one that sinks her ticks until she is gone");
+  const half = keep.create();
+  assert.equal(half.restore(game.save(), now, now), true);
+  assert.equal(half.debug.sea.asleep, false, "restored part-way down, she goes on sinking");
 });
 
 test("rule: the Keep runs the land's enemies for whoever stands near them, and names whose blow brought one down", () => {
@@ -235,7 +268,9 @@ test("rule: the Keep runs the land's enemies for whoever stands near them, and n
   assert.deepEqual(game.state().land.rows, [], "nobody stands near any: none is sent");
   // Player 1 a few metres from the first of Cold Storj's enemies, on its ground: it wakes and comes for them.
   const ogre = game.debug.land.foes[0], q = F.posts()[0].post;
+  assert.equal(game.running(), false, "nor does it tick");
   game.message(a, keep.parse({ t: "pos", x: q.x + 6, y: ogre.y, z: q.z }));
+  assert.equal(game.running(), true, "until someone stands near one");
   let now = 1e6;
   // Its grace on standing at its post first (6 s), then it comes.
   for (let i = 0; i < 70; i++) game.step(now += 100);

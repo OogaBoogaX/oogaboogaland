@@ -25,7 +25,7 @@
 // The result, once (`takeResult`): the winning faction and the captains of its ships as the match ended, for the
 // leaderboard; a draw names nobody.
 //
-// `create({ seed })`, `step(dt, people)`, `ready(id, on)`, `move(id, s, x, z, yaw, v)`, `hit(id, s, n, f)`,
+// `create({ seed, seq })` (`seq`, the number its events count on from), `step(dt, people)`, `ready(id, on)`, `move(id, s, x, z, yaw, v)`, `hit(id, s, n, f)`,
 // `mend(id, s, n)`, `gun(id, s, g)` / `ungun(id)`, `gone(id)` / `back(id)`, `factionOf(id)`, `inMatch(id)`,
 // `active()` (a match under way), `state()` (what the pages get), `takeResult()`, `events`.
 (() => {
@@ -55,9 +55,9 @@
   const KIND_IDS = Object.keys(KINDS), FX = ["shield", "fire", "sail", "reload", "ink", "ghost"];
   const targetFor = (ships) => Math.max(3, ships * 2);
 
-  const create = ({ seed = 1 } = {}) => {
+  const create = ({ seed = 1, seq: from = 0 } = {}) => {
     const S = L.SHIPWARS, rand = mulberry32(seed), events = [];
-    let seq = 0, phase = PHASE.idle, t = 0, order = 0, firstReady = -1, target = 3, storm = S.arena.r, stormNext = 0, result = null, pending = null, shardId = 0;
+    let seq = from, phase = PHASE.idle, t = 0, order = 0, firstReady = -1, target = 3, storm = S.arena.r, stormNext = 0, result = null, pending = null, shardId = 0;
     // The lobby: id → { id, name, f, ready, at }. The match: id → { id, name, f, s, away }, the ships, the score.
     const lobby = new Map(), players = new Map(), ships = [], score = [0, 0], shards = [], bolts = [];
     const say = (e) => { e.unshift(++seq); events.push(e); if (events.length > EVENTS) events.shift(); };

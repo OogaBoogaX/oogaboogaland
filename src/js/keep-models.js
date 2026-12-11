@@ -65,7 +65,7 @@
   // gilt, two of oak, iron, a dim ember and dressed stone a shade lighter; and a doorway's dark inside with the warm
   // light it lets fall on its floor (`doorway`).
   const S1 = 1, S2 = 2, S3 = 3, S4 = 4, S5 = 5, SL1 = 6, DARK = 9, MOSS = 10, GLOW2 = 11, NOOK = 12, SPILL = 13, GOLD = 14, GLOW = 15, WOOD = 16, WOOD2 = 17, IRONM = 18, DIM = 19, PALE = 20;
-  const HEX = [null, "#1a1b1e", "#1f2024", "#16171a", "#121316", "#24252a", "#c4561a", "#a84716", "#d86a26", "#110f0e", "#2c372c", "#e8802c", "#24170e", "#6a3614", "#a8873c", "#ffad4f", "#4a3524", "#5d4530", "#2a2c30", "#c9862e", "#2c2d32"];
+  const HEX = [null, "#1a1b1e", "#1f2024", "#16171a", "#121316", "#24252a", "#c4561a", "#a84716", "#d86a26", "#110f0e", "#2c372c", "#d95a12", "#24170e", "#6a3614", "#a8873c", "#ff7a1f", "#4a3524", "#5d4530", "#2a2c30", "#b8641c", "#2c2d32"];
   const RGB = HEX.map((c) => c && hexToRgb(c));
   const EMISSIVE = new Map([[RGB[GLOW], 1], [RGB[GLOW2], 0.85], [RGB[DIM], 0.5], [RGB[GOLD], 0.12], [RGB[SPILL], 0.45], [RGB[NOOK], 0.12]]);
   const hash3 = (a, b, c) => {
@@ -274,14 +274,14 @@
 
   // A stretch of curtain wall, a part: along x about its middle, its outer face on z 0 looking out along +z, its foot at
   // y 0 and its walk `CASTLE.walk` up. Stepped buttresses divide its face into bays, a blind lancet and an arrow loop
-  // in each; a corbel table carries the parapet and its merlons out over it. Variant 0 is the back wall, the back gate through its middle (keep-layout.js `BACK`), 1 the front's
-  // either side of the gatehouse, 2 a side's between two of its towers, and 3 that same stretch with the west or east
+  // in each; a corbel table carries the parapet and its merlons out over it. Variant 0 is the back wall, whole, 1 the front's
+  // either side of the gatehouse, its lancets lit windows, 2 a side's between two of its towers, and 3 that same stretch with the west or east
   // gate through its middle (keep-layout.js `WEST`): its buttresses and lancets left off either side of the arch, the
   // passage cut clean through under a head of dressed stone.
   const wall = variants((short) => cachedSteps(snap("wall:" + short, function* (slice = null) {
     // 4 to 7 are Outpost Island's (keep-layout.js `OUTPOST`): its outer curtain's north and south sides (corner to
     // corner) and its east and west (between those), then its courtyard's the same, each with a gate in its middle.
-    const O = L.OUTPOST, gate = short === 3 || short === 0 || short >= 4, GATE_W = L.WEST.half / U;
+    const O = L.OUTPOST, gate = short === 3 || short >= 4, GATE_W = L.WEST.half / U;
     const len = [2 * CASTLE.half - 9, CASTLE.half - 11.5, CASTLE.stretch[1].len - 9, CASTLE.stretch[0].len - 9, 2 * O.outer, 2 * (O.outer - CASTLE.wall), 2 * O.inner, 2 * (O.inner - CASTLE.wall)][short], sx = Math.round(len / U), Y0 = 2, IN = 2, OUT = 21, WALK = Y0 + Math.round(CASTLE.walk / U), sy = WALK + 18, sz = OUT + 6, g = T.makeGrid(sx, sy, sz), K = tools(g), m = masonry(3, 6, Y0);
     const BAY = 34, bays = Math.floor(sx / BAY), lead = Math.floor((sx - bays * BAY) / 2);
     K.box(0, sx, 0, WALK, IN, OUT + 1, m);
@@ -308,6 +308,8 @@
       if (b === bays) break;
       const mid = bx + BAY / 2;
       if (!clear(mid)) continue;
+      // The front's are lit windows of leaded glass, as the gatehouse's is.
+      if (short === 1) { opening(K, face, mid, 8, Y0 + 14, Y0 + 44, 3, glass, 2, 1.6); continue; }
       opening(K, face, mid, 8, Y0 + 14, Y0 + 44, 1, (u, y) => m(u, y, OUT - 1), 0, 1.6);
       for (let y = Y0 + 22; y < Y0 + 36; y++) { for (let z = OUT - 7; z < OUT; z++) K.set(Math.floor(mid), y, z, 0); K.set(Math.floor(mid), y, OUT - 8, DARK); }
       for (let x = Math.floor(mid) - 2; x <= Math.floor(mid) + 2; x++) for (let y = Y0 + 28; y < Y0 + 30; y++) { for (let z = OUT - 4; z < OUT; z++) K.set(x, y, z, 0); K.set(x, y, OUT - 5, DARK); }
@@ -565,8 +567,6 @@
     put(terrain(0)()); put(terrain(1)()); put(terrain(2)()); put(volcanoCone()); put(water(), 0, 0, 0, true);
     // Cold Storj: its ground, its mountains, its paths' ledges, its dock and its caves' mouths.
     put(terrain(3)());
-    // The arena's rock behind the castle, and the high bridge to it out of the back gate, turned to run north.
-    put(terrain(4)()); put(backBridge(), 0, 0, -Math.PI / 2); put(moatBridge(), 0, 0, -Math.PI / 2);
     for (let i = 0; i < L.STORJ.mountains.length; i++) put(storjMountain(i)());
     put(storjWays());
     for (const t of L.STORJ.turrets) put(storjTower(), t.x, t.z, t.yaw, false, "storj-tower", t.y);
@@ -592,7 +592,7 @@
     // footing at each end of every dock's cross. All tagged `outpost`, its towers `outpost-tower` in `L.GALLERIES`' order.
     {
       const O = L.OUTPOST, k = keep(), d = outpostDocks(), tag = "outpost";
-      put(terrain(6)(), 0, 0, 0, false, tag);
+      put(terrain(5)(), 0, 0, 0, false, tag);
       for (const [W, ns, ew] of [[O.outer, 4, 5], [O.inner, 6, 7]]) {
         put(wall(ns)(), O.x, O.z + W, 0, false, tag); put(wall(ns)(), O.x, O.z - W, Math.PI, false, tag);
         put(wall(ew)(), O.x + W, O.z, Math.PI / 2, false, tag); put(wall(ew)(), O.x - W, O.z, -Math.PI / 2, false, tag);
@@ -610,7 +610,7 @@
     // sign, looking back up the trench to the west.
     {
       const S = L.SHARDS, d = shardsDock(), mouth = storjCave().frame, sign = wordSign("SHARDS", 0.7);
-      put(terrain(5)()); put(d.stone); put(d.timber); put(shardsWays());
+      put(terrain(4)()); put(d.stone); put(d.timber); put(shardsWays());
       put(mouth, S.mouth.x, S.z, -Math.PI / 2, false, null, S.trench.floor);
       let low = Infinity;
       for (let i = 1; i < sign.verts.length; i += 3) low = Math.min(low, sign.verts[i]);
@@ -644,8 +644,6 @@
       put(wordSign("COURTYARD", 0.9), -out, L.WEST.z, -Math.PI / 2, false, null, 8.75);
       put(wordSign("SHIPWARS", 0.9), inner, L.WEST.z, -Math.PI / 2, false, null, 8.75);
       put(wordSign("COURTYARD", 0.9), out, L.WEST.z, Math.PI / 2, false, null, 8.75);
-      put(wordSign("ARENA", 0.9), 0, CZ - CASTLE.halfZ + CASTLE.wall, 0, false, null, 8.75);
-      put(wordSign("COURTYARD", 0.9), 0, CZ - CASTLE.halfZ - 0.08, Math.PI, false, null, 8.75);
     }
     // The shipyard as the keep's rooftop sees it (`shipyard`: the yard stands its own, its halls' roofs and walls apart).
     {
@@ -935,7 +933,7 @@
     return merge(...parts);
   });
   // The moat's abutment, in the land's frame: a pier of the same blocks reaching out from the bank to where the
-  // drawbridge comes down.
+  // drawbridge lies.
   const abutment = cached(() => {
     const { z0, z1, halfW } = ABUTMENT, rand = mulberry32(5210), crag = geometry(), flat = [], C = 0.5, low = MOAT.bed - 0.25, cols = Math.round((z1 + 1 - z0) / C), rows = Math.round((1 - low) / C);
     for (const s of [-1, 1]) {
@@ -1018,7 +1016,7 @@
           continue;
         }
         // Outpost Island is the castle island's own grass and rock, down to its beach of black sand.
-        if (which === 6) {
+        if (which === 5) {
           if (L.seaAt(wx, wz)) top = SEA;
           else if (steep >= 3) top = ROCK + Math.floor(L.hash2(x >> 1, z >> 1) * 3);
           else if (y < L.SEA + 1.6) top = y < L.SEA + 0.8 ? ASH_WET : ASH;
@@ -1032,7 +1030,7 @@
           // The volcano's island is the same slate, lava in its streams' channels, ash inside its wall, cinders on
           // its court, in the cave's mouth and down the path to its dock.
           // Shards is the islet's own slate, its way and its trench down to the cave in cinders.
-          const cinder = which === 5 ? L.onShardsWay(wx, wz) > 0.55 || L.shardsTrench(wx, wz) !== null : which === 4 ? L.arenaDist(wx, wz) > L.ARENA_ISLE.r - L.ARENA_ISLE.floor : which === 1 ? L.onIsletPath(wx, wz) > 0.55 : L.onVolcanoCourt(wx, wz) > 0.6 || L.inVolcanoMouth(wx, wz) || (Math.abs(wz - L.VOLCANO.z) < 2.3 && wx > L.VOLCANO.dock.quay.x1 - 0.5 && wx < L.VOLCANO.court.x0 + 1);
+          const cinder = which === 4 ? L.onShardsWay(wx, wz) > 0.55 || L.shardsTrench(wx, wz) !== null : which === 1 ? L.onIsletPath(wx, wz) > 0.55 : L.onVolcanoCourt(wx, wz) > 0.6 || L.inVolcanoMouth(wx, wz) || (Math.abs(wz - L.VOLCANO.z) < 2.3 && wx > L.VOLCANO.dock.quay.x1 - 0.5 && wx < L.VOLCANO.court.x0 + 1);
           top = L.seaAt(wx, wz) ? SEA : which === 2 && L.lavaStream(wx, wz) > 0 ? LAVA : cinder ? CINDER : y < L.SEA + 1.6 ? (y < L.SEA + 0.8 ? ASH_WET : ASH) : which === 2 && L.bigBtcAt(wx, wz, 60) && L.wallPlace(wx, wz).v < 0 ? ASH : SLATE + Math.floor(L.hash2(x >> 1, z >> 1) * 3);
           const base = x * sy * sz + z;
           for (let j = 0; j < t; j++) d[base + j * sz] = j === t - 1 || top === SEA ? top : SLATE + ((j >> 1) + (x >> 2)) % 3;
@@ -1374,7 +1372,7 @@
     const R = TERRAIN[0];
     for (let x = R.x0 + 3; x < R.x1 - 2; x += STEP) for (let z = R.z0 + 3; z < R.z1 - 2; z += STEP) {
       const px = x + (rand() - 0.5) * 4.6, pz = z + (rand() - 0.5) * 4.6, pick = rand(), turnBy = rand() * TAU, size = 0.85 + rand() * 0.55, kind = Math.floor(rand() * 4);
-      if (pick > 0.72 || L.playDist(px, pz) < 3.4 + pick * 4 || L.coastDist(px, pz) < 10 + pick * 6 || L.westAt(px, pz, 5) || L.backAt(px, pz, 5)) continue;
+      if (pick > 0.72 || L.playDist(px, pz) < 3.4 + pick * 4 || L.coastDist(px, pz) < 10 + pick * 6 || L.westAt(px, pz, 5)) continue;
       out.push([px, L.terrainTop(px, pz) - 0.2, pz, kind, turnBy, size]);
     }
     return out;
@@ -1389,7 +1387,7 @@
       return g;
     };
     const m = MOAT.half + 1, mz = MOAT.halfZ + 1;
-    const FAR = 2600, A = TERRAIN[0], B = TERRAIN[1], C = TERRAIN[2], D = TERRAIN[3], E = TERRAIN[5], F = TERRAIN[6], Y = L.SEA;
+    const FAR = 2600, A = TERRAIN[0], B = TERRAIN[1], C = TERRAIN[2], D = TERRAIN[3], E = TERRAIN[4], F = TERRAIN[5], Y = L.SEA;
     return noShadow(merge(sheet(-m, m, CZ - mz, CZ + mz, MOAT.water, SEA_HEX), sheet(-FAR, D.x0, -FAR, FAR, Y, SEA_HEX), sheet(D.x1, A.x0, -FAR, FAR, Y, SEA_HEX),
       sheet(D.x0, D.x1, -FAR, D.z0, Y, SEA_HEX), sheet(D.x0, F.x0, D.z1, FAR, Y, SEA_HEX), sheet(F.x0, D.x1, D.z1, F.z0, Y, SEA_HEX), sheet(F.x0, D.x1, F.z1, FAR, Y, SEA_HEX), sheet(A.x1, E.x0, -FAR, FAR, Y, SEA_HEX), sheet(E.x1, C.x0, -FAR, FAR, Y, SEA_HEX),
       sheet(E.x0, E.x1, -FAR, E.z0, Y, SEA_HEX), sheet(E.x0, E.x1, E.z1, FAR, Y, SEA_HEX),
@@ -1417,19 +1415,6 @@
     ...[0.5, 1.05].map((y) => box({ w: 0.16, h: 0.05, d: 0.16, color: IRON, offset: { y } })),
     lathe({ profile: [[0.06, 1.56], [0.24, 1.66], [0.27, 1.76], [0.23, 1.76], [0.2, 1.68], [0, 1.68]], segments: 10, color: IRON }),
     box({ w: 0.3, h: 0.04, d: 0.3, color: "#ff7a1a", emissive: 1, offset: { y: 1.7 } })
-  ));
-  // A column round the arena, a part, its foot at the origin: a stepped plinth, a banded shaft and a capital in the
-  // ghost arena's stone, an iron fire bowl on top heaped with embers. `COLUMN_FIRE` is how high its bonfire (the
-  // scene's blaze) stands.
-  const COLUMN_FIRE = 5.9;
-  const arenaColumn = cached(() => merge(
-    bevelBox({ w: 2, h: 0.4, d: 2, color: ARENA[2], bevel: 0.08, offset: { y: 0.2 } }),
-    bevelBox({ w: 1.7, h: 0.35, d: 1.7, color: ARENA[0], bevel: 0.07, offset: { y: 0.575 } }),
-    lathe({ profile: [[0.68, 0.75], [0.62, 0.95], [0.58, 4.6], [0.64, 4.85], [0, 4.85]], segments: 12, color: ARENA[1] }),
-    ...[1.6, 3.2].map((y) => lathe({ profile: [[0.63, y - 0.06], [0.66, y], [0.63, y + 0.06], [0, y + 0.06]], segments: 12, color: ARENA[2] })),
-    bevelBox({ w: 1.6, h: 0.4, d: 1.6, color: ARENA[0], bevel: 0.08, offset: { y: 5.05 } }),
-    lathe({ profile: [[0.25, 5.25], [0.75, 5.45], [0.95, 5.85], [0.85, 5.85], [0.7, 5.55], [0, 5.55]], segments: 14, color: IRON }),
-    lathe({ profile: [[0, 5.56], [0.78, 5.62], [0.5, 5.78], [0, 5.82]], segments: 12, color: "#ff6a14", emissive: 1 })
   ));
   // A lantern standing on a pier, and one hanging from a hook: parts, the first with its foot at the origin, the
   // second with its ring there.
@@ -2226,13 +2211,6 @@
     KEEP_ARMS.set(key, g);
     return g;
   };
-  // A banana an enemy leaves where it fell: larger than life, bright yellow and glowing, its stalk and tip brown.
-  const dropBanana = cached(() => models.tube({
-    rings: 8, segments: 6, emissive: 0.6,
-    path: (t) => { const a = (t - 0.5) * 2; return { x: Math.sin(a) * 0.55, y: (1 - Math.cos(a)) * 0.55 + 0.1, z: 0 }; },
-    radius: (t) => 0.1 * Math.pow(Math.sin(Math.PI * t), 0.55) + 0.014,
-    colorFn: (t) => t < 0.08 || t > 0.92 ? "#7a5420" : t < 0.18 || t > 0.82 ? "#ffe94a" : "#fff04a"
-  }));
   // Eryk's crystal, waiting on the small island's far beach: a cluster of glowing orange shards, six-sided and pointed,
   // leaning out of a low dark rock, with a paler heart up the tallest. Its foot at the origin.
   const questCrystal = cached(() => {
@@ -2514,14 +2492,6 @@
     ), 0, 80 * u, 19.5 * u);
     return { body, eyes: eyes("#c9762a", 0.55), ice: eyes("#8fd8ff", 1), sword };
   });
-  // The dust that circles a knight's feet, in red and in orange (`lit` 0 or 1).
-  const dust = variants((lit) => noShadow(box({ w: 0.07, h: 0.07, d: 0.07, color: lit ? "#ff9a2e" : "#ff3a2e", emissive: 1 })));
-  // A knight's plinth, a part: a turned drum in the knight's own bone white, its top `SENTINEL_FOOT` up.
-  const SENTINEL_FOOT = 0.92;
-  const sentinelPlinth = cached(() => shaded([
-    turn([[1.16, 0], [1.16, 0.16], [1.02, 0.24], [0.98, 0.7], [1.08, 0.78], [1.08, SENTINEL_FOOT], [0, SENTINEL_FOOT]], 12, PALE_HEX[2]),
-    moved(turn([[0.9, 0], [0.9, 0.02], [0, 0.02]], 12, PALE_HEX[1]), 0, SENTINEL_FOOT, 0)
-  ]));
   const firefly = cached(() => noShadow(box({ w: 0.07, h: 0.07, d: 0.07, color: "#d6ff7a", emissive: 1 })));
   // The yard's flags, in the land's frame.
   const yard = cached(() => paved((x, z) => L.inYard(x, z, -0.35) || Math.abs(x) < GATE.passage && z > GATE.back - 1 && z < GATE.back + 0.5, -YARD.half, YARD.half, CZ - YARD.halfZ, GATE.back + 0.5, 1.55, 5507));
@@ -2552,7 +2522,6 @@
     yield* terrain(2).steps(slice);
     yield* volcanoCone.steps(slice);
     yield* terrain(3).steps(slice);
-    yield* terrain(4).steps(slice);
     for (let i = 0; i < L.STORJ.mountains.length; i++) yield* storjMountain(i).steps(slice);
     yield* pause(slice);
     storjWays();
@@ -2572,16 +2541,14 @@
     yield* balcony.steps(slice);
     yield* warship.steps(slice);
     yield* westBridge.steps(slice);
-    yield* backBridge.steps(slice);
-    yield* moatBridge.steps(slice);
     yield* shipyard.steps(slice);
     yield* galleon.steps(slice);
     yield* pause(slice);
     yield* armoryDock.steps(slice);
     yield* volcanoDock.steps(slice);
-    yield* terrain(5).steps(slice);
+    yield* terrain(4).steps(slice);
     yield* shardsDock.steps(slice);
-    yield* terrain(6).steps(slice);
+    yield* terrain(5).steps(slice);
     for (let i = 4; i < 8; i++) yield* wall(i).steps(slice);
     yield* outpostBridge.steps(slice);
     yield* outpostDocks.steps(slice);
@@ -3117,20 +3084,16 @@
     return { side: side(0), gate: side(1), stairs: [side(2), side(3)], turret: merge(...parts), way };
   });
 
-  // The high bridge out of the back gate to the arena (keep-layout.js `BACK_BRIDGE`), in a frame of its own the castle
-  // turns to run north: `x` here is the land's z along the way and `z` the land's -x across it. The west bridge's
-  // make throughout: the arena's blocks on piers, each arch ringed in dressed voussoirs, a flagged deck between
-  // pierced parapets under a coping, a pillar either side at every pier with a cresset on its head.
-  // An arched bridge of the back way's kind (keep-layout.js `spanY`), its along `z` the model's x and its middle line
-  // on z 0: `moatEnd` where the castle's moat stops (its faces and pillars go only down to the moat's bed inside it) and
-  // `xIn` where its flags begin.
-  const archBridge = function* (B, seed, flagSeed, moatEnd, xIn, slice) {
+  // An arched bridge (keep-layout.js `spanY`), its along `z` the model's x and its middle line on z 0: the west bridge's
+  // make throughout, the arena's blocks on piers, each arch ringed in dressed voussoirs, a flagged deck (from `xIn`)
+  // between pierced parapets under a coping, a pillar either side at every pier with a cresset on its head.
+  const archBridge = function* (B, seed, flagSeed, xIn, slice) {
     const rand = mulberry32(seed), crag = geometry(), flat = [], C = 1, low = L.SEA - 2.5, hw = B.halfW, E = B.z0, X1 = B.z1, deckY = (x) => L.spanY(B, x);
     const cols = Math.round((E - X1) / C), cw = (E - X1) / cols, rows = Math.ceil((B.peak + 0.3 - low) / C);
     for (const s of [-1, 1]) {
       blockFace(crag, rand, [E, low, s * hw], [-1, 0, 0], UP, [0, 0, s], cols, rows, cw, C, BIG_BLOCKS, BIG, (i, j) => {
         const x = E - (i + 0.5) * cw, y = low + (j + 0.5) * C;
-        return y < deckY(x) + 0.2 && y > L.spanSoffit(B, x) && (x < moatEnd || y > MOAT.bed - 0.6);
+        return y < deckY(x) + 0.2 && y > L.spanSoffit(B, x);
       });
       yield* pause(slice);
     }
@@ -3147,7 +3110,7 @@
       }
       yield* pause(slice);
     }
-    // The deck: flags from the passage through the back curtain out onto the arena, lifted onto its rise and fall.
+    // The deck: flags along it, lifted onto its rise and fall.
     const X_IN = xIn;
     flat.push(lifted(paved((x, z) => Math.abs(z) < B.half - 0.04 && x < X_IN && x > X1 + 0.1, X1, X_IN, -B.half, B.half, 1.2, 9131), deckY));
     for (let i = 1; i < B.profile.length; i++) {
@@ -3167,7 +3130,7 @@
     yield* pause(slice);
     const bowl = () => lathe({ profile: [[0, 0], [0.16, 0], [0.12, 0.22], [0.42, 0.42], [0.46, 0.56], [0.38, 0.56], [0.32, 0.46], [0, 0.46]], segments: 10, color: IRON });
     for (const px of B.pillars) for (const s of [-1, 1]) {
-      const z = s * B.pillarZ, deck = deckY(px), head = deck + B.rail + B.pillar, foot = px > moatEnd ? MOAT.bed - 0.4 : low;
+      const z = s * B.pillarZ, deck = deckY(px), head = deck + B.rail + B.pillar, foot = low;
       let k = 0;
       // Banded stone in taller courses the higher the pillar stands, so the tall ones are no more pieces than the low.
       const course = Math.max(1.1, (deck + B.rail - foot) / 14);
@@ -3182,16 +3145,9 @@
     }
     return shaded([crag], flat);
   };
-  // The back way's two pieces: the crossing over the moat out of the gate, and the bridge from the shore to the arena.
-  const backBridge = cachedSteps(function* (slice = null) {
-    return yield* archBridge(L.BACK_BRIDGE, 9127, 9131, Infinity, L.BACK_BRIDGE.z0 - 0.05, slice);
-  });
-  const moatBridge = cachedSteps(function* (slice = null) {
-    return yield* archBridge(L.BACK_MOAT, 9137, 9139, CZ - MOAT.halfZ, CZ - YARD.halfZ - 0.05, slice);
-  });
   // Outpost Island's four, one model (keep-layout.js `OUTPOST.bridge`) turned onto each arm.
   const outpostBridge = cachedSteps(function* (slice = null) {
-    return yield* archBridge(L.OUTPOST.bridge, 9301, 9303, Infinity, L.OUTPOST.bridge.z0 - 0.05, slice);
+    return yield* archBridge(L.OUTPOST.bridge, 9301, 9303, L.OUTPOST.bridge.z0 - 0.05, slice);
   });
   // Timber: a deck of oak planks over the rectangle `R` at `y` (laid across its shorter side, `pw` wide), two stringers
   // under it, and posts down into the sea every `every` metres round it (or under all of it, `stilts`), the outer ones
@@ -4441,6 +4397,6 @@
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.45, 0, Math.PI * 2); g.stroke();
   }));
 
-  BL.keepModels = { ironBall, kit, arenaColumn, COLUMN_FIRE, sunBeam, swooshTint, pulseDisc, pulseWave, spiritBall, purpleOrb, lightOrb, runeCircle, auroraBeam, fireSwirl, backBridge, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjTower, storjMountain, storjWays, storjCave, STORJ_CAVE, storjDock, storjShards, stoneKnight, storjPlinth, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, dropBanana, questCrystal, keepWeapon, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, SENTINEL_FOOT, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
-    lanternPost, standLantern, hangLantern, fireArrow, arrowFlame, ARROW, warship, WARSHIP_LIGHTS, westBridge, westPortcullis, shipyard, armoryDock, longhouse, wrightHouse, hallHouse, yardProp, COUNTER_SHIPS, FURNACE, wordSign, galleon, GALLEON_LIGHTS, barkeep, shipwright, smith, alchemist, leaf, chainLink, portcullis, knight, KNIGHT_UNIT, viking, GUARD_UNIT, dust, sentinelPlinth, firefly, wallBracket, BRACKET, yard, crow, gargoyle };
+  BL.keepModels = { ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, spiritBall, purpleOrb, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjTower, storjMountain, storjWays, storjCave, STORJ_CAVE, storjDock, storjShards, stoneKnight, storjPlinth, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
+    lanternPost, standLantern, hangLantern, fireArrow, arrowFlame, ARROW, warship, WARSHIP_LIGHTS, westBridge, westPortcullis, shipyard, armoryDock, longhouse, wrightHouse, hallHouse, yardProp, COUNTER_SHIPS, FURNACE, wordSign, galleon, GALLEON_LIGHTS, barkeep, shipwright, smith, alchemist, leaf, chainLink, portcullis, knight, KNIGHT_UNIT, viking, GUARD_UNIT, firefly, wallBracket, BRACKET, yard, crow, gargoyle };
 })();

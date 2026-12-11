@@ -2059,7 +2059,7 @@
     hooks = {};
     input = interactMod.create({ canvas: ctx.canvas, renderer, camera, hooks });
     // Space and the WORK button both come through the pilot's action: whatever is beside the Ooga.
-    pilot = pilotMod.create({ renderer, canvas: ctx.canvas, camera, hud, presets: PRESETS, landing: "den", pitch: PITCH, dist: DIST, fly: FLY, clampTarget, clampCamera, coarse: COARSE,
+    pilot = pilotMod.create({ renderer, canvas: ctx.canvas, camera, hud, presets: PRESETS, landing: "den", pitch: PITCH, dist: DIST, fly: FLY, clampTarget, clampCamera: BL.pilot.lineClamp(clampCamera, () => pilot && pilot.orbit.target), coarse: COARSE,
       onFreeAction: () => phase === "run" && (actBeside(), true) });
     hud.el.viewBtn = document.getElementById("mine-view-btn");
     const shared = { root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay };
