@@ -45,7 +45,7 @@
      box(s*.216,.555,0,.033,.328,.062,brass,.54));
    for(const t of [-1,1])pierTrim.push(box(.182*s,.554,.182*t,.036,.672,.036,brass,.51));
  }
- const standard=M.merge(...pierTrim,M.moved(lamp,0,railTop+.073,0));
+ const standard=M.merge(...pierTrim,M.moved(lantern(),0,railTop+.073,0));
  for(const [x,pz] of posts)put(deck,standard,x,0,pz);
  // Engraving sits in the slab. Thin glacial edges catch the moon along the incisions.
  const rose=M.geometry(),pt=(a,r,h=.003)=>[Math.sin(a)*r,h,-Math.cos(a)*r];
@@ -191,15 +191,35 @@
    const pad=map(.06,-.417,.154);
    stool.push(oval(...pad,.239,.07,.16,"#261918",.4),beam([.228,1.47,.192],map(0,-.28,-.086),.136,ink));
  }
- const limb=(parent,lower)=>{
-   const mesh=lower?M.merge(box(0,0,.39,.239,.226,.821,"#20202a"),box(0,0,.814,.207,.211,.176,"#ffedce",.53),
-     box(0,0,.722,.245,.231,.039,brass,.55)):box(0,0,.491,.308,.302,1.129,"#21232c");
-   const n=put(parent,mesh);
-   return (x,y,z,u,v,w)=>{
+ // The two sleeves share an elbow. Aim the long axis of each cuff along
+ // its forearm and round the ends where the jacket bends.
+ const sleeve=(profile,color,e=.32)=>M.turnedX(lat(0,0,0,profile,color,e,10),pi/2);
+ const jacket=sleeve([[0,-.15],[.096,-.12],[.152,-.039],[.171,.105],[.16,.41],[.139,.874],[.124,1.04],[.083,1.129],[0,1.15]],"#21222a");
+ const cuff=M.merge(
+   sleeve([[0,-.16],[.102,-.097],[.138,.02],[.149,.196],[.139,.46],[.113,.804],[.104,.818],[0,.818]],"#202129"),
+   sleeve([[.112,.758],[.117,.763],[.117,.787],[.109,.79]],brass,.49),
+   sleeve([[0,.798],[.103,.798],[.096,.913],[.083,.928],[0,.928]],"#e7d7b7",.51));
+ const arm=(side)=>{
+   const shoulder=put(seat,jacket),wrist=put(seat,cuff);
+   const sx=.304*side,sy=1.49,sz=.152;
+   const point=(n,x,y,z,u,v,w)=>{
      const dx=u-x,dy=v-y,dz=w-z;
      n.position.x=x;n.position.y=y;n.position.z=z;
      n.rotation.y=Math.atan2(dx,dz);n.rotation.x=-Math.atan2(dy,Math.hypot(dx,dz));
      n.scale.z=Math.hypot(dx,dy,dz);
+   };
+   // Solve the elbow along the shoulder-to-hand line, then bend it down
+   // and out. The wrist follows the frog throughout the stroke.
+   return (x,y,z)=>{
+     const dx=x-sx,dy=y-sy,dz=z-sz,d=Math.hypot(dx,dy,dz);
+     const ux=dx/d,uy=dy/d,uz=dz/d;
+     const px=side>0?.39:-.91,py=side>0?-1:cello?-.47:-.67;
+     const dot=px*ux+py*uy;
+     const vx=px-ux*dot,vy=py-uy*dot,vz=-uz*dot;
+     const reach=d*.5+.014/d;
+     const bend=Math.sqrt(Math.max(.004,.654*.654-reach*reach))/Math.hypot(vx,vy,vz);
+     const ex=sx+ux*reach+vx*bend,ey=sy+uy*reach+vy*bend,ez=sz+uz*reach+vz*bend;
+     point(shoulder,sx,sy,sz,ex,ey,ez);point(wrist,ex,ey,ez,x,y,z);
    };
  };
  const left=map(cello?.101:-.096,.638,.01);
@@ -210,9 +230,8 @@
    const s=cello?1:-1,along=.553+f*.062,q=map(s*.122,along,.122),p=map(s*.012,along,.186);
    stool.push(beam(map(s*.124,along,.037),q,.042,skin,.56),beam(q,p,.038,finger,.52));
  }
- const elbow=cello?[.68,1.19,.44]:[.616,1.126,.72];
- limb(seat,false)(.327,1.498,.126,...elbow);limb(seat,true)(...elbow,...left);
- const upper=limb(seat,false),lower=limb(seat,true);
+ arm(1)(...left);
+ const bowArm=arm(-1);
  const axis=X.map(n=>cello?n:-n),contact=map(0,-.026,.181);
  const at=(d,lift=0,along=0)=>axis.map((n,k)=>d*n+Z[k]*lift+Y[k]*along);
  const L=cello?1.48:1.364;
@@ -226,19 +245,18 @@
  }
  frog.push(beam(at(-.08,.037,-.047),at(.001,-.023,-.016),.048,skin,.5));
  const bow=put(seat,M.merge(...frog));
- bows.push({bow,axis,contact,upper,lower,cello});
+ bows.push({bow,axis,contact,bowArm,cello});
  put(seat,M.merge(...stool));
  }
  const play=(t,calm)=>{
    for(let i=0;i<4;i++){
-     const {bow,axis,contact,upper,lower,cello}=bows[i];
+     const {bow,axis,contact,bowArm,cello}=bows[i];
      const held=i===0 && Math.floor(t/1.5)%8===7;
      const s=calm?0:Math.sin(t*pi*(i===0&&!held?4:2)+i*.087);
      const travel=(cello?.625:.742)+s*(i===0?.207:.256);
      const p=bow.position;
      p.x=contact[0]-travel*axis[0];p.y=contact[1]-travel*axis[1];p.z=contact[2]-travel*axis[2];
-     const ex=(cello?-.794:-.632)-.119*s,ey=(cello?.918:1.368)-.077*s,ez=(cello?.645:.681)+.047*s;
-     upper(-.327,1.501,.138,ex,ey,ez);lower(ex,ey,ez,p.x,p.y,p.z);
+     bowArm(p.x,p.y,p.z);
    }
  };
  play(0,false);
