@@ -2,13 +2,15 @@
 (() => {
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window, BL = scope.BL;
-  const TABLES = 7, SEATS = 7, BUY = BL.pokerRules.BUY_IN;
+  const TABLES = 4, SEATS = 7, BUY = BL.pokerRules.BUY_IN;
   // What a table's host chooses from, poker's own choices where the two games share one. Every minimum and maximum is
   // even, so a blackjack's 3:2 is always whole chips. `PACES`: seconds from a round's result to the next deal, at most.
   const MINS = Object.freeze([10, 20, 50, 100]), MAXS = Object.freeze([100, 500, 1000, 5000]), STACKS = BL.pokerRules.STACKS;
+  const highValues = values => Object.freeze(values.map(n => n * BL.pokerRules.HIGH_MULTIPLIER));
+  const HIGH_MINS = highValues(MINS), HIGH_MAXS = Object.freeze([5000, 25000, 50000, 100000]);
   const ACTS = Object.freeze([10, 15, 20, 30, 45]), PACES = Object.freeze([15, 20, 30]), BOTS_MAX = SEATS - 2;
   const DEFAULTS = Object.freeze({ min: 10, max: 1000, stack: BUY, act: 30, pace: 15 });
-  const validSetup = r => !!r && MINS.includes(r.min) && MAXS.includes(r.max) && STACKS.includes(r.stack) &&
+  const validSetup = (r, high = false) => !!r && (high ? HIGH_MINS : MINS).includes(r.min) && (high ? HIGH_MAXS : MAXS).includes(r.max) && (high ? BL.pokerRules.HIGH_STACKS : STACKS).includes(r.stack) &&
     ACTS.includes(r.act) && PACES.includes(r.pace) && Number.isInteger(r.bots) && r.bots >= 0 && r.bots <= BOTS_MAX;
   // Where computer players sit, in the order they arrive.
   const BOT_SEATS = Object.freeze([1, 5, 3, 0, 6, 2, 4]);
@@ -20,6 +22,12 @@
   const SHOE = 312, CUT = 65, CUT_SPAN = 27, RIFFLES = 6, D = BL.pokerRules.DEAL;
   const SHUFFLE_S = D.GATHER + RIFFLES * (D.SPLIT + D.RIFFLE + D.BRIDGE + D.SQUARE) + D.CUT + D.HOME;
   // Seat numbers run along an open semicircle. The two ends are separated by the dealer.
+  const inRound = (phase,p) => p && (p.wager || phase !== "bets" && phase !== "result" && p.hands?.length);
+  const canTake = (state,j,practice) => {
+    if (!state || !Number.isInteger(j) || j < 0 || j >= SEATS) return false;
+    const p = state.seats[j];
+    return !p || !!p.bot && (practice || !inRound(state.phase,p));
+  };
   const fits = (seats, j, friend = 0, pair = false) => {
     if (!Number.isInteger(j) || j < 0 || j >= seats.length || seats[j]) return false;
     const left = seats[j-1], right = seats[j+1];
@@ -77,8 +85,10 @@
   const early = p => sum([...p.hands, ...p.extras || []].map(h => h.settled ? h.paid : 0));
   const natural = (p, h) => p.hands.length === 1 && h.cards.length === 2 && score(h.cards) === 21;
   const hand = bet => ({ cards: [], bet, done: false, outcome: "", paid: 0 });
-  const create = () => {
-    let s = { seats: Array(SEATS).fill(null), dealer: [], deck: [], phase: "bets", round: 0, version: 0, turn: -1, part: 0, due: 0, called: false, rules: { ...DEFAULTS }, shoes: 0, cut: CUT, ready: 0 };
+  const create = (high = false) => {
+    const defaults = high ? { ...DEFAULTS, min: HIGH_MINS[0], max: DEFAULTS.max * BL.pokerRules.HIGH_MULTIPLIER, stack: BL.pokerRules.HIGH_STACKS[0] } : DEFAULTS;
+    let s = { seats: Array(SEATS).fill(null), dealer: [], deck: [], phase: "bets", round: 0, version: 0, turn: -1, part: 0, due: 0, called: false, rules: { ...defaults }, shoes: 0, cut: CUT, ready: 0 };
+    const betLimit = max => high ? Math.min(max, HIGH_MAXS.at(-1)) : max;
     const touch = () => { s.version++; return true; };
     // A new shoe, its first card burned. The table can be bet on while it is shuffled.
     const newShoe = now => {
@@ -91,7 +101,7 @@
       if (!bot && !s.deck.length) newShoe(now);
       return touch();
     };
-    const occupied = p => p && (p.wager || s.phase !== "bets" && s.phase !== "result" && p.hands.length);
+    const occupied = p => inRound(s.phase,p);
     // A wager is still the player's own until the cards come out: standing up before the deal takes it back.
     const withdraw = index => {
       const p = s.seats[index];
@@ -108,7 +118,7 @@
     const setRules = r => {
       if (s.phase !== "bets" || s.seats.some(p => p?.wager)) return false;
       const { min, max, stack, act, pace } = r;
-      s.rules = { min, max, stack, act, pace };
+      s.rules = { min, max: betLimit(max), stack, act, pace };
       for (const p of s.seats) if (p?.bot) p.stack = stack;
       return touch();
     };
@@ -311,11 +321,12 @@
       actions: s.turn < 0 ? [] : legal(s.turn) });
     return { join, leave, withdraw, forfeit, setRules, setBots, bet, act, insure, step, botsBet, credit, snapshot, get state() { return s; },
       dump: () => structuredClone(s), restore: data => {
-        s = { called: false, rules: { ...DEFAULTS }, shoes: 0, cut: CUT, ready: 0, ...structuredClone(data) };
+        s = { called: false, rules: { ...defaults }, shoes: 0, cut: CUT, ready: 0, ...structuredClone(data) };
+        s.rules.max = betLimit(s.rules.max);
         s.seats = s.seats.map(p => p && { sides: [0, 0], extras: [], ...p });
         // (a round saved by a host from before insurance was offered again closes at once)
         if (s.phase === "insurance" && !s.seats.some(p => p && "insure" in p)) s.due = Math.min(s.due || Infinity, s.dealt || 1);
       } };
   };
-  BL.blackjackRules = Object.freeze({ TABLES, SEATS, BUY, MINS, MAXS, STACKS, ACTS, PACES, BOTS_MAX, DEFAULTS, validSetup, SHOE, RIFFLES, SHUFFLE_S, PEEK_S, peeks, SIGNAL_MS, INSURE_MS, SIDES, HANDS, pairs, threes, staked, paid, fits, value, score, totalLabel, create });
+  BL.blackjackRules = Object.freeze({ TABLES, SEATS, BUY, MINS, MAXS, HIGH_MINS, HIGH_MAXS, STACKS, ACTS, PACES, BOTS_MAX, DEFAULTS, validSetup, SHOE, RIFFLES, SHUFFLE_S, PEEK_S, peeks, SIGNAL_MS, INSURE_MS, SIDES, HANDS, pairs, threes, staked, paid, fits, canTake, value, score, totalLabel, create });
 })();

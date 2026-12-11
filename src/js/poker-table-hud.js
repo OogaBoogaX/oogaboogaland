@@ -10,7 +10,8 @@
     ["Pizza Day", "enamel", "#e7ae87"],
     ["The Halving", "solar", "#efb383"],
     ["Twenty One Million", "assay", "#e5c58b"],
-    ["Mt. Gox", "slate", "#d9b888"]
+    ["Mt. Gox", "slate", "#d9b888"],
+    ...[1,2,3,4].map(n=>["High Rollers "+n,"slate","#d6ebe7"])
   ];
   const TAU = 2 * Math.PI;
   function paintCrest(canvas, index) {
@@ -23,7 +24,7 @@
     const stroke = (...xy) => { c.beginPath(); c.moveTo(xy[0],xy[1]); for(let j=2;j<xy.length;j+=2)c.lineTo(xy[j],xy[j+1]); c.stroke(); };
     const circle = (x,y,r,solid=false) => { c.beginPath();c.arc(x,y,r,0,TAU); if(solid)c.fill();else c.stroke(); };
     const text = (value,size) => { c.textAlign="center";c.textBaseline="middle";c.font="bold "+size+"px monospace";c.fillText(value,0,1); };
-    switch(index) {
+    switch(index>=8 ? 7 : index) {
       case 0:
         c.rotate(.32); for(let j=0;j<12;j++){c.rotate(TAU/12);stroke(-4,-23,0,-30,4,-23);}
         circle(0,0,21);circle(0,0,17);text("0",18);break;
@@ -67,7 +68,7 @@
         for (const n of named) n.textContent = "Table " + (index + 1) + " · " + tables[index][0];
       }
       if (focused && art.dataset.index !== String(index)) {
-        art.src = BL.pokerTableArt[index];
+        art.src = BL.pokerTableArt[index] || BL.pokerTableArt[7];
         art.dataset.index = index;
       }
     }

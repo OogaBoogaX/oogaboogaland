@@ -100,7 +100,7 @@
   // A fist's underside in its own frame, as (palm side, toward the knuckles), in the fist's `palm`s: the fingers' folds of
   // hero-body.js `FINGER`, without the thumb.
   const UNDER = [[1, 0.73], [0.84, 0.98], [0.38, 1.35], [0.09, 1.43]];
-  const create = ({ chips, sound }) => {
+  const create = ({ chips, sound, places = BL.pokerModels.TABLES }) => {
     const P = BL.pokerModels, C = BL.pokerChips, K = P.CARD_K, chairs = chips.length * 9;
     const on = new Uint8Array(chairs), t = new Float64Array(chairs), fade = new Float32Array(chairs), hold = new Float64Array(chairs);
     // The chips in each chair's hand (`got`, T a chair, by `ord`'s ids), whether it has them (`held`), and whether its hand is
@@ -227,7 +227,7 @@
       // No fist where no chips are in it (under reduced motion, at a far table): sound alone.
       if (!e || !over[k]) { if (posed[k]) { posed[k] = 0; BL.pokerTells.settle(cave); turnHand(cave, 0); } return; }
       posed[k] = 1;
-      const i = (k / 9) | 0, Tb = P.TABLES[i], r = cave.root, ox = atTable ? 0 : Tb.x, oz = atTable ? 0 : Tb.z;
+      const i = (k / 9) | 0, Tb = places[i], r = cave.root, ox = atTable ? 0 : Tb.x, oz = atTable ? 0 : Tb.z;
       const c = Math.cos(r.rotation.y), sn = Math.sin(r.rotation.y), sc = r.scale.y || 1;
       // The hand rides the pile's top, dipping to it with each squaring tap: lifted by as far as its underside hangs below
       // its middle with the forearm sloping down as it last did (`slope`, a sine).
@@ -237,7 +237,7 @@
       for (let n = 0; n < UNDER.length; n++) hang = Math.max(hang, UNDER[n][0] * flat + UNDER[n][1] * down);
       const yaw = SPOT[k * 3 + 2], back = BACK_BY * palm;
       const x = ox + SPOT[k * 3] - Math.sin(yaw) * back - r.position.x, wz = oz + SPOT[k * 3 + 1] - Math.cos(yaw) * back - r.position.z;
-      const y = C.FELT + top[k] + OVER + up + hang * palm - r.position.y;
+      const y = (atTable ? 0 : Tb.y || 0) + C.FELT + top[k] + OVER + up + hang * palm - r.position.y;
       BL.pokerTells.handle(cave, e, (x * c - wz * sn) / sc, y / sc, (x * sn + wz * c) / sc);
       turnHand(cave, e);
       const q = cave.parts.armR && cave.parts.armR.quaternion, f = cave.parts.forearmR;

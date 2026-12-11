@@ -188,6 +188,14 @@
       by("rules-note").textContent = !draft.bots ? "With no computer opponents, the dealer waits for another player to sit down." : rulesFirst ? mine() + (live?.setup?.waiting ? "Another player is waiting: start within a minute, or they set the table up." : "Computer opponents start with the starting stack.") : "Changes start with the next hand. Players already seated keep their chips.";
     };
     const openRules = (setup, first, min = 0) => {
+      const stacks=lastIndex>=R.TABLES || R.HIGH_STACKS.includes(setup.stack)?R.HIGH_STACKS:R.STACKS;
+      const blinds=stacks===R.HIGH_STACKS?R.HIGH_BLINDS:R.BLINDS;
+      for(const b of rulesPicks)if(b.dataset.rulesBlinds!==undefined)
+        b.textContent=blinds[Number(b.dataset.rulesBlinds)].map(n=>n.toLocaleString("en-US")).join(" / ");
+      let index=0;
+      for(const b of rulesPicks)if(b.dataset.rulesStack!==undefined){
+        const value=stacks[index++];b.dataset.rulesStack=String(value);b.textContent=value.toLocaleString("en-US");
+      }
       rulesMin = min; draft.blinds = setup.blinds; draft.act = setup.act; draft.bots = Math.max(min, setup.bots); draft.stack = setup.stack || R.BUY_IN; draft.pace = setup.pace || 0; rulesFirst = !!first;
       by("rules-done").textContent = first ? "Start game" : "Play with these rules";
       by("rules-cancel").textContent = first ? "Stand up" : "Cancel";
@@ -198,7 +206,7 @@
     try { localStorage.removeItem(OLD_CHIP_KEY); const saved = Number(localStorage.getItem(CHIP_KEY)); if (Number.isInteger(saved) && saved >= 0 && saved < R.STYLES) chipStyle = saved; } catch {}
     const showChips = () => { for (const b of chipPicks) b.setAttribute("aria-pressed", String(Number(b.dataset.pokerChips) === chipStyle)); };
     showChips();
-    const history = Array.from({ length: BL.pokerRules.TABLES }, () => []), recorded = new Int32Array(BL.pokerRules.TABLES);
+    const history = Array.from({ length: themes.length }, () => []), recorded = new Int32Array(themes.length);
     const soundChannel = BL.sound.channel("poker");
     let snapshot = null, lastIndex = -1, lastHand = -1, turnKey = "", focused = false, paused = false, audio = null, foley = null, disposed = false, lastClock = null, lastHistory = "";
     let live = null;

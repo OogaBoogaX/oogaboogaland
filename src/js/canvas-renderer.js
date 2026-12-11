@@ -150,6 +150,25 @@
     const environmentVertices = new Float64Array((ENVIRONMENT_GRID + 1) ** 2 * 5), environmentClip = new Float64Array(40), environmentClipped = new Float64Array(40);
     const imageVertices = new Float64Array(13 * 9 * 5), imageView = mat4.create();
     let canvasMatrix = null, canvasMatrixContext = null;
+    let frostTile = null;
+    // Downsample the painted background under a frosted face before tinting it.
+    // Snap to one screen grid so neighboring faces share the same filter footprint.
+    const defocusFace = rec => {
+      const step=Math.max(6,Math.round(height*.014));
+      const x=Math.max(0,(Math.floor(rec.scrMinX/step)-1)*step), y=Math.max(0,(Math.floor(rec.scrMinY/step)-1)*step);
+      const w=Math.min(width,(Math.ceil(rec.scrMaxX/step)+1)*step)-x;
+      const h=Math.min(height,(Math.ceil(rec.scrMaxY/step)+1)*step)-y;
+      if(w<=0 || h<=0)return;
+      const cols=Math.ceil(w/step),rows=Math.ceil(h/step);
+      if(!frostTile)frostTile=document.createElement("canvas").getContext("2d");
+      if(frostTile.canvas.width<cols)frostTile.canvas.width=cols;
+      if(frostTile.canvas.height<rows)frostTile.canvas.height=rows;
+      frostTile.imageSmoothingQuality="high";
+      frostTile.drawImage(canvas,x*dpr,y*dpr,w*dpr,h*dpr,0,0,cols,rows);
+      ctx.save();ctx.clip();ctx.globalAlpha=1;
+      ctx.drawImage(frostTile.canvas,0,0,cols,rows,x,y,w,h);
+      ctx.restore();
+    };
     // `fogPicture`'s scratch for a picture with clear parts: the picture drawn again, then filled in the fog's colour
     // over what it covers alone. Made the first time one is fogged, grown to the canvas.
     let fogShape = null, fogShapeContext = null;
@@ -209,7 +228,7 @@
       if (poolUsed === pool.length) {
         const start = (pool.length % FACES_PER_PAGE) * FACE_COORDS;
         if (!start) coordinatePage = new Float32Array(FACES_PER_PAGE * FACE_COORDS);
-        pool.push({ pts: coordinatePage.subarray(start, start + FACE_COORDS), n: 0, depth: 0, depthOffset: false, style: "", coreStyle: "", line: false, lineGlow: 0, smokeOpacity: 1, mirror: false, mirrorNode: null, imageNode: null, imageA: 0, imageB: 0, imageC: 0, imageD: 0, canvasR: 1, canvasG: 1, canvasB: 1, canvasAddR: 0, canvasAddG: 0, canvasAddB: 0, mirrorMinX: 0, mirrorMaxX: 0, mirrorMinY: 0, mirrorMaxY: 0, portal: false, matrix: 0, matrixGlyph: false, matrixGlyphOpacity: 1, matrixWall: 0, matrixNx: 0, matrixNy: 0, matrixNz: 0, matrixPlane: 0, matrixCenterDepth: 0, matrixMinX: 0, matrixMaxX: 0, matrixMinY: 0, matrixMaxY: 0, matrixRed: 0, matrixGreen: 0, matrixBlue: 0, matrixCave: 0, matrixLocal: false, matrixLiving: false, matrixDynamic: false, matrixPermanentOnly: false, matrixPartial: false, matrixBacking: false, matrixFaceNx: 0, matrixFaceNy: 0, matrixFaceNz: 0, matrixFacePlane: 0, scrMinX: 0, scrMinY: 0, scrMaxX: 0, scrMaxY: 0 });
+        pool.push({ pts: coordinatePage.subarray(start, start + FACE_COORDS), n: 0, depth: 0, depthOffset: false, style: "", coreStyle: "", line: false, lineGlow: 0, smokeOpacity: 1, frost: false, mirror: false, mirrorNode: null, imageNode: null, imageA: 0, imageB: 0, imageC: 0, imageD: 0, canvasR: 1, canvasG: 1, canvasB: 1, canvasAddR: 0, canvasAddG: 0, canvasAddB: 0, mirrorMinX: 0, mirrorMaxX: 0, mirrorMinY: 0, mirrorMaxY: 0, portal: false, matrix: 0, matrixGlyph: false, matrixGlyphOpacity: 1, matrixWall: 0, matrixNx: 0, matrixNy: 0, matrixNz: 0, matrixPlane: 0, matrixCenterDepth: 0, matrixMinX: 0, matrixMaxX: 0, matrixMinY: 0, matrixMaxY: 0, matrixRed: 0, matrixGreen: 0, matrixBlue: 0, matrixCave: 0, matrixLocal: false, matrixLiving: false, matrixDynamic: false, matrixPermanentOnly: false, matrixPartial: false, matrixBacking: false, matrixFaceNx: 0, matrixFaceNy: 0, matrixFaceNz: 0, matrixFacePlane: 0, scrMinX: 0, scrMinY: 0, scrMaxX: 0, scrMaxY: 0 });
       }
       const rec = pool[poolUsed++];
       if (rec.pts.length < vertices * 2) rec.pts = new Float32Array(Math.min(CLIP_VERTICES * 2, Math.max(vertices * 2, rec.pts.length * 2)));
@@ -968,6 +987,7 @@
               rec.depthOffset = !!node.geometry.depthOffset;
               rec.line = false;
               rec.smokeOpacity = faceOpacity;
+              rec.frost = !!node.geometry.frostPlane;
               rec.mirror = mirrorFace;
               rec.mirrorNode = mirrorFace ? node : null;
               rec.imageNode = node.geometry.imageSurface ? node : null;
@@ -2517,6 +2537,7 @@
         } else {
           for (let k = 1; k < rec.n; k++) ctx.lineTo(rec.pts[k * 2], rec.pts[k * 2 + 1]);
           ctx.closePath();
+          if (rec.frost) defocusFace(rec);
           // A cut-out picture (a sprite) has no face of its own behind it.
           const canvasImage = rec.imageNode?.geometry.imageSurface.canvas;
           if (!canvasImage && (!rec.matrixBacking || !rec.matrixPartial) && !(rec.mirrorNode && (rec.mirrorNode.mirrorRippleOnly || rec.mirrorNode.mirrorShard && environment.valid === 63)) && !(rec.imageNode && rec.imageNode.geometry.imageSurface.cutout)) {
@@ -2617,6 +2638,7 @@
         canvasShades.dispose();
         if (canvasMatrix) canvasMatrix.width = canvasMatrix.height = 0;
         if (fogShape) fogShape.width = fogShape.height = 0;
+        if (frostTile) frostTile.canvas.width = frostTile.canvas.height = 0;
         canvasCoverage = new WeakMap();
         if (!fixedW) {
           window.removeEventListener("resize", onResize);

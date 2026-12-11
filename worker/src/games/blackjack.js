@@ -12,7 +12,7 @@ const R = globalThis.BL.blackjackRules;
 const venues = Array.from({ length: R.TABLES }, (_, i) => `blackjack-${i + 1}`);
 const moves = new Set(["hit", "stand", "double", "split", "surrender"]);
 const sittingToken = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const parse = m => {
+const parse = (m, high = false) => {
   if (!m || typeof m.t !== "string") return false;
   if (m.t === "sit") {
     if (!Number.isInteger(m.seat) || m.seat < 0 || m.seat >= R.SEATS) return null;
@@ -22,12 +22,13 @@ const parse = m => {
   }
   if (m.t === "leave") return m.forfeit === true ? { t: m.t, forfeit: true } : { t: m.t };
   if (m.t === "refill") return { t: m.t };
-  if (m.t === "setup") return R.validSetup(m) ? { t: m.t, min: m.min, max: m.max, stack: m.stack, act: m.act, pace: m.pace, bots: m.bots } : null;
+  if (m.t === "setup") return R.validSetup(m, high) ? { t: m.t, min: m.min, max: m.max, stack: m.stack, act: m.act, pace: m.pace, bots: m.bots } : null;
   if (!Number.isSafeInteger(m.v) || m.v < 0) return null;
-  if (m.t === "bet" && Number.isInteger(m.n) && m.n >= R.MINS[0] && m.n <= R.MAXS.at(-1) && !(m.n % 2)) {
+  const mins = high ? R.HIGH_MINS : R.MINS, maxs = high ? R.HIGH_MAXS : R.MAXS;
+  if (m.t === "bet" && Number.isInteger(m.n) && m.n >= mins[0] && m.n <= maxs.at(-1) && !(m.n % 2)) {
     if (m.round !== undefined && (!Number.isSafeInteger(m.round) || m.round < 0)) return null;
     const sides = m.sides === undefined ? [0, 0] : m.sides;
-    if (!Array.isArray(sides) || sides.length !== R.SIDES.length || !sides.every(n => n === 0 || R.MINS.includes(n))) return null;
+    if (!Array.isArray(sides) || sides.length !== R.SIDES.length || !sides.every(n => n === 0 || mins.includes(n))) return null;
     return { t: m.t, n: m.n, v: m.v, round: m.round, sides };
   }
   if (m.t === "insure") return typeof m.take === "boolean" ? { t: m.t, take: m.take, v: m.v } : null;
@@ -37,7 +38,7 @@ const parse = m => {
 const SETUP_MS = 60000, BOTS = 2;
 const botName = i => "Ooga " + (i + 1);
 const create = (now, env, name) => {
-  const venue = name, game = R.create(), people = new Map(), writes = new Map();
+  const venue = name, game = R.create(/^blackjack:hr-b/.test(name)), people = new Map(), writes = new Map();
   const online = new Set(), queued = [];
   game.setBots(BOTS, botName);
   // `want`: rules chosen while a round plays, for when it is over.
@@ -259,7 +260,7 @@ const create = (now, env, name) => {
     }
   };
 };
-export const blackjack = { id: "blackjack", version: 1, code: 5, publicVenues:venues, venues:[...venues,"hr-b1","hr-b2","hr-b3","hr-b4"], tickMs: 500, stateEvery: 40,
+export const blackjack = { id: "blackjack", version: 1, code: 5, publicVenues:venues, venues:[...venues,"blackjack-5","blackjack-6","blackjack-7","hr-b1","hr-b2"], retiredVenues:["hr-b3","hr-b4"], tickMs: 500, stateEvery: 40,
   watchers: true, accounts: true, lobby: true, durable: true, limits: { sockets: 48, watchers: 24, chars: 120 },
   buckets: { table: { rate: 4, burst: 8 } }, bucketOf: () => "table", parse, create,
   run: (env, job) => run(env.DB, job) };

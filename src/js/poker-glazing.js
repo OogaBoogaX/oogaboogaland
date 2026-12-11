@@ -13,7 +13,7 @@
   const BL = window.BL, M = BL.models, S = BL.scene, K = BL.pokerMarble, V = BL.pokerVault, BM = BL.bifrostModels, hexToRgb = BL.math.hexToRgb, Q = BL.math.quat;
   // The glass planes: the long sides at x +-SIDE_X (under the cornice, whose outer face is at 24.45), the ends at
   // z +-END_Z, outside the arrival mirror's backing (which reaches z 36.9). The glass runs from SILL_TOP to HEAD.
-  const WALL_Z = 36.5, SIDE_X = 24.42, END_Z = 36.97, SILL_TOP = 0.68, HEAD = V.SPRING, TRANSOM_Y = (SILL_TOP + HEAD) / 2;
+  const WALL_Z = 36.5, SIDE_X = BL.pokerTreasuryLayout.bounds.x1, END_Z = BL.pokerTreasuryLayout.endZ, SILL_TOP = 0.68, HEAD = V.SPRING, TRANSOM_Y = (SILL_TOP + HEAD) / 2;
   // The sill: inner faces clear of the columns' bases (which reach x 24.35) and of the mirror's back (36.91).
   const SILL = Object.freeze({ inner: 24.38, outer: 24.85, endInner: 36.91, endOuter: 37.3, body: 0.56, bead: 0.6, coping: 0.33, copingOverhang: .03 });
   // The terrace, its top just over the floor's: out to x +-TERRACE.out and z +-TERRACE.endOut, on a stepped podium.
@@ -282,10 +282,10 @@
   const cup = () => once("cup", () => M.merge(M.lathe({ segments: 8, color: GOLD, profile: [[0, 0], [0.07, 0], [0.075, 0.02], [0.11, 0.1], [0.095, 0.1], [0.06, 0.07], [0, 0.07]] }),
     M.lathe({ segments: 8, color: GLOW, emissive: 1, profile: [[0, 0.085], [0.09, 0.085], [0.09, 0.086], [0, 0.086]] })));
   // The arrival mirror's arch, standing free: a veined marble back closing the arch from its course's sides to its top
-  // (z from the ring's back to the sill), an entablature over the arch, gilt finials at its ends, and two gold rods from
-  // the cornice to the ₿IFRÖST board, which hangs where it did. Built in world coordinates at the +z end.
+  // (z from the ring's back to the sill), an entablature over the arch, gilt finials at its ends, and two brass standoffs fixing the Bifröst sign
+  // to the room-facing edge of the cornice. Built in world coordinates at the +z end.
   const PORTAL_Z = WALL_Z - BM.MIRROR_Z - 0.05, OUTER = BM.WINDOW.halfW + BM.FRAME.band + BM.FRAME.course, ARCH_TOP = BM.WINDOW.spring + OUTER;
-  const BOARD_Y = BM.WINDOW_TOP + BM.FRAME.band + 1.15, BOARD_Z = WALL_Z - 0.07, BOARD_TOP = BOARD_Y + (1.1 * 80 / 124 + 0.14) / 2;
+  const BOARD_Y = BM.WINDOW_TOP + BM.FRAME.band + 1.15, BOARD_Z = PORTAL_Z - BM.FRAME.courseFront - 0.17;
   const portal = () => once("portal", () => {
     const back = WALL_Z, rear = SILL.endInner, front = PORTAL_Z - BM.FRAME.courseFront - 0.15, e = [ARCH_TOP, ARCH_TOP + 0.12, ARCH_TOP + 0.16, ARCH_TOP + 0.26];
     const parts = [M.merge(K.slab({ w: OUTER * 2, h: ARCH_TOP, d: rear - back, seed: 81, veins: 6, offset: { y: ARCH_TOP / 2, z: (back + rear) / 2 } })),
@@ -294,7 +294,7 @@
       box(OUTER * 2 + 0.6, e[3] - e[2], rear - front + 0.1, WHITE, 0, (e[2] + e[3]) / 2, (front + rear) / 2 - 0.05),
       box(OUTER * 2 + 0.04, 0.05, rear - back, GOLD, 0, 0.12, (back + rear) / 2)];
     for (const s of [-1, 1]) parts.push(M.moved(M.lathe({ segments: 8, color: GOLD, profile: [[0, 0], [0.1, 0], [0.1, 0.06], [0.05, 0.1], [0.09, 0.22], [0.04, 0.34], [0, 0.38]] }), s * (OUTER + 0.12), e[3], (front + rear) / 2));
-    for (const s of [-1, 1]) parts.push(M.beam(s * 0.8, BOARD_TOP - 0.03, BOARD_Z, s * 0.8, HEAD + 0.02, BOARD_Z, 0.026, GOLD), box(0.09, 0.03, 0.09, PALE_GOLD, s * 0.8, HEAD - 0.015, BOARD_Z));
+    for (const s of [-1, 1]) parts.push(M.beam(s * 1.25, e[3] - 0.03, BOARD_Z, s * 1.25, BOARD_Y - 0.27, BOARD_Z, 0.055, GOLD));
     return M.merge(...parts);
   });
   // One tessellation per detail level. Clip each seed's region at the perpendicular bisectors of
@@ -344,10 +344,18 @@
   const waterfront = lite => once(lite ? "waterfront-lite" : "waterfront", () => {
     const frame = [], apron = [], centre = WEST_X + extension / 2;
     frame.push(box(.23, V.FOOT - HEAD, END_Z * 2, WHITE, WEST_X, (HEAD + V.FOOT) / 2, 0));
-    for (const z of COLUMN_Z) frame.push(box(extension, .18, .14, GOLD, centre, V.FOOT - .08, z));
+    const lift=V.LIFT;
+    for(const z of COLUMN_Z){
+      if(Math.abs(z-lift.z)>lift.half+.07)frame.push(box(extension,.18,.14,GOLD,centre,V.FOOT-.08,z));
+      else for(const [a,b] of [[WEST_X,lift.x-lift.half],[lift.x+lift.half,-SIDE_X]]){
+        frame.push(box(b-a,.18,.14,GOLD,(a+b)/2,V.FOOT-.08,z));
+      }
+    }
     for (const s of [-1, 1]) {
       const z = s * END_Z;
-      frame.push(box(extension, V.FOOT - HEAD, .22, WHITE, centre, (V.FOOT + HEAD) / 2, z));
+      // Tuck the vault-side header under the ice sill and roof where they cross the end wall.
+      const top=s<0?V.FOOT-.025:V.FOOT;
+      frame.push(box(extension, top - HEAD, .22, WHITE, centre, (top + HEAD) / 2, z));
       const depth = TERRACE.endOut - SILL.endOuter;
       apron.push(box(extension, TERRACE.top - TERRACE.podium, depth, WHITE, -SILL.outer - extension / 2,
         (TERRACE.top + TERRACE.podium) / 2, s * (SILL.endOuter + depth / 2)));

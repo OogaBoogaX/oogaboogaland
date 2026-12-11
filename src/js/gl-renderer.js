@@ -190,7 +190,7 @@ float portalHeight(vec2 p, float time, float surge, float rectangular) {
     // Keep special surfaces in their original draws; the core racer parts use ordinary colored faces.
     for (const node of nodes) {
       const g = node.geometry;
-      if (!g || g.lines.length || g.mirrorSource || g.imageSurface || g.reflector || g.clipPlane || g.clipSlab || g.clipSlab2 || g.clipMinY !== undefined || g.clipMaxY !== undefined || g.sway || g.swing || g.glass || g.lakeBody || g.lakeWaves || g.lakeChargeRise || g.lightBeam || g.matrixGlyph || g.portalSurface || g.projective || g.cutawayHide || g.cutawayPreserve || g.matrixRevealBacking || g.matrixLocalGlyphSurface || g.glassOpacity || g.chrome || g.depthOffset) return null;
+      if (!g || g.lines.length || g.mirrorSource || g.imageSurface || g.reflector || g.clipPlane || g.clipSlab || g.clipSlab2 || g.clipMinY !== undefined || g.clipMaxY !== undefined || g.sway || g.swing || g.glass || g.lakeBody || g.lakeWaves || g.lakeChargeRise || g.lightBeam || g.matrixGlyph || g.portalSurface || g.projective || g.cutawayHide || g.cutawayPreserve || g.matrixRevealBacking || g.matrixLocalGlyphSurface || g.glassOpacity || g.chrome || g.carvedIce || g.depthOffset) return null;
     }
     const rig = { nodes: nodes.slice(), sources: nodes.map(node => node.geometry), matrices: new Float32Array(RIG_JOINTS * 16), params: new Float32Array(RIG_JOINTS * 4), voxels: new Float32Array(RIG_JOINTS * 4), visibility: new Float32Array(RIG_JOINTS * 3) };
     for (const node of nodes) node.meshRigSource = rig;
@@ -523,7 +523,7 @@ vec4 canvasColor() {
   vec2 local = vLocal.xy;
   if (uCanvasCurve.x > 0.0) local = vec2(atan(vLocal.x, uCanvasCurve.x - vLocal.z) * uCanvasCurve.x - uCanvasCurve.y, vLocal.y - uCanvasCurve.z);
   vec2 uv = (local - uCanvasRect.xy) / uCanvasRect.zw;
-  if(uCanvasCurve.x <= -2.0){
+  if(uCanvasCurve.x == -2.0 || uCanvasCurve.x == -3.0){
     ivec2 size=textureSize(uCanvasImage,0);
     vec2 texel=vec2(uv.x,1.0-uv.y)*vec2(float(size.x),uRainLayout.y);
     ivec2 p=clamp(ivec2(texel),
@@ -637,6 +637,7 @@ uniform float uGlassOpacity;
 uniform float uGlassGrazing;
 // Polished interior metal: an analytic ceiling/wall/floor environment, no capture.
 uniform float uChrome;
+uniform bool uCarvedIce;
 uniform vec2 uFrostZ;
 flat in vec4 vVoxel;
 uniform float uWindTime;
@@ -895,6 +896,44 @@ float vnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// Trilinear distance in a sculpted volume packed as a tiled stack of xy slices.
+float iceDistance(vec3 p) {
+  vec3 size=uCanvasAtlasMax, cell=clamp((p-uCanvasAtlasMin)/uCanvasCurve.y,vec3(0.),size-1.);
+  float z=floor(cell.z),next=min(z+1.,size.z-1.),cols=uCanvasCurve.z;
+  vec2 uv=cell.xy+.5,texel=1./vec2(textureSize(uCanvasImage,0));
+  vec2 lo=vec2(mod(z,cols),floor(z/cols))*size.xy;
+  vec2 hi=vec2(mod(next,cols),floor(next/cols))*size.xy;
+  return (mix(textureLod(uCanvasImage,(lo+uv)*texel,0.).r,textureLod(uCanvasImage,(hi+uv)*texel,0.).r,fract(cell.z))*255.-128.)*.005;
+}
+// Carving planes travel with the cast. The two closest cutters give a fine
+// polished ridge, while their offsets break up the reflected terrace lights.
+vec3 iceCut(vec3 p,out float ridge) {
+  vec3 cell=floor(p),f=fract(p),tilt=vec3(0.);
+  float first=8.,second=8.;
+  for(int k=0;k<8;k++){
+    vec3 corner=vec3(k&1,(k>>1)&1,k>>2),id=cell+corner;
+    vec3 seed=fract(id*vec3(.1031,.1030,.0973));
+    seed+=dot(seed,seed.yxz+33.33);
+    vec3 offset=fract((seed.xxy+seed.yzz)*seed.zyx)-.5;
+    vec3 d=corner+.66*offset-f;
+    float dist=dot(d,d);
+    if(dist<first){second=first;first=dist;tilt=offset;}
+    else second=min(second,dist);
+  }
+  float gap=sqrt(second)-sqrt(first);
+  ridge=1.-smoothstep(.002,.018+min(.04,fwidth(gap)),gap);
+  return tilt;
+}
+vec3 iceLight(vec3 ray) {
+  // Night sky, the lit terrace below, and broad and narrow reflections across polished cuts.
+  vec3 c=mix(vec3(.014,.045,.091),vec3(.19,.34,.45),smoothstep(.05,.94,ray.y));
+  c+=vec3(.19,.27,.31)*(1.-smoothstep(-.63,-.11,ray.y));
+  float band=abs(ray.y-.29+.12*ray.x);
+  c+=vec3(.58,.72,.82)*(1.-smoothstep(.025,.13,band));
+  float key=smoothstep(.72,.97,dot(ray,normalize(vec3(-.52,.74,.54))));
+  float rim=smoothstep(.75,.98,dot(ray,normalize(vec3(.64,.57,-.52))));
+  return c+vec3(.88,.97,1.)*key+vec3(.64,.86,1.)*rim;
 }
 // Frost grows from several cold corners. The warped crystal field is in model space so
 // a moving block carries its grain around bevels. Only its distance down the track changes.
@@ -1174,7 +1213,7 @@ void main() {
   vec3 n = normalize(vNormal);
   vec3 base = vColor.rgb;
   float canvasAlpha = 1.0;
-  if (uCanvasSurface > 0.5) {
+  if (uCanvasSurface > 0.5 && uCanvasCurve.x != -4.0) {
     // Spherical lunar reflectance. Crater floors and rims share the same fixed sunlight as the rest of the globe.
     if (uCanvasCurve.x == -1.0) {
       vec3 local = normalize(vLocal);
@@ -1195,6 +1234,17 @@ void main() {
     }
     vec4 pigment = canvasColor();
     base *= pigment.rgb;
+    if (uCanvasCurve.x == -5.0) {
+      // The warp follows the rug's local x even when two rugs face different ways.
+      vec3 warp = dFdx(vWorld) * dFdy(vLocal.y) - dFdy(vWorld) * dFdx(vLocal.y);
+      warp *= inversesqrt(max(dot(warp, warp), 1.e-18));
+      vec3 eye = normalize(viewTowardEye(vWorld));
+      float grazing = 1.0 - clamp(abs(dot(n, eye)), 0.0, 1.0);
+      float nap = 0.5 + 0.5 * dot(eye, warp);
+      // At grazing angles the pile returns more light in the color of its dye.
+      float sheen = grazing * grazing * grazing * (0.14 + 0.56 * nap * nap);
+      base *= 1.0 + sheen;
+    }
     if (uCanvasSurface > 1.5) canvasAlpha = pigment.a;
     // The optical path through a flame vanishes at the tangent to its shell.
     if (uCanvasSurface > 2.5) canvasAlpha *= smoothstep(0.05, 0.93, abs(dot(n, normalize(viewTowardEye(vWorld)))));
@@ -1351,7 +1401,77 @@ void main() {
   else if (nl > 12.0 && nl < 20.0) col = lavaShade(surfaceBright);
   else if (nl > 6.0 && nl < 12.0) col = waterShade(col, n, surfaceBright);
 #endif
-  if (uChrome != 0.0) {
+  float icePath=0.;
+  if (uCarvedIce) {
+    vec3 eye=normalize(viewTowardEye(vWorld));
+    bool iceVolume=uCanvasSurface>.5 && uCanvasCurve.x==-4.;
+    vec2 q=vec2(vLocal.x+.49*vLocal.z,vLocal.y-.71*vLocal.z);
+    float ridge;
+    vec3 cut=iceCut(vLocal*(iceVolume?3.1:1.65),ridge);
+    vec3 facet=normalize(n+1.18*cut);
+    float coat=.5,occlusion=1.;
+    float facing=clamp(dot(facet,eye),0.,1.);
+    vec3 inside=refract(-eye,facet,1./1.31);
+    vec3 exitNormal=normalize(eye*1.05-facet*.67);
+    vec2 core=q+.1*inside.xy;
+    if(iceVolume) {
+      // Recover the rotation between world and sculpture from corresponding tangent frames.
+      vec3 tx=normalize(dFdx(vWorld)),tz=normalize(cross(tx,dFdy(vWorld)));
+      vec3 lx=normalize(dFdx(vLocal)),lz=normalize(cross(lx,dFdy(vLocal)));
+      mat3 world=mat3(tx,cross(tz,tx),tz)*transpose(mat3(lx,cross(lz,lx),lz));
+      // A wavy, vertically striated frost follows the shoulders, with broader
+      // cuts underneath. Use the volume for contact shade in the jaw and paws.
+      vec3 localN=transpose(world)*n;
+      vec2 warp=q+.17*vec2(vnoise(q*4.),vnoise(q.yx*4.+7.1));
+      coat=.7*vnoise(warp*vec2(20.,5.))+.3*vnoise(warp*vec2(45.,11.));
+      vec3 ds=cross(dFdy(vWorld),n),dt=cross(n,dFdx(vWorld));
+      float det=dot(dFdx(vWorld),ds);
+      vec3 grain=(ds*dFdx(coat)+dt*dFdy(coat))*sign(det)/max(abs(det),.0000001);
+      facet=normalize(n+world*cut*.34*(1.-ridge)-.039*grain/(1.+length(grain)*.025));
+      facing=clamp(dot(facet,eye),0.,1.);
+      inside=refract(-eye,facet,1./1.31);
+      occlusion=clamp(iceDistance(vLocal+localN*.08)/.08,0.,1.);
+      vec3 ray=transpose(world)*inside,p=vLocal;
+      float stepSize=uCanvasCurve.y;
+      icePath=stepSize*.66;
+      for(int i=0;i<24;i++) {
+        p=vLocal+ray*icePath;
+        float d=iceDistance(p);
+        if(d>-.0025) break;
+        icePath+=max(.004,-d*.89);
+      }
+      vec2 h=vec2(stepSize*.55,0.);
+      vec3 grad=vec3(iceDistance(p+h.xyy)-iceDistance(p-h.xyy),
+        iceDistance(p+h.yxy)-iceDistance(p-h.yxy),iceDistance(p+h.yyx)-iceDistance(p-h.yyx));
+      if(dot(grad,grad)>.00001)exitNormal=-world*normalize(grad);
+      vec3 mid=mix(vLocal,p,.47);
+      core=vec2(mid.x+.54*mid.z,mid.y-.42*mid.z);
+    }
+    vec3 through=refract(inside,exitNormal,1.31);
+    bool trapped=dot(through,through)<.001;
+    if(trapped)through=reflect(inside,exitNormal);
+    vec3 absorb=exp(-vec3(.86,.32,.14)*icePath);
+    float cloud=vnoise(core*5.3)*.68+vnoise(core*17.2)*.32;
+    float seam=abs(vnoise(core*4.5+9.)-.47);
+    float crack=1.-smoothstep(.002,.014+fwidth(seam),seam);
+    float grain=vnoise(core*57.);
+    float bubbles=smoothstep(.81,.91,grain)*(1.-smoothstep(.15,.65,length(fwidth(core))*57.));
+    vec3 crystal=iceLight(through)*absorb*(trapped?vec3(.55,.8,.95):vec3(1.));
+    crystal+=vec3(.66,.83,.99)*(.5*smoothstep(.46,.79,cloud)+crack*.24+bubbles*.72)*(1.-exp(-4.*icePath));
+    // The upper softbox lights the brow, shoulders and clear claw tips as the base turns.
+    vec3 key=normalize(vec3(-.55,.85,.75)+.28*eye),rim=normalize(vec3(.75,.45,-.85));
+    float lit=max(dot(facet,key),0.),back=max(dot(facet,rim),0.);
+    float frost=clamp(.44+(.55-coat)*1.3+.22*smoothstep(.55,.86,cloud)+ridge*.12,.05,.78);
+    vec3 snow=vec3(.82,.90,1.)*(vec3(1.39,1.32,1.26)*pow(lit,2.5)+vec3(.32,.56,.86)*back*back+vec3(.035,.065,.11));
+    float fresnel=.018+.982*pow(1.-facing,5.);
+    vec3 refl=iceLight(reflect(-eye,facet));
+    float glint=pow(max(dot(facet,normalize(key+eye)),0.),300.)+pow(max(dot(facet,normalize(rim+eye)),0.),220.);
+    col=mix(mix(crystal,snow,.85*frost),refl,.06+.9*fresnel)*(.52+.48*occlusion)+col*.12;
+    col+=vec3(.75,.9,1.)*(ridge*(.045+.2*lit)+glint*.88);
+    // Compress the bright facets and open the midtones inside the clear carving.
+    vec3 x=max(col,vec3(0.))*.84;
+    col=pow(clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.),vec3(.74));
+  } else if (uChrome != 0.0) {
     vec3 eye = normalize(viewTowardEye(vWorld));
     vec3 reflected = reflect(-eye, n);
     float ceiling = smoothstep(0.06, 0.38, reflected.y);
@@ -1400,6 +1520,7 @@ void main() {
     float glint = pow(max(dot(reflect(-uLightDir, n), view), 0.0), 36.0);
     normalColor = mix(normalColor, vec3(0.88, 1.0, 0.98), grazing * 0.7 + glint * 0.35);
     glassAlpha = mix(uGlassOpacity, 0.72, grazing) + glint * 0.12;
+    if(uCarvedIce)glassAlpha=clamp(glassAlpha+.21*(1.-exp(-icePath*2.)),0.,1.);
   }
   if (uBlacklight.w > 0.0) {
     // Fade around the Ooga, never the orbit camera; dim bloom as well as the surface.
@@ -1458,7 +1579,7 @@ void main() {
   const ORDINARY_MESH_FS = derive(MESH_FS, ["flat in vec4 vVoxel;", "uniform vec4 uVoxel;"], [/\bvVoxel\b/g, "uVoxel"]);
   // The camera's depth pre-pass: the mesh shader's cuts and nothing else, the rest compiled away.
   const DEPTH_MESH_FS = ORDINARY_MESH_FS.slice(0, ORDINARY_MESH_FS.indexOf("void main() {")) + "void main() {\n  if (clipped()) discard;\n}";
-  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uChrome", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
+  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uChrome", "uCarvedIce", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
   const ORDINARY_SHADOW_VS = derive(SHADOW_VS, [RIG_GLSL, ""], ["rigMatrix(mat4(aM0, aM1, aM2, aM3))", "mat4(aM0, aM1, aM2, aM3)"],
     ["layout(location=6) in vec4 aM3;\n\n", "layout(location=6) in vec4 aM3;\n"]);
   const LINE_VS = `#version 300 es
@@ -1763,6 +1884,7 @@ uniform sampler2D uMatrixGlyphTex;
 uniform vec3 uTint;
 // A glossy reflector (a polished floor): the eye's position and how strong its reflection is; w 0 for a mirror.
 uniform vec4 uGloss;
+uniform vec4 uPolishRegion;
 uniform float uPortal;
 uniform float uReveal;
 uniform float uRippleOnly;
@@ -1873,7 +1995,12 @@ void main() {
       vec3 soft = (reflected * 2.0 + texture(uReflection, uv + vec2(texel.x, 0.0)).rgb + texture(uReflection, uv - vec2(texel.x, 0.0)).rgb
         + texture(uReflection, uv + vec2(0.0, texel.y)).rgb + texture(uReflection, uv - vec2(0.0, texel.y)).rgb) / 6.0;
       float facing = clamp(dot(normalize(uGloss.xyz - vWorld), vMirrorNormal), 0.0, 1.0);
-      oColor = vec4(soft * vGlossScale * uGloss.w * (0.45 + 0.55 * pow(1.0 - facing, 4.0)), 1.0);
+      float sheen = uGloss.w * (0.45 + 0.55 * pow(1.0 - facing, 4.0));
+      // The polished strip follows the vault frontage, fading into the regular hall finish.
+      vec2 nearest = vec2(clamp(vWorld.x, uPolishRegion.x, uPolishRegion.y), uPolishRegion.z);
+      float polish = uPolishRegion.w > 0.0 ? 1.0 - smoothstep(0.47, 1.0, distance(vWorld.xz, nearest) / uPolishRegion.w) : 0.0;
+      float weight = vGlossScale * mix(sheen, 0.64 + 0.23 * pow(1.0 - facing, 4.0), polish);
+      oColor = vec4(soft * weight, polish * weight);
       oBright = vec4(0.0);
       return;
     }
@@ -2163,6 +2290,24 @@ void main() {
   oColor = vec4(col + (sun + moon + stars) * skyMask, 1.0);
   oBright = vec4((uSun * sunDisc * 0.6 + moonBright + stars * 0.35) * skyMask, 1.0);
 }`;
+  // Draw the low-frequency background only where a frost surface passes scene depth.
+  const FROST_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uBackdrop;
+uniform vec2 uPixel;
+layout(location=0) out vec4 oColor;
+layout(location=1) out vec4 oBright;
+void main() {
+  vec2 uv=gl_FragCoord.xy*uPixel;
+  vec2 radius=vec2(0.012*uPixel.x/uPixel.y,0.012);
+  vec3 sum=4.0*texture(uBackdrop,uv).rgb;
+  for(int i=0;i<8;i++){
+    float angle=float(i)*0.78539816;
+    vec2 offset=radius*vec2(cos(angle),sin(angle));
+    sum+=2.0*texture(uBackdrop,uv+offset).rgb+texture(uBackdrop,uv+1.8*offset).rgb;
+  }
+  oColor=vec4(sum/28.0,1.0);oBright=vec4(0.0,0.0,0.0,1.0);
+}`;
   const BLUR_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -2192,9 +2337,50 @@ uniform float uBloomStrength;
 uniform sampler2D uDepth;
 uniform vec4 uShaft;
 uniform vec3 uShaftColor;
+// Optional solid ice around the lens. The scene supplies the cut piece containing
+// the camera; the ordinary composite samples its scene texture once outside it.
+uniform float uIce;
+uniform vec3 uIceMin, uIceMax, uIceEye;
+uniform mat4 uIceInverse;
 out vec4 oColor;
+uniform sampler2D uIceGrain;
+float iceGrain(vec2 p) {
+  // Mirror the mineral photograph at each tile edge. Sample the first of the
+  // three atlas views with a small inset so filtering stays within that view.
+  vec2 uv=.002+.996*(1.0-abs(mod(p,2.0)-1.0));
+  return dot(texture(uIceGrain,vec2(uv.x/3.0,uv.y)).rgb,vec3(.24,.58,.18));
+}
+vec3 throughIce(vec3 scene) {
+  vec4 a=uIceInverse*vec4(vUv*2.0-1.0,-1.0,1.0);
+  vec4 b=uIceInverse*vec4(vUv*2.0-1.0, 1.0,1.0);
+  vec3 ray=normalize(b.xyz/b.w-a.xyz/a.w);
+  vec3 side=mix(uIceMin,uIceMax,step(vec3(0),ray));
+  vec3 steps=abs(side-uIceEye)/max(abs(ray),vec3(.00001));
+  float travel=clamp(min(steps.x,min(steps.y,steps.z)),.0,5.0);
+  // Integrate intersecting sheets of grain along the sightline. Anchoring both
+  // cuts in world space gives the mineral depth as the lens travels through it.
+  float cloud=0.0, vein=0.0;
+  vec2 slope=vec2(0);
+  for(int i=0;i<4;i++){
+    float t=(float(i)+.5)*.25;
+    vec3 q=uIceEye+ray*t*travel;
+    vec2 cut=q.xz*.31+q.y*vec2(.46,-.28);
+    float g=iceGrain(cut),crossGrain=iceGrain(q.zy*.41+q.x*vec2(.15,.39));
+    cloud+=.25*(.65*g+.35*crossGrain);
+    vein=max(vein,smoothstep(.56,.92,g)*(.35+.65*crossGrain)*(1.0-.55*t));
+    slope+=vec2(iceGrain(cut+vec2(.009,0))-g,iceGrain(cut+vec2(0,.009))-g);
+  }
+  float scatter=uIce*(1.0-exp(-1.3*travel));
+  vec2 uv=clamp(vUv+scatter*(.024*slope+.003*vec2(ray.z,-ray.x)),.003,.997);
+  vec2 spread=vec2(.0018,.0011)*scatter;
+  vec3 refracted=(texture(uScene,uv).rgb*2.0+texture(uScene,uv+spread).rgb+texture(uScene,uv-spread).rgb)*.25;
+  vec3 transmission=exp(-travel*(.66+.95*cloud)*vec3(1.50,.66,.42));
+  vec3 frost=mix(vec3(.030,.135,.205),vec3(.37,.61,.70),smoothstep(.22,.74,cloud));
+  return mix(scene,refracted*transmission+(frost+vec3(.26,.37,.40)*vein)*(1.0-transmission),uIce);
+}
 void main() {
   vec3 col = texture(uScene, vUv).rgb;
+  if(uIce>0.0) col=throughIce(col);
   // Sun shafts: open sky marched toward the sun's place on screen, so the light streams past every
   // silhouette standing in front of it.
   if (uShaft.z > 0.0) {
@@ -2331,10 +2517,10 @@ void main() {
     const activeRecords = [];
     // Keep collect order for translucent layers. Each camera and reflection can then visit only
     // records that participate in its sparse material passes.
-    const glassRecords = [], blendRecords = [], lineRecords = [], stageRecords = [null, [], [], []];
+    const reflectedFrost = [], glassRecords = [], blendRecords = [], lineRecords = [], stageRecords = [null, [], [], [], []];
     const clearPassRecords = () => {
-      glassRecords.length = blendRecords.length = lineRecords.length = 0;
-      stageRecords[1].length = stageRecords[2].length = stageRecords[3].length = 0;
+      reflectedFrost.length = glassRecords.length = blendRecords.length = lineRecords.length = 0;
+      stageRecords[1].length = stageRecords[2].length = stageRecords[3].length = stageRecords[4].length = 0;
     };
     let activeCount = 0;
     // scene.js's three ancestor-flag walks, memoised per render: the flags they read are set by scene updates and
@@ -2501,7 +2687,7 @@ void main() {
     };
     const ensureMirrorProgram = () => {
       if (!mirror.program) {
-        mirror.program = compile(MIRROR_VS, MIRROR_FS, ["uViewProj", "uReflectionViewProj", "uMirrorWorld", "uShard", "uReflection", "uReflectionScale", "uTint", "uPortal", "uReveal", "uRippleOnly", "uCrestTint", "uMatrixGlyphTex", "uRippleActive", "uRippleTime", "uRipples", "uBodyField", "uBodyBounds", "uBodyTexel", "uBodyContacts", "uBodyActive", "uBodyWaves", "uClipMaxY", "uGloss"]);
+        mirror.program = compile(MIRROR_VS, MIRROR_FS, ["uViewProj", "uReflectionViewProj", "uMirrorWorld", "uShard", "uReflection", "uReflectionScale", "uTint", "uPortal", "uReveal", "uRippleOnly", "uCrestTint", "uMatrixGlyphTex", "uRippleActive", "uRippleTime", "uRipples", "uBodyField", "uBodyBounds", "uBodyTexel", "uBodyContacts", "uBodyActive", "uBodyWaves", "uClipMaxY", "uGloss", "uPolishRegion"]);
         mirrorDebug.resources++;
       }
       if (mirror.programReady) return true;
@@ -2527,8 +2713,9 @@ void main() {
         shadow: compile(ORDINARY_SHADOW_VS, SHADOW_FS, ["uRigCount", "uRigPass", "uRigMatrices", "uRigVisibility", "uLightViewProj", "uClipMinY", "uClipMaxY", "uObjectClip"]),
         line: compile(LINE_VS, LINE_FS, ["uViewProj", "uViewport", "uWidth", "uClipMaxY", "uObjectClip"]),
         sky: compile(QUAD_VS, SKY_FS, ["uInvViewProj", "uHorizon", "uZenith", "uSun", "uSunDir", "uMoonDir", "uMoonSunDir", "uStarMatrix", "uStars", "uTime", "uHazeDrop", "uClouds", "uSea", "uSeaEye", "uSeaFog", "uSeaFogColor", "uFogVeil"]),
+        frost: compile(IMAGE_VS, FROST_FS, ["uViewProj", "uPixel", "uBackdrop"]),
         blur: compile(QUAD_VS, BLUR_FS, ["uTex", "uDir"]),
-        composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor"])
+        composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor", "uIce", "uIceMin", "uIceMax", "uIceEye", "uIceInverse", "uIceGrain"])
       };
       programs = res.programs;
       rigPrograms = null; rigProgramsReady = false; rigFailure = null;
@@ -4326,12 +4513,13 @@ uniform float uDiffuseFloor;`)
         program.canvasSurfaceVersion = canvas ? version : -1;
         if (canvas) {
           gl.uniform1f(program.u.uCanvasAtlas, surface.atlas ? 1 : 0);
-          if (surface.atlas) { gl.uniform3fv(program.u.uCanvasAtlasMin, surface.atlasMin); gl.uniform3fv(program.u.uCanvasAtlasMax, surface.atlasMax); }
+          if (surface.atlasMin) { gl.uniform3fv(program.u.uCanvasAtlasMin, surface.atlasMin); gl.uniform3fv(program.u.uCanvasAtlasMax, surface.atlasMax); }
           gl.uniform4fv(program.u.uCanvasRect, surface.rect);
           gl.uniform2f(program.u.uCanvasScale, (surface.width || canvas.width) / canvas.width, (surface.height || canvas.height) / canvas.height);
           const bg = surface.background;
           gl.uniform3f(program.u.uCanvasBackground, bg ? bg[0] / 255 : 0, bg ? bg[1] / 255 : 0, bg ? bg[2] / 255 : 0);
           if(surface.rain)gl.uniform3f(program.u.uCanvasCurve,filterRows?-3:-2,surface.rain.washStart||0,surface.rain.washScale||0);
+          else if (surface.pile) gl.uniform3f(program.u.uCanvasCurve, -5, 0, 0);
           else if (surface.lunar) gl.uniform3f(program.u.uCanvasCurve, -1, 0, 0);
           else if (surface.curve) gl.uniform3fv(program.u.uCanvasCurve, surface.curve);
           else gl.uniform3f(program.u.uCanvasCurve, 0, 0, 0);
@@ -4598,10 +4786,10 @@ uniform float uDiffuseFloor;`)
         if (shifted) bindInstanceAttribs(rec.instanceBuffer, rec.instanceFirst, false);
       }
     };
-    const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0) => {
+    const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0, records = null) => {
       // The depth pre-pass's and the plain variant's programs take every per-draw setting the mesh program does.
       const meshPass = useProgram === "mesh" || useProgram === "depth" || useProgram === "plain";
-      const drawRecords = cameraFeedSource?.captureRecords || (kind === "line" ? lineRecords : stageRecords[matrixStage]
+      const drawRecords = records || cameraFeedSource?.captureRecords || (kind === "line" ? lineRecords : stageRecords[matrixStage]
         || (glassPass ? glassRecords : blendPass ? blendRecords : activeRecords));
       for (let i = 0; i < drawRecords.length; i++) {
         const rec = drawRecords[i], g = rec.geometry, program = programs[useProgram];
@@ -4612,7 +4800,7 @@ uniform float uDiffuseFloor;`)
         // Observatory TVs reuse their captured textures; keep their images and per-instance flashes in cheap mirrors too.
         if (reducedCapture && (g.projective || (cameraFeedCapture
           ? g.imageSurface && !g.imageSurface.atlas && !g.cameraFeedPicture && !(cameraFeedRoom && g.architectRoom && g.imageSurface.feed)
-          : g.sway || g.foliageVisibility === false || g.imageSurface && !(g.architectRoom && g.imageSurface.feed)))) continue;
+          : g.sway || g.foliageVisibility === false || g.imageSurface && !(g.reflectAtlas && g.imageSurface.atlas) && !(g.architectRoom && g.imageSurface.feed)))) continue;
         if (captureProfile) captureGeometry = g;
         const part = rec[kind], n = cameraFeedCapture ? rec.batch && rec.batch.drawInstanceCount !== undefined ? rec.batch.drawInstanceCount : rec.count
           : rec.batch && rec.batch.drawInstanceCount !== undefined ? rec.drawCount : cull ? rec.drawCount : excludeMirror ? rec.mirrorCount : rec.viewCount;
@@ -4643,7 +4831,7 @@ uniform float uDiffuseFloor;`)
         if (meshPass && !g.glass !== !glassPass) continue;
         if (meshPass && !(g.imageSurface && g.imageSurface.blend) !== !blendPass) continue;
         // A record drawn by another stage's pass drops out before any per-record uniform moves.
-        const stage = kind === "mesh" && meshPass ? g.matrixRevealBacking ? 1 : g.matrixGlyph ? 2 : g.glassOpacity ? 3 : 0 : 0;
+        const stage = kind === "mesh" && meshPass ? g.matrixRevealBacking ? 1 : g.matrixGlyph ? 2 : g.frostPlane ? 4 : g.glassOpacity ? 3 : 0 : 0;
         if (stage !== matrixStage) continue;
         applyCutaway(program, g);
         if(meshPass && program.u.uReceiveProjection){
@@ -4715,6 +4903,11 @@ uniform float uDiffuseFloor;`)
           if (frost !== mesh.frostZ) {
             gl.uniform2f(mesh.u.uFrostZ, frost ? frost[0] : 0, frost ? frost[1] : 0);
             mesh.frostZ = frost;
+          }
+          const carvedIce = !!g.carvedIce;
+          if (carvedIce !== mesh.carvedIce) {
+            gl.uniform1i(mesh.u.uCarvedIce, carvedIce ? 1 : 0);
+            mesh.carvedIce = carvedIce;
           }
           const chrome = g.tintedMetal ? -g.tintedMetal : g.chrome || 0;
           if (chrome !== mesh.chrome) {
@@ -4895,6 +5088,7 @@ uniform float uDiffuseFloor;`)
       gl.depthMask(true);
       gl.depthFunc(gl.LESS);
     };
+    const fartherMirrorFrostFirst = (a, b) => b.mirrorFrostOrder - a.mirrorFrostOrder;
     const renderMirrorCapture = (clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, lx, ly, lz, sh, lights, lightCount, skyOn, fog, fogNear, fogFar, matrix, spotLight, blacklight, environmentFace = -1, target = mirror) => {
       const cube = environmentFace >= 0;
       if (target !== mirror) ensureReflectorTarget(target);
@@ -4963,6 +5157,20 @@ uniform float uDiffuseFloor;`)
       try {
       drawParts("mesh", "mesh", true);
       if (skyOn) drawSky(mirrorInvViewProj, mirrorEye.y);
+      if (reflectedFrost.length && !cameraFeedCapture) {
+        // The virtual eye can see slabs outside the main view. Composite their ice grain
+        // over this capture's own background and write depth before the glass passes.
+        for (const rec of reflectedFrost) {
+          const p = rec.geometry.frostPlane;
+          rec.mirrorFrostOrder = p[0] * mirrorEye.x + p[1] * mirrorEye.y + p[2] * mirrorEye.z + p[3];
+        }
+        reflectedFrost.sort(fartherMirrorFrostFirst);
+        gl.useProgram(pg.mesh.prog);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        drawParts("mesh", "mesh", true, false, 4, reflectedFrost);
+        gl.disable(gl.BLEND);
+      }
       drawGlass(false);
       drawBlended(false);
       gl.useProgram(pg.mesh.prog);
@@ -5142,7 +5350,10 @@ uniform float uDiffuseFloor;`)
         // A glossy one adds its reflection over what is already drawn there, writing no depth.
         const gloss = rec.geometry.gloss || 0;
         gl.uniform4f(pg.u.uGloss, camera.position.x, camera.position.y, camera.position.z, gloss);
-        if (gloss) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); }
+        const polish=node.geometry.polishRegion;
+        if (polish) gl.uniform4fv(pg.u.uPolishRegion, polish);
+        else gl.uniform4f(pg.u.uPolishRegion, 0, 0, 0, 0);
+        if (gloss) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, polish ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE); gl.depthMask(false); }
         gl.uniform2f(pg.u.uReflectionScale, t.renderWidth / t.size, t.renderHeight / t.size);
         const tint = node.rippleTint, ripples = node.mirrorRipples, body = node.mirrorBody;
         const bodyActive = body && (body.contacts || body.active);
@@ -5256,6 +5467,47 @@ uniform float uDiffuseFloor;`)
       gl.drawBuffers(DRAW_BRIGHT);
       gl.blitFramebuffer(0, 0, pw, ph, 0, 0, pw, ph, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       gl.drawBuffers(DRAW_BOTH);
+    };
+    const fartherFrostFirst=(a,b)=>b.frostOrder-a.frostOrder;
+    const drawFrost=(f,shadow)=>{
+      const pieces=stageRecords[4];
+      if(!pieces.length)return;
+      // Resolve before reducing: WebGL requires a same-size nearest blit from MSAA.
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER,f.scene);
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      if(f.samples){
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,f.resolve);
+        gl.drawBuffers(DRAW_COLOR);
+        gl.blitFramebuffer(0,0,pw,ph,0,0,pw,ph,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+        gl.drawBuffers(DRAW_BOTH);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER,f.resolve);
+        gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      }
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,f.ping[0].fb);
+      gl.blitFramebuffer(0,0,pw,ph,0,0,f.bloomW,f.bloomH,gl.COLOR_BUFFER_BIT,gl.LINEAR);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,f.scene);
+      const pg=programs.frost;
+      gl.useProgram(pg.prog);
+      gl.uniformMatrix4fv(pg.u.uViewProj,false,viewProj);
+      gl.uniform2f(pg.u.uPixel,1/pw,1/ph);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D,f.ping[0].tex);
+      gl.uniform1i(pg.u.uBackdrop,0);
+      gl.depthMask(false);
+      for(const rec of pieces){
+        gl.bindVertexArray(rec.mesh.vao);
+        drawPart(rec.mesh,0,rec.mesh.count,rec.drawCount);
+      }
+      // The first slab leaves only diffuse light. The next transmits less than
+      // one 8-bit colour step. Depth writes also occlude later line and glass passes.
+      gl.bindTexture(gl.TEXTURE_2D,shadow);
+      gl.depthMask(true);
+      pieces.sort(fartherFrostFirst);
+      gl.useProgram(programs.mesh.prog);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+      drawParts("mesh","mesh",true,true,4);
+      gl.disable(gl.BLEND);
     };
     const fullscreen = (program, fb, w, h) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
@@ -5619,8 +5871,15 @@ uniform float uDiffuseFloor;`)
         if (rec.line) lineRecords.push(rec);
         if (rec.count && g.glass) glassRecords.push(rec);
         if (rec.count && g.imageSurface?.blend) blendRecords.push(rec);
-        const stage = g.matrixRevealBacking ? 1 : g.matrixGlyph ? 2 : g.glassOpacity ? 3 : 0;
-        if (stage) stageRecords[stage].push(rec);
+        const stage = g.matrixRevealBacking ? 1 : g.matrixGlyph ? 2 : g.frostPlane ? 4 : g.glassOpacity ? 3 : 0;
+        if (stage === 4) {
+          if (rec.count && g.reflectAtlas) reflectedFrost.push(rec);
+          if (rec.drawCount && !rec.offscreen) {
+            const p=g.frostPlane, eye=camera.position;
+            rec.frostOrder=p[0]*eye.x+p[1]*eye.y+p[2]*eye.z+p[3];
+            stageRecords[4].push(rec);
+          }
+        } else if (stage) stageRecords[stage].push(rec);
         viewInstances += rec.viewCount; captureOnlyInstances += rec.count - rec.viewCount;
         if (rec.offscreen) culled += rec.drawCount; else drawn += rec.drawCount;
         if (rec.geometry.mirrorSource && !rec.offscreen) mirror.shards += rec.drawCount;
@@ -5932,6 +6191,7 @@ uniform float uDiffuseFloor;`)
       drawMirrorSurface(camera);
       drawReflectors(camera);
       if (skyOn) drawSky(invViewProj, camera.position.y);
+      drawFrost(f,sh.tex);
       drawGlass(true, plainFrame);
       drawBlended(true);
       // Ordinary surfaces first, then the effect-only black liner and native voxel glyphs; alpha follows the backing
@@ -5986,6 +6246,19 @@ uniform float uDiffuseFloor;`)
         fullscreen(pg.blur, f.wide[1].fb, ww, wh);
       }
       gl.useProgram(pg.composite.prog);
+      const ice=opts.iceAt && opts.iceAt(camera.position), strength=ice?ice.strength:0;
+      if(pg.composite.iceStrength!==strength){
+        gl.uniform1f(pg.composite.u.uIce,strength);pg.composite.iceStrength=strength;
+      }
+      if(strength){
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D,recordFor(ice.grain).imageTexture || res.matrixTexture);
+        gl.uniform1i(pg.composite.u.uIceGrain,3);
+        mat4.invert(invViewProj,viewProj);
+        gl.uniformMatrix4fv(pg.composite.u.uIceInverse,false,invViewProj);
+        gl.uniform3f(pg.composite.u.uIceEye,camera.position.x,camera.position.y,camera.position.z);
+        gl.uniform3fv(pg.composite.u.uIceMin,ice.min);gl.uniform3fv(pg.composite.u.uIceMax,ice.max);
+      }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, f.color);
       gl.uniform1i(pg.composite.u.uScene, 0);
@@ -6020,6 +6293,10 @@ uniform float uDiffuseFloor;`)
       gl.uniform1i(pg.composite.u.uDepth, 4);
       gl.uniform1f(pg.composite.u.uBloomStrength, settings.bloom ? bloomStrength : 0);
       fullscreen(pg.composite, null, pw, ph);
+      if(strength){
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D,res.matrixTexture);
+      }
       gl.activeTexture(gl.TEXTURE0);
       gl.enable(gl.DEPTH_TEST);
       glStats?.end();
