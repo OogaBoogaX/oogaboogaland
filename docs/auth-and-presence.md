@@ -66,10 +66,10 @@ For a signed-in player: GitHub id, login, avatar URL, the chosen display name, w
 
 A contributor's profile (`worker/src/profiles.js`, migration `0027_player_profiles.sql`): what they choose to publish beside their Ooga, every field optional and checked by `src/js/profile-policy.js` in the page and the Worker alike: display name, bio, sayings, X handle, Nostr npub, up to four links, and mainnet tip details (LNURL or Lightning Address, an on-chain address, a Silent Payments address).
 
-- `GET /api/profile/<handle>`: public. The Ooga by its handle or its GitHub login, its owner's saved profile, its outfit (the same equipment record the island dresses it in) and its display name; an Ooga with no saved profile answers with its name alone.
+- `GET /api/profile/<handle>`: public, signed in or not. The Ooga by its handle or its GitHub login; the account that owns it now (its owner's login as `players` holds it, the latest signed in where two rows share it) and that account's saved profile, by account id, never by a handle it once held, its outfit (the same equipment record the island dresses it in) and its display name; an Ooga with no saved profile answers with its name alone.
 - `PUT /api/profile`: signed in, same site, the visitor's own Ooga only, rate limited (`EQUIPMENT_LIMITER`, `<id>:profile`), 8 KiB at most. The body carries the revision it was read at: a newer one already saved answers 409 with it, so nothing is overwritten. A changed display name goes through the same rename as `/api/me` (`updateDisplay`, `announceRename`): the login, the Ooga it owns and its contributions are untouched. Bad fields answer 400 with an error by field.
 - `GET /api/profiles/sayings`: every saved list of sayings by handle, which the page says in place of the character files' idle lines.
-- Ooga Chat reaches the same over the bridge (`profile`, `profileSave`), an eligible GitHub contributor alone saving, at `/api/chat/profile/<handle>` and `PUT /api/chat/profile`.
+- Ooga Chat reaches the same over the bridge (`profile`, `profileSave`), an eligible GitHub contributor alone saving; a signed-in contributor with no account on the island yet is answered their own Ooga empty, so they can make its profile, at `/api/chat/profile/<handle>` and `PUT /api/chat/profile`.
 
 A profile row is the account's: deleting the account removes it.
 

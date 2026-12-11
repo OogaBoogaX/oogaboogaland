@@ -735,9 +735,12 @@
         { label: "Cancel", cancel: true, run: () => closePop() }], "dialog", focus);
     };
     const confirm = (at, words, label, run, danger = false) => openPop("confirm", at, words, [{ label, primary: true, danger, run: () => { closePop(); run(); } }, { label: "Cancel", run: () => closePop() }], "dialog");
-    const menu = (id, tile, profile = null) => {
+    const menu = (id, tile, given = null) => {
       const row = people.find((p) => p.id === id);
       if (!room || !row) return;
+      // Ooga Chat's tiles name the Ooga; the island's pass only the id, so it is worked out the same way from the row:
+      // its character, else a GitHub account's login (an unbundled contributor's Ooga is their login).
+      const profile = given || row.character || (typeof row.id === "string" && row.id.startsWith("gh:") ? row.login : null) || null;
       const chat = room.chat || {}, slots = (Array.isArray(chat.cohosts) ? chat.cohosts.length : 0) + (Array.isArray(chat.offers) ? chat.offers.length : 0);
       const items = actionsFor({ id: me, rank, slots }, row);
       // Their Character Profile (character-profile.js), first, wherever the page offers profiles.

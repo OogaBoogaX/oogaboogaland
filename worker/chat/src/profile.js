@@ -20,7 +20,10 @@ export const handleProfile = async (request, env, url) => {
     let handle = "";
     try { handle = decodeURIComponent(path.slice("/api/chat/profile/".length)); } catch { handle = ""; }
     if (!HANDLE.test(handle)) return refusal("not_found", 404);
-    const reply = await bridgeCall(env, "profile", { handle });
+    // A signed-in GitHub visitor is named, so the island can answer their own Ooga before they have an account there.
+    let reader = null;
+    try { reader = await readSession(request, env); } catch { reader = null; }
+    const reply = await bridgeCall(env, "profile", { handle }, reader && reader.principal && reader.principal.provider === "github" ? assertion(reader.principal) : undefined);
     if (reply.ok && reply.result && reply.result.profile) return json({ profile: reply.result.profile });
     if (!reply.ok && reply.error.code === "not_found") return refusal("not_found", 404);
     return refusal("unavailable", 503, { retryable: true, retryAfter: 5 });
