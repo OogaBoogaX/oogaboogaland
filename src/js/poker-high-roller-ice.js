@@ -78,16 +78,30 @@
       [.277,.084,.081,blue],[.347,.133,.121,clear],[.43,.127,.111,blue],
       [.665,.068,.064,blue],[.773,.054,.055,deep],[.842,.075,.071,clear],
       [.893,.113,.106,blue],[.952,.113,.106,clear]],lite);
-    const pier=shaft([[.135,.19,.18,blue],[.218,.19,.18,blue],[.255,.153,.144,clear],
-      [.842,.141,.135,blue],[.884,.179,.167,clear],[.955,.179,.167,blue]],lite);
-    for(const [x,z] of path)mount(deck,pier,x,z);
-    for(let i=0;i<dirs.length;i++){
-      const [dx,dz,len]=dirs[i],[x,z]=path[i],count=Math.max(1,Math.round(len/.66)),yaw=Math.atan2(-dz,dx);
-      for(let j=1;j<count;j++){
-        const d=len*j/count;
-        mount(deck,spindle,x+dx*d,z+dz*d,yaw);
+    // A structural lantern pier at every corner, including both sides of the lift.
+    // Divide each complete run first. Only the spaces between piers take spindles.
+    const pier=shaft([[.125,.261,.261,blue],[.228,.261,.261,clear],[.29,.206,.206,blue],
+      [.785,.206,.206,blue],[.867,.252,.252,clear],[.965,.252,.252,blue]],lite);
+    // Measure whole runs, not the short facets that approximate each curve.
+    // Anchor both lift returns, the casino corners and the centre of the bay.
+    const posts=[],end=dirs.length,apex=path.findIndex((p,i)=>i>0 && p[1]<path[i-1][1] && p[1]<path[i+1][1]);
+    let start=0;
+    for(const stop of [1,2,apex,end-3,end-2,end-1,end]){
+      let length=0;
+      for(let i=start;i<stop;i++)length+=dirs[i][2];
+      const bays=Math.max(1,Math.round(length/5.05)),divisions=Math.max(1,Math.round(length/bays/.66));
+      let i=start,base=0;
+      for(let j=0;j<bays*divisions;j++){
+        const d=length*j/(bays*divisions);
+        while(i+1<stop && d>=base+dirs[i][2])base+=dirs[i++][2];
+        const [dx,dz]=dirs[i],x=path[i][0]+dx*(d-base),z=path[i][1]+dz*(d-base);
+        const lamp=j%divisions===0;
+        if(lamp)posts.push([x,z]);
+        mount(deck,lamp?pier:spindle,x,z,Math.atan2(-dz,dx));
       }
+      start=stop;
     }
+    return posts;
   };
   BL.highRollerIce=Object.freeze({build,finish,onTop,topY});
 })();

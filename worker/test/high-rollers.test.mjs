@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as R from "../src/high-rollers.js";
 const M=globalThis.BL.rollerMotion;
-const {bounds,lift,deck:{lanes,crossAisles,centerZ,pokerX,rowGap,blackjackX}}=globalThis.BL.pokerTreasuryLayout;
+const {bounds,outline,lift,deck:{lanes,crossAisles,centerZ,pokerX,rowGap,blackjackX}}=globalThis.BL.pokerTreasuryLayout;
 const player=(id,x=lift.x,y=0,z=lift.floorExitZ)=>({id,x,y,z,body:"Ooga",zone:"emberden"});
 test("100k includes live stacks once, excludes pots and retries a racing cash-out",async()=>{
   const row={chips:99999,play:"{}",revision:1};
@@ -123,9 +123,11 @@ test("the upper exit opens at docking and the rope closes before descent",()=>{
     M.cabin(trip,dock,pose);assert.equal(pose.ropeClosed,1);assert.equal(pose.ropeWalk,0);assert.equal(pose.ropeGrip,0);
   }
 });
-test("both guards walk without pauses through every corner of a full patrol",()=>{
+test("all three guards walk without pauses through every corner of a full patrol",()=>{
   const {guards}=R.fresh(),[back,,front]=globalThis.BL.pokerTreasuryLayout.deck.crossAisles;
+  // The quartet now sits beyond the uninterrupted rear cross aisle.
   const lap=2*(lanes[4]-lanes[0]+front-back)/M.WALK;
+  assert.equal(guards.length,3);
   for(const [index,g] of guards.entries()){
     const start=M.patrol(g,index,0,{}),p={},step=250;
     let last=start;
@@ -139,13 +141,13 @@ test("both guards walk without pauses through every corner of a full patrol",()=
     assert.ok(Math.hypot(p.x-start.x,p.z-start.z)<1e-8);
   }
 });
-test("low intruders can evade, two guards reserve only one target, recovery survives a wake and clears the pane",()=>{
+test("low intruders can evade, three guards reserve only one target, recovery survives a wake and clears the pane",()=>{
   const s=R.fresh(),p=player(7,0,22,-30),players=new Map([[7,p]]);
   R.visit(s,p,false,1000);assert.equal(s.chase.length,0);
   p.y=9.9;p.z=-54;
   R.visit(s,p,false,1000);R.advance(s,players,1100);
   assert.equal(s.catch,null);
-  p.z=bounds.z0-2;R.leave(s,p.id);R.advance(s,players,1200);
+  p.z=outline.back-2;R.leave(s,p.id);R.advance(s,players,1200);
   assert.equal(s.catch,null);assert.equal(R.delay(s,1200),Infinity);
   s.guards[1].phase=0;
   const deadline=2000+M.warningMs;
@@ -197,24 +199,25 @@ test("an intruder hovering over the deck is chased after five seconds, beamed up
   M.caught(a,a.release-1,pose);assert.deepEqual([pose.gx,pose.gz,pose.gh],[0,-42.6,0]);assert.ok(pose.throw>.99);
 });
 
-test("either perimeter guard beams directly to raised visitors after the warning, returning to a clear aisle",()=>{
+test("the nearest of three perimeter guards beams directly to raised visitors after the warning, returning to a clear aisle",()=>{
   const row=centerZ+rowGap/2;
   for(const [x,h,z] of [[1.7,5.1,-55],[0,.54,centerZ+2],[pokerX,.78,row],[-pokerX,4.84,row],
     [blackjackX,.79,row],[blackjackX,4.84,centerZ-rowGap/2]]){
-    for(const side of [0,1]){
+    for(const side of [0,1,2]){
       const s=R.fresh(),p=player(9,x,M.height+h,z),players=new Map([[9,p]]);
       const start=1000,now=start+M.warningMs;
       const phase=now-M.loopTime(lanes[0],crossAisles[2]);
       s.guards[side].phase=phase;
-      s.guards[1-side].phase=now-M.loopTime(lanes[4],crossAisles[0]);
+      s.guards[(side+1)%3].phase=now-M.loopTime(lanes[4],crossAisles[0]);
+      s.guards[(side+2)%3].phase=now-M.loopTime(lanes[4],crossAisles[2]);
       R.visit(s,p,false,start);R.advance(s,players,now-1);assert.equal(s.catch,null);
       const expected=s.guards.map((g,i)=>({...M.patrol(g,i,now)}));
-      const dist=at=>Math.hypot(at.x-x,at.z-z),index=dist(expected[0])<=dist(expected[1])?0:1;
+      const dist=at=>Math.hypot(at.x-x,at.z-z),index=expected.reduce((best,at,i)=>dist(at)<dist(expected[best])?i:best,0);
       R.advance(s,players,now);
       const a=s.catch,pose={};
       assert.ok(a?.beam);assert.equal(a.guard,index);assert.equal(a.id,p.id);
       assert.deepEqual([a.gx,a.gz],[expected[index].x,expected[index].z]);
-      assert.ok(s.guards[1-index].patrol);
+      assert.ok(s.guards.every((g,i)=>i===index || g.patrol));
       M.caught(a,now+M.BEAM*2.5,pose);
       assert.ok(pose.hug && pose.carry);assert.deepEqual([pose.x,pose.y,pose.z],[x,p.y,z]);
       M.caught(a,now+M.BEAM*3.5,pose);
@@ -268,13 +271,89 @@ test("guards reach the outside aisles without crossing a table, including after 
   }
 });
 test("deck admission reaches the glass on both wings",()=>{
-  for(const [x,direction] of [[bounds.x0,-1],[bounds.x1,1]]){
-    const p=player(1,x-direction*.02,M.height,centerZ),s=R.fresh();
+  for(const [x,direction] of [[outline.extents.x0,-1],[outline.extents.x1,1]]){
+    const p=player(1,x-direction*.02,M.height,-62.5),s=R.fresh();
     assert.ok(R.deck(p));R.visit(s,p,true,0);assert.ok(R.guest(s,p.id));
     p.x=x+direction*.02;assert.equal(R.over(p),false);
+  }
+});
+test("the bay, both curved wings and the vault share one mitred wall line",()=>{
+  assert.ok(Math.abs(outline.back+79.1)<1e-8);
+  assert.deepEqual(outline.wings.map(w=>w.x),[-pokerX,pokerX]);
+  for(const w of outline.wings){
+    assert.equal(w.z,outline.stageZ);
+    assert.ok(outline.inside(Math.sign(w.x)*16.98,w.z));
+    assert.ok(!outline.inside(Math.sign(w.x)*17.02,w.z));
+  }
+  assert.ok(M.overDeck(0,M.height,outline.back+.02));
+  assert.ok(!M.overDeck(0,M.height,outline.back-.02));
+  assert.ok(!M.overDeck(bounds.x0,M.height,bounds.z0));
+  for(let i=1;i<outline.outer.length;i++){
+    const [x,z]=outline.outer[i-1],[u,v]=outline.outer[i],dx=u-x,dz=v-z,len=Math.hypot(dx,dz);
+    const [a,b]=outline.inner[i];
+    assert.ok(Math.abs(((b-z)*dx-(a-x)*dz)/len-1.5)<1e-8);
+    const k=.01/len,m=(x+u)/2,n=(z+v)/2;
+    assert.ok(M.overDeck(m-k*dz,M.height,n+k*dx));
+    assert.ok(!M.overDeck(m+k*dz,M.height,n-k*dx));
   }
 });
 test("a saved state carries the deck's layout, so an older deploy's is dropped",()=>{
   assert.equal(R.fresh().layout,R.LAYOUT);
   assert.ok(Number.isSafeInteger(R.LAYOUT) && R.LAYOUT>1);
+});
+
+test("the pursuit covers both flanks of a moving Ooga and only one guard grabs",()=>{
+  const p=player(19,-7,M.height,centerZ),players=new Map([[p.id,p]]),s=R.fresh();
+  R.visit(s,p,false,0);
+  s.guards=[[-14,centerZ],[-1,centerZ-3.85],[-2,centerZ+3.95]].map(([x,z])=>({x,z,patrol:false}));
+  let surrounded=false;
+  for(let t=M.warningMs;t<12000 && !s.catch;t+=125){
+    p.x=-7+.002*Math.min(1600,t-M.warningMs);
+    R.advance(s,players,t);
+    if(s.catch)break;
+    const angles=s.guards.map(g=>Math.atan2(g.z-p.z,g.x-p.x)).sort((a,b)=>a-b);
+    if(Math.max(angles[1]-angles[0],angles[2]-angles[1],2*Math.PI+angles[0]-angles[2])<Math.PI)surrounded=true;
+    for(let i=0;i<3;i++)for(let j=i+1;j<3;j++){
+      const a=s.guards[i],b=s.guards[j];
+      assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>=1.72-1e-8);
+    }
+  }
+  assert.ok(surrounded);assert.equal(s.catch?.id,p.id);
+  assert.equal(s.chase.length,0);assert.equal(s.guards.filter(g=>!g.patrol).length,1);
+});
+
+test("guards sharing a patrol phase start the next pursuit in distinct clear positions",()=>{
+  const p=player(19,pokerX,M.height,outline.stageZ+4.5),s=R.fresh();
+  const players=new Map([[p.id,p]]);
+  R.visit(s,p,false,1000);
+  // Two guards returning to the same aisle after the previous catch can be in phase.
+  for(const g of s.guards)g.phase=1000;
+  for(let now=1000+M.warningMs;now<1000+M.warningMs+1500;now+=125){
+    R.advance(s,players,now);
+    assert.ok(s.guards.every(g=>!g.patrol && g.target===p.id));
+    for(let i=1;i<s.guards.length;i++)for(let j=0;j<i;j++){
+      const a=s.guards[i],b=s.guards[j];
+      assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>=1.72-1e-8);
+    }
+  }
+});
+
+test("a stationary visitor on either side of the quartet or behind it is caught",()=>{
+  for(const [x,z,rise] of [[0,-78,0],[9,-76,0],[6,-70,0],[-8,-70,0],[8,-73,0],[4,-77.5,0],[0,-70,3],[4,-77.5,3]]){
+    const p=player(19,x,M.height+rise,z),s=R.fresh(),players=new Map([[p.id,p]]);
+    R.visit(s,p,false,0);
+    for(let t=M.warningMs;t<=M.warningMs+20000 && !s.catch;t+=125)R.advance(s,players,t);
+    assert.equal(s.catch?.id,p.id,`visitor at ${x}, ${z} (+${rise})`);
+    assert.equal(s.catch.beam,Boolean(rise));
+    if(rise)assert.deepEqual([s.catch.gx,s.catch.gz],[x,z]);
+    // The ankle drag also takes a clear aisle back past the musicians.
+    const path=s.catch.path;
+    for(let i=1;i<path.length;i++){
+      const [ax,az]=path[i-1],[bx,bz]=path[i];
+      for(let k=0;k<=10;k++){
+        const u=ax+(bx-ax)*k/10,v=az+(bz-az)*k/10;
+        assert.ok((u/6.47)**2+((v-outline.stageZ)/3.02)**2>=1);
+      }
+    }
+  }
 });
