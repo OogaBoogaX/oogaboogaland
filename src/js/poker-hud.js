@@ -969,7 +969,7 @@
     const per = Math.floor((width + font.TRACKING * LINE_SCALE) / ((font.GLYPH_W + font.TRACKING) * LINE_SCALE)), link = [];
     for (let k = 0; k < url.length; k += per) link.push(url.slice(k, k + per));
     draw(link, LINE_SCALE, "#4a3f34", 8);
-    draw(wrapLine(CREDIT_NOTE, width, LINE_SCALE), LINE_SCALE, "#6b5a46", 0);
+    draw(wrapLine(b.note, width, LINE_SCALE), LINE_SCALE, "#6b5a46", 0);
   };
   const creditsBoard = lines => {
     if (credits) return credits;
@@ -978,7 +978,7 @@
     const b = credits = {
       title: "Lounge music", help: "Tracks playing in the Ember Den. Arrow keys page through them.", lines, count: lines.length, index: 0, version: 0, canvas,
       get caption() { return lines[b.index].split("\n")[0]; },
-      get note() { return CREDIT_NOTE; },
+      get note() { return lines[b.index].startsWith("Lantern Minuet") ? "Original score, recorded for High Rollers" : CREDIT_NOTE; },
       go(i) { const n = Math.max(0, Math.min(lines.length - 1, Math.round(i))); if (n === b.index && b.version) return; b.index = n; paintCredit(b); b.version++; }
     };
     paintCredit(b); b.version = 1;

@@ -151,6 +151,27 @@
     const playlist = { loaded: [], decoding: null, playing: null, failed: [], fallback: true, held: 0, played: 0, off: false };
     let doorGain, doorFilter, doorPan, lastDistance = -1, lastPan = -2, bellPass = 1;
     const musicChannel = BL.sound.channel("music"), roomChannel = BL.sound.channel("room");
+    const mix = { jazz: 1, strings: 0, damp: 0, pan: 0 };
+    let quartet = null, stringBus = null, stringGain = null, scoreStart = 0;
+    let lastJazz = -1, lastStrings = -1;
+    // Keep the two performances running through the same mute, seating and win
+    // envelopes. Only jazz passes through the entrance filter and stereo pan.
+    const startQuartet = async () => {
+      try {
+        if (!BL.pokerMinuet) await BL.deferred.load("poker-minuet");
+        if (disposed) return;
+        const buffer = await decode(ctx, BL.pokerMinuet);
+        if (disposed) return;
+        quartet = ctx.createBufferSource();
+        quartet.buffer = buffer;
+        quartet.loop = true;
+        quartet.connect(stringBus);
+        scoreStart = ctx.currentTime;
+        quartet.start(scoreStart);
+      } catch {
+        if (!disposed) stats.quartetUnavailable = true;
+      }
+    };
     const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], bed = {};
     let roomLoaded = false, roomStarted = false, quietRoom = false;
     const motors = [];
@@ -404,6 +425,11 @@
       doorFilter = filter("lowpass", Math.min(22000, ctx.sampleRate * 0.49), 0.707, doorPan);
       doorGain = gain(1, doorFilter);
       music = gain(musicLevel(0), doorGain);
+      if (BL.pokerMusicSpace) {
+        stringGain = gain(0, musicChannel.node(ctx));
+        stringBus = gain(musicLevel(0), stringGain);
+        startQuartet();
+      }
       // The synth's level under the bus (1, or 0 while a track plays) and the playlist's fade, each track's trim into it.
       synth = gain(1, music);
       fade = gain(0, music);
@@ -856,22 +882,28 @@
         bedWait = BED_EVERY;
         bedLevel(chapel);
         if (engineBank && !document.hidden) spatialEngines(time, pressureAge, ear);
-        // Outdoors, both the recording and the synth reach the ear from the open bay.
-        const dx = 24.42 - ear.x, dz = -ear.z, dist = Math.hypot(dx, dz);
-        // Across the wider deck the recording continues to recede toward the doorway, including in either wing.
-        const reach = Math.max(0, Math.min(1, -dx / 2)) * dist;
-        const panMix = Math.min(1, reach / 7);
-        const outside = Math.max(2.4 * chapel, panMix + .4 * (1 - 1 / (1 + Math.max(0, reach - 8) / 12)));
-        const pan = dist > 0 ? panMix * 0.9 * (-dx * ear.fz + dz * ear.fx) / dist : 0;
-        if (Math.abs(outside - lastDistance) > 0.004 || outside !== lastDistance && (outside === 0 || outside === 1)) {
-          doorGain.gain.setTargetAtTime(Math.pow(0.25, outside), ctx.currentTime, 0.09);
-          const top = Math.min(22000, ctx.sampleRate * 0.49);
-          doorFilter.frequency.setTargetAtTime(top * Math.pow(1600 / top, outside), ctx.currentTime, 0.09);
-          lastDistance = outside;
+        if (!ear.place) {
+          // Flat listeners only have the original east bay and no deck height.
+          const dx = 24.42 - ear.x, dz = -ear.z, dist = Math.hypot(dx, dz);
+          const reach = Math.max(0, Math.min(1, -dx / 2)) * dist, panMix = Math.min(1, reach / 7);
+          mix.damp = Math.max(2.4 * chapel, panMix + .4 * (1 - 1 / (1 + Math.max(0, reach - 8) / 12)));
+          mix.pan = dist > 0 ? panMix * 0.9 * (-dx * ear.fz + dz * ear.fx) / dist : 0;
+          mix.jazz = Math.pow(.25, mix.damp);
+          mix.strings = 0;
         }
-        if (Math.abs(pan - lastPan) > 0.008 || pan === 0 && lastPan !== 0) {
-          doorPan.pan.setTargetAtTime(pan, ctx.currentTime, 0.09); lastPan = pan;
-        }
+      }
+      if (ear.place) BL.pokerMusicSpace.spatial(ear, mix);
+      const at = ctx.currentTime;
+      if (lastJazz !== mix.jazz) doorGain.gain.setTargetAtTime(lastJazz = mix.jazz, at, .075);
+      if (stringGain && lastStrings !== mix.strings) stringGain.gain.setTargetAtTime(lastStrings = mix.strings, at, .075);
+      if (lastDistance !== mix.damp) {
+        const top = Math.min(22000, ctx.sampleRate * .49);
+        doorFilter.frequency.setTargetAtTime(top * Math.pow(1600 / top, mix.damp), at, .09);
+        lastDistance = mix.damp;
+      }
+      if (lastPan !== mix.pan) {
+        doorPan.pan.setTargetAtTime(mix.pan, at, .09);
+        lastPan = mix.pan;
       }
       // Small irregular wood pops use a free room voice and follow the room volume.
       if (chapel > 0 && !muted && !document.hidden && (hearthWait -= dt) <= 0) {
@@ -901,11 +933,15 @@
     const musicLevel = (at) => muted ? 0 : MUSIC * (at < winUntil ? WON : seated ? SEATED : 1);
     // Eases the music bus to its level now, to within 5% over `ease`, and schedules a win's return when one holds, so
     // the ducks and the mute compose and nothing waits on a timer.
-    const duck = (ease) => {
-      const now = ctx.currentTime, g = music.gain;
+    const duckBus = (g, ease) => {
+      const now = ctx.currentTime;
       g.cancelScheduledValues(now);
       g.setTargetAtTime(musicLevel(now), now, ease / 3);
       if (!muted && winUntil > now) g.setTargetAtTime(musicLevel(winUntil), winUntil, SEAT_EASE / 3);
+    };
+    const duck = ease => {
+      duckBus(music.gain, ease);
+      if (stringBus) duckBus(stringBus.gain, ease);
     };
     const setSeated = (on) => {
       if (seated === !!on) return;
@@ -959,6 +995,8 @@
       for (const motor of motors) { motor.src.stop(); motor.src.disconnect(); }
       stopFlutter();wingBuffer=null;
       motors.length = 0; exhaust = null;
+      if (quartet) { quartet.stop(); quartet.disconnect(); }
+      quartet = stringBus = stringGain = null;
       if (ctx) ctx.close().catch(() => {});
       ctx = buffer = music = synth = fade = room = null;
       stats.open = ready = false;
@@ -976,8 +1014,13 @@
     // Walking through the portal used a gesture in the previous scene. The room is built after that event;
     // waiting solely for a new keydown left returning or stationary visitors listening to silence.
     if (navigator.userActivation?.hasBeenActive) activate();
-    return { update, cue, wingbeats, blockChime, fanfare, setSeated, win, dispose, stats, pools, credits: CREDITS,
-      get nowPlaying() { return playing < 0 ? null : NOW[playing]; } };
+    return { update, cue, wingbeats, blockChime, fanfare, setSeated, win, dispose, stats, pools,
+      credits: BL.pokerMusicSpace ? CREDITS.concat("Lantern Minuet · Ember Den Quartet\nTwo violins, viola and cello.\nOoga Booga License") : CREDITS,
+      get quartetTime() { return quartet ? ctx.currentTime - scoreStart : null; },
+      get nowPlaying() {
+        if (quartet && mix.strings > mix.jazz) return BL.pokerMusicSpace.track;
+        return playing < 0 || !mix.jazz ? null : NOW[playing];
+      } };
   };
 
   BL.pokerAudio = { create, SONGS, CHORDS, TONES, BASS_TONES, ROOM_TONES, NOISES, BRUSHES, TRACKS, CREDITS, TRACK_LEVEL, XFADE, TAIL_PAD, PREFETCH };

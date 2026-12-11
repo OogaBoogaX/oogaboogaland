@@ -18,6 +18,8 @@ Freesound inputs are the publicly available HQ MP3 previews, not WAV masters. Ed
 
 ## Music
 
+“Lantern Minuet” in High Rollers is an original 24-bar piece for two violins, viola and cello. The 36-second stereo recording was rendered with the macOS software instruments for this project. The score and performance are contributed under the Ooga Booga License.
+
 The Ember Den's lounge playlist (`src/js/lounge-track-*.js`), played in the poker room. Each track was re-encoded from the published MP3 to AAC (M4A) at 96 kbps stereo; nothing was cut or mixed.
 
 - "Lobby Time" Kevin MacLeod (incompetech.com)

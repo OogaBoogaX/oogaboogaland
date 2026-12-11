@@ -3896,7 +3896,7 @@
   };
   // The lounge music's credits board, on the playing track's page.
   const openCredits = () => {
-    const board = BL.pokerHud.creditsBoard(audio.credits), np = audio.nowPlaying, k = np ? BL.pokerAudio.TRACKS.findIndex(t => t.key === np.key) : 0;
+    const board = BL.pokerHud.creditsBoard(audio.credits), np = audio.nowPlaying, k = np === BL.pokerMusicSpace.track ? audio.credits.length-1 : np ? BL.pokerAudio.TRACKS.findIndex(t => t.key === np.key) : 0;
     board.go(Math.max(0, k)); hud.openBoard(board);
   };
   // Whether the visitor's Ooga stands within 1.2 m of a gaming table's edge (they are for watching; the act button there
@@ -4766,6 +4766,15 @@
     // straight down keeps the last facing.
     const heard = (drivenHere || avatar).root.position, lx = camera.target.x - camera.position.x, lz = camera.target.z - camera.position.z, fl = Math.hypot(lx, lz);
     EAR.x = heard.x; EAR.z = heard.z;
+    EAR.y = heard.y - (drivenHere || avatar).baseY;
+    EAR.car = liftRide?.passenger ? salons.car.position.y : null;
+    const overIce = BL.pokerSalons.onDeck(heard.x,heard.z);
+    const atClubFloor = BL.rollerMotion.withinVisit(heard.x,EAR.y,heard.z) ||
+      salon===2 && overIce && EAR.y>=BL.rollerMotion.height-1;
+    const inHall = heard.x>=BL.pokerGlazing.WEST_X && heard.x<=BL.pokerGlazing.SIDE_X &&
+      Math.abs(heard.z)<=BL.pokerGlazing.END_Z && EAR.y>-.4 && EAR.y<BL.pokerVault.surfaceAt(heard.x,renderer.kind==="canvas2d")-.05;
+    EAR.place = atClubFloor && EAR.y<=BL.rollerMotion.height+2 ? "club" :
+      inHall ? "hall" : overIce && EAR.y>=-.1 && EAR.y<=BL.pokerTreasuryLayout.bounds.ceiling ? "vault" : "outside";
     if (fl > 1e-4) { EAR.fx = lx / fl; EAR.fz = lz / fl; }
     engineBlockAge += dt;
     room.hall.clock.update(dt, elapsed, BL.chain.snapshot, now, camera.position, onDenBlock);
@@ -4902,7 +4911,7 @@
     room.hall.iceChain.update(dt,calm,sealNote);
     room.hall.update(dt, elapsed, calm, room.root.visible, camera);
     if(salons.high.deck.visible){
-      salons.high.concert.play(elapsed,calm);
+      salons.high.concert.play(audio.quartetTime ?? elapsed,calm);
       const bear=salons.high.bear,yaw=BL.pokerBull.pose.yaw,turn=yaw-bear.pedestal.rotation.y;
       const p=avatar.root.position,feet=p.y-avatar.baseY;
       if(turn && salon===2 && pilot.player===avatar && !avatar.hop && !liftRide &&
