@@ -9831,7 +9831,7 @@
       tabKey: () => !(scene && (scene.sail || scene.manned || scene.gunner)) && arms.wheel(),
       holdMove: (cave) => BL.keepLoadupHold(scene && scene.foes, cave),
       renderer, canvas, camera, hud, presets: PRESETS, landing: "arrival", pitch: PITCH, dist: DIST,
-      follow: FOLLOW, clampTarget, clampCamera, ceilingAt: shipCeil, coarse: COARSE, mayPossess, jetpackStatus,
+      follow: FOLLOW, clampTarget, clampCamera: BL.pilot.lineClamp(clampCamera, () => pilot && pilot.orbit.target), ceilingAt: shipCeil, coarse: COARSE, mayPossess, jetpackStatus,
       close: { eyeHeight: 1.1, eyeRatio: 0.95, eyeForward: 0.16, pitch: [-1.35, 1.35], trailingDist: 4, orbitDist: 5, maxStep: 0.6, groundAt: groundFor },
       // The left button fires the cannon while one is manned.
       primaryAction: (down) => {
