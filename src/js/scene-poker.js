@@ -3287,7 +3287,7 @@
       else if (seatTable >= 0 && claim >= 0 && elsewhere(live)) sendClaim(live);
       else if (seatTable >= 0 && (previous < 0 && session.away !== seatTable || claim >= 0)) {
         // Already at blackjack: keep that table. A poker seat the server still held is stood up from without
-        // pulling the visitor out of blackjack (the old close left them on My seat after Reaching the live table).
+        // pulling the visitor out of blackjack.
         if (blackjack?.active) {
           claim = -1; claimSent = false; ghostSeat = true; pendingStand = true;
           try { live.action("depart"); } catch { /* the link dropped: the seat waits for the visitor */ }
