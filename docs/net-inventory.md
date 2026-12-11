@@ -55,6 +55,8 @@ Caveats noted there: `webSocketClose` must not call `ws.close()` on its compatib
 
 Shared Tess adds bounded `tess-guide` messages on the existing room socket, with no new network endpoint; see [Shared Tess](shared-tess.md).
 
+The Lecture Hall's screen share (#719) adds `POST /api/voice/share-{start,publish,live,stop,view,answer,leave}` through the same voice handler, a presenter's publish session and each viewer's receive session apart from their voice sessions, on the same SFU app; see [Lecture Hall screen share](lecture-screen-share.md).
+
 The island's optional TURN fallback adds one same-origin route, `POST /api/voice/ice`. The Worker calls `https://rtc.live.cloudflare.com/v1/turn/keys/{id}/credentials/generate-ice-servers` with its own bearer token. The browser can then reach `turn.cloudflare.com:443` over TLS for WebRTC media. See [Voice](auth-and-presence.md#voice) for the gates and lifecycle.
 
 ## The campfire loop

@@ -117,6 +117,10 @@
 // `subscribePresence`'s `fn(rec, false, true)` as they go and `fn(rec, true, true)` back. The island says whose Oogas
 // are away in a copy (its welcome's `away`, a travel `leave`'s `character`, `{ t: "away", id, on: false }` and a
 // return's `join`): `state.away` (account id → character name), whose NPCs every page keeps as ghosts meanwhile.
+// The Lecture Hall's screen share (#719): every page standing in a share room hears the room's `{ t: "share" }` on each
+// change (who presents, the publication's count, whether it has sound, why the last ended, what this page may do), kept
+// as `state.share` and handed to `subscribeShare`'s listeners; a lost room says it ended (`lost`). The media itself is
+// lecture-share.js's, over `/api/voice/share-*`. While the page presents (`setPresenting`), a hidden tab keeps the room.
 // Exports travel, sendDuel, subscribeDuel, voiceLink, toggleVoiceLink, linkEveryone, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, setBody, setZone, setBlend, setPokerVoice, setHub,
 // sendProps, sendPropInput, subscribeProps (the loose props' host frames and followers' inputs, prop-sync.js),
 // setMuted, setHealth, sendNpc, sendChat, sendPrivate, npcFrame, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid,
@@ -214,6 +218,11 @@
   const sendTess = m => { if (!state.tessShared || state.room !== "live" || !ws || ws.readyState !== WebSocket.OPEN) return false; send(JSON.stringify({ t: "tess-guide", ...m })); return true; };
   const sendHockey = m => { if (!state.hockey || state.room !== "live" || !ws || ws.readyState !== WebSocket.OPEN) return false; send(JSON.stringify({ t: "hockey", ...m, v: 4 })); return true; };
   const studioEmit = message => { for (const fn of studioSubscribers) fn(message); };
+  // The Lecture Hall's screen share (lecture-share.js, worker/src/room-share.js): the room's word on who presents there.
+  const shareSubscribers = new Set();
+  const shareEmit = message => { for (const fn of shareSubscribers) fn(message); };
+  const subscribeShare = fn => { shareSubscribers.add(fn); return () => shareSubscribers.delete(fn); };
+  const setPresenting = (on) => { state.presenting = !!on; };
   const chatSubscribers = new Set();
   const privateSubscribers = new Set();
   const privateHeard = (msg) => { for (const fn of privateSubscribers) fn(msg); };
@@ -316,7 +325,7 @@
   // room: "off" (signed out or no backend), "connecting", "live", "paused" (hidden a while), or a kick that
 // stopped it ("replaced", "full").
   const offline = new URLSearchParams(location.search);
-  const state = { roomLocks: false, dance: false, lockedRooms: new Uint8Array(10), roomPin: "", roomPinRoom: -1, backend: false, games: [], me: null, donations: false, tess: false, voiceTurn: false, tessShared: false, tessGuide: null, highscores: false, highscoreSnapshots: false, reviews: false, logoutEpoch: 0, started: false,
+  const state = { share: null, presenting: false, roomLocks: false, dance: false, lockedRooms: new Uint8Array(10), roomPin: "", roomPinRoom: -1, backend: false, games: [], me: null, donations: false, tess: false, voiceTurn: false, tessShared: false, tessGuide: null, highscores: false, highscoreSnapshots: false, reviews: false, logoutEpoch: 0, started: false,
     resolved: offline.has("nosim") || offline.get("net") === "0" || location.protocol !== "http:" && location.protocol !== "https:",
     room: "off", selfId: 0, online: 0, released: null, loopEpoch: 0, zone: "outside", body: null, bodyKind: null, bodyName: null, hostId: 0, followers: 0, hostEpoch: 0, props: false, npcVersion: 0, catalogRequired: false, catalogMatch: false, catalog: null, doorway: false, pokerVoice: null, rail: new Set(), tableVoices: new Set(), tableOf: new Map(), tableListeners: 0,
     self: { x: NaN, y: NaN, z: NaN, zone: "" }, chatUnicode: false, privateChat: false, chalk: null, blendTo: null, blendT: 0, reactions: false, customHand: false, hand: false, handTone: 0, handEmoji: "",
@@ -514,6 +523,7 @@
     if (room !== "live" && state.duel) { state.duel = false; for (const fn of duelSubscribers) fn({ op: "lost" }); }
     if(room!=="live"){rollerState=null;for(const fn of rollerListeners)fn(null);suites.length=0;for(const fn of suiteSubscribers)fn(null);}
     if (room !== "live") { state.studio = null; state.connectionToken = ""; studioEmit({t:"studio-state",state:null}); }
+    if (room !== "live" && state.share) { state.share = null; shareEmit({ t: "share", id: 0, ended: "disconnected", lost: true }); }
     state.online = room === "live" ? remotes.size + 1 : 0;
     emit();
   };
@@ -714,6 +724,9 @@
       studioEmit(msg);
     } else if (msg.t === "studio-result") {
       studioEmit(msg);
+    } else if (msg.t === "share") {
+      state.share = msg;
+      shareEmit(msg);
     } else if (msg.t === "bf") {
       for (const fn of bfSubscribers) fn(msg);
     } else if (msg.t === "tess-guide") {
@@ -1396,6 +1409,8 @@
     if (cabinetAnchor) return;
     if (name === zone) return;
     if (name !== `sphere-${state.roomPinRoom}`) forgetRoomPin();
+    // A share is the room's word for one place: the next place's comes with its arrival.
+    state.share = null;
     // Between two zones of the main world nothing changes for voice: a crossing there is a level, whatever the zone.
     // Into the place being crossed into (voice-blend.js `place`): the crossing turns round as the room turns it, across
     // the arcade hallway's midpoint (#422) to the same crossing from its other end.
@@ -1468,6 +1483,9 @@
   const hiddenTick = () => {
     hiddenTimer = 0;
     if (!document.hidden || stopped || !state.me) return;
+    // Presenting a screen (lecture-share.js) usually hides this tab behind the one shared: the room, voice and the share
+    // stay until the presenter stops, and the five minutes start again from then.
+    if (state.presenting) { armHidden(); return; }
     if (hiddenStage < HIDDEN_WARN_BEFORE_MS.length) {
       BL.voice.warnLeaving(hiddenStage);
       const left = HIDDEN_WARN_BEFORE_MS[hiddenStage++];
@@ -2010,6 +2028,7 @@
     rosterSubscribers.clear();
     moveSubscribers.clear();
     studioSubscribers.clear();
+    shareSubscribers.clear();
     chatSubscribers.clear();
     chalkSubscribers.clear();
     walletSubscribers.clear();
@@ -2021,5 +2040,5 @@
     diagnostic = null;
   };
 
-  BL.net = { callLift, leaveLift, subscribeRollers, suiteCommand, subscribeSuites, useExhibit, subscribeExhibits, inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeReviews, subscribeCharacters, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
+  BL.net = { callLift, leaveLift, subscribeRollers, suiteCommand, subscribeSuites, useExhibit, subscribeExhibits, inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeReviews, subscribeCharacters, subscribeStudio, studioCommand, subscribeShare, setPresenting, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
 })();

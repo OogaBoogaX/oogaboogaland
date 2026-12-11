@@ -1,6 +1,6 @@
 // The Worker in front of Ooga Booga Land: the built page from static assets, GitHub sign-in under
 // /auth/*, the account API under /api/*, the totems' merge summaries under /api/totems/* and Repo Island's at /api/repo-totems, voice
-// signalling under /api/voice/*, Tess's answers at /api/tess, GitHub's review webhook at /api/github/webhook and the notices it makes at /api/reviews (review-notices.js), GitHub pictures at /api/avatar/<id> (avatar.js), who stands where for the World Map at /api/world and, pushed, /api/world/live (world.js, world-watch.js), /room, the island's live socket, /game/*, the sockets
+// signalling under /api/voice/* (and the Lecture Hall's screen share under /api/voice/share-*, room-share.js), Tess's answers at /api/tess, GitHub's review webhook at /api/github/webhook and the notices it makes at /api/reviews (review-notices.js), GitHub pictures at /api/avatar/<id> (avatar.js), who stands where for the World Map at /api/world and, pushed, /api/world/live (world.js, world-watch.js), /room, the island's live socket, /game/*, the sockets
 // of the games the Worker hosts itself (game-host.js), /donations/*, passed on to bananapayserver over the
 // DONATIONS binding, /inspect with its feed /api/inspect/ws, the Durable Object inspector (inspect.js), and the lecture
 // recordings under /media/lectures/* from R2 (lecture-audio.js), and the staged pictures under /art/*, kept a year (art-assets.js). Only those paths run this code (`run_worker_first` in wrangler.<env>.jsonc); every other path is
@@ -102,7 +102,7 @@ const handleVoice = async (request, env, url, ctx) => {
   if (!fromSite(request, env.SITE_ORIGIN)) return text("Forbidden", 403);
   const op = url.pathname.slice("/api/voice/".length);
   // Cleanup needs the account session and Room connection token, never a new character grant.
-  const cleanup = ["leave", "unpublish", "close"].includes(op);
+  const cleanup = ["leave", "unpublish", "close", "share-stop", "share-leave"].includes(op);
   const found = cleanup ? await getSessionForRemoval(request, env) : await serviceSession(request, env);
   if (found instanceof Response) return found;
   if (!found) return text("Sign in first", 401);
