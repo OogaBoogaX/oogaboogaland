@@ -198,6 +198,9 @@
       const principal = state.mode === "live" && state.session ? state.session.identity.principal : null;
       if (state.room && (!principal || !state.boot.features.chats || state.room.principal !== principal)) state = { ...state, room: null, zone: parseZone(null) };
       const room = state.room, key = principal && (room ? `${principal} ${room.id}` : state.boot.features.chats ? null : principal);
+      // The listening choices (each voice's own, everyone's level from the menu's Sound, the duelists' mute) are the
+      // signed-in account's, held with or without a feed (ooga-chat-media.js `identify`).
+      media.identify(principal ? state.session.identity.participant : null);
       if (key === listening) return;
       clearTimeout(relisten);
       relisten = 0;
@@ -211,7 +214,6 @@
       listening = key;
       if (key !== kept) roster.expect(state.zone);
       if (!key) return hear("off");
-      media.identify(state.session.identity.participant);
       feed = adapter.audience(state.boot, {
         message(msg) {
           if (msg && msg.type === "reaction") {

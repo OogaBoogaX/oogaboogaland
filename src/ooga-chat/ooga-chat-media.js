@@ -147,7 +147,10 @@
     let preferenceOwner = null, localVersion = 0;
     const mutedLocally = (id) => !!preferences.get(id)?.muted;
     const volumeOf = (id) => preferences.get(id)?.volume ?? 1;
-    const syncPreferences = (id = who) => {
+    // `named` is the account the page says is signed in (`identify`), which holds the choices while no audience
+    // connection names it (the chat list, between chats), so the menu's Sound is saved and kept there.
+    let named = null;
+    const syncPreferences = (id = who || named) => {
       const owner = participantId(id) ? id : null;
       if (owner === preferenceOwner) return;
       preferenceOwner = owner;
@@ -172,7 +175,7 @@
       localVersion++;
     };
     // The session can name the listener before an audience connection opens, so a panel can set a choice even then.
-    const identify = (id) => { syncPreferences(id); emit(); };
+    const identify = (id) => { named = participantId(id) ? id : null; syncPreferences(who || named); emit(); };
     const setPreference = (id, muted, volume) => {
       if (disposed || !preferenceOwner || !participantId(id) || id === preferenceOwner) return;
       const previous = preferences.get(id), nextMuted = muted ?? previous?.muted ?? false, nextVolume = volume ?? previous?.volume ?? 1;
