@@ -528,6 +528,7 @@
         s.state = "playing"; s.hands++;
         if (s.hands % REFILL_HANDS === 0) s.bank = Math.min(BANK_MAX, s.bank + BANK_REFILL);
       }
+      if (watchers.length) hear({ t: "deal", ids: seats.filter(s => s && s.inHand).map(s => s.id), big });
       advance(bb);
     };
     const legal = id => {
@@ -541,7 +542,7 @@
     };
     const play = (id, action, amount, timedOut) => {
       const l = legal(id); if (!l) throw new Error("Wait for your turn");
-      const s = seats[turn], from = turn;
+      const s = seats[turn], from = turn, seen = board.length, potBefore = pot(), opening = currentBet === 0;
       if (action !== "fold" && action !== "check" && action !== "call" && action !== "raise") throw new Error("Unknown action");
       if (action === "check" && l.call) throw new Error("You must call or fold");
       if (action === "raise" && (!l.canRaise || !Number.isSafeInteger(amount) || amount <= currentBet || amount > l.max || amount < l.min && amount !== l.max || amount !== l.max && amount % l.step)) throw new Error("Invalid raise; use the minimum or your all-in amount");
@@ -550,13 +551,17 @@
       else if (action === "check" || action === "call") {
         pay(s, l.call); s.lastAction = s.stack === 0 ? "All in" : l.call ? "Call" : "Check"; log(`${s.name} ${l.call ? `calls ${l.call}` : "checks"}`);
       } else if (action === "raise") {
-        const size = amount - currentBet, opening = currentBet === 0;
+        const size = amount - currentBet;
         pay(s, amount - s.roundBet); currentBet = amount;
         if (size >= lastRaise) lastRaise = size;
         s.lastAction = s.stack === 0 ? "All in" : opening ? "Bet" : "Raise";
         log(`${s.name} raises to ${amount}${s.stack === 0 ? " · all in" : ""}`);
       }
       s.acted = true; s.lastActedBet = currentBet; advance(from);
+      if (watchers.length) {
+        hear({ t: "act", id: s.id, street: seen, kind: action === "raise" ? (opening ? "bet" : "raise") : action === "call" && !l.call ? "check" : action, call: l.call, pot: potBefore });
+        if (phase === "showdown") hear({ t: "end", view: snapshot(null) });
+      }
     };
     const act = (id, action, amount) => play(id, action, amount, false);
     // A seat up from the table mid-hand, its turn or not (a computer opponent picked up): its hand folds, its stack goes
@@ -642,7 +647,15 @@
       s.rack -= add; s.stack += add; log(`${s.name} tops up to ${s.stack}`);
     };
     const newGame = () => { freshGame = true; };
-    const api = { join, leave, move, buyIn, topUp, choose, back, show, newGame, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, setActTime, start, act, quit, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
+    // What the table does in public, for a listener that learns how its players play (poker-mind.js): `watch(fn)` hears
+    // `{ t: "deal", ids, big }` as a hand is dealt (the seats dealt in), `{ t: "act", id, street, kind, call, pot }` for
+    // each action (`street` the board's length then, `kind` fold, check, call, bet or raise, `call` what it had to put
+    // in, `pot` before it) and `{ t: "end", view }` at a showdown, `view` the public snapshot with the hands turned up.
+    // Nothing it hears is private: no hole card but those every page sees.
+    const watchers = [];
+    const hear = e => { for (const fn of watchers) fn(e); };
+    const watch = fn => { watchers.push(fn); };
+    const api = { join, leave, move, buyIn, topUp, choose, back, show, newGame, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, setActTime, start, act, quit, tick, restamp, snapshot, watch, get version() { return version; }, get playing() { return playing(); } };
     // The whole table, deck and position in it included, for a hosted table's own storage (worker/src/games/poker.js), so
     // a restarted server object carries on with the same hand; `load` puts one back. Never sent to a page.
     if (!sealed) Object.assign(api, {

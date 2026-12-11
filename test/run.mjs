@@ -46984,7 +46984,9 @@ const pokerGlazingChecks = (BL) => {
       const k = G.parts(l), panes = nodesOf(b.root).filter(n => n.geometry && clear(n.geometry)), kinds = l ? [k.pane] : [k.pane, k.paneLow];
       const facing = panes.every(n => tris(n).every(t => { const nn = normalOf(t), c = t[0]; return nn[0] * -c[0] + nn[2] * -c[2] > 0; }));
       const frames = new Set([k.side, k.eastSide, k.end, k.barEnd, k.westFrame, k.westApron, k.bridgeTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd]);
-      const quiet = nodesOf(b.root).filter(n => n.geometry && !clear(n.geometry) && n.geometry.castShadow === false && !frames.has(n.geometry))
+      const foliage = [-1, 1].map(side => BL.pokerChapelLights.entryTree(l, side)[1]);
+      const oliveLeaves = foliage.every(g => g.castShadow === false && faces(g) > 0 && nodesOf(b.root).some(n => n.geometry === g));
+      const quiet = oliveLeaves && nodesOf(b.root).filter(n => n.geometry && !clear(n.geometry) && n.geometry.castShadow === false && !frames.has(n.geometry) && !foliage.includes(n.geometry))
         .every(n => { const g = n.geometry; for (let i = 0; i < faces(g); i++) if (!(faceAt(g, i).emissive >= 0.5)) return false; return true; });
       const low = k.paneLow, lowOk = low.glassOpacity > V.GLAZE.opacity && low.glassOpacity <= 0.2 && low.castShadow === false && [...Array(faces(low)).keys()].every(i => faceAt(low, i).emissive === 1);
       return panes.length >= 40 && panes.every(n => kinds.includes(n.geometry)) && kinds.every(g => panes.some(n => n.geometry === g)) && b.glass.length === kinds.length && kinds.every(g => b.glass.includes(g)) &&
@@ -47036,7 +47038,7 @@ const pokerGlazingChecks = (BL) => {
         const reach = (G.SIDE_X - x) / d[0], atZ = z + reach * d[2], atY = 1.7 + reach * d[1];
         if (d[0] > 0 && Math.abs(atZ) < G.OPEN && atY < G.HEAD) continue;
         const westT=(G.WEST_X-x)/d[0];
-        if(d[0]<0 && Math.abs(z+westT*d[2])<G.OPEN-1.56 && o[1]+westT*d[1]<G.OPEN_TOP-.55)continue;
+        if(d[0]<0 && Math.abs(z+westT*d[2])<G.OPEN && o[1]+westT*d[1]<G.westDoor.top)continue;
         // The lift opens through the wing roof. A ray can escape only inside its footprint.
         if(d[1]>0){
           const t=(V.FOOT-o[1])/d[1];
@@ -47053,6 +47055,12 @@ const pokerGlazingChecks = (BL) => {
         if (!(s < Infinity) || p[1] >= 17 || (p[0] > LX || p[0] < west) || Math.abs(p[2]) > G.SILL.endOuter + 0.1) escaped.push([x, z, e, k]);
       }
       const roofRay=(x,z)=>first([x,8,z],[0,1,0],high).s;
+      // Sample the bay itself: both sides are clear below one continuous upper pane.
+      const westPanes=room.glazing.panes().filter(p=>p.wall==="-x" && Math.abs(p.cz)<G.OPEN);
+      const transom=westPanes.filter(p=>p.y0<G.OPEN_TOP);
+      record(`poker glazing: the olive entry stays clear below one full-width transom (${tag})`,
+        transom.length===1 && transom[0].cz===0 && transom[0].halfW===G.OPEN &&
+        transom[0].y0===G.westDoor.top && transom[0].y1===G.OPEN_TOP && transom[0].members.length===0);
       // The shaft is open to the sky, and glazing meets its three edges inside the hall.
       record(`poker lift: open shaft against the end wall and flat roof on the three casino sides (${tag})`,
         roofRay(lift.x,lift.z)===Infinity && G.COLUMN_Z.filter(z=>Math.abs(z-lift.z)<lift.half).every(z=>roofRay(lift.x,z)===Infinity) &&
@@ -47158,7 +47166,7 @@ const pokerGlazingChecks = (BL) => {
         !P.walkable(lift.x,lift.floorExitZ,lift.x,lift.z,0,2,{bodyRadius:.4});
       record("poker glazing: the service bar remains, both cashiers meet the Bifrost marble corners and the foyer stays clear",
         colsOk && slots && boxes,JSON.stringify({cols:cols.length,slots,boxes}));
-      // Rule: the glazing adds no walk block, no pick target, no point light and nothing in the vault's root: the room
+      // The planters are the entry’s two walk blocks. The glazing adds no pick target, point light or vault part: the room
       // keeps its three top-level parts, the club's furniture and lights are the same list, the walk bounds hold at the
       // glass, and every sconce flame and cup glows with no light of its own.
       const kit = new Set(nodesOf(full.root).map(n => n.geometry).filter(Boolean)), vaultKit = nodesOf(room.vault.root).some(n => kit.has(n.geometry) && n.geometry !== undefined);
@@ -47216,7 +47224,10 @@ const pokerGlazingChecks = (BL) => {
       const wallSeats = couches.length === 4 && [-1, 1].every(side => couches.filter(f => Math.sign(f.x) === side).length === 2) &&
         couches.every(f => f.solid && !P.walkable(f.x,f.z,f.x,f.z,0,2,{bodyRadius:.4})) && room.wallSeats.length === 12 &&
         couches.every(f => P.BLACKJACK.every(t => BL.blackjackFloor.hallSeats.every(c => Math.abs(t.x + c.x + c.nx - f.x) > f.hx + .5 || Math.abs(t.z + c.z + c.nz - f.z) > f.hz + .5)));
-      const quiet = westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 40 &&
+      const pots=P.FURNITURE.filter(f=>f.kind==="chapelEntryPlanter");
+      const planterBlocks=pots.length===2 && G.entryPlanters.every(bed=>pots.some(f=>f.x===bed.x && f.z===bed.z &&
+        f.hx===bed.radius && f.hz===bed.radius && f.solid && !P.walkable(f.x,f.z,f.x,f.z,0,2,{bodyRadius:.4})));
+      const quiet = planterBlocks && westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "chapelEntryPlanter" && f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 40 &&
         P.walkable(22.5, 0, 23.5, 0, 0, 2, { bodyRadius: 0.4 }) && !P.walkable(0, 35, 0, 37, 0, 2, { bodyRadius: 0.4 }) && room.glazing.root.parent === env;
       const sconces = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).flame), cups = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).cup);
       const pier = cols.find(n=>n.position.x<0 && n.position.z===G.COLUMN_Z[5]);
@@ -47224,7 +47235,7 @@ const pokerGlazingChecks = (BL) => {
       const clearPier = !room.hall.root.children.some(n => n.position.x === BL.pokerHalving.x && n.position.z === BL.pokerHalving.z && n.position.y > G.SCONCE_Y + .5);
       const placedLights = pier && wallLamp && clearPier && sconces.length === 16 && sconces.every(n => Math.abs(n.position.y - G.SCONCE_Y) < 1e-9 && Math.abs(n.position.x-(G.columnX(Math.sign(n.position.x),n.position.z)-Math.sign(n.position.x)*.41)) < 1e-9) &&
         cups.length === 48 && cups.every(n => n.position.y === 0 && n.position.x < G.SIDE_X && n.position.x > G.WEST_X);
-      record("poker glazing: no walk block, pick target, point light or vault part is added, and the room keeps its three top-level parts",
+      record("poker glazing: the entry pots block their footprints, the west aisle stays clear and the room keeps its lights and top-level parts",
         quiet && !vaultKit && placedLights && room.root.children.length === 2 + room.tables.length, JSON.stringify({ quiet, vaultKit, sconces: sconces.length, cups: cups.length }));
     }
     {
@@ -60591,7 +60602,7 @@ const unitChecks = async () => {
     width: 0, height: 0,
     getContext: () => ({
       canvas: null, fillRect() {}, clearRect() {}, drawImage() {}, save() {}, restore() {},
-      setTransform() {}, translate() {}, scale() {}, beginPath() {}, moveTo() {}, lineTo() {},
+      setTransform() {}, translate() {}, scale() {}, beginPath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {},
       closePath() {}, fill() {}, stroke() {}, arc() {}, rect() {}, clip() {},
       measureText: () => ({ width: 0 }), fillText() {}, strokeText() {}, createLinearGradient: () => ({ addColorStop() {} }),
       getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(Math.max(1, w * h * 4)), width: w, height: h }),
