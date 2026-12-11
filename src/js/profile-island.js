@@ -23,8 +23,10 @@
       BL.profileSayings = next;
     } catch { /* the files' own lines stay */ }
   };
+  // Only a page served over http(s) has a Worker to ask: one opened from disk has none.
+  const served = /^https?:$/.test(location.protocol);
   let asked = false;
-  net.subscribe(() => { if (!asked && net.state.backend) { asked = true; readSayings(); } });
+  net.subscribe(() => { if (!asked && served && net.state.backend) { asked = true; readSayings(); } });
 
   const mine = () => { const own = net.state.me && net.ownCharacter(); return own ? own.handle : null; };
   const local = (handle) => {
@@ -33,7 +35,7 @@
   };
   const dialog = BL.characterProfile.create({
     load: async (handle) => {
-      if (!net.state.backend) return local(handle);
+      if (!served || !net.state.backend) return local(handle);
       try {
         const res = await fetch(`/api/profile/${encodeURIComponent(handle)}`, { credentials: "same-origin", cache: "no-store" });
         const data = res.ok ? await res.json() : null;
