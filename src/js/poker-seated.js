@@ -892,7 +892,7 @@
     };
     amount.addEventListener("focus", onAmountFocus); amount.addEventListener("keydown", onAmountKey); amount.addEventListener("change", typed); amount.addEventListener("blur", typed);
     for (const host of tab ? [el, tab] : [el]) { host.addEventListener("click", onClick); host.addEventListener("input", onInput); }
-    // On the visitor's turn Fold folds only when held (`pokerHud.holdToFold`); waiting, its click still chooses Check/Fold ahead.
+    // On the visitor's turn Fold folds only when held, if they chose to hold it (`pokerHud.holdToFold`); waiting, its click still chooses Check/Fold ahead.
     const foldHold = foldB ? BL.pokerHud.holdToFold(foldB, () => actions.dataset.mode === "turn", () => act("fold", 0, version)) : null;
     // A press of the pointer anywhere in the seated panels gives the focus back to the page once it lets go (a button, the
     // slider, an emote, the rail's grips), so the table's keys (Space to peek, F, C, R…) work straight after, as they do
