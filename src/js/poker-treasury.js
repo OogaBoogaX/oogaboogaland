@@ -72,11 +72,54 @@
     const xs=[...new Set(cuts)].sort((a,b)=>a-b),zs=[z0];
     for(let z=firstRow;z<z1;z+=r)if(z>z0)zs.push(z);
     zs.push(z1);
+    // Remove the slab's grid inside the square surrounding the compass. The cut
+    // goes 82 mm below grade, leaving the underside of the vault ice intact.
+    const cz=BL.pokerTreasuryLayout.deck.centerZ,R=5.65,tau=2*Math.PI;
+    xs.push(-R,R);zs.push(cz-R,cz+R);xs.sort((a,b)=>a-b);zs.sort((a,b)=>a-b);
+    const compass=(angle,r,h=0)=>[Math.sin(angle)*r,cz-Math.cos(angle)*r,h];
+    const cell=(pts,tone,emissive=.34)=>{
+      const ids=pts.map(([x,z,d])=>M.pushVert(g,x,deck-d,z));
+      let area=0;
+      for(let j=0;j<pts.length;j++){const a=pts[j],b=pts[(j+1)%pts.length];area+=a[0]*b[1]-a[1]*b[0];}
+      if(Math.abs(area)>1e-10)M.face(g,area>0?ids.reverse():ids,typeof tone==="string"?rgb(tone):tone,{emissive});
+    };
+    const dark="#16394f",edge="#347998",blue="#3fc1e6",glow="#9bf7ff",pearl="#e6ffff";
+    const ring=(a,b,ra,rb,da,db,col,e)=>cell([compass(a,ra,da),compass(b,ra,da),compass(b,rb,db),compass(a,rb,db)],col,e);
+    const cover=a=>R/Math.max(Math.abs(Math.cos(a)),Math.abs(Math.sin(a)));
+    for(let i=0;i<256;i++){
+      const a=tau*i/256,b=tau*(i+1)/256;
+      cell([[0,cz,0],compass(a,2.66),compass(b,2.66)],body);
+      for(const [r,s,h,k,color,e] of [
+        [2.66,2.72,0,.054,dark,.32],[2.72,2.79,.054,.067,glow,1.2],[2.79,2.84,.067,0,blue,.67],
+        [2.84,2.96,0,0,edge,.35],[2.96,3,0,.035,pearl,.92],
+        [4.85,4.92,.014,.061,dark,.26],[4.92,4.978,.061,.061,glow,1.27],[4.978,5.025,.061,0,blue,.61],
+        [5.025,5.34,0,0,"#295367",.38],[5.34,5.405,0,.05,dark,.3],[5.405,5.455,.05,.05,glow,1.08],[5.455,5.53,.05,0,blue,.65]
+      ])ring(a,b,r,s,h,k,color,e);
+      cell([compass(a,5.53),compass(b,5.53),compass(b,cover(b)),compass(a,cover(a))],body);
+    }
+    // Sixteen asymmetric, V-cut needles. Each has a dark cheek, a luminous
+    // thread down the centre and a frosted bevel on the opposite wall.
+    for(let k=0;k<16;k++){
+      const a=tau*k/16,span=tau/32,tip=k%4===0?4.79:k%2===0?4.39:3.81;
+      const p=compass(a,tip,.071),base=compass(a,3,.035);
+      for(const s of [-1,1]){
+        const q=compass(a+s*span,3,.035),shoulder=compass(a+s*span*.64,3.35,.013);
+        const ridge=compass(a+s*.016,3.04,.082),ridge2=compass(a+s*.009,tip-.085,.082);
+        cell([base,ridge,ridge2,p],pearl,1.36);
+        cell([base,q,shoulder,ridge],s<0?dark:edge,.38);
+        cell([ridge,shoulder,p,ridge2],s<0?"#3087ae":"#87f2ff",s<0?.61:1.11);
+        const outer=compass(a+s*span,4.85,.014);
+        cell([q,outer,shoulder],"#4d879f",.36);
+        cell([shoulder,outer,p],s<0?"#23536e":"#42768b",.36);
+        for(let j=0;j<8;j++)cell([p,compass(a+s*span*j/8,4.85,.014),compass(a+s*span*(j+1)/8,4.85,.014)],"#436d86",.37);
+      }
+    }
     const depth=x=>channels.includes(x)?.036:0;
     for(let i=1;i<xs.length;i++){
       const a=xs[i-1],c=xs[i],mid=(a+c)/2,da=depth(a),dc=depth(c);
       for(let j=1;j<zs.length;j++){
         const b=zs[j-1],d=zs[j];
+        if(Math.abs(mid)<R && Math.abs((b+d)/2-cz)<R)continue;
         if(field(mid) && c-a===r && d-b===r){diamond(a,b);continue;}
         if(da || dc){
           const near=b===z0?0:1,far=d===z1?0:1;

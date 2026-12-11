@@ -4901,6 +4901,7 @@
     room.hall.iceChain.update(dt,calm,sealNote);
     room.hall.update(dt, elapsed, calm, room.root.visible, camera);
     if(salons.high.deck.visible){
+      salons.high.concert.play(elapsed,calm);
       const bear=salons.high.bear,yaw=BL.pokerBull.pose.yaw,turn=yaw-bear.pedestal.rotation.y;
       const p=avatar.root.position,feet=p.y-avatar.baseY;
       if(turn && salon===2 && pilot.player===avatar && !avatar.hop && !liftRide &&

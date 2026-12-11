@@ -78,16 +78,24 @@
       [.277,.084,.081,blue],[.347,.133,.121,clear],[.43,.127,.111,blue],
       [.665,.068,.064,blue],[.773,.054,.055,deep],[.842,.075,.071,clear],
       [.893,.113,.106,blue],[.952,.113,.106,clear]],lite);
-    const pier=shaft([[.135,.19,.18,blue],[.218,.19,.18,blue],[.255,.153,.144,clear],
-      [.842,.141,.135,blue],[.884,.179,.167,clear],[.955,.179,.167,blue]],lite);
-    for(const [x,z] of path)mount(deck,pier,x,z);
+    // A structural lantern pier at every corner, including both sides of the lift.
+    // Divide each complete run first. Only the spaces between piers take spindles.
+    const pier=shaft([[.125,.261,.261,blue],[.228,.261,.261,clear],[.29,.206,.206,blue],
+      [.785,.206,.206,blue],[.867,.252,.252,clear],[.965,.252,.252,blue]],lite);
+    const posts=[];
     for(let i=0;i<dirs.length;i++){
-      const [dx,dz,len]=dirs[i],[x,z]=path[i],count=Math.max(1,Math.round(len/.66)),yaw=Math.atan2(-dz,dx);
-      for(let j=1;j<count;j++){
-        const d=len*j/count;
-        mount(deck,spindle,x+dx*d,z+dz*d,yaw);
+      const [dx,dz,len]=dirs[i],[x,z]=path[i],bays=Math.max(1,Math.round(len/5.05));
+      const pitch=len/bays,divisions=Math.max(1,Math.round(pitch/.66)),yaw=Math.atan2(-dz,dx);
+      for(let bay=0;bay<bays;bay++){
+        const px=x+dx*pitch*bay,pz=z+dz*pitch*bay;
+        posts.push([px,pz]);mount(deck,pier,px,pz);
+        for(let j=1;j<divisions;j++){
+          const d=pitch*j/divisions;
+          mount(deck,spindle,px+dx*d,pz+dz*d,yaw);
+        }
       }
     }
+    return posts;
   };
   BL.highRollerIce=Object.freeze({build,finish,onTop,topY});
 })();

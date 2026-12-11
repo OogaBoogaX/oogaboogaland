@@ -345,7 +345,7 @@
     const chapelView=eye=>{if(windowLight.visible)heirlooms?.view(eye);};
     show(-1);
     const dispose=()=>{
-      lighting.abort();lounge.reset();heirlooms?.dispose();disposeStaff();
+      lighting.abort();lounge.reset();heirlooms?.dispose();disposeStaff();high.concert.dispose();
       for(const table of high.blackjack)table.agent.dispose();
     };
     return { root, solids, targets, chairs, roofSeats, car, liftPose, plantFeet, guardDoor, porters, showStaff, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},

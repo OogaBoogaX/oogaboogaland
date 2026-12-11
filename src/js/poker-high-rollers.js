@@ -357,13 +357,16 @@
       for(const face of [-1,1])add(deck,plate.geometry,mx+face*.085*Math.sin(yaw),2.89,mz+face*.085*Math.cos(yaw),yaw+(face<0?Math.PI:0));
     }
     const {x:liftX,z:liftZ,half}=BL.pokerVault.LIFT;
-    BL.highRollerIce.build(deck,lite);
+    const lampPosts=BL.highRollerIce.build(deck,lite);
     const bear=BL.pokerIceBear.build(deck,add,lite,centerZ);
+    const concert=BL.pokerConcert.build(deck,centerZ,lampPosts);
+    block(0,concert.stageZ,6.12,2.67);
+    solids[solids.length-1].oval=true;
     // The rear shaft wall supplies the rest of the sill, right up to the car floor.
     const rearZ=liftZ-half;
     box(liftX,-.06,(rearZ+bounds.z1)/2,4.5,.12,rearZ-bounds.z1,"#86b5c8");
     add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
-    return {deck,bear,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights)};
+    return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights)};
   };
   // Joined island sign glyphs, carved in relief. Bright faces and blue cut edges read against the ice.
   const liftInscription=()=>{
