@@ -74,6 +74,8 @@
   };
   BL.destinationMap = BL.destinationMap.create({ current: () => active, ready: () => !!active && !transition });
   const minimap = BL.minimap.create({ current: () => active, ready: () => !!active && !transition });
+  // Map opens the full minimap wherever it can draw, and its own dialog elsewhere.
+  BL.destinationMap.useMerged({ open: () => minimap.open(), close: chosen => minimap.close(chosen) });
   let helpHeld = false;
   // Both panels pause the scene. A pad keeps working inside them: its Menus context reaches no scene while they show.
   const controlsHelp = BL.controlsHelp.create({ current: () => active, ready: () => !!active && !transition,
@@ -947,8 +949,12 @@
     if (key === "b" && !DEBUG && !(active.ownKey && active.ownKey(e))) return;
     const used = active.onKey(e);
     if (key === "h" && plain && !used && window.BL.reactions.toggleHand()) e.preventDefault();
-    // I turns the minimap on and off where the scene had no use for it.
-    if (key === "i" && plain && !e.shiftKey && !used && !e.repeat) { e.preventDefault(); minimap.toggle(); }
+    // Where the scene had no use for it, I opens the map and Shift+I shows or hides the corner minimap.
+    if (key === "i" && plain && !used && !e.repeat) {
+      e.preventDefault();
+      if (e.shiftKey) minimap.toggle();
+      else BL.destinationMap.open();
+    }
   };
   const onVisibility = () => {
     // A hidden tab holds no sockets; the chain's REST polls already skip themselves while hidden.
