@@ -4450,6 +4450,9 @@
     // The polished floor mirrors the room on WebGL: its gloss sheet stands on the scene's root, off the room's. The night
     // stands over the vault beside the room.
     if (room.floor.gloss && renderer.kind === "webgl2") S.addChild(hallSide, room.floor.gloss);
+    // The walkway and bridge polish lies a few centimetres over the floor's plane, so it draws the floor's capture
+    // whenever both are on screen rather than taking the second capture slot for a second redraw of the hall.
+    if (room.floor.gloss && crossingBridge.polish) crossingBridge.polish.geometry.reflectionShare = room.floor.gloss.geometry;
     plaqueShine = null;
     if (renderer.kind === "webgl2") {
       plaqueShine = S.createNode({ sightHidden: true }); plaqueShine.visible = false;
