@@ -428,12 +428,15 @@
     return true; };
   const extraText = (v) => `,"gx":[${v[0]},${v[1]},${v[2]},${v[3]},${v[4]}]`;
   let gxHas = false;
-  let gKnown = false, poseHasG = false, jetSent = 0, weaponSent = 0, visualKnown = false, danceSent = -1;
+  let gKnown = false, poseHasG = false, jetSent = 0, weaponSent = 0, signatureSent = 0, visualKnown = false, danceSent = -1;
   // A pose's visual state (crew.js `visualState`), each number between its low and high; an older page sends the
   // first 17 alone, without the body's own pose (`VISUAL_BODY` on).
   // A player's dance number (the Block Party's, timechain-party-dance.js: 0 standing still, 1 to 9 a move each), where
   // the room's welcome lists DANCE_FEATURE: 0 to DANCE_MAX, or -1 for none said.
   const DANCE_FEATURE = "dance-v1", DANCE_MAX = 9;
+  // A player's signature flags (crew.js `signatureFlags`: its colourway, its count of mask puffs, a foot rocket's
+  // burn), which `crew.visualState` hangs on the visual array as `signature` and the pose sends as `sg`; 0 is none.
+  const signatureOf = (n) => Number.isInteger(n) && n > 0 && n <= 255 ? n : 0;
   const danceOf = (d) => Number.isInteger(d) && d >= 0 && d <= DANCE_MAX ? d : -1;
   const VISUAL_LOWS = [-157, -157, -314, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -50, -100, 0, -157, 0];
   const VISUAL_LIMITS = [157, 157, 314, 16383, 240, 1200, 560, 440, 320, 1240, 100, 750, 1300, 280, 2000, 31, 31, 2628, 50, 100, 1, 157, 100];
@@ -600,6 +603,7 @@
     if (Array.isArray(p.gx) && p.gx.length === 5) readGorillaExtra(rec, p.gx);
     rec.jet = Number.isInteger(p.j) && p.j > 0 && p.j <= 7 ? p.j : 0;
     rec.weapon = Number.isInteger(p.w) && p.w > 0 && p.w <= 255 ? p.w : 0;
+    rec.signature = signatureOf(p.sg);
     rec.dance = danceOf(p.d);
     readVisual(rec, p.v, p.va);
     readRest(rec, p.r);
@@ -739,7 +743,7 @@
         }
         rec.x = ps[i + 1]; rec.y = ps[i + 2]; rec.z = ps[i + 3]; rec.yaw = ps[i + 4];
         // `js` lists every jetpack and `ws` every weapon; anyone in the snapshot left out has none.
-        rec.jet = rec.weapon = 0;
+        rec.jet = rec.weapon = rec.signature = 0;
         rec.visual = null;
         rec.rest = undefined;
         rec.dance = -1;
@@ -766,6 +770,11 @@
         if (rec && Number.isInteger(w) && w > 0 && w <= 255) rec.weapon = w;
       }
       // `ds` lists the dance number of everyone whose page sends one (the Block Party's); -1 for the rest.
+      const sgs = msg.sgs;
+      if (Array.isArray(sgs)) for (let i = 0; i + 1 < sgs.length; i += 2) {
+        const rec = remotes.get(sgs[i]);
+        if (rec) rec.signature = signatureOf(sgs[i + 1]);
+      }
       const ds = msg.ds;
       if (Array.isArray(ds)) for (let i = 0; i + 1 < ds.length; i += 2) {
         const rec = remotes.get(ds[i]);
@@ -859,7 +868,7 @@
         // live sample rather than replayed with a fresh room timestamp.
         if (visualKnown) { visualSent[3] &= 7; for (let i = 4; i < 15; i++) visualSent[i] = 0; for (let i = VISUAL_BODY; i < VISUAL_SIZE; i++) visualSent[i] = 0; }
         const extra = state.bodyKind === "gorilla" && poseHasG ? `,"g":[${gSent[0]},${gSent[1].toFixed(3)},${gSent[2].toFixed(3)},${gSent[3].toFixed(3)},${gSent[4].toFixed(3)},${gSent[5].toFixed(3)}]` + (gxHas ? extraText(gxSent) : "")
-          : (jetSent ? `,"j":${jetSent}` : "") + (weaponSent ? `,"w":${weaponSent}` : "") + (visualKnown ? `,"v":[${visualSent.join(",")}]` : "")
+          : (jetSent ? `,"j":${jetSent}` : "") + (weaponSent ? `,"w":${weaponSent}` : "") + (signatureSent ? `,"sg":${signatureSent}` : "") + (visualKnown ? `,"v":[${visualSent.join(",")}]` : "")
             + (state.dance && danceSent >= 0 ? `,"d":${danceSent}` : "")
             + (restKnown ? restActive ? `,"r":[${restSent.join(",")}]` : ',"r":0' : "");
         send(`{"t":"pose","x":${px.toFixed(3)},"y":${py.toFixed(3)},"z":${pz.toFixed(3)},"yaw":${pyaw.toFixed(3)}${extra}}`);
@@ -903,7 +912,7 @@
         rec.bodyKind = bodyKind(rec.body);
         rec.bodyName = bodyName(rec.body);
         rec.g = rec.gx = null;
-        rec.jet = rec.weapon = 0;
+        rec.jet = rec.weapon = rec.signature = 0;
         rec.visual = null;
         rec.rest = undefined;
         rec.dance = -1;
@@ -1523,7 +1532,7 @@
     state.bodyName = bodyName(name);
     poseAt = 0; px = NaN;
     gKnown = poseHasG = gxHas = false;
-    jetSent = weaponSent = 0; visualKnown = false; restKnown = restActive = false; danceSent = -1;
+    jetSent = weaponSent = signatureSent = 0; visualKnown = false; restKnown = restActive = false; danceSent = -1;
     sendBody();
     // The room starts another actor at full health.
     hpSent = 100; koSent = false; hpAt = 0;
@@ -1708,7 +1717,8 @@
     if (state.bodyKind === "gorilla" || !validVisual(visual)) visual = null;
     if (state.bodyKind === "gorilla" || !validRest(rest)) rest = 0;
     dance = state.dance && state.bodyKind !== "gorilla" ? danceOf(dance) : -1;
-    let changed = !!g && !gKnown || jet !== jetSent || weapon !== weaponSent || !!visual !== visualKnown || dance !== danceSent
+    const signature = visual ? signatureOf(visual.signature) : 0;
+    let changed = !!g && !gKnown || jet !== jetSent || weapon !== weaponSent || signature !== signatureSent || !!visual !== visualKnown || dance !== danceSent
       || state.bodyKind !== "gorilla" && (!restKnown || !!rest !== restActive);
     if (rest && !changed) for (let i = 0; i < 6; i++) if (rest[i] !== restSent[i]) { changed = true; break; }
     if (visual && !changed) for (let i = 0; i < visual.length; i++) if (visual[i] !== visualSent[i]) { changed = true; break; }
@@ -1732,8 +1742,9 @@
       if (gx) { gxSent.set(gx); extra += extraText(gx); }
     }
     gxHas = !!gx;
-    jetSent = jet; weaponSent = weapon; danceSent = dance;
+    jetSent = jet; weaponSent = weapon; signatureSent = signature; danceSent = dance;
     if (jet) extra += `,"j":${jet}`;
+    if (signature) extra += `,"sg":${signature}`;
     if (dance >= 0) extra += `,"d":${dance}`;
     if (weapon) extra += `,"w":${weapon}`;
     visualKnown = !!visual;

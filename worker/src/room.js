@@ -332,11 +332,11 @@ export class Room extends DurableObject {
 
   attachment(p) {
     const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null } : {};
-    return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, w: p.w, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
+    return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
   }
 
   view(p) {
-    return { id: p.id, login: p.login, display: p.display, body: p.body, zone: p.zone, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, w: p.w, v: p.v, va: p.va, r: p.r, d: p.d, voice: inVoice(p), muted: p.muted, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, blendTo: p.blendTo, blendK: p.blendK,
+    return { id: p.id, login: p.login, display: p.display, body: p.body, zone: p.zone, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: inVoice(p), muted: p.muted, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, blendTo: p.blendTo, blendK: p.blendK,
       ...(this.inCall(p) ? { call: true } : {}) };
   }
 
@@ -1260,6 +1260,7 @@ export class Room extends DurableObject {
       const ooga = !!p.body && !p.body.startsWith("gorilla:");
       p.j = ooga && msg.j ? msg.j : 0;
       p.w = ooga && msg.w ? msg.w : 0;
+      p.sg = ooga && msg.sg ? msg.sg : 0;
       p.v = ooga && msg.v ? msg.v : null; p.va = p.v ? p.seenAt : 0;
       p.r = ooga ? msg.r : undefined;
       p.d = ooga ? msg.d : undefined;
@@ -1461,7 +1462,7 @@ export class Room extends DurableObject {
       p.hp = 100;
       p.ko = false;
       p.g = p.gx = null;
-      p.j = p.w = 0; p.v = null; p.va = 0; p.r = undefined; p.d = undefined;
+      p.j = p.w = p.sg = 0; p.v = null; p.va = 0; p.r = undefined; p.d = undefined;
       if (!p.body) this.leaveStudio(p);
       this.broadcast({ t: "body", id: p.id, name: p.body });
       if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.changed(this, p);
@@ -1548,7 +1549,7 @@ export class Room extends DurableObject {
     // No await between checking and assigning: concurrent requests have exactly one winner.
     const at = seat.outdoor ? CABINETS.slot(msg.slot) : seat;
     p.cabinet = { id: msg.id, q: msg.q };
-    p.x = at.x; p.y = at.y; p.z = at.z; p.yaw = at.yaw; p.g = p.gx = null; p.j = p.w = 0; p.v = null; p.va = 0; p.r = undefined; p.d = undefined;
+    p.x = at.x; p.y = at.y; p.z = at.z; p.yaw = at.yaw; p.g = p.gx = null; p.j = p.w = p.sg = 0; p.v = null; p.va = 0; p.r = undefined; p.d = undefined;
     p.blendTo = null; p.blendK = 0;
     audienceRoom.check(this, p);
     // A seat drops the player's duel frames and poses (above), so a duel or challenge under way ends here.
@@ -1624,7 +1625,7 @@ export class Room extends DurableObject {
     this.send(p.ws, { t: "release", name: p.body, reason });
     p.body = null;
     p.g = p.gx = null;
-    p.j = p.w = 0; p.v = null; p.va = 0; p.r = undefined; p.d = undefined;
+    p.j = p.w = p.sg = 0; p.v = null; p.va = 0; p.r = undefined; p.d = undefined;
     this.leaveStudio(p);
     this.chalkLetGo(p);
     audienceRoom.check(this, p);
@@ -1715,13 +1716,14 @@ export class Room extends DurableObject {
 
   // The `state` frame for these players: each one's pose and what it carries (see the wire format in protocol.js).
   stateOf(players) {
-    const ps = [], gs = [], gxs = [], js = [], weapons = [], visuals = [], rests = [], dances = [];
+    const ps = [], gs = [], gxs = [], js = [], weapons = [], signatures = [], visuals = [], rests = [], dances = [];
     for (const p of players) {
       ps.push(p.id, p.x, p.y, p.z, p.yaw);
       if (p.g) gs.push(p.id, ...p.g);
       if (p.g && p.gx) gxs.push(p.id, ...p.gx);
       if (p.j) js.push(p.id, p.j);
       if (p.w) weapons.push(p.id, p.w);
+      if (p.sg) signatures.push(p.id, p.sg);
       if (p.v) visuals.push([p.id, p.va, ...p.v]);
       if (p.r !== undefined) rests.push(p.r === 0 ? [p.id, 0] : [p.id, ...p.r]);
       if (p.d !== undefined) dances.push(p.id, p.d);
@@ -1731,6 +1733,7 @@ export class Room extends DurableObject {
     if (gxs.length) state.gxs = gxs;
     if (js.length) state.js = js;
     if (weapons.length) state.ws = weapons;
+    if (signatures.length) state.sgs = signatures;
     if (visuals.length) state.vs = visuals;
     if (rests.length) state.rs = rests;
     if (dances.length) state.ds = dances;

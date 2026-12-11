@@ -331,9 +331,8 @@
     }
     // N spins a driven Ooga's nunchaku, C changes the colourway of one built with two.
     if (BL.controls.matches(e, "twirl") && !e.repeat && crew.twirl()) return;
-    // B puffs the Bitcoin mark from a driven Ooga's gas mask; the director passes the key on for one (`ownKey`).
-    if (BL.controls.matches(e, "puff") && crew.player?.traits.gasMask) { if (!e.repeat) crew.puff(); return; }
-    if (BL.controls.matches(e, "tint") && !e.repeat && crew.toggleTint(crew.player)) return;
+    // B plays the driven Ooga's signature (crew.js `signatureOf`); the director passes the key on for one (`ownKey`).
+    if (BL.controls.matches(e, "signature") && BL.crew.signatureOf(crew.player)) { if (!e.repeat) crew.signature(); return; }
     if (BL.controls.matches(e, "swapWeapon")) pilot.weaponAction("weapon-toggle");
     if (BL.controls.matches(e, "attack")) pilot.weaponAction("weapon-fire");
     if (e.key === "b" || e.key === "B") addTestBananas(testBananas);
@@ -533,7 +532,7 @@
     voiceZone: "lab.hall",
     micKey: true,
     id: "lab", enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, leave, stats, liveGeometry,
-    ownKey: e => BL.controls.matches(e, "puff") && !!crew?.player?.traits.gasMask,
+    ownKey: e => BL.controls.matches(e, "signature") && !!BL.crew.signatureOf(crew?.player),
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null, summonAgent: null,
     get inMotion() {
       return pile.inMotion || fx.inMotion;
@@ -544,8 +543,7 @@
     const H = BL.controlsHelp, help = pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon"]), player = pilot.player;
     if (!touch && player) {
       if (!pilot.birdsEye && player.traits.nunchaku && player.state !== "sleeping" && !player.camp.burning && !player.camp.rolling) help.rows.push(H.row(BL.controls.shortcutKeys("twirl"), "Twirl nunchaku"));
-      if (player.tint) help.rows.push(H.row(BL.controls.shortcutKeys("tint"), "Change colourway"));
-      if (player.traits.gasMask) help.rows.push(H.row(BL.controls.shortcutKeys("puff"), "Puff a ₿ from your mask"));
+      if (BL.crew.signatureOf(player)) help.rows.push(H.row(BL.controls.shortcutKeys("signature"), BL.crew.SIGNATURES[BL.crew.signatureOf(player)]));
     }
     help.title = "Lab · " + help.title; return help;
   };
