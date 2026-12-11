@@ -186,19 +186,24 @@
   // continuous with ordinary swimming. The opening leg passes the bar and the return clears the dry vault.
   const PERIOD=180, INTERVAL=60;
   // This circuit fits the rear basin. Offshore pods follow the same lunge at their own feeding sites.
-  const course=[[0,29,-6,-52],[11,37,-5.8,-52],[24,55,-9.8,-55],[36,47,-13.8,-58],[47,29,-17.8,-53],
+  const offshore=[[0,29,-6,-52],[11,37,-5.8,-52],[24,55,-9.8,-55],[36,47,-13.8,-58],[47,29,-17.8,-53],
     [52,28,-17.8,-53],[56,32,-16,-52.5],[58.5,35.9,-13.25,-51.4],[60,38.2,-8.55,-50.9],
     [61.7,41.6,1.1,-50.3],[63.1,45.2,5.8,-50],[64,47.8,4.2,-49.9],[65.1,50.9,.2,-50],
     [66.2,53.1,-6.3,-50.3],[68.5,57,-11.8,-51.4],[76,66,-13.8,-53],[85,67,-14.8,-53.5],
     [95,58,-13,-56],[110,47,-11,-57],[127,36,-10,-55],[143,30,-7,-52],
     [153,32,-11,-51.5],[165,38,-9,-51],[174,31,-7,-53]];
   // Hermite velocities are in metres per second, including across the loop seam.
-  const tangents=course.map((p,i)=>{
+  const velocities=course=>course.map((p,i)=>{
     const a=course[(i+course.length-1)%course.length],b=course[(i+1)%course.length];
     const dt=(b[0]-a[0]+PERIOD)%PERIOD;
     return [(b[1]-a[1])/dt,(b[2]-a[2])/dt,(b[3]-a[3])/dt];
   });
+  // Leave room for the largest whale's flukes on the shallow return beside the vault.
+  // Only the bar pod rounds this corner. Its deep dive and timed feeding stay on the shared course.
+  const bar=offshore.map(([t,x,y,z])=>[t,x+(t>=127 || t<=11 ? 13 : t===110 ? 6 : 0),y,z]);
+  const barVel=velocities(bar),offshoreVel=velocities(offshore);
   const swim=(w,phase,time,turn,calm)=>{
+    const course=w.offsetX===0?bar:offshore,tangents=w.offsetX===0?barVel:offshoreVel;
     let i=course.length-1;
     while(i && phase<course[i][0])i--;
     const j=(i+1)%course.length,a=course[i],b=course[j],duration=(b[0]-a[0]+PERIOD)%PERIOD;
@@ -344,11 +349,19 @@
       }
       const since=clock-(turn+1)*INTERVAL,u=since/INTERVAL,blend=u*u*(3-2*u);
       const from=turn<0?residents[1]:residents[active],to=residents[(turn+1)%residents.length];
-      const wind=Math.sin(Math.PI*u)**2;
-      const x=from.offsetX+(to.offsetX-from.offsetX)*blend+wind*2*Math.sin(2*Math.PI*u);
-      // Bow the outbound leg around the island. The wind and its slope vanish at both strikes.
-      const bow=from===residents[2]?46:-8;
-      const z=from.offsetZ+(to.offsetZ-from.offsetZ)*blend+wind*bow;
+      let x,z;
+      if((from.offsetX===0)!==(to.offsetX===0)){
+        // At the bar, round the vault's east corner before crossing behind the rear rail.
+        // Run the same curve backwards on the return, reaching each strike at rest.
+        const leaving=from.offsetX===0,offshore=leaving?to:from,t=leaving?u:1-u,smooth=BL.pokerWhaleBreach.smooth;
+        x=offshore.offsetX*smooth(.125,1,t);
+        z=offshore.offsetZ*smooth(0,.36,t);
+      }else{
+        const wind=Math.sin(Math.PI*u)**2;
+        x=from.offsetX+(to.offsetX-from.offsetX)*blend+wind*2*Math.sin(2*Math.PI*u);
+        const bow=from===residents[2]?46:-8;
+        z=from.offsetZ+(to.offsetZ-from.offsetZ)*blend+wind*bow;
+      }
       const w=residents[active];
       breach.update(since-10,w,calm,x,z,w?w.spillZ-w.offsetZ:rear);
       rays.position.x=calm?0:.38*Math.sin(time*.16);

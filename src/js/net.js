@@ -226,7 +226,8 @@
   const chairInvites = new Set(), exhibitSubscribers=new Set(), suiteSubscribers=new Set();
   const suites=[],rollerListeners=new Set();
   let rollerState=null;
-  const callLift=floor=>send(JSON.stringify({t:"lift",floor}));
+  const leaveLift=close=>send(JSON.stringify({t:"lift",exit:close}));
+  const callLift=(floor,check=false)=>send(JSON.stringify(check?{t:"lift",floor,check:true}:{t:"lift",floor}));
   const subscribeRollers=fn=>{
     rollerListeners.add(fn);
     if(rollerState)fn(rollerState);
@@ -962,7 +963,7 @@
       // A follower's own round, blow or poke at a loose prop, for this page as host (prop-sync.js).
       if (typeof msg.k === "string" && Array.isArray(msg.a) && msg.a.length === 6 && msg.a.every(Number.isFinite)) for (const fn of propSubscribers) fn(null, msg);
     } else if(msg.t==="rollers"){
-      if(!msg.error){
+      if(!msg.error && typeof msg.eligible!=="boolean"){
         if(!Number.isSafeInteger(msg.revision) || rollerState && rollerState.revision>=msg.revision)return;
         rollerState=msg;
       }
@@ -1427,7 +1428,7 @@
   };
   const setPokerVoice = (table, near = null) => {
     if (Array.isArray(near) && near.length < 2) near = near.length ? near[0] : null;
-    if (zone !== "emberden" || table !== null && (!Number.isInteger(table) || table < 0 || table >= 15) || pokerVoice === table && sameNear(pokerNear, near)) return;
+    if (zone !== "emberden" || table !== null && (!Number.isInteger(table) || table < 0 || table === 15 || table >= 22) || pokerVoice === table && sameNear(pokerNear, near)) return;
     if (Array.isArray(near)) near = near.slice();
     const moved = pokerVoice !== table;
     pokerVoice = state.pokerVoice = table; pokerNear = near;
@@ -2020,5 +2021,5 @@
     diagnostic = null;
   };
 
-  BL.net = { callLift, subscribeRollers, suiteCommand, subscribeSuites, useExhibit, subscribeExhibits, inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeReviews, subscribeCharacters, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
+  BL.net = { callLift, leaveLift, subscribeRollers, suiteCommand, subscribeSuites, useExhibit, subscribeExhibits, inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeReviews, subscribeCharacters, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
 })();

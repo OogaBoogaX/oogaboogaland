@@ -3,10 +3,11 @@
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
   const GOLD = "#b8893b", LACQUER = "#191713", IVORY = "#efe6d2", WALNUT = "#3c271e", ICE = "#9cc9e3";
+  const {bounds,deck}=BL.pokerTreasuryLayout;
   const ROOMS = [
     { name: "Cypherpunk Lounge", x: BL.pokerCrossing.X, z: BL.pokerCrossing.CHAPEL_Z, y: 0, ...BL.pokerCrossing.CHAPEL },
     { name: "Cold Storage", x: 1, z: 0, y: -23, w: 13, d: 11, h: 5 },
-    { name: "High Rollers", x: 0, z: -53.25, y: BL.rollerMotion.height, w: 40, d: 32.5, h: 6 }
+    { name: "High Rollers", x: deck.centerX, z: deck.centerZ, y: BL.rollerMotion.height, w: deck.width, d: bounds.z1-bounds.z0, h: 6 }
   ];
   // Where the secret way's tube comes up in Cold Storage, local to ROOMS[1]: near the front wall, clear of the plinth.
   const TUBE = Object.freeze({ x: -4.3, z: 3.2 });
@@ -16,9 +17,11 @@
   const ALCOVES = Object.freeze({ satoshi: Object.freeze({ x: -5.5, z: 1, yaw: Math.PI / 2 }), coin: Object.freeze({ x: 5.5, z: 1, yaw: -Math.PI / 2 }) });
   const club = ROOMS[2], shaft = BL.pokerVault.LIFT;
   const onDeck = (x,z) => Math.abs(x-club.x)<=club.w/2 && Math.abs(z-club.z)<=club.d/2;
-  const onBridge = (x,z) => Math.abs(x-shaft.x)<=2.25 && z>=-37 && z<=-34.25;
-  const roofHeight = (x,z,lite) => {
+  const onBridge = (x,z) => Math.abs(x-shaft.x)<=2.25 && z>=bounds.z1 && z<=shaft.sillZ;
+  const inShaft=(x,z)=>Math.abs(x-shaft.x)<=shaft.half && Math.abs(z-shaft.z)<=shaft.half;
+  const roofHeight = (x,z,lite,carY=0) => {
     if (onDeck(x,z) || onBridge(x,z)) return club.y;
+    if(inShaft(x,z))return carY;
     return BL.pokerVault.surfaceAt(x,lite);
   };
   // The hearth's light in the chapel, from the middle of the hearth wall: across, up from the floor, out into the nave.
@@ -26,11 +29,11 @@
   // From, to, local x/z of the control, and local x/z where the player arrives. -1 is the main floor.
   const DOORS = [
     [-1, 0, ROOMS[0].x, BL.pokerCrossing.FRONT_Z, 0, 3.5, "Chapel"],
-    [-1, 1, 0, -68.35, 0, 3.5, "Cold Storage"],
-    [-1, 2, shaft.x-1.9, -29.47, shaft.x-club.x, -38.7-club.z, "High Rollers"],
+    [-1, 1, 0, bounds.z0+1.67, 0, 3.5, "Cold Storage"],
+    [-1, 2, shaft.x-2.04, shaft.z+2.52, shaft.x-club.x, -38.7-club.z, "High Rollers"],
     [0, -1, 0, 5.1, -19.53, -34.0, "Back to the bar"],
-    [1, -1, 0, 5.1, 0, -66, "Back to the treasury"],
-    [2, -1, shaft.x-club.x-1.9, -34.65-club.z, shaft.x, -27.5, "Gaming floor"],
+    [1, -1, 0, 5.1, 0, bounds.z0+3.5, "Back to the treasury"],
+    [2, -1, shaft.x-club.x-shaft.half, bounds.z1-.38-club.z, shaft.x, shaft.floorExitZ, "Gaming floor"],
     [0, 0, .035, BL.pokerLoungeStone.tableZ(ROOMS[0])-.43, 0, 0, "Founders pass"]
   ];
   const mesh = (w, h, d, color, x, y, z, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
@@ -294,10 +297,7 @@
         frozen.bolts.visible = false;
       }
     });
-    const {car,liftPose,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,mesh);
-    const roofScope=BL.pokerTerrace.mount({x:0,y:club.y+1.62,z:-68});
-    high.solids.push({x:0,z:-14.75,w:.62,d:.62});
-    S.addChild(root,roofScope.root);
+    const {car,liftPose,plantFeet,guardDoor,callButton,porters,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,lite);
     // The chapel's own door is no control of the hall's, so it keeps an empty place among the targets as the way back
     // to the bar does.
     const facade=BL.pokerTimelineGlass.facade(root,lite);
@@ -310,22 +310,25 @@
         card.rotation.x=-Math.PI/2;card.rotation.y=Math.PI/2+.20;
         targets.push(card); return;
       }
+      if(i===2){targets.push(callButton);return;}
+      if(i===5){
+        const guard=porters[1].root;
+        targets.push(add(root,null,guard.position.x,p.y,guard.position.z));return;
+      }
       const parts = [mesh(1.9, 0.51, 0.12, LACQUER, 0, 0, 0), mesh(1.94, 0.045, 0.15, GOLD, 0, 0.27, 0),
         letters(label, Math.min(0.072, 0.44 / label.length), IVORY, 0, 0.09, -0.055)];
       const n = add(root, M.merge(...parts), p.x + x, p.y + 1.55, p.z + z);
-      if (i === 3 || i === 4 || i===5) n.rotation.y = Math.PI;
+      if (i === 3 || i === 4) n.rotation.y = Math.PI;
       targets.push(n);
     });
-    const gate=targets[2], meter=add(gate,mesh(1.92,.26,.13,LACQUER,0,-.42,0));
-    BL.pokerClub.line(meter,0,-.44,1.74,16,.075)("100000 CHIPS");
     // The two closed rooms have opaque walls behind the bar. The rooftop is visible from outside.
     const show = id => {
       if(id===0 && !BL.offlineLoungePack && !lounge.ready)lounge.step(Infinity);
       if(id!==0)windowLight.visible=false;
       facade.visible=id<=0;
-      rooms[2].visible = roofScope.root.visible = id !== 1;
+      rooms[2].visible = id !== 1;
       for (let i = 0; i < 2; i++) rooms[i].visible = i === id;
-      for (let i = 0; i < targets.length; i++) targets[i].visible = i !== 0 && i !== 3 && DOORS[i][0] === id && (i !== 6 || !den.pass);
+      for (let i = 0; i < targets.length; i++) targets[i].visible = i===2 || i===5 ? id===-1 || id===2 : i !== 0 && i !== 3 && DOORS[i][0] === id && (i !== 6 || !den.pass);
     };
     // Build in slices even if a flying visitor reaches the far end before the chapel is ready.
     const approach=(position,id)=>{
@@ -337,24 +340,31 @@
     const finish=()=>{if(!lounge.ready && !BL.offlineLoungePack)lounge.step(Infinity);};
     // The nave drawn with the hall's view of it: inside, or through the open doors from the island.
     const nave=on=>{rooms[0].visible=windowLight.visible=on;};
-    // The rooftop and its telescope, hidden with the rest of the hall's side behind the fog bank.
-    const roofShown=on=>{rooms[2].visible=roofScope.root.visible=on;};
+    // The rooftop, hidden with the rest of the hall's side behind the fog bank.
+    const roofShown=on=>{rooms[2].visible=on;};
     const chapelView=eye=>{if(windowLight.visible)heirlooms?.view(eye);};
     show(-1);
     const dispose=()=>{
       lighting.abort();lounge.reset();heirlooms?.dispose();disposeStaff();
       for(const table of high.blackjack)table.agent.dispose();
-      for(const dealer of high.dealers)dealer.dispose();
     };
-    return { root, solids, targets, chairs, roofSeats, car, liftPose, showStaff, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},
-      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, chapelView, iceExhibit, glyph, figure, frozen, roofScope, high, guards, show };
+    return { root, solids, targets, chairs, roofSeats, car, liftPose, plantFeet, guardDoor, porters, showStaff, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},
+      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, chapelView, iceExhibit, glyph, figure, frozen, high, guards, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.
-  const clear = (set, r, ax, az, bx, bz, radius, bounds = true) => {
+  const clear = (set, r, ax, az, bx, bz, radius, bounds = true, feet = 0) => {
     ax -= r.x; az -= r.z; bx -= r.x; bz -= r.z;
     if (bounds && (Math.abs(bx) > r.w / 2 - radius - 0.14 || bz < -r.d / 2 + radius + .14 || r !== ROOMS[0] && bz > r.d / 2 - radius - .14)) return false;
     for (const f of set) {
+      if (feet >= f.top - BL.pilot.WALK.step) continue;
       const dx = bx - ax, dz = bz - az, w = f.w + radius, d = f.d + radius;
+      if (f.oval) {
+        const x=(ax-f.x-(f.chair?.position.x || 0))/w, z=(az-f.z-(f.chair?.position.z || 0))/d;
+        const vx=dx/w, vz=dz/d, len=vx*vx+vz*vz;
+        const t=len ? Math.max(0,Math.min(1,-(x*vx+z*vz)/len)) : 0;
+        if ((x+t*vx)**2+(z+t*vz)**2 < 1) return false;
+        continue;
+      }
       if (Math.max(ax, bx) <= f.x - w || Math.min(ax, bx) >= f.x + w || Math.max(az, bz) <= f.z - d || Math.min(az, bz) >= f.z + d) continue;
       if (Math.abs(dx * (az - f.z) - dz * (ax - f.x)) < Math.abs(dx) * d + Math.abs(dz) * w || !dx && !dz) return false;
     }
@@ -380,5 +390,5 @@
     return clear(salons.solids[0],r,az>front?ax+slope*(front-az):ax,Math.min(front,az),
       bz>front?ax+slope*(front-az):bx,Math.min(front,bz),radius);
   };
-  BL.pokerSalons = Object.freeze({ ROOMS, DOORS, HEARTH_LIGHT, TUBE, ALCOVES, build, clear, loungeWalk, roofHeight, onDeck, onBridge });
+  BL.pokerSalons = Object.freeze({ ROOMS, DOORS, HEARTH_LIGHT, TUBE, ALCOVES, build, clear, loungeWalk, roofHeight, onDeck, onBridge, inShaft });
 })();

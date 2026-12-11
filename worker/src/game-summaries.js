@@ -20,7 +20,8 @@ const stubOf = (env, name) => {
 export const createGameSummaries = (cacheOf = () => globalThis.caches && globalThis.caches.default, session = getSessionFromRequest) => async (request, env, url, ctx) => {
   if (request.method !== "GET") return json({ error: "method not allowed" }, 405, { allow: "GET" });
   const id = url.pathname.slice("/api/games/".length), kind = GAME_KINDS.get(id);
-  const named = (id === "blackjack" || id === "poker") && url.search === "?seating=1";
+  const roof = url.search === "?seating=high-rollers";
+  const named = (id === "blackjack" || id === "poker") && (url.search === "?seating=1" || roof);
   if (!kind || !kind.lobby || !env.GAMES || url.search && !named) return json({ error: "not found" }, 404);
   // Public summaries keep seat labels. Named seats are only read inside a signed-in session.
   if (named) {
@@ -28,10 +29,11 @@ export const createGameSummaries = (cacheOf = () => globalThis.caches && globalT
       const found = await session(request, env, true);
       if (!found) return json({ error: "sign in" }, 401);
       if (!await allowed(env.GAME_LIMITER, "seating:" + found.player.id)) return json({ error: "too many requests" }, 429);
+      if (roof && !await env.ROOM.getByName("island").deckGuest(found.player.id)) return json({ error: "High Rollers guests only" }, 403);
     } catch { return json({ error: "unavailable" }, 503); }
   }
   // The authenticated directory is identical for all signed-in players. Its edge key is not a lobby route.
-  const cache = cacheOf(), key = new Request(url.origin + url.pathname + (named ? "/_named" : ""));
+  const cache = cacheOf(), key = new Request(url.origin + url.pathname + (roof ? "/_high_rollers" : named ? "/_named" : ""));
   const forPage = response => {
     if (!named) return response;
     const privateResponse = new Response(response.body, response);
@@ -40,10 +42,10 @@ export const createGameSummaries = (cacheOf = () => globalThis.caches && globalT
   };
   const hit = cache ? await cache.match(key) : null;
   if (hit) return forPage(hit);
-  const visible=kind.publicVenues || kind.venues;
+  const visible=roof ? kind.venues.filter(v=>v.startsWith("hr-")) : kind.publicVenues || kind.venues;
   const read = await Promise.all(visible.map((venue) => {
     const name = gameName(id, venue);
-    return Promise.resolve().then(() => stubOf(env, name).summary(name, named)).catch(() => null);
+    return Promise.resolve().then(() => stubOf(env, name).summary(name, named, roof)).catch(() => null);
   }));
   const venues = {};
   visible.forEach((venue, i) => { venues[venue] = read[i]; });
@@ -78,6 +80,8 @@ export const forgetGameAccounts = async (env, id, retry = FORGET_RETRY_MS, perma
   for (const kind of GAME_KINDS.values()) {
     if (!kind.accounts || permanent !== null && (kind.accountKeepMs === Infinity) !== permanent) continue;
     for (const venue of kind.venues) calls.push(forget(gameName(kind.id, venue)));
+    // Removed tables can still hold a stack or an account record from an earlier visit.
+    for (const venue of kind.retiredVenues || []) calls.push(forget(`${kind.id}:${venue}:v${kind.version}`));
   }
   return (await Promise.all(calls)).filter(Boolean).length;
 };

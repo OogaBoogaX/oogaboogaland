@@ -2,21 +2,21 @@
 (() => {
   "use strict";
   const BL = window.BL, R = BL.blackjackRules, F = BL.blackjackFloor;
-  const nearChair = (places, x, z, reach) => {
+  const nearChair = (places, x, z, reach, feet = 0) => {
     let found = -1, best = reach * reach;
     for (let i = 0; i < places.length; i++) {
       const t = places[i];
-      if (Math.abs(x-t.x) > 4+reach || Math.abs(z-t.z) > 3+reach) continue;
-      for (let j = 0; j < F.seats.length; j++) {
-        const p = F.seats[j], d = (x-t.x-p.x)**2 + (z-t.z-p.z)**2;
+      if (Math.abs(feet-(t.y || 0)) > 1 || Math.abs(x-t.x) > 3+reach || Math.abs(z-t.z) > 4+reach) continue;
+      for (let j = 0; j < F.hallSeats.length; j++) {
+        const p = F.hallSeats[j], d = (x-t.x-p.x)**2 + (z-t.z-p.z)**2;
         if (d <= best) { best = d; found = i * R.SEATS + j; }
       }
     }
     return found;
   };
-  const create = ({ takeInvite, dealerStep, tableAudio, models, avatar, pilot, hud, camera, allowed, saved, save, sound, seatedAudio, balanceChanged, cashReturned, won, calm, seatTab = () => {} }) => {
-    const PM = BL.pokerModels, places = PM.BLACKJACK, rules = places.map(() => R.create());
-    const views = [], summaries = [], lobby = [], masks = new Uint8Array(R.TABLES), revisions = new Int32Array(R.TABLES).fill(-1);
+  const create = ({ takeInvite, dealerStep, tableAudio, models, places = BL.pokerModels.BLACKJACK, avatar, pilot, hud, camera, allowed, saved, save, sound, seatedAudio, balanceChanged, cashReturned, won, calm, seatTab = () => {} }) => {
+    const PM = BL.pokerModels, rules = places.map(p => R.create(!!p.y));
+    const views = [], summaries = [], lobby = [], masks = new Uint8Array(places.length), revisions = new Int32Array(places.length).fill(-1);
     const panel = document.getElementById("blackjack-panel"), prompt = document.getElementById("blackjack-approach"), list = document.getElementById("blackjack-list");
     const rulesDialog = document.getElementById("blackjack-rules"), seatOptions = document.getElementById("blackjack-options"), leaveDialog = document.getElementById("blackjack-leave");
     const status = panel.querySelector("[data-bj-status]"), note = panel.querySelector("[data-bj-note]"), actions = panel.querySelector(".poker-seated-actions");
@@ -105,8 +105,21 @@
           (currentSetup()?.waiting ? "Another player is waiting: start within a minute, or they set the table up." : "Everyone plays the dealer, not each other.");
     };
     const openRules = on => {
-      const { min, max, stack, act, pace, bots } = on ? lastRules || currentSetup() : currentSetup();
-      Object.assign(draft, { min, max, stack, act, pace, bots }); first = on;
+      const high=!!places[table].y, stacks=high ? BL.pokerRules.HIGH_STACKS : R.STACKS;
+      const choices={min:high?R.HIGH_MINS:R.MINS,max:high?R.HIGH_MAXS:R.MAXS,stack:stacks};
+      const indices={min:0,max:0,stack:0};
+      for (const button of rulePicks) {
+        const key=button.dataset.bjRule;
+        if(!choices[key])continue;
+        const value=choices[key][indices[key]++];
+        button.value=String(value);button.textContent=say(value);
+      }
+      const setup=on && lastRules && stacks.includes(lastRules.stack) ? lastRules : currentSetup();
+      Object.assign(draft,setup);
+      if(!choices.min.includes(draft.min))draft.min=choices.min[0];
+      if(!choices.max.includes(draft.max))draft.max=choices.max[2];
+      if(!stacks.includes(draft.stack))draft.stack=stacks[0];
+      first=on;
       rulesDialog.querySelector('[data-bj="rules-done"]').textContent = on ? "Start game" : "Play with these rules";
       rulesDialog.querySelector('[data-bj="rules-cancel"]').textContent = on ? "Stand up" : "Cancel";
       rulesDialog.querySelector("#blackjack-rules-detail").textContent = on ? "You host this table. Choose its rules to start the game." : "You host this table. Changes start with the next hand.";
@@ -143,7 +156,7 @@
     const followFloor = () => {
       let wanted = -1, distance = 8*8;
       if (table < 0 && !document.hidden && offered()) for (let i=0;i<places.length;i++) {
-        if (!summaries[i]) continue;
+        if (i>=R.TABLES || !summaries[i]) continue;
         const p = places[i], d = (p.x-camera.position.x)**2 + (p.z-camera.position.z)**2;
         if (d < distance) { wanted = i; distance = d; }
       }
@@ -172,19 +185,26 @@
     };
     const seatButtons = Array.from({length:R.SEATS}, (_,j) => button("Seat " + (j+1), "seat", j));
     pick.replaceChildren(...seatButtons);
-    const directory = BL.blackjackDirectory.create(list, (i,j,check) => open(i,j,check));
+    let roofDirectory=false;
+    const directory = BL.blackjackDirectory.create(list, (i,j,check) => open(i,j,check), places);
     const directoryAt = i => {
       const me = presence(), online = offered();
       if (me && online) {
-        const state = table === i && link && live ? live.game : lobby[i];
+        const state = table === i && link && live ? live.game : lobby[i] || (places[i].y ? summaries[i] : null);
         directory.update(i,state,state ? "live" : lobby[i] === undefined ? "loading" : "unavailable");
       } else if (online && summaries[i]) directory.update(i,summaries[i],"watch");
       else directory.update(i,views[i],"practice");
     };
-    for (let i = 0; i < R.TABLES; i++) {
+    for (let i = 0; i < places.length; i++) {
       rules[i].setBots(2, botName(i));
       views[i] = rules[i].snapshot(); models[i].sync(views[i], true); directoryAt(i);
     }
+    const observe = (i, state) => {
+      if (i<R.TABLES || !places[i] || i===table) return;
+      const hosted=state?.seats.some(p=>p && !p.bot) ? state : null;
+      if (!hosted && !summaries[i]) return;
+      models[i].sync(hosted || views[i],!hosted || !summaries[i] || calm());summaries[i]=hosted;directoryAt(i);
+    };
     const current = () => link ? live?.game : views[table];
     const SUITS = ["♣","♦","♥","♠"], RANKS = ["2","3","4","5","6","7","8","9","10","J","Q","K","A"];
     // One card's place, drawn as the poker seat draws them: none yet (undefined), face down (null) or its face.
@@ -418,7 +438,7 @@
       balanceChanged();
       const s = current(), set = currentSetup(), ready = !link || link.state === "live", p = s?.seats[mine];
       const dealer = models[table].dealer;
-      for (const el of [panel, rulesDialog, seatOptions]) text(el.querySelector("[data-bj-name]"), "Blackjack " + (table+1));
+      for (const el of [panel, rulesDialog, seatOptions]) text(el.querySelector("[data-bj-name]"), places[table].label || "Blackjack " + (table+1));
       // The host chooses the rules once, as they sit; a table handed on closes the dialog it was open in.
       if (!set?.awaiting) chosen = false;
       const choosing = ready && mine >= 0 && !!set?.host && set.awaiting && !live?.leaving;
@@ -457,7 +477,7 @@
       showDecision(s, ready && p, dealer);
       if (!ready || !s) { text(status, "Connecting"); text(note, link?.refused ? "Connection closed: " + link.refused : "Reaching the live table…"); return; }
       text(panel.querySelector("[data-bj-count]"), s.seats.filter(Boolean).length + " seated" + (listening ? " · " + listening + " listening" : ""));
-      s.seats.forEach((seat, j) => { if (seatButtons[j].disabled !== !!seat) seatButtons[j].disabled = !!seat; });
+      s.seats.forEach((_, j) => { seatButtons[j].disabled = !R.canTake(s,j,!link); });
       paintRows(s, dealer); paintHands(s, dealer); marks.paint(); follow(s, dealer);
       showBoard(boards.house, dealer.shown(0), "Dealer", false, s.phase === "result");
       const hands = p ? Math.max(1, p.hands.length) : 0, split = hands > 1;
@@ -480,8 +500,8 @@
     };
     const pose = () => {
       if (mine < 0 || table < 0) return false;
-      const t = places[table], s = F.seats[mine], r = avatar.root;
-      r.position.x = t.x + s.x - s.nx*.08; r.position.z = t.z + s.z - s.nz*.08; r.position.y = PM.sitY(avatar.traits.height);
+      const t = places[table], s = F.hallSeats[mine], r = avatar.root;
+      r.position.x = t.x + s.x - s.nx*.08; r.position.z = t.z + s.z - s.nz*.08; r.position.y = (t.y || 0) + PM.sitY(avatar.traits.height);
       r.rotation.y = s.yaw; PM.sitPose(avatar); models[table].dealer.poseSignal(avatar,mine); return true;
     };
     const setGlance = n => {
@@ -504,26 +524,27 @@
           yaw -= pad.state.lookX * BL.pilot.YAW_RATE * gain;
           pitch = BL.math.clamp(pitch + pad.state.lookY * BL.pilot.PITCH_RATE * gain, -.65, .65);
         }
-        const s = F.seats[mine], eye = avatar.root.position;
+        const s = F.hallSeats[mine], eye = avatar.root.position;
         c.x = eye.x - .22*s.nx; c.z = eye.z - .22*s.nz; c.y = eye.y + avatar.traits.height*.87;
         // Keep the shuffle in the exposed part of the screen at every seat, including the ends of the arc.
         const portrait = portraitTray.matches, sideTray = !portrait && innerWidth <= 1050;
         const aspect = innerWidth / Math.max(1, innerHeight);
         camera.fov = Math.max(1.08, pilot.eyeFov(), portrait ? Math.min(1.5, 2 * Math.atan(.34 / aspect)) : 0);
-        const dx = t.x - c.x, dz = t.z + (portrait || sideTray ? -.38 : models[table].agent.root.position.z) - c.z;
+        const dx = t.x + (portrait || sideTray ? -.38 : models[table].agent.root.position.z) - c.x, dz = t.z - c.z;
         const inset = sideTray ? Math.atan(.35 * aspect * Math.tan(camera.fov / 2)) : 0;
         const heading = Math.atan2(dx, dz) + inset + yaw;
-        const focusY = F.FELT_Y + (sideTray ? .48 : 0);
+        const focusY = (t.y || 0) + F.FELT_Y + (sideTray ? .48 : 0);
         const tilt = (portrait || sideTray ? Math.atan2(focusY - c.y, Math.hypot(dx, dz)) : -.22) + pitch;
         let dyaw = 0, dpitch = 0;
         if (glance) {
           const state = current(), part = state?.turn === mine ? state.part : 0;
           const card = models[table].dealer.glanceAt(glance === 1 ? 1+mine*R.HANDS+part : 0);
-          const dx = t.x + (card ? card.x : glance === 1 ? s.cardX : -.09) - c.x;
-          const dz = t.z + (card ? card.z : glance === 1 ? s.cardZ : -.38) - c.z;
+          const seat=F.seats[mine];
+          const dx = t.x + (card ? card.z : glance === 1 ? seat.cardZ : -.38) - c.x;
+          const dz = t.z - (card ? card.x : glance === 1 ? seat.cardX : -.09) - c.z;
           const turn = Math.atan2(dx,dz) - heading;
           dyaw = Math.atan2(Math.sin(turn),Math.cos(turn));
-          dpitch = Math.atan2((card?.y ?? .808)-c.y,Math.hypot(dx,dz)) - tilt;
+          dpitch = Math.atan2((t.y || 0)+(card?.y ?? .808)-c.y,Math.hypot(dx,dz)) - tilt;
         }
         const blend = calm() ? 1 : 1 - Math.exp(-14*dt);
         const delta = dyaw-glanceYaw;
@@ -534,9 +555,9 @@
         aim.x = c.x + Math.sin(heading+glanceYaw); aim.z = c.z + Math.cos(heading+glanceYaw);
         aim.y = c.y + Math.tan(tilt+glancePitch);
       } else {
-        const angle = yaw;
+        const angle = t.yaw + yaw;
         c.x = t.x + 4.5*Math.sin(angle); c.z = t.z + 4.5*Math.cos(angle);
-        c.y = (mode === "2d" ? 7 : 3.2) + pitch; aim.x = t.x; aim.y = .8; aim.z = t.z; camera.fov = 1.04;
+        c.y = (t.y || 0) + (mode === "2d" ? 7 : 3.2) + pitch; aim.x = t.x; aim.y = (t.y || 0) + .8; aim.z = t.z; camera.fov = 1.04;
       }
     };
     const send = msg => {
@@ -570,7 +591,7 @@
       resetDemo(table); if (rules[table].state.seats[j]?.bot) rules[table].leave(j);
       if (!rules[table].join(j, avatar.traits.name, false, 0, clock)) { hud.toast("That chair is occupied."); return; }
       // The visitor hosts: chips come to the table once they have chosen its rules.
-      practice = { awaiting: true, waiting: false, bots: 2 }; practiceRest = saved();
+      practice = { awaiting: true, waiting: false, bots: rules[table].state.seats.filter(p => p?.bot).length }; practiceRest = saved();
       mine = j; pose(); sync(table);
     };
     const award = (i, s) => {
@@ -597,7 +618,7 @@
     };
     const open = (i, chair=-1, check=null) => {
       if (table >= 0) { if (i !== table) hud.toast("Leave your blackjack table first."); return false; }
-      if (!allowed() || !places[i]) return false;
+      if (!places[i] || !allowed(false,i)) return false;
       if (!BL.net.state.me && !secure && !(offered() && chair < 0)) { hud.toast("Secure shuffling is unavailable in this browser."); return false; }
       if (BL.net.state.me && !BL.gameNet.offers("blackjack")) { hud.toast("Live blackjack is unavailable on this server."); return false; }
       fold(portraitTray.matches); recap.hidden = true; chosen = false; recap.open = false; settled = null; displayedRound = -1;
@@ -606,7 +627,7 @@
       prompt.hidden = true; nearby = -1; panel.hidden = false; showSeatTab(true); hud.tooltip.hide();
       pilot.controls.reset(); pilot.setActive(false); seatedAudio(true);
       if (account || offered() && summaries[i] && chair < 0) {
-        link = BL.gameNet.open("blackjack", "blackjack-" + (i+1), { keep: () => mine >= 0, state: m => {
+        link = BL.gameNet.open("blackjack", places[i].name || "blackjack-" + (i+1), { keep: () => mine >= 0, state: m => {
           if (dead || !m.s?.game) return;
           if (token !== epoch) {
             const old = departures.get(token);
@@ -623,7 +644,7 @@
             if (mine < 0 && !live.pending) movedSeat();
           }
           wins(i, live.game, previous?.game);
-          if (request >= 0) { const j = request; request = -1; if (live.leaving) send({ t: "sit", seat: j }); else if (mine < 0) { if (live.game.seats[j]) movedSeat(); else sit(j,seatCheck); } }
+          if (request >= 0) { const j = request; request = -1; if (live.leaving) send({ t: "sit", seat: j }); else if (mine < 0) { if (!R.canTake(live.game,j,false)) movedSeat(); else sit(j,seatCheck); } }
           paint();
         } });
       } else {
@@ -635,7 +656,7 @@
       paint(); panel.focus({preventScroll:true}); return true;
     };
     const resetDemo = i => {
-      const t = R.create();
+      const t = R.create(!!places[i].y);
       t.setBots(2, botName(i));
       rules[i] = t; sync(i, true);
     };
@@ -663,9 +684,10 @@
         save(practiceRest + left); practice = null; practiceRest = 0;
       }
       if (j >= 0) {
-        const p = places[i], s = F.seats[j];
-        PM.nearestClear(p.x+s.x+s.nx*1.35, p.z+s.z+s.nz*1.35, avatar, clear);
-        Object.assign(avatar.root.position, { x: clear.x, y: avatar.baseY, z: clear.z });
+        const p = places[i], s = F.hallSeats[j];
+        clear.x = p.x+s.x+s.nx*1.35; clear.z = p.z+s.z+s.nz*1.35;
+        if (!p.y) PM.nearestClear(clear.x, clear.z, avatar, clear);
+        Object.assign(avatar.root.position, { x: clear.x, y: (p.y || 0) + avatar.baseY, z: clear.z });
         if (avatar.blackjackSign) { BL.pokerTells.settle(avatar); avatar.blackjackSign = false; }
         PM.standPose(avatar);
       }
@@ -739,7 +761,7 @@
       if (a === "invite") {
         const seat = offeredSeat(), host = live?.game?.seats[mine], to = Number(invitePeer.value);
         if (seat < 0 || !host?.person || !BL.net.remotes.has(to)) { inviteOptions(); return; }
-        if (!BL.net.inviteChair(to, table, seat, host.person, live.game.rules.min)) hud.toast("Reconnect to invite a friend.");
+        if (!BL.net.inviteChair(to, places[table].y ? 7+table-R.TABLES : table, seat, host.person, live.game.rules.min)) hud.toast("Reconnect to invite a friend.");
         return;
       }
       if (a === "accept-chair") {
@@ -773,12 +795,12 @@
     const approach = sitDown => nearby >= 0 && (!sitDown || !sitPrompt.hidden) && open(Math.floor(nearby / R.SEATS), sitDown ? nearby % R.SEATS : -1);
     const step = (dt, canWalk, elapsed, compact) => {
       const invited = takeInvite?.();
-      if (invited) {
-        waitingInvite = invited;
-        if (mine >= 0 || table >= 0 && table !== invited.table) hud.toast("Your chair invitation will open when you leave this table.");
-        else if (table < 0) allowed();
+      if (invited && (invited.table < R.TABLES || invited.table >= 7)) {
+        waitingInvite = invited.table >= 7 ? { ...invited, table: R.TABLES+invited.table-7 } : invited;
+        if (mine >= 0 || table >= 0 && table !== waitingInvite.table) hud.toast("Your chair invitation will open when you leave this table.");
+        else if (table < 0) allowed(false,waitingInvite.table);
       }
-      if (waitingInvite && mine < 0 && (table < 0 || table === waitingInvite.table) && presence() && (table === waitingInvite.table || allowed(true))) {
+      if (waitingInvite && mine < 0 && (table < 0 || table === waitingInvite.table) && presence() && (table === waitingInvite.table || allowed(true,waitingInvite.table))) {
         const offer = waitingInvite; waitingInvite = null;
         if (table === offer.table || open(offer.table)) { invitation = offer; paintChair(); }
       }
@@ -786,25 +808,25 @@
       if (table >= 0 && account !== presence()) close();
       followFloor();
       for (const [token, old] of departures) if (old.refused) { departures.delete(token); old.close(); cashReturned(); }
-      const p = avatar.root.position, next = canWalk && table < 0 ? nearChair(places,p.x,p.z,avatar.bodyRadius+.94) : -1;
+      const p = avatar.root.position, next = canWalk && table < 0 ? nearChair(places,p.x,p.z,avatar.bodyRadius+.94,p.y-avatar.baseY) : -1;
       if (next !== nearby) {
         nearby = next; prompt.hidden = next < 0;
-        if (next >= 0) prompt.querySelector("p").textContent = "Blackjack " + (Math.floor(next/R.SEATS)+1) +
+        if (next >= 0) prompt.querySelector("p").textContent = (places[Math.floor(next/R.SEATS)].label || "Blackjack " + (Math.floor(next/R.SEATS)+1)) +
           " · Seat " + (next%R.SEATS+1);
       }
       if (next >= 0) {
-        const i = Math.floor(next/R.SEATS), seats = (railAt === i && railView || summaries[i] || views[i]).seats;
+        const i = Math.floor(next/R.SEATS), state = railAt === i && railView || summaries[i] || lobby[i] || views[i];
         // (the visitor's own chair, still held for them, is theirs to sit back down in)
         const own = held?.seat === next && departures.has(held.token) || !!BL.net.state.me && lobby[i]?.seats[next%R.SEATS]?.login === BL.net.state.me.login;
-        const taken = !!seats[next%R.SEATS] && !own;
+        const taken = !own && !R.canTake(state,next%R.SEATS,state === views[i]);
         if (sitPrompt.hidden !== taken) sitPrompt.hidden = taken;
       }
-      for (let i = 0; i < R.TABLES; i++) {
+      for (let i = 0; i < places.length; i++) {
         const dealer = models[i].dealer, changed = dealer.changed, cards = dealer.cards, riffles = dealer.riffles;
         const distance2 = (camera.position.x - places[i].x) ** 2 + (camera.position.z - places[i].z) ** 2;
         const focused = i === table || i === railAt;
         models[i].chipDetail(compact && !focused && distance2 > 14*14);
-        const advance = dealerStep(BL.pokerRules.TABLES + i, dt, elapsed, distance2, focused);
+        const advance = dealerStep(BL.pokerTableHud.tables.length + i, dt, elapsed, distance2, focused);
         if (advance) dealer.update(advance, !focused && distance2 > 25 * 25);
         if (i === table) {
           if (dealer.cards !== cards) sound("card");
@@ -848,24 +870,24 @@
     };
     const poll = async () => {
       polling = true;
-      const who = presence();
+      const who = presence(), roof=roofDirectory && !!who, start=roof ? R.TABLES : 0, end=roof ? places.length : R.TABLES;
       try {
-        const res = await fetch("/api/games/blackjack" + (who ? "?seating=1" : ""));
+        const res = await fetch("/api/games/blackjack" + (roof ? "?seating=high-rollers" : who ? "?seating=1" : ""));
         if (!res.ok) throw new Error("directory unavailable");
-        const data = await res.json(); if (dead || who !== presence() || !data.venues || !offered()) return;
-        for (let i = 0; i < R.TABLES; i++) {
-          const state = data.venues["blackjack-" + (i+1)];
+        const data = await res.json(); if (dead || who !== presence() || roof !== (roofDirectory && !!who) || !data.venues || !offered()) return;
+        for (let i = start; i < end; i++) {
+          const state = data.venues[places[i].name || "blackjack-"+(i+1)];
           const wasHosted = !!summaries[i]; lobby[i] = state || null;
           summaries[i] = state?.seats?.some(s => s && !s.bot) ? state : null;
           if (i !== table && (i !== railAt || !summaries[i]) && (summaries[i] || wasHosted)) models[i].sync(summaries[i] || views[i], true);
           directoryAt(i);
         }
       } catch {
-        if (!dead && who === presence()) for (let i=0;i<R.TABLES;i++) { lobby[i] = null; directoryAt(i); }
+        if (!dead && who === presence()) for (let i=start;i<end;i++) { lobby[i] = null; directoryAt(i); }
       } finally { polling = false; }
     };
     const remotePose = (cave,rec) => {
-      const chair = nearChair(places,rec.x,rec.z,.3);
+      const chair = nearChair(places,rec.x,rec.z,.3,rec.y);
       if (chair < 0 || !cave.root.visible) return false;
       const i = Math.floor(chair/R.SEATS), j = chair % R.SEATS;
       masks[i] |= 1 << j; PM.sitPose(cave); models[i].dealer.poseSignal(cave,j); return true;
@@ -874,7 +896,7 @@
     const build = { left: 0 };
     const figures = () => {
       build.left = 1;
-      for (let i=0;i<R.TABLES;i++) models[i].figures(table === i ? mine : -1, masks[i], build);
+      for (let i=0;i<places.length;i++) models[i].figures(table === i ? mine : -1, masks[i], build);
       masks.fill(0);
     };
     const inPlay = () => {
@@ -886,11 +908,11 @@
       if (link && live) { models[table].sync(live.game, true); paint(); }
       if (railAt >= 0 && railView) models[railAt].sync(railView, true);
     };
-    return { open, close, step, skipped, pose, remotePose, figures, view, approach, inPlay, key,
+    return { floor(high) { if(roofDirectory!==high){roofDirectory=high; lastPoll=0; directory.floor(high);} }, open, close, observe, step, skipped, pose, remotePose, figures, view, approach, inPlay, key,
       get rest() { return link ? live?.rest ?? -1 : practiceRest; }, get afar() { return live?.afar || 0; }, get given() { return live?.given ?? -1; }, get active() { return table >= 0; }, get table() { return table; }, get seat() { return mine; }, people, get nearby() { return nearby; },
       accountChanged() { if (directoryAccount !== presence()) waitingInvite = null; if (table >= 0 && account !== presence()) close(); if (directoryAccount !== presence()) {
         stopRail(); directoryAccount = presence(); lobby.length = 0; summaries.length = 0; lastPoll = 0;
-        for (let i=0;i<R.TABLES;i++) directoryAt(i);
+        for (let i=0;i<places.length;i++) directoryAt(i);
       } },
       orbit(dx, dy) {
         if (glance) setGlance(0);

@@ -269,7 +269,7 @@ export class GameHost extends DurableObject {
     if (typeof message !== "string" || message.length > this.kind.limits.chars) { this.close(p, "unreadable message"); return; }
     let raw;
     try { raw = JSON.parse(message); } catch { this.close(p, "unreadable message"); return; }
-    const msg = this.kind.parse(raw);
+    const msg = this.kind.parse(raw, this.highRoller);
     if (msg === false) { this.close(p, "unreadable message"); return; }
     if (!msg) return;
     const now = Date.now(), name = this.kind.bucketOf(msg.t), b = this.kind.buckets[name];
@@ -454,8 +454,8 @@ export class GameHost extends DurableObject {
   }
 
   // Called by the Worker for the lobby (game-summaries.js): the game's short public summary, or null.
-  async summary(name, named = false) {
-    if (!this.bind(name) || this.highRoller || this.suite || !this.game.summary) return null;
+  async summary(name, named = false, terrace = false) {
+    if (!this.bind(name) || this.highRoller && !(terrace && named) || this.suite || !this.game.summary) return null;
     return this.game.summary(Date.now(), named);
   }
 

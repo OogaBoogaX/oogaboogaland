@@ -600,6 +600,7 @@
         ? coatClip[name][next] : state.suitSplit && SUIT_PART[name] ? suitClip[name][next]
           : state.lab && name === "torso" ? geos.labTorso
             : state.lab && (name === "armR" || name === "armL") ? geos.labArm
+              : state.stool && SUIT_PART[name] === "leg" ? suitGeometries(0).seat
               : state.suit && SUIT_PART[name] ? suitGeos[state.seatLegs && SUIT_PART[name] === "leg" ? "seat" : SUIT_PART[name]]
                 : geos[managed && name === "head" ? "feedingHead" : name][next];
       if (coatParts) coatParts.torso.visible = coatParts.armR.visible = coatParts.armL.visible = state.coatSplit;
@@ -886,7 +887,7 @@
         // rear feet beneath it while the front knuckles reach the higher pad.
         legAngle -= groundPitch;
         // Sitting swings the straight legs forward until the bent seated legs take over, level under the desk.
-        if (seat > 0) legAngle = state.seatLegs ? 0 : -seat;
+        if (state.seatLegs) legAngle = 0; else if (seat > 0) legAngle = -seat;
         limb(leg, legAngle, dt, managed && state.landing > 0 ? 32 : 18);
         if (managed && state.dragging && l.side > 0) {
           // The left hand keeps its grip as it swings the Ooga from behind
@@ -1244,7 +1245,8 @@
         suit = !plain && !!(motion && motion.office);
       }
       const seat = suit && !suitSplit && motion ? clamp(motion.officeSeat || 0, 0, 1) : 0;
-      const seatLegs = seat > 0.5;
+      state.stool = lounge === "sit" && !!motion?.stool;
+      const seatLegs = seat > 0.5 || state.stool;
       const labChanged = state.lab !== lab, coatChanged = state.coatSplit !== coatSplit;
       if (labChanged || coatChanged || state.suit !== suit || state.suitSplit !== suitSplit || state.seatLegs !== seatLegs) {
         state.lab = lab; state.coatSplit = coatSplit;
@@ -1751,7 +1753,7 @@
       // a rigid piece on a new bone at `place`, on the old `oldPart` at `old`
       piece: (bone, geometry, place, oldPart, old) => fitted ? fitted.piece(bone, geometry, place) : oldOn(parts[oldPart], geometry, old),
       // an elbow bent over the pose (the new body's alone)
-      bend: (hand, angle) => { if (fitted) fitted.bend(hand, angle); },
+      bend: (hand, angle, twist = 0, shoulder = 0) => { if (fitted) fitted.bend(hand, angle, twist, shoulder); },
       get fitted() { return !!fitted; }
     };
     const agent = {

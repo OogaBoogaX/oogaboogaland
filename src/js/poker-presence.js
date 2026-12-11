@@ -17,14 +17,13 @@
   }));
   // `table * seats.length + seat` for a position on a chair's spot at chair height, or -1.
   const seatAt = (tables, seats, x, y, z) => {
-    if (!(y >= MIN_CHAIR_Y && y <= CHAIR_Y + BAND)) {
-      if (!(Math.abs(y - OLD_CHAIR_Y) <= BAND)) return -1;
-      seats = OLD_SEATS;
-    }
     for (let t = 0; t < tables.length; t++) {
+      const feet=y-(tables[t].y || 0);
+      const chairs=feet>=MIN_CHAIR_Y && feet<=CHAIR_Y+BAND ? seats : Math.abs(feet-OLD_CHAIR_Y)<=BAND ? OLD_SEATS : null;
+      if(!chairs)continue;
       const tx = x - tables[t].x, tz = z - tables[t].z;
       for (let s = 0; s < seats.length; s++) {
-        const dx = tx - seats[s].x, dz = tz - seats[s].z;
+        const dx = tx - chairs[s].x, dz = tz - chairs[s].z;
         if (dx * dx + dz * dz <= R2) return t * seats.length + s;
       }
     }

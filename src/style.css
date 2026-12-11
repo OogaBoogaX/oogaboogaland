@@ -13112,6 +13112,34 @@ body[data-raid-mirror] #overlay {
 .poker-ask { display: block; margin-top: 5px; padding: 3px 4px; font-size: 9px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.2; color: var(--pk-ink); background: var(--pk-accent); border-radius: var(--ui-r-in); overflow-wrap: anywhere; }
 #poker .poker-seat.npc .poker-seat-button:not(:disabled) { cursor: pointer; }
 #poker .poker-seat.npc .poker-seat-button:not(:disabled):hover .poker-ask { background: var(--pk-bright); color: var(--pk-ink); }
+/* Keep the centre clear for the escape route. Only the red glow pulses. */
+#roller-warning {
+  position: fixed; z-index: 8; inset-inline: 0; margin-inline: auto; top: max(10vh, calc(env(safe-area-inset-top) + 64px));
+  width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; pointer-events: none;
+  align-items: center; gap: 18px; padding: 14px 20px; border-radius: var(--ui-r); border: 2px solid #ff7972;
+  background: linear-gradient(110deg, #d3091b, #88000d 65%, #5d0009); color: white;
+  font: 600 clamp(14px, 1.2vw, 18px)/1.3 var(--ui-font); text-shadow: 0 1px 3px #460005;
+  box-shadow: 0 5px 18px #18000499, 0 0 26px #ff001db3;
+}
+#roller-warning:not([hidden]) { display: flex; }
+#roller-warning::before { content: ""; position: fixed; inset: 0; z-index: -1; box-shadow: inset 0 0 9vmin #ff001d80; }
+#roller-warning svg { flex: none; width: 44px; }
+#roller-warning strong { display: block; text-transform: uppercase; font-size: 1.72em; line-height: 1.1; font-weight: 900; margin-bottom: 4px; }
+#roller-warning [role="timer"] {
+  flex: none; width: 8.5em; padding-left: 16px; border-left: 1px solid #ffffff73; text-align: center;
+  text-transform: uppercase; letter-spacing: .05em; font-size: .74em; font-weight: 800;
+}
+#roller-warning b { display: block; font-size: 3.45em; line-height: 1; font-variant-numeric: tabular-nums; text-transform: none; }
+@media (max-width: 560px), (max-height: 480px) {
+  #roller-warning { gap: 10px; padding: 10px 12px; font-size: 13px; }
+  #roller-warning svg { display: none; }
+  #roller-warning strong { font-size: 1.38em; }
+  #roller-warning [role="timer"] { padding-left: 10px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #roller-warning:not([hidden]) { animation: roller-warning-pulse 1s ease-in-out 5; }
+  @keyframes roller-warning-pulse { 50% { border-color: #ffdfd9; box-shadow: 0 5px 18px #18000499, 0 0 44px 6px #ff001d; } }
+}
 #poker .poker-carry { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); transform: translateX(-50%); z-index: 6; width: min(360px, calc(100vw - 32px)); box-sizing: border-box; padding: 12px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: var(--ui-glass); box-shadow: 0 8px 22px #0007; pointer-events: auto; text-align: center; }
 @media (pointer: coarse) { .poker-open-key { display: none; } }
 .poker-carry-hint { margin: 0 0 10px; line-height: 1.3; font-size: 14px; font-weight: 750; color: var(--pk-bright); }

@@ -1,6 +1,6 @@
 // The Ember Den's cashier: a clanker in the dealers' suit behind the cage's counter, its hands by the teller's gap, who
 // turns to whoever comes near and pushes a stack of chips across when the scene tops a visitor up (scene-poker.js; the
-// chips themselves are the server's to give, or this browser's). One a room, built with it (poker-models.js `build`).
+// chips themselves are the server's to give, or this browser's). One per window, built with the room (poker-models.js `build`).
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models;
@@ -106,8 +106,8 @@
   const INSIDE = { full: M.cached(() => furnish(false)), lite: M.cached(() => furnish(true)) };
   const create = ({ cage, dress, scale, lite }) => {
     const S = BL.scene, root = S.createNode(), hand = new Float64Array(6);
-    // Behind the counter, facing the room along -x.
-    root.position.x = cage.x + 0.2; root.position.z = cage.z; root.rotation.y = -Math.PI / 2;
+    // Behind the counter, facing the room along -z.
+    root.position.x = cage.x; root.position.z = cage.z + 0.2; root.rotation.y = Math.PI;
     const agent = BL.agent.create({ groundAt: () => 0, x: 0, z: 0, managed: true, scale });
     agent.poseManaged(1, 0, 0, 0, 0, 0, false, true);
     if (agent.wear.fitted) agent.wear.outfit("poker");
@@ -119,12 +119,12 @@
     const chips = S.createNode(), pool = Array.from({ length: MOST() }, () => S.createNode({ geometry: geos[0] }));
     chips.visible = false; chips.position.y = TOP;
     S.addChild(chips, ...pool); S.addChild(root, chips);
-    const teller = { x: cage.x - cage.hx, z: cage.z }, head = agent.parts.head, pitch = agent.chest.rotation.x;
+    const teller = { x: cage.x, z: cage.z - cage.hz }, head = agent.parts.head, pitch = agent.chest.rotation.x;
     let t = 0, paying = -1, look = 0;
     return { root, agent, booth,
       mouth: { x: root.position.x, y: 2.35, z: root.position.z },
       /** Whether someone at x, z stands at the window. */
-      near: (x, z) => x < teller.x && Math.hypot(x - teller.x, z - teller.z) <= REACH,
+      near: (x, z) => z < teller.z && Math.hypot(x - teller.x, z - teller.z) <= REACH,
       /** `amount` (up to a buy-in) in chips pushed across the counter. */
       pay(amount) {
         paying = 0;
@@ -147,10 +147,10 @@
       get paying() { return paying >= 0; },
       /** Each frame: `x`, `z` whoever it watches, or NaN. Still while they are far. */
       update(dt, x, z) {
-        const dx = root.position.x - x, dz = z - root.position.z, seen = Math.hypot(dx, dz) < WATCH;
+        const dx = root.position.x - x, dz = root.position.z - z, seen = Math.hypot(dx, dz) < WATCH;
         if (!seen && paying < 0 && Math.abs(look) < 1e-3) return;
         t += dt;
-        look = BL.math.damp(look, seen ? Math.max(-0.9, Math.min(0.9, Math.atan2(dz, Math.max(0.2, dx)))) : 0, 5, dt);
+        look = BL.math.damp(look, seen ? Math.max(-0.9, Math.min(0.9, Math.atan2(dx, Math.max(0.2, dz)))) : 0, 5, dt);
         head.rotation.y = look;
         agent.chest.rotation.x = pitch + 0.012 * Math.sin(t * 1.4);
         if (paying >= 0 && (paying += dt) > PAY + HOLD) paying = -1;

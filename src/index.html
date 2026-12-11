@@ -2081,6 +2081,13 @@
     <div id="poker" data-scene="poker" hidden>
       <button type="button" class="poker-return" data-poker="return" data-poker-action="return" hidden><span data-poker="return-label">Back to your table</span><small data-poker="floor-turn"></small></button>
       <button type="button" class="poker-give-up" data-poker="give-up" data-poker-action="give-up" hidden>Give up seat</button>
+      <div id="roller-warning" hidden>
+        <svg aria-hidden="true" viewBox="0 0 48 44" fill="currentColor">
+          <path fill-rule="evenodd" d="M20.5 4a4 4 0 0 1 7 0l19 33a4 4 0 0 1-3.5 6H5a4 4 0 0 1-3.5-6zM21 14l1 14h4l1-14zm3 17a3 3 0 1 0 0 6 3 3 0 1 0 0-6"/>
+        </svg>
+        <div role="alert"><strong>Leave the rooftop</strong>High Rollers requires 100,000 chips</div>
+        <div role="timer"><span></span><b></b></div>
+      </div>
       <div id="blackjack-approach" class="poker-carry" role="group" aria-labelledby="blackjack-approach-title" hidden>
         <p class="poker-carry-hint" id="blackjack-approach-title"></p>
         <div class="poker-carry-actions"><button type="button" data-bj="sit" class="poker-primary" aria-keyshortcuts="Y">Sit down<span class="poker-open-key"> (Y)</span></button><button type="button" data-bj="watch" aria-keyshortcuts="V">Watch<span class="poker-open-key"> (V)</span></button></div>
@@ -3347,6 +3354,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-themes.js"></script>
   <script src="js/poker-marble.js" data-defer="poker"></script>
   <script src="js/poker-fountain.js" data-defer="poker"></script>
+  <script src="js/poker-treasury-layout.js" data-defer="poker"></script>
   <script src="js/poker-floor.js" data-defer="poker"></script>
   <script src="js/poker-statues.js" data-defer="poker"></script>
   <script src="js/cosmos.js" data-defer="poker"></script>
@@ -3394,10 +3402,13 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-chapel-lights.js" data-defer="poker"></script>
   <script src="js/poker-lounge-exterior.js" data-defer="poker"></script>
   <script src="js/roller-motion.js" data-defer="poker"></script>
+  <script src="js/roller-guards.js" data-defer="poker"></script>
+  <script src="js/poker-high-roller-ice.js" data-defer="poker"></script>
+  <script src="js/poker-bull.js" data-defer="poker"></script>
+  <script src="js/poker-ice-bear.js" data-defer="poker"></script>
   <script src="js/poker-high-rollers.js" data-defer="poker"></script>
   <script src="js/poker-salons.js" data-defer="poker"></script>
   <script src="js/poker-moon-map.js" data-defer="poker"></script>
-  <script src="js/poker-bull.js" data-defer="poker"></script>
   <script src="js/poker-hourglass.js" data-defer="poker"></script>
   <script src="js/poker-black-hole.js" data-defer="poker"></script>
   <script src="js/poker-market.js" data-defer="poker"></script>
@@ -3405,7 +3416,6 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-blue-whale.js" data-defer="poker"></script>
   <script src="js/poker-onyx-map.js" data-defer="poker"></script>
   <script src="js/poker-whale-breach.js" data-defer="poker"></script>
-  <script src="js/poker-treasury-layout.js" data-defer="poker"></script>
   <script src="js/poker-treasury.js" data-defer="poker"></script>
   <script src="js/poker-aquarium.js" data-defer="poker"></script>
   <script src="js/poker-ice-chain.js" data-defer="poker"></script>

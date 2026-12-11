@@ -422,8 +422,8 @@ after its last save. Watchers and the public lobby get seat labels, never a name
 
 ## Waterfront blackjack
 
-The seven `blackjack-1` through `blackjack-7` venues each run a server-owned game in
-`worker/src/games/blackjack.js`. The host checks bets and moves against the shared blackjack rules.
+The four public `blackjack-1` through `blackjack-4` venues each run a server-owned game in
+`worker/src/games/blackjack.js`. The host checks bets and moves against the shared blackjack rules. The hosts for former tables 5 through 7 remain addressable for existing sittings and account cleanup.
 Players buy in and cash out through poker’s D1 play-chip balance. Signed-out players can practice locally.
 
 A seated player can invite an online Ooga from Options when either neighbouring chair is open. The room sends the invitation

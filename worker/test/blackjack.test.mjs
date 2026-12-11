@@ -212,11 +212,18 @@ test("the named directory authenticates and limits each caller before reusing it
     assert.equal((await response.json()).venues["blackjack-1"].named,true);
     assert.equal(reads,R.TABLES);
   }
+  let admitted = true;
+  env.ROOM = { getByName: () => ({ deckGuest: async () => admitted }) };
+  const terrace = await read("?seating=high-rollers");
+  assert.deepEqual(Object.keys((await terrace.json()).venues), ["hr-b1","hr-b2"]);
+  assert.equal(terrace.headers.get("cache-control"),"private, no-store");
+  admitted = false;
+  assert.equal((await read("?seating=high-rollers")).status,403);
   limited=true; assert.equal((await read()).status,429);
   id=0; assert.equal((await read()).status,401);
   const publicRead=await read("");
   assert.equal((await publicRead.json()).venues["blackjack-1"].named,false);
-  assert.equal(reads,2*R.TABLES);
+  assert.equal(reads,2*R.TABLES+2);
 });
 
 test("the first to sit hosts: nothing is bet and no chips drawn until they choose the rules, which then hold", () => {

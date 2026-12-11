@@ -2320,6 +2320,8 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       // (b136: the walk on all fours takes a longer step: the arms swing ARMSWING 0.8 of the stride (0.45 before), the
       // elbows lift ELBOWLIFT 0.35 (0.7), and the legs reach back as far as forward (LEGSPAN 1.2, LEGFWD 0.15; 0.8 and
       // 0.35 before), so it steps forward rather than lifting and setting down in place; upright and running, as before)
+      // Hold both arms steady around the passenger while the legs keep stepping.
+      const free = 1 - (act?.hug || 0);
       const WK = (1 - up01) * (1 - Math.min(1, (g.run || 0) * 1.5)), sm4 = (a, b) => a + (b - a) * WK;
       const AU = sm4(0.45, ${+(process.env.ARMSWING || 0.8)}), AF = sm4(0.45, ${+(process.env.FORESWING || 0.8)}), EL = sm4(0.7, ${+(process.env.ELBOWLIFT || 0.35)});
       // b55: an elbow or knee only ever folds (flex: the hand forward of the upper arm's line, a turn of negative
@@ -2342,7 +2344,8 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         // b63: a leg swings mostly forward of its stance (LEGFWD): the thigh comes well forward with the knee bending,
         // the foot is set down at the front as the knee straightens, and the leg sweeps back only partway behind
         const sn2 = flex > 0 ? sm4(0.8, ${+(process.env.LEGSPAN || 1.2)}) * sn + sm4(0.35, ${+(process.env.LEGFWD || 0.15)}) + FWDX : sn;
-        swing[limb] = -A * ku * sn2; swing[lower] = swing[limb] + rel;
+        const stride = flex < 0 ? free : 1;
+        swing[limb] = -A * ku * sn2 * stride; swing[lower] = swing[limb] + rel * stride;
         // (b149, option A: walking on all fours, a hind foot rolls heel-up as it leaves the ground, its toes trailing, and
         // levels again well before it lands: HEEL4 degrees at most, a third of the way through the swing, easing in from rest as
         // the foot lifts and out before it lands, so the leg never snaps (b157: sw^2 (1-sw)^4; b151's sw (1-sw)^3 started at full speed; b177: a raised cosine
@@ -2361,7 +2364,7 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       // (b81: the belly's pitch with the gallop is for all fours alone: upright it rocked the torso and head like a pigeon)
       // (b196: by the stride's size, so a walk stopped mid-stride stands straight instead of holding half a sway)
       swing.chest = 0; swing.abdomen = mix(0, 6) * (1 - up01) * (welded ? 0 : 1) * Math.sin(g.phase * 2) * Math.min(1, (g.amp || 0) / 24);
-      r.hips.quaternion = qz(g.sway * mix(1, 0.3) * um(1, ${+(process.env.WADDLE || 0.7)}) * Math.sin(g.phase));
+      r.hips.quaternion = qz(g.sway * free * mix(1, 0.3) * um(1, ${+(process.env.WADDLE || 0.7)}) * Math.sin(g.phase));
     } else r.hips.quaternion = [0, 0, 0, 1];
     if (act) {
       const air = act.air || 0, land = act.land || 0, cl = act.climb || 0, cp = act.climbPhase || 0, u = Math.max(0, Math.min(1, t));
