@@ -279,6 +279,12 @@ test("deck admission reaches the glass on both wings",()=>{
 });
 test("the bay, both curved wings and the vault share one mitred wall line",()=>{
   assert.ok(Math.abs(outline.back+79.1)<1e-8);
+  assert.deepEqual(outline.wings.map(w=>w.x),[-pokerX,pokerX]);
+  for(const w of outline.wings){
+    assert.equal(w.z,outline.stageZ);
+    assert.ok(outline.inside(Math.sign(w.x)*16.98,w.z));
+    assert.ok(!outline.inside(Math.sign(w.x)*17.02,w.z));
+  }
   assert.ok(M.overDeck(0,M.height,outline.back+.02));
   assert.ok(!M.overDeck(0,M.height,outline.back-.02));
   assert.ok(!M.overDeck(bounds.x0,M.height,bounds.z0));

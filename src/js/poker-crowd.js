@@ -305,6 +305,73 @@
   });
   const KINDS = ["rail", "stool", "cage", "rope", "door", "stroll", "group", "glass", "bar", "lounge", "game"];
 
+  const loadTray = (m, tray, places) => {
+    m.drinks = places.map((position, kind) => {
+      // The waiter faces the bartender, so counter left is tray right.
+      const glass = BL.pokerTerrace.makeCocktail(kind, { ...position, x: -position.x });
+      glass.visible = false;
+      S.addChild(tray, glass);
+      return glass;
+    });
+  };
+  const dressStaff = m => {
+    const C = BL.pokerCrowdModels, d = C.staffDress(m.type), p = m.parts, W = m.agent.wear;
+    // The new body (clanker-dress.js): the jacket and sleeves painted on, the head's piece from the old face to the new
+    // one, the waiter's tray held level in the right fist with its drinks on it.
+    if (W.fitted) {
+      W.outfit(m.type);
+      if (d.head) W.piece("head", d.head, BL.clankerDress.FACE, "head");
+      if (d.arm) loadTray(m, W.hold("R", d.arm, "level"), d.drinks);
+      return;
+    }
+    if (d.head) S.addChild(p.head, S.createNode({ geometry: d.head }));
+    S.addChild(p.torso, S.createNode({ geometry: d.torso }));
+    if (d.arm) {
+      const tray = S.createNode({ geometry: d.arm, position: { x: 0, y: -C.TRAY_HAND, z: 0 } });
+      tray.rotation.x = -C.TRAY_ARM;
+      S.addChild(p.armR, tray);
+      loadTray(m, tray, d.drinks);
+    }
+    for (const arm of [p.armR, p.armL]) S.addChild(arm, S.createNode({ geometry: d.sleeve }));
+  };
+  // A caveman's model with nothing of the island's kit showing: no rifle, snack or jetpack, the club only for an item.
+  const dressed = (who, traits) => {
+    const model = BL.models.caveman(traits), p = model.parts;
+    who.root = model.root; who.parts = p; who.baseY = model.root.position.y;
+    who.armRZ = p.armR.rotation.z; who.armLZ = p.armL.rotation.z;
+    p.gun.visible = false;
+    if (p.snack) p.snack.visible = false;
+    if (p.jetpack) p.jetpack.visible = false;
+    if (p.jetFlame) p.jetFlame.visible = false;
+    p.club.visible = !!traits.outfit.item;
+  };
+  const seatResident = r => {
+    const s = r.spot;
+    r.root.visible = !!s;
+    if (!s) return;
+    const p = r.parts;
+    r.root.position.x = s.x; r.root.position.z = s.z; r.root.rotation.y = s.yaw;
+    r.root.position.y = (s.top ?? SEAT_Y.lounge) + sitLift(r);
+    BL.pokerModels.bendKnees(p,true);
+    p.legR.rotation.x = SIT_LEGS; p.legL.rotation.x = SIT_LEGS + 0.08;
+    p.legR.rotation.z = -0.04; p.legL.rotation.z = 0.04;
+    p.armL.rotation.x = -0.55; p.armR.rotation.x = SIP_REST;
+    p.armR.rotation.z = r.armRZ; p.armL.rotation.z = r.armLZ;
+    if (p.skirt) p.skirt.rotation.x = SKIRT_SIT;
+  };
+  const sipPose = (p, up) => {
+    p.armR.rotation.x = SIP_REST + (SIP_UP - SIP_REST) * up;
+    p.club.rotation.x = -p.armR.rotation.x + 0.5 * up * up;
+    p.head.rotation.x = -0.18 * up;
+  };
+  const barGuest = (root, spot, traits) => {
+    const guest = { spot, traits };
+    dressed(guest, traits);
+    S.addChild(root, guest.root);
+    seatResident(guest);
+    return guest;
+  };
+
   // `create` keeps a fixed pool of everyone the day could put on the floor (`castFor(day, Infinity)`), built as the
   // cap needs them and shown up to it: `castFor(day, n)` is a subset of that pool, so a cap change only parks or
   // brings back members, and `makeRoom` sends a guest away for each other player here. A member walks a route from the router (a few `find`s a frame across the whole pool, inside
@@ -317,7 +384,7 @@
   // one a seat (on the lite set the sofas' seats only), seated for good, sipping and watching the room. The smokers
   // among the members (`traits.outfit.cigar`) each carry a `smoke` batch.
   const create = ({ root, fx, walkable, spots, publicState, others, day, cap, barService = null, onStep = null, visitor = null, arrival = false, lite = false }) => {
-    const C = BL.pokerCrowdModels, M = BL.models, Cr = BL.crew, GAIT = Cr.GAIT, TYPES = C.TYPES, LINES = C.LINES, Mth = BL.math;
+    const C = BL.pokerCrowdModels, Cr = BL.crew, GAIT = Cr.GAIT, TYPES = C.TYPES, LINES = C.LINES, Mth = BL.math;
     const TABLE_N = BL.pokerModels.TABLES.length, doorZ = BL.pokerModels.EXIT_Z;
     const paths = router(walkable), cast = C.castFor(day, Infinity);
     const members = cast.map((c, index) => {
@@ -456,46 +523,6 @@
     const standAt = (m, s) => { place(m, s.x, s.z, s.yaw); m.spot = s; idle(m, 0.5 + m.rand() * 2.5); };
 
     // ---- building and the cap ----
-    const loadTray = (m, tray, places) => {
-      m.drinks = places.map((position, kind) => {
-        // The waiter faces the bartender, so counter left is tray right.
-        const glass = BL.pokerTerrace.makeCocktail(kind, { ...position, x: -position.x });
-        glass.visible = false;
-        S.addChild(tray, glass);
-        return glass;
-      });
-    };
-    const dressStaff = m => {
-      const d = C.staffDress(m.type), p = m.parts, W = m.agent.wear;
-      // The new body (clanker-dress.js): the jacket and sleeves painted on, the head's piece from the old face to the new
-      // one, the waiter's tray held level in the right fist with its drinks on it.
-      if (W.fitted) {
-        W.outfit(m.type);
-        if (d.head) W.piece("head", d.head, BL.clankerDress.FACE, "head");
-        if (d.arm) loadTray(m, W.hold("R", d.arm, "level"), d.drinks);
-        return;
-      }
-      if (d.head) S.addChild(p.head, S.createNode({ geometry: d.head }));
-      S.addChild(p.torso, S.createNode({ geometry: d.torso }));
-      if (d.arm) {
-        const tray = S.createNode({ geometry: d.arm, position: { x: 0, y: -C.TRAY_HAND, z: 0 } });
-        tray.rotation.x = -C.TRAY_ARM;
-        S.addChild(p.armR, tray);
-        loadTray(m, tray, d.drinks);
-      }
-      for (const arm of [p.armR, p.armL]) S.addChild(arm, S.createNode({ geometry: d.sleeve }));
-    };
-    // A caveman's model with nothing of the island's kit showing: no rifle, snack or jetpack, the club only for an item.
-    const dressed = (who, traits) => {
-      const model = M.caveman(traits), p = model.parts;
-      who.root = model.root; who.parts = p; who.baseY = model.root.position.y;
-      who.armRZ = p.armR.rotation.z; who.armLZ = p.armL.rotation.z;
-      p.gun.visible = false;
-      if (p.snack) p.snack.visible = false;
-      if (p.jetpack) p.jetpack.visible = false;
-      if (p.jetFlame) p.jetFlame.visible = false;
-      p.club.visible = !!traits.outfit.item;
-    };
     // Fill the quietest rail first, counting guests still walking to their places.
     // Leave at least one rail position free for a player to approach the game.
     const gameRails = new Int8Array(BL.pokerModels.GAMES.length);
@@ -563,20 +590,6 @@
       enterFloor(m, s);
     };
     // A resident sits in her seat for good: the legs forward, the hips at the seat, the skirt over the lap.
-    const seatResident = r => {
-      const s = r.spot;
-      r.root.visible = !!s;
-      if (!s) return;
-      const p = r.parts;
-      r.root.position.x = s.x; r.root.position.z = s.z; r.root.rotation.y = s.yaw;
-      r.root.position.y = SEAT_Y.lounge + sitLift(r);
-      BL.pokerModels.bendKnees(p,true);
-      p.legR.rotation.x = SIT_LEGS; p.legL.rotation.x = SIT_LEGS + 0.08;
-      p.legR.rotation.z = -0.04; p.legL.rotation.z = 0.04;
-      p.armL.rotation.x = -0.55; p.armR.rotation.x = SIP_REST;
-      p.armR.rotation.z = r.armRZ; p.armL.rotation.z = r.armLZ;
-      if (p.skirt) p.skirt.rotation.x = SKIRT_SIT;
-    };
     const buildResident = r => {
       dressed(r, r.traits);
       S.addChild(root, r.root);
@@ -1192,9 +1205,7 @@
         up = up * up * (3 - 2 * up);
         if (k >= 1) { r.sipping = -1; r.sip = SIP_GAP * (1 + r.rand()); }
       } else if ((r.sip -= dt) <= 0) r.sipping = 0;
-      p.armR.rotation.x = SIP_REST + (SIP_UP - SIP_REST) * up;
-      p.club.rotation.x = -p.armR.rotation.x + 0.5 * up * up;
-      p.head.rotation.x = -0.18 * up;
+      sipPose(p, up);
     };
 
     const update = (dt, elapsed = 0, eye = null, compact = false, calm = false) => {
@@ -1348,5 +1359,5 @@
     return { update, setCap, makeRoom, liveGeometry, stats: () => stat, dispose, members, residents, send, approach, returnGuest, find: paths.find, gameCue, gameSay, gameShooter, gameAt, gameCount };
   };
 
-  BL.pokerCrowd = { GAME, router, create, smoke, smokeTargets, SMOKE: Object.freeze({ WISP: SMOKE_WISP, get B() { return smokeTargets().length / 2; }, GRID: SMOKE_GRID, CYCLE: SMOKE_CYCLE, FORM: SMOKE_FORM, HOLD: SMOKE_HOLD, GONE: SMOKE_GONE, SCALE: SMOKE_SCALE, LIFT: SMOKE_LIFT }) };
+  BL.pokerCrowd = { GAME, router, create, dressStaff, barGuest, sipPose, smoke, smokeTargets, SMOKE: Object.freeze({ WISP: SMOKE_WISP, get B() { return smokeTargets().length / 2; }, GRID: SMOKE_GRID, CYCLE: SMOKE_CYCLE, FORM: SMOKE_FORM, HOLD: SMOKE_HOLD, GONE: SMOKE_GONE, SCALE: SMOKE_SCALE, LIFT: SMOKE_LIFT }) };
 })();

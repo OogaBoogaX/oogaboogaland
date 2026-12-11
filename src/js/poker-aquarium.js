@@ -104,14 +104,24 @@
       if(Math.abs(v-z)<1e-8)continue;
       const edge=v<z?vault.x0:vault.x1;
       face(surface,[[edge,TOP,v],[edge,TOP,z],[x,TOP,z],[u,TOP,v]],[29,91,103],.50);
+      // Each side runs monotonically from the casino to the central apex.
+      // End the lower water at that same facet so it never doubles up
+      // with the exposed surface outside the curved wall.
+      const cols=lite?Math.ceil(Math.max(Math.abs(x),Math.abs(u))/4):1;
+      for(let j=0;j<cols;j++){
+        const a=j/cols,b=(j+1)/cols;
+        const row=[[x*a,-.52,z],[u*a,-.52,v],[u*b,-.52,v],[x*b,-.52,z]];
+        if(Math.abs(x)<1e-8)row.pop();
+        if(Math.abs(u)<1e-8)row.splice(2,1);
+        face(roomWater,row,[29,91,103],.50);
+      }
     }
-    // Sea and bed continue beneath the ice slab. Keep the water surface below its underside.
+    // The bed continues beneath the entire basin.
     {
       const left=vault.x0,right=vault.x1,back=vault.z0;
       for(let x=left;x<right;x+=4)for(let z=back;z<rear;z+=4){
         const xx=Math.min(right,x+4),zz=Math.min(rear,z+4);
         const quad=y=>[[x,y,z],[x,y,zz],[xx,y,zz],[xx,y,z]];
-        face(roomWater,quad(-.52),[29,91,103],.50);
         face(reef,quad(BED),[24,71,83],.60);
       }
     }

@@ -42262,7 +42262,10 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
       return rail.onTop(x,z) && rail.onTop((x+u)/2,(z+v)/2);
     });
     const music=D.poker.salons.roofSeats.length===8 && high.concert.players===4 &&
-      D.poker.salons.roofSeats.every(s=>R.onDeck(s.x,s.z)) && R.onDeck(0,outline.back+.5);
+      D.poker.salons.roofSeats.every(s=>{
+        const table=poker.find(q=>q.x*s.x>0 && q.z<bear.z);
+        return R.onDeck(s.x,s.z) && table && Math.abs(s.yaw-Math.atan2(table.x-s.x,table.z-s.z))<1e-6;
+      }) && R.onDeck(0,outline.back+.5);
     // Walk the square return beside the lift, then drop off the long seaward rail.
     D.pilot.navigate({position:{x:west+1,y:upper.y,z:front-3.1},yaw:0,pitch:.12,dist:3});
     __ooga.advance(.2,1/30);

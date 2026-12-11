@@ -115,6 +115,10 @@
  const {wings}=BL.pokerTreasuryLayout.outline,visitors=[];
  const floor=BL.pokerTreasuryLayout.bounds.deck;
  const [bar,booth]=wings;
+ // Aim every sitter at the nearer table on their own row. The avatar,
+ // camera and visible cushions use the same direction.
+ const rowZ=z-BL.pokerTreasuryLayout.deck.rowGap/2;
+ const seatYaw=(x,dz)=>Math.atan2(-x,rowZ-stageZ-dz);
  const counter=put(deck,null,bar.x,0,bar.z),salon=put(deck,null,booth.x,0,booth.z);
  const plush="#a03950",lacquer="#371f28",jade="#175447",cream="#ffebc2";
  const rug=M.merge(oval(0,.018,0,6.28,.028,4.96,brass),oval(0,.041,0,6.14,.025,4.82,red),
@@ -140,8 +144,10 @@
    put(counter,lamp,side*2.41,2.98,-1.34);
    for(let i=0;i<3;i++)parts.push(goblet(side*(1.37+i*.33),2.46,-1.15));
  }
- parts.push(box(0,2.69,-1.05,2.58,.51,.16,green),box(0,2.99,-1.12,2.81,.075,.3,brass));
- put(counter,BL.pokerIce.line("MINUET",.055,gold,lite).geometry,0,2.71,-.95);
+ // A raised brass-framed nameplate clears the working bartender.
+ parts.push(box(0,3.41,-1.25,2.87,.72,.2,brass),box(0,3.41,-1.13,2.73,.58,.08,green),
+   box(-1.02,3.06,-1.25,.14,.23,.18,brass),box(1.02,3.06,-1.25,.14,.23,.18,brass));
+ put(counter,BL.pokerIce.line("MINUET",.055,gold,lite).geometry,0,3.41,-1.07);
  // Short chords form a continuous bowed walnut counter. Pair each fluted
  // front panel with the foot rail at the same angle.
  const front=x=>.59-.085*x*x;
@@ -156,37 +162,76 @@
    part(1.337,0,width+.064,.026,.97,"#c98555",.44);
    part(.31,.53,width+.056,.054,.054,gold,.53);
  }
- for(const x of [-2.05,-1.65,.94,1.35])parts.push(goblet(x,1.354,front(x)));
- for(const x of [-1.12,1.93])parts.push(bottle(x,1.354,front(x),jade,.58));
+ for(const x of [-2.05,-1.65,1.35])parts.push(goblet(x,1.354,front(x)));
+ for(const x of [-1.51,1.93])parts.push(bottle(x,1.354,front(x),jade,.58));
  put(counter,M.merge(...parts));
- const keeper=BL.pokerCrowdModels.houseAgent(counter,0,0,0);
- keeper.poseManaged(1,0,.08,-.49,0,0,false,true);
+ // Raise the complete work station to the Minuet counter. Bottle lips,
+ // liquid surfaces and the bartender's hands stay in one local frame.
+ const work=put(counter,null,0,1.35-1.034,0),lip=.75;
+ const keeper=BL.pokerTerrace.bartender(work,put,0,lip);
+ for(let i=0;i<2;i++){
+   const glass=BL.pokerTerrace.makeCocktail(i,{x:i?.12:-.30,y:1.034,z:lip});
+   keeper.glasses.push(glass);sc.addChild(work,glass);
+ }
+ const server=BL.agent.create({groundAt:()=>0,x:0,z:0,managed:true,form:"ape",scale:1});
+ const waiter={agent:server,parts:server.parts,type:"waiter"};
+ BL.pokerCrowd.dressStaff(waiter);
+ for(const glass of waiter.drinks)glass.visible=true;
+ sc.addChild(counter,server.root);
  const stool=M.merge(lat(0,0,0,[[0,.07],[.42,.07],[.405,.14],[.14,.22],[.096,.58],[.33,.67],[0,.67]],brass,.48),
    lat(0,0,0,[[.23,.28],[.25,.305],[.25,.34],[.23,.36]],gold,.53),
    oval(0,.685,0,.85,.1,.85,wood),oval(0,.74,0,.88,.07,.88,gold,.54),oval(0,.815,0,.86,.14,.86,plush,.44));
  for(const x of [-1.96,-.66,.66,1.96]){
    const z=front(x)+1.17,node=put(counter,stool,x,0,z);
-   visitors.push({node,label:"Minuet bar",x:bar.x+x,z:bar.z+z,floor,top:.885,yaw:pi+Math.atan(.17*x)});
+   visitors.push({node,label:"Minuet bar",x:bar.x+x,z:bar.z+z,floor,top:.885,yaw:seatYaw(x,z)});
  }
- // Four individually selectable velvet cushions face the music. Each back
+ // Four individually selectable velvet cushions face the poker row. Each back
  // has a piped crest and a pair of brass buttons.
  const cushion=M.merge(box(0,.32,0,1.38,.49,1.1,wood),box(0,.21,0,1.31,.086,1.15,brass),
    box(0,.566,0,1.28,.074,1.1,gold),M.bevelBox({w:1.28,h:.22,d:1.12,bevel:.07,color:plush,emissive:.42,offset:{x:0,y:.68,z:0}}),
-   box(0,1.08,-.52,1.72,1.34,.27,red),box(0,1.77,-.52,1.79,.067,.31,brass),
-   ...[-1,1].flatMap(s=>[box(s*.34,1.28,-.37,.061,.061,.045,gold,.61),box(s*.74,1.15,-.37,.029,1.18,.04,brass)]));
- for(const a of [-.99,-.33,.33,.99]){
-   const x=-.65+1.99*Math.cos(a),z=1.99*Math.sin(a),yaw=-pi/2-a;
+   box(0,1.08,-.52,1.405,1.34,.27,red),box(0,1.77,-.52,1.42,.067,.31,brass),
+   ...[-1,1].flatMap(s=>[box(s*.34,1.28,-.37,.061,.061,.045,gold,.61),box(s*.65,1.15,-.37,.029,1.18,.04,brass)]));
+ for(const x of [-1.98,-.66,.66,1.98]){
+   const z=-1.13+.045*x*x,yaw=seatYaw(x,z);
    const node=put(salon,cushion,x,0,z,yaw);
    visitors.push({node,label:"Listening booth",x:booth.x+x,z:booth.z+z,floor,top:.79,yaw});
  }
- const table=[lat(-.69,.077,0,[[0,0],[.57,0],[.58,.07],[.19,.18],[.15,.54],[.63,.69]],brass),
-   oval(-.69,.78,0,1.76,.14,1.76,wood),oval(-.69,.86,0,1.79,.055,1.79,gold,.56),oval(-.69,.899,0,1.72,.036,1.72,green)];
- table.push(goblet(-.45,.92,.56),goblet(-.43,.92,-.56),bottle(-.99,.92,.15,jade,.55));
- put(salon,M.merge(...table));
+ const {tableZ,tableW,tableD,lampX,lampZ}=booth;
+ const table=[lat(0,.077,0,[[0,0],[.49,0],[.5,.07],[.19,.18],[.15,.54],[.52,.69]],brass),
+   oval(0,.78,0,2*tableW-.04,.14,2*tableD-.04,wood),oval(0,.86,0,2*tableW,.055,2*tableD,gold,.56),
+   oval(0,.899,0,2*tableW-.07,.036,2*tableD-.07,green)];
+ table.push(goblet(-.61,.92,.12),goblet(.61,.92,.12),bottle(0,.92,-.16,jade,.55));
+ put(salon,M.merge(...table),0,0,tableZ);
  for(const side of [-1,1]){
-   put(salon,lat(-.26,0,side*2.38,[[0,.04],[.34,.04],[.27,.19],[.095,.29],[.09,1.61],[.29,1.68],[0,1.76]],brass,.5));
-   put(salon,lamp,-.26,1.76,side*2.38);
+   put(salon,lat(side*lampX,0,lampZ,[[0,.04],[.34,.04],[.27,.19],[.095,.29],[.09,1.61],[.29,1.68],[0,1.76]],brass,.5));
+   put(salon,lamp,side*lampX,1.76,lampZ);
  }
+ // Local and remote visitors always have priority over the two regulars.
+ const patrons=[1,2].map((i,k)=>BL.pokerCrowd.barGuest(deck,visitors[i],BL.pokerCrowdModels.LOUNGE[k].traits));
+ const serve=(dt,clock,calm,local,taken)=>{
+   const t=calm?0:clock;
+   // One measured arc around the stools, with a pause to turn at each end.
+   // Position comes from room time so returning to the deck never resets it.
+   const phase=t%20,back=phase>=10,u=Math.min(1,(phase%10)/8);
+   const a=pi*(back?1-u:u),turn=Math.max(0,(phase%10-8)/2);
+   const yaw=a+(back?pi:0)+pi*turn;
+   server.poseManaged(dt,-3.76*Math.cos(a),0,.32+3.76*Math.sin(a),yaw,calm || u===1?0:1.48,false,true);
+   server.parts.armR.rotation.x=BL.pokerCrowdModels.TRAY_ARM-server.chest.rotation.x;
+   const mix=t%24-1.6;
+   for(const glass of keeper.glasses){
+     glass.visible=calm || mix>=0;glass.position.y=1.034;glass.position.z=lip;
+   }
+   keeper.animate(calm?0:mix,calm,null,0,false);
+   for(let i=0;i<patrons.length;i++){
+     const r=patrons[i];
+     r.root.visible=r.spot!==local && !taken(r.spot);
+     if(!r.root.visible)continue;
+     const cycle=(t+5.3*i)%12,k=calm?0:Math.max(0,Math.min(1,cycle/.87,(2.6-cycle)/.87));
+     const sip=k*k*(3-2*k);
+     r.parts.head.rotation.y=(i?-1:1)*(1-sip)*(.25+.36*Math.sin(t*.73+i*.4));
+     BL.pokerCrowd.sipPose(r.parts,sip);
+   }
+ };
  const bows=[],players=[];
  function instrument(tone){
   const pieces=[],shape=[[0,-.56],[.19,-.535],[.304,-.44],[.338,-.32],[.307,-.19],[.242,-.116],[.186,-.108],[.161,-.022],[.184,.085],[.23,.119],[.251,.236],[.228,.346],[.17,.412],[.068,.438],[0,.442]];
@@ -337,7 +382,7 @@
    }
  };
  play(0,false);
- return {stageZ,play,posts,visitors,players:players.length,dispose(){keeper.dispose();for(const rig of players)rig.dispose();}};
+ return {stageZ,play,serve,posts,visitors,players:players.length,dispose(){keeper.agent.dispose();server.dispose();for(const rig of players)rig.dispose();}};
  };
  BL.pokerConcert={build};
 })();

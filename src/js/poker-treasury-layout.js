@@ -15,14 +15,16 @@
   // The front edge and table grid stay registered to the casino. Only the
   // seaward perimeter bows out. Sample each joint once, in hall metres.
   const stageZ=-74.31,wall=bounds.deck-bounds.ceiling,outer=[];
-  const westTurn=bounds.x0-2+10,eastTurn=bounds.x1+2-10;
+  // The 34 m bay leaves room for both poker rows. Elliptical corners
+  // keep the side tangents and the casino edge fixed as its shoulders widen.
+  const cornerX=7,westTurn=bounds.x0-2+cornerX,eastTurn=bounds.x1+2-cornerX;
   const part=(n,f)=>{for(let i=0;i<n;i++)outer.push(f(i/n));};
   const quarterTurn=Math.PI/2,swell=t=>1-Math.cos(Math.PI*t);
   part(20,t=>[bounds.x0-swell(t),bounds.z1-25.5*t]);
-  part(16,t=>[westTurn-10*Math.cos(t*quarterTurn),-62.5-10*Math.sin(t*quarterTurn)]);
-  // Offset the 23.84 m music bay along its normal. The 1.90 m returns are
+  part(16,t=>[westTurn-cornerX*Math.cos(t*quarterTurn),-62.5-10*Math.sin(t*quarterTurn)]);
+  // Offset the ellipse along its normal. The 1.90 m returns are
   // tangent both to this offset and to the straight back of the card room.
-  const a=11.92,b=2.71,margin=2.08,blend=1.9;
+  const margin=2.08,a=17-margin,b=2.71,blend=1.9;
   const flank=(t,d)=>{
     const c=Math.cos(t),s=Math.sin(t),k=d/Math.hypot(c/a,s/b);
     return [c*(a+k/a),stageZ-s*(b+k/b)];
@@ -39,7 +41,7 @@
   part(48,t=>flank(Math.PI-lo-(Math.PI-2*lo)*t,margin));
   part(10,t=>[cx-blend*Math.cos(angle+(quarterTurn-angle)*t),cz+blend*Math.sin(angle+(quarterTurn-angle)*t)]);
   outer.push([cx,bounds.z0]);
-  part(16,t=>[eastTurn+10*Math.sin(t*quarterTurn),-62.5-10*Math.cos(t*quarterTurn)]);
+  part(16,t=>[eastTurn+cornerX*Math.sin(t*quarterTurn),-62.5-10*Math.cos(t*quarterTurn)]);
   part(20,t=>[bounds.x1+swell(1-t),bounds.z1-25.5*(1-t)]);
   outer.push([bounds.x1,bounds.z1]);
   const back=stageZ-b-margin,extents={x0:bounds.x0-2,x1:bounds.x1+2,z0:back,z1:bounds.z1};
@@ -73,7 +75,8 @@
     (x>=westTurn && x<=eastTurn && z>=bounds.z0 || clearance(x,z)>=0);
   const allows=(x,z,r)=>x>=westTurn+r && x<=eastTurn-r && z>=bounds.z0+r && z<=bounds.z1-r || clearance(x,z)>=r;
   const innerRim=edges(inner),roomClearance=(x,z)=>clearance(x,z,innerRim);
-  const wings=[{x:-9.65,z:stageZ+.38,w:2.72,d:1.77},{x:9.65,z:stageZ+.38,w:2.1,d:2.31}];
+  const wings=[{x:-pokerX,z:stageZ,w:2.72,d:1.77},
+    {x:pokerX,z:stageZ,w:2.95,d:1.86,tableZ:1.18,tableW:1.18,tableD:.62,lampX:2.77,lampZ:-.28}];
   const outline=Object.freeze({wings,outer,inner,inset,inside,allows,clearance,roomClearance,back,stageZ,extents,westTurn,eastTurn});
   // The renderer, foot support and room admission share the full crown, including the lift returns.
   const top=1.115,topHalf=.178,topY=bounds.deck+top;
