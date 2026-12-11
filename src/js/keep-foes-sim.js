@@ -1,13 +1,13 @@
 // Valhodl's land enemies as the server runs them (worker/src/games/keep.js), so every player in the land sees the same
 // ones: Cold Storj's red trolls and wolves (spread over its land, `storjPosts`) and frost skeletons
 // (patrolling its mountains' paths, `patrolPosts`), Shards' skeletons, trolls, blue and green skeletons and its two
-// roaming goblin sorcerers, the arena's ember and ice wraiths and the ember wraiths on its bridge, in `posts()`'s order, each one's index there the `f` every
-// message names (the islet's skeletons and the keep's halls stay each page's own). Pure and loadable in Node
+// roaming goblin sorcerers, and the ember and ice wraiths of Outpost Island's courtyard, in `posts()`'s order, each one's
+// index there the `f` every message names (the islet's skeletons and the keep's halls stay each page's own). Pure and loadable in Node
 // (keep-layout.js's queries), seeded (`mulberry32`) and stepped in fixed `STEP`s.
 //
 // `AI` is how each kind moves and fights, scene-keep.js's specs' numbers (the page checks its own against these at
 // load and throws on a difference); the page keeps how each looks. Each enemy comes after the nearest player its rules
-// allow (`chase`: Cold Storj's land near it, Shards' near it, the arena's rock), walking or running, turns to them,
+// allow (`chase`: Cold Storj's land near it, Shards' near it, Outpost's courtyard near it), walking or running, turns to them,
 // and within reach swings, chains its cuts, leaps (an ogre), takes them in its jaws (a wolf) or fires (a troll, a
 // goblin); what lands on a player is each page's to work out from what it shows (a blow as the swing comes down, a
 // leap's landing, a shot's flight), but for a wolf's grab, which names whom it took (`grab`). A shot is an event
@@ -17,7 +17,7 @@
 //
 // `create({ seed })`, then `step(dt, players)` (players: `{ id, x, y, z }`, y the feet, for every player on foot in the
 // land's yard), `hurt`, `rows()` (a row an enemy near anyone: f, x, z, y, yaw, v, swing, cut, hp, dead, whom it
-// hunts, flags: 1 leaping, 2 grabbing), `events` (each `[seq, kind, ...]`) and `since(seq)`.
+// hunts, flags: 1 leaping, 2 grabbing), `busy(players)` (whether any needs stepping), `events` (each `[seq, kind, ...]`) and `since(seq)`.
 (() => {
   "use strict";
   const scope = typeof window !== "undefined" ? window : globalThis;
@@ -139,19 +139,18 @@
     F.trolls.forEach((post) => put("troll", "shards", true, post)); F.blues.forEach((post) => put("blue", "shards", true, post)); F.greens.forEach((post) => put("green", "shards", true, post));
     // And its two goblin sorcerers, each roaming its half of the island's outside (its post's `patrol`).
     F.goblins.forEach((post) => put("goblin", "shards", false, post));
-    // The arena's ember wraith and its five ice wraiths, and the five ember wraiths on the bridge to it.
-    L.ARENA_FOES.wraiths.forEach((post) => put("wraith", "arena", true, post));
-    L.ARENA_FOES.iceWraiths.forEach((post) => put("icewraith", "arena", true, post));
-    L.ARENA_FOES.bridgeWraiths.forEach((post) => put("wraith", "bridge", true, post));
+    // Outpost Island's courtyard's: its ember wraiths, then its ice wraiths.
+    L.OUTPOST.foes.wraiths.forEach((post) => put("wraith", "outpost", true, post));
+    L.OUTPOST.foes.iceWraiths.forEach((post) => put("icewraith", "outpost", true, post));
     postList = out;
     return out;
   };
   const walk = (ax, az, bx, bz, feet, r) => L.walkClear(ax, az, bx, bz, feet, r, true, true) && !L.lavaAt(bx, bz, feet);
   const ground = (x, z, feet) => L.supportAt(x, z, feet, true, true);
 
-  const create = ({ seed = 1 } = {}) => {
+  const create = ({ seed = 1, seq: from = 0 } = {}) => {
     const rand = mulberry32(seed), events = [];
-    let seq = 0, carry = 0;
+    let seq = from, carry = 0;
     const say = (e) => { e.unshift(++seq); events.push(e); if (events.length > EVENTS) events.shift(); };
     const foes = posts().map((q, f) => {
       const S = { ...AI[q.kind], chase: q.chase, lazy: q.lazy, post: q.post };
@@ -190,18 +189,13 @@
         if (!L.storjLand(p.x, p.z) || (!W.air && Math.abs(p.y - k.y) > 5) || Math.hypot(p.x - W.x, p.z - W.z) > (W.leash || STORJ_CHASE.leash)) return false;
         return mine || Math.hypot(p.x - k.x, p.z - k.z) < (W.aggro || (S.prowl ? S.prowl.aggro : STORJ_CHASE.aggro));
       }
-      // The arena bridge's: whoever walks its deck within its post's `aggro`, until they are `leash` from the post.
-      if (S.chase === "bridge") {
-        const W = S.post;
-        if (!L.backAt(p.x, p.z, 1) || Math.abs(p.y - k.y) > 4 || Math.hypot(p.x - W.x, p.z - W.z) > W.leash) return false;
-        return mine || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro;
-      }
       if (S.chase === "shards") {
         const W = S.post;
         if (L.shardsDist(p.x, p.z) < 0.5 || Math.abs(p.y - k.y) > 4 || Math.hypot(p.x - W.x, p.z - W.z) > (W.leash || SHARDS_CHASE.leash)) return false;
         return mine || Math.hypot(p.x - k.x, p.z - k.z) < (W.aggro || SHARDS_CHASE.aggro);
       }
-      return L.arenaDist(p.x, p.z) > 1 && p.y > L.ARENA_ISLE.y - 2;
+      // Outpost's courtyard's: whoever walks it within the post's `aggro`, until they leave it.
+      return L.inCourtyard(p.x, p.z) && Math.abs(p.y - k.y) < 4 && (mine || Math.hypot(p.x - k.x, p.z - k.z) < S.post.aggro);
     };
     // Whom it follows: whoever it hunts while it still may, else the nearest it may.
     const pick = (k, players) => {
@@ -234,6 +228,7 @@
         Q.pause = W.pause[0] + rand() * (W.pause[1] - W.pause[0]); Q.goX = k.x; Q.goZ = k.z;
       }
     };
+    const WAY = { x: 0, z: 0 };
     const wait = (S) => S.every[0] + rand() * (S.every[1] - S.every[0]);
     const one = (k, dt, players) => {
       const S = k.S;
@@ -282,7 +277,10 @@
       const near = S.shot && k.blind ? S.shot.close : S.near;
       const want = k.stagger > 0 ? 0 : here && S.sprint ? (d > near ? (S.grab ? Math.min(S.run, (d - near) * 3 + 1.2) : S.run) : 0) : here ? (d > S.far ? S.run : d > near ? Math.min(S.walk, (d - near) * 3 + 0.9) : 0) : d > 0.5 ? S.walk : 0;
       k.v += clamp(want - k.v, -S.accel * dt, S.accel * dt);
-      const aim = !here && d <= 0.5 ? (homeTo ? k.yaw : S.post.yaw) : Math.atan2(dx, dz);
+      // Outpost's go round the keep in their courtyard's middle.
+      WAY.x = tx; WAY.z = tz;
+      if (S.chase === "outpost") L.courtyardRoute(k.x, k.z, tx, tz, WAY);
+      const aim = !here && d <= 0.5 ? (homeTo ? k.yaw : S.post.yaw) : Math.atan2(WAY.x - k.x, WAY.z - k.z);
       if (d > 0.3 || !here) { let gap = aim - k.yaw; gap = Math.atan2(Math.sin(gap), Math.cos(gap)); k.yaw += clamp(gap, -S.turn * dt, S.turn * dt); }
       if (k.v > 0.01) {
         const sx = Math.sin(k.yaw) * k.v * dt, sz = Math.cos(k.yaw) * k.v * dt, lift = k.stuck > 0.6 ? STEP_UP : 0;
@@ -358,7 +356,15 @@
       for (const k of foes) if (k.near || k.dead >= 0) out.push([k.f, r2(k.x), r2(k.z), r2(k.y), r2(k.yaw), r2(k.v), r2(k.swing), k.cut, r2(k.hp), r2(k.dead), k.target, (k.leapT >= 0 ? 1 : 0) | (k.grabT >= 0 ? 2 : 0)]);
       return out;
     };
-    return { foes, events, step, hurt, rows, get seq() { return seq; }, since: (after) => events.filter((e) => e[0] > after) };
+    /** Whether anything here needs stepping: an enemy fallen and due back, or one of `players` near any. */
+    const busy = (players) => {
+      for (const k of foes) {
+        if (k.dead >= 0) return true;
+        for (const p of players) if (Math.abs(p.x - k.x) < AWAKE && Math.abs(p.z - k.z) < AWAKE) return true;
+      }
+      return false;
+    };
+    return { foes, events, step, hurt, rows, busy, get seq() { return seq; }, since: (after) => events.filter((e) => e[0] > after) };
   };
   BL.keepFoesSim = { create, posts, storjSpread, AI, STEP, AWAKE };
 })();

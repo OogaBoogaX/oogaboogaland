@@ -9,7 +9,7 @@ Each level costs `100 × level^1.6` XP, rounded to 10; level 21 is reached at 98
 | Source | XP |
 |---|---|
 | Enemy defeated, by its level 1 to 7 | 20, 40, 70, 110, 160, 220, 300 |
-| Ship sunk: small raider, great raider, galleon or BIG BTC ship | 150, 400, 800 |
+| Ship sunk: small raider, great raider, galleon or BIG BTC ship | 150, 400, 800, and 25, 60, 120 bananas (`SINK_BANANAS`) |
 | Enemy tower brought down | 120 |
 | Quest done, once each on any device | Eryk's Crystal 300, Cannon Basics 600, Red Sails 1,500, Bones of Shards 1,200, Clear the Lanes 800, Siege of Outpost 1,500, The Red Galleon 3,000, Break the Wall 4,000 |
 | Battle survived on land | 30 × the highest enemy level fought |
@@ -18,7 +18,7 @@ Each level costs `100 × level^1.6` XP, rounded to 10; level 21 is reached at 98
 - **Weaker enemies pay less.** An enemy of level t counts as player level 3t: full XP up to 2 levels past that, then 25% less a level, nothing at 6 past. Ships count as 6 (small), 12 (great) and 18 (galleon).
 - **Direct involvement only.** The player's own blows, spells and rams count, and only their own cannon balls (a cannon they man, the guns of a ship they sail). A raider pays only if they hit or rammed it before it sank. What the allied towers or the escorts destroy alone pays nobody.
 - **A battle** runs from the first time an enemy engages the player until none has for 8 s (12 s at sea), and pays only if the player dealt damage and was not struck down or sunk.
-- **ShipWars** (the faction sea battle run from the ShipWars dock, `src/js/keep-shipwars.js`): a match played to its end pays 300 XP for a win and 100 for a loss or a draw, with half as much ship XP (`SHIPWARS_XP`, `shipwars`), and a win pays 60 bananas (`SHIPWARS_BANANAS`). A player whose own hit sank an enemy match ship also gets that class's sinking XP. Match ships are issued by the match, so owned ships, upgrades, fireballs and ship abilities do not count in it. The leaderboard (wins and losses a faction, and each faction's top five winning captains) is the server's, in D1.
+- **ShipWars** (the faction sea battle run from the ShipWars dock, `src/js/keep-shipwars.js`): a match played to its end pays 300 XP for a win and 100 for a loss or a draw, with half as much ship XP (`SHIPWARS_XP`, `shipwars`), and a win pays 60 bananas (`SHIPWARS_BANANAS`). A player whose own hit sank an enemy match ship also gets that class's sinking XP, but not its bananas. Match ships are issued by the match, so owned ships, upgrades, fireballs and ship abilities do not count in it. The leaderboard (wins and losses a faction, and each faction's top five winning captains) is the server's, in D1.
 
 What a level gives:
 
@@ -123,5 +123,5 @@ How far along each is stays in this browser (`ooga-keep-wright`); the quests' st
 ## Not built yet
 
 - New quests and enemies to fill the higher levels.
-- The server deciding each kill itself. It already names whose blow brought down each shared land enemy (Cold Storj's, Shards' and the arena's) and whose guns sank each raider of no quest, and only that player is paid; the blows themselves are each page's word, bounded (at most 64 a blow), and a save is bounded by `allowance`.
+- The server deciding each kill itself. It already names whose blow brought down each shared land enemy (Cold Storj's, Shards' and Outpost Island's) and whose guns sank each raider of no quest, and only that player is paid; the blows themselves are each page's word, bounded (at most 64 a blow), and a save is bounded by `allowance`.
 - Runes and rested XP.

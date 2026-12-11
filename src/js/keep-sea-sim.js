@@ -12,7 +12,10 @@
 // the player whose own guns sank it (`sink`'s `by`, 0 for none), for their page's experience. Sunk, a raider is gone
 // `sink` s later and back `respawn` s after that, a rover somewhere new.
 //
-// `create({ seed })`, then `step(dt, targets, shun)` (targets: `{ id, x, z, yaw, v, y }` for every player afloat;
+// While nobody is afloat for `CALM` s, and until anybody first is, the raiders sleep (`asleep`): each lies where it is,
+// neither sailing nor hunting, and one sunk waits to come back, until someone takes a helm or an oar.
+//
+// `create({ seed, seq })` (`seq`, the number its events count on from), then `step(dt, targets, shun)` (targets: `{ id, x, z, yaw, v, y }` for every player afloat;
 // `shun`, a circle `{ x, z, r }` of water they keep out of, ShipWars' arena while a match runs),
 // `hit(r, n, by)`, `rows()` (a row a raider: x, z, yaw, v, hp, sink, hunting), `events` (each `[seq, kind, ...]`) and
 // `since(seq)` for the events after one a page last had.
@@ -35,16 +38,18 @@
   const AVOID = { pad: 50, push: 5, speed: 0.6 };
   const KEEP_OFF = { length: 1.1, margin: 14, push: 4, slow: 0.7, locked: 0.75, part: 4 };
   const CASTLE_WATERS = { half: 230, z0: -240, z1: 70 };
-  const SHOT = 40, GRAVITY = 12, MUZZLE = 2.0, CIRCLES = [-0.8, -0.4, 0, 0.4, 0.8], EVENTS = 48;
+  const SHOT = 40, GRAVITY = 12, MUZZLE = 2.0, CIRCLES = [-0.8, -0.4, 0, 0.4, 0.8], EVENTS = 48, CALM = 20;
   const classOf = (g) => g.kind === "galleon" ? "galleon" : g.scale < 0.2 ? "small" : "large";
   const inCastleWaters = (x, z, pad = 0) => Math.abs(x) < CASTLE_WATERS.half + pad && z > CASTLE_WATERS.z0 - pad && z < CASTLE_WATERS.z1 + pad;
   const lift = (flat, rise, speed, g) => { const v2 = speed * speed, root2 = v2 * v2 - g * (g * flat * flat + 2 * rise * v2); return root2 < 0 ? NaN : Math.atan2(v2 - Math.sqrt(root2), g * flat); };
   /** The raiders the server runs, in their order: `SHIPS`' raiders of no quest. */
   const SHARED = () => L.SHIPS.filter((s) => s.role === "raider" && !s.quest);
 
-  const create = ({ seed = 1 } = {}) => {
+  const create = ({ seed = 1, seq: from = 0 } = {}) => {
     const rand = mulberry32(seed), events = [];
-    let seq = 0, carry = 0;
+    let seq = from, carry = 0;
+    // How long nobody has been afloat, s, and how many raiders are going down now.
+    let calm = Infinity, sinking = 0, touched = false;
     // A circle of water the raiders keep out of while it is set (`step`'s `avoid`: ShipWars' arena during a match).
     let avoid = null;
     const shunned = (x, z, pad = 0) => !!avoid && Math.hypot(x - avoid.x, z - avoid.z) < avoid.r + pad;
@@ -215,7 +220,31 @@
       step(dt, targets, shun = null) {
         avoid = shun;
         carry = Math.min(carry + dt, 1);
-        while (carry >= STEP) { carry -= STEP; for (const w of ships) raid(w, STEP, targets); }
+        while (carry >= STEP) {
+          carry -= STEP;
+          calm = targets.length ? 0 : calm + STEP;
+          sinking = 0;
+          if (calm < CALM) for (const w of ships) raid(w, STEP, targets);
+          else for (const w of ships) {
+            w.v = 0; w.rip = -1; w.hunting = false;
+            if (w.sink >= 0 && w.sink <= RAID.sink) raid(w, STEP, targets);
+          }
+          for (const w of ships) if (w.sink >= 0 && w.sink <= RAID.sink) sinking++;
+        }
+      },
+      /** Whether every raider lies asleep, so nothing need step them until somebody is afloat. */
+      get asleep() { return calm >= CALM && !sinking; },
+      /** Where each lies and how it is (`[x, z, yaw, hp, sink]`), for a restart to pick up; null while none has ever
+       *  woken or been hit. */
+      save: () => calm === Infinity && !touched ? null : ships.map((w) => [w.g.x, w.g.z, w.g.yaw, w.hp, w.sink]),
+      load(rows) {
+        if (!Array.isArray(rows) || rows.length !== ships.length || !rows.every((r) => Array.isArray(r) && r.length === 5 && r.every(Number.isFinite))) return false;
+        rows.forEach((r, i) => { const w = ships[i]; [w.g.x, w.g.z, w.g.yaw, w.hp, w.sink] = r; });
+        calm = CALM;
+        // One saved part-way down goes on sinking, so she is not left half-sunk until somebody sails.
+        sinking = ships.filter((w) => w.sink >= 0 && w.sink <= RAID.sink).length;
+        touched = true;
+        return true;
       },
       /** `n` points off raider `r`'s hull, from the player `by` (0 none): a player's own gun's hit counts them in the
        *  sinking; with none left she goes down, naming the player whose shot it was if theirs. */
@@ -223,9 +252,10 @@
         const w = ships[r];
         if (!w || w.sink >= 0 || !(n > 0)) return false;
         if (by) w.mine.add(by);
+        touched = true;
         w.hp = Math.max(0, w.hp - n);
         if (w.hp > 0.01) return true;
-        w.sink = 0; w.v = 0; w.rip = -1; w.hunting = false;
+        w.sink = 0; w.v = 0; w.rip = -1; w.hunting = false; sinking++;
         say(["sink", r, by && w.mine.has(by) ? by : 0]);
         return true;
       },
@@ -237,5 +267,5 @@
     };
   };
 
-  BL.keepSeaSim = { create, SHARED, STEP, RAID, classOf };
+  BL.keepSeaSim = { create, SHARED, STEP, RAID, CALM, classOf };
 })();
