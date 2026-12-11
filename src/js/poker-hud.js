@@ -978,7 +978,7 @@
     const b = credits = {
       title: "Lounge music", help: "Tracks playing in the Ember Den. Arrow keys page through them.", lines, count: lines.length, index: 0, version: 0, canvas,
       get caption() { return lines[b.index].split("\n")[0]; },
-      get note() { return lines[b.index].startsWith("Lantern Minuet") ? "Original score, recorded for High Rollers" : CREDIT_NOTE; },
+      get note() { return lines[b.index].startsWith("Lantern Minuet") ? "Original score, recorded for High Rollers" : lines[b.index].includes("Musopen String Quartet") ? "Performed by the Musopen String Quartet" : CREDIT_NOTE; },
       go(i) { const n = Math.max(0, Math.min(lines.length - 1, Math.round(i))); if (n === b.index && b.version) return; b.index = n; paintCredit(b); b.version++; }
     };
     paintCredit(b); b.version = 1;

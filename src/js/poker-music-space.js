@@ -34,5 +34,9 @@
     }
     return out;
   };
-  BL.pokerMusicSpace = { spatial, track: Object.freeze({ key:"lantern", title:"Lantern Minuet", by:"Ember Den Quartet" }) };
+  const quartet = Object.freeze([
+    { key:"mozart-andante", title:"Mozart · Andante, K. 421", by:"Musopen String Quartet" },
+    { key:"borodin-notturno", title:"Borodin · Notturno", by:"Musopen String Quartet" }
+  ]);
+  BL.pokerMusicSpace = { spatial, quartet, track: Object.freeze({ key:"lantern", title:"Lantern Minuet", by:"Ember Den Quartet" }) };
 })();

@@ -153,7 +153,14 @@
     const musicChannel = BL.sound.channel("music"), roomChannel = BL.sound.channel("room");
     const mix = { jazz: 1, strings: 0, damp: 0, pan: 0 };
     let quartet = null, stringBus = null, stringGain = null, scoreStart = 0;
-    let lastJazz = -1, lastStrings = -1;
+    let lastJazz = -1, lastStrings = -1, quartetStarted = false;
+    let quartetMedia = null, quartetTrack = null, quartetSlot = 0;
+    const releaseQuartetMedia = () => {
+      if (!quartetMedia) return;
+      quartetMedia.onended = quartetMedia.onerror = quartetMedia.onplaying = null;
+      quartetMedia.pause(); quartetMedia.removeAttribute("src"); quartetMedia.load(); quartetMedia = null;
+      quartet?.disconnect(); quartet = quartetTrack = null;
+    };
     // Keep the two performances running through the same mute, seating and win
     // envelopes. Only jazz passes through the entrance filter and stereo pan.
     const startQuartet = async () => {
@@ -167,10 +174,34 @@
         quartet.loop = true;
         quartet.connect(stringBus);
         scoreStart = ctx.currentTime;
-        quartet.start(scoreStart);
+        quartet.start(scoreStart); quartetTrack = BL.pokerMusicSpace.track;
       } catch {
         if (!disposed) stats.quartetUnavailable = true;
       }
+    };
+    // One media element uses the browser's progressive buffer and shares the lift's gain.
+    // A refused or unavailable stream yields to the portable score for this visit.
+    const startConcert = () => {
+      quartetStarted = true;
+      const space = BL.pokerMusicSpace;
+      if (!space.recordings) { startQuartet(); return; }
+      const player = quartetMedia = new Audio();
+      const fallback = () => {
+        if (disposed || quartetMedia !== player) return;
+        releaseQuartetMedia(); startQuartet();
+      };
+      const play = () => {
+        quartetTrack = null;
+        player.src = space.recordings[quartetSlot];
+        player.play().catch(fallback);
+      };
+      try {
+        quartet = ctx.createMediaElementSource(player); quartet.connect(stringBus);
+        player.onplaying = () => { quartetTrack = space.quartet[quartetSlot]; };
+        player.onerror = fallback;
+        player.onended = () => { quartetSlot = (quartetSlot + 1) % space.recordings.length; play(); };
+        play();
+      } catch { fallback(); }
     };
     const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], bed = {};
     let roomLoaded = false, roomStarted = false, quietRoom = false;
@@ -428,7 +459,6 @@
       if (BL.pokerMusicSpace) {
         stringGain = gain(0, musicChannel.node(ctx));
         stringBus = gain(musicLevel(0), stringGain);
-        startQuartet();
       }
       // The synth's level under the bus (1, or 0 while a track plays) and the playlist's fade, each track's trim into it.
       synth = gain(1, music);
@@ -893,6 +923,7 @@
         }
       }
       if (ear.place) BL.pokerMusicSpace.spatial(ear, mix);
+      if (stringBus && !quartetStarted && !muted && (mix.strings > 0 || ear.car != null)) startConcert();
       const at = ctx.currentTime;
       if (lastJazz !== mix.jazz) doorGain.gain.setTargetAtTime(lastJazz = mix.jazz, at, .075);
       if (stringGain && lastStrings !== mix.strings) stringGain.gain.setTargetAtTime(lastStrings = mix.strings, at, .075);
@@ -995,6 +1026,7 @@
       for (const motor of motors) { motor.src.stop(); motor.src.disconnect(); }
       stopFlutter();wingBuffer=null;
       motors.length = 0; exhaust = null;
+      releaseQuartetMedia();
       if (quartet) { quartet.stop(); quartet.disconnect(); }
       quartet = stringBus = stringGain = null;
       if (ctx) ctx.close().catch(() => {});
@@ -1015,10 +1047,10 @@
     // waiting solely for a new keydown left returning or stationary visitors listening to silence.
     if (navigator.userActivation?.hasBeenActive) activate();
     return { update, cue, wingbeats, blockChime, fanfare, setSeated, win, dispose, stats, pools,
-      credits: BL.pokerMusicSpace ? CREDITS.concat("Lantern Minuet · Ember Den Quartet\nTwo violins, viola and cello.\nOoga Booga License") : CREDITS,
-      get quartetTime() { return quartet ? ctx.currentTime - scoreStart : null; },
+      credits: BL.pokerMusicSpace ? CREDITS.concat(...(BL.pokerMusicSpace.recordings ? BL.pokerMusicSpace.quartet.map(t => t.title + " · " + t.by + "\nPublic-domain recording\nMusopen collection, 2012") : []), "Lantern Minuet · Ember Den Quartet\nTwo violins, viola and cello.\nOoga Booga License") : CREDITS,
+      get quartetTime() { return quartetMedia ? quartetMedia.currentTime : quartet ? ctx.currentTime - scoreStart : null; },
       get nowPlaying() {
-        if (quartet && mix.strings > mix.jazz) return BL.pokerMusicSpace.track;
+        if (mix.strings > mix.jazz) return quartetTrack;
         return playing < 0 || !mix.jazz ? null : NOW[playing];
       } };
   };
