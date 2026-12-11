@@ -38,6 +38,9 @@
   // together into soft smoke rather than dots; while it holds, each drifts SMOKE_DRIFT of the smoker's height.
   const SMOKE_BLEND = 1.3, SMOKE_PUFF = SMOKE_BLEND * SMOKE_GRID * SMOKE_SCALE / 0.05, SMOKE_DRIFT = 0.008;
   const SMOKE_STRIDE = 20;
+  // A gas mask breathes on the same `SMOKE_CYCLE`, but shows the mark only every `MASK_EVERY` seconds, or at once when
+  // its wearer cues it (`cue`: crew.js `puff`, the B key).
+  const MASK_EVERY = 420;
   let targets = null, cores = null;
   // 1 for a target point whose four grid neighbours are all on the mark (the strokes' inner points), else 0.
   const smokeCores = () => {
@@ -90,16 +93,19 @@
     S.addChild(root, node);
     // The upright puffs share a homogeneous row and tint. The other fixed components start at zero.
     for (let i = 0; i < data.length; i += SMOKE_STRIDE) { data[i + 15] = 1; data[i + 16] = 1; }
-    const offset = (seed % 1000) / 1000 * SMOKE_CYCLE;
-    const state = new Float64Array(2);
+    const offset = (seed % 1000) / 1000 * SMOKE_CYCLE, every = filter ? MASK_EVERY : SMOKE_CYCLE;
+    // The puffs written so far this frame; how far into its showing the mark stood at the last update, and when that
+    // showing began; when the last cued one began (-Infinity: none); 1 while a cue waits for the next update.
+    const state = new Float64Array(5);
+    state[3] = -Infinity;
     // Remember each filter puff's release point and direction. Turning the head or
     // walking away must not drag an old wisp along with the mask.
     const releases = filter ? new Float64Array(SMOKE_WISP * 7) : null;
     const markReleases = filter && target ? new Float64Array(SMOKE_B * 6) : null;
     let emitted = 0;
-    let started = Infinity, cycle = -1, plumeX = 0, plumeY = 0, plumeZ = 0, plume = false;
+    let started = Infinity, cycle = -Infinity, plumeX = 0, plumeY = 0, plumeZ = 0, plume = false;
     const reset = () => {
-      started = Infinity; cycle = -1; plume = false; emitted = 0;
+      started = Infinity; cycle = -Infinity; plume = false; emitted = 0; state[4] = 0;
       if (releases) releases.fill(NaN);
     };
     reset();
@@ -113,7 +119,12 @@
     // From the cigar's node (its tip `CIGAR_TIP` down its length) and the view `eye` ({ position, target }).
     const drawPlume = (elapsed, cigarNode, eye, poseRoot = null) => {
       if (poseRoot && !updateCigar(cigarNode, poseRoot)) { hide(); return; }
-      const T = elapsed + offset, t = state[1] = T % SMOKE_CYCLE, w = cigarNode.world;
+      const T = elapsed + offset, w = cigarNode.world;
+      if (state[4]) { state[3] = T - SMOKE_EMIT0; state[4] = 0; }
+      // The mark shows from the later of its regular start (every `every` seconds) and a cue, and a cued one in the
+      // air keeps the stage till it is gone.
+      const cued = state[3], regular = T - T % every;
+      const start = state[2] = T - cued < SMOKE_GONE || cued > regular ? cued : regular, t = state[1] = T - start;
       BL.math.mat4.transformPoint(TIP, w, 0, 0, tip);
       const tx = TIP[0], ty = TIP[1], tz = TIP[2], h = Math.sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
       if (eye && (eye.position.x - tx) ** 2 + (eye.position.z - tz) ** 2 > SMOKE_FAR * SMOKE_FAR) { hide(); return; }
@@ -170,7 +181,7 @@
       if (!node.instanceCount) return;
       const T = elapsed + offset, t = state[1], tx = m[12], ty = m[13], tz = m[14];
       if (started === Infinity) started = T;
-      const generation = Math.floor(T / SMOKE_CYCLE);
+      const generation = state[2];
       if (t >= SMOKE_EMIT0 && cycle !== generation) {
         cycle = generation; emitted = 0; plume = t < SMOKE_EMIT0 + .3;
         plumeX = tx + .44 * m[8]; plumeY = ty + .44 * m[9]; plumeZ = tz + .44 * m[10];
@@ -181,8 +192,10 @@
         const o = i * SMOKE_STRIDE;
         if (i < SMOKE_WISP) {
           const elapsedWisp = T + i * WISP_LIFE / SMOKE_WISP, age = elapsedWisp % WISP_LIFE;
-          const birth = T - age, phase = (birth % SMOKE_CYCLE + SMOKE_CYCLE) % SMOKE_CYCLE;
-          const breathingOut = phase < 1.25 || (phase >= SMOKE_EMIT0 && phase < SMOKE_EMIT0 + SMOKE_EMIT) || (phase >= 7 && phase < 8.1);
+          const birth = T - age, phase = (birth % SMOKE_CYCLE + SMOKE_CYCLE) % SMOKE_CYCLE, sinceCue = birth - state[3];
+          // A cued mark leaves on a breath out of its own.
+          const breathingOut = phase < 1.25 || (phase >= SMOKE_EMIT0 && phase < SMOKE_EMIT0 + SMOKE_EMIT) || (phase >= 7 && phase < 8.1)
+            || (sinceCue >= SMOKE_EMIT0 && sinceCue < SMOKE_EMIT0 + SMOKE_EMIT);
           if (birth < started || !breathingOut) continue;
           const slot = i * 7, release = Math.floor(elapsedWisp / WISP_LIFE);
           if (release !== releases[slot]) {
@@ -216,9 +229,15 @@
       node.instanceCount = count;
     };
     const update = filter ? updateFilter : drawPlume;
+    // A mask's mark, now (from the next update), unless one is in the air; the lite set draws none. True when taken.
+    const cue = () => {
+      if (!filter || !target || !state[4] && plume && cycle === state[2] && state[1] < SMOKE_GONE) return false;
+      state[4] = 1;
+      return true;
+    };
     const dispose = () => { if (node.parent) S.removeChild(node.parent, node); };
-    // `t`: where in its cycle the last update stood.
-    return { node, update, hide, dispose, capacity: n, get t() { return state[1]; } };
+    // `t`: how far into the mark's showing the last update stood.
+    return { node, update, hide, dispose, cue, capacity: n, get t() { return state[1]; } };
   };
 
   const breathe = (cave, root, fx, elapsed, awake = true) => {
@@ -232,5 +251,5 @@
     }
     cave.maskBreath.update(elapsed, cave.parts.head, fx?.camera, cave.root, cave.traits.height);
   };
-  BL.bitcoinSmoke = { create, breathe, markFaces, targets: smokeTargets, constants: Object.freeze({ WISP: SMOKE_WISP, get B() { return smokeTargets().length / 2; }, GRID: SMOKE_GRID, CYCLE: SMOKE_CYCLE, FORM: SMOKE_FORM, HOLD: SMOKE_HOLD, GONE: SMOKE_GONE, SCALE: SMOKE_SCALE, LIFT: SMOKE_LIFT }) };
+  BL.bitcoinSmoke = { create, breathe, markFaces, targets: smokeTargets, constants: Object.freeze({ WISP: SMOKE_WISP, get B() { return smokeTargets().length / 2; }, GRID: SMOKE_GRID, CYCLE: SMOKE_CYCLE, FORM: SMOKE_FORM, HOLD: SMOKE_HOLD, GONE: SMOKE_GONE, SCALE: SMOKE_SCALE, LIFT: SMOKE_LIFT, MASK_EVERY }) };
 })();
