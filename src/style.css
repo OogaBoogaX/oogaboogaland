@@ -17618,7 +17618,7 @@ dialog.poker-chips > p:empty { display:none; }
 #poker[data-poker-era] .poker-actions button[data-poker="fold"] { color: #ffd2c8; background: #b8393933; border-color: #e5533d80; }
 #poker :is([data-seated-act="fold"], .poker-actions button[data-poker="fold"]):not(:disabled):hover,
 #poker[data-poker-era] .poker-actions button[data-poker="fold"]:not(:disabled):hover { background: #b839394d; border-color: #e5533d; }
-/* On the visitor's turn Fold is held to fold (poker-hud.js `holdToFold`): it fills red left to right while held, and a
+/* On the visitor's turn Fold is held to fold where they chose it (poker-hud.js `holdToFold`): it fills red left to right while held, and a
    press on it never scrolls, selects or opens a menu; the fill wins over the hover and the era's colours. */
 #poker :is([data-seated-act="fold"], .poker-actions button[data-poker="fold"]) { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #poker#poker :is([data-seated-act="fold"], .poker-actions button[data-poker="fold"])[data-fold-hold] { background-image: linear-gradient(90deg, #e5533dcc var(--fold-hold, 0%), transparent var(--fold-hold, 0%)); border-color: #e5533d; color: #fff; }

@@ -6,6 +6,16 @@
   const neutral = (n) => n && !n.quaternion && !n.rotation.x && !n.rotation.y && !n.rotation.z &&
     n.scale.x === 1 && n.scale.y === 1 && n.scale.z === 1;
   const length = (v) => Math.hypot(v.x, v.y, v.z);
+  // Bakes keep the rig but lose the species tag. Only a miniature rig can inherit a hat ride.
+  // Measure at attachment, before the wardrobe's size slider scales the pet.
+  const sizeOf = (node, traits) => {
+    if (node.petSize) return node.petSize;
+    const knee = node.legs?.[0]?.children[0], foot = knee?.children[0];
+    if (!traits.petRidesHat || !foot || (length(knee.position) + length(foot.position)) * node.scale.y >= 0.3) return "large";
+    // Short legs alone do not make a long or broad body fit on the hat.
+    const body = node.geometry && BL.scene.boundsOf(node.geometry);
+    return body && (body.max[0] - body.min[0]) * node.scale.x < 0.5 && (body.max[2] - body.min[2]) * node.scale.z < 0.5 ? "small" : "large";
+  };
   // A live geometry revision can change the sole and bone lengths without replacing a contact.
   const measure = (rig) => {
     for (const l of rig.legs) {
@@ -85,12 +95,16 @@
   };
   const pose = (cave, distance, dt) => {
     const pet = cave.pet, rig = pet.reptile, node = pet.node, scale = node.scale;
-    const run = pet.runMix, duty = 0.70 - 0.13 * run, h = pet.heading;
+    const run = pet.runMix, large = node.petSize === "large", h = pet.heading;
     const sh = Math.sin(h), ch = Math.cos(h), floor = cave.baseY + pet.feet + pet.lift;
     const reach = rig.legs[0].la + rig.legs[0].lb;
     const stride = reach * (1.30 + 0.40 * run), turn = rig.warm ? Math.atan2(Math.sin(h-rig.heading), Math.cos(h-rig.heading)) : 0;
     const travel = distance / scale.z + Math.abs(turn) * reach;
-    rig.phase += node.petSize === "small" ? Math.min(travel / stride, dt * (5 + 4 * run)) : travel / stride;
+    // At island speed a full-sized reptile would cycle nine times a second. Limit the beat,
+    // shortening ground contact as speed rises so a planted foot stays within reach.
+    const cycles = travel / stride, beatStep = Math.min(cycles, dt * (large ? 3.1 + 1.5 * run : 5 + 4 * run));
+    const contact = 0.70 - 0.13 * run, duty = large && cycles > 0 ? contact * beatStep / cycles : contact;
+    rig.phase += beatStep;
     const beat = rig.phase * 2 * Math.PI;
     const moving = Math.min(1, travel / (dt * reach * 1.5)) * (1 - pet.down);
     rig.motion += (moving - rig.motion) * (1 - Math.exp(-dt * 15));
@@ -99,11 +113,11 @@
     if (rig.spine) {
       const [pelvis, chest, neck] = rig.spine;
       // The two girdles rotate against each other. Carry the waist toward the loaded side and steady the muzzle.
-      const bend = rig.motion * (0.28 - 0.13 * run);
+      const bend = rig.motion * (large ? 0.15 - 0.06 * run : 0.28 - 0.13 * run);
       pelvis.rotation.y = -bend * Math.cos(beat) + rig.steering * 0.30;
       chest.rotation.y = bend * Math.cos(beat + 0.25) - rig.steering * 0.24;
       neck.rotation.y = -0.77 * chest.rotation.y;
-      shift = -reach * 0.105 * rig.motion * Math.cos(beat + 0.18);
+      shift = -reach * (large ? 0.05 : 0.105) * rig.motion * Math.cos(beat + 0.18);
     }
     const height = reach * (0.11 * run - 0.15 * pet.down);
     node.position.x = pet.x + ch * shift * scale.x;
@@ -115,7 +129,8 @@
       const phase = rig.phase + ((i === 1 || i === 2) ? 0.5 : 0) + (i < 2 ? 0.19 * (1-run) : 0);
       const cycle = Math.floor(phase), u = phase-cycle, stance = u < duty;
       const swing = stance ? 0 : (u-duty)/(1-duty);
-      const advance = stance ? duty/2-u : -duty/2 + swing*swing*(3-2*swing) - (u-duty);
+      const arc = swing*swing*(3-2*swing);
+      const advance = large ? contact * (stance ? 0.5-u/duty : arc-0.5) : stance ? duty/2-u : -duty/2 + arc - (u-duty);
       const pivot = l.girdle?.position, gx = pivot?.x || 0, gy = pivot?.y || 0, gz = pivot?.z || 0;
       // Aim for the unbent footprint. The leg solves back from that world contact through its moving girdle.
       const lx = gx + hip.x + (a.x + b.x) * (pivot ? 0.85 : 1);
@@ -156,5 +171,5 @@
     }
     rig.heading = h; rig.warm = true;
   };
-  BL.reptileGait = { create, measure, release, pose };
+  BL.reptileGait = { sizeOf, create, measure, release, pose };
 })();
