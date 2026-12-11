@@ -1305,7 +1305,7 @@
   // Each guard glyphs out into its code form as a chase starts (or a beam catch does), stays so through the drag and
   // the throw, and glyphs back once it has let go or the chase ends: `on` says
   // whether it wants the form, `t` the seconds since that changed, `form` what it wore before.
-  const guardCode=[{on:false,t:9,form:"",look:0,up:0},{on:false,t:9,form:"",look:0,up:0}];
+  const guardCode=Array.from({length:3},()=>({on:false,t:9,form:"",look:0,up:0}));
   let rollerBeam=null,shownImpact=-1,guardHeading=NaN;
   // Zero means an idle patrol target, so give the solo Ooga a distinct local id.
   const SOLO_VISITOR=-1;
@@ -1544,7 +1544,7 @@
           g.chase.push({id:player.id,since:now});g.revision++;g.next=now;
         } else if(!intruding && g.chase.length){g.chase.length=0;g.next=now;}
         // The room steps pursuit at 8 Hz. The grip, throw and visible impact follow the clock every frame.
-        if(now>=g.next && (g.chase.length || g.guards[0].target || g.guards[1].target) || g.catch || g.pane.broken){
+        if(now>=g.next && (g.chase.length || g.guards.some(guard=>guard.target)) || g.catch || g.pane.broken){
           BL.rollerGuards.advance(g,g.players,now);g.next=now+125;
         }
         until=g.chase.length ? g.chase[0].since+m.warningMs : 0;
@@ -1651,11 +1651,12 @@
         rig.grip("armL",dragHand);
         if(hidden)rig.root.visible=false;
       }else{
-        // Pursuit follows the room's steps. Between calls both guards walk the shared loop.
+        // Pursuit follows the room's steps. Between calls the guards walk the shared loop.
         const at=m.patrol(g,i,now,guardAt),k=g.target?Math.min(1,dt*12):1,x=p.x+(at.x-p.x)*k,zz=p.z+(at.z-p.z)*k;
         if(at.moving)rig.root.rotation.y=turnToward(rig.root.rotation.y,at.face,Math.min(1,dt*12));
         else if(Math.hypot(x-p.x,zz-p.z)>1e-4)rig.root.rotation.y=Math.atan2(x-p.x,zz-p.z);
-        const speed=g.target ? 7.6 : at.moving ? m.WALK*1000 : 0;
+        if(g.target && g.hold)rig.root.rotation.y=turnToward(rig.root.rotation.y,g.face,Math.min(1,dt*9));
+        const speed=g.target ? (g.hold?0:7.6) : at.moving ? m.WALK*1000 : 0;
         // its head turned to the Ooga it chases, as far as a neck turns, and tipped back to look up at one overhead, easing
         // back once it has none
         const prey=g.target?heldBody(g.target):null,to=prey?prey.root.position:null;

@@ -26,7 +26,7 @@
   const clamp=t=>Math.max(0,Math.min(1,t));
   const ease=t=>{t=clamp(t);return t*t*(3-2*t);};
   const mix=(a,b,t)=>a+(b-a)*t;
-  // Both guards walk the outer aisles on the shared clock, half a lap apart.
+  // Three guards walk the aisles on the shared clock, a third of a lap apart.
   // Returning from a chase, a guard rejoins the same loop at its saved phase.
   const {lanes,crossAisles}=BL.pokerTreasuryLayout.deck;
   const [backAisle,,frontAisle]=crossAisles;
@@ -65,7 +65,7 @@
         return out;
       }
     }
-    return loopAt(now-(guard.phase ?? -index*PERIOD/2),out);
+    return loopAt(now-(guard.phase ?? -index*PERIOD/3),out);
   };
   const cabin=(trip,now,out)=>{
     const moving=now-trip.close-doors,progress=ease(moving/travel);

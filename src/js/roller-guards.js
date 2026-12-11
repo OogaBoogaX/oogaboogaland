@@ -4,7 +4,7 @@
   const BL=globalThis.BL,M=BL.rollerMotion;
   const {bounds,deck:{centerX,centerZ,pokerX,blackjackX,rowGap,lanes,crossAisles:rows}}=BL.pokerTreasuryLayout;
   const over=p=>M.overDeck(p.x,p.y,p.z);
-  const fresh=()=>({chase:[],guardAt:0,guards:[{x:centerX,z:centerZ+4.75,patrol:true},{x:centerX,z:centerZ-8.25,patrol:true}],catch:null,pane:{broken:false,event:0,repair:0}});
+  const fresh=()=>({chase:[],guardAt:0,guards:[{x:centerX,z:centerZ+4.75,patrol:true},{x:centerX,z:centerZ-8.25,patrol:true},{x:lanes[4],z:centerZ,patrol:true}],catch:null,pane:{broken:false,event:0,repair:0}});
   // Walk the longitudinal aisles between chair banks, changing lanes only in a cross aisle.
   // A player beside a chair can be reached from the nearest aisle without crossing the felt.
   const [backAisle,,frontAisle]=rows;
@@ -36,7 +36,7 @@
   // A guard with nobody left to chase walks back to its patrol: along its aisle to the nearer of the deck's outer cross
   // aisles and on round the loop from there, all on the clock (`M.patrol`), so nothing is stepped or sent meanwhile.
   function resume(g,now){
-    g.ax=nearest(lanes,g.x);g.az=Math.abs(g.z-frontAisle)<Math.abs(g.z-backAisle)?frontAisle:backAisle;g.back=now;g.patrol=true;g.target=0;
+    g.ax=nearest(lanes,g.x);g.az=Math.abs(g.z-frontAisle)<Math.abs(g.z-backAisle)?frontAisle:backAisle;g.back=now;g.patrol=true;g.target=0;g.flank=0;g.hold=false;
     g.phase=now+(Math.abs(g.ax-g.x)+Math.abs(g.az-g.z))/M.WALK-M.loopTime(g.ax,g.az);
   }
   // From where the drag starts, along the aisles to the launch spot beyond the front tables, set
@@ -98,41 +98,109 @@
       capture(s,p,index,g,now,true,{x:nearest(lanes,p.x),z:frontAisle-1});
       break;
     }
-    for(const [index,g] of s.guards.entries()){
-      if(s.catch?.guard===index)continue;
+    // Freeze one set of starts before assigning a lead and two interception lanes.
+    const active=[];
+    for(let i=0;i<s.guards.length;i++){
+      if(s.catch?.guard===i)continue;
+      const g=s.guards[i],at=M.patrol(g,i,now);
       let target=null,distance=Infinity;
       for(const a of s.chase){
         const p=players.get(a.id);
         if(!available(s,p,now,a.since) || perched(p))continue;
-        const at=M.patrol(g,index,now),d=Math.hypot(at.x-p.x,at.z-p.z);
+        const d=Math.hypot(at.x-p.x,at.z-p.z);
         if(d<distance){distance=d;target=p;}
       }
-      if(target && g.patrol){const at=M.patrol(g,index,now);g.x=at.x;g.z=at.z;g.patrol=false;g.back=0;}
-      g.target=target?.id || 0;
-      if(!target)continue;
-      // a hovering Ooga: run to the deck under it first, then beam up
+      if(!target){g.target=0;continue;}
+      g.x=at.x;g.z=at.z;g.patrol=false;g.back=0;
+      if(g.target!==target.id)g.flank=0;
+      g.target=target.id;
       const up=target.y>M.height+1.25,spot=up?under(target):target;
-      if(up && g.x===spot.x && g.z===spot.z){
-        if(!s.catch)capture(s,target,index,g,now,true);
-        continue;
+      active.push({g,i,target,up,spot,x:g.x,z:g.z,distance:Math.hypot(g.x-spot.x,g.z-spot.z)});
+    }
+    active.sort((a,b)=>a.distance-b.distance || a.i-b.i);
+    if(!s.catch)for(const a of active)if(a.distance<=(a.up ? 0 : 1.08)){
+      capture(s,a.target,a.i,a.g,now,a.up);break;
+    }
+    for(let i=0;i<active.length;i++){
+      const a=active[i],g=a.g,p=a.spot;
+      if(a.target.id===s.catch?.id)continue;
+      let lead=a,other=null;
+      for(let j=0;j<i;j++)if(active[j].target===a.target){
+        if(lead===a)lead=active[j];else other=active[j];
       }
-      if(distance<=1.08 && !up && !s.catch){
-        capture(s,target,index,g,now,false);continue;
-      }
-      let remaining=step;
-      if(distance<1.08 && !up)continue;
-      const steps=route(g,spot);
-      if(up){const last=steps.at(-1);if(!last || last[0]!==spot.x || last[1]!==spot.z)steps.push([spot.x,spot.z]);}
-      for(const [x,z] of steps){
-        const length=Math.hypot(x-g.x,z-g.z);
-        if(length>remaining){
-          g.x+=(x-g.x)*remaining/length;g.z+=(z-g.z)*remaining/length;break;
-        }
-        g.x=x;g.z=z;remaining-=length;
-      }
+      let aim=p;
+      if(lead!==a){
+        const heading=Math.atan2(lead.z-p.z,lead.x-p.x);
+        const turn=(lead.x-p.x)*(a.z-p.z)-(lead.z-p.z)*(a.x-p.x);
+        // Keep the assigned flank through the tight turn at the end of a chase.
+        g.flank=other?-other.g.flank:g.flank || (turn<0?-1:1);
+        aim=intercept(p,heading,g.flank,other?.aim);
+      }else g.flank=0;
+      a.aim=aim;
+      const beforeX=g.x,beforeZ=g.z;
+      moveGuard(a,aim,active,step);
+      g.hold=Math.hypot(g.x-beforeX,g.z-beforeZ)<.002;
+      g.face=Math.atan2(p.x-g.x,p.z-g.z);
     }
   }
+  // Clearance around the bear, the musicians, and both banks of tables.
+  const avoid=[[0,centerZ,2.99,2.99],[0,bounds.z0+3.19,6.47,3.02]];
+  for(const sign of [-1,1]){
+    const z=centerZ+sign*rowGap/2;
+    for(const x of [-pokerX,pokerX])avoid.push([x,z,3.99,3.12]);
+    avoid.push([blackjackX,z,3.17,3.97]);
+  }
+  function open(x,z){
+    if(x<bounds.x0+.62 || x>bounds.x1-.62 || z<bounds.z0+.62 || z>bounds.z1-.62)return false;
+    for(const b of avoid)if(((x-b[0])/b[2])**2+((z-b[1])/b[3])**2<1)return false;
+    return true;
+  }
+  function intercept(p,heading,side,other){
+    // The two wings approach 120 degrees either side of the lead. At a rail,
+    // search the open arc for two distinct escape lanes instead of clamping
+    // three bodies against the same corner.
+    for(let n=0;n<24;n++){
+      const a=heading+side*(2*Math.PI/3+(n%2?1:-1)*Math.ceil(n/2)*Math.PI/12);
+      const x=p.x+3.15*Math.cos(a),z=p.z+3.15*Math.sin(a);
+      if(open(x,z) && (!other || Math.hypot(x-other.x,z-other.z)>2.1))return {x,z};
+    }
+    return under(p);
+  }
+  const spacing=1.72;
+  function moveGuard(a,goal,all,step){
+    const g=a.g,d=Math.hypot(goal.x-g.x,goal.z-g.z);
+    if(!step)return;
+    let dest=goal;
+    if(d>5.5){
+      const path=route(g,goal);
+      if(path.length && Math.hypot(path[0][0]-g.x,path[0][1]-g.z)>.08)dest={x:path[0][0],z:path[0][1]};
+    }
+    const angle=Math.atan2(dest.z-g.z,dest.x-g.x),reach=Math.hypot(dest.x-g.x,dest.z-g.z);
+    const length=Math.min(step,reach);
+    let x=g.x,z=g.z,score=Infinity;
+    for(let k=0;k<24;k++){
+      const theta=angle+(k%2?1:-1)*Math.ceil(k/2)*Math.PI/12;
+      const arrived=k===0 && length===reach;
+      const u=arrived?dest.x:g.x+Math.cos(theta)*length,v=arrived?dest.z:g.z+Math.sin(theta)*length;
+      const dx=u-g.x,dz=v-g.z;
+      if(!open(u,v) && open(g.x,g.z))continue;
+      let safe=true,cost=Math.hypot(dest.x-u,dest.z-v)+.008*k;
+      for(const b of all){
+        if(a===b)continue;
+        // Test the entire simultaneous motion, including two guards trading sides.
+        const vx=dx-(b.g.x-b.x),vz=dz-(b.g.z-b.z),sx=a.x-b.x,sz=a.z-b.z;
+        const t=Math.min(1,Math.max(0,-(sx*vx+sz*vz)/(vx*vx+vz*vz || 1)));
+        const gap=Math.hypot(u-b.g.x,v-b.g.z),initial=Math.hypot(sx,sz);
+        if(initial<spacing?gap<=initial:Math.hypot(sx+t*vx,sz+t*vz)<spacing){safe=false;break;}
+        cost+=Math.max(0,2.55-gap)*.59;
+      }
+      if(safe && cost<score){score=cost;x=u;z=v;if(!k && cost<=.001)break;}
+    }
+    g.x=x;g.z=z;
+  }
   function advance(s,players,now){
+    // Preserve a running lift trip and any live catch when resuming an older two-guard snapshot.
+    if(s.guards.length===2)s.guards.push({x:lanes[4],z:centerZ,patrol:true});
     for(let i=s.chase.length-1;i>=0;i--){
       const a=s.chase[i],p=players.get(a.id);
       if(!p || p.held || !p.body || p.zone!=="emberden" || !over(p)){s.chase.splice(i,1);continue;}

@@ -635,7 +635,7 @@
       }
       if(!lower.wear.fitted)lower.parts.head.rotation.y=look.headYaw;
     };
-    const guards=[staff(root,centerX,centerZ+4.75,0,true),staff(root,centerX,centerZ-8.25,Math.PI,true)];
+    const guards=[staff(root,centerX,centerZ+4.75,0,true),staff(root,centerX,centerZ-8.25,Math.PI,true),staff(root,BL.pokerTreasuryLayout.deck.lanes[4],centerZ,0,true)];
     for(const g of guards)g.root.position.y=height;
     // A leather perch on a bronze pedestal; the operator's right fist rides the brass controller.
     const ox=operatorAt.x,oz=operatorAt.z;

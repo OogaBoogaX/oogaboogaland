@@ -123,9 +123,11 @@ test("the upper exit opens at docking and the rope closes before descent",()=>{
     M.cabin(trip,dock,pose);assert.equal(pose.ropeClosed,1);assert.equal(pose.ropeWalk,0);assert.equal(pose.ropeGrip,0);
   }
 });
-test("both guards walk without pauses through every corner of a full patrol",()=>{
+test("all three guards walk without pauses through every corner of a full patrol",()=>{
   const {guards}=R.fresh(),[back,,front]=globalThis.BL.pokerTreasuryLayout.deck.crossAisles;
-  const lap=2*(lanes[4]-lanes[0]+front-back)/M.WALK;
+  // The two diagonal legs past the stage each replace two metres of the back aisle.
+  const lap=2*(lanes[4]-lanes[0]+front-back+Math.hypot(2,3)-2)/M.WALK;
+  assert.equal(guards.length,3);
   for(const [index,g] of guards.entries()){
     const start=M.patrol(g,index,0,{}),p={},step=250;
     let last=start;
@@ -139,7 +141,7 @@ test("both guards walk without pauses through every corner of a full patrol",()=
     assert.ok(Math.hypot(p.x-start.x,p.z-start.z)<1e-8);
   }
 });
-test("low intruders can evade, two guards reserve only one target, recovery survives a wake and clears the pane",()=>{
+test("low intruders can evade, three guards reserve only one target, recovery survives a wake and clears the pane",()=>{
   const s=R.fresh(),p=player(7,0,22,-30),players=new Map([[7,p]]);
   R.visit(s,p,false,1000);assert.equal(s.chase.length,0);
   p.y=9.9;p.z=-54;
@@ -197,24 +199,25 @@ test("an intruder hovering over the deck is chased after five seconds, beamed up
   M.caught(a,a.release-1,pose);assert.deepEqual([pose.gx,pose.gz,pose.gh],[0,-42.6,0]);assert.ok(pose.throw>.99);
 });
 
-test("either perimeter guard beams directly to raised visitors after the warning, returning to a clear aisle",()=>{
+test("the nearest of three perimeter guards beams directly to raised visitors after the warning, returning to a clear aisle",()=>{
   const row=centerZ+rowGap/2;
   for(const [x,h,z] of [[1.7,5.1,-55],[0,.54,centerZ+2],[pokerX,.78,row],[-pokerX,4.84,row],
     [blackjackX,.79,row],[blackjackX,4.84,centerZ-rowGap/2]]){
-    for(const side of [0,1]){
+    for(const side of [0,1,2]){
       const s=R.fresh(),p=player(9,x,M.height+h,z),players=new Map([[9,p]]);
       const start=1000,now=start+M.warningMs;
       const phase=now-M.loopTime(lanes[0],crossAisles[2]);
       s.guards[side].phase=phase;
-      s.guards[1-side].phase=now-M.loopTime(lanes[4],crossAisles[0]);
+      s.guards[(side+1)%3].phase=now-M.loopTime(lanes[4],crossAisles[0]);
+      s.guards[(side+2)%3].phase=now-M.loopTime(lanes[4],crossAisles[2]);
       R.visit(s,p,false,start);R.advance(s,players,now-1);assert.equal(s.catch,null);
       const expected=s.guards.map((g,i)=>({...M.patrol(g,i,now)}));
-      const dist=at=>Math.hypot(at.x-x,at.z-z),index=dist(expected[0])<=dist(expected[1])?0:1;
+      const dist=at=>Math.hypot(at.x-x,at.z-z),index=expected.reduce((best,at,i)=>dist(at)<dist(expected[best])?i:best,0);
       R.advance(s,players,now);
       const a=s.catch,pose={};
       assert.ok(a?.beam);assert.equal(a.guard,index);assert.equal(a.id,p.id);
       assert.deepEqual([a.gx,a.gz],[expected[index].x,expected[index].z]);
-      assert.ok(s.guards[1-index].patrol);
+      assert.ok(s.guards.every((g,i)=>i===index || g.patrol));
       M.caught(a,now+M.BEAM*2.5,pose);
       assert.ok(pose.hug && pose.carry);assert.deepEqual([pose.x,pose.y,pose.z],[x,p.y,z]);
       M.caught(a,now+M.BEAM*3.5,pose);
@@ -277,4 +280,24 @@ test("deck admission reaches the glass on both wings",()=>{
 test("a saved state carries the deck's layout, so an older deploy's is dropped",()=>{
   assert.equal(R.fresh().layout,R.LAYOUT);
   assert.ok(Number.isSafeInteger(R.LAYOUT) && R.LAYOUT>1);
+});
+
+test("the pursuit covers both flanks of a moving Ooga and only one guard grabs",()=>{
+  const p=player(19,-7,M.height,centerZ),players=new Map([[p.id,p]]),s=R.fresh();
+  R.visit(s,p,false,0);
+  s.guards=[[-14,centerZ],[-1,centerZ-3.85],[-2,centerZ+3.95]].map(([x,z])=>({x,z,patrol:false}));
+  let surrounded=false;
+  for(let t=M.warningMs;t<12000 && !s.catch;t+=125){
+    p.x=-7+.002*Math.min(1600,t-M.warningMs);
+    R.advance(s,players,t);
+    if(s.catch)break;
+    const angles=s.guards.map(g=>Math.atan2(g.z-p.z,g.x-p.x)).sort((a,b)=>a-b);
+    if(Math.max(angles[1]-angles[0],angles[2]-angles[1],2*Math.PI+angles[0]-angles[2])<Math.PI)surrounded=true;
+    for(let i=0;i<3;i++)for(let j=i+1;j<3;j++){
+      const a=s.guards[i],b=s.guards[j];
+      assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>=1.72-1e-8);
+    }
+  }
+  assert.ok(surrounded);assert.equal(s.catch?.id,p.id);
+  assert.equal(s.chase.length,0);assert.equal(s.guards.filter(g=>!g.patrol).length,1);
 });
