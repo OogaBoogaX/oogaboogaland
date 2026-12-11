@@ -1317,8 +1317,9 @@
     if (BL.controls.matches(e, "weapon") && pilot.weaponMode(Number(e.key))) return;
     if (BL.controls.matches(e, "escape")) { pilot.escape(); return; }
     if (BL.controls.matches(e, "twirl") && !e.repeat && crew.twirl()) return;
-    // B plays the driven Ooga's signature (crew.js `signatureOf`); the director passes the key on for one (`ownKey`).
-    if (BL.controls.matches(e, "signature") && BL.crew.signatureOf(crew.player)) { if (!e.repeat) crew.signature(); return; }
+    // The driven Ooga's signature key (C, or its own) plays its signature (crew.js `signatureMatch`); the director
+    // passes B on for one that chose it (`ownKey`).
+    if (BL.crew.signatureMatch(e, crew.player)) { if (!e.repeat) crew.signature(); return; }
     if (BL.controls.matches(e, "jetpack") && !e.repeat) { toggle("jetpack"); return; }
     if (BL.controls.matches(e, "swapWeapon")) pilot.weaponAction("weapon-toggle");
     if (BL.controls.matches(e, "attack")) pilot.weaponAction("weapon-fire");
@@ -1616,14 +1617,14 @@
     // Nobody else is ever here: the studio reports no body and shares no voice.
     voiceZone: "none",
     id: "studio", enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, leave, stats, liveGeometry,
-    ownKey: e => BL.controls.matches(e, "signature") && !!BL.crew.signatureOf(crew?.player),
+    ownKey: e => BL.crew.signatureMatch(e, crew?.player),
     root: null, camera: null, input: null, debug: null,
     get inMotion() { return !!fx && fx.inMotion; }
   });
   studioScene.controlsHelp = (touch) => {
     const help = pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon", "jetpack"]);
     const signature = BL.crew.signatureOf(pilot.player);
-    if (!touch && signature) help.rows.push(BL.controlsHelp.row(BL.controls.shortcutKeys("signature"), BL.crew.SIGNATURES[signature]));
+    if (!touch && signature) help.rows.push(BL.controlsHelp.row([BL.crew.signatureKey(pilot.player)], BL.crew.SIGNATURES[signature]));
     help.title = "Studio · " + help.title;
     return help;
   };

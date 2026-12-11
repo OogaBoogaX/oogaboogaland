@@ -11767,9 +11767,9 @@
     if (clankerPlay.active) return;
     if (BL.controls.matches(e, "view") && !e.repeat && pilot.modeAction("mode-toggle")) return;
     if (BL.controls.matches(e, "weapon") && pilot.weaponMode(Number(e.key))) return;
-    // B plays the driven Ooga's signature (crew.js `signatureOf`); the director passes the key on for one (`ownKey`),
-    // not to the demo bananas.
-    if (BL.controls.matches(e, "signature") && BL.crew.signatureOf(crew.player)) { if (!e.repeat) crew.signature(); return; }
+    // The driven Ooga's signature key (C, or its own) plays its signature (crew.js `signatureMatch`); the director
+    // passes B on for one that chose it (`ownKey`), not to the demo bananas.
+    if (BL.crew.signatureMatch(e, crew.player)) { if (!e.repeat) crew.signature(); return; }
     if (e.key === "b" || e.key === "B") addTestBananas(testBananas);
     if (e.key === "l" || e.key === "L") demoTip(120000);
     if (e.key === "p" || e.key === "P") {
@@ -13671,7 +13671,7 @@
     micKey: true,
     get cabinetMenu() { return cloudHopper && cloudHopper.phase === "intro"; },
     id: "hub", enter, enterSteps, update, overlay, onDonation, previewDonation, onKey,
-    ownKey: e => BL.controls.matches(e, "signature") && !!BL.crew.signatureOf(crew?.player),
+    ownKey: e => BL.crew.signatureMatch(e, crew?.player),
     get renderOpts() { return architectCave?.active ? ARCHITECT_OPTS : RENDER_OPTS; },
     stay, leave, stats, liveGeometry, cachedGeometry, islandGeometry, libraryNook: LIBRARY,
     get architect() { return architectCave; },
@@ -13722,7 +13722,7 @@
       const player = pilot.player;
       if (!gorilla && player) {
         if (!architectCave?.active && !pilot.birdsEye && player.traits.nunchaku && player.state !== "sleeping" && !player.camp.burning && !player.camp.rolling) help.rows.push(H.row(BL.controls.shortcutKeys("twirl"), "Twirl nunchaku"));
-        if (BL.crew.signatureOf(player)) help.rows.push(H.row(BL.controls.shortcutKeys("signature"), BL.crew.SIGNATURES[BL.crew.signatureOf(player)]));
+        if (BL.crew.signatureOf(player)) help.rows.push(H.row([BL.crew.signatureKey(player)], BL.crew.SIGNATURES[BL.crew.signatureOf(player)]));
       }
     }
     if (!gorilla) help.title = (architectCave?.active ? "Observatory · " : "Island · ") + help.title; return help;

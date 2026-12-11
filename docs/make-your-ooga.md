@@ -216,7 +216,10 @@ comments you need kept (the bundle rewrites the file from its data).
   - `height` from 0.8 to 1.3 (a hashed Ooga is 0.92 to 1.16);
   - `eyeGlow` from 0 to 1, with `eyeColor`, for eyes that shine;
   - true or false: `bald`, `hairless`, `cleanShaven`, `noBrow`, `wideEyes`, `noPupils`;
-  - `portrait` (`min` and `max` corners), which only frames the face icon.
+  - `portrait` (`min` and `max` corners), which only frames the face icon;
+  - `signatureKey`: `"c"` (the default), `"b"`, `"k"`, `"o"`, `"u"` or `"z"`, the key that plays the
+    Ooga's signature move, if it has one (a gas mask's ₿ puff, a second colourway, nunchaku). Every
+    player nearby sees the move.
 - `voice` is `poke` and 1 to 24 `idle` lines, plain text, 160 characters at most.
 
 `cigarette`, `gasMask`, `stoneAxe`, `skater` and `pumpkin` are also accepted as true or
