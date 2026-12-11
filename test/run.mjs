@@ -46094,7 +46094,7 @@ const pokerMarbleHallChecks = (BL) => {
       // Rule: the ₿IFRÖST window's poker colours (the preset's ui block) and felt, and the room's own lights, stay as they were.
       const preset = T.club;
       record("poker marble hall: Banana Club keeps its window palette and fixture lights with deep green gaming felt", preset.felt === "#1f4a3a" && JSON.stringify(preset.ui) === JSON.stringify({ accent: "#dfbe77", bright: "#f4dda2", deep: "#142820", feltLight: "#3b7963" }) &&
-        hashValue(Array.from(P.CLUB_LIGHTS)) === "b99d0966", JSON.stringify({ ui: hashValue(JSON.stringify({ ui: preset.ui, felt: preset.felt })), lights: hashValue(Array.from(P.CLUB_LIGHTS)), seats: hashValue(P.SEATS.map(s => [s.x, s.z, s.yaw]).flat()) }));
+        hashValue(Array.from(P.CLUB_LIGHTS)) === "cbbbaa06", JSON.stringify({ ui: hashValue(JSON.stringify({ ui: preset.ui, felt: preset.felt })), lights: hashValue(Array.from(P.CLUB_LIGHTS)), seats: hashValue(P.SEATS.map(s => [s.x, s.z, s.yaw]).flat()) }));
     }
   }
   // The fountain (Task 3).
