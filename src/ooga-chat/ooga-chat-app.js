@@ -406,7 +406,8 @@
         },
         mine: () => state.mode === "live" && state.session ? state.session.character : null,
         lines: (who) => BL.characters?.get(who)?.voice?.idle || null,
-        preview: async () => { await BL.oogaChatChunks.load("live"); return !!BL.characterPreview; },
+        // The cast as published now (ooga-chat-catalog.js), as the island view builds from, not this build's bundled one.
+        preview: async () => { await BL.oogaChatChunks.load("live"); if (BL.oogaChatCatalog) await BL.oogaChatCatalog.apply(); return !!BL.characterPreview; },
       });
       return profiles.open(handle, options);
     };

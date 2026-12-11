@@ -44,28 +44,25 @@ const ownerLogin = async (env, handle) => {
 const EQUIPMENT = `LEFT JOIN player_equipment e ON e.player_id = p.id`;
 const COLUMNS = `p.id, p.login, p.display, e.item, e.version, e.size, e.revision, e.declined, e.wardrobe`;
 
+// The account that owns the Ooga now, found by its owner's GitHub login as `players` holds it today (a renamed login is
+// updated there at its next sign-in), with that account's profile: a profile belongs to an account, never to a handle
+// it once held, so a login given up and taken by someone else shows nothing of the old owner's.
+const accountOf = (env, login) => env.DB.prepare(`SELECT ${COLUMNS}, pr.body, pr.revision AS profile_revision
+  FROM players p ${EQUIPMENT} LEFT JOIN player_profiles pr ON pr.player_id = p.id
+  WHERE lower(p.login) = lower(?1) AND p.banned_at IS NULL ORDER BY p.last_login_at DESC LIMIT 1`).bind(login).first();
+
 /** The public profile of the Ooga with `handle` (or whose owner's login it is), or null when there is no such Ooga. */
 export const readProfile = async (env, handle) => {
   if (typeof handle !== "string" || !HANDLE.test(handle)) return null;
   const owner = await ownerLogin(env, handle);
-  const saved = await env.DB.prepare(`SELECT ${COLUMNS}, pr.character, pr.body, pr.revision AS profile_revision
-    FROM player_profiles pr JOIN players p ON p.id = pr.player_id ${EQUIPMENT}
-    WHERE lower(pr.character) = lower(?1) AND p.banned_at IS NULL ORDER BY pr.updated_at DESC LIMIT 1`).bind(owner ? owner.handle : handle).first();
-  // A profile is kept under the handle its owner held; one saved by an account that no longer owns the Ooga (a login
-  // given up) is not this Ooga's.
-  const holds = (row) => !owner || row.login.toLowerCase() === owner.login.toLowerCase();
-  if (saved && holds(saved)) {
-    const body = parse(saved.body), profile = { handle: owner ? owner.handle : saved.character, display: saved.display || (owner && owner.display) || saved.login, revision: saved.profile_revision };
-    for (const key of KEYS) if (body[key] !== undefined) profile[key] = body[key];
-    return { ...profile, equipment: outfit(saved) };
-  }
-  if (!owner) {
-    // An unbundled contributor's Ooga is their login: only once they have played here is there anyone to name.
-    const row = await env.DB.prepare(`SELECT ${COLUMNS} FROM players p ${EQUIPMENT} WHERE lower(p.login) = lower(?1) AND p.banned_at IS NULL LIMIT 1`).bind(handle).first();
-    return row ? { handle: row.login, display: row.display || row.login, revision: 0, equipment: outfit(row) } : null;
-  }
-  const row = await env.DB.prepare(`SELECT ${COLUMNS} FROM players p ${EQUIPMENT} WHERE lower(p.login) = lower(?1) AND p.banned_at IS NULL LIMIT 1`).bind(owner.login).first();
-  return { handle: owner.handle, display: (row && row.display) || owner.display, revision: 0, equipment: outfit(row) };
+  // An unbundled contributor's Ooga is their login.
+  const row = await accountOf(env, owner ? owner.login : handle);
+  // An Ooga in the cast whose owner has not been here yet answers its name alone; an unbundled one with no account here
+  // is no one the island can name (Ooga Chat's own owner is answered by the bridge, `profileOps`).
+  if (!row) return owner ? { handle: owner.handle, display: owner.display, revision: 0, equipment: null } : null;
+  const profile = { handle: owner ? owner.handle : row.login, display: row.display || (owner && owner.display) || row.login, revision: row.profile_revision || 0 };
+  if (row.body) { const body = parse(row.body); for (const key of KEYS) if (body[key] !== undefined) profile[key] = body[key]; }
+  return { ...profile, equipment: outfit(row) };
 };
 
 /** Saves the owner's profile. `character` is the handle their account owns now (the caller decided it). */
@@ -93,19 +90,17 @@ export const saveProfile = async (env, { id, login, character }, value) => {
   return { status: 200, profile: await readProfile(env, character) };
 };
 
-/** Every saved list of sayings by the handle it was saved for. */
+/** Every saved list of sayings by the handle of the Ooga its account owns now (the cast's, else its login). */
 export const readSayings = async (env) => {
-  const { results } = await env.DB.prepare(`SELECT pr.character, pr.body, p.login FROM player_profiles pr JOIN players p ON p.id = pr.player_id
-    WHERE p.banned_at IS NULL AND json_extract(pr.body, '$.sayings') IS NOT NULL ORDER BY pr.updated_at`).all();
+  const { results } = await env.DB.prepare(`SELECT pr.body, p.login FROM player_profiles pr JOIN players p ON p.id = pr.player_id
+    WHERE p.banned_at IS NULL AND json_extract(pr.body, '$.sayings') IS NOT NULL ORDER BY p.last_login_at`).all();
   let snapshot = null;
   try { snapshot = await catalogFor(env).read(); } catch { snapshot = null; }
-  const owners = new Map((snapshot ? snapshot.rows : []).map((r) => [r.handle.toLowerCase(), (r.github_login || r.handle).toLowerCase()]));
+  const handles = new Map((snapshot ? snapshot.rows : []).map((r) => [(r.github_login || r.handle).toLowerCase(), r.handle.toLowerCase()]));
   const sayings = {};
   for (const row of results || []) {
-    const handle = row.character.toLowerCase(), owner = owners.get(handle);
-    if (owner ? owner !== row.login.toLowerCase() : handle !== row.login.toLowerCase()) continue;
-    const list = parse(row.body).sayings;
-    if (Array.isArray(list)) sayings[handle] = list;
+    const login = row.login.toLowerCase(), list = parse(row.body).sayings;
+    if (Array.isArray(list)) sayings[handles.get(login) || login] = list;
   }
   return sayings;
 };
@@ -147,8 +142,17 @@ export const profileOps = ({ contributorForEnv }) => ({
     if (!env.DB) throw new BridgeRefusal("unavailable", true);
     const handle = envelope.payload && envelope.payload.handle;
     const profile = await readProfile(env, handle);
-    if (!profile) throw new BridgeRefusal("not_found");
-    return { profile };
+    if (profile) return { profile };
+    // A contributor who has used only Ooga Chat has no account here yet: their own Ooga still answers, empty, so they can
+    // make its profile (a save makes the account, `ensureChatPlayer`).
+    const principal = envelope.principal;
+    if (principal && principal.provider === "github" && typeof handle === "string" && typeof principal.login === "string"
+      && principal.login.toLowerCase() === handle.toLowerCase()) {
+      const decision = await decideCapability(env, principal, contributorForEnv(env));
+      if (decision.state === "eligible" && decision.character && decision.character.toLowerCase() === handle.toLowerCase())
+        return { profile: { handle: decision.character, display: principal.login, revision: 0, equipment: null } };
+    }
+    throw new BridgeRefusal("not_found");
   } },
   profileSave: { run: async (env, envelope) => {
     if (!env.DB) throw new BridgeRefusal("unavailable", true);

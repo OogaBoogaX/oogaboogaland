@@ -298,13 +298,15 @@
       for (const t of f.tips) say(t.error, t.input, all[t.input.name]);
       const bad = Object.keys(all).length > 0;
       f.save.disabled = bad || f.saving || JSON.stringify(value) === start;
-      if (!server) { f.error.textContent = ""; f.leaving = 0; }
+      // A newer profile met on saving stays said until the next save, whatever is typed meanwhile.
+      if (!server) { f.error.textContent = f.conflict || ""; f.leaving = 0; }
       return !bad;
     };
     const submit = async () => {
       const f = fields;
       if (!check() || f.saving) return;
       f.saving = true; f.save.disabled = true; f.save.textContent = "Saving…";
+      f.conflict = "";
       let answer;
       try { answer = await host.save(body()); } catch { answer = { status: 0 }; }
       f.saving = false; f.save.textContent = "Save";
@@ -319,8 +321,8 @@
       if (answer.status === 400 && answer.errors) { check(answer.errors); f.error.textContent = "Some fields need another look."; return; }
       if (answer.status === 409 && answer.profile) {
         profile = answer.profile;
-        f.error.textContent = "This profile was changed somewhere else. Your edits are still here; Save again to replace it.";
         start = "";
+        f.conflict = "This profile was changed somewhere else. Your edits are still here; Save again to replace it.";
         check();
         return;
       }
