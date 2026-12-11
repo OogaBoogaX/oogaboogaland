@@ -1,4 +1,4 @@
-// The two performed movements, four parts each, in seating order. The offline
+// The four performed movements, four parts each, in seating order. The offline
 // alignment uses centiseconds within the movement, including its opening silence.
 // Each row is [on, off, top MIDI note, lower note or 0, articulation, intensity,
 // bow start, bow end]. Bit 0 continues a slur, bit 1 marks pizzicato.
@@ -59,12 +59,27 @@
     const travel=mix(note[6],note[7],stroke);
     pose.bow=mix(travel,0,lift);
     pose.lift=lift;
+    // A short break only clears the strings. Leave time either side of a
+    // longer silence for the whole arm to settle and prepare the next entry.
+    const silence=before ? note[0] : next ? next[0]-note[1] : 0;
+    const room=before ? Math.min(t,before) : rest;
+    pose.lower=silence>=450 ? ease((room-20)/76) : 0;
+    const held=ease((duration-48)/74)*ease(age/32)*ease(left/28);
+    pose.swell=held*Math.sin(Math.PI*u);
+    // Lean into a long line with eyes closed for part of the swell.
+    // Ease back open before the next entry, even on a very long sustain.
+    const expressive=duration>140 && ((lo+chair)%3===0 || note[5]>=78);
+    const center=Math.min(duration*.53,142);
+    pose.close=expressive ? held*ease((74-Math.abs(age-center))/28) : 0;
     pose.index=Math.max(0,lo-1);
     pose.energy=mix(note[5],next ? next[5] : note[5],change)*.01*(1-lift);
-    const pluck=note[4]&2;
+    const pluck=!before && note[4]&2;
     pose.pizz=pluck ? (next && !(next[4]&2) ? ease(gap/18) : 1) :
       next && next[4]&2 ? 1-ease(gap/18) : 0;
-    pose.release=pluck ? Math.sin(Math.PI*ease(age/Math.min(17,duration))) : 0;
+    // Load the fingertip before the attack, pull across, then curl clear
+    // and return. Even on repeated notes the string is free between attacks.
+    pose.pull=pluck ? ease(age/4)*(1-ease((age-4)/7)) : 0;
+    pose.release=pluck ? ease((age-3)/6)*ease(gap/10) : 0;
 
     hand(note,chair,pose.a);
     hand(next || note,chair,pose.b);

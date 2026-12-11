@@ -5,9 +5,14 @@
   const BL = window.BL;
   const seconds = () => (BL.net?.serverNow?.() ?? Date.now()) / 1000;
   const phase = duration => seconds() % duration;
-  const BORODIN = 14777 * 1024 / 48000; // End of the original Mozart AAC packets.
-  const slot = time => time < BORODIN ? 0 : 1;
-  const movementTime = time => time < BORODIN ? time : time - BORODIN;
+  // Exact AAC packet offsets in the staged concert, in credit order.
+  const starts = [0, 14777, 40436, 52294].map(packet => packet * 1024 / 48000);
+  function slot(time) {
+    let i = starts.length - 1;
+    while (i && time < starts[i]) i--;
+    return i;
+  }
+  const movementTime = time => time - starts[slot(time)];
 
   function create(ctx, bus, program, onFailure, onStart) {
     const parts = new Map();

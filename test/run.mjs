@@ -52549,7 +52549,7 @@ const pokerPortableChecks = async () => {
   const out = mkdtempSync(join(tmpdir(), "ooga-portable-"));
   let staged = null, refused = false;
   try {
-    // A late listener must be able to fetch the middle of either movement from a
+    // A late listener must be able to fetch the middle of any movement from a
     // plain static server. The published segments must reconstruct the entire AAC.
     const { stageQuartet, stageJazz } = await import("../scripts/distribution-audio.mjs");
     let roomMs = 0;
@@ -52567,9 +52567,10 @@ const pokerPortableChecks = async () => {
       leads.push(bytes.subarray(0, skip));
       chunks.push(bytes.subarray(skip));
     }
-    record("quartet: independently fetchable AAC segments reconstruct both recordings with continuous decoder preroll",
+    record("quartet: independently fetchable AAC segments reconstruct all four recordings with continuous decoder preroll",
       program.segment < 7 && program.count === Math.ceil(program.duration / program.segment) &&
-      Buffer.concat(chunks).equals(readFileSync(join(root, "src/audio/quartet/concert.aac"))) &&
+      Buffer.concat(chunks).equals(Buffer.concat(["concert.aac", "minuetto.aac", "lento.aac"].map(file =>
+        readFileSync(join(root, "src/audio/quartet", file))))) &&
       leads.every((lead, i) => lead.length > 0 && chunks[(i+chunks.length-1)%chunks.length].subarray(-lead.length).equals(lead)));
     roomMs = (program.duration * 9 + 451) * 1000;
     const late = concert.phase(program.duration);
@@ -52580,23 +52581,35 @@ const pokerPortableChecks = async () => {
       && concert.slot(loop) === 0 && Math.abs(concert.movementTime(loop) - .125) < .001);
     runInNewContext(readFileSync(join(root, "src/js/poker-performance.js"), "utf8"), scope);
     const music = scope.window.BL.pokerMusicSpace.parts, performance = scope.window.BL.pokerPerformance;
-    const borodin = 14777 * samplesPerPacket;
-    const valid = music.length === 2 && music.every((movement, m) => movement.length === 4 &&
+    const boundaries = [0, 14777, 40436, 52294, 74395].map(n => n * 1024 / 48000);
+    record("quartet: credit and score advance on the same AAC packet at every movement boundary",
+      program.duration === boundaries[4] && boundaries.slice(1,4).every((t, i) =>
+        concert.slot(t - samplesPerPacket) === i && concert.slot(t) === i+1 && concert.movementTime(t) === 0));
+    const valid = music.length === 4 && music.every((movement, m) => movement.length === 4 &&
       movement.every(part => part.length > 0 && part.every(([start, end, pitch, lower, flags, level, from, to], i) =>
-        start >= 0 && start < end && end <= 100 * (m ? program.duration - borodin : borodin) &&
+        start >= 0 && start < end && end <= 100 * (boundaries[m+1] - boundaries[m]) &&
         pitch >= 36 && pitch <= 100 && lower < pitch && flags >= 0 && flags <= 2 && level <= 100 &&
         Math.abs(from) <= 50 && Math.abs(to) <= 50 &&
         (!i || (part[i-1][1] <= start && part[i-1][7] === from)))));
-    record("quartet: both recordings have four ordered parts with continuous bow travel", valid);
+    record("quartet: all recordings have four ordered parts with continuous bow travel", valid);
     const pose = { a: {}, b: {}, press: new Float32Array(4) };
     const at = (track, chair, time) => {
       performance.sample(music[track][chair], chair, time, pose);
-      return { bow: pose.bow, lift: pose.lift, fingers: [...pose.press], pizz: pose.pizz, shift: pose.shift };
+      return { bow: pose.bow, lift: pose.lift, fingers: [...pose.press], pizz: pose.pizz, shift: pose.shift,
+        lower: pose.lower, pull: pose.pull, release: pose.release, swell: pose.swell, close: pose.close };
     };
     const solo = at(1, 3, 3), waiting = at(1, 0, 3), melody = at(1, 0, 81);
     const pluck = at(1, 3, 411), arco = at(1, 3, 490);
     record("quartet: the Borodin cello leads, the first violin rests then joins, and the cellist switches to pizzicato and back",
       solo.lift === 0 && waiting.lift === 1 && melody.lift === 0 && pluck.pizz === 1 && arco.pizz === 0);
+    record("quartet: rest the bow for long silences, raise it before the attack and stay ready through short gaps",
+      waiting.lower === 1 && at(1, 0, 79.25).lower > 0 && at(1, 0, 79.65).lower === 0 &&
+      at(2, 1, .8).lower === 0 && at(0, 0, .34).lower === 0 && at(3, 0, 4).lower === 1);
+    record("quartet: Minuetto second violin and Lento cello draw and release the string on cue",
+      at(2, 1, 107.38).pull > .99 && at(2, 1, 107.45).release === 1 &&
+      at(3, 3, .48).pull > .99 && at(3, 3, .56).release === 1 && at(3, 3, 50).pizz === 0);
+    record("quartet: the first violin closes its eyes into a long swell and opens them before changing notes",
+      at(0, 0, 19.66).close === 0 && at(0, 0, 20.55).close === 1 && at(0, 0, 21.34).close < .01);
     const opening = at(0, 0, .55), changed = at(0, 0, 2.1);
     at(1, 2, 280);
     record("quartet: Mozart changes fingers and a seek across movements reproduces the same pose",
