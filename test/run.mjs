@@ -49086,6 +49086,28 @@ const pokerSmokeChecks = async (BL) => {
       JSON.stringify({ first, followsRelease, held, small }));
     rig.dispose(); lite.dispose();
   }
+  // A mask breathes every cycle but shows the mark only every MASK_EVERY seconds, or at once on a cue (the B key), never
+  // over one still in the air; the lite set takes no cue.
+  {
+    const head = S.createNode(), body = S.createNode();
+    S.addChild(root, body); S.addChild(body, head);
+    const rig = BL.bitcoinSmoke.create({ root, seed: 0, filter: true });
+    const lite = BL.bitcoinSmoke.create({ root, seed: 0, filter: true, lite: true });
+    const eye = { position: { x: 0, y: 1, z: 3 }, target: { x: 0, y: 1, z: 0 } };
+    const most = (from, to) => {
+      let n = 0;
+      for (let f = Math.round(from * 60); f < Math.round(to * 60); f++) { rig.update(f / 60, head, eye, body); n = Math.max(n, rig.node.instanceCount); }
+      return n;
+    };
+    const opening = most(0, 10), between = most(10, 25), taken = rig.cue(), cued = most(25, 28.5), refused = !rig.cue();
+    most(28.5, 32);
+    const rest = most(32, 419), regular = most(419, 430), again = rig.cue();
+    const shows = { opening, between, taken, cued, refused, rest, regular, again, lite: lite.cue() };
+    record("mask smoke: the mark shows every MASK_EVERY (420) seconds, not every breath, and at once on a cue, which waits while one is in the air",
+      K.MASK_EVERY === 420 && opening >= K.B && between <= K.WISP && taken && cued >= K.B && refused && rest <= K.WISP && regular >= K.B && again && !shows.lite,
+      JSON.stringify(shows));
+    rig.dispose(); lite.dispose();
+  }
   // Rule: the smoke's frame allocates nothing: as cosmosChecks measures it, the least of three pairs of 100,000-frame
   // windows (the driver's own, then the smoke's) grows the heap by less than a byte a frame and runs no collection.
   {

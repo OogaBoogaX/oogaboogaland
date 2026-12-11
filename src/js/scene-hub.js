@@ -11767,6 +11767,9 @@
     if (clankerPlay.active) return;
     if (BL.controls.matches(e, "view") && !e.repeat && pilot.modeAction("mode-toggle")) return;
     if (BL.controls.matches(e, "weapon") && pilot.weaponMode(Number(e.key))) return;
+    // B puffs the Bitcoin mark from a driven Ooga's gas mask; the director passes the key on for one (`ownKey`), not
+    // to the demo bananas.
+    if (BL.controls.matches(e, "puff") && crew.player?.traits.gasMask) { if (!e.repeat) crew.puff(); return; }
     if (e.key === "b" || e.key === "B") addTestBananas(testBananas);
     if (e.key === "l" || e.key === "L") demoTip(120000);
     if (e.key === "p" || e.key === "P") {
@@ -13669,6 +13672,7 @@
     micKey: true,
     get cabinetMenu() { return cloudHopper && cloudHopper.phase === "intro"; },
     id: "hub", enter, enterSteps, update, overlay, onDonation, previewDonation, onKey,
+    ownKey: e => BL.controls.matches(e, "puff") && !!crew?.player?.traits.gasMask,
     get renderOpts() { return architectCave?.active ? ARCHITECT_OPTS : RENDER_OPTS; },
     stay, leave, stats, liveGeometry, cachedGeometry, islandGeometry, libraryNook: LIBRARY,
     get architect() { return architectCave; },
@@ -13720,6 +13724,7 @@
       if (!gorilla && player) {
         if (!architectCave?.active && !pilot.birdsEye && player.traits.nunchaku && player.state !== "sleeping" && !player.camp.burning && !player.camp.rolling) help.rows.push(H.row(BL.controls.shortcutKeys("twirl"), "Twirl nunchaku"));
         if (player.tint) help.rows.push(H.row(BL.controls.shortcutKeys("tint"), "Change colourway"));
+        if (player.traits.gasMask) help.rows.push(H.row(BL.controls.shortcutKeys("puff"), "Puff a ₿ from your mask"));
       }
     }
     if (!gorilla) help.title = (architectCave?.active ? "Observatory · " : "Island · ") + help.title; return help;
