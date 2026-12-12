@@ -760,9 +760,8 @@
    };
  };
  const skin="#171718",finger="#242425";
- // Local pivots let each curved finger roll down onto the string without
- // detaching the knuckle from the hand. The thumb travels with the palm.
- const hand=put(held,null), palmMesh=[], fingers=[], knuckles=[], leftArm=arm(1);
+ // The thumb and heel follow the neck. The palm can lean independently.
+ const hand=put(held,null), palmMesh=[], fingers=[], leftArm=arm(1);
  if(cello)moving.push(hand);
  // Size the grip around the string contact plane. The cello's larger
  // instrument scale should not give its player a much larger hand.
@@ -770,7 +769,8 @@
  // Work in fingerboard coordinates. Align the hand's normal with Z
  // once, then turn its length along the neck. The wrist stays underneath.
  const span=size*scale;
- const neck=(x,y,z)=>[x*span,(y-.634)*span,(z-.18)*span];
+ const plane=height=>(x,y,z)=>[x*span,(y-.634)*span,(z-height)*span];
+ const neck=plane(.18);
  const origin=map(0,.634,.18);
  const wrist=cello ? map(.135*size,.634-.042*size,.18-.208*size) :
    map(.09*size,.634-.094*size,.18-.37*size);
@@ -818,35 +818,38 @@
  };
  if(cello){
    palmMesh.push(bolster(neck,.14,.636,.028,.217,.326,.217,skin),
-     bolster(neck,.155,.635,.104,.167,.306,.153,"#1e1e20"),
      bolster(neck,.047,.629,-.053,.182,.206,.131,skin),
      digit([[.075,.617,-.05,.053],[-.014,.641,-.068,.043],
        [-.077,.662,-.019,.034],[-.068,.673,.027,.023]],finger));
  }else{
    // The thumb opposes the knuckle ridge from underneath the neck.
    palmMesh.push(bolster(neck,.129,.614,-.053,.244,.407,.291,skin),
-     bolster(neck,.162,.631,.045,.196,.378,.218,"#1e1e20"),
      bolster(neck,.034,.626,-.107,.238,.276,.155,skin),
      digit([[.098,.619,-.078,.067],[.013,.654,-.09,.057],[-.068,.652,-.054,.05],
        [-.087,.659,.024,.044],[-.082,.669,.094,.038],[-.067,.68,.137,.022]],finger));
  }
- // A shared arch stretches only along its reach. Its root is buried in
- // the ridge and its last ring is centred exactly on the sounding stop.
- const reachX=cello?.151:.16, ridge=[];
- const archMesh=digit([[0,0,-.04,.035],[-.018,0,.008,.038],
-   [-.058,0,.046,.034],[-.105,0,.049,.03],[-.137,0,.036,.026],
+ // Lean the palm from the heel toward the bridge. Each finger pivots
+ // inside its own knuckle, rigidly attached to the same rounded ridge.
+ const reachX=cello?.151:.16, rootZ=.14, heelZ=cello?.015:-.055;
+ const depth=(rootZ-heelZ)*span,atRoot=plane(rootZ);
+ const palm=put(hand,null,0,0,(heelZ-.18)*span);
+ const back=put(palm,bolster(plane(heelZ),reachX,.634,(rootZ+heelZ)/2,
+   .184,cello?.255:.293,rootZ-heelZ+.067,"#1e1e20"));
+ const ridge=[bolster(atRoot,reachX+.008,.651,.098,.157,cello?.249:.301,.145,"#1e1e20")];
+ const knuckles=put(palm,null,0,0,depth);
+ // Keep the first ring inside the pad even at full cello extension.
+ // The last ring stays centred on the sounding stop.
+ const archMesh=digit([[0,0,0,.027],[-.018,0,.048,.038],
+   [-.059,0,.079,.035],[-.103,0,.073,.031],[-.136,0,.045,.026],
    [-.151,0,.018,.022],[-.155,0,0,.014]],finger,arch);
  for(let f=0;f<4;f++){
    const along=board.pad[i]-f*board.stride[i];
-   ridge.push(bolster(neck,reachX,along,.126,cello?.11:.13,cello?.098:.122,.14,skin));
-   const base=neck(reachX,along,.18);
-   const n=put(hand,archMesh,...base);
+   ridge.push(bolster(atRoot,reachX,along,rootZ,cello?.114:.124,cello?.105:.117,.12,skin));
+   const n=put(knuckles,archMesh,...atRoot(reachX,along,rootZ));
    n.quaternion=quat.create();
-   fingers.push(n);knuckles.push(base);
+   fingers.push(n);
  }
- // The back of the hand slopes up to the knuckles at full extension.
- const back=put(hand,bolster(neck,reachX+.011,.661,.108,.167,.25,.185,"#1e1e20"));
- const pads=put(hand,M.merge(...ridge));
+ knuckles.geometry=M.merge(...ridge);
  put(hand,M.merge(...palmMesh));
  leftArm(...wrist);
  const bowArm=arm(-1);
@@ -1057,21 +1060,26 @@
      }
      leftArm(wx,wy,wz);
    }
-   const advance=.51*extra, raise=Math.min(.092*span,extra);
-   back.position.y=-.43*advance;
-   back.position.z=.56*raise;
-   pads.position.y=-advance;
-   pads.position.z=raise;
+   // Lean from the heel, leaving the thumb wrapped around the neck.
+   // Extend the back of the hand to the ridge without scaling the fingers.
+   const advance=.58*extra,rise=.4*extra;
+   const length=Math.hypot(advance,depth+rise);
+   const sin=advance/length,cos=(depth+rise)/length;
+   palm.rotation.x=Math.atan2(advance,depth+rise);
+   back.scale.z=length/depth;
+   knuckles.position.z=length;
    let extension=0;
    for(let f=0;f<4;f++){
      const down=scored ? pose.press[f] : f===0 ? 1 : 0;
      extension=Math.max(extension,down);
-     const n=fingers[f],base=knuckles[f];
-     n.position.y=base[1]-advance;
-     n.position.z=raise;
-     const dx=base[0]-offset-(scored ? pose.across[f]*scale : 0);
-     const dy=(extra-advance)*(.5+.5*extension)+(scored ? pose.along[f]*scale : 0);
-     const dz=(.036+.006*f)*scale*(1-down*detail)-raise;
+     const n=fingers[f],base=n.position;
+     // Transform the stop back into palm space. Only the arch turns and
+     // stretches. Its base never moves relative to the knuckle pad.
+     const dx=base.x-offset-(scored ? pose.across[f]*scale : 0);
+     const along=base.y-(extra-advance)*(.5+.5*extension)-(scored ? pose.along[f]*scale : 0);
+     const high=(.036+.006*f)*scale*(1-down*detail)+(.18-rootZ)*span-rise;
+     const dy=base.y-(cos*along+sin*high);
+     const dz=cos*high-sin*along;
      const distance=Math.hypot(dx,dy);
      n.scale.x=Math.hypot(distance,dz)/.155;
      quat.fromAxisAngle(fingerTurn,0,0,1,Math.atan2(dy,dx));
