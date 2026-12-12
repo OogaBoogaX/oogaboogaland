@@ -3684,8 +3684,9 @@ void main() {
     };
     // A long wall, flat floor or rail has a loose enclosing sphere. Project its three
     // transformed half-axes onto each capture plane to bound the rigid mesh exactly.
-    const boxInMirror = (rec, index) => {
-      const b = boundsOf(rec.geometry), w = rec.nodes[index].world, planes = MIRROR_FRUSTUM;
+    let tightStaticBounds = false;
+    const boxInView = (rec, index, planes) => {
+      const b = boundsOf(rec.geometry), w = rec.nodes[index].world;
       const hx = (b.max[0] - b.min[0]) * .5, hy = (b.max[1] - b.min[1]) * .5, hz = (b.max[2] - b.min[2]) * .5;
       const o = index * 4, x = rec.spheres[o], y = rec.spheres[o+1], z = rec.spheres[o+2];
       for (let j = 0; j < 24; j += 4) {
@@ -3714,7 +3715,7 @@ void main() {
           end = 0;
           for (let k = 0; k < count; k++) {
             const keep = slotInFrustum(rec.spheres,k*4,MIRROR_FRUSTUM)
-              && (!rigid || rec.nodes[k].matrixCloud || boxInMirror(rec,k));
+              && (!rigid || rec.nodes[k].matrixCloud || boxInView(rec,k,MIRROR_FRUSTUM));
             rec.mirrorMask[k] = keep;
             if (keep) end = k+1;
           }
@@ -3871,6 +3872,12 @@ void main() {
         rec.cameraHiddenCount++;
         suppressed++;
       } else if (!slotInFrustum(rec.spheres, idx * 4, FRUSTUM)) culled++;
+      // Tighten the camera pass only for expensive rigid meshes. Keep their
+      // original slots for shadows and for reflections outside the main view.
+      else if (tightStaticBounds && rec.mesh?.count >= 384 && !node.matrixCloud && !node.mirror &&
+        !rec.geometry.meshRig && !rec.geometry.projective && !rec.geometry.sway && !rec.geometry.swing &&
+        !rec.geometry.lakeWaves && !rec.geometry.lakeBody && !rec.geometry.lakeChargeRise && !rec.geometry.lines.length &&
+        !boxInView(rec,idx,FRUSTUM)) culled++;
       else if (screenVisible(node,rec.spheres,idx*4)) drawSlot(rec,idx);
       else { culled++; smallCulled++; }
     };
@@ -5810,6 +5817,7 @@ uniform float uDiffuseFloor;`)
       culled = drawn = suppressed = smallCulled = rippleSurfaces = rippleWaves = 0;
       shadowFrame++;
       stableCasters=opts.stableShadowCasters===true;
+      tightStaticBounds=opts.tightStaticBounds===true;
       fogCull = opts.fogCull === true && fog && fogFar > fogNear && !projection ? fogFar : Infinity;
       fogEye[0] = camera.position.x; fogEye[1] = camera.position.y; fogEye[2] = camera.position.z;
       scopedView = !!opts.viewRoots;
