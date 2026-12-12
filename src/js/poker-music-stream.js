@@ -5,9 +5,17 @@
   const BL = window.BL;
   const seconds = () => (BL.net?.serverNow?.() ?? Date.now()) / 1000;
   const phase = duration => seconds() % duration;
-  const BORODIN = 14777 * 1024 / 48000; // End of the original Mozart AAC packets.
-  const slot = time => time < BORODIN ? 0 : 1;
-  const movementTime = time => time < BORODIN ? time : time - BORODIN;
+  // Exact AAC packet offsets in the staged concert, in credit order.
+  const starts = [0, 14777, 40436, 52294].map(packet => packet * 1024 / 48000);
+  function slot(time) {
+    let i = starts.length - 1;
+    while (i && time < starts[i]) i--;
+    return i;
+  }
+  const movementTime = time => time - starts[slot(time)];
+
+  // The clock and the players use the same packet boundary for the final bow.
+  const movementDuration = index => (starts[index+1] ?? BL.pokerMusicSpace.recordings.duration) - starts[index];
 
   function create(ctx, bus, program, onFailure, onStart) {
     const parts = new Map();
@@ -89,7 +97,18 @@
         if (!started) { started = true; onStart?.(); }
       }
     }
-    return { start: () => sync(true), sync, dispose };
+    // Read the same origin that scheduled the AAC. A room correction
+    // can arrive between sync calls. Until the next one, use the new
+    // room phase rather than returning an obsolete position.
+    function playhead() {
+      const wall = seconds();
+      if (!started || disposed || ctx.state !== "running") return wall % program.duration;
+      const clock = ctx.currentTime - origin;
+      if (Math.abs(clock - wall) > .15) return wall % program.duration;
+      const heard = clock - (ctx.outputLatency || 0);
+      return (heard % program.duration + program.duration) % program.duration;
+    }
+    return { start: () => sync(true), sync, playhead, dispose };
   }
-  BL.pokerMusicStream = { create, phase, slot, movementTime };
+  BL.pokerMusicStream = { create, phase, slot, movementTime, movementDuration };
 })();

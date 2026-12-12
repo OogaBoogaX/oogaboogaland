@@ -36,7 +36,9 @@
   };
   const quartet = Object.freeze([
     { key:"mozart-andante", title:"Mozart · Andante, K. 421", by:"Musopen String Quartet" },
-    { key:"borodin-notturno", title:"Borodin · Notturno", by:"Musopen String Quartet" }
+    { key:"borodin-notturno", title:"Borodin · Notturno", by:"Musopen String Quartet" },
+    { key:"mozart-minuetto", title:"Mozart · Minuetto, K. 421", by:"Musopen String Quartet" },
+    { key:"dvorak-lento", title:"Dvořák · Lento, Op. 96", by:"Musopen String Quartet" }
   ]);
   const jazz = [
     ["guy", "I Knew a Guy"], ["backbay", "Backbay Lounge"], ["docks", "Night on the Docks - Sax"]

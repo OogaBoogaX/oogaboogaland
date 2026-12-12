@@ -549,6 +549,7 @@
       if (e.currentTarget === el && settings.contains(e.target)) return;
       const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b) && !settings.contains(b) && !(docked && docked.contains(b))) return;
       if (docked && docked.contains(b) && b.dataset.sheet) { showPane(b.dataset.sheet); return; }
+      if (b === muteMusic) { BL.sound.setMusic(BL.sound.music ? 0 : resumeLevel); return; }
       if (b.dataset.pokerChips) {
         chipStyle = Number(b.dataset.pokerChips); showChips();
         try { localStorage.setItem(CHIP_KEY, String(chipStyle)); } catch {}
@@ -586,7 +587,10 @@
       else if (b.dataset.pokerSize) setAmount(betAmount(snapshot, b.dataset.pokerSize), b.dataset.pokerSize);
       else if (b.dataset.pokerAction) { noticeText(""); const version = sheetKind === "bet" ? sheetVersion : snapshot?.version; if (sheetKind === "bet" || ["quick", "connect", "practice", "forget"].includes(b.dataset.pokerAction)) closeSheet(); action(b.dataset.pokerAction, Number(amount.value), version); }
     };
-    const onInput = e => { if (e.target === slider) setAmount(slider.value); };
+    const onInput = e => {
+      if (e.target === slider) setAmount(slider.value);
+      else if (e.target === volume) BL.sound.setMusic(Number(volume.value) / 100);
+    };
     const onChange = e => {
       if (e.currentTarget === el && settings.contains(e.target)) return;
       if (e.target === by("audit-file")) {
@@ -904,9 +908,31 @@
       if (carryKeys.textContent !== keys) carryKeys.textContent = keys;
       throwButton.disabled = !ready;
     };
-    // The lounge playlist's "now playing" line (a tap opens the credits); null hides it.
-    const nowLine = by("now-playing");
-    const nowPlaying = text => { nowLine.hidden = text === null; if (text !== null && nowLine.textContent !== text) nowLine.textContent = text; };
+    // Share the Music fader with Sound levels. A local mute leaves
+    // voice, table sounds and the concert clock alone.
+    const nowLine = by("now-playing"), track = by("track");
+    const muteMusic = by("music-mute"), volume = by("music-volume");
+    let resumeLevel = 1;
+    const syncMusic = () => {
+      const level = BL.sound.music;
+      if (level > 0) resumeLevel = level;
+      volume.value = String(Math.round(level * 100));
+      volume.setAttribute("aria-valuetext", volume.value + "%");
+      muteMusic.dataset.silent = String(!level);
+      muteMusic.title = level ? "Mute music" : "Restore music";
+      muteMusic.setAttribute("aria-label", muteMusic.title);
+    };
+    const stopMusicWatch = BL.sound.watch(syncMusic);
+    syncMusic();
+    const nowPlaying = song => {
+      nowLine.hidden = !song;
+      if (song) {
+        track.textContent = "♪ " + song.title;
+        track.title = song.title + " · " + song.by + " · Open music credits";
+        track.setAttribute("aria-label", track.title);
+      }
+      BL.hud.placeMic();
+    };
     // The dealer's face, painted once a visit from the room's own gorilla (every table's dealer looks the same).
     const setDealer = agent => BL.hud.renderFaceIcon(by("dealer-face"), null, agent, 144);
     // Seated in the Table view, the seated HUD (poker-seated.js) carries the table's buttons, timer, hand and betting,
@@ -929,7 +955,7 @@
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);
       delete el.dataset.pokerEra;
-      carry(null); nowPlaying(null);
+      carry(null); nowPlaying(null); stopMusicWatch();
       clearTimeout(dealTimer); endDeal();
       if (clockSeat >= 0) seats[clockSeat].clock.hidden = true; clockSeat = -1; seatPlan.hidden = preRoot.hidden = true; setPre("");
       closeEmoteMenu(); for (let i = 0; i < seats.length; i++) showEmote(i, "");

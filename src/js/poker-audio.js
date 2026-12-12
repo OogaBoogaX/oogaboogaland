@@ -1123,9 +1123,10 @@
     return { update, cue, wingbeats, blockChime, fanfare, setSeated, win, dispose, stats, pools,
       loungeTracks,
       credits: BL.pokerMusicSpace ? (jazz ? loungeTracks.map(t => `"${t.title}" ${t.by}\nCC BY 4.0 · Level-matched AAC\n${t.url}`) : CREDITS).concat(...(BL.pokerMusicSpace.recordings ? BL.pokerMusicSpace.quartet.map(t => t.title + " · " + t.by + "\nPublic-domain recording\nMusopen collection, 2012") : []), "Lantern Minuet · Ember Den Quartet\nTwo violins, viola and cello.\nOoga Booga License") : CREDITS,
+      get quartetScore() { return program && !minuetBuffer ? BL.pokerMusicSpace.parts : null; },
       get quartetTime() {
         if (minuetBuffer) return concert.phase(minuetBuffer.duration);
-        return program ? concert.movementTime(concert.phase(program.duration)) : null;
+        return stream ? stream.playhead() : program ? concert.phase(program.duration) : null;
       },
       get nowPlaying() {
         if (mix.strings > mix.jazz) return stream ? BL.pokerMusicSpace.quartet[concert.slot(concert.phase(program.duration))] : quartetTrack;
