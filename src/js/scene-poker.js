@@ -2290,9 +2290,9 @@
       for (let i = 0; i < voicePlaces.length; i++) {
         const t = voicePlaces[i];
         if (!t || !!t.y !== !!high) continue;
-        const d = Math.hypot(t.x-p.x,t.z-p.z);
+        const d = (t.x-p.x)**2 + (t.z-p.z)**2;
         nearDist[i] = d;
-        if (i !== followedTable && d < (heardNear.includes(i) ? HEAR_OUT : HEAR_IN)) nearPick.push(i);
+        if (i !== followedTable && d < (heardNear.includes(i) ? HEAR_OUT * HEAR_OUT : HEAR_IN * HEAR_IN)) nearPick.push(i);
       }
       nearPick.sort(byDistance);
     }
@@ -4353,7 +4353,9 @@
     // at a chair someone else holds is hidden, one at no chair stands as the pool posed it.
     // A player and their nameplate show only on the same side of the fog bank's edge as the local view: someone out of
     // the bank does not see players inside it, nor the reverse.
-    remotes = BL.remotePlayers.create({ root, crew: people, fx, visible: rec => BL.remotePlayers.sameZone(rec) && BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown, posed: (cave, feetY, rec) => {
+    remotes = BL.remotePlayers.create({ root, crew: people, fx,
+      shortlist: BL.pokerPresence.nearby(BL.remotePlayers.MAX, () => pilot.player ? avatar.root.position : camera.position),
+      visible: rec => BL.remotePlayers.sameZone(rec) && BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown, posed: (cave, feetY, rec) => {
       cave.parts.club.visible = cave.parts.gun.visible = false;
       if(rec.rest?.[1]===2 && rec.x<BL.pokerCrossing.FRONT_Z){
         chaisePose(cave);return;

@@ -64,5 +64,26 @@
     const k = seatAt(tables, seats, remote.x, remote.y, remote.z);
     return k < 0 ? 0 : owner[k] === remote ? 1 : 2;
   };
-  BL.pokerPresence = Object.freeze({ CHAIR_Y, OLD_CHAIR_Y, OLD_SEATS, RADIUS, BAND, seatAt, resolve, stateOf });
+  // Spend the finite body pool on the visible bank, nearest first. Give an
+  // incumbent two metres of slack so neighbours at the cutoff keep their rigs.
+  const nearby = (limit, listener) => {
+    const people = [], range = new Float64Array(limit);
+    return (remotes, bodies, visible) => {
+      const eye = listener();
+      people.length = 0;
+      for (const rec of remotes.values()) {
+        if (!rec.body || !visible(rec)) continue;
+        const d = Math.hypot(rec.x-eye.x, rec.y-eye.y, rec.z-eye.z) - (bodies.has(rec.id) ? 2 : 0);
+        let j = people.length;
+        if (j === limit && d >= range[j-1]) continue;
+        while (j && d < range[j-1]) {
+          if (j < limit) { people[j] = people[j-1]; range[j] = range[j-1]; }
+          j--;
+        }
+        people[j] = rec; range[j] = d;
+      }
+      return people;
+    };
+  };
+  BL.pokerPresence = Object.freeze({ nearby, CHAIR_Y, OLD_CHAIR_Y, OLD_SEATS, RADIUS, BAND, seatAt, resolve, stateOf });
 })();

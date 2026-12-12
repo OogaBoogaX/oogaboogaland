@@ -51713,6 +51713,19 @@ const pokerPresenceChecks = () => {
   });
   const N = T.length * S.length, spot = k => ({ x: T[(k / S.length) | 0].x + S[k % S.length].x, z: T[(k / S.length) | 0].z + S[k % S.length].z });
   const at = (t, s, dx, y, dz) => P.seatAt(T, S, T[t].x + S[s].x + dx, y, T[t].z + S[s].z + dz);
+  // An eight-table crowd in reverse arrival order, then a walk to the opposite end.
+  {
+    const eye = { ...T[0], y: 0 }, crowd = new Map(), held = new Map(), select = P.nearby(32, () => eye);
+    for (let i = N-1; i >= 0; i--) crowd.set(i, { ...spot(i), y: P.CHAIR_Y, id: i, body: "guest" });
+    const visible = p => p.id !== 1;
+    const first = select(crowd, held, visible);
+    const near = first.length === 32 && first.some(p => p.id === 0) && !first.some(p => p.id === 1 || p.id === N-1);
+    for (const p of first) held.set(p.id, p);
+    eye.x = T[7].x; eye.z = T[7].z;
+    const last = select(crowd, held, visible);
+    record("poker presence: a full room keeps nearby bodies on the visible bank as the visitor crosses the hall",
+      near && last === first && new Set(last).size === 32 && last.some(p => p.id === N-1) && !last.some(p => p.id === 0));
+  }
   // Every chair's own spot reads as that chair, and no two chairs stand within two radii of each other.
   let everyChairUnique = true, nearest = Infinity;
   for (let k = 0; k < N; k++) {
