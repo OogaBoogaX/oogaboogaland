@@ -9,7 +9,7 @@
   const hallLights = new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8);
   const renderOpts = { clear: [0.1, 0.12, 0.09], sky: [0.62, 0.57, 0.45], ground: [0.31, 0.36, 0.27],
     direct: [0.88, 0.77, 0.58], directStrength: 0.38, ambientFloor: 0.48, sun: { x: 0.2, y: 1, z: 0.3 },
-    shadowCenter: { x: 0, y: 1.5, z: 0 }, shadowExtent: 35, stableShadowCasters: true, bloomStrength: 0.24,
+    shadowCenter: { x: 0, y: 1.5, z: 0 }, shadowExtent: 35, stableShadowCasters: true, tightStaticBounds: true, bloomStrength: 0.24,
     lights: hallLights, lightCount: 11 };
   let root, camera, input, hud, panel, pilot, fx, people, avatar, room, mirror, game, world, session, go;
   let leaving = false, timer = 0, selected = 0, pendingStand = false, seatTable = -1, shownCountdown = null;
@@ -348,12 +348,14 @@
   // five when the view is more than FAR_DEAL metres away, so the tables cost less while staying alive.
   const FAR_DEAL = 25, NEXT_FAR = 9;
   let dealerLag;
-  // Keep time at every table. On small screens, sample distant hands at staggered 8 Hz intervals.
+  // Keep time at every table. Stagger distant hands and always advance focused tables immediately.
   const dealerStep = (i, dt, elapsed, distance2, focused) => {
     dealerLag[i] += dt;
-    if (!focused && compactFloor.matches && distance2 > 14 * 14) {
-      const phase = elapsed * 8 + i * .382;
-      if (Math.floor(phase) === Math.floor(phase - dt * 8)) return 0;
+    const compact = compactFloor.matches || renderer.quality === "low", far = distance2 > FAR_DEAL * FAR_DEAL;
+    if (!focused && (far || compact && distance2 > 14 * 14)) {
+      const hz = compact ? (renderer.quality === "low" && far ? 5 : 8) : 15;
+      const phase = elapsed * hz + i * .382;
+      if (Math.floor(phase) === Math.floor(phase - dt * hz)) return 0;
     }
     const step = dealerLag[i]; dealerLag[i] = 0; return step;
   };
@@ -372,7 +374,6 @@
     if (k === 0) { Themes.light(renderOpts, renderer.kind); return; }
     const o = renderOpts, h = hallFill, l = loungeFill;
     o.sky = mix3(FILL.sky, h.sky, l.sky, k); o.ground = mix3(FILL.ground, h.ground, l.ground, k); o.direct = mix3(FILL.direct, h.direct, l.direct, k);
-    o.bloomStrength = h.bloomStrength + (l.bloomStrength - h.bloomStrength) * k;
     if (h.fog) { o.fog = mix3(FILL.fog, h.fog, l.fog, k); o.fogNear = h.fogNear + (l.fogNear - h.fogNear) * k; o.fogFar = h.fogFar + (l.fogFar - h.fogFar) * k; }
     else if (k >= .5) { o.fog = l.fog; o.fogNear = l.fogNear; o.fogFar = l.fogFar; }
     else if (o.fog) { delete o.fog; delete o.fogNear; delete o.fogFar; }
@@ -2289,9 +2290,9 @@
       for (let i = 0; i < voicePlaces.length; i++) {
         const t = voicePlaces[i];
         if (!t || !!t.y !== !!high) continue;
-        const d = Math.hypot(t.x-p.x,t.z-p.z);
+        const d = (t.x-p.x)**2 + (t.z-p.z)**2;
         nearDist[i] = d;
-        if (i !== followedTable && d < (heardNear.includes(i) ? HEAR_OUT : HEAR_IN)) nearPick.push(i);
+        if (i !== followedTable && d < (heardNear.includes(i) ? HEAR_OUT * HEAR_OUT : HEAR_IN * HEAR_IN)) nearPick.push(i);
       }
       nearPick.sort(byDistance);
     }
@@ -4260,7 +4261,7 @@
     const name = [world.pilot, requested, BL.net.preferredCharacter()?.handle].find(n => BL.contributors.activeRoster.some(c => c.name === n && mayPick(c))) || (BL.contributors.activeRoster.find(mayPick) || BL.contributors.activeRoster[0]).name;
     world.pilot = null;
     const playerWorld = { level: 0, weapons: new Map(), magazine: { owned: false, count: 0, ammo: 0, carrier: null } };
-    const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: false, fx, viewYaw: 0, autoLedgeJump: () => !roofLevel() && !roofApproach(), outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: ground, walkable: floorWalk, ceilingAt: (x,z,feet,cave) => Math.min(liftLintel(x,z,feet,cave.bodyRadius),undergroundCeiling(x,z,feet,cave), cave===avatar && salon<=0 && !(salon<0 && onChapelRoof(x,z,feet)) ? chapelCeiling(x,z,cave.bodyRadius) : Infinity), jetpackAllowed:terracePackAllowed, useNear: () => { if(blackjack?.active || blackjack?.approach(true) || liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return true; if (carry.phase === HOLD) { throwNow(); return true; } if (scripted()) return true; if(salons.heirlooms?.modal)return true; if(loungeChair){sitLounge(loungeChair.node);return true;} if (avatar.hop > .18 && (salon===0 || avatar.jet)) return false; if(salon===0 && useLoungeItem() || useStation())return true; const feet=avatar.root.position; if(salon<0 && !seated && seatTable<0 && suiteVisit.use(feet.x,feet.y-avatar.baseY,feet.z))return true; const chair=chairNear(); if(chair){sitLounge(chair);return true;} const spectatorSeat=nearbyVisitorSeat(); if(spectatorSeat && sitOnFurniture(spectatorSeat))return true; const boothSeat=nearbyBoothSeat(); if(boothSeat && sitAtBooth(boothSeat))return true; if (nearPhoto()) { usePhoto(); return true; } if (nearWesternTree()) { readGreeting(); return true; } if (nearScope()) { useScope(); return true; } if (nearCoin()) { openHtlc(); return true; } if (nearCashier()) { useCashier(); return true; } const ice=nearIce(); if(ice){useIce(ice);return true;} const door = nearDoor(); if (door >= 0) { useDoor(door); return true; } if (nearPackControl()) { chooseLoungePack(); return true; } if (roofLevel() || salon===0 && avatar.jet) return false; if (salon >= 0) return true; const i = nearPlacard(); if (i >= 0) openPlacard(i); else if (nearMusic()) openCredits(); else if (nearGame()) hud.toast(BL.pokerGames.WATCH_ONLY); else return false; return true; }, residentPose: cave => {
+    const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: false, fx, viewYaw: 0, autoLedgeJump: () => !roofLevel() && !roofApproach(), outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: ground, walkable: floorWalk, petKeepOff: (x,z,feet,reach,out) => { if(!salons?.high.deck.visible || !BL.pokerSalons.onDeck(x,z) || feet<BL.pokerSalons.ROOMS[2].y-.5)return false; const bz=salons.high.bear.pedestal.position.z,dz=z-bz,d=Math.hypot(x,dz),edge=BL.pokerIceBear.radius+reach+.15; if(d>=edge)return false; const ux=d>1e-6?x/d:0,uz=d>1e-6?dz/d:1;out.x=ux*(edge+.01);out.z=bz+uz*(edge+.01);out.yaw=Math.atan2(-uz,ux);return true; }, ceilingAt: (x,z,feet,cave) => Math.min(liftLintel(x,z,feet,cave.bodyRadius),undergroundCeiling(x,z,feet,cave), cave===avatar && salon<=0 && !(salon<0 && onChapelRoof(x,z,feet)) ? chapelCeiling(x,z,cave.bodyRadius) : Infinity), jetpackAllowed:terracePackAllowed, useNear: () => { if(blackjack?.active || blackjack?.approach(true) || liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return true; if (carry.phase === HOLD) { throwNow(); return true; } if (scripted()) return true; if(salons.heirlooms?.modal)return true; if(loungeChair){sitLounge(loungeChair.node);return true;} if (avatar.hop > .18 && (salon===0 || avatar.jet)) return false; if(salon===0 && useLoungeItem() || useStation())return true; const feet=avatar.root.position; if(salon<0 && !seated && seatTable<0 && suiteVisit.use(feet.x,feet.y-avatar.baseY,feet.z))return true; const chair=chairNear(); if(chair){sitLounge(chair);return true;} const spectatorSeat=nearbyVisitorSeat(); if(spectatorSeat && sitOnFurniture(spectatorSeat))return true; const boothSeat=nearbyBoothSeat(); if(boothSeat && sitAtBooth(boothSeat))return true; if (nearPhoto()) { usePhoto(); return true; } if (nearWesternTree()) { readGreeting(); return true; } if (nearScope()) { useScope(); return true; } if (nearCoin()) { openHtlc(); return true; } if (nearCashier()) { useCashier(); return true; } const ice=nearIce(); if(ice){useIce(ice);return true;} const door = nearDoor(); if (door >= 0) { useDoor(door); return true; } if (nearPackControl()) { chooseLoungePack(); return true; } if (roofLevel() || salon===0 && avatar.jet) return false; if (salon >= 0) return true; const i = nearPlacard(); if (i >= 0) openPlacard(i); else if (nearMusic()) openCredits(); else if (nearGame()) hud.toast(BL.pokerGames.WATCH_ONLY); else return false; return true; }, residentPose: cave => {
       // Walking to a chair, lifting, winding up and throwing, the scene poses the visitor's Ooga itself.
       if(cave===avatar && blackjack?.pose())return true;
       if(cave===avatar && (liftRide && !liftRide.walking || tubeRise>0))return true;
@@ -4352,7 +4353,9 @@
     // at a chair someone else holds is hidden, one at no chair stands as the pool posed it.
     // A player and their nameplate show only on the same side of the fog bank's edge as the local view: someone out of
     // the bank does not see players inside it, nor the reverse.
-    remotes = BL.remotePlayers.create({ root, crew: people, fx, visible: rec => BL.remotePlayers.sameZone(rec) && BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown, posed: (cave, feetY, rec) => {
+    remotes = BL.remotePlayers.create({ root, crew: people, fx,
+      shortlist: BL.pokerPresence.nearby(BL.remotePlayers.MAX, () => pilot.player ? avatar.root.position : camera.position),
+      visible: rec => BL.remotePlayers.sameZone(rec) && BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown, posed: (cave, feetY, rec) => {
       cave.parts.club.visible = cave.parts.gun.visible = false;
       if(rec.rest?.[1]===2 && rec.x<BL.pokerCrossing.FRONT_Z){
         chaisePose(cave);return;
@@ -4577,12 +4580,12 @@
       doorOpen=salons.entry?.swing(near?Math.hypot(p.x-C.FRONT_Z,p.z+C.X):Infinity,dt) ?? 0;
     }
     const hearthPulse=salons.hearth?.(elapsed,calm) ?? 0;
-    renderOpts.windTime=calm && (salon===0 || crossing===BL.pokerCrossing.ZONE.ISLAND || doorOpen>0)?0:undefined;
+    renderOpts.windTime=calm?0:undefined;
     if(chapelShown && salon<0 && salons.gardenLife){
       const wind=calm?0:performance.now()*.001%3600;
       renderOpts.windTime=wind;
       const p=avatar.root.position,C=BL.pokerCrossing;
-      salons.gardenLife(dt,calm,wind,elapsed,Math.hypot(p.x-C.FRONT_Z,p.z+C.X),doorOpen,(now-blockLightStart)*.001);
+      salons.gardenLife(dt,calm,wind,elapsed,Math.hypot(p.x-C.FRONT_Z,p.z+C.X),doorOpen,(now-blockLightStart)*.001,renderer.quality,chapelPoint(p));
     }
     if(salon===0 || doorOpen>0)salons.wind(elapsed,calm,renderer.quality);
     if(salon===0)salons.heirlooms.update(dt,calm,renderer.quality,chapelPoint(avatar.root.position),audio);
@@ -4791,9 +4794,14 @@
     // The chapel's sound comes up along the bridge (0.6 of it by the landing) and whole across the doorway; the hall's
     // reaches into the nave through the open door, by the distance from it.
     const heardZone=C.worldZone(heard.x,heard.z), along=C.progress(heard.x);
-    const chapel=heardZone===C.ZONE.CHAPEL ? .6+.4*clamp((C.FRONT_Z-heard.x)/2,0,1) :
+    const depth=clamp((C.FRONT_Z-heard.x)/4,0,1);
+    const chapel=heardZone===C.ZONE.CHAPEL ? .6+.4*depth*depth*(3-2*depth) :
       heardZone===C.ZONE.BRIDGE || heardZone===C.ZONE.ISLAND ? .6*along*along*(3-2*along) : 0;
-    const doorPass = salon===0 ? .45*doorOpen*clamp(1-Math.hypot(heard.x-C.FRONT_Z,heard.z+C.X)/14,0,1) : 1;
+    // Evaluate both fades at the opening, including its full width.
+    // Begin closing down the outside sound just past the threshold.
+    const aperture = Math.hypot(heard.x-C.FRONT_Z,Math.max(0,Math.abs(heard.z+C.X)-C.DOOR_HALF));
+    const through = salon===0 ? doorOpen*clamp(1-aperture/14,0,1) : 1;
+    const doorPass = through*through*(3-2*through)*(1-.55*depth*depth*(3-2*depth));
     audio.update(dt, EAR, elapsed, engineBlockAge, chapel, doorPass);
     if(tubeFx){
       tubeFx=false;
@@ -4812,7 +4820,7 @@
     if (avatar.root.visible) { ownBody.x = avatar.root.position.x; ownBody.z = avatar.root.position.z; ownBody.radius = avatar.bodyRadius; crowdBodies.push(ownBody); }
     const remoteBodies = remotes.actors();
     for (let i = 0; i < remoteBodies.length; i++) crowdBodies.push(remoteBodies[i]);
-    crowd.update(dt, elapsed, camera, compactFloor.matches, calm);
+    crowd.update(dt, elapsed, camera, compactFloor.matches || renderer.quality === "low", calm);
     // The gaming tables after the crowd, so their cues reach guests already posed this frame and their staff and dice
     // are drawn where this frame leaves them.
     room.games.update(dt, camera, gameCtx);
@@ -4858,7 +4866,7 @@
       const distance2 = (p.x - camera.position.x) ** 2 + (p.z - camera.position.z) ** 2;
       const focused = seatTable === i || selected === i && (panel.focused || watching);
       const step = dealerStep(i, dt, elapsed, distance2, focused);
-      if (step) v.deal.update(step, !focused && distance2 > FAR_DEAL * FAR_DEAL);
+      if (step) v.deal.update(step, !focused && distance2 > FAR_DEAL * FAR_DEAL, calm);
       // A card landing puts its seat's pair back as dealt (flat), after this frame's peeks were bent: bent again now, so
       // a card already lifted never shows flat for a frame as the other lands.
       for (let j = 0; j < 9; j++) { const k = i * 9 + j; if (lifted[k]) liftCards(i, j, liftE[k * 2], liftE[k * 2 + 1]); }
@@ -4880,15 +4888,18 @@
       // Aim the diffuse pool below the hanging crystals. During a block
       // event the expanding light climbs back into the fixture.
       lights[o] = 0; lights[o + 1] = 6.6 + (BL.pokerModels.CHANDELIER_LIGHT_Y - 6.6) * ease; lights[o + 2] = (i - 1) * 24; lights[o + 3] = theme.roomRange + 18 * ease;
-      lights[o + 4] = theme.roomLight[0] + (3.8 - theme.roomLight[0]) * ease;
-      lights[o + 5] = theme.roomLight[1] + (1.38 - theme.roomLight[1]) * ease;
-      lights[o + 6] = theme.roomLight[2] + (0.18 - theme.roomLight[2]) * ease;
+      // The block pulse takes over from the slow glint on each ring of crystals.
+      const glint = calm ? 0 : .036 * Math.sin(elapsed * .78 + i) + .016 * Math.sin(elapsed * 2.31 - i * 2);
+      const pool = (1 - ease) * (1 + glint);
+      lights[o + 4] = theme.roomLight[0] * pool + 3.8 * ease;
+      lights[o + 5] = theme.roomLight[1] * pool + 1.38 * ease;
+      lights[o + 6] = theme.roomLight[2] * pool + .18 * ease;
     }
     // Out on the crossing the fog decides what stands: the hall until the fog has closed, the chapel once it has (see
     // `stepVeil`). The walkway and the terrace stay out in the night with the bridge. A tier step-down rebuilds the bank
     // for the new tier.
     if (renderer.quality !== bankTier) buildBank();
-    stepVeil(elapsed); salons.chapelView(chapelPoint(camera.position)); biasWalker();
+    stepVeil(elapsed); salons.chapelView(chapelPoint(camera.position),salon===0 && doorOpen===0); biasWalker();
     terraceScope.root.visible=salon!==1;
     const inLowerCore=salon<0 && avatar.root.position.y-avatar.baseY< -2.3;
     basement.visible=inLowerCore;
@@ -4918,8 +4929,8 @@
     if (room.floor.gloss) room.floor.gloss.visible = salon < 0 || salon === 2;
     // (and from the chapel while its doors stand open, out over the water)
     room.hall.aquarium.root.visible = salon < 0 || salon === 2 || salon === 0 && doorOpen > 0;
-    // Sample the hall's moving shadows at 20 Hz on phones; the visible figures still move every frame.
-    renderOpts.shadowSample = compactFloor.matches && salon < 0 && room.root.visible ? Math.floor(elapsed * 20) : undefined;
+    // Reuse the depth pass between samples. The renderer still redraws immediately on a light change.
+    renderOpts.shadowSample = salon < 0 && room.root.visible ? Math.floor(elapsed * (compactFloor.matches ? 20 : 30)) : undefined;
     room.hall.iceChain.update(dt,calm,sealNote);
     room.hall.update(dt, elapsed, calm, room.root.visible, camera);
     if(salons.high.deck.visible){
@@ -4974,17 +4985,23 @@
     }
     renderOpts.characterProjection=salon===0?salons.projector:null;
     // The veil's light set: the hall's until the fog has closed, none in the thickest fog, then the chapel's, which holds
-    // on the island and inside alike; the chapel's fill eases in over the last 2 m before the sill and the first 2 m inside.
+    // on the island and inside alike; the chapel's fill eases in over the last 4 m before the sill and the first 4 m inside.
     const at=avatar.root.position;
     const lit=veil.set===2;
     if(lit!==chapelLit){chapelLit=lit;if(!lit)installHallLamps();}
-    const fillK=crossing===C.ZONE.CHAPEL ? .5+.5*clamp((C.FRONT_Z-at.x)/2,0,1) :
-      crossing===C.ZONE.ISLAND ? .5*clamp(1-Math.hypot(at.x-C.FRONT_Z,at.z+C.X)/2,0,1) : 0;
+    // Ease across the full width of the door, even walking off centre.
+    const outside=Math.hypot(at.x-C.FRONT_Z,Math.max(0,Math.abs(at.z+C.X)-C.DOOR_HALF));
+    const sill=crossing===C.ZONE.CHAPEL ? .5+.5*clamp((C.FRONT_Z-at.x)/4,0,1) :
+      crossing===C.ZONE.ISLAND ? .5*clamp(1-outside/4,0,1) : 0;
+    const fillK=sill*sill*(3-2*sill);
     applyFill(fillK);
+    // Hold the two endpoints exactly. Soften the glare in the mist without
+    // changing its sheets, the bridge lamps or the chapel's projected light.
+    renderOpts.bloomStrength=hallFill.bloomStrength+(loungeFill.bloomStrength-hallFill.bloomStrength)*fillK-.038*smooth(veil.sky);
     fogFill(fillK);
     // The desert's bounced light comes up with the clearing mist and falls away at the chapel sill.
     if(chapelLit){
-      const gardenLight=(1-veil.sky)*(1-fillK);
+      const gardenLight=smooth(1-veil.sky)*(1-fillK);
       renderOpts.ambientFloor+=(.78-renderOpts.ambientFloor)*gardenLight;
       renderOpts.directStrength+=(.48-renderOpts.directStrength)*gardenLight;
     }

@@ -1104,9 +1104,12 @@
           if (bucket[c] === -2) { mode[c] = SHRINK; t0[c] = clock; d2[c] = 0.25; } else { mode[c] = REST; busy--; }
           continue;
         }
-        const u = smooth(raw);
-        px[c] = fx + (qx[c] - fx) * u; py[c] = fy + (qy[c] - fy) * u + arc[c] * Math.sin(Math.PI * raw); pz[c] = fz + (qz[c] - fz) * u;
-        pw[c] = sw[c] + (qw[c] - sw[c]) * u; pa[c] = sa[c] + (qa[c] - sa[c]) * u; pk[c] = sk[c] + (qk[c] - sk[c]) * u;
+        // A lifted chip travels fastest just after release. Its spin dies
+        // on contact. Keep the final stack and every landing time exact.
+        const lift = Math.sin(Math.PI * raw);
+        const u = smooth(raw) + Math.min(.06, arc[c] * .22) * lift * lift;
+        px[c] = fx + (qx[c] - fx) * u; py[c] = fy + (qy[c] - fy) * u + arc[c] * lift; pz[c] = fz + (qz[c] - fz) * u;
+        pw[c] = sw[c] + (qw[c] - sw[c]) * u + (c & 1 ? 1 : -1) * Math.min(.62, arc[c] * 2) * lift * (1 - raw); pa[c] = sa[c] + (qa[c] - sa[c]) * u; pk[c] = sk[c] + (qk[c] - sk[c]) * u;
         write(c, 1, 1);
       }
     };

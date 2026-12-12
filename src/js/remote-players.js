@@ -141,7 +141,7 @@
   // A scene with `ghost(cave, on)` (the hub, npc-ghosts.js) keeps the crew's copy on its own track instead: never
   // sent away nor marked `remoteControlled`, only drawn as a ghost while the remote body stands beside it.
   // `unarmed` is a place with no weapons: however a body's last pose reads, it shows neither club nor gun there.
-  const create = ({ root, crew = null, fx = null, player = null, posed = null, visible = sameZone, hide = null, createGorilla = null, hideGorilla = null, ghost = null, unarmed = false, cloudSeat = null, cloudsShown = null }) => {
+  const create = ({ root, crew = null, fx = null, player = null, posed = null, visible = sameZone, shortlist = null, hide = null, createGorilla = null, hideGorilla = null, ghost = null, unarmed = false, cloudSeat = null, cloudsShown = null }) => {
     const net = BL.net;
     // (Node's checks make pools with no document to measure in.)
     if (!nameFont && !plateQueued && typeof document !== "undefined" && typeof getComputedStyle === "function") {
@@ -704,6 +704,9 @@
       if (!unshot && net.subscribeShots) { unshot = net.subscribeShots(shotHeard); unswung = net.subscribeSwings(swingHeard); }
       if (cloudSeat && !unaudience && net.subscribeAudience) unaudience = net.subscribeAudience(cloudReacted);
       if (!unpresence && net.subscribePresence) unpresence = net.subscribePresence(presence);
+      // A packed casino chooses bodies before admitting anyone. Free old
+      // slots first so the nearest arrivals can be shown on this same frame.
+      const selected = shortlist && net.remotes.size > MAX ? shortlist(net.remotes, bodies, visible) : null;
       for (const entry of bodies.values()) {
         if (entry.cloud) {
           const c = cloudOf(entry.id);
@@ -719,13 +722,13 @@
           else drop(entry);
           continue;
         }
-        if (!rec || rec.body !== entry.body) drop(entry);
+        if (!rec || rec.body !== entry.body || selected && !selected.includes(rec)) drop(entry);
       }
       for (const id of arriving) if (!net.remotes.has(id)) arriving.delete(id);
       syncAway();
       const k = 1 - Math.exp(-EASE * dt);
       let n = 0;
-      for (const rec of net.remotes.values()) {
+      for (const rec of selected || net.remotes.values()) {
         if (!rec.body) continue;
         let entry = bodies.get(rec.id);
         if (!entry) {

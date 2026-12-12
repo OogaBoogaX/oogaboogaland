@@ -65,10 +65,10 @@
   });
   // The lower tier's pane, from the sill to the transom: the same glass in bands, catching the lit hall as a window at
   // night does, a warm sheen fading up the pane (SHEEN: [top of the band as a share of the pane, colour], each band
-  // glowing its colour, the top one the night's own, so it neither lightens nor darkens what lies beyond), denser than
+  // glowing its colour, the top one catching the cool blue of the sky), denser than
   // the plain panes (SHEEN_OPACITY) so the warmth shows. Seen down a wall's length the sheens run together into a warm
   // line along the sill, where the marble walls' wash once was.
-  const SHEEN = [[0.05, "#d9a462"], [0.12, "#a87842"], [0.21, "#6e4d2c"], [0.32, "#3c2c22"], [1, "#171624"]], SHEEN_OPACITY = 0.12;
+  const SHEEN = [[0.05, "#ffca81"], [0.12, "#d58c47"], [0.21, "#805331"], [0.32, "#443039"], [1, "#1e2340"]], SHEEN_OPACITY = 0.14;
   const paneLow = () => once("pane-low", () => {
     const geo = M.merge(), row = y => [M.pushVert(geo, 0, y, -0.5), M.pushVert(geo, 0, y, 0.5)];
     let below = row(0);

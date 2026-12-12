@@ -890,10 +890,11 @@
     // The type's style over the gait the crew posed, walking or standing, then the reactions: leaning in, both arms up
     // for a cheer (settling back as the crew's does), the free hand to the head at an all in, and in a group or at the
     // bar the free hand talking now and then.
+    let conversation = 0, quiet = false;
     const style = (m, walking) => {
       const p = m.parts, ph = m.phase, swing = walking ? Math.sin(ph) : 0;
       let lean = 0, headX = 0;
-      m.root.rotation.z = 0;
+      p.head.rotation.z = m.root.rotation.z = 0;
       if (m.type === "highRoller") {
         lean = -0.08;
         p.armR.rotation.x = -0.2 - swing * 0.06; p.armL.rotation.x = -0.2 + swing * 0.06;
@@ -907,9 +908,20 @@
         roll(m, (m.stagger > 0 ? 0.4 : 0.18) * Math.sin(w));
         p.head.rotation.z = 0.22 * Math.sin(w * 1.3 + 1); headX = 0.12;
       }
-      if (!walking && m.state === "chat") {
-        const g = Math.max(0, Math.sin(m.gesture));
-        p.armL.rotation.x += -0.55 * g * g; headX -= 0.06 * g;
+      if (!walking && m.state === "chat" && !quiet) {
+        // Opposite seats take turns. Listeners acknowledge the end of a
+        // phrase while the speaker uses the free hand, keeping glasses level.
+        const phase = m.spot?.kind === "group" ? conversation + m.spot.yaw : m.gesture;
+        const voice = Math.max(0, Math.sin(phase)), listen = Math.max(0, -Math.sin(phase));
+        const beat = .5 + .5 * Math.sin(3.1 * m.gesture + m.index);
+        const accent = Math.max(0, Math.sin(m.gesture * .83 + m.index));
+        const talk = voice * voice * (.35 + .46 * beat + .19 * accent);
+        p.armL.rotation.x -= .72 * talk;
+        p.armL.rotation.z += .18 * talk * beat;
+        const nod = listen * listen * beat * (.55 + .45 * accent);
+        p.head.rotation.z = .072 * listen * Math.sin(m.gesture + m.index);
+        headX += .16 * nod - .067 * talk;
+        lean += .052 * listen + .026 * nod;
       }
       lean += m.lean;
       // At a gaming table, leaning on its rail, further in while the wheel slows or the dice fly.
@@ -918,6 +930,7 @@
         lean += GAME_LEAN + .08*rest + (m.gameLean > 0 ? GAME_IN : 0);
         p.armL.rotation.x -= .22 + .36*rest;
       }
+      if (!quiet && m.armUp > .01) lean -= .06 * m.armUp;
       leanBody(m, lean);
       if (m.betK > 0.01) p.armR.rotation.x += (BET_ARM - p.armR.rotation.x) * m.betK;
       if (m.shrugK > 0.01) { p.armR.rotation.z -= SHRUG * m.shrugK; p.armL.rotation.z += SHRUG * m.shrugK; p.armL.rotation.x += (-0.7 - p.armL.rotation.x) * m.shrugK; headX += 0.1 * m.shrugK; }
@@ -925,8 +938,10 @@
       if (m.shake > 0) p.armR.rotation.x = -2.3 + 0.28 * Math.sin(m.shake * 30);
       else if (m.toss > 0) { const k = 1 - m.toss / TOSS; p.armR.rotation.x = -2.3 + 1.5 * k * k * (3 - 2 * k); }
       if (m.armUp > 0.01) {
-        const k = m.armUp, wave = Math.sin(m.cheer * 14) * 0.35;
+        // Let spectators react at different speeds to the same win.
+        const k = m.armUp, wave = quiet ? 0 : Math.sin(m.cheer * (11 + m.index % 5) + m.index) * .35;
         p.armR.rotation.x += (-2.6 + wave - p.armR.rotation.x) * k; p.armL.rotation.x += (-2.6 - wave - p.armL.rotation.x) * k;
+        if (!quiet) p.head.rotation.z = k * wave * .24;
         headX -= 0.15 * k;
       } else if (m.handUp > 0.01) {
         p.armL.rotation.x += (-2.7 - p.armL.rotation.x) * m.handUp;
@@ -1089,6 +1104,7 @@
     const update = (dt, elapsed = 0, eye = null, compact = false, calm = false) => {
       let collecting = null;
       listener=eye?.position || eye;
+      conversation = elapsed * 1.13; quiet = calm;
       if (buildPending) { if (!building) startBuild(); else if (++starved > BUILD_STARVED) buildInFrame(); }
       bucket(dt);
       pollClock += dt;
@@ -1121,9 +1137,10 @@
         else if (vis && near(m.x, m.z, vis.x, vis.z, GREET_R) && speak(m)) m.greet = GREET_EVERY;
         if (m.type === "drunk" && (m.mutter -= dt) <= 0) { m.mutter = 12 + 13 * m.rand(); speak(m); }
         // Navigation, speech and the action clocks continue every frame. Only resting poses are sampled.
-        const phase = elapsed * 10 + k * .382;
-        const poseDue = !compact || !listener || (m.x-listener.x)**2 + (m.z-listener.z)**2 <= 16*16 ||
-          Math.floor(phase) !== Math.floor(phase - dt*10);
+        const hz = compact ? 10 : 15, phase = elapsed * hz + k * .382;
+        const poseDue = !listener || m.armUp > .01 || m.handUp > .01 || m.shake > 0 || m.toss > 0 ||
+          (m.x-listener.x)**2 + (m.z-listener.z)**2 <= (compact ? 16*16 : 24*24) ||
+          Math.floor(phase) !== Math.floor(phase - dt*hz);
         const st = m.state;
         if (st === "walk") { walking++; walk(m, dt); }
         else if (st === "out" || st === "in") { walking++; cross(m, dt); }
@@ -1174,6 +1191,13 @@
             chest.rotation.x = .40;
             m.parts.armL.rotation.x = -.40;
             m.parts.head.rotation.x = -.28;
+          }
+          // Offer the drink with the free arm, then withdraw at the handoff.
+          // The loaded wrist remains level through the entire gesture.
+          if (!calm && m.state === "serve" && m.clock > SERVE - 1.45) {
+            const reach = Math.sin(Math.PI * (SERVE - m.clock) / 1.45);
+            m.parts.armL.rotation.x -= .77 * reach * reach;
+            m.parts.head.rotation.x += .19 * reach;
           }
           m.parts.armR.rotation.x = C.TRAY_ARM - chest.rotation.x;
         }
