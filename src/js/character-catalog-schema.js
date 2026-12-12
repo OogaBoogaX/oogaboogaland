@@ -80,10 +80,12 @@
     for (const key of ["joined", "lastCommit"]) if (!Number.isSafeInteger(row[key]) || row[key] <= 0 || row[key] * 1000 > now) fail();
     if (row.look !== undefined) {
       const colors = ["skin", "hair", "fur", "eyeColor"], flags = ["bald", "cleanShaven", "hairless", "noBrow", "wideEyes", "noPupils", "cigarette", "gasMask", "stoneAxe", "skater", "pumpkin"];
-      if (!allowed(row.look, [...colors, ...flags, "face", "build", "height", "eyeGlow", "portrait"])) fail();
+      if (!allowed(row.look, [...colors, ...flags, "face", "build", "height", "eyeGlow", "portrait", "signatureKey"])) fail();
       for (const [key, value] of Object.entries(row.look)) {
         if (colors.includes(key) && (typeof value !== "string" || !/^#[a-f0-9]{6}$/i.test(value)) || flags.includes(key) && typeof value !== "boolean") fail();
         if (key === "face" && !["none", "nose", "beard", "smirk"].includes(value) || key === "build" && !["slim", "normal"].includes(value)) fail();
+        // crew.js `SIGNATURE_KEYS`: the letters nothing else takes on foot.
+      if (key === "signatureKey" && !["c", "b", "k", "o", "u", "z"].includes(value)) fail();
         const ranges = { height: [0.8, 1.3], eyeGlow: [0, 1] };
         if (ranges[key] && (!Number.isFinite(value) || value < ranges[key][0] || value > ranges[key][1])) fail();
         if (key === "portrait" && (!allowed(value, ["min", "max"]) || ![value.min, value.max].every((v) => Array.isArray(v) && v.length === 3
