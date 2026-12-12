@@ -61,7 +61,7 @@
   })();
 
   // Tree trunks keep both the transverse walk and the middle of the forecourt open.
-  const GROVE=Object.freeze({rows:Object.freeze([38.8,35.1,31.55,22.25]),x:16.7,radius:1.16});
+  const GROVE=Object.freeze({rows:Object.freeze([37.75,32.25,26.75,21.25]),x:16.7,radius:1.16});
   const walkBlocks=(()=>{
     const list=Array.from(BLOCKS),d=GROVE.radius;
     for(const s of [-1,1])for(const z of GROVE.rows){
