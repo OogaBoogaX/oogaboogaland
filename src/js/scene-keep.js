@@ -434,7 +434,7 @@
       const big = at.kind === "galleon";
       // A raider flies a black sail under a skull and crossbones; a ship of BIG BTC's a red one that reads BIG BTC; a
       // ShipWars match ship her faction's (`at.sw`: 0 BIG BTC's red, 1 PLEB ARMY's white).
-      const raider = at.role === "raider", bigBtc = !!at.bigBtc, node = big ? galleon(at.x, at.z, at.yaw, bigBtc) : longship(ship, at.scale, at.x, at.z, at.yaw, bigBtc || at.sw === 0 ? ship.bigBtcSail : at.sw === 1 ? ship.plebSail : at.quest ? ship.redSail : raider ? ship.blackSail : ship.sail, raider && !bigBtc ? ship.raiderHull : ship.hull);
+      const raider = at.role === "raider", bigBtc = !!at.bigBtc, node = big ? galleon(at.x, at.z, at.yaw, bigBtc, raider && !at.quest) : longship(ship, at.scale, at.x, at.z, at.yaw, bigBtc || at.sw === 0 ? ship.bigBtcSail : at.sw === 1 ? ship.plebSail : at.quest ? ship.redSail : raider ? ship.blackSail : ship.sail, raider && !bigBtc ? ship.raiderHull : ship.hull);
       // A longship's deck guns, two a side on a small one and four on a great one (the galleon's are in its model).
       if (!big) { node.gunsNode = createNode({ geometry: KM.longshipGuns(at.guns.length / 2) }); addChild(node, node.gunsNode); }
       // A flag at each masthead, streaming aft: the Ooga Booga logo's, or a raider's skull and crossbones.
@@ -693,11 +693,11 @@
     return best;
   };
   // The galleon (keep-models.js `galleon`), afloat at (x, z) turned `yaw`: its hull, rig, sails and guns.
-  const galleon = (x, z, yaw, bigBtc = false) => {
+  const galleon = (x, z, yaw, bigBtc = false, raider = false) => {
     const parts = KM.galleon(), k = L.GALLEON.scale, node = createNode({ geometry: parts.hull, position: { x, y: L.SEA, z }, rotation: { x: 0, y: yaw, z: 0 }, scale: { x: k, y: k, z: k } });
     // Her guns a node of their own (`gunsNode`), out of sight while this visitor mans one of them (`gunnerUpdate`).
     node.gunsNode = createNode({ geometry: parts.guns });
-    addChild(node, createNode({ geometry: parts.rig }), createNode({ geometry: bigBtc ? parts.bigBtcSails : parts.sails }), node.gunsNode);
+    addChild(node, createNode({ geometry: parts.rig }), createNode({ geometry: bigBtc ? parts.bigBtcSails : raider ? parts.blackSails : parts.sails }), node.gunsNode);
     addChild(root, node);
     return node;
   };
@@ -9079,7 +9079,9 @@
     for (let i = 0; i < R.guns.length; i++) if (R.guns[i].wait > 0) R.guns[i].wait = Math.max(0, R.guns[i].wait - dt);
     // A roamer comes for whoever sails near where it is now, a moored one for whoever nears its mooring.
     const from = g.roam ? g : H;
-    R.hunting = g.quest === "cannon" || g.quest === "outpost" && !!s.siege || T.on && Math.hypot(T.x - from.x, T.z - from.z) < (R.hunting ? RAID.lose : g.wake || RAID.wake);
+    // One the visitor's own gun has hit (`R.avenge`) comes after them wherever they sail, until it is sunk or they leave the water.
+    if (!T.on) R.avenge = false;
+    R.hunting = g.quest === "cannon" || g.quest === "outpost" && !!s.siege || T.on && (R.avenge || Math.hypot(T.x - from.x, T.z - from.z) < (R.hunting ? RAID.lose : g.wake || RAID.wake));
     const dx = T.x - g.x, dz = T.z - g.z, d = Math.hypot(dx, dz), bearing = Math.atan2(dx, dz);
     let rel = bearing - g.yaw; rel = Math.atan2(Math.sin(rel), Math.cos(rel));
     let wantYaw = H.yaw, speed = 0;
@@ -9209,8 +9211,9 @@
     // One the Keep object runs: the hit is its to take, and her sinking (`seaEvent`) says whose it was.
     if (w.share !== undefined && BL.keepLink.sea) { BL.keepLink.send("hit", { r: w.share, n, mine: !!R.mine }); hud.toast(told(w).hit); return; }
     R.hp -= n;
+    if (R.mine) R.avenge = true;
     if (R.hp > 0.01) { hud.toast(R.hp <= 1 ? told(w).near : told(w).hit); return; }
-    R.hp = 0; R.sink = 0; R.v = 0; R.rip = -1; w.boom = 0; w.boomN = 0;
+    R.hp = 0; R.sink = 0; R.avenge = false; R.v = 0; R.rip = -1; w.boom = 0; w.boomN = 0;
     audio.plunge(w.at.x, L.SEA, w.at.z);
     const mine = R.mine, paid = mine ? sinkPay(w) : 0;
     if (mine) { progress.sink(shipClass(w)); haul.sunk(shipClass(w), !!w.at.bigBtc); }
@@ -9238,24 +9241,25 @@
   // ramming (full ahead at `gain` times her speed, her helm stiff, until her bow comes within `touch` of a raider's
   // hull, which takes `part` of its hull off it and rolls it, or the time runs out).
   const SHIP_ACTS = [
-    { id: "sail", time: 7, cool: 30, gain: 1.7, haste: 2.5 },
+    { id: "sail", time: 10.5, cool: 30, gain: 1.7, haste: 2.5 },
     { id: "mend", time: 0, cool: 180, part: 0.5 },
     { id: "smoke", time: 7, cool: 120, puffs: 14, wide: 30, off: 0.4, near: 16, far: 38, size: [9, 24] },
-    { id: "ram", time: 3.5, cool: 30, gain: 2.3, haste: 4, touch: 3.6, part: 0.2, stiff: 0.35 },
+    { id: "ram", time: 5.25, cool: 30, gain: 2.3, haste: 4, touch: 3.6, part: 0.2, stiff: 0.35 },
     // Thor's Light, bought at the gun bench (keep-progress.js `GEAR`): every raider afloat within `reach` struck by
     // `strikes` bolts, each `part` of her full hull, one landing every `gap` s across them all (`thorUpdate`).
     { id: "thor", time: 0, cool: 300, reach: 130, strikes: 3, part: 0.1, gap: 0.22, gear: true }
   ];
   let shipEl = null;
   const SHIP_ICONS = ["sail", "repair", "smoke", "ram", "thor"];
-  // While sailing, Quests, the player card and Map stand in a column down the right (`#keep-sail-side`), moved there
-  // with their listeners and put back in their places in the menu along the foot as the helm is let go.
+  // While sailing, Quests, the bananas, the player card and Map stand in a column down the right (`#keep-sail-side`),
+  // moved there with their listeners and put back in their places at the end of the menu along the foot as the helm is
+  // let go.
   const sailSide = (on) => {
     const side = document.getElementById("keep-sail-side"), foot = document.getElementById("keep-side");
     if (!side || !foot) return;
     const book = document.getElementById("keep-quests-open"), card = document.getElementById("keep-level-card"), map = document.getElementById("keep-map-open"), bananas = document.getElementById("keep-bananas");
-    if (on) { if (book.parentNode !== side) side.append(book, card, map); side.hidden = false; return; }
-    if (book.parentNode === side) { foot.insertBefore(book, bananas); bananas.after(card); foot.append(map); }
+    if (on) { if (book.parentNode !== side) side.append(book, bananas, card, map); side.hidden = false; return; }
+    if (book.parentNode === side) foot.append(book, bananas, card, map);
     side.hidden = true;
   };
   const shipBar = (w) => {
@@ -9270,8 +9274,9 @@
     }
     shipEl.root.hidden = !w;
     if (w) { shipEl.arms.dataset.helm = "true"; arms.fold(); } else delete shipEl.arms.dataset.helm;
-    // At a helm the column is the ship's: the bananas and the player's health stand aside until they leave it.
-    document.getElementById("keep-bananas").hidden = document.getElementById("keep-health").hidden = !!w;
+    // At a helm the column is the ship's: the player's health stands aside until they leave it, and the bananas go
+    // over to the right with Quests, the player card and Map (`sailSide`).
+    document.getElementById("keep-health").hidden = !!w;
     sailSide(!!w);
     shipEl.shown.length = 0; shipEl.pieShown.length = 0;
   };

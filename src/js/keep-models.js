@@ -4079,8 +4079,9 @@
     yield* pause(slice);
     // The rig: each mast with its yards, a stay fore and aft, shrouds to both rails; the stern's three lanterns on
     // their irons and a fire bowl on the main deck.
-    // Its sails twice over: the Oogas' orange and black under the logo, and BIG BTC's red under its mark (`bigBtcSails`).
-    const IRONC = "#2a2a2e", SPAR = "#241b14", rig = [], sails = [], redSails = [];
+    // Its sails three times over: the Oogas' orange and black under the logo, BIG BTC's red under its mark
+    // (`bigBtcSails`), and a raider's black under the skull and crossbones (`blackSails`).
+    const IRONC = "#2a2a2e", SPAR = "#241b14", rig = [], sails = [], redSails = [], blackSails = [];
     // Each mast: where it stands, the deck it stands on, its head, and its sails from the lowest up ([top, foot, half]).
     const MASTS = [{ z: 19, deck: G.fore.top, top: 31, thick: 0.6, sails: [[20, 10.2, 8.2], [29.4, 21.6, 6.2]] }, { z: 2, deck: G.deck, top: 39, thick: 0.75, sails: [[23.4, 8.2, 10.5], [36.8, 25.2, 8] ], logo: true },
       { z: -15.5, deck: G.quarter.top, top: 28, thick: 0.5, sails: [[24, 11.6, 6.6]] }];
@@ -4097,6 +4098,7 @@
           const x = -half + (c + 0.5) * cw, y = top - (r + 0.5) * rh, f = (c + 0.5) / cols, stripe = STRIPES.findIndex((e) => f < e);
           sails.push(box({ w: cw + 0.02, h: rh + 0.02, d: 0.22, color: stripe & 1 ? (r & 1 ? "#141216" : "#1b181d") : (r & 1 ? "#d9611a" : "#e06a1f"), offset: { x, y, z: zOf(x, y) } }));
           redSails.push(box({ w: cw + 0.02, h: rh + 0.02, d: 0.22, color: r & 1 ? "#a01912" : "#b82117", offset: { x, y, z: zOf(x, y) } }));
+          blackSails.push(box({ w: cw + 0.02, h: rh + 0.02, d: 0.22, color: r & 1 ? "#141216" : "#1b181d", offset: { x, y, z: zOf(x, y) } }));
         }
         if (!m.logo || n) return;
         // The logo on both faces of the main course, as on the longship's sail; on BIG BTC's red, its mark.
@@ -4115,6 +4117,7 @@
         };
         mark(SAIL_LOGO, 0.085, sails);
         mark(BIG_BTC_MARK, 0.66, redSails);
+        mark(SKULL, SKULL_PX * 0.45, blackSails);
       });
     }
     const lantern = (x, y, z, s) => [beam(x, y - 1.6 * s, z + 0.3, x, y - 0.5 * s, z, 0.09, IRONC), moved(lathe({ profile: [[0, -0.5 * s], [0.34 * s, -0.4 * s], [0.42 * s, 0.3 * s], [0.2 * s, 0.6 * s], [0, 0.75 * s]], segments: 8, color: "#ffb030", emissive: 1 }), x, y, z),
@@ -4138,7 +4141,7 @@
       guns.push(box({ w: x1 - x0, h: PORT_Y - 0.35 - floor - 0.2, d: 0.8, color: "#3a2a1c", offset: { x: (x0 + x1) / 2, y: (floor + 0.2 + PORT_Y - 0.35) / 2, z: p } }));
       for (const tx of [x0 + 0.15, x1 - 0.15]) for (const tz of [-0.32, 0.32]) guns.push(box({ w: 0.12, h: 0.36, d: 0.36, color: "#1d1712", offset: { x: tx, y: floor + 0.18, z: p + tz } }));
     }
-    return { hull, rig: merge(...rig), sails: noShadow(merge(...sails)), bigBtcSails: noShadow(merge(...redSails)), guns: merge(...guns) };
+    return { hull, rig: merge(...rig), sails: noShadow(merge(...sails)), bigBtcSails: noShadow(merge(...redSails)), blackSails: noShadow(merge(...blackSails)), guns: merge(...guns) };
   });
   // A longship's deck guns (keep-layout.js `LONGSHIP.guns`), in the hull's own frame: `n` a side, each the turrets'
   // cannon on its carriage, its muzzle out over the rail, on a low stand where the rail wants it lifted.

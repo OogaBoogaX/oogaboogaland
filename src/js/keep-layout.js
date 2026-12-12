@@ -625,7 +625,13 @@
     // `roveSpot`) and patrolling only there (`wander`, `BIG_BTC_WATERS`), coming for whoever sails near; sunk, each comes back somewhere else. Allies
     // of the raiders, as every raider is: their balls never harm one another.
     ...[0.13, 0.13, 0.13, 0.35, 0.35, 0.35, "galleon", "galleon"].map((k) => ({ ...(k === "galleon" ? { scale: GALLEON.scale, kind: "galleon", hull: 13 } : { scale: k, hull: k < 0.2 ? 3 : 8 }), role: "raider", bigBtc: true, rove: true,
-      roam: [[0, -400], [0, 700]], wander: BIG_BTC_WATERS, home: { x: 0, z: 5000, yaw: 0 } }))
+      roam: [[0, -400], [0, 700]], wander: BIG_BTC_WATERS, home: { x: 0, z: 5000, yaw: 0 } })),
+    // Five raider galleons under black sails, each sailing its round of open water far from every island: north-west
+    // toward Outpost Island, north-east past Shards, the far north beyond the portal's islet, and the south-west and
+    // south-east short of FUD Island's candles. Each comes for whoever sails within its wake, as every raider does.
+    ...[[[-640, 260], [-640, 600], [-300, 660], [-300, 300]], [[300, 620], [760, 640], [760, 480], [300, 480]], [[-150, 560], [150, 560], [150, 700], [-150, 700]],
+      [[-700, -340], [-300, -340], [-300, -520], [-700, -520]], [[300, -340], [700, -340], [700, -520], [300, -520]]]
+      .map((roam) => ({ scale: GALLEON.scale, kind: "galleon", role: "raider", hull: 13, roam }))
   ];
   /** The water between the portal's islet and the castle island, which no wandering raider sails into. */
   const WANDER_OUT = { half: 110, z0: -20, z1: ISLET.z + 50 };

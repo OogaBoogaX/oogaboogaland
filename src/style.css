@@ -4230,7 +4230,7 @@ body[data-active-scene="keephalls"] .toast[data-diagnostics] {
   .keep-ship-act b { top: 12px; font-size: 16px; }
 }
 
-/* While sailing: Quests, the player card and Map in a column at the right, in the middle of the view's height, their
+/* While sailing: Quests, the bananas, the player card and Map in a column at the right, in the middle of the view's height, their
    opener arrows pointing left. */
 .keep-side.keep-sail-side {
   left: auto;
