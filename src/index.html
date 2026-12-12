@@ -2118,7 +2118,17 @@
         <p class="poker-carry-keys" data-poker="carry-keys"></p>
         <div class="poker-carry-actions"><button type="button" class="poker-primary" data-poker-action="throw">Throw</button><button type="button" data-poker-action="put-down">Put down</button></div>
       </div>
-      <button type="button" class="poker-now" data-poker="now-playing" data-poker-action="credits" aria-label="Now playing. Open the music credits" hidden></button>
+      <div class="poker-now" id="poker-now" data-poker="now-playing" role="group" aria-label="Now playing" hidden>
+        <button type="button" class="poker-track" data-poker="track" data-poker-action="credits"></button>
+        <input type="range" min="0" max="100" data-poker="music-volume" aria-label="Music volume">
+        <button type="button" class="poker-mute" data-poker="music-mute" aria-label="Mute music">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 9h4l5-4v14l-5-4H3z"/>
+            <path class="poker-waves" d="M16 9q3 3 0 6m3-9q6 6 0 12"/>
+            <path class="poker-silent" d="m16 9 6 6m0-6-6 6"/>
+          </svg>
+        </button>
+      </div>
       <section class="poker-seated" data-seated="root" aria-label="Seated at the table" hidden>
         <div class="poker-seated-info"><p class="poker-seated-head"><span data-seated="table">Table 1</span> · <span data-seated="blinds">Blinds 5 / 10</span><span data-seated="street" hidden>Between hands</span></p><p class="poker-seated-turn" data-seated="turn" role="status" aria-live="polite"></p></div>
         <div class="poker-seated-corner">
@@ -3427,6 +3437,7 @@
   <script src="js/poker-bull.js" data-defer="poker"></script>
   <script src="js/poker-ice-bear.js" data-defer="poker"></script>
   <script src="js/poker-concert-canvas.js" data-defer="poker"></script>
+  <script src="js/poker-performance.js" data-defer="poker"></script>
   <script src="js/poker-concert.js" data-defer="poker"></script>
   <script src="js/poker-high-rollers.js" data-defer="poker"></script>
   <script src="js/poker-salons.js" data-defer="poker"></script>
