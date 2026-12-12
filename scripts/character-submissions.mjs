@@ -8,7 +8,11 @@ export const manifestPath = (lane) => `.github/character-bundles/${lane}.json`;
 export const branchPrefix = (lane) => `automation/characters-${lane}-`;
 export const digest = (source) => createHash("sha256").update(source).digest("hex");
 export const dayOf = (date = new Date()) => date.toISOString().slice(0, 10);
-export const due = (state, now = new Date()) => state.lane === "daily" && state.entries.length > 0 && state.openedOn < dayOf(now);
+// The data lane merges hourly: `openedOn` is the UTC hour its first entry came ("YYYY-MM-DDTHH"), and the bundle is due
+// from the next hour. A manifest from the daily cutoff holds only its day, and stays due from the next day's start.
+export const hourOf = (date = new Date()) => date.toISOString().slice(0, 13);
+export const due = (state, now = new Date()) => state.lane === "daily" && state.entries.length > 0
+  && (state.openedOn.length === 10 ? `${state.openedOn}T23` : state.openedOn) < hourOf(now);
 const reject = (reason) => { throw new CharacterRejection(reason); };
 export const isMaintainer = async (gh, login) => {
   const permission = await gh.api(`collaborators/${encodeURIComponent(login)}/permission`, "GET", undefined, true);
@@ -96,7 +100,7 @@ export const inspectSubmission = async (gh, submission, rock) => {
 export const readManifest = (source, lane) => {
   let state;
   try { state = JSON.parse(source); } catch { throw new Error("Invalid bundle manifest JSON"); }
-  if (state?.version !== 1 || state.lane !== lane || !/^\d{4}-\d{2}-\d{2}$/.test(state.openedOn)
+  if (state?.version !== 1 || state.lane !== lane || !/^\d{4}-\d{2}-\d{2}(T\d{2})?$/.test(state.openedOn)
     || !Array.isArray(state.entries) || state.entries.length > 128) throw new Error("Invalid bundle manifest");
   const paths = new Set();
   for (const entry of state.entries) {

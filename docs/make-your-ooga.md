@@ -492,7 +492,7 @@ Give the player the PR link. Explain what happens next and verify the live
 site before saying their Ooga is playable.
 
 - **It is sent, not live.** The bot's comment on the PR says which bundle took it. The
-  joining file merges at or after the next midnight UTC (a whole file sent without a
+  joining file merges within about an hour, after the next full hour UTC (a whole file sent without a
   repository: plain data the same, custom code when a maintainer has read it).
   `gh pr view <number> --repo OogaBoogaX/oogaboogaland --comments` shows the bot's answer,
   so read it before you say it went through.
