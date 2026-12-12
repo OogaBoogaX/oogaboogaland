@@ -17,7 +17,7 @@ them. Every duplicate has its own record.
 
 | Game | IDs / records | Comparison |
 |---|---|---|
-| Cloud Hopper | One board per level, `cloud-hopper-l1` to `cloud-hopper-l5` (each its own game and machine; Level 5's from migration `0015_cloud_hopper_level_5.sql`); fastest distinct runs, with repeated GitHub usernames allowed in the top ten | Lowest completion time, integer milliseconds; levels never compared |
+| Cloud Hopper | One board per level, `cloud-hopper-l1` to `cloud-hopper-l5` (each its own game and machine; Level 5's from migration `0015_cloud_hopper_level_5.sql`); fastest distinct runs, with repeated GitHub usernames allowed in the top twenty | Lowest completion time, integer milliseconds; levels never compared |
 | Cloud Hopper, before levels | `cloud-hopper` / `cloud-hopper-1`, retired: read, never written | As above |
 | Ooga Rally | One cabinet; `race-1-{bay,gorge,peak}[-m]-{lap,race}` | Lowest time, integer milliseconds; each track, mirror and metric separate |
 | Ooga Drop | `drop-1` | Highest eligible landing score |
@@ -83,7 +83,7 @@ existing player. Its SQL update and removal of the last entry are one D1 batch t
 Machine dictionaries are bounded by the registry's fixed machine IDs. The retained run
 history is bounded; there is no per-frame telemetry table.
 
-The eight retro video cabinets plus Drop, Orbit and Mine also publish an attributed top-ten
+The eight retro video cabinets plus Drop, Orbit and Mine also publish an attributed top-twenty
 run board. `highscoreRules.cabinets` is their eleven-game allowlist. Migration
 `0008_cabinet_runs.sql` adds `cabinet_runs`, retaining the best 1,024 distinct finishes per
 game. The additive public `runs` array uses the same `{id, username, score, achieved}` shape
@@ -167,7 +167,7 @@ whose identity was not stored. Fetches happen when boards are used and submissio
 at eligible completion, never in a per-frame loop.
 
 Cloud Hopper's timer shows the selected level's global leader, following the same time,
-achievement timestamp and stable identity ordering as its shared top ten. Loading, unavailable,
+achievement timestamp and stable identity ordering as its shared top twenty. Loading, unavailable,
 empty and stale replies are labeled; a failed refresh retains the last good shared result.
 Browser personal bests remain separately labeled in the selection/results panel. Only the
 selected board is watched, using the existing entry, run-start and tab-return refreshes.
