@@ -3855,22 +3855,27 @@ void main() {
       if (visible !== screenStates.get(node)) screenStates.set(node,visible);
       return visible;
     };
-    const foliageStates = new WeakMap();
-    const foliageGeometry = (node) => {
-      const g = node.geometry, lods = g.foliageLods;
+    const detailStates = new WeakMap();
+    const detailGeometry = (node) => {
+      const g = node.geometry, lods = g.foliageLods || g.smallDetail;
       // Explicit batches and aperture-specific wrappers retain their current source. Enrolled hub foliage is
       // ordinary instancing; collision, picking, cutaways and cull spheres always read the untouched high mesh.
       if (!lods || lods.owner !== g || node.instanceData || g.matrixSourceGeometry || g.clipPlane || g.clipSlab || g.clipSlab2) return g;
       const b = boundsOf(g), w = node.world;
       mat4.transformPoint(CENTER, w, b.center[0], b.center[1], b.center[2]);
       const pixels = screenDiameter(CENTER[0], CENTER[1], CENTER[2], physicalRadius(g, w));
+      let states = detailStates.get(g);
+      if (!states) { states = new WeakMap(); detailStates.set(g, states); }
+      const previous = states.get(node);
+      if (lods.small) {
+        const small = pixels < (previous ? lods.leave : lods.enter);
+        if (small !== previous) states.set(node, small);
+        return small ? lods.small : g;
+      }
       const lower = qualityName === "low" ? 180 : qualityName === "medium" ? 150 : 120;
       const upper = qualityName === "low" ? 220 : qualityName === "medium" ? 185 : 150;
       const farLower = qualityName === "low" ? 36 : qualityName === "medium" ? 30 : 24;
       const farUpper = qualityName === "low" ? 46 : qualityName === "medium" ? 40 : 32;
-      let states = foliageStates.get(g);
-      if (!states) { states = new WeakMap(); foliageStates.set(g, states); }
-      const previous = states.get(node);
       let level = previous;
       if (level === undefined) level = pixels < farLower ? 2 : pixels < lower ? 1 : 0;
       else if (level === 0) { if (pixels < lower) level = pixels < farLower ? 2 : 1; }
@@ -3895,7 +3900,7 @@ void main() {
         mirrorDebug.portal = mirror.portal;
         mirrorDebug.reveal = mirror.reveal;
       }
-      const rec = recordFor(foliageGeometry(node));
+      const rec = recordFor(detailGeometry(node));
       if (!collectingCapture && (node.mirror || node.mirrorPortal)) mirror.record = rec;
       if (!collectingCapture && node.geometry.reflector) {
         reflectorNodes.push(node);
@@ -6598,6 +6603,7 @@ uniform float uDiffuseFloor;`)
     };
     const releaseGeometry = (geometry) => {
       if (geometry.foliageLods?.owner === geometry) { releaseGeometry(geometry.foliageLods.medium); releaseGeometry(geometry.foliageLods.far); }
+      if (geometry.smallDetail?.owner === geometry) releaseGeometry(geometry.smallDetail.small);
       destroyReflector(geometry);
       if (geometry.meshRig) for (const program of [rigPrograms?.mesh, rigPrograms?.shadow]) {
         // Null forces the next ordinary draw to reset the joint-count uniform.
@@ -6638,9 +6644,11 @@ uniform float uDiffuseFloor;`)
           const g = node.geometry;
           if (!g || (rigs ? node.meshRigSource : g.meshRig)) continue;
           const lods = g.foliageLods && g.foliageLods.owner === g ? g.foliageLods : null;
-          if (records.has(g) && (!lods || records.has(lods.medium) && records.has(lods.far))) continue;
+          const small = g.smallDetail?.owner === g ? g.smallDetail.small : null;
+          if (records.has(g) && (!small || records.has(small)) && (!lods || records.has(lods.medium) && records.has(lods.far))) continue;
           if (lost || !pollPrograms()) return;
           recordFor(g);
+          if (small) recordFor(small);
           if (lods) {
             // A large canopy and its two variants can each exhaust a slice.
             if (performance.now() >= slice.until) { yield; slice.until = performance.now() + BL.buildTasks.SLICE_MS / 2; }
