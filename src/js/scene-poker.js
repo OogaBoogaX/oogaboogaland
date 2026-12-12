@@ -232,7 +232,7 @@
     const door = BL.pokerSalons.DOORS[0];
     audio.blockChime(salon===0 ? door[3] : x, salon===0 ? -door[2] : z);
   };
-  const EAR = { x: 0, z: 0, fx: 0, fz: 1 }, onStep = (name, x, z) => audio.cue(name, x, z);
+  const EAR = { x: 0, z: 0, fx: 0, fz: 1, nave: 0 }, onStep = (name, x, z) => audio.cue(name, x, z);
   // The crowd walking the floor (poker-crowd.js), as many as the renderer's tier carries, giving way to the bodies in
   // `crowdBodies`: the visitor's Ooga and the other players here, rewritten in place each frame.
   let crowd = null, renderer = null, crowdTimer = 0;
@@ -4354,7 +4354,7 @@
     // A player and their nameplate show only on the same side of the fog bank's edge as the local view: someone out of
     // the bank does not see players inside it, nor the reverse.
     remotes = BL.remotePlayers.create({ root, crew: people, fx,
-      shortlist: BL.pokerPresence.nearby(BL.remotePlayers.MAX, () => pilot.player ? avatar.root.position : camera.position),
+      shortlist: BL.pokerPresence.nearby(BL.remotePlayers.MAX, () => pilot.player ? avatar.root.position : camera.position, camera),
       visible: rec => BL.remotePlayers.sameZone(rec) && BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown, posed: (cave, feetY, rec) => {
       cave.parts.club.visible = cave.parts.gun.visible = false;
       if(rec.rest?.[1]===2 && rec.x<BL.pokerCrossing.FRONT_Z){
@@ -4381,35 +4381,32 @@
       if (Math.abs(rec.y - (rec.y > BL.rollerMotion.height/2 ? BL.rollerMotion.height : 0) - (BL.pokerModels.sitY(cave.traits.height) - cave.baseY)) < .035 && rec.y >= .02 &&
           blackjack?.remotePose(cave,rec)) return;
       if (cave.blackjackSign) { BL.pokerTells.settle(cave); cave.blackjackSign = false; }
-      const state = BL.pokerPresence.stateOf(pokerPlaces, BL.pokerModels.SEATS, owner, rec);
-      if (state === 1) {
+      const k = BL.pokerPresence.seatAt(pokerPlaces, BL.pokerModels.SEATS, rec.x, rec.y, rec.z);
+      if (k >= 0 && owner[k] === rec) {
         BL.pokerModels.sitPose(cave);
-        const k = BL.pokerPresence.seatAt(pokerPlaces, BL.pokerModels.SEATS, rec.x, rec.y, rec.z);
-        if (k >= 0) {
-          const t=Math.floor(k/9), table=pokerPlaces[t], hip=BL.pokerModels.chairHip(k%9,gameTables[t].chairAt[k%9],BL.pokerModels.seatFwd(cave),HIP);
-          // Square to its chair, whatever yaw its pose carried (a pose sent mid-walk to the chair faces the way it walked).
-          cave.root.position.x=table.x+hip.x; cave.root.position.z=table.z+hip.z; cave.root.rotation.y=BL.pokerModels.SEATS[k%9].yaw;
-          seatPose(cave,k,rec);
-          // Their peek rides their pose as a flag, eased by the near-table pass, which bends their cards (paper side
-          // toward everyone else); the reach is drawn here, settled once it lets go, before the shuffle's fist.
-          if (!(remotePeek[k] > 0) && remotePosed[k]) { remotePosed[k] = 0; BL.pokerTells.settle(cave); }
-          // A chosen emote and a running tell keep their arms; the shuffle's fist replaces a fidget's (the riffle's wobble).
-          if (!gestureKind[k] && !tells.kind[k]) shuffle.pose(cave, k, false); else shuffle.yield(cave, k);
-          if (remotePeek[k] > 0) { shuffle.leaveFor(cave, k, true); reachPair(cave, t, k % 9, smooth(remotePeek[k]), false, REACH_SIDE_HIDE); shuffle.leaveFor(cave, k, false); remotePosed[k] = 1; }
-          // Their head as they turn it (their pose's head pitch and, seated, its turn: `seatHead`), over any tell, fidget
-          // or peek (not an emote they chose, which plays out), eased from where it was drawn last.
-          const v = rec.visual, e = 1 - Math.exp(-10 * headDt), hx = v ? v[0] / 100 : 0, hy = v ? v[2] / 100 : 0;
-          remoteHead[k * 2] += (hx - remoteHead[k * 2]) * e; remoteHead[k * 2 + 1] += (hy - remoteHead[k * 2 + 1]) * e;
-          if (cave.parts.head && !gestureKind[k]) { cave.parts.head.rotation.x = remoteHead[k * 2]; cave.parts.head.rotation.y = remoteHead[k * 2 + 1]; }
-        }
+        const t=Math.floor(k/9), table=pokerPlaces[t], hip=BL.pokerModels.chairHip(k%9,gameTables[t].chairAt[k%9],BL.pokerModels.seatFwd(cave),HIP);
+        // Square to its chair, whatever yaw its pose carried (a pose sent mid-walk to the chair faces the way it walked).
+        cave.root.position.x=table.x+hip.x; cave.root.position.z=table.z+hip.z; cave.root.rotation.y=BL.pokerModels.SEATS[k%9].yaw;
+        seatPose(cave,k,rec);
+        // Their peek rides their pose as a flag, eased by the near-table pass, which bends their cards (paper side
+        // toward everyone else); the reach is drawn here, settled once it lets go, before the shuffle's fist.
+        if (!(remotePeek[k] > 0) && remotePosed[k]) { remotePosed[k] = 0; BL.pokerTells.settle(cave); }
+        // A chosen emote and a running tell keep their arms; the shuffle's fist replaces a fidget's (the riffle's wobble).
+        if (!gestureKind[k] && !tells.kind[k]) shuffle.pose(cave, k, false); else shuffle.yield(cave, k);
+        if (remotePeek[k] > 0) { shuffle.leaveFor(cave, k, true); reachPair(cave, t, k % 9, smooth(remotePeek[k]), false, REACH_SIDE_HIDE); shuffle.leaveFor(cave, k, false); remotePosed[k] = 1; }
+        // Their head as they turn it (their pose's head pitch and, seated, its turn: `seatHead`), over any tell, fidget
+        // or peek (not an emote they chose, which plays out), eased from where it was drawn last.
+        const v = rec.visual, e = 1 - Math.exp(-10 * headDt), hx = v ? v[0] / 100 : 0, hy = v ? v[2] / 100 : 0;
+        remoteHead[k * 2] += (hx - remoteHead[k * 2]) * e; remoteHead[k * 2 + 1] += (hy - remoteHead[k * 2 + 1]) * e;
+        if (cave.parts.head && !gestureKind[k]) { cave.parts.head.rotation.x = remoteHead[k * 2]; cave.parts.head.rotation.y = remoteHead[k * 2 + 1]; }
       } else {
         BL.pokerModels.bendKnees(cave.parts,false); BL.pokerTells.unreach(cave);
-        if(state===2) cave.root.visible=false;
+        if(k>=0) cave.root.visible=false;
       }
     } });
     unsubscribeReactions = BL.net.subscribeReactions(onReaction);
     // The driven Ooga's own footsteps, heard by this page alone (footsteps.js).
-    footsteps = BL.footsteps.create();
+    footsteps = BL.footsteps.create(EAR);
     engineBlockAge = Infinity; blockLightStart = -Infinity;
     audio = BL.pokerAudio.create(terrace.engines); cheers = false;
     sunrise=0;
@@ -4772,7 +4769,6 @@
     const atScope = !!drivenHere && nearScope();
     if (atScope && !byScope && !telescope.active) hud.toast("Telescope · tap the brass tube or use Act to look through it.");
     byScope = atScope;
-    footsteps.update(drivenHere);
     // The room is heard from the Ooga driven here, else the visitor's own, facing the view's way on the floor; a view
     // straight down keeps the last facing.
     const heard = (drivenHere || avatar).root.position, lx = camera.target.x - camera.position.x, lz = camera.target.z - camera.position.z, fl = Math.hypot(lx, lz);
@@ -4802,6 +4798,8 @@
     const aperture = Math.hypot(heard.x-C.FRONT_Z,Math.max(0,Math.abs(heard.z+C.X)-C.DOOR_HALF));
     const through = salon===0 ? doorOpen*clamp(1-aperture/14,0,1) : 1;
     const doorPass = through*through*(3-2*through)*(1-.55*depth*depth*(3-2*depth));
+    EAR.nave = Math.max(0, (chapel-.6)*2.5) * (1-.28*doorPass);
+    footsteps.update(drivenHere);
     audio.update(dt, EAR, elapsed, engineBlockAge, chapel, doorPass);
     if(tubeFx){
       tubeFx=false;
@@ -4930,7 +4928,7 @@
     // (and from the chapel while its doors stand open, out over the water)
     room.hall.aquarium.root.visible = salon < 0 || salon === 2 || salon === 0 && doorOpen > 0;
     // Reuse the depth pass between samples. The renderer still redraws immediately on a light change.
-    renderOpts.shadowSample = salon < 0 && room.root.visible ? Math.floor(elapsed * (compactFloor.matches ? 20 : 30)) : undefined;
+    renderOpts.shadowSample = salon < 0 && room.root.visible ? Math.floor(elapsed * (compactFloor.matches ? 15 : 18)) : undefined;
     room.hall.iceChain.update(dt,calm,sealNote);
     room.hall.update(dt, elapsed, calm, room.root.visible, camera);
     if(salons.high.deck.visible){

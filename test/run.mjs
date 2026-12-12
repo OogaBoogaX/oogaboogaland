@@ -51723,8 +51723,14 @@ const pokerPresenceChecks = () => {
     for (const p of first) held.set(p.id, p);
     eye.x = T[7].x; eye.z = T[7].z;
     const last = select(crowd, held, visible);
+    const camera = { position: {x:0,z:0}, target: {x:0,z:1} };
+    const face = P.nearby(2, () => ({x:0,y:0,z:0}), camera);
+    const pair = new Map([-16,17,-2].map(z => [z,{id:z,x:0,y:0,z,body:"guest"}]));
+    const shown = face(pair,held,visible).map(p => p.id).join();
+    camera.target.z = -1;
     record("poker presence: a full room keeps nearby bodies on the visible bank as the visitor crosses the hall",
-      near && last === first && new Set(last).size === 32 && last.some(p => p.id === N-1) && !last.some(p => p.id === 0));
+      near && last === first && new Set(last).size === 32 && last.some(p => p.id === N-1) && !last.some(p => p.id === 0) &&
+      shown === "-2,17" && face(pair,held,visible).map(p => p.id).join() === "-2,-16");
   }
   // Every chair's own spot reads as that chair, and no two chairs stand within two radii of each other.
   let everyChairUnique = true, nearest = Infinity;
@@ -56301,7 +56307,8 @@ const raceRigChecks = async () => {
     // Ember Den's moonlit water adds garden shallows, swash and travelling silver facets.
     // Only moonlitWater changes here, with backwash, cloud shadows and distance haze.
     // Phase 5 adds filtered shallows, crest light and broken lamp trails in moonlitWater.
-    "b860a1192f5d5c1237dae9531398d6ef340608a4125391693b1efc427ff23dac",
+    // Ember Den filters brass and velvet highlights, adds mineral halos and projects the waterfront into the waves.
+    "45f520f803766258459b59208aba10ecc5a0a1c1c6e6021492ecf56eeda85fac",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
