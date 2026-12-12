@@ -17,14 +17,14 @@
     title: "CYPHERPUNKS · 1992",
     length: 56,
     captions: [
-      [0, "Cypherpunks · the mailing list, from September 1992"],
-      [3, "September 1992, the Bay Area: Eric Hughes, Timothy C. May and John Gilmore hold a first meeting. Jude Milhon names them cypherpunks."],
-      [12, "A mailing list follows. Anyone on it can post; everyone reads, and replies."],
-      [18, "Anonymous remailers and digital cash schemes are announced here, and picked apart."],
-      [24.5, "In 1997 Adam Back posts Hashcash to the list. In 1998 comes Wei Dai's b-money."],
-      [32, "The list was the room where the pieces were argued out. What it lacked was the design that joined them."],
-      [39, "In Bitcoin: the whitepaper cites both: b-money as reference [1], Hashcash as reference [6]."],
-      [47, "And Hal Finney, a cypherpunk since the early days, got the first bitcoin ever sent."]
+      [0, "Cypherpunks · the mailing list, from September 1992", { wait: 2.6 }],
+      [3, "September 1992, the Bay Area: Eric Hughes, Timothy C. May and John Gilmore hold a first meeting. Jude Milhon names them cypherpunks.", { wait: 4.7 }],
+      [12, "A mailing list follows. Anyone on it can post; everyone reads, and replies.", { wait: 1 }],
+      [18, "Anonymous remailers and digital cash schemes are announced here, and picked apart.", { wait: 0.1 }],
+      [24.5, "In 1997 Adam Back posts Hashcash to the list. In 1998 comes Wei Dai's b-money.", { wait: 2.2 }],
+      [32, "The list was the room where the pieces were argued out. What it lacked was the design that joined them.", { wait: 0.9 }],
+      [39, "In Bitcoin: the whitepaper cites both: b-money as reference [1], Hashcash as reference [6].", { wait: 0.8 }],
+      [47, "And Hal Finney, a cypherpunk since the early days, got the first bitcoin ever sent.", { m: "warm", wait: 0.6 }]
     ],
     build(S) {
       const names = ["Hughes", "May", "Gilmore"], posts = ["anonymous remailers", "Re: anonymous remailers", "digital cash", "Re: digital cash"];
@@ -62,14 +62,14 @@
     title: "THE MANIFESTO · 1993",
     length: 56,
     captions: [
-      [0, "A Cypherpunk's Manifesto · Eric Hughes, 9 March 1993"],
-      [3, "Privacy in an open society needs anonymous transaction systems, the manifesto says."],
+      [0, "A Cypherpunk's Manifesto · Eric Hughes, 9 March 1993", { wait: 4 }],
+      [3, "Privacy in an open society needs anonymous transaction systems, the manifesto says.", { wait: 1.5 }],
       [10, "Nobody is going to hand them over. The people who want them have to write the software themselves…"],
-      [18, "…and give it away. \"Cypherpunks write code.\""],
-      [25, "Line by line and brick by brick, the tools go up: privacy is built, not asked for."],
-      [32, "It set the rule that the tools must exist, in the open. What was still missing was a money they could carry."],
-      [39, "In Bitcoin: in 2009 the software was released the same way, free and open, under a pen name never tied to a real person."],
-      [47, "Its ledger, though, is public: the privacy comes from keys with no names on them."]
+      [18, "…and give it away. \"Cypherpunks write code.\"", { land: true }],
+      [25, "Line by line and brick by brick, the tools go up: privacy is built, not asked for.", { land: true, wait: 1.7 }],
+      [32, "It set the rule that the tools must exist, in the open. What was still missing was a money they could carry.", { wait: 1.7 }],
+      [39, "In Bitcoin: in 2009 the software was released the same way, free and open, under a pen name never tied to a real person.", { wait: 4.4 }],
+      [47, "Its ledger, though, is public: the privacy comes from keys with no names on them.", { wait: 0.7 }]
     ],
     build(S) {
       const screen = [-3.7, 2.2, 0];
@@ -104,16 +104,16 @@
     title: "CYBERCASH · 1994",
     length: 67,
     captions: [
-      [0, "CyberCash · Reston, Virginia, founded August 1994"],
+      [0, "CyberCash · Reston, Virginia, founded August 1994", { wait: 3.3 }],
       [3, "The web is new, and card payments have to cross it safely."],
-      [8.5, "CyberCash puts a wallet on the buyer's PC. It seals the card details so only its gateway can open them."],
+      [8.5, "CyberCash puts a wallet on the buyer's PC. It seals the card details so only its gateway can open them.", { wait: 1.2 }],
       [17, "The shop passes them on unopened. The gateway checks with the banks and tells the shop the payment is good."],
-      [25.5, "In 1996 came CyberCoin: micropayments, a few cents for a page."],
-      [32, "It proved people would pay online. But every payment passed through one company's gateway."],
-      [39, "CyberCash filed for bankruptcy in 2001."],
-      [44, "In Bitcoin: no gateway and no card. The payer signs a transaction; nodes relay it, and miners write it into the ledger…"],
+      [25.5, "In 1996 came CyberCoin: micropayments, a few cents for a page.", { wait: 1.1 }],
+      [32, "It proved people would pay online. But every payment passed through one company's gateway.", { wait: 0.2 }],
+      [39, "CyberCash filed for bankruptcy in 2001.", { m: "grave", wait: 0.5 }],
+      [44, "In Bitcoin: no gateway and no card. The payer signs a transaction; nodes relay it, and miners write it into the ledger…", { wait: 2.2 }],
       [53, "…with no middleman who must approve it, or who can fail."],
-      [58, "The whitepaper names the cost: middlemen make small, casual payments impractical."]
+      [58, "The whitepaper names the cost: middlemen make small, casual payments impractical.", { wait: 0.6 }]
     ],
     build(S) {
       const pc = [-4.6, 2.1, 0], shop = [-0.3, 2.1, 0], gate = [4.3, 2.1, 0], banks = [4.3, 3.75, 0];
@@ -148,13 +148,13 @@
     title: "THE FAQ · 1994",
     length: 54,
     captions: [
-      [0, "The Cyphernomicon · Timothy C. May, September 1994"],
-      [3, "The cypherpunks' FAQ, posted as version 0.666 on 10 September 1994: a document the length of a book."],
-      [10.5, "Chapter after chapter of what the list had worked out: anonymous remailers, digital cash, reputations, and the politics round them."],
-      [20, "And what it had not. Every digital cash scheme in it still needs a bank to issue coins and catch cheats."],
+      [0, "The Cyphernomicon · Timothy C. May, September 1994", { wait: 3.3 }],
+      [3, "The cypherpunks' FAQ, posted as version 0.666 on 10 September 1994: a document the length of a book.", { wait: 6.2 }],
+      [10.5, "Chapter after chapter of what the list had worked out: anonymous remailers, digital cash, reputations, and the politics round them.", { wait: 1.8 }],
+      [20, "And what it had not. Every digital cash scheme in it still needs a bank to issue coins and catch cheats.", { wait: 0.8 }],
       [28, "It is a record of what the list already knew it wanted, years before the answer."],
-      [35, "In Bitcoin: the bank is gone. On 31 October 2008 the whitepaper set out electronic cash with no bank…"],
-      [44, "…payments sent directly from one party to another, without going through a financial institution."]
+      [35, "In Bitcoin: the bank is gone. On 31 October 2008 the whitepaper set out electronic cash with no bank…", { wait: 2.9 }],
+      [44, "…payments sent directly from one party to another, without going through a financial institution.", { wait: 0.7 }]
     ],
     build(S) {
       const book = [-4.4, 2.3, 0], chapters = ["anonymous remailers", "digital cash", "reputations", "the politics round them"];
@@ -183,15 +183,15 @@
     title: "HOW TO MAKE A MINT · 1996",
     length: 64,
     captions: [
-      [0, "How to Make a Mint · Law, Sabett and Solinas of the NSA, 18 June 1996"],
-      [4, "Three NSA researchers write up Chaum-style electronic cash, clearly and in public."],
+      [0, "How to Make a Mint · Law, Sabett and Solinas of the NSA, 18 June 1996", { wait: 5.1 }],
+      [4, "Three NSA researchers write up Chaum-style electronic cash, clearly and in public.", { wait: 2 }],
       [10, "Withdrawal: the bank signs a coin blind and gives it to you."],
       [16, "Payment: you hand the coin to a shop. Deposit: the shop returns it to the bank."],
-      [23.5, "But a digital coin is only numbers, and numbers can be copied. Spend the copy at a second shop…"],
-      [31, "…and the same coin comes back to the bank twice. This is the double-spending problem."],
-      [38, "Only the bank, keeping a list of every coin already spent, can catch it. So every such scheme leans on its mint."],
-      [46, "In Bitcoin: the whitepaper names this very trap, a mint checking every coin, and removes it."],
-      [52, "Every transaction is announced to all the nodes, and the chain fixes which came first. A second spend of the same coin is refused by everyone."]
+      [23.5, "But a digital coin is only numbers, and numbers can be copied. Spend the copy at a second shop…", { wait: 0.5 }],
+      [31, "…and the same coin comes back to the bank twice. This is the double-spending problem.", { land: true, wait: 1.6 }],
+      [38, "Only the bank, keeping a list of every coin already spent, can catch it. So every such scheme leans on its mint.", { wait: 1.5 }],
+      [46, "In Bitcoin: the whitepaper names this very trap, a mint checking every coin, and removes it.", { wait: 2.3 }],
+      [52, "Every transaction is announced to all the nodes, and the chain fixes which came first. A second spend of the same coin is refused by everyone.", { wait: 2.4 }]
     ],
     build(S) {
       const bank = [0, 3.6, 0], you = [-4.6, 1.2, 0], a = [4.4, 2.7, 0], b = [4.4, 1, 0], hand = [-4.6, 2.3, 0.4], till = [1.6, 3.6, 0.4];
@@ -230,14 +230,14 @@
     title: "E-GOLD · 1996",
     length: 58,
     captions: [
-      [0, "e-gold · Douglas Jackson and Barry Downey, 1996"],
-      [3, "Gold bars lie in a vault. Each account is counted in grams of that gold."],
-      [9.5, "To pay someone, you move grams from your account to theirs, over the web. The gold itself never moves."],
+      [0, "e-gold · Douglas Jackson and Barry Downey, 1996", { wait: 2.8 }],
+      [3, "Gold bars lie in a vault. Each account is counted in grams of that gold.", { wait: 0.7 }],
+      [9.5, "To pay someone, you move grams from your account to theirs, over the web. The gold itself never moves.", { wait: 0.6 }],
       [17.5, "By 2004 there were over a million accounts."],
-      [23, "But there was one vault and one company. In 2007 the company and its founders were indicted for running an unlicensed money transmitter."],
-      [32, "They pleaded guilty in 2008; by 2009 transfers had stopped. Value with a single operator ends when the operator does."],
-      [41, "In Bitcoin: there is no vault and no company to seize. The coins are entries in the ledger itself…"],
-      [49, "…kept by every node at once, with a fixed supply of just under 21 million instead of bars."]
+      [23, "But there was one vault and one company. In 2007 the company and its founders were indicted for running an unlicensed money transmitter.", { wait: 4 }],
+      [32, "They pleaded guilty in 2008; by 2009 transfers had stopped. Value with a single operator ends when the operator does.", { m: "grave", land: true, wait: 6.1 }],
+      [41, "In Bitcoin: there is no vault and no company to seize. The coins are entries in the ledger itself…", { wait: 0.6 }],
+      [49, "…kept by every node at once, with a fixed supply of just under 21 million instead of bars.", { wait: 1.8 }]
     ],
     build(S) {
       const grams = [["12 g", "9 g"], ["40 g", "40 g"], ["7 g", "10 g"], ["25 g", "25 g"], ["3 g", "3 g"]];
@@ -270,16 +270,16 @@
     title: "HASHCASH · 1997",
     length: 74,
     captions: [
-      [0, "Hashcash · Adam Back, 28 March 1997"],
-      [3, "The problem: sending a million emails costs a spammer almost nothing."],
-      [8.5, "Hashcash makes each one cost a little work. The sender must attach a stamp."],
-      [14, "A stamp is a header ending in a counter. Hash it. Does the hash begin with enough zeros? Almost never."],
-      [22, "So add one to the counter and try again. And again. There is no shortcut, only tries."],
-      [31, "At last a hash comes out starting with zeros. Here it is three zero digits; Hashcash asked for twenty zero bits, about a million tries."],
-      [41, "Checking the stamp takes the receiver a single hash. Costly to make, instant to check: proof of work."],
+      [0, "Hashcash · Adam Back, 28 March 1997", { wait: 2.8 }],
+      [3, "The problem: sending a million emails costs a spammer almost nothing.", { wait: 1 }],
+      [8.5, "Hashcash makes each one cost a little work. The sender must attach a stamp.", { wait: 1.6 }],
+      [14, "A stamp is a header ending in a counter. Hash it. Does the hash begin with enough zeros? Almost never.", { wait: 2.1 }],
+      [22, "So add one to the counter and try again. And again. There is no shortcut, only tries.", { land: true, wait: 1.1 }],
+      [31, "At last a hash comes out starting with zeros. Here it is three zero digits; Hashcash asked for twenty zero bits, about a million tries.", { m: "excited", wait: 1.1 }],
+      [41, "Checking the stamp takes the receiver a single hash. Costly to make, instant to check: proof of work.", { land: true, wait: 2.4 }],
       [49, "But a stamp could not be passed on, or counted as money."],
-      [54, "In Bitcoin: the whitepaper cites Hashcash as reference [6]. Mining is the same search, on double SHA-256…"],
-      [62, "…a block header and a nonce, hashed until the hash is low enough. To change an old block, redo its work and all after."]
+      [54, "In Bitcoin: the whitepaper cites Hashcash as reference [6]. Mining is the same search, on double SHA-256…", { wait: 2.6 }],
+      [62, "…a block header and a nonce, hashed until the hash is low enough. To change an old block, redo its work and all after.", { wait: 0.3 }]
     ],
     build(S) {
       const H = BL.lifehash.hash;
@@ -322,15 +322,15 @@
     title: "SMART CONTRACTS · 1997",
     length: 62,
     captions: [
-      [0, "Smart contracts · Nick Szabo, First Monday, September 1997"],
+      [0, "Smart contracts · Nick Szabo, First Monday, September 1997", { wait: 3.8 }],
       [3, "Szabo's humble example is the vending machine."],
       [8, "Put in the coin. The machine tests one rule: is it enough?"],
-      [15, "If it is, the drink comes out. No clerk and no court: the contract is enforced by the mechanism itself."],
+      [15, "If it is, the drink comes out. No clerk and no court: the contract is enforced by the mechanism itself.", { wait: 1.2 }],
       [23.5, "If it is not, nothing comes out, whoever asks."],
-      [29.5, "He asked how far protocols on public networks could take that: agreements enforced by code."],
+      [29.5, "He asked how far protocols on public networks could take that: agreements enforced by code.", { wait: 1.9 }],
       [36, "What was missing was a ledger to enforce them on."],
-      [41, "In Bitcoin: every coin is locked by a small script, a condition a spend must meet. Most often: a signature for this key."],
-      [50, "Meet it and the coin moves; fail, and every node refuses. Bitcoin's scripts are small and deliberately limited: a first answer."]
+      [41, "In Bitcoin: every coin is locked by a small script, a condition a spend must meet. Most often: a signature for this key.", { wait: 2.1 }],
+      [50, "Meet it and the coin moves; fail, and every node refuses. Bitcoin's scripts are small and deliberately limited: a first answer.", { wait: 1.9 }]
     ],
     build(S) {
       const slot = [0, 3.9, 0.3], gate = [0, 2.6, 0.3], tray = [0, 0.95, 0.3], hand = [-4.4, 2.3, 0.3];
@@ -369,15 +369,15 @@
     title: "PROPERTY TITLES · 1998",
     length: 63,
     captions: [
-      [0, "Secure property titles · Nick Szabo, 1998"],
-      [3, "Who owns what? Usually one office keeps the register, and one clerk could forge it."],
+      [0, "Secure property titles · Nick Szabo, 1998", { wait: 2.1 }],
+      [3, "Who owns what? Usually one office keeps the register, and one clerk could forge it.", { wait: 0.5 }],
       [10, "Szabo's proposal: a club of servers, each keeping a copy of the same register."],
       [17, "A title is a chain of transfers, each one signed by the owner before."],
-      [25, "A forged transfer fails: it lacks the owner's signature, and the honest servers outvote a cheat…"],
-      [31, "…and if cheats ever win the vote, the honest ones leave, carrying the true titles on."],
-      [37, "An ownership ledger with no single keeper, and the registry half of bit gold. What it lacked was a cost to joining the club."],
-      [46, "In Bitcoin: a coin is a chain of digital signatures, on every node's copy of one ledger…"],
-      [54, "…and nobody is admitted by name. A say in which copy counts is earned by proof of work."]
+      [25, "A forged transfer fails: it lacks the owner's signature, and the honest servers outvote a cheat…", { wait: 2 }],
+      [31, "…and if cheats ever win the vote, the honest ones leave, carrying the true titles on.", { wait: 0.8 }],
+      [37, "An ownership ledger with no single keeper, and the registry half of bit gold. What it lacked was a cost to joining the club.", { wait: 1 }],
+      [46, "In Bitcoin: a coin is a chain of digital signatures, on every node's copy of one ledger…", { wait: 0.5 }],
+      [54, "…and nobody is admitted by name. A say in which copy counts is earned by proof of work.", { wait: 1.2 }]
     ],
     build(S) {
       const N = 6, forger = 5, owners = ["Ann → Ben", "Ben → Cy", "Cy → Dee"], at = (i) => round(i, N, 4.6, 1.5, [0, 2.1, 0], 0);
@@ -421,13 +421,13 @@
     title: "B-MONEY · 1998",
     length: 68,
     captions: [
-      [0, "b-money · Wei Dai, November 1998"],
-      [3, "Money is created by anyone who solves a computational problem and publishes the answer."],
+      [0, "b-money · Wei Dai, November 1998", { wait: 1.7 }],
+      [3, "Money is created by anyone who solves a computational problem and publishes the answer.", { wait: 1.3 }],
       [10, "Every participant keeps their own copy of the accounts: how much money belongs to whom."],
       [18, "To pay, you sign a transfer and broadcast it. Everyone who hears it updates their copy."],
-      [26, "But what if Ben spends his one coin twice, and people hear the two in different orders? The copies disagree."],
-      [34, "Dai's design assumed a broadcast that was instant and could not be jammed. How everyone agrees which copy is right was left open."],
-      [43, "In Bitcoin: b-money is the whitepaper's first reference, [1]. In 2010 Satoshi wrote that Bitcoin is an implementation of Wei Dai's b-money proposal and Nick Szabo's Bitgold."],
+      [26, "But what if Ben spends his one coin twice, and people hear the two in different orders? The copies disagree.", { wait: 1.1 }],
+      [34, "Dai's design assumed a broadcast that was instant and could not be jammed. How everyone agrees which copy is right was left open.", { wait: 1.8 }],
+      [43, "In Bitcoin: b-money is the whitepaper's first reference, [1]. In 2010 Satoshi wrote that Bitcoin is an implementation of Wei Dai's b-money proposal and Nick Szabo's Bitgold.", { wait: 4.7 }],
       [54, "What replaced the assumption is the chain of work: blocks put every transfer in one order, the same for everyone."]
     ],
     build(S) {

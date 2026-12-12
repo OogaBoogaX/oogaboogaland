@@ -33820,7 +33820,7 @@ const genesisVoiceChecks = async () => {
   const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : any), apply: () => any });
   const BL = { scene: any, models: any, math: any }, context = { window: { BL }, location: { pathname: "/", protocol: "https:" } };
   for (const file of ["timechain-genesis-shows.js", "timechain-genesis-shows-keys.js", "timechain-genesis-shows-cash.js", "timechain-genesis-shows-chain.js"]) runInNewContext(await readFile(join(root, "src/js", file), "utf8"), context);
-  const { SHOWS, VOICE, clipOf } = BL.timechainGenesisShows, folder = join(root, "src/media/genesis-voice"), missing = [], odd = [], quiet = [], stray = [], sizes = {};
+  const { SHOWS, VOICE, clipOf } = BL.timechainGenesisShows, folder = join(root, "src/media/genesis-voice"), missing = [], odd = [], quiet = [], stray = [], late = [], sizes = {};
   // An MP3's frames: how many, how many are not MPEG-2 Layer III mono at 24 kHz and 40 kbps, and the largest global
   // gain of those that hold sound (side information: main_data_begin 8 bits, private 1, part2_3_length 12, big_values
   // 9, global_gain 8); 0 when none does.
@@ -33846,7 +33846,7 @@ const genesisVoiceChecks = async () => {
   for (const voice of VOICE.voices) {
     const want = new Set();
     sizes[voice] = 0;
-    for (const [key, script] of Object.entries(SHOWS)) for (const [, text] of script.captions) {
+    for (const [key, script] of Object.entries(SHOWS)) for (const [i, [at, text, marks]] of script.captions.entries()) {
       const url = clipOf(voice, key, text), name = url.slice(`/media/genesis-voice/${voice}/`.length);
       if (!url.startsWith(`/media/genesis-voice/${voice}/${key}-`) || !/^[a-z0-9]+-[0-9a-f]{8}\.mp3$/.test(name)) { odd.push(url); continue; }
       want.add(name); lines++;
@@ -33857,13 +33857,16 @@ const genesisVoiceChecks = async () => {
       const { frames, wrong, gain } = mp3Frames(bytes), seconds = frames * 576 / 24000;
       if (!frames || wrong || seconds < 1 || seconds > 30 || text.length / seconds > 30) odd.push(`${voice}/${name} ${frames} frames, ${wrong} not mono 24 kHz 40 kbps Layer III, ${seconds.toFixed(1)}s for ${text.length} letters`);
       if (frames && gain < 180) quiet.push(`${voice}/${name} loudest frame's global gain ${gain}`);
+      // Read aloud, the line has its gap to the next caption, slowed by its `wait`, before the clock holds for it.
+      const gap = (i + 1 < script.captions.length ? script.captions[i + 1][0] : script.length - 2.5) - at, room = (gap - VOICE.lead) * (gap + (marks && marks.wait || 0)) / gap;
+      if (frames && seconds > room) late.push(`${voice}/${name} ${seconds.toFixed(2)}s in ${room.toFixed(2)}s: wait ${(marks && marks.wait || 0)} is short`);
     }
     for (const name of readdirSync(join(folder, voice))) if (!want.has(name)) stray.push(`${voice}/${name}`);
   }
-  record("genesis voice: every caption of every show has its clip in each voice under the name the engine asks for, each an MP3 of 1 to 30 seconds no faster than speech, mono 24 kHz MPEG-2 Layer III at 40 kbps in every frame and loud enough to hear (a silent clip reads as silent), no clip left over, and no voice over 12 MB",
-    VOICE.voices.join() === "george,heart" && lines === 2 * Object.values(SHOWS).reduce((n, script) => n + script.captions.length, 0) && lines > 400 && !missing.length && !odd.length && !quiet.length && !stray.length && Object.values(sizes).every((n) => n > 1e6 && n < 12e6)
+  record("genesis voice: every caption of every show has its clip in each voice under the name the engine asks for, each an MP3 of 1 to 30 seconds no faster than speech, mono 24 kHz MPEG-2 Layer III at 40 kbps in every frame and loud enough to hear (a silent clip reads as silent), each said within its gap as its `wait` slows it, no clip left over, and no voice over 12 MB",
+    VOICE.voices.join() === "george,heart" && lines === 2 * Object.values(SHOWS).reduce((n, script) => n + script.captions.length, 0) && lines > 400 && !missing.length && !odd.length && !quiet.length && !stray.length && !late.length && Object.values(sizes).every((n) => n > 1e6 && n < 12e6)
       && fixtures.silent.frames === 50 && !fixtures.silent.wrong && fixtures.silent.gain === 0 && fixtures.spoken.frames === 4 && !fixtures.spoken.wrong && fixtures.spoken.gain === 195,
-    JSON.stringify({ ...(missing.length || stray.length || odd.length || quiet.length ? { fix } : null), lines, sizes, fixtures, missing: missing.slice(0, 8), odd: odd.slice(0, 8), quiet: quiet.slice(0, 8), stray: stray.slice(0, 8) }));
+    JSON.stringify({ ...(missing.length || stray.length || odd.length || quiet.length ? { fix } : null), ...(late.length ? { retime: "raise the line's wait (src/media/genesis-voice/README.md, Timing)" } : null), lines, sizes, fixtures, missing: missing.slice(0, 8), odd: odd.slice(0, 8), quiet: quiet.slice(0, 8), stray: stray.slice(0, 8), late: late.slice(0, 8) }));
 };
 
 // Rule: every exhibit of the Genesis Museum has its show, and every show plays to its end by its own clock alone: the
@@ -35076,6 +35079,10 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
     const show = () => G.showing(), tick = () => new Promise((done) => setTimeout(done, 0)), pay = () => { slow = false; for (const f of owed.splice(0)) f(); };
     const clip = (url) => blobs.get(url) || (url.startsWith("blob:") ? "silence" : tail(url)), playing = () => made.filter((a) => a.on && !a.muted).map((a) => clip(a.url));
     const finish = () => { for (const a of made) if (a.on) { a.on = false; a.dispatchEvent(new Event("ended")); } }, said = () => spoken.filter((u) => u.text).map((u) => u.text), row = () => BL.sound.channels().filter((c) => c.id === V.channel).map((c) => c.label).join();
+    // The lines' own waits (\`wait\`, the show slowed while reading aloud) are taken off for the checks of the clock
+    // holding, and put back for their own check at the end.
+    const waits = C.map((c) => c[2] && c[2].wait);
+    for (const c of C) if (c[2]) delete c[2].wait;
     const out = {};
     try {
       G.watch("merkle");
@@ -35200,7 +35207,14 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
       spoken[spoken.length - 1].onend(); voices = []; const quiet = said().length; B.advance(C[3][0] - show().t + 0.3, 0.1);
       out.none.mute = { spoken: said().length - quiet, t: show().t, at: C[3][0], saying: show().stats.saying };
       show().end(); V.fetched = true;
+      // A line marked \`wait\`: read aloud, the show's clock runs slower over its gap by that much; not read aloud, at its own pace.
+      C.forEach((c, i) => { if (waits[i]) c[2].wait = waits[i]; });
+      V.found = null;
+      const pace = (on, muted = false) => { localStorage.setItem(V.key, on ? "on" : "off"); BL.sound.setMuted(muted); G.watch("merkle"); B.advance(0.5, 1 / 30); const t0 = show().t; B.advance(1, 1 / 30); const ran = show().t - t0; show().end(); return ran; };
+      out.wait = { marked: waits[0], due: C[1][0] / (C[1][0] + (waits[0] || 0)), aloud: pace(true), silent: pace(false), muted: pace(true, true) };
+      BL.sound.setMuted(false);
     } finally {
+      C.forEach((c, i) => { if (waits[i]) c[2].wait = waits[i]; });
       if (show()) show().end();
       window.Audio = RealAudio; window.SpeechSynthesisUtterance = RealUtterance; window.fetch = RealFetch; window.Blob = RealBlob; URL.createObjectURL = RealCreate; URL.revokeObjectURL = RealRevoke;
       delete speechSynthesis.speak; delete speechSynthesis.cancel; delete speechSynthesis.getVoices; BL.sound.setMuted(kept.muted); V.found = kept.found; V.fetched = kept.fetched;
@@ -35218,6 +35232,8 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
       && r.button.shown && r.button.text === "VOICE: GEORGE" && r.button.pressed === "true" && r.first.named && r.first.playing.join() === r.first.want && r.first.blob && r.first.asked.join() === `${r.first.want},${r.first.next}` && r.first.plays.join() === "true,false" && r.first.made === 1 && r.first.volume === r.first.master, JSON.stringify({ unlock: r.unlock, waiting: r.waiting, button: r.button, first: r.first }));
   record("timechain show voice: the voice has its own row in the sound panel while a show plays, a line being said takes a new level at once, and the row goes with the show; its choices are kept under the game's own names",
     r.level.row === "Museum voice" && Math.abs(r.level.volume - 0.5 * r.level.master) < 1e-9 && r.ended.row === "" && r.keys.join() === "oogaboogaland.genesis-read-aloud,oogaboogaland.genesis-voice", JSON.stringify({ level: r.level, row: r.ended.row, keys: r.keys }));
+  record("timechain show voice: read aloud, a line marked wait slows the show's clock evenly over its gap by that many seconds, and with reading aloud off or the game's sound muted the show keeps its own pace",
+    r.wait.marked > 0 && Math.abs(r.wait.aloud - r.wait.due) < 0.03 && Math.abs(r.wait.silent - 1) < 1e-6 && Math.abs(r.wait.muted - 1) < 1e-6, JSON.stringify(r.wait));
   record("timechain show voice: a line still being said holds the show's clock short of the next caption, the next line's clip, fetched ahead, playing through the same element once it ends; a line that never ends holds it no longer than the limit",
     r.held.line && r.held.t < r.held.next && r.held.t > r.held.next - 0.2 && r.second.playing.join() === r.second.want && r.second.ahead === r.second.next && r.second.t >= r.held.next && r.second.found === true && r.third.elements === 1 && r.limit.t > r.limit.next && r.limit.first > 0, JSON.stringify({ held: r.held, second: r.second, third: r.third, limit: r.limit }));
   record("timechain show voice: the voice's button changes George for Heart, the line begun again in her voice and George's stopped, his clips let go and the one still on the way never made, and the choice is kept for the next show",

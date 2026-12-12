@@ -18,14 +18,14 @@
     title: "VIRTUAL SPECIALIST · 1999",
     length: 60,
     captions: [
-      [0, "Virtual specialist · Keiser and Burns, US patent 5,950,176, granted 7 September 1999"],
-      [4.5, "On a trading floor a person, the specialist, stands between the buyers and the sellers. This patent gives that job to a program."],
+      [0, "Virtual specialist · Keiser and Burns, US patent 5,950,176, granted 7 September 1999", { wait: 12.1 }],
+      [4.5, "On a trading floor a person, the specialist, stands between the buyers and the sellers. This patent gives that job to a program.", { wait: 1.9 }],
       [13, "Bids to buy climb toward it from below. Offers to sell step down from above."],
-      [20, "The program always shows one price to buy at and one to sell at, and fills the orders itself."],
-      [28, "It ran the Hollywood Stock Exchange, a play-money market in film stocks."],
+      [20, "The program always shows one price to buy at and one to sell at, and fills the orders itself.", { wait: 0.4 }],
+      [28, "It ran the Hollywood Stock Exchange, a play-money market in film stocks.", { wait: 0.6 }],
       [34, "A market made by a program rather than a floor."],
-      [39, "In Bitcoin: nothing. We found no primary source tying this patent to Bitcoin's design."],
-      [47, "It stands here as context, for its era of software markets: a market kept by one company's program, where Bitcoin's ledger has no keeper."]
+      [39, "In Bitcoin: nothing. We found no primary source tying this patent to Bitcoin's design.", { m: "wry", wait: 0.3 }],
+      [47, "It stands here as context, for its era of software markets: a market kept by one company's program, where Bitcoin's ledger has no keeper.", { wait: 2 }]
     ],
     build(S) {
       const rung = (k) => 0.55 + 0.45 * k;
@@ -56,14 +56,14 @@
     title: "WEB POINTS · 1998–2001",
     length: 58,
     captions: [
-      [0, "Web points · Beenz and Flooz, 1998 to 2001"],
+      [0, "Web points · Beenz and Flooz, 1998 to 2001", { wait: 3.2 }],
       [3, "The web is booming, and it wants money of its own."],
       [8, "Beenz, from London: points you earn at websites. Flooz, from New York: gift money you buy."],
       [16.5, "Either way you spend them at partner stores, across the web."],
       [23, "Every point is a promise from the company that issued it."],
-      [28.5, "In August 2001 both companies ran out of money and closed. The balances went with them."],
-      [37, "They showed the demand: people wanted money native to the web. A company's promise was not enough."],
-      [45, "In Bitcoin: no company issues the coins, so there is no issuer who can disappear. A balance is an entry in a ledger every node keeps."]
+      [28.5, "In August 2001 both companies ran out of money and closed. The balances went with them.", { m: "grave", wait: 1.5 }],
+      [37, "They showed the demand: people wanted money native to the web. A company's promise was not enough.", { wait: 0.7 }],
+      [45, "In Bitcoin: no company issues the coins, so there is no issuer who can disappear. A balance is an entry in a ledger every node keeps.", { wait: 1.5 }]
     ],
     build(S) {
       S.scene(0, 44.5, () => {
@@ -95,14 +95,14 @@
     title: "GAME GOLD · 2001",
     length: 59,
     captions: [
-      [0, "Game gold · virtual-world currencies, around 2001"],
-      [3, "Inside an online game the players earn gold: a number on the game company's server."],
-      [10, "Players wanted it enough to pay for it. Game gold and items were sold for real dollars on auction sites."],
-      [18.5, "In December 2001 the economist Edward Castronova worked out EverQuest's economy as if it were a country."],
-      [27, "The tokens had value because the players agreed that they did."],
+      [0, "Game gold · virtual-world currencies, around 2001", { wait: 2.7 }],
+      [3, "Inside an online game the players earn gold: a number on the game company's server.", { wait: 0.4 }],
+      [10, "Players wanted it enough to pay for it. Game gold and items were sold for real dollars on auction sites.", { wait: 0.4 }],
+      [18.5, "In December 2001 the economist Edward Castronova worked out EverQuest's economy as if it were a country.", { wait: 2.6 }],
+      [27, "The tokens had value because the players agreed that they did.", { wait: 0.3 }],
       [32, "But they belonged to the game's company, which could print more, or confiscate them, at will."],
-      [40, "In Bitcoin: people still choose to value the token, but no company holds the ledger."],
-      [47, "Nobody can print coins outside the rules, or take a balance away: every node checks every block against the same rules."]
+      [40, "In Bitcoin: people still choose to value the token, but no company holds the ledger.", { wait: 0.4 }],
+      [47, "Nobody can print coins outside the rules, or take a balance away: every node checks every block against the same rules.", { wait: 0.5 }]
     ],
     build(S) {
       const world = [-2.6, 2.2, 0], sale = [2.2, 2.2, 0.2], buyer = [5, 1.2, 0];
@@ -133,15 +133,15 @@
     title: "BITTORRENT · 2001",
     length: 60,
     captions: [
-      [0, "BitTorrent · Bram Cohen, 2 July 2001"],
-      [3, "A big file, and many people who want it. One server could never feed them all."],
+      [0, "BitTorrent · Bram Cohen, 2 July 2001", { wait: 2.7 }],
+      [3, "A big file, and many people who want it. One server could never feed them all.", { wait: 0.5 }],
       [9, "So the file is cut into pieces."],
       [13, "Each peer in the swarm fetches pieces from the others, and uploads the pieces it already has."],
-      [22, "Peers favour those who give back: tit for tat. Give, and pieces flow to you."],
-      [29, "Take without giving, and the others choke you off."],
-      [35, "It proved a peer-to-peer system could run on incentives written into the protocol itself."],
-      [42, "In Bitcoin: the whitepaper has a section on incentive of its own. Nodes that spend work building blocks are paid by the protocol itself…"],
-      [51, "…in new coins and fees. Playing by the rules pays better than breaking them."]
+      [22, "Peers favour those who give back: tit for tat. Give, and pieces flow to you.", { wait: 0.5 }],
+      [29, "Take without giving, and the others choke you off.", { land: true }],
+      [35, "It proved a peer-to-peer system could run on incentives written into the protocol itself.", { wait: 0.5 }],
+      [42, "In Bitcoin: the whitepaper has a section on incentive of its own. Nodes that spend work building blocks are paid by the protocol itself…", { wait: 2.6 }],
+      [51, "…in new coins and fees. Playing by the rules pays better than breaking them.", { wait: 0.2 }]
     ],
     build(S) {
       const tones = [HUE.blu, HUE.teal, HUE.green, HUE.gold, HUE.amb, HUE.org, HUE.red, HUE.violet], N = 5, taker = 3;
@@ -176,14 +176,14 @@
     title: "HASH TABLES · 2001",
     length: 58,
     captions: [
-      [0, "Hash tables · Chord and its kin, 2001"],
-      [3, "Thousands of peers, no server, and one question: who holds this key?"],
-      [9, "Chord puts every peer on a ring, and every key too. A key is kept by the next peer round from its place."],
+      [0, "Hash tables · Chord and its kin, 2001", { wait: 1.7 }],
+      [3, "Thousands of peers, no server, and one question: who holds this key?", { wait: 0.3 }],
+      [9, "Chord puts every peer on a ring, and every key too. A key is kept by the next peer round from its place.", { wait: 0.5 }],
       [17, "Each peer knows only a few others: its neighbour, and peers ever further round the ring."],
-      [25, "A lookup leaps as far as it can without passing the key, then again, in ever shorter hops. A few hops, among thousands."],
-      [34.5, "CAN, Pastry and Tapestry did the same that year in other shapes. Kademlia followed in 2002."],
-      [41, "In Bitcoin: no hash table. Bitcoin chose gossip over lookup…"],
-      [47, "…every node passes every transaction and block on to its peers. Every node holds everything, so there is nothing to look up."]
+      [25, "A lookup leaps as far as it can without passing the key, then again, in ever shorter hops. A few hops, among thousands.", { wait: 0.7 }],
+      [34.5, "CAN, Pastry and Tapestry did the same that year in other shapes. Kademlia followed in 2002.", { wait: 3.1 }],
+      [41, "In Bitcoin: no hash table. Bitcoin chose gossip over lookup…", { wait: 0.6 }],
+      [47, "…every node passes every transaction and block on to its peers. Every node holds everything, so there is nothing to look up.", { wait: 2.2 }]
     ],
     build(S) {
       const N = 16, at = (i, k = 1) => { const a = Math.PI / 2 - TAU * i / N; return [4.4 * k * Math.cos(a), 2.05 + 1.65 * k * Math.sin(a), 0.5 * Math.sin(a)]; }, owner = 11, hops = [0, 8, 10, 11];
@@ -218,15 +218,15 @@
     title: "RPOW · 2004",
     length: 64,
     captions: [
-      [0, "RPOW · Hal Finney, 15 August 2004"],
-      [3, "A Hashcash stamp proves that work was done. But it can be spent only once."],
-      [9, "Finney's reusable proofs of work: send your token to a server…"],
-      [14.5, "…and it hands back a fresh one of the same worth, marking the old one spent. One for one."],
+      [0, "RPOW · Hal Finney, 15 August 2004", { wait: 2.3 }],
+      [3, "A Hashcash stamp proves that work was done. But it can be spent only once.", { wait: 0.6 }],
+      [9, "Finney's reusable proofs of work: send your token to a server…", { wait: 0.3 }],
+      [14.5, "…and it hands back a fresh one of the same worth, marking the old one spent. One for one.", { wait: 1 }],
       [21, "Now a token can be passed on. Give it to someone, and they trade it in for a fresh one of their own."],
-      [29, "But why trust the server? It ran inside an IBM 4758 secure coprocessor, and anyone could verify remotely which code it was running."],
-      [38.5, "Transferable proof of work, with a trusted machine in place of a trusted person. But still one server."],
-      [46, "In Bitcoin: no server at all. Proof of work secures a ledger that every node keeps."],
-      [53, "And Finney was among the first to run Bitcoin, and received the first payment, in block 170, on 12 January 2009."]
+      [29, "But why trust the server? It ran inside an IBM 4758 secure coprocessor, and anyone could verify remotely which code it was running.", { wait: 4.6 }],
+      [38.5, "Transferable proof of work, with a trusted machine in place of a trusted person. But still one server.", { wait: 1.9 }],
+      [46, "In Bitcoin: no server at all. Proof of work secures a ledger that every node keeps.", { wait: 1 }],
+      [53, "And Finney was among the first to run Bitcoin, and received the first payment, in block 170, on 12 January 2009.", { m: "warm", wait: 4.3 }]
     ],
     build(S) {
       const a = [-4.7, 1.3, 0], b = [4.7, 1.3, 0], srv = [0, 2.5, 0], inn = [-0.8, 2.5, 0.4], out = [0.8, 2.5, 0.4], bin = [0, 0.8, 0.4];
@@ -270,15 +270,15 @@
     title: "BIT GOLD · 2005",
     length: 68,
     captions: [
-      [0, "Bit gold · Nick Szabo, posted December 2005"],
-      [3, "Szabo says he conceived it in 1998. It starts with a challenge: a string of bits."],
-      [9.5, "Work on it until you find a solution: a proof of work, costly to make and easy to check."],
-      [17, "Time-stamp the solution, and enter it in a distributed title registry as its finder's property."],
-      [25, "The next challenge grows out of that solution. So the proofs form a chain that nobody can forge."],
-      [33, "Each solved puzzle is a piece of bit gold: scarce, because it cost work."],
-      [38.5, "But each piece cost a different amount of work, so pieces were not interchangeable. And the registry still needed trust."],
-      [47, "In Bitcoin: Satoshi named Bitgold beside b-money in 2010. The chain of proofs of work is here: each block builds on the last."],
-      [57, "But the work secures the ledger, not the coin. Difficulty adjusts to keep pace, every bitcoin is alike, and the chain is the registry."]
+      [0, "Bit gold · Nick Szabo, posted December 2005", { wait: 2.6 }],
+      [3, "Szabo says he conceived it in 1998. It starts with a challenge: a string of bits.", { wait: 1.5 }],
+      [9.5, "Work on it until you find a solution: a proof of work, costly to make and easy to check.", { wait: 0.4 }],
+      [17, "Time-stamp the solution, and enter it in a distributed title registry as its finder's property.", { wait: 0.6 }],
+      [25, "The next challenge grows out of that solution. So the proofs form a chain that nobody can forge.", { wait: 0.3 }],
+      [33, "Each solved puzzle is a piece of bit gold: scarce, because it cost work.", { wait: 0.8 }],
+      [38.5, "But each piece cost a different amount of work, so pieces were not interchangeable. And the registry still needed trust.", { wait: 1.1 }],
+      [47, "In Bitcoin: Satoshi named Bitgold beside b-money in 2010. The chain of proofs of work is here: each block builds on the last.", { wait: 1.7 }],
+      [57, "But the work secures the ledger, not the coin. Difficulty adjusts to keep pace, every bitcoin is alike, and the chain is the registry.", { wait: 3 }]
     ],
     build(S) {
       const size = [0.9, 1.5, 0.7, 1.2], owners = ["Ann", "Ben", "Cy"], at = (k) => [-4.4 + 2.5 * k, 1.1 + 0.42 * k, 0.2];
@@ -315,14 +315,14 @@
     title: "LIBERTY RESERVE · 2006",
     length: 56,
     captions: [
-      [0, "Liberty Reserve · Costa Rica, 2006"],
+      [0, "Liberty Reserve · Costa Rica, 2006", { wait: 1.7 }],
       [3, "One company, and every account hanging from it."],
       [8, "It issued its own units: LR dollars and LR euros."],
       [14, "They moved from account to account with little or no check on who anyone was."],
-      [22, "In May 2013 the United States shut it down, and charged its founder with running a six-billion-dollar laundering operation."],
-      [31, "The hub went dark, and every account under it. The founder was sentenced in 2016."],
-      [38, "Satoshi wrote in 2009 that central control is what doomed the e-currencies before Bitcoin. Liberty Reserve proved it again."],
-      [46, "In Bitcoin: there is no hub to seize and no issuer to charge. Take any node away, and the rest carry on."]
+      [22, "In May 2013 the United States shut it down, and charged its founder with running a six-billion-dollar laundering operation.", { m: "grave", wait: 2.9 }],
+      [31, "The hub went dark, and every account under it. The founder was sentenced in 2016.", { wait: 0.5 }],
+      [38, "Satoshi wrote in 2009 that central control is what doomed the e-currencies before Bitcoin. Liberty Reserve proved it again.", { wait: 4.2 }],
+      [46, "In Bitcoin: there is no hub to seize and no issuer to charge. Take any node away, and the rest carry on.", { m: "firm", wait: 2.2 }]
     ],
     build(S) {
       const hub = [0, 3.5, 0], N = 8, at = (i) => [-4.9 + 1.4 * i, 1.5 + 0.5 * Math.cos(i * 2.1), 0.4 * Math.sin(i * 1.3)];
@@ -358,15 +358,15 @@
     title: "SATOSHI NAKAMOTO · 2008–2011",
     length: 78,
     captions: [
-      [0, "Satoshi Nakamoto · 2008 to 2011"],
-      [3, "A name, signed to the whitepaper and the first Bitcoin software. Who stood behind it, one person or several, is not known, and this room does not guess."],
-      [12.5, "What is known is what was published under the name. 18 August 2008: the domain bitcoin.org is registered."],
-      [20, "31 October 2008: the whitepaper goes to the cryptography mailing list."],
-      [26, "3 January 2009: the genesis block, carrying that day's headline from The Times."],
-      [33, "8 January 2009: Bitcoin 0.1 is announced to the same list. Block 1 follows the next day."],
+      [0, "Satoshi Nakamoto · 2008 to 2011", { wait: 2.2 }],
+      [3, "A name, signed to the whitepaper and the first Bitcoin software. Who stood behind it, one person or several, is not known, and this room does not guess.", { wait: 3.2 }],
+      [12.5, "What is known is what was published under the name. 18 August 2008: the domain bitcoin.org is registered.", { wait: 3.9 }],
+      [20, "31 October 2008: the whitepaper goes to the cryptography mailing list.", { wait: 2.4 }],
+      [26, "3 January 2009: the genesis block, carrying that day's headline from The Times.", { wait: 2.9 }],
+      [33, "8 January 2009: Bitcoin 0.1 is announced to the same list. Block 1 follows the next day.", { wait: 4.3 }],
       [40, "For two years Satoshi writes the code, and answers the list and the forum."],
-      [46.5, "12 December 2010: the last forum post. The software passes to Gavin Andresen and the other developers."],
-      [54.5, "Emails their recipients have since published run on to April 2011. Then, in effect, nothing more."],
+      [46.5, "12 December 2010: the last forum post. The software passes to Gavin Andresen and the other developers.", { wait: 2.9 }],
+      [54.5, "Emails their recipients have since published run on to April 2011. Then, in effect, nothing more.", { m: "hushed", land: true, wait: 3.8 }],
       [62, "In Bitcoin: what the name left is all of it. The paper, the open code, the first block…"],
       [70, "…and a network that has run on without its author ever since."]
     ],
@@ -402,16 +402,16 @@
     title: "THE WHITEPAPER · 2008",
     length: 84,
     captions: [
-      [0, "The whitepaper · Satoshi Nakamoto, 31 October 2008"],
-      [3, "Nine pages, posted to the cryptography mailing list: \"a purely peer-to-peer version of electronic cash\"."],
-      [11, "It joins pieces that already stood in this room. First, signatures: a coin is a chain of them, each owner signing it over to the next."],
-      [21, "But a signature cannot stop the same coin being signed over twice. Something has to say which transfer came first."],
-      [29, "So, second, a timestamp chain. Nodes gather transactions into a block and stamp it by proof of work, each block holding the hash of the one before."],
-      [39.5, "Third, a rule: the longest chain, the one with the most work, is the record. To rewrite it, an attacker must redo the work and outrun everyone."],
-      [48.5, "Honest nodes win for as long as they hold most of the CPU power."],
-      [54, "Eight references stand at its foot: b-money, Massias and others, Haber and Stornetta three times, Hashcash, Merkle, and Feller on probability."],
-      [64, "In Bitcoin: this is the design, whole. Signatures for ownership, a chain of proof of work for order, the chain with the most work for agreement."],
-      [73.5, "What was missing was the network, nine weeks away: the genesis block is dated 3 January 2009."]
+      [0, "The whitepaper · Satoshi Nakamoto, 31 October 2008", { wait: 4.3 }],
+      [3, "Nine pages, posted to the cryptography mailing list: \"a purely peer-to-peer version of electronic cash\".", { wait: 3.9 }],
+      [11, "It joins pieces that already stood in this room. First, signatures: a coin is a chain of them, each owner signing it over to the next.", { wait: 1.3 }],
+      [21, "But a signature cannot stop the same coin being signed over twice. Something has to say which transfer came first.", { wait: 1.5 }],
+      [29, "So, second, a timestamp chain. Nodes gather transactions into a block and stamp it by proof of work, each block holding the hash of the one before.", { wait: 2.6 }],
+      [39.5, "Third, a rule: the longest chain, the one with the most work, is the record. To rewrite it, an attacker must redo the work and outrun everyone.", { wait: 3 }],
+      [48.5, "Honest nodes win for as long as they hold most of the CPU power.", { wait: 0.2 }],
+      [54, "Eight references stand at its foot: b-money, Massias and others, Haber and Stornetta three times, Hashcash, Merkle, and Feller on probability.", { wait: 2.7 }],
+      [64, "In Bitcoin: this is the design, whole. Signatures for ownership, a chain of proof of work for order, the chain with the most work for agreement.", { wait: 2.5 }],
+      [73.5, "What was missing was the network, nine weeks away: the genesis block is dated 3 January 2009.", { wait: 2.1 }]
     ],
     build(S) {
       const page = [-4.6, 2.3, 0];
@@ -463,15 +463,15 @@
     title: "BLOCK 0 · 3 JAN 2009",
     length: 72,
     captions: [
-      [0, "Block 0 · the genesis block, 3 January 2009"],
+      [0, "Block 0 · the genesis block, 3 January 2009", { wait: 3.8 }],
       [3, "A block's header has six fields. Here is the first block's."],
-      [9.5, "Previous block: all zeros. There was none before it."],
-      [15, "Time: 3 January 2009, 18:15:05 UTC. Bits: the target, at the easiest difficulty. Nonce: 2083236893, the number that made it work."],
-      [24.5, "Hash the header twice, and out comes a hash below the target, starting with ten zero digits: the proof of work."],
-      [33, "The block holds one transaction: fifty new bitcoin, paid to one address. The software never lets anyone spend them."],
-      [42, "And in that transaction, a line of text: a headline from that morning's Times. It proves the block was not made earlier."],
-      [51, "In Bitcoin: this is the first link of the chain. Block 1 followed six days later, on 9 January, holding this block's hash."],
-      [61, "Every block since holds the hash of the one before it, all the way back to this one."]
+      [9.5, "Previous block: all zeros. There was none before it.", { wait: 0.1 }],
+      [15, "Time: 3 January 2009, 18:15:05 UTC. Bits: the target, at the easiest difficulty. Nonce: 2083236893, the number that made it work.", { wait: 12.1 }],
+      [24.5, "Hash the header twice, and out comes a hash below the target, starting with ten zero digits: the proof of work.", { wait: 1.5 }],
+      [33, "The block holds one transaction: fifty new bitcoin, paid to one address. The software never lets anyone spend them.", { wait: 0.6 }],
+      [42, "And in that transaction, a line of text: a headline from that morning's Times. It proves the block was not made earlier.", { wait: 0.9 }],
+      [51, "In Bitcoin: this is the first link of the chain. Block 1 followed six days later, on 9 January, holding this block's hash.", { wait: 1.9 }],
+      [61, "Every block since holds the hash of the one before it, all the way back to this one.", { m: "warm", p: 0.4 }]
     ],
     build(S) {
       const fields = [["version", "1", 3.6], ["previous block", "0000000000000000…0000", 9.8], ["merkle root", "4a5e1e4b… · its one transaction's ID", 5.4], ["time", "2009-01-03 18:15:05 UTC", 15.4], ["bits", "0x1d00ffff", 18.4], ["nonce", "2083236893", 21]];
