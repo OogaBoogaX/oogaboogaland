@@ -134,7 +134,7 @@
       box(cx,.092,face,width,.14,.11,"#191d20"),
       box(cx,.163,face+.045,width,.026,.055,brass,.28),
       box(cx,.84,face+.02,width,.09,.095,"#503e2e"),
-      box(cx,.845,face+.072,width,.022,.018,opal,.85),
+      box(cx,.845,face+.072,width,.044,.018,opal,.94),
       box(cx,.894,face+.051,width+.19,.038,.15,brass,.28),
       box(cx,.964,front+.292,width+.28,.014,.009,edge,.32));
     for(let i=0;i<bays;i++){
@@ -239,12 +239,13 @@
     const sections=[], glassware=[];
     const west = cx<0;
     const p=[], z=cz-1.27, front=cz+1.29, n=lite?5:9;
+    const glow = west ? "#ffb660" : "#78e7ce";
     const wood = west ? "#53362c" : "#183634", inset = west ? "#32242b" : "#223b40";
     p.push(box(cx,.46,counterZ(cz),width,.92,.7,wood),K.slab({w:width+.30,h:.12,d:1.02,color:west?"#342a2a":"#29504b",seed:103,veins:west?12:6,on:"top",offset:{x:cx,y:.96,z:counterZ(cz)}}));
     p.push(beam(cx-width/2+.06,.19,front+.41,cx+width/2-.06,.19,front+.41,.054,brass,west?0:.27));
     if(!west)greenBarFront(p,cx,front,width,lite);
     else{
-      for(const y of [.12,.82,.94]) p.push(box(cx,y,front+.16,width+.15,.035,.045,brass));
+      for(const y of [.12,.82,.94]) p.push(box(cx,y,front+.16,width+.15,.035,.045,y===.82?opal:brass,y===.82?.88:.28));
       const panels=Math.round(width),pitch=width/panels;
       for(let i=0;i<panels;i++){
         const x=cx-width/2+(i+.5)*pitch, grain=Math.min(i,panels-1-i);
@@ -299,17 +300,19 @@
       if(!west)p.push(box(x,2.3,z-.19,rad*2+.18,4.55,.38,inset));
       for(const side of [-1,1]){
         const dx=x+side*rad;
-        p.push(box(dx,1.82,z+.04,.15,3.64,.33,brass));
+        p.push(box(dx,1.82,z+.04,.15,3.64,.33,brass),box(dx,2.39,z+.218,.035,2.37,.02,opal,.9));
         for(const shift of [-.09,.09]) p.push(box(dx+shift,1.83,z+.1,.045,3.55,.25,wood));
       }
       for(let j=0;j<12;j++){
         const a=j*Math.PI/12,b=(j+1)*Math.PI/12;
-        p.push(beam(x+rad*Math.cos(a),3.46+.96*Math.sin(a),z+.12,x+rad*Math.cos(b),3.46+.96*Math.sin(b),z+.12,.09,edge));
+        p.push(beam(x+rad*Math.cos(a),3.46+.96*Math.sin(a),z+.12,x+rad*Math.cos(b),3.46+.96*Math.sin(b),z+.12,.09,edge,.76));
       }
       const labels=labelSheet(x-rad,1.46,2*rad,1.96,lite);
       for(let row=0;row<3;row++){
         const y=1.46+row*.78, qty=west?(lite?4:8):(lite?2:3);
-        p.push(box(x,y-.065,z+.12,rad*1.93,.12,.40,wood),box(x,y-.04,z+.33,rad*1.93,.025,.025,opal,.72));
+        p.push(box(x,y-.065,z+.12,rad*1.93,.12,.40,wood),
+          box(x,y-.04,z+.33,rad*1.93,.045,.025,opal,.93),
+          box(x,y+.17,z+.012,rad*1.84,.34,.018,glow,.68));
         for(let i=0;i<qty;i++){
           const slot=offset>0?qty-1-i:i;
           const bx=x+((i+.5)/qty-.5)*rad*1.84;
@@ -324,8 +327,30 @@
       sections.push(K.staticMesh(M.merge(...p)));p.length=0;
     }
     if(!west){
+      // A brass fan bridges the two cabinets. Keep the ice and sky visible
+      // through the centre, with inverted stemware just under each wing.
+      const half=6.65-rad;
+      p.push(box(cx,3.52,z+.24,2*half,.14,.32,brass,.44),
+        box(cx,3.506,z+.412,2*half,.055,.025,opal,.96));
+      const fan=M.geometry(), rays=lite?6:10;
+      const crown=t=>3.73+1.63*(1-t*t);
+      for(let j=-rays;j<=rays;j++){
+        const t=j/rays, foot=cx+t*half*.64, x=cx+t*half, y=crown(t);
+        p.push(beam(foot,3.59,z+.23,x,y,z+.23,.075,brass,.68));
+        const v=M.pushVert(fan,foot,3.59,z+.18);
+        M.pushVert(fan,x,y,z+.18);
+        if(j===-rays)continue;
+        const prev=(j-1)/rays;
+        p.push(beam(cx+prev*half,crown(prev),z+.23,x,y,z+.23,.095,opal,.91));
+        M.face(fan,[v-2,v,v+1,v-1],BL.math.hexToRgb(j%2?"#0b4146":"#137266"),{emissive:.46});
+      }
+      p.push(fan);
+      for(const side of [-1,1])for(let i=0;i<(lite?4:8);i++){
+        const x=cx+side*(half-.29-i*(lite?.54:.27));
+        p.push(M.moved(M.turnedZ(goblet(0,0,0,lite?4:6),Math.PI),x,3.45,z+.25));
+      }
       // A continuous low bottle rail between the two tall cabinets, behind the bartender's lane.
-      const span=2*(6.65-rad), y=.99;
+      const span=2*half, y=.99;
       p.push(box(cx,y-.07,z+.11,span,.14,.46,wood),box(cx,y-.047,z+.348,span,.037,.029,brass));
       for(const dx of [-5.3,-2.65,0,2.65,5.3]){
         p.push(box(cx+dx,y*.45,z+.06,.11,y*.90,.18,inset),
@@ -338,7 +363,8 @@
           const mid=cx+side*(1.74+tier*1.64), rise=.1+tier*.16, row=lite?3:5;
           p.push(box(mid,y+rise/2,z+.11,1.64,rise,.45,inset),
             box(mid,y+rise-.044,z+.34,1.64,.068,.025,brass,.34),
-            box(mid,y+rise-.037,z+.356,1.58,.021,.012,opal,.86));
+            box(mid,y+rise-.037,z+.356,1.58,.032,.012,opal,.96),
+            box(mid,y+rise+.125,z-.05,1.62,.25,.019,glow,.72));
           for(let i=0;i<row;i++){
             const x=mid+side*((i+.5)/row-.5)*1.58;
             bottle(p,glassware,labels,x,y+rise,z+.12,spirits[(i+tier*3)%spirits.length],.64,lite);
