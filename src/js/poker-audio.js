@@ -916,7 +916,8 @@
         pan.pan.value = side;
         (seconds > .13 ? vault : stone).connect(delay); delay.connect(gain(level, pan));
       }
-      return { water, wind, wash, breeze, lap, air, surf, gust, wet, vault, inside: 0, outside: false };
+      const call = gain(0,wash), singer = osc("sine",92,call);
+      return { water, wind, wash, breeze, lap, air, surf, gust, call, singer, wet, vault, inside: 0, outside: false };
     };
     const crossingSound = (time, chapel, transmission) => {
       if (!shore && (!chapel || muted || document.hidden)) return;
@@ -942,6 +943,11 @@
       const rustle = .5 + .5*Math.sin(time*.37 + 1.7);
       s.water.gain.setTargetAtTime(open * shoreLevel * (.095 + .17*swell), at, .22);
       s.wind.gain.setTargetAtTime(open * (.10 + .15*rustle), at, .34);
+      // One quiet descending call and its answer near the lookout, on the Room bus.
+      const distance=Math.abs(EAR.x-BL.pokerCrossing.LOOKOUT.z), beat=time%54;
+      const phrase=Math.min(1,(beat<6?beat:beat-6)/4);
+      s.call.gain.setTargetAtTime(open*Math.max(0,1-distance/28)*.035*Math.sin(Math.PI*phrase)**2,at,.24);
+      if(distance<28 && beat<11)s.singer.frequency.setTargetAtTime((beat<6?115:163)-46*phrase+4*rustle,at,.18);
       s.outside = open > 0;
       if (!open) return;
       s.lap.frequency.setTargetAtTime(570 + 790*swell, at, .24);
@@ -1113,7 +1119,7 @@
       for (const motor of motors) { motor.src.stop(); motor.src.disconnect(); }
       stopFlutter();wingBuffer=null;
       if (shore) {
-        shore.surf.stop(); shore.gust.stop();
+        shore.surf.stop(); shore.gust.stop(); shore.singer.stop(); shore.singer.disconnect();
         shore.surf.disconnect(); shore.gust.disconnect();
         shore = null;
       }

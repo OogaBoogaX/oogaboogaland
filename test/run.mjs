@@ -47509,6 +47509,14 @@ const pokerCrossingChecks = (BL) => {
     Math.abs(C.LAND_Z - (C.FOG_Z - 60)) < 1e-9 && C.progress(C.HEAD_Z) === 0 && C.progress(C.LAND_Z) === 1 && Math.abs(C.progress((C.HEAD_Z + C.LAND_Z) / 2) - 0.5) < 1e-9,
     JSON.stringify({ head: C.HEAD_Z, edge: C.WATER_EDGE_Z, fog: C.FOG_Z, land: C.LAND_Z }));
   {
+    const bay=C.LOOKOUT;
+    record("crossing: symmetric overlooks admit walkers both ways, reject corners and outside steps",
+      bay.z===C.HEAD_Z-C.LENGTH/2 && [-1,1].every(side=>{
+        const x=C.X+side*(C.HALF+bay.reach-r-.05),z=bay.z+2;
+        return C.worldZone(z,-x)===C.ZONE.BRIDGE && C.clear(C.X,z,x,z,r) && C.clear(x,z,C.X,z,r) &&
+          !C.clear(x,z,x+side*.2,z,r) && !C.clear(C.X,z+2*bay.half,x,z,r) && !C.clear(x,z,C.X,z-3*bay.half,r) &&
+          !C.clear(C.X,bay.z,x,bay.z,r);
+      }),JSON.stringify(bay));
     // Rule: the island is about three times the old 44.5 by 46.0 m rectangle in ground a walker has inside its parapet,
     // and the chapel stands well inside that parapet: 18 m clear in every direction from each wall corner.
     const I = C.ISLE, P = C.PARAPET;
@@ -56359,7 +56367,8 @@ const raceRigChecks = async () => {
     // Only moonlitWater changes here, with backwash, cloud shadows and distance haze.
     // Phase 5 adds filtered shallows, crest light and broken lamp trails in moonlitWater.
     // Ember Den filters brass and velvet highlights, adds mineral halos and projects the waterfront into the waves.
-    "45f520f803766258459b59208aba10ecc5a0a1c1c6e6021492ecf56eeda85fac",
+    // Only moonlitWater changes, for reflected stars, plankton and the new lamp positions.
+    "17f5fa0aec1b10637811d5750c8a8beb3389dbf99a39f797456cb96198d07272",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));

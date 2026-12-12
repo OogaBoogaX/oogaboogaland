@@ -376,6 +376,43 @@
     }
     return dt=>{time+=dt;};
   };
+  // One shared shoal and two whales on a continuous circuit. Dive below the truss at either end.
+  const lookoutPod=(root,g,lite)=>{
+    const pod=S.createNode(), school=M.geometry(), wake=M.geometry();
+    S.addChild(root,pod);
+    const mother=BL.pokerBlueWhale.build(pod,g.offshoreWhale,1.25);
+    const calf=BL.pokerBlueWhale.build(pod,g.offshoreWhale,.56);
+    for(let i=0;i<(lite?12:46);i++){
+      const x=4*Math.cos(i*2.4),y=.51*Math.sin(i*4),z=1.56*Math.sin(i*2.4)+.44*Math.sin(i*1.4);
+      face(school,[[x-.22,y,z],[x,y+.076,z+.08],[x+.31,y,z],[x,y-.07,z-.08]],[147,221,242],.91);
+      face(school,[[x-.2,y,z],[x-.34,y+.067,z+.07],[x-.34,y-.07,z-.07]],[85,180,208],.84);
+    }
+    for(let i=0;i<(lite?20:90);i++){
+      const x=-i*.125,z=(i%2?1:-1)*(1.3-.25*x+.55*Math.sin(i*2.38));
+      face(wake,[[x,0,z],[x+.5,0,z-.05],[x+.32,0,z+.057]],[65,208,201],.87);
+    }
+    school.twoSided=wake.twoSided=true;school.castShadow=wake.castShadow=false;
+    const fish=add(pod,school), foam=add(pod,wake);
+    const swimPair=(w,a,time,calm,small)=>{
+      const s=Math.sin(a),c=Math.cos(a),p=w.body.position;
+      const width=small?11:16;
+      p.x=crossing.LOOKOUT.z+32*s;p.z=width*c;p.y=TOP-(small?1.72:2.47)-12*s**4;
+      const yaw=Math.atan2(width*s,32*c);
+      BL.pokerBlueWhale.pose(w,time,yaw,Math.atan2(-48*s*s*s*c,Math.hypot(width*s,32*c)),.06*c,0,.61,calm);
+      if(small)return;
+      fish.position.x=p.x+5*c;fish.position.z=p.z+2*c;fish.position.y=p.y+1.3;
+      fish.rotation.y=foam.rotation.y=yaw;
+      foam.position.x=p.x;foam.position.z=p.z;foam.position.y=TOP-.08-6*s**4;
+      foam.visible=!calm;
+    };
+    return (camera,time,calm)=>{
+      pod.visible=!!camera && Math.abs(camera.position.x-crossing.LOOKOUT.z)<66 && Math.abs(camera.position.z)<55;
+      if(!pod.visible)return;
+      const a=time*Math.PI/44;
+      swimPair(mother,a,time,calm,false);
+      swimPair(calf,a-.21,time+.86,calm,true);
+    };
+  };
   const build=lite=>{
     if(!cache.has(lite))cache.set(lite,scenery(lite));
     const g=cache.get(lite),root=S.createNode();
@@ -396,6 +433,7 @@
       w.lane=i%3-1;w.side=i%2?-1:1;
       return w;
     });
+    const pod=lookoutPod(root,g,lite);
     const galleryWhale=BL.pokerBlueWhale.build(root,g.offshoreWhale,1);
     const breach=BL.pokerWhaleBreach.build(root,lite,TOP,spillX,spillWidth);
     const guest=BL.pokerBlueWhale.build(root,g.whale,.87);guest.body.visible=false;
@@ -406,11 +444,13 @@
       const scale=Math.min(1.10,.82+.09*Math.log10(value/1e9));
       guest.body.scale.x=guest.body.scale.y=guest.body.scale.z=scale;
     };
-    const update=(dt,time,calm)=>{
+    const update=(dt,time,calm,camera)=>{
       clock+=dt;age=Math.min(12,age+dt);
       // Interior rooms hide the whole tank. Its poses are analytic on these clocks and resume on the first visible frame.
       if(!root.visible)return;
-      gallerySwim(galleryWhale,BL.net?.state?.room==="live"?BL.net.serverNow()/1000:clock,calm);
+      const oceanTime=BL.net?.state?.room==="live"?BL.net.serverNow()/1000:clock;
+      pod(camera,oceanTime,calm);
+      gallerySwim(galleryWhale,oceanTime,calm);
       if(tails && !calm)tails(dt);
       // Lightning brings the school to the surface on the minute. The swim course reaches the surface ten seconds later.
       const turn=Math.floor(clock/INTERVAL)-1,active=turn<0?-1:turn%residents.length;
