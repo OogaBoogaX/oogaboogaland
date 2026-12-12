@@ -5381,9 +5381,9 @@
     for (let i = 0; i < FUD_LIFE.heads; i++) U.heads.push({ n: sprite(KM.fudHeadline(i)), t: -1, x: 0, y: 0, z: 0, size: 1, way: 1 });
     // The two lasers, green from the green socket and orange from the amber one, and where each lands.
     U.lasers = [0, 1].map((tone) => {
-      const n = sprite(KM.fudLaser(tone)), spot = sprite(KM.fudGlow(tone));
+      const n = sprite(KM.fudLaser(tone));
       n.quaternion = BL.math.quat.create();
-      return { n, spot, x: F.x + (tone ? E.u : -E.u), y: L.SEA + E.v, z: face + 2, tx: 0, ty: 0, tz: 0, len: 0, wob: tone * 2.3 };
+      return { n, x: F.x + (tone ? E.u : -E.u), y: L.SEA + E.v, z: face + 2, tx: 0, ty: 0, tz: 0, len: 0, wob: tone * 2.3 };
     });
     U.lock = 0; U.locked = false;
     // The rocks stand always: each a lump at the waterline and its red candle on it.
@@ -5401,10 +5401,10 @@
     return L.smooth((B.z1 - z) / B.ease) * south * (1 - L.smooth((Math.abs(x - L.FUD.x) - FUD_FOG.wide) / FUD_FOG.edge));
   };
   // The skull's eyes on whoever sails at it: while the boat this page sails (its rowboat, or the ship at whose helm or
-  // on whose deck it stands) is in the fog or `near` short of it and has not yet sailed in, a laser from each eye
-  // sweeps onto it over `sweep` seconds and holds there, trembling, until it is inside or out of range, when they go
-  // out over `fade`. This page's own boat alone; nothing is sent.
-  const FUD_LASER = { near: 40, wide: 1.1, sweep: 0.9, fade: 0.35, wobble: 0.6, row: 0.9, ship: 2.6, spot: 2.2 };
+  // on whose deck it stands) comes among the candle rocks (keep-layout.js `FUD.reach`) and has not yet sailed in, a
+  // laser from each eye sweeps onto it over `sweep` seconds and holds there, trembling, until it is inside or back
+  // out past the candles, when they go out over `fade`. This page's own boat alone; nothing is sent.
+  const FUD_LASER = { wide: 1.1, sweep: 0.9, fade: 0.35, wobble: 0.6, row: 0.9, ship: 2.6 };
   const FUD_AIM = { x: 0, y: 0, z: 0 };
   // The boat this page sails, its middle at its deck into FUD_AIM, or null.
   const fudBoat = (s, elapsed) => {
@@ -5414,14 +5414,14 @@
     return FUD_AIM;
   };
   const fudLasers = (s, U, dt, elapsed) => {
-    const F = L.FUD, B = F.fog, A = fudBoat(s, elapsed);
-    const near = !!A && A.z < B.z1 + FUD_LASER.near && A.z > F.face - F.channel.len && Math.abs(A.x - F.x) < FUD_FOG.wide + FUD_FOG.edge;
+    const F = L.FUD, A = fudBoat(s, elapsed);
+    const near = !!A && A.z < F.reach.z && A.z > F.face - F.channel.len && Math.abs(A.x - F.x) < F.reach.x;
     if (near && !U.locked) { U.locked = true; U.lock = 0; }
     U.lock = near ? Math.min(1, U.lock + dt / FUD_LASER.sweep) : Math.max(0, U.lock - dt / FUD_LASER.fade);
     if (!near && U.lock <= 0) U.locked = false;
     for (let i = 0; i < 2; i++) {
       const b = U.lasers[i];
-      if (U.lock <= 0) { b.n.visible = b.spot.visible = false; continue; }
+      if (U.lock <= 0) { b.n.visible = false; continue; }
       if (A) {
         // Sweeping in from off to its side and above, then trembling on it.
         const k = U.locked ? L.smooth(U.lock) : 1, off = (1 - k) * 26, wob = FUD_LASER.wobble;
@@ -5432,8 +5432,6 @@
       const fade = U.locked ? Math.min(1, U.lock * 3) : U.lock, n = b.n;
       n.visible = true; n.position.x = b.x; n.position.y = b.y; n.position.z = b.z;
       n.scale.x = FUD_LASER.wide * (0.85 + 0.15 * Math.sin(elapsed * 23 + i * 1.7)); n.scale.y = b.len; n.scale.z = 1; n.smokeOpacity = fade;
-      b.spot.visible = true; b.spot.position.x = b.tx; b.spot.position.y = b.ty; b.spot.position.z = b.tz;
-      b.spot.scale.x = b.spot.scale.y = FUD_LASER.spot * (0.8 + 0.2 * Math.sin(elapsed * 13 + i)) * fade; b.spot.smokeOpacity = fade;
     }
     // The sockets flare while they hold a boat.
     if (U.lock > 0) { const f = 1 + 0.25 * U.lock; U.eye.scale.x *= f; U.eye.scale.y *= f; U.amber.scale.x *= f; U.amber.scale.y *= f; U.eyeLamp.want = Math.min(1.4, U.eyeLamp.want + 0.4 * U.lock); U.amberLamp.want = Math.min(1.4, U.amberLamp.want + 0.4 * U.lock); }
@@ -5464,7 +5462,7 @@
     for (let c = 0; c < 3; c++) R.fog[c] = BASE_FOG.tint[c] + (FUD_FOG.tint[c] - BASE_FOG.tint[c]) * k;
     const on = Math.hypot(cx - F.x, cz - (F.face - 40)) < FUD_LIFE.seen;
     if (!on) {
-      if (U.on) { U.on = false; for (const list of [U.smoke, U.sparks, U.heads]) for (const p of list) { p.t = -1; p.n.visible = false; } U.lock = 0; U.locked = false; for (const b of U.lasers) b.n.visible = b.spot.visible = false; }
+      if (U.on) { U.on = false; for (const list of [U.smoke, U.sparks, U.heads]) for (const p of list) { p.t = -1; p.n.visible = false; } U.lock = 0; U.locked = false; for (const b of U.lasers) b.n.visible = false; }
       return;
     }
     U.on = true;
@@ -5554,7 +5552,7 @@
     for (let i = 0; i < U.smoke.length; i++) if (U.smoke[i].n.visible) { const n = U.smoke[i].n, roll = n.rotation.z; faceView(n); n.rotation.z = roll; }
     for (let i = 0; i < U.sparks.length; i++) if (U.sparks[i].n.visible) faceView(U.sparks[i].n);
     for (let i = 0; i < U.heads.length; i++) if (U.heads[i].n.visible) { const n = U.heads[i].n; n.rotation.y = Math.atan2(camera.position.x - n.position.x, camera.position.z - n.position.z); }
-    for (let i = 0; i < U.lasers.length; i++) { const b = U.lasers[i]; if (b.n.visible) { laserFace(b); faceView(b.spot); } }
+    for (let i = 0; i < U.lasers.length; i++) { const b = U.lasers[i]; if (b.n.visible) laserFace(b); }
   };
   // Sailed in through the skull's mouth: the visitor's rowboat or the ship they steer, its stem or stern past the
   // dark (keep-layout.js `fudMouth`). The boat stays where it lies, in the mouth; `world.keepFud` says which they
@@ -6974,7 +6972,7 @@
     // West past the shipyard's water, Cold Storj (its fjord inside its shore).
     if (x < L.STORJ.east + 60) { const v = L.storjCoast(x, z); return v > -AREAS.near || (was === "storj" && v > -AREAS.far) ? "storj" : null; }
     // South past the fog, the skull and its mountain.
-    if (z < L.FUD.face + 60 + (was === "fud" ? 20 : 0) && Math.abs(x - L.FUD.x) < 160) return "fud";
+    if (z < L.FUD.reach.z + (was === "fud" ? 20 : 0) && Math.abs(x - L.FUD.x) < L.FUD.reach.x) return "fud";
     // Out between the islet and BIG BTC, Shards.
     { const v = L.shardsDist(x, z); if (v > -AREAS.near || (was === "shards" && v > -AREAS.far)) return "shards"; }
     if (afloat && inCastleWaters(x, z, was === "castle" ? CASTLE_WATERS.hold : 0)) return "castle";

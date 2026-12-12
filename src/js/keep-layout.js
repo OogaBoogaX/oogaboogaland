@@ -959,7 +959,7 @@
   // boat steers round (`[x, z, radius, candle height]`).
   // The face stands twice as far off Citadel Island's south shore as it first did, its fog, rocks and mountain with it.
   const FUD_FACE = -825;
-  const FUD = { x: 0, face: FUD_FACE, fog: { z0: FUD_FACE + 20, z1: FUD_FACE + 200, ease: 60 }, channel: { half: 12.5, len: 34, deep: SEA - 9, top: 19 }, enter: 9, out: 16,
+  const FUD = { x: 0, face: FUD_FACE, fog: { z0: FUD_FACE + 20, z1: FUD_FACE + 400, ease: 70 }, channel: { half: 12.5, len: 34, deep: SEA - 9, top: 19 }, enter: 9, out: 16,
     skull: { cranium: { v: 52, w: 40, a: 36, b: 30, c: 40 }, jaw: { v: 30, w: 27, a: 29, b: 22, c: 29 }, cheek: { u: 27, v: 33, w: 13, a: 9, b: 5.5, c: 12 },
       eye: { u: 17.5, v: 54, a: 10.5, b: 9, c: 13 }, nose: { v0: 39.5, v1: 57, half: 6.6, deep: 11 }, mouth: { half: 22, upper: 18, lower: 20, top: 26, teeth: 6, arch: 9, deep: 34 },
       low: 3, gap: 12.5, tooth: 4.4, chimneys: [[-14.5, 24, 9, 104], [-3.5, 20, 9.5, 110], [13, 24, 9, 111], [2, 33, 1.7, 126], [17, 34, 1.4, 118]], plan: { c: 42, a: 40, b: 46 } },
@@ -977,12 +977,15 @@
     // leaving the lane straight in to the mouth (`lane` either side) clear so a galleon still sails in.
     const want = list.length * 3, lane = 18;
     for (let i = 100; list.length < want && i < 400; i++) {
-      const x = (rand(i, 1) * 2 - 1) * 130, z = FUD.face + 26 + rand(i, 2) * 130, r = 2.2 + rand(i, 3) * 2.2;
+      const x = (rand(i, 1) * 2 - 1) * 160, z = FUD.face + 26 + rand(i, 2) * 300, r = 2.2 + rand(i, 3) * 2.2;
       if (Math.abs(x - FUD.x) < lane + r || !clear(x, z, 22)) continue;
       put(x, z, r, rand(i, 4));
     }
     return list;
   })();
+  // Where the candles begin, out from the skull: the rock farthest out and the widest across, with a margin. The skull's
+  // lasers lock onto a boat inside it and its name is shown there (scene-keep.js).
+  FUD.reach = { z: Math.max(...FUD.rocks.map((k) => k[1])) + 25, x: Math.max(...FUD.rocks.map((k) => Math.abs(k[0] - FUD.x))) + 40 };
   /** How far (x, z) lies inland of the mountain's shore behind the skull, negative out at sea. */
   const fudDist = (x, z) => { const M = FUD.mountain; return M.r - Math.hypot(x - M.x, z - M.z) + (noise(x * 0.045 + 31, z * 0.045 + 87) - 0.5) * 2 * M.wobble; };
   /** The mountain's own height at (x, z): cliffs straight up out of the sea to a ridged dome, or the sea bed off it. */
