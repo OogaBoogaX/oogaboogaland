@@ -69,7 +69,7 @@
   };
   // Mirror the right eye about the portrait centre. Leave a dark brow under
   // the gold trim and one eye width of shadow between the luminous cores.
-  const portrait = Object.freeze({ eyeU: .522, eyeV: .348, faceZ: .065 });
+  const portrait = Object.freeze({ eyeU: .522, eyeV: .340, faceZ: .065 });
   const outsideTiles = new WeakMap();
   const exteriorTile = tile => {
     if (outsideTiles.has(tile)) return outsideTiles.get(tile);
