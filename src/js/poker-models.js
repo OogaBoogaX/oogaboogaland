@@ -379,7 +379,7 @@
   let lite = false;
   // Dark walnut stays for the back bar and the sofa frames, oxblood leather for the sofas and the table rails, a nero
   // marble for the bar top; the high-roller inlay is the floor's orange.
-  const WOOD = "#3b2519", OXBLOOD = "#5c1a22", ROPE = "#7a1622", NERO = "#2e2a26";
+  const WOOD = "#3b2519", OXBLOOD = "#8b1e39", ROPE = "#7a1622", NERO = "#2e2a26";
   const flat = (w, h, d, color, x = 0, y = 0, z = 0, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
   // A veined marble block at (x, y, z): a moved copy of the kit's cached slab, so a seed is built once however often it is placed.
   const marble = (w, h, d, seed, veins, x, y, z, color = K.WHITE) => M.moved(M.merge(K.slab({ w, h, d, seed, veins, color })), x, y, z);
@@ -461,7 +461,7 @@
     ...[-1, 1].flatMap(sz => [-1, 1].map(sx => flat(0.08, 0.08, 0.08, GOLD, 0.19 + sx * 0.32, 0.04, sz * 1.85))),
     ...SOFA_CUSHIONS.flatMap(z => [box(0.46, 0.08, 1.14, OXBLOOD, 0.08, 0.36, z), box(0.12, 0.4, 1.14, OXBLOOD, 0.36, 0.6, z)]),
     ...[-1, 1].flatMap(s => [box(0.74, 0.26, 0.2, OXBLOOD, 0.19, 0.45, s * 1.87), flat(0.74, 0.03, 0.2, GOLD, 0.19, 0.595, s * 1.87)]));
-  // A lounge armchair to sit the sofa's company, in the same oxblood leather on walnut with gold feet and arm caps,
+  // A lounge armchair to sit the sofa's company, in the same oxblood velvet on walnut with gold feet and arm caps,
   // built like the sofa about its own origin with its back at +x: seat 0.40, arms 0.56, back 0.85.
   const armchair = () => M.merge(box(0.62, 0.22, 0.86, WOOD, 0.04, 0.19), box(0.45, 0.1, 0.63, OXBLOOD, -0.045, 0.35, 0),
     box(0.18, 0.6, 0.86, OXBLOOD, 0.26, 0.55, 0),
@@ -491,13 +491,26 @@
   };
   // A tiered brass frame for each of the three chandeliers: three rings joined by four slanted arms each to the one
   // above, the top ring's arms meeting a central stem at y 7.6, the stem from the bottom ring's cross up to the vault.
-  const CRYSTAL_RINGS = [[2.1, 6.55, 24, 0.17], [1.45, 5.85, 16, 0.15], [0.8, 5.15, 10, 0.13]];
+  const CRYSTAL_RINGS = [[3.18, 6.55, 24, 0.17], [1.98, 5.85, 16, 0.15], [0.8, 5.15, 10, 0.13]];
   // Raise each complete fixture by half the former gap from the crown ring to the ridge.
   const CHANDELIER_LIFT = (BL.pokerVault.hang(0) - (CRYSTAL_RINGS[0][1] + CRYSTAL_RINGS[0][3])) / 2;
   const CHANDELIER_LIGHT_Y = 6.15 + CHANDELIER_LIFT;
   const chandelierFrame = () => {
     const ring = (r, y, h) => M.lathe({ segments: lite ? 16 : 48, profile: [[r + 0.08, y], [r + 0.08, y + h], [r - 0.08, y + h], [r - 0.08, y], [r + 0.08, y]], color: T.accent });
-    const parts = CRYSTAL_RINGS.map(([r, y, , h]) => ring(r, y, h));
+    const parts = [];
+    for (const [r, y, count, h] of CRYSTAL_RINGS) {
+      parts.push(ring(r, y, h));
+      // Warm up the lip from below and crown the outer tiers with stepped glass pipes.
+      parts.push(M.lathe({ segments: lite ? 16 : 48, color: "#ffda88", emissive: .94,
+        profile: [[r - .065, y - .012], [r + .065, y - .012], [r + .065, y]] }));
+      if (r < 1) continue;
+      for (let k = 0; k < count; k += lite ? 2 : 1) {
+        const a = k * Math.PI * 2 / count, height = .4 + .72 * Math.abs(Math.cos(4 * a));
+        const prism = M.lathe({ segments: 4, color: t => t < .5 ? "#ffcc73" : "#fff6d4", emissive: .89,
+          profile: [[.07, y+h], [.105, y+h+height*.75], [0, y+h+height]] });
+        parts.push(M.moved(prism, r*Math.cos(a), 0, r*Math.sin(a)));
+      }
+    }
     // The stem rises to a turned knop, and from it a gold chain (a plain rod on the lite set) to a rose under the vault's ridge.
     const top = BL.pokerVault.hang(0) - CHANDELIER_LIFT;
     parts.push(flat(1.76, 0.04, 0.04, T.accent, 0, 5.13), flat(0.04, 0.04, 1.76, T.accent, 0, 5.13));
@@ -623,7 +636,10 @@
       const ux = at(b, 0) - at(a, 0), uy = at(b, 1) - at(a, 1), uz = at(b, 2) - at(a, 2), wx = at(d, 0) - at(a, 0), wy = at(d, 1) - at(a, 1), wz = at(d, 2) - at(a, 2);
       const t = k / segments * Math.PI * 2, ox = at(a, 0) - A * Math.cos(t) / SX, oy = at(a, 1) - y, oz = at(a, 2) - B * Math.sin(t) / SZ;
       const dot = (uy * wz - uz * wy) * ox + (uz * wx - ux * wz) * oy + (ux * wy - uy * wx) * oz;
-      M.face(geo, dot < 0 ? [a, d, c, b] : [a, b, c, d], !lite && j === 1 ? (k % 7 ? welt : thread) : rgb);
+      // Gilt keys fold over the rail without raising the playing surface.
+      const key = k % 7 === 0 && (j === 1 || (!lite && j >= 2 && j <= 4));
+      const trim = !lite && j === 1;
+      M.face(geo, dot < 0 ? [a, d, c, b] : [a, b, c, d], key ? thread : trim ? welt : rgb, { emissive: key || trim ? .42 : 0 });
     }
     geo.smooth = true;
     geo.chrome = .085;
@@ -651,17 +667,25 @@
   };
   // The stone top under the felt, 0.52 thick in the middle; its underside bevels up from 0.8 of its radius to a thin lip
   // at 0.7 from 0.9 out, so a seated Ooga's knees and shins, in under the table's edge, pass below it.
-  const stoneTop = (color=T.stone[5],innerCap=0) => M.lathe({ segments: 48, profile: [...STONE_UNDER, [1, FELT_Y - 0.06], [innerCap, FELT_Y - 0.06]], color });
+  const stoneTop = (color=T.stone[5],innerCap=0) => M.lathe({ segments: 48, profile: [...STONE_UNDER,
+    [.988, .708], [1, .714], [1, FELT_Y - .06], [innerCap, FELT_Y - .06]], color: t => t >= .5 && t < .8 ? GOLD : color });
   // A walnut chair with turned legs, an oxblood cushion, a stepped crest and brass finials.
   // Its back stands at -z and the front piping runs 0.27 m forward of the furniture centre.
   const ornateChair = () => {
     const block = lite ? flat : box, segments = lite ? 4 : 6, top = SEAT_TOP;
     const leg = (x, z) => M.moved(M.lathe({ segments, profile: [[0.04, 0], [0.03, 0.18], [0.045, top - 0.11]], color: T.wood }), x, 0, z);
+    // Velvet channels with brass edges on both faces of the backrest.
+    const cushion = block(.56, .42, .06, OXBLOOD, 0, .72, -.21);
+    for (const f of cushion.faces) f.emissive = .18;
+    const piping = lite ? [] : [-1, 1].flatMap(side => [
+      flat(.016, .38, .066, "#b94055", side*.112, .72, -.21),
+      flat(.023, .4, .07, GOLD, side*.281, .72, -.21, .38)
+    ]);
     const finial = x => M.moved(M.lathe({ segments, profile: [[0, 0], [0.045, 0.02], [0.05, 0.055], [0.022, 0.095], [0, 0.12]], color: GOLD, emissive: 0.15 }), x, 0.97, -0.25);
     return M.merge(block(0.75, 0.07, 0.56, T.wood, 0, top - 0.075, -0.01), block(0.68, 0.04, 0.52, OXBLOOD, 0, top - 0.02, 0.01),
       leg(-0.3, 0.22), leg(0.3, 0.22), leg(-0.3, -0.24), leg(0.3, -0.24),
       block(0.07, 0.58, 0.08, T.wood, -0.34, 0.65, -0.25), block(0.07, 0.58, 0.08, T.wood, 0.34, 0.65, -0.25),
-      block(0.56, 0.42, 0.06, OXBLOOD, 0, 0.72, -0.21), flat(0.6, 0.04, 0.07, T.wood, 0, 0.5, -0.25),
+      cushion, ...piping, flat(0.6, 0.04, 0.07, T.wood, 0, 0.5, -0.25),
       block(0.76, 0.06, 0.1, T.wood, 0, 0.94, -0.25), flat(0.44, 0.05, 0.09, T.wood, 0, 0.995, -0.25), flat(0.2, 0.04, 0.08, T.wood, 0, 1.04, -0.25),
       flat(0.4, 0.02, 0.02, GOLD, 0, 0.995, -0.198), finial(-0.34), finial(0.34));
   };
@@ -747,7 +771,7 @@
     // the felt; Satoshi's table also keeps its stitched rail and its founder's chair (`art`).
     built.stand = yield* at(sideTable);
     for (const [key, felt, leather] of [
-      [0,"#315442","#833639"],[1,"#343933","#574538"],[2,"#173b5d","#29344b"],[3,"#484037","#42342d"],
+      [0,"#315442","#833639"],[1,"#17433c","#68343a"],[2,"#173b5d","#29344b"],[3,"#10544f","#6e2434"],
       [4,"#394b33",OXBLOOD],[5,"#5e3635","#5b3532"],[6,"#292d39","#201e28"],[7,"#324049","#353038"]
     ]) {
       yield* at(() => null);

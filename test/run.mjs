@@ -41178,6 +41178,10 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
       return { early, first, last, rose, end, bells };
     };
     const a = run(800,false,false), b = run(1250,false,false), quiet = run(800,true,true);
+    const score=BL.pokerBlockLight, hash="0".repeat(63)+"f";
+    if(score.cadence(hash,0)!==0 || score.cadence(hash,7)!==1 ||
+       score.milestone(840000)!==2 || score.milestone(2016)!==1 || score.milestone(2017)!==0)
+      throw Error("Incorrect lantern pattern or milestone");
     return { sync: JSON.stringify(a) === JSON.stringify(b), a, quiet };
   })()`);
   const { a, quiet } = crossing;
@@ -41487,14 +41491,18 @@ scene("poker", { label: "chapel book", query: "character=portlandhodl&room=loung
       click("Garden");const trees=dialog.querySelector("select").options.length;
       click("Light this tree");__ooga.advance(.08,1/30);
       const lit=!dialog.open && H.hollowLights[4]>1.45;
+      open();click("Garden");click("Light the grove");__ooga.advance(.08,1/30);
+      const grove=Array.from({length:8},(_,i)=>H.hollowLights[8*i+4]>1.45).every(Boolean);
+      open();click("Garden");click("Extinguish my lights");__ooga.advance(.08,1/30);
+      const cleared=H.hollowLights[4]<=1.45;
       open();click("Hearth");click("Open observatory");
       const eye=document.querySelector(".den-eyepiece"),view=eye.open && !dialog.open && D.camera.position.y>50;
       eye.querySelector('[aria-label="Leave telescope"]').click();
-      return {empty,days,old,current,trees,lit,view,left:!eye.open && D.camera.position.y<50};
+      return {empty,days,old,current,trees,lit,grove,cleared,view,left:!eye.open && D.camera.position.y<50};
     }finally{s.headers=prior;H.away();}
   })()`);
   record("chapel book: recent and offline leaves, a real successor at halving, the January vigil, eight trees and sky return",
-    result.empty && result.days && result.old && result.current && result.trees===8 && result.lit && result.view && result.left,JSON.stringify(result));
+    result.empty && result.days && result.old && result.current && result.trees===8 && result.lit && result.grove && result.cleared && result.view && result.left,JSON.stringify(result));
 } }] });
 scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: { initScript: POKER_FOG_SPOT }, steps: [{ name: "WebGL reload inside the fog", why: "rule: on WebGL as on Canvas 2D a reload partway over the bridge paints the fog bank first, never the hall it hides", run: async b => {
   const first = await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP,kind:__ooga.renderer.kind}))()`);
@@ -47509,6 +47517,22 @@ const pokerCrossingChecks = (BL) => {
     Math.abs(C.LAND_Z - (C.FOG_Z - 60)) < 1e-9 && C.progress(C.HEAD_Z) === 0 && C.progress(C.LAND_Z) === 1 && Math.abs(C.progress((C.HEAD_Z + C.LAND_Z) / 2) - 0.5) < 1e-9,
     JSON.stringify({ head: C.HEAD_Z, edge: C.WATER_EDGE_Z, fog: C.FOG_Z, land: C.LAND_Z }));
   {
+    const bay=C.LOOKOUT;
+    const beyond=BL.pokerCrossingModels.beyondHall;
+    const view={position:{x:bay.z,y:2,z:0},target:{x:bay.z-8,y:1,z:0},fov:Math.PI/3,orthoMix:0};
+    const forward=beyond(view,2);
+    view.target.z=8;
+    const side=beyond(view,2);
+    view.target.x=bay.z+8;
+    record("crossing: the hidden hall returns on a turn before it enters a wide shot",
+      forward && !side && !beyond(view,2),JSON.stringify(view));
+    record("crossing: symmetric overlooks admit walkers both ways, reject corners and outside steps",
+      bay.z===C.HEAD_Z-C.LENGTH/2 && [-1,1].every(side=>{
+        const x=C.X+side*(C.HALF+bay.reach-r-.05),z=bay.z+2;
+        return C.worldZone(z,-x)===C.ZONE.BRIDGE && C.clear(C.X,z,x,z,r) && C.clear(x,z,C.X,z,r) &&
+          !C.clear(x,z,x+side*.2,z,r) && !C.clear(C.X,z+2*bay.half,x,z,r) && !C.clear(x,z,C.X,z-3*bay.half,r) &&
+          !C.clear(C.X,bay.z,x,bay.z,r);
+      }),JSON.stringify(bay));
     // Rule: the island is about three times the old 44.5 by 46.0 m rectangle in ground a walker has inside its parapet,
     // and the chapel stands well inside that parapet: 18 m clear in every direction from each wall corner.
     const I = C.ISLE, P = C.PARAPET;
@@ -56359,7 +56383,8 @@ const raceRigChecks = async () => {
     // Only moonlitWater changes here, with backwash, cloud shadows and distance haze.
     // Phase 5 adds filtered shallows, crest light and broken lamp trails in moonlitWater.
     // Ember Den filters brass and velvet highlights, adds mineral halos and projects the waterfront into the waves.
-    "45f520f803766258459b59208aba10ecc5a0a1c1c6e6021492ecf56eeda85fac",
+    // Only moonlitWater changes, for reflected stars, plankton and the new lamp positions.
+    "17f5fa0aec1b10637811d5750c8a8beb3389dbf99a39f797456cb96198d07272",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
@@ -60914,6 +60939,17 @@ const pokerRoomChecks = async (BL) => {
   pokerGlazingChecks(BL);
   pokerCrossingChecks(BL);
   pokerAquariumChecks(BL);
+  // Preserve the original family artwork. Re-render the viewing angles before approving a new plate.
+  for (const [name,digest] of [
+    ["damask-map","0c59620e1ff07c5a42454cb65a4ceac0d28116af010e19b444162db87523d5f2"],
+    ["family-glass-art","68feee05fb10e161601c8e6c359dffe80f3e901d95989009acf2e4d5695ab92a"],
+    ["timeline-art","f416f497de6fe4879485f58e0dc9ddfdd7eec5bfe085a2243dc05b4733eda7f2"],
+    ["birth-sky","06efc9b6665d166db519a42f39438a5ca24142696be034cc284113e7fb217a77"]
+  ]) {
+    const data=readFileSync(join(root,"src/js/poker-"+name+".js"),"utf8").replace(/\r\n/g,"\n");
+    const actual=createHash("sha256").update(data).digest("hex");
+    record("poker chapel: original "+name+" artwork",actual===digest,actual);
+  }
   // Every visitor sees the stained-glass light peak at the same UTC minute throughout the year.
   for (const month of [0, 6]) {
     const peak = Date.UTC(2026, month, 15, 16, 30);

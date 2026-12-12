@@ -1038,9 +1038,23 @@ vec3 moonlitWater(out vec3 bright) {
   light+=vec3(.73,.94,.98)*lace;
   // A low silver fringe catches the windward side of breaking waves.
   light+=vec3(.18,.30,.36)*(shelf*crest*(.5+roll));
+  // Pin the star field to the reflection ray. The shorter chop breaks it into flecks.
+  if (fine>0.0 && sky>0.0) {
+    vec2 stars=r.xz*(35.0/(1.0+r.y));
+    vec2 cell=fract(stars)-.5;
+    float seed=hash21(floor(stars));
+    float star=smoothstep(.90,1.0,seed)*(1.0-smoothstep(.001,.039,dot(cell,cell)));
+    float planet=max(dot(r,vec3(-.600,.480,.640)),0.0);
+    light+=(vec3(.51,.79,1.)*star+vec3(.22,.52,.82)*smoothstep(.987,1.,planet))*fine*sky;
+  }
+  // Advected ribbons and plankton borrow the wave field and vanish in the distance.
+  float bloomBand=1.0-smoothstep(.01,.23,abs(setWave+.78*crossSea-.44*roll));
+  light+=vec3(.012,.32,.29)*bloomBand*(.24+crest+fine*smoothstep(.29,.47,chop))*swell;
   // Only the nearest lamp along the bank contributes. Break its warm pool
   // into fragments with the same wave normals that catch the moon.
-  float bank=abs(p.y)-uWaterLamps.z;
+  float middle=.5*(uWaterLamps.x+uWaterLamps.w+uWaterLamps.y);
+  float bay=uWaterLamps.w*(1.0-smoothstep(.8,1.28,abs(p.x-middle)/max(.01,uWaterLamps.w)));
+  float bank=abs(p.y)-uWaterLamps.z-bay;
   if (uWaterLamps.w>0.0 && abs(bank)<8.0) {
     float along=uWaterLamps.x-p.x;
     float post=clamp(floor(along/uWaterLamps.w+.5)*uWaterLamps.w,0.0,uWaterLamps.x-uWaterLamps.y);

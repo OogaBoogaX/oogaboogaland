@@ -778,7 +778,7 @@
       for(let i=0;i<backlog.length;i++)dock(backlog[i],i);
     };
     const update = (dt, time, calm=false, floorVisible=true, camera=null) => {
-      aquarium.update(dt,time,calm);
+      aquarium.update(dt,time,calm,camera);
       for(const s of streaks)if(s.visible){
         s.position.x-=dt*.52;s.position.y-=dt*1.72;
         if(s.position.y<16.8 || calm)s.visible=false;
