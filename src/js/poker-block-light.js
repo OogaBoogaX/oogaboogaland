@@ -120,11 +120,17 @@
   };
   // Hold the crossing until a common room-clock beat. Header timestamps are miner
   // estimates. Never use them to replay an old event on arrival or after a tab wakes.
+  // Eight paired lanterns read the final eight nibbles in bridge order.
+  const cadence = (hash,index) => (parseInt(hash[hash.length-8+(index&7)],16)||0)/15;
+  const milestone = height => height>0 && height%210000===0 ? 2 : height>0 && height%2016===0 ? 1 : 0;
   const procession = (lanterns, crowns, salons) => {
     const C = BL.pokerCrossing, beats = lanterns.map(n => 5 + 10 * C.progress(n.position.z));
-    let epoch = -Infinity, struck = false, active = false, tone = 1;
+    let epoch = -Infinity, struck = false, active = false, tone = 1, occasion = 0;
+    const accents=new Float32Array(beats.length);
     const pulse = (age, at, half) => ramp(1 - Math.abs(age - at) / half);
-    const start = (now, height) => {
+    const start = (now, height, hash="") => {
+      occasion=milestone(height);
+      for(let i=0;i<accents.length;i++)accents[i]=hash.length===64?cadence(hash,i>>1):.5;
       epoch = Math.ceil(now / 4000) * 4000;
       active = true; struck = false;
       tone = .88 + (height % 7) * .02;
@@ -137,17 +143,20 @@
       const still = calm ? .38 * pulse(t, 10, 10) : 0;
       for (let i = 0; i < crowns.length; i++) crowns[i].glow = 1 + .66 * (calm ? still : pulse(t, 3.8, 2.5));
       for (let i = 0; i < lanterns.length; i++) {
-        lanterns[i].glow = 1 + 1.8 * tone * (calm ? still : pulse(t, beats[i], 1.65));
+        const lead=pulse(t,beats[i],1.65), response=pulse(t,beats[i]+1.63,.92);
+        const echo=occasion ? .18*occasion*pulse(t,19.8-.27*(beats[i]-5),1.24) : 0;
+        lanterns[i].glow=1+1.8*tone*(calm?still:lead*(.78+.44*accents[i])+response*.46*accents[i]+echo);
       }
-      salons.blockGlass(calm ? still : pulse(t, 17.5, 4.5));
+      const crest=pulse(t,17.5,4.5),after=occasion*.23*pulse(t,20.3,1.65);
+      salons.blockGlass(calm?still:crest+after);
       if (!struck && t >= 17) {
         struck = true;
-        if (audible && t < 17.65) audio.blockChime(C.FRONT_Z, -C.X, true);
+        if (audible && t < 17.65) audio.blockChime(C.FRONT_Z, -C.X, true, occasion);
       }
       active = !done;
       return done ? Infinity : t;
     };
     return { start, step, pulse };
   };
-  BL.pokerBlockLight = { create, procession };
+  BL.pokerBlockLight = { create, procession, cadence, milestone };
 })();

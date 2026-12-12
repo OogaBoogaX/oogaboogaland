@@ -50,10 +50,11 @@
       const dx=Math.cos(angle),dy=Math.sin(angle),u=x*dx+y*dy,v=y*dx-x*dy;
       const ripple=.32*Math.sin(v*.18+1.4*Math.sin(u*.055)+id)+.15*Math.sin(v*.49-u*.035);
       const skin=kind==="hearth" && pixels[4*i]>pixels[4*i+1] && pixels[4*i+1]>pixels[4*i+2] && pixels[4*i+1]>115;
-      const strength=skin?.23:1;
+      // Keep faces soft, catch a tighter highlight along the raised bead of lead.
+      const strength=skin?.23:1,bead=skin?1:1+.29*came[i];
       const sx=came[x?i-1:i]-came[x+1<w?i+1:i],sy=came[y?i-w:i]-came[y+1<h?i+w:i];
-      bytes[i*4]=128+Math.round(84*(sx-ripple*dy*strength));
-      bytes[i*4+1]=128+Math.round(84*(sy+ripple*dx*strength));
+      bytes[i*4]=128+Math.round(84*(sx*bead-ripple*dy*strength));
+      bytes[i*4+1]=128+Math.round(84*(sy*bead+ripple*dx*strength));
       bytes[i*4+2]=Math.round(255*came[i]);
       bytes[i*4+3]=Math.round(128+100*ripple*strength);
     }

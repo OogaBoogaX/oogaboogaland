@@ -78,6 +78,15 @@
         }
         for(const y of [.35,1.72])leaf.push(rail([side*(cx-.42),y],[side*(cx+.42),y],-.04,.10,moulding));
       }
+      // Hammered brass leaves split from the lock rail, clear of the knocker.
+      for(const cx of [.59,1.61]){
+        for(const hand of [-1,1]){
+          const tip=side*(cx+.29*hand);
+          leaf.push(rail([side*cx,.57],[tip,1.02],-.098,.043,polished),
+            rail([tip,1.02],[side*cx,1.49],-.098,.043,copper));
+        }
+        leaf.push(block(side*cx,1.02,-.098,.085,.21,.049,polished));
+      }
       const rosetteY=4.76,rosetteX=side*.66;
       const ring=(x,y,radius,tube,color)=>M.moved(M.turnedX(M.torus(radius,tube,color,0,20,6),Math.PI/2),x,y,-.085);
       leaf.push(ring(rosetteX,rosetteY,.342,.027,copper));

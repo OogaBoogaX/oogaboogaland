@@ -17,6 +17,8 @@
   const DECK_UNDER = DECK_Y + BL.pokerFloor.gallery.CODE_BED - .04;
   const SPAN = 5, FOG_Z = HEAD_Z - 18 * SPAN, WATER_EDGE_Z = FOG_Z + 3.5;
   const SPACE = 60, LENGTH = HEAD_Z - FOG_Z + SPACE, LAND_Z = HEAD_Z - LENGTH;
+  const LOOKOUT = Object.freeze({ z: HEAD_Z - LENGTH / 2, half: SPAN, reach: SPAN });
+  const onLookout = (x,z,r) => Math.abs(z-LOOKOUT.z)<=LOOKOUT.half-r && Math.abs(x-X)<=HALF+LOOKOUT.reach-r;
   // The island's outline, |dx/a|^n + |dz/b|^n <= 1 about (cx, cz), its north rim at LAND_Z; the parapet stands on it,
   // `t` thick inside the rim and `h` high.
   const ISLE = Object.freeze({ cx: X, cz: LAND_Z - 41.5, a: 40, b: 41.5, n: 4 }), PARAPET = Object.freeze({ h: 0.9, t: 0.5 });
@@ -78,7 +80,7 @@
   const zoneAt = (x, z) => {
     if (inChapel(x, z)) return ZONE.CHAPEL;
     if (rim(x, z, 0) || inGap(x, z, 0)) return ZONE.ISLAND;
-    if (Math.abs(x - X) <= HALF && z >= LAND_Z && z <= HEAD_Z) return ZONE.BRIDGE;
+    if (onDeck(x,z,0) || onLookout(x,z,0)) return ZONE.BRIDGE;
     return ZONE.HALL;
   };
   // The deck and the island's ground, each inset by the body's radius, meet on the line z = LAND_Z - r: the deck
@@ -135,6 +137,20 @@
     }
     const aDeck = onDeck(ax, az, r), bDeck = onDeck(bx, bz, r);
     if (aDeck && bDeck) return true;
+    // Two overlapping rectangles. A diagonal must pass through their overlap, in either direction.
+    const aBay=onLookout(ax,az,r), bBay=onLookout(bx,bz,r);
+    if (aBay || bBay) {
+      for(let side=-1;side<=1;side+=2){
+        const seat=X+side*(HALF+LOOKOUT.reach-1.4), dx=.315+r, dz=.95+r;
+        if((Math.abs(ax-seat)>dx || Math.abs(az-LOOKOUT.z)>dz) &&
+           meetsBox(ax,az,bx,bz,seat-dx,seat+dx,LOOKOUT.z-dz,LOOKOUT.z+dz))return false;
+      }
+    }
+    if (aBay && bBay) return true;
+    if (aDeck && bBay || bDeck && aBay) {
+      const edge=X+Math.sign((aDeck?bx:ax)-X)*(HALF-r);
+      return Math.abs(az+(bz-az)*(edge-ax)/(bx-ax)-LOOKOUT.z)<=LOOKOUT.half-r;
+    }
     const aIsle = onIsland(ax, az, r), bIsle = onIsland(bx, bz, r);
     if (!(aDeck || aIsle) || !(bDeck || bIsle)) return false;
     // The ground inside the parapet is convex, and so is it with the gap's column; a move with an end off it (on the
@@ -191,7 +207,7 @@
   // The island, its interior and the mist share one local frame, facing back towards the casino.
   const worldZone = (x,z) => zoneAt(-z,x);
   const worldBank = (x,z) => inBank(-z,x);
-  BL.pokerCrossing = Object.freeze({ worldZone, worldBank, X, HEAD_Z, LENGTH, LAND_Z, HALF, DECK_Y, DECK_UNDER, FORECOURT, APRON, CHAPEL, FRONT_Z, CHAPEL_Z, BACK_Z, DOOR_HALF,
+  BL.pokerCrossing = Object.freeze({ worldZone, worldBank, LOOKOUT, X, HEAD_Z, LENGTH, LAND_Z, HALF, DECK_Y, DECK_UNDER, FORECOURT, APRON, CHAPEL, FRONT_Z, CHAPEL_Z, BACK_Z, DOOR_HALF,
     WATER_EDGE_Z, SPAN, FOG_Z, SPACE, ISLE, PARAPET, GAP_HALF, rim,
     PIER, SURROUND, BLOCKS, GROVE, ISLAND, ZONE, progress, zoneAt, clear, meetsBox, BANK, THICK, START, ENTER, SWAP, OPEN, ZOOM_MAX, inBank, veil });
 })();
