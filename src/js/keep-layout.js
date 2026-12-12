@@ -570,7 +570,7 @@
     // north. A stand never leaves its berth: taking its helm puts out the visitor's own ship of its kind from there
     // (`instance`, scene-keep.js `spawnShip`), and the stand stays for the next. `hull` is how many of the red towers'
     // balls each stands.
-    { scale: 0.35, role: "docked", drive: true, stand: true, hull: 8, cast: -5, home: { x: -165, z: -85.15, yaw: -Math.PI / 2 } },
+    { scale: 0.5, role: "docked", drive: true, stand: true, hull: 8, cast: -5, home: { x: -173, z: SHIPYARD.piers[0].z0 - LONGSHIP.beam * 0.5 - 0.35, yaw: -Math.PI / 2 } },
     { scale: 0.13, role: "docked", drive: true, stand: true, hull: 3, cast: 3, home: { x: -165, z: SHIPYARD.piers[0].z1 + LONGSHIP.beam * 0.13 + 0.35, yaw: -Math.PI / 2 } },
     // Each lies hard against its pier or the quay (the galleon under its brow, the great longship under its plank), so
     // a ship put out from it is first warped off sideways, `cast` m across (port is +), clear of the timber and, for
