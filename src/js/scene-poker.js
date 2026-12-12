@@ -4478,7 +4478,7 @@
     gameCtx = { crowd: null, cue: (name, x, z) => { if (audio) audio.cue(name, x, z); } };
     crowd = BL.pokerCrowd.create({ root: room.root, fx, barService: terrace.barService, walkable: BL.pokerModels.walkable, spots: BL.pokerModels.spots(), publicState,
       others: () => crowdBodies, visitor: () => crowdBodies[0] === ownBody ? ownBody : null,
-      day: Math.floor(Date.now() / 86400000), arrival: entranceView && seatTable<0, cap: crowdCap(), onStep, lite: renderer.kind === "canvas2d" });
+      day: Math.floor(Date.now() / 86400000), arrival: entranceView && seatTable<0, crossing: true, cap: crowdCap(), onStep, lite: renderer.kind === "canvas2d" });
     crowd.makeRoom(playersHere(), camera);
     gameCtx.crowd = crowd;
     seatSmokes = Array.from({ length: SEAT_SMOKES }, (_, i) => BL.pokerCrowd.smoke({ root: room.root, lite: renderer.kind === "canvas2d", seed: 7919 * (i + 1) }));

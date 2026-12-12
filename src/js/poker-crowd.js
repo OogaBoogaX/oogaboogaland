@@ -261,7 +261,7 @@
   // `hand`, `winner` and `allIn`, nothing else. The lounges' seats (`lounge` spots) hold residents, outside the cap:
   // one a seat (on the lite set the sofas' seats only), seated for good, sipping and watching the room. The smokers
   // among the members (`traits.outfit.cigar`) each carry a `smoke` batch.
-  const create = ({ root, fx, walkable, spots, publicState, others, day, cap, barService = null, onStep = null, visitor = null, arrival = false, lite = false }) => {
+  const create = ({ root, fx, walkable, spots, publicState, others, day, cap, barService = null, onStep = null, visitor = null, arrival = false, crossing = false, lite = false }) => {
     const C = BL.pokerCrowdModels, Cr = BL.crew, GAIT = Cr.GAIT, TYPES = C.TYPES, LINES = C.LINES, Mth = BL.math;
     const TABLE_N = BL.pokerModels.TABLES.length, doorZ = BL.pokerModels.EXIT_Z;
     const paths = router(walkable), cast = C.castFor(day, Infinity);
@@ -274,6 +274,7 @@
         spot: null, tx: 0, tz: 0, pending: false, reached: false, stuck: 0, armRZ: 0, armLZ: 0, baseY: 0, bodyRadius: 0.4,
         rest: new Float32Array(8), sway: 0, backX: 0, backZ: 0, trailing: false, smoke: null, gesture: rand() * TAU,
         heed: 0, look: 0, lookX: 0, lookZ: 0, looking: false,
+        social: false, wagered: false, favorite: -1, visits: 0, lastLine: -1,
         slide: { fromX: 0, fromZ: 0, toX: 0, toZ: 0, fromYaw: 0, toYaw: 0, t: 0, time: 0, next: "", seat: 0 },
         waypoint: [wp], gait: 0, gaitPhase: 0, gaitMix: 0, closeSide: 0, closeBack: false,
         // What it is about: `job` (serve, patrol, boss, and the escort's fetch, await, escort and escorted), the table it
@@ -419,7 +420,63 @@
       }
       return best;
     };
+    // A pair from the existing cast meets inside the olive trees. Only the
+    // straight, clear promenade lies outside the hall's routing grid.
+    const west = BL.pokerGlazing.WEST_X + 3.7;
+    const lane = side => ({ kind: "meet", x: west, z: side * .68, yaw: -Math.PI / 2 });
+    const lanes = [lane(-1), lane(1)], pair = [null, null];
+    let outing = 0, meetTime = 0, departure = 45;
+    const available = m => m.on && !m.away && m.root && !m.agent && !m.pending && !m.partner &&
+      !m.job && m.type !== "drunk" && m.game < 0 && m.table < 0 &&
+      (m.state === "idle" || m.state === "walk" || m.state === "chat");
+    const invitePair = initial => {
+      let a = null, b = null, da = Infinity, db = Infinity;
+      for (const m of members) {
+        if (initial ? !m.on : !available(m)) continue;
+        const d = (m.x - west) ** 2 + m.z ** 2;
+        if (m.type === "lady" && d < da) { a = m; da = d; }
+        if ((m.type === "businessman" || m.type === "highRoller") && d < db) { b = m; db = d; }
+      }
+      if (!a || !b) { outing = 8; return; }
+      pair[0] = a; pair[1] = b; meetTime = 38;
+      for (let i = 0; i < 2; i++) {
+        pair[i].job = "promenade";
+        if (!initial) go(pair[i], lanes[i]);
+      }
+    };
+    const promenade = dt => {
+      if (!pair[0]) { if ((outing -= dt) <= 0) invitePair(false); return; }
+      const a = pair[0], b = pair[1];
+      if (a.job !== "promenade" || b.job !== "promenade" || a.away || b.away || (meetTime -= dt) <= 0) {
+        for (const m of pair) if (m.job === "promenade") {
+          m.job = "";
+          if (m.state === "meet") idle(m, .5);
+          if (m.state === "strollWest") m.want = Math.PI / 2;
+        }
+        pair[0] = pair[1] = null; outing = 35;
+      } else if (a.state === "meet" && b.state === "meet") {
+        a.state = b.state = "strollWest";
+        a.want = b.want = -Math.PI / 2;
+        meetTime = 60;
+      }
+    };
+    const strollWest = (m, dt) => {
+      const out = m.want < 0, end = BL.pokerCrossing.HEAD_Z - 14;
+      faceTo(m, dt);
+      const distance = Math.abs(turnTo(m.yaw,m.want)) < .4 ? 1.25 * dt : 0;
+      m.x = Math.max(end, Math.min(west, m.x + (out ? -distance : distance)));
+      m.phase = (m.phase + distance * STRIDE) % TAU;
+      Cr.poseGait(m, GAIT.walk, m.phase); style(m, true);
+      m.root.position.x = m.x; m.root.position.y = m.baseY + BL.pokerGlazing.westSillHeight(m.x);
+      if (!quiet && m.job) m.parts.head.rotation.y = Math.sign(m.z) * (out ? -1 : 1) * .33 * Math.max(0,Math.sin(m.gesture));
+      if (out && m.x <= end) m.want = Math.PI / 2;
+      if (!out && m.x >= west) { m.job = ""; idle(m,.4); }
+    };
     const enterFloor=(m,s) => {
+      if (m.job === "promenade") {
+        const start = lanes[m === pair[0] ? 0 : 1];
+        place(m, start.x, start.z, start.yaw); m.state = "meet"; return;
+      }
       if (m.barWait && (m.id === "waiter-1" || m.id === "waiter-2") && spotFree(m.barWait, m)) {
         standAt(m, m.barWait);
         return;
@@ -611,6 +668,17 @@
     };
     // The next spot by the guest's weights, for the high roller the busiest table's rail.
     const guestSpot = m => {
+      // Guests remember their last bet across visits. Social guests stop to
+      // talk first, regulars try their familiar rail before a quieter game.
+      if (m.type !== "drunk") {
+        if (!m.social && (m.wagered || m.type === "lady")) {
+          const chat = freeIn(m, byKind.group) || freeIn(m, byKind.bar);
+          if (chat) return chat;
+        }
+        if (m.favorite >= 0 && !m.wagered && m.rand() < .7) {
+          for (const s of byKind.game) if (s.game === m.favorite && spotFree(s,m)) return s;
+        }
+      }
       const rail=quietRail(m);
       if(rail) return rail;
       const d = DEST[m.type];
@@ -658,6 +726,12 @@
       if (m.partner) cancelEscort(m);
       if (m.job !== "boss") m.table = -1;
       if (m.away) { m.job = "leave"; send(m, -DOOR_X, doorZ - DOOR_IN, null); return; }
+      // Stagger departures. The guest remains in the pool during the
+      // crossing, separate from the places surrendered to live players.
+      if (m.social && m.wagered && departure <= 0 && m.type !== "drunk") {
+        departure = 24 + m.rand()*18;
+        m.job = "depart"; send(m,-DOOR_X,doorZ-DOOR_IN,null); return;
+      }
       let s;
       // With no bar place free it waits a step from the bar, not where its last stop left it.
       if (m.type === "waiter") {
@@ -679,10 +753,14 @@
       if (m.job === "fetch") { escortGo(m); return; }
       if (m.away) { if (m.reached && m.job === "leave") m.state = "out"; else idle(m, 0.5); return; }
       if (m.job === "escort") { if (m.partner) m.partner.partner = null; m.partner = null; m.job = ""; next(m); return; }
+      if (m.job === "depart" && m.reached) { m.state = "out"; return; }
       if (!m.reached || !s) {
         if (m.job === "escorted") { if (m.partner) cancelEscort(m); m.job = ""; }
         idle(m, m.reached ? 2 + m.rand() * 4 : 0.5);
         return;
+      }
+      if (m.job === "promenade" && s.kind === "meet") {
+        settle(m, s.yaw, "meet", 0); return;
       }
       if (m.job === "serve") {
         // Come to wait by the bar: no stop of the round, so it looks again shortly.
@@ -701,7 +779,10 @@
       else if (s.kind === "game") { m.table = -1; m.game = s.game; settle(m, s.yaw, "watch", 18 + 24 * m.rand()); }
       else if (s.kind === "rail" || s.kind === "cage" || s.kind === "rope") { m.table = s.table; settle(m, s.yaw, "watch", s.kind === "cage" ? 5 + 4 * m.rand() : 6 + 14 * m.rand()); }
       else if (s.kind === "glass") settle(m, s.yaw, "watch", 8 + 12 * m.rand());
-      else if (s.kind === "group" || s.kind === "bar") settle(m, s.yaw, "chat", s.kind === "group" ? 10 + 15 * m.rand() : 6 + 10 * m.rand());
+      else if (s.kind === "group" || s.kind === "bar") {
+        m.social = true;
+        settle(m, s.yaw, "chat", s.kind === "group" ? 10 + 15 * m.rand() : 6 + 10 * m.rand());
+      }
       else idle(m, 2 + m.rand() * 4);
     };
     // Straight to (x, z) over `seconds`, eased, with no walkable test, then into state `next`: a seat's last gap.
@@ -806,7 +887,14 @@
       m.talk = TALK; bubbles++;
       return true;
     };
-    const speak = m => { const lines = LINES[m.type]; return bubbles < BUBBLES && m.talk <= 0 && sayLine(m, lines[Math.floor(m.rand() * lines.length)]); };
+    const speak = m => {
+      if (bubbles >= BUBBLES || m.talk > 0) return false;
+      const lines = LINES[m.type];
+      let i = Math.floor(m.rand() * lines.length);
+      if (i === m.lastLine) i = (i + 1) % lines.length;
+      if (!sayLine(m, lines[i])) return false;
+      m.lastLine = i; return true;
+    };
     // The guests watching table t cheer or put a hand to their head, and one of them says something.
     const react = (t, cheer) => {
       let said = false;
@@ -827,7 +915,7 @@
       for (let k = 0; k < members.length; k++) {
         const m = members[k];
         if (!atGame(m, g)) continue;
-        if (cue === GAME.BET) { if (m.rand() < 0.75) { m.bet = seconds; n++; } continue; }
+        if (cue === GAME.BET) { if (m.rand() < 0.75) { m.bet = seconds; m.wagered = true; m.favorite = g; n++; } continue; }
         n++;
         if (cue === GAME.LEAN) m.gameLean = seconds;
         else if (cue === GAME.CHEER) m.cheer = CHEER;
@@ -863,11 +951,28 @@
         m.job = "boss"; m.table = t; m.hand = hand; next(m);
       }
     };
+    // Invite at most two nearby guests once per significant hand. Their
+    // existing route slots and the normal rail reservations bound the work.
+    const gather = t => {
+      const table = BL.pokerModels.TABLES[t];
+      for (let n = 0; n < 2; n++) {
+        let guest = null, best = 11*11;
+        for (const m of members) if (available(m)) {
+          const d = (m.x-table.x)**2 + (m.z-table.z)**2;
+          if (d < best) { best = d; guest = m; }
+        }
+        if (!guest) return;
+        const s = freeIn(guest,railsBy[t]);
+        if (!s) return;
+        go(guest,s);
+      }
+    };
     const poll = () => {
       for (let t = 0; t < TABLE_N; t++) {
         publicState(t, view);
         const pot = view.pot, phase = view.phase, hand = view.hand, winner = view.winner, allIn = view.allIn, playing = phase !== "waiting";
         live[t] = playing ? 1 : 0;
+        if (playing && winner < 0 && (pot >= BIG_POT || allIn) && bigHand[t] !== hand && allInHand[t] !== hand) gather(t);
         if (playing && pot >= BIG_POT && bigHand[t] !== hand) { bigHand[t] = hand; bossTo(t, hand); }
         if (playing && allIn && allInHand[t] !== hand) { allInHand[t] = hand; react(t, false); }
         if (hand === hands[t] && winners[t] < 0 && winner >= 0) react(t, true);
@@ -1058,7 +1163,13 @@
       m.phase = (m.phase + dt * m.speed * STRIDE) % TAU; m.step = 0;
       faceTo(m, dt); m.root.position.x = m.x; m.root.position.z = m.z;
       Cr.poseGait(m, GAIT.walk, m.phase); style(m, true);
-      if (way > 0 && m.z >= doorZ + DOOR_OUT) { m.on = false; park(m); }
+      if (way > 0 && m.z >= doorZ + DOOR_OUT) {
+        if (m.away) { m.on = false; park(m); }
+        else {
+          m.social = m.wagered = false; m.visits++;
+          place(m, DOOR_X, doorZ + DOOR_OUT, Math.PI); m.state = "in";
+        }
+      }
       else if (way < 0 && m.z <= doorZ - DOOR_IN) { m.job = ""; next(m); }
     };
     const slideStep = (m, dt) => {
@@ -1119,6 +1230,8 @@
       listener=eye?.position || eye;
       conversation = elapsed * 1.13; quiet = calm;
       if (buildPending) { if (!building) startBuild(); else if (++starved > BUILD_STARVED) buildInFrame(); }
+      if (crossing) promenade(dt);
+      departure -= dt;
       bucket(dt);
       pollClock += dt;
       if (pollClock >= POLL) { pollClock = 0; poll(); }
@@ -1163,7 +1276,9 @@
           } else m.heed = 0;
           m.look = Mth.lerp(m.look, aim, leanMix);
         }
-        if (st === "walk") { walking++; walk(m, dt); }
+        if (st === "strollWest") { walking++; strollWest(m, dt); }
+        else if (st === "meet") { faceTo(m,dt); stand(m); }
+        else if (st === "walk") { walking++; walk(m, dt); }
         else if (st === "out" || st === "in") { walking++; cross(m, dt); }
         else if (st === "idle") {
           m.clock -= dt;
@@ -1279,6 +1394,7 @@
     };
     setSpots(spots);
     setCap(cap);
+    if (crossing) invitePair(true);
     return { update, setCap, makeRoom, liveGeometry, stats: () => stat, dispose, members, residents, send, approach, returnGuest, find: paths.find, gameCue, gameSay, gameShooter, gameAt, gameCount };
   };
 
