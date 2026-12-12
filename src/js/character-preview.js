@@ -96,7 +96,8 @@
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
       box.minY = Infinity; box.maxY = -Infinity;
       const corner = (fn) => BL.scene.traverseVisible(root, (node) => {
-        if (!node.geometry || !node.geometry.verts) return;
+        // An empty mesh (a published build may keep one) has no bounds to frame.
+        if (!node.geometry || !node.geometry.verts || !node.geometry.verts.length) return;
         const b = BL.scene.boundsOf(node.geometry), m = node.world;
         for (let i = 0; i < 8; i++) {
           const x = i & 1 ? b.max[0] : b.min[0], y = i & 2 ? b.max[1] : b.min[1], z = i & 4 ? b.max[2] : b.min[2];
