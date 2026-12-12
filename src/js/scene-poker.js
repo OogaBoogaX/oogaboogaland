@@ -221,12 +221,13 @@
   // so returning from a background tab cannot extend the show.
   let blockLightStart = -Infinity;
   const RIBBON_MS = 5200;
-  let blockLight, compactFloor, coarsePointer, motionPreference;
+  let blockLight, procession, compactFloor, coarsePointer, motionPreference;
   const motionChanged = () => { calm = motionPreference.matches; };
   const onDenBlock = (x,z,height) => {
     if(document.hidden)return;
     blockLightStart = Date.now();
     blockLight.start(blockLightStart,height);
+    procession.start(BL.net.serverNow(),height);
     salons.heirlooms?.block(height,salon===0 && !calm);
     engineBlockAge = 0;
     const door = BL.pokerSalons.DOORS[0];
@@ -4190,6 +4191,7 @@
       input.add(seat.node, { kind: "spectatorSeat", label: seat.label }); targets.push(seat.node);
     }
     blockLight = BL.pokerBlockLight.create(room);
+    procession = BL.pokerBlockLight.procession(crossingBridge.lanterns, room.glazing.crowns, salons);
     for(const [n,action] of [[room.hall.iceChain.links[0].node,"replay"],[room.hall.iceChain.socket,"replay"],
       [salons.iceExhibit.specimen,"record"],[salons.iceExhibit.signer,"signer"]]){
       input.add(n,{kind:"vaultIce",action,priority:action==="signer"?1:0});targets.push(n);
@@ -4577,12 +4579,14 @@
       doorOpen=salons.entry?.swing(near?Math.hypot(p.x-C.FRONT_Z,p.z+C.X):Infinity,dt) ?? 0;
     }
     const hearthPulse=salons.hearth?.(elapsed,calm) ?? 0;
+    const rite = procession.step(BL.net.serverNow(), calm, audio, !document.hidden && salon !== 1);
+    const gardenAge = rite - 14;
     renderOpts.windTime=calm?0:undefined;
     if(chapelShown && salon<0 && salons.gardenLife){
       const wind=calm?0:performance.now()*.001%3600;
       renderOpts.windTime=wind;
       const p=avatar.root.position,C=BL.pokerCrossing;
-      salons.gardenLife(dt,calm,wind,elapsed,Math.hypot(p.x-C.FRONT_Z,p.z+C.X),doorOpen,(now-blockLightStart)*.001,renderer.quality,chapelPoint(p));
+      salons.gardenLife(dt,calm,wind,elapsed,Math.hypot(p.x-C.FRONT_Z,p.z+C.X),doorOpen,gardenAge,renderer.quality,chapelPoint(p));
     }
     if(salon===0 || doorOpen>0)salons.wind(elapsed,calm,renderer.quality);
     if(salon===0)salons.heirlooms.update(dt,calm,renderer.quality,chapelPoint(avatar.root.position),audio);
@@ -4997,6 +5001,13 @@
     // changing its sheets, the bridge lamps or the chapel's projected light.
     renderOpts.bloomStrength=hallFill.bloomStrength+(loungeFill.bloomStrength-hallFill.bloomStrength)*fillK-.038*smooth(veil.sky);
     fogFill(fillK);
+    if (rite !== Infinity && veilT > 0 && salon < 0) {
+      // Tint the existing fog without changing its coverage, opacity or eye beams.
+      const glow = veil.sheets * (calm ? .12 : .38) * procession.pulse(rite, 5 + 10 * veilT, 2.6);
+      crossFog[0] += (.96 - crossFog[0]) * glow;
+      crossFog[1] += (.56 - crossFog[1]) * glow;
+      crossFog[2] += (.17 - crossFog[2]) * glow;
+    }
     // The desert's bounced light comes up with the clearing mist and falls away at the chapel sill.
     if(chapelLit){
       const gardenLight=smooth(1-veil.sky)*(1-fillK);
@@ -5024,7 +5035,13 @@
         const x=lights[i];lights[i]=lights[i+2];lights[i+2]=-x;
       }
     }
-    if(chapelLit && salon<0)BL.pokerChapelLights.illuminate(lights,BL.pokerSalons.ROOMS[0],elapsed,calm,doorOpen,fillK,blockAge*.001);
+    if(chapelLit && salon<0)BL.pokerChapelLights.illuminate(lights,BL.pokerSalons.ROOMS[0],elapsed,calm,doorOpen,fillK,gardenAge);
+    if (chapelLit && rite !== Infinity && fillK > 0) {
+      const gain = fillK * (calm ? .18 : .65) * procession.pulse(rite, 18, 4);
+      for (let i = 8; i < 8 + salons.windowLights.length; i += 8) {
+        lights[i+4] *= 1 + gain; lights[i+5] *= 1 + gain; lights[i+6] *= 1 + gain;
+      }
+    }
     if (veil.set === 1) renderOpts.lightCount = 0;
     if (salon < 0 && !inLowerCore && camera.position.x > 17 && Math.abs(camera.position.z) < 11) {
       // Borrow the two far-end table lamps for the brass lanterns while looking out from this bay.
@@ -5254,7 +5271,7 @@
     room.games.dispose(); for (const cashier of room.cashiers) cashier.dispose();
     cashAsked = 0; pendingCashier = null; gameCtx.crowd = gameCtx.cue = null; gameCtx = null;
     market.dispose();market=null;weather=null;
-    unlistenBlock(); unlistenBlock = null; blockLight = compactFloor = coarsePointer = null;
+    unlistenBlock(); unlistenBlock = null; procession = blockLight = compactFloor = coarsePointer = null;
     motionPreference.removeEventListener("change",motionChanged);
     htlcHud.dispose(); htlcHud = null; factoryReady.reset(); factoryReady = null; bolt = -1; departing = null; exitHeld = false;
     finishBridgePose();salons.dispose();
