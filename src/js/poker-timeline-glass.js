@@ -477,10 +477,10 @@
         const top=rect[1]+rect[3]*(j%2?.31:.67),drop=rand()*(top-1);
         const x=p.x+dx*drop,y=top-drop,z=p.z+rect[0]+rect[2]*rand()+dz*drop;
         if(Math.abs(z)>BL.pokerCrossing.CHAPEL.d/2-.65 || drop<.65)continue;
-        const g=clouds[j%2],s=.007+.018*rand()**3;
+        const g=clouds[j%2],s=.009+.022*rand()**3;
         const a=M.pushVert(g,x-s,y,z),b=M.pushVert(g,x+s,y,z);
         const c=M.pushVert(g,x,y+s*1.4,z+s),d=M.pushVert(g,x,y-s*1.4,z+s);
-        for(const face of [[a,b,c],[b,a,d],[a,c,d],[b,d,c]])M.face(g,face,[255,218,142],{emissive:1});
+        for(const face of [[a,b,c],[b,a,d],[a,c,d],[b,d,c]])M.face(g,face,j%2?[255,222,158]:[215,228,255],{emissive:1});
       }
     }
     return clouds.map(geometry=>{

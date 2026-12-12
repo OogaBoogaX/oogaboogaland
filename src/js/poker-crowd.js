@@ -913,8 +913,10 @@
         const beat = .5 + .5 * Math.sin(3.1 * m.gesture + m.index);
         const talk = voice * voice * (.53 + .47 * beat);
         p.armL.rotation.x -= .72 * talk;
-        headX += .12 * listen * beat - .067 * talk;
-        lean += .045 * listen;
+        p.armL.rotation.z += .18 * talk * beat;
+        const nod = listen * listen * beat;
+        headX += .16 * nod - .067 * talk;
+        lean += .052 * listen + .026 * nod;
       }
       lean += m.lean;
       // At a gaming table, leaning on its rail, further in while the wheel slows or the dice fly.

@@ -230,10 +230,10 @@
         for(let i=0;i<windowLight.dust.length;i++){
           const n=windowLight.dust[i],t=calm?0:time*(.21+i*.064);
           n.visible=tier==="high" || (tier==="medium" && i===0);
-          n.position.x=.13*Math.sin(t+i);
-          n.position.y=.23*Math.sin(t*1.31+i*3);
+          n.position.x=.19*Math.sin(t+i)+.047*Math.sin(t*3.2);
+          n.position.y=.31*Math.sin(t*1.31+i*3);
           n.position.z=.12*Math.cos(t*.8+i);
-          n.glow=.91+.34*Math.sin(t*2.5+i*3);
+          n.glow=1.04+.37*Math.sin(t*2.5+i*3);
         }
       };
       // Crop the bookmatched marble at the edges of each wall.

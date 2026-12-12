@@ -793,7 +793,9 @@
     const place = (x, z) => {
       const dx = x - EAR.x, dz = z - EAR.z, flat = Math.hypot(dx, dz), r = flat / CUE_REF;
       AT.level = 1 / (1 + r * r);
-      AT.pan = flat > 0.5 ? Math.max(-1, Math.min(1, (dx * -EAR.fz + dz * EAR.fx) / flat)) * CUE_PAN * Math.min(1, flat / 3) : 0;
+      // Cross the listener smoothly. Distant table sounds spread into the room.
+      const side = (dx * -EAR.fz + dz * EAR.fx) / Math.max(3, flat);
+      AT.pan = Math.max(-1, Math.min(1, side)) * CUE_PAN * (.74 + .26 * AT.level);
       return flat;
     };
     // The first voice of `pool` free now from `from` on, or null. A voice the music has scheduled a note on is busy
@@ -917,7 +919,9 @@
     const crossingSound = (time, chapel, transmission) => {
       if (!shore && (!chapel || muted || document.hidden)) return;
       const s = shore || (shore = openShore()), at = ctx.currentTime;
-      const inside = Math.max(0, (chapel - .6) * 2.5);
+      // Stone reflections build under the vault and spill out through open doors.
+      const entry = Math.max(0, (chapel - .6) * 2.5);
+      const inside = entry * entry * (3 - 2 * entry) * (1 - .28 * transmission);
       if (mixChanged(s.inside, inside, .004)) s.wet.gain.setTargetAtTime(s.inside = inside, at, .08);
       const fade = Math.min(1, chapel * 12);
       const open = fade * fade * (3 - 2 * fade) * transmission;
@@ -987,7 +991,11 @@
           mix.strings = 0;
         }
       }
-      if (ear.place) BL.pokerMusicSpace.spatial(ear, mix);
+      if (ear.place) {
+        BL.pokerMusicSpace.spatial(ear, mix);
+        // Take the edge off distant music outdoors without changing either score's gain.
+        mix.damp *= 1 + .24 * mix.damp;
+      }
       stepJazz();
       if (stringBus && !quartetStarted && !muted && (mix.strings > 0 || ear.car != null)) startConcert();
       if (stream) stream.sync();

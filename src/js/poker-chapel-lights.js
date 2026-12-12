@@ -480,8 +480,8 @@
     return (time,calm,distance,opening,age,tier,walker)=>{
       petals(time,calm,distance,tier,walker);
       const t=calm?0:time,approach=Math.min(1,Math.max(0,(54-distance)/30));
-      const flicker=calm?0:.081*Math.sin(t*4.8)+.043*Math.sin(t*8.7)+.026*Math.sin(t*15.1);
-      flame.glow=.92+flicker;
+      const flicker=calm?0:.063*Math.sin(t*4.8+.51*Math.sin(t*1.2))+.032*Math.sin(t*8.7)+.014*Math.sin(t*15.1);
+      flame.glow=.86+flicker;
       flame.scale.y=1+flicker;
       flame.position.y=-.36*flicker;
       for(let i=0;i<arch.length;i++){
@@ -494,7 +494,7 @@
         const wave=calm?0:pulse((age-i*.38-.8)/1.1);
         // A gust travels between rows as the doors swing. The lights follow
         // their own branches while the trunks and all eight roots stay put.
-        const bend=calm?0:(.048+.083*opening+.052*approach)*Math.sin(t*1.36-i*.69);
+        const bend=calm?0:(.048+.083*opening+.052*approach)*(.82*Math.sin(t*1.36-i*.69)+.32*Math.sin(t*.83+i*1.27));
         row.leaves.position.x=bend;
         row.leaves.glow=.12+.46*approach+.58*sweep;
         row.leaves.highlight=wave;

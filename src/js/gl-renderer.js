@@ -996,30 +996,38 @@ vec3 moonlitWater(out vec3 bright) {
     float dist=max(0.0,(dot(square,square)-1.0)*inv);
     float reach=1.0-smoothstep(.2,4.8,dist);
     float wave=sin(5.3*dist+2.3*t+roll*4.0+crossSea);
-    slope+=grad*inv*(.092*reach*swell*wave);
+    // The returning ripple travels outwards through the incoming crest.
+    float backwash=sin(3.7*dist-1.55*t+crossSea*3.0);
+    slope+=grad*inv*(reach*swell*(.085*wave+.041*backwash));
     // Translucent shallows and broken swash follow the actual garden rim.
     // Keep the narrow lip out of distant, subpixel views.
     shelf=(1.0-smoothstep(.0,6.5,dist+.85*roll))*swell;
     float lip=dist-.48-.29*sin(1.67*t+3.0*roll)-.34*crossSea;
     float wash=(1.0-smoothstep(.06,.49,abs(lip)))*smoothstep(-.28,.21,chop+roll);
-    lace=fine*(.74*wash+reach*smoothstep(.56,1.16,wave+.82*chop)*(.42+.58*roll));
+    float froth=smoothstep(.46,1.25,wave+.48*backwash+.88*chop);
+    lace=fine*(.85*wash+reach*froth*(.51+.65*roll));
   }
   vec3 n=normalize(vec3(slope.x,1.0,slope.y));
   vec3 eye=normalize(uEye-vWorld),r=reflect(-eye,n);
   float fres=pow(1.0-clamp(abs(dot(n,eye)),0.0,1.0),3.0);
   float sky=smoothstep(-.08,.44,r.y);
-  vec3 deep=mix(vec3(.014,.105,.16),vec3(.028,.35,.39),.5+swell*(roll+.36*crossSea));
+  vec3 deep=mix(vec3(.012,.064,.149),vec3(.022,.28,.36),.5+swell*(roll+.36*crossSea));
   vec3 reflection=mix(vec3(.038,.10,.18),vec3(.19,.40,.54),sky);
-  deep=mix(deep,vec3(.035,.47,.43)+vec3(.05,.16,.13)*crossSea,.72*shelf);
+  deep=mix(deep,vec3(.036,.52,.49)+vec3(.05,.16,.13)*crossSea,.79*shelf);
   vec3 col=mix(deep,reflection,.24+.68*fres);
   // A broad ribbon of moonshine and small, silver facets in its core.
   float moon=max(dot(r,uLightDir),0.0);
   // Short, travelling facets catch the core while the long swell carries the halo.
   float facet=smoothstep(-.13,.29,chop+.48*roll-.36*crossSea);
-  float silver=(.34*pow(moon,32.0)+(1.62+fine*(1.84*facet-.72))*pow(moon,340.0))*swell;
+  float silver=(.39*pow(moon,23.0)+(1.28+fine*(2.02*facet-.84))*pow(moon,290.0))*swell;
   float crest=smoothstep(.20,.42,chop+.43*crossSea)*fine;
   vec3 light=vec3(.69,.87,1.0)*silver+vec3(.088,.36,.40)*crest*sky;
-  light+=vec3(.53,.87,.85)*lace;
+  // Slow cloud cover modulates moonlight alone, leaving the lamp pools steady.
+  float cloud=vnoise(p*.034+wind*.19);
+  float shade=smoothstep(.31,.79,cloud);
+  col*=1.0-.17*shade;
+  light*=1.0-.44*shade;
+  light+=vec3(.68,.93,.96)*lace;
   // Only the nearest lamp along the bank contributes. Break its warm pool
   // into fragments with the same wave normals that catch the moon.
   float bank=abs(p.y)-uWaterLamps.z;
@@ -1032,8 +1040,9 @@ vec3 moonlitWater(out vec3 bright) {
     float glimmer=exp2(-5.2*offset*offset-.51*abs(bank))*smoothstep(.04,.42,fleck);
     light+=vec3(1.0,.50,.14)*(.22*pool+(.42+2.08*fine)*glimmer);
   }
-  bright=light*.48;
-  return col+light;
+  float haze=.46*smoothstep(38.0,175.0,length(uEye-vWorld));
+  bright=light*(.48*(1.0-haze));
+  return mix(col+light,vec3(.088,.155,.255),haze);
 }
 vec3 waterShade(vec3 lit, vec3 n, out vec3 bright) {
   float t = uWindTime;
@@ -2073,6 +2082,11 @@ void main() {
       vec2 nearest = vec2(clamp(vWorld.x, uPolishRegion.x, uPolishRegion.y), uPolishRegion.z);
       float polish = uPolishRegion.w > 0.0 ? 1.0 - smoothstep(0.47, 1.0, distance(vWorld.xz, nearest) / uPolishRegion.w) : 0.0;
       float weight = vGlossScale * mix(sheen, 0.64 + 0.23 * pow(1.0 - facing, 4.0), polish);
+      // In the casino a grazing angle resolves the lamps in the softer floor reflection.
+      if (uPolishRegion.w > 0.0) {
+        soft = mix(soft, reflected, .32 * (1.0 - facing));
+        weight *= 1.0 + .24 * (1.0 - polish) * (1.0 - facing);
+      }
       oColor = vec4(soft * weight, polish * weight);
       oBright = vec4(0.0);
       return;
@@ -4471,13 +4485,16 @@ uniform float uDiffuseFloor;`)
     }
     // The chapel faces east. Trace in the same local frame as its baked glass atlas.
     vec3 chapelPoint = vec3(-vWorld.z,vWorld.y,vWorld.x);
+    // Slow light changes across the nave. Keep the projected panes
+    // registered to their frames and freeze with the scene's wind clock.
+    float veil = .5 + .5 * sin(.23*uWindTime + .19*chapelPoint.z + .11*chapelPoint.x);
     vec3 glassLight = vec3(uProjectionDirection.z,uProjectionDirection.y,-uProjectionDirection.x);
     ivec2 atlasSize = textureSize(uCharacterProjection,0);
     float slots = float(atlasSize.x / atlasSize.y);
     vec2 roofUV = 0.5 + (chapelPoint.xz-uProjectionVault.xy)/uProjectionVault.zw;
     if (min(roofUV.x,roofUV.y)>=0.0 && max(roofUV.x,roofUV.y)<=1.0) {
       vec3 skyGlass = texture(uCharacterProjection,vec2((slots-1.0+roofUV.x)/slots,roofUV.y)).rgb;
-      lightFactor += skyGlass * (0.60 * max(n.y,0.0));
+      lightFactor += skyGlass * ((.54 + .31*veil) * max(n.y,0.0));
     }
     float distanceToGlass = (uProjectionOrigin.x - chapelPoint.x) * uProjectionShape.w;
     vec3 hit = chapelPoint + distanceToGlass * uProjectionDirection;
@@ -4504,10 +4521,10 @@ uniform float uDiffuseFloor;`)
         // returns a broader, lightly coloured highlight as it tips toward the eye.
         vec3 halfVector = glassLight + normalize(viewTowardEye(vWorld));
         float facing = max(dot(n,halfVector)*inversesqrt(max(dot(halfVector,halfVector),1e-8)),0.0);
-        leafSheen = transmission * (.21 * pow(facing,12.0) * max(incidence,0.0));
+        leafSheen = transmission * (.21 * pow(facing,12.0) * max(incidence,0.0) + .22*rim);
         incidence = max(incidence,-.38*incidence);
       }
-      lightFactor += transmission * (1.36 * max(incidence,0.0));
+      lightFactor += transmission * ((1.23 + .56*veil) * max(incidence,0.0));
     }
   }
   vec3 lit = base * lightFactor + leafSheen;`);
