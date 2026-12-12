@@ -161,6 +161,14 @@
    v.push(lens(.697*Math.sin(a),crestY+.697*Math.cos(a),-1.251,k%6?.019:.035));
  }
  for(const side of [-1,1]){
+   // A brass pair of downlights below the arch on either side.
+   for(const xx of [1.37,2.53]){
+     const x=side*xx,y=crown(x)-.31;
+     v.push(beam([x,y+.146,-1.4],[x,y,-1.16],.041,brass,.58),
+       lat(x,y-.095,-1.155,[[.141,0],[.141,.029],[.102,.057],[.072,.148],[0,.148]],bronze,.55,10),
+       lat(x,y-.098,-1.155,[[.137,0],[.15,.012],[.145,.035]],gold,.75,10),
+       lens(x,y-.082,-1.155,.096,"#ffe5ac",1.14));
+   }
    // Gather the velvet at the tieback. Adjacent pleats share the same
    // hem, waist and header, so the folds stay closed from both sides.
    v.push(box(side*4.09,2.145,-1.487,2.03,3.45,.136,"#481426",.41));
@@ -452,9 +460,13 @@
      [s*(.338-.023*Math.abs(j)),.028+j*.064,-.065],.009,brass,.58));
  }
  deskParts.push(lyre(.237,.029,-.081));
- const scoreLines=M.geometry(),sepia=BL.math.hexToRgb("#703f2e");
+ const scoreLines=M.geometry(),turnRules=M.geometry(),sepia=BL.math.hexToRgb("#703f2e");
  // Thin rules lie on the paper, without building a box for every line.
  function rule(x,y,w,h){
+   const z=x>0?.0035:-.0035;
+   const k=M.pushVert(turnRules,Math.abs(x),y,z);
+   M.pushVert(turnRules,Math.abs(x+w),y,z);M.pushVert(turnRules,Math.abs(x+w),y+h,z);M.pushVert(turnRules,Math.abs(x),y+h,z);
+   M.face(turnRules,[k,k+1,k+2,k+3],sepia,{emissive:.34});
    const j=M.pushVert(scoreLines,x,y,.049);
    M.pushVert(scoreLines,x+w,y,.049);M.pushVert(scoreLines,x+w,y+h,.049);M.pushVert(scoreLines,x,y+h,.049);
    M.face(scoreLines,[j,j+1,j+2,j+3],sepia,{emissive:.34});
@@ -473,6 +485,8 @@
  }
  deskParts.push(scoreLines);
  const musicDesk=M.merge(...deskParts);
+ const paper=M.merge(turnRules,box(.194,0,0,.366,.455,.005,"#ffe6ba",.62),
+   box(.375,0,0,.004,.452,.006,"#e1b474",.55));
  function instrument(tone,cello){
    // Local +y runs from the end button to the scroll. Both plates and
    // the ribs share the same outline so the corners meet without cracks.
@@ -482,6 +496,9 @@
      [.219,.136],[.248,.201],[.253,.26],[.233,.329],[.194,.379],[.138,.414],[.071,.432],[0,.44]];
    const outline=shape.concat(shape.slice(1,-1).reverse().map(([x,y])=>[-x,y]));
    const shell=M.geometry(),rib=cello?.102:.079;
+   // Warm glints on the curved ribs and purfling, baked into the
+   // existing facets. No transparent second shell or reflection pass.
+   const amber=BL.math.hexToRgb("#bd5826"),glint=BL.math.hexToRgb("#ffd08b");
    let last;
    function course(radius,z,color,glow=.5){
      const ring=outline.map(([x,y])=>M.pushVert(shell,x*radius,y*radius,z));
@@ -489,7 +506,9 @@
        const rgb=BL.math.hexToRgb(color);
        for(let j=0;j<ring.length;j++){
          const n=(j+1)%ring.length;
-         M.face(shell,[last[j],last[n],ring[n],ring[j]],rgb,{emissive:glow});
+         const shine=j===3 || j===4 || j===18 || j===29 || j===43;
+         const c=shine && z===.074 ? amber : shine && z===.098 && radius===.948 ? glint : rgb;
+         M.face(shell,[last[j],last[n],ring[n],ring[j]],c,{emissive:c===rgb?glow:.73});
        }
      }
      last=ring;
@@ -507,7 +526,7 @@
    course(.948,.098,"#efae60");
    course(.928,.098,"#4d1e0d");
    course(.847,.108,"#9b401b");
-   course(.66,.124,tone);
+   course(.66,.124,tone,.57);
    const crown=M.pushVert(shell,0,0,.139),top=BL.math.hexToRgb(tone);
    for(let j=0;j<last.length;j++)M.face(shell,[last[j],last[(j+1)%last.length],crown],top,{emissive:.57});
    pieces.push(shell);
@@ -562,7 +581,11 @@
      [[0,0],[.05,0],[.047,.018],[.03,.026],[0,.026*side]],"#c56729",.54,10),side*pi/2));
    return M.merge(...pieces);
  }
- const footShade=M.merge(oval(0,0,0,1.41,.003,.82,"#58142a",.4),oval(0,.002,0,1.12,.003,.60,"#46112a",.37));
+ // Four pools of amber on velvet. The fading rings and lamps are static
+ // so the table lights keep their slots and Canvas can reuse the wash.
+ const pool=M.merge(oval(0,-.001,0,2.15,.002,1.59,"#731d32",.48),
+   oval(0,0,0,1.92,.002,1.38,"#822437",.49),oval(0,.001,0,1.71,.002,1.17,"#922937",.51));
+ const footShade=M.merge(pool,oval(0,0,0,1.41,.003,.82,"#58142a",.4),oval(0,.002,0,1.12,.003,.60,"#46112a",.37));
  for(let i=0;i<4;i++){
  const cello=i===3, x=[-3.37,-1.19,1.15,3.36][i],dz=[.05,-.51,-.51,.05][i],turn=[.49,.16,-.18,-.5][i];
  const seat=put(band,null,x,.448,dz,turn);
@@ -588,7 +611,7 @@
  };
  moving.push(spine,pivot);
  // Faceted dinner jacket, ivory shirt, satin revers, folded silk and studs.
- const coat=[],silk="#343436",ivory="#fff0d1";
+ const coat=[],silk="#393638",ivory="#fff0d1";
  const panelAt=(points,z,c,e=.47)=>M.moved(M.prism(points,.027,c,e),0,0,z);
  coat.push(M.moved(M.prism([[-.425,.836],[.425,.836],[.493,1.55],[.348,1.759],
      [-.348,1.759],[-.493,1.55]],.45,"#101012",.41),0,0,.29),
@@ -601,6 +624,7 @@
    fold([[.023,1.08],[.411,1.63],[.294,1.61],[.352,1.77],[.215,1.77]],.55,silk);
    fold([[0,1.66],[.174,1.556],[.247,1.76]],.57,ivory,.77);
    fold([[.025,1.594],[.146,1.554],[.146,1.696],[.025,1.66]],.595,"#791935",.65);
+   fold([[.304,1.61],[.363,1.77],[.352,1.77],[.294,1.61]],.553,"#b28a53",.53);
    coat.push(beam([.39*side,1.67,.2],[.42*side,1.51,.41],.292,"#141416"));
  }
  for(const y of [1.01,1.17,1.32,1.45])coat.push(box(0,y,.571,.038,.037,.024,brass,.74));
@@ -627,7 +651,9 @@
  desk.rotation.x=-Math.atan2(2.04-.965,Math.hypot(sx,sz-.44));
  // A miniature part on each stand. Group the attacks into spreads of at
  // most forty, preferring a written rest near the end for a page turn.
- const notation=put(desk,null), leaf=put(desk,box(.194,0,0,.369,.46,.005,"#fae4b3",.68),0,0,.058);
+ const leftPage=put(desk,null),rightPage=put(desk,null);
+ const leaf=put(desk,paper,0,0,.057);
+ const front=put(leaf,null,0,0,-.046),verso=put(leaf,null,0,0,.046,pi);
  leaf.visible=false;
  moving.push(leaf);
  const books=new WeakMap();
@@ -640,53 +666,75 @@
        const gap=part[k][0]-part[k-1][1];
        if(gap>pause){pause=gap;end=k;}
      }
-     pages.push({first,end,turn:Math.min(.5,pause*.01),ink:null});
+     pages.push({first,end,turn:Math.min(.58,Math.max(.29,pause*.01)),left:null,right:null});
      first=end;
    }
    books.set(part,pages);
    return pages;
  }
- // Flat ink shares a single mesh per spread. Only the face looking at the
- // musician carries notes, including two heads for a double stop.
- function printNotes(part,first,end){
-   const g=M.geometry(),color=BL.math.hexToRgb(ink);
-   function mark(x,y,w,h){
-     const k=M.pushVert(g,x,y,.051);
-     M.pushVert(g,x+w,y,.051);M.pushVert(g,x+w,y+h,.051);M.pushVert(g,x,y+h,.051);
-     M.face(g,[k,k+1,k+2,k+3],color);
-   }
+ // Print once per side. A spread follows the pitches and rhythms of its
+ // player's part. During a turn the old recto and new verso travel together.
+ function printNotes(part,first,end,side){
+   const g=M.geometry(),color=BL.math.hexToRgb(ink),paperX=side*.195;
+   const mark=(x,y,w,h,slant=0)=>{
+     const j=M.pushVert(g,x,y,.051);
+     M.pushVert(g,x+w,y+slant,.051);M.pushVert(g,x+w,y+h+slant,.051);M.pushVert(g,x,y+h,.051);
+     M.face(g,[j,j+1,j+2,j+3],color);
+   };
+   const head=(x,y)=>{
+     const j=M.pushVert(g,x-.011,y-.003,.051);
+     M.pushVert(g,x-.004,y-.007,.051);M.pushVert(g,x+.011,y-.002,.051);
+     M.pushVert(g,x+.011,y+.003,.051);M.pushVert(g,x+.004,y+.007,.051);M.pushVert(g,x-.011,y+.002,.051);
+     M.face(g,[j,j+1,j+2,j+3],color);M.face(g,[j,j+3,j+4,j+5],color);
+   };
+   const center=[72,69,60,51][i];
+   const pitch=n=>.006*Math.max(-5,Math.min(5,Math.round((n-center)*.58)));
    for(let n=first;n<end;n++){
-     const k=n-first,x=(k<20?-.194:.194)-.126+.062*(k%5);
-     const y=.147-Math.floor(k%20/5)*.099;
-     const row=part && part[n];
-     const center=[72,69,60,51][i];
-     const top=row ? Math.max(-.026,Math.min(.026,(row[2]-center)*.0035)) : Math.sin(k*5+i)*.018;
-     mark(x-.01,y+top-.006,.02,.012);
-     const up=top<=0 || (row && row[3]);
-     mark(up ? x+.007 : x-.01,y+top-(up ? 0 : .032),.004,.032);
-     if(row && row[3])mark(x-.01,y+top-.018,.021,.009);
+     const k=n-first,x=paperX-.122+.062*(k%5);
+     const y=.146-Math.floor(k/5)*.099;
+     const row=part && part[n],top=row ? pitch(row[2]) : Math.sin(k*5+i)*.018;
+     const low=row && row[3] ? Math.min(top-.012,pitch(row[3])) : top;
+     const duration=row ? row[1]-row[0] : 38;
+     head(x,y+top);
+     if(low!==top)head(x,y+low);
+     const up=top<=0 || low!==top;
+     const stem=up ? x+.007 : x-.011;
+     mark(stem,y+low-(up?0:.031),.004,.031+top-low);
+     if(duration<36)mark(stem,y+top+(up?.026:-.031),.016,.005,up?-.011:.011);
+     else if(duration>95)mark(x+.014,y+top-.003,.005,.005);
+     if(row && row[4]&2)mark(x-.002,y+.036,.005,.005);
    }
    return g;
  }
- const minuetInk=printNotes(null,0,40);
- notation.geometry=minuetInk;
+ function printSpread(part,page){
+   if(page.left)return;
+   const mid=Math.min(page.first+20,page.end);
+   page.left=printNotes(part,page.first,mid,-1);
+   page.right=printNotes(part,mid,page.end,1);
+ }
+ const minuet={first:0,end:40};
+ printSpread(null,minuet);
  function read(part,index,t){
-   leaf.visible=false;
-   if(!part){notation.geometry=minuetInk;return;}
-   const pages=books.get(part) || book(part);
+   const pages=part && (books.get(part) || book(part));
    let j=0;
-   while(j+1<pages.length && pages[j].end<=index)j++;
-   const page=pages[j];
-   if(!page.ink)page.ink=printNotes(part,page.first,page.end);
-   notation.geometry=page.ink;
-   if(page.turn>=.22 && page.end<part.length){
-     const remaining=part[page.end][0]*.01-t;
-     if(remaining>0 && remaining<page.turn){
-       leaf.visible=true;
-       const u=remaining/page.turn;
-       leaf.rotation.y=-pi*(1-u*u*(3-2*u));
-     }
-   }
+   if(pages)while(j+1<pages.length && pages[j].end<=index)j++;
+   const page=pages ? pages[j] : minuet;
+   printSpread(part,page);
+   leftPage.geometry=page.left;
+   rightPage.geometry=page.right;
+   leaf.visible=false;
+   if(!pages || j+1===pages.length)return;
+   const remaining=part[page.end][0]*.01-t;
+   if(remaining<=0 || remaining>=page.turn)return;
+   const next=pages[j+1];
+   printSpread(part,next);
+   rightPage.geometry=next.right;
+   front.geometry=page.right;
+   verso.geometry=next.left;
+   leaf.visible=true;
+   const u=1-remaining/page.turn;
+   leaf.rotation.y=-pi*u*u*(3-2*u);
+   leaf.rotation.z=.068*Math.sin(pi*u);
  }
  // One orthonormal frame per instrument. +Y runs from tailpiece to scroll,
  // +Z points out of the soundboard and X is perpendicular to all four strings.
@@ -735,6 +783,7 @@
    n.scale.z=Math.hypot(dx,dy,dz);
  };
  const rotated=new Float64Array(3);
+ let shoulderLift=0;
  const arm=side=>{
    const shoulder=put(frame,jacket),wrist=put(frame,cuff);
    if(cello)moving.push(shoulder,wrist);
@@ -746,6 +795,7 @@
        quat.rotateVec(rotated,pivot.quaternion,sx,1.55-waist,.104);
        sx=rotated[0];sy=waist+rotated[1];sz=rotated[2];
      }else sy+=rest[1]-chin.position.y;
+     sy+=shoulderLift*(side>0?.6:1);
      const dx=x-sx,dy=y-sy,dz=z-sz,d=Math.hypot(dx,dy,dz);
      const ux=dx/d,uy=dy/d,uz=dz/d;
      const px=side>0?.39:cello?-.64-.19*resting:-.91+.08*resting,py=side>0?-1:cello?-.82+.35*Math.max(resting,pluck):-.76-.88*pluck;
@@ -759,7 +809,7 @@
      if(resting)wrist.scale.z*=1-.087*resting;
    };
  };
- const skin="#171718",finger="#242425";
+ const skin="#1a191a",finger="#2b2929";
  // The thumb and heel follow the neck. The palm can lean independently.
  const hand=put(held,null), palmMesh=[], fingers=[], leftArm=arm(1);
  if(cello)moving.push(hand);
@@ -798,6 +848,7 @@
  const arch=(x,y,z)=>[x,y*span,z*span];
  const digit=(joints,color,place=neck)=>{
    const g=M.geometry(),rgb=BL.math.hexToRgb(color),rings=[];
+   const rim=BL.math.hexToRgb("#413935");
    for(let j=0;j<joints.length;j++){
      const joint=joints[j],a=joints[Math.max(0,j-1)],b=joints[Math.min(joints.length-1,j+1)];
      const tangent=unit([b[0]-a[0],b[1]-a[1],b[2]-a[2]]);
@@ -808,7 +859,8 @@
      }
      if(j)for(let k=0;k<8;k++){
        const n=(k+1)%8,last=rings[j-1];
-       M.face(g,[last[k],last[n],ring[n],ring[k]],rgb,{emissive:j===2 ? .62 : j===3 ? .41 : .5});
+       const lit=(k===1 || k===2) && j<4;
+       M.face(g,[last[k],last[n],ring[n],ring[k]],lit?rim:rgb,{emissive:lit?.64:j===2?.55:.48});
      }
      rings.push(ring);
    }
@@ -933,7 +985,7 @@
  const tuck=cello ? delta(-.021,.024,.032) : delta(-.013,.04,.018);
  const relax=delta(.017,.024,-.012);
  const pose={a:{},b:{},press:new Float32Array(4),along:new Float32Array(4),across:new Float32Array(4)};
- function perform(t,part,detail,calm,movement){
+ function perform(t,part,detail,calm,movement,look,accent){
    const scored=part && !calm;
    if(scored)BL.pokerPerformance.sample(part,i,t,pose,movement);
    if(detail>0)read(scored ? part : null,pose.index,t);
@@ -954,18 +1006,28 @@
    }
    const swell=scored ? pose.swell : 0,phrase=scored ? pose.phrase : 0;
    const phase=t*1.58+i*.73;
-   const weight=calm ? 0 : scored ? .23+pressure : .61;
-   const sway=weight*(.078*Math.sin(phase)+.043*Math.sin(phase*.49))+.073*stroke+.047*phrase-(cello?.055:0);
-   const lean=weight*(.038+.044*Math.cos(phase*.73))+.069*swell+.051*phrase;
+   const finish=scored ? pose.finish : 0;
+   const breath=calm ? 0 : Math.sin(t*1.77+i*.84);
+   const cue=look*(1-.86*finish)*(1-(scored?pose.close:0));
+   const weight=(calm ? 0 : scored ? .23+pressure+.25*accent : .61)*(1-.86*finish);
+   const sway=weight*(.078*Math.sin(phase)+.043*Math.sin(phase*.49))+.073*stroke+.056*phrase-(cello?.055:0);
+   const lean=weight*(.038+.044*Math.cos(phase*.73))+.069*swell+.059*phrase+.024*accent;
+   shoulderLift=.014*breath+.024*accent+.014*swell-.022*finish;
+   pivot.position.y=waist+.009*breath+.015*accent-.015*finish;
    quat.fromEuler(pivot.quaternion,lean,.42*sway,-sway);
+   // The leader looks across the ensemble and dips into the new line.
+   // The seated player turns less to keep the cheek clear of the scroll.
    const glance=lift*(.5+.5*Math.cos(t*.97+i));
-   quat.fromEuler(nod,.059+lean*.68-.094*swell-.125*phrase,(cello?1:-1)*(.083+glance*.121),.41*sway-.042*swell-.078*phrase);
+   const yaw=(cello?1:-1)*(.083+glance*.121)+cue*(i===0?.43:cello?-.21:-.36);
+   const pitch=.059+lean*.68-.094*swell-.125*phrase+cue*(i===0?.11:-.037)+.078*finish;
+   quat.fromEuler(nod,pitch,yaw,.41*sway-.042*swell-.078*phrase);
    const blink=Math.max(0,1-Math.abs((t+i*1.37)%(4.6+i*.33)-2.25)/.107);
    const close=calm ? 0 : Math.max(blink,scored ? pose.close : 0);
    if(rig.body)rig.body.setEyeClosure(close);
    else{
      spine.rotation.z=-sway;
-     head.rotation.x=.059+lean*.68-.094*swell;
+     head.rotation.x=pitch;
+     head.rotation.y=yaw;
    }
 
    // Start in the bowed pose, then move the grip and rotate independently.
@@ -974,6 +1036,11 @@
    const tilt=crossing*.093+lift*.12;
    quat.fromAxisAngle(bow.quaternion,Y[0],Y[1],Y[2],tilt);
    quat.rotateVecIn(rotated,bow.quaternion,axis);
+   // Roll about the hair itself, leaving the contact line on the string.
+   if(scored && pose.flex && pizz<1){
+     quat.fromAxisAngle(fingerTurn,axis[0],axis[1],axis[2],.084*pose.flex*(1-pizz));
+     quat.multiply(bow.quaternion,bow.quaternion,fingerTurn);
+   }
    const height=lift*.126-pressure*.003;
    const offset=crossing*board.spacing*scale;
    const p=bow.position;
@@ -1065,7 +1132,8 @@
    // On a long fourth-finger reach, carry the palm a little farther
    // and level the knuckles so the index does not hook back over them.
    const pinky=scored ? pose.press[3] : 0, stretch=pinky*extra;
-   const advance=.58*extra+.1*stretch,rise=.4*extra-.08*stretch;
+   const rock=scored ? pose.vibrato*detail*span : 0;
+   const advance=.58*extra+.1*stretch+.006*rock,rise=.4*extra-.08*stretch;
    const length=Math.hypot(advance,depth+rise);
    palm.rotation.x=Math.atan2(advance,depth+rise);
    knuckles.rotation.x=-.65*pinky*palm.rotation.x;
@@ -1085,7 +1153,11 @@
      // fingers on their exact stops when the part calls for a double stop.
      const follow=.5+.18*pinky*(f-1);
      const along=base.y-(extra-advance)*(follow+(1-follow)*extension)-(scored ? pose.along[f]*scale : 0);
-     const clearance=.028*Math.max(0,2-f)*stretch;
+     // The unweighted fingers relax in sequence. A pressed pad is still
+     // constrained to its exact contact, including on double stops.
+     const relaxFinger=scored && detail && down<1 ?
+       detail*span*(.006*Math.sin(t*4.7+f*1.91+i)+.004*pose.vibrato*(f-1.5)) : 0;
+     const clearance=.028*Math.max(0,2-f)*stretch+relaxFinger;
      const high=((.036+.006*f)*scale+clearance)*(1-down*detail)+(.18-rootZ)*span-rise;
      const dy=base.y-(cos*along+sin*high);
      const dz=cos*high-sin*along;
@@ -1105,7 +1177,11 @@
    const time=parts ? clock.movementTime(t)+BL.pokerPerformance.attackLead[movement] : t;
    const distance=eye ? Math.hypot(eye.x,eye.z-stageZ) : 0;
    const detail=Math.max(0,Math.min(1,(11-distance)/4));
-   for(let i=0;i<4;i++)musicians[i](time,parts && parts[i],detail,calm,movement);
+   const music=BL.pokerPerformance,active=parts && !calm;
+   const lead=active ? music.cue(movement,time*100) : 0;
+   const answer=active && detail ? detail*music.cue(movement,time*100-23) : 0;
+   const accent=active ? music.phrase(movement,time*100) : 0;
+   for(let i=0;i<4;i++)musicians[i](time,parts && parts[i],detail,calm,movement,i ? answer : lead*detail,accent);
  };
  if(lite){
    // The three fixtures and their guests share one depth buffer in Canvas.

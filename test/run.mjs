@@ -52647,6 +52647,23 @@ const pokerPortableChecks = async () => {
       [56.8,243.85,93.65,181.3].every((t, track) =>
         at(track, 0, t-.65).close === 1 && at(track, 0, t+.37).close === 1) &&
       at(0, 0, 58.1).close === 0 && at(2, 0, 93.65).close === 1);
+    record("quartet: each last chord holds, releases together, then prepares for the next recording",
+      music.every((parts,m) => {
+        const end=parts[0].at(-1)[1]/100, duration=concert.movementDuration(m);
+        const late=end+Math.min(.94,(duration-end)*.55);
+        const lower=at(m,0,late).lower;
+        return lower>.1 && parts.every((part,i) => at(m,i,end+.12).lower===0 &&
+          at(m,i,late).lower===lower && at(m,i,duration+performance.attackLead[m]).lower<.001);
+      }));
+    record("quartet: the leader cues the second violin before its Notturno entrance",
+      performance.cue(1,48770)>0 && performance.cue(1,48857-23)>0 && performance.cue(1,48950)===0);
+    const heldPose=at(0,0,20.55);
+    record("quartet: sustained vibrato and wrist flex are repeatable after seeking",
+      Number.isFinite(pose.flex) && Math.abs(pose.vibrato)>0 && (() => {
+        const flex=pose.flex, vibrato=pose.vibrato;
+        at(1,2,232);
+        return at(0,0,20.55).bow===heldPose.bow && pose.flex===flex && pose.vibrato===vibrato;
+      })());
     const opening = at(0, 0, .55), changed = at(0, 0, 2.1);
     at(1, 2, 280);
     record("quartet: Mozart changes fingers and a seek across movements reproduces the same pose",

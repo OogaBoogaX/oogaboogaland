@@ -46,6 +46,24 @@
     return 0;
   }
 
+  // First violin signals the next entrance. The other desks answer just
+  // after the upbeat. Times are in the same centiseconds as the parts.
+  const entries=[
+    [1019,3649,8420,18847,25140,29455],
+    [7977,16690,24042,32559,47601,48857,49527,51998,52978],
+    [163,4035,9365,14850,21290,23990],
+    [937,7660,14420,20524,30157,33440]
+  ];
+  function cue(movement,t) {
+    const times=entries[movement];
+    for(let i=0;i<times.length;i++){
+      const dt=t-times[i];
+      if(dt< -135)break;
+      if(dt<50)return ease((dt+135)/63)*ease((50-dt)/63);
+    }
+    return 0;
+  }
+
   function hand(note,chair,out) {
     const pitch=note[2]-tuning[chair], pair=!!note[3];
     const low=pair ? note[3]-tuning[chair] : 0;
@@ -94,9 +112,8 @@
     const before=lo===0 ? note[0]-t : 0;
     const rest=before || Math.max(0,Math.min(-left,gap));
     const lift=ease(rest/24);
-    // Ease only the ends of a stroke, up to 35 ms. Keep the hair
-    // travelling through a slur instead of accelerating all note long.
-    const ramp=Math.min(.35,3.5/duration);
+    // Round the reversal, preserving continuous travel through a slur.
+    const ramp=Math.min(.26,5.5/duration);
     const start=note[4]&1 ? 0 : ramp, end=next && next[4]&1 ? 0 : ramp;
     const travel=u<start ? .5*u*u/start : u>1-end ?
       1-(start+end)*.5-.5*(1-u)*(1-u)/end : u-start*.5;
@@ -108,13 +125,26 @@
     // Each notated subdivision reverses the bow. The baked endpoints
     // coincide with the neighbouring strokes, also after a seek.
     pose.bow=note[8] ? note[6]*Math.cos(Math.PI*note[8]*u) : mix(note[6],note[7],stroke);
+    // Flex follows the stroke velocity, including every tremolo reversal.
+    const speed=note[8] ? -Math.sign(note[6])*Math.sin(Math.PI*note[8]*u) :
+      Math.sign(note[7]-note[6])*(start && u<start ? ease(u/start) : end && u>1-end ? ease((1-u)/end) : 1);
+    pose.flex=before || left<0 ? 0 : speed;
     // Meet at the centre during the silence between recordings.
     if (before) pose.bow*=1-ease(before/36);
-    else if (!next) pose.bow*=1-ease((t-note[1])/36);
+    else if (!next) pose.bow*=1-ease((t-note[1]-18)/56);
     pose.lift=lift;
     pose.lower=silence>=450 ? ease((room-20)/76) : 0;
     // Pick the same hold on both sides of a rest, even after a late join.
     pose.waist=chair<2 && silence>=1000;
+    // Hold the last chord, lower together and leave time to prepare the
+    // next attack. A short recording tail only permits a partial release.
+    pose.finish=0;
+    if(!next && left<0 && movement!==undefined){
+      const remaining=BL.pokerMusicStream.movementDuration(movement)-time+attackLead[movement];
+      pose.finish=ease((-left-18)/72);
+      pose.lift=ease((-left-15)/23);
+      pose.lower=pose.finish*ease(remaining/.61);
+    }
     const held=ease((duration-48)/74)*ease(age/32)*ease(left/28);
     pose.swell=held*Math.sin(Math.PI*u);
     // Lean into a long line with eyes closed for part of the swell.
@@ -139,8 +169,9 @@
     hand(next || note,chair,pose.b);
     pose.string=mix(mix(pose.a.string,pose.b.string,change),1.5,lift);
     const vibrato=ease((duration-30)/40)*ease(age/18)*ease(left/14);
-    pose.shift=mix(pose.a.shift,pose.b.shift,change)*(1-lift) +
-      (pose.a.mask && !pluck ? .002*vibrato*Math.sin(time*(33+chair)+chair) : 0);
+    pose.vibrato=pose.a.mask && !pluck && vibrato ?
+      vibrato*Math.sin(time*(33+chair)+chair)*(.7+.3*pose.energy+.3*pose.swell) : 0;
+    pose.shift=mix(pose.a.shift,pose.b.shift,change)*(1-lift)+.003*pose.vibrato;
     for (let f=0;f<4;f++) {
       const bit=2<<f;
       const press=mix(pose.a.mask&bit ? 1 : 0,pose.b.mask&bit ? 1 : 0,change);
@@ -149,5 +180,5 @@
       pose.across[f]=mix(side(pose.a,f+1),side(pose.b,f+1),change)*spacing;
     }
   }
-  BL.pokerPerformance={sample,board,attackLead};
+  BL.pokerPerformance={sample,board,attackLead,cue,phrase};
 })();

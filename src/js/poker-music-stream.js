@@ -14,6 +14,9 @@
   }
   const movementTime = time => time - starts[slot(time)];
 
+  // The clock and the players use the same packet boundary for the final bow.
+  const movementDuration = index => (starts[index+1] ?? BL.pokerMusicSpace.recordings.duration) - starts[index];
+
   function create(ctx, bus, program, onFailure, onStart) {
     const parts = new Map();
     let origin, checkAt = 0, disposed = false, started = false;
@@ -107,5 +110,5 @@
     }
     return { start: () => sync(true), sync, playhead, dispose };
   }
-  BL.pokerMusicStream = { create, phase, slot, movementTime };
+  BL.pokerMusicStream = { create, phase, slot, movementTime, movementDuration };
 })();
