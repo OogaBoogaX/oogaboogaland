@@ -426,6 +426,21 @@
   };
   // The repeated pieces, each built about its own origin to stand at its box's centre; the sofa's back is at +x.
   // Keep the padded crown at the seated pose's 0.62 m, with a welt above the brass skirt.
+  // A single instanced falloff grounds the fixed seats without shadow casters.
+  const contactPatch = () => {
+    const g = M.panel({ tilesX: 1, tilesY: 1, color: "#ffffff" });
+    let tile;
+    g.castShadow = false;
+    g.imageSurface = { rect: [-.5,-.5,1,1], blend: "alpha", soft: true, smooth: true, bright: 0, fallback: () => {
+      if (tile) return tile;
+      tile = document.createElement("canvas"); tile.width = tile.height = 64;
+      const ctx = tile.getContext("2d"), shade = ctx.createRadialGradient(32,32,0,32,32,31);
+      shade.addColorStop(0,"#150e16a0"); shade.addColorStop(.53,"#150e165c"); shade.addColorStop(1,"#150e1600");
+      ctx.fillStyle = shade; ctx.fillRect(0,0,64,64);
+      return tile;
+    } };
+    return g;
+  };
   const stool = (leather = OXBLOOD) => {
     const segments = lite ? 8 : 20;
     const turn = (profile, color, emissive = 0) => M.lathe({ segments, profile, color, emissive });
@@ -708,6 +723,7 @@
       vaultRime: [yield* at(() => K.staticMesh(BL.pokerIce.wallRime(true,lite))), yield* at(() => K.staticMesh(BL.pokerIce.wallRime(false,lite)))],
       vaultSign: yield* at(() => BL.pokerIce.sign(lite)),
       title: yield* at(() => BL.pokerIce.line("GENESIS VAULT", 0.213, "#e0f4ff", lite)),
+      contact: lite ? null : contactPatch(),
       stool: yield* at(stool), tealStool: yield* at(() => stool("#28615c")), sofa: yield* at(sofa), armchair: yield* at(armchair), lowTable: yield* at(lowTable),
       // Floor tiles (the floor module's six veined white seeds and two dark ones for the border).
       tiles: yield* BL.pokerFloor.tilesSteps(lite, slice),
@@ -936,16 +952,27 @@
         rays.push(ray); S.addChild(fixtures, ray);
       }
     }
+    const ground = (seat, width, depth) => {
+      if (!geo.contact) return;
+      const patch = node(geo.contact, 0, BL.pokerFloor.Y + .002, 0);
+      patch.rotation.x = -Math.PI / 2;
+      patch.scale.x = width; patch.scale.y = depth;
+      patch.sightHidden = true;
+      S.addChild(seat, patch);
+    };
     for (const f of FURNITURE) {
-      if (f.kind === "bar") for (const dx of f.stools) S.addChild(environment, node(f.x < 0 ? geo.stool : geo.tealStool, f.x + dx, 0, f.z + f.hz + .4));
+      if (f.kind === "bar") for (const dx of f.stools) {
+        const n = node(f.x < 0 ? geo.stool : geo.tealStool, f.x + dx, 0, f.z + f.hz + .4);
+        ground(n, .88, .88); S.addChild(environment, n);
+      }
       else if (f.kind === "sofa" || f.kind === "wallSofa") {
         const n = node(geo.sofa, f.x, 0, f.z), inward = -Math.sign(f.x);
-        n.rotation.y = f.x < 0 ? Math.PI : 0; S.addChild(environment, n);
+        n.rotation.y = f.x < 0 ? Math.PI : 0; ground(n, 1.19, 4.36); S.addChild(environment, n);
         if (f.kind === "wallSofa") for (const dz of SOFA_CUSHIONS)
           wallSeats.push({ node: n, label: "Couch", x: f.x + inward * .065, z: f.z + dz, yaw: inward * Math.PI / 2, top: .40, floor: 0 });
       }
       // Facing its `yaw`: the piece's front looks down -x, so it turns by a quarter more.
-      else if (f.kind === "armchair") { const n = node(geo.armchair, f.x, 0, f.z); n.rotation.y = f.yaw + Math.PI / 2; S.addChild(environment, n); }
+      else if (f.kind === "armchair") { const n = node(geo.armchair, f.x, 0, f.z); n.rotation.y = f.yaw + Math.PI / 2; ground(n, 1.06, 1.27); S.addChild(environment, n); }
       else if (f.kind === "lowTable") S.addChild(environment, node(geo.lowTable, f.x, 0, f.z));
       else if (f.kind === "palm") S.addChild(environment, node(geo.palm, f.x, 0, f.z));
       else if (f.kind === "ropePost") S.addChild(environment, node(geo.post, f.x, 0, f.z));

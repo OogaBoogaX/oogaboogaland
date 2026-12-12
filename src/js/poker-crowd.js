@@ -270,6 +270,7 @@
         state: "parked", on: false, away: false, clock: 0, phase: 0, step: 0, cycle: 0, route: new Float32Array(48), n: 0, i: 0,
         spot: null, tx: 0, tz: 0, pending: false, reached: false, stuck: 0, armRZ: 0, armLZ: 0, baseY: 0, bodyRadius: 0.4,
         rest: new Float32Array(8), sway: 0, backX: 0, backZ: 0, trailing: false, smoke: null, gesture: rand() * TAU,
+        heed: 0, look: 0, lookX: 0, lookZ: 0, looking: false,
         slide: { fromX: 0, fromZ: 0, toX: 0, toZ: 0, fromYaw: 0, toYaw: 0, t: 0, time: 0, next: "", seat: 0 },
         waypoint: [wp], gait: 0, gaitPhase: 0, gaitMix: 0, closeSide: 0, closeBack: false,
         // What it is about: `job` (serve, patrol, boss, and the escort's fetch, await, escort and escorted), the table it
@@ -892,6 +893,13 @@
       const p = m.parts, ph = m.phase, swing = walking ? Math.sin(ph) : 0;
       let lean = 0, headX = 0;
       p.head.rotation.z = m.root.rotation.z = 0;
+      p.head.rotation.y = m.look;
+      if (!quiet && m.state === "sit") {
+        const settle = .5 + .5*Math.sin(.81*m.gesture + m.index);
+        lean += .055*settle;
+        p.armL.rotation.x -= .2 + .16*settle;
+        headX -= .03*settle;
+      }
       if (m.type === "highRoller") {
         lean = -0.08;
         p.armR.rotation.x = -0.2 - swing * 0.06; p.armL.rotation.x = -0.2 + swing * 0.06;
@@ -1071,7 +1079,9 @@
       for (let j = Math.max(0, cj - reach); j <= Math.min(GROWS - 1, cj + reach); j++) for (let i = Math.max(0, ci - reach); i <= Math.min(GCOLS - 1, ci + reach); i++) {
         for (let k = cellHead[j * GCOLS + i]; k >= 0; k = cellNext[k]) {
           const o = members[k], d = (o.x - s.x) ** 2 + (o.z - s.z) ** 2, says = o.talk > 0;
-          if (says ? d > HEED_TALK * HEED_TALK : o.state !== "walk" || d > HEED_PASS * HEED_PASS) continue;
+          if (o === r || o.away || !o.on) continue;
+          const partner = r.state === "chat" && o.state === "chat";
+          if (says ? d > HEED_TALK * HEED_TALK : (!partner && o.state !== "walk") || d > HEED_PASS * HEED_PASS) continue;
           if (says && !talking || says === talking && d < bestD) { best = k; bestD = d; talking = says; }
         }
       }
@@ -1096,6 +1106,9 @@
         if (k >= 1) { r.sipping = -1; r.sip = SIP_GAP * (1 + r.rand()); }
       } else if ((r.sip -= dt) <= 0) r.sipping = 0;
       sipPose(p, up);
+      // Return to the glass for the sip. A seated listener looks slightly up.
+      p.head.rotation.y *= 1-up;
+      if (!quiet && r.looking) p.head.rotation.x -= .11*(1-up);
     };
 
     const update = (dt, elapsed = 0, eye = null, compact = false, calm = false) => {
@@ -1139,6 +1152,14 @@
           (m.x-listener.x)**2 + (m.z-listener.z)**2 <= (compact ? 16*16 : 24*24) ||
           Math.floor(phase) !== Math.floor(phase - dt*hz);
         const st = m.state;
+        if (!m.agent) {
+          let aim = 0;
+          if (!quiet && (st === "chat" || st === "sit") && m.spot && !m.pending) {
+            if ((m.heed -= dt) <= 0) { m.heed = HEED_EVERY; heed(m, vis); }
+            if (m.looking) aim = Math.max(-.79, Math.min(.79, turnTo(m.yaw, Math.atan2(m.lookX-m.x, m.lookZ-m.z))));
+          } else m.heed = 0;
+          m.look = Mth.lerp(m.look, aim, leanMix);
+        }
         if (st === "walk") { walking++; walk(m, dt); }
         else if (st === "out" || st === "in") { walking++; cross(m, dt); }
         else if (st === "idle") {
