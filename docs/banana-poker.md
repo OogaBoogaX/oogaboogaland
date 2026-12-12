@@ -698,15 +698,24 @@ page plays the same program from embedded fragments. A click or key enables
 audio. Synthesized swing plays while the first jazz fragment loads and serves
 as a fallback if playback fails. [Recording credits and licenses](../CREDITS.md)
 
-On the hosted High Rollers deck, the Musopen String Quartet plays Mozart’s
-Andante from K. 421 and Borodin’s Notturno from Quartet No. 2 on the same room
-clock. The downloadable page plays “Lantern Minuet,” the deck’s original score,
+On the hosted High Rollers deck, the Musopen String Quartet plays four
+movements in order on the room clock.
+
+1. Mozart — Andante from String Quartet No. 15, K. 421
+2. Borodin — Notturno from String Quartet No. 2
+3. Mozart — Minuetto from String Quartet No. 15, K. 421
+4. Dvořák — Lento from String Quartet No. 12, Op. 96
+
+Each musician follows a separate part timed to the recording. Join halfway
+through a movement and the bows and fingers pick up at the passage you hear.
+The downloadable page plays “Lantern Minuet,” the deck’s original score,
 which also serves as the hosted quartet’s fallback. Outside, the jazz fades
 with distance from the casino entrances and the strings fade with distance
 from the deck. The elevator crossfades between them as the car rises or descends.
 
-When the audible track changes, its title and performer appear under the header
-for six seconds. Tap the title or the brass **Music** plate on the bar to open
+The song title stays at the top center while music plays. Hover over it to
+adjust the volume or mute the music. On touchscreens the controls stay visible.
+Tap the title or the brass **Music** plate on the bar to open
 the credits on that track. The board has one page per jazz recording, one for
 each hosted quartet movement when available, and one for “Lantern Minuet.”
 
