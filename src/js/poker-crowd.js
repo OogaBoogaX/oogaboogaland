@@ -274,6 +274,7 @@
         spot: null, tx: 0, tz: 0, pending: false, reached: false, stuck: 0, armRZ: 0, armLZ: 0, baseY: 0, bodyRadius: 0.4,
         rest: new Float32Array(8), sway: 0, backX: 0, backZ: 0, trailing: false, smoke: null, gesture: rand() * TAU,
         heed: 0, look: 0, lookX: 0, lookZ: 0, looking: false,
+        server: null, customer: null, serving: null, slotX: 0, slotY: 0, slotZ: 0,
         social: false, wagered: false, favorite: -1, visits: 0, lastLine: -1,
         slide: { fromX: 0, fromZ: 0, toX: 0, toZ: 0, fromYaw: 0, toYaw: 0, t: 0, time: 0, next: "", seat: 0 },
         waypoint: [wp], gait: 0, gaitPhase: 0, gaitMix: 0, closeSide: 0, closeBack: false,
@@ -287,6 +288,7 @@
         game: -1, gameLean: 0, bet: 0, betK: 0, shrug: 0, shrugK: 0, shake: 0, toss: 0
       };
     });
+    const waiters = members.filter(m => m.type === "waiter");
     // The residents: one record a lounge seat the floor offers (filled by `setSpots`), each a lounge cast member in turn.
     const residents = [];
     let strolls = null, capNow = -1, gone = 0, buildPending = true, cursor = 0, routes = 0, bubbles = 0, pollClock = 0, railsBy = null, loungeSeats = null, barWait = null, serviceSpot = null;
@@ -369,7 +371,7 @@
         serviceSpot = Object.freeze({ ...pickup, z: pickup.z + .54 });
         byKind.bar = byKind.bar.filter(s => s !== pickup);
         let n = 0;
-        for (const m of members) if (m.type === "waiter") {
+        for (const m of waiters) {
           const offset = (++n % 2 ? -1 : 1) * Math.ceil(n / 2) * 1.65;
           // Fan out the waiting places so the farther servers can approach
           // without walking through the two nearest ones.
@@ -427,7 +429,7 @@
     const lanes = [lane(-1), lane(1)], pair = [null, null];
     let outing = 0, meetTime = 0, departure = 45;
     const available = m => m.on && !m.away && m.root && !m.agent && !m.pending && !m.partner &&
-      !m.job && m.type !== "drunk" && m.game < 0 && m.table < 0 &&
+      !m.job && !m.server && m.type !== "drunk" && m.game < 0 && m.table < 0 &&
       (m.state === "idle" || m.state === "walk" || m.state === "chat");
     const invitePair = initial => {
       let a = null, b = null, da = Infinity, db = Infinity;
@@ -532,6 +534,7 @@
       seatResident(r);
     };
     const park = m => {
+      clearOrder(m);
       if (m.partner) cancelEscort(m);
       // Its bubble goes with it: a caveman's line is hushed, and the count is released at once.
       if (m.talk > 0) { m.talk = 0; bubbles--; stat.crowdBubbles = bubbles; if (!m.agent) fx.hush(m); }
@@ -698,6 +701,76 @@
     // is where stop k was last sent, cleared as the stop before it is reached, so a stop asked for again with its place
     // still set was not got to (no route, a route that stopped short, held up): that place, and at a table that table,
     // is passed over. Null with nowhere free.
+    // Reserve the adjacent rail for a customer. The waiter and guest both
+    // use the ordinary route queue. No empty table gets a floating glass.
+    const clearOrder = m => {
+      const waiter = m.server || m, guest = waiter.customer;
+      if (!guest) return;
+      if (guest.state === "watch" && guest.spot) guest.want = guest.spot.yaw;
+      guest.server = waiter.customer = null;
+      const glass = waiter.serving;
+      if (glass) {
+        glass.position.x = waiter.slotX; glass.position.y = waiter.slotY; glass.position.z = waiter.slotZ;
+        glass.rotation.x = 0;
+        BL.pokerTerrace.fillGlass(glass,0); glass.top.visible = false;
+        waiter.serving = null;
+      }
+    };
+    const orderAt = (m, s) => {
+      let seat = null, pick = null, best = 13*13;
+      for (const rail of railsBy[s.table]) {
+        if (rail === s || !near(rail.x,rail.z,s.x,s.z,1.6)) continue;
+        for (const g of members) {
+          if (g.on && !g.away && !g.server && !g.agent && g.type !== "drunk" && g.spot === rail && g.state === "watch" && !g.pending) {
+            pick = g; seat = rail; break;
+          }
+        }
+        if (pick) break;
+        if (spotFree(rail,m)) seat = rail;
+      }
+      if (!seat) return;
+      if (!pick) {
+        for (const g of members) if (available(g)) {
+          const d = (g.x-seat.x)**2 + (g.z-seat.z)**2;
+          if (d < best) { best = d; pick = g; }
+        }
+        if (!pick) return;
+        go(pick,seat);
+      }
+      m.customer = pick; pick.server = m;
+    };
+    // Only a glass in flight needs the two transforms. Keep its original
+    // tray parent and slot so a canceled visit can unwind without reparenting.
+    const inverse = Mth.mat4.create(), grip = new Float32Array(3);
+    const exchange = (m, calm) => {
+      const g = m.customer;
+      if (!g || g.state !== "watch" || g.pending || g.away || !near(m.x,m.z,g.x,g.z,1.85)) return;
+      const glass = m.drinks[m.spot === m.stops[1] ? 0 : 1];
+      if (!m.serving) {
+        if (!glass.visible || m.clock < 3.2) return;
+        m.serving = glass;
+        m.slotX = glass.position.x; m.slotY = glass.position.y; m.slotZ = glass.position.z;
+        g.want = Math.atan2(m.x-g.x,m.z-g.z);
+      }
+      const t = SERVE - m.clock;
+      const mix = Math.max(0,Math.min(1,(t-.4)/.68,(3.55-t)/.68));
+      const k = calm ? +(mix > .5) : mix*mix*(3-2*mix);
+      const sip = calm ? 0 : Math.sin(Math.PI*Math.max(0,Math.min(1,(t-1.16)/1.54)));
+      g.parts.armL.rotation.x = -.77 - .61*k - .84*sip;
+      g.parts.head.rotation.x = -.14*sip;
+      const h = g.parts.armL.world;
+      Mth.mat4.transformPoint(grip,h,0,g.parts.club.position.y,.04);
+      Mth.mat4.invert(inverse,glass.parent.world);
+      Mth.mat4.transformPoint(grip,inverse,grip[0],grip[1],grip[2]);
+      glass.position.x = m.slotX + (grip[0]-m.slotX)*k;
+      glass.position.y = m.slotY + (grip[1]-.09-m.slotY)*k + .43*k*(1-k);
+      glass.position.z = m.slotZ + (grip[2]-m.slotZ)*k;
+      glass.rotation.x = -.36*sip;
+      const level = Math.max(0,Math.min(1,(2.48-t)/.86));
+      BL.pokerTerrace.fillGlass(glass,level);
+      if (!level) glass.top.visible = false;
+      if (t >= 3.55) clearOrder(m);
+    };
     const serveStop = m => {
       const k = m.loop, failed = m.stops[k];
       let s = null;
@@ -717,11 +790,13 @@
         const skip = failed ? failed.table : -1, before = m.stops[3 - k], prior = before ? before.table : -1;
         for (let n = 0, t = Math.floor(m.rand() * TABLE_N); n < TABLE_N && !s; n++, t = (t + 1) % TABLE_N) if (t !== skip && t !== prior) s = freeIn(m, railsBy[t]);
       }
+      if (k && s && barService) orderAt(m,s);
       m.stops[k] = s;
       return s;
     };
     // Where to go next, by type.
     const next = m => {
+      if (m.server || m.customer) clearOrder(m);
       m.stuck = 0; m.game = -1;
       if (m.partner) cancelEscort(m);
       if (m.job !== "boss") m.table = -1;
@@ -771,7 +846,10 @@
             // Finish the last fraction of a step square to the bar, within arm's reach.
             m.clock = SERVE;
             slideTo(m, s.x, s.z, s.yaw, .42, "serve");
-          } else settle(m, s.yaw, "serve", SERVE);
+          } else {
+            const g = m.customer;
+            settle(m, g ? Math.atan2(g.tz-m.x,g.tx-m.z) : s.yaw, "serve", SERVE);
+          }
         }
       }
       else if (m.job === "boss") { m.table = s.table; settle(m, s.yaw, "watch", Infinity); }
@@ -1291,14 +1369,14 @@
           if (m.clock <= 0) standUp(m);
         } else if (st === "watch") {
           // Leaning in over a big pot, a guest stays till the hand is won; the pit boss goes back when it is over.
-          if (!bigLive(m.table)) m.clock -= dt;
+          if (!bigLive(m.table) && !m.server) m.clock -= dt;
           if (m.job === "boss" && (!live[m.table] || hands[m.table] !== m.hand || winners[m.table] >= 0)) { m.job = ""; next(m); }
           else if (m.clock <= 0 && !m.pending) next(m);
           standing(m, dt, poseDue);
         } else if (st === "serve" && serviceSpot && m.spot === serviceSpot) {
           // Hold the route until the bartender has actually placed both glasses.
           standing(m, dt, true);
-          if (m.drinks[0].visible) {
+          if (m.drinks[0].visible && m.drinks[0].fluid.visible) {
             if ((m.clock -= dt) <= 0 && !m.pending) next(m);
           } else {
             m.clock = Math.max(.58, m.clock - dt);
@@ -1307,7 +1385,7 @@
         } else if (st === "serve" || st === "chat") {
           const handoff=st==="serve" && m.clock>SERVE-1;
           m.clock -= dt;
-          if(handoff && m.clock<=SERVE-1){
+          if(handoff && m.clock<=SERVE-1 && !m.serving){
             if(m.spot===m.stops[0]) {
               for(const glass of m.drinks) glass.visible=true;
             } else if(m.spot===m.stops[1]) m.drinks[0].visible=false;
@@ -1339,7 +1417,11 @@
         }
         if (m.smoke) { m.smoke.update(elapsed, m.parts.cigar, eye, m.root); smokers++; }
       }
-      if (barService) barService.update(dt, calm, collecting);
+      if (barService) {
+        barService.update(dt, calm, collecting);
+        barService.fizz?.(elapsed,calm,eye);
+        for (const m of waiters) if (m.customer && m.state === "serve") exchange(m,calm);
+      }
       let lounge = 0;
       for (let k = 0; k < residents.length; k++) {
         const r = residents[k];
@@ -1381,7 +1463,7 @@
       let best = null, bestD = -1;
       for (let k = 0; k < members.length; k++) {
         const m = members[k];
-        if (!m.on || m.away || !m.root || m.agent || m.partner || m.job || m.pending || m.type === "drunk" || (m.state !== "walk" && m.state !== "idle" && m.state !== "watch" && m.state !== "chat")) continue;
+        if (!m.on || m.away || !m.root || m.agent || m.partner || m.server || m.job || m.pending || m.type === "drunk" || (m.state !== "walk" && m.state !== "idle" && m.state !== "watch" && m.state !== "chat")) continue;
         const d = eye ? (m.x - eye.x) ** 2 + (m.z - eye.z) ** 2 : k;
         if (d > bestD) { bestD = d; best = m; }
       }

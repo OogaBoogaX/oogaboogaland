@@ -206,7 +206,7 @@
             p.push(turned(gx,1.056,gz,[[0,0],[.086,0],[.08,.016],[.014,.031],[.012,.179],[.056,.201]],crystal,n,.52),
               turned(gx,1.056,gz,[[.08,.387],[.08,.399],[.073,.399]],edge,n,.57));
             if(!compactSpan)p.push(turned(gx,1.056,gz,[[.042,.201],[.089,.252],[.08,.33],[0,.33]],
-              t=>t<.65?"#dc9031":"#ffde87",lite?6:10,.64));
+              t=>t<.65?"#be7421":"#ffd47a",lite?6:10,.46));
             glass.push(turned(gx,1.056,gz,[[.05,.197],[.096,.252],[.079,.39]],crystal,n,.42));
           }
         }
@@ -796,8 +796,8 @@
     const parts=[], streams=[], glints=[];
     for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap]){
       for(let k=0;k<3;k++){
-        const a=.53*k+2*dx+dz, r=.09;
-        parts.push(box(dx+r*Math.sin(a),.005*k,dz+r*Math.cos(a),.01,.012,.01,"#fffacd",1));
+        const a=.77*k+2*dx+dz-.77, r=.088, size=.004+.002*(k%2);
+        parts.push(box(dx+r*Math.sin(a),.008*(k===1?2:k/2),dz+r*Math.cos(a),size,size,size,"#ffedd4",.7));
       }
     }
     const fizz=M.merge(...parts);fizz.castShadow=false;
@@ -1320,7 +1320,6 @@
     const engines=miningShelf(root,add,lite);
     const barService=service(root,add,lite), guests=company(root,lite);
     const updateService=(t,calm,listener,fx,pressureAge=Infinity)=>{guests.update(t,calm,listener,fx);engines.update(t,calm,pressureAge);
-      barService.fizz?.(t,calm,listener?.root.position);
       if(listener && contains(listener.root.position.x,listener.root.position.z))fire.update(calm?0:t);};
     const scope=mount(station); S.addChild(root,scope.root);
     return {root,engines,seatNodes,firepits,barService,updateService,guestsClear:guests.clear,yaw:scope.yaw,pitch:scope.pitch,target:scope.target,station};
