@@ -2543,6 +2543,126 @@
       </div>
       <div class="wpr-foot"><button type="button" class="wpr-about" id="wp-reader-about">ABOUT THIS PAPER</button><b class="wpr-page" id="wp-reader-page">PAGE 1 / 9</b><span class="wpr-credit">Source: bitcoin.org · MIT licence · <a class="wpr-site" href="https://bitcoin.org/en/bitcoin-paper" target="_blank" rel="noopener noreferrer">Read it on bitcoin.org</a></span></div>
     </dialog>
+    <dialog id="curve-stage" aria-label="Study the floating model">
+      <header>
+        <div><b>Bitcoin Observatory</b><small>Drag to look around</small></div>
+        <button type="button" id="curve-story">First payment</button>
+        <button type="button" id="curve-tour">90s tour</button>
+        <button type="button" id="curve-class" aria-expanded="false" aria-controls="curve-class-panel">Class</button>
+        <button type="button" id="curve-exit" autofocus>Room ×</button>
+      </header>
+      <aside id="curve-class-panel" hidden>
+        <b>Shared classroom</b>
+        <p id="curve-class-status" role="status"></p>
+        <button type="button" id="curve-lead">Present</button>
+        <button type="button" id="curve-join">Follow</button>
+        <button type="button" id="curve-ask" hidden>Ask a prediction</button>
+        <button type="button" id="curve-leave" hidden>Leave class</button>
+        <button type="button" id="curve-dismiss">Close</button>
+      </aside>
+    </dialog>
+    <div id="curve-projector" role="group" aria-label="Bitcoin curve projection" hidden>
+      <section id="curve-welcome">
+        <small>Bitcoin Observatory</small>
+        <b>Could you change a signed payment?</b>
+      </section>
+      <section id="curve-challenge" hidden>
+        <div id="curve-track" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <article aria-live="polite" aria-atomic="true">
+          <small></small>
+          <h3></h3>
+          <p></p>
+        </article>
+        <div id="curve-build" hidden>
+          <b></b>
+          <button type="button" data-piece="8">8G</button>
+          <button type="button" data-piece="4">4G</button>
+          <button type="button" data-piece="2">2G</button>
+          <button type="button" data-piece="1">G</button>
+        </div>
+        <div id="curve-actions">
+          <button type="button" id="curve-back" aria-label="Previous challenge step">‹</button>
+          <button type="button" id="curve-alt"></button>
+          <button type="button" id="curve-go"></button>
+        </div>
+      </section>
+      <div class="curve-status"><strong></strong><output aria-live="off"></output></div>
+      <span></span>
+      <div id="curve-hands" hidden>
+        <button type="button" data-point="0" aria-label="Move P">P</button>
+        <button type="button" data-point="1" aria-label="Move Q">Q</button>
+        <button type="button" data-edit="-1" aria-label="Move backward on the curve">−</button>
+        <button type="button" data-edit="1" aria-label="Move forward on the curve">+</button>
+        <button type="button" data-edit="same">P = Q</button>
+        <button type="button" data-edit="flip">Q = −P</button>
+      </div>
+      <div id="curve-hours" hidden>
+        <button type="button" data-hour="0">Start at 10</button>
+        <button type="button" data-hour="1">+ 1 hour</button>
+        <button type="button" data-hour="5">Show + 5</button>
+      </div>
+      <div id="curve-bits" hidden>
+        <b>13G</b>
+        <button type="button" data-bit="8">8G</button>
+        <button type="button" data-bit="4">4G</button>
+        <button type="button" data-bit="2">2G</button>
+        <button type="button" data-bit="1">G</button>
+      </div>
+      <div id="curve-poll" hidden>
+        <button type="button" data-vote="1">Still valid</button>
+        <button type="button" data-vote="2">Fails</button>
+        <button type="button" id="curve-reveal">Reveal</button>
+      </div>
+      <div class="curve-tabs" aria-label="Models">
+        <button type="button" id="curve-add" data-demo="0">Add</button>
+        <button type="button" data-demo="1">Double</button>
+        <button type="button" data-demo="5">Clock</button>
+        <button type="button" data-demo="2">Grid</button>
+        <button type="button" id="curve-points" data-demo="3">Bitcoin</button>
+        <button type="button" data-demo="6">Sign</button>
+        <button type="button" data-demo="4">Spend</button>
+      </div>
+      <div class="curve-play">
+        <button type="button" id="curve-reset" aria-label="Restart this model" title="Restart">↺</button>
+        <button type="button" id="curve-less" aria-label="Previous step" title="Previous step">‹</button>
+        <button type="button" id="curve-motion">Pause</button>
+        <button type="button" id="curve-more" aria-label="Next step" title="Next step">›</button>
+        <button type="button" id="curve-speed" title="Playback speed">1×</button>
+        <button type="button" id="curve-start">Try it →</button>
+        <button type="button" id="curve-focus">Focus</button>
+        <button type="button" id="curve-read">Lesson</button>
+      </div>
+    </div>
+    <dialog id="curve-lab" aria-labelledby="curve-title">
+      <header>
+        <span>₿</span>
+        <div><small>Timechain Sphere</small><h2 id="curve-title">Bitcoin’s elliptic curve</h2></div>
+        <select id="curve-depth" aria-label="Learning path">
+          <option value="0">Discover · 90 sec</option>
+          <option value="1" selected>Understand · 10 min</option>
+          <option value="2">Master · 25 min</option>
+        </select>
+        <button type="button" id="curve-close" aria-label="Close lesson" autofocus>×</button>
+      </header>
+      <nav aria-label="Lesson chapters"></nav>
+      <div id="curve-scroll">
+        <div id="curve-body">
+          <figure>
+            <figcaption></figcaption>
+            <svg viewBox="0 0 480 360" role="img"></svg>
+            <div id="curve-controls"></div>
+          </figure>
+          <section aria-live="polite" aria-atomic="true"></section>
+        </div>
+        <details><summary>Show the math</summary><div></div></details>
+      </div>
+      <footer>
+        <button type="button" id="curve-try">Try in 3D</button>
+        <button type="button" id="curve-prev">← Back</button>
+        <button type="button" id="curve-replay">↻ Replay</button>
+        <button type="button" id="curve-next">Next →</button>
+      </footer>
+    </dialog>
     <dialog class="modal" id="sphere-exit" aria-labelledby="sphere-exit-title" aria-describedby="sphere-exit-note">
       <div class="panel-head">
         <h2 id="sphere-exit-title">Leave this room?</h2>
@@ -3336,6 +3456,13 @@
   <script src="js/timechain-room-models.js" data-defer="timechain"></script>
   <script src="js/model-viewer.js" data-defer="timechain"></script>
   <script src="js/timechain-room-planetarium.js" data-defer="timechain"></script>
+  <script src="js/timechain-math.js" data-defer="timechain"></script>
+  <script src="js/timechain-rules.js" data-defer="timechain"></script>
+  <script src="js/timechain-class.js" data-defer="timechain"></script>
+  <script src="js/timechain-studio.js" data-defer="timechain"></script>
+  <script src="js/timechain-projection.js" data-defer="timechain"></script>
+  <script src="js/timechain-curve.js" data-defer="timechain"></script>
+  <script src="js/timechain-room-observatory.js" data-defer="timechain"></script>
   <script src="js/timechain-room-conference.js" data-defer="timechain"></script>
   <script src="js/timechain-room-temple.js" data-defer="timechain"></script>
   <script src="js/timechain-party-radio.js" data-defer="party-radio"></script>

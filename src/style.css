@@ -18765,3 +18765,390 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
 @media (pointer: coarse) {
   .keep-side .keep-ship { flex-direction: column; }
 }
+
+/* Timechain Sphere · Bitcoin Observatory */
+#curve-projector, #curve-stage {
+  color: #edf7ff;
+  font: 15px/1.4 system-ui, sans-serif;
+}
+#curve-projector {
+  position: absolute;
+  z-index: 14;
+  left: 50%;
+  bottom: calc(68px + var(--safe-bottom));
+  transform: translateX(-50%);
+  width: min(450px, calc(100vw - 20px));
+  padding: 12px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #102739f7, #07111dfa);
+  border: 1px solid #45677a;
+  box-shadow: inset 0 1px #b2e8ff16, 0 6px 28px #0006;
+}
+#curve-projector span { display: block; margin: 3px 0 10px; text-wrap: balance; }
+#curve-projector div { display: flex; align-items: center; gap: 5px; }
+.curve-status { justify-content: space-between; font: bold 13px var(--mono); color: #89e6ff; }
+.curve-status output { color: #ffca85; white-space: nowrap; }
+#curve-projector button, #curve-stage button {
+  flex: 1 0 auto;
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0 7px;
+  border: 1px solid #365365;
+  background: #142938;
+  color: inherit;
+  border-radius: 8px;
+  font-weight: 650;
+  touch-action: manipulation;
+}
+#curve-projector button:hover, #curve-stage button:hover { border-color: #c8eeff; }
+#curve-projector .curve-tabs { border-radius: 9px; padding: 2px; background: #06121c; gap: 1px; margin-bottom: 6px; }
+#curve-projector .curve-tabs button { border-color: transparent; background: transparent; color: #bad0df; }
+#curve-projector .curve-tabs [aria-pressed="true"] { background: #14465d; color: #adf1ff; border-color: #337e98; }
+#curve-projector #curve-read { background: #ffbd68; color: #0c1c29; }
+#curve-projector #curve-focus { color: #8de3ff; }
+#curve-projector :is(#curve-less,#curve-more,#curve-reset) { font-size: 23px; }
+#curve-projector #curve-motion { min-width: 66px; }
+#curve-projector #curve-speed { min-width: 52px; }
+#stage > #curve-projector :is(#curve-speed,#curve-reset,#curve-less) { display: none; }
+#stage:has(#act:not([hidden])) > #curve-projector { bottom: calc(126px + var(--safe-bottom)); }
+@media (min-width: 1040px) and (min-height: 520px) {
+  #stage:has(#act:not([hidden])) > #curve-projector {
+    left: auto; right: calc(18px + var(--safe-right)); transform: none;
+    bottom: calc(68px + var(--safe-bottom)); width: min(420px, 36vw);
+  }
+}
+@media (max-width: 600px), (max-height: 640px) {
+  #curve-projector { padding: 7px; font-size: 13px; }
+  #curve-projector button { padding-inline: 4px; }
+  .curve-status { font-size: 11px; }
+  #curve-projector span { margin-bottom: 5px; }
+  #stage > #curve-projector .curve-tabs { display: none; }
+  #stage > #curve-projector #curve-focus { flex-grow: 2; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  #stage > #curve-projector, #stage:has(#act:not([hidden])) > #curve-projector { bottom: calc(184px + var(--safe-bottom)); }
+}
+@media (max-height: 519px) {
+  #stage > #curve-projector, #stage:has(#act:not([hidden])) > #curve-projector {
+    bottom: auto; top: calc(6px + var(--safe-top)); left: auto; right: 8px; transform: none; width: auto;
+  }
+  #stage > #curve-projector :is(.curve-status,span,#curve-more) { display: none; }
+}
+#curve-stage {
+  margin: 0; border: 0; max-width: none; max-height: none; padding: 0;
+  width: 100%; height: 100%; overflow: hidden; touch-action: none; cursor: grab;
+  background: radial-gradient(ellipse, transparent 42%, #02091099 100%);
+}
+#curve-stage::backdrop { background: transparent; }
+#stage:has(#curve-stage[open]) > :not(canvas,dialog), #stage:has(#curve-stage[open]) > #overlay { opacity: 0; visibility: hidden; }
+#curve-stage header {
+  position: absolute; top: calc(12px + var(--safe-top)); left: 4%; width: 92%;
+  display: flex; justify-content: space-between; align-items: center; text-shadow: 0 2px 4px black;
+}
+#curve-stage header small { display: block; color: #bcdbec; }
+#curve-stage header button { flex: none; }
+#curve-stage #curve-projector { bottom: calc(14px + var(--safe-bottom)); width: min(520px, 96vw); cursor: auto; }
+#curve-stage #curve-focus { display: none; }
+@media (max-height: 540px) and (orientation: landscape) {
+  #curve-stage header { width: 42%; left: auto; right: 1%; }
+  #curve-stage header small { font-size: 11px; }
+  #curve-stage #curve-projector { width: 42%; left: auto; right: 1%; transform: none; }
+  #curve-stage .curve-play, #curve-stage .curve-tabs { flex-wrap: wrap; }
+  #curve-projector .curve-status { font-size: 10px; }
+}
+/* Timechain Sphere. Only the lesson body scrolls, keeping the controls in reach. */
+#curve-lab {
+  width: min(1110px, 96vw);
+  max-width: none;
+  max-height: 94vh;
+  max-height: calc(96dvh - var(--safe-top) - var(--safe-bottom));
+  margin: auto;
+  padding: 0;
+  border: 1px solid #456175;
+  border-radius: 18px;
+  box-shadow: 0 24px 90px #000b;
+  background: #0c1b29;
+  color: #edf6ff;
+  font: 16px/1.44 system-ui, sans-serif;
+  overflow: hidden;
+}
+#curve-lab[open] { display: flex; flex-direction: column; }
+#curve-lab::backdrop { background: #020913ce; }
+#curve-lab header, #curve-lab footer, #curve-lab nav, #curve-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 22px;
+}
+#curve-lab header { gap: 14px; }
+#curve-lab header span {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  color: #101d28;
+  background: #ffbc64;
+  font: bold 29px var(--mono);
+}
+#curve-lab small, #curve-lab figcaption {
+  color: #8bdcf6;
+  font: bold 12px/1.5 var(--mono);
+  letter-spacing: .08em;
+}
+#curve-lab small { text-transform: uppercase; }
+#curve-lab h2, #curve-lab h3 { margin: 0; line-height: 1.15; text-wrap: balance; }
+#curve-lab h2 { font-size: 21px; }
+#curve-lab h3 { font-size: clamp(22px, 2.5vw, 30px); letter-spacing: -.025em; }
+#curve-lab button {
+  min-height: 44px;
+  padding: 8px 15px;
+  border: 1px solid #3d586c;
+  border-radius: 9px;
+  background: #162c3c;
+  color: #e8f4fa;
+  font-weight: 650;
+  font-size: 15px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#curve-lab button:hover { background: #244358; }
+#curve-lab :focus-visible { outline: 2px solid #f8fbff; outline-offset: -3px; }
+#curve-lab button:disabled { cursor: default; opacity: .45; }
+#curve-lab #curve-close { margin-left: auto; min-width: 44px; padding: 0; font-size: 24px; }
+#curve-lab nav {
+  position: relative;
+  overflow-x: auto;
+  padding-block: 0;
+  border-block: 1px solid #2b4254;
+  counter-reset: chapter;
+  scrollbar-width: thin;
+}
+#curve-lab nav button {
+  font-size: 14px;
+  flex: 1 0 auto;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: #b6cbdb;
+  padding-inline: 9px;
+  counter-increment: chapter;
+}
+#curve-lab nav button::before { content: counter(chapter, decimal-leading-zero) " "; font: 12px var(--mono); }
+#curve-lab nav [aria-current], #curve-lab nav button:hover { color: #ffbc64; box-shadow: inset 0 -3px #ffbc64; }
+#curve-scroll { overflow: auto; overscroll-behavior: contain; padding: 24px; }
+#curve-body { display: grid; grid-template-columns: 1.18fr 1fr; gap: 28px; align-items: center; }
+#curve-lab figure {
+  min-width: 0;
+  margin: 0;
+  background: radial-gradient(ellipse at center, #102c40, #071521 77%);
+  border: 1px solid #28455c;
+  border-radius: 12px;
+  overflow: hidden;
+}
+#curve-lab figcaption { padding: 13px 16px 0; }
+#curve-lab svg { display: block; width: 100%; height: auto; font-family: var(--mono); }
+#curve-controls { padding: 10px; flex-wrap: wrap; justify-content: center; background: #102230; }
+#curve-controls:empty { display: none; }
+#curve-controls [aria-pressed="true"] { background: #17455a; border-color: #70deff; color: #98e7ff; }
+#curve-lab p { margin: 12px 0; color: #c7d9e6; }
+#curve-lab ol { padding-left: 24px; }
+#curve-lab li { margin: 12px 0; padding-left: 4px; }
+#curve-lab li::marker { color: #ffbc64; font: bold 15px var(--mono); }
+#curve-lab strong { color: #80f4be; font-weight: 550; }
+#curve-lab details { overflow-wrap: anywhere; margin-top: 16px; border-top: 1px solid #28455c; }
+#curve-lab summary { cursor: pointer; padding: 12px 0; color: #ffbc64; font-weight: 650; }
+#curve-lab h4 { margin: 10px 0; }
+#curve-lab code {
+  display: block;
+  padding: 7px 10px;
+  margin-block: 4px;
+  background: #071521;
+  overflow-wrap: anywhere;
+  font: 14px/1.5 var(--mono);
+  color: #a6ebff;
+  user-select: text;
+}
+#curve-lab .curve-check {
+  background: #102838; border: 1px solid #2f5367; border-radius: 12px;
+  padding: 12px 15px; margin-top: 16px;
+}
+#curve-lab .curve-check h4 { margin: 0 0 9px; font-size: 16px; }
+#curve-lab .curve-check button { margin: 0 6px 4px 0; background: #0c1b29; }
+#curve-lab .curve-check button[aria-pressed="true"] { border-color: #8bdcf6; }
+#curve-lab .curve-check p { margin-bottom: 0; }
+#curve-lab .right { color: #80f4be; }
+#curve-lab .retry { color: #ffbf98; }
+#curve-lab footer { border-top: 1px solid #28455c; }
+#curve-lab #curve-next { background: #ffbc64; color: #13202d; margin-left: auto; }
+#curve-lab #curve-try { color: #a0eeff; border-color: #479ec0; background: #133d55; }
+#curve-lab #curve-next:focus-visible { outline-color: #13202d; }
+@keyframes curve-reveal { from { opacity: 0; } }
+@keyframes curve-trace { from { stroke-dashoffset: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .curve-reveal { animation: curve-reveal .38s ease-out backwards; }
+  .curve-trace { stroke-dasharray: 1; animation: curve-trace .65s ease-in-out backwards; }
+}
+@media (max-width: 760px) {
+  #curve-lab { font-size: 15px; }
+  #curve-lab header, #curve-lab footer, #curve-lab nav { padding-inline: 10px; gap: 5px; }
+  #curve-lab header, #curve-lab footer { padding-block: 7px; }
+  #curve-lab header span { display: none; }
+  #curve-lab h2 { font-size: 18px; }
+  #curve-lab button { font-size: 14px; padding-inline: 8px; }
+  #curve-scroll { padding: 12px; }
+  #curve-body { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  #curve-lab figure { width: min(100%, 465px); margin: auto; }
+  #curve-controls { gap: 5px; padding: 6px 3px; }
+  #curve-lab figcaption { font-size: 11px; padding-inline: 9px; }
+}
+@media (max-height: 480px) {
+  #curve-lab header, #curve-lab footer { padding-block: 3px; }
+  #curve-lab header span, #curve-lab small { display: none; }
+  #curve-lab nav { display: none; }
+}
+
+/* The hands-on instruments share the projection's footprint and camera framing. */
+#curve-stage header { gap: 6px; }
+#curve-stage header div { margin-right: auto; }
+#curve-stage header b { color: #fff1d2; letter-spacing: -.015em; }
+#curve-stage #curve-tour { color: #ffe2ab; background: #3b2b1b; border-color: #a47539; }
+#curve-stage #curve-class[aria-expanded="true"] { color: #a7efff; border-color: #65d9fc; }
+#curve-stage #curve-class-panel {
+  cursor: auto; position: absolute; z-index: 20; top: calc(66px + var(--safe-top)); right: 4%;
+  max-height: calc(100% - 84px); overflow: auto; touch-action: pan-y; text-align: left;
+  width: min(370px, 92vw); border-radius: 16px; padding: 17px;
+  background: #091b2bf7; border: 1px solid #547287; box-shadow: 0 15px 65px #0009;
+}
+#curve-class-panel p { color: #c3d9ea; margin: 9px 0 15px; }
+#curve-class-panel button { margin: 2px; }
+#curve-projector [hidden], #curve-stage [hidden] { display: none; }
+#curve-projector button, #curve-stage button { min-width: 44px; }
+#curve-stage #curve-projector { width: min(570px, 96vw); }
+#curve-projector .curve-tabs { overflow-x: auto; scrollbar-width: thin; touch-action: pan-x; }
+#curve-projector .curve-tabs button { padding-inline: 5px; font-size: 14px; touch-action: pan-x; }
+#curve-projector :is(#curve-hands,#curve-bits,#curve-poll,#curve-hours) { margin-bottom: 6px; }
+#curve-projector :is(#curve-hands,#curve-bits,#curve-poll,#curve-hours) button { font-family: var(--mono); font-size: 14px; }
+#curve-projector :is(#curve-hands,#curve-bits,#curve-poll,#curve-hours) [aria-pressed="true"] {
+  background: #563918; color: #ffdc94; border-color: #e4a252;
+}
+#curve-projector #curve-bits b { padding-inline: 8px; color: #ffcb82; }
+#curve-projector[data-verdict="pass"] { border-color: #47dea6; box-shadow: 0 0 35px #19ef8d2b; }
+#curve-projector[data-verdict="fail"] { border-color: #ff907e; box-shadow: 0 0 35px #fb53352b; }
+#curve-stage.following :is(#curve-tour,.curve-tabs,#curve-hands,#curve-bits,#curve-hours),
+#curve-stage.following .curve-play button:not(#curve-read) { display: none; }
+#curve-stage button:focus-visible { outline: 2px solid #a0ecff; outline-offset: -3px; }
+#curve-lab #curve-depth {
+  margin-left: auto; border: 1px solid #3d586c; border-radius: 9px; padding-inline: 10px;
+  color: #a2ecff; background: #102b42; font: 600 14px system-ui; min-height: 44px; cursor: pointer;
+}
+#curve-lab #curve-close { margin-left: 0; }
+#curve-lab .curve-review { margin-top: 16px; border-top: 1px solid #28455c; }
+#curve-lab .curve-review button { margin: 0 6px 6px 0; }
+#curve-lab .curve-review [aria-pressed="true"] { border-color: #95deff; }
+#curve-lab .curve-review strong { display: block; margin-block: 6px 15px; }
+#curve-lab .curve-source { color: #9debff; text-underline-offset: 3px; margin-right: 18px; display: inline-block; padding-block: 12px; }
+@media (max-width: 620px) {
+  #curve-stage header { width: 96%; left: 2%; }
+  #curve-stage header b { font-size: 14px; }
+  #curve-stage header small { font-size: 11px; }
+  #curve-stage header button { font-size: 13px; padding-inline: 6px; }
+  #curve-stage #curve-projector { bottom: calc(8px + var(--safe-bottom)); }
+  #curve-projector .curve-tabs button { font-size: 12px; padding-inline: 2px; }
+  #curve-lab #curve-depth { font-size: 13px; padding-inline: 4px; }
+  #curve-lab header small { font-size: 10px; }
+}
+@media (max-width: 470px), (max-height: 540px) and (orientation: landscape) {
+  #curve-stage header div { display: none; }
+  #curve-stage header button { flex: 1 0 auto; }
+  #curve-lab #curve-depth { max-width: 34vw; }
+  #curve-lab h2 { font-size: 15px; }
+  #curve-lab header small { letter-spacing: 0; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  #curve-stage #curve-projector { width: max(42%, 300px); bottom: 5px; max-height: calc(100% - 69px); overflow-y: auto; touch-action: pan-y; }
+  #curve-stage header { width: max(42%, 300px); top: 6px; }
+  #curve-stage .curve-tabs { flex-wrap: nowrap; }
+  #curve-stage .curve-tabs button { padding-inline: 3px; font-size: 12px; }
+}
+@media (max-width: 370px), (max-height: 540px) and (orientation: landscape) {
+  #curve-projector #curve-speed, #curve-projector #curve-motion { min-width: 44px; font-size: 13px; }
+  #curve-stage .curve-play, #curve-stage #curve-hands { gap: 2px; }
+  #curve-stage .curve-play button, #curve-stage #curve-hands button { padding-inline: 2px; font-size: 12px; }
+}
+
+/* Let the first visit begin with a decision about a payment. Keep playback
+   and the technical controls in the inspection camera. */
+#stage > #curve-projector :is(.curve-status,span,.curve-tabs,#curve-motion,#curve-more),
+#curve-stage :is(#curve-welcome,#curve-start),
+#curve-stage.learning :is(#curve-class,#curve-tour),
+#curve-stage.learning #curve-projector > :not(#curve-challenge),
+#curve-stage #curve-projector.guided .curve-tabs { display: none; }
+#curve-welcome small, #curve-challenge small {
+  display: block; color: #8deaff; text-transform: uppercase; letter-spacing: .14em;
+  font: 700 11px/1.5 var(--mono);
+}
+#curve-welcome b { display: block; margin: 4px 0 12px; font-size: 17px; line-height: 1.23; }
+#stage > #curve-projector #curve-read { color: #e3f5ff; background: #172d3d; }
+#curve-projector #curve-start, #curve-projector #curve-go, #curve-stage #curve-story {
+  background: linear-gradient(#ffd28b, #ffb64d); color: #211406; border-color: #ffde99;
+  box-shadow: inset 0 1px 0 #fff6, 0 3px 16px #ffa6451f;
+}
+#curve-projector #curve-start { flex-grow: 2; }
+#curve-start:hover, #curve-go:hover, #curve-story:hover { filter: brightness(1.12); }
+#curve-stage {
+  background: radial-gradient(ellipse at 50% 42%, transparent 36%, #04091a48 76%, #030818cb),
+    radial-gradient(ellipse at 8% 32%, #0282e822, transparent 43%),
+    radial-gradient(ellipse at 95% 42%, #5a47d827, transparent 49%);
+}
+#curve-stage.learning #curve-projector {
+  width: min(612px, 95vw); padding: 16px 20px 18px;
+  background: linear-gradient(125deg, #122c41fa, #061425fa 78%); box-shadow: 0 14px 50px #02050e99;
+}
+#curve-projector #curve-track { gap: 5px; margin-bottom: 13px; }
+#curve-track i { flex: 1; height: 3px; border-radius: 3px; background: #274459; }
+#curve-track i.lit { background: #ffbd60; box-shadow: 0 0 10px #ffb9574d; }
+#curve-challenge h3 { font-size: clamp(19px, 2.7vw, 24px); line-height: 1.17; margin: 4px 0 6px; text-wrap: balance; }
+#curve-challenge p { color: #d1e4ef; font-size: 16px; margin: 0 0 14px; line-height: 1.38; text-wrap: pretty; }
+#curve-projector #curve-back { font-size: 23px; flex: 0 0 44px; }
+#curve-projector #curve-actions { gap: 8px; }
+#curve-projector #curve-actions button { flex-shrink: 1; }
+#curve-projector .choice #curve-actions :is(#curve-go,#curve-alt) {
+  flex-basis: 0; color: #e6f9ff; border-color: #3d8eb4; background: #163c56; box-shadow: none;
+}
+#curve-projector .choice #curve-actions :is(#curve-go,#curve-alt):hover { background: #235a77; }
+#curve-projector #curve-build { margin: 0 0 9px; }
+#curve-build b { font: bold 15px var(--mono); color: #ffc970; margin-right: 8px; }
+#curve-build button[aria-pressed="true"] { border-color: #ffc070; color: #ffdfb3; background: #583822; }
+#curve-projector.guided span { font-size: 16px; text-wrap: pretty; color: #e6f3ff; }
+#curve-projector.guided strong { font: bold 18px system-ui; }
+@media (max-width: 700px) {
+  #curve-stage header div { display: none; }
+  #curve-stage header button { flex: 1 0 auto; }
+  #curve-stage header { gap: 4px; }
+  #curve-stage #curve-story { padding-inline: 4px; }
+}
+@media (max-width: 520px), (max-height: 650px) {
+  #curve-stage.learning #curve-projector { padding: 10px 12px; }
+  #curve-projector #curve-track { margin-bottom: 6px; }
+  #curve-challenge h3 { font-size: 18px; }
+  #curve-challenge p, #curve-projector.guided span { font-size: 14px; margin-bottom: 9px; }
+  #curve-projector #curve-actions { gap: 5px; }
+  #curve-projector #curve-actions button { font-size: 13px; }
+  #curve-projector #curve-actions #curve-back { font-size: 23px; }
+  #curve-welcome b { font-size: 15px; margin: 2px 0 8px; }
+}
+@media (max-width: 360px), (max-height: 540px) and (orientation: landscape) {
+  #curve-stage header button { padding-inline: 3px; font-size: 12px; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  #curve-stage.learning #curve-projector { width: max(42%, 300px); }
+  #stage > #curve-projector #curve-welcome { display: none; }
+}
+@media (max-height: 350px) and (orientation: landscape) {
+  #curve-stage.learning #curve-projector { padding: 6px 9px; }
+  #curve-challenge p { margin-bottom: 5px; line-height: 1.27; }
+  #curve-projector #curve-build { margin-bottom: 5px; }
+}
+

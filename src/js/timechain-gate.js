@@ -48,7 +48,7 @@
   // name, running across it.
   const SELECT_WORDS = "SELECT ROOM NUMBER", ROOM_WORDS = ROOMS.ROOMS.map((room) => room.name.replace(/^The /, "").toUpperCase());
   // No room chosen; the hint while choosing; a room as the hint names it.
-  const NONE = -1, CHOOSE = `Choose a room on the keypad · 0–${ROOMS.OPEN[ROOMS.OPEN.length - 1]}${window.matchMedia("(pointer: coarse)").matches ? "" : " · D for the directory"}`, roomWords = (id) => `Room ${id}, the ${ROOMS.ROOMS[id].name.replace(/^The /, "")}`;
+  const NONE = -1, CHOOSE = `Choose a room on the keypad · 0–${ROOMS.OPEN[ROOMS.OPEN.length - 1]} · 9 Observatory${window.matchMedia("(pointer: coarse)").matches ? "" : " · D for the directory"}`, roomWords = (id) => `Room ${id}, the ${ROOMS.ROOMS[id].name.replace(/^The /, "")}`;
   const ENTER_PIN_WORDS = "ENTER 4-DIGIT PIN", PIN_DOTS = ["", "*", "**", "***", "****"], WRONG_PIN_WORDS = "WRONG PIN", PIN_WAIT_WORDS = "TRY LATER";
   // Seconds a note stands in the window, and the longest a PIN waits on the room's answer.
   const NOTE_TIME = 1.8, PIN_ANSWER = 4;
@@ -188,12 +188,15 @@
 
     // ---------- the keypad ----------
     const padWords = () => {
+      if (g.state === "pin" && g.pinRoom === 9) return g.pin ? PIN_DOTS[g.pin.length] : "CODE?";
       if (g.state === "pin") return g.pin ? PIN_DOTS[g.pin.length] : ENTER_PIN_WORDS;
       if (g.state !== "keypad" && g.state !== "account" && g.state !== "preparing" && g.state !== "waiting" && g.state !== "opening") return "";
       if (g.noteLeft > 0) return g.note;
       return g.selection >= 0 ? ROOM_WORDS[g.selection] : SELECT_WORDS;
     };
     // Padlocks over the numbers of the rooms locked from inside (only the Conference Room has a lock).
+    // This public puzzle belongs to the exhibit. Conference PINs stay on their own server path.
+    const clue = "Room 9 · Enter the first four digits of Bitcoin’s 21,000,000 limit";
     const lockedRoom = (room) => room >= 0 && ROOMS.ROOMS[room].lockable && !!BL.net.state.lockedRooms[room];
     const showLocks = () => { for (const room of ROOMS.LOCKABLE) site.lock(room, lockedRoom(room)); };
     const askPin = (room) => {
@@ -202,6 +205,7 @@
       g.selection = NONE;
       site.choose(room);
       radioFor(NONE);
+      if (room === 9) { radioFor(NONE); hud.hint(clue, 60000); return; }
       show(`Room ${room} is locked from inside · enter its 4-digit PIN`);
     };
     // Back to choosing, with no room selected; a wrong PIN says so in the window first.
@@ -233,7 +237,10 @@
       } else if (/^[0-9]$/.test(key) && g.pin.length < 4) {
         g.pin += key;
         if (g.pin.length === 4) {
-          if (BL.net.tryRoomPin(g.pinRoom, g.pin)) g.pinSent = PIN_ANSWER;
+          if (g.pinRoom === 9) {
+            if (g.pin === "2100") pinAnswer(true, "");
+            else { g.pin = ""; hud.hint("Try again · First four digits of 21,000,000 BTC", 60000); }
+          } else if (BL.net.tryRoomPin(g.pinRoom, g.pin)) g.pinSent = PIN_ANSWER;
           else pinAnswer(false, "wrong");
         }
       }
@@ -314,6 +321,7 @@
       g.state = "idle";
       site.choose(NONE);
       radioFor(NONE);
+      if (g.pinRoom === 9) hud.hint("", 0);
       if (g.remote) { g.remote = false; g.selection = g.pinRoom = NONE; g.pin = ""; g.pinSent = 0; return; }
       if (crew.player) hideHead(crew.player, false);
       lens("back");
@@ -322,6 +330,7 @@
     // The room already chosen, chosen again, clears the choice.
     const choose = (digit) => {
       if (g.state !== "keypad" || ROOMS.parse(digit) === null) return;
+      if (digit === 9) { askPin(digit); return; }
       if (digit === g.selection) { g.selection = NONE; site.choose(NONE); radioFor(NONE); show(CHOOSE); return; }
       if (lockedRoom(digit) && g.pass !== digit) { askPin(digit); return; }
       g.selection = digit;
@@ -341,12 +350,13 @@
         }
       }
       const net = BL.net.state;
-      if (!solo && lockedRoom(room.id) && g.pass !== room.id) { askPin(room.id); return; }
+      if ((room.id === 9 || !solo && lockedRoom(room.id)) && g.pass !== room.id) { askPin(room.id); return; }
       if (!solo && !net.resolved) {
         g.state = "account";
         show("Account unavailable · selected number retries · Enter continues solo · Back changes room");
         return;
       }
+      if (room.id === 9) g.pass = NONE;
       g.room = room;
       g.mode = !solo && net.me ? "shared" : "solo";
       g.login = g.mode === "shared" ? net.me.login : null;
@@ -461,7 +471,7 @@
     const onDoor = (event) => {
       if (event.op === "locks") {
         showLocks();
-        if (g.state === "pin" && !lockedRoom(g.pinRoom)) pinAnswer(true, "");
+        if (g.state === "pin" && g.pinRoom !== 9 && !lockedRoom(g.pinRoom)) pinAnswer(true, "");
       } else if (event.op === "lock-result") {
         if (event.action === "try" && g.state === "pin" && event.room === g.pinRoom && g.pinSent) pinAnswer(event.ok, event.reason);
       } else if (event.t === "transit") {

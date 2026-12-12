@@ -33905,12 +33905,12 @@ const timechainRoomChecks = async () => {
   const pilotSource = await readFile(new URL("../src/js/pilot.js", import.meta.url), "utf8");
   const pilotMod = { WALK: runInNewContext(pilotSource.match(/^  const WALK = .*;$/m)[0] + "\nWALK") };
   const R = context.window.BL.timechainRooms;
-  const good = [0, 1, 7, 8, "0", "5", "7", "8"].every(v => R.parse(v) === Number(v));
-  const bad = [9, "9", 10, 3.5, -1, "03", "3a", " 3", "", "sphere-3", null, undefined, NaN, {}, [3]].every(v => R.parse(v) === null);
+  const good = [0, 1, 7, 8, 9, "0", "5", "7", "8", "9"].every(v => R.parse(v) === Number(v));
+  const bad = ["09", "2100", 10, 3.5, -1, "03", "3a", " 3", "", "sphere-3", null, undefined, NaN, {}, [3]].every(v => R.parse(v) === null);
   const zones = R.ROOMS.map(r => r.zone), kinds = R.ROOMS.map(r => r.kind).join();
-  record("timechain rooms: only 0–8 resolve to rooms (9 is empty), each its own kind and undotted zone, and only the Conference Room locks",
+  record("timechain rooms: only 0–9 resolve to rooms, each its own kind and undotted zone, and only the Conference Room locks",
     good && bad && new Set(zones).size === 10 && zones.every((z, i) => z === `sphere-${i}` && !z.includes(".")) && R.get(0).name === "Conference Room" && R.get("7").kind === "planetarium"
-      && kinds === "conference,lecture,mining,temple,workout,theater,party,planetarium,genesis," && R.OPEN.join() === "0,1,2,3,4,5,6,7,8" && R.LOCKABLE.join() === "0" && R.get(8).kind === "genesis" && R.get(9) === null && R.get(12) === null
+      && kinds === "conference,lecture,mining,temple,workout,theater,party,planetarium,genesis,observatory" && R.OPEN.join() === "0,1,2,3,4,5,6,7,8,9" && R.LOCKABLE.join() === "0" && R.get(8).kind === "genesis" && R.get(9).kind === "observatory" && R.get(12) === null
       && R.ROOMS.every(r => r.empty || !!R.layout(r.id).lockPad === r.lockable), JSON.stringify({ good, bad, zones, kinds }));
   const rows = R.ROOMS.filter(r => !r.empty).map(({ id }) => {
     const L = R.layout(id), along = (a) => [+(L.doorZ - a.z).toFixed(9), a.x];
@@ -34468,6 +34468,27 @@ const sphereKeypad = { name: "timechain keypad", why: "rule: the keypad chooses 
   record("timechain keypad: Escape lets go with the view back, resets the physical keys, leaves the doors shut and loads no room data",
     left.state === "idle" && !left.popup && !left.act && left.lens === null && left.one.join() === "58,52,48" && !left.readout && left.requests === 0 && left.read === 0 && left.visit === null && left.scene === "hub" && left.doors === 0, JSON.stringify(left));
 } };
+const sphereObservatory = { name: "timechain observatory", why: "playthrough: a wrong code allows retry and 2100 opens the floating lesson", run: async (b) => {
+  await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}; ${sphereStand("0.7", "13.8")} })()`);
+  await b.key(" ");
+  await b.key("9");
+  const clue = await b.evaluate('document.getElementById("hint").textContent');
+  for (const k of "2101") await b.key(k);
+  const retry = await b.evaluate('BL.scenes.hub.debug.timechainIsland.gate.askingPin && document.getElementById("hint").textContent.includes("Try again")');
+  for (const k of ["2", "2", "Backspace", "1", "0", "0"]) await b.key(k);
+  const inside = await untilPage(b, 'B.scene === "timechain" && !B.transitioning && B.timechain.guide.stage === null', 30000);
+  const check = inside && await b.evaluate(`(() => {
+    const M = BL.timechainMath, original = M.balance(false), edited = M.balance(true);
+    const start = document.getElementById("curve-start");
+    if (!start.offsetWidth) return false;
+    start.click();
+    const open = document.getElementById("curve-stage").open;
+    document.getElementById("curve-exit").click();
+    return __ooga.timechain.room.id === 9 && open && original.equal && original.valid && !edited.equal && !edited.valid
+      && original.left.x === edited.left.x && original.left.y === edited.left.y && original.right.x !== edited.right.x;
+  })()`);
+  record("timechain observatory: the supply clue, retry, entry and a one-satoshi change", clue.includes("21,000,000") && retry && check, JSON.stringify({ clue, retry, inside, check }));
+} };
 const sphereCrossing = { name: "timechain crossing", why: "playthrough: Enter walks the same Ooga through the doors into its room in first person, and Space at the Exit button walks it back out onto the bridge", run: async (b) => {
   // In first person at the keypad, which the room keeps, so the walk out starts from the eyes too.
   await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}; ${sphereStand("0.7", "13.8")} B.pilot.enterClose(); ${sphereStand("0.7", "13.8")} })()`);
@@ -34510,7 +34531,7 @@ const sphereCrossing = { name: "timechain crossing", why: "playthrough: Enter wa
     seams.frames > 30 && seams.far === 0 && seamless(seams.swapIn) && seams.fadeMax > 0, JSON.stringify(seams));
 } };
 // The keypad from the bridge: its buttons answer clicks from the bridge's half nearer the Sphere without taking the
-// Ooga or the view, an empty number does nothing, walking off lets the choice go, and Enter glides into the eyes where
+// Ooga or the view, 9 asks for a code, walking off lets the choice go, and Enter glides into the eyes where
 // the Ooga stands and walks it in; walked back out in first person the view never leaves its head, and it stops on
 // a spot of the bridge clear of the players already there.
 const sphereBridgeKeypad = { name: "timechain bridge keypad", why: "rule: the keypad's buttons and the directory's rows take clicks from the near half of the bridge, the chosen room clicked again clears it, Enter requires the Ooga to reach the keypad, and a first-person walk out keeps the view in its head", run: async (b) => {
@@ -34539,27 +34560,30 @@ const sphereBridgeKeypad = { name: "timechain bridge keypad", why: "rule: the ke
       nine: cap("9"), three: cap("3"), five: cap("5"), board: document.getElementById("board-modal").open, caption: document.getElementById("board-caption").textContent }; })()`;
   await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}; ${sphereStand("0.4", "19")} })()`);
   await clickKey("9");
-  const empty = await b.evaluate(read);
+  const puzzle = await b.evaluate(read);
+  await clickKey("back");
   await clickKey("3");
   const chosen = await b.evaluate(read);
   await clickKey("3");
   const unchosen = await b.evaluate(read);
-  // The directory chooses as the keypad does: a row lights its key, the same row again clears both, an empty row does
-  // nothing, and a number key pressed over it chooses too.
+  // The directory chooses as the keypad does: a row lights its key, the same row again clears both, Room 9 closes the directory
+  // to accept its code, and a number key pressed over it chooses too.
   await clickKey("directory");
   await clickRow(5);
   const listed = await b.evaluate(read);
   await clickRow(5);
   const unlisted = await b.evaluate(read);
   await clickRow(9);
-  const emptyRow = await b.evaluate(read);
+  const puzzleRow = await b.evaluate(read);
+  await clickKey("back");
+  await clickKey("directory");
   await b.key("3");
   await b.evaluate(`__ooga.advance(0.2, 1 / 60)`);
   const typed = await b.evaluate(read);
   await b.key("Escape");
   await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}; ${sphereStand("0.4", "24")} B.advance(0.2, 1 / 60); })()`);
   const walkedOff = await b.evaluate(read);
-  // Regression: the empty number 9 is a PIN's digit like any other, drawn plain while the keypad asks for one.
+  // Regression: the number 9 is a PIN's digit like any other, drawn plain while the keypad asks for one.
   await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}; window.__lockedWas = BL.net.state.lockedRooms[0]; BL.net.state.lockedRooms[0] = 1; ${sphereStand("0.4", "19")} })()`);
   await clickKey("0");
   // Regression: the directory reopened while the keypad asks for the PIN chooses nothing and types no digit.
@@ -34581,7 +34605,7 @@ const sphereBridgeKeypad = { name: "timechain bridge keypad", why: "rule: the ke
   const inside = await untilPage(b, 'B.scene === "timechain" && !B.transitioning && B.timechain.guide.stage === null', 20000);
   const room = await b.evaluate(`(() => { const B = __ooga; if (!B.timechain) { const G = BL.scenes.hub.debug.timechainIsland.gate.debug; return { scene: B.scene, state: G.state, stage: G.stage, selection: G.selection }; }
     B.advance(1.2, 1 / 60); return { room: B.timechain.room.id, player: B.pilot.player.traits.name }; })()`);
-  if (room.room === undefined) throw new Error("not in the room: " + JSON.stringify({ empty, chosen, walkedOff, entering, room, clicks }));
+  if (room.room === undefined) throw new Error("not in the room: " + JSON.stringify({ puzzle, chosen, walkedOff, entering, room, clicks }));
   // Out again in first person, the camera's distance from the head sampled every frame to a second past the end.
   await b.evaluate(`(() => { const B = __ooga, L = B.timechain.layout; B.pilot.navigate({ position: { x: L.exitButton.x + 0.6, y: 0, z: L.doorZ - 1 }, yaw: Math.PI, pitch: 0.05, dist: 4 }); B.pilot.enterClose(); B.advance(0.6, 1 / 60);
     window.__eyeGap = { worst: 0, frames: 0, idleAt: 0 };
@@ -34594,17 +34618,17 @@ const sphereBridgeKeypad = { name: "timechain bridge keypad", why: "rule: the ke
   await b.key(" ");
   await untilPage(b, 'window.__eyeGap.done', 25000);
   const out = await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}, a = B.pilot.player, p = a.root.position; return { ...window.__eyeGap, view: B.pilot.mode, along: +local(p).toFixed(2), state: T.gate.debug.state }; })()`);
-  record("timechain bridge keypad: from the bridge's near half an empty number does nothing, a room's number is chosen with the Ooga and view still the player's, and walking off lets it go",
-    empty.state === "idle" && empty.nine === "34,30,27" && chosen.state === "keypad" && chosen.remote && !chosen.busy && chosen.selection === 3 && chosen.lens === null && chosen.act && Math.abs(chosen.along - 19) < 0.2
-      && walkedOff.state === "idle" && walkedOff.selection === -1, JSON.stringify({ empty, chosen, walkedOff }));
+  record("timechain bridge keypad: from the bridge's near half 9 asks for a code, a room's number is chosen with the Ooga and view still the player's, and walking off lets it go",
+    puzzle.state === "pin" && puzzle.nine === "247,147,26" && chosen.state === "keypad" && chosen.remote && !chosen.busy && chosen.selection === 3 && chosen.lens === null && chosen.act && Math.abs(chosen.along - 19) < 0.2
+      && walkedOff.state === "idle" && walkedOff.selection === -1, JSON.stringify({ puzzle, chosen, walkedOff }));
   record("timechain bridge keypad: the chosen number clicked again clears it, and the directory's rows choose and clear the keypad's button the same way",
     unchosen.state === "keypad" && unchosen.remote && unchosen.selection === -1 && unchosen.three === "58,52,48"
       && listed.board && listed.selection === 5 && listed.five === "247,147,26" && listed.caption.startsWith("Room 5 selected")
       && unlisted.board && unlisted.selection === -1 && unlisted.five === "58,52,48" && !unlisted.caption.startsWith("Room")
-      && emptyRow.selection === -1 && typed.board && typed.selection === 3 && typed.three === "247,147,26",
-    JSON.stringify({ unchosen, listed, unlisted, emptyRow, typed, clicks }));
-  record("timechain bridge keypad: while it asks for a locked room's PIN the empty number 9 is a digit like any other, drawn plain, and greyed out again after",
-    pin.state === "pin" && pin.pin === "9" && pin.nine === "58,52,48" && unpinned.state !== "pin" && unpinned.nine === "34,30,27", JSON.stringify({ pin, unpinned }));
+      && !puzzleRow.board && puzzleRow.state === "pin" && puzzleRow.selection === -1 && typed.board && typed.selection === 3 && typed.three === "247,147,26",
+    JSON.stringify({ unchosen, listed, unlisted, puzzleRow, typed, clicks }));
+  record("timechain bridge keypad: while it asks for a locked room's PIN 9 is a digit like any other and stays selectable after",
+    pin.state === "pin" && pin.pin === "9" && pin.nine === "58,52,48" && unpinned.state !== "pin" && unpinned.nine === "58,52,48", JSON.stringify({ pin, unpinned }));
   record("timechain bridge keypad: the directory reopened during a locked room's PIN chooses nothing, types no digit, and says to enter the PIN on the keypad",
     pinDirectory.board && pinDirectory.state === "pin" && pinDirectory.pin === "" && pinDirectory.caption.includes("PIN"), JSON.stringify(pinDirectory));
   record("timechain bridge keypad: Enter waits for the Ooga to reach the keypad, then walks it into the chosen room",
@@ -34711,6 +34735,7 @@ const sphereAccount = { name: "timechain account", why: "regression: account Ret
       && retry.before.selected && retry.after.selected && retry.before.held && retry.after.held && retry.before.mode === retry.after.mode && retry.after.lens === "eyes"
       && released.state === "idle" && released.selected === "portlandhodl" && released.refusal === null && released.near < 2, JSON.stringify({ retry, released }));
 } };
+scene("hub", { label: "timechain observatory", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereObservatory] });
 scene("hub", { label: "timechain doorway", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereApproach, sphereThreshold, sphereKeypad, sphereCrossing, sphereCombatHead, sphereBridgeKeypad, sphereAccount, heldViewHead, trip("hub")] });
 // The released hub (phones under 8 GB): the walk-out rebuilds the hub behind the room's held frame.
 scene("hub", { label: "timechain doorway release", query: "solo=1&character=portlandhodl&view=timechain&pos=0&hubcache=release", opts: { motion: true }, steps: [sphereApproach, sphereCrossing] });

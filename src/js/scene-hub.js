@@ -7761,7 +7761,9 @@
   const navigationClearAt = (x, y, z, radius, height) => {
     if (!physicalClearAt(x, y, z, radius, height)) return false;
     for (const prop of props) {
-      if (!prop.active || prop.prop === "gate" || prop.prop === "bifrostgate" || prop.prop === "bifrostbridge" || prop.prop === "timechainbridge" || !prop.node.geometry) continue;
+      // The turned doorway's world-aligned box covers the bridge in front of the keypad.
+      // Its actual collision shell and door plug were both checked by physicalClearAt above.
+      if (!prop.active || prop.prop === "gate" || prop.prop === "bifrostgate" || prop.prop === "bifrostbridge" || prop.prop === "timechainbridge" || prop.prop === "timechainentrance" || !prop.node.geometry) continue;
       const b = BL.scene.boundsOf(prop.node.geometry), m = prop.node.world;
       const cx = (b.min[0] + b.max[0]) / 2, cy = (b.min[1] + b.max[1]) / 2, cz = (b.min[2] + b.max[2]) / 2;
       const hx = (b.max[0] - b.min[0]) / 2, hy = (b.max[1] - b.min[1]) / 2, hz = (b.max[2] - b.min[2]) / 2;
@@ -7827,8 +7829,8 @@
       // On the bridge, square to the closed doors with the keypad in reach; a look sees them from further out.
       const T = timechainIsland, site = T.place;
       yaw = site.ry;
-      x = T.worldX(0.4, 15.4); z = T.worldZ(0.4, 15.4);
-      setVec(target, T.worldX(0.4, 12.7), site.y + 2.1, T.worldZ(0.4, 12.7));
+      x = T.worldX(1.55, 14.95); z = T.worldZ(1.55, 14.95);
+      setVec(target, T.worldX(1.75, 12.7), site.y + 2.1, T.worldZ(1.75, 12.7));
       pitch = player ? 0.1 : 0.06;
       dist = player ? 5 : 9;
     } else if (name === "bifrost" && bifrostIsle) {

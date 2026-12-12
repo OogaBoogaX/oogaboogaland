@@ -1,6 +1,6 @@
 // The Timechain Sphere's rooms, each its own kind of place, numbered on the keypad's 0–9: 0 the Conference Room, 1 the
 // Lecture Hall, 2 the Mining Museum, 3 Satoshi's Temple, 4 Proof of Work-out, 5 the Movie Theater, 6 the Block Party,
-// 7 the Planetarium and 8 the Genesis Museum. 9 is empty: on the keypad and in the directory, greyed out and never chosen. A room is an
+// 7 the Planetarium, 8 the Genesis Museum and 9 the Bitcoin Observatory. A room is an
 // integer `id`, validated wherever one comes in (`parse`, which refuses an empty number): the keypad, a route, a history
 // entry, a stored visit.
 // Signed in, a room's zone (`sphere-<id>`, never a dotted name, which would fold every room into one voice group)
@@ -37,7 +37,7 @@
     { kind: "party", name: "Block Party", tag: "Dance under a dome of light", R: 20 },
     { kind: "planetarium", name: "Planetarium", tag: "Tonight's sky over London", R: 8 },
     { kind: "genesis", name: "Genesis Museum", tag: "The road to Bitcoin, 1974 to 2009", R: 21 },
-    null
+    { kind: "observatory", name: "Bitcoin Observatory", tag: "First four digits of the 21,000,000 BTC limit", R: 13 }
   ];
   // Every number on the keypad, an empty one (`empty`) named "Empty" with no kind. Only the Conference Room has a lock:
   // a keypad inside its doors that shuts it to anyone without the PIN.
