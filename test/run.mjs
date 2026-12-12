@@ -41178,6 +41178,10 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
       return { early, first, last, rose, end, bells };
     };
     const a = run(800,false,false), b = run(1250,false,false), quiet = run(800,true,true);
+    const score=BL.pokerBlockLight, hash="0".repeat(63)+"f";
+    if(score.cadence(hash,0)!==0 || score.cadence(hash,7)!==1 ||
+       score.milestone(840000)!==2 || score.milestone(2016)!==1 || score.milestone(2017)!==0)
+      throw Error("Incorrect lantern pattern or milestone");
     return { sync: JSON.stringify(a) === JSON.stringify(b), a, quiet };
   })()`);
   const { a, quiet } = crossing;
@@ -41487,14 +41491,18 @@ scene("poker", { label: "chapel book", query: "character=portlandhodl&room=loung
       click("Garden");const trees=dialog.querySelector("select").options.length;
       click("Light this tree");__ooga.advance(.08,1/30);
       const lit=!dialog.open && H.hollowLights[4]>1.45;
+      open();click("Garden");click("Light the grove");__ooga.advance(.08,1/30);
+      const grove=Array.from({length:8},(_,i)=>H.hollowLights[8*i+4]>1.45).every(Boolean);
+      open();click("Garden");click("Extinguish my lights");__ooga.advance(.08,1/30);
+      const cleared=H.hollowLights[4]<=1.45;
       open();click("Hearth");click("Open observatory");
       const eye=document.querySelector(".den-eyepiece"),view=eye.open && !dialog.open && D.camera.position.y>50;
       eye.querySelector('[aria-label="Leave telescope"]').click();
-      return {empty,days,old,current,trees,lit,view,left:!eye.open && D.camera.position.y<50};
+      return {empty,days,old,current,trees,lit,grove,cleared,view,left:!eye.open && D.camera.position.y<50};
     }finally{s.headers=prior;H.away();}
   })()`);
   record("chapel book: recent and offline leaves, a real successor at halving, the January vigil, eight trees and sky return",
-    result.empty && result.days && result.old && result.current && result.trees===8 && result.lit && result.view && result.left,JSON.stringify(result));
+    result.empty && result.days && result.old && result.current && result.trees===8 && result.lit && result.grove && result.cleared && result.view && result.left,JSON.stringify(result));
 } }] });
 scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: { initScript: POKER_FOG_SPOT }, steps: [{ name: "WebGL reload inside the fog", why: "rule: on WebGL as on Canvas 2D a reload partway over the bridge paints the fog bank first, never the hall it hides", run: async b => {
   const first = await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP,kind:__ooga.renderer.kind}))()`);

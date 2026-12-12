@@ -227,7 +227,9 @@
     if(document.hidden)return;
     blockLightStart = Date.now();
     blockLight.start(blockLightStart,height);
-    procession.start(BL.net.serverNow(),height);
+    const socket=BL.mempool.state,chain=BL.chain.snapshot;
+    const hash=(socket.height===height && socket.tipHash) || (chain.height===height && chain.tipHash) || "";
+    procession.start(BL.net.serverNow(),height,hash);
     salons.heirlooms?.block(height,salon===0 && !calm);
     engineBlockAge = 0;
     const door = BL.pokerSalons.DOORS[0];
