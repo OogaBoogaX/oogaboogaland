@@ -70,6 +70,9 @@ import "../../src/js/reaction-policy.js";
 //                                                flame's power (0-3) times 2; absent is none
 //                 pose.w                         optional weapons, for drawing only: the one in an Ooga's hand (1 its
 //                                                primary, 2 the gun), 4 while aiming, plus the gun's rounds (0-31) times 8
+//                 pose.sg                        optional signature, for drawing only (crew.js `signatureFlags`, 0-255):
+//                                                the colourway worn (1), a count of mask puffs (0-63) times 2, and a foot
+//                                                rocket burning (128); absent is 0
 //                 { t: "shot", a }               a banana the driven Ooga fired: [from x, y, z, to x, y, z]
 //                 { t: "swing" }                 the driven Ooga's melee strike
 //                 { t: "duel", op, to?, kind?, hit? }  a duel (duel-rules.js, duel.js): `challenge` (`hit` true when made by
@@ -474,6 +477,10 @@ export const parseClientMessage = (text) => {
     if (msg.d !== undefined) {
       if (!Number.isInteger(msg.d) || msg.d < 0 || msg.d > DANCE_MAX) return null;
       pose.d = msg.d;
+    }
+    if (msg.sg !== undefined) {
+      if (!Number.isInteger(msg.sg) || msg.sg < 0 || msg.sg > 255) return null;
+      if (msg.sg) pose.sg = msg.sg;
     }
     return pose;
   }
