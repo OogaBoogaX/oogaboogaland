@@ -204,7 +204,9 @@
   const tile = (w, d, seed, color, tones, count, look = BOLD) => once(["tile", w, d, seed, color, count, look === FINE ? "fine" : "bold"].join(":"), () => {
     const bevel = Math.min(w, TILE_H, d, 0.3) * 0.2, lines = M.merge();
     veins(lines, BL.math.mulberry32(seed * 7919 + count), 0, 0, w / 2 - bevel, d / 2 - bevel, TILE_H / 2 + LIFT, count, tones, null, look);
-    return M.merge(K.slab({ w, h: TILE_H, d, seed, color, veins: 0 }), lines);
+    const stone = M.merge(K.slab({ w, h: TILE_H, d, seed, color, veins: 0 }), lines);
+    stone.polishedStone = true;
+    return stone;
   });
   // The chapel grounds use the same branching veins as the casino, in cool white stone.
   const chapelFlag=(w,d,x,z,seed,lite)=>{
@@ -448,7 +450,7 @@
   // facing +z (the node lays it face up, so its y runs along the room's -z).
   const glossGeometry = () => once("gloss", () => {
     const {lift,bounds}=BL.pokerTreasuryLayout;
-    const geo = { verts: [], faces: [], lines: [], castShadow: false, reflector: true, gloss: GLOSS, trimReflectionInstances: true,
+    const geo = { verts: [], faces: [], lines: [], castShadow: false, reflector: true, gloss: GLOSS, restGloss: true, trimReflectionInstances: true,
       polishRegion:[bounds.x0,bounds.x1,lift.z+lift.half,11] };
     const add = (pts, glossScale = 1) => {
       let area = 0;
@@ -511,6 +513,7 @@
       aisle: yield* at(() => inlay(AISLE.x1 - AISLE.x0, AISLE.z1 - AISLE.z0, AISLE_FRAME, lite, 903)),
       medallions: yield* each(MEDALLIONS, m => inset(medallion(m, lite), spans, lite && !m.bedY)), lines: yield* at(goldLines), corners: lite ? null : yield* at(corners)
     };
+    p.lines.tintedMetal = .58;
     cache.set(key, p);
     return p;
   };

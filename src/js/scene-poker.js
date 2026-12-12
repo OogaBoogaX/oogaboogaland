@@ -359,7 +359,7 @@
   };
   const theme = Themes.club;
   // Cool skylight and weaker floor bounce leave shadow detail between the windows and hearth.
-  const loungeFill={sky:[.39,.41,.45],ground:[.22,.21,.20],direct:[.74,.81,.96],
+  const loungeFill={sky:[.32,.365,.48],ground:[.255,.21,.18],direct:[.72,.82,1],
     bloomStrength:.27,fog:[.105,.105,.12],fogNear:32,fogFar:152};
   // The hall's own fill (Themes.light written into `hallFill` on enter) and the chapel's, mixed by `k` (0 the hall's, 1
   // the chapel's) into these arrays of the scene's own, so neither preset's arrays are written. Canvas 2D has no haze in
@@ -381,7 +381,7 @@
     const r=BL.pokerSalons.ROOMS[0],h=BL.pokerSalons.HEARTH_LIGHT;
     lights[off]=r.x+h.x;lights[off+1]=r.y+h.y;lights[off+2]=r.z-r.d/2+h.z;lights[off+3]=16;
     const glow=(1+pulse)*power;
-    lights[off+4]=1.83*glow;lights[off+5]=.92*glow;lights[off+6]=.37*glow;lights[off+7]=0;
+    lights[off+4]=2.48*glow;lights[off+5]=1.08*glow;lights[off+6]=.32*glow;lights[off+7]=0;
   };
   const clamp = BL.math.clamp;
   // Only the first HALL_SLOTS lights (a table's each, then the chandeliers') change with the action in the hall. The fixed
@@ -4875,7 +4875,9 @@
     if (seated && heroChair >= 0) seatHero();
     for (let i = 0; i < 3; i++) {
       const o = (BL.pokerModels.CHANDELIER_SLOT + i) * 8, ease = blockLight.fixtures[i];
-      lights[o] = 0; lights[o + 1] = BL.pokerModels.CHANDELIER_LIGHT_Y; lights[o + 2] = (i - 1) * 24; lights[o + 3] = theme.roomRange + 18 * ease;
+      // Aim the diffuse pool below the hanging crystals. During a block
+      // event the expanding light climbs back into the fixture.
+      lights[o] = 0; lights[o + 1] = 6.6 + (BL.pokerModels.CHANDELIER_LIGHT_Y - 6.6) * ease; lights[o + 2] = (i - 1) * 24; lights[o + 3] = theme.roomRange + 18 * ease;
       lights[o + 4] = theme.roomLight[0] + (3.8 - theme.roomLight[0]) * ease;
       lights[o + 5] = theme.roomLight[1] + (1.38 - theme.roomLight[1]) * ease;
       lights[o + 6] = theme.roomLight[2] + (0.18 - theme.roomLight[2]) * ease;
@@ -4985,7 +4987,7 @@
       renderOpts.directStrength+=(.48-renderOpts.directStrength)*gardenLight;
     }
     if(fillK>0){
-      const ambient=renderer.kind==="canvas2d"?.28:.18;
+      const ambient=renderer.kind==="canvas2d"?.28:.17;
       renderOpts.ambientFloor+=(ambient-renderOpts.ambientFloor)*fillK;renderOpts.directStrength+=(.07-renderOpts.directStrength)*fillK;
     }
     if (chapelLit) {

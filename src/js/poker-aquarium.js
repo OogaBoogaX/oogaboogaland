@@ -5,34 +5,35 @@
   const TOP=BL.pokerFloor.TOP, BED=TOP-26, G=BL.pokerGlazing;
   const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=rear-150, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
   const {outer:rim,extents:vault}=BL.pokerTreasuryLayout.outline;
-  // The vault meets the rear wall. The chapel stands on its own island out past the water (poker-crossing.js).
+  const crossing=BL.pokerCrossing;
+  // Keep the step back to the offshore falls a full basin width past the
+  // bank, outside the view through the garden arches.
+  const south=80, shoulder=crossing.BANK.z0-south;
+  // Extend the southern shore past the chapel so the basin surrounds the whole island.
   // The east and south arms join the existing water around the dry casino. The old
   // falls still meet the feeding sites beyond the two shoulders of the new cove.
   const outline=[[48,rear],[outerEast,rear],[outerEast,outerRear],[outerWest,outerRear],
-    [outerWest,G.END_Z],[-88,G.END_Z],[-88,80],[48,80]];
+    [outerWest,G.END_Z],[shoulder,G.END_Z],[shoulder,south],[48,south]];
   const shore=[[west,G.END_Z],[G.SIDE_X,G.END_Z],[G.SIDE_X,rear],[vault.x1,rear],
     [vault.x1,vault.z0],[vault.x0,vault.z0],[vault.x0,rear],[west,rear]];
   const shores=[outline,shore];
-  const crossing=BL.pokerCrossing;
-  const chapelCove={x0:crossing.BANK.z0,x1:crossing.WATER_EDGE_Z,z0:-crossing.BANK.x1,z1:-crossing.BANK.x0};
+  const chapelCove={x0:shoulder,z0:-crossing.BANK.x1,z1:-crossing.BANK.x0};
   // The deep spill returns gradually beyond the chapel frontage.
   const spillHeight=(x,z)=>BL.pokerWhaleBreach.smooth(0,40,
     Math.max(chapelCove.x0-x,x-west,chapelCove.z0-20-z,z-chapelCove.z1-20));
-  // Both renderers use the wet portions of the perimeter. A cut in the water's
-  // surface must also cut the hanging sheet and its lower trails.
+  // Both renderers split the perimeter at the same changes in spill height.
   const spillRuns=[];
   for(let i=0;i<outline.length;i++){
     const a=outline[i],b=outline[(i+1)%outline.length],dx=b[0]-a[0],dz=b[1]-a[1];
-    const cuts=[0,1],bounds=dx?[chapelCove.x0-40,chapelCove.x0,chapelCove.x1,west,west+40]:
-      [chapelCove.z0-60,chapelCove.z0-20,chapelCove.z0,chapelCove.z1,chapelCove.z1+20,chapelCove.z1+60];
+    const cuts=[0,1],bounds=dx?[chapelCove.x0-40,chapelCove.x0,west,west+40]:
+      [chapelCove.z0-60,chapelCove.z0-20,chapelCove.z1+20,chapelCove.z1+60];
     for(const bound of bounds){
       const t=dx?(bound-a[0])/dx:(bound-a[1])/dz;
       if(t>0 && t<1)cuts.push(t);
     }
     cuts.sort((p,q)=>p-q);
     for(let j=1;j<cuts.length;j++){
-      const start=cuts[j-1],end=cuts[j],mid=(start+end)*.5,x=a[0]+mid*dx,z=a[1]+mid*dz;
-      if(x>chapelCove.x0 && x<chapelCove.x1 && z>chapelCove.z0 && z<chapelCove.z1)continue;
+      const start=cuts[j-1],end=cuts[j];
       spillRuns.push({edge:i,a:[a[0]+start*dx,a[1]+start*dz],b:[a[0]+end*dx,a[1]+end*dz],start:start===0,end:end===1});
     }
   }
@@ -50,7 +51,7 @@
     return g;
   };
   const scenery=lite=>{
-    const reef=M.geometry(), surface=M.geometry(), roomWater=M.geometry(), bridgeWater=M.geometry(), falls=M.geometry();
+    const reef=M.geometry(), surface=M.geometry(), insets=M.geometry(), bridgeWater=M.geometry(), falls=M.geometry();
     const random=BL.math.mulberry32(60138);
     // Clip the water sheet to the stair-core frames. Keep the existing Canvas tile grid and
     // the continuous bed below; only tiles crossed by an enclosure need shorter faces.
@@ -59,7 +60,11 @@
     // Where the deck displaces the surface, keep water below the solid base of the channel.
     const underBridge={x0:C.WATER_EDGE_Z,x1:C.HEAD_Z,z0:-C.X-C.HALF,z1:-C.X+C.HALF};
     const underY=C.DECK_UNDER-.02;
-    const dry=[...BL.pokerVaultStairs.shells,chapelCove,underBridge];
+    // The fog bank controls visibility only. Keep the open span under the
+    // truss dry, with one uninterrupted water sheet outside both kerbs.
+    const truss={x0:C.LAND_Z,x1:C.WATER_EDGE_Z,z0:-C.X-G.BRIDGE_KERB,z1:-C.X+G.BRIDGE_KERB};
+    const island={x0:C.ISLAND.z0,x1:C.ISLAND.z1,z0:-C.ISLAND.x1,z1:-C.ISLAND.x0};
+    const dry=[...BL.pokerVaultStairs.shells,island,truss,underBridge];
     const waterTile=(x0,x1,z0,z1,at=0)=>{
       for(let i=at;i<dry.length;i++){
         const h=dry[i],a=Math.max(h.x0,x0),b=Math.min(h.x1,x1),c=Math.max(h.z0,z0),d=Math.min(h.z1,z1);
@@ -97,6 +102,16 @@
         }
       }
     }
+    // Fill the four corners of the rectangular cut up to the exact stone rim.
+    // Each quadrant fans from its own outside corner. Share the inset water
+    // batch with the ice slab so these triangles cost no extra draw call.
+    const isleRim=BL.pokerLoungeExterior.rimPoints(lite).map(([x,z])=>[C.ISLE.cz+z,TOP,-C.ISLE.cx-x]);
+    for(let i=0;i<isleRim.length;i++){
+      const a=isleRim[i],b=isleRim[(i+1)%isleRim.length];
+      const x=a[0]+b[0]>2*C.ISLE.cz?island.x1:island.x0;
+      const z=a[2]+b[2]>-2*C.ISLE.cx?island.z1:island.z0;
+      face(insets,[[x,TOP,z],b,a],[29,91,103],.50);
+    }
     // Fill the two crescents between the rectangular basin cut and the
     // ice. Follow each actual facet right up to the waterline.
     for(let i=1;i<rim.length;i++){
@@ -113,7 +128,7 @@
         const row=[[x*a,-.52,z],[u*a,-.52,v],[u*b,-.52,v],[x*b,-.52,z]];
         if(Math.abs(x)<1e-8)row.pop();
         if(Math.abs(u)<1e-8)row.splice(2,1);
-        face(roomWater,row,[29,91,103],.50);
+        face(insets,row,[29,91,103],.50);
       }
     }
     // The bed continues beneath the entire basin.
@@ -164,9 +179,12 @@
         prevWater=vertices;
       }
     }
-    for(const [g,alpha] of [[surface,.53],[roomWater,.53],[bridgeWater,.53],[falls,.72]]){
+    // Rail lamps sit at the end of each span. Reuse the crossing layout
+    // for both banks without adding point lights or a reflection capture.
+    const lamps=new Float32Array([C.HEAD_Z-C.SPAN,C.LAND_Z,G.BRIDGE_HALF,C.SPAN]);
+    for(const [g,alpha] of [[surface,.53],[insets,.53],[bridgeWater,.53],[falls,.72]]){
       if(g!==falls)for(const f of g.faces)f.water="moonlit";
-      g.glass=alpha;g.twoSided=true;g.castShadow=false;
+      g.waterLamps=lamps;g.glass=alpha;g.twoSided=true;g.castShadow=false;
     }
     // Keep the basin walls together, but cull the detailed bed by region. From the bar
     // most kelp is outside the view, and from the terrace the western ledge is behind the eye.
@@ -225,7 +243,7 @@
       const mesh=M.merge(...bed.stones,bed.plants);mesh.castShadow=false;return pack(mesh);
     });
     const whale=BL.pokerBlueWhale.geometry(lite);
-    return {bedMeshes,shafts:pack(shafts),reef:pack(reef),surface:pack(surface),roomWater:pack(roomWater),bridgeWater:pack(bridgeWater),falls:pack(falls),whale,offshoreWhale:lite?whale:BL.pokerBlueWhale.geometry(true)};
+    return {bedMeshes,shafts:pack(shafts),reef:pack(reef),surface:pack(surface),insets:pack(insets),bridgeWater:pack(bridgeWater),falls:pack(falls),whale,offshoreWhale:lite?whale:BL.pokerBlueWhale.geometry(true)};
   };
 
   // One circuit per resident per three minutes. Timestamps keep the lunge, flight and return
@@ -359,7 +377,7 @@
   const build=lite=>{
     if(!cache.has(lite))cache.set(lite,scenery(lite));
     const g=cache.get(lite),root=S.createNode();
-    for(const geom of [g.reef,...g.bedMeshes,g.surface,g.roomWater,g.bridgeWater,g.falls])add(root,geom);
+    for(const geom of [g.reef,...g.bedMeshes,g.surface,g.insets,g.bridgeWater,g.falls])add(root,geom);
     const tails=lite?canvasTails(root):null;
     const rays=add(root,g.shafts);
     // Offsets from the bar feeding site, ordered as one outward and returning storm track.
@@ -371,7 +389,9 @@
     const residents=sites.map(([x,z],i)=>{
       const w=BL.pokerBlueWhale.build(root,x < -200?g.offshoreWhale:g.whale,sizes[i%3]);
       // Keep the offshore pods the same distance from the extended waterfront.
-      w.offsetX=x ? x-BL.pokerFloor.WEST_EXTENSION : 0;w.offsetZ=x && z<40?z-60:z;w.spillZ=x===0?rear:z>40?G.END_Z:outerRear;w.lane=i%3-1;w.side=i%2?-1:1;
+      w.offsetX=x ? x-BL.pokerFloor.WEST_EXTENSION : 0;w.offsetZ=x && z<40?z-60:z;
+      w.spillZ=x===0?rear:z<40?outerRear:w.offsetX+spillX<shoulder?G.END_Z:south;
+      w.lane=i%3-1;w.side=i%2?-1:1;
       return w;
     });
     const galleryWhale=BL.pokerBlueWhale.build(root,g.offshoreWhale,1);

@@ -87,6 +87,7 @@
     const geo = M.merge(), js = both(JOINS[lite ? "lite" : "full"]);
     band(geo, js, RADIUS - RIB.depth, RADIUS + 0.02, -RIB.web / 2, RIB.web / 2, GOLD);
     band(geo, js, RADIUS - RIB.depth - RIB.lip, RADIUS - RIB.depth, -RIB.flange / 2, RIB.flange / 2, PALE_GOLD);
+    geo.tintedMetal = .62;
     return geo;
   });
   // The purlin: a slim gold bar one metre long along z, built over the ridge (x 0) about the arch's centre, so a node at
