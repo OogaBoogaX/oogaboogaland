@@ -91,12 +91,16 @@
   // Outpost Island's towers' insides, and Cold Storj's ice caves past those.
   // An area is kept until its walker is `FRAME_HOLD` past its own edge, so nobody flickers between two at a boundary.
   const FRAME_SPAN = 300, FRAME_HOLD = 4;
+  const FUD_X = 3680, FUD_SLOTS = 6, FUD_STAGE_MAX = 6, FUD_STAGES = 2;
   const FRAME_SETS = (() => {
     const yard = [];
     for (let c = 0; c < 9; c++) for (let r = 0; r < 4; r++) {
       const x = (c - 5) * FRAME_SPAN, z = (r - 1) * FRAME_SPAN;
       yard.push(Object.freeze({ zone: x === 0 && z === 0 ? "byzantine-keep" : `byzantine-keep.y${c}r${r}`, x, z }));
     }
+    // Two rows south of those, for the water behind the castle island and FUD Island far beyond it.
+    for (let c = 0; c < 9; c++) yard.push(Object.freeze({ zone: `byzantine-keep.y${c}s`, x: (c - 5) * FRAME_SPAN, z: -2 * FRAME_SPAN }));
+    for (let c = 0; c < 9; c++) yard.push(Object.freeze({ zone: `byzantine-keep.y${c}t`, x: (c - 5) * FRAME_SPAN, z: -3 * FRAME_SPAN }));
     const halls = [Object.freeze({ zone: "byzantine-keep.halls", x: 0, z: 0 })];
     for (let i = 0; i < 6; i++) halls.push(Object.freeze({ zone: `byzantine-keep.h${i}`, x: 200 + i * 160, z: 0 }));
     halls.push(Object.freeze({ zone: "byzantine-keep.hcave", x: 1195, z: 0 }));
@@ -105,6 +109,12 @@
     for (let i = 6; i < 14; i++) halls.push(Object.freeze({ zone: `byzantine-keep.h${i}`, x: 1600 + (i - 6) * 160, z: 0 }));
     // Cold Storj's four ice caves, past them (keep-halls-layout.js `ICE_CAVES`), each from its middle.
     for (let i = 0; i < 4; i++) halls.push(Object.freeze({ zone: `byzantine-keep.hstorj${i}`, x: 2904 + i * 160, z: 0 }));
+    // FUD Island's inside, past those (keep-fud-stages.js `FUD_X`, `SPAN`, `SLOTS`, `STAGE_MAX`): its lobby, then for
+    // each of its six slots the rooms of a party's run, one a stage (`FUD_STAGES` built so far).
+    halls.push(Object.freeze({ zone: "byzantine-keep.hfudlobby", x: FUD_X, z: 0 }));
+    for (let s = 0; s < FUD_SLOTS; s++) for (let n = 0; n < FUD_STAGES; n++) halls.push(Object.freeze({ zone: `byzantine-keep.hfud${s}s${n}`, x: FUD_X + 160 * (1 + s * FUD_STAGE_MAX + n), z: 0 }));
+    // And the way out, after the last slot's rooms (keep-fud-stages.js `END`).
+    halls.push(Object.freeze({ zone: "byzantine-keep.hfudend", x: FUD_X + 160 * (1 + FUD_SLOTS * FUD_STAGE_MAX), z: 0 }));
     return Object.freeze({ "keep-yard": Object.freeze(yard), "keep-halls": Object.freeze(halls) });
   })();
   const ORIGINS = new Map();

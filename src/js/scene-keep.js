@@ -434,7 +434,7 @@
       const big = at.kind === "galleon";
       // A raider flies a black sail under a skull and crossbones; a ship of BIG BTC's a red one that reads BIG BTC; a
       // ShipWars match ship her faction's (`at.sw`: 0 BIG BTC's red, 1 PLEB ARMY's white).
-      const raider = at.role === "raider", bigBtc = !!at.bigBtc, node = big ? galleon(at.x, at.z, at.yaw, bigBtc) : longship(ship, at.scale, at.x, at.z, at.yaw, bigBtc || at.sw === 0 ? ship.bigBtcSail : at.sw === 1 ? ship.plebSail : at.quest ? ship.redSail : raider ? ship.blackSail : ship.sail, raider && !bigBtc ? ship.raiderHull : ship.hull);
+      const raider = at.role === "raider", bigBtc = !!at.bigBtc, node = big ? galleon(at.x, at.z, at.yaw, bigBtc, raider && !at.quest) : longship(ship, at.scale, at.x, at.z, at.yaw, bigBtc || at.sw === 0 ? ship.bigBtcSail : at.sw === 1 ? ship.plebSail : at.quest ? ship.redSail : raider ? ship.blackSail : ship.sail, raider && !bigBtc ? ship.raiderHull : ship.hull);
       // A longship's deck guns, two a side on a small one and four on a great one (the galleon's are in its model).
       if (!big) { node.gunsNode = createNode({ geometry: KM.longshipGuns(at.guns.length / 2) }); addChild(node, node.gunsNode); }
       // A flag at each masthead, streaming aft: the Ooga Booga logo's, or a raider's skull and crossbones.
@@ -498,6 +498,7 @@
     buildSiegeFires(s);
     buildThor(s);
     buildVolcano(s);
+    buildFud(s);
     buildSkyStrike(s);
     s.foes = foeWorld({
       root, input, targets, fx, renderer, audio: () => audio, crew: () => people, leaving: () => leaving, step: L.STEP,
@@ -692,11 +693,11 @@
     return best;
   };
   // The galleon (keep-models.js `galleon`), afloat at (x, z) turned `yaw`: its hull, rig, sails and guns.
-  const galleon = (x, z, yaw, bigBtc = false) => {
+  const galleon = (x, z, yaw, bigBtc = false, raider = false) => {
     const parts = KM.galleon(), k = L.GALLEON.scale, node = createNode({ geometry: parts.hull, position: { x, y: L.SEA, z }, rotation: { x: 0, y: yaw, z: 0 }, scale: { x: k, y: k, z: k } });
     // Her guns a node of their own (`gunsNode`), out of sight while this visitor mans one of them (`gunnerUpdate`).
     node.gunsNode = createNode({ geometry: parts.guns });
-    addChild(node, createNode({ geometry: parts.rig }), createNode({ geometry: bigBtc ? parts.bigBtcSails : parts.sails }), node.gunsNode);
+    addChild(node, createNode({ geometry: parts.rig }), createNode({ geometry: bigBtc ? parts.bigBtcSails : raider ? parts.blackSails : parts.sails }), node.gunsNode);
     addChild(root, node);
     return node;
   };
@@ -994,6 +995,7 @@
       sink: (cls) => award(PROG.sink(state(), cls)),
       tower: () => award(PROG.tower(state())),
       shipwars: (won) => award(PROG.shipwars(state(), won)),
+      fud: (xp) => award(PROG.fud(state(), xp)),
       quest: (id) => award(PROG.quest(state(), id)),
       /** Forgets that quest `id` paid, so done again it pays again (a quest reset on a debug page). */
       unpay(id) { const d = state().done, i = d.indexOf(id); if (i < 0) return; d.splice(i, 1); tell(null); },
@@ -1252,14 +1254,14 @@
       if (r.to > r.from) {
         const list = opens(r.to);
         announce(`Level ${r.to}`, PROG.rankOf(r.to));
-        if (list.length) hud.toast(`Level ${r.to}: ${list.join(" · ")}`);
+        if (list.length && hooks) hooks.toast(`Level ${r.to}: ${list.join(" · ")}`);
         if (hooks) { hooks.beams(); hooks.chime(); }
         BL.keepHealth.levelled();
         BL.keepLink.level(r.to);
       } else if (r.shipTo > r.shipFrom) {
         const list = shipOpens(r.shipTo);
         announce("Ship level", String(r.shipTo));
-        if (list.length) hud.toast(`Ship level ${r.shipTo}: ${list.join(" · ")}`);
+        if (list.length && hooks) hooks.toast(`Ship level ${r.shipTo}: ${list.join(" · ")}`);
         if (hooks) hooks.chime();
       }
     };
@@ -1835,6 +1837,8 @@
         return world.keepHealth === 0;
       },
       fill() { top = maxHp(); world.keepHealth = top; world.keepRegen = 0; draw(); },
+      // Back on their feet with the share `k` of their health (a revive on FUD Island), one point at least.
+      part(k) { top = maxHp(); world.keepHealth = Math.max(1, Math.round(top * k)); world.keepRegen = 0; draw(); },
       // A level gained: the health it adds, at once.
       levelled() { if (!world) return; const m = maxHp(); world.keepHealth = Math.min(m, world.keepHealth + Math.max(0, m - top)); top = m; draw(); },
       // A hit point back for every `REGEN` seconds spent short of full, in either of the land's scenes.
@@ -1847,7 +1851,7 @@
         world.keepRegen = (world.keepRegen || 0) + dt;
         if (world.keepRegen >= REGEN) { world.keepRegen -= REGEN; world.keepHealth += 1; draw(); }
       },
-      report() { BL.net.setHealth(world.keepHealth * 100 / top, false); },
+      report(down = false) { BL.net.setHealth(world.keepHealth * 100 / top, down); },
     };
   })();
   BL.keepHealth = health;
@@ -2143,6 +2147,9 @@
       shut
     };
   })();
+  BL.keepTalk = talk;
+  // The boarding ring and its fence of beams (`boardMark`, `turnMark`, `BOARD_MARK.r` its radius in its own units), for the halls.
+  BL.keepMarks = { mark: (...a) => boardMark(...a), turn: (...a) => turnMark(...a), get R() { return BOARD_MARK.r; } };
   // The quest log: the Quests button beside the health and bananas (`#keep-quests-open`, a dot on it while a quest is
   // under way) opens `#keep-quests`, each accepted quest with whether it is under way or done and what to do now.
   // Shown and hidden with the status by each of the land's scenes, which hand it `hold` to stop the Ooga while it is open.
@@ -2435,6 +2442,9 @@
   // pace), every enemy within reach held where it stands meanwhile (a foe's `held`, as the rain holds them).
   const LIGHTNING = { span: 5, every: 0.22, freeze: 1, count: 5, reach: 10, life: 0.6, hard: 2, wide: [0.6, 0.9], flicker: 0.05, burst: 0.55, sparks: 26, quake: 0.8, variants: 4 };
   const foeWorld = (env) => {
+  // Where its shared enemies' rows come from and its blows on them go: the land's own (`BL.keepLink`'s), or the
+  // scene's (`env.link`: `live`, `row(f)`, `age`, `hit(fields)`; a FUD Island run's enemies).
+  const link = env.link || { get live() { return BL.keepLink.land; }, row: (f) => BL.keepLink.landRow(f), get age() { return BL.keepLink.landAge; }, hit: (fields) => BL.keepLink.fhit(fields) };
   const st = { rumble: 0, foes: [], tame: [], stunLater: 0, stunCave: null, stunWait: 0, hurt: 0, hurtOn: null, smoke: null, smokeGrey: null, smokeT: -1, pulses: null, beam: null, beamCave: null, beamT: 0, beamBurst: -1, beamFeet: 0, eyeX: 0, eyeY: 0, eyeZ: 0, swooshes: null, rings: null, quake: 0, quakeAmp: 1, blows: [{ t: 0, charge: 0, cave: null, cut: null }, { t: 0, charge: 0, cave: null, cut: null }, { t: 0, charge: 0, cave: null, cut: null }], flights: null, bolts: null, shots: null, pickT: 0, spellCave: null, spellT: -1, spellLead: 2, spellMote: 0, dark: 0, flash: 0, orb: null, beamWide: 7, lines: null, lineAt: 0, heldFor: 0, holdHeard: false, heldLast: 0, sky: null, skyLevel: 0, ball: null };
   const BONES_LIE = 2.2, BONES_SINK = 1.6;
   const FLASH = 0.45;
@@ -3003,6 +3013,8 @@
   const boltBurst = (b) => {
     b.live = false; b.n.visible = false;
     if (b.spirit) { spiritBurst(b, b.struck); return; }
+    // A clod of thrown dirt only scatters.
+    if (b.dirt) { for (let i = 0; i < 12; i++) { const a = Math.random() * Math.PI * 2, sp = 1 + Math.random() * 3; env.fx.spawnParticle(DIRT_BITS[i % DIRT_BITS.length], b.x, b.y, b.z, Math.cos(a) * sp, 1 + Math.random() * 2.5, Math.sin(a) * sp, 0.4 + Math.random() * 0.4, 9, 2, b.y - 2); } return; }
     // Green fire bursts green, in sparks of its own, wherever it is.
     if (b.green) {
       env.audio().fireHit(b.x, b.y, b.z);
@@ -4102,7 +4114,7 @@
     // One the Keep object runs: the blow is its to take (where it stands, how far it is pushed, its health), and its
     // fall (`landEvent`'s `die`) says whose it was.
     if (shared(k)) {
-      BL.keepLink.fhit({ f: S.share, n: damage, push: Math.min(8, push), dx: dx / d, dz: dz / d, ash, mine: credit });
+      link.hit({ f: S.share, n: damage, push: Math.min(8, push), dx: dx / d, dz: dz / d, ash, mine: credit });
       k.hpHeld = 1;
       if (k.hp < 0) k.hp = 0;
       return;
@@ -4381,11 +4393,13 @@
   // meets as a blow does (`foeHit`) and bursting in sparks on whatever else it meets.
   const SHOTS = 8, MUZZLE = { x: 0, y: 0, z: 0 };
   // The goblin's green fire's sparks.
+  const DIRT_BITS = [["#3a2a1c", 0.1], ["#4a3624", 0.08], ["#2a1e14", 0.07]].map(([color, w]) => BL.models.box({ w, h: w, d: w, color }));
   const GREEN_BITS = [["#3fd65a", 0.09], ["#9dff8a", 0.07], ["#e6ffd8", 0.05], ["#1f9e3a", 0.08]].map(([color, w]) => BL.models.box({ w, h: w, d: w, color, emissive: 1 }));
+  const HAND_MUZZLE = { x: 0.35, y: 0.75, z: 0.5 };
   const muzzleOf = (k, o) => {
     // A staff's head: up its length from the grip, by where the rig last stood it (its node's `world`).
-    if (k.S.shot.green && k.sword) { const m = k.sword.world, t = k.D.tip; o.x = m[4] * t + m[12]; o.y = m[5] * t + m[13]; o.z = m[6] * t + m[14]; return; }
-    const M = k.D.muzzle, sn = Math.sin(k.yaw), cs = Math.cos(k.yaw);
+    if (k.S.shot && k.S.shot.green && k.sword) { const m = k.sword.world, t = k.D.tip; o.x = m[4] * t + m[12]; o.y = m[5] * t + m[13]; o.z = m[6] * t + m[14]; return; }
+    const M = k.D.muzzle || HAND_MUZZLE, sn = Math.sin(k.yaw), cs = Math.cos(k.yaw);
     o.x = k.x + sn * M.z + cs * M.x; o.y = k.y + k.D.hip + M.y; o.z = k.z + cs * M.z - sn * M.x;
   };
   const sighted = (k, cave) => {
@@ -4409,19 +4423,20 @@
     return st.shots;
   };
   const shoot = (k, cave, aim = null) => {
-    const F = k.S.shot, list = shots(), p = cave && cave.root.position;
+    const F = k.S.shot || k.S.toss, list = shots(), p = cave && cave.root.position;
     let b = list[0];
     for (let i = 0; i < list.length; i++) { if (!list[i].live) { b = list[i]; break; } if (list[i].gone > b.gone) b = list[i]; }
     muzzleOf(k, MUZZLE);
     // With nobody to aim at (a tame one's practice), straight out the way he faces and a little up.
     // Followed, at the point the Keep object aimed it (`aim`).
     const dx = aim ? aim.x - MUZZLE.x : p ? p.x - MUZZLE.x : Math.sin(k.yaw), dy = aim ? aim.y - MUZZLE.y : p ? p.y - cave.baseY + cave.traits.height * 0.55 - MUZZLE.y : 0.3, dz = aim ? aim.z - MUZZLE.z : p ? p.z - MUZZLE.z : Math.cos(k.yaw), l = Math.hypot(dx, dy, dz) || 1;
-    b.green = !!F.green; b.n.geometry = b.green ? KM.greenFireball() : KM.fireball(); b.bits = b.green ? GREEN_BITS : BOLT_BITS;
-    b.live = true; b.by = k; b.x = MUZZLE.x; b.y = MUZZLE.y; b.z = MUZZLE.z; b.vx = dx / l * BOLT.speed; b.vy = dy / l * BOLT.speed; b.vz = dz / l * BOLT.speed; b.gone = 0; b.trail = 0;
+    b.green = !!F.green; b.dirt = !!F.dirt; b.n.geometry = b.dirt ? KM.dirtClod() : b.green ? KM.greenFireball() : KM.fireball(); b.bits = b.dirt ? DIRT_BITS : b.green ? GREEN_BITS : BOLT_BITS;
+    b.speed = F.speed || BOLT.speed;
+    b.live = true; b.by = k; b.x = MUZZLE.x; b.y = MUZZLE.y; b.z = MUZZLE.z; b.vx = dx / l * b.speed; b.vy = dy / l * b.speed; b.vz = dz / l * b.speed; b.gone = 0; b.trail = 0;
     // It bursts as a fireball held drawn up does.
     b.burst = BOLT.level;
     b.n.visible = true; b.n.scale.x = b.n.scale.y = b.n.scale.z = BOLT.size; b.n.position.x = b.x; b.n.position.y = b.y; b.n.position.z = b.z;
-    env.audio().fireball(b.x, b.y, b.z, BOLT.level);
+    if (b.dirt) env.audio().swish(b.x, b.y, b.z); else env.audio().fireball(b.x, b.y, b.z, BOLT.level);
     for (let i = 0; i < 6; i++) env.fx.spawnParticle(b.bits[i % b.bits.length], b.x, b.y, b.z, b.vx * 0.15 + (Math.random() - 0.5) * 3, b.vy * 0.15 + (Math.random() - 0.5) * 3, b.vz * 0.15 + (Math.random() - 0.5) * 3, 0.2 + Math.random() * 0.2, 6, 2, b.y - 3);
   };
   const shotsUpdate = (dt) => {
@@ -4430,13 +4445,13 @@
     for (let i = 0; i < st.shots.length; i++) {
       const b = st.shots[i];
       if (!b.live) continue;
-      const F = b.by.S.shot, steps = Math.max(1, Math.ceil(BOLT.speed * dt / BOLT.step)), h = dt / steps;
+      const F = b.by.S.shot || b.by.S.toss, steps = Math.max(1, Math.ceil(b.speed * dt / BOLT.step)), h = dt / steps;
       for (let sub = 0; sub < steps && b.live; sub++) {
         const ax = b.x, az = b.z;
-        b.x += b.vx * h; b.y += b.vy * h; b.z += b.vz * h; b.gone += BOLT.speed * h;
+        b.x += b.vx * h; b.y += b.vy * h; b.z += b.vz * h; b.gone += b.speed * h;
         if (p && !env.leaving() && !b.by.S.tame) {
           const feet = p.y - cave.baseY;
-          if (Math.hypot(p.x - b.x, p.z - b.z) < (cave.bodyRadius || 0.4) + F.hit && b.y > feet - 0.15 && b.y < feet + cave.traits.height + 0.2) { boltBurst(b); foeHit(b.by, cave); break; }
+          if (Math.hypot(p.x - b.x, p.z - b.z) < (cave.bodyRadius || 0.4) + F.hit && b.y > feet - 0.15 && b.y < feet + cave.traits.height + 0.2) { boltBurst(b); if (b.dirt) { if (env.dirt) env.dirt(cave, b.by); } else foeHit(b.by, cave); break; }
         }
         if (b.gone > F.range || env.ground(b.x, b.z, b.y) > b.y || env.air && !env.air(ax, az, b.x, b.z, b.y)) { boltBurst(b); break; }
       }
@@ -4678,7 +4693,7 @@
     }
   };
   // The enemies the Keep object runs for everyone (keep-foes-sim.js; the yard's alone carry a `share`), while it does.
-  const shared = (k) => k.S.share !== undefined && BL.keepLink.land;
+  const shared = (k) => k.S.share !== undefined && link.live;
   // Where whoever a followed enemy hunts stands (its row's `whom`): the visitor, or another player as the room last put
   // them; null for nobody here.
   const FOLLOW_AT = { x: 0, y: 0, z: 0 };
@@ -4700,7 +4715,7 @@
   // has yet to hear), whom it hunts, a swing it has begun or the next cut of a chain, a grab let go, and its fall or
   // return where its event went unheard. A leap this page plays itself from its event (`landEvent`).
   const followFoe = (k, dt, cave) => {
-    const row = BL.keepLink.landRow(k.S.share);
+    const row = link.row(k.S.share);
     k.hpHeld = Math.max(0, (k.hpHeld || 0) - dt);
     if (!row) { k.v = 0; k.hunting = false; k.whom = 0; return; }
     const [, x, z, y, yaw, v, swing, cut, hp, dead, whom, flags] = row;
@@ -4713,7 +4728,7 @@
     if (k.hpHeld <= 0 || hp < k.hp) k.hp = hp;
     if (!(flags & 2) && k.grabT >= 0 && !k.grabMine) k.grabT = -1;
     if (k.leapT < 0) {
-      const ahead = Math.min(0.3, BL.keepLink.landAge), tx = x + Math.sin(yaw) * v * ahead, tz = z + Math.cos(yaw) * v * ahead, e = Math.min(1, dt * 10);
+      const ahead = Math.min(0.3, link.age), tx = x + Math.sin(yaw) * v * ahead, tz = z + Math.cos(yaw) * v * ahead, e = Math.min(1, dt * 10);
       if (Math.abs(tx - k.x) > 6 || Math.abs(tz - k.z) > 6) { k.x = tx; k.z = tz; k.y = y; }
       else { k.x += (tx - k.x) * e; k.z += (tz - k.z) * e; k.y += (y - k.y) * e; }
       let gap = yaw - k.yaw; gap = Math.atan2(Math.sin(gap), Math.cos(gap)); k.yaw += gap * e;
@@ -4751,7 +4766,7 @@
       k.grabMine = !!me && e[3] === me.id && !!cave && !cave.camp.seat;
       if (k.grabMine) grabStart(k, cave);
       else { k.grabT = 0; k.grabHits = 0; k.v = 0; k.swing = -1; env.audio().growl(k.x, k.y + k.D.hip, k.z); }
-    } else if (kind === "shot" && S.shot) {
+    } else if (kind === "shot" && (S.shot || S.toss)) {
       SHOT_AT.x = e[3]; SHOT_AT.y = e[4]; SHOT_AT.z = e[5];
       shoot(k, null, SHOT_AT);
     }
@@ -4822,7 +4837,7 @@
     }
     if (k.grabT >= 0 && (k.frozen > 0 || k.held > 0)) k.grabT = -1;
     // Held where it stands by this page's spell: the object is told, so it stands there for everyone.
-    if (follow && (k.frozen > 0 || k.held > 0) && (k.holdSent -= dt) <= 0) { k.holdSent = 0.4; BL.keepLink.fhit({ f: S.share, n: 0, hold: 0.6, mine: true }); }
+    if (follow && (k.frozen > 0 || k.held > 0) && (k.holdSent -= dt) <= 0) { k.holdSent = 0.4; link.hit({ f: S.share, n: 0, hold: 0.6, mine: true }); }
     // Struck by the frost blade's lightning: it stands where it is, in the pose it was struck in, glowing white.
     if (k.frozen > 0) {
       k.frozen -= dt; k.v = 0; k.swing = -1;
@@ -4988,7 +5003,23 @@
     echo: echoAttack,
     rumble: (amp) => { st.quake = SLAM.settle; st.quakeAmp = amp; }, strike: (k, cave) => foeHit(k, cave, undefined, false), blast, homeAll: () => { for (let i = 0; i < st.foes.length; i++) if (st.foes[i].dead < 0) foeHome(st.foes[i]); }, get foes() { return st.foes; }, get tame() { return st.tame; }, hurt: (k) => foeHurt(k, 1, 0, 1), settleFlights, pay: dropBananas, get swooshes() { return st.swooshes; }, get smoke() { return st.smoke; }, get beam() { return st.beam; }, get pulses() { return st.pulses; }, shake, unshake, get quake() { return st.quake; }, get flights() { return st.flights; } };
   };
-  BL.keepFoes = { LIGHTNING, create: foeWorld, LEVELS: FOE_LEVELS, KINDS: FOE_KINDS, tip: foeTip, OGRE, YELLOW_OGRE, SKEL, BLUE_SKEL, GREEN_SKEL, TROLL, WOLF, GOBLIN, WRAITH, ICE_WRAITH };
+  // FUD Island's enemies (keep-foes-sim.js `AI.banker`, `chairman`, `gravedigger`, which the Keep object runs: these
+  // are how each looks and strikes here): the banker, a skeleton's rules in a top hat and suit with a ledger cane; the
+  // bank chairman, a banker half again the size, slower and heavier; the gravedigger, a skeleton with a shovel that
+  // also throws dirt (`toss`: a clod that hurts nobody and slows whoever it hits, the scene's `dirt`). Each at
+  // the level its run gives it (`fudSpec`), `tough` times its hit points and `hard` more its blow as the object has it.
+  const FUD_BASE = { respawn: Infinity, sprint: true, chase: "fud", walk: 2.3, run: 5.6, near: 1.7, far: 6, accel: 9, turn: 6, r: 0.38, stride: 3.1, swing: 0.9, every: [0.7, 1.3], reach: 2.4, arc: 0.9, at: 0.5, grace: 1.5, tall: 2, pick: 1.1,
+    hold: [-0.2, -1.35, -0.08], raised: [0.95, -1.7, -0.85], struck: [-1.15, -0.1, 1.85], post: null };
+  const FUD_SPECS = {
+    banker: { ...FUD_BASE, kind: "keep-banker", name: "The banker", tip: "A banker · keep clear of his cane", model: () => KM.banker(), dims: () => KM.SKELETON },
+    chairman: { ...FUD_BASE, kind: "keep-chairman", name: "The bank chairman", tip: "The bank chairman · slow, heavy, and hard to bring down", model: () => KM.banker(true), dims: () => KM.SKELETON, scale: 1.5, sprint: false,
+      walk: 2, run: 4.4, near: 2.55, far: 9, accel: 6, turn: 4, r: 0.57, stride: 2.1, swing: 1.2, every: [0.9, 1.6], reach: 3.45, tall: 3, pick: 1.7, tough: 4, hard: 1 },
+    gravedigger: { ...FUD_BASE, kind: "keep-gravedigger", name: "The gravedigger", tip: "A gravedigger · his dirt slows you, his shovel does the rest", model: () => KM.skeleton("digger"), dims: () => KM.SKELETON, bones: true, reach: 2.6,
+      toss: { range: 16, hit: 0.45, dirt: true, speed: 15 } }
+  };
+  /** A FUD Island enemy of `kind` at `level`, the object's index for it `share`, standing at `post`. */
+  const fudSpec = (kind, level, share, post) => { const S = FUD_SPECS[kind], L7 = FOE_LEVELS[level]; return { ...S, level, hp: L7.hp * (S.tough || 1), blow: L7.blow + (S.hard || 0), bounty: Math.round(L7.bounty * (S.tough ? 2 : 0.5)), share, post }; };
+  BL.keepFoes = { LIGHTNING, create: foeWorld, fudSpec, LEVELS: FOE_LEVELS, KINDS: FOE_KINDS, tip: foeTip, OGRE, YELLOW_OGRE, SKEL, BLUE_SKEL, GREEN_SKEL, TROLL, WOLF, GOBLIN, WRAITH, ICE_WRAITH };
 
   // The lanterns under the keep's balconies, three times a lantern's size on their chains, each hung from a pivot
   // under the deck's edge and swinging slowly about it (`swing`); `light(x, y, z, glass)` lights each where it hangs.
@@ -5089,13 +5120,22 @@
     }
   };
   BL.keepFlags = flags;
-  // The floating candles marking the rowboat's channel, each bobbing on the swell and its flame flickering.
+  // The floating candles marking the rowboat's channel, each bobbing on the swell and its flame flickering. Those round
+  // the edge of the water a boat may go on (keep-layout.js `EDGE`) stand `EDGE_CANDLE.size` times larger, each in a
+  // halo of warm light that shows through the haze (two crossed soft glows, so none turns to the view), so the edge of
+  // the land reads from out at sea.
+  const EDGE_CANDLE = { size: 3.2, halo: 7 };
   const buildCandles = (s) => {
-    const candle = KM.waterCandle(), flame = BL.blaze.smooth();
+    const candle = KM.waterCandle(), flame = BL.blaze.smooth(), halo = KM.fudGlow(2);
     s.candles = [];
-    for (const [x, z] of L.CANDLES) {
+    for (let i = 0; i < L.CANDLES.length; i++) {
+      const [x, z] = L.CANDLES[i], edge = i >= L.EDGE.from;
       const node = createNode({ geometry: candle, position: { x, y: L.SEA, z }, sightHidden: true }), f = createNode({ geometry: flame, position: { x: 0, y: KM.CANDLE.wick, z: 0 }, scale: { x: 0.2, y: 0.2, z: 0.2 }, sightHidden: true });
       addChild(node, f);
+      if (edge) {
+        node.scale.x = node.scale.y = node.scale.z = EDGE_CANDLE.size;
+        for (const turn of [0, Math.PI / 2]) addChild(node, createNode({ geometry: halo, position: { x: 0, y: KM.CANDLE.wick + 0.05, z: 0 }, rotation: { x: 0, y: turn, z: 0 }, scale: { x: EDGE_CANDLE.halo / EDGE_CANDLE.size, y: EDGE_CANDLE.halo / EDGE_CANDLE.size, z: 1 }, sightHidden: true }));
+      }
       addChild(root, node);
       s.candles.push({ node, flame: f, phase: L.hash2(Math.round(x * 3), Math.round(z)) * 40 });
     }
@@ -5325,6 +5365,238 @@
   const LAVA_TINT = [1.9, 0.62, 0.16], LAVA_K = { S: { blow: 1, name: "The lava" } }, BOMB_AT = { x: 0, y: 0, z: 0 };
   const between = (r) => r[0] + Math.random() * (r[1] - r[0]);
   const faceView = (n) => { const dx = camera.position.x - n.position.x, dy = camera.position.y - n.position.y, dz = camera.position.z - n.position.z; n.rotation.y = Math.atan2(dx, dz); n.rotation.x = -Math.atan2(dy, Math.hypot(dx, dz)); };
+  // ---------- FUD Island ----------
+  // The skull's own life (keep-layout.js `FUD`, keep-models.js `fudSkull`): the green socket's ₿ and its rays and
+  // the amber one's glow, both breathing, a light at each and one deep in the mouth; pale smoke off the chimneys;
+  // sparks drifting up in the mouth's dark; the red-candle rocks in the fog before it; and doom headlines adrift in
+  // that fog round whoever sails through it. All from fixed pools, and still while the view is `seen` or more from it.
+  const FUD_LIFE = { seen: 820, eye: 27, amber: 25, smoke: 34, puff: [7, 26], rise: [3.2, 5.4], life: [7, 11], wind: 1.6, sparks: 22, heads: 5, head: { life: 16, near: 26, far: 95, tall: [3.2, 5], drift: 1.1 } };
+  // The fog on the way there: the land's haze drawn in to `near` and `far` in a tint of its own as the view goes
+  // through the band (keep-layout.js `FUD.fog`), thinning again close under the skull so it looms out of it.
+  const FUD_FOG = { tint: [0.05, 0.082, 0.066], near: 8, far: 125, wide: 280, edge: 90, lift: 0.45 };
+  const BASE_FOG = { tint: [0, 0, 0], near: 0, far: 0 };
+  const buildFud = (s) => {
+    const F = L.FUD, K = F.skull, E = K.eye, face = F.face, sprite = (geometry, visible = false) => { const n = createNode({ geometry, visible, sightHidden: true }); addChild(root, n); return n; };
+    BASE_FOG.tint[0] = RENDER_OPTS.fog[0]; BASE_FOG.tint[1] = RENDER_OPTS.fog[1]; BASE_FOG.tint[2] = RENDER_OPTS.fog[2]; BASE_FOG.near = RENDER_OPTS.fogNear; BASE_FOG.far = RENDER_OPTS.fogFar;
+    const U = s.fud = { on: true, eye: sprite(KM.fudEye(), true), amber: sprite(KM.fudGlow(1), true), maw: sprite(KM.fudGlow(2), true), smoke: [], sparks: [], heads: [], next: 0, spark: 0, head: 2, fog: 0, seat: null };
+    Object.assign(U.eye.position, { x: F.x - E.u, y: L.SEA + E.v, z: face + 1.2 });
+    Object.assign(U.amber.position, { x: F.x + E.u, y: L.SEA + E.v, z: face + 1.2 });
+    Object.assign(U.maw.position, { x: F.x, y: L.SEA + 5, z: face - 28 });
+    U.eyeLamp = lamp(s.lamps, F.x - E.u, L.SEA + E.v, face + 9, 95, [0.3, 1.7, 0.7]);
+    U.amberLamp = lamp(s.lamps, F.x + E.u, L.SEA + E.v, face + 9, 85, [1.8, 0.85, 0.22]);
+    lamp(s.lamps, F.x, L.SEA + 7, face - 14, 42, [1.3, 0.62, 0.2]);
+    for (let i = 0; i < FUD_LIFE.smoke; i++) U.smoke.push({ n: sprite(KM.fudSmoke()), t: -1, life: 1, size: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, spin: 0 });
+    for (let i = 0; i < FUD_LIFE.sparks; i++) U.sparks.push({ n: sprite(KM.fudGlow(2)), t: -1, life: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 });
+    for (let i = 0; i < FUD_LIFE.heads; i++) U.heads.push({ n: sprite(KM.fudHeadline(i)), t: -1, x: 0, y: 0, z: 0, size: 1, way: 1 });
+    // The two lasers, green from the green socket and orange from the amber one, and where each lands.
+    U.lasers = [0, 1].map((tone) => {
+      const n = sprite(KM.fudLaser(tone));
+      n.quaternion = BL.math.quat.create();
+      return { n, x: F.x + (tone ? E.u : -E.u), y: L.SEA + E.v, z: face + 2, tx: 0, ty: 0, tz: 0, len: 0, wob: tone * 2.3 };
+    });
+    U.lock = 0; U.locked = false;
+    // The rocks stand always: each a lump at the waterline and its red candle on it.
+    for (const [x, z, r, tall] of F.rocks) {
+      const rock = createNode({ geometry: KM.fudRock(), position: { x, y: L.SEA - 0.3, z }, rotation: { x: 0, y: L.hash2(x, z) * Math.PI * 2, z: 0 }, sightHidden: true }), candle = createNode({ geometry: KM.fudCandle(), position: { x, y: L.SEA + r * 0.55, z }, sightHidden: true });
+      rock.scale.x = rock.scale.y = rock.scale.z = r; candle.scale.x = candle.scale.z = r * 1.5; candle.scale.y = tall;
+      addChild(root, rock); addChild(root, candle);
+    }
+  };
+  // How deep in the fog the view is, 0 to 1.
+  const fudFogAt = (x, z) => {
+    const B = L.FUD.fog;
+    if (z > B.z1 || z < B.z0 - 30 || Math.abs(x - L.FUD.x) > FUD_FOG.wide + FUD_FOG.edge) return 0;
+    const south = FUD_FOG.lift + (1 - FUD_FOG.lift) * L.smooth((z - (B.z0 - 30)) / 70);
+    return L.smooth((B.z1 - z) / B.ease) * south * (1 - L.smooth((Math.abs(x - L.FUD.x) - FUD_FOG.wide) / FUD_FOG.edge));
+  };
+  // The skull's eyes on whoever sails at it: while the boat this page sails (its rowboat, or the ship at whose helm or
+  // on whose deck it stands) comes among the candle rocks (keep-layout.js `FUD.reach`) and has not yet sailed in, a
+  // laser from each eye sweeps onto it over `sweep` seconds and holds there, trembling, until it is inside or back
+  // out past the candles, when they go out over `fade`. This page's own boat alone; nothing is sent.
+  const FUD_LASER = { wide: 2.2, sweep: 0.9, fade: 0.35, wobble: 0.6, row: 0.9, ship: 1.3 };
+  const FUD_AIM = { x: 0, y: 0, z: 0 };
+  // Where on the boat this page sails the lasers land, into FUD_AIM, or null.
+  const fudBoat = (s, elapsed) => {
+    const w = s.sail || (s.onShip && elapsed - s.onShipAt < 0.5 ? s.onShip : null), f = !w && s.myBoat && s.myBoat.state === "paddling" && s.myBoat.seat.sitter ? s.myBoat : null, v = w ? w.at : f;
+    if (!v) return null;
+    // A ship's at her helm, over her deck there, where whoever sails her stands; a rowboat's at its middle.
+    if (w) { const a = v.helm.a; FUD_AIM.x = v.x + Math.sin(v.yaw) * a; FUD_AIM.z = v.z + Math.cos(v.yaw) * a; FUD_AIM.y = L.SEA + v.helm.y + FUD_LASER.ship; }
+    else { FUD_AIM.x = v.x; FUD_AIM.z = v.z; FUD_AIM.y = L.SEA + FUD_LASER.row; }
+    return FUD_AIM;
+  };
+  const fudLasers = (s, U, dt, elapsed) => {
+    const F = L.FUD, A = fudBoat(s, elapsed);
+    const near = !!A && A.z < F.reach.z && A.z > F.face - F.channel.len && Math.abs(A.x - F.x) < F.reach.x;
+    if (near && !U.locked) { U.locked = true; U.lock = 0; }
+    U.lock = near ? Math.min(1, U.lock + dt / FUD_LASER.sweep) : Math.max(0, U.lock - dt / FUD_LASER.fade);
+    if (!near && U.lock <= 0) U.locked = false;
+    for (let i = 0; i < 2; i++) {
+      const b = U.lasers[i];
+      if (U.lock <= 0) { b.n.visible = false; continue; }
+      if (A) {
+        // Sweeping in from off to its side and above, then trembling on it.
+        const k = U.locked ? L.smooth(U.lock) : 1, off = (1 - k) * 26, wob = FUD_LASER.wobble;
+        b.tx = A.x + (i ? off : -off) + Math.sin(elapsed * 7.3 + b.wob) * wob; b.ty = A.y + (1 - k) * 14 + Math.sin(elapsed * 9.1 + b.wob * 2) * wob * 0.5; b.tz = A.z + Math.cos(elapsed * 6.7 + b.wob) * wob;
+      }
+      const dx = b.tx - b.x, dy = b.ty - b.y, dz = b.tz - b.z;
+      b.len = Math.hypot(dx, dy, dz);
+      const fade = U.locked ? Math.min(1, U.lock * 3) : U.lock, n = b.n;
+      n.visible = true; n.position.x = b.x; n.position.y = b.y; n.position.z = b.z;
+      n.scale.x = FUD_LASER.wide * (0.85 + 0.15 * Math.sin(elapsed * 23 + i * 1.7)); n.scale.y = b.len; n.scale.z = 1; n.smokeOpacity = fade;
+    }
+    // The sockets flare while they hold a boat.
+    if (U.lock > 0) { const f = 1 + 0.25 * U.lock; U.eye.scale.x *= f; U.eye.scale.y *= f; U.amber.scale.x *= f; U.amber.scale.y *= f; U.eyeLamp.want = Math.min(1.4, U.eyeLamp.want + 0.4 * U.lock); U.amberLamp.want = Math.min(1.4, U.amberLamp.want + 0.4 * U.lock); }
+  };
+  // A laser's quad rolled about its own line to face the view: local +y along the line, its face toward the eye.
+  const laserFace = (b) => {
+    if (b.len < 1e-3) return;
+    const yx = (b.tx - b.x) / b.len, yy = (b.ty - b.y) / b.len, yz = (b.tz - b.z) / b.len;
+    const cx = camera.position.x - (b.x + b.tx) / 2, cy = camera.position.y - (b.y + b.ty) / 2, cz = camera.position.z - (b.z + b.tz) / 2;
+    let xx = yy * cz - yz * cy, xy = yz * cx - yx * cz, xz = yx * cy - yy * cx;
+    const xl = Math.hypot(xx, xy, xz);
+    if (xl < 1e-6) return;
+    xx /= xl; xy /= xl; xz /= xl;
+    const zx = xy * yz - xz * yy, zy = xz * yx - xx * yz, zz = xx * yy - xy * yx;
+    // The rotation with columns x, y, z, as a quaternion.
+    const q = b.n.quaternion, t = xx + yy + zz;
+    if (t > 0) { const r = Math.sqrt(t + 1) * 2; q[3] = 0.25 * r; q[0] = (yz - zy) / r; q[1] = (zx - xz) / r; q[2] = (xy - yx) / r; }
+    else if (xx > yy && xx > zz) { const r = Math.sqrt(1 + xx - yy - zz) * 2; q[3] = (yz - zy) / r; q[0] = 0.25 * r; q[1] = (yx + xy) / r; q[2] = (zx + xz) / r; }
+    else if (yy > zz) { const r = Math.sqrt(1 + yy - xx - zz) * 2; q[3] = (zx - xz) / r; q[0] = (yx + xy) / r; q[1] = 0.25 * r; q[2] = (zy + yz) / r; }
+    else { const r = Math.sqrt(1 + zz - xx - yy) * 2; q[3] = (xy - yx) / r; q[0] = (zx + xz) / r; q[1] = (zy + yz) / r; q[2] = 0.25 * r; }
+  };
+  const fudUpdate = (s, dt, elapsed) => {
+    const U = s.fud, F = L.FUD, K = F.skull, R = RENDER_OPTS, cx = camera.position.x, cz = camera.position.z;
+    // The fog, eased so it never snaps as the view turns round a boat.
+    U.fog += (fudFogAt(cx, cz) - U.fog) * Math.min(1, dt * 1.6);
+    const k = U.fog < 0.002 ? 0 : U.fog;
+    R.fogNear = BASE_FOG.near + (FUD_FOG.near - BASE_FOG.near) * k; R.fogFar = BASE_FOG.far + (FUD_FOG.far - BASE_FOG.far) * k;
+    for (let c = 0; c < 3; c++) R.fog[c] = BASE_FOG.tint[c] + (FUD_FOG.tint[c] - BASE_FOG.tint[c]) * k;
+    const on = Math.hypot(cx - F.x, cz - (F.face - 40)) < FUD_LIFE.seen;
+    if (!on) {
+      if (U.on) { U.on = false; for (const list of [U.smoke, U.sparks, U.heads]) for (const p of list) { p.t = -1; p.n.visible = false; } U.lock = 0; U.locked = false; for (const b of U.lasers) b.n.visible = false; }
+      return;
+    }
+    U.on = true;
+    // The sockets breathe, the green one's rays turning slowly.
+    const beat = 0.5 + 0.5 * Math.sin(elapsed * 1.7), flick = 0.92 + 0.08 * Math.sin(elapsed * 11.3);
+    U.eye.scale.x = U.eye.scale.y = FUD_LIFE.eye * (0.94 + 0.1 * beat); U.eye.rotation.z = Math.sin(elapsed * 0.23) * 0.12;
+    U.amber.scale.x = U.amber.scale.y = FUD_LIFE.amber * (0.9 + 0.08 * Math.sin(elapsed * 2.3 + 1)) * flick;
+    U.maw.scale.x = U.maw.scale.y = 9 * (0.8 + 0.2 * Math.sin(elapsed * 3.1)) * flick;
+    U.eyeLamp.want = 0.8 + 0.2 * beat; U.amberLamp.want = 0.85 * flick;
+    fudLasers(s, U, dt, elapsed);
+    // Smoke: a puff off the next chimney in turn, rising, spreading, leaning down the wind and thinning away.
+    U.next -= dt;
+    if (U.next <= 0) {
+      U.next = 0.22;
+      for (let i = 0; i < U.smoke.length; i++) {
+        const p = U.smoke[i];
+        if (p.t >= 0) continue;
+        const c = K.chimneys[(Math.random() * K.chimneys.length) | 0], thin = c[2] < 3;
+        p.t = 0; p.life = between(FUD_LIFE.life) * (thin ? 0.6 : 1); p.size = thin ? 0.45 : 1; p.x = F.x + c[0] + (Math.random() - 0.5) * c[2] * 0.5; p.y = L.SEA + c[3] - 1; p.z = F.face - c[1] + (Math.random() - 0.5) * c[2] * 0.5;
+        p.vx = FUD_LIFE.wind * (0.6 + Math.random() * 0.8); p.vy = between(FUD_LIFE.rise); p.spin = (Math.random() - 0.5) * 0.5; p.n.rotation.z = Math.random() * Math.PI * 2; p.n.visible = true;
+        break;
+      }
+    }
+    for (let i = 0; i < U.smoke.length; i++) {
+      const p = U.smoke[i];
+      if (p.t < 0) continue;
+      p.t += dt;
+      const u = p.t / p.life;
+      if (u >= 1) { p.t = -1; p.n.visible = false; continue; }
+      p.x += p.vx * (0.4 + u) * dt; p.y += p.vy * (1 - 0.45 * u) * dt; p.n.rotation.z += p.spin * dt;
+      p.n.position.x = p.x; p.n.position.y = p.y; p.n.position.z = p.z;
+      p.n.scale.x = p.n.scale.y = (FUD_LIFE.puff[0] + (FUD_LIFE.puff[1] - FUD_LIFE.puff[0]) * u) * p.size;
+      p.n.smokeOpacity = Math.min(1, u * 6) * (1 - u) * (1 - u) * 1.15;
+    }
+    // Sparks in the mouth: up out of the dark and out over the water, winking away.
+    U.spark -= dt;
+    if (U.spark <= 0) {
+      U.spark = 0.09 + Math.random() * 0.16;
+      for (let i = 0; i < U.sparks.length; i++) {
+        const p = U.sparks[i];
+        if (p.t >= 0) continue;
+        p.t = 0; p.life = 1.6 + Math.random() * 2.4; p.x = F.x + (Math.random() - 0.5) * 26; p.y = L.SEA + 1 + Math.random() * 6; p.z = F.face - 8 - Math.random() * 20;
+        p.vx = (Math.random() - 0.5) * 1.6; p.vy = 1.8 + Math.random() * 3.4; p.vz = 0.6 + Math.random() * 2.2; p.n.visible = true;
+        break;
+      }
+    }
+    for (let i = 0; i < U.sparks.length; i++) {
+      const p = U.sparks[i];
+      if (p.t < 0) continue;
+      p.t += dt;
+      const u = p.t / p.life;
+      if (u >= 1) { p.t = -1; p.n.visible = false; continue; }
+      p.x += (p.vx + Math.sin(elapsed * 3 + i) * 0.8) * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      p.n.position.x = p.x; p.n.position.y = p.y; p.n.position.z = p.z;
+      p.n.scale.x = p.n.scale.y = (0.5 + 0.6 * Math.sin(u * Math.PI)) * (0.8 + 0.4 * Math.sin(elapsed * 17 + i * 2.1));
+    }
+    // Headlines: only in the fog, one put out ahead or abeam of the view every few seconds, drifting across.
+    const H = FUD_LIFE.head;
+    U.head -= dt;
+    if (U.head <= 0 && U.fog > 0.35) {
+      U.head = 2.4 + Math.random() * 2.6;
+      for (let i = 0; i < U.heads.length; i++) {
+        const p = U.heads[i];
+        if (p.t >= 0) continue;
+        const look = Math.atan2(camera.target.x - cx, camera.target.z - cz), a = look + (Math.random() * 2 - 1) * 1.15, d = H.near + Math.random() * (H.far - H.near);
+        p.t = 0; p.x = cx + Math.sin(a) * d; p.z = cz + Math.cos(a) * d; p.y = L.SEA + 4 + Math.random() * 16; p.size = between(H.tall); p.way = Math.random() < 0.5 ? -1 : 1;
+        p.n.geometry = KM.fudHeadline((Math.random() * KM.FUD_HEADLINES.length) | 0); p.n.visible = true;
+        break;
+      }
+    }
+    for (let i = 0; i < U.heads.length; i++) {
+      const p = U.heads[i];
+      if (p.t < 0) continue;
+      p.t += dt;
+      const u = p.t / H.life;
+      if (u >= 1) { p.t = -1; p.n.visible = false; continue; }
+      p.x += p.way * H.drift * dt; p.y += Math.sin(elapsed * 0.6 + i * 1.9) * 0.12 * dt;
+      p.n.position.x = p.x; p.n.position.y = p.y; p.n.position.z = p.z;
+      p.n.scale.x = p.n.scale.y = p.size;
+      p.n.smokeOpacity = Math.min(1, u * 5) * Math.min(1, (1 - u) * 4) * Math.min(1, U.fog * 1.6) * 0.8;
+    }
+  };
+  // What of the skull's turns to face the view, once the view is final: the smoke, the sparks and the headlines.
+  const fudFace = (s) => {
+    const U = s.fud;
+    if (!U.on) return;
+    for (let i = 0; i < U.smoke.length; i++) if (U.smoke[i].n.visible) { const n = U.smoke[i].n, roll = n.rotation.z; faceView(n); n.rotation.z = roll; }
+    for (let i = 0; i < U.sparks.length; i++) if (U.sparks[i].n.visible) faceView(U.sparks[i].n);
+    for (let i = 0; i < U.heads.length; i++) if (U.heads[i].n.visible) { const n = U.heads[i].n; n.rotation.y = Math.atan2(camera.position.x - n.position.x, camera.position.z - n.position.z); }
+    for (let i = 0; i < U.lasers.length; i++) { const b = U.lasers[i]; if (b.n.visible) laserFace(b); }
+  };
+  // Sailed in through the skull's mouth: the visitor's rowboat or the ship they steer, its stem or stern past the
+  // dark (keep-layout.js `fudMouth`). The boat stays where it lies, in the mouth; `world.keepFud` says which they
+  // came in, for the way back out.
+  // `k`, what they came in (`row`, `small`, `large`, `galleon`), moored at the dock inside (scene-keep-halls.js) and
+  // boarded there to sail out again. One aboard another player's ship (on her deck, not at her helm) goes in with her,
+  // and comes out in a rowboat of their own, since the ship is her helmsman's.
+  const fudSailedIn = (s, elapsed) => {
+    const deck = !s.sail && s.onShip && elapsed - s.onShipAt < 0.5 ? s.onShip : null;
+    const w = s.sail || deck, f = !w && s.myBoat && s.myBoat.state === "paddling" && s.myBoat.seat.sitter ? s.myBoat : null, v = w ? w.at : f;
+    if (!v) return false;
+    const half = w ? v.bow : FERRY.hull[0][1], sn = Math.sin(v.yaw), cs = Math.cos(v.yaw);
+    if (!L.fudMouth(v.x + sn * half, v.z + cs * half, v.x - sn * half, v.z - cs * half)) return false;
+    world.keepFud = { k: s.sail ? shipClass(s.sail) : "row" };
+    return true;
+  };
+  // Back out of the mouth: the boat they went in by lies off the skull's face looking out to sea (a fresh rowboat
+  // when theirs is gone), and they sit in it again on the first frame (`s.fud.seat`). Where the visitor arrives.
+  const fudOut = (s) => {
+    const F = L.FUD, came = world.keepFud, k = came && came.k, w = k && k !== "row" && s.mine && shipClass(s.mine) === k ? s.mine : null;
+    world.keepFud = null;
+    if (w && w.sail.sink < 0) {
+      const z = F.face + F.out + w.at.bow;
+      raiseShip(w, F.x, z, 0, w.sail.hp);
+      mineAt = Date.now(); keepMine(s);
+      s.fud.seat = { w };
+      return { x: F.x, y: L.SEA + w.at.helm.y, z: z + w.at.helm.a, yaw: 0 };
+    }
+    const f = raiseRow(s, F.x, F.face + F.out + FERRY.hull[0][1], 0, s.myBoat.state === "gone" ? 0 : s.myBoat.hits);
+    keepRow(s);
+    s.fud.seat = { f };
+    return { x: f.seat.x, y: f.seat.y, z: f.seat.z, yaw: 0 };
+  };
   const buildVolcano = (s) => {
     const V = L.VOLCANO, C = V.cone, top = L.landTop(C.x, C.z) + 8, glow = KM.fireGlow(), sprite = (geometry) => { const n = createNode({ geometry, visible: false, sightHidden: true }); addChild(root, n); return n; };
     const E = s.erupt = { next: between(ERUPT.first), t: -1, roared: false, level: 0, quake: 0, blob: 0, puff: 0, lava: 0, top, x: C.x, z: C.z, blobs: [], puffs: [] };
@@ -5956,7 +6228,7 @@
     f.seat.walkAt.x = spot.x; f.seat.walkAt.z = spot.z; f.seat.floor = spot.g; f.seat.lockMovement = false;
     return false;
   };
-  const board = (f) => {
+  const board = (f, anywhere = false) => {
     if (!f) return false;
     // A stand: the visitor's own rowboat put out from beside it (their old one, wherever it lies, gone).
     if (f.stand) {
@@ -5965,7 +6237,7 @@
       f = raiseRow(scene, f.x, f.z, f.yaw);
     }
     scene.ferry = f;
-    if (f.state !== "moored" || !people || !people.sitPlayer(f.seat)) return false;
+    if (f.state !== "moored" || !people || !people.sitPlayer(f.seat, anywhere)) return false;
     f.state = "paddling"; f.t = 0; f.v = 0; f.w = 0; f.stroke = 0; f.swing = null;
     f.seat.lockMovement = true;
     if (scene.first) { scene.first = false; scene.lane = true; markVisited(); if (!COARSE) showKeys(); }
@@ -6697,7 +6969,7 @@
   // The island being come to, named under the header (`#keep-area`) as the visitor comes within `near` of its shore
   // (an arrival too), and gone from it only past `far`, so a walk along the beach shows it once.
   // The shipyard and the Armory are named from the head of the stair down to each.
-  const AREAS = { near: 12, far: 18, portal: "Portal Island", castle: "Citadel Island", shipyard: "The Shipyard", forge: "ShipWars", volcano: "BIG BTC®", storj: "Cold Storj", shards: "Shards Island", outpost: "Outpost Island" };
+  const AREAS = { near: 12, far: 18, portal: "Portal Island", castle: "Citadel Island", shipyard: "The Shipyard", forge: "ShipWars", volcano: "BIG BTC®", storj: "Cold Storj", shards: "Shards Island", outpost: "Outpost Island", fud: "FUD Island" };
   // The castle island's waters, the shipyard's and the Armory's among them: a box round it (`CASTLE_WATERS`,
   // `hold` more to leave it), all of it Castle Island to anyone afloat; ashore, the shipyard and the Armory
   // are named apart, from the head of each one's stair down.
@@ -6710,6 +6982,8 @@
     { const O = L.OUTPOST, v = Math.max(Math.abs(x - O.x), Math.abs(z - O.z)); if (v < O.half + 14 || (was === "outpost" && v < O.half + 20) || L.nearOutpost(x, z) && was === "outpost") return "outpost"; }
     // West past the shipyard's water, Cold Storj (its fjord inside its shore).
     if (x < L.STORJ.east + 60) { const v = L.storjCoast(x, z); return v > -AREAS.near || (was === "storj" && v > -AREAS.far) ? "storj" : null; }
+    // South past the fog, the skull and its mountain.
+    if (z < L.FUD.reach.z + (was === "fud" ? 20 : 0) && Math.abs(x - L.FUD.x) < L.FUD.reach.x) return "fud";
     // Out between the islet and BIG BTC, Shards.
     { const v = L.shardsDist(x, z); if (v > -AREAS.near || (was === "shards" && v > -AREAS.far)) return "shards"; }
     if (afloat && inCastleWaters(x, z, was === "castle" ? CASTLE_WATERS.hold : 0)) return "castle";
@@ -7052,23 +7326,28 @@
   // rune. A rowboat's shows only to a view within `seen` metres.
   const BOARD_MARK = { r: 0.7, beams: 12, tall: 0.38, wide: 0.2, spin: 0.3, seen: 90 };
   // One on `parent` at (x, y, z) in its frame, `k` its scale there (1 on the root, a ship's 1 / her scale on her node).
-  const boardMark = (parent, x, y, z, k = 1) => {
+  // `look`, a mark of another kind (FUD Island's green circles, `BL.keepMarks`): its ring's `tone` and beams' `beam`
+  // (keep-models.js `boardRing`, `auroraBeam`), how many beams (`beams`) and how tall and wide each is (`tall`, `wide`,
+  // in the ring's own units, so as large as `k` makes it).
+  const MARK_LOOK = { tone: 0, beam: 3, beams: BOARD_MARK.beams, tall: BOARD_MARK.tall, wide: BOARD_MARK.wide };
+  const boardMark = (parent, x, y, z, k = 1, look = MARK_LOOK) => {
     const node = createNode({ position: { x, y, z }, scale: { x: k, y: k, z: k }, sightHidden: true }), dk = BOARD_MARK.r / KM.BOARD_R;
-    addChild(node, createNode({ geometry: KM.boardRing(), rotation: { x: -Math.PI / 2, y: 0, z: 0 }, scale: { x: dk, y: dk, z: 1 }, sightHidden: true }));
+    node.ring = createNode({ geometry: KM.boardRing(look.tone), rotation: { x: -Math.PI / 2, y: 0, z: 0 }, scale: { x: dk, y: dk, z: 1 }, sightHidden: true });
+    addChild(node, node.ring);
     const fence = [];
-    for (let i = 0; i < BOARD_MARK.beams; i++) { const n = createNode({ geometry: KM.auroraBeam(3), sightHidden: true }); addChild(node, n); fence.push({ n, phase: i * 1.7 }); }
+    for (let i = 0; i < look.beams; i++) { const n = createNode({ geometry: KM.auroraBeam(look.beam), sightHidden: true }); addChild(node, n); fence.push({ n, phase: i * 1.7 }); }
     addChild(parent, node);
-    node.fence = fence;
+    node.fence = fence; node.look = look;
     return node;
   };
   // Its beams turned round it, each facing the view (`wx`, `wz` where it stands, `yaw` its frame's turn).
-  const turnMark = (node, wx, wz, yaw, t) => {
-    const turn = t * BOARD_MARK.spin, F = node.fence;
+  const turnMark = (node, wx, wz, yaw, t, eye = camera.position) => {
+    const turn = t * BOARD_MARK.spin, F = node.fence, look = node.look;
     for (let i = 0; i < F.length; i++) {
       const f = F[i], n = f.n, a = turn + i / F.length * Math.PI * 2, fx = Math.cos(a) * BOARD_MARK.r * 0.97, fz = -Math.sin(a) * BOARD_MARK.r * 0.97;
       n.position.x = fx; n.position.y = 0; n.position.z = fz;
-      n.rotation.y = Math.atan2(camera.position.x - wx, camera.position.z - wz) - yaw;
-      n.scale.x = BOARD_MARK.wide; n.scale.y = BOARD_MARK.tall * (0.8 + 0.2 * Math.sin(t * 5 + f.phase)); n.scale.z = 1;
+      n.rotation.y = Math.atan2(eye.x - wx, eye.z - wz) - yaw;
+      n.scale.x = look.wide; n.scale.y = look.tall * (0.8 + 0.2 * Math.sin(t * 5 + f.phase)); n.scale.z = 1;
       n.smokeOpacity = 0.6 + 0.4 * Math.sin(t * 6 + f.phase) ** 2;
     }
   };
@@ -7145,7 +7424,7 @@
     return null;
   };
   const CAST_CLEAR = 2;
-  const takeHelm = (w) => {
+  const takeHelm = (w, anywhere = false) => {
     const cave = people && people.player;
     if (!cave || scene.sail || w.sail.sink >= 0 || w.sail.npc) return false;
     // Another player's ship is theirs to steer.
@@ -7176,7 +7455,7 @@
     // Stood up again where they are, until the helm is left somewhere else.
     S.seat.walkAt.x = cave.root.position.x; S.seat.walkAt.z = cave.root.position.z; S.seat.floor = cave.root.position.y - cave.baseY;
     placeHelm(w);
-    if (!people.sitPlayer(S.seat)) return false;
+    if (!people.sitPlayer(S.seat, anywhere)) return false;
     S.seat.lockMovement = true;
     scene.sail = w; S.away = true;
     if (!w.sw) fitShip(w, true);
@@ -8735,7 +9014,7 @@
       progress.sink(shipClass(w)); haul.sunk(shipClass(w), !!w.at.bigBtc);
       const paid = sinkPay(w);
       if (w.at.scale >= 0.2 && trial.sunk()) return;
-      hud.toast(`The raider is sunk! +${paid} bananas`);
+      hud.toast(`${told(w).sunk} +${paid} bananas`);
     }
   };
   // This visitor's own rowboat, told to the land as their ship is (`shareShip`): every `REMOTE_SAIL.every` s while
@@ -8800,7 +9079,9 @@
     for (let i = 0; i < R.guns.length; i++) if (R.guns[i].wait > 0) R.guns[i].wait = Math.max(0, R.guns[i].wait - dt);
     // A roamer comes for whoever sails near where it is now, a moored one for whoever nears its mooring.
     const from = g.roam ? g : H;
-    R.hunting = g.quest === "cannon" || g.quest === "outpost" && !!s.siege || T.on && Math.hypot(T.x - from.x, T.z - from.z) < (R.hunting ? RAID.lose : g.wake || RAID.wake);
+    // One the visitor's own gun has hit (`R.avenge`) comes after them wherever they sail, until it is sunk or they leave the water.
+    if (!T.on) R.avenge = false;
+    R.hunting = g.quest === "cannon" || g.quest === "outpost" && !!s.siege || T.on && (R.avenge || Math.hypot(T.x - from.x, T.z - from.z) < (R.hunting ? RAID.lose : g.wake || RAID.wake));
     const dx = T.x - g.x, dz = T.z - g.z, d = Math.hypot(dx, dz), bearing = Math.atan2(dx, dz);
     let rel = bearing - g.yaw; rel = Math.atan2(Math.sin(rel), Math.cos(rel));
     let wantYaw = H.yaw, speed = 0;
@@ -8917,15 +9198,22 @@
     if (n && scene && scene.foes) scene.foes.pay(w.at.x, L.SEA + 2, w.at.z, n); else if (n) purse.add(n);
     return n;
   };
+  // What the visitor is told they hit or sank, by whose the ship is: BIG BTC's (red sails under its mark, its galleons
+  // and longships alike), Leif's red-sailed quarry, or a black-sailed raider.
+  const foeName = (w) => w.at.bigBtc ? (w.at.kind === "galleon" ? "BIG BTC galleon" : "BIG BTC longship") : w.at.quest === "sails" ? "red-sailed ship" : "raider";
+  const SHIP_TOLD = new Map();
+  /** A ship's three lines, made once a name. */
+  const told = (w) => { const k = foeName(w); let t = SHIP_TOLD.get(k); if (!t) SHIP_TOLD.set(k, t = { hit: `A hit on the ${k}!`, near: `The ${k} is nearly done for!`, sunk: `The ${k} is sunk!` }); return t; };
   // `n` points off a raider's hull, however they are taken; with none left it sinks.
   const raidDamage = (w, n) => {
     const R = w.raid;
     if (R.sink >= 0) return;
     // One the Keep object runs: the hit is its to take, and her sinking (`seaEvent`) says whose it was.
-    if (w.share !== undefined && BL.keepLink.sea) { BL.keepLink.send("hit", { r: w.share, n, mine: !!R.mine }); hud.toast("A hit on the raider!"); return; }
+    if (w.share !== undefined && BL.keepLink.sea) { BL.keepLink.send("hit", { r: w.share, n, mine: !!R.mine }); hud.toast(told(w).hit); return; }
     R.hp -= n;
-    if (R.hp > 0.01) { hud.toast(R.hp <= 1 ? "The raider is nearly done for!" : "A hit on the raider!"); return; }
-    R.hp = 0; R.sink = 0; R.v = 0; R.rip = -1; w.boom = 0; w.boomN = 0;
+    if (R.mine) R.avenge = true;
+    if (R.hp > 0.01) { hud.toast(R.hp <= 1 ? told(w).near : told(w).hit); return; }
+    R.hp = 0; R.sink = 0; R.avenge = false; R.v = 0; R.rip = -1; w.boom = 0; w.boomN = 0;
     audio.plunge(w.at.x, L.SEA, w.at.z);
     const mine = R.mine, paid = mine ? sinkPay(w) : 0;
     if (mine) { progress.sink(shipClass(w)); haul.sunk(shipClass(w), !!w.at.bigBtc); }
@@ -8942,7 +9230,7 @@
       if (left > 0) { hud.toast(`A red-sailed ship is sunk! ${left} more to go.`); return; }
       if (quests.advance("sails", "report")) { world.keepRedSunk = []; banner("Quest updated", "Red Sails are sunk"); if (audio) audio.quest(); hud.toast("All three red-sailed ships are sunk! Sail back to the shipyard and tell Leif."); return; }
     }
-    hud.toast(paid ? `The raider is sunk! +${paid} bananas` : "The raider is sunk!");
+    hud.toast(paid ? `${told(w).sunk} +${paid} bananas` : told(w).sunk);
   };
   // A ship's own four, in place of her helmsman's weapons down the left of the screen (`#keep-ship`, keys 1 to 4),
   // each working `time` s (0: at once) and then not to be had again for `cool` s, counted down on its button:
@@ -8953,24 +9241,25 @@
   // ramming (full ahead at `gain` times her speed, her helm stiff, until her bow comes within `touch` of a raider's
   // hull, which takes `part` of its hull off it and rolls it, or the time runs out).
   const SHIP_ACTS = [
-    { id: "sail", time: 7, cool: 30, gain: 1.7, haste: 2.5 },
+    { id: "sail", time: 10.5, cool: 30, gain: 1.7, haste: 2.5 },
     { id: "mend", time: 0, cool: 180, part: 0.5 },
     { id: "smoke", time: 7, cool: 120, puffs: 14, wide: 30, off: 0.4, near: 16, far: 38, size: [9, 24] },
-    { id: "ram", time: 3.5, cool: 30, gain: 2.3, haste: 4, touch: 3.6, part: 0.2, stiff: 0.35 },
+    { id: "ram", time: 5.25, cool: 30, gain: 2.3, haste: 4, touch: 3.6, part: 0.2, stiff: 0.35 },
     // Thor's Light, bought at the gun bench (keep-progress.js `GEAR`): every raider afloat within `reach` struck by
     // `strikes` bolts, each `part` of her full hull, one landing every `gap` s across them all (`thorUpdate`).
     { id: "thor", time: 0, cool: 300, reach: 130, strikes: 3, part: 0.1, gap: 0.22, gear: true }
   ];
   let shipEl = null;
   const SHIP_ICONS = ["sail", "repair", "smoke", "ram", "thor"];
-  // While sailing, Quests, the player card and Map stand in a column down the right (`#keep-sail-side`), moved there
-  // with their listeners and put back in their places in the menu along the foot as the helm is let go.
+  // While sailing, Quests, the bananas, the player card and Map stand in a column down the right (`#keep-sail-side`),
+  // moved there with their listeners and put back in their places at the end of the menu along the foot as the helm is
+  // let go.
   const sailSide = (on) => {
     const side = document.getElementById("keep-sail-side"), foot = document.getElementById("keep-side");
     if (!side || !foot) return;
     const book = document.getElementById("keep-quests-open"), card = document.getElementById("keep-level-card"), map = document.getElementById("keep-map-open"), bananas = document.getElementById("keep-bananas");
-    if (on) { if (book.parentNode !== side) side.append(book, card, map); side.hidden = false; return; }
-    if (book.parentNode === side) { foot.insertBefore(book, bananas); bananas.after(card); foot.append(map); }
+    if (on) { if (book.parentNode !== side) side.append(book, bananas, card, map); side.hidden = false; return; }
+    if (book.parentNode === side) foot.append(book, bananas, card, map);
     side.hidden = true;
   };
   const shipBar = (w) => {
@@ -8985,8 +9274,9 @@
     }
     shipEl.root.hidden = !w;
     if (w) { shipEl.arms.dataset.helm = "true"; arms.fold(); } else delete shipEl.arms.dataset.helm;
-    // At a helm the column is the ship's: the bananas and the player's health stand aside until they leave it.
-    document.getElementById("keep-bananas").hidden = document.getElementById("keep-health").hidden = !!w;
+    // At a helm the column is the ship's: the player's health stands aside until they leave it, and the bananas go
+    // over to the right with Quests, the player card and Map (`sailSide`).
+    document.getElementById("keep-health").hidden = !!w;
     sailSide(!!w);
     shipEl.shown.length = 0; shipEl.pieShown.length = 0;
   };
@@ -9599,6 +9889,7 @@
       if (q.get("debug") === "1" && q.get("castle") === "forge") return { x: L.ARMORY.quay.x0 + 3, y: L.ARMORY.y, z: L.WEST.z, yaw: Math.PI / 2 };
       if (q.get("debug") === "1" && q.get("castle") === "storj") { const d = L.STORJ.docks[0]; return { x: L.STORJ.x + 4, y: d.y, z: d.bank - d.face * 2.5, yaw: d.face > 0 ? 0 : Math.PI }; }
       if (q.get("debug") === "1" && q.get("castle") === "outpost") { const P = L.OUTPOST.arms[1].pier; return { x: P.x1 - 2, y: L.OUTPOST.dock.y, z: (P.z0 + P.z1) / 2, yaw: -Math.PI / 2 }; }
+      if (q.get("debug") === "1" && q.get("castle") === "fud") { world.keepFud = { k: "row" }; return fudOut(scene); }
       if (q.get("debug") === "1" && q.get("castle") === "shards") return { x: L.SHARDS.dock.quay.x0 + 2.5, y: L.SHARDS.dock.y, z: L.SHARDS.z - 4, yaw: Math.PI / 2 };
       if (q.get("debug") === "1" && (q.get("castle") === "volcano" || q.get("castle") === "bigbtc")) return { x: L.VOLCANO.dock.quay.x0 + 2.5, y: L.VOLCANO.dock.y, z: L.VOLCANO.z - 4, yaw: Math.PI / 2 };
       if (q.get("debug") === "1" && q.has("castle") && q.get("castle") !== "0") return { x: 0, y: QUAY.y, z: (QUAY.z0 + QUAY.z1) / 2, yaw: Math.PI };
@@ -9609,6 +9900,8 @@
     if ((!place || place === "islet") && !firstVisit()) return L.CITADEL_ARRIVE;
     // Back out of the volcano's cave, at its mouth, looking out over the court.
     if (place === "cave") return { x: L.VOLCANO.mouth.enter - 3.6, y: L.VOLCANO.court.y, z: L.VOLCANO.z, yaw: -Math.PI / 2 };
+    // Back out of FUD Island: in their boat off the skull's face, looking out to sea.
+    if (place === "fud") return fudOut(scene);
     // Back up out of Shards' cave, in the court before its mouth, looking up the trench.
     if (place === "shards") return { x: L.SHARDS.trench.court.x0 + 1.2, y: L.SHARDS.trench.floor, z: L.SHARDS.z, yaw: -Math.PI / 2 };
     // Back out of one of Cold Storj's ice caves, on its mountain's path before its mouth, looking out.
@@ -9978,6 +10271,22 @@
       for (let i = 0; i < POSTS.length; i++) if (Math.abs(POSTS[i].x - x) < STIR && Math.abs(POSTS[i].z - z) < STIR) return true;
       return false;
     };
+    // FUD Island (src/js/keep-fud.js) as the object last sent it: its lobby and this page's own run (`fud`), the run's
+    // enemies' rows by their index, and each new event handed once: the run's to `onFud(e, run)`, its enemies' to
+    // `onFudFoe(e)`. A run already under way when this page first hears of it plays none of its old events.
+    let fudState = null, fudAt = 0, fudRun = 0, fudSeq = 0, fudFoeSeq = 0, fudPrimed = false, onFud = null, onFudFoe = null, fudT = 0, fudOn = false;
+    const fudRows = new Map();
+    const fudHeard = (f) => {
+      if (!f || typeof f !== "object" || !f.lobby || !Array.isArray(f.lobby.on)) return;
+      const first = !fudPrimed, run = f.run && Array.isArray(f.run.who) && Array.isArray(f.run.ev) ? f.run : null;
+      fudPrimed = true; fudState = f; fudAt = performance.now();
+      fudRows.clear();
+      if (!run) { fudRun = 0; return; }
+      if (run.id !== fudRun) { fudRun = run.id; fudSeq = fudFoeSeq = 0; }
+      if (Array.isArray(run.rows)) for (const r of run.rows) if (Array.isArray(r) && r.length === 12) fudRows.set(r[0], r);
+      for (const e of run.ev) { if (!Array.isArray(e) || !(e[0] > fudSeq)) continue; fudSeq = e[0]; if (!first && onFud) onFud(e, run); }
+      if (Array.isArray(run.fev)) for (const e of run.fev) { if (!Array.isArray(e) || !(e[0] > fudFoeSeq)) continue; fudFoeSeq = e[0]; if (!first && onFudFoe) onFudFoe(e); }
+    };
     // ShipWars as the object last sent it (`sw`, src/js/keep-shipwars.js `state`) and its leaderboard (`swb`).
     let swState = null, swAt = 0, swBoard = null, swBoardKey = "", swBoardV = 0;
     const landHeard = (land) => {
@@ -10036,6 +10345,7 @@
       if (s.swb && typeof s.swb === "object") { const key = JSON.stringify(s.swb); if (key !== swBoardKey) { swBoardKey = key; swBoard = s.swb; swBoardV++; } }
       seaHeard(s.sea);
       landHeard(s.land);
+      fudHeard(s.fud);
       if (!Array.isArray(s.lv)) return;
       const me = BL.net.state.me && BL.net.state.me.id;
       // An object that slept or started again has forgotten this page's level and weapon: each told again.
@@ -10057,7 +10367,7 @@
       return net;
     };
     const here = (dt) => { if (!net || net.state !== "live" || (since += dt) < 240) return; since = 0; net.send({ t: "here" }); sendLevel(); sendArm(); };
-    const drop = () => { if (net) net.close(); net = null; levels.clear(); ups.clear(); ships.clear(); guns.clear(); shipsHeard = false; arms.clear(); told = false; seaRows = null; seaSeq = 0; seaPrimed = false; swState = null; landRows.clear(); landAt = 0; landSeq = 0; landPrimed = false; standing = false; };
+    const drop = () => { if (net) net.close(); net = null; levels.clear(); ups.clear(); ships.clear(); guns.clear(); shipsHeard = false; arms.clear(); told = false; seaRows = null; seaSeq = 0; seaPrimed = false; fudState = null; fudRun = 0; fudPrimed = false; fudOn = false; fudRows.clear(); swState = null; landRows.clear(); landAt = 0; landSeq = 0; landPrimed = false; standing = false; };
     const handoff = () => { if (net) handing = true; };
     const leave = () => {
       onState = null;
@@ -10101,6 +10411,20 @@
         if ((standT -= dt) > 0 && standing) return;
         standT = 0.25; standing = true;
         net.send({ t: "pos", x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, z: Math.round(z * 100) / 100 });
+      },
+      /** FUD Island's lobby and this page's run (`{ lobby, run }`), while heard within the last two seconds, else null. */
+      get fud() { return fudState && net && net.state === "live" && performance.now() - fudAt < 2000 ? fudState : null; },
+      /** The row of this page's run's enemy `f`, or null; how long ago the rows were heard, s. */
+      fudRow: (f) => fudRows.get(f) || null,
+      get fudAge() { return (performance.now() - fudAt) / 1000; },
+      set onFud(fn) { onFud = fn; }, set onFudFoe(fn) { onFudFoe = fn; },
+      /** Where the visitor stands inside FUD Island (the halls' coordinates), told five times a second; null once out. */
+      fudStand(dt, x, z) {
+        if (!net || net.state !== "live") return;
+        if (x === null) { if (fudOn) { net.send({ t: "fudpos", off: 1 }); fudOn = false; } return; }
+        if ((fudT -= dt) > 0 && fudOn) return;
+        fudT = 0.2; fudOn = true;
+        net.send({ t: "fudpos", x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100 });
       },
       /** A blow on the shared enemy `f`. */
       fhit: (fields) => !!net && net.state === "live" && net.send({ t: "fhit", ...fields }) };
@@ -10182,6 +10506,8 @@
     unflash(RENDER_OPTS);
     if (s.foes) s.foes.undarken(RENDER_OPTS);
     pilot.readInput(dt);
+    // Out of the skull's mouth: sat back in the boat they went in by.
+    if (s.fud.seat) { const seat = s.fud.seat; s.fud.seat = null; if (seat.w) takeHelm(seat.w, true); else board(seat.f, true); }
     pickFerry(s);
     for (let i = 0; i < s.ferries.length; i++) ferryUpdate(s, s.ferries[i], dt, elapsed);
     hullShow(s);
@@ -10198,6 +10524,7 @@
     s.foes.update(dt, elapsed);
     cannonsUpdate(s, dt, elapsed);
     volcanoUpdate(s, dt, elapsed);
+    fudUpdate(s, dt, elapsed);
     repairUpdate(s, dt, elapsed);
     burnUpdate(s, dt, elapsed);
     health.tick(dt);
@@ -10214,6 +10541,7 @@
     // What turns to face the view does so now the view is final: the smoke screen, and the eruption's fire and ash.
     screenUpdate(s, dt);
     volcanoFace(s);
+    fudFace(s);
     questMarks(s, elapsed);
     cannonTick(s, dt);
     siegeTick(s, dt);
@@ -10382,6 +10710,8 @@
       // In under the volcano's arch, Shards' lintel or a mouth up Cold Storj's mountains (well over `L.LOW`, so only
       // standing on the ground is asked): underground, into its cave.
       else if (!seated && feet - ground < 0.3 && L.caveAt(p.x, p.z)) { world.pilot = drivenHere.traits.name; BL.keepAudio.music.handoff(); leaving = go("keephalls", L.caveAt(p.x, p.z)); if (leaving) BL.keepLink.handoff(); }
+      // Sailed in through the skull's mouth: inside FUD Island.
+      else if (!leaving && fudSailedIn(s, elapsed)) { world.pilot = drivenHere.traits.name; BL.keepAudio.music.handoff(); leaving = go("keephalls", "fud"); if (leaving) BL.keepLink.handoff(); else world.keepFud = null; }
       // Flown in through one of the keep's arches: on into the halls' level where it came in, still in the air.
       else if (!leaving && L.arcadeAt(feet) && Math.hypot(p.x - KEEP.x, p.z - KEEP.z) < KEEP.r - 0.8) {
         world.pilot = drivenHere.traits.name;
@@ -10401,7 +10731,7 @@
   // `from` m off and whole by `full`, on the overlay so the haze never hides it; RED SAILS over Leif's raider is
   // larger (`red`).
   const SKY_NAMES = { from: 70, full: 120, font: "400 14px 'Uncial Antiqua', Georgia, serif", red: "400 28px 'Uncial Antiqua', Georgia, serif", spacing: "1.5px", alpha: 0.5, markFont: "400 10px 'Uncial Antiqua', Georgia, serif", markUp: 4, at: [
-    { name: "PORTAL ISLAND", x: ISLET.x, y: 34, z: ISLET.z }, { name: "CITADEL ISLAND", x: KEEP.x, y: 96, z: KEEP.z }, { name: "BIG BTC®", mark: "BIG BTC", w: 0, mw: 0, x: L.VOLCANO.cone.x, y: 62, z: L.VOLCANO.cone.z }, { name: "COLD STORJ", x: L.STORJ.x, y: 84, z: L.STORJ.z }, { name: "SHARDS ISLAND", x: L.SHARDS.x, y: 30, z: L.SHARDS.z }, { name: "OUTPOST ISLAND", x: L.OUTPOST.x, y: 92, z: L.OUTPOST.z }] };
+    { name: "PORTAL ISLAND", x: ISLET.x, y: 34, z: ISLET.z }, { name: "CITADEL ISLAND", x: KEEP.x, y: 96, z: KEEP.z }, { name: "BIG BTC®", mark: "BIG BTC", w: 0, mw: 0, x: L.VOLCANO.cone.x, y: 62, z: L.VOLCANO.cone.z }, { name: "COLD STORJ", x: L.STORJ.x, y: 84, z: L.STORJ.z }, { name: "SHARDS ISLAND", x: L.SHARDS.x, y: 30, z: L.SHARDS.z }, { name: "OUTPOST ISLAND", x: L.OUTPOST.x, y: 92, z: L.OUTPOST.z }, { name: "FUD ISLAND", x: L.FUD.x, y: 150, z: L.FUD.face - 40 }] };
   const SKY_AT = { x: 0, y: 0, depth: 0 };
   const drawSkyNames = (ctx2d) => {
     const eye = camera.position;
