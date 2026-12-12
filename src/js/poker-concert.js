@@ -1062,10 +1062,15 @@
    }
    // Lean from the heel, leaving the thumb wrapped around the neck.
    // Extend the back of the hand to the ridge without scaling the fingers.
-   const advance=.58*extra,rise=.4*extra;
+   // On a long fourth-finger reach, carry the palm a little farther
+   // and level the knuckles so the index does not hook back over them.
+   const pinky=scored ? pose.press[3] : 0, stretch=pinky*extra;
+   const advance=.58*extra+.1*stretch,rise=.4*extra-.08*stretch;
    const length=Math.hypot(advance,depth+rise);
-   const sin=advance/length,cos=(depth+rise)/length;
    palm.rotation.x=Math.atan2(advance,depth+rise);
+   knuckles.rotation.x=-.65*pinky*palm.rotation.x;
+   const knuckleTilt=palm.rotation.x+knuckles.rotation.x;
+   const sin=Math.sin(knuckleTilt),cos=Math.cos(knuckleTilt);
    back.scale.z=length/depth;
    knuckles.position.z=length;
    let extension=0;
@@ -1076,8 +1081,12 @@
      // Transform the stop back into palm space. Only the arch turns and
      // stretches. Its base never moves relative to the knuckle pad.
      const dx=base.x-offset-(scored ? pose.across[f]*scale : 0);
-     const along=base.y-(extra-advance)*(.5+.5*extension)-(scored ? pose.along[f]*scale : 0);
-     const high=(.036+.006*f)*scale*(1-down*detail)+(.18-rootZ)*span-rise;
+     // Fan the free fingers toward the pinky. Keep both sounding
+     // fingers on their exact stops when the part calls for a double stop.
+     const follow=.5+.18*pinky*(f-1);
+     const along=base.y-(extra-advance)*(follow+(1-follow)*extension)-(scored ? pose.along[f]*scale : 0);
+     const clearance=.028*Math.max(0,2-f)*stretch;
+     const high=((.036+.006*f)*scale+clearance)*(1-down*detail)+(.18-rootZ)*span-rise;
      const dy=base.y-(cos*along+sin*high);
      const dz=cos*high-sin*along;
      const distance=Math.hypot(dx,dy);
