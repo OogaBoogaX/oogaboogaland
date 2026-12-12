@@ -1419,7 +1419,7 @@
       }
       if (barService) {
         barService.update(dt, calm, collecting);
-        barService.fizz?.(elapsed,calm,eye);
+        barService.fizz?.(elapsed,calm,listener);
         for (const m of waiters) if (m.customer && m.state === "serve") exchange(m,calm);
       }
       let lounge = 0;
