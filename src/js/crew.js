@@ -1083,6 +1083,38 @@
   // What other pages need to draw a caveman's jetpack (`net.sendPose`'s `jet`): 1 while worn, plus its flame's power
   // (0 to 3) times 2.
   const jetFlags = (cave) => cave && cave.jet ? 1 | cave.jet.power << 1 : 0;
+  // A character's signature: the one move its key plays for it, chosen from what it has, a gas mask before a second
+  // colourway before nunchaku (`SIGNATURES`). `signatureFlags` is what other pages need to show it, sent as the
+  // pose's `sg` (net.js): the colourway worn (1), a count of the puffs played (2 to 126, wrapping), and a foot
+  // rocket's burn (128), which is no signature but has no other way to reach them. The twirl rides the visual flags.
+  const SIGNATURES = Object.freeze({ puff: "Puff a ₿ from your mask", tint: "Change colourway", twirl: "Twirl nunchaku" });
+  // Its key is C unless the character's `look.signatureKey` names another of the letters nothing else takes on foot
+  // (the character schema allows the same ones).
+  const SIGNATURE_KEYS = Object.freeze(["c", "b", "k", "o", "u", "z"]);
+  const signatureKey = (cave) => SIGNATURE_KEYS.includes(cave?.traits.signatureKey) ? cave.traits.signatureKey : "c";
+  const signatureMatch = (e, cave) => !e.metaKey && !e.ctrlKey && !e.altKey && !!signatureOf(cave) && e.key.toLowerCase() === signatureKey(cave);
+  const signatureOf = (cave) => !cave ? null : cave.traits.gasMask ? "puff" : cave.tint ? "tint" : cave.traits.nunchaku ? "twirl" : null;
+  const signatureFlags = (cave) => !cave ? 0 : (cave.tintState & 1) | (cave.signatureCount & 63) << 1 | (cave.rocketJumpTime > 0 ? 128 : 0);
+  // Every voxel part is paired with its twin both ways, so one pass over the body changes the colourway and a
+  // second pass changes it back. `wearTint` puts on the one asked for, on a crew's body or another page's copy.
+  const swapTint = (cave) => {
+    const tint = cave.tint;
+    const visit = (node) => {
+      const twin = node.geometry && tint.get(node.geometry);
+      if (twin) node.geometry = twin;
+      for (let i = 0; i < node.children.length; i++) visit(node.children[i]);
+    };
+    visit(cave.root);
+    cave.headOpen = tint.get(cave.headOpen) || cave.headOpen;
+    cave.headClosed = tint.get(cave.headClosed) || cave.headClosed;
+    cave.portraitHead = tint.get(cave.portraitHead) || cave.portraitHead;
+    cave.parts.head.geometry = cave.state === "sleeping" ? cave.headClosed : cave.headOpen;
+  };
+  const wearTint = (cave, state) => {
+    if (!cave.tint || (cave.tintState | 0) === state) return;
+    swapTint(cave);
+    cave.tintState = state;
+  };
   // What other pages need to draw a caveman's weapons (`net.sendPose`'s `weapon`): the one in hand (1 its primary,
   // 2 the gun, 0 neither), 4 while aiming, and the gun's rounds (0 to 31) from bit 3.
   const weaponFlags = (cave) => {
@@ -2680,6 +2712,8 @@
     v[20] = cave.closeBack ? 1 : 0;
     v[21] = Math.round(clamp(cave.shoulder ? cave.shoulder.yaw : 0, -1.57, 1.57) * 100);
     v[22] = Math.round(clamp(cave.gaitMix || 0, 0, 1) * 100);
+    // Not a visual number: the signature flags ride along as their own pose field (net.js `sg`).
+    v.signature = signatureFlags(cave);
     return v;
   };
   // A remote owns only this small visual state, never the crew's inventory, health, AI or NPC stream.
@@ -2866,7 +2900,7 @@
       weapon.stick = cave.traits.stoneAxe ? 1 : 0;
       Object.assign(cave, {
         weapon,
-        tintTime: cave.tint ? tintWait() : 0, tintState: 0, tintHold: 0,
+        tintTime: cave.tint ? tintWait() : 0, tintState: 0, tintHold: 0, signatureCount: 0,
         chukAngle: CHUK_FOLD,
         meleeOut: false,
         meleeSwap: swapWait(false),
@@ -4473,6 +4507,16 @@
     // B puffs the Bitcoin mark from a gas mask now (bitcoin-smoke.js `cue`) rather than at its next turn, unless one
     // is already in the air. Only this page sees it: every bit of the pose's visual flags is taken (64 is the poker peek).
     const puff = (cave = player) => !!cave && !!cave.traits.gasMask && cave.state !== "sleeping" && !!cave.maskBreath?.cue();
+    // The signature key plays the driven Ooga's signature (`signatureOf`); a puff is counted so other pages play it too.
+    const signature = (cave = player) => {
+      const kind = signatureOf(cave);
+      if (kind === "puff") {
+        if (!puff(cave)) return false;
+        cave.signatureCount = cave.signatureCount + 1 & 63;
+        return true;
+      }
+      return kind === "tint" ? toggleTint(cave) : kind === "twirl" ? twirl(cave) : false;
+    };
     const poseWorkAim = (cave) => {
       const arm = cave.parts.armR, gun = cave.parts.gun, p = cave.root.position, target = cave.work.target, h = cave.traits.height;
       const turn = cave.root.rotation.y + arm.poseYaw, sr = Math.sin(turn), cr = Math.cos(turn);
@@ -7346,27 +7390,8 @@
       cave.parts.snack.visible = false;
       return true;
     };
-    // Every voxel part is paired with its twin both ways, so one pass over the
-    // body changes the colourway and a second pass changes it back.
-    const swapTint = (cave) => {
-      const tint = cave.tint;
-      const visit = (node) => {
-        const twin = node.geometry && tint.get(node.geometry);
-        if (twin) node.geometry = twin;
-        for (let i = 0; i < node.children.length; i++) visit(node.children[i]);
-      };
-      visit(cave.root);
-      cave.headOpen = tint.get(cave.headOpen) || cave.headOpen;
-      cave.headClosed = tint.get(cave.headClosed) || cave.headClosed;
-      cave.portraitHead = tint.get(cave.portraitHead) || cave.portraitHead;
-      cave.parts.head.geometry = cave.state === "sleeping" ? cave.headClosed : cave.headOpen;
-    };
     // The NPC host's colourway, on a page following it.
-    const setTint = (cave, state) => {
-      if (!cave.tint || cave.tintState === state) return;
-      swapTint(cave);
-      cave.tintState = state;
-    };
+    const setTint = wearTint;
     // A hand toggle restarts the timer too, so it does not flip again seconds later.
     const toggleTint = (cave) => {
       if (!cave || !cave.tint) return false;
@@ -8789,7 +8814,7 @@
       get weaponsEnabled() { return weaponsEnabled; },
       cavemen, list: crewList, fanSlots, stateOf, stateCounts, workingCavemen, refreshStates, resumeFromHost, sleepDiagnostics, refreshRosterRow, updateFan, rush, pokeCave, idleSay, drawDrops,
       throwTomato, clearProjectiles, control, release, relocatePlayer, sleepPlayer, wakePlayer, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
-      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, puff, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, endCharge, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
+      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, puff, signature, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, endCharge, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
       get sleeping() { return !!(player && player.bedTravel.manual && player.state === "sleeping"); },
       // The driven Ooga's steering as last set, the world direction in `x` and `z`; live, not a copy.
       get steering() { return steer; },
@@ -8798,5 +8823,5 @@
       }
     };
   };
-  BL.crew = { strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();
