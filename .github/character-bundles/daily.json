@@ -1,7 +1,22 @@
 {
   "version": 1,
   "lane": "daily",
-  "openedOn": "2026-12-10",
+  "openedOn": "2026-12-12",
   "round": "cb0bff41fe786cafa7bb5b14c52faa7eb1c78f12",
-  "entries": []
+  "entries": [
+    {
+      "pr": 1257,
+      "head": "41b36b689aa0e34006a2142353022b7b7b28c0be",
+      "author": "HomerHodl",
+      "path": "src/characters/HomerHodl.js",
+      "base": null,
+      "hash": "8cb921f731e7ee410474fcdc3b231f28c9f7476c157d2b91042313c81f96e7e4",
+      "lane": "daily",
+      "queuedAt": "2026-12-12T06:50:17.599Z",
+      "versions": {
+        "day": "2026-12-12",
+        "count": 1
+      }
+    }
+  ]
 }
