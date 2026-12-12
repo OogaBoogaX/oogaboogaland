@@ -5,7 +5,7 @@ import { createGitHub } from "./character-github.mjs";
 import { BOT, OPERATORS, isOperator } from "./character-operators.mjs";
 import { CharacterRejection, touchesCharacters } from "./character-safety.mjs";
 import { inspectAccountRename } from "./character-account-rename.mjs";
-import { LANES, manifestPath, branchPrefix, dayOf, due, digest, inspectSubmission, readManifest, checkRegistry, isBundle, validateBundle, reviewDecision, queuedCharacters, isMaintainer, trustedHead } from "./character-submissions.mjs";
+import { LANES, manifestPath, branchPrefix, dayOf, hourOf, due, digest, inspectSubmission, readManifest, checkRegistry, isBundle, validateBundle, reviewDecision, queuedCharacters, isMaintainer, trustedHead } from "./character-submissions.mjs";
 import { OVERRIDE_PREFIX, OVERRIDE_VERIFIED, isOverride, inspectOverride, overrideAudit, overridePaths, overrideRecord, readRecord, supersededBy, supersededLine } from "./character-override.mjs";
 
 const serializable = (entry) => Object.fromEntries(Object.entries(entry).filter(([key]) => key !== "source"));
@@ -18,15 +18,17 @@ export const DAILY_VERSIONS = 3, SETTLE_HOURS = 24, REPLACED_KEPT = 16;
 // the pacing rules carry no arrival time and count as settled.
 export const settledAt = (state) => Math.max(0, ...state.entries.map((entry) => entry.queuedAt ? Date.parse(entry.queuedAt) + SETTLE_HOURS * 3600000 : 0));
 const STATUS = "Character intake";
+// mergeDaily's refusals that only mean "not yet": checks still running, a branch rule still pending, or a race to retry.
+const NOT_READY = /checks are not all passing yet|not mergeable under branch rules yet|; retry$/;
 const BUNDLE_STATUS = "Character bundle safety";
 const IDENTITY_STATUS = "Character identity ownership";
 const title = (lane, { entries }) => {
-  const [name, merge] = lane === "daily" ? ["Daily character updates", "automatic at midnight UTC"]
+  const [name, merge] = lane === "daily" ? ["Character data updates", "automatic every hour"]
     : [lane === "rename" ? "Character display names" : "Character updates", "maintainer review required"];
   return `[Batch] ${name} (${entries.length} waiting) · ${merge}`;
 };
 const body = (lane, state) => [
-  lane === "daily" ? "Validated data-only character changes. Eligible nonempty bundles merge at the first successful run after midnight UTC."
+  lane === "daily" ? "Validated data-only character changes. Eligible nonempty bundles merge at the first successful run after the next full hour (UTC)."
     : `${lane === "rename" ? "Display names matching existing GitHub owners; all other character bytes are unchanged." : "Custom character code."} A maintainer must review the exact diff and merge this PR manually. The automation never merges this lane.`,
   "An empty bundle stays open for the next submission. The manifest is bookkeeping, not a character contribution.",
   ...state.entries.map((entry) => `- ${entry.path} — ${entry.pr ? `#${entry.pr}` : "standalone commit"} at ${entry.head}`)
@@ -150,7 +152,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       if (!previous) throw new Error("Interrupted bundle has no manifest");
       readManifest(previous.source, lane);
     } else {
-      const state = { version: 1, lane, openedOn: dayOf(now()), round: rock, entries: [] };
+      const state = { version: 1, lane, openedOn: hourOf(now()), round: rock, entries: [] };
       // rock holds the lane's last merged manifest: its withdrawn records still pace their authors.
       let merged = null;
       try { merged = previous ? readManifest(previous.source, lane) : null; } catch { merged = null; }
@@ -330,7 +332,9 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     if (pr && isBundle(pr, bot)) {
       try {
         const checked = await validateBundle(gh, pr, bot, rock);
-        if (await updateBase(pr, rock)) return;
+        // The data lane is brought up to rock only once it is due to merge (mergeDaily): each update reruns the whole
+        // unit lane, and rock moves many times an hour. Manual lanes keep their head current for review.
+        if ((checked.lane !== "daily" || due(checked.state, now())) && await updateBase(pr, rock)) return;
         const review = await reviewDecision(gh, pr);
         await status(pr.head.sha, STATUS, "success", "System bundle: source ownership revalidated");
         await status(pr.head.sha, IDENTITY_STATUS, checked.entries.length ? "success" : "pending", checked.entries.length ? "Bundled identities and immutable sources verified" : "Empty placeholder; waiting for submissions");
@@ -375,7 +379,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       const pending = await load("daily");
       if (due(pending.state, now())) {
         await mergeDaily();
-        if (due((await load("daily")).state, now())) throw new Error("Yesterday's bundle is waiting for checks; today's submission will be retried after it merges");
+        if (due((await load("daily")).state, now())) throw new Error("The last hour's bundle is waiting for checks; this submission will be retried after it merges");
       }
     }
     const bundles = [];
@@ -460,8 +464,8 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
         const next = { ...state, entries: [...state.entries.filter((old) => !incomingPaths.has(old.path)), ...additions.map(serializable)], withdrawn: { ...state.withdrawn } };
         for (const path of incomingPaths) delete next.withdrawn[path];
         if (!Object.keys(next.withdrawn).length) delete next.withdrawn;
-        // An empty placeholder reused tomorrow starts its day on the first entry.
-        if (!state.entries.length) next.openedOn = dayOf(now());
+        // An empty placeholder reused later starts its hour on the first entry.
+        if (!state.entries.length) next.openedOn = hourOf(now());
         // A version leaving this lane takes the file back to rock's copy, or out of
         // the bundle altogether when it was a new character.
         const restored = [], dropped = [];
@@ -519,10 +523,24 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       || statuses.total_count >= 100 || statuses.state !== "success") throw new Error("Daily bundle checks are not all passing yet");
     const latest = await gh.api(`pulls/${bundle.number}`);
     if (latest.head.sha !== bundle.head.sha || await ref("rock") !== rock) throw new Error("Bundle or rock changed before merge; retry");
-    const result = await gh.api(`pulls/${bundle.number}/merge`, "PUT", { sha: bundle.head.sha, merge_method: "merge", commit_title: "Merge daily validated character updates" });
+    const result = await gh.api(`pulls/${bundle.number}/merge`, "PUT", { sha: bundle.head.sha, merge_method: "merge", commit_title: "Merge validated character data updates" });
     if (!result.merged) throw new Error("GitHub declined the daily merge");
     await deployMerged(await gh.api(`pulls/${bundle.number}`));
     await ensure("daily");
+  };
+  // The data lane's merge gate from events (its own tests finishing, a page build on rock), since GitHub delivers only
+  // a few scheduled sweeps a day here. A bundle that is not ready yet waits briefly for its required statuses (the
+  // reporter posts the unit status as its tests finish), then is left for the next event or sweep, not reported as a
+  // failure. Revalidation failures and GitHub's refusals still fail the run.
+  const settleDaily = async (tries = 4, pause = 15000) => {
+    for (let attempt = 1; ; attempt++) {
+      try { return await mergeDaily(); }
+      catch (error) {
+        if (!NOT_READY.test(error.message)) throw error;
+        if (attempt >= tries) return console.log(`Data bundle left for the next run: ${error.message}`);
+        await new Promise((resolve) => setTimeout(resolve, pause));
+      }
+    }
   };
   const refreshReviews = async () => {
     const failures = [];
@@ -553,7 +571,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     }
     // Push signals can be superseded by GitHub's concurrency queue. Recover
     // standalone branch heads as well; fork commits become visible through PRs.
-    // One lookup a branch, three sweeps an hour: 500 branches stay well inside the app's rate limit.
+    // One lookup a branch, a few sweeps an hour: 500 branches stay well inside the app's rate limit.
     for (const branch of await gh.list("branches", 5)) {
       // Override branches act only through their PRs, never as standalone submissions; a pr-assets/ branch only
       // holds a PR description's pictures, with no history in common with rock to compare.
@@ -565,7 +583,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       try { await intake({ pr: null, head: branch.commit.sha }); }
       catch (error) { failures.push(`Branch head ${branch.commit.sha}: ${error.message}`); }
     }
-    // Recover dropped/pending workflow events, then perform the midnight gate.
+    // Recover dropped/pending workflow events, then perform the hourly gate.
     try { await mergeDaily(); } catch (error) { failures.push(error.message); }
     if (failures.length) throw new Error(failures.join("\n"));
   };
@@ -578,7 +596,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       throw new Error("Direct rock character changes cannot be quarantined after a push. Require PRs and the character checks in branch rules.");
     }
   };
-  return { ensure, intake, mergeDaily, refreshReviews, sweep, auditRock, deployMerged, accountRename, refreshAccountRenames, reconcileOverride, needsWriter, holdForWriter };
+  return { ensure, intake, mergeDaily, settleDaily, refreshReviews, sweep, auditRock, deployMerged, accountRename, refreshAccountRenames, reconcileOverride, needsWriter, holdForWriter };
 };
 
 export const runAccountRenameChecks = async (coordinator, event) => {
@@ -622,6 +640,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       await coordinator.refreshReviews();
     }
     if (run.event === "push" && run.head_branch === "rock") await coordinator.auditRock(run.head_sha);
+    // The data lane merges on events, not only sweeps: its own unit lane passing, and each page build on rock (the
+    // base it must be current with, and an event every merge brings).
+    if ((run.name === "Unit tests" && run.event === "pull_request" && run.conclusion === "success" && run.head_branch?.startsWith(branchPrefix("daily")))
+      || (run.name === "Publish the built page" && run.head_branch === "rock")) await coordinator.settleDaily();
     // Ignore PR runs and automation branches. Never read its artifacts or code.
     if (run.event === "push" && run.head_repository?.full_name === gh.repo && run.head_branch !== "rock" && !run.head_branch.startsWith("automation/characters-")) {
       const prs = await gh.list(`commits/${run.head_sha}/pulls`);

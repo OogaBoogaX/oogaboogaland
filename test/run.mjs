@@ -61550,10 +61550,12 @@ const unitChecks = async () => {
     const minimum = Math.max(0, BL.contributors.roster.length - island.headquarters.rooms.length - island.headquarters.basement.rooms.length);
     let fullChecks = 0;
     const beds = BL.headquartersSleep.outdoorBeds(pool, () => { fullChecks++; return true; }, minimum);
+    const local = (b) => { const dx = b.x - place.x, dz = b.z - place.z; return { x: dx * cos - dz * sin, y: b.y - place.y, z: dx * sin + dz * cos }; };
+    // A bed under the rock past a full forest (the cast outgrowing its 48 anchors) is supported by dry, level floor there.
+    const underRock = (p) => L.covered(p.x, p.y + 1, p.z) && L.solidAt(p.x, p.y - L.UNIT / 2, p.z) && !L.solidAt(p.x, p.y + L.UNIT / 2, p.z);
     const supported = beds.every(b => {
-      const dx = b.x - place.x, dz = b.z - place.z, x = dx * cos - dz * sin, z = dx * sin + dz * cos;
-      const along = L.rampAngle(Math.atan2(x, z)) * L.RAMP.r;
-      return b.outdoor && b.y >= place.y + L.groundAt(x, z) && along >= 0 && along <= L.RAMP.length && Math.hypot(x, z) >= 13;
+      const p = local(b), along = L.rampAngle(Math.atan2(p.x, p.z)) * L.RAMP.r;
+      return b.outdoor && (underRock(p) || (b.y >= place.y + L.groundAt(p.x, p.z) && along >= 0 && along <= L.RAMP.length && Math.hypot(p.x, p.z) >= 13));
     });
     const separate = beds.every((a, i) => beds.every((b, j) => i === j || Math.hypot(a.x - b.x, a.z - b.z) >= 1.79));
     const blocked = BL.headquartersSleep.outdoorBeds(pool, () => false, minimum).length === 0;
@@ -61571,12 +61573,10 @@ const unitChecks = async () => {
     // The hub's scenery takes a third of the forest's anchors (48 to 31 for 35 overflow sleepers), and this tier
     // cannot plant it, so refuse the whole forest: the search must still go on to dry, level floor under the rock,
     // with room there for at least that third.
-    const local = (b) => { const dx = b.x - place.x, dz = b.z - place.z; return { x: dx * cos - dz * sin, y: b.y - place.y, z: dx * sin + dz * cos }; };
     const beyond = BL.headquartersSleep.outdoorBeds(pool, (x, y, z) => { const p = local({ x, y, z }); return Math.hypot(p.x, p.z) < L.RING.path; }, Infinity);
     const forest = BL.headquartersSleep.outdoorBeds(pool, () => true, Infinity).length - beyond.length;
     const sheltered = beyond.length * 3 >= forest && beyond.every(b => {
-      const p = local(b);
-      return b.outdoor && L.covered(p.x, p.y + 1, p.z) && L.solidAt(p.x, p.y - L.UNIT / 2, p.z) && !L.solidAt(p.x, p.y + L.UNIT / 2, p.z);
+      return b.outdoor && underRock(local(b));
     }) && beyond.every((a, i) => beyond.every((b, j) => i === j || Math.hypot(a.x - b.x, a.z - b.z) >= 1.79));
     record("outdoor sleep: rainforest provides separate supported anchors for the whole HQ overflow, rejects blocked footprints and goes on under the rock past a full forest", beds.length >= Math.max(8, minimum) && supported && separate && blocked && demand && fresh && reused && extended && sheltered,
       JSON.stringify({ count: beds.length, minimum, supported, separate, blocked, demand, fresh, reused, extended, fullChecks, firstCost, nextCost, forest, beyond: beyond.length, sheltered }));
@@ -62021,7 +62021,9 @@ const unitChecks = async () => {
         // Regression (#498): an Ooga asleep on this page carries its crew's sleepRotation on the root. An upright
         // host frame must stand it up, not ease the hidden Euler under that quaternion and slide it along on its
         // side; a host's own sleep quaternion still lies it down and wakes it, and the crew's object is never written.
-        const sleeper = crew.list.find(c => c.state === "sleeping" && c.bedTravel.mode === "rest");
+        // The last sleeper, so a handoff resuming every Ooga records it after the others: the diagnostics keep 64, and a
+        // growing cast would push the first sleeper's entry out.
+        const sleeper = crew.list.findLast(c => c.state === "sleeping" && c.bedTravel.mode === "rest");
         sleeper.root.quaternion = sleeper.sleepRotation;
         const sr = sleeper.root, sleepQ = sleeper.sleepRotation, localQ = Array.from(sleepQ);
         const sleeperSaved = { state: sleeper.state, position: { ...sr.position }, rotation: { ...sr.rotation } };
