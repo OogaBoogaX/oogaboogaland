@@ -3867,7 +3867,7 @@
       else { r.x += dx / d * step; r.z += dz / d * step; }
       if (walker.npc) { walker.phase += dt * 7; legs(walker.npc, walker.phase, 0.5); }
     }
-    room.glazing.update(dt);
+    room.glazing.update(dt, !calm && Math.abs(camera.position.x - BL.pokerGlazing.WEST_X) < 16 && Math.abs(camera.position.z) < 14);
   };
   // While carrying, after the camera's frame: where a throw would go, shown on the pane, with the bar's hint.
   const aimStep = () => {

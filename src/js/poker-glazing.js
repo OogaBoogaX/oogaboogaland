@@ -118,7 +118,32 @@
         course([[0, h], [.021, h + .038], [0, h + .112]], FLAME, 1));
       parts.push(M.moved(candle, x, .455, z));
     }
-    return M.merge(...parts);
+    // Leave the candle side open and follow the soil, inside the planter's lip.
+    const flowers = M.geometry();
+    for (let i = 0; i < 13; i++) {
+      const a = .76 + i * .396, x = .507 * Math.cos(a), z = .507 * Math.sin(a);
+      parts.push(M.moved(course([[.111, 0], [.081, .043], [0, .057]], i % 2 ? "#586235" : "#3c502e", .34), x, .452, z));
+      if (i % 3 === 1) continue;
+      const y = .52 + .016 * (i % 3);
+      parts.push(box(.009, y - .49, .009, "#88904a", x, (y + .49) / 2, z),
+        box(.025, .018, .025, "#f3bd50", x, y + .003, z, .56));
+      const petal = (angle, r, rise) => M.pushVert(flowers, x + r * Math.cos(angle), y + rise, z + r * Math.sin(angle));
+      const core = petal(a, 0, 0);
+      for (let k = 0; k < 5; k++) {
+        const t = a + k * Math.PI * .4;
+        const face = [core, petal(t + .57, .039, .013), petal(t, .062, .024), petal(t - .57, .039, .013)];
+        M.face(flowers, face, rgb("#fff1ce"), { emissive: .58 });
+        M.face(flowers, face.slice().reverse(), rgb("#e9c891"), { emissive: .38 });
+      }
+    }
+    return M.merge(...parts, flowers);
+  });
+  const driftLeaf = () => once("olive-leaf", () => {
+    const g = M.geometry();
+    for (const [x, z] of [[-.094, 0], [0, .028], [.094, 0], [0, -.028]]) M.pushVert(g, x, 0, z);
+    M.face(g, [0, 1, 2, 3], rgb("#799353"), { emissive: .52 });
+    M.face(g, [3, 2, 1, 0], rgb("#c8ce97"), { emissive: .56 });
+    return noShadow(g);
   });
   const eastWing=grid(OPEN,END_Z,8);
   const eastGrid=Object.freeze([...eastWing].reverse().map(z=>-z).concat(eastWing));
@@ -474,7 +499,14 @@
       put(s<0?p.bridgeTerrace:p.terraceEnd, 0, 0, 0, ry, walkway).glow = 1;
     }
     put(once("chapel-entry-sill", westSill), 0, 0, 0).glow = 1;
+    const drift = [];
+    let breeze = 0;
     for (const bed of entryPlanters) {
+      if (!lite) {
+        const leaf = put(driftLeaf(), bed.x, 0, bed.z);
+        leaf.visible = false;
+        drift.push(leaf);
+      }
       const [wood, leaves, stars] = BL.pokerChapelLights.entryTree(lite, bed.side);
       put(entryPlanter(), bed.x, BL.pokerFloor.TOP, bed.z).glow = 1;
       const tree = put(null, bed.x, BL.pokerFloor.TOP + .45, bed.z, bed.side * Math.PI / 2);
@@ -558,7 +590,21 @@
       }
       return true;
     };
-    const update=dt=>{
+    const update=(dt, drifts=false)=>{
+      if (drifts) breeze = (breeze + dt) % 18;
+      for (let i = 0; i < drift.length; i++) {
+        const leaf = drift[i], bed = entryPlanters[i], t = ((breeze + i * 9) % 18) / 6;
+        leaf.visible = drifts && t < 1;
+        if (!leaf.visible) continue;
+        const angle = t * 13 + i;
+        leaf.position.x = bed.x + .34 + .29 * Math.sin(angle);
+        leaf.position.z = bed.z - bed.side * (1.26 - t * .42 + .22 * Math.cos(angle));
+        leaf.position.y = 3.78 - 3.72 * t + .07 * Math.sin(t * 24);
+        leaf.rotation.x = angle * 1.7;
+        leaf.rotation.y = angle;
+        const size = Math.min(1, t * 12, (1 - t) * 11);
+        leaf.scale.x = leaf.scale.y = leaf.scale.z = size;
+      }
       for(let s=0;s<slots.length;s++){
         const slot=slots[s];if(slot.id<0)continue;
         const before=ages[s],t=ages[s]+=dt,d=list[slot.id],n=paneNodes[d.id];
