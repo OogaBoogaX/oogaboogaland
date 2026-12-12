@@ -341,7 +341,7 @@ draws anew, and the alarm pays in what is left behind. The changes are the game'
 which the host runs in order (`game-host.js` `work`), trying again every 5 s while the database does not answer; a table
 nobody follows stands its players after two minutes, so their chips are free for another. Records from before players had a
 total are not carried over. The row also counts every free chip a player is given (`free`, migration
-`0017_poker_free_chips.sql`), and the chips button in the banner opens the ten highest totals less that
+`0017_poker_free_chips.sql`), and the chips button in the banner opens the twenty highest totals less that
 count (`/api/poker-chips`, `poker-chips.js`). Each table says what
 its seats hold (`hold`) once a hand's result has been seen, so the board follows play without showing it early. A page shows
 a result just seen at its own seat at once (its chips less the free ones, `you.given`), marked as saving until the board has it, 30 s at most. A reload keeps the seat (the newer socket replaces the older); a player whose page
