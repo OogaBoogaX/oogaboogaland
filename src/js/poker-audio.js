@@ -914,7 +914,7 @@
         pan.pan.value = side;
         (seconds > .13 ? vault : stone).connect(delay); delay.connect(gain(level, pan));
       }
-      return { water, wind, wash, breeze, lap, air, surf, gust, wet, inside: 0, outside: false };
+      return { water, wind, wash, breeze, lap, air, surf, gust, wet, vault, inside: 0, outside: false };
     };
     const crossingSound = (time, chapel, transmission) => {
       if (!shore && (!chapel || muted || document.hidden)) return;
@@ -922,9 +922,14 @@
       // Stone reflections build under the vault and spill out through open doors.
       const entry = Math.max(0, (chapel - .6) * 2.5);
       const inside = entry * entry * (3 - 2 * entry) * (1 - .28 * transmission);
-      if (mixChanged(s.inside, inside, .004)) s.wet.gain.setTargetAtTime(s.inside = inside, at, .08);
+      if (mixChanged(s.inside, inside, .004)) {
+        // A closed nave holds a warmer tail. Leave the early stone taps,
+        // voice chat and both music feeds out of the late reflection filter.
+        s.vault.frequency.setTargetAtTime(1980 - 780 * inside, at, .16);
+        s.wet.gain.setTargetAtTime(s.inside = inside, at, .14);
+      }
       const fade = Math.min(1, chapel * 12);
-      const open = fade * fade * (3 - 2 * fade) * transmission;
+      const open = Math.sin(fade * Math.PI / 2) * transmission;
       if (!open && !s.outside) return;
       // Convert the listener's world position to island radii. Surf grows
       // louder again at every parapet, following the fourth-power rim.

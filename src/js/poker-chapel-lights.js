@@ -20,6 +20,20 @@
   const box=(x,y,z,w,h,d,color,emissive=0)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
   // One uninterrupted row on each bank. The same stations seed the planting.
   const border=Object.freeze({first:19.1,spacing:1.27,count:17});
+  // One soft-edged texture for both candle rows, built on first use.
+  const smokeImage=()=>{
+    const tile=document.createElement("canvas");
+    tile.width=64;tile.height=128;
+    const ctx=tile.getContext("2d");
+    for(let j=0;j<96;j++){
+      const f=j/96,x=30+f*(6+12*Math.sin(f*8)),y=121-102*f,r=2+13*f;
+      const puff=ctx.createRadialGradient(x,y,0,x,y,r);
+      puff.addColorStop(0,"#dad1bc");puff.addColorStop(1,"rgba(218,209,188,0)");
+      ctx.globalAlpha=.046*Math.sin(Math.PI*f)*(1-f);
+      ctx.fillStyle=puff;ctx.fillRect(x-r,y-r,2*r,2*r);
+    }
+    return tile;
+  };
   const court=(parent,r,lite)=>{
     const frame=Array.from({length:6},()=>[]),candles=[],flames=[],door=BL.pokerLoungeDoor;
     const front=r.d/2,{SILL,APPROACH}=BL.pokerCrossingModels;
@@ -46,7 +60,16 @@
     const flame=place(parent,M.merge(...flames)),arch=frame.map(parts=>place(parent,M.merge(...parts)));
     // Keep the overhanging candles in front of the channel and low ground cover on Canvas.
     if(lite)bases.depthBias=flame.depthBias=-BL.pokerCrossingModels.LITE_BIAS-.65;
-    return {arch,flame};
+    const wisps=[];
+    if(!lite){
+      const g=BL.pokerTimelineGlass.hazePanel(1,1);
+      g.imageSurface={rect:[-.5,-.5,1,1],blend:"alpha",cutout:true,soft:true,featherEdge:true,bright:0,fallback:smokeImage};
+      for(const s of [-1,1])for(let i=0;i<count;i+=4){
+        const n=place(parent,g,s*(APPROACH+.045),.57,first+i*spacing);
+        n.visible=false;wisps.push(n);
+      }
+    }
+    return {arch,flame,wisps};
   };
   // The lower limbs stay outside the gable. Each pair meets on the centreline,
   // with the final arch reaching back to the copper cap at the front of the ridge.
@@ -451,7 +474,7 @@
     };
   };
   const build=function* (parent,r,lite,slice){
-    const {arch,flame}=court(parent,r,lite),rows=[],bays=[],trees=[];
+    const {arch,flame,wisps}=court(parent,r,lite),rows=[],bays=[],trees=[];
     yield* BL.buildTasks.pause(slice);
     for(let i=0;i<4;i++){
       const z=rowsZ[i],last=i===rowsZ.length-1;
@@ -484,6 +507,18 @@
       flame.glow=.86+flicker;
       flame.scale.y=1+flicker;
       flame.position.y=-.36*flicker;
+      for(let i=0;i<wisps.length;i++){
+        const n=wisps[i],p=n.position;
+        const dx=walker?walker.x-r.x-p.x:0,dz=walker?walker.z-r.z-p.z:0;
+        const fade=Math.min(1,(16-Math.hypot(dx,dz))/6);
+        n.visible=!calm && tier==="high" && fade>0 && !!walker;
+        if(!n.visible)continue;
+        const f=(t*.43+i*.382)%1;
+        n.scale.x=.21+.26*f;n.scale.y=.38+.48*f;
+        p.y=.52+n.scale.y*.5+.44*f*f;
+        n.rotation.y=Math.atan2(dx,dz);n.rotation.z=.17*Math.sin(3*f+i*2);
+        n.smokeOpacity=.72*fade*Math.sin(Math.PI*f);
+      }
       for(let i=0;i<arch.length;i++){
         const trace=calm?0:pulse((distance-18+i*1.7)/3.7);
         arch[i].glow=.48+.32*approach+.45*trace+.13*Math.cos(t*1.2-i*.42);
