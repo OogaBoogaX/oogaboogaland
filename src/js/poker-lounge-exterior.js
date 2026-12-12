@@ -586,6 +586,39 @@
     }
     return M.merge(...parts);
   };
+  // Channels through the parapet's outward face. End at the sea, without another sheet over its surface.
+  const springs=lite=>{
+    const water=M.geometry(),parts=[];
+    for(const sign of [-1,1])for(const bearing of [.36,1.18,2.15,2.81]){
+      const a=sign*bearing,d=R.reach(a,0),sn=Math.sin(a),cs=Math.cos(a);
+      const at=(u,y,v)=>[(d+v)*sn+cs*u,y,(d+v)*cs-sn*u];
+      const count=lite?3:7;
+      for(let j=0;j<count;j++){
+        const u=(j-(count-1)/2)*1.6/count,w=.74/count;
+        let last;
+        for(let k=0;k<=6;k++){
+          const t=k/6,y=.69-.74*t*t,v=-.26+1.29*t+.07*Math.sin(j*2)*t;
+          const row=[-w,w].map(dx=>M.pushVert(water,...at(u+dx,y,v)));
+          if(last){
+            M.face(water,[last[0],last[1],row[1],row[0]],j%3?[71,154,169]:[133,202,204],{emissive:.46});
+            water.faces[water.faces.length-1].water=true;
+          }
+          last=row;
+        }
+      }
+      for(const hand of [-1,1]){
+        const x=hand*.94;
+        parts.push(M.beam(...at(x,.5,-.38),...at(x,.5,.46),.22,copper,.38));
+        for(let k=0;k<4;k++){
+          const p=at(x+.13*hand*Math.sin(k*2),.76-.18*k,.08);
+          parts.push(M.beam(...p,...at(x+.32*hand,p[1]-.17,.22),.13,k%2?"#577967":"#385744",.28));
+          if(!k)parts.push(M.beam(...p,...at(x,1.03,.12),.13,"#90dad8",.78));
+        }
+      }
+    }
+    water.castShadow=false;water.twoSided=true;water.glass=.72;
+    return {water,stone:M.merge(...parts)};
+  };
   const build=(r,glasswork,entry,lite)=>{
     const root=S.createNode(),shell=add(root,null,r.x,r.y,r.z),a=r.w/2,b=r.d/2;
     const pack=g=>BL.pokerMarble.staticMesh(g);
@@ -594,7 +627,9 @@
     // The roots hanging under the island, in the room's frame, drawn whenever the island is (`pokerRoots`, cached); its
     // cradle roots hang under the far deck instead (scene-poker.js).
     const hanging=R.build(lite),roots=[add(root,hanging.roots),add(root,hanging.nodules)];
-    const parts=[],eave=r.h-ROOF.eaveDrop,ridge=eave+ROOF.rise;
+    const wells=springs(lite);
+    add(shell,wells.water);
+    const parts=[wells.stone],eave=r.h-ROOF.eaveDrop,ridge=eave+ROOF.rise;
     // The doorway's two-centred arch: its half width at height y, and its crown.
     const door=BL.pokerLoungeDoor,crownTop=door.crown(0),arc=Array.from({length:door.course+1},(_,i)=>door.point(1,i));
     const archHalf=y=>{
@@ -625,6 +660,12 @@
     arch(0,low-.3,spring,low+12.3,rad+.56,.33,.20,shadow);
     // The bands keep behind the nave's wall finish (0.15 inside the wall line), where both now draw together.
     for(const y of [.48,1,low-.35,low-.1,eave-.45,eave])bayParts.push(box(0,y,.25,width,.18,.72,stone));
+    // A quatrefoil sits in the spandrel above each pair of lancets.
+    for(let k=0;k<4;k++){
+      const angle=k*tau/4;
+      bayParts.push(M.moved(M.turnedX(M.torus(.49,.062,copper,.38,lite?10:16,4),Math.PI/2),
+        .63*Math.cos(angle),low+9.9+.63*Math.sin(angle),.58));
+    }
     const bay=pack(M.merge(...bayParts));
     const pierParts=[];
     for(const [level,height,w,d] of PIER.tiers){
@@ -632,6 +673,16 @@
       pierParts.push(box(0,level,z,w,height,d,shadow),box(0,level+height/2,z,w+PIER.cap,.23,d+PIER.cap,stone));
     }
     pierParts.push(M.moved(M.lathe({profile:[[.67,0],[.76,.16],[.5,.45],[.44,1],[.52,1.14],[.07,3.05],[0,3.32]],segments:8,color:stone}),0,18.9,.47));
+    // Spring from the existing bases. Keep the new ribs above head height.
+    for(const offset of [-.29,.29]){
+      let py=9,pz=2.12;
+      for(let j=1;j<=8;j++){
+        const t=j/8,y=9+15*t,z=.23+1.89*Math.cos(Math.PI*t/2);
+        pierParts.push(M.beam(offset,py,pz,offset,y,z,.22,stone,.34));
+        if(j%2===0)pierParts.push(M.beam(offset,y,z,offset,y,.16,.095,copper,.4));
+        py=y;pz=z;
+      }
+    }
     const pier=pack(M.merge(...pierParts));
     for(const s of [-1,1]){
       for(let j=0;j<C.bayCount;j++){
@@ -696,6 +747,14 @@
         }
       }
       for(const dir of [-1,1]){
+        // Finials frame the painted gables. Keep the entire portrait clear between them.
+        const x=dir*(a+.28),z=s*(b-.31);
+        parts.push(M.moved(M.lathe({segments:8,profile:[[.72,0],[.86,.26],[.5,.53],[.42,2.4],[.59,2.64],[.12,5.42],[0,5.66]],
+          color:stone,emissive:.37}),x,eave-.33,z));
+        for(const h of [.24,2.31,2.62,5.04])parts.push(M.moved(M.lathe({segments:8,
+          profile:[[0,0],[h>4?.18:.69,0],[h>4?.14:.63,.14],[0,.14]],color:copper,emissive:.52}),x,eave+h-.33,z));
+        beam([x,eave+4.96,z],[x,eave+6.13,z],.085,"#edd18b");
+        beam([dir*(a+ROOF.hangX),eave+.32,s*(b+ROOF.hangZ)],[0,ridge+.46,s*(b+ROOF.hangZ)],.095,copper);
         beam([dir*(a+ROOF.hangX),eave,s*(b+ROOF.hangZ)],[0,ridge+.14,s*(b+ROOF.hangZ)],.28,stone);
       }
       for(let j=0;j<=C.bayCount;j++){

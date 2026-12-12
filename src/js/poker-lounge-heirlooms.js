@@ -56,6 +56,13 @@
         line("h3","Block "+h.height.toLocaleString("en-US"));
         line("p",h.txCount.toLocaleString("en-US")+(h.txCount===1?" transaction":" transactions"));
         line("code",h.id);
+        const score=BL.pokerBlockLight,mark=score.milestone(h.height);
+        if(mark)line("p",mark===2?"Subsidy halving":"Difficulty adjustment boundary");
+        let lights="";
+        for(let i=0;i<8;i++)lights+="▁▂▃▄▅▆▇█"[Math.round(7*score.cadence(h.id,i))];
+        const motif=line("code",lights);
+        motif.setAttribute("aria-label","Lantern pattern for hash ending "+h.id.slice(-8).split("").join(" "));
+        line("p","The last eight digits of the block hash set the brightness of the eight pairs of bridge lanterns, starting at the terrace.");
         line("p","The latest hash shapes the flame above this book. Each block carries the hash of the one before it.");
         const turn=line("div","");
         button(turn,"Newer",()=>{index--;pages();}).disabled=index===0;
@@ -65,7 +72,7 @@
     };
     const garden=()=>{
       page.replaceChildren();line("small","GARDEN OF REMEMBRANCE");line("h3","Light a shrine");
-      line("p","Choose a tree to hold a light until you leave the chapel.");
+      line("p","Light one tree or several. Your lights stay with you until you leave the chapel.");
       const select=line("select","");select.setAttribute("aria-label","Memorial tree");
       for(const prop of shrines)select.add(new Option(prop.title));
       const story=line("div",""),show=()=>{
@@ -75,7 +82,9 @@
         }});
       };
       select.onchange=show;show();
-      button(page,"Light this tree",()=>{remember(select.selectedIndex);ui.close();});
+      button(page,"Light this tree",()=>{remember(1<<select.selectedIndex);ui.close();});
+      button(page,"Light the grove",()=>{remember((1<<shrines.length)-1);ui.close();});
+      button(page,"Extinguish my lights",()=>{remember(0);ui.close();});
     };
     const hearth=()=>{
       page.replaceChildren();line("small","FIRESIDE GATHERINGS");line("h3","A seat beneath the stars");
@@ -117,9 +126,9 @@
     try{cathedral=yield* BL.pokerCathedral.installSteps(room,r,kit,lite,items,solids,slice);}
     finally{if(!cathedral)record.dispose();}
     const trees=items.slice(firstTree,firstTree+BL.pokerCathedral.bayCount*2);
-    let remembered=-1,phase=0,second=-1,feast="",tip="",shape=1;
+    let remembered=0,phase=0,second=-1,feast="",tip="",shape=1;
     const book=item("Book of Blocks",folio(),BL.pokerLoungeStone.sideTableX,BL.pokerLoungeStone.sideTableTop,
-      BL.pokerLoungeStone.sideTableZ(r),ui=>readBook(ui,trees,index=>{remembered=index;}));
+      BL.pokerLoungeStone.sideTableZ(r),ui=>readBook(ui,trees,bits=>{remembered=bits?remembered|bits:0;}));
     const flame=add(book,wick(),0,.152,-.352);
     items[items.length-1].extraTarget=flame;
     const vigil=(dt,calm)=>{
@@ -132,11 +141,11 @@
       flame.rotation.z=calm?0:.09*Math.sin(phase*4*shape);
       flame.scale.y=shape*(calm?1:1+.06*Math.sin(phase*9))*(feast?1.42:1);
       flame.glow=feast?1.85:1.24;
-      if(!feast && remembered<0)return;
+      if(!feast && !remembered)return;
       // The cathedral refreshes the hollow lamps first. Only this frame's copy is lifted.
       const lights=cathedral.hollowLights;
       for(let i=0;i<trees.length;i++){
-        let gain=i===remembered ? .95 : 0;
+        let gain=remembered&(1<<i) ? .95 : 0;
         if(feast)gain+=calm ? .42 : .47+.31*Math.cos(now*.0008-i*Math.PI/4);
         lights[8*i+4]+=gain;lights[8*i+5]+=gain*(feast==="Halving" ? .78 : .55);
       }
@@ -176,7 +185,7 @@
       }
       return best;
     };
-    const away=()=>{remembered=-1;updateBridge(1,true,true);if(dialog.open)dialog.close();restore();record.stop();};
+    const away=()=>{remembered=0;updateBridge(1,true,true);if(dialog.open)dialog.close();restore();record.stop();};
     return {items,open,near,distance,away,setObservatory:fn=>{ui.sky=fn;},hummingbird:updateBird,sway:cathedral.sway,hollowLights:cathedral.hollowLights,treeOccluders:cathedral.treeOccluders,view:cathedral.view,block:cathedral.block,get modal(){return dialog.open;},update(dt,calm,quality,visitorPosition,audio){
       updateBird(dt,calm);
       updateCats(dt,calm,visitorPosition,updateBird.position);
