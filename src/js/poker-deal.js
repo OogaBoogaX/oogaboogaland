@@ -401,6 +401,7 @@
     let spreadWant = false, spreadOn = false;
     const head0 = agent.parts ? agent.parts.head : null;
     const restPitch = head0?.rotation.x || 0;
+    let greeted = false, nod = 0, welcome = 0;
     // The eyes that slide (`eyesOf`), on the head the dealer is drawn with; null where it has none to slide.
     const pupils = dealerEyes(agent);
     // The hands: where each fist is now and where it is going, the free hand's action, and a gesture's path.
@@ -920,7 +921,7 @@
       else if (!on && spreadOn && !count && !playing) { push(GATHER); push(SHUFFLE); spreadOn = false; }
     };
     /** Plays the queue and the flights on by dt, and poses the dealer's hands (left alone past the view, `far`). */
-    const update = (dt, far, calm = false) => {
+    const update = (dt, far, calm = false, guest = null) => {
       // Only what earlier snapshots queued counts as behind: the latest one's own deals, result and shuffle play at their pace.
       if (count > fresh) pending(count - fresh); else F[PEND] = 0;
       F[RATE] = F[PEND] > CATCH ? Math.min(MAX_RATE, 1 + (F[PEND] - CATCH) * 0.5) : 1;
@@ -1027,14 +1028,28 @@
         // Follow the recipient before the pitch. Shuffle and collection stay
         // centred, and the hand and card paths still use the deal clock alone.
         const seat = !far && !calm && playing && qKind[head] === HOLE ? qA[head] : -1;
-        const turn = seat >= 0 ? .42 * SEAT_LOOK[seat] : busy ? 0 : F[LOOK];
+        // Give a walker one nod on approach. Dealing and chip work take priority.
+        const handling = !calm && !far && chip[CDUR] > 0;
+        const dx = guest ? guest.x - table.root.position.x : 0;
+        const dz = guest ? guest.z - table.root.position.z - P.DEALER_Z : 0;
+        const range = dx*dx + dz*dz;
+        if (!guest || far || calm || range > 36 || dz < -.5) { greeted = false; nod = 0; }
+        else if (!greeted && dz > 0 && range < 22 && !busy && !handling) {
+          greeted = true; nod = 1;
+          welcome = Math.max(-HEAD_MAX, Math.min(HEAD_MAX, Math.atan2(dx, dz)));
+        }
+        if (busy || handling) nod = 0;
+        else if (nod > 0) nod = Math.max(0, nod - dt);
+        const turn = seat >= 0 ? .42 * SEAT_LOOK[seat] : busy ? 0 : nod > 0 ? welcome :
+          handling && chipSeat >= 0 ? .65 * SEAT_LOOK[chipSeat] : F[LOOK];
         // Eyes lead the turn. Dip towards the deck only while handling it.
         const turnEase = 1 - Math.exp(-LOOK_EASE * dt);
         head0.rotation.y = far ? turn : head0.rotation.y + (turn - head0.rotation.y) * turnEase;
-        const pitch = restPitch + (busy ? (seat >= 0 ? .065 : .14) : 0);
+        const pitch = restPitch + (busy ? (seat >= 0 ? .065 : .14) :
+          handling ? .19 : nod > 0 ? .31 * Math.sin(Math.PI * nod) ** 4 - .08 : 0);
         head0.rotation.x = far || calm ? restPitch : head0.rotation.x + (pitch - head0.rotation.x) * turnEase;
         if (pupils) {
-          const eye = seat >= 0 ? .66 * SEAT_EYE[seat] : busy ? 0 : F[EYE];
+          const eye = seat >= 0 ? .66 * SEAT_EYE[seat] : busy || nod > 0 || handling ? 0 : F[EYE];
           F[EYE_AT] = far ? eye : F[EYE_AT] + (eye - F[EYE_AT]) * turnEase * (2 - turnEase);
           pupils.position.x = F[EYE_AT] * EYE_SLIDE;
         }
@@ -1053,9 +1068,15 @@
         if (u >= 1) chip[CDUR] = 0;
         else {
           action = ACTION.chips;
+          // Brace the stack with the free hand, leaving any card animation alone.
+          if (!playing && F[IDLE] < 0 && !far && !calm) {
+            const gather = Math.sin(Math.PI * u);
+            want[L] += (Z.pot.x + .16 - want[L]) * .58 * gather;
+            want[L + 2] += (Z.pot.z - want[L + 2]) * .38 * gather;
+          }
           const a = u < 0.2 ? u / 0.2 : 1, b = u < 0.15 ? 0 : u < 0.85 ? (u - 0.15) / 0.7 : 1, c = u < 0.85 ? 0 : (u - 0.85) / 0.15;
           const w = a * a * (3 - 2 * a) * (1 - c * c * (3 - 2 * c)), k = b * b * (3 - 2 * b);
-          want[R] += (chip[2] + (chip[4] - chip[2]) * k - want[R]) * w; want[R + 1] += (FELT_Y + 0.1 - want[R + 1]) * w; want[R + 2] += (chip[3] + (chip[5] - chip[3]) * k - want[R + 2]) * w;
+          want[R] += (chip[2] + (chip[4] - chip[2]) * k - want[R]) * w; want[R + 1] += (FELT_Y + .1 + (far || calm ? 0 : .065 * (1 - w)) - want[R + 1]) * w; want[R + 2] += (chip[3] + (chip[5] - chip[3]) * k - want[R + 2]) * w;
         }
       }
       if (!(playing && qKind[head] === COLLECT)) reachR(R);

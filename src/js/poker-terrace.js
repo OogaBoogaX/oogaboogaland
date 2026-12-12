@@ -154,6 +154,7 @@
     }
   };
   // Keep the rims, stems and bevels crisp. All clear crystal shares one glass pass.
+  const fluteX=4.23, fluteGap=.128;
   const barSettings = (p,cx,z,lite,compactSpan=0) => {
     const glass=[], n=lite?8:14, crystal="#c8e4e4", darkGreen="#112727";
     for(const side of [-1,1]){
@@ -169,7 +170,7 @@
       }
       for(const outer of [false,true]){
         if(compactSpan && outer!==(side>0))continue;
-        const x=cx+side*(compactSpan || (outer?5.59:4.23)), r=outer?.455:.41;
+        const x=cx+side*(compactSpan || (outer?5.59:fluteX)), r=outer?.455:.41;
         p.push(turned(x,1.02,z,[[0,0],[r-.04,0],[r,.039],[r,.061],[r-.02,.061],[r-.04,.035],[0,.035]],brass,n+4,.33),
           turned(x,1.02,z,[[r-.043,.036],[0,.036]],darkGreen,n+4,.14));
         for(const end of [-1,1]){
@@ -200,10 +201,12 @@
               turned(tx,1.056,z+dz,[[.103,.178],[.103,.194],[.096,.194]],edge,10,.47));
           }
         }else{
-          for(const dx of [-.128,.128])for(const dz of [-.128,.128]){
+          for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap]){
             const gx=x+dx, gz=z+dz;
             p.push(turned(gx,1.056,gz,[[0,0],[.086,0],[.08,.016],[.014,.031],[.012,.179],[.056,.201]],crystal,n,.52),
               turned(gx,1.056,gz,[[.08,.387],[.08,.399],[.073,.399]],edge,n,.57));
+            if(!compactSpan)p.push(turned(gx,1.056,gz,[[.042,.201],[.089,.252],[.08,.33],[0,.33]],
+              t=>t<.65?"#be7421":"#ffd47a",lite?6:10,.46));
             glass.push(turned(gx,1.056,gz,[[.05,.197],[.096,.252],[.079,.39]],crystal,n,.42));
           }
         }
@@ -813,8 +816,43 @@
     };
     return {agent,ready:readyAt(false)+setupTime,exchange:2*passTime,sample};
   };
-  const service=(root,add)=>{
+  // Three staggered streams share one mesh per tray. A bright sliver moves
+  // along the outside of each bowl as the bubbles climb inside the glass.
+  const champagne=(root,add,x,z)=>{
+    const parts=[], streams=[], glints=[];
+    for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap]){
+      for(let k=0;k<3;k++){
+        const a=.77*k+2*dx+dz-.77, r=.088, size=.004+.002*(k%2);
+        parts.push(box(dx+r*Math.sin(a),.008*(k===1?2:k/2),dz+r*Math.cos(a),size,size,size,"#ffedd4",.7));
+      }
+    }
+    const fizz=M.merge(...parts);fizz.castShadow=false;
+    const flash=beam(-.032,0,.087,-.022,.079,.081,.009,"#fffded",.97);
+    flash.castShadow=false;
+    for(const side of [-1,1]){
+      const mid=x+side*fluteX;
+      for(let k=0;k<3;k++)streams.push(add(root,fizz,mid,1.31,z));
+      for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap])
+        glints.push(add(root,flash,mid+dx,1.33,z+dz));
+    }
+    return (t,calm,eye)=>{
+      const near=!calm && eye && (eye.x-x)**2+(eye.z-z)**2<13**2;
+      for(let i=0;i<streams.length;i++){
+        const n=streams[i];n.visible=!!near;
+        if(!near)continue;
+        const u=(t*.83+i*.35)%1;
+        n.position.y=1.308+.073*u;
+        n.scale.y=.15+.85*Math.sin(Math.PI*u);
+      }
+      for(let i=0;i<glints.length;i++){
+        const n=glints[i];n.visible=!!near;
+        if(near)n.rotation.y=.69*Math.sin(t*.93+i*1.47);
+      }
+    };
+  };
+  const service=(root,add,lite)=>{
     const bar=BL.pokerModels.FURNITURE.find(f=>f.kind==="bar"), lipZ=counterZ(bar.z)+.165;
+    const fizz=lite?null:champagne(root,add,bar.x,counterZ(bar.z));
     const {glasses,animate,reset,order}=bartender(root,add,serviceX,lipZ,2*bar.x-serviceX);
     // A finished round waits on the counter. Exchange the actual glasses for the
     // tray's empty slots once both glasses have landed.
@@ -847,7 +885,7 @@
     };
     update(0,true,null);
     // Leave the sightline to both pours open until the last bottle is going down.
-    return {update,get callWaiter(){return t>=(bottled?8.77:16.8);}};
+    return {update,fizz,get callWaiter(){return t>=(bottled?8.77:16.8);}};
   };
   // Five steam-driven mining engines share castings. The rotor, eccentric and slider of
   // each engine follow one crank angle. The same exhaust strokes feed its stack.
@@ -1306,7 +1344,7 @@
     }
     install();
     const engines=miningShelf(root,add,lite);
-    const barService=service(root,add), guests=company(root,lite);
+    const barService=service(root,add,lite), guests=company(root,lite);
     const updateService=(t,calm,listener,fx,pressureAge=Infinity)=>{guests.update(t,calm,listener,fx);engines.update(t,calm,pressureAge);
       if(listener && contains(listener.root.position.x,listener.root.position.z))fire.update(calm?0:t);};
     const scope=mount(station); S.addChild(root,scope.root);

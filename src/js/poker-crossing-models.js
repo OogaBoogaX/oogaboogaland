@@ -22,7 +22,7 @@
   const LANTERN_PAIRS = 8, LANTERN_EVERY = Math.floor((SEGMENTS - 2) / (LANTERN_PAIRS-1));
   const LANTERNS = Object.freeze(Array.from({ length: LANTERN_PAIRS * 2 }, (_, i) => {
     const s = i & 1 ? 1 : -1, k = Math.floor((SEGMENTS-(LANTERN_PAIRS-1)*LANTERN_EVERY)/2)+(i >> 1)*LANTERN_EVERY;
-    return Object.freeze({ x: C.X + s * (EDGE - 0.19), z: C.HEAD_Z - k * SPAN });
+    return Object.freeze({ x: C.X + s * (EDGE - 0.19 + (Math.abs(k*SPAN-C.LENGTH/2)<=C.LOOKOUT.half?C.LOOKOUT.reach:0)), z: C.HEAD_Z - k * SPAN });
   }));
   // The deck in two parts, split at the fog bank's front face (`BANK.z1`, a span boundary): `far` false the part out
   // of the bank, true the part inside it. Both parts meet under the same distance haze.
@@ -74,7 +74,42 @@
     const stone = G.moonlit(M.merge(...parts));
     // Keep the bronze and gold outside the stone's moon tint.
     const walk = BL.pokerPromenade, lantern = walk.railLamp(), rails = [];
-    for (const side of [-1, 1]) walk.railParts(rails, C.X + side * EDGE, y, from, to, lantern);
+    const bay=C.LOOKOUT, front=bay.z+bay.half, back=bay.z-bay.half;
+    for (const side of [-1,1]) {
+      const x=C.X+side*EDGE, outer=x+side*bay.reach;
+      if(far) walk.railParts(rails,x,y,from,to,lantern);
+      else {
+        walk.railParts(rails,x,y,from,front,lantern);
+        // Follow the rim in order so each corner owns exactly one post.
+        for(const dir of [1,-1]){
+          const end=[];
+          walk.railParts(end,0,y,0,-bay.reach,lantern);
+          rails.push(M.moved(M.turnedY(M.merge(...end),-side*dir*Math.PI/2),dir===1?x:outer,0,bay.z+dir*bay.half));
+        }
+        walk.railParts(rails,outer,y,front,back,lantern);
+        walk.railParts(rails,x,y,back,to,lantern);
+        const centre=C.X+side*(KERB+bay.reach/2);
+        deck.push(K.slab({w:bay.reach,h,d:2*bay.half,seed:127,color:K.WHITE,veins:lite?2:8,on:"top",
+          offset:{x:centre,y:y-h/2,z:bay.z}}));
+        for(const end of [front,back]){
+          rails.push(M.beam(x,UNDER-2,end,outer,UNDER-.13,end,.25,BRONZE,.18));
+          rails.push(box(bay.reach,.12,.09,K.GOLD,centre,y-.07,end,.44));
+        }
+        rails.push(box(.12,.17,2*bay.half,BRONZE,outer+side*.12,y-.095,bay.z,.28),
+          box(.14,.04,2*bay.half,FLAME,outer+side*.12,y-.16,bay.z,.91));
+        // Spandrels between the existing bents, with the crown tight against the soffit.
+        const count=lite?4:8;
+        for(let j=1;j<PIERS.length;j++){
+          let py=UNDER-2.8,pz=PIERS[j-1];
+          for(let i=1;i<=count;i++){
+            const t=i/count,az=PIERS[j-1]-2*SPAN*t,ay=UNDER-.18-2.62*(2*t-1)**2;
+            rails.push(M.beam(x,py,pz,x,ay,az,.23,"#d1b37d",.32));
+            py=ay;pz=az;
+          }
+        }
+      }
+      rails.push(box(.065,.038,len,FLAME,C.X+side*(KERB+.02),y-.145,mid,.84));
+    }
     // The lanterns' cages: a bronze foot, four posts (two on the lite set) and a pointed cap. Not moonlit: the flame alone glows.
     const cages = [];
     for (const p of LANTERNS) {
@@ -199,7 +234,16 @@
     const polish = lite ? null : S.createNode({ geometry: { ...promenadePolish() }, position: {x:0,y:C.DECK_Y+BL.pokerFloor.Y,z:0},
       rotation:{x:-Math.PI/2,y:0,z:0}, sightHidden:true });
     root.rotation.y=Math.PI/2;
-    return { root, far, lanterns, polish, scroll:runner(root,far,lite,channel) };
+    const seats=[];
+    for(const side of [-1,1]){
+      const x=C.X+side*(C.HALF+C.LOOKOUT.reach-1.4), z=C.LOOKOUT.z, top=.51;
+      const node=S.createNode({geometry:M.merge(box(.63,.12,1.9,K.WHITE,0,top-.06,0,.42),
+        box(.47,.39,1.62,BRONZE,0,.195,0,.2),box(.53,.036,1.74,K.GOLD,0,.34,0,.42)),
+        position:{x,y:C.DECK_Y,z}});
+      S.addChild(root,node);
+      seats.push({x:z,z:-x,node,floor:C.DECK_Y,top,yaw:side>0?Math.PI:0,label:"Whale lookout"});
+    }
+    return { root, far, lanterns, polish, seats, scroll:runner(root,far,lite,channel) };
   };
 
   // Deep layers enclose the island. Detached banks roll over the water closer to the casino.
@@ -587,5 +631,28 @@
     };
     return { root, update, dispose, get clock(){return clock;} };
   };
-  BL.pokerCrossingModels = Object.freeze({ SPAN, RUNNER, APPROACH, SILL, EDGE, LANTERNS, PIERS, TRUSS_Y, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, SHAPES, SKIRT, COUNTS, bank, prepareSteps });
+  // The entire view cone, including its diagonal, points away from the hall.
+  // Restrict the shortcut to the outer spans and perspective views. A turn restores it immediately.
+  const beyondHall=(camera,aspect)=>{
+    const p=camera.position,t=camera.target;
+    if(p.x>=C.HEAD_Z-26 || t.x>=p.x || camera.orthoMix>0 || !(aspect>0))return false;
+    const radius=Math.tan(camera.fov*.5)*Math.sqrt(1+aspect*aspect);
+    return p.x-t.x>radius*Math.hypot(p.y-t.y,p.z-t.z);
+  };
+  const surfaceView=(crossingBridge,camera,veil,salon)=>{
+    const polish = crossingBridge.polish;
+    if (polish) {
+      // Fade up near the glazing. From deep on the gaming floor a second floor capture
+      // would mostly redraw the hall for a strip hidden behind the sill.
+      const g = BL.pokerGlazing, p = camera.position;
+      const inset = Math.min(g.SIDE_X - p.x, p.x - g.WEST_X, g.END_Z - Math.abs(p.z));
+      // The arrival portal and the indoor floor already use both reflection captures.
+      // The west bridge is out of view when facing the portal.
+      const portalView=p.z>0 && p.z<g.END_Z && camera.target.z>p.z && Math.abs(p.x)<12;
+      const clear = portalView?0:veil.sheets * BL.math.clamp((15 - inset) / 9, 0, 1);
+      polish.visible = salon!==1 && clear > .01;
+      if (polish.visible) polish.geometry.gloss = BL.pokerFloor.GLOSS * clear * clear;
+    }
+  };
+  BL.pokerCrossingModels = Object.freeze({ beyondHall, surfaceView, SPAN, RUNNER, APPROACH, SILL, EDGE, LANTERNS, PIERS, TRUSS_Y, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, SHAPES, SKIRT, COUNTS, bank, prepareSteps });
 })();
