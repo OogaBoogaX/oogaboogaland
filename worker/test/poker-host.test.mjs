@@ -1959,7 +1959,7 @@ test("whatever order three tables' changes are heard in, the unlock is exactly w
 test("the chip leaderboard takes off every free chip, so breaking even is 0, and shows the ten highest", async () => {
   const db = equipmentDatabase();
   db.sql.exec(readFileSync(new URL("../migrations/0016_poker_chips.sql", import.meta.url), "utf8"));
-  for (let id = 1; id <= 12; id++) await equipmentAccount(db, id);
+  for (let id = 1; id <= 22; id++) await equipmentAccount(db, id);
   // Someone who played before the count began keeps their chips, at a table too, and starts level.
   db.sql.exec(`INSERT INTO poker_chips VALUES (3, 1500, '{"t":{"sid":"x","chips":300,"op":1,"got":300}}', 1, 1)`);
   db.sql.exec(readFileSync(new URL("../migrations/0017_poker_free_chips.sql", import.meta.url), "utf8"));
@@ -1972,14 +1972,14 @@ test("the chip leaderboard takes off every free chip, so breaking even is 0, and
   await op(2, 3, { t: "buy", want: 1000 });
   const row = (login, balance) => ({ login, name: login, balance });
   assert.deepEqual(await readLeaders(db), [row("owner1", 700), row("owner3", 0), row("owner2", -2000)], "chips at a table count, and chips lost stand below 0 however often they were topped up");
-  for (let id = 4; id <= 12; id++) await op(id, 1, { t: "top" });
+  for (let id = 4; id <= 22; id++) await op(id, 1, { t: "top" });
   const leaders = await readLeaders(db);
-  assert.deepEqual([leaders.length, leaders.some(p => p.balance < 0)], [10, false], "those below 0 only fill places left");
+  assert.deepEqual([leaders.length, leaders.some(p => p.balance < 0)], [20, false], "those below 0 only fill places left");
   db.sql.exec("UPDATE players SET banned_at = 1 WHERE id = 1");
   assert.equal((await readLeaders(db))[0].login, "owner3");
   // The public route: GET alone, one shared read.
   const handler = createPokerChipsHandler(() => null), ask = (method) => handler(new Request("https://ooga.test/api/poker-chips", { method }), { DB: db });
-  assert.deepEqual([(await ask("POST")).status, (await (await ask("GET")).json()).leaders.length], [405, 10]);
+  assert.deepEqual([(await ask("POST")).status, (await (await ask("GET")).json()).leaders.length], [405, 20]);
 });
 
 test("a seat's chips follow the table after every hand, told as its result has been seen, and its total is never changed by it", () => {

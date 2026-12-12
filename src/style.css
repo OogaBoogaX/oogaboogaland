@@ -17504,7 +17504,8 @@ dialog.poker-rules .poker-rules-foot { padding-bottom:20px; }
 .poker-chips .poker-rules-head span { display:block; margin-top:4px; font-size:12.5px; color:#ffffffc7; }
 /* A dialog's close, in its head's corner. */
 #poker dialog:is(.poker-leave, .poker-sheet) > header > button { flex:none; width:44px; min-width:0; margin-right:-10px; padding:0; font-size:22px; line-height:1; background:none; border-color:transparent; }
-dialog.poker-chips > ol { margin:8px 12px; padding:0; list-style:none; }
+/* Twenty places, ten in view: the list scrolls between the head and the visitor's own chips, which stay put. */
+dialog.poker-chips > ol { margin:8px 12px; padding:0; list-style:none; max-height:min(460px,calc(100dvh - 15rem)); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
 .poker-chips li { display:grid; grid-template-columns:2ch 34px minmax(0,1fr) auto; align-items:center; gap:10px; min-height:46px; padding:0 10px 0 4px; border-radius:var(--ui-r-in); }
 .poker-chips li.yours { background:color-mix(in srgb,var(--pick) 14%,transparent); }
 .poker-chips li span { text-align:right; font-size:12.5px; color:#a9a59c; font-variant-numeric:tabular-nums; }
