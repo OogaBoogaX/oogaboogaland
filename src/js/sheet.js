@@ -193,7 +193,8 @@
       if (disposed || playing) return;
       for (const name of offered) { const w = ownerOf(name); offerShown[name] = !!w && isOpen(w); }
       shared = { open: main.open, tab: main.tab, folded, drawer: 2, offers: offerShown,
-        height: savedHeight, rect: main.rect, dock: main.dock, windows: windows.filter((w) => w !== main).map((w) => ({ open: w.open, tab: w.tab, rect: w.rect, dock: w.dock })) };
+        height: savedHeight, rect: main.rect, dock: main.dock };
+      if (floating()) shared.windows = windows.filter((w) => w !== main).map((w) => ({ open: w.open, tab: w.tab, rect: w.rect, dock: w.dock }));
       try { localStorage.setItem(KEY, JSON.stringify(shared)); } catch { /* Storage may be unavailable. */ }
     };
     const scheduleSave = () => {
