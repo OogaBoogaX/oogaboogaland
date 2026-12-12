@@ -608,6 +608,7 @@
       M.face(geo, dot < 0 ? [a, d, c, b] : [a, b, c, d], rgb);
     }
     geo.smooth = true;
+    geo.chrome = .085;
     return geo;
   };
   // A gold inlay ring laid on the felt, a broad band and a fine one inside it.
@@ -714,6 +715,13 @@
       pinstripeGold: M.lathe({ segments: 64, profile: [[1, FELT_Y + 0.005], [0.993, FELT_Y + 0.005]], color: "#f2cf6e", emissive: 0.45 }),
       cashier: yield* at(() => BL.poolModels.carve("CASHIER", { joined:true, cell: 0.12, color: "#ffe1a0", emissive: 1 }))
     };
+    // Brushed brass and opal share the pendant mesh. Keep the lighter
+    // finish there so the diffuser still supplies most of its own light.
+    built.chandelier.tintedMetal = .72;
+    built.shade.tintedMetal = .29;
+    built.post.tintedMetal = .53;
+    built.pinstripe.tintedMetal = built.pinstripeGold.tintedMetal = .52;
+    for (const crystal of built.crystals) crystal.chrome = .16;
     built.eras = [];
     built.instruments = yield* at(() => BL.pokerEraTables.instrumentKit());
     // Each era's felt and rail leather, by table. Its theme piece stands on the side table by its sign (`stand`), off

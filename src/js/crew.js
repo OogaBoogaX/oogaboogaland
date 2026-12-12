@@ -599,7 +599,12 @@
       const mx = r.position.x - pet.ownX, my = r.position.y - pet.ownY, mz = r.position.z - pet.ownZ, relocated = !(Math.abs(mx) + Math.abs(mz) <= F.moved);
       pet.ownX = r.position.x; pet.ownY = r.position.y; pet.ownZ = r.position.z;
       if (relocated || !pet.warm || !(pet.yaw === pet.yaw)) pet.yaw = r.rotation.y;
-      else if (dt > 0) pet.yaw = wrapAngle(pet.yaw + wrapAngle(r.rotation.y - pet.yaw) * Math.min(1, dt * PET_YAW));
+      else if (dt > 0) {
+        // On a stationary turn the crocodile's wide offset would keep moving after it brakes.
+        // Let the target turn at the same rate as its resting pose, keeping the gait's turn cap.
+        const yawRate = pet.reptile && node.petSize === "large" && Math.abs(mx) + Math.abs(mz) < 1e-7 ? 3 : PET_YAW;
+        pet.yaw = wrapAngle(pet.yaw + wrapAngle(r.rotation.y - pet.yaw) * Math.min(1, dt * yawRate));
+      }
       const h = pet.yaw, sh = Math.sin(h), ch = Math.cos(h);
       let tx = r.position.x - sh * pet.back + ch * pet.side, tz = r.position.z - ch * pet.back - sh * pet.side;
       // A legged companion keeps off the bed its Ooga is in: its spot is the ground beside the bed.
