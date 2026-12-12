@@ -202,7 +202,8 @@ test("an intruder hovering over the deck is chased after five seconds, beamed up
 test("the nearest of three perimeter guards beams directly to raised visitors after the warning, returning to a clear aisle",()=>{
   const row=centerZ+rowGap/2;
   for(const [x,h,z] of [[1.7,5.1,-55],[0,.54,centerZ+2],[pokerX,.78,row],[-pokerX,4.84,row],
-    [blackjackX,.79,row],[blackjackX,4.84,centerZ-rowGap/2]]){
+    [blackjackX,.79,row],[blackjackX,4.84,centerZ-rowGap/2],
+    ...outline.loungeSolids.map(b=>[b.x,.54,b.z])]){
     for(const side of [0,1,2]){
       const s=R.fresh(),p=player(9,x,M.height+h,z),players=new Map([[9,p]]);
       const start=1000,now=start+M.warningMs;
@@ -268,6 +269,22 @@ test("guards reach the outside aisles without crossing a table, including after 
         assert.ok(Math.abs(pose.z-row)>(center===blackjackX?3.8:2.55) || Math.abs(pose.x-center)>(center===blackjackX?2.55:3.8));
       }
     }
+  }
+});
+test("the lead and flanking guards stay clear of the side lounges when chasing along the cross aisle",()=>{
+  assert.equal(outline.loungeSolids.length,4);
+  for(const [lane,x] of [[lanes[0],-39.2],[lanes[4],27.2]]){
+    const s=R.fresh(),p=player(1,x,M.height,-51.8),players=new Map([[p.id,p]]);
+    R.visit(s,p,false,0);
+    // One guard level with the visitor and two approaching the end of the table.
+    s.guards=[p.z,centerZ,centerZ-2.95].map(z=>({x:lane,z,patrol:false}));
+    for(let t=M.warningMs;t<M.warningMs+4000 && !s.catch;t+=125){
+      R.advance(s,players,t);
+      for(const g of s.guards)for(const b of outline.loungeSolids){
+        assert.ok(Math.abs(g.x-b.x)>=b.w || Math.abs(g.z-b.z)>=b.d);
+      }
+    }
+    assert.equal(s.catch?.id,p.id);assert.equal(s.catch.beam,false);
   }
 });
 test("deck admission reaches the glass on both wings",()=>{

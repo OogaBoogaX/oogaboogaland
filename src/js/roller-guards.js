@@ -80,6 +80,10 @@
   function perched(p){
     if(p.y<M.height+.40)return false;
     for(const w of outline.wings)if(Math.abs(p.x-w.x)<w.w && Math.abs(p.z-w.z)<w.d)return true;
+    for(const b of outline.loungeSolids){
+      const x=Math.abs(p.x-b.x),z=Math.abs(p.z-b.z);
+      if(b.oval?(x/b.w)**2+(z/b.d)**2<1:x<b.w && z<b.d)return true;
+    }
     if((p.x/6.15)**2+((p.z-outline.stageZ)/2.71)**2<1)return true;
     const dz=Math.abs(p.z-centerZ);
     if(p.x*p.x+dz*dz<=3.2*3.2)return true;
@@ -173,9 +177,10 @@
       g.face=Math.atan2(p.x-g.x,p.z-g.z);
     }
   }
-  // Clearance around the bear, the musicians, and both banks of tables.
+  // Clearance around the bear, the musicians, the lounges and both banks of tables.
   const avoid=[[0,centerZ,2.99,2.99],[0,outline.stageZ,6.47,3.02]];
   for(const w of outline.wings)avoid.push([w.x,w.z,w.w+.8,w.d+.85]);
+  for(const b of outline.loungeSolids)avoid.push([b.x,b.z,b.w+.85,b.d+.8]);
   for(const sign of [-1,1]){
     const z=centerZ+sign*rowGap/2;
     for(const x of [-pokerX,pokerX])avoid.push([x,z,3.99,3.12]);

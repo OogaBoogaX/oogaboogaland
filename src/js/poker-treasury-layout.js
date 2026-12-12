@@ -26,6 +26,13 @@
   const reach=4.25,span=5.55,radius=4,shoulder=(span*span+reach*reach)/(2*reach)-radius;
   const sweep=2*Math.atan2(reach,span),sideAt=z=>swell((bounds.z1-z)/25.5);
   const lounges=[-1,1].map(sign=>({x:centerX+sign*(width/2+sideAt(centerZ)),z:centerZ,yaw:-sign*quarterTurn}));
+  // Turn each couch and its oval table into hall coordinates once for visitors and guards.
+  const loungeSolids=[];
+  for(const bay of lounges){
+    const out=-Math.sin(bay.yaw);
+    loungeSolids.push({x:bay.x+out*2.06,z:bay.z,w:.76,d:2.24},
+      {x:bay.x+out*.425,z:bay.z,w:.675,d:2.41,oval:true});
+  }
   const side=sign=>{
     const line=[],point=(z,d=0)=>{
       // Ease out the original slope at the crown, so the booth faces the aisle squarely.
@@ -118,7 +125,7 @@
   const wings=[{x:barX,z:stageZ,w:2.72,d:1.77},
     {x:pokerX,z:stageZ,w:2.95,d:1.86,tableZ:1.18,tableW:1.18,tableD:.62,lampX:2.77,lampZ:-.28},
     {x:sofaX,z:stageZ-.37,w:2.41,d:1.78}];
-  const outline=Object.freeze({wings,lounges,outer,inner,inset,inside,allows,clearance,roomClearance,back,stageZ,extents,westTurn,eastTurn});
+  const outline=Object.freeze({wings,lounges,loungeSolids,outer,inner,inset,inside,allows,clearance,roomClearance,back,stageZ,extents,westTurn,eastTurn});
   // The renderer, foot support and room admission share the full crown, including the lift returns.
   const top=1.115,topHalf=.178,topY=bounds.deck+top;
   const nearZ=bounds.z1-.15,left=lift.x-lift.half,right=lift.x+lift.half,front=lift.z+lift.half;

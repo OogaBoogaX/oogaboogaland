@@ -370,10 +370,9 @@
     block(sofa.x,sofa.z+.635,2.41,.675);solids[solids.length-1].oval=true;
     // The couch backs sit against the new rail. Leave both sides of each
     // table open to the cross aisle.
-    for(const bay of BL.pokerTreasuryLayout.outline.lounges){
-      const out=-Math.sin(bay.yaw);
-      block(bay.x+out*2.06,bay.z,.76,2.24);
-      block(bay.x+out*.425,bay.z,.675,2.41);solids[solids.length-1].oval=true;
+    for(const b of BL.pokerTreasuryLayout.outline.loungeSolids){
+      block(b.x,b.z,b.w,b.d);
+      if(b.oval)solids[solids.length-1].oval=true;
     }
     for(const seat of concert.visitors){
       const r=seat.x*bar.x>0?.45:.72;
