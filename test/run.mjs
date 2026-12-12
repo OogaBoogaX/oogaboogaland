@@ -56105,7 +56105,7 @@ const qualityFramebufferChecks = async () => {
   }
   const context = { gl, canvas, window: { devicePixelRatio: 2 }, MAX_PIXELS: 2.6e6,
     settings: { dpr: 1.5, msaa: 2, bloom: true, shafts: true }, maxSamples: 2, res: {}, size: {},
-    createTexture: allocate, createRenderbuffer: allocate, DRAW_BOTH: [] };
+    createTexture: allocate, createRenderbuffer: allocate, DRAW_BOTH: [], DRAW_COLOR: [] };
   const r = runInNewContext(`(() => {
     let width, height, dpr, pw, ph, scale = 1;
     ${extract("destroyFbo", "    const buildFbo =")}
