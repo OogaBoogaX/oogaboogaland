@@ -60914,6 +60914,17 @@ const pokerRoomChecks = async (BL) => {
   pokerGlazingChecks(BL);
   pokerCrossingChecks(BL);
   pokerAquariumChecks(BL);
+  // Preserve the original family artwork. Re-render the viewing angles before approving a new plate.
+  for (const [name,digest] of [
+    ["damask-map","0c59620e1ff07c5a42454cb65a4ceac0d28116af010e19b444162db87523d5f2"],
+    ["family-glass-art","68feee05fb10e161601c8e6c359dffe80f3e901d95989009acf2e4d5695ab92a"],
+    ["timeline-art","f416f497de6fe4879485f58e0dc9ddfdd7eec5bfe085a2243dc05b4733eda7f2"],
+    ["birth-sky","06efc9b6665d166db519a42f39438a5ca24142696be034cc284113e7fb217a77"]
+  ]) {
+    const data=readFileSync(join(root,"src/js/poker-"+name+".js"),"utf8").replace(/\r\n/g,"\n");
+    const actual=createHash("sha256").update(data).digest("hex");
+    record("poker chapel: original "+name+" artwork",actual===digest,actual);
+  }
   // Every visitor sees the stained-glass light peak at the same UTC minute throughout the year.
   for (const month of [0, 6]) {
     const peak = Date.UTC(2026, month, 15, 16, 30);
