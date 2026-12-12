@@ -4137,6 +4137,9 @@
     markers = pokerPlaces.map(() => { const n = S.createNode({ geometry: markGeometry("other"), sightHidden: true }); n.visible = false; S.addChild(hallSide, n); return n; });
 
     const registerLounge=(heirlooms,landscapes,chairs,entry)=>{
+      // A virtual mount above the chapel uses the terrace's optics and camera restore.
+      const chapelScope={station:{x:BL.pokerCrossing.CHAPEL_Z,y:52,z:0},yaw:S.createNode(),pitch:S.createNode()};
+      heirlooms.setObservatory(()=>telescope.open(chapelScope));
       // Tabletop objects within reach take precedence over the player’s body pick spheres (priority 1).
       heirlooms.items.forEach(prop=>{
         const owner={kind:"heirloom",prop,get priority(){return heirloomInReach(prop)?2:0;}};

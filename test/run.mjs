@@ -41466,6 +41466,36 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
     again.pay && !again.lock && arrived.scene === "factory" && arrived.ooga === at.ooga && !!at.ooga && arrived.conduit && arrived.fromConduit < 0.5
       && Math.abs(arrived.feet - arrived.floor) < 1e-3 && arrived.clear && arrived.landed && network.length === 0, JSON.stringify({ again, arrived, network, sent }));
 } };
+scene("poker", { label: "chapel book", query: "character=portlandhodl&room=lounge", steps: [{ name: "Book of Blocks", why: "playthrough: read the chapel book, light a memorial and look through the observatory", run: async b => {
+  const result=await b.evaluate(`(()=>{
+    const D=BL.scenes.poker.debug,P=D.poker,H=P.salons.heirlooms,s=BL.chain.snapshot,prior=s.headers;
+    const book=H.items.find(i=>i.title==="Book of Blocks"),dialog=document.querySelector(".lounge-heirloom");
+    const click=label=>Array.from(dialog.querySelectorAll("button")).find(n=>n.textContent===label).click();
+    const open=()=>H.open(book,D.pilot),now=Date.UTC(2026,6,5),event=BL.pokerLoungeHeirlooms.observance;
+    try{
+      s.headers=[];open();
+      const empty=dialog.open && dialog.textContent.includes("Waiting for a block");
+      click("Close");
+      s.headers=[{id:"a".repeat(64),height:840000,txCount:2,time:1713571767},{id:"b".repeat(64),height:839999,txCount:3,time:1713571500}];
+      const sample={headers:s.headers,headerArrival:false,headerSeenAt:now};
+      const quiet=!event(sample,now);
+      sample.headerArrival=true;
+      const days=quiet && event(sample,now)==="Halving" && !event(sample,now+60000) && event(sample,Date.UTC(2027,0,3))==="Genesis Day";
+      open();click("Older");
+      const old=dialog.querySelector("code").textContent===s.headers[1].id;
+      click("Newer");const current=dialog.querySelector("code").textContent===s.headers[0].id;
+      click("Garden");const trees=dialog.querySelector("select").options.length;
+      click("Light this tree");__ooga.advance(.08,1/30);
+      const lit=!dialog.open && H.hollowLights[4]>1.45;
+      open();click("Hearth");click("Open observatory");
+      const eye=document.querySelector(".den-eyepiece"),view=eye.open && !dialog.open && D.camera.position.y>50;
+      eye.querySelector('[aria-label="Leave telescope"]').click();
+      return {empty,days,old,current,trees,lit,view,left:!eye.open && D.camera.position.y<50};
+    }finally{s.headers=prior;H.away();}
+  })()`);
+  record("chapel book: recent and offline leaves, a real successor at halving, the January vigil, eight trees and sky return",
+    result.empty && result.days && result.old && result.current && result.trees===8 && result.lit && result.view && result.left,JSON.stringify(result));
+} }] });
 scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: { initScript: POKER_FOG_SPOT }, steps: [{ name: "WebGL reload inside the fog", why: "rule: on WebGL as on Canvas 2D a reload partway over the bridge paints the fog bank first, never the hall it hides", run: async b => {
   const first = await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP,kind:__ooga.renderer.kind}))()`);
   record("a reload inside the fog paints fog first on WebGL", first.kind === "webgl2" && first.veil === 1 && first.hall === false && first.t > first.enter && first.t < first.swap, JSON.stringify(first));
