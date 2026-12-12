@@ -367,6 +367,16 @@
     const body = node.geometry && legs?.length === 4 && legs.every((leg) => !!leg.geometry) ? BL.scene.boundsOf(node.geometry) : null;
     pet.runHeight = body ? body.max[1] - Math.min(0, body.min[1]) : 0;
     pet.runLength = body ? body.max[2] - body.min[2] : 0;
+    // Its whole width, legs and all, as it stands: how far a side-on pet waits from ground it is kept off.
+    let half = 0;
+    const span = (n, ox) => {
+      if (n === pet.pack) return;
+      const x0 = ox + n.position.x, v = n.geometry?.verts;
+      if (v) for (let i = 0; i < v.length; i += 3) half = Math.max(half, Math.abs(x0 + v[i]));
+      for (const c of n.children) span(c, x0);
+    };
+    span(node, -node.position.x);
+    pet.halfWidth = half;
   };
   // A published revision changes the pet's authored fit, not its position, gait or ride state in this scene.
   const refreshPet = (cave, source) => {
@@ -473,6 +483,11 @@
     const PET_SNAP = 7, PET_STEP = 0.45, PET_HEIGHT = 0.5, PET_ARRIVE = 0.15, PET_YAW = 1.5;
     // A long reptile beside a still Ooga keeps its spot through small turns, and closes a short gap by stepping sideways.
     const PET_REALIGN = 0.7, PET_SIDESTEP = 1.2;
+    // Ground a scene keeps pets off (`ctx.petKeepOff(x, z, feet, reach, out)`, true with a waiting spot in `out` and
+    // `out.yaw` along its edge): they wait there side on to it, keeping that spot until the next one is PET_KEEP_MOVE
+    // away, and are never stood or walked onto it. `reach` is half the pet's width, as it waits side on.
+    const PET_KEEP_MOVE = 1.5, KEEP = { x: 0, z: 0, yaw: 0 };
+    const keptOff = (pet, x, z, feet) => !!ctx.petKeepOff && ctx.petKeepOff(x, z, feet, pet.reach, KEEP);
     const RUN = { height: 0.64, length: 0.52, walk: 8.2, sprint: 14.4, start: 2.6, stop: 1.0, settle: 0.5,
       blocked: 0.85, beyond: 3, walkStride: 4.6, stride: 2.8, bob: 0.095 };
     const resetPetRun = (pet) => {
@@ -504,7 +519,7 @@
         // viewing deck does for a pet whose Ooga is down on the lab floor): it then turns up only at that spot.
         hold: null, held: null,
         // Its Ooga's facing, eased: an Ooga at work snaps its aim about, and the spot a step behind it would swing with it.
-        yaw: NaN, realign: false, course: 0 };
+        yaw: NaN, realign: false, course: 0, reach: 0.3, halfWidth: 0, keeping: false, keepX: 0, keepZ: 0, keepYaw: 0 };
       pet.reptile = node.reptile ? BL.reptileGait.create(node) : null;
       measurePetRun(pet);
       resetPetRun(pet);
@@ -520,7 +535,7 @@
         const x = i === 0 ? tx : i === 1 ? p.x : p.x + Math.sin(angle) * 1.2;
         const z = i === 0 ? tz : i === 1 ? p.z : p.z + Math.cos(angle) * 1.2;
         const y = groundAt(x, z, feet + PET_STEP, feet + PET_STEP, cave);
-        if (!Number.isFinite(y) || y < -100 || !walkable(x, z, x, z, y, PET_HEIGHT, cave)) continue;
+        if (!Number.isFinite(y) || y < -100 || !walkable(x, z, x, z, y, PET_HEIGHT, cave) || keptOff(pet, x, z, y)) continue;
         if (pet.reptile) BL.reptileGait.release(pet.reptile);
         pet.x = x; pet.z = z; pet.feet = y; pet.heading = heading; pet.warm = true;
         return true;
@@ -617,9 +632,19 @@
       // A legged companion keeps off the bed its Ooga is in: its spot is the ground beside the bed.
       const beside = node.legs && !pet.ride && ctx.petLanding && (resting || seat?.kind === "hammock") ? ctx.petLanding(r.position.x, r.position.z, true) : null;
       if (beside) { tx = beside.x; tz = beside.z; }
-      const hold = pet.hold, face = hold ? hold.yaw : h, rehold = hold !== pet.held;
+      const hold = pet.hold, rehold = hold !== pet.held;
+      let face = hold ? hold.yaw : h;
       pet.held = hold;
       if (hold) { tx = hold.x; tz = hold.z; }
+      pet.reach = Math.max(0.3, pet.halfWidth * node.scale.x);
+      if (keptOff(pet, tx, tz, r.position.y - cave.baseY)) {
+        if (!pet.keeping || Math.hypot(KEEP.x - pet.keepX, KEEP.z - pet.keepZ) > PET_KEEP_MOVE) {
+          // Along the edge, whichever way round is nearer its Ooga's heading.
+          pet.keepX = KEEP.x; pet.keepZ = KEEP.z;
+          pet.keepYaw = Math.abs(wrapAngle(KEEP.yaw - h)) <= Math.PI / 2 ? KEEP.yaw : wrapAngle(KEEP.yaw + Math.PI);
+        }
+        pet.keeping = true; tx = pet.keepX; tz = pet.keepZ; face = pet.keepYaw;
+      } else pet.keeping = false;
       const feet = r.position.y - cave.baseY;
       // The floor it turns up on: its Ooga's, or a held spot's own, where that is the only place it may.
       const apart = !!hold && hold.y !== undefined, level = apart ? hold.y : feet, spots = apart ? 1 : 10;
@@ -701,7 +726,8 @@
       const large = !!pet.reptile || pet.runHeight * node.scale.y >= RUN.height && pet.runLength * node.scale.z >= RUN.length;
       const longBody = pet.reptile && node.petSize === "large";
       const canRun = large && !hold && !resting && !seat && !beside && !airborne;
-      const reset = !pet.warm || relocated || rehold;
+      // Found standing where it is kept off (landed there, or the ground came to it), it turns up at its spot.
+      const reset = !pet.warm || relocated || rehold || keptOff(pet, pet.x, pet.z, pet.feet);
       pet.lag = 0;
       if (canRun && !reset && dt > 0) {
         // Measure what this rig actually did, so remote interpolated bodies do not need the driver's key state.
@@ -753,7 +779,7 @@
           const floor = groundAt(nx, nz, pet.feet + PET_STEP, pet.feet + PET_STEP, cave);
           if (Number.isFinite(floor) && Math.abs(floor - pet.feet) <= PET_STEP
             && walkable(pet.x, pet.z, nx, nz, pet.feet, PET_HEIGHT, cave)
-            && walkable(nx, nz, nx, nz, floor, PET_HEIGHT, cave)) {
+            && walkable(nx, nz, nx, nz, floor, PET_HEIGHT, cave) && !keptOff(pet, nx, nz, floor)) {
             pet.x = nx; pet.z = nz; distance = step; moving = true;
             pet.feet = floor; pet.stuck = 0;
           } else {
