@@ -227,6 +227,14 @@
       wind=(time,calm,tier)=>{
         meadow(time,calm,tier);heirlooms.sway(time,calm);
         if(!windowLight.dust)return;
+        // Pass a cloud over the shafts and their pool of reflected light.
+        // Leave the panes and the personal wall art fixed.
+        const shadow=calm?0:.5+.5*Math.sin(time*.23);
+        windowLight.spill.smokeOpacity=1-.15*shadow;
+        const shafts=windowLight.shafts;
+        for(let i=0;i<shafts.length;i++){
+          shafts[i].smokeOpacity=calm?.78:.82+.16*Math.sin(time*.23-i*.49);
+        }
         for(let i=0;i<windowLight.dust.length;i++){
           const n=windowLight.dust[i],t=calm?0:time*(.21+i*.064);
           n.visible=tier==="high" || (tier==="medium" && i===0);

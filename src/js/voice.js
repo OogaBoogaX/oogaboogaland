@@ -393,7 +393,12 @@
   const railRange = (id) => {
     const me = BL.net.state.self, rec = BL.net.remotes.get(id);
     if (!rec || rec.poseZone !== rec.zone || me.zone !== rec.zone) return 0;
-    return falloff(Math.hypot(rec.x - me.x, rec.y - me.y, rec.z - me.z), stats.radius ? Math.min(RAIL_M, stats.radius) : RAIL_M);
+    // Fade the last quarter of the rail range while keeping the player's
+    // chosen hearing limit and the table's spectator switch authoritative.
+    const radius = stats.radius ? Math.min(RAIL_M, stats.radius) : RAIL_M;
+    const d = Math.hypot(rec.x - me.x, rec.y - me.y, rec.z - me.z);
+    if (!(d < radius)) return 0;
+    return d <= .75 * radius ? 1 : Math.cos((d / radius - .75) * 2 * Math.PI);
   };
   // Whether the visitor hears spectators at a poker table (the table's Options; on until turned off, this browser's choice).
   try { stats.rail = localStorage.getItem(RAIL_KEY) !== "0"; } catch { /* storage refused: on */ }
