@@ -1,20 +1,34 @@
 {
   "version": 1,
   "lane": "daily",
-  "openedOn": "2026-12-09",
-  "round": "62d339993afd93b5ea256a6da0efa32b2efa4d42",
+  "openedOn": "2026-12-12",
+  "round": "cb0bff41fe786cafa7bb5b14c52faa7eb1c78f12",
   "entries": [
     {
-      "pr": 1171,
-      "head": "ccc4b7ac52ef6c895a7f1e5d0c9147db2298987e",
-      "author": "LaptopsPlural",
-      "path": "src/characters/LaptopsPlural.js",
+      "pr": 1257,
+      "head": "41b36b689aa0e34006a2142353022b7b7b28c0be",
+      "author": "HomerHodl",
+      "path": "src/characters/HomerHodl.js",
       "base": null,
-      "hash": "3c020d3b7127504f5bec5609930a61042a33c352c43e9b88e61ba4595acba168",
+      "hash": "8cb921f731e7ee410474fcdc3b231f28c9f7476c157d2b91042313c81f96e7e4",
       "lane": "daily",
-      "queuedAt": "2026-12-09T02:43:00.297Z",
+      "queuedAt": "2026-12-12T06:50:17.599Z",
       "versions": {
-        "day": "2026-12-09",
+        "day": "2026-12-12",
+        "count": 1
+      }
+    },
+    {
+      "pr": 1269,
+      "head": "1592d83c0f7a94c21a47334095970a6046a5f088",
+      "author": "DickWhitmanBTC",
+      "path": "src/characters/DickWhitmanBTC.js",
+      "base": null,
+      "hash": "d115f0469040b962272591338105cf8dadc296f465d36f8b6583cb403982e845",
+      "lane": "daily",
+      "queuedAt": "2026-12-12T15:52:21.323Z",
+      "versions": {
+        "day": "2026-12-12",
         "count": 1
       }
     }
