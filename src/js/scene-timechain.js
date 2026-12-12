@@ -56,6 +56,8 @@
       if (id === null) return { scene: "hub", place: "timechain" };
       const fresh = world.sphereVisit && world.sphereVisit.room === id ? world.sphereVisit : null;
       world.sphereVisit = null;
+      // Room 9 is a public puzzle. A link, reload or history entry starts at the keypad.
+      if (id === 9 && !fresh?.entry) return { scene: "hub", place: "timechain" };
       let v = fresh || stored();
       if (v && (v.room !== id || (v.mode === "solo" ? v !== fresh && !!me : !me || me.login !== v.login))) v = null;
       if (!v) {
