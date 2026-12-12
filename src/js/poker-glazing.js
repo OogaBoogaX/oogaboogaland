@@ -68,7 +68,7 @@
   // glowing its colour, the top one catching the cool blue of the sky), denser than
   // the plain panes (SHEEN_OPACITY) so the warmth shows. Seen down a wall's length the sheens run together into a warm
   // line along the sill, where the marble walls' wash once was.
-  const SHEEN = [[0.05, "#ffca81"], [0.12, "#d58c47"], [0.21, "#805331"], [0.32, "#443039"], [1, "#1e2340"]], SHEEN_OPACITY = 0.14;
+  const SHEEN = [[0.04, "#ffda91"], [0.09, "#eda458"], [0.16, "#ac6437"], [0.24, "#704837"], [0.35, "#41364a"], [0.52, "#292e48"], [1, "#182741"]], SHEEN_OPACITY = 0.125;
   const paneLow = () => once("pane-low", () => {
     const geo = M.merge(), row = y => [M.pushVert(geo, 0, y, -0.5), M.pushVert(geo, 0, y, 0.5)];
     let below = row(0);

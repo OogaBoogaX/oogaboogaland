@@ -985,6 +985,9 @@ vec3 moonlitWater(out vec3 bright) {
   float chop=fine>0.0 ? vnoise(q)-.5 : 0.0;
   vec2 slope=swell*vec2(.28*roll+.14*crossSea,.34*crossSea-.16*roll);
   slope+=fine*vec2(.14*chop,.21*chop+.055*sin(q.x+q.y*2.7));
+  // Long, oblique sets carry the smaller ripples, filtered with distance.
+  float setWave=sin(dot(p,vec2(.74,.41))-t*.84+1.6*roll);
+  slope+=swell*vec2(.054,.03)*setWave;
   // The garden rim is a superellipse. Its gradient gives an outward
   // normal and converts the implicit distance to metres near the stones.
   vec2 shore=(p-uWaterShore.xy)*uWaterShore.zw;
@@ -1002,7 +1005,7 @@ vec3 moonlitWater(out vec3 bright) {
     // Translucent shallows and broken swash follow the actual garden rim.
     // Keep the narrow lip out of distant, subpixel views.
     shelf=(1.0-smoothstep(.0,6.5,dist+.85*roll))*swell;
-    float lip=dist-.48-.29*sin(1.67*t+3.0*roll)-.34*crossSea;
+    float lip=dist-.53-.29*sin(1.67*t+3.0*roll)-.34*crossSea-.19*setWave;
     float wash=(1.0-smoothstep(.06,.49,abs(lip)))*smoothstep(-.28,.21,chop+roll);
     float froth=smoothstep(.46,1.25,wave+.48*backwash+.88*chop);
     lace=fine*(.85*wash+reach*froth*(.51+.65*roll));
@@ -1047,6 +1050,34 @@ vec3 moonlitWater(out vec3 bright) {
     float glimmer=exp2(-5.2*offset*offset-.51*abs(bank))*smoothstep(.04,.42,fleck);
     float trail=exp2(-1.35*offset*offset-.48*abs(bank))*smoothstep(-.2,.34,crossSea+chop);
     light+=vec3(1.0,.56,.19)*(.18*pool+(.36+1.72*fine)*glimmer+.56*trail*swell);
+  }
+  // Project the reflected ray onto the west glazing or the garden arcade.
+  // Soft bands suggest the architecture without a second scene capture.
+  vec2 delta=p-uWaterShore.xy;
+  float radius2=dot(delta,delta);
+  if (swell>0.0 && r.y>0.0 && radius2<76.0*76.0) {
+    // 26 bays on the 55 m ring, with three open at the bridge.
+    float a=max(.001,dot(r.xz,r.xz)), b=dot(delta,r.xz);
+    float disc=b*b-a*(radius2-55.0*55.0);
+    if (disc>0.0) {
+      float reach=((radius2<55.0*55.0?1.0:-1.0)*sqrt(disc)-b)/a;
+      vec2 hit=delta+reach*r.xz;
+      float height=reach*r.y;
+      float angle=atan(hit.y,hit.x)*4.1380285;
+      float bay=abs(fract(angle+.5)-.5);
+      float pier=smoothstep(.39,.49,bay);
+      float arch=smoothstep(12.0,17.0,height+8.0*bay);
+      float mask=smoothstep(0.0,1.8,height)*(1.0-smoothstep(19.0,23.0,height+8.0*bay))
+        *smoothstep(1.46,1.57,abs(angle))*(1.0-smoothstep(24.0,46.0,reach));
+      light+=mix(vec3(.09,.23,.68)*arch,vec3(1.,.69,.24),pier)*mask*swell*(.32+.57*facet);
+    }
+  } else if (swell>0.0 && r.x>.05 && r.y>0.0 && uWaterLamps.w>0.0) {
+    float reach=(uWaterLamps.x+uWaterLamps.w+3.35-p.x)/r.x;
+    float along=p.y+reach*r.z, height=reach*r.y;
+    float mask=smoothstep(.0,1.2,height)*(1.0-smoothstep(6.,9.,height))
+      *(1.0-smoothstep(34.,37.,abs(along)))*(1.0-smoothstep(20.,53.,reach));
+    float pane=1.0-smoothstep(.31,.5,abs(fract(along*.25)-.5));
+    light+=vec3(.97,.53,.18)*mask*swell*pane*(.12+.36*facet);
   }
   float haze=.46*smoothstep(38.0,175.0,length(uEye-vWorld));
   bright=light*(.48*(1.0-haze));
@@ -1308,7 +1339,9 @@ void main() {
       float nap = 0.5 + 0.5 * dot(eye, warp);
       // At grazing angles the pile returns more light in the color of its dye.
       float sheen = grazing * grazing * grazing * (0.14 + 0.56 * nap * nap);
-      base *= 1.0 + sheen;
+      // A shallow change in pile direction darkens the nap facing away.
+      float pile=1.0-smoothstep(.02,.14,length(fwidth(vLocal.xy)));
+      base *= 1.0 + sheen + pile*((nap-.5)*.16+.052*(vnoise(vLocal.xy*7.0)-.5));
     }
     if (uCanvasSurface > 1.5) canvasAlpha = pigment.a;
     // The optical path through a flame vanishes at the tangent to its shell.
@@ -1548,6 +1581,8 @@ void main() {
     float thread=1.-smoothstep(.005,.038+fwidth(seam),seam);
     float detail=1.-smoothstep(.05,.42,length(fwidth(q)));
     col*=1.+detail*(.18*(mineral-.5)+.08*(grain-.5)-.12*thread);
+    float halo=1.-smoothstep(.025,.12,abs(seam-.064*grain));
+    col+=detail*(vec3(.048,.031,.012)*halo-vec3(.025,.018,.009)*thread);
     col+=vec3(.042,.052,.069)*rim*(.65+.35*mineral);
   } else if (uChrome != 0.0) {
     vec3 eye = normalize(viewTowardEye(vWorld));
@@ -1560,8 +1595,11 @@ void main() {
     float glint = pow(max(dot(reflected, normalize(vec3(-0.45, 0.8, 0.25))), 0.0), 96.0);
     // Cast metals reflect the room in their own hue. Chrome retains its silver finish.
     if (uChrome < 0.0) {
-      float strip = (1.0 - smoothstep(0.0, 0.035, abs(reflected.y - 0.32 - 0.12 * reflected.x)));
-      metal = base * (0.23 + 0.96 * metal.r + 0.34 * strip);
+      float band = reflected.y - 0.32 - 0.12 * reflected.x;
+      float blur = min(.18, fwidth(band));
+      float strip = 1.0 - smoothstep(0.0, .046 + blur, abs(band));
+      float returnLight = 1.0 - smoothstep(.0, .13, abs(band + .47));
+      metal = base * (.21 + .96 * metal.r + .44 * strip * (.046 / (.046 + blur)) + .16 * returnLight);
     }
     col = mix(col, metal * (0.8 + 0.2 * edge) + vec3(glint * 0.45), abs(uChrome));
   }

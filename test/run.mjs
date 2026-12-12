@@ -56301,7 +56301,8 @@ const raceRigChecks = async () => {
     // Ember Den's moonlit water adds garden shallows, swash and travelling silver facets.
     // Only moonlitWater changes here, with backwash, cloud shadows and distance haze.
     // Phase 5 adds filtered shallows, crest light and broken lamp trails in moonlitWater.
-    "b860a1192f5d5c1237dae9531398d6ef340608a4125391693b1efc427ff23dac",
+    // Ember Den filters brass and velvet highlights, adds mineral halos and projects the waterfront into the waves.
+    "45f520f803766258459b59208aba10ecc5a0a1c1c6e6021492ecf56eeda85fac",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));

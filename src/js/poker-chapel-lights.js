@@ -35,7 +35,7 @@
     return tile;
   };
   const court=(parent,r,lite)=>{
-    const frame=Array.from({length:6},()=>[]),candles=[],flames=[],door=BL.pokerLoungeDoor;
+    const frame=Array.from({length:6},()=>[]),candles=[],flames=[[],[],[]],door=BL.pokerLoungeDoor;
     const front=r.d/2,{SILL,APPROACH}=BL.pokerCrossingModels;
     place(parent,box(0,.04,front+SILL,2*APPROACH,.024,.04,"#c89246",.5));
     const {first,count,spacing}=border;
@@ -44,7 +44,11 @@
         const x=s*(APPROACH+.045),z=first+i*spacing;
         candles.push(box(x,.076,z,.32,.152,.32,"#785028"),box(x,.236,z,.195,.235,.195,"#ffbd59",.83),
           box(x,.35,z,.22,.025,.22,"#e18e32",.6));
-        flames.push(M.moved(M.lathe({profile:[[.025,0],[.069,.063],[.035,.15],[.002,.225]],color:"#fff2af",segments:6,emissive:1}),x,.36,z));
+        const h=.21+.027*Math.sin(i*3.7+s);
+        const tip=M.lathe({profile:[[.023,0],[.058,h*.27],[.031,h*.61],[.002,h]],
+          color:t=>t<.3?"#ffb04d":t<.6?"#fff9d4":"#ffdc82",segments:6,emissive:1});
+        for(let j=0;j<tip.verts.length;j+=3)tip.verts[j]+=.68*tip.verts[j+1]**2;
+        flames[(i+1+s)%3].push(M.moved(tip,x,0,z));
       }
       for(const [extra,color] of [[.09,"#fff1c2"],[.46,"#829aff"]]){
         const z=front+.985;
@@ -57,9 +61,9 @@
       }
     }
     const bases=place(parent,M.merge(...candles));
-    const flame=place(parent,M.merge(...flames)),arch=frame.map(parts=>place(parent,M.merge(...parts)));
+    const flame=flames.map(parts=>place(parent,M.merge(...parts),0,.36,0)),arch=frame.map(parts=>place(parent,M.merge(...parts)));
     // Keep the overhanging candles in front of the channel and low ground cover on Canvas.
-    if(lite)bases.depthBias=flame.depthBias=-BL.pokerCrossingModels.LITE_BIAS-.65;
+    if(lite)for(const n of flame)bases.depthBias=n.depthBias=-BL.pokerCrossingModels.LITE_BIAS-.65;
     const wisps=[];
     if(!lite){
       const g=BL.pokerTimelineGlass.hazePanel(1,1);
@@ -503,10 +507,13 @@
     return (time,calm,distance,opening,age,tier,walker)=>{
       petals(time,calm,distance,tier,walker);
       const t=calm?0:time,approach=Math.min(1,Math.max(0,(54-distance)/30));
-      const flicker=calm?0:.063*Math.sin(t*4.8+.51*Math.sin(t*1.2))+.032*Math.sin(t*8.7)+.014*Math.sin(t*15.1);
-      flame.glow=.86+flicker;
-      flame.scale.y=1+flicker;
-      flame.position.y=-.36*flicker;
+      // Three interleaved batches pivot at wick height.
+      for(let i=0;i<flame.length;i++){
+        const phase=i*2.1,n=flame[i];
+        const flicker=calm?0:.065*Math.sin(t*4.8+.51*Math.sin(t*1.2)+phase)+.035*Math.sin(t*8.7-phase)+.016*Math.sin(t*15.1+i);
+        n.glow=.91+flicker;
+        n.scale.y=1+flicker;
+      }
       for(let i=0;i<wisps.length;i++){
         const n=wisps[i],p=n.position;
         const dx=walker?walker.x-r.x-p.x:0,dz=walker?walker.z-r.z-p.z:0;
