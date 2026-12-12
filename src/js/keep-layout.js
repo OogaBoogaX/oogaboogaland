@@ -696,7 +696,7 @@
   // West and east, past the first grid's edges, the sea is the water's flat sheet alone, out to `x0` beyond the
   // shipyard and Cold Storj and `z0` behind the castle island and FUD Island beyond it, open water to sail in, and, past the Armory
   // and the volcano's island, to `x`.
-  const BOUNDS = { x: 1040, x0: -1420, z0: -770, z1: 760, low: SEA - 1, high: 13, roam: 14 };
+  const BOUNDS = { x: 1040, x0: -1420, z0: -1095, z1: 760, low: SEA - 1, high: 13, roam: 14 };
 
   const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
   const smooth = (v) => { const t = clamp01(v); return t * t * (3 - 2 * t); };
@@ -957,18 +957,29 @@
   // the face has sailed inside (`fudMouth`), and one come back out lies at `out` off the face, looking out to sea.
   // The `fog` is the band of sea fog on the way there (scene-keep.js), and `rocks` the red-candle rocks in it that a
   // boat steers round (`[x, z, radius, candle height]`).
-  const FUD = { x: 0, face: -500, fog: { z0: -480, z1: -300, ease: 60 }, channel: { half: 12.5, len: 34, deep: SEA - 9, top: 19 }, enter: 9, out: 16,
+  // The face stands twice as far off Citadel Island's south shore as it first did, its fog, rocks and mountain with it.
+  const FUD_FACE = -825;
+  const FUD = { x: 0, face: FUD_FACE, fog: { z0: FUD_FACE + 20, z1: FUD_FACE + 200, ease: 60 }, channel: { half: 12.5, len: 34, deep: SEA - 9, top: 19 }, enter: 9, out: 16,
     skull: { cranium: { v: 52, w: 40, a: 36, b: 30, c: 40 }, jaw: { v: 30, w: 27, a: 29, b: 22, c: 29 }, cheek: { u: 27, v: 33, w: 13, a: 9, b: 5.5, c: 12 },
       eye: { u: 17.5, v: 54, a: 10.5, b: 9, c: 13 }, nose: { v0: 39.5, v1: 57, half: 6.6, deep: 11 }, mouth: { half: 22, upper: 18, lower: 20, top: 26, teeth: 6, arch: 9, deep: 34 },
       low: 3, gap: 12.5, tooth: 4.4, chimneys: [[-14.5, 24, 9, 104], [-3.5, 20, 9.5, 110], [13, 24, 9, 111], [2, 33, 1.7, 126], [17, 34, 1.4, 118]], plan: { c: 42, a: 40, b: 46 } },
-    mountain: { x: 0, z: -612, r: 82, wobble: 9, peak: 112, cliff: 3.2 } };
+    mountain: { x: 0, z: FUD_FACE - 112, r: 82, wobble: 9, peak: 112, cliff: 3.2 } };
   FUD.rocks = (() => {
-    const list = [], rand = (i, k) => hash2(i * 7 + k, 9173 + k * 31);
+    const list = [], rand = (i, k) => hash2(i * 7 + k, 9173 + k * 31), clear = (x, z, gap) => !list.some((k) => Math.hypot(k[0] - x, k[1] - z) < gap);
+    const put = (x, z, r, tall) => list.push([Math.round(x), Math.round(z), Math.round(r * 2) / 2, 5 + Math.round(tall * 9)]);
     for (let i = 0; i < 16; i++) {
       // Spread over the band, none in the middle lane a ship keeps to for the eye, nor close to another.
       const x = (rand(i, 1) * 2 - 1) * 250, z = FUD.fog.z0 + 20 + rand(i, 2) * (FUD.fog.z1 - FUD.fog.z0 - 40), r = 2.4 + rand(i, 3) * 2.4;
-      if (Math.abs(x) < 34 || list.some((k) => Math.hypot(k[0] - x, k[1] - z) < 30)) continue;
-      list.push([Math.round(x), Math.round(z), Math.round(r * 2) / 2, 5 + Math.round(rand(i, 4) * 9)]);
+      if (Math.abs(x) < 34 || !clear(x, z, 30)) continue;
+      put(x, z, r, rand(i, 4));
+    }
+    // Twice as many again round the skull's front: across the water before it out to its cheeks, closer together,
+    // leaving the lane straight in to the mouth (`lane` either side) clear so a galleon still sails in.
+    const want = list.length * 3, lane = 18;
+    for (let i = 100; list.length < want && i < 400; i++) {
+      const x = (rand(i, 1) * 2 - 1) * 130, z = FUD.face + 26 + rand(i, 2) * 130, r = 2.2 + rand(i, 3) * 2.2;
+      if (Math.abs(x - FUD.x) < lane + r || !clear(x, z, 22)) continue;
+      put(x, z, r, rand(i, 4));
     }
     return list;
   })();

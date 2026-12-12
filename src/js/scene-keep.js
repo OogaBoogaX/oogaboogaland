@@ -5379,6 +5379,13 @@
     for (let i = 0; i < FUD_LIFE.smoke; i++) U.smoke.push({ n: sprite(KM.fudSmoke()), t: -1, life: 1, size: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, spin: 0 });
     for (let i = 0; i < FUD_LIFE.sparks; i++) U.sparks.push({ n: sprite(KM.fudGlow(2)), t: -1, life: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 });
     for (let i = 0; i < FUD_LIFE.heads; i++) U.heads.push({ n: sprite(KM.fudHeadline(i)), t: -1, x: 0, y: 0, z: 0, size: 1, way: 1 });
+    // The two lasers, green from the green socket and orange from the amber one, and where each lands.
+    U.lasers = [0, 1].map((tone) => {
+      const n = sprite(KM.fudLaser(tone)), spot = sprite(KM.fudGlow(tone));
+      n.quaternion = BL.math.quat.create();
+      return { n, spot, x: F.x + (tone ? E.u : -E.u), y: L.SEA + E.v, z: face + 2, tx: 0, ty: 0, tz: 0, len: 0, wob: tone * 2.3 };
+    });
+    U.lock = 0; U.locked = false;
     // The rocks stand always: each a lump at the waterline and its red candle on it.
     for (const [x, z, r, tall] of F.rocks) {
       const rock = createNode({ geometry: KM.fudRock(), position: { x, y: L.SEA - 0.3, z }, rotation: { x: 0, y: L.hash2(x, z) * Math.PI * 2, z: 0 }, sightHidden: true }), candle = createNode({ geometry: KM.fudCandle(), position: { x, y: L.SEA + r * 0.55, z }, sightHidden: true });
@@ -5393,6 +5400,61 @@
     const south = FUD_FOG.lift + (1 - FUD_FOG.lift) * L.smooth((z - (B.z0 - 30)) / 70);
     return L.smooth((B.z1 - z) / B.ease) * south * (1 - L.smooth((Math.abs(x - L.FUD.x) - FUD_FOG.wide) / FUD_FOG.edge));
   };
+  // The skull's eyes on whoever sails at it: while the boat this page sails (its rowboat, or the ship at whose helm or
+  // on whose deck it stands) is in the fog or `near` short of it and has not yet sailed in, a laser from each eye
+  // sweeps onto it over `sweep` seconds and holds there, trembling, until it is inside or out of range, when they go
+  // out over `fade`. This page's own boat alone; nothing is sent.
+  const FUD_LASER = { near: 40, wide: 1.1, sweep: 0.9, fade: 0.35, wobble: 0.6, row: 0.9, ship: 2.6, spot: 2.2 };
+  const FUD_AIM = { x: 0, y: 0, z: 0 };
+  // The boat this page sails, its middle at its deck into FUD_AIM, or null.
+  const fudBoat = (s, elapsed) => {
+    const w = s.sail || (s.onShip && elapsed - s.onShipAt < 0.5 ? s.onShip : null), f = !w && s.myBoat && s.myBoat.state === "paddling" && s.myBoat.seat.sitter ? s.myBoat : null, v = w ? w.at : f;
+    if (!v) return null;
+    FUD_AIM.x = v.x; FUD_AIM.z = v.z; FUD_AIM.y = L.SEA + (w ? FUD_LASER.ship : FUD_LASER.row);
+    return FUD_AIM;
+  };
+  const fudLasers = (s, U, dt, elapsed) => {
+    const F = L.FUD, B = F.fog, A = fudBoat(s, elapsed);
+    const near = !!A && A.z < B.z1 + FUD_LASER.near && A.z > F.face - F.channel.len && Math.abs(A.x - F.x) < FUD_FOG.wide + FUD_FOG.edge;
+    if (near && !U.locked) { U.locked = true; U.lock = 0; }
+    U.lock = near ? Math.min(1, U.lock + dt / FUD_LASER.sweep) : Math.max(0, U.lock - dt / FUD_LASER.fade);
+    if (!near && U.lock <= 0) U.locked = false;
+    for (let i = 0; i < 2; i++) {
+      const b = U.lasers[i];
+      if (U.lock <= 0) { b.n.visible = b.spot.visible = false; continue; }
+      if (A) {
+        // Sweeping in from off to its side and above, then trembling on it.
+        const k = U.locked ? L.smooth(U.lock) : 1, off = (1 - k) * 26, wob = FUD_LASER.wobble;
+        b.tx = A.x + (i ? off : -off) + Math.sin(elapsed * 7.3 + b.wob) * wob; b.ty = A.y + (1 - k) * 14 + Math.sin(elapsed * 9.1 + b.wob * 2) * wob * 0.5; b.tz = A.z + Math.cos(elapsed * 6.7 + b.wob) * wob;
+      }
+      const dx = b.tx - b.x, dy = b.ty - b.y, dz = b.tz - b.z;
+      b.len = Math.hypot(dx, dy, dz);
+      const fade = U.locked ? Math.min(1, U.lock * 3) : U.lock, n = b.n;
+      n.visible = true; n.position.x = b.x; n.position.y = b.y; n.position.z = b.z;
+      n.scale.x = FUD_LASER.wide * (0.85 + 0.15 * Math.sin(elapsed * 23 + i * 1.7)); n.scale.y = b.len; n.scale.z = 1; n.smokeOpacity = fade;
+      b.spot.visible = true; b.spot.position.x = b.tx; b.spot.position.y = b.ty; b.spot.position.z = b.tz;
+      b.spot.scale.x = b.spot.scale.y = FUD_LASER.spot * (0.8 + 0.2 * Math.sin(elapsed * 13 + i)) * fade; b.spot.smokeOpacity = fade;
+    }
+    // The sockets flare while they hold a boat.
+    if (U.lock > 0) { const f = 1 + 0.25 * U.lock; U.eye.scale.x *= f; U.eye.scale.y *= f; U.amber.scale.x *= f; U.amber.scale.y *= f; U.eyeLamp.want = Math.min(1.4, U.eyeLamp.want + 0.4 * U.lock); U.amberLamp.want = Math.min(1.4, U.amberLamp.want + 0.4 * U.lock); }
+  };
+  // A laser's quad rolled about its own line to face the view: local +y along the line, its face toward the eye.
+  const laserFace = (b) => {
+    if (b.len < 1e-3) return;
+    const yx = (b.tx - b.x) / b.len, yy = (b.ty - b.y) / b.len, yz = (b.tz - b.z) / b.len;
+    const cx = camera.position.x - (b.x + b.tx) / 2, cy = camera.position.y - (b.y + b.ty) / 2, cz = camera.position.z - (b.z + b.tz) / 2;
+    let xx = yy * cz - yz * cy, xy = yz * cx - yx * cz, xz = yx * cy - yy * cx;
+    const xl = Math.hypot(xx, xy, xz);
+    if (xl < 1e-6) return;
+    xx /= xl; xy /= xl; xz /= xl;
+    const zx = xy * yz - xz * yy, zy = xz * yx - xx * yz, zz = xx * yy - xy * yx;
+    // The rotation with columns x, y, z, as a quaternion.
+    const q = b.n.quaternion, t = xx + yy + zz;
+    if (t > 0) { const r = Math.sqrt(t + 1) * 2; q[3] = 0.25 * r; q[0] = (zy - yz) / r; q[1] = (xz - zx) / r; q[2] = (yx - xy) / r; }
+    else if (xx > yy && xx > zz) { const r = Math.sqrt(1 + xx - yy - zz) * 2; q[3] = (zy - yz) / r; q[0] = 0.25 * r; q[1] = (yx + xy) / r; q[2] = (xz + zx) / r; }
+    else if (yy > zz) { const r = Math.sqrt(1 + yy - xx - zz) * 2; q[3] = (xz - zx) / r; q[0] = (yx + xy) / r; q[1] = 0.25 * r; q[2] = (zy + yz) / r; }
+    else { const r = Math.sqrt(1 + zz - xx - yy) * 2; q[3] = (yx - xy) / r; q[0] = (xz + zx) / r; q[1] = (zy + yz) / r; q[2] = 0.25 * r; }
+  };
   const fudUpdate = (s, dt, elapsed) => {
     const U = s.fud, F = L.FUD, K = F.skull, R = RENDER_OPTS, cx = camera.position.x, cz = camera.position.z;
     // The fog, eased so it never snaps as the view turns round a boat.
@@ -5402,7 +5464,7 @@
     for (let c = 0; c < 3; c++) R.fog[c] = BASE_FOG.tint[c] + (FUD_FOG.tint[c] - BASE_FOG.tint[c]) * k;
     const on = Math.hypot(cx - F.x, cz - (F.face - 40)) < FUD_LIFE.seen;
     if (!on) {
-      if (U.on) { U.on = false; for (const list of [U.smoke, U.sparks, U.heads]) for (const p of list) { p.t = -1; p.n.visible = false; } }
+      if (U.on) { U.on = false; for (const list of [U.smoke, U.sparks, U.heads]) for (const p of list) { p.t = -1; p.n.visible = false; } U.lock = 0; U.locked = false; for (const b of U.lasers) b.n.visible = b.spot.visible = false; }
       return;
     }
     U.on = true;
@@ -5412,6 +5474,7 @@
     U.amber.scale.x = U.amber.scale.y = FUD_LIFE.amber * (0.9 + 0.08 * Math.sin(elapsed * 2.3 + 1)) * flick;
     U.maw.scale.x = U.maw.scale.y = 9 * (0.8 + 0.2 * Math.sin(elapsed * 3.1)) * flick;
     U.eyeLamp.want = 0.8 + 0.2 * beat; U.amberLamp.want = 0.85 * flick;
+    fudLasers(s, U, dt, elapsed);
     // Smoke: a puff off the next chimney in turn, rising, spreading, leaning down the wind and thinning away.
     U.next -= dt;
     if (U.next <= 0) {
@@ -5491,6 +5554,7 @@
     for (let i = 0; i < U.smoke.length; i++) if (U.smoke[i].n.visible) { const n = U.smoke[i].n, roll = n.rotation.z; faceView(n); n.rotation.z = roll; }
     for (let i = 0; i < U.sparks.length; i++) if (U.sparks[i].n.visible) faceView(U.sparks[i].n);
     for (let i = 0; i < U.heads.length; i++) if (U.heads[i].n.visible) { const n = U.heads[i].n; n.rotation.y = Math.atan2(camera.position.x - n.position.x, camera.position.z - n.position.z); }
+    for (let i = 0; i < U.lasers.length; i++) { const b = U.lasers[i]; if (b.n.visible) { laserFace(b); faceView(b.spot); } }
   };
   // Sailed in through the skull's mouth: the visitor's rowboat or the ship they steer, its stem or stern past the
   // dark (keep-layout.js `fudMouth`). The boat stays where it lies, in the mouth; `world.keepFud` says which they

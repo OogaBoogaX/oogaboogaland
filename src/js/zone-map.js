@@ -98,8 +98,9 @@
       const x = (c - 5) * FRAME_SPAN, z = (r - 1) * FRAME_SPAN;
       yard.push(Object.freeze({ zone: x === 0 && z === 0 ? "byzantine-keep" : `byzantine-keep.y${c}r${r}`, x, z }));
     }
-    // A row south of those, for the water behind the castle island and FUD Island beyond it.
+    // Two rows south of those, for the water behind the castle island and FUD Island far beyond it.
     for (let c = 0; c < 9; c++) yard.push(Object.freeze({ zone: `byzantine-keep.y${c}s`, x: (c - 5) * FRAME_SPAN, z: -2 * FRAME_SPAN }));
+    for (let c = 0; c < 9; c++) yard.push(Object.freeze({ zone: `byzantine-keep.y${c}t`, x: (c - 5) * FRAME_SPAN, z: -3 * FRAME_SPAN }));
     const halls = [Object.freeze({ zone: "byzantine-keep.halls", x: 0, z: 0 })];
     for (let i = 0; i < 6; i++) halls.push(Object.freeze({ zone: `byzantine-keep.h${i}`, x: 200 + i * 160, z: 0 }));
     halls.push(Object.freeze({ zone: "byzantine-keep.hcave", x: 1195, z: 0 }));
