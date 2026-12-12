@@ -247,8 +247,7 @@
     });
   })());
 
-  // Chip geometry: one cached mesh per colour, so each colour is one draw call. Built at room size; lite (Canvas 2D)
-  // drops the spots and uses fewer sides.
+  // One cached pair per colour. Canvas uses the lighter set, as does WebGL for distant round chips.
   const geometry = M.cached(() => {
     // The printed value's glyphs, centred on the inlay a run of cells at a time, read from the chip's +z side, each cell
     // `px` across and its top at `y`.
@@ -315,7 +314,11 @@
       const geo = M.merge(...parts); geo.castShadow = false;
       return geo;
     });
-    return { full: make(false), lite: make(true) };
+    const full = make(false), lite = make(true);
+    // A printed cell is at most 5% of the diameter. Swap only below a pixel per cell,
+    // with room for camera sway. The gilded plaque always keeps its metal and markings.
+    for (let d = 0; d < PLAQUE; d++) full[d].smallDetail = { owner: full[d], small: lite[d], enter: 12, leave: 16 };
+    return { full, lite };
   });
 
   // The polish over the top plaque of a pile: a planar reflection, so one for the visitor's own pile alone (scene-poker.js).
