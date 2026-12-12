@@ -1,39 +1,7 @@
 {
   "version": 1,
   "lane": "manual",
-  "openedOn": "2026-12-08",
-  "round": "b879ab92b8b895b8945760c22b52492d218ecaf1",
-  "entries": [
-    {
-      "pr": 1146,
-      "head": "dc7a8fe9f652a3b2781475db4c980a0d2b637a53",
-      "author": "hotpixelgroup",
-      "path": "src/characters/hotpixelgroup.js",
-      "base": "93c0a87e901a9b8e43d1faf1382ecbb0f0e83776",
-      "hash": "538ec2b09145169e3f03ac47b3caf50a9d1910a26ad21446325c4aae0b85766f",
-      "lane": "manual",
-      "queuedAt": "2026-12-08T18:08:27.911Z",
-      "versions": {
-        "day": "2026-12-08",
-        "count": 1
-      }
-    },
-    {
-      "pr": 1164,
-      "head": "8f598a8728e76475a1ea3b1e1f1ee12bab05be69",
-      "author": "Global-DSB",
-      "path": "src/characters/Global-DSB.js",
-      "base": "718d12aa474b3f93497bce8c3d9c11f561207d6e",
-      "hash": "23da2e5f41e6a2f7c3b8a08e4a36f3e0689c4e26a1d472979d41ea93b42ec7f7",
-      "lane": "manual",
-      "replaced": [
-        "511a070ec5310c8f8d97fd26deac52a91b96dac4b21972f98944b62deb11b74b"
-      ],
-      "queuedAt": "2026-12-08T22:18:58.952Z",
-      "versions": {
-        "day": "2026-12-08",
-        "count": 2
-      }
-    }
-  ]
+  "openedOn": "2026-12-09",
+  "round": "54a27aff9a1cf5b3bcd1c3996ba458810c4e8ad0",
+  "entries": []
 }
