@@ -471,6 +471,8 @@
     // and drifting with it as it falls; or, with `petRidesHat` in the owner's look, up onto the hat (`rideHat`). Out of
     // reach (`PET_SNAP`, a door, a relocation) it turns up at its spot. Hidden with its Ooga. Allocates nothing.
     const PET_SNAP = 7, PET_STEP = 0.45, PET_HEIGHT = 0.5, PET_ARRIVE = 0.15, PET_YAW = 1.5;
+    // A long reptile beside a still Ooga keeps its spot through small turns, and closes a short gap by stepping sideways.
+    const PET_REALIGN = 0.7, PET_SIDESTEP = 1.2;
     const RUN = { height: 0.64, length: 0.52, walk: 8.2, sprint: 14.4, start: 2.6, stop: 1.0, settle: 0.5,
       blocked: 0.85, beyond: 3, walkStride: 4.6, stride: 2.8, bob: 0.095 };
     const resetPetRun = (pet) => {
@@ -502,7 +504,7 @@
         // viewing deck does for a pet whose Ooga is down on the lab floor): it then turns up only at that spot.
         hold: null, held: null,
         // Its Ooga's facing, eased: an Ooga at work snaps its aim about, and the spot a step behind it would swing with it.
-        yaw: NaN };
+        yaw: NaN, realign: false, course: 0 };
       pet.reptile = node.reptile ? BL.reptileGait.create(node) : null;
       measurePetRun(pet);
       resetPetRun(pet);
@@ -598,12 +600,17 @@
       // Its Ooga's move since last frame; a jump further than a frame's walk is a relocation, which leads nothing.
       const mx = r.position.x - pet.ownX, my = r.position.y - pet.ownY, mz = r.position.z - pet.ownZ, relocated = !(Math.abs(mx) + Math.abs(mz) <= F.moved);
       pet.ownX = r.position.x; pet.ownY = r.position.y; pet.ownZ = r.position.z;
-      if (relocated || !pet.warm || !(pet.yaw === pet.yaw)) pet.yaw = r.rotation.y;
+      if (relocated || !pet.warm || !(pet.yaw === pet.yaw)) { pet.yaw = r.rotation.y; pet.realign = false; }
       else if (dt > 0) {
         // On a stationary turn the crocodile's wide offset would keep moving after it brakes.
         // Let the target turn at the same rate as its resting pose, keeping the gait's turn cap.
-        const yawRate = pet.reptile && node.petSize === "large" && Math.abs(mx) + Math.abs(mz) < 1e-7 ? 3 : PET_YAW;
-        pet.yaw = wrapAngle(pet.yaw + wrapAngle(r.rotation.y - pet.yaw) * Math.min(1, dt * yawRate));
+        // Beside a still Ooga it only follows a real turn, so small turns do not keep it shuffling.
+        const still = pet.reptile && node.petSize === "large" && Math.abs(mx) + Math.abs(mz) < 1e-7;
+        const off = wrapAngle(r.rotation.y - pet.yaw);
+        if (!still) pet.realign = false;
+        else if (Math.abs(off) > PET_REALIGN) pet.realign = true;
+        else if (Math.abs(off) < 0.002) pet.realign = false;
+        if (!still || pet.realign) pet.yaw = wrapAngle(pet.yaw + off * Math.min(1, dt * (still ? 3 : PET_YAW)));
       }
       const h = pet.yaw, sh = Math.sin(h), ch = Math.cos(h);
       let tx = r.position.x - sh * pet.back + ch * pet.side, tz = r.position.z - ch * pet.back - sh * pet.side;
@@ -715,24 +722,34 @@
       if (reset || snap) {
         resetPetRun(pet);
         if (!placePet(cave, tx, tz, level, face, spots)) { node.visible = false; return; }
-        pet.speed = pet.stuck = 0;
+        pet.speed = pet.stuck = 0; pet.course = pet.heading;
       } else if (dt > 0) {
         // Easing into a speed that falls as it nears its spot, and turning toward it as it goes.
         const cap = canRun ? (pet.running ? RUN.sprint : RUN.walk) : F.run;
         if (longBody) {
           // A long muzzle exaggerates every correction. Follow the gap smoothly even with sampled
           // owner poses, braking into tight turns so the pet never circles its stopping point.
-          const turn = d > PET_ARRIVE ? wrapAngle(Math.atan2(dx, dz) - pet.heading) : 0;
-          pet.heading += clamp(turn * (1 - Math.exp(-12 * dt)), -4.5 * dt, 4.5 * dt);
-          const want = d <= PET_ARRIVE ? 0 : Math.min(cap, (d - 0.08) * 5.5) * Math.max(0, Math.cos(turn));
-          pet.speed += (want - pet.speed) * (1 - Math.exp(-17 * dt));
+          const bearing = Math.atan2(dx, dz), turn = d > PET_ARRIVE ? wrapAngle(bearing - pet.heading) : 0;
+          if (d > PET_ARRIVE && d < PET_SIDESTEP && pet.speed < 1.5 && Math.abs(turn) > 1) {
+            // A short gap off to its side or behind: step across to it facing its Ooga's way, never wheeling round.
+            pet.course = bearing;
+            pet.heading += clamp(wrapAngle(face - pet.heading) * (1 - Math.exp(-6 * dt)), -2 * dt, 2 * dt);
+            pet.speed += (Math.min(0.8, (d - 0.08) * 3) - pet.speed) * (1 - Math.exp(-12 * dt));
+          } else {
+            pet.heading += clamp(turn * (1 - Math.exp(-12 * dt)), -4.5 * dt, 4.5 * dt);
+            const want = d <= PET_ARRIVE ? 0 : Math.min(cap, (d - 0.08) * 5.5) * Math.max(0, Math.cos(turn));
+            pet.speed += (want - pet.speed) * (1 - Math.exp(-17 * dt));
+            // Arrived, it brakes along the way it was going rather than its heading, which may face away.
+            if (d > PET_ARRIVE) pet.course = pet.heading;
+          }
         } else {
           const want = d < 0.12 ? 0 : Math.min(cap, along + (d - 0.08) * F.ease);
           pet.speed += (want - pet.speed) * Math.min(1, dt * F.accel);
           if (d > 0.12) pet.heading += wrapAngle(Math.atan2(dx, dz) - pet.heading) * Math.min(1, dt * F.turn);
+          pet.course = pet.heading;
         }
         if (pet.speed > 0.01) {
-          const step = Math.min(pet.speed * dt, d), nx = pet.x + Math.sin(pet.heading) * step, nz = pet.z + Math.cos(pet.heading) * step;
+          const step = Math.min(pet.speed * dt, d), nx = pet.x + Math.sin(pet.course) * step, nz = pet.z + Math.cos(pet.course) * step;
           const floor = groundAt(nx, nz, pet.feet + PET_STEP, pet.feet + PET_STEP, cave);
           if (Number.isFinite(floor) && Math.abs(floor - pet.feet) <= PET_STEP
             && walkable(pet.x, pet.z, nx, nz, pet.feet, PET_HEIGHT, cave)
