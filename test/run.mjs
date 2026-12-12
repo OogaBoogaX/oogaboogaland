@@ -38990,7 +38990,7 @@ const cabinetVisit = id => ({ name: `cabinet ${id}`, why: "rule: each cabinet co
     const original = window.fetch;
     const board = id => { const r=BL.highscoreRules.get(id), ranked=BL.highscoreRules.cabinets.includes(id); return {game:id,version:r.version,scoreType:r.scoreType,direction:r.direction,unit:r.unit,revision:12,
       highscores:ranked?{[r.machines[0]]:1000}:{},achieved:ranked?{[r.machines[0]]:1}:{},
-      ...(ranked?{runs:Array.from({length:10},(_,i)=>({id:(i+1).toString(16).padStart(64,'0'),username:i<2?'same-player':i===2?'player-with-a-very-long-name-123456789':'player-'+(i+1),score:1000-i*25,achieved:i+1}))}:{})}; };
+      ...(ranked?{runs:Array.from({length:20},(_,i)=>({id:(i+1).toString(16).padStart(64,'0'),username:i<2?'same-player':i===2?'player-with-a-very-long-name-123456789':'player-'+(i+1),score:1000-i*25,achieved:i+1}))}:{})}; };
     window.fetch = (url, options) => { const prefix="/api/highscores/", path=String(url); if (!path.startsWith(prefix)) return original(url,options);
       const id=path.slice(prefix.length), value=id==='arcade'||id==='arcade-live'?{refreshAfterMs:30000,boards:BL.highscoreRules.arcade.map(board)}:board(id);
       return Promise.resolve({ok:true,status:200,headers:{get:()=> 'application/json'},json:async()=>value}); };
@@ -39021,7 +39021,7 @@ const cabinetVisit = id => ({ name: `cabinet ${id}`, why: "rule: each cabinet co
     }
     const scores = await b.evaluate(`(() => { const e=document.querySelector('.cabinet-leaderboard'), r=e.getBoundingClientRect(), p=document.getElementById('stage').getBoundingClientRect(); return {fit:r.width>0 && r.height>40 && r.top>=p.top && r.bottom<=p.bottom, rows:[...e.querySelectorAll('li')].map(x=>({name:x.children[1].textContent,score:x.children[2].textContent})),phase:__ooga.cabinet.phase}; })()`);
     await b.screenshot(join(dir, `${id}-${shape}-leaderboard.png`));
-    record(`cabinet ${id}: ${shape} attributed top ten fits the glass without starting play`, scores.fit && scores.phase==='menu' && scores.rows.length===10 && scores.rows[0].name==='same-player' && scores.rows[1].name==='same-player' && scores.rows[0].score==='1,000' && scores.rows[9].score==='775', JSON.stringify(scores));
+    record(`cabinet ${id}: ${shape} attributed top twenty fits the glass without starting play`, scores.fit && scores.phase==='menu' && scores.rows.length===20 && scores.rows[0].name==='same-player' && scores.rows[1].name==='same-player' && scores.rows[0].score==='1,000' && scores.rows[9].score==='775', JSON.stringify(scores));
     if (shape === "phone") { await activateToggle(); await b.evaluate(`document.querySelector('.cabinet-leaderboard-toggle').blur()`); }
   }
   let cloudJourney = null;
@@ -42355,7 +42355,7 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
         const table=poker.find(q=>q.x*s.x>0 && q.z<bear.z);
         return R.onDeck(s.x,s.z) && table && Math.abs(s.yaw-Math.atan2(table.x-s.x,table.z-s.z))<1e-6;
       }) && R.onDeck(0,outline.back+.5);
-    // Walk the square return beside the lift, then drop off the long seaward rail.
+    // Walk the square return beside the lift, then drop off the straight rail west of the couch.
     D.pilot.navigate({position:{x:west+1,y:upper.y,z:front-3.1},yaw:0,pitch:.12,dist:3});
     __ooga.advance(.2,1/30);
     hold("a","KeyA",true);__ooga.advance(.48,1/30);
@@ -42366,7 +42366,7 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const corner=walk("s",()=>p.z>front-.08,3) && Math.abs(y()-rail.topY)<.025;
     const along=walk("d",()=>p.x>west+3,2) && Math.abs(y()-rail.topY)<.025;
     const dismounted=walk("w",()=>p.z<front-1.5,2) && until(()=>Math.abs(y()-upper.y)<.03,2);
-    D.pilot.navigate({position:{x:outline.westTurn+4,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
+    D.pilot.navigate({position:{x:outline.westTurn+1.35,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
     const leftRail=walk("w",()=>p.z<z0-.25,2) && player.hop>0 && y()<rail.topY;
     const splash=leftRail && until(()=>D.poker.salon===-1 && player.hop===0 && Math.abs(p.x-BL.pokerFountain.X)<.1,4);
     return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,followsRail,blocked,perched,corner,along,dismounted,leftRail,splash};
@@ -51723,8 +51723,14 @@ const pokerPresenceChecks = () => {
     for (const p of first) held.set(p.id, p);
     eye.x = T[7].x; eye.z = T[7].z;
     const last = select(crowd, held, visible);
+    const camera = { position: {x:0,z:0}, target: {x:0,z:1} };
+    const face = P.nearby(2, () => ({x:0,y:0,z:0}), camera);
+    const pair = new Map([-16,17,-2].map(z => [z,{id:z,x:0,y:0,z,body:"guest"}]));
+    const shown = face(pair,held,visible).map(p => p.id).join();
+    camera.target.z = -1;
     record("poker presence: a full room keeps nearby bodies on the visible bank as the visitor crosses the hall",
-      near && last === first && new Set(last).size === 32 && last.some(p => p.id === N-1) && !last.some(p => p.id === 0));
+      near && last === first && new Set(last).size === 32 && last.some(p => p.id === N-1) && !last.some(p => p.id === 0) &&
+      shown === "-2,17" && face(pair,held,visible).map(p => p.id).join() === "-2,-16");
   }
   // Every chair's own spot reads as that chair, and no two chairs stand within two radii of each other.
   let everyChairUnique = true, nearest = Infinity;
@@ -56301,7 +56307,8 @@ const raceRigChecks = async () => {
     // Ember Den's moonlit water adds garden shallows, swash and travelling silver facets.
     // Only moonlitWater changes here, with backwash, cloud shadows and distance haze.
     // Phase 5 adds filtered shallows, crest light and broken lamp trails in moonlitWater.
-    "b860a1192f5d5c1237dae9531398d6ef340608a4125391693b1efc427ff23dac",
+    // Ember Den filters brass and velvet highlights, adds mineral halos and projects the waterfront into the waves.
+    "45f520f803766258459b59208aba10ecc5a0a1c1c6e6021492ecf56eeda85fac",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
