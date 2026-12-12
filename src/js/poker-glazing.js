@@ -462,7 +462,7 @@
     ...BL.pokerStatues.SLOTS.flatMap(({ x, z }) => { const front = x - Math.sign(x) * (BL.pokerStatues.PLINTH.w / 2 + 0.16); return [[front, z - 0.45], [front, z + 0.45]]; })
   ].map(p => Object.freeze(p)));
   const build = (lite = false) => {
-    const p = parts(lite), root = S.createNode(), walkway = S.createNode(), glass = lite ? [p.pane] : [p.pane, p.paneLow], flames = [];
+    const p = parts(lite), root = S.createNode(), walkway = S.createNode(), glass = lite ? [p.pane] : [p.pane, p.paneLow], flames = [], crowns = [];
     S.addChild(root,walkway);
     const put = (geo, x, y, z, ry = 0, parent=root) => { const n = S.createNode({ geometry: geo, position: { x, y, z } }); n.rotation.y = ry; S.addChild(parent, n); return n; };
     for (const s of [1, -1]) {
@@ -479,7 +479,7 @@
       put(entryPlanter(), bed.x, BL.pokerFloor.TOP, bed.z).glow = 1;
       const tree = put(null, bed.x, BL.pokerFloor.TOP + .45, bed.z, bed.side * Math.PI / 2);
       put(wood, 0, 0, 0, 0, tree).glow = 1;
-      put(leaves, 0, 0, 0, 0, tree).glow = 1;
+      crowns.push(put(leaves, 0, 0, 0, 0, tree));
       put(stars, 0, 0, 0, 0, tree).glow = .92;
     }
     put(p.westFrame, 0, 0, 0);
@@ -600,7 +600,7 @@
     // Every pane whole and every shard pooled at once, for a scene's leave.
     const reset = () => { for (let s = 0; s < MAX_BROKEN; s++) if (slots[s].id >= 0) heal(s); };
     const dispose = () => { reset(); while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
-    return { root, walkway, glass, flames, shardNodes:shards, dispose, panes: () => list, blockers, shatter, update, intact, broken, shards: shardsOut, reset };
+    return { root, walkway, glass, flames, crowns, shardNodes:shards, dispose, panes: () => list, blockers, shatter, update, intact, broken, shards: shardsOut, reset };
   };
   // `balustrade` (a run of the walkway's rail, newels and balusters) and `moonlit` dress the chapel's bridge in the same family.
   BL.pokerGlazing = Object.freeze({ westDoor, entryPlanters, westSillHeight, barDoor, barGlass, OPEN, OPEN_TOP, BRIDGE_X, BRIDGE_HALF, BRIDGE_KERB, BRIDGE_CUT, SIDE_X, WEST_X, innerSideX, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,

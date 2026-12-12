@@ -118,5 +118,35 @@
     };
     return { start, update, fixtures, tables };
   };
-  BL.pokerBlockLight = { create };
+  // Hold the crossing until a common room-clock beat. Header timestamps are miner
+  // estimates. Never use them to replay an old event on arrival or after a tab wakes.
+  const procession = (lanterns, crowns, salons) => {
+    const C = BL.pokerCrossing, beats = lanterns.map(n => 5 + 10 * C.progress(n.position.z));
+    let epoch = -Infinity, struck = false, active = false, tone = 1;
+    const pulse = (age, at, half) => ramp(1 - Math.abs(age - at) / half);
+    const start = (now, height) => {
+      epoch = Math.ceil(now / 4000) * 4000;
+      active = true; struck = false;
+      tone = .88 + (height % 7) * .02;
+    };
+    const step = (now, calm, audio, audible) => {
+      if (!active) return Infinity;
+      const t = (now - epoch) * .001;
+      const done = t >= 22;
+      const still = calm ? .38 * pulse(t, 10, 10) : 0;
+      for (let i = 0; i < crowns.length; i++) crowns[i].glow = 1 + .66 * (calm ? still : pulse(t, 3.8, 2.5));
+      for (let i = 0; i < lanterns.length; i++) {
+        lanterns[i].glow = 1 + 1.8 * tone * (calm ? still : pulse(t, beats[i], 1.65));
+      }
+      salons.blockGlass(calm ? still : pulse(t, 17.5, 4.5));
+      if (!struck && t >= 17) {
+        struck = true;
+        if (audible && t < 17.65) audio.blockChime(C.FRONT_Z, -C.X, true);
+      }
+      active = !done;
+      return done ? Infinity : t;
+    };
+    return { start, step, pulse };
+  };
+  BL.pokerBlockLight = { create, procession };
 })();
