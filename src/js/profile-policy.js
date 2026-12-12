@@ -12,8 +12,13 @@
   // The sayings feed the character's idle lines as its file's `voice.idle` does (character-catalog-schema.js: 24 at
   // most, 160 characters each), and a bubble shows them a bubble at a time (fx.say).
   const SAYINGS_MAX = 24, SAYING_MAX = 160, BIO_MAX = 280, LINKS_MAX = 4, LABEL_MAX = 24, URL_MAX = 200;
-  // The island's display name rule (worker/src/db.js `sanitizeDisplay`).
+  // The island's display name rule, shared by every page and both Workers (worker/src/db.js `sanitizeDisplay`): any
+  // letters, accents, digits, punctuation, symbols (₿) and emoji (with their joiner), 3 to 24 UTF-16 units after NFC
+  // and collapsing spaces; never angle brackets, controls, invisible or direction characters. Ooga Chat's name field
+  // (ooga-chat-panels.js) repeats NAME_REFUSED, since this file reaches it only with its profile chunk.
   const DISPLAY_MIN = 3, DISPLAY_MAX = 24;
+  const NAME_REFUSED = /[^\p{L}\p{M}\p{N}\p{P}\p{S} \u200d]|[<>]/u, NAME_STRIP = new RegExp(NAME_REFUSED.source, "gu");
+  const DISPLAY_RULE = `Use ${DISPLAY_MIN}–${DISPLAY_MAX} letters, digits, spaces, punctuation or symbols like ₿.`;
   const blocked = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
   const lone = (value) => {
     for (let i = 0; i < value.length; i++) {
@@ -32,9 +37,18 @@
     const error = textError(value, SAYING_MAX);
     return error || (!value.trim() ? "Empty." : null);
   };
+  const spaced = (value) => String(value ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
   const display = (value) => {
-    const clean = String(value ?? "").replace(/\s+/g, " ").trim();
-    return clean.length >= DISPLAY_MIN && clean.length <= DISPLAY_MAX && !/[^\w .,!?'@#:-]/.test(clean) ? clean : null;
+    const clean = spaced(value);
+    return clean.length >= DISPLAY_MIN && clean.length <= DISPLAY_MAX && !NAME_REFUSED.test(clean) ? clean : null;
+  };
+  // The Worker's lenient form: what the rule refuses is dropped and a long name cut (never inside a surrogate pair).
+  const displayLoose = (value) => {
+    let clean = spaced(spaced(value).replace(NAME_STRIP, "")).slice(0, DISPLAY_MAX);
+    const last = clean.charCodeAt(clean.length - 1);
+    if (last >= 0xd800 && last <= 0xdbff) clean = clean.slice(0, -1);
+    clean = clean.trim();
+    return clean.length >= DISPLAY_MIN ? clean : null;
   };
 
   // SHA-256, synchronous (a base58 address's checksum is read as it is typed; WebCrypto's digest is a promise).
@@ -200,7 +214,7 @@
     if (value.display !== undefined && value.display !== null && value.display !== "") {
       const name = display(value.display);
       if (name) profile.display = name;
-      else errors.display = `Use ${DISPLAY_MIN}–${DISPLAY_MAX} letters, digits, spaces or _ . , ! ? ' @ # : -`;
+      else errors.display = DISPLAY_RULE;
     }
     if (typeof value.bio === "string" && value.bio.trim()) {
       const error = textError(value.bio, BIO_MAX, true);
@@ -243,5 +257,5 @@
   const linkText = (row) => row.label || row.url.replace(/^https:\/\//, "").replace(/\/$/, "");
 
   BL.profilePolicy = Object.freeze({ SAYINGS_MAX, SAYING_MAX, BIO_MAX, LINKS_MAX, LABEL_MAX, URL_MAX, DISPLAY_MIN, DISPLAY_MAX,
-    clean, display, sayingError, xHandle, npub, link, lnurl, onchain, silentPayment, linkText, sha256, FIELD_HELP: Object.freeze(Object.fromEntries(Object.entries(FIELD).map(([k, v]) => [k, v[1]]))) });
+    DISPLAY_RULE, clean, display, displayLoose, sayingError, xHandle, npub, link, lnurl, onchain, silentPayment, linkText, sha256, FIELD_HELP: Object.freeze(Object.fromEntries(Object.entries(FIELD).map(([k, v]) => [k, v[1]]))) });
 })();

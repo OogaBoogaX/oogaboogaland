@@ -38,8 +38,8 @@ export const handleCommonsSocket = async (request, env, deps) => {
 
 // The name field's save: `{ display }` in, `{ display }` (as the island kept it) out. The same gates as the socket, as
 // HTTP refusals: 401 no session, 403 not an eligible GitHub contributor now, 429 too many saves lately, 503 the Commons
-// is off or the island could not answer, 400 a name the island's rules refuse (3 to 24 letters, digits, spaces or
-// simple punctuation).
+// is off or the island could not answer, 400 a name the island's rules refuse (3 to 24 letters, digits, spaces,
+// punctuation or symbols).
 const NAME_BODY_MAX = 512;
 export const handleCommonsName = async (request, env, deps) => {
   if (request.method !== "POST") return refusal("method_not_allowed", 405);
