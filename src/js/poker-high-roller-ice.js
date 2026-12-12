@@ -3,7 +3,7 @@
   "use strict";
   const BL=window.BL,M=BL.models,rgb=BL.math.hexToRgb;
   const clear=rgb("#b6dce5"),blue=rgb("#6ba6be"),deep=rgb("#3e7893"),frost=rgb("#d2e7e8");
-  const {path,top,topHalf,topY,onTop}=BL.pokerTreasuryLayout.rail;
+  const {path,top,topHalf,topY,onTop,lanternSpacing}=BL.pokerTreasuryLayout.rail;
   const finish=(g,lite,opacity)=>{
     BL.pokerIce.material(g,lite);
     if(opacity){g.glassOpacity=opacity;g.glassGrazing=.045;}
@@ -89,7 +89,7 @@
     for(const stop of [1,2,apex,end-3,end-2,end-1,end]){
       let length=0;
       for(let i=start;i<stop;i++)length+=dirs[i][2];
-      const bays=Math.max(1,Math.round(length/5.05)),divisions=Math.max(1,Math.round(length/bays/.66));
+      const bays=Math.max(1,Math.round(length/lanternSpacing)),divisions=Math.max(1,Math.round(length/bays/.66));
       let i=start,base=0;
       for(let j=0;j<bays*divisions;j++){
         const d=length*j/(bays*divisions);

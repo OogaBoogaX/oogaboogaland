@@ -1,6 +1,6 @@
 // The Ember Den's sound: lounge music and the room round it. Synthesized and pooled on the Factory's pattern
 // (factory-audio.js): one AudioContext opened from a gesture the browser has already activated, pre-started voices
-// gated by gain. Two noise loops and three short chapel reflections are built once on the first crossing.
+// gated by gain. Two noise loops and finite chapel reflections are built once on the first crossing.
 //
 // Two channels, both held from `create` to `dispose`: the shared `music` (the page-wide Music row) carries the
 // music (the tone voices and the brush kit's own noise voices, through the music bus) and `room`, the place's own
@@ -312,7 +312,7 @@
     const stats = { open: false, contexts: 0, hands: 0, blockChimes: 0, tones: 0, noises: 0, brushes: 0, song: null, bar: 0, step: 0, scheduled: 0, cues: 0, dropped: 0, busy: 0, steals: 0, roomTones: 0, playlist };
     // Where the visitor hears from, copied from `update`'s `ear`; where the cue being placed sits from there (`AT`); the
     // bar's two wings and the tables, read once; and the countdowns to the bed's next level and the room's next cues.
-    const EAR = { x: 0, z: 0, fx: 0, fz: 1 }, AT = { level: 0, pan: 0 };
+    const EAR = { x: 0, z: 0, fx: 0, fz: 1 }, AT = { level: 0, pan: 0, tone: 1 };
     const tables = BL.pokerModels.TABLES, wings = BL.pokerModels.FURNITURE.filter(f => f.kind === "bar");
     const between = (lo, hi) => lo + Math.random() * (hi - lo);
     let bedWait = 0, chipWait = between(CHIP_MIN, CHIP_MAX), glassWait = between(GLASS_MIN, GLASS_MAX);
@@ -795,6 +795,8 @@
       AT.level = 1 / (1 + r * r);
       // Cross the listener smoothly. Distant table sounds spread into the room.
       const side = (dx * -EAR.fz + dz * EAR.fx) / Math.max(3, flat);
+      const rear = Math.max(0, -(dx*EAR.fx + dz*EAR.fz) / Math.max(3, flat));
+      AT.tone = (.76 + .24*AT.level) * (1 - .28*rear);
       AT.pan = Math.max(-1, Math.min(1, side)) * CUE_PAN * (.74 + .26 * AT.level);
       return flat;
     };
@@ -833,7 +835,7 @@
       if (v === null) { stats.busy++; return; }
       const game = GAME_CUES[name];
       if (game) {
-        v.filter.frequency.setValueAtTime(game[0], now);
+        v.filter.frequency.setValueAtTime(game[0]*AT.tone, now);
         taps(v, game[1], game[2], game[4], game[3], now, game[5]);
       } else if (name === "seal") {
         v.osc.frequency.setValueAtTime(330,now);
@@ -853,7 +855,7 @@
         taps(v,count,gap,.19,dur,now,.012);
       } else if (kind === "noise") {
         const chip = name === "chip";
-        v.filter.frequency.setValueAtTime(chip ? CHIP_HZ : HEEL_HZ, now);
+        v.filter.frequency.setValueAtTime((chip ? CHIP_HZ : HEEL_HZ)*AT.tone, now);
         taps(v, chip ? 2 : 1, CHIP_GAP, chip ? CHIP_LEVEL : HEEL_LEVEL, chip ? CHIP_DUR : HEEL_DUR, now);
       } else {
         v.osc.frequency.setValueAtTime(GLASS_HZ, now);
@@ -903,13 +905,13 @@
       const wet = gain(0, room), stone = filter("lowpass", 2900, .68, null);
       for (const v of noises) v.pan.connect(stone);
       for (const v of roomSines) v.pan.connect(stone);
-      // The higher vault returns a darker, wider pair after the first stone
+      // The higher vault returns a darker, wider tail after the first stone
       // reflections. Finite taps keep the tail bounded across room changes.
       const vault = filter("lowpass", 1420, .54, null);
       stone.connect(vault);
       for (const [seconds, side, level] of [[.043, -.54, .15], [.071, .46, .10], [.118, -.18, .065],
-        [.181, .67, .047], [.267, -.72, .029]]) {
-        const delay = ctx.createDelay(.28), pan = panner(wet);
+        [.181, .67, .047], [.267, -.72, .029], [.337, .38, .021], [.459, -.42, .013]]) {
+        const delay = ctx.createDelay(.48), pan = panner(wet);
         delay.delayTime.value = seconds;
         pan.pan.value = side;
         (seconds > .13 ? vault : stone).connect(delay); delay.connect(gain(level, pan));
