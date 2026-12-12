@@ -3675,7 +3675,7 @@ void main() {
     // static set differs from the one baked (a promotion, a demotion, or a baked record gone from the pass).
     const casterPoses = new WeakMap();
     let stableCasters=false;
-    const markShadowStatic = () => {
+    const markShadowStatic = (promote) => {
       let baked = 0, changed = false;
       for (let i = 0; i < activeRecords.length; i++) {
         const rec = activeRecords[i];
@@ -3689,7 +3689,7 @@ void main() {
         const was = rec.shadowBake === shadowBake;
         if(stableCasters && known && rec.shadowChanged===shadowFrame)rec.shadowMobile=true;
         // Promote settled scenery together. A moved, clipped or removed caster still invalidates immediately.
-        const eligible=!stableCasters || (!rec.shadowMobile && (was || !shadowStaticValid || shadowFrame%120===0));
+        const eligible=!stableCasters || (!rec.shadowMobile && (was || !shadowStaticValid || promote));
         rec.shadowStatic = eligible && shadowFrame - rec.shadowChanged >= rec.shadowSettle && n > 0 && !!rec.mesh && rec.lightVisible && rec.geometry.castShadow !== false && !rec.geometry.mirrorRippleOnly;
         if (was) baked++;
         if (was !== rec.shadowStatic) changed = true;
@@ -4521,10 +4521,13 @@ uniform float uDiffuseFloor;`)
         // returns a broader, lightly coloured highlight as it tips toward the eye.
         vec3 halfVector = glassLight + normalize(viewTowardEye(vWorld));
         float facing = max(dot(n,halfVector)*inversesqrt(max(dot(halfVector,halfVector),1e-8)),0.0);
-        leafSheen = transmission * (.21 * pow(facing,12.0) * max(incidence,0.0) + .22*rim);
+        leafSheen = transmission * (.21 * pow(facing,12.0) * max(incidence,0.0));
         incidence = max(incidence,-.38*incidence);
       }
-      lightFactor += transmission * ((1.23 + .56*veil) * max(incidence,0.0));
+      // A narrow edge in the pane's colour separates grazing silhouettes
+      // from the planting without a second outline draw or a screen texture.
+      float edge = .26 * smoothstep(.21,.79,rim);
+      lightFactor += transmission * ((1.23 + .56*veil) * max(incidence,0.0) + edge);
     }
   }
   vec3 lit = base * lightFactor + leafSheen;`);
@@ -6026,7 +6029,10 @@ uniform float uDiffuseFloor;`)
       // light projection, scene or newly allocated shadow target always gets its own first draw.
       const shadowsOn = !scopedView || shadowStrength > 0 && directStrength > 0;
       const sample = opts.shadowSample;
-      const reuseShadow = !scopedView && sample !== undefined && steady && sh.sample === sample &&
+      // A sample held across frame 120 must not postpone the static bake for
+      // another 120 frames (or forever when the two cadences lock together).
+      const promote = stableCasters && shadowFrame % 120 === 0;
+      const reuseShadow = !promote && !scopedView && sample !== undefined && steady && sh.sample === sample &&
         sh.sampleRoot === root && sh.sampleRig === rigMode;
       if (shadowsOn && !reuseShadow) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, sh.fb);
@@ -6035,7 +6041,7 @@ uniform float uDiffuseFloor;`)
       gl.uniformMatrix4fv(pg.shadow.u.uLightViewProj, false, lightViewProj);
       extractFrustum(lightViewProj, LIGHT_FRUSTUM);
       markLightVisible();
-      const rebake = markShadowStatic() || !baked;
+      const rebake = markShadowStatic(promote) || !baked;
       gl.cullFace(gl.FRONT);
       shadowDraws = 0;
       if (!steady) {

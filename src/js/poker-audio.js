@@ -994,7 +994,7 @@
       if (ear.place) {
         BL.pokerMusicSpace.spatial(ear, mix);
         // Take the edge off distant music outdoors without changing either score's gain.
-        mix.damp *= 1 + .24 * mix.damp;
+        if (ear.place !== "vault") mix.damp *= 1 + .24 * mix.damp;
       }
       stepJazz();
       if (stringBus && !quartetStarted && !muted && (mix.strings > 0 || ear.car != null)) startConcert();
