@@ -30,7 +30,7 @@
   // Metres from the middle to the rim, nearest first; the full map's own zoom runs between FULL_MIN and FULL_MAX.
   const RANGES = [16, 28, 45, 70, 110], ZOOM_DEFAULT = 2, FULL_MIN = 8, FULL_MAX = 320, FULL_START = 55;
   // The terrain picture (TERRAIN pixels a side, over the whole land) and the floor survey's (BAKE, over SURVEY_SPAN).
-  const TERRAIN = 1024, TERRAIN_K = TERRAIN / 512, BAKE = 512, BAKE_MS = 4, BAKE_FULL_MS = 8, SWEEP_S = 3.6, RECHECK_MS = 1000, HIDE_CHECK_MS = 250, UNDER = 2.5;
+  const TERRAIN = 1024, TERRAIN_K = TERRAIN / 512, BAKE = 512, BAKE_MS = 2, BAKE_FULL_MS = 8, SWEEP_S = 3.6, RECHECK_MS = 1000, HIDE_CHECK_MS = 250, UNDER = 2.5;
   // The floor survey: metres from its middle to its edge, the head height it cuts at, and when to take it again.
   const SURVEY_HALF = 60, SURVEY_SPAN = SURVEY_HALF * 2, CUT = 1.6, RESURVEY_MOVE = 22, RESURVEY_RISE = 1.4;
   // Outdoors the same survey is laid over the terrain, seen from above: it takes what stands up to OPEN_CUT over the
@@ -267,7 +267,7 @@
         const det = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]);
         const data = CG?.storageOf(g), count = data ? data.count : g.faces.length, cursor = data ? CG.createCursor(g) : null, v = g.verts;
         for (let f = 0; f < count; f++) {
-          if ((++work & 1023) === 0) yield;
+          if ((++work & 255) === 0) yield;
           const face = data ? CG.readFace(g, f, cursor) : g.faces[f];
           const ids = face?.i, n = ids ? ids.length : 0;
           if (n < 3 || n > 64) continue;
@@ -280,7 +280,7 @@
           }
           const ux = corners[3] - corners[0], uy = corners[4] - corners[1], uz = corners[5] - corners[2];
           const qx = corners[6] - corners[0], qy = corners[7] - corners[1], qz = corners[8] - corners[2];
-          const nx = uy * qz - uz * qy, ny = uz * qx - ux * qz, nz = ux * qy - uy * qx, len = Math.hypot(nx, ny, nz);
+          const nx = uy * qz - uz * qy, ny = uz * qx - ux * qz, nz = ux * qy - uy * qx, len = Math.sqrt(nx * nx + ny * ny + nz * nz);
           if (!len || (det < 0 ? -ny : ny) / len < 0.3) continue;
           let top = Math.max(corners[1], corners[4], corners[7]), sum = corners[1] + corners[4] + corners[7];
           for (let k = 3; k < n; k++) {
@@ -588,19 +588,32 @@
         g.lineWidth = 2 * k; g.strokeStyle = INK.rim; g.stroke();
       }
       g.lineWidth = 1 * k; g.strokeStyle = INK.tick;
-      if (v.round) for (let i = 0; i < 24; i++) {
-        const angle = north + i * TAU / 24, long = i % 6 === 0, x = Math.cos(angle), y = Math.sin(angle);
-        g.beginPath(); g.moveTo(cx + x * (tickAt - (long ? 7 : 4) * k), cy + y * (tickAt - (long ? 7 : 4) * k)); g.lineTo(cx + x * tickAt, cy + y * tickAt); g.stroke();
+      if (v.round) {
+        g.beginPath();
+        for (let i = 0; i < 24; i++) {
+          const angle = north + i * TAU / 24, long = i % 6 === 0, x = Math.cos(angle), y = Math.sin(angle);
+          g.moveTo(cx + x * (tickAt - (long ? 7 : 4) * k), cy + y * (tickAt - (long ? 7 : 4) * k)); g.lineTo(cx + x * tickAt, cy + y * tickAt);
+        }
+        g.stroke();
       }
-      g.font = font(11 * k); g.textAlign = "center"; g.textBaseline = "middle";
+      // Only the positions turn. Bake the shadowed letters once at each view's pixel scale.
+      const cell = Math.ceil(16 * k) * 2;
+      if (v.compassScale !== k) {
+        const strip = v.compass || (v.compass = document.createElement("canvas"));
+        strip.width = COMPASS.length * cell; strip.height = cell; v.compassScale = k;
+        const ink = strip.getContext("2d");
+        ink.font = font(11 * k); ink.textAlign = "center"; ink.textBaseline = "middle";
+        ink.shadowColor = "rgba(0, 0, 0, 0.8)"; ink.shadowBlur = 3 * k;
+        for (let i = 0; i < COMPASS.length; i++) {
+          ink.fillStyle = i ? INK.letter : INK.north;
+          ink.fillText(COMPASS[i][0], (i + 0.5) * cell, cell / 2);
+        }
+      }
       for (let i = 0; i < COMPASS.length; i++) {
         const p = COMPASS[i], ex = p[1], ez = p[2], sx = -ex * v.cos + ez * v.sin, sy = -(ex * v.sin + ez * v.cos);
         const x = cx + sx * letterAt, y = cy + sy * letterAt;
         if (!i && v.round) { g.beginPath(); g.arc(x, y, 7.5 * k, 0, TAU); g.fillStyle = "rgba(6, 22, 28, 0.75)"; g.fill(); }
-        g.fillStyle = i ? INK.letter : INK.north;
-        g.shadowColor = "rgba(0, 0, 0, 0.8)"; g.shadowBlur = 3 * k;
-        g.fillText(p[0], x, y);
-        g.shadowBlur = 0;
+        g.drawImage(v.compass, i * cell, 0, cell, cell, x - cell / 2, y - cell / 2, cell, cell);
       }
     };
     let wayMetres = -1, wayText = "";
@@ -1117,7 +1130,7 @@
       if (next !== mode) { mode = next; selected.kind = ""; }
       if (!mode || blocked && !fullOpen || !on && !fullOpen) { show(false); if (fullOpen && !mode) closeFull(); return; }
       // Outdoors the detail is surveyed once the terrain picture is whole.
-      if (mode === "terrain") { bakeStep(); if (painted >= TERRAIN) surveyStep(fullOpen ? BAKE_FULL_MS : BAKE_MS); }
+      if (mode === "terrain" && painted < TERRAIN) bakeStep();
       else surveyStep(fullOpen ? BAKE_FULL_MS : BAKE_MS);
       if (facesWanted.length) drawOneFace();
       const cam = scene.camera;
@@ -1182,6 +1195,7 @@
       dispose() {
         closeFull();
         observer.disconnect();
+        radar.compass = wide.compass = null;
         for (const [node, type, fn, opts] of listeners) node?.removeEventListener(type, fn, opts);
         releaseScene(); faces.clear(); facesWanted.length = 0; show(false);
       }

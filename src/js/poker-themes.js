@@ -19,8 +19,8 @@
     // `light` is the main light's direction (the renderer's key), and a warm dark haze thickens down the hall, thin
     // enough that the far wall reads. Tuned by eye in the built room.
     sky: [0.175, 0.167, 0.17], ground: [0.39, 0.31, 0.245], direct: [1.0, 0.88, 0.78], ambient: 0.165,
-    tableRange: 8.2, tableY: 3.15, bloom: 0.54, directStrength: 0.26, shadowStrength: 0.66,
-    tableLight: [1.94, 1.52, 0.99], roomLight: [1.58, 1.13, 0.68], roomRange: 11,
+    tableRange: 8.2, tableY: 3.15, bloom: 0.54, directStrength: 0.26, shadowStrength: 0.69,
+    tableLight: [1.94, 1.52, 0.99], roomLight: [1.84, 1.23, 0.67], roomRange: 11,
     light: MOON, fog: [0.07, 0.053, 0.034], fogNear: 20, fogFar: 120,
     // The night over the glass vault: the sky pass's gradient, stars and moon (₿IFRÖST's own values), and how the
     // cosmos rig (cosmos.js) is hung over the hall (`hang` below), which runs along z and is entered at z 29 facing -z,

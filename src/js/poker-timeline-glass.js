@@ -67,8 +67,9 @@
     S.addChild(root,S.createNode({geometry:wall,position:{x:0,y:0,z}}));
     return root;
   };
-  // UVs measured on the painted portrait, from its upper left. Both eyes are inside the hood.
-  const portrait = Object.freeze({ eyeU: .516, eyeV: .339, faceZ: .065 });
+  // Mirror the right eye about the portrait centre. Leave a dark brow under
+  // the gold trim and one eye width of shadow between the luminous cores.
+  const portrait = Object.freeze({ eyeU: .522, eyeV: .340, faceZ: .065 });
   const outsideTiles = new WeakMap();
   const exteriorTile = tile => {
     if (outsideTiles.has(tile)) return outsideTiles.get(tile);
@@ -337,10 +338,10 @@
       if(p.x*source.x<=0)continue;
       // Integrate a small bright disk. A lead line near the sill stays sharper
       // than the same line several metres further down the ray.
-      const count=12;
-      ctx.globalAlpha=(wall ? .08 : 1.26)/count;
+      const count=8;
+      ctx.globalAlpha=(wall ? .09 : 1.52)/count;
       for(let j=0;j<count;j++){
-        const radius=.027*Math.sqrt((j+.5)/count),angle=j*2.39996323;
+        const radius=.021*Math.sqrt((j+.5)/count),angle=j*2.39996323;
         project(ctx,filter,p,rect,toPixel,dx+radius*Math.cos(angle),dz+radius*Math.sin(angle));
       }
     }
@@ -360,7 +361,7 @@
       for(let i=0;i<windows.length;i++){
         const p=windows[i].position,soft=canvas(10,10);
         soft.getContext("2d").drawImage(panes[i].filter,0,0,10,10);
-        ctx.globalAlpha=.14;ctx.filter="blur(8px)";
+        ctx.globalAlpha=.19;ctx.filter="blur(8px)";
         project(ctx,soft,p,rect,toPixel,-Math.sign(p.x)*.43,.12);
       }
     }
@@ -381,10 +382,12 @@
         const high=Math.max(p[i],p[i+1],p[i+2]),low=Math.min(p[i],p[i+1],p[i+2]);
         const peak=Math.max(1,high),chroma=(high-low)/peak;
         for(let j=0;j<3;j++){
-          const reflectance=onGlass?1:.47+.53*leaf[i+j]/160;
+          const reflectance=onGlass?1:.57+.49*leaf[i+j]/160;
           p[i+j]=255*reflectance*Math.pow(p[i+j]/peak,onGlass?1.5:1.16);
         }
-        p[i+3]*=(high/255)*(onGlass?.37+.60*chroma:.46+.58*chroma);
+        // Lift the dim transmitted colours on the turf, leaving the central glass clear.
+        const energy=high/255;
+        p[i+3]*=onGlass?energy*(.37+.60*chroma):Math.sqrt(energy)*(.50+.64*chroma);
       }
     }
     ctx.putImageData(pixels,0,0);
@@ -454,14 +457,38 @@
       ink.globalCompositeOperation="destination-in";ink.fillStyle=edges;ink.fillRect(0,0,strip.width,1);
       for(let row=0;row<haze.height;row++){
         const t=(row+.5)/haze.height;
-        c.globalAlpha=.31*(1-.72*t)*Math.min(1,(1-t)*12);
+        c.globalAlpha=.71*(1-.57*t)*Math.min(1,(1-t)*9,t*14);
         c.drawImage(strip,(left-lo+drift*t)*pixels,row,width*pixels,1);
       }
       const g=hazePanel(span,reach);
-      receive(group,g,{x:p.x+dx*drop/2,y:top-drop/2,z:p.z+side*(lo+hi)/2},
+      const shaft=receive(group,g,{x:p.x+dx*drop/2,y:top-drop/2,z:p.z+side*(lo+hi)/2},
         {x:Math.atan(side*dx),y:-side*Math.PI/2,z:0},[-span/2,-reach/2,span,reach],haze);
       g.imageSurface.featherEdge=true;
+      if(!lite)(group.shafts ||= []).push(shaft);
     }
+  };
+  // Dust hangs in the shafts. Two rigid clouds share the room's transform
+  // and drift independently without updating vertices or allocating per frame.
+  const dust=(group,windows,rect)=>{
+    const rand=BL.math.mulberry32(9341),clouds=[M.geometry(),M.geometry()];
+    for(const win of windows){
+      const p=win.position;
+      if(p.x*source.x<=0)continue;
+      for(let j=0;j<36;j++){
+        const top=rect[1]+rect[3]*(j%2?.31:.67),drop=rand()*(top-1);
+        const x=p.x+dx*drop,y=top-drop,z=p.z+rect[0]+rect[2]*rand()+dz*drop;
+        if(Math.abs(z)>BL.pokerCrossing.CHAPEL.d/2-.65 || drop<.65)continue;
+        const g=clouds[j%2],s=.009+.022*rand()**3;
+        const a=M.pushVert(g,x-s,y,z),b=M.pushVert(g,x+s,y,z);
+        const c=M.pushVert(g,x,y+s*1.4,z+s),d=M.pushVert(g,x,y-s*1.4,z+s);
+        for(const face of [[a,b,c],[b,a,d],[a,c,d],[b,d,c]])M.face(g,face,j%2?[255,222,158]:[215,228,255],{emissive:1});
+      }
+    }
+    return clouds.map(geometry=>{
+      geometry.castShadow=false;
+      const n=S.createNode({geometry,sightHidden:true});
+      S.addChild(group,n);return n;
+    });
   };
   let atlas,vaultImage;
   const layouts=new WeakMap();
@@ -527,9 +554,10 @@
           intensity*colour[0]*.84,intensity*colour[1]*.94,intensity*colour[2],0],o);
       }
       const ground=M.panel({w:width,h:depth,tilesX:1,tilesY:1,color:"#ffffff"});
-      receive(group,ground,{x:0,y:floorY-.002,z:0},{x:-Math.PI/2,y:0,z:0},[-width/2,-depth/2,width,depth],maps.floor,"alpha");
+      group.spill=receive(group,ground,{x:0,y:floorY-.002,z:0},{x:-Math.PI/2,y:0,z:0},[-width/2,-depth/2,width,depth],maps.floor,"alpha");
       const g=doorwayWall(width,height,0,0);
       receive(group,g,{x:0,y:0,z:front},{x:0,y:Math.PI,z:0},[-width/2,0,width,height],maps.wall);
+      if(!lite)group.dust=dust(group,windows,rect);
       group.projector=maps.projector;
     };
     Promise.all([atlas,entrance,hearth,vault,wallTile(BL.pokerFamilyGlassArt)]).then(images=>{

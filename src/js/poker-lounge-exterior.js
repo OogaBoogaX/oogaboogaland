@@ -480,8 +480,8 @@
     }
     soil.castShadow=false;add(parent,soil);add(parent,stone);
     const lights=yield* BL.pokerChapelLights.build(parent,r,lite,slice);
-    return (dt,calm,wind,time,distance,opening,age)=>{
-      lights(time,calm,distance,opening,age);
+    return (dt,calm,wind,time,distance,opening,age,tier,walker)=>{
+      lights(time,calm,distance,opening,age,tier,walker);
       for(const update of visitors)update(dt,calm,wind);
       // Canvas has no wind shader. Lean its feeding stalks around their planted feet.
       for(const s of stems){

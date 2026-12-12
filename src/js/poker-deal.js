@@ -400,6 +400,7 @@
     // The spread: asked for (`spreadWant`, from the scene each frame), and queued or lying on the felt (`spreadOn`).
     let spreadWant = false, spreadOn = false;
     const head0 = agent.parts ? agent.parts.head : null;
+    const restPitch = head0?.rotation.x || 0;
     // The eyes that slide (`eyesOf`), on the head the dealer is drawn with; null where it has none to slide.
     const pupils = dealerEyes(agent);
     // The hands: where each fist is now and where it is going, the free hand's action, and a gesture's path.
@@ -919,7 +920,7 @@
       else if (!on && spreadOn && !count && !playing) { push(GATHER); push(SHUFFLE); spreadOn = false; }
     };
     /** Plays the queue and the flights on by dt, and poses the dealer's hands (left alone past the view, `far`). */
-    const update = (dt, far) => {
+    const update = (dt, far, calm = false) => {
       // Only what earlier snapshots queued counts as behind: the latest one's own deals, result and shuffle play at their pace.
       if (count > fresh) pending(count - fresh); else F[PEND] = 0;
       F[RATE] = F[PEND] > CATCH ? Math.min(MAX_RATE, 1 + (F[PEND] - CATCH) * 0.5) : 1;
@@ -1022,11 +1023,19 @@
       } else if (F[IDLE] >= 0) applyShuffle();
       // The head: to the seat on turn while the hands are still, else back to the cards.
       if (head0) {
-        const busy = F[SHUFT] >= 0 || playing && (deckDraw(qKind[head]) || qKind[head] === COLLECT), turn = busy ? 0 : F[LOOK];
-        head0.rotation.y = far ? turn : head0.rotation.y + (turn - head0.rotation.y) * (1 - Math.exp(-LOOK_EASE * dt));
+        const busy = F[SHUFT] >= 0 || playing && (deckDraw(qKind[head]) || qKind[head] === COLLECT);
+        // Follow the recipient before the pitch. Shuffle and collection stay
+        // centred, and the hand and card paths still use the deal clock alone.
+        const seat = !far && !calm && playing && qKind[head] === HOLE ? qA[head] : -1;
+        const turn = seat >= 0 ? .42 * SEAT_LOOK[seat] : busy ? 0 : F[LOOK];
+        // Eyes lead the turn. Dip towards the deck only while handling it.
+        const turnEase = 1 - Math.exp(-LOOK_EASE * dt);
+        head0.rotation.y = far ? turn : head0.rotation.y + (turn - head0.rotation.y) * turnEase;
+        const pitch = restPitch + (busy ? (seat >= 0 ? .065 : .14) : 0);
+        head0.rotation.x = far || calm ? restPitch : head0.rotation.x + (pitch - head0.rotation.x) * turnEase;
         if (pupils) {
-          const eye = busy ? 0 : F[EYE];
-          F[EYE_AT] = far ? eye : F[EYE_AT] + (eye - F[EYE_AT]) * (1 - Math.exp(-LOOK_EASE * dt));
+          const eye = seat >= 0 ? .66 * SEAT_EYE[seat] : busy ? 0 : F[EYE];
+          F[EYE_AT] = far ? eye : F[EYE_AT] + (eye - F[EYE_AT]) * turnEase * (2 - turnEase);
           pupils.position.x = F[EYE_AT] * EYE_SLIDE;
         }
       }
