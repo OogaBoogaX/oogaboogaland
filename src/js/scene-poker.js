@@ -4871,7 +4871,10 @@
       const distance2 = (p.x - camera.position.x) ** 2 + (p.z - camera.position.z) ** 2;
       const focused = seatTable === i || selected === i && (panel.focused || watching);
       const step = dealerStep(i, dt, elapsed, distance2, focused);
-      if (step) v.deal.update(step, !focused && distance2 > FAR_DEAL * FAR_DEAL, calm);
+      if (step) {
+        const guest = i < hallCount && seatTable < 0 && salon < 0 && avatar.root.visible ? avatar.root.position : null;
+        v.deal.update(step, !focused && distance2 > FAR_DEAL * FAR_DEAL, calm, guest);
+      }
       // A card landing puts its seat's pair back as dealt (flat), after this frame's peeks were bent: bent again now, so
       // a card already lifted never shows flat for a frame as the other lands.
       for (let j = 0; j < 9; j++) { const k = i * 9 + j; if (lifted[k]) liftCards(i, j, liftE[k * 2], liftE[k * 2 + 1]); }
