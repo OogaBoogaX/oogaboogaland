@@ -59886,10 +59886,11 @@ const pokerChipChecks = (BL) => {
   const make = () => { const root = S.createNode(); return { root, chips: C.create([{ root }]) }; };
   const valueOf = c => D.reduce((n, d, i) => n + d * c[i], 0), comp = new Int32Array(D.length), TOP = D[C.PLAQUE - 1];
   {
-    const { full, lite } = C.geometry(), live = BL.models.addLods(new Set(full));
+    const { full, lite } = C.geometry(), live = new Set();
+    C.create([]).liveGeometry(live);
     const rounds = full.slice(0, C.PLAQUE).every((g, i) => {
       const lod = g.smallDetail;
-      return lod?.owner === g && lod.small === lite[i] && live.has(lite[i]) && lite[i].faces.length < g.faces.length &&
+      return lod?.owner === g && lod.small === lite[i] && live.has(g) && live.has(lite[i]) && lite[i].faces.length < g.faces.length &&
         lod.enter > 0 && lod.enter < lod.leave && lod.leave < 20 && !lite[i].smallDetail;
     });
     record("poker chips: only round chips share their Canvas mesh at subpixel print sizes, retained with the full set",

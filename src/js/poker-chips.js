@@ -1213,7 +1213,7 @@
       update: dt => { for (let i = 0; i < list.length; i++) list[i].update(dt); },
       reach: (i, j) => list[i].reach(j),
       settle: () => { for (const t of list) t.settle(); },
-      liveGeometry: set => { for (const g of geos) set.add(g); },
+      liveGeometry: set => { for (const g of geos) { set.add(g); if (g.smallDetail) set.add(g.smallDetail.small); } },
       stats: () => { let used = 0, busy = 0; for (const t of list) { used += t.used; busy += t.busy; } return { used, busy, cap: list.reduce((n,t)=>n+t.cap,0) }; },
       dispose: () => { for (const t of list) t.dispose(); list.length = 0; }
     };
