@@ -431,7 +431,7 @@
         if (!grid) grid = entry.boundaryGrid = { active: false, capacity: 0, size: 0, offsets: null, cursors: null, spans: null, indices: null, scaleX: 0, scaleY: 0 };
         const size = count >= 512 ? 32 : 16;
         if (grid.size < size) { grid.size = size; grid.offsets = new Uint32Array(size * size + 1); grid.cursors = new Uint32Array(size * size); }
-        if (grid.capacity < count) { grid.capacity = count; grid.indices = new Uint32Array(count * 32); grid.spans = new Uint8Array(count * 4); }
+        if (grid.capacity < count) { grid.capacity = count; grid.indices = count <= 65536 ? new Uint16Array(count * 32) : new Uint32Array(count * 32); grid.spans = new Uint8Array(count * 4); }
       }
     };
     const resize = () => {
@@ -1557,7 +1557,8 @@
         const sign = axis === 2 ? -1 : 1;
         for (let row = 0; row < 3; row++) ray[3 + axis * 3 + row] = sign * (inverse[row] * view[axis] + inverse[row + 4] * view[axis + 4] + inverse[row + 8] * view[axis + 8]);
       }
-      const data = entry.boundaryTriangles;
+      const data = entry.boundaryTriangles, bounds = entry.boundaryBounds;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (let at = 0, out = 0; at < geometry.triangleIndices.length * 3; at += 9, out += 10) {
         const v = triangleOf(geometry, at);
         const tx = ray[0] - v[0], ty = ray[1] - v[1], tz = ray[2] - v[2];
@@ -1596,7 +1597,14 @@
         }
         const pad = minX <= maxX ? Math.max(1, Math.abs(minX), Math.abs(minY), Math.abs(maxX), Math.abs(maxY)) * EPS : 0, box = out / 10 * 4, boxes = entry.boundaryBoxes;
         boxes[box] = minX - pad; boxes[box + 1] = minY - pad; boxes[box + 2] = maxX + pad; boxes[box + 3] = maxY + pad;
+        x0 = Math.min(x0, boxes[box]); y0 = Math.min(y0, boxes[box + 1]);
+        x1 = Math.max(x1, boxes[box + 2]); y1 = Math.max(y1, boxes[box + 3]);
       }
+      // The grid and the BVH are alternatives. Only build the latter when
+      // the grid is absent or an exact projection exceeds its fixed capacity.
+      bounds[0] = x0; bounds[1] = y0; bounds[2] = x1; bounds[3] = y1;
+      indexTriangles(entry);
+      if (entry.boundaryGrid?.active) return;
       // Reuse the mesh BVH in screen space. Its children follow their parent,
       // so a reverse pass unions conservative triangle boxes without sorting
       // or allocating. Clipped near-plane crossings keep finite bounds.
@@ -1617,10 +1625,6 @@
           nodes[at + 2] = Math.max(nodes[left + 2], nodes[right + 2]); nodes[at + 3] = Math.max(nodes[left + 3], nodes[right + 3]);
         }
       }
-      // The root already bounds every projected triangle, more tightly than
-      // projecting the mesh's local AABB, including its near-plane fallback.
-      for (let axis = 0; axis < 4; axis++) entry.boundaryBounds[axis] = nodes[axis];
-      indexTriangles(entry);
     };
     const indexTriangles = (entry) => {
       const grid = entry.boundaryGrid;
@@ -1647,13 +1651,15 @@
       // Very broad projected triangles use the existing BVH rather than grow
       // the registration-time allocation or truncate a cell's candidates.
       if (used > grid.indices.length) return;
-      offsets[cursors.length] = used; cursors.fill(0);
-      for (let i = 0; i < count; i++) {
+      offsets[cursors.length] = used;
+      // Insert backwards from each cell's count. Reverse traversal retains
+      // triangle order and avoids a second full cursor clear.
+      for (let i = count - 1; i >= 0; i--) {
         const at = i * 4;
         if (spans[at] === size) continue;
         for (let y = spans[at + 1]; y <= spans[at + 3]; y++) for (let x = spans[at]; x <= spans[at + 2]; x++) {
           const cell = y * size + x;
-          grid.indices[offsets[cell] + cursors[cell]++] = i;
+          grid.indices[offsets[cell] + --cursors[cell]] = i;
         }
       }
       grid.active = true; stats.boundaryGridBuilds++;

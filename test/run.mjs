@@ -56121,10 +56121,11 @@ const qualityFramebufferChecks = async () => {
     }
     const beforeLow = res.fbo; settings = { ...settings, dpr: 1 }; resize();
     const resized = res.fbo !== beforeLow && canvas.width === 1920 && canvas.height === 1080;
+    const compact = !res.fbo.bright && res.fbo.ping.length === 1 && !res.fbo.wide && !!res.fbo.depth;
     const beforeRepeat = res.fbo; resize(); const repeated = res.fbo === beforeRepeat;
     destroyFbo(); const disposed = liveCount() === 0 && res.fbo === null;
     resize(); const restored = res.fbo !== beforeRepeat && liveCount() > 0;
-    destroyFbo(); return { reused, replacements, resized, repeated, disposed, restored, released: liveCount() === 0 };
+    destroyFbo(); return { reused, replacements, resized, compact, repeated, disposed, restored, released: liveCount() === 0 };
   })()`, { ...context, countCreated: () => created, countWrites: () => writes, isLive: handle => live.has(handle), liveCount: () => live.size });
   record("quality framebuffer: capped tiers and repeated resizes preserve identical targets, every changed attachment configuration rebuilds and disposal permits fresh restoration", Object.values(r).every(Boolean), JSON.stringify({ ...r, created, deleted, writes }));
 };
