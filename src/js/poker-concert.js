@@ -1007,7 +1007,10 @@
    const swell=scored ? pose.swell : 0,phrase=scored ? pose.phrase : 0;
    const phase=t*1.58+i*.73;
    const finish=scored ? pose.finish : 0;
-   const breath=calm ? 0 : Math.sin(t*1.77+i*.84);
+   // A preparatory breath travels down the stands before the shared accent.
+   // Keep bow contact on the existing score clock.
+   const inhale=scored && detail ? detail*BL.pokerPerformance.phrase(movement,t*100+32-i*4)*(1-finish) : 0;
+   const breath=calm ? 0 : Math.sin(t*1.77+i*.84)+1.25*inhale;
    const cue=look*(1-.86*finish)*(1-(scored?pose.close:0));
    const weight=(calm ? 0 : scored ? .23+pressure+.25*accent : .61)*(1-.86*finish);
    const sway=weight*(.078*Math.sin(phase)+.043*Math.sin(phase*.49))+.073*stroke+.056*phrase-(cello?.055:0);
@@ -1019,7 +1022,7 @@
    // The seated player turns less to keep the cheek clear of the scroll.
    const glance=lift*(.5+.5*Math.cos(t*.97+i));
    const yaw=(cello?1:-1)*(.083+glance*.121)+cue*(i===0?.43:cello?-.21:-.36);
-   const pitch=.059+lean*.68-.094*swell-.125*phrase+cue*(i===0?.11:-.037)+.078*finish;
+   const pitch=.059+lean*.68-.076*inhale-.094*swell-.125*phrase+cue*(i===0?.11:-.037)+.078*finish;
    quat.fromEuler(nod,pitch,yaw,.41*sway-.042*swell-.078*phrase);
    const blink=Math.max(0,1-Math.abs((t+i*1.37)%(4.6+i*.33)-2.25)/.107);
    const close=calm ? 0 : Math.max(blink,scored ? pose.close : 0);

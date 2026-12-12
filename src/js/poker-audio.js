@@ -793,7 +793,9 @@
     const place = (x, z) => {
       const dx = x - EAR.x, dz = z - EAR.z, flat = Math.hypot(dx, dz), r = flat / CUE_REF;
       AT.level = 1 / (1 + r * r);
-      AT.pan = flat > 0.5 ? Math.max(-1, Math.min(1, (dx * -EAR.fz + dz * EAR.fx) / flat)) * CUE_PAN * Math.min(1, flat / 3) : 0;
+      // Cross the listener smoothly. Distant table sounds spread into the room.
+      const side = (dx * -EAR.fz + dz * EAR.fx) / Math.max(3, flat);
+      AT.pan = Math.max(-1, Math.min(1, side)) * CUE_PAN * (.74 + .26 * AT.level);
       return flat;
     };
     // The first voice of `pool` free now from `from` on, or null. A voice the music has scheduled a note on is busy
@@ -901,20 +903,28 @@
       const wet = gain(0, room), stone = filter("lowpass", 2900, .68, null);
       for (const v of noises) v.pan.connect(stone);
       for (const v of roomSines) v.pan.connect(stone);
-      for (const [seconds, side, level] of [[.043, -.54, .15], [.071, .46, .10], [.118, -.18, .065]]) {
-        const delay = ctx.createDelay(.13), pan = panner(wet);
+      // The higher vault returns a darker, wider pair after the first stone
+      // reflections. Finite taps keep the tail bounded across room changes.
+      const vault = filter("lowpass", 1420, .54, null);
+      stone.connect(vault);
+      for (const [seconds, side, level] of [[.043, -.54, .15], [.071, .46, .10], [.118, -.18, .065],
+        [.181, .67, .047], [.267, -.72, .029]]) {
+        const delay = ctx.createDelay(.28), pan = panner(wet);
         delay.delayTime.value = seconds;
         pan.pan.value = side;
-        stone.connect(delay); delay.connect(gain(level, pan));
+        (seconds > .13 ? vault : stone).connect(delay); delay.connect(gain(level, pan));
       }
       return { water, wind, wash, breeze, lap, air, surf, gust, wet, inside: 0, outside: false };
     };
     const crossingSound = (time, chapel, transmission) => {
       if (!shore && (!chapel || muted || document.hidden)) return;
       const s = shore || (shore = openShore()), at = ctx.currentTime;
-      const inside = Math.max(0, (chapel - .6) * 2.5);
+      // Stone reflections build under the vault and spill out through open doors.
+      const entry = Math.max(0, (chapel - .6) * 2.5);
+      const inside = entry * entry * (3 - 2 * entry) * (1 - .28 * transmission);
       if (mixChanged(s.inside, inside, .004)) s.wet.gain.setTargetAtTime(s.inside = inside, at, .08);
-      const open = Math.min(1, chapel * 80) * transmission;
+      const fade = Math.min(1, chapel * 12);
+      const open = fade * fade * (3 - 2 * fade) * transmission;
       if (!open && !s.outside) return;
       // Convert the listener's world position to island radii. Surf grows
       // louder again at every parapet, following the fourth-power rim.
@@ -981,7 +991,11 @@
           mix.strings = 0;
         }
       }
-      if (ear.place) BL.pokerMusicSpace.spatial(ear, mix);
+      if (ear.place) {
+        BL.pokerMusicSpace.spatial(ear, mix);
+        // Take the edge off distant music outdoors without changing either score's gain.
+        if (ear.place !== "vault") mix.damp *= 1 + .24 * mix.damp;
+      }
       stepJazz();
       if (stringBus && !quartetStarted && !muted && (mix.strings > 0 || ear.car != null)) startConcert();
       if (stream) stream.sync();
