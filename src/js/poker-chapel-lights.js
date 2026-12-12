@@ -20,6 +20,20 @@
   const box=(x,y,z,w,h,d,color,emissive=0)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
   // One uninterrupted row on each bank. The same stations seed the planting.
   const border=Object.freeze({first:19.1,spacing:1.27,count:17});
+  // One soft-edged texture for both candle rows, built on first use.
+  const smokeImage=()=>{
+    const tile=document.createElement("canvas");
+    tile.width=64;tile.height=128;
+    const ctx=tile.getContext("2d");
+    for(let j=0;j<96;j++){
+      const f=j/96,x=30+f*(6+12*Math.sin(f*8)),y=121-102*f,r=2+13*f;
+      const puff=ctx.createRadialGradient(x,y,0,x,y,r);
+      puff.addColorStop(0,"#dad1bc");puff.addColorStop(1,"rgba(218,209,188,0)");
+      ctx.globalAlpha=.046*Math.sin(Math.PI*f)*(1-f);
+      ctx.fillStyle=puff;ctx.fillRect(x-r,y-r,2*r,2*r);
+    }
+    return tile;
+  };
   const court=(parent,r,lite)=>{
     const frame=Array.from({length:6},()=>[]),candles=[],flames=[],door=BL.pokerLoungeDoor;
     const front=r.d/2,{SILL,APPROACH}=BL.pokerCrossingModels;
@@ -46,14 +60,23 @@
     const flame=place(parent,M.merge(...flames)),arch=frame.map(parts=>place(parent,M.merge(...parts)));
     // Keep the overhanging candles in front of the channel and low ground cover on Canvas.
     if(lite)bases.depthBias=flame.depthBias=-BL.pokerCrossingModels.LITE_BIAS-.65;
-    return {arch,flame};
+    const wisps=[];
+    if(!lite){
+      const g=BL.pokerTimelineGlass.hazePanel(1,1);
+      g.imageSurface={rect:[-.5,-.5,1,1],blend:"alpha",cutout:true,soft:true,featherEdge:true,bright:0,fallback:smokeImage};
+      for(const s of [-1,1])for(let i=0;i<count;i+=4){
+        const n=place(parent,g,s*(APPROACH+.045),.57,first+i*spacing);
+        n.visible=false;wisps.push(n);
+      }
+    }
+    return {arch,flame,wisps};
   };
   // The lower limbs stay outside the gable. Each pair meets on the centreline,
   // with the final arch reaching back to the copper cap at the front of the ridge.
   const canopy=(lite,seed,r,reach)=>{
     const rand=BL.math.mulberry32(seed),wood=M.geometry(),leaves=M.geometry(),stars=[M.geometry(),M.geometry(),M.geometry()];
     leaves.normals=[];leaves.smooth=true;
-    const bark=["#35212b","#533137","#614134"].map(rgb),tones=["#0b1531","#132959","#234684","#3f61ad"].map(rgb);
+    const bark=["#39252a","#442d2b","#4a3330"].map(rgb),tones=["#0b1531","#132959","#234684","#3f61ad"].map(rgb);
     const white=rgb(ivory),ice=rgb("#91caff"),roof=BL.pokerLoungeExterior.ROOF;
     const base=BL.pokerCrossing.GROVE.x,peak=r.h-roof.eaveDrop+roof.rise;
     const points=[[base-.17,5,.95],[base+.19,10,.82],[base+.34,15.4,.76],[base+.15,20.8,.69],
@@ -71,9 +94,17 @@
           // so their edges overlap between successive pairs without dipping over the glass.
           const high=i>=5,dx=high?(top?.92:rand()*1.35):2.85+rand()*1.64;
           const tip=[s*(x+dx),y+2.12+rand()*1.32,q[2]+side*(high?2.34:1.25)+rand()*.47];
-          H.limb(wood,...p,...tip,w*.68,.065,6,bark[(i+1)%3]);
+          // Elbows turn towards the light without moving the paired trunks.
+          const elbow=[p[0]*.58+tip[0]*.42+s*.31,p[1]*.65+tip[1]*.35,p[2]*.45+tip[2]*.55];
+          H.limb(wood,...p,...elbow,w*.66,w*.37,6,bark[(i+1)%3]);
+          H.limb(wood,...elbow,...tip,w*.37,.065,5,bark[(i+1)%3]);
           const depth=high?3.28:2.32;
-          H.leafy(leaves,...tip,2.82,2.02,depth,tones,rand,lite?3:11,.63);
+          H.leafy(leaves,...tip,2.87,2.08,depth,tones,rand,lite?3:9,.66);
+          if(!lite){
+            const fork=[tip[0]-s*1.88,tip[1]-1.75,tip[2]+side*1.23];
+            H.limb(wood,...elbow,...fork,w*.26,.032,4,bark[i%3]);
+            H.leafy(leaves,...fork,1.36,1.21,1.53,tones,rand,5,.46);
+          }
           for(let j=0;j<(lite?5:24);j++){
             const a=tau*rand(),d=Math.sqrt(rand());
             star(stars[j%3],tip[0]+2.78*d*Math.cos(a),tip[1]-2.18*Math.sqrt(1-d*d)-rand()*.54,
@@ -83,7 +114,7 @@
         p=q;radius=w;
       }
     }
-    leaves.twoSided=true;
+    leaves.twoSided=true;leaves.sway=.000075;
     for(const f of leaves.faces)f.emissive=.86;
     return {wood,leaves,stars};
   };
@@ -112,21 +143,21 @@
       stem(bole(.14),point(x*.46,.22,z*.46),point(x*.67,.07,z*.67),point(x,-.012,z),.135,.016,6,6);
     }
     // Light catches the silver underside of a blade when a shoot turns.
-    const tones=["#3d5353","#4c6967","#597975","#77958a","#94aa96","#b7c3a9"].map(rgb);
+    const tones=["#334838","#45604b","#617957","#819469","#abc08c","#d1d6b4"].map(rgb);
     const sprig=(p,a,length,rise)=>{
-      const dx=Math.cos(a)*length,dz=Math.sin(a)*length*.64;
-      const twig=stem(p,shift(p,dx*.28,rise*.4+.08,dz*.28),shift(p,dx*.76,rise+.1,dz*.76),
-        shift(p,dx,rise,dz),.012,.002,3,3);
+      const dx=Math.cos(a)*length,dz=Math.sin(a)*length*.77;
+      const twig=stem(p,shift(p,dx*.28,rise*.4+.08,dz*.28),shift(p,dx*.76,rise+.13,dz*.76),
+        shift(p,dx,rise,dz),.012,.002,2,3);
       const pairs=lite?4:6;
       for(let n=1;n<=pairs;n++){
         const at=twig((n-.25)/pairs);
         for(const hand of [-1,1]){
           const yaw=a+hand*(.65+.63*rand()),c=Math.cos(yaw),s=Math.sin(yaw);
-          const span=(lite?.27:.215)*(.86+.5*rand()),lift=.47-.91*rand(),width=span*(.14+.075*rand());
+          const span=(lite?.29:.255)*(.82+.55*rand()),lift=.34-.92*rand(),width=span*(.108+.058*rand());
           const x=at.x,y=at.y,z=at.z,mid=span*.46;
           const ids=[M.pushVert(leaves,x,y,z),M.pushVert(leaves,x+c*mid-s*width,y+lift*mid+.024,z+s*mid+c*width),
             M.pushVert(leaves,x+c*span,y+lift*span,z+s*span),M.pushVert(leaves,x+c*mid+s*width,y+lift*mid-.009,z+s*mid-c*width)];
-          const tint=1+Math.floor(rand()*4);
+          const tint=Math.min(4,Math.max(0,Math.floor((y-1.7)*.95+rand()*2)));
           M.face(leaves,ids,tones[tint],{emissive:.34});
           M.face(leaves,ids.slice().reverse(),tones[Math.min(5,tint+1)],{emissive:.36});
         }
@@ -146,14 +177,14 @@
       for(let k=0;k<5;k++){
         const base=branch(.32+.155*k),angle=(k*2.4+rand()*.8)+i;
         const dx=.43*Math.cos(angle)+.12*run,dz=.36*Math.sin(angle);
-        const tip=shift(base,dx,.32+rand()*.27,dz);
+        const tip=shift(base,dx,.28+rand()*.33+.13*Math.sin(angle),dz);
         const fork=stem(base,shift(base,dx*.16,.14,dz*.2),shift(tip,-dx*.3,-.03,-dz*.27),tip,.049,.008,5,5);
         // Some shoots hang below the branch while others fill its sunward edge.
         // Distribute them down the fork, leaving the junction with the trunk visible.
         const shoots=lite?5:10;
         for(let j=0;j<shoots;j++){
           const heading=angle+j*2.4+rand()*.52;
-          const rise=j%3===1?-.12-rand()*.19:.13+rand()*.31;
+          const rise=j%3===1?-.18-rand()*.28:.12+rand()*.34;
           sprig(fork(.19+.81*j/(shoots-1)),heading,.26+.37*rand(),rise);
         }
         if(k===3)star(stars,tip.x,tip.y+.03,tip.z,.021,rgb("#c3d8cf"));
@@ -166,7 +197,7 @@
       wood.imageSurface={canvas:BL.pokerShrineTrees.barkAtlas(),version:1,
         atlas:true,atlasMin:bounds.min,atlasMax:bounds.max,rect:[0,0,1,1],smooth:true};
     }
-    leaves.castShadow=stars.castShadow=false;
+    leaves.sway=.0018;leaves.castShadow=stars.castShadow=false;
     const parts=[wood,leaves,stars].map(BL.pokerMarble.staticMesh);
     entryTrees.set(key,parts);
     return parts;
@@ -395,7 +426,8 @@
         for(let j=0;j<2;j++){
           const k=16*i+8*j;
           lights[k]=r.z+rowsZ[i];lights[k+1]=r.y+1;lights[k+2]=(j?1:-1)*2.35;lights[k+3]=4.4;
-          lights[k+4]=1.36+wave;lights[k+5]=.56+.5*wave;lights[k+6]=.12;lights[k+7]=0;
+          const flicker=calm?1:1+.074*Math.sin(4.8*t+i*2+j)+.036*Math.sin(7.9*t-i+j*3);
+          lights[k+4]=1.54*flicker+wave;lights[k+5]=.68*flicker+.5*wave;lights[k+6]=.16*flicker;lights[k+7]=0;
           const u=k+64;
           lights[u]=lights[k];lights[u+1]=r.y+12;lights[u+2]=(j?1:-1)*(BL.pokerCrossing.GROVE.x-2.7);lights[u+3]=12;
           lights[u+4]=.16+wave*2;lights[u+5]=.24+.55*sweep+wave;lights[u+6]=.84+2.7*sweep;lights[u+7]=0;
@@ -406,8 +438,43 @@
     lights[k]=r.z+r.d/2+1;lights[k+1]=r.y+2;lights[k+2]=-r.x;lights[k+3]=6;
     lights[k+4]=2.6*power;lights[k+5]=1.13*power;lights[k+6]=.24*power;lights[k+7]=0;
   };
+  // One folded petal mesh per colour. Each fall ends at zero scale so the
+  // next one can start in the canopy without a visible return stroke.
+  const drift=(parent,r,lite)=>{
+    const rand=BL.math.mulberry32(36141),pool=[];
+    const blooms=["#ffd4b2","#ff8a82","#adcaff"].map(color=>{
+      const g=M.geometry(),c=rgb(color);
+      M.pushVert(g,0,0,-.108);M.pushVert(g,-.06,.029,.045);
+      M.pushVert(g,0,0,.087);M.pushVert(g,.06,.035,.045);
+      M.face(g,[0,1,2],c,{emissive:.63});M.face(g,[0,2,3],c,{emissive:.47});
+      g.twoSided=true;return g;
+    });
+    for(let i=0;i<(lite?18:96);i++){
+      const side=i%2?1:-1,n=place(parent,blooms[i%3]);
+      n.visible=false;
+      pool.push({n,x:side*(1.9+12*rand()),z:rowsZ[(i>>1)%4]+2.7*rand()-1.35,
+        phase:rand(),speed:.046+.05*rand(),size:.53+.66*rand()});
+    }
+    let shown=0;
+    return (time,calm,distance,tier,walker)=>{
+      const count=calm || distance>51 ? 0 : Math.min(pool.length,tier==="low"?24:tier==="medium"?54:96);
+      for(let i=count;i<shown;i++)pool[i].n.visible=false;
+      shown=count;
+      for(let i=0;i<count;i++){
+        const p=pool[i],n=p.n,f=(time*p.speed+p.phase)%1,a=f*tau*3+p.phase*17;
+        const x=p.x+1.17*Math.sin(a*.5)+.48*Math.sin(a);
+        const z=p.z+.74*Math.cos(a*.74),y=.16+19*(1-f)+.12*Math.sin(a*2);
+        const dx=walker?x+r.x-walker.x:0,dz=walker?z+r.z-walker.z:0;
+        const wake=walker?Math.max(0,1-(dx*dx+dz*dz+y*y)*.16):0;
+        n.visible=true;
+        n.position.x=x+dx*wake;n.position.z=z+dz*wake;n.position.y=y+.64*wake;
+        n.rotation.x=a*1.54;n.rotation.y=a;n.rotation.z=.68*Math.sin(a)+wake;
+        n.scale.x=n.scale.y=n.scale.z=p.size*Math.min(1,9*f,9*(1-f));
+      }
+    };
+  };
   const build=function* (parent,r,lite,slice){
-    const {arch,flame}=court(parent,r,lite),rows=[],bays=[],trees=[];
+    const {arch,flame,wisps}=court(parent,r,lite),rows=[],bays=[],trees=[];
     yield* BL.buildTasks.pause(slice);
     for(let i=0;i<4;i++){
       const z=rowsZ[i],last=i===rowsZ.length-1;
@@ -432,9 +499,26 @@
         stars:station(bay.dust,angle,radius),left,right});
       left=right;
     }
-    return (time,calm,distance,opening,age)=>{
+    const petals=drift(parent,r,lite);
+    return (time,calm,distance,opening,age,tier,walker)=>{
+      petals(time,calm,distance,tier,walker);
       const t=calm?0:time,approach=Math.min(1,Math.max(0,(54-distance)/30));
-      flame.glow=.91+.08*Math.sin(t*4.8);
+      const flicker=calm?0:.063*Math.sin(t*4.8+.51*Math.sin(t*1.2))+.032*Math.sin(t*8.7)+.014*Math.sin(t*15.1);
+      flame.glow=.86+flicker;
+      flame.scale.y=1+flicker;
+      flame.position.y=-.36*flicker;
+      for(let i=0;i<wisps.length;i++){
+        const n=wisps[i],p=n.position;
+        const dx=walker?walker.x-r.x-p.x:0,dz=walker?walker.z-r.z-p.z:0;
+        const fade=Math.min(1,(16-Math.hypot(dx,dz))/6);
+        n.visible=!calm && tier==="high" && fade>0 && !!walker;
+        if(!n.visible)continue;
+        const f=(t*.43+i*.382)%1;
+        n.scale.x=.21+.26*f;n.scale.y=.38+.48*f;
+        p.y=.52+n.scale.y*.5+.44*f*f;
+        n.rotation.y=Math.atan2(dx,dz);n.rotation.z=.17*Math.sin(3*f+i*2);
+        n.smokeOpacity=.72*fade*Math.sin(Math.PI*f);
+      }
       for(let i=0;i<arch.length;i++){
         const trace=calm?0:pulse((distance-18+i*1.7)/3.7);
         arch[i].glow=.48+.32*approach+.45*trace+.13*Math.cos(t*1.2-i*.42);
@@ -443,10 +527,15 @@
       for(let i=0;i<rows.length;i++){
         const row=rows[i],sweep=calm?0:pulse((t%12-4+i*.91)/1.9);
         const wave=calm?0:pulse((age-i*.38-.8)/1.1);
+        // A gust travels between rows as the doors swing. The lights follow
+        // their own branches while the trunks and all eight roots stay put.
+        const bend=calm?0:(.048+.083*opening+.052*approach)*(.82*Math.sin(t*1.36-i*.69)+.32*Math.sin(t*.83+i*1.27));
+        row.leaves.position.x=bend;
         row.leaves.glow=.12+.46*approach+.58*sweep;
         row.leaves.highlight=wave;
         for(let j=0;j<3;j++){
           const n=row.stars[j];
+          n.position.x=bend;
           n.glow=.65+.33*Math.sin(t*(1.6+j*.28)+i*1.7+j*2)+sweep;
           n.highlight=Math.max(wave,(1-approach)*.75);
         }

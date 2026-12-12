@@ -42400,6 +42400,43 @@ scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker 
   record("Canvas music bay clears a moving tile's edges and leaves glass to the alpha painter",
     bay.moved && bay.matches && bay.delegated,JSON.stringify(bay));
 
+  const deck=await b.evaluate(`(() => {
+    const pass=BL.pokerConcertCanvas.deck(),floor=pass.floor;
+    const frame={width:48,height:32,view:BL.math.mat4.create(),near:.1,far:100,focal:12,perspective:1,ortho:0,
+      light:[0,0,1],lights:[],count:0,ambient:1,diffuse:0,sky:0,ground:0,direct:0,fogNear:1e8,fogFar:1e8+1};
+    const eye={x:0,y:floor+1,z:-50};
+    frame.view[13]=-eye.y;frame.view[14]=-eye.z;
+    const g={verts:[-1,-1,0,1,-1,0,1,1,0,-1,1,0],faces:[{i:[0,1,2,3],color:[255,120,20]}]};
+    const make=y=>{
+      const node=BL.scene.createNode({geometry:g});
+      node.world[13]=y;node.world[14]=-62;
+      return node;
+    };
+    const upper=make(floor+1),lower=make(floor-2);
+    const paint=(layer,nodes)=>{
+      const out=document.createElement("canvas");out.width=48;out.height=32;
+      const ctx=out.getContext("2d");let bands=0;
+      if(!layer.begin(frame,eye))throw Error("deck pass inactive");
+      for(const node of nodes)if(!layer.submit(node))throw Error("unbatched solid");
+      // Like the painter, queue the tiles until finish uploads both buffers.
+      const tiles=[];
+      layer.finish((canvas,x,y,w,h,d,above,k)=>tiles.push({canvas,x,y,w,h,above,k}));
+      for(const {canvas,x,y,w,h,above,k} of tiles){
+        bands|=above?2:1;ctx.drawImage(canvas,x*k,y*k,w*k,h*k,x,y,w,h);
+      }
+      return {bands,p:ctx.getImageData(0,0,48,32).data};
+    };
+    const first=paint(pass,[upper,lower]),held=paint(pass,[upper,lower]);
+    upper.world[12]=6;
+    const moved=paint(pass,[upper]),fresh=paint(BL.pokerConcertCanvas.deck(),[upper]);
+    const glass=make(floor+1);glass.geometry={...g,glassOpacity:.5};
+    const close=make(floor+1);close.world[14]=-51;
+    return first.bands===3 && first.p.some(v=>v) && first.p.every((v,i)=>v===held.p[i]) &&
+      moved.bands===2 && moved.p.some((v,i)=>v!==first.p[i]) && moved.p.every((v,i)=>v===fresh.p[i]) &&
+      !pass.submit(glass) && !pass.submit(close) && !pass.begin(frame,{...eye,y:floor-1});
+  })()`);
+  record("Canvas deck separates the ice layers, clears changed and departed players and delegates glass and close-ups",deck);
+
   // The fog bank from the walkway (its flat shapes, no instanced beams) and the bridge in the fog, painted on Canvas 2D.
   const fogLite = await b.evaluate(`(() => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, RO = BL.scenes.poker.renderOpts;
@@ -51676,6 +51713,19 @@ const pokerPresenceChecks = () => {
   });
   const N = T.length * S.length, spot = k => ({ x: T[(k / S.length) | 0].x + S[k % S.length].x, z: T[(k / S.length) | 0].z + S[k % S.length].z });
   const at = (t, s, dx, y, dz) => P.seatAt(T, S, T[t].x + S[s].x + dx, y, T[t].z + S[s].z + dz);
+  // An eight-table crowd in reverse arrival order, then a walk to the opposite end.
+  {
+    const eye = { ...T[0], y: 0 }, crowd = new Map(), held = new Map(), select = P.nearby(32, () => eye);
+    for (let i = N-1; i >= 0; i--) crowd.set(i, { ...spot(i), y: P.CHAIR_Y, id: i, body: "guest" });
+    const visible = p => p.id !== 1;
+    const first = select(crowd, held, visible);
+    const near = first.length === 32 && first.some(p => p.id === 0) && !first.some(p => p.id === 1 || p.id === N-1);
+    for (const p of first) held.set(p.id, p);
+    eye.x = T[7].x; eye.z = T[7].z;
+    const last = select(crowd, held, visible);
+    record("poker presence: a full room keeps nearby bodies on the visible bank as the visitor crosses the hall",
+      near && last === first && new Set(last).size === 32 && last.some(p => p.id === N-1) && !last.some(p => p.id === 0));
+  }
   // Every chair's own spot reads as that chair, and no two chairs stand within two radii of each other.
   let everyChairUnique = true, nearest = Infinity;
   for (let k = 0; k < N; k++) {
@@ -51779,6 +51829,7 @@ const pokerAudioChecks = (BL) => {
     createBiquadFilter() { const f = node({ Q: param(), gain: param(), type: "lowpass" }); f.frequency = param(f); return f; }
     createStereoPanner() { const p = node({}); p.pan = param(null, "pan", p); return p; }
     createBuffer(c, n) { return { getChannelData: () => new Float32Array(n) }; }
+    createDelay() { return node({ delayTime: param() }); }
     createBufferSource() { return node({ buffer: null, loop: false }); }
     resume() { return Promise.resolve(); }
     close() { this.state = "closed"; closed++; return Promise.resolve(); }
@@ -51798,7 +51849,7 @@ const pokerAudioChecks = (BL) => {
     addEventListener: (k, fn, o) => entries.push({ name, k, fn, cap: capture(o) }),
     removeEventListener: (k, fn, o) => { const i = entries.findIndex(e => e.name === name && e.k === k && e.fn === fn && e.cap === capture(o)); if (i >= 0) entries.splice(i, 1); } });
   const fire = (name, k) => { for (const e of entries.slice()) if (e.name === name && e.k === k) e.fn(); };
-  const window = { BL: { sound, pokerModels: BL.pokerModels, deferred: { load: () => null } }, ...target("window") };
+  const window = { BL: { sound, pokerModels: BL.pokerModels, pokerCrossing: BL.pokerCrossing, pokerSalons: BL.pokerSalons, deferred: { load: () => null } }, ...target("window") };
   const document = { hidden: false, ...target("document") };
   const setHidden = on => { document.hidden = on; fire("document", "visibilitychange"); };
   // The room's own chips and glasses draw from Math.random; here it is mulberry32 from a fixed seed, so every run hears the same room.
@@ -51824,6 +51875,23 @@ const pokerAudioChecks = (BL) => {
   const after = snap(), nodesAfterInit = nodes, ctx = ctxs[0], panel = realSound.channels().map(c => c.id).join();
   for (let i = 0; i < 3600; i++) { if (ctx) ctx.currentTime += 1 / 60; A.update(1 / 60, ear); }
   const nodesAfterMinute = nodes;
+  // A round trip loads the shore once and leaves no chapel reflections at the tables.
+  {
+    const crossing = BL.pokerCrossing, start = ctx.gains.length;
+    const walk = (x, chapel, door) => {
+      ctx.currentTime += .2;
+      A.update(.2, { ...ear, x }, ctx.currentTime, Infinity, chapel, door);
+    };
+    walk(crossing.LAND_Z, .6, 1);
+    const coastNodes = nodes, [water, wind, wet] = ctx.gains.slice(start);
+    const onBridge = water?.gain.last > 0 && wind?.gain.last > 0 && wet?.gain.last === 0;
+    walk(crossing.CHAPEL_Z, 1, 0);
+    const indoors = water?.gain.last === 0 && wind?.gain.last === 0 && wet?.gain.last > 0;
+    walk(crossing.LAND_Z, .6, 1);
+    walk(0, 0, 1);
+    record("poker audio: shore and chapel fades share one set of voices across the return trip",
+      onBridge && indoors && coastNodes === nodes && [water, wind, wet].every(g => g.gain.last === 0));
+  }
   A.dispose();
   const leftListening = entries.length, panelAfter = realSound.channels().length;
   // Created while the page is already muted: a gesture and a frame open nothing.
@@ -52613,7 +52681,7 @@ const pokerPortableChecks = async () => {
   const out = mkdtempSync(join(tmpdir(), "ooga-portable-"));
   let staged = null, refused = false;
   try {
-    // A late listener must be able to fetch the middle of either movement from a
+    // A late listener must be able to fetch the middle of any movement from a
     // plain static server. The published segments must reconstruct the entire AAC.
     const { stageQuartet, stageJazz } = await import("../scripts/distribution-audio.mjs");
     let roomMs = 0;
@@ -52631,9 +52699,10 @@ const pokerPortableChecks = async () => {
       leads.push(bytes.subarray(0, skip));
       chunks.push(bytes.subarray(skip));
     }
-    record("quartet: independently fetchable AAC segments reconstruct both recordings with continuous decoder preroll",
+    record("quartet: independently fetchable AAC segments reconstruct all four recordings with continuous decoder preroll",
       program.segment < 7 && program.count === Math.ceil(program.duration / program.segment) &&
-      Buffer.concat(chunks).equals(readFileSync(join(root, "src/audio/quartet/concert.aac"))) &&
+      Buffer.concat(chunks).equals(Buffer.concat(["concert.aac", "minuetto.aac", "lento.aac"].map(file =>
+        readFileSync(join(root, "src/audio/quartet", file))))) &&
       leads.every((lead, i) => lead.length > 0 && chunks[(i+chunks.length-1)%chunks.length].subarray(-lead.length).equals(lead)));
     roomMs = (program.duration * 9 + 451) * 1000;
     const late = concert.phase(program.duration);
@@ -52642,6 +52711,96 @@ const pokerPortableChecks = async () => {
     record("quartet: a late arrival joins Borodin in progress and the room clock wraps to Mozart",
       Math.abs(late - 451) < .001 && concert.slot(late) === 1 && Math.abs(concert.movementTime(late) - 135.757) < .01
       && concert.slot(loop) === 0 && Math.abs(concert.movementTime(loop) - .125) < .001);
+    runInNewContext(readFileSync(join(root, "src/js/poker-performance.js"), "utf8"), scope);
+    const music = scope.window.BL.pokerMusicSpace.parts, performance = scope.window.BL.pokerPerformance;
+    const boundaries = [0, 14777, 40436, 52294, 74395].map(n => n * 1024 / 48000);
+    record("quartet: credit and score advance on the same AAC packet at every movement boundary",
+      program.duration === boundaries[4] && boundaries.slice(1,4).every((t, i) =>
+        concert.slot(t - samplesPerPacket) === i && concert.slot(t) === i+1 && concert.movementTime(t) === 0));
+    const valid = music.length === 4 && music.every((movement, m) => movement.length === 4 &&
+      movement.every(part => part.length > 0 && part.every(([start, end, pitch, lower, flags, level, from, to], i) =>
+        start >= 0 && start < end && end <= 100 * (boundaries[m+1] - boundaries[m]) &&
+        pitch >= 36 && pitch <= 100 && lower < pitch && flags >= 0 && flags <= 2 && level <= 100 &&
+        Math.abs(from) <= 50 && Math.abs(to) <= 50 &&
+        (!i || (part[i-1][1] <= start && part[i-1][7] === from)))));
+    record("quartet: all recordings have four ordered parts with continuous bow travel", valid);
+    const pose = { a: {}, b: {}, press: new Float32Array(4),
+      along: new Float32Array(4), across: new Float32Array(4) };
+    const at = (track, chair, time) => {
+      performance.sample(music[track][chair], chair, time, pose, track);
+      return { bow: pose.bow, lift: pose.lift, fingers: [...pose.press], pizz: pose.pizz, shift: pose.shift,
+        lower: pose.lower, pull: pose.pull, release: pose.release, recoil: pose.recoil, swell: pose.swell, close: pose.close };
+    };
+    // Recover each sounding pitch from the vibrating length at the attack.
+    // An open string needs no contact. A fifth can share one broad pad.
+    const board = performance.board;
+    const inTune = music.every((movement, m) => movement.every((part, chair) =>
+      part.every(([start, , high, low]) => {
+        performance.sample(part, chair, (start + .00001) / 100, pose, m);
+        const base = [55,55,48,36][chair];
+        const sounds = (pitch, string) => {
+          const open = base + string * 7;
+          if (pitch === open) return true;
+          return pose.press.some((press, f) => {
+            if (press < .99) return false;
+            const lane = pose.string + pose.across[f] / board.spacing;
+            if (Math.abs(lane - string) > (high-low === 7 ? .501 : .001)) return false;
+            const y = board.first(chair) - f * board.step(chair) - pose.shift - pose.along[f];
+            const midi = open + 12 * Math.log2((board.nut-board.bridge) / (y-board.bridge));
+            return Math.abs(midi-pitch) < .001;
+          });
+        };
+        return sounds(high, Math.ceil(pose.string)) && (!low || sounds(low, Math.floor(pose.string)));
+      })));
+    record("quartet: finger contacts reproduce every attack on the four instruments, including double stops", inTune);
+    const tremolo = music[1][1].find(row => row[8] === 6);
+    const strokes = Array.from({ length: 7 }, (_, i) =>
+      at(1, 1, (tremolo[0] + (tremolo[1]-tremolo[0])*i/6) / 100).bow);
+    record("quartet: Borodin's dotted half tremolo plays six alternating strokes across the written note",
+      strokes.every((bow, i) => Math.abs(bow - (i%2 ? -1 : 1)*tremolo[6]) < .001));
+    const detached = [[0,60,69,0,0,70,-30,24],[90,150,71,0,0,70,24,-30]];
+    performance.sample(detached, 0, .75, pose, 0);
+    record("quartet: during a short rest the bow lifts without a phantom return stroke",
+      pose.lift > 0 && pose.bow === 24);
+    const solo = at(1, 3, 3), waiting = at(1, 0, 3), melody = at(1, 0, 81);
+    const pluck = at(1, 3, 411), arco = at(1, 3, 490);
+    record("quartet: the Borodin cello leads, the first violin rests then joins, and the cellist switches to pizzicato and back",
+      solo.lift === 0 && waiting.lift === 1 && melody.lift === 0 && pluck.pizz === 1 && arco.pizz === 0);
+    record("quartet: rest the bow for long silences, raise it before the attack and stay ready through short gaps",
+      waiting.lower === 1 && at(1, 0, 79.25).lower > 0 && at(1, 0, 79.65).lower === 0 &&
+      at(2, 1, .8).lower === 0 && at(0, 0, .34).lower === 0 && at(3, 0, 4).lower === 1);
+    record("quartet: Minuetto second violin and Lento cello draw and release the string on cue",
+      at(2, 1, 107.38).pull > .99 && at(2, 1, 107.45).release === 1 &&
+      at(3, 3, .48).pull > .99 && at(3, 3, .56).release === 1 && at(3, 3, .56).recoil > .95 &&
+      at(3, 3, .78).recoil === 0 && at(3, 3, 50).pizz === 0);
+    record("quartet: the first violin closes its eyes into a long swell and opens them before changing notes",
+      at(0, 0, 19.66).close === 0 && at(0, 0, 20.55).close === 1 && at(0, 0, 21.34).close < .01);
+    record("quartet: first-chair crescendos carry across bow changes in all four recordings",
+      [56.8,243.85,93.65,181.3].every((t, track) =>
+        at(track, 0, t-.65).close === 1 && at(track, 0, t+.37).close === 1) &&
+      at(0, 0, 58.1).close === 0 && at(2, 0, 93.65).close === 1);
+    record("quartet: each last chord holds, releases together, then prepares for the next recording",
+      music.every((parts,m) => {
+        const end=parts[0].at(-1)[1]/100, duration=concert.movementDuration(m);
+        const late=end+Math.min(.94,(duration-end)*.55);
+        const lower=at(m,0,late).lower;
+        return lower>.1 && parts.every((part,i) => at(m,i,end+.12).lower===0 &&
+          at(m,i,late).lower===lower && at(m,i,duration+performance.attackLead[m]).lower<.001);
+      }));
+    record("quartet: the leader cues the second violin before its Notturno entrance",
+      performance.cue(1,48770)>0 && performance.cue(1,48857-23)>0 && performance.cue(1,48950)===0);
+    const heldPose=at(0,0,20.55);
+    record("quartet: sustained vibrato and wrist flex are repeatable after seeking",
+      Number.isFinite(pose.flex) && Math.abs(pose.vibrato)>0 && (() => {
+        const flex=pose.flex, vibrato=pose.vibrato;
+        at(1,2,232);
+        return at(0,0,20.55).bow===heldPose.bow && pose.flex===flex && pose.vibrato===vibrato;
+      })());
+    const opening = at(0, 0, .55), changed = at(0, 0, 2.1);
+    at(1, 2, 280);
+    record("quartet: Mozart changes fingers and a seek across movements reproduces the same pose",
+      opening.fingers.some((v, i) => changed.fingers[i] !== v) &&
+      JSON.stringify(opening) === JSON.stringify(at(0, 0, .55)));
     // Delay the first network response while the listener rides the lift. Capture
     // the actual Web Audio scheduling arguments and the destination of each source.
     const pending = [], notes = [], bus = {};
@@ -52660,6 +52819,10 @@ const pokerPortableChecks = async () => {
       pending[0].url.endsWith("/"+n+".aac") && notes.length===3 && notes.every(p=>p.node.bus===bus) &&
       Math.abs(notes[0].offset-(program.preroll+452.8-n*program.segment))<1e-6 &&
       notes.slice(1).every((p,i)=>Math.abs(p.t-notes[i].t-notes[i].duration)<1e-6));
+    ctx.outputLatency = .065;
+    roomMs += 40;
+    record("quartet: the stage follows the scheduled audio through minor room drift and output delay",
+      Math.abs(player.playhead() - 452.735) < 1e-6);
     roomMs = (program.duration-.4)*1000; player.sync(true);
     record("quartet: clock correction retires old voices and requests the end of the program",
       notes.every(p=>p.node.stopped) && pending.at(-1).url.endsWith("/"+(program.count-1)+".aac"));
@@ -55955,7 +56118,7 @@ const qualityFramebufferChecks = async () => {
   }
   const context = { gl, canvas, window: { devicePixelRatio: 2 }, MAX_PIXELS: 2.6e6,
     settings: { dpr: 1.5, msaa: 2, bloom: true, shafts: true }, maxSamples: 2, res: {}, size: {},
-    createTexture: allocate, createRenderbuffer: allocate, DRAW_BOTH: [] };
+    createTexture: allocate, createRenderbuffer: allocate, DRAW_BOTH: [], DRAW_COLOR: [] };
   const r = runInNewContext(`(() => {
     let width, height, dpr, pw, ph, scale = 1;
     ${extract("destroyFbo", "    const buildFbo =")}
@@ -55971,10 +56134,11 @@ const qualityFramebufferChecks = async () => {
     }
     const beforeLow = res.fbo; settings = { ...settings, dpr: 1 }; resize();
     const resized = res.fbo !== beforeLow && canvas.width === 1920 && canvas.height === 1080;
+    const compact = !res.fbo.bright && res.fbo.ping.length === 1 && !res.fbo.wide && !!res.fbo.depth;
     const beforeRepeat = res.fbo; resize(); const repeated = res.fbo === beforeRepeat;
     destroyFbo(); const disposed = liveCount() === 0 && res.fbo === null;
     resize(); const restored = res.fbo !== beforeRepeat && liveCount() > 0;
-    destroyFbo(); return { reused, replacements, resized, repeated, disposed, restored, released: liveCount() === 0 };
+    destroyFbo(); return { reused, replacements, resized, compact, repeated, disposed, restored, released: liveCount() === 0 };
   })()`, { ...context, countCreated: () => created, countWrites: () => writes, isLive: handle => live.has(handle), liveCount: () => live.size });
   record("quality framebuffer: capped tiers and repeated resizes preserve identical targets, every changed attachment configuration rebuilds and disposal permits fresh restoration", Object.values(r).every(Boolean), JSON.stringify({ ...r, created, deleted, writes }));
 };
@@ -56133,7 +56297,11 @@ const raceRigChecks = async () => {
     // The chapel filters compressed glyph rows (-3), the bear samples its ice volume (-4),
     // and velvet rugs use a separate pile response (-5) without sampling the rain atlas.
     // Ember Den adds filtered moon and lantern reflections and opt-in slab clouding.
-    "39a748e1491591591f0dc598fdce68d2418a616c909cbe2419bff8497302b723",
+    // The moonlit surface follows the fourth-power chapel rim and breaks lamp highlights into ripples.
+    // Ember Den's moonlit water adds garden shallows, swash and travelling silver facets.
+    // Only moonlitWater changes here, with backwash, cloud shadows and distance haze.
+    // Phase 5 adds filtered shallows, crest light and broken lamp trails in moonlitWater.
+    "b860a1192f5d5c1237dae9531398d6ef340608a4125391693b1efc427ff23dac",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
@@ -63490,7 +63658,7 @@ const dsbIntegrationCheckpoint={name:"dsb integration checkpoint",why:"contract:
       await b.evaluate(`__ooga.dsb[${JSON.stringify(menu)}].open()`);
       const isolated=await b.evaluate(`(()=>{const s=document.getElementById("sheet"),modal=document.querySelector(${JSON.stringify(selector)}),focused=document.activeElement;window.dispatchEvent(new Event("resize"));document.getElementById("sheet-toggle").focus();return !!s.closest("[inert]")&&modal.contains(focused)&&document.activeElement===focused&&BL.dsbMenuShell.count===1;})()`);
       record("DSB integration: "+id+" modal keeps the global sheet inert and retains focus after a panel layout change",isolated);
-      record("DSB modes: "+id+" menu retains the Ooga and its mode when X or the portrait is pressed",await b.evaluate(`(()=>{const P=__ooga.pilot,cave=P.player,aiming=cave.weapon.aiming;BL.scenes.dsb.onKey(new KeyboardEvent("keydown",{key:"x",code:"KeyX",cancelable:true}));document.getElementById("mode-hud").click();return P.player===cave&&cave.weapon.aiming===aiming&&__ooga.dsb[${JSON.stringify(menu)}].isOpen;})()`));
+      record("DSB modes: "+id+" menu keeps focus and mode without opening the profile on X or a portrait tap",await b.evaluate(`(()=>{const P=__ooga.pilot,cave=P.player,aiming=cave.weapon.aiming;BL.scenes.dsb.onKey(new KeyboardEvent("keydown",{key:"x",code:"KeyX",cancelable:true}));document.getElementById("mode-hud").click();return P.player===cave&&cave.weapon.aiming===aiming&&__ooga.dsb[${JSON.stringify(menu)}].isOpen&&!document.querySelector(".profile-dialog[open]");})()`));
       await b.key("Escape");
       record("DSB integration: closing "+id+" restores global menu without changing saved state",await b.evaluate('!document.getElementById("sheet").closest("[inert]")&&document.getElementById("sheet").dataset.open==="true"&&BL.dsbMenuShell.count===0'));
     }
