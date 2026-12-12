@@ -132,7 +132,8 @@
     const step = (now, calm, audio, audible) => {
       if (!active) return Infinity;
       const t = (now - epoch) * .001;
-      const done = t >= 22;
+      // The last chapel garden bay fades out at about 22.73 s.
+      const done = t >= 23;
       const still = calm ? .38 * pulse(t, 10, 10) : 0;
       for (let i = 0; i < crowns.length; i++) crowns[i].glow = 1 + .66 * (calm ? still : pulse(t, 3.8, 2.5));
       for (let i = 0; i < lanterns.length; i++) {
