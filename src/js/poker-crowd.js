@@ -850,7 +850,7 @@
             slideTo(m, s.x, s.z, s.yaw, .42, "serve");
           } else {
             const g = m.customer;
-            settle(m, g ? Math.atan2(g.tz-m.x,g.tx-m.z) : s.yaw, "serve", SERVE);
+            settle(m, g ? Math.atan2(g.tx-m.x,g.tz-m.z) : s.yaw, "serve", SERVE);
           }
         }
       }
