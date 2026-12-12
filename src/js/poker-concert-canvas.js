@@ -7,19 +7,27 @@
   const meshes = new WeakMap();
   function mesh(g) {
     if (meshes.has(g)) return meshes.get(g);
-    const ids = [], surface = [], v = g.verts, vertices = [], intern = new Map(), materials = new Map();
+    const ids = [], surface = [], v = g.verts, vertices = [];
+    // Weld identical positions and materials by value. Verify collisions
+    // against the original numbers, without stringifying every coordinate.
+    const slots = new Int32Array(1 << Math.ceil(Math.log2(2*Math.max(1,v.length/3,g.faces.length))));
+    const mask=slots.length-1;
+    const hash=(x,y,z)=>{
+      const h=Math.imul(x*65536,73856093)^Math.imul(y*65536,19349663)^Math.imul(z*65536,83492791);
+      return h^(h>>>16);
+    };
     const welded = new Uint32Array(v.length / 3);
     for (let i = 0; i < v.length; i += 3) {
-      const key = v[i] + "," + v[i+1] + "," + v[i+2];
-      let offset = intern.get(key);
-      if (offset === undefined) {
-        offset = vertices.length;
-        vertices.push(v[i],v[i+1],v[i+2]);
-        intern.set(key,offset);
-      }
-      welded[i/3] = offset;
+      const x=v[i],y=v[i+1],z=v[i+2];
+      let slot=hash(x,y,z)&mask,at;
+      while((at=slots[slot]-1)>=0 && (vertices[at]!==x || vertices[at+1]!==y || vertices[at+2]!==z))slot=(slot+1)&mask;
+      if(at<0){at=vertices.length;slots[slot]=at+1;vertices.push(x,y,z)}
+      welded[i/3]=at;
     }
-    for (const f of g.faces) {
+    slots.fill(0);
+    const cursor=BL.compactGeometry?.storageOf(g) ? BL.compactGeometry.createCursor(g) : null;
+    for(let index=0;index<g.faces.length;index++){
+      const f=cursor ? BL.compactGeometry.readFace(g,index,cursor) : g.faces[index];
       // A lathe closing at radius zero repeats the centre. Its first
       // triangle collapses, but the remaining triangle still caps the rim.
       const ix = f.i;
@@ -29,14 +37,13 @@
       const u = v[c]-v[a], w = v[c+1]-v[a+1], t = v[c+2]-v[a+2];
       const nx = y*t-z*w, ny = z*u-x*t, nz = x*w-y*u, len = Math.hypot(nx,ny,nz);
       if (!len) continue;
-      const normal = [Math.fround(nx/len),Math.fround(ny/len),Math.fround(nz/len)];
-      const material = [...normal,...f.color,f.emissive || 0], key = material.join(",");
-      let k = materials.get(key);
-      if (k === undefined) {
-        k = surface.length/7;
-        materials.set(key,k);
-        surface.push(...material);
-      }
+      const fx=Math.fround(nx/len),fy=Math.fround(ny/len),fz=Math.fround(nz/len);
+      const r=f.color[0],green=f.color[1],blue=f.color[2],e=f.emissive||0;
+      let slot=(hash(fx,fy,fz)^Math.imul(r,673)^Math.imul(green,127)^Math.imul(blue,53)^(e*1024))&mask,at;
+      while((at=slots[slot]-1)>=0 && (surface[at]!==fx || surface[at+1]!==fy || surface[at+2]!==fz ||
+        surface[at+3]!==r || surface[at+4]!==green || surface[at+5]!==blue || surface[at+6]!==e))slot=(slot+1)&mask;
+      if(at<0){at=surface.length;slots[slot]=at+1;surface.push(fx,fy,fz,r,green,blue,e)}
+      const k=at/7;
       for (let j=first;j<ix.length;j++) {
         if (welded[ix[0]] !== welded[ix[j]]) ids.push(welded[ix[0]],welded[ix[j-1]],welded[ix[j]],k);
       }
@@ -44,7 +51,7 @@
     const m = {v:Float32Array.from(vertices), triangles:Uint32Array.from(ids), surface:Float32Array.from(surface)};
     meshes.set(g,m);return m;
   }
-  function layer(moving) {
+  function layer(moving, deck=false) {
     const dynamic=new Set(moving), staticView=new Float64Array(16);
     const stillBounds=new Int32Array(4);
     let stillPixels,stillDepth,haveStill=false,stillLens=0,stillOrtho=0,stillPerspective=0,stillNear=0,stillFar=0;
@@ -52,6 +59,7 @@
     const worldView=BL.math.mat4.create(), colors=new WeakMap();
     let image,pixels,depth,W,H,projected=new Float32Array(0),viewDepth=new Float32Array(0);
     const clipped=new Float64Array(12);
+    let samples=1,focal;
     let view,frame,light,lights,count,lightingChanged,previous=new Float32Array(64);
     let x0,y0,x1,y1;
     function differentMatrix(a,b){
@@ -86,13 +94,13 @@
     // edge in camera space before dividing, including when a vertex is behind the eye.
     function clippedTriangle(a,b,c,ink) {
       let n=0;
-      const p=projected, near=frame.near, nearScale=frame.focal/(frame.perspective*near+frame.ortho);
+      const p=projected, near=frame.near, nearScale=focal/(frame.perspective*near+frame.ortho);
       for(let i=0,prev=c;i<3;i++){
         const next=i===0?a:i===1?b:c, dp=viewDepth[prev/3],dn=viewDepth[next/3];
         if((dp>near)!==(dn>near)){
           const fraction=(near-dp)/(dn-dp);
-          const scp=dp>near?(dp*frame.perspective+frame.ortho)/frame.focal:1;
-          const scn=dn>near?(dn*frame.perspective+frame.ortho)/frame.focal:1;
+          const scp=dp>near?(dp*frame.perspective+frame.ortho)/focal:1;
+          const scn=dn>near?(dn*frame.perspective+frame.ortho)/focal:1;
           const xp=(p[prev]-W*.5)*scp, yp=(p[prev+1]-H*.5)*scp;
           clipped[n++]=W*.5+(xp+fraction*((p[next]-W*.5)*scn-xp))*nearScale;
           clipped[n++]=H*.5+(yp+fraction*((p[next+1]-H*.5)*scn-yp))*nearScale;
@@ -139,7 +147,7 @@
       const p=projected;
       for(let i=0;i<v.length;i+=3){
         const x=v[i],y=v[i+1],z=v[i+2],d=-(a[2]*x+a[6]*y+a[10]*z+a[14]);
-        const q=1/(frame.perspective*d+frame.ortho),scale=d>frame.near?frame.focal*q:1;
+        const q=1/(frame.perspective*d+frame.ortho),scale=d>frame.near?focal*q:1;
         viewDepth[i/3]=d;
         p[i]=W*.5+(a[0]*x+a[4]*y+a[8]*z+a[12])*scale;
         p[i+1]=H*.5-(a[1]*x+a[5]*y+a[9]*z+a[13])*scale;
@@ -178,9 +186,12 @@
       visit(node);
       for(const child of node.children)drawStatic(child);
     }
-    return (root,f,emit)=>{
+    function begin(f){
       frame=f;view=f.view;light=f.light;lights=f.lights;count=f.count;
-      W=f.width;H=f.height;
+      // Supersample small deck views so thin rails, cuffs and chips contribute
+      // coverage even between display pixels. Keep large buffers at native size.
+      samples=deck && f.width*f.height<=540000 ? 2 : 1;
+      W=f.width*samples;H=f.height*samples;focal=f.focal*samples;
       if(!image || image.width!==W || image.height!==H){
         canvas.width=W;canvas.height=H;image=ctx.createImageData(W,H);pixels=new Uint32Array(image.data.buffer);depth=new Float32Array(W*H);
         stillPixels=new Uint32Array(W*H);stillDepth=new Float32Array(W*H);haveStill=false;
@@ -188,18 +199,57 @@
       lightIndex=0;lightingChanged=false;
       track(f.ambient);track(f.diffuse);track(f.sky);track(f.ground);track(f.direct);for(const n of light)track(n);
       track(count);for(let i=0;i<count*8;i++)track(lights[i]);
+    }
+    function clear(){
+      depth.fill(0);pixels.fill(0);x0=W;y0=H;x1=y1=-1;
+    }
+    if(deck){
+      // Keep a stationary colour/depth pass. Once a node moves it joins the
+      // live pass. A changed, hidden or removed solid invalidates its old pixels.
+      const fixed=[],live=[],animated=new WeakSet();
+      let changed,n,m,stable;
+      return {
+        start(f){begin(f);stable=haveStill && !differentMatrix(f.view,staticView);changed=false;n=m=0},
+        visit(node){
+          const last=colors.get(node);
+          if(last ? last.mesh!==meshes.get(node.geometry) || last.glow!==node.glow || differentMatrix(node.world,last.w) : stable) {
+            animated.add(node);
+          }
+          if(animated.has(node))live[m++]=node;
+          else {
+            if(fixed[n]!==node)changed=true;
+            fixed[n++]=node;
+          }
+        },
+        finish(emit){
+          changed=changed || n!==fixed.length;
+          fixed.length=n;live.length=m;
+          restore(frame,changed,null,fixed);
+          for(const node of live)visit(node);
+          finish(frame,emit);
+        }
+      };
+    }
+    return (root,f,emit)=>{
+      begin(f);
       // The bandstand and furnishings can stay fixed while the bows, arms and lounge staff move.
       // Reuse the exact colour and depth for that same view. Moving the camera rebuilds the static layer.
       const changed=staticChanged(root);
+      restore(f,changed,root);
+      for(const part of moving)S.traverseVisible(part,visit);
+      finish(f,emit);
+    };
+    function restore(f,changed,root,fixed){
       if(changed || !haveStill || lightingChanged || stillNear!==f.near || stillFar!==f.far || stillLens!==f.focal || stillOrtho!==f.ortho || stillPerspective!==f.perspective || differentMatrix(view,staticView)){
-        depth.fill(0);pixels.fill(0);x0=W;y0=H;x1=y1=-1;
-        drawStatic(root);
+        clear();
+        if(root)drawStatic(root);else for(const node of fixed)visit(node);
         stillBounds[0]=x0;stillBounds[1]=y0;stillBounds[2]=x1;stillBounds[3]=y1;haveStill=true;stillDepth.set(depth);stillPixels.set(pixels);staticView.set(view);
         stillNear=f.near;stillFar=f.far;stillLens=f.focal;stillOrtho=f.ortho;stillPerspective=f.perspective;
       }else{
         depth.set(stillDepth);pixels.set(stillPixels);x0=stillBounds[0];y0=stillBounds[1];x1=stillBounds[2];y1=stillBounds[3];
       }
-      for(const part of moving)S.traverseVisible(part,visit);
+    }
+    function finish(f,emit){
       if(x1<x0)return;
 
       // Depth sorting by small tiles keeps nearer guards, the bear and visitors in front of the stage.
@@ -216,12 +266,55 @@
             pixels[at]=(255<<24)|(Math.round(((col>>16)&255)*keep+f.fogRgb[2]*fog)<<16)|(g<<8)|r;
           }
         }
-        emit(canvas,x,y,w,h,-d);
+        emit(canvas,x/samples,y/samples,w/samples,h/samples,-d,true,samples);
       }
       // Edge tiles also composite their transparent margins when the bay moves.
       const left=(x0>>4)*TILE,top=(y0>>4)*TILE;
       ctx.putImageData(image,0,0,left,top,Math.min(W,((x1>>4)+1)*TILE)-left,Math.min(H,((y1>>4)+1)*TILE)-top);
     };
   }
-  BL.pokerConcertCanvas={layer};
+  function deck(){
+    // Keep the hall visible behind the ice and the games above it. Mixing
+    // both depths within one tile would put chairs behind the frozen lid.
+    const {deck:floor,x0,x1,z0,z1}=BL.pokerTreasuryLayout.bounds;
+    const front=layer([],true),back=layer([],true);
+    let view, tile;
+    const behind=(canvas,x,y,w,h,d,above,scale)=>tile(canvas,x,y,w,h,d,false,scale);
+    return {
+      floor,
+      begin(frame,eye){
+        if(eye.y<floor || eye.z>z1 || eye.z<z0-40 || eye.x<x0-20 || eye.x>x1+20 || frame.fogNear<1e8)return false;
+        // Looking out to sea from the stage, the ordinary painter has
+        // almost nothing beyond the quartet to do.
+        if(eye.z<z0+6 && frame.view[10]>.8 && frame.focal>frame.width*.6)return false;
+        view=frame.view;
+        front.start(frame);back.start(frame);return true;
+      },
+      submit(node){
+        const g=node.geometry;
+        // Near-field art, alpha, projected images and clipped surfaces stay
+        // on the painter. Distant cards have real geometry for each print layer.
+        if(!g.faces?.length || g.dynamic || g.glassOpacity || g.glass || g.twoSided || g.lines?.length || g.imageSurface ||
+           g.clipPlane || g.clipSlab || g.clipSlab2 || g.clipMinY!==undefined || g.clipMaxY!==undefined ||
+           g.projective || g.reflector || g.lightBeam || g.portalSurface || g.lakeBody || g.lakeWaves ||
+           node.mirror || node.mirrorPortal || node.mirrorShard || node.mirrorRippleOnly || node.depthBias ||
+           node.ember || node.scorch || node.highlight || node.tip || node.smokeOpacity<1)return false;
+        const b=S.boundsOf(g),w=node.world,c=b.center;
+        const x=w[0]*c[0]+w[4]*c[1]+w[8]*c[2]+w[12];
+        const y=w[1]*c[0]+w[5]*c[1]+w[9]*c[2]+w[13];
+        const z=w[2]*c[0]+w[6]*c[1]+w[10]*c[2]+w[14];
+        const radius=b.radius*Math.sqrt(Math.max(w[0]**2+w[1]**2+w[2]**2,w[4]**2+w[5]**2+w[6]**2,w[8]**2+w[9]**2+w[10]**2));
+        const distance=-(view[2]*x+view[6]*y+view[10]*z+view[14])-radius;
+        if(distance<(node.layerAnchor ? 10 : 6))return false;
+        (y>=floor-.1 ? front : back).visit(node);
+        return true;
+      },
+      finish(emit){
+        tile=emit;
+        back.finish(behind);front.finish(emit);
+        tile=null;
+      }
+    };
+  }
+  BL.pokerConcertCanvas={layer,deck};
 })();

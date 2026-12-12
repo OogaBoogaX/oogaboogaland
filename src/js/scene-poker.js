@@ -4143,6 +4143,7 @@
     };
     treasury=preparedTreasury;preparedTreasury=null;
     salons = BL.pokerSalons.build(ctx.renderer.kind === "canvas2d", treasury.storageDoor, game.state.emberDen,registerLounge,ctx.renderer.prepareGeometry); S.addChild(root, salons.root);
+    if(ctx.renderer.kind==="canvas2d")renderOpts.canvasSolids=BL.pokerConcertCanvas.deck();
     renderOpts.iceAt=p=>treasury.iceAt(p) || salons.high.bear.iceAt(p,treasury.iceGrain);
     gameTables=room.tables.concat(salons.high.poker);
     chips = BL.pokerChips.create(gameTables, ctx.renderer.kind === "canvas2d"); sortPosed = new Uint8Array(CHAIRS);
@@ -5248,7 +5249,7 @@
     unlistenRollers();unlistenRollers=null;rollerState=null;
     endBeam();if(rollerBeam){rollerBeam.dispose();rollerBeam=null;}shardNodes.length=0;guardHeading=NaN;shownImpact=launchFrom.event=-1;
     suiteVisit.dispose();suiteVisit=null;
-    unlistenExhibits();unlistenExhibits=null;delete renderOpts.iceAt;treasury=null;stationActive=-1;
+    unlistenExhibits();unlistenExhibits=null;delete renderOpts.iceAt;delete renderOpts.canvasSolids;treasury=null;stationActive=-1;
     photo.dispose();photo=null;basement=terraceScope=updateWall=shownWins=null;
     telescope.dispose(); telescope = null; byScope = false;
     roomLeave.removeEventListener("close", roomLeaveClosed); roomLeave.removeEventListener("click", onRoomLeave);

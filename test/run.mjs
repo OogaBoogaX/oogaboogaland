@@ -42343,6 +42343,43 @@ scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker 
   record("Canvas music bay clears a moving tile's edges and leaves glass to the alpha painter",
     bay.moved && bay.matches && bay.delegated,JSON.stringify(bay));
 
+  const deck=await b.evaluate(`(() => {
+    const pass=BL.pokerConcertCanvas.deck(),floor=pass.floor;
+    const frame={width:48,height:32,view:BL.math.mat4.create(),near:.1,far:100,focal:12,perspective:1,ortho:0,
+      light:[0,0,1],lights:[],count:0,ambient:1,diffuse:0,sky:0,ground:0,direct:0,fogNear:1e8,fogFar:1e8+1};
+    const eye={x:0,y:floor+1,z:-50};
+    frame.view[13]=-eye.y;frame.view[14]=-eye.z;
+    const g={verts:[-1,-1,0,1,-1,0,1,1,0,-1,1,0],faces:[{i:[0,1,2,3],color:[255,120,20]}]};
+    const make=y=>{
+      const node=BL.scene.createNode({geometry:g});
+      node.world[13]=y;node.world[14]=-62;
+      return node;
+    };
+    const upper=make(floor+1),lower=make(floor-2);
+    const paint=(layer,nodes)=>{
+      const out=document.createElement("canvas");out.width=48;out.height=32;
+      const ctx=out.getContext("2d");let bands=0;
+      if(!layer.begin(frame,eye))throw Error("deck pass inactive");
+      for(const node of nodes)if(!layer.submit(node))throw Error("unbatched solid");
+      // Like the painter, queue the tiles until finish uploads both buffers.
+      const tiles=[];
+      layer.finish((canvas,x,y,w,h,d,above,k)=>tiles.push({canvas,x,y,w,h,above,k}));
+      for(const {canvas,x,y,w,h,above,k} of tiles){
+        bands|=above?2:1;ctx.drawImage(canvas,x*k,y*k,w*k,h*k,x,y,w,h);
+      }
+      return {bands,p:ctx.getImageData(0,0,48,32).data};
+    };
+    const first=paint(pass,[upper,lower]),held=paint(pass,[upper,lower]);
+    upper.world[12]=6;
+    const moved=paint(pass,[upper]),fresh=paint(BL.pokerConcertCanvas.deck(),[upper]);
+    const glass=make(floor+1);glass.geometry={...g,glassOpacity:.5};
+    const close=make(floor+1);close.world[14]=-51;
+    return first.bands===3 && first.p.some(v=>v) && first.p.every((v,i)=>v===held.p[i]) &&
+      moved.bands===2 && moved.p.some((v,i)=>v!==first.p[i]) && moved.p.every((v,i)=>v===fresh.p[i]) &&
+      !pass.submit(glass) && !pass.submit(close) && !pass.begin(frame,{...eye,y:floor-1});
+  })()`);
+  record("Canvas deck separates the ice layers, clears changed and departed players and delegates glass and close-ups",deck);
+
   // The fog bank from the walkway (its flat shapes, no instanced beams) and the bridge in the fog, painted on Canvas 2D.
   const fogLite = await b.evaluate(`(() => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, RO = BL.scenes.poker.renderOpts;
