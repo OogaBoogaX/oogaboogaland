@@ -891,7 +891,7 @@
     const style = (m, walking) => {
       const p = m.parts, ph = m.phase, swing = walking ? Math.sin(ph) : 0;
       let lean = 0, headX = 0;
-      m.root.rotation.z = 0;
+      p.head.rotation.z = m.root.rotation.z = 0;
       if (m.type === "highRoller") {
         lean = -0.08;
         p.armR.rotation.x = -0.2 - swing * 0.06; p.armL.rotation.x = -0.2 + swing * 0.06;
@@ -911,10 +911,12 @@
         const phase = m.spot?.kind === "group" ? conversation + m.spot.yaw : m.gesture;
         const voice = Math.max(0, Math.sin(phase)), listen = Math.max(0, -Math.sin(phase));
         const beat = .5 + .5 * Math.sin(3.1 * m.gesture + m.index);
-        const talk = voice * voice * (.53 + .47 * beat);
+        const accent = Math.max(0, Math.sin(m.gesture * .83 + m.index));
+        const talk = voice * voice * (.35 + .46 * beat + .19 * accent);
         p.armL.rotation.x -= .72 * talk;
         p.armL.rotation.z += .18 * talk * beat;
-        const nod = listen * listen * beat;
+        const nod = listen * listen * beat * (.55 + .45 * accent);
+        p.head.rotation.z = .072 * listen * Math.sin(m.gesture + m.index);
         headX += .16 * nod - .067 * talk;
         lean += .052 * listen + .026 * nod;
       }
@@ -925,6 +927,7 @@
         lean += GAME_LEAN + .08*rest + (m.gameLean > 0 ? GAME_IN : 0);
         p.armL.rotation.x -= .22 + .36*rest;
       }
+      if (!quiet && m.armUp > .01) lean -= .06 * m.armUp;
       leanBody(m, lean);
       if (m.betK > 0.01) p.armR.rotation.x += (BET_ARM - p.armR.rotation.x) * m.betK;
       if (m.shrugK > 0.01) { p.armR.rotation.z -= SHRUG * m.shrugK; p.armL.rotation.z += SHRUG * m.shrugK; p.armL.rotation.x += (-0.7 - p.armL.rotation.x) * m.shrugK; headX += 0.1 * m.shrugK; }
@@ -932,8 +935,10 @@
       if (m.shake > 0) p.armR.rotation.x = -2.3 + 0.28 * Math.sin(m.shake * 30);
       else if (m.toss > 0) { const k = 1 - m.toss / TOSS; p.armR.rotation.x = -2.3 + 1.5 * k * k * (3 - 2 * k); }
       if (m.armUp > 0.01) {
-        const k = m.armUp, wave = Math.sin(m.cheer * 14) * 0.35;
+        // Let spectators react at different speeds to the same win.
+        const k = m.armUp, wave = quiet ? 0 : Math.sin(m.cheer * (11 + m.index % 5) + m.index) * .35;
         p.armR.rotation.x += (-2.6 + wave - p.armR.rotation.x) * k; p.armL.rotation.x += (-2.6 - wave - p.armL.rotation.x) * k;
+        if (!quiet) p.head.rotation.z = k * wave * .24;
         headX -= 0.15 * k;
       } else if (m.handUp > 0.01) {
         p.armL.rotation.x += (-2.7 - p.armL.rotation.x) * m.handUp;

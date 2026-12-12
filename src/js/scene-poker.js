@@ -4797,7 +4797,10 @@
     const depth=clamp((C.FRONT_Z-heard.x)/4,0,1);
     const chapel=heardZone===C.ZONE.CHAPEL ? .6+.4*depth*depth*(3-2*depth) :
       heardZone===C.ZONE.BRIDGE || heardZone===C.ZONE.ISLAND ? .6*along*along*(3-2*along) : 0;
-    const through = salon===0 ? doorOpen*clamp(1-Math.hypot(heard.x-C.FRONT_Z,heard.z+C.X)/14,0,1) : 1;
+    // Evaluate both fades at the opening, including its full width.
+    // Begin closing down the outside sound just past the threshold.
+    const aperture = Math.hypot(heard.x-C.FRONT_Z,Math.max(0,Math.abs(heard.z+C.X)-C.DOOR_HALF));
+    const through = salon===0 ? doorOpen*clamp(1-aperture/14,0,1) : 1;
     const doorPass = through*through*(3-2*through)*(1-.55*depth*depth*(3-2*depth));
     audio.update(dt, EAR, elapsed, engineBlockAge, chapel, doorPass);
     if(tubeFx){
@@ -4994,11 +4997,11 @@
     applyFill(fillK);
     // Hold the two endpoints exactly. Soften the glare in the mist without
     // changing its sheets, the bridge lamps or the chapel's projected light.
-    renderOpts.bloomStrength=hallFill.bloomStrength+(loungeFill.bloomStrength-hallFill.bloomStrength)*fillK-.038*veil.sky;
+    renderOpts.bloomStrength=hallFill.bloomStrength+(loungeFill.bloomStrength-hallFill.bloomStrength)*fillK-.038*smooth(veil.sky);
     fogFill(fillK);
     // The desert's bounced light comes up with the clearing mist and falls away at the chapel sill.
     if(chapelLit){
-      const gardenLight=(1-veil.sky)*(1-fillK);
+      const gardenLight=smooth(1-veil.sky)*(1-fillK);
       renderOpts.ambientFloor+=(.78-renderOpts.ambientFloor)*gardenLight;
       renderOpts.directStrength+=(.48-renderOpts.directStrength)*gardenLight;
     }
