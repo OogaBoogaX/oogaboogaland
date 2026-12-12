@@ -867,16 +867,16 @@
 
     // A bell strike takes the two existing room oscillators. Its fundamental carries across the hall
     // and the shorter, inharmonic overtone gives the attack a brass edge. Both follow the room mute.
-    const blockChime = (x,z) => {
+    const blockChime = (x,z, cathedral = false) => {
       if (!ready) return;
       place(x,z);
       AT.level = 0.28 + 0.72*AT.level;
       const now = ctx.currentTime;
       roomSines.forEach((v,i) => {
         v.osc.frequency.cancelScheduledValues(now);
-        v.osc.frequency.setValueAtTime(i ? 1327 : 587.33,now);
+        v.osc.frequency.setValueAtTime(cathedral ? (i ? 391.5 : 146.83) : (i ? 1327 : 587.33),now);
         v.filter.frequency.setValueAtTime(520+4580*bellPass,now);
-        taps(v,1,0,i ? 0.17 : 0.38,i ? 0.85 : 2.2,now,0.007);
+        taps(v,1,0,i ? 0.17 : 0.38,cathedral ? (i ? 1.6 : 4.2) : (i ? 0.85 : 2.2),now,0.007);
         v.bell=true; v.gate.gain.setValueAtTime(bellPass,now);
       });
       stats.blockChimes++;
