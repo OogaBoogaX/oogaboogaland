@@ -988,7 +988,7 @@ vec3 moonlitWater(out vec3 bright) {
   // The garden rim is a superellipse. Its gradient gives an outward
   // normal and converts the implicit distance to metres near the stones.
   vec2 shore=(p-uWaterShore.xy)*uWaterShore.zw;
-  float lace=0.0;
+  float lace=0.0, shelf=0.0;
   if (max(abs(shore.x),abs(shore.y))<1.16 && swell>0.0) {
     vec2 square=shore*shore;
     vec2 grad=4.0*square*shore*uWaterShore.zw;
@@ -997,7 +997,12 @@ vec3 moonlitWater(out vec3 bright) {
     float reach=1.0-smoothstep(.2,4.8,dist);
     float wave=sin(5.3*dist+2.3*t+roll*4.0+crossSea);
     slope+=grad*inv*(.092*reach*swell*wave);
-    lace=reach*fine*smoothstep(.46,1.18,wave+.7*chop)*(.55+.62*roll);
+    // Translucent shallows and broken swash follow the actual garden rim.
+    // Keep the narrow lip out of distant, subpixel views.
+    shelf=(1.0-smoothstep(.0,6.5,dist+.85*roll))*swell;
+    float lip=dist-.48-.29*sin(1.67*t+3.0*roll)-.34*crossSea;
+    float wash=(1.0-smoothstep(.06,.49,abs(lip)))*smoothstep(-.28,.21,chop+roll);
+    lace=fine*(.74*wash+reach*smoothstep(.56,1.16,wave+.82*chop)*(.42+.58*roll));
   }
   vec3 n=normalize(vec3(slope.x,1.0,slope.y));
   vec3 eye=normalize(uEye-vWorld),r=reflect(-eye,n);
@@ -1005,20 +1010,23 @@ vec3 moonlitWater(out vec3 bright) {
   float sky=smoothstep(-.08,.44,r.y);
   vec3 deep=mix(vec3(.014,.105,.16),vec3(.028,.35,.39),.5+swell*(roll+.36*crossSea));
   vec3 reflection=mix(vec3(.038,.10,.18),vec3(.19,.40,.54),sky);
+  deep=mix(deep,vec3(.035,.47,.43)+vec3(.05,.16,.13)*crossSea,.72*shelf);
   vec3 col=mix(deep,reflection,.24+.68*fres);
   // A broad ribbon of moonshine and small, silver facets in its core.
   float moon=max(dot(r,uLightDir),0.0);
-  float silver=(.38*pow(moon,32.0)+1.8*pow(moon,340.0))*swell;
+  // Short, travelling facets catch the core while the long swell carries the halo.
+  float facet=smoothstep(-.13,.29,chop+.48*roll-.36*crossSea);
+  float silver=(.34*pow(moon,32.0)+(1.62+fine*(1.84*facet-.72))*pow(moon,340.0))*swell;
   float crest=smoothstep(.20,.42,chop+.43*crossSea)*fine;
   vec3 light=vec3(.69,.87,1.0)*silver+vec3(.088,.36,.40)*crest*sky;
-  light+=vec3(.28,.76,.74)*lace;
+  light+=vec3(.53,.87,.85)*lace;
   // Only the nearest lamp along the bank contributes. Break its warm pool
   // into fragments with the same wave normals that catch the moon.
   float bank=abs(p.y)-uWaterLamps.z;
   if (uWaterLamps.w>0.0 && abs(bank)<8.0) {
     float along=uWaterLamps.x-p.x;
     float post=clamp(floor(along/uWaterLamps.w+.5)*uWaterLamps.w,0.0,uWaterLamps.x-uWaterLamps.y);
-    float offset=along-post+slope.x*(1.6+abs(bank)*1.12);
+    float offset=along-post+slope.x*(1.6+abs(bank)*1.12)+.24*crossSea*bank*swell;
     float pool=exp2(-.72*offset*offset-.19*bank*bank);
     float fleck=chop+.64*crossSea+.16*sin(10.0*bank+roll*6.0-t*1.4);
     float glimmer=exp2(-5.2*offset*offset-.51*abs(bank))*smoothstep(.04,.42,fleck);
@@ -3067,13 +3075,16 @@ void main() {
       const f = { textures: [], renderbuffers: [], framebuffers: [], samples,
         width: pw, height: ph, bloom: settings.bloom, shafts: settings.shafts };
       f.color = createTexture(pw, ph, gl.RGBA8, gl.LINEAR);
-      f.bright = createTexture(pw, ph, gl.RGBA8, gl.LINEAR);
-      f.textures.push(f.color, f.bright);
+      // Low has neither bloom nor MSAA. Drop the second full-size color target
+      // and use the scene texture for the composite's zero-weight samplers.
+      f.bright = settings.bloom || samples ? createTexture(pw, ph, gl.RGBA8, gl.LINEAR) : null;
+      f.textures.push(f.color);
+      if (f.bright) f.textures.push(f.bright);
       f.resolve = gl.createFramebuffer();
       f.framebuffers.push(f.resolve);
       gl.bindFramebuffer(gl.FRAMEBUFFER, f.resolve);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, f.color, 0);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, f.bright, 0);
+      if (f.bright) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, f.bright, 0);
       if (samples > 0) {
         f.scene = gl.createFramebuffer();
         f.framebuffers.push(f.scene);
@@ -3102,12 +3113,13 @@ void main() {
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, f.depth, 0);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, f.scene);
-      gl.drawBuffers(DRAW_BOTH);
+      gl.drawBuffers(f.bright ? DRAW_BOTH : DRAW_COLOR);
       const bw = Math.max(1, pw >> 2), bh = Math.max(1, ph >> 2);
       f.bloomW = bw;
       f.bloomH = bh;
+      // Frost still needs the first reduced target even without bloom.
       f.ping = [];
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < (settings.bloom ? 2 : 1); i++) {
         const tex = createTexture(bw, bh, gl.RGBA8, gl.LINEAR);
         const fb = gl.createFramebuffer();
         gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
@@ -6220,7 +6232,7 @@ uniform float uDiffuseFloor;`)
       gl.viewport(0, 0, pw, ph);
       gl.clearColor(clear[0], clear[1], clear[2], 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.clearBufferfv(gl.COLOR, 1, ZERO4);
+      if (f.bright) gl.clearBufferfv(gl.COLOR, 1, ZERO4);
       // With no Matrix wave running, meshes the mirror cave's standing Matrix cannot reach (no cave or glyph faces, no
       // cave of their own, no living instances) and with no special water shade through the plain variant: the mesh
       // shader with all of that compiled out. Both take the frame's settings, the full one last.
@@ -6378,10 +6390,10 @@ uniform float uDiffuseFloor;`)
       gl.bindTexture(gl.TEXTURE_2D, f.color);
       gl.uniform1i(pg.composite.u.uScene, 0);
       gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, settings.bloom ? f.ping[1].tex : f.bright);
+      gl.bindTexture(gl.TEXTURE_2D, settings.bloom ? f.ping[1].tex : f.color);
       gl.uniform1i(pg.composite.u.uBloom, 1);
       gl.activeTexture(gl.TEXTURE2);
-      gl.bindTexture(gl.TEXTURE_2D, f.wide ? f.wide[1].tex : f.bright);
+      gl.bindTexture(gl.TEXTURE_2D, f.wide ? f.wide[1].tex : f.color);
       gl.uniform1i(pg.composite.u.uBloomWide, 2);
       // The sun's place on screen, when the sky is drawn, the sun is up and roughly ahead of the view.
       let shaft = 0;
@@ -6544,7 +6556,13 @@ uniform float uDiffuseFloor;`)
           if (records.has(g) && (!lods || records.has(lods.medium) && records.has(lods.far))) continue;
           if (lost || !pollPrograms()) return;
           recordFor(g);
-          if (lods) { recordFor(lods.medium); recordFor(lods.far); }
+          if (lods) {
+            // A large canopy and its two variants can each exhaust a slice.
+            if (performance.now() >= slice.until) { yield; slice.until = performance.now() + BL.buildTasks.SLICE_MS / 2; }
+            recordFor(lods.medium);
+            if (performance.now() >= slice.until) { yield; slice.until = performance.now() + BL.buildTasks.SLICE_MS / 2; }
+            recordFor(lods.far);
+          }
           // Half a construction slice: one large mesh can take as long again.
           if (performance.now() >= slice.until) { yield; slice.until = performance.now() + BL.buildTasks.SLICE_MS / 2; }
         }

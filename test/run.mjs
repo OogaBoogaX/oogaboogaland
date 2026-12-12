@@ -56105,7 +56105,7 @@ const qualityFramebufferChecks = async () => {
   }
   const context = { gl, canvas, window: { devicePixelRatio: 2 }, MAX_PIXELS: 2.6e6,
     settings: { dpr: 1.5, msaa: 2, bloom: true, shafts: true }, maxSamples: 2, res: {}, size: {},
-    createTexture: allocate, createRenderbuffer: allocate, DRAW_BOTH: [] };
+    createTexture: allocate, createRenderbuffer: allocate, DRAW_BOTH: [], DRAW_COLOR: [] };
   const r = runInNewContext(`(() => {
     let width, height, dpr, pw, ph, scale = 1;
     ${extract("destroyFbo", "    const buildFbo =")}
@@ -56121,10 +56121,11 @@ const qualityFramebufferChecks = async () => {
     }
     const beforeLow = res.fbo; settings = { ...settings, dpr: 1 }; resize();
     const resized = res.fbo !== beforeLow && canvas.width === 1920 && canvas.height === 1080;
+    const compact = !res.fbo.bright && res.fbo.ping.length === 1 && !res.fbo.wide && !!res.fbo.depth;
     const beforeRepeat = res.fbo; resize(); const repeated = res.fbo === beforeRepeat;
     destroyFbo(); const disposed = liveCount() === 0 && res.fbo === null;
     resize(); const restored = res.fbo !== beforeRepeat && liveCount() > 0;
-    destroyFbo(); return { reused, replacements, resized, repeated, disposed, restored, released: liveCount() === 0 };
+    destroyFbo(); return { reused, replacements, resized, compact, repeated, disposed, restored, released: liveCount() === 0 };
   })()`, { ...context, countCreated: () => created, countWrites: () => writes, isLive: handle => live.has(handle), liveCount: () => live.size });
   record("quality framebuffer: capped tiers and repeated resizes preserve identical targets, every changed attachment configuration rebuilds and disposal permits fresh restoration", Object.values(r).every(Boolean), JSON.stringify({ ...r, created, deleted, writes }));
 };
@@ -56284,7 +56285,8 @@ const raceRigChecks = async () => {
     // and velvet rugs use a separate pile response (-5) without sampling the rain atlas.
     // Ember Den adds filtered moon and lantern reflections and opt-in slab clouding.
     // The moonlit surface follows the fourth-power chapel rim and breaks lamp highlights into ripples.
-    "3b8446269594023f75d8034792eb9ff91e1739f28c175d60c9185b84ccdc5d65",
+    // Ember Den's moonlit water adds garden shallows, swash and travelling silver facets.
+    "07748a7c723161bf831fe2dc29193a00db8fdb6632fa4e20275a033ac3571b30",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));

@@ -901,11 +901,16 @@
       const wet = gain(0, room), stone = filter("lowpass", 2900, .68, null);
       for (const v of noises) v.pan.connect(stone);
       for (const v of roomSines) v.pan.connect(stone);
-      for (const [seconds, side, level] of [[.043, -.54, .15], [.071, .46, .10], [.118, -.18, .065]]) {
-        const delay = ctx.createDelay(.13), pan = panner(wet);
+      // The higher vault returns a darker, wider pair after the first stone
+      // reflections. Finite taps keep the tail bounded across room changes.
+      const vault = filter("lowpass", 1420, .54, null);
+      stone.connect(vault);
+      for (const [seconds, side, level] of [[.043, -.54, .15], [.071, .46, .10], [.118, -.18, .065],
+        [.181, .67, .047], [.267, -.72, .029]]) {
+        const delay = ctx.createDelay(.28), pan = panner(wet);
         delay.delayTime.value = seconds;
         pan.pan.value = side;
-        stone.connect(delay); delay.connect(gain(level, pan));
+        (seconds > .13 ? vault : stone).connect(delay); delay.connect(gain(level, pan));
       }
       return { water, wind, wash, breeze, lap, air, surf, gust, wet, inside: 0, outside: false };
     };
@@ -914,7 +919,8 @@
       const s = shore || (shore = openShore()), at = ctx.currentTime;
       const inside = Math.max(0, (chapel - .6) * 2.5);
       if (mixChanged(s.inside, inside, .004)) s.wet.gain.setTargetAtTime(s.inside = inside, at, .08);
-      const open = Math.min(1, chapel * 80) * transmission;
+      const fade = Math.min(1, chapel * 12);
+      const open = fade * fade * (3 - 2 * fade) * transmission;
       if (!open && !s.outside) return;
       // Convert the listener's world position to island radii. Surf grows
       // louder again at every parapet, following the fourth-power rim.

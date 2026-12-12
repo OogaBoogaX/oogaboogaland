@@ -348,12 +348,13 @@
   // five when the view is more than FAR_DEAL metres away, so the tables cost less while staying alive.
   const FAR_DEAL = 25, NEXT_FAR = 9;
   let dealerLag;
-  // Keep time at every table. On small screens, sample distant hands at staggered 8 Hz intervals.
+  // Keep time at every table. On small screens, sample distant hands at staggered intervals.
   const dealerStep = (i, dt, elapsed, distance2, focused) => {
     dealerLag[i] += dt;
-    if (!focused && compactFloor.matches && distance2 > 14 * 14) {
-      const phase = elapsed * 8 + i * .382;
-      if (Math.floor(phase) === Math.floor(phase - dt * 8)) return 0;
+    if (!focused && (compactFloor.matches || renderer.quality === "low") && distance2 > 14 * 14) {
+      const hz = renderer.quality === "low" && distance2 > FAR_DEAL * FAR_DEAL ? 5 : 8;
+      const phase = elapsed * hz + i * .382;
+      if (Math.floor(phase) === Math.floor(phase - dt * hz)) return 0;
     }
     const step = dealerLag[i]; dealerLag[i] = 0; return step;
   };
@@ -372,7 +373,6 @@
     if (k === 0) { Themes.light(renderOpts, renderer.kind); return; }
     const o = renderOpts, h = hallFill, l = loungeFill;
     o.sky = mix3(FILL.sky, h.sky, l.sky, k); o.ground = mix3(FILL.ground, h.ground, l.ground, k); o.direct = mix3(FILL.direct, h.direct, l.direct, k);
-    o.bloomStrength = h.bloomStrength + (l.bloomStrength - h.bloomStrength) * k;
     if (h.fog) { o.fog = mix3(FILL.fog, h.fog, l.fog, k); o.fogNear = h.fogNear + (l.fogNear - h.fogNear) * k; o.fogFar = h.fogFar + (l.fogFar - h.fogFar) * k; }
     else if (k >= .5) { o.fog = l.fog; o.fogNear = l.fogNear; o.fogFar = l.fogFar; }
     else if (o.fog) { delete o.fog; delete o.fogNear; delete o.fogFar; }
@@ -4582,7 +4582,7 @@
       const wind=calm?0:performance.now()*.001%3600;
       renderOpts.windTime=wind;
       const p=avatar.root.position,C=BL.pokerCrossing;
-      salons.gardenLife(dt,calm,wind,elapsed,Math.hypot(p.x-C.FRONT_Z,p.z+C.X),doorOpen,(now-blockLightStart)*.001);
+      salons.gardenLife(dt,calm,wind,elapsed,Math.hypot(p.x-C.FRONT_Z,p.z+C.X),doorOpen,(now-blockLightStart)*.001,renderer.quality,chapelPoint(p));
     }
     if(salon===0 || doorOpen>0)salons.wind(elapsed,calm,renderer.quality);
     if(salon===0)salons.heirlooms.update(dt,calm,renderer.quality,chapelPoint(avatar.root.position),audio);
@@ -4791,9 +4791,11 @@
     // The chapel's sound comes up along the bridge (0.6 of it by the landing) and whole across the doorway; the hall's
     // reaches into the nave through the open door, by the distance from it.
     const heardZone=C.worldZone(heard.x,heard.z), along=C.progress(heard.x);
-    const chapel=heardZone===C.ZONE.CHAPEL ? .6+.4*clamp((C.FRONT_Z-heard.x)/2,0,1) :
+    const depth=clamp((C.FRONT_Z-heard.x)/4,0,1);
+    const chapel=heardZone===C.ZONE.CHAPEL ? .6+.4*depth*depth*(3-2*depth) :
       heardZone===C.ZONE.BRIDGE || heardZone===C.ZONE.ISLAND ? .6*along*along*(3-2*along) : 0;
-    const doorPass = salon===0 ? .45*doorOpen*clamp(1-Math.hypot(heard.x-C.FRONT_Z,heard.z+C.X)/14,0,1) : 1;
+    const through = salon===0 ? doorOpen*clamp(1-Math.hypot(heard.x-C.FRONT_Z,heard.z+C.X)/14,0,1) : 1;
+    const doorPass = through*through*(3-2*through)*(1-.55*depth*depth*(3-2*depth));
     audio.update(dt, EAR, elapsed, engineBlockAge, chapel, doorPass);
     if(tubeFx){
       tubeFx=false;
@@ -4812,7 +4814,7 @@
     if (avatar.root.visible) { ownBody.x = avatar.root.position.x; ownBody.z = avatar.root.position.z; ownBody.radius = avatar.bodyRadius; crowdBodies.push(ownBody); }
     const remoteBodies = remotes.actors();
     for (let i = 0; i < remoteBodies.length; i++) crowdBodies.push(remoteBodies[i]);
-    crowd.update(dt, elapsed, camera, compactFloor.matches, calm);
+    crowd.update(dt, elapsed, camera, compactFloor.matches || renderer.quality === "low", calm);
     // The gaming tables after the crowd, so their cues reach guests already posed this frame and their staff and dice
     // are drawn where this frame leaves them.
     room.games.update(dt, camera, gameCtx);
@@ -4858,7 +4860,7 @@
       const distance2 = (p.x - camera.position.x) ** 2 + (p.z - camera.position.z) ** 2;
       const focused = seatTable === i || selected === i && (panel.focused || watching);
       const step = dealerStep(i, dt, elapsed, distance2, focused);
-      if (step) v.deal.update(step, !focused && distance2 > FAR_DEAL * FAR_DEAL);
+      if (step) v.deal.update(step, !focused && distance2 > FAR_DEAL * FAR_DEAL, calm);
       // A card landing puts its seat's pair back as dealt (flat), after this frame's peeks were bent: bent again now, so
       // a card already lifted never shows flat for a frame as the other lands.
       for (let j = 0; j < 9; j++) { const k = i * 9 + j; if (lifted[k]) liftCards(i, j, liftE[k * 2], liftE[k * 2 + 1]); }
@@ -4977,13 +4979,19 @@
     }
     renderOpts.characterProjection=salon===0?salons.projector:null;
     // The veil's light set: the hall's until the fog has closed, none in the thickest fog, then the chapel's, which holds
-    // on the island and inside alike; the chapel's fill eases in over the last 2 m before the sill and the first 2 m inside.
+    // on the island and inside alike; the chapel's fill eases in over the last 4 m before the sill and the first 4 m inside.
     const at=avatar.root.position;
     const lit=veil.set===2;
     if(lit!==chapelLit){chapelLit=lit;if(!lit)installHallLamps();}
-    const fillK=crossing===C.ZONE.CHAPEL ? .5+.5*clamp((C.FRONT_Z-at.x)/2,0,1) :
-      crossing===C.ZONE.ISLAND ? .5*clamp(1-Math.hypot(at.x-C.FRONT_Z,at.z+C.X)/2,0,1) : 0;
+    // Ease across the full width of the door, even walking off centre.
+    const outside=Math.hypot(at.x-C.FRONT_Z,Math.max(0,Math.abs(at.z+C.X)-C.DOOR_HALF));
+    const sill=crossing===C.ZONE.CHAPEL ? .5+.5*clamp((C.FRONT_Z-at.x)/4,0,1) :
+      crossing===C.ZONE.ISLAND ? .5*clamp(1-outside/4,0,1) : 0;
+    const fillK=sill*sill*(3-2*sill);
     applyFill(fillK);
+    // Hold the two endpoints exactly. Soften the glare in the mist without
+    // changing its sheets, the bridge lamps or the chapel's projected light.
+    renderOpts.bloomStrength=hallFill.bloomStrength+(loungeFill.bloomStrength-hallFill.bloomStrength)*fillK-.038*veil.sky;
     fogFill(fillK);
     // The desert's bounced light comes up with the clearing mist and falls away at the chapel sill.
     if(chapelLit){
