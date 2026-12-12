@@ -1,5 +1,7 @@
 // A Character Profile, the island's and Ooga Chat's alike: one modal dialog a page, opened on any Ooga (a name, a
-// portrait, a tile). The viewer shows the Ooga itself, turning under a drag or swipe (character-preview.js), and under
+// portrait, a tile). The viewer shows the Ooga itself, looked round, over and under by a drag or swipe and moved in and
+// out by the wheel or a pinch, easing back face on when let go (character-preview.js), with arrows either side to show
+// an Ooga with a pet together, the Ooga alone and the pet alone; and under
 // it the display name, bio, sayings, links and tipping details its owner chose to publish (profile-policy.js), each
 // tipping detail with a Copy button; nothing here pays. Only the owner sees Edit, which swaps the same dialog to the
 // editor: the display name (the island's own, which the world and Ooga Chat show), a short bio, the sayings (added,
@@ -59,9 +61,14 @@
       const canvas = make("canvas", "profile-stage");
       canvas.tabIndex = 0;
       canvas.setAttribute("role", "img");
-      const hint = make("p", "profile-hint", "Drag to turn");
+      const hint = make("p", "profile-hint", "Drag to look around · scroll to zoom");
       const stageNote = make("p", "profile-stage-note");
-      const stage = make("div", "profile-stage-wrap", canvas, hint, stageNote);
+      // With a pet: the arrows step through the Ooga with it, alone and the pet alone, named over the viewer.
+      const prev = button("profile-view-step profile-view-prev", "‹"), next = button("profile-view-step profile-view-next", "›");
+      prev.setAttribute("aria-label", "Previous view"); next.setAttribute("aria-label", "Next view");
+      const viewName = make("p", "profile-view-name");
+      viewName.setAttribute("aria-live", "polite");
+      const stage = make("div", "profile-stage-wrap", canvas, hint, stageNote, viewName, prev, next);
       const name = make("p", "profile-name"), handleLine = make("p", "profile-handle");
       const bio = make("p", "profile-bio");
       const sayings = make("ul", "profile-sayings");
@@ -91,7 +98,21 @@
       dialog.addEventListener("keydown", (event) => event.stopPropagation());
       dialog.addEventListener("keyup", (event) => event.stopPropagation());
       edit.addEventListener("click", () => openEditor());
-      ui = { title, canvas, hint, stageNote, stage, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, status, edit, view, form };
+      prev.addEventListener("click", () => stepView(-1));
+      next.addEventListener("click", () => stepView(1));
+      ui = { title, canvas, hint, stageNote, prev, next, viewName, stage, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, status, edit, view, form };
+    };
+
+    // The arrows and the view's name, shown only for an Ooga with a pet.
+    const showViews = () => {
+      const many = !!preview && ui.stage.dataset.state === "ready" && preview.views > 1;
+      ui.prev.hidden = ui.next.hidden = ui.viewName.hidden = !many;
+      ui.viewName.textContent = many ? BL.characterPreview.VIEWS[preview.view] : "";
+    };
+    const stepView = (by) => {
+      if (!preview) return;
+      preview.setView(preview.view + by);
+      showViews();
     };
 
     // The Ooga in the preview, once the 3D code is here; a page that cannot draw it shows a note instead.
@@ -99,13 +120,14 @@
       const ask = asked;
       ui.stageNote.textContent = "Loading Ooga…";
       ui.stage.dataset.state = "loading";
+      showViews();
       let ok = false;
       try { ok = await host.preview(); } catch { ok = false; }
       if (ask !== asked || !dialog.open) return;
-      if (!ok || !BL.characterPreview) { ui.stage.dataset.state = "none"; ui.stageNote.textContent = "This device can't show the 3D Ooga."; return; }
+      if (!ok || !BL.characterPreview) { ui.stage.dataset.state = "none"; ui.stageNote.textContent = "This device can't show the 3D Ooga."; showViews(); return; }
       try {
         if (!preview) {
-          preview = BL.characterPreview.create(ui.canvas);
+          preview = BL.characterPreview.create(ui.canvas, () => showViews());
           observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => preview && preview.resize()) : null;
           if (observer) observer.observe(ui.canvas);
         }
@@ -115,9 +137,11 @@
         preview.show(p.handle, p.display, p.equipment || null);
         ui.stage.dataset.state = "ready";
         ui.stageNote.textContent = "";
+        showViews();
       } catch {
         ui.stage.dataset.state = "none";
         ui.stageNote.textContent = "This device can't show the 3D Ooga.";
+        showViews();
       }
     };
 
@@ -126,7 +150,7 @@
       profile = p;
       const owner = !!host.mine() && host.mine().toLowerCase() === p.handle.toLowerCase();
       ui.title.textContent = owner ? "Your Ooga" : "Ooga profile";
-      ui.canvas.setAttribute("aria-label", `${p.display}'s Ooga. Drag or use the arrow keys to turn it.`);
+      ui.canvas.setAttribute("aria-label", `${p.display}'s Ooga. Drag or use the arrow keys to look round it, and scroll, pinch or use + and - to zoom.`);
       ui.name.textContent = p.display;
       ui.handleLine.textContent = p.handle.toLowerCase() === p.display.toLowerCase() ? "" : p.handle;
       ui.handleLine.hidden = !ui.handleLine.textContent;
@@ -315,7 +339,7 @@
         if (host.saved) host.saved(answer.profile);
         closeEditor();
         ui.status.textContent = "Profile saved.";
-        if (preview) preview.show(answer.profile.handle, answer.profile.display, answer.profile.equipment || null);
+        if (preview) { preview.show(answer.profile.handle, answer.profile.display, answer.profile.equipment || null); showViews(); }
         return;
       }
       if (answer.status === 400 && answer.errors) { check(answer.errors); f.error.textContent = "Some fields need another look."; return; }
