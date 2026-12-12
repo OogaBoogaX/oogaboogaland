@@ -4577,7 +4577,7 @@
       doorOpen=salons.entry?.swing(near?Math.hypot(p.x-C.FRONT_Z,p.z+C.X):Infinity,dt) ?? 0;
     }
     const hearthPulse=salons.hearth?.(elapsed,calm) ?? 0;
-    renderOpts.windTime=calm && (salon===0 || crossing===BL.pokerCrossing.ZONE.ISLAND || doorOpen>0)?0:undefined;
+    renderOpts.windTime=calm?0:undefined;
     if(chapelShown && salon<0 && salons.gardenLife){
       const wind=calm?0:performance.now()*.001%3600;
       renderOpts.windTime=wind;
@@ -4878,9 +4878,12 @@
       // Aim the diffuse pool below the hanging crystals. During a block
       // event the expanding light climbs back into the fixture.
       lights[o] = 0; lights[o + 1] = 6.6 + (BL.pokerModels.CHANDELIER_LIGHT_Y - 6.6) * ease; lights[o + 2] = (i - 1) * 24; lights[o + 3] = theme.roomRange + 18 * ease;
-      lights[o + 4] = theme.roomLight[0] + (3.8 - theme.roomLight[0]) * ease;
-      lights[o + 5] = theme.roomLight[1] + (1.38 - theme.roomLight[1]) * ease;
-      lights[o + 6] = theme.roomLight[2] + (0.18 - theme.roomLight[2]) * ease;
+      // The block pulse takes over from the slow glint on each ring of crystals.
+      const glint = calm ? 0 : .036 * Math.sin(elapsed * .78 + i) + .016 * Math.sin(elapsed * 2.31 - i * 2);
+      const pool = (1 - ease) * (1 + glint);
+      lights[o + 4] = theme.roomLight[0] * pool + 3.8 * ease;
+      lights[o + 5] = theme.roomLight[1] * pool + 1.38 * ease;
+      lights[o + 6] = theme.roomLight[2] * pool + .18 * ease;
     }
     // Out on the crossing the fog decides what stands: the hall until the fog has closed, the chapel once it has (see
     // `stepVeil`). The walkway and the terrace stay out in the night with the bridge. A tier step-down rebuilds the bank

@@ -969,6 +969,7 @@ void frostSurface(inout vec3 base, inout float emission, float progress) {
 // by Fresnel and glint in the sun, and the brightest crests reach the bloom.
 // Two rows of lamps along x: first post, last post, half width and spacing.
 uniform vec4 uWaterLamps;
+uniform vec4 uWaterShore;
 vec3 moonlitWater(out vec3 bright) {
   vec2 p=vWorld.xz, footprint=fwidth(p);
   float pixel=max(footprint.x,footprint.y);
@@ -981,9 +982,23 @@ vec3 moonlitWater(out vec3 bright) {
   float roll=vnoise(p*.46+wind)-.5;
   float crossSea=vnoise(p.yx*vec2(1.4,.82)-wind*.79+roll)-.5;
   vec2 q=p*vec2(2.8,5.2)+wind*1.7+vec2(1.8*roll,2.4*crossSea);
-  float chop=vnoise(q)-.5;
+  float chop=fine>0.0 ? vnoise(q)-.5 : 0.0;
   vec2 slope=swell*vec2(.28*roll+.14*crossSea,.34*crossSea-.16*roll);
   slope+=fine*vec2(.14*chop,.21*chop+.055*sin(q.x+q.y*2.7));
+  // The garden rim is a superellipse. Its gradient gives an outward
+  // normal and converts the implicit distance to metres near the stones.
+  vec2 shore=(p-uWaterShore.xy)*uWaterShore.zw;
+  float lace=0.0;
+  if (max(abs(shore.x),abs(shore.y))<1.16 && swell>0.0) {
+    vec2 square=shore*shore;
+    vec2 grad=4.0*square*shore*uWaterShore.zw;
+    float inv=inversesqrt(max(dot(grad,grad),.0001));
+    float dist=max(0.0,(dot(square,square)-1.0)*inv);
+    float reach=1.0-smoothstep(.2,4.8,dist);
+    float wave=sin(5.3*dist+2.3*t+roll*4.0+crossSea);
+    slope+=grad*inv*(.092*reach*swell*wave);
+    lace=reach*fine*smoothstep(.46,1.18,wave+.7*chop)*(.55+.62*roll);
+  }
   vec3 n=normalize(vec3(slope.x,1.0,slope.y));
   vec3 eye=normalize(uEye-vWorld),r=reflect(-eye,n);
   float fres=pow(1.0-clamp(abs(dot(n,eye)),0.0,1.0),3.0);
@@ -996,16 +1011,18 @@ vec3 moonlitWater(out vec3 bright) {
   float silver=(.38*pow(moon,32.0)+1.8*pow(moon,340.0))*swell;
   float crest=smoothstep(.20,.42,chop+.43*crossSea)*fine;
   vec3 light=vec3(.69,.87,1.0)*silver+vec3(.088,.36,.40)*crest*sky;
+  light+=vec3(.28,.76,.74)*lace;
   // Only the nearest lamp along the bank contributes. Break its warm pool
   // into fragments with the same wave normals that catch the moon.
   float bank=abs(p.y)-uWaterLamps.z;
   if (uWaterLamps.w>0.0 && abs(bank)<8.0) {
     float along=uWaterLamps.x-p.x;
     float post=clamp(floor(along/uWaterLamps.w+.5)*uWaterLamps.w,0.0,uWaterLamps.x-uWaterLamps.y);
-    float offset=along-post+slope.x*(1.8+abs(bank)*1.55);
-    float pool=exp2(-.52*offset*offset-.18*bank*bank);
-    float glimmer=exp2(-6.5*offset*offset-.67*abs(bank))*smoothstep(-.14,.32,chop+crossSea);
-    light+=vec3(1.0,.55,.18)*(.24*pool+(.52+2.32*fine)*glimmer);
+    float offset=along-post+slope.x*(1.6+abs(bank)*1.12);
+    float pool=exp2(-.72*offset*offset-.19*bank*bank);
+    float fleck=chop+.64*crossSea+.16*sin(10.0*bank+roll*6.0-t*1.4);
+    float glimmer=exp2(-5.2*offset*offset-.51*abs(bank))*smoothstep(.04,.42,fleck);
+    light+=vec3(1.0,.50,.14)*(.22*pool+(.42+2.08*fine)*glimmer);
   }
   bright=light*.48;
   return col+light;
@@ -1615,7 +1632,7 @@ void main() {
   const ORDINARY_MESH_FS = derive(MESH_FS, ["flat in vec4 vVoxel;", "uniform vec4 uVoxel;"], [/\bvVoxel\b/g, "uVoxel"]);
   // The camera's depth pre-pass: the mesh shader's cuts and nothing else, the rest compiled away.
   const DEPTH_MESH_FS = ORDINARY_MESH_FS.slice(0, ORDINARY_MESH_FS.indexOf("void main() {")) + "void main() {\n  if (clipped()) discard;\n}";
-  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
+  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
   const ORDINARY_SHADOW_VS = derive(SHADOW_VS, [RIG_GLSL, ""], ["rigMatrix(mat4(aM0, aM1, aM2, aM3))", "mat4(aM0, aM1, aM2, aM3)"],
     ["layout(location=6) in vec4 aM3;\n\n", "layout(location=6) in vec4 aM3;\n"]);
   const LINE_VS = `#version 300 es
@@ -4913,6 +4930,7 @@ uniform float uDiffuseFloor;`)
           }
           if (g.waterLamps && mesh.waterLamps !== g.waterLamps) {
             gl.uniform4fv(mesh.u.uWaterLamps, g.waterLamps);
+            gl.uniform4fv(mesh.u.uWaterShore, g.waterShore);
             mesh.waterLamps = g.waterLamps;
           }
           const beam = g.lightBeam || 0;
