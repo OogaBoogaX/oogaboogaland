@@ -33896,6 +33896,32 @@ const genesisShowChecks = async () => {
     Object.keys(G.SHOWS).length >= 32 && !wrong.length, JSON.stringify(wrong.slice(0, 4)));
 };
 
+// The projection must agree with the published Bitcoin examples, including the bytes changed by the learner.
+const timechainCurveChecks = async () => {
+  const BL = {};
+  for (const file of ["lifehash.js", "timechain-math.js"])
+    runInNewContext(await readFile(new URL(`../src/js/${file}`, import.meta.url), "utf8"), { window: { BL }, TextEncoder });
+  const M = BL.timechainMath, toy = M.multiples({ x: 32n, y: 3n }, 43n, 32);
+  record("timechain: the teaching grid closes after 31 additions, while secp256k1 closes at n",
+    toy[2].x === 38n && toy[2].y === 21n && toy[3].x === 25n && toy[3].y === 18n
+    && toy[30].x === 32n && toy[30].y === 40n && toy[31] === null && toy[32] === toy[1]
+    && M.multiply(M.n) === null && M.multiply(M.n - 1n).y === M.p - M.G.y);
+  const signed = M.vector(), published = M.schnorr(false);
+  record("timechain: BIP340 vector 0 reproduces the published key and signature and rejects a one-bit edit",
+    signed.P.x === published.x && signed.r === published.r && signed.s === published.s && published.valid && !M.schnorr(true).valid);
+  record("timechain: the BIP143 native P2WPKH signature verifies only on the original of the two digests",
+    M.ecdsa(false).valid && !M.ecdsa(true).valid);
+  const original = M.balance(false), altered = M.balance(true);
+  record("timechain: the visual Schnorr comparison keeps sG fixed and changes the other point",
+    original.equal && original.valid && !altered.equal && !altered.valid && original.left.x === altered.left.x
+    && original.left.y === altered.left.y && original.right.x !== altered.right.x);
+  const payment = M.spend(false), edit = M.spend(true);
+  record("timechain: BIP341 input 3 commits to the outputs and fails after a one-satoshi change",
+    payment.valid && payment.message === 0xbf013ea93474aa67815b1b6cc441d23b64fa310911d991e713cd34c7f5d46669n
+    && payment.outputs === 0xa2e6dab7c1f0dcd297c8d61647fd17d821541ea69c3cc37dcbad7f90d4eb4bc5n
+    && !edit.valid && edit.message !== payment.message && edit.r === payment.r && edit.s === payment.s && edit.x === payment.x);
+};
+
 // Rule: a room id is validated at every boundary, and the three sizes are one design whose doorway, arrival, button and
 // chairs keep human size while the architecture scales and the table grows to seat 4, 8 and 12.
 const timechainRoomChecks = async () => {
@@ -34478,16 +34504,24 @@ const sphereObservatory = { name: "timechain observatory", why: "playthrough: a 
   for (const k of ["2", "2", "Backspace", "1", "0", "0"]) await b.key(k);
   const inside = await untilPage(b, 'B.scene === "timechain" && !B.transitioning && B.timechain.guide.stage === null', 30000);
   const check = inside && await b.evaluate(`(() => {
-    const M = BL.timechainMath, original = M.balance(false), edited = M.balance(true);
-    const start = document.getElementById("curve-start");
-    if (!start.offsetWidth) return false;
-    start.click();
-    const open = document.getElementById("curve-stage").open;
-    document.getElementById("curve-exit").click();
-    return __ooga.timechain.room.id === 9 && open && original.equal && original.valid && !edited.equal && !edited.valid
-      && original.left.x === edited.left.x && original.left.y === edited.left.y && original.right.x !== edited.right.x;
+    const find = id => document.getElementById("curve-" + id), verdict = () => find("projector").dataset.verdict;
+    if (!find("start").offsetWidth) return false;
+    find("start").click();
+    const open = find("stage").open;
+    for (const id of ["go", "alt", "go", "go", "go"]) find(id).click();
+    const original = verdict();
+    find("alt").click();
+    const edited = verdict();
+    find("alt").click();
+    const restored = verdict();
+    find("go").click();
+    for (const x of [8, 4, 1]) find("build").querySelector('[data-piece="' + x + '"]').click();
+    const solved = !find("build").hidden && find("build").querySelector("b").textContent === "13 / 13";
+    find("exit").click();
+    return __ooga.timechain.room.id === 9 && open && original === "pass" && edited === "fail" && restored === "pass"
+      && solved && !find("stage").open && document.activeElement.id === "scene";
   })()`);
-  record("timechain observatory: the supply clue, retry, entry and a one-satoshi change", clue.includes("21,000,000") && retry && check, JSON.stringify({ clue, retry, inside, check }));
+  record("timechain observatory: retry the code, edit and restore the payment, build 13G and return control to the Ooga", clue.includes("21,000,000") && retry && check, JSON.stringify({ clue, retry, inside, check }));
 } };
 const sphereCrossing = { name: "timechain crossing", why: "playthrough: Enter walks the same Ooga through the doors into its room in first person, and Space at the Exit button walks it back out onto the bridge", run: async (b) => {
   // In first person at the keypad, which the room keeps, so the walk out starts from the eyes too.
@@ -61516,7 +61550,7 @@ const unitChecks = async () => {
   const clearance = claimClearanceProof();
   record("hub footprint clearance: conservative rejection preserves circular boundaries, live reservations and exceptional numbers", clearance.failures === 0 && clearance.cases >= 4000, JSON.stringify(clearance));
   await unitPart("hopper", BL);
-  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await unitPart("sky", BL); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await dsbRecordingChecks(); await timechainDataChecks(); await timechainRoomChecks(); await genesisVoiceChecks(); await genesisShowChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
+  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await unitPart("sky", BL); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await dsbRecordingChecks(); await timechainDataChecks(); await timechainCurveChecks(); await timechainRoomChecks(); await genesisVoiceChecks(); await genesisShowChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
 
   // Scene state built directly instead of booted; seed 1 matches scene-hub.js.
   // Sealed cave guides need the hub's seal nodes, so probes reading them stay in the browser tier.

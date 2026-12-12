@@ -205,7 +205,7 @@
       g.selection = NONE;
       site.choose(room);
       radioFor(NONE);
-      if (room === 9) { radioFor(NONE); hud.hint(clue, 60000); return; }
+      if (room === 9) { hud.hint(clue, 60000); return; }
       show(`Room ${room} is locked from inside · enter its 4-digit PIN`);
     };
     // Back to choosing, with no room selected; a wrong PIN says so in the window first.
@@ -321,7 +321,7 @@
       g.state = "idle";
       site.choose(NONE);
       radioFor(NONE);
-      if (g.pinRoom === 9) hud.hint("", 0);
+      if (g.pinRoom === 9) hud.hideHint();
       if (g.remote) { g.remote = false; g.selection = g.pinRoom = NONE; g.pin = ""; g.pinSent = 0; return; }
       if (crew.player) hideHead(crew.player, false);
       lens("back");

@@ -1,9 +1,8 @@
-// Shared by the Sphere and the room. Only bounded numeric model settings cross the wire.
+// Only bounded numeric model settings pass between classroom windows.
 // The camera, answers, names and any wallet data have no place in a classroom frame.
 (() => {
   "use strict";
-  const scope = typeof window === "undefined" ? globalThis : window;
-  const BL = scope.BL = scope.BL || {};
+  const BL = window.BL;
   const counts = [4, 4, 4, 64, 2, 4, 4], durations = [3, 3, 4, 1.2, 5, 4, 5];
   const rates = [1, 2, 0.5];
   // Fifteen six-second scenes. Tour position is a separate clock from manual playback.
