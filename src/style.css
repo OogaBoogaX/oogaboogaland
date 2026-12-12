@@ -17248,6 +17248,24 @@ body:has(.lounge-heirloom[open]) #stage > :not(#scene) { visibility: hidden; }
 }
 
 .lounge-heirloom:has(.lounge-landscape) { width: min(94vw, 1080px); max-width: 94vw; margin: auto; }
+.lounge-heirloom:has(.folio-page) {
+  width: min(94vw, 490px); max-height: 88dvh; margin: auto; border: 1px solid #ba905a;
+  background: #191723; padding: clamp(12px, 3vw, 24px); color: #f7deb0;
+}
+.folio-nav, .folio-page > div { display: flex; gap: 6px; flex-wrap: wrap; }
+.folio-nav button { flex: 1; }
+.folio-page {
+  margin-top: 12px; padding: 18px; background: linear-gradient(115deg,#edc98d,#fff0cf 40%,#eed5a3);
+  color: #382528; box-shadow: inset 0 0 0 4px #efdaae, inset 0 0 0 5px #a67440;
+  font: 16px/1.45 Georgia,serif;
+}
+.folio-page h3 { font: bold 24px/1.15 Georgia,serif; margin: .35em 0; color: #743628; }
+.folio-page small { font: bold 12px/1.4 monospace; letter-spacing: .05em; }
+.folio-page code { display: block; overflow-wrap: anywhere; font: 14px/1.5 monospace; }
+.folio-page p { margin: .7em 0; }
+.lounge-heirloom .folio-page :is(button,select) { background: #423045; color: #ffedc9; min-width: 0; }
+.lounge-heirloom .folio-page :is(button,select):not(:disabled):hover { background: #693c3c; }
+.folio-page button:disabled { opacity: .6; }
 .lounge-landscape { display: block; width: 100%; height: auto; max-height: 58dvh; object-fit: contain; }
 
 
