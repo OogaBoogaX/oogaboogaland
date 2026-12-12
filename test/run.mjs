@@ -4488,7 +4488,7 @@ const orbitFlow = async (b) => {
 // Two lanes limit concurrent WebGL boot pressure; four produced long startups
 // and a GPU context loss during the full suite. A machine of twelve cores or more runs three: the full suite took
 // 28 min there against 35 with two, every check passing.
-const SCENES = ["hub", "lab", "studio", "race", "drop", "block", "orbit", "mine", "dsb", "factory", "hangar", "cleanroom", "bifrost", "keep", "keephalls", "timechain", "poker", "arcade", "raid", "skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride", "invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
+const SCENES = ["hub", "lab", "studio", "race", "drop", "block", "orbit", "mine", "dsb", "factory", "hangar", "cleanroom", "bifrost", "btcu", "keep", "keephalls", "timechain", "poker", "arcade", "raid", "skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride", "invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
 const LANES = Number(process.env.LANES) || (availableParallelism() >= 12 ? 3 : 2);
 // `changed` picks the scenes the branch's changes can reach: everything since it left rock (CHANGED_BASE names another
 // base) plus uncommitted and untracked files. A script tagged `data-defer` in src/index.html runs only in its group's
@@ -4496,6 +4496,7 @@ const LANES = Number(process.env.LANES) || (availableParallelism() >= 12 ? 3 : 2
 // can reach every scene and asks for `full`. `changed --list` prints the choice and why, and runs nothing.
 const CARNIVAL = ["skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride"], RETRO = ["invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
 const DEFER_SCENES = [
+  [/^btcu-scene$/, ["btcu"]],
   [/^poker|^lounge-track/, ["poker"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
   [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
@@ -38901,6 +38902,32 @@ const bifrostLands = (mobile = false) => ({ name: "bifrost map lands", why: "rul
   }
   await b.evaluate(`document.getElementById("minimap-full")?.close()`);
 } });
+const btcuWalk = { name: "btcu survey", why: "playthrough: walk the quad, cross College Bridge into town and return to the university window", run: async b => {
+  const keys = await walkKeys(b, "portlandhodl", 0, 235, [0, 2.2], 0.5);
+  record("btcu walking: W A S D follow the screen from two camera angles", allWalk(keys), JSON.stringify(keys));
+  await b.evaluate(`(() => {
+    const B = __ooga, [x, z] = BL.btcuLayout.bridges[0];
+    B.pilot.navigate({ position: { x: x - 34, y: B.island.surfaceAt(x - 34, z - 34), z: z - 34 },
+      yaw: -3 * Math.PI / 4, pitch: 0.2, dist: 6 });
+    B.advance(0.4);
+  })()`);
+  await walkToward(b, 1, 1, 14);
+  const crossed = await b.evaluate(`(() => {
+    const B = __ooga, p = B.pilot.player.root.position, s = BL.net.state, o = BL.zoneMap.offsetOf(s.zone);
+    return { x: p.x, z: p.z, error: Math.hypot(s.self.x + o.x - p.x, s.self.z + o.z - p.z) };
+  })()`);
+  record("btcu bridge: the Ooga reaches the town bank and the room sees it there",
+    crossed.x > 392 && crossed.z > 332 && crossed.error < 2, JSON.stringify(crossed));
+  await b.evaluate(`(() => {
+    const B = __ooga;
+    B.pilot.navigate({ position: { x: 0, y: B.island.surfaceAt(0, 273), z: 273 }, yaw: Math.PI, pitch: 0.2, dist: 6 });
+    B.advance(0.4);
+  })()`);
+  await walkToward(b, 0, 1, 1);
+  const home = await untilPage(b, 'B.scene === "bifrost" && !B.transitioning && B.bifrost.scene.windows.some(w => w.kind === "travel" && w.row.scene === "btcu")', 15000);
+  record("btcu gate: walking out returns to the open university window", home);
+} };
+scene("btcu", { query: "wip=btcu&character=portlandhodl&pos=0", steps: [btcuWalk, trip("btcu", null, "bifrost")] });
 scene("bifrost", { label: "map lands", query: "solo=1&character=portlandhodl&pos=0", steps: [bifrostLands()] });
 scene("bifrost", { label: "map lands phone", query: "solo=1&character=portlandhodl&pos=0", opts: PHONE_SIZE, steps: [bifrostLands(true)] });
 scene("bifrost", { url: hubPage(src, "solo=1&character=portlandhodl"), opts: { motion: true }, steps: [bifrostEntrance, bifrostWalking, bifrostExit, trip("bifrost")] });
