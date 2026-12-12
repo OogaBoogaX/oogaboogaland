@@ -18,7 +18,7 @@ const cabinetRuns = `(SELECT json_group_array(json_object('username', username, 
   'achieved', achieved, 'runId', run_id, 'playerId', player_id)) FROM (
     SELECT r.run_id, lower(p.login) AS username, r.score, r.achieved, r.player_id FROM cabinet_runs r
     JOIN players p ON p.id = r.player_id WHERE r.game = game_highscores.game_id
-    ORDER BY score DESC, achieved, player_id, run_id LIMIT 20))`;
+    ORDER BY score DESC, achieved, player_id, run_id LIMIT 10))`;
 const publicBoard = async row => {
   const board = view(row);
   // Fingerprints reconcile retries without publishing raw run tickets or account IDs.
@@ -39,7 +39,7 @@ export const readHighscores = async (db, game) => {
         AND NOT EXISTS (SELECT 1 FROM cloud_hopper_runs r WHERE r.game = g.game_id
           AND r.player_id = json_extract(g.owners, '$.' || json_quote(h.key)) AND r.score = h.value
           AND r.achieved = json_extract(g.achieved, '$.' || json_quote(h.key)))
-      ORDER BY score, achieved, player_id, run_id LIMIT 20)) AS runs` : rules.cabinets.includes(game) ? `, ${cabinetRuns} AS runs` : "";
+      ORDER BY score, achieved, player_id, run_id LIMIT 10)) AS runs` : rules.cabinets.includes(game) ? `, ${cabinetRuns} AS runs` : "";
   return publicBoard(await db.prepare(`SELECT ${COLUMNS}${runs} FROM game_highscores WHERE game_id = ?`).bind(game).first());
 };
 export const readArcade = async db => {

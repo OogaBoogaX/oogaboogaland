@@ -111,7 +111,7 @@
       cabinetScores.textContent = open ? "Levels" : "Leaderboard";
       cabinetScores.setAttribute("aria-expanded", String(open));
     });
-    const scoresTitle = node("h3", "cloud-hopper-scores-title", "Shared top 20");
+    const scoresTitle = node("h3", "cloud-hopper-scores-title", "Shared top 10");
     const scoresList = node("ol", "race-podium"), uploads = node("p", "cloud-hopper-uploads");
     uploads.setAttribute("role", "status"); uploads.hidden = true;
     const scoresStatus = node("p", "cloud-hopper-scores-status", "Loading shared times…");
@@ -176,7 +176,7 @@
     if (letterSign) letterSign(panelTitle, "CLOUD HOPPER");
     glow.append(rays);
     const scoreRows = [];
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 10; i++) {
       const row = node("li", ""), rank = node("span", "cloud-hopper-score-rank", String(i + 1));
       const run = node("span", ""), time = node("strong", "");
       row.append(rank, run, time);
@@ -391,7 +391,7 @@
     let sharedScores = null, submissions = [], sharedStatus = "loading", localScores = [], localLatest = null;
     const showScores = (scores, latest) => {
       localScores = scores; localLatest = latest;
-      scoresTitle.textContent = `Level ${selected} · ${LEVELS[selected - 1].name} · shared top 20`;
+      scoresTitle.textContent = `Level ${selected} · ${LEVELS[selected - 1].name} · shared top 10`;
       scoresStatus.textContent = sharedStatus === "loading" ? "Loading shared times…"
         : sharedStatus === "refreshing" ? "Updating · showing last shared times"
         : sharedStatus === "stale" ? "Shared times may be out of date · refresh unavailable"
