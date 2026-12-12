@@ -19,7 +19,10 @@
       const last=path.at(-1);
       if(last?last[0]!==x || last[1]!==z:from.x!==x || from.z!==z)path.push([x,z]);
     };
-    if(Math.abs(from.z-to.z)<1 && Math.abs(from.z-nearest(rows,from.z))<1.5){
+    // Once level with a lounge beyond the last lane, keep walking out to it.
+    // Rejoining that lane on every long step would undo the previous step.
+    const outside=from.x<=lanes[0] && to.x<=lanes[0] || from.x>=lanes[4] && to.x>=lanes[4];
+    if(Math.abs(from.z-to.z)<1 && (outside || Math.abs(from.z-nearest(rows,from.z))<1.5)){
       add(to.x,to.z);return path;
     }
     // Rejoin the clear cross aisle before changing lanes around the stage.
