@@ -348,11 +348,12 @@
   // five when the view is more than FAR_DEAL metres away, so the tables cost less while staying alive.
   const FAR_DEAL = 25, NEXT_FAR = 9;
   let dealerLag;
-  // Keep time at every table. On small screens, sample distant hands at staggered intervals.
+  // Keep time at every table. Stagger distant hands and always advance focused tables immediately.
   const dealerStep = (i, dt, elapsed, distance2, focused) => {
     dealerLag[i] += dt;
-    if (!focused && (compactFloor.matches || renderer.quality === "low") && distance2 > 14 * 14) {
-      const hz = renderer.quality === "low" && distance2 > FAR_DEAL * FAR_DEAL ? 5 : 8;
+    const compact = compactFloor.matches || renderer.quality === "low", far = distance2 > FAR_DEAL * FAR_DEAL;
+    if (!focused && (far || compact && distance2 > 14 * 14)) {
+      const hz = compact ? (renderer.quality === "low" && far ? 5 : 8) : 15;
       const phase = elapsed * hz + i * .382;
       if (Math.floor(phase) === Math.floor(phase - dt * hz)) return 0;
     }
@@ -2289,9 +2290,9 @@
       for (let i = 0; i < voicePlaces.length; i++) {
         const t = voicePlaces[i];
         if (!t || !!t.y !== !!high) continue;
-        const d = Math.hypot(t.x-p.x,t.z-p.z);
+        const d = (t.x-p.x)**2 + (t.z-p.z)**2;
         nearDist[i] = d;
-        if (i !== followedTable && d < (heardNear.includes(i) ? HEAR_OUT : HEAR_IN)) nearPick.push(i);
+        if (i !== followedTable && d < (heardNear.includes(i) ? HEAR_OUT * HEAR_OUT : HEAR_IN * HEAR_IN)) nearPick.push(i);
       }
       nearPick.sort(byDistance);
     }
@@ -4352,7 +4353,9 @@
     // at a chair someone else holds is hidden, one at no chair stands as the pool posed it.
     // A player and their nameplate show only on the same side of the fog bank's edge as the local view: someone out of
     // the bank does not see players inside it, nor the reverse.
-    remotes = BL.remotePlayers.create({ root, crew: people, fx, visible: rec => BL.remotePlayers.sameZone(rec) && BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown, posed: (cave, feetY, rec) => {
+    remotes = BL.remotePlayers.create({ root, crew: people, fx,
+      shortlist: BL.pokerPresence.nearby(BL.remotePlayers.MAX, () => pilot.player ? avatar.root.position : camera.position),
+      visible: rec => BL.remotePlayers.sameZone(rec) && BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown, posed: (cave, feetY, rec) => {
       cave.parts.club.visible = cave.parts.gun.visible = false;
       if(rec.rest?.[1]===2 && rec.x<BL.pokerCrossing.FRONT_Z){
         chaisePose(cave);return;
@@ -4794,7 +4797,10 @@
     const depth=clamp((C.FRONT_Z-heard.x)/4,0,1);
     const chapel=heardZone===C.ZONE.CHAPEL ? .6+.4*depth*depth*(3-2*depth) :
       heardZone===C.ZONE.BRIDGE || heardZone===C.ZONE.ISLAND ? .6*along*along*(3-2*along) : 0;
-    const through = salon===0 ? doorOpen*clamp(1-Math.hypot(heard.x-C.FRONT_Z,heard.z+C.X)/14,0,1) : 1;
+    // Evaluate both fades at the opening, including its full width.
+    // Begin closing down the outside sound just past the threshold.
+    const aperture = Math.hypot(heard.x-C.FRONT_Z,Math.max(0,Math.abs(heard.z+C.X)-C.DOOR_HALF));
+    const through = salon===0 ? doorOpen*clamp(1-aperture/14,0,1) : 1;
     const doorPass = through*through*(3-2*through)*(1-.55*depth*depth*(3-2*depth));
     audio.update(dt, EAR, elapsed, engineBlockAge, chapel, doorPass);
     if(tubeFx){
@@ -4991,11 +4997,11 @@
     applyFill(fillK);
     // Hold the two endpoints exactly. Soften the glare in the mist without
     // changing its sheets, the bridge lamps or the chapel's projected light.
-    renderOpts.bloomStrength=hallFill.bloomStrength+(loungeFill.bloomStrength-hallFill.bloomStrength)*fillK-.038*veil.sky;
+    renderOpts.bloomStrength=hallFill.bloomStrength+(loungeFill.bloomStrength-hallFill.bloomStrength)*fillK-.038*smooth(veil.sky);
     fogFill(fillK);
     // The desert's bounced light comes up with the clearing mist and falls away at the chapel sill.
     if(chapelLit){
-      const gardenLight=(1-veil.sky)*(1-fillK);
+      const gardenLight=smooth(1-veil.sky)*(1-fillK);
       renderOpts.ambientFloor+=(.78-renderOpts.ambientFloor)*gardenLight;
       renderOpts.directStrength+=(.48-renderOpts.directStrength)*gardenLight;
     }
