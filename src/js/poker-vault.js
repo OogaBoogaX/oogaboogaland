@@ -87,6 +87,18 @@
     const geo = M.merge(), js = both(JOINS[lite ? "lite" : "full"]);
     band(geo, js, RADIUS - RIB.depth, RADIUS + 0.02, -RIB.web / 2, RIB.web / 2, GOLD);
     band(geo, js, RADIUS - RIB.depth - RIB.lip, RADIUS - RIB.depth, -RIB.flange / 2, RIB.flange / 2, PALE_GOLD);
+    // Midnight enamel inside the flange, divided by brass at the facet joins.
+    if (!lite) {
+      const r = RADIUS - RIB.depth - RIB.lip - .012;
+      for (let i = 1; i < js.length; i++) {
+        const a = js[i - 1], b = js[i], mid = (a + b) / 2;
+        const [x, y] = at(a, r), [u, v] = at(b, r);
+        const point = (t, z) => [x + (u - x) * t, y + (v - y) * t, z];
+        const down = [-Math.sin(mid), -Math.cos(mid), 0];
+        for (const t of [0, .5]) quad(geo, [point(t + .01, -.068), point(t + .49, -.068),
+          point(t + .49, .068), point(t + .01, .068)], "#262135", down);
+      }
+    }
     geo.tintedMetal = .62;
     return geo;
   });

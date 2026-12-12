@@ -167,6 +167,20 @@
         }
       }
     };
+    // Each pair hangs off the fork itself. Keep the shoot seed independent of fruit detail.
+    const fruit=(p,sign,ripe)=>{
+      const x=p.x+sign*.041,y=p.y-.084,z=p.z;
+      const spike=(dx,dy,dz)=>M.pushVert(leaves,x+dx,y+dy,z+dz);
+      const top=spike(0,.052,0),bottom=spike(0,-.052,0),stem=M.pushVert(leaves,p.x,p.y,p.z);
+      const dark=rgb(ripe?"#382338":"#7a722b"),light=rgb(ripe?"#80607a":"#c5bb63");
+      for(let i=0;i<5;i++)spike(.033*Math.cos(i*tau/5),0,.033*Math.sin(i*tau/5));
+      for(let i=0;i<5;i++){
+        const a=bottom+1+i,b=bottom+1+(i+1)%5;
+        M.face(leaves,[top,b,a],i===2?light:dark,{emissive:.39});
+        M.face(leaves,[bottom,a,b],dark,{emissive:.29});
+      }
+      M.face(leaves,[stem,top,bottom+1],tones[1],{emissive:.3});
+    };
     // A broad lateral and a taller leader fork at different heights on each tree.
     // Staggered secondary fans leave openings through which the sky is visible.
     const tips=side>0?[
@@ -190,6 +204,10 @@
           const heading=angle+j*2.4+rand()*.52;
           const rise=j%3===1?-.18-rand()*.28:.12+rand()*.34;
           sprig(fork(.19+.81*j/(shoots-1)),heading,.26+.37*rand(),rise);
+        }
+        if(!lite && k%2===0){
+          fruit(fork(.68),-1,(i+k)%3===0);
+          fruit(fork(.74),1,i%2===0);
         }
         if(k===3)star(stars,tip.x,tip.y+.03,tip.z,.021,rgb("#c3d8cf"));
       }
