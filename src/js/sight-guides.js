@@ -207,9 +207,11 @@
           || !plane(cz * tanX + cx, ez * tanX + ex) || !plane(cz * tanX - cx, ez * tanX - ex)
           || !plane(cz * tanY + cy, ez * tanY + ey) || !plane(cz * tanY - cy, ez * tanY - ey)) continue;
         // Structure is clipped by perception; a recognized object keeps its full contour, only self-overlaps cut edges.
-        const start = lo, end = hi, length = Math.hypot(dx, dy, dz) * (end - start);
+        const start = lo, end = hi, length = Math.sqrt(span2) * (end - start);
         const za = cz + (ez - cz) * start, zb = cz + (ez - cz) * end;
-        const pixelLength = OBSERVER_PIXELS / (2 * tanX) * Math.hypot((cx + (ex - cx) * end) / zb - (cx + (ex - cx) * start) / za, (cy + (ey - cy) * end) / zb - (cy + (ey - cy) * start) / za);
+        const px = (cx + (ex - cx) * end) / zb - (cx + (ex - cx) * start) / za;
+        const py = (cy + (ey - cy) * end) / zb - (cy + (ey - cy) * start) / za;
+        const pixelLength = OBSERVER_PIXELS / (2 * tanX) * Math.sqrt(px * px + py * py);
         let t0 = start, wasHidden = eligible(ax + dx * t0, ay + dy * t0, az + dz * t0, targetOwner, dx, dy, dz, kind), run = wasHidden ? t0 : -1;
         let q = 0;
         while (q < 1) {

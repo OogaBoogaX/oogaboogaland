@@ -9795,7 +9795,8 @@
   };
   const advanceRockGuides = () => {
     if (!rockGuidesIdled) {
-      rockGuidesSlice.budget = ROCK_GUIDES_SLICE_MS;
+      // Share a busy frame with the minimap survey. Idle periods keep their full budget.
+      rockGuidesSlice.budget = ROCK_GUIDES_SLICE_MS / 2;
       if (stepRockGuides()) return;
     }
     rockGuidesIdled = false;
