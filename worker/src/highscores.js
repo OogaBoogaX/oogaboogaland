@@ -68,7 +68,7 @@ export const improve = async (db, game, rule, machine, score, found, after = [],
         OR ?2 ${better} (SELECT ${worst}(value) FROM json_each(highscores)))`)
     .bind(path, score, attributed ? 1 : 0, player.id, at, game, rule.version, player.login, PLAYER_LIMIT, session.token_hash, ...(ticket || distinct ? [ticket?.token || null, ticket?.hash || null] : []), ...(distinct ? [runId] : []));
   if (cabinet && runId) {
-    // Every distinct eligible finish can enter the top ten, even if it does not beat the machine record.
+    // Every distinct eligible finish can enter the top twenty, even if it does not beat the machine record.
     // Session checks and insertion share the best-record transaction; retries cannot change either score.
     const run = db.prepare(`INSERT OR IGNORE INTO cabinet_runs(game, run_id, player_id, score, achieved)
       SELECT ?1, ?2, ?3, ?4, CASE WHEN changes() > 0 THEN updated_at ELSE MAX(updated_at + 1, ?5) END
