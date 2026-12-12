@@ -1,11 +1,11 @@
-// Ember Den's crossing: the bridge from the west balustrade out over the water, past the pool's far edge and on
-// over open space to the chapel's floating island, and the island itself. Every later part (the deck, the island's
+// Ember Den's crossing connects the west balustrade to the chapel's island. Water follows both sides of the bridge
+// through the fog and meets the rounded shore. Every later part (the deck, the island's
 // ground, the chapel on it, the walkers) reads this one layout, so what a visitor sees and what holds them up cannot
 // disagree.
 //
 // Metres in the crossing frame (world x = z, world z = -x): the bridge leaves the terrace through the balustrade at z = HEAD_Z, on the line of the
-// bridge head (x = X), crosses the pool to its far edge at WATER_EDGE_Z, splits at FOG_Z (the first span boundary past
-// the edge, where the fog bank's front face stands) and runs SPACE on over the void to the island's north rim at LAND_Z,
+// bridge head (x = X). Only the water directly under the deck ends at WATER_EDGE_Z. The deck splits at FOG_Z,
+// the fog bank's front face, and runs another SPACE to the island's north rim at LAND_Z,
 // LENGTH in all. The island is a rounded superellipse (`ISLE`) with the chapel at its middle, ringed by a low parapet
 // (`PARAPET`) broken only by a gap (`GAP_HALF` either side of X) where the deck lands. `clear` is the walk rule out
 // there, round the chapel, its piers and its door's surround (`BLOCKS`); it leaves moves wholly inside the chapel to the
@@ -61,7 +61,7 @@
   })();
 
   // Tree trunks keep both the transverse walk and the middle of the forecourt open.
-  const GROVE=Object.freeze({rows:Object.freeze([38.8,35.1,31.55,22.25]),x:16.7,radius:1.16});
+  const GROVE=Object.freeze({rows:Object.freeze([37.75,32.25,26.75,21.25]),x:16.7,radius:1.16});
   const walkBlocks=(()=>{
     const list=Array.from(BLOCKS),d=GROVE.radius;
     for(const s of [-1,1])for(const z of GROVE.rows){
@@ -150,10 +150,10 @@
     return !meetsBox(ax, az, bx, bz, X - CW - r, X + CW + r, BACK_Z - r, FRONT_Z) && !meetsFront(ax, az, bx, bz, r) && !blocked(ax, az, bx, bz, r);
   };
 
-  // The fog bank: a box from its front face at FOG_Z, just past the water's edge, over the span through space, the
+  // The fog bank extends from FOG_Z across the last stretch of the bridge, the
   // island and 20 m past its back rim, from `bottom` under the island to `top` over it. Out on the bridge the fog follows
   // the walker's progress t (0 at the rail, 1 at the landing), its thresholds set by distance: over the water the hall's
-  // haze holds until START, 10 m short of the edge, and thickens to THICK by ENTER, 12 m into the bank, where the hall
+  // haze holds until START, 10 m before WATER_EDGE_Z, and thickens to THICK by ENTER, 12 m into the bank, where the hall
   // drops from view; the chapel's set takes over unseen at SWAP, under the thickest fog; from OPEN, 30 m before the
   // landing, the bank lifts to the chapel's own haze by LIFTED, 10 m on, so the whole island stands revealed at once.
   // `veil` is a pure function of its arguments with no memory, so a walker turning round in the fog meets the fog they

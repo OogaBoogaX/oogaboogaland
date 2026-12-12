@@ -11539,7 +11539,9 @@
     const view = createCamera();
     view.fov = camera.fov; view.near = camera.near; view.far = camera.far;
     setVec(view.target, p.x, p.y + 0.8, p.z);
-    setVec(view.position, p.x, p.y + 8, p.z + 50);
+    // Warm the nearby contours from above the crowd. A distant, shallow view
+    // looks through the entire island and exhausts the samples of hidden bodies.
+    setVec(view.position, p.x, p.y + 8, p.z + 6);
     try {
       preparingGuideActor = actor;
       const objects = objectGuides.collect(actor, p.x, p.y, p.z, view, aspect, null, 0, true);
