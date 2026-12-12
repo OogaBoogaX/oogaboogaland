@@ -996,30 +996,38 @@ vec3 moonlitWater(out vec3 bright) {
     float dist=max(0.0,(dot(square,square)-1.0)*inv);
     float reach=1.0-smoothstep(.2,4.8,dist);
     float wave=sin(5.3*dist+2.3*t+roll*4.0+crossSea);
-    slope+=grad*inv*(.092*reach*swell*wave);
+    // The returning ripple travels outwards through the incoming crest.
+    float backwash=sin(3.7*dist-1.55*t+crossSea*3.0);
+    slope+=grad*inv*(reach*swell*(.085*wave+.041*backwash));
     // Translucent shallows and broken swash follow the actual garden rim.
     // Keep the narrow lip out of distant, subpixel views.
     shelf=(1.0-smoothstep(.0,6.5,dist+.85*roll))*swell;
     float lip=dist-.48-.29*sin(1.67*t+3.0*roll)-.34*crossSea;
     float wash=(1.0-smoothstep(.06,.49,abs(lip)))*smoothstep(-.28,.21,chop+roll);
-    lace=fine*(.74*wash+reach*smoothstep(.56,1.16,wave+.82*chop)*(.42+.58*roll));
+    float froth=smoothstep(.46,1.25,wave+.48*backwash+.88*chop);
+    lace=fine*(.85*wash+reach*froth*(.51+.65*roll));
   }
   vec3 n=normalize(vec3(slope.x,1.0,slope.y));
   vec3 eye=normalize(uEye-vWorld),r=reflect(-eye,n);
   float fres=pow(1.0-clamp(abs(dot(n,eye)),0.0,1.0),3.0);
   float sky=smoothstep(-.08,.44,r.y);
-  vec3 deep=mix(vec3(.014,.105,.16),vec3(.028,.35,.39),.5+swell*(roll+.36*crossSea));
+  vec3 deep=mix(vec3(.012,.064,.149),vec3(.022,.28,.36),.5+swell*(roll+.36*crossSea));
   vec3 reflection=mix(vec3(.038,.10,.18),vec3(.19,.40,.54),sky);
-  deep=mix(deep,vec3(.035,.47,.43)+vec3(.05,.16,.13)*crossSea,.72*shelf);
+  deep=mix(deep,vec3(.036,.52,.49)+vec3(.05,.16,.13)*crossSea,.79*shelf);
   vec3 col=mix(deep,reflection,.24+.68*fres);
   // A broad ribbon of moonshine and small, silver facets in its core.
   float moon=max(dot(r,uLightDir),0.0);
   // Short, travelling facets catch the core while the long swell carries the halo.
   float facet=smoothstep(-.13,.29,chop+.48*roll-.36*crossSea);
-  float silver=(.34*pow(moon,32.0)+(1.62+fine*(1.84*facet-.72))*pow(moon,340.0))*swell;
+  float silver=(.39*pow(moon,23.0)+(1.28+fine*(2.02*facet-.84))*pow(moon,290.0))*swell;
   float crest=smoothstep(.20,.42,chop+.43*crossSea)*fine;
   vec3 light=vec3(.69,.87,1.0)*silver+vec3(.088,.36,.40)*crest*sky;
-  light+=vec3(.53,.87,.85)*lace;
+  // Slow cloud cover modulates moonlight alone, leaving the lamp pools steady.
+  float cloud=vnoise(p*.034+wind*.19);
+  float shade=smoothstep(.31,.79,cloud);
+  col*=1.0-.17*shade;
+  light*=1.0-.44*shade;
+  light+=vec3(.68,.93,.96)*lace;
   // Only the nearest lamp along the bank contributes. Break its warm pool
   // into fragments with the same wave normals that catch the moon.
   float bank=abs(p.y)-uWaterLamps.z;
@@ -1032,8 +1040,9 @@ vec3 moonlitWater(out vec3 bright) {
     float glimmer=exp2(-5.2*offset*offset-.51*abs(bank))*smoothstep(.04,.42,fleck);
     light+=vec3(1.0,.50,.14)*(.22*pool+(.42+2.08*fine)*glimmer);
   }
-  bright=light*.48;
-  return col+light;
+  float haze=.46*smoothstep(38.0,175.0,length(uEye-vWorld));
+  bright=light*(.48*(1.0-haze));
+  return mix(col+light,vec3(.088,.155,.255),haze);
 }
 vec3 waterShade(vec3 lit, vec3 n, out vec3 bright) {
   float t = uWindTime;
@@ -2073,6 +2082,11 @@ void main() {
       vec2 nearest = vec2(clamp(vWorld.x, uPolishRegion.x, uPolishRegion.y), uPolishRegion.z);
       float polish = uPolishRegion.w > 0.0 ? 1.0 - smoothstep(0.47, 1.0, distance(vWorld.xz, nearest) / uPolishRegion.w) : 0.0;
       float weight = vGlossScale * mix(sheen, 0.64 + 0.23 * pow(1.0 - facing, 4.0), polish);
+      // In the casino a grazing angle resolves the lamps in the softer floor reflection.
+      if (uPolishRegion.w > 0.0) {
+        soft = mix(soft, reflected, .32 * (1.0 - facing));
+        weight *= 1.0 + .24 * (1.0 - polish) * (1.0 - facing);
+      }
       oColor = vec4(soft * weight, polish * weight);
       oBright = vec4(0.0);
       return;
@@ -3661,7 +3675,7 @@ void main() {
     // static set differs from the one baked (a promotion, a demotion, or a baked record gone from the pass).
     const casterPoses = new WeakMap();
     let stableCasters=false;
-    const markShadowStatic = () => {
+    const markShadowStatic = (promote) => {
       let baked = 0, changed = false;
       for (let i = 0; i < activeRecords.length; i++) {
         const rec = activeRecords[i];
@@ -3675,7 +3689,7 @@ void main() {
         const was = rec.shadowBake === shadowBake;
         if(stableCasters && known && rec.shadowChanged===shadowFrame)rec.shadowMobile=true;
         // Promote settled scenery together. A moved, clipped or removed caster still invalidates immediately.
-        const eligible=!stableCasters || (!rec.shadowMobile && (was || !shadowStaticValid || shadowFrame%120===0));
+        const eligible=!stableCasters || (!rec.shadowMobile && (was || !shadowStaticValid || promote));
         rec.shadowStatic = eligible && shadowFrame - rec.shadowChanged >= rec.shadowSettle && n > 0 && !!rec.mesh && rec.lightVisible && rec.geometry.castShadow !== false && !rec.geometry.mirrorRippleOnly;
         if (was) baked++;
         if (was !== rec.shadowStatic) changed = true;
@@ -3684,8 +3698,9 @@ void main() {
     };
     // A long wall, flat floor or rail has a loose enclosing sphere. Project its three
     // transformed half-axes onto each capture plane to bound the rigid mesh exactly.
-    const boxInMirror = (rec, index) => {
-      const b = boundsOf(rec.geometry), w = rec.nodes[index].world, planes = MIRROR_FRUSTUM;
+    let tightStaticBounds = false;
+    const boxInView = (rec, index, planes) => {
+      const b = boundsOf(rec.geometry), w = rec.nodes[index].world;
       const hx = (b.max[0] - b.min[0]) * .5, hy = (b.max[1] - b.min[1]) * .5, hz = (b.max[2] - b.min[2]) * .5;
       const o = index * 4, x = rec.spheres[o], y = rec.spheres[o+1], z = rec.spheres[o+2];
       for (let j = 0; j < 24; j += 4) {
@@ -3714,7 +3729,7 @@ void main() {
           end = 0;
           for (let k = 0; k < count; k++) {
             const keep = slotInFrustum(rec.spheres,k*4,MIRROR_FRUSTUM)
-              && (!rigid || rec.nodes[k].matrixCloud || boxInMirror(rec,k));
+              && (!rigid || rec.nodes[k].matrixCloud || boxInView(rec,k,MIRROR_FRUSTUM));
             rec.mirrorMask[k] = keep;
             if (keep) end = k+1;
           }
@@ -3871,6 +3886,12 @@ void main() {
         rec.cameraHiddenCount++;
         suppressed++;
       } else if (!slotInFrustum(rec.spheres, idx * 4, FRUSTUM)) culled++;
+      // Tighten the camera pass only for expensive rigid meshes. Keep their
+      // original slots for shadows and for reflections outside the main view.
+      else if (tightStaticBounds && rec.mesh?.count >= 384 && !node.matrixCloud && !node.mirror &&
+        !rec.geometry.meshRig && !rec.geometry.projective && !rec.geometry.sway && !rec.geometry.swing &&
+        !rec.geometry.lakeWaves && !rec.geometry.lakeBody && !rec.geometry.lakeChargeRise && !rec.geometry.lines.length &&
+        !boxInView(rec,idx,FRUSTUM)) culled++;
       else if (screenVisible(node,rec.spheres,idx*4)) drawSlot(rec,idx);
       else { culled++; smallCulled++; }
     };
@@ -4464,13 +4485,16 @@ uniform float uDiffuseFloor;`)
     }
     // The chapel faces east. Trace in the same local frame as its baked glass atlas.
     vec3 chapelPoint = vec3(-vWorld.z,vWorld.y,vWorld.x);
+    // Slow light changes across the nave. Keep the projected panes
+    // registered to their frames and freeze with the scene's wind clock.
+    float veil = .5 + .5 * sin(.23*uWindTime + .19*chapelPoint.z + .11*chapelPoint.x);
     vec3 glassLight = vec3(uProjectionDirection.z,uProjectionDirection.y,-uProjectionDirection.x);
     ivec2 atlasSize = textureSize(uCharacterProjection,0);
     float slots = float(atlasSize.x / atlasSize.y);
     vec2 roofUV = 0.5 + (chapelPoint.xz-uProjectionVault.xy)/uProjectionVault.zw;
     if (min(roofUV.x,roofUV.y)>=0.0 && max(roofUV.x,roofUV.y)<=1.0) {
       vec3 skyGlass = texture(uCharacterProjection,vec2((slots-1.0+roofUV.x)/slots,roofUV.y)).rgb;
-      lightFactor += skyGlass * (0.60 * max(n.y,0.0));
+      lightFactor += skyGlass * ((.54 + .31*veil) * max(n.y,0.0));
     }
     float distanceToGlass = (uProjectionOrigin.x - chapelPoint.x) * uProjectionShape.w;
     vec3 hit = chapelPoint + distanceToGlass * uProjectionDirection;
@@ -4500,7 +4524,10 @@ uniform float uDiffuseFloor;`)
         leafSheen = transmission * (.21 * pow(facing,12.0) * max(incidence,0.0));
         incidence = max(incidence,-.38*incidence);
       }
-      lightFactor += transmission * (1.36 * max(incidence,0.0));
+      // A narrow edge in the pane's colour separates grazing silhouettes
+      // from the planting without a second outline draw or a screen texture.
+      float edge = .26 * smoothstep(.21,.79,rim);
+      lightFactor += transmission * ((1.23 + .56*veil) * max(incidence,0.0) + edge);
     }
   }
   vec3 lit = base * lightFactor + leafSheen;`);
@@ -5810,6 +5837,7 @@ uniform float uDiffuseFloor;`)
       culled = drawn = suppressed = smallCulled = rippleSurfaces = rippleWaves = 0;
       shadowFrame++;
       stableCasters=opts.stableShadowCasters===true;
+      tightStaticBounds=opts.tightStaticBounds===true;
       fogCull = opts.fogCull === true && fog && fogFar > fogNear && !projection ? fogFar : Infinity;
       fogEye[0] = camera.position.x; fogEye[1] = camera.position.y; fogEye[2] = camera.position.z;
       scopedView = !!opts.viewRoots;
@@ -6001,7 +6029,10 @@ uniform float uDiffuseFloor;`)
       // light projection, scene or newly allocated shadow target always gets its own first draw.
       const shadowsOn = !scopedView || shadowStrength > 0 && directStrength > 0;
       const sample = opts.shadowSample;
-      const reuseShadow = !scopedView && sample !== undefined && steady && sh.sample === sample &&
+      // A sample held across frame 120 must not postpone the static bake for
+      // another 120 frames (or forever when the two cadences lock together).
+      const promote = stableCasters && shadowFrame % 120 === 0;
+      const reuseShadow = !promote && !scopedView && sample !== undefined && steady && sh.sample === sample &&
         sh.sampleRoot === root && sh.sampleRig === rigMode;
       if (shadowsOn && !reuseShadow) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, sh.fb);
@@ -6010,7 +6041,7 @@ uniform float uDiffuseFloor;`)
       gl.uniformMatrix4fv(pg.shadow.u.uLightViewProj, false, lightViewProj);
       extractFrustum(lightViewProj, LIGHT_FRUSTUM);
       markLightVisible();
-      const rebake = markShadowStatic() || !baked;
+      const rebake = markShadowStatic(promote) || !baked;
       gl.cullFace(gl.FRONT);
       shadowDraws = 0;
       if (!steady) {

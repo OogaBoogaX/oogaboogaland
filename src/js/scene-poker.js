@@ -9,7 +9,7 @@
   const hallLights = new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8);
   const renderOpts = { clear: [0.1, 0.12, 0.09], sky: [0.62, 0.57, 0.45], ground: [0.31, 0.36, 0.27],
     direct: [0.88, 0.77, 0.58], directStrength: 0.38, ambientFloor: 0.48, sun: { x: 0.2, y: 1, z: 0.3 },
-    shadowCenter: { x: 0, y: 1.5, z: 0 }, shadowExtent: 35, stableShadowCasters: true, bloomStrength: 0.24,
+    shadowCenter: { x: 0, y: 1.5, z: 0 }, shadowExtent: 35, stableShadowCasters: true, tightStaticBounds: true, bloomStrength: 0.24,
     lights: hallLights, lightCount: 11 };
   let root, camera, input, hud, panel, pilot, fx, people, avatar, room, mirror, game, world, session, go;
   let leaving = false, timer = 0, selected = 0, pendingStand = false, seatTable = -1, shownCountdown = null;
@@ -4893,7 +4893,7 @@
     // `stepVeil`). The walkway and the terrace stay out in the night with the bridge. A tier step-down rebuilds the bank
     // for the new tier.
     if (renderer.quality !== bankTier) buildBank();
-    stepVeil(elapsed); salons.chapelView(chapelPoint(camera.position)); biasWalker();
+    stepVeil(elapsed); salons.chapelView(chapelPoint(camera.position),salon===0 && doorOpen===0); biasWalker();
     terraceScope.root.visible=salon!==1;
     const inLowerCore=salon<0 && avatar.root.position.y-avatar.baseY< -2.3;
     basement.visible=inLowerCore;
@@ -4923,8 +4923,8 @@
     if (room.floor.gloss) room.floor.gloss.visible = salon < 0 || salon === 2;
     // (and from the chapel while its doors stand open, out over the water)
     room.hall.aquarium.root.visible = salon < 0 || salon === 2 || salon === 0 && doorOpen > 0;
-    // Sample the hall's moving shadows at 20 Hz on phones; the visible figures still move every frame.
-    renderOpts.shadowSample = compactFloor.matches && salon < 0 && room.root.visible ? Math.floor(elapsed * 20) : undefined;
+    // Reuse the depth pass between samples. The renderer still redraws immediately on a light change.
+    renderOpts.shadowSample = salon < 0 && room.root.visible ? Math.floor(elapsed * (compactFloor.matches ? 20 : 30)) : undefined;
     room.hall.iceChain.update(dt,calm,sealNote);
     room.hall.update(dt, elapsed, calm, room.root.visible, camera);
     if(salons.high.deck.visible){
