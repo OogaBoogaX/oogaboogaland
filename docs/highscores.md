@@ -70,7 +70,7 @@ Unattributed machine scores retain no owner and survive account deletion.
 
 Each Cloud Hopper board retains the all-time top 1,024 personal bests, so its JSON row remains
 bounded. Migration `0007_cloud_hopper_runs.sql` also retains up to 1,024 distinct finishes per
-level in `cloud_hopper_runs`. Its public `runs` array contains the fastest ten, ordered by
+level in `cloud_hopper_runs`. Its public `runs` array contains the fastest twenty, ordered by
 milliseconds, first achievement, numeric account ID and run ID; multiple rows may name the
 same player. Each run also has a public `id`, the SHA-256 hex fingerprint of
 `JSON.stringify([game, playerId, runId])`; raw replay tickets and numeric account IDs remain private.
