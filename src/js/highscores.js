@@ -31,7 +31,7 @@
     }
     let runs;
     if (data.runs !== undefined) {
-      if ((!/^cloud-hopper-l[1-5]$/.test(id) && !rules.cabinets.includes(id)) || !Array.isArray(data.runs) || data.runs.length > 20) return null;
+      if ((!/^cloud-hopper-l[1-5]$/.test(id) && !rules.cabinets.includes(id)) || !Array.isArray(data.runs) || data.runs.length > 10) return null;
       runs = [];
       for (const run of data.runs) {
         if (!isObject(run) || typeof run.username !== "string" || !validLogin(run.username)
