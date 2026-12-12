@@ -33,7 +33,8 @@
   };
   // The terrace continues the marble's grid in hall coordinates. Each groove replaces part
   // of the slab's upper face, so the cut catches light from either side and never floats over a rug.
-  const carveDeck=(g,body)=>{
+  const carveDeck=(lid,body,bay)=>{
+    let g=lid;
     const F=BL.pokerFloor,{z0,z1,deck}=bounds,{westTurn:x0,eastTurn:x1}=outline,r=F.REACH;
     const rgb=BL.math.hexToRgb,facet=rgb("#6c91a3"),lip=rgb("#abc4ce"),well=rgb("#608195");
     const poly=(points,color)=>{
@@ -121,6 +122,8 @@
       for(let j=1;j<zs.length;j++){
         const b=zs[j-1],d=zs[j];
         if(Math.abs(mid)<R && Math.abs((b+d)/2-cz)<R)continue;
+        // Keep every facet of a tile in the same batch under the apron.
+        g=b<=firstRow && Math.abs(mid)<7 ? bay : lid;
         if(field(mid) && c-a===r && d-b===r){diamond(a,b);continue;}
         if(da || dc){
           const near=b===z0?0:1,far=d===z1?0:1;
@@ -156,7 +159,7 @@
         if(grain)g.imageSurface.owner=grain;
       }
       if(!grain)grain=g;
-      node(g);
+      return node(g);
     };
     // Both contours are monotone in z. Fill from one edge to the other
     // in strips, leaving the carved field intact on the upper surface.
@@ -164,6 +167,7 @@
       const levels=[...new Set(ring.map(p=>p[1]))].sort((a,b)=>a-b);
       const strip=(z,w,l,r,u,v)=>{
         const n=lite?Math.ceil(Math.max(r-l,v-u)/4):1;
+        const target=carved && w<=z0 ? bay : g;
         for(let i=0;i<n;i++){
           const a=i/n,b=(i+1)/n;
           const row=[[l+(r-l)*a,z],[u+(v-u)*a,w],[u+(v-u)*b,w],[l+(r-l)*b,z]];
@@ -171,7 +175,7 @@
           if(Math.abs(l-r)<1e-8)row.pop();
           if(row.length<3)continue;
           if(!up)row.reverse();
-          M.face(g,row.map(([x,z])=>M.pushVert(g,x,y,z)),body,{emissive:.34});
+          M.face(target,row.map(([x,z])=>M.pushVert(target,x,y,z)),body,{emissive:.34});
         }
       };
       for(let j=1;j<levels.length;j++){
@@ -191,10 +195,13 @@
         }else strip(z,w,l,r,u,v);
       }
     };
-    const lid=M.geometry(),base=M.geometry();
-    carveDeck(lid,body);surface(lid,outer,deck,true,true);surface(lid,inner,ceiling,false);
+    // Sort the ice beneath the bandstand behind its low apron in Canvas.
+    // A separate batch keeps the bias off the ceiling and the main deck.
+    const lid=M.geometry(),base=M.geometry(),bay=lite?M.geometry():lid;
+    carveDeck(lid,body,bay);surface(lid,outer,deck,true,true);surface(lid,inner,ceiling,false);
     surface(base,inner,0,true);surface(base,outer,-thickness,false);
     finish(lid,[0,-1,0,deck]);finish(base,[0,1,0,thickness]);
+    if(lite)finish(bay,[0,-1,0,deck]).depthBias=1.3;
     // No radial end caps between panels. The two skins meet the lid and
     // floor at their exact perimeter vertices and share one ice atlas.
     const face=(g,points,tone=body)=>M.face(g,points.map(p=>M.pushVert(g,...p)),tone,{emissive:.34});

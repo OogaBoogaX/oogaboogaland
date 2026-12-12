@@ -2399,15 +2399,22 @@
   // where it fits neither, under the controls. Placed again whenever the banner is fitted or the note's words change.
   let micRow = null;
   const placeMic = () => {
-    const note = $("mic-note");
-    if (!micRow || note.hidden || document.body.dataset.ui !== "next") return;
-    // Both sizes read before any write, so the second read forces no layout of its own.
-    const w = note.offsetWidth, h = note.offsetHeight, { left, right, width } = micRow, gap = 12, mid = width / 2;
+    const note = $("mic-note"), music = $("poker-now");
+    const playing = music && !music.hidden;
+    if (!micRow || (note.hidden && !playing) || document.body.dataset.ui !== "next") return;
+    // Size the two as one column. Only the first item sits in the rail.
+    const w = Math.max(note.hidden ? 0 : note.offsetWidth, playing ? music.offsetWidth : 0);
+    const h = (playing ? music : note).offsetHeight, { left, right, width } = micRow, gap = 12, mid = width / 2;
     const fits = right - left - 2 * gap >= w, centred = mid - w / 2 >= left + gap && mid + w / 2 <= right - gap;
-    const row = fits ? "banner" : "below", x = `${fits && !centred ? (left + right) / 2 : mid}px`, top = `${fits ? (micRow.top + micRow.bottom - h) / 2 : micRow.below}px`;
-    if (note.dataset.row !== row) note.dataset.row = row;
-    if (note.style.getPropertyValue("--mic-x") !== x) note.style.setProperty("--mic-x", x);
-    if (note.style.getPropertyValue("--mic-top") !== top) note.style.setProperty("--mic-top", top);
+    const row = fits ? "banner" : "below", x = `${fits && !centred ? (left + right) / 2 : mid}px`;
+    const y = fits ? (micRow.top + micRow.bottom - h) / 2 : micRow.below;
+    const place = (line, top) => {
+      if (line.dataset.row !== row) line.dataset.row = row;
+      if (line.style.getPropertyValue("--mic-x") !== x) line.style.setProperty("--mic-x", x);
+      if (line.style.getPropertyValue("--mic-top") !== top) line.style.setProperty("--mic-top", top);
+    };
+    if (playing) place(music, y + "px");
+    if (!note.hidden) place(note, (playing ? y + h + 5 : y) + "px");
   };
   const showMic = (voice, keyed) => {
     // Listen-only visitors (never opted in to speak, unlike one back from an earlier session) see no microphone status at all.
@@ -2594,5 +2601,5 @@
     const clear = () => { for (const r of pool) r.li.remove(); pool.length = 0; };
     return { set, clear };
   };
-  BL.hud = { tooltipFloor: 0, toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
+  BL.hud = { tooltipFloor: 0, toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, placeMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
 })();

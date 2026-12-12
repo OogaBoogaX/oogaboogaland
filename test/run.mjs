@@ -42400,6 +42400,43 @@ scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker 
   record("Canvas music bay clears a moving tile's edges and leaves glass to the alpha painter",
     bay.moved && bay.matches && bay.delegated,JSON.stringify(bay));
 
+  const deck=await b.evaluate(`(() => {
+    const pass=BL.pokerConcertCanvas.deck(),floor=pass.floor;
+    const frame={width:48,height:32,view:BL.math.mat4.create(),near:.1,far:100,focal:12,perspective:1,ortho:0,
+      light:[0,0,1],lights:[],count:0,ambient:1,diffuse:0,sky:0,ground:0,direct:0,fogNear:1e8,fogFar:1e8+1};
+    const eye={x:0,y:floor+1,z:-50};
+    frame.view[13]=-eye.y;frame.view[14]=-eye.z;
+    const g={verts:[-1,-1,0,1,-1,0,1,1,0,-1,1,0],faces:[{i:[0,1,2,3],color:[255,120,20]}]};
+    const make=y=>{
+      const node=BL.scene.createNode({geometry:g});
+      node.world[13]=y;node.world[14]=-62;
+      return node;
+    };
+    const upper=make(floor+1),lower=make(floor-2);
+    const paint=(layer,nodes)=>{
+      const out=document.createElement("canvas");out.width=48;out.height=32;
+      const ctx=out.getContext("2d");let bands=0;
+      if(!layer.begin(frame,eye))throw Error("deck pass inactive");
+      for(const node of nodes)if(!layer.submit(node))throw Error("unbatched solid");
+      // Like the painter, queue the tiles until finish uploads both buffers.
+      const tiles=[];
+      layer.finish((canvas,x,y,w,h,d,above,k)=>tiles.push({canvas,x,y,w,h,above,k}));
+      for(const {canvas,x,y,w,h,above,k} of tiles){
+        bands|=above?2:1;ctx.drawImage(canvas,x*k,y*k,w*k,h*k,x,y,w,h);
+      }
+      return {bands,p:ctx.getImageData(0,0,48,32).data};
+    };
+    const first=paint(pass,[upper,lower]),held=paint(pass,[upper,lower]);
+    upper.world[12]=6;
+    const moved=paint(pass,[upper]),fresh=paint(BL.pokerConcertCanvas.deck(),[upper]);
+    const glass=make(floor+1);glass.geometry={...g,glassOpacity:.5};
+    const close=make(floor+1);close.world[14]=-51;
+    return first.bands===3 && first.p.some(v=>v) && first.p.every((v,i)=>v===held.p[i]) &&
+      moved.bands===2 && moved.p.some((v,i)=>v!==first.p[i]) && moved.p.every((v,i)=>v===fresh.p[i]) &&
+      !pass.submit(glass) && !pass.submit(close) && !pass.begin(frame,{...eye,y:floor-1});
+  })()`);
+  record("Canvas deck separates the ice layers, clears changed and departed players and delegates glass and close-ups",deck);
+
   // The fog bank from the walkway (its flat shapes, no instanced beams) and the bridge in the fog, painted on Canvas 2D.
   const fogLite = await b.evaluate(`(() => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, RO = BL.scenes.poker.renderOpts;
@@ -52613,7 +52650,7 @@ const pokerPortableChecks = async () => {
   const out = mkdtempSync(join(tmpdir(), "ooga-portable-"));
   let staged = null, refused = false;
   try {
-    // A late listener must be able to fetch the middle of either movement from a
+    // A late listener must be able to fetch the middle of any movement from a
     // plain static server. The published segments must reconstruct the entire AAC.
     const { stageQuartet, stageJazz } = await import("../scripts/distribution-audio.mjs");
     let roomMs = 0;
@@ -52631,9 +52668,10 @@ const pokerPortableChecks = async () => {
       leads.push(bytes.subarray(0, skip));
       chunks.push(bytes.subarray(skip));
     }
-    record("quartet: independently fetchable AAC segments reconstruct both recordings with continuous decoder preroll",
+    record("quartet: independently fetchable AAC segments reconstruct all four recordings with continuous decoder preroll",
       program.segment < 7 && program.count === Math.ceil(program.duration / program.segment) &&
-      Buffer.concat(chunks).equals(readFileSync(join(root, "src/audio/quartet/concert.aac"))) &&
+      Buffer.concat(chunks).equals(Buffer.concat(["concert.aac", "minuetto.aac", "lento.aac"].map(file =>
+        readFileSync(join(root, "src/audio/quartet", file))))) &&
       leads.every((lead, i) => lead.length > 0 && chunks[(i+chunks.length-1)%chunks.length].subarray(-lead.length).equals(lead)));
     roomMs = (program.duration * 9 + 451) * 1000;
     const late = concert.phase(program.duration);
@@ -52642,6 +52680,96 @@ const pokerPortableChecks = async () => {
     record("quartet: a late arrival joins Borodin in progress and the room clock wraps to Mozart",
       Math.abs(late - 451) < .001 && concert.slot(late) === 1 && Math.abs(concert.movementTime(late) - 135.757) < .01
       && concert.slot(loop) === 0 && Math.abs(concert.movementTime(loop) - .125) < .001);
+    runInNewContext(readFileSync(join(root, "src/js/poker-performance.js"), "utf8"), scope);
+    const music = scope.window.BL.pokerMusicSpace.parts, performance = scope.window.BL.pokerPerformance;
+    const boundaries = [0, 14777, 40436, 52294, 74395].map(n => n * 1024 / 48000);
+    record("quartet: credit and score advance on the same AAC packet at every movement boundary",
+      program.duration === boundaries[4] && boundaries.slice(1,4).every((t, i) =>
+        concert.slot(t - samplesPerPacket) === i && concert.slot(t) === i+1 && concert.movementTime(t) === 0));
+    const valid = music.length === 4 && music.every((movement, m) => movement.length === 4 &&
+      movement.every(part => part.length > 0 && part.every(([start, end, pitch, lower, flags, level, from, to], i) =>
+        start >= 0 && start < end && end <= 100 * (boundaries[m+1] - boundaries[m]) &&
+        pitch >= 36 && pitch <= 100 && lower < pitch && flags >= 0 && flags <= 2 && level <= 100 &&
+        Math.abs(from) <= 50 && Math.abs(to) <= 50 &&
+        (!i || (part[i-1][1] <= start && part[i-1][7] === from)))));
+    record("quartet: all recordings have four ordered parts with continuous bow travel", valid);
+    const pose = { a: {}, b: {}, press: new Float32Array(4),
+      along: new Float32Array(4), across: new Float32Array(4) };
+    const at = (track, chair, time) => {
+      performance.sample(music[track][chair], chair, time, pose, track);
+      return { bow: pose.bow, lift: pose.lift, fingers: [...pose.press], pizz: pose.pizz, shift: pose.shift,
+        lower: pose.lower, pull: pose.pull, release: pose.release, recoil: pose.recoil, swell: pose.swell, close: pose.close };
+    };
+    // Recover each sounding pitch from the vibrating length at the attack.
+    // An open string needs no contact. A fifth can share one broad pad.
+    const board = performance.board;
+    const inTune = music.every((movement, m) => movement.every((part, chair) =>
+      part.every(([start, , high, low]) => {
+        performance.sample(part, chair, (start + .00001) / 100, pose, m);
+        const base = [55,55,48,36][chair];
+        const sounds = (pitch, string) => {
+          const open = base + string * 7;
+          if (pitch === open) return true;
+          return pose.press.some((press, f) => {
+            if (press < .99) return false;
+            const lane = pose.string + pose.across[f] / board.spacing;
+            if (Math.abs(lane - string) > (high-low === 7 ? .501 : .001)) return false;
+            const y = board.first(chair) - f * board.step(chair) - pose.shift - pose.along[f];
+            const midi = open + 12 * Math.log2((board.nut-board.bridge) / (y-board.bridge));
+            return Math.abs(midi-pitch) < .001;
+          });
+        };
+        return sounds(high, Math.ceil(pose.string)) && (!low || sounds(low, Math.floor(pose.string)));
+      })));
+    record("quartet: finger contacts reproduce every attack on the four instruments, including double stops", inTune);
+    const tremolo = music[1][1].find(row => row[8] === 6);
+    const strokes = Array.from({ length: 7 }, (_, i) =>
+      at(1, 1, (tremolo[0] + (tremolo[1]-tremolo[0])*i/6) / 100).bow);
+    record("quartet: Borodin's dotted half tremolo plays six alternating strokes across the written note",
+      strokes.every((bow, i) => Math.abs(bow - (i%2 ? -1 : 1)*tremolo[6]) < .001));
+    const detached = [[0,60,69,0,0,70,-30,24],[90,150,71,0,0,70,24,-30]];
+    performance.sample(detached, 0, .75, pose, 0);
+    record("quartet: during a short rest the bow lifts without a phantom return stroke",
+      pose.lift > 0 && pose.bow === 24);
+    const solo = at(1, 3, 3), waiting = at(1, 0, 3), melody = at(1, 0, 81);
+    const pluck = at(1, 3, 411), arco = at(1, 3, 490);
+    record("quartet: the Borodin cello leads, the first violin rests then joins, and the cellist switches to pizzicato and back",
+      solo.lift === 0 && waiting.lift === 1 && melody.lift === 0 && pluck.pizz === 1 && arco.pizz === 0);
+    record("quartet: rest the bow for long silences, raise it before the attack and stay ready through short gaps",
+      waiting.lower === 1 && at(1, 0, 79.25).lower > 0 && at(1, 0, 79.65).lower === 0 &&
+      at(2, 1, .8).lower === 0 && at(0, 0, .34).lower === 0 && at(3, 0, 4).lower === 1);
+    record("quartet: Minuetto second violin and Lento cello draw and release the string on cue",
+      at(2, 1, 107.38).pull > .99 && at(2, 1, 107.45).release === 1 &&
+      at(3, 3, .48).pull > .99 && at(3, 3, .56).release === 1 && at(3, 3, .56).recoil > .95 &&
+      at(3, 3, .78).recoil === 0 && at(3, 3, 50).pizz === 0);
+    record("quartet: the first violin closes its eyes into a long swell and opens them before changing notes",
+      at(0, 0, 19.66).close === 0 && at(0, 0, 20.55).close === 1 && at(0, 0, 21.34).close < .01);
+    record("quartet: first-chair crescendos carry across bow changes in all four recordings",
+      [56.8,243.85,93.65,181.3].every((t, track) =>
+        at(track, 0, t-.65).close === 1 && at(track, 0, t+.37).close === 1) &&
+      at(0, 0, 58.1).close === 0 && at(2, 0, 93.65).close === 1);
+    record("quartet: each last chord holds, releases together, then prepares for the next recording",
+      music.every((parts,m) => {
+        const end=parts[0].at(-1)[1]/100, duration=concert.movementDuration(m);
+        const late=end+Math.min(.94,(duration-end)*.55);
+        const lower=at(m,0,late).lower;
+        return lower>.1 && parts.every((part,i) => at(m,i,end+.12).lower===0 &&
+          at(m,i,late).lower===lower && at(m,i,duration+performance.attackLead[m]).lower<.001);
+      }));
+    record("quartet: the leader cues the second violin before its Notturno entrance",
+      performance.cue(1,48770)>0 && performance.cue(1,48857-23)>0 && performance.cue(1,48950)===0);
+    const heldPose=at(0,0,20.55);
+    record("quartet: sustained vibrato and wrist flex are repeatable after seeking",
+      Number.isFinite(pose.flex) && Math.abs(pose.vibrato)>0 && (() => {
+        const flex=pose.flex, vibrato=pose.vibrato;
+        at(1,2,232);
+        return at(0,0,20.55).bow===heldPose.bow && pose.flex===flex && pose.vibrato===vibrato;
+      })());
+    const opening = at(0, 0, .55), changed = at(0, 0, 2.1);
+    at(1, 2, 280);
+    record("quartet: Mozart changes fingers and a seek across movements reproduces the same pose",
+      opening.fingers.some((v, i) => changed.fingers[i] !== v) &&
+      JSON.stringify(opening) === JSON.stringify(at(0, 0, .55)));
     // Delay the first network response while the listener rides the lift. Capture
     // the actual Web Audio scheduling arguments and the destination of each source.
     const pending = [], notes = [], bus = {};
@@ -52660,6 +52788,10 @@ const pokerPortableChecks = async () => {
       pending[0].url.endsWith("/"+n+".aac") && notes.length===3 && notes.every(p=>p.node.bus===bus) &&
       Math.abs(notes[0].offset-(program.preroll+452.8-n*program.segment))<1e-6 &&
       notes.slice(1).every((p,i)=>Math.abs(p.t-notes[i].t-notes[i].duration)<1e-6));
+    ctx.outputLatency = .065;
+    roomMs += 40;
+    record("quartet: the stage follows the scheduled audio through minor room drift and output delay",
+      Math.abs(player.playhead() - 452.735) < 1e-6);
     roomMs = (program.duration-.4)*1000; player.sync(true);
     record("quartet: clock correction retires old voices and requests the end of the program",
       notes.every(p=>p.node.stopped) && pending.at(-1).url.endsWith("/"+(program.count-1)+".aac"));
