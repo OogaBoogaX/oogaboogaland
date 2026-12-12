@@ -1941,6 +1941,8 @@
     // edits it; carry or combat is X, or on a touch screen the target beside it (`view`). With no profiles on the page
     // it switches them as it did.
     const pressMode = () => {
+      // Programmatic taps can still reach the portrait behind a modal menu.
+      if (el.mode.closest("[inert]")) return;
       if (modeSelected) { if (BL.profileOpen && modeName) BL.profileOpen(modeName); else if (actionHandler) actionHandler("mode-toggle"); }
       else {
         document.body.dataset.bannerOogas = "true";
