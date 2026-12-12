@@ -51723,8 +51723,14 @@ const pokerPresenceChecks = () => {
     for (const p of first) held.set(p.id, p);
     eye.x = T[7].x; eye.z = T[7].z;
     const last = select(crowd, held, visible);
+    const camera = { position: {x:0,z:0}, target: {x:0,z:1} };
+    const face = P.nearby(2, () => ({x:0,y:0,z:0}), camera);
+    const pair = new Map([-16,17,-2].map(z => [z,{id:z,x:0,y:0,z,body:"guest"}]));
+    const shown = face(pair,held,visible).map(p => p.id).join();
+    camera.target.z = -1;
     record("poker presence: a full room keeps nearby bodies on the visible bank as the visitor crosses the hall",
-      near && last === first && new Set(last).size === 32 && last.some(p => p.id === N-1) && !last.some(p => p.id === 0));
+      near && last === first && new Set(last).size === 32 && last.some(p => p.id === N-1) && !last.some(p => p.id === 0) &&
+      shown === "-2,17" && face(pair,held,visible).map(p => p.id).join() === "-2,-16");
   }
   // Every chair's own spot reads as that chair, and no two chairs stand within two radii of each other.
   let everyChairUnique = true, nearest = Infinity;

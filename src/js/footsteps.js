@@ -14,7 +14,8 @@
   const SCUFF_HZ = [620, 760], THUMP_HZ = [74, 86];
   const SCUFF = 0.5, THUMP = 0.7, ATTACK_S = 0.004, SCUFF_S = 0.09, THUMP_S = 0.07;
 
-  const create = () => {
+  const create = (ear = null) => {
+    let stereo = null, reflection = null;
     let ctx = null, master = null, scuffs = null, thumps = null, muted = false, acoustics = null;
     let walker = null, lastPhase = 0, foot = 0, steps = 0;
     muted = BL.sound.muted;
@@ -33,6 +34,9 @@
       const noise = ctx.createBufferSource();
       noise.buffer = buffer;
       noise.loop = true;
+      // The Den supplies a camera heading and a doorway mix. Other scenes
+      // keep the direct mono route and never allocate these nodes.
+      if (ear) stereo = [];
       scuffs = [];
       thumps = [];
       for (let i = 0; i < SCUFF_HZ.length; i++) {
@@ -43,13 +47,15 @@
         scuff.gain.value = 0;
         noise.connect(low);
         low.connect(scuff);
-        scuff.connect(master);
+        const output = ear ? ctx.createStereoPanner() : master;
+        if (ear) { output.connect(master); stereo.push(output); }
+        scuff.connect(output);
         const tone = ctx.createOscillator();
         tone.frequency.value = THUMP_HZ[i];
         const thump = ctx.createGain();
         thump.gain.value = 0;
         tone.connect(thump);
-        thump.connect(master);
+        thump.connect(output);
         tone.start();
         scuffs.push(scuff);
         thumps.push(thump);
@@ -61,6 +67,21 @@
     const play = (level) => {
       if (ctx.state === "suspended") ctx.resume().catch(() => {});
       const t = ctx.currentTime, scuff = scuffs[foot].gain, thump = thumps[foot].gain;
+      if (stereo) {
+        const yaw = walker.root.rotation.y;
+        const facing = Math.sin(yaw)*ear.fx + Math.cos(yaw)*ear.fz;
+        stereo[foot].pan.setValueAtTime((foot ? .19 : -.19)*facing, t);
+        // One diffuse return from the nave, downstream of the foot envelopes
+        // and upstream of mute. No feedback or additional audio context.
+        if (ear.nave > 0 && !reflection) {
+          const low = ctx.createBiquadFilter(), delay = ctx.createDelay(.12);
+          low.type = "lowpass"; low.frequency.value = 1100; delay.delayTime.value = .093;
+          reflection = ctx.createGain(); reflection.gain.value = 0;
+          for (const output of stereo) output.connect(low);
+          low.connect(delay); delay.connect(reflection); reflection.connect(master);
+        }
+        if (reflection) reflection.gain.setTargetAtTime(.18*ear.nave, t, .012);
+      }
       const k = level * (0.85 + Math.random() * 0.3);
       scuff.cancelScheduledValues(t);
       scuff.setValueAtTime(0.0001, t);
@@ -99,7 +120,7 @@
       acoustics?.dispose(); acoustics = null;
       offSound(); soundChannel.release();
       if (ctx) ctx.close().catch(() => {});
-      ctx = master = scuffs = thumps = walker = null;
+      ctx = master = scuffs = thumps = walker = stereo = reflection = null;
     };
 
     return { update, dispose, get steps() { return steps; }, get open() { return !!ctx; } };
