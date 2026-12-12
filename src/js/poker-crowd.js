@@ -710,6 +710,7 @@
       guest.server = waiter.customer = null;
       const glass = waiter.serving;
       if (glass) {
+        guest.parts.armL.rotation.y = 0;
         glass.position.x = waiter.slotX; glass.position.y = waiter.slotY; glass.position.z = waiter.slotZ;
         glass.rotation.x = 0;
         BL.pokerTerrace.fillGlass(glass,0); glass.top.visible = false;
@@ -756,12 +757,13 @@
       const mix = Math.max(0,Math.min(1,(t-.4)/.68,(3.55-t)/.68));
       const k = calm ? +(mix > .5) : mix*mix*(3-2*mix);
       const sip = calm ? 0 : Math.sin(Math.PI*Math.max(0,Math.min(1,(t-1.16)/1.54)));
-      g.parts.armL.rotation.x = -.77 - .61*k - .84*sip;
+      g.parts.armL.rotation.x = -.77 - .54*k - .46*sip;
+      g.parts.armL.rotation.y = -.54*sip;
       g.parts.head.rotation.x = -.14*sip;
-      const h = g.parts.armL.world;
-      Mth.mat4.transformPoint(grip,h,0,g.parts.club.position.y,.04);
+      // The free hand can bend at the elbow independently of the other arm.
+      const h = g.parts.fingersL.world;
       Mth.mat4.invert(inverse,glass.parent.world);
-      Mth.mat4.transformPoint(grip,inverse,grip[0],grip[1],grip[2]);
+      Mth.mat4.transformPoint(grip,inverse,h[12],h[13],h[14]);
       glass.position.x = m.slotX + (grip[0]-m.slotX)*k;
       glass.position.y = m.slotY + (grip[1]-.09-m.slotY)*k + .43*k*(1-k);
       glass.position.z = m.slotZ + (grip[2]-m.slotZ)*k;
@@ -1162,7 +1164,7 @@
     };
 
     // ---- walking ----
-    const walkCaveman = (m, dt) => {
+    const walkCaveman = (m, dt, poseDue) => {
       if (m.pending) { stand(m); return; }
       const tx = m.route[m.i * 2], tz = m.route[m.i * 2 + 1], d = Math.hypot(tx - m.x, tz - m.z);
       const ux = d > 1e-6 ? (tx - m.x) / d : Math.sin(m.yaw), uz = d > 1e-6 ? (tz - m.z) / d : Math.cos(m.yaw);
@@ -1179,8 +1181,7 @@
       m.yaw += Math.max(-TURN * dt, Math.min(TURN * dt, turnTo(m.yaw, Math.atan2(ux, uz))));
       m.phase += dt * v * STRIDE;
       if (m.phase > 2 * TAU) { m.phase -= 2 * TAU; m.step -= 4; }
-      Cr.poseGait(m, GAIT.walk, m.phase);
-      style(m, true);
+      if (poseDue) { Cr.poseGait(m, GAIT.walk, m.phase); style(m, true); }
       stepped(m);
       // The drunk weaves across his route, never into anything.
       let ox = 0, oz = 0;
@@ -1217,7 +1218,7 @@
       m.x = p.x; m.z = p.z; m.yaw = a.heading;
     };
     // A caveman's walk, paused by the drunk's stumble every so often.
-    const walk = (m, dt) => {
+    const walk = (m, dt, poseDue) => {
       if (m.agent) { walkGorilla(m, dt); return; }
       if (!m.pending && m.job === "" && m.type === "drunk") {
         if (m.stagger > 0) {
@@ -1231,7 +1232,7 @@
           m.walked = 0; m.restAt = 20 + 20 * m.rand(); m.stagger = STAGGER; m.stumbles++; stand(m); return;
         }
       }
-      walkCaveman(m, dt);
+      walkCaveman(m, dt, poseDue);
     };
     // Straight through the arrival mirror's glass, out or in, waiting for anyone in the way.
     const cross = (m, dt) => {
@@ -1340,7 +1341,7 @@
         if (m.greet > 0) m.greet -= dt;
         else if (vis && near(m.x, m.z, vis.x, vis.z, GREET_R) && speak(m)) m.greet = GREET_EVERY;
         if (m.type === "drunk" && (m.mutter -= dt) <= 0) { m.mutter = 12 + 13 * m.rand(); speak(m); }
-        // Navigation, speech and the action clocks continue every frame. Only resting poses are sampled.
+        // Navigation, speech and the action clocks continue every frame. Sample distant poses without skipping footsteps or movement.
         const hz = compact ? 10 : 15, phase = elapsed * hz + k * .382;
         const poseDue = !listener || m.armUp > .01 || m.handUp > .01 || m.shake > 0 || m.toss > 0 ||
           (m.x-listener.x)**2 + (m.z-listener.z)**2 <= (compact ? 16*16 : 24*24) ||
@@ -1356,7 +1357,7 @@
         }
         if (st === "strollWest") { walking++; strollWest(m, dt); }
         else if (st === "meet") { faceTo(m,dt); stand(m); }
-        else if (st === "walk") { walking++; walk(m, dt); }
+        else if (st === "walk") { walking++; walk(m, dt, poseDue); }
         else if (st === "out" || st === "in") { walking++; cross(m, dt); }
         else if (st === "idle") {
           m.clock -= dt;
