@@ -20,7 +20,11 @@
       welded[i/3] = offset;
     }
     for (const f of g.faces) {
-      const ix = f.i, a = ix[0] * 3, b = ix[1] * 3, c = ix[2] * 3;
+      // A lathe closing at radius zero repeats the centre. Its first
+      // triangle collapses, but the remaining triangle still caps the rim.
+      const ix = f.i;
+      const first = ix.length === 4 && welded[ix[1]] === welded[ix[2]] ? 3 : 2;
+      const a = ix[0] * 3, b = ix[1] * 3, c = ix[first] * 3;
       const x = v[b]-v[a], y = v[b+1]-v[a+1], z = v[b+2]-v[a+2];
       const u = v[c]-v[a], w = v[c+1]-v[a+1], t = v[c+2]-v[a+2];
       const nx = y*t-z*w, ny = z*u-x*t, nz = x*w-y*u, len = Math.hypot(nx,ny,nz);
@@ -33,7 +37,9 @@
         materials.set(key,k);
         surface.push(...material);
       }
-      for (let j=2;j<ix.length;j++) ids.push(welded[ix[0]],welded[ix[j-1]],welded[ix[j]],k);
+      for (let j=first;j<ix.length;j++) {
+        if (welded[ix[0]] !== welded[ix[j]]) ids.push(welded[ix[0]],welded[ix[j-1]],welded[ix[j]],k);
+      }
     }
     const m = {v:Float32Array.from(vertices), triangles:Uint32Array.from(ids), surface:Float32Array.from(surface)};
     meshes.set(g,m);return m;
