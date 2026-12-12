@@ -7,8 +7,9 @@
 // with a pet is shown three ways (`setView`): the two together, the Ooga alone and the pet alone, each framed by what
 // shows. Only the view moves: the canvas's events stop here, so nothing in the world (its player, its camera) hears
 // them. It draws only while something changes, never on an idle timer.
-// `create(canvas)` returns `{ show(handle, display, equipment), setView(i), views, view, resize(), dispose() }`, where
-// `views` is how many ways the Ooga shown can be seen (1 without a pet) and `VIEWS` names them. Needs gl-renderer.js, scene.js,
+// `create(canvas, changed)` returns `{ show(handle, display, equipment), setView(i), views, view, resize(), dispose() }`,
+// where `views` is how many ways the Ooga shown can be seen (1 without a pet) and `VIEWS` names them; `changed`, if
+// given, hears every reframing (a new Ooga, a view, a look put on late that may bring a wardrobe pet). Needs gl-renderer.js, scene.js,
 // models.js, characters.js and island-view-live.js loaded (Ooga Chat's `live` chunk).
 (() => {
   "use strict";
@@ -23,7 +24,7 @@
   const LINGER = 0.5, EASE = 4.5, WHEEL_REST = 0.35;
   const VIEWS = ["With pet", "Ooga", "Pet"];
 
-  const create = (canvas) => {
+  const create = (canvas, changed) => {
     const { createNode, addChild, removeChild, createCamera } = BL.scene;
     const live = BL.islandViewLive;
     const renderer = BL.glRenderer.createRenderer(canvas, { quality: "high" });
@@ -145,7 +146,11 @@
         if (up.geometry) set(up, "geometry", null);
       }
     };
-    const reframe = () => { applyView(); measure(); frameOoga(); redraw(); };
+    const reframe = () => {
+      if (view && !(cave && cave.parts.dog)) view = 0;
+      applyView(); measure(); frameOoga(); redraw();
+      if (changed) changed();
+    };
     const setView = (i) => {
       const n = cave && cave.parts.dog ? VIEWS.length : 1, next = ((i % n) + n) % n;
       if (next === view) return;
@@ -236,12 +241,15 @@
       wheelAt = performance.now();
       redraw();
     };
+    // Keys by their place on the keyboard, so letting Shift go before = still lets the key go; a Ctrl, Cmd or Alt
+    // chord is the browser's (its own page zoom) and passes.
     const keys = new Set();
     const key = (event) => {
-      const k = event.key;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const k = event.code;
       const turnBy = k === "ArrowLeft" ? -KEY_TURN : k === "ArrowRight" ? KEY_TURN : 0;
       const tipBy = k === "ArrowUp" ? -KEY_TIP : k === "ArrowDown" ? KEY_TIP : 0;
-      const zoomBy = k === "+" || k === "=" ? 1 / KEY_ZOOM : k === "-" || k === "_" ? KEY_ZOOM : 1;
+      const zoomBy = k === "Equal" || k === "NumpadAdd" ? 1 / KEY_ZOOM : k === "Minus" || k === "NumpadSubtract" ? KEY_ZOOM : 1;
       if (!turnBy && !tipBy && zoomBy === 1) return;
       event.preventDefault(); event.stopPropagation();
       if (!keys.has(k)) { keys.add(k); holds++; }
@@ -251,7 +259,7 @@
       redraw();
     };
     const keyUp = (event) => {
-      if (!keys.delete(event.key)) return;
+      if (!keys.delete(event.code)) return;
       holds = Math.max(0, holds - 1);
       release();
     };

@@ -127,7 +127,7 @@
       if (!ok || !BL.characterPreview) { ui.stage.dataset.state = "none"; ui.stageNote.textContent = "This device can't show the 3D Ooga."; showViews(); return; }
       try {
         if (!preview) {
-          preview = BL.characterPreview.create(ui.canvas);
+          preview = BL.characterPreview.create(ui.canvas, () => showViews());
           observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => preview && preview.resize()) : null;
           if (observer) observer.observe(ui.canvas);
         }
