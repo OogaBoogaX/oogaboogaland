@@ -57079,7 +57079,7 @@ const reviewCrowdAndFallbackProof = async () => {
   near.nonInteractive=false;const driven=c.occupied(body,0,0,0);
   const renderer=await readFile(join(root,"src/js/gl-renderer.js"),"utf8");
   const collect=renderer.slice(renderer.indexOf("    const collect ="),renderer.indexOf("    const updateRig ="));
-  const seen=[],r={rigMode:false,collectingCapture:false,scopedView:false,hiddenFromCutaway:()=>false,cutawayFade:0,foliageGeometry:n=>n.geometry,screenVisible:()=>true,recordFor:g=>{seen.push(g);return {active:true};},suppressed:0,CULL_MARGIN:0,sphereInFrustum:()=>true};
+  const seen=[],r={rigMode:false,collectingCapture:false,scopedView:false,hiddenFromCutaway:()=>false,cutawayFade:0,detailGeometry:n=>n.geometry,screenVisible:()=>true,recordFor:g=>{seen.push(g);return {active:true};},suppressed:0,CULL_MARGIN:0,sphereInFrustum:()=>true};
   runInNewContext(collect+"this.collect=collect;this.collectRig=collectRig;",r);
   const geo={meshRig:{}},original={faces:[{}]},aggregate={geometry:geo,instanceData:[],instanceCount:1},part={geometry:original,meshRigSource:geo.meshRig,instanceData:[],instanceCount:1};
   r.collect(aggregate);r.collect(part);const cpu=seen.length===1&&seen[0]===original;
@@ -59915,6 +59915,17 @@ const pokerChipChecks = (BL) => {
   const C = BL.pokerChips, P = BL.pokerModels, R = BL.pokerRules, S = BL.scene, D = C.DENOMS, SEATS = R.SEATS;
   const make = () => { const root = S.createNode(); return { root, chips: C.create([{ root }]) }; };
   const valueOf = c => D.reduce((n, d, i) => n + d * c[i], 0), comp = new Int32Array(D.length), TOP = D[C.PLAQUE - 1];
+  {
+    const { full, lite } = C.geometry(), live = new Set();
+    C.create([]).liveGeometry(live);
+    const rounds = full.slice(0, C.PLAQUE).every((g, i) => {
+      const lod = g.smallDetail;
+      return lod?.owner === g && lod.small === lite[i] && live.has(g) && live.has(lite[i]) && lite[i].faces.length < g.faces.length &&
+        lod.enter > 0 && lod.enter < lod.leave && lod.leave < 20 && !lite[i].smallDetail;
+    });
+    record("poker chips: only round chips share their Canvas mesh at subpixel print sizes, retained with the full set",
+      rounds && !full[C.PLAQUE].smallDetail && !live.has(lite[C.PLAQUE]));
+  }
   // Rule: every amount to the pool's total composes exactly, both ways, and the cap is the sum of what the buckets hold.
   {
     let exact = true, spreadLow = 0, greedyLow = 0;
