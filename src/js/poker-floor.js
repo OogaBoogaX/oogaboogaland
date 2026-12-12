@@ -23,7 +23,7 @@
   // feet toward it) and small light diamonds at its middle and corners. The marks sit tone-on-tone, darker than the
   // stone, the diamonds lighter.
   const ORANGE = "#d7761c", DARK_VEINS = ["#463e31", "#514637", "#342e26", "#514637", "#463e31", "#645239"], STRIP_HALF = 3, TILE = 1.5, MARK_AT = 0.36;
-  const MARK = Object.freeze({ mark: "#483a26", gem: "#987341" });
+  const MARK = Object.freeze({ mark: "#bc8644", gem: "#fada90" });
   // The layout, in room metres. The runner's two lengths run between the medallions; its dark stone is STRIP_HALF
   // either side of x = 0 and its frame reaches RUNNER_HALF. The bronze-edged aisles lie between the tables' chairs and the
   // statues' plinths; each frames one rosette tile across its stone
@@ -440,6 +440,19 @@
     const g = M.merge(...parts); g.castShadow = false;
     return g;
   };
+  // A compass rose in each clear bay between tables. Its two-tone points and
+  // the central Bitcoin mark sit above the marble veins but below the polish.
+  const compass = (geo, x, z, y) => {
+    const at = (a, r) => [x + Math.sin(a)*r, z + Math.cos(a)*r];
+    for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI / 4, root = at(a, .52), tip = at(a, k % 2 ? 1.05 : 1.5);
+      for (const side of [-1, 1]) {
+        const corner = at(a + side * Math.PI / 8, .61);
+        flat(geo, [root, tip, corner], y, side < 0 ? "#f2cb80" : "#ae6a37");
+      }
+    }
+    BL.bitcoinSmoke.markFaces(points => flat(geo, points.map(([u,v]) => [x+1.65*u, z+1.65*v]), y, MARK.gem));
+  };
   // The field's dark corner diamonds, full set only: at every corner of a field tile, the quarter of a nero
   // diamond of half-diagonal `reach` that lies on that tile, so a corner shared by four field tiles holds a whole diamond
   // and one on the field's edge a half or a quarter, cut by the seam. Flat on the tiles' tops over their veins and the
@@ -453,6 +466,7 @@
       const quads = [[-1, -1, c - 1, r - 1], [1, -1, c, r - 1], [1, 1, c, r], [-1, 1, c - 1, r]].filter(q => field(q[2], q[3]));
       if (quads.length === 4) {
         flat(geo, [[cx, cz - a], [cx + a, cz], [cx, cz + a], [cx - a, cz]], y, NERO);
+        if (Math.abs(cx) === 10 && Math.abs(cz) < 28 && Math.abs(cz) % 12 !== 6) compass(geo, cx, cz, y + 2*LIFT);
         veins(geo, rand, cx, cz, a, a, y + LIFT, 2, VEINS.border, (x, z) => Math.abs(x - cx) + Math.abs(z - cz) < a - 0.08);
       } else for (const [sx, sz] of quads) flat(geo, [[cx, cz], [cx + sx * a, cz], [cx, cz + sz * a]], y, NERO);
     }
