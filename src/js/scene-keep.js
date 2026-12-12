@@ -5404,13 +5404,15 @@
   // on whose deck it stands) comes among the candle rocks (keep-layout.js `FUD.reach`) and has not yet sailed in, a
   // laser from each eye sweeps onto it over `sweep` seconds and holds there, trembling, until it is inside or back
   // out past the candles, when they go out over `fade`. This page's own boat alone; nothing is sent.
-  const FUD_LASER = { wide: 1.1, sweep: 0.9, fade: 0.35, wobble: 0.6, row: 0.9, ship: 2.6 };
+  const FUD_LASER = { wide: 2.2, sweep: 0.9, fade: 0.35, wobble: 0.6, row: 0.9, ship: 1.3 };
   const FUD_AIM = { x: 0, y: 0, z: 0 };
-  // The boat this page sails, its middle at its deck into FUD_AIM, or null.
+  // Where on the boat this page sails the lasers land, into FUD_AIM, or null.
   const fudBoat = (s, elapsed) => {
     const w = s.sail || (s.onShip && elapsed - s.onShipAt < 0.5 ? s.onShip : null), f = !w && s.myBoat && s.myBoat.state === "paddling" && s.myBoat.seat.sitter ? s.myBoat : null, v = w ? w.at : f;
     if (!v) return null;
-    FUD_AIM.x = v.x; FUD_AIM.z = v.z; FUD_AIM.y = L.SEA + (w ? FUD_LASER.ship : FUD_LASER.row);
+    // A ship's at her helm, over her deck there, where whoever sails her stands; a rowboat's at its middle.
+    if (w) { const a = v.helm.a; FUD_AIM.x = v.x + Math.sin(v.yaw) * a; FUD_AIM.z = v.z + Math.cos(v.yaw) * a; FUD_AIM.y = L.SEA + v.helm.y + FUD_LASER.ship; }
+    else { FUD_AIM.x = v.x; FUD_AIM.z = v.z; FUD_AIM.y = L.SEA + FUD_LASER.row; }
     return FUD_AIM;
   };
   const fudLasers = (s, U, dt, elapsed) => {
@@ -5448,10 +5450,10 @@
     const zx = xy * yz - xz * yy, zy = xz * yx - xx * yz, zz = xx * yy - xy * yx;
     // The rotation with columns x, y, z, as a quaternion.
     const q = b.n.quaternion, t = xx + yy + zz;
-    if (t > 0) { const r = Math.sqrt(t + 1) * 2; q[3] = 0.25 * r; q[0] = (zy - yz) / r; q[1] = (xz - zx) / r; q[2] = (yx - xy) / r; }
-    else if (xx > yy && xx > zz) { const r = Math.sqrt(1 + xx - yy - zz) * 2; q[3] = (zy - yz) / r; q[0] = 0.25 * r; q[1] = (yx + xy) / r; q[2] = (xz + zx) / r; }
-    else if (yy > zz) { const r = Math.sqrt(1 + yy - xx - zz) * 2; q[3] = (xz - zx) / r; q[0] = (yx + xy) / r; q[1] = 0.25 * r; q[2] = (zy + yz) / r; }
-    else { const r = Math.sqrt(1 + zz - xx - yy) * 2; q[3] = (yx - xy) / r; q[0] = (xz + zx) / r; q[1] = (zy + yz) / r; q[2] = 0.25 * r; }
+    if (t > 0) { const r = Math.sqrt(t + 1) * 2; q[3] = 0.25 * r; q[0] = (yz - zy) / r; q[1] = (zx - xz) / r; q[2] = (xy - yx) / r; }
+    else if (xx > yy && xx > zz) { const r = Math.sqrt(1 + xx - yy - zz) * 2; q[3] = (yz - zy) / r; q[0] = 0.25 * r; q[1] = (yx + xy) / r; q[2] = (zx + xz) / r; }
+    else if (yy > zz) { const r = Math.sqrt(1 + yy - xx - zz) * 2; q[3] = (zx - xz) / r; q[0] = (yx + xy) / r; q[1] = 0.25 * r; q[2] = (zy + yz) / r; }
+    else { const r = Math.sqrt(1 + zz - xx - yy) * 2; q[3] = (xy - yx) / r; q[0] = (zx + xz) / r; q[1] = (zy + yz) / r; q[2] = 0.25 * r; }
   };
   const fudUpdate = (s, dt, elapsed) => {
     const U = s.fud, F = L.FUD, K = F.skull, R = RENDER_OPTS, cx = camera.position.x, cz = camera.position.z;
