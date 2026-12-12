@@ -709,12 +709,16 @@
  // Cellist and cello move in separate frames. The endpin stays planted.
  const chin=cello ? null : put(body,null,0,rest[1],rest[2]);
  const frame=cello ? seat : put(chin,null,0,-rest[1],-rest[2]);
- put(frame,vi);
+ // For long rests tip the violin and its supporting hand together
+ // about the chin rest. Keep the sleeves in the player's frame.
+ const violin=i<2,held=violin ? put(frame,null) : frame;
+ if(violin)held.quaternion=quat.create();
+ put(held,vi);
  if(cello){
    const foot=map(0,-.56,0);chair.push(beam([foot[0],.008,foot[2]],foot,.029,brass),oval(foot[0],.018,foot[2],.115,.035,.115,ink));
  }else{
    const pad=map(.06,-.417,.154);
-   put(frame,M.merge(oval(...pad,.239,.07,.16,"#261918",.4),beam([.228,1.47,.192],map(0,-.28,-.086),.136,ink)));
+   put(held,M.merge(oval(...pad,.239,.07,.16,"#261918",.4),beam([.228,1.47,.192],map(0,-.28,-.086),.136,ink)));
  }
  // The two sleeves share an elbow. Aim the long axis of each cuff along
  // its forearm and round the ends where the jacket bends.
@@ -758,7 +762,7 @@
  const skin="#171718",finger="#242425";
  // Local pivots let each curved finger roll down onto the string without
  // detaching the knuckle from the hand. The thumb travels with the palm.
- const hand=put(frame,null), palmMesh=[], fingers=[], knuckles=[], leftArm=arm(1);
+ const hand=put(held,null), palmMesh=[], fingers=[], knuckles=[], leftArm=arm(1);
  if(cello)moving.push(hand);
  // Size the grip around the string contact plane. The cello's larger
  // instrument scale should not give its player a much larger hand.
@@ -897,8 +901,12 @@
  };
  // Keep the knuckle line facing out from the forearm through each
  // wrist turn. The seated player rests across the lap, clear of the
- // soundboard. Standing players lower the stick outside the sleeve.
- const parked=cello ? aim([.94,-.20,.29],1.86) : aim([-.88,-.18,.43],-2.3);
+ // soundboard. The violins relax on a diagonal or across the waist.
+ const park=(p,direction,roll)=>({p,q:aim(direction,roll)});
+ const parked=cello ? park([-.60,.864,1.085],[.94,-.20,.29],1.86) :
+   violin ? park([-.62,.96,.72],[.88,-.39,.19],i?.524:.489) :
+   park([-.664,.811,.521],[-.88,-.18,.43],-2.3);
+ const acrossWaist=violin ? park([-.54,1.08,.86],[.995,-.04,.14],.279) : null;
  const celloPluck=cello ? aim([.89,.43,.09],2.03) : null;
  const palmCenter=grasp(-.016,.101,-.09);
  const grip=grasp(.087,.134,-.015),curl=grasp(.094,.131,.07),pad=grasp(.093,.072,.082),tip=grasp(.089,.027,.054);
@@ -935,6 +943,7 @@
    const crossing=scored ? pose.string-1.5 : 0;
    const pressure=scored ? pose.energy : 0;
    const lower=scored ? pose.lower : 0;
+   const waistHold=lower && pose.waist;
    const settle=pizz*(1-lower);
    if(chin){
      // Lower the instrument slightly, without pitching the strings.
@@ -981,10 +990,17 @@
      p.z+=pizz*(pluckPoint[2]-rotated[2]+X[2]*across+Z[2]*rise-p.z);
    }
    if(lower){
-     quat.slerpTo(bow.quaternion,parked,lower);
-     p.x+=lower*((cello?-.60:-.664)-p.x);
-     p.y+=lower*((cello?.864:.811)-p.y);
-     p.z+=lower*((cello?1.085:.521)-p.z);
+     // Sweep the tip clear of the violin before dropping the wrist.
+     const target=waistHold ? acrossWaist : parked;
+     const arc=violin ? lower*(1-lower) : 0;
+     quat.slerpTo(bow.quaternion,target.q,lower+arc);
+     if(arc){
+       quat.fromAxisAngle(fingerTurn,0,1,0,-3.3*arc);
+       quat.multiply(bow.quaternion,fingerTurn,bow.quaternion);
+     }
+     p.x+=lower*(target.p[0]-p.x)-.86*arc;
+     p.y+=lower*(target.p[1]-p.y)+.96*arc;
+     p.z+=lower*(target.p[2]-p.z)+.34*arc;
    }
    // Align the cuff with the heel of the hand as the grip rotates.
    quat.rotateVecIn(rotated,bow.quaternion,palmCenter);
@@ -1023,7 +1039,24 @@
    h.x=origin[0]-Y[0]*slide*scale;
    h.y=origin[1]-Y[1]*slide*scale;
    h.z=origin[2]-Y[2]*slide*scale;
-   leftArm(wrist[0]-Y[0]*slide*scale,wrist[1]-Y[1]*slide*scale,wrist[2]-Y[2]*slide*scale);
+   const wx=wrist[0]-Y[0]*slide*scale,wy=wrist[1]-Y[1]*slide*scale,wz=wrist[2]-Y[2]*slide*scale;
+   if(waistHold){
+     const u=lower, q=held.quaternion, pos=held.position;
+     // Both scrolls settle at the same angle from different playing angles.
+     quat.fromEuler(q,(i?.280:.286)*u,(i?-.124:-.025)*u,(i?-.269:-.222)*u);
+     quat.rotateVecIn(rotated,q,rest);
+     pos.x=rest[0]+.032*u-rotated[0];
+     pos.y=rest[1]-.001*u-rotated[1];
+     pos.z=rest[2]+.047*u-rotated[2];
+     quat.rotateVec(rotated,q,wx,wy,wz);
+     leftArm(rotated[0]+pos.x,rotated[1]+pos.y,rotated[2]+pos.z);
+   }else{
+     if(violin){
+       quat.identity(held.quaternion);
+       held.position.x=held.position.y=held.position.z=0;
+     }
+     leftArm(wx,wy,wz);
+   }
    const advance=.51*extra, raise=Math.min(.092*span,extra);
    back.position.y=-.43*advance;
    back.position.z=.56*raise;

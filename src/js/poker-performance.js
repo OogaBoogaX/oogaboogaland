@@ -113,6 +113,8 @@
     else if (!next) pose.bow*=1-ease((t-note[1])/36);
     pose.lift=lift;
     pose.lower=silence>=450 ? ease((room-20)/76) : 0;
+    // Pick the same hold on both sides of a rest, even after a late join.
+    pose.waist=chair<2 && silence>=1000;
     const held=ease((duration-48)/74)*ease(age/32)*ease(left/28);
     pose.swell=held*Math.sin(Math.PI*u);
     // Lean into a long line with eyes closed for part of the swell.
