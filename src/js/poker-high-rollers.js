@@ -362,12 +362,21 @@
     const concert=BL.pokerConcert.build(deck,centerZ,lampPosts,lite);
     block(0,concert.stageZ,6.12,2.67);
     solids[solids.length-1].oval=true;
-    const [bar,booth]=BL.pokerTreasuryLayout.outline.wings;
+    const [bar,booth,sofa]=BL.pokerTreasuryLayout.outline.wings;
     block(bar.x,bar.z-.35,bar.w,1.42);
     block(booth.x,booth.z+booth.tableZ,booth.tableW,booth.tableD);solids[solids.length-1].oval=true;
     for(const side of [-1,1])block(booth.x+side*booth.lampX,booth.z+booth.lampZ,.34,.34);
+    block(sofa.x,sofa.z-.99,2.24,.76);
+    block(sofa.x,sofa.z+.635,2.41,.675);solids[solids.length-1].oval=true;
+    // The couch backs sit against the new rail. Leave both sides of each
+    // table open to the cross aisle.
+    for(const bay of BL.pokerTreasuryLayout.outline.lounges){
+      const out=-Math.sin(bay.yaw);
+      block(bay.x+out*2.06,bay.z,.76,2.24);
+      block(bay.x+out*.425,bay.z,.675,2.41);solids[solids.length-1].oval=true;
+    }
     for(const seat of concert.visitors){
-      const r=seat.x<0?.45:.72;
+      const r=seat.x*bar.x>0?.45:.72;
       block(seat.x,seat.z,r,r);solids[solids.length-1].oval=true;
     }
     // The rear shaft wall supplies the rest of the sill, right up to the car floor.

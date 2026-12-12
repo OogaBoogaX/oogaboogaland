@@ -271,19 +271,32 @@ test("guards reach the outside aisles without crossing a table, including after 
   }
 });
 test("deck admission reaches the glass on both wings",()=>{
-  for(const [x,direction] of [[outline.extents.x0,-1],[outline.extents.x1,1]]){
-    const p=player(1,x-direction*.02,M.height,-62.5),s=R.fresh();
+  for(const [x,direction,z] of [[bounds.x0-2,-1,-62.5],[bounds.x1+2,1,-62.5],
+    [outline.extents.x0,-1,centerZ],[outline.extents.x1,1,centerZ]]){
+    const p=player(1,x-direction*.02,M.height,z),s=R.fresh();
     assert.ok(R.deck(p));R.visit(s,p,true,0);assert.ok(R.guest(s,p.id));
     p.x=x+direction*.02;assert.equal(R.over(p),false);
   }
 });
 test("the bay, both curved wings and the vault share one mitred wall line",()=>{
   assert.ok(Math.abs(outline.back+79.1)<1e-8);
-  assert.deepEqual(outline.wings.map(w=>w.x),[-pokerX,pokerX]);
+  const [bar,booth,sofa]=outline.wings;
+  assert.equal(booth.x,pokerX);
+  assert.equal(bar.z,outline.stageZ);
+  assert.equal(booth.z,outline.stageZ);
+  assert.equal(sofa.z,outline.stageZ-.37);
+  assert.ok(sofa.x<bar.x && bar.x<0);
+  const sofaGap=bar.x-bar.w-(sofa.x+2.17),stageGap=-6.15-(bar.x+bar.w);
+  assert.ok(sofaGap>0 && Math.abs(sofaGap-stageGap)<1e-8);
+  const west=outline.clearance(sofa.x-2.17,sofa.z-1.15);
+  const east=outline.clearance(booth.x+2.76,booth.z-1.52);
+  assert.ok(Math.abs(west-east)<.01);
   for(const w of outline.wings){
-    assert.equal(w.z,outline.stageZ);
-    assert.ok(outline.inside(Math.sign(w.x)*16.98,w.z));
-    assert.ok(!outline.inside(Math.sign(w.x)*17.02,w.z));
+    for(const x of [w.x-w.w,w.x+w.w])for(const z of [w.z-w.d,w.z+w.d])assert.ok(outline.inside(x,z));
+  }
+  for(const edge of [-26.8,17]){
+    assert.ok(outline.inside(edge-Math.sign(edge)*.02,outline.stageZ));
+    assert.ok(!outline.inside(edge+Math.sign(edge)*.02,outline.stageZ));
   }
   assert.ok(M.overDeck(0,M.height,outline.back+.02));
   assert.ok(!M.overDeck(0,M.height,outline.back-.02));
