@@ -24190,7 +24190,8 @@ for (const mobile of [false, true]) {
 }
 const hubSheetPersistence = { name: "side panel persistence", why: "rule: the panel docks to left, right or bottom, slides with its rail when closed, restores each open or closed layout, keeps account controls, and returns keyboard control on a canvas press", run: async (b) => {
   const url = hubPage(src, "pos=0");
-  const settled = () => untilPage(b, `[...document.querySelectorAll(".sheet")].every(node => !node.getAnimations({ subtree: true }).some(animation => animation.transitionProperty && (animation.playState === "running" || animation.playState === "pending")))`);
+  // Finishing the CSS animation alone leaves the body painted until the slide timer clears.
+  const settled = () => untilPage(b, `[...document.querySelectorAll(".sheet")].every(node => !node.hasAttribute("data-sliding") && !node.getAnimations({ subtree: true }).some(animation => animation.transitionProperty && (animation.playState === "running" || animation.playState === "pending")))`);
   const motions = [];
   const toggle = async selector => {
     motions.push(await b.evaluate(`(async () => {
@@ -30163,8 +30164,9 @@ const donationDetails = { name: "donation details", why: "regression: clicking K
 // the exit shield's hum is stopped, so its ripple count is crossings alone. The kiosk is tapped with the view free, as
 // the room sign is, and its screen is worked with the keys the way a visitor works it.
 const factoryCooker = { name: "factory cooker", why: "rule: a tip in the factory, paid at the kiosk or arriving from anywhere, is counted once and cooked in plain sight: the kiosk runs the whole simulated donation and holds the visitor's bananas until they watch, no sat of it rides a line or lights a bay, the core never surges for it, each banana leaves through the ceiling tube, the board names no tipper and no time, a stopped node's cubes come in from outside, and a burst stays inside the cooker's pools", run: async (b) => {
-  await b.evaluate(`__ooga.hud.selectTab("bananas")`);
-  await dragSheet(b, "#sheet [data-tab='roster']", 60, 180);
+  // Only the floating layout opens two panels. A classic tab drag moves the single drawer.
+  await b.evaluate(`__ooga.hud.selectTab("bananas"); __ooga.hud.selectTab("roster")`);
+  await dragSheet(b, "#roster-panel > .panel-title", 60, 180);
   const panelLayout = await b.evaluate(`localStorage.getItem("oogaboogaland.sheet.v1")`);
   const at = await b.evaluate(`(() => { const B = window.__ooga; ${FACTORY_EVENT} const s = X.scene, q = s.sats;
     for (let t = 0; t < 10 && q.bay.some((v) => v >= 0); t += 0.25) B.advance(0.25, 1 / 20);
@@ -30654,17 +30656,19 @@ const bifrostExit = { name: "bifrost exit", why: "playthrough: walking back out 
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS" })); B.advance(1.4, 1 / 60);
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "s", code: "KeyS" })); })()`);
   await untilPage(b, 'B.scene === "hub" && !B.transitioning', 15000);
+  // As above, finish the automatic walk out before setting the next approach.
+  await b.evaluate('__ooga.advance(2, 1 / 60)');
   // An extreme orbit must not turn camera clearance into a walk across the hall.
   await b.evaluate(`(() => { const B = __ooga, P = B.pilot, d = B.bifrost.site.portal, sr = Math.sin(d.ry), cr = Math.cos(d.ry);
     if (P.aiming) P.modeAction("mode-toggle"); P.exitClose(); P.navigate({ position: { x: d.x + sr * 0.9, y: d.floorY, z: d.z + cr * 0.9 }, yaw: d.ry, pitch: 0.2, dist: 20, framed: true }); B.advance(0.4, 1 / 60);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW", bubbles: true })); B.advance(0.8, 1 / 60); window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW", bubbles: true })); })()`);
-  await untilPage(b, 'B.scene === "bifrost" && !B.transitioning', 15000);
+  const entered = await untilPage(b, 'B.scene === "bifrost" && !B.transitioning', 15000);
   const wide = await b.evaluate(`(() => { const B = __ooga; B.advance(3, 1 / 60); const a = B.pilot.player, p = a.root.position, E = BL.bifrostModels.ENTRY;
     const eye = () => ({ ...B.camera.position }); const stationary = eye(), z = p.z;
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW", bubbles: true })); B.advance(.2, 1 / 60);
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW", bubbles: true })); const walking = eye();
     return { stationary, walking, z, feet: p.y - a.baseY, hall: BL.bifrostModels.HALL.r, field: E.field, halfW: E.halfW, view: B.pilot.viewState() }; })()`);
-  record("bifrost exit: a wide orbit returns through the field without guiding the Ooga out of the safe entrance corridor", wide.z > wide.hall && wide.z < wide.field - 2 && Math.abs(wide.feet) < 0.03 && wide.view.view === "orbit" && Math.abs(wide.view.distance - 20) < 0.03, JSON.stringify(wide));
+  record("bifrost exit: a wide orbit returns through the field without guiding the Ooga out of the safe entrance corridor", entered && wide.z > wide.hall && wide.z < wide.field - 2 && Math.abs(wide.feet) < 0.03 && wide.view.view === "orbit" && Math.abs(wide.view.distance - 20) < 0.03, JSON.stringify(wide));
   record("bifrost arrival: the restored wide orbit keeps its eye inside the entry field after handoff, at rest and walking",
     [wide.stationary, wide.walking].every(p => p.z <= wide.field - .3 + 1e-6 && Math.abs(p.x) <= wide.halfW - .4 + 1e-6 && p.y >= .5), JSON.stringify(wide));
 } };
@@ -38503,7 +38507,7 @@ for (const fps of [60, 20]) {
     } }] });
 }
 scene("factory", { query: "character=portlandhodl", steps: [factoryWalking, factoryGreeter, factoryLadders, factoryRailingJump, factoryWeapons, factoryForward, factoryForge, factoryShields, factoryKortik, trip("factory")] });
-scene("factory", { label: "cooker", query: "character=portlandhodl", steps: [donation("factory", { stat: "cooker.out", seconds: 14, where: "the cooker sends its bananas up through the ceiling tube" }), donationDetails, factoryCooker, trip("factory")] });
+scene("factory", { label: "cooker", query: "character=portlandhodl&ui=next", steps: [donation("factory", { stat: "cooker.out", seconds: 14, where: "the cooker sends its bananas up through the ceiling tube" }), donationDetails, factoryCooker, trip("factory")] });
 scene("factory", { label: "entrance", url: hubPage(src, "character=portlandhodl"), opts: { motion: true }, steps: [factoryFloor, factoryEntrance] });
 const hangarAnomalies = { name: "hangar anomalies", why: "rule: each of the Jet's engine anomalies plays through on its own without touching the visitor's controls, refuses the static fire's button meanwhile, spooks Kortik's Sis, and leaves the engines cold, the Jet exactly at rest and the hall's lights full; the lightning's jump sets a room on fire that its operator puts out, and the blackout takes every lamp, light strip and room in the hall and the crane's power with it", run: async (b) => {
   const r = await b.evaluate(`(() => {
@@ -39372,7 +39376,22 @@ const raidGate = { name: "raid gate", why: "rule: on a site with accounts only a
   // A scene change settles between tasks, so the wait yields after each frame (as tourGo does).
   const feed = (account, wait) => b.evaluate(`(async () => { const B = window.__ooga, R = B.raid; R.account(${JSON.stringify(account)}); B.advance(0.1, 1 / 60);
     const refusal = R.refusal, toast = ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent;
-    for (let i = 0; i < ${wait} && (B.transitioning || B.scene === "raid"); i++) { B.advance(1 / 30, 1 / 30); await new Promise((r) => setTimeout(r, 0)); }
+    // A fixed step cannot finish a sliced hub build. Let its actual tasks settle
+    // before advancing the fade or asking the director to take us back to Raid.
+    const tasks = BL.buildTasks, run = tasks.run;
+    let building = null;
+    tasks.run = (...args) => {
+      const pending = run(...args);
+      if (args[1] === "hub") building = pending;
+      return pending;
+    };
+    try {
+      for (let i = 0; i < ${wait} && (B.transitioning || B.scene === "raid"); i++) {
+        B.advance(1 / 30, 1 / 30);
+        if (building) { await building; building = null; }
+        else await new Promise((r) => setTimeout(r, 0));
+      }
+    } finally { tasks.run = run; }
     return { refusal, toast, scene: B.scene }; })()`);
   const signedIn = await feed({ resolved: true, backend: true, me: { login: "tester" } }, 60);
   const signedOut = await feed({ resolved: true, backend: true, me: null }, 150);
@@ -44075,7 +44094,7 @@ const hubPrivateChat = { name: "private chat", why: "rule: two players who hold 
     W.room({ t: "pm", op: "invite", from: 2 }); document.querySelector('[data-pm-view="private"]').click(); const invited = W.view();
     document.getElementById("pm-accept").click(); const accepting = { ...W.view(), sent: await W.flush() };
     W.room({ t: "pm", op: "open", with: 2 }); document.getElementById("pm-size").value = "262144"; document.getElementById("pm-make").click();
-    await W.wait(() => W.view().padLoaded); HTMLAnchorElement.prototype.click = click; URL.createObjectURL = made;
+    await W.wait(() => W.view().started); HTMLAnchorElement.prototype.click = click; URL.createObjectURL = made;
     const pad = BL.oneTimePad.parse(new Uint8Array(await W.blob.arrayBuffer()));
     const noteRow = document.querySelector('#pm-log [data-note="true"]'), input = document.getElementById("pm-input");
     return { kept, ended, view, endedLocks, cyAsked, cancelled, late, invited, accepting, made: W.view(), downloads: W.downloads, logins: pad.logins, bytes: pad.bytes.length,
