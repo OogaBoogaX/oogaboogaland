@@ -4520,30 +4520,21 @@
     veilT = zone === C.ZONE.HALL ? 0 : C.progress(at.x);
     C.veil(veilT, salons.facadeReady, hallHaze, veil);
     chapelShown = chapelForced ?? veil.chapel;
-    if (salon <= 0) room.root.visible = veil.hallShown;
-    const hide = !veil.hallShown && salon <= 0;
+    const away=salon<0 && zone===C.ZONE.BRIDGE && veil.hallShown &&
+      BL.pokerCrossingModels.beyondHall(camera,innerWidth/Math.max(1,innerHeight));
+    if (salon <= 0) room.root.visible = veil.hallShown && !away;
+    const hide = (!veil.hallShown || away) && salon <= 0;
     // (`showSalon` keeps the rooftop hidden across a salon change while this holds.)
     if (hide !== hallHidden) { hallHidden = hide; hallSide.visible = !hide; salons.roofShown(!hide && salon !== 1); }
     salons.nave(chapelShown && (salon === 0 || doorOpen > 0));
-    if (salons.exterior) salons.exterior.visible = chapelShown;
+    const enclosed=salons.chapelView(chapelPoint(camera.position),salon===0 && doorOpen===0);
+    if (salons.exterior) salons.exterior.visible = chapelShown && !enclosed;
     crossingBridge.cradle.visible = !veil.hallShown || chapelShown;
-    const polish = crossingBridge.polish;
-    if (polish) {
-      // Fade up near the glazing. From deep on the gaming floor a second floor capture
-      // would mostly redraw the hall for a strip hidden behind the sill.
-      const g = BL.pokerGlazing, p = camera.position;
-      const inset = Math.min(g.SIDE_X - p.x, p.x - g.WEST_X, g.END_Z - Math.abs(p.z));
-      // The arrival portal and the indoor floor already use both reflection captures.
-      // The west bridge is out of view when facing the portal.
-      const portalView=p.z>0 && p.z<g.END_Z && camera.target.z>p.z && Math.abs(p.x)<12;
-      const clear = portalView?0:veil.sheets * clamp((15 - inset) / 9, 0, 1);
-      polish.visible = salon!==1 && clear > .01;
-      if (polish.visible) polish.geometry.gloss = BL.pokerFloor.GLOSS * clear * clear;
-    }
+    BL.pokerCrossingModels.surfaceView(crossingBridge,camera,veil,salon);
     // The sky's bodies stand while any sky does: once the veil has the whole sky they go with it (their pictures and
     // Canvas 2D's lighter rig would otherwise show through the fog), and come back as it opens over the island.
-    cosmos.root.visible = salon !== 1 && veil.sky < 1;
-    crossingBridge.root.visible = fogBank.root.visible = salon !== 1;
+    cosmos.root.visible = salon !== 1 && veil.sky < 1 && !enclosed;
+    crossingBridge.root.visible = fogBank.root.visible = salon !== 1 && !enclosed;
     if (fogBank.root.visible) fogBank.update(elapsed, chapelPoint(camera.position), veil.sheets, veil.beams, calm, 1 - veil.sheets, veil.sky);
   };
   // The bank for the renderer's tier (fewer sheets on a lower one); the quality only steps down, so this rebuilds at most twice.
@@ -4909,7 +4900,7 @@
     // `stepVeil`). The walkway and the terrace stay out in the night with the bridge. A tier step-down rebuilds the bank
     // for the new tier.
     if (renderer.quality !== bankTier) buildBank();
-    stepVeil(elapsed); salons.chapelView(chapelPoint(camera.position),salon===0 && doorOpen===0); biasWalker();
+    stepVeil(elapsed); biasWalker();
     terraceScope.root.visible=salon!==1;
     const inLowerCore=salon<0 && avatar.root.position.y-avatar.baseY< -2.3;
     basement.visible=inLowerCore;
@@ -4955,7 +4946,7 @@
       }
       bear.update(yaw,BL.chain.snapshot,now,camera);
     }
-    if(salon!==1)crossingBridge.scroll?.(elapsed,calm);
+    if(crossingBridge.root.visible)crossingBridge.scroll?.(elapsed,calm);
     salons.iceExhibit.update(room.hall.iceChain.headers[0]);
     cosmos.update(dt, elapsed, renderOpts);
     if (snow) { snow.node.visible = cosmos.root.visible; if (snow.node.visible) snow.update(elapsed); }

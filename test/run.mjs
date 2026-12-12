@@ -47518,6 +47518,14 @@ const pokerCrossingChecks = (BL) => {
     JSON.stringify({ head: C.HEAD_Z, edge: C.WATER_EDGE_Z, fog: C.FOG_Z, land: C.LAND_Z }));
   {
     const bay=C.LOOKOUT;
+    const beyond=BL.pokerCrossingModels.beyondHall;
+    const view={position:{x:bay.z,y:2,z:0},target:{x:bay.z-8,y:1,z:0},fov:Math.PI/3,orthoMix:0};
+    const forward=beyond(view,2);
+    view.target.z=8;
+    const side=beyond(view,2);
+    view.target.x=bay.z+8;
+    record("crossing: the hidden hall returns on a turn before it enters a wide shot",
+      forward && !side && !beyond(view,2),JSON.stringify(view));
     record("crossing: symmetric overlooks admit walkers both ways, reject corners and outside steps",
       bay.z===C.HEAD_Z-C.LENGTH/2 && [-1,1].every(side=>{
         const x=C.X+side*(C.HALF+bay.reach-r-.05),z=bay.z+2;
