@@ -5120,13 +5120,22 @@
     }
   };
   BL.keepFlags = flags;
-  // The floating candles marking the rowboat's channel, each bobbing on the swell and its flame flickering.
+  // The floating candles marking the rowboat's channel, each bobbing on the swell and its flame flickering. Those round
+  // the edge of the water a boat may go on (keep-layout.js `EDGE`) stand `EDGE_CANDLE.size` times larger, each in a
+  // halo of warm light that shows through the haze (two crossed soft glows, so none turns to the view), so the edge of
+  // the land reads from out at sea.
+  const EDGE_CANDLE = { size: 3.2, halo: 7 };
   const buildCandles = (s) => {
-    const candle = KM.waterCandle(), flame = BL.blaze.smooth();
+    const candle = KM.waterCandle(), flame = BL.blaze.smooth(), halo = KM.fudGlow(2);
     s.candles = [];
-    for (const [x, z] of L.CANDLES) {
+    for (let i = 0; i < L.CANDLES.length; i++) {
+      const [x, z] = L.CANDLES[i], edge = i >= L.EDGE.from;
       const node = createNode({ geometry: candle, position: { x, y: L.SEA, z }, sightHidden: true }), f = createNode({ geometry: flame, position: { x: 0, y: KM.CANDLE.wick, z: 0 }, scale: { x: 0.2, y: 0.2, z: 0.2 }, sightHidden: true });
       addChild(node, f);
+      if (edge) {
+        node.scale.x = node.scale.y = node.scale.z = EDGE_CANDLE.size;
+        for (const turn of [0, Math.PI / 2]) addChild(node, createNode({ geometry: halo, position: { x: 0, y: KM.CANDLE.wick + 0.05, z: 0 }, rotation: { x: 0, y: turn, z: 0 }, scale: { x: EDGE_CANDLE.halo / EDGE_CANDLE.size, y: EDGE_CANDLE.halo / EDGE_CANDLE.size, z: 1 }, sightHidden: true }));
+      }
       addChild(root, node);
       s.candles.push({ node, flame: f, phase: L.hash2(Math.round(x * 3), Math.round(z)) * 40 });
     }
@@ -9005,7 +9014,7 @@
       progress.sink(shipClass(w)); haul.sunk(shipClass(w), !!w.at.bigBtc);
       const paid = sinkPay(w);
       if (w.at.scale >= 0.2 && trial.sunk()) return;
-      hud.toast(`The raider is sunk! +${paid} bananas`);
+      hud.toast(`${told(w).sunk} +${paid} bananas`);
     }
   };
   // This visitor's own rowboat, told to the land as their ship is (`shareShip`): every `REMOTE_SAIL.every` s while
@@ -9187,14 +9196,20 @@
     if (n && scene && scene.foes) scene.foes.pay(w.at.x, L.SEA + 2, w.at.z, n); else if (n) purse.add(n);
     return n;
   };
+  // What the visitor is told they hit or sank, by whose the ship is: BIG BTC's (red sails under its mark, its galleons
+  // and longships alike), Leif's red-sailed quarry, or a black-sailed raider.
+  const foeName = (w) => w.at.bigBtc ? (w.at.kind === "galleon" ? "BIG BTC galleon" : "BIG BTC longship") : w.at.quest === "sails" ? "red-sailed ship" : "raider";
+  const SHIP_TOLD = new Map();
+  /** A ship's three lines, made once a name. */
+  const told = (w) => { const k = foeName(w); let t = SHIP_TOLD.get(k); if (!t) SHIP_TOLD.set(k, t = { hit: `A hit on the ${k}!`, near: `The ${k} is nearly done for!`, sunk: `The ${k} is sunk!` }); return t; };
   // `n` points off a raider's hull, however they are taken; with none left it sinks.
   const raidDamage = (w, n) => {
     const R = w.raid;
     if (R.sink >= 0) return;
     // One the Keep object runs: the hit is its to take, and her sinking (`seaEvent`) says whose it was.
-    if (w.share !== undefined && BL.keepLink.sea) { BL.keepLink.send("hit", { r: w.share, n, mine: !!R.mine }); hud.toast("A hit on the raider!"); return; }
+    if (w.share !== undefined && BL.keepLink.sea) { BL.keepLink.send("hit", { r: w.share, n, mine: !!R.mine }); hud.toast(told(w).hit); return; }
     R.hp -= n;
-    if (R.hp > 0.01) { hud.toast(R.hp <= 1 ? "The raider is nearly done for!" : "A hit on the raider!"); return; }
+    if (R.hp > 0.01) { hud.toast(R.hp <= 1 ? told(w).near : told(w).hit); return; }
     R.hp = 0; R.sink = 0; R.v = 0; R.rip = -1; w.boom = 0; w.boomN = 0;
     audio.plunge(w.at.x, L.SEA, w.at.z);
     const mine = R.mine, paid = mine ? sinkPay(w) : 0;
@@ -9212,7 +9227,7 @@
       if (left > 0) { hud.toast(`A red-sailed ship is sunk! ${left} more to go.`); return; }
       if (quests.advance("sails", "report")) { world.keepRedSunk = []; banner("Quest updated", "Red Sails are sunk"); if (audio) audio.quest(); hud.toast("All three red-sailed ships are sunk! Sail back to the shipyard and tell Leif."); return; }
     }
-    hud.toast(paid ? `The raider is sunk! +${paid} bananas` : "The raider is sunk!");
+    hud.toast(paid ? `${told(w).sunk} +${paid} bananas` : told(w).sunk);
   };
   // A ship's own four, in place of her helmsman's weapons down the left of the screen (`#keep-ship`, keys 1 to 4),
   // each working `time` s (0: at once) and then not to be had again for `cool` s, counted down on its button:
