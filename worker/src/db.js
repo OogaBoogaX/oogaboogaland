@@ -2,6 +2,7 @@
 // are stored by the SHA-256 of their token, so a leaked table holds nothing a browser could replay.
 
 import { randomToken, sha256Hex } from "./crypto.js";
+import "../../src/js/profile-policy.js";
 
 export const SESSION_SECONDS = 30 * 24 * 60 * 60;
 export const TOUCH_SECONDS = 10 * 60;
@@ -11,11 +12,8 @@ const USER_AGENT_MAX = 120;
 
 export const nowSeconds = () => Math.floor(Date.now() / 1000);
 
-/** The same character set `donations.sanitize` keeps in src/js/donations.js; null when too short. */
-export const sanitizeDisplay = (text) => {
-  const clean = String(text ?? "").replace(/[^\w .,!?'@#:-]/g, "").replace(/\s+/g, " ").trim().slice(0, DISPLAY_MAX).trim();
-  return clean.length >= DISPLAY_MIN ? clean : null;
-};
+/** The island's display name rule (src/js/profile-policy.js), refused characters dropped; null when too short. */
+export const sanitizeDisplay = (text) => globalThis.BL.profilePolicy.displayLoose(text);
 
 export const isExpired = (session, now) => session.expires_at <= now;
 

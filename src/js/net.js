@@ -1353,9 +1353,8 @@
   const setDisplay = async (display) => {
     const player = state.me;
     if (!state.backend || !player) return { ok: false, error: "Sign in first." };
-    const clean = String(display).trim();
-    if (clean.length < 3 || clean.length > 24 || /[^\w .,!?'@#:-]/.test(clean))
-      return { ok: false, error: "Use 3–24 letters A–Z, digits, spaces or _ . , ! ? ' @ # : -" };
+    const clean = BL.profilePolicy.display(display);
+    if (!clean) return { ok: false, error: BL.profilePolicy.DISPLAY_RULE };
     try {
       const res = await fetch("/api/me", { method: "PATCH", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ display: clean }), signal: AbortSignal.timeout(6000) });
       const data = await res.json();
