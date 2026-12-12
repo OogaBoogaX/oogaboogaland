@@ -56284,7 +56284,8 @@ const raceRigChecks = async () => {
     // and velvet rugs use a separate pile response (-5) without sampling the rain atlas.
     // Ember Den adds filtered moon and lantern reflections and opt-in slab clouding.
     // The moonlit surface follows the fourth-power chapel rim and breaks lamp highlights into ripples.
-    "3b8446269594023f75d8034792eb9ff91e1739f28c175d60c9185b84ccdc5d65",
+    // Ember Den's moonlit water adds garden shallows, swash and travelling silver facets.
+    "07748a7c723161bf831fe2dc29193a00db8fdb6632fa4e20275a033ac3571b30",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
