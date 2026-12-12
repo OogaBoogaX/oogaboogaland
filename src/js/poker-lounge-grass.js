@@ -63,10 +63,11 @@
       const a=i*2.39996+rand()*.75,x=(rand()-.5)*.28,z=(rand()-.5)*.28;
       const dx=Math.cos(a),dz=Math.sin(a),w=.009+.009*rand(),h=.10+.13*rand(),lean=.04+.085*rand();
       const l=M.pushVert(g,x-dz*w,0,z+dx*w),right=M.pushVert(g,x+dz*w,0,z-dx*w);
-      const mid=M.pushVert(g,x+dx*lean*.20,h*.54,z+dz*lean*.20);
-      const side=M.pushVert(g,x+dx*lean*.38+dz*w*.68,h*.60,z+dz*lean*.38-dx*w*.68);
+      // One tapered bend and a tip. Keep both windings for the renderer's back-face culling.
+      const mid=M.pushVert(g,x+dx*lean*.26-dz*w*.59,h*.54,z+dz*lean*.26+dx*w*.59);
+      const side=M.pushVert(g,x+dx*lean*.33+dz*w*.68,h*.60,z+dz*lean*.33-dx*w*.68);
       const tip=M.pushVert(g,x+dx*lean,h,z+dz*lean);
-      for(const [indices,ink] of [[[l,mid,right],palette[0]],[[right,mid,side],palette[1+i%4]],[[l,tip,mid],palette[1+i%4]],[[mid,tip,side],palette[1+(i+1)%4]]]){
+      for(const [indices,ink] of [[[l,mid,right],palette[0]],[[right,mid,side],palette[1+i%4]],[[mid,tip,side],palette[1+(i+1)%4]]]){
         M.face(g,indices,ink);M.face(g,indices.slice().reverse(),ink);
       }
     }

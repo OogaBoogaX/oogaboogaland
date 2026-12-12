@@ -182,9 +182,11 @@
     // Rail lamps sit at the end of each span. Reuse the crossing layout
     // for both banks without adding point lights or a reflection capture.
     const lamps=new Float32Array([C.HEAD_Z-C.SPAN,C.LAND_Z,G.BRIDGE_HALF,C.SPAN]);
+    // Centre and inverse radii in the basin frame for the fourth-power shoreline.
+    const islandShore=new Float32Array([C.ISLE.cz,-C.ISLE.cx,1/C.ISLE.b,1/C.ISLE.a]);
     for(const [g,alpha] of [[surface,.53],[insets,.53],[bridgeWater,.53],[falls,.72]]){
       if(g!==falls)for(const f of g.faces)f.water="moonlit";
-      g.waterLamps=lamps;g.glass=alpha;g.twoSided=true;g.castShadow=false;
+      g.waterLamps=lamps;g.waterShore=islandShore;g.glass=alpha;g.twoSided=true;g.castShadow=false;
     }
     // Keep the basin walls together, but cull the detailed bed by region. From the bar
     // most kelp is outside the view, and from the terrace the western ledge is behind the eye.
