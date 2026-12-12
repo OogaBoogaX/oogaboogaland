@@ -26,7 +26,7 @@
     const section = document.createElement("section"), title = document.createElement("h3"), status = document.createElement("p");
     const list = document.createElement("ol"), toggle = document.createElement("button"), rows = [];
     section.className = "cabinet-leaderboard"; section.id = `cabinet-leaderboard-${id}`;
-    title.textContent = "Shared top 10"; title.id = `${section.id}-title`;
+    title.textContent = "Shared top 20"; title.id = `${section.id}-title`;
     section.setAttribute("aria-labelledby", title.id); status.setAttribute("role", "status");
     toggle.type = "button"; toggle.className = "cabinet-leaderboard-toggle"; toggle.textContent = "Leaderboard";
     toggle.setAttribute("aria-expanded", "false"); toggle.setAttribute("aria-controls", section.id);
@@ -35,7 +35,7 @@
       toggle.textContent = open ? "Controls" : "Leaderboard";
       toggle.setAttribute("aria-expanded", String(open));
     });
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 20; i++) {
       const row = document.createElement("li"), rank = document.createElement("span"), name = document.createElement("span"), score = document.createElement("strong");
       rank.textContent = String(i + 1); rank.setAttribute("aria-hidden", "true");
       row.append(rank, name, score); list.append(row); rows.push({ row, name, score });

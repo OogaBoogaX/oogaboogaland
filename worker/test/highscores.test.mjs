@@ -348,10 +348,10 @@ test("distinct Cloud Hopper finishes share a username, retries are idempotent an
   await submit(4, 29000); // Equal times from distinct runs remain distinct and preserve first achievement.
   board = await scores(handler, env, game);
   assert.deepEqual(board.runs.slice(0, 3).map(r => r.username), ["player-one", "other", "player-one"]);
-  for (let i = 5; i < 16; i++) await submit(i, 32000 + i);
+  for (let i = 5; i < 26; i++) await submit(i, 32000 + i);
   board = await scores(handler, env, game);
-  assert.equal(board.runs.length, 10);
-  assert.equal(board.runs.at(-1).score, 32009);
+  assert.equal(board.runs.length, 20);
+  assert.equal(board.runs.at(-1).score, 32019);
   assert.ok(board.runs.every(r => Object.keys(r).sort().join() === "achieved,id,score,username"));
   assert.deepEqual((await scores(handler, env, "cloud-hopper-l2")).runs, []);
   await player(DB, 1, "renamed");
@@ -589,10 +589,10 @@ test("cabinet run retries, top-ten ordering, identity changes and notifications 
   await submit(4, 900);
   board = await scores(handler, env, game);
   assert.deepEqual(board.runs.slice(0, 3).map(r => r.username), ["player-one", "other", "player-one"]);
-  for (let n = 5; n < 16; n++) await submit(n, 100 + n);
+  for (let n = 5; n < 26; n++) await submit(100 + n, 100 + n);
   board = await scores(handler, env, game);
-  assert.equal(board.runs.length, 10);
-  assert.deepEqual(board.runs.map(r => r.score), [900, 900, 900, 700, 500, 115, 114, 113, 112, 111]);
+  assert.equal(board.runs.length, 20);
+  assert.deepEqual(board.runs.map(r => r.score), [900, 900, 900, 700, 500, 125, 124, 123, 122, 121, 120, 119, 118, 117, 116, 115, 114, 113, 112, 111]);
   const notices = [];
   env.ROOM = { getByName: () => ({ refreshHighscores: async id => notices.push(id) }) };
   await submit(16, 800); // Not a machine best, but a new ranked finish still wakes clients.
@@ -633,7 +633,7 @@ test("cabinet run retention keeps the best 1024, stable ties and private account
   assert.equal(DB.sql.prepare("SELECT MIN(score) worst FROM cabinet_runs").get().worst, 2);
   assert.equal(DB.sql.prepare("SELECT count(*) n FROM cabinet_runs").get().n, 1024);
   const board = await scores(handler, env, game);
-  assert.deepEqual(board.runs.map(r => r.score), [2000, 1024, 1023, 1022, 1021, 1020, 1019, 1018, 1017, 1016]);
+  assert.deepEqual(board.runs.map(r => r.score), [2000, 1024, 1023, 1022, 1021, 1020, 1019, 1018, 1017, 1016, 1015, 1014, 1013, 1012, 1011, 1010, 1009, 1008, 1007, 1006]);
   DB.sql.prepare("DELETE FROM sessions WHERE player_id = 1").run();
   await handler(write(game, "snake-1", 3000, { runId: runId(1027) }), env);
   assert.deepEqual(await scores(handler, env, game), board);
