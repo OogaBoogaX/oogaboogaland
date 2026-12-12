@@ -121,7 +121,7 @@
         M.lathe({ segments, color: GOLD, profile: [[0, h - .94], [r * 1.1, h - .94], [r * 1.1, h - .83]] }),
         M.lathe({ segments, color: "#ffcf79", emissive: .97, profile: [[r * 1.1, h - .83], [r * 1.03, h - .59]] }),
         M.lathe({ segments, color: t => t < .5 ? GOLD : "#e3b96c", emissive: .28,
-          profile: [[r * 1.03, h - .59], [r * 1.26, h - .51], [r * 1.8, h - .16], [r * 1.8, h], [0, h]] })
+          profile: [[r * 1.03, h - .59], [r * 1.26, h - .51], [r * 1.35, h - .16], [r * 1.35, h], [0, h]] })
       ]);
     });
   };
