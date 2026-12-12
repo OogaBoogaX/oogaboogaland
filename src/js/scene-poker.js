@@ -4930,7 +4930,7 @@
     // (and from the chapel while its doors stand open, out over the water)
     room.hall.aquarium.root.visible = salon < 0 || salon === 2 || salon === 0 && doorOpen > 0;
     // Reuse the depth pass between samples. The renderer still redraws immediately on a light change.
-    renderOpts.shadowSample = salon < 0 && room.root.visible ? Math.floor(elapsed * (compactFloor.matches ? 20 : 30)) : undefined;
+    renderOpts.shadowSample = salon < 0 && room.root.visible ? Math.floor(elapsed * (compactFloor.matches ? 15 : 18)) : undefined;
     room.hall.iceChain.update(dt,calm,sealNote);
     room.hall.update(dt, elapsed, calm, room.root.visible, camera);
     if(salons.high.deck.visible){

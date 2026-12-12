@@ -36,7 +36,7 @@
   // A glossy reflector's capture: its size against the tier's mirror size, and how many frames apart it refreshes on
   // each tier at most. A capture shows the floor as the eye saw it then, so while the eye moves (a turn swings the view
   // round the Ooga) one reused between captures trails the floor. High refreshes every frame in motion.
-  // A fixed floor with restGloss can hold a soft reflection for two frames at an unchanged view.
+  // A fixed floor with restGloss can hold a soft reflection for three frames at an unchanged view.
   const GLOSS_CAPTURE = { size: 0.5, every: { high: 1, medium: 2, low: 2 } };
   // Up to two cone lights (`renderOpts.spotLight`, 12 floats each); a scene that passes one has the second zeroed.
   const NO_SPOT_LIGHT = new Float32Array(24), SPOT_SCRATCH = new Float32Array(24);
@@ -3708,13 +3708,21 @@ void main() {
     // transformed half-axes onto each capture plane to bound the rigid mesh exactly.
     let tightStaticBounds = false;
     const boxInView = (rec, index, planes) => {
-      const b = boundsOf(rec.geometry), w = rec.nodes[index].world;
-      const hx = (b.max[0] - b.min[0]) * .5, hy = (b.max[1] - b.min[1]) * .5, hz = (b.max[2] - b.min[2]) * .5;
+      let w, hx, hy, hz;
       const o = index * 4, x = rec.spheres[o], y = rec.spheres[o+1], z = rec.spheres[o+2];
       for (let j = 0; j < 24; j += 4) {
         const a = planes[j], b = planes[j+1], c = planes[j+2];
         const d = a*x + b*y + c*z + planes[j+3];
         if (d >= 0) continue;
+        if (d < -rec.spheres[o+3]) return false;
+        // Only a centre outside a plane needs the mesh's transformed axes.
+        if (!w) {
+          const bounds = boundsOf(rec.geometry);
+          w = rec.nodes[index].world;
+          hx = (bounds.max[0] - bounds.min[0]) * .5;
+          hy = (bounds.max[1] - bounds.min[1]) * .5;
+          hz = (bounds.max[2] - bounds.min[2]) * .5;
+        }
         const r = hx*Math.abs(a*w[0]+b*w[1]+c*w[2]) + hy*Math.abs(a*w[4]+b*w[5]+c*w[6])
           + hz*Math.abs(a*w[8]+b*w[9]+c*w[10]);
         if (d < -r-.002) return false;
@@ -3736,8 +3744,8 @@ void main() {
           const rigid = !g.sway && !g.swing && !g.lakeWaves && !g.lakeBody && !g.lakeChargeRise && !g.lines.length;
           end = 0;
           for (let k = 0; k < count; k++) {
-            const keep = slotInFrustum(rec.spheres,k*4,MIRROR_FRUSTUM)
-              && (!rigid || rec.nodes[k].matrixCloud || boxInView(rec,k,MIRROR_FRUSTUM));
+            const keep = rigid && !rec.nodes[k].matrixCloud ? boxInView(rec,k,MIRROR_FRUSTUM)
+              : slotInFrustum(rec.spheres,k*4,MIRROR_FRUSTUM);
             rec.mirrorMask[k] = keep;
             if (keep) end = k+1;
           }
@@ -6139,9 +6147,9 @@ uniform float uDiffuseFloor;`)
         }
         for (let i = 0; i < n; i++) {
           const node = reflectorNodes[i], t = reflectorTargets.get(node.geometry);
-          // Static floors can reuse two frames of soft reflections at rest. A
+          // Static floors can reuse three frames of soft reflections at rest. A
           // camera move, zoom or explicit revision refreshes immediately.
-          if (t.stillView && t.valid && t.area > 0 && qualityName === "high" && glossClock - t.at < 2 &&
+          if (t.stillView && t.valid && t.area > 0 && qualityName === "high" && glossClock - t.at < 3 &&
               !node.geometry.reflectEveryFrame && node.reflectionRevision === t.revision) {
             let j = 0;
             while (j < 16 && t.stillView[j] === viewProj[j]) j++;
