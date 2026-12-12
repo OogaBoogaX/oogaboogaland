@@ -527,7 +527,11 @@
       }
       for (let i = 0; i < streamers.length; i++) {
         const n = streamers[i], p = n.position;
-        p.x = BX + 6 * Math.sin(i * 4.7 + clock * (.029 + .003 * (i % 4)));
+        // The low ribbons lift with the swell while the taller bank rolls across them.
+        const drift = i * 4.7 + clock * (.029 + .003 * (i % 4));
+        p.x = BX + 6 * Math.sin(drift);
+        p.y = 1.6 + 1.5 * Math.sin(i * 4) + .48 * Math.sin(3.2 * drift + i);
+        n.rotation.z = .08 * Math.cos(i * 5) + .036 * Math.sin(2.4 * drift);
         const distance = toRect(eye, p.x, p.y, p.z, n.rotation.y, n.scale.x, n.scale.y);
         n.smokeOpacity = smooth(distance, 1, 5) * (1 - (i < 2 ? .52 : 1) * smooth(distance, 19, 46)) * smooth(RECT.facing,.06,.35);
         n.visible = n.smokeOpacity > .005;

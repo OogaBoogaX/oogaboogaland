@@ -3596,8 +3596,7 @@
     blocked: "Aim at a window", none: "Aim at a window", far: "Too far: walk closer to the glass", speed: "Too far: walk closer to the glass",
     near: "Too close: step back from the glass", low: "Aim higher", high: "Aim lower" };
   let carry = null, flyer = null, walker = null, returns = null, cleared = null, blockers = null, reticle = null, musicPlaque = null;
-  let shownTrack = null, nowTime = 0;
-  const NOW_SHOWN = 6;
+  let shownTrack = null;
   const DIR = { x: 0, y: 0, z: 0 }, CROSS = { x: 0, y: 0, z: 0 }, SPOT = { x: 0, z: 0 };
   // The reticle's two looks (a pane a throw would go through, and one it would not) and the twinkle's, made once a page.
   let markGeo = null;
@@ -4078,7 +4077,7 @@
       ready: false, hint: "", keys: matchMedia("(pointer: coarse)").matches ? "Aim with the right stick. Throw, or Put down to let go." : "Aim with the camera · Space or Throw throws · Esc puts down" };
     flyer = { npc: null, flight: C.createFlight(), id: -1, seed: 0, shattered: false };
     walker = { npc: null, route: new Float32Array(48), n: 0, i: 0, phase: 0, rise: 0, back: false, fromX: 0, fromY: 0, fromZ: 0, toX: 0, toY: 0, toZ: 0 };
-    returns = new Float64Array(RETURN_SLOTS).fill(Infinity); cleared = new Uint8Array(CHAIRS); shownTrack = null; nowTime = 0;
+    returns = new Float64Array(RETURN_SLOTS).fill(Infinity); cleared = new Uint8Array(CHAIRS); shownTrack = null;
     selected = session.selected; pendingStand = session.pendingStand;
     seatTable = session.tables.findIndex(t => t.snapshot().seats.some(s => s?.id === HERO));
     if (seatTable >= 0) selected = seatTable;
@@ -4152,6 +4151,7 @@
     };
     treasury=preparedTreasury;preparedTreasury=null;
     salons = BL.pokerSalons.build(ctx.renderer.kind === "canvas2d", treasury.storageDoor, game.state.emberDen,registerLounge,ctx.renderer.prepareGeometry); S.addChild(root, salons.root);
+    if(ctx.renderer.kind==="canvas2d")renderOpts.canvasSolids=BL.pokerConcertCanvas.deck();
     renderOpts.iceAt=p=>treasury.iceAt(p) || salons.high.bear.iceAt(p,treasury.iceGrain);
     gameTables=room.tables.concat(salons.high.poker);
     chips = BL.pokerChips.create(gameTables, ctx.renderer.kind === "canvas2d"); sortPosed = new Uint8Array(CHAIRS);
@@ -4577,7 +4577,7 @@
       doorOpen=salons.entry?.swing(near?Math.hypot(p.x-C.FRONT_Z,p.z+C.X):Infinity,dt) ?? 0;
     }
     const hearthPulse=salons.hearth?.(elapsed,calm) ?? 0;
-    renderOpts.windTime=calm && (salon===0 || crossing===BL.pokerCrossing.ZONE.ISLAND || doorOpen>0)?0:undefined;
+    renderOpts.windTime=calm?0:undefined;
     if(chapelShown && salon<0 && salons.gardenLife){
       const wind=calm?0:performance.now()*.001%3600;
       renderOpts.windTime=wind;
@@ -4802,10 +4802,12 @@
       audio.cue("tube",x,z);
     }
     audio.wingbeats(salon===0?salons.heirlooms.hummingbird:null,currentSalon(),heard.y+1.1);
-    // A new track of the lounge playlist names itself for NOW_SHOWN seconds (the string built only on a change).
+    // The dominant track follows the elevator mix, including when the listener mutes music.
     const playing = audio.nowPlaying;
-    if (playing !== shownTrack) { shownTrack = playing; if (playing) { panel.nowPlaying(`♪ "${playing.title}" · ${playing.by}`); nowTime = NOW_SHOWN; } }
-    if (nowTime > 0 && (nowTime -= dt) <= 0) panel.nowPlaying(null);
+    if (playing !== shownTrack) {
+      shownTrack = playing;
+      panel.nowPlaying(playing);
+    }
     crowdBodies.length = 0;
     if (avatar.root.visible) { ownBody.x = avatar.root.position.x; ownBody.z = avatar.root.position.z; ownBody.radius = avatar.bodyRadius; crowdBodies.push(ownBody); }
     const remoteBodies = remotes.actors();
@@ -4878,9 +4880,12 @@
       // Aim the diffuse pool below the hanging crystals. During a block
       // event the expanding light climbs back into the fixture.
       lights[o] = 0; lights[o + 1] = 6.6 + (BL.pokerModels.CHANDELIER_LIGHT_Y - 6.6) * ease; lights[o + 2] = (i - 1) * 24; lights[o + 3] = theme.roomRange + 18 * ease;
-      lights[o + 4] = theme.roomLight[0] + (3.8 - theme.roomLight[0]) * ease;
-      lights[o + 5] = theme.roomLight[1] + (1.38 - theme.roomLight[1]) * ease;
-      lights[o + 6] = theme.roomLight[2] + (0.18 - theme.roomLight[2]) * ease;
+      // The block pulse takes over from the slow glint on each ring of crystals.
+      const glint = calm ? 0 : .036 * Math.sin(elapsed * .78 + i) + .016 * Math.sin(elapsed * 2.31 - i * 2);
+      const pool = (1 - ease) * (1 + glint);
+      lights[o + 4] = theme.roomLight[0] * pool + 3.8 * ease;
+      lights[o + 5] = theme.roomLight[1] * pool + 1.38 * ease;
+      lights[o + 6] = theme.roomLight[2] * pool + .18 * ease;
     }
     // Out on the crossing the fog decides what stands: the hall until the fog has closed, the chapel once it has (see
     // `stepVeil`). The walkway and the terrace stay out in the night with the bridge. A tier step-down rebuilds the bank
@@ -4921,7 +4926,7 @@
     room.hall.iceChain.update(dt,calm,sealNote);
     room.hall.update(dt, elapsed, calm, room.root.visible, camera);
     if(salons.high.deck.visible){
-      salons.high.concert.play(audio.quartetTime ?? elapsed,calm);
+      salons.high.concert.play(audio.quartetTime ?? elapsed,calm,camera.position,audio.quartetScore);
       salons.high.concert.serve(dt,exhibitNow*.001,calm,avatar.camp.seat?.place,visitorSeatTaken);
       const bear=salons.high.bear,yaw=BL.pokerBull.pose.yaw,turn=yaw-bear.pedestal.rotation.y;
       const p=avatar.root.position,feet=p.y-avatar.baseY;
@@ -5257,7 +5262,7 @@
     unlistenRollers();unlistenRollers=null;rollerState=null;
     endBeam();if(rollerBeam){rollerBeam.dispose();rollerBeam=null;}shardNodes.length=0;guardHeading=NaN;shownImpact=launchFrom.event=-1;
     suiteVisit.dispose();suiteVisit=null;
-    unlistenExhibits();unlistenExhibits=null;delete renderOpts.iceAt;treasury=null;stationActive=-1;
+    unlistenExhibits();unlistenExhibits=null;delete renderOpts.iceAt;delete renderOpts.canvasSolids;treasury=null;stationActive=-1;
     photo.dispose();photo=null;basement=terraceScope=updateWall=shownWins=null;
     telescope.dispose(); telescope = null; byScope = false;
     roomLeave.removeEventListener("close", roomLeaveClosed); roomLeave.removeEventListener("click", onRoomLeave);

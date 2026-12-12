@@ -150,7 +150,7 @@
     const environmentVertices = new Float64Array((ENVIRONMENT_GRID + 1) ** 2 * 5), environmentClip = new Float64Array(40), environmentClipped = new Float64Array(40);
     const imageVertices = new Float64Array(13 * 9 * 5), imageView = mat4.create();
     let canvasMatrix = null, canvasMatrixContext = null;
-    let frostTile = null;
+    let frostTile = null, frostDepth = -Infinity;
     // Downsample the painted background under a frosted face before tinting it.
     // Snap to one screen grid so neighboring faces share the same filter footprint.
     const defocusFace = rec => {
@@ -161,6 +161,22 @@
       if(w<=0 || h<=0)return;
       const cols=Math.ceil(w/step),rows=Math.ceil(h/step);
       if(!frostTile)frostTile=document.createElement("canvas").getContext("2d");
+      if (solids) {
+        // Adjacent cuts of the same ice see one frosted background, sampled
+        // on the screen grid. Refresh as the painter reaches a nearer band.
+        const nx=Math.ceil(width/step), ny=Math.ceil(height/step);
+        if (rec.depth-frostDepth>5 || rec.depth<frostDepth) {
+          if(frostTile.canvas.width<nx)frostTile.canvas.width=nx;
+          if(frostTile.canvas.height<ny)frostTile.canvas.height=ny;
+          frostTile.imageSmoothingQuality="high";
+          frostTile.drawImage(canvas,0,0,width*dpr,height*dpr,0,0,width/step,height/step);
+          frostDepth=rec.depth;
+        }
+        ctx.save();ctx.clip();ctx.globalAlpha=1;
+        ctx.drawImage(frostTile.canvas,x/step,y/step,w/step,h/step,x,y,w,h);
+        ctx.restore();
+        return;
+      }
       if(frostTile.canvas.width<cols)frostTile.canvas.width=cols;
       if(frostTile.canvas.height<rows)frostTile.canvas.height=rows;
       frostTile.imageSmoothingQuality="high";
@@ -232,6 +248,7 @@
       }
       const rec = pool[poolUsed++];
       rec.tile = null;
+      rec.band = 0;
       if (rec.pts.length < vertices * 2) rec.pts = new Float32Array(Math.min(CLIP_VERTICES * 2, Math.max(vertices * 2, rec.pts.length * 2)));
       return rec;
     };
@@ -989,6 +1006,11 @@
               rec.line = false;
               rec.smokeOpacity = faceOpacity;
               rec.frost = !!node.geometry.frostPlane;
+              // From above the slab, sort its relief (up to 82 mm deep)
+              // under the woven rugs and the people sitting on them.
+              if (solids && centerY >= solids.floor - .1) {
+                rec.band = rec.frost ? 1 : node.geometry.imageSurface?.pile ? 2 : 3;
+              }
               rec.mirror = mirrorFace;
               rec.mirrorNode = mirrorFace ? node : null;
               rec.imageNode = node.geometry.imageSurface ? node : null;
@@ -1388,11 +1410,12 @@
     // scratch fields instead of allocating a closure each frame.
     let gatheredMirror = null;
     const layerFrame = {};
+    let solids = null;
     const gatherLayerGlass = node => {
       if ((node.geometry?.glassOpacity || node.geometry?.glass) && !outsideView(node) && !pastFog(node)) shadeNode(node);
     };
-    const emitTile = (canvas,x,y,w,h,depth) => {
-      const rec=acquire();rec.tile=canvas;rec.depth=depth;rec.depthOffset=rec.matrixGlyph=rec.line=false;
+    const emitTile = (canvas,x,y,w,h,depth,above=true,scale=1) => {
+      const rec=acquire();rec.tile=canvas;rec.tileScale=scale;rec.band=solids && above ? 3 : 0;rec.depth=depth;rec.depthOffset=rec.matrixGlyph=rec.line=false;
       rec.pts[0]=x;rec.pts[1]=y;rec.pts[2]=w;rec.pts[3]=h;
     };
     const gatherNode = (node) => {
@@ -1401,12 +1424,6 @@
         const layer=node.canvasLayer;
         updateWorld(layer.root,node.parent.world);
         traverseVisible(layer.root,gatherLayerGlass);
-        layerFrame.width=width; layerFrame.height=height; layerFrame.view=view; layerFrame.near=near;
-        layerFrame.fogNear=fogNear; layerFrame.fogFar=fogFar; layerFrame.fogRgb=fogRgb;
-        layerFrame.light=lightDir; layerFrame.focal=lastF; layerFrame.perspective=perspectiveWeight;
-        layerFrame.ortho=orthographicDepth; layerFrame.ambient=ambientFloor; layerFrame.diffuse=diffuseFloor;
-        layerFrame.direct=directStrength; layerFrame.sky=skyLuma; layerFrame.ground=groundLuma;
-        layerFrame.lights=pointLights; layerFrame.count=pointLightCount;
         layer.draw(layer.root,layerFrame,emitTile);
         return;
       }
@@ -1437,7 +1454,9 @@
       }
       if (!hiddenFromCutaway(node) && (environmentCapture || !hiddenFromCamera(node))) {
         if (node.instanceData) shadeBatch(node);
-        else if (node.geometry && !outsideView(node) && !pastFog(node)) shadeNode(node);
+        else if (node.geometry && !outsideView(node) && !pastFog(node)) {
+          if (!solids || !solids.submit(node)) shadeNode(node);
+        }
       }
     };
     // Integrate each voxel face over the sample footprint: keeps small distant pixels, no screen-size cutoff.
@@ -2382,6 +2401,14 @@
       mirrorDebug.shardsDrawn = 0;
       gatheredMirror = null;
       mirrorComposeNode = null;
+      layerFrame.width=width; layerFrame.height=height; layerFrame.view=view; layerFrame.near=near;
+      layerFrame.fogNear=fogNear; layerFrame.fogFar=fogFar; layerFrame.fogRgb=fogRgb;
+      layerFrame.light=lightDir; layerFrame.focal=lastF; layerFrame.perspective=perspectiveWeight;
+      layerFrame.ortho=orthographicDepth; layerFrame.ambient=ambientFloor; layerFrame.diffuse=diffuseFloor;
+      layerFrame.direct=directStrength; layerFrame.sky=skyLuma; layerFrame.ground=groundLuma;
+      layerFrame.lights=pointLights; layerFrame.count=pointLightCount;
+      solids = !environmentCapture && !matrixActive && !cutawayRegionCount && !characterProjection && !spotLight &&
+        !blacklight && opts.canvasSolids?.begin(layerFrame, eye) ? opts.canvasSolids : null;
       const viewActor = !environmentCapture && opts.beforeView?.();
       if (opts.viewRoots) {
         for (const node of opts.viewRoots) {
@@ -2389,6 +2416,7 @@
           traverseVisible(node, gatherNode);
         }
       } else { updateWorld(root, null); traverseVisible(root, gatherNode); }
+      if (solids) solids.finish(emitTile);
       const mirrorNode = gatheredMirror;
       if (viewActor) { opts.afterView?.(); updateWorld(viewActor.root, viewActor.root.parent?.world || null); }
       if (!environmentCapture && mirrorNode && mirrorDebug.shardsDrawn) updateEnvironment(root, mirrorNode, camera, opts);
@@ -2405,7 +2433,7 @@
         }
         // Painter fallback for the GL surface bias: near-equal face depths favor the overlay, without
         // changing projection, fog or genuinely nearer occluders. Lines never inherit a pooled face's bias.
-        sortIds[i] = i; sortKeys[i] = rec.depth + (rec.depthOffset ? 0.0001 : 0);
+        sortIds[i] = i; sortKeys[i] = rec.depth + (rec.band ? rec.band * (camera.far + 1) : 0) + (rec.depthOffset ? 0.0001 : 0);
       }
       sortByKey(sortIds, 0, poolUsed, sortKeys, 1, 0, sortWork);
       for (let i = 0; i < poolUsed; i++) active[i] = pool[sortIds[i]];
@@ -2526,6 +2554,7 @@
       // Same-value canvas writes skip the state assignment across records;
       // branches that draw outside the ordinary fill/stroke path reset them.
       let lastFill = null, lastStroke = null, lastWidth = 0, lastAlpha = NaN;
+      frostDepth = -Infinity;
       for (const rec of active) {
         // Glyphs paint sampled rects, never the polygon path; keep additive state across records without reordering.
         if (rec.matrixGlyph && !rec.line) {
@@ -2538,7 +2567,8 @@
         if (glyphBlend) { ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over"; glyphBlend = false; lastAlpha = 1; }
         if(rec.tile){
           const p=rec.pts;ctx.globalAlpha=1;lastAlpha=1;
-          ctx.drawImage(rec.tile,p[0],p[1],p[2],p[3],p[0],p[1],p[2],p[3]);
+          const k=rec.tileScale;
+          ctx.drawImage(rec.tile,p[0]*k,p[1]*k,p[2]*k,p[3]*k,p[0],p[1],p[2],p[3]);
           continue;
         }
         ctx.beginPath();

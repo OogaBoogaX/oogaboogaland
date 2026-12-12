@@ -40,7 +40,7 @@ export function externalizeLoungeTrack(src, text, out) {
   return `(window.BL.loungeMusic ||= {}).${key} = "/audio/${name}";`;
 }
 
-// The two original AAC-LC performances, remuxed to ADTS without re-encoding.
+// Split an ADTS program without re-encoding it.
 export function splitMusic(audio) {
   const packets = 282, preroll = 4, secondsPerPacket = 1024 / 48000;
   const offsets = [];
@@ -80,8 +80,15 @@ function publishMusic(out, prefix, { parts, ...metadata }) {
 }
 
 export function stageQuartet(root, out) {
-  const program = splitMusic(readFileSync(join(root, "src/audio/quartet/concert.aac")));
-  return "\nwindow.BL.pokerMusicSpace.recordings = " + publishMusic(out, "quartet", program) + ";";
+  // The original two movements share a master. Join at packet boundaries
+  // before splitting so the decoder preroll follows the complete program.
+  const files = ["concert.aac", "minuetto.aac", "lento.aac"];
+  const program = splitMusic(Buffer.concat(files.map(file => readFileSync(join(root, "src/audio/quartet", file)))));
+  // Offline score alignment belongs only to the hosted concert. Keep its
+  // timeline out of the portable Minuet and out of the AAC cache key.
+  const parts = JSON.parse(readFileSync(join(root, "src/audio/quartet/performance.json"), "utf8"));
+  return "\nwindow.BL.pokerMusicSpace.recordings = " + publishMusic(out, "quartet", program) + ";" +
+    "\nwindow.BL.pokerMusicSpace.parts = " + JSON.stringify(parts) + ";";
 }
 
 export function stageJazz(text, out) {
