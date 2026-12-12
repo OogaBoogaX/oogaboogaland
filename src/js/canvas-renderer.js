@@ -1160,8 +1160,9 @@
               }
               if (face.water === "moonlit") {
                 const range=Math.hypot(eye.x-centerX,eye.z-centerZ);
-                const swell=(.5+.5*Math.sin(centerX*.24-centerZ*.17+waterTime*.54)) / (1+range*.027);
-                red=25+17*swell; green=54+26*swell; blue=65+27*swell;
+                const swell=(.5+.31*Math.sin(centerX*.24-centerZ*.17+waterTime*.54)
+                  +.19*Math.sin(centerX*.11+centerZ*.31-waterTime*.32))/(1+range*.027);
+                red=13+18*swell; green=45+53*swell; blue=71+48*swell;
                 rec.smokeOpacity=Math.min(.98,opacity+.44*range/(range+8));
               } else if (face.lake && node.geometry.lakeWaves?.basin) {
                 BL.poolWater.sampleWaves(waterWave,centerX,centerZ,node.geometry.lakeWaves);

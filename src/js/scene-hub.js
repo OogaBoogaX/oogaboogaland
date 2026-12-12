@@ -11539,7 +11539,9 @@
     const view = createCamera();
     view.fov = camera.fov; view.near = camera.near; view.far = camera.far;
     setVec(view.target, p.x, p.y + 0.8, p.z);
-    setVec(view.position, p.x, p.y + 8, p.z + 50);
+    // Warm the nearby contours from above the crowd. A distant, shallow view
+    // looks through the entire island and exhausts the samples of hidden bodies.
+    setVec(view.position, p.x, p.y + 8, p.z + 6);
     try {
       preparingGuideActor = actor;
       const objects = objectGuides.collect(actor, p.x, p.y, p.z, view, aspect, null, 0, true);
@@ -11767,9 +11769,9 @@
     if (clankerPlay.active) return;
     if (BL.controls.matches(e, "view") && !e.repeat && pilot.modeAction("mode-toggle")) return;
     if (BL.controls.matches(e, "weapon") && pilot.weaponMode(Number(e.key))) return;
-    // B puffs the Bitcoin mark from a driven Ooga's gas mask; the director passes the key on for one (`ownKey`), not
-    // to the demo bananas.
-    if (BL.controls.matches(e, "puff") && crew.player?.traits.gasMask) { if (!e.repeat) crew.puff(); return; }
+    // The driven Ooga's signature key (C, or its own) plays its signature (crew.js `signatureMatch`); the director
+    // passes B on for one that chose it (`ownKey`), not to the demo bananas.
+    if (BL.crew.signatureMatch(e, crew.player)) { if (!e.repeat) crew.signature(); return; }
     if (e.key === "b" || e.key === "B") addTestBananas(testBananas);
     if (e.key === "l" || e.key === "L") demoTip(120000);
     if (e.key === "p" || e.key === "P") {
@@ -11780,7 +11782,6 @@
     if (BL.controls.matches(e, "jetpack") && !e.repeat) toggleJetpack();
     // N spins a driven Ooga's nunchaku, C changes the colourway of one built with two.
     if (BL.controls.matches(e, "twirl") && !e.repeat && crew.twirl()) return;
-    if (BL.controls.matches(e, "tint") && !e.repeat && crew.toggleTint(crew.player)) return;
     if (BL.controls.matches(e, "swapWeapon")) pilot.weaponAction("weapon-toggle");
     if (BL.controls.matches(e, "attack")) pilot.weaponAction("weapon-fire");
     const digit = parseInt(e.key, 10);
@@ -13672,7 +13673,7 @@
     micKey: true,
     get cabinetMenu() { return cloudHopper && cloudHopper.phase === "intro"; },
     id: "hub", enter, enterSteps, update, overlay, onDonation, previewDonation, onKey,
-    ownKey: e => BL.controls.matches(e, "puff") && !!crew?.player?.traits.gasMask,
+    ownKey: e => BL.crew.signatureMatch(e, crew?.player),
     get renderOpts() { return architectCave?.active ? ARCHITECT_OPTS : RENDER_OPTS; },
     stay, leave, stats, liveGeometry, cachedGeometry, islandGeometry, libraryNook: LIBRARY,
     get architect() { return architectCave; },
@@ -13723,8 +13724,7 @@
       const player = pilot.player;
       if (!gorilla && player) {
         if (!architectCave?.active && !pilot.birdsEye && player.traits.nunchaku && player.state !== "sleeping" && !player.camp.burning && !player.camp.rolling) help.rows.push(H.row(BL.controls.shortcutKeys("twirl"), "Twirl nunchaku"));
-        if (player.tint) help.rows.push(H.row(BL.controls.shortcutKeys("tint"), "Change colourway"));
-        if (player.traits.gasMask) help.rows.push(H.row(BL.controls.shortcutKeys("puff"), "Puff a ₿ from your mask"));
+        if (BL.crew.signatureOf(player)) help.rows.push(H.row([BL.crew.signatureKey(player)], BL.crew.SIGNATURES[BL.crew.signatureOf(player)]));
       }
     }
     if (!gorilla) help.title = (architectCave?.active ? "Observatory · " : "Island · ") + help.title; return help;

@@ -35,7 +35,8 @@
   const NO_OBJECT_SLAB = new Float32Array(4);
   // A glossy reflector's capture: its size against the tier's mirror size, and how many frames apart it refreshes on
   // each tier at most. A capture shows the floor as the eye saw it then, so while the eye moves (a turn swings the view
-  // round the Ooga) one reused between captures trails the floor; High takes a fresh one every frame.
+  // round the Ooga) one reused between captures trails the floor. High refreshes every frame in motion.
+  // A fixed floor with restGloss may skip alternate captures only while the view is unchanged.
   const GLOSS_CAPTURE = { size: 0.5, every: { high: 1, medium: 2, low: 2 } };
   // Up to two cone lights (`renderOpts.spotLight`, 12 floats each); a scene that passes one has the second zeroed.
   const NO_SPOT_LIGHT = new Float32Array(24), SPOT_SCRATCH = new Float32Array(24);
@@ -637,6 +638,7 @@ uniform float uGlassOpacity;
 uniform float uGlassGrazing;
 // Polished interior metal: an analytic ceiling/wall/floor environment, no capture.
 uniform float uChrome;
+uniform bool uPolishedStone;
 uniform bool uCarvedIce;
 uniform vec2 uFrostZ;
 flat in vec4 vVoxel;
@@ -965,27 +967,48 @@ void frostSurface(inout vec3 base, inout float emission, float progress) {
 }
 // Water: level faces ripple under two drifting noise fields, steep faces fall in streaks; both reflect the sky
 // by Fresnel and glint in the sun, and the brightest crests reach the bloom.
-// Offshore swells catch the moon in a broken path. Filter slopes smaller than a pixel
-// at grazing angles to keep kilometre-long water quiet at the horizon.
+// Two rows of lamps along x: first post, last post, half width and spacing.
+uniform vec4 uWaterLamps;
 vec3 moonlitWater(out vec3 bright) {
   vec2 p=vWorld.xz, footprint=fwidth(p);
-  float t=uWindTime, sweep=sin(dot(p,vec2(.17,.28))-.64*t);
-  float longWave=cos(dot(p,vec2(.29,-.14))+.55*t+.65*sweep);
-  float chop=cos(dot(p,vec2(.54,1.12))-.92*t+.8*longWave);
-  float fine=1.0-smoothstep(.2,2.6,max(footprint.x,footprint.y));
-  float swell=1.0-smoothstep(2.0,16.0,max(footprint.x,footprint.y));
-  vec3 n=normalize(vec3(swell*(.10*longWave+.05*sweep)+fine*.052*chop,1.0,
-      swell*(.07*sweep-.065*longWave)+fine*.11*chop));
-  vec3 eye=normalize(uEye-vWorld),h=normalize(eye+uLightDir);
-  float fres=pow(1.0-clamp(dot(n,eye),0.0,1.0),3.0);
-  float glint=pow(max(dot(n,h),0.0),170.0)*swell;
-  vec3 body=vec3(.065,.26,.285)*(.91+.09*longWave*swell);
-  float crest=smoothstep(.55,.98,.5+.5*cos(dot(p,vec2(.48,1.35))+.67*t
-    +3.4*vnoise(p*.31+vec2(t*.065,0.0))+1.4*sweep));
-  vec3 reflected=vec3(.105,.195,.225)+vec3(.055,.095,.105)*swell*(.5+.5*longWave)
-    +vec3(.08,.16,.17)*fine*crest;
-  bright=vec3(.30,.38,.42)*glint;
-  return mix(body,reflected,fres)+vec3(.53,.69,.74)*glint;
+  float pixel=max(footprint.x,footprint.y);
+  float swell=1.0-smoothstep(.42,3.5,pixel);
+  float fine=1.0-smoothstep(.05,.46,pixel);
+  float t=uWindTime;
+  // Advect the short chop across the swell. A second wind direction breaks
+  // long streaks, and the small slopes disappear before they can alias.
+  vec2 wind=vec2(.23,-.16)*t;
+  float roll=vnoise(p*.46+wind)-.5;
+  float crossSea=vnoise(p.yx*vec2(1.4,.82)-wind*.79+roll)-.5;
+  vec2 q=p*vec2(2.8,5.2)+wind*1.7+vec2(1.8*roll,2.4*crossSea);
+  float chop=vnoise(q)-.5;
+  vec2 slope=swell*vec2(.28*roll+.14*crossSea,.34*crossSea-.16*roll);
+  slope+=fine*vec2(.14*chop,.21*chop+.055*sin(q.x+q.y*2.7));
+  vec3 n=normalize(vec3(slope.x,1.0,slope.y));
+  vec3 eye=normalize(uEye-vWorld),r=reflect(-eye,n);
+  float fres=pow(1.0-clamp(abs(dot(n,eye)),0.0,1.0),3.0);
+  float sky=smoothstep(-.08,.44,r.y);
+  vec3 deep=mix(vec3(.014,.105,.16),vec3(.028,.35,.39),.5+swell*(roll+.36*crossSea));
+  vec3 reflection=mix(vec3(.038,.10,.18),vec3(.19,.40,.54),sky);
+  vec3 col=mix(deep,reflection,.24+.68*fres);
+  // A broad ribbon of moonshine and small, silver facets in its core.
+  float moon=max(dot(r,uLightDir),0.0);
+  float silver=(.38*pow(moon,32.0)+1.8*pow(moon,340.0))*swell;
+  float crest=smoothstep(.20,.42,chop+.43*crossSea)*fine;
+  vec3 light=vec3(.69,.87,1.0)*silver+vec3(.088,.36,.40)*crest*sky;
+  // Only the nearest lamp along the bank contributes. Break its warm pool
+  // into fragments with the same wave normals that catch the moon.
+  float bank=abs(p.y)-uWaterLamps.z;
+  if (uWaterLamps.w>0.0 && abs(bank)<8.0) {
+    float along=uWaterLamps.x-p.x;
+    float post=clamp(floor(along/uWaterLamps.w+.5)*uWaterLamps.w,0.0,uWaterLamps.x-uWaterLamps.y);
+    float offset=along-post+slope.x*(1.8+abs(bank)*1.55);
+    float pool=exp2(-.52*offset*offset-.18*bank*bank);
+    float glimmer=exp2(-6.5*offset*offset-.67*abs(bank))*smoothstep(-.14,.32,chop+crossSea);
+    light+=vec3(1.0,.55,.18)*(.24*pool+(.52+2.32*fine)*glimmer);
+  }
+  bright=light*.48;
+  return col+light;
 }
 vec3 waterShade(vec3 lit, vec3 n, out vec3 bright) {
   float t = uWindTime;
@@ -1366,11 +1389,15 @@ void main() {
     frostSurface(base, emissive, clamp((uFrostZ.x-vWorld.z)*uFrostZ.y,0.0,1.0));
   }
   base *= mix(voxelDetail(), 1.0, max(emissive, cloud));
-  if (dot(vLocalNormal, vLocalNormal) > 20.0 && dot(vLocalNormal, vLocalNormal) < 30.0) base *= roadDetail();
+  float nl = dot(vLocalNormal, vLocalNormal);
+  if (nl > 20.0 && nl < 30.0) base *= roadDetail();
   // A face that is all its own light shows none of the scene's (its lit colour is mixed away below), so it does not pay for
   // the shadow's taps and the lamps: a hologram is such faces in dozens of layers of glass.
   vec3 lightFactor = vec3(0.0);
-  if (emissive < 1.0) lightFactor = lightFactorAt(n);
+  // The offshore surface shades its own sky and lamps. Skip the shadow
+  // lookup and the room light loop whose result it would overwrite.
+  bool offshore = nl > 58.0 && nl < 70.0;
+  if (emissive < 1.0 && !offshore) lightFactor = lightFactorAt(n);
   // Clouds are lit like cartoon cumulus: sky fill everywhere, the sun on every face that sees it, no hard shade.
   if (cloud > 0.5) lightFactor = uSky * 0.85 + uSun * uDirectStrength * (0.4 + 0.45 * max(dot(n, uLightDir), 0.0)) + vec3(0.18) * uDirectStrength;
   // Sky rim: a grazing view picks up the sky's fill, which lifts silhouettes off the ground behind them.
@@ -1388,13 +1415,12 @@ void main() {
   float tip = clamp(vParams.z, 0.0, 1.0) * (1.0 - step(1.5, vParams.z));
   col = mix(col, vec3(0.84, 1.0, 0.89), tip * 0.88);
   vec3 surfaceBright = vec3(0.0);
-  float nl = dot(vLocalNormal, vLocalNormal);
   float lakeAlpha = 1.0, fallAlpha = 1.0;
 #ifdef PLAIN
   const bool lake = false;
 #else
   bool lake = nl > 30.0 && nl < 42.0;
-  if (nl > 58.0 && nl < 70.0) col = moonlitWater(surfaceBright);
+  if (offshore) col = moonlitWater(surfaceBright);
   else if (nl > 55.0 && nl < 58.0) col = codefall(col, n, surfaceBright, fallAlpha);
   else if (nl > 45.0 && nl < 55.0) col = dsbWaterShade(surfaceBright);
   else if (lake) col = lakeShade(col, surfaceBright, lakeAlpha);
@@ -1471,6 +1497,16 @@ void main() {
     // Compress the bright facets and open the midtones inside the clear carving.
     vec3 x=max(col,vec3(0.))*.84;
     col=pow(clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.),vec3(.74));
+  } else if (uPolishedStone) {
+    // Clouding within each slab, underneath the cut veins and gloss sheet.
+    vec2 q=vLocal.xz*vec2(.78,1.65)+vWorld.xz*.13;
+    float mineral=vnoise(q);
+    float grain=vnoise(q*3.2+mineral*2.8);
+    float seam=abs(mineral+.23*grain-.56);
+    float thread=1.-smoothstep(.005,.038+fwidth(seam),seam);
+    float detail=1.-smoothstep(.05,.42,length(fwidth(q)));
+    col*=1.+detail*(.18*(mineral-.5)+.08*(grain-.5)-.12*thread);
+    col+=vec3(.042,.052,.069)*rim*(.65+.35*mineral);
   } else if (uChrome != 0.0) {
     vec3 eye = normalize(viewTowardEye(vWorld));
     vec3 reflected = reflect(-eye, n);
@@ -1579,7 +1615,7 @@ void main() {
   const ORDINARY_MESH_FS = derive(MESH_FS, ["flat in vec4 vVoxel;", "uniform vec4 uVoxel;"], [/\bvVoxel\b/g, "uVoxel"]);
   // The camera's depth pre-pass: the mesh shader's cuts and nothing else, the rest compiled away.
   const DEPTH_MESH_FS = ORDINARY_MESH_FS.slice(0, ORDINARY_MESH_FS.indexOf("void main() {")) + "void main() {\n  if (clipped()) discard;\n}";
-  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uChrome", "uCarvedIce", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
+  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
   const ORDINARY_SHADOW_VS = derive(SHADOW_VS, [RIG_GLSL, ""], ["rigMatrix(mat4(aM0, aM1, aM2, aM3))", "mat4(aM0, aM1, aM2, aM3)"],
     ["layout(location=6) in vec4 aM3;\n\n", "layout(location=6) in vec4 aM3;\n"]);
   const LINE_VS = `#version 300 es
@@ -2848,7 +2884,7 @@ void main() {
     };
     const reflectorTarget = (geometry) => {
       let t = reflectorTargets.get(geometry);
-      if (!t) reflectorTargets.set(geometry, t = { fb: null, tex: null, depth: null, size: 0, renderWidth: 0, renderHeight: 0, viewProj: new Float32Array(16), valid: false, area: 0, record: null, at: 0, revision: -1, list: 0, shared: null, sharers: [], sharerCount: 0, coveredAt: -1 });
+      if (!t) reflectorTargets.set(geometry, t = { fb: null, tex: null, depth: null, size: 0, renderWidth: 0, renderHeight: 0, viewProj: new Float32Array(16), stillView: geometry.restGloss ? new Float32Array(16) : null, valid: false, area: 0, record: null, at: 0, revision: -1, list: 0, shared: null, sharers: [], sharerCount: 0, coveredAt: -1 });
       return t;
     };
     // Reflectors use the tier's square mirror size; camera screens use a fixed rectangular target.
@@ -4875,6 +4911,10 @@ uniform float uDiffuseFloor;`)
             gl.uniform1f(mesh.u.uGlass, g.glass);
             mesh.glass = g.glass;
           }
+          if (g.waterLamps && mesh.waterLamps !== g.waterLamps) {
+            gl.uniform4fv(mesh.u.uWaterLamps, g.waterLamps);
+            mesh.waterLamps = g.waterLamps;
+          }
           const beam = g.lightBeam || 0;
           const round = g.roundBeam ? 1 : 0;
           if (beam !== mesh.lightBeam || round !== mesh.roundBeam) {
@@ -4934,6 +4974,11 @@ uniform float uDiffuseFloor;`)
           if (carvedIce !== mesh.carvedIce) {
             gl.uniform1i(mesh.u.uCarvedIce, carvedIce ? 1 : 0);
             mesh.carvedIce = carvedIce;
+          }
+          const polishedStone = !!g.polishedStone;
+          if (polishedStone !== mesh.polishedStone) {
+            gl.uniform1i(mesh.u.uPolishedStone, polishedStone ? 1 : 0);
+            mesh.polishedStone = polishedStone;
           }
           const chrome = g.tintedMetal ? -g.tintedMetal : g.chrome || 0;
           if (chrome !== mesh.chrome) {
@@ -6025,6 +6070,14 @@ uniform float uDiffuseFloor;`)
         }
         for (let i = 0; i < n; i++) {
           const node = reflectorNodes[i], t = reflectorTargets.get(node.geometry);
+          // Static floors can reuse one frame of soft reflections at rest. A
+          // camera move, zoom or explicit revision refreshes immediately.
+          if (t.stillView && t.valid && t.area > 0 && qualityName === "high" && t.at === glossClock &&
+              !node.geometry.reflectEveryFrame && node.reflectionRevision === t.revision) {
+            let j = 0;
+            while (j < 16 && t.stillView[j] === viewProj[j]) j++;
+            if (j === 16) { t.area = 0; continue; }
+          }
           if (t.area > bestArea) { bestArea = t.area; best = i; }
           if ((node.geometry.reflectEveryFrame || node.reflectionRevision !== undefined && node.reflectionRevision !== t.revision) && t.area > changedArea) {
             changed = i; changedArea = t.area;
@@ -6060,6 +6113,7 @@ uniform float uDiffuseFloor;`)
           const node = reflectorNodes[i], t = reflectorTargets.get(node.geometry);
           if (!prepareMirrorCamera(camera, node, t)) continue;
           renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, lx, ly, lz, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight, -1, t);
+          if (t.stillView) t.stillView.set(viewProj);
           t.at = glossClock;
           for (let s = 0; s < t.sharerCount; s++) reflectorTargets.get(t.sharers[s].geometry).coveredAt = glossClock;
           t.revision = node.reflectionRevision;

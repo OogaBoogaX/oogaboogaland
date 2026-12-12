@@ -34,6 +34,9 @@ test("poses inside the bounds are accepted, rounded and their yaw wrapped", () =
   assert.equal("j" in parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, j: 0 })), false, "no jetpack adds nothing");
   assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, w: 255 })).w, 255, "the gun in hand, aimed, with every round, rides the pose");
   assert.equal("w" in parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, w: 0 })), false, "empty hands add nothing");
+  assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, sg: 255 })).sg, 255, "a signature's colourway, puffs and rocket ride the pose");
+  assert.equal("sg" in parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, sg: 0 })), false, "no signature adds nothing");
+  assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, sg: 256 })), null, "a signature past its byte drops the pose");
 });
 
 test("a dance number rides the pose from 0 to its most, and anything else drops the pose", () => {
