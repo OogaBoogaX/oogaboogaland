@@ -348,11 +348,12 @@
   // five when the view is more than FAR_DEAL metres away, so the tables cost less while staying alive.
   const FAR_DEAL = 25, NEXT_FAR = 9;
   let dealerLag;
-  // Keep time at every table. On small screens, sample distant hands at staggered intervals.
+  // Keep time at every table. Stagger distant hands and always advance focused tables immediately.
   const dealerStep = (i, dt, elapsed, distance2, focused) => {
     dealerLag[i] += dt;
-    if (!focused && (compactFloor.matches || renderer.quality === "low") && distance2 > 14 * 14) {
-      const hz = renderer.quality === "low" && distance2 > FAR_DEAL * FAR_DEAL ? 5 : 8;
+    const compact = compactFloor.matches || renderer.quality === "low", far = distance2 > FAR_DEAL * FAR_DEAL;
+    if (!focused && (far || compact && distance2 > 14 * 14)) {
+      const hz = compact ? (renderer.quality === "low" && far ? 5 : 8) : 15;
       const phase = elapsed * hz + i * .382;
       if (Math.floor(phase) === Math.floor(phase - dt * hz)) return 0;
     }

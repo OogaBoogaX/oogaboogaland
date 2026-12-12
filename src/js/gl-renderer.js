@@ -36,7 +36,7 @@
   // A glossy reflector's capture: its size against the tier's mirror size, and how many frames apart it refreshes on
   // each tier at most. A capture shows the floor as the eye saw it then, so while the eye moves (a turn swings the view
   // round the Ooga) one reused between captures trails the floor. High refreshes every frame in motion.
-  // A fixed floor with restGloss may skip alternate captures only while the view is unchanged.
+  // A fixed floor with restGloss can hold a soft reflection for two frames at an unchanged view.
   const GLOSS_CAPTURE = { size: 0.5, every: { high: 1, medium: 2, low: 2 } };
   // Up to two cone lights (`renderOpts.spotLight`, 12 floats each); a scene that passes one has the second zeroed.
   const NO_SPOT_LIGHT = new Float32Array(24), SPOT_SCRATCH = new Float32Array(24);
@@ -6131,9 +6131,9 @@ uniform float uDiffuseFloor;`)
         }
         for (let i = 0; i < n; i++) {
           const node = reflectorNodes[i], t = reflectorTargets.get(node.geometry);
-          // Static floors can reuse one frame of soft reflections at rest. A
+          // Static floors can reuse two frames of soft reflections at rest. A
           // camera move, zoom or explicit revision refreshes immediately.
-          if (t.stillView && t.valid && t.area > 0 && qualityName === "high" && t.at === glossClock &&
+          if (t.stillView && t.valid && t.area > 0 && qualityName === "high" && glossClock - t.at < 2 &&
               !node.geometry.reflectEveryFrame && node.reflectionRevision === t.revision) {
             let j = 0;
             while (j < 16 && t.stillView[j] === viewProj[j]) j++;

@@ -1129,9 +1129,10 @@
         else if (vis && near(m.x, m.z, vis.x, vis.z, GREET_R) && speak(m)) m.greet = GREET_EVERY;
         if (m.type === "drunk" && (m.mutter -= dt) <= 0) { m.mutter = 12 + 13 * m.rand(); speak(m); }
         // Navigation, speech and the action clocks continue every frame. Only resting poses are sampled.
-        const phase = elapsed * 10 + k * .382;
-        const poseDue = !compact || !listener || (m.x-listener.x)**2 + (m.z-listener.z)**2 <= 16*16 ||
-          Math.floor(phase) !== Math.floor(phase - dt*10);
+        const hz = compact ? 10 : 15, phase = elapsed * hz + k * .382;
+        const poseDue = !listener || m.armUp > .01 || m.handUp > .01 || m.shake > 0 || m.toss > 0 ||
+          (m.x-listener.x)**2 + (m.z-listener.z)**2 <= (compact ? 16*16 : 24*24) ||
+          Math.floor(phase) !== Math.floor(phase - dt*hz);
         const st = m.state;
         if (st === "walk") { walking++; walk(m, dt); }
         else if (st === "out" || st === "in") { walking++; cross(m, dt); }
