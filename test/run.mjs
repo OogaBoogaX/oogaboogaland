@@ -42355,7 +42355,7 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
         const table=poker.find(q=>q.x*s.x>0 && q.z<bear.z);
         return R.onDeck(s.x,s.z) && table && Math.abs(s.yaw-Math.atan2(table.x-s.x,table.z-s.z))<1e-6;
       }) && R.onDeck(0,outline.back+.5);
-    // Walk the square return beside the lift, then drop off the long seaward rail.
+    // Walk the square return beside the lift, then drop off the straight rail west of the couch.
     D.pilot.navigate({position:{x:west+1,y:upper.y,z:front-3.1},yaw:0,pitch:.12,dist:3});
     __ooga.advance(.2,1/30);
     hold("a","KeyA",true);__ooga.advance(.48,1/30);
@@ -42366,7 +42366,7 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const corner=walk("s",()=>p.z>front-.08,3) && Math.abs(y()-rail.topY)<.025;
     const along=walk("d",()=>p.x>west+3,2) && Math.abs(y()-rail.topY)<.025;
     const dismounted=walk("w",()=>p.z<front-1.5,2) && until(()=>Math.abs(y()-upper.y)<.03,2);
-    D.pilot.navigate({position:{x:outline.westTurn+4,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
+    D.pilot.navigate({position:{x:outline.westTurn+1.35,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
     const leftRail=walk("w",()=>p.z<z0-.25,2) && player.hop>0 && y()<rail.topY;
     const splash=leftRail && until(()=>D.poker.salon===-1 && player.hop===0 && Math.abs(p.x-BL.pokerFountain.X)<.1,4);
     return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,followsRail,blocked,perched,corner,along,dismounted,leftRail,splash};
