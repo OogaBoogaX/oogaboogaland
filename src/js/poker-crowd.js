@@ -219,6 +219,7 @@
     if (p.jetpack) p.jetpack.visible = false;
     if (p.jetFlame) p.jetFlame.visible = false;
     p.club.visible = !!traits.outfit.item;
+    return model;
   };
   const seatResident = r => {
     const s = r.spot;
@@ -241,7 +242,9 @@
   };
   const barGuest = (root, spot, traits) => {
     const guest = { spot, traits };
-    dressed(guest, traits);
+    const model = dressed(guest, traits);
+    guest.elbow = model.elbow; guest.armScale = model.armScale;
+    guest.parts.club.visible = false;
     S.addChild(root, guest.root);
     seatResident(guest);
     return guest;

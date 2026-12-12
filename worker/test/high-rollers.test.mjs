@@ -202,7 +202,8 @@ test("an intruder hovering over the deck is chased after five seconds, beamed up
 test("the nearest of three perimeter guards beams directly to raised visitors after the warning, returning to a clear aisle",()=>{
   const row=centerZ+rowGap/2;
   for(const [x,h,z] of [[1.7,5.1,-55],[0,.54,centerZ+2],[pokerX,.78,row],[-pokerX,4.84,row],
-    [blackjackX,.79,row],[blackjackX,4.84,centerZ-rowGap/2]]){
+    [blackjackX,.79,row],[blackjackX,4.84,centerZ-rowGap/2],
+    ...outline.loungeSolids.map(b=>[b.x,.54,b.z])]){
     for(const side of [0,1,2]){
       const s=R.fresh(),p=player(9,x,M.height+h,z),players=new Map([[9,p]]);
       const start=1000,now=start+M.warningMs;
@@ -270,20 +271,49 @@ test("guards reach the outside aisles without crossing a table, including after 
     }
   }
 });
+test("the lead and flanking guards stay clear of the side lounges when chasing along the cross aisle",()=>{
+  assert.equal(outline.loungeSolids.length,4);
+  for(const [lane,x] of [[lanes[0],-39.2],[lanes[4],27.2]]){
+    const s=R.fresh(),p=player(1,x,M.height,-51.8),players=new Map([[p.id,p]]);
+    R.visit(s,p,false,0);
+    // One guard level with the visitor and two approaching the end of the table.
+    s.guards=[p.z,centerZ,centerZ-2.95].map(z=>({x:lane,z,patrol:false}));
+    for(let t=M.warningMs;t<M.warningMs+4000 && !s.catch;t+=125){
+      R.advance(s,players,t);
+      for(const g of s.guards)for(const b of outline.loungeSolids){
+        assert.ok(Math.abs(g.x-b.x)>=b.w || Math.abs(g.z-b.z)>=b.d);
+      }
+    }
+    assert.equal(s.catch?.id,p.id);assert.equal(s.catch.beam,false);
+  }
+});
 test("deck admission reaches the glass on both wings",()=>{
-  for(const [x,direction] of [[outline.extents.x0,-1],[outline.extents.x1,1]]){
-    const p=player(1,x-direction*.02,M.height,-62.5),s=R.fresh();
+  for(const [x,direction,z] of [[bounds.x0-2,-1,-62.5],[bounds.x1+2,1,-62.5],
+    [outline.extents.x0,-1,centerZ],[outline.extents.x1,1,centerZ]]){
+    const p=player(1,x-direction*.02,M.height,z),s=R.fresh();
     assert.ok(R.deck(p));R.visit(s,p,true,0);assert.ok(R.guest(s,p.id));
     p.x=x+direction*.02;assert.equal(R.over(p),false);
   }
 });
 test("the bay, both curved wings and the vault share one mitred wall line",()=>{
   assert.ok(Math.abs(outline.back+79.1)<1e-8);
-  assert.deepEqual(outline.wings.map(w=>w.x),[-pokerX,pokerX]);
+  const [bar,booth,sofa]=outline.wings;
+  assert.equal(booth.x,pokerX);
+  assert.equal(bar.z,outline.stageZ);
+  assert.equal(booth.z,outline.stageZ);
+  assert.equal(sofa.z,outline.stageZ-.37);
+  assert.ok(sofa.x<bar.x && bar.x<0);
+  const sofaGap=bar.x-bar.w-(sofa.x+2.17),stageGap=-6.15-(bar.x+bar.w);
+  assert.ok(sofaGap>0 && Math.abs(sofaGap-stageGap)<1e-8);
+  const west=outline.clearance(sofa.x-2.17,sofa.z-1.15);
+  const east=outline.clearance(booth.x+2.76,booth.z-1.52);
+  assert.ok(Math.abs(west-east)<.01);
   for(const w of outline.wings){
-    assert.equal(w.z,outline.stageZ);
-    assert.ok(outline.inside(Math.sign(w.x)*16.98,w.z));
-    assert.ok(!outline.inside(Math.sign(w.x)*17.02,w.z));
+    for(const x of [w.x-w.w,w.x+w.w])for(const z of [w.z-w.d,w.z+w.d])assert.ok(outline.inside(x,z));
+  }
+  for(const edge of [-26.8,17]){
+    assert.ok(outline.inside(edge-Math.sign(edge)*.02,outline.stageZ));
+    assert.ok(!outline.inside(edge+Math.sign(edge)*.02,outline.stageZ));
   }
   assert.ok(M.overDeck(0,M.height,outline.back+.02));
   assert.ok(!M.overDeck(0,M.height,outline.back-.02));

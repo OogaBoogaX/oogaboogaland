@@ -32,8 +32,8 @@
       tint:"#d49457",liquid:"#571c0d",paper:"#f1dbb3",ink:"#552015",cap:"#812723"}
   ];
   // One projected sheet per bank of labels, printed once when the bar is built.
-  const labelSheet = (left,bottom,width,height,lite) => {
-    const g=M.geometry(), textured=typeof CanvasRenderingContext2D!=="undefined";
+  const labelSheet = (left,bottom,width,height,lite,printable=true) => {
+    const g=M.geometry(), textured=printable && typeof CanvasRenderingContext2D!=="undefined";
     let c;
     if(textured){
       const canvas=document.createElement("canvas"), scale=Math.min(lite?180:416,(lite?1024:2048)/width);
@@ -154,21 +154,22 @@
     }
   };
   // Keep the rims, stems and bevels crisp. All clear crystal shares one glass pass.
-  const barSettings = (p,cx,z,lite) => {
+  const barSettings = (p,cx,z,lite,compactSpan=0) => {
     const glass=[], n=lite?8:14, crystal="#c8e4e4", darkGreen="#112727";
     for(const side of [-1,1]){
       const lampX=cx+side*3.08;
-      p.push(turned(lampX,1.02,z,[[0,0],[.21,0],[.21,.026],[.17,.05],[.09,.075],[.047,.13],[.034,.4],[.12,.48]],brass,n,.37),
+      if(!compactSpan)p.push(turned(lampX,1.02,z,[[0,0],[.21,0],[.21,.026],[.17,.05],[.09,.075],[.047,.13],[.034,.4],[.12,.48]],brass,n,.37),
         turned(lampX,1.02,z,[[.13,.065],[.084,.12],[.062,.26],[.086,.31],[.048,.35]],darkGreen,n,.22),
         turned(lampX,1.02,z,[[0,.42],[.24,.425],[.238,.49],[.205,.635],[.14,.707],[0,.71]],opal,n,.8),
         turned(lampX,1.02,z,[[.048,.327],[.075,.355],[.075,.385],[.13,.411],[.246,.42],[.246,.443],[.236,.45]],brass,n,.46),
         turned(lampX,1.02,z,[[.146,.699],[.148,.72],[.064,.73],[.035,.77],[0,.77]],edge,n,.4));
-      if(!lite)for(let j=0;j<n;j++){
+      if(!compactSpan && !lite)for(let j=0;j<n;j++){
         const a=j*tau/n, u=Math.cos(a), v=Math.sin(a);
         p.push(beam(lampX+.24*u,1.473,z+.24*v,lampX+.206*u,1.656,z+.206*v,.009,"#cfad7e",.64));
       }
       for(const outer of [false,true]){
-        const x=cx+side*(outer?5.59:4.23), r=outer?.455:.41;
+        if(compactSpan && outer!==(side>0))continue;
+        const x=cx+side*(compactSpan || (outer?5.59:4.23)), r=outer?.455:.41;
         p.push(turned(x,1.02,z,[[0,0],[r-.04,0],[r,.039],[r,.061],[r-.02,.061],[r-.04,.035],[0,.035]],brass,n+4,.33),
           turned(x,1.02,z,[[r-.043,.036],[0,.036]],darkGreen,n+4,.14));
         for(const end of [-1,1]){
@@ -211,6 +212,25 @@
     const shell=M.merge(...glass);
     shell.glassOpacity=.26; shell.glassGrazing=.62; shell.castShadow=false;
     return K.staticMesh(shell);
+  };
+  // Two rows in the Minuet cabinet. Its Canvas layer shades solid faces only,
+  // so use the label paper colours there instead of a white texture backing.
+  const minuetStock=(root,add,lite,span,z)=>{
+    const p=[], glass=[], labels=labelSheet(-2.3,.94,4.6,1.42,lite,!lite);
+    const count=lite?2:3;
+    for(let row=0;row<2;row++)for(let bay=0;bay<4;bay++)for(let j=0;j<count;j++){
+      const x=(bay-1.5)*1.15+(j-(count-1)/2)*.35;
+      const style=spirits[(bay*count+j+row*3)%spirits.length];
+      bottle(p,glass,labels,x,.946+.75*row,-1.176,style,.62,lite);
+    }
+    add(root,K.staticMesh(M.merge(...p)));
+    add(root,K.staticMesh(labels.g));
+    const shells=M.merge(...glass);
+    shells.glassOpacity=.36;shells.glassGrazing=1;shells.castShadow=false;
+    add(root,K.staticMesh(shells));
+    const trays=[];
+    add(root,barSettings(trays,0,z,lite,span),0,.33,0);
+    add(root,K.staticMesh(M.merge(...trays)),0,.33,0);
   };
   const bar = (cx,cz,lite,sectionsOnly=false,width=cx<0?westSpan:15) => {
     const sections=[], glassware=[];
@@ -489,6 +509,8 @@
     }else if(!wine)glass.top.position.y=-(kind?.071:.087)*Math.min(1,(1-level)*1.8);
     return 1.034+height+(beer?.052*level*level:0);
   };
+  const readyAt=bottled=>bottled?10.56:21.96;
+  const setupTime=1.6, passTime=2.94;
   // All work positions are metres from the centre of the bartender's station,
   // with z=0 through the two glasses. The rig bends its elbows to the driver hands.
   const barMotion=(station,add,agent,lipZ,glasses,serviceX)=>{
@@ -557,12 +579,18 @@
     // The waiter holds the tray level. Follow the two actual landing spots,
     // including the small offset where the walk stopped and the wrist's scale.
     const target=new Float64Array(3);
-    const pass=(kind,waiter,h,arm,restX)=>{
-      const glass=glasses[kind], slot=waiter.drinks[kind].position, tray=waiter.drinks[kind].parent.world;
+    const pass=(kind,waiter,h,arm,restX,returns)=>{
+      const glass=(returns || glasses)[kind], slot=waiter.drinks[kind].position, tray=waiter.drinks[kind].parent.world;
       BL.math.mat4.transformPoint(target,tray,slot.x,slot.y,slot.z);
       const grip=ease(h,0,.55)-ease(h,1.49,2.03), move=ease(h,.58,1.46);
-      const side=kind?1:-1, x=mix(serviceX+(kind?.12:-.30),target[0],move);
-      const y=mix(1.034,target[1],move)+.157*Math.sin(Math.PI*move), z=mix(lipZ,target[2],move);
+      // On the return, lift clear of the fresh pair on the mat and lower
+      // the used glasses into the well behind it.
+      const side=kind?1:-1, away=returns?1-move:0;
+      const x=mix(serviceX+(kind?.12:-.30),target[0],move)+side*.16*Math.sin(Math.PI*away);
+      const y=mix(1.034,target[1],move)+.157*Math.sin(Math.PI*move)
+        +(returns?.42*(ease(away,0,.28)-ease(away,.73,1))-.43*ease(away,.87,1):0);
+      const z=returns?mix(target[2],lipZ-.81,ease(away,.19,.88)):mix(lipZ,target[2],move);
+      if(returns)glass.visible=move>.01;
       const size=mix(1,Math.hypot(tray[0],tray[1],tray[2]),move);
       glass.scale.x=glass.scale.y=glass.scale.z=size;
       glass.position.x=x;glass.position.y=y;glass.position.z=z;
@@ -593,7 +621,7 @@
         mix(side<0?1.167:1.164,pos.y,grip)+.07*Math.sin(grip*Math.PI),mix(side<0?-.48:-.485,pos.z-.115,grip));
       return pos.y+ay*lip;
     };
-    return (t,calm,waiter,h,bottled)=>{
+    return (t,calm,waiter,h,bottled,returns=null)=>{
       // The bottled round skips the shake and the stir.
       const clock=t, first=t-(bottled?1.78:6.78), second=first-4.84;
       if(bottled)t=0;
@@ -609,7 +637,7 @@
       const grab=ease(t,15.56,16.59)-ease(t,21.21,21.96);
       const dip=ease(t,16.61,17.59)-ease(t,20.26,21.2);
       const stir=calm?0:ease(t,17.59,17.98)-ease(t,19.77,20.26);
-      const offer=ease(h,0,.65)-ease(h,2.32,2.94);
+      const offer=ease(h,0,.65)-ease(h,2.32,passTime);
       const look=ease(second,-1.78,-.75)-ease(second,3.42,3.94);
       const wineLook=bottled?ease(first,-1.78,-.75)-ease(first,3.1,3.94):0;
       const breathe=calm?0:.014*Math.sin(clock*tau*4/21.96);
@@ -657,7 +685,7 @@
       }
       if(clock<0){
         // Bring the next pair forward from behind the bar under the bartender's hands.
-        const reach=ease(clock,-1.6,-1.12)-ease(clock,-.49,0), slide=ease(clock,-1.12,-.49);
+        const reach=ease(clock,-setupTime,-1.12)-ease(clock,-.49,0), slide=ease(clock,-1.12,-.49);
         agent.chest.rotation.x+=.15*reach;
         for(let i=0;i<2;i++){
           const glass=glasses[i];
@@ -669,13 +697,13 @@
         }
       }else if(waiter){
         S.updateWorld(waiter.root);
-        pass(0,waiter,h,p.armR,-.47);
-        pass(1,waiter,h-.91,p.armL,.565);
+        pass(0,waiter,h,p.armR,-.47,returns);
+        pass(1,waiter,h-.91,p.armL,.565,returns);
       }
     };
   };
   // Both bars use the same apron, driver arms, tools and pour positions.
-  const bartender=(root,add,serviceX,lipZ)=>{
+  const bartender=(root,add,serviceX,lipZ,mirrorX=null)=>{
     const z=lipZ-1.22, agent=BL.agent.create({groundAt:()=>0,x:serviceX,z,managed:true,scale:.96});
     agent.poseManaged(1,serviceX,0,z,0,0,false,true);
     const p=agent.parts, d=BL.pokerCrowdModels.staffDress("waiter");
@@ -687,13 +715,7 @@
     BL.pokerHoliday.santa(agent);
     S.addChild(root,agent.root);
     const glasses=[], animate=barMotion(add(root,null,serviceX,0,lipZ),add,agent,lipZ,glasses,serviceX);
-    return {agent,glasses,animate};
-  };
-  const service=(root,add)=>{
-    const bar=BL.pokerModels.FURNITURE.find(f=>f.kind==="bar"), lipZ=counterZ(bar.z)+.165;
-    const {glasses,animate}=bartender(root,add,serviceX,lipZ);
-    // Mirror the working drinks at the other end of the runner. The pour and spoon
-    // stay over the bartender's own glasses on the right.
+    // Only the long casino bar mirrors the working pair at the other end of the runner.
     const counter=[], signs=[], models=[0,1,2,3].map(kind=>cocktail(kind));
     const captions=["PIZZA DAY NEGRONI","HODL OLD FASHIONED","PINOT NOIR","FROST LAGER"].map(name=>{
       const t=BL.poolModels.carve(name,{joined:true,cell:.0052,color:"#ffe1a2",emissive:.58});
@@ -702,7 +724,8 @@
         box(0,0,.009,.392,.059,.004,dark),M.moved(t.geometry,-t.width/2,.01,.013)),-.91);
     });
     for(const side of [-1,1]){
-      const x=bar.x+side*(serviceX-bar.x), tx=x-side*.09;
+      if(side<0 && mirrorX===null)continue;
+      const x=side>0?serviceX:mirrorX, tx=x-side*.09;
       counter.push(box(tx,1.026,lipZ,1.18,.012,.46,brass,.28),
         box(tx,1.033,lipZ,1.135,.002,.425,"#192322"));
       // Keep each caption beneath its own glass when the pair is mirrored.
@@ -717,17 +740,61 @@
       }
     }
     add(root,M.merge(...counter));
-    // A finished round waits on the counter. Exchange the actual glasses for the
-    // tray's empty slots once both glasses have landed.
-    let t=0, handoff=0, bottled=false;
-    const readyAt=()=>bottled?10.56:21.96;
     const reset=(glass,i)=>{
       glass.position.x=serviceX+(i?.12:-.30);glass.position.y=1.034;glass.position.z=lipZ;
       glass.scale.x=glass.scale.y=glass.scale.z=1;
       glass.rotation.y=0;
     };
+    const order=(i,bottled)=>{
+      const kind=(bottled?2:0)+i;
+      signs[i].geometry=captions[kind];
+      setDrink(glasses[i],kind,models[kind]);
+    };
+    return {agent,glasses,animate,reset,order};
+  };
+  // While the waiter visits the lounges, hold the next pair at the bar.
+  // Both recipes use the same exchange once the empties are back.
+  const minuetService=(root,add,lipZ,waiter)=>{
+    const {agent,glasses,animate,reset,order}=bartender(root,add,0,lipZ);
+    const mixed=glasses.slice(), bottled=waiter.drinks.slice();
+    // Keep all four glasses in the station frame from the pour to the last sip.
+    // Only the two landing points are fixed to the moving tray.
+    for(let i=0;i<2;i++){
+      const glass=bottled[i], tray=glass.parent;
+      waiter.drinks[i]={parent:tray,position:glass.position};
+      glass.position={x:0,y:0,z:0};
+      S.removeChild(tray,glass);S.addChild(root,glass);
+      setDrink(glass,2+i,cocktail(2+i));
+    }
+    const sample=(t,wine,ready,calm)=>{
+      const incoming=wine?bottled:mixed;
+      for(let i=0;i<2;i++){
+        const glass=incoming[i];
+        if(glasses[i]!==glass){glasses[i]=glass;order(i,wine);}
+        reset(glass,i);glass.rotation.x=0;glass.visible=true;
+      }
+      const round=wine?mixed:bottled, elapsed=t-ready;
+      const clearing=elapsed>=0 && elapsed<passTime;
+      if(elapsed>=0)for(let i=0;i<2;i++){
+        const glass=round[i];
+        glass.rotation.x=glass.rotation.y=0;
+        glass.visible=clearing;
+      }
+      const h=elapsed<0?0:Math.abs(elapsed-passTime);
+      animate(Math.min(t-setupTime,readyAt(wine)),calm,elapsed>=0?waiter:null,h,wine,clearing?round:null);
+      if(elapsed<0)S.updateWorld(waiter.root);
+      return round;
+    };
+    return {agent,ready:readyAt(false)+setupTime,exchange:2*passTime,sample};
+  };
+  const service=(root,add)=>{
+    const bar=BL.pokerModels.FURNITURE.find(f=>f.kind==="bar"), lipZ=counterZ(bar.z)+.165;
+    const {glasses,animate,reset,order}=bartender(root,add,serviceX,lipZ,2*bar.x-serviceX);
+    // A finished round waits on the counter. Exchange the actual glasses for the
+    // tray's empty slots once both glasses have landed.
+    let t=0, handoff=0, bottled=false;
     const update=(dt,calm,waiter)=>{
-      t=Math.min(readyAt(),t+dt);
+      t=Math.min(readyAt(bottled),t+dt);
       if(handoff && !waiter){
         for(let i=0;i<2;i++)reset(glasses[i],i);
         handoff=0;
@@ -735,9 +802,9 @@
       if(t>=0 && !handoff)for(let i=0;i<2;i++){
         glasses[i].visible=true;reset(glasses[i],i);
       }
-      if(waiter && t>=readyAt())handoff+=dt;
+      if(waiter && t>=readyAt(bottled))handoff+=dt;
       animate(t,calm,handoff?waiter:null,handoff,bottled);
-      if(handoff<2.94)return;
+      if(handoff<passTime)return;
       bottled=!bottled;
       for(let i=0;i<2;i++){
         const glass=glasses[i], slot=waiter.drinks[i], tray=slot.parent;
@@ -748,11 +815,9 @@
         glass.scale.x=glass.scale.y=glass.scale.z=1;
         glass.rotation.y=Math.PI;
         waiter.drinks[i]=glass;glasses[i]=slot;
-        const kind=(bottled?2:0)+i;
-        signs[i].geometry=captions[kind];
-        reset(slot,i);setDrink(slot,kind,models[kind]);fillGlass(slot,0);
+        reset(slot,i);order(i,bottled);fillGlass(slot,0);
       }
-      handoff=0;t=-1.6;
+      handoff=0;t=-setupTime;
     };
     update(0,true,null);
     // Leave the sightline to both pours open until the last bottle is going down.
@@ -1244,5 +1309,5 @@
     for(const y of [-.43,-.13,.23,.60]){const r=y>.2?.165:.134;const band=turned(0,0,0,[[r,y],[r+.007,y+.016],[r,y+.044]],dark,16);S.addChild(pitch,S.createNode({geometry:M.turnedX(band,Math.PI/2)}));}
     const target=add(pitch,M.turnedX(tube,Math.PI/2));return {root,yaw,pitch,target,station};
   };
-  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,makeCocktail,bartender,counterZ,bar,mount,terraceLamp,entranceSign,build});
+  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,makeCocktail,bartender,minuetStock,minuetService,fillGlass,counterZ,bar,mount,terraceLamp,entranceSign,build});
 })();
