@@ -457,8 +457,14 @@
       ink.globalCompositeOperation="destination-in";ink.fillStyle=edges;ink.fillRect(0,0,strip.width,1);
       for(let row=0;row<haze.height;row++){
         const t=(row+.5)/haze.height;
-        c.globalAlpha=.71*(1-.57*t)*Math.min(1,(1-t)*9,t*14);
-        c.drawImage(strip,(left-lo+drift*t)*pixels,row,width*pixels,1);
+        // Bake a widening penumbra into the same texture. Light spreads
+        // along the nave while the sharp pane colours fade into the air.
+        const x=(left-lo+drift*t)*pixels,w=width*pixels,blur=1+6*t;
+        const fade=Math.min(1,(1-t)*8,t*14);
+        c.globalAlpha=(.08+.12*t)*fade;
+        c.drawImage(strip,x-blur,row,w+blur*2,1);
+        c.globalAlpha=.83*(1-.73*t)*fade;
+        c.drawImage(strip,x,row,w,1);
       }
       const g=hazePanel(span,reach);
       const shaft=receive(group,g,{x:p.x+dx*drop/2,y:top-drop/2,z:p.z+side*(lo+hi)/2},
