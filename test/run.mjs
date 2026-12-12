@@ -41163,6 +41163,27 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
   })()`);
   record("poker lighting: three chandeliers light in order, hold into the last second, and clear on time", show.stages.join() === "4,6,7,7,0" && show.dark, JSON.stringify(show));
   record("poker lighting: reduced motion lights all three fixtures together and ends on time", show.calm === 7 && show.end === 0, JSON.stringify(show));
+  const crossing = await b.evaluate(`(() => {
+    const C = BL.pokerCrossing;
+    const run = (arrival, calm, skip) => {
+      const lamps = [C.HEAD_Z, C.LAND_Z].map(z => ({ position: { z } })), tree = {};
+      let glass = 0, bells = 0;
+      const show = BL.pokerBlockLight.procession(lamps, [tree], { blockGlass: k => glass = k });
+      const audio = { blockChime: (x,z,deep) => { if (deep && x === C.FRONT_Z) bells++; } };
+      const at = t => { show.step(4000+t, calm, audio, true); return [tree.glow, lamps[0].glow, lamps[1].glow, glass]; };
+      show.start(arrival, 978001);
+      const early = at(3800), first = at(5000), last = at(15000);
+      if (!skip) at(17000);
+      const rose = at(17700), end = at(22000);
+      return { early, first, last, rose, end, bells };
+    };
+    const a = run(800,false,false), b = run(1250,false,false), quiet = run(800,true,true);
+    return { sync: JSON.stringify(a) === JSON.stringify(b), a, quiet };
+  })()`);
+  const { a, quiet } = crossing;
+  record("poker lighting: two arrivals on one room beat share the olive, lantern and glass sequence, then settle after one bell",
+    crossing.sync && a.early[0] > 1 && a.first[1] > a.first[2] && a.last[2] > a.last[1] && a.rose[3] > .9 &&
+    a.bells === 1 && a.end.join() === "1,1,1,0" && quiet.first[1] === quiet.first[2] && quiet.bells === 0, JSON.stringify(crossing));
 } }, pokerSitStep] });
 // The Ember Den tab, as someone first walking in meets it (poker-den.js).
 const pokerDenStep = { name: "poker den tab", why: "playthrough: the Ember Den tab stands open from the door with every table, Play now seats the visitor, and their settings change the cards and amounts they read and the view they sit down in", run: async b => {
