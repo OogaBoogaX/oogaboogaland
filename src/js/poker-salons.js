@@ -204,7 +204,7 @@
   };
   const origin = i => i < 0 ? { x: 0, y: 0, z: 0 } : ROOMS[i];
   const build = (lite, storageDoor, den, onLoungeReady, prepare) => {
-    let iceExhibit, glyph, figure, frozen, hearth, heirlooms, entry, wind, landscapes, exterior, gardenLife;
+    let iceExhibit, glyph, figure, frozen, hearth, heirlooms, entry, wind, landscapes, exterior, gardens, gardenLife;
     const glasswork={};
     const chairs=[],roofSeats=[],windowLight=S.createNode({visible:false});
     windowLight.lights=new Float32Array(2*BL.pokerCathedral.bayCount*8);
@@ -230,10 +230,10 @@
         for(let i=0;i<windowLight.dust.length;i++){
           const n=windowLight.dust[i],t=calm?0:time*(.21+i*.064);
           n.visible=tier==="high" || (tier==="medium" && i===0);
-          n.position.x=.13*Math.sin(t+i);
-          n.position.y=.23*Math.sin(t*1.31+i*3);
+          n.position.x=.19*Math.sin(t+i)+.047*Math.sin(t*3.2);
+          n.position.y=.31*Math.sin(t*1.31+i*3);
           n.position.z=.12*Math.cos(t*.8+i);
-          n.glow=.91+.34*Math.sin(t*2.5+i*3);
+          n.glow=1.04+.37*Math.sin(t*2.5+i*3);
         }
       };
       // Crop the bookmatched marble at the edges of each wall.
@@ -265,7 +265,7 @@
       const {table,toys,blanket}=BL.pokerLoungeStone.firesideTable(room,r);
       yield* BL.buildTasks.pause(slice);
       heirlooms=yield* BL.pokerLoungeHeirlooms.createSteps(room,r,lite,g.solids,blanket,slice,windowLight);
-      const gardens=S.createNode({position:{x:r.x,y:r.y,z:r.z}});
+      gardens=S.createNode({position:{x:r.x,y:r.y,z:r.z}});
       gardenLife=yield* BL.pokerLoungeExterior.gardenSteps(gardens,r,lite,slice);
       const occluders=chairs.concat(table,toys,heirlooms.treeOccluders,heirlooms.items.filter(prop=>prop.footprint).map(prop=>prop.node));
       landscapes=BL.pokerTimelineGlass.install(room,r,windowLight,windows,rect,occluders,lite,g.lawn.ground,lighting.signal,glasswork);
@@ -354,7 +354,14 @@
     const nave=on=>{rooms[0].visible=windowLight.visible=on;};
     // The rooftop, hidden with the rest of the hall's side behind the fog bank.
     const roofShown=on=>{rooms[2].visible=on;};
-    const chapelView=eye=>{if(windowLight.visible)heirlooms?.view(eye);};
+    const chapelView=(eye,closed)=>{
+      // The painted walls, roof and shut leaves enclose the nave. Keep the garden
+      // ready for an exterior orbit or the first frame the doors start to swing.
+      const r=ROOMS[0];
+      if(gardens)gardens.visible=!(closed && eye.y>r.y && eye.y<r.y+r.h-.5 &&
+        Math.abs(eye.x-r.x)<r.w/2-.5 && Math.abs(eye.z-r.z)<r.d/2-.5);
+      if(windowLight.visible)heirlooms?.view(eye);
+    };
     show(-1);
     const dispose=()=>{
       lighting.abort();lounge.reset();heirlooms?.dispose();disposeStaff();high.concert.dispose();
