@@ -587,5 +587,20 @@
     };
     return { root, update, dispose, get clock(){return clock;} };
   };
-  BL.pokerCrossingModels = Object.freeze({ SPAN, RUNNER, APPROACH, SILL, EDGE, LANTERNS, PIERS, TRUSS_Y, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, SHAPES, SKIRT, COUNTS, bank, prepareSteps });
+  const surfaceView=(crossingBridge,camera,veil,salon)=>{
+    const polish = crossingBridge.polish;
+    if (polish) {
+      // Fade up near the glazing. From deep on the gaming floor a second floor capture
+      // would mostly redraw the hall for a strip hidden behind the sill.
+      const g = BL.pokerGlazing, p = camera.position;
+      const inset = Math.min(g.SIDE_X - p.x, p.x - g.WEST_X, g.END_Z - Math.abs(p.z));
+      // The arrival portal and the indoor floor already use both reflection captures.
+      // The west bridge is out of view when facing the portal.
+      const portalView=p.z>0 && p.z<g.END_Z && camera.target.z>p.z && Math.abs(p.x)<12;
+      const clear = portalView?0:veil.sheets * BL.math.clamp((15 - inset) / 9, 0, 1);
+      polish.visible = salon!==1 && clear > .01;
+      if (polish.visible) polish.geometry.gloss = BL.pokerFloor.GLOSS * clear * clear;
+    }
+  };
+  BL.pokerCrossingModels = Object.freeze({ surfaceView, SPAN, RUNNER, APPROACH, SILL, EDGE, LANTERNS, PIERS, TRUSS_Y, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, SHAPES, SKIRT, COUNTS, bank, prepareSteps });
 })();
