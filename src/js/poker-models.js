@@ -491,13 +491,26 @@
   };
   // A tiered brass frame for each of the three chandeliers: three rings joined by four slanted arms each to the one
   // above, the top ring's arms meeting a central stem at y 7.6, the stem from the bottom ring's cross up to the vault.
-  const CRYSTAL_RINGS = [[2.1, 6.55, 24, 0.17], [1.45, 5.85, 16, 0.15], [0.8, 5.15, 10, 0.13]];
+  const CRYSTAL_RINGS = [[3.18, 6.55, 24, 0.17], [1.98, 5.85, 16, 0.15], [0.8, 5.15, 10, 0.13]];
   // Raise each complete fixture by half the former gap from the crown ring to the ridge.
   const CHANDELIER_LIFT = (BL.pokerVault.hang(0) - (CRYSTAL_RINGS[0][1] + CRYSTAL_RINGS[0][3])) / 2;
   const CHANDELIER_LIGHT_Y = 6.15 + CHANDELIER_LIFT;
   const chandelierFrame = () => {
     const ring = (r, y, h) => M.lathe({ segments: lite ? 16 : 48, profile: [[r + 0.08, y], [r + 0.08, y + h], [r - 0.08, y + h], [r - 0.08, y], [r + 0.08, y]], color: T.accent });
-    const parts = CRYSTAL_RINGS.map(([r, y, , h]) => ring(r, y, h));
+    const parts = [];
+    for (const [r, y, count, h] of CRYSTAL_RINGS) {
+      parts.push(ring(r, y, h));
+      // Warm up the lip from below and crown the outer tiers with stepped glass pipes.
+      parts.push(M.lathe({ segments: lite ? 16 : 48, color: "#ffda88", emissive: .94,
+        profile: [[r - .065, y - .012], [r + .065, y - .012], [r + .065, y]] }));
+      if (r < 1) continue;
+      for (let k = 0; k < count; k += lite ? 2 : 1) {
+        const a = k * Math.PI * 2 / count, height = .4 + .72 * Math.abs(Math.cos(4 * a));
+        const prism = M.lathe({ segments: 4, color: t => t < .5 ? "#ffcc73" : "#fff6d4", emissive: .89,
+          profile: [[.07, y+h], [.105, y+h+height*.75], [0, y+h+height]] });
+        parts.push(M.moved(prism, r*Math.cos(a), 0, r*Math.sin(a)));
+      }
+    }
     // The stem rises to a turned knop, and from it a gold chain (a plain rod on the lite set) to a rose under the vault's ridge.
     const top = BL.pokerVault.hang(0) - CHANDELIER_LIFT;
     parts.push(flat(1.76, 0.04, 0.04, T.accent, 0, 5.13), flat(0.04, 0.04, 1.76, T.accent, 0, 5.13));
