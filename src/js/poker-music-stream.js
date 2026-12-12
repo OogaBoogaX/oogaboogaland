@@ -94,7 +94,18 @@
         if (!started) { started = true; onStart?.(); }
       }
     }
-    return { start: () => sync(true), sync, dispose };
+    // Read the same origin that scheduled the AAC. A room correction
+    // can arrive between sync calls. Until the next one, use the new
+    // room phase rather than returning an obsolete position.
+    function playhead() {
+      const wall = seconds();
+      if (!started || disposed || ctx.state !== "running") return wall % program.duration;
+      const clock = ctx.currentTime - origin;
+      if (Math.abs(clock - wall) > .15) return wall % program.duration;
+      const heard = clock - (ctx.outputLatency || 0);
+      return (heard % program.duration + program.duration) % program.duration;
+    }
+    return { start: () => sync(true), sync, playhead, dispose };
   }
   BL.pokerMusicStream = { create, phase, slot, movementTime };
 })();

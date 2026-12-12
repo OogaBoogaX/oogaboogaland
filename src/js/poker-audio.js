@@ -1077,7 +1077,7 @@
       get quartetScore() { return program && !minuetBuffer ? BL.pokerMusicSpace.parts : null; },
       get quartetTime() {
         if (minuetBuffer) return concert.phase(minuetBuffer.duration);
-        return program ? concert.phase(program.duration) : null;
+        return stream ? stream.playhead() : program ? concert.phase(program.duration) : null;
       },
       get nowPlaying() {
         if (mix.strings > mix.jazz) return stream ? BL.pokerMusicSpace.quartet[concert.slot(concert.phase(program.duration))] : quartetTrack;

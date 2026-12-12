@@ -1,7 +1,7 @@
 // The four performed movements, four parts each, in seating order. The offline
 // alignment uses centiseconds within the movement, including its opening silence.
 // Each row is [on, off, top MIDI note, lower note or 0, articulation, intensity,
-// bow start, bow end]. Bit 0 continues a slur, bit 1 marks pizzicato.
+// bow start, bow end, optional tremolo stroke count]. Bit 0 continues a slur, bit 1 marks pizzicato.
 (() => {
   "use strict";
   const BL = window.BL;
@@ -10,8 +10,22 @@
     return x*x*(3-2*x);
   };
   const mix = (a,b,t) => a+(b-a)*t;
-  const violin = [0,1,1,2,2,3,3,4], cello = [0,1,1,2,3,4,4,4];
-  const tuning = [55,55,48,36]; // G3, G3, C3, C2, then successive fifths.
+  // Positions in the instrument mesh, before scaling for each player.
+  const nut=.838, bridge=-.116, spacing=.018;
+  const tuning=[55,55,48,36]; // G3, G3, C3, C2, then successive fifths.
+  const size=[.91,.91,.87,.84];
+  const pad=[.798,.798,.798,.745], stride=[.086,.086,.086,.069];
+  const first=chair=>.634+(pad[chair]-.634)*size[chair];
+  const step=chair=>stride[chair]*size[chair];
+  const board={nut,bridge,spacing,size,pad,stride,first,step};
+  // Each octave halves the vibrating length. Cache the stops once.
+  const stops=Array.from({length:37},(_,n)=>bridge+(nut-bridge)*2**(-n/12));
+  const treble=[0,1,1,2,2,3,3,4], bass=[0,1,2,3,4,4,4,4];
+
+  // The original alignment followed sustained pitch. Mean positive
+  // spectral flux at non-slurred attacks peaks this many seconds earlier
+  // in the four recordings. Compensate only when reading the stage clock.
+  const attackLead=[.05,.02,.04,.04];
 
   // First-violin phrases, in concert order. Peaks in the smoothed
   // recording level with a preceding rise and an active first part.
@@ -32,26 +46,35 @@
     return 0;
   }
 
-  function hand(note, chair, out) {
-    const pitch = note[2]-tuning[chair];
-    let string = Math.min(3, Math.floor(pitch/7));
-    // Use a stopped fourth finger for a sustained fifth where possible.
-    if (string && pitch===string*7 && !note[3] && note[1]-note[0]>65) string--;
-    const interval = pitch-7*string;
-    // Keep a high run in one position for several notes before shifting.
-    const shift = interval<=7 ? 0 : Math.floor((interval-3)/5)*5;
-    const fingers = chair===3 ? cello : violin;
-    const finger = fingers[interval-shift];
-    let mask = finger ? 1<<finger : 0;
-    if (note[3]) {
-      const low = note[3]-tuning[chair];
-      const second = fingers[Math.min(7,Math.max(0,low-7*Math.max(0,string-1)-shift))];
-      if (second) mask |= 1<<second;
-    }
-    out.mask = mask;
-    out.string = string-(note[3] ? .5 : 0);
-    out.shift = 1-Math.pow(2,-shift/12);
+  function hand(note,chair,out) {
+    const pitch=note[2]-tuning[chair], pair=!!note[3];
+    const low=pair ? note[3]-tuning[chair] : 0;
+    // Both notes must lie on the chosen adjacent strings. For a sustained
+    // single open fifth, stop the lower string to allow a little vibrato.
+    let string=Math.min(3,Math.floor(pitch/7));
+    if (pair) string=Math.min(string,1+Math.floor(low/7));
+    else if (string && pitch===string*7 && note[1]-note[0]>65) string--;
+    const a=pitch-7*string, b=pair ? low-7*(string-1) : 0;
+    const near=a && b ? Math.min(a,b) : a || b, far=Math.max(a,b);
+    const gap=stops[near]-stops[far], stride=step(chair);
+    const spread=far===near ? 0 : Math.max(1,Math.min(3,Math.round(gap/stride)));
+    const fingers=chair===3 ? bass : treble;
+    const index=Math.min(4-spread,fingers[Math.min(7,near)]);
+    const last=index+spread;
+    // A perfect fifth shares one finger across two strings. Other pairs
+    // spread the two contacts about the centre of the hand.
+    out.string=string-(pair?.5:0);
+    out.upper=a ? (a===near ? index : last) : 0;
+    out.lower=b ? (b===near ? index : last) : 0;
+    out.mask=(a ? 1<<out.upper : 0) | (b ? 1<<out.lower : 0);
+    out.shift=near ? first(chair)-(index-1)*stride-stops[near]+(gap-spread*stride)*.5 : 0;
+    out.center=(index+last)*.5;
+    out.reach=spread ? gap/spread-stride : 0;
+    out.half=spread*.5;
+    out.pair=pair;
   }
+  const stretch=(h,f)=>Math.max(-h.half,Math.min(h.half,f-h.center))*h.reach;
+  const side=(h,f)=>h.pair ? ((h.upper===f?1:0)-(h.lower===f?1:0))*.5 : 0;
 
   // Absolute lookup also handles a clock correction, a hidden deck becoming
   // visible and the first frame of a late join. No animation history to replay.
@@ -71,17 +94,24 @@
     const before=lo===0 ? note[0]-t : 0;
     const rest=before || Math.max(0,Math.min(-left,gap));
     const lift=ease(rest/24);
-    const slurIn=note[4]&1, slurOut=next && next[4]&1;
-    // Round off the reversal at the frog and tip. Notes under one slur
-    // keep moving through the change of pitch.
-    const stroke=u+u*(1-u)*((slurIn?0:u-1)+(slurOut?0:u));
-    const travel=mix(note[6],note[7],stroke);
-    pose.bow=mix(travel,0,lift);
-    pose.lift=lift;
-    // A short break only clears the strings. Leave time either side of a
-    // longer silence for the whole arm to settle and prepare the next entry.
+    // Ease only the ends of a stroke, up to 35 ms. Keep the hair
+    // travelling through a slur instead of accelerating all note long.
+    const ramp=Math.min(.35,3.5/duration);
+    const start=note[4]&1 ? 0 : ramp, end=next && next[4]&1 ? 0 : ramp;
+    const travel=u<start ? .5*u*u/start : u>1-end ?
+      1-(start+end)*.5-.5*(1-u)*(1-u)/end : u-start*.5;
+    const stroke=travel/(1-(start+end)*.5);
     const silence=before ? note[0] : next ? next[0]-note[1] : 0;
     const room=before ? Math.min(t,before) : rest;
+    // Brief rests lift the hair in place. Returning to centre in every
+    // gap used to add a visible reverse stroke without a sounding note.
+    // Each notated subdivision reverses the bow. The baked endpoints
+    // coincide with the neighbouring strokes, also after a seek.
+    pose.bow=note[8] ? note[6]*Math.cos(Math.PI*note[8]*u) : mix(note[6],note[7],stroke);
+    // Meet at the centre during the silence between recordings.
+    if (before) pose.bow*=1-ease(before/36);
+    else if (!next) pose.bow*=1-ease((t-note[1])/36);
+    pose.lift=lift;
     pose.lower=silence>=450 ? ease((room-20)/76) : 0;
     const held=ease((duration-48)/74)*ease(age/32)*ease(left/28);
     pose.swell=held*Math.sin(Math.PI*u);
@@ -107,13 +137,15 @@
     hand(next || note,chair,pose.b);
     pose.string=mix(mix(pose.a.string,pose.b.string,change),1.5,lift);
     const vibrato=ease((duration-30)/40)*ease(age/18)*ease(left/14);
-    pose.shift=mix(pose.a.shift,pose.b.shift,change)*.39*(1-lift) +
-      (pose.a.mask && !pluck ? .006*vibrato*Math.sin(time*(33+chair)+chair) : 0);
+    pose.shift=mix(pose.a.shift,pose.b.shift,change)*(1-lift) +
+      (pose.a.mask && !pluck ? .002*vibrato*Math.sin(time*(33+chair)+chair) : 0);
     for (let f=0;f<4;f++) {
       const bit=2<<f;
       const press=mix(pose.a.mask&bit ? 1 : 0,pose.b.mask&bit ? 1 : 0,change);
       pose.press[f]=press*(1-ease(rest/11));
+      pose.along[f]=mix(stretch(pose.a,f+1),stretch(pose.b,f+1),change);
+      pose.across[f]=mix(side(pose.a,f+1),side(pose.b,f+1),change)*spacing;
     }
   }
-  BL.pokerPerformance={sample};
+  BL.pokerPerformance={sample,board,attackLead};
 })();

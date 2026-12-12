@@ -52592,12 +52592,44 @@ const pokerPortableChecks = async () => {
         Math.abs(from) <= 50 && Math.abs(to) <= 50 &&
         (!i || (part[i-1][1] <= start && part[i-1][7] === from)))));
     record("quartet: all recordings have four ordered parts with continuous bow travel", valid);
-    const pose = { a: {}, b: {}, press: new Float32Array(4) };
+    const pose = { a: {}, b: {}, press: new Float32Array(4),
+      along: new Float32Array(4), across: new Float32Array(4) };
     const at = (track, chair, time) => {
       performance.sample(music[track][chair], chair, time, pose, track);
       return { bow: pose.bow, lift: pose.lift, fingers: [...pose.press], pizz: pose.pizz, shift: pose.shift,
         lower: pose.lower, pull: pose.pull, release: pose.release, recoil: pose.recoil, swell: pose.swell, close: pose.close };
     };
+    // Recover each sounding pitch from the vibrating length at the attack.
+    // An open string needs no contact. A fifth can share one broad pad.
+    const board = performance.board;
+    const inTune = music.every((movement, m) => movement.every((part, chair) =>
+      part.every(([start, , high, low]) => {
+        performance.sample(part, chair, (start + .00001) / 100, pose, m);
+        const base = [55,55,48,36][chair];
+        const sounds = (pitch, string) => {
+          const open = base + string * 7;
+          if (pitch === open) return true;
+          return pose.press.some((press, f) => {
+            if (press < .99) return false;
+            const lane = pose.string + pose.across[f] / board.spacing;
+            if (Math.abs(lane - string) > (high-low === 7 ? .501 : .001)) return false;
+            const y = board.first(chair) - f * board.step(chair) - pose.shift - pose.along[f];
+            const midi = open + 12 * Math.log2((board.nut-board.bridge) / (y-board.bridge));
+            return Math.abs(midi-pitch) < .001;
+          });
+        };
+        return sounds(high, Math.ceil(pose.string)) && (!low || sounds(low, Math.floor(pose.string)));
+      })));
+    record("quartet: finger contacts reproduce every attack on the four instruments, including double stops", inTune);
+    const tremolo = music[1][1].find(row => row[8] === 6);
+    const strokes = Array.from({ length: 7 }, (_, i) =>
+      at(1, 1, (tremolo[0] + (tremolo[1]-tremolo[0])*i/6) / 100).bow);
+    record("quartet: Borodin's dotted half tremolo plays six alternating strokes across the written note",
+      strokes.every((bow, i) => Math.abs(bow - (i%2 ? -1 : 1)*tremolo[6]) < .001));
+    const detached = [[0,60,69,0,0,70,-30,24],[90,150,71,0,0,70,24,-30]];
+    performance.sample(detached, 0, .75, pose, 0);
+    record("quartet: during a short rest the bow lifts without a phantom return stroke",
+      pose.lift > 0 && pose.bow === 24);
     const solo = at(1, 3, 3), waiting = at(1, 0, 3), melody = at(1, 0, 81);
     const pluck = at(1, 3, 411), arco = at(1, 3, 490);
     record("quartet: the Borodin cello leads, the first violin rests then joins, and the cellist switches to pizzicato and back",
@@ -52638,6 +52670,10 @@ const pokerPortableChecks = async () => {
       pending[0].url.endsWith("/"+n+".aac") && notes.length===3 && notes.every(p=>p.node.bus===bus) &&
       Math.abs(notes[0].offset-(program.preroll+452.8-n*program.segment))<1e-6 &&
       notes.slice(1).every((p,i)=>Math.abs(p.t-notes[i].t-notes[i].duration)<1e-6));
+    ctx.outputLatency = .065;
+    roomMs += 40;
+    record("quartet: the stage follows the scheduled audio through minor room drift and output delay",
+      Math.abs(player.playhead() - 452.735) < 1e-6);
     roomMs = (program.duration-.4)*1000; player.sync(true);
     record("quartet: clock correction retires old voices and requests the end of the program",
       notes.every(p=>p.node.stopped) && pending.at(-1).url.endsWith("/"+(program.count-1)+".aac"));
