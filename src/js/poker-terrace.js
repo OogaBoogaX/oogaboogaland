@@ -134,7 +134,7 @@
       box(cx,.092,face,width,.14,.11,"#191d20"),
       box(cx,.163,face+.045,width,.026,.055,brass,.28),
       box(cx,.84,face+.02,width,.09,.095,"#503e2e"),
-      box(cx,.845,face+.072,width,.022,.018,opal,.85),
+      box(cx,.845,face+.072,width,.044,.018,opal,.94),
       box(cx,.894,face+.051,width+.19,.038,.15,brass,.28),
       box(cx,.964,front+.292,width+.28,.014,.009,edge,.32));
     for(let i=0;i<bays;i++){
@@ -154,6 +154,7 @@
     }
   };
   // Keep the rims, stems and bevels crisp. All clear crystal shares one glass pass.
+  const fluteX=4.23, fluteGap=.128;
   const barSettings = (p,cx,z,lite,compactSpan=0) => {
     const glass=[], n=lite?8:14, crystal="#c8e4e4", darkGreen="#112727";
     for(const side of [-1,1]){
@@ -169,7 +170,7 @@
       }
       for(const outer of [false,true]){
         if(compactSpan && outer!==(side>0))continue;
-        const x=cx+side*(compactSpan || (outer?5.59:4.23)), r=outer?.455:.41;
+        const x=cx+side*(compactSpan || (outer?5.59:fluteX)), r=outer?.455:.41;
         p.push(turned(x,1.02,z,[[0,0],[r-.04,0],[r,.039],[r,.061],[r-.02,.061],[r-.04,.035],[0,.035]],brass,n+4,.33),
           turned(x,1.02,z,[[r-.043,.036],[0,.036]],darkGreen,n+4,.14));
         for(const end of [-1,1]){
@@ -200,10 +201,12 @@
               turned(tx,1.056,z+dz,[[.103,.178],[.103,.194],[.096,.194]],edge,10,.47));
           }
         }else{
-          for(const dx of [-.128,.128])for(const dz of [-.128,.128]){
+          for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap]){
             const gx=x+dx, gz=z+dz;
             p.push(turned(gx,1.056,gz,[[0,0],[.086,0],[.08,.016],[.014,.031],[.012,.179],[.056,.201]],crystal,n,.52),
               turned(gx,1.056,gz,[[.08,.387],[.08,.399],[.073,.399]],edge,n,.57));
+            if(!compactSpan)p.push(turned(gx,1.056,gz,[[.042,.201],[.089,.252],[.08,.33],[0,.33]],
+              t=>t<.65?"#be7421":"#ffd47a",lite?6:10,.46));
             glass.push(turned(gx,1.056,gz,[[.05,.197],[.096,.252],[.079,.39]],crystal,n,.42));
           }
         }
@@ -236,12 +239,13 @@
     const sections=[], glassware=[];
     const west = cx<0;
     const p=[], z=cz-1.27, front=cz+1.29, n=lite?5:9;
+    const glow = west ? "#ffb660" : "#78e7ce";
     const wood = west ? "#53362c" : "#183634", inset = west ? "#32242b" : "#223b40";
     p.push(box(cx,.46,counterZ(cz),width,.92,.7,wood),K.slab({w:width+.30,h:.12,d:1.02,color:west?"#342a2a":"#29504b",seed:103,veins:west?12:6,on:"top",offset:{x:cx,y:.96,z:counterZ(cz)}}));
     p.push(beam(cx-width/2+.06,.19,front+.41,cx+width/2-.06,.19,front+.41,.054,brass,west?0:.27));
     if(!west)greenBarFront(p,cx,front,width,lite);
     else{
-      for(const y of [.12,.82,.94]) p.push(box(cx,y,front+.16,width+.15,.035,.045,brass));
+      for(const y of [.12,.82,.94]) p.push(box(cx,y,front+.16,width+.15,.035,.045,y===.82?opal:brass,y===.82?.88:.28));
       const panels=Math.round(width),pitch=width/panels;
       for(let i=0;i<panels;i++){
         const x=cx-width/2+(i+.5)*pitch, grain=Math.min(i,panels-1-i);
@@ -296,17 +300,19 @@
       if(!west)p.push(box(x,2.3,z-.19,rad*2+.18,4.55,.38,inset));
       for(const side of [-1,1]){
         const dx=x+side*rad;
-        p.push(box(dx,1.82,z+.04,.15,3.64,.33,brass));
+        p.push(box(dx,1.82,z+.04,.15,3.64,.33,brass),box(dx,2.39,z+.218,.035,2.37,.02,opal,.9));
         for(const shift of [-.09,.09]) p.push(box(dx+shift,1.83,z+.1,.045,3.55,.25,wood));
       }
       for(let j=0;j<12;j++){
         const a=j*Math.PI/12,b=(j+1)*Math.PI/12;
-        p.push(beam(x+rad*Math.cos(a),3.46+.96*Math.sin(a),z+.12,x+rad*Math.cos(b),3.46+.96*Math.sin(b),z+.12,.09,edge));
+        p.push(beam(x+rad*Math.cos(a),3.46+.96*Math.sin(a),z+.12,x+rad*Math.cos(b),3.46+.96*Math.sin(b),z+.12,.09,edge,.76));
       }
       const labels=labelSheet(x-rad,1.46,2*rad,1.96,lite);
       for(let row=0;row<3;row++){
         const y=1.46+row*.78, qty=west?(lite?4:8):(lite?2:3);
-        p.push(box(x,y-.065,z+.12,rad*1.93,.12,.40,wood),box(x,y-.04,z+.33,rad*1.93,.025,.025,opal,.72));
+        p.push(box(x,y-.065,z+.12,rad*1.93,.12,.40,wood),
+          box(x,y-.04,z+.33,rad*1.93,.045,.025,opal,.93),
+          box(x,y+.17,z+.012,rad*1.84,.34,.018,glow,.68));
         for(let i=0;i<qty;i++){
           const slot=offset>0?qty-1-i:i;
           const bx=x+((i+.5)/qty-.5)*rad*1.84;
@@ -321,8 +327,30 @@
       sections.push(K.staticMesh(M.merge(...p)));p.length=0;
     }
     if(!west){
+      // A brass fan bridges the two cabinets. Keep the ice and sky visible
+      // through the centre, with inverted stemware just under each wing.
+      const half=6.65-rad;
+      p.push(box(cx,3.52,z+.24,2*half,.14,.32,brass,.44),
+        box(cx,3.506,z+.412,2*half,.055,.025,opal,.96));
+      const fan=M.geometry(), rays=lite?6:10;
+      const crown=t=>3.73+1.63*(1-t*t);
+      for(let j=-rays;j<=rays;j++){
+        const t=j/rays, foot=cx+t*half*.64, x=cx+t*half, y=crown(t);
+        p.push(beam(foot,3.59,z+.23,x,y,z+.23,.075,brass,.68));
+        const v=M.pushVert(fan,foot,3.59,z+.18);
+        M.pushVert(fan,x,y,z+.18);
+        if(j===-rays)continue;
+        const prev=(j-1)/rays;
+        p.push(beam(cx+prev*half,crown(prev),z+.23,x,y,z+.23,.095,opal,.91));
+        M.face(fan,[v-2,v,v+1,v-1],BL.math.hexToRgb(j%2?"#0b4146":"#137266"),{emissive:.46});
+      }
+      p.push(fan);
+      for(const side of [-1,1])for(let i=0;i<(lite?4:8);i++){
+        const x=cx+side*(half-.29-i*(lite?.54:.27));
+        p.push(M.moved(M.turnedZ(goblet(0,0,0,lite?4:6),Math.PI),x,3.45,z+.25));
+      }
       // A continuous low bottle rail between the two tall cabinets, behind the bartender's lane.
-      const span=2*(6.65-rad), y=.99;
+      const span=2*half, y=.99;
       p.push(box(cx,y-.07,z+.11,span,.14,.46,wood),box(cx,y-.047,z+.348,span,.037,.029,brass));
       for(const dx of [-5.3,-2.65,0,2.65,5.3]){
         p.push(box(cx+dx,y*.45,z+.06,.11,y*.90,.18,inset),
@@ -335,7 +363,8 @@
           const mid=cx+side*(1.74+tier*1.64), rise=.1+tier*.16, row=lite?3:5;
           p.push(box(mid,y+rise/2,z+.11,1.64,rise,.45,inset),
             box(mid,y+rise-.044,z+.34,1.64,.068,.025,brass,.34),
-            box(mid,y+rise-.037,z+.356,1.58,.021,.012,opal,.86));
+            box(mid,y+rise-.037,z+.356,1.58,.032,.012,opal,.96),
+            box(mid,y+rise+.125,z-.05,1.62,.25,.019,glow,.72));
           for(let i=0;i<row;i++){
             const x=mid+side*((i+.5)/row-.5)*1.58;
             bottle(p,glassware,labels,x,y+rise,z+.12,spirits[(i+tier*3)%spirits.length],.64,lite);
@@ -787,8 +816,43 @@
     };
     return {agent,ready:readyAt(false)+setupTime,exchange:2*passTime,sample};
   };
-  const service=(root,add)=>{
+  // Three staggered streams share one mesh per tray. A bright sliver moves
+  // along the outside of each bowl as the bubbles climb inside the glass.
+  const champagne=(root,add,x,z)=>{
+    const parts=[], streams=[], glints=[];
+    for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap]){
+      for(let k=0;k<3;k++){
+        const a=.77*k+2*dx+dz-.77, r=.088, size=.004+.002*(k%2);
+        parts.push(box(dx+r*Math.sin(a),.008*(k===1?2:k/2),dz+r*Math.cos(a),size,size,size,"#ffedd4",.7));
+      }
+    }
+    const fizz=M.merge(...parts);fizz.castShadow=false;
+    const flash=beam(-.032,0,.087,-.022,.079,.081,.009,"#fffded",.97);
+    flash.castShadow=false;
+    for(const side of [-1,1]){
+      const mid=x+side*fluteX;
+      for(let k=0;k<3;k++)streams.push(add(root,fizz,mid,1.31,z));
+      for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap])
+        glints.push(add(root,flash,mid+dx,1.33,z+dz));
+    }
+    return (t,calm,eye)=>{
+      const near=!calm && eye && (eye.x-x)**2+(eye.z-z)**2<13**2;
+      for(let i=0;i<streams.length;i++){
+        const n=streams[i];n.visible=!!near;
+        if(!near)continue;
+        const u=(t*.83+i*.35)%1;
+        n.position.y=1.308+.073*u;
+        n.scale.y=.15+.85*Math.sin(Math.PI*u);
+      }
+      for(let i=0;i<glints.length;i++){
+        const n=glints[i];n.visible=!!near;
+        if(near)n.rotation.y=.69*Math.sin(t*.93+i*1.47);
+      }
+    };
+  };
+  const service=(root,add,lite)=>{
     const bar=BL.pokerModels.FURNITURE.find(f=>f.kind==="bar"), lipZ=counterZ(bar.z)+.165;
+    const fizz=lite?null:champagne(root,add,bar.x,counterZ(bar.z));
     const {glasses,animate,reset,order}=bartender(root,add,serviceX,lipZ,2*bar.x-serviceX);
     // A finished round waits on the counter. Exchange the actual glasses for the
     // tray's empty slots once both glasses have landed.
@@ -821,7 +885,7 @@
     };
     update(0,true,null);
     // Leave the sightline to both pours open until the last bottle is going down.
-    return {update,get callWaiter(){return t>=(bottled?8.77:16.8);}};
+    return {update,fizz,get callWaiter(){return t>=(bottled?8.77:16.8);}};
   };
   // Five steam-driven mining engines share castings. The rotor, eccentric and slider of
   // each engine follow one crank angle. The same exhaust strokes feed its stack.
@@ -1280,7 +1344,7 @@
     }
     install();
     const engines=miningShelf(root,add,lite);
-    const barService=service(root,add), guests=company(root,lite);
+    const barService=service(root,add,lite), guests=company(root,lite);
     const updateService=(t,calm,listener,fx,pressureAge=Infinity)=>{guests.update(t,calm,listener,fx);engines.update(t,calm,pressureAge);
       if(listener && contains(listener.root.position.x,listener.root.position.z))fire.update(calm?0:t);};
     const scope=mount(station); S.addChild(root,scope.root);
