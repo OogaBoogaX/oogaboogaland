@@ -104,22 +104,21 @@
   const column = ({ h, r = 0.42 }) => {
     const segments = lite ? 10 : 20;
     return once(["column", h, r, segments].join(":"), () => {
-      const shaft = M.lathe({ segments: lite ? segments : segments * 2, color: "#161411", profile: [[r, 0.3], [r * 0.94, h - 0.34]] });
+      const shaft = M.lathe({ segments, color: "#161411", profile: [[r, 0.3], [r * 0.94, h - 0.54]] });
       // Recess every other arris into the dark stone. Each channel ends in a fan of gold.
       if (!lite) {
         const light = BL.math.hexToRgb("#353039");
         for (let i = 3; i < shaft.verts.length; i += 6) {
-          shaft.verts[i] *= .957;
-          shaft.verts[i + 2] *= .957;
+          shaft.verts[i] *= .926;
+          shaft.verts[i + 2] *= .926;
         }
         for (let i = 0; i < shaft.faces.length; i += 2) shaft.faces[i].color = light;
       }
       return M.shaded([
         M.lathe({ segments, color: GOLD, profile: [[0, 0], [r * 1.3, 0], [r * 1.3, 0.12], [r * 1.15, 0.18], [r * 1.08, 0.3], [0, 0.3]] }),
         shaft,
-        ...(lite ? [] : [M.lathe({ segments, color: "#e3b96c", profile: [[r * .88, h - .65], [r * 1.015, h - .61],
-          [r * 1.015, h - .56], [r * .978, h - .54], [r * 1.07, h - .34]] })]),
-        M.lathe({ segments, color: GOLD, profile: [[0, h - 0.34], [r * 1.08, h - 0.34], [r * 1.2, h - 0.2], [r * 1.35, h - 0.12], [r * 1.35, h], [0, h]] })
+        M.lathe({ segments, color: t => t < .31 ? "#e3b96c" : GOLD,
+          profile: [[0, h - .54], [r * 1.06, h - .54], [r * 1.06, h - .45], [r * 1.35, h - .12], [r * 1.35, h], [0, h]] })
       ]);
     });
   };
