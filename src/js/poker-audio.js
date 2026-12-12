@@ -1,12 +1,11 @@
 // The Ember Den's sound: lounge music and the room round it. Synthesized and pooled on the Factory's pattern
 // (factory-audio.js): one AudioContext opened from a gesture the browser has already activated, pre-started voices
-// gated by gain, one noise loop for the bed, and nothing allocated per frame or per cue.
+// gated by gain. Two noise loops and three short chapel reflections are built once on the first crossing.
 //
 // Two channels, both held from `create` to `dispose`: the shared `music` (the page-wide Music row) carries the
 // music (the tone voices and the brush kit's own noise voices, through the music bus) and `room`, the place's own
-// row, the bed and every one-shot (the noise voices and the room's own few tone voices, through the room bus). The bed is the room's
-// murmur: one looped noise through a low bandpass whose gain breathes slowly, under a level stage set by how near
-// the visitor is to the bar or a table. The one-shots are placed where they happen, quieter with distance and panned
+// row, the shore and every one-shot. Only standalone consumers without poker-foley use the synthesized bed.
+// The one-shots are placed where they happen, quieter with distance and panned
 // from the visitor's facing, and the room makes its own: a chip at a table now and then, a glass at the bar. A cue
 // only takes a voice of its own pool that is free now; with none free it is dropped. The music is a swing sequencer
 // on the context's clock: each frame schedules the steps due in the next moment from the tune's `origin`, skipping
@@ -890,6 +889,50 @@
         taps(v,3,.27,i?.09:.19,.25,now,.035);
       }
     };
+    // Reuse the noise buffer and Room output. Visitors who stay at the
+    // tables pay for neither shore voices nor chapel reflections.
+    let shore = null;
+    const openShore = () => {
+      const wash = panner(room), breeze = panner(room);
+      const water = gain(0, wash), wind = gain(0, breeze);
+      const lap = filter("bandpass", 760, .62, water), air = filter("lowpass", 290, .55, wind);
+      const surf = hissOf(lap), gust = hissOf(air);
+      // Early reflections of room effects only. No feedback, music or voice.
+      const wet = gain(0, room), stone = filter("lowpass", 2900, .68, null);
+      for (const v of noises) v.pan.connect(stone);
+      for (const v of roomSines) v.pan.connect(stone);
+      for (const [seconds, side, level] of [[.043, -.54, .15], [.071, .46, .10], [.118, -.18, .065]]) {
+        const delay = ctx.createDelay(.13), pan = panner(wet);
+        delay.delayTime.value = seconds;
+        pan.pan.value = side;
+        stone.connect(delay); delay.connect(gain(level, pan));
+      }
+      return { water, wind, wash, breeze, lap, air, surf, gust, wet, inside: 0, outside: false };
+    };
+    const crossingSound = (time, chapel, transmission) => {
+      if (!shore && (!chapel || muted || document.hidden)) return;
+      const s = shore || (shore = openShore()), at = ctx.currentTime;
+      const inside = Math.max(0, (chapel - .6) * 2.5);
+      if (mixChanged(s.inside, inside, .004)) s.wet.gain.setTargetAtTime(s.inside = inside, at, .08);
+      const open = Math.min(1, chapel * 80) * transmission;
+      if (!open && !s.outside) return;
+      // Convert the listener's world position to island radii. Surf grows
+      // louder again at every parapet, following the fourth-power rim.
+      const isle = BL.pokerCrossing.ISLE;
+      const x = (EAR.x - isle.cz) / isle.b, z = (EAR.z + isle.cx) / isle.a;
+      const shoreLevel = Math.min(1, x*x*x*x + z*z*z*z);
+      const swell = .5 + .32*Math.sin(time*.86) + .18*Math.sin(time*1.53);
+      const rustle = .5 + .5*Math.sin(time*.37 + 1.7);
+      s.water.gain.setTargetAtTime(open * shoreLevel * (.095 + .17*swell), at, .22);
+      s.wind.gain.setTargetAtTime(open * (.10 + .15*rustle), at, .34);
+      s.outside = open > 0;
+      if (!open) return;
+      s.lap.frequency.setTargetAtTime(570 + 790*swell, at, .24);
+      s.air.frequency.setTargetAtTime(235 + 165*rustle, at, .31);
+      const pan = (-x*EAR.fz + z*EAR.fx) / Math.max(1, Math.hypot(x,z));
+      s.wash.pan.setTargetAtTime(.53*pan + .21*Math.sin(time*.42), at, .18);
+      s.breeze.pan.setTargetAtTime(-.47*EAR.fz, at, .28);
+    };
     // The bed follows the nearest table or the nearer edge of the bar.
     let lastBedLevel = BED_FLOOR;
     const bedLevel = (chapel) => {
@@ -926,6 +969,7 @@
       if ((bedWait -= dt) <= 0) {
         bedWait = BED_EVERY;
         bedLevel(chapel);
+        crossingSound(time, chapel, transmission);
         if (engineBank && !document.hidden) spatialEngines(time, pressureAge, ear);
         if (!ear.place) {
           // Flat listeners only have the original east bay and no deck height.
@@ -1047,6 +1091,11 @@
       playlist.fallback = true;
       for (const motor of motors) { motor.src.stop(); motor.src.disconnect(); }
       stopFlutter();wingBuffer=null;
+      if (shore) {
+        shore.surf.stop(); shore.gust.stop();
+        shore.surf.disconnect(); shore.gust.disconnect();
+        shore = null;
+      }
       motors.length = 0; exhaust = null;
       jazzStream?.dispose(); jazzStream = null;
       stream?.dispose(); stream = minuetBuffer = null;

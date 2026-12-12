@@ -51816,6 +51816,7 @@ const pokerAudioChecks = (BL) => {
     createBiquadFilter() { const f = node({ Q: param(), gain: param(), type: "lowpass" }); f.frequency = param(f); return f; }
     createStereoPanner() { const p = node({}); p.pan = param(null, "pan", p); return p; }
     createBuffer(c, n) { return { getChannelData: () => new Float32Array(n) }; }
+    createDelay() { return node({ delayTime: param() }); }
     createBufferSource() { return node({ buffer: null, loop: false }); }
     resume() { return Promise.resolve(); }
     close() { this.state = "closed"; closed++; return Promise.resolve(); }
@@ -51835,7 +51836,7 @@ const pokerAudioChecks = (BL) => {
     addEventListener: (k, fn, o) => entries.push({ name, k, fn, cap: capture(o) }),
     removeEventListener: (k, fn, o) => { const i = entries.findIndex(e => e.name === name && e.k === k && e.fn === fn && e.cap === capture(o)); if (i >= 0) entries.splice(i, 1); } });
   const fire = (name, k) => { for (const e of entries.slice()) if (e.name === name && e.k === k) e.fn(); };
-  const window = { BL: { sound, pokerModels: BL.pokerModels, deferred: { load: () => null } }, ...target("window") };
+  const window = { BL: { sound, pokerModels: BL.pokerModels, pokerCrossing: BL.pokerCrossing, pokerSalons: BL.pokerSalons, deferred: { load: () => null } }, ...target("window") };
   const document = { hidden: false, ...target("document") };
   const setHidden = on => { document.hidden = on; fire("document", "visibilitychange"); };
   // The room's own chips and glasses draw from Math.random; here it is mulberry32 from a fixed seed, so every run hears the same room.
@@ -51861,6 +51862,23 @@ const pokerAudioChecks = (BL) => {
   const after = snap(), nodesAfterInit = nodes, ctx = ctxs[0], panel = realSound.channels().map(c => c.id).join();
   for (let i = 0; i < 3600; i++) { if (ctx) ctx.currentTime += 1 / 60; A.update(1 / 60, ear); }
   const nodesAfterMinute = nodes;
+  // A round trip loads the shore once and leaves no chapel reflections at the tables.
+  {
+    const crossing = BL.pokerCrossing, start = ctx.gains.length;
+    const walk = (x, chapel, door) => {
+      ctx.currentTime += .2;
+      A.update(.2, { ...ear, x }, ctx.currentTime, Infinity, chapel, door);
+    };
+    walk(crossing.LAND_Z, .6, 1);
+    const coastNodes = nodes, [water, wind, wet] = ctx.gains.slice(start);
+    const onBridge = water?.gain.last > 0 && wind?.gain.last > 0 && wet?.gain.last === 0;
+    walk(crossing.CHAPEL_Z, 1, 0);
+    const indoors = water?.gain.last === 0 && wind?.gain.last === 0 && wet?.gain.last > 0;
+    walk(crossing.LAND_Z, .6, 1);
+    walk(0, 0, 1);
+    record("poker audio: shore and chapel fades share one set of voices across the return trip",
+      onBridge && indoors && coastNodes === nodes && [water, wind, wet].every(g => g.gain.last === 0));
+  }
   A.dispose();
   const leftListening = entries.length, panelAfter = realSound.channels().length;
   // Created while the page is already muted: a gesture and a frame open nothing.
@@ -56265,7 +56283,8 @@ const raceRigChecks = async () => {
     // The chapel filters compressed glyph rows (-3), the bear samples its ice volume (-4),
     // and velvet rugs use a separate pile response (-5) without sampling the rain atlas.
     // Ember Den adds filtered moon and lantern reflections and opt-in slab clouding.
-    "39a748e1491591591f0dc598fdce68d2418a616c909cbe2419bff8497302b723",
+    // The moonlit surface follows the fourth-power chapel rim and breaks lamp highlights into ripples.
+    "3b8446269594023f75d8034792eb9ff91e1739f28c175d60c9185b84ccdc5d65",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
@@ -63622,7 +63641,7 @@ const dsbIntegrationCheckpoint={name:"dsb integration checkpoint",why:"contract:
       await b.evaluate(`__ooga.dsb[${JSON.stringify(menu)}].open()`);
       const isolated=await b.evaluate(`(()=>{const s=document.getElementById("sheet"),modal=document.querySelector(${JSON.stringify(selector)}),focused=document.activeElement;window.dispatchEvent(new Event("resize"));document.getElementById("sheet-toggle").focus();return !!s.closest("[inert]")&&modal.contains(focused)&&document.activeElement===focused&&BL.dsbMenuShell.count===1;})()`);
       record("DSB integration: "+id+" modal keeps the global sheet inert and retains focus after a panel layout change",isolated);
-      record("DSB modes: "+id+" menu retains the Ooga and its mode when X or the portrait is pressed",await b.evaluate(`(()=>{const P=__ooga.pilot,cave=P.player,aiming=cave.weapon.aiming;BL.scenes.dsb.onKey(new KeyboardEvent("keydown",{key:"x",code:"KeyX",cancelable:true}));document.getElementById("mode-hud").click();return P.player===cave&&cave.weapon.aiming===aiming&&__ooga.dsb[${JSON.stringify(menu)}].isOpen;})()`));
+      record("DSB modes: "+id+" menu keeps focus and mode without opening the profile on X or a portrait tap",await b.evaluate(`(()=>{const P=__ooga.pilot,cave=P.player,aiming=cave.weapon.aiming;BL.scenes.dsb.onKey(new KeyboardEvent("keydown",{key:"x",code:"KeyX",cancelable:true}));document.getElementById("mode-hud").click();return P.player===cave&&cave.weapon.aiming===aiming&&__ooga.dsb[${JSON.stringify(menu)}].isOpen&&!document.querySelector(".profile-dialog[open]");})()`));
       await b.key("Escape");
       record("DSB integration: closing "+id+" restores global menu without changing saved state",await b.evaluate('!document.getElementById("sheet").closest("[inert]")&&document.getElementById("sheet").dataset.open==="true"&&BL.dsbMenuShell.count===0'));
     }
