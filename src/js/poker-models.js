@@ -603,12 +603,15 @@
   // on the top's edge (TOP_A by TOP_B) and clear of the felt (FELT_A by FELT_B), so the button, cards and chips lie
   // inside it. Built at room size, then divided by the rim node's scale (4.5 by 2.92 times TABLE_K).
   const rail = (color = OXBLOOD) => {
-    const A = RAIL_A, B = RAIL_B, SX = 4.5 * TABLE_K, SZ = 2.92 * TABLE_K, segments = lite ? 28 : 56, sides = lite ? 5 : 8, across = 0.11, high = 0.085, y = RAIL_TOP - high;
+    const A = RAIL_A, B = RAIL_B, SX = 4.5 * TABLE_K, SZ = 2.92 * TABLE_K, segments = lite ? 28 : 56, sides = lite ? 5 : 10, across = 0.11, high = 0.085, y = RAIL_TOP - high;
     const geo = M.merge(), rgb = BL.math.hexToRgb(color), rows = [];
+    // Two extra stations across the outside shoulder inset the welt into the padded rail.
+    const welt = BL.math.hexToRgb("#d7a155"), thread = BL.math.hexToRgb("#ffdc96");
     for (let k = 0; k < segments; k++) {
       const t = k / segments * Math.PI * 2, c = Math.cos(t), s = Math.sin(t), l = Math.hypot(c / A, s / B), nx = c / A / l, nz = s / B / l, row = [];
       for (let j = 0; j < sides; j++) {
-        const p = j / sides * Math.PI * 2, out = Math.cos(p) * across;
+        const p = lite ? j / sides * Math.PI * 2 : j === 1 ? .32 : j === 2 ? .46 : (j ? j - 2 : 0) * Math.PI / 4;
+        const out = Math.cos(p) * across;
         row.push(M.pushVert(geo, (A * c + nx * out) / SX, y + Math.sin(p) * high, (B * s + nz * out) / SZ));
       }
       rows.push(row);
@@ -620,7 +623,7 @@
       const ux = at(b, 0) - at(a, 0), uy = at(b, 1) - at(a, 1), uz = at(b, 2) - at(a, 2), wx = at(d, 0) - at(a, 0), wy = at(d, 1) - at(a, 1), wz = at(d, 2) - at(a, 2);
       const t = k / segments * Math.PI * 2, ox = at(a, 0) - A * Math.cos(t) / SX, oy = at(a, 1) - y, oz = at(a, 2) - B * Math.sin(t) / SZ;
       const dot = (uy * wz - uz * wy) * ox + (uz * wx - ux * wz) * oy + (ux * wy - uy * wx) * oz;
-      M.face(geo, dot < 0 ? [a, d, c, b] : [a, b, c, d], rgb);
+      M.face(geo, dot < 0 ? [a, d, c, b] : [a, b, c, d], !lite && j === 1 ? (k % 7 ? welt : thread) : rgb);
     }
     geo.smooth = true;
     geo.chrome = .085;

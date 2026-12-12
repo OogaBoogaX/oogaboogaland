@@ -307,6 +307,19 @@
     };
     band(0, 0.05, GOLD); band(0.05, frame - 0.08, NERO); band(frame - 0.08, frame, GOLD);
     const sx = hx - frame, sz = hz - frame;
+    // Twenty-one blocks on each side of the aisle. Opposing chevrons meet at a gold key.
+    if (!lite) for (const side of [-1, 1]) {
+      const x = side * (hx - frame / 2), pitch = 2 * sz / 21;
+      for (let k = -10; k <= 10; k++) {
+        const z = k * pitch;
+        diamond(geo, x, z, .135, TOP + LIFT, k % 5 ? "#be894f" : "#f0ce86");
+        for (const dir of [-1, 1]) {
+          const tip = z + dir * .22, end = z + dir * (pitch / 2 - .045);
+          for (const dx of [-.142, .142]) flat(geo, [[x, tip], [x + dx, tip + dir * .17],
+            [x + dx, end], [x, end - dir * .17]], TOP + LIFT, dx * dir > 0 ? "#365058" : "#20333b");
+        }
+      }
+    }
     for (let z = -sz; z < sz - 1e-6; z += CELL) {
       const b = Math.min(sz, z + CELL);
       rect(geo, -sx, z, sx, b, TOP, NERO);
