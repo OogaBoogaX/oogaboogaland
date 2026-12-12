@@ -36,7 +36,7 @@
   // A glossy reflector's capture: its size against the tier's mirror size, and how many frames apart it refreshes on
   // each tier at most. A capture shows the floor as the eye saw it then, so while the eye moves (a turn swings the view
   // round the Ooga) one reused between captures trails the floor. High refreshes every frame in motion.
-  // A fixed floor with restGloss may skip alternate captures only while the view is unchanged.
+  // A fixed floor with restGloss can hold a soft reflection for two frames at an unchanged view.
   const GLOSS_CAPTURE = { size: 0.5, every: { high: 1, medium: 2, low: 2 } };
   // Up to two cone lights (`renderOpts.spotLight`, 12 floats each); a scene that passes one has the second zeroed.
   const NO_SPOT_LIGHT = new Float32Array(24), SPOT_SCRATCH = new Float32Array(24);
@@ -1013,7 +1013,12 @@ vec3 moonlitWater(out vec3 bright) {
   float sky=smoothstep(-.08,.44,r.y);
   vec3 deep=mix(vec3(.012,.064,.149),vec3(.022,.28,.36),.5+swell*(roll+.36*crossSea));
   vec3 reflection=mix(vec3(.038,.10,.18),vec3(.19,.40,.54),sky);
-  deep=mix(deep,vec3(.036,.52,.49)+vec3(.05,.16,.13)*crossSea,.79*shelf);
+  // Concentrated light on the shallow bed. Let it disappear under
+  // grazing reflections and filter narrow bands out with the chop.
+  float bed=1.0-smoothstep(.015,.14,abs(roll-crossSea+.32*chop));
+  vec3 lagoon=vec3(.024,.46,.43)+vec3(.05,.16,.13)*crossSea;
+  lagoon+=vec3(.19,.40,.29)*(bed*fine*(1.0-fres));
+  deep=mix(deep,lagoon,.86*shelf);
   vec3 col=mix(deep,reflection,.24+.68*fres);
   // A broad ribbon of moonshine and small, silver facets in its core.
   float moon=max(dot(r,uLightDir),0.0);
@@ -1027,7 +1032,9 @@ vec3 moonlitWater(out vec3 bright) {
   float shade=smoothstep(.31,.79,cloud);
   col*=1.0-.17*shade;
   light*=1.0-.44*shade;
-  light+=vec3(.68,.93,.96)*lace;
+  light+=vec3(.73,.94,.98)*lace;
+  // A low silver fringe catches the windward side of breaking waves.
+  light+=vec3(.18,.30,.36)*(shelf*crest*(.5+roll));
   // Only the nearest lamp along the bank contributes. Break its warm pool
   // into fragments with the same wave normals that catch the moon.
   float bank=abs(p.y)-uWaterLamps.z;
@@ -1038,7 +1045,8 @@ vec3 moonlitWater(out vec3 bright) {
     float pool=exp2(-.72*offset*offset-.19*bank*bank);
     float fleck=chop+.64*crossSea+.16*sin(10.0*bank+roll*6.0-t*1.4);
     float glimmer=exp2(-5.2*offset*offset-.51*abs(bank))*smoothstep(.04,.42,fleck);
-    light+=vec3(1.0,.50,.14)*(.22*pool+(.42+2.08*fine)*glimmer);
+    float trail=exp2(-1.35*offset*offset-.48*abs(bank))*smoothstep(-.2,.34,crossSea+chop);
+    light+=vec3(1.0,.56,.19)*(.18*pool+(.36+1.72*fine)*glimmer+.56*trail*swell);
   }
   float haze=.46*smoothstep(38.0,175.0,length(uEye-vWorld));
   bright=light*(.48*(1.0-haze));
@@ -6131,9 +6139,9 @@ uniform float uDiffuseFloor;`)
         }
         for (let i = 0; i < n; i++) {
           const node = reflectorNodes[i], t = reflectorTargets.get(node.geometry);
-          // Static floors can reuse one frame of soft reflections at rest. A
+          // Static floors can reuse two frames of soft reflections at rest. A
           // camera move, zoom or explicit revision refreshes immediately.
-          if (t.stillView && t.valid && t.area > 0 && qualityName === "high" && t.at === glossClock &&
+          if (t.stillView && t.valid && t.area > 0 && qualityName === "high" && glossClock - t.at < 2 &&
               !node.geometry.reflectEveryFrame && node.reflectionRevision === t.revision) {
             let j = 0;
             while (j < 16 && t.stillView[j] === viewProj[j]) j++;
