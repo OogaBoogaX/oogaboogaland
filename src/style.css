@@ -13171,7 +13171,8 @@ body[data-raid-mirror] #overlay {
   animation: poker-now-in .4s ease-out both;
 }
 #poker .poker-now button { min-height: 34px; padding: 0 5px; font-size: 12px; color: var(--pk-bright); background: none; border: 0; }
-#poker .poker-now .poker-track { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Keep the full title on one line. On narrow phones the fader gives up width first. */
+#poker .poker-now .poker-track { flex: 1 0 auto; white-space: nowrap; }
 #poker .poker-now .poker-mute { flex: 0 0 34px; display: grid; place-items: center; }
 .poker-mute[data-silent="true"] .poker-waves, .poker-mute:not([data-silent="true"]) .poker-silent { display: none; }
 #poker .poker-now input { width: 30%; min-width: 0; height: 30px; margin: 0 6px 0 0; cursor: pointer; accent-color: var(--pk-bright); }
