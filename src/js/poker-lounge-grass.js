@@ -56,7 +56,7 @@
   };
   // Small curved ribbons, folded down the midrib so adjacent faces catch
   // different window colours. Each batch shares a single tuft mesh.
-  const blades=lite=>{
+  const blades=(lite,simple=false)=>{
     const g=M.geometry(),rand=BL.math.mulberry32(3275),count=lite?4:11;
     const palette=["#60844a","#79a456","#83aa63","#5e9455","#97af6f"].map(c=>BL.math.hexToRgb(c));
     for(let i=0;i<count;i++){
@@ -67,6 +67,9 @@
       const mid=M.pushVert(g,x+dx*lean*.26-dz*w*.59,h*.54,z+dz*lean*.26+dx*w*.59);
       const side=M.pushVert(g,x+dx*lean*.33+dz*w*.68,h*.60,z+dz*lean*.33-dx*w*.68);
       const tip=M.pushVert(g,x+dx*lean,h,z+dz*lean);
+      if(simple){
+        M.face(g,[l,tip,right],palette[1+i%4]);M.face(g,[right,tip,l],palette[1+i%4]);continue;
+      }
       for(const [indices,ink] of [[[l,mid,right],palette[0]],[[right,mid,side],palette[1+i%4]],[[mid,tip,side],palette[1+(i+1)%4]]]){
         M.face(g,indices,ink);M.face(g,indices.slice().reverse(),ink);
       }
@@ -89,7 +92,7 @@
       data[o]=c;data[o+2]=-sn;data[o+5]=.76+.45*rand();data[o+8]=sn;data[o+10]=c;
       data[o+12]=r.z+z;data[o+13]=r.y+soilY;data[o+14]=-r.x-x;data[o+15]=data[o+16]=1;
     }
-    return {ground:yield* turf(r,lite,slice),leaves:blades(lite),data:data.subarray(0,count*20),count};
+    return {ground:yield* turf(r,lite,slice),leaves:blades(lite),simple:lite?null:blades(false,true),data:data.subarray(0,count*20),count};
   };
   const install=(room,r,built,lite)=>{
     const ground=S.createNode({geometry:built.ground,position:{x:0,y:soilY,z:0},rotation:{x:-Math.PI/2,y:0,z:0},sightHidden:true});
@@ -99,7 +102,13 @@
     S.addChild(room,ground,node);
     let last=-1;
     return (time,calm,tier)=>{
-      if(!lite){node.drawInstanceCount=Math.round(built.count*(tier==="high"?1:tier==="medium"?.66:.4));return;}
+      if(!lite){
+        if(last===tier)return;
+        last=tier;
+        node.geometry=tier==="low"?built.simple:built.leaves;
+        node.drawInstanceCount=Math.round(built.count*(tier==="high"?1:tier==="medium"?.66:.4));
+        return;
+      }
       // Canvas draws ordinary transforms. Shear its sparse stems about their
       // rooted feet at a limited cadence; WebGL bends the denser batch on the GPU.
       const tick=calm?0:Math.floor(time*10);

@@ -212,6 +212,7 @@
     // The chapel is a whole second scene. Build it once on approach, or immediately for a room spawn.
     const lighting=new AbortController();
     const buildLounge=function* (slice){
+      BL.pokerTimelineGlass.prime();
       const r=ROOMS[0],entrance=rooms[0],g=interior(0,lite);
       entry=BL.pokerLoungeDoor.build(entrance,r,DOORS[0][3]-r.z-r.d/2);
       // The shut front leaves occlude the whole nave from the bridge and the forecourt. Keep the
@@ -238,6 +239,7 @@
         for(let i=0;i<windowLight.dust.length;i++){
           const n=windowLight.dust[i],t=calm?0:time*(.21+i*.064);
           n.visible=tier==="high" || (tier==="medium" && i===0);
+          if(!n.visible)continue;
           n.position.x=.19*Math.sin(t+i)+.047*Math.sin(t*3.2);
           n.position.y=.31*Math.sin(t*1.31+i*3);
           n.position.z=.12*Math.cos(t*.8+i);
@@ -354,7 +356,11 @@
     const approach=(position,id)=>{
       if(lounge.ready || id!==-1 || BL.offlineLoungePack)return;
       const C=BL.pokerCrossing,out=C.worldZone(position.x,position.z)!==C.ZONE.HALL;
-      if(out || Math.abs(position.y)<6 && Math.hypot(position.x-C.HEAD_Z,position.z+C.X)<8)lounge.step(4);
+      if(out){lounge.step(4);return;}
+      if(Math.abs(position.y)>=6)return;
+      const d2=(position.x-C.HEAD_Z)**2+(position.z+C.X)**2;
+      if(d2<64)lounge.step(4);
+      else if(d2<196 && Math.abs(position.z+C.X)<4)lounge.step(1);
     };
     // The chapel built at once, for a spawn inside it or out on the crossing.
     const finish=()=>{if(!lounge.ready && !BL.offlineLoungePack)lounge.step(Infinity);};
@@ -366,9 +372,12 @@
       // The painted walls, roof and shut leaves enclose the nave. Keep the garden
       // ready for an exterior orbit or the first frame the doors start to swing.
       const r=ROOMS[0];
-      if(gardens)gardens.visible=!(closed && eye.y>r.y && eye.y<r.y+r.h-.5 &&
-        Math.abs(eye.x-r.x)<r.w/2-.5 && Math.abs(eye.z-r.z)<r.d/2-.5);
+      const inside=closed && eye.y>r.y && eye.y<r.y+r.h-.5 &&
+        Math.abs(eye.x-r.x)<r.w/2-.5 && Math.abs(eye.z-r.z)<r.d/2-.5;
+      if(gardens)gardens.visible=!inside;
       if(windowLight.visible)heirlooms?.view(eye);
+      // During loading the exterior is the fallback until the interior glass is complete.
+      return inside && !!windowLight.projector;
     };
     show(-1);
     const dispose=()=>{

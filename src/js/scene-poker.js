@@ -227,7 +227,9 @@
     if(document.hidden)return;
     blockLightStart = Date.now();
     blockLight.start(blockLightStart,height);
-    procession.start(BL.net.serverNow(),height);
+    const socket=BL.mempool.state,chain=BL.chain.snapshot;
+    const hash=(socket.height===height && socket.tipHash) || (chain.height===height && chain.tipHash) || "";
+    procession.start(BL.net.serverNow(),height,hash);
     salons.heirlooms?.block(height,salon===0 && !calm);
     engineBlockAge = 0;
     const door = BL.pokerSalons.DOORS[0];
@@ -982,6 +984,8 @@
         carry.phase !== IDLE || liftRide || promenade || photo.active || telescope.active || (salon !== -1 && salon !== 2)) return null;
     const p = avatar.root.position, roof = roofLevel();
     if (Math.abs(p.y - avatar.baseY - (roof ? currentSalon().y : 0)) > .10 || roof && !BL.pokerSalons.onDeck(p.x, p.z)) return null;
+    if(!roof && crossing===BL.pokerCrossing.ZONE.BRIDGE)
+      return visitorSeatAt(crossingBridge.seats,p.x,p.z,visitorSeatReach,node,true);
     return visitorSeatAt(roof ? salons.roofSeats : room.wallSeats, p.x, p.z, visitorSeatReach, node, true);
   };
   const sitOnFurniture = seat => {
@@ -4188,7 +4192,7 @@
       S.addChild(crossingBridge.far, packGate); S.addChild(crossingBridge.root, packControl); input.add(packControl, { kind: "loungePack" }); targets.push(packControl);
     }
     const seatNodes = new Set();
-    for (const seat of [...room.wallSeats, ...salons.roofSeats]) {
+    for (const seat of [...room.wallSeats, ...salons.roofSeats, ...crossingBridge.seats]) {
       if (seatNodes.has(seat.node)) continue;
       seatNodes.add(seat.node);
       input.add(seat.node, { kind: "spectatorSeat", label: seat.label }); targets.push(seat.node);
@@ -4367,7 +4371,8 @@
       }
       if(cave.root.quaternion===chaiseRotation)cave.root.quaternion=null;
       // Recognize the exact cushion in the existing room pose, even when the observer is on the other floor.
-      const visitorSeats = rec.y > BL.pokerVault.FOOT ? salons.roofSeats : room.wallSeats;
+      const visitorSeats = rec.y > BL.pokerVault.FOOT ? salons.roofSeats :
+        BL.pokerCrossing.worldZone(rec.x,rec.z)===BL.pokerCrossing.ZONE.BRIDGE ? crossingBridge.seats : room.wallSeats;
       const seat = visitorSeatAt(visitorSeats, rec.x, rec.z, .08);
       // Recognize the previous hip height as well when a visitor still has the older page open.
       const cushionY = seat && seat.floor + seat.top - cave.baseY;
@@ -4478,7 +4483,7 @@
     gameCtx = { crowd: null, cue: (name, x, z) => { if (audio) audio.cue(name, x, z); } };
     crowd = BL.pokerCrowd.create({ root: room.root, fx, barService: terrace.barService, walkable: BL.pokerModels.walkable, spots: BL.pokerModels.spots(), publicState,
       others: () => crowdBodies, visitor: () => crowdBodies[0] === ownBody ? ownBody : null,
-      day: Math.floor(Date.now() / 86400000), arrival: entranceView && seatTable<0, cap: crowdCap(), onStep, lite: renderer.kind === "canvas2d" });
+      day: Math.floor(Date.now() / 86400000), arrival: entranceView && seatTable<0, crossing: true, cap: crowdCap(), onStep, lite: renderer.kind === "canvas2d" });
     crowd.makeRoom(playersHere(), camera);
     gameCtx.crowd = crowd;
     seatSmokes = Array.from({ length: SEAT_SMOKES }, (_, i) => BL.pokerCrowd.smoke({ root: room.root, lite: renderer.kind === "canvas2d", seed: 7919 * (i + 1) }));
@@ -4515,30 +4520,21 @@
     veilT = zone === C.ZONE.HALL ? 0 : C.progress(at.x);
     C.veil(veilT, salons.facadeReady, hallHaze, veil);
     chapelShown = chapelForced ?? veil.chapel;
-    if (salon <= 0) room.root.visible = veil.hallShown;
-    const hide = !veil.hallShown && salon <= 0;
+    const away=salon<0 && zone===C.ZONE.BRIDGE && veil.hallShown &&
+      BL.pokerCrossingModels.beyondHall(camera,innerWidth/Math.max(1,innerHeight));
+    if (salon <= 0) room.root.visible = veil.hallShown && !away;
+    const hide = (!veil.hallShown || away) && salon <= 0;
     // (`showSalon` keeps the rooftop hidden across a salon change while this holds.)
     if (hide !== hallHidden) { hallHidden = hide; hallSide.visible = !hide; salons.roofShown(!hide && salon !== 1); }
     salons.nave(chapelShown && (salon === 0 || doorOpen > 0));
-    if (salons.exterior) salons.exterior.visible = chapelShown;
+    const enclosed=salons.chapelView(chapelPoint(camera.position),salon===0 && doorOpen===0);
+    if (salons.exterior) salons.exterior.visible = chapelShown && !enclosed;
     crossingBridge.cradle.visible = !veil.hallShown || chapelShown;
-    const polish = crossingBridge.polish;
-    if (polish) {
-      // Fade up near the glazing. From deep on the gaming floor a second floor capture
-      // would mostly redraw the hall for a strip hidden behind the sill.
-      const g = BL.pokerGlazing, p = camera.position;
-      const inset = Math.min(g.SIDE_X - p.x, p.x - g.WEST_X, g.END_Z - Math.abs(p.z));
-      // The arrival portal and the indoor floor already use both reflection captures.
-      // The west bridge is out of view when facing the portal.
-      const portalView=p.z>0 && p.z<g.END_Z && camera.target.z>p.z && Math.abs(p.x)<12;
-      const clear = portalView?0:veil.sheets * clamp((15 - inset) / 9, 0, 1);
-      polish.visible = salon!==1 && clear > .01;
-      if (polish.visible) polish.geometry.gloss = BL.pokerFloor.GLOSS * clear * clear;
-    }
+    BL.pokerCrossingModels.surfaceView(crossingBridge,camera,veil,salon);
     // The sky's bodies stand while any sky does: once the veil has the whole sky they go with it (their pictures and
     // Canvas 2D's lighter rig would otherwise show through the fog), and come back as it opens over the island.
-    cosmos.root.visible = salon !== 1 && veil.sky < 1;
-    crossingBridge.root.visible = fogBank.root.visible = salon !== 1;
+    cosmos.root.visible = salon !== 1 && veil.sky < 1 && !enclosed;
+    crossingBridge.root.visible = fogBank.root.visible = salon !== 1 && !enclosed;
     if (fogBank.root.visible) fogBank.update(elapsed, chapelPoint(camera.position), veil.sheets, veil.beams, calm, 1 - veil.sheets, veil.sky);
   };
   // The bank for the renderer's tier (fewer sheets on a lower one); the quality only steps down, so this rebuilds at most twice.
@@ -4871,7 +4867,10 @@
       const distance2 = (p.x - camera.position.x) ** 2 + (p.z - camera.position.z) ** 2;
       const focused = seatTable === i || selected === i && (panel.focused || watching);
       const step = dealerStep(i, dt, elapsed, distance2, focused);
-      if (step) v.deal.update(step, !focused && distance2 > FAR_DEAL * FAR_DEAL, calm);
+      if (step) {
+        const guest = i < hallCount && seatTable < 0 && salon < 0 && avatar.root.visible ? avatar.root.position : null;
+        v.deal.update(step, !focused && distance2 > FAR_DEAL * FAR_DEAL, calm, guest);
+      }
       // A card landing puts its seat's pair back as dealt (flat), after this frame's peeks were bent: bent again now, so
       // a card already lifted never shows flat for a frame as the other lands.
       for (let j = 0; j < 9; j++) { const k = i * 9 + j; if (lifted[k]) liftCards(i, j, liftE[k * 2], liftE[k * 2 + 1]); }
@@ -4904,7 +4903,7 @@
     // `stepVeil`). The walkway and the terrace stay out in the night with the bridge. A tier step-down rebuilds the bank
     // for the new tier.
     if (renderer.quality !== bankTier) buildBank();
-    stepVeil(elapsed); salons.chapelView(chapelPoint(camera.position),salon===0 && doorOpen===0); biasWalker();
+    stepVeil(elapsed); biasWalker();
     terraceScope.root.visible=salon!==1;
     const inLowerCore=salon<0 && avatar.root.position.y-avatar.baseY< -2.3;
     basement.visible=inLowerCore;
@@ -4950,7 +4949,7 @@
       }
       bear.update(yaw,BL.chain.snapshot,now,camera);
     }
-    if(salon!==1)crossingBridge.scroll?.(elapsed,calm);
+    if(crossingBridge.root.visible)crossingBridge.scroll?.(elapsed,calm);
     salons.iceExhibit.update(room.hall.iceChain.headers[0]);
     cosmos.update(dt, elapsed, renderOpts);
     if (snow) { snow.node.visible = cosmos.root.visible; if (snow.node.visible) snow.update(elapsed); }

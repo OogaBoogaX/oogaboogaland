@@ -519,9 +519,15 @@
       shape:new Float32Array([rect[2],rect[3],Math.sign(p.x),1/source.x]),
       direction:new Float32Array([source.x,source.y,source.z])};
   };
+  // Begin decoding while the geometry is built. Reuse the same promises at installation.
+  const prime=()=>{
+    if(typeof Image==="undefined")return;
+    if(!atlas)atlas=readImage(BL.pokerTimelineArt).then(image=>{if(!image)atlas=null;return image;});
+    for(const art of [BL.satoshiGlassArt,BL.hearthGlassArt,BL.pokerFamilyGlassArt])if(art)wallTile(art);
+  };
   const install=(room,r,group,windows,rect,occluders,lite,groundMesh,signal,surfaces={})=>{
     if(typeof Image==="undefined")return [];
-    if(!atlas)atlas=readImage(BL.pokerTimelineArt).then(image=>{if(!image)atlas=null;return image;});
+    prime();
     const entrance=wallGlass(group,r,true,surfaces,signal,lite),hearth=wallGlass(group,r,false,surfaces,signal,lite),vault=ceilingGlass(group,r,surfaces,signal,lite);
     const width=r.w-.36,depth=r.d-.36,front=depth/2,height=r.h-.20,floorY=BL.pokerFloor.Y;
     const slice={budget:5,until:0,work:0};
@@ -590,5 +596,5 @@
       }};
     });
   };
-  BL.pokerTimelineGlass={install,facade,hazePanel,portrait};
+  BL.pokerTimelineGlass={prime,install,facade,hazePanel,portrait};
 })();

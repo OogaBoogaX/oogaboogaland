@@ -867,14 +867,16 @@
 
     // A bell strike takes the two existing room oscillators. Its fundamental carries across the hall
     // and the shorter, inharmonic overtone gives the attack a brass edge. Both follow the room mute.
-    const blockChime = (x,z, cathedral = false) => {
+    const blockChime = (x,z, cathedral = false, occasion = 0) => {
       if (!ready) return;
       place(x,z);
       AT.level = 0.28 + 0.72*AT.level;
       const now = ctx.currentTime;
       roomSines.forEach((v,i) => {
         v.osc.frequency.cancelScheduledValues(now);
-        v.osc.frequency.setValueAtTime(cathedral ? (i ? 391.5 : 146.83) : (i ? 1327 : 587.33),now);
+        // Keep the same envelopes and two pooled voices for the deeper milestone intervals.
+        const upper=occasion===2?293.66:occasion===1?440:391.5;
+        v.osc.frequency.setValueAtTime(cathedral ? (i ? upper : 146.83) : (i ? 1327 : 587.33),now);
         v.filter.frequency.setValueAtTime(520+4580*bellPass,now);
         taps(v,1,0,i ? 0.17 : 0.38,cathedral ? (i ? 1.6 : 4.2) : (i ? 0.85 : 2.2),now,0.007);
         v.bell=true; v.gate.gain.setValueAtTime(bellPass,now);
@@ -916,7 +918,8 @@
         pan.pan.value = side;
         (seconds > .13 ? vault : stone).connect(delay); delay.connect(gain(level, pan));
       }
-      return { water, wind, wash, breeze, lap, air, surf, gust, wet, vault, inside: 0, outside: false };
+      const call = gain(0,wash), singer = osc("sine",92,call);
+      return { water, wind, wash, breeze, lap, air, surf, gust, call, singer, wet, vault, inside: 0, outside: false };
     };
     const crossingSound = (time, chapel, transmission) => {
       if (!shore && (!chapel || muted || document.hidden)) return;
@@ -942,6 +945,11 @@
       const rustle = .5 + .5*Math.sin(time*.37 + 1.7);
       s.water.gain.setTargetAtTime(open * shoreLevel * (.095 + .17*swell), at, .22);
       s.wind.gain.setTargetAtTime(open * (.10 + .15*rustle), at, .34);
+      // One quiet descending call and its answer near the lookout, on the Room bus.
+      const distance=Math.abs(EAR.x-BL.pokerCrossing.LOOKOUT.z), beat=time%54;
+      const phrase=Math.min(1,(beat<6?beat:beat-6)/4);
+      s.call.gain.setTargetAtTime(open*Math.max(0,1-distance/28)*.035*Math.sin(Math.PI*phrase)**2,at,.24);
+      if(distance<28 && beat<11)s.singer.frequency.setTargetAtTime((beat<6?115:163)-46*phrase+4*rustle,at,.18);
       s.outside = open > 0;
       if (!open) return;
       s.lap.frequency.setTargetAtTime(570 + 790*swell, at, .24);
@@ -1113,7 +1121,7 @@
       for (const motor of motors) { motor.src.stop(); motor.src.disconnect(); }
       stopFlutter();wingBuffer=null;
       if (shore) {
-        shore.surf.stop(); shore.gust.stop();
+        shore.surf.stop(); shore.gust.stop(); shore.singer.stop(); shore.singer.disconnect();
         shore.surf.disconnect(); shore.gust.disconnect();
         shore = null;
       }
