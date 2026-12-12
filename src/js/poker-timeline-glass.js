@@ -457,13 +457,14 @@
       ink.globalCompositeOperation="destination-in";ink.fillStyle=edges;ink.fillRect(0,0,strip.width,1);
       for(let row=0;row<haze.height;row++){
         const t=(row+.5)/haze.height;
-        c.globalAlpha=.54*(1-.66*t)*Math.min(1,(1-t)*9,t*14);
+        c.globalAlpha=.71*(1-.57*t)*Math.min(1,(1-t)*9,t*14);
         c.drawImage(strip,(left-lo+drift*t)*pixels,row,width*pixels,1);
       }
       const g=hazePanel(span,reach);
-      receive(group,g,{x:p.x+dx*drop/2,y:top-drop/2,z:p.z+side*(lo+hi)/2},
+      const shaft=receive(group,g,{x:p.x+dx*drop/2,y:top-drop/2,z:p.z+side*(lo+hi)/2},
         {x:Math.atan(side*dx),y:-side*Math.PI/2,z:0},[-span/2,-reach/2,span,reach],haze);
       g.imageSurface.featherEdge=true;
+      if(!lite)(group.shafts ||= []).push(shaft);
     }
   };
   // Dust hangs in the shafts. Two rigid clouds share the room's transform
@@ -553,7 +554,7 @@
           intensity*colour[0]*.84,intensity*colour[1]*.94,intensity*colour[2],0],o);
       }
       const ground=M.panel({w:width,h:depth,tilesX:1,tilesY:1,color:"#ffffff"});
-      receive(group,ground,{x:0,y:floorY-.002,z:0},{x:-Math.PI/2,y:0,z:0},[-width/2,-depth/2,width,depth],maps.floor,"alpha");
+      group.spill=receive(group,ground,{x:0,y:floorY-.002,z:0},{x:-Math.PI/2,y:0,z:0},[-width/2,-depth/2,width,depth],maps.floor,"alpha");
       const g=doorwayWall(width,height,0,0);
       receive(group,g,{x:0,y:0,z:front},{x:0,y:Math.PI,z:0},[-width/2,0,width,height],maps.wall);
       if(!lite)group.dust=dust(group,windows,rect);
