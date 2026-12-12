@@ -428,7 +428,7 @@
     return true; };
   const extraText = (v) => `,"gx":[${v[0]},${v[1]},${v[2]},${v[3]},${v[4]}]`;
   let gxHas = false;
-  let gKnown = false, poseHasG = false, jetSent = 0, weaponSent = 0, signatureSent = 0, visualKnown = false, danceSent = -1;
+  let gKnown = false, poseHasG = false, jetSent = 0, fuelSent = 100, weaponSent = 0, signatureSent = 0, visualKnown = false, danceSent = -1;
   // A pose's visual state (crew.js `visualState`), each number between its low and high; an older page sends the
   // first 17 alone, without the body's own pose (`VISUAL_BODY` on).
   // A player's dance number (the Block Party's, timechain-party-dance.js: 0 standing still, 1 to 9 a move each), where
@@ -446,6 +446,18 @@
     if (!v || v.length !== VISUAL_SIZE && v.length !== VISUAL_BODY) return false;
     for (let i = 0; i < v.length; i++) if (!Number.isInteger(v[i]) || v[i] < VISUAL_LOWS[i] || v[i] > VISUAL_LIMITS[i]) return false;
     return true;
+  };
+  const petSent = new Float64Array(5);
+  let petActive = false;
+  const readPet = (rec, a, offset = 0) => {
+    rec.pet = null;
+    if (!Array.isArray(a) || a.length < offset + 5 || rec.bodyKind !== "ooga") return;
+    for (let k = 0; k < 5; k++) if (!Number.isFinite(a[offset+k])) return;
+    if (Math.abs(a[offset]) > BOUND_XZ || Math.abs(a[offset+2]) > BOUND_XZ || a[offset+1] < BOUND_Y_MIN
+      || a[offset+1] > BOUND_Y_MAX || Math.abs(a[offset+3]) > 3.142 || Math.abs(a[offset+4]) > 1.571) return;
+    const pose = rec.petData || (rec.petData = new Float64Array(5));
+    for (let k = 0; k < 5; k++) pose[k] = a[offset+k];
+    rec.pet = pose;
   };
   const restSent = new Int16Array(6);
   let restKnown = false, restActive = false;
@@ -602,6 +614,8 @@
     if (Array.isArray(p.g) && p.g.length === 6) readGorillaPose(rec, p.g);
     if (Array.isArray(p.gx) && p.gx.length === 5) readGorillaExtra(rec, p.gx);
     rec.jet = Number.isInteger(p.j) && p.j > 0 && p.j <= 7 ? p.j : 0;
+    rec.jetFuel = rec.jet && Number.isInteger(p.f) && p.f >= 0 && p.f < 100 ? p.f / 100 : 1;
+    readPet(rec, p.pet);
     rec.weapon = Number.isInteger(p.w) && p.w > 0 && p.w <= 255 ? p.w : 0;
     rec.signature = signatureOf(p.sg);
     rec.dance = danceOf(p.d);
@@ -744,9 +758,15 @@
         rec.x = ps[i + 1]; rec.y = ps[i + 2]; rec.z = ps[i + 3]; rec.yaw = ps[i + 4];
         // `js` lists every jetpack and `ws` every weapon; anyone in the snapshot left out has none.
         rec.jet = rec.weapon = rec.signature = 0;
+        rec.jetFuel = 1; rec.pet = null;
         rec.visual = null;
         rec.rest = undefined;
         rec.dance = -1;
+      }
+      const pets = msg.pets;
+      if (Array.isArray(pets)) for (let i = 0; i + 5 < pets.length; i += 6) {
+        const rec = remotes.get(pets[i]);
+        if (rec) readPet(rec, pets, i + 1);
       }
       const gs = msg.gs;
       if (Array.isArray(gs)) for (let i = 0; i + 6 < gs.length; i += 7) {
@@ -763,6 +783,11 @@
       if (Array.isArray(js)) for (let i = 0; i + 1 < js.length; i += 2) {
         const rec = remotes.get(js[i]), j = js[i + 1];
         if (rec && Number.isInteger(j) && j > 0 && j <= 7) rec.jet = j;
+      }
+      const fuel = msg.fuel;
+      if (Array.isArray(fuel)) for (let i = 0; i + 1 < fuel.length; i += 2) {
+        const rec = remotes.get(fuel[i]), f = fuel[i + 1];
+        if (rec?.jet && Number.isInteger(f) && f >= 0 && f < 100) rec.jetFuel = f / 100;
       }
       const ws = msg.ws;
       if (Array.isArray(ws)) for (let i = 0; i + 1 < ws.length; i += 2) {
@@ -862,13 +887,14 @@
       sendBody();
       // Restore the actor before admitting it to the destination zone. A reconnect therefore cannot briefly
       // appear, or become voice-eligible, in a room without its last bounded pose.
+      petActive = false;
       const restoredPose = body && Number.isFinite(px) && Number.isFinite(py) && Number.isFinite(pz) && Number.isFinite(pyaw);
       if (restoredPose) {
         // Cached equipment/look survive reconnect; transient actions are reconciled by the next
         // live sample rather than replayed with a fresh room timestamp.
         if (visualKnown) { visualSent[3] &= 7; for (let i = 4; i < 15; i++) visualSent[i] = 0; for (let i = VISUAL_BODY; i < VISUAL_SIZE; i++) visualSent[i] = 0; }
         const extra = state.bodyKind === "gorilla" && poseHasG ? `,"g":[${gSent[0]},${gSent[1].toFixed(3)},${gSent[2].toFixed(3)},${gSent[3].toFixed(3)},${gSent[4].toFixed(3)},${gSent[5].toFixed(3)}]` + (gxHas ? extraText(gxSent) : "")
-          : (jetSent ? `,"j":${jetSent}` : "") + (weaponSent ? `,"w":${weaponSent}` : "") + (signatureSent ? `,"sg":${signatureSent}` : "") + (visualKnown ? `,"v":[${visualSent.join(",")}]` : "")
+          : (jetSent ? `,"j":${jetSent}` : "") + (fuelSent < 100 ? `,"f":${fuelSent}` : "") + (weaponSent ? `,"w":${weaponSent}` : "") + (signatureSent ? `,"sg":${signatureSent}` : "") + (visualKnown ? `,"v":[${visualSent.join(",")}]` : "")
             + (state.dance && danceSent >= 0 ? `,"d":${danceSent}` : "")
             + (restKnown ? restActive ? `,"r":[${restSent.join(",")}]` : ',"r":0' : "");
         send(`{"t":"pose","x":${px.toFixed(3)},"y":${py.toFixed(3)},"z":${pz.toFixed(3)},"yaw":${pyaw.toFixed(3)}${extra}}`);
@@ -913,6 +939,7 @@
         rec.bodyName = bodyName(rec.body);
         rec.g = rec.gx = null;
         rec.jet = rec.weapon = rec.signature = 0;
+        rec.jetFuel = 1; rec.pet = null;
         rec.visual = null;
         rec.rest = undefined;
         rec.dance = -1;
@@ -950,6 +977,7 @@
           const across = !!rec.blendTo && BLEND.place(msg.name) === BLEND.place(rec.blendTo) && BLEND.STEPS - rec.blendK > 0;
           rec.blendTo = across ? BLEND.place(rec.zone) : null; rec.blendK = across ? BLEND.STEPS - rec.blendK : 0;
         }
+        if (rec.zone !== msg.name) rec.pet = null;
         rec.zone = msg.name;
       }
       rosterChanged();
@@ -1404,6 +1432,7 @@
   const setZone = (name) => {
     if (cabinetAnchor) return;
     if (name === zone) return;
+    petActive = false;
     if (name !== `sphere-${state.roomPinRoom}`) forgetRoomPin();
     // Between two zones of the main world nothing changes for voice: a crossing there is a level, whatever the zone.
     // Into the place being crossed into (voice-blend.js `place`): the crossing turns round as the room turns it, across
@@ -1532,6 +1561,7 @@
     state.bodyName = bodyName(name);
     poseAt = 0; px = NaN;
     gKnown = poseHasG = gxHas = false;
+    petActive = false; fuelSent = 100;
     jetSent = weaponSent = signatureSent = 0; visualKnown = false; restKnown = restActive = false; danceSent = -1;
     sendBody();
     // The room starts another actor at full health.
@@ -1718,8 +1748,11 @@
     if (state.bodyKind === "gorilla" || !validRest(rest)) rest = 0;
     dance = state.dance && state.bodyKind !== "gorilla" ? danceOf(dance) : -1;
     const signature = visual ? signatureOf(visual.signature) : 0;
-    let changed = !!g && !gKnown || jet !== jetSent || weapon !== weaponSent || signature !== signatureSent || !!visual !== visualKnown || dance !== danceSent
+    const fuel = jet && Number.isFinite(visual?.jetFuel) ? Math.max(0, Math.min(100, Math.round(100 * visual.jetFuel))) : 100;
+    const pet = !rest && visual && state.bodyKind === "ooga" ? BL.petControl?.sample(visual) : null;
+    let changed = !!pet !== petActive || fuel !== fuelSent || !!g && !gKnown || jet !== jetSent || weapon !== weaponSent || signature !== signatureSent || !!visual !== visualKnown || dance !== danceSent
       || state.bodyKind !== "gorilla" && (!restKnown || !!rest !== restActive);
+    if (pet && !changed) for (let i = 0; i < 5; i++) if (Math.abs(pet[i] - petSent[i]) >= .001) { changed = true; break; }
     if (rest && !changed) for (let i = 0; i < 6; i++) if (rest[i] !== restSent[i]) { changed = true; break; }
     if (visual && !changed) for (let i = 0; i < visual.length; i++) if (visual[i] !== visualSent[i]) { changed = true; break; }
     // A held wind-up can outlast its last changing sample. A bounded heartbeat keeps it live, and
@@ -1742,8 +1775,15 @@
       if (gx) { gxSent.set(gx); extra += extraText(gx); }
     }
     gxHas = !!gx;
+    petActive = !!pet;
+    if (pet) {
+      for (let i = 0; i < 5; i++) petSent[i] = Math.round(pet[i] * 1000) / 1000;
+      extra += ',"pet":[' + petSent.join(",") + ']';
+    }
+    fuelSent = fuel;
     jetSent = jet; weaponSent = weapon; signatureSent = signature; danceSent = dance;
     if (jet) extra += `,"j":${jet}`;
+    if (fuel < 100) extra += `,"f":${fuel}`;
     if (signature) extra += `,"sg":${signature}`;
     if (dance >= 0) extra += `,"d":${dance}`;
     if (weapon) extra += `,"w":${weapon}`;
@@ -1752,7 +1792,8 @@
     restKnown = state.bodyKind !== "gorilla"; restActive = !!rest;
     if (restKnown) {
       if (rest) { restSent.set(rest); extra += `,"r":[${restSent.join(",")}]`; }
-      else extra += ',"r":0';
+      // Driving a pet already implies being out of bed. Save six bytes in the bounded pose.
+      else if (!pet) extra += ',"r":0';
     }
     if (state.room === "live") send(`{"t":"pose","x":${x.toFixed(3)},"y":${y.toFixed(3)},"z":${z.toFixed(3)},"yaw":${yaw.toFixed(3)}${extra}}`);
     moved();

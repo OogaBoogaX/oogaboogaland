@@ -52,6 +52,16 @@ test("presentation phases are bounded integers and fit the existing pose envelop
   const wire = JSON.stringify({ t: "pose", x: -159.999, y: -129.999, z: -159.999, yaw: -3.142, j: 7, w: 255, v });
   assert.ok(wire.length <= MESSAGE_MAX, "the largest bounded Ooga sample must not close its socket");
   assert.deepEqual(parseClientMessage(wire).v, v);
+  const pet = [-359.999, -129.999, -359.999, -3.142, -1.571];
+  const driving = JSON.stringify({ ...JSON.parse(wire), pet, f: 99, sg: 255, d: DANCE_MAX });
+  assert.ok(driving.length <= MESSAGE_MAX, "a stationary Ooga and a driven pet share one bounded pose");
+  assert.deepEqual(parseClientMessage(driving).pet, pet);
+  assert.equal(parseClientMessage(driving).f, 99);
+  for (const f of [-1, 0.5, 101, "2"]) assert.equal(parseClientMessage(JSON.stringify({ ...JSON.parse(wire), f })), null);
+  for (const bad of [null, [], [0, 0, 0, 0], [0, 0, 0, 0, "0"], [BOUND_XZ + 1, 0, 0, 0, 0], [0, -131, 0, 0, 0],
+    [0, 0, -BOUND_XZ - 1, 0, 0], [0, 0, 0, 3.15, 0], [0, 0, 0, 0, -1.58], [0, 0, 0, 0, 0, 1]]) {
+    assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 0, z: 0, yaw: 0, pet: bad })), null);
+  }
   const r = [0, 3, 255, -577, -577, -577], resting = JSON.stringify({ t: "pose", x: -159.999, y: -129.999, z: -159.999, yaw: -3.142, j: 7, w: 255, v, r });
   assert.ok(resting.length <= MESSAGE_MAX, "all presentation fields plus a hammock transition keep the existing 256-byte cap");
   assert.deepEqual(parseClientMessage(resting).r, r);

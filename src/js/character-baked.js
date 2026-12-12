@@ -141,6 +141,24 @@
     const P = data.parts;
     if (!plain(P) || Object.keys(P).length > 64) return fail("parts");
     for (const [k, v] of Object.entries(P)) if (!KEY.test(k) || !(node(v) || (Array.isArray(v) && v.length <= 32 && v.every(node)))) return fail("parts." + k);
+    // The animated frame is opt-in. Never enter its pose code with partial or aliased joints.
+    if (P.shinR !== undefined || P.shinL !== undefined || c.look.frame === 2) {
+      const used = new Set();
+      const joint = (id, parent, ...skins) => {
+        if (!node(id) || used.has(id) || N[id].parent !== parent) return false;
+        used.add(id);
+        return skins.every(k => geo(N[id].skins?.[k]));
+      };
+      if (!joint(P.torso, 0, "rest", "moving") || !joint(P.fringeBack, P.torso) ||
+        !joint(P.loin, P.torso, "moving", "seated", "ground")) return fail("frame torso");
+      for (const side of ["L", "R"]) {
+        const leg = P["leg" + side], knee = P["knee" + side], shin = P["shin" + side], foot = P["foot" + side];
+        if (!joint(leg, 0, "stand", "seated", "ground", "thigh") || !joint(shin, leg, "calf") ||
+          !joint(foot, shin) || !joint(P["toes" + side], foot) ||
+          !Array.isArray(knee) || knee.length !== 3 || !knee.every(id => joint(id, leg, "band")) ||
+          !joint(P["fringe" + side], P.torso, "moving", "seated", "ground")) return fail("frame leg " + side);
+      }
+    }
     // The reptile selector describes a bounded rig using the same parent/leg references as any baked pet.
     for (let i = 0; i < N.length; i++) if (N[i].reptile) {
       const pet = N[i], children = (id) => N.filter((n) => n.parent === id);

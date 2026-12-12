@@ -689,29 +689,56 @@
     };
     return { node, solids, stations, equipment, displays, updateScreens };
   };
-  // Jetpack tanks and backplate only; the flame is a separate geometry. Both are worn, so both are marked
-  // as character parts and stay in reduced reflections.
-  const JET_UNIT = 0.075;
-  const JET_ORIGIN = { x: -3 * JET_UNIT, y: 0, z: -2 * JET_UNIT };
-  const jetpack = cached(() => {
-    const v = vox();
-    for (const x of [0, 4]) {
-      v.fill(x, x + 1, 1, 5, 0, 1, 0);
-      v.fill(x, x + 1, 6, 6, 0, 1, 1);
-      v.fill(x, x + 1, 0, 0, 0, 1, 2);
+  // Two square tanks on the original steel bridge. The outlet lips sit at y=0
+  // so the separate flickering flame stays seated at every thrust setting.
+  const JET_X = 0.126, JET_Z = -0.076;
+  const buildJetpack = (team = null) => {
+    const steel = "#9aa1a8", dark = "#3c3f44";
+    const parts = [
+      bevelBox({ w: 0.19, h: 0.276, d: 0.071, bevel: 0.009, color: steel, offset: { y: 0.279, z: -0.036 } }),
+      bevelBox({ w: 0.136, h: 0.067, d: 0.079, bevel: 0.007, color: dark, offset: { y: 0.31, z: -0.105 } })
+    ];
+    for (const sign of [-1, 1]) {
+      const x = sign * JET_X;
+      const block = (w, h, y, bevel, color) => parts.push(bevelBox({ w, d: w, h, bevel, color, offset: { x, y, z: JET_Z } }));
+      block(0.14, 0.352, 0.25, 0.012, team ? "#8a8e96" : "#c8552f");
+      block(0.148, 0.071, 0.458, 0.011, steel);
+      block(0.148, 0.069, 0.046, 0.009, dark);
+      if (team) parts.push(box({ w: 0.144, h: 0.074, d: 0.144, color: team.paint, emissive: 0.3, offset: { x, y: 0.35, z: JET_Z } }));
+      parts.push(box({ w: 0.018, h: 0.018, d: 0.006, color: steel, offset: { x: sign * 0.034, y: 0.31, z: -0.146 } }));
+      // A dark sight glass with three graduation marks along its steel edge.
+      parts.push(bevelBox({ w: 0.058, h: 0.258, d: 0.016, bevel: 0.004, color: dark, offset: { x, y: 0.248, z: -0.152 } }),
+        box({ w: 0.038, h: 0.232, d: 0.006, color: "#18232b", offset: { x, y: 0.248, z: -0.16 } }));
+      for (const y of [0.19, 0.248, 0.306]) parts.push(box({ w: 0.013, h: 0.005, d: 0.007, color: "#d6d6cc",
+        offset: { x: x + sign * 0.021, y, z: -0.163 } }));
+      // A recessed square mouth inside the dark base, with a thin steel rim.
+      const rim = lathe({ segments: 4, profile: [[0.056, 0.018], [0.066, 0], [0.082, 0], [0.082, 0.019]],
+        color: t => t === 0 ? "#22252b" : "#656b73" });
+      parts.push(moved(turnedY(rim, Math.PI / 4), x, 0, JET_Z));
     }
-    v.fill(2, 3, 2, 5, 1, 1, 1);
-    v.fill(2, 3, 4, 4, 0, 0, 2);
-    return characterGeometry(voxGeo(v, { unit: JET_UNIT, palette: ["#c8552f", "#9aa1a8", "#3c3f44"], origin: JET_ORIGIN }));
+    return characterGeometry(merge(...parts));
+  };
+  const jetpack = cached(buildJetpack);
+  // One mesh for both columns. Scaling it about its lower edge leaves the frame and ticks still.
+  const jetFuel = cached(() => {
+    const fuel = characterGeometry(merge(...[-JET_X, JET_X].flatMap(x => [
+      box({ w: 0.032, h: 0.232, d: 0.002, color: "#ffba29", emissive: 0.32, offset: { x, y: 0.116, z: -0.164 } }),
+      box({ w: 0.032, h: 0.008, d: 0.003, color: "#fff2a6", emissive: 0.48, offset: { x, y: 0.228, z: -0.164 } })
+    ])));
+    fuel.castShadow = false;
+    return fuel;
   });
   const jetFlame = cached(() => {
-    const v = vox();
-    for (const x of [0, 4]) {
-      v.fill(x, x + 1, -1, -1, 0, 1, 0);
-      v.set(x + (x ? 0 : 1), -2, 1, 1);
-      v.set(x + (x ? 1 : 0), -2, 0, 1);
+    const parts = [];
+    for (const x of [-JET_X, JET_X]) {
+      parts.push(box({ w: 0.089, h: 0.078, d: 0.089, color: "#ffe9a8", emissive: 1, offset: { x, y: -0.033, z: JET_Z } }),
+        box({ w: 0.074, h: 0.061, d: 0.074, color: "#ffb13b", emissive: 0.94, offset: { x, y: -0.102, z: JET_Z } }));
+      for (const sign of [-1, 1]) parts.push(box({ w: 0.036, h: 0.054, d: 0.036, color: "#ff8024", emissive: 0.8,
+        offset: { x: x + sign * 0.018, y: -0.159, z: JET_Z + sign * 0.018 } }));
     }
-    return characterGeometry(voxGeo(v, { unit: JET_UNIT, palette: ["#ffb13b", "#ffe9a8"], origin: JET_ORIGIN, emissive: { 0: 1, 1: 1 } }));
+    const geo = characterGeometry(merge(...parts));
+    geo.castShadow = false;
+    return geo;
   });
   const bedroll = cached(() => merge(box({ w: 1.9, h: 0.09, d: 0.85, color: "#2e2724" }), box({ w: 0.4, h: 0.16, d: 0.6, color: "#40342c", offset: { x: 0.65, y: 0.1 } })));
   // A cartoon puff: a low-poly ellipsoid (five rings of eight) with a seeded wobble on every inner vertex, shaded
@@ -1728,5 +1755,5 @@
     byGeo.set(key, out);
     return out;
   };
-  BL.hubModels = { cloudSeatGlow, benchCloud, SIGN_GLYPHS, CARVED_M, SIGN_ICONS, SIGN_PLANKS, SIGN_INK, SIGN_CELL, SIGN_PAD, SIGN_FRONT, AMMO_BANANA, jetpack, jetFlame, caveMouthRim, mirrorPanel, matrixPrisonBars, sealedCaveFace, matrixLeverPlate, matrixLeverLights, matrixLeverHub, matrixLeverArm, matrixLeverGrip, matrixLeverLabels, MATRIX_GLYPHS, matrixGlyph, caveSign, postSign, CAVE_SIGN_WIDTH, CAVE_SIGN_HEIGHT, gate, caveShelves, libraryNook, libraryLamp, LIBRARY_SHELF_Y, entropyLab, bedroll, tree, bush, rock, breakableRock, voxelRock, puff, clumped, leafy, pointedLeaf, flower, FLOWER_INKS, limb, padNormals, flatInto, canopySupport, withJungle, liana, sagPoints, sprig, garland, bamboo, lashing, log, thatch, altarSlab, altarBlock, woodCrate, barrel, flowerTuft, torch, grass, lawnTuft, firepit, butterfly, firefly, ember, vine, cloud, ladder, dock, TREE_HEIGHT };
+  BL.hubModels = { cloudSeatGlow, benchCloud, SIGN_GLYPHS, CARVED_M, SIGN_ICONS, SIGN_PLANKS, SIGN_INK, SIGN_CELL, SIGN_PAD, SIGN_FRONT, AMMO_BANANA, buildJetpack, jetpack, jetFuel, jetFlame, caveMouthRim, mirrorPanel, matrixPrisonBars, sealedCaveFace, matrixLeverPlate, matrixLeverLights, matrixLeverHub, matrixLeverArm, matrixLeverGrip, matrixLeverLabels, MATRIX_GLYPHS, matrixGlyph, caveSign, postSign, CAVE_SIGN_WIDTH, CAVE_SIGN_HEIGHT, gate, caveShelves, libraryNook, libraryLamp, LIBRARY_SHELF_Y, entropyLab, bedroll, tree, bush, rock, breakableRock, voxelRock, puff, clumped, leafy, pointedLeaf, flower, FLOWER_INKS, limb, padNormals, flatInto, canopySupport, withJungle, liana, sagPoints, sprig, garland, bamboo, lashing, log, thatch, altarSlab, altarBlock, woodCrate, barrel, flowerTuft, torch, grass, lawnTuft, firepit, butterfly, firefly, ember, vine, cloud, ladder, dock, TREE_HEIGHT };
 })();

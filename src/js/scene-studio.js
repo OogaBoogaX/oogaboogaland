@@ -1605,7 +1605,7 @@
   };
   const liveGeometry = (set) => {
     for (const who of crew.cavemen.values()) set.add(who.headOpen).add(who.headClosed);
-    set.add(hubModels.jetpack()).add(hubModels.jetFlame());
+    set.add(hubModels.jetpack()).add(hubModels.jetFlame()).add(hubModels.jetFuel());
   };
   const stats = () => {
     let nodes = 0;

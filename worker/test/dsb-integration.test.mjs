@@ -135,7 +135,7 @@ test("room passes DSB wallets to the pages in their zone, and hands the live one
   assert.equal(heard(store).length - before, protocol.WALLET_BURST, "a gorilla, or a player out of DSB, sends none");
 });
 
-test("room carries an Ooga's jetpack to every page and drops it with the body", () => {
+test("room carries an Ooga's jetpack and driven pet to every page and drops both with the body", () => {
   const Room = roomClass(), room = Object.create(Room.prototype), sent = [];
   room.sockets = new Map();
   room.players = new Map(); room.chatBuckets = new Map(); room.pinTries = new Map(); room.voiceSig = new Map();
@@ -145,7 +145,11 @@ test("room carries an Ooga's jetpack to every page and drops it with the body", 
   room.players.set(1, player);
   room.scheduleFlush = () => {};
   const state = () => sent.filter(m => m.t === "state").at(-1);
-  room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0, j: 5, sg: 3 }));
+  const pet = [3.2, 6, -2, 1.5, -.4];
+  room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0, j: 5, sg: 3, f: 0, pet }));
+  assert.equal(attachment.f, 0);
+  assert.deepEqual(attachment.pet, pet);
+  assert.deepEqual(room.view(room.record(ws, attachment)).pet, pet, "late joiners see the pet after a wake");
   assert.equal(attachment.j, 5, "a room that sleeps wakes with the jetpack still on");
   assert.equal(room.view(player).j, 5, "late joiners see it");
   assert.equal(attachment.sg, 3, "and with the signature as it was");
@@ -154,16 +158,29 @@ test("room carries an Ooga's jetpack to every page and drops it with the body", 
   assert.deepEqual(state().ps, [1, 1, 6, 1, 0], "position records keep five fields");
   assert.deepEqual(state().js, [1, 5]);
   assert.deepEqual(state().sgs, [1, 3], "the snapshot lists the signature");
+  assert.deepEqual(state().fuel, [1, 0], "empty tanks reach other pages");
+  assert.deepEqual(state().pets, [1, ...pet]);
+  pet[3] = -.9;
+  room.dirty = false;
+  room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0, j: 5, sg: 3, f: 0, pet }));
+  assert.ok(room.dirty, "only the pet turned");
+  room.snapshot();
+  assert.deepEqual(state().pets, [1, ...pet]);
+  assert.deepEqual(state().ps, [1, 1, 6, 1, 0]);
   room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0 }));
   assert.equal(player.j, 0, "a pose without one takes it off");
   assert.ok(room.dirty, "taking it off without moving still schedules a snapshot");
   room.snapshot();
   assert.equal("js" in state(), false, "with nobody wearing one the snapshot carries none");
+  assert.equal("fuel" in state(), false);
+  assert.equal("pets" in state(), false, "releasing the pet clears its pose");
   assert.equal("sgs" in state(), false, "a pose without a signature clears it");
-  room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0, j: 3 }));
+  room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0, j: 3, pet }));
   room.webSocketMessage(ws, JSON.stringify({ t: "body", name: "gorilla:YellowBrokeIt" }));
+  assert.equal(player.pet, undefined, "body handoff releases the pet");
   assert.equal(player.j, 0, "another body starts without it");
-  room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0, j: 3 }));
+  room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0, j: 3, pet }));
+  assert.equal(player.pet, undefined, "a gorilla cannot drive a pet");
   assert.equal(player.j, 0, "a gorilla never wears one");
 });
 

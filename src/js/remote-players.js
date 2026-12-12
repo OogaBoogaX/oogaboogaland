@@ -477,6 +477,8 @@
       }
       const power = jet >> 1, flame = entry.jetFlame;
       cave.presentationJet.power = power;
+      cave.jetFuel = rec.jetFuel ?? 1;
+      BL.crew.showJetFuel(entry.jetNode, cave.jetFuel);
       cave.jet = jet & 1 ? cave.presentationJet : null;
       entry.jetNode.visible = (jet & 1) === 1 || rocket;
       flame.visible = entry.jetNode.visible && (power > 0 || rocket);
@@ -785,6 +787,9 @@
           if (entry.cave.pet) {
             const p = entry.cave.root.position, riding = entry.cave.riding;
             riding.x = p.x; riding.y = p.y; riding.z = p.z;
+            const pet = entry.cave.pet;
+            if (pet.remote && !rec.pet) pet.node.rotation.x = pet.restPitch;
+            pet.remote = rec.pet;
             pets.update(entry.cave, dt, !!entry.cave.hammockRest && (!rec.rest || rec.rest[1] === 2));
           }
         }

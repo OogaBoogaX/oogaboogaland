@@ -9,8 +9,6 @@
   const DEBUG = params.has("debug");
   // The banner's layout, chosen before any HUD is made: the new one (game-menu.js), or the classic one under `ui=classic`.
   document.body.dataset.ui = window.BL.gameMenu.choose(params);
-  // Local play-tests can run the donation show without emitting a paid event or changing the tally.
-  const TEST_DONATIONS = params.get("testdonations") === "1" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   // A game still being built sets `wip: true` on its scene and stays unregistered, so nothing can enter it
   // and its cave seals, unless the page opts in: ?wip=<scene id> opens that game and lands in it, wip=1 opens
   // every one. No debug needed, so anyone can play a shared link. Its saves are left alone for the day it opens. A scene
@@ -24,10 +22,6 @@
   const START_BANANAS = DEBUG && params.has("bananas") && Number.isFinite(requestedBananas) && requestedBananas >= 0
     ? Math.min(pileMod.MAX_BANANAS, Math.floor(requestedBananas))
     : 1000;
-  const requestedTestBananas = Number(params.get("b"));
-  const TEST_BANANAS = DEBUG && params.has("b") && Number.isFinite(requestedTestBananas) && requestedTestBananas >= 0
-    ? Math.min(pileMod.MAX_BANANAS, Math.floor(requestedTestBananas))
-    : 100;
   const FADE = 0.25;
   const COARSE = window.matchMedia("(pointer: coarse)").matches;
   // Choose before renderer creation so a memory-limited device never allocates high-tier targets.
@@ -341,7 +335,7 @@
     if (active && active.id !== "hub") go("hub");
   });
   const agentPlay = BL.agent.createPlay();
-  const ctx = { renderer, canvas: sceneCanvas, overlay: overlayCanvas, game, world, go, testBananas: TEST_BANANAS, agentPlay, hubPolicy: KEEP_HUB ? "keep" : "release", from: null, place: null, signal: null };
+  const ctx = { renderer, canvas: sceneCanvas, overlay: overlayCanvas, game, world, go, agentPlay, hubPolicy: KEEP_HUB ? "keep" : "release", from: null, place: null, signal: null };
   cabinetView = window.BL.arcadeView.create({ canvas: sceneCanvas, renderer, go });
   ctx.cabinet = cabinetView;
   const sceneSections = [...document.querySelectorAll("[data-scene]")];
@@ -908,15 +902,6 @@
       konamiAt = 0;
       feedPanel.toggle();
     }
-    if (TEST_DONATIONS && key === "l" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (transition) return;
-      const shown = active.previewDonation && active.previewDonation();
-      window.BL.hud.toast(shown ? "Test donation animation · real totals unchanged"
-        : active.previewDonation ? "Waiting for the local donation backend" : "Enter the mainland or Lightning Factory to preview a donation");
-      return;
-    }
     // Game scenes can expose a dedicated Agent. Hub companions are selected
     // directly; Right Shift+A never creates another gorilla there. Left Shift+A runs left.
     if ((active.agent || active.summonAgent) && e.shiftKey && rightShift
@@ -940,13 +925,10 @@
       sound.toggle();
       return;
     }
-    // L is the room's while one takes voice links (a demo tip is the scene's otherwise); H is the scene's first, for a
+    // L is the room's while one takes voice links; H is the scene's first, for a
     // forklift's horn, and the raised hand's when the scene had no use for it. Shift still counts, since it is the run key.
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
     if (key === "l" && plain && net.linkEveryone()) { e.preventDefault(); return; }
-    // Every scene's B shortcut adds demo bananas; ordinary visits leave donations to the feed, unless the scene takes the
-    // key for its own (`ownKey(e)`: B places a blackjack bet, or plays the signature of a driven Ooga that chose B for it).
-    if (key === "b" && !DEBUG && !(active.ownKey && active.ownKey(e))) return;
     const used = active.onKey(e);
     if (key === "h" && plain && !used && window.BL.reactions.toggleHand()) e.preventDefault();
     // Where the scene had no use for it, I opens the map and Shift+I shows or hides the corner minimap.
@@ -1299,7 +1281,6 @@
       startLevel: START_BANANAS,
       get bootCPU() { return bootCPU; },
       hubPolicy: ctx.hubPolicy,
-      testBananas: TEST_BANANAS,
       project: renderer.project,
       housekeep,
       go,

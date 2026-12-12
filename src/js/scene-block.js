@@ -1713,7 +1713,7 @@
     if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
     if (!e.repeat) passBlock();
   };
-  // B places a crate. The page keeps B for itself outside debug (test bananas), so it is heard here directly.
+  // B places a crate.
   // Caught first, as Tab is: a menu control left focused (the Ooga picker, a button) would otherwise take the key, and
   // only a text field keeps it.
   const onBuildKey = (e) => {
@@ -1920,6 +1920,7 @@
         a.hookHead.rotation.x = a.rope.rotation.x; a.hookHead.rotation.y = a.rope.rotation.y;
       }
       a.chute.visible = s.flight === 2;
+      BL.crew.showJetFuel(a.jet, s.fuel / C.JET_FUEL);
       a.jetFlame.visible = s.jetting;
       if (s.jetting) {
         a.jetFlame.scale.y = 0.8 + Math.random() * 0.5;
