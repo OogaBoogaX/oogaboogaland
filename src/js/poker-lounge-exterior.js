@@ -750,5 +750,5 @@
   };
   // The island's own geometries, unpacked, for the checks (test/run.mjs): the ground, the parapet and the rock.
   const isle=(r,lite)=>({ground:islandTop(r,lite),parapet:parapet(lite),rock:rock(lite)});
-  BL.pokerLoungeExterior=Object.freeze({build,gardenSteps,solids,isle,ROOF,PIER});
+  BL.pokerLoungeExterior=Object.freeze({build,gardenSteps,solids,isle,rimPoints,ROOF,PIER});
 })();

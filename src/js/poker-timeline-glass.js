@@ -338,7 +338,7 @@
       // Integrate a small bright disk. A lead line near the sill stays sharper
       // than the same line several metres further down the ray.
       const count=12;
-      ctx.globalAlpha=(wall ? .08 : .96)/count;
+      ctx.globalAlpha=(wall ? .08 : 1.26)/count;
       for(let j=0;j<count;j++){
         const radius=.027*Math.sqrt((j+.5)/count),angle=j*2.39996323;
         project(ctx,filter,p,rect,toPixel,dx+radius*Math.cos(angle),dz+radius*Math.sin(angle));
@@ -360,7 +360,7 @@
       for(let i=0;i<windows.length;i++){
         const p=windows[i].position,soft=canvas(10,10);
         soft.getContext("2d").drawImage(panes[i].filter,0,0,10,10);
-        ctx.globalAlpha=.085;ctx.filter="blur(8px)";
+        ctx.globalAlpha=.14;ctx.filter="blur(8px)";
         project(ctx,soft,p,rect,toPixel,-Math.sign(p.x)*.43,.12);
       }
     }
@@ -381,10 +381,10 @@
         const high=Math.max(p[i],p[i+1],p[i+2]),low=Math.min(p[i],p[i+1],p[i+2]);
         const peak=Math.max(1,high),chroma=(high-low)/peak;
         for(let j=0;j<3;j++){
-          const reflectance=onGlass?1:.32+.68*leaf[i+j]/160;
+          const reflectance=onGlass?1:.47+.53*leaf[i+j]/160;
           p[i+j]=255*reflectance*Math.pow(p[i+j]/peak,onGlass?1.5:1.16);
         }
-        p[i+3]*=(high/255)*(onGlass?.37+.60*chroma:.36+.49*chroma);
+        p[i+3]*=(high/255)*(onGlass?.37+.60*chroma:.46+.58*chroma);
       }
     }
     ctx.putImageData(pixels,0,0);
@@ -454,12 +454,13 @@
       ink.globalCompositeOperation="destination-in";ink.fillStyle=edges;ink.fillRect(0,0,strip.width,1);
       for(let row=0;row<haze.height;row++){
         const t=(row+.5)/haze.height;
-        c.globalAlpha=.19*(1-.66*t)*Math.min(1,(1-t)*12);
+        c.globalAlpha=.31*(1-.72*t)*Math.min(1,(1-t)*12);
         c.drawImage(strip,(left-lo+drift*t)*pixels,row,width*pixels,1);
       }
       const g=hazePanel(span,reach);
       receive(group,g,{x:p.x+dx*drop/2,y:top-drop/2,z:p.z+side*(lo+hi)/2},
         {x:Math.atan(side*dx),y:-side*Math.PI/2,z:0},[-span/2,-reach/2,span,reach],haze);
+      g.imageSurface.featherEdge=true;
     }
   };
   let atlas,vaultImage;
@@ -521,7 +522,7 @@
         win.geometry.imageSurface={canvas:tile,rect,version:1,smooth:true,tessellated:true};
         yield* BL.pokerGlassMaterial.fitSteps(win.geometry.imageSurface,p.x*source.x>0?"sun":"shade",slice);
         shafts(group,win,filter,rect,r,lite);
-        const intensity=p.x*source.x>0?.64:.29;
+        const intensity=p.x*source.x>0?.89:.38;
         group.lights.set([r.x+p.x-Math.sign(p.x)*.26,r.y+rect[1]+.48,r.z+p.z,13.2,
           intensity*colour[0]*.84,intensity*colour[1]*.94,intensity*colour[2],0],o);
       }

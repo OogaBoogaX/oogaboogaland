@@ -1,10 +1,9 @@
 // Ember Den's bridge to the chapel's island, laid out by `BL.pokerCrossing`. A white marble deck on the walkway's level
-// leaves the west terrace through its balustrade's gap, runs out over the pool, past its far edge and on over open
-// space to the island's rim; the promenade's bronze rings and gold diamonds follow it out on white marble kerbs
-// either side, standing on the gap's newels' line. Over the water marble piers carry it down to the pool's bed, the
-// last short of the water's edge (`WATER_EDGE_Z`); from that last bent on, a shallow timber truss runs along under each
-// kerb, so the deck over space reads as a built span and not a plank in the air (the island's roots cradle it). Low
-// lanterns line the kerbs below the post lamps. Their separate flames glow without using point lights.
+// leaves the west terrace through its balustrade's gap and crosses the pool to the island's rim. The promenade's
+// bronze rings and gold diamonds follow it out on white marble kerbs in line with the gap's newels. Marble piers
+// stand on the pool bed before WATER_EDGE_Z. From the last bent to the landing a shallow timber truss runs under
+// each kerb, with water outside both kerbs. Low lanterns line the kerbs below the post lamps. Their separate
+// flames glow without using point lights.
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene, K = BL.pokerMarble, G = BL.pokerGlazing, C = BL.pokerCrossing;
@@ -28,11 +27,11 @@
   // The deck in two parts, split at the fog bank's front face (`BANK.z1`, a span boundary): `far` false the part out
   // of the bank, true the part inside it. Both parts meet under the same distance haze.
   const SPLIT = C.BANK.z1, NEAR_BAYS = Math.round((C.HEAD_Z - SPLIT) / SPAN);
-  // The bents' lines: every other span over the water, each wholly short of the water's edge (a bent is 0.8 m deep).
+  // The bents' lines: every other span, each wholly short of WATER_EDGE_Z (a bent is 0.8 m deep).
   const PIERS = Object.freeze(Array.from({ length: SEGMENTS }, (_, k) => k).filter(k => k >= 2 && !(k & 1) && C.HEAD_Z - k * SPAN - 0.4 > C.WATER_EDGE_Z)
     .map(k => C.HEAD_Z - k * SPAN));
   // The truss under the kerbs, from the last bent to the landing: its chords' outer faces, its bottom at about a metre
-  // under the deck's top, and the first span it carries. TRUSS_Y is the lowest anything on the deck reaches over space.
+  // under the deck's top, and the first span it carries. TRUSS_Y marks the bottom of the span beyond the last pier.
   const TRUSS_Y = C.DECK_Y - 1, TRUSS_TOP = C.DECK_Y - 0.36, TRUSS_FROM = Math.round((C.HEAD_Z - PIERS[PIERS.length - 1]) / SPAN), TIMBER = BRONZE;
   const body = (lite, far) => once("body:" + lite + ":" + far, () => {
     const parts = [], deck = [], y = C.DECK_Y, h = y - UNDER;
