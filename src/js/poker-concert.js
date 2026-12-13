@@ -1021,10 +1021,9 @@
  // once, then turn its length along the neck. The wrist stays underneath.
  const span=size*scale;
  const plane=height=>(x,y,z)=>[x*span,(y-.634)*span,(z-height)*span];
- const neck=plane(.18);
+ const pivotZ=violin?.09:.18,neck=plane(pivotZ);
  const origin=map(0,.634,.18);
- const wrist=cello ? map(.135*size,.634-.042*size,.18-.208*size) :
-   map(.09*size,.634-.094*size,.18-.37*size);
+ const wrist=cello ? neck(.135,.592,-.028) : neck(.09,.54,-.19);
  const fingerTurn=quat.create();
  hand.quaternion=quat.create();
  hand.quaternion.set([-Z[1],Z[0],0,1+Z[2]]);
@@ -1069,14 +1068,15 @@
    M.face(g,rings[rings.length-1],rgb,{emissive:.50});
    return g;
  };
+ const heelX=cello?.14:.129;
  if(cello){
-   palmMesh.push(bolster(neck,.14,.636,.028,.217,.326,.217,skin),
+   palmMesh.push(bolster(neck,heelX,.636,.028,.217,.326,.217,skin),
      bolster(neck,.047,.629,-.053,.182,.206,.131,skin),
      digit([[.075,.617,-.05,.053],[-.014,.641,-.068,.043],
        [-.077,.662,-.019,.034],[-.068,.673,.027,.023]],finger));
  }else{
    // The thumb opposes the knuckle ridge from underneath the neck.
-   palmMesh.push(bolster(neck,.129,.614,-.053,.244,.407,.291,skin),
+   palmMesh.push(bolster(neck,heelX,.614,-.053,.244,.407,.291,skin),
      bolster(neck,.034,.626,-.107,.238,.276,.155,skin),
      digit([[.098,.619,-.078,.067],[.013,.654,-.09,.057],[-.068,.652,-.054,.05],
        [-.087,.659,.024,.044],[-.082,.669,.094,.038],[-.067,.68,.137,.022]],finger));
@@ -1087,7 +1087,7 @@
  const depth=(rootZ-heelZ)*span,atRoot=plane(rootZ);
  const palm=put(hand,null,0,0,(heelZ-.18)*span);
  const back=put(palm,bolster(plane(heelZ),reachX,.634,(rootZ+heelZ)/2,
-   .184,cello?.255:.293,rootZ-heelZ+.067,"#1e1e20"));
+   violin?.214:.184,violin?.354:cello?.255:.293,rootZ-heelZ+.067,"#1e1e20"));
  const ridge=[bolster(atRoot,reachX+.008,.651,.098,.157,cello?.249:.301,.145,"#1e1e20")];
  const knuckles=put(palm,null,0,0,depth);
  // Keep the first ring inside the pad even at full cello extension.
@@ -1103,8 +1103,7 @@
    fingers.push(n);
  }
  knuckles.geometry=M.merge(...ridge);
- put(hand,M.merge(...palmMesh));
- leftArm(...wrist);
+ const heel=put(hand,M.merge(...palmMesh),0,0,(pivotZ-.18)*span);
  const bowArm=arm(-1);
  const axis=X.map(n=>cello?n:-n),contact=map(0,-.026,.181);
  const at=(d,lift=0,along=0)=>axis.map((n,k)=>d*n+Z[k]*lift+Y[k]*along);
@@ -1304,16 +1303,28 @@
    point(middleBone,mx,my,mz,lx,ly,lz);
    point(distal,lx,ly,lz,p.x+end[0],p.y+end[1],p.z+end[2]);
 
-   // Slide only as far as the neck joint. Keep the thumb opposed to
-   // the palm, even on the outer strings. Beyond the joint the knuckles
-   // rise over the edge and the fingers reach toward the bridge.
+   // Slide to the neck joint, then roll the violinist's heel up around
+   // the neck. At the top of the range the thumb clears the side first,
+   // then its pad slides in under the neck. Carry the cuff with the heel.
    const shift=scored ? pose.shift : 0;
    const slide=Math.min(shift,cello?.054:.033),extra=(shift-slide)*scale;
    const h=hand.position;
    h.x=origin[0]-Y[0]*slide*scale;
    h.y=origin[1]-Y[1]*slide*scale;
    h.z=origin[2]-Y[2]*slide*scale;
-   const wx=wrist[0]-Y[0]*slide*scale,wy=wrist[1]-Y[1]*slide*scale,wz=wrist[2]-Y[2]*slide*scale;
+   const turn=violin ? smooth(extra,0,.37*span) : 0;
+   // Lead with the heel mid-shift. Once the pad is underneath, stop
+   // lowering it so the hand pivots on the pad instead of just the tip.
+   const wrap=violin ? Math.min(1.33,3.64*extra/span+.32*turn*(1-turn)) : 0;
+   const drop=.06*smooth(wrap,0,.94)*span;
+   heel.rotation.y=-wrap;
+   heel.position.x=.014*smooth(wrap,.98,1.32)*span;
+   heel.position.y=-.059*turn*span;
+   heel.position.z=(pivotZ-.18)*span-drop;
+   const s=Math.sin(heel.rotation.y),c=Math.cos(heel.rotation.y);
+   quat.rotateVec(rotated,hand.quaternion,c*wrist[0]+s*wrist[2]+heel.position.x,wrist[1]+heel.position.y,
+     c*wrist[2]-s*wrist[0]+heel.position.z);
+   const wx=h.x+rotated[0],wy=h.y+rotated[1],wz=h.z+rotated[2];
    if(waistHold){
      const u=lower, q=held.quaternion, pos=held.position;
      // Both scrolls settle at the same angle from different playing angles.
@@ -1331,15 +1342,19 @@
      }
      leftArm(wx,wy,wz);
    }
-   // Lean from the heel, leaving the thumb wrapped around the neck.
-   // Extend the back of the hand to the ridge without scaling the fingers.
+   // Lean from the leading edge of the rolled heel. Subtract its travel
+   // from the reach so the ridge still lands at the same place.
    // On a long fourth-finger reach, carry the palm a little farther
    // and level the knuckles so the index does not hook back over them.
    const pinky=scored ? pose.press[3] : 0, stretch=pinky*extra;
    const rock=scored ? pose.vibrato*detail*span : 0;
    const advance=.58*extra+.1*stretch+.006*rock,rise=.4*extra-.08*stretch;
-   const length=Math.hypot(advance,depth+rise);
-   palm.rotation.x=Math.atan2(advance,depth+rise);
+   const heelRise=((pivotZ-heelZ)*(1-c)-heelX*s)*span-drop;
+   palm.position.y=heel.position.y-.048*turn*span;
+   palm.position.z=(heelZ-.18)*span+heelRise;
+   const forward=advance+palm.position.y,upward=depth+rise-heelRise;
+   const length=Math.hypot(forward,upward);
+   palm.rotation.x=Math.atan2(forward,upward);
    knuckles.rotation.x=-.65*pinky*palm.rotation.x;
    const knuckleTilt=palm.rotation.x+knuckles.rotation.x;
    const sin=Math.sin(knuckleTilt),cos=Math.cos(knuckleTilt);
