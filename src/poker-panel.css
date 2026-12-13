@@ -426,7 +426,7 @@ body[data-ui="next"] #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-
 }
 
 @media(orientation:portrait) {
-  .rail-caption {top:auto;bottom:25%;font-size:.7rem}
+  .rail-caption {top:calc(env(safe-area-inset-top,0px) + 4rem)}
 }
 
 .rail-pass {
@@ -531,6 +531,21 @@ body[data-ui="next"] #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-
   .rail-ticket[data-page=edition] :is(p,output) {margin:.6rem 0}
   .rail-ticket[data-page=edition] canvas {margin-top:.6rem;max-width:26rem;margin-inline:auto}
 }
+
+/* The brass exit tab stays within reach from the aisle and window seats. */
+#poker .rail-exit {
+  position:fixed;top:calc(env(safe-area-inset-top,0px) + 3.85rem);left:calc(env(safe-area-inset-left,0px) + .85rem);
+  pointer-events:auto;cursor:pointer;min-height:44px;padding:.48rem .88rem;border:3px double #dcb572;
+  background:linear-gradient(#284943,#102421);color:#ffe3aa;font:700 .93rem var(--ui-font);
+  box-shadow:0 3px 9px #0007
+}
+#poker .rail-exit::before,#poker .rail-ticket button.rail-leave::before {content:"←";margin-right:.5rem}
+#poker .rail-ticket button.rail-leave {color:#ffdfa1;border-color:#ba955e}
+#poker .rail-exit:focus-visible {outline:3px solid #8cf9f5;outline-offset:2px}
+#poker:has(.rail-ticket[open]) .rail-exit {visibility:hidden}
+#poker:has(.rail-exit:not([hidden])) .rail-caption {top:calc(env(safe-area-inset-top,0px) + 7rem)}
+#poker .rail-ticket[data-page=exit] > button {width:100%;margin:.29rem 0}
+#poker .rail-ticket[data-page=exit] .rail-pass {margin-top:1.2rem}
 
 /* The passenger looks at the real instrument. Keep its sight line clear. */
 body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not([hidden])) :is(#message-log,#minimap) {visibility:hidden}

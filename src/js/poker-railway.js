@@ -314,7 +314,7 @@
       armR.rotation.x=-(cook?1.29:1.02)-.16*gesture+.031*Math.sin(t*1.5);
       armL.rotation.x=-.27-gesture*1.43-.075*Math.sin(t*1.6);
       armL.rotation.z=.05+gesture*.23;
-      w.bend("L",-gesture*.57);
+      w.bend("L",-gesture*(role===-3?1.44:.57));
       if(!w.fitted)item.rotation.x=-armR.rotation.x-a.chest.rotation.x;
     };
     pose(0,true);
@@ -323,12 +323,12 @@
   const trackX=z=>17+.003*z*z;
   // Draw an orthographic height field from the valley floor back to the
   // divide. Each column only exposes rock above the nearest visible slope.
-  // The two passes share the moonlit relief. The coaches get a sunlit one.
-  const alpine=function* (lite,night){
-    const W=night?(lite?1280:1920):lite?800:1600,H=night?W/4:W/5,scale=W/1280;
+  // This sunlit panorama travels with the carriage windows.
+  const alpine=function* (lite){
+    const W=lite?800:1600,H=W/5,scale=W/1280;
     const canvas=document.createElement("canvas");canvas.width=W;canvas.height=H;
     const c=canvas.getContext("2d"),map=c.createImageData(W,H),pixels=map.data;
-    const rand=BL.math.mulberry32(night?2309:6102),grid=new Float32Array(256*256);
+    const rand=BL.math.mulberry32(6102),grid=new Float32Array(256*256);
     for(let i=0;i<grid.length;i++)grid[i]=rand()*2-1;
     const noise=(x,z)=>{
       const i=Math.floor(x),j=Math.floor(z),a=(j&255)*256,b=((j+1)&255)*256;
@@ -336,12 +336,8 @@
       const u=dx*dx*(3-2*dx),v=dz*dz*(3-2*dz);
       return (grid[a+l]*(1-u)+grid[a+r]*u)*(1-v)+(grid[b+l]*(1-u)+grid[b+r]*u)*v;
     };
-    // Keep a saddle at the setting sun. Let the portal ridges fall away
-    // to the water on both ends instead of ending in vertical cliffs.
-    const divide=night?
-      [[0,340],[92,244],[174,191],[208,194],[279,137],[303,152],[357,93],[376,115],[395,113],[449,161],[497,186],
-        [535,159],[564,131],[584,148],[616,166],[640,158],[699,108],[734,82],[746,103],[789,124],[854,184],
-        [893,153],[918,164],[983,128],[1040,176],[1074,176],[1172,234],[1280,340]]:
+    // Keep a saddle at the setting sun.
+    const divide=
       [[0,162],[121,119],[226,178],[314,134],[363,143],[403,110],[421,117],[472,166],[536,198],[592,165],[641,144],[665,147],[710,107],[732,114],[761,130],[790,155],[872,114],[947,173],[1073,119],[1174,145],[1280,126]];
     const profile=new Float32Array(W),top=new Int16Array(W).fill(H);
     for(let i=0,j=1;i<W;i++){
@@ -352,12 +348,9 @@
     }
     yield;
     let row=new Float32Array(W),near=new Float32Array(W);
-    // The lower slopes sit behind the forest. Sample them at half density.
-    const depth=night?216:159,interval=night?1.25:1/scale;
-    const sun=night?0:Math.floor(536*scale);
+    const depth=159,step=1/scale,sun=Math.floor(536*scale);
     // Warp the divide in both axes. A fold splits into smaller ridges as it
     // descends, with flatter snowfields between the exposed rock faces.
-    let step=interval;
     for(let k=0,z=depth;z>=0;k++,z-=step){
       for(let i=0;i<W;i++){
         const x=i/scale;
@@ -381,162 +374,318 @@
           const dz=(near[i]-y)/step,up=1/Math.sqrt(1+dx*dx+dz*dz);
           const light=Math.max(0,Math.min(1,(.46-side*dx)*up))*Math.max(0,1-(y-horizon)*.4);
           const snow=Math.max(0,Math.min(1,(up-.44)*4.4+(151-y)*.028+noise(i/13,z/17)*.59));
-          const haze=Math.max(0,Math.min(1,(y-144+12*noise(i/W*17,y/11))/95));
           const ice=snow*(.27+.73*light);
-          const shade=night?19+14*up+34*light+142*ice:36+51*light+103*ice;
-          const red=night?shade*(1-.69*haze)+28*haze:shade+light*43;
-          const green=night?red+11+7*haze+ice*10:shade+2+light*14;
-          const blue=night?red+28+6*haze+ice*9:shade+22-light*20;
+          const shade=36+51*light+103*ice;
+          const red=shade+light*43;
+          const green=shade+2+light*14;
+          const blue=shade+22-light*20;
           for(let m=top[i]-1;m>=t;m--){
             const p=(m*W+i)*4;
             pixels[p]=red;pixels[p+1]=green;pixels[p+2]=blue;
-            pixels[p+3]=night?255:Math.min(250,Math.max(118,315-y*.83)+snow*16);
+            pixels[p+3]=Math.min(250,Math.max(118,315-y*.83)+snow*16);
           }
           top[i]=t;
         }
       }
       const temp=near;near=row;row=temp;
-      step=night && z>85?2*interval:interval;
       if(!(k%5))yield;
     }
     c.putImageData(map,0,0);
     return canvas;
   };
-  // A second relief at the timberline moves independently of the snow
-  // peaks. Build its wooded slopes once, including the low quality tier.
-  const timberline=function* (lite){
-    const W=lite?1280:1920,H=W/5,rand=BL.math.mulberry32(4105);
-    const canvas=document.createElement("canvas");canvas.width=W;canvas.height=H;
-    const c=canvas.getContext("2d"),map=c.createImageData(W,H),pixels=map.data;
-    const line=new Float32Array(W),crest=new Int16Array(W);
-    // Fill only the visible interval between successive ridges. Narrow
-    // shadowed ravines and firs break through the banks of valley mist.
-    for(let layer=3;layer>=0;layer--){
-      const phase=layer*4.9,scale=W/1280;
-      let slope=0,rise=0;
-      for(let i=0;i<W;i++){
-        const x=i/scale;
-        slope=slope*.84+rand()-.5;rise=rise*.973+slope;
-        line[i]=scale*(96+layer*24+24*Math.sin(x*.014+phase)+8*Math.sin(x*.047-phase)+rise*.4+
-          Math.max(0,Math.abs(x-640)-498)*1.56);
+  // The portal's local +Z faces the station. A continuous vault sits
+  // behind the jointed stonework so the sky never shows through a seam.
+  const bore=16;
+  const tunnel=function* (){
+    const p=[],n=19;
+    const course=(inner,outer,z,depth,color,e,gap=0)=>{
+      const point=(r,a)=>[r*Math.cos(a),4+r*Math.sin(a)];
+      for(let k=0;k<n;k++){
+        const a=k*pi/n+gap,b=(k+1)*pi/n-gap;
+        const block=M.prism([point(inner,a),point(outer,a),point(outer,b),point(inner,b)],
+          depth,Array.isArray(color)?color[k%color.length]:color,e);
+        p.push(M.moved(block,0,0,z));
       }
-      for(let i=0;i<W;i++){
-        const x=i/scale,high=line[i],low=layer===3?H:crest[i];
-        const tree=(1+(3.6+layer*1.6)*rand()**3)*scale;
-        const top=Math.max(0,Math.floor(high-tree));
-        crest[i]=Math.min(top,low);
-        let pine=rand()*7;
-        const fold=Math.sin(x*.082)*3+Math.sin(x*.023)*7;
-        for(let j=top;j<low;j++){
-          const y=(j-high)/scale,k=(j*W+i)*4;
-          pine=pine*.73+(rand()-.5)*6;
-          const mist=Math.max(0,Math.min(1,(y+fold)/43));
-          const shade=29-layer*6.5+(22-layer*4)*mist+pine+1.8*Math.sin(x*.21+y*.05);
-          pixels[k]=shade;pixels[k+1]=shade+13-layer+mist*5;
-          pixels[k+2]=shade+29-layer*3+mist*8;pixels[k+3]=255;
-        }
-        if(i%256===255)yield;
+    };
+    // Abutment continues down past the lake. The track bed meets the
+    // last viaduct span and the rails follow the bend into the mountain.
+    p.push(box(0,-7,-7,14,13.44,17,"#293649",.56),box(0,-.48,.74,13.8,.36,1.91,"#657282",.49));
+    for(let k=0;k<7;k++){
+      const shift=k%2?.7:0;
+      for(let j=-2;j<=2;j++)p.push(box(j*2.61+shift,-1.12-k*.86,1.51,2.57,.82,.17,
+        (k+j)%2?"#354050":"#2f3b51",.54));
+    }
+    for(const s of [-1,1]){
+      p.push(box(s*5.91,-4,.65,1.93,7.2,2.62,"#2f3e4a",.5),
+        box(s*5.91,-.76,.72,2.09,.28,2.84,"#695646",.65));
+      p.push(box(s*5.59,3.94,-7.8,2.59,8.6,17,"#212633",.62));
+      for(let k=0;k<9;k++){
+        const x=s*5.67,y=.37+k*.91;
+        p.push(box(x,y,.45,2.59,.86,1.6,k%3===0?"#617082":"#526175",.59));
+        for(const d of [-1,1])p.push(box(x+d*.98,y,1.29,.32,.86,.18,"#758393",.6));
+      }
+      for(const y of [.21,3.97,7.86,8.38])p.push(box(s*5.67,y,.56,2.85,.22,1.8,"#867364",.68),
+        box(s*5.67,y+.1,.55,2.91,.063,1.89,gold,.81));
+      // Recessed fluted brass lanterns and copper cap roofs.
+      const x=s*5.67;
+      p.push(box(x,4.18,1.33,1.27,5.94,.18,iron),box(x,4.18,1.46,.63,4.85,.19,"#ffd795",.94),
+        box(x,4.18,1.57,.29,4.81,.05,"#fff0c4",1));
+      for(const d of [-1,1])p.push(box(x+d*.41,4.18,1.55,.079,5.23,.15,gold,.7));
+      for(const y of [1.65,2.1,4.18,6.26,6.71])p.push(box(x,y,1.59,.97,.11,.18,copper,.6));
+      p.push(M.moved(M.lathe({profile:[[1.29,0],[.76,.45],[.62,.52],[.54,.56],[.54,1.22],[.74,1.28],[.18,1.68],[0,1.89]],
+        segments:8,color:"#497069",emissive:.63}),x,8.49,.47),drum(x,9.07,.47,.57,.61,cream,.96));
+    }
+    course(4.28,5.44,-.22,1.84,"#262733",.6);
+    course(4.17,5.32,.72,.94,["#778798","#87939f","#687a8f","#8d8c91"],.69,.005);
+    course(4.08,4.21,1.15,.24,gold,.76);
+    course(5.32,5.48,.81,.33,"#ab764d",.74);
+    yield;
+    const brick=["#855d48","#594339","#493b36","#312d32","#272530","#1b1e28","#151a22","#10141e"];
+    for(let i=0;i<brick.length;i++){
+      const z=-i*2-1,e=.72-i*.04;
+      course(4.29,4.58,z,2.015,brick[i],e);
+      if(!(i%2))course(4.07,4.32,z,.37,i?"#524d4d":"#a07756",e,.003);
+      for(const s of [-1,1]){
+        p.push(box(4.25*s,1.89,z,.22,4.3,2.01,brick[i],e));
+        if(i%2)continue;
+        p.push(box(4.17*s,1.9,z,.28,4.2,.37,i?"#524d4d":"#a07756",e),
+          box(3.95*s,2.56,z,.32,1.03,.48,iron),box(3.86*s,2.56,z,.31,.69,.34,"#ffbd67",1-i*.076),
+          box(3.86*s,2.56,z,.32,.066,.36,copper),box(3.89*s,3.12,z,.56,.14,.64,gold,e));
       }
     }
-    c.putImageData(map,0,0);
-    return canvas;
+    p.push(box(0,4,-bore,10,9,.26,"#070d16",.8));
+    return mesh(...p);
+  };
+  const tunnelTrack=side=>{
+    const p=[],bend=z=>-side*.00265*z*z;
+    for(let z=0;z<bore;z++){
+      const e=.79-.039*z;
+      if(z)p.push(box(bend(z),-.19,-z,4.56,.18,.44,wood,e));
+      for(const s of [-1,1]){
+        const x=1.27*s;
+        p.push(beam(x+bend(z),0,-z,x+bend(z+1),0,-z-1,.15,"#c69867",e));
+      }
+    }
+    return mesh(...p);
+  };
+  // A shoulder of fractured granite wraps the arch, rising behind the
+  // coping and dropping away into the two wooded banks.
+  const outcrop=(rock,lite)=>{
+    const g=M.geometry(),trees=M.geometry(),n=lite?48:92,rows=12;
+    let spine=0;
+    for(let k=0;k<=n;k++){
+      const a=k*pi/n,c=Math.cos(a),h=Math.sin(a);
+      spine=spine*.68+rock()-.5;
+      const rise=spine+Math.sin(a*7)*.83+Math.sin(a*13)*.4;
+      for(let j=0;j<=rows;j++){
+        const u=j/rows,d=Math.min(1,u*5),r=4.89+u*10.76;
+        const x=r*c+d*(rock()-.5)*.52,z=-.19-18*u*u-(rock()*.97+spine*.52+.52)*d;
+        const y=4+4.89*h+d*(rise*h+rock()*.58)+u*(8*h-6)+h*Math.sin(pi*u)*2.23;
+        const v=M.pushVert(g,x,y,z);
+        if(j && k){
+          const b=v-rows-1,t=Math.floor(18+rock()*13+j*1.27+9*c+5*spine);
+          const frost=h>.61 && j>4 && rock()<.19?24:0;
+          M.face(g,[b-1,b,v-1],[t,t+10,t+21],{emissive:.73});
+          M.face(g,[v-1,b,v],[t+frost,t+12+frost,t+26+frost],{emissive:.77});
+        }
+        if(j>=4 && j<=10 && h>.24 && rock()<.46)
+          fir(trees,x,y-.28,z,.76+rock()**2*2.95,rock);
+      }
+    }
+    return M.merge(g,trees);
+  };
+  // Set each chalet on its own stone plinth. Keep the overhanging
+  // eaves, shutters and balcony rails in relief for oblique views.
+  const chalet=(p,x,y,z,rand,lite)=>{
+    const w=1.14+rand()*.45,h=1.28+rand()*.39,rise=.66+rand()*.63;
+    const paint=["#944b36","#3d615b","#ae7954","#785145"][Math.floor(rand()*4)];
+    const snow="#acbfd0",oak="#482b26",wall=rand()<.5?"#836a59":"#635f60";
+    const part=(u,v,d,b,a,l,col,e=.62)=>p.push(box(x+u,y+v,z+d,b,a,l,col,e));
+    part(0,-.81,0,2*w,1.62,2.5,wall);
+    part(0,-2.94,0,2*w+.23,2.84,2.86,"#37394a");
+    part(0,-1.58,.15,2*w+.39,.17,3.08,"#696364");
+    part(0,-1.46,1.51,2*w+.34,.08,.46,snow);
+    part(0,-.92,1.31,.59,1.16,.17,oak);
+    part(0,-.92,1.41,.43,1.13,.07,paint);
+    part(0,-.67,1.46,.24,.31,.045,"#ffbb6c",.91);
+    part(0,-.68,1.49,.037,.34,.025,wood);
+    part(.16,-1,1.47,.055,.069,.05,gold);
+    if(!lite)for(let j=0;j<4;j++)part(0,-1.89-j*.32,1.42,w*2+.23,.034,.13,"#51505b");
+    part(0,h*.5,0,w*2,h,2.53,paint);
+    part(0,0,.18,w*2+.28,.16,2.94,oak);
+    part(0,h,0,w*2+.33,.17,2.78,oak);
+    p.push(M.moved(M.prism([[-w,0],[w,0],[0,rise]],2.5,paint,.63),x,y+h,z));
+    const slope=Math.atan2(rise,w),len=(w+.32)/Math.cos(slope);
+    for(const s of [-1,1]){
+      const cx=x+s*(w+.32)/2,cy=y+h+rise-len*Math.sin(slope)/2;
+      p.push(M.moved(M.turnedZ(box(0,0,0,len+.07,.17,3.17,iron,.62),-s*slope),cx,cy,z),
+        M.moved(M.turnedZ(box(0,0,0,len+.05,.087,3.2,snow,.71),-s*slope),cx,cy+.13,z),
+        beam(x,y+h+rise,z+1.61,x+s*(w+.27),y+h-.27*Math.tan(slope),z+1.61,.11,oak,.77));
+      part(s*(w-.09),(h-1.52)*.5,1.28,.12,h+1.52,.14,oak);
+      p.push(beam(x+s*w*.81,y-.61,z+1.31,x+s*w*.81,y-.04,z+1.69,.091,oak,.63));
+      part(s*w*.8,-.27,1.45,.106,.5,.35,oak);
+      if(!lite){
+        part(s*(w+.01),h*.49,.04,.05,.58,.61,fire,.83);
+        part(s*w*.46,h+rise*.2,1.26,.079,rise*.5,.09,oak);
+      }
+    }
+    const flue=(rand()<.5?-.58:.58)*w;
+    part(flue,h+rise-.17,-.36,.32,1.42,.44,"#734039");
+    part(flue,h+rise+.48,-.36,.43,.17,.53,iron);
+    part(flue,h+rise+.58,-.36,.45,.06,.56,snow);
+    part(0,h+rise*.33,1.27,.31,.28,.08,oak);
+    part(0,h+rise*.33,1.32,.19,.19,.045,rand()>.4?fire:iron,.89);
+    const panes=rand()>.48?3:2;
+    for(let i=0;i<panes+2;i++){
+      const low=i>=panes,u=low?(i===panes?-1:1)*w*.52:(i-(panes-1)*.5)*w*1.21/(panes-1);
+      const v=low?-.75:h*.51;
+      const lit=rand()>(low?.49:.13);
+      part(u,v,1.29,.55,.81,.1,oak);
+      part(u,v,1.36,.435,.69,.058,lit?(rand()<.45?"#ffac57":"#ffdf99"):"#263446",lit?1:.66);
+      part(u,v,1.4,.043,.72,.044,oak);
+      part(u,v+.084,1.401,.47,.043,.044,oak);
+      if(!lite){
+        for(const s of [-1,1])part(u+s*.333,v,1.32,.107,.75,.09,low?paint:oak);
+        part(u,v-.407,1.38,.71,.068,.21,snow,.75);
+      }
+    }
+    if(!lite)for(let i=0;i<5;i++)part(0,h*(i+.5)/5,1.267,2*w,.032,.021,oak);
+    part(0,.46,1.61,w*2+.17,.071,.09,oak);
+    part(0,.51,1.61,w*2+.18,.036,.1,snow,.78);
+    for(let j=-5;j<=5;j++)part(w*j/5,.25,1.61,.066,.45,.076,oak);
+  };
+  // Broken tiers of branches catch the moon on their upper edges.
+  const fir=(g,x,y,z,h,rand)=>{
+    const shade=8+Math.floor(rand()*12);
+    for(let j=0;j<6;j++){
+      const w=h*(.25-j*.032)*(.84+rand()*.28),base=y+h*(j*.134-.06);
+      const a=M.pushVert(g,x-w,base,z);
+      M.pushVert(g,x,base+h*(.32-j*.007),z-.04);
+      M.pushVert(g,x+w,base+.033*h,z);
+      M.pushVert(g,x+w*(rand()-.5),base-h*.066,z+w*.74);
+      M.face(g,[a+3,a+1,a],[shade,shade+15,shade+21],{emissive:.88});
+      M.face(g,[a+2,a+1,a+3],[shade,shade+7,shade+11],{emissive:.71});
+    }
+  };
+  // One continuous divide around the basin, in degrees from due east.
+  // Each sector faces the station so the firs use the same upright
+  // branch geometry as the shoulders of the two tunnels.
+  const skyline=[[-144,-14],[-123,13],[-115,19],[-110,17],[-104,29],[-100,26],[-97,33],[-94,31],[-92,32],[-87,21],
+    [-82,29],[-79,30],[-75,37],[-71,28],[-67,25],[-60,21],[-53,26],[-50,24],[-44,19],[-36,15],[-27,22],
+    [-20,23],[-12,28],[-8,24],[1,19],[7,20],[14,15],[25,19],[32,28],[35,26],[39,30],[49,17],
+    [56,23],[60,22],[65,29],[68,30],[71,34],[77,24],[81,26],[84,24],[89,30],[91,31],[94,37],[96,33],[99,32],[105,21],[110,26],[114,31],[122,16],[144,-14]];
+  const mountains=function* (root,lite){
+    const rand=BL.math.mulberry32(2309),grid=new Float32Array(1024);
+    for(let i=0;i<grid.length;i++)grid[i]=rand()*2-1;
+    const noise=x=>{
+      const k=Math.floor(x),t=x-k;
+      return grid[k&1023]*(1-t)+grid[(k+1)&1023]*t;
+    };
+    // A cold skylight fills the shadowed rock. Snow settles on shelves
+    // and retreats from the steep faces, even above the snow line.
+    let sunX,sunZ;
+    const facet=(g,a,b,c,woods)=>{
+      const v=g.verts,i=a*3,j=b*3,k=c*3;
+      const x=v[j]-v[i],y=v[j+1]-v[i+1],z=v[j+2]-v[i+2];
+      const dx=v[k]-v[i],dy=v[k+1]-v[i+1],dz=v[k+2]-v[i+2];
+      const nx=y*dz-z*dy,ny=z*dx-x*dz,nz=x*dy-y*dx;
+      const norm=1/Math.sqrt(nx*nx+ny*ny+nz*nz);
+      const light=Math.max(0,(ny*.69+nx*sunX+nz*sunZ)*norm);
+      const h=(v[i+1]+v[j+1]+v[k+1])/3;
+      const ice=woods?0:BL.math.clamp((h-27.4)*.145+ny*norm*1.31+rand()*.22-.75,0,1);
+      const mist=BL.math.clamp(1-h/19,0,1);
+      const t=Math.round((woods?13+light*15:21+light*28+ice*(31+78*light))+mist*8+rand()*5);
+      M.face(g,[a,b,c],[t,t+12,t+(woods?23:32)],{emissive:.84});
+    };
+    const n=lite?36:72,rows=lite?10:16;
+    let crest=1;
+    for(let sector=0;sector<6;sector++){
+      const g=M.geometry(),trees=M.geometry(),mid=sector*48-120;
+      const azimuth=mid*pi/180;
+      sunX=.65*Math.sin(azimuth)+.32*Math.cos(azimuth);
+      sunZ=.65*Math.cos(azimuth)-.32*Math.sin(azimuth);
+      for(let i=0;i<=n;i++){
+        const angle=mid-24+i*48/n,r=(angle-mid)*pi/180;
+        while(angle>skyline[crest][0])crest++;
+        const a=skyline[crest-1],b=skyline[crest];
+        const peak=a[1]+(b[1]-a[1])*(angle-a[0])/(b[0]-a[0]);
+        const top=peak+1.56*noise(angle*.43)+.77*noise(angle*1.3);
+        const shoulder=Math.min(top-1,13.6+4.1*noise(214+angle*.124)+1.44*noise(angle*.59));
+        for(let j=0;j<=rows;j++){
+          const u=j/rows,low=j>rows-4;
+          const h=low?shoulder-(j-rows+4)**2*1.78:top+(shoulder-top)*j/(rows-4)-Math.sin(j*pi/(rows-4))*2.08;
+          // Long flutes break into narrow ribs on the descent. Match
+          // boundary vertices exactly, including across sector joins.
+          const sweep=angle+u*noise(angle*.073)*7;
+          const fold=5*noise(sweep*.26)+2.3*noise(sweep*.71+u*2)+1.07*noise(sweep*1.67-u);
+          const radius=115-47*u+fold+noise(angle*2.3+j*47)*.61;
+          const y=h+(j?noise(angle*1.54+j*31)*.89:0);
+          const bearing=r+Math.sin(j*.39+angle*.256)*Math.sin(i*pi/n)*.021;
+          const v=M.pushVert(g,radius*Math.sin(bearing),y,-radius*Math.cos(bearing));
+          if(i && j){
+            const q=v-rows-1;
+            if(rand()<.5){
+              facet(g,q-1,q,v-1,low);facet(g,v-1,q,v,low);
+            }else{
+              facet(g,q-1,q,v,low);facet(g,q-1,v,v-1,low);
+            }
+          }
+          if(i && j>=rows-5 && j<rows && y>0 && rand()<(j===rows-5?.39:.84)){
+            const size=1.18+rand()**2*3.64;
+            fir(trees,(radius-.09)*Math.sin(bearing),y-.33,-(radius-.09)*Math.cos(bearing),size,rand);
+          }
+        }
+        if(i%16===15)yield;
+      }
+      add(root,mesh(g,trees),24,0,0,-azimuth-pi/2);
+      yield;
+    }
   };
   const landscape=function* (root,lite){
     const rand=BL.math.mulberry32(1789);
-    // Project both bakes onto folded terrain. They already include their
-    // own moonlight, so don't apply the indoor ambient light a second time.
-    const relief=(canvas,w,h,n,seed)=>{
-      const g=M.geometry(),rock=BL.math.mulberry32(seed);
-      for(let k=0;k<=n;k++){
-        const u=k/n,x=(u-.5)*w,z=Math.sin(19*u)*4+Math.sin(53*u)*1.8+rock()*.64;
-        const a=M.pushVert(g,x,-11,z+8);
-        M.pushVert(g,x,h*.47-11,z+3);M.pushVert(g,x,h-11,z);
-        if(k)for(let q=a;q<a+2;q++)M.face(g,[q-3,q,q+1,q-2],[255,255,255],{emissive:.91});
-      }
-      g.imageSurface={canvas,rect:[-w/2,-11,w,h],background:[24,34,49],smooth:true,cutout:true,version:1};
-      g.castShadow=false;g.fogPierce=.92;
-      return g;
-    };
-    const back=relief(yield* alpine(lite,true),211,61,lite?58:104,401);
-    const trees=relief(yield* timberline(lite),164,32,lite?64:128,404);
+    yield* mountains(root,lite);
+    const lining=yield* tunnel();yield;
     for(const side of [-1,1]){
       const rock=BL.math.mulberry32(402+side);
-      add(root,back,side>0?43:27,0,side*105,side>0?pi:0);
-      add(root,trees,side>0?37:40,0,side*78,side>0?pi:0);
-      if(side<0){
-        const east=add(root,back,117,-2,0,-pi/2);
-        east.scale.x=1.18;east.scale.y=.82;
-        add(root,trees,90,-1,0,-pi/2).scale.x=1.19;
-      }
+      const portal=add(root,null,trackX(49),4,49*side,Math.atan(.294*side)+(side>0?pi:0));
+      add(portal,lining);
+      add(portal,mesh(outcrop(rock,lite)));
+      add(portal,tunnelTrack(side));
+      add(portal,medal(1.87),0,8.94,1.47);
       yield;
-      const portal=add(root,null,trackX(49),4,49*side,Math.atan(.294*side)+(side>0?pi:0)),stone=[];
-      arch(stone,0,0,0,4.4,4,.9);
-      stone.push(box(0,3,-.6,9,7,.22,"#10151b"),box(0,7,-.66,6,2,.22,iron));
-      for(const s of [-1,1])stone.push(box(s*5.8,3.2,0,2.4,9,1.25,blue),box(s*4.12,4,.6,.28,.72,.25,fire,1));
-      // Hewn arch stones, fluted jambs and a lantern on each approach.
-      for(let k=0;k<19;k++){
-        const a=pi*(k+.5)/19,r=4.74;
-        stone.push(M.turnedZ(box(0,r,0,.722,k===9?1.06:.72,1.06,k===9?gold:k%2?"#5d5662":"#435268"),a-pi/2));
-        const last=stone[stone.length-1];M.moved(last,0,4,0);
-      }
-      for(const s of [-1,1]){
-        for(let k=0;k<9;k++)stone.push(box(s*5.72,.42+k*.89,.23,2.24,.82,1.18,k%2?"#425062":"#384357"));
-        for(const y of [1.12,6.28,8.24])stone.push(box(s*5.73,y,.31,2.63,.21,1.38,gold));
-        stone.push(box(s*5.74,4.45,1.04,.71,3.02,.44,iron),box(s*5.74,4.45,1.28,.41,2.67,.19,cream,.95),
-          box(s*5.74,8.51,.31,2.42,.44,1.53,copper),drum(s*5.74,8.74,.31,.47,1.15,cream,.88));
-      }
-      add(portal,medal(2.09),0,8.91,.72);
-      add(portal,mesh(...stone));yield;
       // A low row of lamp-lit cottages breaks up the cliff face. Keep the
       // portal opening clear, including the outer swing of the coaches.
       for(const sideBank of [-1,1]){
-        const village=[],bluff=M.geometry();
-        // A continuous broken bank under the cottages, tapering at the headland.
-        const samples=lite?19:49;
+        const village=[],bluff=M.geometry(),trees=M.geometry();
+        const span=lite?21:34,samples=lite?40:82;
+        const ground=u=>1.57+Math.sin((u-3)*.24)*1.45+.51*Math.sin(u*.61);
         for(let i=0;i<=samples;i++){
-          const u=i/samples,x=sideBank*(6+u*(lite?17:33));
-          const lip=Math.min(1,(1-u)*6)*(5.03+rock()*.78+1.36*Math.sin((Math.abs(x)-8.9)*.204))-3.62;
-          const inset=rock()*.79+Math.sin(u*15)*.35;
-          const a=M.pushVert(bluff,x,-16,6-inset);
-          M.pushVert(bluff,x,lip-2.6,2.83-inset);
-          M.pushVert(bluff,x,lip,-.22-inset);
-          M.pushVert(bluff,x,lip+.35,-8);
-          if(i)for(let j=0;j<3;j++){
-            const k=a+j,level=18+Math.round(j*5+rock()*14);
-            M.face(bluff,sideBank>0?[k-4,k,k+1,k-3]:[k,k-4,k-3,k+1],[level,level+9,level+18],{emissive:.78});
+          const u=span*i/samples,x=sideBank*(6+u),rise=ground(u)-Math.max(0,u-span+4)*1.1;
+          const inset=rock()*.7+Math.sin(u*1.33)*.3;
+          for(let j=0;j<=7;j++){
+            const y=j===7?rise+.2:rise-(6-j)*1.52-(j===0?7:rock()*.77);
+            const z=j===7?-9:(6-j)*1.21-.36-inset+rock()*.44;
+            const a=M.pushVert(bluff,x,y,z);
+            if(i && j){
+              const v=12+Math.floor(rock()*16+j*1.6);
+              M.face(bluff,sideBank>0?[a-9,a-1,a]:[a,a-1,a-9],[v,v+9,v+20],{emissive:.74});
+              M.face(bluff,sideBank>0?[a-9,a,a-8]:[a-8,a,a-9],[v+4,v+13,v+23],{emissive:.74});
+            }
           }
         }
         village.push(bluff);
-        const firs=M.geometry();
-        for(let i=0;i<(lite?40:92);i++){
-          const x=sideBank*(6.5+rock()*(lite?15:30)),z=-.17+rock()*1.4;
-          const y=.63+1.36*Math.sin((Math.abs(x)-8.9)*.204)-z*1.34;
-          const h=.84+rock()**2*2.51,tone=11+Math.floor(rock()*11);
-          for(let j=0;j<3;j++){
-            const w=h*(.22-j*.047),base=y+h*(j*.26-.2);
-            const a=M.pushVert(firs,x-w,base,z);
-            M.pushVert(firs,x,base+h*(.95-j*.14),z-.04);
-            M.pushVert(firs,x+w,base,z);
-            M.face(firs,[a+2,a+1,a],[tone,tone+14,tone+16],{emissive:.82});
-          }
+        for(let i=0;i<(lite?108:231);i++){
+          const u=1.14+rock()*(span-4),z=rock()*5.48;
+          fir(trees,sideBank*(6+u),ground(u)-1.36-z*1.26,z,.86+rock()**2*3.13,rock);
         }
-        village.push(firs);
-        for(let j=0;j<(lite?4:9);j++){
-          const x=sideBank*(8.9+j*3.14),y=2.96+rand()*.83+Math.sin(j*.64)*1.36,z=-3-rand()*3;
-          village.push(box(x,y-1.46,z,3.13,2.92,3.16,"#363437",.62),box(x,y+.66,z,2.62,1.4,2.29,wood),
-            box(x,y+1.42,z,3,.12,2.65,copper),box(x,y+1.62,z,1.82,.4,2.44,red),box(x+.7,y+2.08,z,.27,.87,.31,wood));
-          for(let k=-1;k<=1;k++)village.push(box(x+k*.73,y+.73,z+1.16,.4,.53,.047,k%2?cream:fire,1));
-          for(const s of [-1,1])village.push(box(x+s*1.17,y+.69,z+1.16,.11,1.36,.09,iron),
-            beam(x+s*1.42,y+1.51,z+1.25,x,y+2.27,z+1.25,.093,copper));
-          for(const s of [-1,1])village.push(M.moved(M.turnedZ(box(0,0,0,1.79,.14,2.73,iron),-s*.482),x+s*.76,y+1.84,z),
-            box(x+s*1.21,y-1.4,z+1.59,.18,2.86,.19,wood),box(x+s*.6,y-.71,z+1.59,.32,.68,.06,copper,.81));
-          village.push(box(x,y+.41,z+1.22,2.74,.084,.21,copper),box(x,y,z+1.58,3.14,.17,.34,wood));
-          if(j%3===1){
-            const h=4+rand()*3;
-            village.push(drum(x+.74,y,z-1.7,.47,h,wood,.32),drum(x+.74,y+h,z-1.7,.56,.24,copper));
-            for(let k=0;k<4;k++)village.push(drum(x+.74,y+h-.31-k*.73,z-1.7,.49,.086,iron));
-          }
+        let u=3.23;
+        while(u<span-3.1){
+          const x=sideBank*(6+u),y=ground(u)+1.23+rand()*.94,z=-3-rand()*2.61;
+          chalet(village,x,y,z,rand,lite);
+          for(let j=0;j<4;j++)fir(trees,x+rand()*3-1.5,y-1.57,z-2,2.3+rock()*4.27,rock);
+          u+=3.93+rand()*1.74;
         }
+        village.push(trees);
         add(portal,mesh(...village));yield;
       }
     }
@@ -615,11 +764,14 @@
   });
   const rollingStock=function* (root,lite,plume){
     const loco=add(root,null),p=[box(0,1,0,2.39,.41,9,iron),box(0,1.25,0,2.39,.12,9,gold),
-      box(0,1.34,-4.48,3.7,.55,.28,red),box(0,1.87,3.12,3.4,1.21,2.6,blue),box(0,4.19,3.1,3.8,.32,3,iron),
-      box(0,4,3.1,3.72,.095,2.94,gold)];
+      box(0,1.34,-4.48,3.7,.55,.28,red),box(0,1.56,3.12,2.25,.54,2.6,iron),
+      box(0,dock.floor-.06,3.12,3.4,.12,2.6,wood),
+      box(0,2.48,4.33,3.4,1.13,.16,blue),box(1.62,2.48,3.1,.16,1.13,2.46,blue),
+      box(-1.68,1.87,3.1,.14,.1,2.47,gold),box(0,3.02,4.33,3.4,.08,.18,gold),box(0,4.77,3.1,3.8,.32,3,iron),
+      box(0,4.58,3.1,3.72,.095,2.94,gold)];
     yield* BL.pokerRailwayModels.engine(loco,lite);
     for(const s of [-1,1]){
-      for(const z of [2,4.25])p.push(box(s*1.57,3.1,z,.17,2,.17,gold));
+      for(const z of [2,4.25])p.push(box(s*1.57,3.3,z,.17,2.76,.17,gold));
       p.push(box(s*1.26,2,-1,.17,.17,6.2,copper),box(s*1.31,1.24,-3.53,.29,.27,.84,red),
         beam(s*1.7,1.32,-4.5,s*1.7,.26,-5,.14,copper));
       for(let k=0;k<7;k++)p.push(beam(s*k*.24,1.2,-4.51,s*k*.24,.31,-5.19+k*.04,.093,gold));
@@ -628,15 +780,15 @@
       for(const y of [1.61,2.59])p.push(beam(s*1.24,y,-3.95,s*1.24,y,1.98,.093,gold),
         beam(s*1.24,y,-3.95,s*.7,y,-4.23,.093,copper));
       for(let j=0;j<15;j++)p.push(box(s*1.734,1.385,-4.1+j*.58,.068,.085,.087,gold));
-      p.push(box(s*1.67,3.78,3.14,.12,.32,2.4,red),box(s*1.67,3.61,3.14,.15,.054,2.4,gold),
+      p.push(box(s*1.67,4.36,3.14,.12,.32,2.4,red),box(s*1.67,4.19,3.14,.15,.054,2.4,gold),
         box(s*1.43,1.53,-4.64,.29,.28,.15,cream,1),box(s*1.02,3.69,1.62,.16,.81,.18,copper));
     }
     p.push(box(0,.29,-5.05,3.63,.17,.28,red));
     for(const s of [-1,1]){
       p.push(box(s*1.48,1.42,-.97,.52,.071,5.93,iron),box(s*1.73,1.416,-.97,.04,.054,5.93,gold),
         box(s*.377,3.79,-1.28,.073,.733,.105,copper),
-        box(s*1.61,3.07,2.07,.198,1.08,.29,red),box(s*1.61,3.07,4.128,.198,1.08,.29,red),
-        box(s*1.805,4.29,3.07,.061,.048,3.09,gold));
+        box(s*1.61,3.65,2.07,.198,1.08,.29,red),box(s*1.61,3.65,4.128,.198,1.08,.29,red),
+        box(s*1.805,4.87,3.07,.061,.048,3.09,gold));
       for(let j=0;j<5;j++)p.push(beam(s*1.14,2.53,-3.41+j*1.14,s*1.24,2.53,-3.41+j*1.14,.082,copper));
       for(let j=0;j<3;j++){
         const z=-.63+j*.154;
@@ -644,8 +796,15 @@
       }
       for(const z of [-3.29,1.54])p.push(drum(s*1.455,1.47,z,.182,.23,copper),drum(s*1.455,1.7,z,.2,.041,gold));
     }
-    p.push(box(0,4.143,-1.28,.84,.08,.107,gold),box(0,4.379,3.09,2.61,.14,1.63,blue),
-      box(0,4.457,3.09,2.72,.06,1.7,copper),drum(0,4.065,.41,.16,.042,gold));
+    p.push(box(0,4.143,-1.28,.84,.08,.107,gold),box(0,4.959,3.09,2.61,.14,1.63,blue),
+      box(0,5.037,3.09,2.72,.06,1.7,copper),drum(0,4.065,.41,.16,.042,gold));
+    // The drivers rise to 1.8 m. Keep the planked floor and brass sill
+    // above the tyres, with room for the side rods below.
+    for(let i=0;i<10;i++)p.push(box(0,dock.floor-.01,1.96+i*.25,3.32,.026,.236,i%2?wood:"#6e3932"));
+    for(const z of [2.09,4.14])p.push(box(-1.61,2.47,z,.16,1.1,.19,blue),
+      box(-1.71,2.49,z,.047,.81,.052,gold));
+    p.push(box(0,2.97,2.13,3.14,2.1,.14,iron),box(0,3.23,2.21,2.96,.066,.042,copper),
+      box(0,4.12,2.18,2.9,.063,.067,gold),box(.06,4.47,3.13,.71,.079,.43,cream,1));
     const chassis=mesh(...p);chassis.tintedMetal=.47;add(loco,chassis);yield;
     const bell=add(loco,mesh(M.lathe({segments:14,profile:[[.274,-.42],[.266,-.363],[.181,-.253],[.141,-.11],[.082,-.054],[.031,0]],color:gold,emissive:.82}),
       drum(0,-.469,0,.067,.294,copper)),0,4.119,-1.28);
@@ -659,28 +818,67 @@
     }
     const wing=mesh(...wings);wing.tintedMetal=.48;
     for(const s of [-1,1])add(add(loco,wing,s*1.398,2.206,-1.079,s*pi/2),crest,0,0,.034);
-    const driver=yield* clerk(loco,-1.19,2.13,3.17,-pi/2,0,.65);yield;
-    board(loco,-1.714,1.93,3.1,-pi/2,2.29,.77,"THE SOVEREIGN","U.S. TREASURY · 1789");
+    const driver=yield* clerk(loco,.84,dock.floor,2.99,-pi/2,0,.78);yield;
+    const door=add(loco,mesh(box(0,0,0,.092,1.1,2.42,blue),box(0,.56,0,.124,.067,2.45,gold),
+      box(0,-.53,0,.124,.058,2.45,copper)),-1.86,2.51,3.1);
+    board(door,-.051,0,0,-pi/2,2.29,.77,"THE SOVEREIGN","U.S. TREASURY · 1789");
     const gear=yield* BL.pokerRailwayModels.runningGear(loco,lite);
     // Brass sill and louvred firebox. The firelight stays inside the cab.
     const live=add(loco,mesh(box(0,2.77,2.22,2.9,.53,.09,fire,1)));
     const grate=[];
     for(let i=-8;i<=8;i++)grate.push(box(i*.17,2.77,2.3,.076,.59,.093,iron));
     add(loco,mesh(...grate));
-    const coach=[box(0,1.63,0,3.47,1.6,9.3,"#14443e"),box(0,3.98,0,3.68,.36,9.5,iron),box(0,2.36,0,3.56,.1,9.34,gold),
-      box(0,3.11,0,3.21,1.5,9.19,cream,.89),box(0,1,0,1,.34,10.5,iron)];
+    // A shared barrel roof with a raised, ventilated clerestory. The
+    // compartment light ends inside the vestibule at each end of the car.
+    const coach=[box(0,1.63,0,3.47,1.6,9.3,"#14443e"),box(0,2.36,0,3.56,.1,9.34,gold),
+      box(0,3.11,0,3.21,1.5,9.19,cream,.89),box(0,.91,0,2.31,.26,9.34,iron),
+      box(0,1,0,.53,.26,10.2,iron),box(0,4.17,0,1.94,.41,8.49,blue),
+      box(0,4.384,0,2.09,.086,8.62,copper),box(0,4.449,0,1.96,.058,8.48,iron)];
     for(const s of [-1,1]){
-      for(let j=-3;j<=3;j++)coach.push(box(s*1.65,3.1,j*1.47,.17,1.54,.23,wood),
-        box(s*1.74,3.09,j*1.47,.04,1.5,.046,gold),box(s*1.68,3.66,j*1.47,.18,.24,.51,red));
+      for(let k=0;k<4;k++){
+        const a=(k+.5)*.12;
+        const panel=M.turnedZ(box(0,0,0,.486,.145,9.53,k%2?"#273536":"#202a2c"),-s*a);
+        coach.push(M.moved(panel,s*3.99*Math.sin(a),.27+3.99*Math.cos(a),0));
+      }
+      coach.push(box(s*1.81,3.766,0,.082,.096,9.54,gold),box(s*.98,4.25,0,.035,.098,8.32,"#ecad60",.79));
+      for(let j=-3;j<=3;j++){
+        const z=j*1.47;
+        coach.push(box(s*1.65,3.1,z,.17,1.54,.23,wood),box(s*1.74,3.09,z,.04,1.5,.046,gold),
+          box(s*1.68,3.66,z,.18,.24,.51,red),box(s*1.735,3.54,z,.058,.042,.48,copper));
+        if(j!==3)coach.push(box(s,4.253,z+.735,.068,.164,.103,copper));
+      }
       for(const y of [.94,1.08,3.41,3.78])coach.push(box(s*1.72,y,0,.067,.054,9.36,gold));
-      for(const z of [-3.85,3.85])coach.push(box(s*1.75,1.66,z,.06,1.36,.98,wood),box(s*1.79,1.66,z,.03,.9,.61,copper));
-      for(const j of [-3.4,-2.24,2.24,3.4])coach.push(M.moved(M.turnedZ(drum(0,0,0,.56,.21,iron),pi/2),s*1.44,.56,j));
+      for(const z of [-3.85,3.85]){
+        coach.push(box(s*1.75,1.66,z,.06,1.36,.98,wood),box(s*1.79,1.66,z,.03,.9,.61,copper),
+          box(s*1.812,1.66,z,.023,.79,.49,blue),box(s*1.81,1.91,z+.32,.063,.06,.19,gold));
+      }
+      const z=s*4.65;
+      coach.push(box(0,3.09,z,3.47,1.47,.12,blue),box(0,3.91,z,2.36,.37,.123,iron),box(0,4.12,z,1.64,.209,.123,iron),
+        box(0,2.32,s*4.77,1.51,2.89,.18,iron),box(0,2.35,s*4.872,1.23,2.6,.043,wood),
+        box(0,2.97,s*4.9,.82,1.02,.022,copper),box(0,2.97,s*4.92,.71,.91,.023,"#ffc279",.83));
+      for(const side of [-1,1]){
+        coach.push(box(side*1.57,2.35,s*4.723,.077,2.83,.085,gold),
+          box(side*1.24,2.28,s*4.74,.274,.37,.17,iron),box(side*1.24,2.28,s*4.84,.16,.23,.058,"#ff5932",1));
+      }
+      // Trussed bogie frames, steel tyres and brass axle boxes.
+      for(const end of [-1,1]){
+        coach.push(box(s*1.51,.64,end*2.82,.18,.167,1.86,"#556064"),
+          box(s*1.61,.731,end*2.82,.087,.045,1.82,copper));
+        for(const j of [2.24,3.4]){
+          const wheel=M.lathe({profile:[[0,0],[.49,0],[.58,.024],[.58,.18],[.49,.213],[.42,.213],[.42,.175],[0,.175]],
+            segments:lite?10:16,color:t=>t>.23 && t<.69?"#81868a":iron,emissive:.44});
+          coach.push(M.moved(M.turnedZ(wheel,-s*pi/2),s*1.23,.56,end*j),
+            box(s*1.61,.57,end*j,.19,.33,.32,iron),box(s*1.72,.57,end*j,.073,.19,.19,gold));
+        }
+      }
+      coach.push(beam(s*1.44,.87,-1.94,s*1.44,.34,0,.079,copper),
+        beam(s*1.44,.34,0,s*1.44,.87,1.94,.079,copper),box(s*1.44,.59,0,.082,.54,.082,gold));
     }
-    coach.push(box(0,4.234,0,1.947,.181,8.52,blue),box(0,4.353,0,2.084,.073,8.57,copper));
     for(let j=-3;j<=3;j++){
-      coach.push(box(0,4.392,j*1.332,2.14,.047,.066,gold));
-      if(j%2===0)coach.push(drum(0,4.39,j*1.332,.239,.121,iron,.51,8),drum(0,4.507,j*1.332,.271,.04,gold,.59,8));
+      coach.push(box(0,4.487,j*1.332,1.97,.036,.053,gold));
+      if(j%2===0)coach.push(drum(0,4.48,j*1.332,.239,.121,iron,.51,8),drum(0,4.598,j*1.332,.271,.04,gold,.59,8));
     }
+    yield;
     const body=mesh(...coach),train=[loco],windows=[],flares=[];
     const cladding=[];
     for(const s of [-1,1]){
@@ -719,15 +917,19 @@
     for(let i=0;i<(lite?5:14);i++){steam.push(add(root,plume));sparks.push(add(loco,fleck));}
     const jets=[];
     for(let i=0;i<(lite?4:10);i++)jets.push(add(loco,plume));
-    return (distance,t,brake,extra,calm,impact=-1,age=-1)=>{
+    return (distance,t,brake,extra,calm,impact=-1,age=-1,open=0)=>{
+      door.position.z=3.1-2.47*open;
       // Arc length of the shallow parabolic track, through the cubic term.
       const front=62-distance%280,spin=-front*(1+.000006*front*front)/.9;
       for(let i=0;i<train.length;i++){
         // During the cutaway the tail approaches as one coupled rake.
         const gap=i>=cars.length && impact>=0?Math.max(0,1-impact)*6:0;
-        const n=train[i],z=front+i*(10-.21*brake)+gap;
-        n.visible=Math.abs(z)<54 && i<cars.length+extra;
-        if(i)reflections[i-1].visible=n.visible && Math.abs(z)>11;
+        // Wrap each car inside the mountain. With all four extra cars
+        // the tail is still in one bore as the engine enters the other.
+        const n=train[i],along=front+i*(10-.21*brake)+gap;
+        const z=along>140?along-280:along< -140?along+280:along;
+        n.visible=Math.abs(z)<49+bore+6 && i<cars.length+extra;
+        if(i)reflections[i-1].visible=n.visible && Math.abs(z)>11 && Math.abs(z)<49;
         if(!n.visible)continue;
         if(i){
           const wave=calm?0:Math.max(0,1-Math.abs(age-16-i*.49)*1.4);
@@ -764,7 +966,7 @@
           n.rotation.y=-pi*.27;n.rotation.z=i+u;
           n.scale.x=n.scale.y=.16+u*(.78+brake);n.smokeOpacity=(1-u)*(.38+brake*.46);
         }
-        driver.pose(t,calm,false,brake,-.2);
+        driver.pose(t,calm,false,brake+.63*open,-.2+.2*open);
       }
       for(let i=0;i<steam.length;i++){
         const u=(t*.52+i/steam.length)%1,n=steam[i],z=front-2.9+u*10.26;
@@ -783,14 +985,15 @@
       return front;
     };
   };
-  const liftX=z=>{
-    const u=BL.math.clamp((-z-8)/20,0,1);
-    return 11.88+3.9*u*u;
-  };
-  const liftY=z=>{
-    const u=BL.math.clamp((-z-7)/21,0,1);
-    return .12+5.32*u*u*(3-2*u);
-  };
+  // The two tracks share a tangent at the stop. Measure from the cab
+  // threshold in locomotive coordinates, including the bend of the viaduct.
+  const stop=-29.75,angle=Math.atan(.006*stop),across=4.55;
+  const dock={x:11.88,z:-8.64,floor:1.92,stop,angle,across,
+    endX:trackX(stop)+3.1*Math.sin(angle)-across*Math.cos(angle),
+    endZ:stop+3.1*Math.cos(angle)+across*Math.sin(angle)};
+  const span=dock.endZ-dock.z;
+  const liftX=u=>dock.x+(dock.endX-dock.x)*u*u*(3-2*u)+span*Math.tan(angle)*u*u*(u-1);
+  const liftY=u=>(4.1+dock.floor)*u*u*(3-2*u);
   // The bronze bays share their trusses, mineral floor and inspection lamps.
   // Each engine owns one animated valve and one bank of indicator lamps.
   const smithy=function* (root,lite,vault){
@@ -927,6 +1130,51 @@
       for(let k=0;k<2;k++)wheel(x+13+50*k,7);
       c.fillStyle=paper;c.textAlign="center";c.font="bold 26px Georgia,serif";c.fillText("$1",x+38,54);
     }
+  };
+  // The porter reels the carpet onto a brass spindle. Keep the luggage
+  // trolley and its passenger on the same sprung deck throughout the gag.
+  const baggage=function* (root){
+    const stage=add(root,null,10.9);stage.visible=false;
+    const porter=yield* clerk(stage,-2.28,0,-1.87,.94,-3,.86);
+    const rug=floorPanel(stage,carpet(2.32,3.52),0,.044,-2.38);
+    const spool=add(stage,null,-1.16,.19,-2.38);
+    add(spool,mesh(drum(0,-1.76,0,.146,3.52,"#a52129"),drum(0,-1.81,0,.17,.092,gold),
+      drum(0,1.72,0,.17,.092,gold),box(0,0,.14,.052,3.46,.029,gold))).rotation.x=pi/2;
+    const fruit=[beam(0,.04,0,.058,.42,.044,.134,"#ffbe14",.8),
+      beam(.058,.42,.044,.124,.54,.081,.089,"#e6b52b",.8),box(.124,.53,.081,.091,.077,.085,wood)];
+    for(let i=0;i<4;i++){
+      const a=i*pi/2+.26;
+      const flap=(z,y,d,w,k,col)=>fruit.push(M.turnedY(M.moved(M.turnedX(box(0,0,0,w,.052,d,col,.79),k),0,y,z),a));
+      flap(.13,.102,.258,.154,.47,"#ffcf24");flap(.327,.056,.187,.138,-.19,"#ffe058");
+      flap(.445,.105,.094,.085,-.72,"#edac16");
+    }
+    const peel=add(stage,mesh(...fruit),0,.045,-2.1);
+    yield;
+    const frame=[box(0,.307,0,1.64,.12,1.81,wood),box(0,.37,0,1.71,.074,1.88,gold),
+      box(0,.433,0,1.59,.093,1.78,red),box(-.765,1.16,0,.083,.064,1.53,wood)];
+    for(const s of [-1,1]){
+      frame.push(drum(-.765,.39,s*.74,.047,.81,gold),drum(-.765,1.16,s*.74,.079,.09,copper),
+        box(s*.76,.49,0,.065,.118,1.75,copper),box(s*.69,.49,0,.03,.029,1.75,gold));
+      for(const z of [-.62,.62])frame.push(box(s*.617,.212,z,.17,.147,.229,copper));
+    }
+    const cart=add(stage,mesh(...frame)),wheels=[];
+    const wheel=mesh(drum(0,-.068,0,.154,.136,iron),drum(0,-.076,0,.092,.152,copper),
+      box(0,0,0,.027,.17,.166,gold));
+    for(const s of [-1,1])for(const z of [-.62,.62]){
+      const hub=add(cart,null,s*.743,.156,z);
+      add(hub,wheel).rotation.z=pi/2;wheels.push(hub);
+    }
+    const play=(time,pull,flight,travel,bounce)=>{
+      stage.visible=true;
+      porter.pose(time,false,false,pull*(.84+.21*Math.sin(time*9)),0);
+      rug.visible=pull<1;rug.scale.x=1-pull;rug.position.x=-1.16*pull;
+      spool.rotation.z=pull*14;spool.scale.x=spool.scale.y=1+.64*pull;
+      peel.position.x=-1.55*flight;peel.position.y=.045+10*flight*(1-flight);
+      peel.position.z=-2.1+1.75*flight;peel.rotation.z=flight*2*pi;
+      cart.position.z=travel;cart.position.y=bounce;
+      for(const wheel of wheels)wheel.rotation.x=travel/.154;
+    };
+    return {stage,play};
   };
   const pier=function* (root,lite,vapour){
     const vault=yield* BL.pokerRailwayModels.canopy(root,lite);
@@ -1172,33 +1420,55 @@
     for(let j=0;j<10;j++)dots.push(box(0,j*.27,0,.118,.119,.118,fire,1));
     const million=mesh(...dots);
     for(let i=0;i<21;i++)stars.push(add(root,million,27.8+i*.42,3.14,41.69));
-    // The funicular runs on its own pair of brass rails to meet the running
-    // board. Sample the same curve used by the trolley to keep wheels on rail.
-    for(const side of [-1,1]){
-      for(let j=0;j<24;j++){
-        const z=-2-j*26/24,b=z-26/24;
-        const x=liftX(z)+side*.82,a=liftX(b)+side*.82;
-        p.push(beam(x,liftY(z)-.45,z,a,liftY(b)-.45,b,.103,gold));
-        if(j%4===0 && j>=4)p.push(box(x,liftY(z)*.5-3,z,.22,liftY(z)+5,.23,iron),
-          box(x,liftY(z)-.61,z,2.2,.18,.23,copper));
+    // Stringers, sleepers and the running gear all follow the same incline.
+    // The wheel carriers telescope under the level passenger deck.
+    for(let j=-1;j<=20;j++){
+      const u=j/20,b=(j+1)/20,x=liftX(u),y=liftY(u)-1,z=dock.z+u*span;
+      for(const side of [-.82,.82]){
+        const a=liftX(b)+side,h=liftY(b)-1;
+        p.push(beam(x+side,y,z,a,h,z+span/20,.084,gold),
+          beam(x+side,y-.135,z,a,h-.135,z+span/20,.189,iron));
       }
+      p.push(box(x,y-.275,z,2.22,.119,.19,wood));
+      if(j%4===0)p.push(box(x,(y-5.34)/2,z,.39,y+4.66,.37,iron),
+        box(x,y-.43,z,2.11,.19,.24,copper));
     }
     flush();yield;
-    const cage=[box(0,-.18,0,2.74,.29,3.26,iron),box(0,-.091,0,2.81,.051,3.3,gold)];
-    for(let j=-5;j<=5;j++)cage.push(box(j*.24,-.022,0,.228,.054,3.13,j%2?wood:"#794036"));
-    for(const s of [-1,1]){
-      cage.push(box(s*1.31,.43,0,.121,.84,3.16,blue),box(s*1.31,.94,0,.122,.1,3.23,gold),
-        box(s*1.31,.27,0,.154,.061,3.25,copper),box(0,.38,s*1.52,2.66,.72,.129,wood),
-        box(0,.8,s*1.52,2.66,.081,.145,gold));
-      for(const z of [-1.51,1.51]){
-        cage.push(box(s*1.31,.66,z,.154,1.46,.153,copper),BL.pokerTerrace.terraceLamp(s*1.31,1.29,z),
-          M.moved(M.turnedZ(drum(0,0,0,.23,.18,iron),pi/2),s*.82,-.288,z*.61));
-      }
-      for(let j=-3;j<=3;j++)cage.push(box(s*1.31,.59,j*.37,.153,.694,.043,gold));
+    const cage=[box(0,-.18,0,2.74,.29,3.25,iron),box(0,-.056,0,2.81,.067,3.27,gold),
+      box(-1.31,.43,0,.121,.84,3.16,blue),box(-1.31,.94,0,.122,.1,3.23,gold),
+      box(0,.4,-1.52,2.66,.77,.129,wood),box(0,.82,-1.52,2.66,.081,.145,gold)];
+    for(let j=-5;j<=5;j++)cage.push(box(j*.24,-.027,0,.228,.054,3.17,j%2?wood:"#794036"));
+    for(const side of [-1,1])for(const z of [-1.51,1.51]){
+      cage.push(box(side*1.31,.58,z,.154,1.26,.153,copper),BL.pokerTerrace.terraceLamp(side*1.31,1.16,z),
+        box(side*1.31,.97,z,.2,.079,.2,gold));
     }
     const shuttle=add(root,mesh(...cage));
-    board(shuttle,0,.426,1.61,0,2.25,.56,"STATION  21","NIGHT EXPRESS");
-    shuttle.visible=false;
+    const barrier=mesh(box(0,.04,0,2.58,.08,.082,copper),box(0,.91,0,2.58,.085,.108,gold),
+      box(0,.34,0,2.54,.58,.077,blue),box(0,.64,0,2.57,.048,.087,copper));
+    const rear=add(shuttle,barrier,0,0,1.52),side=add(shuttle,barrier,1.31,0,0,pi/2);
+    const plate=[box(.5,-.058,0,1,.1,1.48,iron)];
+    for(const z of [-.7,.7])plate.push(box(.5,-.029,z,1,.057,.071,gold));
+    for(let j=0;j<8;j++)plate.push(box((j+.5)/8,-.008,0,.085,.016,1.31,copper));
+    const bridge=add(shuttle,mesh(...plate),1.37);
+    bridge.scale.x=across-1.7-1.37;
+    const axle=[box(0,0,0,1.73,.107,.115,copper)];
+    for(const x of [-.82,.82])axle.push(M.moved(M.turnedZ(drum(0,0,0,.24,.18,iron),pi/2),x,0,0));
+    const wheels=mesh(...axle),carriers=[add(root,wheels),add(root,wheels)];
+    const strut=mesh(box(0,.5,0,.39,1,.25,copper)),legs=[add(root,strut),add(root,strut)];
+    const move=(u=0,shut=0,open=0,reach=0)=>{
+      const q=shuttle.position;
+      q.x=liftX(u);q.y=liftY(u);q.z=dock.z+span*u;
+      shuttle.rotation.y=Math.atan((liftX(u+.001)-liftX(u-.001))/(.002*span));
+      rear.visible=shut>0;rear.position.y=shut-1;
+      side.visible=open<1;side.position.y=-open;
+      bridge.visible=reach>0;bridge.position.x=1.37-bridge.scale.x*(1-reach);
+      for(let i=0;i<2;i++){
+        const b=u+(i?.86:-.86)/span,w=carriers[i].position,l=legs[i];
+        w.x=l.position.x=liftX(b);w.z=l.position.z=dock.z+b*span;
+        w.y=l.position.y=liftY(b)-.76;l.scale.y=q.y-w.y;
+      }
+    };
+    move();
     const update=(t,age,seed,calm,round,dt)=>{
       work(t,age,round);
       pointer.rotation.z=calm?digit:BL.math.damp(pointer.rotation.z,digit,16,dt);
@@ -1254,7 +1524,11 @@
         n.position.x=32+Math.cos(a)*(1-u)*(rare?11:6);n.position.y=.25+u*6+Math.sin(pi*u)*6;n.position.z=4+25*u+Math.sin(a)*3;
       }
     };
+    const luggage=yield* baggage(root);yield;
     const miner=yield* clerk(root,36.76,0,30.48,-pi/2,-2);
+    const allAboard=()=>{
+      departure("NIGHT EXPRESS","ALL ABOARD");departure.face.scale.y=1;remaining=-1;
+    };
     const dispatch=(front,t,calm,speaker,block,age)=>{
       departure.face.scale.y=calm || age<17 || age>19?1:Math.max(.024,Math.abs(Math.cos((age-17)*pi*.5)));
       miner.pose(t,calm,speaker===-2);
@@ -1274,7 +1548,7 @@
       values[j]=value;
       bays[j]((j+1)+"  "+engines[j].toUpperCase(),line||prompts[j]);
     };
-    return {shuttle,gate,reading,update,dial,mark,stars,engrave,dispatch};
+    return {shuttle,move,gate,luggage,allAboard,reading,update,dial,mark,stars,engrave,dispatch};
   };
   const build=function* (parent,lite,vapour){
     const root=add(parent,null,edge);root.visible=false;
@@ -1284,5 +1558,5 @@
     const station=yield* pier(root,lite,vapour);
     return {root,train,station,hands,drive};
   };
-  BL.pokerRailway={build,vignette,alpine,liftX,liftY,edge,cab,engines,cars,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
+  BL.pokerRailway={build,vignette,alpine,dock,edge,cab,engines,cars,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
 })();

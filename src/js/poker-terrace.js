@@ -107,10 +107,81 @@
     }
   };
   const goblet = (x,y,z,n) => turned(x,y,z,[[0,0],[.08,0],[.07,.018],[.016,.028],[.016,.14],[.075,.20],[.089,.29],[.079,.29],[.06,.225]],"#bbe2dc",n,.38);
-  const entranceSign=words=>{
-    const ins=BL.poolModels.carve(words,{joined:true,cell:.092,color:opal,emissive:.67});
-    return M.merge(box(0,0,0,Math.max(3.6,ins.width+.34),.6,.27,dark),
-      M.moved(ins.geometry,-ins.width/2,.185,.155));
+  // A stepped brass casting, with compass roses on the end bosses.
+  // Both faces clear the transom behind them.
+  const entranceFrame=M.cached(()=>{
+    const p=[];
+    const band=(x,y,cut,d,col,glow)=>p.push(M.prism([[-x+cut,-y],[x-cut,-y],[x,cut-y],[x,y-cut],
+      [x-cut,y],[cut-x,y],[-x,y-cut],[-x,cut-y]],d,col,glow));
+    band(2.19,.32,.156,.23,"#533527",.35);
+    band(2.17,.307,.151,.253,brass,.54);
+    band(2.15,.29,.144,.267,"#ffdb88",.7);
+    band(2.126,.268,.132,.279,"#123338",.49);
+    for(const s of [-1,1]){
+      for(let j=-2;j<=2;j++){
+        const w=.18-.048*Math.abs(j);
+        p.push(box(s*(2.14+w/2),j*.076,0,w+.1,.052,.173,j%2?brass:edge,.57));
+      }
+      for(const face of [-1,1]){
+        const x=s*1.85;
+        p.push(M.moved(M.turnedX(M.torus(.18,.014,edge,.67,24,5),Math.PI/2),x,0,face*.15));
+        for(let j=0;j<8;j++){
+          const h=j%2?.101:.158;
+          const ray=M.prism([[-.034,.027],[.034,.027],[0,h]],.02,j%2?brass:opal,.79);
+          p.push(M.moved(M.turnedZ(ray,j*tau/8),x,0,face*.152));
+        }
+        p.push(M.moved(M.turnedZ(box(0,0,0,.073,.073,.04,"#5ce2ce",.86),Math.PI/4),x,0,face*.159));
+      }
+    }
+    const g=M.merge(...p);g.tintedMetal=.46;g.castShadow=false;
+    return K.staticMesh(g);
+  });
+  const entranceFace=words=>{
+    if(typeof CanvasRenderingContext2D==="undefined"){
+      const ins=BL.poolModels.carve(words,{joined:true,cell:.078,color:opal,emissive:.76});
+      return M.moved(ins.geometry,-ins.width/2,.156,0);
+    }
+    const canvas=document.createElement("canvas");canvas.width=1024;canvas.height=164;
+    const c=canvas.getContext("2d");
+    const enamel=c.createLinearGradient(0,0,0,164);
+    enamel.addColorStop(0,"#123338");enamel.addColorStop(.32,"#204a48");
+    enamel.addColorStop(.77,"#071c21");enamel.addColorStop(1,"#123338");
+    c.fillStyle=enamel;c.fillRect(0,0,1024,164);
+    for(const s of [1,-1]){
+      c.save();c.translate(512,82);c.scale(s,1);
+      c.strokeStyle="#dfb56c";c.lineWidth=3;
+      c.beginPath();c.moveTo(0,-74);c.lineTo(456,-74);c.lineTo(498,-32);
+      c.lineTo(498,32);c.lineTo(456,74);c.lineTo(0,74);c.stroke();
+      c.fillStyle="#ffe1a1";
+      c.beginPath();c.moveTo(470,0);c.lineTo(481,-17);c.lineTo(492,0);c.lineTo(481,17);c.fill();
+      c.restore();
+    }
+    const gilt=c.createLinearGradient(0,20,0,143);
+    gilt.addColorStop(0,"#fff9d9");gilt.addColorStop(.46,"#ffe2a0");
+    gilt.addColorStop(.52,"#e7ad54");gilt.addColorStop(1,"#ffdc8a");
+    c.font="bold 148px Georgia,serif";c.textAlign="center";c.textBaseline="alphabetic";
+    const gap=17,widths=Array.from(words,ch=>c.measureText(ch).width);
+    const total=widths.reduce((a,b)=>a+b)+gap*(words.length-1);
+    c.translate(512,82+c.measureText(words).actualBoundingBoxAscent/2);c.scale(847/total,1);
+    let x=-total/2;
+    for(let i=0;i<words.length;i++){
+      const ch=words[i],w=widths[i];
+      c.fillStyle="#040e10";c.fillText(ch,x+w/2,6);
+      c.fillStyle=gilt;c.fillText(ch,x+w/2,0);x+=w+gap;
+    }
+    const g=M.panel({w:3.28,h:.525,tilesX:1,tilesY:1,color:"#ffffff",emissive:.93});
+    g.imageSurface={canvas,rect:[-1.64,-.2625,3.28,.525],smooth:true,version:1};
+    g.castShadow=false;g.fogPierce=1;
+    return g;
+  };
+  const cashierFace=M.cached(()=>entranceFace("CASHIER"));
+  const entranceSign=(words,back)=>{
+    const root=S.createNode({geometry:entranceFrame()});
+    const face=S.createNode({geometry:words==="CASHIER"?cashierFace():entranceFace(words),position:{x:0,y:0,z:.144}});
+    face.depthBias=-1.4;
+    S.addChild(root,face);
+    if(back)S.addChild(root,S.createNode({geometry:entranceFace(back),position:{x:0,y:0,z:-.144},rotation:{x:0,y:Math.PI,z:0}}));
+    return root;
   };
   const lamp = (x,y,z,h) => M.merge(turned(x,y,z,[[0,0],[.19,0],[.16,.05],[.042,.1],[.034,h*.69],[.2,h*.72]],brass),
     turned(x,y,z,[[.23,h*.72],[.21,h*.86],[.13,h],[0,h]],opal,10,.92));
@@ -1348,21 +1419,9 @@
       install();
     }
     p.push(beam(24.4,4.26,-4.6,24.4,4.26,4.6,.22,brass));
-    p.push(M.moved(M.turnedY(entranceSign("TERRACE"),-Math.PI/2),24.4,4.42,0));
-    // Brass compass in the marble marks the observation court from the threshold.
-    install();
-    const court=station.x-3.8;
-    for(const r of [2.7,2.84,3.38])p.push(ring(court,.075,0,r,.023,brass));
-    for(let i=0;i<16;i++){
-      const a=i*tau/16,r=i%4===0?2.65:i%2===0?1.93:1.12, star=M.geometry();
-      const point=(along,across)=>[court+along*Math.cos(a)-across*Math.sin(a),.081,along*Math.sin(a)+across*Math.cos(a)];
-      for(const side of [-1,1]){
-        const vertices=[point(.17,0),point(.52,side*.23),point(r,0)];
-        if(side<0)vertices.reverse();
-        M.face(star,vertices.map(v=>M.pushVert(star,...v)),BL.math.hexToRgb(side>0?edge:copper),{emissive:.28});
-      }
-      p.push(star);
-    }
+    const sign=entranceSign("TERRACE","CASINO");
+    sign.position.x=24.4;sign.position.y=4.42;sign.rotation.y=-Math.PI/2;
+    S.addChild(root,sign);
     install();
     const engines=miningShelf(root,add,lite);
     const barService=service(root,add,lite), guests=company(root,lite);

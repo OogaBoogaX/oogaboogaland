@@ -41312,6 +41312,20 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       // The directory and pending invitations reach blackjack independently of poker actions.
       const blackjack=d.poker.blackjack;
       const transferSafe=j.moving && !blackjack.open(0,6) && !blackjack.active;
+      // Exercise full motion even in the reduced-motion lane. First walk
+      // through the gate, then stop level and cross into the curved-track cab.
+      let gate=false,stopped=false,crossed=false,continuous=true;
+      const start=BL.net.serverNow(),dock=R.dock;
+      for(let i=1;i<=300 && j.moving;i++){
+        const x=p.x,z=p.z,y=p.y;
+        j.step(.05,start+i*50,false,true,false);
+        if(!j.moving)break;
+        if(Math.hypot(x-p.x,z-p.z,y-p.y)>.36)continuous=false;
+        if(z>=-6.37 && p.z< -6.37)gate=Math.abs(p.x-R.edge-dock.x)<.45 && p.y-a.baseY<.05;
+        const dx=p.x-R.edge-dock.endX,dz=p.z-dock.endZ;
+        if(gate && Math.hypot(dx,dz)<.001 && Math.abs(p.y-a.baseY-4.1-dock.floor)<.001)stopped=true;
+        if(stopped && dx>3 && Math.abs(dx*Math.sin(dock.angle)+dz*Math.cos(dock.angle))<.01)crossed=true;
+      }
       advance(4);
       const cabSafe=j.aboard && !blackjack.open(0,6) && !blackjack.active;
       for(const name of ["den-sit","quick","seat","join","practice","watch","watch-sit","sit-chair","return"])d.poker.action(name,0);
@@ -41375,7 +41389,11 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const noSubsidy=reading().includes("subsidy is zero") && !ticket().textContent.includes("Return to Station 21");
       press("Senders’ existing bitcoin");
       const paidFees=ticket().textContent.includes("collect fees") && ticket().textContent.includes("Return to Station 21");
-      press("Close");act();press("Exit at foundry");advance(.3);
+      press("Close");
+      const exit=document.querySelector("#poker .rail-exit"),visible=exit && !exit.hidden;
+      exit.click();press("Take the Banana Peel Express");advance(.3);
+      const returned=!j.aboard && !j.moving && exit.hidden && p.x<R.edge+14 && j.ticket.seals===2047;
+      act();press("Board The Sovereign");advance(4);act();press("Exit train");press("Exit at foundry");advance(.3);
       const landed=!j.aboard && p.x>R.edge+26;
       act();press("Rehearse block ceremony");advance(.45);
       const rehearsal=j.watching;act();advance(.1);
@@ -41396,9 +41414,48 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       try { j.step(.05,Math.ceil(now/4000)*4000+3500,false,true,false); }
       finally { audio.rail=rail; }
       const spatial=cues.length===1 && cues[0]>R.edge+32;
-      return {waits,doorway,backInside,mining,rates,transferSafe,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {waits,doorway,backInside,mining,rates,transferSafe,gate,stopped,crossed,continuous,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
+  }
+}, {
+  name:"controller walk", why:"regression: the first stick step follows the current view, including a reversal, and neutral stops the turn",
+  run:async b=>{
+    const result=await b.evaluate(`(() => {
+      const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,edge=BL.pokerRailway.edge;
+      p.x=edge-5;p.y=a.baseY;p.z=4;d.pilot.resetCamera();d.pilot.turnToward(edge+9,1.4,4);
+      __ooga.advance(1.3,.05);
+      const previous=Object.getOwnPropertyDescriptor(navigator,"getGamepads");
+      const pad={index:0,id:"Stadia Controller",mapping:"standard",connected:true,axes:[0,0,0,0],
+        buttons:Array.from({length:18},()=>({pressed:false,value:0}))};
+      const event=type=>window.dispatchEvent(Object.assign(new Event(type),{gamepad:pad}));
+      const yaw=()=>d.pilot.viewState().relYaw+a.root.rotation.y;
+      const step=(walk,turn,dt)=>{
+        pad.axes[1]=-walk;pad.axes[2]=turn;
+        const x=p.x,z=p.z,start=yaw();
+        __ooga.advance(dt,dt);
+        const angle=yaw(),dx=p.x-x,dz=p.z-z;
+        return {turn:Math.atan2(Math.sin(angle-start),Math.cos(angle-start)),distance:Math.hypot(dx,dz),
+          lateral:dx*Math.cos(angle)-dz*Math.sin(angle)};
+      };
+      Object.defineProperty(navigator,"getGamepads",{value:()=>[pad],configurable:true});
+      try {
+        event("gamepadconnected");
+        __ooga.advance(.5,.05);
+        return [1/30,1/60,1/120].map(dt=>{
+          const rest=step(.17,0,dt),start=step(.22,1,dt),reverse=step(1,-1,dt),stop=step(0,0,dt);
+          const rate=dt*BL.pilot.YAW_RATE;
+          return {rest,start,reverse,stop,ok:rest.distance<1e-6 && start.distance>0 && reverse.distance>start.distance &&
+            Math.abs(start.turn+rate)<1e-6 && Math.abs(reverse.turn-rate)<1e-6 && Math.abs(stop.turn)<1e-6 &&
+            Math.abs(start.lateral)+Math.abs(reverse.lateral)<1e-6 && stop.distance<1e-6};
+        });
+      } finally {
+        pad.connected=false;event("gamepaddisconnected");
+        if(previous)Object.defineProperty(navigator,"getGamepads",previous);
+        else delete navigator.getGamepads;
+      }
+    })()`);
+    record("controller walk: dead zone, steering and release in one frame at 30, 60 and 120 Hz",result.every(r=>r.ok),result);
   }
 }] });
 scene("poker", { label: "terrace occupied seats", query: "character=portlandhodl", opts: { motion: true }, steps: [{

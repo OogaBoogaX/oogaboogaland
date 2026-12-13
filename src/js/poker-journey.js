@@ -128,7 +128,7 @@
       if(!dialog.open){hud.foldPanels();pilot.controls.reset();pilot.setActive(false);dialog.showModal();}
     };
     const done=()=>{
-      const first=dialog.querySelector("button:not(.rail-dismiss)");
+      const first=dialog.querySelector("button:not(.rail-dismiss,.rail-leave)");
       if(first && !first.className && !["settle","halving","shift","case","machine","engine","ledger","edition","arrival"].includes(dialog.dataset.page))first.className="poker-primary";
       dialog.scrollTop=0;
       dialog.querySelector("h3").focus({preventScroll:true});
@@ -140,23 +140,162 @@
     };
     const land=(x,z)=>{
       close();if(avatar.camp.seat)people.standPlayer(avatar);
-      if(scenic){scenic=false;caption.hidden=true;}
+      if(scenic || brakeView){brakeView=scenic=false;caption.hidden=true;restoreBody();audio.quietRail(false);}
+      exit.hidden=true;
       aboard=false;car=0;transfer=-1;dialog.classList.remove("rail-transit");position(edge+x,z);pilot.setActive(true);pilot.controls.reset();
       pilot.resetCamera();pilot.turnToward(edge+4,1.2,4);
       if(coach)coach.root.visible=false;
       if(valley){
-        valley.station.shuttle.visible=false;valley.station.gate.position.y=0;
+        valley.station.move();valley.station.gate.position.y=0;
       }
     };
+    const {dock}=R,path=[];
+    let length=0,walkTime=0,wait=0,pace=0,door=0,skip=false,peel=-1;
+    const ease=u=>{
+      u=BL.math.clamp(u,0,1);
+      return u*u*(3-2*u);
+    };
+    // Round the corners inside the platform, not across the railings or
+    // the ticket counter. Tabulate distance once so gait follows foot travel.
+    const approachRoute=()=>{
+      const x=p.x-edge,z=p.z,points=[[x,z]];
+      if(x>=27)points.push([32,z],[32,4],[14,4]);
+      else if(x<6)points.push([6,4]);
+      if(x<6 || x>=27)points.push([dock.x,4]);
+      else if(x<10)points.push([dock.x,Math.max(-4.1,z-3)]);
+      if(z> -5 || x<10 || x>=27)points.push([dock.x,-5]);
+      else if(Math.abs(x-dock.x)>.88)points.push([dock.x,-5.1]);
+      points.push([dock.x,dock.z]);
+      length=0;path.length=0;
+      const append=(x,z)=>{
+        const prev=path[path.length-1];
+        if(prev){
+          const d=Math.hypot(x-prev.x,z-prev.z);
+          if(d<.0001)return;
+          length+=d;
+        }
+        path.push({x,z,length});
+      };
+      append(x,z);
+      for(let i=1;i<points.length-1;i++){
+        const [a,b]=points[i],[l,m]=points[i-1],[r,n]=points[i+1];
+        const before=Math.hypot(l-a,m-b),after=Math.hypot(r-a,n-b),bend=Math.min(1.8,before*.48,after*.48);
+        if(!bend)continue;
+        for(let k=0;k<=8;k++){
+          const u=k/8,v=bend*(1-u)**2/before,w=bend*u*u/after;
+          append(a+(l-a)*v+(r-a)*w,b+(m-b)*v+(n-b)*w);
+        }
+      }
+      append(dock.x,dock.z);
+      pace=Math.min(3.52,1.9+length*.085);
+      wait=.72*(1-ease((z+5.8)/2.2));
+      walkTime=wait+length/pace+.36;
+    };
+    const stride=(distance,yaw,dt)=>{
+      const root=avatar.root,delta=yaw-root.rotation.y;
+      root.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-13*dt));
+      if(distance>.0001){
+        avatar.act.phase+=distance*5;
+        BL.crew.poseGait(avatar,BL.crew.GAIT.walk,avatar.act.phase,BL.math.clamp(distance/dt*.4-.8,0,1));
+        if(!avatar.parts.shinR)p.y+=.04*Math.abs(Math.sin(avatar.act.phase));
+      }else BL.crew.poseGait(avatar,BL.crew.GAIT.stand);
+    };
+    const boarding=(v,dt)=>{
+      const time=transfer-walkTime,u=ease((time-.68)/4.8),cross=ease((time-6.45)/1.86);
+      door=ease((time-5.55)/.74);
+      v.move(u,ease((time-.06)/.49),door,ease((time-5.67)/.67));
+      const q=v.shuttle.position;
+      // Open before the closest possible start at the newspaper. Keep the
+      // entrance clear until both the visitor and the camera have passed.
+      v.gate.position.y=-2.81*ease((time+Math.min(walkTime,3.1))/.69);
+      if(time<0){
+        const ramp=.36,t=Math.max(0,transfer-wait),d=pace*(t<ramp?t*t/(2*ramp):
+          time> -ramp?length/pace-time*time/(2*ramp):t-ramp*.5);
+        let i=1;
+        while(i<path.length-1 && path[i].length<d)i++;
+        const a=path[i-1],b=path[i],k=(d-a.length)/(b.length-a.length);
+        const x=edge+a.x+(b.x-a.x)*k,z=a.z+(b.z-a.z)*k;
+        const step=Math.hypot(x-p.x,z-p.z);
+        position(x,z);
+        stride(step,Math.atan2(b.x-a.x,b.z-a.z),dt);
+      }else{
+        const walk=(dock.across-.86)*cross;
+        position(edge+q.x+walk*Math.cos(dock.angle),q.z-walk*Math.sin(dock.angle),q.y);
+        const turn=ease((time-3.36)/1.98);
+        stride((dock.across-.86)*(cross-ease((time-dt-6.45)/1.86)),
+          Math.PI+v.shuttle.rotation.y-turn*Math.PI/2,dt);
+      }
+      if(time>=.55 && time-dt<.55 || time>=6.34 && time-dt<6.34)audio.rail(2,p.x,p.z,0);
+      if(time>=4.32 && time-dt<4.32)audio.rail(1,p.x,p.z,0);
+      if(Math.floor(u*6)>Math.floor(ease((time-dt-.68)/4.8)*6))audio.rail(4,p.x,p.z,0);
+    };
     const board=(clock=false)=>{
-      returnToClock=clock;
+      returnToClock=clock;approachRoute();door=0;skip=false;
+      valley.station.allAboard();
       if(!clock){billCars=0;funding="";}
       close();hud.foldPanels();dialog.classList.add("rail-transit");pilot.setActive(false);transfer=0;elapsed=0;chapter=-1;seen=0;loops=0;
       if(coach){
         coach.keeper.visible=coach.genesis.visible=false;
         if(t.seals===E.sealMask)coach.reveal();else coach.echo("THE LAST CAR","210 000 BLOCKS PER ERA");
       }
-      audio.rail(0,edge+10,-2,0);
+      audio.rail(6,p.x,p.z,0);
+    };
+    const exit=button("Exit train",()=>exits());
+    exit.className="rail-exit";exit.hidden=true;dialog.after(exit);
+    const exits=()=>{
+      start("exit","Get off the train");
+      button("Return to Station 21",()=>land(10,4)).className="poker-primary";
+      button("Exit at foundry",()=>land(30,4));
+      const pass=write("div","");pass.className="rail-pass";
+      write("small","STATION 21    /    COMPLIMENTARY",pass);
+      write("strong","Banana Peel Express",pass);
+      write("span","“Guaranteed returns!” says the porter, standing suspiciously close to the edge of the rug.",pass);
+      button("Take the Banana Peel Express",()=>{
+        land(10,4);
+        if(still){hud.toast("Rug pulled! The only guaranteed return was to Station 21.");return;}
+        peel=0;skip=false;pilot.setActive(false);dialog.classList.add("rail-transit");
+      });
+      write("p","Your chips and ticket progress stay with you.");
+      done();
+    };
+    const arrival=(v,dt,calm)=>{
+      peel+=dt;
+      const root=avatar.root;
+      if(skip || calm || peel>=4.76){
+        peel=-1;v.luggage.stage.visible=false;root.rotation.x=0;root.rotation.y=-Math.PI/2;
+        BL.crew.poseGait(avatar,BL.crew.GAIT.stand);
+        land(10.9,4);
+        if(!skip)hud.toast("Rug pulled! The only guaranteed return was to Station 21.");
+        return;
+      }
+      const slip=peel-1.16,roll=slip-.72,u=BL.math.clamp(roll/1.94,0,1);
+      const travel=2.5*u*(2-u),bounce=roll<0?0:-.061*Math.sin(roll*23)*Math.exp(-7*roll);
+      const pull=ease((slip+.12)/.36),flight=BL.math.clamp(slip/1.38,0,1);
+      v.luggage.play(peel,pull,flight,travel,bounce);
+      const seat=.48+avatar.traits.height*.08-avatar.baseY;
+      root.rotation.y=0;
+      if(slip<0){
+        const z=-3.95+1.72*ease(peel/1.31),step=peel<=dt?0:Math.abs(p.z-z);
+        position(edge+10.9,z,.045);stride(step,0,dt);
+      }else if(roll<0){
+        const a=slip/.72;
+        position(edge+10.9,-2.29+2.29*a,.045*(1-a)+seat*a+2.62*a*(1-a));
+        BL.crew.poseGait(avatar,BL.crew.GAIT.fall);
+        root.rotation.x=-.66*Math.sin(Math.PI*a);
+        avatar.parts.legR.rotation.x=-.5-a;avatar.parts.legL.rotation.x=-.3-1.2*a;
+      }else if(roll<2.06){
+        position(edge+10.9,travel,seat+bounce);
+        root.rotation.x=bounce*2+.15*Math.sin(Math.PI*u);
+        BL.crew.poseGroundSit(avatar);
+      }else{
+        const h=BL.math.clamp((roll-2.06)/.62,0,1);
+        position(edge+10.9,travel+1.5*h,seat*(1-h)+2.14*h*(1-h));
+        root.rotation.x=0;root.rotation.y=-Math.PI/2*ease((h-.35)/.65);
+        BL.crew.poseGait(avatar,h<1?BL.crew.GAIT.fall:BL.crew.GAIT.stand);
+      }
+      if(slip>=0 && slip<dt)audio.rail(1,p.x,p.z,0);
+      if(roll>=0 && roll<dt)audio.rail(2,p.x,p.z,0);
+      if(roll>=1.94 && roll-dt<1.94)audio.rail(6,p.x,p.z,0);
     };
     const plural=(n,word)=>n+" "+word+(n===1?"":"s");
     const register=()=>{
@@ -727,6 +866,7 @@
     const carriage=()=>{
       start("car",car?cars[car]:"The engine cab");
       dialog.querySelector("small").textContent=car?"THE SOVEREIGN   /   CAR "+car+" OF 12":"THE SOVEREIGN   /   STATION 21";
+      button("Exit train",exits).className="rail-leave";
       // Reopening the cab also skips the shot. Keep its bill available immediately.
       const result=!car && billCars>0;
       if(!car)chapterTitle(1,"THE BRAKE");
@@ -766,7 +906,7 @@
         });
       }
       if(explore)collect(explore);
-      const more=fold(car===12?"Night ledger, seats and exits":"Seats, ticket and exits");
+      const more=fold(car===12?"Night ledger, seats and ticket":"Seats and ticket");
       if(car===12)button("Night ledger · "+sealCount()+"/11",ledger);
       if(result && sceneClock-braking>=12)button("Pull emergency brake",pull);
       if(!car)button("Blow whistle",()=>{close();if(sceneClock-whistleAt>4){sound(0);whistleAt=sceneClock;}});
@@ -778,13 +918,13 @@
         pilot.turnToward(cab+9,1.48,z-1.48);
       });
       if(car)button("To the engine",()=>travel(0));
-      button("My ticket",register);button("Return to Station 21",()=>land(10,2));
-      button("Exit at foundry",()=>land(30,4));collect(more);done();
+      button("My ticket",register);collect(more);done();
     };
     const height=()=>Math.max(BL.chain.snapshot.height||0,BL.mempool.state.height||0);
     const near=()=>{
       if(preview>=0 || tour>=0)return "RETURN";
-      if(!valley || dialog.open || transfer>=0 || avatar.hop>.18)return "";
+      if(transfer>=0 || peel>=0)return "SKIP";
+      if(!valley || dialog.open || avatar.hop>.18)return "";
       if(aboard)return avatar.camp.seat?"STAND":car?"EXPLORE":"CAB";
       const x=p.x-edge;
       if(x< -2 || avatar.camp.seat || Math.abs(p.y-avatar.baseY)>.22)return "";
@@ -799,10 +939,11 @@
       return "";
     };
     const engine=()=>BL.math.clamp(Math.round((p.z-3.4)/6.3),0,4);
-    const title=()=>tour>=0?"Foundry":aboard?cars[car]:near()==="OPEN"?"The Night Edition":p.x-edge<27?"Station 21":p.z>31?"The hard cap":engines[engine()];
+    const title=()=>peel>=0?"Banana Peel Express":transfer>=0?"Boarding":tour>=0?"Foundry":aboard?cars[car]:near()==="OPEN"?"The Night Edition":p.x-edge<27?"Station 21":p.z>31?"The hard cap":engines[engine()];
     const use=()=>{
       const act=near();
       if(!act)return false;
+      if(act==="SKIP"){skip=true;return true;}
       if(act==="RETURN"){endView();return true;}
       if(aboard)carriage();
       else if(act==="OPEN")edition();
@@ -890,15 +1031,12 @@
           save(t);
         }
       }
+      if(peel>=0)arrival(v,dt,calm);
       if(transfer>=0){
-        const u=calm?1:Math.min(1,transfer/3.6);
-        const q=v.shuttle.position;v.shuttle.visible=true;
-        const down=Math.min(1,transfer/.72);
-        v.gate.position.y=-2.82*down*down*(3-2*down);
-        q.z=-2-26*u*u*(1.75-.75*u);q.x=R.liftX(q.z);q.y=R.liftY(q.z);
-        position(edge+q.x,q.z,q.y);
-        if(u>=1 && coach){
-          v.shuttle.visible=false;v.gate.position.y=0;transfer=-1;dialog.classList.remove("rail-transit");aboard=true;t.rides++;award(0);
+        if(!calm && !skip)boarding(v,dt);
+        if((calm || skip || transfer>=walkTime+8.45) && coach){
+          v.move();v.gate.position.y=0;door=0;transfer=-1;dialog.classList.remove("rail-transit");aboard=true;exit.hidden=false;t.rides++;award(0);
+          BL.crew.poseGait(avatar,BL.crew.GAIT.stand);avatar.root.rotation.y=Math.PI;
           position(cab,1);pilot.setActive(true);pilot.resetCamera();pilot.turnToward(cab,1,-4);
           if(returnToClock){returnToClock=false;travel(12);wind();}
         }
@@ -978,9 +1116,10 @@
         // During the guided cutaway, align the first coach with the
         // pulse. Unattended trains remain on the common timetable.
         const procession=tour>=15 && tour<22;
-        const travel=transfer>=0?65.15-v.shuttle.position.z:preview>=0?36+preview*5.33:
+        const left=Math.max(0,walkTime+5.48-transfer);
+        const travel=transfer>=0?62-dock.stop-(left>5?7*(left-2.5):.7*left*left):preview>=0?36+preview*5.33:
           procession?89+(tour-16)*6.32:distance;
-        const front=valley.train(calm?(preview>=0?80:59):travel,tm,pressure,extra,calm,-1,age);
+        const front=valley.train(calm?(preview>=0?80:59):travel,tm,pressure,extra,calm,-1,age,door);
         if(!procession && preview<0 && lastFront>30 && front<=30 && !calm)audio.rail(0,edge+16,12,0);
         if(transfer<0 && preview<0)v.dispatch(front,tm,calm,speaker,!rehearsal && age>=18 && age<30?shown:0,age);
         lastFront=front;
@@ -1100,10 +1239,25 @@
         if(portrait)camera.fov=Math.max(camera.fov,1.54);
         eye.x=x-8.1-s*(portrait?4.6:1.9);eye.y=10.28-3.68*s;eye.z=z-10.4+6.9*s;
         camera.target.x=x;camera.target.y=6.51+.13*s;camera.target.z=z+.65-1.13*s;
+      }else if(peel>=0){
+        const follow=ease((peel-1.04)/2.78),portrait=w<h;
+        eye.x=edge+13.57;eye.z=(portrait?2.67:1.36)+follow*4.8;
+        eye.y=2.06+.52*follow;
+        camera.target.x=edge+10.31+.59*follow;camera.target.z=-2.2+follow*5.22;
+        camera.target.y=1.31-.32*follow;
       }else if(transfer>=0){
-        const u=BL.math.clamp((transfer-1.78)/1.22,0,1),s=u*u*(3-2*u);
-        eye.x=p.x-.08-4*s;eye.z=p.z+2.58+3.13*s;eye.y=p.y-avatar.baseY+2.25+1.88*s;
-        camera.target.x=p.x+1.63*s;camera.target.z=p.z-.24;camera.target.y=p.y-avatar.baseY+1.05+.48*s;
+        const time=transfer-walkTime,y=p.y-avatar.baseY;
+        // Cut to the platform camera once clear of the bridge. A continuous
+        // orbit from the foundry would go through the diagonal braces.
+        const west=ease((edge+11.4-p.x)/4.7);
+        const east=p.x>edge+13.72?1-ease((p.z-4.6)/4.6):0;
+        const pan=ease((time-2)/3.16),push=ease((time-5.45)/2.83);
+        const heading=time<0?(west-east)*Math.PI/2:pan*1.24+push*.51;
+        const range=3.63+pan*1.62-push*2.07;
+        eye.x=p.x-range*Math.sin(heading);eye.z=p.z+range*Math.cos(heading);
+        eye.y=y+2.35+pan*1.42-push*1.66;
+        camera.target.x=p.x+.95*pan;camera.target.z=p.z-.46+.63*pan;
+        camera.target.y=y+1.04+.25*pan;
       }else if(aboard && dialog.open && dialog.dataset.page==="machine"){
         const portrait=window.innerWidth<window.innerHeight;
         if(portrait)camera.fov=Math.max(camera.fov,1.49);
@@ -1148,18 +1302,21 @@
         lamp(l,16,edge+32,4.2,34,8,1.9*flash,1.12*flash,.41);
       }else{
         lamp(l,0,edge+1,2.25,4,6,1.88,1.1,.6);
-        if(speaker===-1)lamp(l,8,edge+7.84,1.92,-4.88,3.9,1.51,1.16,.91);
+        if(peel>=0)lamp(l,8,edge+10.3,2.9,-1.09,6,2.54,1.67,.81);
+        else if(transfer>=0)lamp(l,8,p.x-.62,p.y-avatar.baseY+2.4,p.z+.42,4,1.49,.89,.44);
+        else if(speaker===-1)lamp(l,8,edge+7.84,1.92,-4.88,3.9,1.51,1.16,.91);
         else lamp(l,8,edge+9,3,-2,7,2.1,1.29,.67);
-        lamp(l,16,edge+12,2.7,5,7,1.55,.94,.47);
+        if(transfer>=walkTime+3.6)lamp(l,16,edge+dock.endX+4,8.06,dock.endZ+.67,3.7,2.32,1.44,.69);
+        else lamp(l,16,edge+12,2.7,5,7,1.55,.94,.47);
         lamp(l,24,edge+17+.003*lastFront*lastFront,6.48,lastFront-5,8,2.8,1.91,.98);
       }
     };
     const dispose=()=>{
-      audio.quietRail(false);restoreBody();caption.remove();dialog.remove();
+      audio.quietRail(false);restoreBody();exit.remove();caption.remove();dialog.remove();
       for(const n of badges)if(n?.parent)BL.scene.removeChild(n.parent,n);
     };
     return {step,view,light,block,near,title,use,dispose,get open(){return dialog.open;},get aboard(){return aboard;},
-      get watching(){return bay>=0 || speaker!==null && speaker<0 || preview>=0 || tour>=0;},get moving(){return transfer>=0;},get area(){return aboard?cars[car]:p.x<edge?"":p.x<edge+25?"Station 21":"Mining foundry";},
+      get watching(){return bay>=0 || speaker!==null && speaker<0 || preview>=0 || tour>=0;},get moving(){return transfer>=0 || peel>=0;},get area(){return aboard?cars[car]:p.x<edge?"":p.x<edge+25?"Station 21":"Mining foundry";},
       get profile(){return {slices,peak,total,exterior:!!valley?.root.visible,cabins:!!coach};},get ticket(){return t;}};
   };
   BL.pokerJourney={create};

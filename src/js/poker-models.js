@@ -818,8 +818,7 @@
       // Floor tiles (the floor module's six veined white seeds and two dark ones for the border).
       tiles: yield* BL.pokerFloor.tilesSteps(lite, slice),
       column: yield* at(() => K.column({ h: 8.8 })), palm: yield* at(palm), post: yield* at(ropePost), chandelier: yield* at(chandelierFrame), crystals: yield* at(crystals), ray: yield* at(chandelierRay),
-      pinstripeGold: M.lathe({ segments: 64, profile: [[1, FELT_Y + 0.005], [0.993, FELT_Y + 0.005]], color: "#f2cf6e", emissive: 0.45 }),
-      cashier: yield* at(() => BL.poolModels.carve("CASHIER", { joined:true, cell: 0.12, color: "#ffe1a0", emissive: 1 }))
+      pinstripeGold: M.lathe({ segments: 64, profile: [[1, FELT_Y + 0.005], [0.993, FELT_Y + 0.005]], color: "#f2cf6e", emissive: 0.45 })
     };
     // Brushed brass and opal share the pendant mesh. Keep the lighter
     // finish there so the diffuser still supplies most of its own light.
@@ -856,11 +855,9 @@
     founder.felt=yield* BL.pokerSatoshi.feltSteps(founder.felt,lite,FELT_Y,"#315442",slice);
     founder.top=yield* at(() => stoneTop("#74452d",lite ? .81 : 0));
     built.satoshiBay=yield* at(() => BL.pokerSatoshi.bay(lite));
-    built.cashier.geometry.castShadow = false;
-    // The evening hall's haze takes nothing off what glows: the crystals, the lanterns' lit glass and the cashier's
-    // sign stay crisp down the hall.
+    // The evening hall's haze takes nothing off what glows: the crystals and lanterns stay crisp down the hall.
     built.amber = built.crystals.map(amberCrystals);
-    for (const g of [...built.crystals, built.cashier.geometry, built.shade]) g.fogPierce = 1;
+    for (const g of [...built.crystals, built.shade]) g.fogPierce = 1;
     cache.set(key, built); return built;
   };
   const geometry = () => { const it = geometrySteps(); let n; do n = it.next(); while (!n.done); return n.value; };
@@ -1077,9 +1074,9 @@
       else if (f.kind === "ropePost") S.addChild(environment, node(geo.post, f.x, 0, f.z));
       else if (f.kind === "cage") {
         // Turned to face the room from the canopy's front, centred on the booth.
-        const sign = node(geo.cashier.geometry, f.x + (geo.cashier.width - 0.24) / 2, 3.25, f.z - f.hz + 0.22);
-        // (drawn over its board on Canvas 2D, whose faces are sorted whole)
-        sign.rotation.y = Math.PI; sign.depthBias = -1.4; S.addChild(environment, sign);
+        const sign = BL.pokerTerrace.entranceSign("CASHIER");
+        sign.position.x = f.x; sign.position.y = 3; sign.position.z = f.z - f.hz - .054;
+        sign.rotation.y = Math.PI; S.addChild(environment, sign);
       }
     }
     S.addChild(environment, hall.root, statues.root);

@@ -242,33 +242,111 @@
     fog.addColorStop(0,"#c4c2c000");fog.addColorStop(1,"#a6afa930");c.fillStyle=fog;c.fillRect(0,228,1280,36);
     // Mirror the actual skyline in broken bands. A second foreshortened
     // sheet below the sill continues the glints in the moving foreground.
-    c.save();c.translate(0,528);c.scale(1,-1);c.globalAlpha=.64;
-    c.drawImage(c.canvas,0,0,W,H/2,0,0,1280,256);c.restore();
-    const river=c.createLinearGradient(0,264,0,364);
-    river.addColorStop(0,"#1a293976");river.addColorStop(1,"#0b1626");
-    c.fillStyle=river;c.fillRect(0,264,1280,248);
-    for(let j=0;j<2100;j++){
-      const x=rand()*1280,y=264+rand()*76;
-      c.fillStyle=Math.abs(x-536)<(y-220)*rand()*.64?"#ffdc929d":j%2?"#a4baca42":"#0d1b3488";
-      c.fillRect(x,y,1+rand()*13,.4+rand());
+    c.fillStyle="#142435";c.fillRect(0,264,1280,248);
+    for(let j=0;j<44;j++){
+      const drift=(rand()-.5)*(3+j*.47);
+      c.globalAlpha=.61*(1-j/44);
+      c.drawImage(c.canvas,0,(263-j*.83-rand()*3)*H/512,W,H/512,drift-12,264+j,1304,1.1);
+    }
+    c.globalAlpha=1;
+    for(let j=0;j<860;j++){
+      const x=rand()*1280,y=264+rand()*37;
+      c.fillStyle=j%2?"#a4baca30":"#0d1b3455";
+      c.fillRect(x,y,1+rand()*8,.3+rand()*.55);
+    }
+    for(let j=0;j<171;j++){
+      const y=rand()*38,x=536+(rand()-.5)*(25+1.21*y);
+      c.fillStyle=j%4?"#ffc27266":"#ffe6adba";
+      c.fillRect(x,264+y,rand()*7+.5,.31+rand()*.61);
     }
   });
   const waterlight=()=>panel(105,28,1024,256,(c,W,H)=>{
     const rand=BL.math.mulberry32(983),deep=c.createLinearGradient(0,0,0,H);
-    deep.addColorStop(0,"#263444");deep.addColorStop(.45,"#142334");deep.addColorStop(1,"#0c1623");
+    deep.addColorStop(0,"#142435");deep.addColorStop(.45,"#192c3d");deep.addColorStop(1,"#0c1623");
     c.fillStyle=deep;c.fillRect(0,0,W,H);
-    const path=c.createRadialGradient(429,-36,12,429,-36,236);
-    path.addColorStop(0,"#f5bd8180");path.addColorStop(1,"#905b3200");
-    c.fillStyle=path;c.fillRect(0,0,W,H);
-    for(let i=0;i<3700;i++){
+    // Foreshorten the light path toward the track. The sun is 8.8 m
+    // off centre on the sky panel, so its image begins there too.
+    for(let i=0;i<4800;i++){
       const x=rand()*W,y=rand()*H;
-      c.fillStyle=Math.abs(x-427)<rand()*(44+y*.48)?"#ffcc8769":i%2?"#0b131d72":"#a1bbce23";
-      c.fillRect(x,y,rand()*19+1,.27+rand()*1.03);
+      c.fillStyle=i%3?"#080f1a50":"#a1bbce29";
+      c.fillRect(x,y,rand()*11+1,.27+rand()*.76);
+    }
+    for(let i=0;i<1140;i++){
+      const y=rand()*H,u=y/H,x=427+85*u+(rand()+rand()-1)*(41+66*u);
+      c.globalAlpha=(1-u)**2;
+      c.fillStyle=i%6?"#e6a36582":"#ffecb6";
+      c.fillRect(x,y,rand()*7+1,.37+rand()*.96);
     }
   });
+  // Broken columns of window light and the shadow of the quay travel
+  // with the buildings. Leave clear water between the reflected lamps.
+  const reflectedLights=()=>panel(12,8,384,256,(c,W,H)=>{
+    const rand=BL.math.mulberry32(1910);
+    for(let j=0;j<H;j++){
+      const u=j/H,spread=2+u*28,fade=(1-u)**2;
+      c.globalAlpha=fade;
+      c.fillStyle="#020715e0";
+      c.fillRect(52+rand()*spread,j,280-rand()*spread,1);
+      for(let k=-3;k<=3;k++){
+        if(rand()<.47)continue;
+        const x=W/2+k*39+(rand()-.5)*spread;
+        c.fillStyle=k%2?"#ffb76d99":"#96d0ced1";
+        c.fillRect(x-6,j,4+rand()*12,1);
+      }
+    }
+  },true);
+  // One brick bay shared by both walls. Bake the falloff into the mortar so
+  // the passing lamps need no point lights or changes to the saloon lighting.
+  const cuttingBay=()=>{
+    const wall=panel(4,8,384,768,c=>{
+      const rand=BL.math.mulberry32(1843);
+      c.fillStyle="#10151c";c.fillRect(0,0,384,768);
+      for(let j=0;j<48;j++)for(let i=-1;i<9;i++){
+        const x=i*48+(j%2)*24,y=j*16;
+        c.fillStyle=["#273136","#2d353a","#3c3736","#302d33","#222a33"][Math.floor(rand()*5)];
+        c.fillRect(x,y,47,15);c.fillStyle="#a19a862b";c.fillRect(x+1,y,45,1);
+      }
+      c.translate(192,392);
+      c.fillStyle="#080f18";c.beginPath();c.arc(0,0,129,pi,2*pi);c.lineTo(129,165);c.lineTo(-129,165);c.fill();
+      c.lineWidth=20;
+      for(let j=0;j<19;j++){
+        c.strokeStyle=j%2?"#494548":"#393941";
+        c.beginPath();c.arc(0,0,141,pi+j*pi/19,pi+(j+.94)*pi/19);c.stroke();
+      }
+      for(const r of [94,102,126,154]){
+        c.lineWidth=r===126?6:2;c.strokeStyle=r<120?"#70614c":"#ba8251";
+        c.beginPath();c.arc(0,0,r,pi,2*pi);c.stroke();
+      }
+      for(let j=1;j<16;j++){
+        const a=j*pi/16;
+        c.beginPath();c.moveTo(0,0);c.lineTo(Math.cos(a)*124,-Math.sin(a)*124);c.stroke();
+      }
+      for(let j=-6;j<=6;j++){
+        c.fillStyle="#27323b";c.fillRect(j*19-7,6,14,137);
+        c.fillStyle="#695341";c.fillRect(j*19-7,6,2,137);
+      }
+      const haze=c.createRadialGradient(0,-8,12,0,-8,204);
+      haze.addColorStop(0,"#ffbe69db");haze.addColorStop(.38,"#e67a3145");
+      haze.addColorStop(.82,"#10152255");haze.addColorStop(1,"#070e18b3");
+      c.fillStyle=haze;c.fillRect(-192,-392,384,768);
+    });
+    const p=[box(-1.92,0,.08,.16,8,.16,iron),box(-1.92,0,.17,.048,8,.044,copper)];
+    for(const y of [-1.59,-1.48,-.13,1.66])p.push(box(0,y,.055,4,.069,.084,copper));
+    for(const s of [-1,1]){
+      p.push(box(s*1.44,-.82,.07,.21,1.43,.14,iron),box(s*1.44,-.82,.15,.063,1.43,.043,gold),
+        box(s*1.44,-.13,.12,.36,.17,.23,copper),box(s*1.44,-1.41,.12,.33,.21,.23,copper),
+        box(s*.15,0,.43,.029,.64,.042,wood),drum(0,s*.32,.29,.264,.061,copper,.64,8));
+    }
+    p.push(drum(0,-.29,.29,.181,.61,"#ffdf9f",1,8),drum(0,.37,.29,.165,.085,gold,.56,8),
+      box(0,0,.472,.024,.65,.034,copper),box(0,0,.134,.23,1.25,.18,iron));
+    const ribs=mesh(...p),halo=R.spill(1.98,2.27);halo.imageSurface.blend="add";
+    return parent=>{
+      add(parent,wall);add(parent,ribs);add(parent,halo,0,0,.52);
+    };
+  };
   const shoreline=function* (root,lite){
-    const rand=BL.math.mulberry32(2109),banks=[],posts=[],distant=[],ripples=[],isles=[],skies=[],landmarks=[];
-    const massif=yield* R.alpine(lite,false);
+    const rand=BL.math.mulberry32(2109),banks=[],buildings=[],shadows=[],posts=[],distant=[],ripples=[],isles=[],skies=[],landmarks=[];
+    const massif=yield* R.alpine(lite);
     for(let i=0;i<5;i++){
       skies.push(panelSky(i,massif.width,massif));yield;
       const p=[box(0,-.59,0,3.64,.46,6.78,iron),box(0,-.38,0,3.79,.11,6.89,wood)];
@@ -288,7 +366,8 @@
       if(i===0){
         // Cable hoist with a suspended ore skip above the bullion.
         for(let j=-2;j<=2;j++)for(let k=0;k<4-Math.abs(j);k++)
-          p.push(box(0,-.18+k*.31,j*.81,1.48,.283,.77,k%2?gold:"#ba7933",.57));
+          p.push(M.bevelBox({w:1.33,h:.285,d:.77,bevel:.061,color:k%2?"#ffd178":"#c88936",emissive:.69,
+            offset:{x:.12,y:-.18+k*.31,z:j*.81}}));
         for(const side of [-1,1]){
           const z=side*2.35;
           for(const x of [-.53,.53]){
@@ -301,11 +380,18 @@
             box(side*.47,4.18,0,.17,.29,5.76,wood),box(side*.47,4.31,0,.18,.061,5.8,gold),
             beam(0,4.1,.39+side*.31,0,2.36,.39+side*.51,.044,iron));
         }
-        p.push(box(0,1.97,.39,.78,.79,1.04,wood));
+        p.push(box(0,1.97,.39,.78,.79,1.04,wood),box(0,2.38,.39,.68,.1,.91,"#e6ac52",.76));
         for(const y of [1.69,2.32])p.push(box(0,y,.39,.8,.079,1.09,copper));
+        for(const z of [.04,.74])p.push(box(0,1.99,z,.83,.78,.055,gold));
       }else if(i===1){
         p.push(box(0,1.79,0,1.39,4.21,4.97,blue),box(0,1.89,0,1.54,3.48,3.09,copper));
         for(let j=0;j<12;j++)p.push(box(0,.34+.285*j,0,1.63,.254,2.96,j%3?wood:"#633d29"));
+        // The open vault shows the bullion that the sliding door shuts away.
+        p.push(box(-.832,1.83,0,.04,1.71,1.79,gold),box(-.87,1.83,0,.05,1.6,1.69,iron));
+        for(let row=0;row<5;row++)for(let k=-1;k<=1;k++){
+          const y=1.29+row*.27,z=k*.51;
+          p.push(box(-.967,y,z,.17,.224,.46,"#e9a03e",.82),box(-1.061,y+.081,z,.028,.041,.41,cream,.96));
+        }
         for(const side of [-1,1]){
           for(const z of [-2.37,-1.74,1.74,2.37]){
             p.push(drum(side*.96,0,z,.204,3.77,iron),drum(side*.96,-.34,z,.286,.56,copper),
@@ -348,6 +434,11 @@
             M.moved(M.lathe({profile:[[.61,h],[.61,h+.1],[.45,h+.18],[.38,h+.49],[.15,h+.77],[.059,h+1.19],[0,h+1.21]],
               segments:12,color:"#235054",emissive:.37}),0,0,z),drum(0,h+.79,z,.083,.16,gold));
           for(const y of [.31,h-1.27,h-.63,h-.06])p.push(drum(0,y,z,.559,.085,copper));
+          for(const x of [-.26,0,.26]){
+            const front=x?-.49:-.553;
+            p.push(box(front,(h-.27)*.5,z+x,.072,h-2.47,.076,copper),
+              box(front-.044,(h-.27)*.5,z+x,.029,h-2.58,.039,glass,.78));
+          }
           for(let k=0;k<8;k++){
             const a=k*pi/4;
             p.push(box(.506*Math.cos(a),h-.56,z+.506*Math.sin(a),.069,1.21,.069,iron));
@@ -390,12 +481,16 @@
     const pole=mesh(...beacon);
     // A geared door closes on the bullion. The far bank changes from a
     // gasworks to electric towers, then goes dark around the Genesis workshop.
-    const doorParts=[drum(0,0,0,1.31,.17,"#444345",.42,28)];
+    const doorParts=[drum(0,0,0,1.31,.17,copper,.51,32),drum(0,.17,0,1.228,.044,gold,.61,32),
+      drum(0,.214,0,1.19,.05,"#26373c",.47,32),drum(0,.264,0,.99,.033,iron,.39,32)];
     for(let j=0;j<10;j++){
       const a=j*pi/5;
-      doorParts.push(beam(0,.192,0,1.17*Math.cos(a),.192,1.17*Math.sin(a),.072,gold));
+      const x=Math.cos(a),z=Math.sin(a);
+      doorParts.push(beam(0,.351,0,.88*x,.351,.88*z,.064,gold),
+        drum(1.099*x,.264,1.099*z,.061,.048,gold,.67,6),box(.7*x,.299,.7*z,.099,.13,.099,copper));
     }
-    doorParts.push(drum(0,.18,0,.43,.12,copper),drum(0,.29,0,.21,.12,gold));
+    doorParts.push(M.moved(M.torus(.882,.052,copper,.69,32,6),0,.351,0),drum(0,.3,0,.39,.106,copper),
+      drum(0,.405,0,.316,.061,gold),drum(0,.467,0,.25,.054,blue),drum(0,.522,0,.123,.041,gold,.76,8));
     const door=mesh(M.turnedZ(M.merge(...doorParts),pi/2)),lenses=[],doors=[],reflections=[];
     const lamp=R.spill(6,6);lamp.imageSurface.blend="add";
     const gleam=[];
@@ -411,6 +506,7 @@
         beam(0,h-1,z,0,h+.54,z,.053,gold));
       for(let y=.4;y<h-1.3;y+=.54)city.push(box(0,y,z,1.43,.14,1.26,rand()<.4?glass:cream,.94));
     }
+    city.push(box(0,-1.24,6.34,1.84,.68,14.51,iron),box(0,-.88,6.34,1.92,.089,14.59,copper));
     const towers=mesh(...city);yield;
     // The mining town has a candlelit counting house, a pair of boilers
     // and a bullion wagon travelling across the apron in front of the hoist.
@@ -425,15 +521,22 @@
     const mill=mesh(...foundry),horse=[box(0,.49,.66,.44,.51,.91,"#814633"),
       beam(0,.54,.97,0,.97,1.26,.25,wood),box(0,.96,1.34,.31,.32,.48,"#994a2b"),
       box(0,.21,-.69,.71,.39,1.31,wood),box(0,.47,-.69,.67,.16,1.12,gold)];
+    horse.push(box(0,1.04,1.11,.18,.32,.16,iron),box(0,.922,1.52,.327,.227,.191,"#be7754"),
+      beam(0,.688,.25,0,.36,-.019,.118,iron),box(0,.57,.86,.474,.45,.078,copper),
+      box(0,.53,-.69,.56,.169,.86,"#f4b855",.84));
     for(const s of [-1,1]){
       horse.push(box(s*.14,1.16,1.25,.07,.18,.095,iron),box(s*.16,1.01,1.39,.05,.058,.058,cream),
         beam(s*.27,.46,.78,s*.34,.17,-.47,.04,copper));
-      for(const z of [-1.12,-.27])horse.push(M.moved(M.turnedY(ring(0,0,0,.273,.052,copper),pi/2),s*.36,-.04,z));
+      for(const z of [-1.12,-.27]){
+        horse.push(M.moved(M.turnedY(ring(0,0,0,.256,.048,copper),pi/2),s*.36,-.024,z),
+          box(s*.39,-.024,z,.093,.105,.105,gold));
+        for(let k=0;k<4;k++)horse.push(M.moved(M.turnedX(box(0,0,0,.033,.49,.032,wood),k*pi/4),s*.36,-.024,z));
+      }
     }
-    const wagon=mesh(...horse),legs=mesh(beam(-.12,0,0,-.12,-.64,0,.106,wood),beam(.12,0,.53,.12,-.64,.53,.106,wood));
+    const wagon=mesh(...horse),leg=mesh(box(0,-.28,0,.107,.56,.117,wood),box(0,-.589,.016,.121,.099,.143,iron));
     const wagons=[],feet=[],fans=[],rotor=mesh(box(0,0,0,.044,.67,.11,gold),box(0,0,0,.044,.11,.67,gold));
     yield;
-    const wave=[],surface=waterlight(),waterRows=[];yield;
+    const wave=[],surface=waterlight(),shade=reflectedLights(),waterRows=[];yield;
     for(let j=0;j<58;j++)wave.push(box(rand()*11,-1.41+rand()*.13,rand()*21,.032,.008,.071+rand()*.53,j%5?"#708796":"#ca8e61",.48));
     const glints=mesh(...wave);
     const water=mesh(box(0,-1.62,0,65,.15,232,"#0e253c",.77));add(root,water,0,0,60);
@@ -443,30 +546,26 @@
       add(sheet,surface).rotation.x=-pi/2;waterRows.push(sheet);
       distant.push(add(root,skies[0],s*31,2,0,-s*pi/2));
       for(let j=0;j<4;j++){
-        banks.push(add(root,town,s*22,0,0));ripples.push(add(root,glints,s*7,0,0,s<0?pi:0));
+        const bank=add(root,null,s*22,0,0,s<0?pi:0);
+        banks.push(bank);buildings.push(add(bank,town));
+        const reflection=add(bank,null,-4.95,-1.505,3,-pi/2);
+        add(reflection,shade).rotation.x=-pi/2;shadows.push(reflection);
+        ripples.push(add(root,glints,s*7,0,0,s<0?pi:0));
         const island=add(root,landmarks[0],s*13,0,0,s<0?pi:0);
         isles.push(island);
         const cart=add(island,wagon,-1.16,0,0);wagons.push(cart);
-        for(const s of [-1,1])feet.push(add(cart,legs,0,.31,.66-s*.265,s>0?0:pi));
+        for(const side of [-1,1])for(const end of [-1,1])feet.push(add(cart,leg,side*.128,.31,.66+end*.265));
         for(let k=-1;k<=1;k++)fans.push(add(island,rotor,-1.52,.26,k*1.21));
-        doors.push(add(island,door,-1.14,1.83,0));
+        doors.push(add(island,door,-1.228,1.83,0));
         lenses.push(add(island,lamp,-1.26,2.16,-.28,-pi/2));
         reflections.push(add(island,path,-2,-1.476,0));
       }
       for(let j=0;j<6;j++)posts.push(add(root,pole,s*6.23,0,0));
     }
-    // Brass-lit rock cuttings hide the change of sky at each chapter boundary.
-    const tunnel=[];
-    for(const side of [-1,1]){
-      tunnel.push(box(side*4,1,0,.43,12,17,iron));
-      for(let j=-2;j<=2;j++){
-        tunnel.push(box(side*3.71,1,j*3.5,.27,8,.29,copper),
-          box(side*3.51,1.96,j*3.5,.18,1.17,.3,cream,.89));
-      }
-    }
-    const cutting=add(root,mesh(...tunnel));
-    const dark=add(root,mesh(box(3.63,1,0,.28,14,23,"#050507",0),box(-3.63,1,0,.28,14,23,"#050507",0)));
-    dark.visible=cutting.visible=false;
+    // Both sides pass the same lamps as the landscape changes behind them.
+    const cutting=add(root,null),bay=cuttingBay();
+    for(const side of [-1,1])for(let j=-2;j<=2;j++)bay(add(cutting,null,side*5.86,1.88,j*4,-side*pi/2));
+    cutting.visible=false;
     yield;
     // Wrap each row outside both panes. Relative speeds convey distance.
     const pass=(nodes,spacing,offset,p,distance)=>{
@@ -475,21 +574,27 @@
     };
     return (p,distance,chapter,elapsed,calm)=>{
       const offset=(elapsed+21)%42-21;
-      const genesis=chapter===3 && offset>=0 || chapter===2 && offset<0;
-      dark.visible=!calm && genesis && Math.abs(offset)<4;
-      if(dark.visible)dark.position.z=p.z+offset*6.2;
-      cutting.visible=!calm && !genesis && elapsed>21 && Math.abs(offset)<4;
-      if(cutting.visible)cutting.position.z=p.z+offset*6.2;
-      for(let j=0;j<2;j++){waterRows[j].position.z=p.z+1.7*Math.sin(distance*.033);distant[j].geometry=skies[chapter];distant[j].position.z=p.z+2*Math.sin(distance*.012);}
+      cutting.visible=!calm && elapsed>21 && Math.abs(offset)<4;
+      if(cutting.visible)cutting.position.z=p.z+offset*5.33;
+      for(let j=0;j<2;j++){
+        distant[j].geometry=skies[chapter];
+        waterRows[j].position.z=distant[j].position.z=p.z+2*Math.sin(distance*.012);
+      }
       pass(banks,28,-4,p,distance*.38);
       for(let j=0;j<banks.length;j++){
         banks[j].visible=chapter!==3;
         const city=chapter===2 || chapter===4 || chapter===1 && j%2;
-        banks[j].geometry=city?towers:j%2?town:mill;
-        banks[j].scale.y=city && !calm && chapter!==4?.37+.63*BL.math.clamp((banks[j].position.z-p.z+22)/24,0,1):1;
+        const building=buildings[j],reflection=shadows[j];
+        building.geometry=city?towers:j%2?town:mill;
+        // Grow the new skyline from the waterline, keeping its quay submerged.
+        building.scale.y=city && !calm && chapter!==4?.37+.63*BL.math.clamp((banks[j].position.z-p.z+22)/24,0,1):1;
+        building.position.y=(building.scale.y-1)*1.53;
+        reflection.position.z=city?6.34:3;
+        reflection.scale.x=city?1.68:1;
+        reflection.scale.z=1+.07*Math.sin(distance*.51+j);
       }
       // Centre a landmark in a still window. Align the first workshop
-      // with the end of the dark cutting, independent of the chosen seat.
+      // with the end of the cutting, independent of the chosen seat.
       const progress=elapsed%42;
       pass(isles,36,0,p,calm?p.z-2:chapter===3?p.z-2+(progress-4)*3.94:distance*.74);
       for(let j=0;j<isles.length;j++){
@@ -497,18 +602,20 @@
         island.geometry=landmarks[chapter];
         wagons[j].visible=chapter===0 && Math.abs(z)<19;
         if(wagons[j].visible){
-          wagons[j].position.z=Math.sin(distance*.079+j)*1.54;
-          feet[2*j].rotation.x=.39*Math.sin(distance*1.53);
-          feet[2*j+1].rotation.x=-feet[2*j].rotation.x;
+          const stride=calm?0:z*(j<4?.072:-.072);
+          wagons[j].position.z=stride;
+          for(let k=0;k<4;k++)feet[4*j+k].rotation.x=.26*Math.sin(stride*9+k*1.5*pi);
         }
         for(let k=0;k<3;k++){
           const fan=fans[j*3+k];
           fan.visible=chapter===4 && Math.abs(z)<19;
           if(fan.visible)fan.rotation.x=distance*1.31+k;
         }
-        const open=calm?0:BL.math.clamp((-z-2)/11,0,1);
+        // The seat looks about two metres ahead. Close across that sightline
+        // while the bullion is still inside a portrait window.
+        const phase=calm?0:BL.math.clamp((.28-z)/4.2,0,1),open=phase*phase*(3-2*phase);
         doors[j].visible=chapter===1;
-        doors[j].position.z=2.79*open;doors[j].rotation.x=open*pi*1.5;
+        doors[j].position.z=2.29*open;doors[j].rotation.x=open*pi*1.5;
         lenses[j].visible=chapter===3 || chapter===4;
         lenses[j].glow=calm?1:chapter===3?BL.math.clamp((progress-1.15)*2,0,1)+.27:1.13+.31*Math.sin(elapsed*2.6+j);
         reflections[j].glow=.83+.29*Math.sin(distance*1.14+j);

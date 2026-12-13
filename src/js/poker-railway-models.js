@@ -231,11 +231,11 @@
     }
     // Rolled running boards and curved cab eaves.
     for(const s of [-1,1]){
-      for(const z of [2.196,4.005])pipes.push(lathe(s*1.605,2.42,z,[[.106,0],[.106,.14],[.061,.193],[.061,1.046],[.121,1.101],[.121,1.19]],brass,10));
+      for(const z of [2.196,4.005])pipes.push(lathe(s*1.605,3,z,[[.106,0],[.106,.14],[.061,.193],[.061,1.046],[.121,1.101],[.121,1.19]],brass,10));
       for(let j=0;j<8;j++){
         const a=pi*j/16,b=a+pi/16;
-        steps.push(beam(s*1.646,3.165+.434*Math.sin(a),2.18+.44*(1-Math.cos(a)),
-          s*1.646,3.165+.434*Math.sin(b),2.18+.44*(1-Math.cos(b)),.056,edge));
+        steps.push(beam(s*1.646,3.745+.434*Math.sin(a),2.18+.44*(1-Math.cos(a)),
+          s*1.646,3.745+.434*Math.sin(b),2.18+.44*(1-Math.cos(b)),.056,edge));
       }
       pipes.push(spindle(s*1.772,1.494,-3.932,[[.042,0],[.042,5.931]],brass,8));
     }

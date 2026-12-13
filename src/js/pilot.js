@@ -2844,7 +2844,11 @@
       // A scene may hold the Ooga where it stands for a while (`holdMove(cave)`: Valhodl's weapon loadups), the view
       // and the jetpack still its own.
       const held = !!cave && !!ctx.holdMove && ctx.holdMove(cave);
-      const moveX = planted || held ? 0 : a.x, moveY = planted || held ? 0 : a.y;
+      // The controller already removed the chosen radial dead zone. Map
+      // its remaining travel onto the crew's usable range above 5% jitter.
+      const stick = cave && (pad.lx || pad.ly) && a.x === pad.lx && a.y === pad.ly ? Math.hypot(a.x, a.y) : 0;
+      const gain = stick && stick < 1 ? .95 + .05 / stick : 1;
+      const moveX = planted || held ? 0 : a.x * gain, moveY = planted || held ? 0 : a.y * gain;
       if (restoredPose) {
         if (a.x || a.y || a.up || a.yaw || a.pitch || a.orbitYaw) resumePose();
         else return;
@@ -2868,6 +2872,10 @@
         }
         if (armed()) poseAim();
       }
+      // A stick supplies angular velocity. Apply this frame's deflection
+      // before steering, so reversing or releasing it leaves no queued turn.
+      const stickView = cave && (pad.rx || pad.ry) && !lying && !birdsEye() && !aimView();
+      if (stickView && pad.rx && a.yaw) orbit.tYaw = orbit.yaw += a.yaw * YAW_RATE * dt;
       const movementYaw = birdsEye() ? overheadYaw : orbit.yaw;
       const fx0 = -Math.sin(movementYaw), fz0 = -Math.cos(movementYaw);
       const rx = Math.cos(movementYaw), rz = -Math.sin(movementYaw);
@@ -2942,13 +2950,15 @@
       if (!aimView() && lying && (a.yaw || a.pitch)) {
         moveLyingView(a.yaw * YAW_RATE * dt, a.pitch * PITCH_RATE * dt);
       } else if (!lying && a.yaw) {
-        orbit.tYaw += a.yaw * YAW_RATE * dt;
+        if (!stickView || !pad.rx) orbit.tYaw += a.yaw * YAW_RATE * dt;
         if (cave && !closeWanted) trailingViewInput = true;
       }
       if (!lying && a.pitch) {
         zoomTilt = false;
         zoomPitchVelocity = 0;
-        orbit.tPitch = clamp(orbit.tPitch + a.pitch * PITCH_RATE * dt, TRAILING_PITCH[0], TRAILING_PITCH[1]);
+        const directPitch = stickView && pad.ry;
+        orbit.tPitch = clamp((directPitch ? orbit.pitch : orbit.tPitch) + a.pitch * PITCH_RATE * dt, TRAILING_PITCH[0], TRAILING_PITCH[1]);
+        if (directPitch) orbit.pitch = orbit.tPitch;
         if (cave && !closeWanted) trailingViewInput = trailingPitchChosen = true;
       }
     };
@@ -3212,6 +3222,14 @@
           headAnchor(cave, followTarget);
           followTarget.x += headOrbitOffset.x; followTarget.y += headOrbitOffset.y; followTarget.z += headOrbitOffset.z;
         } else {
+          // Follow the horizontal step made since readInput, without
+          // spring lag or a snap on a scripted move. Height still eases.
+          if ((pad.lx || pad.ly) && !sleeping && !fixedFollow && orbit.target === followTarget) {
+            const dx = p.x - followTarget.x, dz = p.z - followTarget.z;
+            if (Math.hypot(dx, dz) <= WALK.speed * WALK.run * dt + 1e-5) {
+              orbit.tx += dx; orbit.tz += dz;
+            }
+          }
           followTarget.x = sleeping ? cave.sleepHead.x : p.x;
           followTarget.y = sleeping ? cave.sleepHead.y : p.y - cave.baseY + follow.y + frameLift;
           followTarget.z = sleeping ? cave.sleepHead.z : p.z;
