@@ -1,34 +1,20 @@
 {
   "version": 1,
   "lane": "daily",
-  "openedOn": "2026-12-12",
-  "round": "cb0bff41fe786cafa7bb5b14c52faa7eb1c78f12",
+  "openedOn": "2026-12-13T17",
+  "round": "99782041495aa250e29860dc81b378065d8388ee",
   "entries": [
     {
-      "pr": 1257,
-      "head": "41b36b689aa0e34006a2142353022b7b7b28c0be",
-      "author": "HomerHodl",
-      "path": "src/characters/HomerHodl.js",
+      "pr": 1304,
+      "head": "889dfe98083c83e56a1d1194994712e3388f064c",
+      "author": "max-radin",
+      "path": "src/characters/max-radin.js",
       "base": null,
-      "hash": "8cb921f731e7ee410474fcdc3b231f28c9f7476c157d2b91042313c81f96e7e4",
+      "hash": "1f67e92079e00fdd658a59f07ade0439d50e958357337c97b0b362f3aca2f4a2",
       "lane": "daily",
-      "queuedAt": "2026-12-12T06:50:17.599Z",
+      "queuedAt": "2026-12-13T17:56:31.410Z",
       "versions": {
-        "day": "2026-12-12",
-        "count": 1
-      }
-    },
-    {
-      "pr": 1269,
-      "head": "1592d83c0f7a94c21a47334095970a6046a5f088",
-      "author": "DickWhitmanBTC",
-      "path": "src/characters/DickWhitmanBTC.js",
-      "base": null,
-      "hash": "d115f0469040b962272591338105cf8dadc296f465d36f8b6583cb403982e845",
-      "lane": "daily",
-      "queuedAt": "2026-12-12T15:52:21.323Z",
-      "versions": {
-        "day": "2026-12-12",
+        "day": "2026-12-13",
         "count": 1
       }
     }
