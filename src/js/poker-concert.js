@@ -629,7 +629,14 @@
    const exit=pickup+Math.sign(lane-pickup)*3.3;
    // Round the north end of the table, then turn down the cushion aisle.
    const edge=mid-coffee.w-1.1;
-   const path=[[exit,back],[lane,back],[lane,edge],[stop,edge],[stop,right]];
+   const path=[[exit,back]];
+   // Cross behind the quartet couch, never between it and the stage.
+   const {view,behind}=BL.pokerTreasuryLayout.outline,vx=view.x-bar.x,row=behind-bar.z;
+   if(Math.min(exit,lane)<vx-view.w && Math.max(exit,lane)>vx+view.w){
+     const near=lane>exit?lanes[2]-bar.x:lanes[3]-bar.x,far=lane>exit?lanes[3]-bar.x:lanes[2]-bar.x;
+     path.push([near,back],[near,row],[far,row],[far,back]);
+   }
+   path.push([lane,back],[lane,edge],[stop,edge],[stop,right]);
    for(const [x,z] of path)walk(x,z);
    add(.58,stop,right,face);
    const arrival=t;
@@ -1048,6 +1055,21 @@
  }
  const minuet={first:0,end:40};
  printSpread(null,minuet);
+ // Between pieces the part on the stand changes for the next one: the last spread turns over onto the next part's
+ // first, `change` 0 to 1 through the turn (negative before it).
+ function changeParts(part,next,change){
+   const pages=books.get(part) || book(part),last=pages.at(-1);
+   const coming=(books.get(next) || book(next))[0];
+   printSpread(part,last);printSpread(next,coming);
+   if(change>=1){leftPage.geometry=coming.left;rightPage.geometry=coming.right;leaf.visible=false;return;}
+   leftPage.geometry=last.left;
+   rightPage.geometry=change>0?coming.right:last.right;
+   leaf.visible=change>0;
+   if(change<=0)return;
+   front.geometry=last.right;verso.geometry=coming.left;
+   leaf.rotation.y=-pi*change*change*(3-2*change);
+   leaf.rotation.z=.09*Math.sin(pi*change);
+ }
  function read(part,index,t){
    const pages=part && (books.get(part) || book(part));
    let j=0;
@@ -1318,10 +1340,33 @@
  const tuck=cello ? delta(-.021,.024,.032) : delta(-.013,.04,.018);
  const relax=delta(.017,.024,-.012);
  const pose={a:{},b:{},press:new Float32Array(4),along:new Float32Array(4),across:new Float32Array(4)};
- function perform(t,part,detail,calm,movement,look,accent){
+ // The pause after a piece, worked out once a frame: how far in, how settled the player is, and what their bow arm
+ // does meanwhile, each player in their own way on each pause (`settle`, the same on every page).
+ const rest_={idle:0,at:0,length:0,change:-1,reach:0,check:0,knee:0};
+ function pause(t,part,movement){
+   const R=rest_,music=BL.pokerPerformance,end=part.at(-1)[1]*.01;
+   R.at=t-end;R.length=BL.pokerMusicStream.movementDuration(movement)-end;
+   R.idle=pose.finish*pose.lower;
+   const k=n=>music.settle(movement,i,n+4);
+   // The stand: well into the pause, before the lift back up, its own beat a player.
+   const turnAt=R.length*(.38+.2*k(0)),turn=.95;
+   R.change=R.idle>0 || R.at>turnAt ? (R.at-turnAt)/turn : -1;
+   // The bow hand goes toward the stand for the turn and comes back.
+   const u=Math.max(0,Math.min(1,(R.at-turnAt+.55)/(turn+1.1)));
+   R.reach=R.idle*Math.sin(pi*u)**2;
+   // Looks the bow over, early or late, or rests it across the knee a while.
+   const checkAt=R.length*(k(1)<.5?.16+.1*k(2):.66+.08*k(2)),v=Math.max(0,Math.min(1,(R.at-checkAt)/2.3));
+   R.check=R.idle*Math.sin(pi*v)**2;
+   const w=Math.max(0,Math.min(1,(R.at-R.length*.12)/(R.length*.32)));
+   R.knee=k(3)<.45 ? R.idle*Math.sin(pi*w)**2 : 0;
+   return R;
+ }
+ function perform(t,part,detail,calm,movement,look,accent,next){
    const scored=part && !calm;
    if(scored)BL.pokerPerformance.sample(part,i,t,pose,movement);
-   if(detail>0 && scored)read(part,pose.index,t);
+   const R=scored && pose.finish>0 ? pause(t,part,movement) : null;
+   if(detail>0 && R && next && R.change>-1)changeParts(part,next,R.change);
+   else if(detail>0 && scored)read(part,pose.index,t);
    else leaf.visible=false;
    // Between performances use the same parked bow and relaxed grip as a long written rest.
    const stroke=scored ? pose.bow*.006 : 0;
@@ -1352,8 +1397,11 @@
    // The leader looks across the ensemble and dips into the new line.
    // The seated player turns less to keep the cheek clear of the scroll.
    const glance=lift*(.5+.5*Math.cos(t*.97+i));
-   const yaw=(cello?1:-1)*(.083+glance*.121)+cue*(i===0?.43:cello?-.21:-.36);
-   const pitch=.059+lean*.68-.076*inhale-.094*swell-.125*phrase+cue*(i===0?.11:-.037)+.078*finish;
+   const idle=R ? R.idle : 0,drift=R ? R.at : 0,seed=i*1.9+(movement||0)*2.3;
+   // Resting, a player looks about the room and the other stands, and down to the part while it changes.
+   const about=idle*(.2*Math.sin(drift*.37+seed)+.09*Math.sin(drift*.83+seed*2.1));
+   const yaw=(cello?1:-1)*(.083+glance*.121)+cue*(i===0?.43:cello?-.21:-.36)+about+(R?R.reach*.8*Math.atan2(sx,sz):0);
+   const pitch=.059+lean*.68-.076*inhale-.094*swell-.125*phrase+cue*(i===0?.11:-.037)+.078*finish+(R?.12*R.reach+.05*R.check-.04*idle:0);
    quat.fromEuler(nod,pitch,yaw,.41*sway-.042*swell-.078*phrase);
    const blink=Math.max(0,1-Math.abs((t+i*1.37)%(4.6+i*.33)-2.25)/.107);
    const close=calm ? 0 : Math.max(blink,scored ? pose.close : 0);
@@ -1405,6 +1453,18 @@
      p.x+=lower*(target.p[0]-p.x)-.86*arc;
      p.y+=lower*(target.p[1]-p.y)+.96*arc;
      p.z+=lower*(target.p[2]-p.z)+.34*arc;
+   }
+   if(R && R.idle>0){
+     // The resting bow is never still: it drifts with the player's breathing and shifting, is lifted and turned to
+     // look over its hair, laid lower across the knee, and the hand goes up toward the stand while the part changes.
+     const a=R.at,seed=i*1.7+movement*2.9,k=R.idle;
+     p.x+=k*(.022*Math.sin(a*.83+seed)+.012*Math.sin(a*1.9+seed*3))+R.check*.07*Math.sign(-p.x)+R.reach*.3*(sx+(sx>0?-.18:.18)-p.x);
+     p.y+=k*(.016*Math.sin(a*.61+seed*2)+.008*Math.sin(a*1.4+seed))+R.check*.11-R.knee*.07+R.reach*.25*(1.05-p.y);
+     p.z+=k*.018*Math.sin(a*.71+seed*4)+R.check*.05+R.reach*.3*(sz-.2-p.z);
+     quat.fromAxisAngle(fingerTurn,0,1,0,k*.1*Math.sin(a*.47+seed)+R.check*.45*(cello?-1:1));
+     quat.multiply(bow.quaternion,fingerTurn,bow.quaternion);
+     quat.fromAxisAngle(fingerTurn,1,0,0,-.4*R.check+.22*R.knee-.25*R.reach);
+     quat.multiply(bow.quaternion,fingerTurn,bow.quaternion);
    }
    // Align the cuff with the heel of the hand as the grip rotates.
    quat.rotateVecIn(rotated,bow.quaternion,palmCenter);
@@ -1534,7 +1594,7 @@
    const accent=active ? music.phrase(movement,time*100) : 0;
    let release=active?1:0;
    for(let i=0;i<4;i++){
-     const finish=musicians[i](time,parts && parts[i],detail,calm,movement,i ? answer : lead*detail,accent);
+     const finish=musicians[i](time,parts && parts[i],detail,calm,movement,i ? answer : lead*detail,accent,parts && score[(movement+1)%score.length]?.[i]);
      release=Math.min(release,finish);
    }
    lamps.glow=active?.93+.18*accent:.75;

@@ -96,6 +96,12 @@
 
   // Absolute lookup also handles a clock correction, a hidden deck becoming
   // visible and the first frame of a late join. No animation history to replay.
+  // A fixed share, 0 to 1, for one player's way through one movement's ending.
+  const settle=(movement,chair,k)=>{
+    let h=(movement*131+chair*37+k*11+7)>>>0;
+    h=Math.imul(h^h>>>15,2246822519)>>>0;h=Math.imul(h^h>>>13,3266489917)>>>0;
+    return ((h^h>>>16)>>>0)/4294967296;
+  };
   function sample(part, chair, time, pose, movement) {
     const t = time*100;
     let lo=0, hi=part.length;
@@ -138,12 +144,15 @@
     pose.waist=chair<2 && silence>=1000;
     // Hold the last chord, lower together and leave time to prepare the
     // next attack. A short recording tail only permits a partial release.
+    // Each player lets go on a beat of their own, the same on every page and every pass, and comes back up in their own
+    // time through the pause to be ready together for the next attack.
     pose.finish=0;
     if(!next && left<0 && movement!==undefined){
       const remaining=BL.pokerMusicStream.movementDuration(movement)-time+attackLead[movement];
-      pose.finish=ease((-left-18)/72);
-      pose.lift=ease((-left-15)/23);
-      pose.lower=pose.finish*ease(remaining/.61);
+      const wait=18+44*settle(movement,chair,1),span=72+58*settle(movement,chair,2),ready=1.25+.7*settle(movement,chair,3);
+      pose.finish=ease((-left-wait)/span);
+      pose.lift=ease((-left-wait*.7)/(23+span*.2));
+      pose.lower=pose.finish*ease(remaining/ready);
     }
     const held=ease((duration-48)/74)*ease(age/32)*ease(left/28);
     pose.swell=held*Math.sin(Math.PI*u);
@@ -180,5 +189,5 @@
       pose.across[f]=mix(side(pose.a,f+1),side(pose.b,f+1),change)*spacing;
     }
   }
-  BL.pokerPerformance={sample,board,attackLead,cue,phrase};
+  BL.pokerPerformance={settle,sample,board,attackLead,cue,phrase};
 })();

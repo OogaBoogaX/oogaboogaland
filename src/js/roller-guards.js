@@ -39,7 +39,27 @@
       if(Math.abs(to.z-row)>1.6){add(end,row);add(end,to.z);}
       else add(to.x,row);
     }
-    add(to.x,to.z);return path;
+    add(to.x,to.z);return behindCouch(from,path);
+  }
+  // Swing any leg that crosses the quartet couch's view round behind it, in the lanes either side.
+  const {view,behind}=outline;
+  const inView=(x,z)=>((x-view.x)/view.w)**2+((z-view.z)/view.d)**2<1;
+  function crosses(ax,az,bx,bz){
+    const x=(ax-view.x)/view.w,z=(az-view.z)/view.d,u=(bx-ax)/view.w,v=(bz-az)/view.d;
+    const t=Math.max(0,Math.min(1,-(x*u+z*v)/(u*u+v*v || 1)));
+    return (x+t*u)**2+(z+t*v)**2<1;
+  }
+  function behindCouch(from,path){
+    let ax=from.x,az=from.z;
+    for(let i=0;i<path.length;i++){
+      const [bx,bz]=path[i];
+      if(!inView(ax,az) && !inView(bx,bz) && crosses(ax,az,bx,bz)){
+        const west=bx<ax,near=west?lanes[3]:lanes[2],far=west?lanes[2]:lanes[3];
+        path.splice(i,0,[near,az],[near,behind],[far,behind],[far,bz]);i+=4;
+      }
+      ax=bx;az=bz;
+    }
+    return path;
   }
   // A guard with nobody left to chase walks back to its patrol: along its aisle to the nearer of the deck's outer cross
   // aisles and on round the loop from there, all on the clock (`M.patrol`), so nothing is stepped or sent meanwhile.
@@ -113,6 +133,24 @@
   }
   const available=(s,p,now,since)=>p && !p.held && over(p) && !p.cabinet && p.pokerVoice==null &&
     s.catch?.id!==p.id && !s.trip?.riders.some(r=>r.id===p.id) && now-since>=M.warningMs;
+  // How near a guard grabs, from the middle of its body to the player's: a stride and an arm.
+  const GRAB=1.75,GRAB_UP=1.4,LEAD=.7;
+  // Each chased player's velocity, eased over the steps, for the lead to run at where they are going and the flanks to
+  // close off ahead of them. Kept per state, so rooms sharing an isolate never mix.
+  const tracks=new WeakMap();
+  function track(s,p,now){
+    let m=tracks.get(s);
+    if(!m)tracks.set(s,m=new Map());
+    let t=m.get(p.id);
+    if(!t || now-t.t>1000){m.set(p.id,t={x:p.x,z:p.z,t:now,vx:0,vz:0});return t;}
+    const dt=(now-t.t)/1000;
+    if(dt>.02){
+      const k=Math.min(1,dt*4);
+      t.vx+=((p.x-t.x)/dt-t.vx)*k;t.vz+=((p.z-t.z)/dt-t.vz)*k;t.x=p.x;t.z=p.z;t.t=now;
+    }
+    return t;
+  }
+  const AHEAD={x:0,z:0};
   const active=[],entries=Array.from({length:3},()=>({below:{},flanking:{}}));
   const byDistance=(a,b)=>a.distance-b.distance || a.i-b.i;
   function pursue(s,players,now){
@@ -155,7 +193,8 @@
       a.distance=Math.hypot(g.x-a.spot.x,g.z-a.spot.z);active.push(a);
     }
     active.sort(byDistance);
-    if(!s.catch)for(const a of active)if(a.distance<=(a.up ? 0 : 1.08)){
+    // A guard right under a hovering Ooga beams up to it; one low over the deck, a jump's height, is grabbed from beside.
+    if(!s.catch)for(const a of active)if(a.up ? a.distance<=0 || a.target.y<M.height+2.4 && a.distance<=GRAB_UP : a.distance<=GRAB){
       capture(s,a.target,a.i,a.g,now,a.up);break;
     }
     for(let i=0;i<active.length;i++){
@@ -165,13 +204,19 @@
       for(let j=0;j<i;j++)if(active[j].target===a.target){
         if(lead===a)lead=active[j];else other=active[j];
       }
-      let aim=p;
+      // Run at where the player will be by the time the guard gets there, a little way at most, on open floor.
+      const v=track(s,a.target,now),lookahead=Math.min(LEAD,lead.distance/7.6);
+      AHEAD.x=p.x+v.vx*lookahead;AHEAD.z=p.z+v.vz*lookahead;
+      const goal=a.up || !open(AHEAD.x,AHEAD.z)?p:AHEAD;
+      let aim=goal;
       if(lead!==a){
-        const heading=Math.atan2(lead.z-p.z,lead.x-p.x);
+        // The flanks come in from either side of the player's way out, the lead's side pinching in as it closes.
+        const speed=Math.hypot(v.vx,v.vz),heading=speed>1.2?Math.atan2(-v.vz,-v.vx):Math.atan2(lead.z-p.z,lead.x-p.x);
         const turn=(lead.x-p.x)*(a.z-p.z)-(lead.z-p.z)*(a.x-p.x);
         // Keep the assigned flank through the tight turn at the end of a chase.
         g.flank=other?-other.g.flank:g.flank || (turn<0?-1:1);
-        aim=intercept(p,heading,g.flank,other?.aim,a.flanking);
+        const radius=Math.max(1.5,Math.min(3.15,lead.distance*.6));
+        aim=intercept(goal,heading,g.flank,other?.aim,a.flanking,radius);
       }else g.flank=0;
       a.aim=aim;
       const beforeX=g.x,beforeZ=g.z;
@@ -189,10 +234,32 @@
     for(const x of [-pokerX,pokerX])avoid.push([x,z,3.99,3.12]);
     avoid.push([blackjackX,z,3.17,3.97]);
   }
+  // Each table with its chairs drawn out is a box no guard cuts the corner of, round the ellipse that keeps the aisles.
+  const boxes=[];
+  for(const sign of [-1,1]){
+    const z=centerZ+sign*rowGap/2;
+    for(const x of [-pokerX,pokerX])boxes.push([x,z,3.8,2.55]);
+    boxes.push([blackjackX,z,2.55,3.8]);
+  }
   function open(x,z){
     if(!outline.allows(x,z,.62))return false;
     for(const b of avoid)if(((x-b[0])/b[2])**2+((z-b[1])/b[3])**2<1)return false;
+    for(const b of boxes)if(Math.abs(x-b[0])<=b[2] && Math.abs(z-b[1])<=b[3])return false;
     return true;
+  }
+  // Whether a straight walk from a to b stays out of every table's box.
+  function boxed(a,b){
+    for(const e of boxes){
+      let t0=0,t1=1;
+      for(const [p,d,c,h] of [[a.x,b.x-a.x,e[0],e[2]],[a.z,b.z-a.z,e[1],e[3]]]){
+        if(Math.abs(d)<1e-12){if(Math.abs(p-c)>h){t0=1;t1=0;}continue;}
+        let u=(c-h-p)/d,v=(c+h-p)/d;
+        if(u>v)[u,v]=[v,u];
+        t0=Math.max(t0,u);t1=Math.min(t1,v);
+      }
+      if(t0<=t1)return true;
+    }
+    return false;
   }
   // Sight lines between the stage, bar and booth. Precompute the shortest clear
   // routes once. A guard already in the bay never snaps back to a table lane.
@@ -234,14 +301,14 @@
     }
     return next;
   }
-  function intercept(p,heading,side,other,out){
+  function intercept(p,heading,side,other,out,radius=3.15){
     // The two wings approach 120 degrees either side of the lead. At a rail,
     // search the open arc for two distinct escape lanes instead of clamping
     // three bodies against the same corner.
     for(let n=0;n<24;n++){
       const a=heading+side*(2*Math.PI/3+(n%2?1:-1)*Math.ceil(n/2)*Math.PI/12);
-      const x=p.x+3.15*Math.cos(a),z=p.z+3.15*Math.sin(a);
-      if(open(x,z) && (!other || Math.hypot(x-other.x,z-other.z)>2.1)){out.x=x;out.z=z;return out;}
+      const x=p.x+radius*Math.cos(a),z=p.z+radius*Math.sin(a);
+      if(open(x,z) && !inView(x,z) && (!other || Math.hypot(x-other.x,z-other.z)>Math.min(2.1,radius*.9))){out.x=x;out.z=z;return out;}
     }
     return under(p,out);
   }
@@ -266,16 +333,82 @@
       }
     }
   }
-  function moveGuard(a,goal,all,step){
-    const g=a.g,d=Math.hypot(goal.x-g.x,goal.z-g.z);
-    if(!step)return;
-    let destX=goal.x,destZ=goal.z;
-    if(g.z<=backAisle+.1 && goal.z<backAisle){
-      const next=bayStep(g,goal);destX=next.x;destZ=next.z;
-    }else if(d>5.5){
-      const path=route(g,goal);
-      if(path.length && Math.hypot(path[0][0]-g.x,path[0][1]-g.z)>.08){destX=path[0][0];destZ=path[0][1];}
+  // The chase walks a visibility graph round every footprint: corners a little outside each ellipse, the stage bay's
+  // gates, and the quartet couch's view as a footprint of its own unless the chase leads into it. Built on the first
+  // chase, then each step is one search from where the guard stands, so it heads for the furthest corner it can see.
+  const nodes=[],links=[],soft=[],near=[],ring=10;
+  let graph=false;
+  const viewAvoid=[view.x,view.z,view.w,view.d];
+  function clear(a,b,keepView){
+    if(!visible(a,b) || boxed(a,b))return false;
+    if(keepView && crosses(a.x,a.z,b.x,b.z) && !inView(a.x,a.z) && !inView(b.x,b.z))return false;
+    const n=Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.5);
+    for(let k=1;k<n;k++)if(!outline.allows(a.x+(b.x-a.x)*k/n,a.z+(b.z-a.z)*k/n,.62))return false;
+    return true;
+  }
+  function build(){
+    graph=true;
+    for(const e of [...avoid,viewAvoid])for(let k=0;k<ring;k++){
+      const t=2*Math.PI*k/ring,x=e[0]+(e[2]+.45)*Math.cos(t),z=e[1]+(e[3]+.45)*Math.sin(t);
+      if(open(x,z))nodes.push({x,z,view:inView(x,z)});
     }
+    for(const e of boxes)for(const sx of [-1,1])for(const sz of [-1,1]){
+      const x=e[0]+sx*(e[2]+.35),z=e[1]+sz*(e[3]+.35);
+      if(open(x,z))nodes.push({x,z,view:inView(x,z)});
+    }
+    for(const p of gates)nodes.push({x:p.x,z:p.z,view:inView(p.x,p.z)});
+    for(let i=0;i<nodes.length;i++){links.push([]);soft.push([]);}
+    for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){
+      if(!clear(nodes[i],nodes[j],false))continue;
+      const d=distance(nodes[i],nodes[j]);
+      links[i].push(j,d);links[j].push(i,d);
+      if(!nodes[i].view && !nodes[j].view && clear(nodes[i],nodes[j],true)){soft[i].push(j,d);soft[j].push(i,d);}
+    }
+  }
+  const dist=new Float64Array(512),prev=new Int16Array(512),done=new Uint8Array(512),tail=new Float64Array(512),NEXT={x:0,z:0};
+  function waypoint(g,goal,keepView){
+    if(!graph)build();
+    if(clear(g,goal,keepView)){NEXT.x=goal.x;NEXT.z=goal.z;return NEXT;}
+    const n=nodes.length,edges=keepView?soft:links;
+    for(let i=0;i<n;i++){
+      const node=nodes[i],skip=keepView && node.view;
+      dist[i]=!skip && distance(g,node)>.09 && clear(g,node,keepView)?distance(g,node):Infinity;
+      tail[i]=!skip && clear(node,goal,keepView)?distance(node,goal):Infinity;
+      prev[i]=-1;done[i]=0;
+    }
+    let best=Infinity,end=-1;
+    for(;;){
+      let u=-1;
+      for(let i=0;i<n;i++)if(!done[i] && dist[i]<Infinity && (u<0 || dist[i]<dist[u]))u=i;
+      if(u<0 || dist[u]>=best)break;
+      done[u]=1;
+      if(dist[u]+tail[u]<best){best=dist[u]+tail[u];end=u;}
+      const list=edges[u];
+      for(let k=0;k<list.length;k+=2){
+        const v=list[k],d=dist[u]+list[k+1];
+        if(d<dist[v]){dist[v]=d;prev[v]=u;}
+      }
+    }
+    if(end<0){NEXT.x=goal.x;NEXT.z=goal.z;return NEXT;}
+    while(prev[end]>=0)end=prev[end];
+    NEXT.x=nodes[end].x;NEXT.z=nodes[end].z;return NEXT;
+  }
+  // Where a guard can stand nearest a goal it cannot (a player squeezed in by a chair).
+  function standing(p,out){
+    out.x=p.x;out.z=p.z;
+    if(open(p.x,p.z))return out;
+    for(let r=.3;r<=4;r+=.3)for(let k=0;k<16;k++){
+      const a=k*Math.PI/8,x=p.x+r*Math.cos(a),z=p.z+r*Math.sin(a);
+      if(open(x,z)){out.x=x;out.z=z;return out;}
+    }
+    return out;
+  }
+  const STAND={x:0,z:0},STEP={x:0,z:0};
+  function moveGuard(a,goal,all,step){
+    const g=a.g;
+    if(!step)return;
+    const keepView=!inView(goal.x,goal.z),to=standing(goal,STAND),next=waypoint(g,to,keepView);
+    const destX=next.x,destZ=next.z;
     const angle=Math.atan2(destZ-g.z,destX-g.x),reach=Math.hypot(destX-g.x,destZ-g.z);
     const length=Math.min(step,reach);
     const startedOpen=open(g.x,g.z);
@@ -285,8 +418,9 @@
       const arrived=k===0 && length===reach;
       const u=arrived?destX:g.x+Math.cos(theta)*length,v=arrived?destZ:g.z+Math.sin(theta)*length;
       const dx=u-g.x,dz=v-g.z;
-      if(startedOpen && !open(u,v))continue;
-      let safe=true,cost=Math.hypot(destX-u,destZ-v)+.008*k;
+      STEP.x=u;STEP.z=v;
+      if(startedOpen && (!open(u,v) || boxed(g,STEP)))continue;
+      let safe=true,cost=Math.hypot(destX-u,destZ-v)+.008*k+(keepView && inView(u,v) && !inView(g.x,g.z)?3:0);
       for(const b of all){
         if(a===b)continue;
         // Test the entire simultaneous motion, including two guards trading sides.

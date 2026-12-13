@@ -196,7 +196,7 @@
       stream = concert.create(ctx, stringBus, program, () => {
         stream.dispose(); stream = null; quartetPlaying = false;
         stats.quartetUnavailable = true;
-      }, () => { quartetPlaying = true; });
+      }, () => { quartetPlaying = true; }, true);
       stream.start();
     };
     const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], clacks = [], bed = {};

@@ -7,24 +7,34 @@
   const phase = duration => seconds() % duration;
   // Exact AAC packet offsets in the staged concert, in credit order.
   const starts = [0, 14777, 40436, 52294].map(packet => packet * 1024 / 48000);
+  // The stage clock adds a silence after each movement, for the players to rest, look about and change their parts.
+  // Stage time is the recording's time with those silences let in; every client reads the same room clock.
+  const PAUSE = 10;
+  const stageStarts = starts.map((t, i) => t + i * PAUSE);
+  const recordingEnd = i => starts[i+1] ?? BL.pokerMusicSpace.recordings.duration;
+  const stageDuration = () => BL.pokerMusicSpace.recordings.duration + starts.length * PAUSE;
   function slot(time) {
-    let i = starts.length - 1;
-    while (i && time < starts[i]) i--;
+    let i = stageStarts.length - 1;
+    while (i && time < stageStarts[i]) i--;
     return i;
   }
-  const movementTime = time => time - starts[slot(time)];
+  const movementTime = time => time - stageStarts[slot(time)];
 
-  // The clock and the players use the same packet boundary for the final bow.
-  const movementDuration = index => (starts[index+1] ?? BL.pokerMusicSpace.recordings.duration) - starts[index];
+  // The clock and the players use the same packet boundary for the final bow; a movement runs on through its pause.
+  const movementDuration = index => recordingEnd(index) - starts[index] + PAUSE;
+  // The stretch of stage time a stretch of the recording plays in, cut at the movements' ends.
+  const toStage = recorded => { let i = starts.length - 1; while (i && recorded < starts[i]) i--; return recorded + i * PAUSE; };
 
-  function create(ctx, bus, program, onFailure, onStart) {
+  function create(ctx, bus, program, onFailure, onStart, staged = false) {
+    // The quartet's clock runs on stage time, the recording with each movement's pause let in; any other program plays
+    // its recording straight through.
+    const period = staged ? stageDuration() : program.duration;
     const parts = new Map();
     let origin, checkAt = 0, disposed = false, started = false;
     function stop(part) {
-      if (part.source) {
-        part.source.stop();
-        part.source.disconnect();
-        part.source = null;
+      if (part.sources) {
+        for (const source of part.sources) { source.stop(); source.disconnect(); }
+        part.sources = null;
       }
     }
     function discard(key, part) {
@@ -68,15 +78,22 @@
         for (const part of parts.values()) stop(part);
         origin = now - wall;
       }
-      const time = now - origin, cycle = Math.floor(time / program.duration);
-      const index = Math.min(program.count - 1, Math.floor((time - cycle * program.duration) / program.segment));
+      const time = now - origin;
+      let cycle = Math.floor(time / period), local = time - cycle * period;
+      if (staged) {
+        // In a pause the next movement's samples are the ones to fetch.
+        const m = slot(local), into = local - stageStarts[m], length = recordingEnd(m) - starts[m];
+        local = into < length ? starts[m] + into : recordingEnd(m);
+        if (local >= program.duration) { cycle++; local = 0; }
+      }
+      const index = Math.min(program.count - 1, Math.floor(local / program.segment));
       const first = cycle * program.count + index;
       for (const [key, part] of parts) if (key < first || key > first + 2) discard(key, part);
       for (let key = first; key <= first + 2; key++) {
         const i = key % program.count;
         let part = parts.get(key);
         if (!part) {
-          part = { index: i, buffer: null, request: null, source: null };
+          part = { index: i, buffer: null, request: null, sources: null };
           parts.set(key, part);
         }
         // Give the current part first use of the network. A late decode starts at
@@ -85,16 +102,25 @@
           if (!part.request) load(key, part);
           break;
         }
-        if (part.source) continue;
-        const start = origin + Math.floor(key / program.count) * program.duration + i * program.segment;
-        const duration = Math.min(program.segment, program.duration - i * program.segment);
-        const late = Math.max(0, now - start);
-        if (late >= duration) continue;
-        const source = part.source = ctx.createBufferSource();
-        source.buffer = part.buffer;
-        source.connect(bus);
-        source.start(Math.max(start, now), program.preroll + late, duration - late);
-        if (!started) { started = true; onStart?.(); }
+        if (part.sources) continue;
+        part.sources = [];
+        const from = i * program.segment, to = Math.min(program.duration, from + program.segment);
+        const base = origin + Math.floor(key / program.count) * period;
+        // A segment that spans a movement's end plays in two pieces, either side of its pause.
+        for (let a = from; a < to;) {
+          let b = to;
+          if (staged) for (const s of starts) if (s > a && s < b) b = s;
+          const start = base + (staged ? toStage(a) : a), duration = b - a, late = Math.max(0, now - start);
+          if (late < duration) {
+            const source = ctx.createBufferSource();
+            part.sources.push(source);
+            source.buffer = part.buffer;
+            source.connect(bus);
+            source.start(Math.max(start, now), program.preroll + (a - from) + late, duration - late);
+            if (!started) { started = true; onStart?.(); }
+          }
+          a = b;
+        }
       }
     }
     // Read the same origin that scheduled the AAC. A room correction
@@ -102,13 +128,13 @@
     // room phase rather than returning an obsolete position.
     function playhead() {
       const wall = seconds();
-      if (!started || disposed || ctx.state !== "running") return wall % program.duration;
+      if (!started || disposed || ctx.state !== "running") return wall % period;
       const clock = ctx.currentTime - origin;
-      if (Math.abs(clock - wall) > .15) return wall % program.duration;
+      if (Math.abs(clock - wall) > .15) return wall % period;
       const heard = clock - (ctx.outputLatency || 0);
-      return (heard % program.duration + program.duration) % program.duration;
+      return (heard % period + period) % period;
     }
     return { start: () => sync(true), sync, playhead, dispose };
   }
-  BL.pokerMusicStream = { create, phase, slot, movementTime, movementDuration };
+  BL.pokerMusicStream = { create, phase, slot, movementTime, movementDuration, stageDuration, PAUSE };
 })();

@@ -1820,9 +1820,12 @@
         if(hidden)rig.root.visible=false;
       }else{
         // Pursuit follows the room's steps. Between calls the guards walk the shared loop.
-        const at=m.patrol(g,i,now,guardAt),k=g.target?Math.min(1,dt*12):1,x=p.x+(at.x-p.x)*k,zz=p.z+(at.z-p.z)*k;
+        // A chasing guard runs on toward each step at a steady pace a little over the room's, so it keeps up without
+        // surging and stopping between the room's eight steps a second, and turns into its way rather than snapping.
+        const at=m.patrol(g,i,now,guardAt),gap=Math.hypot(at.x-p.x,at.z-p.z);
+        const k=g.target && gap<3?Math.min(1,Math.max(9,gap*8)*dt/(gap || 1)):1,x=p.x+(at.x-p.x)*k,zz=p.z+(at.z-p.z)*k;
         if(at.moving)rig.root.rotation.y=turnToward(rig.root.rotation.y,at.face,Math.min(1,dt*12));
-        else if(Math.hypot(x-p.x,zz-p.z)>1e-4)rig.root.rotation.y=Math.atan2(x-p.x,zz-p.z);
+        else if(Math.hypot(x-p.x,zz-p.z)>1e-3)rig.root.rotation.y=turnToward(rig.root.rotation.y,Math.atan2(x-p.x,zz-p.z),Math.min(1,dt*10));
         if(g.target && g.hold)rig.root.rotation.y=turnToward(rig.root.rotation.y,g.face,Math.min(1,dt*9));
         const speed=g.target ? (g.hold?0:7.6) : at.moving ? m.WALK*1000 : 0;
         // its head turned to the Ooga it chases, as far as a neck turns, and tipped back to look up at one overhead, easing

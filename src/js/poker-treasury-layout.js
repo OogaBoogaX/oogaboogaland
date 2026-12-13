@@ -132,7 +132,12 @@
     else piece(-2.06,2.24,.76,false);
     piece(coffee.z,coffee.w*(bay.front?coffee.frontScale:1),coffee.d,true);
   }
-  const outline=Object.freeze({wings,sofa,lounges,couches,coffee,loungeSolids,outer,inner,inset,inside,allows,clearance,roomClearance,back,stageZ,extents,westTurn,eastTurn});
+  // The quartet couch's view of the stage, from its coffee table to the brass rim, an ellipse in hall metres, and the
+  // cross row behind its backrest that guards and waiters take round it instead.
+  const facing=couches.at(-1),brim=stageZ+3.02,table=facing.z-coffee.z-coffee.d;
+  const view=Object.freeze({x:facing.x,z:(brim+table)/2-.2,w:4.6,d:(table-brim)/2+2.4});
+  const behind=facing.z+1.83+.89+.8+.6;
+  const outline=Object.freeze({wings,sofa,lounges,couches,coffee,loungeSolids,view,behind,outer,inner,inset,inside,allows,clearance,roomClearance,back,stageZ,extents,westTurn,eastTurn});
   // The renderer, foot support and room admission share the full crown, including the lift returns.
   const top=1.115,topHalf=.178,topY=bounds.deck+top;
   const nearZ=bounds.z1-.15,left=lift.x-lift.half,right=lift.x+lift.half,front=lift.z+lift.half;

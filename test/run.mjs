@@ -53119,19 +53119,25 @@ const pokerPortableChecks = async () => {
       Buffer.concat(chunks).equals(Buffer.concat(["concert.aac", "minuetto.aac", "lento.aac"].map(file =>
         readFileSync(join(root, "src/audio/quartet", file))))) &&
       leads.every((lead, i) => lead.length > 0 && chunks[(i+chunks.length-1)%chunks.length].subarray(-lead.length).equals(lead)));
-    roomMs = (program.duration * 9 + 451) * 1000;
-    const late = concert.phase(program.duration);
-    roomMs = (program.duration * 10 + .125) * 1000;
-    const loop = concert.phase(program.duration);
+    const stage = concert.stageDuration(), pause = concert.PAUSE;
+    roomMs = (stage * 9 + 451) * 1000;
+    const late = concert.phase(stage);
+    roomMs = (stage * 10 + .125) * 1000;
+    const loop = concert.phase(stage);
     record("quartet: a late arrival joins Borodin in progress and the room clock wraps to Mozart",
-      Math.abs(late - 451) < .001 && concert.slot(late) === 1 && Math.abs(concert.movementTime(late) - 135.757) < .01
+      pause >= 8 && stage === program.duration + 4 * pause &&
+      Math.abs(late - 451) < .001 && concert.slot(late) === 1 && Math.abs(concert.movementTime(late) - (135.757 - pause)) < .01
       && concert.slot(loop) === 0 && Math.abs(concert.movementTime(loop) - .125) < .001);
     runInNewContext(readFileSync(join(root, "src/js/poker-performance.js"), "utf8"), scope);
     const music = scope.window.BL.pokerMusicSpace.parts, performance = scope.window.BL.pokerPerformance;
     const boundaries = [0, 14777, 40436, 52294, 74395].map(n => n * 1024 / 48000);
-    record("quartet: credit and score advance on the same AAC packet at every movement boundary",
-      program.duration === boundaries[4] && boundaries.slice(1,4).every((t, i) =>
-        concert.slot(t - samplesPerPacket) === i && concert.slot(t) === i+1 && concert.movementTime(t) === 0));
+    record("quartet: credit and score advance on the same AAC packet at every movement boundary, after its pause",
+      program.duration === boundaries[4] && boundaries.slice(1,4).every((t, i) => {
+        const at = t + (i+1) * pause;
+        return concert.slot(at - pause - samplesPerPacket) === i && concert.slot(at - samplesPerPacket) === i &&
+          concert.slot(at) === i+1 && concert.movementTime(at) === 0 &&
+          Math.abs(concert.movementDuration(i) - (t - boundaries[i] + pause)) < 1e-9;
+      }));
     const valid = music.length === 4 && music.every((movement, m) => movement.length === 4 &&
       movement.every(part => part.length > 0 && part.every(([start, end, pitch, lower, flags, level, from, to], i) =>
         start >= 0 && start < end && end <= 100 * (boundaries[m+1] - boundaries[m]) &&
@@ -53194,13 +53200,13 @@ const pokerPortableChecks = async () => {
       [56.8,243.85,93.65,181.3].every((t, track) =>
         at(track, 0, t-.65).close === 1 && at(track, 0, t+.37).close === 1) &&
       at(0, 0, 58.1).close === 0 && at(2, 0, 93.65).close === 1);
-    record("quartet: each last chord holds, releases together, then prepares for the next recording",
+    record("quartet: each last chord holds, each player releases on a beat of their own, then all are ready for the next recording",
       music.every((parts,m) => {
         const end=parts[0].at(-1)[1]/100, duration=concert.movementDuration(m);
-        const late=end+Math.min(.94,(duration-end)*.55);
-        const lower=at(m,0,late).lower;
-        return lower>.1 && parts.every((part,i) => at(m,i,end+.12).lower===0 &&
-          at(m,i,late).lower===lower && at(m,i,duration+performance.attackLead[m]).lower<.001);
+        const lowers=parts.map((part,i) => at(m,i,end+.9).lower);
+        return parts.every((part,i) => at(m,i,end+.12).lower===0 && at(m,i,end+2.4).lower>.5 &&
+          at(m,i,duration+performance.attackLead[m]).lower<.001) &&
+          Math.max(...lowers)-Math.min(...lowers)>.05;
       }));
     record("quartet: the leader cues the second violin before its Notturno entrance",
       performance.cue(1,48770)>0 && performance.cue(1,48857-23)>0 && performance.cue(1,48950)===0);
@@ -53226,19 +53232,19 @@ const pokerPortableChecks = async () => {
     const ctx = { state:"running", currentTime:10, decodeAudioData:async()=>({}),
       createBufferSource:()=>({ connect(value){this.bus=value;}, start(t,offset,duration){notes.push({t,offset,duration,node:this});},
         stop(){this.stopped=true;}, disconnect(){} }) };
-    const player = concert.create(ctx, bus, program, () => { throw Error("quartet load failed"); });
+    const player = concert.create(ctx, bus, program, () => { throw Error("quartet load failed"); }, undefined, true);
     roomMs = 452000; player.start(); ctx.currentTime += .8; roomMs += 800;
     for (let i=0;i<3 && pending[i];i++) { pending[i].finish(); await new Promise(setImmediate); }
-    const n = Math.floor(452 / program.segment);
+    const recorded = 452 - pause, n = Math.floor(recorded / program.segment);
     record("quartet: delayed join plays the current samples through the spatial bus with two contiguous successors",
       pending[0].url.endsWith("/"+n+".aac") && notes.length===3 && notes.every(p=>p.node.bus===bus) &&
-      Math.abs(notes[0].offset-(program.preroll+452.8-n*program.segment))<1e-6 &&
+      Math.abs(notes[0].offset-(program.preroll+recorded+.8-n*program.segment))<1e-6 &&
       notes.slice(1).every((p,i)=>Math.abs(p.t-notes[i].t-notes[i].duration)<1e-6));
     ctx.outputLatency = .065;
     roomMs += 40;
     record("quartet: the stage follows the scheduled audio through minor room drift and output delay",
       Math.abs(player.playhead() - 452.735) < 1e-6);
-    roomMs = (program.duration-.4)*1000; player.sync(true);
+    roomMs = (stage-pause-.4)*1000; player.sync(true);
     record("quartet: clock correction retires old voices and requests the end of the program",
       notes.every(p=>p.node.stopped) && pending.at(-1).url.endsWith("/"+(program.count-1)+".aac"));
     player.dispose(); pending.at(-1).finish(); await new Promise(setImmediate);

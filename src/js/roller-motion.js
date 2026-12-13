@@ -30,7 +30,10 @@
   // Returning from a chase, a guard rejoins the same loop at its saved phase.
   const {lanes,crossAisles}=BL.pokerTreasuryLayout.deck;
   const [backAisle,,frontAisle]=crossAisles;
-  const WALK=.0011,LOOP=[[lanes[0],frontAisle],[lanes[4],frontAisle],[lanes[4],backAisle],[lanes[0],backAisle]];
+  // The back leg steps round behind the quartet couch, so nobody walks between it and the stage.
+  const {behind}=BL.pokerTreasuryLayout.outline;
+  const WALK=.0011,LOOP=[[lanes[0],frontAisle],[lanes[4],frontAisle],[lanes[4],backAisle],[lanes[3],backAisle],
+    [lanes[3],behind],[lanes[2],behind],[lanes[2],backAisle],[lanes[0],backAisle]];
   const legs=[];let PERIOD=0;
   for(let i=0;i<LOOP.length;i++){
     const [x,z]=LOOP[i],[nx,nz]=LOOP[(i+1)%LOOP.length],walk=Math.hypot(nx-x,nz-z)/WALK;

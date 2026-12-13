@@ -125,8 +125,9 @@ test("the upper exit opens at docking and the rope closes before descent",()=>{
 });
 test("all three guards walk without pauses through every corner of a full patrol",()=>{
   const {guards}=R.fresh(),[back,,front]=globalThis.BL.pokerTreasuryLayout.deck.crossAisles;
-  // The quartet now sits beyond the uninterrupted rear cross aisle.
-  const lap=2*(lanes[4]-lanes[0]+front-back)/M.WALK;
+  // The rear leg steps round behind the quartet couch, up and back down between two lanes.
+  const {behind}=globalThis.BL.pokerTreasuryLayout.outline;
+  const lap=2*(lanes[4]-lanes[0]+front-back+behind-back)/M.WALK;
   assert.equal(guards.length,3);
   for(const [index,g] of guards.entries()){
     const start=M.patrol(g,index,0,{}),p={},step=250;
