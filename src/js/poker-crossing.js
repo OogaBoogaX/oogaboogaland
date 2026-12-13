@@ -192,10 +192,11 @@
     out.near = t < OPEN ? hall.near + (THICK.near - hall.near) * shut : THICK.near + (OPEN_NEAR - THICK.near) * open;
     // Interpolate extinction (inverse visibility) so the last few metres of approach do not suddenly go opaque.
     out.far = t < OPEN ? hall.far * THICK.far / (THICK.far + (hall.far - THICK.far) * shut)
-      : THICK.far * OPEN_FAR / (OPEN_FAR + (THICK.far - OPEN_FAR) * open);
+      : THICK.far + (OPEN_FAR - THICK.far) * open * open;
     // Leave the hall's warm ambient haze on the first spans. The bank has one colour throughout the approach.
     out.mix = ease(t, 0, .12);
-    out.sky = t < OPEN ? shut : 1 - open;
+    // Clear the architecture before the stars or its silhouette cuts holes in the sky.
+    out.sky = t < OPEN ? ease(shut, 0, .64) : 1 - ease(open, .54, 1);
     out.sheets = 1 - shut;
     out.chapel = ready && t >= SWAP;
     out.hallShown = t < ENTER;

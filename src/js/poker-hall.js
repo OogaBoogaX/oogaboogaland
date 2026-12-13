@@ -516,6 +516,25 @@
     };
   };
 
+  // Compass points in two tones, cut into the crown of the black marble.
+  // The dial rides the plinth, clear of the two glass lanes.
+  const dial = lite => {
+    const g=M.geometry(), gold=BL.math.hexToRgb("#ffc260"), pale=BL.math.hexToRgb("#ffecb4");
+    const point=(a,r)=>M.pushVert(g,Math.sin(a)*r,.566,Math.cos(a)*r);
+    const n=lite?16:48, step=Math.PI*2/n;
+    for(let i=0;i<n;i++){
+      const a=i*step,b=a+step;
+      M.face(g,[point(a,1.64),point(a,1.716),point(b,1.716),point(b,1.64)],gold,{emissive:.78});
+      if(!lite)M.face(g,[point(a,1.49),point(a,1.59),point(a+.018,1.59),point(a+.018,1.49)],pale,{emissive:.82});
+    }
+    for(let k=0;k<16;k++){
+      const a=k*Math.PI/8,tip=point(a,k%2?1.06:k%4?1.24:1.47),foot=point(a,.35);
+      M.face(g,[foot,tip,point(a+.17,.67)],pale,{emissive:.77});
+      M.face(g,[foot,point(a-.17,.67),tip],gold,{emissive:.58});
+    }
+    g.castShadow=false;
+    return g;
+  };
   const gallery = lite => {
     const key = lite ? "gallery-lite" : "gallery";
     if (cache.has(key)) return cache.get(key);
@@ -524,10 +543,15 @@
     const cast = BL.pokerBull.build(lite);
     BL.pokerBull.survey(cast);
     const bronze = BL.pokerMarble.staticMesh(cast);
-    const base = M.merge(plinth, turn([[1.88, 0.41], [1.91, 0.44], [1.9, 0.48], [1.86, 0.49]], BRASS, n));
+    const base = M.merge(plinth,
+      turn([[2.304,.052],[2.308,.073],[2.308,.104],[2.304,.116]],"#fcb85a",n,.79),
+      turn([[1.91,.405],[1.946,.43],[1.938,.478],[1.86,.495]],BRASS,n,.44),
+      turn([[1.87,.49],[1.826,.53]],"#ffe291",n,.86));
+    base.tintedMetal=.37;
+    const compass=dial(lite);
     const block = packetMesh();
     block.frostZ = [FROST_START, 1/(FROST_START-FROZEN)];
-    const g = { base, bronze, block, safe:BL.pokerMarble.staticMesh(BL.pokerIce.door(lite)),
+    const g = { base, bronze, compass, block, safe:BL.pokerMarble.staticMesh(BL.pokerIce.door(lite)),
       channel:channelMesh(lite), pool:entrancePool(lite), cover:poolCover(lite), lock:glacierLock(), sill:BL.pokerIce.intakeRime(lite,WELL.half) };
     cache.set(key, g); return g;
   };
@@ -674,7 +698,7 @@
   const build = lite => {
     const g = gallery(lite), root = S.createNode(), packets = [], backlog=[];
     const count=CAPACITY+(lite?16:40);
-    child(root, g.base);
+    const pedestal=child(root,g.base), compass=child(pedestal,g.compass);
     child(root,g.channel.frame); child(root,g.channel.pane);
     const channel={...lineChannel(root,g.channel.lining,lite),block:g.block,packets,travel:0};
     const waves={data:new Float32Array(BL.poolWater.WAVE_CAP*4),count:0,
@@ -715,10 +739,10 @@
         if(n.visible)n.glow=calm?.85:1.7*(1-trail/.42);
       }
     };
-    const bronze = child(root, g.bronze, 0, 0.56, 0);
+    const bronze = child(pedestal, g.bronze, 0, 0.56, 0);
     bronze.scale.x = bronze.scale.z = 1.04;
     bronze.scale.y = 1.10;
-    bronze.rotation.y = BULL_YAW;
+    pedestal.rotation.y = BULL_YAW;
     Object.assign(BL.pokerBull.pose, { yaw: BULL_YAW, y: 0.56, sx: 1.04, sy: 1.10 });
     let bullTurn = 0;
     const quote=floatingQuote(root,0,4.6,0);
@@ -790,11 +814,11 @@
       const step=dt*(fresh?1+chain.gale*2:.65), assembly=iceChain.assembly;
       if(!calm)channel.travel+=step;
       const settle=1-Math.exp(-dt*5);
-      // The bronze turns on its plinth like a carousel, a turn a minute on the room's clock, so every live player sees it
+      // The plinth, inlay and bronze turn together, a turn a minute on the room's clock, so every live player sees it
       // (and anyone riding it) at the same angle; reduced motion holds it where it stands.
       if(!calm)bullTurn=(BL.net.serverNow()%BULL_PERIOD)/BULL_PERIOD*2*Math.PI;
-      bronze.rotation.y=BL.pokerBull.pose.yaw=BULL_YAW+bullTurn;
-      if(floorVisible)quote(chain,now,camera,bronze.rotation.y);
+      pedestal.rotation.y=BL.pokerBull.pose.yaw=BULL_YAW+bullTurn;
+      if(floorVisible)quote(chain,now,camera,pedestal.rotation.y);
       waves.count=0;
       waves.surface[3]=time*.75;
       waves.basin[1]=calm?0:.075;
@@ -875,7 +899,7 @@
     };
     update(0, 0);
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
-    return { root, channel, clock, vaultDoor, iceChain, halving, aquarium, observe, blockRibbon, update, dispose };
+    return { root, channel, clock, pedestal, compass, vaultDoor, iceChain, halving, aquarium, observe, blockRibbon, update, dispose };
   };
   BL.pokerHall = Object.freeze({ CODE_LENGTH, bridgeChannel, bridgeEnd, build, floatingQuote, hangMoon, lunarSurface });
 })();

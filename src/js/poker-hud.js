@@ -383,6 +383,11 @@
       if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running" || !(n > 0)) return;
       // One landing per rendered batch: a pot's many individual chips must not pile up dozens of identical hits.
       if (kind === "chip" && audio.currentTime < chipQuietUntil) return;
+      // Passing a table never takes a voice reserved for play or delays the next seated riffle.
+      if (level < 1 && kind !== "shuffle" && kind !== "square") {
+        if (level > .02) foley?.play(kind, false, pan, 0, level, SHUFFLE_SPARE);
+        return;
+      }
       if (kind === "riffle") {
         if (audio.currentTime < riffleUntil) return;
         riffleUntil = audio.currentTime + .75;

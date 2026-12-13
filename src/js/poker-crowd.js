@@ -165,6 +165,13 @@
   // bet, lean, split (one or two cheer, the rest groan or shrug), cheer, groan, shake, toss.
   const GAME_LEAN = 0.08, GAME_IN = 0.16, BET_ARM = -1.25, SHRUG = 0.45, SHRUG_TIME = 1.6, TOSS = 0.55;
   const GAME = Object.freeze({ BET: 1, LEAN: 2, SPLIT: 3, CHEER: 4, GROAN: 5, SHAKE: 6, TOSS: 7 });
+  const REGULARS = {
+    "lady-1": ["Count the chandeliers with me.", "Next block, watch them light in order."],
+    "suit-1": ["I keep my eye on the hourglass.", "Some minutes are longer than others."],
+    "highroller-1": ["I always ask for the same tune.", "Still waiting. Save me a dance?"],
+    "highroller-3": ["You can see my cousins from the bridge.", "Try the bench. Give them a minute."],
+    "highroller-15": ["I know a quiet spot past the olives.", "Did you find the cats in the chapel?"]
+  };
   const GREET_R = 2.5, GREET_EVERY = 60, STAGGER = 1.2, STUMBLES = 3, ESCORT_SIT = 30, SERVE = 4, WAIT_OUT = 1.6, TRAIL = 1.6, TRAIL_GO = 2.4;
   // The lounges' residents: a sip every `SIP_GAP` to twice that, taking `SIP` s (up, at the lips, down), the glass held
   // at the lap between; the head turns to whoever speaks within `HEED_TALK` m, else whoever passes within `HEED_PASS`,
@@ -281,7 +288,7 @@
         // What it is about: `job` (serve, patrol, boss, and the escort's fetch, await, escort and escorted), the table it
         // watches and the hand it waits out, its escort partner, the seat's height, the waiter's round of stops.
         job: "", table: -1, hand: -1, partner: null, seatY: 0, loop: 0, stops: [null, null, null],
-        lean: 0, cheer: 0, gasp: 0, armUp: 0, handUp: 0, talk: 0, greet: 0, mutter: 12 + 13 * rand(),
+        lean: 0, cheer: 0, gasp: 0, armUp: 0, handUp: 0, talk: 0, greet: 0, met: 0, mutter: 12 + 13 * rand(),
         // Walking time to the drunk's next stumble, the stumble under way and how many so far.
         walked: 0, restAt: 20 + 20 * rand(), stagger: 0, stumbles: 0,
         // At a gaming table: which (-1 none), and the cues' timers and blends.
@@ -671,6 +678,11 @@
     };
     // The next spot by the guest's weights, for the high roller the busiest table's rail.
     const guestSpot = m => {
+      // The regulars keep different first stops on different nights.
+      if (!m.wagered && !m.social && REGULARS[m.id] && ((day+m.index+m.visits)&1)) {
+        const stop = freeIn(m,byKind.bar);
+        if (stop) return stop;
+      }
       // Guests remember their last bet across visits. Social guests stop to
       // talk first, regulars try their familiar rail before a quieter game.
       if (m.type !== "drunk") {
@@ -745,11 +757,12 @@
     const inverse = Mth.mat4.create(), grip = new Float32Array(3);
     const exchange = (m, calm) => {
       const g = m.customer;
-      if (!g || g.state !== "watch" || g.pending || g.away || !near(m.x,m.z,g.x,g.z,1.85)) return;
+      if (!g || (g.state !== "watch" && g.state !== "sit") || g.pending || g.away || !near(m.x,m.z,g.x,g.z,1.85)) return;
       const glass = m.drinks[m.spot === m.stops[1] ? 0 : 1];
       if (!m.serving) {
         if (!glass.visible || m.clock < 3.2) return;
         m.serving = glass;
+        if (onStep && withinEarshot(m)) onStep("clink",m.x,m.z);
         m.slotX = glass.position.x; m.slotY = glass.position.y; m.slotZ = glass.position.z;
         g.want = Math.atan2(m.x-g.x,m.z-g.z);
       }
@@ -788,6 +801,20 @@
           if (d < best && b !== failed && spotFree(b, m)) { best = d; s = b; }
         }
       } else {
+        // The second tray glass can go to a seated patron. Reserve only a
+        // reachable bar stop and leave the stool and its occupant in place.
+        if (k === 2 && barService && !failed) {
+          for (const guest of members) {
+            if (!guest.on || guest.away || guest.pending || guest.server || guest.agent || guest.job ||
+                guest.state !== "sit" || guest.spot?.kind !== "stool" || guest.clock < 5) continue;
+            for (const b of byKind.bar) {
+              if (!near(b.x,b.z,guest.x,guest.z,1.78) || !spotFree(b,m)) continue;
+              m.customer=guest; guest.server=m;
+              m.stops[k]=b;
+              return b;
+            }
+          }
+        }
         // Never the table it served just before, nor one it could not get to.
         const skip = failed ? failed.table : -1, before = m.stops[3 - k], prior = before ? before.table : -1;
         for (let n = 0, t = Math.floor(m.rand() * TABLE_N); n < TABLE_N && !s; n++, t = (t + 1) % TABLE_N) if (t !== skip && t !== prior) s = freeIn(m, railsBy[t]);
@@ -850,7 +877,7 @@
             slideTo(m, s.x, s.z, s.yaw, .42, "serve");
           } else {
             const g = m.customer;
-            settle(m, g ? Math.atan2(g.tx-m.x,g.tz-m.z) : s.yaw, "serve", SERVE);
+            settle(m, g ? Math.atan2(g.x-m.x,g.z-m.z) : s.yaw, "serve", SERVE);
           }
         }
       }
@@ -861,6 +888,10 @@
       else if (s.kind === "glass") settle(m, s.yaw, "watch", 8 + 12 * m.rand());
       else if (s.kind === "group" || s.kind === "bar") {
         m.social = true;
+        if (onStep && withinEarshot(m) && chatter <= 0) {
+          onStep((m.index+m.visits)%3 ? "murmur" : "laugh",m.x,m.z);
+          chatter = 3;
+        }
         settle(m, s.yaw, "chat", s.kind === "group" ? 10 + 15 * m.rand() : 6 + 10 * m.rand());
       }
       else idle(m, 2 + m.rand() * 4);
@@ -974,6 +1005,25 @@
       if (i === m.lastLine) i = (i + 1) % lines.length;
       if (!sayLine(m, lines[i])) return false;
       m.lastLine = i; return true;
+    };
+    const greet = m => {
+      const lines = REGULARS[m.id];
+      if (!lines || m.met >= lines.length) return speak(m);
+      if (!sayLine(m, lines[m.met])) return false;
+      m.met++;
+      if (onStep) onStep("murmur",m.x,m.z);
+      return true;
+    };
+    // The rail has its own reaction. Up to three nearby bystanders join in.
+    const celebrate = (t,royal = false) => {
+      const p = BL.pokerModels.TABLES[t];
+      let count = 0;
+      for (const m of members) {
+        if (!available(m) || m.state === "walk" || !near(m.x,m.z,p.x,p.z,royal ? 9 : 6)) continue;
+        m.cheer = royal ? 2*CHEER : CHEER;
+        if (!count && royal) sayLine(m,"A royal flush!");
+        if (++count === (royal ? 6 : 3)) break;
+      }
     };
     // The guests watching table t cheer or put a hand to their head, and one of them says something.
     const react = (t, cheer) => {
@@ -1142,6 +1192,7 @@
       }
       // A glass stays upright whatever the arm holding it does.
       if (m.traits.outfit.item === "glass" || m.traits.outfit.item === "martini") p.club.rotation.x = -p.armR.rotation.x;
+      if (!quiet && !walking && m.met && m.greet > GREET_EVERY-.75) headX += .15*Math.sin((GREET_EVERY-m.greet)*Math.PI/.75);
       p.head.rotation.x = headX;
     };
     const stand = m => { Cr.poseGait(m, GAIT.stand); style(m, false); };
@@ -1249,7 +1300,20 @@
           place(m, DOOR_X, doorZ + DOOR_OUT, Math.PI); m.state = "in";
         }
       }
-      else if (way < 0 && m.z <= doorZ - DOOR_IN) { m.job = ""; next(m); }
+      else if (way < 0 && m.z <= doorZ - DOOR_IN) {
+        m.job = "";
+        if (m.type === "highRoller") {
+          let best = 0;
+          for (let t = 1; t < TABLE_N; t++) if (pots[t] > pots[best]) best = t;
+          const rail = freeIn(m,railsBy[best]);
+          if (rail) {
+            if (pots[best] > 0) sayLine(m,"What's happening at table "+(best+1)+"?");
+            go(m,rail);
+            return;
+          }
+        }
+        next(m);
+      }
     };
     const slideStep = (m, dt) => {
       const s = m.slide;
@@ -1304,7 +1368,9 @@
       if (!quiet && r.looking) p.head.rotation.x -= .11*(1-up);
     };
 
+    let chatter = 0;
     const update = (dt, elapsed = 0, eye = null, compact = false, calm = false) => {
+      chatter -= dt;
       let collecting = null;
       listener=eye?.position || eye;
       conversation = elapsed * 1.13; quiet = calm;
@@ -1339,10 +1405,11 @@
         }
         m.lean = Mth.lerp(m.lean, m.state === "watch" && bigLive(m.table) ? LEAN_IN : 0, leanMix);
         if (m.greet > 0) m.greet -= dt;
-        else if (vis && near(m.x, m.z, vis.x, vis.z, GREET_R) && speak(m)) m.greet = GREET_EVERY;
+        else if (vis && near(m.x, m.z, vis.x, vis.z, GREET_R) && greet(m)) m.greet = GREET_EVERY;
         if (m.type === "drunk" && (m.mutter -= dt) <= 0) { m.mutter = 12 + 13 * m.rand(); speak(m); }
         // Navigation, speech and the action clocks continue every frame. Sample distant poses without skipping footsteps or movement.
-        const hz = compact ? 10 : 15, phase = elapsed * hz + k * .382;
+        const far = listener && (m.x-listener.x)**2+(m.z-listener.z)**2 > 36*36;
+        const hz = far ? (compact ? 5 : 8) : compact ? 10 : 15, phase = elapsed * hz + k * .382;
         const poseDue = !listener || m.armUp > .01 || m.handUp > .01 || m.shake > 0 || m.toss > 0 ||
           (m.x-listener.x)**2 + (m.z-listener.z)**2 <= (compact ? 16*16 : 24*24) ||
           Math.floor(phase) !== Math.floor(phase - dt*hz);
@@ -1365,7 +1432,7 @@
           if (m.agent) m.agent.update(dt); else if (poseDue) stand(m);
         } else if (st === "slide") slideStep(m, dt);
         else if (st === "sit") {
-          sitting++; m.clock -= dt;
+          sitting++; if (!m.server) m.clock -= dt;
           if (poseDue) { stand(m); sitPose(m, 1); }
           if (m.clock <= 0) standUp(m);
         } else if (st === "watch") {
@@ -1478,8 +1545,8 @@
     setSpots(spots);
     setCap(cap);
     if (crossing) invitePair(true);
-    return { update, setCap, makeRoom, liveGeometry, stats: () => stat, dispose, members, residents, send, approach, returnGuest, find: paths.find, gameCue, gameSay, gameShooter, gameAt, gameCount };
+    return { update, celebrate, setCap, makeRoom, liveGeometry, stats: () => stat, dispose, members, residents, send, approach, returnGuest, find: paths.find, gameCue, gameSay, gameShooter, gameAt, gameCount };
   };
 
-  BL.pokerCrowd = { GAME, router, create, dressStaff, barGuest, sipPose, smoke, smokeTargets: BL.bitcoinSmoke.targets, SMOKE: BL.bitcoinSmoke.constants };
+  BL.pokerCrowd = { BIG_POT, GAME, router, create, dressStaff, barGuest, sipPose, smoke, smokeTargets: BL.bitcoinSmoke.targets, SMOKE: BL.bitcoinSmoke.constants };
 })();

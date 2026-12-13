@@ -540,8 +540,7 @@
   };
   // The parapet round the island's rim, the chapel's stone: its outer face on the rim, its inner face P.t in, where the
   // walk stops, P.h high to the top of its coping, which overhangs both faces; pilasters along it, and a newel either side
-  // of its gap at the north (`GAP_HALF` either side of the deck's line), which takes the bridge's last balustrade newels
-  // into it.
+  // of its gap at the north (`GAP_HALF` either side of the deck's line), which supports the last pair of bridge lamps.
   const parapet=lite=>{
     const g=M.geometry(),N=rimCount(lite),H=P.h,T=P.t,CAP=.08,OVER=.05,FOOT=-.1,NEWEL=.7,gx=BL.pokerCrossing.GAP_HALF+NEWEL/2;
     const masonry=["#ededea","#e6e7e5","#f4f3ef","#e1e3e3"].map(rgb),capTone=rgb(stone),footTone=rgb(shadow);
@@ -578,11 +577,11 @@
       parts.push(M.moved(M.turnedY(box(0,(H+.07)/2+FOOT/2,0,.55,H+.07-FOOT,T+.14,stone),turn),x,0,z));
       if(!lite)parts.push(M.moved(M.turnedY(box(0,H+.1,0,.62,.06,T+.2,masonryTone),turn),x,0,z));
     }
-    // The gap's newels, taller, with a ball on each.
+    // Centre the final lamps on the wider stone caps, clear of the incoming rails.
     for(const s of [-1,1]){
       const [x,,z]=at(s<0?tau-gap:gap,T/2,0);
       parts.push(box(x,(1.25+FOOT)/2,z,NEWEL,1.25-FOOT,NEWEL,stone),box(x,1.29,z,NEWEL+.1,.08,NEWEL+.1,masonryTone),
-        M.moved(M.lathe({profile:[[0,0],[.16,.02],[.12,.08],[.2,.22],[.12,.38],[0,.42]],segments:lite?6:10,color:stone}),x,1.33,z));
+        BL.pokerTerrace.terraceLamp(x,1.33,z));
     }
     return M.merge(...parts);
   };
@@ -659,13 +658,9 @@
     arch(0,low-.3,spring,low+12,rad+.26,.55,.42,stone);
     arch(0,low-.3,spring,low+12.3,rad+.56,.33,.20,shadow);
     // The bands keep behind the nave's wall finish (0.15 inside the wall line), where both now draw together.
-    for(const y of [.48,1,low-.35,low-.1,eave-.45,eave])bayParts.push(box(0,y,.25,width,.18,.72,stone));
-    // A quatrefoil sits in the spandrel above each pair of lancets.
-    for(let k=0;k<4;k++){
-      const angle=k*tau/4;
-      bayParts.push(M.moved(M.turnedX(M.torus(.49,.062,copper,.38,lite?10:16,4),Math.PI/2),
-        .63*Math.cos(angle),low+9.9+.63*Math.sin(angle),.58));
-    }
+    for(const y of [.48,1,low-.35,low-.1])bayParts.push(box(0,y,.25,width,.18,.72,stone));
+    // Bed the back of the seal in the masonry at +.10. Keep the lancet tips clear.
+    bayParts.push(M.moved(door.seal(.98,.2,lite),0,low+9.96,.075));
     const bay=pack(M.merge(...bayParts));
     const pierParts=[];
     for(const [level,height,w,d] of PIER.tiers){
@@ -679,7 +674,7 @@
       for(let j=1;j<=8;j++){
         const t=j/8,y=9+15*t,z=.23+1.89*Math.cos(Math.PI*t/2);
         pierParts.push(M.beam(offset,py,pz,offset,y,z,.22,stone,.34));
-        if(j%2===0)pierParts.push(M.beam(offset,y,z,offset,y,.16,.095,copper,.4));
+        if(j%2===0)pierParts.push(M.beam(offset,y,z,offset,y,.065,.095,copper,.4));
         py=y;pz=z;
       }
     }
@@ -746,16 +741,27 @@
           outer.position=leaf.position;outer.rotation=entry.leaves[1-i].rotation;
         }
       }
+      // Close the underside of the eave with a continuous cornice between the corners.
+      parts.push(box(s*(a+.23),eave-.41,0,.68,.34,r.d+.06,shadow),
+        box(s*(a+.29),eave-.17,0,.78,.30,r.d+.04,stone),
+        box(s*(a+.65),eave-.31,0,.11,.065,r.d+.08,copper));
       for(const dir of [-1,1]){
-        // Finials frame the painted gables. Keep the entire portrait clear between them.
-        const x=dir*(a+.28),z=s*(b-.31);
+        // Carry each spire down into the end pier. Step out above the arches
+        // and keep the capital behind the plane of the painted gable.
+        const x=dir*(a+.28),z=s*(b-.84);
+        parts.push(box(dir*(a+.25),eave-1.79,s*(b-.59),.72,3.1,1.1,stone),
+          box(x,eave-.65,z,1.17,.32,1.30,shadow),
+          box(x,eave-.43,z,1.48,.22,1.53,stone),
+          box(x,eave-.27,z,1.78,.19,1.78,stone));
         parts.push(M.moved(M.lathe({segments:8,profile:[[.72,0],[.86,.26],[.5,.53],[.42,2.4],[.59,2.64],[.12,5.42],[0,5.66]],
           color:stone,emissive:.37}),x,eave-.33,z));
         for(const h of [.24,2.31,2.62,5.04])parts.push(M.moved(M.lathe({segments:8,
           profile:[[0,0],[h>4?.18:.69,0],[h>4?.14:.63,.14],[0,.14]],color:copper,emissive:.52}),x,eave+h-.33,z));
         beam([x,eave+4.96,z],[x,eave+6.13,z],.085,"#edd18b");
-        beam([dir*(a+ROOF.hangX),eave+.32,s*(b+ROOF.hangZ)],[0,ridge+.46,s*(b+ROOF.hangZ)],.095,copper);
-        beam([dir*(a+ROOF.hangX),eave,s*(b+ROOF.hangZ)],[0,ridge+.14,s*(b+ROOF.hangZ)],.28,stone);
+        // A solid verge spans the overhang. The copper fillet sits in its outer face.
+        const edge=dir*(a+ROOF.hangX),front=s*(b+ROOF.hangZ);
+        beam([edge,eave-.02,front-s*.23],[0,ridge+.23,front-s*.23],.48,stone);
+        beam([edge,eave+.11,front],[0,ridge+.36,front],.095,copper);
       }
       for(let j=0;j<=C.bayCount;j++){
         const z=(b+ROOF.hangZ)*(2*j/C.bayCount-1);
@@ -800,8 +806,8 @@
       const x=r.x+s*X.GROVE.x,d=X.GROVE.radius;
       push(x-d,r.y,r.z+z-d,x+d,r.y+9,r.z+z+d);
     }
-    // The gap's newels (`parapet`), 0.7 m square to the top of their balls, standing on the rim either side of the gap.
-    for(const s of [-1,1])push(X.X+s*X.GAP_HALF,r.y-.1,X.LAND_Z-.6,X.X+s*(X.GAP_HALF+.7),r.y+1.75,X.LAND_Z+.1);
+    // The gap's newels (`parapet`), 0.7 m square to the lamp tips, standing on the rim either side of the gap.
+    for(const s of [-1,1])push(X.X+s*X.GAP_HALF,r.y-.1,X.LAND_Z-.6,X.X+s*(X.GAP_HALF+.7),r.y+1.33+.61,X.LAND_Z+.1);
     solidCache=Object.freeze({nave:Object.freeze({x0:r.x-a,x1:r.x+a,z0:r.z-b,z1:r.z+b,y0:r.y-30,
       eave,ridge:eave+ROOF.rise,cx:r.x}),boxes:Float64Array.from(list),
       isle:Object.freeze({cx:I.cx,cz:I.cz,a:I.a,b:I.b,n:I.n,top:r.y,bottom:r.y+BOTTOM,foot:r.y-.1,h:P.h,t:P.t,gx:X.X,gap:X.GAP_HALF})});

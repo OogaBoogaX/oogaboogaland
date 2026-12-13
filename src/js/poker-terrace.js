@@ -243,6 +243,10 @@
     const wood = west ? "#53362c" : "#183634", inset = west ? "#32242b" : "#223b40";
     p.push(box(cx,.46,counterZ(cz),width,.92,.7,wood),K.slab({w:width+.30,h:.12,d:1.02,color:west?"#342a2a":"#29504b",seed:103,veins:west?12:6,on:"top",offset:{x:cx,y:.96,z:counterZ(cz)}}));
     p.push(beam(cx-width/2+.06,.19,front+.41,cx+width/2-.06,.19,front+.41,.054,brass,west?0:.27));
+    // Recess the light under the stone overhang. The darker rail masks its
+    // top edge, so the glow reads along the whole counter from a stool.
+    p.push(box(cx,.875,front+.207,width-.08,.039,.045,glow,.92),
+      box(cx,.924,front+.212,width-.025,.024,.058,brass,.42));
     if(!west)greenBarFront(p,cx,front,width,lite);
     else{
       for(const y of [.12,.82,.94]) p.push(box(cx,y,front+.16,width+.15,.035,.045,y===.82?opal:brass,y===.82?.88:.28));
@@ -313,6 +317,10 @@
         p.push(box(x,y-.065,z+.12,rad*1.93,.12,.40,wood),
           box(x,y-.04,z+.33,rad*1.93,.045,.025,opal,.93),
           box(x,y+.17,z+.012,rad*1.84,.34,.018,glow,.68));
+        if(!lite) for(let slot=0;slot<qty;slot++){
+          const bx=x+((slot+.5)/qty-.5)*rad*1.84;
+          p.push(box(bx,y+.26,z+.041,.046,.50,.024,opal,.95));
+        }
         for(let i=0;i<qty;i++){
           const slot=offset>0?qty-1-i:i;
           const bx=x+((i+.5)/qty-.5)*rad*1.84;
@@ -468,6 +476,12 @@
       const x=foot*Math.cos(a),z=foot*Math.sin(a),u=radius*Math.cos(b),v=radius*Math.sin(b);
       glass.push(beam(x,.026,z,u,top,v,.0035,cut,.68));
       if(rye)glass.push(beam(foot*Math.cos(b),.026,foot*Math.sin(b),radius*Math.cos(a),top,radius*Math.sin(a),.0035,cut,.68));
+    }
+    // Condensation stays on the outside of the tumbler as it tilts.
+    for(let i=0;i<13;i++){
+      const a=i*2.4,h=.092+(i*7%13)*.006, radius=foot+(r-foot)*(h-.028)/(rim-.028);
+      const s=i%3===0?.004:.0025;
+      glass.push(turned(radius*Math.cos(a),h,radius*Math.sin(a),[[0,-s*1.6],[s,0],[0,s]],"#eeffff",4,.77));
     }
     let ice,glint;
     if(rye){
@@ -681,6 +695,7 @@
       const z=mix(-.303,-.508,lift)+.055*follow+present*(.536-.285*az);
       shaker.position.x=x;shaker.position.y=y;shaker.position.z=z;
       shaker.rotation.x=pitch;shaker.rotation.z=roll;
+      shaker.glow=calm?1:1+beat*.34*Math.max(0,stroke);
       armTo(p.armR,mix(-.47,x-.066*ax,hold),mix(1.167,y-.066*ay,hold)+.055*Math.sin(Math.PI*hold),
         mix(-.48,z-.066*az-.088,hold));
       // Lift the spoon clear of the rim on the way in and out. It rests on

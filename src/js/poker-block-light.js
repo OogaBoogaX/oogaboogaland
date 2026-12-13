@@ -29,6 +29,100 @@
     node.visible = value > .002;
     node.smokeOpacity = value;
   };
+  // A single ring of gold links shared by every table. The links sit just above the leather welt.
+  const links = M.cached(() => {
+    const g = M.geometry(), gold = BL.math.hexToRgb("#ffc266"), ivory = BL.math.hexToRgb("#fff1bd");
+    g.castShadow = false;
+    const point = (a, r) => M.pushVert(g, (P.RAIL_A+r)*Math.cos(a), P.RAIL_TOP+.004, (P.RAIL_B+r)*Math.sin(a));
+    const step = Math.PI/32;
+    for (let i = 0; i < 64; i++) {
+      const a = step*i, b = a+step*.87, jewel = i % 8 === 0;
+      const indices = jewel
+        ? [point(a,0), point((a+b)/2,-.075), point(b,0), point((a+b)/2,.075)]
+        : [point(a,-.018), point(b,-.018), point(b,.018), point(a,.018)];
+      M.face(g, indices, jewel ? ivory : gold, { emissive: 1 });
+    }
+    return g;
+  });
+  // Only shown, paid hands qualify. Card ids run deuce through ace in each suit.
+  // A royal on the board counts once at a split table, too.
+  const royal = (s, j) => {
+    const seat = s.seats[j];
+    if (!s.result?.revealed || !seat?.inHand || seat.folded || s.board.length !== 5) return false;
+    for (let suit = 0; suit < 4; suit++) {
+      let mask = 0;
+      for (let k = 0; k < 7; k++) {
+        const c = k < 5 ? s.board[k] : seat.cards?.[k-5];
+        const rank = c - 13*suit - 8;
+        if (Number.isInteger(c) && rank >= 0 && rank < 5) mask |= 1 << rank;
+      }
+      if (mask === 31) return true;
+    }
+    return false;
+  };
+  const evening = (room, lite) => {
+    const root = room.hall.root, fans = [], pools = [], power = new Float32Array(room.tables.length);
+    if (!lite) {
+      const pair = BL.pokerFloor.entrancePair(), x = BL.pokerFloor.COIN_X;
+      // Canvas sorts whole stone faces by centroid, which cuts coplanar coin decals in half.
+      // WebGL keeps the mirrored bay centres, with the lettering facing the entrance.
+      for (const side of [1,-1]) for (let i = 0; i < 5; i++) {
+        const n = S.createNode({ geometry: pair, position: { x: 0, y: BL.pokerFloor.Y+.008, z: side*(24-4*i) }, sightHidden: true });
+        n.glow = .69; S.addChild(root,n); fans.push(n);
+      }
+      for (const side of [-1,1]) pools.push(patch(root,side*x,.037,0,2.2,5));
+    }
+    const ring = S.createNode({ geometry: links(), sightHidden: true });
+    ring.visible = false; S.addChild(root,ring);
+    const spill = lite ? null : patch(root,0,.035,0,3.6,5.2);
+    const centre = lite || !room.hall.compass ? null : patch(root,0,.038,0,7.8,7.8);
+    let arrival = 0, winner = -1, age = 0, duration = 2.8, last = 0, midnight = 0;
+    // No replay on entry, resume or a clock correction. The room shares UTC midnight.
+    const clock = now => {
+      const crossed = last > 0 && now > last && now-last < 2000 && Math.floor(now/86400000) > Math.floor(last/86400000);
+      last = Math.max(last,now);
+      if (crossed) midnight = 9;
+      return crossed;
+    };
+    const celebrate = (i, special = false) => {
+      duration = special ? 5.6 : 2.8;
+      const p = room.tables[i].root.position;
+      winner = i; age = 0;
+      ring.position.x = p.x; ring.position.z = p.z;
+      if (spill) { spill.position.x = p.x*.67; spill.position.z = p.z; }
+    };
+    let lit = true;
+    const update = (dt, entering, calm, hall, blockAge = Infinity, record = 0, jubilee = 0) => {
+      midnight = hall ? Math.max(0,midnight-dt) : 0;
+      const night = ramp((9-midnight)/2)*ramp(midnight/3);
+      const gala = hall ? Math.max(record,jubilee,night) : 0;
+      const block = hall ? ramp(blockAge/900)*ramp((5600-blockAge)/2400) : 0;
+      const pulse = Math.max(gala,block);
+      if (room.hall.compass) {
+        room.hall.compass.glow = .86+1.12*pulse;
+        room.hall.pedestal.glow = .84+.82*pulse;
+      }
+      if (centre) intensity(centre,hall ? .22+.34*pulse : 0);
+      if (arrival < 4 || block || gala || lit) {
+        arrival = entering && !calm && hall ? Math.min(4,arrival+dt) : 4;
+        lit = arrival < 4 || pulse > 0;
+        const u = arrival < 4 ? arrival/4 : Math.min(1,blockAge/2800);
+        const z = 27-22*ramp(u), strength = calm || !hall ? 0 : ramp(u*6)*ramp((1-u)*6);
+        for (const n of fans) n.glow = .69+.48*gala+.22*block+strength*.61*ramp(1-Math.abs(n.position.z-z)/4);
+        for (const n of pools) { n.position.z = z; intensity(n,.19*strength); }
+      }
+      for (let i = 0; i < power.length; i++) power[i] = calm || !hall ? 0 : Math.max(0,power[i]-dt*.65);
+      if (winner < 0) return;
+      age += dt;
+      const strength = hall ? ramp(age/.38)*ramp((duration-age)/1.45) : 0;
+      ring.visible = hall && age < duration;
+      ring.glow = calm ? .82 : .55+1.4*strength;
+      if (spill) intensity(spill,calm ? 0 : .4*strength);
+      if (!calm) power[winner] = Math.max(power[winner],strength*.84);
+      if (!ring.visible) winner = -1;
+    };
+    return { update, celebrate, power, clock, get night() { return midnight ? ramp((9-midnight)/2)*ramp(midnight/3) : 0; } };
+  };
   const create = room => {
     const fixtures = new Float32Array(3), tables = new Float32Array(room.tables.length);
     const surfaces = room.tables.map(table => ({
@@ -158,5 +252,5 @@
     };
     return { start, step, pulse };
   };
-  BL.pokerBlockLight = { create, procession, cadence, milestone };
+  BL.pokerBlockLight = { royal, evening, create, procession, cadence, milestone };
 })();

@@ -1,6 +1,6 @@
 // Ember Den's bridge to the chapel's island, laid out by `BL.pokerCrossing`. A white marble deck on the walkway's level
 // leaves the west terrace through its balustrade's gap and crosses the pool to the island's rim. The promenade's
-// bronze rings and gold diamonds follow it out on white marble kerbs in line with the gap's newels. Marble piers
+// marble rails and gold diamonds follow it out on white marble kerbs in line with the gap's newels. Marble piers
 // stand on the pool bed before WATER_EDGE_Z. From the last bent to the landing a shallow timber truss runs under
 // each kerb, with water outside both kerbs. Low lanterns line the kerbs below the post lamps. Their separate
 // flames glow without using point lights.
@@ -72,7 +72,7 @@
       }
     }
     const stone = G.moonlit(M.merge(...parts));
-    // Keep the bronze and gold outside the stone's moon tint.
+    // Keep the rails, gold and lamps outside the piers' moon tint.
     const walk = BL.pokerPromenade, lantern = walk.railLamp(), rails = [];
     const bay=C.LOOKOUT, front=bay.z+bay.half, back=bay.z-bay.half;
     for (const side of [-1,1]) {
@@ -421,7 +421,7 @@
   const panel = (key, image, blend, bright) => once(key, () => {
     const g = BL.pokerTimelineGlass.hazePanel(1, 1);
     g.castShadow = false;
-    g.imageSurface = { rect: [-0.5, -0.5, 1, 1], blend, cutout: true, soft: true, featherEdge: true, bright, fallback: image };
+    g.imageSurface = { rect: [-0.5, -0.5, 1, 1], blend, cutout: true, soft: true, featherEdge: true, mistHeight: blend === "alpha" ? 1.35 : 0, bright, fallback: image };
     return g;
   });
   // Backlit strands carried across the deck. Large eddies bend the narrow streaks inside them.
@@ -431,7 +431,7 @@
       const bend = noise(u*3, v*2), eddy = noise(6*u+2*bend, 6*v+2*bend);
       const grain = noise(15*u+2*eddy, 17*v+4*bend);
       const height = (v-.47-.34*(bend-.5)-.14*Math.sin(u*9+2*eddy))/.45;
-      const fringe = Math.max(0,1-height*height) * smooth(u,0,.3) * smooth(1-u,0,.3);
+      const fringe = Math.max(0,1-height*height) * smooth(u,0,.3) * smooth(1-u,0,.3) * smooth(Math.min(v,1-v),0,.16);
       const filaments = smooth(.43*eddy+.32*grain+.25*bend,.22,.8);
       d[o]=126; d[o+1]=141; d[o+2]=155; d[o+3]=Math.round(135*fringe*filaments);
     });
@@ -591,18 +591,17 @@
         n.visible=n.smokeOpacity>.005;
       }
       const dz=eye.z-FRONT, distance=Math.hypot(eye.x-BX,eye.y-EYE_Y,dz);
-      const clarity=1-smooth(distance,76,208), phase=clock*SWEEP_RATE;
+      const clarity=1-.56*smooth(distance,76,208), phase=clock*SWEEP_RATE;
       const yaw=.34*Math.sin(phase), wind=Math.sin(.39*phase);
       const pitch=.16, dx=Math.sin(yaw)*Math.cos(pitch), dy=-Math.sin(pitch), dzFan=Math.cos(yaw)*Math.cos(pitch);
       const bearing=Math.atan2(eye.x-BX,dz), onAxis=Math.exp(-3*(bearing-yaw)**2);
-      const power=(.74+.26*light)*(.67+.33*onAxis);
+      const power=(.45+.55*light)*(.67+.33*onAxis), direct=1-smooth(distance,75,145);
       for (const source of emitters) {
         source.fan.rotation.y=yaw;
         source.fan.rotation.x=pitch;
-        source.pupil.visible=dz>0;
-        source.pupil.smokeOpacity=.90+.10*onAxis;
-        source.bounce.visible=dz>0;
-        source.bounce.smokeOpacity=.52+.14*onAxis;
+        source.pupil.visible=source.bounce.visible=dz>0 && direct>0;
+        source.pupil.smokeOpacity=(.90+.10*onAxis)*direct;
+        source.bounce.smokeOpacity=(.52+.14*onAxis)*direct;
         // End-on the scattering layers carry the light. Seen from the side the same
         // rotating fan shows in profile, including from the chapel forecourt.
         const profile=power*(1-smooth(distance,55,110));

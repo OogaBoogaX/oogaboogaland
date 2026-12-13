@@ -615,15 +615,28 @@
   // A padded oxblood rail round the felt: a tube along an oval of RAIL_A by RAIL_B, 0.22 m across and 0.17 m high, out
   // on the top's edge (TOP_A by TOP_B) and clear of the felt (FELT_A by FELT_B), so the button, cards and chips lie
   // inside it. Built at room size, then divided by the rim node's scale (4.5 by 2.92 times TABLE_K).
-  const rail = (color = OXBLOOD) => {
-    const A = RAIL_A, B = RAIL_B, SX = 4.5 * TABLE_K, SZ = 2.92 * TABLE_K, segments = lite ? 28 : 56, sides = lite ? 5 : 10, across = 0.11, high = 0.085, y = RAIL_TOP - high;
+  const cloth = color => {
+    if (lite) return disk(1,FELT_Y-.02,FELT_Y,color);
+    // A diffuse centre, falling to a deep nap against the rail. All rings
+    // share a plane so chip, card and print heights stay exactly the same.
+    const y = FELT_Y, g = M.lathe({ segments:48, color,
+      profile:[[0,y-.02],[1,y-.02],[1,y],[.956,y],[.87,y],[.72,y],[0,y]] });
+    const rgb = BL.math.hexToRgb(color);
+    for (let band = 0; band < 4; band++) {
+      const dye = rgb.map(c => Math.round(c*[.64,.80,.94,1][band]));
+      for (let k = 0; k < 48; k++) g.faces[(band+2)*48+k].color = dye;
+    }
+    return g;
+  };
+  const rail = (color = OXBLOOD, simple = lite, number = 0) => {
+    const A = RAIL_A, B = RAIL_B, SX = 4.5 * TABLE_K, SZ = 2.92 * TABLE_K, segments = simple ? 28 : 56, sides = simple ? 5 : 10, across = 0.11, high = 0.085, y = RAIL_TOP - high;
     const geo = M.merge(), rgb = BL.math.hexToRgb(color), rows = [];
     // Two extra stations across the outside shoulder inset the welt into the padded rail.
     const welt = BL.math.hexToRgb("#d7a155"), thread = BL.math.hexToRgb("#ffdc96");
     for (let k = 0; k < segments; k++) {
       const t = k / segments * Math.PI * 2, c = Math.cos(t), s = Math.sin(t), l = Math.hypot(c / A, s / B), nx = c / A / l, nz = s / B / l, row = [];
       for (let j = 0; j < sides; j++) {
-        const p = lite ? j / sides * Math.PI * 2 : j === 1 ? .32 : j === 2 ? .46 : (j ? j - 2 : 0) * Math.PI / 4;
+        const p = simple ? j / sides * Math.PI * 2 : j === 1 ? .32 : j === 2 ? .46 : (j ? j - 2 : 0) * Math.PI / 4;
         const out = Math.cos(p) * across;
         row.push(M.pushVert(geo, (A * c + nx * out) / SX, y + Math.sin(p) * high, (B * s + nz * out) / SZ));
       }
@@ -637,12 +650,40 @@
       const t = k / segments * Math.PI * 2, ox = at(a, 0) - A * Math.cos(t) / SX, oy = at(a, 1) - y, oz = at(a, 2) - B * Math.sin(t) / SZ;
       const dot = (uy * wz - uz * wy) * ox + (uz * wx - ux * wz) * oy + (ux * wy - uy * wx) * oz;
       // Gilt keys fold over the rail without raising the playing surface.
-      const key = k % 7 === 0 && (j === 1 || (!lite && j >= 2 && j <= 4));
-      const trim = !lite && j === 1;
+      const key = k % 7 === 0 && (j === 1 || (!simple && j >= 2 && j <= 4));
+      const trim = !simple && j === 1;
       M.face(geo, dot < 0 ? [a, d, c, b] : [a, b, c, d], key ? thread : trim ? welt : rgb, { emissive: key || trim ? .42 : 0 });
     }
     geo.smooth = true;
-    geo.chrome = .085;
+    if (!simple) {
+      // Cross-stitch the outer shoulder in the rail's normalised coordinates.
+      // At a distance the whole rail swaps to the unstitched mesh.
+      const stitch = (t,y) => {
+        const c=Math.cos(t), s=Math.sin(t), d=.114/Math.hypot(c/A,s/B);
+        return M.pushVert(geo,(A*c+c*d/A)/SX,y,(B*s+s*d/B)/SZ);
+      };
+      for (let i=0;i<112;i++) {
+        if (i%14===0) continue;
+        const t=i*Math.PI/56;
+        for (const dir of [-1,1]) {
+          const a=y-dir*.024,b=y+dir*.024;
+          M.face(geo,[stitch(t-.017,a),stitch(t-.017,a+.008),stitch(t+.017,b+.008),stitch(t+.017,b)],welt,{emissive:.39});
+        }
+      }
+    }
+    // An inset number plate on the near lip. The same carved alphabet as the signs.
+    if (number && !simple) {
+      const glyph = BL.signGlyphs.SIGN_GLYPHS[number], ink = BL.math.hexToRgb("#382115");
+      const tile = (x,h,w,d,z,col) => {
+        const v = (a,b) => M.pushVert(geo,a/SX,y+b,(B+z)/SZ);
+        M.face(geo,[v(x,h),v(x+w,h),v(x+w,h+d),v(x,h+d)],col,{emissive:.32});
+      };
+      tile(-.103,-.054,.206,.108,.115,thread);
+      for (let r=0;r<5;r++) for (let c=0;c<3;c++) if (glyph[r][c]==="1")
+        tile((c-1.5)*.016,(1.5-r)*.016,.016,.016,.117,ink);
+    }
+    geo.leather = color;
+    geo.chrome = .115;
     return geo;
   };
   // A gold inlay ring laid on the felt, a broad band and a fine one inside it.
@@ -655,12 +696,33 @@
   // The board's five card spots outlined on the felt in the pinstripe's gold: a thin frame SLOT_PAD outside each card,
   // SLOT_LINE wide and lying flat at the pinstripe's height, so a card dealt there lies framed by it.
   const SLOT_PAD = 0.012, SLOT_LINE = 0.008;
+  // Recessed brass wells along the dealer's end, outside the active card area.
+  const wells = () => {
+    const parts = [];
+    for (const sign of [-1,1]) {
+      const t=-Math.PI/2+sign*.66, x=RAIL_A*Math.cos(t),z=RAIL_B*Math.sin(t);
+      parts.push(M.moved(M.lathe({segments:16, color:"#e3b268",emissive:.31,
+        profile:[[.107,0],[.104,.017],[.087,.024],[.079,.021],[.076,.006]]}),x,RAIL_TOP-.003,z));
+      parts.push(M.moved(disk(.077,.003,.005,"#24181b",16),x,RAIL_TOP,z));
+    }
+    return M.merge(...parts);
+  };
   const slotOutlines = () => {
     const y = FELT_Y + 0.004, hw = CARD_W / 2 + SLOT_PAD, hd = CARD_L / 2 + SLOT_PAD, parts = [];
     const strip = (w, d, x, z) => parts.push(M.box({ w, h: 0.001, d, color: GOLD, emissive: 0.2, offset: { x, y, z } }));
     for (const slot of ZONES.slots) {
       strip(2 * hw, SLOT_LINE, slot.x, slot.z - hd + SLOT_LINE / 2); strip(2 * hw, SLOT_LINE, slot.x, slot.z + hd - SLOT_LINE / 2);
       strip(SLOT_LINE, 2 * hd - 2 * SLOT_LINE, slot.x - hw + SLOT_LINE / 2, slot.z); strip(SLOT_LINE, 2 * hd - 2 * SLOT_LINE, slot.x + hw - SLOT_LINE / 2, slot.z);
+    }
+    if (!lite) {
+      parts.push(wells());
+      // A shallow change rack on the back rail, clear of the deck and burn pile.
+      const z = -RAIL_B, y = RAIL_TOP;
+      parts.push(M.box({w:.59,h:.024,d:.145,color:"#b98b49",offset:{x:-.66,y,z}}));
+      parts.push(M.box({w:.565,h:.012,d:.12,color:"#211920",offset:{x:-.66,y:y+.014,z}}));
+      for (const [i,color] of ["#c7443b","#efd399","#427c73","#362846"].entries()) {
+        for (let k=0;k<3;k++) parts.push(M.moved(disk(.05,0,.012,color,10),-.87+i*.14,y+.02+k*.013,z));
+      }
     }
     const geo = M.merge(...parts); geo.castShadow = false;
     return geo;
@@ -671,13 +733,13 @@
     [.988, .708], [1, .714], [1, FELT_Y - .06], [innerCap, FELT_Y - .06]], color: t => t >= .5 && t < .8 ? GOLD : color });
   // A walnut chair with turned legs, an oxblood cushion, a stepped crest and brass finials.
   // Its back stands at -z and the front piping runs 0.27 m forward of the furniture centre.
-  const ornateChair = () => {
-    const block = lite ? flat : box, segments = lite ? 4 : 6, top = SEAT_TOP;
+  const ornateChair = (simple = lite) => {
+    const block = simple ? flat : box, segments = simple ? 4 : 6, top = SEAT_TOP;
     const leg = (x, z) => M.moved(M.lathe({ segments, profile: [[0.04, 0], [0.03, 0.18], [0.045, top - 0.11]], color: T.wood }), x, 0, z);
     // Velvet channels with brass edges on both faces of the backrest.
     const cushion = block(.56, .42, .06, OXBLOOD, 0, .72, -.21);
     for (const f of cushion.faces) f.emissive = .18;
-    const piping = lite ? [] : [-1, 1].flatMap(side => [
+    const piping = simple ? [] : [-1, 1].flatMap(side => [
       flat(.016, .38, .066, "#b94055", side*.112, .72, -.21),
       flat(.023, .4, .07, GOLD, side*.281, .72, -.21, .38)
     ]);
@@ -724,6 +786,7 @@
     // Twin rods suspend a stepped brass and opal pendant above each felt.
     const shade = M.merge(
       M.lathe({ segments: lite ? 8 : 16, profile: [[0, 3.45], [0.54, 3.45], [0.54, 3.52], [0.43, 3.57], [0.43, 3.67], [0.26, 3.7], [0.23, 3.82], [0, 3.82]], color: GOLD }),
+      M.lathe({ segments: lite ? 8 : 24, profile: [[.541,3.46],[.542,3.493]], color: "#ffdb92", emissive:.96 }),
       M.lathe({ segments: lite ? 8 : 16, profile: [[0, 3.31], [0.31, 3.31], [0.45, 3.45]], color: "#ecd5a2", emissive: 0.68 }));
     for (const p of [...TABLES, ...GAMES]) {
       const dz = GAMES.includes(p) ? 0.6 : 1.8 * TABLE_K;
@@ -771,14 +834,23 @@
     // the felt; Satoshi's table also keeps its stitched rail and its founder's chair (`art`).
     built.stand = yield* at(sideTable);
     for (const [key, felt, leather] of [
-      [0,"#315442","#833639"],[1,"#17433c","#68343a"],[2,"#173b5d","#29344b"],[3,"#10544f","#6e2434"],
-      [4,"#394b33",OXBLOOD],[5,"#5e3635","#5b3532"],[6,"#292d39","#201e28"],[7,"#324049","#353038"]
+      [0,"#315442","#833639"],[1,"#174b38","#68343a"],[2,"#173b5d","#29344b"],[3,"#095848","#6e2434"],
+      [4,"#394b33",OXBLOOD],[5,"#5e3635","#5b3532"],[6,"#292d39","#201e28"],[7,"#61213b","#281c26"]
     ]) {
       yield* at(() => null);
       let art=key===0 ? M.merge(BL.pokerEraTables.founder(built.chair,FOUNDER.x+0.28,FOUNDER.z),BL.pokerSatoshi.table(RAIL_A,RAIL_B,lite)) : null, sign=BL.pokerEraTables.sign(key);
       if(key===0) sign=M.merge(sign,BL.pokerSatoshi.signTrim());
-      built.eras[key] = { felt:disk(1,FELT_Y-.02,FELT_Y,felt), rim:leather===OXBLOOD?built.rim:rail(leather),
+      built.eras[key] = { felt:key===0 ? disk(1,FELT_Y-.02,FELT_Y,felt) : cloth(felt), rim:lite && leather===OXBLOOD ? built.rim : rail(leather,lite,key+1),
         art:art && K.staticMesh(art), sign:K.staticMesh(sign), piece:K.staticMesh(BL.pokerEraTables.piece(key,lite)) };
+    }
+    // Projected diameter, with separate thresholds for leaving and returning.
+    // The full chair and rail always own picking, walking and their seat transforms.
+    if (!lite) {
+      built.chair.smallDetail = {owner:built.chair, small:ornateChair(true), enter:94, leave:116};
+      for (const era of built.eras) if (era && !era.rim.smallDetail) {
+        const rim = era.rim;
+        rim.smallDetail = {owner:rim, small:rail(rim.leather,true), enter:235, leave:275};
+      }
     }
     const founder=built.eras[0];
     founder.felt=yield* BL.pokerSatoshi.feltSteps(founder.felt,lite,FELT_Y,"#315442",slice);

@@ -104,8 +104,8 @@
   const column = ({ h, r = 0.42 }) => {
     const segments = lite ? 10 : 20;
     return once(["column", h, r, segments].join(":"), () => {
-      const shaft = M.lathe({ segments, color: WHITE, emissive: .13,
-        profile: [[r, .3], [r * .99, h * .44], [r * .94, h - .94]] });
+      const shaft = M.lathe({ segments, color: t => t < .2 ? "#ffca83" : t < .4 ? "#f6ddba" : WHITE, emissive: .16,
+        profile: [[r,.3],[r,.76],[r*.997,1.72],[r*.99,h*.44],[r*.94,h-.94]] });
       // Recess every other arris into the ivory stone. Each channel ends in a fan of gold.
       if (!lite) {
         const shade = hexToRgb("#ad9b92");
@@ -117,6 +117,7 @@
       }
       return M.shaded([
         M.lathe({ segments, color: GOLD, profile: [[0, 0], [r * 1.3, 0], [r * 1.3, 0.12], [r * 1.15, 0.18], [r * 1.08, 0.3], [0, 0.3]] }),
+        M.lathe({ segments, color:"#ffd28a", emissive:.98, profile:[[r*1.165,.18],[r*1.114,.255]] }),
         shaft,
         M.lathe({ segments, color: GOLD, profile: [[0, h - .94], [r * 1.1, h - .94], [r * 1.1, h - .83]] }),
         M.lathe({ segments, color: "#ffcf79", emissive: .97, profile: [[r * 1.1, h - .83], [r * 1.03, h - .59]] }),

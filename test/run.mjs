@@ -41223,6 +41223,59 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
   })()`);
   record("poker lighting: three chandeliers light in order, hold into the last second, and clear on time", show.stages.join() === "4,6,7,7,0" && show.dark, JSON.stringify(show));
   record("poker lighting: reduced motion lights all three fixtures together and ends on time", show.calm === 7 && show.end === 0, JSON.stringify(show));
+  const entrance = await b.evaluate(`(() => {
+    const root = BL.scene.createNode(), tables = BL.scenes.poker.debug.poker.room.tables;
+    const lights = BL.pokerBlockLight.evening({ hall: { root }, tables }, false);
+    const fans = root.children.filter(n => n.sightHidden && n.visible);
+    const floor = BL.pokerFloor;
+    const paired = [false,true].every(lite => {
+      const v = floor.entrancePair(lite).verts, half = v.length/2;
+      // Compare corresponding vertices by translation. A reflected B would read backwards.
+      if (!half || half%3) return false;
+      for (let i = 0; i < half; i += 3) {
+        if (Math.abs(v[i+half]-v[i]-2*floor.COIN_X) > 1e-5 || v[i+2] !== v[i+half+2] ||
+            v[i] >= -floor.gallery.CHANNEL_HALF || v[i+half] >= floor.STRIP[0][2]) return false;
+      }
+      return true;
+    }) && fans.every((n,i) => n.geometry === floor.entrancePair() && n.position.x === 0 && !n.rotation.y &&
+      n.position.z === [24,20,16,12,8,-24,-20,-16,-12,-8][i]);
+    const steady = fans[0].glow;
+    lights.update(1, true, false, true);
+    const first = fans[0].glow > fans[4].glow && fans[5].glow === steady;
+    lights.update(2, true, false, true);
+    const last = fans[0].glow < fans[4].glow && fans[9].glow === steady;
+    lights.update(1, true, false, true);
+    const still = () => fans.every(n => n.glow === steady) && root.children.filter(n => n.visible).length === fans.length;
+    const settled = still();
+    lights.celebrate(1);
+    lights.update(.4, false, false, true);
+    const win = lights.power[1] > .5 && !lights.power[0];
+    lights.update(3, false, false, true);
+    const cleared = still() && !lights.power[1];
+    lights.celebrate(0);
+    lights.update(.5, false, true, true);
+    const quiet = !lights.power[0] && root.children.filter(n => n.visible).length === fans.length+1;
+    lights.update(.1, false, true, false);
+    const clock = !lights.clock(86399950) && lights.clock(86400001) && !lights.clock(86399990) &&
+      !lights.clock(86400010) && !lights.clock(172800001);
+    const seat = { inHand: true, cards: [24,25] };
+    const hand = { result: { revealed: false }, seats: [seat], board: [21,22,23,0,1] };
+    const royal = () => BL.pokerBlockLight.royal(hand,0);
+    const hidden = !royal();
+    hand.result.revealed = true;
+    const shown = royal();
+    seat.cards[1] = 12;
+    const mixed = !royal();
+    hand.board = [8,9,10,11,12];
+    const board = royal();
+    seat.folded = true;
+    const valid = hidden && shown && mixed && board && !royal();
+    return { count: fans.length, paired, first, last, settled, win, cleared, quiet, left: still(), clock, valid };
+  })()`);
+  record("poker lighting: a public royal or shared board qualifies and UTC midnight fires once", entrance.clock && entrance.valid, JSON.stringify(entrance));
+  record("poker floor: both runs have five evenly spaced pairs facing the same way, clear of the glass and frame", entrance.count === 10 && entrance.paired, JSON.stringify(entrance));
+  record("poker lighting: arrival travels once, a win lights one rail, reduced motion holds it steady and leaving clears it",
+    entrance.count === 10 && entrance.first && entrance.last && entrance.settled && entrance.win && entrance.cleared && entrance.quiet && entrance.left, JSON.stringify(entrance));
   const crossing = await b.evaluate(`(() => {
     const C = BL.pokerCrossing;
     const run = (arrival, calm, skip) => {
@@ -41620,12 +41673,14 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
       D.pilot.navigate({ position: { x: z, y, z: -C.X }, yaw: Math.PI/2, pitch: .17, dist: 3 });
       for (let i = 0; i < 10; i++) __ooga.advance(1 / 30, 1 / 30);
       S.updateWorld(root);
-      const out = { t: +P.crossing.t.toFixed(4) };
+      const out = { t: +P.crossing.t.toFixed(4), cover: P.room.hall.aquarium.cover.visible, barGlass: P.salons.facade.visible };
       for (const k in nodes) out[k] = seen(nodes[k]);
       return out;
     };
     return { roots: roots.length, bar: look(C.DECK_Y, C.HEAD_Z + 2), lifted: look(C.DECK_Y, C.LAND_Z + 25) };
   })()`);
+  record("poker crossing: the water closes over the hidden island and the distant bar glass leaves with the hall",
+    result.bar.cover && result.bar.barGlass && !result.lifted.cover && !result.lifted.barGlass, JSON.stringify(result));
   const parts = ["rock", "chapel", "roots", "nodules"];
   record("poker crossing: from the west door no island, chapel or root is drawn, and with the fog lifted 25 m short of the landing the island, the chapel and its roots are all drawn in view",
     result.roots === 2 && parts.every(k => result.bar[k] === "hidden" || result.bar[k] === "off screen") && parts.every(k => result.lifted[k] === "drawn"), JSON.stringify(result));
@@ -46947,6 +47002,27 @@ const pokerFloorChecks = (BL) => {
       }
       record("poker gallery: replay delivers the front cube to the assembly pad, advances the sealed block and brings the second cube forward ("+mode+")",
         replay && formed && advanced && entered,JSON.stringify({replay,formed,advanced,entered}));
+      const serverNow=BL.net.serverNow, base=hall.pedestal, bull=base.children.find(n=>n!==hall.compass);
+      let together=base.children.includes(hall.compass) && !!bull;
+      try{
+        let clock=0;
+        BL.net.serverNow=()=>clock;
+        hall.update(0,0);
+        const start=base.rotation.y;
+        for(let step=0;step<=8;step++){
+          clock=step*7500;
+          hall.update(0,clock/1000);
+          const yaw=start+step*Math.PI/4;
+          S.updateWorld(base,null);
+          together &&= base.rotation.y===BL.pokerBull.pose.yaw && [base,hall.compass,bull].every(n=>
+            Math.abs(n.world[0]/n.scale.x-Math.cos(yaw))<1e-5 && Math.abs(n.world[2]/n.scale.x+Math.sin(yaw))<1e-5);
+          clock+=3000;
+          const held=base.rotation.y;
+          hall.update(0,clock/1000,true);
+          together &&= base.rotation.y===held && BL.pokerBull.pose.yaw===held;
+        }
+      }finally{BL.net.serverNow=serverNow;}
+      record("poker gallery: the plinth, dial and bull turn as one and hold together in reduced motion ("+mode+")",together);
       hall.dispose();
     }
     const vaultTiles = (floor, lite) => {
@@ -47642,6 +47718,15 @@ const pokerCrossingChecks = (BL) => {
     const CM = BL.pokerCrossingModels, T = BL.pokerGlazing.TERRACE, bed = BL.pokerAquarium.BED, rows = {};
     for (const lite of [false, true]) {
       const b = CM.bridge(lite), near = b.root.children[0].geometry.verts, far = b.far.children[0].geometry.verts;
+      // The last handrail ends inside each island newel. No bridge lamp should emerge through its cap.
+      const landing = [-1,1].every(side => {
+        let top = -Infinity;
+        for (let i = 0; i < far.length; i += 3) {
+          if (Math.abs(far[i]-C.X-side*CM.EDGE)<.2 && Math.abs(far[i+2]-C.LAND_Z)<.2) top = Math.max(top, far[i+1]-C.DECK_Y);
+        }
+        return top > 1 && top <= 1.05;
+      });
+      record("crossing: both rails meet the island below the lamp caps (" + (lite ? "lite" : "full") + ")", landing);
       // The truss's chord ends sit on span boundaries; a bent's gold collar shares the chord's lowest level, a span off one.
       const ends = new Set();
       let low = Infinity, wet = true, deepest = Infinity, deckLo = Infinity, deckHi = -Infinity, chordLo = Infinity;
@@ -47939,6 +48024,13 @@ const pokerIsleChecks = (BL) => {
     }
     record(`island (${tier}): the parapet runs all round the rim and opens only over the deck's landing`, !gap.length && !missing.length,
       JSON.stringify({ hitInGap: gap.slice(0, 6), missing: missing.slice(0, 6) }));
+    const lamps = parapet.faces.filter(f => f.emissive > .9);
+    const mounted = [-1,1].every(side => {
+      const glass = lamps.flatMap(f => f.i.map(i => vert(parapet,i))).filter(p => (p[0]-C.X)*side>0);
+      return glass.length > 0 && glass.every(([x,y,z]) => y>1.33 && Math.abs(x-C.X-side*(C.GAP_HALF+.35))<.17 &&
+        Math.abs(z-C.LAND_Z+P.t/2)<.17);
+    });
+    record(`island (${tier}): lantern glass sits above and centred on both landing caps`, mounted);
     // Rule: the island hangs in space with its rock tapering to a point about 35 m down, under the chapel, and the rock
     // keeps to the roots' taper, so every hanging root leaves it from inside the rock and none hangs off thin air.
     let low = [0, Infinity, 0];
@@ -48055,11 +48147,8 @@ const pokerEveningChecks = (BL) => {
       cells > 0 && fullShare >= 1 / 3 && fullShare <= 0.5 + 1e-6 && Math.abs(top.all - 3.98 * 3.98) < 1e-6 && liteShare >= 1 / 3 - 0.01 && liteShare <= 0.5 + 1e-9,
       JSON.stringify({ cells, fullShare: +fullShare.toFixed(3), liteShare: +liteShare.toFixed(3), liteTop: +top.all.toFixed(3) }));
   }
-  // Rule: the runner is Bitcoin-orange marble in Banana Club: its stone faces are the orange, none the old green, its
-  // medallions' star fields orange too (that it lies under the gloss sheet is pokerFloorChecks'); its
-  // rosette tile maps onto itself under a quarter turn (its marks' middles turned 90 degrees are the same set)
-  // and every rosette in the hall is one shared geometry built from the one cached mark; the lite set keeps the orange
-  // and drops the marks.
+  // The dark central runner leaves the old four-fold rosettes to the two side aisles.
+  // Each aisle still has a complete row of tiles built from one cached mark. Lite omits those tiles.
   {
     const Fl = BL.pokerFloor, hex = BL.math.hexToRgb, faces = g => BL.compactGeometry?.storageOf(g)?.count ?? g.faces.length;
     const faceAt = (g, n) => BL.compactGeometry?.storageOf(g) ? BL.compactGeometry.copyFace(g, n) : g.faces[n];
@@ -48084,11 +48173,52 @@ const pokerEveningChecks = (BL) => {
       const key = p => p.map(x => (Math.round(x * 1000) / 1000 + 0).toFixed(3)).join(), set = new Set(mids.map(key));
       const turned = new Set(mids.map(([x, z]) => key([z, -x])));
       const symmetric = set.size === 4 && [...turned].every(k => set.has(k)) && mids.every(([x, z]) => Math.abs(Math.hypot(x, z) - Math.hypot(mids[0][0], mids[0][1])) < 1e-6);
-      const placed = nodes.filter(n => n.geometry === rosette).length, others = nodes.filter(n => n.geometry && n.geometry !== rosette && faces(n.geometry) === faces(rosette)).length;
-      const shared = placed >= 4 * 2 * 12 && others === 0 && Fl.mark() === mark && Fl.rosette() === rosette && faces(rosette) === 4 * per + 5;
+      // Check the actual letter outline, including the two counters, with the same lean on both coins.
+      const rings = BL.factoryModels.bitcoinOutline(), scale = .51/Math.max(...rings[0].map(([x,y]) => Math.hypot(x,y)));
+      const logos = [false,true].every(simple => {
+        const v = Fl.entrancePair(simple).verts;
+        const has = (x,z) => {
+          for (let i=0; i<v.length; i+=3) if (Math.abs(v[i]-x)<1e-5 && Math.abs(v[i+2]-z)<1e-5) return true;
+          return false;
+        };
+        return [-Fl.COIN_X,Fl.COIN_X].every(cx => rings.every(ring => ring.every(([x,y]) => has(cx+x*scale,.29-y*scale))));
+      });
+      record("poker floor: both runner coins follow the tilted hearth outline and both counters", logos);
+      // Local +Z is the finished face. Both openings and the full silhouette must sit above the enamel.
+      const seals = [[.98,.2,false],[.98,.2,true]].every(([radius,depth,simple]) => {
+        const v = BL.pokerLoungeDoor.seal(radius,depth,simple).verts, k = scale*radius*.69/.51;
+        return rings.every(ring => ring.every(([x,y]) => {
+          for (let i=0; i<v.length; i+=3) if (Math.abs(v[i]-x*k)<1e-5 && Math.abs(v[i+1]-y*k)<1e-5 && v[i+2]>depth*.73) return true;
+          return false;
+        }));
+      });
+      record("chapel: window seals carry the forward-facing Bitcoin relief", seals);
+      // Reassemble the actual leaves in their closed positions. The inside looks towards +Z.
+      const door = BL.pokerLoungeDoor.build(BL.scene.createNode(),BL.pokerSalons.ROOMS[0],0);
+      const halves = door.leaves.map(n => {
+        const g = n.geometry, gold = g.faces.filter(f => f.color.join() === hex("#ffdb84").join());
+        return gold.flatMap(f => f.i.map(i => [g.verts[3*i]+n.position.x,g.verts[3*i+1]]));
+      });
+      const k = scale*.60*.69/.51, points = halves.flat();
+      const joined = rings.every(ring => ring.every(([x,y]) =>
+        points.some(([u,v]) => Math.abs(u+x*k)<1e-5 && Math.abs(v-1.35-y*k)<1e-5)));
+      const split = halves.every((pts,i) => pts.some(([x]) => Math.abs(x)<1e-6) &&
+        pts.every(([x,y]) => (2*i-1)*x>=-1e-6 && Math.hypot(x,y-1.35)<.415));
+      door.swing(0,1.1);
+      const open = door.leaves.every((n,i) => Math.abs(n.rotation.y-(1-2*i)*Math.PI/2)<1e-6);
+      door.swing(Infinity,0);
+      record("chapel: one Bitcoin lock closes across the seam and turns with opposite hinges",
+        joined && split && open && door.leaves.every(n => n.rotation.y===0));
+      const tiles = nodes.filter(n => n.geometry === rosette), placed = tiles.length;
+      const others = nodes.filter(n => n.geometry && n.geometry !== rosette && faces(n.geometry) === faces(rosette)).length;
+      const aisles = [-20,20].every(x => {
+        const row = tiles.filter(n => n.position.x === x).map(n => n.position.z).sort((a,b) => a-b);
+        return row.length === 33 && row.every((z,i) => z === (i-16)*Fl.TILE);
+      });
+      const shared = placed === 66 && aisles && others === 0 && Fl.mark() === mark && Fl.rosette() === rosette && faces(rosette) === 4 * per + 5;
       const liteNodes = []; { const st = [lite.root]; while (st.length) { const n = st.pop(); liteNodes.push(n); for (const c of n.children) st.push(c); } }
       const liteOk = liteNodes.every(n => n.geometry !== rosette) && liteNodes.some(n => n.geometry && colours(n.geometry).has(orange));
-      record("poker floor: the runner is lacquer-dark with bronze veins and a rosette of Bitcoin marks, with copper medallions, four-fold symmetric, one shared mark and tile, marks off on the lite set",
+      record("poker floor: dark runner, copper medallions and two complete rows of shared four-fold Bitcoin rosettes only on full-detail side aisles",
         strip && symmetric && shared && liteOk, JSON.stringify({ strip, medals, symmetric, mids: mids.map(key), markFaces: per, rosetteFaces: faces(rosette), tiles: placed, liteOk }));
     } finally { full.dispose(); lite.dispose(); }
   }
@@ -56472,7 +56602,9 @@ const raceRigChecks = async () => {
     // Phase 5 adds filtered shallows, crest light and broken lamp trails in moonlitWater.
     // Ember Den filters brass and velvet highlights, adds mineral halos and projects the waterfront into the waves.
     // Only moonlitWater changes, for reflected stars, plankton and the new lamp positions.
-    "17f5fa0aec1b10637811d5750c8a8beb3389dbf99a39f797456cb96198d07272",
+    // The offshore-only moonlitWater path filters the casino window and lower lamp glints.
+    // Attenuate distant underwater piers only for views above the moonlit surface.
+    "2882af773078ae92e1dbadfeec0f36145e9597745984ebb64b530bd21c341880",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
@@ -59883,6 +60015,11 @@ const pokerAquariumChecks = BL => {
     const area=points=>Math.abs(points.reduce((sum,[x,z],i)=>{
       const q=points[(i+1)%points.length];return sum+x*q[1]-q[0]*z;
     },0))*.5;
+    const cover=tank.cover.geometry;
+    const fill=cover.faces.map(f=>Array.from(f.i,i=>[-cover.verts[i*3+2]-C.ISLE.cx,cover.verts[i*3]-C.ISLE.cz]));
+    record("Whale Watch: hidden island water meets every rim edge ("+(lite?"lite":"full")+")",
+      cover.faces.every(f=>f.water==="moonlit") && Math.abs(fill.reduce((sum,q)=>sum+area(q),0)-area(rim))<.01 &&
+      rim.every((p,i)=>fill.some(q=>q.some(v=>close(v,p)) && q.some(v=>close(v,rim[(i+1)%rim.length])))));
     const covered=area(rim)+triangles.reduce((sum,t)=>sum+area(t),0);
     record("Whale Watch: water follows the complete rounded chapel shoreline ("+(lite?"lite":"full")+")",
       [-1,1].every(side=>wet(C.BANK.z0-40,-C.X+side*70)) &&
@@ -59908,11 +60045,41 @@ const pokerAquariumChecks = BL => {
       wet(westWall-2,0) && wet(BL.pokerGlazing.SIDE_X+2,0) && wet(-6,42) && !wet(-6,30) &&
       wet(36,18) && wet(-47,50) && !wet(50,18) && !wet(-6,81));
     let galleryHit=null,galleryClear=true,westPass=0,eastPass=0,frontPass=false;
-    let sequence = true, previous = 0, liveFish = 0, fed = 0;
+    let sequence = true, previous = 0, liveFish = 0, fed = 0, splash = true;
     let pastWest = false, clear = true, firstContact = null, cloudX=cloud.position.x, cloudZ=cloud.position.z;
     const strikes=new Set();
     // The island's local z is world x, and its local x is negative world z.
     const stormBounds=[cloud,...arcs].map(n=>BL.scene.boundsOf(n.geometry));
+    const coast=tank.coast, second=coast.breach, sky=second.cloud.position;
+    const coastalStrikes=new Set();
+    let separated=Infinity, coastalClear=true, alternate=true, coastalMeals=0;
+    let rolling=true,feeding=true,fallSpeed=0,approach=0;
+    const landing=(track,whale,age)=>{
+      const {foam,spray}=track.breach;
+      if(age===10){
+        const angle=-whale.jaw.rotation.z*180/Math.PI;
+        feeding &&= angle>=77 && angle<=80 && whale.pouch.visible && whale.pouch.scale.y>3;
+      }
+      if(age===12)feeding &&= whale.jaw.rotation.z===0 && whale.pouch.scale.y>1.4;
+      if(age===15)feeding &&= whale.pouch.scale.y===1.14 && whale.jaw.rotation.z===0;
+      if(age===9.5)approach=Math.hypot(...whale.velocity);
+      if(age===10)rolling &&= Math.hypot(...whale.velocity)<approach;
+      if(age>=9 && age<=11){
+        BL.scene.updateWorld(whale.body,null);
+        BL.math.mat4.transformPoint(point,whale.body.world,7.33,.12,0);
+        if(Math.abs(point[1]-top)>.02)rolling &&= spray.visible===(point[1]>top);
+      }
+      if(age===14){
+        BL.scene.updateWorld(whale.body,null);
+        rolling &&= whale.tail.world[13]<top && whale.body.position.y>top+3.2 && foam.visible;
+      }
+      if(age===14.25)fallSpeed=whale.velocity[1];
+      if(age===14.5)rolling &&= Math.abs(whale.velocity[1]-fallSpeed+9.8*.25)<.001;
+      if(age===16)rolling &&= foam.visible && spray.children.some(n=>n.visible && n.position.y>0);
+      if(age===18)rolling &&= foam.visible && !spray.visible;
+      if(age===22)rolling &&= !foam.visible;
+    };
+    let lastX=sky.x,lastZ=sky.z;
     const lift=BL.pokerTreasuryLayout.lift;
     let cloudClear=true,terraceClear=true;
     const point = [0, 0, 0];
@@ -59920,8 +60087,30 @@ const pokerAquariumChecks = BL => {
       tank.update(time - previous, time, false); previous = time;
       sequence &&= Math.hypot(cloud.position.x-cloudX,cloud.position.z-cloudZ)<1.2;
       cloudX=cloud.position.x;cloudZ=cloud.position.z;
+      separated=Math.min(separated,Math.hypot(sky.x-cloudX,sky.z-cloudZ));
+      coastalClear &&= Math.hypot(sky.x-lastX,sky.z-lastZ)<1.2 && wet(sky.x,sky.z);
+      lastX=sky.x;lastZ=sky.z;
+      const coastAge=(time+30)%60, index=Math.floor((time-30)/60);
+      alternate &&= !(second.school.visible && school.visible) && !(second.spill.visible && spill.visible) &&
+        second.bolt.visible===(index>=0 && coastAge<.42);
+      if(coastAge===59.75)alternate &&= second.arcs.some(n=>n.visible);
+      if(index>=0){
+        const whale=coast.residents[index%coast.residents.length];
+        landing(coast,whale,coastAge);
+        if(coastAge===0){
+          coastalStrikes.add(sky.x);
+          alternate &&= Math.hypot(sky.x-second.bolt.position.x-whale.offsetX,sky.z-second.bolt.position.z-whale.offsetZ)<.01;
+        }
+        if(coastAge===6)alternate &&= whale.jaw.rotation.z<-.25 && second.school.visible &&
+          second.school.children.length===school.children.length && second.school.children.every(n=>n.visible && n.position.y<=top);
+        if(coastAge===11.25 && second.school.visible && second.school.children.every(n=>!n.visible))coastalMeals++;
+        if(coastAge===13)alternate &&= whale.body.position.y>top+3.2 && !second.school.visible;
+        if(coastAge===16)alternate &&= second.crown.visible && second.crest.visible && second.spray.visible && second.ring.visible;
+        if(coastAge===22)alternate &&= second.spill.visible && Math.abs(second.spill.position.z+whale.offsetZ-whale.spillZ)<.11;
+      }
       // More clearance than the maximum movement between quarter-second samples.
       for(const {min,max} of stormBounds){
+        coastalClear &&= sky.x+min[0]>I.z1+2 && sky.x+max[0]<westWall-2 && sky.z+min[2]>C.HALF+2;
         cloudClear &&= cloudX+max[0]<I.z0-2 || cloudX+min[0]>I.z1+2 ||
           cloudZ+max[2]<-I.x1-2 || cloudZ+min[2]>-I.x0+2;
         terraceClear &&= cloudX+max[0]<west-2 || cloudX+min[0]>east+2 ||
@@ -59933,6 +60122,7 @@ const pokerAquariumChecks = BL => {
       if (turn >= 0) {
         const whale = tank.residents[turn % residents.length], others = tank.residents.filter(w => w !== whale);
         const fish = school.visible ? school.children.filter(n => n.visible) : [];
+        landing(tank,whale,since);
         if(since===0)strikes.add(Math.round(cloudX));
         if (since === 0) sequence &&= Math.hypot(cloudX-bolt.position.x-whale.offsetX,cloudZ-bolt.position.z-whale.offsetZ)<.01 && cloud.scale.x === 1 && cloud.scale.y === 1 && cloud.scale.z === 1 &&
           bolt.visible && ring.visible && arcs.every(arc => !arc.visible) && fish.length === 1 &&
@@ -59949,6 +60139,14 @@ const pokerAquariumChecks = BL => {
         }
         liveFish = fish.length;
         if (since === 13) sequence &&= !school.visible && whale.body.position.y > top+3.2 && whale.jaw.rotation.z === 0 && others.every(w => w.body.position.y < top);
+        if (since === 14.5 || since === 15) {
+          const wet=whale.body.position.y-1.54*whale.body.scale.x<=top;
+          splash &&= wet===crown.visible && wet===tank.breach.spray.visible && wet===(tank.impactAge>=0);
+          if(wet)splash &&= Math.abs(crown.position.x+whale.offsetX-whale.body.position.x)<1;
+        }
+        if(since===16)splash &&= tank.breach.spray.children.some(n=>n.visible && n.position.y>0) && ring.visible;
+        if(since===18)splash &&= !crown.visible && !tank.breach.spray.visible && ring.visible;
+        if(spill.visible && !whale.offsetX)splash &&= spill.position.x-spill.scale.x>=48;
         if (since === 16) sequence &&= crown.visible && crown.scale.y > 7 && crest.visible && !spill.visible;
         if (since === 18.75) sequence &&= crest.visible && crest.scale.y > 4 && spill.visible;
         if (since === 22) sequence &&= !crest.visible && spill.visible && spill.scale.y > 30 &&
@@ -59998,6 +60196,14 @@ const pokerAquariumChecks = BL => {
       (lite ? "lite" : "full") + ")", residents.length >= 2 && pastWest && clear, JSON.stringify({ pastWest, firstContact }));
     record("Whale Watch: the cloud and its arcs clear the High Rollers roof and lift ("+(lite?"lite":"full")+")",terraceClear);
     record("Whale Watch: the cloud and its arcs clear the whole chapel island on every leg ("+(lite?"lite":"full")+")",cloudClear);
+    record("Whale Watch: the mouth reaches full gape and the pouch drains after closure ("+(lite?"lite":"full")+")",feeding);
+    record("Whale Watch: both pods trail submerged flukes, fall under gravity and leave foam after the spray ("+(lite?"lite":"full")+")",rolling);
+    record("Whale Watch: the flank hits before the spray peaks and the wake outlasts the spray ("+(lite?"lite":"full")+")",splash);
+    record("Whale Watch: the coastal storm stays clear of the original cloud, island and hall ("+(lite?"lite":"full")+")",
+      coastalClear && separated>48 && coastalStrikes.size===3,JSON.stringify({separated,coastalClear,sites:coastalStrikes.size}));
+    record("Whale Watch: a second strike, orange school, breach, spray and spill on every half minute ("+(lite?"lite":"full")+")",
+      alternate && coastalMeals===residents.length+1 && second.cloud.geometry===cloud.geometry &&
+      second.school.children[0].geometry===school.children[0].geometry,JSON.stringify({alternate,coastalMeals}));
     record("Whale Watch: one continuous storm track brings each resident a feeding, breach and spill on its minute (" +
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);
   }

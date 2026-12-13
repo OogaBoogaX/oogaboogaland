@@ -1000,7 +1000,18 @@
         if (deckDraw(kind)) {
           const top = DECK.y + deckN * PER;
           if (!launched) { action = ACTION.take; want[R] = TAKE_X; want[R + 1] = top + TAKE_UP; want[R + 2] = TAKE_Z; }
-          else { action = ACTION.follow; const a = qA[head], tx = kind === HOLE ? HOLE_XZ[a * 4 + qB[head] * 2] : kind === BOARD ? SLOT_XZ[a * 2] : dest[0], tz = kind === HOLE ? HOLE_XZ[a * 4 + qB[head] * 2 + 1] : kind === BOARD ? SLOT_XZ[a * 2 + 1] : dest[2], f = (F[EVT] - TAKE) / (F[EVDUR] - TAKE + 0.1), k = f < 1 ? 0.3 * Math.sin(Math.PI * f) : 0; want[R] = TAKE_X + (tx - TAKE_X) * k; want[R + 1] = top + TAKE_UP + 0.03; want[R + 2] = TAKE_Z + (tz - TAKE_Z) * k; }
+          else {
+            action = ACTION.follow;
+            const a = qA[head], slot = a * 4 + qB[head] * 2;
+            const tx = kind === HOLE ? HOLE_XZ[slot] : kind === BOARD ? SLOT_XZ[a*2] : dest[0];
+            const tz = kind === HOLE ? HOLE_XZ[slot+1] : kind === BOARD ? SLOT_XZ[a*2+1] : dest[2];
+            // A quick push, then a softer wrist return. Card release and arrival stay on the same ticks.
+            const f = Math.max(0,Math.min(1,(F[EVT]-TAKE)/(F[EVDUR]-TAKE+.1)));
+            const k = .3*Math.sin(Math.PI*(calm ? f : f*(1.36-.36*f)));
+            want[R] = TAKE_X + (tx - TAKE_X) * k;
+            want[R + 1] = top + TAKE_UP + (calm ? .03 : .17*k);
+            want[R + 2] = TAKE_Z + (tz - TAKE_Z) * k;
+          }
         } else if (kind === COLLECT) muckHands();
         else if (kind === SPREAD || kind === GATHER) { action = ACTION.follow; want[R] = F[SPREAD_HX]; want[R + 1] = FELT_Y + 0.06; want[R + 2] = F[SPREAD_HZ]; }
         else if (kind === HOLD) {

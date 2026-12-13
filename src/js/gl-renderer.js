@@ -36,7 +36,7 @@
   // A glossy reflector's capture: its size against the tier's mirror size, and how many frames apart it refreshes on
   // each tier at most. A capture shows the floor as the eye saw it then, so while the eye moves (a turn swings the view
   // round the Ooga) one reused between captures trails the floor. High refreshes every frame in motion.
-  // A fixed floor with restGloss can hold a soft reflection for three frames at an unchanged view.
+  // A fixed floor with restGloss can hold a soft reflection briefly at an unchanged view.
   const GLOSS_CAPTURE = { size: 0.5, every: { high: 1, medium: 2, low: 2 } };
   // Up to two cone lights (`renderOpts.spotLight`, 12 floats each); a scene that passes one has the second zeroed.
   const NO_SPOT_LIGHT = new Float32Array(24), SPOT_SCRATCH = new Float32Array(24);
@@ -1091,9 +1091,16 @@ vec3 moonlitWater(out vec3 bright) {
     float mask=smoothstep(.0,1.2,height)*(1.0-smoothstep(6.,9.,height))
       *(1.0-smoothstep(34.,37.,abs(along)))*(1.0-smoothstep(20.,53.,reach));
     float pane=1.0-smoothstep(.31,.5,abs(fract(along*.25)-.5));
-    light+=vec3(.97,.53,.18)*mask*swell*pane*(.12+.36*facet);
+    // The amber clerestory breaks into narrow streaks. The lower lights
+    // pick up the green bar and the columns, using the same filtered chop.
+    float windowBand=1.0-smoothstep(.48,1.28,abs(height-5.7+.42*roll));
+    float slit=smoothstep(.25,.49,abs(fract(along*.25+.09*crossSea)-.5));
+    float shimmer=mask*swell*(.16+.45*facet+.49*crest);
+    light+=vec3(.99,.55,.19)*shimmer*(pane+.67*windowBand+.26*slit);
+    light+=vec3(.06,.52,.46)*shimmer*pane*(1.0-smoothstep(1.,3.1,height));
   }
-  float haze=.46*smoothstep(38.0,175.0,length(uEye-vWorld));
+  float haze=.49*smoothstep(35.0,175.0,length(uEye-vWorld));
+  light+=vec3(.16,.24,.35)*silver*(.4+facet)*fine;
   bright=light*(.48*(1.0-haze));
   return mix(col+light,vec3(.088,.155,.255),haze);
 }
@@ -1632,6 +1639,12 @@ void main() {
   vec3 normalColor = clamp(mix(col, uFog, fog), 0.0, 1.0);
   vec3 normalBright = clamp((col * (emissive * 0.9 + vParams.y * 0.5 + tip * 0.85) + surfaceBright) * (1.0 - fog), 0.0, 1.0);
   float glassAlpha = uGlass < 1.0 ? clamp(uGlass + pow(1.0 - abs(dot(n, normalize(uEye - vWorld))), 2.0) * 0.55, 0.0, 1.0) : 1.0;
+  // Through the offshore surface, long sightlines lose the bed and pier
+  // silhouettes. Keep the near water and the underwater gallery clear.
+  if (offshore && uEye.y > vWorld.y) {
+    vec2 reach = uEye.xz - vWorld.xz;
+    glassAlpha = mix(glassAlpha, 1.0, smoothstep(144.0, 1936.0, dot(reach, reach)));
+  }
   if (lake) glassAlpha = lakeAlpha;
   // Dust scatters faint light without a glass rim; its intensity fades toward the far end.
   if (uLightBeam.x > 0.0) {
@@ -1829,6 +1842,7 @@ uniform bool uReady;
 uniform bool uCutout;
 uniform bool uSoft;
 uniform bool uFeatherEdge;
+uniform float uMistHeight;
 uniform bool uBlend;
 uniform float uBright;
 uniform float uDim;
@@ -1939,6 +1953,9 @@ void main() {
     // silhouette transparent even where only part of a pixel covers the quad.
     vec2 edgePixels = min(vUv, 1.0 - vUv) / max(abs(dx) + abs(dy), vec2(1e-7));
     texel.a *= smoothstep(0.5, 1.5, min(edgePixels.x, edgePixels.y));
+    // Airborne mist should dissolve at the surface, even on a deep bank
+    // drawn over translucent water. Additive shafts retain their full profile.
+    if (uMistHeight > 0.0) texel.a *= smoothstep(0.0, uMistHeight, vWorld.y);
     if (texel.a * vOpacity <= 0.0) discard;
   }
 #endif
@@ -2852,7 +2869,7 @@ void main() {
       const matrixSampling = gl.getExtension("OES_shader_multisample_interpolation");
       const meshFragment = matrixSampling ? ORDINARY_MESH_FS.replace("#version 300 es", "#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION") : ORDINARY_MESH_FS;
       res.programs = {
-        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uRect", "uImage", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
+        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uRect", "uImage", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uMistHeight", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
         mesh: compile(ORDINARY_MESH_VS, meshFragment, MESH_UNIFORMS),
         depth: compile(ORDINARY_MESH_VS, DEPTH_MESH_FS, MESH_UNIFORMS),
         plain: compile(ORDINARY_MESH_VS, meshFragment.replace("#version 300 es", "#version 300 es\n#define PLAIN"), MESH_UNIFORMS),
@@ -2983,7 +3000,7 @@ void main() {
     };
     const reflectorTarget = (geometry) => {
       let t = reflectorTargets.get(geometry);
-      if (!t) reflectorTargets.set(geometry, t = { fb: null, tex: null, depth: null, size: 0, renderWidth: 0, renderHeight: 0, viewProj: new Float32Array(16), stillView: geometry.restGloss ? new Float32Array(16) : null, valid: false, area: 0, record: null, at: 0, revision: -1, list: 0, shared: null, sharers: [], sharerCount: 0, coveredAt: -1 });
+      if (!t) reflectorTargets.set(geometry, t = { fb: null, tex: null, depth: null, size: 0, renderWidth: 0, renderHeight: 0, viewProj: new Float32Array(16), stillAt: -Infinity, stillView: geometry.restGloss ? new Float32Array(16) : null, valid: false, area: 0, record: null, at: 0, revision: -1, list: 0, shared: null, sharers: [], sharerCount: 0, coveredAt: -1 });
       return t;
     };
     // Reflectors use the tier's square mirror size; camera screens use a fixed rectangular target.
@@ -4870,6 +4887,11 @@ uniform float uDiffuseFloor;`)
       gl.uniform1i(p.u.uReady, rec.imageTexture && (!dynamic || ready) ? 1 : 0);
       gl.uniform1i(p.u.uCutout, surface.cutout ? 1 : 0);
       gl.uniform1i(p.u.uSoft, surface.soft ? 1 : 0);
+      const mistHeight = surface.mistHeight || 0;
+      if (p.mistHeight !== mistHeight) {
+        gl.uniform1f(p.u.uMistHeight, mistHeight);
+        p.mistHeight = mistHeight;
+      }
       const featherEdge = !!surface.featherEdge;
       if (p.featherEdge !== featherEdge) {
         gl.uniform1i(p.u.uFeatherEdge, featherEdge ? 1 : 0);
@@ -6204,9 +6226,10 @@ uniform float uDiffuseFloor;`)
         }
         for (let i = 0; i < n; i++) {
           const node = reflectorNodes[i], t = reflectorTargets.get(node.geometry);
-          // Static floors can reuse three frames of soft reflections at rest. A
-          // camera move, zoom or explicit revision refreshes immediately.
-          if (t.stillView && t.valid && t.area > 0 && qualityName === "high" && glossClock - t.at < 3 &&
+          // A polished floor can reuse its soft image at rest, never during a pan.
+          // Cap the hold by wall time too, so slow frames never prolong a stale reflection.
+          if (t.stillView && t.valid && t.area > 0 && glossClock - t.at < (qualityName === "high" ? 5 : 7) &&
+              performance.now() - t.stillAt < 105 &&
               !node.geometry.reflectEveryFrame && node.reflectionRevision === t.revision) {
             let j = 0;
             while (j < 16 && t.stillView[j] === viewProj[j]) j++;
@@ -6247,7 +6270,7 @@ uniform float uDiffuseFloor;`)
           const node = reflectorNodes[i], t = reflectorTargets.get(node.geometry);
           if (!prepareMirrorCamera(camera, node, t)) continue;
           renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, lx, ly, lz, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight, -1, t);
-          if (t.stillView) t.stillView.set(viewProj);
+          if (t.stillView) { t.stillView.set(viewProj); t.stillAt = performance.now(); }
           t.at = glossClock;
           for (let s = 0; s < t.sharerCount; s++) reflectorTargets.get(t.sharers[s].geometry).coveredAt = glossClock;
           t.revision = node.reflectionRevision;

@@ -63,12 +63,13 @@
   // level, attack]`, all well under the chips' level, so they sit low under the music.
   const GAME_CUES = Object.freeze({ wood: [1050, 1, 0, 0.055, 0.34, 0.002], rattle: [3400, 3, 0.07, 0.025, 0.2, 0.002], drop: [2600, 2, 0.05, 0.03, 0.28, 0.002], dice: [1500, 2, 0.04, 0.04, 0.28, 0.002],
     roar: [750, 1, 0, 0.7, 0.12, 0.08], murmur: [480, 1, 0, 0.8, 0.07, 0.15],
+    laugh: [830, 3, .158, .148, .078, .036],
     // Cold Storage's tube: a low whoosh as an Ooga comes up through the floor.
     tube: [240, 1, 0, 0.35, 0.3, 0.06],
     // Its frozen coin: the ice block cracking apart, then the bolt's long rush as the coin carries the Ooga away.
     ice: [4300, 4, 0.04, 0.05, 0.34, 0.002], bolt: [900, 1, 0, 1.4, 0.26, 0.5] });
   // Which pool each cue plays on.
-  const CUE_KINDS = Object.freeze({ wood: "noise", chip: "noise", heel: "noise", glass: "sine", seal: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise", roar: "noise", murmur: "noise", tube: "noise", ice: "noise", bolt: "noise" });
+  const CUE_KINDS = Object.freeze({ wood: "noise", chip: "noise", heel: "noise", glass: "sine", seal: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise", roar: "noise", murmur: "noise", laugh: "noise", clink: "sine", tube: "noise", ice: "noise", bolt: "noise" });
   // The room's own cues: a chip at a random table every `CHIP_MIN` to `CHIP_MAX` seconds, a glass at a random bar wing
   // every `GLASS_MIN` to `GLASS_MAX`.
   const CHIP_MIN = 1.5, CHIP_MAX = 4, GLASS_MIN = 6, GLASS_MAX = 14;
@@ -837,6 +838,11 @@
       if (game) {
         v.filter.frequency.setValueAtTime(game[0]*AT.tone, now);
         taps(v, game[1], game[2], game[4], game[3], now, game[5]);
+      } else if (name === "clink") {
+        v.filter.frequency.setValueAtTime(5200,now);
+        v.osc.frequency.setValueAtTime(2217,now);
+        v.osc.frequency.setValueAtTime(2637,now+.075);
+        taps(v,2,.075,.055,.07,now);
       } else if (name === "seal") {
         v.osc.frequency.setValueAtTime(330,now);
         v.osc.frequency.exponentialRampToValueAtTime(294,now+.62);
@@ -884,6 +890,26 @@
       stats.blockChimes++;
     };
 
+    // Original swung turnaround, Dm9 to G13 to Cmaj9. The two pooled
+    // mallets answer one another without taking a bell or starting a loop.
+    const score = [[14,17,19,23,12,16,19,23],[29,33,35,40,38,35,33,31]];
+    const beats = [0,2,3,5,6,8,9,12];
+    const flourish = (x,z) => {
+      if (!ready || muted || document.hidden) return;
+      const now=ctx.currentTime;
+      if (roomSines.some(v=>v.until>now)) return;
+      place(x,z);
+      AT.level = .36+.64*AT.level;
+      for (let i=0;i<2;i++) {
+        const v=roomSines[i];
+        v.filter.frequency.setValueAtTime(i?2600:1300,now);
+        for (let k=0;k<beats.length;k++) {
+          const t=now+beats[k]*.172;
+          v.osc.frequency.setValueAtTime(hz(score[i][k]),t);
+          taps(v,1,0,i?.093:.13,k===7?.93:k%2?.169:.32,t,.009);
+        }
+      }
+    };
     const fanfare=()=>{
       if(!ready)return;
       const now=ctx.currentTime, dial=BL.pokerHalving;place(dial.x,dial.z);AT.level=.48+.52*AT.level;
@@ -1008,6 +1034,12 @@
       }
       if (ear.place) {
         BL.pokerMusicSpace.spatial(ear, mix);
+        // A narrow image toward the bar band in the hall. The door and
+        // elevator already have their own transmission and pan outside it.
+        if (ear.place === "hall" && ear.car == null) {
+          const dx=BL.pokerTerrace.serviceX-ear.x, dz=-34-ear.z;
+          mix.pan=.23*(dz*ear.fx-dx*ear.fz)/Math.max(7,Math.hypot(dx,dz));
+        }
         // Take the edge off distant music outdoors without changing either score's gain.
         if (ear.place !== "vault") mix.damp *= 1 + .24 * mix.damp;
       }
@@ -1149,7 +1181,7 @@
     // Walking through the portal used a gesture in the previous scene. The room is built after that event;
     // waiting solely for a new keydown left returning or stationary visitors listening to silence.
     if (navigator.userActivation?.hasBeenActive) activate();
-    return { update, cue, wingbeats, blockChime, fanfare, setSeated, win, dispose, stats, pools,
+    return { update, cue, wingbeats, blockChime, fanfare, flourish, setSeated, win, dispose, stats, pools,
       loungeTracks,
       credits: BL.pokerMusicSpace ? (jazz ? loungeTracks.map(t => `"${t.title}" ${t.by}\nCC BY 4.0 · Level-matched AAC\n${t.url}`) : CREDITS).concat(...(BL.pokerMusicSpace.recordings ? BL.pokerMusicSpace.quartet.map(t => t.title + " · " + t.by + "\nPublic-domain recording\nMusopen collection, 2012") : []), "Lantern Minuet · Ember Den Quartet\nTwo violins, viola and cello.\nOoga Booga License") : CREDITS,
       get quartetScore() { return program && !minuetBuffer ? BL.pokerMusicSpace.parts : null; },
