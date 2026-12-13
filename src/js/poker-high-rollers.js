@@ -28,7 +28,7 @@
   };
   // Draw the jacquard in a round loom space. Mapping that circle onto the carpet
   // follows the oval through every border, including the small counterturned vines.
-  const rugWeave=(green,lite)=>{
+  const rugWeave=(green,lite,lounge)=>{
     const canvas=document.createElement("canvas"),size=lite?512:1024;
     canvas.width=canvas.height=size;
     const c=canvas.getContext("2d"),tau=Math.PI*2,rand=BL.math.mulberry32(green?191:392);
@@ -70,6 +70,13 @@
       path(green?"M0 -22 L6 -12 L0 2 L-6 -12 Z":"M0 -21 C8 -12 9 -5 0 6 C-9 -5 -8 -12 0 -21",i%2?silk:leaf);
       path("M0 -15 L0 -2",ink,1.6);c.restore();
     }
+    // A continuous braid, then eight inward sprays of contrasting silk.
+    for(let i=0;i<64;i++){
+      c.save();c.rotate(tau*i/64);c.translate(0,-415);
+      path("M-21 0 Q-10 -9 0 0 T21 0",i%2?leaf:silk,2.8);
+      path("M-21 0 Q-10 9 0 0 T21 0",i%2?silk:leaf,2.1);
+      c.restore();
+    }
     // Eight scalloped cartouches sit just inside the principal border.
     for(let i=0;i<8;i++){
       c.save();c.rotate(tau*i/8);c.translate(0,-405);
@@ -77,6 +84,35 @@
       path("M-61 1 C-36 10 -38 23 -15 26 Q-5 28 0 38 Q5 28 15 26 C38 23 36 10 61 1",silk,2.4);
       path("M0 27 C-9 18 -8 10 0 5 C8 10 9 18 0 27 M-8 20 Q-23 18 -28 9 Q-14 9 -8 20 M8 20 Q23 18 28 9 Q14 9 8 20",leaf);
       c.restore();
+    }
+    // The sprays frame an eight-pointed compass. Keep the
+    // lounge field open enough to read the rosette between shoes and table.
+    const jade=green?"#602b3e":"#123a37",thread="#e6bf83";
+    for(let i=0;i<8;i++){
+      c.save();c.rotate(tau*(i+.5)/8);c.translate(0,-382);
+      for(const sign of [-1,1]){
+        c.save();c.scale(sign,1);
+        path("M0 12 Q14 24 48 5 Q90 -15 121 16 M46 6 Q65 9 75 31",silk,3);
+        path("M58 0 Q72 -19 95 -7 Q80 2 58 0 M70 19 Q99 14 104 32 Q83 31 70 19",leaf);
+        c.restore();
+      }
+      path("M0 -16 Q24 0 0 33 Q-24 0 0 -16",jade);
+      path("M0 -8 L7 6 L0 22 L-7 6Z",thread);
+      c.restore();
+    }
+    if(lounge){
+      for(const [r,dye] of [[194,ink],[189,silk],[185,jade],[171,leaf],[166,jade]])disc(r,dye);
+      for(let i=0;i<16;i++){
+        c.save();c.rotate(tau*i/16);
+        path("M-35 -185 Q-18 -205 0 -258 Q18 -205 35 -185 Q0 -202 -35 -185Z",ink);
+        path("M-24 -194 Q-10 -206 0 -238 Q10 -206 24 -194",i%2?leaf:silk);
+        path("M0 -202 L-7 -224 L0 -244 L7 -224Z",jade);
+        c.scale(1,i%2?.71:1);
+        path("M0 -156 L-21 -63 L0 -32Z",silk);
+        path("M0 -156 L21 -63 L0 -32Z",thread);
+        c.restore();
+      }
+      disc(46,silk);disc(40,ink);disc(28,thread);disc(17,jade);
     }
     brushedPile(c,512);
     // Short yarn slubs break the flat dye without introducing a noisy distant pattern.
@@ -87,7 +123,7 @@
     }
     return canvas;
   };
-  const carpet=(a,b,green,lite)=>{
+  const carpet=(a,b,green,lite,lounge=false)=>{
     const g=M.geometry(),n=lite?48:80,textured=typeof CanvasRenderingContext2D!=="undefined";
     let last;
     for(const [r,color] of [[1,"#40323b"],[.985,"#bcab88"],[.965,"#574949"],[.86,green?"#214b3d":"#692c42"],[.84,"#baa588"],[.81,green?"#214b3d":"#692c42"]]){
@@ -101,7 +137,7 @@
     }
     const center=M.pushVert(g,0,0,0),dye=BL.math.hexToRgb(textured?"#fffdf8":green?"#214b3d":"#692c42");
     for(let i=0;i<n;i++)M.face(g,[last[i],last[(i+1)%n],center],dye);
-    if(textured)g.imageSurface={canvas:rugWeave(green,lite),rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1};
+    if(textured)g.imageSurface={canvas:rugWeave(green,lite,lounge),rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1};
     g.castShadow=false;g.receiveProjection="matte";return g;
   };
   // The cabin carpet has four folded corner borders and an exposed central medallion.
@@ -138,6 +174,16 @@
       c.save();c.rotate(i*Math.PI/4);c.translate(0,-46);c.fillStyle=i%2?sage:silk;c.fill(sprig);c.restore();
     }
     c.save();c.scale(.23,.23);c.fillStyle=ochre;c.fill(flower);c.restore();
+    // The lift repeats the compass on the lounge rugs in each corner.
+    for(let i=0;i<4;i++){
+      c.save();c.rotate(i*Math.PI/2);c.translate(-223,-223);
+      for(let k=0;k<8;k++){
+        c.rotate(Math.PI/4);c.fillStyle=k%2?sage:silk;c.fill(sprig);
+      }
+      c.rotate(-Math.PI*.25);c.strokeStyle=ochre;c.lineWidth=3;
+      c.stroke(new Path2D("M0 28 Q0 73 51 90 Q111 108 64 175 M0 28 Q0 73 -51 90 Q-111 108 -64 175"));
+      c.restore();
+    }
     brushedPile(c,384);
     const rand=BL.math.mulberry32(7351);
     for(let y=-384;y<384;y+=2){c.fillStyle="rgba(44,26,36,.09)";c.fillRect(-384,y,768,.65);
@@ -359,22 +405,19 @@
     const {x:liftX,z:liftZ,half}=BL.pokerVault.LIFT;
     const lampPosts=BL.highRollerIce.build(deck,lite);
     const bear=BL.pokerIceBear.build(deck,add,lite,centerZ);
-    const concert=BL.pokerConcert.build(deck,centerZ,lampPosts,lite);
+    const concert=BL.pokerConcert.build(deck,centerZ,lampPosts,lite,carpet(3.14,2.48,false,lite,true));
     block(0,concert.stageZ,6.12,2.67);
     solids[solids.length-1].oval=true;
-    const [bar,booth,sofa]=BL.pokerTreasuryLayout.outline.wings;
+    const [bar,booth]=BL.pokerTreasuryLayout.outline.wings;
     block(bar.x,bar.z-.35,bar.w,1.42);
     block(booth.x,booth.z+booth.tableZ,booth.tableW,booth.tableD);solids[solids.length-1].oval=true;
     for(const side of [-1,1])block(booth.x+side*booth.lampX,booth.z+booth.lampZ,.34,.34);
-    block(sofa.x,sofa.z-.99,2.24,.76);
-    block(sofa.x,sofa.z+.635,2.41,.675);solids[solids.length-1].oval=true;
-    // The couch backs sit against the new rail. Leave both sides of each
-    // table open to the cross aisle.
     for(const b of BL.pokerTreasuryLayout.outline.loungeSolids){
       block(b.x,b.z,b.w,b.d);
       if(b.oval)solids[solids.length-1].oval=true;
     }
     for(const seat of concert.visitors){
+      if(seat.couch)continue; // One solid covers the entire couch.
       const r=seat.x*bar.x>0?.45:.72;
       block(seat.x,seat.z,r,r);solids[solids.length-1].oval=true;
     }
@@ -383,20 +426,6 @@
     box(liftX,-.06,(rearZ+bounds.z1)/2,4.5,.12,rearZ-bounds.z1,"#86b5c8");
     add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
     return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights)};
-  };
-  // Joined island sign glyphs, carved in relief. Bright faces and blue cut edges read against the ice.
-  const liftInscription=()=>{
-    const rows=[["HIGH ROLLERS",.078,.285],["MINIMUM 100K CHIPS",.044,-.218]];
-    return M.merge(...rows.map(([words,cell,y])=>{
-      const g=BL.pokerIce.line(words,cell,"#e4ffff",true).geometry,v=g.verts;
-      let front=0;
-      for(let i=2;i<v.length;i+=3)front=Math.max(front,v[i]);
-      for(const f of g.faces){
-        const face=f.i.every(i=>v[i*3+2]>=front-.0001);
-        f.color=face?[166,235,255]:[76,170,212];f.emissive=face?1:.78;
-      }
-      return M.moved(g,0,y,0);
-    }));
   };
   // One closed slab. Its end cuts run from the outside corners to the inset inside corners.
   const shaftSlab=(half,height,thickness,color,door)=>{
@@ -409,9 +438,17 @@
       return outline.map(([x,y])=>M.pushVert(g,x,y,w));
     };
     const outer=ring(0),inner=ring(thickness);
-    // The doorway opens through the bottom edge. Three coplanar quads share its corners and one grain map.
+    // Replace the outer face above the opening with the two cut rows. Keep the
+    // inside wall continuous and share the grain across the entire shaft.
     for(const panel of door?[[0,1,2,7],[2,3,6,7],[3,4,5,6]]:[[0,1,2,3]]){
-      M.face(g,panel.map(i=>outer[i]),rgb,finish);
+      if(door && panel[0]===2){
+        const a=M.pushVert(g,-half,4.28,half),b=M.pushVert(g,half,4.28,half);
+        M.face(g,[a,b,outer[6],outer[7]],rgb,finish);
+      }else if(door){
+        const side=panel[0]===0?-1:1,h=BL.pokerVault.LIFT.doorTop;
+        const a=M.pushVert(g,side*half,h,half);
+        M.face(g,side<0?[outer[0],outer[1],outer[2],a]:[outer[4],outer[5],a,outer[3]],rgb,finish);
+      }else M.face(g,panel.map(i=>outer[i]),rgb,finish);
       M.face(g,panel.map(i=>inner[i]).reverse(),rgb,finish);
     }
     for(let i=0;i<outer.length;i++){
@@ -425,7 +462,7 @@
     const blue="#81aeba",metal="#ab9675";
     const cut=(w,h,d,color,x,y,z,bevel=.035,e=.32)=>M.bevelBox({w,h,d,color,bevel,emissive:e,offset:{x,y,z}});
     const solidIce=g=>{
-      const ice=BL.pokerMarble.staticMesh(BL.pokerIce.material(g,lite));
+      const ice=BL.pokerMarble.staticMesh(BL.pokerIce.frosted(BL.pokerIce.material(g,lite)));
       ice.reflectAtlas=true;return ice;
     };
     const width=2*(half-thickness);
@@ -495,12 +532,19 @@
         for(const [a,b] of bars){a.rotation.z=angle;b.rotation.z=-angle;}
       }
     };
-    const wall=solidIce(shaftSlab(half,height,thickness,blue,false));
+    const kit=BL.pokerIce;
+    const fringe=kit.icicles([[-half,height,half+.026],[half,height,half+.026]],20,.54,148,lite);
+    const wall=solidIce(M.merge(shaftSlab(half,height,thickness,blue,false),fringe));
     for(const yaw of [-Math.PI/2,Math.PI/2,Math.PI])add(root,wall,x,0,z).rotation.y=yaw;
-    const portal=add(root,null,x,0,z),slab=solidIce(shaftSlab(half,height,thickness,blue,true));
-    const lettering=liftInscription();
+    const title=kit.inscription("HIGH ROLLERS",3.86,2*half,3.51,4.28,3.83,blue);
+    const minimum=kit.inscription("MINIMUM 100K CHIPS",3.56,2*half,BL.pokerVault.LIFT.doorTop,3.51,3.29,blue);
+    const portal=add(root,null,x,0,z),slab=solidIce(M.merge(shaftSlab(half,height,thickness,blue,true),fringe,
+      M.moved(M.merge(title.surface,minimum.surface),0,0,half),
+      kit.icicles([[-1.6,3.04,half+.016],[1.6,3.04,half+.016]],17,.32,323,lite)));
+    const lettering=M.moved(M.merge(title.geometry,minimum.geometry),0,0,half);
+    kit.shadeCuts(lettering,slab);
     const frontIce=add(portal,slab);
-    add(frontIce,lettering,0,3.52,half+.012);
+    add(frontIce,lettering);
     const reveal=[cut(3.30,.055,.16,"#f1dcb3",0,3.025,2.38,.012,.88)];
     for(const side of [-1,1])reveal.push(cut(.055,3.05,.22,metal,side*1.64,1.52,2.36,.014));
     add(portal,M.merge(...reveal));

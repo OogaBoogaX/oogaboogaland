@@ -800,6 +800,7 @@
       box(0.31, 0.66, 0.08, "#e6e1ce", 0, 0.62, 0.36),
       box(0.1, 0.48, 0.09, "#e6b634", 0, 0.52, 0.42),
       box(0.18, 0.14, 0.1, "#f7d052", 0, 0.84, 0.42));
+    const signY=7.25,title=yield* at(() => BL.pokerIce.sign(lite,signY));
     const built = {
       shell: K.staticMesh(M.merge(...shell)), bars, shade, chair: yield* at(ornateChair), jacket,
       sleeve: box(0.4, 0.78, 0.43, "#292f33", 0, -0.29, 0.025),
@@ -811,8 +812,7 @@
       // The MISSED BLIND button, in front of a seat that owes a blind until it posts it (the rules' `owe`).
       missed: M.merge(disk(0.16, 0, 0.04, "#f4efe1"), disk(0.135, 0.04, 0.045, "#d9cfb2"), chipWords(0.045, "MISSED", "BLIND", 0.0095, "#7c1418")),
       vaultRime: [yield* at(() => K.staticMesh(BL.pokerIce.wallRime(true,lite))), yield* at(() => K.staticMesh(BL.pokerIce.wallRime(false,lite)))],
-      vaultSign: yield* at(() => BL.pokerIce.sign(lite)),
-      title: yield* at(() => BL.pokerIce.line("GENESIS VAULT", 0.213, "#e0f4ff", lite)),
+      vaultSign: title.surface, title, signY,
       contact: lite ? null : contactPatch(),
       stool: yield* at(stool), tealStool: yield* at(() => stool("#28615c")), sofa: yield* at(sofa), armchair: yield* at(armchair), lowTable: yield* at(lowTable),
       // Floor tiles (the floor module's six veined white seeds and two dark ones for the border).
@@ -1092,10 +1092,9 @@
     for (const t of blackjack) S.addChild(environment, t.root);
     const cashiers = CAGES.map(cage => BL.pokerCashier.create({ cage, dress: { jacket: geo.jacket, sleeve: geo.sleeve, cuff: geo.cuff }, scale: DEALER_SCALE, lite }));
     for (const cashier of cashiers) S.addChild(environment, cashier.root);
-    const signY = 6.4;
+    const {signY} = geo;
     for (const sheet of geo.vaultRime) S.addChild(environment, node(sheet, 0, 0, -BL.pokerGlazing.END_Z));
-    S.addChild(environment, node(geo.vaultSign, 0, signY, -36.18),
-      node(geo.title.geometry, 0, signY, -35.85));
+    S.addChild(environment, node(geo.vaultSign, 0, signY, -35.83), node(geo.title.geometry, 0, signY, -35.83));
     return { root, updateInstruments, tables, wallSeats, fixtures, sparkle, rays, hall, statues, floor, vault, glazing, games, blackjack, waterfrontSign, cashiers, westernTree };
   };
   // Banana Club's fittings as axis-aligned boxes (centre, half-extents) in room coordinates; the geometry is built from

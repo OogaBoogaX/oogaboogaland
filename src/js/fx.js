@@ -139,7 +139,7 @@
     ctx.globalAlpha = 1;
     return by + bh + 2 * px;
   };
-  const create = ({ root, renderer, camera, overlay, tickerAt, tickerVisible = null, hud = null, overlayVisible = null, zzzVisible = null, characterOccluded = null, renderOpts = null }) => {
+  const create = ({ root, renderer, camera, overlay, tickerAt, particleReserve = 0, tickerVisible = null, hud = null, overlayVisible = null, zzzVisible = null, characterOccluded = null, renderOpts = null }) => {
     const overlayCtx = overlay.getContext("2d");
     const visibility = BL.characterVisibility.create({ root, renderer, camera, occluded: characterOccluded, renderOpts });
     const speechScreen = { x: 0, y: 0 };
@@ -154,13 +154,15 @@
     const particles = [];
     const particlePool = [];
     const MAX_PARTICLES = 240;
+    const makeParticle = () => {
+      const p = { node: createNode({ visible: false, sightHidden: true }), vx: 0, vy: 0, vz: 0, life: 0, spin: 0, gravity: 3.2, floor: 0.03, smoke: false, maxLife: 0 };
+      addChild(root, p.node);
+      return p;
+    };
+    for (let i = 0; i < Math.min(particleReserve, POOL_KEEP); i++) particlePool.push(makeParticle());
     const spawnParticle = (geometry, x, y, z, vx, vy, vz, life, spin = 6, gravity = 3.2, floor = 0.03) => {
       if (particles.length >= MAX_PARTICLES) return null;
-      let p = particlePool.pop();
-      if (!p) {
-        p = { node: createNode({ visible: false, sightHidden: true }), vx: 0, vy: 0, vz: 0, life: 0, spin: 0, gravity: 3.2, floor: 0.03, smoke: false, maxLife: 0 };
-        addChild(root, p.node);
-      }
+      const p = particlePool.pop() || makeParticle();
       p.node.geometry = geometry;
       p.node.visible = true;
       setVec(p.node.position, x, y, z);
@@ -222,7 +224,8 @@
         spawnParticle(geos[i % geos.length], x, y, z, Math.cos(a) * s, 1.5 + Math.random() * 2.5, Math.sin(a) * s, 1.4 + Math.random() * 0.8);
       }
     };
-    const puff = (x, y, z, vx, vy, vz, life) => {
+    const puff = (x, y, z, vx, vy, vz, life, pooledOnly = false) => {
+      if (pooledOnly && !particlePool.length) return;
       const p = spawnParticle(SMOKE_TRAIL, x, y, z, vx, vy, vz, life, 1.2);
       if (p) p.smoke = true;
     };

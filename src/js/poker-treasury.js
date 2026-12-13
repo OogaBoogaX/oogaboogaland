@@ -36,7 +36,7 @@
   const carveDeck=(lid,body,bay)=>{
     let g=lid;
     const F=BL.pokerFloor,{z0,z1,deck}=bounds,{westTurn:x0,eastTurn:x1}=outline,r=F.REACH;
-    const rgb=BL.math.hexToRgb,facet=rgb("#6c91a3"),lip=rgb("#abc4ce"),well=rgb("#608195");
+    const rgb=BL.math.hexToRgb,facet=rgb("#6596b0"),lip=rgb("#a4d2e4"),well=rgb("#355e7c");
     const poly=(points,color)=>{
       let area=0;
       for(let i=0;i<points.length;i++){
@@ -85,7 +85,7 @@
       for(let j=0;j<pts.length;j++){const a=pts[j],b=pts[(j+1)%pts.length];area+=a[0]*b[1]-a[1]*b[0];}
       if(Math.abs(area)>1e-10)M.face(g,area>0?ids.reverse():ids,typeof tone==="string"?rgb(tone):tone,{emissive});
     };
-    const dark="#16394f",edge="#347998",blue="#3fc1e6",glow="#9bf7ff",pearl="#e6ffff";
+    const dark="#254966",edge="#47758e",blue="#6596b0",glow="#a4d2e4",pearl="#b2d9e7";
     const ring=(a,b,ra,rb,da,db,col,e)=>cell([compass(a,ra,da),compass(b,ra,da),compass(b,rb,db),compass(a,rb,db)],col,e);
     const cover=a=>R/Math.max(Math.abs(Math.cos(a)),Math.abs(Math.sin(a)));
     for(let i=0;i<256;i++){
@@ -112,8 +112,8 @@
         cell([ridge,shoulder,p,ridge2],s<0?"#3087ae":"#87f2ff",s<0?.61:1.11);
         const outer=compass(a+s*span,4.85,.014);
         cell([q,outer,shoulder],"#4d879f",.36);
-        cell([shoulder,outer,p],s<0?"#23536e":"#42768b",.36);
-        for(let j=0;j<8;j++)cell([p,compass(a+s*span*j/8,4.85,.014),compass(a+s*span*(j+1)/8,4.85,.014)],"#436d86",.37);
+        cell([shoulder,outer,p],s<0?"#23536e":"#487996",.36);
+        for(let j=0;j<8;j++)cell([p,compass(a+s*span*j/8,4.85,.014),compass(a+s*span*(j+1)/8,4.85,.014)],"#487996",.37);
       }
     }
     const depth=x=>channels.includes(x)?.036:0;
@@ -143,9 +143,16 @@
     };
     const box=(x,y,z,w,h,d,color,glow=.30)=>M.box({w,h,d,color,emissive:glow,offset:{x,y,z}});
     const bevel=(x,y,z,w,h,d,color,cut=.09)=>M.bevelBox({w,h,d,color,bevel:cut,emissive:.34,offset:{x,y,z}});
-    const parts=[],install=()=>{if(parts.length){node(BL.pokerMarble.staticMesh(M.merge(...parts)));parts.length=0;}};
+    const kit=BL.pokerIce,parts=[];
+    const decorate=g=>BL.pokerMarble.staticMesh(kit.frosted(kit.material(g,lite)));
+    const install=(frozen=false)=>{
+      if(!parts.length)return;
+      const g=M.merge(...parts);
+      node(frozen?decorate(g):BL.pokerMarble.staticMesh(g));
+      parts.length=0;
+    };
     const label=(word,x,y,z,cell)=>node(BL.pokerIce.line(word,cell,gold,lite).geometry,x,y,z);
-    const ice=g=>{BL.pokerIce.material(g,lite);g.reflectAtlas=true;g.castShadow=false;return g;};
+    const ice=g=>{BL.pokerIce.material(g,lite);g.reflectAtlas=true;g.frostSkin=true;g.castShadow=false;return g;};
     const {z0,z1,ceiling,deck}=bounds;
     const {extents,outer,inner}=outline;
     const outerMin=[extents.x0,-thickness,extents.z0],outerMax=[extents.x1,deck,z1];
@@ -240,29 +247,70 @@
     face(front,[[-h,lintel,j],[h,lintel,j],[h,lintel,z1],[-h,lintel,z1]],cut);
     finish(front,[0,0,-1,z1]);
     yield* BL.buildTasks.pause(slice);
+    const iron="#24343b",steel="#a6b1b7";
+    const stud=(x,y,z,r)=>M.moved(M.turnedX(M.lathe({segments:6,color:"#bd995d",emissive:.4,
+      profile:[[r,0],[r*.8,.036],[0,.036]]}),Math.PI/2),x,y,z);
     for(const side of [-1,1]){
       const x=side*3.48;
-      parts.push(bevel(x,3.01,-35.88,.84,6.02,.91,"#578299",.17));
-      for(const y of [.18,3.85,6.02])parts.push(bevel(x,y,-35.8,.93,.16,.98,brass));
-      parts.push(bevel(x,4.94,-35.33,.31,.63,.30,"#ffca80"));
-    }
-    // The radial door stands open on the west jamb, on two collared barrel hinges.
-    for(const y of [1.06,3.54]){
-      parts.push(bevel(-3.59,y,-35.65,.77,.55,.96,brass));
-      parts.push(M.moved(M.lathe({segments:lite?8:16,color:gold,emissive:.36,
-        profile:[[0,-.54],[.19,-.54],[.25,-.45],[.25,-.31],[.18,-.3],[.18,.3],[.25,.31],[.25,.45],[.19,.54],[0,.54]]}),-3.34,y,-35.34));
-    }
-    for(let band=0;band<3;band++){
-      const r=2.44+band*.23,z=-35.83+band*.14;
-      for(let i=0;i<24;i++){
-        const a=Math.PI*i/24,b=Math.PI*(i+1)/24;
-        parts.push(M.beam(r*Math.cos(a),2.26+r*Math.sin(a),z,r*Math.cos(b),2.26+r*Math.sin(b),z,.18,band===1?gold:brass));
-        if(!(i%2))parts.push(bevel(r*Math.cos(a),2.26+r*Math.sin(a),z+.10,.17,.17,.13,gold,.04));
+      parts.push(bevel(x,3.01,-36.19,.84,6.02,1.53,iron,.14),
+        box(x,2.73,-36.94,.85,5.46,.17,iron),
+        bevel(x,2.73,-37.045,.61,5.41,.09,brass,.04),
+        bevel(x,2.73,-37.095,.49,5.29,.05,iron,.02),
+        bevel(x,3.13,-35.41,.54,5.58,.08,"#47758e",.034));
+      for(const dx of [-.335,.335])parts.push(box(x+dx,3,-35.39,.061,5.84,.074,brass));
+      for(const y of [.18,5.94])parts.push(bevel(x,y,-35.81,.96,.27,1.09,brass),
+        bevel(x,y,-35.78,.99,.072,1.13,gold,.03));
+      for(const y of [1.06,3.54]){
+        parts.push(bevel(x,y,-35.36,.805,1.34,.174,brass,.07),bevel(x,y,-35.253,.716,1.22,.08,iron,.036));
+        for(const dx of [-.26,.26])for(const dy of [-.49,.49])parts.push(stud(x+dx,y+dy,-35.203,.044));
+        if(side>0)for(const dy of [-.31,0,.31])
+          parts.push(bevel(x,y+dy,-35.186,.34,.077,.10,steel,.029));
       }
     }
-    install();
+    // Fixed bearing cheeks leave a 50 cm gap for the leaf's three collars.
+    for(const y of [1.06,3.54]){
+      const pin=(profile,color)=>M.moved(M.lathe({segments:lite?8:16,color,emissive:.41,profile}),-3.34,y,-35.34);
+      parts.push(pin([[0,-.635],[.102,-.635],[.145,-.58],[.145,.58],[.102,.635],[0,.635]],steel));
+      for(const side of [-1,1]){
+        const a=side*.40;
+        parts.push(pin([[.19,a-.15],[.26,a-.116],[.26,a+.116],[.19,a+.15]],brass),
+          pin([[.262,a-.038],[.277,a-.024],[.277,a+.024],[.262,a+.038]],gold));
+      }
+    }
+    // Sweep a continuous stepped steel rebate and two brass lips between the feet.
+    const arch=M.geometry(),steps=lite?24:40;
+    const section=[[2.95,-36.98,iron],[2.95,-35.62,brass],[2.99,-35.56,gold],[3.03,-35.56,brass],
+      [3.065,-35.63,iron],[3.28,-35.63,brass],[3.315,-35.56,gold],[3.36,-35.56,brass],
+      [3.4,-35.63,iron],[3.4,-36.98,brass],[3.35,-37.012,gold],[3.3,-37.012,iron],
+      [3.26,-36.98,iron],[3.05,-36.98,brass],[3.01,-37.012,gold],[2.97,-37.012,brass],[2.95,-36.98,iron]];
+    let previous;
+    for(let i=-1;i<=steps+1;i++){
+      const a=Math.PI*Math.max(0,Math.min(steps,i))/steps,dx=Math.cos(a),dy=Math.sin(a);
+      const row=section.map(([r,z])=>M.pushVert(arch,r*dx,i<0 || i>steps?0:2.31+r*dy,z));
+      // Close the spandrels behind the metal so the jamb meets the lintel.
+      for(const z of [-35.71,-36.94]){
+        const k=row.length,foot=M.pushVert(arch,dx*3.4,2.31+dy*3.4,z);
+        const corner=M.pushVert(arch,dx*3.4,6.02,z);
+        if(i>0 && i<=steps){
+          const ids=[previous[k],previous[k+1],corner,foot];
+          M.face(arch,k===section.length?ids:ids.reverse(),BL.math.hexToRgb("#47758e"),{emissive:.37});
+        }
+        row.push(foot,corner);
+      }
+      if(previous)for(let k=1;k<section.length;k++)M.face(arch,[previous[k-1],previous[k],row[k],row[k-1]],
+        BL.math.hexToRgb(section[k-1][2]),{emissive:.41});
+      if(i>=0 && i<=steps && !(i%(steps/8)))parts.push(stud(dx*3.17,2.31+dy*3.17,-35.628,.056));
+      previous=row;
+    }
+    for(const side of [-1,1])for(const y of [.46,1.06,1.66])parts.push(stud(side*3.17,y,-35.628,.085));
+    parts.push(arch);
+    for(const side of [-1,1])parts.push(M.moved(M.merge(kit.crystalCluster(lite?3:7,453,1.11)),side*4.44,0,-35.26));
+    parts.push(kit.icicles([[-3.16,lintel,j],[3.16,lintel,j]],31,.44,326,lite));
+    install(true);
     for(const [x,z] of pillars){
-      node(ice(bevel(x,bounds.ceiling/2,z,1.65,bounds.ceiling,1.65,"#47758e",.27)));
+      const base=M.lathe({segments:6,color:"#779caf",profile:[[1.14,0],[1.14,.12],[.95,.21]]});
+      node(ice(M.merge(bevel(x,ceiling/2,z,1.65,ceiling,1.65,"#47758e",.27),M.moved(base,x,0,z),
+        M.moved(M.merge(kit.crystalCluster(lite?3:6,452,1.32)),x,ceiling-.89,z+.82))));
       for(const y of [.25,bounds.ceiling*.34,bounds.ceiling*.66,bounds.ceiling-.3])parts.push(bevel(x,y,z,1.70,.17,1.70,brass));
       const xx=x+(x<0?.84:-.84);parts.push(box(xx,4.45,z,.25,.67,.38,"#ffc27e",.93));
     }
@@ -347,7 +395,8 @@
         mechanism=M.merge(brassWheel(.33,.055),box(0,0,0,.68,.06,.05,brass),box(0,0,0,.06,.68,.05,brass));
       }
       const n=node(mechanism,i===4?x-.83:x,i===4 || i===7?(top+h)/2:Math.min(h-.12,top+.51),z+(i===4 || i===7?.47:0));
-      moving.push(n);label(name.toUpperCase(),x,top*.50,z+d/2+.05,.037);install();
+      parts.push(M.moved(M.merge(kit.snowflake(.117,6,lite)),x+.5*w-.11,top*.50,z+d/2+.059));
+      moving.push(n);label(name.toUpperCase(),x,top*.50,z+d/2+.05,.037);install(true);
     }
     const furniture=BL.pokerModels.geometry(),backWall=outline.back+3.64;
     for(const x of [-8.4,8.4]){
@@ -382,11 +431,19 @@
     // Trace the room side of the ice with a continuous cornice and skirting.
     // Warm, narrow bands let the curvature read through the blue grain.
     const trim=outline.inset(thickness+.065);
-    let run=0,next=2.6;
+    let run=0,next=2.6,pendant=.48;
     for(let i=1;i<trim.length;i++){
       const [x,z]=trim[i-1],[u,v]=trim[i],len=Math.hypot(u-x,v-z);
       for(const [y,w,c] of [[.15,.14,brass],[7.98,.13,brass],[8.19,.075,gold]])
         parts.push(M.beam(x,y,z,u,y,v,w,c));
+      // Keep the short lower fringe flush with the skirting, behind the walk boundary.
+      for(;pendant<run+len;pendant+=lite?7.2:1.8){
+        const t=(pendant-run)/len,px=x+t*(u-x),pz=z+t*(v-z);
+        for(const y of [.14,7.94]){
+          const tip=kit.icicles([[-.01,0,0],[.01,0,0]],1,y<1?.128:.33,725+i%7);
+          parts.push(M.moved(M.merge(tip),px,y,pz));
+        }
+      }
       for(;next<run+len;next+=5.1){
         const t=(next-run)/len,px=x+t*(u-x),pz=z+t*(v-z);
         if(pz<-70 && Math.abs(px)<17)continue;
@@ -394,14 +451,18 @@
       }
       run+=len;
     }
-    const plaque=outline.back+1.77;
-    parts.push(bevel(0,5.04,plaque,7.4,1.26,.27,brass),bevel(0,5.04,plaque+.12,7.18,1.04,.15,green));
-    install();
-    label("GENESIS PUBLIC TREASURY",0,5.04,plaque+.23,.077);
-    const access=BL.pokerSalons.DOORS[1], storageDoor=node(M.merge(
+    install(true);
+    const title=kit.inscription("GENESIS PUBLIC TREASURY",8.48,9.3,-.52,.52,0);
+    const plaque=decorate(title.surface),titleZ=outline.back+thickness+.13;
+    kit.shadeCuts(title.geometry,plaque);
+    node(plaque,0,5.04,titleZ);
+    node(title.geometry,0,5.04,titleZ);
+    const cold=kit.inscription("COLD STORAGE",1.57,1.75,-.18,.18,0,green,true);
+    const access=BL.pokerSalons.DOORS[1], storageDoor=node(decorate(M.merge(
       bevel(0,1.34,0,2.05,2.68,.29,brass),bevel(0,1.34,.15,1.82,2.48,.12,green),
-      box(.63,1.15,.26,.13,.32,.12,gold)),access[2],0,access[3]);
-    label("COLD STORAGE",access[2],2.15,access[3]+.25,.038);
+      M.moved(M.merge(cold.surface,cold.geometry),0,2.15,.238),
+      lite?M.geometry():M.moved(M.merge(kit.hexLattice(1.58,1.49,.112)),0,1.03,.22),
+      box(.63,1.15,.26,.13,.32,.12,gold))),access[2],0,access[3]);
     const medium={min:[0,0,0],max:[0,0,0],strength:0,grain};
     const iceAt=({x,y,z})=>{
       if(!root.visible || y>deck || y< -thickness || !inside(x,z))return null;

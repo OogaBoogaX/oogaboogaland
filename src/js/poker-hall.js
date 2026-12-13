@@ -551,7 +551,7 @@
     const compass=dial(lite);
     const block = packetMesh();
     block.frostZ = [FROST_START, 1/(FROST_START-FROZEN)];
-    const g = { base, bronze, compass, block, safe:BL.pokerMarble.staticMesh(BL.pokerIce.door(lite)),
+    const g = { base, bronze, compass, block, safe:BL.pokerIce.door(lite),
       channel:channelMesh(lite), pool:entrancePool(lite), cover:poolCover(lite), lock:glacierLock(), sill:BL.pokerIce.intakeRime(lite,WELL.half) };
     cache.set(key, g); return g;
   };
@@ -748,8 +748,9 @@
     const quote=floatingQuote(root,0,4.6,0);
     // Swung a quarter turn out on the west jamb's barrel hinges (-3.34, -35.34): its own hinge collars on their pins,
     // the leaf out into the hall, its face to the west.
-    const vaultDoor = child(root,g.safe,-3.0,0,-33.39);
-    vaultDoor.rotation.y=-Math.PI/2;vaultDoor.scale.x=.89;vaultDoor.scale.z=.69;
+    const vaultDoor = child(root,g.safe.body,-3,2.26,-33.39);
+    vaultDoor.rotation.y=-Math.PI/2;
+    const mechanism=BL.pokerVaultDoor.create(vaultDoor,g.safe,lite,iceChain);
     const aquarium = BL.pokerAquarium.build(lite);
     const random = BL.math.mulberry32(210000);
     const seeded=CELLS+6;
@@ -898,8 +899,8 @@
       paintIntake(time,calm,iceChain.links);
     };
     update(0, 0);
-    const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
-    return { root, channel, clock, pedestal, compass, vaultDoor, iceChain, halving, aquarium, observe, blockRibbon, update, dispose };
+    const dispose = () => { mechanism.dispose(); while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
+    return { root, channel, clock, pedestal, compass, vaultDoor, mechanism, iceChain, halving, aquarium, observe, blockRibbon, update, dispose };
   };
   BL.pokerHall = Object.freeze({ CODE_LENGTH, bridgeChannel, bridgeEnd, build, floatingQuote, hangMoon, lunarSurface });
 })();

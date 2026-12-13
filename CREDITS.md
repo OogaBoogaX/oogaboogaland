@@ -27,8 +27,6 @@ The High Rollers quartet plays four complete performances by the Musopen String 
 
 The performance cues use the [OpenScore String Quartets](https://github.com/OpenScore/StringQuartets/tree/2614b0b2958dd1ce3f52e172a43e5f4d0e29570f) transcriptions of Mozart (sq7294793, movements II and III), Borodin (sq10675759, movement III) and Dvořák (sq8885439, movement II), released under [CC0 1.0](https://github.com/OpenScore/StringQuartets/blob/2614b0b2958dd1ce3f52e172a43e5f4d0e29570f/LICENSE.txt). The four parts were aligned offline to the Musopen recordings. Bow travel and fingering are reconstructed for the clankers.
 
-“Lantern Minuet” in High Rollers is an original 24-bar piece for two violins, viola and cello. The 36-second stereo recording was rendered with the macOS software instruments for this project. The score and performance are contributed under the Ooga Booga License.
-
 The casino floor plays the following complete instrumental recordings by **Kevin MacLeod (incompetech.com)**, licensed under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). The published MP3s have been level-matched and encoded as 48 kHz stereo AAC for segmented playback. No sections have been cut.
 
 - [I Knew a Guy](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100199)

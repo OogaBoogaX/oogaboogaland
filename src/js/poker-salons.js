@@ -307,7 +307,7 @@
       rooms.push(room); solids.push(i===1 ? g.solids.slice() : g.solids);
       if (g.cavern) {
         add(room, g.cavern);
-        iceExhibit=BL.pokerIceChain.exhibit(room,solids[i]);
+        iceExhibit=BL.pokerIceChain.exhibit(room,solids[i],lite);
         add(room, g.tube, TUBE.x, 0, TUBE.z);
         glyph = add(room, g.glyph, 0, 2.22, 0);
         add(room, g.alcoves);

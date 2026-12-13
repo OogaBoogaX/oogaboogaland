@@ -131,7 +131,7 @@
       brass: patch(table.pinstripe,0,P.FELT_Y+.008,0,.26,.023),
       marble: patch(room.hall.root,table.root.position.x*.66,.035,table.root.position.z,2.7,5)
     }));
-    const vault = patch(room.hall.vaultDoor,0,2.35,.76,1.15,3.65,false);
+    const vault = patch(room.hall.vaultDoor,0,0,.61,1.32,3.44,false);
     const originalChip = room.tables[0].chips[0].geometry, brightChip = chipEdge();
     let seed = 0, startTime = -Infinity, height = 0, hash = "", active = false;
     const start = (now, value) => { startTime = now; height = value; hash = ""; seed = value >>> 0; };

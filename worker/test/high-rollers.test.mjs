@@ -272,7 +272,8 @@ test("guards reach the outside aisles without crossing a table, including after 
   }
 });
 test("the lead and flanking guards stay clear of the side lounges when chasing along the cross aisle",()=>{
-  assert.equal(outline.loungeSolids.length,4);
+  assert.equal(outline.loungeSolids.filter(b=>!b.oval).length,4);
+  assert.equal(outline.loungeSolids.filter(b=>b.oval).length,4);
   for(const [lane,x] of [[lanes[0],-39.2],[lanes[4],27.2]]){
     const s=R.fresh(),p=player(1,x,M.height,-51.8),players=new Map([[p.id,p]]);
     R.visit(s,p,false,0);
@@ -297,7 +298,13 @@ test("deck admission reaches the glass on both wings",()=>{
 });
 test("the bay, both curved wings and the vault share one mitred wall line",()=>{
   assert.ok(Math.abs(outline.back+79.1)<1e-8);
-  const [bar,booth,sofa]=outline.wings;
+  const {wings:[bar,booth],sofa,couches}=outline;
+  const front=couches.find(c=>c.front);
+  assert.equal(front.x,0);
+  assert.ok(front.z>crossAisles[0] && front.z<centerZ);
+  assert.equal(front.yaw,Math.PI);
+  const table=outline.loungeSolids.find(b=>b.oval && b.x===front.x);
+  assert.ok(table.z-table.d>crossAisles[0]+.8 && table.z+table.d<front.z);
   assert.equal(booth.x,pokerX);
   assert.equal(bar.z,outline.stageZ);
   assert.equal(booth.z,outline.stageZ);
@@ -308,7 +315,7 @@ test("the bay, both curved wings and the vault share one mitred wall line",()=>{
   const west=outline.clearance(sofa.x-2.17,sofa.z-1.15);
   const east=outline.clearance(booth.x+2.76,booth.z-1.52);
   assert.ok(Math.abs(west-east)<.01);
-  for(const w of outline.wings){
+  for(const w of [...outline.wings,sofa,...outline.loungeSolids]){
     for(const x of [w.x-w.w,w.x+w.w])for(const z of [w.z-w.d,w.z+w.d])assert.ok(outline.inside(x,z));
   }
   for(const edge of [-26.8,17]){

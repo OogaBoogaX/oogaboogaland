@@ -40307,7 +40307,7 @@ scene("poker", { label: "floor carry", query: "character=portlandhodl", steps: [
       const music = BL.pokerMusicSpace;
       const want = P.audio.loungeTracks.map(t => '"' + t.title + '" ' + t.by);
       if (music.recordings) want.push(...music.quartet.map(t => t.title + " · " + t.by));
-      want.push(music.track.title + " · " + music.track.by);
+      const resting = !!music.recordings || (P.audio.quartetTime === null && P.audio.quartetScore === null);
       const start = want.indexOf(seen[0]), open = modal.open;
       // Opening on the current track, page through the entire program and back to that track.
       for (let k = 0; k < want.length; k++) {
@@ -40315,7 +40315,7 @@ scene("poker", { label: "floor carry", query: "character=portlandhodl", steps: [
         B.advance(1 / 30, 1 / 30); seen.push(caption());
       }
       D.hud.closeBoard();
-      return { open, seen, want, ok: open && P.audio.loungeTracks.length === 3 && start >= 0 &&
+      return { open, seen, want, ok: resting && open && P.audio.loungeTracks.length === 3 && start >= 0 &&
         P.audio.credits.length === want.length && seen.every((c, i) => c === want[(start + i) % want.length]) };
     })();
     // Regression: Escape during the lift fell through to leaving the room; it puts the guest down instead.
@@ -41298,14 +41298,19 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
       p.calm = false;
       const start = now;
       block(); sample(start);
+      const mechanism=room.hall.mechanism,door=room.hall.vaultDoor;
+      const unitScale=door.scale.x===1 && door.scale.y===1 && door.scale.z===1;
+      const live=unitScale && mechanism.height===height && mechanism.height===room.hall.clock.height;
       const stages = [350,1150,4300,14600,15020].map(ms => sample(start + ms));
       const dark = room.rays.every(n => !n.visible);
       p.calm = true;
       const next = now;
       block(); sample(next);
-      return {stages, dark, calm:sample(next+350), end:sample(next+15020)};
+      const snapped=mechanism.height===height && mechanism.board().count===4;
+      return {stages, dark, live, snapped, calm:sample(next+350), end:sample(next+15020)};
     } finally {Date.now = originalNow; p.calm = originalCalm;}
   })()`);
+  record("poker vault: a unit-scale plug follows the clock and the next quiet tip with one four-page time lock", show.live && show.snapped, JSON.stringify(show));
   record("poker lighting: three chandeliers light in order, hold into the last second, and clear on time", show.stages.join() === "4,6,7,7,0" && show.dark, JSON.stringify(show));
   record("poker lighting: reduced motion lights all three fixtures together and ends on time", show.calm === 7 && show.end === 0, JSON.stringify(show));
   const entrance = await b.evaluate(`(() => {
@@ -41622,8 +41627,12 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
     await until(`document.getElementById("htlc-lock").open`);
     record("cold storage: the signer names its inspection and the overlapping coin prompt opens the padlock",
       signerHint==="Offline signer · Space: inspect" && coinHint==="Frozen coin · Space: try the padlock",JSON.stringify({signerHint,coinHint}));
+    // Escape clears .open before the browser dispatches close. The close handler
+    // restores pilot input, which the next Space needs even on a slow frame.
+    await b.evaluate(`document.getElementById("htlc-lock").addEventListener("close", () => { window.__lockClosed = true; }, { once: true })`);
     await press("Escape", "Escape", 27);
-    await until('!document.getElementById("htlc-lock").open');
+    const released = await until('window.__lockClosed && !document.getElementById("htlc-lock").open');
+    record("cold storage: the padlock dispatches close before the next interaction", released);
     // The movement check below needs clear floor between the chair and the front of the room.
     await b.evaluate(coldStorageAt(3.6, 2.2, false));
     await press(" ", "Space", 32);
@@ -42609,11 +42618,55 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
       const [u,v]=path[(i+1)%path.length];
       return rail.onTop(x,z) && rail.onTop((x+u)/2,(z+v)/2);
     });
-    const music=D.poker.salons.roofSeats.length===8 && high.concert.players===4 &&
-      D.poker.salons.roofSeats.every(s=>{
+    // Check both mounted pieces, including the turns where a default
+    // world-aligned lantern would leave the square pier below it exposed.
+    const posts=high.concert.posts;
+    const lanterns=posts.some(([x,z,yaw])=>Math.abs(Math.sin(2*yaw))>.5) &&
+      posts.every(([x,z,yaw])=>{
+        const pair=high.deck.children.filter(n=>n.position.x===x && n.position.z===z && n.position.y===0);
+        return pair.length===2 && pair.every(n=>Math.abs(n.rotation.y-yaw)<1e-6);
+      });
+    const seats=D.poker.salons.roofSeats,booth=seats.filter(s=>!s.couch);
+    const music=booth.length===8 && high.concert.players===4 &&
+      booth.every(s=>{
         const table=poker.find(q=>q.x*s.x>0 && q.z<bear.z);
         return R.onDeck(s.x,s.z) && table && Math.abs(s.yaw-Math.atan2(table.x-s.x,table.z-s.z))<1e-6;
       }) && R.onDeck(0,outline.back+.5);
+    // Enter the gap from either end, sit on every cushion, then stand back in the aisle.
+    const couches=seats.length===21 && outline.couches.every(c=>{
+      const row=seats.filter(s=>s.couch===c),dx=Math.cos(c.yaw),dz=-Math.sin(c.yaw);
+      const ax=c.x+.32*dz,az=c.z-.32*dx,r=c.front?3.1:2.4;
+      if(row.length!==(c.front?4:3) || !clear(ax-r*dx,az-r*dz,ax+r*dx,az+r*dz))return false;
+      return row.every(s=>{
+        const x=s.x+1.08*Math.sin(c.yaw),z=s.z+1.08*Math.cos(c.yaw);
+        if(!R.onDeck(s.x,s.z) || !clear(x,z,x,z))return false;
+        D.pilot.navigate({position:{x,y:upper.y,z},yaw:0,pitch:.15,dist:3});
+        __ooga.advance(.08,.04);D.pilot.action();__ooga.advance(.08,.04);
+        const sat=player.camp.seat?.place===s && Math.cos(player.root.rotation.y-c.yaw)>.95 &&
+          Math.hypot(p.x-s.x,p.z-s.z)<.02 && (!c.front || Math.cos(s.yaw)<-.95);
+        D.pilot.action();__ooga.advance(.08,.04);
+        return sat && !player.camp.seat && Math.hypot(p.x-x,p.z-z)<.03;
+      });
+    });
+    // Stop in the half-metre seam instead of striding across it. The
+    // casing must support a stationary visitor as well as a moving one.
+    const joint=(V.WALL_Z+Math.abs(BL.pokerTreasuryLayout.bounds.z1))/2;
+    const seam=[-17,0,17].every(x=>{
+      D.pilot.navigate({position:{x,y:rail.topY,z:-joint},yaw:0,pitch:.12,dist:3});
+      __ooga.advance(.8,1/30);
+      return y()>=V.FOOT-.02 && D.poker.salon===2 && walk("w",()=>p.z<-38,2) &&
+        until(()=>player.hop===0 && Math.abs(y()-V.FOOT)<.03,2);
+    });
+    const G=BL.pokerGlazing;
+    const sills=[[0,joint],[-G.SIDE_X-BL.pokerFloor.WEST_EXTENSION-.1,8],[G.SIDE_X+.1,29]].every(([x,z])=>{
+      D.pilot.navigate({position:{x,y:V.FOOT,z},yaw:0,pitch:.12,dist:3});
+      __ooga.advance(.8,1/30);
+      return D.poker.salon===2 && Math.abs(y()-V.FOOT)<.03;
+    });
+    // A stale position just inside the ice balusters has no legal step.
+    // Recover onto the same deck without crossing the rail or the glass.
+    D.pilot.navigate({position:{x:6,y:upper.y,z:-37.25},yaw:0,pitch:.12,dist:3});
+    const unstuck=walk("w",()=>p.z<-38.45,1.6) && Math.abs(y()-upper.y)<.03 && D.poker.salon===2;
     // Walk the square return beside the lift, then drop off the straight rail west of the couch.
     D.pilot.navigate({position:{x:west+1,y:upper.y,z:front-3.1},yaw:0,pitch:.12,dist:3});
     __ooga.advance(.2,1/30);
@@ -42628,9 +42681,9 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     D.pilot.navigate({position:{x:outline.westTurn+1.35,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
     const leftRail=walk("w",()=>p.z<z0-.25,2) && player.hop>0 && y()<rail.topY;
     const splash=leftRail && until(()=>D.poker.salon===-1 && player.hop===0 && Math.abs(p.x-BL.pokerFountain.X)<.1,4);
-    return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,followsRail,blocked,perched,corner,along,dismounted,leftRail,splash};
+    return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,seam,sills,unstuck,followsRail,lanterns,blocked,perched,corner,along,dismounted,leftRail,splash};
   })()`);
-  record("poker rooftop: walk off the main roof onto the ice deck, traverse its rail and fall into the water; 50 seats and three clear deck aisles",
+  record("poker rooftop: walk off the main roof onto the ice deck, traverse its rail and fall into the water; 50 gaming seats, 13 couch cushions and three clear deck aisles",
     Object.values(rooftop).every(Boolean),JSON.stringify(rooftop));
 } }] });
 scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker canvas2d", why: "rule: the floor and table controls work on the fallback renderer", run: async b => {
@@ -47469,7 +47522,11 @@ const pokerGlazingChecks = (BL) => {
       const facade=BL.pokerTimelineGlass.facade(S.createNode(),set);
       S.updateWorld(facade,null);
       trisUnder(facade, () => true, walls);
+      const firstFrost=walls.length;
       for(const n of env.children)if(g.vaultRime.includes(n.geometry))tris(n,walls);
+      const frost=walls.slice(firstFrost);
+      record(`poker vault: frost stays outside both door jambs (${tag})`,
+        frost.length>0 && frost.every(t=>t.every(q=>q[0]<=-3.9) || t.every(q=>q[0]>=3.9)));
       // Bucketed for speed: a ray from inside leaves the glass line's box through one wall or the top, so it is tested
       // against what stands within 1.5 m of that wall plus everything over 8.5 m (cornice, vault, lunettes, heads), which
       // holds every face it can meet first.
@@ -47587,7 +47644,7 @@ const pokerGlazingChecks = (BL) => {
     P.setLite(false);
     {
       const room = rooms[0], env = room.root.children[0], g = P.geometry();
-      // Measure the visible letter faces in the frame, independently of the font's advance.
+      // Measure the visible letter faces in the field, independently of the font's advance.
       const frame = env.children.find(n => n.geometry === g.vaultSign);
       const title = env.children.find(n => n.geometry === g.title.geometry);
       const span = (n,axis) => {
@@ -47598,6 +47655,8 @@ const pokerGlazingChecks = (BL) => {
       };
       const centred = n => Math.abs(span(n,0).reduce((a,b)=>a+b,0) / 2 - frame.position.x) < 1e-6;
       const field = !!frame && frame.position.x===0 && !!title && centred(title) &&
+        span(title,2)[0]<frame.position.z &&
+        Math.abs(span(title,2)[1]-frame.position.z)<1e-6 &&
         Math.abs((span(title,1)[1] + span(title,1)[0]) / 2 - frame.position.y) < 1e-6 &&
         span(title,0)[0] > span(frame,0)[0] + 0.4 && span(title,0)[1] < span(frame,0)[1] - 0.4;
       const BM = BL.bifrostModels, glazingTris = trisUnder(room.glazing.root), glz = glazingTris.flat();
@@ -47606,7 +47665,7 @@ const pokerGlazingChecks = (BL) => {
       const placed = field &&
         P.REAR_WALL_Z === 36.5 && Math.abs(P.PORTAL_Z - (36.5 - BM.MIRROR_Z - 0.05)) < 1e-12 && Math.abs(P.EXIT_Z - (P.PORTAL_Z + BM.MIRROR_Z)) < 1e-12 &&
         G.PORTAL_Z === P.PORTAL_Z && Math.abs(G.BOARD_Y - boardY) < 1e-12 && inMirror.length === 0 && inBoard.length === 0;
-      record("poker glazing: the frosted lettering is centred in its frame and the glazing clears the mirror and its board",
+      record("poker glazing: the recessed lettering is centred and the glazing clears the mirror and its board",
         placed, JSON.stringify({ field, inMirror: inMirror.length, inBoard: inBoard.length }));
       // Both central bays open to the terrace.
       const cols = env.children.filter(n => n.geometry === g.column && g.column === K.column({ h: 8.8 }));
@@ -56787,7 +56846,9 @@ const raceRigChecks = async () => {
     // Only moonlitWater changes, for reflected stars, plankton and the new lamp positions.
     // The offshore-only moonlitWater path filters the casino window and lower lamp glints.
     // Attenuate distant underwater piers only for views above the moonlit surface.
-    "2882af773078ae92e1dbadfeec0f36145e9597745984ebb64b530bd21c341880",
+    // The Genesis Vault adds the opt-in uFrostSkin mineral pass to the shared fragment shader.
+    // The bear and its carved stand use the same frost palette inside the rotating ice volume.
+    "fee30416504b50fcdcff84d5448c0fef008afe745cd645d880da46fecc430741",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));

@@ -2,10 +2,11 @@
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,rgb=BL.math.hexToRgb;
-  const clear=rgb("#b6dce5"),blue=rgb("#6ba6be"),deep=rgb("#3e7893"),frost=rgb("#d2e7e8");
+  // The crest, the rail's walked-past top, is blue enough for the vault's frost (`frostSkin`), which skips near-white.
+  const clear=rgb("#b6dce5"),blue=rgb("#6ba6be"),deep=rgb("#3e7893"),crest=rgb("#a4d2e4");
   const {path,top,topHalf,topY,onTop,lanternSpacing}=BL.pokerTreasuryLayout.rail;
   const finish=(g,lite,opacity)=>{
-    BL.pokerIce.material(g,lite);
+    BL.pokerIce.frosted(BL.pokerIce.material(g,lite));
     if(opacity){g.glassOpacity=opacity;g.glassGrazing=.045;}
     g.castShadow=false;
     return BL.pokerMarble.staticMesh(g);
@@ -43,7 +44,7 @@
   };
   // A square-cut baluster: broad diagonal planes catch warm table light,
   // and the deep neck under its capital leaves an open view between piers.
-  const shaft=(rings,lite)=>{
+  const shaft=(rings,lite,capital=false)=>{
     const g=M.geometry(),plan=[[1,.53],[.53,1],[-.53,1],[-1,.53],[-1,-.53],[-.53,-1],[.53,-1],[1,-.53]];
     let prev;
     for(const [y,w,d,tone] of rings){
@@ -56,24 +57,26 @@
       prev=row;
     }
     M.face(g,prev.slice().reverse(),clear,{emissive:.35});
-    return finish(g,lite,.96);
+    if(!capital)return finish(g,lite,.96);
+    const cluster=M.moved(M.merge(BL.pokerIce.crystalCluster(3,473,.52)),0,.855,.273);
+    return finish(M.merge(g,cluster),lite,.96);
   };
   const build=(deck,lite)=>{
     const {turns,dirs}=sections(path),g=M.geometry();
     const foot=[[-.21,.005,deep,.22],[.21,.005,deep,.22],[.222,.047,blue,.29],
       [.222,.12,blue,.32],[.183,.16,clear,.39],[-.183,.16,clear,.39],[-.222,.12,blue,.32],[-.222,.047,blue,.28]];
     const crown=[[-.153,.94,deep,.24],[.153,.94,deep,.24],[.182,.965,blue,.29],[.182,.995,blue,.32],
-      [.221,1.017,blue,.36],[.226,1.071,clear,.39],[topHalf,top,frost,.45],
+      [.221,1.017,blue,.36],[.226,1.071,clear,.39],[topHalf,top,crest,.45],
       [-topHalf,top,clear,.42],[-.226,1.071,blue,.36],[-.221,1.017,blue,.33],[-.182,.995,blue,.3],[-.182,.965,deep,.26]];
     loft(g,turns,foot);mount(deck,finish(g,lite,.985));
     // Render the solid crown into depth before the translucent column capitals.
-    const cap=M.geometry(),stations=[];
+    const cap=M.geometry(),stations=[],crestParts=[cap];
     for(let i=0;i<dirs.length;i++){
       const [dx,dz,len]=dirs[i],[x,z]=path[i];stations.push(turns[i]);
       // The Canvas painter sorts faces individually. Keep a face local to its baluster bay.
       if(lite)for(let j=1,n=Math.ceil(len/.66);j<n;j++)stations.push([x+dx*len*j/n,z+dz*len*j/n,-dz,dx]);
     }
-    stations.push(turns[0]);loft(cap,stations,crown);mount(deck,finish(cap,lite));
+    stations.push(turns[0]);loft(cap,stations,crown);
     const spindle=shaft([[.145,.132,.128,deep],[.194,.132,.128,clear],[.223,.10,.096,blue],
       [.277,.084,.081,blue],[.347,.133,.121,clear],[.43,.127,.111,blue],
       [.665,.068,.064,blue],[.773,.054,.055,deep],[.842,.075,.071,clear],
@@ -81,7 +84,7 @@
     // A structural lantern pier at every corner, including both sides of the lift.
     // Divide each complete run first. Only the spaces between piers take spindles.
     const pier=shaft([[.125,.261,.261,blue],[.228,.261,.261,clear],[.29,.206,.206,blue],
-      [.785,.206,.206,blue],[.867,.252,.252,clear],[.965,.252,.252,blue]],lite);
+      [.785,.206,.206,blue],[.867,.252,.252,clear],[.965,.252,.252,blue]],lite,true);
     // Measure whole runs, not the short facets that approximate each curve.
     // Anchor both lift returns, the casino corners and the centre of the bay.
     const posts=[],end=dirs.length,apex=path.findIndex((p,i)=>i>0 && p[1]<path[i-1][1] && p[1]<path[i+1][1]);
@@ -96,11 +99,22 @@
         while(i+1<stop && d>=base+dirs[i][2])base+=dirs[i++][2];
         const [dx,dz]=dirs[i],x=path[i][0]+dx*(d-base),z=path[i][1]+dz*(d-base);
         const lamp=j%divisions===0;
-        if(lamp)posts.push([x,z]);
-        mount(deck,lamp?pier:spindle,x,z,Math.atan2(-dz,dx));
+        // The pier, gilt base and lantern share the rail's local axis. At
+        // a joint on a curve take the mitre normal, but keep square corners
+        // on the lift and casino runs aligned with the outgoing rail.
+        const joint=lamp && d===base && (j>0 || i===apex);
+        const yaw=joint?Math.atan2(turns[i][2],turns[i][3]):Math.atan2(-dz,dx);
+        if(lamp)posts.push([x,z,yaw]);
+        // Space the pendants in the clear gaps. The path turns within a bay, so follow each spindle.
+        if(!lite || j%4===0){
+          const step=length/(bays*divisions),u=x+dx*step*.5,v=z+dz*step*.5;
+          crestParts.push(M.moved(M.merge(BL.pokerIce.icicles([[-.018,0,0],[.018,0,0]],1,.237,711+j%9)),u,.963,v));
+        }
+        mount(deck,lamp?pier:spindle,x,z,yaw);
       }
       start=stop;
     }
+    mount(deck,finish(M.merge(...crestParts),lite));
     return posts;
   };
   BL.highRollerIce=Object.freeze({build,finish,onTop,topY});
