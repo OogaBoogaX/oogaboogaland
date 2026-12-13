@@ -13,11 +13,13 @@
   // Positions in the instrument mesh, before scaling for each player.
   const nut=.838, bridge=-.116, spacing=.018;
   const tuning=[55,55,48,36]; // G3, G3, C3, C2, then successive fifths.
-  const size=[.91,.91,.87,.84];
+  const size=[.91,.91,.87,.84],scale=[.741,.741,.806,1.178];
+  const widths=[.98,1.02,1,.89],tipRadius=.027*1.13;
   const pad=[.798,.798,.798,.745], stride=[.086,.086,.086,.069];
   const first=chair=>.634+(pad[chair]-.634)*size[chair];
   const step=chair=>stride[chair]*size[chair];
-  const board={nut,bridge,spacing,size,pad,stride,first,step};
+  const stringHeight=y=>.17+.001*(y+.278)/1.119;
+  const board={nut,bridge,spacing,size,scale,widths,tipRadius,pad,stride,first,step,stringHeight};
   // Each octave halves the vibrating length. Cache the stops once.
   const stops=Array.from({length:37},(_,n)=>bridge+(nut-bridge)*2**(-n/12));
   const treble=[0,1,1,2,2,3,3,4], bass=[0,1,2,3,4,4,4,4];
@@ -86,12 +88,74 @@
     out.lower=b ? (b===near ? index : last) : 0;
     out.mask=(a ? 1<<out.upper : 0) | (b ? 1<<out.lower : 0);
     out.shift=near ? first(chair)-(index-1)*stride-stops[near]+(gap-spread*stride)*.5 : 0;
+    // Small changes of stop fit within one hand position. Take up that
+    // distance with the finger, leaving the wrist quiet in scalar passages.
+    out.extension=Math.max(-.042,Math.min(.042,out.shift));
+    out.shift-=out.extension;
     out.center=(index+last)*.5;
     out.reach=spread ? gap/spread-stride : 0;
     out.half=spread*.5;
     out.pair=pair;
   }
-  const stretch=(h,f)=>Math.max(-h.half,Math.min(h.half,f-h.center))*h.reach;
+  // Cache the hand positions per player so a seek lands on the same grip.
+  const restThreshold=450;
+  const handParts=tuning.map(()=>new WeakMap());
+  function fingerings(part,chair){
+    const cache=handParts[chair];
+    if(cache.has(part))return cache.get(part);
+    // One fingering for a run of the same pitch, including any shared
+    // lower stops. A longer repeat need not switch an open string to a
+    // stopped fifth. Bow attacks still use their individual score rows.
+    const hands=[];
+    let lastStop=null;
+    for(let i=0;i<part.length;i++){
+      const note=part[i],prev=part[i-1];
+      if(!prev || note[0]-prev[1]>=restThreshold)lastStop=null;
+      else if(note[2]===prev[2] && note[3]===prev[3]){
+        hands.push(hands[i-1]);
+        continue;
+      }
+      const h={};
+      hand(note,chair,h);
+      if(h.mask)lastStop=h;
+      else if(lastStop){
+        // The bow crosses to the open string. Leave the loose fingers
+        // where they were until the next stop needs them.
+        h.shift=lastStop.shift;
+        h.hover=lastStop.string;
+      }
+      hands.push(h);
+    }
+    // A lower finger can stay on a string sounding a higher note. Carry
+    // the previous stop through a step up, or prepare the next one on a
+    // descent, only while both notes fit the same hand position.
+    const support=(h,near)=>{
+      if(!near || near.pair || !near.upper || near.upper>=h.upper ||
+        near.string!==h.string || Math.abs(h.shift-near.shift)>.055)return;
+      const stop=near.shift+near.extension;
+      const finger=near.upper-1,offset=stop-h.shift;
+      // Release a support finger if the stops are closer than the two
+      // rounded fingertips can sit side by side on this instrument.
+      const separation=(h.upper-near.upper)*step(chair)+h.extension-offset;
+      if(separation*scale[chair]<tipRadius*(widths[h.upper-1]+widths[finger]))return;
+      if(!h.guides)h.guides=[];
+      h.guides[finger]=offset;
+      h.mask|=2<<finger;
+    };
+    for(let i=0;i<hands.length;i++){
+      const h=hands[i];
+      if(h.pair || !h.upper)continue;
+      if(i+1<hands.length && part[i+1][0]-part[i][1]<=7 && part[i+1][2]<part[i][2])
+        support(h,hands[i+1]);
+      if(i && part[i][0]-part[i-1][1]<=7 && part[i-1][2]<part[i][2])
+        support(h,hands[i-1]);
+    }
+    cache.set(part,hands);
+    return hands;
+  }
+  // Only a stopped finger needs the pitch correction within a position.
+  const stretch=(h,f)=>h.mask & (1<<f) ?
+    h.guides?.[f-1] ?? (h.extension+Math.max(-h.half,Math.min(h.half,f-h.center))*h.reach) : 0;
   const side=(h,f)=>h.pair ? ((h.upper===f?1:0)-(h.lower===f?1:0))*.5 : 0;
 
   // Absolute lookup also handles a clock correction, a hidden deck becoming
@@ -139,7 +203,7 @@
     if (before) pose.bow*=1-ease(before/36);
     else if (!next) pose.bow*=1-ease((t-note[1]-18)/56);
     pose.lift=lift;
-    pose.lower=silence>=450 ? ease((room-20)/76) : 0;
+    pose.lower=silence>=restThreshold ? ease((room-20)/76) : 0;
     // Pick the same hold on both sides of a rest, even after a late join.
     pose.waist=chair<2 && silence>=1000;
     // Hold the last chord, lower together and leave time to prepare the
@@ -174,19 +238,49 @@
     pose.recoil=pluck ? ease((age-3)/7)*ease((26-age)/15)*ease(gap/9) : 0;
     pose.release=pluck ? ease((age-3)/6)*ease(gap/10) : 0;
 
-    hand(note,chair,pose.a);
-    hand(next || note,chair,pose.b);
-    pose.string=mix(mix(pose.a.string,pose.b.string,change),1.5,lift);
+    const hands=fingerings(part,chair);
+    pose.a=hands[pose.index];
+    pose.b=next ? hands[lo] : pose.a;
+    // A rest short enough to keep the bow up also keeps the fingering.
+    // On a long rest change targets while the hand is fully relaxed,
+    // so it never returns to the old note before preparing the new one.
+    const parked=silence>=restThreshold;
+    if(parked && gap<silence*.5)pose.a=pose.b;
+    // Start the wrist toward its next position while the sounding pad
+    // stays on its string. Loose fingers travel with the hand. Each pad
+    // lands against the score clock, including on the first frame of a seek.
+    const a=pose.a,b=pose.b,available=next && next!==note ? next[0]-note[0] : duration;
+    const travelTime=Math.min(11+Math.min(9,Math.abs(b.shift-a.shift)*40),available*.72);
+    const prepare=1-ease(gap/travelTime);
+    const cross=1-ease(gap/Math.min(11,available*.62));
+    const centerBow=ease((rest-12)/31),relax=parked || !next ? centerBow : 0;
+    const release=1-ease(gap/Math.min(8,available*.49));
+    const land=1-ease(gap/Math.min(9,available*.52));
+    const contact=before || parked || !next ? 1-ease(rest/16) : 1;
+    pose.string=mix(mix(a.string,b.string,cross),1.5,centerBow);
     const vibrato=ease((duration-30)/40)*ease(age/18)*ease(left/14);
-    pose.vibrato=pose.a.mask && !pluck && vibrato ?
+    pose.vibrato=a.mask && !pluck && vibrato ?
       vibrato*Math.sin(time*(33+chair)+chair)*(.7+.3*pose.energy+.3*pose.swell) : 0;
-    pose.shift=mix(pose.a.shift,pose.b.shift,change)*(1-lift)+.003*pose.vibrato;
+    const wrist=mix(a.shift,b.shift,prepare)*(1-relax);
+    pose.shift=wrist+.003*pose.vibrato;
     for (let f=0;f<4;f++) {
-      const bit=2<<f;
-      const press=mix(pose.a.mask&bit ? 1 : 0,pose.b.mask&bit ? 1 : 0,change);
-      pose.press[f]=press*(1-ease(rest/11));
-      pose.along[f]=mix(stretch(pose.a,f+1),stretch(pose.b,f+1),change);
-      pose.across[f]=mix(side(pose.a,f+1),side(pose.b,f+1),change)*spacing;
+      const bit=2<<f,from=!!(a.mask&bit),to=!!(b.mask&bit);
+      const y0=a.shift+stretch(a,f+1),y1=b.shift+stretch(b,f+1);
+      const x0=(a.hover ?? a.string)+side(a,f+1),x1=(b.hover ?? b.string)+side(b,f+1);
+      // A finger already holding a common tone stays down. When the same
+      // pad must change stops, unweight it in a low arc over the string.
+      const distance=Math.hypot(y1-y0,(x1-x0)*spacing);
+      // Rolling onto or off a fifth moves the centre of the fingertip
+      // half a string spacing without releasing the common note.
+      const transfer=from && to && (Math.abs(y1-y0)>.0001 || Math.abs(x1-x0)>.5);
+      const moving=from ? 1-ease(gap/Math.min(7+Math.min(6,distance*22),available*.55)) : prepare;
+      let pressure=from ? (to ? 1 : 1-release) : to ? land : 0;
+      if(transfer)pressure-=Math.min(.78,distance*10)*4*moving*(1-moving);
+      pose.press[f]=pressure*contact;
+      // Cancel the wrist and bow crossing at a planted fingertip. During
+      // rests the whole hand can relax back toward the middle of the neck.
+      pose.along[f]=mix(y0,y1,moving)*(1-relax)-wrist;
+      pose.across[f]=(mix(mix(x0,x1,moving),1.5,relax)-pose.string)*spacing;
     }
   }
   BL.pokerPerformance={settle,sample,board,attackLead,cue,phrase};

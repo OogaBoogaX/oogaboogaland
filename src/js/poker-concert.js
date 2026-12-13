@@ -5,6 +5,15 @@
  const build=(deck,z,posts,lite,rug)=>{
  const M=BL.models,sc=BL.scene,pi=Math.PI,TAU=2*pi;
  const board=BL.pokerPerformance.board;
+ // Rows follow the index through little finger. The middle and ring
+ // fingers share more of a bend than the independently reaching index.
+ const coupling=[
+   [0,.35,.13,.05],
+   [.43,0,.56,.22],
+   [.16,.61,0,.52],
+   [.06,.24,.57,0]
+ ];
+
  const brass="#d49b48",ink="#20232b",gold="#ffda87",wood="#572823",green="#103d36",red="#79233b",opal="#ffdf9a";
  function put(parent,g,x=0,y=0,z=0,yaw=0){
   const n=sc.createNode({geometry:g,position:{x,y,z}});n.rotation.y=yaw;sc.addChild(parent,n);return n;
@@ -930,7 +939,7 @@
  const seat=put(band,null,x,.448,dz,turn);
  // Ground the players on the velvet without a live shadow pass.
  put(seat,footShade,0,0,.09);
- const rig=BL.pokerCrowdModels.houseAgent(seat,0,0,0);
+ const rig=BL.pokerCrowdModels.houseAgent(seat,0,0,0,false,"quartet");
  if(cello)rig.poseManaged(1,0,.58,0,0,0,false,false,"sit",{stool:true});
  players.push(rig);
  // Use the house clanker's own stance and waist joint. Only the sleeves
@@ -949,28 +958,6 @@
    quat.copy(head.quaternion,quat.multiply(turnPose,headBase,nod));
  };
  moving.push(spine,pivot);
- // Faceted dinner jacket, ivory shirt, satin revers, folded silk and studs.
- const coat=[],silk="#393638",ivory="#fff0d1";
- const panelAt=(points,z,c,e=.47)=>M.moved(M.prism(points,.027,c,e),0,0,z);
- coat.push(M.moved(M.prism([[-.425,.836],[.425,.836],[.493,1.55],[.348,1.759],
-     [-.348,1.759],[-.493,1.55]],.45,"#101012",.41),0,0,.29),
-   panelAt([[0,1.14],[.254,1.75],[-.254,1.75]],.53,ivory,.68));
- for(const side of [-1,1]){
-   const fold=(points,z,c,e)=>{
-     if(side<0)points.reverse();
-     coat.push(panelAt(points.map(([a,b])=>[a*side,b]),z,c,e));
-   };
-   fold([[.023,1.08],[.411,1.63],[.294,1.61],[.352,1.77],[.215,1.77]],.55,silk);
-   fold([[0,1.66],[.174,1.556],[.247,1.76]],.57,ivory,.77);
-   fold([[.025,1.594],[.146,1.554],[.146,1.696],[.025,1.66]],.595,"#791935",.65);
-   fold([[.304,1.61],[.363,1.77],[.352,1.77],[.294,1.61]],.553,"#b28a53",.53);
-   coat.push(beam([.39*side,1.67,.2],[.42*side,1.51,.41],.292,"#141416"));
- }
- for(const y of [1.01,1.17,1.32,1.45])coat.push(box(0,y,.571,.038,.037,.024,brass,.74));
- coat.push(box(0,1.625,.61,.079,.087,.05,"#b42c40",.69),
-   panelAt([[.278,1.395],[.43,1.395],[.408,1.452],[.378,1.424],[.349,1.467]],.57,ivory,.78),
-   box(.354,1.389,.583,.192,.033,.02,silk));
- put(body,M.merge(...coat),0,cello?-.075:0,cello?-.037:0);
  const chair=[];
  if(cello){
    chair.push(oval(0,.525,0,1.04,.142,.82,red),oval(0,.443,0,1.066,.048,.84,brass),
@@ -1094,7 +1081,7 @@
  // +Z points out of the soundboard and X is perpendicular to all four strings.
  const unit=v=>{const n=Math.hypot(...v);return v.map(c=>c/n);};
  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
- const scale=cello?1.178:i===2?.806:.741;
+ const scale=board.scale[i];
  // Plant the endpin between the knees and run the neck outside the
  // cellist's left cheek, including the peg ends during a forward nod.
  const Y=unit(cello?[.438,.864,-.25]:[[.71,.078,.698],[.775,.105,.631],[.728,.081,.681]][i]);
@@ -1125,11 +1112,15 @@
  // The two sleeves share an elbow. Aim the long axis of each cuff along
  // its forearm and round the ends where the jacket bends.
  const sleeve=(profile,color,e=.32)=>M.turnedX(lat(0,0,0,profile,color,e,10),pi/2);
- const jacket=sleeve([[0,-.31],[.151,-.235],[.212,-.108],[.237,.105],[.221,.41],[.19,.874],[.17,1.04],[.114,1.18],[0,1.21]],"#161618");
+ const skin="#1a191a",finger="#2b2929";
+ const cloth=BL.clankerDress.jacketColor("quartet");
+ const jacket=sleeve([[0,-.31],[.151,-.235],[.212,-.108],[.237,.105],[.221,.41],[.19,.874],[.17,1.04],[.114,1.18],[0,1.21]],cloth,0);
  const cuff=M.merge(
-   sleeve([[0,-.24],[.147,-.15],[.184,.02],[.196,.196],[.179,.46],[.139,.804],[.129,.818],[0,.818]],"#19191b"),
-   sleeve([[.144,.758],[.15,.763],[.15,.787],[.138,.79]],brass,.49),
-   sleeve([[0,.798],[.135,.798],[.122,.913],[.107,.928],[0,.928]],"#e7d7b7",.51));
+   sleeve([[0,-.24],[.147,-.15],[.184,.02],[.196,.196],[.179,.46],[.139,.804],[.129,.818],[0,.818]],cloth,0),
+   sleeve([[.142,.772],[.144,.778],[.139,.802]],cloth,0),
+   sleeve([[0,.803],[.132,.803],[.122,.885],[.111,.906],[0,.906]],"#ece9de",.12));
+ // Close the wrist inside the heel even when the bow turns across the lap.
+ const bowCuff=M.merge(cuff,sleeve([[.094,.89],[.092,.94],[.08,1],[0,1.045]],skin,.45));
  const point=(n,x,y,z,u,v,w)=>{
    const dx=u-x,dy=v-y,dz=w-z;
    n.position.x=x;n.position.y=y;n.position.z=z;
@@ -1139,7 +1130,7 @@
  const rotated=new Float64Array(3);
  let shoulderLift=0;
  const arm=side=>{
-   const shoulder=put(frame,jacket),wrist=put(frame,cuff);
+   const shoulder=put(frame,jacket),wrist=put(frame,side<0?bowCuff:cuff);
    if(cello)moving.push(shoulder,wrist);
    // Solve the elbow along the shoulder-to-hand line, then bend it down
    // and out. The wrist follows the frog throughout the stroke.
@@ -1163,7 +1154,6 @@
      if(resting)wrist.scale.z*=1-.087*resting;
    };
  };
- const skin="#1a191a",finger="#2b2929";
  // The thumb and heel follow the neck. The palm can lean independently.
  const hand=put(held,null), palmMesh=[], fingers=[], leftArm=arm(1);
  if(cello)moving.push(hand);
@@ -1198,14 +1188,13 @@
  };
  // A continuous faceted finger leaves a rounded knuckle and a narrow fingertip
  // even in a close shot. Each ring lies across its local finger segment.
- const arch=(x,y,z)=>[x,y*span,z*span];
- const digit=(joints,color,place=neck)=>{
+ const curvedFinger=(joints,color,place=neck)=>{
    const g=M.geometry(),rgb=BL.math.hexToRgb(color),rings=[];
    const rim=BL.math.hexToRgb("#413935");
    for(let j=0;j<joints.length;j++){
      const joint=joints[j],a=joints[Math.max(0,j-1)],b=joints[Math.min(joints.length-1,j+1)];
      const tangent=unit([b[0]-a[0],b[1]-a[1],b[2]-a[2]]);
-     const across=unit(cross(tangent,place===neck || place===arch ? [0,1,0] : [1,0,0])),along=cross(tangent,across),ring=[];
+     const across=unit(cross(tangent,place===neck ? [0,1,0] : [1,0,0])),along=cross(tangent,across),ring=[];
      for(let k=0;k<8;k++){
        const radius=joint[3]*1.13,c=Math.cos(k*pi/4)*radius,d=Math.sin(k*pi/4)*radius;
        ring.push(M.pushVert(g,...place(...[0,1,2].map(i=>joint[i]+c*across[i]+d*along[i]))));
@@ -1225,13 +1214,13 @@
  if(cello){
    palmMesh.push(bolster(neck,heelX,.636,.028,.217,.326,.217,skin),
      bolster(neck,.047,.629,-.053,.182,.206,.131,skin),
-     digit([[.075,.617,-.05,.053],[-.014,.641,-.068,.043],
+     curvedFinger([[.075,.617,-.05,.053],[-.014,.641,-.068,.043],
        [-.077,.662,-.019,.034],[-.068,.673,.027,.023]],finger));
  }else{
    // The thumb opposes the knuckle ridge from underneath the neck.
    palmMesh.push(bolster(neck,heelX,.614,-.053,.244,.407,.291,skin),
      bolster(neck,.034,.626,-.107,.238,.276,.155,skin),
-     digit([[.098,.619,-.078,.067],[.013,.654,-.09,.057],[-.068,.652,-.054,.05],
+     curvedFinger([[.098,.619,-.078,.067],[.013,.654,-.09,.057],[-.068,.652,-.054,.05],
        [-.087,.659,.024,.044],[-.082,.669,.094,.038],[-.067,.68,.137,.022]],finger));
  }
  // Lean the palm from the heel toward the bridge. Each finger pivots
@@ -1239,23 +1228,39 @@
  const reachX=cello?.151:.16, rootZ=.14, heelZ=cello?.015:-.055;
  const depth=(rootZ-heelZ)*span,atRoot=plane(rootZ);
  const palm=put(hand,null,0,0,(heelZ-.18)*span);
- const back=put(palm,bolster(plane(heelZ),reachX,.634,(rootZ+heelZ)/2,
-   violin?.214:.184,violin?.354:cello?.255:.293,rootZ-heelZ+.067,"#1e1e20"));
- const ridge=[bolster(atRoot,reachX+.008,.651,.098,.157,cello?.249:.301,.145,"#1e1e20")];
- const knuckles=put(palm,null,0,0,depth);
- // Keep the first ring inside the pad even at full cello extension.
- // The last ring stays centred on the sounding stop.
- const archMesh=digit([[0,0,0,.027],[-.018,0,.048,.038],
-   [-.059,0,.079,.035],[-.103,0,.073,.031],[-.136,0,.045,.026],
-   [-.151,0,.018,.022],[-.155,0,0,.014]],finger,arch);
+ // Keep the finger widths in world units across the quartet. The strings
+ // determine the reach, while the knuckles keep their own spacing.
+ const {widths,tipRadius}=board;
+ const spacing=Math.max(board.stride[i]*span,.069);
+ const midY=board.pad[i]-1.5*board.stride[i],width=(3*spacing+.066)/span;
+ const back=put(palm,bolster(plane(heelZ),reachX+.012,midY,(rootZ+heelZ)*.5,
+   .183,width,rootZ-heelZ+.095,"#242224"));
+ const knuckles=put(palm,bolster(atRoot,reachX+.007,midY,rootZ-.017,
+   .162,width+.012,.155,"#292526"),0,0,depth);
+ // Normalize only the axis that point() stretches between joints.
+ const phalanx=(rings,length)=>{
+   const mesh=curvedFinger(rings,"#392f2c",(x,y,z)=>[x,y,z]);
+   for(let j=2;j<mesh.verts.length;j+=3)mesh.verts[j]/=length;
+   return mesh;
+ };
+ const upperMesh=phalanx([[0,0,0,.011],[0,0,.023,.024],[0,0,.048,.031],
+   [0,0,.074,.029],[0,0,.098,.027],[0,0,.109,.024],[0,0,.12,.01]],.104);
+ const middleMesh=phalanx([[0,0,-.015,.016],[0,0,0,.027],[0,0,.018,.026],
+   [0,0,.05,.024],[0,0,.067,.025],[0,0,.078,.02],[0,0,.084,.009]],.072);
+ // The last bone ends in a single rounded surface. Aim its centre at
+ // the stop, one radius above the string, through every change of angle.
+ const tipLength=.024;
+ const tipMesh=phalanx([[0,0,-.013,.016],[0,0,.002,.025],[0,0,tipLength,.027],
+   [0,0,.036,.025],[0,0,.046,.019],[0,0,.052,.01],[0,0,.054,.004]],tipLength);
  for(let f=0;f<4;f++){
-   const along=board.pad[i]-f*board.stride[i];
-   ridge.push(bolster(atRoot,reachX,along,rootZ,cello?.114:.124,cello?.105:.117,.12,skin));
-   const n=put(knuckles,archMesh,...atRoot(reachX,along,rootZ));
-   n.quaternion=quat.create();
-   fingers.push(n);
+   const thickness=widths[f],size=thickness*span;
+   const spread=(1.5-f)*(spacing-board.stride[i]*span);
+   const along=midY+(1.5-f)*spacing/span;
+   const joint=put(knuckles,null,...atRoot(reachX+[0,.007,.002,-.012][f],along,rootZ+[.001,.012,.006,-.008][f]));
+   const upper=put(joint,upperMesh),middle=put(joint,middleMesh),tip=put(joint,tipMesh);
+   upper.scale.x=upper.scale.y=middle.scale.x=middle.scale.y=tip.scale.x=tip.scale.y=thickness;
+   fingers.push({joint,upper,middle,tip,thickness,size,spread});
  }
- knuckles.geometry=M.merge(...ridge);
  const heel=put(hand,M.merge(...palmMesh),0,0,(pivotZ-.18)*span);
  const bowArm=arm(-1);
  const axis=X.map(n=>cello?n:-n),contact=map(0,-.026,.181);
@@ -1266,34 +1271,68 @@
  const inHand=cello ? (d,lift,along)=>at(d,.053+along,lift-.053) : at;
  const grasp=(d,lift,along)=>inHand(d*.91,.053+(lift-.053)*.91,along*.91);
  const L=cello?1.48:1.364;
+ // Pivot the heel around the bent thumb at the front edge of the frog.
+ // The cellist's wrist comes in lower and the fingers hang farther down.
+ const thumbY=cello?.043:.032,thumbZ=cello?-.022:-.014;
+ const support=grasp(.038,thumbY,thumbZ);
+ const fromThumb=(x,y,z)=>grasp(x,y,z).map((v,k)=>v-support[k]);
+ const archHeight=x=>(cello?.12:.14)+(cello?.14:-.14)*x;
+ // Shape the whole back as one surface. Broaden the crown at the
+ // knuckles so the outer finger sockets sit inside it through a bow change.
+ const bowPalm=M.lathe({profile:[[0,-.211],[.077,-.195],[.105,-.158],[.128,-.113],
+   [.153,-.077],[.156,-.049],[.146,-.024],[.114,-.007],[0,.004]],color:"#222123",emissive:.49,segments:20});
+ for(let j=0;j<bowPalm.verts.length;j+=3){
+   const v=bowPalm.verts,x=v[j],along=v[j+1];
+   const lift=archHeight(x)-(.61+12*x*x)*v[j+2];
+   const p=fromThumb(x-.015+.11*along,lift+.05*along,along-.42*x*x+.055*x);
+   v[j]=p[0];v[j+1]=p[1];v[j+2]=p[2];
+ }
+ const thumb=curvedFinger([[-.057,.117,-.147,.032],[-.038,.083,-.134,.052],
+   [-.007,.046,-.109,.046],[.021,.016,-.087,.038],[.035,.009,-.065,.032],
+   [.038,cello?.024:.018,-.042,.028],[.038,thumbY,thumbZ,.016]],finger,fromThumb);
  const frog=[beam(at(-.196,.053),at(L,.053),.026,"#73381e",.53),
    beam(at(-.13),at(L),.014,"#fff5da",1),beam(at(L),at(L,.065),.038,"#b47b47",.67),
    beam(at(-.147,.022),at(.015,.022),.058,"#271e24"),
    beam(at(-.203,.053),at(-.157,.053),.038,brass,.72),
    beam(at(-.152,.021),at(-.14,.021),.059,"#f1d592",.58),
-   beam(at(.124,.053),at(.207,.053),.03,"#ba965e",.53),
-   // Keep the palm behind the stick. Only the roots of the fingers
-   // enter the knuckle pad, leaving the tips room to curl in front.
-   bolster(grasp,-.016,.105,-.084,.296,.18,.157,skin),
-   bolster(grasp,-.016,.128,-.032,.291,.124,.115,"#1e1e20"),
-   bolster(grasp,-.034,.044,-.099,.183,.144,.136,skin)];
- // Fur ridges follow the back of the hand into the curled knuckles.
- for(let j=0;j<4;j++){
-   const x=.087-j*.069,z=j===0 || j===3 ? -.118 : -.139;
-   frog.push(digit([[x*.73,.067,z,.026],[x,.112,z,.031],
-     [x,.16,z+.041,.035],[x,.148,-.012,.029]],"#222224",grasp));
- }
- // Stagger the knuckles, then wrap each fingertip down the far side.
- // The thumb opposes the middle finger on the near side of the frog.
- for(let j=0;j<3;j++){
-   const d=.009-j*.068,h=.083-j*.005;
-   frog.push(digit([[d,.134,-.021,.031],[d,.14,h*.77,.033],[d,.102+j*.005,h,.027],
-     [d-.004,.055+j*.007,h,.025],[d-.009,.022+j*.009,h-.023,.02]],finger,grasp));
- }
- frog.push(digit([[-.067,.066,-.091,.051],[-.016,.017,-.081,.044],
-   [.022,-.009,-.049,.035],[.044,.012,-.019,.023]],finger,grasp));
+   beam(at(.124,.053),at(.207,.053),.03,"#ba965e",.53)];
  const bow=put(frame,M.merge(...frog));
  bow.quaternion=quat.create();
+ const bowHeel=put(bow,M.merge(bowPalm,thumb),...support);
+ bowHeel.quaternion=quat.create();
+ // The middle finger opposes the thumb. Drape the cello little finger
+ // on the frog, but arch the violin and viola little finger over the stick.
+ const bowDigits=[];
+ for(let f=0;f<3;f++){
+   const d=.015-.071*f,top=f===2 && !cello;
+   const shift=cello?.018-.011*f:.032-.012*f;
+   const root=[d*.9,archHeight(d*.9),-.072];
+   const end=[d+shift,top?.069:cello?-.026+.021*f:.004+.016*f,top?.002:cello?.015:.038];
+   const contact=grasp(...end),socket=fromThumb(...root);
+   // Bind the curved finger along local +Z, from the stationary tip to
+   // the socket. Invert point() once, preserving the transverse radii.
+   const digit=put(bow,null,...contact);
+   point(digit,...contact,...grasp(...root));
+   quat.fromEuler(fingerTurn,digit.rotation.x,digit.rotation.y,0);
+   for(let k=0;k<3;k++)fingerTurn[k]*=-1;
+   const place=(x,y,z)=>{
+     const p=grasp(x,y,z).map((v,k)=>v-contact[k]);
+     quat.rotateVecIn(p,fingerTurn,p);
+     p[2]/=digit.scale.z;
+     return p;
+   };
+   // Compensate for the scale of the bow grip when forming the rings.
+   const high=cello?.144-.012*f:.163-.006*f;
+   const rings=[[...root,.012],[d*.95,high-.012,-.035,.023],[d+.003,high+.003,.005,.031],
+     [d+.006,high-.012,top?.026:.036,.029],
+     [d+shift*.62,high-.036,top?.031:.054,.026],
+     [d+shift*.82,top?.111:.063+.004*f,top?.026:.054,.027],
+     [d+shift,end[1]+.026,top?.017:cello?.042:.053,.025],
+     [d+shift,end[1]+.011,top?.01:end[2]+.015,.021],[...end,.012]];
+   for(const ring of rings)ring[3]*=widths[f+1]/.91;
+   digit.geometry=curvedFinger(rings,"#392f2c",place);
+   bowDigits.push({digit,socket,contact});
+ }
  // Point the entire bow from its frog. During pizzicato the remaining
  // fingers keep the stick angled out, well clear of the stage and strings.
  const aim=(direction,roll=0)=>{
@@ -1316,10 +1355,20 @@
    park([-.664,.811,.521],[-.88,-.18,.43],-2.3);
  const acrossWaist=violin ? park([-.54,1.08,.86],[.995,-.04,.14],.279) : null;
  const celloPluck=cello ? aim([.89,.43,.09],2.03) : null;
- const palmCenter=grasp(-.016,.101,-.09);
- const grip=grasp(.087,.134,-.015),curl=grasp(.094,.131,.07),pad=grasp(.093,.072,.082),tip=grasp(.089,.027,.054);
- const joint=(r,end)=>put(frame,sleeve([[0,-.24],[r,-.04],[r,.44],[end,1],[end*.7,1.18],[0,1.26]],finger,.46));
- const proximal=joint(.038,.033),middleBone=joint(.033,.029),distal=joint(.029,.023);
+ const fromHeel=(out,point)=>{
+   quat.rotateVecIn(out,bowHeel.quaternion,point);
+   for(let j=0;j<3;j++)out[j]+=support[j];
+   quat.rotateVecIn(out,bow.quaternion,out);
+ };
+ const palmCenter=fromThumb(-.034,cello?.112:.141,-.125);
+ const grip=fromThumb(.075,archHeight(.075),-.069);
+ // Lay the side of the index across the winding, clear of the middle finger.
+ const curl=grasp(.109,cello?.117:.121,.026),pad=grasp(.132,.054,.044);
+ const tip=grasp(.143,cello?.003:.023,cello?.018:.029);
+ const bowTip=phalanx([[0,0,-.012,.021],[0,0,.006,.027],[0,0,.022,.026],
+   [0,0,.033,.024],[0,0,.041,.02],[0,0,.045,.012]],.045);
+ const proximal=put(frame,upperMesh),middleBone=put(frame,middleMesh),distal=put(frame,bowTip);
+ for(const bone of [proximal,middleBone,distal])bone.scale.x=bone.scale.y=widths[0];
  if(cello)moving.push(bow,proximal,middleBone,distal);
  const base=new Float64Array(3),middle=new Float64Array(3),last=new Float64Array(3),end=new Float64Array(3);
  // The treble players pluck near the bridge end of the fingerboard.
@@ -1337,7 +1386,8 @@
  const flex=delta(-.006,.008,.009),hook=delta(-.011,.013,.019);
  const tuck=cello ? delta(-.021,.024,.032) : delta(-.013,.04,.018);
  const relax=delta(.017,.024,-.012);
- const pose={a:{},b:{},press:new Float32Array(4),along:new Float32Array(4),across:new Float32Array(4)};
+ const pose={press:new Float32Array(4),along:new Float32Array(4),across:new Float32Array(4)};
+ const tension=new Float32Array(4);
  // The pause after a piece, worked out once a frame: how far in, how settled the player is, and what their bow arm
  // does meanwhile, each player in their own way on each pause (`settle`, the same on every page).
  const rest_={idle:0,at:0,length:0,change:-1,reach:0,check:0,knee:0};
@@ -1464,17 +1514,35 @@
      quat.fromAxisAngle(fingerTurn,1,0,0,-.4*R.check+.22*R.knee-.25*R.reach);
      quat.multiply(bow.quaternion,fingerTurn,bow.quaternion);
    }
+   const bowFlex=scored ? pose.flex*(1-pizz)*(1-lower) : 0;
+   // Lean into the index towards the tip and yield at each reversal.
+   // Rotate about the planted thumb, leaving the hair on the string.
+   const weightShift=stroke*(1-pizz)*(1-lower);
+   const pronation=-(cello?.22:.29)*weightShift-.034*bowFlex;
+   const normal=cello?Z:Y;
+   quat.fromAxisAngle(bowHeel.quaternion,normal[0],normal[1],normal[2],pronation);
+   const yieldAngle=(cello?.052:.075)*bowFlex-.12*weightShift;
+   quat.fromAxisAngle(fingerTurn,axis[0],axis[1],axis[2],yieldAngle);
+   quat.multiply(bowHeel.quaternion,bowHeel.quaternion,fingerTurn);
+   for(let f=0;f<bowDigits.length;f++){
+     const {digit,socket,contact}=bowDigits[f];
+     quat.rotateVecIn(rotated,bowHeel.quaternion,socket);
+     point(digit,contact[0],contact[1],contact[2],
+       support[0]+rotated[0],support[1]+rotated[1],support[2]+rotated[2]);
+     // Roll only around the tip-to-socket line, keeping both ends seated.
+     digit.rotation.z=(.14-.029*f)*bowFlex-.06*lower+settle*(.11+.024*f);
+   }
    // Align the cuff with the heel of the hand as the grip rotates.
-   quat.rotateVecIn(rotated,bow.quaternion,palmCenter);
+   fromHeel(rotated,palmCenter);
    bowArm(p.x+rotated[0],p.y+rotated[1],p.z+rotated[2],lower,cello ? 0 : settle);
    // Articulate the index separately. The pad meets the selected string
    // at the end of the fingerboard, draws it sideways and curls away.
-   quat.rotateVecIn(base,bow.quaternion,grip);
+   fromHeel(base,grip);
    // Let the index rest along the winding while the middle and ring
    // fingers carry the weight. Keep the tip hooked over the wood.
    const curlBack=settle ? .76*pose.release+.24*pose.recoil : 0;
    for(let j=0;j<3;j++){
-     middle[j]=curl[j]+lower*.007*axis[j];
+     middle[j]=curl[j]+(lower*.007-.006*bowFlex)*axis[j];
      last[j]=pad[j]+lower*.012*axis[j];
      end[j]=tip[j]+lower*relax[j];
      if(settle){
@@ -1535,6 +1603,15 @@
    // from the reach so the ridge still lands at the same place.
    // On a long fourth-finger reach, carry the palm a little farther
    // and level the knuckles so the index does not hook back over them.
+   // The neighbouring knuckles follow just behind a press or release.
+   // Shape the delay inside the scored transition so a seek gives the
+   // same grip. Keep actual string contacts separate from this motion.
+   for(let f=0;f<4;f++){
+     if(!scored){tension[f]=0;continue;}
+     const bit=2<<f,press=pose.press[f];
+     const releasing=(pose.a.mask&bit ? 1 : 0)-(pose.b.mask&bit ? 1 : 0);
+     tension[f]=press+.62*releasing*press*(1-press);
+   }
    const pinky=scored ? pose.press[3] : 0, stretch=pinky*extra;
    const rock=scored ? pose.vibrato*detail*span : 0;
    const advance=.58*extra+.1*stretch+.006*rock,rise=.4*extra-.08*stretch;
@@ -1544,36 +1621,54 @@
    const forward=advance+palm.position.y,upward=depth+rise-heelRise;
    const length=Math.hypot(forward,upward);
    palm.rotation.x=Math.atan2(forward,upward);
-   knuckles.rotation.x=-.65*pinky*palm.rotation.x;
+   // Roll the common knuckle line toward the loaded side of the hand.
+   const rollToStop=.045*(tension[3]-tension[0])+.019*(tension[2]-tension[1]);
+   knuckles.rotation.x=-.65*pinky*palm.rotation.x+rollToStop;
    const knuckleTilt=palm.rotation.x+knuckles.rotation.x;
    const sin=Math.sin(knuckleTilt),cos=Math.cos(knuckleTilt);
    back.scale.z=length/depth;
    knuckles.position.z=length;
-   let extension=0;
    for(let f=0;f<4;f++){
      const down=scored ? pose.press[f] : 0;
-     extension=Math.max(extension,down);
-     const n=fingers[f],base=n.position;
-     // Transform the stop back into palm space. Only the arch turns and
-     // stretches. Its base never moves relative to the knuckle pad.
-     const dx=base.x-offset-(scored ? pose.across[f]*scale : 0);
-     // Fan the free fingers toward the pinky. Keep both sounding
-     // fingers on their exact stops when the part calls for a double stop.
+     const {joint,upper,middle,tip,thickness,size,spread}=fingers[f],base=joint.position;
+     // Work from the string towards the knuckle. The pitch sets the
+     // vibrating length; finger length and palm tilt only affect the bend.
+     // Combine the pulls without letting a double stop drag another
+     // fingertip all the way onto the string. A planted finger stays put.
+     const weights=coupling[f];
+     let free=1;
+     for(let j=0;j<4;j++)free*=1-weights[j]*tension[j];
+     const loose=1-down,liftFinger=loose*free;
+     const x=offset+(scored ? pose.across[f]*scale : 0)-base.x+liftFinger*(.014+.006*Math.abs(f-1))*size;
      const follow=.5+.18*pinky*(f-1);
-     const along=base.y-(extra-advance)*(follow+(1-follow)*extension)-(scored ? pose.along[f]*scale : 0);
-     // The unweighted fingers relax in sequence. A pressed pad is still
-     // constrained to its exact contact, including on double stops.
-     const relaxFinger=scored && detail && down<1 ?
-       detail*span*(.006*Math.sin(t*4.7+f*1.91+i)+.004*pose.vibrato*(f-1.5)) : 0;
-     const clearance=.028*Math.max(0,2-f)*stretch+relaxFinger;
-     const high=((.036+.006*f)*scale+clearance)*(1-down*detail)+(.18-rootZ)*span-rise;
-     const dy=base.y-(cos*along+sin*high);
-     const dz=cos*high-sin*along;
-     const distance=Math.hypot(dx,dy);
-     n.scale.x=Math.hypot(distance,dz)/.155;
-     quat.fromAxisAngle(fingerTurn,0,0,1,Math.atan2(dy,dx));
-     quat.fromAxisAngle(n.quaternion,0,1,0,Math.atan2(dz,distance));
-     quat.multiply(n.quaternion,fingerTurn,n.quaternion);
+     const along=(board.pad[i]-f*board.stride[i]-.634)*span
+       -(extra-advance)*(follow+(1-follow)*down)-(scored ? pose.along[f]*scale : 0)+loose*spread;
+     const hover=(.048+.008*f)*scale+.025*Math.max(0,2-f)*stretch;
+     const stopY=.634+(along-advance)/scale-slide;
+     const stringZ=board.stringHeight(stopY);
+     const high=(stringZ-.18)*scale+(.18-rootZ)*span-rise+hover*liftFinger
+       +tipRadius*thickness-.002;
+     const y=cos*along+sin*high-base.y,z=cos*high-sin*along-base.z;
+     // Choose a downward approach for the last joint, then solve the
+     // proximal and middle bones to its hinge. As a finger extends, limit
+     // the curl to the angle the two bones can still reach.
+     const distance=Math.hypot(x,y,z),flat=Math.hypot(x,y);
+     const ux=flat ? x/flat : -1,uy=flat ? y/flat : 0;
+     const radial=flat/distance,vertical=z/distance;
+     const l1=.104*size,l2=.073*size,l3=tipLength*thickness;
+     const limit=(distance*distance+l3*l3-(l1+l2)*(l1+l2))/(2*distance*l3);
+     const cosine=Math.min(1,Math.max(Math.cos(1.02-.18*liftFinger),limit));
+     const sine=Math.sqrt(1-cosine*cosine);
+     const run=l3*(radial*cosine+vertical*sine),tipRise=l3*(vertical*cosine-radial*sine);
+     const lx=x-ux*run,ly=y-uy*run,lz=z-tipRise;
+     const reach=Math.hypot(lx,ly,lz),plane=Math.hypot(lx,ly);
+     const alongBone=Math.min(reach,(reach*reach+l1*l1-l2*l2)/(2*reach));
+     const bend=Math.sqrt(Math.max(0,l1*l1-alongBone*alongBone));
+     const blend=alongBone/reach-(plane ? lz*bend/(reach*plane) : 0);
+     const mx=lx*blend,my=ly*blend,mz=lz*alongBone/reach+plane*bend/reach;
+     point(upper,0,0,0,mx,my,mz);
+     point(middle,mx,my,mz,lx,ly,lz);
+     point(tip,lx,ly,lz,x,y,z);
    }
    return finish;
  }

@@ -736,6 +736,76 @@ table you sit at or watch. **Room hum** controls positional sounds such as
 footsteps, and **Table sounds** controls deal, turn and win sounds. The page mute
 silences all three. Leaving the scene stops playback.
 
+### Adding a High Rollers quartet movement
+
+The animation follows the recorded performance. Use the shared hand model
+for every movement, including the first frame after a seek. The alignments
+live in [performance.json](../src/audio/quartet/performance.json). Each
+movement contains four parts in order — first violin, second violin, viola
+and cello. Each part is a list of rows in time order.
+
+```text
+[on, off, high, low, flags, intensity, bowStart, bowEnd, tremoloCount?]
+```
+
+- Measure `on` and `off` in centiseconds from the start of this recording,
+  including leading silence. Allow gaps. End each note before or at the
+  start of the next. Put simultaneous pitches in one row, higher MIDI note
+  first, with `low` set to zero for a single note.
+- Use flag 1 for a continued slur and 2 for pizzicato. Intensity runs
+  from 0 to 100. Keep bow positions between −50 and 50 and start each
+  stroke where the last ended. A tremolo row gives the number of strokes
+  on one held note. Keep separate attacks in the score even when the
+  fingering stays the same.
+
+#### How the hands follow the score
+
+[The performance sampler](../src/js/poker-performance.js) chooses the
+string and finger for each stop. From the lowest string (G3 for violin,
+C3 for viola or C2 for cello), adjacent strings rise by seven semitones.
+A stop `n` semitones above the open string lies at
+`bridge + (nut - bridge) * 2^(-n/12)` along the fingerboard.
+
+- **Repeats.** Keep the same string, finger and pressure across consecutive
+  identical notes or double stops. The bow or plucking index articulates
+  the repeats. The first violin's five Cs in the Andante, starting at score
+  time 8.37 seconds, are an example. A change in duration alone should
+  never switch an open string to a stopped fifth.
+- **Shifts and rests.** During short gaps keep the current position until
+  the next stop needs preparation. Let free fingers lead a shift and
+  neighbouring fingers follow gently. Avoid a trip back to first position
+  on an open string. When the bow parks for a long rest (currently 4.5
+  seconds), relax once and prepare the incoming grip directly.
+- **Double stops.** Use adjacent strings. A single finger can cover a
+  fifth. Roll it onto or off the second string while holding the common
+  pitch. A different chord may require a new finger or string. Keep a
+  lower supporting finger down only when the stops fit the hand.
+- **Bow hold.** In [the concert model](../src/js/poker-concert.js) the
+  back of the hand is one surface. Keep finger bases inside the moving
+  palm and tips on the bow through reversals. The thumb bends at the frog.
+  The little finger balances on top for violin and viola and drapes down
+  the side for cello. During pizzicato the index reaches for the string
+  while the other fingers keep the bow stable.
+
+#### Publishing a recording
+
+1. Add the recording and score sources and their licenses to
+   [CREDITS.md](../CREDITS.md). Keep the movement list above and
+   `poker-music-space.js` in playback order.
+2. Add the 48 kHz stereo AAC-LC recording in ADTS format to `stageQuartet`
+   in `scripts/distribution-audio.mjs`. The first two movements already
+   share `concert.aac`. Enter the movement's cumulative packet offset in
+   `poker-music-stream.js` (1,024 samples per packet). The stage clock adds
+   the pauses between movements separately.
+3. Align `attackLead` in seconds and the phrase peaks and entrance cues
+   in centiseconds in `poker-performance.js`. Update the quartet movement
+   counts and packet boundaries in `test/run.mjs` for the new program.
+4. For review, compare the pitches implied by the stops at each attack
+   with both pitches in the row. Follow the gaps between repeated notes
+   as well as the attacks. In the hosted concert, look at the backs of
+   the bow hands through reversals, a shift in profile, a repeated passage
+   after seeking, and the last chord through the bow release.
+
 ## Chips and rules
 
 - No-limit Texas Hold'em; blinds 5/10, free starting stack 1,000.
