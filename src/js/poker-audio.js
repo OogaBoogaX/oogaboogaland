@@ -10,8 +10,8 @@
 // only takes a voice of its own pool that is free now; with none free it is dropped. The music is a swing sequencer
 // on the context's clock: each frame schedules the steps due in the next moment from the tune's `origin`, skipping
 // any whose time has passed, and while the tab is hidden one background tick schedules further ahead instead.
-// `update(dt, ear)` runs once a frame with where the visitor hears from (`ear`: `x`, `z` and the unit facing `fx`,
-// `fz` on the floor, written in place by the scene). `cue(name, x, z)` plays a room event where it happens.
+// `update(dt, ear)` runs once a frame with where the visitor hears from (`ear`: `x`, `y`, `z` and the unit facing `fx`,
+// `fz` on the floor, written in place by the scene). `cue(name, x, z, floorY)` plays a room event where it happens.
 // `setSeated(on)` says whether the visitor is in a table's panel, which eases the music to `SEATED` of its level, and
 // `win()` marks a hand ended at the table the visitor sits at or watches, won or lost, which dips it to `WON` for
 // `WIN_HOLD` seconds and lets it back to the seated or free level on the context's clock (`stats.hands` counts the
@@ -53,7 +53,7 @@
   // `BED_REF` metres), set every `BED_EVERY` seconds and eased to within 5% over `BED_EASE`.
   const BED_FLOOR = 0.35, BED_NEAR = 0.65, BED_REF = 8, BED_EVERY = 0.1, BED_EASE = 0.4;
   // A cue is at half its level `CUE_REF` metres away, panned at most `CUE_PAN`, and dropped further than `CUE_FAR`.
-  const CUE_REF = 6, CUE_PAN = 0.7, CUE_FAR = 30;
+  const CUE_REF = 6, CUE_PAN = 0.7, CUE_FAR = 30, FLOOR_GAP = 4;
   // The cues' recipes: the band or pitch, the length, the level, and the gap between a pair's taps.
   const CHIP_HZ = 5200, CHIP_DUR = 0.03, CHIP_GAP = 0.05, CHIP_LEVEL = 0.5;
   const GLASS_HZ = 2100, GLASS_TO = 1900, GLASS_DUR = 0.4, GLASS_CUT = 6000, GLASS_LEVEL = 0.22;
@@ -156,8 +156,9 @@
     // Keep exact endpoints (silence, full volume and centred pan), and coalesce small movements.
     const mixChanged = (last, next, threshold) => Math.abs(last-next) >= threshold ||
       last !== next && (next === 0 || next === 1 || next === -1);
-    const mix = { jazz: 1, strings: 0, damp: 0, pan: 0 };
-    let stringBus = null, stringGain = null;
+    const mix = { jazz: 1, strings: 0, damp: 0, pan: 0, stringPan: 0, stringDamp: 0 };
+    let stringBus = null, stringGain = null, stringPan = null, stringFilter = null;
+    let lastStringPan = -2, lastStringDamp = -1;
     let lastJazz = -1, lastStrings = -1, quartetStarted = false;
     let stream = null, quartetPlaying = false;
     const program = BL.pokerMusicSpace?.recordings;
@@ -217,7 +218,7 @@
       const now=ctx.currentTime;
       if(now<nextFlutter)return;
       nextFlutter=now+.05;
-      const p=bird.position,flat=place(origin.z+p.z,-origin.x-p.x);
+      const p=bird.position,flat=place(origin.z+p.z,-origin.x-p.x,EAR.y);
       const distance=Math.hypot(flat,origin.y+p.y-earY);
       if(distance>=3.4){stopFlutter();return;}
       if(!flutter){
@@ -294,7 +295,7 @@
     const stats = { open: false, contexts: 0, hands: 0, blockChimes: 0, tones: 0, noises: 0, brushes: 0, song: null, bar: 0, step: 0, scheduled: 0, cues: 0, dropped: 0, busy: 0, steals: 0, roomTones: 0, playlist };
     // Where the visitor hears from, copied from `update`'s `ear`; where the cue being placed sits from there (`AT`); the
     // bar's two wings and the tables, read once; and the countdowns to the bed's next level and the room's next cues.
-    const EAR = { x: 0, z: 0, fx: 0, fz: 1 }, AT = { level: 0, pan: 0, tone: 1 };
+    const EAR = { x: 0, y: 0, z: 0, fx: 0, fz: 1 }, AT = { x: 0, y: 0, z: 0, level: 0, pan: 0, tone: 1 };
     const tables = BL.pokerModels.TABLES, wings = BL.pokerModels.FURNITURE.filter(f => f.kind === "bar");
     const between = (lo, hi) => lo + Math.random() * (hi - lo);
     let bedWait = 0, chipWait = between(CHIP_MIN, CHIP_MAX), glassWait = between(GLASS_MIN, GLASS_MAX);
@@ -453,7 +454,9 @@
       doorGain = gain(1, doorFilter);
       music = gain(musicLevel(0), doorGain);
       if (BL.pokerMusicSpace) {
-        stringGain = gain(0, musicChannel.node(ctx));
+        stringPan = panner(musicChannel.node(ctx));
+        stringFilter = filter("lowpass", Math.min(22000, ctx.sampleRate * .49), .707, stringPan);
+        stringGain = gain(0, stringFilter);
         stringBus = gain(musicLevel(0), stringGain);
       }
       // The synth's level under the bus (1, or 0 while a track plays) and the playlist's fade, each track's trim into it.
@@ -470,16 +473,16 @@
       }
       for (let i = 0; i < ROOM_TONES; i++) {
         const pan = panner(room), gate = gain(1,pan), g = gain(0,gate), f = filter("lowpass", 4000, 0.7, g);
-        roomSines.push({ osc: osc("sine", 220, f), filter: f, gain: g, pan, gate, bell: false, until: 0 });
+        roomSines.push({ osc: osc("sine", 220, f), filter: f, gain: g, pan, gate, bell: false, until: 0, x: 0, y: 0, z: 0, side: 0 });
       }
       for (let i = 0; i < NOISES; i++) {
         const pan = panner(room), g = gain(0, pan), f = filter("bandpass", 1000, 1, g);
-        noises.push({ src: hissOf(f), filter: f, gain: g, pan, until: 0 });
+        noises.push({ src: hissOf(f), filter: f, gain: g, pan, until: 0, x: 0, y: 0, z: 0, side: 0 });
       }
       for (let i=0;i<4;i++) {
         const pan=panner(room), g=gain(0,pan), f=filter("bandpass",2100,12,g);
         noises[i].src.connect(f);
-        clacks.push({filter:f,gain:g,pan,until:0});
+        clacks.push({filter:f,gain:g,pan,until:0,x:0,y:0,z:0,side:0});
       }
       for (let i = 0; i < BRUSHES; i++) {
         const pan = panner(synth), g = gain(0, pan), f = filter("bandpass", SWISH_HZ, 1, g);
@@ -777,15 +780,17 @@
 
     // Where (x, z) is from the visitor, into AT: its level, half at `CUE_REF` metres, and its side of the view, on
     // factory-audio.js's rule. Returns the distance.
-    const place = (x, z) => {
-      const dx = x - EAR.x, dz = z - EAR.z, flat = Math.hypot(dx, dz), r = flat / CUE_REF;
+    const place = (x, z, y = 0) => {
+      AT.x = x; AT.y = y; AT.z = z;
+      const dx = x - EAR.x, dz = z - EAR.z, flat = Math.hypot(dx, dz);
+      const distance = Math.hypot(flat, y - EAR.y), r = distance / CUE_REF;
       AT.level = 1 / (1 + r * r);
       // Cross the listener smoothly. Distant table sounds spread into the room.
       const side = (dx * -EAR.fz + dz * EAR.fx) / Math.max(3, flat);
       const rear = Math.max(0, -(dx*EAR.fx + dz*EAR.fz) / Math.max(3, flat));
       AT.tone = (.76 + .24*AT.level) * (1 - .28*rear);
       AT.pan = Math.max(-1, Math.min(1, side)) * CUE_PAN * (.74 + .26 * AT.level);
-      return flat;
+      return distance;
     };
     // The first voice of `pool` free now from `from` on, or null. A voice the music has scheduled a note on is busy
     // until that note ends, so a cue never takes one.
@@ -807,8 +812,18 @@
         g.exponentialRampToValueAtTime(peak, t + attack);
         g.exponentialRampToValueAtTime(0.0001, t + dur);
       }
-      v.pan.pan.setValueAtTime(AT.pan, now);
+      v.x = AT.x; v.y = AT.y; v.z = AT.z;
+      v.pan.pan.setValueAtTime(v.side = AT.pan, ctx.currentTime);
       v.until = now + (count - 1) * gap + dur + 0.02;
+    };
+    // While a chime, cheer or whistle rings, keep it on the side of the room it came from.
+    const follow = (pool, now) => {
+      for (let i = 0; i < pool.length; i++) {
+        const v = pool[i];
+        if (v.until <= now) continue;
+        place(v.x, v.z, v.y);
+        if (mixChanged(v.side, AT.pan, .01)) v.pan.pan.setTargetAtTime(v.side = AT.pan, now, .035);
+      }
     };
     // A pentatonic steam chord, a brake squeal and a coupler. Borrow voices only
     // from the existing room pool so mute, suspension and teardown stay shared.
@@ -839,12 +854,12 @@
         }else taps(v,kind===2?2:1,.16,kind===1?.06:.19,kind===2?.13:kind===1?2:1.14,at,kind===2?.004:.057);
       }
     };
-    const cue = (name, x, z) => {
+    const cue = (name, x, z, floorY = 0) => {
       const kind = CUE_KINDS[name];
       if (kind === undefined) throw new Error("poker-audio: unknown cue " + name);
       stats.cues++;
       // `dropped` counts cues unheard for distance (or before the context opens), `busy` those with no voice free.
-      if (!ready || place(x, z) > CUE_FAR) { stats.dropped++; return; }
+      if (!ready || Math.abs(EAR.y - floorY) > FLOOR_GAP || place(x, z, floorY) > CUE_FAR) { stats.dropped++; return; }
       const now = ctx.currentTime;
       const v = kind === "noise" ? free(noises, noiseNext = (noiseNext + 1) % NOISES, now)
         : free(roomSines, roomSineNext = (roomSineNext + 1) % ROOM_TONES, now);
@@ -881,7 +896,7 @@
       } else {
         v.osc.frequency.setValueAtTime(GLASS_HZ, now);
         v.osc.frequency.exponentialRampToValueAtTime(GLASS_TO, now + GLASS_DUR);
-        v.filter.frequency.setValueAtTime(GLASS_CUT, now);
+        v.filter.frequency.setValueAtTime(GLASS_CUT * AT.tone, now);
         taps(v, 1, 0, GLASS_LEVEL, GLASS_DUR, now);
       }
     };
@@ -1050,7 +1065,7 @@
     };
 
     const update = (dt, ear, time = 0, pressureAge = Infinity, chapel = 0, transmission = 1) => {
-      EAR.x = ear.x; EAR.z = ear.z; EAR.fx = ear.fx; EAR.fz = ear.fz;
+      EAR.x = ear.x; EAR.y = ear.y || 0; EAR.z = ear.z; EAR.fx = ear.fx; EAR.fz = ear.fz;
       activate();
       if (transmission !== bellPass) {
         bellPass=transmission;
@@ -1065,6 +1080,8 @@
       step();
       if ((bedWait -= dt) <= 0) {
         bedWait = BED_EVERY;
+        follow(roomSines, ctx.currentTime);
+        follow(noises, ctx.currentTime);
         bedLevel(chapel);
         crossingSound(time, chapel, transmission);
         terraceSound(ear, time);
@@ -1081,14 +1098,7 @@
       }
       if (ear.place) {
         BL.pokerMusicSpace.spatial(ear, mix);
-        // A narrow image toward the bar band in the hall. The door and
-        // elevator already have their own transmission and pan outside it.
-        if (ear.place === "hall" && ear.car == null) {
-          const dx=BL.pokerTerrace.serviceX-ear.x, dz=-34-ear.z;
-          mix.pan=.23*(dz*ear.fx-dx*ear.fz)/Math.max(7,Math.hypot(dx,dz));
-        }
-        // Take the edge off distant music outdoors without changing either score's gain.
-        if (ear.place !== "vault") mix.damp *= 1 + .24 * mix.damp;
+        if (ear.place === "outside") mix.damp *= 1 + .24 * mix.damp;
       }
       stepJazz();
       if (stringBus && !quartetStarted && !muted && (mix.strings > 0 || ear.car != null)) startConcert();
@@ -1096,6 +1106,14 @@
       const at = ctx.currentTime;
       if (mixChanged(lastJazz, mix.jazz, .004)) doorGain.gain.setTargetAtTime(lastJazz = mix.jazz, at, .075);
       if (stringGain && mixChanged(lastStrings, mix.strings, .004)) stringGain.gain.setTargetAtTime(lastStrings = mix.strings, at, .075);
+      if (stringPan && mixChanged(lastStringPan, mix.stringPan, .008)) {
+        stringPan.pan.setTargetAtTime(lastStringPan = mix.stringPan, at, .09);
+      }
+      if (stringFilter && mixChanged(lastStringDamp, mix.stringDamp, .004)) {
+        const top = Math.min(22000, ctx.sampleRate * .49);
+        stringFilter.frequency.setTargetAtTime(top * Math.pow(1600 / top, mix.stringDamp), at, .09);
+        lastStringDamp = mix.stringDamp;
+      }
       if (mixChanged(lastDistance, mix.damp, .004)) {
         const top = Math.min(22000, ctx.sampleRate * .49);
         doorFilter.frequency.setTargetAtTime(top * Math.pow(1600 / top, mix.damp), at, .09);
@@ -1203,7 +1221,7 @@
       motors.length = 0; exhaust = null;
       jazzStream?.dispose(); jazzStream = null;
       stream?.dispose(); stream = null; quartetPlaying = false;
-      stringBus = stringGain = null;
+      stringBus = stringGain = stringFilter = stringPan = null;
       if (ctx) ctx.close().catch(() => {});
       ctx = buffer = music = synth = fade = room = null;
       stats.open = ready = false;

@@ -660,9 +660,9 @@
       return true;
     };
     const gx = new Float32Array(Q), gz = new Float32Array(Q);
-    // How many riffles the dealer has begun and cards it has sent off the deck, ever: the table sounds (poker-hud.js)
+    // Riffles, cards off the deck and pairs slid to the burn pile since creation: the table sounds (poker-hud.js)
     // play the difference since they last looked. `riffleKey` is the round whose riffle the shuffle is in (-1 outside one).
-    let riffles = 0, cards = 0, riffleKey = -1;
+    let riffles = 0, cards = 0, folds = 0, riffleKey = -1;
 
     // -- playing an event --
     const deckDraw = kind => kind === HOLE || kind === BURN || kind === BOARD;
@@ -953,7 +953,12 @@
       // Events.
       let left = step;
       while (left > 0) {
-        if (!playing) { if (!count || F[IDLE] >= 0 || !canStart()) break; start(); }
+        if (!playing) {
+          if (!count || F[IDLE] >= 0 || !canStart()) break;
+          // One sound for the pair as it leaves the seat. Resuming a checkpoint in mid-slide is silent.
+          if (qKind[head] === FOLD && seatOn[qA[head]]) folds++;
+          start();
+        }
         const kind = qKind[head], use = Math.min(left, F[EVDUR] - F[EVT]);
         F[EVT] += use; left -= use;
         if (deckDraw(kind) && !launched && F[EVT] >= TAKE) launch();
@@ -1139,8 +1144,8 @@
       root, deck, sync, update, gesture, chipGesture, register, dispose, rise, events, tally, nodes, expect, look,
       /** Seat j's card k (0 or 1) as it lies face up on the felt now (turned over at a showdown), or -1, for the rail. */
       faceAt: (j, k) => seatFace[j] ? seatCard[j * 2 + k] : -1,
-      /** Riffles begun and cards sent off the deck since the table was built, for the table sounds. */
-      get riffles() { return riffles; }, get cards() { return cards; },
+      /** Riffles, cards sent off the deck and hands folded since the table was built, for the table sounds. */
+      get riffles() { return riffles; }, get cards() { return cards; }, get folds() { return folds; },
       /** Whether the dealer is shuffling through the wait before a deal. */
       get idling() { return F[IDLE] >= 0; },
       /** Whether the felt is clear, the deck whole and shuffled and nothing queued: the next hand may be dealt. */

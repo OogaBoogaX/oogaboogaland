@@ -715,7 +715,12 @@ movements in order on the room clock.
 Each musician follows a separate part timed to the recording. Join halfway
 through a movement and the bows and fingers pick up at the passage you hear.
 On the downloadable page, or if the recording stream fails, the quartet
-lowers its bows and takes a quiet break. Outside, the jazz fades
+lowers its bows and takes a quiet break. The jazz comes from the bar and
+the strings from the stage. Both grow quieter and lose some treble across
+the room. Turn while a bell rings and its sound stays with the bell.
+[Player voices](auth-and-presence.md) follow their speakers unless linked.
+
+Outside, the jazz fades
 with distance from the casino entrances and the strings fade with distance
 from the deck. The elevator crossfades between them as the car rises or descends.
 
@@ -728,7 +733,7 @@ each hosted quartet movement when available.
 The speaker panel’s **Music** row controls both programs. The mix dips while a
 table’s playing view is open and briefly dips further when a hand ends at the
 table you sit at or watch. **Room hum** controls positional sounds such as
-footsteps, and **Poker table** controls deal, turn and win sounds. The page mute
+footsteps, and **Table sounds** controls deal, turn and win sounds. The page mute
 silences all three. Leaving the scene stops playback.
 
 ## Chips and rules
@@ -909,10 +914,13 @@ holding the fewest chips, who leaves (or, holding fewer than every other NPC, it
 leaves itself). A full table so ends one NPC fewer, and the host's count follows.
 
 Players at a table hear spectators standing within 8 m of them, unless **Hear
-spectators nearby** is off in **Options**. Anyone who walks within 8 m of a table's
-middle hears its players, the nearest table's only, and **Watch** keeps that table's
-voices from anywhere in the room. Neither needs Join voice, and neither opens a
-microphone. The players see how many are listening beside how many are seated.
+spectators nearby** is off in **Options**. On foot, you can hear players at up
+to three tables. Your browser connects within 14 m of each table's centre
+and stays connected until 16 m. **Watch** gives one table priority and keeps
+it connected wherever you walk. Its sounds and voices still fade with
+distance, from full within 4.5 m to silence by 16 m or on another floor.
+Listening this way requires no microphone or **Join voice**.
+The players see how many are listening beside how many are seated.
 
 A seat taken during a hand is not dealt in. When that hand ends it either
 posts a live big blind and plays the next hand, or waits for the big blind to

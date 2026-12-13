@@ -596,17 +596,44 @@
       practice = { awaiting: true, waiting: false, bots: rules[table].state.seats.filter(p => p?.bot).length }; practiceRest = saved();
       mine = j; pose(); sync(table);
     };
+    const movedChips = hand => hand.paid !== hand.bet;
     const award = (i, s) => {
-      sound("chip");
+      let collected = false, ownWin = false;
       for (let j = 0; j < s.seats.length; j++) {
         const player = s.seats[j];
-        if (!player || player.bot) continue;
+        if (!player) continue;
+        if (player.hands.some(movedChips) || player.extras?.some(movedChips)) collected = true;
+        if (player.bot) continue;
         const profit = R.paid(player) - R.staked(player);
-        if (profit > 0) won(i, player.name, profit, j === mine);
+        if (profit > 0) {
+          if (j === mine) ownWin = true;
+          won(i, player.name, profit, j === mine);
+        }
       }
+      sound(ownWin ? "win" : collected ? "pot" : "chip");
     };
-    const wins = (i, s, before) => {
-      if (!before || before.phase === "result" || s.phase !== "result" || table !== i) return;
+    // Count only fresh stakes, once per snapshot even when the practice bots bet together. Moving wagers
+    // into hands at the deal, topping up a stack and getting paid never put new chips on the felt.
+    const wagers = (s, before) => {
+      const count = BL.pokerChips.betCount;
+      let n = 0;
+      for (let j = 0; j < s.seats.length; j++) {
+        const p = s.seats[j], was = before.seats[j];
+        if (!p || !was || p.name !== was.name) continue;
+        if (s.phase === "bets") {
+          n += count(p.wager - was.wager, true);
+          for (let k = 0; k < R.SIDES.length; k++) n += count((p.sides?.[k] || 0) - (was.sides?.[k] || 0), true);
+        } else {
+          for (let k = 0; k < p.hands.length; k++) n += count(p.hands[k].bet - (was.hands[k]?.bet || 0), true);
+          for (let k = was.extras?.length || 0; k < (p.extras?.length || 0); k++) n += count(p.extras[k].bet, true);
+        }
+      }
+      if (n) sound("bet", n);
+    };
+    const changes = (i, s, before) => {
+      if (!before || before.phase === "result" || table !== i) return;
+      if (!document.hidden && s.round === before.round && s.version > before.version) wagers(s, before);
+      if (s.phase !== "result") return;
       if (models[i].dealer.busy) pendingWin = s;
       else award(i, s);
     };
@@ -615,7 +642,7 @@
       if (practice?.next && i === table && rules[i].setRules(practice.next)) { practice.bots = rules[i].setBots(practice.next.bots, botName(i)); practice.next = null; }
       views[i] = rules[i].snapshot(); revisions[i] = views[i].version;
       models[i].sync(views[i], checkpoint || (calm() ? "calm" : false)); directoryAt(i);
-      if (i === table && !link) wins(i, views[i], before);
+      if (i === table && !link && !checkpoint) changes(i, views[i], before);
       if (i === table) { if (mine >= 0 && !link) save(practiceRest + views[i].seats[mine].stack); paint(); }
     };
     const open = (i, chair=-1, check=null) => {
@@ -645,7 +672,7 @@
             checkingSeat = false;
             if (mine < 0 && !live.pending) movedSeat();
           }
-          wins(i, live.game, previous?.game);
+          changes(i, live.game, previous?.game);
           if (request >= 0) { const j = request; request = -1; if (live.leaving) send({ t: "sit", seat: j }); else if (mine < 0) { if (!R.canTake(live.game,j,false)) movedSeat(); else sit(j,seatCheck); } }
           paint();
         } });
@@ -824,7 +851,7 @@
         if (sitPrompt.hidden !== taken) sitPrompt.hidden = taken;
       }
       for (let i = 0; i < places.length; i++) {
-        const dealer = models[i].dealer, changed = dealer.changed, cards = dealer.cards, riffles = dealer.riffles;
+        const dealer = models[i].dealer, changed = dealer.changed, cards = dealer.cards, riffles = dealer.riffles, landed = dealer.landed;
         const distance2 = (camera.position.x - places[i].x) ** 2 + (camera.position.z - places[i].z) ** 2;
         const focused = i === table || i === railAt;
         models[i].chipDetail(compact && !focused && distance2 > 14*14);
@@ -837,6 +864,8 @@
           if (pendingWin && !dealer.busy) {
             const result = pendingWin; pendingWin = null; award(i, result);
           }
+          // Early settlements (a bust, surrender or side bet) also have a hand sliding chips across the felt.
+          if (dealer.landed !== landed) sound("chip", dealer.landed - landed);
         }
         if (!secure || link && i === table || summaries[i] && i !== table) continue;
         const t = rules[i];

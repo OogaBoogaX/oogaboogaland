@@ -1,5 +1,5 @@
 // Package the approved, already mixed WAVs; this is an authoring tool, never part of a build.
-// Usage: node scripts/poker-foley.mjs <review/v2 directory>. Requires the host's ffmpeg.
+// Usage: node scripts/poker-foley.mjs <approved WAV directory>. Requires the host's ffmpeg.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -8,16 +8,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const input = process.argv[2];
-if (!input) throw new Error("Pass the approved review/v2 directory");
-// The chip landing alternates takes A and B (`chip`, `chipb`), and a bet rotates through takes A, B and C, each cut
-// before its second hit (`bet`, `betb`, `betc`: the `-short` WAVs, made from bet.wav, bet-2.wav and bet-3.wav with
-// ffmpeg's atrim and a 50 ms afade, ending at 0.22, 0.30 and 0.29 s); poker-foley.js `VARIANTS` plays them in turn.
-// The expiry's bell is turn-bell.wav cut to 0.7 s with a 0.35 s afade (`turn-bell-short`).
+if (!input) throw new Error("Pass the approved WAV directory");
+// The numbered mono takes use their row on the Ember Den listening board (03 is Deal 2).
 const files = {
-  riffle: "shuffle-short", card: "deal-3", chip: "chip", chipb: "chip-2", bet: "bet-1-short", betb: "bet-2-short", betc: "bet-3-short",
-  check: "check-3", fold: "fold-3",
-  turn: "your-turn", alert: "low-time", bank: "time-bank", expired: "turn-bell-short", allin: "all-in",
-  win: "win", pot: "pot", room: "casino-room"
+  riffle: "01-riffle", card: "03-card", chip: "07-chip", chipb: "08-chipb", bet: "09-bet", betb: "10-betb", betc: "11-betc",
+  check: "06-check", fold: "fold-3",
+  turn: "your-turn", alert: "low-time", bank: "time-bank", expired: "turn-bell-short", allin: "12-allin",
+  win: "win", pot: "13-pot", room: "casino-room"
 };
 const clips = {}, sources = {};
 const scratch = mkdtempSync(join(tmpdir(), "poker-foley-"));
@@ -25,7 +22,9 @@ try {
   for (const [key, file] of Object.entries(files)) {
     const path = join(input, file + ".wav");
     const encoded = join(scratch, key + ".mp3");
-    const result = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", path, "-map_metadata", "-1",
+    // Copy mono to both channels at the audition level. ffmpeg's default upmix loses 3 dB per channel.
+    const stereo = /^\d\d-/.test(file) ? ["-af", "pan=stereo|c0=c0|c1=c0"] : [];
+    const result = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", path, "-map_metadata", "-1", ...stereo,
       "-ac", "2", "-ar", "48000", "-c:a", "libmp3lame", "-b:a", "160k", encoded]);
     if (result.error || result.status) throw result.error || new Error(result.stderr.toString());
     clips[key] = readFileSync(encoded).toString("base64");

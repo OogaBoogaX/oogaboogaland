@@ -7,14 +7,19 @@ Ooga Booga Land is public domain under [The Ooga Booga License](LICENSE). Third-
 The approved table sounds and casino room bed (`src/js/poker-foley-data.js`) use recordings published under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/):
 
 - Kenney Vleugels / Kenney.nl, [Casino Audio 1.1](https://kenney.nl/assets/casino-audio): cards and chips, from the author's original OGG archive.
-- Breviceps, [Shuffle cards](https://freesound.org/people/Breviceps/sounds/447918/): riffle shuffle.
-- thatkellytrna, [Knock on Wood.wav](https://freesound.org/people/thatkellytrna/sounds/425780/): checks and attention knocks.
+- SilverDubloons recorded the [riffle shuffle](https://freesound.org/people/SilverDubloons/sounds/817570/).
+- Vrymaa recorded the [deal](https://freesound.org/people/Vrymaa/sounds/734631/).
+- Pixel_Stick recorded the [check tap](https://freesound.org/people/Pixel_Stick/sounds/838083/).
+- Flip_Book recorded the [chip landings, first two bets and pot](https://freesound.org/people/Flip_Book/sounds/850378/).
+- fartheststar recorded the [third bet with clay chips](https://freesound.org/people/fartheststar/sounds/201808/).
+- Joma86 recorded the [all-in push](https://freesound.org/people/Joma86/sounds/532861/).
+- thatkellytrna recorded the [attention knocks](https://freesound.org/people/thatkellytrna/sounds/425780/).
 - blukotek, [ticking of the clock 01.wav](https://freesound.org/people/blukotek/sounds/412751/): low-time and time-bank ticks.
 - tonmayster, [desk bell center.mp3](https://freesound.org/people/tonmayster/sounds/685111/): expiration bell.
 - craigsmith, [G16-05-Casino Ambience.wav](https://freesound.org/people/craigsmith/sounds/438129/): vintage casino room bed.
 - Breviceps, [Busy Room Ambience / People talking in background #2](https://freesound.org/people/Breviceps/sounds/465699/): distant crowd texture.
 
-Freesound inputs are the publicly available HQ MP3 previews, not WAV masters. Edits include trims, filtering, level matching, fades, panning, sequencing and ambience layering. The approved mixes are encoded as 160 kbps stereo MP3; Take C is used for dealing, checks and folds; takes A and B for single chips, and A, B and C, trimmed, for bets. See [poker sound mapping](docs/poker-sounds.md).
+Freesound inputs are the publicly available HQ MP3 previews. Edits include trims, filtering, level matching, fades, panning, sequencing and ambience layering. The approved mixes are encoded as 160 kbps stereo MP3. See the [poker sound mapping](docs/poker-sounds.md) for the selected takes.
 
 ## Music
 

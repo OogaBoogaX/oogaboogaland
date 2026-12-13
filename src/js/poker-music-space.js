@@ -6,7 +6,7 @@
   const roll = (d, r) => d >= r ? 0 : .5 + .5 * Math.cos(Math.PI * d / r);
   const spatial = (ear, out) => {
     const { x, z, y = 0, car = null, place } = ear;
-    out.pan = out.damp = 0;
+    out.pan = out.damp = out.stringPan = out.stringDamp = 0;
     if (car != null) {
       const t = min(1, max(0, car / b.deck));
       out.jazz = t === 1 ? 0 : Math.cos(halfPi * t);
@@ -31,6 +31,23 @@
       // The entire ice slab radiates. A point immediately beyond a corner recedes diagonally.
       const deck = Math.hypot(max(0,-BL.pokerTreasuryLayout.outline.clearance(x,z)), y-b.deck);
       out.strings = roll(deck, 26);
+    }
+    // Each band has a broad stereo image up close. Across the room the direct sound falls away
+    // into a quieter, darker wash. The lift keeps its centred, equal-power crossfade.
+    if (car == null && out.jazz > 0) {
+      const dx = BL.pokerTerrace.serviceX - x, dz = -34 - z, d = Math.hypot(dx, dz);
+      const far = 1 - 1 / (1 + (d / 29) ** 2);
+      out.jazz *= 1 - .43 * far;
+      out.damp += .32 * far * (1 - out.damp);
+      if (place === "hall") out.pan = .38 * (dz * ear.fx - dx * ear.fz) / max(7, d);
+      else if (place === "vault") out.pan = .48 * ((b.z1 - z) * ear.fx + x * ear.fz) / max(5, Math.hypot(x, b.z1 - z));
+    }
+    if (car == null && out.strings > 0) {
+      const dz = BL.pokerTreasuryLayout.outline.stageZ - z, d = Math.hypot(x, dz, y - b.deck);
+      const far = 1 - 1 / (1 + (d / 18) ** 2);
+      out.strings *= 1 - .48 * far;
+      out.stringDamp = .4 * far;
+      out.stringPan = .46 * (dz * ear.fx + x * ear.fz) / max(7, d);
     }
     return out;
   };

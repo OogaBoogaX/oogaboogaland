@@ -145,7 +145,7 @@
     const acknowledge = sign => { ack = sign; ackUntil = time + 1.4; changed++; };
     let time = 0, next = 0, end = 0, shuffleAt = -Infinity, riffle = -1;
     let part = -1, cueRound = -1, cueSeat = -1, cuePart = -1, cueAt = -Infinity, still = false;
-    let round = -1, turn = -1, changed = 0, cards = 0, riffles = 0, peeked = -1;
+    let round = -1, turn = -1, changed = 0, cards = 0, riffles = 0, landed = 0, peeked = -1;
     let resting = false;
     const chipSlides = [];
     agent.chest.rotation.x = D.LEAN;
@@ -411,7 +411,7 @@
           wanted[5] = sourceZ + .30*(c.node.position.z-sourceZ);
         }
         if (u < 1) chipSlides[sliding++] = c;
-        else if (c.collect) c.node.visible = false;
+        else { landed++; if (c.collect) c.node.visible = false; }
       }
       chipSlides.length = sliding;
       // Invite the next hand only once its cards and the previous player's signal have landed.
@@ -449,7 +449,7 @@
         return n.shown !== undefined ? n.position : null;
       },
       shown(id) { return lanes[id].filter(n => n.shown !== undefined).map(n => n.shown); },
-      get changed() { return changed; }, get cards() { return cards; }, get riffles() { return riffles; } };
+      get changed() { return changed; }, get cards() { return cards; }, get riffles() { return riffles; }, get landed() { return landed; } };
   };
   // How far along the edge split hand `k` of `n` at seat `j` stands from the seat's middle (its chips line up under it, blackjack-floor.js).
   const handAt = (k, n, j) => n > 1 ? (k - (n - 1) / 2) * GAP[n] + SHIFT[j] : 0;
