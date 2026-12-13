@@ -56848,7 +56848,8 @@ const raceRigChecks = async () => {
     // Attenuate distant underwater piers only for views above the moonlit surface.
     // The Genesis Vault adds the opt-in uFrostSkin mineral pass to the shared fragment shader.
     // The bear and its carved stand use the same frost palette inside the rotating ice volume.
-    "fee30416504b50fcdcff84d5448c0fef008afe745cd645d880da46fecc430741",
+    // The bear now varies the ice tilt continuously across the surface.
+    "a0e35724da7aa9bfb74664e9c84c2df6ada07d8e77d118fad9c0ffbe8284ed23",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));

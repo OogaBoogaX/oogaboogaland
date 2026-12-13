@@ -284,8 +284,8 @@
       const pulse=blockAge<3200?Math.sin(Math.PI*blockAge/3200):0;
       carving.glow=mount.glow=1+1.6*pulse;
       pedestal.rotation.y=yaw;cosine=Math.cos(yaw);sine=Math.sin(yaw);
-      // The quote runs along local +x on the bull. The bear's nose points along +z.
-      quote(snap,now,camera,yaw-Math.PI/2);
+      // The bear faces local +z. Put BTC / USD on its right-facing profile.
+      quote(snap,now,camera,yaw+Math.PI/2);
     };
     return {pedestal,surfaceAt,iceAt,update};
   };
