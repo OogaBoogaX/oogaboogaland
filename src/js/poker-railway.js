@@ -206,7 +206,7 @@
     const ctx=canvas.getContext("2d"),H=canvas.height*512/canvas.width;
     ctx.scale(canvas.width/512,canvas.width/512);
     const surface=g.imageSurface={canvas,rect:[-w/2,-h/2,w,h],smooth:true,version:0};
-    add(root,g,x,y,z,yaw);
+    const face=add(root,g,x,y,z,yaw);
     const paint=(a,b="")=>{
       const wash=ctx.createLinearGradient(0,0,0,H);
       wash.addColorStop(0,"#080d10");wash.addColorStop(.21,"#243336");
@@ -223,7 +223,7 @@
       if(b){ctx.fillStyle=gold;ctx.font="bold "+Math.min(38,H*.199)+"px monospace";ctx.fillText(b,256,H*.73,456);}
       surface.version++;
     };
-    paint(title,line);return paint;
+    paint.face=face;paint(title,line);return paint;
   };
   const arch=(p,x,y,z,w,h,depth)=>{
     for(const s of [-1,1])p.push(box(x+s*w,y+h*.5,z,.28,h,depth,iron),box(x+s*w,y+h-.2,z,.46,.26,depth+.14,gold));
@@ -243,7 +243,10 @@
     else BL.pokerCrowd.dressStaff({agent:a,parts:a.parts,type:"pitBoss"});
     yield;
     const p=[],hat=driver?blue:agentAtWindow?red:iron;
-    if(cook){
+    if(role===-2){
+      p.push(drum(0,0,0,.43,.055,copper),drum(0,.05,0,.36,.21,gold),drum(0,.26,0,.27,.06,copper),
+        box(0,.18,.34,.247,.237,.12,iron),box(0,.18,.41,.173,.155,.047,cream,1));
+    }else if(cook){
       p.push(drum(0,0,0,.338,.22,"#ffefd6"));
       for(let j=0;j<9;j++){
         const t=j*2*pi/9;
@@ -659,7 +662,12 @@
     const driver=yield* clerk(loco,-1.19,2.13,3.17,-pi/2,0,.65);yield;
     board(loco,-1.714,1.93,3.1,-pi/2,2.29,.77,"THE SOVEREIGN","U.S. TREASURY · 1789");
     const gear=yield* BL.pokerRailwayModels.runningGear(loco,lite);
-    const coach=[box(0,1.63,0,3.47,1.6,9.3,red),box(0,3.98,0,3.68,.36,9.5,iron),box(0,2.36,0,3.56,.1,9.34,gold),
+    // Brass sill and louvred firebox. The firelight stays inside the cab.
+    const live=add(loco,mesh(box(0,2.77,2.22,2.9,.53,.09,fire,1)));
+    const grate=[];
+    for(let i=-8;i<=8;i++)grate.push(box(i*.17,2.77,2.3,.076,.59,.093,iron));
+    add(loco,mesh(...grate));
+    const coach=[box(0,1.63,0,3.47,1.6,9.3,"#14443e"),box(0,3.98,0,3.68,.36,9.5,iron),box(0,2.36,0,3.56,.1,9.34,gold),
       box(0,3.11,0,3.21,1.5,9.19,cream,.89),box(0,1,0,1,.34,10.5,iron)];
     for(const s of [-1,1]){
       for(let j=-3;j<=3;j++)coach.push(box(s*1.65,3.1,j*1.47,.17,1.54,.23,wood),
@@ -673,29 +681,89 @@
       coach.push(box(0,4.392,j*1.332,2.14,.047,.066,gold));
       if(j%2===0)coach.push(drum(0,4.39,j*1.332,.239,.121,iron,.51,8),drum(0,4.507,j*1.332,.271,.04,gold,.59,8));
     }
-    const body=mesh(...coach),train=[loco];yield;
+    const body=mesh(...coach),train=[loco],windows=[],flares=[];
+    const cladding=[];
+    for(const s of [-1,1]){
+      cladding.push(box(s*1.747,1.73,0,.02,1.17,7.14,"#b12027",.63));
+      for(const y of [1.18,2.27])cladding.push(box(s*1.767,y,0,.03,.044,7.15,gold));
+      for(let k=-3;k<=3;k++)cladding.push(box(s*1.772,1.74,k*1.17,.033,1.03,.031,copper));
+    }
+    const crimson=mesh(...cladding),spark=spill(2.19,1.52);
+    spark.imageSurface.blend="add";yield;
     body.tintedMetal=.38;
-    const panes=[compartments(21),compartments(42)];yield;
+    const panes=[compartments(21),compartments(42)],wash=spill(13.6,3.76),pulse=[];
+    wash.imageSurface.blend="add";yield;
     for(let i=1;i<=cars.length+3;i++){
       const n=add(root,body);train.push(n);if(i%4===0)yield;
-      for(const s of [-1,1])add(n,panes[(i+(s>0?1:0))%2],s*1.614,3.09,0,s*pi/2);
-      if(!lite)board(n,-1.744,1.71,0,-pi/2,5.2,.95,(cars[i]||"INTEREST DUE").toUpperCase());
+      for(const s of [-1,1])windows.push(add(n,panes[(i+(s>0?1:0))%2],s*1.614,3.09,0,s*pi/2));
+      pulse.push(add(n,wash,-1.84,3.02,0,-pi/2));
+      if(i>=cars.length){
+        add(n,crimson);flares.push(add(n,spark,-1.8,1.08,-4.91,-pi/2));
+        board(n,-1.8,1.71,0,-pi/2,4.57,.91,"+ $1  /  YEAR","INTEREST","#ffb258");
+      }
+      if(!lite && i<cars.length)board(n,-1.744,1.71,0,-pi/2,5.2,.95,cars[i].toUpperCase());
     }
+    // Shattered amber glints on the basin, clipped by its walkable piers.
+    const glints=[],reflections=[],vents=[],embers=[];
+    for(let j=0;j<24;j++){
+      const u=j/24;
+      glints.push(box(-u*4,0,3.9*Math.sin(j*17.71),.032+u*.042,.009,.19+.52*(1-u),j%4?"#d98d41":"#ffd785",.78));
+    }
+    const streak=mesh(...glints);
+    for(let j=1;j<train.length;j++)reflections.push(add(root,streak,0,BL.pokerFloor.TOP+.034,0));
+    for(let j=0;j<(lite?4:8);j++)vents.push(add(loco,plume));
+    const coal=mesh(box(0,0,0,.039,.062,.041,fire,1));
+    for(let j=0;j<(lite?4:11);j++)embers.push(add(loco,coal));
     const steam=[],sparks=[];
     const fleck=mesh(box(0,0,0,.05,.06,.32,fire,1));
     for(let i=0;i<(lite?5:14);i++){steam.push(add(root,plume));sparks.push(add(loco,fleck));}
-    return (distance,t,brake,extra,calm)=>{
+    const jets=[];
+    for(let i=0;i<(lite?4:10);i++)jets.push(add(loco,plume));
+    return (distance,t,brake,extra,calm,impact=-1,age=-1)=>{
       // Arc length of the shallow parabolic track, through the cubic term.
       const front=62-distance%280,spin=-front*(1+.000006*front*front)/.9;
       for(let i=0;i<train.length;i++){
-        const n=train[i],z=front+i*(10-.21*brake);
+        // During the cutaway the tail approaches as one coupled rake.
+        const gap=i>=cars.length && impact>=0?Math.max(0,1-impact)*6:0;
+        const n=train[i],z=front+i*(10-.21*brake)+gap;
         n.visible=Math.abs(z)<54 && i<cars.length+extra;
+        if(i)reflections[i-1].visible=n.visible && Math.abs(z)>11;
         if(!n.visible)continue;
+        if(i){
+          const wave=calm?0:Math.max(0,1-Math.abs(age-16-i*.49)*1.4);
+          const glint=reflections[i-1];
+          glint.position.z=z;glint.position.x=trackX(z)-2.2;
+          glint.scale.z=.93+.12*Math.sin(t*3+i);
+          glint.glow=.61+.19*Math.cos(t*4+i)+wave*1.84;
+          pulse[i-1].visible=wave>0;pulse[i-1].glow=wave*2.74;
+          windows[2*i-2].glow=windows[2*i-1].glow=1+wave*2.6;
+          if(i>=cars.length)flares[i-cars.length].glow=impact<0?0:Math.max(0,1-Math.abs(impact-1)*3)*4;
+        }
         n.position.x=trackX(z);n.position.y=4.1;n.position.z=z;n.rotation.y=Math.atan(.006*z);
       }
       if(loco.visible){
         bell.rotation.x=calm?0:.46*Math.sin(t*4.8);
-        gear(spin);
+        gear(spin+(calm?0:brake*.047*Math.sin(t*36)));
+        for(let j=0;j<vents.length;j++){
+          const n=vents[j],side=j%2?1:-1,u=(t*1.63+j*.32)%1;
+          n.visible=!calm && (brake>.24 || Math.sin(spin+side*1.8)>.41);
+          n.position.x=side*(.68+u*.64);n.position.y=3.92+1.59*u;n.position.z=-.48+u*u;
+          n.rotation.y=-pi/2;n.rotation.z=u+side;
+          n.scale.x=.099+.51*u;n.scale.y=.33+.64*u;n.smokeOpacity=.67*(1-u);
+        }
+        for(let j=0;j<embers.length;j++){
+          const n=embers[j],u=(t*1.24+j*.39)%1;
+          n.visible=!calm;n.position.x=Math.sin(j*19+u*.43)*1.33;n.position.z=2.36;
+          n.position.y=2.56+u*.77;n.glow=2.1*(1-u);
+        }
+        live.glow=calm?1:1.3+.3*Math.sin(t*11);
+        for(let i=0;i<jets.length;i++){
+          const n=jets[i],s=i%2?1:-1,u=(t*1.86+i*.39)%1;
+          n.visible=!calm && (brake>.05 || Math.sin(spin*2+s)>.32 || u>.44);
+          n.position.x=s*(1.65+u*1.73);n.position.y=.73+u*u*.93;n.position.z=-3.62+u*1.69;
+          n.rotation.y=-pi*.27;n.rotation.z=i+u;
+          n.scale.x=n.scale.y=.16+u*(.78+brake);n.smokeOpacity=(1-u)*(.38+brake*.46);
+        }
         driver.pose(t,calm,false,brake,-.2);
       }
       for(let i=0;i<steam.length;i++){
@@ -953,19 +1021,53 @@
       drum(8.51,1.25,-4.88,.033,.072,cream),box(7.64,1.079,-4.9,.47,.052,.29,cream));
     board(root,8,.58,-4.61,0,2.25,.53,"STATION 21");
     flush();yield;
-    const bays=[],departure=board(root,11.8,3,-6.53,0,3.23,.79,"NIGHT EXPRESS","BOARD NOW");
-    const edition=panel(1.92,1.26,640,420,c=>{
-      c.fillStyle="#f4deb2";c.fillRect(0,0,640,420);
-      c.strokeStyle="#613627";c.lineWidth=5;c.strokeRect(12,12,616,396);
-      c.fillStyle="#282126";c.textAlign="center";c.font="bold 69px Georgia,serif";c.fillText("The Night Edition",320,92,570);
-      c.fillRect(35,114,570,4);c.fillRect(35,122,570,2);
-      c.font="bold 39px Georgia,serif";c.fillText("Why Nothing Stops This Fiscal Train",320,179,562);
-      c.font="bold 34px monospace";c.fillText("LYN ALDEN  /  SEP 2024",320,237);
-      c.translate(44,276);c.scale(1.15,1.15);vignette(c,4);
+    // Five inspection rails. Readings are local to the visitor. The
+    // signed-in room and the live block register never see a test result.
+    const nonce=add(root,null,36.19,2.42,3.4,-pi/2);
+    add(nonce,mesh(ring(0,0,0,.38,.052,gold),ring(0,0,0,.297,.021,copper)));
+    const pointer=add(nonce,mesh(box(0,.171,0,.043,.327,.053,cream,1),ring(0,0,0,.068,.023,gold)),0,0,.086);
+    for(let k=-1;k<=1;k++)board(nonce,.48*Math.sin(k),.48*Math.cos(k),.07,0,.254,.169,String(2+k));
+    let digit=0;
+    const indicators=[],leaves=[],values=[-1,-1,-1,-1,-1];
+    const port=mesh(box(0,0,0,.117,.129,.055,"#7dfbdd",1)),bar=mesh(
+      box(0,0,0,1.03,.132,.061,"#a8321f",.85),box(0,.072,0,1.06,.025,.07,gold));
+    const bays=[],departure=board(root,11.8,3.31,-6.53,0,3.23,.79,"NIGHT EXPRESS","BOARD NOW");
+    // Keep the complete front page inside the central column, even when
+    // the platform fills a portrait view at the first OPEN prompt.
+    const edition=panel(1.92,1.26,960,630,c=>{
+      c.fillStyle="#14272b";c.fillRect(0,0,960,630);
+      c.strokeStyle="#bea36b";c.lineWidth=4;c.strokeRect(10,10,940,610);
+      for(const x of [133,827]){
+        c.save();c.translate(x,315);c.strokeRect(-101,-282,202,564);
+        for(const side of [-1,1]){
+          c.beginPath();c.moveTo(-82,side*82);c.lineTo(0,side*257);c.lineTo(82,side*82);c.stroke();
+          c.fillStyle="#d5a14f";c.fillRect(-3,side*153-45,6,90);
+        }
+        for(const r of [90,80,28]){
+          c.beginPath();c.arc(0,0,r,0,2*pi);c.stroke();
+        }
+        for(let i=0;i<12;i++){c.rotate(pi/6);c.fillRect(-3,34,6,39);}
+        c.restore();
+      }
+      c.fillStyle="#ebce97";c.fillRect(256,16,448,598);
+      c.fillStyle="#ffebc5";c.fillRect(265,24,430,582);
+      c.fillStyle="#282126";c.textAlign="center";c.font="bold 47px Georgia,serif";
+      c.fillText("The Night Edition",480,92,392);
+      c.fillRect(284,112,392,4);c.fillRect(284,120,392,2);
+      c.font="bold 28px monospace";c.fillText("8 SEPTEMBER 2024",480,161);
+      c.font="bold 49px Georgia,serif";c.fillText("Why Nothing",480,244);
+      c.fillText("Stops This",480,300);c.fillText("Fiscal Train",480,356);
+      c.font="bold 31px monospace";c.fillText("LYN ALDEN",480,419);
+      c.fillRect(284,452,392,3);c.fillRect(284,574,392,3);
+      c.translate(288,478);c.scale(.8,.8);vignette(c,4);
     });
-    add(root,edition,11.8,1.68,-6.37);
-    p.push(box(11.8,1.68,-6.43,2.02,1.36,.09,copper),box(11.8,1.95,-6.68,2.23,2.25,.17,blue));
-    for(const x of [10.76,12.84])p.push(box(x,1.72,-6.62,.105,3.44,.11,copper),
+    // The newspaper is also the platform gate. Lower the framed panel
+    // between the guide posts before the funicular reaches the sill.
+    const gate=add(root,null);
+    add(gate,edition,11.8,1.68,-6.37);
+    add(gate,mesh(box(11.8,1.68,-6.43,2.02,1.36,.09,copper),box(11.8,1.32,-6.68,3.02,2.46,.17,blue),
+      box(11.8,2.52,-6.57,3.04,.066,.25,gold)));
+    for(const x of [10.25,13.51])p.push(box(x,1.72,-6.62,.105,3.44,.11,copper),
       box(x,.16,-6.62,.21,.32,.21,iron),box(x,.34,-6.62,.22,.06,.22,gold));
     let remaining=-1;
     board(root,-.215,3.58,4,-pi/2,4.16,1.02,"STATION  21","SOVEREIGN   /   FOUNDRY");
@@ -977,6 +1079,14 @@
     for(let j=0;j<5;j++){
       const z=3.4+j*6.3;
       p.push(box(35.45,.014,z,1.76,.027,1.97,blue),box(35.45,.031,z,1.57,.016,1.76,"#206267",.74));
+      const rack=add(root,null,36.204,1.81,z,-pi/2);
+      add(rack,mesh(box(0,0,0,2.24,.257,.073,iron),box(0,.137,0,2.32,.025,.091,gold),
+        box(0,-.137,0,2.32,.025,.091,gold)));
+      for(let k=0;k<12;k++)indicators.push(add(rack,port,(k-5.5)*.174,0,.071));
+      if(j===4)for(const s of [-1,1]){
+        const hinge=add(rack,null,s*1.044,0,.139);
+        add(hinge,bar,-s*.517,0,0);leaves.push(hinge);
+      }
       bays.push(board(root,36.32,1.27,z,-pi/2,2.75,.68,(j+1)+"  "+engines[j].toUpperCase(),prompts[j]));
       arch(p,32,0,z-3,4.91,4.65,.42);
       p.push(box(32,8.67,z,.26,.34,6.4,copper),box(28.25,4.03,z,.18,.18,6.4,gold));
@@ -1022,6 +1132,14 @@
       glyphs.push(row);
     }
     yield;
+    // A flush copper return from the engines to the foot of the viaduct.
+    const race=[],inlay=mesh(box(0,0,0,1.08,.019,.079,fire,1)),pipes=[];
+    for(let j=0;j<32;j++){
+      const z=j<18?28.6-j*1.4:4,x=j<18?34.6:34.6-(j-17)*1.24;
+      pipes.push(box(x,.022,z,j<18?.144:1.26,.032,j<18?1.42:.144,copper));
+      race.push(add(root,inlay,x,.045,z,j<18?pi/2:0));
+    }
+    add(root,mesh(...pipes));
     const parcels=lite?3:7;
     for(let i=0;i<5;i++){
       for(let k=0;k<parcels;k++)jets.push(add(root,vapour,40,6.4,5.14+i*6.3,-pi/2));
@@ -1081,9 +1199,26 @@
     const shuttle=add(root,mesh(...cage));
     board(shuttle,0,.426,1.61,0,2.25,.56,"STATION  21","NIGHT EXPRESS");
     shuttle.visible=false;
-    const update=(t,age,seed,calm,round)=>{
+    const update=(t,age,seed,calm,round,dt)=>{
       work(t,age,round);
+      pointer.rotation.z=calm?digit:BL.math.damp(pointer.rotation.z,digit,16,dt);
+      for(let j=0;j<5;j++){
+        const value=values[j];
+        for(let k=0;k<12;k++){
+          const on=j===0?(value>>(11-k))&1:k<value;
+          indicators[12*j+k].glow=value<0?.26:on?1.74:.085;
+        }
+      }
+      for(let j=0;j<2;j++){
+        const n=leaves[j],angle=(j?-1:1)*(values[4]===0?0:1.36);
+        n.rotation.z=calm?angle:BL.math.damp(n.rotation.z,angle,14,dt);
+      }
       const party=age>=0 && age<30,beat=party && !calm;
+      for(let j=0;j<race.length;j++){
+        const u=Math.abs(age-9.5-j*.187);
+        race[j].visible=beat && u<1.21;
+        if(race[j].visible)race[j].glow=(1.21-u)*2.49;
+      }
       for(let i=0;i<5;i++){
         for(let k=0;k<parcels;k++){
           const u=(age-9-i*.69-k*.21)/4,n=jets[i*parcels+k];
@@ -1119,15 +1254,27 @@
         n.position.x=32+Math.cos(a)*(1-u)*(rare?11:6);n.position.y=.25+u*6+Math.sin(pi*u)*6;n.position.z=4+25*u+Math.sin(a)*3;
       }
     };
-    const dispatch=(front,t,calm,speaking)=>{
+    const miner=yield* clerk(root,36.76,0,30.48,-pi/2,-2);
+    const dispatch=(front,t,calm,speaker,block,age)=>{
+      departure.face.scale.y=calm || age<17 || age>19?1:Math.max(.024,Math.abs(Math.cos((age-17)*pi*.5)));
+      miner.pose(t,calm,speaker===-2);
+      if(block){
+        if(remaining!==-block)departure("BLOCK  "+block,"WITNESSED AT STATION 21");
+        remaining=-block;
+      }
       const next=calm?0:Math.ceil(((front-4+280)%280)*52.5/280);
-      if(next!==remaining){
+      if(!block && next!==remaining){
         remaining=next;
         departure("NIGHT EXPRESS",next?"NEXT PASS   /   "+next+" S":"AT THE VIADUCT");
       }
-      cashier.pose(t,calm,speaking,calm?0:Math.max(0,1-Math.abs(front-4)*.09));
+      cashier.pose(t,calm,speaker===-1,calm?0:Math.max(0,1-Math.abs(front-4)*.09));
     };
-    return {shuttle,reading:(j,line)=>bays[j]((j+1)+"  "+engines[j].toUpperCase(),line||prompts[j]),update,dial,mark,stars,engrave,dispatch};
+    const reading=(j,line,value=-1,k=1)=>{
+      if(!j)digit=1-k;
+      values[j]=value;
+      bays[j]((j+1)+"  "+engines[j].toUpperCase(),line||prompts[j]);
+    };
+    return {shuttle,gate,reading,update,dial,mark,stars,engrave,dispatch};
   };
   const build=function* (parent,lite,vapour){
     const root=add(parent,null,edge);root.visible=false;

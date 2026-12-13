@@ -15195,7 +15195,9 @@ const raidChecks = async () => {
       // happened in the window's own collection the sim's code would run unoptimized, boxing every number, until it was
       // optimized again, hundreds of kilobytes that depend on what ran before this check.
       fullGc();
-      drive[phase](phase === "PLAY" || phase === "CLIMB" ? 100000 : 20000);   // the warm-up: shorter, the code is not yet optimized
+      // CLEAR hands over only once every 721 steps. Warm up several hundred hand-overs so V8 can optimize
+      // the stand-in and its driver before we count bytes, even when this runs late in the full suite.
+      drive[phase](phase === "CLEAR" ? 200000 : phase === "OVER" ? 20000 : 100000);
       flush();
       await new Promise((resolve) => setTimeout(resolve, 20));
       const g0 = gcs, m0 = made, s0 = stubbed, t0 = camps[phase].sim.state.time, h0 = getHeapStatistics().used_heap_size, chunks = [];
@@ -41316,23 +41318,64 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       advance(.1);
       const boarded=j.aboard && Math.abs(p.x-R.cab)<1 && j.near()==="CAB" && !document.body.hasAttribute("data-poker-seated");
       act();press("Pull emergency brake");advance(.2);
-      act();press("Talk to Coal");press("Take the two tokens");press("Dining car · 10");advance(.1);
+      // Skip the cinematic while the brake is still resetting. The bill must
+      // already be available, and replacing one decision must undo its cost.
+      const ticket=()=>document.querySelector("dialog.rail-ticket[open]");
+      const reading=()=>ticket().querySelector("output").textContent;
+      act();press("Trace the bill to Treasury");press("Borrow $4");
+      const loan=ticket().textContent.includes("Debt $104");
+      press("Use the meal budget");
+      const cut=ticket().textContent.includes("Debt $100") && !ticket().textContent.includes("Debt $104");
+      press("Close");act();press("Talk to Coal");press("Take the two tokens");press("Dining car · 10");advance(.1);
       press("Keep the tokens and look for one more");press("See Gil · 7");press("Borrow one · repay two");
       press("Dining car · 10");press("Collect the hot bowl");press("Back to Coal");press("Tell him what the crew owes");
       press("Close");advance(.1);
       const fed=j.ticket.supper===7 && !!(j.ticket.badges&16384) && a.root.visible;
       act();press("Night ledger · 0/11");press("1  Treasury");press("Punch ticket");
       const refused=j.ticket.seals===0;
-      const choices=["4 coins","6 coins","5 coins","3 nurses","5 plates","10 units","80 coins","4 coins","2 members","2 plates","Centre"];
-      for(let i=0;i<choices.length;i++){
-        press(choices[i]);press("Punch ticket");press(i===10?"Last car":"Next car");advance(.1);
+      const actions=[
+        ["Meals +2","Meals +2","Meals +2","Rails +2","Rails +2","Rails +2","Rails +2"],
+        ["+ 1%","+ 1%","+ 1%","+ 1%"],["Retire","Add 1","Add 1","Add 1","Add 1","Add 1"],
+        ["East +1","East +1","West +1"],["Order plate","Launch","Order plate","Order plate","Order plate","Order plate","Launch"],
+        ["Buy bond","Credit 4"],["Wait","Wait","Bid now"],[],["Food 1","Care 1"],["Walk to tail","Buy plate","Buy plate"],
+        ["+1 minute","+1 block"]
+      ];
+      for(let i=0;i<actions.length;i++){
+        press("Punch ticket");
+        if(j.ticket.seals!==(1<<i)-1)throw Error("Early punch in car "+(i+1));
+        for(const label of actions[i])press(label);
+        if(i===7){
+          const rails=ticket().querySelectorAll("input");
+          for(let k=0;k<2;k++){rails[k].value=10*(k+1);rails[k].dispatchEvent(new Event("input"));}
+        }
+        press("Punch ticket");press(i===10?"Last car":"Next car");advance(.1);
       }
       const solved=j.ticket.seals===2047 && !!(j.ticket.badges&4096) && p.z>115;
       act();press("Open suitcase 6102");press("1933");advance(.1);
       const locked=j.open && !(j.ticket.badges&128);
       press("2009");advance(.1);act();press("Inspect Genesis computer");advance(.1);press("Close");
       const unlocked=!!(j.ticket.badges&128) && a.root.visible;
-      act();press("Exit at foundry");advance(.3);
+      act();press("Visit foundry · check a payout");press("3.226 BTC");
+      const reject=reading().includes("Reject block") && reading().includes("0.001 BTC");
+      press("3.225 BTC");
+      const allow=reading().includes("Reward allowed");
+      press("Ride to the last car");advance(4);press("Find the last satoshi");
+      const last=reading().includes("6,929,999") && reading().includes("1 sat");
+      press("Advance to fees only");
+      const fees=reading().includes("6,930,000") && reading().includes("0 sats");
+      press("Finish the journey");press("Another dollar borrowed");
+      const interest=reading().includes("same $100");
+      press("Another dollar of yearly interest");press("The loan tripled");
+      const principal=reading().includes("stayed at 50");
+      press("The rate rose from 2% to 6%");press("Yes, with more work");
+      const retry=ticket().lastElementChild.hidden;
+      press("No, nodes would reject the block");
+      const remembered=reading().includes("meal allowance") && !ticket().lastElementChild.hidden;
+      press("One last question");press("A fresh subsidy");
+      const noSubsidy=reading().includes("subsidy is zero") && !ticket().textContent.includes("Return to Station 21");
+      press("Senders’ existing bitcoin");
+      const paidFees=ticket().textContent.includes("collect fees") && ticket().textContent.includes("Return to Station 21");
+      press("Close");act();press("Exit at foundry");advance(.3);
       const landed=!j.aboard && p.x>R.edge+26;
       act();press("Rehearse block ceremony");advance(.45);
       const rehearsal=j.watching;act();advance(.1);
@@ -41342,7 +41385,10 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       press("Close");
       const before=j.ticket.run,now=BL.net.serverNow();
       j.block(now,901234,"a".repeat(64));j.block(now,901234,"a".repeat(64));
-      const once=before===0 && j.ticket.run===1;
+      const once=before===0 && j.ticket.run===1 && j.ticket.witnesses.length===1;
+      for(let i=1;i<=6;i++)j.block(now,901234+i,"b".repeat(64));
+      const stamps=j.ticket.witnesses;
+      const bounded=stamps.length===6 && stamps[0].height===901235 && stamps[5].height===901240;
       // A live ceremony is audible from the valves, never centred on a distant listener.
       p.x=0;p.z=0;
       const audio=d.poker.audio,rail=audio.rail,cues=[];
@@ -41350,7 +41396,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       try { j.step(.05,Math.ceil(now/4000)*4000+3500,false,true,false); }
       finally { audio.rail=rail; }
       const spatial=cues.length===1 && cues[0]>R.edge+32;
-      return {waits,doorway,backInside,mining,rates,transferSafe,cabSafe,boarded,spatial,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {waits,doorway,backInside,mining,rates,transferSafe,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }

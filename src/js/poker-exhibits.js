@@ -1,41 +1,136 @@
-// The night ledger. The dial, its display case and the ticket all use the same
-// discrete settings. Nothing here changes the live chain or a visitor's balance.
+// The night ledger. Visitor-operated models share the carriage display and
+// the local ticket. No model changes real money or the live chain.
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,R=BL.pokerRailway,pi=Math.PI;
   const {mesh,box,beam,ring,drum,add,panel,board,gold,copper,iron,cream,glass,red,wood}=R;
   const ink="#10161e",walnut="#412127",brass="#c99049",porcelain="#f5e7c8",jade="#18796b",amber="#ffae47";
-  // The centre detent is the starting position unless it solves the exhibit.
   const cases=[null,
-    ["The balance","Borrow exactly enough to fund 14 coins of spending with 10 in the vault.","Borrow",["2 coins","4 coins","6 coins"],["2 SHORT","FUNDED","2 LEFT"],1,"Borrowing covers the gap, but the treasury now owes four coins."],
-    ["The escapement","Refinance 100 coins at 6% for one year. Set aside only the interest.","Reserve",["2 coins","4 coins","6 coins"],["SHORT 4","SHORT 2","PAID"],2,"The next turn costs six coins. The principal still rolls over."],
-    ["The pension office","Three pensions pay 4 coins each. Workers contribute 7. Cover only the shortfall.","Top up",["5 coins","7 coins","9 coins"],["12 PAID","2 LEFT","4 LEFT"],0,"The three envelopes are full. Five coins came from outside the fund."],
-    ["The night ward","Each nurse can tend three beds. Staff all eight beds with the smallest team.","Staff",["2 nurses","3 nurses","4 nurses"],["6 BEDS","9 BEDS","12 BEDS"],1,"Nine places cover eight patients, with room for one emergency."],
-    ["The dry dock","Two rescue boats need four plates each. Three are in stock. How many should the yard order?","Order",["3 plates","4 plates","5 plates"],["6 TOTAL","7 TOTAL","8 TOTAL"],2,"Both ships can sail. The order was committed before the next budget vote."],
-    ["The press","A bank has 6 units in reserve. The central bank buys a bond from it for 4 more. What is the new balance?","Reserves",["4 units","6 units","10 units"],["4 UNITS","6 UNITS","10 UNITS"],2,"The bank now holds 10 units. Bitcoin miners cannot add to their subsidy this way."],
-    ["The auction","The bond pays 100 at maturity. Find the bid yielding the greatest return if it pays in full.","Bid",["80 coins","90 coins","95 coins"],["25%","11.1%","5.3%"],0,"A gain of 20 on 80 is 25%. Lower prices imply higher yields."],
-    ["The till","The first 10 coins are exempt. Collect 20% on the rest of a 30 coin wage.","Collect",["2 coins","4 coins","6 coins"],["2 TAKEN","4 TAKEN","6 TAKEN"],1,"The taxable wage is 20. The worker keeps 26."],
-    ["The division bell","Nine members vote. Three support the bill. Win a majority with the fewest additional votes.","Persuade",["1 member","2 members","3 members"],["4 TO 5","5 TO 4","6 TO 3"],1,"Five votes carry the motion. The new promises go into the next ledger."],
-    ["The supper service","Your purse holds 6 tokens. Supper rose from 2 to 3 tokens per plate. Serve as many guests as you can afford.","Serve",["1 plate","2 plates","3 plates"],["3 LEFT","PAID","3 SHORT"],1,"First class fed three. At the new price the same purse feeds two."],
-    ["The observatory","The outer clocks count seconds. Find the clock that waits for a new Bitcoin block.","Select",["Left","Centre","Right"],["SOLAR","BLOCK","RAILWAY"],1,"The centre hand counts blocks. Bitcoin’s subsidy changes every 210,000 ticks."]
+    ["The Treasury chutes","Send 6 coins to meals and 8 to rail repairs. Only 10 are in the vault. Gil lends the rest.","Four borrowed coins covered the gap. The Treasury owes them back."],
+    ["The escapement","Your 100-coin loan renews at 6%. Turn the rate wheel until one year’s interest fills the six slots.","Six coins a year, up from two. You still owe 100."],
+    ["The pension office","Retire one worker. Each worker pays in 1 coin. Each retiree gets 4. Fill the gap.","Seven workers paid in seven. Five more coins came from the Treasury."],
+    ["The night ward","Three nurses can each cover three beds in one ward. Light every bed.","Two nurses cover five in East. One covers three in West."],
+    ["The dry dock","Two rescue boats, four plates each. Order the missing plates and launch one boat each year.","The second boat was already promised when next year’s budget opened."],
+    ["The press","The central bank buys a bond worth 4 from your bank. Move the bond, then credit the seller’s reserves.","The central bank gained an asset and owes four more in reserves. The seller traded one asset for another."],
+    ["The auction","A bond pays 100 in a year. Wait for a 25% return, then bid before the other Oogas.","You paid 80 to get back 100 if paid in full. That’s a gain of 20 on 80."],
+    ["The till","A worker earns 30. Exempt the first 10 and tax the rest at 20%.","Four coins go to the Treasury. The worker keeps 26."],
+    ["The division bell","Win five of nine votes. Spend at most two coins. Tap a promise again to withdraw it.","Five votes carry the bill. The two new promises go in next year’s budget."],
+    ["The supper service","Six tokens bought three meals up front. Take your purse to the tail and feed as many guests as possible.","Each plate now costs three. The same purse buys one fewer meal."],
+    ["The observatory","Which hand waits for a block? Advance one minute, then add a simulated block.","The middle hand counts blocks. Real blocks arrive at unpredictable intervals."]
   ];
-  const hints=[null,
-    ["Spending still exceeds the vault plus your loan.","Borrow only the gap between 14 and 10."],
-    ["Six percent means six for every hundred.","Set aside only one year’s interest."],
-    ["Add all three pensions first.","Subtract the seven coins workers already paid."],
-    ["Two nurses can cover only six beds.","Can a smaller team cover eight beds?"],
-    ["The ships need eight plates in total. Include the three on hand.","Deduct the plates in stock."],
-    ["Add the new reserves to the six already in the bank.","Only four units were added."],
-    ["Compare what you pay with the same 100 at maturity.","The smallest bid leaves the largest gain."],
-    ["Apply 20% to the 20 taxable coins.","Leave the first ten coins untaxed."],
-    ["Four votes fall short of a majority.","You only need five votes in all."],
-    ["You still have three tokens for another plate.","Three meals cost nine tokens."],
-    ["That hand follows the sun. Look for the block counter.","That hand keeps railway time. Look for the block counter."]
-  ];
+  // The cabinet animates from the same balances the visitor can spend.
+  const controls=(i,root,button,change)=>{
+    let paint;
+    const key=(name,run)=>{
+      const b=button(name,()=>{run();paint();});root.append(b);return b;
+    };
+    const slide=(name,min,max,step,value,set)=>{
+      const n=document.createElement("input");
+      n.type="range";n.className="rail-lever";n.min=min;n.max=max;n.step=step;n.value=value;
+      n.setAttribute("aria-label",name);root.append(n);
+      n.addEventListener("input",()=>{set(+n.value);paint();});
+      return n;
+    };
+    if(i===1){
+      let meals=0,rails=0;
+      const a=key("Meals +2",()=>meals+=2),b=key("Rails +2",()=>rails+=2);
+      key("Refund",()=>{meals=rails=0;});
+      paint=()=>{
+        a.disabled=meals===6;b.disabled=rails===8;
+        const left=10-meals-rails;
+        change(meals+rails,meals+" / "+rails,"Meals "+meals+"/6 · Rails "+rails+"/8 · "+(left>=0?"Vault "+left:"Loan "+-left),left===-4,"Fill both chutes.",meals);
+      };
+    }else if(i===2){
+      let rate=2;
+      const wheel=slide("Annual rate",0,10,1,rate,n=>rate=n);
+      const down=key("− 1%",()=>rate--),up=key("+ 1%",()=>rate++);
+      paint=()=>{
+        wheel.value=rate;down.disabled=!rate;up.disabled=rate===10;
+        wheel.setAttribute("aria-valuetext",rate+" percent");
+        change(rate,rate+"%","Rate "+rate+"% · "+rate+" coins a year · "+(rate<6?6-rate+" short":rate>6?rate-6+" over":"All paid"),rate===6,"Match the lender’s 6% rate.");
+      };
+    }else if(i===3){
+      let retired=0,fund=0;
+      const retire=key("Retire",()=>retired=1),pay=key("Add 1",()=>fund++);
+      paint=()=>{
+        retire.disabled=!!retired;pay.disabled=!retired || fund===5;
+        change(8-retired+fund,8-retired+fund+" PAID",8-retired+" workers · "+(2+retired)+" pensions · "+(8-retired+fund)+"/"+(8+4*retired)+" paid",fund===5,retired?"Add "+(5-fund)+" from Treasury.":"Move a worker into retirement.",retired);
+      };
+    }else if(i===4){
+      let east=0,west=0;
+      const a=key("East +1",()=>east++),b=key("West +1",()=>west++);
+      key("Recall",()=>{east=west=0;});
+      paint=()=>{
+        a.disabled=b.disabled=east+west===3;
+        const x=Math.min(5,east*3),y=Math.min(3,west*3);
+        change(x+y,x+y+" BEDS","East "+x+"/5 · West "+y+"/3 · "+(3-east-west)+" nurses free",x+y===8,"Recall and send two east and one west.",x);
+      };
+    }else if(i===5){
+      let plates=3,boats=0;
+      const order=key("Order plate",()=>plates++),launch=key("Launch",()=>boats++);
+      paint=()=>{
+        launch.disabled=boats===2 || plates<(boats+1)*4;order.disabled=plates===(boats+1)*4 || boats===2;
+        change(boats,boats+" AT SEA","Year "+Math.min(2,boats+1)+" · "+(plates-4*boats)+" plates ready · "+boats+"/2 launched",boats===2,launch.disabled?"Order up to four plates.":"Launch the boat.");
+      };
+    }else if(i===6){
+      let step=0;
+      const bond=key("Buy bond",()=>step=1),credit=key("Credit 4",()=>step=2);
+      paint=()=>{
+        bond.disabled=step>0;credit.disabled=step!==1;
+        change(step,step===1?"BOND IN":step?"10 UNITS":"6 UNITS","Bonds bought +"+(step?4:0)+" · Seller’s reserves "+(step===2?10:6),step===2,step?"Credit the selling bank.":"Move the bond first.");
+      };
+    }else if(i===7){
+      let price=95,sold="";
+      const wait=key("Wait",()=>{if(price===80)sold="Gil";else price=price===95?90:80;});
+      const bid=key("Bid now",()=>sold="You");
+      key("Relist",()=>{price=95;sold="";});
+      paint=()=>{
+        wait.disabled=bid.disabled=!!sold;
+        change(price,sold||price+" ASK",(sold?sold+" won":"Gil & Fig waiting")+" · "+price+" coins · "+(price===95?"5.3":price===90?"11.1":"25")+"%",sold==="You" && price===80,sold?"Relist and bid at 80.":"Wait for 80, then bid.",sold==="You"?1:sold?2:0);
+      };
+    }else if(i===8){
+      let exempt=0,rate=0;
+      const income=slide("Exempt coins",0,20,5,0,n=>exempt=n);
+      const taxRate=slide("Tax rate",0,40,10,0,n=>rate=n);
+      root.classList.add("rail-tax");
+      for(const input of [income,taxRate]){
+        const name=document.createElement("span");
+        name.textContent=input===income?"Exempt":"Tax rate";input.before(name);
+      }
+      paint=()=>{
+        const tax=(30-exempt)*rate/100;
+        change(tax,tax+" TAX","Exempt "+exempt+" · Rate "+rate+"% · Tax "+tax+" · Home "+(30-tax),exempt===10 && rate===20,"Top rail sets the exemption. Bottom sets the rate.",exempt);
+      };
+    }else if(i===9){
+      let deal=0;
+      const offers=["Rail 2","Food 1","Care 1"].map((name,k)=>key(name,()=>deal^=1<<k));
+      paint=()=>{
+        const votes=3+(deal&1)+(deal>>1&1)+(deal>>2),cost=votes-3+(deal&1);
+        for(let j=0;j<3;j++)offers[j].setAttribute("aria-pressed",String(!!(deal&1<<j)));
+        change(votes,votes+" YES",votes+" yes · "+(9-votes)+" no · "+cost+"/2 coins promised",votes===5 && cost===2,"Rail alone uses both coins. Try two smaller promises.");
+      };
+    }else if(i===10){
+      let price=2,n=0;
+      const tail=key("Walk to tail",()=>price=3),serve=key("Buy plate",()=>n++);
+      paint=()=>{
+        tail.disabled=price===3;serve.disabled=price===2 || n===2;
+        change(n,n+" SERVED",price+" per plate · "+(6-price*n)+" tokens left · "+n+" served",n===2,price===2?"Visit the tail first.":"Buy another meal.");
+      };
+    }else{
+      let minutes=0,blocks=0;
+      const time=key("+1 minute",()=>minutes++),tick=key("+1 block",()=>blocks++);
+      paint=()=>{
+        tick.disabled=!minutes || !!blocks;time.disabled=!!minutes;
+        change(minutes,blocks+" BLOCK",minutes+" min · "+blocks+" simulated blocks · "+(blocks?"Middle moved":"Middle waiting"),!!blocks,"Move the time hand first.",blocks);
+      };
+    }
+    paint();
+  };
   const palette=["#153345","#185047","#512634","#293e65","#10525b","#173454","#513259",
     "#1f4749","#692f2f","#332456","#70283b","#112e4a","#2d223b"];
   const sealMask=(1<<11)-1;
-  const start=i=>cases[i][5]===1?0:1;
+  const initial=[0,0,2,8,0,0,0,95,0,3,0,0],solved=[0,14,6,12,8,2,2,80,4,5,2,1];
+  const settled=[0,6,0,1,5,0,0,1,10,0,0,1];
   const turn=(g,x,y,z,a)=>M.moved(M.turnedZ(g,a),x,y,z);
   const plate=(x,y,z,r,d,c)=>M.moved(M.turnedX(drum(0,0,0,r,d,c,.57,20),pi/2),x,y,z);
   const cog=(r,count)=>{
@@ -86,25 +181,37 @@
     const turntable=(x,y,z)=>piece(kit.gear,x,y,z);
     let animate;
     if(i===1){
-      p.push(drum(0,1,0,.43,.11,copper),drum(0,1.11,0,.29,.09,gold),drum(0,1.2,0,.074,1.19,brass),
-        plate(0,2.36,.02,.145,.17,gold),plate(0,2.36,.2,.083,.04,jade));
-      const arm=piece(mesh(box(0,0,0,2.29,.086,.096,gold),box(0,.13,0,.039,.33,.057,cream)),0,2.36,.055);
-      const pans=[];
+      const coins=[],coin=mesh(mint(0,0,0));
       for(const s of [-1,1]){
-        const q=[drum(0,-.77,0,.41,.061,gold)];
-        for(const x of [-.36,.36])q.push(beam(0,0,0,x,-.72,0,.019,cream));
-        for(let j=0;j<(s>0?8:4);j++)q.push(mint((j%2-.5)*.28,-.705+Math.floor(j/2)*.051,0));
-        pans.push(piece(mesh(...q),s,2.36,.055));
+        const x=s*.81;
+        for(const side of [-1,1])p.push(beam(x+side*.23,1.14,0,x+side*.23,2.29,0,.046,copper),
+          beam(x+side*.23,2.29,0,x+side*.52,2.6,0,.056,gold));
+        p.push(drum(x,1,0,.36,.14,brass));
+        for(let j=0;j<(s<0?6:8);j++){
+          p.push(ring(x,1.22+j*.135,-.16,.073,.018,copper));
+          const c=piece(coin,x,2.61,0);c.scale.y=2.25;coins.push(c);
+        }
       }
       animate=v=>{
-        const a=(v-1)*.25;arm.rotation.z=a;
-        for(let j=0;j<2;j++){pans[j].position.x=(j*2-1)*Math.cos(a);pans[j].position.y=2.36+(j*2-1)*Math.sin(a);}
+        for(let j=0;j<14;j++){
+          const level=j<6?aux:v-aux,k=j<6?j:j-6,c=coins[j];
+          c.visible=k<level;
+          c.position.y=1.14+k*.135+1.15*Math.max(0,1-level+k);
+        }
       };
     }else if(i===2){
       const a=turntable(-.53,2.07,.08),b=turntable(.52,2.07,.08);
       const pendulum=piece(mesh(box(0,-.6,0,.035,1.2,.047,cream),plate(0,-1.17,0,.165,.093,gold)),0,2.6,.29);
       for(const s of [-1,1])p.push(drum(s*1.27,1,0,.12,1.32,copper),drum(s*1.27,2.29,0,.15,.16,gold));
-      animate=(v,t)=>{a.rotation.z=t*.44+v;b.rotation.z=-a.rotation.z+pi/16;pendulum.rotation.z=.34*Math.sin(t*3);};
+      const slots=[],coin=mesh(plate(0,0,0,.12,.05,gold));
+      for(let j=0;j<6;j++){
+        const x=(j-2.5)*.36;
+        p.push(ring(x,1.21,.34,.135,.021,copper));
+        slots.push(piece(coin,x,1.21,.32));
+      }
+      animate=(v,t)=>{
+        for(let j=0;j<6;j++)slots[j].visible=j<Math.round(v);
+        a.rotation.z=t*.44+v;b.rotation.z=-a.rotation.z+pi/16;pendulum.rotation.z=.34*Math.sin(t*3);};
     }else if(i===3){
       for(let j=0;j<3;j++){
         const x=j-1;
@@ -113,14 +220,22 @@
         piece(mesh(box(0,0,0,.64,.43,.06,porcelain),beam(-.3,.2,.04,0,-.023,.04,.016,copper),
           beam(.3,.2,.04,0,-.023,.04,.016,copper),plate(0,-.03,.06,.056,.034,red)),x,2.22,.1);
       }
-      animate=(v,t)=>{for(let j=0;j<3;j++)parts[j].position.y=2.19+.12*v+.047*Math.sin(t*2+j);};
+      animate=(v,t)=>{for(let j=0;j<3;j++){
+        parts[j].visible=j<2+aux;parts[j].position.y=1.77+.58*BL.math.clamp((v-4*j)/4,0,1)+.03*Math.sin(t*2+j);
+      }};
     }else if(i===4){
-      for(let j=0;j<3;j++){
-        const x=j-1,q=[box(0,0,0,.72,1.12,.24,jade),box(0,.13,.132,.57,.065,.06,cream),box(0,.13,.13,.068,.6,.06,cream)];
-        for(let k=0;k<3;k++)q.push(box((k-1)*.19,-.33,.151,.12,.12,.09,glass,1));
-        p.push(box(x,1.14,0,.8,.21,.5,brass));piece(mesh(...q),x,1.87,.05);
+      const bed=mesh(box(0,0,0,.43,.16,.32,jade),box(0,.1,0,.42,.053,.32,cream),box(-.12,.18,0,.143,.14,.19,copper),
+        box(.075,.17,0,.26,.14,.33,glass,1));
+      for(let j=0;j<8;j++){
+        const x=j<5?-1.31+j%3*.5:.31+(j-5)*.5;
+        piece(bed,x,j>=3 && j<5?1.85:1.3,.1);
       }
-      animate=v=>{for(let j=0;j<3;j++){parts[j].glow=j<v+2?1.26:.14;parts[j].position.y=1.88+v*.092;}};
+      for(const x of [-.82,.82])p.push(box(x,2.41,0,.48,.14,.08,red),box(x,2.41,0,.14,.48,.08,red));
+      p.push(box(0,1.97,-.15,.057,1.89,.32,gold));
+      animate=(v,t)=>{for(let j=0;j<8;j++){
+        const lit=j<5?j<aux:j-5<Math.round(v)-aux;
+        parts[j].glow=lit?1.46:.07;parts[j].position.y=(j>=3 && j<5?1.85:1.3)+(lit?.04*Math.sin(t*3+j):0);
+      }};
     }else if(i===5){
       for(let j=0;j<2;j++){
         const q=[box(0,0,0,1.14,.16,.47,iron),box(0,.13,0,1.35,.13,.54,red),box(0,.228,0,1.32,.061,.57,gold),
@@ -130,7 +245,7 @@
         piece(mesh(...q),j*1.48-.74,1.55,.04);
       }
       for(let k=0;k<5;k++)p.push(box(0,1.09+k*.067,-.24+k*.14,3.21,.16,.13,k%2?jade:"#227895"));
-      animate=(v,t)=>{for(let j=0;j<2;j++){parts[j].position.y=1.47+v*.14+.051*Math.sin(t*1.4+j);parts[j].rotation.z=.05*Math.sin(t+j);}};
+      animate=(v,t)=>{for(let j=0;j<2;j++){parts[j].position.y=1.46+.33*BL.math.clamp(v-j,0,1)+.051*Math.sin(t*1.4+j);parts[j].rotation.z=.05*Math.sin(t+j);}};
     }else if(i===6){
       for(const s of [-1,1])p.push(drum(s*.82,1,0,.125,1.62,brass),drum(s*.82,1,0,.2,.15,copper));
       p.push(box(0,2.55,0,2.27,.19,.68,copper),box(0,1.18,0,2.32,.33,.74,iron),box(0,1.38,0,2.26,.07,.78,gold));
@@ -140,23 +255,28 @@
     }else if(i===7){
       for(let j=0;j<3;j++){
         const x=j-1;
-        p.push(box(x,1.8,0,.66,1.58,.16,ink),box(x,1.81,.096,.52,1.49,.046,copper));
-        for(let k=0;k<9;k++)p.push(box(x-.16,1.21+k*.155,.131,.14,.017,.033,cream));
-        piece(mesh(box(0,0,0,.62,.097,.23,gold),plate(.01,0,.117,.079,.037,glass)),x,2,.16);
+        p.push(box(x,1.28,0,.68,.48,.39,j===1?jade:red),box(x,1.77,0,.49,.48,.38,copper),
+          box(x,2,0,.54,.13,.45,walnut),box(x-.23,1.88,0,.11,.24,.42,walnut));
+        for(const side of [-1,1])p.push(box(x+side*.095,1.79,.2,.11,.1,.044,cream),box(x+side*.095,1.79,.23,.053,.07,.03,ink));
+        piece(mesh(box(0,0,0,.044,.49,.047,brass),plate(0,.26,0,.17,.072,gold)),x+.29,1.55,.27);
       }
-      animate=v=>{for(let j=0;j<3;j++)parts[j].position.y=2.41-.44*j-.17*Math.abs(j-v);};
+      animate=(v,t)=>{for(let j=0;j<3;j++){
+        const raised=aux?j===(aux===1?1:0):j!==1;
+        parts[j].position.y=1.48+(raised?.55+.085*Math.sin(t*4+j):0);
+        parts[j].rotation.z=(95-v)*.033;parts[j].glow=raised?1.5:.3;
+      }};
     }else if(i===8){
       p.push(box(0,1.22,0,2.47,.42,.73,wood),box(0,1.47,0,2.64,.12,.8,gold),
         box(0,1.92,-.18,2.26,.85,.37,iron),box(0,2.39,-.18,2.4,.14,.44,copper));
       for(let k=-3;k<=3;k++)for(let j=0;j<2;j++)p.push(drum(k*.29,1.47,.12+j*.19,.093,.14+j*.061,cream));
       for(let k=-1;k<=1;k++)piece(mesh(ring(0,0,0,.255,.04,gold),box(0,.14,0,.046,.22,.073,porcelain)),k*.69,1.99,.123);
-      animate=v=>{for(let j=0;j<3;j++)parts[j].rotation.z=-v*(j+1)*.85;};
+      animate=v=>{for(let j=0;j<3;j++)parts[j].rotation.z=-(j===0?aux:j===1?v:30-v)*.31;};
     }else if(i===9){
       for(let j=0;j<9;j++){
         const x=(j%3-1)*.78,y=1.31+Math.floor(j/3)*.53;
         p.push(plate(x,y,-.13,.234,.18,brass));piece(mesh(plate(0,0,0,.184,.11,jade),box(0,0,.118,.176,.047,.06,cream)),x,y,.078);
       }
-      animate=v=>{for(let j=0;j<9;j++){parts[j].rotation.z=j<v+4?pi/2:0;parts[j].glow=j<v+4?1.45:.21;}};
+      animate=v=>{for(let j=0;j<9;j++){parts[j].rotation.z=j<Math.round(v)?pi/2:0;parts[j].glow=j<Math.round(v)?1.45:.21;}};
     }else if(i===10){
       for(let j=0;j<3;j++){
         const x=j-1;
@@ -165,7 +285,7 @@
         piece(mesh(M.lathe({profile:[[.43,0],[.4,.11],[.31,.26],[.15,.34],[0,.34]],segments:16,color:brass,emissive:.54}),
           drum(0,.35,0,.084,.087,gold)),x,1.58,.03);
       }
-      animate=v=>{for(let j=0;j<3;j++)parts[j].position.y=1.55+.67*BL.math.clamp(v+1-j,0,1);};
+      animate=v=>{for(let j=0;j<3;j++)parts[j].position.y=1.55+.67*BL.math.clamp(v-j,0,1);};
     }else{
       for(let j=0;j<3;j++){
         const x=j-1;
@@ -174,25 +294,26 @@
         p.push(box(x,1.29,0,.64,.065,.24,brass));
       }
       animate=(v,t,h)=>{for(let j=0;j<3;j++){
-        parts[j].rotation.z=j===1?-h*pi/30:-t*(j===0?1:.53);
-        parts[j].glow=1+Math.max(0,1-Math.abs(v-j));
+        parts[j].rotation.z=j===1?-(aux<0?h*pi/30:aux*1.3):-(aux<0?t:v*2)*(j===0?1:.53);
+        parts[j].glow=j===1 && aux===1?2:1;
       }};
     }
     if(p.length)add(stage,mesh(...p));
-    let index=start(i),value=index,stamped=false;
+    let index=initial[i],value=index,stamped=false,aux=0;
     const update=(dt,t,h,calm)=>{
       value=calm?index:value+(index-value)*(1-Math.exp(-8*dt));
       animate(value,t,h);
     };
-    const set=(k,punched)=>{
-      index=k;stamped=punched;seal.visible=stamped;
-      read(data[0].toUpperCase(),data[4][k]);
+    const set=(k,label,extra=0)=>{
+      index=k;aux=extra;
+      read(data[0].toUpperCase(),label);
     };
     const reset=punched=>{
-      index=punched?data[5]:start(i);stamped=punched;seal.visible=stamped;
-      read(data[0].toUpperCase(),punched?"TICKET PUNCHED":"");
+      stamped=punched;seal.visible=stamped;
+      set(punched?solved[i]:initial[i],punched?"TICKET PUNCHED":"",i===11?-1:punched?settled[i]:0);
+      value=index;
     };
-    return {set,reset,update,get index(){return index;},get stamped(){return stamped;}};
+    return {set,reset,update,get stamped(){return stamped;}};
   };
-  BL.pokerExhibits={cases,hints,palette,sealMask,start,fit,casework,cog};
+  BL.pokerExhibits={cases,controls,palette,sealMask,fit,casework,cog};
 })();

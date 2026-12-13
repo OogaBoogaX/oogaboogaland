@@ -827,10 +827,24 @@
     };
     // A pentatonic steam chord, a brake squeal and a coupler. Borrow voices only
     // from the existing room pool so mute, suspension and teardown stay shared.
+    const coastTone=[520,330,740,0,880],coastBeat=[3,2,4,0,2];
     const notes=[196,220,262,294,330,392,440,523,587];
     const rail=(kind,x,z,pitch)=>{
       if(!ready || document.hidden || place(x,z)>54)return;
       const now=ctx.currentTime;
+      if(kind===5 || kind===6){
+        // The five shores have separate rhythms. The Genesis cutting goes quiet.
+        if(kind===5 && pitch===3)return;
+        const v=free(roomSines,roomSineNext=(roomSineNext+1)%ROOM_TONES,now);
+        if(v){
+          v.osc.frequency.cancelScheduledValues(now);
+          v.osc.frequency.setValueAtTime(kind===6?659:coastTone[pitch],now);
+          v.filter.frequency.setValueAtTime(2100,now);
+          if(kind===6)taps(v,2,.71,.18,.68,now,.006);
+          else taps(v,coastBeat[pitch],.21+pitch*.061,.046,.19+pitch*.037,now,.017);
+        }
+        return;
+      }
       if(kind===4){
         // Two soft wheel knocks per joint. Let existing effects keep their voices.
         const v=free(noises,noiseNext=(noiseNext+1)%NOISES,now);
@@ -839,6 +853,16 @@
           taps(v,2,.138,.085,.105,now,.005);
         }
         return;
+      }
+      if(kind===0){
+        const bass=free(roomSines,roomSineNext=(roomSineNext+1)%ROOM_TONES,now);
+        if(bass){
+          bass.osc.frequency.cancelScheduledValues(now);
+          bass.osc.frequency.setValueAtTime(91,now);
+          bass.osc.frequency.exponentialRampToValueAtTime(98,now+.17);
+          bass.filter.frequency.setValueAtTime(900,now);
+          taps(bass,1,0,.21,1.18,now,.08);
+        }
       }
       for(let j=0;j<(kind===0?2:1);j++){
         const v=free(roomSines,roomSineNext=(roomSineNext+1)%ROOM_TONES,now);
@@ -1148,7 +1172,8 @@
       }
     };
     // The music bus's level at context time `at`: none while muted, else its level under the duck holding then.
-    const musicLevel = (at) => muted ? 0 : MUSIC * (at < winUntil ? WON : seated ? SEATED : 1);
+    let brakingMusic=false;
+    const musicLevel = (at) => muted || brakingMusic ? 0 : MUSIC * (at < winUntil ? WON : seated ? SEATED : 1);
     // Eases the music bus to its level now, to within 5% over `ease`, and schedules a win's return when one holds, so
     // the ducks and the mute compose and nothing waits on a timer.
     const duckBus = (g, ease) => {
@@ -1160,6 +1185,11 @@
     const duck = ease => {
       duckBus(music.gain, ease);
       if (stringBus) duckBus(stringBus.gain, ease);
+    };
+    const quietRail=on=>{
+      if(brakingMusic===on)return;
+      brakingMusic=on;
+      if(ready)duck(on?.18:1.15);
     };
     const setSeated = (on) => {
       if (seated === !!on) return;
@@ -1241,7 +1271,7 @@
     // Walking through the portal used a gesture in the previous scene. The room is built after that event;
     // waiting solely for a new keydown left returning or stationary visitors listening to silence.
     if (navigator.userActivation?.hasBeenActive) activate();
-    return { update, cue, clack, rail, wingbeats, blockChime, fanfare, flourish, setSeated, win, dispose, stats, pools,
+    return { update, cue, clack, rail, quietRail, wingbeats, blockChime, fanfare, flourish, setSeated, win, dispose, stats, pools,
       loungeTracks,
       credits: BL.pokerMusicSpace ? (jazz ? loungeTracks.map(t => `"${t.title}" ${t.by}\nCC BY 4.0 · Level-matched AAC\n${t.url}`) : CREDITS).concat(...(BL.pokerMusicSpace.recordings ? BL.pokerMusicSpace.quartet.map(t => t.title + " · " + t.by + "\nPublic-domain recording\nMusopen collection, 2012") : [])) : CREDITS,
       get quartetScore() { return quartetPlaying ? BL.pokerMusicSpace.parts : null; },

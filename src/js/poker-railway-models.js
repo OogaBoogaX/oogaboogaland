@@ -176,7 +176,7 @@
   // backhead and a recessed bull's-eye lamp. The smokebox looks toward -Z.
   const engine=function* (loco,lite){
     const segments=lite?20:40,round=[],ribs=[];
-    round.push(spindle(0,2.41,-4,[[0,0],[1.1,0],[1.179,.081],[1.179,5.98],[1.15,6.15]],"#253339",segments),
+    round.push(spindle(0,2.41,-4,[[0,0],[1.1,0],[1.179,.081],[1.179,5.98],[1.15,6.15]],"#11483f",segments),
       lathe(0,3.34,-2.9,[[.617,0],[.642,.067],[.598,.14],[.43,.23],[.364,.36],[.337,.93],[.427,1.04],[.623,1.19],[.66,1.418],[.585,1.444],[.565,1.31],[0,1.31]],ebony,segments),
       lathe(0,3.35,.41,[[.649,0],[.681,.081],[.598,.14],[.545,.216],[.543,.536],[.492,.632],[.374,.687],[.1,.746],[0,.757]],"#98542f",segments));
     for(const [y,r] of [[3.58,.445],[4.283,.351],[4.54,.635],[4.775,.672]])round.push(lathe(0,y,-2.9,[[r,0],[r+.034,.011],[r+.034,.068],[r,.089]],gold,segments));
@@ -207,6 +207,8 @@
       c.strokeStyle="#8a371846";
       for(let r=13;r<64;r+=5){c.beginPath();c.arc(64,64,r,0,tau);c.stroke();}
     },true),0,0,.444);
+    // The lantern shines through a pierced enamel roundel.
+    add(face,R.medal(.6),0,0,.473).glow=1.34;
     if(!lite){
       const beamLight=add(loco,shaft(14,.298,.127,"#ffcd82",.077),0,2.41,-4.486,pi/2);
       beamLight.rotation.z=-.121;
@@ -508,7 +510,21 @@
     add(end,casting(sockets,[box(0,-1.436,.1,2.46,.217,.133,iron),box(0,-1.553,.094,2.61,.036,.203,brass)]));
     const halo=R.spill(.36,.36),spills=[];
     for(let i=0;i<11;i++)spills.push(add(end,halo,(i-5)*.216,-1.436,.26));
-    let angle=0,setting=-1,lit=false,maskOn=0;
+    // The left train drives issuance. The right escapement circulates
+    // existing value. Only a hand-wound demonstration dispenses a coin.
+    const runners=[],token=R.medal(.28),fee=casting([pin(0,0,0,.106,"#70edce")],[],.16);
+    for(let j=0;j<3;j++)runners.push(add(end,fee,0,0,.37));
+    const last=add(end,token,-1.79,0,.39);
+    // A logarithmic scale keeps the final satoshi legible. One graduation
+    // goes dark per halving, while the separate fee channel keeps circulating.
+    const graduations=[],pip=casting([pin(0,0,0,.032,"#ffb036")],[],.21);
+    for(let j=0;j<33;j++)graduations.push(add(end,pip,-2.38+(j%3)*.094,-1.22+Math.floor(j/3)*.21,.335));
+    const pool=add(end,R.spill(1.14,1.14),-1.79,-1.12,.41);
+    const labels=add(end,null);
+    R.board(labels,-1.92,1.17,.32,0,1.04,.331,"NEW BTC");
+    R.board(labels,1.92,1.17,.32,0,1.04,.331,"FEES");
+    let angle=0,setting=-1,lit=false,maskOn=0,fall=0;
+
     const punch=mask=>{
       lit=mask===BL.pokerExhibits.sealMask;
       maskOn=mask;
@@ -520,7 +536,10 @@
       }
     };
     punch(stamps);
-    return {punch,set(i){setting=i;},update(dt,t,h,calm){
+    return {punch,set(i){
+      if(i===33 && i!==setting)fall=0;
+      setting=i;
+    },update(dt,t,h,calm){
       const goal=-sweep(setting<0?Math.min(33,Math.floor(h/210000)):setting);
       angle=calm?goal:BL.math.damp(angle,goal,9,dt);
       pointer.rotation.z=angle;
@@ -529,8 +548,25 @@
         lamps[j].glow=maskOn&(1<<j)?3.2+flash*4:.09;
         spills[j].glow=.47+flash*1.5;
       }
+      labels.visible=last.visible=setting>=0;
+      if(setting===33)fall=calm?1:Math.min(1,fall+dt*.82);
+      const progress=setting===33?fall*fall:calm?.43:(t*.63)%1;
+      last.position.y=.23-1.36*progress;
+      last.scale.x=last.scale.y=setting<0?1:.85+.61*(1-Math.min(32,setting)/32);
+      for(let j=0;j<33;j++){
+        graduations[j].visible=setting>=0;
+        graduations[j].glow=j<33-setting?2.4:.065;
+      }
+      last.glow=setting===33?2:1.28;
+      pool.visible=setting===33;pool.glow=fall*2;
+      for(let j=0;j<3;j++){
+        const phase=(calm?0:t*1.87)+j*tau/3,n=runners[j];
+        n.visible=setting>=0;n.position.x=1.77+.341*Math.cos(phase);n.position.y=.22+.341*Math.sin(phase);
+        n.glow=1.8;
+      }
       const a=angle*1.25+(calm?0:t*(lit?.42:.12));
       for(let j=0;j<4;j+=2){
+        if(j===0 && setting===33)continue;
         gears[j].rotation.z=a;
         gears[j+1].rotation.z=-a*1.5+pi/16;
       }
