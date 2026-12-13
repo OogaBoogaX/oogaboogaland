@@ -2,8 +2,65 @@
 (() => {
  "use strict";
  const BL=window.BL;
+ const M=BL.models,pi=Math.PI;
+ const unit=v=>{const n=Math.hypot(...v);return v.map(c=>c/n);};
+ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+ const skin="#1a191a",finger="#2b2929";
+ // Broad, faceted pads follow the local axes of the neck or the bow.
+ // The ridge spans all four knuckles so the fingers emerge from one palm.
+ const bolster=(place,x,y,z,w,h,d,color)=>{
+   const g=M.lathe({profile:[[0,-.5],[.32,-.45],[.47,-.29],[.5,.05],[.45,.31],[.3,.46],[0,.5]],color,emissive:.43,segments:10});
+   const v=g.verts;
+   for(let j=0;j<v.length;j+=3){
+     const pt=place(x+v[j]*w,y+v[j+1]*h,z+v[j+2]*d);
+     v[j]=pt[0];v[j+1]=pt[1];v[j+2]=pt[2];
+   }
+   return g;
+ };
+ // A continuous faceted finger leaves a rounded knuckle and a narrow fingertip
+ // even in a close shot. Each ring lies across its local finger segment.
+ const curvedFinger=(joints,color,place,axis=[1,0,0])=>{
+   const g=M.geometry(),rgb=BL.math.hexToRgb(color),rings=[];
+   const rim=BL.math.hexToRgb("#413935");
+   for(let j=0;j<joints.length;j++){
+     const joint=joints[j],a=joints[Math.max(0,j-1)],b=joints[Math.min(joints.length-1,j+1)];
+     const tangent=unit([b[0]-a[0],b[1]-a[1],b[2]-a[2]]);
+     const across=unit(cross(tangent,axis)),along=cross(tangent,across),ring=[];
+     for(let k=0;k<8;k++){
+       const radius=joint[3]*1.13,c=Math.cos(k*pi/4)*radius,d=Math.sin(k*pi/4)*radius;
+       ring.push(M.pushVert(g,...place(...[0,1,2].map(i=>joint[i]+c*across[i]+d*along[i]))));
+     }
+     if(j)for(let k=0;k<8;k++){
+       const n=(k+1)%8,last=rings[j-1];
+       const lit=(k===1 || k===2) && j<4;
+       M.face(g,[last[k],last[n],ring[n],ring[k]],lit?rim:rgb,{emissive:lit?.64:j===2?.55:.48});
+     }
+     rings.push(ring);
+   }
+   M.face(g,rings[0].slice().reverse(),rgb,{emissive:.50});
+   M.face(g,rings[rings.length-1],rgb,{emissive:.50});
+   return g;
+ };
+ // The cello and upright share the thumb under the neck and the arch
+ // between knuckle and string. Only the reach along local -x stretches.
+ function celloHeel(neck){
+   return [bolster(neck,.14,.636,.028,.217,.326,.217,skin),
+     bolster(neck,.047,.629,-.053,.182,.206,.131,skin),
+     curvedFinger([[.075,.617,-.05,.053],[-.014,.641,-.068,.043],
+       [-.077,.662,-.019,.034],[-.068,.673,.027,.023]],finger,neck,[0,1,0])];
+ }
+ const stopArch=arch=>curvedFinger([[0,0,0,.027],[-.018,0,.048,.038],
+   [-.059,0,.079,.035],[-.103,0,.073,.031],[-.136,0,.045,.026],
+   [-.151,0,.018,.022],[-.155,0,0,.014]],finger,arch,[0,1,0]);
+ function aimStop(n,fingerTurn,dx,dy,dz){
+   const distance=Math.hypot(dx,dy);
+   n.scale.x=Math.hypot(distance,dz)/.155;
+   BL.math.quat.fromAxisAngle(fingerTurn,0,0,1,Math.atan2(dy,dx));
+   BL.math.quat.fromAxisAngle(n.quaternion,0,1,0,Math.atan2(dz,distance));
+   BL.math.quat.multiply(n.quaternion,fingerTurn,n.quaternion);
+ }
  const build=(deck,z,posts,lite,rug)=>{
- const M=BL.models,sc=BL.scene,pi=Math.PI,TAU=2*pi;
+ const sc=BL.scene,TAU=2*pi;
  const board=BL.pokerPerformance.board;
  // Rows follow the index through little finger. The middle and ring
  // fingers share more of a bend than the independently reaching index.
@@ -1079,8 +1136,6 @@
  }
  // One orthonormal frame per instrument. +Y runs from tailpiece to scroll,
  // +Z points out of the soundboard and X is perpendicular to all four strings.
- const unit=v=>{const n=Math.hypot(...v);return v.map(c=>c/n);};
- const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
  const scale=board.scale[i];
  // Plant the endpin between the knees and run the neck outside the
  // cellist's left cheek, including the peg ends during a forward nod.
@@ -1112,7 +1167,6 @@
  // The two sleeves share an elbow. Aim the long axis of each cuff along
  // its forearm and round the ends where the jacket bends.
  const sleeve=(profile,color,e=.32)=>M.turnedX(lat(0,0,0,profile,color,e,10),pi/2);
- const skin="#1a191a",finger="#2b2929";
  const cloth=BL.clankerDress.jacketColor("quartet");
  const jacket=sleeve([[0,-.31],[.151,-.235],[.212,-.108],[.237,.105],[.221,.41],[.19,.874],[.17,1.04],[.114,1.18],[0,1.21]],cloth,0);
  const cuff=M.merge(
@@ -1175,52 +1229,15 @@
  const dot=v=>rotated[0]*v[0]+rotated[1]*v[1]+rotated[2]*v[2];
  quat.fromAxisAngle(fingerTurn,Z[0],Z[1],Z[2],Math.atan2(-dot(Y),dot(X)));
  quat.multiply(hand.quaternion,fingerTurn,hand.quaternion);
- // Broad, faceted pads follow the local axes of the neck or the bow.
- // The ridge spans all four knuckles so the fingers emerge from one palm.
- const bolster=(place,x,y,z,w,h,d,color)=>{
-   const g=lat(0,0,0,[[0,-.5],[.32,-.45],[.47,-.29],[.5,.05],[.45,.31],[.3,.46],[0,.5]],color,.43,10);
-   const v=g.verts;
-   for(let j=0;j<v.length;j+=3){
-     const pt=place(x+v[j]*w,y+v[j+1]*h,z+v[j+2]*d);
-     v[j]=pt[0];v[j+1]=pt[1];v[j+2]=pt[2];
-   }
-   return g;
- };
- // A continuous faceted finger leaves a rounded knuckle and a narrow fingertip
- // even in a close shot. Each ring lies across its local finger segment.
- const curvedFinger=(joints,color,place=neck)=>{
-   const g=M.geometry(),rgb=BL.math.hexToRgb(color),rings=[];
-   const rim=BL.math.hexToRgb("#413935");
-   for(let j=0;j<joints.length;j++){
-     const joint=joints[j],a=joints[Math.max(0,j-1)],b=joints[Math.min(joints.length-1,j+1)];
-     const tangent=unit([b[0]-a[0],b[1]-a[1],b[2]-a[2]]);
-     const across=unit(cross(tangent,place===neck ? [0,1,0] : [1,0,0])),along=cross(tangent,across),ring=[];
-     for(let k=0;k<8;k++){
-       const radius=joint[3]*1.13,c=Math.cos(k*pi/4)*radius,d=Math.sin(k*pi/4)*radius;
-       ring.push(M.pushVert(g,...place(...[0,1,2].map(i=>joint[i]+c*across[i]+d*along[i]))));
-     }
-     if(j)for(let k=0;k<8;k++){
-       const n=(k+1)%8,last=rings[j-1];
-       const lit=(k===1 || k===2) && j<4;
-       M.face(g,[last[k],last[n],ring[n],ring[k]],lit?rim:rgb,{emissive:lit?.64:j===2?.55:.48});
-     }
-     rings.push(ring);
-   }
-   M.face(g,rings[0].slice().reverse(),rgb,{emissive:.50});
-   M.face(g,rings[rings.length-1],rgb,{emissive:.50});
-   return g;
- };
+ const fingerMesh=(joints,color,place=neck)=>curvedFinger(joints,color,place,place===neck ? [0,1,0] : [1,0,0]);
  const heelX=cello?.14:.129;
  if(cello){
-   palmMesh.push(bolster(neck,heelX,.636,.028,.217,.326,.217,skin),
-     bolster(neck,.047,.629,-.053,.182,.206,.131,skin),
-     curvedFinger([[.075,.617,-.05,.053],[-.014,.641,-.068,.043],
-       [-.077,.662,-.019,.034],[-.068,.673,.027,.023]],finger));
+   palmMesh.push(...celloHeel(neck));
  }else{
    // The thumb opposes the knuckle ridge from underneath the neck.
    palmMesh.push(bolster(neck,heelX,.614,-.053,.244,.407,.291,skin),
      bolster(neck,.034,.626,-.107,.238,.276,.155,skin),
-     curvedFinger([[.098,.619,-.078,.067],[.013,.654,-.09,.057],[-.068,.652,-.054,.05],
+     fingerMesh([[.098,.619,-.078,.067],[.013,.654,-.09,.057],[-.068,.652,-.054,.05],
        [-.087,.659,.024,.044],[-.082,.669,.094,.038],[-.067,.68,.137,.022]],finger));
  }
  // Lean the palm from the heel toward the bridge. Each finger pivots
@@ -1239,7 +1256,7 @@
    .162,width+.012,.155,"#292526"),0,0,depth);
  // Normalize only the axis that point() stretches between joints.
  const phalanx=(rings,length)=>{
-   const mesh=curvedFinger(rings,"#392f2c",(x,y,z)=>[x,y,z]);
+   const mesh=fingerMesh(rings,"#392f2c",(x,y,z)=>[x,y,z]);
    for(let j=2;j<mesh.verts.length;j+=3)mesh.verts[j]/=length;
    return mesh;
  };
@@ -1330,7 +1347,7 @@
      [d+shift,end[1]+.026,top?.017:cello?.042:.053,.025],
      [d+shift,end[1]+.011,top?.01:end[2]+.015,.021],[...end,.012]];
    for(const ring of rings)ring[3]*=widths[f+1]/.91;
-   digit.geometry=curvedFinger(rings,"#392f2c",place);
+   digit.geometry=fingerMesh(rings,"#392f2c",place);
    bowDigits.push({digit,socket,contact});
  }
  // Point the entire bow from its frog. During pizzicato the remaining
@@ -1451,9 +1468,7 @@
    const yaw=(cello?1:-1)*(.083+glance*.121)+cue*(i===0?.43:cello?-.21:-.36)+about+(R?R.reach*.8*Math.atan2(sx,sz):0);
    const pitch=.059+lean*.68-.076*inhale-.094*swell-.125*phrase+cue*(i===0?.11:-.037)+.078*finish+(R?.12*R.reach+.05*R.check-.04*idle:0);
    quat.fromEuler(nod,pitch,yaw,.41*sway-.042*swell-.078*phrase);
-   const blink=Math.max(0,1-Math.abs((t+i*1.37)%(4.6+i*.33)-2.25)/.107);
-   const close=calm ? 0 : Math.max(blink,scored ? pose.close : 0);
-   if(rig.body)rig.body.setEyeClosure(close);
+   if(rig.body)rig.body.setEyeClosure(BL.pokerPerformance.eyeClosure(t,i,scored ? pose.close : 0,calm));
    else{
      spine.rotation.z=-sway;
      head.rotation.x=pitch;
@@ -1711,5 +1726,5 @@
  play(0,false);
  return {stageZ,play,serve,posts,visitors,players:players.length,dispose(){keeper.agent.dispose();server.dispose();for(const rig of players)rig.dispose();}};
  };
- BL.pokerConcert={build};
+ BL.pokerConcert={build,bolster,curvedFinger,celloHeel,stopArch,aimStop};
 })();

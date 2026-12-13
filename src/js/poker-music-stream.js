@@ -30,7 +30,7 @@
     // its recording straight through.
     const period = staged ? stageDuration() : program.duration;
     const parts = new Map();
-    let origin, checkAt = 0, disposed = false, started = false;
+    let origin, lastPlayed = null, checkAt = 0, idleAt = 0, disposed = false, started = false;
     function stop(part) {
       if (part.sources) {
         for (const source of part.sources) { source.stop(); source.disconnect(); }
@@ -42,9 +42,27 @@
       stop(part);
       parts.delete(key);
     }
+    function clear() {
+      for (const [key, part] of parts) discard(key, part);
+      origin = undefined;
+      lastPlayed = null;
+      started = false;
+      checkAt = idleAt = 0;
+    }
     function dispose() {
       disposed = true;
-      for (const [key, part] of parts) discard(key, part);
+      clear();
+    }
+    // Keep the queue through a door fade or a quick reversal. After that,
+    // release all decoded parts. Re-entry schedules from the live clock.
+    function update(audible) {
+      if (audible) {
+        idleAt = 0;
+        sync();
+      } else if (parts.size) {
+        if (!idleAt) idleAt = ctx.currentTime + 2;
+        if (ctx.currentTime >= idleAt) clear();
+      }
     }
     async function load(key, part) {
       // The portable edition carries the same independently decodable parts inline.
@@ -70,12 +88,13 @@
       }
     }
     function sync(force = false) {
-      if (disposed || ctx.state !== "running" || !force && performance.now() < checkAt) return;
+      if (disposed || idleAt || ctx.state !== "running" || !force && performance.now() < checkAt) return;
       checkAt = performance.now() + 150;
       const now = ctx.currentTime, wall = seconds();
       // A resume or a correction from the room can invalidate queued sources.
       if (origin === undefined || Math.abs(now - wall - origin) > .15) {
         for (const part of parts.values()) stop(part);
+        lastPlayed = null;
         origin = now - wall;
       }
       const time = now - origin;
@@ -88,7 +107,12 @@
       }
       const index = Math.min(program.count - 1, Math.floor(local / program.segment));
       const first = cycle * program.count + index;
-      for (const [key, part] of parts) if (key < first || key > first + 2) discard(key, part);
+      for (const [key, part] of parts) if (key < first || key > first + 2) {
+        // A finished part can still be crossing the output buffer. Remember
+        // its index for the players without keeping a fourth decoded buffer.
+        if (key === first - 1 && part.sources?.length) lastPlayed = key;
+        discard(key, part);
+      }
       for (let key = first; key <= first + 2; key++) {
         const i = key % program.count;
         let part = parts.get(key);
@@ -126,15 +150,20 @@
     // Read the same origin that scheduled the AAC. A room correction
     // can arrive between sync calls. Until the next one, use the new
     // room phase rather than returning an obsolete position.
-    function playhead() {
+    function playhead(requireSource = false) {
       const wall = seconds();
-      if (!started || disposed || ctx.state !== "running") return wall % period;
+      if (!started || disposed || ctx.state !== "running") return requireSource ? null : wall % period;
       const clock = ctx.currentTime - origin;
-      if (Math.abs(clock - wall) > .15) return wall % period;
+      if (Math.abs(clock - wall) > .15) return requireSource ? null : wall % period;
       const heard = clock - (ctx.outputLatency || 0);
-      return (heard % period + period) % period;
+      const time = (heard % period + period) % period;
+      if (requireSource && !staged) {
+        const key = Math.floor(heard / period) * program.count + Math.floor(time / program.segment);
+        if (key !== lastPlayed && !parts.get(key)?.sources?.length) return null;
+      }
+      return time;
     }
-    return { start: () => sync(true), sync, playhead, dispose };
+    return { start: () => sync(true), sync, update, playhead, dispose };
   }
   BL.pokerMusicStream = { create, phase, slot, movementTime, movementDuration, stageDuration, PAUSE };
 })();

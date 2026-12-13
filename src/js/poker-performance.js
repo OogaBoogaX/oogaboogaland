@@ -283,5 +283,12 @@
       pose.across[f]=(mix(mix(x0,x1,moving),1.5,relax)-pose.string)*spacing;
     }
   }
-  BL.pokerPerformance={settle,sample,board,attackLead,cue,phrase};
+  // Both house ensembles blink in seating order, on the music clock in
+  // seconds. A held expression can outlast the blink without reopening.
+  function eyeClosure(t,chair,held,calm) {
+    if(calm)return 0;
+    const blink=Math.max(0,1-Math.abs((t+chair*1.37)%(4.6+chair*.33)-2.25)/.107);
+    return Math.max(blink,held);
+  }
+  BL.pokerPerformance={settle,sample,board,attackLead,cue,phrase,eyeClosure};
 })();

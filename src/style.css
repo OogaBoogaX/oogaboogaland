@@ -13175,23 +13175,39 @@ body[data-raid-mirror] #overlay {
   [data-poker="carry"] .poker-carry-hint, [data-poker="carry"] .poker-carry-keys { margin: 0; }
   [data-poker="carry"] .poker-carry-actions { grid-column: 2; grid-row: 1 / 3; }
 }
-/* The title and its fader share one row, so opening it never covers the microphone notice. */
+/* The title and its fader share one row, clear of the microphone notice. */
 #poker .poker-now {
   position: fixed; left: var(--mic-x, 50%); top: var(--mic-top, calc(72px + var(--safe-top)));
   transform: translateX(-50%); z-index: 6; display: flex; align-items: center; pointer-events: auto;
-  box-sizing: border-box; width: min(336px, calc(100vw - 32px)); padding: 0 7px 0 12px;
+  box-sizing: border-box; width: min(336px, calc(100vw - 32px)); padding: 0 7px 0 0;
   background: var(--ui-glass); border: 1px solid var(--ui-edge); border-radius: var(--ui-r-pill);
   animation: poker-now-in .4s ease-out both;
 }
 #poker .poker-now button { min-height: 34px; padding: 0 5px; font-size: 12px; color: var(--pk-bright); background: none; border: 0; }
-/* Keep the full title on one line. On narrow phones the fader gives up width first. */
-#poker .poker-now .poker-track { flex: 1 0 auto; white-space: nowrap; }
+/* Stack the incoming and outgoing credits in one cell so the controls never shift. */
+#poker .poker-now .poker-track {
+  flex: 1 1 0; min-width: 0; display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center;
+  padding-left: 0; text-align: left; white-space: nowrap; overflow: hidden;
+}
+.poker-track::before { content: "♪"; font-size: 16px; line-height: 1; text-align: center; }
+.poker-credit { grid-area: 1 / 2; min-width: 0; line-height: 15px; pointer-events: none; }
+.poker-credit > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.poker-credit > span + span { color: var(--pk-text); opacity: .83; font-size: 11px; line-height: 14px; font-weight: 400; }
+@media (prefers-reduced-motion: no-preference) {
+  .poker-credit > span:has([data-repeat]) {
+    margin-left: -5px; padding-left: 5px;
+    mask-image: linear-gradient(90deg, transparent, #000 5px, #000 94%, transparent);
+  }
+  .poker-credit [data-repeat] { display: block; width: max-content; animation: poker-scroll var(--lap) linear 2s infinite; }
+  /* A 24px space after each copy makes half a strip exactly one lap. */
+  .poker-credit [data-repeat]::after { content: attr(data-repeat); padding: 0 24px; }
+  .poker-track:focus-visible [data-repeat] { animation-play-state: paused; }
+  @media (hover: hover) { .poker-track:hover [data-repeat] { animation-play-state: paused; } }
+}
+@keyframes poker-scroll { to { transform: translateX(-50%); } }
 #poker .poker-now .poker-mute { flex: 0 0 34px; display: grid; place-items: center; }
 .poker-mute[data-silent="true"] .poker-waves, .poker-mute:not([data-silent="true"]) .poker-silent { display: none; }
-#poker .poker-now input { width: 30%; min-width: 0; height: 30px; margin: 0 6px 0 0; cursor: pointer; accent-color: var(--pk-bright); }
-@media (hover: hover) and (pointer: fine) {
-  #poker .poker-now:not(:hover):not(:focus-within) input { display: none; }
-}
+#poker .poker-now input { width: 30%; min-width: 72px; height: 30px; margin: 0 6px 0 0; cursor: pointer; accent-color: var(--pk-bright); }
 body:not([data-ui="next"]):has(#poker-now:not([hidden])) .mic-note { margin-top: 41px; }
 @keyframes poker-now-in { from { opacity: 0; translate: 0 -6px; } }
 #poker [hidden] { display: none !important; }

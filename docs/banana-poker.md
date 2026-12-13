@@ -695,11 +695,123 @@ and the Canvas 2D set beyond one picture.
 
 ## Sound
 
-The casino floor plays Kevin MacLeod’s “I Knew a Guy,” “Backbay Lounge,” and
-“Night on the Docks - Sax” in that order. All three use the CC BY 4.0 license.
+Four clankers share the stage between the Genesis Vault door and the High
+Rollers lift. They change instruments during five-second breaks, then take
+fifteen seconds after the closing duet before the whole set repeats.
+Each player settles after their own last phrase. The bass change, stick
+exchange and horn pickup start at different points in each break.
+Between Late Night Swing Lounge and Four-Way the trumpeter keeps the
+same horn low in both hands. The pianist brings each hand over its first
+chord separately. The opening notes stay on the recording’s clock, even
+when several players come in together.
+
+| Piece | Horn | Bass | Drums |
+|---|---|---|---|
+| Late Night Swing Lounge | Trumpet | Upright | Brushes |
+| Four-Way | Trumpet | Electric | Sticks |
+| Saxophone at the Midnight Bar | Tenor sax | Upright | Brushes |
+| In Shadows | Trumpet | Electric | Sticks |
+| Rain at the Detective Agency | Muted trumpet | Upright | Brushes |
+| Joy | Rest | Upright | Sticks |
+| Fireside Jazz on a Snowy Night | Muted trumpet | Upright | Brushes |
+| Night on the Docks - Sax | Tenor sax | Rest | Rest |
+
+The keyboard covers piano and the electric piano part on the closing duet.
+The electric bass on the two Nomads cuts and the stick choices on those cuts
+and Joy are staging estimates. The upright parks on the drum side and the
+electric beside the amplifier. The electric player leans into runs and
+taps a heel-planted foot with selected phrases. The bass charts estimate
+attacks and sounding pitches from the stereo mix, following the fundamental
+and its harmonics through each sustain. Shorter windows separate the fast
+runs in the Four-Way solo. Both instruments use E1, A1, D2 and G2.
+Each bassPositions entry sets the index finger's position in semitones
+from the nut for that attack and the notes that follow until the next shift.
+The upright uses fingers 1, 2 and 4 and the electric uses all four. Open
+strings ring free. The plucking hand alternates index and middle fingers. The players turn and nod
+to each other at featured entrances, fills and solos.
+Both horns stay on their stands through Joy.
+The horn player sits only on numbers without a horn part. During a horn
+number the player stands and holds the instrument through every rest.
+The horn chart stores estimated concert pitches and release times. The
+player reads a major second higher for B-flat trumpet and a major ninth
+higher for tenor sax. The wrist prepares the next fingering before the
+attack. Shared keys stay down across short gaps, and the bell follows
+the shape of the phrase.
+The pianist leads wrist shifts with the elbow while the fingers finish
+the previous chord. During piano leads, the shoulders follow the run across
+the keyboard. The pianist lifts his head at phrase peaks and sometimes
+holds his eyes closed through the release. Piano pitches and solo boundaries
+are estimates from the stereo recordings.
+Each hand plays up to two notes together, so denser chords are simplified.
+The band stops marking time after the final phrase.
+
+The drum chart estimates each cymbal attack from its rise, decay, stereo
+position and timing in the mix. A pedal close or splash moves the left foot.
+The fills lane marks the first and last attacks of short snare runs and
+tom fills in pairs of ticks at 50 ticks per second. The elbow and shoulders
+prepare the next reach while each wrist times its rebound to the next
+hit by that hand. Listen for the short tom answers just before and
+between the drum breaks on Four-Way, the first rack tom after the rim
+clicks at 2:17 on In Shadows, the two brushes at 0:57 on Rain, and the
+descent to the floor tom at 3:20 on Joy. These are estimates from the mix.
+On Late Night Swing Lounge the walking sections add a light ride tap on
+the last triplet of beats two and four, with space for fills.
+The trumpet stays at the lips through quiet runs and the closing sustain.
+On Four-Way the trumpeter holds the horn low in both hands during the
+long breaks at 1:53 and 4:35. He raises it before each entrance and
+keeps it up through shorter rests. The drummer’s right hand keeps
+the swing pattern on the ride, moving toward its edge for accents.
+In the drum breaks at 4:26 and 4:35 the sticks share the snare and rack tom. The right hand also covers the
+floor tom and crash. Each stick rebounds according to its next attack,
+with less lift for quiet taps. The foot keeps closing the hi-hat on
+two and four. The sticking is inferred from the stereo recording.
+On In Shadows the right hand crosses to the hi-hat with the palm over
+the stick and the thumb along its side. The left hand stays on the snare. The crossStick ranges mark the first and last snare attacks
+of each rim-click passage, starting around 0:38, 2:49 and 5:33.
+The left hand turns palm down and pinches the shaft between thumb and
+index finger. The other three fingers rest on the snare head while the
+wrist rocks the stick against the far rim. The right hand keeps the live eighth-note pulse on the ride
+in the breaks and on the hi-hat elsewhere. The foot opens the hats for
+splashes and closes them again. The trumpeter holds the horn below the mouth for
+the piano intro and long piano break, raising it before the next entrance.
+On Rain at the Detective Agency both brushes sweep separate halves of
+the snare. The right brush moves to the ride bell for the ringing accents.
+The trumpeter holds the muted horn low in both hands during the piano
+break from 1:06 to 1:49 and raises it before the first note back.
+On Joy the right hand keeps the ride pulse, moving between the bow,
+bell and edge. It joins the left for short snare fills. The left foot closes
+the hi-hat every beat on Joy and Fireside, following the tempo of each recording.
+On Joy, Four-Way and In Shadows the left stick pivots at the wrist for
+ordinary snare taps. The forearm lifts for strong accents estimated from
+the recording and carries the stick over to the rack tom.
+The drummer transfers the pair in front of the kit and uses the right hand
+alone at the two pockets on the outer side of the floor tom. Each pocket
+holds a matching pair. The drummer keeps the same tools across songs
+or swaps pairs in a single reach. A glancing strike at the crash rim
+rocks the cymbal around its mount. On brush tracks the sustained noise between attacks controls
+snare contact and sweep size independently of the snare accents. The chart
+samples that noise every 100 ms. The stereo mix can mask simultaneous hits.
+
+The band follows the same playhead as the title. Each player reads separate
+cues estimated from the recordings, including the horn’s rests. The band
+takes a break during the synthesized fallback.
+
+Across the hall, a simpler stage and four moving figures follow the same
+track, with poses sampled eight times per second. The detailed players and
+instruments assemble in stages on approach, including the first suit fitting. At normal zoom the switch
+to full models happens within 18 metres of the stage on small screens,
+touch devices, Canvas and low quality, or 27 metres otherwise. The nearest
+ten metres update every frame. Looking away skips the band outside the
+camera bounds. After 30 seconds outside the approach zone or out of view,
+the scene detaches the detailed models and releases their rigs. The renderer
+reclaims unused buffers on its usual cleanup pass.
+
 The program loops on the room clock. Walk in halfway through a track and you
 hear the same passage as the players already at the tables. The hosted site streams six-second stereo
-AAC fragments from its own origin, buffering the next two. The downloadable
+AAC fragments from its own origin, buffering the next two. After two seconds
+of silence from the room mix or global mute, the idle stream drops those
+buffers and stops fetching until needed. The lift keeps the strings ready
+for the crossfade. The downloadable
 page plays the same program from embedded fragments. A click or key enables
 audio. Synthesized swing plays while the first jazz fragment loads and serves
 as a fallback if playback fails. [Recording credits and licenses](../CREDITS.md)
@@ -715,8 +827,9 @@ movements in order on the room clock.
 Each musician follows a separate part timed to the recording. Join halfway
 through a movement and the bows and fingers pick up at the passage you hear.
 On the downloadable page, or if the recording stream fails, the quartet
-lowers its bows and takes a quiet break. The jazz comes from the bar and
-the strings from the stage. Both grow quieter and lose some treble across
+lowers its bows and takes a quiet break. Jazz comes from the bandstand between
+the lift and vault, at full level within eight metres. The strings come
+from the stage upstairs. Both grow quieter and lose some treble across
 the room. Turn while a bell rings and its sound stays with the bell.
 [Player voices](auth-and-presence.md) follow their speakers unless linked.
 
@@ -724,8 +837,10 @@ Outside, the jazz fades
 with distance from the casino entrances and the strings fade with distance
 from the deck. The elevator crossfades between them as the car rises or descends.
 
-The song title stays at the top center while music plays. Hover over it to
-adjust the volume or mute the music. On touchscreens the controls stay visible.
+The music pill shows the title and artist beside the volume and mute controls.
+Between jazz numbers it keeps the previous song up until one second before
+the next starts, then fades in the new credit. Long lines scroll unless you
+prefer reduced motion. Hover over the credit or focus it to pause scrolling.
 Tap the title or the brass **Music** plate on the bar to open
 the credits on that track. The board has one page per jazz recording, one for
 each hosted quartet movement when available.

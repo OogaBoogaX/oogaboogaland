@@ -988,10 +988,39 @@
     };
     const stopMusicWatch = BL.sound.watch(syncMusic);
     syncMusic();
+    // Measure the original copy only, on a new credit or a change of available width.
+    const fitCredit = new ResizeObserver(entries => {
+      for (const { target, contentRect } of entries) {
+        const strip = target.firstElementChild, text = strip.firstElementChild;
+        const width = text.offsetWidth;
+        if (contentRect.width && width > contentRect.width) {
+          strip.dataset.repeat = text.textContent;
+          strip.style.setProperty("--lap", (width + 24) / 21 + "s");
+        } else delete strip.dataset.repeat;
+      }
+    });
+    const creditLine = value => {
+      const line = document.createElement("span"), strip = document.createElement("span");
+      const text = document.createElement("span");
+      text.textContent = value;
+      strip.append(text); line.append(strip);
+      fitCredit.observe(line);
+      return line;
+    };
     const nowPlaying = song => {
+      fitCredit.disconnect();
       nowLine.hidden = !song;
-      if (song) {
-        track.textContent = "♪ " + song.title;
+      if (!song) track.replaceChildren();
+      else {
+        const previous = track.lastElementChild, credit = document.createElement("span");
+        credit.className = "poker-credit";
+        credit.setAttribute("aria-hidden", "true");
+        credit.append(creditLine(song.title), creditLine(song.by.replace(/ \([^)]+\)$/, "")));
+        track.append(credit);
+        if (previous) {
+          previous.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, fill: "forwards" }).onfinish = () => previous.remove();
+          credit.animate([{ opacity: 0 }, { opacity: 1 }], { delay: 230, duration: 470, easing: "ease-out", fill: "backwards" });
+        }
         track.title = song.title + " · " + song.by + " · Open music credits";
         track.setAttribute("aria-label", track.title);
       }
@@ -1069,7 +1098,11 @@
     const b = credits = {
       title: "Lounge music", help: "Tracks playing in the Ember Den. Arrow keys page through them.", lines, count: lines.length, index: 0, version: 0, canvas,
       get caption() { return lines[b.index].split("\n")[0]; },
-      get note() { return lines[b.index].includes("Musopen String Quartet") ? "Performed by the Musopen String Quartet" : CREDIT_NOTE; },
+      get note() {
+        const text = lines[b.index];
+        if (text.includes("Musopen String Quartet")) return "Performed by the Musopen String Quartet";
+        return text.includes("Level-matched AAC") ? "80 kbps AAC, with trims and rests" : CREDIT_NOTE;
+      },
       go(i) { const n = Math.max(0, Math.min(lines.length - 1, Math.round(i))); if (n === b.index && b.version) return; b.index = n; paintCredit(b); b.version++; }
     };
     paintCredit(b); b.version = 1;

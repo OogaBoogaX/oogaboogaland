@@ -40418,7 +40418,7 @@ scene("poker", { label: "floor carry", query: "character=portlandhodl", steps: [
         B.advance(1 / 30, 1 / 30); seen.push(caption());
       }
       D.hud.closeBoard();
-      return { open, seen, want, ok: resting && open && P.audio.loungeTracks.length === 3 && start >= 0 &&
+      return { open, seen, want, ok: resting && open && P.audio.loungeTracks.map(t => t.key).join(",") === "swing,fourway,midnight,shadows,rain,joy,fireside,docks" && start >= 0 &&
         P.audio.credits.length === want.length && seen.every((c, i) => c === want[(start + i) % want.length]) };
     })();
     // Regression: Escape during the lift fell through to leaving the room; it puts the guest down instead.
@@ -40436,7 +40436,7 @@ scene("poker", { label: "floor carry", query: "character=portlandhodl", steps: [
   record("rule: the lifted guest rides over the visitor's head, squirming, and moves with them", npcs.carry.ok, JSON.stringify(npcs.carry));
   record("rule: a throw at a side pane shatters it, lets the guest fall and removes it from the graph, leaves its seat free in the panel, and the glass is whole again within its heal time", !!npcs.thrown?.ok, JSON.stringify({ aim: npcs.aim, thrown: npcs.thrown }));
   record("rule: Put down leaves nothing posed, the guest walks out through the mirror, and a guest comes back in through it a minute later", npcs.putDown.ok, JSON.stringify(npcs.putDown));
-  record("rule: the music credits board cycles through the three casino jazz tracks and every quartet credit in this edition", npcs.credits.ok, JSON.stringify(npcs.credits));
+  record("rule: the music credits board cycles through all eight jazz tracks and every quartet credit in this edition", npcs.credits.ok, JSON.stringify(npcs.credits));
   record("regression: Space during the lift does nothing: the guest goes on up and no table view opens", npcs.spaceLift.lifting && npcs.spaceLift.npc && !npcs.spaceLift.panel, JSON.stringify(npcs.spaceLift));
   record("regression: Escape during the lift puts the guest down and leaves the visitor in the room", npcs.escLift.lifted && npcs.escLift.scene === "poker" && !npcs.escLift.leaving && npcs.escLift.phase === 0 && npcs.escLift.walking, JSON.stringify(npcs.escLift));
   // Leaving with a guest held overhead: the director's debug leave contract holds on the way out and back, and the room
@@ -47935,7 +47935,12 @@ const pokerGlazingChecks = (BL) => {
       // Re-pinned (wave 3, Task A): the lounges' eight armchairs are furniture of their own, not the glazing's; the rest stay 24.
       // Re-pinned (the gaming floor): the four roulette and craps tables are the gaming floor's walk blocks, not the
       // glazing's; the rest stay 24.
-      const westAisle = !P.FURNITURE.some(f => f.kind === "bandstand") && P.walkable(G.WEST_X + 2.39,-2.4,G.WEST_X + 2.39,2.4,0,2,{bodyRadius:.4});
+      const stages = P.FURNITURE.filter(f => f.kind === "bandstand"), stage = stages[0];
+      record("poker jazz: the only bandstand blocks its footprint between the lift and the vault",
+        stages.length === 1 && stage === BL.pokerJazz.stand && stage.solid &&
+        stage.x - stage.hx > lift.x + lift.half + 2 && stage.x + stage.hx < -4 && stage.z + stage.hz < -31 &&
+        !P.walkable(stage.x,-30,stage.x,stage.z,0,2,{bodyRadius:.4}));
+      const westAisle = P.walkable(G.WEST_X + 2.39,-2.4,G.WEST_X + 2.39,2.4,0,2,{bodyRadius:.4});
       const couches = P.FURNITURE.filter(f => f.kind === "wallSofa");
       const sofas = P.FURNITURE.filter(f => f.kind === "wallSofa" || f.kind === "sofa");
       const back = BL.scene.boundsOf(g.sofa).max[0];
@@ -47991,7 +47996,7 @@ const pokerGlazingChecks = (BL) => {
       const pots=P.FURNITURE.filter(f=>f.kind==="chapelEntryPlanter");
       const planterBlocks=pots.length===2 && G.entryPlanters.every(bed=>pots.some(f=>f.x===bed.x && f.z===bed.z &&
         f.hx===bed.radius && f.hz===bed.radius && f.solid && !P.walkable(f.x,f.z,f.x,f.z,0,2,{bodyRadius:.4})));
-      const quiet = planterBlocks && westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "chapelEntryPlanter" && f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 40 &&
+      const quiet = planterBlocks && westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "bandstand" && f.kind !== "chapelEntryPlanter" && f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 40 &&
         P.walkable(22.5, 0, 23.5, 0, 0, 2, { bodyRadius: 0.4 }) && !P.walkable(0, 35, 0, 37, 0, 2, { bodyRadius: 0.4 }) && room.glazing.root.parent === env;
       const sconces = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).flame), cups = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).cup);
       const pier = cols.find(n=>n.position.x<0 && n.position.z===G.COLUMN_Z[5]);
@@ -52710,11 +52715,12 @@ const pokerAudioChecks = (BL) => {
     initialSide < 0 && turnedSide > 0 && blocked.voices === 0 && ring.I.stats.dropped === 1 && ring.I.stats.busy === busyBefore,
     JSON.stringify({ initialSide, turnedSide, blocked, dropped: ring.I.stats.dropped }));
   ring.I.dispose();
-  const space = { pokerGlazing: BL.pokerGlazing, pokerTreasuryLayout: BL.pokerTreasuryLayout, pokerTerrace: BL.pokerTerrace };
+  const space = { pokerGlazing: BL.pokerGlazing, pokerTreasuryLayout: BL.pokerTreasuryLayout, pokerJazz: BL.pokerJazz };
   runInNewContext(readFileSync(join(root, "src/js/poker-music-space.js"), "utf8"), { window: { BL: space } });
   const { bounds, outline } = space.pokerTreasuryLayout;
   const listen = (place, x, y, z, fz, car = null) => space.pokerMusicSpace.spatial({ place, x, y, z, fx: 0, fz, car }, {});
-  const bar = listen("hall", 0, 0, -34, 1), back = listen("hall", 0, 0, -34, -1), door = listen("hall", 0, 0, 32, 1);
+  const { x, z } = space.pokerJazz.stand;
+  const bar = listen("hall", x-4, 0, z+4, 1), back = listen("hall", x-4, 0, z+4, -1), door = listen("hall", 0, 0, 32, 1);
   const stage = listen("club", 8, bounds.deck, outline.stageZ, 1), turn = listen("club", 8, bounds.deck, outline.stageZ, -1);
   const distant = listen("club", 8, bounds.deck, bounds.z1, 1), lift = listen("hall", 0, 0, 0, 1, bounds.deck / 2);
   record("poker music: jazz and quartet follow their own stages, recede with distance and meet in the centre of the lift",
@@ -53570,8 +53576,56 @@ const pokerPortableChecks = async () => {
     const portableJazz = scope.window.BL.pokerJazzProgram;
     runInNewContext(stageJazz(jazzText,out), scope);
     const siteJazz = scope.window.BL.pokerJazzProgram;
-    record("casino jazz: hosted listeners stream the same complete three-track program as the portable player",
-      !siteJazz.parts && siteJazz.starts.length===3 && siteJazz.starts[0]===0 &&
+    runInNewContext(readFileSync(join(root,"src/js/poker-jazz-score.js"),"utf8"), scope);
+    const cues = scope.window.BL.pokerJazzScore;
+    const jazzKeys = ["swing","fourway","midnight","shadows","rain","joy","fireside","docks"];
+    const cueDetail = {order:Object.keys(cues)}, highBrass = [];
+    record("casino jazz: the duet, trio and six quartet charts have ordered cues within their recordings",
+      Object.keys(cues).join(",")===jazzKeys.join(",") && jazzKeys.every((name,track) => {
+        cueDetail.track = name;
+        const length = (siteJazz.ends[track] - siteJazz.starts[track]) * 50;
+        const gap = (siteJazz.starts[track+1] ?? siteJazz.duration) - siteJazz.ends[track];
+        if (!(length>0 && Math.abs(gap-(name==="docks"?15:5))<.05)) return false;
+        return Object.entries({left:2,right:2,bass:2,ride:1,snare:1,kick:1,hat:1,tom:1,crash:1,horn:3}).every(([lane,stride]) => {
+          const events = cues[name][lane];
+          Object.assign(cueDetail, {lane, count:events.length, index:null});
+          if (name==="docks" && ["bass","ride","snare","kick","hat","tom","crash"].includes(lane)) return events.length === 0;
+          if (name==="joy" && lane==="horn") return events.length === 0;
+          if ((lane==="tom" || lane==="crash") && !["fourway","shadows","joy"].includes(name)) return events.length === 0;
+          if (!events.length || events.length % stride) return false;
+          const piano=lane==="left" || lane==="right";
+          let chords=0;
+          for (let i=0;i<events.length;i+=stride) {
+            cueDetail.index = i;
+            const t=events[i],pitch=events[i+stride-1];
+            // Each piano attack has one or two ordered pitches. The next attack must be later.
+            const chord = piano && i>=2 && t===events[i-2] && pitch>events[i-1] &&
+              pitch-events[i-1]<=7 && (i===2 || events[i-4]<t);
+            if (chord) chords++;
+            if (!(t>=0 && t<length && (!i || events[i-stride]<t || chord))) return false;
+            if (stride===3 && !(events[i+1]>t && events[i+1]<=length && (!i || events[i-2]<=t))) return false;
+            if (stride>1 && !(pitch>0 && pitch<128)) return false;
+            if (piano && (pitch<36 || pitch>84)) return false;
+            const sax = name==="midnight" || name==="docks";
+            if (lane==="horn") {
+              // Tenor tops out at written A6 (concert G5). The trumpet's upper
+              // valve table also covers the Ab5 and A5 in the Swing climb.
+              if (pitch<(sax?44:52) || pitch>(sax?79:81)) return false;
+              if (pitch>79) highBrass.push([name,t,events[i+1],pitch]);
+            }
+          }
+          // The closing duet has a single-note left hand. The rest of
+          // the set uses two-note voicings in both hands.
+          return !piano || (name==="docks" && lane==="left" ? chords===0 : chords>0);
+        });
+      }), JSON.stringify(cueDetail));
+    // Pin every upper-register attack and release across the entire set.
+    record("casino jazz: Swing climbs from G to Ab and A on trumpet with two six-tick attacks",
+      JSON.stringify(highBrass)===JSON.stringify([["swing",7353,7359,80],["swing",7359,7365,81]]), JSON.stringify(highBrass));
+    record("casino jazz: hosted listeners stream the same complete eight-track program as the portable player",
+      !siteJazz.parts && siteJazz.starts.length===jazzKeys.length && siteJazz.starts[0]===0 &&
+      portableJazz.starts.length===jazzKeys.length && siteJazz.starts.every((t,i)=>t===portableJazz.starts[i]) &&
+      siteJazz.ends.length===jazzKeys.length && siteJazz.ends.every((t,i)=>t===portableJazz.ends[i]) &&
       siteJazz.starts.every((n,i)=>n<siteJazz.duration && (!i || n>siteJazz.starts[i-1])) &&
       siteJazz.duration===portableJazz.duration && siteJazz.count===portableJazz.parts.length &&
       portableJazz.parts.every((s,i)=>readFileSync(join(out,siteJazz.url,i+".aac")).equals(Buffer.from(s,"base64"))));

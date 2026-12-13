@@ -45,10 +45,13 @@
       if(at<0){at=surface.length;slots[slot]=at+1;surface.push(fx,fy,fz,r,green,blue,e)}
       const k=at/7;
       for (let j=first;j<ix.length;j++) {
-        if (welded[ix[0]] !== welded[ix[j]]) ids.push(welded[ix[0]],welded[ix[j-1]],welded[ix[j]],k);
+        // Keep live positions for the kick skins. The cap test above
+        // still needs the welded indices to skip a collapsed triangle.
+        if(g.dynamic)ids.push(a,ix[j-1]*3,ix[j]*3,k);
+        else if (welded[ix[0]] !== welded[ix[j]]) ids.push(welded[ix[0]],welded[ix[j-1]],welded[ix[j]],k);
       }
     }
-    const m = {v:Float32Array.from(vertices), triangles:Uint32Array.from(ids), surface:Float32Array.from(surface)};
+    const m = {v:g.dynamic?v:Float32Array.from(vertices), triangles:Uint32Array.from(ids), surface:Float32Array.from(surface)};
     meshes.set(g,m);return m;
   }
   function layer(moving, deck=false) {
@@ -120,7 +123,10 @@
         rec={mesh:m,w:new Float32Array(16),ink:new Uint32Array(f.length/7)};
         colors.set(node,rec);
       }
-      if(lightingChanged || rec.glow!==node.glow || differentMatrix(w,rec.w)){
+      const highlight=node.scorch>0?-node.scorch:node.highlight;
+      if(lightingChanged || rec.glow!==node.glow || rec.highlight!==highlight || differentMatrix(w,rec.w)){
+        rec.highlight=highlight;
+        const warm=.4*Math.max(0,highlight),shade=1+.88*Math.min(0,highlight);
         rec.glow=node.glow;
         rec.w.set(w);
         // All points on one small part see the same nearby lamps. Its local normals retain the carved facets.
@@ -138,7 +144,10 @@
             const d=Math.sqrt(d2), fall=1-d/radius, add=fall*fall*Math.max(0,(nx*x+ny*y+nz*z)/d)*(1-e);
             r+=add*lights[j+4];h+=add*lights[j+5];b+=add*lights[j+6];
           }
-          rec.ink[k]=(255<<24)|(Math.min(255,Math.round(b*f[i+5]))<<16)|(Math.min(255,Math.round(h*f[i+4]))<<8)|Math.min(255,Math.round(r*f[i+3]));
+          // Match the mesh shader's warm highlight on the live band.
+          r*=f[i+3]*shade;h*=f[i+4]*shade;b*=f[i+5]*shade;
+          if(warm){r+=(255-r)*warm;h+=(219-h)*warm;b+=(115-b)*warm;}
+          rec.ink[k]=(255<<24)|(Math.min(255,Math.round(b))<<16)|(Math.min(255,Math.round(h))<<8)|Math.min(255,Math.round(r));
         }
       }
       BL.math.mat4.multiply(worldView,view,w);

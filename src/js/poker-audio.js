@@ -166,14 +166,13 @@
     const loungeTracks = jazz ? BL.pokerMusicSpace.jazz : NOW;
     let jazzStream = null, jazzStarted = false, jazzAudible = false;
     function jazzTitle() {
-      const time = concert.phase(jazz.duration);
-      let i = jazz.starts.length - 1;
-      while (i && time < jazz.starts[i]) i--;
-      return loungeTracks[i];
+      const time = jazzStream.playhead(), i = BL.pokerMusicSpace.jazzSlot(time);
+      return time < jazz.ends[i] ? loungeTracks[i] : null;
     }
     function stepJazz() {
-      if (!jazz || muted) return;
-      if (!jazzStarted && mix.jazz > 0) {
+      if (!jazz) return;
+      const audible = !muted && mix.jazz > 0;
+      if (!jazzStarted && audible) {
         jazzStarted = true;
         jazzStream = concert.create(ctx, fade, jazz, () => {
           jazzStream.dispose(); jazzStream = null; jazzAudible = false;
@@ -186,9 +185,10 @@
         });
         jazzStream.start();
       }
-      jazzStream?.sync();
-      if (jazzAudible) playlist.playing = jazzTitle().key;
+      jazzStream?.update(audible);
+      if (jazzAudible) playlist.playing = audible ? jazzTitle()?.key ?? null : null;
     }
+    let inLift = false;
     // The bows and the title follow scheduled audio only. A failed stream
     // retires every scheduled segment and leaves the quartet at rest.
     const startConcert = () => {
@@ -442,7 +442,7 @@
       timer = 0;
       if (!ready || muted || !document.hidden || ctx.state !== "running") return;
       sequence();
-      step(); stepJazz(); stream?.sync();
+      step(); stepJazz(); stream?.update(!muted && (mix.strings > 0 || inLift));
       timer = setTimeout(hiddenTick, HIDDEN_TICK_MS);
     };
 
@@ -1125,8 +1125,10 @@
         if (ear.place === "outside") mix.damp *= 1 + .24 * mix.damp;
       }
       stepJazz();
-      if (stringBus && !quartetStarted && !muted && (mix.strings > 0 || ear.car != null)) startConcert();
-      if (stream) stream.sync();
+      inLift = ear.car != null;
+      const strings = !muted && (mix.strings > 0 || inLift);
+      if (stringBus && !quartetStarted && strings) startConcert();
+      stream?.update(strings);
       const at = ctx.currentTime;
       if (mixChanged(lastJazz, mix.jazz, .004)) doorGain.gain.setTargetAtTime(lastJazz = mix.jazz, at, .075);
       if (stringGain && mixChanged(lastStrings, mix.strings, .004)) stringGain.gain.setTargetAtTime(lastStrings = mix.strings, at, .075);
@@ -1273,12 +1275,24 @@
     if (navigator.userActivation?.hasBeenActive) activate();
     return { update, cue, clack, rail, quietRail, wingbeats, blockChime, fanfare, flourish, setSeated, win, dispose, stats, pools,
       loungeTracks,
-      credits: BL.pokerMusicSpace ? (jazz ? loungeTracks.map(t => `"${t.title}" ${t.by}\nCC BY 4.0 · Level-matched AAC\n${t.url}`) : CREDITS).concat(...(BL.pokerMusicSpace.recordings ? BL.pokerMusicSpace.quartet.map(t => t.title + " · " + t.by + "\nPublic-domain recording\nMusopen collection, 2012") : [])) : CREDITS,
+      credits: BL.pokerMusicSpace ? (jazz ? loungeTracks.map(t => `"${t.title}" ${t.by}\n${t.licence} · Level-matched AAC\n${t.url}`) : CREDITS).concat(...(BL.pokerMusicSpace.recordings ? BL.pokerMusicSpace.quartet.map(t => t.title + " · " + t.by + "\nPublic-domain recording\nMusopen collection, 2012") : [])) : CREDITS,
+      get jazzTime() {
+        // Join silently on the room clock before audio activation. Rest during a failed or pending decode.
+        if (!jazz || disposed) return null;
+        if (!jazzStarted || muted || !mix.jazz) return concert.phase(jazz.duration);
+        return jazzAudible ? jazzStream.playhead(true) : null;
+      },
       get quartetScore() { return quartetPlaying ? BL.pokerMusicSpace.parts : null; },
       get quartetTime() { return quartetPlaying ? stream.playhead() : null; },
       get nowPlaying() {
         if (mix.strings > mix.jazz) return quartetPlaying ? BL.pokerMusicSpace.quartet[concert.slot(stream.playhead())] : null;
-        if (jazz) return jazzAudible && mix.jazz ? jazzTitle() : null;
+        if (jazz) {
+          if (!jazzAudible || !mix.jazz) return null;
+          // Keep the closing credit through the break. Only the pill and its credits
+          // page look a second ahead, including the longer break at the loop.
+          const time = (jazzStream.playhead() + 1) % jazz.duration;
+          return loungeTracks[BL.pokerMusicSpace.jazzSlot(time)];
+        }
         return playing < 0 || !mix.jazz ? null : NOW[playing];
       } };
   };

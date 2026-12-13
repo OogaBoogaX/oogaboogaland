@@ -1955,7 +1955,7 @@
   // (dropped swag, a carried thing put down, the walker off the bridge) is shifted back. `deckBiased` holds the nodes so
   // shifted, each marked with the frame's `deckMark` while it stays under the walker.
   const deckBiased = [];
-  let deckMark = 0, hallSide = null, hallHidden = false;
+  let deckMark = 0, jazzBand = null, hallSide = null, hallHidden = false;
   const markDeck = (n, b) => {
     if (!n.deckBias) { n.depthBias = (n.depthBias || 0) - b; deckBiased.push(n); }
     n.deckBias = deckMark;
@@ -4311,6 +4311,7 @@
     // Canvas 2D paints every face on the CPU, so it gets a lighter set of the same fittings.
     BL.pokerModels.setLite(ctx.renderer.kind === "canvas2d");
     room = BL.pokerModels.build(); S.addChild(root, room.root);
+    jazzBand = BL.pokerJazz.build(room.root, ctx.renderer.kind === "canvas2d");
     // The hall's side outside the hall's own root (the terrace and its telescope, the weather, the mirror arch, the
     // plaques, markers and gloss) hangs under one node as it is built, hidden with the hall once the fog has
     // closed behind the walker. Only the scene's own decor goes there: what shared systems hang on the root (the crew's
@@ -5063,6 +5064,8 @@
     if (!inExit) exitHeld = false; else if (!leaving && !exitHeld) leaveFloor();
     // Every table's light fits the lowest renderer tier; selected table goes first.
     const near = selected%hallCount, lights = hallLights;
+    jazzBand.play(audio.jazzTime, calm, camera, compactFloor.matches || renderer.quality === "low",
+      elapsed, roomCanvas.width / Math.max(1, roomCanvas.height));
     if (room.root.visible) {
       terraceScope.updateService(elapsed,calm,salon<0?pilot.player:null,fx,engineBlockAge);
       room.updateInstruments(elapsed,calm,BL.chain.snapshot);
@@ -5523,6 +5526,7 @@
     unlistenBlock(); unlistenBlock = null; procession = blockLight = evening = floorEvents = compactFloor = coarsePointer = null;
     motionPreference.removeEventListener("change",motionChanged);
     htlcHud.dispose(); htlcHud = null; factoryReady.reset(); factoryReady = null; bolt = -1; departing = null; exitHeld = false;
+    jazzBand.dispose(); jazzBand = null;
     finishBridgePose();salons.dispose();
     biasWalker(true);
     fogBank.dispose(); fogBank = crossingBridge = null; bankTier = ""; chapelForced = null; chapelShown = false; delete renderOpts.fogVeil; delete renderOpts.pictureFog;

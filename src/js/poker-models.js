@@ -1108,6 +1108,7 @@
     return { kind: "cage", x: (side < 0 ? left : right) + side * hx, z: back - hz, hx, hz, solid: true };
   });
   const FURNITURE = Object.freeze([
+    BL.pokerJazz.stand,
     { kind: "lift", x: BL.pokerVault.LIFT.x, z: BL.pokerVault.LIFT.z, hx: BL.pokerVault.LIFT.half, hz: BL.pokerVault.LIFT.half, solid: true },
     ...BL.pokerGlazing.entryPlanters.map(bed =>
       ({ kind: "chapelEntryPlanter", x: bed.x, z: bed.z, hx: bed.radius, hz: bed.radius, solid: true })),
