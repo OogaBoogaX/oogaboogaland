@@ -33,15 +33,16 @@
     const c = BL.characters.get(handle);
     return c ? { handle: c.handle, display: c.display || c.handle, revision: 0, equipment: null } : null;
   };
+  const load = async (handle) => {
+    if (!served || !net.state.backend) return local(handle);
+    try {
+      const res = await fetch(`/api/profile/${encodeURIComponent(handle)}`, { credentials: "same-origin", cache: "no-store" });
+      const data = res.ok ? await res.json() : null;
+      return data && data.profile ? data.profile : local(handle);
+    } catch { return local(handle); }
+  };
   const dialog = BL.characterProfile.create({
-    load: async (handle) => {
-      if (!served || !net.state.backend) return local(handle);
-      try {
-        const res = await fetch(`/api/profile/${encodeURIComponent(handle)}`, { credentials: "same-origin", cache: "no-store" });
-        const data = res.ok ? await res.json() : null;
-        return data && data.profile ? data.profile : local(handle);
-      } catch { return local(handle); }
-    },
+    load,
     save: async (body) => {
       try {
         const res = await fetch("/api/profile", { method: "PUT", credentials: "same-origin", cache: "no-store",
@@ -88,5 +89,18 @@
     const own = signedOutOwn(handle);
     return dialog.open(own ? own.profile ? own.profile.handle : handle : handle, own ? { ...options, ...own } : options);
   };
+  // An open profile follows its Ooga: a revision published from its owner's repository (a pet drawn on among it) is
+  // drawn again at once, and the visitor's own outfit, saved from the studio or another page, is read again and put on.
+  if (BL.characterLive) BL.characterLive.subscribe((handle) => dialog.refresh(handle));
+  let outfitRevision = -1;
+  if (BL.equipment) BL.equipment.subscribe(async (state) => {
+    const revision = state.record.revision, own = mine();
+    if (state.busy || revision === outfitRevision) return;
+    const first = outfitRevision < 0;
+    outfitRevision = revision;
+    if (first || !own || !dialog.node || !dialog.node.open || dialog.handle.toLowerCase() !== own.toLowerCase()) return;
+    const p = await load(own);
+    if (p && outfitRevision === revision) dialog.refresh(own, p.equipment || null);
+  });
   BL.profileIsland = { dialog, readSayings };
 })();

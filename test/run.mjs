@@ -53215,6 +53215,22 @@ const frameV2Checks = BL => {
     record("Body Frame V2: connected stride, independent clones, seat and reset (" + (slim ? "slim" : "normal") + ")",
       connected && independent && seated && !p.loin.visible && p.kneeR.every(band => !band.visible) &&
       p.legL.geometry === p.legL.skins.stand && Math.abs(p.legL.position.y - y) < 1e-7);
+    // A new publication can move the knee without changing the node tree. The old
+    // thigh used to stop short of the new hinge even though every angle was correct.
+    const base = cave.template, next = BL.models.templateFor({ ...traits, height: height * 1.1, wardrobeKey: "taller" });
+    poseGait(cave, GAIT.walk, 1.2);
+    const joined = () => ["L", "R"].every(side => {
+      const leg = p["leg" + side], shin = p["shin" + side];
+      return Math.abs(min(leg.geometry, 1) - shin.position.y) < 1e-6 &&
+        shin.geometry === next.parts["shin" + side].skins.calf &&
+        p["knee" + side].every((strip, i) => strip.geometry === next.parts["knee" + side][i].skins.band);
+    });
+    const swapped = BL.characterWardrobe.rebuild(cave, base, next) && joined();
+    BL.crew.poseGroundSit(cave);
+    const lap = p.loin.geometry === next.parts.loin.skins.ground && p.legL.geometry === next.parts.legL.skins.ground;
+    poseGait(cave, GAIT.walk, 3.2, 1);
+    record("Body Frame V2: a live revision keeps the thigh joined to the new knee through walking, sitting and running " + traits.name,
+      swapped && lap && joined() && other.parts.legR.skins.stand === standing);
   }
   // Simulate a prior release with a stale shared mesh, then a character-authored replacement.
   const name = "frame-check-bake", traits = BL.characters.traitsFor(name);

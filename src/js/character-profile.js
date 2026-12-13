@@ -3,16 +3,18 @@
 // out by the wheel or a pinch, easing back face on when let go (character-preview.js), with arrows either side to show
 // an Ooga with a pet together, the Ooga alone and the pet alone; and under
 // it the display name, bio, sayings, links and tipping details its owner chose to publish (profile-policy.js), each
-// tipping detail with a Copy button; nothing here pays. Only the owner sees Edit, which swaps the same dialog to the
-// editor: the display name (the island's own, which the world and Ooga Chat show), a short bio, the sayings (added,
-// changed, reordered and removed, and fed to the Ooga's idle lines), X, Nostr and other links, and an LNURL or
+// tipping detail with a Copy button; nothing here pays. The owner sees the editor in its place from the start, beside the
+// viewer on a wide screen and under it on a narrow one: the display name (the island's own, which the world and Ooga Chat show), a short bio, the sayings (added,
+// changed and removed, and fed to the Ooga's idle lines), X, Nostr and other links, and an LNURL or
 // Lightning Address, an on-chain address and a Silent Payments address. Every field is optional and checked as it is
-// typed. Opening the editor changes nothing: an Ooga with no sayings of its own starts from its file's lines, which
+// typed. Showing the editor changes nothing: an Ooga with no sayings of its own starts from its file's lines, which
 // stay its lines unless the owner changes them, and the name is saved only when it was changed.
 // `create(host)` takes what only the page knows: `load(handle)` (a promise of the public profile, `{ handle, display,
 // revision, equipment, … }`), `save(body)` (a promise of `{ status, profile?, errors? }`), `mine()` (the handle the
 // visitor owns, or null), `lines(handle)` (its file's own sayings), `preview()` (a promise, true once the 3D code is
-// here) and optional `saved(profile)`. Returns `{ open(handle, { edit }), close(), node }`. Reads nothing at load but
+// here) and optional `saved(profile)`. Returns `{ open(handle), refresh(handle, equipment), close(), node }`: `refresh`
+// draws an open profile's Ooga again from the cast as it is now (a revision published since, a pet among it), in the
+// outfit given or the one it had. Reads nothing at load but
 // `window.BL`; the dialog is built on first `open`.
 (() => {
   "use strict";
@@ -43,6 +45,9 @@
     area.remove();
     return ok;
   };
+  // The GitHub account behind an Ooga: its character's own login, else its handle, which is one. Shown, never edited.
+  const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
+  const githubOf = (p) => { const login = p.github || BL.characters?.get(p.handle)?.github || p.handle; return LOGIN.test(login) ? login : null; };
   const same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
 
   const create = (host) => {
@@ -79,28 +84,27 @@
       const tipsBox = make("section", "profile-section", make("h3", "profile-section-head", "Tips"), tips, make("p", "profile-tips-note", "Copy to pay from your own wallet. Nothing is sent from here."));
       const status = make("p", "profile-status");
       status.setAttribute("role", "status");
-      const edit = button("panel-primary profile-edit", "Edit profile");
       // A page's own words under the Ooga (`open`'s `note`): a returning visitor signed out, or a first one's way in.
       const note = make("div", "profile-note slab");
       note.hidden = true;
       const body = make("div", "profile-body slab", name, handleLine, bio, sayingsBox, linksBox, tipsBox);
-      const view = make("div", "profile-view", stage, note, body, status, edit);
-      // The editor.
+      // The editor, the owner's in place of the profile under the note.
       const form = make("form", "profile-form");
       form.noValidate = true; form.autocomplete = "off";
       form.hidden = true;
-      dialog.append(head, view, form);
+      const side = make("div", "profile-side", note, body, status, form);
+      const main = make("div", "profile-main", stage, side);
+      dialog.append(head, main);
       document.body.append(dialog);
-      close.addEventListener("click", () => closeDialog());
+      close.addEventListener("click", () => { if (!form.hidden && dirty()) return confirmLeave(); closeDialog(); });
       dialog.addEventListener("cancel", (event) => { event.preventDefault(); if (!form.hidden && dirty()) return confirmLeave(); closeDialog(); });
       dialog.addEventListener("click", (event) => { if (event.target === dialog) { if (!form.hidden && dirty()) return; closeDialog(); } });
       // Keys typed in the dialog are the dialog's, never a scene's.
       dialog.addEventListener("keydown", (event) => event.stopPropagation());
       dialog.addEventListener("keyup", (event) => event.stopPropagation());
-      edit.addEventListener("click", () => openEditor());
       prev.addEventListener("click", () => stepView(-1));
       next.addEventListener("click", () => stepView(1));
-      ui = { title, canvas, hint, stageNote, prev, next, viewName, stage, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, status, edit, view, form };
+      ui = { title, canvas, hint, stageNote, prev, next, viewName, stage, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, status, form };
     };
 
     // The arrows and the view's name, shown only for an Ooga with a pet.
@@ -116,7 +120,7 @@
     };
 
     // The Ooga in the preview, once the 3D code is here; a page that cannot draw it shows a note instead.
-    const showPreview = async (p) => {
+    const showPreview = async () => {
       const ask = asked;
       ui.stageNote.textContent = "Loading Ooga…";
       ui.stage.dataset.state = "loading";
@@ -131,10 +135,10 @@
           observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => preview && preview.resize()) : null;
           if (observer) observer.observe(ui.canvas);
         }
-        // The Ooga's own lines come with the cast, which may have arrived with the 3D code.
-        if (!Array.isArray(p.sayings) && ui.view.hidden === false) fill(p);
+        // The cast may have arrived with the 3D code, bringing the Ooga's own lines and its GitHub login: show them.
+        refill(!Array.isArray(profile.sayings));
         preview.resize();
-        preview.show(p.handle, p.display, p.equipment || null);
+        preview.show(profile.handle, profile.display, profile.equipment || null);
         ui.stage.dataset.state = "ready";
         ui.stageNote.textContent = "";
         showViews();
@@ -145,6 +149,16 @@
       }
     };
 
+    // Fill again from the profile as it is now (a save may have moved it on since it opened), the editor too where
+    // `editor` asks and nothing in it is changed, else only its GitHub row; the page's own title and note stay.
+    let pageTitle = null, pageNote = false;
+    const refill = (editor) => {
+      fill(profile);
+      if (fields && editor && !dirty()) { const said = fields.saved.textContent; openEditor(); fields.saved.textContent = said; }
+      else if (fields) { const github = githubRow(profile); fields.github.replaceWith(github); fields.github = github; }
+      if (pageTitle) ui.title.textContent = pageTitle;
+      if (pageNote) ui.status.textContent = "";
+    };
     const sayingsOf = (p) => Array.isArray(p.sayings) ? p.sayings : host.lines(p.handle) || [];
     const fill = (p) => {
       profile = p;
@@ -159,7 +173,8 @@
       const lines = sayingsOf(p);
       ui.sayings.replaceChildren(...lines.map((line) => make("li", "", line)));
       ui.sayingsBox.hidden = !lines.length;
-      const linkRows = [];
+      const linkRows = [], login = githubOf(p);
+      if (login) linkRows.push(make("li", "", make("span", "profile-label", "GitHub"), outLink(`https://github.com/${login}`, login)));
       if (p.x) linkRows.push(make("li", "", make("span", "profile-label", "X"), outLink(`https://x.com/${p.x}`, `@${p.x}`)));
       if (p.npub) linkRows.push(tipRow("Nostr", p.npub));
       for (const row of p.links || []) linkRows.push(make("li", "", make("span", "profile-label", "Link"), outLink(row.url, P.linkText(row))));
@@ -168,8 +183,8 @@
       const tipRows = TIPS.filter(([key]) => p[key]).map(([key, label]) => tipRow(label, p[key]));
       ui.tips.replaceChildren(...tipRows);
       ui.tipsBox.hidden = !tipRows.length;
-      ui.edit.hidden = !owner;
       ui.status.textContent = !owner && !p.bio && !lines.length && !linkRows.length && !tipRows.length ? "Nothing more here yet." : "";
+      return owner;
     };
     const tipRow = (label, value) => {
       const code = make("code", "profile-code", shortCode(value));
@@ -208,12 +223,10 @@
       const input = make("input", "profile-input");
       input.type = "text"; input.value = text; input.maxLength = P.SAYING_MAX + 40;
       input.setAttribute("aria-label", "Saying");
-      const up = button("profile-icon", "↑"), down = button("profile-icon", "↓"), remove = button("profile-icon profile-remove", "×");
-      up.setAttribute("aria-label", "Move saying up"); down.setAttribute("aria-label", "Move saying down"); remove.setAttribute("aria-label", "Remove saying");
+      const remove = button("profile-icon profile-remove", "×");
+      remove.setAttribute("aria-label", "Remove saying");
       const error = make("p", "profile-error");
-      const li = make("li", "profile-saying-row", make("div", "profile-row-line", input, up, down, remove), error);
-      up.addEventListener("click", () => { const prev = li.previousElementSibling; if (prev) { li.parentNode.insertBefore(li, prev); up.focus(); check(); } });
-      down.addEventListener("click", () => { const next = li.nextElementSibling; if (next) { li.parentNode.insertBefore(next, li); down.focus(); check(); } });
+      const li = make("li", "profile-saying-row", make("div", "profile-row-line", input, remove), error);
       remove.addEventListener("click", () => { const next = li.nextElementSibling || li.previousElementSibling; li.remove(); (next && next.querySelector("input") || fields.addSaying).focus(); check(); });
       input.addEventListener("input", check);
       return li;
@@ -231,6 +244,16 @@
       remove.addEventListener("click", () => { li.remove(); fields.addLink.focus(); check(); });
       label.addEventListener("input", check); url.addEventListener("input", check);
       return li;
+    };
+    // The GitHub account in the editor: the account signed in with, as a link, with nothing to type into.
+    const githubRow = (p) => {
+      const login = githubOf(p);
+      const row = make("div", "profile-field");
+      if (login) row.append(make("div", "profile-field-top", make("span", "profile-field-label", "GitHub")),
+        make("p", "profile-fixed", outLink(`https://github.com/${login}`, login)),
+        make("p", "profile-help", "The account you sign in with. It can't be changed here."));
+      else row.hidden = true;
+      return row;
     };
     const openEditor = () => {
       const p = profile, defaults = host.lines(p.handle) || [];
@@ -250,16 +273,19 @@
       const tips = TIPS.map(([key, label, hint]) => field(key, label, p[key], { placeholder: hint }));
       const error = make("p", "profile-error profile-form-error");
       error.setAttribute("role", "alert");
-      const cancel = button("profile-cancel", "Cancel"), save = make("button", "panel-primary profile-save", "Save");
+      const discard = button("profile-cancel", "Discard changes"), save = make("button", "panel-primary profile-save", "Save");
       save.type = "submit";
+      const saved = make("p", "profile-saved");
+      saved.setAttribute("role", "status");
       const group = (head, ...kids) => make("fieldset", "profile-group slab", make("legend", "profile-section-head", head), ...kids);
+      const github = githubRow(p);
       ui.form.replaceChildren(
         group("Name", display.wrap, bio.wrap),
         group("Sayings", sayingsHelp, sayings, make("div", "profile-add-row", addSaying, reset), sayingsError),
-        group("Links", x.wrap, npub.wrap, links, addLink),
+        group("Links", github, x.wrap, npub.wrap, links, addLink),
         group("Bitcoin tips", make("p", "profile-help", "Shown with a Copy button. Mainnet only."), ...tips.map((f) => f.wrap)),
-        error, make("div", "profile-actions", cancel, save));
-      fields = { display, bio, sayings, addSaying, reset, sayingsError, x, npub, links, addLink, tips, error, save, defaults, own: Array.isArray(p.sayings) };
+        error, make("div", "profile-actions", saved, discard, save));
+      fields = { display, bio, github, sayings, addSaying, reset, sayingsError, x, npub, links, addLink, tips, error, save, discard, saved, defaults, own: Array.isArray(p.sayings) };
       addSaying.addEventListener("click", () => {
         if (sayings.children.length >= P.SAYINGS_MAX) return;
         const li = sayingRow(""); sayings.append(li); li.querySelector("input").focus(); check();
@@ -270,13 +296,12 @@
         const li = linkRow({}); links.append(li); li.querySelector("input").focus(); check();
       });
       for (const f of [display, bio, x, npub, ...tips]) f.input.addEventListener("input", check);
-      cancel.addEventListener("click", () => { if (dirty()) return confirmLeave(); closeEditor(); });
+      discard.addEventListener("click", () => { if (dirty()) { openEditor(); fields.discard.focus(); } });
       ui.form.onsubmit = (event) => { event.preventDefault(); submit(); };
-      ui.view.hidden = true; ui.form.hidden = false;
-      ui.title.textContent = "Edit your Ooga";
+      ui.body.hidden = true; ui.status.textContent = ""; ui.form.hidden = false;
+      ui.title.textContent = "Your Ooga";
       start = JSON.stringify(body());
       check();
-      display.input.focus();
     };
     // What the form holds, as a save sends it: the name only when changed, the sayings only when they are no longer
     // the Ooga's own lines it started from.
@@ -294,9 +319,9 @@
     };
     const dirty = () => !!fields && !ui.form.hidden && JSON.stringify(body()) !== start;
     const confirmLeave = () => {
-      fields.error.textContent = "You have unsaved changes. Save them, or press Cancel again to discard.";
+      fields.error.textContent = "You have unsaved changes. Save them, or close again to leave without saving.";
       fields.leaving = (fields.leaving || 0) + 1;
-      if (fields.leaving > 1) closeEditor();
+      if (fields.leaving > 1) closeDialog();
     };
     // Each field's word as it is typed: the policy's own reading of the whole form.
     const check = (server) => {
@@ -321,7 +346,10 @@
       f.addLink.disabled = f.links.children.length >= P.LINKS_MAX;
       for (const t of f.tips) say(t.error, t.input, all[t.input.name]);
       const bad = Object.keys(all).length > 0;
-      f.save.disabled = bad || f.saving || JSON.stringify(value) === start;
+      const changed = JSON.stringify(value) !== start;
+      f.save.disabled = bad || f.saving || !changed;
+      f.discard.disabled = f.saving || !changed;
+      if (changed) f.saved.textContent = "";
       // A newer profile met on saving stays said until the next save, whatever is typed meanwhile.
       if (!server) { f.error.textContent = f.conflict || ""; f.leaving = 0; }
       return !bad;
@@ -337,8 +365,8 @@
       if (answer.status === 200 && answer.profile) {
         fill(answer.profile);
         if (host.saved) host.saved(answer.profile);
-        closeEditor();
-        ui.status.textContent = "Profile saved.";
+        openEditor();
+        fields.saved.textContent = "Profile saved.";
         if (preview) { preview.show(answer.profile.handle, answer.profile.display, answer.profile.equipment || null); showViews(); }
         return;
       }
@@ -354,19 +382,20 @@
         : answer.status === 429 ? "Too many saves. Wait a minute and try again." : "Couldn't save. Try again.";
       check(); f.error.textContent ||= "Couldn't save. Try again.";
     };
-    const closeEditor = () => {
-      fields = null;
-      ui.form.hidden = true; ui.form.replaceChildren();
-      ui.view.hidden = false;
-      fill(profile);
-      ui.edit.focus();
-    };
     const closeDialog = () => {
       if (!dialog || !dialog.open) return;
       asked++;
       fields = null;
-      ui.form.hidden = true; ui.form.replaceChildren(); ui.view.hidden = false;
+      ui.form.hidden = true; ui.form.replaceChildren(); ui.body.hidden = false;
       dialog.close();
+    };
+    // The open profile's Ooga drawn again from the cast as it is now, in the outfit given (undefined keeps its own), and
+    // its file's lines shown again where its owner has none.
+    const refresh = (who, equipment) => {
+      if (!dialog || !dialog.open || !profile || String(who).toLowerCase() !== profile.handle.toLowerCase()) return;
+      if (equipment !== undefined) profile = { ...profile, equipment };
+      if (!Array.isArray(profile.sayings)) refill(true);
+      if (preview && ui.stage.dataset.state === "ready") { preview.show(profile.handle, profile.display, profile.equipment || null, equipment === undefined); showViews(); }
     };
 
     // `note`: `{ lead, steps: [{ text, actions: [{ label, primary, href, run }] }] }`, shown over the profile; an action
@@ -395,17 +424,17 @@
     };
 
     // `bare` leaves out the profile under the note (a first visit's default Ooga has none).
-    const open = async (who, { edit = false, note = null, title = null, profile: given = null, bare = false } = {}) => {
+    const open = async (who, { note = null, title = null, profile: given = null, bare = false } = {}) => {
       if (typeof who !== "string" || !/^[A-Za-z0-9-]{1,39}$/.test(who)) return false;
       if (!dialog) build();
       const ask = ++asked;
-      handle = who;
+      handle = who; pageTitle = title; pageNote = !!note;
       profile = null;
       fields = null;
-      ui.form.hidden = true; ui.form.replaceChildren(); ui.view.hidden = false;
+      ui.form.hidden = true; ui.form.replaceChildren();
       ui.title.textContent = "Ooga profile";
       ui.name.textContent = "Loading…"; ui.handleLine.hidden = true; ui.bio.hidden = true;
-      ui.sayingsBox.hidden = ui.linksBox.hidden = ui.tipsBox.hidden = true; ui.edit.hidden = true; ui.status.textContent = "";
+      ui.sayingsBox.hidden = ui.linksBox.hidden = ui.tipsBox.hidden = true; ui.status.textContent = "";
       showNote(note);
       ui.body.hidden = bare;
       if (!dialog.open) dialog.showModal();
@@ -413,14 +442,13 @@
       if (!p) try { p = await host.load(who); } catch { p = null; }
       if (ask !== asked || !dialog.open) return false;
       if (!p) { ui.name.textContent = "Couldn't load this profile."; ui.stage.dataset.state = "none"; ui.stageNote.textContent = ""; return false; }
-      fill(p);
+      if (fill(p)) openEditor();
       if (title) ui.title.textContent = title;
       if (note) ui.status.textContent = "";
-      showPreview(p);
-      if (edit && !ui.edit.hidden) openEditor();
+      showPreview();
       return true;
     };
-    return { open, close: closeDialog, get node() { return dialog; }, get preview() { return preview; }, get handle() { return handle; }, get profile() { return profile; } };
+    return { open, refresh, close: closeDialog, get node() { return dialog; }, get preview() { return preview; }, get handle() { return handle; }, get profile() { return profile; } };
   };
   BL.characterProfile = { create };
 })();
