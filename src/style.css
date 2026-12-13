@@ -17727,6 +17727,20 @@ dialog.poker-chips > p:empty { display:none; }
   pointer-events: auto;
 }
 
+/* With a mouse the buttons stay out of sight until the pointer comes over the map or them (or a key reaches one);
+   a touch screen always shows them. */
+@media (hover: hover) and (pointer: fine) {
+  .minimap-zoom {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .minimap:hover .minimap-zoom,
+  .minimap-zoom:focus-within {
+    opacity: 1;
+  }
+}
+
 .minimap-zoom button,
 .minimap-full-tools button {
   min-width: 28px;
