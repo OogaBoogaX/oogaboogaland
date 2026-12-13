@@ -984,6 +984,26 @@
       s.wash.pan.setTargetAtTime(.53*pan + .21*Math.sin(time*.42), at, .18);
       s.breeze.pan.setTargetAtTime(-.47*EAR.fz, at, .28);
     };
+    // A low wash from the black hole beyond the terrace. Share the Room bus and its noise buffer.
+    let rumble = null;
+    const terraceSound = (ear, time) => {
+      const deck = BL.pokerTerrace;
+      const outside = ear.blackHole && ear.place === "outside" && !muted && !document.hidden && deck.contains(ear.x,ear.z);
+      const level = outside ? Math.min(1,(ear.x-deck.inner)/12) : 0;
+      if (!level && !rumble?.audible) return;
+      if (!rumble) {
+        const pan = panner(room), volume = gain(0,pan);
+        const source = hissOf(filter("lowpass",78,1.2,volume));
+        rumble = { source, volume, pan, audible: false };
+      }
+      rumble.audible = level > 0;
+      rumble.volume.gain.setTargetAtTime(level*(.12+.035*Math.sin(time*.52)),ctx.currentTime,.38);
+      if (level) {
+        const p = ear.blackHole;
+        const x = p.x-ear.x, z = p.z-ear.z;
+        rumble.pan.pan.setTargetAtTime(.62*(z*ear.fx-x*ear.fz)/Math.hypot(x,z),ctx.currentTime,.14);
+      }
+    };
     // The bed follows the nearest table or the nearer edge of the bar.
     let lastBedLevel = BED_FLOOR;
     const bedLevel = (chapel) => {
@@ -1021,6 +1041,7 @@
         bedWait = BED_EVERY;
         bedLevel(chapel);
         crossingSound(time, chapel, transmission);
+        terraceSound(ear, time);
         if (engineBank && !document.hidden) spatialEngines(time, pressureAge, ear);
         if (!ear.place) {
           // Flat listeners only have the original east bay and no deck height.
@@ -1152,6 +1173,7 @@
       playlist.fallback = true;
       for (const motor of motors) { motor.src.stop(); motor.src.disconnect(); }
       stopFlutter();wingBuffer=null;
+      if (rumble) { rumble.source.stop(); rumble.source.disconnect(); rumble = null; }
       if (shore) {
         shore.surf.stop(); shore.gust.stop(); shore.singer.stop(); shore.singer.disconnect();
         shore.surf.disconnect(); shore.gust.disconnect();

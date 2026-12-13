@@ -4276,6 +4276,7 @@
     htlcHud = BL.pokerHud.htlc(hud, BL.pokerIce.HTLC.hash, { check: submitHtlc, pay: payHtlc, closed: htlcClosed });
     factoryReady = BL.doorReady.create({ code: "factory-scene", scope: "factory" });
     cosmos = Themes.hang({ canvas: ctx.renderer.kind === "canvas2d", sparse: ctx.renderer.kind === "canvas2d" || ctx.renderer.quality === "low" });
+    EAR.blackHole = cosmos.parts.blackHole.center;
     const terrace = BL.pokerTerrace.build(ctx.renderer.kind === "canvas2d");
     // The basin (poker-aquarium.js) is the only water, under the near bridge; it stays on the root, out of the hall's side.
     basement=preparedBasement; preparedBasement=null;
@@ -4913,6 +4914,10 @@
     if (evening.clock(BL.net.serverNow()) && inCasino) audio.flourish(0,0);
     evening.update(dt, entranceView, calm, inCasino, blockAge, dawn, jubilee);
     const gala = inCasino ? Math.max(evening.night,dawn,jubilee) : 0;
+    const hole = cosmos.parts.blackHole;
+    hole.calm = calm;
+    cosmos.update(dt, elapsed, renderOpts);
+    const skyFlare = salon < 0 && cosmos.root.visible ? hole.flare : 0;
     blockLight.update(now, elapsed, calm, compactFloor.matches || renderer.quality === "low", salon, camera, panel.focused ? selected : -1);
     for (let slot = 0; slot < TABLE_N; slot++) {
       const i = slot<hallCount ? (near+slot)%hallCount : slot, p = pokerPlaces[i], o = slot * 8;
@@ -4966,8 +4971,10 @@
       // The block pulse takes over from the slow glint on each ring of crystals.
       const glint = calm ? 0 : .036 * Math.sin(elapsed * .78 + i) + .016 * Math.sin(elapsed * 2.31 - i * 2);
       const pool = (1 - ease) * (1 + glint);
-      lights[o + 4] = theme.roomLight[0] * pool + 3.8 * ease;
-      lights[o + 5] = theme.roomLight[1] * pool + 1.38 * ease;
+      // Let a slow flare warm the existing pools, strongest under the arrival end of the vault.
+      const amber = skyFlare * (.06 + i * .08) * (1 - ease);
+      lights[o + 4] = theme.roomLight[0] * pool + 3.8 * ease + amber;
+      lights[o + 5] = theme.roomLight[1] * pool + 1.38 * ease + amber * .36;
       lights[o + 6] = theme.roomLight[2] * pool + .18 * ease;
     }
     // Out on the crossing the fog decides what stands: the hall until the fog has closed, the chapel once it has (see
@@ -5022,7 +5029,6 @@
     }
     if(crossingBridge.root.visible)crossingBridge.scroll?.(elapsed,calm);
     salons.iceExhibit.update(room.hall.iceChain.headers[0]);
-    cosmos.update(dt, elapsed, renderOpts);
     if (snow) { snow.node.visible = cosmos.root.visible; if (snow.node.visible) snow.update(elapsed); }
     hud.updateBoard(elapsed);
     renderOpts.lightCount = renderer.kind === "webgl2" && renderer.quality === "high" ? highLightCount : hallLightCount;

@@ -3,6 +3,7 @@
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
   const bounds = [-3.5,-1.65,6.8,3.3], donor = [-3.08,0.78], donorRadius = 1/100;
+  const height = 102, depth = 216, tilt = Math.atan2(height,depth);
   const slope = -.087, cs = Math.cos(slope), sn = Math.sin(slope);
   // Continental shields, in longitude and latitude, shared by both renderers.
   // The narrow southern ends, broken isthmus, islands and ice caps survive a close look.
@@ -14,10 +15,35 @@
   ];
   const continents=landforms.map(([x,y,w,h])=>
     `delta=(uv-vec2(${x.toFixed(3)},${y.toFixed(3)}))/vec2(${w.toFixed(3)},${h.toFixed(3)}); coast2=min(coast2,dot(delta,delta));`).join("\n");
+  // Rasterize the far surface of a closed shell. Project its vertices along the same rays to
+  // the sky depth so nearby scenery still occludes it, even in the scaled Bifrost preview.
+  const vertex = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=3) in vec4 aM0;
+layout(location=4) in vec4 aM1;
+layout(location=5) in vec4 aM2;
+layout(location=6) in vec4 aM3;
+uniform mat4 uViewProj;
+uniform vec3 uEye;
+uniform float uRadius;
+flat out vec3 vEye;
+out vec3 vRay;
+void main() {
+  mat3 basis=mat3(aM0.xyz,aM1.xyz,aM2.xyz);
+  vec3 eye=uEye-aM3.xyz;
+  mat3 inverseBasis=transpose(basis)/dot(aM0.xyz,aM0.xyz);
+  vEye=inverseBasis*eye/uRadius;
+  vec3 ray=normalize(eye-basis*aPos);
+  vRay=inverseBasis*ray;
+  gl_Position=uViewProj*vec4(uEye-ray*length(eye),1.);
+}`;
   const fragment = `#version 300 es
 precision highp float;
-in vec2 vUv;
-uniform float uTime;
+flat in vec3 vEye;
+in vec3 vRay;
+uniform float uTime, uFlare;
+uniform bool uDetail;
 layout(location=0) out vec4 oColor;
 layout(location=1) out vec4 oBright;
 
@@ -30,87 +56,110 @@ float noise(vec2 p) {
   vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
 }
-// Differential rotation advects bright knots along each orbit, faster at the inner rim.
-// Use periodic azimuth coordinates to keep the orbit continuous across its longitude seam.
-float lanes(float r,float a,float time) {
-  float phase=a-time*.095/pow(max(1.,r),1.5);
+// Shear the clouds periodically so a long visit never winds the filaments down to subpixel noise.
+vec3 plasma(float r,float angle,float side) {
+  float phase=angle-.17*uTime-.41*sin(.23*uTime+r*2.1)-.19*sin(.16*uTime+r*4.3);
   vec2 arc=vec2(cos(phase),sin(phase));
-  float eddy=noise(arc*3.6+vec2(r*4.,r*6.));
-  float warp=r+.021*sin(phase*3.+r*8.)+.031*eddy+.008*sin(phase*7.-r*13.);
-  float grain=noise(vec2(36.*warp+eddy*1.5,4.*arc.y+2.*arc.x));
-  float cloud=noise(vec2(13.*warp+eddy,4.*arc.x+3.*arc.y))+.48*grain;
-  float micro=sin(238.*warp+2.7*eddy+1.2*sin(phase*5.));
-  return (.42+.55*cloud+.14*sin(81.*warp+4.*eddy+grain)+.081*micro/(1.+fwidth(warp)*140.))*(.76+.30*eddy);
+  float curl=noise(arc*4.+r*3.7);
+  float warp=r+.054*curl+.025*sin(3.*phase+6.*r)+.01*noise(arc*13.+r*12.);
+  vec2 uv=vec2(1.7*arc.x+3.6*arc.y,10.*warp);
+  float cloud=noise(uv)+.52*noise(uv*2.25)+.32*noise(uv*5.3);
+  cloud+=uDetail ? .18*noise(uv*11.6)+.12*noise(uv*23.) : .15;
+  float fade=smoothstep(1.16,1.59,r)*(1.-smoothstep(1.95,3.54,r));
+  float heat=pow(max(.07,cloud-.46+.36*curl),1.68)*fade*2.12/(.14+r*r)*(1.-.62*side);
+  heat*=1.+uFlare*.8*(1.-smoothstep(1.5,2.6,r));
+  return vec3(2.95,.85,.21)*heat+vec3(.84,.65,.40)*heat*heat;
 }
-vec3 thermal(float heat) {
-  vec3 c=mix(vec3(.29,.025,.009),vec3(.97,.26,.028),smoothstep(.12,.63,heat));
-  c=mix(c,vec3(1.,.59,.10),smoothstep(.54,.91,heat));
-  return mix(c,vec3(1.,.91,.66),smoothstep(.88,1.35,heat));
+// A small field of distant pinpoints behind the disk. The rest of the sky stays transparent to the room's stars.
+float stars(vec2 p,float aa) {
+  vec2 grid=p*8.,cell=floor(grid),f=fract(grid)-.5;
+  float bright=smoothstep(.87,1.,hash(cell));
+  vec2 d=f+.63*(vec2(hash(cell+13.),hash(cell-17.))-.5);
+  float width=max(.004,aa*aa*38.);
+  return bright*bright*exp(-dot(d,d)/width)*(.004/width);
 }
 void over(inout vec4 base,vec3 color,float a) {
   a=clamp(a,0.,1.);base=vec4(color*a+base.rgb*(1.-a),a+base.a*(1.-a));
 }
 void main() {
-  vec2 local=vec2(${bounds[0]},${bounds[1]})+vec2(vUv.x,1.-vUv.y)*vec2(${bounds[2]},${bounds[3]});
-  vec2 p=mat2(${cs},${-sn},${sn},${cs})*local;
+  mat2 roll=mat2(${cs},${-sn},${sn},${cs});
+  vec3 eye=vec3(roll*vEye.xy,vEye.z);
+  vec3 view=normalize(vec3(roll*vRay.xy,vRay.z));
+  // Closest approach of the viewing ray in shadow radii. Unlike coordinates on a flat
+  // picture this stays finite when the visitor looks across the sky from the chapel.
+  float alongRay=dot(eye,view);
+  vec3 foot=eye-view*alongRay;
+  float b=max(.00001,length(foot)),aa=max(.00015,fwidth(b));
+  // Only Earth and its stream live in the original plane. Preserve the telescope bearing.
   vec2 source=vec2(${donor[0]},${donor[1]});
-  float t=uTime,x=p.x,y=p.y,r=length(p),aa=max(.00015,fwidth(r)),a=atan(y,x);
-  vec4 col=vec4(0.);
-  // Black shadow and its narrow, resolved photon ring.
-  over(col,vec3(.002,.001,.003),1.-smoothstep(1.-aa,1.+aa,r));
-  float rim=exp(-abs(r-1.)/max(.006,aa));
-  over(col,vec3(1.,.51,.105),rim*.82);
-  // Multiple images of the far disk. The lower arc is compressed by lensing.
-  float upper=smoothstep(-.04,.04,y);
-  float warpedY=y*(1.+mix(.10,.24,upper)*x*x);
-  float height=mix(.15,.48,upper), spread=mix(.24,1.8,upper);
-  vec2 lens=vec2(x,warpedY), shape=vec2(spread,height);
-  // Invert the nested apparent ellipses. Outer images flare away from the
-  // photon ring and flatten into the wings of the direct disk.
-  float band=clamp((length(lens)-1.)/(.18+spread),0.,2.);
-  for(int i=0;i<3;i++){
-    vec2 axes=1.+shape*band, uv=lens/axes;
-    float delta=(dot(uv,uv)-1.)/max(.025,2.*dot(uv*uv,shape/axes));
-    band=clamp(band+delta,-.10,2.);
+  vec2 p=eye.xy-view.xy*(eye.z/max(.00001,view.z));
+  vec2 d=(p-source)/${donorRadius.toFixed(3)};
+  float dr=length(d), edge=max(.001,fwidth(dr));
+  if(alongRay<=0. || b>=4.)discard;
+  float t=uTime,x=p.x,y=p.y;
+  vec3 radial=foot/b;
+  // Cross one inclined disk along a bent path. The far intersection rises over the shadow,
+  // while the near intersection can obscure the rim. Distances are in shadow radii.
+  // Nine degrees above the disk as seen from the centre of the hall.
+  const vec3 axis=vec3(0.,.98768834,.15643447);
+  vec2 sc=vec2(dot(view,axis),-dot(radial,axis));
+  if(dot(eye,axis)<0.)sc=-sc;
+  sc/=max(.00001,length(sc));
+  vec3 hit=sc.x*radial+sc.y*view;
+  float r=b*b/max(.0001,b*sc.x+.205*(1.-sc.y)*(1.-sc.y));
+  float angle=atan(dot(hit,vec3(0.,-axis.z,axis.y)),hit.x+.000001);
+  float side=hit.x*axis.y,dist=abs(b-1.);
+  float outside=smoothstep(1.-aa,1.+aa,b);
+  float visible=mix(outside,1.,smoothstep(.05,.4,sc.y));
+  vec3 gas=vec3(0.);
+  if(r>1.06 && r<3.64 && visible>0.) {
+    gas=plasma(r,angle,side);
+    if(uDetail) {
+      float width=.037+.053*abs(side);
+      gas+=.34*plasma(r+width,angle+.017,side)+.23*plasma(r-width,angle-.014,side);
+    } else gas*=1.57;
+    // Three fragments shear into hot streaks as they spiral down to the inner edge.
+    float orbit=fract(t/19.);
+    float streak=cos(3.*(angle-.38*t-1.4*orbit));
+    float gap=r-(2.85-1.57*orbit);
+    gas+=vec3(1.,.65,.25)*exp(-gap*gap*1800.-(1.-streak)*mix(86.,6.,orbit))*sin(3.14159265*orbit);
+    gas*=visible;
   }
-  if(band>-.075 && band<1.48){
-    float rr=1.+2.*band,angle=atan(warpedY/(1.+height*band),x/(1.+spread*band));
-    float approaching=.93-.30*cos(angle);
-    float envelope=smoothstep(-.045,.085,band)*exp(-max(0.,band)*2.4);
-    float gas=lanes(max(1.,rr),angle,t);
-    float heat=(.54+.74*envelope)*gas*approaching;
-    over(col,thermal(heat),smoothstep(-.055,.06,band)*(1.-smoothstep(.40,1.42,band))*(.73+.21*gas));
+  // A narrow secondary image of the opposite face, just outside the photon ring.
+  vec3 ring=vec3(1.,.62,.24)*1.4*exp(-dist/max(.005,aa*.7))*(1.-.75*radial.x);
+  float back=1.+(b-1.007)*mix(25.,12.,abs(radial.y));
+  if(back>1.16 && back<3.54)ring+=.42*plasma(back,3.14159265-angle,radial.x);
+  vec3 glow=vec3(1.,.398,.11)*(.16*exp(-dist*6.)+.042*exp(-dist*1.82))*(1.-.68*radial.x);
+  glow*=smoothstep(.89,1.02,b);
+  float haze=exp(-abs(foot.y+.055*b*b)*3.9-abs(b-1.6)*1.33);
+  glow+=smoothstep(.95,1.12,b)*vec3(.52,.17,.046)*haze*(1.-.72*radial.x);
+  vec3 light=gas+glow+ring*exp(-gas.r*4.);
+  if(b>1. && b<2.65) {
+    vec2 sky=foot.xy-view.xy*1.95-radial.xy*(1.06/b+.22*exp(-3.*(b-1.)));
+    light+=vec3(.74,.85,1.)*stars(sky,aa)*outside*(1.-smoothstep(1.65,2.65,b))*exp(-gas.r);
   }
+  // Only residual haze reaches the outer fade. No rectangular mask across the disk wings.
+  vec3 emission=(1.-exp(-light))*(1.-smoothstep(3.8,4.,b));
+  vec4 col=vec4(emission,max(1.-outside,max(emission.r,max(emission.g,emission.b))));
   // The donor loses a thin green atmosphere along a bent stream. A moving pattern
   // follows the tangent into the approaching flow, warming to gold at impact.
   float u=(x-source.x)/2.03;
-  if(u>=0. && u<=1.) {
+  if(view.z>0. && u>=0. && u<=1.) {
     float arc=sin(3.14159265*u);
-    float center=mix(source.y,-.19,u)+.22*sin(3.14159265*u)-.16*sin(6.2831853*u);
+    float center=mix(source.y,-.19,u)+.22*arc-.16*sin(6.2831853*u);
     float w=.0035+.060*arc+.014*u;
-    float along=23.*u-t*.28, offset=(y-center)/w;
+    float along=29.*u-t*.62, offset=(y-center)/w;
     if(abs(offset)<4.) {
-      float braid=.48*sin(u*12.-t*.052)+.23*sin(u*19.+t*.037);
+      float braid=.48*sin(u*12.-t*.19)+.23*sin(u*19.+t*.14)+.13*u*sin(43.*u-t);
       float strand=exp(-abs(offset-braid)*7.)+.57*exp(-abs(offset+.58*sin(11.*u+t*.065))*8.);
-      float gas=exp(-offset*offset*.83)*(.40+.35*noise(vec2(along,offset*1.4)));
+      float mist=exp(-offset*offset*.83)*(.40+.35*noise(vec2(along,offset*1.4)));
       float knots=.66+.34*sin(along+.9*sin(along*.57));
       vec3 hue=mix(vec3(.11,.90,.47),vec3(.98,.50,.10),smoothstep(.58,.98,u));
-      over(col,mix(hue,vec3(.75,1.,.82),.28*min(1.,strand)),(gas+.55*strand)*knots*(1.-smoothstep(.91,1.,u)));
+      over(col,mix(hue,vec3(.75,1.,.82),.28*min(1.,strand)),(mist+.55*strand)*knots*(1.-smoothstep(.91,1.,u)));
     }
   }
-  // The near side of a shallow inclined annulus crosses in front of the shadow.
-  float opening=.135, frontR=length(vec2(x,y/opening));
-  if(frontR<3.19 && (y<0. || r>1.01)) {
-    float fa=atan(y/opening,x), beam=.96-.27*cos(fa);
-    float fade=smoothstep(.96,1.10,frontR)*(1.-smoothstep(2.0,3.18,frontR));
-    float gas=lanes(frontR,fa,t);
-    float hot=(1.32-.30*(frontR-1.))*gas*beam;
-    over(col,mix(thermal(hot),vec3(.97,.51,.085),.42*smoothstep(2.15,3.1,frontR)),min(1.,fade*(.72+.48*gas)));
-  }
   // An analytic rotating globe stays spherical and detailed in the eyepiece, even at 1:100.
-  vec2 d=(p-source)/${donorRadius.toFixed(3)};
-  float dr=length(d), edge=max(.001,fwidth(dr));
-  if(dr<1.+edge) {
+  if(view.z>0. && dr<1.+edge) {
     vec3 n=vec3(d,sqrt(max(0.,1.-dot(d,d))));
     float lon=atan(n.x,n.z)+t*.019,lat=asin(clamp(n.y,-1.,1.));
     lon=atan(sin(lon),cos(lon));
@@ -135,7 +184,7 @@ void main() {
   vec3 rgb=col.rgb/max(.001,col.a);
   oColor=vec4(rgb,col.a);oBright=vec4(rgb*.23,col.a);
 }`;
-  // Canvas projects the same astronomical plate. Curves are painted only when that
+  // Canvas keeps its fixed, layered silhouette. Curves are painted only when that
   // renderer actually draws it; several visits never pay for a fallback bitmap.
   const streamOrbit = () => {
     const samples=new Float64Array(71*3);
@@ -243,30 +292,46 @@ void main() {
     }};
     return geo;
   };
+  // Top to bottom winds the faces inward. Even the flat facets contain the full 4-radius
+  // effect in every direction (4.2 * cos(pi/16)^2 > 4). Canvas keeps its cached bitmap.
+  const shell = radius => {
+    const profile=[];
+    for(let i=0;i<=8;i++){
+      const a=i*Math.PI/8;
+      profile.push([i===8?0:4.2*radius*Math.sin(a),4.2*radius*Math.cos(a)]);
+    }
+    return M.lathe({profile,segments:16,color:"#ffffff",emissive:1});
+  };
   const create = (parent,moonRadius,canvas) => {
-    const radius=1.6*moonRadius,geo=M.geometry(),rect=bounds.map(n=>n*radius);
-    const [x,y,w,h]=rect;
-    M.face(geo,[[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(p=>M.pushVert(geo,...p,0)),"#ffffff",{emissive:1});
+    const radius=1.6*moonRadius,geo=canvas?M.geometry():shell(radius),rect=bounds.map(n=>n*radius);
+    if(canvas){
+      const [x,y,w,h]=rect;
+      M.face(geo,[[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(p=>M.pushVert(geo,...p,0)),"#ffffff",{emissive:1});
+    }
     geo.castShadow=false;geo.fogPierce=1;
     let bitmap,lanes,stream,last=-Infinity;
-    const surface={rect,blend:"alpha",cutout:true,accretion:fragment,time:0,
+    const surface={rect,blend:"alpha",cutout:true,vertex,radius,accretion:fragment,time:0,flare:0,
       fallback(){
         if(!bitmap){bitmap=document.createElement("canvas");bitmap.width=816;bitmap.height=396;lanes=[[],[],[]];stream=streamOrbit();}
         if(Math.abs(this.time-last)>=.25){paint(bitmap,this.time,lanes,stream);last=this.time;}
         return bitmap;
       }};
     geo.imageSurface=surface;
-    const node=S.createNode({geometry:geo,position:{x:0,y:102,z:216}});
-    const tilt=Math.atan2(node.position.y,node.position.z);
+    const node=S.createNode({geometry:geo,position:{x:0,y:height,z:depth}});
     node.rotation.y=Math.PI;node.rotation.x=tilt;S.addChild(parent,node);
     const dx=radius*(cs*donor[0]-sn*donor[1]),dy=radius*(sn*donor[0]+cs*donor[1]);
     const planet={x:node.position.x-dx,y:node.position.y+dy*Math.cos(tilt),z:node.position.z-dy*Math.sin(tilt)};
     const detail=canvas ? fallbackPlanet(radius) : null;
     if(detail)S.addChild(node,S.createNode({geometry:detail,position:{x:dx,y:dy,z:.05}}));
-    return {center:node.position,planet,radius,planetRadius:radius*donorRadius,update(dt){
-      surface.time+=dt;
-      if(detail)detail.imageSurface.time=surface.time;
-    }};
+    return {center:node.position,planet,radius,planetRadius:radius*donorRadius,
+      calm:false,
+      get flare(){return surface.flare;},
+      update(dt){
+        surface.time+=dt;
+        const pulse=Math.max(0,1-Math.abs(surface.time%47-31)/3);
+        surface.flare=canvas || this.calm ? 0 : pulse*pulse*(3-2*pulse);
+        if(detail)detail.imageSurface.time=surface.time;
+      }};
   };
   BL.pokerBlackHole=Object.freeze({create});
 })();

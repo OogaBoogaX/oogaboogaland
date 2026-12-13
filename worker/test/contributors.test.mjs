@@ -523,7 +523,7 @@ test("appearance edits need the owner too, aliases preserve ownership and identi
   assert.throws(() => checkOwner({ handle: "cave-name", github: "other" }, previous, "maintainer", true), CharacterRejection);
 });
 
-test("midnight gates are UTC, never merge empty or manual bundles, and reused bundles wait for their new day", () => {
+test("hourly gates are UTC, never merge empty or manual bundles, and reused bundles wait for their new hour", () => {
   const state = { lane: "daily", openedOn: "2026-10-04", entries: [{}] };
   assert.equal(due(state, new Date("2026-10-04T23:59:59Z")), false);
   assert.equal(due(state, new Date("2026-10-05T00:00:00Z")), true);
@@ -531,6 +531,14 @@ test("midnight gates are UTC, never merge empty or manual bundles, and reused bu
   assert.equal(due({ ...state, lane: "manual" }, new Date("2026-10-05T00:30:00Z")), false);
   assert.equal(due({ ...state, lane: "rename" }, new Date("2026-10-05T00:30:00Z")), false);
   assert.equal(due({ ...state, openedOn: "2026-10-05" }, new Date("2026-10-05T00:30:00Z")), false);
+  // Hourly cutoffs: a bundle opened in one UTC hour is due from the next, and a day-only manifest from before them
+  // is due from the following day's first hour, as it always was.
+  const hourly = { ...state, openedOn: "2026-10-05T13" };
+  assert.equal(due(hourly, new Date("2026-10-05T13:59:59Z")), false);
+  assert.equal(due(hourly, new Date("2026-10-05T14:00:00Z")), true);
+  assert.equal(due({ ...hourly, entries: [] }, new Date("2026-10-05T15:00:00Z")), false);
+  assert.equal(readManifest(JSON.stringify({ version: 1, lane: "daily", openedOn: "2026-10-05T13", entries: [] }), "daily").openedOn, "2026-10-05T13");
+  assert.throws(() => readManifest(JSON.stringify({ version: 1, lane: "daily", openedOn: "2026-10-05T1", entries: [] }), "daily"));
   assert.throws(() => readManifest(JSON.stringify({ version: 1, lane: "daily", openedOn: "2026-10-04", entries: [{ path: "../auth.js" }] }), "daily"));
 });
 

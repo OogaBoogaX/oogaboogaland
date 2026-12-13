@@ -6,12 +6,14 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, edited, closed]
   workflow_run:
     # The second name is the first one's old name, which branches cut before the rename still push under.
-    workflows: [Signal character changes, Character submission push]
+    # The last two drive the data lane's hourly merge without waiting on a schedule: its own unit lane passing, and each
+    # page build on rock. The inspect job lets through only the data bundle's successful test runs.
+    workflows: [Signal character changes, Character submission push, Unit tests, Publish the built page]
     types: [completed]
   schedule:
-    - cron: '0 0 * * *'
-    # Recover delayed schedules, API failures and superseded pending events.
-    - cron: '17,37,57 * * * *'
+    # The data lane's hourly gate, and recovery of API failures and superseded pending events. GitHub delivers only a
+    # few of these a day in this repository, so nothing may depend on them alone.
+    - cron: '3,17,37,57 * * * *'
   workflow_dispatch:
     inputs:
       override_pr:
@@ -27,7 +29,8 @@ concurrency:
   # Keep the running event (it may be writing), but replace an older pending
   # event for this PR/branch with its latest state. Closed overrides keep their
   # own slot so a reopen cannot displace required post-merge reconciliation.
-  group: character-events-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.workflow_run.head_branch || inputs.override_pr || 'sweep' }}-${{ github.event.action == 'closed' && 'closed' || 'update' }}
+  # A workflow_run slot is per triggering workflow as well, so a page build on rock never displaces a pending rock audit.
+  group: character-events-${{ github.event_name }}-${{ github.event.workflow_run.workflow_id }}-${{ github.event.pull_request.number || github.event.workflow_run.head_branch || inputs.override_pr || 'sweep' }}-${{ github.event.action == 'closed' && 'closed' || 'update' }}
   cancel-in-progress: false
   queue: single
 
@@ -35,6 +38,10 @@ jobs:
   inspect:
     if: >-
       (vars.CHARACTER_BUNDLES_ENABLED == 'true' || vars.CHARACTER_ACCOUNT_RENAMES_ENABLED == 'true') &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.name != 'Unit tests' ||
+       (vars.CHARACTER_BUNDLES_ENABLED == 'true' && github.event.workflow_run.conclusion == 'success' &&
+        startsWith(github.event.workflow_run.head_branch, 'automation/characters-daily-'))) &&
+      (github.event.workflow_run.name != 'Publish the built page' || vars.CHARACTER_BUNDLES_ENABLED == 'true') &&
       (github.event_name != 'workflow_dispatch' ||
        ((github.actor_id == '95375789' || github.actor_id == '72945059') &&
         (github.triggering_actor == 'w-s-bitcoin' || github.triggering_actor == '2140data')))

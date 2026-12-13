@@ -307,7 +307,7 @@
     for (const node of cloudOffMap) cloudHide(node);
     for (const c of clouds) cloudHide(c.node);
     cloudHideActors();
-    for (const bed of headquarters.mattresses) cloudHide(bed.node);
+    for (const bed of headquarters.mattresses) { cloudHide(bed.node); if (bed.bunk) cloudHide(bed.bunk); }
     if (headquarters.outdoorBeds) for (const bed of headquarters.outdoorBeds) cloudHide(bed.node);
   };
   const cloudPileSurface = (x, z, y, rise, radius) => {
@@ -666,7 +666,11 @@
     for (let i = 0; i < props.length; i++) hideNodeIfCut(props[i].node);
     for (let i = 0; i < clankers.list.length; i++) hideNodeIfCut(clankers.list[i].root);
     for (let i = 0; i < clankerEquipment.length; i++) hideNodeIfCut(clankerEquipment[i].node);
-    for (let i = 0; i < headquarters.mattresses.length; i++) hideNodeIfCut(headquarters.mattresses[i].node);
+    for (let i = 0; i < headquarters.mattresses.length; i++) {
+      const bed = headquarters.mattresses[i];
+      hideNodeIfCut(bed.node);
+      if (bed.bunk) hideNodeIfCut(bed.bunk);
+    }
     for (let i = 0; i < headquarters.roomSigns.length; i++) hideNodeIfCut(headquarters.roomSigns[i].node);
     hideNodeIfCut(headquarters.firepit);
     const den = headquarters.denSite.den;
@@ -2870,6 +2874,19 @@
         -0.45, dimensions.surface, dimensions.pillowZ - 0.25, 0.45, dimensions.pillowTop, dimensions.pillowZ + 0.25]),
         walkAt: { x: node.position.x + cx * side, y: cave.floor, z: node.position.z + sx * side }
       });
+      if (LAZY_BEDDING) lazyBeds.push({ bed: mattresses[mattresses.length - 1], ready: false, failed: false });
+      // Every bedroom but the dressed one (DEN_ROOM, its own Ooga's) sleeps two: a bunk whose top bed carries the same
+      // LifeHash as the bottom one, reached from the same spot beside it.
+      if (level === basement && i === DEN_ROOM.index) continue;
+      const bunk = headquartersModels.BUNK, lower = mattresses[mattresses.length - 1];
+      const frame = createNode({ position: { x: node.position.x, y: cave.floor, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry: headquartersModels.bunkFrame() });
+      const top = createNode({ position: { x: node.position.x, y: cave.floor + bunk.upper, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry });
+      addChild(root, frame, top);
+      placed.push(frame, top);
+      mattresses.push({ ...lower, corner: "rear-left-upper", node: top, y: cave.floor + bunk.upper, sleeper: null, bunk: frame,
+        weaponsY: cave.floor, weaponsX: bunk.weaponsX });
+      // Under the top bed no Ooga stands on the lower one, so it is taken and left from the spot beside it (`standAt`).
+      lower.standAt = lower.walkAt;
       if (LAZY_BEDDING) lazyBeds.push({ bed: mattresses[mattresses.length - 1], ready: false, failed: false });
     }
     const denSite = createDenSite(DEN_ROOM.basement ? basement : island.headquarters);
@@ -6775,6 +6792,10 @@
         if (bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
         const dx = x - bed.x, dz = z - bed.z, lx = dx * bed.cr - dz * bed.sr, lz = dx * bed.sr + dz * bed.cr;
         if (Math.abs(lx) < bed.width / 2 && Math.abs(lz) < bed.depth / 2 && Math.abs(floor - bed.y - bed.sleep.surface) < bed.sleep.pillowTop) return bed;
+      }
+      for (const bed of headquarters.mattresses) {
+        if (!bed.standAt || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
+        if (Math.abs(feet - bed.y) < 0.08 && (x - bed.standAt.x) ** 2 + (z - bed.standAt.z) ** 2 < 1) return bed;
       }
     }
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {
