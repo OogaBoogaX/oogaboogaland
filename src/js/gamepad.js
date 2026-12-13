@@ -262,7 +262,7 @@
   // ---- Reading ----
   const actions = { held: 0, pressed: 0, released: 0 };
   const state = { connected: false, frame: 0, lx: 0, ly: 0, rx: 0, ry: 0, held: 0, pressed: 0, released: 0, actions,
-    physical: 0, rawLx: 0, rawLy: 0, rawRx: 0, rawRy: 0, lookX: 0, lookY: 0, unknown: "", id: "", lastAt: 0 };
+    physical: 0, rawLx: 0, rawLy: 0, rawRx: 0, rawRy: 0, lookX: 0, lookY: 0, unknown: "", id: "", lastAt: 0, activeAt: 0 };
   // The pad normalized: 18 places' values (a trigger's depth, 1 or 0 for the rest) and the four stick axes.
   const value = new Float32Array(COUNT), axis = new Float32Array(4);
   let plugged = 0, physicalHeld = 0, blocked = 0, holding = false, active = -1, focused = true;
@@ -545,6 +545,12 @@
     state.rx = state.rawRx * k * (feel.invertX ? -1 : 1); state.ry = -state.rawRy * k * (feel.invertY ? -1 : 1);
     // (the look a seated HUD leaves the right stick, whose buttons take the pad as a menu)
     state.lookX = state.rx; state.lookY = state.ry;
+    // (the player at the pad, for net.js's idle check)
+    if (held || state.lx || state.ly || state.rx || state.ry) {
+      state.activeAt = Date.now();
+      // (an idle page comes back on pad input as on a key or a click: the sticks fire no DOM event)
+      if (BL.net && BL.net.idle) BL.net.wake();
+    }
     if (context === "menus") { state.lx = state.ly = state.rx = state.ry = 0; menuStick(performance.now() / 1000); }
     const pressed = held & ~state.held, released = state.held & ~held;
     if (!pressed && !released && !state.pressed && !state.released) return;

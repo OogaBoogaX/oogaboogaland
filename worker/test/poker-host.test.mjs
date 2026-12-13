@@ -695,25 +695,25 @@ test("everyone gone mid-hand: the clocks keep their absolute deadlines, an alarm
   assert.ok(!s.clock || s.clock.startAt <= h.clock.now, "no clock pushed into the future");
 });
 
-test("a table someone opened stays as they left it, its NPCs playing on, while anyone is in the Ember Den, and resets once nobody is", async () => {
+test("a table someone opened stays as they left it, asleep while nobody watches, while anyone is in the Ember Den, and resets once nobody is", async () => {
   const den = { on: true }, h = harness({ den });
   const a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
   await choose(h, [a]);
   const opened = last(a);
   assert.deepEqual([opened.setup.kept, opened.setup.hosted], [true, true], "opened, the table is kept");
-  // The player goes off to another table: nobody follows this one, and its NPCs play on, hand after hand, on alarms.
+  // The player goes off to another table: nobody follows this one. Their own hand plays out on its clocks, and then the
+  // table sleeps (every alarm it played NPC hands on was a billed wake), woken only to ask after the Ember Den.
   h.host.webSocketClose(a, 1000, "", true);
   await h.alarms(10 * 60000);
   const b = (await h.player(1)).ws, back = last(b);
-  assert.ok(back.game.hand >= opened.game.hand + 3, `hands dealt while they were away (${opened.game.hand} to ${back.game.hand})`);
+  assert.ok(back.game.hand <= opened.game.hand + 1, `no hands dealt while nobody watched (${opened.game.hand} to ${back.game.hand})`);
   assert.equal(back.you.seat, -1, "the player stood while away, their chips paid back");
   assert.deepEqual([back.setup.kept, back.setup.hosted, back.setup.blinds, back.setup.bots], [true, true, opened.setup.blinds, opened.setup.bots], "the table as they made it");
-  assert.ok(back.game.seats.some((x) => x && x.bot && x.stack + (x.totalBet || 0) !== RULES.BUY_IN), "the NPCs' chips moved as they played");
-  // Nobody left in the Ember Den: the next alarm resets it to the practice tables' own.
+  // Nobody left in the Ember Den: the next check resets it to the practice tables' own.
   h.host.webSocketClose(b, 1000, "", true);
   den.on = false;
-  await h.alarms(5 * 60000);
+  await h.alarms(10 * 60000);
   const c = (await h.player(1)).ws, reset = last(c);
   assert.deepEqual([reset.setup.kept, reset.setup.hosted, reset.setup.bots], [false, false, -1], "reset once nobody was in the Ember Den");
   assert.equal(h.alarm.at, null, "and nothing left to wake for");

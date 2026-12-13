@@ -24,7 +24,10 @@
 // `sendNpc`, and every other page reads the latest one from `npcFrame` (with `state.npcVersion` counting).
 // `state.followers` is how many pages follow the host; with none, the host sends nothing.
 // A tab hidden for HIDDEN_PAUSE_MS leaves the room (`paused`, voice stopped) and comes back when it is
-// looked at again, so a forgotten tab does not hold the room, the host role or voice.
+// looked at again, so a forgotten tab does not hold the room, the host role or voice. A shown tab with no key,
+// pointer, wheel or pad input for IDLE_PAUSE_MS does the same (`idle`, heard by `subscribeIdle`, which game-net.js
+// follows), unless it is in voice, and rejoins at its next input: every minute the room and the games it wakes stay
+// awake is billed, so a tab left open on a screen must not hold them all day.
 // The room's clock: `serverNow()` estimates it from the timestamps on `welcome` and `state`, keeping the
 // sample that arrived fastest (the least delayed), and `state.loopEpoch` is when the pile's shared
 // sound loop started, so every page can play the same moment of it.
@@ -149,6 +152,8 @@
   const HIDDEN_PAUSE_MS = 5 * 60000;
   // How long before leaving a hidden tab still in voice hears each warning.
   const HIDDEN_WARN_BEFORE_MS = [30000, 15000];
+  // A shown tab nobody has touched this long leaves the room too (`idle`), checked every IDLE_CHECK_MS.
+  const IDLE_PAUSE_MS = 10 * 60000, IDLE_CHECK_MS = 30000;
   const BACKOFF_MS = 500, BACKOFF_MAX_MS = 15000;
   // The room's own limits (worker/src/protocol.js): characters in a line, lines it holds.
   const CHAT_MAX = BL.chatPolicy.MAX, CHAT_KEEP = 100;
@@ -1494,8 +1499,10 @@
     if (document.hidden) {
       if (state.me && !stopped) armHidden();
     } else if (state.room === "paused") {
+      inputAt = Date.now();
+      setIdle(false);
       rejoin();
-    } else probe();
+    } else { inputAt = Date.now(); setIdle(false); probe(); }
   };
   // Someone in voice hears it coming: two warnings, then a hang-up that plays out before voice stops with the room.
   let hiddenStage = 0;
@@ -1524,6 +1531,41 @@
     close("paused", "paused");
   };
   document.addEventListener("visibilitychange", onVisibility);
+
+  // Idle (see the top): the last input, kept by listeners that only stamp a time, and a check every IDLE_CHECK_MS.
+  let inputAt = Date.now(), idle = false, idleTimer = 0;
+  const idleSubscribers = new Set();
+  const setIdle = (on) => {
+    if (idle === on) return;
+    idle = on;
+    for (const fn of idleSubscribers) fn(on);
+  };
+  const noteInput = () => {
+    inputAt = Date.now();
+    if (!idle) return;
+    setIdle(false);
+    if (state.room === "paused" && !document.hidden) rejoin();
+  };
+  const idleCheck = () => {
+    idleTimer = window.setTimeout(idleCheck, IDLE_CHECK_MS);
+    const pad = BL.gamepad && BL.gamepad.state;
+    if (pad && pad.activeAt > inputAt) inputAt = pad.activeAt;
+    if (idle || document.hidden || Date.now() - inputAt < IDLE_PAUSE_MS) return;
+    const voice = BL.voice && BL.voice.stats;
+    if (voice && (voice.enabled || voice.joining)) return;
+    if (new URLSearchParams(location.search).get("scene") === "studio") return;
+    setIdle(true);
+    if (stopped || !state.me || !ws) return;
+    stopped = true;
+    window.clearTimeout(retryTimer);
+    close("paused", "paused");
+    if (BL.hud && BL.hud.toast) BL.hud.toast("Away for a while, so you've stepped out of the island's room. Move or click to come back.", "idle");
+  };
+  const IDLE_EVENTS = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"];
+  const IDLE_OPTIONS = { capture: true, passive: true };
+  for (const type of IDLE_EVENTS) window.addEventListener(type, noteInput, IDLE_OPTIONS);
+  idleTimer = window.setTimeout(idleCheck, IDLE_CHECK_MS);
+  const subscribeIdle = (fn) => { idleSubscribers.add(fn); return () => idleSubscribers.delete(fn); };
 
   // The host's frame of Oogas, sent as bytes (a typed array view is sent as just its own bytes).
   const sendNpc = (view) => {
@@ -2052,6 +2094,9 @@
     connectionSubscribers.clear();
     document.removeEventListener("visibilitychange", onVisibility);
     window.removeEventListener("online", probe);
+    for (const type of IDLE_EVENTS) window.removeEventListener(type, noteInput, IDLE_OPTIONS);
+    window.clearTimeout(idleTimer);
+    idleSubscribers.clear();
     if (radio) radio.removeEventListener("change", onRadio);
     stopped = true;
     window.clearTimeout(retryTimer);
@@ -2073,5 +2118,5 @@
     diagnostic = null;
   };
 
-  BL.net = { callLift, leaveLift, subscribeRollers, suiteCommand, subscribeSuites, useExhibit, subscribeExhibits, inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeReviews, subscribeCharacters, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
+  BL.net = { subscribeIdle, wake: noteInput, get idle() { return idle; }, callLift, leaveLift, subscribeRollers, suiteCommand, subscribeSuites, useExhibit, subscribeExhibits, inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeReviews, subscribeCharacters, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
 })();

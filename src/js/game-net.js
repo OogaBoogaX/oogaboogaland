@@ -1,8 +1,8 @@
 // A page's socket to one instance of a server-hosted game (worker/src/game-host.js, `/game/<kind>/<venue>`), opened by
 // a game's own code while its player needs it (ghost-entry.js, in the ghost arena or its hallway), only signed in and
 // offered the kind (`offers`: /api/me's `games`, net.js `state.games`). `open` returns its link: it reconnects with
-// net.js's backoff, lets go of the instance after five minutes hidden (never while `keep()` is true: a player in a live
-// game) and comes back when shown, keeps its own clock
+// net.js's backoff, lets go of the instance after five minutes hidden or once net.js finds the tab idle (never while
+// `keep()` is true: a player in a live game) and comes back when shown or touched again, keeps its own clock
 // from the server's stamps (the fastest trip's, as net.js does; `serverNow`, good once `synced`), hands each state
 // message to `state`, each message another page's sent on (game-host.js's relay, `{ t: "r", id, m }`) to `relay`, and
 // each motion frame (game-wire.js) to `motion`, read into one frame it keeps, and sends JSON
@@ -31,6 +31,7 @@
         stopped = true;
         clearTimeout(hiddenTimer);
         document.removeEventListener("visibilitychange", onVisibility);
+        if (offIdle) offIdle();
         teardown("closed");
       }
     };
@@ -110,6 +111,13 @@
       } else if (link.state === "paused" && !stopped) connect();
     };
     document.addEventListener("visibilitychange", onVisibility);
+    // A shown tab gone idle (net.js `subscribeIdle`) lets go as a hidden one does, keep() permitting, and comes back at
+    // its next input: an instance a page follows keeps ticking, billed, for as long as the page stays.
+    const offIdle = BL.net && BL.net.subscribeIdle ? BL.net.subscribeIdle((on) => {
+      if (stopped) return;
+      if (on) { if (!(keep && keep())) teardown("paused"); }
+      else if (link.state === "paused" && !document.hidden) connect();
+    }) : null;
     connect();
     return link;
   };

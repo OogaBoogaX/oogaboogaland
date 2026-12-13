@@ -867,7 +867,7 @@
       }
       if (link && link.state !== lastLink) { lastLink = link.state; if (lastLink !== "live") busy = chosen = false; paint(); }
       if (!document.hidden && Date.now() >= lastPoll && offered() && !polling) {
-        lastPoll = Date.now() + 20000; poll();
+        lastPoll = Date.now() + 60000; poll();
       }
     };
     const poll = async () => {

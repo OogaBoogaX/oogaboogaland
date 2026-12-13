@@ -7,7 +7,8 @@
   // The hosted tables (worker/src/games/poker.js, #962): every signed-in visitor where the Worker offers the kind
   // (/api/me's `games`). They are the only tables a signed-in visitor plays: no practice while signed in.
   const hosted = () => !!BL.net && !!BL.net.state.me && BL.net.state.games.includes("poker");
-  const SUMMARY_MS = 20000;
+  // (each read wakes every table it summarizes, billed: the server shares one a minute per data centre)
+  const SUMMARY_MS = 60000;
   const blank = () => BL.pokerRules.create().snapshot();
   const fairOf = phase => phase === "waiting" ? "idle" : phase === "showdown" ? "complete" : "betting";
   // A table the page does not follow, from the lobby's public summary (/api/games/poker): who sits where with what, the
