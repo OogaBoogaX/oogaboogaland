@@ -29,8 +29,8 @@
 // the rules' snapshot (`stateFor`), never put in the rules, so it bumps no version and voids no move in flight.
 //
 // A page sends `sit { seat }` (signed in only; an empty chair at once, a hand under way or not, as is an NPC's who is out of
-// the hand; one playing it, at the next one's start), `stand` (at once unless dealt into the hand under way, else at the next hand's
-// start, its remaining turns checked or folded at once, until a `sit` takes it back), `refill` (back to the table's starting stack between hands) and `act { a, n, h, v }` (fold, check, call, or raise to `n`, in hand
+// the hand; one playing it, at the next one's start), `stand` (release the seat and cash out at once, folding any hand
+// in play and leaving committed chips in its pot), `refill` (back to the table's starting stack between hands) and `act { a, n, h, v }` (fold, check, call, or raise to `n`, in hand
 // `h`, chosen at the table's version `v`). An act whose version is not the table's now is refused, so a repeated tap or a
 // late message never plays a later turn (the seat that closes a street often opens the next); the page hears a refusal
 // as the state again with `you.ack` set to that version, and holds its buttons until then. One token bucket, POKER.
@@ -136,6 +136,7 @@ const parse = (m, high = false) => {
     return { t: "setup", blinds: m.blinds, act: m.act, bots: m.bots, stack: m.stack, ...(Number.isInteger(m.pace) && m.pace >= 0 && m.pace < RULES.PACES.length ? { pace: m.pace } : null) };
   }
   if (m.t === "plan") return m.plan === "post" || m.plan === "wait" ? { t: "plan", plan: m.plan, chips: Number.isSafeInteger(m.chips) && m.chips > 0 && m.chips <= MAX_STACK ? m.chips : 0 } : null;
+  if (m.t === "stand" && m.h !== undefined) return Number.isSafeInteger(m.h) && m.h >= 0 ? { t: "stand", h: m.h } : null;
   if (m.t === "balance" || m.t === "stand" || m.t === "refill" || m.t === "sitout" || m.t === "back" || m.t === "walk" || m.t === "show" || m.t === "deal") return { t: m.t };
   if (m.t === "move") return Number.isInteger(m.seat) && m.seat >= 0 && m.seat < RULES.SEATS ? { t: "move", seat: m.seat } : null;
   if (m.t === "act") {
@@ -438,7 +439,8 @@ const create = (now, env, name = "") => {
   };
   const standUp = (q) => {
     const stack = stackOf(q);
-    rules.leave(q.seatId);
+    if (rules.playing) rules.quit(q.seatId);
+    else rules.leave(q.seatId);
     pay(q, stack);
     q.standing = false; q.walking = false; q.out = 0; q.outAt = 0; q.look = false; q.moveTo = -1;
     if (q.id === setup.host) rehost();
@@ -537,6 +539,8 @@ const create = (now, env, name = "") => {
   const topUps = () => { for (const q of people.values()) if (q.due && seatOf(q) >= 0) { const got = q.due; q.due = 0; rules.topUp(q.seatId, got, setup.stack); } };
   const handEnded = (now) => {
     live = false;
+    // An empty table may never deal again. Apply a reset deferred by its last hand now.
+    if (setup.reset) applySetup();
     topUps();
     // (a runout's waits come before the result is shown, so the gap is counted past them: the result gets its time)
     nextHandAt = now + RULES.PACES[setup.pace] * 1000 + shown.paused;
@@ -768,11 +772,22 @@ const create = (now, env, name = "") => {
         rules.choose(q.seatId, m.plan);
         return true;
       }
-      if (m.t === "stand") {
+      if (m.t === "stand" || m.t === "suite-evict") {
+        // A suite host revoking access cannot force another player's hand to forfeit.
+        // Their socket closes now. The table checks or folds on turn and cashes out after the hand.
+        if (m.t === "suite-evict" && dealtIn(q)) {
+          q.standing = true;
+          if (turn.id === q.seatId) turn.dueAt = at;
+          return true;
+        }
         if (!seated) { const asked = q.pending !== NONE; q.pending = NONE; return asked; }
-        if (!dealtIn(q)) { still(() => standUp(q)); dealNow(at); return true; }
-        q.standing = true;
-        if (turn.id === q.seatId) turn.dueAt = at;
+        const before = rules.snapshot(null);
+        if (m.h !== undefined && m.h !== before.hand) return true;
+        standUp(q);
+        const after = rules.snapshot(null);
+        if (before.turn === after.turn && before.phase === after.phase && turn.version === before.version) turn.version = after.version;
+        afterChange(at);
+        dealNow(at);
         return true;
       }
       // A hand over with the player's cards face down: they may show them to the table (the rules' `show`).
@@ -796,7 +811,7 @@ const create = (now, env, name = "") => {
         return true;
       }
       // Sitting out to walk the Ember Den, the seat held SIT_OUT_MS (`keptOut`): at once between hands; in one, the hand
-      // given up as a stand's is (checked where it may be, else folded, at once on its turn: `walking`) and the seat
+      // checked where it may be, else folded, at once on its turn (`walking`), and the seat
       // sat out from the next deal.
       if (m.t === "walk") {
         if (!seated || q.look) return false;

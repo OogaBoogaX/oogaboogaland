@@ -122,7 +122,7 @@
         // The next hand wanted now: dealt once enough of the players ask.
         else if (name === "deal-now") send({ t: "deal" });
         else if (name === "post" || name === "wait") send({ t: "plan", plan: name, ...(value > 0 ? { chips: value } : null) });
-        else if (name === "depart" || name === "stand") send({ t: "stand" });
+        else if (name === "depart" || name === "stand") send({ t: "stand", h: hand() });
         else if (name === "refill") send({ t: "refill" });
         // Sitting out and back (at once between hands, else from the next deal; asked again, taken back).
         else if (name === "sitout" || name === "back") send({ t: name });

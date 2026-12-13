@@ -40046,7 +40046,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
             && clapping.kind === TELL.TOSS && clapping.arms.ry > 0 && clapping.arms.ly === -clapping.arms.ry && clapping.arms.hx === 0 && clapping.arms.hy === 0 && looking(after) };
         }
         // Standing up mid-toss: the Ooga stands with no arm turned, its chair forgets the toss and the pair is gone; once
-        // the seat is released (the hand played out under the pending stand), another table is chosen and nothing turns.
+        // the seat is released, another table can be chosen immediately.
         out.stood = { ok: false };
         if (toMyTurn()) {
           // Let a preceding bot fold finish before isolating the visitor's shared card prop.
@@ -40055,9 +40055,9 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           const tossing = { kind: P.tells.kind[k], arms: look(cave) };
           P.action("stand"); B.advance(1 / 30, 1 / 30);
           const up = { arms: look(cave), leg: cave.parts.legL.rotation.x, kind: P.tells.kind[k], toss: !!view.toss && view.toss.visible, seated: document.body.hasAttribute("data-poker-seated") };
-          for (let g = 0; g < 120 && heroSeat() >= 0; g++) B.advance(0.5, 1 / 30);
+          const released = heroSeat() < 0;
           P.select(3); B.advance(1 / 30, 1 / 30);
-          const moved = { arms: look(cave), released: heroSeat() < 0, selected: P.selected };
+          const moved = { arms: look(cave), released, selected: P.selected };
           const level = o => o.ry === 0 && o.ly === 0 && o.hx === 0 && o.hy === 0;
           out.stood = { tossing, up, moved, ok: tossing.kind === TELL.TOSS && !sitting(tossing.arms) && level(up.arms) && up.leg === 0 && up.kind === TELL.NONE && !up.toss && !up.seated
             && level(moved.arms) && moved.released && moved.selected === 3 };
@@ -40382,12 +40382,22 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     } finally { P.botsHeld = false; }
     document.querySelector('[data-poker="rules-done"]').click(); B.advance(1 / 30, 1 / 30);
     const sat = tables[at].playing && tables[at].snapshot().seats.some(p => p?.id === "local-player");
-    // (leaving at once, the new hand played out under its ordinary rules)
-    if (sat) { P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30); }
-    return { all, was, at, kept, sat, left: !tables[at].snapshot().seats.some(p => p?.id === "local-player") };
+    const seat = tables[at].snapshot().seats.find(p => p?.id === "local-player");
+    const dialog = document.querySelector(".poker-leave");
+    document.querySelector('[data-poker-action="stand"]').click();
+    const warning = document.querySelector("#poker-leave-detail").textContent;
+    const warned = dialog.open && (seat.totalBet ? warning.includes("lose the " + seat.totalBet.toLocaleString("en-US") + " chip") : warning.includes("haven’t bet"));
+    dialog.querySelector('[data-poker="confirm-leave"]').click();
+    const left = !tables[at].snapshot().seats.some(p => p?.id === "local-player");
+    const cave = B.pilot.player, position = { x: 3.8, y: 0, z: 31.9 };
+    B.pilot.navigate({ position, yaw: .36, pitch: .18, dist: 4 });
+    for (let n = 0; left && tables[at].playing && n < 200; n++) { const v = tables[at].snapshot(); BL.pokerRules.botAction(tables[at], v.seats[v.turn].id); }
+    B.advance(.3, 1 / 30);
+    const stayed = !tables[at].playing && Math.hypot(cave.root.position.x - position.x, cave.root.position.z - position.z) < .01;
+    return { all, was, at, kept, sat, left, warned, stayed };
   })()`);
   record("rule: Quick seat with every table mid-hand sits the visitor at the table shown at once, stops its hand, and deals a new one once they enter the table's rules",
-    waited.was && waited.kept.seated && waited.kept.stopped && waited.left && waited.kept.rules && waited.kept.selected && waited.sat, JSON.stringify(waited));
+    waited.was && waited.kept.seated && waited.kept.stopped && waited.warned && waited.left && waited.stayed && waited.kept.rules && waited.kept.selected && waited.sat, JSON.stringify(waited));
   // The play checks below seat, deal and leave by hand at tables one to six and the last (eight): their opponents finish
   // the hand they are in and stand, and those tables stop dealing themselves (table seven plays on).
   const calm = await b.evaluate(`(() => {
@@ -41786,6 +41796,32 @@ const pokerSavedSpot = (position = null) => `(() => { window.BL = window.BL || {
     spot = { ...v, take: (scene, place) => { if (!held || scene !== "poker") return v.take(scene, place); held = false;
       const C = window.BL.pokerCrossing, at = ${JSON.stringify(position)} || { x: C.FRONT_Z + C.FORECOURT / 2, y: 0, z: -C.X, yaw: Math.PI/2 };
       return { scene, place: "", yaw: 0, ...at, view: null }; } }; } }); })()`;
+for (const place of ["chapel", "high-rollers"]) {
+  const initScript = `(() => { window.BL = window.BL || {}; let api;
+    Object.defineProperty(BL, "visitSpot", { configurable: true, get: () => api, set: v => {
+      api = { ...v, take(scene) {
+        if (scene !== "poker") return v.take(scene);
+        const club = BL.pokerSalons.ROOMS[2], chapel = BL.pokerSalons.ROOMS[0], place = ${JSON.stringify(place)};
+        return window.__pokerReturn = { scene, place, yaw: 1.17, ...(place === "chapel"
+          ? { x: chapel.z + 4.9, y: chapel.y, z: -chapel.x }
+          : { x: club.x - 1.2, y: club.y, z: BL.pokerTreasuryLayout.bounds.z0 + 2.5 }) };
+      }, note(scene, place, cave) {
+        v.note(scene, place, cave);
+        if (scene === "poker") { const p = cave.root.position; window.__pokerNoted = { place, x:p.x, y:p.y-cave.baseY, z:p.z, yaw:cave.root.rotation.y }; }
+      } };
+    } });
+  })()`;
+  scene("poker", { label: "return to " + place, opts: { initScript }, steps: [{
+    name: "Resume at the saved spot", why: "playthrough: restore the room, floor, exact position and heading, and save them again",
+    run: async b => {
+      const result = await b.evaluate(`(() => { __ooga.advance(.1, 1/30); const saved = window.__pokerReturn, noted = window.__pokerNoted;
+        return { saved, noted, salon: BL.scenes.poker.debug.poker.salon }; })()`);
+      const { saved, noted, salon } = result;
+      record("poker resumes and records the same spot in " + place, salon === (place === "chapel" ? 0 : 2) && noted?.place === place &&
+        ["x","y","z","yaw"].every(k => Math.abs(saved[k] - noted[k]) < .001), JSON.stringify(result));
+    }
+  }] });
+}
 scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initScript: pokerSavedSpot() + `;(() => {
   let interact;
   Object.defineProperty(BL, "interact", { configurable: true, get: () => interact, set: value => {
@@ -56301,18 +56337,32 @@ const integrationChecks = async BL => {
   pool.drawNames(quietOverlay, () => null);
   record("remote nameplates: hidden and unprojectable peers leave the canvas font alone", fontWrites === 0 && !pool.nameplate(72));
   record("integration remotes: exterior shares one body and collision actor",pool.stats().remotePlayers===1&&pool.actors().length===1);
-  const jetNodes=()=>{const out=[],walk=n=>{if(n.geometry===BL.hubModels.jetpack())out.push(n);for(const c of n.children)walk(c);};walk(sceneRoot);return out;};
-  records.get(72).jet=5;pool.update(.1);
-  const pack=jetNodes()[0],flame=pack&&pack.children[0];
-  const burning=!!pack&&pack.visible&&flame.visible&&flame.scale.y>0;
-  records.get(72).jet=1;pool.update(.1);const worn=!!pack&&pack.visible&&!flame.visible;
-  records.get(72).jet=0;pool.update(.1);const off=!!pack&&!pack.visible&&!flame.visible&&jetNodes().length===1;
+  // A follower has its own jetpack under a separate scene root. Inspect only this player's rig.
+  const rigNodes = (root) => {
+    const nodes = [];
+    const walk = node => {
+      nodes.push(node);
+      for (const child of node.children) walk(child);
+    };
+    walk(root);
+    return nodes;
+  };
+  const playerPack = () => {
+    const packs = rigNodes(pool.body(72).root).filter(node => node.geometry === BL.hubModels.jetpack());
+    return packs.length === 1 ? packs[0] : null;
+  };
+  records.get(72).jet = 5; pool.update(.1);
+  const pack = playerPack(), flame = pack?.children[0];
+  const burning = !!pack?.visible && flame.visible && flame.scale.y > 0;
+  records.get(72).jet = 1; pool.update(.1);
+  const worn = !!pack?.visible && !flame.visible && playerPack() === pack;
+  records.get(72).jet = 0; pool.update(.1);
+  const off = !!pack && !pack.visible && !flame.visible && playerPack() === pack;
   record("integration remotes: another player's jetpack shows while they wear it, with its flame while it burns, and goes when they take it off, on one reused node",
     burning&&worn&&off,JSON.stringify({burning,worn,off}));
   // Their weapons: the one in hand, the gun's bananas by count and the arm raised to aim; their shots replay through
   // the crew with no hits and their strike swings the arm and settles.
-  const remoteRig=sceneRoot.children[0],nodes=[];
-  (function walk(n){nodes.push(n);for(const c of n.children)walk(c);})(remoteRig);
+  const remoteRig = pool.body(72).root, nodes = rigNodes(remoteRig);
   const isRound=c=>Object.hasOwn(c,"ammoPopAt"),gunNode=nodes.find(n=>n.children.some(isRound));
   const clubGeometry=BL.models.caveman(BL.contributors.traitsFor("w-s-bitcoin")).parts.club.geometry;
   const armR=nodes.find(n=>n.children.some(c=>c.geometry===clubGeometry)),clubNode=armR&&armR.children.find(c=>c.geometry===clubGeometry);
@@ -56401,7 +56451,11 @@ const integrationChecks = async BL => {
   peer.g[0]=0;peer.g[1]=peer.g[5]=0;companions.update(2);const awake=rig.debug.lounge==="";
   record("integration remote gorilla: one managed rig replaces only the companion; streamed climb, airborne run, swim, sleep and wake reach the rig and retain its geometry",one&&distinct&&climbing&&airborne&&swimming&&sleeping&&awake,JSON.stringify({one,distinct,climbing,airborne,swimming,sleeping,awake}));
   peer.body="w-s-bitcoin";peer.bodyKind="ooga";peer.g=null;companions.update(.1);
-  const switchedBack=disposed===1&&!rig.root.parent&&hides.length===2&&!hides[1][1]&&sceneRoot.children.length===1&&sceneRoot.children[0]!==rig.root&&owner.override==="away"&&owner.remoteControlled&&oogaPoses===1;
+  const returnedBody = companions.body(peer.id), expectedRoots = [returnedBody?.root];
+  if (returnedBody?.parts?.dog) expectedRoots.push(returnedBody.parts.dog);
+  const restoredRoots = sceneRoot.children.length === expectedRoots.length && expectedRoots.every(node => sceneRoot.children.includes(node));
+  const switchedBack = disposed === 1 && !rig.root.parent && hides.length === 2 && !hides[1][1] && restoredRoots
+    && returnedBody.root !== rig.root && owner.override === "away" && owner.remoteControlled && oogaPoses === 1;
   records.clear();companions.update(.1);companions.dispose();BL.net=oldNet;
   record("integration remote gorilla: switching back disposes the rig and restores the NPC companion; the new Ooga reserves and then restores its own local copy without nodes or actors left",switchedBack&&owner.override===null&&!owner.remoteControlled&&!sceneRoot.children.length&&!companions.actors().length,JSON.stringify({switchedBack,disposed,hides,nodes:sceneRoot.children.length,actors:companions.actors().length}));
   // Rule: with the hub's `ghost` hook a remote driver's NPC keeps its own track (never away, never remote-marked, its

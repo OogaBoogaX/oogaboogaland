@@ -128,6 +128,8 @@
     if (mapFrom === undefined || mapTo === undefined) return false;
     const dog = cave.parts.dog, nextDog = target.parts.dog;
     if (livePet) {
+      // The python's live sections are cut from its baked skin. Rebuild them with the published mesh.
+      if (cave.pet && (cave.pet.python || nextDog?.skins?.neck)) return false;
       const mapsTo = (node, next) => node ? at(mapTo, BL.models.templateNode(node)) === next : !next;
       if (!mapsTo(dog, nextDog) || (dog && (!!dog.reptile !== !!nextDog.reptile || !mapsTo(dog.tail, nextDog.tail)
         || (dog.reptile && cave.pet && BL.reptileGait.sizeOf(dog, cave.traits) !== BL.reptileGait.sizeOf(nextDog, target.traits))

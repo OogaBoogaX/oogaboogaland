@@ -1,111 +1,96 @@
 (() => {
   "use strict";
   const BL = window.BL, cache = new WeakMap();
-  // The authored mesh runs tail to head in 16-sided rings. Split at the base
-  // of the neck so a stopped body can hold any wave phase while the head rises.
-  const sides = 16, joint = 63, skull = 83, waveCount = 32, liftCount = 32;
+  const sides = 16, joint = 63, skull = 83, stride = sides * 3;
+  const belly = .91 * .92;
+  const centre = (v, k) => {
+    const p = [0, 0, 0];
+    for (let j = 0; j < stride; j++) p[j % 3] += v[k+j] / sides;
+    return p;
+  };
+  const distance = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]);
   const buildMotion = (original, ride, offset) => {
-    const mesh = BL.models.merge(original), v = mesh.verts, start = joint * sides;
-    const bodyFaces = mesh.faces.filter(f => f.i.every(i => i < start + sides));
-    // Two five-sided, six-ring forks finish this rig. Keep older or custom heads
-    // intact if the last vertices are connected to anything else.
-    const fork = v.length / 3 - 60;
+    const mesh = BL.models.merge(original), v = mesh.verts;
+    const width = [], length = [], wrap = [], line = [];
+    const circle = Array.from({ length: sides }, (_, j) => [Math.cos(j * Math.PI / 8), Math.max(-belly, .91 * Math.sin(j * Math.PI / 8))]);
+    let prev;
+    for (let i = 0; i <= skull; i++) {
+      const k = i * stride, c = centre(v, k);
+      width.push(distance(c, v.slice(k, k+3)));
+      length.push(i ? length[i-1] + distance(prev, c) : 0);
+      wrap.push(centre(ride, k));
+      prev = c;
+    }
+    // The raised pose at the heel is also the start and end of the flight routes.
+    const span = length[skull] - length[joint], lead = Math.asin(.068 * 3.36 * .45);
+    let x = 0, z = .43;
+    for (let i = joint; i >= 0; i--) {
+      const d = length[joint] - length[i], t = Math.min(1, d / .58);
+      const side = (.068 + .162 * t*t*(3-2*t)) * Math.sin(-3.36 * (d - .088*(1-Math.exp(-d/.16))));
+      if (i < joint) z -= Math.sqrt(Math.max(0, (length[i+1]-length[i])**2 - (side-x)**2 - (belly*(width[i+1]-width[i]))**2));
+      x = side;
+      line[i] = [x, belly*width[i], z];
+    }
+    let y = belly*width[joint], reach = 0;
+    for (let i = joint+1; i <= skull; i++) {
+      const ds = length[i]-length[i-1], t = (length[i]-.5*ds-length[joint])/span;
+      const pitch = 1.14*Math.sin(Math.PI*t);
+      y += ds*Math.sin(pitch);
+      reach += ds*Math.cos(pitch);
+      line[i] = [reach*Math.sin(lead), y, .43+reach*Math.cos(lead)];
+    }
+    // Short rigid sections share the authored rings and markings. A rounded lip
+    // inside the next section covers the outside of the joint when it bends.
+    const stops = [0];
+    for (let i = 1; i < skull; i++) {
+      if (i === joint || length[i]-length[stops[stops.length-1]] >= .18) stops.push(i);
+    }
+    stops.push(skull);
+    // Both forks are the last two six-ring tubes in the published mesh.
+    const fork = v.length/3-60;
     const forkFaces = mesh.faces.filter(f => f.i.some(i => i >= fork));
     const flick = forkFaces.length === 50 && forkFaces.every(f => f.i.every(i => i >= fork));
-    const end = flick ? fork : v.length / 3;
-    const neckFaces = mesh.faces.filter(f => f.i.every(i => i >= start && i < end))
-      .map(f => ({ ...f, i: f.i.map(i => i - start) }));
-    const shape = (verts, faces) => BL.models.characterGeometry({ verts, faces, lines: [] });
-    const rings = [];
-    for (let i = 0, s = 0; i <= skull; i++) {
-      let x = 0, y = 0, z = 0;
-      for (let j = 0; j < sides; j++) {
-        const k = 3 * (i * sides + j);
-        x += v[k] / sides; y += v[k + 1] / sides; z += v[k + 2] / sides;
-      }
-      const prev = rings[i - 1], k = 3 * i * sides;
-      const w = Math.hypot(v[k] - x, v[k + 2] - z);
-      const ds = prev ? Math.hypot(x - prev.x, y - prev.y, z - prev.z) : 0;
-      s += ds;
-      rings.push({ x, y, z, w, ds, s });
-    }
-    // A flatter belly rests on three edges as the wave travels along the spine.
-    const belly = .91 * .92;
-    const circle = Array.from({ length: sides }, (_, j) => [Math.cos(j * Math.PI / 8), Math.max(-belly, .91 * Math.sin(j * Math.PI / 8))]);
-    const base = rings[joint], head = rings[skull], span = head.s - base.s;
     let tongue = null;
     if (flick) {
-      const tip = v.slice(3 * fork);
-      for (let k = 0; k < tip.length; k += 3) {
-        tip[k] -= head.x;
-        tip[k + 1] -= head.y;
-        tip[k + 2] -= head.z + .28;
+      const pivot = centre(v, skull*stride), verts = v.slice(fork*3);
+      for (let k = 0; k < verts.length; k += 3) {
+        verts[k] -= pivot[0]; verts[k+1] -= pivot[1]; verts[k+2] -= pivot[2]+.28;
       }
-      tongue = shape(tip, forkFaces.map(f => ({ ...f, i: f.i.map(i => i - fork) })));
+      tongue = BL.models.characterGeometry({ verts, faces: forkFaces.map(f => ({ ...f, i: f.i.map(i => i-fork) })), lines: [] });
     }
-    const waves = [], lifts = [];
-    const wave = frame => waves[frame] || (waves[frame] = (() => {
-      const phase = frame * 2 * Math.PI / waveCount, verts = [];
-      const lead = Math.asin(.068 * 3.36 * .45 * Math.cos(phase));
-      let z = .43, x = 0;
-      const line = [];
-      for (let i = joint; i >= 0; i--) {
-        const r = rings[i], d = base.s - r.s;
-        const t = Math.min(1, d / .58), ease = t * t * (3 - 2 * t);
-        const offset = (.068 + .162 * ease) * Math.sin(phase - 3.36 * (d - .088 * (1 - Math.exp(-d / .16))));
-        // Pay for lateral bends with less forward reach. Each link keeps its length.
-        if (i < joint) z -= Math.sqrt(Math.max(0, rings[i+1].ds ** 2 - (offset - x) ** 2 - (rings[i+1].y - r.y) ** 2));
-        x = offset;
-        line[i] = { x, z };
-      }
-      for (let i = 0; i <= joint; i++) {
-        const r = rings[i], p = line[i], a = line[Math.max(0,i-1)], b = line[Math.min(joint,i+1)];
-        const yaw = i === joint ? lead : Math.atan2(b.x - a.x, b.z - a.z);
-        for (const [u,h] of circle) verts.push(p.x + r.w*u*Math.cos(yaw), r.w*(belly+h), p.z - r.w*u*Math.sin(yaw));
-      }
-      return { geometry: shape(verts, bodyFaces), x: line[joint].x, lead };
-    })());
-    const raised = frame => lifts[frame] || (lifts[frame] = (() => {
-      const verts = [], lift = frame / liftCount;
-      let y = belly * base.w, z = 0;
-      const pitch = t => 1.14 * lift * Math.sin(Math.PI * t);
-      for (let i = joint; i <= skull; i++) {
-        const r = rings[i], t = (r.s - base.s) / span, angle = pitch(t);
-        if (i > joint) {
-          const mid = pitch(t - .5 * r.ds / span);
-          y += r.ds * Math.sin(mid);
-          z += r.ds * Math.cos(mid);
+    const sections = stops.map((lo, n) => {
+      const hi = stops[n+1], start = lo*sides, verts = [];
+      const end = hi === undefined ? (flick ? fork : v.length/3) : (hi+1)*sides;
+      const faces = mesh.faces.filter(f => f.i.every(i => i >= start && i < end))
+        .map(f => ({ ...f, i: f.i.map(i => i-start) }));
+      if (hi === undefined) {
+        const pivot = centre(v, start*3);
+        for (const [u,h] of circle) verts.push(width[lo]*u, width[lo]*h, 0);
+        for (let k = (start+sides)*3; k < end*3; k++) verts.push(v[k]-pivot[k%3]);
+      } else {
+        for (let i = lo; i <= hi; i++) {
+          for (const [u,h] of circle) verts.push(width[i]*u, width[i]*h, length[i]-length[lo]);
         }
-        for (const [u,h] of circle) verts.push(r.w*u, y + r.w*h*Math.cos(angle), z - r.w*h*Math.sin(angle));
+        const rim = (hi-lo)*sides;
+        const edgeFaces = faces.filter(f => f.i.some(i => i < rim) && f.i.some(i => i >= rim));
+        for (const [u,h] of circle) verts.push(.84*width[hi]*u, .84*width[hi]*h, length[hi]-length[lo]+.54*width[hi]);
+        for (let j = 0; j < sides; j++) {
+          const k = (j+1)%sides;
+          const edge = edgeFaces.find(f => f.i.includes(rim+j) && f.i.includes(rim+k));
+          faces.push({ ...edge, i: [rim+j, rim+k, rim+sides+k, rim+sides+j] });
+        }
+        faces.push({ ...edgeFaces[0], i: circle.map((_,j) => rim+sides+j) });
       }
-      // Keep the skull rigid through the neck lift.
-      for (let k = (skull+1)*sides*3; k < end*3; k += 3) verts.push(v[k]-head.x, y+v[k+1]-head.y, z+v[k+2]-head.z);
-      return { geometry: shape(verts, neckFaces), y, z };
-    })());
+      return { geometry: BL.models.characterGeometry({ verts, faces, lines: [] }), ring: lo };
+    });
     let routes;
-    return { wave, raised, tongue, routes: () => routes || (routes = travel(mesh, wave(0).geometry.verts, raised(liftCount).geometry.verts, ride, offset, circle)) };
+    return { line, sections, tongue, length, width, span, lead, routes: () => routes || (routes = travel(mesh,
+      line.map(p => p.map((v,k) => v+offset[k])), wrap, width, length, offset, circle)) };
   };
   // Travel along the centre of the posed meshes, with the same markings and
   // distance between the rings as the ground snake. The skull stays rigid.
-  const travel = (mesh, ground, neck, ride, offset, circle) => {
-    const stride = 3 * sides, headIndex = skull * stride;
-    const centre = (v, k) => {
-      const p = [0, 0, 0];
-      for (let j = 0; j < stride; j++) p[j % 3] += v[k+j] / sides;
-      return p;
-    };
-    const distance = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]);
-    const line = [], wrap = [], width = [], length = [];
-    for (let i = 0; i <= skull; i++) {
-      const k = i*stride, c = centre(mesh.verts, k);
-      const r = i <= joint ? centre(ground, k) : centre(neck, (i-joint)*stride);
-      if (i > joint) { const a = r[0], b = r[2], turn = Math.asin(.068 * 3.36 * .45);
-        r[0] = a*Math.cos(turn) + b*Math.sin(turn); r[2] = .43 + b*Math.cos(turn) - a*Math.sin(turn); }
-      line.push(r.map((x,j) => x + offset[j]));
-      wrap.push(centre(ride,k));
-      width.push(distance(c,mesh.verts.slice(k,k+3)));
-      length.push(i ? length[i-1] + distance(c,centre(mesh.verts,k-stride)) : 0);
-    }
+  const travel = (mesh, line, wrap, width, length, offset, circle) => {
+    const headIndex = skull * stride;
     const size = length[skull], pivot = centre(mesh.verts,headIndex);
     const route = (a, via, b, steps) => {
       const points = a.slice(), knots = [a[skull-1],a[skull],...via,b[0],b[1]];
@@ -175,19 +160,107 @@
     };
     return {up,down,make};
   };
+  // Keep a snake-length of the head's ground track, sampled by distance. The
+  // live tip can travel up to one sample beyond the newest stored point.
+  const groundTrack = (bank, dog) => {
+    const spacing = .045, size = bank.length[skull];
+    const count = Math.ceil(size/spacing)+3, xs = new Float64Array(count), zs = new Float64Array(count);
+    const links = bank.sections.map(({geometry}) => BL.scene.createNode({geometry}));
+    const tongue = bank.tongue && BL.scene.createNode({ geometry: bank.tongue, visible: false });
+    if (tongue) {
+      tongue.position.z = .28;
+      BL.scene.addChild(links[links.length-1], tongue);
+    }
+    BL.scene.addChild(dog, ...links);
+    dog.geometry = null;
+    let newest = 0, fraction = 0, tipX = 0, tipZ = 0;
+    const append = (x, z) => {
+      const dx = x-tipX, dz = z-tipZ, d = Math.hypot(dx,dz);
+      for (let along = spacing-fraction; along <= d; along += spacing) {
+        newest = (newest+1)%count;
+        xs[newest] = tipX + dx*along/d;
+        zs[newest] = tipZ + dz*along/d;
+      }
+      fraction = (fraction+d)%spacing;
+      tipX = x; tipZ = z;
+    };
+    const reachX = bank.span*Math.sin(bank.lead), reachZ = .43+bank.span*Math.cos(bank.lead);
+    const reset = (x, z, yaw) => {
+      const c = Math.cos(yaw), s = Math.sin(yaw), tail = bank.line[0];
+      tipX = x+c*tail[0]+s*tail[2]; tipZ = z-s*tail[0]+c*tail[2];
+      xs.fill(tipX); zs.fill(tipZ); newest = 0; fraction = 0;
+      for (let i = 1; i <= joint; i++) {
+        const p = bank.line[i];
+        append(x+c*p[0]+s*p[2], z-s*p[0]+c*p[2]);
+      }
+      append(x+c*reachX+s*reachZ, z-s*reachX+c*reachZ);
+    };
+    const advance = (x, z, yaw, phase) => {
+      const s = Math.sin(yaw), c = Math.cos(yaw), side = reachX+.19*Math.sin(phase);
+      append(x+c*side+s*reachZ, z-s*side+c*reachZ);
+    };
+    const pointBehind = (back, out) => {
+      if (back < fraction) {
+        const t = back/fraction;
+        out.x = tipX + t*(xs[newest]-tipX);
+        out.z = tipZ + t*(zs[newest]-tipZ);
+      } else {
+        const samples = (back-fraction)/spacing, whole = Math.floor(samples);
+        const i = (newest-whole+count)%count, j = (i+count-1)%count;
+        out.x = xs[i] + (samples-whole)*(xs[j]-xs[i]);
+        out.z = zs[i] + (samples-whole)*(zs[j]-zs[i]);
+      }
+    };
+    const pose = (pet, lift, look, sniff, rootX, rootZ) => {
+      const yaw = dog.rotation.y, c = Math.cos(yaw), s = Math.sin(yaw);
+      let reach = 0, height = 0;
+      for (let n = 0; n < links.length; n++) {
+        const link = links[n], ring = bank.sections[n].ring, along = bank.length[ring];
+        if (ring <= joint) { reach = along; height = belly*bank.width[ring]; }
+        else {
+          const ds = along-bank.length[bank.sections[n-1].ring];
+          const pitch = 1.14*lift*Math.sin(Math.PI*(along-.5*ds-bank.length[joint])/bank.span) + look;
+          reach += ds*Math.cos(pitch);
+          height += ds*Math.sin(pitch);
+        }
+        pointBehind(Math.max(0, size-reach), link.position);
+        const dx = link.position.x-rootX, dz = link.position.z-rootZ;
+        link.position.x = dx*c-dz*s; link.position.z = dz*c+dx*s;
+        link.position.y = height;
+        if (n > 0) {
+          const last = links[n-1], a = last.position, b = link.position;
+          const dx = b.x-a.x, dy = b.y-a.y, dz = b.z-a.z, flat = Math.hypot(dx,dz);
+          last.rotation.y = Math.atan2(dx,dz);
+          last.rotation.x = -Math.atan2(dy,flat);
+          last.scale.z = Math.hypot(flat,dy)/(along-bank.length[bank.sections[n-1].ring]);
+        }
+      }
+      const head = links[links.length-1], neck = links[links.length-2];
+      head.rotation.y = neck.rotation.y; head.rotation.x = -look;
+      if (tongue) {
+        tongue.visible = sniff < .42;
+        if (tongue.visible) {
+          const f = sniff/.42, wave = Math.sin(4*Math.PI*f);
+          tongue.scale.z = Math.sin(Math.PI*f)*(.88+.21*wave);
+          tongue.rotation.x = .24*wave;
+        }
+      }
+      const forward = .166*Math.cos(look)-.02*Math.sin(look);
+      pet.eye.x = head.position.x+forward*Math.sin(head.rotation.y);
+      pet.eye.y = head.position.y+.02*Math.cos(look)+.166*Math.sin(look);
+      pet.eye.z = head.position.z+forward*Math.cos(head.rotation.y);
+    };
+    return { reset, advance, pose };
+  };
   const create = cave => {
     const pet = cave.pet, dog = pet.node, wrapped = dog.skins.neck;
     // Both bakes use 84 spine rings followed by 445 rigid head and detail vertices.
-    if (!dog.geometry || dog.geometry.verts.length !== ((skull + 1) * sides + 445) * 3 || wrapped.verts.length !== dog.geometry.verts.length) return null;
+    if (!dog.geometry || dog.geometry.verts.length !== ((skull+1)*sides+445)*3 || wrapped.verts.length !== dog.geometry.verts.length) return null;
     let bank = cache.get(dog.geometry);
     if (!bank) cache.set(dog.geometry, bank = buildMotion(dog.geometry, wrapped.verts, [pet.side, pet.lift, -pet.back]));
-    const neck = BL.scene.createNode(), coil = BL.scene.createNode({ visible: false });
-    const tongue = bank.tongue && BL.scene.createNode({ geometry: bank.tongue, visible: false });
-    if (tongue) BL.scene.addChild(neck, tongue);
-    BL.scene.addChild(dog, neck);
+    const track = groundTrack(bank, dog), coil = BL.scene.createNode({ visible: false });
     BL.scene.addChild(cave.parts.torso, coil);
-    neck.position.z = .43;
-    let sniff = 0;
+    let heading = dog.rotation.y, sniff = 0, scale = dog.scale.x;
     let phase = 0, lift = 1, velocity = 0, still = 0, x = NaN, z = NaN, moving = false;
     let progress = 0, descending = false, groundTurn = 0;
     // The climb starts at the authored heel, but the snake can now be facing any way beside a turned owner.
@@ -200,7 +273,8 @@
       }
       const root = cave.root, yaw = root.rotation.y;
       const dx = dog.position.x - root.position.x, dz = dog.position.z - root.position.z;
-      const s = Math.sin(yaw), c = Math.cos(yaw), delta = dog.rotation.y - yaw - groundTurn;
+      const facing = descending ? dog.rotation.y : heading;
+      const s = Math.sin(yaw), c = Math.cos(yaw), delta = facing - yaw - groundTurn;
       // Keep the same arc across the +/- pi seam.
       groundTurn += Math.atan2(Math.sin(delta), Math.cos(delta));
       const sin = Math.sin(groundTurn), cos = Math.cos(groundTurn);
@@ -237,46 +311,37 @@
         return;
       }
       descending = false; groundTurn = 0;
-      const distance = Math.hypot(p.x - x, p.z - z);
-      x = p.x; z = p.z;
-      if (!Number.isFinite(distance) || distance > 1.5) {
-        lift = 1; velocity = still = 0; moving = false;
+      // Store the trail in body lengths so a scaled pet follows its own footprints.
+      const rootX = p.x/dog.scale.x, rootZ = p.z/dog.scale.z;
+      const distance = Math.hypot(rootX-x, rootZ-z);
+      if (!Number.isFinite(distance) || scale !== dog.scale.x || distance*scale > 1.5) {
+        scale = dog.scale.x;
+        lift = 1; velocity = still = phase = 0; moving = false;
+        heading = dog.rotation.y;
+        track.reset(rootX, rootZ, heading);
       } else if (dt > 0) {
-        const speed = distance / dt;
+        const speed = distance*scale / dt;
         if (speed > (moving ? .09 : .22)) { moving = true; still = 0; }
         else if ((still += dt) > .1) moving = false;
-        phase = (phase + distance * waveCount / 1.62) % waveCount;
+        if (distance > 0) {
+          const dx = rootX-x, dz = rootZ-z, aim = Math.atan2(dx, dz);
+          const steps = Math.ceil(distance/.08), step = distance/steps;
+          for (let i = 1; i <= steps; i++) {
+            const turn = Math.atan2(Math.sin(aim-heading), Math.cos(aim-heading));
+            heading += 2.8*step*Math.tanh(turn/.55);
+            phase = (phase+step*2*Math.PI/1.62)%(2*Math.PI);
+            track.advance(x+dx*i/steps, z+dz*i/steps, heading, phase);
+          }
+        }
         // Critically damped lift keeps its velocity through a stop or quick restart.
         const goal = moving ? 0 : 1, rate = moving ? 19 : 7.5, decay = Math.exp(-rate * dt);
         const diff = lift - goal, delta = (velocity + rate * diff) * dt;
         lift = goal + (diff + delta) * decay;
         velocity = (velocity - rate * delta) * decay;
       }
-      const wave = bank.wave(Math.round(phase) % waveCount);
-      const head = bank.raised(Math.max(0, Math.min(liftCount, Math.round(lift * liftCount))));
-      dog.geometry = wave.geometry;
-      neck.position.x = wave.x;
-      neck.rotation.y = drive ? 0 : wave.lead;
-      neck.geometry = head.geometry;
-      if (tongue) {
-        // A short double flick from the lips. One shared mesh, no per-frame vertex writes.
-        sniff = (sniff + dt * (moving ? 1.6 : 1)) % 2.68;
-        tongue.visible = sniff < .42;
-        if (tongue.visible) {
-          const f = sniff / .42, wave = Math.sin(4 * Math.PI * f);
-          tongue.position.y = head.y;
-          tongue.position.z = head.z + .28;
-          tongue.scale.z = Math.sin(Math.PI * f) * (.88 + .21 * wave);
-          tongue.rotation.x = .24 * wave;
-        }
-      }
-      const pitch = drive ? drive[4] : 0;
-      neck.rotation.x = -Math.max(-lift * .4, pitch * .22);
-      const ca = Math.cos(neck.rotation.x), sa = Math.sin(neck.rotation.x);
-      const forward = (head.z + .166) * ca + (head.y + .02) * sa;
-      pet.eye.x = wave.x + forward * Math.sin(neck.rotation.y);
-      pet.eye.y = (head.y + .02) * ca - (head.z + .166) * sa;
-      pet.eye.z = .43 + forward * Math.cos(neck.rotation.y);
+      x = rootX; z = rootZ;
+      sniff = (sniff+dt*(moving ? 1.6 : 1))%2.68;
+      track.pose(pet, lift, drive ? Math.max(-lift*.4, drive[4]*.22) : 0, sniff, rootX, rootZ);
       p.y = cave.baseY + pet.feet + pet.lift;
       dog.rotation.z = 0;
     };

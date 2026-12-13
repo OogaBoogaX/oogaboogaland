@@ -539,9 +539,7 @@
    return g;
  };
  const lowSeat=lowBack(M.merge(cushion));
- const frontTrim=BL.pokerMarble.staticMesh(M.merge(lowBack(M.merge(joint(0,-2.45),joint(-1.42,-2.33),joint(1.42,-2.33))),
-   padded(0,1.01,-2.65,1.09,.72,.043,brass,.016),padded(0,1.01,-2.672,1.04,.67,.03,pine,.012),
-   lyre(.50,1.01,-2.703)));
+ const frontTrim=BL.pokerMarble.staticMesh(M.merge(lowBack(M.merge(joint(0,-2.45),joint(-1.42,-2.33),joint(1.42,-2.33)))));
  const trim=BL.pokerMarble.staticMesh(M.merge(joint(-.74,-2.39),joint(.74,-2.39)));
  const parties=[["highroller-4","lady-7","suit-8"],["lady-2","highroller-6","lady-10"],["highroller-14","lady-3","highroller-10"]];
  for(let i=0;i<couches.length;i++){

@@ -441,7 +441,7 @@ export class GameHost extends DurableObject {
     if(ok) {
       for(const p of this.sockets.values()){
         if(pokerSuites.insideSuite(s,p.id))continue;
-        if(op!=="disconnect")this.game.message(p,{t:"stand"},now);
+        if(op!=="disconnect")this.game.message(p,{t:op==="leave" && p.id===id?"stand":"suite-evict"},now);
         this.evict(p,"suite closed");
       }
       this.work();this.schedule();

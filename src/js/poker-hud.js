@@ -3,6 +3,19 @@
   const BL = window.BL, R = BL.pokerRules;
   const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
   const chips = n => number.format(n);
+  const leaveWarning = (mine, playing) => {
+    let warning = "";
+    if (playing && mine?.inHand) {
+      const bet = mine.totalBet, stake = chips(bet) + (bet === 1 ? " chip" : " chips");
+      if (mine.folded) warning = bet ? "You’ve already folded. The " + stake + " you bet will stay in the pot. " : "You’ve already folded. ";
+      else {
+        warning = mine.stack === 0 ? "Leaving folds your all-in hand. " : "Leaving folds your hand. ";
+        warning += bet ? "You’ll lose the " + stake + " you’ve bet and give up any chance to win the pot. " : "You haven’t bet any chips yet. ";
+      }
+    }
+    const cash = mine && mine.stack === 0 && !mine.rack ? "You have no unbet chips at this table." : "Your unbet chips return to your balance.";
+    return warning + "Your seat opens immediately. " + cash;
+  };
   const streetName = { waiting: "Waiting for players", preflop: "Pre-flop", flop: "Flop", turn: "Turn", river: "River", reveal: "Opening showdown", showdown: "Hand complete" };
   const fairName = { keys: "Preparing private keys", shuffle: "Shuffling & checking proofs", ack: "Agreeing on the deck", hole: "Dealing private cards", board: "Opening community cards", showdown: "Checking showdown", betting: "Shuffle checked · hand in play", complete: "Completed hand record checked", aborted: "Hand canceled · chips refunded", idle: "Waiting for a shared hand", failed: "Verification stopped · actions disabled" };
   // Pot sizing includes the call before calculating the raise, and returns a
@@ -503,21 +516,27 @@
       hud.dismissOutside(sheet, closeSheet);
       hud.dismissOutside(leaveDialog, () => leaveDialog.close());
     }
-    let leaveHand = -1, heldText = "";
+    let leaveHand = -1, leaveAction = "depart", heldText = "", actual = null;
     const holdButton = el.querySelector('[data-poker="hold-leave"]');
-    const requestWalk = () => {
+    const handPlaying = () => actual && (live && !live.serverDeals ? !["idle","complete","aborted"].includes(actual.fairPhase) : actual.phase !== "waiting" && actual.phase !== "showdown");
+    const describeLeave = mine => {
+      const active = handPlaying(), sealed = active && live && !live.serverDeals;
+      holdButton.hidden = !live?.serverDeals || leaveAction === "give-up";
+      leaveDetail.textContent = sealed ? "Your browser will finish its card shares and release your seat when the hand settles." :
+        (actual.result && !snapshot.result ? "The pot has already been awarded. " : "") + leaveWarning(mine, active);
+      if (!holdButton.hidden) leaveDetail.textContent += " To hold your seat for 10 minutes, choose Sit out and walk around.";
+      by("confirm-leave").textContent = active && !sealed && mine?.inHand && !mine.folded ? "Fold and leave" : "Leave table";
+    };
+    const requestWalk = (explicit = false) => {
       closeEmoteMenu();
       if (!viewerId) { action("walk"); return; }
       if (leaveDialog.open) return;
-      // At a live table, a seat already sitting out is held as its Ooga gets up and walks (`away`), with nothing to ask.
-      const mine = snapshot.seats.find(p => p?.id === viewerId);
-      if (live && mine?.state === "sittingOut") { action("away"); return; }
-      holdButton.hidden = !live;
-      leaveHand = snapshot.hand;
+      const mine = actual.seats.find(p => p?.id === viewerId);
+      if (explicit !== true && live && mine?.state === "sittingOut") { action("away"); return; }
+      leaveAction = heldText ? "give-up" : "depart";
+      leaveHand = actual.hand;
       el.querySelector("#poker-leave-title").textContent = "Leave " + themes[lastIndex][0] + "?";
-      const active = live ? !["idle","complete","aborted"].includes(snapshot.fairPhase) : !["waiting","showdown"].includes(snapshot.phase);
-      leaveDetail.textContent = active ? (live ? "Your next available turn folds. Keep this tab connected until the hand settles and your seat is released." : "Your remaining playable hand folds. The practice hand settles and your seat opens immediately.") + " Chips already all in stay in the pot." : "Your seat will open and you can join another table.";
-      if (live) leaveDetail.textContent += " Or sit out and walk around: your seat and chips are kept for 10 minutes" + (active ? ", and your hand is checked or folded." : ".");
+      describeLeave(mine);
       leaveDialog.showModal(); by("stay").focus();
     };
     // Table tools docked in the seated 3D view's Ember Den tab (`dockTools(host)`): its tabs and panes moved there from
@@ -571,8 +590,9 @@
       else if (b.dataset.poker === "stay") leaveDialog.close();
       else if (b.dataset.poker === "hold-leave" && leaveDialog.open) { leaveDialog.close(); if (viewerId && snapshot.hand === leaveHand) action("away"); }
       else if (b.dataset.poker === "confirm-leave" && leaveDialog.open) {
-        leaveDialog.close(); if (viewerId && snapshot.hand === leaveHand) action("depart");
+        leaveDialog.close(); if (viewerId && actual.hand === leaveHand) action(leaveAction);
       } else if (b.dataset.pokerAction === "walk") requestWalk();
+      else if (["stand", "give-up"].includes(b.dataset.pokerAction) && handPlaying()) requestWalk(true);
       else if (b===chairButton) setChairView(!chairView);
       else if (b.dataset.poker === "tools") openSheet("history");
       else if (b.dataset.poker === "close-sheet") closeSheet();
@@ -651,12 +671,16 @@
     };
     // What the visitor's seat can be topped up to now, 0 while it can't (a hand under way, or nothing to bring).
     let topTo = 0;
-    const update = (index, snapshots, viewer, pendingStand, isPaused, autoDeal) => {
+    const update = (index, snapshots, viewer, pendingStand, isPaused, autoDeal, current = snapshots[index]) => {
       const previous = snapshot, switched = index !== lastIndex;
       const s = snapshot = snapshots[index], ownIndex = s.seats.findIndex(p => p?.id === viewer), own = s.seats[ownIndex], legal = s.legal;
       if (sheet.open && (switched || (sheetKind === "bet" || sheetKind === "seat") && (sheetVersion !== s.version || viewBusy || live?.busy || live && live.connection !== "live" || isPaused || pendingStand))) closeSheet();
       era.update(index,focused);
-      if (leaveDialog.open && (switched || !own || leaveHand !== s.hand)) leaveDialog.close();
+      actual = current;
+      if (leaveDialog.open) {
+        if (switched || !own || leaveHand !== actual.hand) leaveDialog.close();
+        else describeLeave(actual.seats[ownIndex]);
+      }
       viewerId = viewer;
       // Seated it gives up the seat, as the 3D view's Stand up does; only watching, it closes the table.
       for (const w of el.querySelectorAll('[data-poker-action="walk"]')) { const t = viewer ? "Stand up" : "Walk the floor"; if (w.textContent !== t) w.textContent = t; }
@@ -762,8 +786,8 @@
       topTo = own && idle && own.stack < most ? most : 0;
       by("refill").hidden = !topTo || autoTopUp.checked && own.stack > 0; by("refill").disabled = paused || blocked;
       by("refill").textContent = `Top up to ${chips(most)}`;
-      by("stand").hidden = !viewer; by("stand").disabled = pendingStand || blocked || !!live && !idle;
-      by("stand").textContent = pendingStand ? "Leaving after hand" : idle ? "Leave seat" : live ? "Leave between hands" : "Leave after this hand";
+      by("stand").hidden = !viewer; by("stand").disabled = pendingStand || blocked || !!live && !live.serverDeals && !idle;
+      by("stand").textContent = pendingStand ? "Leaving after hand" : live && !live.serverDeals && !idle ? "Leave between hands" : "Leave seat";
       by("setup").hidden = !idle;
       controls.hidden = !legal || pendingStand || paused;
       // How a new seat joins (post or wait for the big blind), or the way back from sitting out.
@@ -1050,5 +1074,5 @@
     };
     return { openLock, openPay, refuse, hold, dispose, get lockOpen() { return lock.open; }, get shown() { return lock.open || card.open; } };
   };
-  BL.pokerHud = { create, holdToFold, FOLD_HOLD_MS, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, creditsBoard, CREDIT_NOTE, AUTO_KEY };
+  BL.pokerHud = { create, leaveWarning, holdToFold, FOLD_HOLD_MS, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, creditsBoard, CREDIT_NOTE, AUTO_KEY };
 })();

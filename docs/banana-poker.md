@@ -217,15 +217,17 @@ table. Taking a second seat requires leaving the first.
 
 **Walk the floor** and Escape ask seated players to confirm their departure.
 **Stay at table** keeps the hand open. Confirming stands your Ooga right behind
-the chair it sat in, facing the table (or on the open floor nearest that). Your
-chips go back to your total (see **Playing from the seat**).
-Practice folds at the next eligible turn and settles the hand immediately.
-Already all-in chips remain eligible. In a live hand, the connected worker
-finishes its card shares, folds at its next legal turn and releases the chair
-when the hand settles. Once the chair is free you can sit at another table.
+the chair it sat in, facing the table (or on the open floor nearest that).
+At the casino and at practice tables, leaving folds the hand immediately, including
+an all-in hand. The confirmation shows how many chips you will lose. Those chips
+stay in the pot, your unbet chips return to your balance, and your chair opens
+for the next player. You can walk away while the others finish the hand.
+On the standalone encrypted service, your browser finishes its card shares
+before the chair is released.
 Unseated visitors can return through the
 mirror to ₿IFRÖST. Leaving the scene pauses its local tables; returning resumes
-them. Reloading resets practice chips.
+them. Returning to OBL in the same browser also restores your last standing position
+and heading in High Rollers or the chapel.
 
 ## Earlier marble hall design
 

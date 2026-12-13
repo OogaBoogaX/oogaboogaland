@@ -24,25 +24,44 @@
       if(net.state.room!=="live"){status.textContent="Sign in to the shared room first.";return;}
       net.suiteCommand(op,active,views[active].generation,arg);
     };
+    let leave=null;
     const stop=()=>{
+      leave=null;
       live?.dispose();live=null;lastState="";active=-1;atTable=false;body.replaceChildren();status.textContent="";
       if(dialog.open)dialog.close();
     };
+    const stand=closing=>{
+      if(live && (live.playing || live.asked || live.tables[0].snapshot().seats.some(s=>s?.id===live.identity)))live.action("stand");
+      if(closing)stop();
+    };
+    const requestStand=closing=>{
+      const s=live?.tables[0].snapshot(),mine=s?.seats.find(p=>p && p.id===live.identity);
+      if(!mine?.inHand || !live.tables[0].playing){stand(closing);return;}
+      leave={hand:s.hand,closing};table();
+    };
     const dismiss=()=>{
-      if(live && (live.playing || live.asked || live.tables[0].snapshot().seats.some(s=>s?.id===live.identity))){
-        live.action("stand");
-      }
-      stop();
+      if(leave){leave=null;table();}
+      else requestStand(true);
     };
     const cancel=e=>{e.preventDefault();dismiss();};
     close.addEventListener("click",dismiss);dialog.addEventListener("cancel",cancel);
     const table=()=>{
       if(!live || !dialog.open)return;
       const s=live.tables[0].snapshot(),mine=s.seats.find(p=>p && p.id===live.identity);
-      const key=[s.version,live.connection,live.looking,live.host,live.setup?.awaiting,live.purse,live.busy,live.asked,live.departing,s.phase,s.turn].join("/");
+      if(leave && (!mine || s.hand!==leave.hand))leave=null;
+      const key=[!!leave,s.version,live.connection,live.looking,live.host,live.setup?.awaiting,live.purse,live.busy,live.asked,live.departing,s.phase,s.turn].join("/");
       if(key===lastState)return;
       lastState=key;body.replaceChildren();
       if(!live.connected || !live.setup){element("p",live.connection==="failed"?"Table unavailable":"Connecting to the table…");return;}
+      if(leave){
+        element("p",BL.pokerHud.leaveWarning(mine,live.tables[0].playing));
+        button("Stay at table",()=>{leave=null;table();});
+        body.lastElementChild.focus();
+        button(live.tables[0].playing && !mine.folded?"Fold and leave":"Leave table",()=>{
+          const closing=leave.closing;leave=null;stand(closing);if(!closing)table();
+        });
+        return;
+      }
       const cards=list=>list.filter(Number.isInteger).map(BL.pokerRules.cardName).join(" ");
       const act=(name,value)=>live.action(name,value,s.version);
       element("p","Blinds "+s.blinds.join(" / ")+" · Pot "+s.pot+" · "+s.phase);
@@ -74,7 +93,7 @@
         const out=mine.state==="sittingOut";
         button(out?"Return":"Sit out",()=>act(out?"back":"sitout"));
       }
-      button("Stand up",()=>act("stand"));
+      button("Stand up",()=>requestStand(false));
     };
     const render=()=>{
       if(active<0 || !dialog.open)return;

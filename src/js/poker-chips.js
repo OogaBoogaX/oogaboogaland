@@ -1024,9 +1024,19 @@
         // ending on the newest numbers.
         targets(s, stageAmount);
         let changed = false, was = 0, now = 0;
-        for (let j = 0; j < SEATS; j++) if ((s.seats[j] ? s.seats[j].id : null) !== stageIds[j]) { changed = true; for (let k = 0; k < POTS; k++) stageAward[k * SEATS + j] = 0; }
+        amounts.set(amount);
+        for (let j = 0; j < SEATS; j++) {
+          const id = s.seats[j] ? s.seats[j].id : null;
+          if (id === stageIds[j]) continue;
+          // A player leaving during the dealer's runout takes their stack and any award already paid to them.
+          changed = true; stageIds[j] = id; amounts[j] = stageAmount[j]; amounts[BET + j] = 0;
+          for (let k = 0; k < stagePiles; k++) {
+            amounts[POT + k] -= stageAward[k * SEATS + j]; stageAward[k * SEATS + j] = 0;
+          }
+        }
         for (let b = 0; b < BUCKETS; b++) { was += amount[b]; now += stageAmount[b]; }
         if ((changed || was !== now) && (calm || !(deal && deal.beforeResult))) runStage(calm);
+        else if (changed) reconcile(amounts, stagePiles, calm);
         else if (restyled) { for (let j = 0; j < SEATS; j++) if (laid[j] !== style[j]) tidy[j] = 1; layout(); }
         return;
       }
