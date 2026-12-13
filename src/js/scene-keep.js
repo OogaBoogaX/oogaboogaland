@@ -7591,7 +7591,8 @@
       const st = w.sail.seat, P = cave.parts;
       cave.root.position.x = st.x; cave.root.position.y = st.y + cave.traits.height * 0.08; cave.root.position.z = st.z;
       cave.root.rotation.y = st.ry;
-      if (P.legL) P.legL.rotation.x = P.legR.rotation.x = -Math.PI / 2;
+      if (P.shinR) BL.bodyFrameV2.poseSeatedLegs(P, "seated");
+      else if (P.legL) P.legL.rotation.x = P.legR.rotation.x = -Math.PI / 2;
       if (P.armL) { P.armL.quaternion = P.armR.quaternion = null; P.armL.rotation.x = P.armR.rotation.x = -1.15; }
       return true;
     }

@@ -289,7 +289,7 @@
     }
     return fitted(g, u, 0.9, 1, 0.93);
   };
-  // Opt-in for a seven-unit leg. Bend the same rings around the knee once per model, keeping the
+  // Map the authored rings around the knee once per model, keeping the
   // ankle, wraps and toes together. The crew still turns the hip a quarter turn for either seat.
   const seatedLeg = (stand, side, u) => {
     // Distance from hip, height and reach of the centre, then the up and forward components of
@@ -297,9 +297,9 @@
     const chair = [
       [0, 0.07, 0, 0.73, 0], [1.8, 0, 2.16, 0.75, 0],
       [2.47, -0.18, 3.37, 0.8, 0.17], [2.82, -0.3, 4.05, 0.81, 0.48],
-      [3.03, -0.58, 4.37, 0.68, 0.7], [3.4, -1.06, 4.67, 0.32, 0.91],
-      [3.68, -1.39, 4.78, 0.11, 0.95], [4.33, -2.09, 5.02, -0.06, 0.98],
-      [4.77, -2.68, 5.21, -0.2, 0.98], [5.03, -3.08, 5.3, -0.28, 0.96]
+      [3.03, -0.58, 4.37, 0.68, 0.7], [3.4, -1.24, 4.67, 0.32, 0.91],
+      [3.68, -1.72, 4.78, 0.12, 0.98], [4.33, -3.02, 4.94, 0.04, 1],
+      [4.77, -3.93, 5.02, 0, 1], [5.03, -4.56, 5.05, 0, 1]
     ];
     const high = side > 0;
     const ground = [
@@ -324,6 +324,7 @@
           y = ankle[1] - (d - ankle[0]) * ankle[4] + z * ankle[3];
           reach = ankle[2] + (d - ankle[0]) * ankle[3] + z * ankle[4];
         }
+        reach += rows === ground ? Math.min(1, Math.max(0, d / 5)) : 0.48 * Math.min(1, Math.max(0, d / 3.4));
         // On the ground let the knees open a little, with the ankles inside the supporting hands.
         const x = v[i] / u + (rows === ground ? side * 0.26 * Math.max(0, 1 - Math.abs(d - 3.25) / 2) : 0);
         v[i] = (x * c + reach * s) * u;
@@ -335,6 +336,8 @@
     return { stand, seated: bend(chair, 0.105), ground: bend(ground, 0.012) };
   };
   // Split the authored rings and cloth at build time. Each copy gets its own pivots over shared meshes.
+  // Add one unit between the hip and ankle. Keep the foot, knee seam and ankle wrap rigid.
+  const thighExtra = 0.48, extra = 1;
   const stride = (k, body) => {
     const { parts, u } = k, { addChild, createNode } = BL.scene;
     const piece = (source, dest, f) => {
@@ -348,7 +351,15 @@
     };
     for (const side of [-1, 1]) {
       const key = side < 0 ? "R" : "L", leg = parts["leg" + key], whole = side < 0 ? body.leg : body.legL;
-      const thigh = geometry(), calf = geometry(), foot = geometry(), toes = geometry(), knee = 3.4, ankle = 5.98;
+      const thigh = geometry(), calf = geometry(), foot = geometry(), toes = geometry(), knee = 3.4 + thighExtra, ankle = 5.98 + extra;
+      leg.skins = seatedLeg(whole, side, u);
+      const v = whole.verts;
+      for (let i = 1; i < v.length; i += 3) {
+        const d = -v[i] / u;
+        const thigh = Math.min(1, Math.max(0, (d - 0.45) / 2.37));
+        const shin = Math.min(1, Math.max(0, (d - 3.86) / 1.17));
+        v[i] -= u * (thighExtra * thigh + (extra - thighExtra) * shin);
+      }
       const ball = 2.1669;
       for (const [index, f] of whole.faces.entries()) {
         const below = f.i.every(i => whole.verts[i * 3 + 1] <= -knee * u + 1e-6);
@@ -356,7 +367,7 @@
       }
       // Bevel the underside of the toe roots so they tuck under the ball at push-off.
       for (let i = 0; i < toes.verts.length; i += 3) {
-        if (toes.verts[i + 1] < -6.9 * u && toes.verts[i + 2] < ball * u) {
+        if (toes.verts[i + 1] < -(6.9 + extra) * u && toes.verts[i + 2] < ball * u) {
           toes.verts[i + 2] += (ball * u - toes.verts[i + 2]) * 0.72;
         }
       }
@@ -394,13 +405,12 @@
         addChild(leg, strip);
         strips.push(strip);
       }
-      leg.skins = seatedLeg(whole, side, u);
       leg.skins.thigh = thigh;
       const shin = pivot(leg, "shin" + key, null, -knee, 0);
       shin.skins = { calf: BL.models.moved(calf, 0, knee * u, 0) };
       shin.visible = false;
       const sole = pivot(shin, "foot" + key, BL.models.moved(foot, 0, ankle * u, 0), knee - ankle, 0);
-      pivot(sole, "toes" + key, BL.models.moved(toes, 0, 7 * u, -ball * u), ankle - 7, ball);
+      pivot(sole, "toes" + key, BL.models.moved(toes, 0, (7 + extra) * u, -ball * u), ankle - (7 + extra), ball);
     }
     // The buckle stays fixed. The trim and the two halves of the long panel share a single hinge.
     const g = body.torso, solid = geometry(), front = geometry(), back = geometry(), left = geometry(), right = geometry();
@@ -475,7 +485,36 @@
     for (const g of [body.leg, body.legL]) fitted(g, 1, hip, 1, 1);
     fitted(body.torso, 1, width, 1, 1);
     body.frameV2 = true;
+    body.legExtra = extra;
     return body;
   };
-  BL.bodyFrameV2 = { build, stride };
+  const drape = (parts, right, left, back, pose = "moving") => {
+    const loose = pose !== "stand";
+    parts.torso.geometry = loose ? parts.torso.skins.moving : parts.torso.skins.rest;
+    parts.fringeR.visible = parts.fringeL.visible = parts.fringeBack.visible = parts.loin.visible = loose;
+    if (!loose) return;
+    parts.loin.geometry = parts.loin.skins[pose];
+    parts.fringeR.geometry = parts.fringeR.skins[pose];
+    parts.fringeL.geometry = parts.fringeL.skins[pose];
+    parts.fringeR.rotation.x = -right;
+    parts.fringeL.rotation.x = -left;
+    parts.fringeBack.rotation.x = back;
+    parts.loin.rotation.x = -Math.max(right, left);
+  };
+  const setStrideLift = (leg, lift) => {
+    // Keep the pilot's independent lift over steps and ledges.
+    leg.position.y += lift - (leg.strideLift || 0);
+    leg.strideLift = lift;
+  };
+  const poseSeatedLegs = (parts, pose) => {
+    const r = parts.legR, l = parts.legL;
+    r.geometry = r.skins[pose];
+    l.geometry = l.skins[pose];
+    setStrideLift(r, 0); setStrideLift(l, 0);
+    parts.shinR.visible = parts.shinL.visible = false;
+    for (let i = 0; i < parts.kneeR.length; i++) parts.kneeR[i].visible = parts.kneeL[i].visible = false;
+    drape(parts, 0, 0, 0, pose);
+    r.rotation.x = l.rotation.x = pose === "stand" ? 0 : -Math.PI / 2;
+  };
+  BL.bodyFrameV2 = { build, stride, drape, setStrideLift, poseSeatedLegs, restArm: -0.33 };
 })();

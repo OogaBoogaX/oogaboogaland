@@ -236,6 +236,9 @@ Offer this option to players who want articulated knees, ankles and toes, sculpt
 hands and shoulders, a draped belt panel and separate ground and chair poses.
 For example, set `look: { frame: 2, build: "slim", skin: "#a9744c", height: 1.08 }`.
 Use `"normal"` for the broader build. Both use the same movement and grip points.
+The standing legs span eight model units from hip to sole. Re-bake an earlier
+V2 character to use the longer proportions. Older files keep their original leg
+length and can use the shared chair and ground poses.
 The frame includes its own wraps, sash and mantle. The head, hair, pet and equipment
 are separate choices. Leave out `frame` for the lighter standard model.
 

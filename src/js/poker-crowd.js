@@ -151,7 +151,7 @@
   // bots' legs, how far a short skirt tips forward over the lap. A sitter's hip rests `pokerModels.SIT_HIP` of its
   // height over the seat, as the card players' do (`sitLift`).
   const SEAT_Y = { stool: 0.62, lounge: 0.4 }, FLOOR_SEAT = 0, SIT_BLEND = 0.4, SIT_LEGS = -1.35, SKIRT_SIT = -0.8;
-  const sitLift = who => BL.pokerModels.SIT_HIP * who.traits.height;
+  const sitLift = who => (who.parts?.shinR ? .08 : BL.pokerModels.SIT_HIP) * who.traits.height;
   // Reactions and speech: tables read twice a second, a pot of 400 or more is big, two crowd bubbles at most.
   const POLL = 0.5, BIG_POT = 400, LEAN_IN = 0.2, CHEER = 1.2, GASP = 2, SAY = 2.4, TALK = 2.5, BUBBLES = 2;
   // A guest making room for a player vanishes only outside this cone round the view (the cosine of 75 degrees). Anyone in
@@ -236,7 +236,7 @@
     r.root.position.x = s.x; r.root.position.z = s.z; r.root.rotation.y = s.yaw;
     r.root.position.y = (s.top ?? SEAT_Y.lounge) + sitLift(r);
     BL.pokerModels.bendKnees(p,true);
-    p.legR.rotation.x = SIT_LEGS; p.legL.rotation.x = SIT_LEGS + 0.08;
+    if (!p.shinR) { p.legR.rotation.x = SIT_LEGS; p.legL.rotation.x = SIT_LEGS + 0.08; }
     p.legR.rotation.z = -0.04; p.legL.rotation.z = 0.04;
     p.armL.rotation.x = -0.55; p.armR.rotation.x = SIP_REST;
     p.armR.rotation.z = r.armRZ; p.armL.rotation.z = r.armLZ;
@@ -1201,7 +1201,9 @@
     const sitPose = (m, k) => {
       const p = m.parts;
       BL.pokerModels.bendKnees(p,k>=.55);
-      p.legR.rotation.x += (SIT_LEGS - p.legR.rotation.x) * k; p.legL.rotation.x += (SIT_LEGS - p.legL.rotation.x) * k;
+      if (!p.shinR || k < .55) {
+        p.legR.rotation.x += (SIT_LEGS - p.legR.rotation.x) * k; p.legL.rotation.x += (SIT_LEGS - p.legL.rotation.x) * k;
+      }
       m.root.position.y = m.baseY + (m.seatY - m.baseY) * k;
       if (p.skirt) p.skirt.rotation.x = SKIRT_SIT * k;
     };

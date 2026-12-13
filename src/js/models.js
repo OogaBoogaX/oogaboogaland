@@ -2173,9 +2173,9 @@
         fist = model.fist;
         parts.club.scale.x = parts.club.scale.y = parts.club.scale.z = 1 / armScale;
         modelled = true;
-        // A male build's shins are drawn longer (hero-body.js `SHIN`), and the Ooga stands that much taller on them.
-        if (!traits.slim && !model.frameV2) {
-          longer = BL.heroBody.SHIN * u;
+        // Lift the standing root with the longer legs. Pets stay at floor level.
+        if (model.frameV2 || !traits.slim) {
+          longer = (model.frameV2 ? model.legExtra : BL.heroBody.SHIN) * u;
           root.position.y += longer;
           if (parts.dog && parts.dog.parent === root) parts.dog.position.y -= longer;
         }
@@ -2340,7 +2340,16 @@
     if (traits.baked && !(traits.wardrobeKey && BL.characterBaked.reproducible(traits))) {
       const name = traits.name + "\0baked";
       let baked = cavemen.get(name);
-      if (!baked) cavemen.set(name, baked = BL.characterBaked.restore(traits.baked, { ...traits, wardrobeKey: undefined, equipmentBare: undefined }));
+      if (!baked) {
+        baked = BL.characterBaked.restore(traits.baked, { ...traits, wardrobeKey: undefined, equipmentBare: undefined });
+        // Older files embed the shared prop. Refresh just the default once per template, leaving
+        // hidden parts, character-specific meshes and alternate skins alone.
+        const node = baked.parts.gunBody;
+        if (node?.visible && node.geometry && node.geometry === baked.skins.gun.default && !traits.baked.hooks.includes("gear")) {
+          node.geometry = baked.skins.gun.default = characterGeometry(gunGeometry(baked.traits.height, GUN_PALETTE));
+        }
+        cavemen.set(name, baked);
+      }
       return baked;
     }
     let found = cavemen.get(key);

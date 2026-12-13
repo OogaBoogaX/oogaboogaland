@@ -1051,7 +1051,7 @@
   };
   const sitOnFurniture = seat => {
     const p = avatar.root.position;
-    if (!people.sitPlayer({ kind: "spectator", place: seat, hipLift: BL.pokerModels.SIT_HIP,
+    if (!people.sitPlayer({ kind: "spectator", place: seat, hipLift: avatar.parts.shinR ? .08 : BL.pokerModels.SIT_HIP,
         poseLegs: BL.pokerModels.spectatorLegs, x: seat.x, y: seat.floor + seat.top, z: seat.z, ry: seat.yaw,
         floor: seat.floor, walkAt: { x: p.x, z: p.z } })) return false;
     pilot.controls.reset();
@@ -1197,8 +1197,8 @@
       return;
     }
     loungeChair={x:p.x,z:p.z,node:chair};
-    p.x=x;p.z=z;p.y=BL.pokerModels.sitY(avatar.traits.height);avatar.root.rotation.y=chair.rotation.y+Math.PI/2;
-    pilot.controls.reset();BL.pokerModels.sitPose(avatar);
+    p.x=x;p.z=z;p.y=BL.pokerModels.SEAT_TOP+(avatar.parts.shinR ? .08 : BL.pokerModels.SIT_HIP)*avatar.traits.height;avatar.root.rotation.y=chair.rotation.y+Math.PI/2;
+    pilot.controls.reset();BL.pokerModels.sitPose(avatar, true);
     const tabletop=salons.heirlooms.near(chapelPoint(p),seatedReach);
     if(tabletop){
       const v=tabletop.anchor || tabletop.node.position;
@@ -4347,7 +4347,7 @@
         p.armL.rotation.x=-.57*u;p.armR.rotation.x=-.96*u;return true;
       }
       if(cave===avatar && onChaise()){chaisePose(cave);return true;}
-      if(cave===avatar && loungeChair){BL.pokerModels.sitPose(avatar);return true;}
+      if(cave===avatar && loungeChair){BL.pokerModels.sitPose(avatar, true);return true;}
       if (cave === avatar && scripted()) return true;
       if (!seated || cave !== avatar) return false;
       BL.pokerModels.sitPose(avatar);
@@ -4442,7 +4442,7 @@
       const cushionY = seat && seat.floor + seat.top - cave.baseY;
       if (seat && (Math.abs(rec.y - cushionY - BL.pokerModels.SIT_HIP * cave.traits.height) < .07 ||
           Math.abs(rec.y - cushionY - .08 * cave.traits.height) < .07)) {
-        BL.pokerModels.sitPose(cave);
+        BL.pokerModels.sitPose(cave, true);
         // Two people can press Sit before either pose arrives. Both pages give the cushion to the same person.
         if (avatar.camp.seat?.place === seat && rec.id < BL.net.state.selfId) people.standPlayer(avatar);
         return;
@@ -4450,7 +4450,8 @@
       // A booth sitter shares the cushion position and hip height in the ordinary body pose.
       if(BL.pokerTerrace.contains(rec.x,rec.z) && Math.abs(rec.y-(.61+.08*cave.traits.height-cave.baseY))<.07 &&
         boothSeatAt(rec.x,rec.z,.10)){
-        BL.pokerModels.sitPose(cave);return;
+        BL.pokerModels.sitPose(cave, true);
+        return;
       }
       if (Math.abs(rec.y - (rec.y > BL.rollerMotion.height/2 ? BL.rollerMotion.height : 0) - (BL.pokerModels.sitY(cave.traits.height) - cave.baseY)) < .035 && rec.y >= .02 &&
           blackjack?.remotePose(cave,rec)) return;
@@ -4474,7 +4475,9 @@
         remoteHead[k * 2] += (hx - remoteHead[k * 2]) * e; remoteHead[k * 2 + 1] += (hy - remoteHead[k * 2 + 1]) * e;
         if (cave.parts.head && !gestureKind[k]) { cave.parts.head.rotation.x = remoteHead[k * 2]; cave.parts.head.rotation.y = remoteHead[k * 2 + 1]; }
       } else {
-        BL.pokerModels.bendKnees(cave.parts,false); BL.pokerTells.unreach(cave);
+        // Keep a remote V2 lounge pose already applied by the shared visual state.
+        if (!cave.parts.shinR || rec.visual?.[17] !== 1002) BL.pokerModels.bendKnees(cave.parts,false);
+        BL.pokerTells.unreach(cave);
         if(k>=0) cave.root.visible=false;
       }
     } });

@@ -1421,17 +1421,26 @@
     if(g && on && !straight.has(g)) leg.geometry=foldedLeg(g);
     else if(g && !on && straight.has(g)) leg.geometry=straight.get(g);
   };
-  const bendKnees = (p,on) => { bendLeg(p.legR,on); bendLeg(p.legL,on); };
+  const bendKnees = (p,on) => {
+    if (p.shinR) {
+      // Releasing a seat during a walk must not replace the new stride with standing legs.
+      if (on || p.legR.geometry === p.legR.skins.seated) BL.bodyFrameV2.poseSeatedLegs(p, on ? "seated" : "stand");
+      return;
+    }
+    bendLeg(p.legR,on); bendLeg(p.legL,on);
+  };
   const spectatorLegs = (p, seated) => {
     bendKnees(p, seated);
+    if (p.shinR) return;
     const angle = seated ? SIT_LEGS : 0;
     if (p.legL) p.legL.rotation.x = angle;
     if (p.legR) p.legR.rotation.x = angle;
   };
-  const sitPose = cave => {
+  const sitPose = (cave, lounge = false) => {
     const p = cave.parts;
     spectatorLegs(p, true);
-    if (p.armL) p.armL.rotation.x = SIT_ARMS; if (p.armR) p.armR.rotation.x = SIT_ARMS;
+    const angle = lounge && p.shinR ? BL.bodyFrameV2.restArm : SIT_ARMS;
+    if (p.armL) p.armL.rotation.x = angle; if (p.armR) p.armR.rotation.x = angle;
   };
   const standPose = cave => {
     const p = cave.parts;

@@ -53192,13 +53192,46 @@ const frameV2Checks = BL => {
       }
     }
     const independent = !other.parts.shinL.visible && !other.parts.loin.visible && p.loin.visible;
+    const height = traits.height, standing = p.legR.skins.stand;
+    const min = (g, axis) => {
+      let value = Infinity;
+      for (let i = axis; i < g.verts.length; i += 3) value = Math.min(value, g.verts[i]);
+      return value;
+    };
+    BL.pokerModels.sitPose(cave, true);
+    const chair = p.legR.geometry;
+    const fits = chair === p.legR.skins.seated && p.loin.geometry === p.loin.skins.seated &&
+      !p.shinR.visible && p.kneeR.every(band => !band.visible) && BL.crew.visualState(cave)[17] === 1002;
+    BL.pokerModels.sitPose(cave, true);
+    const shared = p.legR.geometry === chair;
+    BL.pokerModels.standPose(cave);
+    record("Body Frame V2: casino couch reuses the seated legs and lap, releases to the longer standing rig " + traits.name,
+      fits && shared && !p.loin.visible && p.legR.geometry === standing &&
+      Math.abs(cave.hip - height / 2) < 1e-6 && Math.abs(min(standing, 1) + cave.hip) < 1e-5 &&
+      Math.abs(min(chair, 2) / height * 1.22 + .4 + .08 * 1.22) < .003);
     BL.crew.poseGroundSit(cave);
-    const seated = p.legL.geometry === p.legL.skins.ground && p.loin.geometry === p.loin.skins.ground && !p.shinL.visible;
+    const seated = BL.crew.visualState(cave)[17] === 1003 && p.legL.geometry === p.legL.skins.ground && p.loin.geometry === p.loin.skins.ground && !p.shinL.visible;
     poseGait(cave, GAIT.stand);
     record("Body Frame V2: connected stride, independent clones, seat and reset (" + (slim ? "slim" : "normal") + ")",
       connected && independent && seated && !p.loin.visible && p.kneeR.every(band => !band.visible) &&
       p.legL.geometry === p.legL.skins.stand && Math.abs(p.legL.position.y - y) < 1e-7);
   }
+  // Simulate a prior release with a stale shared mesh, then a character-authored replacement.
+  const name = "frame-check-bake", traits = BL.characters.traitsFor(name);
+  const template = BL.models.templateFor(traits), standard = template.skins.gun.default;
+  const baked = BL.characterBaked.bake(template, null, { handle: name, joined: 1, lastCommit: 1 }, {});
+  const id = baked.nodes[baked.parts.gunBody].geometry;
+  baked.geometries[id] = baked.geometries[baked.nodes[baked.parts.club].geometry];
+  const first = BL.models.caveman({ ...traits, baked }), second = BL.models.caveman({ ...traits, baked });
+  const current = first.parts.gunBody.geometry;
+  BL.models.forgetBaked(name);
+  baked.hooks.push("gear");
+  const custom = BL.models.caveman({ ...traits, baked });
+  record("baked cosmetics: restore the current shared model once and preserve custom gear",
+    current === first.skins.gun.default && current === second.parts.gunBody.geometry &&
+    current.verts.length === standard.verts.length && custom.parts.gunBody.geometry.verts.length === template.parts.club.geometry.verts.length &&
+    current.verts.length !== custom.parts.gunBody.geometry.verts.length);
+  BL.models.forgetBaked(name);
 };
 
 const petChecks = BL => {
@@ -53248,6 +53281,55 @@ const petChecks = BL => {
   A.root.visible=false;run(1);const hidden=!dog.visible;
   C.dispose();const gone=!root.children.includes(dog);
   record("pets: a character's dog is lifted off its Ooga, trots after it to its spot behind, stops at a wall, turns up when out of reach, hides with it and leaves with the crew",lifted&&behind&&lag&&followed&&blocked&&snapped&&hidden&&gone,JSON.stringify({lifted,spot,behind,lag,followed,blocked,snapped,hidden,gone}));  petRideChecks(BL);
+  petFollowChecks(BL);
+};
+
+// Exercise the shared follower independently of a contributor's optional mesh.
+const petFollowChecks = BL => {
+  const S = BL.scene, root = S.createNode(), dog = S.createNode({ geometry: BL.models.particleGeometry("#775533", .1, 1) });
+  const cave = { root: S.createNode(), parts: { dog }, traits: {}, baseY: 0 };
+  S.addChild(root, cave.root); S.addChild(cave.root, dog);
+  let blocked = false;
+  const pets = BL.crew.createPets({ walkable: () => !blocked }, root);
+  pets.attach(cave);
+  const pet = cave.pet, walk = BL.pilot.WALK.speed, sprint = walk * BL.pilot.WALK.run;
+  pets.update(cave, 1 / 60);
+  // Arrive at a loading slot and face the pile. A pet that overshoots its mark
+  // used to alternate steering to the mark and turning to match the NPC.
+  for (let i = 0; i < 120; i++) {
+    cave.root.position.z += 2.5 / 60;
+    pets.update(cave, 1 / 60);
+  }
+  cave.root.rotation.y = Math.PI / 2;
+  for (let i = 0; i < 120; i++) pets.update(cave, 1 / 60);
+  const parkedX = pet.x, parkedZ = pet.z, phase = pet.step;
+  for (let i = 0; i < 180; i++) pets.update(cave, 1 / 60);
+  record("pets: turning to face the pile lets a follower settle, look the same way and keep its feet planted",
+    pet.step === phase && pet.x === parkedX && pet.z === parkedZ && Math.abs(pet.heading - Math.PI / 2) < .01,
+    JSON.stringify({ parkedX, parkedZ, phase, x: pet.x, z: pet.z, step: pet.step, heading: pet.heading }));
+  pet.python = { update() {} };
+  cave.root.rotation.y = 0;
+  cave.root.position.z = 0;
+  pets.update(cave, 1 / 60);
+  let peak = 0;
+  const follow = (speed, frames) => {
+    for (let i = 0; i < frames; i++) {
+      const z = pet.z;
+      cave.root.position.z += speed / 60;
+      pets.update(cave, 1 / 60);
+      peak = Math.max(peak, Math.abs(pet.z - z) * 60);
+    }
+    return Math.abs(cave.root.position.z - pet.back - pet.z);
+  };
+  blocked = true;
+  const lag = follow(sprint, 20);
+  blocked = false;
+  const gap = follow(sprint, 180), settled = follow(0, 90), z = pet.z;
+  cave.root.rotation.y = Math.PI;
+  follow(0, 60);
+  record("pets: a python slithers out of a gap during a sprint without snapping, then stays put through a turn",
+    lag > 3 && gap < .5 && peak > sprint && peak < 15 && settled < .25 && !pet.running && pet.z === z,
+    JSON.stringify({lag, gap, peak, settled, drift: pet.z - z}));
 };
 
 // Rule (#520): with `petRidesHat` in its owner's look, a pet leaps onto the hat the moment a jetpack goes on, grounded

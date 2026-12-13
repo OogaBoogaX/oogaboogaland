@@ -629,8 +629,9 @@
       const mx = r.position.x - pet.ownX, my = r.position.y - pet.ownY, mz = r.position.z - pet.ownZ, relocated = !(Math.abs(mx) + Math.abs(mz) <= F.moved);
       pet.ownX = r.position.x; pet.ownY = r.position.y; pet.ownZ = r.position.z;
       if (relocated || !pet.warm || !(pet.yaw === pet.yaw)) { pet.yaw = r.rotation.y; pet.realign = false; }
-      else if (pet.python) {
-        // Do not drag a stationary snake around its owner's heels during a turn.
+      else if (pet.python || (!pet.reptile && !cave.jet)) {
+        // A turn in place (notably facing the pile) can change the way a pet looks
+        // without sweeping its resting spot around the owner's heels.
         pet.yaw = wrapAngle(pet.yaw + wrapAngle(r.rotation.y - pet.yaw) * Math.min(1, dt * PET_YAW, Math.hypot(mx, mz)));
       } else if (dt > 0) {
         // On a stationary turn the crocodile's wide offset would keep moving after it brakes.
@@ -649,7 +650,7 @@
       const beside = node.legs && !pet.ride && ctx.petLanding && (resting || seat?.kind === "hammock") ? ctx.petLanding(r.position.x, r.position.z, true) : null;
       if (beside) { tx = beside.x; tz = beside.z; }
       const hold = pet.hold, rehold = hold !== pet.held;
-      let face = hold ? hold.yaw : h;
+      let face = hold ? hold.yaw : pet.reptile || cave.jet ? h : r.rotation.y;
       pet.held = hold;
       if (hold) { tx = hold.x; tz = hold.z; }
       pet.reach = Math.max(0.3, pet.halfWidth * node.scale.x);
@@ -741,7 +742,8 @@
       let moving = false, distance = 0, snap = d > PET_SNAP, along = 0;
       const large = !!pet.reptile || pet.runHeight * node.scale.y >= RUN.height && pet.runLength * node.scale.z >= RUN.length;
       const longBody = pet.reptile && node.petSize === "large";
-      const canRun = large && !hold && !resting && !seat && !beside && !airborne;
+      // Pythons share the dog's catch-up pace, but drive their own wave from actual travel.
+      const canRun = (large || !!pet.python) && !hold && !resting && !seat && !beside && !airborne;
       // Found standing where it is kept off (landed there, or the ground came to it), it turns up at its spot.
       const reset = !pet.warm || relocated || rehold || keptOff(pet, pet.x, pet.z, pet.feet);
       pet.lag = 0;
@@ -767,6 +769,7 @@
         pet.speed = pet.stuck = 0; pet.course = pet.heading;
       } else if (dt > 0) {
         // Easing into a speed that falls as it nears its spot, and turning toward it as it goes.
+        let atRest = false;
         const cap = canRun ? (pet.running ? RUN.sprint : RUN.walk) : F.run;
         if (longBody) {
           // A long muzzle exaggerates every correction. Follow the gap smoothly even with sampled
@@ -784,13 +787,18 @@
             // Arrived, it brakes along the way it was going rather than its heading, which may face away.
             if (d > PET_ARRIVE) pet.course = pet.heading;
           }
-        } else if (pet.python && d <= (pet.speed > 0 ? 0.12 : 0.25)) {
-          pet.speed = 0;
         } else {
-          const want = d < 0.12 ? 0 : Math.min(cap, along + (d - 0.08) * F.ease);
-          pet.speed += (want - pet.speed) * Math.min(1, dt * F.accel);
-          if (d > 0.12) pet.heading += wrapAngle(Math.atan2(dx, dz) - pet.heading) * Math.min(1, dt * F.turn);
-          pet.course = pet.heading;
+          // Stop at the mark, then leave a little room for the target to settle as an NPC
+          // turns at the pile. A seat still needs the pet inside its arrival radius.
+          const arrive = pet.speed > 0 ? 0.12 : hold || beside ? PET_ARRIVE - 0.01 : 0.25;
+          if (d <= arrive) { pet.speed = 0; atRest = true; }
+          else {
+            const turn = wrapAngle(Math.atan2(dx, dz) - pet.heading);
+            pet.heading += clamp(turn * Math.min(1, dt * F.turn), -7 * dt, 7 * dt);
+            pet.course = pet.heading;
+            const want = Math.min(cap, along + (d - 0.08) * F.ease) * Math.max(0, Math.cos(turn));
+            pet.speed += (want - pet.speed) * Math.min(1, dt * F.accel);
+          }
         }
         if (pet.speed > 0.01) {
           const step = Math.min(pet.speed * dt, d), nx = pet.x + Math.sin(pet.course) * step, nz = pet.z + Math.cos(pet.course) * step;
@@ -812,9 +820,9 @@
           }
         }
         // At its spot and still, it turns the way its Ooga faces (or the way a held spot says).
-        if (!pet.python && !planted && d < (longBody ? PET_ARRIVE : 0.25) && pet.speed < 0.2) {
+        if (!pet.python && !planted && (longBody ? d < PET_ARRIVE && pet.speed < 0.2 : atRest)) {
           const turn = wrapAngle(face - pet.heading) * Math.min(1, dt * 3);
-          pet.heading += longBody ? clamp(turn, -4.5 * dt, 4.5 * dt) : turn;
+          pet.heading += clamp(turn, -4.5 * dt, 4.5 * dt);
         }
       }
       // A paused gait keeps its lateral offset, too.
@@ -1718,35 +1726,12 @@
     const drop = Math.min(fore, elbowY - ground), reach = Math.sqrt(fore * fore - drop * drop);
     reachArm(cave, arm, forearm, out, arm.position.x, elbowY - drop, arm.position.z + reach, 0, -1, 0);
   };
-  const drape = (parts, right, left, back, pose = "moving") => {
-    const loose = pose !== "stand";
-    parts.torso.geometry = loose ? parts.torso.skins.moving : parts.torso.skins.rest;
-    parts.fringeR.visible = parts.fringeL.visible = parts.fringeBack.visible = parts.loin.visible = loose;
-    if (!loose) return;
-    parts.loin.geometry = parts.loin.skins[pose];
-    parts.fringeR.geometry = parts.fringeR.skins[pose];
-    parts.fringeL.geometry = parts.fringeL.skins[pose];
-    parts.fringeR.rotation.x = -right;
-    parts.fringeL.rotation.x = -left;
-    parts.fringeBack.rotation.x = back;
-    parts.loin.rotation.x = -Math.max(right, left);
-  };
-  const setStrideLift = (leg, lift) => {
-    // Keep the pilot's independent lift over steps and ledges.
-    leg.position.y += lift - (leg.strideLift || 0);
-    leg.strideLift = lift;
-  };
   const poseSeatedLegs = (parts, pose) => {
+    if (parts.shinR) return BL.bodyFrameV2.poseSeatedLegs(parts, pose);
     const r = parts.legR, l = parts.legL;
     if (r.skins?.seated && l.skins?.seated) {
       r.geometry = r.skins[pose];
       l.geometry = l.skins[pose];
-    }
-    if (parts.shinR) {
-      setStrideLift(r, 0); setStrideLift(l, 0);
-      parts.shinR.visible = parts.shinL.visible = false;
-      for (let i = 0; i < parts.kneeR.length; i++) parts.kneeR[i].visible = parts.kneeL[i].visible = false;
-      drape(parts, 0, 0, 0, pose);
     }
     r.rotation.x = l.rotation.x = pose === "stand" ? 0 : -Math.PI / 2;
   };
@@ -2765,10 +2750,11 @@
     // Heights below the ankle, in model units. The longest toe reaches 0.9021 past the ball.
     const tip = Math.max(0, -0.02 * Math.cos(toePitch) - 0.9021 * Math.sin(toePitch));
     const sole = 1.02 * c + Math.max(1.4973 * s, tip - 2.1669 * s);
-    const depth = 3.4 * Math.cos(hip) + 2.58 * Math.cos(hip - bend) + sole;
-    const clearance = 0.24 * easeInOut(step - 6) * easeInOut(11 - step);
-    const lift = lerp(Math.max(0, depth + clearance - 7), depth - 7, support);
-    setStrideLift(leg, lift * (-shin.position.y / 3.4));
+    // Read both segment lengths from the rig. Earlier V2 bakes have shorter bones but the same feet.
+    const unit = -toes.position.y / 1.02;
+    const depth = -shin.position.y * (Math.cos(hip) - 1) - foot.position.y * (Math.cos(hip - bend) - 1) + (sole - 1.02) * unit;
+    const clearance = 0.24 * unit * easeInOut(step - 6) * easeInOut(11 - step);
+    BL.bodyFrameV2.setStrideLift(leg, lerp(Math.max(0, depth + clearance), depth, support));
   };
   const poseGait = (cave, gait, phase = 0, mix = gait === GAIT.ladder ? 1 : 0) => {
     const parts = cave.parts, stepped = gait === GAIT.walk || gait === GAIT.ladder;
@@ -2808,7 +2794,7 @@
     }
     if (parts.shinR && gait !== GAIT.stand) {
       const r = parts.legR.rotation.x, l = parts.legL.rotation.x;
-      drape(parts, Math.max(0, -r * 0.98), Math.max(0, -l * 0.98), Math.max(0, r, l) * 0.82);
+      BL.bodyFrameV2.drape(parts, Math.max(0, -r * 0.98), Math.max(0, -l * 0.98), Math.max(0, r, l) * 0.82);
     }
   };
   // A walk seen close up keeps a step sideways (`side`, -1 to 1) or back readable in a mirror without turning the body.
@@ -2858,7 +2844,7 @@
     }
   };
   // The visual state: 17 numbers, then (from pages that send them) the body's own pose: its gait (0 standing, the
-  // walk's step phase in centiradians plus 1, 1000 flying, 1001 falling, 2000 plus a ladder's phase), the peek's
+  // walk's step phase in centiradians plus 1, 1000 flying, 1001 falling, 1002 seated, 1003 on the ground, 2000 plus a ladder's phase), the peek's
   // lean, a close walk's step sideways and back, the shoulder's turn round an obstacle, and how far onto a ladder.
   const VISUAL_SIZE = 23, VISUAL_BODY = 17;
   const visualMillis = (value, max) => Math.round(clamp(value || 0, 0, max) * 1000);
@@ -2890,6 +2876,12 @@
     const gait = cave.gait;
     const step = Math.min(628, Math.round((cave.gaitPhase % TAU + TAU) % TAU * 100));
     v[17] = gait === GAIT.walk ? 1 + step : gait === GAIT.ladder ? 2000 + step : gait === GAIT.fly ? 1000 : gait === GAIT.fall ? 1001 : 0;
+    // Use two spare gait codes. Older pages see a stationary player, with the same position.
+    if (cave.parts.shinR && !lying) {
+      const leg = cave.parts.legR;
+      if (leg.geometry === leg.skins.seated) v[17] = 1002;
+      else if (leg.geometry === leg.skins.ground) v[17] = 1003;
+    }
     v[18] = Math.round(clamp((cave.peek || 0) * 0.5, -0.5, 0.5) * 100);
     v[19] = Math.round(clamp(cave.closeSide || 0, -1, 1) * 100);
     v[20] = cave.closeBack ? 1 : 0;
@@ -3678,7 +3670,8 @@
       const seat = cave.camp.seat;
       if (!seat) return;
       if (seat.sitter === cave) seat.sitter = null;
-      seat.poseLegs?.(cave.parts, false);
+      if (seat.poseLegs) seat.poseLegs(cave.parts, false);
+      else if (cave.parts.shinR) poseSeatedLegs(cave.parts, "stand");
       cave.camp.seat = null;
     };
     const startSleep = (cave, settle = false) => {
@@ -5412,11 +5405,11 @@
         standPose(cave);
         if (c.seat.poseLegs) c.seat.poseLegs(parts, true);
         else if (c.seat.ground) poseSeatedLegs(parts, "ground");
-        else if (c.seat.kind === "bench" || c.seat.kind === "chair") {
-          const low = c.seat.y - c.seat.floor < cave.traits.height * 0.3;
+        else if (c.seat.kind === "bench" || c.seat.kind === "chair" || parts.shinR && !c.seat.lying) {
+          const low = c.seat.y - c.seat.floor < cave.traits.height * (parts.shinR ? 0.23 : 0.3);
           poseSeatedLegs(parts, low ? "ground" : "seated");
         } else parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
-        parts.armR.rotation.x = parts.armL.rotation.x = -0.75;
+        parts.armR.rotation.x = parts.armL.rotation.x = parts.shinR && !c.seat.lying ? BL.bodyFrameV2.restArm : -0.75;
         // A modelled body lying in its seat has its elbows nearly straight, so its arms rest at its sides.
         if (cave.modelled) parts.forearmR.rotation.x = parts.forearmL.rotation.x = c.seat.lying ? -LYING_ELBOW : -cave.elbow.rest;
         parts.snack.visible = false;

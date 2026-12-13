@@ -2218,7 +2218,8 @@
         // Sliding down a handrail, sat on the cane as the crew sits a seated Ooga.
         if (zipline) zipline.poseRemote(cave, feet);
         if (railSitter(cave)) {
-          cave.parts.legR.rotation.x = cave.parts.legL.rotation.x = -Math.PI / 2;
+          if (cave.parts.shinR) BL.bodyFrameV2.poseSeatedLegs(cave.parts, "seated");
+          else cave.parts.legR.rotation.x = cave.parts.legL.rotation.x = -Math.PI / 2;
           cave.parts.armR.rotation.x = cave.parts.armL.rotation.x = -0.75;
         }
       }

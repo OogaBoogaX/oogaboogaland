@@ -7,7 +7,13 @@
   const buildMotion = (original, ride, offset) => {
     const mesh = BL.models.merge(original), v = mesh.verts, start = joint * sides;
     const bodyFaces = mesh.faces.filter(f => f.i.every(i => i < start + sides));
-    const neckFaces = mesh.faces.filter(f => f.i.every(i => i >= start))
+    // Two five-sided, six-ring forks finish this rig. Keep older or custom heads
+    // intact if the last vertices are connected to anything else.
+    const fork = v.length / 3 - 60;
+    const forkFaces = mesh.faces.filter(f => f.i.some(i => i >= fork));
+    const flick = forkFaces.length === 50 && forkFaces.every(f => f.i.every(i => i >= fork));
+    const end = flick ? fork : v.length / 3;
+    const neckFaces = mesh.faces.filter(f => f.i.every(i => i >= start && i < end))
       .map(f => ({ ...f, i: f.i.map(i => i - start) }));
     const shape = (verts, faces) => BL.models.characterGeometry({ verts, faces, lines: [] });
     const rings = [];
@@ -23,8 +29,20 @@
       s += ds;
       rings.push({ x, y, z, w, ds, s });
     }
-    const circle = Array.from({ length: sides }, (_, j) => [Math.cos(j * Math.PI / 8), .91 * Math.sin(j * Math.PI / 8)]);
+    // A flatter belly rests on three edges as the wave travels along the spine.
+    const belly = .91 * .92;
+    const circle = Array.from({ length: sides }, (_, j) => [Math.cos(j * Math.PI / 8), Math.max(-belly, .91 * Math.sin(j * Math.PI / 8))]);
     const base = rings[joint], head = rings[skull], span = head.s - base.s;
+    let tongue = null;
+    if (flick) {
+      const tip = v.slice(3 * fork);
+      for (let k = 0; k < tip.length; k += 3) {
+        tip[k] -= head.x;
+        tip[k + 1] -= head.y;
+        tip[k + 2] -= head.z + .28;
+      }
+      tongue = shape(tip, forkFaces.map(f => ({ ...f, i: f.i.map(i => i - fork) })));
+    }
     const waves = [], lifts = [];
     const wave = frame => waves[frame] || (waves[frame] = (() => {
       const phase = frame * 2 * Math.PI / waveCount, verts = [];
@@ -43,13 +61,13 @@
       for (let i = 0; i <= joint; i++) {
         const r = rings[i], p = line[i], a = line[Math.max(0,i-1)], b = line[Math.min(joint,i+1)];
         const yaw = i === joint ? lead : Math.atan2(b.x - a.x, b.z - a.z);
-        for (const [u,h] of circle) verts.push(p.x + r.w*u*Math.cos(yaw), r.w*(.91+h), p.z - r.w*u*Math.sin(yaw));
+        for (const [u,h] of circle) verts.push(p.x + r.w*u*Math.cos(yaw), r.w*(belly+h), p.z - r.w*u*Math.sin(yaw));
       }
       return { geometry: shape(verts, bodyFaces), x: line[joint].x, lead };
     })());
     const raised = frame => lifts[frame] || (lifts[frame] = (() => {
       const verts = [], lift = frame / liftCount;
-      let y = .91 * base.w, z = 0;
+      let y = belly * base.w, z = 0;
       const pitch = t => 1.14 * lift * Math.sin(Math.PI * t);
       for (let i = joint; i <= skull; i++) {
         const r = rings[i], t = (r.s - base.s) / span, angle = pitch(t);
@@ -60,12 +78,12 @@
         }
         for (const [u,h] of circle) verts.push(r.w*u, y + r.w*h*Math.cos(angle), z - r.w*h*Math.sin(angle));
       }
-      // The entire skull, eyes and tongue travel together.
-      for (let k = (skull+1)*sides*3; k < v.length; k += 3) verts.push(v[k]-head.x, y+v[k+1]-head.y, z+v[k+2]-head.z);
+      // Keep the skull rigid through the neck lift.
+      for (let k = (skull+1)*sides*3; k < end*3; k += 3) verts.push(v[k]-head.x, y+v[k+1]-head.y, z+v[k+2]-head.z);
       return { geometry: shape(verts, neckFaces), y, z };
     })());
     let routes;
-    return { wave, raised, routes: () => routes || (routes = travel(mesh, wave(0).geometry.verts, raised(liftCount).geometry.verts, ride, offset, circle)) };
+    return { wave, raised, tongue, routes: () => routes || (routes = travel(mesh, wave(0).geometry.verts, raised(liftCount).geometry.verts, ride, offset, circle)) };
   };
   // Travel along the centre of the posed meshes, with the same markings and
   // distance between the rings as the ground snake. The skull stays rigid.
@@ -159,14 +177,17 @@
   };
   const create = cave => {
     const pet = cave.pet, dog = pet.node, wrapped = dog.skins.neck;
-    // This rig expects 90 rings plus the 349 vertices of the cap, face and tongue.
-    if (!dog.geometry || dog.geometry.verts.length !== (90 * sides + 349) * 3 || wrapped.verts.length !== dog.geometry.verts.length) return null;
+    // Both bakes use 84 spine rings followed by 445 rigid head and detail vertices.
+    if (!dog.geometry || dog.geometry.verts.length !== ((skull + 1) * sides + 445) * 3 || wrapped.verts.length !== dog.geometry.verts.length) return null;
     let bank = cache.get(dog.geometry);
     if (!bank) cache.set(dog.geometry, bank = buildMotion(dog.geometry, wrapped.verts, [pet.side, pet.lift, -pet.back]));
     const neck = BL.scene.createNode(), coil = BL.scene.createNode({ visible: false });
+    const tongue = bank.tongue && BL.scene.createNode({ geometry: bank.tongue, visible: false });
+    if (tongue) BL.scene.addChild(neck, tongue);
     BL.scene.addChild(dog, neck);
     BL.scene.addChild(cave.parts.torso, coil);
     neck.position.z = .43;
+    let sniff = 0;
     let phase = 0, lift = 1, velocity = 0, still = 0, x = NaN, z = NaN, moving = false;
     let progress = 0, descending = false, groundTurn = 0;
     // The climb starts at the authored heel, but the snake can now be facing any way beside a turned owner.
@@ -237,6 +258,18 @@
       neck.position.x = wave.x;
       neck.rotation.y = drive ? 0 : wave.lead;
       neck.geometry = head.geometry;
+      if (tongue) {
+        // A short double flick from the lips. One shared mesh, no per-frame vertex writes.
+        sniff = (sniff + dt * (moving ? 1.6 : 1)) % 2.68;
+        tongue.visible = sniff < .42;
+        if (tongue.visible) {
+          const f = sniff / .42, wave = Math.sin(4 * Math.PI * f);
+          tongue.position.y = head.y;
+          tongue.position.z = head.z + .28;
+          tongue.scale.z = Math.sin(Math.PI * f) * (.88 + .21 * wave);
+          tongue.rotation.x = .24 * wave;
+        }
+      }
       const pitch = drive ? drive[4] : 0;
       neck.rotation.x = -Math.max(-lift * .4, pitch * .22);
       const ca = Math.cos(neck.rotation.x), sa = Math.sin(neck.rotation.x);
