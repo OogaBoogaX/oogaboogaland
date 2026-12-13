@@ -347,3 +347,190 @@ body[data-ui="next"] #poker:not([data-chair-view]) .poker-focus { padding-top: c
 body[data-ui="next"] #poker:not([data-chair-view]) .poker-table-head { align-items: flex-start; padding-right: max(0px, calc(var(--rail-room, 160px) + 8px - (100vw - 100%) / 2)); }
 body[data-ui="next"] #poker:not([data-chair-view]) .poker-crest { width: 44px; height: 44px; }
 body[data-ui="next"] #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-table-tools > button) { display: none; }
+
+/* A punched railway ticket, confined to the terrace service dialog. */
+#poker dialog.rail-ticket {
+  --foil:var(--pk-bright);
+  box-sizing:border-box;
+  pointer-events:auto;
+  width:min(32rem,94vw);
+  max-height:89dvh;
+  --gutter:clamp(1rem,4vw,1.8rem);
+  padding:var(--gutter);
+  margin:auto;
+  border:1px solid var(--ui-edge);
+  border-radius:var(--ui-r);
+  box-shadow:0 1rem 4rem #000a,inset 0 0 3rem #0005;
+  color:var(--pk-text);
+  background:var(--ui-glass);
+  font:max(16px,1rem)/1.48 var(--ui-font);
+  font-variant-numeric:tabular-nums;
+  overflow:auto;
+  overscroll-behavior:contain;
+  touch-action:pan-y;
+  scrollbar-color:var(--foil) #101c24;
+}
+.rail-ticket > header {
+  margin:calc(-1 * var(--gutter)) calc(-1 * var(--gutter)) 1rem;
+  padding:.75rem var(--gutter);justify-content:space-between
+}
+.rail-ticket > header > div {min-width:0;overflow-wrap:anywhere}
+.rail-ticket .rail-pass {display:block}
+#poker .rail-ticket button.rail-danger {color:#ffb4a6;border-color:currentColor}
+.rail-ticket h3 {margin:.3rem 0 0;font: bold clamp(1.45rem,6vw,2rem)/1.15 var(--era-font,var(--ui-font));color:var(--foil)}
+.rail-ticket small {font:700 .76rem var(--ui-font);letter-spacing:.13em;color:var(--foil)}
+.rail-ticket p,.rail-ticket output {display:block;white-space:pre-line;overflow-wrap:anywhere;margin:.9rem 0}
+#poker .rail-ticket button {
+  display:inline-block;min-height:44px;padding:.57rem .85rem;margin:.2rem .38rem .2rem 0;
+  font:600 .95rem var(--ui-font);font-variant-numeric:tabular-nums;cursor:pointer
+}
+#poker .rail-ticket button:disabled {opacity:.55;cursor:default}
+.rail-ticket button:focus-visible,.rail-ticket input:focus-visible {outline:3px solid #8cf9f5;outline-offset:2px}
+.rail-ticket label {display:flex;align-items:center;justify-content:space-between;gap:.6rem}
+.rail-ticket input {width:43%;min-width:4rem;height:44px;margin:0;accent-color:var(--foil);touch-action:pan-y}
+.rail-ticket .rail-stamps {display:grid;grid-template-columns:1fr 1fr;gap:.45rem;border-block:1px dashed var(--foil);padding:.8rem 0;color:#ffd99d;font-size:.87rem}
+.rail-wagons {font:1rem/1 var(--ui-font);letter-spacing:.12rem;overflow-wrap:anywhere;color:#85e1d2}
+.rail-wagons b {color:#ff9865}
+
+@media(max-width:440px) {
+  #poker dialog.rail-ticket {max-height:94dvh;font-size:.94rem;line-height:1.36}
+  .rail-ticket p,.rail-ticket output {margin:.7rem 0}
+  .rail-ticket small {font-size:.68rem;letter-spacing:.07em}
+}
+
+#poker dialog.rail-ticket.rail-closeup {
+  position:fixed;inset:auto 0 max(.8rem,env(safe-area-inset-bottom));
+  width:min(40rem,95vw);--gutter:1rem;max-height:51dvh;
+  font-size:.92rem
+}
+.rail-ticket.rail-closeup::backdrop {background:linear-gradient(transparent 58%,#080809a6)}
+.rail-ticket.rail-closeup h3 {font-size:1.35rem;margin:.08rem 0}
+.rail-ticket.rail-closeup p,.rail-ticket.rail-closeup output {margin:.24rem 0;line-height:1.28}
+.rail-ticket.rail-closeup output {color:#ffe2a7}
+.rail-ticket .rail-dial,.rail-ticket .rail-index {display:grid;gap:.36rem;grid-template-columns:repeat(3,1fr)}
+.rail-ticket .rail-index {grid-template-columns:repeat(2,1fr);margin-bottom:.64rem}
+#poker .rail-ticket :is(.rail-dial,.rail-index) button {margin:0;padding:.3rem;font-size:.92rem}
+#poker .rail-ticket .rail-index button {text-align:left;padding-left:.65rem}
+#poker .rail-ticket button.punched {color:#99eedc}
+#poker .rail-ticket button[hidden] {display:none}
+@media(max-width:520px) {
+  #poker dialog.rail-ticket.rail-closeup {--gutter:.85rem;font-size:15px}
+  .rail-ticket.rail-closeup button {padding:.45rem;margin-right:.25rem;font-size:.83rem}
+}
+
+.rail-caption {
+  position:fixed;top:8%;left:50%;transform:translateX(-50%);pointer-events:none;
+  background:var(--ui-glass);color:var(--pk-bright);border-block:1px solid var(--ui-edge);
+  padding:.55rem 1.1rem;font:bold .8rem var(--ui-font);letter-spacing:.11em;
+  white-space:nowrap
+}
+
+@media(orientation:portrait) {
+  .rail-caption {top:auto;bottom:25%;font-size:.7rem}
+}
+
+.rail-pass {
+  color:#3d2117;border:3px double #67432c;border-radius:var(--ui-r-in);
+  background:repeating-linear-gradient(27deg,#ffedbf17 0 2px,#86603b10 2px 3px),linear-gradient(115deg,#e0b477,#fae3af,#dbad70);
+  padding:.9rem;box-shadow:0 .42rem 1.3rem #0005,inset 0 0 1rem #6a3e182b
+}
+.rail-pass small {color:#603d24;font-size:.66rem;letter-spacing:.15em}
+.rail-pass strong {display:block;margin:.18rem 0;font:700 1.32rem var(--era-font,var(--ui-font))}
+.rail-pass span {font-size:.86rem}
+.rail-ticket .rail-punches,.rail-ticket .rail-rigs {flex-wrap:nowrap;display:flex;align-items:center;gap:.24rem}
+.rail-punches {margin-top:.72rem;padding-top:.68rem;border-top:2px dashed #9b6b3b}
+.rail-punches b {flex:1;aspect-ratio:1;border:1px solid #885e39;border-radius:50%;display:grid;place-items:center;font:700 .72rem var(--ui-font)}
+.rail-punches b.filled {background:#14262a;color:#7cddce;box-shadow:inset 1px 2px 4px #0009}
+.rail-stamps .empty {color:#baafa0}
+.rail-stamps .punched {color:#fdd390}
+.rail-rigs b {
+  flex:1;height:1.38rem;border:1px solid #8ba1a4;border-radius:var(--ui-r-in);
+  background:repeating-linear-gradient(0deg,#172027 0 2px,#28323a 2px 4px)
+}
+.rail-rigs b.running {border-color:#a0ffda;background:repeating-linear-gradient(0deg,#17635d 0 2px,#4ac7ad 2px 4px);box-shadow:0 0 .54rem #34d5bc46}
+.rail-rigs b.idle {border-color:#ffae74;background:#9a452a}
+.rail-ticket[data-page="shift"] output {color:#92edca;font:.88rem/1.45 var(--ui-font)}
+
+
+.rail-ticket .rail-fare {color:#98e5d2;letter-spacing:.09em}
+
+.rail-ticket h3:focus {outline:none}
+.rail-ticket details {clear:both;border-top:1px solid #f3cd8845;margin-top:1rem;padding-top:.45rem}
+.rail-ticket summary {color:#eed4a6;cursor:pointer;line-height:1.4;padding:.75rem .2rem;font-weight:600}
+#poker .rail-ticket details button {width:100%;margin:.28rem 0;text-align:left;padding-inline:1rem}
+#poker .rail-ticket:is([data-page=car],[data-page=station]) > button:not(.rail-dismiss) {
+  width:100%;margin:.32rem 0;min-height:48px;text-align:left;padding-inline:1rem;font-size:16px
+}
+#poker dialog.rail-ticket:is([data-page=machine],[data-page=engine]) {
+  font-size:max(16px,1rem);line-height:1.45;max-height:58dvh;
+}
+.rail-ticket:is([data-page=machine],[data-page=engine]) h3 {margin:.28rem 0 .62rem;font-size:1.65rem}
+.rail-ticket:is([data-page=machine],[data-page=engine]) p {margin:0 0 1rem;line-height:1.42}
+.rail-ticket:is([data-page=machine],[data-page=engine]) output {
+  margin:.9rem 0;line-height:1.42;color:#ffdb9d
+}
+.rail-ticket[data-page=machine] output:empty {display:none}
+#poker dialog.rail-ticket.rail-closeup[data-page=engine] {max-height:68dvh}
+.rail-ticket[data-page=engine] output {
+  min-height:6.8em;background:var(--pk-deep);border-left:3px solid currentColor;padding:.72rem 1rem;
+  font-variant-numeric:tabular-nums
+}
+.rail-ticket[data-page=engine] output span:first-child {white-space:pre-wrap;font:bold 15px/1.5 var(--ui-font)}
+.rail-ticket[data-page=engine] details {margin-top:.58rem}
+.rail-ticket[data-page=engine] details:not([open]) {padding-top:.12rem}
+.rail-ticket[data-page=engine] summary {font-size:14px}
+.rail-ticket[data-page=station] h3 {text-wrap:balance}
+@media(min-width:920px) and (min-aspect-ratio:5/4) {
+  #poker dialog.rail-ticket.rail-closeup[data-page=engine] {
+    inset:0 3vw 0 auto;width:min(46vw,32rem);max-height:91dvh;margin:auto 0
+  }
+}
+@media(max-width:919px) and (min-aspect-ratio:1/1) {
+  #poker dialog.rail-ticket.rail-closeup[data-page=engine] {max-height:72dvh}
+}
+.rail-ticket[data-page=engine] output span {display:block}
+.rail-ticket[data-page=engine] output span+span {margin-top:.3rem;color:#f1e4cd}
+.rail-ticket.rail-closeup output.rail-success {color:#99efda}
+.rail-ticket .rail-dial,.rail-ticket .rail-actions {display:grid;gap:12px;clear:both}
+.rail-ticket .rail-actions {grid-template-columns:1fr auto auto;margin-top:1.05rem;padding-top:1rem;border-top:1px solid #e4bc784f}
+.rail-ticket .rail-actions:has([hidden]) {grid-template-columns:1fr auto}
+.rail-dial strong {grid-column:1/-1;color:#9adacb;font:600 14px var(--ui-font)}
+.rail-dial:has(>strong):has(:nth-child(3):last-child) {grid-template-columns:1fr 1fr}
+#poker .rail-ticket :is(.rail-dial,.rail-actions) button {
+  font-size:15px;min-width:0;min-height:46px;margin:0;padding:.45rem .6rem;line-height:1.2
+}
+#poker .rail-ticket button:focus-visible {outline:2px dashed #ffdfa2;outline-offset:3px}
+@media(max-width:520px) {
+  #poker dialog.rail-ticket:is([data-page=machine],[data-page=engine]) {font-size:15px;--gutter:16px}
+  .rail-ticket:is([data-page=machine],[data-page=engine]) h3 {font-size:21px}
+  .rail-ticket .rail-dial,.rail-ticket .rail-actions {gap:9px}
+  #poker .rail-ticket :is(.rail-dial,.rail-actions) button {font-size:14px;padding:.4rem .25rem}
+  .rail-dial:has(>strong):has(:nth-child(4)) {grid-template-columns:repeat(3,minmax(0,1fr))}
+  #poker .rail-ticket[data-page=engine] .rail-dial button {font-size:clamp(11px,3.4vw,14px);padding-inline:0}
+}
+@media(max-height:580px) {
+  #poker dialog.rail-ticket:is([data-page=machine],[data-page=engine]) {max-height:86dvh}
+}
+
+#poker dialog.rail-ticket[data-page=edition] {width:min(38rem,94vw);line-height:1.38}
+.rail-ticket[data-page=edition] .rail-pass {clear:both}
+.rail-ticket[data-page=edition] .rail-pass span {display:block;font-size:.97rem}
+.rail-ticket[data-page=edition] .rail-dial {grid-template-columns:repeat(3,minmax(0,1fr))}
+.rail-ticket[data-page=edition] a {
+  display:block;margin:.35rem 0 .55rem;padding-bottom:.5rem;border-bottom:3px double #81583a;
+  font:bold 1.23rem/1.22 var(--era-font,var(--ui-font));color:#452614;text-decoration-thickness:1px;text-underline-offset:3px
+}
+.rail-ticket[data-page=edition] a:focus-visible {outline:2px solid #512e16;outline-offset:3px}
+.rail-ticket[data-page=edition] canvas {
+  display:block;width:100%;height:auto;box-sizing:border-box;margin-top:1rem;padding:.4rem .55rem;
+  background:#f7e5bf;border-radius:var(--ui-r-card)
+}
+.rail-ticket[data-page=edition] output {color:#ffe3ad;font-variant-numeric:tabular-nums}
+
+@media(min-width:660px) and (max-height:740px) {
+  #poker dialog.rail-ticket[data-page=edition] {--gutter:1rem;max-height:95dvh}
+  .rail-ticket[data-page=edition] .rail-pass {padding:.6rem .85rem}
+  .rail-ticket[data-page=edition] > header {margin-bottom:.55rem}
+  .rail-ticket[data-page=edition] :is(p,output) {margin:.6rem 0}
+  .rail-ticket[data-page=edition] canvas {margin-top:.6rem;max-width:26rem;margin-inline:auto}
+}

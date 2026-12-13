@@ -41159,6 +41159,91 @@ scene("poker", { label: "join live", query: "character=portlandhodl", opts: { mo
 scene("poker", { label: "live top up", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerTopUpStep] });
 scene("poker", { label: "live leaderboard", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerBoardStep] });
 scene("poker", { label: "live claim", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerClaimStep(false)] });
+scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
+  name:"Sovereign journey", why:"playthrough: board from the terrace, try the brake, ride to the foundry and earn a shift stamp",
+  run:async b=>{
+    const result=await b.evaluate(`(() => {
+      const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,j=d.poker.journey,R=BL.pokerRailway;
+      const act=()=>d.pilot.action(),advance=s=>__ooga.advance(s,.05);
+      const press=name=>{
+        const b=[...document.querySelectorAll("dialog.rail-ticket[open] button")].find(n=>(n.getAttribute("aria-label")||n.textContent)===name);
+        if(!b)throw Error("No railway action "+name);
+        b.click();
+      };
+      // A saved visit can start at the arch before the first build slice.
+      p.x=R.edge;p.y=a.baseY;p.z=4;
+      const cold=BL.pokerJourney.create(null,null,true,a,d.pilot,d.crew,d.hud,d.poker.audio,()=>[]);
+      const waits=!cold.near() && !cold.use();
+      cold.dispose();
+      // Start inside the casino looking through the terrace doorway, then
+      // cross the threshold and return without approaching the boarding gate.
+      p.x=15.5;p.y=a.baseY;p.z=0;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,0);
+      advance(6);
+      const doorway=j.profile.exterior && !j.profile.cabins;
+      p.x=BL.pokerTerrace.inner+2;advance(.5);
+      p.x=4;advance(.5);
+      const backInside=j.profile.exterior && !j.profile.cabins;
+      p.x=R.edge;p.z=4;advance(.25);act();press("Try Bitcoin mining");
+      const mining=j.watching && !!document.querySelector('dialog.rail-ticket[data-page="engine"][open]');
+      press("Close");
+      p.x=R.edge+11.8;p.z=-4.8;advance(.25);act();
+      const issue=document.querySelector('dialog.rail-ticket[data-page="edition"][open]');
+      const rates=[25,50,100].every(amount=>{
+        press("$"+amount);
+        const selected=issue.querySelectorAll('button[aria-pressed="true"]');
+        return selected.length===1 && selected[0].value===String(amount) &&
+          issue.querySelector("output").textContent.includes("from $2 to $"+(2+amount/25)+".");
+      });
+      press("Close");
+      p.x=R.edge+10;p.y=a.baseY;p.z=-2;advance(.25);act();
+      // The directory and pending invitations reach blackjack independently of poker actions.
+      const blackjack=d.poker.blackjack;
+      const transferSafe=j.moving && !blackjack.open(0,6) && !blackjack.active;
+      advance(4);
+      const cabSafe=j.aboard && !blackjack.open(0,6) && !blackjack.active;
+      for(const name of ["den-sit","quick","seat","join","practice","watch","watch-sit","sit-chair","return"])d.poker.action(name,0);
+      advance(.1);
+      const boarded=j.aboard && Math.abs(p.x-R.cab)<1 && j.near()==="CAB" && !document.body.hasAttribute("data-poker-seated");
+      act();press("Pull emergency brake");advance(.2);
+      act();press("Talk to Coal");press("Take the two tokens");press("Dining car · 10");advance(.1);
+      press("Keep the tokens and look for one more");press("See Gil · 7");press("Borrow one · repay two");
+      press("Dining car · 10");press("Collect the hot bowl");press("Back to Coal");press("Tell him what the crew owes");
+      press("Close");advance(.1);
+      const fed=j.ticket.supper===7 && !!(j.ticket.badges&16384) && a.root.visible;
+      act();press("Night ledger · 0/11");press("1  Treasury");press("Punch ticket");
+      const refused=j.ticket.seals===0;
+      const choices=["4 coins","6 coins","5 coins","3 nurses","5 plates","10 units","80 coins","4 coins","2 members","2 plates","Centre"];
+      for(let i=0;i<choices.length;i++){
+        press(choices[i]);press("Punch ticket");press(i===10?"Last car":"Next car");advance(.1);
+      }
+      const solved=j.ticket.seals===2047 && !!(j.ticket.badges&4096) && p.z>115;
+      act();press("Open suitcase 6102");press("1933");advance(.1);
+      const locked=j.open && !(j.ticket.badges&128);
+      press("2009");advance(.1);act();press("Inspect Genesis computer");advance(.1);press("Close");
+      const unlocked=!!(j.ticket.badges&128) && a.root.visible;
+      act();press("Exit at foundry");advance(.3);
+      const landed=!j.aboard && p.x>R.edge+26;
+      act();press("Rehearse block ceremony");advance(.45);
+      const rehearsal=j.watching;act();advance(.1);
+      const cancelled=!j.watching && !j.ticket.run && !j.ticket.last;
+      act();press("Work a shift");
+      for(const answer of ["Accept","Reject","Accept","Reject","Accept"])press(answer);
+      press("Close");
+      const before=j.ticket.run,now=BL.net.serverNow();
+      j.block(now,901234,"a".repeat(64));j.block(now,901234,"a".repeat(64));
+      const once=before===0 && j.ticket.run===1;
+      // A live ceremony is audible from the valves, never centred on a distant listener.
+      p.x=0;p.z=0;
+      const audio=d.poker.audio,rail=audio.rail,cues=[];
+      audio.rail=(kind,x,z)=>{if(kind===3)cues.push(x);};
+      try { j.step(.05,Math.ceil(now/4000)*4000+3500,false,true,false); }
+      finally { audio.rail=rail; }
+      const spatial=cues.length===1 && cues[0]>R.edge+32;
+      return {waits,doorway,backInside,mining,rates,transferSafe,cabSafe,boarded,spatial,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+    })()`);
+    record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
+  }
+}] });
 scene("poker", { label: "terrace occupied seats", query: "character=portlandhodl", opts: { motion: true }, steps: [{
   name: "terrace occupied seats", why: "regression: a player can watch, take an NPC's exact chair, open setup and stand back on the deck at every terrace table",
   run: async b => {
@@ -61392,8 +61477,9 @@ const emberDenStyles = () => {
   for (const file of ["style.css", "poker-panel.css"]) {
     const css = readFileSync(join(root, "src", file), "utf8").replace(/\/\*[^]*?\*\//g, "");
     for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      if (!/poker|htlc/.test(selector) || selector.trim().startsWith("@")) continue;
+      if (!/poker|htlc|\.rail-/.test(selector) || selector.trim().startsWith("@")) continue;
       const at = `${file} ${selector.trim().replace(/\s+/g, " ").slice(0, 110)}`;
+      if (/\.rail-/.test(selector) && /aria-pressed/.test(selector)) off.push(`${at}: use the shared selection style`);
       for (const [, value] of body.matchAll(/border(?:-(?:top|bottom)-(?:left|right))?-radius:\s*([^;]+)/g)) if (!SHAPE.test(value.trim())) off.push(`${at}: border-radius ${value.trim()}`);
       if (/aria-pressed="true"/.test(selector) && /#4fd08f\b/i.test(body)) off.push(`${at}: a chosen look of its own`);
     }

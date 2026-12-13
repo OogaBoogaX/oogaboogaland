@@ -39,7 +39,8 @@
   // RAPS[1], and there until the tell lets go. `knockLift` is how far the arm is raised (rad) that far in.
   const RAPS = [0.36, 0.52], KNOCK_UP = 0.5, KNOCK_BOUNCE = 0.2;
   const knockLift = s => {
-    const [a, b] = RAPS, mid = (a + b) / 2;
+    // Index directly so a knock does not allocate an array iterator in the pose loop.
+    const a = RAPS[0], b = RAPS[1], mid = (a + b) / 2;
     if (s < 0.22) { const u = s / 0.22; return KNOCK_UP * u * u * (3 - 2 * u); }
     if (s < a) { const u = (s - 0.22) / (a - 0.22); return KNOCK_UP * (1 - u * u); }
     if (s < mid) { const u = (s - a) / (mid - a); return KNOCK_BOUNCE * (1 - (1 - u) * (1 - u)); }

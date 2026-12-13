@@ -824,6 +824,35 @@
       v.pan.pan.setValueAtTime(AT.pan, now);
       v.until = now + (count - 1) * gap + dur + 0.02;
     };
+    // A pentatonic steam chord, a brake squeal and a coupler. Borrow voices only
+    // from the existing room pool so mute, suspension and teardown stay shared.
+    const notes=[196,220,262,294,330,392,440,523,587];
+    const rail=(kind,x,z,pitch)=>{
+      if(!ready || document.hidden || place(x,z)>54)return;
+      const now=ctx.currentTime;
+      if(kind===4){
+        // Two soft wheel knocks per joint. Let existing effects keep their voices.
+        const v=free(noises,noiseNext=(noiseNext+1)%NOISES,now);
+        if(v){
+          v.filter.frequency.setValueAtTime(316,now);
+          taps(v,2,.138,.085,.105,now,.005);
+        }
+        return;
+      }
+      for(let j=0;j<(kind===0?2:1);j++){
+        const v=free(roomSines,roomSineNext=(roomSineNext+1)%ROOM_TONES,now);
+        if(!v)return;
+        const at=now+j*.17,hz=kind===1?1080:kind===2?97:notes[(j+pitch)%notes.length];
+        v.osc.frequency.cancelScheduledValues(now);
+        v.osc.frequency.setValueAtTime(hz*.93,at);
+        v.osc.frequency.exponentialRampToValueAtTime(kind===1?156:hz,at+(kind===1?1.7:.15));
+        v.filter.frequency.setValueAtTime(2300,now);
+        if(kind===0){
+          for(let k=j+2;k<5;k+=2)v.osc.frequency.setValueAtTime(notes[(k+pitch)%notes.length],now+k*.17);
+          taps(v,3-j,.34,.26,.33,at,.055);
+        }else taps(v,kind===2?2:1,.16,kind===1?.06:.19,kind===2?.13:kind===1?2:1.14,at,kind===2?.004:.057);
+      }
+    };
     const cue = (name, x, z) => {
       const kind = CUE_KINDS[name];
       if (kind === undefined) throw new Error("poker-audio: unknown cue " + name);
@@ -1203,7 +1232,7 @@
     // Walking through the portal used a gesture in the previous scene. The room is built after that event;
     // waiting solely for a new keydown left returning or stationary visitors listening to silence.
     if (navigator.userActivation?.hasBeenActive) activate();
-    return { update, cue, wingbeats, blockChime, fanfare, flourish, setSeated, win, dispose, stats, pools,
+    return { update, cue, rail, wingbeats, blockChime, fanfare, flourish, setSeated, win, dispose, stats, pools,
       loungeTracks,
       credits: BL.pokerMusicSpace ? (jazz ? loungeTracks.map(t => `"${t.title}" ${t.by}\nCC BY 4.0 · Level-matched AAC\n${t.url}`) : CREDITS).concat(...(BL.pokerMusicSpace.recordings ? BL.pokerMusicSpace.quartet.map(t => t.title + " · " + t.by + "\nPublic-domain recording\nMusopen collection, 2012") : []), "Lantern Minuet · Ember Den Quartet\nTwo violins, viola and cello.\nOoga Booga License") : CREDITS,
       get quartetScore() { return program && !minuetBuffer ? BL.pokerMusicSpace.parts : null; },

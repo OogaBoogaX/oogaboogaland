@@ -911,13 +911,13 @@
   const valveOpens=5.5, valveSeconds=4.2;
   const ventLevel=age=>pressureRamp((age-valveOpens)/.45)*(1-pressureRamp((age-valveOpens-valveSeconds+.8)/.8));
   const miningShelf=(parent,add,lite)=>{
-    const iron="#34454c", steel="#728381", bronze="#b68147", gold="#ebba76", soot="#232e34";
+    const iron="#233239", steel="#758886", bronze="#966435", gold="#d7a75e", soot="#181d23";
     const pack=g=>{g.fogPierce=.83;g.castShadow=false;return K.staticMesh(g);};
     const mount=(g,x,y,z)=>add(bank,pack(g),x,y,z);
     const plate=(x,y,z,r,thick,color)=>M.moved(M.turnedX(turned(0,0,0,
       [[0,0],[r,0],[r,thick],[0,thick]],color,lite?10:18,.65),Math.PI/2),x,y,z);
     const hoop=(x,y,z,r,thick,color)=>M.moved(M.turnedX(M.torus(r,thick,color,.64,lite?14:24,5),Math.PI/2),x,y,z);
-    const bank=add(parent,null,far+33,0,32);bank.rotation.y=-2.24;
+    const bank=add(parent,null,far+40,1.7,16);bank.rotation.y=-Math.PI/2;
     mount(BL.pokerIce.floe(lite),0,0,0);
     const deck=[box(0,-1.84,.6,31.9,.28,5.05,iron,.47)];
     for(let x=-15;x<=15;x+=2.5){
@@ -952,6 +952,7 @@
       plate(-.635,0,.035,.10,.075,bronze),plate(.635,0,.035,.10,.075,bronze)));
     const slipper=pack(box(0,0,0,.30,.23,.18,steel,.64));
     const needle=pack(M.merge(box(0,.103,0,.024,.20,.015,soot,.65),plate(0,0,0,.033,.023,bronze)));
+    flywheel.tintedMetal=.71;fan.tintedMetal=.62;rod.tintedMetal=.71;slipper.tintedMetal=.6;
     // A single soft density map for the entire bank. Feathered lobes overlap as they
     // rise. Both renderers reuse the same bitmap, including in the single-file build.
     const steam=M.geometry();
@@ -1050,7 +1051,7 @@
         p.push(turned(stackX,mouthY-.36,stackZ,[[.56,0],[.64,.11],[.64,.16],[.53,.23]],bronze,16,.64));
       }
       if(j<4)p.push(beam(x+2.68,foot+.7,z,x+3.63,foot+.7,z+(j%2?-.78:.78),.32,copper));
-      mount(M.merge(...p),0,0,0);
+      const casing=M.merge(...p);casing.tintedMetal=.55;mount(casing,0,0,0);
       const driven=add(bank,flywheel,axisX,axisY,wall+.20);
       const fans=[add(bank,fan,x+1.04,axisY,wall+.18),add(bank,fan,x+2.12,axisY,wall+.18)];
       const link=add(bank,rod,0,0,wall+.53),slide=add(bank,slipper,0,axisY,wall+.47);
@@ -1068,7 +1069,8 @@
       liquid.scale.y=travel*(.19+.74*fill);
       meniscus.position.y=glassY+liquid.scale.y;
       for(let j=0;j<engines.length;j++){
-        const e=engines[j],t=calm?0:time,a=t*sources[j].speed+sources[j].phase;
+        const surge=age<12?Math.max(0,Math.min(5,age-3,12-age)):0;
+        const e=engines[j],t=calm?0:time+surge*.54,a=t*sources[j].speed+sources[j].phase;
         e.driven.rotation.z=a;e.fans[0].rotation.z=-a*2.3;e.fans[1].rotation.z=a*2.7+.81;
         const dx=.42*Math.cos(a),dy=.42*Math.sin(a),run=Math.sqrt(1.27**2-dy**2);
         e.slide.position.x=e.axisX+dx-run;
@@ -1103,7 +1105,7 @@
         n.smokeOpacity=pressureRamp(u*16)*(1-u*u)*.95;
       }
     };
-    return {update,sources,ventLevel};
+    return {update,sources,ventLevel,vapour};
   };
   const booths=[], pitRadius=1.04;
   const fixtures=[{x:station.x,z:station.z,r:.55}];
@@ -1192,7 +1194,7 @@
         couples.push([first,second]);
       }
       for(let j=0;j<(lite?2:4);j++){
-        const z=side*(5.3+j*3.9);
+        const z=side*((side>0?7.7:5.3)+j*3.9);
         person(outer(z)-.97-(j%2)*.36,z,Math.PI/2+side*(.16+j*.055),
           j%2?guests[(j+(side+1))%guests.length]:cast[(j+(side+1))%cast.length],"rail",j*1.73+side);
       }
@@ -1286,10 +1288,14 @@
       for(let k=0;k<n;k++)points.push([x+(xx-x)*k/n,z+(zz-z)*k/n]);
     }
     points.push(perimeter[perimeter.length-1]);
+    // Leave the full four metres between the platform portal posts clear.
+    const gate=points.findIndex(([x,z])=>x===far && z>=2);
+    while(points[gate][1]<6)points.splice(gate,1);
+    points.splice(gate,0,[far,2],[far,6]);
     points.forEach(([x,z],i)=>{
       p.push(turned(x,.06,z,[[0,0],[.14,0],[.095,.10],[.055,.16],[.055,1.05],[.11,1.08],[.07,1.16],[0,1.18]],brass,lite?5:8,.3));
       if(i%2===1) p.push(terraceLamp(x,1.23,z));
-      if(!i)return;const [xx,zz]=points[i-1];
+      if(!i || i===gate+1)return;const [xx,zz]=points[i-1];
       for(const y of [.13,1.10])p.push(beam(x,y,z,xx,y,zz,y>1?.073:.06,edge));
       for (const level of [.22,.97]) p.push(beam(x,level,z,xx,level,zz,.025,brass));
       const ids=[[x,.19,z],[xx,.19,zz],[xx,1.03,zz],[x,1.03,z]].map(v=>M.pushVert(glass,...v));
