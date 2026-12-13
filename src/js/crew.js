@@ -48,7 +48,7 @@
    *  (scene-keep.js's other players): its kind (a chain's step), how long its strike lasts and its whole time. */
   const strikeOf = (cave, step) => {
     const kind = cave.wandChain ? cave.chain[Math.max(0, Math.min(cave.chain.length - 1, step))] : cave.clubSwing;
-    const strike = kind === "combo" ? COMBO[Math.max(0, Math.min(3, step))].strike : kind === "cast" ? CAST.strike : kind === "charge" ? chargeOf(cave).time : MELEE_STRIKE;
+    const strike = kind === "combo" ? COMBO[Math.max(0, Math.min(3, step))].strike : kind === "cast" ? CAST.strike : kind === "charge" ? CHARGE.time : MELEE_STRIKE;
     return { kind, strike, total: strike + MELEE_RECOVER };
   };
   const strikeEase = (t) => t * (0.6 + 0.4 * t);
@@ -1649,17 +1649,12 @@
   // A weapon set to swing as `frost` (the Byzantine Keep's sword at its top level) chains the same way: the sword's
   // first three cuts, the spin coiled after the backhand as it is in a combo, and the wand's charge for its fourth.
   const FROST_CHAIN = Object.freeze(["combo", "combo", "combo", "charge"]);
-  // A weapon set to swing as `staff` (the Byzantine Keep's staff) casts twice, then whirls (the sword's spin taken
-  // round `WHIRL_SPIN` instead, fast) and charges as the wand does.
-  const STAFF_CHAIN = Object.freeze(["cast", "cast", "whirl", "charge"]);
   // A weapon set to swing as a `volley` (the Byzantine Keep's wand from its second level) casts three times (the scene
   // makes the second three balls in a V and the third a ball lobbed in an arc) and charges as the wand does.
   const VOLLEY = Object.freeze(["cast", "cast", "cast", "charge"]);
-  const WHIRL_SPIN = Math.PI * 6;
+  // How long a combo's first cut is held before a `loadCast` weapon goes over to the cast held drawn up (setClub).
+  const LOAD_CAST = 0.25;
   const CHARGE = Object.freeze({ raise: 0.2, fire: 0.7, thrust: 0.12, hold: 2.32, time: 2.6, right: [2.95, 0.12, 0.12, -Math.PI / 2], left: [0.45, 0.15, 0.5], look: 0.75, tip: -0.12, shake: [0.05, 38] });
-  // The frost chain's charge holds its thrust while its lightning strikes, 5 s past the thrust.
-  const FROST_CHARGE = Object.freeze({ ...CHARGE, hold: CHARGE.fire + CHARGE.thrust + 5, time: CHARGE.fire + CHARGE.thrust + 5 + (CHARGE.time - CHARGE.hold) });
-  const chargeOf = (cave) => cave.chain === FROST_CHAIN ? FROST_CHARGE : CHARGE;
   // The fourth cut, the slam: a jump (`hop`, of JUMP_SPEED) with the sword raised over the head in both hands over the
   // first `lead` of its strike, brought down through the rest to the ground as the body lands.
   // A weapon set to swing as a `combo` (crew `setClub`'s `swing`: the Byzantine Keep's sword) has three cuts, taken in
@@ -1782,9 +1777,9 @@
       // charged strike coils as it charges.
       const spinning = w.comboStep === 2 && !w.meleeHeld && cave.comboProgress < 1;
       cave.comboStroke = spinning ? stroke : 0;
-      cave.comboSpin = spinning ? COMBO_COIL * (w.comboCoiled ? 1 : wind) + ((w.whirl ? WHIRL_SPIN : COMBO_SPIN) - COMBO_COIL) * ease.inOutQuad(stroke) : w.meleeHeld && w.comboStep === 2 && w.comboCoiled ? COMBO_COIL : w.meleeHeld ? COMBO_COIL * wind * heavy : 0;
+      cave.comboSpin = spinning ? COMBO_COIL * (w.comboCoiled ? 1 : wind) + (COMBO_SPIN - COMBO_COIL) * ease.inOutQuad(stroke) : w.meleeHeld && w.comboStep === 2 && w.comboCoiled ? COMBO_COIL : w.meleeHeld ? COMBO_COIL * wind * heavy : 0;
       // The little jump as the unwinding starts.
-      if (spinning && w.comboHop && stroke > 0) { w.comboHop = false; if (!cave.hop && !cave.hopV) { cave.hopV = JUMP_SPEED * COMBO_SPIN_HOP; cave.jumps = 1; } }
+      if (spinning && w.comboHop && stroke > 0) { w.comboHop = false; if (!cave.hop && !cave.hopV) { cave.hopV = JUMP_SPEED * COMBO_SPIN_HOP; cave.jumps = 1; cave.leap.vx = Math.sin(w.comboYaw || 0) * COMBO_LEAP; cave.leap.vz = Math.cos(w.comboYaw || 0) * COMBO_LEAP; } }
       if (stance < 1) {
         const carry = 1 - stance;
         math.quat.slerpTo(cave.reachR, MELEE_REST_ARM, carry);
@@ -1811,11 +1806,10 @@
       // The charge: the wand raised to the sky over its `raise`, the head tipped up, trembling harder as the charge
       // builds, then at `fire` thrust forward over `thrust` into the cast's own throw, pointed straight at the enemy,
       // its pulse let go as the thrust lands; its `stroke` comes in seconds.
-      const charging = cave.clubSwing === "charge", secs = stroke;
+      const charging = cave.clubSwing === "charge", secs = stroke, sky = !charging && w.loadCast && cave.loadSky, raised = charging || sky;
       let tremble = 0;
       if (charging) {
-        // The frost chain's stays raised to the sky while its lightning strikes, never thrust.
-        stroke = cave.chain === FROST_CHAIN ? 0 : strikeEase(clamp((secs - CHARGE.fire) / CHARGE.thrust, 0, 1));
+        stroke = strikeEase(clamp((secs - CHARGE.fire) / CHARGE.thrust, 0, 1));
         if (secs < CHARGE.fire) tremble = CHARGE.shake[0] * clamp((secs - CHARGE.raise) / (CHARGE.fire - CHARGE.raise), 0, 1) * Math.sin(secs * CHARGE.shake[1]);
         // Squared to the front out of the last cut's turn as the wand goes up, and kept so after.
         const square = ease.inOutQuad(clamp(secs / CHARGE.raise, 0, 1));
@@ -1823,7 +1817,7 @@
         if (square >= 1) w.spellTwist = 0;
         if (w.chargeArmed && secs >= CHARGE.fire + CHARGE.thrust) { w.chargeArmed = false; cave.spellBlast = true; }
       }
-      const k = wind * stance, a = CAST_WIND, b = CAST_END, R = CAST.right, Lf = CAST.left, R0 = charging ? CHARGE.right : R[0], L0 = charging ? CHARGE.left : Lf[0];
+      const k = wind * stance, a = CAST_WIND, b = CAST_END, R = CAST.right, Lf = CAST.left, R0 = raised ? CHARGE.right : R[0], L0 = raised ? CHARGE.left : Lf[0];
       for (let i = 0; i < 4; i++) { a[i] = R0[i]; b[i] = R[1][i]; }
       a[0] += tremble;
       comboArm(COMBO_A, a); comboArm(COMBO_B, b);
@@ -1859,10 +1853,10 @@
       cave.castForeL = foreL.rotation.x;
       foreL.rotation.x = lerp(foreL.rotation.x, -lerp(L0[2], Lf[1][2], stroke), k);
       cave.castOn = true; cave.castK = k;
-      cave.castTwist = lerp(charging ? 0 : CAST.twist[0], CAST.twist[1], stroke) * k;
-      cave.castTip = lerp(charging ? CHARGE.tip : CAST.tip[0], CAST.tip[1], stroke) * k;
-      cave.castLegR = lerp(charging ? 0 : CAST.legR[0], CAST.legR[1], stroke); cave.castLegL = lerp(charging ? 0 : CAST.legL[0], CAST.legL[1], stroke);
-      cave.spellLook = charging ? k * (1 - stroke) : 0;
+      cave.castTwist = lerp(raised ? 0 : CAST.twist[0], CAST.twist[1], stroke) * k;
+      cave.castTip = lerp(raised ? CHARGE.tip : CAST.tip[0], CAST.tip[1], stroke) * k;
+      cave.castLegR = lerp(raised ? 0 : CAST.legR[0], CAST.legR[1], stroke); cave.castLegL = lerp(raised ? 0 : CAST.legL[0], CAST.legL[1], stroke);
+      cave.spellLook = raised ? k * (1 - stroke) : 0;
       // The fireball leaves the wand once, as the throw comes through.
       if (!charging && w.castArmed && !w.meleeHeld && stroke >= CAST.fire) { w.castArmed = false; cave.castFire = true; }
       return;
@@ -2431,12 +2425,12 @@
       if (cave.clubSwing === "charge") {
         // Raised over its start, held through the charge and the blast, lowered at its end; `stroke` in seconds.
         if (w.meleeTime > MELEE_RECOVER) {
-          const C = chargeOf(cave);
+          const C = CHARGE;
           stroke = (release - w.meleeTime) / w.meleeStrikeTime * C.time;
           wind = ease.inOutQuad(clamp(stroke / C.raise, 0, 1)) * (1 - ease.inOutQuad(clamp((stroke - C.hold) / (C.time - C.hold), 0, 1)));
         }
       } else if (w.meleeHeld) {
-        wind = ease.inOutQuad(clamp(w.meleeHeldTime / (cast ? CAST.wind : MELEE_WIND), 0, 1));
+        wind = cast && w.loadCast && cave.loadSky ? ease.inOutQuad(clamp(w.loadHeld / CHARGE.raise, 0, 1)) : ease.inOutQuad(clamp(w.meleeHeldTime / (cast ? CAST.wind : MELEE_WIND), 0, 1));
       } else if (cast && w.meleeTime > MELEE_RECOVER) {
         // A cast draws up over the start of its strike (at once if held), throws, and holds the throw a moment.
         const u = clamp((release - w.meleeTime) / w.meleeStrikeTime, 0, 1), drawn = w.meleeHeldTime > 0 ? ease.inOutQuad(clamp(w.meleeHeldTime / CAST.wind, 0, 1)) : 0;
@@ -2898,7 +2892,7 @@
       weapon: { primaryOwned: true, secondaryOwned: true, equipped: false, primaryEquipped: false, aiming: false,
         ammo: AMMO_MAX, spareAmmo: [], reloadMagazine: 0, swapMagazine: 0, recoil: 0, reloadSpare: false, reloading: false, reloadHandoff: 0,
         reloadHandoffTime: 0, swapTime: 0, burstRemaining: 0, aimPitch: 0, aimYaw: 0, meleeHeld: false,
-        meleeTime: 0, meleeHeldTime: 0, meleeReadyTime: 0, meleeCharge: 0,
+        meleeTime: 0, meleeHeldTime: 0, meleeReadyTime: 0, meleeCharge: 0, loadCast: false, loadHeld: 0, loadSlammed: false,
         meleeStrikeTime: MELEE_STRIKE, meleeStop: 1, meleeOffsetX: 0, meleeOffsetY: 0, meleeOffsetZ: 0,
         bashTime: 0, bashOffset: 0, axeIdle: 0, carry: "hidden" },
       health: { stunned: false }, camp: { seat: null, burning: false, rolling: false, panic: { active: false } },
@@ -4081,17 +4075,6 @@
       math.mat4.transformPoint(MUZZLE, node.world, 0, melee ? 0 : GUN_MUZZLE_Y * h, melee ? 0 : GUN_MUZZLE_Z * h);
       return setVec(out, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
     };
-    // The frost chain's charge (the Byzantine Keep's level 3 sword's fourth strike) cut short: its hold over the sky
-    // brought to an end now, the blade lowered back to its carry over the rest of its time, as it would be at `hold`.
-    // False when it is not held there.
-    const endCharge = (cave) => {
-      const w = cave && cave.weapon;
-      if (!w || cave.clubSwing !== "charge" || cave.chain !== FROST_CHAIN || w.meleeTime <= MELEE_RECOVER) return false;
-      const release = w.meleeStrikeTime + MELEE_RECOVER, stroke = (release - w.meleeTime) / w.meleeStrikeTime * FROST_CHARGE.time;
-      if (stroke >= FROST_CHARGE.hold) return false;
-      w.meleeTime = release - FROST_CHARGE.hold / FROST_CHARGE.time * w.meleeStrikeTime;
-      return true;
-    };
     const meleeReach = (cave = player) => Math.hypot(0.625, 0.15) * cave.traits.height + BL.scene.boundsOf(cave.parts.club.geometry).max[1];
     const findMeleeTarget = (cave) => {
       const hit = cave.weapon.meleeTarget;
@@ -4484,28 +4467,38 @@
       const use = club || cave.ownClub;
       parts.club.geometry = use.geometry; cave.clubRest = use.rest; cave.clubCarry = use.carry || use.rest; cave.clubSwing = club ? club.swing : undefined;
       // A `spell` chains its steps (`SPELL`), each swung as its own kind; it starts on the cast.
-      cave.wandChain = cave.clubSwing === "spell" || cave.clubSwing === "frost" || cave.clubSwing === "staff" || cave.clubSwing === "volley";
-      cave.chain = cave.clubSwing === "frost" ? FROST_CHAIN : cave.clubSwing === "staff" ? STAFF_CHAIN : cave.clubSwing === "volley" ? VOLLEY : SPELL;
+      cave.wandChain = cave.clubSwing === "spell" || cave.clubSwing === "frost" || cave.clubSwing === "volley";
+      cave.chain = cave.clubSwing === "frost" ? FROST_CHAIN : cave.clubSwing === "volley" ? VOLLEY : SPELL;
       if (cave.wandChain) cave.clubSwing = cave.chain[0];
       // `steps`: how many moves of its chain it swings (the first ones, 0 for all), and a held strike goes over to the
       // spin only once the chain reaches it.
       cave.comboSteps = club && club.steps || 0;
       // `pause`: seconds after the chain's last move is done before it can start again (the Keep's level 1).
       cave.chainPause = club && club.pause || 0;
-      cave.weapon.chainWait = 0;
+      // `loadCast`: a combo's first cut held past LOAD_CAST s goes over to the cast held drawn up (the Keep's level 3
+      // maul's and sword's loadups), and back to the combo as it is let go: with a `loadSlam`, its last cut, the slam,
+      // once held that many seconds or more since it went over (`loadSlammed`, which the scene reads as the slam is
+      // heard), else its first; with none, thrown as a cast and back to the combo once it is done.
+      cave.loadCast = !!(club && club.loadCast); cave.loadSlam = club && club.loadSlam || 0;
+      // `loadSky`: its cast held drawn up with the weapon raised to the sky as the charge raises it (`CHARGE`), going
+      // up over `CHARGE.raise` s once it has gone over, and thrown forward from there.
+      cave.loadSky = !!(club && club.loadSky);
+      cave.weapon.chainWait = 0; cave.weapon.loadCast = false;
       const was = cave.weapon;
       if (was.chargeArmed && ctx.onSpell && cave === player) ctx.onSpell(cave, "cancel");
-      was.spellStep = cave.chain.length - 1; was.spellAge = COMBO_WINDOW; was.spellBuffer = was.chargeArmed = was.whirl = false; was.spellTwist = 0;
-      cave.comboTwist = cave.comboSpin = cave.comboStroke = 0; cave.comboProgress = 1; cave.weapon.comboHop = cave.weapon.comboCoiled = cave.weapon.comboChained = false; cave.weapon.comboStep = 0; cave.weapon.comboAge = COMBO_WINDOW; cave.weapon.comboBuffer = false;
+      was.spellStep = cave.chain.length - 1; was.spellAge = COMBO_WINDOW; was.spellBuffer = was.chargeArmed = false; was.spellTwist = 0;
+      cave.comboTwist = cave.comboSpin = cave.comboStroke = 0; cave.comboProgress = 1; cave.weapon.comboHop = cave.weapon.comboCoiled = cave.weapon.comboChained = false; cave.weapon.comboStep = 0; cave.weapon.comboAge = COMBO_WINDOW; cave.weapon.comboBuffer = false; cave.weapon.comboYaw = 0;
       cave.clubSlingProfile = clubSlingProfile(use.geometry); cave.slingRoll = undefined; cave.clubLeanPacked = undefined;
       if (!club) cave.ownClub = null;
       poseWeapon(cave);
     };
-    // A combo's cut on its way: the chain's clock started again, the first cut's leap forward off the ground and the spin's little jump.
+    // A combo's cut on its way: the chain's clock started again, the first two cuts' leap forward off the ground and the
+    // spin's little jump, which carries it forward too.
     const comboStruck = (cave) => {
       const w = cave.weapon;
       w.comboAge = 0;
-      if (w.comboStep === 0 && cave === player && !cave.hop && !cave.hopV && !cave.camp.seat && !cave.ladder?.plane) {
+      w.comboYaw = cave.root.rotation.y;
+      if (w.comboStep < 2 && cave === player && !cave.hop && !cave.hopV && !cave.camp.seat && !cave.ladder?.plane) {
         const yaw = cave.root.rotation.y;
         cave.hopV = JUMP_SPEED * COMBO_HOP; cave.jumps = 1;
         cave.leap.vx = Math.sin(yaw) * COMBO_LEAP; cave.leap.vz = Math.cos(yaw) * COMBO_LEAP;
@@ -4520,6 +4513,7 @@
       if (!cave || cave.grabbedBy || cave.health.stunned || !cave.weapon.primaryOwned || !cave.weapon.primaryEquipped || cave !== player && (cave.camp.burning || cave.camp.rolling) || cave.camp.seat || cave.bedTravel.mode) return false;
       const w = cave.weapon, arm = cave.parts.armR, club = cave.parts.club;
       if (w.meleeHeld) return false;
+      w.loadSlammed = false;
       // The chain's last move done, it waits out its pause before another; a press meanwhile is dropped.
       if (w.chainWait > 0) return false;
       if (cave.wandChain) {
@@ -4529,11 +4523,8 @@
         w.spellAge = 0; w.spellTwist = cave.comboTwist || 0;
         cave.clubSwing = cave.chain[w.spellStep];
         // A spell's second and third steps are the sword's first two cuts, the third following on from the second; a
-        // frost chain's first three are the sword's own, its spin coiled from the backhand; the staff's whirl is the
-        // sword's spin taken round fast, uncoiled.
-        w.whirl = cave.clubSwing === "whirl";
-        if (w.whirl) { cave.clubSwing = "combo"; w.comboStep = 2; w.comboCoiled = false; w.comboChained = true; }
-        else if (cave.clubSwing === "combo") {
+        // frost chain's first three are the sword's own, its spin coiled from the backhand.
+        if (cave.clubSwing === "combo") {
           const off = cave.chain === SPELL ? 1 : 0;
           w.comboStep = w.spellStep - off; w.comboCoiled = !off && w.comboStep === 2; w.comboChained = off ? w.spellStep === 2 : w.comboStep >= 1;
         }
@@ -4541,7 +4532,7 @@
         if (cave.clubSwing === "charge") {
           w.meleeTarget.node = null;
           w.meleeReadyTime = 0; w.meleeHeld = false; w.meleeHeldTime = w.meleeCharge = 0;
-          w.meleeStrikeTime = chargeOf(cave).time; w.meleeTime = chargeOf(cave).time + MELEE_RECOVER;
+          w.meleeStrikeTime = CHARGE.time; w.meleeTime = CHARGE.time + MELEE_RECOVER;
           w.chargeArmed = true; w.meleeHit = false; w.meleeStop = 1; w.meleePower = meleePower(cave);
           if (cave === player && BL.net) BL.net.sendSwing();
           if (cave === player && ctx.onSpell) ctx.onSpell(cave, "charge", CHARGE.fire + CHARGE.thrust);
@@ -4607,6 +4598,11 @@
         if (cave === player && ctx.onSpell) ctx.onSpell(cave, "cancel");
       }
       if (!w.meleeHeld) return false;
+      // With no `loadSlam` the cast is let go as one (the Keep's level 3 sword's loadup).
+      if (w.loadCast && !cancel && cave.loadSlam) {
+        w.loadCast = false; cave.clubSwing = "combo"; w.loadSlammed = !!cave.loadSlam && w.loadHeld >= cave.loadSlam;
+        w.comboStep = w.loadSlammed ? (cave.comboSteps || COMBO.length) - 1 : 0; w.comboCoiled = w.comboChained = false; w.meleeCharge = 0;
+      }
       w.meleeTarget.node = null;
       if (!cancel) findMeleeTarget(cave);
       w.meleeHeld = false;
@@ -5145,10 +5141,12 @@
       return animate && seat.leave ? seat.leave(cave, { x: seat.walkAt.x, y: seat.floor + cave.baseY, z: exitZ,
         ry: moving ? Math.atan2(steer.x, steer.z) : cave.root.rotation.y }, finish) : finish();
     };
-    const sitPlayer = (seat) => {
+    // `anywhere`: sat down wherever they are, off the ground too and with nowhere yet to stand up (a scene putting
+    // its player back in a boat out on the water).
+    const sitPlayer = (seat, anywhere = false) => {
       const cave = player;
-      if (!cave || cave.grabbedBy || cave.camp.burning || cave.camp.rolling || cave.camp.seat || seat.sitter || !grounded(cave)) return false;
-      if (!walkable(seat.walkAt.x, seat.walkAt.z, seat.walkAt.x, seat.walkAt.z, seat.floor, cave.bodyHeight, cave)) return false;
+      if (!cave || cave.grabbedBy || cave.camp.burning || cave.camp.rolling || cave.camp.seat || seat.sitter || (!anywhere && !grounded(cave))) return false;
+      if (!anywhere && !walkable(seat.walkAt.x, seat.walkAt.z, seat.walkAt.x, seat.walkAt.z, seat.floor, cave.bodyHeight, cave)) return false;
       elevatePlayer(0);
       if (seat.keepEquipment && cave.jet) cutJet(cave);
       else removeJetpack(cave);
@@ -8696,7 +8694,12 @@
       if (w.meleeHeld) {
         w.meleeHeldTime = Math.min(MELEE_CHARGE_DELAY + MELEE_CHARGE_TIME, w.meleeHeldTime + dt);
         w.meleeCharge = ease.inOutQuad(clamp((w.meleeHeldTime - MELEE_CHARGE_DELAY) / MELEE_CHARGE_TIME, 0, 1));
-      }
+        if (cave.loadCast && !w.loadCast && cave.clubSwing === "combo" && w.comboStep === 0 && w.meleeHeldTime >= LOAD_CAST) {
+          w.loadCast = true; w.loadHeld = 0; cave.clubSwing = "cast"; cave.comboSpin = cave.comboStroke = cave.comboTwist = 0;
+          w.meleeStrikeTime = CAST.strike; w.meleeTime = CAST.strike + MELEE_RECOVER;
+        }
+        if (w.loadCast) w.loadHeld += dt;
+      } else if (w.loadCast && w.meleeTime <= 0) { w.loadCast = false; cave.clubSwing = "combo"; w.comboAge = w.spellAge = COMBO_WINDOW; }
       if (!runCamp(cave, dt)) updateCaveman(cave, dt);
       else if (!cave.camp.seat?.allowWeapons) stopReload(cave);
       watchWalker(cave, dt, x, z);
@@ -9001,7 +9004,7 @@
       get weaponsEnabled() { return weaponsEnabled; },
       cavemen, list: crewList, fanSlots, stateOf, stateCounts, workingCavemen, refreshStates, resumeFromHost, sleepDiagnostics, refreshRosterRow, updateFan, rush, pokeCave, idleSay, drawDrops,
       throwTomato, clearProjectiles, control, release, relocatePlayer, sleepPlayer, wakePlayer, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
-      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, puff, signature, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, endCharge, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
+      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, puff, signature, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
       get sleeping() { return !!(player && player.bedTravel.manual && player.state === "sleeping"); },
       // The driven Ooga's steering as last set, the world direction in `x` and `z`; live, not a copy.
       get steering() { return steer; },

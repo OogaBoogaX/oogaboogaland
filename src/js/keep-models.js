@@ -565,6 +565,8 @@
     const list = [], put = (geometry, x = 0, z = 0, ry = 0, hidden = false, tag = null, y = 0, scale = 1) => list.push({ geometry, x, y, z, ry, hidden, tag, scale });
     const H = CASTLE.half, HZ = CASTLE.halfZ, k = keep();
     put(terrain(0)()); put(terrain(1)()); put(terrain(2)()); put(volcanoCone()); put(water(), 0, 0, 0, true);
+    // FUD Island: the skull and the mountain behind it.
+    put(fudSkull(), 0, 0, 0, false, "fud"); put(fudMountain(), 0, 0, 0, false, "fud");
     // Cold Storj: its ground, its mountains, its paths' ledges, its dock and its caves' mouths.
     put(terrain(3)());
     for (let i = 0; i < L.STORJ.mountains.length; i++) put(storjMountain(i)());
@@ -1077,6 +1079,274 @@
     geo.fogPierce = 0.35;
     return geo;
   }));
+
+  // ---------- FUD Island ----------
+  // The skull (keep-layout.js `FUD.skull`), in the land's frame: a giant skull plated in circuit boards, a metre to
+  // the block, sculpted from the maintainer's concept art. `u` is across it, `v` up from the sea and `w` back from
+  // its face. A cranium and an upper jaw run together, cheekbones out at the sides over hollow temples, two great
+  // sockets (the left as a viewer sees it lined in green light, the right in amber circuitry), a nose cavity split by
+  // a thin ridge, a wide screaming mouth under a row of square upper teeth, the lower jaw at the waterline with its
+  // teeth standing either side of the gap boats sail in through, three flared chimneys and two thin pipes on its
+  // crown, and under it a neck of black and green cables pouring down into the water. Its plates are green boards
+  // seamed in rust, with gold traces, dark chips and solder, rustier low down and toward a viewer's right; everything
+  // glows a little of its own, since the land's night would leave it black.
+  const FUD_SKULL_HEX = [null, "#23794a", "#2c9459", "#38ad6b", "#1d6a3f", "#6fe39c", "#144a2e", "#7a5430", "#9a6a3a", "#66432a", "#d9b257", "#e6d39a", "#0e1512", "#2b3330",
+    "#c6dcb2", "#a3bc92", "#3f8f63", "#2f7350", "#1c2a22", "#0a0d0b", "#1f7a45", "#030403", "#3fe38a", "#ffb347", "#a85412", "#3b2616", "#25c46a", "#0f5a30", "#ff8a1e", "#5a2c0a"];
+  const FUD_SKULL = FUD_SKULL_HEX.map((c) => c && hexToRgb(c));
+  const SK = { GREEN: 1, BRIGHT: 5, DEEP: 6, RUST: 7, GOLD: 10, SOLDER: 11, CHIP: 12, IC: 13, TOOTH: 14, TOOTH2: 15, STACK: 16, STACK2: 17, SOOT: 18, CABLE: 19, CABLE2: 20, DARK: 21, EYE_GREEN: 22, EYE_AMBER: 23, AMBER2: 24, SEAM: 25, EYE_GREEN2: 26, EYE_GREEN3: 27, EYE_AMBER2: 28, EYE_AMBER3: 29 };
+  // The skull's grid: `u0`..`u1` across, `v0`..`v1` up from the sea and `w0`..`w1` back from the face, a metre a cell.
+  const SKULL_GRID = { u0: -46, u1: 46, v0: -8, v1: 128, w0: -5, w1: 74 };
+  const fudSkull = cachedSteps(snap("fudSkull", function* (slice = null) {
+    const F = L.FUD, K = F.skull, G = SKULL_GRID, sx = G.u1 - G.u0, sy = G.v1 - G.v0, sz = G.w1 - G.w0, g = T.makeGrid(sx, sy, sz), d = g.data;
+    const C = K.cranium, J = K.jaw, CH = K.cheek, E = K.eye, N = K.nose, M = K.mouth, sm = L.smooth, h3 = (a, b, c) => L.hash2(a * 31 + c * 17, b * 13 - c * 7);
+    const ell = (du, dv, dw, a, b, c) => (du * du) / (a * a) + (dv * dv) / (b * b) + (dw * dw) / (c * c);
+    // The tooth rows' line across the mouth, curving back at its ends, and the palate's height going in.
+    const arch = (u) => 1.5 + M.arch * (u / M.half) * (u / M.half), palate = (w) => M.top + 3.5 * sm(w / 22);
+    // The mouth's hollow: behind the teeth, under the palate, as wide as the upper row at its top and the lower at the
+    // water, narrowing toward its back.
+    const inMouth = (u, v, w) => {
+      const au = Math.abs(u), half = M.upper + (M.half - M.upper) * sm((M.top - v) / 12) - 0.4 - 8 * sm((w - 14) / 26);
+      return au < half && v < palate(w) - 2 * (au / half) * (au / half) && w > arch(u) + 1.4 && w < M.deep + 1;
+    };
+    const inSocket = (u, v, w, grow) => { const du = (Math.abs(u) - E.u) / (E.a + grow), dv = (v - E.v + 0.16 * (Math.abs(u) - E.u)) / (E.b + grow), dw = w / (E.c + grow); return Math.pow(Math.abs(du), 2.5) + Math.pow(Math.abs(dv), 2.5) + dw * dw < 1; };
+    // The nose: an upside-down heart, two lobes at its foot drawing up to a point.
+    const noseHalf = (v) => { const t = (v - N.v0) / (N.v1 - N.v0); return t < 0 || t > 1 ? 0 : N.half * Math.pow(1 - t, 0.7) * (0.6 + 0.4 * sm(t * 6)); };
+    const front = (u, v) => { const k = 1 - (u * u) / (C.a * C.a) - ((v - C.v) * (v - C.v)) / (C.b * C.b); return k > 0 ? C.w - C.c * Math.sqrt(k) : 99; };
+    const inNose = (u, v, w, grow) => { const half = noseHalf(v) + grow; return half > grow && Math.abs(u) < half && w < Math.min(front(0, v), 3) + N.deep + grow; };
+    // The lower jaw's sides, each a broad plate from the tooth row's end back and up to its hinge under the cheekbone.
+    const ramus = (u, v, w) => {
+      const au = Math.abs(u);
+      if (au < 20.5 || au > 31 || v < -8 || v > 36) return false;
+      const t = Math.max(0, Math.min(1, ((v + 2) * 36 + (w - 9) * 20) / (36 * 36 + 20 * 20))), pv = -2 + 36 * t, pw = 9 + 20 * t;
+      return Math.hypot(v - pv, w - pw) < 7.6 - 1.2 * t;
+    };
+    // The plate a cell is on and what it is painted: boards seamed in rust, gold traces, chips and solder.
+    const plate = (u, v, w) => {
+      const pu = u + 3 * (L.noise(v * 0.13, w * 0.13) - 0.5) * 2, pv = v + 3 * (L.noise(u * 0.11 + 9, w * 0.17) - 0.5) * 2, cu = Math.floor(pu / 7.5), cv = Math.floor(pv / 6.5), cw = Math.floor(w / 9);
+      const fu = pu / 7.5 - cu, fv = pv / 6.5 - cv, id = h3(cu, cv, cw);
+      if (fu < 0.12 || fv < 0.14) return h3(cu, cv, 3) < 0.5 ? SK.SEAM : SK.RUST + 2;
+      const rusty = 0.07 + 0.22 * sm((u + 4) / 34) + 0.2 * sm((20 - v) / 26);
+      if (h3(cu + 5, cv - 3, cw) < rusty) return h3(Math.floor(u), Math.floor(v / 2), Math.floor(w)) < 0.07 ? SK.GOLD : SK.RUST + Math.floor(id * 2.99);
+      const fine = h3(Math.floor(u), Math.floor(v), Math.floor(w));
+      if (h3(Math.floor(u / 2) + cw, Math.floor(v / 2), 77) < 0.06) return id < 0.5 ? SK.CHIP : SK.IC;
+      if (fine < 0.02) return SK.SOLDER;
+      // Traces: lines along the plate, across it or up it by the plate's own bent.
+      if ((id < 0.5 ? Math.floor(v) : Math.floor(u)) % 3 === 0 && h3(cu, cv, 9) < 0.55) return fine < 0.22 ? SK.GOLD : SK.BRIGHT;
+      return id > 0.94 ? SK.DEEP : SK.GREEN + Math.floor(id * 3.99);
+    };
+    const cell = (u, v, w) => {
+      const au = Math.abs(u), mouth = inMouth(u, v, w);
+      // The teeth: the upper row hanging from the palate's front edge, the lower standing on the jaw clear of the gap.
+      if (au < M.lower && Math.abs(w - arch(u)) < 1.5) {
+        const along = (u + M.half) / K.tooth, local = along - Math.floor(along), tone = Math.floor(along) % 2 ? SK.TOOTH2 : SK.TOOTH, taper = 1.1 * Math.abs(local - 0.44);
+        if (local < 0.88) {
+          if (au < M.upper && v >= M.top - M.teeth + taper && v < M.top + 0.5) return tone;
+          if (au > K.gap && v >= 0 && v < K.low - taper) return tone;
+        }
+      }
+      // The gum over the upper row.
+      if (au < M.upper + 1.5 && v >= M.top && v < M.top + 2.2 && Math.abs(w - arch(u)) < 2.2) return SK.RUST + 2;
+      // The lower jaw: its body along the tooth row at the waterline, and its sides up to their hinges.
+      if (v < 0 && au < M.half + 3 && Math.abs(w - arch(u) - 0.6) < 3.4 - 0.12 * v) return plate(u, v, w);
+      if (ramus(u, v, w)) return inMouth(u * 0.93, v, w) ? 0 : plate(u, v, w);
+      // The chimneys on the crown, flared at the foot and open at the top, and the thin pipes.
+      for (let i = 0; i < K.chimneys.length; i++) {
+        const k = K.chimneys[i], r = Math.hypot(u - k[0], w - k[1]);
+        if (r > k[2] || v >= k[3]) continue;
+        const foot = C.v + C.b * Math.sqrt(Math.max(0, 1 - (k[0] * k[0]) / (C.a * C.a) - ((k[1] - C.w) * (k[1] - C.w)) / (C.c * C.c))) - 4;
+        if (v < foot) continue;
+        const thin = k[2] < 3, rise = (v - foot) / 15, radius = thin ? k[2] : k[2] * (0.52 + 0.48 * Math.pow(Math.max(0, 1 - rise), 2));
+        if (r >= radius) continue;
+        if (!thin && v > k[3] - 7 && r < radius - 1.3) return v > k[3] - 6 ? 0 : SK.SOOT;
+        return v > k[3] - 1.2 ? SK.SOOT : (Math.floor(v / 5) + i) % 4 === 0 ? SK.STACK2 : h3(Math.floor(u), Math.floor(v / 3), Math.floor(w)) < 0.1 ? SK.SEAM : SK.STACK;
+      }
+      const bone = ell(u, v - C.v, w - C.w, C.a, C.b, C.c) < 1 || (ell(u, v - J.v, w - J.w, J.a, J.b, J.c) < 1 && v > M.top + 0.5) || ell(au - CH.u, v - CH.v, w - CH.w, CH.a, CH.b, CH.c) < 1;
+      if (!bone) {
+        // The neck under the skull: a mass of cables down into the water, closing the mouth's back in the dark.
+        if (w > M.deep - 1 && v < C.v && (u * u) / 900 + ((w - 48) * (w - 48)) / 729 < 1) return mouth ? 0 : w < M.deep + 2 ? SK.DARK : h3(Math.floor(u * 1.3), 5, Math.floor(w * 1.3)) < 0.42 ? SK.CABLE2 : h3(Math.floor(u), 3, Math.floor(w)) < 0.5 ? SK.CABLE : SK.DARK;
+        return 0;
+      }
+      if (mouth) return 0;
+      // The sockets, the nose and the temples' hollows, each lined: the sockets in their light, brighter the deeper
+      // in, the rest in the dark.
+      if (inSocket(u, v, w, 0)) return 0;
+      if (inSocket(u, v, w, 1.6)) {
+        const deep = w / E.c + 0.25 * (h3(Math.floor(u), Math.floor(v), Math.floor(w)) - 0.5);
+        if (u < 0) return deep > 0.62 ? SK.EYE_GREEN : deep > 0.3 ? SK.EYE_GREEN2 : SK.EYE_GREEN3;
+        // The amber one a board of its own: traces across it.
+        if ((Math.floor(v) % 3 === 0 || Math.floor(u) % 4 === 0) && h3(Math.floor(u / 3), Math.floor(v / 3), 4) < 0.7) return deep > 0.5 ? SK.AMBER2 : SK.EYE_AMBER3;
+        return deep > 0.62 ? SK.EYE_AMBER : deep > 0.3 ? SK.EYE_AMBER2 : SK.AMBER2;
+      }
+      if (inNose(u, v, w, 0)) return au < 0.9 ? plate(u, v, w) : 0;
+      if (inNose(u, v, w, 1.2) && au >= 0.9) return SK.DARK;
+      if (ell(au - 37.5, v - 42, w - 19, 6.5, 8.5, 13) < 1) return 0;
+      if (inMouth(u * 0.94, v - 1.3, w + 1.3)) return SK.DARK;
+      return plate(u, v, w);
+    };
+    for (let x = 0; x < sx; x++) {
+      if ((x & 1) === 0) yield* pause(slice);
+      const u = G.u0 + x + 0.5;
+      for (let z = 0; z < sz; z++) {
+        // The grid runs up the land's z, so the face is at its far end.
+        const w = G.w1 - z - 0.5, base = x * sy * sz + z;
+        for (let y = 0; y < sy; y++) { const c = cell(u, G.v0 + y + 0.5, w); if (c) d[base + y * sz] = c; }
+      }
+    }
+    // The cables: strands out of the jaw's and the cheeks' undersides, sagging down into the water round its foot.
+    const rand = mulberry32(0xf0d15);
+    for (let i = 0; i < 40; i++) {
+      const side = i & 1 ? 1 : -1, su = side * (21 + rand() * 15), sw = 8 + rand() * 28, sv = 2 + rand() * 9, eu = su + side * (3 + rand() * 8), ew = sw - 9 + rand() * 16, tone = rand() < 0.36 ? SK.CABLE2 : SK.CABLE, fat = rand() < 0.25 ? 1 : 0, swell = 1.5 + rand() * 3.5;
+      for (let t = 0; t <= 1; t += 0.012) {
+        const sag = Math.sin(Math.PI * t), u = su + (eu - su) * t + side * swell * sag, v = sv + (-6 - sv) * t * t - 1.5 * sag, w = sw + (ew - sw) * t - 0.6 * swell * sag;
+        for (let a = 0; a <= fat; a++) { const x = Math.floor(u - G.u0) + a, y = Math.floor(v - G.v0), z = Math.floor(G.w1 - w); if (x >= 0 && x < sx && y >= 0 && y < sy && z >= 0 && z < sz && d[(x * sy + y) * sz + z] === 0) d[(x * sy + y) * sz + z] = tone; }
+      }
+    }
+    const geo = yield* T.gridGeometrySteps(g, { unit: 1, palette: FUD_SKULL, origin: { x: F.x + G.u0, y: L.SEA + G.v0, z: F.face - G.w1 } }, slice);
+    // Lit a little of itself: the sockets' linings brightest, then the gold, the boards, the teeth.
+    const glow = new Map([[SK.EYE_GREEN, 0.85], [SK.EYE_GREEN2, 0.7], [SK.EYE_GREEN3, 0.5], [SK.EYE_AMBER, 1], [SK.EYE_AMBER2, 0.8], [SK.AMBER2, 0.6], [SK.EYE_AMBER3, 0.45], [SK.GOLD, 0.5], [SK.BRIGHT, 0.5], [SK.SOLDER, 0.42], [SK.TOOTH, 0.36], [SK.TOOTH2, 0.32],
+      [1, 0.34], [2, 0.36], [3, 0.38], [4, 0.32], [SK.STACK, 0.3], [SK.STACK2, 0.26], [7, 0.26], [8, 0.28], [9, 0.24], [SK.CABLE2, 0.2], [SK.DEEP, 0.2], [SK.SEAM, 0.12]].map(([k, e]) => [FUD_SKULL[k], e]));
+    for (const f of geo.faces) { const e = glow.get(f.color); if (e) f.emissive = e; }
+    geo.fogPierce = 0.3;
+    return geo;
+  }));
+  // The mountain behind the skull (keep-layout.js `FUD.mountain`, `fudPeak`), in the land's frame: blocks two metres
+  // across in dark rock veined with the skull's green and rust, cliffs straight out of the sea to a ridged dome.
+  const FUD_ROCK = [null, "#141518", "#1a1b1f", "#0f1012", "#12301f", "#3a2619", "#1d4a30"].map((c) => c && hexToRgb(c));
+  const fudMountain = cachedSteps(snap("fudMountain", function* (slice = null) {
+    const F = L.FUD, M = F.mountain, u = 2, reach = M.r + M.wobble + 4, x0 = M.x - reach, z0 = M.z - reach, y0 = L.SEA - 4, sx = Math.ceil(reach * 2 / u), sz = Math.ceil(reach * 2 / u), sy = Math.ceil((M.peak + 26) / u), g = T.makeGrid(sx, sy, sz), d = g.data;
+    for (let x = 0; x < sx; x++) {
+      if ((x & 3) === 0) yield* pause(slice);
+      for (let z = 0; z < sz; z++) {
+        const wx = x0 + (x + 0.5) * u, wz = z0 + (z + 0.5) * u;
+        // Nothing of it in the mouth's water, nor in front of the dark at the mouth's back.
+        if (L.fudDist(wx, wz) < 0 || (Math.abs(wx - F.x) < F.skull.mouth.half + 4 && F.face - wz < F.skull.mouth.deep + 6)) continue;
+        const top = Math.min(sy, Math.round((L.fudPeak(wx, wz) - y0) / u)), base = x * sy * sz + z;
+        for (let j = 0; j < top; j++) d[base + j * sz] = (j + (x >> 2) + (z >> 3)) % 13 === 0 ? 4 + ((x + z + j) % 3 === 0 ? 2 : (x + j) & 1) : 1 + Math.floor(L.hash2(x >> 1, (z >> 1) + j * 7) * 3);
+      }
+    }
+    const geo = yield* T.gridGeometrySteps(g, { unit: u, palette: FUD_ROCK, origin: { x: x0, y: y0, z: z0 } }, slice);
+    for (const f of geo.faces) if (f.color === FUD_ROCK[4] || f.color === FUD_ROCK[6]) f.emissive = 0.2;
+    geo.fogPierce = 0.12;
+    return geo;
+  }));
+
+  // The light in the skull's green socket, a unit tall about its middle, facing +z: a burst of rays round a glowing ₿
+  // (the standard mark, factory-models.js `bitcoinOutline`), added to the view as light.
+  const fudEye = cached(() => {
+    const geo = lightPicture(256, 256, 128, (g, w, h) => {
+      const glow = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      glow.addColorStop(0, "rgba(190,255,215,0.95)"); glow.addColorStop(0.22, "rgba(70,255,140,0.7)"); glow.addColorStop(0.6, "rgba(30,200,95,0.22)"); glow.addColorStop(1, "rgba(20,160,70,0)");
+      g.fillStyle = glow; g.fillRect(0, 0, w, h);
+      g.translate(w / 2, h / 2);
+      // The rays, by turns long and short.
+      for (let i = 0; i < 18; i++) {
+        const a = i / 18 * TAU, reach = (i & 1 ? 0.3 : 0.46) * w, wide = 0.05, ray = g.createLinearGradient(0, 0, Math.cos(a) * reach, Math.sin(a) * reach);
+        ray.addColorStop(0, "rgba(160,255,200,0.75)"); ray.addColorStop(1, "rgba(60,255,130,0)");
+        g.fillStyle = ray; g.beginPath(); g.moveTo(Math.cos(a - wide) * 0.1 * w, Math.sin(a - wide) * 0.1 * w); g.lineTo(Math.cos(a) * reach, Math.sin(a) * reach); g.lineTo(Math.cos(a + wide) * 0.1 * w, Math.sin(a + wide) * 0.1 * w); g.fill();
+      }
+      // The mark itself, dark green on the light so it reads at any distance.
+      const k = w * 0.115;
+      g.beginPath();
+      for (const ring of BL.factoryModels.bitcoinOutline()) { ring.forEach(([x, y], i) => (i ? g.lineTo((x - 0.1) * k, -y * k) : g.moveTo((x - 0.1) * k, -y * k))); g.closePath(); }
+      g.fillStyle = "rgba(12,96,48,0.95)"; g.fill("evenodd");
+      g.lineWidth = 2; g.strokeStyle = "rgba(190,255,215,0.9)"; g.stroke();
+    });
+    geo.fogPierce = 1;
+    return geo;
+  });
+  // Words painted by hand on FUD Island's walls and floor: `FUD_HEADLINES[i]`, or past them COMING SOON, in thick
+  // brush letters (the sayings with paint running down from them, as on a wall), on a picture a unit tall about its middle, facing +z. The sayings
+  // in blood red, COMING SOON in white.
+  const FUD_PAINT = [["#a3211a", "#6e130e"], ["#e9e4d8", "#b9b3a6"]];
+  const fudPaint = variants((i) => {
+    const text = i < FUD_HEADLINES.length ? FUD_HEADLINES[i] : "COMING SOON", ink = FUD_PAINT[i < FUD_HEADLINES.length ? 0 : 1], rand = mulberry32(4401 + i * 61);
+    const px = 96, pad = 28, run = 56, font = `900 ${px}px Impact, "Arial Black", "Helvetica Neue", sans-serif`, probe = document.createElement("canvas").getContext("2d");
+    probe.font = font;
+    const w = Math.ceil(probe.measureText(text).width) + pad * 2, h = px + pad * 2 + run, canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    const g = canvas.getContext("2d"), base = pad + px * 0.92;
+    g.font = font; g.textBaseline = "alphabetic"; g.textAlign = "center"; g.lineJoin = "round";
+    // The brush going over each letter a few times a little off, so the edges are rough.
+    for (let k = 0; k < 5; k++) { g.fillStyle = k ? ink[0] : ink[1]; g.fillText(text, w / 2 + (rand() - 0.5) * 5, base + (rand() - 0.5) * 4); }
+    // Paint running down: from columns the letters reach the foot of, a drip of its own length ending in a drop.
+    const data = g.getImageData(0, 0, w, h).data, foot = Math.min(h - 1, Math.round(base + 2));
+    g.fillStyle = ink[0];
+    for (let x = pad; x < w - pad; x += 3) {
+      if (i >= FUD_HEADLINES.length || rand() > 0.16) continue;
+      let y = foot;
+      while (y > pad && data[(y * w + x) * 4 + 3] < 128) y--;
+      if (y <= base - px * 0.3) continue;
+      const len = 8 + rand() * (run - 10), r = 1.6 + rand() * 2.2;
+      g.fillRect(x - r * 0.6, y, r * 1.2, len);
+      g.beginPath(); g.arc(x, y + len, r, 0, Math.PI * 2); g.fill();
+    }
+    const image = new Image();
+    image.src = canvas.toDataURL("image/png");
+    const W = w / h, x0 = -W / 2;
+    const geo = { verts: [x0, -0.5, 0, x0 + W, -0.5, 0, x0 + W, 0.5, 0, x0, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false, width: W };
+    geo.imageSurface = { asset: { width: w, height: h, load: () => image }, rect: [x0, -0.5, W, 1], cutout: true, soft: true, blend: "alpha", bright: 0 };
+    return geo;
+  });
+  // The amber socket's glow, and a soft round light in a colour of the skull's (0 green, 1 amber, 2 a spark's).
+  const fudGlow = variants((tone) => {
+    const c = [[60, 255, 130], [255, 150, 40], [255, 200, 110]][tone], geo = lightPicture(128, 128, 64, (g, w, h) => {
+      const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      grad.addColorStop(0, rgba(c, 0.9)); grad.addColorStop(0.35, rgba(c, 0.4)); grad.addColorStop(1, rgba(c, 0));
+      g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    });
+    geo.fogPierce = 1;
+    return geo;
+  });
+  // A laser out of one of the skull's eyes (0 green, 1 amber): a unit wide about its middle line and a unit long up
+  // +y from its foot, white-hot down its middle and its colour out to soft edges, the same all along it, added to the
+  // view as light. Stretched along its line and rolled to face the view (scene-keep.js `fudLasers`).
+  const fudLaser = variants((tone) => {
+    const c = [[70, 255, 130], [255, 150, 40]][tone], hot = [[225, 255, 235], [255, 236, 200]][tone], geo = lightPicture(64, 64, 0, (g, w, h) => {
+      const across = g.createLinearGradient(0, 0, w, 0);
+      across.addColorStop(0, rgba(c, 0)); across.addColorStop(0.28, rgba(c, 0.35)); across.addColorStop(0.44, rgba(c, 0.9)); across.addColorStop(0.5, rgba(hot, 1));
+      across.addColorStop(0.56, rgba(c, 0.9)); across.addColorStop(0.72, rgba(c, 0.35)); across.addColorStop(1, rgba(c, 0));
+      g.fillStyle = across; g.fillRect(0, 0, w, h);
+    });
+    geo.fogPierce = 1;
+    return geo;
+  });
+  // A puff of the chimneys' pale smoke, a unit across, turned to the view.
+  const fudSmoke = cached(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const g = canvas.getContext("2d"), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, "rgba(206,214,208,0.62)"); grad.addColorStop(0.55, "rgba(170,182,176,0.32)"); grad.addColorStop(1, "rgba(140,150,146,0)");
+    g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+    const image = new Image();
+    image.src = canvas.toDataURL("image/png");
+    const geo = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false, fogPierce: 0.6 };
+    geo.imageSurface = { asset: { width: 128, height: 128, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0 };
+    return geo;
+  });
+  // A rock of the fog, a unit to its radius about its foot at the waterline, and the red candle that stands on one:
+  // a falling day off a price chart, its body a unit tall from its foot with a wick above and below.
+  const fudRock = cached(() => noShadow(merge(
+    bevelBox({ w: 1.7, h: 1.5, d: 1.5, bevel: 0.3, color: "#15161a", offset: { y: 0.1 } }), bevelBox({ w: 1.1, h: 1.1, d: 1.2, bevel: 0.25, color: "#1c1d22", offset: { x: 0.45, y: 0.5, z: -0.3 } }),
+    bevelBox({ w: 0.9, h: 0.8, d: 0.9, bevel: 0.2, color: "#101114", offset: { x: -0.6, y: 0.2, z: 0.4 } }))));
+  const fudCandle = cached(() => {
+    const geo = noShadow(merge(box({ w: 0.24, h: 1, d: 0.24, color: "#e02b2b", emissive: 0.85, offset: { y: 0.5 } }), box({ w: 0.05, h: 1.5, d: 0.05, color: "#7a1414", emissive: 0.5, offset: { y: 0.5 } })));
+    geo.fogPierce = 0.8;
+    return geo;
+  });
+  // The doom headlines adrift in the fog on the way to the island, and one of them (`i`) a unit tall about its
+  // middle: pale letters added to the view as light.
+  const FUD_HEADLINES = ["BITCOIN IS DEAD", "IT'S A BUBBLE", "ONLY CRIMINALS USE IT", "IT WILL GO TO ZERO", "BANNED AGAIN", "TULIPS", "IT HAS NO VALUE", "TOO SLOW", "IT BOILS THE OCEANS", "THE END IS NEAR", "SELL NOW", "RAT POISON"];
+  const fudHeadline = variants((i) => {
+    const text = FUD_HEADLINES[i], px = 44, pad = 16, probe = document.createElement("canvas").getContext("2d");
+    probe.font = `400 ${px}px "${FONT.family}", Georgia, serif`;
+    const w = Math.ceil(probe.measureText(text).width) + pad * 2, h = px + pad * 2, geo = lightPicture(w, h, h / 2, (g) => {
+      g.font = probe.font; g.textBaseline = "middle"; g.textAlign = "center";
+      g.shadowColor = "rgba(150,220,180,0.8)"; g.shadowBlur = 10; g.fillStyle = "rgba(214,232,222,0.72)";
+      g.fillText(text, w / 2, h / 2 + 2);
+    });
+    geo.fogPierce = 0.9;
+    return geo;
+  });
 
   // ---------- Cold Storj ----------
   // A mountain of Cold Storj over the terrain's cap (keep-layout.js `STORJ.mountains`), in the land's frame: blocks a
@@ -1638,9 +1908,55 @@
     if (green) for (const f of sword.faces) if (f.color === pal[STEEL] || f.color === pal[STEEL_D] || f.color === pal[STEEL_L]) f.emissive = 0.95;
     return { head, torso, cape, upperArm, forearm, thigh, shin, sword };
   };
+  // FUD Island's banker, on the skeleton's own joints (`SKELETON`) and in its own parts' places: a pale face under a
+  // top hat, a monocle and a moustache, a dark suit over a white shirt and a red tie, coat tails for the cape, and
+  // for the sword a ledger cane with a gold knob. `chair`: the bank chairman, his hat's band and his buttons in gold
+  // (the scene stands him half again the size).
+  const BANKER_HEX = [null, "#1b1b22", "#24242d", "#141419", "#0c0c10", "#050506", "#c9b39a", "#b59d85", "#e8e6df", "#a01f24", "#d2a94a", "#3a0e12", "#8d8d95"];
+  const buildBanker = (chair) => {
+    const u = SKELETON.u, hex = BANKER_HEX.slice();
+    if (chair) { hex[11] = "#d2a94a"; hex[1] = "#221a26"; hex[2] = "#2c2231"; }
+    const pal = hex.map((c) => c && hexToRgb(c)), SUIT = [1, 1, 2, 1, 3], SKIN = [6, 6, 7, 6, 7], DARK = 4, VOID = 5, WHITE = 8, RED = 9, GOLD = 10, BAND = 11, GREY = 12;
+    const part = (W, H, D, px, py, pz, draw) => { const t = guardTools(W, H, D); draw(t); return T.gridGeometry(t.g, { unit: u, palette: pal, origin: { x: -px * u, y: -py * u, z: -pz * u } }); };
+    const head = part(16, 23, 15, 8, 0, 7.5, ({ fill, speck }) => {
+      speck(1, 14, 0, 12, 1, 13, SKIN, 3, 1);
+      for (const x of [3, 10]) { fill(x, x + 2, 6, 8, 13, 13, WHITE); fill(x + 1, x + 1, 6, 7, 13, 13, VOID); }
+      // The monocle on his left eye, its chain down his cheek.
+      fill(9, 13, 5, 5, 14, 14, GOLD); fill(9, 13, 9, 9, 14, 14, GOLD); fill(9, 9, 5, 9, 14, 14, GOLD); fill(13, 13, 5, 9, 14, 14, GOLD); fill(13, 13, 1, 4, 14, 14, GOLD);
+      fill(4, 11, 3, 3, 13, 14, DARK); fill(3, 4, 2, 2, 13, 14, DARK); fill(11, 12, 2, 2, 13, 14, DARK); fill(6, 9, 1, 1, 13, 13, VOID); fill(7, 8, 4, 5, 13, 14, 7);
+      // The top hat: its brim, its crown and its band.
+      fill(0, 15, 12, 12, 0, 14, DARK); fill(2, 13, 13, 22, 2, 12, 3); fill(2, 13, 13, 14, 2, 12, BAND); fill(2, 13, 22, 22, 2, 12, 1);
+    });
+    const torso = part(18, 11, 9, 9, 0, 4.5, ({ fill, speck }) => {
+      speck(3, 14, 0, 10, 2, 7, SUIT, 3, 2); fill(1, 16, 8, 10, 2, 7, 2); fill(6, 11, 2, 10, 7, 7, WHITE); fill(8, 9, 3, 9, 8, 8, RED); fill(8, 9, 10, 10, 8, 8, RED);
+      fill(5, 6, 4, 10, 8, 8, 3); fill(11, 12, 4, 10, 8, 8, 3); fill(8, 9, 1, 1, 8, 8, chair ? GOLD : GREY); fill(8, 9, 0, 0, 8, 8, chair ? GOLD : GREY);
+      // A handkerchief in his breast pocket.
+      fill(12, 13, 7, 7, 8, 8, WHITE);
+    });
+    const cape = part(12, 14, 2, 6, 14, 1, ({ fill }) => { for (const x of [0, 1, 2, 3, 4, 7, 8, 9, 10, 11]) { const len = 9 + (x * 5) % 3; fill(x, x, 14 - len, 13, 0, 0, x & 1 ? 1 : 2); } });
+    const limb = (len, w) => part(w + 2, len, w + 2, (w + 2) / 2, len, (w + 2) / 2, ({ speck }) => { speck(1, w, 0, len - 1, 1, w, SUIT, 2, len); });
+    const upperArm = limb(6, 2), thigh = limb(7, 2);
+    const forearm = part(6, 9, 6, 3, 9, 3, ({ fill, speck }) => { speck(1, 4, 3, 8, 1, 4, SUIT, 2, 3); fill(1, 4, 2, 2, 1, 4, WHITE); fill(1, 4, 0, 1, 1, 4, 6); });
+    const shin = part(6, 8, 8, 3, 8, 3, ({ fill, speck }) => { speck(1, 4, 2, 7, 1, 4, SUIT, 2, 4); fill(1, 4, 0, 1, 1, 7, DARK); });
+    const sword = part(5, 34, 5, 2.5, 4, 2.5, ({ fill }) => { fill(2, 2, 2, 30, 2, 2, DARK); fill(1, 3, 31, 33, 1, 3, GOLD); fill(2, 2, 0, 1, 2, 2, GREY); });
+    for (const f of sword.faces) if (f.color === pal[GOLD]) f.emissive = 0.35;
+    return { head, torso, cape, upperArm, forearm, thigh, shin, sword };
+  };
+  const bankerParts = cached(() => buildBanker(false)), chairmanParts = cached(() => buildBanker(true));
+  /** The banker's parts, or with `true` the bank chairman's. */
+  const banker = (chair = false) => chair ? chairmanParts() : bankerParts();
+  // The gravedigger: the white skeleton with a shovel for its sword, its shaft of wood and its blade of iron.
+  const diggerSkeleton = cached(() => {
+    const u = SKELETON.u, pal = [null, "#5a4028", "#4a331f", "#7b828c", "#5c626b", "#9aa2ad"].map((c) => c && hexToRgb(c)), t = guardTools(9, 36, 3);
+    t.fill(4, 4, 0, 24, 1, 1, 1); t.fill(4, 4, 6, 6, 1, 1, 2); t.fill(4, 4, 15, 15, 1, 1, 2); t.fill(3, 5, 0, 1, 0, 2, 2);
+    t.fill(2, 6, 25, 33, 1, 1, 3); t.fill(3, 5, 34, 35, 1, 1, 3); t.fill(2, 2, 25, 33, 1, 1, 5); t.fill(6, 6, 25, 33, 1, 1, 5); t.fill(2, 6, 25, 25, 0, 2, 4);
+    return { ...whiteSkeleton(), sword: T.gridGeometry(t.g, { unit: u, palette: pal, origin: { x: -4.5 * u, y: -4 * u, z: -1.5 * u } }) };
+  });
+  // A clod of the dirt a gravedigger throws, a unit across.
+  const dirtClod = cached(() => noShadow(merge(bevelBox({ w: 0.42, h: 0.34, d: 0.4, bevel: 0.08, color: "#3a2a1c" }), bevelBox({ w: 0.24, h: 0.22, d: 0.26, bevel: 0.06, color: "#4a3624", offset: { x: 0.12, y: 0.12, z: 0.06 } }))));
   const whiteSkeleton = cached(() => buildSkeleton(null)), greenSkeleton = cached(() => buildSkeleton("green")), blueSkeleton = cached(() => buildSkeleton("blue")), frostSkeleton = cached(() => buildSkeleton("frost"));
   /** The skeleton's parts: white, or with `true` the green one, `"blue"` the light blue one, `"frost"` the frost one. */
-  const skeleton = (variant = false) => variant === "blue" ? blueSkeleton() : variant === "frost" ? frostSkeleton() : variant ? greenSkeleton() : whiteSkeleton();
+  const skeleton = (variant = false) => variant === "digger" ? diggerSkeleton() : variant === "blue" ? blueSkeleton() : variant === "frost" ? frostSkeleton() : variant ? greenSkeleton() : whiteSkeleton();
   // The islet's ogre, from the maintainer's concept art, a jointed rig as the skeleton is and three times an Ooga's
   // height: a great blue belly under a small tusked head sunk in a dark fur collar, a spiked fur pauldron on his left
   // shoulder and an iron gauntlet with a plate on that forearm, a studded belt with an orange boss, a red sash, a
@@ -1757,8 +2073,7 @@
   // green fists, and leather wraps over his shins down to boots his green toes stand out of. A jointed rig as the
   // skeleton is, cut in voxels `GOBLIN.u` across in patches of a few greens as the art's blocks are; `GOBLIN` is his
   // joints in metres, `ear` where an ear hangs on the head, and `tip` how far up the staff from his grip its gem is,
-  // where his fire leaves. His staff is the top-level staff (`orangeArm`) in black, green and yellow, its star
-  // turned to face the way he does, a glowing gem at its heart.
+  // where his fire leaves. His staff is his own (`goblinStaff`).
   const GV = 0.06;
   const GOBLIN_STAFF_H = 1.35, GOBLIN_STAFF_U = GOBLIN_STAFF_H / 16 * 0.25;
   const GOBLIN = { u: GV, hip: 12 * GV, hipX: 3 * GV, knee: 5 * GV, shoulderX: 7.5 * GV, shoulderY: 14 * GV, elbow: 8 * GV, grip: 8.5 * GV, gripZ: 0.02, neck: 17 * GV, height: 48 * GV,
@@ -1871,7 +2186,7 @@
       K.shape(0, 7, 0, 2, 8, 11, (x, y, z) => z < 10 || (y === 0 && (x & 1) === 0), (x, y, z) => z >= 9 ? TOE : patch([3, 5, 1], x, y, z, 2, 1, 25));
       fill(1, 1, 3, 4, 7, 7, 10);
     });
-    // The staff: the top-level staff in black, green and yellow, a glowing gem at the heart of its star.
+    // His staff (`goblinStaff`).
     // An ibex's horns, from the crown of his head: thick at the root and ringed with knobbed ridges along their front,
     // sweeping up and back in a great arc and down behind his head, a little wider apart as they go, thinning to dark
     // points. In the head's cells (their z run on 10, so the arc behind the head stays in the grid).
@@ -1991,16 +2306,13 @@
   // again as long, a black grip and guard, its blade orange with a black fuller; `axe`, a long dark haft with a black
   // wrapped grip, an iron socket and spike, and a bearded black head stepping out to an orange edge.
   const KEEP_ARMS = new Map();
-  // The wand and the staff, from the maintainer's art, in black and orange voxels a quarter of a sixteenth
-  // of the Ooga's height across (`ARM_CELL`), the grip at the origin and the business end up +y, built from three
-  // pieces: a round shaft wound in an orange spiral (`shaft`), orange collars round it (`collar`), and flat plates
-  // broad along z (the staff's star).
+  // The wand, from the maintainer's art, in black and orange voxels a quarter of a sixteenth of the Ooga's height
+  // across (`ARM_CELL`), the grip at the origin and its point up +y, built from three pieces: a round shaft wound in
+  // an orange spiral (`shaft`), orange collars round it (`collar`), and a flat plate for its pommel (`plate`).
   const ARM_CELL = 0.25, ARM_HEX = ["#141316", "#1c1b1f", "#0e0d10", "#ff5a14", "#ff7a2a", "#c23c08", "#ffd08a"], ARM_GLOW = { 3: 0.55, 4: 0.6, 5: 0.3, 6: 1 };
-  const AK = 0, AO = 3, AOL = 4, AOD = 5, AW = 6;
-  // `o` recolours one (`hex`, `glow`), turns its flat pieces to lie broad along x (`turn`), and sets a gem (a ball of
-  // palette entry `gem`) at the heart of the staff's star.
-  const orangeArm = (id, h, o = {}) => {
-    const raw = models.makeVox(), vox = o.turn ? { set: (x, y, z, c) => raw.set(z, y, x, c) } : raw, hash = (p, q) => L.hash2(p * 7 + 3, q * 11 + 5);
+  const AK = 0, AO = 3, AOL = 4;
+  const orangeArm = (h) => {
+    const raw = models.makeVox(), vox = raw, hash = (p, q) => L.hash2(p * 7 + 3, q * 11 + 5);
     const black = (y, z) => AK + Math.floor(hash(y >> 1, z) * 3);
     // A round shaft from y0 to y1, its radius `r(y)` in cells, wound with an orange band turning `turns` a cell.
     const shaft = (y0, y1, r, turns = 0.11, plain = false) => {
@@ -2016,40 +2328,15 @@
     const collar = (y0, y1, R, c = AO) => { for (let y = y0; y <= y1; y++) for (let x = -Math.ceil(R); x <= Math.ceil(R); x++) for (let z = -Math.ceil(R); z <= Math.ceil(R); z++) if (Math.hypot(x, z) <= R + 0.2) vox.set(x, y, z, y === y1 ? AOL : c); };
     // A flat plate in the y, z plane, `thick` cells either side of x 0: `at(y, z)` says each cell's colour or null.
     const plate = (y0, y1, z0, z1, thick, at) => { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) { const c = at(y, z); if (c === null || c === undefined) continue; for (let x = -thick; x <= thick; x++) vox.set(x, y, z, Math.abs(x) === thick && c === AK ? black(y, z) : c); } };
-    // A ball, a pommel.
-    const ball = (cy, R) => { for (let y = Math.floor(cy - R); y <= Math.ceil(cy + R); y++) for (let x = -Math.ceil(R); x <= Math.ceil(R); x++) for (let z = -Math.ceil(R); z <= Math.ceil(R); z++) if (Math.hypot(x, y - cy, z) <= R) vox.set(x, y, z, hash(x + y, z) > 0.75 ? AOD : AO); };
-    let scale = 1;
-    if (id === "wand") {
-      // A slender spiral horn: a pointed pommel of orange over black, black rings flaring at its foot, then a shaft
-      // tapering to an orange point, wound in orange and ringed by orange collars up its length.
-      plate(-15, -7, -3, 3, 1, (y, z) => { const a = Math.abs(z), w = y < -11 ? (y + 15) * 0.75 : 3 - (y + 11) * 0.5; return a > w ? null : a > w - 1 ? AO : AK; });
-      for (const [y0, y1, R] of [[-7, -6, 3.2], [-5, -4, 2.8], [-3, -3, 3.3]]) collar(y0, y1, R, AK);
-      shaft(-2, 60, (y) => 2.5 - (y + 2) / 62 * 1.6, 0.09);
-      for (const [y, R] of [[-1, 3.4], [6, 3.1], [16, 2.9], [27, 2.6], [38, 2.3], [48, 2], [56, 1.7]]) collar(y, y + 1, R);
-      for (let y = 61; y <= 66; y++) { const R = 0.9 * (66 - y) / 5; for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) if (Math.hypot(x, z) <= R + 0.3) vox.set(x, y, z, y > 63 ? AOL : AO); }
-    } else {
-      // The staff: a pointed foot, a long shaft wound in orange with collars, orange discs under its head, and the head
-      // a star: a black square turned on its point, edged orange, an orange diamond with a black heart in it, and eight
-      // spikes round it in orange and black.
-      plate(-54, -44, -3, 3, 1, (y, z) => { const a = Math.abs(z), w = y < -50 ? (y + 54) * 0.8 : 3.2 - (y + 50) * 0.3; return a > w ? null : a > w - 1 ? AO : AK; });
-      collar(-43, -42, 2.8, AK);
-      shaft(-41, 104, () => 2.1, 0.08);
-      for (const y of [-38, -12, 10, 34, 60, 84]) collar(y, y + 1, 3);
-      for (const [y, R] of [[96, 3.6], [100, 4.6], [104, 3.4]]) collar(y, y + 1, R);
-      const CY = 122;
-      plate(106, 138, -16, 16, 1, (y, z) => {
-        const dy = y - CY, a = Math.abs(z), d = a + Math.abs(dy);
-        if (d <= 10) return d <= 2 ? AK : d <= 5 ? AOL : d >= 9 ? AO : AK;
-        // Eight spikes: four on the axes, four on the diagonals, each narrowing to its point.
-        const ang = Math.atan2(dy, z), k = Math.round(ang / (Math.PI / 4)), off = Math.abs(ang - k * Math.PI / 4), rr = Math.hypot(dy, z), len = k % 2 ? 14 : 16;
-        if (rr > len || off > 0.42 * (1 - (rr - 8) / (len - 8))) return null;
-        return k % 2 ? AK : (rr > len - 5 ? AOL : AO);
-      });
-      if (o.gem) for (let x = -3; x <= 3; x++) for (let y = -4; y <= 4; y++) for (let z = -4; z <= 4; z++) if (Math.abs(x) * 1.3 + Math.abs(y) + Math.abs(z) <= 4.6) vox.set(x, CY + y, z, Math.abs(x) + Math.abs(y) + Math.abs(z) <= 1 ? AW : o.gem);
-      scale = 1;
-    }
-    const u = h / 16 * ARM_CELL * scale;
-    return Object.assign(models.voxelGeometry(raw, { unit: u, palette: o.hex || ARM_HEX, origin: { x: -u / 2, y: 0, z: -u / 2 }, emissive: o.glow || ARM_GLOW }), { slingTurn: Math.PI / 2 });
+    // A slender spiral horn: a pointed pommel of orange over black, black rings flaring at its foot, then a shaft
+    // tapering to an orange point, wound in orange and ringed by orange collars up its length.
+    plate(-15, -7, -3, 3, 1, (y, z) => { const a = Math.abs(z), w = y < -11 ? (y + 15) * 0.75 : 3 - (y + 11) * 0.5; return a > w ? null : a > w - 1 ? AO : AK; });
+    for (const [y0, y1, R] of [[-7, -6, 3.2], [-5, -4, 2.8], [-3, -3, 3.3]]) collar(y0, y1, R, AK);
+    shaft(-2, 60, (y) => 2.5 - (y + 2) / 62 * 1.6, 0.09);
+    for (const [y, R] of [[-1, 3.4], [6, 3.1], [16, 2.9], [27, 2.6], [38, 2.3], [48, 2], [56, 1.7]]) collar(y, y + 1, R);
+    for (let y = 61; y <= 66; y++) { const R = 0.9 * (66 - y) / 5; for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) if (Math.hypot(x, z) <= R + 0.3) vox.set(x, y, z, y > 63 ? AOL : AO); }
+    const u = h / 16 * ARM_CELL;
+    return Object.assign(models.voxelGeometry(raw, { unit: u, palette: ARM_HEX, origin: { x: -u / 2, y: 0, z: -u / 2 }, emissive: ARM_GLOW }), { slingTurn: Math.PI / 2 });
   };
   // The top-level sword (`keepWeapon("sword4")`, level 3): its cell in sixteenths of the Ooga's height, and the rows of
   // cells its pommel-side grip, guard and blade take. `flames`, where along the blade (0 the guard, 1 the tip) and to
@@ -2166,9 +2453,7 @@
       const u = h / 16 * F.cell;
       g = Object.assign(models.voxelGeometry(vox, { unit: u, palette: id === "sword2" ? STEEL_HEX : FROST_HEX, origin: { x: -u / 2, y: 0, z: -u / 2 }, emissive: id === "sword2" ? {} : { 3: 1, 4: 1, 5: 0.55, 6: 0.5, 7: 0.3, 8: 0.5, 9: 0.3 } }), { slingTurn: Math.PI / 2, slingHiltUp: true });
     } else if (id === "wand") {
-      g = orangeArm("wand", h);
-    } else if (id === "staff") {
-      g = orangeArm("staff", h);
+      g = orangeArm(h);
     } else if (id === "axe") {
       // The maul, from the maintainer's art, in the axe's place: a great black drum of a head on the end of the haft,
       // its axis along it, banded in orange near each end and studded all round with orange spikes, its far face
@@ -2523,6 +2808,8 @@
     yield* volcanoCone.steps(slice);
     yield* terrain(3).steps(slice);
     for (let i = 0; i < L.STORJ.mountains.length; i++) yield* storjMountain(i).steps(slice);
+    yield* fudSkull.steps(slice);
+    yield* fudMountain.steps(slice);
     yield* pause(slice);
     storjWays();
     yield* pause(slice);
@@ -3794,8 +4081,9 @@
     yield* pause(slice);
     // The rig: each mast with its yards, a stay fore and aft, shrouds to both rails; the stern's three lanterns on
     // their irons and a fire bowl on the main deck.
-    // Its sails twice over: the Oogas' orange and black under the logo, and BIG BTC's red under its mark (`bigBtcSails`).
-    const IRONC = "#2a2a2e", SPAR = "#241b14", rig = [], sails = [], redSails = [];
+    // Its sails three times over: the Oogas' orange and black under the logo, BIG BTC's red under its mark
+    // (`bigBtcSails`), and a raider's black under the skull and crossbones (`blackSails`).
+    const IRONC = "#2a2a2e", SPAR = "#241b14", rig = [], sails = [], redSails = [], blackSails = [];
     // Each mast: where it stands, the deck it stands on, its head, and its sails from the lowest up ([top, foot, half]).
     const MASTS = [{ z: 19, deck: G.fore.top, top: 31, thick: 0.6, sails: [[20, 10.2, 8.2], [29.4, 21.6, 6.2]] }, { z: 2, deck: G.deck, top: 39, thick: 0.75, sails: [[23.4, 8.2, 10.5], [36.8, 25.2, 8] ], logo: true },
       { z: -15.5, deck: G.quarter.top, top: 28, thick: 0.5, sails: [[24, 11.6, 6.6]] }];
@@ -3812,6 +4100,7 @@
           const x = -half + (c + 0.5) * cw, y = top - (r + 0.5) * rh, f = (c + 0.5) / cols, stripe = STRIPES.findIndex((e) => f < e);
           sails.push(box({ w: cw + 0.02, h: rh + 0.02, d: 0.22, color: stripe & 1 ? (r & 1 ? "#141216" : "#1b181d") : (r & 1 ? "#d9611a" : "#e06a1f"), offset: { x, y, z: zOf(x, y) } }));
           redSails.push(box({ w: cw + 0.02, h: rh + 0.02, d: 0.22, color: r & 1 ? "#a01912" : "#b82117", offset: { x, y, z: zOf(x, y) } }));
+          blackSails.push(box({ w: cw + 0.02, h: rh + 0.02, d: 0.22, color: r & 1 ? "#141216" : "#1b181d", offset: { x, y, z: zOf(x, y) } }));
         }
         if (!m.logo || n) return;
         // The logo on both faces of the main course, as on the longship's sail; on BIG BTC's red, its mark.
@@ -3830,6 +4119,7 @@
         };
         mark(SAIL_LOGO, 0.085, sails);
         mark(BIG_BTC_MARK, 0.66, redSails);
+        mark(SKULL, SKULL_PX * 0.45, blackSails);
       });
     }
     const lantern = (x, y, z, s) => [beam(x, y - 1.6 * s, z + 0.3, x, y - 0.5 * s, z, 0.09, IRONC), moved(lathe({ profile: [[0, -0.5 * s], [0.34 * s, -0.4 * s], [0.42 * s, 0.3 * s], [0.2 * s, 0.6 * s], [0, 0.75 * s]], segments: 8, color: "#ffb030", emissive: 1 }), x, y, z),
@@ -3853,7 +4143,7 @@
       guns.push(box({ w: x1 - x0, h: PORT_Y - 0.35 - floor - 0.2, d: 0.8, color: "#3a2a1c", offset: { x: (x0 + x1) / 2, y: (floor + 0.2 + PORT_Y - 0.35) / 2, z: p } }));
       for (const tx of [x0 + 0.15, x1 - 0.15]) for (const tz of [-0.32, 0.32]) guns.push(box({ w: 0.12, h: 0.36, d: 0.36, color: "#1d1712", offset: { x: tx, y: floor + 0.18, z: p + tz } }));
     }
-    return { hull, rig: merge(...rig), sails: noShadow(merge(...sails)), bigBtcSails: noShadow(merge(...redSails)), guns: merge(...guns) };
+    return { hull, rig: merge(...rig), sails: noShadow(merge(...sails)), bigBtcSails: noShadow(merge(...redSails)), blackSails: noShadow(merge(...blackSails)), guns: merge(...guns) };
   });
   // A longship's deck guns (keep-layout.js `LONGSHIP.guns`), in the hull's own frame: `n` a side, each the turrets'
   // cannon on its carriage, its muzzle out over the rail, on a low stand where the rail wants it lifted.
@@ -4047,34 +4337,23 @@
     grad.addColorStop(0, rgba(SLAM_WHITE, 0.9)); grad.addColorStop(0.45, rgba(SLAM_WHITE, 0.45)); grad.addColorStop(1, rgba(SLAM_WHITE, 0));
     g.fillStyle = grad; g.fillRect(0, 0, w, h);
   }));
-  // The staff's pulse: a disc clear at its middle, faintly violet inside and thick white at its edge, a unit across
-  // about its middle; and its waves, `i` 0 a thick white ring with a soft glow, 1 a purple one.
+  // The maul's slam's pulse: a disc clear at its middle, faintly coloured inside and thick white at its edge, a unit
+  // across about its middle; and its waves, `i` 0 a thick white ring with a soft glow, the rest coloured ones.
   const PULSE_PURPLE = [176, 92, 255];
-  // Variant 0 the staff's purple, 1 the maul's orange.
-  const PULSE_ORANGE = [255, 128, 24];
+  // Variant 0 purple, 1 the maul's orange, 2 the top maul's loadup's red.
+  const PULSE_ORANGE = [255, 128, 24], PULSE_RED = [240, 42, 18];
   const pulseDisc = variants((i = 0) => lightPicture(256, 256, 128, (g, w, h) => {
-    const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2), C = i ? PULSE_ORANGE : PULSE_PURPLE;
+    const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2), C = i === 2 ? PULSE_RED : i ? PULSE_ORANGE : PULSE_PURPLE;
     grad.addColorStop(0, rgba(C, 0)); grad.addColorStop(0.68, rgba(C, 0)); grad.addColorStop(0.82, rgba(C, 0.1));
     grad.addColorStop(0.9, rgba(i ? [255, 220, 170] : [225, 210, 255], 0.55)); grad.addColorStop(0.95, rgba(SLAM_WHITE, 0.95)); grad.addColorStop(1, rgba(SLAM_WHITE, 0));
     g.fillStyle = grad; g.fillRect(0, 0, w, h);
   }));
-  // Variant 0 white and thick, 1 purple, 2 orange.
+  // Variant 0 white and thick, 1 purple, 2 orange, 3 red.
   const pulseWave = variants((i) => lightPicture(256, 256, 128, (g, w) => {
-    const C = i === 2 ? PULSE_ORANGE : i ? PULSE_PURPLE : SLAM_WHITE;
+    const C = i === 3 ? PULSE_RED : i === 2 ? PULSE_ORANGE : i ? PULSE_PURPLE : SLAM_WHITE;
     g.shadowColor = rgba(C, 0.9); g.shadowBlur = w * 0.03;
     g.strokeStyle = rgba(C, i ? 0.9 : 1); g.lineWidth = w * (i ? 0.03 : 0.06);
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.44, 0, Math.PI * 2); g.stroke();
-  }));
-  // The staff's spell: a ball of purple light with a pale heart.
-  const spiritBall = cached(() => {
-    const ball = (r, color, e) => lathe({ profile: [[0, -r], [r * 0.7, -r * 0.7], [r, 0], [r * 0.7, r * 0.7], [0, r]], segments: 10, color, emissive: e });
-    return noShadow(merge(ball(0.34, "#9b4dff", 1), ball(0.22, "#f0e2ff", 1)));
-  });
-  // The staff's spell's explosion: a ball of purple light, white at its heart, a unit across about its middle.
-  const purpleOrb = cached(() => lightPicture(128, 128, 64, (g, w, h) => {
-    const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-    grad.addColorStop(0, "rgba(255,255,255,1)"); grad.addColorStop(0.25, rgba([214, 180, 255], 0.95)); grad.addColorStop(0.6, rgba(PULSE_PURPLE, 0.55)); grad.addColorStop(1, rgba(PULSE_PURPLE, 0));
-    g.fillStyle = grad; g.fillRect(0, 0, w, h);
   }));
   // The wand's charge's circling balls: a ball of white light, hottest at its heart, a unit across about its middle.
   const lightOrb = cached(() => {
@@ -4297,12 +4576,14 @@
   // Where a ship is boarded from her dock or her helm taken: a glowing white ring, `BOARD_R` of a unit across its middle,
   // its inside clear but for a soft glow at its edge, no symbol within (the wand's loadup's ring without its rune).
   const BOARD_R = 0.4;
-  const boardRing = cached(() => lightPicture(256, 256, 128, (g, w) => {
-    const halo = g.createRadialGradient(w / 2, w / 2, w * (BOARD_R - 0.12), w / 2, w / 2, w * (BOARD_R + 0.06));
-    halo.addColorStop(0, "rgba(255, 255, 255, 0)"); halo.addColorStop(0.65, "rgba(235, 242, 255, 0.35)"); halo.addColorStop(1, "rgba(255, 255, 255, 0)");
+  // `tone` 1 the same in green: FUD Island's circles to stand in together (scene-keep-halls.js).
+  const BOARD_TONES = [[[235, 242, 255], [225, 238, 255], [255, 255, 255]], [[90, 255, 150], [70, 255, 140], [190, 255, 210]]];
+  const boardRing = variants((tone = 0) => lightPicture(256, 256, 128, (g, w) => {
+    const [haze, shine, line] = BOARD_TONES[tone], halo = g.createRadialGradient(w / 2, w / 2, w * (BOARD_R - 0.12), w / 2, w / 2, w * (BOARD_R + 0.06));
+    halo.addColorStop(0, rgba(haze, 0)); halo.addColorStop(0.65, rgba(haze, 0.35)); halo.addColorStop(1, rgba(haze, 0));
     g.fillStyle = halo; g.beginPath(); g.arc(w / 2, w / 2, w * (BOARD_R + 0.06), 0, Math.PI * 2); g.fill();
-    g.shadowColor = "rgba(225, 238, 255, 1)"; g.shadowBlur = w * 0.05;
-    g.strokeStyle = "rgba(255, 255, 255, 1)"; g.lineWidth = w * 0.03;
+    g.shadowColor = rgba(shine, 1); g.shadowBlur = w * 0.05;
+    g.strokeStyle = rgba(line, 1); g.lineWidth = w * 0.03;
     g.beginPath(); g.arc(w / 2, w / 2, w * BOARD_R, 0, Math.PI * 2); g.stroke();
   }));
   const glowRing = cached(() => lightPicture(192, 192, 96, (g, w) => {
@@ -4322,9 +4603,81 @@
     g.closePath(); g.fill();
   });
   const swoosh = cached(() => swooshOf("rgba(255,255,255,0.95)", "rgba(225,240,255,0.9)"));
-  // The same crescent in the spells' colours, by `SWOOSH_TINTS` (white, purple, green, orange, gold, pale gold, blue):
-  // the staff's whirl and the wand's and staff's balls drawn up.
-  const SWOOSH_TINTS = [[[255, 255, 255], [225, 240, 255]], [[176, 112, 255], [130, 60, 255]], [[96, 255, 150], [30, 220, 100]], [[255, 150, 40], [255, 100, 16]], [[255, 200, 80], [255, 140, 30]], [[255, 236, 190], [255, 190, 110]], [[120, 185, 255], [60, 130, 255]]];
+  // The sword's slash, a frame of its sweep (`SLASH.frames` of them, `slash(style * 16 + frame)`): the trail runs
+  // across the same crescent from its left horn to its right, its head ahead and its tail catching up behind, thin and
+  // white-hot along its outer edge through its colour to nothing inward, thickest at its head and drawn out to a point
+  // at its tail, where dark smoke curls off it; a gold glint off the head and a few sparks while it sweeps. Laid over
+  // the view, not added, so the smoke darkens. Style 0 the sword's at every level: white, orange and black; 1 fire.
+  const SLASH = { frames: 10, styles: [
+    { core: [255, 255, 255], mid: [255, 132, 20], glow: [230, 80, 8], smoke: [6, 4, 4], glint: [255, 238, 200] },
+    { core: [255, 250, 225], mid: [255, 150, 40], glow: [215, 50, 14], smoke: [40, 22, 16], glint: [255, 236, 170] }] };
+  const slash = variants((key) => {
+    const S = SLASH.styles[key >> 4], f = (key & 15) / (SLASH.frames - 1), w = 256, h = 128, R = h * 0.9, a = Math.PI / 3, cx = w / 2;
+    const ease = (v) => { const t = Math.max(0, Math.min(1, v)); return 1 - (1 - t) * (1 - t); };
+    const head = -a + 2 * a * ease(f / 0.42), tail = -a + 2 * a * ease((f - 0.22) / 0.78), span = head - tail;
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    const g = canvas.getContext("2d"), at = (th, r) => [cx + Math.sin(th) * r, h - Math.cos(th) * r];
+    if (span > 0.01) {
+      const steps = 72, W = R * 0.36;
+      // A band of the trail from `r0` to `r1` of the outer edge's radius, its alpha along the trail by `alpha(u)`.
+      const band = (r0, r1, c, alpha) => {
+        for (let i = 0; i < steps; i++) {
+          const u0 = i / steps, u1 = (i + 1) / steps, t0 = tail + span * u0, t1 = tail + span * u1, wide0 = W * Math.pow(u0, 0.8), wide1 = W * Math.pow(u1, 0.8);
+          const A = at(t0, R - r0 * wide0), B = at(t1, R - r0 * wide1), C = at(t1, R - r1 * wide1), D = at(t0, R - r1 * wide0);
+          g.fillStyle = rgba(c, alpha((u0 + u1) / 2));
+          g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.lineTo(C[0], C[1]); g.lineTo(D[0], D[1]); g.closePath(); g.fill();
+        }
+      };
+      // The smoke off its tail, each wisp fixed to its place on the arc so it holds still from frame to frame.
+      for (let k = 0; k < 64; k++) {
+        const r = mulberry32(911 + k), th = -a + 2 * a * r();
+        if (th < tail || th > head) continue;
+        const u = (th - tail) / span;
+        if (u > 0.8) continue;
+        const [x, y] = at(th, R - W * (0.2 + r() * 1.1)), size = W * (0.15 + r() * 0.3);
+        const grad = g.createRadialGradient(x, y, 0, x, y, size);
+        grad.addColorStop(0, rgba(S.smoke, 0.8 * (1 - u / 0.8))); grad.addColorStop(1, rgba(S.smoke, 0));
+        g.fillStyle = grad; g.fillRect(x - size, y - size, size * 2, size * 2);
+      }
+      g.shadowColor = rgba(S.mid, 0.9); g.shadowBlur = 10;
+      band(1, 0.42, S.glow, (u) => 0.55 * u);
+      g.shadowBlur = 0;
+      // Black along its inner edge, deepest toward its tail, and streaks of it through the trail.
+      band(1, 0.78, S.smoke, (u) => 0.85 * (1 - 0.6 * u));
+      g.lineCap = "round";
+      for (let k = 0; k < 5; k++) {
+        const r = mulberry32(277 + k * 41), from = tail + span * r() * 0.5, to = Math.min(head, from + span * (0.25 + r() * 0.4)), rr = R - W * (0.45 + r() * 0.35);
+        if (to - from < 0.02) continue;
+        g.strokeStyle = rgba(S.smoke, 0.75); g.lineWidth = 1.5 + r() * 2.5;
+        g.beginPath(); g.arc(cx, h, rr, -Math.PI / 2 + from, -Math.PI / 2 + to); g.stroke();
+      }
+      g.shadowColor = rgba(S.mid, 0.9); g.shadowBlur = 10;
+      band(0.5, 0.1, S.mid, (u) => Math.min(1, u * 1.8));
+      g.shadowBlur = 6; g.shadowColor = rgba(S.core, 0.9);
+      band(0.2, -0.05, S.core, (u) => Math.min(1, u * 2.4));
+      g.shadowBlur = 0;
+      if (f < 0.5) {
+        // The glint: a thin gold streak off the head along its way, and sparks thrown ahead of it.
+        const [hx, hy] = at(head, R - W * 0.1), tx = Math.cos(head), ty = Math.sin(head), len = R * 0.55 * (1 - f / 0.5), glint = g.createLinearGradient(hx, hy, hx + tx * len, hy + ty * len);
+        glint.addColorStop(0, rgba(S.glint, 0.95)); glint.addColorStop(1, rgba(S.glint, 0));
+        g.strokeStyle = glint; g.lineWidth = 2.2; g.beginPath(); g.moveTo(hx - tx * len * 0.3, hy - ty * len * 0.3); g.lineTo(hx + tx * len, hy + ty * len); g.stroke();
+        for (let k = 0; k < 7; k++) {
+          const r = mulberry32(53 + k * 17 + (key & 15) * 131), d = R * (0.05 + r() * 0.3), o = (r() - 0.5) * W * 2;
+          g.fillStyle = rgba(k & 1 ? S.glint : S.core, 0.9); g.beginPath(); g.arc(hx + tx * d + Math.sin(head) * o, hy + ty * d - Math.cos(head) * o, 1 + r() * 1.6, 0, Math.PI * 2); g.fill();
+        }
+      }
+    }
+    const image = new Image();
+    image.src = canvas.toDataURL("image/png");
+    const unit = 1 / h, W2 = w * unit, x0 = -W2 / 2;
+    const geo = { verts: [x0, 0, 0, x0 + W2, 0, 0, x0 + W2, 1, 0, x0, 1, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
+    geo.imageSurface = { asset: { width: w, height: h, load: () => image }, rect: [x0, 0, W2, 1], cutout: true, soft: true, blend: "alpha", bright: 0.9 };
+    return geo;
+  });
+  // The same crescent in the spells' colours, by `SWOOSH_TINTS` (white, purple, green, orange, gold, pale gold, blue, red):
+  // the top maul's ball drawn up.
+  const SWOOSH_TINTS = [[[255, 255, 255], [225, 240, 255]], [[176, 112, 255], [130, 60, 255]], [[96, 255, 150], [30, 220, 100]], [[255, 150, 40], [255, 100, 16]], [[255, 200, 80], [255, 140, 30]], [[255, 236, 190], [255, 190, 110]], [[120, 185, 255], [60, 130, 255]], [[255, 70, 36], [215, 28, 14]]];
   const swooshTint = variants((i) => swooshOf(`rgba(${SWOOSH_TINTS[i][0]},0.95)`, `rgba(${SWOOSH_TINTS[i][1]},0.9)`));
   // The frost blade's swoosh: the same crescent as a sheet of fire, white-hot along its leading edge, through yellow
   // and orange to deep red where it thins, tongues of flame licking back off its inner edge.
@@ -4338,7 +4691,7 @@
     geo.imageSurface = { asset: { width: 274, height: 320, load: () => image }, rect: [-W / 2, -0.5, W, 1], cutout: true, soft: true, blend: i === 2 ? "add" : "alpha", bright: i === 2 ? 0.9 : 1 };
     return geo;
   });
-  // The level 3 staff's rune circle, the maintainer's art (keep-icon-data.js `rune`) in white, a unit across about its
+  // The level 3 wand's rune circle, the maintainer's art (keep-icon-data.js `rune`) in white, a unit across about its
   // middle in the x, y plane for the scene to lay flat: variant 0 its lines, 1 the same added on a little wider as their
   // glow.
   // Variants 2 and 3 the same in orange (the wand's rain), the picture tinted once it has loaded.
@@ -4397,6 +4750,6 @@
     g.beginPath(); g.arc(w / 2, w / 2, w * 0.45, 0, Math.PI * 2); g.stroke();
   }));
 
-  BL.keepModels = { ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, spiritBall, purpleOrb, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjTower, storjMountain, storjWays, storjCave, STORJ_CAVE, storjDock, storjShards, stoneKnight, storjPlinth, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
+  BL.keepModels = { blockFace, doorArrow, banker, dirtClod, fudSkull, fudMountain, SKULL_GRID, fudEye, fudGlow, fudLaser, fudSmoke, fudRock, fudCandle, fudHeadline, fudPaint, FUD_HEADLINES, ironBall, kit, sunBeam, swooshTint, pulseDisc, pulseWave, lightOrb, runeCircle, auroraBeam, fireSwirl, FROST, bladeFlame, lightning, LIGHTNING_LEN, fireSwoosh, keepSpire, storjTower, storjMountain, storjWays, storjCave, STORJ_CAVE, storjDock, storjShards, stoneKnight, storjPlinth, captain, questMark, raiderFlag, bigBtcFlag, bigBtcWall, mallet, longshipGuns, helm, HELM, fireGlow, ashPuff, troll, TROLL, yellowOgre, YELLOW_OGRE, goblin, GOBLIN, wraith, WRAITH, greenFireball, bowWave, wolf, WOLF, volcanoCone, volcanoDock, shardsDock, outpostBridge, outpostDocks, shardsWays, shardsCrystals, groundTorch, TORCH_FLAME, spireFlag, SPIRE_FLAG, plebFlag, zoneRect, shard, shardGlow, SHARD_HEX, shieldWall, knightCape, KNIGHT_CAPE, greenRing, swoosh, slash, SLASH, whiteOrb, whiteDisc, whiteRing, turret, cannon, CANNON, fireball, aimDot, questCrystal, keepWeapon, skeleton, SKELETON, GREEN_SKELETON, ogre, OGRE, smash, waterCandle, CANDLE, drip, hangChain, balcony, banner, BANNER, paved, layBlocks, BIG_BLOCKS, BIG, glowBeam, greenBeam, whiteBeam, lavaFlame, lavaPool, brewBubble, brewMist, foam, glowDisc, glowRing, boardRing, BOARD_R, standRing, STAND_R, castleParts, porch, PORCH, doorLeaf, U, ARENA, PIER_H, CHAIN_LINK, TERRAIN_UNIT, buildSteps, terrain, wall, tower, gatehouse, keep, plinth, towerSkirt, stairs, dock, boat, oar, BOAT, abutment, ruin, flags, pine, farPine, forest, water,
     lanternPost, standLantern, hangLantern, fireArrow, arrowFlame, ARROW, warship, WARSHIP_LIGHTS, westBridge, westPortcullis, shipyard, armoryDock, longhouse, wrightHouse, hallHouse, yardProp, COUNTER_SHIPS, FURNACE, wordSign, galleon, GALLEON_LIGHTS, barkeep, shipwright, smith, alchemist, leaf, chainLink, portcullis, knight, KNIGHT_UNIT, viking, GUARD_UNIT, firefly, wallBracket, BRACKET, yard, crow, gargoyle };
 })();

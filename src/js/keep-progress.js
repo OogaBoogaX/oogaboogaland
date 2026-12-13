@@ -64,8 +64,10 @@
 
   // The player level each weapon's tiers ask (tier 1 is buying it; the sword's is Eryk's Crystal's reward, given
   // whatever the level), and the mastery tiers 2 and 3 ask.
-  const WEAPON_GATES = { sword: [2, 4, 12], axe: [5, 7, 15], wand: [9, 11, 18], staff: [13, 15, 21] };
+  const WEAPON_GATES = { sword: [2, 4, 12], axe: [5, 7, 15], wand: [9, 11, 18] };
   const WEAPONS = Object.keys(WEAPON_GATES);
+  // Weapons the land no longer has (the staff): their mastery in a saved state is let go as it is read.
+  const RETIRED = ["staff"];
   const MASTERY = [0, 100, 1200], MASTERY_HIT = 1, MASTERY_KILL = 5, MAX_MASTERY = MASTERY[2];
   /** What stands between `state` and tier `tier` (1 to 3) of weapon `id`: `ok`, and the level and mastery it asks. */
   const gate = (state, id, tier) => {
@@ -123,7 +125,7 @@
     out.xp = raw.xp; out.shipXp = raw.shipXp;
     if (raw.mastery !== undefined) {
       if (!raw.mastery || typeof raw.mastery !== "object" || Array.isArray(raw.mastery)) return null;
-      for (const id of Object.keys(raw.mastery)) { if (!WEAPONS.includes(id) || !whole(raw.mastery[id], MAX_MASTERY)) return null; if (raw.mastery[id]) out.mastery[id] = raw.mastery[id]; }
+      for (const id of Object.keys(raw.mastery)) { if (RETIRED.includes(id)) continue; if (!WEAPONS.includes(id) || !whole(raw.mastery[id], MAX_MASTERY)) return null; if (raw.mastery[id]) out.mastery[id] = raw.mastery[id]; }
     }
     if (raw.ships !== undefined) {
       if (!Array.isArray(raw.ships) || raw.ships.length > SHIP_CLASSES.length) return null;
@@ -174,6 +176,9 @@
   const tower = (state) => give(state, TOWER_XP, TOWER_XP);
   /** A ShipWars match played to its end (src/js/keep-shipwars.js): `SHIPWARS_XP` for a win, a loss or a draw. */
   const shipwars = (state, won) => { const X = SHIPWARS_XP[won ? "win" : "loss"]; return give(state, X, X / 2); };
+  /** A FUD Island stage passed or run finished (src/js/keep-fud.js says how much, `FUD_XP_MAX` at most at once). */
+  const FUD_XP_MAX = 600;
+  const fud = (state, xp) => give(state, Math.min(FUD_XP_MAX, xp), 0);
   const quest = (state, id) => {
     if (!Object.hasOwn(QUEST_XP, id) || state.done.includes(id)) return give(state, 0, 0);
     state.done.push(id);
@@ -239,6 +244,6 @@
   BL.keepProgress = { CAP, SHIP_CAP, TOTAL, SHIP_TOTAL, MAX_XP, MAX_SHIP_XP, need, shipNeed, levelOf, shipLevelOf, part, shipPart, FOE_XP, SINK_XP, SINK_BANANAS, QUEST_XP, BATTLE_XP, SEA_BATTLE_XP, SAIL_XP, TOWER_XP, SHIP_CLASSES,
     scale, shipScale, HEALTH, healthAt, RANKS, rankOf, WEAPON_GATES, WEAPONS, MASTERY, MAX_MASTERY, gate, canBuy, canRaise, ACT_LEVEL, SHIP_BUY, UPGRADES, UPGRADE_IDS, UPGRADE_PRICE, COST, canBuyShip, rankOfUpgrade, nextUpgrade, fitted,
     SHOT, FIRE_SHOT, SHOT_KINDS, firesFire, canFireShot, enemyFires, GEAR, GEAR_IDS, canBuyGear,
-    QUEST_GATE, QUEST_BANANAS, SEA_QUESTS, SHIPWARS_XP, SHIPWARS_BANANAS, shipwars, canTakeQuest, SHIP_RANKS, shipRankOf, summary,
+    QUEST_GATE, QUEST_BANANAS, SEA_QUESTS, SHIPWARS_XP, SHIPWARS_BANANAS, shipwars, fud, FUD_XP_MAX, canTakeQuest, SHIP_RANKS, shipRankOf, summary,
     fresh, load, kill, practise, sink, tower, quest, battle, sailed, allowance, POOL, merge, holds };
 })();

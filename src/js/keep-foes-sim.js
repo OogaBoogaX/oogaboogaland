@@ -18,6 +18,15 @@
 // `create({ seed })`, then `step(dt, players)` (players: `{ id, x, y, z }`, y the feet, for every player on foot in the
 // land's yard), `hurt`, `rows()` (a row an enemy near anyone: f, x, z, y, yaw, v, swing, cut, hp, dead, whom it
 // hunts, flags: 1 leaping, 2 grabbing), `busy(players)` (whether any needs stepping), `events` (each `[seq, kind, ...]`) and `since(seq)`.
+//
+// FUD Island's runs (src/js/keep-fud.js) use the same rules for enemies of their own, one `create` a stage of a run:
+// `create({ seed, seq, posts, world })` takes its own list in place of `posts()` (each `{ kind, chase, lazy, post }`,
+// with `spec` laid over its kind's rules, its level's hit points and blow among them, and `off` for one that waits:
+// neither stepped, sent nor hit until `wake(f)` stands it at its post, a `home`) and the place they are in (`world`:
+// `walk(ax, az, bx, bz, feet, r)` and `ground(x, z, feet)` in place of the land's, `route(ax, az, bx, bz, r, out)`
+// for the way round what stands there, `awake` when all of them are always worked and `bury`, how long a fallen one
+// is still sent). `chase: "all"` comes after any player it is stepped with. A kind with `toss` (the gravedigger)
+// also throws at whoever it hunts between `toss.from` and `toss.to` m off, a `shot` as a troll's is.
 (() => {
   "use strict";
   const scope = typeof window !== "undefined" ? window : globalThis;
@@ -57,6 +66,13 @@
   };
   // The ice wraith: the ember wraith in light blue and white at level 3, with a level 3 sword, its own level's blow.
   AI.icewraith = at(3, { ...AI.wraith });
+  // FUD Island's (src/js/keep-fud.js gives each its level's hit points and blow, `tough` times and `hard` more): the
+  // banker, a skeleton's rules in a suit; the bank chairman, half again a banker's size, slower and heavier; and the
+  // gravedigger, a skeleton with a shovel that also throws dirt (`toss`: its first throw `first` s after it takes
+  // after someone, then every `every`, standing `wind` s to throw).
+  AI.banker = { ...SKEL, grace: 1.5, reach: 2.4 };
+  AI.chairman = { ...SKEL, grace: 1.5, walk: 2, run: 4.4, near: SKEL.near * G, far: SKEL.far * G, accel: 6, turn: 4, r: SKEL.r * G, swing: 1.2, every: [0.9, 1.6], reach: SKEL.reach * G, tall: SKEL.tall * G, sprint: false, tough: 4, hard: 1 };
+  AI.gravedigger = { ...SKEL, grace: 1.5, reach: 2.6, toss: { from: 4, to: 12, first: 0.4, every: [3, 5], wind: 0.6 } };
   // Places spread over each of Cold Storj's two strips (either side of its channel), `perStrip` a strip, each
   // `[ x, z, y, yaw, strip ]`: over its open ground on a grid `STORJ_STEP` apart (kept `STORJ_EDGE` in from its cliffs,
   // off its mountains, its docks' terraces, the ways up from them, its houses, towers and stone knights, and `clear`
@@ -145,16 +161,18 @@
     postList = out;
     return out;
   };
-  const walk = (ax, az, bx, bz, feet, r) => L.walkClear(ax, az, bx, bz, feet, r, true, true) && !L.lavaAt(bx, bz, feet);
-  const ground = (x, z, feet) => L.supportAt(x, z, feet, true, true);
+  const landWalk = (ax, az, bx, bz, feet, r) => L.walkClear(ax, az, bx, bz, feet, r, true, true) && !L.lavaAt(bx, bz, feet);
+  const landGround = (x, z, feet) => L.supportAt(x, z, feet, true, true);
 
-  const create = ({ seed = 1, seq: from = 0 } = {}) => {
+  const create = ({ seed = 1, seq: from = 0, posts: list = null, world = null } = {}) => {
     const rand = mulberry32(seed), events = [];
+    // The land's own ground and walking, or the place these enemies were made for (`world`).
+    const walk = world ? world.walk : landWalk, ground = world ? world.ground : landGround, awake = !!(world && world.awake), bury = (world && world.bury) || Infinity;
     let seq = from, carry = 0;
     const say = (e) => { e.unshift(++seq); events.push(e); if (events.length > EVENTS) events.shift(); };
-    const foes = posts().map((q, f) => {
-      const S = { ...AI[q.kind], chase: q.chase, lazy: q.lazy, post: q.post };
-      const k = { f, S, x: 0, z: 0, y: 0, yaw: 0, v: 0, swing: -1, cut: 0, next: 1, grace: 0, hp: S.hp, dead: -1, stagger: 0, stuck: 0, shove: 0, shoveX: 0, shoveZ: 0, held: 0,
+    const foes = (list || posts()).map((q, f) => {
+      const S = { ...AI[q.kind], ...q.spec, chase: q.chase, lazy: q.lazy, post: q.post };
+      const k = { f, S, x: 0, z: 0, y: 0, yaw: 0, v: 0, swing: -1, cut: 0, next: 1, grace: 0, hp: S.hp, dead: -1, stagger: 0, stuck: 0, shove: 0, shoveX: 0, shoveZ: 0, held: 0, off: !!q.off, toss: 0,
         leapT: -1, leapNext: 2, lx0: 0, lz0: 0, ly0: 0, lx1: 0, lz1: 0, ly1: 0, grabT: -1, grabWait: 0, target: 0, hunting: false, blind: false, near: false,
         quad: S.prowl ? { pause: 1, goX: 0, goZ: 0, walkT: 0 } : null };
       home(k);
@@ -164,6 +182,7 @@
       const S = k.S;
       k.x = S.post.x; k.z = S.post.z; k.y = ground(k.x, k.z, S.post.y === undefined ? 4 : S.post.y + 0.5); k.yaw = S.post.yaw; k.v = 0; k.swing = -1; k.cut = 0; k.grace = S.grace; k.next = 1;
       k.hp = S.hp; k.dead = -1; k.stagger = 0; k.blind = false; k.leapT = -1; k.leapNext = 2; k.grabT = -1; k.target = 0; k.hunting = false; k.shove = 0; k.held = 0;
+      k.toss = S.toss ? S.toss.first : 0;
       if (k.quad) { k.quad.pause = 1; k.quad.goX = k.x; k.quad.goZ = k.z; }
       // One whose post says `eager` takes after whoever comes near at once, with no grace.
       if (S.post && S.post.eager) k.grace = 0;
@@ -182,6 +201,8 @@
     // Whether `k` comes after the player `p` (scene-keep.js's `chase` for these three).
     const chases = (k, p) => {
       const S = k.S, mine = k.hunting && k.target === p.id;
+      // A run's enemies (src/js/keep-fud.js) come after whoever they are stepped with: their own party's members.
+      if (S.chase === "all") return true;
       // Cold Storj's own reach rides its post (`STORJ_BIG`), else `STORJ_CHASE`; one whose post says `air` follows
       // whoever is over the land, however high.
       if (S.chase === "storj") {
@@ -210,6 +231,7 @@
     };
     // A straight line from its muzzle to their chest clear of the ground and of what stands in the air's way.
     const sighted = (k, p) => {
+      if (world) return !world.sight || world.sight(k, p);
       const mx = k.x + Math.sin(k.yaw) * 0.8, my = k.y + k.S.muzzle, mz = k.z + Math.cos(k.yaw) * 0.8, ty = p.y + 0.9, dx = p.x - mx, dy = ty - my, dz = p.z - mz, n = Math.max(1, Math.ceil(Math.hypot(dx, dy, dz) / 0.9));
       for (let i = 1; i < n; i++) {
         const x = mx + dx * i / n, y = my + dy * i / n, z = mz + dz * i / n;
@@ -280,6 +302,7 @@
       // Outpost's go round the keep in their courtyard's middle.
       WAY.x = tx; WAY.z = tz;
       if (S.chase === "outpost") L.courtyardRoute(k.x, k.z, tx, tz, WAY);
+      else if (world && world.route) world.route(k.x, k.z, tx, tz, S.r, WAY);
       const aim = !here && d <= 0.5 ? (homeTo ? k.yaw : S.post.yaw) : Math.atan2(WAY.x - k.x, WAY.z - k.z);
       if (d > 0.3 || !here) { let gap = aim - k.yaw; gap = Math.atan2(Math.sin(gap), Math.cos(gap)); k.yaw += clamp(gap, -S.turn * dt, S.turn * dt); }
       if (k.v > 0.01) {
@@ -290,6 +313,11 @@
         else { k.v = 0; k.stuck += dt; }
         k.y = ground(k.x, k.z, k.y + 0.3 + lift);
       } else k.stuck = 0;
+      // A thrower's throw at whoever it hunts, out of its blade's reach: it stands a moment to make it.
+      if (S.toss && here && k.stagger <= 0 && k.swing < 0 && (k.toss -= dt) <= 0 && d > S.toss.from && d < S.toss.to) {
+        k.toss = S.toss.every[0] + rand() * (S.toss.every[1] - S.toss.every[0]); k.stagger = S.toss.wind; k.v = 0;
+        say(["shot", k.f, p.x, p.y + 0.9, p.z]);
+      }
       let off = Math.atan2(dx, dz) - k.yaw; off = Math.atan2(Math.sin(off), Math.cos(off));
       if (k.swing >= 0) {
         const was = k.swing, C = S.combo ? S.combo.cuts[k.cut] : null;
@@ -316,14 +344,15 @@
       while (carry >= STEP) {
         carry -= STEP;
         for (const k of foes) {
-          k.near = false;
-          for (const p of players) if (Math.abs(p.x - k.x) < AWAKE && Math.abs(p.z - k.z) < AWAKE) { k.near = true; break; }
+          if (k.off) continue;
+          k.near = awake;
+          if (!awake) for (const p of players) if (Math.abs(p.x - k.x) < AWAKE && Math.abs(p.z - k.z) < AWAKE) { k.near = true; break; }
           if (k.near || k.dead >= 0) one(k, STEP, players);
         }
         // They keep apart, each shouldered out of another's way half the overlap, where it may step.
         for (let i = 0; i < foes.length; i++) for (let j = i + 1; j < foes.length; j++) {
           const a = foes[i], b = foes[j];
-          if (a.dead >= 0 || b.dead >= 0 || !a.near) continue;
+          if (a.dead >= 0 || b.dead >= 0 || !a.near || b.off) continue;
           const dx = b.x - a.x, dz = b.z - a.z;
           if (dx > 3 || dx < -3 || dz > 3 || dz < -3) continue;
           const d = Math.hypot(dx, dz), gap = a.S.r + b.S.r + 0.1 - d;
@@ -338,7 +367,7 @@
      *  (`dx`, `dz`), held `hold` s; brought down, it says so (`die`). */
     const hurt = (f, n, by, push = 0, dx = 0, dz = 0, hold = 0, ash = false) => {
       const k = foes[f];
-      if (!k || k.dead >= 0) return false;
+      if (!k || k.off || k.dead >= 0) return false;
       if (hold > 0) { k.held = Math.max(k.held, hold); k.grabT = -1; k.leapT = -1; }
       if (!(n > 0)) return false;
       k.hp -= n; k.swing = -1; k.cut = 0; k.stagger = Math.max(k.stagger, REEL); k.v = 0;
@@ -353,18 +382,27 @@
     const r2 = (v) => Math.round(v * 100) / 100;
     const rows = () => {
       const out = [];
-      for (const k of foes) if (k.near || k.dead >= 0) out.push([k.f, r2(k.x), r2(k.z), r2(k.y), r2(k.yaw), r2(k.v), r2(k.swing), k.cut, r2(k.hp), r2(k.dead), k.target, (k.leapT >= 0 ? 1 : 0) | (k.grabT >= 0 ? 2 : 0)]);
+      for (const k of foes) if (!k.off && (k.near || k.dead >= 0) && !(k.dead > bury)) out.push([k.f, r2(k.x), r2(k.z), r2(k.y), r2(k.yaw), r2(k.v), r2(k.swing), k.cut, r2(k.hp), r2(k.dead), k.target, (k.leapT >= 0 ? 1 : 0) | (k.grabT >= 0 ? 2 : 0)]);
       return out;
     };
     /** Whether anything here needs stepping: an enemy fallen and due back, or one of `players` near any. */
     const busy = (players) => {
       for (const k of foes) {
+        if (k.off) continue;
         if (k.dead >= 0) return true;
         for (const p of players) if (Math.abs(p.x - k.x) < AWAKE && Math.abs(p.z - k.z) < AWAKE) return true;
       }
       return false;
     };
-    return { foes, events, step, hurt, rows, busy, get seq() { return seq; }, since: (after) => events.filter((e) => e[0] > after) };
+    /** One that waited (`off`) stands at its post, live. */
+    const wake = (f) => {
+      const k = foes[f];
+      if (!k || !k.off) return false;
+      k.off = false; home(k);
+      say(["home", f]);
+      return true;
+    };
+    return { foes, events, step, hurt, rows, busy, wake, get seq() { return seq; }, since: (after) => events.filter((e) => e[0] > after) };
   };
   BL.keepFoesSim = { create, posts, storjSpread, AI, STEP, AWAKE };
 })();

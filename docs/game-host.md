@@ -195,13 +195,13 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
 ## Valhodl (the Byzantine Keep)
 
 `worker/src/games/keep.js` hosts a land rather than a match: kind `keep` at the venue `keep`, one object
-(`keep:keep:v1`) holding Valhodl's (the Byzantine Keep's) ships, enemies and ShipWars.
+(`keep:keep:v1`) holding Valhodl's (the Byzantine Keep's) ships, enemies, ShipWars and FUD Island's runs.
 
 - **Messages.** `here` says a page is still in the land, every four minutes.
 - **When it ticks.** Only while something in the land is live (`running`): somebody at a helm or an oar, or the raiders
   still awake after (20 s, or one going down); a gun manned; a player within 160 m of a shared enemy, or one fallen
-  and due back; a ShipWars lobby or match, or anyone within 100 m of its dock; or a ship's row not yet saved, which
-  its last tick saves. Otherwise it has no timer and may hibernate with its sockets open, which clears its memory: the
+  and due back; a ShipWars lobby or match, or anyone within 100 m of its dock; anybody in FUD Island's lobby or a run
+  of it; or a ship's row not yet saved, which its last tick saves. Otherwise it has no timer and may hibernate with its sockets open, which clears its memory: the
   ships and the raiders (where each lies, its hull and how long sunk, `sea` in the record) come back from the record,
   the sea's, land's and ShipWars' events number on from the clock so a page never passes one over, and a page whose
   level the state lacks says its level and weapon again (a joiner's arrival sends that state to everyone).
@@ -253,6 +253,39 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   player gone in the countdown is out of the match. A `ship` may carry `sm`, the seconds its page's smoke screen still
   hides it, and the raiders do not fire on it meanwhile. While a match runs the raiders keep out of its arena. Nothing of a match is saved with the
   record: a restart mid-match ends it.
+- **FUD Island's runs.** On the same tick it runs FUD Island (`src/js/keep-fud.js` over the stages and numbers of
+  `src/js/keep-fud-stages.js`, both pure and imported unchanged): parties of 1 to 4 playing its stages in order, each
+  party in a row of rooms of its own in the keep's halls (a slot, six at once), so parties never meet.
+  - **Where players stand.** A page in the lobby or a run sends `fudpos { x, z }` in the halls' coordinates about five
+    times a second, and one `{ off: 1 }` once it is in neither; a stand is forgotten 3 s after the last, and a member
+    not heard from for 20 s has left their run.
+  - **The lobby.** Whoever stands on the marker is listed in the order they came, the first four the party and any
+    more told it is full; `fudready { on }`. With the whole party ready a 3 s count runs and the run starts in the
+    lowest free slot, or waits for one. It fixes the run's enemy level from its members' levels as the object has
+    them (`lv`): 0.6 of their average and 0.4 of their highest, the nearest of levels 1 to 7; and its size, which
+    multiplies enemy counts and rates (1, 1.5, 2, 2.5) whoever leaves later.
+  - **A stage.** `enter` until every member stands in its room and 3 s more; `play` while its script runs (waves of
+    bankers; obituaries of gravediggers with tombstones named 1.5 s before they land) and its enemies hunt the members
+    still standing; `pass` once the script is done, when the enemies go, the stage's experience is said and the
+    gathering circle fills over 3 s while every member stands in it; `open` once it is full, when each page sends
+    `fudthrough` as its player walks into the exit, and all through begins the next stage or, after the last, ends the
+    run (`done`, with the run's experience; the reward chamber and the Galleon's unlock are to hang there).
+  - **Frozen and revived.** A page whose player's health runs out in `play` sends `fuddown`; a teammate still standing
+    sends `fudrevive { id, on }` while they hold it, which counts only within 2.2 m of where the frozen one fell and
+    frees them after 3 s at half their health. Everyone frozen at once fails the stage: each answers `fudretry` or
+    `fudleave`, and the stage starts again whole once all who remain have asked to, or after 15 s.
+  - **Its enemies.** One `keep-foes-sim.js` sim a stage of a run, made with that stage's own enemies and room
+    (`create({ posts, world })`), in the halls' coordinates; a blow is `fudhit { f, n, push, dx, dz, hold, ash, mine }`,
+    bounded as `fhit` is, and reaches only the sender's own run. What lands on a player, a tombstone and a
+    gravedigger's dirt among it, is each page's to work out, as for the land's enemies.
+  - **What each page gets.** The state is each page's own (`stateFor`): the land's, and `fud: { lobby, run }`, the
+    lobby for everyone (`on`, `over`, `count`, `free`, `wait`) and `run` only for a member of it (its slot, stage,
+    state and clock, its members with their frozen, circle, doorway, retry and revive marks, the gathering circle,
+    the wave or obituary count, the stage's enemies and their rows, and the latest events of the run and of its
+    enemies), never another party's. The pages of one broadcast share the land's part, built once.
+  - **What is kept.** Nothing: a run lives in the object's memory, which a run under way keeps awake, and a restart
+    drops it, its party starting again from the lobby. Limits: `fudpos` 6 a second, `fudhit` 20, `fudrevive` 4,
+    `fudready` 2, the rest 1.
 - **One link for the whole land.** The yard and the keep's halls share the page's link to the object
   (scene-keep.js `BL.keepLink`): it stays open across the switch between them and both send `here`, so what has
   been opened is kept however long a visitor stays inside.

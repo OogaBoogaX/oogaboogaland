@@ -21,7 +21,7 @@ import "../../src/js/keep-progress.js";
 import { allowed, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
 
 const P = globalThis.BL.keepProgress;
-const WARES = ["sword", "staff", "wand", "axe"], LEVELLED = ["sword", "axe", "wand", "staff"], LEVEL_MAX = 3, BANANAS_MAX = 1e9;
+const WARES = ["sword", "wand", "axe"], LEVELLED = ["sword", "axe", "wand"], RETIRED = ["staff"], LEVEL_MAX = 3, BANANAS_MAX = 1e9;
 const IMPORT = { xp: P.TOTAL[5], shipXp: P.SHIP_TOTAL[3], bananas: 500, mastery: 100 };
 const QUEST_IDS = /^[a-z]{1,16}$/, STEP = /^[a-z]{1,16}$/;
 
@@ -30,7 +30,17 @@ const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 // The purse's save version, as scene-keep.js `PURSE_V`: a purse saved before it held the dagger and four levels, and is
 // read with the sword in the dagger's place and its levels on the three (old 3 is gone, old 4 is the new 3).
 const PURSE_V = 2, OLD_LEVEL = [0, 1, 2, 2, 3];
-const purseNow = (raw) => {
+// A weapon the land no longer has (`RETIRED`: the staff) is let go of as a purse is read, as scene-keep.js `retire`.
+const retire = (raw) => {
+  if (!isObject(raw)) return raw;
+  const out = { ...raw };
+  if (Array.isArray(raw.owned)) out.owned = raw.owned.filter((id) => !RETIRED.includes(id));
+  if (RETIRED.includes(raw.active)) out.active = null;
+  for (const field of ["levels", "use"]) if (isObject(raw[field])) out[field] = Object.fromEntries(Object.entries(raw[field]).filter(([id]) => !RETIRED.includes(id)));
+  return out;
+};
+const purseNow = (saved) => {
+  const raw = retire(saved);
   if (!isObject(raw) || raw.v === PURSE_V) return raw;
   const out = { ...raw, v: PURSE_V };
   if (Array.isArray(raw.owned)) {

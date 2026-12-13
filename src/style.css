@@ -3673,6 +3673,19 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
   grid-template-columns: 1fr auto 116px;
 }
 
+/* The boat menu at a dock's rowboat ring: a row a boat, those not yet the visitor's to take greyed out. */
+.keep-boats {
+  width: min(520px, calc(100vw - 24px));
+}
+
+.keep-boats-list li {
+  grid-template-columns: 1fr 96px;
+}
+
+.keep-boats-list li.keep-boat-locked .keep-shop-info {
+  opacity: 0.5;
+}
+
 .keep-wright-tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -4231,7 +4244,7 @@ body[data-active-scene="keephalls"] .toast[data-diagnostics] {
   .keep-ship-act b { top: 12px; font-size: 16px; }
 }
 
-/* While sailing: Quests, the player card and Map in a column at the right, in the middle of the view's height, their
+/* While sailing: Quests, the bananas, the player card and Map in a column at the right, in the middle of the view's height, their
    opener arrows pointing left. */
 .keep-side.keep-sail-side {
   left: auto;
