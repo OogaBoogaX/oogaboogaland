@@ -17,7 +17,7 @@
   const ALCOVES = Object.freeze({ satoshi: Object.freeze({ x: -5.5, z: 1, yaw: Math.PI / 2 }), coin: Object.freeze({ x: 5.5, z: 1, yaw: -Math.PI / 2 }) });
   const club = ROOMS[2], shaft = BL.pokerVault.LIFT;
   const onDeck = outline.inside;
-  const onBridge = (x,z) => Math.abs(x-shaft.x)<=2.25 && z>=bounds.z1 && z<=shaft.sillZ;
+  const onBridge = (x,z) => Math.abs(x-shaft.x)<=shaft.flat && z>=bounds.z1 && z<=shaft.sillZ;
   const inShaft=(x,z)=>Math.abs(z-shaft.z)<=shaft.half && Math.abs(x-shaft.x)<=shaft.cabinHalfAt(z-shaft.z);
   const roofHeight = (x,z,lite,carY=0) => {
     if (onDeck(x,z) || onBridge(x,z)) return club.y;

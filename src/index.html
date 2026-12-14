@@ -2256,6 +2256,30 @@
         <p role="status"></p>
         <footer><span>Your chips</span><output></output><small></small></footer>
       </dialog>
+      <!-- The music the Ooga hears loudest (poker-hud.js `openMusic`), from the pill's credit or the bar's Music plate: the
+           jazz floor's records or the High Rollers quartet's movements, the one playing, the music level and the program. -->
+      <dialog class="poker-music" data-poker="music" aria-labelledby="poker-music-title" tabindex="-1">
+        <header class="poker-music-hero">
+          <p class="poker-music-state"><span class="poker-music-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span data-poker="music-state">Now playing</span></p>
+          <h3 id="poker-music-title" data-poker="music-title"></h3>
+          <p class="poker-music-by" data-poker="music-by"></p>
+          <p class="poker-music-work" data-poker="music-work" hidden></p>
+          <a class="poker-music-licence" data-poker="music-licence" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"></a>
+          <button type="button" class="poker-music-close" data-poker="music-close" aria-label="Close">×</button>
+        </header>
+        <div class="poker-music-level" role="group" aria-label="Music level">
+          <button type="button" class="poker-mute" data-poker="music-dialog-mute" aria-label="Mute music">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 9h4l5-4v14l-5-4H3z"/>
+              <path class="poker-waves" d="M16 9q3 3 0 6m3-9q6 6 0 12"/>
+              <path class="poker-silent" d="m16 9 6 6m0-6-6 6"/>
+            </svg>
+          </button>
+          <input type="range" min="0" max="100" data-poker="music-dialog-volume" aria-label="Music volume">
+          <output data-poker="music-dialog-level" aria-hidden="true"></output>
+        </div>
+        <div class="poker-music-program" data-poker="music-list"></div>
+      </dialog>
       <dialog class="poker-leave" data-poker="room-leave" aria-labelledby="poker-room-leave-title" aria-describedby="poker-room-leave-detail">
         <h3 id="poker-room-leave-title">Return to ₿IFRÖST</h3><p id="poker-room-leave-detail">Walk through the entrance mirror to return to the chamber.</p>
         <div><button type="button" data-poker="room-stay" autofocus>Stay</button><button type="button" data-poker="room-confirm">Got it</button></div>

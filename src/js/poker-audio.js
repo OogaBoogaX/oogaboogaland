@@ -1380,6 +1380,8 @@
       },
       get quartetScore() { return quartetPlaying ? BL.pokerMusicSpace.parts : null; },
       get quartetTime() { return quartetPlaying ? stream.playhead() : null; },
+      // Which program the listener hears loudest: "classical" where the High Rollers quartet outweighs the jazz, else "jazz".
+      get loudest() { return mix.strings > mix.jazz ? "classical" : "jazz"; },
       get nowPlaying() {
         if (mix.strings > mix.jazz) return quartetPlaying ? BL.pokerMusicSpace.quartet[concert.slot(stream.playhead())] : null;
         if (jazz) {

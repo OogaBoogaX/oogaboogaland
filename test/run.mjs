@@ -40337,8 +40337,8 @@ scene("poker", { label: "floor carry", query: "character=portlandhodl", steps: [
   // takes the guest past the window and off the graph, leaves the seat free in the panel, and the glass is whole again
   // within its heal time. A second guest lifted and put down leaves nothing posed, walks out through the mirror and a
   // guest comes back in through it a minute later. A third lifted and left on the way to the island (the director's
-  // debug leave contract) comes back to a room with nothing carried, flying or broken. The credits board opens with
-  // a page for every track in this edition.
+  // debug leave contract) comes back to a room with nothing carried, flying or broken. The music dialog opens on the
+  // loudest program, every track in order and the playing one marked.
   const npcs = await b.evaluate(`(async () => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCarry, M = BL.pokerModels, G = BL.pokerGlazing, out = {};
     const bots = t => P.session.tables[t].snapshot().seats.filter(p => p?.bot).length;
@@ -40434,20 +40434,18 @@ scene("poker", { label: "floor carry", query: "character=portlandhodl", steps: [
       ok: second.held && down.phase === 0 && down.quat === null && down.walking && down.pitch === 0 && down.scale === 1 && down.upright && walkedOut && !guest.root.parent && slots >= 1 && back };
     out.credits = (() => {
       P.openCredits(); B.advance(1 / 30, 1 / 30);
-      const modal = document.getElementById("board-modal"), caption = () => document.getElementById("board-caption").textContent, seen = [caption()];
-      const music = BL.pokerMusicSpace;
-      const want = P.audio.loungeTracks.map(t => '"' + t.title + '" ' + t.by);
-      if (music.recordings) want.push(...music.quartet.map(t => t.title + " · " + t.by));
+      const dialog = document.querySelector('[data-poker="music"]'), music = BL.pokerMusicSpace, np = P.audio.nowPlaying, loudest = P.audio.loudest;
+      // The dialog is the program heard loudest: the jazz floor's records, or the High Rollers quartet's movements.
+      const classical = loudest === "classical", program = classical ? music.quartet : P.audio.loungeTracks;
+      const want = program.map(t => classical ? t.composer + " · " + t.movement : t.title);
       const resting = !!music.recordings || (P.audio.quartetTime === null && P.audio.quartetScore === null);
-      const start = want.indexOf(seen[0]), open = modal.open;
-      // Opening on the current track, page through the entire program and back to that track.
-      for (let k = 0; k < want.length; k++) {
-        modal.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
-        B.advance(1 / 30, 1 / 30); seen.push(caption());
-      }
-      D.hud.closeBoard();
-      return { open, seen, want, ok: resting && open && P.audio.loungeTracks.map(t => t.key).join(",") === "swing,fourway,midnight,shadows,rain,joy,fireside,docks" && start >= 0 &&
-        P.audio.credits.length === want.length && seen.every((c, i) => c === want[(start + i) % want.length]) };
+      const rows = [...dialog.querySelectorAll("li")], seen = rows.map(r => r.querySelector("b").textContent);
+      const current = rows.filter(r => r.hasAttribute("aria-current")).map(r => r.querySelector("b").textContent);
+      const open = dialog.open, kind = dialog.dataset.kind, head = dialog.querySelector("h3").textContent;
+      // The whole program in order, the playing record marked and named in the head; closing lets it go.
+      dialog.close(); B.advance(1 / 30, 1 / 30);
+      return { open, kind, loudest, seen, want, current, head, ok: resting && open && !dialog.open && kind === loudest && P.audio.loungeTracks.map(t => t.key).join(",") === "swing,fourway,midnight,shadows,rain,joy,fireside,docks" &&
+        seen.join("|") === want.join("|") && (np ? current.join() === want[program.indexOf(np)] && head === (classical ? np.movement : np.title) : current.length === 0) };
     })();
     // Regression: Escape during the lift fell through to leaving the room; it puts the guest down instead.
     const third = liftNext(3);
@@ -40464,7 +40462,7 @@ scene("poker", { label: "floor carry", query: "character=portlandhodl", steps: [
   record("rule: the lifted guest rides over the visitor's head, squirming, and moves with them", npcs.carry.ok, JSON.stringify(npcs.carry));
   record("rule: a throw at a side pane shatters it, lets the guest fall and removes it from the graph, leaves its seat free in the panel, and the glass is whole again within its heal time", !!npcs.thrown?.ok, JSON.stringify({ aim: npcs.aim, thrown: npcs.thrown }));
   record("rule: Put down leaves nothing posed, the guest walks out through the mirror, and a guest comes back in through it a minute later", npcs.putDown.ok, JSON.stringify(npcs.putDown));
-  record("rule: the music credits board cycles through all eight jazz tracks and every quartet credit in this edition", npcs.credits.ok, JSON.stringify(npcs.credits));
+  record("rule: the music dialog lists the loudest program in order (all eight jazz tracks on the floor), the playing one marked", npcs.credits.ok, JSON.stringify(npcs.credits));
   record("regression: Space during the lift does nothing: the guest goes on up and no table view opens", npcs.spaceLift.lifting && npcs.spaceLift.npc && !npcs.spaceLift.panel, JSON.stringify(npcs.spaceLift));
   record("regression: Escape during the lift puts the guest down and leaves the visitor in the room", npcs.escLift.lifted && npcs.escLift.scene === "poker" && !npcs.escLift.leaving && npcs.escLift.phase === 0 && npcs.escLift.walking, JSON.stringify(npcs.escLift));
   // Leaving with a guest held overhead: the director's debug leave contract holds on the way out and back, and the room

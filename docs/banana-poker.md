@@ -853,8 +853,17 @@ Between jazz numbers it keeps the previous song up until one second before
 the next starts, then fades in the new credit. Long lines scroll unless you
 prefer reduced motion. Hover over the credit or focus it to pause scrolling.
 Tap the title or the brass **Music** plate on the bar to open
-the credits on that track. The board has one page per jazz recording, one for
-each hosted quartet movement when available.
+the music dialog for whichever program the Ooga hears loudest. On the jazz
+floor it is the jazz dialog, in the room's felt green. Its head names the record
+playing, its artist and its licence (a link to the licence), and the program
+lists every jazz recording in playing order. Where the High Rollers quartet
+outweighs the jazz, it is the classical dialog, in midnight blue and ivory. Its
+head names the movement, composer, work and players, with a link to the
+public-domain recording, and the program lists the four movements with their
+lengths. Both have a music level and mute. The playing row is marked with
+moving bars and follows the music, and an open dialog switches between jazz and
+classical as the Ooga walks between them. Between jazz records the head names
+the house trio; between movements it says the next one begins shortly.
 
 The speaker panel’s **Music** row controls both programs. The mix dips while a
 table’s playing view is open and briefly dips further when a hand ends at the

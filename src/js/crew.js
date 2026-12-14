@@ -518,6 +518,8 @@
         // portrait booth sets it, null to let go), and the hold it last answered, so a new one or a let-go snaps it there.
         // A hold on another floor than its Ooga's names that floor's height too (`y`, as the EntropyLab clean room's
         // viewing deck does for a pet whose Ooga is down on the lab floor): it then turns up only at that spot.
+        // A hold that says `walk` (the Ember Den lift's seats) is walked to and back from instead, and is snapped to only
+        // when the way there stays blocked.
         hold: null, held: null,
         // Its Ooga's facing, eased: an Ooga at work snaps its aim about, and the spot a step behind it would swing with it.
         yaw: NaN, realign: false, course: 0, reach: 0.3, halfWidth: 0, keeping: false, keepX: 0, keepZ: 0, keepYaw: 0 };
@@ -649,7 +651,7 @@
       // A legged companion keeps off the bed its Ooga is in: its spot is the ground beside the bed.
       const beside = node.legs && !pet.ride && ctx.petLanding && (resting || seat?.kind === "hammock") ? ctx.petLanding(r.position.x, r.position.z, true) : null;
       if (beside) { tx = beside.x; tz = beside.z; }
-      const hold = pet.hold, rehold = hold !== pet.held;
+      const hold = pet.hold, rehold = hold !== pet.held && !(hold || pet.held).walk;
       let face = hold ? hold.yaw : pet.reptile || cave.jet ? h : r.rotation.y;
       pet.held = hold;
       if (hold) { tx = hold.x; tz = hold.z; }
@@ -812,7 +814,7 @@
             // A running companion gets longer to recover before using the checked placement by its owner.
             pet.speed = 0;
             if ((pet.stuck += dt) > (canRun ? RUN.blocked : F.stuck)
-              && Math.hypot(r.position.x - pet.x, r.position.z - pet.z) > F.behind
+              && (hold?.walk || Math.hypot(r.position.x - pet.x, r.position.z - pet.z) > F.behind)
               && placePet(cave, tx, tz, level, face, spots)) {
               pet.stuck = 0;
               resetPetRun(pet);

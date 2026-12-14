@@ -13247,6 +13247,87 @@ body[data-raid-mirror] #overlay {
 #poker .poker-now input { width: 30%; min-width: 72px; height: 30px; margin: 0 6px 0 0; cursor: pointer; accent-color: var(--pk-bright); }
 body:not([data-ui="next"]):has(#poker-now:not([hidden])) .mic-note { margin-top: 41px; }
 @keyframes poker-now-in { from { opacity: 0; translate: 0 -6px; } }
+/* The lounge music dialog: a felt-lit head with the record playing (title in the era's face, the artist, its licence as a
+   link), the music level beside a big mute, then the program as numbered rows whose playing row trades its number for
+   moving bars. Only the program scrolls; the bars rest under reduced motion, between records and while muted. */
+#poker .poker-music {
+  pointer-events: auto; width: min(29rem, calc(100% - 24px)); max-height: min(46rem, calc(100dvh - 48px)); padding: 0;
+  box-sizing: border-box; display: none; flex-direction: column; overflow: hidden; color: var(--pk-text); outline: none;
+  background: var(--pk-deep); border: 1px solid var(--pk-line); border-radius: var(--ui-r);
+  box-shadow: 0 0 0 1px #0006, 0 24px 60px #000a, 0 0 42px var(--pk-soft);
+}
+#poker .poker-music[open] { display: flex; animation: poker-music-in .22s ease-out both; }
+.poker-music::backdrop { background: #080909b3; backdrop-filter: blur(2px); }
+.poker-music-hero {
+  position: relative; display: grid; gap: 4px; padding: 20px 56px 18px 22px;
+  background: radial-gradient(120% 140% at 0 0, color-mix(in srgb, var(--pk-accent) 26%, transparent), transparent 60%),
+    linear-gradient(160deg, var(--pk-feltLight, #3b7963), var(--pk-feltDark, #164332) 70%);
+  border-bottom: 1px solid var(--pk-line);
+}
+.poker-music-state { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 11px; font-weight: 700;
+  letter-spacing: .14em; text-transform: uppercase; color: var(--pk-accent); }
+.poker-music-hero h3 { margin: 0; font: 500 26px/1.15 var(--era-font, Georgia, serif); color: var(--pk-bright); overflow-wrap: anywhere; }
+.poker-music-by { margin: 0; font-size: 15px; color: var(--pk-text); opacity: .88; }
+.poker-music-work { margin: 2px 0 0; font-size: 13px; line-height: 1.4; color: var(--pk-muted); }
+/* The classical dialog: the High Rollers' moonlit ice rather than the felt, an ivory italic title and silver rules. */
+#poker .poker-music[data-kind="classical"] {
+  --pk-accent: #c9d6ee; --pk-bright: #f6f2e8; --pk-text: #ebe8e1; --pk-muted: #a9b3c9; --pk-deep: #0d1322; --pk-surface: #172038;
+  --pk-feltLight: #2c3d6b; --pk-feltDark: #10172e; --pk-line: #c9d6ee4d; --pk-soft: #c9d6ee1c;
+}
+.poker-music[data-kind="classical"] .poker-music-hero h3 { font: italic 400 30px/1.1 Baskerville, Georgia, serif; letter-spacing: .01em; }
+.poker-music[data-kind="classical"] .poker-music-by { font: 400 16px Baskerville, Georgia, serif; letter-spacing: .02em; }
+#poker .poker-music-hero .poker-music-licence { justify-self: start; margin-top: 8px; }
+#poker .poker-music-close {
+  position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; padding: 0; display: grid; place-items: center;
+  font-size: 22px; line-height: 1; color: var(--pk-bright); background: #0003; border: 1px solid var(--pk-line); border-radius: 50%; cursor: pointer;
+}
+#poker .poker-music-close:hover, #poker .poker-music-close:focus-visible { background: #0006; border-color: var(--pk-accent); }
+.poker-music-eq { display: inline-flex; align-items: flex-end; gap: 2px; width: 14px; height: 12px; }
+.poker-music-eq i { flex: 1; height: 35%; background: currentColor; }
+.poker-music-eq i:nth-child(2) { --t: .7s; --d: -.45s; height: 70%; }
+.poker-music-eq i:nth-child(3) { --t: 1.1s; --d: -.2s; height: 50%; }
+.poker-music-eq i:nth-child(4) { --t: .8s; --d: -.65s; height: 85%; }
+@media (prefers-reduced-motion: no-preference) {
+  .poker-music:not([data-silent="true"])[data-playing="true"] .poker-music-eq i { animation: poker-music-eq var(--t, .9s) ease-in-out var(--d, 0s) infinite alternate; }
+}
+@keyframes poker-music-eq { from { height: 20%; } to { height: 100%; } }
+@keyframes poker-music-in { from { opacity: 0; translate: 0 8px; scale: .98; } }
+.poker-music-level { display: flex; align-items: center; gap: 12px; padding: 12px 22px; border-bottom: 1px solid var(--pk-line);
+  background: color-mix(in srgb, var(--pk-surface) 70%, var(--pk-deep)); }
+#poker .poker-music-level .poker-mute { flex: none; width: 40px; height: 40px; padding: 0; display: grid; place-items: center;
+  color: var(--pk-bright); background: var(--pk-soft); border: 1px solid var(--pk-line); border-radius: 50%; cursor: pointer; }
+#poker .poker-music-level .poker-mute:hover, #poker .poker-music-level .poker-mute:focus-visible { border-color: var(--pk-accent); }
+#poker .poker-music-level input { flex: 1; min-width: 0; height: 30px; margin: 0; cursor: pointer; accent-color: var(--pk-accent); }
+.poker-music-level output { flex: none; min-width: 4.2em; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--pk-muted); }
+.poker-music-program { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 6px 0 10px; }
+.poker-music-program h4 { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 22px 6px;
+  font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--pk-accent); }
+.poker-music-program h4::after { content: attr(data-count); font-weight: 400; letter-spacing: .04em; text-transform: none; color: var(--pk-muted); }
+.poker-music-program ol { margin: 0; padding: 0 10px; list-style: none; }
+.poker-music-program li { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: 10px;
+  min-height: 52px; padding: 8px 12px; border-radius: var(--ui-r-in); border: 1px solid transparent; }
+.poker-music-program li[aria-current] { background: var(--pk-soft); border-color: var(--pk-line); box-shadow: inset 3px 0 var(--pk-accent); }
+.poker-music-program li > span:nth-child(2) { display: grid; gap: 3px; min-width: 0; }
+.poker-music-program b { font-size: 14px; line-height: 1.3; font-weight: 600; color: var(--pk-text); overflow-wrap: anywhere; }
+.poker-music-program li[aria-current] b { color: var(--pk-bright); }
+.poker-music-program li > span:nth-child(2) > span { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; color: var(--pk-muted); }
+.poker-music-program li .poker-music-licence { padding: 1px 7px; font-size: 10px; }
+.poker-music-n { display: grid; place-items: center; color: var(--pk-accent); }
+.poker-music-n::before { content: attr(data-n); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--pk-muted); }
+.poker-music-n .poker-music-eq, li[aria-current] .poker-music-n::before { display: none; }
+li[aria-current] .poker-music-n .poker-music-eq { display: inline-flex; }
+.poker-music-program p { margin: 6px 22px 4px; font-size: 12px; line-height: 1.45; color: var(--pk-muted); }
+#poker .poker-music-licence { display: inline-block; padding: 3px 9px; font-size: 11px; font-weight: 600; white-space: nowrap;
+  color: var(--pk-bright); text-decoration: none; background: #0003; border: 1px solid var(--pk-line); border-radius: var(--ui-r-pill); }
+#poker a.poker-music-licence:hover, #poker a.poker-music-licence:focus-visible { border-color: var(--pk-accent); background: var(--pk-soft); }
+#poker span.poker-music-licence { color: var(--pk-muted); }
+@media (max-width: 480px) {
+  #poker .poker-music { width: calc(100% - 16px); }
+  .poker-music-hero { padding: 18px 54px 16px 18px; }
+  .poker-music-hero h3 { font-size: 22px; }
+  .poker-music-level { padding: 10px 18px; }
+  .poker-music-program li { grid-template-columns: 24px minmax(0, 1fr); }
+}
 #poker [hidden] { display: none !important; }
 /* Dark glass, every Ember Den button's look (the Ember Den tab's too): a quiet translucent face mixed from the table's
    own text colour, so each era's palette carries through; one switched on ringed in green with a dot on its top left

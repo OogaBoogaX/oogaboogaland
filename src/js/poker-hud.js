@@ -608,7 +608,8 @@
       if (e.currentTarget === el && settings.contains(e.target)) return;
       const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b) && !settings.contains(b) && !(docked && docked.contains(b))) return;
       if (docked && docked.contains(b) && b.dataset.sheet) { showPane(b.dataset.sheet); return; }
-      if (b === muteMusic) { BL.sound.setMusic(BL.sound.music ? 0 : resumeLevel); return; }
+      if (b === muteMusic || b === musicMute) { BL.sound.setMusic(BL.sound.music ? 0 : resumeLevel); return; }
+      if (b === musicClose) { musicDialog.close(); return; }
       if (b.dataset.pokerChips) {
         chipStyle = Number(b.dataset.pokerChips); showChips();
         try { localStorage.setItem(CHIP_KEY, String(chipStyle)); } catch {}
@@ -649,7 +650,7 @@
     };
     const onInput = e => {
       if (e.target === slider) setAmount(slider.value);
-      else if (e.target === volume) BL.sound.setMusic(Number(volume.value) / 100);
+      else if (e.target === volume || e.target === musicVolume) BL.sound.setMusic(Number(e.target.value) / 100);
     };
     const onChange = e => {
       if (e.currentTarget === el && settings.contains(e.target)) return;
@@ -976,15 +977,24 @@
     // voice, table sounds and the concert clock alone.
     const nowLine = by("now-playing"), track = by("track");
     const muteMusic = by("music-mute"), volume = by("music-volume");
-    let resumeLevel = 1;
+    // The music dialog (`openMusic`): the record playing, the same level as the pill, and the program, its rows by key.
+    const musicDialog = by("music"), musicList = by("music-list"), musicClose = by("music-close");
+    const musicMute = by("music-dialog-mute"), musicVolume = by("music-dialog-volume"), musicLevel = by("music-dialog-level");
+    const musicRows = new Map();
+    if (hud) hud.dismissOutside(musicDialog, () => musicDialog.close());
+    let resumeLevel = 1, musicNow = null, musicKind = "jazz", musicPrograms = null;
     const syncMusic = () => {
-      const level = BL.sound.music;
+      const level = BL.sound.music, percent = String(Math.round(level * 100));
       if (level > 0) resumeLevel = level;
-      volume.value = String(Math.round(level * 100));
-      volume.setAttribute("aria-valuetext", volume.value + "%");
-      muteMusic.dataset.silent = String(!level);
-      muteMusic.title = level ? "Mute music" : "Restore music";
-      muteMusic.setAttribute("aria-label", muteMusic.title);
+      for (const [range, button] of [[volume, muteMusic], [musicVolume, musicMute]]) {
+        range.value = percent;
+        range.setAttribute("aria-valuetext", percent + "%");
+        button.dataset.silent = String(!level);
+        button.title = level ? "Mute music" : "Restore music";
+        button.setAttribute("aria-label", button.title);
+      }
+      musicLevel.textContent = level ? percent + "%" : "Muted";
+      musicDialog.dataset.silent = String(!level);
     };
     const stopMusicWatch = BL.sound.watch(syncMusic);
     syncMusic();
@@ -1007,7 +1017,7 @@
       fitCredit.observe(line);
       return line;
     };
-    const nowPlaying = song => {
+    const nowPlaying = (song, loudest = "jazz") => {
       fitCredit.disconnect();
       nowLine.hidden = !song;
       if (!song) track.replaceChildren();
@@ -1024,7 +1034,63 @@
         track.title = song.title + " · " + song.by + " · Open music credits";
         track.setAttribute("aria-label", track.title);
       }
+      musicNow = song;
+      if (musicDialog.open) { if (loudest !== musicKind) { musicKind = loudest; renderMusic(); } else showMusicNow(); }
       BL.hud.placeMic();
+    };
+    // The music dialog's head and the playing row follow the record. Between records on the jazz floor the room's synth
+    // trio plays; between the quartet's movements, the players rest.
+    const showMusicNow = () => {
+      const song = musicNow, classical = musicKind === "classical", licence = by("music-licence"), work = by("music-work");
+      by("music-state").textContent = song ? (classical ? "Now performing" : "Now playing") : classical ? "Between movements" : "Between records";
+      by("music-title").textContent = song ? (classical ? song.movement : song.title) : classical ? "The High Rollers quartet" : "The house trio";
+      by("music-by").textContent = song ? (classical ? song.composer : song.by) : classical ? "The next movement begins shortly" : "Playing live until the next record";
+      work.hidden = !(classical && song);
+      if (classical && song) work.textContent = song.work + " · " + song.by;
+      licence.hidden = !song?.url;
+      if (song?.url) { licence.href = song.url; licence.textContent = (classical ? "Public-domain recording" : song.licence) + " ↗"; }
+      musicDialog.dataset.playing = String(!!song);
+      for (const [key, row] of musicRows) {
+        if (key === song?.key) row.setAttribute("aria-current", "true"); else row.removeAttribute("aria-current");
+      }
+    };
+    const MUSIC_GROUPS = { jazz: ["Jazz floor", "record", "Level-matched 80 kbps AAC, with trims and rests."], lounge: ["Lounge", "record", CREDIT_NOTE + "."],
+      quartet: ["High Rollers quartet", "movement", "Complete public-domain performances by the Musopen String Quartet, streamed as AAC from the original FLAC. The players bow from OpenScore's CC0 transcriptions."] };
+    const musicRow = (track, n, classical) => {
+      const row = document.createElement("li"), mark = document.createElement("span"), words = document.createElement("span");
+      const title = document.createElement("b"), line = document.createElement("span"), artist = document.createElement("span");
+      mark.className = "poker-music-n"; mark.dataset.n = String(n).padStart(2, "0");
+      mark.append(musicDialog.querySelector(".poker-music-eq").cloneNode(true));
+      const link = document.createElement(track.url ? "a" : "span");
+      link.className = "poker-music-licence"; link.textContent = track.licence || "Public domain";
+      if (track.url) { link.href = track.url; link.target = "_blank"; link.rel = "noopener noreferrer"; link.referrerPolicy = "no-referrer"; link.title = track.licence + " · open the source"; }
+      title.textContent = classical ? track.composer + " · " + track.movement : track.title;
+      artist.textContent = classical ? track.work + " · " + track.length : track.by;
+      line.append(artist, link); words.append(title, line);
+      row.append(mark, words);
+      musicRows.set(track.key, row);
+      return row;
+    };
+    // The program heard loudest, as its own dialog: the jazz floor's records or the quartet's movements, in playing order.
+    const renderMusic = () => {
+      const { kind, tracks } = musicPrograms[musicKind], [name, unit, text] = MUSIC_GROUPS[kind], classical = musicKind === "classical";
+      const section = document.createElement("section"), head = document.createElement("h4"), list = document.createElement("ol"), note = document.createElement("p");
+      musicRows.clear();
+      head.textContent = name; head.dataset.count = tracks.length + " " + unit + (tracks.length === 1 ? "" : "s");
+      list.append(...tracks.map((t, i) => musicRow(t, i + 1, classical)));
+      note.textContent = text;
+      section.append(head, list, note);
+      musicList.replaceChildren(section);
+      musicDialog.dataset.kind = musicKind;
+      showMusicNow();
+    };
+    // `programs`: { jazz, classical }, each { kind: "jazz" | "lounge" | "quartet", tracks }; `loudest` names the one shown.
+    const openMusic = (programs, song, loudest) => {
+      musicPrograms = programs; musicNow = song; musicKind = loudest;
+      renderMusic();
+      if (!musicDialog.open) musicDialog.showModal();
+      musicDialog.focus();
+      musicRows.get(song?.key)?.scrollIntoView({ block: "center" });
     };
     // The dealer's face, painted once a visit from the room's own gorilla (every table's dealer looks the same).
     const setDealer = agent => BL.hud.renderFaceIcon(by("dealer-face"), null, agent, 144);
@@ -1044,12 +1110,12 @@
       held(text) {
         heldText = text; by("give-up").hidden = !text;
         if (text) by("floor-turn").textContent = text;
-      }, actions, get autoRefill() { return autoRefill.checked; }, get autoTopUp() { return autoTopUp.checked; }, get topTo() { return topTo; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setPracticeRules, closeRules() { if (rulesDialog.open) rulesDialog.close(); }, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+      }, actions, get autoRefill() { return autoRefill.checked; }, get autoTopUp() { return autoTopUp.checked; }, get topTo() { return topTo; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setPracticeRules, closeRules() { if (rulesDialog.open) rulesDialog.close(); }, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, openMusic, get musicOpen() { return musicDialog.open; }, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); if (rulesDialog.open) rulesDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet); rulesDialog.removeEventListener("cancel", cancelRules);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);
       delete el.dataset.pokerEra;
-      carry(null); nowPlaying(null); stopMusicWatch();
+      carry(null); nowPlaying(null); stopMusicWatch(); if (musicDialog.open) musicDialog.close(); musicList.replaceChildren(); musicRows.clear(); musicPrograms = null;
       clearTimeout(dealTimer); endDeal();
       if (clockSeat >= 0) seats[clockSeat].clock.hidden = true; clockSeat = -1; seatPlan.hidden = preRoot.hidden = true; setPre("");
       closeEmoteMenu(); for (let i = 0; i < seats.length; i++) showEmote(i, "");
@@ -1062,52 +1128,8 @@
       disposed = true; soundEpoch++; sound.checked = false; removeEventListener("pointerdown", wake, true); removeEventListener("keydown", wake, true); setFocused(false); foley?.dispose(); foley = null; soundChannel.release(); shuffleFree = 0; if (audio) { audio.close().catch(() => {}); audio = null; }
     } };
   };
-  // The lounge music's credits as one board for `hud.openBoard`, on the statues' placard pattern: a page a track with
-  // its three attribution lines (poker-audio.js's `credits`) and the encoding note. Made once a page.
-  const PAGE_W = 480, PAGE_H = 270, MARGIN = 28, TITLE_SCALE = 3, LINE_SCALE = 2;
+  // The lounge-only program's encoding note (the music dialog's Lounge group).
   const CREDIT_NOTE = "Re-encoded to AAC at 96 kbps; nothing cut or mixed";
-  let credits = null;
-  const wrapLine = (text, width, scale) => {
-    const font = BL.jumbotronFont, lines = [];
-    let line = "";
-    for (const word of text.split(" ")) {
-      const next = line ? line + " " + word : word;
-      if (line && font.measureText(next, scale) > width) { lines.push(line); line = word; } else line = next;
-    }
-    if (line) lines.push(line);
-    return lines;
-  };
-  const paintCredit = b => {
-    const font = BL.jumbotronFont, c2 = b.canvas.getContext("2d"), width = PAGE_W - 2 * MARGIN, [title, licence, url] = b.lines[b.index].split("\n");
-    c2.fillStyle = "#efe9dd"; c2.fillRect(0, 0, PAGE_W, PAGE_H);
-    c2.strokeStyle = BL.pokerMarble.BRASS; c2.lineWidth = 5; c2.strokeRect(9, 9, PAGE_W - 18, PAGE_H - 18);
-    let y = 30;
-    const draw = (lines, scale, color, gap) => { for (const line of lines) { font.drawText(c2, line, MARGIN, y, color, scale); y += font.GLYPH_H * scale + 6; } y += gap; };
-    // The alphabet has no double quote: the title's quotes are set as single ones. The link breaks wherever a line is full.
-    draw(wrapLine(title.replace(/"/g, "'"), width, TITLE_SCALE), TITLE_SCALE, "#2a2420", 10);
-    draw(wrapLine(licence, width, LINE_SCALE), LINE_SCALE, "#4a3f34", 8);
-    const per = Math.floor((width + font.TRACKING * LINE_SCALE) / ((font.GLYPH_W + font.TRACKING) * LINE_SCALE)), link = [];
-    for (let k = 0; k < url.length; k += per) link.push(url.slice(k, k + per));
-    draw(link, LINE_SCALE, "#4a3f34", 8);
-    draw(wrapLine(b.note, width, LINE_SCALE), LINE_SCALE, "#6b5a46", 0);
-  };
-  const creditsBoard = lines => {
-    if (credits) return credits;
-    const canvas = document.createElement("canvas");
-    canvas.width = PAGE_W; canvas.height = PAGE_H;
-    const b = credits = {
-      title: "Lounge music", help: "Tracks playing in the Ember Den. Arrow keys page through them.", lines, count: lines.length, index: 0, version: 0, canvas,
-      get caption() { return lines[b.index].split("\n")[0]; },
-      get note() {
-        const text = lines[b.index];
-        if (text.includes("Musopen String Quartet")) return "Performed by the Musopen String Quartet";
-        return text.includes("Level-matched AAC") ? "80 kbps AAC, with trims and rests" : CREDIT_NOTE;
-      },
-      go(i) { const n = Math.max(0, Math.min(lines.length - 1, Math.round(i))); if (n === b.index && b.version) return; b.index = n; paintCredit(b); b.version++; }
-    };
-    paintCredit(b); b.version = 1;
-    return b;
-  };
   // Cold Storage's frozen coin (scene-poker.js): the padlock's dialog (#htlc-lock: the hash, one input, Unlock and Close)
   // and the pretend card (#htlc-pay: a carved PAY 1 SAT, one line, one button). Nothing here pays or sends anything:
   // Unlock hands the words to the scene's `check`, Pay calls the scene's `pay`. `closed` hears a close by a button,
@@ -1143,5 +1165,5 @@
     };
     return { openLock, openPay, refuse, hold, dispose, get lockOpen() { return lock.open; }, get shown() { return lock.open || card.open; } };
   };
-  BL.pokerHud = { create, leaveWarning, holdToFold, FOLD_HOLD_MS, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, creditsBoard, CREDIT_NOTE, AUTO_KEY };
+  BL.pokerHud = { create, leaveWarning, holdToFold, FOLD_HOLD_MS, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, CREDIT_NOTE, AUTO_KEY };
 })();

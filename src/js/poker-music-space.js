@@ -56,12 +56,19 @@
     }
     return out;
   };
+  // Each movement's composer, work, movement and length, and the source page of its public-domain recording, as
+  // CREDITS.md gives them (the High Rollers' music dialog shows them).
+  const musopen = { by:"Musopen String Quartet", licence:"Public domain" }, commons = "https://commons.wikimedia.org/wiki/File:";
   const quartet = Object.freeze([
-    { key:"mozart-andante", title:"Mozart · Andante, K. 421", by:"Musopen String Quartet" },
-    { key:"borodin-notturno", title:"Borodin · Notturno", by:"Musopen String Quartet" },
-    { key:"mozart-minuetto", title:"Mozart · Minuetto, K. 421", by:"Musopen String Quartet" },
-    { key:"dvorak-lento", title:"Dvořák · Lento, Op. 96", by:"Musopen String Quartet" }
-  ]);
+    { key:"mozart-andante", title:"Mozart · Andante, K. 421", ...musopen, composer:"Wolfgang Amadeus Mozart", work:"String Quartet No. 15 in D minor, K. 421", movement:"II. Andante", length:"5:15",
+      url:commons + "Mozart_-_String_Quartet_No._15_in_D_minor,_K421_-_II._Andante_%28Musopen_String_Quartet%29.flac" },
+    { key:"borodin-notturno", title:"Borodin · Notturno", ...musopen, composer:"Alexander Borodin", work:"String Quartet No. 2 in D major", movement:"III. Notturno", length:"9:07",
+      url:commons + "Borodin_-_String_Quartet_No._2_in_D_major_-_III._Notturno._Andante_%28Musopen_String_Quartet%29.flac" },
+    { key:"mozart-minuetto", title:"Mozart · Minuetto, K. 421", ...musopen, composer:"Wolfgang Amadeus Mozart", work:"String Quartet No. 15 in D minor, K. 421", movement:"III. Minuetto", length:"4:13",
+      url:commons + "Mozart_-_String_Quartet_No._15_in_D_minor,_K421_-_III._Minuetto_%28Allegretto%29_%28Musopen_String_Quartet%29.flac" },
+    { key:"dvorak-lento", title:"Dvořák · Lento, Op. 96", ...musopen, composer:"Antonín Dvořák", work:"String Quartet No. 12 in F major, Op. 96 ‘American’", movement:"II. Lento", length:"7:51",
+      url:commons + "Dvo%C5%99%C3%A1k_-_String_Quartet_No._12_in_F_major,_Op._96_%27American%27_-_II._Lento_%28Musopen_String_Quartet%29.flac" }
+  ].map(Object.freeze));
   const macLeod = { by:"Kevin MacLeod (incompetech.com)", licence:"CC BY 4.0", url:"https://creativecommons.org/licenses/by/4.0/" };
   const otomusu = { by:"Otomusu", licence:"Otomusu terms", url:"https://www.otomusu.com/en/license/" };
   const nomads = { by:"William Ross Chernoff’s Nomads", licence:"CC BY 4.0", url:macLeod.url };
