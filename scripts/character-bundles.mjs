@@ -574,9 +574,10 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     // One lookup a branch, a few sweeps an hour: 500 branches stay well inside the app's rate limit.
     for (const branch of await gh.list("branches", 5)) {
       // Override branches act only through their PRs, never as standalone submissions; a pr-assets/ branch only
-      // holds a PR description's pictures, with no history in common with rock to compare.
+      // holds a PR description's pictures, with no history in common with rock to compare; a merge queue branch is a
+      // queued PR, whose character statuses forwardMergeGroup carries.
       if (branch.name === "rock" || branch.name.startsWith("automation/characters-") || branch.name.startsWith("automation/site-artifact-")
-        || branch.name.startsWith("pr-assets/")
+        || branch.name.startsWith("pr-assets/") || branch.name.startsWith("gh-readonly-queue/")
         || branch.name.startsWith(OVERRIDE_PREFIX)) continue;
       const prs = await gh.list(`commits/${branch.commit.sha}/pulls`);
       if (prs.some((pr) => pr.base.ref === "rock")) continue;
@@ -596,7 +597,33 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       throw new Error("Direct rock character changes cannot be quarantined after a push. Require PRs and the character checks in branch rules.");
     }
   };
-  return { ensure, intake, mergeDaily, settleDaily, refreshReviews, sweep, auditRock, deployMerged, accountRename, refreshAccountRenames, reconcileOverride, needsWriter, holdForWriter };
+  // rock's merge queue tests each PR merged onto the latest rock, and rock requires the character statuses on that
+  // commit too. The PR's own changes are what its head was checked for, so its passing results carry over: only to a
+  // commit GitHub's queue holds for that PR at that head, and for a PR changing characters only once it already
+  // contains the commit it is queued on, since those checks read rock. Anything else fails the entry with the reason.
+  const forwardMergeGroup = async (run) => {
+    const number = Number(/^gh-readonly-queue\/rock\/pr-([1-9][0-9]{0,8})-[0-9a-f]{40}$/.exec(run.head_branch || "")?.[1]);
+    if (!number || run.head_repository?.full_name !== gh.repo) throw new Error("Not a merge queue run on rock");
+    const sha = run.head_sha, pr = await gh.api(`pulls/${number}`);
+    const entry = (await gh.queue("rock"))?.find((row) => row.pullRequest.number === number);
+    if (!entry || entry.headCommit.oid !== sha || entry.pullRequest.headRefOid !== pr.head.sha) return console.log(`PR #${number} is no longer queued at ${sha}`);
+    const refuse = async (reason) => {
+      for (const context of [STATUS, BUNDLE_STATUS, IDENTITY_STATUS]) await status(sha, context, "failure", reason);
+    };
+    const commit = await gh.api(`commits/${sha}?per_page=1`);
+    if (commit.parents.length !== 2 || commit.parents[1].sha !== pr.head.sha) return refuse("The queued commit does not merge this PR's head");
+    const latest = new Map();
+    for (const row of await gh.list(`commits/${pr.head.sha}/statuses`)) if (!latest.has(row.context)) latest.set(row.context, row);
+    const passed = (context) => latest.get(context)?.state === "success" && latest.get(context).creator?.login === bot;
+    const runs = (await gh.api(`commits/${pr.head.sha}/check-runs?check_name=${encodeURIComponent(IDENTITY_STATUS)}&filter=latest`)).check_runs
+      .filter((check) => check.app?.slug === "github-actions");
+    const identity = passed(IDENTITY_STATUS) || runs.length > 0 && runs.every((check) => check.conclusion === "success");
+    if (!passed(STATUS) || !passed(BUNDLE_STATUS) || !identity) return refuse(`PR #${number}'s head has not passed the character checks`);
+    if (!["ahead", "identical"].includes((await gh.api(`compare/${commit.parents[0].sha}...${pr.head.sha}?per_page=1`)).status)
+      && (await gh.list(`pulls/${number}/files`, 30)).some(touchesCharacters)) return refuse("Character changes are checked against rock as it is: Update branch, then queue again");
+    for (const context of [STATUS, BUNDLE_STATUS, IDENTITY_STATUS]) await status(sha, context, "success", `Carried from PR #${number} at ${pr.head.sha.slice(0, 7)}`);
+  };
+  return { ensure, intake, mergeDaily, settleDaily, refreshReviews, sweep, auditRock, deployMerged, accountRename, refreshAccountRenames, reconcileOverride, needsWriter, holdForWriter, forwardMergeGroup };
 };
 
 export const runAccountRenameChecks = async (coordinator, event) => {
@@ -612,7 +639,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
   if (process.env.GITHUB_EVENT_NAME === "workflow_dispatch" && (!isOperator(event.sender)
     || !OPERATORS.some((operator) => operator.login === process.env.GITHUB_TRIGGERING_ACTOR))) throw new Error("Only w-s-bitcoin and 2140data may operate manual automation runs");
-  if (process.argv.includes("--inspect")) {
+  if (process.argv.includes("--inspect") && event.workflow_run?.event === "merge_group") {
+    // Statuses only: a queued commit never needs the writer.
+    await coordinator.forwardMergeGroup(event.workflow_run);
+    appendFileSync(process.env.GITHUB_OUTPUT, "write=false\n");
+  } else if (process.argv.includes("--inspect")) {
     const write = process.env.CHARACTER_ACCOUNT_RENAMES_ONLY === "true" || !event.pull_request
       || await coordinator.needsWriter(event.pull_request.number);
     if (write && process.env.CHARACTER_ACCOUNT_RENAMES_ONLY !== "true") await coordinator.holdForWriter(event);

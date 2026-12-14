@@ -6,9 +6,10 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, edited, closed]
   workflow_run:
     # The second name is the first one's old name, which branches cut before the rename still push under.
-    # The last two drive the data lane's hourly merge without waiting on a schedule: its own unit lane passing, and each
-    # page build on rock. The inspect job lets through only the data bundle's successful test runs.
-    workflows: [Signal character changes, Character submission push, Unit tests, Publish the built page]
+    # The next two drive the data lane's hourly merge without waiting on a schedule: its own unit lane passing, and each
+    # page build on rock. The inspect job lets through only the data bundle's successful test runs. The last carries a PR's
+    # character statuses onto the commit rock's merge queue tests for it, in the inspect job alone.
+    workflows: [Signal character changes, Character submission push, Unit tests, Publish the built page, Signal merge queue]
     types: [completed]
   schedule:
     # The data lane's hourly gate, and recovery of API failures and superseded pending events. GitHub delivers only a

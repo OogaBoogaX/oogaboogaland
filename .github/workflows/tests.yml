@@ -2,6 +2,8 @@ name: Unit tests
 
 on:
   pull_request:
+  # rock's merge queue: the unit lane on each PR merged onto the latest rock, as rock requires.
+  merge_group:
   workflow_dispatch:
 
 permissions:
@@ -86,15 +88,16 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      # The rename check compares against the PR's base commit, the only history anything here reads.
+      # The rename check compares against the PR's base commit (in the merge queue, the commit it is queued on), the
+      # only history anything here reads.
       - &rename
         name: Refresh the deployment snapshot for a pinned account rename
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: |
           git fetch --no-tags --depth=1 origin "$CHARACTER_SNAPSHOT_BASE"
           node scripts/account-rename-snapshot.mjs
         env:
-          CHARACTER_SNAPSHOT_BASE: ${{ github.event.pull_request.base.sha }}
+          CHARACTER_SNAPSHOT_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
       - name: Run this part
         run: npm run test:unit
         env:

@@ -312,6 +312,16 @@ whole unit lane, and `rock` moves many times an hour. Its due merge updates the
 branch, waits for that head's checks and merges it. The manual lanes keep their head
 current as before. Conflicts or failed checks keep PRs open.
 Nothing force-pushes `rock` or bypasses required checks.
+
+Other PRs reach `rock` through its merge queue, which tests each one merged onto
+the latest `rock` and requires the character statuses on that commit too. The
+no-permission **Signal merge queue** workflow wakes the coordinator's inspect job
+(`forwardMergeGroup`), which posts them only on a commit GitHub's queue holds
+for that PR at its current head, and only when the head itself carries passing
+results: intake and bundle safety from the App, identity from the App or the
+Actions checker. A PR that changes character files is carried only once it
+already contains the commit it is queued on, since those checks read `rock`;
+otherwise the queue entry fails asking for Update branch.
 When unrelated changes advance `rock`, the coordinator updates the bundle branch through
 GitHub's expected-head update API and waits for fresh checks. A manual bundle's
 new head also requires a new approval.
@@ -378,8 +388,11 @@ Setup uses an owner-approved GitHub App registration and GitHub CLI/API:
    coordinator requests only its needed permissions; the separate artifact job
    requests Contents and Commit statuses write plus Pull requests read to recheck
    queued identities. Neither imports PR code.
-3. Protect `rock`: require PRs, an up-to-date base, and **Character identity ownership**,
-   **Character intake**, **Character bundle safety**. Bind intake and safety to
+3. Protect `rock`: require PRs and **Character identity ownership**,
+   **Character intake**, **Character bundle safety**, and merge through a merge
+   queue (a ruleset whose only rule is the queue, with the App as its one bypass
+   actor, so the bundle merges and the generated artifact commit still land)
+   instead of requiring an up-to-date base. Bind intake and safety to
    the installed App. Identity is emitted by the read-only Actions checker for
    source PRs and by the App for validated bundles and generated artifacts.
    Restrict human push/merge authority to the two operators and allow the installed

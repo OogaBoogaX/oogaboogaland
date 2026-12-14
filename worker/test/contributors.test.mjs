@@ -1951,3 +1951,34 @@ test("a bundle head is the bot's, or a maintainer's Update branch over it whose 
   assert.equal(await trusted(top), false, "at most MAINTAINER_UPDATES stacked");
   assert.ok(asked > 0);
 });
+
+test("rock's merge queue gets a PR's character statuses only for the commit GitHub queued for that head", async () => {
+  const bot = "private-app[bot]", repo = "example/land", head = "a".repeat(40), base = "b".repeat(40), queued = "c".repeat(40);
+  const run = { head_branch: `gh-readonly-queue/rock/pr-7-${base}`, head_sha: queued, head_repository: { full_name: repo } };
+  const f = { entries: [{ headCommit: { oid: queued }, pullRequest: { number: 7, headRefOid: head } }], compare: "ahead", files: [{ filename: "src/js/hud.js" }],
+    statuses: [{ context: "Character intake", state: "success", creator: { login: bot } }, { context: "Character bundle safety", state: "success", creator: { login: bot } }],
+    identity: [{ app: { slug: "github-actions" }, conclusion: "success" }], posted: [] };
+  const gh = { repo, queue: async () => f.entries,
+    list: async (url) => url === `commits/${head}/statuses` ? f.statuses : url === "pulls/7/files" ? f.files : assert.fail(url),
+    api: async (url, method, data) => {
+      if (url === "pulls/7") return { number: 7, head: { sha: head } };
+      if (url === `commits/${queued}?per_page=1`) return { parents: [{ sha: base }, { sha: head }] };
+      if (url.startsWith(`commits/${head}/check-runs`)) return { check_runs: f.identity };
+      if (url === `compare/${base}...${head}?per_page=1`) return { status: f.compare };
+      if (url === `statuses/${queued}` && method === "POST") { f.posted.push(`${data.context}:${data.state}`); return {}; }
+      throw new Error(`Unexpected API call ${url}`);
+    } };
+  const forward = async () => { f.posted = []; await createCoordinator(gh, bot).forwardMergeGroup(run); return f.posted; };
+  const all = (state) => ["Character intake", "Character bundle safety", "Character identity ownership"].map((context) => `${context}:${state}`);
+  assert.deepEqual(await forward(), all("success"), "a cleared PR's results carry onto its queued commit");
+  f.compare = "diverged";
+  assert.deepEqual(await forward(), all("success"), "a PR changing no characters needs no update");
+  f.files = [{ filename: "src/characters/owner.js" }];
+  assert.deepEqual(await forward(), all("failure"), "character changes are only carried once current with the queue's base");
+  f.compare = "ahead";
+  f.statuses = [{ context: "Character intake", state: "success", creator: { login: "someone" } }, ...f.statuses.slice(1)];
+  assert.deepEqual(await forward(), all("failure"), "only the App's own intake result counts");
+  f.entries = [{ headCommit: { oid: "d".repeat(40) }, pullRequest: { number: 7, headRefOid: head } }];
+  assert.deepEqual(await forward(), [], "nothing is posted on a commit the queue does not hold for this PR");
+  await assert.rejects(createCoordinator(gh, bot).forwardMergeGroup({ ...run, head_branch: "gh-readonly-queue/main/pr-7-x" }), /Not a merge queue run/);
+});
