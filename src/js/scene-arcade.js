@@ -2233,7 +2233,10 @@
     ghostEntry = BL.ghostEntry.create({ root, camera, npcSync: ghostChannel, addTarget, removeTarget, hud, fx, attach: attachHunt,
       heraldAt: (now) => heraldAt(now, ARENA.x, HAUNT.y, ARENA.z), heraldHeight: HERALD_HEIGHT, tapWakes: true });
     // The driven Ooga's own footsteps, heard by this page alone (footsteps.js).
-    footsteps = BL.footsteps.create();
+    footsteps = BL.footsteps.create(null, (x, feet, z) => {
+      if (z < HALL.back || x > HALL.halfW) return "stone";
+      return feet > 0.05 ? "wood" : "dirt";
+    });
     hireCrew();
     hangFame();
     for (const kind of BL.game.ARCADE_KINDS) if (kind !== "hockey") scoreSubscriptions.push(BL.highscores.watch(kind, () => refreshScores(kind)));

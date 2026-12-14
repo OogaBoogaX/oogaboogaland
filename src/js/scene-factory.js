@@ -2006,7 +2006,7 @@
     // Other signed-in players in the hall, as the Oogas they drive.
     remotes = BL.remotePlayers.create({ root, crew: people, fx, unarmed: true });
     // The driven Ooga's own footsteps, heard by this page alone (footsteps.js).
-    footsteps = BL.footsteps.create();
+    footsteps = BL.footsteps.create(null, (x, feet) => feet > LEVEL.pit + 0.05 ? "wood" : "stone");
     // The hall's own sound: its machines at work and every event where it happens (factory-audio.js).
     audio = BL.factoryAudio.create(SPOTS);
     if (conduitIn) audio.cue("portal", CONDUIT_ARRIVAL.position.x, CONDUIT_ARRIVAL.position.y + 1.2, CONDUIT_ARRIVAL.position.z);

@@ -2845,7 +2845,7 @@
       f.sticks=(turn<0?outgoing:incoming).kit==="sticks";
     }
 
-    // Keep the trumpet in both hands between Swing and Four-Way. For
+    // Keep the trumpet in both hands between open trumpet numbers. For
     // a change of horn, leave time to step back before the next reach.
     const same=outgoing.horn==="trumpet" && incoming.horn==="trumpet";
     f.hornTime=track.horn?Math.min(t+breaks[track.key].lift,remaining+61+cue.horn):-Infinity;

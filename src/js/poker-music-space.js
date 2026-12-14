@@ -67,7 +67,7 @@
     ["fourway", "Four-Way", "trumpet", nomads, 104, "electric", "sticks"],
     ["midnight", "Saxophone at the Midnight Bar", "sax", otomusu, 80, "upright", "brushes"],
     ["shadows", "In Shadows", "trumpet", nomads, 78, "electric", "sticks"],
-    ["rain", "Rain at the Detective Agency", "muted", otomusu, 72, "upright", "brushes"],
+    ["rain", "Rain at the Detective Agency", "trumpet", otomusu, 72, "upright", "brushes"],
     ["joy", "Joy", null, peters, 184, "upright", "sticks"],
     ["fireside", "Fireside Jazz on a Snowy Night", "muted", otomusu, 81, "upright", "brushes"],
     ["docks", "Night on the Docks - Sax", "sax", macLeod, 0, null, null]

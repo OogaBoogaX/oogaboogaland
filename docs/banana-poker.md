@@ -700,8 +700,9 @@ Rollers lift. They change instruments during five-second breaks, then take
 fifteen seconds after the closing duet before the whole set repeats.
 Each player settles after their own last phrase. The bass change, stick
 exchange and horn pickup start at different points in each break.
-Between Late Night Swing Lounge and Four-Way the trumpeter keeps the
-same horn low in both hands. The pianist brings each hand over its first
+The trumpeter keeps the horn low in both hands between Late Night Swing
+Lounge and Four-Way and again between In Shadows and Rain at the
+Detective Agency. The pianist brings each hand over its first
 chord separately. The opening notes stay on the recording’s clock, even
 when several players come in together.
 
@@ -711,7 +712,7 @@ when several players come in together.
 | Four-Way | Trumpet | Electric | Sticks |
 | Saxophone at the Midnight Bar | Tenor sax | Upright | Brushes |
 | In Shadows | Trumpet | Electric | Sticks |
-| Rain at the Detective Agency | Muted trumpet | Upright | Brushes |
+| Rain at the Detective Agency | Trumpet | Upright | Brushes |
 | Joy | Rest | Upright | Sticks |
 | Fireside Jazz on a Snowy Night | Muted trumpet | Upright | Brushes |
 | Night on the Docks - Sax | Tenor sax | Rest | Rest |
@@ -776,7 +777,7 @@ splashes and closes them again. The trumpeter holds the horn below the mouth for
 the piano intro and long piano break, raising it before the next entrance.
 On Rain at the Detective Agency both brushes sweep separate halves of
 the snare. The right brush moves to the ride bell for the ringing accents.
-The trumpeter holds the muted horn low in both hands during the piano
+The trumpeter holds the horn low in both hands during the piano
 break from 1:06 to 1:49 and raises it before the first note back.
 On Joy the right hand keeps the ride pulse, moving between the bow,
 bell and edge. It joins the left for short snare fills. The left foot closes

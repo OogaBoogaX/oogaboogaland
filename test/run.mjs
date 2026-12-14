@@ -8431,8 +8431,15 @@ const environmentSoundChecks = async () => {
     setValueAtTime(v) { this.value = v; this.calls++; }, exponentialRampToValueAtTime(v) { this.value = v; this.calls++; }, cancelScheduledValues() {} });
   const node = () => ({ gain: param(), frequency: param(), Q: param(), connect() {}, disconnect() {}, start() {} });
   class AudioContext {
-    constructor() { this.state = "running"; this.currentTime = 0; this.sampleRate = 100; this.destination = {}; this.gains = []; this.events = new Map(); contexts.push(this); }
+    constructor() { this.state = "running"; this.currentTime = 0; this.sampleRate = 100; this.destination = {}; this.gains = []; this.curves = []; this.voices = 0; this.events = new Map(); contexts.push(this); }
     createGain() { const n = node(); this.gains.push(n); return n; }
+    createConstantSource() {
+      const n = node();
+      n.offset = param();
+      n.offset.setValueCurveAtTime = values => this.curves.push(values);
+      this.voices++;
+      return n;
+    }
     createBuffer() { return { getChannelData: () => new Float32Array(100) }; }
     createBufferSource() { return node(); }
     createBiquadFilter() { return node(); }
@@ -8454,6 +8461,27 @@ const environmentSoundChecks = async () => {
   const countsQuiet = feet.steps === 3;
   feet.dispose(); const calls = master.gain.calls;
   sound.toggle(); const released = master.gain.calls === calls;
+  const floors = ["grass", "dirt", "stone", "wood"], samples = [];
+  const walk = footsteps.create(null, (x, y, z) => { samples.push([x, y, z]); return floors[x]; });
+  const position = { x: 0, y: 4, z: 2 };
+  const body = { root: { position }, baseY: 1, act: { phase: 0 }, hop: 0 };
+  walk.update(body);
+  for (let i = 0; i < 36; i++) {
+    position.x = i % floors.length;
+    body.act.phase = (i + 1.1) * Math.PI;
+    walk.update(body);
+    walk.update(body);
+  }
+  const stepContext = contexts.at(-1), curves = stepContext.curves;
+  const peaks = curves.map(curve => curve.reduce((p, v) => Math.max(p, Math.abs(v)), 0) * stepContext.gains[0].gain.value);
+  walk.dispose();
+  record("footsteps: sample at foot height once per plant and reuse eight quiet barefoot takes per floor on two voices",
+    samples.length === 36 && samples.every(([x, y, z], i) => x === i % floors.length && y === 3 && z === 2)
+      && stepContext.voices === 2 && curves.length === 36 && new Set(curves).size === 32
+      && curves.slice(32).every((curve, i) => curve === curves[i])
+      && curves.every(curve => curve[0] === 0 && curve.at(-1) === 0)
+      && peaks.every(v => v > 0 && v < 0.014) && stepContext.state === "closed",
+    JSON.stringify({ samples, voices: stepContext.voices, peaks }));
   const fx = new AudioContext(), output = sound.output(fx), reused = output === sound.output(fx);
   writable = false; sound.setMuted(true);
   const blockedStorage = sound.muted && output.gain.value === 0;

@@ -1460,7 +1460,7 @@
       petLanding: (x, z, lying) => hammock.landing(x, z, lying) };
     crew = shared.crew = crewMod.create(shared);
     buildProps();
-    footsteps = BL.footsteps.create();
+    footsteps = BL.footsteps.create(null, () => "grass");
     pilot.bind(shared);
     cave = crew.cavemen.get(entry.name);
     crew.configureWeapon(cave, 0, "unlimited");

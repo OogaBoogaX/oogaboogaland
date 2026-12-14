@@ -749,6 +749,14 @@
   let poolEffectsActive = false, poolCameraActive = false, poolEffectsTime = 0;
   // The driven Ooga's own footsteps, heard by this page alone (footsteps.js).
   let footsteps = null, petReactions = null;
+  const footSurface = (x, feet, z) => {
+    // The painted paths and lawn belong to the top of a column, never the rooms below.
+    if (island.onLand(x, z) && Math.abs(feet - island.surfaceAt(x, z)) <= island.unit) {
+      if (island.isPath(x, z)) return "dirt";
+      if (island.isGrassAt(x, z, feet)) return "grass";
+    }
+    return mempoolIsland.footSurface(x, feet, z);
+  };
   let weather = null, unsubscribeMempool = null, unsubscribeChain = null, mempoolIsland = null, timechainIsland = null, bifrostIsle = null, repoIsland = null;
   // Decorative motion follows the view or the driven character, with room between waking and resting.
   const effectPointNear = (p, x, y, z, radius2) => (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2 <= radius2;
@@ -3428,12 +3436,31 @@
     const solidAt = (wx, wy, wz) => L.solidAt(localX(wx, wz), wy - place.y, localZ(wx, wz));
     // The camera's near-plane rock fill uses the same voxels and palette as the visible island shell.
     const rockSource = site.ground.geometry.cutawaySource;
-    const rockMaterialAt = (wx, wy, wz) => {
+    const materialIdAt = (wx, wy, wz) => {
       const i = Math.floor((localX(wx, wz) - L.ORIGIN.x) / L.UNIT);
       const j = Math.floor((wy - place.y - L.ORIGIN.y) / L.UNIT);
       const k = Math.floor((localZ(wx, wz) - L.ORIGIN.z) / L.UNIT);
-      return i < 0 || j < 0 || k < 0 || i >= L.SX || j >= L.SY || k >= L.SZ ? null
-        : rockSource.palette[rockSource.data[(i * L.SY + j) * L.SZ + k]] || null;
+      return i < 0 || j < 0 || k < 0 || i >= L.SX || j >= L.SY || k >= L.SZ ? 0
+        : rockSource.data[(i * L.SY + j) * L.SZ + k];
+    };
+    const rockMaterialAt = (wx, wy, wz) => rockSource.palette[materialIdAt(wx, wy, wz)] || null;
+    const footSurface = (wx, feet, wz) => {
+      const x = localX(wx, wz), z = localZ(wx, wz), y = feet - place.y, along = z - place.bridgeLocalZ;
+      if (Math.abs(x) <= S.width / 2 && along >= S.deckStart && along <= S.span
+        && Math.abs(y - P.deckY(along / S.span)) < 0.2) return "wood";
+      if (!overAt(wx, wz)) return "stone";
+      // The small plank crossings sit just above the channels in the ring path.
+      if (Math.abs(y - L.LEVEL.ground) < 0.1) {
+        for (const crossing of site.crossings) {
+          const dx = x - crossing.position.x, dz = z - crossing.position.z;
+          const c = Math.cos(crossing.rotation.y), s = Math.sin(crossing.rotation.y);
+          if (Math.abs(dx * c - dz * s) <= P.CROSSING.length / 2 && Math.abs(dx * s + dz * c) <= P.CROSSING.width / 2) return "wood";
+        }
+      }
+      const id = materialIdAt(wx, feet - L.UNIT / 2, wz), m = L.M;
+      if (id === m.grass || id === m.grassDark || id === m.nest) return "grass";
+      if (id === m.path || id === m.mud || id === m.bed) return "dirt";
+      return "stone";
     };
     const turned = Math.abs(cos), across = Math.abs(sin);
     const boxIn = (test) => (minX, minY, minZ, maxX, maxY, maxZ) => {
@@ -3447,7 +3474,7 @@
     // Sync once; later searches must not observe visitors, tree animations or this visit's visibility changes.
     sleepSolids.sync();
     const sleepClear = (x, y, z) => sleepSolids.segmentClear(x, y, z, x, y, z, 0.15, 1.5);
-    return { site, place, centre, groundAt, rainAt, rainHit, wake, worldX, worldZ, localX, localZ, cos, sin, claimGround, wildlife, water, paintings, overAt, coveredAt, billboardOccludes, sightClear, solidAt, rockMaterialAt, boxSolid, boxClear, floatAt, afloat, walked, sleepClear, layout: L, preview,
+    return { site, place, centre, groundAt, footSurface, rainAt, rainHit, wake, worldX, worldZ, localX, localZ, cos, sin, claimGround, wildlife, water, paintings, overAt, coveredAt, billboardOccludes, sightClear, solidAt, rockMaterialAt, boxSolid, boxClear, floatAt, afloat, walked, sleepClear, layout: L, preview,
       get effectsActive() { return poolEffectsActive; } };
   };
   const nearPoolEffects = (p, radius) => {
@@ -11920,7 +11947,7 @@
     if (factoryMouth?.hall) factoryMouth.hall.resume();
     if (factoryMouth?.roofWindow) factoryMouth.roofWindow.resume();
     weather = weatherMod.create({ root, renderer, camera, heightAt: mempoolIsland.rainAt, fx, onRain: mempoolIsland.rainHit, centre: mempoolIsland.centre });
-    footsteps = BL.footsteps.create();
+    footsteps = BL.footsteps.create(null, footSurface);
     petReactions = BL.petReactions.create();
     hubScene.debug.weather = weather;
     hubScene.debug.petReactions = petReactions;
@@ -12402,7 +12429,7 @@
     shared.renderOpts = RENDER_OPTS;
     fx = shared.fx = fxMod.create(shared);
     weather = weatherMod.create({ root, renderer, camera, heightAt: mempoolIsland.rainAt, fx, onRain: mempoolIsland.rainHit, centre: mempoolIsland.centre });
-    footsteps = BL.footsteps.create();
+    footsteps = BL.footsteps.create(null, footSurface);
     petReactions = BL.petReactions.create();
     // The snapshot outlives the visit, so a re-entered hub opens in the weather it left.
     weather.apply(chain.snapshot);

@@ -121,6 +121,22 @@
     if(nature)c.fillText(`Nature: ${nature.stats.visible}/${nature.stats.total} · seed ${nature.stats.seed}`,20,227);c.restore();
   };
   const before={x:0,y:0,z:0},after={x:0,y:0,z:0};
+  const nearPath = (path, x, z, radius2) => {
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i], dx = b[0] - a[0], dz = b[1] - a[1], length = dx * dx + dz * dz;
+      const t = length ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / length)) : 0;
+      if ((x - a[0] - dx * t) ** 2 + (z - a[1] - dz * t) ** 2 < radius2) return true;
+    }
+    return false;
+  };
+  // Use the authored path widths and ground under the feet. Raised structures and rooms have hard floors.
+  const footSurface = (x, feet, z) => {
+    if (interiors.active || Math.abs(feet - land.heightAt(x, z)) > 0.1) return "stone";
+    if (nearPath(land.waterfront, x, z, 3.3 ** 2)) return "stone";
+    for (const lane of land.lanes) if (nearPath(lane, x, z, 1.75 ** 2)) return "stone";
+    if (nearPath(land.trail, x, z, 2.5 ** 2) || feet < 1.5 || BL.dsbCoast.beach(x, z) > 0.5) return "dirt";
+    return feet > 23 ? "stone" : "grass";
+  };
   const nearGate=()=>avatar&&Math.hypot(avatar.root.position.x+45,avatar.root.position.z+44)<10;
   // In as it left the last scene (pilot.js `arrive`): view, combat, and the look, pitch and zoom the navigate keeps. DSB
   // Land has no weapons, so what it came in with waits parked until it leaves. Building doors keep the visitor's view too.
@@ -292,7 +308,7 @@
     crew.setJetpackOwnership(avatar,true,BL.hubModels.jetpack(),BL.hubModels.jetFlame());
     crew.wearJetpack(avatar,BL.hubModels.jetpack(),BL.hubModels.jetFlame());
     remotes=BL.remotePlayers.create({root,crew,fx,unarmed:true,visible:rec=>rec.zone===voiceZone()&&(!entrance||entrance.phase==="done")});
-    footsteps=BL.footsteps.create(); // The driven Ooga's own footsteps, heard by this page alone (footsteps.js).
+    footsteps=BL.footsteps.create(null, footSurface);
     document.addEventListener("focusin",sheetFocus,{signal:ctx.signal});
     Object.assign(avatar.root.position,{x:-45,y:land.heightAt(-45,-43)+avatar.baseY,z:-43});avatar.root.rotation.y=0;
     Object.assign(hooks,pilot.hooks);hud.onAction(action);hud.onPreset(presetView);
@@ -632,11 +648,7 @@
     return { title: "DSB Land", bounds, points, origin: { x: pilot.orbit.target.x, z: pilot.orbit.target.z },
       surfaceAt: (x, z) => { if (!land) return NaN; const h = land.groundAt(x, z); return h >= BL.dsbCoast.LEVEL ? h : NaN; },
       isPath: (x, z) => {
-        for (const path of paths) for (let i = 1; i < path.length; i++) {
-          const a = path[i - 1], b = path[i], dx = b[0] - a[0], dz = b[1] - a[1], length = dx * dx + dz * dz;
-          const t = length ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / length)) : 0;
-          if ((x - a[0] - dx * t) ** 2 + (z - a[1] - dz * t) ** 2 < 1.5) return true;
-        }
+        for (const path of paths) if (nearPath(path, x, z, 1.5)) return true;
         return false;
       }
     };
