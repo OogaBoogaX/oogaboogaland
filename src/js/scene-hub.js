@@ -7896,7 +7896,8 @@
       // On the bridge, square to the closed doors with the keypad in reach; a look sees them from further out.
       const T = timechainIsland, site = T.place;
       yaw = site.ry;
-      x = T.worldX(1.55, 14.95); z = T.worldZ(1.55, 14.95);
+      const approach = BL.timechainModels.SPOTS.WAIT.z;
+      x = T.worldX(1, approach); z = T.worldZ(1, approach);
       setVec(target, T.worldX(1.75, 12.7), site.y + 2.1, T.worldZ(1.75, 12.7));
       pitch = player ? 0.1 : 0.06;
       dist = player ? 5 : 9;

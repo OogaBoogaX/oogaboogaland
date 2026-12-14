@@ -33110,6 +33110,12 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
     const target = await b.send("Runtime.evaluate", { expression: "window", objectGroup: "entry-hold-listeners" });
     const listeners = await b.send("DOMDebugger.getEventListeners", { objectId: target.result.result.objectId });
     const touch = listeners.result.listeners.filter(listener => ["touchstart", "touchmove"].includes(listener.type) && listener.useCapture);
+    // The page also wakes an idle connection on touchstart. Identify that listener by its actual callback.
+    const wake = await b.send("Runtime.callFunctionOn", {
+      objectId: target.result.result.objectId, arguments: touch.map(listener => ({ objectId: listener.handler.objectId })),
+      functionDeclaration: "function (...handlers) { return handlers.map(fn => fn === this.BL.net.wake); }", returnByValue: true
+    });
+    const idle = touch.filter((_, i) => wake.result.result.value[i]);
     await b.send("Runtime.releaseObjectGroup", { objectGroup: "entry-hold-listeners" });
     held = await b.evaluate(`(() => {
       const S = __entryHold, map = document.getElementById("destination-hud"), mode = document.getElementById("mode-hud"), canvas = document.getElementById("scene");
@@ -33138,7 +33144,8 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
         inert: [...document.querySelectorAll('[data-scene="hub"], #sheet, #equipment-hud, .joysticks, #act')].every(el => el.inert) };
     })()`);
     // Each type has the director gate, the leak probe, and one tracker for each joystick.
-    held.passiveTouch = ["touchstart", "touchmove"].every(type => touch.filter(listener => listener.type === type).length === 4)
+    held.passiveTouch = idle.length === 1 && idle[0].type === "touchstart"
+      && ["touchstart", "touchmove"].every(type => touch.filter(listener => listener !== idle[0] && listener.type === type).length === 4)
       && touch.every(listener => listener.passive);
     await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });
     await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", text: " " });
@@ -34541,10 +34548,11 @@ const sphereApproach = { name: "timechain approach", why: "playthrough: an Ooga 
     }
     path &&= samples > 20 && Math.hypot(route[0].x, route[0].z) < B.path.ringOuterRadius;
     const at = c.root.position;
-    return { name: c.traits.name, fromDoors: local(at) - SP.THRESHOLD, across: Math.abs((at.x - p.x) * T.cos - (at.z - p.z) * T.sin), feet: at.y - c.baseY, floor: p.y, failures, path,
+    return { name: c.traits.name, fromDoors: local(at) - SP.THRESHOLD, keypad: T.gate.nearKeypad(at.x, at.y - c.baseY + 1.1, at.z),
+      across: Math.abs((at.x - p.x) * T.cos - (at.z - p.z) * T.sin), feet: at.y - c.baseY, floor: p.y, failures, path,
       edge: S.supportAt(edgeX, edgeZ, p.y, p.y, c), area: document.getElementById("area-label") ? document.getElementById("area-label").textContent : "", x: at.x, z: at.z };
   })()`);
-  record("timechain approach: the Ooga arrives on the bridge square to the closed doors, both shores are walkable to them and the edge has no invisible floor", result.name === "portlandhodl" && result.fromDoors > 1.5 && result.fromDoors < 4.5 && result.across < 1.2 && Math.abs(result.feet - result.floor) < 0.12 && !result.failures.length && result.edge < -50, JSON.stringify(result));
+  record("timechain approach: the Ooga arrives on the bridge square to the closed doors, both shores are walkable to them and the edge has no invisible floor", result.name === "portlandhodl" && result.fromDoors > 1.5 && result.fromDoors < 4.5 && result.across < 1.2 && result.keypad && Math.abs(result.feet - result.floor) < 0.12 && !result.failures.length && result.edge < -50, JSON.stringify(result));
   record("timechain approach: the painted path connects the meadow ring to the bridge over the terraces", result.path);
   await holdKey(b, "d", 0.4);
   const moved = await b.evaluate(`(() => { const c = __ooga.pilot.player; return { x: c.root.position.x, z: c.root.position.z, feet: c.root.position.y - c.baseY }; })()`);
@@ -59310,7 +59318,7 @@ const terrainCacheChecks = async () => {
       && restored === true && hit.restored() === 1 && result.credit === 1100 && result.hitWorkers === 0 && result.hitFill === null
       && unavailable === false && result.noneSource === "unavailable" && result.noneFill === null, JSON.stringify(result));
 };
-// terrain-snapshot.js is a hand-kept copy of terrain.js's queries, for the Worker build. The directly built island
+// The Worker snapshot and direct build share ground and collision queries. The directly built island
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
 // IndexedDB's codec), must answer exactly as the direct build does on a seeded sample of every query.
 // The golden is the island as it was built before the snapshot existed, since given EntropyLab's white floor.
@@ -59368,12 +59376,9 @@ const terrainParityChecks = (BL, island) => {
   record("terrain parity: the island keeps its golden digest, its Worker snapshot survives a structured clone and validation with the same mesh, and every snapshot query answers a seeded sample exactly as terrain.js does",
     direct === TERRAIN_GOLDEN && snapshotDigest === direct && slices > 0 && !mismatches.length && !missing.length && total > 100000,
     JSON.stringify({ direct, golden: TERRAIN_GOLDEN, snapshotDigest, slices, total, missing, mismatches }));
-  const voxelPaths = ["terrain.js", "terrain-snapshot.js"].map(name => {
-    const source = readFileSync(join(root, "src/js", name), "utf8"), match = source.match(/const voxelSegmentClearAt =[\s\S]*?const hullBox/);
-    return { name, typed: !!match && match[0].includes("segmentBoxQueryClear(") && !match[0].includes("segmentBoxClear(") };
-  });
+  const sweeps = [island, restored].map(built => String(built.voxelSegmentClearAt));
   record("terrain collision: direct and Worker-restored voxel sweeps use caller-owned typed box queries instead of the allocating scalar adapter",
-    voxelPaths.every(path => path.typed), JSON.stringify(voxelPaths));
+    sweeps[0] === sweeps[1] && sweeps.every(source => source.includes("segmentBoxQueryClear(") && !source.includes("segmentBoxClear(")));
 };
 // Repo Island (repo-island-data.js, repo-island-models.js, repo-feed.js): the list the page and the Worker share, the
 // island laid out from it, and the feed's boundary. The meadow's four totems are carved by the same kit at its full
