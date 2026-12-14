@@ -32,15 +32,15 @@
   // The bananas a ship of each class pays whoever sank her (out at sea: a ShipWars match pays its win instead).
   const SINK_BANANAS = { small: 25, large: 60, galleon: 120 };
   const TOWER_XP = 120;
-  const QUEST_XP = { crystal: 300, cannon: 600, sails: 1500, shards: 1200, lanes: 800, outpost: 1500, redgalleon: 3000, wall: 4000 };
-  const SEA_QUESTS = ["cannon", "sails", "lanes", "outpost", "redgalleon", "wall"];
+  const QUEST_XP = { crystal: 300, cannon: 600, sails: 1500, shards: 1200, lanes: 800, outpost: 1500, redgalleon: 3000, wall: 4000, galleons: 5000 };
+  const SEA_QUESTS = ["cannon", "sails", "lanes", "outpost", "redgalleon", "wall", "galleons"];
   // Old Gunnar's quests at the Shipwright's Hall, one after another: the ship level each asks before he gives it, and
   // the bananas it pays on top of its experience (the land's purse, paid by the scene when it is done).
-  const QUEST_GATE = { lanes: 2, outpost: 4, redgalleon: 6, wall: 8 };
+  const QUEST_GATE = { lanes: 2, outpost: 4, redgalleon: 6, wall: 8, galleons: 9 };
   // A ShipWars match: experience for a win and for a loss or a draw (half as much again to the ship), and the
   // bananas a win pays.
   const SHIPWARS_XP = { win: 300, loss: 100 }, SHIPWARS_BANANAS = 60;
-  const QUEST_BANANAS = { lanes: 300, outpost: 600, redgalleon: 1500, wall: 2000 };
+  const QUEST_BANANAS = { lanes: 300, outpost: 600, redgalleon: 1500, wall: 2000, galleons: 3000 };
   /** Whether Gunnar may give quest `id` now: `{ ok, ship }`, `ship` the ship level it asks. */
   const canTakeQuest = (state, id) => { const ship = QUEST_GATE[id] || 0; return { ok: shipLevelOf(state.shipXp) >= ship, ship }; };
   const BATTLE_XP = 30, SEA_BATTLE_XP = { small: 100, large: 200, galleon: 300 };

@@ -80,6 +80,8 @@ jobs:
         run: node scripts/character-bundles.mjs --inspect
         env:
           CHARACTER_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          # Read-only (this job's actions: read): which workflow ran a check, for the merge queue's identity check.
+          ACTIONS_TOKEN: ${{ github.token }}
           CHARACTER_APP_SLUG: ${{ steps.app.outputs.app-slug }}
           CHARACTER_BOT_LOGIN: ${{ vars.CHARACTER_BOT_LOGIN || 'github-actions[bot]' }}
           CHARACTER_ACCOUNT_RENAMES_ONLY: ${{ vars.CHARACTER_BUNDLES_ENABLED != 'true' && vars.CHARACTER_ACCOUNT_RENAMES_ENABLED == 'true' }}

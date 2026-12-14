@@ -194,8 +194,8 @@
       for (const [kind, V] of Object.entries(L.VESSELS)) {
         let n;
         if (kind === "row") n = createNode({ geometry: KM.boat(), position: { x: C.x + V.x, y: C.water - 0.25, z: V.z }, sightHidden: true });
-        else if (kind === "galleon") { n = createNode({ geometry: G.hull, position: { x: C.x + V.x, y: C.water, z: V.z }, scale: { x: V.scale, y: V.scale, z: V.scale }, sightHidden: true }); addChild(n, createNode({ geometry: G.rig, sightHidden: true }), createNode({ geometry: G.sails, sightHidden: true }), createNode({ geometry: G.guns, sightHidden: true })); }
-        else { n = createNode({ geometry: W.hull, position: { x: C.x + V.x, y: C.water, z: V.z }, scale: { x: V.scale, y: V.scale, z: V.scale }, sightHidden: true }); addChild(n, createNode({ geometry: W.rig, sightHidden: true }), createNode({ geometry: W.sail, sightHidden: true }), createNode({ geometry: W.shields, sightHidden: true }), createNode({ geometry: KM.longshipGuns(kind === "small" ? 2 : 4), sightHidden: true })); }
+        else if (kind === "galleon") { n = createNode({ geometry: G.hull, position: { x: C.x + V.x, y: C.water, z: V.z }, scale: { x: V.scale, y: V.scale, z: V.scale }, sightHidden: true }); for (const geometry of renderer.kind === "canvas2d" ? [G.skin, G.rig, G.sails, G.guns] : [G.skin, G.rig, G.sails, G.gunsNear, G.detail]) addChild(n, createNode({ geometry, sightHidden: true })); }
+        else { n = createNode({ geometry: W.hull, position: { x: C.x + V.x, y: C.water, z: V.z }, scale: { x: V.scale, y: V.scale, z: V.scale }, sightHidden: true }); const guns = kind === "small" ? 2 : 4, R = kind === "small" ? W : W.great; for (const geometry of renderer.kind === "canvas2d" ? [W.skin, R.rig, R.sail, W.shields, KM.longshipGuns(guns)] : [W.skin, R.rig, R.sail, W.shields, KM.longshipGunsNear(guns), R.detail]) addChild(n, createNode({ geometry, sightHidden: true })); }
         n.visible = false;
         addChild(lobby, n);
         vessels[kind] = { V, node: n };

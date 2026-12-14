@@ -22,6 +22,7 @@ const STATUS = "Character intake";
 const NOT_READY = /checks are not all passing yet|not mergeable under branch rules yet|; retry$/;
 const BUNDLE_STATUS = "Character bundle safety";
 const IDENTITY_STATUS = "Character identity ownership";
+const IDENTITY_WORKFLOW = ".github/workflows/character-identities.yml";
 const title = (lane, { entries }) => {
   const [name, merge] = lane === "daily" ? ["Character data updates", "automatic every hour"]
     : [lane === "rename" ? "Character display names" : "Character updates", "maintainer review required"];
@@ -601,7 +602,8 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
   // commit too. The PR's own changes are what its head was checked for, so its passing results carry over: only to a
   // commit GitHub's queue holds for that PR at that head, and for a PR changing characters only once it already
   // contains the commit it is queued on, since those checks read rock. Anything else fails the entry with the reason.
-  const forwardMergeGroup = async (run) => {
+  // `actions` reads workflow runs (the App has no Actions permission): the inspect job's own read-only token.
+  const forwardMergeGroup = async (run, actions) => {
     const number = Number(/^gh-readonly-queue\/rock\/pr-([1-9][0-9]{0,8})-[0-9a-f]{40}$/.exec(run.head_branch || "")?.[1]);
     if (!number || run.head_repository?.full_name !== gh.repo) throw new Error("Not a merge queue run on rock");
     const sha = run.head_sha, pr = await gh.api(`pulls/${number}`);
@@ -617,7 +619,16 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     const passed = (context) => latest.get(context)?.state === "success" && latest.get(context).creator?.login === bot;
     const runs = (await gh.api(`commits/${pr.head.sha}/check-runs?check_name=${encodeURIComponent(IDENTITY_STATUS)}&filter=latest`)).check_runs
       .filter((check) => check.app?.slug === "github-actions");
-    const identity = passed(IDENTITY_STATUS) || runs.length > 0 && runs.every((check) => check.conclusion === "success");
+    // Only the checker's own runs count: a PR can add an Actions job of the same name, even in the checker's concurrency
+    // group to cancel it. Each pull_request_target event runs the checker again on the same head and a newer event
+    // cancels the older run, so its cancelled runs drop out; every other run must have passed.
+    const checker = [];
+    for (const check of runs) {
+      const origin = (await actions.api(`actions/runs?check_suite_id=${check.check_suite.id}&per_page=1`)).workflow_runs[0];
+      if (origin?.path === IDENTITY_WORKFLOW && origin.event === "pull_request_target") checker.push(check);
+    }
+    const settled = checker.filter((check) => check.conclusion !== "cancelled");
+    const identity = passed(IDENTITY_STATUS) || settled.length > 0 && settled.every((check) => check.conclusion === "success");
     if (!passed(STATUS) || !passed(BUNDLE_STATUS) || !identity) return refuse(`PR #${number}'s head has not passed the character checks`);
     if (!["ahead", "identical"].includes((await gh.api(`compare/${commit.parents[0].sha}...${pr.head.sha}?per_page=1`)).status)
       && (await gh.list(`pulls/${number}/files`, 30)).some(touchesCharacters)) return refuse("Character changes are checked against rock as it is: Update branch, then queue again");
@@ -641,7 +652,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     || !OPERATORS.some((operator) => operator.login === process.env.GITHUB_TRIGGERING_ACTOR))) throw new Error("Only w-s-bitcoin and 2140data may operate manual automation runs");
   if (process.argv.includes("--inspect") && event.workflow_run?.event === "merge_group") {
     // Statuses only: a queued commit never needs the writer.
-    await coordinator.forwardMergeGroup(event.workflow_run);
+    await coordinator.forwardMergeGroup(event.workflow_run, createGitHub(process.env.GITHUB_REPOSITORY, process.env.ACTIONS_TOKEN));
     appendFileSync(process.env.GITHUB_OUTPUT, "write=false\n");
   } else if (process.argv.includes("--inspect")) {
     const write = process.env.CHARACTER_ACCOUNT_RENAMES_ONLY === "true" || !event.pull_request

@@ -319,7 +319,10 @@ no-permission **Signal merge queue** workflow wakes the coordinator's inspect jo
 (`forwardMergeGroup`), which posts them only on a commit GitHub's queue holds
 for that PR at its current head, and only when the head itself carries passing
 results: intake and bundle safety from the App, identity from the App or the
-Actions checker. A PR that changes character files is carried only once it
+checker's own runs (`character-identities.yml` on `pull_request_target`, looked
+up with the inspect job's read-only Actions token; cancelled runs drop out and
+every other run must pass, so a PR's own job of the same name never counts).
+A PR that changes character files is carried only once it
 already contains the commit it is queued on, since those checks read `rock`;
 otherwise the queue entry fails asking for Update branch.
 When unrelated changes advance `rock`, the coordinator updates the bundle branch through
@@ -395,8 +398,10 @@ Setup uses an owner-approved GitHub App registration and GitHub CLI/API:
    instead of requiring an up-to-date base. Bind intake and safety to
    the installed App. Identity is emitted by the read-only Actions checker for
    source PRs and by the App for validated bundles and generated artifacts.
-   Restrict human push/merge authority to the two operators and allow the installed
-   App as a writer. Give only the App the PR requirement exception needed for
+   Do not restrict who can push: the queue merges as GitHub's own
+   `github-merge-queue` app, which a push restriction refuses and cannot list
+   (only installed apps can be listed), so every merge would fail. Who can merge
+   is who has write access, through the queue. Give only the App the PR requirement exception needed for
    the existing generated artifact commit; do not bypass required status checks.
 4. Protect `automation/characters-*` against arbitrary creation, updates and
    deletion using a ruleset whose operator list is the App and two account IDs.

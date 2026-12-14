@@ -1957,7 +1957,10 @@ test("rock's merge queue gets a PR's character statuses only for the commit GitH
   const run = { head_branch: `gh-readonly-queue/rock/pr-7-${base}`, head_sha: queued, head_repository: { full_name: repo } };
   const f = { entries: [{ headCommit: { oid: queued }, pullRequest: { number: 7, headRefOid: head } }], compare: "ahead", files: [{ filename: "src/js/hud.js" }],
     statuses: [{ context: "Character intake", state: "success", creator: { login: bot } }, { context: "Character bundle safety", state: "success", creator: { login: bot } }],
-    identity: [{ app: { slug: "github-actions" }, conclusion: "success" }], posted: [] };
+    identity: [{ id: 3, app: { slug: "github-actions" }, check_suite: { id: 30 }, conclusion: "success" }, { id: 1, app: { slug: "github-actions" }, check_suite: { id: 10 }, conclusion: "cancelled" }], posted: [] };
+  const checker = { path: ".github/workflows/character-identities.yml", event: "pull_request_target" }, other = { path: ".github/workflows/own.yml", event: "pull_request" };
+  const suites = new Map([[10, checker], [20, checker], [30, checker], [40, other], [50, other]]);
+  const actions = { api: async (url) => ({ workflow_runs: [suites.get(Number(/check_suite_id=(\d+)/.exec(url)[1]))] }) };
   const gh = { repo, queue: async () => f.entries,
     list: async (url) => url === `commits/${head}/statuses` ? f.statuses : url === "pulls/7/files" ? f.files : assert.fail(url),
     api: async (url, method, data) => {
@@ -1968,9 +1971,14 @@ test("rock's merge queue gets a PR's character statuses only for the commit GitH
       if (url === `statuses/${queued}` && method === "POST") { f.posted.push(`${data.context}:${data.state}`); return {}; }
       throw new Error(`Unexpected API call ${url}`);
     } };
-  const forward = async () => { f.posted = []; await createCoordinator(gh, bot).forwardMergeGroup(run); return f.posted; };
+  const forward = async () => { f.posted = []; await createCoordinator(gh, bot).forwardMergeGroup(run, actions); return f.posted; };
   const all = (state) => ["Character intake", "Character bundle safety", "Character identity ownership"].map((context) => `${context}:${state}`);
   assert.deepEqual(await forward(), all("success"), "a cleared PR's results carry onto its queued commit");
+  f.identity.push({ id: 2, app: { slug: "github-actions" }, check_suite: { id: 20 }, conclusion: "failure" }, { id: 4, app: { slug: "github-actions" }, check_suite: { id: 40 }, conclusion: "success" });
+  assert.deepEqual(await forward(), all("failure"), "a newer passing run of the same name never outvotes the checker's failure");
+  f.identity = [{ id: 1, app: { slug: "github-actions" }, check_suite: { id: 10 }, conclusion: "cancelled" }, { id: 5, app: { slug: "github-actions" }, check_suite: { id: 50 }, conclusion: "success" }];
+  assert.deepEqual(await forward(), all("failure"), "another workflow's run counts for nothing, even with the checker cancelled");
+  f.identity = [{ id: 3, app: { slug: "github-actions" }, check_suite: { id: 30 }, conclusion: "success" }, { id: 1, app: { slug: "github-actions" }, check_suite: { id: 10 }, conclusion: "cancelled" }];
   f.compare = "diverged";
   assert.deepEqual(await forward(), all("success"), "a PR changing no characters needs no update");
   f.files = [{ filename: "src/characters/owner.js" }];

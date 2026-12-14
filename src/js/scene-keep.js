@@ -431,15 +431,14 @@
     // the shipyard's quay.
     const ship = KM.warship();
     const shipRig = (at, i) => {
-      const big = at.kind === "galleon";
+      // A great longship carries a course under a topsail (`ship.great`), a small one its one sail.
+      const big = at.kind === "galleon", kit = at.scale < 0.2 ? ship : ship.great;
       // A raider flies a black sail under a skull and crossbones; a ship of BIG BTC's a red one that reads BIG BTC; a
       // ShipWars match ship her faction's (`at.sw`: 0 BIG BTC's red, 1 PLEB ARMY's white).
-      const raider = at.role === "raider", bigBtc = !!at.bigBtc, node = big ? galleon(at.x, at.z, at.yaw, bigBtc, raider && !at.quest) : longship(ship, at.scale, at.x, at.z, at.yaw, bigBtc || at.sw === 0 ? ship.bigBtcSail : at.sw === 1 ? ship.plebSail : at.quest ? ship.redSail : raider ? ship.blackSail : ship.sail, raider && !bigBtc ? ship.raiderHull : ship.hull);
-      // A longship's deck guns, two a side on a small one and four on a great one (the galleon's are in its model).
-      if (!big) { node.gunsNode = createNode({ geometry: KM.longshipGuns(at.guns.length / 2) }); addChild(node, node.gunsNode); }
+      const raider = at.role === "raider", bigBtc = !!at.bigBtc, node = big ? galleon(at.x, at.z, at.yaw, bigBtc, raider && !at.quest) : longship(kit, at.scale, at.x, at.z, at.yaw, bigBtc || at.sw === 0 ? kit.bigBtcSail : at.sw === 1 ? kit.plebSail : at.quest ? kit.redSail : raider ? kit.blackSail : kit.sail, raider && !bigBtc ? kit.raiderHull : kit.hull, at.guns.length / 2);
       // A flag at each masthead, streaming aft: the Ooga Booga logo's, or a raider's skull and crossbones.
       { const F = bigBtc || at.sw === 0 ? KM.bigBtcFlag() : at.sw === 1 ? KM.plebFlag() : at.role === "raider" ? KM.raiderFlag() : KM.spireFlag(), m = at.scale, k = big ? 1.8 : clamp(at.scale * 2.8, 0.42, 1.3);
-        for (const [mz, top] of big ? MASTS.galleon : MASTS.longship) flags.fly(node, F, 0, top - 0.5 * k / m, mz, k / m, Math.PI / 2, s.flags, i * 1.9 + mz); }
+        for (const [mz, top] of big ? MASTS.galleon : at.scale < 0.2 ? MASTS.small : MASTS.great) flags.fly(node, F, 0, top - 0.5 * k / m, mz, k / m, Math.PI / 2, s.flags, i * 1.9 + mz); }
       return { at, node, heel: 0, heelV: 0, boom: -1, boomN: 0, burn: at.hull ? shipFires(node, at, big) : null, lights: shipLights(s, at.scale, big ? KM.GALLEON_LIGHTS : KM.WARSHIP_LIGHTS), vx: 0, vz: 0, ttx: at.x, ttz: at.z, side: at.side || 0, spin: 0, spinT: 0, phase: i * 2.3 };
     };
     s.ships = L.SHIPS.map((at, i) => {
@@ -692,20 +691,47 @@
     }
     return best;
   };
-  // The galleon (keep-models.js `galleon`), afloat at (x, z) turned `yaw`: its hull, rig, sails and guns.
+  // The galleon (keep-models.js `galleon`), afloat at (x, z) turned `yaw`: its hull under its planked skin, its rig,
+  // sails and guns, and what only a near view shows of her (`fine`: her fine detail, and her guns turned in full on
+  // their carriages in place of the plain barrels a far view gets; `shipDetailUpdate`). Canvas 2D keeps the far view.
   const galleon = (x, z, yaw, bigBtc = false, raider = false) => {
     const parts = KM.galleon(), k = L.GALLEON.scale, node = createNode({ geometry: parts.hull, position: { x, y: L.SEA, z }, rotation: { x: 0, y: yaw, z: 0 }, scale: { x: k, y: k, z: k } });
-    // Her guns a node of their own (`gunsNode`), out of sight while this visitor mans one of them (`gunnerUpdate`).
-    node.gunsNode = createNode({ geometry: parts.guns });
-    addChild(node, createNode({ geometry: parts.rig }), createNode({ geometry: bigBtc ? parts.bigBtcSails : raider ? parts.blackSails : parts.sails }), node.gunsNode);
+    // Her guns under a node of their own (`gunsNode`), out of sight while this visitor mans one of them (`gunnerUpdate`).
+    node.gunsNode = createNode();
+    node.gunsFar = createNode({ geometry: parts.guns });
+    addChild(node.gunsNode, node.gunsFar);
+    addChild(node, createNode({ geometry: parts.skin }), createNode({ geometry: parts.rig }), createNode({ geometry: bigBtc ? parts.bigBtcSails : raider ? parts.blackSails : parts.sails }), node.gunsNode);
+    if (renderer.kind !== "canvas2d") {
+      node.fine = createNode({ geometry: parts.detail, visible: false });
+      node.gunsNear = createNode({ geometry: parts.gunsNear, visible: false });
+      addChild(node, node.fine);
+      addChild(node.gunsNode, node.gunsNear);
+    }
     addChild(root, node);
     return node;
+  };
+  // A ship's fine detail shows within `near` m of the view and goes again past `far` (less for a smaller ship, by
+  // its `fineK`), looked at `every` s apart.
+  const SHIP_DETAIL = { near: 100, far: 120, every: 0.25 };
+  let detailWait = 0;
+  const shipDetailUpdate = (s, dt) => {
+    if ((detailWait -= dt) > 0) return;
+    detailWait = SHIP_DETAIL.every;
+    const cx = camera.position.x, cz = camera.position.z;
+    for (let i = 0; i < s.ships.length; i++) {
+      const n = s.ships[i].node, F = n.fine;
+      if (!F) continue;
+      const dx = n.position.x - cx, dz = n.position.z - cz, reach = (F.visible ? SHIP_DETAIL.far : SHIP_DETAIL.near) * (n.fineK || 1), on = dx * dx + dz * dz < reach * reach;
+      if (on === F.visible) continue;
+      F.visible = on;
+      if (n.gunsNear) { n.gunsNear.visible = on; n.gunsFar.visible = !on; }
+    }
   };
   // Where each ship's mastheads stand in its model's frame ([along, height]), for its flags; and what burns on a ship
   // that has taken hits (`shipFires`, `burnUpdate`): under `FIRE.hull` of its hull gone, black smoke smolders off it;
   // from there its hull burns in several places; past `FIRE.sails` its sails burn too. Each fire is a flame of the
   // torches' own, in the ship's frame, `size` across on the galleon (less on a smaller ship).
-  const MASTS = { galleon: [[19, 31], [2, 39], [-15.5, 28]], longship: [[2, 52]] };
+  const MASTS = { galleon: KM.GALLEON_MASTS, small: KM.WARSHIP_MASTS.small, great: KM.WARSHIP_MASTS.great };
   const FIRE = { hull: 0.3, sails: 0.6, size: 2.6, every: 0.11, spread: [4, 6, 4, 5] };
   const SMOKE_BITS = ["#141416", "#1d1c1f", "#26252a"].map((c) => BL.models.particleGeometry(c, 0.55, 0));
   const shipFires = (node, at, big) => {
@@ -714,7 +740,7 @@
     // On the hull: about the deck fore, aft and amidships. On the sails: up each mast's canvas.
     const hull = [[0.3 * B, 0.35 * half(0.3 * B), deck], [-0.28 * B, -0.4 * half(-0.28 * B), deck], [0.58 * B, 0, big ? G.fore.top * m : deck], [-0.5 * B, 0.3 * half(-0.5 * B), big ? G.quarter.top * m : deck], [0.05 * B, -0.45 * half(0), deck]];
     // An enemy's sails burn three times over: each fire with two more spread across its canvas (`FIRE.spread`).
-    const base = big ? [[19.6, 0, 17], [2.6, 4, 16], [2.6, -3, 30], [-15, 0, 18]] : [[2.5, 6, 20], [2.5, -7, 30], [2.5, 0, 40]], dc = big ? FIRE.spread[0] : FIRE.spread[1], dy = big ? FIRE.spread[2] : FIRE.spread[3];
+    const base = big ? [[19.6, 0, 14], [2.6, 4, 15], [2.6, -3, 28], [-19, 0.5, 16]] : at.scale < 0.2 ? [[2.5, 6, 20], [2.5, -7, 27], [2.5, 0, 40]] : [[22.5, 5, 18], [22.5, -4, 30], [-5.5, -7, 24], [-5.5, 0, 40]], dc = big ? FIRE.spread[0] : FIRE.spread[1], dy = big ? FIRE.spread[2] : FIRE.spread[3];
     const spots = at.role === "raider" ? base.flatMap(([a, c, y]) => [[a, c, y], [a, c + dc, y - dy], [a, c - dc, y + dy]]) : base;
     const sails = spots.map(([a, c, y]) => [a * at.scale, c * at.scale, y * at.scale]);
     const light = (list, k) => list.map(([a, c, y], i) => { const n = createNode({ geometry: blaze, position: { x: c / m, y: y / m, z: a / m }, visible: false, sightHidden: true }); addChild(node, n); return { n, base: size * k / m, phase: i * 1.7 + a }; });
@@ -771,9 +797,20 @@
   };
   // A dragon longship (keep-models.js `warship`) at `scale`, afloat at (x, z) turned `yaw`; a raider's carries a stone
   // gargoyle at its stem in the dragon's place (`raiderHull`).
-  const longship = (parts, scale, x, z, yaw, sail = parts.sail, hull = parts.hull) => {
-    const node = createNode({ geometry: hull, position: { x, y: L.SEA, z }, rotation: { x: 0, y: yaw, z: 0 }, scale: { x: scale, y: scale, z: scale } });
-    addChild(node, createNode({ geometry: parts.rig }), createNode({ geometry: sail }), createNode({ geometry: parts.shields }));
+  // Its hull under its planked skin, its rig, sail and shields, its `guns` a side's deck guns, and what only a near
+  // view shows of it (`fine`, and its guns turned in full), as the galleon's; a smaller ship's from nearer (`fineK`).
+  const longship = (parts, scale, x, z, yaw, sail = parts.sail, hull = parts.hull, guns = 0) => {
+    const node = createNode({ geometry: hull, position: { x, y: L.SEA, z }, rotation: { x: 0, y: yaw, z: 0 }, scale: { x: scale, y: scale, z: scale } }), near = renderer.kind !== "canvas2d";
+    addChild(node, createNode({ geometry: parts.skin }), createNode({ geometry: parts.rig }), createNode({ geometry: sail }), createNode({ geometry: parts.shields }));
+    if (near) { node.fine = createNode({ geometry: parts.detail, visible: false }); node.fineK = clamp(scale * 2, 0.4, 1); addChild(node, node.fine); }
+    if (guns) {
+      // Its deck guns under a node of their own (`gunsNode`), two a side on a small one and four on a great one.
+      node.gunsNode = createNode();
+      node.gunsFar = createNode({ geometry: KM.longshipGuns(guns) });
+      addChild(node.gunsNode, node.gunsFar);
+      if (near) { node.gunsNear = createNode({ geometry: KM.longshipGunsNear(guns), visible: false }); addChild(node.gunsNode, node.gunsNear); }
+      addChild(node, node.gunsNode);
+    }
     addChild(root, node);
     return node;
   };
@@ -784,7 +821,7 @@
     const ship = KM.warship(), G = KM.galleon();
     for (const S of KM.COUNTER_SHIPS) {
       const galleon = S.kind === "galleon", n = createNode({ geometry: galleon ? G.hull : ship.hull, position: { x: S.x + S.dx, y: S.y, z: 0 }, rotation: { x: 0, y: Math.PI / 2, z: 0 }, scale: { x: S.k, y: S.k, z: S.k }, sightHidden: true });
-      const kids = galleon ? [G.rig, G.sails, G.guns] : [ship.rig, ship.sail, ship.shields, KM.longshipGuns(S.kind === "small" ? 2 : 4)];
+      const kids = galleon ? [G.skin, G.rig, G.sails, G.guns] : S.kind === "small" ? [ship.skin, ship.rig, ship.sail, ship.shields, KM.longshipGuns(2)] : [ship.skin, ship.great.rig, ship.great.sail, ship.shields, KM.longshipGuns(4)];
       for (const geometry of kids) addChild(n, createNode({ geometry, sightHidden: true }));
       addChild(counter, n);
     }
@@ -1947,6 +1984,13 @@
       report: "A red galleon is on the bottom. Go back to Old Gunnar in the Shipwright's Hall and hand it in.",
       done: "Old Gunnar has never seen a red galleon sunk before. He paid you well for it."
     }
+  }, {
+    id: "galleons", title: "Galleon Hunt", giver: "Old Gunnar", steps: ["hunt", "report", "done"],
+    text: {
+      hunt: "Sink three of BIG BTC's red galleons, which rove the waters round its island, and three of the raiders' black-sailed galleons, far out on the open sea, all with your own guns. Then go back to Old Gunnar in the Shipwright's Hall.",
+      report: "Six galleons are on the bottom. Go back to Old Gunnar in the Shipwright's Hall and hand it in.",
+      done: "Three red galleons and three black ones sunk. Old Gunnar paid you the best he has."
+    }
   }];
   const QUEST_BY_ID = new Map(QUESTS.map((q) => [q.id, q]));
   const quests = (() => {
@@ -2042,13 +2086,16 @@
   })();
   // Old Gunnar's quests in turn: each after the one before (the first after Leif's Cannon Basics, which gives the
   // small longship), each from its ship level (keep-progress.js `QUEST_GATE`), and how many of what it asks: raiders
-  // sunk, a BIG BTC galleon sunk, BIG BTC's turrets down (Siege of Outpost counts nothing: `siege`). `offer` is what he says
+  // sunk, a BIG BTC galleon sunk, BIG BTC's turrets down, red and black galleons sunk (`parts`, each counted apart; Siege of
+  // Outpost counts nothing: `siege`). `offer` is what he says
   // of it before it is taken.
   const GUNNAR = [
     { id: "lanes", after: "cannon", need: 5, offer: "Raiders are fouling the lanes round the shipyard. Sink five of them with your own guns and I'll make it worth your while." },
     { id: "outpost", after: "lanes", need: 0, siege: true, offer: "BIG BTC's longships are massing to strike Outpost Island. Get out there and sink every one before its towers fall." },
     { id: "redgalleon", after: "outpost", need: 1, offer: "BIG BTC sails two great red galleons round its island. Sink one, and you'll have done what no shipwright's seen." },
-    { id: "wall", after: "redgalleon", need: 3, offer: "BIG BTC's island in the far east is ringed with cannon turrets. Bring down three of them with your own shot." }
+    { id: "wall", after: "redgalleon", need: 3, offer: "BIG BTC's island in the far east is ringed with cannon turrets. Bring down three of them with your own shot." },
+    // Two counts kept apart (`parts`): BIG BTC's red galleons and the raiders' black ones, three of each.
+    { id: "galleons", after: "wall", need: 6, parts: { red: 3, black: 3 }, offer: "Galleons are the sea's great guns. Sink three of BIG BTC's red ones and three of the raiders' black ones, and you're the best hand I've had." }
   ];
   /** Whether Gunnar gives quest `id` now: "open", "after" (the one before it is not done), "level" (the ship level is
    *  short), or its step once taken. */
@@ -2069,28 +2116,46 @@
       save = {};
       try {
         const raw = JSON.parse(localStorage.getItem(HAUL_KEY) || "null");
-        for (const G of GUNNAR) if (raw && Number.isInteger(raw[G.id]) && raw[G.id] >= 0) save[G.id] = Math.min(G.need, raw[G.id]);
+        for (const G of GUNNAR) {
+          if (raw && Number.isInteger(raw[G.id]) && raw[G.id] >= 0) save[G.id] = Math.min(G.need, raw[G.id]);
+          for (const k in G.parts || {}) { const key = G.id + "." + k; if (raw && Number.isInteger(raw[key]) && raw[key] >= 0) save[key] = Math.min(G.parts[k], raw[key]); }
+        }
       } catch { /* A browser without storage keeps it for the page. */ }
       return save;
     };
     const store = () => { try { localStorage.setItem(HAUL_KEY, JSON.stringify(save)); } catch { /* as above */ } };
-    const add = (id, what) => {
+    // One more toward quest `id` (toward its part `part`, where it keeps them apart, a part already full counting nothing).
+    const add = (id, what, part) => {
       if (quests.stage(id) !== "hunt") return;
-      const G = GUNNAR.find((q) => q.id === id), T = state(), n = T[id] = Math.min(G.need, (T[id] || 0) + 1);
+      const G = GUNNAR.find((q) => q.id === id), T = state();
+      let n, of = G.need;
+      if (part) {
+        const key = id + "." + part, had = T[key] || 0;
+        of = G.parts[part];
+        if (had >= of) return;
+        n = T[key] = had + 1;
+        T[id] = Object.keys(G.parts).reduce((sum, k) => sum + (T[id + "." + k] || 0), 0);
+      } else n = T[id] = Math.min(G.need, (T[id] || 0) + 1);
       store();
-      if (n >= G.need && quests.advance(id, "report")) {
+      if (T[id] >= G.need && quests.advance(id, "report")) {
         banner("Quest updated", QUEST_BY_ID.get(id).title);
         if (audio) audio.quest();
         if (hud) hud.toast(`${QUEST_BY_ID.get(id).title}: done! Go back to Old Gunnar in the Shipwright's Hall.`);
-      } else if (hud) hud.toast(`${QUEST_BY_ID.get(id).title}: ${n} of ${G.need} ${what}`);
+      } else if (hud) hud.toast(`${QUEST_BY_ID.get(id).title}: ${n} of ${of} ${what}`);
     };
     return {
       count: (id) => state()[id] || 0,
+      /** How far along part `part` of quest `id` is. */
+      part: (id, part) => state()[id + "." + part] || 0,
       /** A raider sunk by the visitor's own guns, of class `cls`, BIG BTC's or not. */
-      sunk(cls, bigBtc) { add("lanes", "raiders sunk"); if (cls === "galleon" && bigBtc) add("redgalleon", "red galleon sunk"); },
+      sunk(cls, bigBtc) {
+        add("lanes", "raiders sunk");
+        if (cls === "galleon" && bigBtc) add("redgalleon", "red galleon sunk");
+        if (cls === "galleon") add("galleons", bigBtc ? "BIG BTC galleons sunk" : "raider galleons sunk", bigBtc ? "red" : "black");
+      },
       /** One of BIG BTC's turrets brought down by the visitor's own shot. */
       tower() { add("wall", "turrets down"); },
-      start(id) { state()[id] = 0; store(); },
+      start(id) { const T = state(), G = GUNNAR.find((q) => q.id === id); T[id] = 0; for (const k in (G && G.parts) || {}) T[id + "." + k] = 0; store(); },
       reset() { save = {}; store(); }
     };
   })();
@@ -5657,10 +5722,16 @@
     const v2 = speed * speed, root2 = v2 * v2 - g * (g * flat * flat + 2 * rise * v2);
     return root2 < 0 ? NaN : Math.atan2(v2 - Math.sqrt(root2), g * flat);
   };
-  // Whom the towers and the raiders fire on (`TOWER_AT`, `on` while there is anyone): a ship of the fleet someone
-  // sails, else a rowboat someone paddles.
+  // Whom the towers and the raiders fire on (`TOWER_AT`, `on` while there is anyone): the ship the visitor is out at sea
+  // on (at her helm, manning one of her guns or standing on her deck; a ship of the fleet, `s.pool`, never a stand moored
+  // at the shipyard), else a rowboat someone paddles.
+  const aboardShip = (s) => {
+    const near = (s.gunner && s.gunner.w) || (s.onShip && clock - s.onShipAt < 0.5 ? s.onShip : null);
+    const w = s.sail || (near && near.inst && near.inst.on ? near : null);
+    return w && w.sail.sink < 0 && !w.sw ? w : null;
+  };
   const prey = (s) => {
-    const f = TOWER_AT, ship = s.sail && s.sail.sail.sink < 0 && !s.sail.sw ? s.sail : null;
+    const f = TOWER_AT, ship = aboardShip(s);
     if (ship) { f.x = ship.at.x; f.z = ship.at.z; f.yaw = ship.at.yaw; f.v = ship.sail.v; f.y = L.SEA + ship.at.helm.y * 0.5; }
     else { f.x = s.ferry.x; f.z = s.ferry.z; f.yaw = s.ferry.yaw; f.v = s.ferry.v; f.y = s.ferry.y; }
     f.on = (!!ship || s.ferry.state === "paddling") && !leaving;
@@ -6451,7 +6522,7 @@
         const q = QUEST_BY_ID.get(G.id), at = quests.stage(G.id), offer = gunnarOffer(G.id), pay = `${BL.game.formatLarge(PROG.QUEST_XP[G.id])} XP · ${BL.game.formatLarge(PROG.QUEST_XP[G.id])} ship XP · ${BL.game.formatLarge(PROG.QUEST_BANANAS[G.id])} bananas`;
         if (at === "done") { list.append(row(q.title, q.text.done, "", "", "Done", {}, false)); continue; }
         if (at === "report") { list.append(row(q.title, q.text.report, `Pays ${pay}.`, "", "Hand in", { report: G.id }, true)); continue; }
-        if (at === "hunt") { list.append(row(q.title, q.text.hunt, `${haul.count(G.id)} of ${G.need} · pays ${pay}.`, "", "Under way", {}, false)); continue; }
+        if (at === "hunt") { list.append(row(q.title, q.text.hunt, `${G.parts ? `${haul.part(G.id, "red")} of ${G.parts.red} red · ${haul.part(G.id, "black")} of ${G.parts.black} black` : `${haul.count(G.id)} of ${G.need}`} · pays ${pay}.`, "", "Under way", {}, false)); continue; }
         if (G.siege && (at === "sail" || at === "battle")) { const Q = scene && scene.siege; list.append(row(q.title, q.text[at], `${Q ? `${Q.standing} of ${Q.towers.length} towers standing · ` : ""}Pays ${pay}.`, "", "Under way", {}, false)); continue; }
         const level = PROG.canTakeQuest(progress.state, G.id), why = `${offer === "after" ? `After ${QUEST_BY_ID.get(G.after).title}. ` : ""}${asks(level.ok, `ship level ${level.ship}`)} Pays ${pay}.`;
         list.append(row(q.title, G.offer, why, "", offer === "open" ? "Accept" : "Locked", { take: G.id }, offer === "open"));
@@ -7180,8 +7251,8 @@
   const FORM_TURN = 0.5, FORM_SWAP = 4;
   // ---------- sailing ----------
   // The shipyard's fleet (keep-layout.js `SHIPS`' `drive`): the galleon, a great longship and a small one, each sailed
-  // from a wheel on its deck (`helm`). By size (`small`, `large`, `galleon`, the galleon the slowest and heaviest on
-  // her helm, the great longship quicker and handier, the small one quicker and handier again): how fast it sails ahead (`speed`) and
+  // from a wheel on its deck (`helm`). By size (`small`, `large`, `galleon`: each faster than the one before and heavier
+  // on her helm, the small longship the quickest to turn and gather way, the galleon the fastest ahead): how fast it sails ahead (`speed`) and
   // astern (`back`), how quickly it gathers way (`accel`) and loses it with no hand on the wheel (`drag`), how fast it
   // turns with way on (`turn`, `still` of that lying still), and how long each of its guns takes to load (`cool`).
   // Its helm is taken within `reach` of the wheel. The side its helmsman looks out over fires: no guns bear within
@@ -7191,7 +7262,7 @@
   // under over `sink` s, whoever is aboard stands on the shipyard's quay, and it is back at its mooring whole. Left
   // within `home` of its mooring it eases back onto it (`berth` m/s) and is mended; one that lies against a quay is
   // warped off it sideways at `warp` m/s as its helm is taken there.
-  const SAIL = { small: { speed: 8.8, back: 4, accel: 2.8, drag: 2.2, turn: 0.72, cool: 3 }, large: { speed: 6.4, back: 3, accel: 1.7, drag: 1.4, turn: 0.45, cool: 4 }, galleon: { speed: 12.15, back: 3.75, accel: 2.4, drag: 1, turn: 0.3, cool: 5 },
+  const SAIL = { small: { speed: 8.8, back: 4, accel: 2.8, drag: 2.2, turn: 0.72, cool: 3 }, large: { speed: 9.6, back: 3.75, accel: 2.55, drag: 1.4, turn: 0.45, cool: 4 }, galleon: { speed: 12.15, back: 3.75, accel: 2.4, drag: 1, turn: 0.3, cool: 5 },
     still: 0.35, reach: 2.8, reachLarge: 3.4, reachGalleon: 3.8, bear: 0.35, train: 0.3, ripple: 0.2, low: 0.12, sink: 3.2, home: 30, berth: 1.6, warp: 2.4 };
   // The helm's view from further off: scrolling out from the helmsman's shoulder draws the view back to circle the
   // whole ship (`start` of its length off to begin with, between `min` and `max`), as the rowboat's circles the boat:
@@ -7814,14 +7885,14 @@
     shipWait -= dt; useWait -= dt;
     const w = s.mine;
     if (!w) return;
-    const g = w.at, S = w.sail, cave = people && people.player, helm = s.sail === w, use = !helm && onDeck(w, cave);
+    const g = w.at, S = w.sail, cave = people && people.player, helm = s.sail === w, use = !helm && (onDeck(w, cave) || (!!s.gunner && s.gunner.w === w));
     if (helm || use) mineAt = Date.now();
     else if (Date.now() - mineAt > TTL) { retireShip(s, w); hud.toast("Your ship was left too long and has gone back to the shipyard."); return; }
-    const P = shipSent, moved = !P || Math.abs(g.x - P.x) > 0.05 || Math.abs(g.z - P.z) > 0.05 || Math.abs(g.yaw - P.yaw) > 0.01 || S.hp !== P.hp || (S.sink >= 0) !== (P.sink >= 0) || helm !== P.helm;
-    if (shipWait > 0 || !(helm || moved || useWait <= 0)) return;
+    const P = shipSent, moved = !P || Math.abs(g.x - P.x) > 0.05 || Math.abs(g.z - P.z) > 0.05 || Math.abs(g.yaw - P.yaw) > 0.01 || S.hp !== P.hp || (S.sink >= 0) !== (P.sink >= 0) || helm !== P.helm || use !== P.use;
+    if (shipWait > 0 || !(helm || use || moved || useWait <= 0)) return;
     if (BL.keepLink.send("ship", { k: shipClass(w), x: g.x, z: g.z, yaw: g.yaw, v: S.v, hp: Math.round(S.hp), max: g.hull, sink: S.sink, helm, use, sm: smokeLeft(s) })) {
       shipWait = REMOTE_SAIL.every; if (useWait <= 0) useWait = SHIP_USE;
-      shipSent = { x: g.x, z: g.z, yaw: g.yaw, hp: S.hp, sink: S.sink, helm };
+      shipSent = { x: g.x, z: g.z, yaw: g.yaw, hp: S.hp, sink: S.sink, helm, use };
     }
   };
   // Every other player's ship within `SHOW` m (`BL.keepLink`'s `eachShip`), each a copy from the pool eased to where
@@ -8638,7 +8709,8 @@
   // A visitor's ball takes a point off its hull; at none it goes under over `sink` s and is back at its
   // mooring `respawn` s later. Nobody to hunt, it goes home.
   const RAID = { roam: 0.55, wake: 150, lose: 240, near: 34, stand: 95, range: 115, abeam: 0.5, ripple: 0.35, spread: 5, sink: 3.2, respawn: 180,
-    large: { speed: SAIL.large.speed, accel: SAIL.large.accel, turn: SAIL.large.turn, cool: 6.5 }, small: { speed: SAIL.small.speed, accel: SAIL.small.accel, turn: SAIL.small.turn, cool: 5 },
+    // A great raider keeps the pace keep-sea-sim.js gives it, slower than a great longship under a visitor's hand.
+    large: { speed: 6.4, accel: 1.7, turn: SAIL.large.turn, cool: 6.5 }, small: { speed: SAIL.small.speed, accel: SAIL.small.accel, turn: SAIL.small.turn, cool: 5 },
     galleon: { speed: SAIL.galleon.speed, accel: SAIL.galleon.accel, turn: SAIL.galleon.turn, cool: 8 } };
   // Where one of BIG BTC's rovers is put out (keep-layout.js `SHIPS`' `rove`): a random place on the open water of its
   // `wander` box, deep enough, clear of everything built and of the castle island's waters, and `ROVE.away` from
@@ -10631,6 +10703,7 @@
     RENDER_OPTS.shadowCenter.x = Math.round(who.x * (0.7 + 0.3 * away) / SHADOW_STEP) * SHADOW_STEP;
     RENDER_OPTS.shadowCenter.z = Math.round((who.z + (CZ + CASTLE.halfZ - who.z) * 0.22 * (1 - away)) / SHADOW_STEP) * SHADOW_STEP;
     scatterUpdate(s, dt);
+    shipDetailUpdate(s, dt);
     hallsUpdate(s, drivenHere ? who : null, drivenHere ? who.y - drivenHere.baseY : 0);
     brewUpdate(s, elapsed);
     for (let i = 0; i < s.flies.length; i++) {

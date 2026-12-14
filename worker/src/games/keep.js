@@ -187,12 +187,12 @@ const create = (at, env) => {
   // `unsaved`: a ship's row changed since the land last ran down. `shared` and `sharedLobby`: what every page gets,
   // built once for the pages of one broadcast (`sharedAt`) and dropped by whatever may change it.
   let last = 0, unsaved = false, shared = null, sharedLobby = null, sharedAt = -1;
-  // Every ship and rowboat somebody steers or rows, as the raiders hunt them: a ship's helm a little over the water, a
-  // rowboat's thwart lower.
+  // Every ship and rowboat somebody is out at sea on (at her helm or oars, or for a ship, `use`, on her deck or at one of
+  // her guns), as the raiders hunt them: a ship's helm a little over the water, a rowboat's thwart lower.
   // One under a smoke screen its page laid (`sm` on its `ship`, seconds left) is hunted but not fired on.
   const targets = (now = Date.now()) => {
     const out = [];
-    for (const s of ships.values()) if (s.helm && s.sink < 0) out.push({ id: s.owner, x: s.x, z: s.z, yaw: s.yaw, v: s.v, y: SEA_LEVEL + (s.k === "row" ? 0.4 : 1.2), r: s.k === "row" ? 2.5 : 4, smoke: (s.smoke || 0) > now });
+    for (const s of ships.values()) if ((s.helm || s.use) && s.sink < 0) out.push({ id: s.owner, x: s.x, z: s.z, yaw: s.yaw, v: s.v, y: SEA_LEVEL + (s.k === "row" ? 0.4 : 1.2), r: s.k === "row" ? 2.5 : 4, smoke: (s.smoke || 0) > now });
     return out;
   };
   // Ships unused past their time go, and the guns of a ship gone are let go.
@@ -225,7 +225,7 @@ const create = (at, env) => {
     }
     if (!ships.has(key) && ships.size >= SHIPS_MAX) return null;
     const was = ships.get(key);
-    ships.set(key, { owner: p.id, name: p.display || p.login || "", k: m.k, x: m.x, z: m.z, yaw: m.yaw, v: m.v, hp: m.hp, max: m.max, sink: m.sink, helm: m.helm, smoke: m.sm > 0 ? now + m.sm * 1000 : 0, at: m.helm || m.use || !was ? now : was.at });
+    ships.set(key, { owner: p.id, name: p.display || p.login || "", k: m.k, x: m.x, z: m.z, yaw: m.yaw, v: m.v, hp: m.hp, max: m.max, sink: m.sink, helm: m.helm, use: m.use, smoke: m.sm > 0 ? now + m.sm * 1000 : 0, at: m.helm || m.use || !was ? now : was.at });
     return relay(m);
   };
   // A crewmate's mending of someone's ship: a point back on her hull here (her owner's page, if open, takes it too and
@@ -263,7 +263,7 @@ const create = (at, env) => {
       fudStands.delete(p.id);
       sw.gone(p.id); sw.ungun(p.id);
       // Their ships stay where they lie for whoever comes back for them, steered by nobody.
-      for (const s of ships.values()) if (s.owner === p.id) s.helm = false;
+      for (const s of ships.values()) if (s.owner === p.id) { s.helm = false; s.use = false; }
       return true;
     },
     /** A page's message, read by `parse`: true when the state should go out and be saved now, `{ relay }` for one

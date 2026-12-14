@@ -11,7 +11,7 @@ Each level costs `100 × level^1.6` XP, rounded to 10; level 21 is reached at 98
 | Enemy defeated, by its level 1 to 7 | 20, 40, 70, 110, 160, 220, 300 |
 | Ship sunk: small raider, great raider, galleon or BIG BTC ship | 150, 400, 800, and 25, 60, 120 bananas (`SINK_BANANAS`) |
 | Enemy tower brought down | 120 |
-| Quest done, once each on any device | Eryk's Crystal 300, Cannon Basics 600, Red Sails 1,500, Bones of Shards 1,200, Clear the Lanes 800, Siege of Outpost 1,500, The Red Galleon 3,000, Break the Wall 4,000 |
+| Quest done, once each on any device | Eryk's Crystal 300, Cannon Basics 600, Red Sails 1,500, Bones of Shards 1,200, Clear the Lanes 800, Siege of Outpost 1,500, The Red Galleon 3,000, Break the Wall 4,000, Galleon Hunt 5,000 |
 | Battle survived on land | 30 × the highest enemy level fought |
 | Battle survived at sea, by the largest raider fought | small 100, great 200, galleon 300 |
 | FUD Island stage passed, each time | 150 (`keep-fud-stages.js` `CONFIG.stageXp`) |
@@ -50,7 +50,7 @@ What a level gives:
 
 Each ship level costs `200 × level^1.5` XP, rounded to 10; ship level 10 at 22,220 XP.
 
-Ship XP: sailing a ship or rowing a boat (1 per 50 m, at most 300 an hour), ships sunk (as player XP), sea battles (100, 200, 300), enemy towers (120), and the sea quests (Cannon Basics 600, Red Sails 1,500, and Old Gunnar's four: 800, 1,500, 3,000 and 4,000).
+Ship XP: sailing a ship or rowing a boat (1 per 50 m, at most 300 an hour), ships sunk (as player XP), sea battles (100, 200, 300), enemy towers (120), and the sea quests (Cannon Basics 600, Red Sails 1,500, and Old Gunnar's five: 800, 1,500, 3,000, 4,000 and 5,000).
 
 | Ship level | Opens |
 |---|---|
@@ -104,6 +104,7 @@ Given at his desk in the Shipwright's Hall, one after another. Only the player's
 | Siege of Outpost | Clear the Lanes, ship level 4 | Sink BIG BTC's longships attacking Outpost Island (two waves, five and then three, small and great, no galleon) before all eight of its towers fall | 1,500 XP, 1,500 ship XP, 600 bananas |
 | The Red Galleon | Siege of Outpost, ship level 6 | Sink a BIG BTC galleon | 3,000 XP, 3,000 ship XP, 1,500 bananas |
 | Break the Wall | The Red Galleon, ship level 8 | Bring down 3 of BIG BTC's turrets | 4,000 XP, 4,000 ship XP, 2,000 bananas |
+| Galleon Hunt | Break the Wall, ship level 9 | Sink 3 BIG BTC galleons and 3 raider (black-sailed) galleons | 5,000 XP, 5,000 ship XP, 3,000 bananas |
 
 Siege of Outpost starts as the player comes within 260 m of Outpost Island. Each longship goes for the nearest tower still standing, but turns on the player when they sail within 130 m of it. They fire from range: none comes within 140 m of the island's middle. A tower takes 6 hits, then its spire catches fire and its cannon is wrecked; every tower is whole again once the siege ends, won or lost. If every tower falls, the player is told they failed and the siege restarts 8 s later while they are still near (on the next approach otherwise); if they leave the island's waters for 10 s, the quest goes back to its start, to try again on the next approach. Every longship that sinks counts toward the siege; the player's own sinkings also count for Clear the Lanes and their XP.
 
