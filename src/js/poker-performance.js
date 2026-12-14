@@ -181,14 +181,20 @@
     const change=1-ease(gap/Math.min(10,duration*.58));
     const before=lo===0 ? note[0]-t : 0;
     const rest=before || Math.max(0,Math.min(-left,gap));
-    const lift=ease(rest/24);
+    const silence=before ? note[0] : next ? next[0]-note[1] : 0;
+    // A gap short enough to keep playing holds the bow where the stroke ended, the hair just off the string,
+    // then lifts it in a small arc that sets down on the next string as the attack arrives. Only longer rests
+    // carry the bow up clear of the strings.
+    const close=!before && next && silence<restThreshold && left<0;
+    const prep=close ? Math.max(0,Math.min(1,1-gap/Math.min(36,silence*.6))) : 0;
+    const space=ease((silence-20)/100);
+    const lift=close ? (.05+.03*space)*ease(-left/8)*(1-prep)+(.12+.2*space)*Math.sin(Math.PI*prep) : ease(rest/24);
     // Round the reversal, preserving continuous travel through a slur.
     const ramp=Math.min(.26,5.5/duration);
     const start=note[4]&1 ? 0 : ramp, end=next && next[4]&1 ? 0 : ramp;
     const travel=u<start ? .5*u*u/start : u>1-end ?
       1-(start+end)*.5-.5*(1-u)*(1-u)/end : u-start*.5;
     const stroke=travel/(1-(start+end)*.5);
-    const silence=before ? note[0] : next ? next[0]-note[1] : 0;
     const room=before ? Math.min(t,before) : rest;
     // Brief rests lift the hair in place. Returning to centre in every
     // gap used to add a visible reverse stroke without a sounding note.
@@ -199,6 +205,8 @@
     const speed=note[8] ? -Math.sign(note[6])*Math.sin(Math.PI*note[8]*u) :
       Math.sign(note[7]-note[6])*(start && u<start ? ease(u/start) : end && u>1-end ? ease((1-u)/end) : 1);
     pose.flex=before || left<0 ? 0 : speed;
+    // Through the arc the fingers cock against the coming stroke and straighten as the hair meets the string.
+    if(prep)pose.flex=-.6*Math.sin(Math.PI*prep)*(next[8] ? -Math.sign(next[6]) : Math.sign(next[7]-next[6]));
     // Meet at the centre during the silence between recordings.
     if (before) pose.bow*=1-ease(before/36);
     else if (!next) pose.bow*=1-ease((t-note[1]-18)/56);
@@ -252,12 +260,13 @@
     const a=pose.a,b=pose.b,available=next && next!==note ? next[0]-note[0] : duration;
     const travelTime=Math.min(11+Math.min(9,Math.abs(b.shift-a.shift)*40),available*.72);
     const prepare=1-ease(gap/travelTime);
-    const cross=1-ease(gap/Math.min(11,available*.62));
+    const cross=Math.max(1-ease(gap/Math.min(11,available*.62)),ease(prep*1.25));
     const centerBow=ease((rest-12)/31),relax=parked || !next ? centerBow : 0;
+    const centerString=close ? 0 : centerBow;
     const release=1-ease(gap/Math.min(8,available*.49));
     const land=1-ease(gap/Math.min(9,available*.52));
     const contact=before || parked || !next ? 1-ease(rest/16) : 1;
-    pose.string=mix(mix(a.string,b.string,cross),1.5,centerBow);
+    pose.string=mix(mix(a.string,b.string,cross),1.5,centerString);
     const vibrato=ease((duration-30)/40)*ease(age/18)*ease(left/14);
     pose.vibrato=a.mask && !pluck && vibrato ?
       vibrato*Math.sin(time*(33+chair)+chair)*(.7+.3*pose.energy+.3*pose.swell) : 0;

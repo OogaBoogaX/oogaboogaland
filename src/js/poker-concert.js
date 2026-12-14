@@ -1428,11 +1428,11 @@
  };
  // Keep the knuckle line facing out from the forearm through each
  // wrist turn. The seated player rests across the lap, clear of the
- // soundboard. The violins relax on a diagonal or across the waist.
+ // soundboard. The violins relax on a diagonal or across the waist, and
+ // the viola on the same diagonal, the tip down across the body.
  const park=(p,direction,roll)=>({p,q:aim(direction,roll)});
  const parked=cello ? park([-.60,.864,1.085],[.94,-.20,.29],1.86) :
-   violin ? park([-.62,.96,.72],[.88,-.39,.19],i?.524:.489) :
-   park([-.664,.811,.521],[-.88,-.18,.43],-2.3);
+   park([-.62,.96,.72],[.88,-.39,.19],[.489,.524,.51][i]);
  const acrossWaist=violin ? park([-.54,1.08,.86],[.995,-.04,.14],.279) : null;
  const celloPluck=cello ? aim([.89,.43,.09],2.03) : null;
  const fromHeel=(out,point)=>{
@@ -1592,9 +1592,9 @@
      p.z+=pizz*(pluckPoint[2]-rotated[2]+X[2]*across+Z[2]*rise-p.z);
    }
    if(lower){
-     // Sweep the tip clear of the violin before dropping the wrist.
+     // Sweep the tip clear of the instrument before dropping the wrist.
      const target=waistHold ? acrossWaist : parked;
-     const arc=violin ? lower*(1-lower) : 0;
+     const arc=cello ? 0 : lower*(1-lower);
      quat.slerpTo(bow.quaternion,target.q,lower+arc);
      if(arc){
        quat.fromAxisAngle(fingerTurn,0,1,0,-3.3*arc);

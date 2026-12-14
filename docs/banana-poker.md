@@ -909,8 +909,13 @@ A stop `n` semitones above the open string lies at
 - **Shifts and rests.** During short gaps keep the current position until
   the next stop needs preparation. Let free fingers lead a shift and
   neighbouring fingers follow gently. Avoid a trip back to first position
-  on an open string. When the bow parks for a long rest (currently 4.5
-  seconds), relax once and prepare the incoming grip directly.
+  on an open string. Through a short gap the bow holds where the stroke
+  ended, the hair just off the string, then lifts in a small arc onto the
+  next string as the fingers cock against the coming stroke; it never
+  rises clear of the strings between close strokes. When the bow parks
+  for a long rest (currently 4.5 seconds), relax once and prepare the
+  incoming grip directly. Violins and viola park the bow on one diagonal,
+  its tip down across the body.
 - **Double stops.** Use adjacent strings. A single finger can cover a
   fifth. Roll it onto or off the second string while holding the common
   pitch. A different chord may require a new finger or string. Keep a
