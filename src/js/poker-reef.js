@@ -263,13 +263,40 @@
           if(!row && z<rear && Math.abs(x-cx)>24)continue;
           if(!row && side%2 && z<-22)continue;
           const height=row?-12-rand()*16:-20-rand()*8;
-          if(!row && Math.abs(along)<4 || side===0 && (row || Math.abs(along)<14))continue;
+          if(!row && (Math.abs(along)<4 || side%2 && Math.abs(z)<13) || side===0 && (row || Math.abs(along)<14))continue;
           const size=row?1.4+rand()*.76:.93+rand()*.43;
           const node=add(gardens[4*row+(side+j+row)%4],x,height,z,rand()*tau,size,size);
           node.scale.y=size;
         }
       }
       yield* BL.buildTasks.pause(slice);
+    }
+    // A shelf of columnar basalt puts the luminous bells in silhouette.
+    // Taper each end into the open water beyond the windows.
+    const grotto=M.geometry(),random=BL.math.mulberry32(4392);
+    for(let j=-15;j<15;j++){
+      const z=1.72*j,cliff=k=>east+19+.1*k*k,x=cliff(j);
+      const foot=-53,crest=2.4-17*(j/15)**2-random()*4.1;
+      for(let s=0;s<2;s++){
+        const a=[x-s*.83,foot,z+s*.69],b=[s?cliff(j+1):x-.83,foot,z+(s?1.72:.69)];
+        const point=(p,k)=>[p[0],foot+(crest-foot)*k,p[2]];
+        const h=.68+random()*.13;
+        const ledge=.47+random()*.18;
+        polygon(grotto,[a,b,point(b,ledge),point(a,ledge)],s?"#123662":"#1b4676",.74);
+        polygon(grotto,[point(a,ledge),point(b,ledge),point(b,h),point(a,h)],s?"#132451":"#162e6a",.76);
+        polygon(grotto,[point(a,h),point(b,h),point(b,1),point(a,1)],s?"#103158":"#1b426c",.77);
+      }
+      for(let i=0;i<16;i++){
+        const y=crest-random()*26,r=.026+.064*random(),u=z+random()*1.6,d=x-1-random()*4;
+        polygon(grotto,[[d,y-r,u],[d,y,u-r],[d,y+r,u],[d,y,u+r]],i%3?"#5fdbff":"#bba1ff",.95);
+      }
+    }
+    add(pack(grotto));
+    // A close eastern reef in three terraces. Keep a slot for the submarine.
+    for(let j=0;j<5;j++){
+      const size=j%2?.75:1.03;
+      const bed=add(gardens[j%4],east+6+(j%2)*2,-28.6+1.5*Math.cos(j*1.63),6*j-12,j,size,size);
+      bed.scale.y=size;
     }
     // Reuse the shallow coral shelves in the view through each cabin.
     for(const side of [-1,1])for(let j=0;j<3;j++){
@@ -304,8 +331,20 @@
     if(!lite)for(let j=0;j<6;j++)for(let k=0;k<3;k++){
       stock(jelly(),6.7+k*.86,14+j*56+k*2.2,-12.2-j%2*10.6+Math.sin(k*4)*1.7,.31,1.06-k*.2);
     }
-    const update=(time,calm,scatter=0)=>{
+    // A second current, above the reef under the east suite windows.
+    const bells=[];
+    for(let j=0;j<(lite?4:11);j++){
+      const r=j===0?2.25:.63+.64*rand();
+      bells.push(add(jelly(),east+4+j%4*1.4,0,j?j*2.24-12:2,0,r,r));
+    }
+    const update=(time,calm,scatter,sharks)=>{
       const t=calm?0:time;
+      for(let i=0;i<bells.length;i++){
+        const bell=bells[i],u=t*.52+i*2.4;
+        bell.position.y=-7.1+2.3*Math.sin(u*.48);
+        bell.scale.y=bell.scale.x*(1+.12*Math.sin(u*2.8));
+        bell.rotation.y=.4*Math.sin(u*.34);bell.glow=.93+.28*Math.sin(u*2.8);
+      }
       for(let i=0;i<snow.length;i++)snow[i].position.y=.64*Math.sin(.34*t+i);
       for(let i=0;i<animals.length;i++){
         const animal=animals[i];
@@ -331,6 +370,18 @@
           const back=Math.min(1,Math.max(0,(rear+13-p.z)/13));
           p.z-=Math.max(0,24-r)*back*back*(3-2*back);
         }
+        // Split schools above and below the nearest hammerhead. Evaluate
+        // from the undisturbed lane so the two streams rejoin without drift.
+        if(!calm && !wings && !bell && p.z>front && p.y< -9){
+          let pressure=0;
+          for(let j=0;j<sharks.length;j++){
+            const q=sharks[j].body.position,dx=p.x-q.x,dy=p.y-q.y,dz=p.z-q.z;
+            pressure=Math.max(pressure,1-(dx*dx+dy*dy+dz*dz)/100);
+          }
+          const flee=pressure*pressure*(3-2*pressure);
+          p.y+=(i%2?3.1:-3.1)*flee;
+          rot.z=(i%2?.31:-.31)*flee*Math.sin(t*2+phase);
+        }else if(!wings && !bell)rot.z=0;
         if(wings){
           const flap=.38*Math.sin(t*1.48+phase)+.12;
           for(let k=0;k<2;k++){

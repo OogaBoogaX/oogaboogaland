@@ -482,5 +482,5 @@
     yield* BL.buildTasks.pause(slice);
     return {rays,leaf:doorLeaf()};
   };
-  BL.pokerGalleryArt=Object.freeze({buildSteps});
+  BL.pokerGalleryArt=Object.freeze({panel,buildSteps});
 })();

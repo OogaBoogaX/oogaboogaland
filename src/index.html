@@ -2330,6 +2330,19 @@
         <div><button type="button" data-site="-1">‹ Prev</button><button type="button" data-scan>Scan</button><button type="button" data-site="1">Next ›</button></div>
         <div><button type="button" data-whale>Call Leviathan</button><button type="button" data-play>Replay block</button></div>
       </dialog>
+      <dialog class="htlc-card" id="den-organ" aria-labelledby="den-organ-title" aria-describedby="den-organ-help">
+        <header><h3 id="den-organ-title">Tide Organ</h3><button type="button" data-listen>Listen</button></header>
+        <output id="den-organ-help" aria-live="polite"></output>
+        <ol aria-label="Melody"><li></li><li></li><li></li><li></li><li></li><li></li></ol>
+        <div aria-label="Organ keys" role="group">
+          <button type="button" data-pipe="1">1<small>C</small></button>
+          <button type="button" data-pipe="2">2<small>D</small></button>
+          <button type="button" data-pipe="3">3<small>E</small></button>
+          <button type="button" data-pipe="4">4<small>G</small></button>
+          <button type="button" data-pipe="5">5<small>A</small></button>
+        </div>
+        <button type="button" data-stop-organ>Back to lounge</button>
+      </dialog>
       <dialog class="htlc-card" id="den-quantum" aria-labelledby="den-quantum-title">
         <small>IDEAL SIMULATION</small>
         <h3 id="den-quantum-title">Can a second Hadamard gate undo the first?</h3>
@@ -3688,6 +3701,8 @@
   <script src="js/poker-ocean.js" data-defer="poker"></script>
   <script src="js/poker-quantum.js" data-defer="poker"></script>
   <script src="js/poker-gallery-art.js" data-defer="poker"></script>
+  <script src="js/poker-suite-art.js" data-defer="poker"></script>
+  <script src="js/poker-tide-organ.js" data-defer="poker"></script>
   <script src="js/poker-basement.js" data-defer="poker"></script>
   <script src="js/poker-suites.js" data-defer="poker"></script>
   <script src="js/poker-deal.js" data-defer="poker"></script>

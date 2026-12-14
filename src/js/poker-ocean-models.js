@@ -137,6 +137,20 @@
     const stone=temple(),ruin=wreck(),ship=sub();
     add(stone,cx,-89,11,pi);add(stone,1,-42,67,pi,.84,.84);
     add(ruin,-13,-41,67,.27).rotation.z=-.21;
+    // The port-side wreck rests on a basalt shelf, its lost cargo visible
+    // just below the sill of the Sunken Crown.
+    const keel=add(ruin,-48,-25.5,0,pi/2-.31,1.47,1.47);
+    keel.scale.y=1.11;keel.rotation.z=.14;
+    const hoard=[drum(-48,-48,0,8.34,21,"#19384e",.53,12)];
+    for(const z of [-4,3]){
+      hoard.push(box(-42,-26.34,z,1.41,.97,2.45,"#773825"),
+        box(-42,-25.81,z,1.45,.106,2.49,gold),box(-42.61,-25.22,z,.22,1.26,2.49,bronze));
+      for(const s of [-1,1])hoard.push(box(-41.25,-26.33,z+s*.83,.09,1.01,.14,gold),
+        box(-42.45,-25.24,z+s*.83,.11,1.34,.15,gold));
+      for(let j=0;j<19;j++)hoard.push(dot(-42+.47*Math.cos(j*2.7),-25.64+.14*Math.sin(j),z+.88*Math.sin(j*2.7),.199,j%4?gold:blue));
+    }
+    add(pack(hoard,.35));
+    const survey=add(ship);
     const sanctuary=add(dial(2.9,gold),cx,-85.5,10.1,pi);sanctuary.rotation.x=pi/2;
     const halo=[],stud=pack([dot(0,0,0,.125,blue)]);
     for(let j=0;j<21;j++){
@@ -265,6 +279,11 @@
         p.x=cx+34*Math.sin(a);p.z=68+2*Math.cos(a);p.y=-18-i*9+.89*Math.sin(3*a);
         subs[i].rotation.y=Math.atan2(2*Math.sin(a),34*Math.cos(a));
       }
+      const course=t*tau/72;
+      survey.position.x=35.8+3.4*Math.cos(course);
+      survey.position.y=-17.79+.57*Math.sin(course*2);
+      survey.position.z=23*Math.sin(course);
+      survey.rotation.y=Math.atan2(-23*Math.cos(course),-3.4*Math.sin(course));
       for(let i=0;i<rays.length;i++)rays[i].rotation.z=.72*Math.sin(.29*t+i);
       gates[0].position.x=cx-1.6-unlock*3.47;gates[1].position.x=cx+1.6+unlock*3.47;
       wave.visible=!calm && age>=6 && age<10;
@@ -274,7 +293,7 @@
       head.rotation.y=1.5*pi-.66+k*tau;
       for(let i=0;i<links.length;i++)links[i].glow=age>=10 && age<20 && (calm || Math.abs(age-11-i*.64)<.66)?2.3:1;
     };
-    return {links,update,gates,subs,bots,turbines,wave,coin,halo};
+    return {links,update,gates,subs,bots,turbines,wave,coin,halo,survey};
   };
   BL.pokerOceanModels=Object.freeze({buildSteps});
 })();

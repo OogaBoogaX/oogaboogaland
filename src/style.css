@@ -17732,6 +17732,31 @@ dialog.poker-chips > p:empty { display:none; }
   #den-dive::backdrop { background:transparent; }
   #poker #den-dive button { font-size:12px; }
 }
+#poker #den-organ { inset:auto 0 max(14px,env(safe-area-inset-bottom)); margin:auto; padding:14px 18px 10px;
+  width:min(25rem,95vw); color:#fff1ce; border:1px solid #dfb26a; background:linear-gradient(155deg,#164553fa,#081a28fa 70%);
+  border-radius:var(--ui-r); box-shadow:inset 0 0 0 4px #071b24,0 8px 30px #050d16b8; }
+#den-organ::backdrop { background:linear-gradient(transparent 45%,#0610219c); }
+#den-organ header, #den-organ ol { display:flex; align-items:center; justify-content:space-between; }
+#poker #den-organ h3 { font:600 25px Georgia,serif; color:#ffe2a8; }
+#poker #den-organ button { font:600 15px var(--ui-font); border:1px solid #dbaf68; padding:6px 12px; color:#ffe4b5; background:#092232; }
+#poker #den-organ button:focus-visible { outline:3px solid white; outline-offset:2px; }
+#poker #den-organ [data-listen] { flex:none; min-width:82px; }
+#den-organ output { display:block; margin-top:8px; min-height:2.6em; color:#edfcff; font:15px/1.3 var(--ui-font); }
+#den-organ ol { list-style:none; margin:0; padding:0; }
+#den-organ li { width:13%; line-height:2; text-align:center; border:1px solid #68858a; border-radius:var(--ui-r-pill); font-weight:bold; }
+#den-organ li.played { background:#255455; color:#9fffea; }
+#den-organ li.next { color:#21180b; background:#ffd58d; border-color:#ffe6b1; }
+#den-organ div { margin:12px 0 5px; gap:6px; }
+#poker #den-organ [data-pipe] { min-height:74px; min-width:0; padding:0; font-size:20px; color:#182a30; background:linear-gradient(#e7cc9e,#fff8d8); box-shadow:inset 0 -5px #ba8a52; }
+#den-organ small { display:block; margin-top:5px; font-size:12px; }
+#poker #den-organ [data-pipe].next { background:#89ffe4; box-shadow:inset 0 -5px #31ad9c; }
+#poker #den-organ [data-pipe]:active, #poker #den-organ [data-pipe].sounding { background:#ffc46e; box-shadow:inset 0 4px #b06735; }
+#poker #den-organ [data-stop-organ] { width:100%; background:transparent; border-color:transparent; }
+@media (max-height:450px) {
+  #poker #den-organ { inset:0 0 0 auto; margin:auto 8px; padding:6px 12px; }
+  #den-organ output { min-height:1.4em; margin-top:4px; }
+  #poker #den-organ [data-pipe] { min-height:54px; }
+}
 #poker #den-quantum { --pk-accent:#efbf80; background:linear-gradient(145deg,#143947,#0a1823 74%); }
 #den-quantum small { display:block; margin-bottom:8px; font-size:11px; letter-spacing:.1em; color:#efbf80; }
 #poker #den-quantum button[aria-pressed="true"] { border-color:#79f1f0; background:#23505c; color:white; }

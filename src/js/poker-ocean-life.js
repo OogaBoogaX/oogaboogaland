@@ -146,12 +146,38 @@
       }
       yield* BL.buildTasks.pause(slice);
     }
-    const leviathan=BL.pokerBlueWhale.build(root,skin(lite),6.3);
+    const hide=skin(lite),whale=BL.pokerBlueWhale;
+    const leviathan=whale.build(root,hide,6.3);
+    // The west channel is deep enough for a pair to round the ends of the
+    // reef. Their headings follow the tangent, even on the return pass.
+    const pod=[whale.build(root,hide,1.33),whale.build(root,hide,.71)];
+    const sharks=shoal.filter(v=>v.kind==="hammerhead");
+    const giant=shoal.find(v=>v.kind==="squid");
+    const visitorBody=add(giant.body.geometry,0,0,0,-pi/2,2.51,2.51);
+    visitorBody.scale.y=2.51;
+    const arms=S.createNode({geometry:giant.fin.geometry});S.addChild(visitorBody,arms);
     // Fold the pectorals back to cruise through the channel between the glass and domes.
     leviathan.fins[0].rotation.y=.91;leviathan.fins[1].rotation.y=-.91;
     leviathan.tail.scale.z=.59;
     leviathan.body.visible=false;
     const update=(t,phase,calm,visitor)=>{
+      for(let i=0;i<pod.length;i++){
+        const w=pod[i],pos=w.body.position,a=t*tau/96-i*.38;
+        pos.x=-54+(10+3*i)*Math.cos(a);pos.z=(21-i*3)*Math.sin(a);
+        pos.y=-9.85+2.36*i+.76*Math.sin(a*2);
+        whale.pose(w,t*.92+i,Math.atan2(-(21-i*3)*Math.cos(a),-(10+3*i)*Math.sin(a)),
+          .058*Math.cos(2*a),.087*Math.cos(a),0,.77,calm);
+      }
+      // A giant squid crosses the dark east channel once every four minutes.
+      // Start and end its pass well beyond the suite's field of view.
+      const passTime=t%240;
+      visitorBody.visible=!calm && passTime<60;
+      if(visitorBody.visible){
+        visitorBody.position.x=35+1.3*Math.sin(passTime*.19)+.24*Math.max(0,12-passTime)**2;
+        visitorBody.position.y=-8.3+1.52*Math.sin(passTime*.33);
+        visitorBody.position.z=passTime*1.24-36;
+        arms.rotation.z=.119*Math.sin(passTime*1.7);
+      }
       // At 2.15 m/s about a minute passes between the eye and the flukes.
       const p=leviathan.body.position,pass=phase>=0 && phase<141;
       leviathan.body.visible=pass;
@@ -186,7 +212,7 @@
         }
       }
     };
-    return {update,leviathan,shoal};
+    return {update,leviathan,shoal,sharks,pod,visitorBody};
   };
   BL.pokerOceanLife=Object.freeze({buildSteps});
 })();

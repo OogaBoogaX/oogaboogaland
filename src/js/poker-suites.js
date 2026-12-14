@@ -98,7 +98,7 @@
     const render=()=>{
       if(active<0 || !dialog.open)return;
       const view=views[active];
-      title.textContent=rooms[active].label+" · "+(view.available?"Available":"Private");
+      title.textContent=rooms[active].name+" · P"+(active+1)+" · "+(view.available?"Available":"Private");
       if(atTable && live){table();return;}
       body.replaceChildren();
       if(!net.state.me || net.state.room!=="live"){element("p","Sign in to reserve a room or redeem an invitation.");return;}

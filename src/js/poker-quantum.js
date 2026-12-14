@@ -12,6 +12,51 @@
     return BL.pokerMarble.staticMesh(g);
   };
   const box=(x,y,z,w,h,d,color,emissive)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
+  // A fixed carrier holds five pinions against a 90-tooth annulus.
+  // Both paths share a pitch. The annulus has an open centre for the qubit.
+  const escapement=(add,lite,cx,y)=>{
+    const pitch=.04,large=90,small=18,reach=(large+small)*pitch;
+    const gear=(count,metal)=>{
+      const teeth=count===large && lite?45:count===small && lite?9:count,r=pitch*count;
+      const p=[M.lathe({segments:teeth,profile:[[r-.24,-.091],[r-.046,-.091],[r-.046,.091],[r-.24,.091],[r-.24,-.091]],color:metal,emissive:.62})];
+      for(let j=0;j<teeth;j++){
+        const a=tau*j/teeth;
+        p.push(M.turnedY(box(0,0,r, lite?.21:.107,.154,.161,gold,.67),a));
+      }
+      if(count===small){
+        for(let j=0;j<3;j++)p.push(M.turnedY(box(0,0,0,1.09,.108,.112,copper,.7),j*tau/6));
+        p.push(M.lathe({segments:12,profile:[[0,-.24],[.139,-.24],[.21,0],[.14,.21],[0,.21]],color:gold,emissive:.73}));
+      }
+      return pack(p);
+    };
+    const dial=add(gear(large,copper),cx,y),pinion=gear(small,brass),wheels=[];
+    const cage=[],markers=[];
+    for(const h of [-.38,.38])for(const r of [3.24,5.33])
+      cage.push(M.moved(M.torus(r,.074,h>0?brass:copper,.62,lite?30:60,5),0,h,0));
+    for(let j=0;j<5;j++){
+      const a=tau*j/5,x=reach*Math.sin(a),z=reach*Math.cos(a);
+      wheels.push(add(pinion,cx+x,y,z));
+      cage.push(M.beam(x,-.47,z,x,.47,z,.147,copper,.54));
+      for(const k of [-1,1]){
+        cage.push(M.turnedY(box(0,k*.38,reach,.188,.075,2.27,brass,.64),a));
+        markers.push(M.moved(M.lathe({segments:8,profile:[[0,-.19],[.21,0],[0,.19]],color:cyan,emissive:.95}),x,k*.48,z));
+      }
+      // Splayed hangers run to the bell's five pairs of ribs.
+      for(const k of [-1,1]){
+        const b=a+k*tau/20;
+        cage.push(M.beam(x,.38,z,3.56*Math.sin(b),5.63,3.56*Math.cos(b),.055,brass,.59));
+      }
+    }
+    cage.push(M.moved(M.torus(3.56,.113,copper,.67,lite?30:60,5),0,5.63,0));
+    for(let j=0;j<5;j++)cage.push(M.turnedY(box(0,5.63,3.04,.17,.18,1.21,brass),j*tau/5));
+    add(pack(cage),cx,y);
+    const beacons=add(pack(markers,0),cx,y);
+    return (angle,light)=>{
+      dial.rotation.y=angle;
+      for(let j=0;j<wheels.length;j++)wheels[j].rotation.y=(lite?0:tau/36)-angle*large/small;
+      beacons.glow=.69+light;
+    };
+  };
   const buildSteps=function* (add,lite,slice,cx,top,lower,upper,rx,rz){
     const plates=[],loom=[],pulses=[],segments=lite?28:72;
     const crown=top-7.5,stretch=1.58,wide=1.44,rig=[];
@@ -129,6 +174,8 @@
       }
       return pack(wheel,.31);
     };
+    const drive=escapement(add,lite,cx,lower+4.12);
+    yield* BL.buildTasks.pause(slice);
     const outer=add(bearing(2.83,96,cyan),cx,lower+5.22);
     const inner=add(bearing(2.29,72,gold),cx,lower+4.81);
     outer.rotation.z=.32;inner.rotation.z=-.39;
@@ -218,6 +265,7 @@
       outer.rotation.z=.32+wave*.16;inner.rotation.z=-.39-wave*.14;
       seed.rotation.y=turn*2;
       seed.glow=1+wave+scatter;
+      drive(turn*.35,wave+scatter);
       for(let i=0;i<orbiters.length;i++){
         const a=turn*2.1+i*tau/3;
         orbiters[i].rotation.y=a;
