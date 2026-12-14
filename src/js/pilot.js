@@ -627,7 +627,7 @@
       if (!disposed && armed()) hud.hint("Mouse capture unavailable");
     };
     const lockAim = () => {
-      if (externalControl || menuOpen && !carryCursor.modal || coarse || disposed || !armed()) return;
+      if (externalControl || menuOpen && !carryCursor.modal || coarse || disposed || !armed() || ctx.lookClicks?.() && looking()) return;
       lockCancelled = false;
       if (lockPending || document.pointerLockElement === canvas || !canvas.requestPointerLock) return;
       lockPending = true;
@@ -648,7 +648,7 @@
       }, aimLockFailed);
     };
     const focusAim = (capture = false) => {
-      if (externalControl || menuOpen || coarse || disposed || !armed()) return false;
+      if (externalControl || menuOpen || coarse || disposed || !armed() || ctx.lookClicks?.() && looking()) return false;
       setSoftAimFocus(true);
       if (capture) lockAim();
       return true;
@@ -1476,6 +1476,8 @@
         e.preventDefault(); e.stopImmediatePropagation(); return;
       }
       if (!active || externalControl || e.pointerType !== "mouse") return;
+      // A look the scene answers clicks in (`lookClicks`, Ooga's Gambit's Board view) leaves the mouse to the scene.
+      if (ctx.lookClicks?.() && looking()) return;
       if (menuOpen) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (crew && crew.sleeping) {
         clearRightGesture();

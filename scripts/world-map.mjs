@@ -19,7 +19,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const source = (name) => readFileSync(join(root, "src", "js", `${name}.js`), "utf8");
 
 // Zones the map leaves off: nowhere, between scenes, and the lab's debug-only hall.
-export const DROPPED = Object.freeze(["none", "scene-transition", "lab.hall"]);
+// Ooga's Gambit's zone stays off the map while its scene is unfinished (`wip`; WINDOW_PLACES.chess).
+export const DROPPED = Object.freeze(["none", "scene-transition", "lab.hall", "chess-cavern"]);
 // A zone the game reports with no parent in zone-map.js, and the zone it is reached from.
 export const ORPHANS = Object.freeze({ "block-frenzy": "arcade.hall" });
 // DSB Land's venue zones, by venue (scene-dsb.js `VOICE_ZONES`, which is not exported).
@@ -34,7 +35,9 @@ const WINDOW_PLACES = {
     objects: [{ cls: "Service", name: "poker service", note: "its tables run on a service of their own, not a Durable Object" }] },
   keep: { land: "keep", zones: ["byzantine-keep"], path: "valhodl", frames: ["keep-yard"],
     inside: { id: "keep-halls", name: "The Keep", via: "great door", path: "valhodl-keep", frames: ["keep-halls"] }, blurb: "Valhodl: islands in a dark sea under a night sky, reached through ₿IFRÖST: Portal Island, a rowboat over to Citadel Island and its keep, the Shipyard, the Armory & Forge, BIG BTC, Shards and Outpost Island.",
-    objects: [{ cls: "GameHost", prefix: "keep:" }] }
+    objects: [{ cls: "GameHost", prefix: "keep:" }] },
+  // Unfinished (`wip` on its scene): the window stands a mirror for visitors, so the map leaves it out.
+  chess: { wip: true }
 };
 // The carnival machines' names (arcade-games.js keeps them inside each game's code).
 const CARNIVAL = ["Thro-ball", "Hoop Shot", "Coconut Toss", "Claw Machine", "Air Hockey", "Pool", "Darts", "Pinball", "Kiddie rides"];
@@ -93,7 +96,7 @@ export const buildTree = (BL = load()) => {
   };
 
   // ₿IFRÖST's windows, as the chamber lists them.
-  const windows = bifrostModels.WINDOWS.filter((w) => w.kind === "travel").map((w) => {
+  const windows = bifrostModels.WINDOWS.filter((w) => w.kind === "travel" && !WINDOW_PLACES[w.id]?.wip).map((w) => {
     const place = WINDOW_PLACES[w.id];
     if (!place) throw new Error(`World Map: ₿IFRÖST's window "${w.id}" is not on the map`);
     // A land reporting from the middles of its areas (zone-map.js `FRAME_SETS`) counts players in every one.

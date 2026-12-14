@@ -20,7 +20,7 @@
 // minified (scripts/distribution-minify.mjs: comments and whitespace only), and every route page preconnects to the
 // live feeds' origins. The favicons go out as files too (favicon-32.png,
 // favicon-64.png, favicon.ico, apple-touch-icon.png and its -precomposed twin), so none of those addresses answers 404. `--headers
-// <file>` writes that file as _headers plus one immutable rule per file under js/, css/ and audio/ (all named by their
+// <file>` writes that file as _headers plus one immutable rule per production file under js/, css/ and audio/ (all named by their
 // content hash): exact paths, so a 404 there
 // (a page from one deploy asking another) is never cached for a year. `npm run build:site` passes both.
 import { createHash } from "node:crypto";
@@ -182,7 +182,9 @@ Keep design rounds local. With permission, publish the finished design to the pl
 `);
 const headers = process.argv.indexOf("--headers");
 if (headers > 0) {
-  const files = ["js", "css", "audio"].flatMap((dir) => existsSync(join(out, dir)) ? readdirSync(join(out, dir)).sort().map((file) => `/${dir}/${file}${dir === "audio" && /^(?:quartet|jazz)-/.test(file) ? "/*" : ""}`) : []);
+  // Leave the opt-in chess preview on default caching while the public site uses all 100 rules.
+  const files = ["js", "css", "audio"].flatMap((dir) => existsSync(join(out, dir)) ? readdirSync(join(out, dir)).sort().map((file) => `/${dir}/${file}${dir === "audio" && /^(?:quartet|jazz)-/.test(file) ? "/*" : ""}`) : [])
+    .filter((path) => !/^\/js\/chess(?:-scene)?-[a-f0-9]{16}\.js$/.test(path));
   // Cloudflare reads at most 100 rules from _headers.
   const rules = readFileSync(resolve(root, process.argv[headers + 1]), "utf8").trimEnd();
   if (files.length + rules.split("\n").filter((line) => line.startsWith("/")).length > 100) throw new Error("_headers: more than 100 rules");
