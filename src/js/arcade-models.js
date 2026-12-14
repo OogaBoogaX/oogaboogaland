@@ -769,6 +769,8 @@
     [[0.15, 1.08], [-0.45, 1.08], [-0.45, 1.8], [0, 1.8]],
     [[0.32, 1.8], [-0.45, 1.8], [-0.45, 2.14], [0.32, 2.14]]
   ];
+  // One silhouette for every cabinet. Trace the three sections of its side through rock, without the trim or vines.
+  const cabinetOutline = cached(() => merge(...SIDE.map(points => sideShape(ccw(points), 0, 1.2, BONE))));
   const EDGE = [[0.45, 0.02], [0.45, 0.98], [0.15, 1.08], [0, 1.8], [0.32, 1.8], [0.32, 2.14], [-0.45, 2.14], [-0.45, 0.02]];
   const SCREEN = { y: 1.44, z: 0.09, lean: -0.21, w: 0.88, h: 0.66 };
   // Where each side's planks meet, bottom to top; a stone cabinet's three slabs meet only where its profile turns.
@@ -1071,6 +1073,7 @@
       }
     });
     geo.collisionGeometry = body;
+    geo.outline = cabinetOutline();
     // Exact rendered control faces, in cabinet-local coordinates, for the menu's one-shot foreground mask.
     // This CPU-only geometry never adds a scene node or renderer record.
     geo.cabinetForeground = merge(controlPanel, joystick);

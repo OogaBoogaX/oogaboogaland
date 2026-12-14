@@ -1229,8 +1229,12 @@
   // places among the props, and `entranceClear` keeps the doorway itself open. Reserving every row the whole roster
   // could fill (twelve for 46 Oogas) and a walking detour round them emptied the north of the meadow.
   const WORK_CLEAR_ROWS = 2;
+  // The bundled cast the island is laid out for (contributors.js `roster` without the guest, server-vouched or invited
+  // likenesses a page adds for its own visitor), so the meadow's props, seats and spots, and the routine tables baked
+  // from them (`routineLayout`), are the same on every page and on the Worker, whoever is visiting.
+  const CAST_SIZE = contributors.activeRoster.filter((entry) => !entry.temporary).length;
   const workSceneryClear = (x, z, radius) => {
-    const row = Math.max(0, Math.min(WORK_CLEAR_ROWS, Math.ceil(contributors.activeRoster.length / 4)) - 1);
+    const row = Math.max(0, Math.min(WORK_CLEAR_ROWS, Math.ceil(CAST_SIZE / 4)) - 1);
     const front = 4.8 + row * 1.35 + 4.15 * 0.32, margin = radius + PLAYER_RADIUS;
     for (let i = 0; i < workZones.length; i++) {
       const zone = workZones[i], dx = x - zone.x, dz = z - zone.z;
@@ -1483,7 +1487,7 @@
     claim(p.x, p.z, 1.4);
     // Spare concentric rings let the whole chilling roster arrive together.
     // Keep the original six seats first; ordinary strolls still use that ring.
-    for (let ring = 1; fireSeats.length < Math.max(FIRE_SEATS, contributors.activeRoster.length * 3); ring++) {
+    for (let ring = 1; fireSeats.length < Math.max(FIRE_SEATS, CAST_SIZE * 3); ring++) {
       const count = FIRE_SEATS * ring, radius = FIRE_SEAT_RADIUS * ring;
       for (let i = 0; i < count; i++) {
         const a = (i + 0.5) / count * Math.PI * 2;
@@ -3961,7 +3965,7 @@
       spots.push({ x: m.apron.x, z: m.apron.z, ry: Math.atan2(m.x - m.apron.x, m.z - m.apron.z) });
     }
     // Leave spare destinations when the roster outgrows the original meadow pool.
-    const rand = mulberry32(SEED + 5), count = Math.max(WANDER_COUNT, contributors.activeRoster.length * 2);
+    const rand = mulberry32(SEED + 5), count = Math.max(WANDER_COUNT, CAST_SIZE * 2);
     for (let n = 0, tries = 0; n < count && tries < 1500; tries++) {
       const { x, z } = polar(rand() * 360, Math.sqrt(lerp(WANDER_INNER * WANDER_INNER, MEADOW_OUTER * MEADOW_OUTER, rand())));
       if (island.surfaceAt(x, z) !== 0 || nearMouth(x, z, 3) || npcClosedCaveAt(x, z) || !free(x, z, 0.9)) continue;
@@ -4082,15 +4086,30 @@
   };
   const PILE_TABLE = [0, 100, 302, 400, 500, 604, 1e3, 2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6, 2e6, 5e6, 1e7];
   const routineLayout = () => {
-    const r = (v) => Math.round(v * 100) / 100, height = Math.max(...crew.list.map((cave) => cave.traits.height));
+    // The bundled cast's tallest, not a guest likeness's: the tables must not depend on who is visiting.
+    const cast = crew.list.filter((cave) => !cave.contributor.temporary);
+    const r = (v) => Math.round(v * 100) / 100, height = Math.max(...(cast.length ? cast : crew.list).map((cave) => cave.traits.height));
+    // `walkable` standing still, on the island's fixed geometry alone: terrain, beds, scenery, doorways, gates and the
+    // fire. No body counts (the visitor's Ooga, the crew's, another player's or a gorilla), nor the pile, which the sim
+    // sizes itself, nor anything a game or a physics block puts down, so nobody standing on a spot can change its flag.
     const still = (s) => {
-      const feet = island.surfaceAt(s.x, s.z);
-      return feet === 0 && !npcRampRoofAt(s.x, feet, s.z) && !npcClosedCaveAt(s.x, s.z, feet, 1.5)
-        && npcFireClear(s.x, feet, s.z, s.x, feet, s.z, 1.5) && walkable(s.x, s.z, s.x, s.z, feet, 1.5, null);
+      const x = s.x, z = s.z, feet = island.surfaceAt(x, z), upper = 1.5 - STEP_MAX;
+      if (feet !== 0 || npcRampRoofAt(x, feet, z) || npcClosedCaveAt(x, z, feet, 1.5) || !npcFireClear(x, feet, z, x, feet, z, 1.5)) return false;
+      if (architectCave?.contains(x, feet, z, null)) return architectCave.segmentClear(x, feet, z, x, feet, z, PLAYER_RADIUS, 1.5);
+      if (Math.hypot(x, z) > FLY_BOUND) return false;
+      const floor = Math.max(island.supportAt(x, z, feet, STEP_MAX, ABYSS_FLOOR, PLAYER_RADIUS), bedSupportAt(x, z, feet, STEP_MAX, PLAYER_RADIUS),
+        solids.supportAt(x, z, feet, STEP_MAX, PLAYER_RADIUS));
+      if (floor - feet > STEP_MAX) return false;
+      const y = Math.max(feet, floor), up = y + STEP_MAX;
+      return y + 1.5 <= Math.min(ceilingAt(x, z, y, null, false, false), solids.ceilingAt(x, z, y, PLAYER_RADIUS)) + 1e-7
+        && island.clearAt(x, up, z, PLAYER_RADIUS, upper)
+        && up + upper <= Math.min(entranceCeilingAt(x, z, up, PLAYER_RADIUS), bedCeilingAt(x, z, up, PLAYER_RADIUS), solids.ceilingAt(x, z, up, PLAYER_RADIUS)) + 1e-7
+        && solids.clearAt(x, up, z, PLAYER_RADIUS, upper)
+        && matrixGateSegmentClear(x, feet, z, x, y, z, PLAYER_RADIUS, 1.5);
     };
     // A spot as [x, z, its own heading or null, 1 when it passes the checks that never change].
     const spot = (s) => [r(s.x), r(s.z), Number.isNaN(s.ry) ? null : r(s.ry), still(s) ? 1 : 0];
-    const fire = firePitRig.root.parent.position, places = crew.cavemen.size * 4 + 16, at = { x: 0, y: 0, z: 0 };
+    const fire = firePitRig.root.parent.position, places = CAST_SIZE * 4 + 16, at = { x: 0, y: 0, z: 0 };
     // The meadow planner's own lines (npc-paths.js `fixed`).
     const lines = island.path.centerlines.filter((line) => line.length > 1 && Math.hypot(line[0].x, line[0].z) < island.meadowRadius
       && Math.hypot(line[line.length - 1].x, line[line.length - 1].z) <= island.meadowRadius + 0.01);

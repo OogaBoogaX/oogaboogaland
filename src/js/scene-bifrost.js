@@ -774,7 +774,7 @@
       avatar.root.rotation.y = Math.PI;
       // In as it left the last scene: view and combat (pilot.js `arrive`). The chamber and its tunnel have no weapons, so
       // what it came in with waits parked until it leaves.
-      pilot.arrive(avatar);
+      const carried = pilot.arrive(avatar);
       people.parkWeapons(avatar);
       pilot.refreshCombat();
       scene.gate.phase.body.track(avatar.root, avatar.traits.height * 2, Math.max(avatar.headOpen.verts.length, avatar.headClosed.verts.length));
@@ -792,6 +792,8 @@
       else {
         const stood = stoodAt(ctx);
         if (stood) pilot.navigate({ position: stood, yaw: stood.yaw - Math.PI, pitch: GATE.pitch, dist: GATE.dist });
+        // A fresh link starts inside the hall. Face the windows without moving back into the gate tunnel.
+        else if (ctx.from === null && !carried) pilot.navigate({ position: { x: 0, y: 0, z: avatar.root.position.z }, yaw: GATE.yaw, pitch: GATE.pitch, dist: GATE.dist });
       }
     }
     unsubscribeAccount = BL.net.subscribe(accountChanged);

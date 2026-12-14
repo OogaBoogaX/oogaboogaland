@@ -95,7 +95,7 @@ body {
   overflow: hidden;
   pointer-events: none;
   background: #000;
-  transition: opacity 0.9s ease;
+  transition: opacity 0.15s ease;
 }
 
 .curtain[data-open="true"] { opacity: 0; }
@@ -9416,6 +9416,7 @@ body.orbit-dragging #tooltip {
 
 @media (prefers-reduced-motion: reduce) {
 
+  .curtain,
   .toast,
   .hint {
     transition: none;

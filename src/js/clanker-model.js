@@ -1428,6 +1428,18 @@
   // a hug from behind (act.hug), in degrees: the upper arms' swing ahead, the forearms' further, their roll and the
   // forearms' turn in across the front of the one held
   const HUG = [0, -60, 0, 50];
+  // Only the height of each support point matters. Same products as qrot(q, p)[1], without
+  // building four temporary arrays per point during every sample of a new stride.
+  const lowest = (id, q, y) => {
+    const xq = q[0], yq = q[1], zq = q[2], wq = q[3];
+    let low = 1e9;
+    for (const p of BOXES[id] || []) {
+      const x = wq * p[0] + yq * p[2] - zq * p[1], v = wq * p[1] - xq * p[2] + zq * p[0];
+      const z = wq * p[2] + xq * p[1] - yq * p[0], w = -xq * p[0] - yq * p[1] - zq * p[2];
+      low = Math.min(low, -w * yq + x * zq + v * wq - z * xq + y);
+    }
+    return low;
+  };
   const pose = (r, t, g, act) => {
     if (typeof t !== "number") t = 0;
     const swing = {}, bend = {}, roll = {}, yaw = {}, heel = {}, heelSw = {};
@@ -1738,13 +1750,19 @@
         for (let v = 0; v < map.length; v++) { const o = map[v] * 3; V[v * 3] = R[o]; V[v * 3 + 1] = R[o + 1]; V[v * 3 + 2] = R[o + 2]; }
         S.g.revision++; if (S.rainPlace) S.rainPlace(); } }
       if (r.weldGeos) { r.weldNode.visible = welded; if (welded) r.weldNode.geometry = r.weldGeos[weldK]; r.chest.geometry = welded ? (r.chestWeld || null) : r.chestGeo; if (welded) { r.abdomenFour.visible = false; r.abdomenMesh.visible = false; } } }
-    let low = 1e9, lowH = 1e9; const footW = {};
-    for (const [id] of FEET) if (/^fore/.test(id)) for (const p of BOXES[id] || []) lowH = Math.min(lowH, qrot(world[id], p)[1] + at[id][1]);
+    // The stance calibration needs every limb. Only the ones bearing weight set the ground.
+    const lows = [];
+    r.lowH = r.lowF = 1e9;
     const sitFree = act && (act.sit || 0) > 0 && !((act.lay || 0) > 0) && true;
-    // (b182: lying, the bottom arm and forearm are no support in any of the ground's three finds either (the forearm is one
-    // of FEET): the body had rested on the sunk forearm, 3-4 blocks over the ground)
-    const layUnder = LP && LP.sink ? UNDER : null, noSup = (id) => (sitFree && /^fore/.test(id)) || (layUnder && (id === "arm" + layUnder || id === "fore" + layUnder));
-    for (const [id] of FEET) { if (noSup(id)) continue; for (const p of BOXES[id] || []) low = Math.min(low, qrot(world[id], p)[1] + at[id][1]); }
+    const layUnder = LP && LP.sink ? "fore" + UNDER : null;
+    for (const [id] of FEET) {
+      const h = lowest(id, world[id], at[id][1]);
+      if (/^fore/.test(id)) {
+        r.lowH = Math.min(r.lowH, h);
+        if (sitFree || id === layUnder) continue;
+      } else r.lowF = Math.min(r.lowF, h);
+      if (h < 1e8) lows.push(h);
+    }
     // the feet level (their world turn the hips' alone), and counted for the ground too
     for (const sh of ["shinR", "shinL"]) { const f = r[sh + "Foot"]; if (!f) continue;
       // (b189: in the air the toes point down, the foot turned AIRTOE degrees heel up, eased with the jump)
@@ -1753,22 +1771,20 @@
       // (lying, a record's toe: the feet relaxed that many degrees heel up from square to the legs)
       const toe = (act && act.air ? act.air * 35 : 0) + (LP ? act.lay * (LP.toe || 0) : 0), lev = qmul(qinv(world[sh]), heel[sh] || toe ? qmul(qx((heel[sh] || 0) + toe), world.hips) : world.hips), sk = act ? Math.min(1, act.sit || 0) : 0, loc = sk ? slerp(lev, FOOTSTAND[sh] || [0, 0, 0, 1], sk) : lev;
       if (t >= 0.999 && !g && !(act && (act.sit || act.lay || act.climb || act.air))) FOOTSTAND[sh] = lev;
-      f.quaternion = loc; const wq = qmul(world[sh], loc); footW[sh] = wq;
-      const A = qrot(world[sh], FOOTAT[sh]).map((v, i) => v + at[sh][i]);
-      if (!(heel[sh] > 1)) for (const p of BOXES[sh + "Foot"] || []) low = Math.min(low, qrot(wq, p)[1] + A[1]); }
-    r.lowH = lowH; r.lowF = 1e9;
-    for (const [id] of FEET) if (/^shin/.test(id)) for (const p of BOXES[id] || []) r.lowF = Math.min(r.lowF, qrot(world[id], p)[1] + at[id][1]);
-    for (const sh of ["shinR", "shinL"]) { const f = r[sh + "Foot"]; if (!f) continue; const A = qrot(world[sh], FOOTAT[sh]).map((v, i) => v + at[sh][i]);
-      for (const p of BOXES[sh + "Foot"] || []) r.lowF = Math.min(r.lowF, qrot(footW[sh] || world.hips, p)[1] + A[1]); }
+      f.quaternion = loc;
+      const h = lowest(sh + "Foot", qmul(world[sh], loc), qrot(world[sh], FOOTAT[sh])[1] + at[sh][1]);
+      r.lowF = Math.min(r.lowF, h);
+      if (!(heel[sh] > 1)) lows.push(h); }
     // b64: the ground from a smooth minimum of each support's lowest point (SOFTGROUND blocks wide), not the hard lowest,
     // so the body's bob has no kink when support passes from one limb to the next (offset by the stance's own support count, four on all fours to two standing, so a still pose
     // stands exactly on the ground; mid-stride it gives a few millimetres)
-    { const lows = [], K = 0.1;
-      for (const [id] of FEET) { if (noSup(id)) continue; let m = 1e9; for (const p of BOXES[id] || []) m = Math.min(m, qrot(world[id], p)[1] + at[id][1]); if (m < 1e8) lows.push(m); }
-      // (b151: a hind foot rolling heel-up in its swing carries no weight, so it is not counted as support)
-      for (const sh of ["shinR", "shinL"]) { const f = r[sh + "Foot"]; if (!f || heel[sh] > 1) continue; const A = qrot(world[sh], FOOTAT[sh]).map((v, i) => v + at[sh][i]); let m = 1e9;
-        for (const p of BOXES[sh + "Foot"] || []) m = Math.min(m, qrot(footW[sh] || world.hips, p)[1] + A[1]); lows.push(m); }
-      if (K > 0 && lows.length) { const m0 = Math.min(...lows); let sum = 0; for (const v of lows) sum += Math.exp(-(v - m0) / K); low = m0 - K * Math.log(sum) + K * Math.log(4 - 2 * t); } }
+    const K = 0.1;
+    let low = lows.length ? Math.min(...lows) : 1e9;
+    if (K > 0 && lows.length) {
+      let sum = 0;
+      for (const v of lows) sum += Math.exp(-(v - low) / K);
+      low = low - K * Math.log(sum) + K * Math.log(4 - 2 * t);
+    }
     // b73-b74: upright (walking or running) the body holds a steady height, the stride's running mean (UPBOB 0 of
     // the swing kept), so it does not bob with each step
     // (b120: sitting or lying, the body itself rests on the ground: its lowest point, of every part, counts as support)
@@ -1780,7 +1796,7 @@
       // (b179: sitting, the arms hang straight from the shoulders and their fists rest on the ground rather than propping
       // the body up: they are not support (SITSINK), so the seat and legs rest on the ground)
       const sitArms = (act.sit || 0) > 0 && !(act.lay > 0) && true;
-      for (const id of ["abdomen", "chest", "head", "armR", "armL", "foreR", "foreL", "legR", "legL", "shinR", "shinL"]) { if (id === under || id === underF || (sitArms && /^(arm|fore)/.test(id))) continue; for (const p of BOXES[id] || []) m = Math.min(m, qrot(world[id], p)[1] + at[id][1]); }
+      for (const id of ["abdomen", "chest", "head", "armR", "armL", "foreR", "foreL", "legR", "legL", "shinR", "shinL"]) { if (id === under || id === underF || (sitArms && /^(arm|fore)/.test(id))) continue; m = Math.min(m, lowest(id, world[id], at[id][1])); }
       low = Math.min(low, m); }
     r.rawLow = low;
     // (b138: walking on all fours too the body holds the stride's mean height (BOBHOLD4), so the arms planting and lifting

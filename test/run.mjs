@@ -4082,7 +4082,7 @@ const untilReady = async (b, ms = 20000) => {
     await b.sleep(40);
   }
   // Entering pops the seven cavemen in on tweens, so a drawn scene is not a settled one.
-  // Wait for tweenCount() === 0, not the shortened 0.9 s leaf-curtain transition.
+  // Wait for tweenCount() === 0, independently of the curtain fade.
   await b.evaluate(`new Promise((resolve) => { const t0 = performance.now(); const tick = () => { if (window.BL.scene.tweenCount() === 0 || performance.now() - t0 > 4000) resolve(); else requestAnimationFrame(tick); }; tick(); })`);
 };
 // Installed only by the shoreline browser tests, before boot. Production code is untouched.
@@ -32264,11 +32264,44 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
       && animation.host.ooga >= 58 && animation.host.gorilla >= 58 && animation.network && animation.controlled >= 58, JSON.stringify(animation));
 } };
 scene("hub", { label: "distant effects", query: "pos=0", steps: [hubDistantEffects] });
+// A page that adds a guest likeness and a server-vouched contributor beside the bundled cast (as a real arrival does,
+// GUEST_LIKENESS_INIT) lays the island out as the bake and the Worker do: from the bundled cast alone.
+scene("hub", { label: "island layout guest cast", query: "pos=0&net=0", opts: { initScript: GUEST_LIKENESS_INIT }, steps: [{
+  name: "island layout guest cast", why: "regression: the meadow's spots, fire seats and work places were counted from the page's whole roster, so a local guest or a temporary contributor added spots (145 to 147) and changed the tables the server's island world shares", run: async (b) => {
+    const r = JSON.parse(await b.evaluate(`JSON.stringify({ added: BL.contributors.roster.filter(e => e.temporary).length,
+      same: JSON.stringify(BL.scenes.hub.debug.routineLayout()) === JSON.stringify(BL.islandLayout) })`));
+    record("island layout guest cast: with a guest likeness and a temporary contributor on the page, the hub's routine tables still match src/js/island-layout.js", r.added >= 2 && r.same, JSON.stringify(r));
+  }
+}] });
 // The server's island world runs on tables baked from the hub (scripts/island-layout.mjs): they must be the hub's own.
 scene("hub", { label: "island layout", query: "pos=0&net=0", steps: [{
   name: "island layout", why: "rule: the server's island world runs on the hub's own fire seats, spots, work places and paths, so its Oogas stand where a page's would", run: async (b) => {
     const same = await b.evaluate(`JSON.stringify(BL.scenes.hub.debug.routineLayout()) === JSON.stringify(BL.islandLayout)`);
     record("island layout: src/js/island-layout.js matches the hub it was baked from (run node scripts/island-layout.mjs when it does not)", same);
+  }
+}, {
+  name: "island layout ignores bodies", why: "regression: the layout's `ok` flags ran the live walking check, so the visitor's Ooga (or any body) standing on a seat or spot cleared its supposedly permanent flag in the shared tables until it walked away", run: async (b) => {
+    const r = JSON.parse(await b.evaluate(`(() => {
+      const B = __ooga, P = B.pilot, layout = () => JSON.stringify(BL.scenes.hub.debug.routineLayout()), before = layout();
+      const L = JSON.parse(before), at = [...L.seats, ...L.chillSpots, ...L.spots].filter(s => s[3] === 1);
+      const a = B.crew.list.find(c => !c.avatar && !c.contributor.temporary);
+      P.possess(a); if (B.crew.sleeping) B.crew.wakePlayer(); B.advance(0.1, 1 / 60);
+      const player = P.player, bodies = [player, ...B.crew.list.filter(c => c !== player && !c.avatar && !c.root.quaternion && !c.grabbedBy)];
+      const saved = bodies.map(c => ({ c, x: c.root.position.x, y: c.root.position.y, z: c.root.position.z, visible: c.root.visible }));
+      const put = (c, s) => { c.root.position.x = s[0]; c.root.position.y = c.baseY + B.island.surfaceAt(s[0], s[1]); c.root.position.z = s[1]; c.root.visible = true; };
+      const restore = () => { for (const k of saved) { k.c.root.position.x = k.x; k.c.root.position.y = k.y; k.c.root.position.z = k.z; k.c.root.visible = k.visible; } };
+      const changed = [];
+      try {
+        // Stand the visitor and crew on every usable spot in batches, one layout comparison per batch.
+        for (let i = 0; i < at.length; i += bodies.length) {
+          for (let k = 0; k < bodies.length && i + k < at.length; k++) put(bodies[k], at[i + k]);
+          if (layout() !== before) changed.push({ crowd: i });
+          restore();
+        }
+      } finally { restore(); P.release(true); B.advance(0.1, 1 / 60); }
+      return JSON.stringify({ ok: at.length, bodies: bodies.length, changed: changed.slice(0, 8), after: layout() === before });
+    })()`));
+    record("island layout ignores bodies: the visitor's Ooga and the crew standing on every seat and spot leave the routine tables unchanged", r.ok > 0 && r.bodies > 1 && !r.changed.length && r.after, JSON.stringify(r));
   }
 }, {
   name: "island world on", why: "rule: the island world runs on every visit, so every Ooga the crew shows working or chilling is the world's", run: async (b) => {
@@ -33191,7 +33224,10 @@ const hubBootHold = { name: "hub boot hold", why: "regression: sliced cold boot 
   const held = await b.evaluate(`(()=>{const S=__bootHold,a=S.pilot.controls.read();return {scene:__ooga.scene,actions:S.actions,inert:[...document.querySelectorAll('[data-scene="hub"],#sheet,#equipment-hud,.joysticks,#act')].every(el=>el.inert),quiet:a.x===0&&a.y===0&&a.up===0&&a.yaw===0&&a.pitch===0,unchanged:S.before===JSON.stringify({mode:S.pilot.mode,aiming:S.pilot.aiming,preset:document.getElementById("detached-destination-name").textContent})};})()`);
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW" });
-  await b.evaluate(`__bootHold.released=true`);
+  // A page with motion disabled gets no transitionend event.
+  await b.evaluate(`document.getElementById("curtain").style.transition="none";__bootHold.released=true`);
+  const uncovered = await bootWait(b, '!document.getElementById("curtain") && performance.getEntriesByName("ooga:first-playable").length === 1');
+  record("hub boot hold: the first picture is playable even without a curtain transition", uncovered);
   const resumed = await untilPage(b, 'B.scene==="hub"', 20000);
   const live = await b.evaluate(`(()=>{const map=document.getElementById("destination-hud");map.click();document.querySelector('#minimap-places [data-place="lab"]')?.click();const previewQuiet=__bootHold.actions===0&&document.getElementById("minimap-full").open;document.getElementById("minimap-card-b").click();return {previewQuiet,live:!document.getElementById("equipment-hud").inert,actions:__bootHold.actions};})()`);
   record("hub boot hold: cold construction refuses HUD, wheel, canvas and Space/W input, then restores a live island", paused && held.scene === null && held.actions === 0 && held.inert && held.quiet && held.unchanged && resumed && live.previewQuiet && live.live && live.actions === 1, JSON.stringify({ held, resumed, live, before }));
@@ -33318,8 +33354,15 @@ const hubCaveCabinets = { name: "hub cave cabinets", why: "regression: a click t
     put(1.1); w.update(1 / 60, fake); put(1.0); w.update(1 / 60, fake);
     const asks = w.state.wanted;
     Object.assign(w.state, { busy, ready, seen, wanted });
-    return { through, inSight, asks };
+    const outlines = E.entries.map(({ body, marquee }) => {
+      const g = body.geometry, shape = g.outline || g;
+      const { min, max } = BL.scene.boundsOf(shape);
+      return { faces: shape.faces.length, width: max[0] - min[0], height: max[1] - min[1], letters: !marquee.sightHidden };
+    });
+    return { through, inSight, asks, outlines };
   })()`);
+  record("hub cave cabinets: through rock each machine keeps a cabinet-sized outline without tracing its lettering or trim",
+    r.outlines.length === 4 && r.outlines.every(o => o.faces > 0 && o.faces < 50 && o.width > 1 && o.height > 2 && !o.letters), JSON.stringify(r.outlines));
   record("hub cave cabinets: a click through the rock does nothing, one in sight opens the cabinet, and walking into doors still loading asks to go through", r.through === 0 && r.inSight === 1 && r.asks, JSON.stringify(r));
 } };
 scene("hub", { label: "cave cabinets", query: "solo=1&character=portlandhodl&pos=0", steps: [hubCaveCabinets] });
@@ -39029,6 +39072,12 @@ scene("cleanroom", { label: "doors", url: hubPage(src, `solo=1&character=${CLEAN
 scene("cleanroom", { label: "canvas2d", query: `canvas2d=1&${CLEAN_QUERY}`, steps: [cleanroomCanvas] });
 scene("factory", { label: "canvas2d", query: "canvas2d=1&character=portlandhodl", steps: [factoryCanvas, factoryGreeter] });
 const bifrostLands = (mobile = false) => ({ name: "bifrost map lands", why: "rule: ₿IFRÖST's Map lists the lands beyond it, loads no external code, holds movement, closes safely and leaves with the scene; an independent site's link sends no OBL payload or referrer", run: async (b) => {
+  const arrival = await b.evaluate(`(() => {
+    const B = __ooga, p = B.pilot.player.root.position, c = B.camera;
+    return { x: p.x, z: p.z, entrance: BL.bifrostModels.HALL.r - 1.6, back: c.position.z - p.z, rise: c.position.y - c.target.y };
+  })()`);
+  record("bifrost map lands: a fresh arrival looks into the hall from behind the visitor at its entrance",
+    Math.abs(arrival.x) < 0.01 && Math.abs(arrival.z - arrival.entrance) < 0.01 && arrival.back > 2 && Math.abs(arrival.rise) < arrival.back, JSON.stringify(arrival));
   const click = async selector => {
     await b.evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: "center", behavior: "instant" })`);
     await b.sleep(80);
