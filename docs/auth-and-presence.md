@@ -364,7 +364,7 @@ Signed-in players on the island see the same dice, abacuses and other loose piec
 
 ## The pile's sound
 
-**Switched off for now (2026-09-27):** the page no longer loads `pile-audio.js` and the hub no longer creates it. The module and the room's `loopEpoch` stay, so turning it back on is its script tag in `src/index.html` and three lines in `scene-hub.js` (create with the remote pool, update with the listener each frame, dispose in `leave`). The description below is how it works when on.
+**Switched off (2026-09-27), and its module deleted (2026-12-14):** the page no longer has `pile-audio.js`. The room's `loopEpoch` stays; turning the sound back on means restoring the module from git history (`git log --diff-filter=D -- src/js/pile-audio.js`), its script tag in `src/index.html` and its lines in `scene-hub.js`.
 
 Everyone in the room hears the same fire at the pile at the same moment (`src/js/pile-audio.js`). The room stores the moment the loop started (`loopEpoch`, kept in Durable Object storage so a redeploy keeps the phase) and sends it in `welcome`; each page estimates the room's clock from the timestamps on `welcome` and `state` (`net.serverNow`) and plays the loop at `(serverNow - loopEpoch) mod 8 s`, re-seeking if it drifts past a quarter second. Two pages measured 32–35 ms apart.
 
