@@ -4,8 +4,8 @@
 // (`hq-den`), as a visitor nears it; the arcade's games (their rules,
 // the retro cabinets and the hall's sound), loaded by the arcade and every game in it, and the scenes of every game in
 // the hall but a stage cabinet (`carnival-scene`, on that base); Ooga Raid, behind the hall's back door (`raid-scene`,
-// on the same base, whose chip its music plays on); Block Frenzy's scene, trivia and sound (not its rules,
-// models or live wire, which the arcade's hall reads); the poker room (all but its
+// on the same base, whose chip its music plays on); Block Frenzy's scene, trivia and sound (its rules,
+// models and live game load once for the arcade hall or Block Frenzy, whichever opens first); the poker room (all but its
 // one preset, poker-themes.js, which tints the island's ₿IFRÖST window), loaded by the room and ₿IFRÖST, and each track of its lounge playlist, a group
 // of its own fetched only as it comes up; and Ooga Drop's diver and sound (not its
 // models, whose canopy Ooga Orbit's capsule lands under). Rally's tracks, racers, items, HUD and sound, Mine's HUD, sound
@@ -29,7 +29,7 @@
   const TIMEOUT_MS = 20000, CHECK_MS = 60000;
   // How each group shows it has arrived: the module that runs last in it.
   const PRESENT = { "hat-archives": () => !!BL.characterEquipment?.seeded, wardrobe: () => !!BL.equipmentWardrobe?.seeded, "cloud-hopper": () => !!BL.cloudHopper, "terrain-cache": () => !!BL.terrainCache, "lab-wallpaper": () => !!BL.labWallpaper?.src, "hq-den": () => !!BL.headquartersDenShell, canvas: () => !!BL.canvasRenderer, timechain: () => !!BL.timechainInterior, "timechain-genesis": () => !!BL.timechainGenesis, "party-radio": () => !!BL.timechainPartyRadio, dsb: () => !!BL.dsbCollision, arcade: () => !!BL.carnivalAudio, poker: () => !!BL.pokerHud, drop: () => !!BL.dropAudio,
-    "block-viewer": () => !!BL.blockViewer, race: () => !!BL.raceAudio, mine: () => !!BL.mineCrew, orbit: () => !!BL.rocketAudio,
+    block: () => !!BL.blockModels, "block-viewer": () => !!BL.blockViewer, race: () => !!BL.raceAudio, mine: () => !!BL.mineCrew, orbit: () => !!BL.rocketAudio,
     // Each lecture of the Lecture Hall's course, a group of its own (lecture-btc.js names them a to n).
     ...Object.fromEntries([..."abcdefghijklmn"].map((k, i) => [`lecture-btc-${k}`, () => !!(BL.lectures && BL.lectures.get(`btc-${String(i + 1).padStart(2, "0")}`))])),
     // HALLOWEEN: the arcade's ghost hunt, and each track of its playlist.
@@ -37,10 +37,10 @@
     "poker-foley": () => !!BL.pokerFoleyData,
     // The Ember Den's lounge playlist, a group a track (poker-audio.js fetches each as it comes up).
     ...Object.fromEntries(["lobby", "cool", "venus", "bossa"].map((k) => [`lounge-track-${k}`, () => !!(BL.loungeMusic && BL.loungeMusic[k])])) };
-  // Only scene implementation groups depend on a base group, and the Timechain rooms on the Block Party's radio, which
+  // The arcade and Block Frenzy share a base. The Timechain rooms depend on the Block Party's radio, which
   // the keypad outside loads alone to start it early; no base group depends on a scene shell. The Lightning Jet
   // Hangar, walked into from the Factory and left back into it, builds on the Factory's scene group.
-  const SCENE_BASE = { "poker-scene": "poker", "arcade-scene": "arcade", "carnival-scene": "arcade", "raid-scene": "arcade", "drop-scene": "drop", "race-scene": "race", "mine-scene": "mine", "orbit-scene": "orbit", "hangar-scene": "factory-scene", timechain: "party-radio", "timechain-genesis": "timechain" };
+  const SCENE_BASE = { arcade: "block", "block-scene": "block", "poker-scene": "poker", "arcade-scene": "arcade", "carnival-scene": "arcade", "raid-scene": "arcade", "drop-scene": "drop", "race-scene": "race", "mine-scene": "mine", "orbit-scene": "orbit", "hangar-scene": "factory-scene", timechain: "party-radio", "timechain-genesis": "timechain" };
   const loading = new Map(), attempts = new Map();
   let stale = false, staleHandler = null, checkedAt = -Infinity, checking = false;
   const gone = () => { if (!stale) { stale = true; if (staleHandler) staleHandler(); } };

@@ -5144,7 +5144,7 @@ const deferredLoadingChecks = async () => {
     const scripts = () => nodes.filter(n => n.tag === "script"), links = () => nodes.filter(n => n.tag === "link");
     const base = () => {
       if (id === "hangar") BL.deferred.scene("factory", { enter() {} });
-      else BL[{ poker: "pokerHud", drop: "dropAudio", race: "raceAudio", mine: "mineCrew", orbit: "rocketAudio" }[id]] = {};
+      else BL[{ block: "blockModels", poker: "pokerHud", drop: "dropAudio", race: "raceAudio", mine: "mineCrew", orbit: "rocketAudio" }[id]] = {};
       scripts().find(n => n.src.startsWith(baseFile)).onload();
     };
     const timeout = () => { const [id, fn] = timers.entries().next().value; timers.delete(id); fn(); };
@@ -5223,9 +5223,9 @@ const deferredLoadingChecks = async () => {
       rows.push({ path: `${outcome} recovery`, ok: address && f.BL.deferred.load("drop-scene") === null && !f.links().length && !f.timers.size });
     }
   }
-  // The three game helper groups and the hangar's Factory prerequisite must finish before their scenes execute.
+  // The game helper groups and the hangar's Factory prerequisite must finish before their scenes execute.
   // Loading a scene starts its prerequisite and scene preload together; the definition alone cannot settle it.
-  for (const id of ["race", "mine", "orbit", "hangar", "poker"]) {
+  for (const id of ["race", "mine", "orbit", "hangar", "poker", "block"]) {
     const f = fixture([], false, id), group = `${id}-scene`, pending = f.BL.deferred.load(group);
     let settled = false; pending.then(() => { settled = true; });
     const beside = f.scripts().length === 1 && f.scripts()[0].src === f.baseFile
@@ -5249,6 +5249,19 @@ const deferredLoadingChecks = async () => {
     script.onload(); await pending;
     rows.push({ path: `${id} helpers precede their scene`, ok: beside && held && ordered && waitsForLoad && settled
       && scene === f.shell && (id === "poker" ? typeof scene.enter === "function" && scene.voiceZone === "emberden" : f.shell.enter === enter) && f.BL.deferred.load(group) === null && !f.links().length && !f.timers.size });
+  }
+  // A direct visit to the hall also needs Block Frenzy's models. Both doors share the in-flight request.
+  {
+    const f = fixture([], false, "block");
+    f.BL.deferredScripts.arcade = "/arcade.js";
+    const hall = f.BL.deferred.load("arcade"), game = f.BL.deferred.load("block-scene");
+    const shared = f.scripts().length === 1 && f.scripts()[0].src === f.baseFile && f.links().length === 2;
+    f.base(); await Promise.resolve();
+    f.BL.carnivalAudio = {};
+    f.BL.deferred.scene("block", { enter() {} });
+    for (const script of f.scripts()) if (script.onload) script.onload();
+    await Promise.all([hall, game]);
+    rows.push({ path: "arcade and block share one download", ok: shared && !f.links().length && !f.timers.size });
   }
   // After a deploy the hashed file is gone: the error is probed, found 404, marked stale and reported once.
   {
@@ -11925,11 +11938,12 @@ const gameRulesChecks = async () => {
       const tags = [...page.matchAll(/<script src="js\/([\w.-]+\.js)"(?: data-defer="([\w-]+)")?><\/script>/g)], groupOf = new Map(tags.map(([, f, g]) => [f, g || ""])), owners = new Map();
       for (const [f, g] of groupOf) if (g) for (const [, name] of source(f).matchAll(/BL\.(\w+)\s*=(?!=)/g)) if (!owners.has(name)) owners.set(name, g);
       for (const [f, g] of groupOf) if (!g && !f.endsWith(".gen.js")) for (const [, name] of source(f).matchAll(/BL\.(\w+)\s*=(?!=)/g)) owners.delete(name);
-      // Each of these is read only on a path that has loaded its group: the viewing spot, and a line laid in DSB Land.
+      // These two optional groups load on demand. The arcade and Block Frenzy both load the block group first.
       const loaded = { "scene-block.js": ["blockViewer"], "zipline.js": ["dsbCoast"] };
+      const base = { arcade: "block", "block-scene": "block" };
       const stray = [...groupOf.keys()].filter(f => /^(block-|scene-block|zipline|arcade-scene-models)/.test(f)).flatMap(f => [...new Set([...source(f).matchAll(/BL\.(\w+)/g)].map(m => m[1]))]
-        .filter(n => owners.has(n) && owners.get(n) !== groupOf.get(f) && !(loaded[f] || []).includes(n)).map(n => f + ": " + n));
-      record("arcade block hall: the hall and Block Frenzy read no deferred group's code a hosted page hasn't fetched", stray.length === 0 && /BL\.blockModels = \{ hookHead, rope,/.test(source("block-models.js")), JSON.stringify(stray));
+        .filter(n => owners.has(n) && owners.get(n) !== groupOf.get(f) && owners.get(n) !== base[groupOf.get(f)] && !(loaded[f] || []).includes(n)).map(n => f + ": " + n));
+      record("arcade block hall: the hall and Block Frenzy read no deferred group's code a hosted page hasn't fetched", stray.length === 0 && ["blockSim", "blockLive", "blockModels"].every(n => owners.get(n) === "block") && /BL\.blockModels = \{ hookHead, rope,/.test(source("block-models.js")), JSON.stringify(stray));
     }
     record("arcade block hall: the zipline runs clear from the ledge into the clouds and hands off to Block Frenzy's start before its end",
       run.ok && H.fade > H.stop.z && H.fade < H.ledge && !A.BLOCK_HALL.island && plan.stand.z < H.z0 && plan.stand.z > H.ledge

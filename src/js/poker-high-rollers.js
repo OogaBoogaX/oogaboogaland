@@ -15,6 +15,8 @@
   // Each table's rug, an oval of semi-axes `a` across the table and `b` along it (scene-poker.js plays a table's sounds
   // to a visitor on it).
   const RUGS=Object.freeze({poker:Object.freeze({a:4.56*1.5,b:3.51*1.5}),blackjack:Object.freeze({a:4.56*1.25,b:3.51*1.25})});
+  // The lift's band puts its gold line level with the glazing's transom on the wall behind it.
+  const BAND=BL.pokerGlazing.TRANSOM_Y-.053,SEAM=BAND-.02;
   const near=(x,z)=>places.find(q=>Math.abs(q.x-x)<(q.yaw?3.65:4.25) && Math.abs(q.z-z)<(q.yaw?4.25:3.65));
   const bronze="#4e403c",champagne="#c2a778",walnut="#543c36";
   const oval=(a,b,profile,color,segments,emissive=0)=>{
@@ -528,7 +530,7 @@
     // inside wall continuous and share the grain across the entire shaft.
     for(const panel of door?[[0,1,2,7],[2,3,6,7],[3,4,5,6]]:[[0,1,2,3]]){
       if(door && panel[0]===2){
-        const a=M.pushVert(g,-w,4.28,half),b=M.pushVert(g,w,4.28,half);
+        const a=M.pushVert(g,-w,SEAM,half),b=M.pushVert(g,w,SEAM,half);
         M.face(g,[a,b,outer[6],outer[7]],rgb,finish);
       }else if(door){
         const side=panel[0]===0?-1:1,h=BL.pokerVault.LIFT.doorTop;
@@ -600,7 +602,7 @@
     const line=[...left,...outer],dark="#284a59",pale="#92c7d5",gold="#d7ae6c";
     const lip=[[0,0],[.07,.04,dark,.38],[.09,.066,gold,.55],[.09,.11,dark,.4],
       [.14,.16,pale,.5],[.14,.2,pale,.54],[.08,.24,pale,.46],[0,.25,dark,.4]];
-    course(line,4.30,lip);course(line,height-.26,lip);
+    course(line,BAND,lip);course(line,height-.26,lip);
     for(const side of [-1,1]){
       const end=[side*(doorHalf+.18),half,0,1];
       course(side<0?[...left,end]:[end,...outer],0,[[0,0],[.09,0,dark,.36],
@@ -739,8 +741,10 @@
     const sides=liftSides(height,blue,lite);
     add(root,sides.trim,x,0,z);
     add(root,solidIce(M.merge(shaftSlab(half,height,thickness,blue,false),fringe)),x,0,z).rotation.y=Math.PI;
-    const title=kit.chiseled("HIGH ROLLERS",4.4,2*flat,3.51,4.28,3.83,blue);
-    const minimum=kit.chiseled("MINIMUM 100K CHIPS",4.02,2*flat,BL.pokerVault.LIFT.doorTop,3.51,3.29,blue);
+    // Centre the two lines' letters (3.141 to 4.063 m as drawn at rise 0) between the doorway and the band.
+    const doorTop=BL.pokerVault.LIFT.doorTop,rise=(doorTop+SEAM-3.141-4.063)/2;
+    const title=kit.chiseled("HIGH ROLLERS",4.4,2*flat,3.51+rise,SEAM,3.83+rise,blue);
+    const minimum=kit.chiseled("MINIMUM 100K CHIPS",4.02,2*flat,doorTop,3.51+rise,3.29+rise,blue);
     const portal=add(root,null,x,0,z),slab=solidIce(M.merge(sides.ice,shaftSlab(half,height,thickness,blue,true),fringe,
       M.moved(M.merge(title.surface,minimum.surface),0,0,half),
       kit.liftRime(BL.pokerVault.LIFT,lite)));
