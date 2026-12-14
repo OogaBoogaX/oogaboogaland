@@ -158,7 +158,7 @@
     // Keep exact endpoints (silence, full volume and centred pan), and coalesce small movements.
     const mixChanged = (last, next, threshold) => Math.abs(last-next) >= threshold ||
       last !== next && (next === 0 || next === 1 || next === -1);
-    const mix = { jazz: 1, strings: 0, damp: 0, pan: 0, stringPan: 0, stringDamp: 0 };
+    const mix = { jazz: 1, strings: 0, preloadStrings: false, damp: 0, pan: 0, stringPan: 0, stringDamp: 0 };
     let stringBus = null, stringGain = null, stringPan = null, stringFilter = null;
     let lastStringPan = -2, lastStringDamp = -1;
     let lastJazz = -1, lastStrings = -1, quartetStarted = false;
@@ -190,18 +190,41 @@
       jazzStream?.update(audible);
       if (jazzAudible) playlist.playing = audible ? jazzTitle()?.key ?? null : null;
     }
-    let inLift = false;
+    let tuningVoice = null, tuningGain = null, tuningAt = -1;
     // The bows and the title follow scheduled audio only. A failed stream
     // retires every scheduled segment and leaves the quartet at rest.
     const startConcert = () => {
       quartetStarted = true;
       if (!program) return;
+      tuningGain = gain(0, stringBus);
+      tuningVoice = osc("sawtooth", 440, filter("lowpass", 1750, .7, tuningGain));
       stream = concert.create(ctx, stringBus, program, () => {
         stream.dispose(); stream = null; quartetPlaying = false;
+        tuningGain.gain.cancelScheduledValues(ctx.currentTime);
+        tuningGain.gain.setTargetAtTime(0, ctx.currentTime, .02);
         stats.quartetUnavailable = true;
       }, () => { quartetPlaying = true; }, true);
       stream.start();
     };
+    function stepConcert() {
+      const active = !muted && (mix.strings > 0 || mix.preloadStrings);
+      if (stringBus && !quartetStarted && active) startConcert();
+      stream?.update(active);
+      if (!quartetPlaying || !active || ctx.state !== "running") return;
+      // Schedule a single soft stroke just ahead of the output. A late listener
+      // catches the end of the stroke, never a replay over the next piece.
+      const cue = concert.tuning, now = ctx.currentTime;
+      const at = now + cue.start - stream.playhead() - (ctx.outputLatency || 0);
+      if (at > now + .6 || at + cue.duration <= now + .16 || Math.abs(at-tuningAt) < .15) return;
+      tuningAt = at;
+      const start = Math.max(at, now), level = tuningGain.gain, pitch = tuningVoice.frequency;
+      pitch.setValueAtTime(440 - 3 * Math.max(0, 1 - (start-at)/cue.twist), start);
+      if (start < at + cue.twist) pitch.linearRampToValueAtTime(440, at + cue.twist);
+      level.setValueAtTime(0, start);
+      level.linearRampToValueAtTime(.042, start + .09);
+      level.linearRampToValueAtTime(.031, Math.max(start + .09, at + .8));
+      level.linearRampToValueAtTime(0, at + cue.duration);
+    }
     const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], clacks = [], bed = {};
     let roomLoaded = false, roomStarted = false, quietRoom = false;
     const motors = [];
@@ -444,7 +467,7 @@
       timer = 0;
       if (!ready || muted || !document.hidden || ctx.state !== "running") return;
       sequence();
-      step(); stepJazz(); stream?.update(!muted && (mix.strings > 0 || inLift));
+      step(); stepJazz(); stepConcert();
       timer = setTimeout(hiddenTick, HIDDEN_TICK_MS);
     };
 
@@ -1164,6 +1187,7 @@
           mix.pan = dist > 0 ? panMix * 0.9 * (-dx * ear.fz + dz * ear.fx) / dist : 0;
           mix.jazz = Math.pow(.25, mix.damp);
           mix.strings = 0;
+          mix.preloadStrings = false;
         }
       }
       if (ear.place) {
@@ -1171,10 +1195,7 @@
         if (ear.place === "outside") mix.damp *= 1 + .24 * mix.damp;
       }
       stepJazz();
-      inLift = ear.car != null;
-      const strings = !muted && (mix.strings > 0 || inLift);
-      if (stringBus && !quartetStarted && strings) startConcert();
-      stream?.update(strings);
+      stepConcert();
       const at = ctx.currentTime;
       if (mixChanged(lastJazz, mix.jazz, .004)) doorGain.gain.setTargetAtTime(lastJazz = mix.jazz, at, .075);
       if (stringGain && mixChanged(lastStrings, mix.strings, .004)) stringGain.gain.setTargetAtTime(lastStrings = mix.strings, at, .075);
@@ -1299,6 +1320,8 @@
       motors.length = 0; exhaust = null;
       jazzStream?.dispose(); jazzStream = null;
       stream?.dispose(); stream = null; quartetPlaying = false;
+      if (tuningVoice) { tuningVoice.stop(); tuningVoice.disconnect(); }
+      tuningVoice = tuningGain = null;
       stringBus = stringGain = stringFilter = stringPan = null;
       if (ctx) ctx.close().catch(() => {});
       ctx = buffer = music = synth = fade = room = null;

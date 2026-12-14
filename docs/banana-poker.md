@@ -810,9 +810,8 @@ reclaims unused buffers on its usual cleanup pass.
 The program loops on the room clock. Walk in halfway through a track and you
 hear the same passage as the players already at the tables. The hosted site streams six-second stereo
 AAC fragments from its own origin, buffering the next two. After two seconds
-of silence from the room mix or global mute, the idle stream drops those
-buffers and stops fetching until needed. The lift keeps the strings ready
-for the crossfade. The downloadable
+of silence from the room mix or global mute, the idle jazz stream drops those
+buffers and stops fetching until needed. The downloadable
 page plays the same program from embedded fragments. A click or key enables
 audio. Synthesized swing plays while the first jazz fragment loads and serves
 as a fallback if playback fails. [Recording credits and licenses](../CREDITS.md)
@@ -827,6 +826,9 @@ movements in order on the room clock.
 
 Each musician follows a separate part timed to the recording. Join halfway
 through a movement and the bows and fingers pick up at the passage you hear.
+During each ten-second break, the players turn to the next piece one by one.
+After the Andante, the second violinist looks toward the scroll, grips the
+A-string peg and turns it while bowing one quiet note.
 On the downloadable page, or if the recording stream fails, the quartet
 lowers its bows and takes a quiet break. Jazz comes from the bandstand between
 the lift and vault, at full level within eight metres. The strings come
@@ -837,6 +839,10 @@ the room. Turn while a bell rings and its sound stays with the bell.
 Outside, the jazz fades
 with distance from the casino entrances and the strings fade with distance
 from the deck. The elevator crossfades between them as the car rises or descends.
+With sound enabled, the quartet starts buffering within 9 metres of the lift
+in the hall or 40 metres of the deck outside. The outdoor fade starts at 34 metres.
+Once you're clear of both the lift and the deck, the stream keeps its
+buffered audio for ten seconds without requesting more.
 
 The music pill shows the title and artist beside the volume and mute controls.
 Between jazz numbers it keeps the previous song up until one second before

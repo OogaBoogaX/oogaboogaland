@@ -936,7 +936,8 @@
  yield* BL.buildTasks.pause(slice);
  const paper=M.merge(turnRules,box(.194,0,0,.366,.455,.005,"#ffe6ba",.62),
    box(.375,0,0,.004,.452,.006,"#e1b474",.55));
- function instrument(tone,cello){
+ const tuning=BL.pokerMusicStream.tuning,pegY=j=>.869+j*.034;
+ function instrument(tone,cello,turningPeg){
    // Local +y runs from the end button to the scroll. Both plates and
    // the ribs share the same outline so the corners meet without cracks.
    const pieces=[],shape=[[0,-.56],[.106,-.553],[.203,-.521],[.281,-.468],[.323,-.401],
@@ -1008,12 +1009,13 @@
    pieces.push(box(0,.916,.056,.085,.155,.106,"#9e4820"),
      box(0,.916,.111,.052,.137,.014,"#411b13"));
    for(let j=0;j<4;j++){
-     const x=(j-1.5)*board.spacing,side=j%2?1:-1,y=.869+j*.034;
+     const x=(j-1.5)*board.spacing,side=j%2?1:-1,y=pegY(j);
      pieces.push(beam([x,-.278,.17],[x,.841,.171],.0056-j*.0006,"#ffe4b8",.88),
        beam([x,.841,.171],[x,y,.128],.0035,"#e0c295",.64),
        dot(x,-.294,.162,.008,brass),
-       box(0,y,.112,.105,.013,.016,"#c37a40"),
-       beam([side*.038,y,.065],[side*.087,y,.065],.022,ebony),
+       box(0,y,.112,.105,.013,.016,"#c37a40"));
+     if(turningPeg && j===2)continue;
+     pieces.push(beam([side*.038,y,.065],[side*.087,y,.065],.022,ebony),
        box(side*.068,y,.065,.01,.033,.033,brass,.54),
        box(side*.099,y,.065,.037,.048,.05,ebony));
    }
@@ -1190,7 +1192,8 @@
  yield* BL.buildTasks.pause(slice);
  const rest=cello?[-.112,.214,.93]:[.208,1.661,.466];
  const map=(x,y,z)=>rest.map((c,j)=>c+scale*(x*X[j]+(y+(cello?.56:.445))*Y[j]+z*Z[j]));
- const tone=["#a74721","#bf662e","#86341c","#9c391e"][i],vi=instrument(tone,cello);
+ const tunes=i===tuning.chair;
+ const tone=["#a74721","#bf662e","#86341c","#9c391e"][i],vi=instrument(tone,cello,tunes);
  const vv=vi.verts;
  for(let j=0;j<vv.length;j+=3){
    const p=map(vv[j],vv[j+1],vv[j+2]);vv[j]=p[0];vv[j+1]=p[1];vv[j+2]=p[2];
@@ -1274,6 +1277,19 @@
  const dot=v=>rotated[0]*v[0]+rotated[1]*v[1]+rotated[2]*v[2];
  quat.fromAxisAngle(fingerTurn,Z[0],Z[1],Z[2],Math.atan2(-dot(Y),dot(X)));
  quat.multiply(hand.quaternion,fingerTurn,hand.quaternion);
+ // Give the second violin's A peg its own axle. The brass stripe across
+ // the ebony paddle makes the turn visible between the finger pads.
+ const neckFrame=tunes ? hand.quaternion.slice() : null;
+ const peg=tunes ? put(held,M.merge(
+   box(.049,0,0,.102,.015,.015,ink),
+   box(.063,0,0,.01,.026,.026,brass,.54),
+   box(0,0,0,.035,.053,.028,"#301e1b",.56),
+   box(-.001,0,0,.037,.012,.03,brass,.76)),...map(-.165,pegY(2),.065)) : null;
+ if(peg)peg.quaternion=quat.create();
+ // Centre the pinch on the axle in hand coordinates, relative to the thumb pad.
+ const pinch=tunes ? [-.067*span+.009,.046*span+.038,-.043*span+.008] : null;
+ const pegYaw=tunes ? Math.atan2(peg.position.x,peg.position.z) : 0;
+ const pegPitch=tunes ? Math.atan2(2.12-peg.position.y,Math.hypot(peg.position.x,peg.position.z)) : 0;
  const fingerMesh=(joints,color,place=neck)=>curvedFinger(joints,color,place,place===neck ? [0,1,0] : [1,0,0]);
  const heelX=cello?.14:.129;
  if(cello){
@@ -1453,29 +1469,43 @@
  const tension=new Float32Array(4);
  // The pause after a piece, worked out once a frame: how far in, how settled the player is, and what their bow arm
  // does meanwhile, each player in their own way on each pause (`settle`, the same on every page).
- const rest_={idle:0,at:0,length:0,change:-1,reach:0,check:0,knee:0};
- function pause(t,part,movement){
+ const rest_={idle:0,at:0,length:0,change:-1,reach:0,check:0,knee:0,tune:0,grip:0,gaze:0};
+ function pause(t,part,movement,stageTime){
    const R=rest_,music=BL.pokerPerformance,end=part.at(-1)[1]*.01;
-   R.at=t-end;R.length=BL.pokerMusicStream.movementDuration(movement)-end;
+   const clock=BL.pokerMusicStream,cue=tuning;
+   R.at=t-end;R.length=clock.movementDuration(movement)+music.attackLead[movement]-end;
+   // Raise the bow, find the open A, draw once and settle before reaching for the score.
+   const dt=stageTime-cue.start;
+   R.tune=tunes ? smooth(dt,-.64,0)*(1-smooth(dt,cue.duration,cue.duration+.61)) : 0;
+   R.gaze=tunes ? smooth(dt,-1.08,-.55)*(1-smooth(dt,1.18,1.73)) : 0;
+   R.grip=tunes ? BL.math.clamp(Math.min((dt+1.03)/.97,(cue.twist+1.12-dt)/.96),0,1) : 0;
+   if(R.tune){
+     pose.lower*=1-R.tune;
+     pose.pizz*=1-R.tune;
+     pose.lift*=1-smooth(dt,-.18,0)*(1-smooth(dt,cue.duration,cue.duration+.18));
+     pose.string+=R.tune*(2-pose.string);
+     pose.bow=R.tune*(58*smooth(dt,0,cue.duration)-29);
+   }
    R.idle=pose.finish*pose.lower;
-   const k=n=>music.settle(movement,i,n+4);
-   // The stand: well into the pause, before the lift back up, its own beat a player.
-   const turnAt=R.length*(.38+.2*k(0)),turn=.95;
+   const {settle}=music;
+   // Stagger the stands on the shared pause, even when one part ended early.
+   const turnAt=R.length-clock.PAUSE+3.9+((i+movement)%4)+.22*settle(movement,i,4),turn=1.08;
    R.change=R.idle>0 || R.at>turnAt ? (R.at-turnAt)/turn : -1;
    // The bow hand goes toward the stand for the turn and comes back.
    const u=Math.max(0,Math.min(1,(R.at-turnAt+.55)/(turn+1.1)));
    R.reach=R.idle*Math.sin(pi*u)**2;
    // Looks the bow over, early or late, or rests it across the knee a while.
-   const checkAt=R.length*(k(1)<.5?.16+.1*k(2):.66+.08*k(2)),v=Math.max(0,Math.min(1,(R.at-checkAt)/2.3));
-   R.check=R.idle*Math.sin(pi*v)**2;
+   const timing=settle(movement,i,6);
+   const checkAt=R.length*(settle(movement,i,5)<.5?.16+.1*timing:.66+.08*timing),v=Math.max(0,Math.min(1,(R.at-checkAt)/2.3));
+   R.check=R.idle*Math.sin(pi*v)**2*(1-R.reach);
    const w=Math.max(0,Math.min(1,(R.at-R.length*.12)/(R.length*.32)));
-   R.knee=k(3)<.45 ? R.idle*Math.sin(pi*w)**2 : 0;
+   R.knee=settle(movement,i,7)<.45 ? R.idle*Math.sin(pi*w)**2 : 0;
    return R;
  }
- function perform(t,part,detail,calm,movement,look,accent,next){
+ function perform(t,part,detail,calm,movement,look,accent,next,stageTime){
    const scored=part && !calm;
    if(scored)BL.pokerPerformance.sample(part,i,t,pose,movement);
-   const R=scored && pose.finish>0 ? pause(t,part,movement) : null;
+   const R=scored && pose.finish>0 ? pause(t,part,movement,stageTime) : null;
    if(detail>0 && R && next && R.change>-1)changeParts(part,next,R.change);
    else if(detail>0 && scored)read(part,pose.index,t);
    else leaf.visible=false;
@@ -1501,7 +1531,7 @@
    const cue=look*(1-.86*finish)*(1-(scored?pose.close:0));
    const weight=(calm ? 0 : scored ? .23+pressure+.25*accent : .61)*(1-.86*finish);
    const sway=weight*(.078*Math.sin(phase)+.043*Math.sin(phase*.49))+.073*stroke+.056*phrase-(cello?.055:0);
-   const lean=weight*(.038+.044*Math.cos(phase*.73))+.069*swell+.059*phrase+.024*accent;
+   const lean=weight*(.038+.044*Math.cos(phase*.73))+.069*swell+.059*phrase+.024*accent+(R?.14*R.reach:0);
    shoulderLift=.014*breath+.024*accent+.014*swell-.022*finish;
    pivot.position.y=waist+.009*breath+.015*accent-.015*finish;
    quat.fromEuler(pivot.quaternion,lean,.42*sway,-sway);
@@ -1512,13 +1542,15 @@
    // Resting, a player looks about the room and the other stands, and down to the part while it changes.
    const about=idle*(.2*Math.sin(drift*.37+seed)+.09*Math.sin(drift*.83+seed*2.1));
    const yaw=(cello?1:-1)*(.083+glance*.121)+cue*(i===0?.43:cello?-.21:-.36)+about+(R?R.reach*.8*Math.atan2(sx,sz):0);
-   const pitch=.059+lean*.68-.076*inhale-.094*swell-.125*phrase+cue*(i===0?.11:-.037)+.078*finish+(R?.12*R.reach+.05*R.check-.04*idle:0);
-   quat.fromEuler(nod,pitch,yaw,.41*sway-.042*swell-.078*phrase);
+   const pitch=.059+lean*.68-.076*inhale-.094*swell-.125*phrase+cue*(i===0?.11:-.037)+.078*finish+(R?.12*R.reach+.05*R.check-.04*idle+.09*R.tune:0);
+   const gaze=R ? R.gaze : 0;
+   const facePitch=lerp(pitch,pegPitch,gaze),faceYaw=lerp(yaw,pegYaw,gaze);
+   quat.fromEuler(nod,facePitch,faceYaw,.41*sway-.042*swell-.078*phrase);
    if(rig.body)rig.body.setEyeClosure(BL.pokerPerformance.eyeClosure(t,i,scored ? pose.close : 0,calm));
    else{
      spine.rotation.z=-sway;
-     head.rotation.x=pitch;
-     head.rotation.y=yaw;
+     head.rotation.x=facePitch;
+     head.rotation.y=faceYaw;
    }
 
    // Start in the bowed pose, then move the grip and rotate independently.
@@ -1567,9 +1599,11 @@
      // The resting bow is never still: it drifts with the player's breathing and shifting, is lifted and turned to
      // look over its hair, laid lower across the knee, and the hand goes up toward the stand while the part changes.
      const a=R.at,seed=i*1.7+movement*2.9,k=R.idle;
-     p.x+=k*(.022*Math.sin(a*.83+seed)+.012*Math.sin(a*1.9+seed*3))+R.check*.07*Math.sign(-p.x)+R.reach*.3*(sx+(sx>0?-.18:.18)-p.x);
-     p.y+=k*(.016*Math.sin(a*.61+seed*2)+.008*Math.sin(a*1.4+seed))+R.check*.11-R.knee*.07+R.reach*.25*(1.05-p.y);
-     p.z+=k*.018*Math.sin(a*.71+seed*4)+R.check*.05+R.reach*.3*(sz-.2-p.z);
+     // The stand faces the player, so its right page starts at negative seat X.
+     const sweep=-.18*Math.cos(pi*smooth(R.change,0,1));
+     p.x+=k*(.022*Math.sin(a*.83+seed)+.012*Math.sin(a*1.9+seed*3))+R.check*.07*Math.sign(-p.x)+R.reach*.69*(sx+sweep-p.x);
+     p.y+=k*(.016*Math.sin(a*.61+seed*2)+.008*Math.sin(a*1.4+seed))+R.check*.11-R.knee*.07+R.reach*.72*(1.15-p.y);
+     p.z+=k*.018*Math.sin(a*.71+seed*4)+R.check*.05+R.reach*.76*(sz-.3-p.z);
      quat.fromAxisAngle(fingerTurn,0,1,0,k*.1*Math.sin(a*.47+seed)+R.check*.45*(cello?-1:1));
      quat.multiply(bow.quaternion,fingerTurn,bow.quaternion);
      quat.fromAxisAngle(fingerTurn,1,0,0,-.4*R.check+.22*R.knee-.25*R.reach);
@@ -1630,6 +1664,30 @@
    h.x=origin[0]-Y[0]*slide*scale;
    h.y=origin[1]-Y[1]*slide*scale;
    h.z=origin[2]-Y[2]*slide*scale;
+   const gripPeg=R ? R.grip : 0;
+   let open=0,close=0;
+   if(peg){
+     const twist=.58*BL.math.clamp((stageTime-tuning.start)/tuning.twist,0,1);
+     quat.fromAxisAngle(fingerTurn,1,0,0,twist);
+     quat.multiply(peg.quaternion,neckFrame,fingerTurn);
+     if(gripPeg){
+       // Unhook the fingers first. Drop straight down, pass under the neck
+       // and come up outside the pegbox. Release along the same path.
+       open=smooth(gripPeg,0,.22);
+       const drop=smooth(gripPeg,.17,.50),under=smooth(gripPeg,.44,.82);
+       const rise=smooth(gripPeg,.73,1),roll=smooth(gripPeg,.46,.83);
+       close=smooth(gripPeg,.51,.86);
+       quat.fromAxisAngle(fingerTurn,0,1,0,1.18);
+       quat.multiply(hand.quaternion,peg.quaternion,fingerTurn);
+       quat.rotateVecIn(rotated,hand.quaternion,pinch);
+       quat.slerpTo(hand.quaternion,neckFrame,1-roll);
+       const side=.011*open*(1-under)+.06*under*(1-rise);
+       const below=.316*drop*(1-under)+.19*under*(1-rise);
+       h.x+=under*(peg.position.x-rotated[0]-h.x)-side*X[0]-below*Z[0];
+       h.y+=under*(peg.position.y-rotated[1]-h.y)-side*X[1]-below*Z[1];
+       h.z+=under*(peg.position.z-rotated[2]-h.z)-side*X[2]-below*Z[2];
+     }else quat.copy(hand.quaternion,neckFrame);
+   }
    const turn=violin ? smooth(extra,0,.37*span) : 0;
    // Lead with the heel mid-shift. Once the pad is underneath, stop
    // lowering it so the hand pivots on the pad instead of just the tip.
@@ -1700,7 +1758,7 @@
      let free=1;
      for(let j=0;j<4;j++)free*=1-weights[j]*tension[j];
      const loose=1-down,liftFinger=loose*free;
-     const x=offset+(scored ? pose.across[f]*scale : 0)-base.x+liftFinger*(.014+.006*Math.abs(f-1))*size;
+     let x=offset+(scored ? pose.across[f]*scale : 0)-base.x+liftFinger*(.014+.006*Math.abs(f-1))*size;
      const follow=.5+.18*pinky*(f-1);
      const along=(board.pad[i]-f*board.stride[i]-.634)*span
        -(extra-advance)*(follow+(1-follow)*down)-(scored ? pose.along[f]*scale : 0)+loose*spread;
@@ -1709,7 +1767,16 @@
      const stringZ=board.stringHeight(stopY);
      const high=(stringZ-.18)*scale+(.18-rootZ)*span-rise+hover*liftFinger
        +tipRadius*thickness-.002;
-     const y=cos*along+sin*high-base.y,z=cos*high-sin*along-base.z;
+     let y=cos*along+sin*high-base.y,z=cos*high-sin*along-base.z;
+     if(gripPeg){
+       // Keep the fingertips on their own side while sliding off the neck.
+       // The index then opposes the thumb across the paddle, the others curl clear.
+       x=lerp(x,-.024,open);
+       z=lerp(z,.127,open);
+       x=lerp(x,(f ? .04 : pinch[0]+.016)-base.x,close);
+       if(!f)y=lerp(y,pinch[1]+.053-base.y,close);
+       z=lerp(z,(f ? -.059 : pinch[2]+.009)-(rootZ-.18)*span-base.z,close);
+     }
      // Choose a downward approach for the last joint, then solve the
      // proximal and middle bones to its hinge. As a finger extends, limit
      // the curl to the angle the two bones can still reach.
@@ -1750,7 +1817,7 @@
    const accent=active ? music.phrase(movement,time*100) : 0;
    let release=active?1:0;
    for(let i=0;i<4;i++){
-     const finish=musicians[i](time,parts && parts[i],detail,calm,movement,i ? answer : lead*detail,accent,parts && score[(movement+1)%score.length]?.[i]);
+     const finish=musicians[i](time,parts && parts[i],detail,calm,movement,i ? answer : lead*detail,accent,parts && score[(movement+1)%score.length]?.[i],t);
      release=Math.min(release,finish);
    }
    lamps.glow=active?.93+.18*accent:.75;

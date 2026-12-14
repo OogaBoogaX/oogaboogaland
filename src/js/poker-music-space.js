@@ -1,12 +1,14 @@
 // Distances in hall metres, measured at the listener's feet. Gains are linear amplitudes.
 (() => {
   "use strict";
-  const BL = window.BL, G = BL.pokerGlazing, { bounds: b } = BL.pokerTreasuryLayout;
+  const BL = window.BL, G = BL.pokerGlazing, { bounds: b, lift } = BL.pokerTreasuryLayout;
   const min = Math.min, max = Math.max, halfPi = Math.PI / 2;
   const roll = (d, r) => d >= r ? 0 : .5 + .5 * Math.cos(Math.PI * d / r);
   const spatial = (ear, out) => {
     const { x, z, y = 0, car = null, place } = ear;
     out.pan = out.damp = out.stringPan = out.stringDamp = 0;
+    // Warm the stream on approach without opening the strings' gain.
+    out.preloadStrings = car != null;
     if (car != null) {
       const t = min(1, max(0, car / b.deck));
       out.jazz = t === 1 ? 0 : Math.cos(halfPi * t);
@@ -15,6 +17,7 @@
       out.jazz = 0; out.strings = 1;
     } else if (place === "hall") {
       out.jazz = 1; out.strings = 0;
+      out.preloadStrings = (x-lift.x)**2 + (z-lift.z)**2 < 9*9;
     } else if (place === "vault") {
       out.jazz = .66 * roll(Math.hypot(max(0, Math.abs(x)-3), z-b.z1), 16);
       out.damp = .65; out.strings = 0;
@@ -30,6 +33,7 @@
       out.pan = .68 * (-dx*ear.fz + dz*ear.fx) / max(5,d);
       // The entire ice slab radiates. A point immediately beyond a corner recedes diagonally.
       const deck = Math.hypot(max(0,-BL.pokerTreasuryLayout.outline.clearance(x,z)), y-b.deck);
+      out.preloadStrings = deck < 40;
       out.strings = roll(deck, 34);
     }
     // Each band has a broad stereo image up close. Across the room the direct sound falls away

@@ -11,6 +11,8 @@
   // Stage time is the recording's time with those silences let in; every client reads the same room clock.
   const PAUSE = 10;
   const stageStarts = starts.map((t, i) => t + i * PAUSE);
+  // One quiet open A from the second violin after the Andante, on the same clock as the bow.
+  const tuning = { chair: 1, start: stageStarts[1] - PAUSE + 2.35, twist: .62, duration: 1.05 };
   const recordingEnd = i => starts[i+1] ?? BL.pokerMusicSpace.recordings.duration;
   const stageDuration = () => BL.pokerMusicSpace.recordings.duration + starts.length * PAUSE;
   function slot(time) {
@@ -53,14 +55,15 @@
       disposed = true;
       clear();
     }
-    // Keep the queue through a door fade or a quick reversal. After that,
-    // release all decoded parts. Re-entry schedules from the live clock.
-    function update(audible) {
-      if (audible) {
+    // Let a visitor circle back to the lift or deck without refetching.
+    // No new requests while idle. Re-entry schedules from the live clock.
+    function update(active) {
+      if (active) {
+        if (idleAt) checkAt = 0;
         idleAt = 0;
         sync();
       } else if (parts.size) {
-        if (!idleAt) idleAt = ctx.currentTime + 2;
+        if (!idleAt) idleAt = ctx.currentTime + (staged ? 10 : 2);
         if (ctx.currentTime >= idleAt) clear();
       }
     }
@@ -165,5 +168,5 @@
     }
     return { start: () => sync(true), sync, update, playhead, dispose };
   }
-  BL.pokerMusicStream = { create, phase, slot, movementTime, movementDuration, stageDuration, PAUSE };
+  BL.pokerMusicStream = { create, phase, slot, movementTime, movementDuration, stageDuration, PAUSE, tuning };
 })();

@@ -41123,11 +41123,13 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       // The NPC to act is playing its hand: j is its chair.
       const j = t.snapshot().turn, state = () => { const game = t.snapshot(null); game.hand += later; game.seats[0].id = "seat-0"; hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: -1, standing: false, pending }, clock: null } }); };
       // Far from every table, then walking up to this one, never pressing Watch.
-      p.x = 0; p.z = M.EXIT_Z - 3; B.advance(0.1, 1 / 30); const far = voice();
+      p.x = 0; p.z = M.EXIT_Z - 1.5; B.advance(0.1, 1 / 30); const far = voice();
+      // The aisle hears this table alone. At the chair the next row is in earshot too.
+      p.x = T.x + 6; p.z = T.z; B.advance(0.1, 1 / 30); const near = voice();
       const c = M.SEATS[j], d = cave.bodyRadius + 0.45;
       const stand = () => { p.x = T.x + c.x + c.nx * d; p.z = T.z + c.z + c.nz * d; p.y = cave.baseY; cave.root.rotation.y = c.yaw; B.advance(1 / 30, 1 / 30); };
       const button = document.querySelector('#poker [data-poker-action="sit-chair"]'), offer = () => button.hidden ? "" : button.firstChild.data + "|" + document.getElementById("poker-approach-title").textContent;
-      stand(); B.advance(0.1, 1 / 30); const near = voice();
+      stand(); B.advance(0.1, 1 / 30); const atChair = voice();
       state(); stand(); const active = offer();
       t.act(t.snapshot().seats[j].id, "fold"); state(); stand();
       const playing = t.playing, idle = offer(), actor = P.room.tables[i].actors[j];
@@ -41162,11 +41164,11 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       told(false); bea(); await new Promise(r => setTimeout(r, 1700)); const joining = bea();
       told(true); const leaving = bea();
       told(false, true); const dropped = bea();
-      return { flat, sawHand, early, listens, at, j, far, near, active, playing, idle, sat, up, ask, waited, atTable, theirs: [owners(true), owners(false)], joining, leaving, dropped };
+      return { flat, sawHand, early, listens, at, j, far, near, atChair, active, playing, idle, sat, up, ask, waited, atTable, theirs: [owners(true), owners(false)], joining, leaving, dropped };
     } finally { BL.net.setPokerVoice = was.voice; BL.voice.overhearTable = was.hear; N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
   })()`);
   record("poker join live table: walking up to a live table is enough to hear its players; the chair of an NPC playing its hand can be claimed, and one out of it gets up as the visitor sits down in its chair, at once, on every page; a seated player not in the room is shown as their own Ooga, joining or leaving",
-    r.flat === "Take this seat" && r.sawHand && !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && /^Claim seat\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
+    r.flat === "Take this seat" && r.sawHand && !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && r.atChair === ",0,2" && /^Claim seat\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
       && r.joining.join("|") === "tiffanyvarty|Bea is joining\u2026" && r.leaving.join("|") === "tiffanyvarty|Bea is leaving\u2026" && r.dropped.join("|") === "tiffanyvarty|Bea is reconnecting\u2026", JSON.stringify(r));
 } };
 // An NPC's chair at a live table claimed while it plays its hand (the link faked, as above): the visitor watches from it, and
@@ -43845,8 +43847,10 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
       const friend={id:901,login:"cedar",display:"Cedar",voice:true,muted:false,zone:"emberden",poseZone:"emberden",body:null,x:0,y:0,z:0};
       try {
         window.fetch=(url,...args)=>String(url).startsWith("/api/games/blackjack") ? Promise.resolve(Response.json({venues:{}})) : fetch0(url,...args);
-        BL.net.setPokerVoice=(t,near=null)=>{heard.push([t,near,false]);}; BL.voice.overhearTable=(on,watched)=>{heard.at(-1)[2]=!!on;};
-        const t=BL.pokerModels.BLACKJACK[2]; at.x=t.x; at.z=t.z+4; out.beside=tick();
+        // The floor reuses its nearby list. Save each call as the network does.
+        BL.net.setPokerVoice=(t,near=null)=>{heard.push([t,Array.isArray(near)?near.slice():near,false]);}; BL.voice.overhearTable=(on,watched)=>{heard.at(-1)[2]=!!on;};
+        // Only this table is in earshot on the west side. Standing up on the east side adds two neighbours.
+        const t=BL.pokerModels.BLACKJACK[2]; at.x=t.x-5; at.z=t.z+3.5; out.beside=tick();
         net.me={id:824,login:"guest"}; net.games=["blackjack"]; transport.open=(_,__,opts)=>{receive=opts.state;return link;};
         game.join(3,"Guest",false,100); game.join(4,"Cedar",false,100);
         const push=seat=>{const g=game.snapshot();g.seats[4].login="cedar";receive({s:{game:g,seat,rest:0,afar:0}});};
@@ -43860,7 +43864,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
     })()`);
     record("blackjack: the side panel stays up, and the table's voices are heard from beside it, watching and seated, each with its mark",
       seen.sheet && seen.beside[0]===null && seen.beside[1]===10 && String(seen.watching)===",10,true" && String(seen.seated)==="10,,true" &&
-      seen.left[0]===null && seen.mark && seen.muted, JSON.stringify(seen));
+      seen.left[0]===null && String(seen.left)===",4,10,11,false" && seen.mark && seen.muted, JSON.stringify(seen));
   }
 }, {
   name: "blackjack side bets never block a bet", why: "regression: side bets chosen with a larger stack disabled Bet and both side-bet buttons once the stack fell", run: async b => {
@@ -53005,11 +53009,17 @@ const pokerAudioChecks = (BL) => {
   const bar = listen("hall", x-4, 0, z+4, 1), back = listen("hall", x-4, 0, z+4, -1), door = listen("hall", 0, 0, 32, 1);
   const stage = listen("club", 8, bounds.deck, outline.stageZ, 1), turn = listen("club", 8, bounds.deck, outline.stageZ, -1);
   const distant = listen("club", 8, bounds.deck, bounds.z1, 1), lift = listen("hall", 0, 0, 0, 1, bounds.deck / 2);
+  const cabin = space.pokerTreasuryLayout.lift;
+  const approach = listen("hall", cabin.x, 0, cabin.floorExitZ+2, 1);
+  const roof = listen("outside", 0, bounds.deck, bounds.z1+37, 1);
+  const terrace = listen("outside", 0, bounds.deck, bounds.z1+44, 1);
   record("poker music: jazz and quartet follow their own stages, recede with distance and meet in the centre of the lift",
     bar.pan < 0 && back.pan > 0 && bar.jazz > door.jazz && bar.damp < door.damp && bar.strings === 0 &&
+    approach.preloadStrings && approach.strings === 0 && roof.preloadStrings && roof.strings === 0 &&
+    !door.preloadStrings && !terrace.preloadStrings &&
     stage.stringPan > 0 && turn.stringPan < 0 && stage.strings > distant.strings && stage.stringDamp < distant.stringDamp && stage.jazz === 0 &&
     lift.pan === 0 && lift.stringPan === 0 && Math.abs(lift.jazz - Math.SQRT1_2) < 1e-6 && Math.abs(lift.strings - lift.jazz) < 1e-6,
-    JSON.stringify({ bar, back, door, stage, turn, distant, lift }));
+    JSON.stringify({ bar, back, door, stage, turn, distant, lift, approach, roof, terrace }));
   // The bed's level at the bar and the mirror end, then back at the bar for half a minute.
   const bedRun = fresh(), roomBus = bedRun.ctx.gains.find(g => g.to === channelNodes.room), bedStage = bedRun.ctx.gains.find(g => g.to === roomBus);
   const barEar = { x: 10, z: -33, fx: 0, fz: -1 };
@@ -53847,6 +53857,13 @@ const pokerPortableChecks = async () => {
     roomMs += 40;
     record("quartet: the stage follows the scheduled audio through minor room drift and output delay",
       Math.abs(player.playhead() - 452.735) < 1e-6);
+    player.update(false);
+    ctx.currentTime += 4; roomMs += 4000;
+    player.update(false);
+    const kept = pending.length===3 && notes.every(p=>!p.node.stopped);
+    player.update(true);
+    record("rule: a short detour pauses quartet requests and returns to the buffered passage",
+      kept && notes.length===3 && notes.some(p=>!p.node.stopped && p.t<=ctx.currentTime && ctx.currentTime<p.t+p.duration));
     roomMs = (stage-pause-.4)*1000; player.sync(true);
     record("quartet: clock correction retires old voices and requests the end of the program",
       notes.every(p=>p.node.stopped) && pending.at(-1).url.endsWith("/"+(program.count-1)+".aac"));
