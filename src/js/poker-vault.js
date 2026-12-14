@@ -197,14 +197,21 @@
   const waterfrontPane = () => once("waterfront-pane", () => {
     const g = M.merge(), wall = BL.pokerGlazing, left = wall.WEST_X, right = -wall.SIDE_X, z = wall.END_Z;
     // The end wall meets the back of the shaft. The other three faces meet the wing roof.
-    const {x,z:cz,half}=LIFT,x0=x-half,x1=x+half,z0=cz-half,z1=cz+half;
+    const {x,z:cz,half,cabinEdge}=LIFT,z1=cz+half;
     const pane=(pts,out)=>{
       quad(g,pts,GLAZE.color,out);
       M.face(g,g.faces[g.faces.length-1].i.slice().reverse(),rgb(GLAZE.color));
     };
     const flat=(a,b,c,d,y)=>pane([[a,y,c],[b,y,c],[b,y,d],[a,y,d]],[0,-1,0]);
     flat(left,right,z1,z,FOOT);
-    flat(left,x0,z0,z1,FOOT);flat(x1,right,z0,z1,FOOT);
+    const edge=[[LIFT.flat,half],...cabinEdge,[LIFT.flat,-half]];
+    for(let i=1;i<edge.length;i++){
+      const [a,u]=edge[i-1],[b,v]=edge[i];
+      for(const side of [-1,1]){
+        const end=side<0?left:right;
+        pane([[end,FOOT,cz+u],[x+side*a,FOOT,cz+u],[x+side*b,FOOT,cz+v],[end,FOOT,cz+v]],[0,-1,0]);
+      }
+    }
     return glaze(g, GLAZE.roof);
   });
   // Every geometry of one set, for the room's record and the checks.

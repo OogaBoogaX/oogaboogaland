@@ -392,7 +392,7 @@
     const lift=V.LIFT;
     for(const z of COLUMN_Z){
       if(Math.abs(z-lift.z)>lift.half+.07)frame.push(box(extension,.18,.14,GOLD,centre,V.FOOT-.08,z));
-      else for(const [a,b] of [[WEST_X,lift.x-lift.half],[lift.x+lift.half,-SIDE_X]]){
+      else for(const [a,b] of [[WEST_X,lift.x-lift.carHalf],[lift.x+lift.carHalf,-SIDE_X]]){
         frame.push(box(b-a,.18,.14,GOLD,(a+b)/2,V.FOOT-.08,z));
       }
     }

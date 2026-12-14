@@ -42099,8 +42099,12 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
       for(let i=0;i<100 && !until();i++)__ooga.advance(1/30,1/30);
       window.dispatchEvent(new KeyboardEvent("keyup",event)); __ooga.advance(.1,1/30);
     };
-    start(0);walk("w",()=>false);
-    const stopped=feet.z>z && feet.z<z+2 && P.salon===-1;
+    // The bandstand now covers the old centre approach. Walk inside the
+    // former arch along its west jamb, clear of the stage, up to the glass.
+    const stage=BL.pokerJazz.stand, lane=stage.x-stage.hx-.95;
+    start(lane-x);walk("w",()=>false);
+    const stopped=lane>x-G.barDoor.cut && feet.z>z && feet.z<z+2 && P.salon===-1 &&
+      !BL.pokerModels.walkable(x,stage.z+stage.hz+1,x,stage.z,0,2,D.pilot.player);
     start(-G.barDoor.cut-1);walk("w",()=>false);
     const beside=feet.z>z && feet.z<z+2;
     const panes=G.panes(__ooga.renderer.kind==="canvas2d").filter(p=>p.wall==="-z");
@@ -42115,10 +42119,16 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     BL.net.serverNow=()=>now;
     const ride=up=>{
       const H=BL.rollerMotion.height,from=up?0:H,to=up?H:0,body=D.pilot.player,at=body.root.position;
+      const L=BL.pokerVault.LIFT;
+      D.pilot.navigate({position:{x:L.x-.65,y:from,z:L.z+(up?.52:-.52)},yaw:0,pitch:.17,dist:3});
       const rider={id:BL.net.state.selfId,x:at.x,z:at.z,dx:-.85,dz:-.83,start:now};
       const trip=BL.rollerMotion.createTrip(from,to,now,true);trip.riders.push(rider);
       const state={revision:++revision,trip,guards:[],pane:{broken:false},admitted:true};
       P.receiveRollers(state);
+      now+=425;__ooga.advance(.1,1/30);
+      const stayed=at.x===rider.x && at.z===rider.z;
+      const peer={};
+      BL.rollerMotion.rider(trip,rider,now,peer);
       now=trip.close+BL.rollerMotion.doors+BL.rollerMotion.travel/2;__ooga.advance(.1,1/30);
       const car=P.salons.car.position;
       const rug=P.salons.car.children.find(n=>n.geometry?.imageSurface?.pile);
@@ -42132,7 +42142,8 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
         });
         return Math.abs(sole-rug.world[13])<.001;
       };
-      const aboard=Math.abs(car.y-H/2)<.01 && Math.hypot(at.x-car.x-rider.dx,at.z-car.z-rider.dz)<.01 && onRug();
+      const aboard=stayed && peer.x===rider.x && peer.z===rider.z && Math.abs(car.y-H/2)<.01 &&
+        at.x===rider.x && at.z===rider.z && onRug();
       const wasX=at.x,wasZ=at.z;
       let grounded=true;
       hold("d",()=>false,.45,()=>{grounded &&=onRug();});
@@ -42335,13 +42346,17 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const visitsLocked=route.pop()===-1;
     ride(true);
     const deckY=BL.rollerMotion.height, liftX=BL.pokerVault.LIFT.x, deckWalks=[];
-    for(const [x,start,end] of [[-5,-42,-38],[6,-42,-38],[liftX,-42,-36.85],[liftX,-36.85,-42]]){
+    // Both the old centre route and the wider west opening carry traffic.
+    const passage=liftX-1.13,{stanchion,ropeClear}=BL.rollerMotion;
+    const ropeOk=ropeClear(-1.13,stanchion.z,.32,0) && !ropeClear(-1.13,stanchion.z,.32,1) &&
+      [0,.5,1].every(closed=>[stanchion.west,stanchion.middle,1,stanchion.east].every(x=>!ropeClear(x,stanchion.z,.32,closed)));
+    for(const [x,start,end] of [[-5,-42,-38],[6,-42,-38],[liftX,-42,-36.85],[liftX,-36.85,-42],[passage,-42,-36.85],[passage,-36.85,-42]]){
       D.pilot.navigate({position:{x,y:deckY,z:start},yaw:0,pitch:.17,dist:3});
       const forward=end<start;
       let lowest=deckY;
       const reached=hold(forward?"w":"s",()=>forward?feet.z<=end:feet.z>=end,4,
         ()=>{lowest=Math.min(lowest,feet.y-walker.baseY);});
-      deckWalks.push(reached && P.salon===2 && Math.abs(feet.y-walker.baseY-deckY)<.02 && lowest>=deckY-.02);
+      deckWalks.push(ropeOk && reached && P.salon===2 && Math.abs(feet.y-walker.baseY-deckY)<.02 && lowest>=deckY-.02);
     }
     const roof=BL.pokerSalons.ROOMS[2],rear=BL.pokerTreasuryLayout.bounds.z0+2.5;
     D.pilot.navigate({position:{x:roof.x-1.2,z:rear,y:deckY},yaw:0,pitch:.17,dist:3});
@@ -42819,7 +42834,8 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const poker=tables.filter(q=>q.kind==="poker"),bear=high.bear.pedestal.position;
     const rugs=high.deck.children.filter(n=>n.geometry?.imageSurface?.pile && n.position.y===.030);
     const centered=poker.every(t=>poker.some(q=>q.x+t.x===2*bear.x && q.z+t.z===2*bear.z));
-    const lamps=high.lights.length===tables.length*8 && tables.every((q,i)=>high.lights[i*8]===Math.fround(q.x) && high.lights[i*8+2]===Math.fround(q.z));
+    const lamps=high.lights.length===(tables.length+4)*8 && tables.every((q,i)=>high.lights[i*8]===Math.fround(q.x) && high.lights[i*8+2]===Math.fround(q.z)) &&
+      [0,1,2,3].every(i=>high.concert.posts.some(([x,z])=>Math.fround(x)===high.lights[(tables.length+i)*8] && Math.fround(z)===high.lights[(tables.length+i)*8+2]));
     const fitted=rugs.length===6 && tables.every(q=>{
       const rug=rugs.find(n=>q.x===n.position.x && q.z===n.position.z);
       const rect=rug?.geometry.imageSurface.rect,isPoker=q.kind==="poker";
@@ -42851,7 +42867,7 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const aisleX=R.ROOMS[2].x+1.3;
     const aisles=clear(aisleX,-39,aisleX,BL.pokerTreasuryLayout.deck.crossAisles[0]) && [-2.7,2.7].every(dz=>clear(BL.pokerGlazing.WEST_X+2,R.ROOMS[2].z+dz,BL.pokerGlazing.SIDE_X-2,R.ROOMS[2].z+dz)) && [-1.8,0,1.8].every(dx=>clear(V.LIFT.x+dx,-37,V.LIFT.x+dx,-40));
     const upper=R.ROOMS[2],bridge=R.onBridge(V.LIFT.x,-36.85) && R.roofHeight(V.LIFT.x,-36.85,false)===R.ROOMS[2].y;
-    const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && Math.abs(upper.x-upper.w/2-BL.pokerGlazing.WEST_X)<1e-8 && Math.abs(upper.x+upper.w/2-BL.pokerGlazing.SIDE_X)<1e-8 && upper.d===35.5 && Math.abs(V.LIFT.x-(BL.pokerGlazing.WEST_X-BL.pokerGlazing.SIDE_X)/2)<1e-8 && Math.abs(V.LIFT.z-V.LIFT.half+BL.pokerGlazing.END_Z)<1e-8 && V.LIFT.half===2.5;
+    const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && Math.abs(upper.x-upper.w/2-BL.pokerGlazing.WEST_X)<1e-8 && Math.abs(upper.x+upper.w/2-BL.pokerGlazing.SIDE_X)<1e-8 && upper.d===35.5 && Math.abs(V.LIFT.x-(BL.pokerGlazing.WEST_X-BL.pokerGlazing.SIDE_X)/2)<1e-8 && Math.abs(V.LIFT.z-V.LIFT.half+BL.pokerGlazing.END_Z)<1e-8 && V.LIFT.flat===2.5 && V.LIFT.half===3.1;
     const {bounds:{z0},outline,rail:{path}}=BL.pokerTreasuryLayout,rail=BL.highRollerIce;
     const [west,front]=path[2],rear=z0+.15,y=()=>p.y-player.baseY;
     const followsRail=path.every(([x,z],i)=>{
@@ -42861,7 +42877,12 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     // Check both mounted pieces, including the turns where a default
     // world-aligned lantern would leave the square pier below it exposed.
     const posts=high.concert.posts;
-    const lanterns=posts.some(([x,z,yaw])=>Math.abs(Math.sin(2*yaw))>.5) &&
+    const sideLamps=[-1,1].every(side=>posts.some(([x,z,yaw])=>
+      Math.abs(x-V.LIFT.x-side*(V.LIFT.flat+V.LIFT.bend))<1e-6 && Math.abs(Math.cos(yaw))<1e-6 &&
+      z>V.LIFT.z && z<V.LIFT.z+V.LIFT.half-V.LIFT.bend-.26));
+    const south=posts.filter(([x,z])=>Math.abs(z-V.LIFT.z-V.LIFT.half)<1e-6 && Math.abs(x-V.LIFT.x)<V.LIFT.flat);
+    const lanterns=sideLamps && south.length===2 && Math.abs(south[0][0]+south[1][0]-2*V.LIFT.x)<1e-6 &&
+      posts.some(([x,z,yaw])=>Math.abs(Math.sin(2*yaw))>.5) &&
       posts.every(([x,z,yaw])=>{
         const pair=high.deck.children.filter(n=>n.position.x===x && n.position.z===z && n.position.y===0);
         return pair.length===2 && pair.every(n=>Math.abs(n.rotation.y-yaw)<1e-6);
@@ -42907,7 +42928,7 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     // Recover onto the same deck without crossing the rail or the glass.
     D.pilot.navigate({position:{x:6,y:upper.y,z:-37.25},yaw:0,pitch:.12,dist:3});
     const unstuck=walk("w",()=>p.z<-38.45,1.6) && Math.abs(y()-upper.y)<.03 && D.poker.salon===2;
-    // Walk the square return beside the lift, then drop off the straight rail west of the couch.
+    // Walk the rounded return beside the lift, then drop off the straight rail west of the couch.
     D.pilot.navigate({position:{x:west+1,y:upper.y,z:front-3.1},yaw:0,pitch:.12,dist:3});
     __ooga.advance(.2,1/30);
     hold("a","KeyA",true);__ooga.advance(.48,1/30);
@@ -42916,7 +42937,25 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     hold(" ","Space",false);hold("a","KeyA",false);
     const perched=reached && until(()=>player.hop===0 && Math.abs(y()-rail.topY)<.025,3);
     const corner=walk("s",()=>p.z>front-.08,3) && Math.abs(y()-rail.topY)<.025;
-    const along=walk("d",()=>p.x>west+3,2) && Math.abs(y()-rail.topY)<.025;
+    // Follow the quarter turn with eight-way controls. The old straight
+    // three-metre line across the bend now runs over empty space.
+    const follow=(x,z)=>{
+      for(let i=0;i<70;i++){
+        const dx=x-p.x,dz=z-p.z;
+        if(Math.abs(y()-rail.topY)>.025)return false;
+        if(Math.hypot(dx,dz)<.065)return true;
+        const h=dx<0?"a":"d",v=dz<0?"w":"s",side=Math.abs(dx)>.42*Math.abs(dz),long=Math.abs(dz)>.42*Math.abs(dx);
+        if(side)hold(h,"Key"+h.toUpperCase(),true);
+        if(long)hold(v,"Key"+v.toUpperCase(),true);
+        __ooga.advance(1/120,1/120);
+        if(side)hold(h,"Key"+h.toUpperCase(),false);
+        if(long)hold(v,"Key"+v.toUpperCase(),false);
+      }
+      return false;
+    };
+    const bend=path.slice(-V.LIFT.joint.length+1).reverse(),sideX=bend.at(-1)[0];
+    const along=follow(west,front) && follow(...path[0]) && bend.every(([x,z])=>follow(x,z)) &&
+      follow(sideX,front+2.5) && follow(...bend.at(-1)) && bend.reverse().every(([x,z])=>follow(x,z)) && follow(...path[0]);
     const dismounted=walk("w",()=>p.z<front-1.5,2) && until(()=>Math.abs(y()-upper.y)<.03,2);
     D.pilot.navigate({position:{x:outline.westTurn+1.35,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
     const leftRail=walk("w",()=>p.z<z0-.25,2) && player.hop>0 && y()<rail.topY;
@@ -47437,7 +47476,12 @@ const pokerFloorChecks = (BL) => {
       const blackjack = room.blackjack, actor = { bodyRadius: .4 };
       // Follow the waterfront past both pairs, then turn around the corner lounge's armchairs.
       const aisleX = BL.pokerGlazing.WEST_X + 4.33, turnX = aisleX + 2, clearance = { bodyRadius: 1.15 };
-      const approach = P.walkable(aisleX, -30, aisleX, 26, 0, 2, clearance) &&
+      // The new sill reaches into the old 1.15 m clearance circle at -30.
+      // Check the walk out from there, then the full aisle from the gate.
+      const front=BL.pokerVault.LIFT.z+BL.pokerVault.LIFT.half, aisleStart=front+clearance.bodyRadius+.01;
+      const approach = P.walkable(aisleX, -30, aisleX, aisleStart, 0, 2, actor) &&
+        !P.walkable(aisleX, front-.01, aisleX, aisleStart, 0, 2, clearance) &&
+        P.walkable(aisleX, aisleStart, aisleX, 26, 0, 2, clearance) &&
         P.walkable(aisleX, 26, turnX, 26, 0, 2, clearance) && P.walkable(turnX, 26, turnX, 30, 0, 2, clearance);
       const row = approach && blackjack.length === 4 && room.tables.length === 8 && blackjack.every((t, i) => {
         const p = t.root.position, edge = BL.blackjackFloor.hallSeats[3];
@@ -47791,7 +47835,8 @@ const pokerGlazingChecks = (BL) => {
         // The lift opens through the wing roof. A ray can escape only inside its footprint.
         if(d[1]>0){
           const t=(V.FOOT-o[1])/d[1];
-          if(t>=0 && Math.abs(x+d[0]*t-lift.x)<lift.half && Math.abs(z+d[2]*t-lift.z)<lift.half)continue;
+          const dz=z+d[2]*t-lift.z;
+          if(t>=0 && Math.abs(x+d[0]*t-lift.x)<lift.cabinHalfAt(dz) && Math.abs(dz)<lift.half)continue;
         }
         // A ray may leave through the vault's doorway only if it fits at both glass planes.
         // (the inner bar glass stands only from its left to its right edge: past it the hall is open to the end wall)
@@ -47813,8 +47858,16 @@ const pokerGlazingChecks = (BL) => {
       // The shaft is open to the sky, and glazing meets its three edges inside the hall.
       record(`poker lift: open shaft against the end wall and flat roof on the three casino sides (${tag})`,
         roofRay(lift.x,lift.z)===Infinity && G.COLUMN_Z.filter(z=>Math.abs(z-lift.z)<lift.half).every(z=>roofRay(lift.x,z)===Infinity) &&
-        Math.abs(lift.z-lift.half+G.END_Z)<1e-8 && [[-1,0],[1,0],[0,1]].every(([dx,dz])=>
-          Math.abs(roofRay(lift.x+dx*(lift.half+.08),lift.z+dz*(lift.half+.08))+8-V.FOOT)<1e-6));
+        Math.abs(lift.carHalf-3.64)<1e-8 && Math.abs(lift.z-lift.half+G.END_Z)<1e-8 &&
+        lift.cabinEdge.every(([x,z],i)=>x===lift.cabinEdge.at(-1-i)[0] && z===-lift.cabinEdge.at(-1-i)[1]) &&
+        [-1,1].every(side=>roofRay(lift.x+side*(lift.carHalf-.08),lift.z)===Infinity &&
+          Math.abs(roofRay(lift.x+side*(lift.carHalf-.08),lift.z+lift.half-.08)+8-V.FOOT)<1e-6 &&
+          lift.cabinEdge.slice(1).every(([x,z],i)=>{
+            const midX=lift.x+side*(x+lift.cabinEdge[i][0])/2,midZ=lift.z+(z+lift.cabinEdge[i][1])/2;
+            return roofRay(midX-side*.04,midZ)===Infinity && Math.abs(roofRay(midX+side*.04,midZ)+8-V.FOOT)<1e-6;
+          })) &&
+        [[-1,0],[1,0],[0,1]].every(([dx,dz])=>
+          Math.abs(roofRay(lift.x+dx*(lift.carHalf+.08),lift.z+dz*(lift.half+.08))+8-V.FOOT)<1e-6));
       // ... and the slab and flat beams are gone: no face of the shell at or over the wall tops reaches 40 m across.
       let slab = 0;
       for (const t of tris(shell)) { const ys = t.map(q => q[1]), xs = t.map(q => q[0]); if (Math.min(...ys) > 8.2 && Math.max(...xs) - Math.min(...xs) > 40 && t.some(q => Math.abs(q[2]) < 36)) slab++; }

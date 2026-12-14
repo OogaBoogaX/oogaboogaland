@@ -10,8 +10,33 @@
   const lanes=Object.freeze([bounds.x0+3.4,(blackjackX-pokerX)/2,centerX,pokerX/2,(pokerX+bounds.x1)/2]);
   const crossAisles=Object.freeze([bounds.z0+4.5,centerZ,bounds.z1-3]);
   const deck=Object.freeze({width,centerX,centerZ,pokerX,rowGap,blackjackX,lanes,crossAisles});
-  const endZ=36.97,half=2.5,liftZ=-endZ+half;
-  const lift=Object.freeze({x:bounds.x0+westExtension/2,z:liftZ,half,thickness:.26,doorHalf:1.65,doorTop:3.05,sillZ:liftZ-2.25,floorExitZ:liftZ+3.6,deckExitZ:-38.5});
+  const endZ=36.97,half=3.1,flat=2.5,liftZ=-endZ+half;
+  // The cabin mirrors the front corners at the deck entrance. The outer
+  // ice turns the other way there to meet the vault wall tangentially.
+  const doorHalf=2.15,thickness=.26,bend=1.4,returnRadius=1,corner=[],joint=[],cabinEdge=[];
+  const carHalf=flat+bend-thickness,depth=half-thickness;
+  for(let i=0;i<=16;i++){
+    const a=Math.PI*i/32,s=Math.sin(a),c=Math.cos(a);
+    corner.push([flat+bend*s,half-bend*(1-c),s,c]);
+    joint.push([flat+bend+returnRadius*(1-c),bounds.z1-liftZ+returnRadius*(1-s),c,s]);
+    cabinEdge.push([flat+(bend-thickness)*s,half-bend+(bend-thickness)*c]);
+  }
+  for(let i=corner.length-1;i>=0;i--)cabinEdge.push([cabinEdge[i][0],-cabinEdge[i][1]]);
+  // Interpolate the same facets used by the glass, travelling floor and carpet.
+  const cabinHalfAt=dz=>{
+    const z=Math.abs(dz);
+    if(z<=half-bend)return carHalf;
+    if(z>=depth)return flat;
+    let a=0,b=corner.length-1;
+    while(b-a>1){
+      const m=(a+b)>>1;
+      if(cabinEdge[m][1]>z)a=m;else b=m;
+    }
+    const p=cabinEdge[a],q=cabinEdge[b];
+    return p[0]+(q[0]-p[0])*(z-p[1])/(q[1]-p[1]);
+  };
+  const lift=Object.freeze({x:bounds.x0+westExtension/2,z:liftZ,half,flat,carHalf,bend,corner,joint,cabinEdge,cabinHalfAt,thickness,doorHalf,buttonX:doorHalf+.39,
+    doorTop:3.05,sillZ:liftZ-depth-.01,floorExitZ:liftZ+half+1.1,deckExitZ:-38.5});
   // The front edge and table grid stay registered to the casino. Only the
   // seaward perimeter bows out. Sample each joint once, in hall metres.
   const stageZ=-74.31,wall=bounds.deck-bounds.ceiling,outer=[];
@@ -140,14 +165,26 @@
   const outline=Object.freeze({wings,sofa,lounges,couches,coffee,loungeSolids,view,behind,outer,inner,inset,inside,allows,clearance,roomClearance,back,stageZ,extents,westTurn,eastTurn});
   // The renderer, foot support and room admission share the full crown, including the lift returns.
   const top=1.115,topHalf=.178,topY=bounds.deck+top;
-  const nearZ=bounds.z1-.15,left=lift.x-lift.half,right=lift.x+lift.half,front=lift.z+lift.half;
-  const path=[[left,front],[left,nearZ],...inset(.15),[right,nearZ],[right,front]];
+  // Offset the concave returns into the deck to meet its inset rail tangentially.
+  const nearZ=bounds.z1-.15,left=lift.x-joint.at(-1)[0],right=lift.x+joint.at(-1)[0];
+  const perimeter=inset(.15),path=[[left,nearZ],[(left+perimeter[0][0])/2,nearZ],...perimeter,[right,nearZ]];
+  const liftTurn=path.length-1;
+  // Seat the two lamp piers entirely on the straight rails, clear of the bends.
+  const liftPier=[flat+bend,half-bend-.32];
+  const liftSide=[...corner,liftPier,...joint.slice(0,-1).map(([x,z,,v])=>[x,z-.15*v])];
+  for(let i=liftSide.length-1;i>=0;i--)path.push([lift.x+liftSide[i][0],lift.z+liftSide[i][1]]);
+  // Divide the run between the side piers into three equal lengths along the rail.
+  const frontPier=(flat+bend*Math.PI/2+.32)/3;
+  const south=path.length;
+  path.push([lift.x+frontPier,lift.z+half],[lift.x-frontPier,lift.z+half]);
+  for(const [x,z] of liftSide)path.push([lift.x-x,lift.z+z]);
+  const pierOffset=liftSide.length-corner.length;
   const spans=edges(path);
   const onTop=(x,z)=>{
     for(let i=0;i<spans.length;i++)if(distance2(spans[i],x,z)<=topHalf*topHalf)return true;
     return false;
   };
-  const rail=Object.freeze({path,top,topHalf,topY,onTop,lanternSpacing});
+  const rail=Object.freeze({path,liftTurn,pierOffset,south,top,topHalf,topY,onTop,lanternSpacing});
   const stations=[
     ["Counting machine",-15.5,-49,3.2,2,1.6,"The rollers count a demonstration batch of 21 chips."],
     ["Sorting bench",-8.2,-49,3.4,2,1.2,"The sorter separates chips into three denominations."],

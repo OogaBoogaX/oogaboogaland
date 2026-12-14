@@ -4,7 +4,7 @@
   const BL=window.BL,M=BL.models,rgb=BL.math.hexToRgb;
   // The crest, the rail's walked-past top, is blue enough for the vault's frost (`frostSkin`), which skips near-white.
   const clear=rgb("#b6dce5"),blue=rgb("#6ba6be"),deep=rgb("#3e7893"),crest=rgb("#a4d2e4");
-  const {path,top,topHalf,topY,onTop,lanternSpacing}=BL.pokerTreasuryLayout.rail;
+  const {path,liftTurn,pierOffset,south,top,topHalf,topY,onTop,lanternSpacing}=BL.pokerTreasuryLayout.rail;
   const finish=(g,lite,opacity)=>{
     BL.pokerIce.frosted(BL.pokerIce.material(g,lite));
     if(opacity){g.glassOpacity=opacity;g.glassGrazing=.045;}
@@ -81,15 +81,15 @@
       [.277,.084,.081,blue],[.347,.133,.121,clear],[.43,.127,.111,blue],
       [.665,.068,.064,blue],[.773,.054,.055,deep],[.842,.075,.071,clear],
       [.893,.113,.106,blue],[.952,.113,.106,clear]],lite);
-    // A structural lantern pier at every corner, including both sides of the lift.
+    // A structural pier at each lantern.
     // Divide each complete run first. Only the spaces between piers take spindles.
     const pier=shaft([[.125,.261,.261,blue],[.228,.261,.261,clear],[.29,.206,.206,blue],
       [.785,.206,.206,blue],[.867,.252,.252,clear],[.965,.252,.252,blue]],lite,true);
     // Measure whole runs, not the short facets that approximate each curve.
-    // Anchor both lift returns, the casino corners and the centre of the bay.
+    // The short northwest return shares the casino corner's lantern.
     const posts=[],end=dirs.length,apex=path.findIndex((p,i)=>i>0 && p[1]<path[i-1][1] && p[1]<path[i+1][1]);
     let start=0;
-    for(const stop of [1,2,apex,end-3,end-2,end-1,end]){
+    for(const stop of [2,apex,liftTurn-1,liftTurn,liftTurn+pierOffset,south,south+1,end-pierOffset,end]){
       let length=0;
       for(let i=start;i<stop;i++)length+=dirs[i][2];
       const bays=Math.max(1,Math.round(length/lanternSpacing)),divisions=Math.max(1,Math.round(length/bays/.66));
@@ -98,7 +98,7 @@
         const d=length*j/(bays*divisions);
         while(i+1<stop && d>=base+dirs[i][2])base+=dirs[i++][2];
         const [dx,dz]=dirs[i],x=path[i][0]+dx*(d-base),z=path[i][1]+dz*(d-base);
-        const lamp=j%divisions===0;
+        const lamp=j%divisions===0 && (start!==0 || j!==0);
         // The pier, gilt base and lantern share the rail's local axis. At
         // a joint on a curve take the mitre normal, but keep square corners
         // on the lift and casino runs aligned with the outgoing rail.

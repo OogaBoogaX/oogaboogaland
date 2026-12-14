@@ -59,6 +59,35 @@ test("lift calls coalesce, seats are exclusive and a visit survives losing chips
   assert.equal(R.guest(restored,2),undefined);
   assert.equal(R.delay(restored,mid+30000),Infinity);
 });
+test("four riders keep their boarding coordinates through roster changes and share the cabin height",()=>{
+  const s=R.fresh(),pose={},car={},players=new Map();
+  for(let i=0;i<4;i++){
+    const p=player(i+1,lift.x+(i%2?1.25:-1.55),0,lift.z+(i<2?-1.34:1.32));
+    players.set(p.id,p);
+    assert.ok(M.cabinClear(p.x,p.z));
+    assert.equal(R.request(s,p,0,true,1000+70*i),"");
+  }
+  let last=0;
+  for(let t=1280;t<s.trip.end;t+=33){
+    if(t===1280+33*60){
+      R.disconnect(s,2,t);
+      assert.ok(R.passenger(s,2) && R.guest(s,2).until>t);
+      assert.ok(R.exitTrip(s,players.get(3),s.trip.close,t));
+    }
+    const trip=structuredClone(s.trip);
+    M.cabin(trip,t,car);
+    assert.ok(car.y>=last && car.y<=M.height);
+    last=car.y;
+    for(const r of trip.riders){
+      M.rider(trip,r,t,pose);
+      const p=players.get(r.id);
+      assert.deepEqual([pose.x,pose.y,pose.z],[p.x,car.y,p.z]);
+    }
+  }
+  assert.equal(s.trip.riders.length,3);
+  R.advance(s,players,s.trip.end);
+  assert.equal(s.floor,M.height);
+});
 test("the lower guard grips and shuts the gate on the shared clock before the car moves",()=>{
   const s=R.fresh(),t=1000,pose={};
   R.request(s,player(1),0,true,t);
@@ -98,15 +127,30 @@ test("the fixed lift front admits a body only through the open cutout below the 
     const cross=(dx,y,gate=1)=>M.frontClear(lift.x+dx,face-dir,lift.x+dx,face+dir,y,h,r,gate);
     assert.ok(cross(0,0));assert.ok(cross(-.8,0,.55));
     assert.equal(cross(0,0,0),false);assert.equal(cross(0,0,.55),false);
-    for(const dx of [-1.6,1.3,2])assert.equal(cross(dx,0),false);
+    for(const dx of [-1.6,1.1])assert.ok(cross(dx,0));
+    for(const dx of [-lift.doorHalf+r-.01,M.gateEdge-r+.01,1.3,2])assert.equal(cross(dx,0),false);
     for(const y of [lift.doorTop-h+.01,4.5,M.height-.01])assert.equal(cross(0,y),false);
     assert.ok(cross(0,M.height));assert.ok(cross(3,5));
   }
   assert.equal(M.frontClear(lift.x-4,face-.1,lift.x+4,face-.1,6,h,r,0),false);
   assert.equal(M.frontClear(lift.x-4,face-2,lift.x+4,face+2,6,h,r,0),false);
 });
+test("both vacant landings guard the full curved cabin but allow a step back out",()=>{
+  for(const floor of [0,M.height]){
+    const away={floor:M.height-floor},outside=player(1,lift.x,floor,floor?lift.deckExitZ:lift.floorExitZ);
+    const dz=floor?-2.6:2.6,edge=lift.cabinHalfAt(dz);
+    for(const [x,z] of [[0,dz],[3,0],[-3,0],[edge-.01,dz],[-edge+.01,dz]]){
+      const inside=player(1,lift.x+x,floor,lift.z+z);
+      assert.equal(R.vacantEntry(away,outside,inside,1000),true);
+      assert.equal(R.vacantEntry(away,inside,outside,1000),false);
+      assert.equal(R.vacantEntry({floor},outside,inside,1000),false);
+    }
+    for(const x of [edge+.01,-edge-.01])
+      assert.equal(R.vacantEntry(away,outside,player(1,lift.x+x,floor,lift.z+dz),1000),false);
+  }
+});
 test("the upper exit opens at docking and the rope closes before descent",()=>{
-  const {z,x}=M.stanchion,pose={},start=1000;
+  const {z,west,middle,east}=M.stanchion,pose={},start=1000;
   for(const boarding of [0,M.board]){
     const trip={from:0,to:M.height,start,close:start+boarding},dock=trip.close+M.doors+M.travel;
     M.cabin(trip,dock-900,pose);assert.ok(pose.y<M.height && pose.ropeClosed>0 && pose.ropeClosed<1);assert.equal(pose.ropeGrip,1);
@@ -115,12 +159,19 @@ test("the upper exit opens at docking and the rope closes before descent",()=>{
     assert.equal(R.vacantEntry({trip},outside,inside,dock),false);
     M.cabin(trip,dock,pose);assert.equal(pose.y,M.height);assert.equal(pose.ropeClosed,0);assert.equal(pose.ropeWalk,0);
     assert.equal(M.ropeClear(0,z,.3,pose.ropeClosed),true);
-    assert.equal(M.ropeClear(x,z,.3,pose.ropeClosed),false);
+    for(const x of [west,middle,(middle+east)/2,east])assert.equal(M.ropeClear(x,z,.3,pose.ropeClosed),false);
     trip.from=M.height;trip.to=0;
-    M.cabin(trip,start+550,pose);assert.equal(pose.ropeGrip,1);assert.equal(pose.y,M.height);
+    M.cabin(trip,start+80,pose);assert.ok(pose.ropeYaw>Math.PI/2);assert.equal(pose.ropeClosed,0);
+    M.cabin(trip,start+(boarding?2400:750),pose);
+    assert.equal(pose.ropeGrip,1);assert.equal(pose.y,M.height);assert.equal(pose.ropeYaw,Math.PI/2);
+    assert.ok(pose.ropeClosed>0 && pose.ropeClosed<1);
+    const latch=pose.latchAt;
+    M.cabin(trip,latch,pose);assert.equal(pose.ropeClosed,1);assert.ok(pose.ropeRoll<0);
+    M.cabin(trip,latch+140,pose);assert.ok(pose.ropeSway>0);assert.equal(pose.ropeWalk,1);
     M.cabin(trip,trip.close+M.doors,pose);assert.equal(pose.ropeClosed,1);assert.equal(pose.y,M.height);
     assert.equal(M.ropeClear(0,z,.3,pose.ropeClosed),false);
-    M.cabin(trip,dock,pose);assert.equal(pose.ropeClosed,1);assert.equal(pose.ropeWalk,0);assert.equal(pose.ropeGrip,0);
+    M.cabin(trip,dock,pose);assert.equal(pose.ropeClosed,1);assert.equal(pose.ropeWalk,2);assert.equal(pose.ropeGrip,0);
+    assert.equal(pose.ropeYaw,Math.PI);assert.ok(Math.abs(pose.ropeSway)<1e-9);
   }
 });
 test("all three guards walk without pauses through every corner of a full patrol",()=>{

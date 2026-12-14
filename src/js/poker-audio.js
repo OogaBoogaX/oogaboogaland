@@ -64,13 +64,15 @@
   const GAME_CUES = Object.freeze({ wood: [1050, 1, 0, 0.055, 0.34, 0.002], rattle: [3400, 3, 0.07, 0.025, 0.2, 0.002], drop: [2600, 2, 0.05, 0.03, 0.28, 0.002], dice: [1500, 2, 0.04, 0.04, 0.28, 0.002],
     roar: [750, 1, 0, 0.7, 0.12, 0.08], murmur: [480, 1, 0, 0.8, 0.07, 0.15],
     ratchet: [470,6,.132,.046,.23,.002], breath: [1900,1,0,.43,.09,.064], dial: [4100,1,0,.032,.12,.002],
+    gate: [1350,5,.095,.072,.12,.004], snap: [4800,2,.038,.029,.26,.002],
     laugh: [830, 3, .158, .148, .078, .036],
     // Cold Storage's tube: a low whoosh as an Ooga comes up through the floor.
     tube: [240, 1, 0, 0.35, 0.3, 0.06],
     // Its frozen coin: the ice block cracking apart, then the bolt's long rush as the coin carries the Ooga away.
     ice: [4300, 4, 0.04, 0.05, 0.34, 0.002], bolt: [900, 1, 0, 1.4, 0.26, 0.5] });
   // Which pool each cue plays on.
-  const CUE_KINDS = Object.freeze({ ratchet:"noise", breath:"noise", dial:"noise", wood: "noise", chip: "noise", heel: "noise", glass: "sine", seal: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise", roar: "noise", murmur: "noise", laugh: "noise", clink: "sine", tube: "noise", ice: "noise", bolt: "noise" });
+  const CUE_KINDS = Object.freeze({ gate:"noise", snap:"noise", motor:"sine", arrival:"sine",
+    ratchet:"noise", breath:"noise", dial:"noise", wood: "noise", chip: "noise", heel: "noise", glass: "sine", seal: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise", roar: "noise", murmur: "noise", laugh: "noise", clink: "sine", tube: "noise", ice: "noise", bolt: "noise" });
   // The room's own cues: a chip at a random table every `CHIP_MIN` to `CHIP_MAX` seconds, a glass at a random bar wing
   // every `GLASS_MIN` to `GLASS_MAX`.
   const CHIP_MIN = 1.5, CHIP_MAX = 4, GLASS_MIN = 6, GLASS_MAX = 14;
@@ -892,6 +894,18 @@
       if (game) {
         v.filter.frequency.setValueAtTime(game[0]*AT.tone, now);
         taps(v, game[1], game[2], game[4], game[3], now, game[5]);
+      } else if (name === "motor") {
+        const duration=BL.rollerMotion.travel/1000;
+        v.filter.frequency.setValueAtTime(360,now);
+        v.osc.frequency.setValueAtTime(73,now);
+        v.osc.frequency.exponentialRampToValueAtTime(98,now+duration*.32);
+        v.osc.frequency.exponentialRampToValueAtTime(73,now+duration);
+        taps(v,1,0,.085,duration,now,.48);
+      } else if (name === "arrival") {
+        v.filter.frequency.setValueAtTime(3100,now);
+        v.osc.frequency.setValueAtTime(880,now);
+        v.osc.frequency.setValueAtTime(659,now+.28);
+        taps(v,2,.28,.12,.27,now,.006);
       } else if (name === "clink") {
         v.filter.frequency.setValueAtTime(5200,now);
         v.osc.frequency.setValueAtTime(2217,now);

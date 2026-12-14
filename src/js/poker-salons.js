@@ -18,7 +18,7 @@
   const club = ROOMS[2], shaft = BL.pokerVault.LIFT;
   const onDeck = outline.inside;
   const onBridge = (x,z) => Math.abs(x-shaft.x)<=2.25 && z>=bounds.z1 && z<=shaft.sillZ;
-  const inShaft=(x,z)=>Math.abs(x-shaft.x)<=shaft.half && Math.abs(z-shaft.z)<=shaft.half;
+  const inShaft=(x,z)=>Math.abs(z-shaft.z)<=shaft.half && Math.abs(x-shaft.x)<=shaft.cabinHalfAt(z-shaft.z);
   const roofHeight = (x,z,lite,carY=0) => {
     if (onDeck(x,z) || onBridge(x,z)) return club.y;
     if(inShaft(x,z))return carY;
@@ -30,10 +30,10 @@
   const DOORS = [
     [-1, 0, ROOMS[0].x, BL.pokerCrossing.FRONT_Z, 0, 3.5, "Chapel"],
     [-1, 1, 0, outline.back+1.75, 0, 3.5, "Cold Storage"],
-    [-1, 2, shaft.x-2.04, shaft.z+2.52, shaft.x-club.x, -38.7-club.z, "High Rollers"],
+    [-1, 2, shaft.x-shaft.buttonX, shaft.z+shaft.half+.02, shaft.x-club.x, -38.7-club.z, "High Rollers"],
     [0, -1, 0, 5.1, -19.53, -34.0, "Back to the bar"],
     [1, -1, 0, 5.1, 0, outline.back+3.5, "Back to the treasury"],
-    [2, -1, shaft.x-club.x-shaft.half, bounds.z1-.38-club.z, shaft.x, shaft.floorExitZ, "Gaming floor"],
+    [2, -1, shaft.x-club.x-shaft.flat, bounds.z1-.38-club.z, shaft.x, shaft.floorExitZ, "Gaming floor"],
     [0, 0, .035, BL.pokerLoungeStone.tableZ(ROOMS[0])-.43, 0, 0, "Founders pass"]
   ];
   const mesh = (w, h, d, color, x, y, z, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
@@ -319,7 +319,7 @@
         frozen.bolts.visible = false;
       }
     });
-    const {car,liftPose,plantFeet,guardDoor,callButton,porters,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,lite);
+    const {car,rugHeight,liftPose,plantFeet,guardDoor,callButton,porters,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,lite);
     // The chapel's own door is no control of the hall's, so it keeps an empty place among the targets as the way back
     // to the bar does.
     const facade=BL.pokerTimelineGlass.facade(root,lite);
@@ -390,7 +390,7 @@
       if (glasswork.hearth) glasswork.hearth.glow = 1 + .32 * strength;
       if (windowLight.spill) windowLight.spill.glow = 1 + .58 * strength;
     };
-    return { blockGlass, facade, root, solids, targets, chairs, roofSeats, car, liftPose, plantFeet, guardDoor, porters, showStaff, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},
+    return { blockGlass, facade, root, solids, targets, chairs, roofSeats, car, rugHeight, liftPose, plantFeet, guardDoor, porters, showStaff, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},
       get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, chapelView, iceExhibit, glyph, figure, frozen, high, guards, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.

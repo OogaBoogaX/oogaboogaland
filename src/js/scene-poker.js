@@ -477,7 +477,7 @@
   };
   let salons = null, salon = -1, telescope = null, byScope = false, photo = null, terraceScope = null, basement = null, preparedBasement = null, preparedTreasury = null, treasury = null, suiteVisit = null, stationActive = -1, unlistenExhibits = null, basementArea = "", updateWall = null, shownWins = null, nextMorningCheck = 0;
   let tablePrompt, tableQuestion, tableSit, tableWatch, roomLeave = null, chipsBoard = null, den = null, roomFocus = null, roomCanvas = null;
-  const lowerGuardDepth=3.32;
+  const guardOffset=.82;
   const defaultPatrol=Object.freeze({patrol:true});
   let lastShaftFeet=0,fallingInShaft=false,atShaftLanding=false;
   let rollerState=null,unlistenRollers=null;
@@ -886,6 +886,9 @@
   const atUpperLanding=(ride,feet,now)=>BL.rollerMotion.upperDocked(ride.trip,now) ||
     carPose.y===BL.rollerMotion.height || avatar.hop>0 && feet>=BL.rollerMotion.height;
   const floorWalk = (ax,az,bx,bz,y,h,actor) => {
+    // A held pet checks its exact standing spot, including while the doors are locked.
+    const mark=actor?.pet?.hold;
+    if(mark?.cabin && ax===bx && az===bz && bx===mark.x && bz===mark.z && y===mark.y)return true;
     if(actor===avatar){
       if(salon<0 && journey && !liftRide && Math.max(ax,bx)>BL.pokerRailway.edge-actor.bodyRadius &&
         (ax>BL.pokerRailway.edge || az>=2 && az<=6) && y>=-.06 && !roofApproach()){
@@ -911,25 +914,26 @@
         !BL.rollerMotion.ropeClear(bx-lift.x,bz-lift.z,actor.bodyRadius,rollerState?.trip?carPose.ropeClosed:rollerState?.floor===floor?0:1))return false;
       const toward=(upper?-1:1)*(az-bz),depth=(upper?-1:1)*(bz-lift.z);
       // Cover a sideways approach behind the guard as well as a walk straight at the door.
-      const fromSide=!upper && Math.abs(ax-lift.x)>=1.62;
-      if((upper || salon===-1) && Math.abs(y-floor)<.45 && (toward>0 || fromSide) && Math.abs(bx-lift.x)<1.62 &&
-        depth>lift.half-.1 && depth<(upper?-BL.rollerMotion.stanchion.z:lowerGuardDepth)+actor.bodyRadius &&
+      const jamb=upper?lift.doorHalf:lift.doorHalf-.03;
+      const fromSide=!upper && Math.abs(ax-lift.x)>=jamb;
+      if((upper || salon===-1) && Math.abs(y-floor)<.45 && (toward>0 || fromSide) && Math.abs(bx-lift.x)<jamb &&
+        depth>lift.half-.1 && depth<(upper?-BL.rollerMotion.stanchion.z:lift.half+guardOffset)+actor.bodyRadius &&
         (!liftOpenAt(floor) || !upper && !entryAllowed()))return false;
       // A visitor who changes direction at the sill can step back onto the landing.
       const outward=upper?-1:1,edge=lift.half+actor.bodyRadius;
-      if((upper || salon===-1) && Math.abs(y-floor)<.2 && Math.abs(ax-lift.x)<1.62-actor.bodyRadius &&
-        Math.abs(bx-lift.x)<1.62-actor.bodyRadius && outward*(az-lift.z)>1 && outward*(az-lift.z)<edge &&
+      if((upper || salon===-1) && Math.abs(y-floor)<.2 && Math.abs(ax-lift.x)<jamb-actor.bodyRadius &&
+        Math.abs(bx-lift.x)<jamb-actor.bodyRadius && outward*(az-lift.z)>1 && outward*(az-lift.z)<edge &&
         outward*(bz-lift.z)>=edge && outward*(bz-lift.z)<edge+1)return true;
       if((upper || salon===-1) && y>=floor-.12 && y<floor+2.7 &&
-        Math.abs(bx-lift.x)<lift.half+actor.bodyRadius && Math.abs(bz-lift.z)<lift.half+actor.bodyRadius){
+        Math.abs(bx-lift.x)<lift.carHalf+actor.bodyRadius && Math.abs(bz-lift.z)<lift.half+actor.bodyRadius){
         const r=actor.bodyRadius,sign=upper?-1:1,dz=sign*(bz-lift.z),azDoor=sign*(az-lift.z);
         // Check chips when crossing into the car. A returning rider can move around and leave it.
-        const entering=Math.abs(ax-lift.x)>=lift.half+r || Math.abs(az-lift.z)>=lift.half+r;
+        const entering=Math.abs(ax-lift.x)>=lift.carHalf+r || Math.abs(az-lift.z)>=lift.half+r;
         if(dz< -lift.half || !liftOpenAt(floor) || !upper && entering && !entryAllowed() ||
           Math.abs(y-floor)>.2 || actor.jet?.thrust)return false;
-        if(Math.abs(bx-lift.x)>1.62-r && (dz>1.6-r || azDoor>1.6-r))return false;
-        if(azDoor>=lift.half+r && Math.abs(ax-lift.x)>1.62-r)return false;
-        return dz>=1.6-r || BL.rollerMotion.cabinClear(bx,bz,r);
+        if(azDoor>=lift.half+r && Math.abs(ax-lift.x)>jamb-r)return false;
+        if(dz>=lift.half-.9-r && Math.abs(bx-lift.x)<=jamb-r)return true;
+        return !entering && m.cabinClear(bx,bz,r);
       }
       // A flyer can follow the walkway round the hall just as a walker can. The open terrace
       // still leads up onto the roof and its ground-level opening still leads into the casino.
@@ -957,7 +961,7 @@
         // The exposed cornice is walkable right to its edge. Beyond it, support comes from the landing below.
         if(!inWalls(bx,bz) && !BL.pokerTerrace.contains(bx,bz))return false;
         if(bx>=BL.pokerTerrace.inner)return true;
-        if(Math.abs(bx-shaft.x)<shaft.half+r && Math.abs(bz-shaft.z)<shaft.half+r && y<c.y+1.115)return false;
+        if(Math.abs(bx-shaft.x)<shaft.carHalf+r && Math.abs(bz-shaft.z)<shaft.half+r && y<c.y+1.115)return false;
         if(roofHeight(bx,bz)>y+.24)return false;
         return true;
       }
@@ -1325,6 +1329,8 @@
     return roofHeight(x,z);
   };
   const ground = (x,z,from,to,actor) => {
+    const mark=actor?.pet?.hold;
+    if(mark?.cabin && x===mark.x && z===mark.z)return mark.y;
     // Another player's Ooga, and its pet flying or falling beside it, stands on the rooftop by its own height, wherever
     // this page's Ooga is: never on the casino floor under the glass.
     if(actor && actor!==avatar)
@@ -1473,6 +1479,7 @@
     constrainOrbit(); hud.setAreaLabel(r ? r.name : "Ember Den"); hud.toast(r ? r.name : "Ember Den");
   };
   const motionPose={},carPose={};
+  let rideTime=0;
   // A lying body rests on its back: the root comes down from its standing height as the body tips over.
   const applyMotion=(body,pose)=>{
     const p=body.root.position,flat=Math.abs(Math.sin(pose.tilt));
@@ -1570,8 +1577,8 @@
     const m=BL.rollerMotion,now=BL.net.serverNow(),from=rollerState?.floor??0,boarding=from===floor;
     localTrip=m.createTrip(from,boarding?(floor?0:m.height):floor,now,boarding);
     if(boarding){
-      const p=avatar.root.position,L=BL.pokerVault.LIFT;
-      localTrip.riders.push({id:BL.net.state.selfId,start:now,x:p.x,z:p.z,dx:p.x-L.x,dz:p.z-L.z});
+      const p=avatar.root.position;
+      localTrip.riders.push({id:BL.net.state.selfId,start:now,x:p.x,z:p.z});
     }else hud.toast("The guard has called the lift.");
     if(!boarding && floor===0)localTrip.lowerCallAt=calledAt;
     receiveRollers({...rollerState,revision:-1,floor:from,trip:localTrip,guards:[],pane:{broken:false},admitted:!!rollerState?.admitted || boarding&&!floor},true);
@@ -1585,14 +1592,13 @@
     }
     const upper=salon===2,floor=upper?m.height:0,dx=Math.abs(p.x-L.x),dz=(upper?-1:1)*(p.z-L.z);
     const near=!liftRide && (salon===-1 || upper) && pilot.player===avatar && !seated && !panel.focused &&
-      seatTable<0 && carry.phase===IDLE && !avatar.jet?.thrust && Math.abs(p.y-avatar.baseY-floor)<.2 && dx<3.2 && dz> -2.25 && dz<5.45;
+      seatTable<0 && carry.phase===IDLE && !avatar.jet?.thrust && Math.abs(p.y-avatar.baseY-floor)<.2 && dx<3.2 && dz> -L.half+L.thickness && dz<L.half+2.95;
     // Only a returning passenger gets a clear path across the guard's post, until they pass it.
-    if(upper || dx>=1.62 && dz>=L.half || dz>=lowerGuardDepth+avatar.bodyRadius)clearingLowerDoor=false;
+    if(upper || dx>=L.doorHalf-.03 && dz>=L.half || dz>=L.half+guardOffset+avatar.bodyRadius)clearingLowerDoor=false;
     // The set-down spot is within reach of the guard. Let him return until the visitor approaches again.
     if(atShaftLanding && (!near || upper || p.z<m.shaftLanding.z-.15))atShaftLanding=false;
     const blocked=near && !upper && !clearingLowerDoor && !atShaftLanding && dz>=L.half-.1 && (soloLift()?!entryAllowed():liftEligible===false);
     const trip=rollerState?.trip;
-    if(trip)m.cabin(trip,now,carPose);
     const callAt=localCall?.floor===0?localCall.at:rollerState?.lowerCallAt??trip?.lowerCallAt;
     const calling=callAt!=null && trip && (trip.to!==0 || now<trip.arrive-m.doors);
     // A queued call can arrive while the same hand is still pulling the scissor gate shut.
@@ -1601,7 +1607,10 @@
     for(let i=0;i<2;i++){
       const level=i?m.height:0,arriving=rollerState?.trip?.to===level && now>=rollerState.trip.arrive-m.doors;
       const away=!liftOpenAt(level) && !arriving;
-      salons.guardDoor(dt,i,away || !i && (blocked || trip?.from===0),!i && blocked && !away?p.x:L.x,p,p.y-avatar.baseY,trip?(i?carPose.ropeGrip:carPose.grab):0,carPose.gate,trip?carPose.ropeClosed:rollerState?.floor===m.height?0:1,trip?carPose.ropeWalk:0,calling?(now-pressAt)/1000:-1,rollerState?.shaft,now);
+      const parked=rollerState?.floor===m.height;
+      salons.guardDoor(dt,i,away || !i && (blocked || trip?.from===0),!i && blocked && !away?p.x:L.x,p,p.y-avatar.baseY,
+        trip?(i?carPose.ropeGrip:carPose.grab):0,carPose.gate,trip?carPose.ropeClosed:parked?0:1,
+        trip?carPose.ropeWalk:parked?-1:2,calling?(now-pressAt)/1000:-1,rollerState?.shaft,now,trip?carPose:null);
     }
     if(!near){liftRequestAt=0;liftEligible=null;liftCheckAt=0;return;}
     if(!upper && BL.net.state.room==="live" && now>=liftCheckAt &&
@@ -1640,7 +1649,7 @@
     if(passenger){
       if(liftRide?.passenger?.start===passenger.start && liftRide.trip.close===msg.trip.close){
         liftRide.trip=msg.trip;
-      }else liftRide={trip:msg.trip,passenger:{...passenger},walking:false};
+      }else liftRide={trip:msg.trip,passenger,walking:false};
     }
     else if(msg.shaft && (msg.shaft.id===id || local && msg.shaft.id===SOLO_VISITOR)){
       if(!liftRide && avatar.jet)people.cutJet(avatar);
@@ -1688,6 +1697,89 @@
     pilot.navigate({position:{x:F.X,y:0,z:F.Z+F.RADIUS+1.4},yaw:0,pitch:.18,dist:4});
     hud.setAreaLabel("Ember Den");hud.toast("Splash! Back beside the bull");
   };
+  // A companion boards at the sill, before Action. Keep one mark per
+  // pet through manifest updates, then let the normal follower take over.
+  const cabinPet=(body,rider)=>{
+    const pet=body.pet;
+    if(!pet || pet.hold && !pet.hold.cabin)return;
+    const L=BL.pokerVault.LIFT,p=body.root.position;
+    const floor=rollerState?.trip?carPose.y:rollerState?.floor??0;
+    const aboard=rider || !body.jet?.thrust && Math.abs(p.y-body.baseY-floor)<.45 &&
+      Math.abs(p.z-L.z)<L.half-L.thickness && Math.abs(p.x-L.x)<L.cabinHalfAt(p.z-L.z)-.15 &&
+      (floor===0 || floor===BL.rollerMotion.height);
+    if(!aboard || pet.drive || pet.remote){
+      if(pet.hold?.cabin)pet.hold=null;
+      return;
+    }
+    const slot=rider?.slot;
+    let mark=pet.hold;
+    if(!mark || slot!==undefined && slot!==mark.slot){
+      // Two rows of pets, facing inward from the left or tucked past the
+      // right-hand riders. Leave the middle and the operator's crank clear.
+      const left=slot===undefined?p.x>=L.x-.65:!(slot%2);
+      const row=slot===undefined?(p.z>L.z?-1:1):Math.sign(rider.dz);
+      const reach=Math.max(.34,pet.halfWidth*pet.node.scale.x);
+      // Measure the tail as well as the torso, including articulated parts.
+      // The pet faces inward, with its tail nearest the landing.
+      let tail=.55;
+      const measure=node=>{
+        if(!node.geometry)return;
+        const v=node.geometry.verts,m=node.world;
+        for(let i=0;i<v.length;i+=3){
+          const z=node===pet.node?v[i+2]:m[2]*v[i]+m[6]*v[i+1]+m[10]*v[i+2]+m[14];
+          tail=Math.max(tail,-z*pet.node.scale.z);
+        }
+      };
+      measure(pet.node);
+      for(const child of pet.node.children)if(child!==pet.pack){
+        S.updateWorld(child);S.traverseVisible(child,measure);
+      }
+      const dx=left?-Math.min(1.94,L.carHalf-reach-.15):Math.min(1.39,L.carHalf-reach-.15);
+      const dz=row*Math.min(left?.91:1.19,L.half-L.thickness-tail-.13);
+      mark=pet.hold={cabin:true,slot,x:L.x+dx,z:L.z+dz,yaw:row>0?Math.PI:0,sit:true};
+    }
+    // The crew only re-samples ground on a step. Carry a stationary pet
+    // with the rug too, using this frame's trip time on every client.
+    pet.feet=mark.y=floor+salons.rugHeight;
+  };
+  // The remote pool smooths world-space snapshots, including old poses
+  // on the departure floor. Keep the last valid walk in cabin coordinates
+  // across revisions, and take vertical motion solely from the trip.
+  const cabinPeers=new WeakMap();
+  const peerRide=(body,rec,r,trip,dt,now)=>{
+    const m=BL.rollerMotion;
+    let state=cabinPeers.get(body);
+    if(!state || state.id!==r.id || state.start!==r.start || state.close!==trip.close){
+      m.rider(trip,r,now,motionPose);
+      state={id:r.id,start:r.start,close:trip.close,x:motionPose.x,z:motionPose.z};
+      cabinPeers.set(body,state);
+    }
+    if(m.walking(trip,r,now)){
+      if(rec && m.cabinClear(rec.x,rec.z)){
+        const k=1-Math.exp(-14*dt);
+        state.x+=(rec.x-state.x)*k;state.z+=(rec.z-state.z)*k;
+      }
+      motionPose.x=state.x;motionPose.z=state.z;motionPose.y=carPose.y;motionPose.tilt=0;
+    }else{
+      m.rider(trip,r,now,motionPose);
+      state.x=motionPose.x;state.z=motionPose.z;
+    }
+    applyMotion(body,motionPose);
+  };
+  // Do not use a lagging network body as a moving floor for a fellow
+  // passenger. Everyone outside the car keeps normal player collisions.
+  const neighbors=[];
+  const outsideActors=()=>{
+    if(!remotes)return NO_ACTORS;
+    const actors=remotes.actors(),trip=liftRide?.trip;
+    if(!trip || trip.riders.length<2)return actors;
+    neighbors.length=0;
+    next:for(const actor of actors){
+      for(const r of trip.riders)if(r.id===actor.id)continue next;
+      neighbors.push(actor);
+    }
+    return neighbors;
+  };
   const stepLift=now=>{
     const ride=liftRide,m=BL.rollerMotion;
     if(!ride)return;
@@ -1699,15 +1791,10 @@
     if(now>=(ride.held?.end ?? ride.trip.end)){finishRide();return;}
     // A catch poses the visitor's Ooga with everyone else's, after the crew (showRollers).
     if(ride.held)return;
-    const walk=m.walking(ride.trip,ride.passenger,now);
-    if(ride.walking){
-      const pos=avatar.root.position;
-      ride.passenger.walkX=pos.x;ride.passenger.walkZ=pos.z;
-    }
-    ride.walking=walk;
-    m.rider(ride.trip,ride.passenger,now,motionPose);
-    motionPose.y+=avatar.hop;
-    applyMotion(avatar,motionPose);
+    // The boarding acknowledgement can trail the last step onto the rug.
+    // Leave both horizontal axes and the heading with the local pilot.
+    ride.walking=m.walking(ride.trip,ride.passenger,now);
+    avatar.root.position.y=carPose.y+avatar.baseY+avatar.hop;
   };
   const stepAdmission=now=>{
     const m=BL.rollerMotion,p=avatar.root.position,feet=p.y-avatar.baseY;
@@ -1781,6 +1868,22 @@
     rig.poseManaged(dt,post.x+(p.gx-post.x)*k,0,post.z+(p.gz-post.z)*k,turnToward(rig.root.rotation.y,p.gh,k),
       2,false,true,"",shaftGrip);
   };
+  // Cross each cue once on the room clock. Roster revisions keep the
+  // same close time. Late arrivals and returning tabs skip stale sounds.
+  let heardClose=null,heardUntil=0;
+  const liftSounds=(trip,now)=>{
+    const m=BL.rollerMotion,L=BL.pokerVault.LIFT,rail=m.stanchion;
+    const from=heardClose===trip.close?heardUntil:now-100;
+    heardClose=trip.close;heardUntil=Math.max(now,from);
+    if(document.hidden || now-from>400 || now<=from)return;
+    const depart=trip.close+m.doors,dock=depart+m.travel;
+    const gate=trip.from===0?trip.start+210:dock;
+    if(from<gate && gate<=now)audio.cue("gate",L.x,L.z+L.half);
+    if(from<depart && depart<=now && liftRide?.passenger)audio.cue("motor",L.x,L.z,trip.from);
+    const latch=carPose.latchAt;
+    if(from<latch && latch<=now)audio.cue("snap",L.x+(trip.from===0?rail.west:rail.middle),L.z+rail.z,m.height);
+    if(from<dock && dock<=now)audio.cue("arrival",L.x,L.z,trip.to);
+  };
   const showRollers=(dt,now)=>{
     stepLiftDoor(dt,now);
     stepAdmission(now);
@@ -1790,22 +1893,21 @@
     const m=BL.rollerMotion;
     const rescue=s?.shaft?m.shaftPose(s.shaft,now,shaftPose).gate:0;
     if(s?.trip){
+      liftSounds(s.trip,now);
       salons.liftPose(carPose.y,carPose.open,(s.trip.to>s.trip.from?1:-1)*(1-carPose.open),carPose.gate,rescue);
       for(const r of s.trip.riders){
         const body=remotes.body(r.id);
         if(body){
+          // Gorilla rigs bypass the remote Ooga's pose hook.
           const peer=BL.net.remotes.get(r.id);
-          if(peer && m.walking(s.trip,r,now) && m.cabinClear(peer.x,peer.z)){
-            const pos=body.root.position;
-            if(m.cabinClear(pos.x,pos.z)){r.walkX=pos.x;r.walkZ=pos.z;}
-          }
-          m.rider(s.trip,r,now,motionPose);applyMotion(body,motionPose);salons.plantFeet(body);
+          if(peer?.bodyKind==="gorilla" || peer?.body?.startsWith("gorilla:"))peerRide(body,peer,r,s.trip,dt,now);
+          salons.plantFeet(body);
         }
       }
     }else if(s)salons.liftPose(s.floor,1,0,1,rescue);
     const pos=avatar.root.position,L=BL.pokerVault.LIFT;
-    if(liftRide?.passenger || (!liftRide && pilot.player===avatar && Math.abs(pos.x-L.x)<L.half &&
-      Math.abs(pos.z-L.z)<L.half && Math.abs(pos.y-avatar.baseY-salons.car.position.y)<.22))salons.plantFeet(avatar);
+    if(liftRide?.passenger || (!liftRide && pilot.player===avatar && BL.pokerSalons.inShaft(pos.x,pos.z) &&
+      Math.abs(pos.y-avatar.baseY-salons.car.position.y)<.22))salons.plantFeet(avatar);
     if(s)for(const n of room.vault.impact)n.visible=!s.pane.broken;
     const a=s?.held,live=!!a && now<a.release,mp=motionPose,body=a?heldBody(a.id):null;
     if(a)m.caught(a,now,mp);
@@ -4465,7 +4567,7 @@
     const name = [world.pilot, requested, BL.net.preferredCharacter()?.handle].find(n => BL.contributors.activeRoster.some(c => c.name === n && mayPick(c))) || (BL.contributors.activeRoster.find(mayPick) || BL.contributors.activeRoster[0]).name;
     world.pilot = null;
     const playerWorld = { level: 0, weapons: new Map(), magazine: { owned: false, count: 0, ammo: 0, carrier: null } };
-    const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: false, fx, viewYaw: 0, autoLedgeJump: () => !roofLevel() && !roofApproach(), outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: ground, walkable: floorWalk, petKeepOff: (x,z,feet,reach,out) => { if(!salons?.high.deck.visible || !BL.pokerSalons.onDeck(x,z) || feet<BL.pokerSalons.ROOMS[2].y-.5)return false; const bz=salons.high.bear.pedestal.position.z,dz=z-bz,d=Math.hypot(x,dz),edge=BL.pokerIceBear.radius+reach+.15; if(d>=edge)return false; const ux=d>1e-6?x/d:0,uz=d>1e-6?dz/d:1;out.x=ux*(edge+.01);out.z=bz+uz*(edge+.01);out.yaw=Math.atan2(-uz,ux);return true; }, ceilingAt: (x,z,feet,cave) => Math.min(liftLintel(x,z,feet,cave.bodyRadius),undergroundCeiling(x,z,feet,cave), cave===avatar && salon<=0 && !(salon<0 && onChapelRoof(x,z,feet)) ? chapelCeiling(x,z,cave.bodyRadius) : Infinity), jetpackAllowed:terracePackAllowed, useNear: () => { if(blackjack?.active || blackjack?.approach(true) || liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return true; if (carry.phase === HOLD) { throwNow(); return true; } if (scripted()) return true; if(salons.heirlooms?.modal)return true; if(loungeChair){sitLounge(loungeChair.node);return true;} if (avatar.hop > .18 && (salon===0 || avatar.jet)) return false; if(salon<0 && !seated && seatTable<0 && journey?.use())return true; if(salon===0 && useLoungeItem() || useStation())return true; const feet=avatar.root.position; if(salon<0 && !seated && seatTable<0 && suiteVisit.use(feet.x,feet.y-avatar.baseY,feet.z))return true; const chair=chairNear(); if(chair){sitLounge(chair);return true;} const spectatorSeat=nearbyVisitorSeat(); if(spectatorSeat && sitOnFurniture(spectatorSeat))return true; const boothSeat=nearbyBoothSeat(); if(boothSeat && sitAtBooth(boothSeat))return true; if (nearPhoto()) { usePhoto(); return true; } if (nearWesternTree()) { readGreeting(); return true; } if (nearScope()) { useScope(); return true; } if (nearCoin()) { openHtlc(); return true; } if (nearCashier()) { useCashier(); return true; } const ice=nearIce(); if(ice){useIce(ice);return true;} const door = nearDoor(); if (door >= 0) { useDoor(door); return true; } if (nearPackControl()) { chooseLoungePack(); return true; } if (roofLevel() || salon===0 && avatar.jet) return false; if (salon >= 0) return true; const i = nearPlacard(); if (i >= 0) openPlacard(i); else if (nearMusic()) openCredits(); else if (nearGame()) hud.toast(BL.pokerGames.WATCH_ONLY); else return false; return true; }, residentPose: cave => {
+    const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: false, fx, viewYaw: 0, autoLedgeJump: () => !roofLevel() && !roofApproach(), outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: ground, walkable: floorWalk, petKeepOff: (x,z,feet,reach,out) => { if(!salons?.high.deck.visible || !BL.pokerSalons.onDeck(x,z) || feet<BL.pokerSalons.ROOMS[2].y-.5)return false; const bz=salons.high.bear.pedestal.position.z,dz=z-bz,d=Math.hypot(x,dz),edge=BL.pokerIceBear.radius+reach+.15; if(d>=edge)return false; const ux=d>1e-6?x/d:0,uz=d>1e-6?dz/d:1;out.x=ux*(edge+.01);out.z=bz+uz*(edge+.01);out.yaw=Math.atan2(-uz,ux);return true; }, ceilingAt: (x,z,feet,cave) => Math.min(liftLintel(x,z,feet,cave.bodyRadius),undergroundCeiling(x,z,feet,cave), cave===avatar && salon<=0 && !(salon<0 && onChapelRoof(x,z,feet)) ? chapelCeiling(x,z,cave.bodyRadius) : Infinity), jetpackAllowed:terracePackAllowed, useNear: () => { if(blackjack?.active || blackjack?.approach(true) || liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return true; if (carry.phase === HOLD) { throwNow(); return true; } if (scripted()) return true; if(salons.heirlooms?.modal)return true; if(loungeChair){sitLounge(loungeChair.node);return true;} if (avatar.hop > .18 && (salon===0 || avatar.jet)) return false; if(salon<0 && !seated && seatTable<0 && journey?.use())return true; if(salon===0 && useLoungeItem() || useStation())return true; const feet=avatar.root.position; if(salon<0 && !seated && seatTable<0 && suiteVisit.use(feet.x,feet.y-avatar.baseY,feet.z))return true; const chair=chairNear(); if(chair){sitLounge(chair);return true;} const spectatorSeat=nearbyVisitorSeat(); if(spectatorSeat && sitOnFurniture(spectatorSeat))return true; const boothSeat=nearbyBoothSeat(); if(boothSeat && sitAtBooth(boothSeat))return true; if (nearPhoto()) { usePhoto(); return true; } if (nearWesternTree()) { readGreeting(); return true; } if (nearScope()) { useScope(); return true; } if (nearCoin()) { openHtlc(); return true; } if (nearCashier()) { useCashier(); return true; } const ice=nearIce(); if(ice){useIce(ice);return true;} const door = nearDoor(); if (door >= 0) { useDoor(door); return true; } if (nearPackControl()) { chooseLoungePack(); return true; } if (roofLevel() || salon===0 && avatar.jet) return false; if (salon >= 0) return true; const i = nearPlacard(); if (i >= 0) openPlacard(i); else if (nearMusic()) openCredits(); else if (nearGame()) hud.toast(BL.pokerGames.WATCH_ONLY); else return false; return true; }, residentPose: cave => {
       // Walking to a chair, lifting, winding up and throwing, the scene poses the visitor's Ooga itself.
       if(cave===avatar && blackjack?.pose())return true;
       if(cave===avatar && (liftRide && !liftRide.walking || tubeRise>0 || journey?.moving))return true;
@@ -4573,8 +4675,15 @@
       shortlist: BL.pokerPresence.nearby(BL.remotePlayers.MAX, () => pilot.player ? avatar.root.position : camera.position, camera),
       visible: rec => BL.remotePlayers.sameZone(rec) && BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown &&
         (rec.x>BL.pokerRailway.cab-4 && rec.x<BL.pokerRailway.cab+4 && rec.z>=-5 && rec.z<=125)===!!journey?.aboard,
-      posed: (cave, feetY, rec) => {
+      posed: (cave, feetY, rec, dt) => {
       cave.parts.club.visible = cave.parts.gun.visible = false;
+      const trip=rollerState?.trip;
+      if(trip)for(const rider of trip.riders)if(rider.id===rec.id){
+        peerRide(cave,rec,rider,trip,dt,rideTime);
+        cabinPet(cave,rider);
+        return;
+      }
+      if(cave.pet)cabinPet(cave,null);
       if(rec.rest?.[1]===2 && rec.x<BL.pokerCrossing.FRONT_Z){
         chaisePose(cave);return;
       }
@@ -4841,6 +4950,9 @@
     const oldX=feet.x,oldZ=feet.z;
     supportBeforeStep=feet.y-avatar.baseY-avatar.hop;
     startedInAir=avatar.hop>0;
+    const liftNow=BL.net.serverNow();
+    if(rollerState?.trip)BL.rollerMotion.cabin(rollerState.trip,liftNow,carPose);
+    if(avatar.pet)cabinPet(avatar,liftRide?.passenger);
     people.update(dt, elapsed);
     const landed=startedInAir && !avatar.hop;
     startedInAir=false;
@@ -4853,7 +4965,6 @@
       (BL.pokerTerrace.promenadeClear(pos.x,pos.z,pos.x,pos.z,avatar.bodyRadius) || headGap(pos.x,pos.z,avatar.bodyRadius));
     if(riding || salon>0)crossing=C.ZONE.HALL;
     else crossing=inTreasury()?C.ZONE.HALL:onChapelRoof(pos.x,pos.z,pos.y-avatar.baseY)?C.ZONE.ISLAND:C.worldZone(pos.x,pos.z);
-    const liftNow=BL.net.serverNow();
     journey.step(dt,liftNow,calm,salon<0 && !privateFloor && !hallHidden,roofLevel() || riding);
     if(riding)stepLift(liftNow);
     else if(pilot.player && (salon<0 || roofLevel())){
@@ -4965,7 +5076,7 @@
     // Which remote each chair is honoured for, before the pool poses them by it.
     presenceInput.zone = BL.net.state.zone; presenceInput.live = !!session.live; presenceInput.heroId = HERO; presenceInput.followed = session.live ? session.live.table : -1;
     BL.pokerPresence.resolve(presenceInput, owner);
-    headDt = dt; remotes.update(dt); terraceLanding(); blackjack.figures();showRollers(dt,liftNow);
+    headDt = dt; rideTime=liftNow; remotes.update(dt); terraceLanding(); blackjack.figures();showRollers(dt,liftNow);
     // A remote the pool draws no body for (its cap, the visitor's own Ooga, any other it hides) holds no chair: that
     // seat keeps its stand-in and face. `posed` never hides a chair's owner, so this settles the same way every frame.
     for (let k = 0; k < owner.length; k++) { const r = owner[k]; if (r) { const b = remotes.body(r.id); if (!b || !b.root.visible) owner[k] = null; } }

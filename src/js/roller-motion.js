@@ -11,7 +11,7 @@
   const overDeck=(x,y,z)=>y>=height-.001 && BL.pokerTreasuryLayout.outline.inside(x,z);
   // Keep an existing visit through a jump on the sill or a walk along the crown outside the slab.
   const atLanding=(x,y,z)=>y>=height-.001 && y<height+2.75 &&
-    ((Math.abs(x-lift.x)<=lift.half && z>=bounds.z1 && z<=lift.z+lift.half) || rail.onTop(x,z));
+    ((z>=bounds.z1 && z<=lift.z+lift.half && Math.abs(x-lift.x)<=lift.cabinHalfAt(z-lift.z)) || rail.onTop(x,z));
   // A seated pose can place the body origin below its standing height, still atop the 1.5 m slab.
   const withinVisit=(x,y,z)=>overDeck(x,y+.35,z) || atLanding(x,y,z);
   const gateReach=210,gatePull=1250;
@@ -70,40 +70,59 @@
     }
     return loopAt(now-(guard.phase ?? -index*PERIOD/3),out);
   };
+  // One height for the car, riders and room. Ease the acceleration down
+  // at each landing without bouncing through the dock or delaying exit.
+  const travelY=(trip,moving)=>{
+    const t=clamp(moving/travel);
+    return mix(trip.from,trip.to,t*t*t*(10+t*(6*t-15)));
+  };
   const cabin=(trip,now,out)=>{
-    const moving=now-trip.close-doors,progress=ease(moving/travel);
-    out.y=mix(trip.from,trip.to,progress);
+    const moving=now-trip.close-doors;
+    out.y=travelY(trip,moving);
     out.open=1-ease((now-trip.close)/doors)+ease((moving-travel)/doors);
     // The casino guard starts on the departure command, including the boarding window for fellow riders.
     const start=trip.start ?? trip.riders?.[0]?.start ?? trip.close;
     const elapsed=now-start,reach=gateReach,pull=Math.min(gatePull,trip.close+doors-start-reach);
     out.gate=trip.from===0?1-ease((elapsed-reach)/pull):out.y===0?out.open:0;
     out.grab=trip.from===0?ease(elapsed/reach)*(1-ease((elapsed-reach-pull)/460)):0;
-    // On the terrace the loose clip travels from the side keeper to the receiving post before descent.
-    // On ascent the guard parks the clip just as the cabin meets the landing.
-    const departing=trip.from===height,ropePull=departing?Math.min(2400,trip.close+doors-start-reach):1450;
-    const ropeTime=departing?elapsed:moving-travel+reach+ropePull;
-    const sweep=ease((ropeTime-reach)/ropePull);
+    // Walk through to the far side of the receiving post after releasing
+    // the clasp. On ascent the same path runs west from the east station.
+    const departing=trip.from===height,dir=departing?1:-1,reachMs=320,release=360;
+    const approach=departing?Math.min(1050,(trip.close+doors-start)*.275):900;
+    const ropePull=departing?Math.min(2220,trip.close+doors-start-approach-reachMs):1900;
+    const ropeTime=departing?elapsed-approach:moving-travel+reachMs+ropePull;
+    const sweep=ease((ropeTime-reachMs)/ropePull),after=ropeTime-reachMs-ropePull;
     out.ropeClosed=departing?sweep:1-sweep;
-    out.ropeGrip=ease(ropeTime/reach)*(1-ease((ropeTime-reach-ropePull)/380));
-    // Walk to the far clip ahead of arrival, or return to the keeper after letting go.
-    out.ropeWalk=departing?sweep*(1-ease((ropeTime-reach-ropePull-380)/1800)):
-      (1-sweep)*ease((ropeTime+1800)/1800);
+    out.ropeGrip=ease(ropeTime/reachMs)*(1-ease(after/release));
+    // Roll the snap clear of each keeper, leaving the grip level in transit.
+    const off=ropeTime-reachMs,settle=clamp(after/1050);
+    out.ropeRoll=.48*(ease((off+120)/120)-ease(off/180)-ease((after+180)/180)+ease(after/120));
+    out.ropeSway=.085*Math.sin(Math.PI*sweep)+.095*Math.sin(settle*4*Math.PI)*(1-settle)**3;
+    out.latchAt=now-after;
+    // -1 and 2 are the two watch positions. Face along the rail before
+    // picking up the clasp and keep that heading until clear of the post.
+    const arrive=1+ropeTime/approach,leave=(after-release)/(departing?1450:1250);
+    out.ropeWalk=out.ropeClosed+dir*(ease(leave/.80)+ease((arrive-.40)/.60)-1);
+    out.ropeYaw=dir*Math.PI/2*(2-ease(arrive/.45)+ease((leave-.75)/.25));
     out.phase=now<trip.close?"boarding":moving<0?"closing":moving<travel?"travel":moving<travel+doors?"opening":"exiting";
     return out;
   };
-  const postX=BL.pokerTreasuryLayout.lift.half-.38;
-  const stanchion=Object.freeze({x:postX,z:-BL.pokerTreasuryLayout.lift.half-.36,span:2*postX,hook:1.05});
+  // Keep the fixed span east of the centreline so a straight walk clears the middle post.
+  const middlePost=.65;
+  const stanchion=Object.freeze({west:-lift.carHalf+.34,middle:middlePost,east:middlePost+lift.flat-.38,
+    z:-lift.half-.80,hook:1.05,eye:.13,park:.32});
   const ropeClear=(dx,dz,r,closed)=>{
-    const {x,z,span}=stanchion;
-    if(Math.abs(dz-z)>r+.20 || dx<x-span-r-.20 || dx>x+r+.24)return true;
-    const px=dx-x,pz=dz-z;
-    const end=.072-span*closed,nearest=Math.max(Math.min(-.072,end),Math.min(Math.max(-.072,end),px));
-    return Math.hypot(px-nearest,pz)>r+.04 && Math.hypot(px,pz)>r+.19 && Math.hypot(px+span,pz)>r+.17;
+    const {west,middle,east,z,eye,park}=stanchion,pz=dz-z;
+    if(Math.abs(pz)>r+.22 || dx<west-r-.22 || dx>east+r+.22)return true;
+    if(Math.hypot(dx-west,pz)<=r+.21 || Math.hypot(dx-middle,pz)<=r+.21 || Math.hypot(dx-east,pz)<=r+.21)return false;
+    const end=mix(west+eye+park,middle-eye,closed);
+    const gap=dx<middle?Math.max(0,dx-end,west-dx):Math.max(0,dx-east);
+    return gap*gap+pz*pz>(r+.052)**2;
   };
   const walking=(trip,p,now)=>now>=p.start+900 && now<trip.end;
   // The handrails and doors bound the walking floor. Keep the operator's corner clear.
-  const operator=Object.freeze({x:1.50,z:0,controlX:1.26,controlZ:-.74}),gateEdge=1.12;
+  const operator=Object.freeze({x:lift.carHalf-.59,z:0,controlX:lift.carHalf-.83,controlZ:-.74});
+  const gateBays=10,gateEdge=lift.doorHalf-.05-gateBays*.06;
   // Sweep the body's width through the fixed ice and the folding gate, in either direction.
   const frontClear=(ax,az,bx,bz,y,h,r,gate)=>{
     const L=BL.pokerTreasuryLayout.lift,front=L.z+L.half,near=front-L.thickness-r,far=front+r;
@@ -111,15 +130,17 @@
     const dz=bz-az,dx=bx-ax;
     const x0=dz?ax+dx*clamp((near-az)/dz):ax,x1=dz?ax+dx*clamp((far-az)/dz):bx;
     const left=Math.min(x0,x1)-L.x-r,right=Math.max(x0,x1)-L.x+r;
-    if(left>=L.half || right<=-L.half)return true;
+    if(left>=L.flat || right<=-L.flat)return true;
     return y>=0 && y+h<=L.doorTop && left>=-L.doorHalf && right<=mix(-L.doorHalf,gateEdge,gate);
   };
   const cabinClear=(x,z,r=.30)=>{
     const lift=BL.pokerTreasuryLayout.lift,dx=x-lift.x,dz=z-lift.z;
-    return Math.abs(dx)<=1.94-r && Math.abs(dz)<=2.10-r && Math.hypot(dx-operator.x,dz-operator.z)>.49+r &&
+    if(Math.abs(dz)>lift.half-lift.thickness-.14-r || Math.abs(dx)>lift.carHalf-.30-r)return false;
+    const turn=Math.max(0,Math.abs(dz)-lift.half+lift.bend),side=Math.max(0,Math.abs(dx)-lift.flat);
+    return side*side+turn*turn<=(lift.bend-lift.thickness-.14-r)**2 && Math.hypot(dx-operator.x,dz-operator.z)>.49+r &&
       (Math.abs(dx-operator.controlX)>.17+r || Math.abs(dz-operator.controlZ)>.18+r);
   };
-  const inShaft=(x,z)=>Math.abs(x-lift.x)<lift.half-.12 && Math.abs(z-lift.z)<lift.half-.12;
+  const inShaft=(x,z)=>Math.abs(z-lift.z)<lift.half-.12 && Math.abs(x-lift.x)<lift.cabinHalfAt(z-lift.z)-.12;
   // Arm on a descent inside the shaft, well above a jump at the lower entrance.
   const shaftFall=(armed,previous,x,y,z)=>inShaft(x,z) && y<height-.2 &&
     (armed || previous>2.7 && previous>y+.001);
@@ -135,7 +156,7 @@
     out.guardWeight=ease(t/300);
     out.gh=Math.PI*(1-turn);
     // Leave room to turn even when the fall ends against the side of the shaft.
-    const settle=ease(t/400),space=lift.half-lift.thickness-.8;
+    const settle=ease(t/400),space=lift.flat-lift.thickness-.8;
     const x=lift.x+Math.max(-space,Math.min(space,a.x-lift.x));
     out.x=mix(mix(a.x,x,settle),lift.x,center);
     out.z=mix(mix(a.z,Math.min(a.z,lift.z+space),settle),shaftLanding.z,walk);
@@ -146,11 +167,13 @@
     return out;
   };
   const rider=(trip,p,now,out)=>{
-    const walk=ease((now-p.start)/900);
-    const lift=BL.pokerTreasuryLayout.lift,x=lift.x+p.dx,z=lift.z+p.dz;
-    out.x=mix(p.x,p.walkX ?? x,walk);
-    out.z=mix(p.z,p.walkZ ?? z,walk);
-    out.y=mix(trip.from,trip.to,ease((now-trip.close-doors)/travel));
+    // Keep everyone already aboard in place. A request recorded on the
+    // landing (before the last position packet) still needs to board.
+    const outside=p.dx!=null && !cabinClear(p.x,p.z,0);
+    const walk=outside?ease((now-p.start)/900):0;
+    out.x=p.walkX??(outside?mix(p.x,lift.x+p.dx,walk):p.x);
+    out.z=p.walkZ??(outside?mix(p.z,lift.z+p.dz,walk):p.z);
+    out.y=travelY(trip,now-trip.close-doors);
     out.tilt=0;
   };
   // A catch, as the room times it and every page shows it. A guard grabs an Ooga on the deck by the ankle where it
@@ -218,5 +241,5 @@
     out.lower=ease((now-a.end+UP+LOWER)/LOWER);out.daze=1-out.lower;
     return out;
   };
-  BL.rollerMotion={height,shaftFall,shaftCatch,shaftPose,shaftLanding,inShaft,warningMs,overDeck,withinVisit,toss,board,doors,travel,exit,createTrip,canBoard,upperDocked,gateEdge,stanchion,ropeClear,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,frontClear,cabinClear,rider,caught};
+  BL.rollerMotion={height,shaftFall,shaftCatch,shaftPose,shaftLanding,inShaft,warningMs,overDeck,withinVisit,toss,board,doors,travel,exit,createTrip,canBoard,upperDocked,gateBays,gateEdge,stanchion,ropeClear,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,frontClear,cabinClear,rider,caught};
 })();

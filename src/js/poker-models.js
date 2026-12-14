@@ -1109,7 +1109,7 @@
   });
   const FURNITURE = Object.freeze([
     BL.pokerJazz.stand,
-    { kind: "lift", x: BL.pokerVault.LIFT.x, z: BL.pokerVault.LIFT.z, hx: BL.pokerVault.LIFT.half, hz: BL.pokerVault.LIFT.half, solid: true },
+    { kind: "lift", x: BL.pokerVault.LIFT.x, z: BL.pokerVault.LIFT.z, hx: BL.pokerVault.LIFT.flat + BL.pokerVault.LIFT.bend, hz: BL.pokerVault.LIFT.half, solid: true },
     ...BL.pokerGlazing.entryPlanters.map(bed =>
       ({ kind: "chapelEntryPlanter", x: bed.x, z: bed.z, hx: bed.radius, hz: bed.radius, solid: true })),
     // Its inner end stops clear of the vault arch's east post (x 3.48).
@@ -1173,9 +1173,21 @@
       lo = Math.max(lo, Math.min(p, q)); hi = Math.min(hi, Math.max(p, q));
       if (lo >= hi) return false;
     }
-    if (dz === 0) return az > z0 && az < z1;
-    const p = (z0 - az) / dz, q = (z1 - az) / dz;
-    return Math.max(lo, Math.min(p, q)) < Math.min(hi, Math.max(p, q));
+    if (dz === 0) { if (az <= z0 || az >= z1) return false; } else {
+      const p = (z0 - az) / dz, q = (z1 - az) / dz;
+      lo = Math.max(lo, Math.min(p, q)); hi = Math.min(hi, Math.max(p, q));
+      if (lo >= hi) return false;
+    }
+    if (f.kind !== "lift") return true;
+    // Only the two front corners are rounded. In a corner, sweep the
+    // segment against the same arc as the ice, expanded by the body.
+    const bend = BL.pokerVault.LIFT.bend, z = f.z + f.hz - bend;
+    if (Math.min(az + lo * dz, az + hi * dz) <= z) return true;
+    const a = ax + lo * dx - f.x, b = ax + hi * dx - f.x, flat = f.hx - bend;
+    if (Math.min(a, b) <= flat && Math.max(a, b) >= -flat) return true;
+    const u = ax - f.x - Math.sign(a) * flat, v = az - z, d = dx * dx + dz * dz;
+    const t = d ? Math.max(lo, Math.min(hi, -(u * dx + v * dz) / d)) : 0;
+    return (u + t * dx) ** 2 + (v + t * dz) ** 2 < (bend + r) ** 2;
   };
   // `live` tests each chair where it stands (`chairOut`); otherwise every chair is taken as drawn out, for what is laid
   // once and must hold whatever the tables do: the crowd's lattice, its places round the room.

@@ -140,31 +140,66 @@
     if(textured)g.imageSurface={canvas:rugWeave(green,lite,lounge),rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1};
     g.castShadow=false;g.receiveProjection="matte";return g;
   };
-  // The cabin carpet has four folded corner borders and an exposed central medallion.
-  const cabinRug=M.variants(lite=>{
-    const canvas=document.createElement("canvas"),size=lite?512:1024,c=canvas.getContext("2d");
-    canvas.width=canvas.height=size;c.scale(size/768,size/768);c.translate(384,384);
-    const claret="#792f3d",navy="#2b3740",silk="#bea074",ochre="#9d7453",sage="#72867b";
-    for(const [r,color] of [[384,navy],[380,silk],[377,claret],[370,ochre],[368,navy],[334,ochre],[331,claret],
-      [324,silk],[322,navy],[318,claret]]){
-      c.fillStyle=color;c.fillRect(-r,-r,2*r,2*r);
+  // Lay both surfaces in crosswise courses so the carpet follows the ice.
+  const cabinFloor=blue=>{
+    const {cabinEdge,thickness}=BL.pokerVault.LIFT,g=M.geometry();
+    const dye=blue?BL.math.hexToRgb(blue):[255,251,242],finish={emissive:blue?.32:.22};
+    const panel=(...ids)=>M.face(g,ids,dye,finish);
+    let prev;
+    for(const [x,z] of cabinEdge){
+      const l=M.pushVert(g,-x,blue?0:-z,blue?z:0),r=M.pushVert(g,x,blue?0:-z,blue?z:0);
+      if(prev)panel(prev.l,prev.r,r,l);
+      if(!blue){prev={l,r};continue;}
+      const a=M.pushVert(g,-x,-thickness,z),b=M.pushVert(g,x,-thickness,z);
+      if(prev){
+        panel(prev.b,prev.a,a,b);
+        panel(prev.l,l,a,prev.a);panel(prev.r,prev.b,b,r);
+      }else panel(a,b,r,l);
+      prev={l,r,a,b};
     }
+    if(blue)panel(prev.b,prev.a,prev.l,prev.r);
+    return g;
+  };
+  // One woven field, including the operator's pedestal. Work in hall
+  // proportions so the binding has the same width on both turns.
+  const cabinRug=M.variants(lite=>{
+    const {cabinEdge,corner,carHalf:a}=BL.pokerVault.LIFT,b=cabinEdge[0][1],loom=164;
+    const canvas=document.createElement("canvas"),size=lite?512:1024,c=canvas.getContext("2d");
+    canvas.width=canvas.height=size;c.translate(size/2,size/2);c.scale(size/(2*a*loom),size/(2*b*loom));
+    const claret="#792f3d",navy="#2b3740",silk="#bea074",ochre="#9d7453",sage="#72867b";
+    const rim=new Path2D();
+    for(const [x,z] of cabinEdge)rim.lineTo(x*loom,z*loom);
+    for(let i=cabinEdge.length-1;i>=0;i--)rim.lineTo(-cabinEdge[i][0]*loom,cabinEdge[i][1]*loom);
+    rim.closePath();
+    c.fillStyle=claret;c.fillRect(-a*loom,-b*loom,2*a*loom,2*b*loom);
     const sprig=new Path2D("M0 0 Q-16 -5 -19 -17 Q-5 -16 0 0 M0 0 Q16 -5 19 -17 Q5 -16 0 0 M0 -2 Q-7 -19 0 -26 Q7 -19 0 -2");
     const vine=new Path2D("M-24 0 Q-12 -15 0 0 T24 0"),bud=new Path2D("M0 -8 Q10 0 0 8 Q-10 0 0 -8");
-    c.save();c.beginPath();c.rect(-318,-318,636,636);c.clip();
     c.fillStyle="#89404b";
-    for(let row=-5;row<=5;row++)for(let col=-5;col<=5;col++){
+    for(let row=-9;row<=9;row++)for(let col=-8;col<=8;col++){
       c.save();c.translate(col*74+(row%2)*37,row*48);c.scale(.56,.56);c.fill(sprig);c.restore();
     }
-    c.restore();
-    for(let i=0;i<4;i++){
-      c.save();c.rotate(i*Math.PI/2);
-      for(let k=-7;k<=7;k++){
-        c.save();c.translate(k*46,-351);c.strokeStyle=ochre;c.lineWidth=2.3;c.stroke(vine);
+    c.lineJoin="round";
+    for(const [r,color] of [[66,navy],[62,silk],[59,claret],[52,ochre],[50,navy],[16,ochre],[14,claret],[7,silk],[4,navy]]){
+      c.strokeStyle=color;c.lineWidth=2*r;c.stroke(rim);
+    }
+    // Carry the vine round all four corners at a steady stitch pitch.
+    const X=cabinEdge[0][0],Z=cabinEdge[corner.length-1][1],at=33/loom,R=b-Z-at;
+    const run=(length,point)=>{
+      const n=Math.round(length*loom/48);
+      for(let k=0;k<n;k++){
+        const [x,z,angle]=point((k+.5)/n);
+        c.save();c.translate(x*loom,z*loom);c.rotate(angle);c.scale(length*loom/(n*48),1);
+        c.strokeStyle=ochre;c.lineWidth=2.3;c.stroke(vine);
         c.fillStyle=k%2?sage:silk;c.fill(bud);c.restore();
       }
-      c.fillStyle=navy;c.fill(new Path2D("M-318 -318 L-188 -318 Q-204 -301 -242 -291 Q-243 -262 -260 -260 Q-261 -243 -291 -242 Q-301 -204 -318 -188 Z"));
-      c.save();c.translate(-287,-287);c.rotate(Math.PI*3/4);c.fillStyle=silk;c.fill(sprig);c.restore();c.restore();
+    };
+    for(const side of [-1,1]){
+      run(2*X,t=>[side*X*(2*t-1),side*(b-at),side>0?0:Math.PI]);
+      run(2*Z,t=>[side*(a-at),side*Z*(1-2*t),-side*Math.PI/2]);
+      for(const sign of [-1,1])run(R*Math.PI/2,t=>{
+        const angle=(sign>0?t:1-t)*Math.PI/2;
+        return [side*sign*(X+R*Math.sin(angle)),side*(Z+R*Math.cos(angle)),(side>0?0:Math.PI)-sign*angle];
+      });
     }
     const flower=new Path2D("M0 -119 C34 -95 13 -81 53 -75 Q62 -39 94 -37 Q92 -14 119 0 Q92 14 94 37 Q62 39 53 75 C13 81 34 95 0 119 C-34 95 -13 81 -53 75 Q-62 39 -94 37 Q-92 14 -119 0 Q-92 -14 -94 -37 Q-62 -39 -53 -75 C-13 -81 -34 -95 0 -119Z");
     for(const [scale,color] of [[1.18,silk],[1.15,navy],[1.07,ochre],[1.04,navy]]){
@@ -176,7 +211,7 @@
     c.save();c.scale(.23,.23);c.fillStyle=ochre;c.fill(flower);c.restore();
     // The lift repeats the compass on the lounge rugs in each corner.
     for(let i=0;i<4;i++){
-      c.save();c.rotate(i*Math.PI/2);c.translate(-223,-223);
+      c.save();c.scale(i%2?-1:1,i<2?1:-1);c.translate(-365,-270);
       for(let k=0;k<8;k++){
         c.rotate(Math.PI/4);c.fillStyle=k%2?sage:silk;c.fill(sprig);
       }
@@ -184,14 +219,12 @@
       c.stroke(new Path2D("M0 28 Q0 73 51 90 Q111 108 64 175 M0 28 Q0 73 -51 90 Q-111 108 -64 175"));
       c.restore();
     }
-    brushedPile(c,384);
+    brushedPile(c,640);
     const rand=BL.math.mulberry32(7351);
-    for(let y=-384;y<384;y+=2){c.fillStyle="rgba(44,26,36,.09)";c.fillRect(-384,y,768,.65);
-      c.fillStyle="rgba(255,231,194,.07)";for(let k=0;k<10;k++)c.fillRect(rand()*768-384,y,3+rand()*9,.85);}
-    const g=M.geometry();
-    for(const [x,y] of [[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]])M.pushVert(g,x,y,0);
-    M.face(g,[0,1,2,3],[255,251,242],{emissive:.22});g.castShadow=false;
-    g.receiveProjection="matte";g.imageSurface={canvas,rect:[-.5,-.5,1,1],smooth:true,pile:true,version:1};return g;
+    for(let y=-480;y<480;y+=2){c.fillStyle="rgba(44,26,36,.09)";c.fillRect(-640,y,1280,.65);
+      c.fillStyle="rgba(255,231,194,.07)";for(let k=0;k<16;k++)c.fillRect(rand()*1280-640,y,3+rand()*9,.85);}
+    const g=cabinFloor();g.castShadow=false;
+    g.receiveProjection="matte";g.imageSurface={canvas,rect:[-a,-b,2*a,2*b],smooth:true,pile:true,version:1};return g;
   });
   const clubChair=(leather,light,lite)=>{
     const pieces=[],back=M.geometry(),steps=lite?16:32,end=1.94;
@@ -404,6 +437,10 @@
     }
     const {x:liftX,z:liftZ,half}=BL.pokerVault.LIFT;
     const lampPosts=BL.highRollerIce.build(deck,lite);
+    // Light the ice and carpet from the actual piers beside the car.
+    const liftAt=BL.pokerVault.LIFT;
+    for(const [x,z] of lampPosts)if(Math.abs(x-liftAt.x)<=liftAt.flat+liftAt.bend+.01 && z>liftAt.z)
+      lights.push(x,deck.position.y+1.43,z,3.7,1.42,.81,.32,0);
     const bear=BL.pokerIceBear.build(deck,add,lite,centerZ);
     const concert=BL.pokerConcert.build(deck,centerZ,lampPosts,lite,carpet(3.14,2.48,false,lite,true));
     block(0,concert.stageZ,6.12,2.67);
@@ -427,52 +464,113 @@
     add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
     return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights)};
   };
-  // One closed slab. Its end cuts run from the outside corners to the inset inside corners.
+  // Front and rear faces run between the two rounded sides of the lift.
   const shaftSlab=(half,height,thickness,color,door)=>{
     const g=M.geometry(),rgb=BL.math.hexToRgb(color),finish={emissive:.32};
     const ring=depth=>{
-      const w=half-depth;
-      const {doorHalf,doorTop}=BL.pokerVault.LIFT;
+      const {doorHalf,doorTop,joint}=BL.pokerVault.LIFT;
+      const w=BL.pokerVault.LIFT.flat,z=door || depth?half-depth:-joint.at(-1)[1];
       const outline=door?[[-w,0],[-doorHalf,0],[-doorHalf,doorTop],[doorHalf,doorTop],[doorHalf,0],[w,0],[w,height],[-w,height]]:
         [[-w,0],[w,0],[w,height],[-w,height]];
-      return outline.map(([x,y])=>M.pushVert(g,x,y,w));
+      return outline.map(([x,y])=>M.pushVert(g,x,y,z));
     };
-    const outer=ring(0),inner=ring(thickness);
+    const outer=ring(0),inner=ring(thickness),w=BL.pokerVault.LIFT.flat;
     // Replace the outer face above the opening with the two cut rows. Keep the
     // inside wall continuous and share the grain across the entire shaft.
     for(const panel of door?[[0,1,2,7],[2,3,6,7],[3,4,5,6]]:[[0,1,2,3]]){
       if(door && panel[0]===2){
-        const a=M.pushVert(g,-half,4.28,half),b=M.pushVert(g,half,4.28,half);
+        const a=M.pushVert(g,-w,4.28,half),b=M.pushVert(g,w,4.28,half);
         M.face(g,[a,b,outer[6],outer[7]],rgb,finish);
       }else if(door){
         const side=panel[0]===0?-1:1,h=BL.pokerVault.LIFT.doorTop;
-        const a=M.pushVert(g,side*half,h,half);
+        const a=M.pushVert(g,side*w,h,half);
         M.face(g,side<0?[outer[0],outer[1],outer[2],a]:[outer[4],outer[5],a,outer[3]],rgb,finish);
       }else M.face(g,panel.map(i=>outer[i]),rgb,finish);
       M.face(g,panel.map(i=>inner[i]).reverse(),rgb,finish);
     }
     for(let i=0;i<outer.length;i++){
       const j=(i+1)%outer.length;
+      if(i===outer.length-1 || i===outer.length-3)continue; // sides meet the shaft walls
       M.face(g,[outer[j],outer[i],inner[i],inner[j]],rgb,finish);
     }
     return g;
   };
+  // The shell, cap and moving platform share each inner wall vertex.
+  const liftSides=(height,blue,lite)=>{
+    const {half,flat,cabinEdge,corner,joint,doorHalf}=BL.pokerVault.LIFT;
+    const g=M.geometry(),trim=M.geometry(),rgb=BL.math.hexToRgb;
+    const outer=corner.concat(joint);
+    const tone=rgb(blue),ice={emissive:.32},fringe=[];
+    for(const side of [-1,1]){
+      const panel=(...ids)=>M.face(g,side>0?ids:ids.reverse(),tone,ice);
+      const cap=height+.015;
+      // The inner and outer turns diverge at the deck. Fan the cap from
+      // the foot of the straight side on the vault wall, clear of the car.
+      const back=joint.at(-1)[1],hub=M.pushVert(g,side*joint[0][0],cap,back);
+      let prev;
+      for(let i=0;i<outer.length;i++){
+        const [x,z]=outer[i],[ix,iz]=cabinEdge[i];
+        const a=M.pushVert(g,side*x,0,z),b=M.pushVert(g,side*x,cap,z);
+        const c=M.pushVert(g,side*ix,cap,iz),d=M.pushVert(g,side*ix,0,iz);
+        if(prev){
+          panel(prev.a,a,b,prev.b);
+          panel(prev.c,c,d,prev.d);
+          if(i<=corner.length){
+            panel(prev.b,b,c,prev.c);
+            if(i===corner.length)panel(b,hub,c);
+          }else{
+            panel(prev.b,b,hub);
+            panel(prev.c,hub,c);
+          }
+        }
+        prev={a,b,c,d};
+      }
+      panel(prev.c,hub,M.pushVert(g,side*flat,cap,back));
+    }
+    // The upper drip line wraps continuously around the two turns.
+    for(let i=1;i<outer.length;i++){
+      const [x,z,u,v]=outer[i-1],[xx,zz]=outer[i];
+      for(const side of [-1,1])fringe.push(BL.pokerIce.icicles(
+        [[side*(x+.02*u),height,z+.02*v],[side*(xx+.02*u),height,zz+.02*v]],
+        i===corner.length?11:1,.48,812+side*i,lite));
+    }
+    const left=outer.map(([x,z,u,v])=>[-x,z,-u,v]).reverse();
+    const course=(path,y,profile)=>{
+      let prev;
+      for(const [x,z,u,v] of path){
+        // Taper the projecting lip flush as it turns onto the vault wall.
+        const taper=Math.min(1,(joint.at(-1)[0]-Math.abs(x))/.48);
+        const row=profile.map(([r,h])=>M.pushVert(trim,x+r*u*taper,y+h,z+r*v*taper));
+        if(prev)for(let k=1;k<row.length;k++){
+          const [,,color,e]=profile[k];
+          M.face(trim,[prev[k-1],row[k-1],row[k],prev[k]],rgb(color),{emissive:e});
+        }
+        prev=row;
+      }
+    };
+    const line=[...left,...outer],dark="#284a59",pale="#92c7d5",gold="#d7ae6c";
+    const lip=[[0,0],[.07,.04,dark,.38],[.09,.066,gold,.55],[.09,.11,dark,.4],
+      [.14,.16,pale,.5],[.14,.2,pale,.54],[.08,.24,pale,.46],[0,.25,dark,.4]];
+    course(line,4.30,lip);course(line,height-.26,lip);
+    for(const side of [-1,1]){
+      const end=[side*(doorHalf+.18),half,0,1];
+      course(side<0?[...left,end]:[end,...outer],0,[[0,0],[.09,0,dark,.36],
+        [.09,.11,dark,.41],[.09,.139,gold,.54],[.06,.17,dark,.41],[0,.18,pale,.4]]);
+    }
+    return {ice:M.merge(g,...fringe),trim};
+  };
   const lift=(root,add,lite)=>{
-    const {x,z,half,thickness}=BL.pokerVault.LIFT,height=BL.rollerMotion.height;
+    const {x,z,half,flat,cabinHalfAt,thickness,doorHalf,buttonX}=BL.pokerVault.LIFT,height=BL.rollerMotion.height;
     const blue="#81aeba",metal="#ab9675";
     const cut=(w,h,d,color,x,y,z,bevel=.035,e=.32)=>M.bevelBox({w,h,d,color,bevel,emissive:e,offset:{x,y,z}});
     const solidIce=g=>{
       const ice=BL.pokerMarble.staticMesh(BL.pokerIce.frosted(BL.pokerIce.material(g,lite)));
       ice.reflectAtlas=true;return ice;
     };
-    const width=2*(half-thickness);
-    const iceFloor=solidIce(M.box({w:width,h:thickness,d:width,color:blue,emissive:.32,offset:{y:-thickness/2}}));
-    const car=add(root,iceFloor,x,0,z);
+    const car=add(root,solidIce(cabinFloor(blue)),x,0,z);
     const rug=add(car,cabinRug(lite?1:0),0,.014,0);
-    rug.scale.x=rug.scale.y=width-.40;rug.rotation.x=-Math.PI/2;
-    // Test the posed leg vertices against the surface directly under each one. Shoes
-    // can straddle the edge of the pile, and a swinging toe can dip below its ankle.
-    const floorHalf=width/2,rugHalf=rug.scale.x/2;
+    rug.rotation.x=-Math.PI/2;
+    // A swinging toe can dip below its ankle. Only count vertices over the car.
     const soleLift=node=>{
       if(!node.visible)return 0;
       let lift=0;
@@ -481,10 +579,9 @@
         for(let i=0;i<v.length;i+=3){
           const vx=v[i],vy=v[i+1],vz=v[i+2],y=m[1]*vx+m[5]*vy+m[9]*vz+m[13]-car.position.y;
           if(y>=rug.position.y-lift)continue;
-          const dx=Math.abs(m[0]*vx+m[4]*vy+m[8]*vz+m[12]-x);
-          const dz=Math.abs(m[2]*vx+m[6]*vy+m[10]*vz+m[14]-z);
-          const reach=Math.max(dx,dz);
-          if(reach<=floorHalf)lift=Math.max(lift,(reach<=rugHalf?rug.position.y:0)-y);
+          const dx=m[0]*vx+m[4]*vy+m[8]*vz+m[12]-x;
+          const dz=m[2]*vx+m[6]*vy+m[10]*vz+m[14]-z;
+          if(Math.abs(dz)<=half-thickness && Math.abs(dx)<=cabinHalfAt(dz))lift=rug.position.y-y;
         }
       }
       for(const child of node.children)lift=Math.max(lift,soleLift(child));
@@ -500,24 +597,80 @@
       S.updateWorld(legL,root.world);S.updateWorld(legR,root.world);
       root.position.y+=Math.max(soleLift(legL),soleLift(legR));
     };
-    // The casino landing owns the gate. Its eight bays stack inside the right reveal, flush with the front face of the ice.
-    const gate=add(root,null,x,0,z+half-.11),bays=8,pocket=1.60,latch=-1.65;
-    const steel="#6a7578",brass="#b6a17d",strapLength=1.06;
-    const strap=cut(.040,strapLength,.025,steel,0,0,0,.008,.46);
-    const picket=cut(.045,2.92,.041,steel,0,1.50,0,.009,.44);
-    const stile=add(gate,M.merge(cut(.072,2.94,.075,steel,0,1.50,0,.015),
-      cut(.060,.84,.085,brass,0,1.08,.17,.023,.50),
-      cut(.060,.055,.16,steel,0,.68,.098,.012),cut(.060,.055,.16,steel,0,1.48,.098,.012)));
-    add(gate,M.merge(cut(3.40,.073,.13,steel,0,2.988,0,.014),
-      cut(3.40,.024,.12,steel,0,.014,0,.007),
-      cut(.074,2.97,.084,steel,latch-.025,1.50,0,.010)));
+    // The casino landing owns the gate. Its bays stack inside the right reveal, flush with the front face of the ice.
+    const gate=add(root,null,x,0,z+half-.11),bays=BL.rollerMotion.gateBays,pocket=doorHalf-.05,latch=-doorHalf;
+    const steel="#24353e",brass="#bc8546",gold="#f0c986",enamel="#11353d",strapLength=1.06;
+    const inset=(w,h,d,color,x,y,z,e=.45)=>M.box({w,h,d,color,emissive:e,offset:{x,y,z}});
+    const diamond=(w,h,d,color,y,z,e)=>M.moved(M.prism([[0,-h],[w,0],[0,h],[-w,0]],d,color,e),0,y,z);
+    // Keep the hinge pitch. The ends run under the guides so adjacent
+    // courses cannot overlap when the straps fold almost vertical.
+    const strap=M.merge(cut(.049,.964,.024,steel,0,0,0,.006,.48),
+      inset(.013,.916,.028,champagne,0,0,0,.6));
+    const guides=[cut(.041,2.92,.038,steel,0,1.50,-.044,.008,.48),
+      inset(.012,2.87,.042,brass,0,1.50,-.044)];
+    const guideRows=[.074,1.015,1.985,2.926];
+    for(const y of guideRows){
+      guides.push(inset(.028,.072,.074,steel,0,y,.009),
+        cut(.057,.137,.021,brass,0,y,.054,.008,.48),
+        inset(.035,.085,.006,steel,0,y,.067),
+        inset(.057,.137,.014,brass,0,y,-.069),
+        inset(.035,.085,.006,steel,0,y,-.078));
+    }
+    const picket=M.merge(...guides);
+    // A spade set in enamel on the middle upright. The face clears the
+    // moving pins and fits between the handle and jamb when parked.
+    const crest=[diamond(.185,.327,.026,brass,1.5,.096,.53),diamond(.166,.298,.011,gold,1.5,.111,.68),
+      diamond(.15,.272,.009,enamel,1.5,.12,.48)];
+    const lobe=[[0,-.032],[.035,-.056],[.068,-.053],[.089,-.027],[.087,.008],[.068,.039],[0,.113]];
+    for(const side of [-1,1]){
+      const points=lobe.map(([u,v])=>[u*side,v]);
+      crest.push(M.moved(M.prism(side>0?points:points.reverse(),.009,gold,.8),0,1.5,.129),
+        diamond(.018,.036,.006,cream,1.5+side*.177,.129,.77));
+    }
+    crest.push(M.moved(M.prism([[-.041,-.11],[.041,-.11],[.014,-.0416],[0,-.032],[-.014,-.0416]],.009,gold,.8),0,1.5,.129));
+    const badge=M.merge(...crest);
+    const centre=M.merge(picket,inset(.035,.24,.18,steel,0,1.5,0),
+      badge,M.turnedY(M.merge(badge),Math.PI));
+    // The porter's hand meets the leather at the same height and reach as before.
+    const pull=[cut(.046,2.92,.041,steel,0,1.50,-.044,.008),
+      cut(.076,2.94,.027,steel,0,1.50,.096,.009),
+      inset(.023,2.89,.006,brass,0,1.5,.111),
+      cut(.061,.78,.064,"#713431",0,1.08,.17,.014,.49)];
+    for(const y of guideRows)pull.push(inset(.036,.137,.117,steel,0,y,.031));
+    for(const y of [.68,1.48]){
+      pull.push(cut(.072,.105,.089,brass,0,y,.146,.012,.54),
+        cut(.076,.052,.086,gold,0,y,.17,.009,.61));
+      for(const offset of [.077,.105])pull.push(inset(.067,.012,.070,brass,0,y+Math.sign(1.08-y)*offset,.17));
+    }
+    const stile=add(gate,M.merge(...pull));
+    const track=[cut(2*doorHalf+.1,.085,.15,steel,0,2.981,0,.012),
+      cut(2*doorHalf+.1,.028,.15,steel,0,.014,0,.006),
+      inset(2*doorHalf,.019,.013,gold,0,2.969,.079,.64),
+      inset(2*doorHalf,.013,.017,brass,0,.019,.079)];
+    for(const side of [-1,1]){
+      const j=side*(doorHalf+.106);
+      track.push(cut(.123,2.99,.065,steel,j,1.50,.117,.012),
+        inset(.029,2.9,.008,champagne,j,1.5,.152,.56));
+      for(const y of [.108,2.89])track.push(cut(.149,.183,.085,brass,j,y,.121,.013,.49),
+        inset(.15,.036,.01,gold,j,y,.165,.62));
+    }
+    add(gate,M.merge(...track));
     const pinRows=[.53,1.50,2.47];
-    const pivots=M.merge(...pinRows.map(y=>cut(.063,.063,.032,brass,0,y,.054,.018,.60)));
+    const pins=[];
+    for(const y of pinRows){
+      pins.push(inset(.026,.026,.084,brass,0,y,0));
+      for(const side of [-1,1]){
+        pins.push(diamond(.029,.068,.028,brass,y,side*.052,.52),
+          diamond(.022,.041,.009,gold,y,side*.07,.72));
+        if(!lite)pins.push(diamond(.011,.018,.005,enamel,y,side*.076,.45));
+      }
+    }
+    const pivots=M.merge(...pins);
     const links=[];
     for(let i=0;i<bays;i++){
       const bay=add(gate,pivots),bars=[];
       for(const y of pinRows)bars.push([add(bay,strap,0,y,.029),add(bay,strap,0,y,-.004)]);
-      links.push({bay,bars,post:add(gate,picket)});
+      links.push({bay,bars,post:add(gate,i===bays/2?centre:picket)});
     }
     let lastOpen=-1;
     const foldGate=open=>{
@@ -533,94 +686,175 @@
       }
     };
     const kit=BL.pokerIce;
-    const fringe=kit.icicles([[-half,height,half+.026],[half,height,half+.026]],20,.54,148,lite);
-    const wall=solidIce(M.merge(shaftSlab(half,height,thickness,blue,false),fringe));
-    for(const yaw of [-Math.PI/2,Math.PI/2,Math.PI])add(root,wall,x,0,z).rotation.y=yaw;
-    const title=kit.inscription("HIGH ROLLERS",3.86,2*half,3.51,4.28,3.83,blue);
-    const minimum=kit.inscription("MINIMUM 100K CHIPS",3.56,2*half,BL.pokerVault.LIFT.doorTop,3.51,3.29,blue);
-    const portal=add(root,null,x,0,z),slab=solidIce(M.merge(shaftSlab(half,height,thickness,blue,true),fringe,
+    const fringe=kit.icicles([[-flat,height,half+.026],[flat,height,half+.026]],20,.54,148,lite);
+    const sides=liftSides(height,blue,lite);
+    add(root,sides.trim,x,0,z);
+    add(root,solidIce(M.merge(shaftSlab(half,height,thickness,blue,false),fringe)),x,0,z).rotation.y=Math.PI;
+    const title=kit.chiseled("HIGH ROLLERS",4.4,2*flat,3.51,4.28,3.83,blue);
+    const minimum=kit.chiseled("MINIMUM 100K CHIPS",4.02,2*flat,BL.pokerVault.LIFT.doorTop,3.51,3.29,blue);
+    const portal=add(root,null,x,0,z),slab=solidIce(M.merge(sides.ice,shaftSlab(half,height,thickness,blue,true),fringe,
       M.moved(M.merge(title.surface,minimum.surface),0,0,half),
-      kit.icicles([[-1.6,3.04,half+.016],[1.6,3.04,half+.016]],17,.32,323,lite)));
+      kit.liftRime(BL.pokerVault.LIFT,lite)));
     const lettering=M.moved(M.merge(title.geometry,minimum.geometry),0,0,half);
     kit.shadeCuts(lettering,slab);
     const frontIce=add(portal,slab);
     add(frontIce,lettering);
-    const reveal=[cut(3.30,.055,.16,"#f1dcb3",0,3.025,2.38,.012,.88)];
-    for(const side of [-1,1])reveal.push(cut(.055,3.05,.22,metal,side*1.64,1.52,2.36,.014));
+    const reveal=[cut(2*doorHalf,.055,.16,"#f1dcb3",0,3.025,half-.12,.012,.88)];
+    for(const side of [-1,1])reveal.push(cut(.055,3.05,.22,metal,side*(doorHalf-.01),1.52,half-.14,.014));
     add(portal,M.merge(...reveal));
-    add(portal,solidIce(M.box({w:3.30,h:thickness,d:thickness,color:blue,emissive:.32,
+    add(portal,solidIce(M.box({w:2*doorHalf,h:thickness,d:thickness,color:blue,emissive:.32,
       offset:{y:-thickness/2,z:half-thickness/2}})));
     const staff=BL.pokerCrowdModels.houseAgent;
-    // A pair of snap hooks share the parking post. A keeper under its finial takes the middle fold.
-    const rail=BL.rollerMotion.stanchion,cordSpan=rail.span;
-    const post=M.lathe({segments:lite?12:24,color:metal,emissive:.36,profile:[[0,.004],[.168,.004],[.172,.024],
-      [.157,.043],[.082,.068],[.047,.093],[.035,.14],[.031,.96],[.048,1.01],[.060,1.032],[.062,1.061],[.049,1.09],[0,1.113]]});
-    post.chrome=.12;
-    const ropeBase=add(root,null,x+rail.x,height,z+rail.z);
-    add(ropeBase,post);add(ropeBase,post,-cordSpan);
-    add(ropeBase,M.merge(cut(.32,.028,.074,metal,.055,rail.hook-.035,0,.012),
-      cut(.13,.028,.074,metal,-cordSpan+.049,rail.hook-.035,0,.012)));
-    const rope=add(ropeBase,null,0,rail.hook,0),linksN=lite?24:40;
-    const cordLink=M.lathe({segments:lite?6:10,color:"#752b3e",emissive:.36,profile:[[.034,-.5],[.034,.5]]});
+    // Turned brass, green enamel and a double collar at the velvet rope.
+    const rail=BL.rollerMotion.stanchion,{west,middle,east,eye,hook,park}=rail;
+    const mill=(color,profile,e=.56)=>M.lathe({segments:lite?12:24,color,profile,emissive:e});
+    const post=M.merge(
+      mill(brass,[[0,.003],[.208,.003],[.208,.035],[.184,.052],[.151,.06],[.084,.104],[.056,.17],
+        [.042,.2],[.042,.89],[.066,.95],[.065,1.09],[.043,1.12],[.043,1.16],[0,1.16]]),
+      mill(enamel,[[.19,.038],[.181,.053],[.155,.061],[.098,.095],[.079,.108]]),
+      mill(enamel,[[.051,.21],[.046,.26],[.038,.82],[.047,.9]]),
+      mill("#dba65a",[[0,1.122],[.052,1.138],[.092,1.18],[.099,1.222],[.084,1.275],[.05,1.304],[0,1.317]],.52),
+      ...[[.192,.028,.011],[.075,.13,.013],[.054,.19,.013],[.046,.25,.006],
+        [.044,.84,.006],[.05,.90,.011],[.065,.98,.012],[.066,1.103,.012]].map(([r,y,d])=>
+        M.moved(M.torus(r,d,gold,.72,lite?10:18,5),0,y,0)));
+    post.chrome=.16;
+    const rope=add(root,null,x,height+hook,z+rail.z);
+    for(const px of [west,middle,east])add(rope,post,px,-hook);
+    const ring=M.turnedX(M.torus(.047,.012,gold,.8,14,6),Math.PI/2);
+    for(const px of [west,middle,east])for(const side of [-1,1]){
+      if(px===east && side>0 || px===west && side<0)continue;
+      add(rope,ring,px+side*.096);
+    }
+    const snap=M.merge(mill(brass,[[0,-.011],[.043,-.011],[.054,.002],[.055,.05],[.061,.091],[.061,.191],[0,.191]]),
+      mill(gold,[[.056,.043],[.067,.078],[.067,.104],[.061,.11]],.77),
+      mill(enamel,[[.062,.111],[.062,.163]]),
+      mill(gold,[[.062,.162],[.068,.171],[.067,.191],[.052,.203]],.75));
+    const velvet="#951837",cordRadius=.05;
+    // A fixed east span. Match its end fittings to the slope of the drape.
+    const fixed=east-middle-2*eye,drop=.235;
+    const drape=M.tube({path:t=>({x:middle+eye+t*fixed,y:-4*drop*t*(1-t),z:0}),radius:()=>cordRadius,
+      segments:lite?7:12,rings:lite?14:28,colorFn:()=>velvet,emissive:.51});
+    add(rope,M.merge(drape,...[1,-1].map(side=>M.along(M.merge(snap),side>0?middle+eye:east-eye,0,0,side*fixed,-4*drop,0))));
+    // The loose end parks beside the fixed one on a small brass return.
+    const startX=west+eye,parkX=startX+park,span=middle-eye-startX,cordSpan=span-park;
+    add(rope,cut(eye+park,.035,.056,brass,0,0,0,.012,.6),west+(eye+park)/2,-.035,-.058);
+    add(rope,ring,parkX,-.008,-.035);
+    const linksN=lite?26:46;
+    const cordLink=M.lathe({segments:lite?7:12,color:velvet,emissive:.51,profile:[[cordRadius,-.5],[cordRadius,.5]]});
     const chain=Array.from({length:linksN},()=>add(rope,cordLink));
-    const snap=M.lathe({segments:12,color:champagne,emissive:.42,profile:[[0,-.008],[.016,-.008],[.023,.010],
-      [.019,.035],[.037,.058],[.039,.098],[.034,.107],[0,.107]]});
-    const anchor=add(rope,snap,-.072),clip=add(rope,snap);
-    let lastClosed=-1,lastLift=-1,lastCarryZ=0;
-    const hangRope=(closed,lift,carryZ=0)=>{
-      if(closed===lastClosed && lift===lastLift && carryZ===lastCarryZ)return;
-      lastClosed=closed;lastLift=lift;lastCarryZ=carryZ;
-      const slack=1-closed,endX=.072-(cordSpan)*closed,endZ=-.035*slack+carryZ;
-      clip.position.x=endX;clip.position.y=lift;clip.position.z=endZ;
-      let ax=-.072,ay=0,az=0;
+    const anchor=add(rope,snap,startX),clip=add(rope,snap);
+    const clasp=add(rope,M.merge(cut(.27,.05,.056,brass,0,0,0,.012,.67),
+      cut(.184,.062,.064,"#642035",0,0,0,.009,.5),
+      ...[-1,1].map(side=>cut(.024,.078,.078,gold,side*.1,0,0,.009,.76))));
+    // One continuous drape. Keep the length of the closed cord as the
+    // hand moves. Once the belly reaches the ice, lay the excess along it.
+    const floor=hook-cordRadius-.006,curve=new Float64Array((linksN+1)*3);
+    const sine=Float64Array.from(chain,(_,i)=>Math.sin(Math.PI*(i+1)/linksN));
+    const drapeLength=(width,pull,sag,sway)=>{
+      let ax=startX,ay=0,az=0,length=0;
       for(let i=0;i<linksN;i++){
-        const t=(i+1)/linksN;
-        let bx,by,bz;
-        if(t<=slack){
-          const u=t/slack,loop=Math.sin(2*Math.PI*u);
-          bx=-.072+slack*(.144*u+.14*Math.sin(Math.PI*u)+.044*loop);
-          by=-slack*.96*Math.abs(loop)+lift*(closed?0:u);
-          bz=slack*(-.035*u+.15*loop);
-        }else{
-          const u=(t-slack)/closed;
-          bx=-.072+.144*slack+(endX+.072-.144*slack)*u;
-          by=lift*u-1.52*closed*u*(1-u);bz=-.035*slack+carryZ*u;
-        }
+        const t=(i+1)/linksN,h=4*t*(1-t),k=sine[i];
+        const down=sag*(h+(k-h)*Math.min(1,sag));
+        // A rounded bend onto the floor, with a little sideways spread
+        // so the two legs of the loop stay apart on the way back up.
+        const excess=down-floor;
+        const lay=excess<-.16?0:excess>.16?excess:(excess+.16)**2/.64;
+        // The middle follows the hand late. Keep both ends pinned and let
+        // friction damp the sway wherever the slack rests on the ice.
+        const bx=startX+width*t+lay*(t-.5)*1.6,by=lay-down,bz=pull*t+.96*lay+k*sway/(1+8*lay);
+        length+=Math.sqrt((bx-ax)**2+(by-ay)**2+(bz-az)**2);
+        curve[3*i]=ax=bx;curve[3*i+1]=ay=by;curve[3*i+2]=az=bz;
+      }
+      return length;
+    };
+    const fullLength=drapeLength(span,0,.41,0);
+    let lastClosed=-1,lastCarryZ=0,lastSway=0;
+    const hangRope=(closed,carryZ=0,sway=0)=>{
+      if(closed===lastClosed && carryZ===lastCarryZ && sway===lastSway)return;
+      lastClosed=closed;lastCarryZ=carryZ;lastSway=sway;
+      const endX=parkX+cordSpan*closed;
+      clip.position.x=clasp.position.x=endX;
+      clip.position.z=clasp.position.z=carryZ;
+      let lo=0,hi=2.3;
+      for(let k=0;k<12;k++){
+        const sag=(lo+hi)/2;
+        if(drapeLength(endX-startX,carryZ,sag,sway)<fullLength)lo=sag;else hi=sag;
+      }
+      let ax=startX,ay=0,az=0;
+      for(let i=0;i<linksN;i++){
+        const bx=curve[3*i],by=curve[3*i+1],bz=curve[3*i+2];
         const dx=bx-ax,dy=by-ay,dz=bz-az,n=chain[i];
         n.position.x=(ax+bx)/2;n.position.y=(ay+by)/2;n.position.z=(az+bz)/2;
         n.rotation.x=Math.atan2(dz,dy);n.rotation.z=-Math.atan2(dx,Math.hypot(dy,dz));
-        n.scale.y=Math.hypot(dx,dy,dz)+.012;
+        n.scale.y=Math.hypot(dx,dy,dz)+.014;
         if(i===0){anchor.rotation.x=n.rotation.x;anchor.rotation.z=n.rotation.z;}
         if(i===linksN-1){clip.rotation.x=Math.atan2(-dz,-dy);clip.rotation.z=-Math.atan2(-dx,Math.hypot(dy,dz));}
         ax=bx;ay=by;az=bz;
       }
     };
-    hangRope(1,0);
+    hangRope(1);
     const operatorAt=BL.rollerMotion.operator,facing=-Math.PI/2,operator=staff(car,operatorAt.x,operatorAt.z,facing);
-    const homeX=x+rail.x+.69,homeZ=z+rail.z-.62;
-    const porters=[staff(root,x+2.65,z+3.25,-.48,true),staff(root,homeX,homeZ,Math.PI,true)];
+    const homeZ=z+rail.z-.68,cornerX=x+west-.88,eastX=x+middle+.96;
+    const postX=doorHalf+1;
+    const porters=[staff(root,x+postX,z+half+.75,-.48,true),staff(root,eastX,homeZ-.30,Math.PI,true)];
     const [lower,upper]=porters;
     upper.root.position.y=height;
     const gateHand=lower.wear.hold("R",null,"tool",{position:{x:0,y:-1.08,z:.10}});
-    const ropeHand=upper.wear.hold("L",null,"tool",{position:{x:0,y:-1.08,z:.10}});
-    let lastWalk=0,lastGrip=0,wasWalking=false;
-    const terraceDoor=(dt,grab,closed,walk)=>{
-      const stride=Math.abs(walk-lastWalk)*cordSpan;
-      if(!stride && !wasWalking && grab===lastGrip && closed===lastClosed)return;
-      lastWalk=walk;lastGrip=grab;wasWalking=stride>0;
-      // Stay on the terrace side. Reach behind the left hip without turning away from the visitor.
-      // Lift the clip off each hook, then let the arm hang by the hip during the crossing.
-      const carry=Math.sin(Math.PI*closed);
-      upper.wear.bend("L",(-.48+.16*carry)*grab,0,(1.02-.83*carry)*grab);
-      upper.poseManaged(dt,homeX-cordSpan*walk,height,homeZ,Math.PI,Math.min(.9,stride/Math.max(dt,.001)),false,true);
-      if(!upper.wear.fitted)upper.parts.armL.rotation.x=(.70-.54*carry)*grab;
-      if(!grab){hangRope(closed,0);return;}
+    const ropeHands=["R","L"].map(side=>upper.wear.hold(side,null,"tool",{position:{x:0,y:-1.08,z:.10}}));
+    let lastX=eastX,lastGrip=0,lastYaw=Math.PI,wasWalking=false;
+    const easePress=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+    const glance={headYaw:0,headPitch:0,walkPhase:0};
+    const terraceDoor=(dt,grab,closed,walk,yaw,pose)=>{
+      const dir=yaw>0?1:-1,corner=Math.max(0,-walk),stand=Math.max(0,walk-1);
+      const roll=pose?.ropeRoll??0,sway=pose?.ropeSway??0;
+      const reachX=x+parkX+cordSpan*closed-dir*.72;
+      const px=reachX+(cornerX-reachX)*corner+(eastX-reachX)*stand;
+      if(px===lastX && yaw===lastYaw && !wasWalking && grab===lastGrip && closed===lastClosed && sway===lastSway)return;
+      const stride=px-lastX,turn=Math.atan2(Math.sin(yaw-lastYaw),Math.cos(yaw-lastYaw));
+      wasWalking=px!==lastX || yaw!==lastYaw;
+      lastX=px;lastGrip=grab;lastYaw=yaw;
+      // The hand nearest the rail carries the clasp, right going east and left going west.
+      const carry=Math.sin(Math.PI*closed),step=Math.max(Math.abs(stride),.13*Math.abs(turn));
+      const free=easePress(carry*4);
+      // Count steps along the rail. Plant both feet during the reach and
+      // release, so a turn of the wrist never drags the body with it.
+      glance.walkPhase=(dir>0?px-cornerX:eastX-px)/1.15;
+      const pace=Math.min(2.6,step/Math.max(dt,.001));
+      glance.headYaw=-dir*.43*grab+Math.max(-.32,Math.min(.32,turn*.06/Math.max(dt,.001)));
+      glance.headPitch=-.46*grab;
+      upper.wear.bend(dir>0?"L":"R",0);
+      upper.wear.bend(dir>0?"R":"L",-.66*grab,dir*(.18*grab*carry+roll),-.21*grab);
+      upper.poseManaged(dt,px,height,z+rail.z-.59-.39*(corner+stand)-.18*free,yaw,pace,false,true,"",glance);
+      if(!upper.wear.fitted)upper.parts[dir>0?"armR":"armL"].rotation.x=-.94*grab;
+      clasp.rotation.x=dir*roll;
+      hangRope(closed,-.18*free,sway);
+      if(!grab || !upper.root.visible)return;
       S.updateWorld(upper.root);
-      const hand=ropeHand.world;
-      const carryZ=grab*carry*(hand[14]-(z+rail.z-.035*(1-closed)));
-      hangRope(closed,grab*(hand[13]-height-rail.hook),carryZ);
-      upper.root.position.x+=(x+rail.x+clip.position.x-hand[12])*grab;
-      upper.root.position.z+=(z+rail.z+clip.position.z-hand[14])*grab;
+      const hand=ropeHands[dir>0?0:1].world;
+      // Counter the walking swing at the shoulder. Keep the fist level with
+      // both rings while leaving the gait and the free arm alone.
+      const grip=easePress((grab-.65)/.35);
+      if(grip){
+        const carryingArm=upper.drawn(dir>0?"armR":"armL");
+        // The chest rolls with each step. Project the reach onto the plane
+        // perpendicular to its local X axis before solving the pitch.
+        const shoulder=carryingArm.world,chest=carryingArm.parent.world;
+        const dx=hand[12]-shoulder[12],dy=hand[13]-shoulder[13],dz=hand[14]-shoulder[14];
+        const scale=Math.hypot(chest[0],chest[1],chest[2]);
+        const ax=chest[0]/scale,ay=chest[1]/scale,az=chest[2]/scale;
+        const offset=ay*(ax*dx+ay*dy+az*dz),forward=ax*dz-az*dx,rise=dy-offset;
+        const level=(height+hook-shoulder[13]-offset)/Math.max(.001,Math.hypot(forward,rise));
+        const angle=grip*(Math.atan2(rise,forward)-Math.asin(Math.max(-1,Math.min(1,level))));
+        const q=carryingArm.quaternion;
+        if(q){
+          const c=Math.cos(angle/2),s=Math.sin(angle/2),qx=q[0],qy=q[1];
+          q[0]=c*qx+s*q[3];q[1]=c*qy-s*q[2];
+          q[2]=c*q[2]+s*qy;q[3]=c*q[3]-s*qx;
+        }else carryingArm.rotation.x+=angle;
+        S.updateWorld(carryingArm,chest);
+      }
+      upper.root.position.x+=(x+clasp.position.x-hand[12])*grip*free;
+      upper.root.position.z+=(z+rail.z+clasp.position.z-hand[14])*grab*free;
     };
     // Set the lower landing plate at the guard's knuckle height in his pressing pose.
     const pressYaw=Math.PI,pressBend=-1.30;
@@ -628,14 +862,13 @@
     lower.poseManaged(1,x,0,z,pressYaw,0,false,true);
     if(!lower.wear.fitted)lower.parts.armR.rotation.x=pressBend;
     S.updateWorld(lower.root);
-    const buttonY=gateHand.world[13],callButton=add(root,cut(.32,.45,.065,metal,0,0,0,.025),x-2.04,buttonY,z+half+.037);
+    const buttonY=gateHand.world[13],callButton=add(root,cut(.32,.45,.065,metal,0,0,0,.025),x-buttonX,buttonY,z+half+.037);
     const push=add(callButton,cut(.24,.32,.045,"#263640",0,0,0,.024),0,0,.048);
     const chevron=(color,glow)=>M.merge(...[-1,1].map(side=>M.beam(side*.069,-.014,0,0,.062,0,.025,color,glow)));
     add(push,chevron("#aec6c8",.42),0,0,.025);
     const lit=add(push,chevron("#c5ffff",1),0,0,.029);
     lit.visible=false;
-    lower.wear.bend("R",0);lower.poseManaged(1,x+2.65,0,z+3.25,-.48,0,false,true);
-    const easePress=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+    lower.wear.bend("R",0);lower.poseManaged(1,x+postX,0,z+half+.75,-.48,0,false,true);
     let intercept=0,lastGrab=0,lastPress=0,returnAt=null;
     const look={headYaw:0};
     // Face the destination before stepping. If another visitor approaches, steer to the
@@ -654,14 +887,14 @@
       lower.poseManaged(dt,pos.x+dx*k,0,pos.z+dz*k,angle,stride,false,true);
       return distance>.001 || Math.abs(turn)>.001;
     };
-    const guardDoor=(dt,index,block,visitorX,visitor,feet,grab=0,gateOpen=1,ropeClosed=1,ropeWalk=0,callTime=-1,shaft,now)=>{
-      if(index===1){terraceDoor(dt,grab,ropeClosed,ropeWalk);return;}
+    const guardDoor=(dt,index,block,visitorX,visitor,feet,grab=0,gateOpen=1,ropeClosed=1,ropeWalk=2,callTime=-1,shaft,now,pose)=>{
+      if(index===1){terraceDoor(dt,grab,ropeClosed,ropeWalk,pose?.ropeYaw??Math.PI,pose);return;}
       const press=callTime<0?0:easePress(callTime/.70)*(1-easePress((callTime-.92)/.78));
       lit.visible=callTime>=.70;
       push.position.z=.048-.014*(press===1?1:0);
       const prev=intercept,next=prev+Math.sign(Number(block)-prev)*Math.min(Math.abs(Number(block)-prev),dt*2.4);
       intercept=next;
-      const stopX=Math.max(-.95,Math.min(.95,visitorX-x)),px=x+2.65+(stopX-2.65)*next,pz=z+3.25-.42*next;
+      const stopX=Math.max(.7-doorHalf,Math.min(doorHalf-.7,visitorX-x)),px=x+postX+(stopX-postX)*next,pz=z+half+.75-.42*next;
       const dx=visitor.x-px,dz=visitor.z-pz,d2=dx*dx+dz*dz,yaw=-.48*(1-next);
       if(shaft && now<shaft.release)returnAt=shaft.release;
       if(grab || press || !shaft && returnAt!==null && now<returnAt)returnAt=null;
@@ -750,7 +983,7 @@
     liftPose(0,1);
     const disposeStaff=()=>{operator.dispose();for(const porter of porters)porter.dispose();for(const guard of guards)guard.dispose();};
     const showStaff=on=>{operator.root.visible=on;for(const porter of porters)porter.root.visible=on;};
-    return {car,liftPose,plantFeet,guardDoor,callButton,porters,guards,showStaff,disposeStaff};
+    return {car,rugHeight:rug.position.y,liftPose,plantFeet,guardDoor,callButton,porters,guards,showStaff,disposeStaff};
   };
   BL.highRollers={build,lift,near,places,tableTop,furnitureTop};
 })();

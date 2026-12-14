@@ -20,6 +20,11 @@
   rect(0,outline.back+1.95,2.1,.61);
   rect(-3.06,-33.3,.92,6.1);
   rect(-11.5,-37.6,15.2,.9);
+  // The frame shares the open leaf's spindle height. The floor cuts a
+  // level chord through the lower arc, leaving the centre aisle flush.
+  const spindle=2.26,bore=2.5,sillHalf=Math.sqrt(bore*bore-spindle*spindle);
+  const frameFront=-35.56,frameBack=-37.012;
+  for(const side of [-1,1])rect(side*(3+sillHalf)/2,(frameFront+frameBack)/2,3-sillHalf,frameFront-frameBack);
   const inside=outline.inside;
   const walled=(x,z,r)=>z<=bounds.z1 && z>=outline.back-r && outline.clearance(x,z)>=-r;
   // The doorway is the only way in: the walls stand closed from the floor up all round.
@@ -277,21 +282,31 @@
           pin([[.262,a-.038],[.277,a-.024],[.277,a+.024],[.262,a+.038]],gold));
       }
     }
-    // Sweep a continuous stepped steel rebate and two brass lips between the feet.
-    const arch=M.geometry(),steps=lite?24:40;
-    const section=[[2.95,-36.98,iron],[2.95,-35.62,brass],[2.99,-35.56,gold],[3.03,-35.56,brass],
-      [3.065,-35.63,iron],[3.28,-35.63,brass],[3.315,-35.56,gold],[3.36,-35.56,brass],
-      [3.4,-35.63,iron],[3.4,-36.98,brass],[3.35,-37.012,gold],[3.3,-37.012,iron],
-      [3.26,-36.98,iron],[3.05,-36.98,brass],[3.01,-37.012,gold],[2.97,-37.012,brass],[2.95,-36.98,iron]];
+    // Sweep the stepped steel rebate and brass lips round the opening.
+    // Each radius ends at its own intersection with the marble.
+    const arch=M.geometry(),steps=lite?24:40,lower=lite?10:16;
+    const section=[[0,-36.98,iron],[0,-35.62,brass],[.04,frameFront,gold],[.08,frameFront,brass],
+      [.115,-35.63,iron],[.33,-35.63,brass],[.365,frameFront,gold],[.41,frameFront,brass],
+      [.45,-35.63,iron],[.45,-36.98,brass],[.4,frameBack,gold],[.35,frameBack,iron],
+      [.31,-36.98,iron],[.1,-36.98,brass],[.06,frameBack,gold],[.02,frameBack,brass],[0,-36.98,iron]];
+    const profile=section.map(([offset,z])=>{
+      const r=bore+offset;
+      return [r,z,Math.asin(spindle/r)];
+    });
     let previous;
-    for(let i=-1;i<=steps+1;i++){
-      const a=Math.PI*Math.max(0,Math.min(steps,i))/steps,dx=Math.cos(a),dy=Math.sin(a);
-      const row=section.map(([r,z])=>M.pushVert(arch,r*dx,i<0 || i>steps?0:2.31+r*dy,z));
-      // Close the spandrels behind the metal so the jamb meets the lintel.
+    for(let i=-lower;i<=steps+lower;i++){
+      const top=Math.max(0,Math.min(steps,i)),angle=Math.PI*top/steps,t=(i-top)/lower;
+      const row=profile.map(([r,z,end])=>{
+        const a=angle+t*end;
+        return M.pushVert(arch,r*Math.cos(a),spindle+r*Math.sin(a),z);
+      });
+      // Fill out to the posts below the spindle and to the corners above it.
+      const x=arch.verts[3*row[8]],y=arch.verts[3*row[8]+1];
+      const dx=Math.cos(angle),dy=Math.sin(angle),scale=Math.max(Math.abs(dx),dy);
+      const edgeX=3.4*dx/scale,edgeY=t ? y : spindle+(6.02-spindle)*dy/scale;
       for(const z of [-35.71,-36.94]){
-        const k=row.length,foot=M.pushVert(arch,dx*3.4,2.31+dy*3.4,z);
-        const corner=M.pushVert(arch,dx*3.4,6.02,z);
-        if(i>0 && i<=steps){
+        const k=row.length,foot=M.pushVert(arch,x,y,z),corner=M.pushVert(arch,edgeX,edgeY,z);
+        if(previous){
           const ids=[previous[k],previous[k+1],corner,foot];
           M.face(arch,k===section.length?ids:ids.reverse(),BL.math.hexToRgb("#47758e"),{emissive:.37});
         }
@@ -299,11 +314,20 @@
       }
       if(previous)for(let k=1;k<section.length;k++)M.face(arch,[previous[k-1],previous[k],row[k],row[k-1]],
         BL.math.hexToRgb(section[k-1][2]),{emissive:.41});
-      if(i>=0 && i<=steps && !(i%(steps/8)))parts.push(stud(dx*3.17,2.31+dy*3.17,-35.628,.056));
       previous=row;
     }
-    for(const side of [-1,1])for(const y of [.46,1.06,1.66])parts.push(stud(side*3.17,y,-35.628,.085));
+    for(let i=-2;i<=10;i++){
+      const a=i*Math.PI/8,r=bore+.22;
+      parts.push(stud(r*Math.cos(a),spindle+r*Math.sin(a),-35.628,.069));
+    }
     parts.push(arch);
+    // Low brass shoes seat the two ends of the ring in the frozen sill.
+    for(const side of [-1,1]){
+      const x=side*1.65;
+      parts.push(bevel(x,.065,frameFront,1.14,.14,.43,iron,.035),
+        bevel(x,.133,frameFront,1.10,.038,.39,brass,.016));
+      for(const dx of [-.41,0,.41])parts.push(stud(x+dx,.071,frameFront+.212,.036));
+    }
     for(const side of [-1,1])parts.push(M.moved(M.merge(kit.crystalCluster(lite?3:7,453,1.11)),side*4.44,0,-35.26));
     parts.push(kit.icicles([[-3.16,lintel,j],[3.16,lintel,j]],31,.44,326,lite));
     install(true);

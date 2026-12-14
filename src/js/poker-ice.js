@@ -162,7 +162,8 @@
     for(const [u,drop] of section){
       const x=u*half, tongue=.045+drop*.44+random()*.045;
       const row=[
-        M.pushVert(ledge,x,.10+drop*.27,-.56),
+        // Tuck the back under the tread plate and let the ice rise at the jambs.
+        M.pushVert(ledge,x,.022+Math.max(0,Math.abs(u)-.52)*.21,-.56),
         M.pushVert(ledge,x+.03*random(),.022+drop*.11,.014+.018*random()),
         M.pushVert(ledge,x,-drop*.48,tongue),
         M.pushVert(ledge,x+.035*(random()-.5),-drop,tongue-.06-.035*random()),
@@ -179,6 +180,30 @@
     const sill=frosted(ice(M.merge(...parts),lite));
     sill.castShadow=false;
     return sill;
+  };
+  // A continuous frozen lip over the lift. Bury the roots in the lip,
+  // with long runs near the jambs and a clear middle over the gate.
+  const liftRime=({doorHalf,doorTop,half},lite)=>{
+    const lip=M.geometry(),parts=[lip],random=BL.math.mulberry32(323);
+    let previous;
+    for(const [u,length] of [[-1.06,0],[-.98,.17],[-.91,.46],[-.84,.28],[-.74,.14],[-.62,.32],
+      [-.54,.18],[-.42,.09],[-.33,.24],[-.22,.12],[-.08,0],[.04,.13],[.15,.2],[.3,.08],
+      [.43,.26],[.52,.15],[.62,0],[.71,.18],[.81,.36],[.88,.21],[.94,.43],[1.06,0]]){
+      const x=u*doorHalf,drop=.014+length*.19,reach=Math.abs(u)>1 ? -.014 : .049+drop*.71;
+      const row=[[-.016,.055+drop*.39],[reach*.78,.02],[reach,-drop],[-.019,.008]]
+        .map(([z,y])=>M.pushVert(lip,x,doorTop+y,half+z));
+      if(previous)for(let i=0;i<3;i++){
+        M.face(lip,[previous[i],previous[i+1],row[i+1]],rgb(palette[5-i]),{emissive:.4});
+        M.face(lip,[previous[i],row[i+1],row[i]],rgb(palette[4-i]),{emissive:.35});
+      }
+      previous=row;
+      if(!length)continue;
+      const r=.017+length*.135;
+      parts.push(shard(x,doorTop+.016,half+.024,r,-length,(random()-.5)*.032,random,lite));
+      if(!lite && length>.22)parts.push(shard(x+.96*r,doorTop+.008,half+.048,
+        r*.53,-length*(.36+.29*random()),.006,random,true));
+    }
+    return M.merge(...parts);
   };
   const GENESIS = Object.freeze({
     hash:"000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
@@ -497,6 +522,15 @@
       f.i=cut;
       return cut.length>=3;
     });
+    // Sink the old surface frost behind the two curved lift returns.
+    // Fade its relief back in across the adjoining pane.
+    if(west){
+      const L=BL.pokerVault.LIFT,edge=L.joint.at(-1)[0];
+      for(let i=0;i<v.length;i+=3){
+        const t=clamp((Math.abs(v[i]-L.x)-edge-.12)/.68,0,1);
+        v[i+2]=-.055+(v[i+2]+.055)*t*t*(3-2*t);
+      }
+    }
     const frozen=frosted(ice(mesh,lite));
     // Frost scatters light while the basin remains visible through the thin sheets.
     frozen.glassOpacity=.79; frozen.glassGrazing=.12; frozen.castShadow=false;
@@ -614,6 +648,34 @@
     Y:[[0,10,2.82,4.24,2.82,0,4.58,0,4.58,4.24,7.4,10,5.47,10,3.7,6.1,1.93,10]],
     0:[oval,eye],1:[[0,7,1.58,7.89,1.58,0,3.33,0,3.33,10,2.1,10,0,8.8]]
   };
+  // The two hall entrances have broader, hand-cut strokes. Flare the ends
+  // where the chisel entered and let the crossbars run a little uphill.
+  const roundCut=[[0,3,2.1,.3,5.2,0,7.3,2,7.6,8,5.6,10,2.6,9.8,.3,7.9],
+    [2.45,3.1,3.45,2,4.9,2.5,5.2,7.3,4.3,8.1,2.7,7.4]];
+  const handCuts={
+    A:[[0,.3,2.5,0,3,2.3,5.3,2.5,5.9,0,8.4,.45,6.8,5.4,5.1,10,3,9.5,1.7,5.2],[3.15,4.1,5.05,4.3,4,7.2]],
+    C:[[0,3,.2,1.9,2.7,0,5.5,.35,7.5,2.5,6.1,3.8,4.4,2,2.6,2.9,2.4,6.9,4.1,8.1,5.9,6.7,7.6,8.4,5.3,10,2.2,9.4,.4,7.5]],
+    E:[[0,.35,2.6,0,6.7,.25,7.2,2.7,4.9,2,2.5,1.9,2.4,4.2,5.7,4.1,6.2,6.2,2.5,5.9,2.7,8,6.9,7.8,6.5,10,0,9.6,.4,6.1]],
+    G:[[0,2.7,2.4,.15,4.8,0,7.7,1.7,7.9,5.9,4.1,5.5,4.5,3.9,5.7,4,5.5,2.6,3.6,1.95,2.45,3.4,
+      2.7,7.15,4.35,8.2,6.1,6.8,7.8,8.5,5,10,2.4,9.55,.25,7.35]],
+    H:[[0,.4,2.8,0,2.45,4.1,5.55,4.4,5.2,.25,8,.55,7.55,5.7,7.9,10,5.1,9.55,5.45,6.25,2.5,5.95,2.85,9.65,0,10,.4,5.4]],
+    I:[[0,.45,3.25,0,2.65,2.5,2.55,7.6,3.1,10,.1,9.65,.55,6.4,.45,2]],
+    K:[[0,.3,2.7,0,2.4,3.4,3.3,4.4,5.7,.1,8.4,.65,4.6,5.95,8,9.55,5.4,10,2.4,6.1,2.8,9.7,0,10,.4,4.6]],
+    L:[[0,.25,4.7,0,6.6,.4,7,2.95,4.8,2.15,2.55,1.95,2.35,6.2,2.85,10,0,9.65,.4,3.1]],
+    M:[[0,.4,2.4,0,2.2,6.15,4.3,2.5,5.4,2.8,7.15,6.3,6.8,.1,9.4,.4,9,5.4,9.2,9.85,6.95,9.5,
+      4.75,5.35,2.45,10,.2,9.6,.45,5.2]],
+    N:[[0,.25,2.45,0,2.2,6.2,5.9,.15,7.85,.5,7.65,5.4,8,10,5.5,9.6,5.8,3.9,2.1,10,0,9.4,.4,5.6]],
+    O:roundCut,
+    P:[[0,.4,2.8,0,2.5,3.8,5.5,4.1,7.6,6.2,7.3,8.6,5.1,10,0,9.6,.4,5.5],[2.5,5.6,4.7,5.95,5.4,7.35,4.2,8.2,2.4,8]],
+    R:[[0,.35,2.8,0,2.45,3.95,3.6,4,5.9,0,8.6,.65,5.35,4.65,7.65,6.35,7.25,8.65,5.05,10,0,9.55,.35,4.45],
+      [2.45,5.65,4.6,5.95,5.35,7.25,4.1,8.25,2.4,8]],
+    S:[[0,1.6,2.8,0,5.5,.35,7.6,2.35,7.2,4.7,5.6,5.8,2.35,6.95,3.8,8.25,6.2,7,7.35,8.8,4.5,10,1.9,9.5,
+      .15,7.45,.65,5.5,2.4,4.65,5.3,3.55,4.2,1.9,1.35,3.4]],
+    T:[[0,7.5,2.85,8.05,2.75,2.2,2.3,.35,5.55,0,5.05,4.2,5.15,8.1,7.95,7.7,7.6,10,3.3,9.75,.4,10]],
+    U:[[0,9.55,.55,2.15,2.85,0,5.55,.3,7.55,2.8,8,10,5.35,9.65,5.55,6.75,5.3,2.85,3.85,1.9,2.6,3.35,2.45,7.3,2.85,10]],
+    V:[[0,9.5,1.9,4.85,3.25,0,5.25,.4,6.55,5.1,8.25,9.75,5.65,10,4.15,3.35,2.8,10]],
+    0:roundCut,1:[[0,7.5,1.9,7.9,1.8,2.4,1.3,.35,4.4,0,4,5.1,4.3,10,2.4,9.7,0,8.75]]
+  };
   // Fill the strips between successive contour heights. Even/odd crossings
   // leave real holes in the ice and solid counters inside letters like A.
   const fillCut=(g,loops,z,color,glow)=>{
@@ -641,33 +703,52 @@
       }
     }
   };
-  const inscription=(words,width,span,bottom,top,y,color=palette[2],gold=false)=>{
-    const surface=M.geometry(),geometry=M.geometry(),tracking=1.64;
-    const widths=[...words].map(ch=>ch===" "?3.34:Math.max(...capitals[ch][0].filter((_,i)=>!(i%2))));
-    const unit=width/(widths.reduce((a,b)=>a+b,0)+tracking*(words.length-1)),depth=unit*.56;
+  const inscription=(words,width,span,bottom,top,y,color=palette[2],gold=false,font=capitals)=>{
+    const hand=font===handCuts,random=hand && BL.math.mulberry32(words.length);
+    const surface=M.geometry(),geometry=M.geometry(),tracking=hand ? .94 : 1.64;
+    const widths=[...words].map(ch=>ch===" "?3.34:Math.max(...font[ch][0].filter((_,i)=>!(i%2))));
+    const unit=width/(widths.reduce((a,b)=>a+b,0)+tracking*(words.length-1)),depth=unit*(hand ? .82 : .56);
     // The pale bed sits in frostSkin's near-white transition. Keep enough
     // pigment under the grain to read the letters across a dark vein.
     const tones=(gold?["#473516","#997445","#f2d68f","#dfa960"]:["#0b2230","#183642","#344d59","#c0eff9"]).map(rgb);
     let x=-width/2;
     for(let i=0;i<words.length;i++){
       const loops=[],beds=[],w=widths[i]*unit;
-      for(const path of capitals[words[i]]||[]){
+      for(const path of font[words[i]]||[]){
         const loop=[],bed=[];
-        for(let j=0;j<path.length;j+=2)loop.push([x+unit*path[j],y+unit*(path[j+1]-5)]);
+        for(let j=0;j<path.length;j+=2){
+          let u=path[j],v=path[j+1];
+          // Break up repeated letters without moving the limits of the line.
+          if(hand){
+            if(u>0 && u<widths[i])u+=(random()-.5)*.22;
+            if(v>0 && v<10)v+=(random()-.5)*.22;
+          }
+          loop.push([x+unit*u,y+unit*(v-5)]);
+        }
         if(loops.length)loop.reverse();
         const n=loop.length;
         for(let j=0;j<n;j++){
           const [u,v]=loop[j],[a,b]=loop[(j+n-1)%n],[c,d]=loop[(j+1)%n];
           const l=Math.hypot(u-a,v-b),r=Math.hypot(c-u,d-v);
           const dx=(u-a)/l,dy=(v-b)/l,ex=(c-u)/r,ey=(d-v)/r;
-          const k=.31*unit/Math.max(.18,1+dx*ex+dy*ey);
+          // Limit the wider bevel's miter at the points of the A and V.
+          const bevel=hand ? .49+.12*random() : .31;
+          const k=bevel*unit/Math.max(hand ? .42 : .18,1+dx*ex+dy*ey);
           bed.push([u-(dy+ey)*k,v+(dx+ex)*k]);
         }
         for(let j=0;j<n;j++){
           const k=(j+1)%n,dx=loop[k][0]-loop[j][0],dy=loop[k][1]-loop[j][1];
-          const side=dx>Math.abs(dy)*.35?2:dx<0?0:1;
-          M.face(geometry,[M.pushVert(geometry,...loop[j],0),M.pushVert(geometry,...loop[k],0),
-            M.pushVert(geometry,...bed[k],-depth),M.pushVert(geometry,...bed[j],-depth)],tones[side],{emissive:side===2?.48:.26});
+          const a=M.pushVert(geometry,...loop[j],0),b=M.pushVert(geometry,...loop[k],0);
+          const c=M.pushVert(geometry,...bed[k],-depth),d=M.pushVert(geometry,...bed[j],-depth);
+          if(hand){
+            // Two facets per strike. Light catches the lower lip of the recess.
+            const light=(dx-.5*dy)/Math.hypot(dx,dy);
+            M.face(geometry,[a,b,c],tones[light>.65?2:0],{emissive:.32});
+            M.face(geometry,[a,c,d],tones[light>.8?3:light>0?2:1],{emissive:.48});
+          }else{
+            const side=dx>Math.abs(dy)*.35?2:dx<0?0:1;
+            M.face(geometry,[a,b,c,d],tones[side],{emissive:side===2?.48:.26});
+          }
         }
         loops.push(loop);beds.push(bed);
       }
@@ -678,6 +759,7 @@
     }
     return {surface,geometry};
   };
+  const chiseled=(words,width,span,bottom,top,y,color)=>inscription(words,width,span,bottom,top,y,color,false,handCuts);
   // In the wall's coordinates the mineral veins continue through the recess.
   // The polished bed catches more light. The steep sides stay in shadow.
   const shadeCuts=(letters,wall)=>{
@@ -690,7 +772,7 @@
   // Taper the two shoulders back into the existing frost sheets over the end glass.
   const sign=(lite,y)=>{
     const G=BL.pokerGlazing,top=G.HEAD-y,base=5.45-y;
-    const title=inscription("GENESIS VAULT",10.72,11.9,base,top,0,lite?palette[3]:palette[2]);
+    const title=chiseled("GENESIS VAULT",10.72,11.9,base,top,0,lite?palette[3]:palette[2]);
     const g=title.surface;
     for(const side of [-1,1]){
       let last;
@@ -1073,5 +1155,5 @@
     for (const f of bolts.faces) f.emissive = 1;
     return { shell, front: lite ? M.merge(...front) : null, coin, coinIce: block, padlock, bolts };
   };
-  BL.pokerIce = Object.freeze({ material:ice, frosted, snowflake, icicles, frostFern, hexPrism, crystalCluster, rimeCrust, hexLattice, GENESIS, door, intakeRime, sign, inscription, shadeCuts, line, wallRime, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
+  BL.pokerIce = Object.freeze({ material:ice, frosted, snowflake, icicles, frostFern, hexPrism, crystalCluster, rimeCrust, hexLattice, GENESIS, door, intakeRime, liftRime, sign, inscription, chiseled, shadeCuts, line, wallRime, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
 })();
