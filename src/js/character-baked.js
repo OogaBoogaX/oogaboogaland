@@ -16,7 +16,7 @@
   const HOOKS = Object.freeze(["torso", "club", "gear", "skull", "hat", "crown", "eyes", "mark", "hatNodes", "headgear", "extras", "refine", "model", "tint"]);
   // What a node may carry beyond its transform, by kind: numbers, flags, small objects of numbers, and references.
   const NODE_NUMBERS = Object.freeze(["glow", "highlight", "scorch", "ember", "poseYaw", "poseLean", "poseLeanY", "poseTip", "ammoPopAt", "swing", "forearm", "hang", "flatDrop", "depthBias", "smokeOpacity"]);
-  const NODE_FLAGS = Object.freeze(["visible", "cameraHidden", "ammoReloading", "hand", "portraitHidden", "surface", "flat", "sightHidden", "reptile"]);
+  const NODE_FLAGS = Object.freeze(["visible", "cameraHidden", "ammoReloading", "hand", "portraitHidden", "surface", "flat", "sightHidden", "reptile", "hop"]);
   const NODE_OBJECTS = Object.freeze(["ride", "packAt"]);
   const GEO_NUMBERS = Object.freeze(["weaponLength", "slingTurn", "combatTurn"]);
   const GEO_FLAGS = Object.freeze(["characterPart", "stoneAxe", "castShadow", "slingHiltUp", "depthOffset", "smooth"]);

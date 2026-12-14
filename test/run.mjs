@@ -47973,9 +47973,10 @@ const pokerFloorChecks = (BL) => {
       tick(.72);
       const firstPass = dealer.shown(1).length === 1 && !dealer.shown(0).length;
       const head = blackjack[0].agent.parts.head, neutral = head.rotation.x;
-      tick(2.2);
+      // (the peek starts about .88 s after the first pass; it is looked at halfway through, and the deal checked .5 s after it)
+      tick(.88 + BL.blackjackRules.PEEK_S/2);
       const peeked = dealer.busy && head.rotation.x > neutral + .3 && dealer.shown(0)[1] === null;
-      tick(1.7);
+      tick(BL.blackjackRules.PEEK_S/2 + .5);
       const dealt = peeked && !dealer.busy && dealer.shown(1).join() === "2,3" && dealer.shown(1 + 4 * BL.blackjackRules.HANDS).join() === "7,8" &&
         dealer.shown(0)[0] === 10 && dealer.shown(0)[1] === null;
       dealer.sync({...round,phase:"dealer",turn:-1,dealer:[10,4]},false);

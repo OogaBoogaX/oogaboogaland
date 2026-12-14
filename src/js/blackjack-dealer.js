@@ -339,14 +339,14 @@
       const u = elapsed / .56, reach = Math.min(1, u / .23, (1-u) / .22);
       const hand = Math.min(1, Math.max(0, (u-.23)/.55)), hit = sign.action === "hit";
       const scale = cave.root.scale.x || 1;
-      // Lay the right hand over the near rail. Hit dips twice to the felt. Stand sweeps horizontally.
-      const x = -.13 + (hit ? 0 : .30*Math.sin(2*Math.PI*hand));
-      const y = hit ? .86 + .085*Math.cos(4*Math.PI*hand) : .95;
+      // Lay the right hand over the near rail. Hit taps twice in place, never down to the felt. Stand sweeps horizontally.
+      const x = -.13 + (hit ? .04*Math.sin(4*Math.PI*hand) : .30*Math.sin(2*Math.PI*hand));
+      const y = .95;
       if (!cave.modelled || !cave.parts.forearmR) {
         const arm = cave.parts.armR;
         if (arm) {
-          arm.rotation.x = -.9 - reach*(hit ? .56 + .18*Math.cos(4*Math.PI*hand) : .67);
-          arm.rotation.y = reach*(hit ? .08 : .50*Math.sin(2*Math.PI*hand));
+          arm.rotation.x = -.9 - reach*.67;
+          arm.rotation.y = reach*(hit ? .08 + .08*Math.sin(4*Math.PI*hand) : .50*Math.sin(2*Math.PI*hand));
         }
         return;
       }

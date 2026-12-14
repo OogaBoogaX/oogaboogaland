@@ -1,6 +1,7 @@
 // Only the companion moves. The room continues to use the owner's pose for doors, voice and games.
-// Started from first person the camera is the pet's eyes; from a third-person view it orbits behind the pet
-// at a chase distance sized to it, the pet left in sight, and look pitch raises the camera instead of the pet's head.
+// Started from first person the camera is the pet's eyes. From a third-person view the pilot keeps its own orbit
+// (angle and zoom, shared with the Ooga's) and only moves its centre to the pet (`view`'s out); the pet walks
+// relative to that camera and turns to face its way.
 (() => {
   "use strict";
   const BL = window.BL, { clamp } = BL.math;
@@ -10,7 +11,7 @@
   const available = c => c?.pet?.warm && c.pet.node.visible && !c.pet.mode && !c.pet.wrapping
     && !c.hop && !c.hopV && !c.camp?.seat && !c.grabbedBy && !c.ladder?.plane && !c.health?.stunned && !c.health?.ko;
   const create = camera => {
-    let owner, pet, near, up, ortho, hidden, third = false, chase = 0, rise = 0;
+    let owner, pet, near, up, ortho, hidden, third = false;
     const stop = () => {
       if (!pet) return;
       pet.node.cameraHidden = hidden;
@@ -28,7 +29,6 @@
       hidden = pet.node.cameraHidden;
       third = !!thirdPerson;
       if (!third) pet.node.cameraHidden = true;
-      chase = clamp(pet.eye.y * pet.node.scale.y * 7, 1.4, 4); rise = .35;
       pet.drive = new Float64Array([pet.x, pet.feet, pet.z, angle(pet.heading), 0]);
       pet.speed = 0;
       return true;
@@ -36,29 +36,30 @@
     const turn = (yaw, pitch) => {
       const p = pet.drive;
       p[3] = angle(p[3] + yaw);
-      if (third) rise = clamp(rise - pitch, -.15, 1.2);
-      else p[4] = clamp(p[4] + pitch, -1.25, 1.25);
+      p[4] = clamp(p[4] + pitch, -1.25, 1.25);
     };
-    const input = (c, axes, dt) => {
+    // `facing` is the third-person camera's forward yaw; first person walks along the pet's own heading.
+    const input = (c, axes, dt, facing) => {
       if (!pet) return false;
       if (owner !== c || pet !== c.pet || !available(c)) { stop(); return false; }
-      turn(axes.yaw * 2.7 * dt, -axes.pitch * 1.9 * dt);
-      const p = pet.drive, s = Math.sin(p[3]), co = Math.cos(p[3]);
+      if (!third) turn(axes.yaw * 2.7 * dt, -axes.pitch * 1.9 * dt);
+      const p = pet.drive, f = third ? facing : p[3], s = Math.sin(f), co = Math.cos(f);
       const step = (axes.sprint ? 6 : 3.6) * dt / Math.max(1, Math.hypot(axes.x, axes.y));
-      p[0] = pet.x + step * (axes.y * s - axes.x * co);
-      p[2] = pet.z + step * (axes.y * co + axes.x * s);
+      const dx = step * (axes.y * s - axes.x * co), dz = step * (axes.y * co + axes.x * s);
+      p[0] = pet.x + dx;
+      p[2] = pet.z + dz;
+      if (third && (dx || dz)) p[3] = angle(p[3] + angle(Math.atan2(dx, dz) - p[3]) * (1 - Math.exp(-12 * dt)));
       return true;
     };
-    const view = c => {
+    // First person places the camera; third person writes the orbit's centre, the pet at eye height, into `out`.
+    const view = (c, out) => {
       if (!pet) return false;
       if (owner !== c || pet !== c.pet || !available(c)) { stop(); return false; }
       const node = pet.node, eye = pet.eye, a = pet.drive, pos = camera.position;
       const s = Math.sin(a[3]), co = Math.cos(a[3]), cp = Math.cos(a[4]);
       camera.near = third ? near : .025; camera.up = null; camera.orthoMix = 0;
       if (third) {
-        const t = camera.target, d = chase * Math.cos(rise);
-        t.x = node.position.x; t.y = node.position.y + eye.y * node.scale.y; t.z = node.position.z;
-        pos.x = t.x - d * s; pos.y = t.y + chase * Math.sin(rise); pos.z = t.z - d * co;
+        out.x = node.position.x; out.y = node.position.y + eye.y * node.scale.y; out.z = node.position.z;
         return true;
       }
       const x = eye.x * node.scale.x, z = eye.z * node.scale.z;
@@ -70,7 +71,15 @@
       camera.target.z = pos.z + cp * co;
       return true;
     };
-    return { start, stop, turn, view, input, get active() { return !!pet; }, get third() { return third; } };
+    // Zoom moves between the pet's eyes and the orbit. Into the eyes it looks along the pet's heading.
+    const setThird = on => {
+      if (!pet || third === on) return false;
+      third = on;
+      pet.node.cameraHidden = on ? hidden : true;
+      pet.drive[4] = 0;
+      return true;
+    };
+    return { start, stop, turn, view, input, setThird, get active() { return !!pet; }, get third() { return third; } };
   };
 
   // Both copies walk through the same posing code. Only the driver's inputs

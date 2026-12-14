@@ -64,7 +64,7 @@
     return cards;
   };
   // Showing an ace or a ten, the dealer looks at the hole card before anyone plays, for PEEK_S.
-  const PEEK_S = 2.4, peeks = up => value(up) >= 10;
+  const PEEK_S = 1.2, peeks = up => value(up) >= 10;
   // The side bets, each as much as the table's minimum: on the player's first two cards being a pair, and on those two and
   // the dealer's first card making a poker hand. What each makes and pays to one, or null.
   const SIDES = Object.freeze(["Perfect Pairs", "21+3"]), HANDS = 4;

@@ -308,6 +308,10 @@ What tends to go wrong, from the Oogas already here:
   with four modelled legs and a body at least 0.64 m tall and 0.52 m long at its current
   scale also runs with a distinct gait when its Ooga sprints or when it falls behind on
   foot. It goes back to walking once it catches up. No extra character flag is needed.
+  For a pet that hops, such as a frog or a rabbit, set `parts.dog.hop = true`. It then
+  follows its Ooga in leaps instead of steps, crouched between them, with its hind legs
+  kicking back and its fore legs reaching for the landing. Whatever its size, it hurries
+  when its Ooga runs or when it falls behind, in longer, higher hops with hardly a pause.
   For a sprawling reptile, set `parts.dog.reptile = true`. List the fore left, fore right,
   hind left and hind right hip nodes in that order. Each hip has one knee or elbow child
   and that joint has one ankle child. Model the bend in their positions with neutral rotations
