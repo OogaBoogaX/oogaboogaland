@@ -666,7 +666,8 @@
       // Its Ooga's move since last frame; a jump further than a frame's walk is a relocation, which leads nothing.
       const mx = r.position.x - pet.ownX, my = r.position.y - pet.ownY, mz = r.position.z - pet.ownZ, relocated = !(Math.abs(mx) + Math.abs(mz) <= F.moved);
       pet.ownX = r.position.x; pet.ownY = r.position.y; pet.ownZ = r.position.z;
-      if (relocated || !pet.warm || !(pet.yaw === pet.yaw)) { pet.yaw = r.rotation.y; pet.realign = false; }
+      // A fall sets the landing direction while the body rolls. The roll isn't a walk or a turn in place.
+      if (relocated || seat?.fall || !pet.warm || !(pet.yaw === pet.yaw)) { pet.yaw = r.rotation.y; pet.realign = false; }
       else if (pet.python || (!pet.reptile && !cave.jet)) {
         // A turn in place (notably facing the pile) can change the way a pet looks
         // without sweeping its resting spot around the owner's heels.

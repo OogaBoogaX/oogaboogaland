@@ -4,7 +4,7 @@
 (() => {
   "use strict";
   const WIP = [];
-  for (const id of ["factory", "hangar", "arcade", "race", "drop", "mine", "orbit", "studio", "block", "raid", "poker", "keep", "cleanroom"]) window.BL.deferred.scene(id, null, WIP.includes(id));
+  for (const id of ["factory", "hangar", "arcade", "race", "drop", "mine", "orbit", "studio", "block", "raid", "poker", "keep", "cleanroom", "bifrost"]) window.BL.deferred.scene(id, null, WIP.includes(id));
   // The Keep's halls share its chunk, and open whenever it does (`wipOf`).
   window.BL.deferred.scene("keephalls", null, WIP.includes("keep"), "keep-scene").wipOf = "keep";
   // Every game in the arcade's hall but a stage cabinet: the carnival machines and each mezzanine cabinet's retro game,

@@ -1204,7 +1204,7 @@
     return { visibleNodes: nodes, allNodes: all(root), tweens: tweenCount(), targets: input.targetCount, ...fx.stats(), ...(remotes ? remotes.stats() : {}) };
   };
 
-  const bifrostScene = {
+  const bifrostScene = BL.deferred.scene("bifrost", {
     // Voice zone: the Bifrost group, which the isle and its bridge share (`bifrost`).
     voiceZone: "bifrost.chamber",
     micKey: true,
@@ -1213,8 +1213,7 @@
     get inMotion() {
       return !!scene && !!(leaving || gateWalk?.active || pilot?.controls.axes.x || pilot?.controls.axes.y || pilot?.player?.hop);
     }
-  };
-  BL.scenes = BL.scenes || {};
+  });
   bifrostScene.controlsHelp = touch => { const help = pilot.controlsHelp(touch); help.title = "₿IFRÖST · " + help.title; return help; };
   bifrostScene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
   // Map lists the worlds reached on foot and the independent sites of the reviewed registry (cave-directory.js, docs/cave-connections.md), each a
@@ -1234,5 +1233,4 @@
     }
     return [{ title: "Other lands", entries: worlds }, { title: "Independent sites", entries: sites }].filter((group) => group.entries.length);
   };
-  BL.scenes.bifrost = bifrostScene;
 })();
