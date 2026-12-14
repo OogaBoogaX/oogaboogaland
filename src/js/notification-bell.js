@@ -99,7 +99,8 @@
       button.title = n ? `Notifications · ${n} new` : "Notifications";
       button.setAttribute("aria-label", n ? `Notifications, ${n} new` : "Notifications");
     };
-    const islandRow = (line) => {
+    // An island row, with how long ago its line was heard when `now` is given (the list; a card is always "now").
+    const islandRow = (line, now) => {
       const li = document.createElement("li"), row = document.createElement(line.name ? "button" : "span"), mark = document.createElement("span"), text = document.createElement("span");
       li.className = "notification-row notification-island"; li.dataset.kind = line.kind || "earlier";
       mark.className = "notification-mark"; mark.setAttribute("aria-hidden", "true");
@@ -107,7 +108,13 @@
       text.className = "notification-text"; text.textContent = line.text;
       row.className = "notification-link";
       if (line.name) { row.type = "button"; row.dataset.tab = line.name; row.title = line.name === "chat" ? "Open The Commons" : line.name === "cloud" ? "Open Ooga Chat" : "Open Online Oogas"; }
-      row.append(mark, text); li.append(row);
+      row.append(mark, text);
+      if (now && line.at) {
+        const when = document.createElement("time");
+        when.className = "notification-when"; when.dateTime = new Date(line.at * 1000).toISOString(); when.textContent = ago(line.at, now);
+        row.append(when);
+      }
+      li.append(row);
       return li;
     };
     const reviewRow = (n, now) => {
@@ -151,7 +158,7 @@
       const now = Math.floor(Date.now() / 1000);
       // A count its tab keeps unread (The Commons in its private view) leads the island's rows.
       const shown = sheet.notices().lines.concat(island).slice(0, ISLAND_KEEP);
-      islandList.replaceChildren(...shown.map(islandRow));
+      islandList.replaceChildren(...shown.map((line) => islandRow(line, now)));
       reviewList.replaceChildren(...reviews.map((n) => reviewRow(n, now)));
       islandHead.hidden = !shown.length; reviewHead.hidden = !reviews.length;
       empty.hidden = shown.length + reviews.length > 0;

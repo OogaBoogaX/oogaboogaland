@@ -4,6 +4,10 @@
 // files' idle lines (contributors.js `voiceFor`, read from `BL.profileSayings`). Behind the Worker the profile is read
 // from and saved to it; served anywhere else, or when it can't be reached, the dialog shows the Ooga with its file's
 // name and lines and nothing to edit. Sayings are read once the account's look has answered, and again after a save.
+// Opened on another player in the room (`options.player`, their room id, from Online Oogas' names in players.js), the
+// profile carries their voice for this visitor: Mute, a volume slider (voice.js `muteLocal`, `setVolume`, kept per
+// listener as the roster's were) and, while the island can hold one, a duel (duel.js). They follow the player while the
+// profile shows them and grey out once the player has left the room.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -85,9 +89,50 @@
       }
     };
   };
+  // Another player's voice, built once a page and filled for whoever's profile carries it.
+  const V = BL.voice;
+  let voice = null, voiceFor = 0;
+  const buildVoice = () => {
+    const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; };
+    const box = el("section", "profile-section profile-voice"), head = el("h3", "profile-section-head", "Voice");
+    const mute = el("button", "profile-voice-mute"), label = el("label", "profile-voice-label", "Volume");
+    const slider = el("input", "profile-voice-range"), value = el("output", "profile-voice-value"), away = el("p", "profile-voice-away", "Not on the island right now.");
+    const duel = el("button", "duel-button profile-duel", "Challenge to a duel");
+    mute.type = duel.type = "button";
+    slider.type = "range"; slider.id = "profile-voice-range"; label.htmlFor = slider.id; value.htmlFor = slider.id;
+    slider.min = "0"; slider.max = String(V.VOLUME_MAX * 100); slider.step = "5";
+    const row = el("div", "profile-voice-row");
+    row.append(mute, label, slider, value);
+    box.append(head, row, away, duel);
+    mute.addEventListener("click", () => { if (net.remotes.has(voiceFor)) V.muteLocal(voiceFor, !V.mutedLocally(voiceFor)); });
+    slider.addEventListener("input", () => { if (net.remotes.has(voiceFor)) V.setVolume(voiceFor, Number(slider.value) / 100); });
+    duel.addEventListener("click", () => { if (BL.duel && BL.duel.challenge(voiceFor)) dialog.close(); });
+    voice = { box, mute, slider, value, away, duel };
+  };
+  // Drawn again on every change of voice, room or duel while the profile shows the box; nothing otherwise.
+  const paintVoice = () => {
+    if (!voice || !voice.box.isConnected) return;
+    const rec = net.remotes.get(voiceFor), here = !!rec, muted = here && V.mutedLocally(voiceFor);
+    const level = here ? V.volumeOf(voiceFor) : 1, words = `${Math.round(level * 100)}%`, who = rec ? rec.display : "this player";
+    voice.mute.disabled = voice.slider.disabled = !here;
+    voice.mute.setAttribute("aria-pressed", String(muted));
+    voice.mute.textContent = muted ? "Muted" : "Mute";
+    voice.mute.setAttribute("aria-label", muted ? `Unmute ${who}` : `Mute ${who}`);
+    if (document.activeElement !== voice.slider) voice.slider.value = String(Math.round(level * 100));
+    voice.slider.setAttribute("aria-label", `Volume for ${who}`); voice.slider.setAttribute("aria-valuetext", words);
+    voice.value.textContent = words;
+    voice.away.hidden = here;
+    voice.duel.hidden = !(here && BL.duel && BL.duel.offered(voiceFor));
+  };
+  V.subscribe(paintVoice); net.subscribe(paintVoice); net.subscribeRoster(paintVoice); net.subscribeDuel(paintVoice);
   BL.profileOpen = (handle, options) => {
     const own = signedOutOwn(handle);
-    return dialog.open(own ? own.profile ? own.profile.handle : handle : handle, own ? { ...options, ...own } : options);
+    const player = options && Number.isSafeInteger(options.player) && net.remotes.has(options.player) ? options.player : 0;
+    if (player && !voice) buildVoice();
+    voiceFor = player;
+    const opened = dialog.open(own ? own.profile ? own.profile.handle : handle : handle, { ...options, ...own, aside: player ? voice.box : null });
+    paintVoice();
+    return opened;
   };
   // An open profile follows its Ooga: a revision published from its owner's repository (a pet drawn on among it) is
   // drawn again at once, and the visitor's own outfit, saved from the studio or another page, is read again and put on.

@@ -24296,26 +24296,26 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: the pa
     && !closed.saved.open && closed.saved.tab === "bananas" && closed.saved.rect
     && Math.abs(opened.all[0].rect.x + opened.all[0].rect.width - opened.width) < 0.01
     && railAtEdge(closed.all[0], opened.all[0], closed) && closed.all[0].inert, JSON.stringify({ first, opened, restored, closed }));
-  // A first visit opens Bananas by itself a beat after the world shows; a saved layout, a choice made first or
-  // unreadable storage keeps the panel as it is. Only the first case waits on the director's own timer.
-  const welcomed = async (state, before = "") => {
-    await openWithSheetState(b, url + (state === undefined ? "&welcome=1" : "&welcome=0"), state === undefined ? null : state);
-    if (state === undefined) await untilPage(b, `document.getElementById("sheet").dataset.open === "true"`);
-    return b.evaluate(`(() => { ${before}; const opened = BL.sheet.welcome(), s = document.getElementById("sheet"); let saved = null;
-      try { saved = localStorage.getItem("oogaboogaland.sheet.v1"); } catch { /* the blocked case */ }
-      return { opened, open: s.dataset.open, tab: s.querySelector("[data-tab][aria-selected='true']")?.dataset.tab || null, after: performance.now() - performance.getEntriesByName("ooga:drawn")[0].startTime, saved: saved && JSON.parse(saved).tab }; })()`);
+  // Wait past the former 1.8 s welcome timer. Even an old link requesting it must leave the controls in place.
+  const arrival = async (state, choose = false) => {
+    await openWithSheetState(b, url + "&welcome=1", state);
+    if (choose) await b.evaluate('__ooga.hud.selectTab("roster")');
+    if (!await untilPage(b, 'performance.now() - performance.getEntriesByName("ooga:drawn")[0].startTime >= 2100')) throw Error("First frame did not settle");
+    return b.evaluate(`(() => { const s = document.getElementById("sheet"); let saved = null;
+      try { saved = JSON.parse(localStorage.getItem("oogaboogaland.sheet.v1")); } catch { /* blocked storage */ }
+      return { open: s.dataset.open, tab: s.querySelector("[data-tab][aria-selected='true']")?.dataset.tab || null, saved }; })()`);
   };
-  const fresh = await welcomed(undefined);
-  const kept = await welcomed({ open: false, tab: "roster" });
-  const chosen = await welcomed(null, '__ooga.hud.selectTab("roster")');
+  const fresh = await arrival(null);
+  const kept = await arrival({ open: false, tab: "roster" });
+  const chosen = await arrival(null, true);
   const blockedScript = await b.send("Page.addScriptToEvaluateOnNewDocument", { source: '(() => { const get = Storage.prototype.getItem; Storage.prototype.getItem = function(key) { if (key === "oogaboogaland.sheet.v1") throw new DOMException("blocked", "SecurityError"); return get.call(this, key); }; })();' });
   let blocked;
-  try { blocked = await welcomed(null); } finally { await b.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: blockedScript.result.identifier }); }
-  record("side panel: a first visit opens Bananas after the world shows, never over a saved layout, an earlier choice or unreadable storage",
-    fresh.open === "true" && fresh.tab === "bananas" && fresh.saved === "bananas" && !fresh.opened && fresh.after >= 1800
-    && !kept.opened && kept.open === "false" && kept.saved === "roster"
-    && !chosen.opened && chosen.open === "true" && chosen.tab === "roster"
-    && !blocked.opened && blocked.open === "false", JSON.stringify({ fresh, kept, chosen, blocked }));
+  try { blocked = await arrival(null); } finally { await b.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: blockedScript.result.identifier }); }
+  record("side panel: arrival leaves Bananas closed on a first visit, with a saved closed layout or blocked storage, and respects a tab chosen while loading",
+    fresh.open === "false" && !fresh.tab && !fresh.saved?.open && fresh.saved?.tab !== "bananas"
+    && kept.open === "false" && !kept.tab && kept.saved?.tab === "roster"
+    && chosen.open === "true" && chosen.tab === "roster" && blocked.open === "false" && !blocked.tab,
+    JSON.stringify({ fresh, kept, chosen, blocked }));
   // A layout saved before panels could only dock still lists a separate window: it loads into the one panel.
   const layout = { open: true, tab: "bananas", rect: { x: 900, y: 90, width: 420, height: 480 },
     windows: [{ tab: "roster", rect: { x: 140, y: 130, width: 360, height: 430 } }] };
@@ -44769,7 +44769,7 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
 
 } };
 // #443: operate the real controls with native keyboard/touch events while voice has never connected.
-const hubPlayerPreferences = { name: "player preferences", why: "regression: hearing range and individual mute were hidden before voice, and player names had no independent volume disclosure", run: async b => {
+const hubPlayerPreferences = { name: "player preferences", why: "regression: hearing range and individual mute were hidden before voice, and player names had no independent volume control", run: async b => {
   await openWithSheetState(b, hubPage(src, "pos=0"), { open: true, tab: "players" });
   await b.evaluate(`(async () => {
     const W = window.__playerPrefs = { fetch: window.fetch, WebSocket: window.WebSocket, gum: navigator.mediaDevices.getUserMedia, aim: BL.pilot.turnToward, captures: 0, voiceCalls: 0, turns: 0, sockets: [], activations: [] };
@@ -44805,20 +44805,38 @@ const hubPlayerPreferences = { name: "player preferences", why: "regression: hea
         await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
       }
     };
+    // A name opens that player's profile, which carries their volume and a mute (profile-island.js).
+    const shut = () => b.evaluate(`BL.profileIsland.dialog.close()`);
+    const voiceOf = `(() => { const d = BL.profileIsland.dialog.node, v = d.querySelector('.profile-voice-range'), m = d.querySelector('.profile-voice-mute'); return { open: d.open, shown: !!v && v.isConnected && !d.querySelector('.profile-aside').hidden, label: v && v.getAttribute('aria-label'), min: v && v.min, max: v && v.max, valuetext: v && v.getAttribute('aria-valuetext'), pressed: m && m.getAttribute('aria-pressed'), enabled: !!v && !v.disabled && !m.disabled }; })()`;
+    const setLevel = (value) => b.evaluate(`(() => { const e = BL.profileIsland.dialog.node.querySelector('.profile-voice-range'); e.value = "${value}"; e.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await activate('#players-list li[data-id="2"] .players-name-toggle');
-    const open = await b.evaluate(`(() => { const r = document.querySelector('#players-list li[data-id="2"]'), n = r.querySelector('.players-name-toggle'), v = r.querySelector('.players-volume-range'), p = r.querySelector('.players-volume'); return { open: n.getAttribute('aria-expanded') === 'true' && !p.hidden, controls: n.getAttribute('aria-controls') === p.id, label: v.getAttribute('aria-label'), min: v.min, max: v.max, mute: r.querySelector('.roster-voice').getAttribute('aria-pressed') }; })()`);
-    await b.evaluate(`document.querySelector('#players-list li[data-id="2"] .players-volume-range').focus()`);
+    const open = { ...await b.evaluate(voiceOf), mute: await b.evaluate(`document.querySelector('#players-list li[data-id="2"] .roster-voice').getAttribute('aria-pressed')`) };
+    await b.evaluate(`BL.profileIsland.dialog.node.querySelector('.profile-voice-range').focus()`);
     await b.key("ArrowRight");
     const stepped = await b.evaluate('BL.voice.volumeOf(2)');
+    await setLevel(150);
+    await shut();
     await activate('#players-list li[data-id="2"] .roster-voice');
-    await b.evaluate(`(() => { const e = document.querySelector('#players-list li[data-id="2"] .players-volume-range'); e.value = "150"; e.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await activate('#players-list li[data-id="3"] .players-name-toggle');
-    const second = await b.evaluate(`(() => { const r = document.querySelector('#players-list li[data-id="3"]'), e = r.querySelector('.players-volume-range'); e.value = "50"; e.dispatchEvent(new Event("input", { bubbles: true })); return { first: BL.voice.volumeOf(2), second: BL.voice.volumeOf(3), muted: BL.voice.mutedLocally(2), unmuted: !BL.voice.mutedLocally(3) }; })()`);
+    await setLevel(50);
+    const second = await b.evaluate(`(() => ({ first: BL.voice.volumeOf(2), second: BL.voice.volumeOf(3), muted: BL.voice.mutedLocally(2), unmuted: !BL.voice.mutedLocally(3), pressed: BL.profileIsland.dialog.node.querySelector('.profile-voice-mute').getAttribute('aria-pressed') }))()`);
+    await shut();
     await b.evaluate(`(() => { const W = __playerPrefs; W.room({ t: "zone", id: 2, name: "factory.hall" }); BL.net.setZone("lab"); })()`);
-    const away = await b.evaluate(`(() => { const r = document.querySelector('#players-list li[data-id="2"]'), e = r.querySelector('.players-volume-range'); e.value = "175"; e.dispatchEvent(new Event("input", { bubbles: true })); return { expanded: r.querySelector('.players-name-toggle').getAttribute('aria-expanded'), value: BL.voice.volumeOf(2), label: e.getAttribute('aria-valuetext'), muted: BL.voice.mutedLocally(2) }; })()`);
+    await activate('#players-list li[data-id="2"] .players-name-toggle');
+    await setLevel(175);
+    const away = { ...await b.evaluate(voiceOf), value: await b.evaluate('BL.voice.volumeOf(2)') };
+    // The profile's own Mute and the row's mark are one setting: pressed twice, it ends muted as the row left it.
+    await activate('.profile-voice-mute');
+    const unmuted = await b.evaluate(`({ muted: BL.voice.mutedLocally(2), row: document.querySelector('#players-list li[data-id="2"] .roster-voice').getAttribute('aria-pressed') })`);
+    await activate('.profile-voice-mute');
     await b.evaluate(`(() => { const W = __playerPrefs; W.room({ t: "zone", id: 2, name: "outside" }); BL.net.setZone("outside"); W.welcome([W.peer(2,"outside"),W.peer(3,"factory.hall")]); })()`);
-    const back = await b.evaluate(`(() => { const W = __playerPrefs, r = document.querySelector('#players-list li[data-id="2"]'), slider = r.querySelector('.players-volume-range'), panel = document.getElementById('players-panel'); slider.blur(); const b = slider.getBoundingClientRect(), p = panel.getBoundingClientRect(); return { first: BL.voice.volumeOf(2), second: BL.voice.volumeOf(3), mute: r.querySelector('.roster-voice').getAttribute('aria-pressed'), radius: BL.voice.stats.radius, captures: W.captures, calls: W.voiceCalls, turns: W.turns, joined: BL.voice.stats.enabled || BL.voice.stats.joining, fits: b.width > 0 && b.left >= p.left && b.right <= p.right && panel.scrollWidth <= panel.clientWidth + 1, saved: localStorage.getItem('oogaboogaland.voice-players.71'), mobile: W.mobile, activations: W.activations }; })()`);
-    record("player preferences: names expand from keyboard or touch independently of mute and targeting; separate sliders and mute remain adjustable across environments and reconnects before joining", open.open && open.controls && /Peer 2/.test(open.label) && open.min === "0" && open.max === "200" && open.mute === "false" && stepped === 1.05 && second.first === 1.5 && second.second === .5 && second.muted && second.unmuted && away.expanded === "true" && away.value === 1.75 && away.label === "175%" && away.muted && back.first === 1.75 && back.second === .5 && back.mute === "true" && back.radius === 2 && !back.captures && !back.calls && !back.turns && !back.joined && back.fits && !!back.saved, JSON.stringify({ open, stepped, second, away, back }));
+    const kept = await b.evaluate(voiceOf);
+    await b.evaluate(`__playerPrefs.welcome([__playerPrefs.peer(3,"factory.hall")])`);
+    const left = await b.evaluate(voiceOf);
+    await shut();
+    await b.evaluate(`__playerPrefs.welcome([__playerPrefs.peer(2,"outside"),__playerPrefs.peer(3,"factory.hall")])`);
+    const back = await b.evaluate(`(() => { const W = __playerPrefs, r = document.querySelector('#players-list li[data-id="2"]'), panel = document.getElementById('players-panel'); return { first: BL.voice.volumeOf(2), second: BL.voice.volumeOf(3), mute: r.querySelector('.roster-voice').getAttribute('aria-pressed'), radius: BL.voice.stats.radius, captures: W.captures, calls: W.voiceCalls, turns: W.turns, joined: BL.voice.stats.enabled || BL.voice.stats.joining, fits: panel.scrollWidth <= panel.clientWidth + 1, saved: localStorage.getItem('oogaboogaland.voice-players.71'), mobile: W.mobile, activations: W.activations }; })()`);
+    record("player preferences: a name opens that player's profile from keyboard or touch, independently of mute and targeting; its volume and mute, one setting with the row's mark, stay adjustable across environments and reconnects before joining and grey out once the player leaves", open.open && open.shown && open.enabled && /Peer 2/.test(open.label) && open.min === "0" && open.max === "200" && open.pressed === "false" && open.mute === "false" && stepped === 1.05 && second.first === 1.5 && second.second === .5 && second.muted && second.unmuted && second.pressed === "false" && away.open && away.enabled && away.value === 1.75 && away.valuetext === "175%" && away.pressed === "true" && !unmuted.muted && unmuted.row === "false" && kept.open && kept.enabled && kept.pressed === "true" && left.open && !left.enabled && back.first === 1.75 && back.second === .5 && back.mute === "true" && back.radius === 2 && !back.captures && !back.calls && !back.turns && !back.joined && back.fits && !!back.saved, JSON.stringify({ open, stepped, second, away, unmuted, kept, left, back }));
   } finally {
     await b.focus(false);
     await b.evaluate(`(async () => { const W = __playerPrefs; await BL.net.logout(); window.fetch = W.fetch; window.WebSocket = W.WebSocket; navigator.mediaDevices.getUserMedia = W.gum; BL.pilot.turnToward = W.aim; Object.assign(BL.net.state, { backend: false, started: false, resolved: true }); BL.hud.showAccount(BL.net.state); delete window.__playerPrefs; })()`);
@@ -56749,7 +56767,7 @@ const playersColumnChecks = async () => {
   const cellOfRule = (selector) => +((css.match(new RegExp(`\\.players-rows ${selector.replace(".", "\\.")} \\{ grid-column: (\\d+);`)) || [, NaN])[1]);
   const columns = { hand: columnOf(".players-mark"), link: cellOfRule(".players-link"), voice: cellOfRule(".roster-voice"), look: columnOf(".players-look"), distance: columnOf(".players-distance") };
   record("Online Oogas columns: every row holds its cells in one order, and the raised hand, voice link, voice mark and crosshair each keep a column of one width, none sized to its content, with the distance (as wide as 999 m) last, so they line up across groups",
-    cells.rows === 3 && cells.shapes.every((s) => s === "roster-dots players-name players-mark roster-marks players-look players-distance players-volume")
+    cells.rows === 3 && cells.shapes.every((s) => s === "roster-dots players-name players-mark roster-marks players-look players-distance")
       && tracks.length === 7 && [columns.hand, columns.link, columns.voice, columns.look].every((c) => tracks[c - 1] === "12px") && /width:\s*5ch;/.test(ruleOf(".players-distance"))
       && columns.hand === 3 && columns.link === 4 && columns.voice === 5 && columns.look === 6 && columns.distance === 7,
     JSON.stringify({ cells, tracks, columns }));

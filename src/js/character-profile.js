@@ -12,7 +12,8 @@
 // `create(host)` takes what only the page knows: `load(handle)` (a promise of the public profile, `{ handle, display,
 // revision, equipment, … }`), `save(body)` (a promise of `{ status, profile?, errors? }`), `mine()` (the handle the
 // visitor owns, or null), `lines(handle)` (its file's own sayings), `preview()` (a promise, true once the 3D code is
-// here) and optional `saved(profile)`. Returns `{ open(handle), refresh(handle, equipment), close(), node }`: `refresh`
+// here) and optional `saved(profile)`. `open`'s `aside`, a node the page builds, shows under the profile while it
+// is open, the island's controls for a player's voice (profile-island.js), even when the profile can't load. Returns `{ open(handle), refresh(handle, equipment), close(), node }`: `refresh`
 // draws an open profile's Ooga again from the cast as it is now (a revision published since, a pet among it), in the
 // outfit given or the one it had. Reads nothing at load but
 // `window.BL`; the dialog is built on first `open`.
@@ -92,7 +93,10 @@
       const form = make("form", "profile-form");
       form.noValidate = true; form.autocomplete = "off";
       form.hidden = true;
-      const side = make("div", "profile-side", note, body, status, form);
+      // A page's own controls for this Ooga's player (`open`'s `aside`).
+      const aside = make("div", "profile-aside slab");
+      aside.hidden = true;
+      const side = make("div", "profile-side", note, body, aside, status, form);
       const main = make("div", "profile-main", stage, side);
       dialog.append(head, main);
       document.body.append(dialog);
@@ -104,7 +108,7 @@
       dialog.addEventListener("keyup", (event) => event.stopPropagation());
       prev.addEventListener("click", () => stepView(-1));
       next.addEventListener("click", () => stepView(1));
-      ui = { title, canvas, hint, stageNote, prev, next, viewName, stage, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, status, form };
+      ui = { title, canvas, hint, stageNote, prev, next, viewName, stage, note, body, name, handleLine, bio, sayings, sayingsBox, links, linksBox, tips, tipsBox, aside, status, form };
     };
 
     // The arrows and the view's name, shown only for an Ooga with a pet.
@@ -387,6 +391,7 @@
       asked++;
       fields = null;
       ui.form.hidden = true; ui.form.replaceChildren(); ui.body.hidden = false;
+      ui.aside.hidden = true; ui.aside.replaceChildren();
       dialog.close();
     };
     // The open profile's Ooga drawn again from the cast as it is now, in the outfit given (undefined keeps its own), and
@@ -424,7 +429,7 @@
     };
 
     // `bare` leaves out the profile under the note (a first visit's default Ooga has none).
-    const open = async (who, { note = null, title = null, profile: given = null, bare = false } = {}) => {
+    const open = async (who, { note = null, title = null, profile: given = null, bare = false, aside = null } = {}) => {
       if (typeof who !== "string" || !/^[A-Za-z0-9-]{1,39}$/.test(who)) return false;
       if (!dialog) build();
       const ask = ++asked;
@@ -437,6 +442,7 @@
       ui.sayingsBox.hidden = ui.linksBox.hidden = ui.tipsBox.hidden = true; ui.status.textContent = "";
       showNote(note);
       ui.body.hidden = bare;
+      ui.aside.replaceChildren(...(aside ? [aside] : [])); ui.aside.hidden = !aside;
       if (!dialog.open) dialog.showModal();
       let p = given;
       if (!p) try { p = await host.load(who); } catch { p = null; }

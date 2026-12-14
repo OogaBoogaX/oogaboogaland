@@ -315,7 +315,7 @@ row of the grid. Smaller circles in a panel under 400px wide (the island's drawe
 zones says when the list is not simply live, or is empty.
 
 **Per-player volume.** Click another speaker's name in the Ooga Chat grid to open their Volume control below it
-(on the island, another player's name in Online Oogas expands the same slider under their row). The menu's Sound sets
+(on the island, another player's name in Online Oogas opens their profile, which holds the same slider). The menu's Sound sets
 one level for everyone's voices on top of each one's own. The default is 100%, with 5%
 steps from 0% to 200% where Web Audio is available, otherwise 100% maximum, as on the island. Volume and mute are
 independent and saved together per listener and participant id; earlier mute-only saves remain valid. The receiver

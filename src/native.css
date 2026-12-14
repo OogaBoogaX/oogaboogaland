@@ -627,6 +627,20 @@ select {
 .profile-copy-area { position: fixed; left: -9999px; top: 0; }
 .profile-status { margin: 0; color: var(--pf-muted); font-size: 12px; }
 .profile-status:empty { display: none; }
+/* A page's controls for the Ooga's player (character-profile.js `aside`): on the island, their voice (profile-island.js). */
+.profile-aside { padding: 12px 14px; }
+.profile-aside[hidden] { display: none; }
+.profile-voice-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) 5ch; align-items: center; gap: 10px; }
+.profile-voice-mute { min-width: 72px; min-height: 30px; padding: 0 10px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 12px; cursor: pointer; }
+.profile-voice-mute:hover:not(:disabled), .profile-voice-mute:focus-visible { background: var(--pf-face-hover); border-color: var(--pf-gold-bright); outline: none; }
+.profile-voice-mute[aria-pressed="true"] { border-color: var(--danger); color: #ffb4a8; }
+.profile-voice-mute:disabled, .profile-voice-range:disabled { opacity: 0.5; cursor: default; }
+.profile-voice-label { color: var(--pf-muted); font-size: 12px; }
+.profile-voice-range { width: 100%; min-width: 0; height: 32px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.profile-voice-value { justify-self: end; font-size: 12px; font-variant-numeric: tabular-nums; }
+.profile-voice-away { margin: 0; color: var(--pf-faint); font-size: 11px; }
+.profile-voice-away[hidden], .profile-duel[hidden] { display: none; }
+.profile-duel { justify-self: start; }
 .profile-dialog .panel-primary { min-height: 44px; border: 0; border-radius: var(--pf-r-btn); background: var(--pf-gold); color: var(--pf-gold-ink); font: 600 14px var(--pf-font); box-shadow: none; text-shadow: none; cursor: pointer; }
 .profile-dialog .panel-primary:hover, .profile-dialog .panel-primary:focus-visible { background: var(--pf-gold-bright); outline: none; }
 .profile-dialog .panel-primary:disabled { background: var(--pf-face); color: var(--pf-faint); filter: none; cursor: default; }
@@ -679,7 +693,7 @@ select {
   .profile-stage-wrap { height: min(280px, 38dvh); }
 }
 @media (pointer: coarse) {
-  .profile-copy, .profile-add { min-height: 40px; }
+  .profile-copy, .profile-add, .profile-voice-mute { min-height: 40px; }
   .profile-icon { width: 40px; height: 40px; }
 }
 .roster-stats-profile { grid-column: 1 / -1; justify-self: start; font-size: 11px; color: var(--accent-text); }
