@@ -54123,12 +54123,22 @@ const pokerPortableChecks = async () => {
         const length = (siteJazz.ends[track] - siteJazz.starts[track]) * 50;
         const gap = (siteJazz.starts[track+1] ?? siteJazz.duration) - siteJazz.ends[track];
         if (!(length>0 && Math.abs(gap-(name==="docks"?15:5))<.05)) return false;
-        return Object.entries({left:2,right:2,bass:2,ride:1,snare:1,kick:1,hat:1,tom:1,crash:1,horn:3}).every(([lane,stride]) => {
+        const lanes={left:2,right:2,bass:2,ride:1,snare:1,kick:1,hat:1,tom:1,crash:1,horn:3};
+        if (name==="fireside") {
+          const kit=cues[name];
+          Object.assign(lanes,{hatClosed:1,hatOpen:1,hatLeft:1,hatHold:1,snareRim:1,snareAccent:1,floor:1,macho:1,hembra:1});
+          if (kit.hatHold.length!==2*kit.hat.length || !kit.hat.every((t,i)=>kit.hatHold[2*i]===t && kit.hatOpen.includes(kit.hatHold[2*i+1]))) return false;
+          if (kit.crash.length!==1 || kit.crash[0]<=kit.hatOpen.at(-1)) return false;
+          if (!kit.hatLeft.every(t=>kit.hatClosed.includes(t) || kit.hatOpen.includes(t))) return false;
+          if (![...kit.snareRim,...kit.snareAccent].every(t=>kit.snare.includes(t))) return false;
+        }
+        return Object.entries(lanes).every(([lane,stride]) => {
           const events = cues[name][lane];
           Object.assign(cueDetail, {lane, count:events.length, index:null});
           if (name==="docks" && ["bass","ride","snare","kick","hat","tom","crash"].includes(lane)) return events.length === 0;
           if (name==="joy" && lane==="horn") return events.length === 0;
-          if ((lane==="tom" || lane==="crash") && !["fourway","shadows","joy"].includes(name)) return events.length === 0;
+          if (name==="fireside" && lane==="ride") return events.length === 0;
+          if ((lane==="tom" || (lane==="crash" && name!=="fireside")) && !["fourway","shadows","joy"].includes(name)) return events.length === 0;
           if (!events.length || events.length % stride) return false;
           const piano=lane==="left" || lane==="right";
           let chords=0;
