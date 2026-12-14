@@ -115,7 +115,21 @@
     for (let s = 0; s < FUD_SLOTS; s++) for (let n = 0; n < FUD_STAGES; n++) halls.push(Object.freeze({ zone: `byzantine-keep.hfud${s}s${n}`, x: FUD_X + 160 * (1 + s * FUD_STAGE_MAX + n), z: 0 }));
     // And the way out, after the last slot's rooms (keep-fud-stages.js `END`).
     halls.push(Object.freeze({ zone: "byzantine-keep.hfudend", x: FUD_X + 160 * (1 + FUD_SLOTS * FUD_STAGE_MAX), z: 0 }));
-    return Object.freeze({ "keep-yard": Object.freeze(yard), "keep-halls": Object.freeze(halls) });
+    const sets = { "keep-yard": Object.freeze(yard), "keep-halls": Object.freeze(halls) };
+    // The prototype has no public route or World Map entry. Only an opted-in page
+    // needs its local coordinate frames, including on the way back from ₿IFRÖST.
+    if (window.location && ["1", "btcu"].includes(new URLSearchParams(window.location.search).get("wip"))) {
+      LANDS.btcu = "Bitcoin University";
+      const campus = [];
+      for (let col = -3; col <= 3; col++) for (let row = -2; row <= 2; row++) {
+        const zone = col || row ? `btcu.c${col + 3}r${row + 2}` : "btcu";
+        campus.push(Object.freeze({ zone, x: col * FRAME_SPAN, z: row * FRAME_SPAN }));
+        PARENTS[zone] = "bifrost.chamber";
+        JOINED[zone] = "btcu";
+      }
+      sets.btcu = Object.freeze(campus);
+    }
+    return Object.freeze(sets);
   })();
   const ORIGINS = new Map();
   for (const set of Object.values(FRAME_SETS)) for (const f of set) ORIGINS.set(f.zone, f);
@@ -128,7 +142,7 @@
    *  middle added back (`offsetOf`), are in one set of coordinates. */
   const sharedFrame = (a, b) => {
     const fa = ORIGINS.get(a), fb = ORIGINS.get(b);
-    return !!fa && !!fb && (keepPlace(a) || a) === (keepPlace(b) || b);
+    return !!fa && !!fb && groupOf(a) === groupOf(b);
   };
   /** The zone of the area in `set` that (x, z) reports from: `current` while it is still within its own area. */
   const frameZone = (set, x, z, current) => {
