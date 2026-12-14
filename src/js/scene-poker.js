@@ -1301,32 +1301,38 @@
     }else pilot.turnToward(r.z-r.d/2+1,1.4,-r.x);
     hud.toast(chair.chaiseExtension?"Use Action again to lie down · move to stand":"Move or use the sectional to stand");
   };
+  // The rooftop's ground under a point for feet at `feet`: the ice, the deck and its furniture, the lift's car, the glass
+  // vault and its cornice, and below them the walkways and the water.
+  const roofGround = (x,z,feet,radius) => {
+    const rail=BL.highRollerIce;
+    if(feet>=rail.topY-.02 && rail.onTop(x,z))return rail.topY;
+    // The casino walkway runs underneath the front of the ice slab and the lift bridge.
+    const r=BL.pokerSalons;
+    if(r.onDeck(x,z))return Math.max(r.ROOMS[2].y,salons.high.bear.surfaceAt(x,z,feet),BL.highRollers.furnitureTop(x,z,feet));
+    if(r.onBridge(x,z))return r.ROOMS[2].y;
+    if(r.inShaft(x,z))return salons.car.position.y;
+    if(BL.pokerTerrace.contains(x,z))return 0;
+    if(!inWalls(x,z) && overSill(x,z,radius)){
+      // At the north joint the cap meets the ice rail. A walker can
+      // retrace the step from either side without dropping behind it.
+      const b=BL.pokerTreasuryLayout.bounds;
+      if(z>b.z1 && z<-BL.pokerVault.WALL_Z && x>=b.x0 && x<=b.x1 && feet>=rail.topY-.02)
+        return rail.topY;
+      return BL.pokerVault.FOOT;
+    }
+    if(overWater(x,z))return BL.pokerFloor.TOP;
+    if(nearGround(x,z)){const h=walkGround(x,z);return h>-Infinity?h:BL.pokerFloor.TOP;}
+    return roofHeight(x,z);
+  };
   const ground = (x,z,from,to,actor) => {
-    if(actor && actor!==avatar)return 0;
+    // Another player's Ooga, and its pet flying or falling beside it, stands on the rooftop by its own height, wherever
+    // this page's Ooga is: never on the casino floor under the glass.
+    if(actor && actor!==avatar)
+      return Number.isFinite(from) && from>=BL.pokerVault.FOOT-BL.pilot.WALK.step ? roofGround(x,z,from,actor.bodyRadius) : 0;
     if(salon<0 && journey && x>BL.pokerRailway.edge)return 0;
     if(liftRide?.passenger)return salons.car.position.y;
     if(liftRide || tubeRise>0)return avatar.root.position.y-avatar.baseY;
-    if(roofLevel() || roofApproach()){
-      const rail=BL.highRollerIce,feet=from ?? avatar.root.position.y-avatar.baseY;
-      if(feet>=rail.topY-.02 && rail.onTop(x,z))return rail.topY;
-      // The casino walkway runs underneath the front of the ice slab and the lift bridge.
-      const r=BL.pokerSalons;
-      if(r.onDeck(x,z))return Math.max(r.ROOMS[2].y,salons.high.bear.surfaceAt(x,z,feet),BL.highRollers.furnitureTop(x,z,feet));
-      if(r.onBridge(x,z))return r.ROOMS[2].y;
-      if(r.inShaft(x,z))return salons.car.position.y;
-      if(BL.pokerTerrace.contains(x,z))return 0;
-      if(!inWalls(x,z) && overSill(x,z,avatar.bodyRadius)){
-        // At the north joint the cap meets the ice rail. A walker can
-        // retrace the step from either side without dropping behind it.
-        const b=BL.pokerTreasuryLayout.bounds;
-        if(z>b.z1 && z<-BL.pokerVault.WALL_Z && x>=b.x0 && x<=b.x1 && feet>=rail.topY-.02)
-          return rail.topY;
-        return BL.pokerVault.FOOT;
-      }
-      if(overWater(x,z))return BL.pokerFloor.TOP;
-      if(nearGround(x,z)){const h=walkGround(x,z);return h>-Infinity?h:BL.pokerFloor.TOP;}
-      return roofHeight(x,z);
-    }
+    if(roofLevel() || roofApproach())return roofGround(x,z,from ?? avatar.root.position.y-avatar.baseY,avatar.bodyRadius);
     if(salon<0 && avatar){
       const feet=Number.isFinite(from)?from:avatar.root.position.y-avatar.baseY;
       if(onChapelRoof(x,z,feet))return chapelRoofAt(x,z);

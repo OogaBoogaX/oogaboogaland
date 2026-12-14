@@ -22,6 +22,18 @@ The page is static with four live feeds: the mempool.space socket (`mempool.js`)
 - No console noise. The suite fails a check if the console is not clean.
 - Testing follows the Testing section. Never weaken or skip a check.
 
+## Before you build: what exists and what is in flight
+
+Many people's agents work on this repository at once. Before editing anything for a new piece of work (not a follow-up inside a PR you already own), find out whether it is built, being built, or would collide with something being built, and tell the person what you found before you start.
+
+1. **What exists.** Search the code and docs for the feature's words (`grep -rn` over `src/`, `worker/`, `docs/` and this file) and the history (`git log --oneline -S '<name>'`, `git log --oneline --grep '<word>'`). This file's Repository and Modules tables name most systems; a "new" idea is often a flag, a debug key or a module already listed there.
+2. **What is in flight.** Read the open PRs, drafts included, and the open issues: `gh pr list --state open --search '<words>'` and `gh issue list --state open --search '<words>'`, then `gh pr list --state open --json number,title,author,isDraft,files` for every open PR's files. Search more than one wording.
+3. **What you would touch.** List the files you expect to change and compare them with those PRs' files. Sharing a file is not by itself a conflict, but sharing one of the hotspots (`scene-hub.js`, `crew.js`, `director.js`, `net.js`, `hud.js`, `pilot.js`, `src/style.css`, `worker/src/room.js`, `worker/src/protocol.js`) with an open PR means reading that PR's diff (`gh pr diff N`) before planning.
+4. **Tell the person, then let them choose.** If an open PR or issue does the same work, overlaps it, or changes the code you would build on, stop and say so: name it, its author, whether it is a draft, and what overlaps. Offer the choices: build on it (a PR against its branch, or a comment there offering help), coordinate in that PR first, or pick other work. Never duplicate an open PR's work, edit its branch, or race it without the person's say, and their say is not a maintainer's: work another contributor has claimed is theirs to share. If nothing overlaps, say that in one line and go on.
+5. **Claim the work.** Open the draft PR at the first commit (Ground rules) and fill in its **Scope** (the template's): the systems and files it touches and the PRs and issues it overlaps. Large or Ask first work is claimed earlier, by its issue. A draft with no activity for two weeks may be asked whether it is still going; until its author answers, it is still theirs.
+
+Watchtower comments on any open PR, draft or ready, that shares files with another open PR, listing them; a PR's own agent reads that comment and coordinates as in step 4.
+
 ## Repository
 
 | Path | What it is |

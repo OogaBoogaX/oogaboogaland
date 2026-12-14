@@ -5,6 +5,22 @@ Sending only your own Ooga? Say so under "What this changes" and delete the rest
 
 ## What this changes
 
+## Scope
+
+<!--
+Fill this in when you open the draft and keep it current: other contributors'
+agents read it to see what you are working on.
+- Systems: the scenes, modules or Worker parts it touches.
+- Files: the main files it changes, hotspots (scene-hub.js, crew.js, director.js,
+  net.js, hud.js, style.css, worker/src/room.js...) first.
+- Overlaps: open PRs and issues that touch the same work or files, and what you
+  agreed with them; "None found" once you have looked (AGENTS.md, Before you build).
+-->
+
+- Systems:
+- Files:
+- Overlaps:
+
 ## Which lane
 
 - [ ] Go ahead: my own Ooga, a bug fix, a performance or accessibility fix, or a docs correction
