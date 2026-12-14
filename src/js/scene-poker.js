@@ -184,13 +184,13 @@
         // The floor's chip and deal throttle is longer than the gap between two folds.
         if (nearest === last && deal.folds > folds) {
           const p = pokerPlaces[nearest];
-          panel.tableSound("fold", deal.folds - folds, heardAt(p), panTo(p));
+          panel.tableSound("fold", deal.folds - folds, onRugAt(p, "poker"), panTo(p));
         }
         if (nearest === last && quiet <= 0) {
           const kind = deal.riffles > riffles ? "riffle" : landed > chipsIn ? "chip" : deal.cards > cards ? "card" : "";
           if (kind) {
-            const p = pokerPlaces[nearest], gain = heardAt(p);
-            if (gain > .02) panel.tableSound(kind,1,gain,panTo(p));
+            const p = pokerPlaces[nearest], gain = heardAt(p), onRug = onRugAt(p, "poker");
+            if (onRug > .02) panel.tableSound(kind,1,onRug,panTo(p));
             if (!calm && nearest < hallCount) evening.power[nearest] = Math.max(evening.power[nearest], (kind === "card" ? .085 : .17)*gain);
             quiet = .14;
           }
@@ -2576,6 +2576,20 @@
   const tablesInEar = () => !!avatar && !leaving && !liftRide && (roofLevel() || salon < 0 && !outdoors());
   // Table place `t` where the room is heard from (EAR), and its side of the view.
   const heardAt = t => tablesInEar() ? fadeAt(t, EAR.x, EAR.y || 0, EAR.z) : 0;
+  // A table's sounds (its chips, cards and dealer) are for whoever stands on its rug (`kind`'s, poker-high-rollers.js's
+  // RUGS; the hall's tables are heard as if theirs lay there too): full on it, gone RUG_EDGE past its edge, so the
+  // couches and aisles between the tables keep them out. Its players' voices still carry by `fadeAt`.
+  const RUG_EDGE = 0.6;
+  const onRugAt = (t, kind) => {
+    const rug = BL.highRollers.RUGS[kind];
+    if (!tablesInEar() || Math.abs((EAR.y || 0) - (t.y || 0)) > 1.5) return 0;
+    const dx = EAR.x - t.x, dz = EAR.z - t.z, c = Math.cos(t.yaw || 0), s = Math.sin(t.yaw || 0);
+    const u = (dx * c - dz * s) / rug.a, v = (dx * s + dz * c) / rug.b, r = Math.hypot(u, v);
+    if (r <= 1) return 1;
+    // How far past the edge, in metres: the oval's excess over the steepness of its measure there.
+    const past = (r - 1) * r / Math.hypot(u / rug.a, v / rug.b);
+    return past >= RUG_EDGE ? 0 : Math.cos(past / RUG_EDGE * Math.PI / 2) ** 2;
+  };
   const panTo = t => .78 * BL.math.clamp(((t.z-EAR.z)*EAR.fx - (t.x-EAR.x)*EAR.fz) / Math.max(3, Math.hypot(t.x-EAR.x, t.z-EAR.z)), -1, 1);
   const heardNear = [], nearDist = new Float64Array(22), nearPick = [];
   let followedTable = -1;
@@ -5640,11 +5654,10 @@
     // The table sounds (poker-hud.js, while Table sounds is checked): what the dealer and the chips of the table the
     // visitor sits at or looks at did since the last frame. A table first heard is taken as it stands.
     const soundAt = panel.focused || watching || seatedUi.shown ? selected : -1;
-    // How loud that table plays here: full seated at it, else by distance as its voices are (`fadeAt`), so its sounds
-    // and voices grow faint together across the room.
+    // How loud that table plays here: full seated at it, else on its rug (`onRugAt`).
     let tableLevel = 1, tablePan = 0;
-    if (blackjack?.active) { if (blackjack.seat < 0) { const t = blackjackPlaces[blackjack.table]; tableLevel = heardAt(t); tablePan = panTo(t); } }
-    else if (soundAt >= 0 && !seated) { const t = pokerPlaces[soundAt]; tableLevel = heardAt(t); tablePan = panTo(t); }
+    if (blackjack?.active) { if (blackjack.seat < 0) { const t = blackjackPlaces[blackjack.table]; tableLevel = onRugAt(t, "blackjack"); tablePan = panTo(t); } }
+    else if (soundAt >= 0 && !seated) { const t = pokerPlaces[soundAt]; tableLevel = onRugAt(t, "poker"); tablePan = panTo(t); }
     panel.setTableLevel(tableLevel, tablePan);
     if (soundAt >= 0) {
       const dl = gameTables[soundAt].deal, landed = chips.tables[soundAt].landed;

@@ -12,6 +12,9 @@
     places.push(tablePlace("poker",places.length,x,centerZ+row*rowGap/2,0));
   const blackjackPlaces=[1,-1].map((row,i)=>tablePlace("blackjack",i,blackjackX,centerZ+row*rowGap/2,Math.PI/2));
   places.push(...blackjackPlaces);
+  // Each table's rug, an oval of semi-axes `a` across the table and `b` along it (scene-poker.js plays a table's sounds
+  // to a visitor on it).
+  const RUGS=Object.freeze({poker:Object.freeze({a:4.56*1.5,b:3.51*1.5}),blackjack:Object.freeze({a:4.56*1.25,b:3.51*1.25})});
   const near=(x,z)=>places.find(q=>Math.abs(q.x-x)<(q.yaw?3.65:4.25) && Math.abs(q.z-z)<(q.yaw?4.25:3.65));
   const bronze="#4e403c",champagne="#c2a778",walnut="#543c36";
   const oval=(a,b,profile,color,segments,emissive=0)=>{
@@ -392,7 +395,7 @@
     const base=tableBase(lite),pokerChair=clubChair("#774854","#905f68",lite),bjChair=clubChair("#395c55","#56766b",lite);
     const blackjack=BL.blackjackFloor.build(blackjackPlaces,{...kit,chair:bjChair,base},lite,false);
     const pokerTables=[];
-    const rugs=[1.5,1.25].map((scale,i)=>carpet(4.56*scale,3.51*scale,i===1,lite));
+    const rugs=[RUGS.poker,RUGS.blackjack].map((r,i)=>carpet(r.a,r.b,i===1,lite));
     const standZ=[PM.DEALER_Z-1.2,BL.blackjackFloor.DEALER_Z-1.2];
     const lamps=standZ.map(z=>readingLamp(lite,z));
     const apron=oval(PM.TOP_A,PM.TOP_B,[[.984,.686],[1.002,.69],[1.002,.716],[.986,.724]],champagne,lite?24:48);
@@ -1037,5 +1040,5 @@
     const showStaff=on=>{operator.root.visible=on;for(const porter of porters)porter.root.visible=on;};
     return {car,rugHeight:rug.position.y,liftPose,plantFeet,guardDoor,callButton,porters,guards,showStaff,disposeStaff};
   };
-  BL.highRollers={build,lift,near,places,tableTop,furnitureTop};
+  BL.highRollers={build,lift,near,places,RUGS,tableTop,furnitureTop};
 })();
