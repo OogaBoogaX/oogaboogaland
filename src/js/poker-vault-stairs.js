@@ -3,7 +3,7 @@
   "use strict";
   const BL=window.BL, M=BL.models, S=BL.scene;
   const half=1.30, tread=.32, bronze="#a07b4f", stone="#304e50", rim="#b99865";
-  const cores=[], floors=[];
+  const cores=[], floors=[], upper=-14.4, lower=-27.6;
   const deck=(x0,x1,z0,z1,y)=>{
     const p={x0,x1,z0,z1,y};floors.push(p);return p;
   };
@@ -14,11 +14,16 @@
     const top=deck(x-half,x+half,-27.5,-24.9,.04);
     const connector=deck(x-half,x+half,-37,-35.9,-3.2);
     const landings=[deck(low,high,-35.9,-33.2,-3.2),deck(low,high,-29.04,-26.44,-5.5),
-      deck(Math.min(low,innerEdge),Math.max(high,innerEdge),-35.9,-33.2,-7.8),deck(low,high,-27.44,-24.84,-11.1),
-      deck(Math.min(x-half,innerEdge),Math.max(x+half,innerEdge),-35.9,-33.2,-14.4)];
+      deck(low,high,-35.9,-33.2,-7.8),deck(low,high,-27.44,-24.84,-11.1),
+      deck(Math.min(low,innerEdge),Math.max(high,innerEdge),-35.9,-33.2,upper),
+      deck(low,high,-27.44,-24.84,-17.7),deck(low,high,-35.9,-33.2,-21),
+      deck(low,high,-27.44,-24.84,-24.3),
+      deck(Math.min(x-half,innerEdge),Math.max(x+half,innerEdge),-35.9,-33.2,lower)];
     const flights=[];
     for(const [cx,z,y,end,n] of [[x,-27.5,.04,-3.2,18],[outer,-33.2,-3.2,-5.5,13],
-      [x,-29.04,-5.5,-7.8,13],[outer,-33.2,-7.8,-11.1,18],[x,-27.44,-11.1,-14.4,18]]){
+      [x,-29.04,-5.5,-7.8,13],[outer,-33.2,-7.8,-11.1,18],[x,-27.44,-11.1,upper,18],
+      [outer,-33.2,upper,-17.7,18],[x,-27.44,-17.7,-21,18],
+      [outer,-33.2,-21,-24.3,18],[x,-27.44,-24.3,lower,18]]){
       const dir=cx===x?-1:1, zz=z+dir*tread*n;
       const p={x0:cx-half,x1:cx+half,z0:Math.min(z,zz),z1:Math.max(z,zz),y,start:z,dir,n,rise:(end-y)/n};
       floors.push(p);flights.push(p);
@@ -93,7 +98,7 @@
           }
         }
       }
-      const shell=shells[index],bottom=core.landings[4].y-.18,top=.08;
+      const shell=shells[index],bottom=lower-.18,top=.08;
       // Frames and panes share their opening extents. The inner face admits each basement
       // landing and the rear face opens into the dry gallery connector.
       const pane=(x0,x1,z0,z1,y0,y1)=>{
@@ -107,7 +112,7 @@
       pane(shell.x0,shell.x1,shell.z1-.025,shell.z1+.025,bottom,top);
       pane(inner-.025,inner+.025,core.landings[0].z1,shell.z1,bottom,top);
       let base=bottom;
-      for(const landing of [core.landings[4],core.landings[2]]){
+      for(const landing of [core.landings[8],core.landings[4]]){
         pane(inner-.025,inner+.025,shell.z0,landing.z1,base,landing.y);
         base=landing.y+2.7;
       }
@@ -138,5 +143,5 @@
     for(const x of [p.x0,p.x1])box(glass,x-.025,x+.025,p.z0,p.z1,p.y,-.5,"#7bada6");
     install(frame);install(glass,true);return root;
   };
-  BL.pokerVaultStairs=Object.freeze({heightAt,ceilingAt,clear,inMouth,cutout,shells,build});
+  BL.pokerVaultStairs=Object.freeze({upper,lower,heightAt,ceilingAt,clear,inMouth,cutout,shells,build});
 })();

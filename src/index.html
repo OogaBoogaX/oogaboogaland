@@ -2282,6 +2282,32 @@
               <details class="poker-rules"><summary>How to play</summary><p>Make the best five-card hand from your two private cards and the five community cards. Check when no bet is owed, call to match, raise to increase the bet, or fold to leave this hand.</p><p>The bet amount is your total for this round. Presets only choose an amount. All-ins create side pots; ties split pots. Banana chips are free, have no cash value and cannot be bought, transferred or redeemed. No rake.</p><p>Walk the floor asks before giving up your seat. At casino and practice tables, leaving before the hand ends folds your hand, even if you’re all in. You lose the chips you’ve bet. Your chair opens immediately and your unbet chips return to your balance.</p><p>Live contributions and betting turns have a 90-second deadline. If it expires, the hand cancels and committed chips return. Signed-in recovery works on the same browser and device: reconnect before the deadline. Anonymous local-service keys are lost on reload. Use Forget recovery after standing to remove saved keys.</p><p>Voice follows the table you watch. Walking returns to floor voice. Spectators can join table conversations; private cards remain hidden.</p></details></div></section>
         <div class="poker-sheet-content"></div>
       </dialog>
+      <dialog class="htlc-card" id="den-dive" aria-labelledby="dive-title">
+        <header><small></small><button type="button" data-surface>Surface</button></header>
+        <section aria-live="polite">
+          <h3 id="dive-title"></h3>
+          <p></p>
+          <details hidden><summary></summary><output></output></details>
+        </section>
+        <div><button type="button" data-site="-1">‹ Prev</button><button type="button" data-scan>Scan</button><button type="button" data-site="1">Next ›</button></div>
+        <div><button type="button" data-whale>Call Leviathan</button><button type="button" data-play>Replay block</button></div>
+      </dialog>
+      <dialog class="htlc-card" id="den-quantum" aria-labelledby="den-quantum-title">
+        <small>IDEAL SIMULATION</small>
+        <h3 id="den-quantum-title">Can a second Hadamard gate undo the first?</h3>
+        <p>Each lamp shows one result.</p>
+        <div><button type="button" data-gates="1" aria-pressed="true">One H</button><button type="button" data-gates="2" aria-pressed="false">Two H gates</button></div>
+        <div><button type="button" data-measure>Measure 100 times</button></div>
+        <section aria-live="polite">
+          <div><strong data-zeros>0 → —</strong><strong data-ones>1 → —</strong></div>
+          <p data-result>Each lamp on the ring shows one trial.</p>
+        </section>
+        <details><summary>What could change for Bitcoin?</summary>
+          <div><button type="button" data-topic="0">Signatures</button><button type="button" data-topic="1">Mining</button><button type="button" data-topic="2">Defenses</button></div>
+          <p data-answer aria-live="polite">Which part relies on a secret key?</p>
+        </details>
+        <div><button type="button" data-close>Back to gallery</button></div>
+      </dialog>
       <dialog class="htlc-card" id="den-suite" aria-labelledby="den-suite-title">
         <h3 id="den-suite-title"></h3>
         <section data-suite-body></section>
@@ -3617,6 +3643,12 @@
   <script src="js/poker-holiday.js" data-defer="poker"></script>
   <script src="js/poker-western-tree.js" data-defer="poker"></script>
   <script src="js/poker-models.js" data-defer="poker"></script>
+  <script src="js/poker-reef.js" data-defer="poker"></script>
+  <script src="js/poker-ocean-life.js" data-defer="poker"></script>
+  <script src="js/poker-ocean-models.js" data-defer="poker"></script>
+  <script src="js/poker-ocean-dive.js" data-defer="poker"></script>
+  <script src="js/poker-ocean.js" data-defer="poker"></script>
+  <script src="js/poker-quantum.js" data-defer="poker"></script>
   <script src="js/poker-basement.js" data-defer="poker"></script>
   <script src="js/poker-suites.js" data-defer="poker"></script>
   <script src="js/poker-deal.js" data-defer="poker"></script>

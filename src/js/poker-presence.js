@@ -66,7 +66,7 @@
   };
   // Spend the finite body pool on the visible bank, nearest first. Give an
   // incumbent two metres of slack so neighbours at the cutoff keep their rigs.
-  const nearby = (limit, listener, camera = null) => {
+  const nearby = (limit, listener, camera = null, worldY = null) => {
     const people = [], range = new Float64Array(limit);
     return (remotes, bodies, visible) => {
       const eye = listener();
@@ -75,7 +75,7 @@
       people.length = 0;
       for (const rec of remotes.values()) {
         if (!rec.body || !visible(rec)) continue;
-        const x = rec.x-eye.x, y = rec.y-eye.y, z = rec.z-eye.z, d2 = x*x+y*y+z*z;
+        const x = rec.x-eye.x, y = (worldY ? worldY(rec.x, rec.y, rec.z) : rec.y)-eye.y, z = rec.z-eye.z, d2 = x*x+y*y+z*z;
         let j = people.length;
         // Even with the incumbent allowance a distant arrival cannot make the cut.
         if (j === limit && d2 >= (range[j-1]+2)**2) continue;

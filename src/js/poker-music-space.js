@@ -69,7 +69,7 @@
     ["shadows", "In Shadows", "trumpet", nomads, 78, "electric", "sticks"],
     ["rain", "Rain at the Detective Agency", "trumpet", otomusu, 72, "upright", "brushes"],
     ["joy", "Joy", null, peters, 184, "upright", "sticks"],
-    ["fireside", "Fireside Jazz on a Snowy Night", "muted", otomusu, 81, "upright", "brushes"],
+    ["fireside", "Fireside Jazz on a Snowy Night", "trumpet", otomusu, 81, "upright", "brushes"],
     ["docks", "Night on the Docks - Sax", "sax", macLeod, 0, null, null]
   ].map(([key,title,horn,credit,bpm,bass,kit]) => Object.freeze({ key, title, horn, ...credit, bpm, bass, kit }));
   function jazzSlot(time) {

@@ -2459,9 +2459,6 @@
       buttons.push(put(trumpet,valve,.034,height,z));
     }
     trumpet.geometry=M.characterGeometry(M.merge(...horn));
-    const mute=putPart(trumpet,M.turnedX(lathe([[.048,0],[.086,.046],[.098,.086],[.097,.106],
-      [.09,.113],[.045,.113],[.031,.14],[.029,.162],[.016,.162],[.016,.12],[0,.12]],
-      t=>t<.42?nickel:t<.79?steel:ebony,.53,24),halfPi),bellX,bellY,.98);
     // Concert pitch to B-flat fingerings, low bits first, index to ring.
     // On tenor the next three bits operate the lower stack.
     const lower=[7,5,6,3,1,2,0,7],valves=[5,6,3,1,2,0,6,3,1,2,0,3],upper=[1,2,0,1,2,0,6,3,1,2,0,3];
@@ -2740,8 +2737,6 @@
       // the horn 18 ticks before the next entrance, even after a seek.
       lowerHorn=feel.lowerHorn;lowCarry=feel.lowCarry;
       feel.hornFree=Math.max(sitting,lowerHorn,breath*.48);
-      mute.visible=feel.mutedHorn && up>.24;
-      mute.scale.z=ease((up-.24)/.45);
       const duration=i<0?0:a[i+1]-a[i],age=i<0?0:t-a[i];
       const sustain=ease((duration-20)/38)*ease(age/26)*ease(-since/24);
       const line=phrase(feel.peaks,t),detail=feel.calm?0:feel.music*up*(1-.86*sitting)*(brassLead?1:1-.74*breath);
@@ -3146,7 +3141,6 @@
       feel.pulse=feel.fourWay || track.key==="joy" || track.key==="fireside";
       feel.shadows=track.key==="shadows";
       feel.swingRide=feel.fourWay || track.key==="swing";
-      feel.mutedHorn=track.horn==="muted";
       feel.horn=score.horn;feel.peaks=peaks[track.key];
       feel.taps=bassTaps[track.key];feel.pianoSpans=pianoLeads[track.key];
       const cues=exchanges[track.key],cue=prior(cues,2,t+14);

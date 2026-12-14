@@ -526,6 +526,18 @@
     const pod=lookoutPod(root,g,lite);
     const galleryWhale=BL.pokerBlueWhale.build(root,g.offshoreWhale,1);
     const guest=BL.pokerBlueWhale.build(root,g.whale,.87);guest.body.visible=false;
+    // Keep the public tank and the gallery whale intact. Restore transient
+    // surface nodes (including the breaching pod) exactly as the visitor left them.
+    const surface=root.children.filter(n=>n!==galleryWhale.body && n!==cover),shown=new Uint8Array(surface.length);
+    let deep=false;
+    const setDeep=on=>{
+      if(deep===on)return;
+      deep=on;
+      for(let i=0;i<surface.length;i++){
+        if(on)shown[i]=surface[i].visible;
+        surface[i].visible=!on && !!shown[i];
+      }
+    };
     let age=12,peak=0,clock=0;
     const visit=value=>{
       if(value<1e9 || age<12 && value<=peak)return;
@@ -538,8 +550,9 @@
       // Interior rooms hide the whole tank. Its poses are analytic on these clocks and resume on the first visible frame.
       if(!root.visible)return;
       const oceanTime=BL.net?.state?.room==="live"?BL.net.serverNow()/1000:clock;
-      pod(camera,oceanTime,calm);
       gallerySwim(galleryWhale,oceanTime,calm);
+      if(deep){cover.visible=false;return;}
+      pod(camera,oceanTime,calm);
       if(tails && !calm)tails(dt);
       // Alternate strikes every half minute, including across hidden frames.
       main.update(clock,calm);
@@ -553,7 +566,7 @@
       }
     };
     update(0,0,false);
-    return {root,cover,visit,update,residents:main.residents,galleryWhale,breach:main.breach,coast,get impactAge(){return main.impactAge;}};
+    return {root,cover,visit,update,setDeep,residents:main.residents,galleryWhale,breach:main.breach,coast,get impactAge(){return main.impactAge;}};
   };
   BL.pokerAquarium=Object.freeze({build,BED,BAY});
 })();

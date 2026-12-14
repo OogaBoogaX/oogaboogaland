@@ -42768,26 +42768,41 @@ scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-
     const lower=gallery && go("s",-39.6,-34.4,-3.2) && go("a",-43,-34.4,-3.2) &&
       go("s",-43,-28,-5.5) && go("d",-39.6,-28,-5.5) && go("w",-39.6,-34.4,-7.8) &&
       go("a",-43,-34.4,-7.8) && go("s",-43,-26,-11.1) && go("d",-39.6,-26,-11.1) && go("w",-39.6,-34.4,-14.4);
-    const lounge=lower && go("d",-34.1,-34.4,-14.4) && go("s",-34.1,-18,-14.4) &&
-      go("d",-8,-18,-14.4) && go("s",-8,2,-14.4) && go("w",-8,-18,-14.4) &&
-      go("a",-34.1,-18,-14.4) && go("w",-34.1,-34.4,-14.4) && go("a",-39.6,-34.4,-14.4);
-    const back=lounge && go("s",-39.6,-26,-11.1) && go("a",-43,-26,-11.1) && go("w",-43,-34.4,-7.8) &&
+    const descend=(x,u,y)=>go(x<u?"a":"d",x,-34.4,y) && go("s",x,-26,y-3.3) &&
+      go(x<u?"d":"a",u,-26,y-3.3) && go("w",u,-34.4,y-6.6);
+    const ascend=y=>go("s",-39.6,-26,y+3.3) && go("a",-43,-26,y+3.3) &&
+      go("w",-43,-34.4,y+6.6) && go("d",-39.6,-34.4,y+6.6);
+    const lounge=lower && descend(-43,-39.6,-14.4) && descend(-43,-39.6,-21) &&
+      go("d",-34.1,-34.4,-27.6) && go("s",-34.1,-18,-27.6) &&
+      go("d",-8,-18,-27.6) && go("s",-8,2,-27.6) && go("w",-8,-18,-27.6) &&
+      go("a",-34.1,-18,-27.6) && go("w",-34.1,-34.4,-27.6) && go("a",-39.6,-34.4,-27.6);
+    const back=lounge && ascend(-27.6) && ascend(-21) &&
+      go("s",-39.6,-26,-11.1) && go("a",-43,-26,-11.1) && go("w",-43,-34.4,-7.8) &&
       go("d",-39.6,-34.4,-7.8) && go("s",-39.6,-28,-5.5) && go("a",-43,-28,-5.5) &&
       go("w",-43,-34.4,-3.2) && go("d",-39.6,-34.4,-3.2) && go("s",-39.6,-25.5,.04);
     const eastUpper=back && go("w",-39.6,-38.5,-3.2) && go("d",27.6,-38.5,-3.2) &&
       go("s",27.6,-34.4,-3.2) && go("d",31,-34.4,-3.2) && go("s",31,-28,-5.5) &&
-      go("a",27.6,-28,-5.5) && go("w",27.6,-34.4,-7.8) && go("a",22,-34.4,-7.8) &&
-      go("s",22,-18,-7.8) && go("w",22,-34.4,-7.8);
-    const eastLower=eastUpper && go("d",31,-34.4,-7.8) && go("s",31,-26,-11.1) &&
-      go("a",27.6,-26,-11.1) && go("w",27.6,-34.4,-14.4) && go("a",22,-34.4,-14.4) &&
-      go("s",22,-18,-14.4);
+      go("a",27.6,-28,-5.5) && go("w",27.6,-34.4,-7.8) && descend(31,27.6,-7.8) &&
+      go("a",22,-34.4,-14.4) && go("s",22,-18,-14.4) && go("w",22,-34.4,-14.4);
+    const eastLower=eastUpper && descend(31,27.6,-14.4) && descend(31,27.6,-21) &&
+      go("a",22,-34.4,-27.6) && go("s",22,-18,-27.6);
     return {east,gallery,lower,lounge,back,eastUpper,eastLower,trace};
   })()`);
   record("Ember Den: a walker descends from the east terrace, crosses the underwater gallery, descends both west private levels, walks into the public aquarium lounge and climbs back",route.back,JSON.stringify(route));
   record("Ember Den: the east stair serves both dry poker floor entrances from the gallery",route.eastLower,JSON.stringify(route));
+  const levels=await b.evaluate(`(()=>{
+    const B=BL.pokerBasement;
+    return B.suites.map(q=>{
+      const y=B.wireY(q.door,q.y,0),head=B.ceilingAt(q.x,0,q.y);
+      return [q.y,head-q.y,y,B.worldY(q.door,y,0),B.floorAt(q.x,0,q.y)];
+    });
+  })()`);
+  record("Ember Den: both decks have double clearance and preserve the four original room door elevations",
+    levels.length===4 && levels.every(([y,h,wire,back,floor],i)=>h>=12 && Math.abs(wire-(i<2?-7.8:-14.4))<.001 &&
+      Math.abs(y-back)<.001 && y===floor),JSON.stringify(levels));
   const views=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,views=[];
-    for(const feet of [-7.8,-14.4])for(const east of [false,true]){
+    for(const feet of [-14.4,-27.6])for(const east of [false,true]){
       const x=east?21:-33,yaw=east?-Math.PI/2:Math.PI/2;
       d.pilot.navigate({position:{x,y:feet,z:0},yaw,pitch:.02,dist:2.3});
       __ooga.advance(.3,.05);
@@ -42813,8 +42828,8 @@ scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-
     stairHops.slice(0,2).every(v=>v.head<=-.5+.001 && v.eye<=-.5-.21),JSON.stringify(stairHops));
   const hops=await b.evaluate(`(()=>{
     const scene=BL.scenes.poker,d=scene.debug,a=d.pilot.player,rows=[];
-    for(const floor of [-7.8,-14.4]){
-      d.pilot.navigate({position:{x:21,y:floor,z:0},yaw:-Math.PI/2,pitch:.95,dist:6});
+    for(const floor of [-14.4,-27.6]){
+      d.pilot.navigate({position:{x:21,y:floor,z:0},yaw:-Math.PI/2,pitch:1.29,dist:16});
       __ooga.advance(.2,.04);
       a.hopV=BL.crew.JUMP_SPEED;
       let peak=floor,eye=-Infinity,lamps=true;
@@ -42824,16 +42839,116 @@ scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-
         const active=scene.renderOpts.lights,expected=BL.pokerBasement.lighting(floor);
         for(let k=0;k<expected.length;k++)if(active[k]!==expected[k])lamps=false;
       }
-      rows.push({floor,peak,eye,land:a.root.position.y-a.baseY,lamps});
+      rows.push({floor,peak,eye,lid:BL.pokerBasement.ceilingAt(21,0,floor),land:a.root.position.y-a.baseY,lamps});
     }
     return rows;
   })()`);
   record("Ember Den: jumping in either east suite lands on its own floor and keeps its underground lamps",
     hops.every(v=>v.peak>v.floor+.4 && v.peak<v.floor+2 && Math.abs(v.land-v.floor)<.03 && v.lamps),JSON.stringify(hops));
   record("Ember Den: a high trailing camera stays below each fixed suite ceiling during a jump",
-    hops.every(v=>v.eye<=v.floor+6-.21),JSON.stringify(hops));
+    hops.every(v=>Math.abs(v.lid-v.floor-12.6)<.001 && v.eye<=v.lid-.21),JSON.stringify(hops));
   record("Ember Den: all four suite windows can be viewed from beside the table with a stable outward camera",
     views.every((v,i)=>v.distance>.05 && v.facing>.05 && v.label==="Poker Suite P"+(i+1)),JSON.stringify(views));
+  const seats=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,a=d.pilot.player,rows=[];
+    for(const [x,y,z] of [[-26.3,-14.4,36.6],[14.3,-27.6,36.6],[-26.85,-27.6,38.5],[14.86,-14.4,38.5]]){
+      d.pilot.navigate({position:{x,y,z},yaw:Math.PI,pitch:0,dist:3.2});__ooga.advance(.4,.04);
+      d.pilot.action();__ooga.advance(.65,.05);
+      const s=a.camp.seat,p=d.camera.position,q=d.camera.target,range=Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z);
+      d.pilot.action();__ooga.advance(.6,.04);
+      const pos=a.root.position;
+      rows.push({seat:s?.place?.label,deck:s?.floor===y,range,stood:!a.camp.seat && Math.hypot(pos.x-x,pos.y-a.baseY-y,pos.z-z)<.08});
+    }
+    return rows;
+  })()`);
+  record("Ember Den: both whale windows offer chairs and sofas with a clear view and a return to the same deck",
+    seats.every((s,i)=>s.seat===(i<2?"Ocean chair":"Whale gallery sofa") && s.deck && s.range>.05 && s.stood),JSON.stringify(seats));
+  const sea=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.ocean),o=root.ocean;
+    const {life,models,schools}=o,whale=life.leviathan.body;
+    const kinds=new Set(life.shoal.map(v=>v.kind)),sample=t=>o.update(.1,t,false);
+    sample(900);const start=whale.position.x,sub=models.subs[0].position.x,angle=models.turbines[0].rotation.z;
+    const pool=o.pools[0],drift=pool.rotation.y;
+    sample(958);
+    const moving=pool.rotation.y!==drift && pool.geometry.imageSurface?.blend==="add" &&
+      o.pools.every(n=>n.geometry===pool.geometry) && o.pools.some(n=>n.position.y<-27) && o.pools.some(n=>n.position.y>-15);
+    const crossing=whale.visible && whale.position.x>start && whale.position.z-6.3*1.74>46 &&
+      models.subs[0].position.x!==sub && models.turbines[0].rotation.z!==angle;
+    sample(1042);const hidden=!whale.visible;
+    o.stats({inflow:3200,recent:[{txid:"sample",value:10100000000}]},1100);
+    for(let i=0;i<60;i++)sample(1100+i/10);
+    const busy=schools.filter(n=>n.visible).length,visitor=o.visitor;
+    for(let i=0;i<60;i++)sample(1200+i/10);
+    const stale=!o.visitor && !o.fresh && schools.filter(n=>n.visible).length<busy;
+    o.replay(3,1300);sample(1304);const dim=o.rehearsal && o.dim<.7 && o.scatter>.55;
+    o.block(900100,1305);o.block(900100,1309);sample(1312);
+    const shock=!o.rehearsal && o.age===7 && models.wave.visible && models.wave.scale.x>2;
+    sample(1317);const lock=models.links[0].position.y<-34 && models.links[1].glow>1;
+    sample(1322);const burst=schools.every(n=>n.visible) && models.links[0].position.y===-32.5;
+    sample(1331);const end=!models.wave.visible && o.dim===1 && !schools[24].visible;
+    o.update(.1,1312,true);const calm=!models.wave.visible && o.scatter===0 && o.dim===1;
+    const fixed=pool.rotation.y;
+    o.update(.1,1321,true);
+    return {moving,still:pool.rotation.y===fixed,crossing,hidden,kinds:kinds.size,lights:o.pools.length,drones:models.bots.length,busy,visitor,stale,dim,shock,lock,burst,end,calm};
+  })()`);
+  record("Ember Den: the tide carries the Leviathan past seven new species and the turbine city",
+    sea.crossing && sea.hidden && sea.kinds===7 && sea.lights>0 && sea.drones===3,JSON.stringify(sea));
+  record("Ember Den: refracted light shares one surface across both decks and holds still with reduced motion",
+    sea.moving && sea.still,JSON.stringify(sea));
+  record("Ember Den: mempool currents respond to arrivals, attract predators and expire",
+    sea.busy>=18 && sea.visitor && sea.stale,JSON.stringify(sea));
+  record("Ember Den: a new block takes over a rehearsal once, scatters the shoal and locks the link before the tide settles",
+    sea.dim && sea.shock && sea.lock && sea.burst && sea.end && sea.calm,JSON.stringify(sea));
+  const experiment=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.quantum),panel=document.getElementById("den-quantum");
+    d.pilot.navigate({position:{x:-6,y:-27.6,z:-7.9},yaw:Math.PI,pitch:0,dist:3});__ooga.advance(.45,.05);
+    d.pilot.action();
+    const rows=[],lamps=root.children.filter(n=>Math.abs(n.position.y+27.582)<.0001 && n.position.x===-6 && n.position.z===0);
+    for(const button of panel.querySelectorAll("[data-gates]")){
+      button.click();panel.querySelector("[data-measure]").click();
+      const [a,b]=Array.from(panel.querySelectorAll("strong"),n=>Number(n.textContent.split(" ").pop()));
+      rows.push([panel.open,a,b,lamps.filter(n=>n.geometry===lamps[0].geometry).length]);
+    }
+    const lessons=new Set();
+    for(const b of panel.querySelectorAll("[data-topic]")){b.click();lessons.add(panel.querySelector("[data-answer]").textContent);}
+    const copy=[panel.textContent,...lessons].join(" ");
+    panel.close();return {rows,lessons:lessons.size,lamps:lamps.length,clear:!/quantum/i.test(copy) && /simulation/i.test(copy)};
+  })()`);
+  record("Ember Den: both circuits light the corresponding 100 lamps and offer three Bitcoin lessons",
+    experiment.clear && experiment.lamps===100 && experiment.lessons===3 && experiment.rows.length===2 &&
+    experiment.rows.every(([open,a,b,n],i)=>open && a===n && a+b===100 && (i===0?a>0 && b>0:a===100)),JSON.stringify(experiment));
+  await b.sleep(100);
+  await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug;
+    d.pilot.navigate({position:{x:-6,y:-27.6,z:41},yaw:Math.PI,pitch:0,dist:3});
+    BL.sound.setMuted(false);__ooga.advance(.45,.05);
+  })()`);
+  await b.key(" ");
+  await b.sleep(250);
+  const survey=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,o=d.poker.terrace.root.children.find(n=>n.ocean).ocean,p=document.getElementById("den-dive");
+    const press=q=>p.querySelector(q).click(),sites=new Set(),records=new Set();
+    if(!p.open)return {open:false};
+    press("[data-whale]");__ooga.advance(.2,.04);
+    const call=o.life.leviathan.body.visible;
+    press("[data-play]");__ooga.advance(.2,.04);
+    for(let i=0;i<21;i++){
+      if(i)press("[data-scan]");
+      press("[data-scan]");__ooga.advance(.12,.04);
+      sites.add(o.dive.region);
+      if(!p.querySelector("details").hidden)records.add(p.querySelector("output").textContent);
+    }
+    __ooga.advance(2.3,.05);
+    const x=o.models.gates[0].position.x,body=d.pilot.player,at=body.root.position,eye=d.camera.position.y;
+    const cues=o.cues;BL.sound.setMuted(true);__ooga.advance(.4,.05);
+    const quiet=o.cues===cues;
+    press("[data-surface]");
+    return {call,sites:sites.size,records:records.size,count:o.dive.count,halo:o.models.halo.filter(n=>n.visible).length,x,cues,quiet,eye,y:at.y-body.baseY,closed:!p.open};
+  })()`);
+  record("Ember Den: the survey reaches all seven sites, inspects the four headers and opens Genesis without moving the player",
+    survey.call && survey.sites===7 && survey.records===4 && survey.count===21 && survey.halo===21 && survey.x<-10 &&
+    survey.eye<-55 && Math.abs(survey.y+27.6)<.01 && survey.closed,JSON.stringify(survey));
+  record("Ember Den: the survey uses pooled audio and honors mute",survey.cues>0 && survey.quiet,JSON.stringify(survey));
 }}]});
 scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfront", why: "playthrough: the marble promenade runs from either end of the terrace to the vault's sealed walls", run: async b => {
   const lap=await b.evaluate(`(()=>{

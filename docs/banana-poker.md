@@ -714,7 +714,7 @@ when several players come in together.
 | In Shadows | Trumpet | Electric | Sticks |
 | Rain at the Detective Agency | Trumpet | Upright | Brushes |
 | Joy | Rest | Upright | Sticks |
-| Fireside Jazz on a Snowy Night | Muted trumpet | Upright | Brushes |
+| Fireside Jazz on a Snowy Night | Trumpet | Upright | Brushes |
 | Night on the Docks - Sax | Tenor sax | Rest | Rest |
 
 The keyboard covers piano and the electric piano part on the closing duet.

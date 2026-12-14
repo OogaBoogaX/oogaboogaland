@@ -2,31 +2,80 @@
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene;
-  const west=-35.8,east=23.8,rear=-34,front=34,upper=-7.8,lower=-14.4,top=-1.8;
-  const voidWest=-16,voidEast=4,voidBack=-11,voidFront=11;
-  const suites=[],solids=[],balcony={x:-6,z:0,hx:10,hz:11};
-  const green="#203c35",walnut="#47332a",gold="#b99759",red="#723d43",marble="#374940";
+  const west=-35.8,east=23.8,rear=-34,front=46,top=-1.8;
+  const {upper,lower}=BL.pokerVaultStairs,clearance=top-upper;
+  // The room's suite admission contract uses the original two floor elevations.
+  // Convert only the Den footprint below the connector, before pose interpolation.
+  const inShaft=(x,z)=>x>=-45 && x<=33 && z>=-40 && z<=front;
+  const wireY=(x,y,z)=>y>=-3.2 || !inShaft(x,z)?y:
+    y>=upper?-3.2+(y+3.2)*4.6/11.2:-7.8+(y-upper)*.5;
+  const worldY=(x,y,z)=>y>=-3.2 || !inShaft(x,z)?y:
+    y>=-7.8?-3.2+(y+3.2)*11.2/4.6:upper+(y+7.8)*2;
+  const suites=[],solids=[],rim=[],cx=-6,rx=7.5,rz=13.5,tau=2*Math.PI;
+  const green="#112e39",walnut="#49262b",gold="#d6a458",red="#823444",marble="#122837";
+  const pearl="#e8d7b8",bronze="#935c32",honey="#ffdc93";
+  // The railing, the edge of the stone, the floor query and the camera sweep all
+  // use the same facets. Each eighth ends on a corner or the middle of a side.
+  for(let i=0;i<64;i++){
+    const a=i*tau/64,c=Math.cos(a),s=Math.sin(a),k=Math.max(Math.abs(c),Math.abs(s));
+    rim.push({x:cx+rx*c,z:rz*s,outerX:cx+10*c/k,outerZ:14*s/k});
+  }
+  for(let i=0;i<rim.length;i++){
+    const p=rim[i],q=rim[(i+1)%rim.length],dx=q.x-p.x,dz=q.z-p.z,len=Math.hypot(dx,dz);
+    p.nx=dz/len;p.nz=-dx/len;
+  }
+  const inside=(x,z)=>{
+    if(Math.abs(x-cx)>=rx || Math.abs(z)>=rz)return false;
+    for(let i=0;i<rim.length;i++){
+      const p=rim[i];
+      if((x-p.x)*p.nx+(z-p.z)*p.nz>=0)return false;
+    }
+    return true;
+  };
+  const crossesRim=(ax,az,bx,bz,r)=>{
+    if(Math.min(ax,bx)>cx+rx+r || Math.max(ax,bx)<cx-rx-r ||
+      Math.min(az,bz)>rz+r || Math.max(az,bz)<-rz-r)return false;
+    let start=0,end=1;
+    for(let i=0;i<rim.length;i++){
+      const p=rim[i],a=(ax-p.x)*p.nx+(az-p.z)*p.nz-r,b=(bx-p.x)*p.nx+(bz-p.z)*p.nz-r;
+      if(a>=0 && b>=0)return false;
+      if(a>=0)start=Math.max(start,a/(a-b));
+      if(b>=0)end=Math.min(end,a/(a-b));
+      if(start>=end)return false;
+    }
+    return true;
+  };
   const rect=(x0,x1,z0,z1,y)=>({x:(x0+x1)/2,z:(z0+z1)/2,hx:(x1-x0)/2,hz:(z1-z0)/2,y});
   for(const y of [upper,lower])for(const left of [true,false]){
     const x0=left?west:6,x1=left?-18:east,door=left?x1:x0,sign=left?-1:1,x=(x0+x1)/2;
     suites.push({x0,x1,door,sign,x,y,label:"Poker Suite P"+(suites.length+1)});
     const face=door+sign*.4;
     for(const z of [-12,12]) solids.push(rect(x0,x1,z-.15,z+.15,y));
-    for(const [a,b] of [[-12,-1.2],[1.2,12]])solids.push(rect(face-.1,face+.1,a,b,y));
+    for(const [a,b] of [[-12,-1.2],[1.2,12]])solids.push(rect(face-.18,face+.18,a,b,y));
     solids.push(rect(x-BL.pokerModels.TABLE_HX,x+BL.pokerModels.TABLE_HX,-BL.pokerModels.TABLE_HZ,BL.pokerModels.TABLE_HZ,y));
     for(const s of BL.pokerModels.SEATS)solids.push(rect(x+s.tuckX-.30,x+s.tuckX+.30,s.tuckZ-.30,s.tuckZ+.30,y));
   }
   // Use the same placement for the furnishings and their walk blocks on either level.
   const furniture=[];
   const furnish=(kind,x,y,z,yaw,hx,hz)=>{
-    furniture.push({kind,x,y,z,yaw});
-    solids.push(rect(x-hx,x+hx,z-hz,z+hz,y));
+    const solid=rect(x-hx,x+hx,z-hz,z+hz,y);
+    furniture.push({kind,x,y,z,yaw,solid});solids.push(solid);
   };
-  for(const x of [-11,-1]){
-    furnish("sofa",x,lower,0,x===-11?Math.PI:0,.60,2);
-    for(const z of [-4.8,4.8])furnish("armchair",x,lower,z,z<0?Math.PI/2:-Math.PI/2,.48,.45);
+  // Keep the whole compass walkable. Conversation groups face each other
+  // across the window bays, clear of the central vista and the glass itself.
+  const lounges=[cx-19,cx+19],seatZ=38.5,span=(east-west)/10,windowSpan=(east-west)/9;
+  for(const y of [upper,lower])for(let j=1;j<10;j++){
+    const x=west+j*span,u=west+j*windowSpan;
+    solids.push(rect(x-.31,x+.31,rear,rear+.57,y));
+    if(j<9)solids.push(rect(u-.31,u+.31,front-.59,front,y));
   }
-  furnish("lowTable",-6,lower,0,0,.5,.9);
+  for(const y of [upper,lower])for(const x of lounges){
+    for(const side of [-1,1]){
+      furnish("sofa",x+side*3,y,seatZ,side<0?Math.PI:0,.60,2);
+      furnish("armchair",x+side*1.3,y,seatZ-3,Math.PI/2,.48,.45);
+    }
+    furnish("lowTable",x,y,seatZ,0,.5,.9);
+  }
   for(const q of suites){
     const x=q.x+q.sign*5.8;
     furnish("armchair",x,q.y,9.2,q.sign<0?Math.PI:0,.45,.48);
@@ -35,9 +84,16 @@
   // The central fixture lights both storeys. Each private floor uses the two table lamps
   // on its own side of the slab, so lights from the other floor never shine through it.
   const floorLamps=[upper,lower].map(y=>new Float32Array([
-    -6,lower+6.8,0,18,2.65,1.86,1.16,0,
+    cx,y+6,0,21,2.9,2.06,1.32,0,
     (west-18)/2,y+3.3,0,12,2.4,1.72,1.1,0,
-    (east+6)/2,y+3.3,0,12,2.4,1.72,1.1,0
+    (east+6)/2,y+3.3,0,12,2.4,1.72,1.1,0,
+    cx,y+4.3,-22,16,2.4,1.64,.96,0,
+    cx,y+4.3,24,17,2.4,1.64,.96,0,
+    lounges[0],y+4,seatZ,13,1.94,1.28,.76,0,
+    lounges[1],y+4,seatZ,13,1.94,1.28,.76,0,
+    cx,y+4,42,15,.46,1.36,1.76,0,
+    west+7,y+4,-24,14,1.2,1.44,1.56,0,
+    east-7,y+4,-24,14,1.2,1.44,1.56,0
   ]));
   const lighting=feet=>floorLamps[feet<(upper+lower)/2?1:0];
   // Select the supporting slab throughout the air above it. The center opens to the lower lounge.
@@ -45,12 +101,12 @@
   const floorAt=(x,z,y)=>{
     if(x<west || x>east || z<rear || z>front)return -Infinity;
     const level=levelAt(y);
-    return level===upper && x>voidWest && x<voidEast && z>voidBack && z<voidFront ? lower : level;
+    return level===upper && inside(x,z) ? lower : level;
   };
   const ceilingAt=(x,z,feet)=>{
     const floor=floorAt(x,z,feet);
     if(floor===-Infinity)return Infinity;
-    return floor===lower && !(x>voidWest && x<voidEast && z>voidBack && z<voidFront)?upper-.60:top;
+    return floor===lower && !inside(x,z)?upper-.60:top;
   };
   // Called on a supported private floor, with the walker's feet in hall coordinates.
   const areaAt=(x,z,y)=>{
@@ -60,19 +116,20 @@
       if(Math.abs(suite.y-y)<.4 && Math.abs(z)<12 && x>=suite.x0 && x<=suite.x1 &&
         (x-suite.door)*suite.sign>.4)return suite.label;
     }
-    if(Math.abs(y-lower)<.4 && x>=voidWest && x<=voidEast && z>=voidBack && z<=voidFront)return "Aquarium Lounge";
+    if(Math.abs(y-lower)<.4 && inside(x,z))return "Aquarium Lounge";
     return Math.abs(y-upper)<.4?"Upper Poker Gallery":"Lower Poker Gallery";
   };
   const doorway=(x,r)=>x>west+.4+r && x<west+3-r || x>east-3+r && x<east-.4-r;
-  const clear=(ax,az,bx,bz,y,r)=>{
+  const clear=(ax,az,bx,bz,y,r,occupied=null)=>{
     y=floorAt(ax,az,y)===lower?lower:levelAt(y);
     if(y===-Infinity)return false;
     const enters=(az<rear)!==(bz<rear);
     if(enters && !doorway(ax+(bx-ax)*(rear-az)/(bz-az),r))return false;
     if(Math.min(az,bz)<rear && (!doorway(az<rear?ax:bx,r) || Math.min(az,bz)<rear-1.9+r))return false;
-    if(bx<west+.18+r || bx>east-.18-r || bz>front-.18-r || bz<rear+r+.14 && !doorway(bx,r))return false;
-    if(y>lower+1 && BL.pokerModels.crosses(ax,az,bx,bz,r,balcony))return false;
-    for(const f of solids)if(Math.abs(f.y-y)<.4 && BL.pokerModels.crosses(ax,az,bx,bz,r,f))return false;
+    const wall=Math.abs(bz)>12 ? .33 : .18;
+    if(bx<west+wall+r || bx>east-wall-r || bz>front-.34-r || bz<rear+r+.32 && !doorway(bx,r))return false;
+    if(y>lower+1 && crossesRim(ax,az,bx,bz,r+.07))return false;
+    for(const f of solids)if(f!==occupied && Math.abs(f.y-y)<.4 && BL.pokerModels.crosses(ax,az,bx,bz,r,f))return false;
     return true;
   };
   const buildSteps=function* (renderer){
@@ -83,65 +140,333 @@
       n.scale.x=sx;n.scale.z=sz;S.addChild(root,n);return n;
     };
     const box=(x0,x1,y0,y1,z0,z1,color,list=parts)=>list.push(M.box({w:x1-x0,h:y1-y0,d:z1-z0,color,emissive:.29,offset:{x:(x0+x1)/2,y:(y0+y1)/2,z:(z0+z1)/2}}));
-    const beam=(x,y,z,xx,yy,zz,width,color)=>parts.push(M.beam(x,y,z,xx,yy,zz,width,color,.32));
-    const floor=(x0,x1,z0,z1,y,h)=>box(x0,x1,y-h,y,z0,z1,marble);
-    floor(west,east,rear,front,lower,.6);
-    floor(west,east,rear,voidBack,upper,.6);floor(west,east,voidFront,front,upper,.6);
-    floor(west,voidWest,voidBack,voidFront,upper,.6);floor(voidEast,east,voidBack,voidFront,upper,.6);
-    box(west,east,top,top+.32,rear,front,"#3e3933");
-    for(const [x,z,xx,zz] of [[voidWest,voidBack,voidWest,voidFront],[voidEast,voidBack,voidEast,voidFront],
-      [voidWest,voidBack,voidEast,voidBack],[voidWest,voidFront,voidEast,voidFront]]){
-      const n=Math.ceil(Math.hypot(x-xx,z-zz)/1.6);
-      for(const h of [.28,1.08])beam(x,upper+h,z,xx,upper+h,zz,.06,gold);
-      for(let i=0;i<n;i++){const t=i/n,px=x+(xx-x)*t,pz=z+(zz-z)*t;beam(px,upper,pz,px,upper+1.1,pz,.07,gold);}
+    const mesh=BL.pokerMarble.staticMesh,lite=renderer.kind==="canvas2d";
+    const face=(geo,points,color,e=.29)=>M.face(geo,points.map(p=>M.pushVert(geo,...p)),BL.math.hexToRgb(color),{emissive:e});
+    const beam=(a,b,w,c,e=.34)=>M.beam(...a,...b,w,c,e);
+    // A long backing face can paint over nearby tiles on Canvas. Give the
+    // underside short faces there and leave the finished floor as the only top.
+    const ceiling=(x0,x1,z0,z1,y)=>{
+      const g=M.geometry();
+      for(let x=x0;x<x1;x+=4)for(let z=z0;z<z1;z+=4){
+        const X=Math.min(x+4,x1),Z=Math.min(z+4,z1);
+        face(g,[[x,y,z],[X,y,z],[X,y,Z],[x,y,Z]],marble);
+      }
+      parts.push(g);
+    };
+    // Cut the corners off each flag and set a contrasting lozenge in the joint.
+    // Reuse the two wings and end fields across floors, including the ceiling below.
+    const field=(w,d,cols,rows)=>{
+      const floor=M.geometry(),u=w/cols,v=d/rows,t=.24;
+      for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
+        const x=i*u,z=j*v,X=x+u,Z=z+v;
+        const color=(i+j)%2?"#25404e":"#324e5a";
+        if(lite){
+          face(floor,[[x,0,z],[x,0,Z],[X,0,Z],[X,0,z]],color);
+          continue;
+        }
+        face(floor,[[x+t,0,z],[x,0,z+t],[x,0,Z-t],[x+t,0,Z],[X-t,0,Z],[X,0,Z-t],[X,0,z+t],[X-t,0,z]],color);
+        for(const [a,b] of [[x,z],[X,Z],[x,Z],[X,z]]){
+          const left=a===x?t:-t,down=b===z?t:-t;
+          const p=[[a,0,b],[a,0,b+down],[a+left,0,b]];
+          if(left*down<0)p.reverse();
+          face(floor,p,(i+j)%2?bronze:gold,.48);
+        }
+      }
+      floor.polishedStone=true;
+      return mesh(floor);
+    };
+    const slab=(x0,x1,z0,z1,cols,rows)=>{
+      const tiles=field(x1-x0,z1-z0,cols,rows);
+      for(const y of [lower,upper]){
+        if(lite)ceiling(x0,x1,z0,z1,y-.6);
+        else box(x0,x1,y-.6,y-.012,z0,z1,marble);
+        add(tiles,x0,y,z0);
+      }
+    };
+    slab(west,east,rear,-14,24,8);slab(west,east,14,front,24,13);
+    slab(west,cx-10,-14,14,8,12);slab(cx+10,east,-14,14,8,12);
+    // A pressure window fills the entire lower atrium. Collision stays flat.
+    box(cx-10,cx+10,lower-.08,lower-.014,-14,14,"#207799",windows);
+    if(lite)ceiling(west,east,rear,front,top);
+    else box(west,east,top,top+.32,rear,front,marble);
+    yield* BL.buildTasks.pause(slice);
+    // The soffit and fascia return around the oval. The two brass lips frame a
+    // luminous band of cut glass, visible from the lower approach in both directions.
+    const deck=M.geometry(),rail=[];
+    for(let i=0;i<rim.length;i++){
+      const p=rim[i],q=rim[(i+1)%rim.length];
+      const at=(p,h)=>[p.x,upper+h,p.z],out=(p,h)=>[p.outerX,upper+h,p.outerZ];
+      face(deck,[at(p,0),at(q,0),out(q,0),out(p,0)],i%2?"#456669":"#3a565f");
+      face(deck,[at(q,-.6),at(p,-.6),out(p,-.6),out(q,-.6)],marble);
+      for(const [h,k,c,e] of [[-.60,-.49,bronze,.4],[-.49,-.43,honey,.92],[-.43,-.16,i%2?"#166875":"#389498",.56],
+        [-.16,-.10,honey,.92],[-.10,0,gold,.42]])face(deck,[at(p,h),at(q,h),at(q,k),at(p,k)],c,e);
+      const mid=h=>[(p.x+q.x)/2,upper+h,(p.z+q.z)/2];
+      rail.push(beam(at(p,0),at(p,1.02),.058,gold),beam(at(p,1.04),at(q,1.04),.083,gold),
+        beam(at(p,.15),at(q,.15),.065,bronze),beam(at(p,.93),at(q,.93),.027,honey,.86));
+      if(!lite)for(const end of [p,q])rail.push(beam(at(end,.54),mid(.16),.032,gold),beam(at(end,.54),mid(.94),.032,gold));
+      if(i%4===2)rail.push(M.moved(M.lathe({segments:8,profile:[[.09,0],[.12,.08],[.08,.18],[0,.22]],color:honey,emissive:.95}),p.x,upper+1.06,p.z));
     }
+    add(mesh(deck));
+    const brass=M.merge(...rail);brass.tintedMetal=.38;add(mesh(brass));
+    yield* BL.buildTasks.pause(slice);
+    // Inlaid brass runners tie the rose to the stair and whale galleries.
+    // Each tip ends in a split lozenge, leaving the threshold itself flat.
+    if(!lite){
+      const runner=M.geometry();
+      for(const side of [-1,1]){
+        const x=side*2.14;
+        for(const [a,b,c] of [[-.32,.32,marble],[-.26,-.20,gold],[.20,.26,gold]]){
+          const h=c===gold?.011:.006;
+          face(runner,[[x+a,h,-4],[x+a,h,4],[x+b,h,4],[x+b,h,-4]],c,.43);
+        }
+        for(let j=-3;j<=3;j++){
+          const z=j*1.1;
+          face(runner,[[x,.012,z-.32],[x-.135,.012,z],[x,.012,z+.32],[x+.135,.012,z]],j%2?gold:pearl,.46);
+        }
+      }
+      const strip=mesh(runner);
+      for(const y of [lower,upper])for(const z of [-26,-18,18,26,34,42])add(strip,cx,y,z);
+    }
+    // A compass rose in book-matched stone. The mirrored rose overhead is
+    // recessed between turned rings, like the dial of a marine chronometer.
+    const rose=M.geometry(),polar=(a,r)=>[r*Math.cos(a),0,r*Math.sin(a)];
+    // Sixteen radial braces pick up the corners of the pressure frame.
+    const edge=a=>{
+      const c=Math.cos(a),s=Math.sin(a),k=Math.max(Math.abs(c),Math.abs(s));
+      return [10*c/k,0,14*s/k];
+    };
+    for(let i=0;i<96;i++){
+      const a=tau*i/96,b=tau*(i+1)/96;
+      if(i%6===0)parts.push(beam(polar(a,5.62).map((v,k)=>k===0?v+cx:k===1?lower-.09:v),
+        edge(a).map((v,k)=>k===0?v+cx:k===1?lower-.09:v),.18,bronze,.57));
+      for(const [r,s,c] of [[0,3.97,"#0d2835"],[3.97,4.07,gold],[4.07,4.4,i%4?marble:pearl],
+        [4.4,4.5,bronze],[4.5,5.18,i%2?"#23626c":"#33818a"],[5.18,5.3,honey],[5.3,5.6,marble],[5.6,5.67,gold]]){
+        if(!r)continue;
+        const pts=[polar(b,r),polar(b,s),polar(a,s)];
+        if(r)pts.push(polar(a,r));
+        face(rose,pts,c,c===honey?.86:.4);
+      }
+    }
+
+    for(let i=0;i<16;i++){
+      const a=i*tau/16,r=i%2?2.61:i%4?3.36:3.92;
+      for(const side of [-1,1]){
+        const points=[polar(a,.54),polar(a,r),polar(a+side*Math.PI/16,1.29)];
+        if(side>0)points.reverse();
+        if(!lite)for(const p of points)p[1]=.006;
+        face(rose,points,side>0?bronze:honey,.56);
+      }
+    }
+    const dial=mesh(rose);
+    add(dial,cx,lower+.012);
+    const overhead=add(dial,cx,top-.03,0,0,1.22,1.22);
+    overhead.rotation.x=Math.PI;if(lite)overhead.depthBias=-1.5;
+    const crown=M.lathe({segments:64,profile:[[6.98,0],[6.98,-.14],[6.86,-.23],[6.77,-.24],[6.74,-.36],
+      [6.61,-.36],[6.54,-.23],[6.45,-.18],[6.43,0]].reverse(),color:t=>t<.48?bronze:honey,emissive:.59});
+    add(mesh(crown),cx,top);
+    // Gilt ribs run out from the crown to the rail's outline above the suites.
+    for(let i=0;i<rim.length;i+=2){
+      const p=rim[i],q=rim[(i+2)%rim.length],a=i*tau/rim.length;
+      const pt=[p.x,top-.19,p.z];
+      parts.push(beam([cx+6.94*Math.cos(a),top-.15,6.94*Math.sin(a)],pt,.105,gold),
+        beam(pt,[q.x,top-.19,q.z],.14,honey,.78));
+    }
+    const steps=[];
+    for(let i=0;i<4;i++){
+      const x=(i-2)*.24,h=(i-1.5)*.17;
+      steps.push(beam([x,h,0],[x+.24,h,0],.064,honey,.9));
+      if(i<3)steps.push(beam([x+.24,h,0],[x+.24,h+.17,0],.064,honey,.9));
+    }
+    const stairs=mesh(M.merge(...steps));
     for(const y of [upper,lower]){
       yield* BL.buildTasks.pause(slice);
-      const lid=y+6;
-      // The suite windows look into the same basin as the public front gallery.
-      // Fit the jambs, curtain pleats and rails inside the solid side-wall envelope.
+      const lid=y+clearance;
+      // Continuous glazing on the four elevations. The stairs pass through
+      // the two end bays at the back, between the existing solid jambs.
       for(const x of [west+.09,east-.09]){
-        for(const [a,b] of [[rear,-10.8],[10.8,front]])box(x-.09,x+.09,y,lid,a,b,green);
-        box(x-.09,x+.09,y,y+.70,-10.8,10.8,green);
-        box(x-.09,x+.09,lid-.52,lid,-10.8,10.8,green);
-        for(let bay=0;bay<4;bay++){
-          const a=-10.8+5.4*bay,b=a+5.4;
-          box(x-.024,x+.024,y+.70,lid-.52,a+.07,b-.07,"#73aaa5",windows);
-          box(x-.09,x+.09,y+.70,lid-.52,a,a+.07,gold);
-          box(x-.09,x+.09,y+.70,lid-.52,b-.07,b,gold);
-        }
-        for(const h of [y+.70,lid-.59])box(x-.089,x+.089,h,h+.07,-10.8,10.8,gold);
-        for(const sign of [-1,1])for(let j=0;j<5;j++){
-          const z=sign*(10.6-j*.14),cx=x+(x<0?1:-1)*(.048+.016*(j%2));
-          box(cx-.023,cx+.023,y+.76,lid-.54,z-.074,z+.074,j%2?red:"#562c37");
-          box(cx-.025,cx+.025,y+2.22,y+2.28,z-.074,z+.074,gold);
+        box(x-.025,x+.025,y+.19,lid-.14,rear,front,"#77dadd",windows);
+        for(const h of [y,lid-.14])box(x-.09,x+.09,h,h+.14,rear,front,green);
+        box(x-.09,x+.09,y+.14,y+.20,rear,front,gold);
+        for(let i=0;i<=12;i++){
+          const z=rear+i*(front-rear)/12;
+          box(x-.086,x+.086,y,lid,z-.058,z+.058,gold);
         }
       }
-      for(const [a,b] of [[west,west+.4],[west+3,east-3],[east-.4,east]])box(a,b,y,lid,rear,rear+.18,green);
+      for(const [a,b] of [[west,west+.4],[west+3,west+3.3],[east-3.3,east-3],[east-.4,east]])box(a,b,y,lid,rear,rear+.18,green);
+      for(const z of [rear+.09,front-.09]){
+        const inset=z<0?3.3:0,a=west+inset,b=east-inset;
+        box(a,b,y+.19,lid-.14,z-.024,z+.024,"#77dadd",windows);
+        for(const h of [y,lid-.14])box(a,b,h,h+.14,z-.09,z+.09,green);
+        box(a,b,y+.14,y+.20,z-.09,z+.09,gold);
+      }
       for(const x of [west+.4,east-3])box(x,x+2.6,y+3.2,lid,rear,rear+.18,walnut);
-      box(west,east,y,y+.52,front-.18,front,green);
-      box(west,east,y+.52,lid-.4,front-.09,front-.04,"#73aaa5",windows);
-      box(west,east,lid-.4,lid,front-.18,front,green);
-      for(const h of [y+.46,lid-.43])box(west,east,h,h+.11,front-.29,front,gold);
-      for(let x=west;x<east;x+=4.8){
-        box(x,x+.13,y+.5,lid-.39,front-.21,front,gold);
-        // Tie the pleats at the mullions, keeping the middle of each whale window clear.
-        if(x<west+1 || x>east-1)continue;
-        for(let j=-3;j<=3;j++){
-          const xx=x+j*.13,depth=j%2?.31:.38;
-          box(xx-.07,xx+.07,y+.54,lid-.42,front-depth,front-.17,j%2?"#7c2033":"#b33c46");
-          box(xx-.075,xx+.075,y+2.1,y+2.24,front-depth-.03,front-.16,gold);
+      for(const x of [west+1.7,east-1.7]){
+        add(stairs,x,y+3.7,rear+.23);
+        for(const side of [-1,1]){
+          const u=x+side*1.39;
+          box(u-.08,u+.08,y+4.18,lid,rear+.18,rear+.29,gold);
+          parts.push(beam([u,y+8.25,rear+.22],[x,y+11.8,rear+.22],.08,honey,.76),
+            beam([u,y+8.25,rear+.22],[x,y+5.8,rear+.22],.08,honey,.76));
         }
-        box(x-.61,x+.61,lid-.77,lid-.44,front-.42,front-.19,red);
-        box(x-.64,x+.64,lid-.82,lid-.76,front-.44,front-.18,gold);
+        for(const side of [-1,1]){
+          const u=x+side*1.39;
+          box(u-.08,u+.08,y,y+4.19,rear+.18,rear+.29,gold);
+          for(let j=0;j<3;j++){
+            const v=x+side*(.31+j*.19);
+            box(v-.084,v+.084,y+4.2,y+5.5-j*.28,rear+.18,rear+.24,gold);
+          }
+        }
+        box(x-1.47,x+1.47,y+4.12,y+4.22,rear+.18,rear+.31,gold);
       }
-      for(let x=west+4;x<east-4;x+=3.2){
-        for(const h of [.35,1.24,5.42])box(x,x+3.13,y+h,y+h+.07,rear+.18,rear+.26,gold);
-        for(const xx of [x,x+3.08])box(xx,xx+.05,y+.35,lid-.51,rear+.18,rear+.25,gold);
-        box(x+.21,x+2.91,y+1.47,lid-.77,rear+.18,rear+.22,"#2a5045");
+      for(const z of [-22,24,seatZ]){
+        // Shallow gold-edged coffers leave the full height above the walking lines.
+        for(const side of [-1,1]){
+          const zz=z+side*4.6;
+          box(west,east,lid-.23,lid,zz-.16,zz+.16,walnut);
+          box(west,east,lid-.25,lid-.22,zz-.11,zz+.11,gold);
+        }
+      }
+      for(const side of [-1,1]){
+        const x=cx+side*10;
+        for(const [a,b] of [[rear,-14],[14,front]]){
+          box(x-.17,x+.17,lid-.27,lid,a,b,green);
+          box(x-.1,x+.1,lid-.29,lid-.27,a,b,gold);
+          for(const t of [0,.23]){
+            const u=x+side*t;
+            box(u-.052,u+.052,y+.001,y+.009,a,b,gold);
+          }
+        }
       }
     }
-    // Reuse a single woven field for the four rooms and the public conversation group.
+    // Opposed ribs grow from the suite walls into a ribbed canopy at
+    // each end of the atrium. Clear the head of the arch even in third person.
+    const vault=[],inlay=M.geometry(),stepsPerArch=lite?8:20;
+    for(const side of [-1,1]){
+      const at=(t,z,trim=0)=>{
+        const a=t*Math.PI/2;
+        return [side*(12.31-trim)*Math.cos(a),4.66+(7.57-trim)*Math.sin(a),z];
+      };
+      for(let j=0;j<stepsPerArch;j++){
+        const t=j/stepsPerArch,u=(j+1)/stepsPerArch;
+        for(const depth of [-1,1]){
+          const a=at(t,depth*.28),b=at(u,depth*.28);
+          vault.push(beam(a,b,.18,bronze),beam(at(t,depth*.28,.12),at(u,depth*.28,.12),.043,honey,.89));
+          const bow=v=>at(v,depth*(.28+2.7*Math.sin(Math.PI*v)),.04);
+          vault.push(beam(bow(t),bow(u),.07,gold,.64));
+          if(j%2===1)vault.push(beam(a,bow(t),.031,gold,.5));
+        }
+        face(inlay,[at(t,-.26,.033),at(t,.26,.033),at(u,.26,.033),at(u,-.26,.033)],j%2?"#18556a":"#15787d",.62);
+        if(j%2===0)vault.push(beam(at(t,-.32,.06),at(t,.32,.06),.068,gold,.75));
+      }
+      // A turned drop where each branch leaves its bracket.
+      vault.push(M.moved(M.lathe({segments:10,profile:[[0,3.65],[.145,3.93],[.104,4.4],[.27,4.51],[.28,4.84],[0,4.96]],
+        color:t=>t<.56?honey:bronze,emissive:.73}),side*12.21,0,0));
+    }
+    const arcade=mesh(M.merge(inlay,...vault));
+    for(const z of [-10.3,10.3])add(arcade,cx,upper,z);
+    // Fluted, fan-shaped vaults spread along the outer cheeks of the aperture.
+    const cheeks=[],shells=M.geometry();
+    for(const side of [-1,1])for(let j=0;j<rim.length/2;j++){
+      const a=(j-rim.length/4)*tau/rim.length,b=a+tau/rim.length;
+      const at=(t,h,inset)=>[side*(rx+inset)*Math.cos(t),h,rz*Math.sin(t)];
+      const mount=t=>[side*12.32,5.83,Math.sin(t)*10.7];
+      const fold=(a,t,d)=>{
+        const p=mount(a),q=at(a,12.63,d),u=1-Math.cos(t*Math.PI/2);
+        return [p[0]*(1-u)+q[0]*u,p[1]+(q[1]-p[1])*Math.sin(t*Math.PI/2),p[2]*(1-u)+q[2]*u];
+      };
+      const n=lite?4:10;
+      for(let k=0;k<n;k++){
+        const t=k/n,u=(k+1)/n;
+        const p=fold(a,t,.16),q=fold(a,u,.16);
+        if(j%2===0)cheeks.push(beam(p,q,.078,gold,.6));
+        if(j%4===0)cheeks.push(beam(fold(a,t,.3),fold(a,u,.3),.027,honey,.86));
+        if(k===n-1)face(shells,[p,q,fold(b,u,.16),fold(b,t,.16)],j%2?"#186676":"#113f53",.65);
+      }
+    }
+    add(mesh(M.merge(shells,...cheeks)),cx,lower);
+    yield* BL.buildTasks.pause(slice);
+    // Scalloped arcades. The front bays have open spandrels to the water.
+    // On the blind walls a fan of leaded glass catches the light behind each rib.
+
+    const arch=(blind)=>{
+      const frame=[],glass=M.geometry(),half=span/2;
+      const arc=(a,r=1,d=0)=>[half*r*Math.cos(a),10.03+2.19*r*Math.sin(a),d];
+      const count=lite?10:20;
+      for(let i=0;i<count;i++){
+        const a=i*Math.PI/count,b=(i+1)*Math.PI/count;
+        frame.push(beam(arc(a),arc(b),.18,bronze),beam(arc(a,.944,.035),arc(b,.944,.035),.061,honey,.91));
+        if(blind){
+          const mid=(a+b)/2;
+          face(glass,[[0,10.03,0],arc(a),arc(mid,.76)],i%2?"#7ec7ba":"#267b89",.65);
+          face(glass,[[0,10.03,0],arc(mid,.76),arc(b)],i%2?"#317987":"#164361",.65);
+          face(glass,[arc(a),arc(b),arc(mid,.76)],i%2?"#ffc46b":"#e28e52",.86);
+          frame.push(beam([0,10.03,.02],arc(a,1,.02),.035,gold));
+        }
+      }
+      if(blind){
+        for(let i=0;i<10;i++){
+          const x=(i/5-1)*half,X=x+span/10;
+          face(glass,[[x,.46,0],[X,.46,0],[X,10.03,0],[x,10.03,0]],i%2?"#184457":"#16364b",.44);
+          frame.push(beam([x,.46,.02],[x,10.03,.02],.038,bronze));
+        }
+        for(const h of [.46,10.03])frame.push(beam([-half,h,.04],[half,h,.04],.09,gold));
+        for(const side of [-1,1])for(const h of [.72,1.06]){
+          const tip=[side*half*.83,6.92,.05];
+          frame.push(beam([0,h,.05],tip,.046,gold),beam(tip,[0,10.03,.05],.046,gold));
+        }
+      }
+      frame.push(M.moved(M.bevelBox({w:.34,d:.23,h:.61,bevel:.05,color:gold,emissive:.51}),0,12.24,0));
+      return mesh(M.merge(glass,...frame));
+    };
+    const fan=arch(true),open=arch(false),pier=BL.pokerMarble.column({h:clearance,r:.235});
+    for(const y of [upper,lower]){
+      for(let j=0;j<10;j++){
+        const x=west+(j+.5)*span;
+        if(j<9)add(open,west+(j+.5)*windowSpan,y,front-.19,Math.PI,windowSpan/span);
+        if(j>0 && j<9)add(open,x,y,rear+.21);
+      }
+      for(let j=1;j<10;j++){
+        const x=west+j*span;
+        add(pier,x,y,rear+.26);
+        if(j<9)add(pier,west+j*windowSpan,y,front-.28);
+      }
+      for(const side of [-1,1]){
+        const x=side<0?west+.23:east-.23;
+        const pitch=(front-rear)/12;
+        for(let j=0;j<12;j++)add(open,x,y,rear+(j+.5)*pitch,-side*Math.PI/2,pitch/span);
+        const mid=cx+side*20.9;
+        for(const dir of [-1,1]){
+          for(let j=-1;j<=1;j++)add(fan,mid+j*5.8,y,dir*12.24,dir<0?Math.PI:0,.97,1);
+        }
+      }
+      yield* BL.buildTasks.pause(slice);
+    }
+    // The two lock silhouettes share the door controller's existing availability states.
+    const locks=[false,true].map(shut=>{
+      const c=shut?"#ff9765":"#83efe2",u=shut?0:.24;
+      const loop=[M.bevelBox({w:.43,h:.28,d:.09,bevel:.04,color:c,emissive:.84,offset:{y:-.105}}),
+        beam([0,-.16,.055],[0,-.055,.055],.05,marble)];
+      const tip=i=>[.133*Math.cos(i*Math.PI/12)+u,.15+.143*Math.sin(i*Math.PI/12),0];
+      for(let i=0;i<12;i++)loop.push(beam(tip(i),tip(i+1),.05,c,.84));
+      for(const i of [0,12])loop.push(beam(tip(i),[tip(i)[0],0,0],.05,c,.84));
+      return mesh(M.merge(...loop));
+    });
+    const shell=M.geometry();
+    for(let i=0;i<18;i++){
+      const tip=a=>[2.26*Math.cos(a),1.28*Math.sin(a),0];
+      face(shell,[[0,0,.14],tip(i*Math.PI/18),tip((i+1)*Math.PI/18)],i%2?bronze:honey,.57);
+    }
+    const crest=mesh(shell);
+    for(const q of suites){
+      const x=q.door+q.sign*.4;
+      add(crest,x-q.sign*.18,q.y+4.28,0,-q.sign*Math.PI/2);
+      for(const side of [-1,1]){
+        const z=side*1.35;
+        box(x-.18,x+.18,q.y,q.y+4.24,z-.085,z+.085,gold);
+      }
+      box(x-.21,x+.21,q.y+4.14,q.y+4.26,-2.4,2.4,gold);
+    }
+    // One woven field for the suites and the public window seats.
     // The flat motifs sit a few millimetres apart to keep both renderers free of z-fighting.
     const cloth=M.geometry();
     const weave=(points,y,color)=>{
@@ -170,12 +495,20 @@
         const n=add(mesh,x,y,z,0,scale,scale);n.scale.y=scale;
       }
     };
-    add(rug,-6,lower,0,0,7.4,6.8);
-    chandelier(-6,0,top,1);
+    root.quantum=yield* BL.pokerQuantum.buildSteps(add,lite,slice,cx,top,lower,upper,rx,rz);
+    root.reef=yield* BL.pokerReef.buildSteps(add,lite,slice,{west,east,rear,front});
+    root.ocean=yield* BL.pokerOcean.buildSteps(add,root,lite,slice);
+    for(const y of [upper,lower]){
+      for(const z of [-22,24])chandelier(cx,z,y+clearance-.17,.78);
+      for(const x of lounges){
+        add(rug,x,y,seatZ,0,4.65,4.5);
+        chandelier(x,seatZ,y+clearance-.17,.78);
+      }
+    }
     root.suiteDoors=[];
     for(const q of suites){
       yield* BL.buildTasks.pause(slice);
-      const {x,y,x0,x1,door,sign}=q,v=y+6,face=door+sign*.4;
+      const {x,y,x0,x1,door,sign}=q,v=y+clearance,face=door+sign*.4;
       // The hinge sits on the room side. At ninety degrees both leaves clear the gallery.
       const leaves=[],signs=[];
       for(const side of [-1,1]){
@@ -184,16 +517,18 @@
           M.box({w:.14,h:2.62,d:.82,color:green,offset:{x:0,y:1.57,z:-side*.59}}));
         leaves.push(add(leaf,face,y,side*1.2,-side*sign*Math.PI/2));
       }
-      for(const text of ["AVAILABLE","PRIVATE"]){
-        const plaque=BL.pokerIce.line("P"+(root.suiteDoors.length+1)+" "+text,.053,gold,renderer.kind==="canvas2d");
-        const n=add(plaque.geometry,face-sign*.16,y+3.68,0,-sign*Math.PI/2);n.visible=!signs.length;signs.push(n);
+      for(const lock of locks){
+        const n=add(lock,face-sign*.21,y+3.7,0,-sign*Math.PI/2);n.visible=!signs.length;signs.push(n);
       }
       root.suiteDoors.push({leaves,signs});
       for(const z of [-12,12])box(x0,x1,y,v,z-.15,z+.15,green);
       for(const [a,b] of [[-12,-1.2],[1.2,12]]){
         box(face-.10,face+.10,y,v,a,b,green);
-        for(const h of [.26,1.2,5.65])box(face-.13,face+.13,y+h,y+h+.055,a,b,gold);
-        for(let z=a+.9;z<b-.3;z+=1.6)box(face-.12,face+.12,y+1.22,y+5.67,z,z+.04,gold);
+        for(const h of [.26,1.2,5.65,6.1,12.18])box(face-.13,face+.13,y+h,y+h+.055,a,b,gold);
+        for(let z=a+.9;z<b-.3;z+=1.6)box(face-.12,face+.12,y+1.22,y+12.18,z,z+.04,gold);
+        // The vault springs directly from a stepped walnut cornice.
+        for(const [h,d,w,c] of [[5.78,.27,.24,walnut],[5.99,.31,.083,gold],[6.08,.21,.15,bronze]])
+          box(face-d,face+d,y+h,y+h+w,a,b,c);
       }
       box(face-.12,face+.12,y+3.25,v,-1.2,1.2,green);
       for(const side of [-1,1]){
@@ -213,22 +548,39 @@
         }
       }
       add(rug,x,y,0,0,7.75,8.15);
-      chandelier(x,0,v,.48);
+      chandelier(x,0,v,.81);
       add(g.base,x,y);add(g.stone,x,y,0,0,BL.pokerModels.TOP_A,BL.pokerModels.TOP_B);
       add(g.rim,x,y,0,0,4.5*BL.pokerModels.TABLE_K,2.92*BL.pokerModels.TABLE_K);
       add(g.felt,x,y,0,0,BL.pokerModels.FELT_A,BL.pokerModels.FELT_B);
       for(const s of BL.pokerModels.SEATS)add(g.chair,x+s.tuckX,y,s.tuckZ,s.yaw);
     }
-    for(const f of furniture)add(g[f.kind],f.x,f.y,f.z,f.yaw);
+    // Like the hall couches, three separate cushions share a single pick target.
+    // Keep the decks separate since their seats coincide in plan.
+    root.balconySeats=[];root.loungeSeats=[];
+    root.seatsAt=y=>y<(upper+lower)/2?root.loungeSeats:root.balconySeats;
+    for(const f of furniture){
+      const node=add(g[f.kind],f.x,f.y,f.z,f.yaw);
+      if(f.z<28 || f.kind==="lowTable")continue;
+      const sofa=f.kind==="sofa",yaw=f.yaw-Math.PI/2;
+      for(const dz of sofa?[-1.17,0,1.17]:[0]){
+        root.seatsAt(f.y).push({node,label:sofa?"Whale gallery sofa":"Ocean chair",floor:f.y,top:.4,
+          x:f.x+.065*Math.sin(yaw),z:f.z+dz+.065*Math.cos(yaw),yaw,solid:f.solid});
+      }
+    }
     add(BL.pokerMarble.staticMesh(M.merge(...parts)));
-    const glass=M.merge(...windows);glass.glassOpacity=.18;glass.glassGrazing=.24;glass.castShadow=false;add(BL.pokerMarble.staticMesh(glass));
+    const glass=M.merge(...windows);glass.glassOpacity=.038;glass.glassGrazing=.09;glass.castShadow=false;add(BL.pokerMarble.staticMesh(glass));
     // Upload each distinct mesh during the scene transition, including the hidden suites.
-    const meshes=new Set(root.children.map(n=>n.geometry));
+    const meshes=new Set();
+    const collect=n=>{
+      if(n.geometry)meshes.add(n.geometry);
+      for(const child of n.children)collect(child);
+    };
+    collect(root);
     for(const geometry of meshes){
       renderer.prepareGeometry(geometry);
       yield* BL.buildTasks.pause(slice);
     }
     return root;
   };
-  BL.pokerBasement=Object.freeze({suites,floorAt,ceilingAt,areaAt,clear,lighting,buildSteps});
+  BL.pokerBasement=Object.freeze({suites,wireY,worldY,floorAt,ceilingAt,areaAt,clear,lighting,buildSteps});
 })();
