@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
-  const TOP=BL.pokerFloor.TOP, BED=TOP-26, G=BL.pokerGlazing;
+  const TOP=BL.pokerFloor.TOP, BAY=-1.75, BED=TOP-26, G=BL.pokerGlazing;
   const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=rear-150, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
   const {outer:rim,extents:vault}=BL.pokerTreasuryLayout.outline;
   const crossing=BL.pokerCrossing;
@@ -51,7 +51,7 @@
     return g;
   };
   const scenery=lite=>{
-    const reef=M.geometry(), surface=M.geometry(), insets=M.geometry(), cover=M.geometry(), bridgeWater=M.geometry(), falls=M.geometry();
+    const reef=M.geometry(), surface=M.geometry(), bay=M.geometry(), insets=M.geometry(), cover=M.geometry(), bridgeWater=M.geometry(), falls=M.geometry();
     const random=BL.math.mulberry32(60138);
     // Clip the water sheet to the stair-core frames. Keep the existing Canvas tile grid and
     // the continuous bed below; only tiles crossed by an enclosure need shorter faces.
@@ -101,6 +101,15 @@
           face(reef,quad(BED),[24,71,83],.60);
         }
       }
+    }
+    // The two eastern weirs empty into a lower basin. Carry its bed
+    // beyond the viaduct and foundry, clear of the walking decks.
+    const lip=outline[0][0],far=south+60,step=lite?9:24;
+    for(let x=lip;x<outerEast;x+=step)for(let z=rear;z<far;z+=step){
+      const xx=Math.min(outerEast,x+step),zz=Math.min(far,z+step);
+      const quad=y=>[[x,y,z],[x,y,zz],[xx,y,zz],[xx,y,z]];
+      face(bay,quad(BAY),[29,91,103],.50);
+      face(reef,quad(BED),[24,71,83],.60);
     }
     // Fill the four corners of the rectangular cut up to the exact stone rim.
     // Each quadrant fans from its own outside corner. Share the inset water
@@ -159,6 +168,7 @@
     };
     for(const {edge:i,a,b,start,end} of spillRuns){
       const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+      const intoBay=i===0 || i===outline.length-1;
       const shallow=spillHeight(...a)===0 && spillHeight(...b)===0;
       const [nx,nz]=normal(i), n=Math.ceil(len/(len>600?(lite?32:18):len>180?(lite?12:6):(lite?3.1:1.6)));
       const first=normal((i+outline.length-1)%outline.length),last=normal((i+1)%outline.length);
@@ -171,8 +181,9 @@
           const lip=Math.min(out/1.36,1),reach=deep*out+(1-deep)*lip*(.35+.34*ripple);
           return [x+edgeX*reach,TOP-deep*drop-(1-deep)*lip*lip*(.17+.31*ripple),z+edgeZ*reach];
         };
-        const waterRow=[at(0,0),at(.27,.055),at(.65,.43),at(1.05,1.8),at(1.36,6.2)];
-        if(!lite && !shallow)waterRow.push(at(1.62,24),at(1.78,150));
+        const waterRow=[at(0,0),at(.27,.055),at(.65,.43),at(1.05,1.8)];
+        if(!intoBay)waterRow.push(at(1.36,6.2));
+        if(!intoBay && !lite && !shallow)waterRow.push(at(1.62,24),at(1.78,150));
         const vertices=waterRow.map(p=>M.pushVert(falls,...p));
         if(prevWater)for(let k=1;k<vertices.length;k++){
           const c=k===1?[169,221,216]:j%7===0?[124,200,207]:[75,158,181];
@@ -187,7 +198,7 @@
     const lamps=new Float32Array([C.HEAD_Z-C.SPAN,C.LAND_Z,G.BRIDGE_HALF,C.SPAN]);
     // Centre and inverse radii in the basin frame for the fourth-power shoreline.
     const islandShore=new Float32Array([C.ISLE.cz,-C.ISLE.cx,1/C.ISLE.b,1/C.ISLE.a]);
-    for(const [g,alpha] of [[surface,.53],[insets,.53],[cover,.53],[bridgeWater,.53],[falls,.72]]){
+    for(const [g,alpha] of [[surface,.53],[bay,.53],[insets,.53],[cover,.53],[bridgeWater,.53],[falls,.72]]){
       if(g!==falls)for(const f of g.faces)f.water="moonlit";
       g.waterLamps=lamps;g.waterShore=islandShore;g.glass=alpha;g.twoSided=true;g.castShadow=false;
     }
@@ -248,7 +259,7 @@
       const mesh=M.merge(...bed.stones,bed.plants);mesh.castShadow=false;return pack(mesh);
     });
     const whale=BL.pokerBlueWhale.geometry(lite);
-    return {bedMeshes,shafts:pack(shafts),reef:pack(reef),surface:pack(surface),insets:pack(insets),cover:pack(cover),bridgeWater:pack(bridgeWater),falls:pack(falls),whale,offshoreWhale:lite?whale:BL.pokerBlueWhale.geometry(true)};
+    return {bedMeshes,shafts:pack(shafts),reef:pack(reef),surface:pack(surface),bay:pack(bay),insets:pack(insets),cover:pack(cover),bridgeWater:pack(bridgeWater),falls:pack(falls),whale,offshoreWhale:lite?whale:BL.pokerBlueWhale.geometry(true)};
   };
 
   // One circuit per resident per three minutes. Timestamps keep the lunge, flight and return
@@ -504,7 +515,7 @@
   const build=lite=>{
     if(!cache.has(lite))cache.set(lite,scenery(lite));
     const g=cache.get(lite),root=S.createNode();
-    for(const geom of [g.reef,...g.bedMeshes,g.surface,g.insets,g.bridgeWater,g.falls])add(root,geom);
+    for(const geom of [g.reef,...g.bedMeshes,g.surface,g.bay,g.insets,g.bridgeWater,g.falls])add(root,geom);
     const cover=add(root,g.cover),tails=lite?canvasTails(root):null;
     const rays=add(root,g.shafts);
     // Offsets from the bar feeding site. The original long route runs out
@@ -544,5 +555,5 @@
     update(0,0,false);
     return {root,cover,visit,update,residents:main.residents,galleryWhale,breach:main.breach,coast,get impactAge(){return main.impactAge;}};
   };
-  BL.pokerAquarium=Object.freeze({build,BED});
+  BL.pokerAquarium=Object.freeze({build,BED,BAY});
 })();

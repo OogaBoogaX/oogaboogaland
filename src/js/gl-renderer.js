@@ -2614,8 +2614,9 @@ void main() {
     const real = unmasked();
     return real != null && APPLE_SILICON.test(String(real));
   };
-  const depthPrepassEnabled = (settings, tileBased, override, rigMode) => !rigMode
-    && (override === "1" || override !== "0" && settings.prepass && !tileBased);
+  // A scene can opt back in for measured high-overdraw views such as Station 21.
+  const depthPrepassEnabled = (settings, tileBased, override, rigMode, heavyOverdraw = false) => !rigMode
+    && (override === "1" || override !== "0" && settings.prepass && (!tileBased || heavyOverdraw));
   const isSupported = () => {
     try {
       const probe = document.createElement("canvas");
@@ -4712,6 +4713,28 @@ uniform float uDiffuseFloor;`)
       }
     };
     // One owned texture per canvas surface. Painting changes its revision; geometry and GPU buffers stay put.
+    const uploadCanvas = (rec, surface, canvas, version) => {
+      if (!rec.imageTexture) {
+        rec.imageTexture = gl.createTexture();
+        imageTextures++;
+        gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, surface.atlas || surface.smooth ? gl.LINEAR : gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, surface.atlas || surface.smooth ? gl.LINEAR : gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        rec.canvasWidth = canvas.width; rec.canvasHeight = canvas.height; rec.canvasVersion = version;
+      } else {
+        gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
+        if (rec.canvasWidth !== canvas.width || rec.canvasHeight !== canvas.height) {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+          rec.canvasWidth = canvas.width; rec.canvasHeight = canvas.height; rec.canvasVersion = version;
+        } else if (rec.canvasVersion !== version) {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+          rec.canvasVersion = version;
+        }
+      }
+    };
     const bindCanvasSurface = (rec, program) => {
       const surface = rec.geometry.imageSurface;
       if (surface?.atlas && !surface.canvas) BL.models.paintFoliageAtlas(surface);
@@ -4770,26 +4793,7 @@ uniform float uDiffuseFloor;`)
       if (feedReady) { gl.bindTexture(gl.TEXTURE_2D, feedTarget.tex); gl.activeTexture(gl.TEXTURE0); return; }
       // Tile UVs are independent, but the fallback and live textures belong to the feed alone.
       if (feed) rec = recordFor(feed.geometry);
-      if (!rec.imageTexture) {
-        rec.imageTexture = gl.createTexture();
-        imageTextures++;
-        gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, surface.atlas || surface.smooth ? gl.LINEAR : gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, surface.atlas || surface.smooth ? gl.LINEAR : gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        rec.canvasWidth = canvas.width; rec.canvasHeight = canvas.height; rec.canvasVersion = version;
-      } else {
-        gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
-        if (rec.canvasWidth !== canvas.width || rec.canvasHeight !== canvas.height) {
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-          rec.canvasWidth = canvas.width; rec.canvasHeight = canvas.height; rec.canvasVersion = version;
-        } else if (rec.canvasVersion !== version) {
-          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-          rec.canvasVersion = version;
-        }
-      }
+      uploadCanvas(rec, surface, canvas, version);
       gl.activeTexture(gl.TEXTURE0);
     };
     // The black hole is procedural at eyepiece resolution. Compile its program
@@ -6454,7 +6458,9 @@ uniform float uDiffuseFloor;`)
       // Depth first, then the opaque pass shades under EQUAL with depth writes off: the same vertex shader, invariant,
       // so the depths match, and with no write a shader that may discard keeps the early depth test (written, the
       // driver tests late and shades every hidden fragment). Each pixel is shaded once. Rigs keep their own programs.
-      const prepass = depthPrepassEnabled(settings, tileBased, prepassOverride, rigMode);
+      // A scene with many overlapping painted layers can opt in even on
+      // tile GPUs. Preserve the debug override and rig exclusions.
+      const prepass = depthPrepassEnabled(settings, tileBased, prepassOverride, rigMode, opts.heavyOverdraw);
       if (prepass) {
         const dp = pg.depth;
         gl.useProgram(dp.prog);
@@ -6706,7 +6712,16 @@ uniform float uDiffuseFloor;`)
       cameraFeedReady: feed => !lost && !feed.pending && !feed.focusPending && !!reflectorTargets.get(feed.seedOnly ? feed.backGeometry : feed.geometry)?.valid,
       cameraFeedBlend: feed => { const t = reflectorTargets.get(feed.geometry); return t?.previousTex ? Math.max(0, 1 - (cameraFeedBlendClock - t.previousAt) / 450) : 0; },
       // Owners of bounded, alternating meshes may prepare every variant before their first visible swap.
-      prepareGeometry: (geometry) => { if (lost || !pollPrograms()) return false; recordFor(geometry); return true; },
+      prepareGeometry: (geometry, warmCanvas = false) => {
+        if (lost || !pollPrograms()) return false;
+        const rec = recordFor(geometry), surface = geometry.imageSurface;
+        if (warmCanvas === true && surface?.canvas && !surface.feed && !surface.owner && !surface.atlas) {
+          gl.activeTexture(gl.TEXTURE6);
+          uploadCanvas(rec, surface, surface.canvas, surface.version);
+          gl.activeTexture(gl.TEXTURE0);
+        }
+        return true;
+      },
       // A scene entering in slices (a released hub's return) builds here, a slice at a time, the meshes its first frame
       // would otherwise build all at once: every shown node's own mesh (with each of a foliage mesh's levels of detail,
       // since its frame picks one by distance) and, as the frame does, a rig's parts when rigs are drawn and its rig when not.

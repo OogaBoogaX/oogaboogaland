@@ -168,25 +168,52 @@
         p.push(beam(u,2.89,.31,x,2.42+j*.108,.31,.031,gold));
       }
     }
-    return mesh(...p);
+    // Fluted jambs and a warm picture light recessed behind the brass
+    // pelmet. Keep its bottom edge above the moving models.
+    for(const s of [-1,1]){
+      for(let j=-2;j<=2;j++){
+        const a=j*.6;
+        p.push(box(s*1.72+.094*Math.sin(a),2,.29+.094*Math.cos(a),.016,1.45,.014,cream,.52));
+      }
+      for(let j=0;j<3;j++){
+        const x=s*(1.039+.27*j);
+        p.push(box(x,.446,.515,.026,.399,.04,brass),box(x,.446,.551,.042,.029,.034,cream));
+      }
+      for(const y of [.25,.673])p.push(box(s*1.312,y,.526,.744,.019,.037,gold));
+    }
+    for(const y of [1.064,2.92])p.push(box(0,y,-.311,3.21,.027,.042,brass));
+    for(let k=-10;k<=10;k++){
+      p.push(box(k*.177,3.137,.471,.108,.087,.057,k%2?brass:copper));
+      if(k%2)p.push(box(k*.177,3.139,.501,.042,.051,.021,cream,.92));
+    }
+    p.push(box(0,2.979,.071,2.93,.058,.249,porcelain,1),
+      box(0,2.957,.219,3.19,.078,.051,brass),box(0,3.222,.477,4.02,.028,.051,gold));
+    const cabinet=mesh(...p);cabinet.tintedMetal=.38;return cabinet;
   };
   // Each case faces the aisle. Local +z points at the glass, local y=1 is the shelf.
   const fit=(car,i,kit)=>{
-    const data=cases[i],stage=add(car,null,-2.32,0,0,pi/2),p=[],parts=[];
+    const data=cases[i],stage=add(car,null,-4.09,0,0,pi/2),p=[],parts=[];
     add(stage,kit.frame);add(stage,enamel(palette[i]),0,2,-.371);
-    const read=board(stage,0,.46,.482,0,1.72,.58,data[0].toUpperCase());
+    add(stage,kit.relief,0,2,.502);
+    const read=board(stage,0,.46,.482,0,1.78,.58,data[0].toUpperCase());
     const seal=add(stage,kit.seal,0,2.76,-.25);
     const piece=(g,x,y,z)=>{const n=add(stage,g,x,y,z);parts.push(n);return n;};
     const mint=(x,y,z)=>drum(x,y,z,.136,.051,gold,.82);
     const turntable=(x,y,z)=>piece(kit.gear,x,y,z);
     let animate;
     if(i===1){
-      const coins=[],coin=mesh(mint(0,0,0));
+      const coins=[],coin=mesh(mint(0,0,0),drum(0,.009,0,.14,.016,brass,.72),drum(0,.044,0,.141,.008,cream));
+      for(const s of [-1,1])board(stage,s*.81,2.731,.157,0,.94,.237,s<0?"MEALS":"RAILS");
       for(const s of [-1,1]){
         const x=s*.81;
         for(const side of [-1,1])p.push(beam(x+side*.23,1.14,0,x+side*.23,2.29,0,.046,copper),
           beam(x+side*.23,2.29,0,x+side*.52,2.6,0,.056,gold));
-        p.push(drum(x,1,0,.36,.14,brass));
+        p.push(drum(x,1,0,.36,.14,brass),drum(x,1.073,0,.379,.024,gold),
+          drum(x,1.136,0,.297,.012,ink),box(x,2.604,0,1.082,.044,.132,gold));
+        for(const d of [-1,1]){
+          p.push(drum(x+d*.23,1.08,0,.065,.13,brass),drum(x+d*.23,2.207,0,.059,.108,brass));
+          for(let j=0;j<(s<0?6:8);j++)p.push(box(x+d*.233,1.206+j*.135,.035,.089,.014,.036,cream,.79));
+        }
         for(let j=0;j<(s<0?6:8);j++){
           p.push(ring(x,1.22+j*.135,-.16,.073,.018,copper));
           const c=piece(coin,x,2.61,0);c.scale.y=2.25;coins.push(c);
@@ -203,7 +230,8 @@
       const a=turntable(-.53,2.07,.08),b=turntable(.52,2.07,.08);
       const pendulum=piece(mesh(box(0,-.6,0,.035,1.2,.047,cream),plate(0,-1.17,0,.165,.093,gold)),0,2.6,.29);
       for(const s of [-1,1])p.push(drum(s*1.27,1,0,.12,1.32,copper),drum(s*1.27,2.29,0,.15,.16,gold));
-      const slots=[],coin=mesh(plate(0,0,0,.12,.05,gold));
+      for(const x of [-1.27,1.27])for(let j=0;j<=6;j++)p.push(drum(x,1.12+.177*j,0,.137,.027,gold));
+      const slots=[],coin=mesh(plate(0,0,0,.12,.05,gold),ring(0,0,.055,.087,.011,brass));
       for(let j=0;j<6;j++){
         const x=(j-2.5)*.36;
         p.push(ring(x,1.21,.34,.135,.021,copper));
@@ -217,6 +245,8 @@
         const x=j-1;
         p.push(box(x,1.46,0,.77,.9,.44,wood),box(x,1.5,.22,.68,.64,.038,brass),box(x,1.6,.25,.55,.068,.044,ink),
           box(x,1.17,.28,.63,.071,.13,gold),plate(x,1.35,.26,.073,.05,iron));
+        for(const d of [-1,1])p.push(box(x+d*.316,1.51,.252,.021,.738,.044,gold),plate(x+d*.252,1.712,.253,.028,.03,cream));
+        p.push(box(x,1.926,0,.81,.067,.481,copper),box(x,1.975,0,.736,.031,.375,gold));
         piece(mesh(box(0,0,0,.64,.43,.06,porcelain),beam(-.3,.2,.04,0,-.023,.04,.016,copper),
           beam(.3,.2,.04,0,-.023,.04,.016,copper),plate(0,-.03,.06,.056,.034,red)),x,2.22,.1);
       }
@@ -225,7 +255,9 @@
       }};
     }else if(i===4){
       const bed=mesh(box(0,0,0,.43,.16,.32,jade),box(0,.1,0,.42,.053,.32,cream),box(-.12,.18,0,.143,.14,.19,copper),
-        box(.075,.17,0,.26,.14,.33,glass,1));
+        box(.075,.17,0,.26,.14,.33,glass,1),box(-.233,.096,0,.032,.259,.366,brass),
+        box(.233,.057,0,.032,.199,.366,brass),box(.06,.219,0,.048,.06,.34,porcelain));
+      for(const side of [-1,1])board(stage,side*.809,2.802,0,0,.804,.168,side<0?"EAST":"WEST");
       for(let j=0;j<8;j++){
         const x=j<5?-1.31+j%3*.5:.31+(j-5)*.5;
         piece(bed,x,j>=3 && j<5?1.85:1.3,.1);
@@ -242,13 +274,23 @@
           box(.14,.42,0,.66,.35,.41,cream),box(.14,.64,0,.77,.087,.45,copper),drum(.28,.67,0,.11,.24,red),
           box(-.32,.6,0,.033,.73,.035,cream),box(-.2,.9,0,.22,.133,.047,amber)];
         for(let k=-1;k<=1;k++)q.push(box(.14+k*.2,.46,.22,.124,.14,.034,iron));
+        for(let k=-2;k<=2;k++)q.push(plate(k*.233,.131,.263,.044,.026,ink),ring(k*.233,.131,.297,.048,.008,gold));
+        q.push(box(.28,.793,0,.232,.052,.213,cream),box(.28,.912,0,.258,.044,.251,ink));
         piece(mesh(...q),j*1.48-.74,1.55,.04);
       }
-      for(let k=0;k<5;k++)p.push(box(0,1.09+k*.067,-.24+k*.14,3.21,.16,.13,k%2?jade:"#227895"));
+      for(let k=0;k<4;k++)for(let j=-11;j<=11;j++){
+        const t=k*1.85+j*.76;
+        p.push(box(j*.139,1.17+k*.047+.048*Math.cos(t),-.16+k*.174,.144,.181,.186,
+          k===3 && j%5===1?"#abd7cf":k%2?jade:"#227895",.54));
+      }
       animate=(v,t)=>{for(let j=0;j<2;j++){parts[j].position.y=1.46+.33*BL.math.clamp(v-j,0,1)+.051*Math.sin(t*1.4+j);parts[j].rotation.z=.05*Math.sin(t+j);}};
     }else if(i===6){
       for(const s of [-1,1])p.push(drum(s*.82,1,0,.125,1.62,brass),drum(s*.82,1,0,.2,.15,copper));
       p.push(box(0,2.55,0,2.27,.19,.68,copper),box(0,1.18,0,2.32,.33,.74,iron),box(0,1.38,0,2.26,.07,.78,gold));
+      for(const x of [-.82,.82]){
+        for(let j=0;j<9;j++)p.push(drum(x,1.556+j*.101,0,.136,.033,gold));
+        p.push(drum(x,2.4,0,.194,.134,brass),plate(x,2.55,.33,.064,.052,gold));
+      }
       piece(mesh(drum(0,0,0,.154,.57,gold),box(0,0,0,1.35,.21,.61,jade),box(0,-.13,0,1.41,.046,.64,gold)),0,2,0);
       for(let j=0;j<5;j++)piece(mesh(box(0,0,0,1.02,.063,.54,porcelain),box(0,0,.276,.26,.07,.02,jade)),0,1.46+j*.066,0);
       animate=(v,t)=>{parts[0].position.y=1.79+.203*v+.15*Math.cos(t*2);for(let j=1;j<=5;j++)parts[j].visible=j<=2+v*1.5;};
@@ -258,7 +300,9 @@
         p.push(box(x,1.28,0,.68,.48,.39,j===1?jade:red),box(x,1.77,0,.49,.48,.38,copper),
           box(x,2,0,.54,.13,.45,walnut),box(x-.23,1.88,0,.11,.24,.42,walnut));
         for(const side of [-1,1])p.push(box(x+side*.095,1.79,.2,.11,.1,.044,cream),box(x+side*.095,1.79,.23,.053,.07,.03,ink));
-        piece(mesh(box(0,0,0,.044,.49,.047,brass),plate(0,.26,0,.17,.072,gold)),x+.29,1.55,.27);
+        p.push(box(x,1.438,.206,.047,.164,.028,cream),plate(x,1.389,.238,.028,.02,gold));
+        p.push(box(x,1.056,.22,.86,.135,.34,walnut),box(x,1.132,.22,.872,.029,.361,brass));
+        piece(mesh(box(0,0,0,.044,.49,.047,brass),plate(0,.26,0,.17,.072,gold),ring(0,.26,.082,.127,.011,copper)),x+.29,1.55,.27);
       }
       animate=(v,t)=>{for(let j=0;j<3;j++){
         const raised=aux?j===(aux===1?1:0):j!==1;
@@ -269,12 +313,17 @@
       p.push(box(0,1.22,0,2.47,.42,.73,wood),box(0,1.47,0,2.64,.12,.8,gold),
         box(0,1.92,-.18,2.26,.85,.37,iron),box(0,2.39,-.18,2.4,.14,.44,copper));
       for(let k=-3;k<=3;k++)for(let j=0;j<2;j++)p.push(drum(k*.29,1.47,.12+j*.19,.093,.14+j*.061,cream));
+      for(let k=-1;k<=1;k++){
+        p.push(plate(k*.69,1.99,.029,.285,.053,"#122e36"));
+        for(let j=0;j<12;j++)p.push(turn(box(0,.196,0,.014,.053,.029,gold),
+          k*.69,1.99,.092,j*pi/6));
+      }
       for(let k=-1;k<=1;k++)piece(mesh(ring(0,0,0,.255,.04,gold),box(0,.14,0,.046,.22,.073,porcelain)),k*.69,1.99,.123);
       animate=v=>{for(let j=0;j<3;j++)parts[j].rotation.z=-(j===0?aux:j===1?v:30-v)*.31;};
     }else if(i===9){
       for(let j=0;j<9;j++){
         const x=(j%3-1)*.78,y=1.31+Math.floor(j/3)*.53;
-        p.push(plate(x,y,-.13,.234,.18,brass));piece(mesh(plate(0,0,0,.184,.11,jade),box(0,0,.118,.176,.047,.06,cream)),x,y,.078);
+        p.push(plate(x,y,-.13,.234,.18,brass),ring(x,y,.071,.218,.018,gold),plate(x,y,.039,.19,.021,ink));piece(mesh(plate(0,0,0,.184,.11,jade),box(0,0,.118,.176,.047,.06,cream)),x,y,.078);
       }
       animate=v=>{for(let j=0;j<9;j++){parts[j].rotation.z=j<Math.round(v)?pi/2:0;parts[j].glow=j<Math.round(v)?1.45:.21;}};
     }else if(i===10){
@@ -283,7 +332,7 @@
         p.push(drum(x,1,.03,.13,.5,brass),drum(x,1.44,.03,.46,.08,porcelain),drum(x,1.52,.03,.412,.032,gold),
           drum(x,1.58,.03,.28,.15,red),drum(x,1.73,.03,.22,.06,cream),drum(x,1.79,.03,.12,.067,amber));
         piece(mesh(M.lathe({profile:[[.43,0],[.4,.11],[.31,.26],[.15,.34],[0,.34]],segments:16,color:brass,emissive:.54}),
-          drum(0,.35,0,.084,.087,gold)),x,1.58,.03);
+          drum(0,.35,0,.084,.087,gold),drum(0,.016,0,.44,.037,gold),drum(0,.279,0,.261,.023,cream)),x,1.58,.03);
       }
       animate=v=>{for(let j=0;j<3;j++)parts[j].position.y=1.55+.67*BL.math.clamp(v-j,0,1);};
     }else{
@@ -291,7 +340,9 @@
         const x=j-1;
         add(stage,kit.face,x,1.94,0);
         piece(kit.hand,x,1.94,.056);
-        p.push(box(x,1.29,0,.64,.065,.24,brass));
+        p.push(box(x,1.29,0,.64,.065,.24,brass),drum(x,1.31,-.046,.123,.264,brass),
+          ring(x,1.94,-.014,.453,.031,gold),plate(x,1.94,.067,.042,.038,brass));
+        for(const d of [-1,1])p.push(beam(x+d*.23,1.31,0,x+d*.302,1.626,0,.048,copper));
       }
       animate=(v,t,h)=>{for(let j=0;j<3;j++){
         parts[j].rotation.z=j===1?-(aux<0?h*pi/30:aux*1.3):-(aux<0?t:v*2)*(j===0?1:.53);

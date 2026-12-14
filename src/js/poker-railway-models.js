@@ -36,7 +36,7 @@
   };
   // Radial glazing over the station clock and the ticket window. Every
   // lancet gets its own pool of light behind the dark lead and brass bead.
-  const fanlight=()=>panel(4.48,2.24,768,384,(c,W,H)=>{
+  const fanlight=M.cached(()=>panel(4.48,2.24,768,384,(c,W,H)=>{
     c.translate(W/2,H);
     c.beginPath();c.arc(0,0,382,pi,2*pi);c.closePath();c.clip();
     c.fillStyle="#0d1722";c.fillRect(-H,-H,W,H);
@@ -61,14 +61,14 @@
     for(const r of [164,171,211,363,371,379]){
       c.beginPath();c.arc(0,0,r,pi,tau);c.strokeStyle=r===371?brass:edge;c.lineWidth=r===371?8:2;c.stroke();
     }
-  },true);
+  },true));
   const escapement=function* (base,clock,lite){
     const glazing=fanlight();
     // Hard silhouette writes depth before the clock face is composited.
     delete glazing.imageSurface.blend;
     add(base,glazing,0,5.216,-.052);
-    const transom=add(base.parent,glazing,10,5.62,-6.71);
-    transom.scale.x=1.31;transom.scale.y=.79;
+    const transom=add(base.parent,glazing,8,8.51,-6.71);
+    transom.scale.x=transom.scale.y=2.49;
     yield;
     const crown=wheel(.934,48,brass,lite);yield;
     const pinion=wheel(.467,24,copper,lite),drive=add(clock,crown,0,0,-.106);
@@ -174,10 +174,69 @@
 
   // A blued boiler jacket with spun bands, rolled chimney lip, steam dome,
   // backhead and a recessed bull's-eye lamp. The smokebox looks toward -Z.
+  // The boiler jacket reflects the sky along its shoulders and the
+  // copper running boards below. Pinstripes and raised seams follow the
+  // cylinder rather than a rectangular decal.
+  const jacket=function* (loco,lite){
+    const n=lite?32:64,coat=spindle(0,2.41,-4,[[0,0],[1.1,0],[1.179,.081],[1.179,5.98],[1.15,6.15]],patina,n);
+    for(let i=0;i<coat.faces.length;i++){
+      const y=-Math.sin((i+.5)*tau/n);
+      const sky=Math.exp(-(((y-.723)/.103)**2)),glint=Math.exp(-(((y-.355)/.051)**2)),rail=Math.exp(-(((y+.31)/.14)**2));
+      const k=.5+.36*y;
+      coat.faces[i].color=[10+32*sky+26*rail+14*glint,38+k*69+29*sky+12*glint,32+k*55+36*sky+19*glint].map(Math.round);
+    }
+    const copperwork=[coat],pins=[];
+    for(const s of [-1,1]){
+      for(const a of [.416,.469,.98,1.004]){
+        const x=s*1.184*Math.cos(a),y=2.41+1.184*Math.sin(a);
+        copperwork.push(spindle(x,y,-3.804,[[.012,0],[.012,5.659]],edge,6));
+      }
+      for(let j=0;j<6;j++){
+        const z=-3.92+j*1.14;
+        for(let k=0;k<9;k++){
+          const a=(k+.5)*pi/16,x=s*1.214*Math.cos(a),y=2.41+1.214*Math.sin(a);
+          pins.push(box(x,y,z,.041,.041,.043,edge,.53));
+        }
+      }
+      // Steam supply and the recurved return from the regulator dome.
+      for(let j=0;j<2;j++){
+        const x=s*(.946+j*.086),y=3.166-j*.132,r=.146+j*.04;
+        copperwork.push(spindle(x,y,-2.42,[[0,-.03],[.04,0],[.036,3.27]],j?brass:copper,10),
+          M.tube({segments:8,rings:8,radius:()=>.036,path:t=>({
+            x:x-s*r*(1-Math.cos(t*pi/2)),y,z:.85+r*Math.sin(t*pi/2)
+          }),colorFn:()=>gold,emissive:.34}),
+          M.moved(M.turnedY(spindle(0,0,0,[[.036,0],[.036,.33]],gold,8),-s*pi/2),x-s*r,y,.85+r));
+        for(const z of [-2.396,-1.667,-.553,.631])
+          copperwork.push(spindle(x,y,z,[[.054,0],[.063,.012],[.063,.086],[.054,.098]],edge,8));
+      }
+    }
+    add(loco,casting(copperwork,pins,.72));yield;
+    // A pressure-fed lantern in a copper hood above the smokebox.
+    const light=add(loco,null,0,3.806,-3.906,pi),casework=[],stays=[];
+    casework.push(spindle(0,0,0,[[0,0],[.168,.049],[.235,.144],[.261,.431],[.294,.45],[.295,.512],[.246,.538],[.221,.522],[.216,.446]],brass,24),
+      flange(0,0,.524,.249,.017,edge,24),lathe(0,.235,.309,[[.109,0],[.107,.048],[.048,.076],[0,.081]],copper,12));
+    for(const s of [-1,1]){
+      stays.push(beam(.18*s,-.11,.204,s*.41,-.351,-.202,.065,brass));
+      casework.push(pin(.226*s,.012,.209,.042,edge));
+    }
+    add(light,casting(casework,stays));
+    add(light,panel(.449,.449,128,128,c=>{
+      const lens=c.createRadialGradient(64,64,6,64,64,64);
+      lens.addColorStop(0,"#fffef4");lens.addColorStop(.68,"#ffea8c");lens.addColorStop(1,"#d87729");
+      c.fillStyle=lens;c.beginPath();c.arc(64,64,64,0,tau);c.fill();
+      c.strokeStyle="#d59b4580";for(let r=14;r<64;r+=6){c.beginPath();c.arc(64,64,r,0,tau);c.stroke();}
+    },true),0,0,.512).glow=1.83;
+    if(!lite){
+      const glow=R.spill(2.38,2.38);glow.imageSurface.blend="add";add(light,glow,0,0,.55);
+      const throwLight=add(loco,shaft(17,.206,.087,"#ffda8b",.064),0,3.806,-4.46,pi/2);
+      throwLight.rotation.z=-.142;
+    }
+    yield;
+  };
   const engine=function* (loco,lite){
+    yield* jacket(loco,lite);
     const segments=lite?20:40,round=[],ribs=[];
-    round.push(spindle(0,2.41,-4,[[0,0],[1.1,0],[1.179,.081],[1.179,5.98],[1.15,6.15]],"#11483f",segments),
-      lathe(0,3.34,-2.9,[[.617,0],[.642,.067],[.598,.14],[.43,.23],[.364,.36],[.337,.93],[.427,1.04],[.623,1.19],[.66,1.418],[.585,1.444],[.565,1.31],[0,1.31]],ebony,segments),
+    round.push(lathe(0,3.34,-2.9,[[.617,0],[.642,.067],[.598,.14],[.43,.23],[.364,.36],[.337,.93],[.427,1.04],[.623,1.19],[.66,1.418],[.585,1.444],[.565,1.31],[0,1.31]],ebony,segments),
       lathe(0,3.35,.41,[[.649,0],[.681,.081],[.598,.14],[.545,.216],[.543,.536],[.492,.632],[.374,.687],[.1,.746],[0,.757]],"#98542f",segments));
     for(const [y,r] of [[3.58,.445],[4.283,.351],[4.54,.635],[4.775,.672]])round.push(lathe(0,y,-2.9,[[r,0],[r+.034,.011],[r+.034,.068],[r,.089]],gold,segments));
     for(let i=0;i<6;i++){
@@ -199,6 +258,11 @@
       cast.push(lathe(s*.724,y-.117,.279,[[.081,0],[.081,.212],[.054,.246],[0,.246]],brass,10));
       ribs.push(box(s*.677,y,.254,.387,.087,.063,steel,.35));
     }
+    for(let j=0;j<32;j++){
+      const a=j*pi/16;
+      ribs.push(M.turnedZ(box(0,.599,.301,j%4?.023:.054,j%4?.157:.244,.036,j%4?copper:edge,.46),a));
+    }
+    cast.push(flange(0,0,.31,.718,.016,edge),flange(0,0,.31,.459,.022,copper));
     add(face,casting(cast,ribs));yield;
     add(face,panel(.69,.69,128,128,c=>{
       const lens=c.createRadialGradient(59,52,6,64,64,64);
@@ -210,8 +274,6 @@
     // The lantern shines through a pierced enamel roundel.
     add(face,R.medal(.6),0,0,.473).glow=1.34;
     if(!lite){
-      const beamLight=add(loco,shaft(14,.298,.127,"#ffcd82",.077),0,2.41,-4.486,pi/2);
-      beamLight.rotation.z=-.121;
       const flare=R.spill(2.8,2.8);
       flare.imageSurface.blend="add";
       add(face,flare,0,0,.497);
@@ -240,6 +302,383 @@
       pipes.push(spindle(s*1.772,1.494,-3.932,[[.042,0],[.042,5.931]],brass,8));
     }
     add(loco,casting(pipes,steps));yield;
+    // A pair of sprung buffer lamps, polished handrails and twin feed pumps.
+    // Keep the valve gear behind the handrail and above the moving rods.
+    const fittings=[],catwalk=[],lenses=[];
+    for(const s of [-1,1]){
+      const x=s*1.42;
+      fittings.push(spindle(x,1.57,-4.86,[[.176,0],[.217,.041],[.197,.24],[.145,.32]],brass,16),
+        flange(x,1.57,-4.846,.185,.029,edge,20),
+        lathe(x,1.75,-4.694,[[.151,0],[.151,.051],[.08,.112],[.043,.123],[0,.159]],brass,12));
+      lenses.push(spindle(x,1.57,-4.89,[[0,0],[.157,.034],[.161,.085]],cream,16));
+      for(const z of [-3.16,1.28]){
+        fittings.push(lathe(x,1.73,z,[[.17,0],[.218,.06],[.218,.17],[.13,.236],[.13,.58],
+          [.194,.63],[.2,.77],[.165,.834],[0,.859]],patina,14));
+        for(const y of [1.82,2.011,2.125,2.239,2.451])
+          fittings.push(lathe(x,y,z,[[.13,0],[.225,.013],[.225,.05],[.13,.064]],brass,12));
+        catwalk.push(beam(x,2.55,z,x,2.88,z,.062,copper),beam(x,2.88,z,s*1.05,2.88,z,.068,brass));
+      }
+      for(const z of [-3.8,-2.32,.23,1.86]){
+        fittings.push(lathe(s*1.68,1.46,z,[[.07,0],[.071,.081],[.03,.12],[.03,.489],[.059,.531],[0,.565]],brass,8));
+      }
+      fittings.push(spindle(s*1.68,1.981,-3.81,[[.033,0],[.033,5.71]],gold,8));
+      // Cambered copper roof with standing seams and a curved fascia.
+      for(let k=0;k<10;k++){
+        const x=k*.196,u=x+.196,y=5.404-.119*x*x,v=5.404-.119*u*u;
+        const slat=M.turnedZ(box(0,0,0,Math.hypot(.196,v-y)+.008,.059,3.14,k%2?"#225450":"#215051"),s*Math.atan2(v-y,.196));
+        catwalk.push(M.moved(slat,s*(x+u)/2,(y+v)/2,3.1),box(s*(x+.098),(y+v)*.25+2.45,3.1,.196,(y+v)*.5-4.91,3.04,patina));
+        if(k%2)catwalk.push(box(s*x,y+.037,3.1,.028,.05,3.144,brass));
+        for(const z of [1.523,4.677])catwalk.push(beam(s*x,y,z,s*u,v,z,.073,edge));
+      }
+      for(const r of [.308,.394])fittings.push(flange(s*.879,3.592,1.997,r,.024,brass,24));
+      fittings.push(spindle(s*.879,3.592,1.989,[[0,0],[.302,0],[.302,.059]],"#37555d",24));
+      for(const k of [-1,1])catwalk.push(beam(s*.879-.192,3.592+k*.192,1.975,s*.879+.192,3.592-k*.192,1.975,.02,edge));
+      for(let j=0;j<7;j++){
+        const x=.127+.22*j,y=5.21-.109*x*x;
+        catwalk.push(box(s*x,(y+4.937)/2,1.555,.143,Math.max(.026,y-4.937),.037,ebony));
+      }
+      for(let k=0;k<9;k++){
+        const z=1.89+k*.304;
+        catwalk.push(box(s*1.9,4.747,z,.079,.216,.226,patina),
+          box(s*1.945,4.747,z,.038,.058,.058,cream,.96));
+      }
+    }
+    add(loco,casting(fittings,catwalk));add(loco,R.mesh(...lenses)).glow=1.64;yield;
+  };
+  // Cut opals under a double crown. Each pendant has its own facets, but
+  // the entire light fitting instances as two materials down the hall.
+  const gasolier=function* (lite){
+    const metal=[],arms=[],prisms=[];
+    for(const [r,y,n] of [[1.49,0,24],[.97,-.57,16],[.51,-1,8]]){
+      metal.push(lathe(0,y,0,[[r-.066,-.1],[r+.02,-.1],[r+.054,-.053],[r+.021,.09],[r-.066,.09],[r-.066,-.1]],brass,32));
+      for(let j=0;j<n;j++){
+        const a=tau*j/n,x=r*Math.cos(a),z=r*Math.sin(a);
+        if(!(j%4)){
+          arms.push(beam(x,y,z,0,y+1.29,0,.037,gold),beam(x,y,z,0,y,0,.044,brass));
+          metal.push(lathe(x,y,z,[[.04,0],[.04,.22],[.119,.27],[.103,.343],[0,.343]],brass,10));
+          prisms.push(R.drum(x,y+.326,z,.083,.21,"#fff5c2",1,8));
+        }
+        const depth=j%2?.38:.52;
+        const crystal=M.lathe({segments:lite?5:8,profile:[[0,-depth-.12],[.113,-.277],[.123,-.216],[.048,-.103],[0,-.086]],
+          color:cream,emissive:.88});
+        const tints=["#fcfffc","#85adde","#ffdf88","#fff4dd","#9be7eb","#ffcf9f"];
+        for(let k=0;k<crystal.faces.length;k++)crystal.faces[k].color=BL.math.hexToRgb(tints[(j+k*5)%6]);
+        prisms.push(M.moved(crystal,x,y,z));
+      }
+      yield;
+    }
+    metal.push(lathe(0,0,0,[[0,-1.61],[.16,-1.37],[.074,-1.25],[.093,.76],[.31,.86],[.11,1.14],
+      [.173,1.32],[.043,1.52],[.043,4.37],[.32,4.41],[.31,4.53]],brass,16));
+    const drops=R.mesh(...prisms);drops.chrome=.19;
+    return [casting(metal,arms),drops];
+  };
+  // The ticket kiosk and the newspaper lift share a lintel. Leave the
+  // boarding opening clear up to the timetable, including its camera path.
+  const ticketFront=function* (root,lite){
+    const frame=[],trim=[],wall=add(root,null,8,0,-6.78);
+    frame.push(box(0,4.83,0,11.42,1.83,.16,patina),
+      box(3.8,3.44,0,3.41,.98,.19,iron));
+    for(const y of [3.92,5.01,5.62]){
+      frame.push(box(0,y,.077,11.5,.094,.22,brass),box(0,y+.085,.09,11.47,.045,.26,edge));
+    }
+    for(let j=0;j<35;j++){
+      const x=(j-17)*.313;
+      frame.push(beam(x-.148,5.29,.11,x,5.54,.11,.027,gold),
+        beam(x,5.54,.11,x+.149,5.29,.11,.027,gold),
+        beam(x-.148,5.29,.11,x,5.11,.11,.027,gold),
+        beam(x,5.11,.11,x+.149,5.29,.11,.027,gold));
+      if(j%2===0)trim.push(pin(x,5.29,.13,.057,cream));
+    }
+    for(const x of [-5.44,-1.97,1.91,5.52]){
+      trim.push(lathe(x,0,.17,[[.19,0],[.19,.26],[.12,.33],[.086,.56],[.086,3.46],
+        [.157,3.66],[.203,3.78],[.2,3.91]],brass,14));
+      for(const y of [.72,1.11,3.37])trim.push(lathe(x,y,.17,[[.091,0],[.114,.034],[.117,.102],[.086,.119]],edge,12));
+    }
+    for(const s of [-1,1]){
+      frame.push(box(s*1.53,1.43,.94,.119,2.86,1.51,R.wood),
+        box(s*1.52,.61,1.57,.144,1.14,1.05,brass));
+      trim.push(scroll(s*1.27,3.55,1.61,.27,.213,s));
+    }
+    frame.push(box(0,3.39,.91,3.32,.094,1.83,brass),box(0,3.47,.93,3.19,.071,1.78,patina));
+    add(wall,casting(trim,frame,.47));yield;
+    const bezel=[],x=-3.72,y=2.27;
+    for(const s of [-1,1])for(const d of [1.47,1.559]){
+      bezel.push(box(x+s*d,y,.162,.061,2*d+.04,.113,d<1.5?gold:brass),
+        box(x,y+s*d,.162,2*d+.04,.058,.113,d<1.5?gold:brass));
+    }
+    for(let j=0;j<6;j++)bezel.push(box(-5.07+j*.54,.36,.19,.48,.57,.034,R.wood));
+    add(wall,R.mesh(...bezel));
+    const picture=panel(2.924,2.924,lite?512:1024,lite?512:1024,(c,w,h)=>{
+      c.fillStyle="#14303a";c.fillRect(0,0,w,h);
+    });
+    const image=new Image(),surface=picture.imageSurface;
+    image.onload=()=>{
+      const canvas=surface.canvas;
+      canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);surface.version++;
+    };
+    image.src=BL.pokerRailwayArt;
+    add(wall,picture,x,y,.174);
+  };
+  // The clockmaker’s railway runs along the viaduct in the mosaic.
+  // Each carriage passes behind the tunnel cheeks before wrapping.
+  const automaton=function* (wall,lite){
+    const field=panel(11.18,5.37,lite?768:1248,lite?512:832,(c,w,h)=>{
+      c.fillStyle="#123039";c.fillRect(0,0,w,h);
+    });
+    const image=new Image(),surface=field.imageSurface;
+    image.onload=()=>{
+      const c=surface.canvas.getContext("2d");
+      c.drawImage(image,0,0,c.canvas.width,c.canvas.height);
+      surface.version++;
+    };
+    image.src=BL.pokerViaductArt;
+    add(wall,field,0,2.94,.116);
+    const track=[],round=[];
+    for(const y of [.15,.24,1.365,1.431,5.64])track.push(box(0,y,.176,11.43,.047,.155,gold));
+    track.push(box(0,.083,.189,11.43,.154,.217,patina));
+    for(const s of [-1,1]){
+      const x=s*5.001;
+      track.push(box(x,1.775,.402,1.38,1.01,.152,iron),box(x,1.746,.482,1.24,.81,.044,patina));
+      for(const y of [1.27,2.24])track.push(box(x,y,.479,1.52,.096,.098,brass));
+      for(let j=-2;j<=2;j++){
+        track.push(box(x+j*.217,1.763,.518,.138,.677-.099*Math.abs(j),.035,iron),
+          box(x+j*.217,1.763,.539,.041,.49-.105*Math.abs(j),.012,edge,.73));
+      }
+      round.push(flange(s*3.53,4.34,.166,.967,.041,brass));
+    }
+    add(wall,casting(round,track));yield;
+    const stock=[];
+    for(let j=0;j<2;j++){
+      const parts=[box(0,.109,0,.644,.046,.118,brass)];
+      for(const x of [-.211,.211]){
+        parts.push(R.ring(x,.065,.062,.056,.017,edge),box(x,.067,.083,.054,.032,.018,copper));
+      }
+      if(j){
+        parts.push(box(0,.211,0,.612,.173,.095,R.blue),box(0,.311,0,.653,.032,.13,gold));
+        for(let k=-2;k<=2;k++)parts.push(box(k*.112,.219,.057,.077,.106,.025,"#ffde88",1));
+      }else{
+        parts.push(box(-.172,.222,0,.207,.204,.109,R.red),box(-.166,.342,0,.265,.041,.142,gold),
+          box(-.173,.243,.062,.118,.104,.014,cream,1),box(.104,.188,0,.385,.136,.128,patina),
+          box(.207,.308,0,.055,.145,.103,iron),box(.208,.382,0,.099,.034,.113,edge),
+          box(.307,.224,.04,.052,.077,.071,"#fff6be",1));
+        for(let k=0;k<4;k++)parts.push(box(.012+k*.076,.197,.066,.019,.12,.018,gold));
+      }
+      stock.push(R.mesh(...parts));
+    }
+    const train=[];
+    for(let i=0;i<5;i++)train.push(add(wall,stock[i?1:0],0,1.451,.258));
+    return t=>{
+      for(let i=0;i<train.length;i++){
+        const x=(t%30)*.68+10.2-i*.675;
+        train[i].position.x=x%20.4-10.2;
+        train[i].visible=Math.abs(train[i].position.x)<4.95;
+      }
+    };
+  };
+  // Leaded half-moons fill just the heads of the arcades. The valley
+  // and the passing trains remain visible at seated and walking height.
+  const lunette=()=>panel(5.58,2.38,672,288,(c,w,h)=>{
+    c.translate(w/2,h);c.scale(1,h*2/w);
+    c.beginPath();c.arc(0,0,335,pi,tau);c.clip();
+    const blue=c.createLinearGradient(0,-336,0,0);
+    blue.addColorStop(0,"#131327");blue.addColorStop(.53,"#123455");blue.addColorStop(1,"#15938e");
+    c.fillStyle=blue;c.fillRect(-336,-336,672,336);
+    const rng=BL.math.mulberry32(1701);
+    for(let k=0;k<850;k++){
+      const x=(rng()-.5)*668,y=-rng()*332,r=rng()**4*2.4+.5;
+      c.fillStyle=k%4?"#ffedb3ae":"#9acacbe8";c.fillRect(x,y,r,r);
+    }
+    for(const r of [94,102,137,238,249,303,312,331]){
+      c.strokeStyle=r===303?"#c49253":"#f2ca7d";c.lineWidth=r===303?6:1.6;
+      c.beginPath();c.arc(0,0,r,pi,tau);c.stroke();
+    }
+    c.save();
+    for(let k=-6;k<=6;k++){
+      c.save();c.rotate(k*pi/14);
+      c.fillStyle="#b68e50";c.fillRect(-1.2,-330,2.4,230);
+      c.fillStyle=k%2?"#8cded9":"#ffdc80";
+      c.beginPath();c.moveTo(0,-299);c.lineTo(9,-273);c.lineTo(0,-253);c.lineTo(-9,-273);c.closePath();c.fill();
+      c.translate(0,k%2?-179:-210);
+      c.beginPath();
+      for(let j=0;j<16;j++){
+        const r=j%2?5:j%4?13:23;
+        c.lineTo(r*Math.sin(j*pi/8),r*Math.cos(j*pi/8));
+      }
+      c.closePath();c.fillStyle="#fff3ae";c.fill();c.restore();
+    }
+    c.restore();
+    for(let j=0;j<2;j++){
+      c.fillStyle=j?"#fbd078":"#72502d";c.beginPath();c.arc(0,0,90-6*j,pi,tau);c.fill();
+    }
+    c.fillStyle="#2e3543";c.fillRect(-336,-9,672,9);c.fillStyle=gold;c.fillRect(-336,-8,672,4);
+  },true);
+  // Small indoor palms in fluted brass urns. Each frond bends over a
+  // raised midrib. All six castings and crowns share a single mesh.
+  const palm=()=>{
+    const leaves=M.geometry(),rng=BL.math.mulberry32(1898),pot=[],trim=[];
+    pot.push(lathe(0,0,0,[[.31,0],[.32,.079],[.196,.16],[.175,.243],[.293,.35],[.366,.686],[.354,.735],[0,.735]],patina,16));
+    for(const [y,r] of [[.03,.324],[.172,.215],[.359,.304],[.657,.373],[.741,.399]])
+      pot.push(lathe(0,y,0,[[r-.029,0],[r,.009],[r,.038],[r-.029,.05]],brass,16));
+    for(let j=0;j<16;j++){
+      const a=j*pi/8,x=Math.cos(a),z=Math.sin(a);
+      trim.push(beam(.291*x,.34,.291*z,.354*x,.697,.354*z,.023,gold));
+    }
+    for(let j=0;j<25;j++){
+      const a=j*2.4,x=Math.sin(a),z=Math.cos(a),r=.28+rng()*.531,h=(1-r)*1.8+rng()*.39;
+      const color=BL.math.hexToRgb(["#487949","#3b603f","#257453","#95a958","#2d5845"][j%5]);
+      const dark=color.map(n=>Math.round(n*.62));
+      for(let k=0;k<=7;k++){
+        const u=k/7,b=r*u,y=.74+h*u+.62*Math.sin(u*2.95),w=.104*Math.sin(u*pi)**.7;
+        const v=M.pushVert(leaves,b*x-w*z,y-w*.42,b*z+w*x);
+        M.pushVert(leaves,b*x,y,b*z);M.pushVert(leaves,b*x+w*z,y-w*.42,b*z-w*x);
+        if(k)for(let m=v;m<v+2;m++){
+          const face=[m-3,m-2,m+1,m];
+          M.face(leaves,face,m===v?dark:color,{emissive:.43});M.face(leaves,face.slice().reverse(),m===v?color:dark,{emissive:.37});
+        }
+      }
+    }
+    return casting(pot,[leaves,...trim],.24);
+  };
+  const galleryLights=function* (root,lite){
+    const stars=lunette(),plant=palm();
+    delete stars.imageSurface.blend;
+    const bead=R.mesh(box(0,3.033,0,5.67,.069,.129,brass),box(0,2.969,0,5.56,.036,.108,cream,.91));
+    yield;
+    for(const s of [-1,1]){
+      for(const z of [10,16,22]){
+        add(root,stars,8+s*5.705,4.214,z,-s*pi/2);
+        add(root,bead,8+s*5.705,0,z,-s*pi/2);
+      }
+      for(const z of [7.61,13,19])add(root,plant,8+s*4.85,0,z).rotation.y=z*s;
+    }
+    // The interior sky is lined with sapphire and turquoise leadwork
+    // between the ribs. Keep the centre transparent to the moving heavens.
+    const vault=M.geometry(),rng=BL.math.mulberry32(210000);
+    for(const s of [-1,1])for(let k=0;k<5;k++){
+      const a=k*pi/20,b=(k+1)*pi/20;
+      for(let j=0;j<6;j++){
+        const z=j-3;
+        const start=M.pushVert(vault,s*5.632*Math.cos(a),5.72+5.632*Math.sin(a),z);
+        M.pushVert(vault,s*5.632*Math.cos(b),5.72+5.632*Math.sin(b),z);
+        M.pushVert(vault,s*5.632*Math.cos(b),5.72+5.632*Math.sin(b),z+1);
+        M.pushVert(vault,s*5.632*Math.cos(a),5.72+5.632*Math.sin(a),z+1);
+        M.pushVert(vault,s*5.604*Math.cos((b+a)/2),5.72+5.604*Math.sin((b+a)/2),z+.5);
+        for(let d=0;d<4;d++){
+          const color=[13,32+Math.round(46*rng())+k*7,63+Math.round(49*rng())],ids=[start+d,start+(d+1)%4,start+4];
+          M.face(vault,ids,color,{emissive:.63});M.face(vault,ids.slice().reverse(),color,{emissive:.43});
+        }
+      }
+    }
+    const facets=R.mesh(vault);
+    const lamps=[];
+    for(const s of [-1,1])for(let j=0;j<=10;j++){
+      const a=(j+.5)*pi/22,x=5.07*Math.cos(a),y=5.72+5.07*Math.sin(a);
+      lamps.push(box(s*x,y,0,.075,.081,.24,cream,1));
+    }
+    const necklace=R.mesh(...lamps);
+    for(let i=0;i<R.hallBays.length;i++){
+      const z=R.hallBays[i],next=R.hallBays[i+1];
+      if(next)add(root,facets,8,0,(z+next)*.5).scale.z=(next-z)/6;
+      if(!lite)add(root,necklace,8,0,z).glow=1.4;
+    }
+  };
+  // A lattice girder in two planes, with a gilded inner chord. All the
+  // vertical loads come down at the perimeter, leaving a column-free floor.
+  const concourse=function* (root,lite){
+    const piers=BL.pokerMarble.column({h:5.72,r:.326}),web=[],curl=[];
+    for(let j=0;j<24;j++){
+      const a=j*pi/24,b=a+pi/24;
+      for(const r of [5.11,5.66]){
+        const x=r*Math.cos(a),y=5.72+r*Math.sin(a),u=r*Math.cos(b),v=5.72+r*Math.sin(b);
+        web.push(beam(x,y,0,u,v,0,.179,r<5.2?patina:iron));
+        for(const s of [-1,1])web.push(beam(x,y,s*.105,u,v,s*.105,.049,gold,.49));
+      }
+      const q=j%2?5.12:5.66;
+      web.push(beam(q*Math.cos(a),5.72+q*Math.sin(a),0,(10.78-q)*Math.cos(b),5.72+(10.78-q)*Math.sin(b),0,.066,brass));
+    }
+    for(const side of [-1,1]){
+      curl.push(scroll(4.87*side,5.45,0,.72,.69,side),scroll(4.05*side,6.11,0,.52,.51,-side),
+        scroll(5.2*side,4.47,0,.38,.45,-side));
+      web.push(beam(5.74*side,3.51,0,3.29*side,6.52,0,.139,patina),
+        beam(3.29*side,6.52,0,4.41*side,8.29,0,.09,gold));
+      for(let j=0;j<3;j++)curl.push(flange(side*(3.85+j*.473),6.77+j*.12,0,.197+j*.059,.029,edge,16));
+    }
+    const truss=casting(curl,web,.59);yield;
+    const arcade=[],scrolls=[];
+    for(const side of [-1,1]){
+      scrolls.push(scroll(side*2.31,4.56,0,.51,.51,side),scroll(side*1.55,5.19,0,.29,.28,-side));
+      for(let j=0;j<10;j++){
+        const a=j*pi/20,b=a+pi/20;
+        for(const r of [2.82,2.97])arcade.push(beam(side*r*Math.cos(a),3.01+2.43*Math.sin(a),0,
+          side*r*Math.cos(b),3.01+2.43*Math.sin(b),0,r<2.9?.113:.047,r<2.9?patina:gold));
+      }
+    }
+    for(const y of [5.61,5.83])arcade.push(box(0,y,0,6,.108,.35,gold),box(0,y-.1,0,6,.125,.29,iron));
+    const lintel=casting(scrolls,arcade),light=R.mesh(BL.pokerTerrace.terraceLamp(0,0,0));
+    const glow=R.spill(2.17,2.8),pool=R.spill(7,7);glow.imageSurface.blend="add";
+    for(let i=0;i<R.hallBays.length;i++){
+      const z=R.hallBays[i],next=R.hallBays[i+1];
+      add(root,truss,8,0,z);
+      for(const s of [-1,1]){
+        add(root,piers,8+s*5.74,0,z);
+        add(root,light,8+s*5.26,2.52,z);
+        if(!lite)add(root,glow,8+s*5.03,2.82,z,-s*pi/2);
+        if(next)add(root,lintel,8+s*5.74,0,(z+next)/2,pi/2).scale.x=(next-z)/6;
+      }
+    }
+    yield;
+    yield* galleryLights(root,lite);yield;
+    const crown=yield* gasolier(lite);
+    for(const z of [-3,4,13]){
+      for(const g of crown)add(root,g,8,6.92,z);
+      if(!lite){
+        R.floorPanel(root,pool,8,.059,z);
+        for(const s of [-1,1])add(root,glow,8,6.53,z+s*.72,s>0?0:pi).scale.x=1.56;
+      }
+    }
+    // A terminal clock facing the waiting room. The rings and toothed
+    // wheels sit out from the sunburst, so they have parallax from the door.
+    const wall=add(root,null,8,0,24.85,pi),rays=[],rim=[];
+    const backdrop=fanlight();
+    const fan=add(wall,backdrop,0,8.51,.028);
+    fan.scale.x=fan.scale.y=2.49;
+    rays.push(box(0,2.86,0,11.42,5.72,.19,"#102c30"));
+    const traverse=yield* automaton(wall,lite);
+    for(let j=0;j<48;j++){
+      const a=j*pi/24,x=Math.cos(a),y=Math.sin(a),r=j%2?2.44:2.64;
+      rays.push(beam(1.87*x,4.75+1.87*y,.23,r*x,4.75+r*y,.23,j%2?.043:.113,j%2?edge:brass));
+    }
+    for(const r of [1.84,1.94,2.17])rim.push(flange(0,4.75,.31,r,r<1.9?.094:.039,brass,48));
+    add(wall,casting(rim,rays));yield;
+    add(wall,R.medal(3.59,true),0,4.75,.34).glow=.78;
+    const hands=[];
+    for(const [length,width,color] of [[.98,.098,iron],[1.46,.051,iron],[1.58,.029,R.red]]){
+      hands.push(add(wall,R.mesh(box(0,length*.39,0,width,length*1.22,.035,color)),0,4.75,.381+hands.length*.044));
+    }
+    add(wall,casting([pin(0,4.75,.48,.128,brass)]));
+    const gear=wheel(.83,36,copper,lite),pair=[];
+    for(const s of [-1,1]){
+      pair.push(add(wall,gear,s*3.53,4.34,.26));
+    }
+    yield;
+    yield* ticketFront(root,lite);
+    const seats=R.bench(),tables=R.readingTable(),shade=R.seatShade();
+    for(const seat of R.stationSeats){
+      const x=seat.x+seat.side*.12;
+      add(root,seats,x,0,seat.z,seat.side>0?0:pi);
+      if(!lite)R.floorPanel(root,shade,x,.022,seat.z);
+    }
+    for(const side of [-1,1])for(const z of [10,16,22])
+      add(root,tables,8+side*4.83,0,z,side>0?0:pi);
+    const rug=R.carpet(3.48,6);
+    for(const z of [10,16,22])R.floorPanel(root,rug,8,.033,z);
+    const compass=R.medal(4.21,false,false);
+    R.floorPanel(root,compass,8,.052,4);
+    return (t,clock)=>{
+      for(let i=0;i<3;i++)hands[i].rotation.z=clock[i].rotation.z;
+      traverse(t);
+      pair[0].rotation.z=t*.083;pair[1].rotation.z=-t*.083;
+    };
   };
   // The sprung canopy spans one bay. Both sides of the glass use the
   // terrace's grazing reflection, while the tracery is solid and throws
@@ -318,12 +757,13 @@
       add(root,frame,32,0,z);add(root,fill,32,0,z);
       if(!lite)add(root,panes,32,0,z);
     }
-    // The smaller ticket hall reuses the ironwork at the pitch of its own arches.
-    for(const z of [-6.8,.8]){
-      const bay=add(root,null,10,3-h*3.8/r,z);
-      bay.scale.x=bay.scale.y=3.8/r;bay.scale.z=(z<0?7.6:7.9)/d;
+    // The station roof springs from the capitals, well above the track.
+    for(let i=1;i<R.hallBays.length;i++){
+      const z=R.hallBays[i-1],bay=add(root,null,8,5.72-h*5.74/r,z);
+      bay.scale.x=bay.scale.y=5.74/r;bay.scale.z=(R.hallBays[i]-z)/d;
       add(bay,frame);if(!lite)add(bay,panes);
     }
+    const tick=yield* concourse(root,lite);
     // A pair of suspended geared regulators flanks each dial. Brass bezels
     // sit in front of the console at its ends, clear of the printed legends.
     const balance=wheel(.328,20,brass,lite),rotors=[],round=[],stand=[];
@@ -352,7 +792,7 @@
     }
     body.push(lathe(0,-1.218,0,[[0,0],[.101,.146],[.21,.168],[.19,.22],[.126,.315],[.33,.405]],brass,16));
     const crown=casting(body,pins,.44);yield;
-    return {crown,turn(t,phase){
+    return {crown,tick,turn(t,phase){
       for(let i=0;i<rotors.length;i++){
         const a=t*(.545+(i>>1)*.125)+phase*2.6;
         rotors[i].rotation.z=i%2?-a:a;
@@ -572,5 +1012,5 @@
       }
     }};
   };
-  BL.pokerRailwayModels={runningGear,engine,escapement,canopy,cab,regulator};
+  BL.pokerRailwayModels={runningGear,engine,escapement,fanlight,canopy,cab,regulator};
 })();

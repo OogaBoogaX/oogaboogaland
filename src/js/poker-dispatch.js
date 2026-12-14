@@ -59,26 +59,29 @@
   };
   // The station, bridge and foundry share one floor. Sample every sill crossed,
   // including on diagonals between two different rectangles.
+  const gates=[0,2,14,27];
   const clear=(ax,az,bx,bz,r)=>{
-    const aisle=ax>cab-4;
-    if(aisle){
-      if(Math.abs(bx-cab)>1.78-r || bz< -2.84+r || bz>122.55-r)return false;
-      const seam=5+10*Math.floor((Math.min(az,bz)+5+r)/10);
-      if(seam<=Math.max(az,bz)+r && Math.max(Math.abs(ax-cab),Math.abs(bx-cab))>1.32-r)return false;
-      return true;
+    if(ax>cab-5){
+      // The vestibule includes the full depth of the cast jamb and sill.
+      if(Math.abs(bx-cab)>3.31-r || bz< -2.74+r || bz>122.45-r)return false;
+      const pad=r+.32,lo=Math.min(az,bz)-pad,hi=Math.max(az,bz)+pad;
+      const seam=5+10*Math.ceil((lo-5)/10);
+      return seam>hi || Math.max(Math.abs(ax-cab),Math.abs(bx-cab))<=2.61-r;
     }
     const a=ax-edge,b=bx-edge;
-    if(b>36.2-r || bz>41.86-r || bz< -6.38+r)return false;
-    if(b>=6+r && b<=14-r && bz>=-6.38+r && bz<=7.91-r && !(b<9.64+r && bz< -4.65+r) ||
-       b>=27.28+r && bz>=.14+r || bz>=2+r && bz<=6-r){
-      for(const x of [0,6,14,27]){
-        if(Math.min(a,b)>x+r || Math.max(a,b)<x-r)continue;
-        const z=a===b?bz:az+(bz-az)*BL.math.clamp((x-a)/(b-a),0,1);
-        if(z<2+r || z>6-r)return false;
-      }
-      return true;
+    if(b>36.2-r || bz>41.86-r || bz< -6.25+r)return false;
+    // The long waiting bays are recessed outside the through lane.
+    const hall=b>=2.74+r && b<=13.26-r && bz<=24.46-r &&
+      (b>=9.7+r || bz>=-4.54+r) && (bz<7.17-r || b>=3.92+r && b<=12.08-r);
+    const bridge=b>=2.74+r && bz>=1.58+r && bz<=6.42-r;
+    if(!hall && !bridge && !(b>=27.58+r && bz>=.14+r) && !(bz>=2.38+r && bz<=5.62-r))return false;
+    for(let i=0;i<gates.length;i++){
+      const x=gates[i],half=i<2?1.62:2.42;
+      if(Math.min(a,b)>x+r || Math.max(a,b)<x-r)continue;
+      const z=a===b?bz:az+(bz-az)*BL.math.clamp((x-a)/(b-a),0,1);
+      if(Math.abs(z-4)>half-r)return false;
     }
-    return false;
+    return true;
   };
   BL.pokerDispatch={clear,genesisHash,genesisTarget,subsidy,issued,staff,budget,shift,weather};
 })();

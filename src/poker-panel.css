@@ -543,6 +543,9 @@ body[data-ui="next"] #poker:not([data-chair-view]) :is(.poker-head-seat, .poker-
 #poker .rail-ticket button.rail-leave {color:#ffdfa1;border-color:#ba955e}
 #poker .rail-exit:focus-visible {outline:3px solid #8cf9f5;outline-offset:2px}
 #poker:has(.rail-ticket[open]) .rail-exit {visibility:hidden}
+body[data-ui="next"]:has(#poker .rail-exit:not([hidden])) #message-log {
+  top:max(calc(var(--banner-controls-bottom,64px) + 52px),calc(env(safe-area-inset-top,0px) + 4rem + 48px))
+}
 #poker:has(.rail-exit:not([hidden])) .rail-caption {top:calc(env(safe-area-inset-top,0px) + 7rem)}
 #poker .rail-ticket[data-page=exit] > button {width:100%;margin:.29rem 0}
 #poker .rail-ticket[data-page=exit] .rail-pass {margin-top:1.2rem}

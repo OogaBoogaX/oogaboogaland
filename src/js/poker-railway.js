@@ -9,6 +9,27 @@
   const prompts=["CHANGE A NUMBER","BEAT THE TARGET","ADJUST THE ODDS","HALVE NEW BTC","CHECK THE REWARD"];
   const cars=["The Sovereign","Treasury","Interest","Entitlements","Healthcare","Defense","Federal Reserve",
     "Bond market","Tax office","Parliament","Dining car","Observation","The last car"];
+  // Each window has one berth. Reserve the instrument bays, staff posts
+  // and luggage desk. The seats are also the room's pose landmarks.
+  const hallBays=[-7,1,7,13,19,25],stationSeats=[],seats=[];
+  for(const side of [-1,1])for(const z of [10,16,22])for(const d of [-1.14,1.14])
+    stationSeats.push({side,x:8+side*4.77,z:z+d});
+  for(let i=0;i<cars.length;i++){
+    const row=seats[i]=[];
+    for(const side of [1,-1])for(const z of [-1.195,1.195,-3.585,3.585]){
+      if(side<0 && Math.abs(z)<2 || (!i && z< -2) || (i===12 && z>2))continue;
+      if(side>0 && z>2 && (i===7 || i===9 || i===10))continue;
+      row.push({side,x:side*3.99,z});
+    }
+  }
+  const seatedAt=(x,z,aboard)=>{
+    if(!aboard && (x<edge+3 || x>edge+13 || z<8 || z>24))return false;
+    const i=aboard?Math.round(z/10):0,list=aboard?seats[i]:stationSeats;
+    if(!list)return false;
+    x-=aboard?cab:edge;z-=i*10;
+    for(let j=0;j<list.length;j++)if(Math.abs(x-list[j].x)<.08 && Math.abs(z-list[j].z)<.08)return true;
+    return false;
+  };
   const box=(x,y,z,w,h,d,color,emissive=.28)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
   const beam=(x,y,z,a,b,c,w,color=gold,e=.31)=>M.beam(x,y,z,a,b,c,w,color,e);
   const ring=(x,y,z,r,w,color)=>M.moved(M.turnedX(M.torus(r,w,color,.39,24,6),pi/2),x,y,z);
@@ -33,25 +54,47 @@
   const floorPanel=(root,g,x,y,z,yaw=0)=>{
     const n=add(root,g,x,y,z,yaw);n.rotation.x=-pi/2;return n;
   };
-  const carpet=(w,d)=>panel(w,d,256,512,(c,W,H)=>{
+  // A lamp-lit field and a woven border. The scallops meet again at the
+  // sill. Coves along the edge stay dark even beside a bright window.
+  const carpet=(w,d,dye="#973745")=>panel(w,d,256,512,(c,W,H)=>{
     const fill=c.createLinearGradient(0,0,W,0);
-    for(const [x,color] of [[0,"#211625"],[.15,"#721f2c"],[.5,"#973745"],[.85,"#721f2c"],[1,"#211625"]])fill.addColorStop(x,color);
+    for(const [x,color] of [[0,"#130f17"],[.15,dye],[.85,dye],[1,"#130f17"]])fill.addColorStop(x,color);
     c.fillStyle=fill;c.fillRect(0,0,W,H);
-    for(let j=0;j<H;j+=2){c.fillStyle=j%6?"#190b1430":"#ffcb8222";c.fillRect(0,j,W,1);}
-    for(const x of [6,13,30,35,221,226,243,250]){
-      c.fillStyle="#c89454";c.fillRect(x,0,x===13||x===243?3:1,H);
+    const pool=c.createRadialGradient(128,256,14,128,256,263);
+    pool.addColorStop(0,"#ffc57d10");pool.addColorStop(.63,"#13081238");pool.addColorStop(1,"#07041187");
+    c.fillStyle=pool;c.fillRect(0,0,W,H);
+    for(let j=0;j<H;j+=2){c.fillStyle=j%6?"#190b1426":"#ffcb8222";c.fillRect(0,j,W,1);}
+    const rand=BL.math.mulberry32(921);
+    for(let j=0;j<2200;j++){c.fillStyle=j%2?"#fcbb682a":"#030a1b2b";c.fillRect(rand()*W,rand()*H,1+rand()*2,1);}
+    c.fillStyle="#141725ba";
+    for(const x of [8,222])c.fillRect(x,0,26,H);
+    for(const x of [6,11,33,37,218,222,244,249]){
+      c.fillStyle="#d3ab6e";c.fillRect(x,0,x===33||x===222?2:1,H);
     }
-    c.lineWidth=1.5;
-    for(let j=0;j<16;j++){
-      c.strokeStyle="#e4b56b";
-      for(const x of [22,234]){
-        c.beginPath();c.moveTo(x,32*j);c.lineTo(x+6,32*j+16);c.lineTo(x,32*j+32);c.lineTo(x-6,32*j+16);c.closePath();c.stroke();
+    c.translate(128,256);
+    for(let i=0;i<2;i++){
+      c.rotate(pi);
+      for(let j=-4;j<4;j++){
+        const y=j*64;
+        c.lineWidth=1.4;c.strokeStyle="#dca764";
+        c.beginPath();c.moveTo(106,y);c.bezierCurveTo(80,y+30,132,y+34,106,y+64);
+        c.bezierCurveTo(80,y+34,132,y+30,106,y);c.closePath();c.stroke();
+        for(const d of [-1,1]){
+          c.fillStyle="#e9bd76";c.beginPath();c.ellipse(106+d*3,y+32,1.9,4,d*.53,0,pi*2);c.fill();
+        }
+        c.strokeStyle="#ffdb8c39";c.lineWidth=1;
+        c.beginPath();c.moveTo(86,y);c.quadraticCurveTo(47,y+10,0,y+44);c.quadraticCurveTo(-47,y+10,-86,y);c.stroke();
       }
-      c.strokeStyle="#ffca794a";c.beginPath();c.moveTo(40,j*32);c.lineTo(128,j*32-56);c.lineTo(216,j*32);c.stroke();
+      for(let j=0;j<4;j++){
+        const r=74-j*5;
+        c.strokeStyle=j===1?"#d4a158":"#f9d47c80";
+        c.beginPath();c.moveTo(-r,0);c.bezierCurveTo(-r*.49,-r*.16,-r*.82,-r*.91,0,-r*1.61);
+        c.bezierCurveTo(r*.82,-r*.91,r*.49,-r*.16,r,0);c.stroke();
+      }
     }
-    c.translate(128,256);c.strokeStyle="#eabd6b98";
-    for(let i=0;i<16;i++){
-      c.rotate(pi/8);c.beginPath();c.moveTo(0,76);c.lineTo(9,31);c.lineTo(0,17);c.lineTo(-9,31);c.closePath();c.stroke();
+    for(let j=0;j<16;j++){
+      c.rotate(pi/8);c.fillStyle=j%2?"#f1bc602f":"#331a276b";c.strokeStyle="#f6cc798c";
+      c.beginPath();c.moveTo(0,59);c.lineTo(8,31);c.lineTo(0,11);c.lineTo(-8,31);c.closePath();c.fill();c.stroke();
     }
   });
   // The clock and rose each have one painted master, shared across all diameters.
@@ -130,6 +173,51 @@
     g.addColorStop(0,"#ffc46e66");g.addColorStop(.36,"#ffb9552b");g.addColorStop(1,"#e7862800");
     c.fillStyle=g;c.fillRect(0,0,96,96);
   },true);
+  // Each upholstery colour instances one chair throughout its saloons.
+  const bench=(velvet="#711c2e",welt="#791f2d")=>{
+    const cushion=(x,y,z,w,h,d,color,bevel)=>M.bevelBox({w,h,d,color,bevel,emissive:.32,offset:{x,y,z}});
+    const base=[cushion(0,.47,0,.91,.21,1.83,velvet,.068),box(0,.23,0,.74,.47,1.64,wood),
+      cushion(.4,.97,0,.19,1.08,1.83,wood,.042),box(.4,1.51,0,.23,.044,1.88,gold),
+      box(-.375,.128,0,.041,.047,1.62,copper),box(-.455,.478,0,.014,.013,1.68,copper)];
+    const upholstery=[];
+    for(let j=-3;j<=3;j++){
+      const z=j*.244;
+      upholstery.push(cushion(.292,1.018,z,.123,.891,.243,j%2?velvet:welt,.041),
+        M.moved(M.turnedZ(drum(0,0,0,.029,.024,gold,.53,8),pi/2),.235,1.082,z));
+    }
+    for(const s of [-1,1])upholstery.push(cushion(0,.66,s*.91,.96,.127,.116,wood,.045),
+      box(0,.604,s*.91,.881,.023,.112,gold),beam(-.38,.471,s*.91,-.38,.621,s*.91,.065,copper));
+    for(const z of [-.897,.897]){
+      base.push(box(.276,1.004,z,.056,.891,.039,gold),box(-.03,.583,z,.85,.029,.028,copper),
+        beam(.26,1.44,z,.346,1.52,z,.045,gold),box(-.39,.671,z,.147,.092,.137,gold));
+    }
+    for(const y of [.126,.38,1.45])base.push(box(y>1?.259:-.38,y,0,.034,.032,1.77,gold));
+    return mesh(...base,...upholstery);
+  };
+  const seatShade=()=>panel(1.93,2.78,64,64,c=>{
+    const g=c.createRadialGradient(32,32,9,32,32,32);
+    g.addColorStop(0,"#09040bd9");g.addColorStop(.57,"#0c040b74");g.addColorStop(1,"#13040b00");
+    c.fillStyle=g;c.fillRect(0,0,64,64);
+  },true);
+  // A narrow table between the armrests. The shade sits towards the
+  // window and above the saucer, clear of both adjacent seat cameras.
+  const readingTable=()=>{
+    const turn=(x,y,profile,color,e=.4,n=12)=>M.moved(M.lathe({profile,color,emissive:e,segments:n}),x,y,0);
+    const p=[box(0,.702,0,.82,.096,.297,wood),box(0,.728,0,.829,.018,.304,gold),
+      box(0,.751,0,.743,.008,.246,blue),turn(0,.022,[[.15,0],[.144,.05],[.047,.128],[.047,.53],[.14,.643]],copper),
+      turn(.18,.755,[[0,0],[.113,0],[.113,.032],[.064,.051],[.029,.106],[.029,.249],[.064,.289],[.022,.36]],gold),
+      turn(.18,1.101,[[0,0],[.174,0],[.09,.216],[0,.216]],"#ffe6a2",1,20),
+      turn(.18,1.315,[[.098,0],[.089,.023],[.027,.028],[.021,.062],[0,.068]],gold),
+      drum(.18,1.089,0,.18,.02,gold),drum(-.202,.757,0,.113,.014,cream),
+      turn(-.202,.77,[[.043,0],[.073,.036],[.081,.116],[.072,.116],[.067,.092],[0,.092]],"#ffeece",.68),
+      drum(-.202,.862,0,.069,.004,"#642d18"),drum(-.202,.881,0,.082,.007,gold),
+      M.moved(M.torus(.033,.009,cream,.64,10,5),-.287,.831,0)];
+    for(let j=0;j<16;j++){
+      const a=j*pi/8,x=Math.cos(a),z=Math.sin(a);
+      p.push(beam(.18+.174*x,1.11,.174*z,.18+.09*x,1.321,.09*z,.009,copper));
+    }
+    return mesh(...p);
+  };
   const gallery=function* (root,lite){
     const K=BL.pokerMarble,lamp=mesh(BL.pokerTerrace.terraceLamp(0,0,0)),glow=spill(2.2,2.2),wash=spill(3.8,3.8);
     const stone=K.column({h:3.38,r:.247}),inlay=K.slab({w:1.98,h:.19,d:1.98,seed:21,veins:4});
@@ -147,9 +235,9 @@
         const a=j*pi/16;
         trim.push(beam(s*2.36*Math.cos(a),3.14+2.36*Math.sin(a),0,s*2.1*Math.cos(a),3.14+2.1*Math.sin(a),0,.092,copper));
       }
-      for(const x of [2.08,5.83,14,19.8,26.85]){
-        add(root,lamp,x,1.08,4+s*2);
-        add(root,glow,x-.13,1.38,4+s*2,-pi/2);
+      for(const x of [14.45,19.8,26.85]){
+        add(root,lamp,x,1.08,4+s*3);
+        add(root,glow,x-.13,1.38,4+s*3,-pi/2);
         if(!lite)floorPanel(root,wash,x,.048,4+s*1.55);
       }
     }
@@ -165,7 +253,9 @@
     yield;
     const runner=carpet(1.69,4);
     for(let i=0;i<7;i++)floorPanel(root,runner,2+i*4,.031,4,pi/2);
-    for(let i=0;i<4;i++)for(let j=0;j<8;j++)add(root,inlay,7+i*2,-.085,j*2-6);
+    const slate=K.slab({w:1.98,h:.19,d:1.98,color:"#27464a",seed:63,veins:6});
+    for(let i=0;i<6;i++)for(let j=0;j<16;j++)
+      add(root,(i+j)%2?slate:inlay,3+i*2,-.085,j*2-6);
     const rails=[];
     for(const s of [-1,1])for(const offset of [.94,1.05])rails.push(box(13.5,.024,4+s*offset,27,.021,.034,gold));
     add(root,mesh(...rails));
@@ -295,7 +385,7 @@
         BL.clankerDress.FACE,"head");
     }
     // A level cradle keeps the tray horizontal through a handover.
-    const hand=cook?[drum(0,.14,0,.305,.026,gold),drum(0,.165,0,.28,.018,iron),
+    const hand=role===-3?null:cook?[drum(0,.14,0,.305,.026,gold),drum(0,.165,0,.28,.018,iron),
       drum(0,.18,0,.204,.051,cream),drum(0,.23,0,.163,.042,copper),
       drum(0,.27,0,.115,.048,gold),drum(0,.311,0,.038,.057,cream)]:
       driver?[drum(0,.15,0,.148,.04,copper),drum(0,.19,0,.114,.29,cream,1),
@@ -303,7 +393,7 @@
       [box(0,.19,0,.384,.08,.291,red),box(0,.192,.02,.367,.053,.278,cream),
         box(0,.24,0,.389,.016,.293,red),box(0,.25,0,.029,.011,.294,gold)];
     if(driver)for(const s of [-1,1])hand.push(box(s*.115,.334,0,.025,.297,.026,iron));
-    const item=w.hold("R",mesh(...hand),"level",{position:{x:0,y:-.963,z:0}});
+    const item=hand && w.hold("R",mesh(...hand),"level",{position:{x:0,y:-.963,z:0}});
     w.bend("R",cook?-.73:-.57);
     const pose=(time,calm,speaking=false,effort=0,look=0)=>{
       const t=calm?0:time+role*.71,nod=calm?0:Math.sin(t*5.2)*Math.sin(t*2.6);
@@ -314,11 +404,17 @@
       armR.rotation.x=-(cook?1.29:1.02)-.16*gesture+.031*Math.sin(t*1.5);
       armL.rotation.x=-.27-gesture*1.43-.075*Math.sin(t*1.6);
       armL.rotation.z=.05+gesture*.23;
-      w.bend("L",-gesture*(role===-3?1.44:.57));
-      if(!w.fitted)item.rotation.x=-armR.rotation.x-a.chest.rotation.x;
+      w.bend("L",-gesture*.57);
+      if(role===-3){
+        a.chest.rotation.x=.36-.65*effort;
+        armR.rotation.x=-.52-.39*effort;
+        armL.rotation.x=-.33+effort*.85;
+        w.bend("R",-.15-effort*1.02);
+      }
+      if(item && !w.fitted)item.rotation.x=-armR.rotation.x-a.chest.rotation.x;
     };
     pose(0,true);
-    return {root:a.root,pose};
+    return {root:a.root,pose,grip:a.grip};
   };
   const trackX=z=>17+.003*z*z;
   // Draw an orthographic height field from the valley floor back to the
@@ -690,13 +786,16 @@
       }
     }
     for(let z=-50;z<50;z+=10){
-      const p=[],x=trackX(z),u=trackX(z+10);
+      const p=[],x=trackX(z),u=trackX(z+10),sill=z===0?3.05:2.35;
       for(const s of [-1,1]){
         const a=x+s*2.28,b=u+s*2.28;
-        p.push(beam(a,3.62,z,b,3.62,z+10,.34,iron),beam(a,2.35,z,b,2.35,z+10,.23,copper),
-          box(a,-5.2,z,.64,17.5,.65,blue),beam(a,-7,z,b,2.4,z+10,.24,iron),beam(a,2.4,z,b,-7,z+10,.24,iron),
+        p.push(beam(a,3.62,z,b,3.62,z+10,.34,iron),beam(a,sill,z,b,sill,z+10,.23,copper),
+          box(a,-5.2,z,.64,17.5,.65,blue),
           beam(x+s*1.32,4,z,u+s*1.32,4,z+10,.15,gold),box(a,4.37,z,.1,1.36,.1,copper),box(a,5.1,z,.22,.36,.22,s<0?fire:red,1));
-        for(let j=0;j<5;j++)p.push(beam(a+(b-a)*j/5,j%2?2.4:3.6,z+j*2,a+(b-a)*(j+1)/5,j%2?3.6:2.4,z+j*2+2,.13,gold));
+        // The concourse crosses underneath this span. Tie it below the deck.
+        const top=z===0?-.74:2.4;
+        p.push(beam(a,-7,z,b,top,z+10,.24,iron),beam(a,top,z,b,-7,z+10,.24,iron));
+        for(let j=0;j<5;j++)p.push(beam(a+(b-a)*j/5,j%2?sill+.05:3.6,z+j*2,a+(b-a)*(j+1)/5,j%2?3.6:sill+.05,z+j*2+2,.13,gold));
       }
       for(let j=0;j<10;j++)p.push(box(trackX(z+j),3.81,z+j,4.6,.19,.48,wood));
       for(const s of [-1,1]){
@@ -704,7 +803,7 @@
         for(const y of [2.29,3.49])p.push(box(a,y,z,.83,.17,.81,copper),box(a,y+.11,z,.91,.071,.88,gold));
         for(let j=0;j<5;j++){
           const t=j/5;
-          p.push(box(a+(b-a)*t,2.95,z+j*2,.11,1.21,.14,iron),
+          p.push(box(a+(b-a)*t,(sill+3.55)/2,z+j*2,.11,3.56-sill,.14,iron),
             box(a+(b-a)*t,3.53,z+j*2,.39,.39,.38,copper),box(a+(b-a)*t,3.53,z+j*2,.44,.16,.16,gold));
         }
       }
@@ -879,6 +978,32 @@
       if(j%2===0)coach.push(drum(0,4.48,j*1.332,.239,.121,iron,.51,8),drum(0,4.598,j*1.332,.271,.04,gold,.59,8));
     }
     yield;
+    // Recessed enamel lower panels and a continuous gilded rain gutter.
+    // These stay clear of the red overlays when the loan rolls over.
+    const fillets=[];
+    for(const s of [-1,1]){
+      coach.push(box(s*1.831,3.86,0,.063,.074,9.5,copper),box(s*1.863,3.91,0,.054,.032,9.48,gold));
+      for(const side of [-1,1]){
+        const z=side*2.967;
+        fillets.push(box(s*1.741,1.74,z,.034,1.02,.606,blue));
+        for(let j=0;j<3;j++){
+          const x=s*1.778,u=.256-j*.065;
+          fillets.push(beam(x,1.298+.075*j,z,x,1.74,z+u,.026,gold),
+            beam(x,1.74,z+u,x,2.182-.075*j,z,.026,gold),
+            beam(x,1.298+.075*j,z,x,1.74,z-u,.026,gold),
+            beam(x,1.74,z-u,x,2.182-.075*j,z,.026,gold));
+        }
+      }
+      for(let k=0;k<6;k++){
+        const z=-3.675+k*1.47;
+        for(let j=0;j<6;j++){
+          const a=j*pi/6,b=a+pi/6;
+          coach.push(beam(s*1.753,3.23+.475*Math.sin(a),z+.622*Math.cos(a),
+            s*1.753,3.23+.475*Math.sin(b),z+.622*Math.cos(b),.038,gold,.46));
+        }
+      }
+    }
+    const inlay=mesh(...fillets);inlay.tintedMetal=.49;
     const body=mesh(...coach),train=[loco],windows=[],flares=[];
     const cladding=[];
     for(const s of [-1,1]){
@@ -899,6 +1024,7 @@
         add(n,crimson);flares.push(add(n,spark,-1.8,1.08,-4.91,-pi/2));
         board(n,-1.8,1.71,0,-pi/2,4.57,.91,"+ $1  /  YEAR","INTEREST","#ffb258");
       }
+      if(i<cars.length)add(n,inlay);
       if(!lite && i<cars.length)board(n,-1.744,1.71,0,-pi/2,5.2,.95,cars[i].toUpperCase());
     }
     // Shattered amber glints on the basin, clipped by its walkable piers.
@@ -935,7 +1061,10 @@
           const wave=calm?0:Math.max(0,1-Math.abs(age-16-i*.49)*1.4);
           const glint=reflections[i-1];
           glint.position.z=z;glint.position.x=trackX(z)-2.2;
-          glint.scale.z=.93+.12*Math.sin(t*3+i);
+          // Shorten each broken reflection as it crosses the weir.
+          const lip=z+BL.pokerGlazing.END_Z;
+          glint.position.y=(lip>0?BL.pokerAquarium.BAY:BL.pokerFloor.TOP)+.034;
+          glint.scale.z=Math.min(.93+.12*Math.sin(t*3+i),Math.abs(lip)/4.4);
           glint.glow=.61+.19*Math.cos(t*4+i)+wave*1.84;
           pulse[i-1].visible=wave>0;pulse[i-1].glow=wave*2.74;
           windows[2*i-2].glow=windows[2*i-1].glow=1+wave*2.6;
@@ -1131,48 +1260,42 @@
       c.fillStyle=paper;c.textAlign="center";c.font="bold 26px Georgia,serif";c.fillText("$1",x+38,54);
     }
   };
-  // The porter reels the carpet onto a brass spindle. Keep the luggage
-  // trolley and its passenger on the same sprung deck throughout the gag.
-  const baggage=function* (root){
+  // The conductor hauls a loose runner sideways. Draw the two gold
+  // pulls after his rig so they meet the fist on either body model.
+  const rugPull=function* (root){
     const stage=add(root,null,10.9);stage.visible=false;
-    const porter=yield* clerk(stage,-2.28,0,-1.87,.94,-3,.86);
-    const rug=floorPanel(stage,carpet(2.32,3.52),0,.044,-2.38);
-    const spool=add(stage,null,-1.16,.19,-2.38);
-    add(spool,mesh(drum(0,-1.76,0,.146,3.52,"#a52129"),drum(0,-1.81,0,.17,.092,gold),
-      drum(0,1.72,0,.17,.092,gold),box(0,0,.14,.052,3.46,.029,gold))).rotation.x=pi/2;
-    const fruit=[beam(0,.04,0,.058,.42,.044,.134,"#ffbe14",.8),
-      beam(.058,.42,.044,.124,.54,.081,.089,"#e6b52b",.8),box(.124,.53,.081,.091,.077,.085,wood)];
-    for(let i=0;i<4;i++){
-      const a=i*pi/2+.26;
-      const flap=(z,y,d,w,k,col)=>fruit.push(M.turnedY(M.moved(M.turnedX(box(0,0,0,w,.052,d,col,.79),k),0,y,z),a));
-      flap(.13,.102,.258,.154,.47,"#ffcf24");flap(.327,.056,.187,.138,-.19,"#ffe058");
-      flap(.445,.105,.094,.085,-.72,"#edac16");
+    const conductor=yield* clerk(stage,-2.48,0,-2.33,1.19,-3,.91);
+    const rug=add(stage,null,0,.047,-2.38);
+    floorPanel(rug,carpet(2.32,3.52),0,0,0);
+    const trim=[];
+    for(const side of [-1,1]){
+      trim.push(box(1.14*side,0,0,.052,.025,3.52,gold));
+      for(let i=-15;i<=15;i++)trim.push(box(side*1.207,0,i*.11,.112,.026,.052,cream));
     }
-    const peel=add(stage,mesh(...fruit),0,.045,-2.1);
-    yield;
-    const frame=[box(0,.307,0,1.64,.12,1.81,wood),box(0,.37,0,1.71,.074,1.88,gold),
-      box(0,.433,0,1.59,.093,1.78,red),box(-.765,1.16,0,.083,.064,1.53,wood)];
-    for(const s of [-1,1]){
-      frame.push(drum(-.765,.39,s*.74,.047,.81,gold),drum(-.765,1.16,s*.74,.079,.09,copper),
-        box(s*.76,.49,0,.065,.118,1.75,copper),box(s*.69,.49,0,.03,.029,1.75,gold));
-      for(const z of [-.62,.62])frame.push(box(s*.617,.212,z,.17,.147,.229,copper));
+    add(rug,mesh(...trim));
+    const cord=mesh(box(0,0,.5,.044,.044,1,"#e9ae58",.66));
+    const hand=new Float64Array(3),inverse=BL.math.mat4.create();
+    for(const side of [-1,1]){
+      const line=add(stage,cord);
+      line.beforeWorld=world=>{
+        conductor.grip("armR",hand);
+        BL.math.mat4.invert(inverse,world);
+        BL.math.mat4.transformPoint(hand,inverse,hand[0],hand[1],hand[2]);
+        const q=line.position;
+        q.x=rug.position.x-1.14*rug.scale.x;q.y=rug.position.y;q.z=rug.position.z+side*.86;
+        const x=hand[0]-q.x,y=hand[1]-q.y,z=hand[2]-q.z;
+        line.rotation.y=Math.atan2(x,z);line.rotation.x=-Math.atan2(y,Math.hypot(x,z));
+        line.scale.z=Math.hypot(x,y,z);
+      };
     }
-    const cart=add(stage,mesh(...frame)),wheels=[];
-    const wheel=mesh(drum(0,-.068,0,.154,.136,iron),drum(0,-.076,0,.092,.152,copper),
-      box(0,0,0,.027,.17,.166,gold));
-    for(const s of [-1,1])for(const z of [-.62,.62]){
-      const hub=add(cart,null,s*.743,.156,z);
-      add(hub,wheel).rotation.z=pi/2;wheels.push(hub);
-    }
-    const play=(time,pull,flight,travel,bounce)=>{
+    const play=(time,pull)=>{
       stage.visible=true;
-      porter.pose(time,false,false,pull*(.84+.21*Math.sin(time*9)),0);
-      rug.visible=pull<1;rug.scale.x=1-pull;rug.position.x=-1.16*pull;
-      spool.rotation.z=pull*14;spool.scale.x=spool.scale.y=1+.64*pull;
-      peel.position.x=-1.55*flight;peel.position.y=.045+10*flight*(1-flight);
-      peel.position.z=-2.1+1.75*flight;peel.rotation.z=flight*2*pi;
-      cart.position.z=travel;cart.position.y=bounce;
-      for(const wheel of wheels)wheel.rotation.x=travel/.154;
+      const effort=pull*(.76+.24*Math.cos(Math.min(pi,Math.max(0,time-1.48)*5)));
+      conductor.root.position.x=-2.48-.57*pull;
+      conductor.pose(time,false,false,effort,-.14);
+      // The far hem catches up with the near hem as the fabric bunches.
+      rug.position.x=-1.75*pull;rug.scale.x=1-.56*pull*pull;
+      rug.position.y=.047+.12*pull*(1-pull);
     };
     return {stage,play};
   };
@@ -1183,7 +1306,7 @@
       p.push(box(x,-.24,z,w,.46,d,iron));
       for(let i=0;i<w;i++)p.push(box(x-w/2+i+.5,-.052,z,.974,.104,d,i%2?wood:"#754535"));
     };
-    deck(3,4,6,4);deck(10,1,8,16);deck(20.5,4,13,4);deck(32,21,10,42);
+    deck(1,4,2,4);deck(8,9,12,32);deck(20.5,4,13,6);deck(32,21,10,42);
     const flush=()=>{add(root,mesh(...p));p.length=0;};
     flush();yield;
     const rail=(x,z,a,b)=>{
@@ -1194,9 +1317,11 @@
       }
       for(const y of [.38,1])p.push(beam(x,y,z,a,y,b,.08,copper));
     };
-    for(const x of [0,14])for(const z of [2,6])rail(x,z,x?27:6,z);
-    for(const x of [6,14,27]){rail(x,2,x,x===27?0:-7);rail(x,6,x,x===27?42:9);}
-    rail(6,-7,10,-7);rail(6,9,14,9);rail(27,0,37,0);rail(37,0,37,42);rail(27,42,37,42);
+    for(const z of [2,6])rail(0,z,2,z);
+    for(const z of [1,7])rail(14,z,27,z);
+    rail(2,2,2,-7);rail(2,6,2,25);
+    for(const x of [14,27]){rail(x,1,x,x===27?0:-7);rail(x,7,x,x===27?42:25);}
+    rail(2,-7,10,-7);rail(2,25,14,25);rail(27,0,37,0);rail(37,0,37,42);rail(27,42,37,42);
     flush();yield;
     // Decorative balustrade stays below elbow height, leaving the view
     // across the valley clear. One cast panel repeats between deck posts.
@@ -1207,9 +1332,9 @@
     }
     railwork.push(M.moved(M.turnedZ(box(0,0,0,.078,.078,.071,glass,.66),pi/4),0,.68,0));
     const panelRail=mesh(...railwork);panelRail.tintedMetal=.43;
-    for(const z of [2,6])for(const start of [0,14]){
+    for(const start of [0,14])for(const z of start?[1,7]:[2,6]){
       const span=start?13/6:2;
-      for(let j=0;j<(start?6:3);j++)add(root,panelRail,start+(j+.5)*span,0,z).scale.x=span;
+      for(let j=0;j<(start?6:1);j++)add(root,panelRail,start+(j+.5)*span,0,z).scale.x=span;
     }
     yield;
     const post=[box(0,1.73,0,.23,4.2,.23,iron),box(0,.23,0,.32,.46,.32,blue),
@@ -1219,19 +1344,16 @@
     for(const s of [-1,1])for(const t of [-1,1])post.push(box(s*.113,2.36,t*.113,.035,2.512,.035,gold),
       box(s*.136,3.92,t*.136,.03,.51,.03,iron));
     const newel=mesh(...post);
-    for(const x of [6,14,27])for(const z of [2,6])add(root,newel,x,0,z);
-    for(const z of [2,6]){
+    for(const x of [14.45,26.83])for(const z of [1,7])add(root,newel,x,0,z);
+    for(const z of [1,7]){
       for(let j=0;j<13;j++){
         const a=(j-6.5)/6.5,b=(j-5.5)/6.5,h=1.52+2*a*a;
         p.push(beam(14+j,h,z,15+j,1.52+2*b*b,z,.08),box(14+j,h/2,z,.04,h,.04,gold));
       }
     }
-    for(const z of [-6.8,.8,8.7])arch(p,10,0,z,3.8,3,.25);
-    p.push(box(8.14,2,-6.86,3.9,4,.16,blue),box(8,.48,-5.13,2.8,.96,.78,wood),
-      box(8,1,-5.13,2.96,.08,.92,gold),box(10,6.69,-3,.074,.14,7.6,copper));
-    for(const x of [6.3,13.7])p.push(box(x,3.7,1,.26,.28,16,copper));
-    for(const x of [7.2,8,8.8])p.push(box(x,.26,8.42,.7,.52,.56,wood),box(x,.56,8.42,.31,.11,.14,gold));
-    p.push(box(10.4,.46,8.48,2.4,.2,.71,wood),box(10.4,.94,8.82,2.4,.9,.08,copper));
+    p.push(box(6.15,2,-6.86,7.9,4,.16,blue),box(8,.48,-5.13,2.8,.96,.78,wood),
+      box(8,1,-5.13,2.96,.08,.92,gold));
+    for(const x of [3.4,4.2,5])p.push(box(x,.26,-5.42,.7,.52,.56,wood),box(x,.56,-5.42,.31,.11,.14,gold));
     flush();yield;
     // Brass ticket grille, luggage straps, counter bell and a mechanical
     // departures dial. Repaint its enamel strip only as the second changes.
@@ -1258,8 +1380,8 @@
       for(let j=0;j<4;j++)p.push(drum(8+s*(.72+j*.215),1.03,-5.17,.027,1.32,gold));
       p.push(drum(8+s*1.45,1.04,-5.17,.088,1.38,copper),BL.pokerTerrace.terraceLamp(8+s*1.35,1.05,-4.84));
     }
-    for(const x of [7.2,8,8.8])for(const s of [-1,1]){
-      p.push(box(x+s*.206,.26,8.42,.053,.539,.584,copper),box(x+s*.206,.29,8.11,.072,.11,.041,gold));
+    for(const x of [3.4,4.2,5])for(const s of [-1,1]){
+      p.push(box(x+s*.206,.26,-5.42,.053,.539,.584,copper),box(x+s*.206,.29,-5.11,.072,.11,.041,gold));
     }
     for(const x of [10.27,13.38]){
       for(let j=0;j<7;j++)p.push(box(x,.03,-5.36+j*.79,.077,.026,.35,cream,1));
@@ -1318,10 +1440,13 @@
     for(const x of [10.25,13.51])p.push(box(x,1.72,-6.62,.105,3.44,.11,copper),
       box(x,.16,-6.62,.21,.32,.21,iron),box(x,.34,-6.62,.22,.06,.22,gold));
     let remaining=-1;
+    board(root,.215,3.58,4,pi/2,4.16,1.02,"EMBER  DEN","EAST TERRACE");
     board(root,-.215,3.58,4,-pi/2,4.16,1.02,"STATION  21","SOVEREIGN   /   FOUNDRY");
 
     board(root,10,4.36,-6.55,0,6.82,1.04,"NOTHING STOPS THIS TRAIN","FISCAL DOMINANCE   •   INSPIRED BY LYN ALDEN");
     board(root,8,2.99,-4.978,0,3.19,.79,"TICKET OFFICE","SOVEREIGN   /   PLATFORM 21");
+    for(const z of [-3.53,-.47])p.push(box(13.94,.81,z,.112,1.62,.112,copper),
+      box(13.94,.1,z,.26,.2,.26,iron),box(13.94,.24,z,.19,.08,.19,gold));
     board(root,13.87,1.68,-2,-pi/2,3.7,.81,"EXPRESS SHUTTLE","BOARD HERE");
     flush();yield;
     for(let j=0;j<5;j++){
@@ -1524,7 +1649,7 @@
         n.position.x=32+Math.cos(a)*(1-u)*(rare?11:6);n.position.y=.25+u*6+Math.sin(pi*u)*6;n.position.z=4+25*u+Math.sin(a)*3;
       }
     };
-    const luggage=yield* baggage(root);yield;
+    const runner=yield* rugPull(root);yield;
     const miner=yield* clerk(root,36.76,0,30.48,-pi/2,-2);
     const allAboard=()=>{
       departure("NIGHT EXPRESS","ALL ABOARD");departure.face.scale.y=1;remaining=-1;
@@ -1548,7 +1673,7 @@
       values[j]=value;
       bays[j]((j+1)+"  "+engines[j].toUpperCase(),line||prompts[j]);
     };
-    return {shuttle,move,gate,luggage,allAboard,reading,update,dial,mark,stars,engrave,dispatch};
+    return {tick:vault.tick,shuttle,move,gate,runner,allAboard,reading,update,dial,mark,stars,engrave,dispatch};
   };
   const build=function* (parent,lite,vapour){
     const root=add(parent,null,edge);root.visible=false;
@@ -1556,7 +1681,7 @@
     yield* landscape(root,lite);
     const train=yield* rollingStock(root,lite,vapour);
     const station=yield* pier(root,lite,vapour);
-    return {root,train,station,hands,drive};
+    return {root,train,station,hands,drive(t){drive(t);station.tick(t,hands);}};
   };
-  BL.pokerRailway={build,vignette,alpine,dock,edge,cab,engines,cars,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
+  BL.pokerRailway={build,vignette,alpine,dock,edge,cab,engines,cars,hallBays,stationSeats,seats,seatedAt,bench,readingTable,seatShade,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
 })();

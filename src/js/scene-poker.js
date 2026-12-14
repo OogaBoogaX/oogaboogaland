@@ -2006,13 +2006,15 @@
     if(!beaming && rollerBeam)rollerBeam.hide(2);
     if(a && now>=a.impact && shownImpact!==a.event){shownImpact=a.event;if(now-a.impact<700 && shardNodes.length)shatterRoof(a.paneY);}
   };
-  // The stun birds over a thrown Ooga's head while it lies stunned, from its landing until it gets up.
+  // Both the High Rollers throw and the rug pull use the duel birds.
+  // The close station shot needs the centre of the fallen head, not the neck.
   const drawCaught=(c,project)=>{
-    const a=rollerState?.held,now=a?BL.net.serverNow():0;
-    if(!a || now<a.land || now>=a.end-BL.rollerMotion.UP-BL.rollerMotion.LOWER)return;
-    const body=heldBody(a.id);
-    if(!body || !body.root.visible || body===avatar && pilot.view==="first-person")return;
-    const h=body.parts.head.world,at=project(h[12],h[13]+.45,h[14]);
+    const a=rollerState?.held,trip=journey?.dazed,now=a || trip?BL.net.serverNow():0;
+    if(!trip && (!a || now<a.land || now>=a.end-BL.rollerMotion.UP-BL.rollerMotion.LOWER))return;
+    const body=trip?avatar:heldBody(a.id);
+    if(!body || !body.root.visible || !trip && body===avatar && pilot.view==="first-person")return;
+    const h=body.parts.head.world;
+    const at=trip?project(h[12]+.28*h[4],h[13]+.28*h[5]+.63,h[14]+.28*h[6]):project(h[12],h[13]+.45,h[14]);
     if(!at)return;
     c.save();BL.duel.birds(c,at.x,at.y,40,10,5,now/1000);c.restore();
   };
@@ -4688,7 +4690,7 @@
     remotes = BL.remotePlayers.create({ root, crew: people, fx,
       shortlist: BL.pokerPresence.nearby(BL.remotePlayers.MAX, () => pilot.player ? avatar.root.position : camera.position, camera),
       visible: rec => BL.remotePlayers.sameZone(rec) && BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown &&
-        (rec.x>BL.pokerRailway.cab-4 && rec.x<BL.pokerRailway.cab+4 && rec.z>=-5 && rec.z<=125)===!!journey?.aboard,
+        (Math.abs(rec.x-BL.pokerRailway.cab)<5 && rec.z>=-5 && rec.z<=125)===!!journey?.aboard,
       posed: (cave, feetY, rec, dt) => {
       cave.parts.club.visible = cave.parts.gun.visible = false;
       const trip=rollerState?.trip;
@@ -4702,7 +4704,10 @@
         chaisePose(cave);return;
       }
       if(cave.root.quaternion===chaiseRotation)cave.root.quaternion=null;
-      if(journey?.aboard && Math.abs(rec.x-BL.pokerRailway.cab-2.16)<.08 && Math.abs(rec.z+1.18-Math.round(rec.z/10)*10)<.08){
+      if(journey && BL.pokerRailway.seatedAt(rec.x,rec.z,journey.aboard)){
+        const seat=avatar.camp.seat;
+        if(seat?.kind==="rail" && rec.id<BL.net.state.selfId &&
+          Math.abs(rec.x-seat.x)<.08 && Math.abs(rec.z-seat.z)<.08)people.standPlayer(avatar);
         BL.pokerModels.sitPose(cave);return;
       }
       // Recognize the exact cushion in the existing room pose, even when the observer is on the other floor.
@@ -4757,7 +4762,7 @@
     footsteps = BL.footsteps.create(EAR);
     engineBlockAge = Infinity; blockLightStart = -Infinity;
     audio = BL.pokerAudio.create(terrace.engines); cheers = false;
-    journey=BL.pokerJourney.create(terrace.root,terrace.engines.vapour,renderer.kind==="canvas2d" || renderer.quality==="low",avatar,pilot,people,hud,audio,()=>remotes.actors());
+    journey=BL.pokerJourney.create(terrace.root,terrace.engines.vapour,renderer.kind==="canvas2d" || renderer.quality==="low",avatar,pilot,people,hud,audio,()=>remotes.actors(),root,renderer.prepareGeometry);
     sunrise=0;
     market=BL.pokerMarket.create(()=>{
       sunrise=14;audio.fanfare();hud.toast("A new BTC/USD high on Kraken.");
@@ -4849,6 +4854,35 @@
     if (new URLSearchParams(location.search).get("pokerLive") === "1") action("connect");
     else ensureLive();
   };
+  // Through the station arches the table tops still silhouette the glass.
+  // Keep those meshes, but leave the cards, chair trim and dealers out of
+  // the distant view. Their game state continues to advance as usual.
+  let farTables = null;
+  const railwayView = distant => {
+    if (!farTables) {
+      if (!distant) return;
+      farTables = S.createNode();
+      farTables.visible = false;
+      S.addChild(room.root, farTables);
+      const plinth = BL.pokerRailway.mesh(BL.pokerRailway.box(0,.34,0,2.66,.68,1.37,"#342028"));
+      for (const t of [...room.tables, ...room.games.tables, ...room.blackjack]) {
+        const n = S.createNode({ position: { ...t.root.position }, rotation: { ...t.root.rotation } });
+        S.addChild(farTables, n);
+        const top = t.body || t.top;
+        S.addChild(n, S.createNode({ geometry: top.geometry, scale: { ...top.scale }, position: { ...top.position } }));
+        if (t.felt) S.addChild(n, S.createNode({ geometry: t.felt.geometry, scale: { ...t.felt.scale } }));
+        if (t.chairs) S.addChild(n, S.createNode({ geometry: plinth }));
+      }
+    }
+    if (farTables.visible === distant) return;
+    farTables.visible = distant;
+    for (const t of room.tables) t.root.visible = !distant;
+    for (const t of room.blackjack) t.root.visible = !distant;
+    room.games.root.visible = !distant;
+    // The narrow glass faces are only a few pixels through the arches.
+    // Leave both frames and their backings, without a second hall capture.
+    room.statues.mirror.visible = mirror.glass.visible = !distant;
+  };
   const showSalon = id => { salons.show(id); session?.live?.directoryChanged?.(); blackjack?.floor(id===2 && !!rollerState?.admitted); if (den?.page === "tables") den.go("tables"); };
   // The veil for where the visitor's Ooga stands (the camera's target, low over the crossing, when none is driven),
   // and what it shows: the hall's room, the chapel's outside, its nave and the bridge's far part. Run on `enter` too,
@@ -4862,7 +4896,22 @@
     room.hall.aquarium.cover.visible = !chapelShown;
     const away=salon<0 && zone===C.ZONE.BRIDGE && veil.hallShown &&
       BL.pokerCrossingModels.beyondHall(camera,innerWidth/Math.max(1,innerHeight));
-    if (salon <= 0) room.root.visible = veil.hallShown && !away;
+    // Only cull the glass hall if even the corners of the perspective
+    // view point east. A turn back towards the terrace restores it.
+    const eye = camera.position, aim = camera.target, interior = journey?.insideCoach;
+    const pier = salon < 0 && driven && at.x > BL.pokerRailway.edge && eye.x > BL.pokerRailway.edge && !interior;
+    const slope=Math.tan(camera.fov*.5)*Math.hypot(1,innerWidth/Math.max(1,innerHeight));
+    const dx=aim.x-eye.x,dy=aim.y-eye.y,dz=aim.z-eye.z;
+    // On the approach require the cone to clear the moon shadow map as
+    // well. Its horizontal axis is perpendicular to the light in XZ.
+    const k=-theme.light.x/theme.light.z, span=Math.hypot(1,k);
+    const clear=salon<0 && driven && at.x>BL.pokerRailway.edge-9 && !interior &&
+      eye.x+k*eye.z>(renderOpts.shadowExtent+.5)*span &&
+      dx+k*dz>slope*Math.hypot(dz-k*dx,dy*span);
+    const east=(pier || clear && eye.x>39) && !camera.orthoMix && !camera.up &&
+      !photo.active && !telescope.active && dx>slope*Math.hypot(dy,dz);
+    railwayView(pier && !photo.active && !telescope.active);
+    if (salon <= 0) room.root.visible = veil.hallShown && !away && !interior && !east;
     const hide = (!veil.hallShown || away) && salon <= 0;
     if (hide !== hallHidden) { hallHidden = hide; hallSide.visible = !hide; }
     // The curved bar glass lives outside the hall subtree. Hide it with its
@@ -4876,7 +4925,8 @@
     // The sky's bodies stand while any sky does: once the veil has the whole sky they go with it (their pictures and
     // Canvas 2D's lighter rig would otherwise show through the fog), and come back as it opens over the island.
     cosmos.root.visible = salon !== 1 && veil.sky < 1 && !enclosed;
-    crossingBridge.root.visible = fogBank.root.visible = salon !== 1 && !enclosed;
+    crossingBridge.root.visible = fogBank.root.visible = salon !== 1 && !enclosed && !interior && !east;
+    if (crossingBridge.polish && !crossingBridge.root.visible) crossingBridge.polish.visible = false;
     if (fogBank.root.visible) fogBank.update(elapsed, chapelPoint(camera.position), veil.sheets, veil.beams, calm, 1 - veil.sheets, veil.sky);
   };
   // The bank for the renderer's tier (fewer sheets on a lower one); the quality only steps down, so this rebuilds at most twice.
@@ -5078,7 +5128,14 @@
         if(angle<closest){best=j;closest=angle;}
       }
       panel.showChairPlayer(best);
-    } else if (photo.active) photo.pose(); else if (telescope.active) telescope.pose(); else if(journey.aboard || journey.moving || journey.watching)journey.view(camera); else constrainOrbit();
+    } else if (photo.active) photo.pose(); else if (telescope.active) telescope.pose(); else if(journey.aboard || journey.moving || journey.watching)journey.view(camera);
+    else {
+      constrainOrbit();
+      if(salon<0 && pilot.player===avatar && !roofLevel())journey.concourse(camera);
+    }
+    // Inside the moving panorama, keep the full train in range but cull
+    // the casino beyond the west windows. Exterior shots need the valley.
+    camera.far=journey.insideCoach?135:FAR;
     stepSeated(dt, elapsed);
     blackjack.step(dt, !onTrain() && (seatTable < 0 || holding()) && claim < 0 && !pendingStand && pilot.player === avatar && (salon < 0 || roofLevel() && rollerState?.admitted) && !promenade &&
       !panel.focused && !watching && !leaving && carry.phase === IDLE && !liftRide && !photo.active && !telescope.active && Math.abs(avatar.root.position.y - avatar.baseY - (roofLevel()?BL.rollerMotion.height:0)) < .18, elapsed, compactFloor.matches);
@@ -5212,8 +5269,9 @@
     const near = selected%hallCount, lights = hallLights;
     jazzBand.play(audio.jazzTime, calm, camera, compactFloor.matches || renderer.quality === "low",
       elapsed, roomCanvas.width / Math.max(1, roomCanvas.height));
-    if (room.root.visible) {
+    if (room.root.visible || salon<0 && !hallHidden && !journey.insideCoach)
       terraceScope.updateService(elapsed,calm,salon<0?pilot.player:null,fx,engineBlockAge);
+    if (room.root.visible) {
       room.updateInstruments(elapsed,calm,BL.chain.snapshot);
       room.statues.update(elapsed,calm);
     }
@@ -5290,7 +5348,15 @@
     // for the new tier.
     if (renderer.quality !== bankTier) buildBank();
     stepVeil(elapsed); biasWalker();
-    terraceScope.root.visible=salon!==1;
+    // The passenger carriages are siblings of the terrace. External
+    // brake shots and disembarkation bring the terrace back this frame.
+    const cabin = journey.insideCoach;
+    terraceScope.root.visible = salon !== 1 && !cabin;
+    // The layers of painted glass, carpets and moving scenery make a
+    // depth pass cheaper than shading the covered pixels on desktop.
+    // Looking back towards the casino is instead geometry bound.
+    renderOpts.heavyOverdraw = !compactFloor.matches && salon<0 && pilot.player===avatar &&
+      (cabin || avatar.root.position.x>BL.pokerRailway.edge-9 && camera.target.x>=camera.position.x-.2*Math.abs(camera.target.z-camera.position.z));
     const inLowerCore=salon<0 && avatar.root.position.y-avatar.baseY< -2.3;
     basement.visible=inLowerCore;
     if(inLowerCore)suiteVisit.update(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z);
@@ -5312,11 +5378,16 @@
       if(i===4)n.rotation.y=-Math.sin(remaining*Math.PI/2)*.32;
       else n.rotation.z=.32*Math.sin(remaining*Math.PI*4);
     }
-    if (room.floor.gloss) room.floor.gloss.visible = salon < 0 || salon === 2;
+    if (room.floor.gloss) room.floor.gloss.visible = salon < 0 && room.root.visible && !farTables?.visible || salon === 2;
     // (and from the chapel while its doors stand open, out over the water)
-    room.hall.aquarium.root.visible = salon < 0 || salon === 2 || salon === 0 && doorOpen > 0;
+    room.hall.aquarium.root.visible = salon < 0 && !cabin || salon === 2 || salon === 0 && doorOpen > 0;
     // Reuse the depth pass between samples. The renderer still redraws immediately on a light change.
-    renderOpts.shadowSample = salon < 0 && room.root.visible ? Math.floor(elapsed * (compactFloor.matches || renderer.quality === "low" ? 12 : 16)) : undefined;
+    // The train runs outside the casino's fixed 35 m light frustum.
+    // Reuse its depth map there, and resample on the first frame back.
+    const distantHall = farTables?.visible;
+    const shadowHz = distantHall ? 4 : compactFloor.matches || renderer.quality === "low" ? 12 : 16;
+    renderOpts.shadowSample = cabin || salon<0 && !hallHidden && !room.root.visible ? -1 :
+      salon < 0 && room.root.visible ? Math.floor(elapsed * shadowHz) : undefined;
     room.hall.iceChain.update(dt,calm,sealNote);
     room.hall.update(dt, elapsed, calm, room.root.visible, camera);
     if(salons.high.deck.visible){
@@ -5331,7 +5402,7 @@
     }
     if(crossingBridge.root.visible)crossingBridge.scroll?.(elapsed,calm);
     salons.iceExhibit.update(room.hall.iceChain.headers[0]);
-    if (snow) { snow.node.visible = cosmos.root.visible; if (snow.node.visible) snow.update(elapsed); }
+    if (snow) { snow.node.visible = cosmos.root.visible && !cabin; if (snow.node.visible) snow.update(elapsed); }
     hud.updateBoard(elapsed);
     renderOpts.lightCount = renderer.kind === "webgl2" && renderer.quality === "high" ? highLightCount : hallLightCount;
     if (salon >= 0) {
@@ -5701,9 +5772,9 @@
     const count = input.targetCount; input.dispose();
     document.body.removeAttribute("data-poker-seated");
     document.body.removeAttribute("data-poker-table-view");
-    renderOpts.lights=hallLights;
+    renderOpts.lights=hallLights;renderOpts.heavyOverdraw=false;
     scene.input = scene.debug = null;
-    hallSide = null; hallHidden = false;
+    hallSide = farTables = null; hallHidden = false;
     hud = panel = pilot = fx = people = avatar = room = mirror = input = session = game = world = go = cosmos = snow = null;
     roofPaths = null; carry = flyer = walker = returns = cleared = blockers = reticle = musicPlaque = shownTrack = packGate = packControl = null; quickWait = -1;
     tablePrompt.hidden=true;tablePrompt=tableQuestion=tableSit=tableWatch=null;offeredChair=-1;preAction=null;
@@ -5718,6 +5789,7 @@
     return { targets: count };
   };
   const liveGeometry = set => { if (rollerBeam) rollerBeam.liveGeometry(set); if (room) { for (const t of gameTables || room.tables) t.agent?.liveGeometry(set); for (const t of room.blackjack) t.agent.liveGeometry(set); room.games.liveGeometry(set); for (const cashier of room.cashiers) cashier.liveGeometry(set); } if (chips) chips.liveGeometry(set); if (avatar) set.add(avatar.headOpen).add(avatar.headClosed); if (remotes) remotes.liveGeometry(set); if (crowd) crowd.liveGeometry(set);
+    if (journey) journey.liveGeometry(set);
     // The night's ship, its puffs and the shooting stars hidden between their runs.
     if (cosmos) cosmos.liveGeometry(set); };
   const stats = () => { let allNodes = 0, visibleNodes = 0; const walk = n => { allNodes++; for (const c of n.children) walk(c); }; walk(root); S.traverseVisible(root, () => visibleNodes++); return { allNodes, visibleNodes, targets: input.targetCount, tweens: S.tweenCount(), ...fx.stats(), ...(remotes ? remotes.stats() : {}), ...(crowd ? crowd.stats() : {}) }; };

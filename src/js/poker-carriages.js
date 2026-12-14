@@ -6,45 +6,51 @@
   const {cars,cab,add,panel,board,mesh,clerk,beam,box,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream}=BL.pokerRailway;
   const chapters=["1870s · Gold Mountain","1971 · The gold window closes","The great expansion","3 January 2009 · Genesis","Around 2140 · A fee market"];
 
-  // A strip of skylight and two carved door leaves repeat down each saloon.
-  // The grain and mother-of-pearl inlay are painted once per train.
-  const marquetry=()=>panel(1.52,2.89,192,384,(c,W,H)=>{
-    const rand=BL.math.mulberry32(1913);
-    const grain=c.createLinearGradient(0,0,W,0);
-    for(const [x,col] of [[0,"#341620"],[.17,"#834129"],[.51,"#401b1c"],[.78,"#743220"],[1,"#261019"]])grain.addColorStop(x,col);
-    c.fillStyle=grain;c.fillRect(0,0,W,H);
-    for(let j=0;j<144;j++){
-      const x=rand()*W;c.strokeStyle=j%3?"#10050933":"#ffbb7030";c.beginPath();c.moveTo(x,0);
-      c.bezierCurveTo(x+rand()*23,126,x-rand()*22,265,x,384);c.stroke();
-    }
-    c.translate(96,192);
-    for(const d of [5,9,21,27,31]){
-      c.lineWidth=d===21?7:1;c.strokeStyle=d===21?"#35191b":"#d79d56";
-      c.strokeRect(d-96,d-192,192-2*d,384-2*d);
-    }
-    for(let i=0;i<2;i++){
-      for(let j=-3;j<=3;j++){
-        c.fillStyle=j%2?"#aa6835":"#d6a351";
-        c.beginPath();c.moveTo(j*18,-136+Math.abs(j)*14);c.lineTo(j*18+6,-108+Math.abs(j)*11);
-        c.lineTo(j*4,-32);c.closePath();c.fill();
+  // Carpet, upholstery and the pair of pictures seen when entering
+  // each car. Each painting is recessed into both faces of one bulkhead.
+  const salons=[
+    ["#812d38","#681b32","#812538","#b35245"],
+    ["#155153","#0e4045","#175755","#2c8e83"],
+    ["#213762","#172549","#243a60","#536eb3"],
+    ["#532e52","#4a2541","#632d52","#985080"]
+  ];
+  const decor=[[0,5,0],[1,0,3],[2,3,2],[3,1,4],[1,1,0],[2,2,3],[3,3,5],
+    [1,2,0],[0,3,4],[2,1,3],[0,4,1],[1,0,2],[2,5,1]];
+  const marquetry=lite=>{
+    const sheets=[],w=lite?192:336,h=w*1.5;
+    for(let i=0;i<6;i++)sheets.push(panel(1.94,3.04,w,h,(c,W,H)=>{
+      c.fillStyle="#462423";c.fillRect(0,0,W,H);
+      c.strokeStyle=gold;c.strokeRect(8,8,W-16,H-16);
+    }));
+    const image=new Image();
+    image.onload=()=>{
+      const sw=image.naturalWidth/3,sh=image.naturalHeight/2;
+      for(let i=0;i<6;i++){
+        const surface=sheets[i].imageSurface,c=surface.canvas.getContext("2d");
+        c.drawImage(image,(i%3)*sw+4,Math.floor(i/3)*sh+5,sw-8,sh-10,0,0,w,h);
+        const stain=c.createLinearGradient(0,0,0,h);
+        stain.addColorStop(0,"#0e0814a3");stain.addColorStop(.31,"#2810192c");
+        stain.addColorStop(.7,"#260d1722");stain.addColorStop(1,"#100819ab");
+        c.fillStyle=stain;c.fillRect(0,0,w,h);
+        c.strokeStyle="#482416";c.lineWidth=w*.086;c.strokeRect(0,0,w,h);
+        for(const t of [.019,.035,.048]){
+          const u=t*w;c.strokeStyle=t===.035?"#bb8741":"#e8b769";c.lineWidth=w*.005;
+          c.strokeRect(u,u,w-2*u,h-2*u);
+        }
+        surface.version++;
       }
-      c.rotate(pi);
-    }
-    for(const r of [46,43,36]){
-      c.beginPath();c.arc(0,0,r,0,pi*2);c.fillStyle=r===43?"#dcac62":"#211726";c.fill();
-    }
-    for(let j=0;j<12;j++){
-      c.rotate(pi/6);c.fillStyle=j%2?"#6cb8ae":"#ffd28b";c.beginPath();c.moveTo(0,-34);c.lineTo(6,-13);c.lineTo(0,0);c.lineTo(-6,-13);c.closePath();c.fill();
-    }
-  });
-  const skylight=()=>panel(2.6,4.79,256,512,(c,W,H)=>{
+    };
+    image.src=BL.pokerInlayArt;
+    return sheets;
+  };
+  const skylight=tint=>panel(3.65,4.79,256,512,(c,W,H)=>{
     c.fillStyle="#11192b";c.fillRect(0,0,W,H);
     c.translate(128,256);
     for(let j=0;j<32;j++){
       c.rotate(pi/16);
       for(let k=0;k<6;k++){
         const r=k*20;
-        c.fillStyle=["#ffbd63","#973e35","#17445b","#18847f","#b8f4de","#cd7541"][(k+(j%4===0?0:j%2?2:3))%6];
+        c.fillStyle=["#ffbd63",tint,"#17445b","#18847f","#b8f4de","#cd7541"][(k+(j%4===0?0:j%2?2:3))%6];
         c.beginPath();c.moveTo(0,-r);c.lineTo((r+10)*.09,-r-10);c.lineTo(0,-r-21);c.lineTo(-(r+10)*.09,-r-10);
         c.closePath();c.fill();
       }
@@ -62,17 +68,52 @@
       c.rotate(pi);
     }
   });
+  // Cloisonné spandrels. The feathers are painted once. The projecting
+  // cornice and recessed nameplate throw separate highlights on the brass.
+  const frieze=()=>panel(9.43,1.49,1536,242,(c,w,h)=>{
+    const rand=BL.math.mulberry32(1869);
+    c.fillStyle="#101317";c.fillRect(0,0,w,h);
+    c.translate(w/2,h/2);
+    for(const s of [-1,1]){
+      c.save();c.scale(s,1);
+      for(let j=0;j<6;j++){
+        const x=332+j*76;
+        c.save();c.translate(x,62);
+        for(let k=-3;k<=3;k++){
+          c.save();c.rotate(k*.14);
+          const l=143-8*Math.abs(k);
+          const patina=c.createLinearGradient(0,0,0,-l);
+          patina.addColorStop(0,"#07212c");patina.addColorStop(.6,k%2?"#176964":"#184356");
+          patina.addColorStop(.85,k%2?"#81c9aa":"#4e9394");patina.addColorStop(1,"#12303c");
+          c.fillStyle=patina;c.strokeStyle="#d0a564";c.lineWidth=2;
+          c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(-17,-l*.84,0,-l);
+          c.quadraticCurveTo(17,-l*.84,0,0);c.closePath();c.fill();c.stroke();
+          c.fillStyle=k%2?"#83461e":"#ffe7a6";
+          c.beginPath();c.ellipse(0,-l*.82,3,12,0,0,pi*2);c.fill();
+          c.restore();
+        }
+        c.fillStyle="#e6b775";c.beginPath();c.arc(0,0,6,0,2*pi);c.fill();
+        c.restore();
+      }
+      for(let j=0;j<8;j++){
+        c.strokeStyle=j%2?"#916132":"#eac17b";c.lineWidth=2;
+        c.beginPath();c.moveTo(0,-90-j*3);c.bezierCurveTo(390,-102,181,86+j*3,499,86+j*3);c.lineTo(768,86+j*3);c.stroke();
+      }
+      c.restore();
+    }
+    for(let j=0;j<4600;j++){c.fillStyle=j%2?"#ffdd8829":"#08091366";c.fillRect(rand()*w-w/2,rand()*h-h/2,rand()*3,2);}
+  });
   const outfitting=function* (){
     const brass="#cd9446",amber="#ffba71";
-    const grain=marquetry(),fan=skylight(),trim=[],cloth=[],dome=[],stuff=[];
+    const trim=[],cloth=[],dome=[],stuff=[];
     for(const s of [-1,1]){
-      const x=s*1.41;
-      trim.push(box(x,1.44,0,.088,2.9,.38,brass),box(x*1.05,1.43,0,.044,2.9,.36,cream));
+      const x=s*2.76;
+      trim.push(box(x,1.54,0,.088,3.08,.38,brass),box(x*1.03,1.54,0,.044,3.08,.36,cream));
       for(const y of [.15,.34,2.41,2.78])trim.push(box(x,y,0,.21,.083,.43,gold));
-      for(const h of [2.86,3.76])trim.push(box(0,h,s*.12,5.83,.054,.18,gold));
+      for(const h of [3.09,4.57])trim.push(box(0,h,s*.12,9.5,.054,.18,gold));
       for(let j=0;j<8;j++){
         const h=.53+j*.05;
-        trim.push(beam(s*(2.9-h),3.76,.215,s*2.91,3.76-h,.215,.043,j%2?copper:gold));
+        trim.push(beam(s*(4.68-h),4.57,.215,s*4.68,4.57-h,.215,.043,j%2?copper:gold));
       }
       // Smoked glass shade below a crown of scalloped brass.
       dome.push(box(s*.175,.14,0,.02,.34,.02,copper));
@@ -109,26 +150,16 @@
     for(const z of [-1.08,1.08])stuff.push(beam(-.32,-.08,z,.39,-.54,z,.073,copper));
     const cases=mesh(...stuff),post=mesh(...trim),curtain=mesh(...cloth),pendant=mesh(...dome);
     post.tintedMetal=.5;pendant.tintedMetal=.32;
-    const ribs=[];
-    for(const z of [-4.76,0,4.76]){
-      ribs.push(box(0,3.68,z,3.54,.17,.105,wood),box(0,3.567,z,3.55,.05,.106,gold));
+    return {pendant,dress:(car,i,fan,leaves,side,overhead)=>{
       for(const s of [-1,1]){
-        ribs.push(beam(s*1.48,3.58,z,s*2.66,2.94,z,.109,copper),beam(s*1.7,3.66,z,s*2.57,3.19,z,.045,cream));
-      }
-    }
-    const truss=mesh(...ribs);truss.tintedMetal=.37;
-    return {pendant,dress:(car,i)=>{
-      if(i!==12)add(car,truss);
-      for(const s of [-1,1]){
-        if(i!==12)add(car,fan,0,3.785,2.45*s).rotation.x=pi/2;
-        if(i){
-          add(car,grain,s*2.17,1.44,-4.835);
-          add(car,grain,s*2.17,1.44,-5.02,pi);
-        }
-        if(i!==12)for(const z of [-2.39,2.39])add(car,curtain,s*2.455,.991,z,-s*pi/2);
+        if(i!==12)overhead(add(car,fan,0,4.805,2.45*s),4.79,2.41).rotation.x=pi/2;
+        add(car,leaves[s>0?1:0],s*3.787,1.54,-4.835);
+        if(i)add(car,leaves[s>0?1:0],s*3.787,1.54,-5.02,pi);
+        if(i===12)add(car,leaves[s>0?1:0],s*3.787,1.54,4.81,pi);
+        if(i!==12)for(const z of [-2.39,2.39])side(add(car,curtain,s*4.343,.991,z,-s*pi/2),s*4.08,.45);
       }
       if(i)add(car,post,0,0,-4.93);
-      if(i && i<10)add(car,cases,2.46,2.18,3.58);
+      if(i && i<10)side(add(car,cases,4.25,2.43,3.58),3.84,1.2);
     }};
   };
 
@@ -344,7 +375,7 @@
       add(parent,wall);add(parent,ribs);add(parent,halo,0,0,.52);
     };
   };
-  const shoreline=function* (root,lite){
+  const shoreline=function* (root,lite,scenery){
     const rand=BL.math.mulberry32(2109),banks=[],buildings=[],shadows=[],posts=[],distant=[],ripples=[],isles=[],skies=[],landmarks=[];
     const massif=yield* R.alpine(lite);
     for(let i=0;i<5;i++){
@@ -567,6 +598,9 @@
     for(const side of [-1,1])for(let j=-2;j<=2;j++)bay(add(cutting,null,side*5.86,1.88,j*4,-side*pi/2));
     cutting.visible=false;
     yield;
+    // Include every chapter in preparation and the director's live set.
+    // Otherwise its minute sweep evicts the skies between tunnel changes.
+    scenery.push(...skies,...landmarks,town,mill,towers);
     // Wrap each row outside both panes. Relative speeds convey distance.
     const pass=(nodes,spacing,offset,p,distance)=>{
       const span=nodes.length*spacing*.5;
@@ -600,7 +634,7 @@
       for(let j=0;j<isles.length;j++){
         const island=isles[j],z=island.position.z-p.z;
         island.geometry=landmarks[chapter];
-        wagons[j].visible=chapter===0 && Math.abs(z)<19;
+        wagons[j].visible=chapter===0;
         if(wagons[j].visible){
           const stride=calm?0:z*(j<4?.072:-.072);
           wagons[j].position.z=stride;
@@ -608,7 +642,7 @@
         }
         for(let k=0;k<3;k++){
           const fan=fans[j*3+k];
-          fan.visible=chapter===4 && Math.abs(z)<19;
+          fan.visible=chapter===4;
           if(fan.visible)fan.rotation.x=distance*1.31+k;
         }
         // The seat looks about two metres ahead. Close across that sightline
@@ -628,7 +662,7 @@
   };
   // A brass-edged travelling desk. Its hinges are on the window side.
   const archive=function* (root,glow){
-    const trunk=add(root,null,-2.24,1.37,120,pi/2);
+    const trunk=add(root,null,-4.02,1.37,120,pi/2);
     const base=[box(0,-.73,0,1.31,1.26,.84,wood),box(0,-.071,0,1.47,.113,.95,gold),
       box(0,.156,0,1.14,.316,.73,"#803521"),box(0,.315,0,1.16,.028,.749,gold),
       box(0,.332,0,1.04,.018,.63,red),box(0,.11,.427,.38,.046,.068,wood)];
@@ -753,11 +787,11 @@
     };
   };
   const E=BL.pokerExhibits;
-  const build=function* (parent,lite,stamps,vapour){
-    const root=add(parent,null,cab),coaches=[],distant=[],exhibits=[],guests=[];
+  const build=function* (parent,lite,stamps,vapour,prepareGeometry,scenery=[]){
+    const root=add(parent,null,cab),joinery=marquetry(lite),exhibits=[],guests=[];
     root.visible=false;
     const {carpet,spill,medal,floorPanel}=BL.pokerRailway;
-    const runner=carpet(2.64,5),glow=spill(2.2,2.2),halo=spill(3.2,2.3);
+    const glow=spill(2.2,2.2),halo=spill(3.2,2.3);
     const needles=[],dial=panel(.73,.73,192,192,c=>{
       c.translate(96,96);
       for(const [radius,color] of [[96,copper],[90,gold],[83,iron],[76,cream]]){
@@ -805,82 +839,123 @@
     const gauge=board(root,0,2.619,-4.17,0,3.021,.77,"EMERGENCY BRAKE","PULL TO STOP THE TRAIN");
     yield;
     const driver=yield* clerk(root,-1.96,0,-3.71,.49,0);yield;
-    const clock=board(root,0,3.24,4.79,pi,4.68,.62,chapters[0]);
+    const clock=board(root,0,3.61,4.79,pi,4.68,.62,chapters[0]);
     const echo=board(root,0,3.34,124.39,pi,4.2,.63,"THE LAST CAR","210 000 BLOCKS PER ERA");
     yield;
     const archiveRoom=add(root,null);
     const accountant=yield* clerk(archiveRoom,1.99,0,123.49,pi+.24,12),keeper=accountant.root;yield;
     const vault=yield* archive(archiveRoom,glow),genesis=vault.desk;
     keeper.visible=false;
-    // Upholstered rolls with welted seams and recessed buttons. The seating
-    // point and clear window opening are unchanged.
-    const cushion=(x,y,z,w,h,d,color,bevel)=>M.bevelBox({w,h,d,color,bevel,emissive:.32,offset:{x,y,z}});
-    const benches=mesh(cushion(0,.47,0,.91,.21,1.83,red,.068),box(0,.23,0,.74,.47,1.64,wood),
-      cushion(.4,.97,0,.19,1.08,1.83,wood,.042),box(.4,1.51,0,.23,.044,1.88,gold),
-      box(-.375,.128,0,.041,.047,1.62,copper),box(-.455,.478,0,.014,.013,1.68,copper));
-    const upholstery=[];
-    for(let j=-3;j<=3;j++){
-      const z=j*.244;
-      upholstery.push(cushion(.292,1.018,z,.123,.891,.243,j%2?"#711c2e":"#791f2d",.041),
-        M.moved(M.turnedZ(drum(0,0,0,.029,.024,gold,.53,8),pi/2),.235,1.082,z));
+    const fabrics=[];
+    for(const [dye,velvet,welt,tint] of salons){
+      fabrics.push({bench:R.bench(velvet,welt),runner:carpet(4.68,5,dye),fan:skylight(tint)});
+      yield;
     }
-    for(const s of [-1,1])upholstery.push(cushion(0,.66,s*.91,.96,.127,.116,wood,.045),
-      box(0,.604,s*.91,.881,.023,.112,gold),beam(-.38,.471,s*.91,-.38,.621,s*.91,.065,copper));
-    const piping=mesh(...upholstery);
-    // At the far end of a sightline only the portals, ceiling and carpet
-    // are legible. Keep that silhouette all the way to the end walls.
-    const shell=[box(0,-.13,0,6,.26,10,wood),box(0,3.91,0,6,.2,10,blue),
-      box(0,.016,0,2.64,.032,10,red),box(0,3.35,-4.93,6,.93,.14,wood)];
-    for(const s of [-1,1])shell.push(box(2.17*s,1.44,-4.93,1.61,2.89,.16,wood),
-      box(1.383*s,1.44,-4.93,.086,2.89,.29,gold),box(1.35*s,.03,0,.054,.018,10,gold),
-      box(s*2.94,.47,0,.16,.94,10,blue),box(s*2.24,3.18,0,.197,.046,9.9,cream,.83));
-    shell.push(box(0,2.93,-4.93,2.78,.055,.22,gold),box(0,3.205,-4.93,1.67,.114,.198,cream,.78));
-    const shellMesh=mesh(...shell),bulkhead=mesh(box(0,1.89,0,6,3.8,.15,blue));
-    yield;
-    const fixtures=[],curves=[];
+    // Raised lantern roof. Opal coves run along the car and carved ribs
+    // follow the vault. The lower edge clears both the windows and cabinets.
+    const fixtures=[],curves=[],lining=[],ribs=[];
     for(const s of [-1,1]){
-      fixtures.push(box(s*2.36,3.47,0,.83,.44,9.9,wood),box(s*1.94,3.28,0,.088,.115,10,gold),
-        box(s*1.46,3.74,0,.07,.075,10,gold),box(s*2.24,3.18,0,.197,.046,9.9,cream,.83));
       for(let j=0;j<8;j++){
         const a=j*pi/16,b=a+pi/16;
-        curves.push(beam(s*(1.33+.54*(1-Math.cos(a))),2.28+.58*Math.sin(a),-4.76,
-          s*(1.33+.54*(1-Math.cos(b))),2.28+.58*Math.sin(b),-4.76,.093,gold));
+        const x=s*(1.82+2.89*Math.sin(a)),y=3.16+1.65*Math.cos(a);
+        const u=s*(1.82+2.89*Math.sin(b)),v=3.16+1.65*Math.cos(b);
+        const slat=box(0,0,0,Math.hypot(u-x,v-y)+.015,.087,9.99,j%2?"#412124":"#542a23");
+        lining.push(M.moved(M.turnedZ(slat,Math.atan2(v-y,u-x)),(x+u)/2,(y+v)/2,0),
+          box(x,y-.069,0,.047,.057,10,j===4?cream:gold,j===4?.98:.36));
+        ribs.push(beam(x,y-.147,0,u,v-.147,0,.145,wood),beam(x,y-.218,0,u,v-.218,0,.046,gold));
+        curves.push(beam(s*(2.71+.77*(1-Math.cos(a))),2.22+.86*Math.sin(a),-4.76,
+          s*(2.71+.77*(1-Math.cos(b))),2.22+.86*Math.sin(b),-4.76,.087,gold));
       }
+      fixtures.push(box(s*4.5,3.17,0,.34,.21,10,wood),box(s*4.38,3.047,0,.085,.055,10,gold),
+        box(s*4.36,3.29,0,.127,.063,10,cream,.93));
       for(let j=-1;j<=1;j++){
         if(s<0 && j===0)continue;
         const z=j*2.39;
-        fixtures.push(box(s*2.69,2,z,.29,2.21,.24,wood),box(s*2.52,1.97,z,.061,2.06,.044,gold),
-          box(s*2.67,2.95,z,.46,.19,.48,gold),box(s*2.67,1,z,.43,.15,.42,copper));
+        fixtures.push(box(s*4.55,2,z,.29,2.21,.24,wood),box(s*4.39,1.97,z,.061,2.06,.044,gold),
+          box(s*4.53,2.95,z,.46,.19,.48,gold),box(s*4.53,1,z,.43,.15,.42,copper));
+      }
+      for(const y of [.081,.847])fixtures.push(box(s*4.57,y,0,.085,.055,9.68,copper));
+      for(const x of [2.41,2.54,3.22])fixtures.push(box(s*x,.023,0,.029,.018,9.97,gold));
+      for(let j=-8;j<=8;j++){
+        const z=j*.56;
+        for(const d of [-1,1])fixtures.push(beam(s*2.56,.025,z,s*3.21,.025,z+.28*d,.018,copper));
+        fixtures.push(M.moved(M.turnedY(box(0,0,0,.124,.018,.124,gold),pi/4),s*2.894,.027,z));
       }
     }
-    // Brass rails and inset panels under the glass. Break the reflections
-    // along each moulding instead of a single flat band of colour.
-    for(const s of [-1,1]){
-      for(const y of [.081,.847])fixtures.push(box(s*2.818,y,0,.085,.055,9.68,copper),box(s*2.761,y,0,.042,.018,9.68,gold));
-      for(let j=-3;j<=3;j++){
-        const z=j*1.35;
-        fixtures.push(box(s*2.851,.463,z,.036,.633,1.22,wood),box(s*2.826,.463,z,.018,.529,1.107,blue),
-          box(s*2.807,.209,z,.019,.016,1.12,gold),box(s*2.807,.714,z,.019,.016,1.12,gold));
+    ribs.push(box(0,4.66,0,3.73,.12,.146,wood),box(0,4.59,0,3.71,.037,.158,gold));
+    const finery=mesh(...fixtures),arches=mesh(...curves),vaultRoof=mesh(...lining),rib=mesh(...ribs);
+    finery.tintedMetal=.24;arches.tintedMetal=.7;rib.tintedMetal=.34;
+    yield;
+    const tables=R.readingTable(),shade=R.seatShade();
+    const enamel=frieze(),jambs=[],outer=[],moulding=[];
+    for(const side of [-1,1]){
+      for(const x of [2.81,4.61]){
+        const parts=x>4?outer:jambs;
+        parts.push(drum(side*x,.18,0,.091,2.72,copper),drum(side*x,.11,0,.139,.214,gold),
+          drum(side*x,2.79,0,.119,.23,gold),drum(side*x,2.71,0,.151,.041,cream));
+        for(const h of [.42,.51,2.54,2.63])parts.push(drum(side*x,h,0,.112,.042,gold));
+      }
+      // Ribbed opal sleeves light the two sides of each passage.
+      const post=side*2.81;
+      jambs.push(drum(post,1.84,0,.119,.501,"#ffe4a3",.94));
+      for(const h of [1.794,1.848,2.303,2.357])jambs.push(drum(post,h,0,.133,.041,gold));
+      for(const s of [-1,1])jambs.push(box(post+s*.091,2.09,0,.016,.476,.175,copper));
+      for(let k=0;k<4;k++){
+        const x=side*(2.78+k*.109);
+        moulding.push(beam(x,2.3,0,side*2.35,3.06,0,.039,k%2?copper:gold));
+      }
+      for(const z of [-.15,.15]){
+        moulding.push(box(side*2.297,3.61,z,.066,.92,.06,gold),
+          M.moved(M.turnedZ(box(0,0,0,.18,.18,.078,cream,.87),pi/4),side*2.297,3.61,z));
       }
     }
-    const finery=mesh(...fixtures),arches=mesh(...curves);
-    finery.tintedMetal=.24;arches.tintedMetal=.7;
-    const lamps=[],{dress,pendant}=yield* outfitting();
+    for(const y of [3.062,3.133,4.351])moulding.push(box(0,y,0,9.41,.051,.394,gold));
+    const columns=mesh(...jambs),posts=mesh(...outer),cornice=mesh(...moulding);
+    columns.tintedMetal=posts.tintedMetal=.71;cornice.tintedMetal=.54;yield;
+    const meshHanger=mesh(box(0,.34,0,.05,.77,.05,gold));
+    const lamps=[],fittings=[],{dress,pendant}=yield* outfitting();
     yield;
     const clockFace=medal(.88,true);
     yield;
-    const kit={frame:E.casework(),face:clockFace,hand:needle,gear:E.cog(.464,16),seal:mesh(
+    // The cabinet's sloping upper reflection and the shadow below the
+    // sill are painted once. Keep the working area optically clear.
+    const relief=panel(3.216,1.893,384,224,(c,w,h)=>{
+      const wash=c.createLinearGradient(0,0,0,h);
+      wash.addColorStop(0,"#ffe1a575");wash.addColorStop(.25,"#ffe19800");
+      wash.addColorStop(.81,"#27162100");wash.addColorStop(1,"#230d1b41");
+      c.fillStyle=wash;c.fillRect(0,0,w,h);
+      for(const x of [48,59,307]){
+        c.beginPath();c.moveTo(x,0);c.lineTo(x+7,0);c.lineTo(x-93,h);c.lineTo(x-100,h);
+        c.closePath();c.fillStyle="#fff9e010";c.fill();
+      }
+    },true);
+    const kit={frame:E.casework(),relief,face:clockFace,hand:needle,gear:E.cog(.464,16),seal:mesh(
       ring(0,0,0,.122,.024,gold),M.turnedZ(box(0,0,0,.148,.148,.055,glass,1),pi/4))};
     yield;
     for(let i=0;i<cars.length;i++){
       const z=i*10,car=add(root,null,0,0,z),accent=E.palette[i],p=[];
-      const far=add(root,shellMesh,0,0,z);
-      for(const z of [-2.5,2.5])floorPanel(far,runner,0,.035,z);
-      if(!i || i===12)add(far,bulkhead,0,0,i?4.94:-4.94);
-      distant.push(far);
-      coaches.push(car);dress(car,i);
-      if(i!==12)add(car,finery);
-      else{
+      const [fabric,left,right]=decor[i],{bench,runner,fan}=fabrics[fabric],leaves=[joinery[left],joinery[right]];
+      // Cache the last wall before each fitting in either direction.
+      // The opening is slightly oversized so grazing views stay intact.
+      const fit=(node,half,x,y=0,pair=false)=>{
+        const at=node.position.z+(node.parent===car?z:0);
+        const first=5.07,last=first+10*(cars.length-2);
+        const front=Math.min(last,first+10*Math.floor((at-half-first-.01)/10));
+        const back=Math.max(first,first+10*Math.ceil((at+half-first+.01)/10));
+        fittings.push({node,front,back,near:at-half,far:at+half,x,y,pair});
+        return node;
+      };
+      const side=(node,x,half)=>fit(node,half,x);
+      const overhead=(node,y,half)=>fit(node,half,0,y);
+      const pillars=at=>{
+        add(car,columns,0,0,at);
+        fit(add(car,posts,0,0,at),.16,4.44,0,true);
+      };
+      dress(car,i,fan,leaves,side,overhead);
+      if(i!==12){
+        add(car,finery);fit(add(car,vaultRoof),5.02,4,3.5,true);
+        for(const z of [-4.63,-2.39,0,2.39,4.63])fit(add(car,rib,0,0,z),.12,4,3.5,true);
+      }else{
         // A glazed barrel vault above the aisle. Brass sectors share each
         // pane edge. The side openings keep the seated horizon clear.
         const glasshouse=[],pane=panel(1.69,1.13,128,96,(c,w,h)=>{
@@ -891,7 +966,7 @@
         },true);
         for(let k=0;k<8;k++){
           const a=k*pi/8,b=a+pi/8;
-          const x=2.87*Math.cos(a),y=2.86+2.26*Math.sin(a),u=2.87*Math.cos(b),v=2.86+2.26*Math.sin(b);
+          const x=4.67*Math.cos(a),y=2.86+3.38*Math.sin(a),u=4.67*Math.cos(b),v=2.86+3.38*Math.sin(b);
           glasshouse.push(beam(x,y,-4.9,x,y,4.88,.059,copper));
           for(let j=-3;j<=3;j++){
             const z=j*1.63;
@@ -904,87 +979,121 @@
           }
         }
         for(const s of [-1,1]){
-          glasshouse.push(beam(s*2.87,2.86,-4.9,s*2.87,2.86,4.88,.079,gold));
-          for(const z of [-4.89,4.89]){
-            glasshouse.push(ring(s*.72,4.08,z,.53,.041,gold),ring(s*.72,4.08,z,.39,.016,copper),
-              beam(s*.72,3.51,z,s*.72,4.65,z,.026,cream),beam(s*.16,4.08,z,s*1.28,4.08,z,.025,cream));
-          }
+          glasshouse.push(beam(s*4.67,2.86,-4.9,s*4.67,2.86,4.88,.079,gold));
+        }
+        for(const s of [-1,1]){
+          const z=s*4.825;
+          glasshouse.push(box(0,4.88,z,7.48,.088,.092,gold));
+          const fan=add(car,BL.pokerRailwayModels.fanlight(),0,5.53,z,s>0?pi:0);
+          fan.scale.x=1.57;fan.scale.y=.59;
         }
         add(car,mesh(...glasshouse));yield;
       }
-      if(i)add(car,arches);
+      pillars(-4.788);
+      add(car,cornice,0,0,-4.93);
+      overhead(add(car,enamel,0,3.858,-4.841),3.11,0);
+      if(i){
+        overhead(add(car,enamel,0,3.858,-5.019,pi),3.11,0);
+        pillars(-5.072);
+        add(car,arches);
+      }
+      if(i===12){
+        add(car,enamel,0,3.858,4.827,pi);
+        pillars(4.742);
+      }
       for(const z of [-2.5,2.5]){
         floorPanel(car,runner,0,.035,z);
-        const x=z<0?-1.62:1.62;
-        lamps.push(add(car,pendant,x,3.11,z));
+        const x=z<0?-2.63:2.63;
+        const mount=i===12?5.01:4.49;
+        const hanger=add(car,meshHanger,x,mount-.57,z);
+        if(i!==12)overhead(hanger,mount-.63,.03);
+        lamps.push(add(car,pendant,x,mount-1.23,z));
         if(!lite){
-          add(car,glow,x,3.19,z+.35);add(car,glow,x,3.19,z-.35,pi);
+          add(car,glow,x,mount-1.09,z+.35);add(car,glow,x,mount-1.09,z-.35,pi);
           floorPanel(car,halo,0,.044,z);
         }
       }
-      p.push(box(0,-.13,0,6,.26,10,wood),box(0,.012,0,2.84,.024,10,red));
-      if(i!==12)p.push(box(0,3.91,0,6,.2,10,accent),box(0,3.72,0,.047,.044,9.94,gold,.81));
+      p.push(box(0,-.13,0,9.6,.26,10,wood),box(0,.012,0,4.72,.024,10,red));
+      if(i!==12)p.push(box(0,4.95,0,9.6,.18,10,accent));
       for(const s of [-1,1]){
-        p.push(box(1.35*s,.029,0,.05,.01,10,gold),box(s*2.94,.47,0,.16,.94,10,accent),
-          box(s*2.94,i===12?2.97:3.43,0,.16,i===12?.18:.84,10,accent),box(s*2.85,.95,0,.26,.09,10,gold),
-          box(s*2.78,3.1,0,.37,.17,10,copper),box(s*2.18,1.68,-4.93,1.63,3.36,.14,wood),
-          box(s*(i?1.39:2.54),1.61,-4.82,.1,3.22,.11,gold));
-        for(let j=-2;j<=2;j++)if(s>0 || j)p.push(box(s*2.87,2,j*2.39,.19,2,.12,copper));
+        p.push(box(2.38*s,.029,0,.05,.01,10,gold),box(s*4.72,.47,0,.16,.94,10,accent),
+          box(s*4.72,i===12?2.97:3.43,0,.16,i===12?.18:.84,10,accent),box(s*4.63,.95,0,.26,.09,10,gold),
+          box(s*3.78,1.54,-4.93,2.02,3.08,.14,wood),box(s*2.75,1.54,-4.82,.1,3.08,.11,gold));
+        for(let j=-2;j<=2;j++)if(s>0 || j)p.push(box(s*4.69,2,j*2.39,.19,2,.12,copper));
       }
-      p.push(box(0,3.35,-4.93,6,.93,.14,wood));
-      if(!i || i===12)p.push(box(0,1.89,i?4.94:-4.94,6,3.8,.15,blue));
+      p.push(box(0,3.99,-4.93,9.6,1.8,.14,wood));
+      if(!i || i===12)p.push(box(0,2.44,i?4.94:-4.94,9.6,4.88,.15,blue));
       if(i){
-        board(car,0,3.23,-4.665,0,2.73,.54,i===1?"ENGINE CAB":(i-1)+"  ·  "+cars[i-1].toUpperCase());
-        board(car,0,3.23,-5.205,pi,2.73,.54,i+"  ·  "+cars[i].toUpperCase());
+        overhead(board(root,0,3.61,z-4.665,0,3.65,.69,i===1?"ENGINE CAB":(i-1)+"  ·  "+cars[i-1].toUpperCase()).face,3.26,0);
+        overhead(board(root,0,3.61,z-5.205,pi,3.65,.69,i+"  ·  "+cars[i].toUpperCase()).face,3.26,0);
       }
-      add(car,benches,2.28,0,-1.18);add(car,piping,2.28,0,-1.18);
+      for(const seat of R.seats[i]){
+        const x=seat.x+seat.side*.12;
+        side(add(car,bench,x,0,seat.z,seat.side>0?0:pi),seat.side*3.6,1);
+        if(!lite)floorPanel(car,shade,x,.019,seat.z);
+      }
+      side(add(car,tables,4,0,0),3.56,.2);
+      if(i===10 || i===11)side(add(car,tables,4,0,-2.39),3.56,.2);
+      if(i===11)side(add(car,tables,4,0,2.39),3.56,.2);
       if(!i){
         p.push(box(0,.47,-3.57,2.43,.94,1.39,iron),box(0,1.15,-4.24,2.3,.44,.2,copper));
-        const whistle=add(car,null,-2.64,0,0,pi/2);
+        const whistle=add(car,null,-4.49,0,0,pi/2);
         board(whistle,0,2.384,0,0,.796,.227,"WHISTLE");
         add(whistle,mesh(drum(0,1.34,0,.014,.924,gold,.44,8),ring(0,1.217,0,.119,.023,copper),
           box(0,1.097,0,.293,.041,.048,wood),box(0,2.214,0,.054,.114,.081,gold)));
 
       }else{
         if(i<12){
-          const exhibit=exhibits[i]=E.fit(car,i,kit),punched=!!(stamps&(1<<(i-1)));
+          const bay=add(car,null);
+          side(bay,-3.45,2.1);
+          const exhibit=exhibits[i]=E.fit(bay,i,kit),punched=!!(stamps&(1<<(i-1)));
           exhibit.reset(punched);
           if(i===9 || i===7 || i===10){
             yield;
-            guests[i]=yield* clerk(car,2.25,0,3.14,-pi/2,i);
+            guests[i]=yield* clerk(car,4.04,0,3.14,-pi/2,i);
           }
           yield;
         }
       }
       add(car,mesh(...p));yield;
     }
-    const vista=yield* shoreline(root,lite);
+    // A ray from the aisle to a fitting crosses a solid bulkhead if
+    // even its innermost, farthest corner misses the clear opening.
+    // Test the last intervening wall, on either side of the eye. Leave
+    // the aisle, portals and end walls intact, including the view back.
+    const sight=eye=>{
+      const x=eye.x-cab,inside=Math.abs(x)<2.7 && eye.y>0 && eye.y<3.08;
+      for(let i=0;i<fittings.length;i++){
+        const part=fittings[i],forward=eye.z<part.near;
+        const reach=forward?part.front-eye.z:eye.z-part.back;
+        // Leave the world transforms and the minimap floor plan intact.
+        if(!inside || reach<=0){part.node.cutawayWholeHidden=false;continue;}
+        const beyond=forward?part.far-part.front:part.back-part.near;
+        // Both halves of a paired mesh must be hidden. A curved rib
+        // can also show along the sides even when its crown is hidden.
+        const offset=part.pair?-Math.abs(x):part.x<0?-x:x;
+        part.node.cutawayWholeHidden=(!part.x || (Math.abs(part.x)-2.78)*reach>(2.78-offset)*beyond) &&
+          (!part.y || (part.y-3.1)*reach>(3.1-eye.y)*beyond);
+      }
+    };
+    const vista=yield* shoreline(root,lite,scenery);
     const regulator=yield* BL.pokerRailwayModels.regulator(archiveRoom,lite,stamps);
     const reveal=()=>echo("NIGHT SERVICE","ELEVEN PUNCHES");
     if(stamps===E.sealMask)reveal();
     const draw=(p,distance,chapter,braking,calm,height,dt,elapsed,speaker,supper,opening,age)=>{
-      archiveRoom.visible=p.z>89;
-      if(archiveRoom.visible){
-        vault.update(dt,elapsed,opening || genesis.visible,calm);
-        regulator.update(dt,elapsed,height,calm);
-      }
+      vault.update(dt,elapsed,opening || genesis.visible,calm);
+      regulator.update(dt,elapsed,height,calm);
       for(let j=0;j<3;j++)needles[j].rotation.z=1.12-j*.79-braking*1.45+.12*Math.sin(distance+j);
-      for(let j=0;j<coaches.length;j++){
-        const dz=Math.abs(p.z-j*10);
-        coaches[j].visible=dz<31;
-        if(dz<31){
-          const flash=calm?0:Math.max(0,1-Math.abs(age-16-j*.49)*1.4);
-          lamps[2*j].glow=lamps[2*j+1].glow=1+flash*1.8;
-        }
-        distant[j].visible=!coaches[j].visible;
-        if(dz<13 && guests[j])guests[j].pose(elapsed,calm,speaker===j,0,Math.atan((p.z-j*10-3.14)*.21)*.48);
-        if(dz<13 && exhibits[j])exhibits[j].update(dt,distance*.24,height,calm);
+      for(let j=0;j<cars.length;j++){
+        const flash=calm?0:Math.max(0,1-Math.abs(age-16-j*.49)*1.4);
+        lamps[2*j].glow=lamps[2*j+1].glow=1+flash*1.8;
+        if(guests[j])guests[j].pose(elapsed,calm,speaker===j,0,Math.atan((p.z-j*10-3.14)*.21)*.48);
+        if(exhibits[j])exhibits[j].update(dt,distance*.24,height,calm);
       }
       vista(p,distance,chapter,elapsed,calm);
-      cabDetail.visible=driver.root.visible=p.z<16;
-      if(driver.root.visible)stoke(elapsed,braking,calm,supper);
-      if(driver.root.visible)driver.pose(elapsed,calm,speaker===0 || braking>.15,braking,-.077+.44*braking);
-      if(keeper.visible && p.z>106)accountant.pose(elapsed,calm,speaker===12);
+      stoke(elapsed,braking,calm,supper);
+      driver.pose(elapsed,calm,speaker===0 || braking>.15,braking,-.077+.44*braking);
+      if(keeper.visible)accountant.pose(elapsed,calm,speaker===12);
       brake.rotation.x=braking*(1.37+(calm?0:.052*Math.sin(elapsed*31)));
       for(let j=0;j<exhaust.length;j++){
         const n=exhaust[j],u=(elapsed*1.21+j*.37)%1;
@@ -995,7 +1104,20 @@
         n.smokeOpacity=(braking-.26)*.64*(1-u);
       }
     };
-    return {root,draw,reveal,regulator,exhibits,gauge,clock,echo,keeper,genesis};
+    // Use the same time slices as construction. Upload each shared mesh
+    // and its artwork once before the first walk, including hidden rooms.
+    if(prepareGeometry){
+      const stack=[root],seen=new Set(scenery);
+      for(const g of scenery){prepareGeometry(g,true);yield;}
+      while(stack.length){
+        const node=stack.pop(),g=node.geometry;
+        for(const child of node.children)stack.push(child);
+        if(!g || seen.has(g))continue;
+        seen.add(g);prepareGeometry(g,true);
+        yield;
+      }
+    }
+    return {root,draw,sight,reveal,regulator,exhibits,gauge,clock,echo,keeper,genesis};
   };
   BL.pokerCarriages={build,chapters};
 })();
