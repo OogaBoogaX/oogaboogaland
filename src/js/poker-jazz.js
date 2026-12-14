@@ -221,10 +221,10 @@
     }
     rig.wear.vest(M.merge(...detail),{edge:.035,gap:.0095,hug:.3,surfaceNormals:true,oldHx:.6});
   }
-  function playerParts() {
+  function stageParts() {
     const cloth=BL.clankerDress.jacketColor("jazz");
     const sleeve=(profile,c)=>M.turnedX(lathe(profile,c,c===cloth?0:.4,10),halfPi);
-    const skin="#221e20",tips="#342c29";
+    const skin="#221e20";
     const upper=sleeve([[0,-.32],[.16,-.224],[.229,.045],[.217,.36],[.185,.934],[.144,1.135],[0,1.26]],cloth);
     const lower=M.merge(sleeve([[0,-.235],[.159,-.105],[.184,.036],[.192,.22],[.143,.783],[0,.81]],cloth),
       sleeve([[.145,.747],[.144,.803],[.136,.837]],cloth),sleeve([[0,.829],[.126,.829],[.117,.906],[0,.915]],shirt),
@@ -237,8 +237,11 @@
     stool.push(box(0,.297,.596,.885,.043,.214,ebony),
       box(0,.305,.705,.877,.028,.024,brass));
     for(const side of [-1,1])stool.push(line([0,.16,0],[side*.358,.28,.598],.047,steel));
-    const {curvedFinger,bolster}=BL.pokerConcert,local=(x,y,z)=>[x,y,z];
-    return {upper,lower,soloStool,stool:M.merge(...stool),
+    return {upper,lower,soloStool,stool:M.merge(...stool)};
+  }
+  function playerParts(parts) {
+    const {curvedFinger,bolster}=BL.pokerConcert,local=(x,y,z)=>[x,y,z],tips="#342c29";
+    return {...parts,
       // The pianist and horn player share broad knuckles and rounded pads.
       root:M.merge(curvedFinger([[0,0,-.022,.03],[0,.006,.018,.033],[0,.005,.067,.029],
         [0,0,.095,.026]],tips,local),bolster(local,0,0,.094,.063,.065,.062,tips)),
@@ -442,7 +445,32 @@
     };
   }
 
-  function musician(group,parts,x,z,yaw,role) {
+  const chairPositions={
+    bass:[-4.22,-.44,.21],drums:[-.68,-.95,.073],lead:[1.93,.11,-.43],keys:[5.02,-.44,-.74]
+  };
+  function accessories(head,lead,keys,parts) {
+    if(lead){
+      const hat=putPart(head,parts.hat ||= M.merge(
+        lathe([[0,0],[.413,0],[.418,.018],[.35,.036],[.318,.207],[.286,.231],[.218,.211],[0,.211]],"#242527",.36,20),
+        lathe([[.352,.037],[.345,.085]],"#171719",.36,20)),0,.46,.167);
+      hat.scale.z=1.095;hat.rotation.z=-.053;
+    }
+    if(keys && !parts.glasses){
+      // Open wire frames keep both eyes visible through a blink.
+      const metal="#725946",glasses=[line([-.028,.309,.51],[.028,.309,.51],.009,metal)];
+      for(const side of [-1,1]){
+        const rim=M.turnedX(M.torus(.08,.006,metal,.4,20,5),halfPi);
+        for(let k=1;k<rim.verts.length;k+=3)rim.verts[k]*=.8;
+        glasses.push(M.moved(rim,side*.106,.305,.509),line([side*.184,.31,.507],[side*.273,.31,.45],.009,metal),
+          line([side*.273,.31,.45],[side*.293,.256,.177],.009,metal));
+      }
+      parts.glasses=M.merge(...glasses);
+    }
+    if(keys)putPart(head,parts.glasses);
+  }
+
+  function musician(group,parts,role) {
+    const [x,z,yaw]=chairPositions[role];
     const drummer=role==="drums",seated=drummer || role==="keys";
     const seat=put(group,null,x,.458,z,yaw),rig=BL.pokerCrowdModels.houseAgent(seat,0,0,0,false,"jazz");
     dress(rig,role);
@@ -469,23 +497,7 @@
       if(spine)Q.copy(spine.quaternion,Q.multiply(turn,sway,sit?spine.quaternion:spineBase));
       if(base)Q.copy(head.quaternion,Q.multiply(turn,sit?head.quaternion:base,nod));
     };
-    if(lead){
-      const hat=putPart(head,M.merge(
-        lathe([[0,0],[.413,0],[.418,.018],[.35,.036],[.318,.207],[.286,.231],[.218,.211],[0,.211]],"#242527",.36,20),
-        lathe([[.352,.037],[.345,.085]],"#171719",.36,20)),0,.46,.167);
-      hat.scale.z=1.095;hat.rotation.z=-.053;
-    }
-    if(keys){
-      // Open wire frames keep both eyes visible through a blink.
-      const metal="#725946",glasses=[line([-.028,.309,.51],[.028,.309,.51],.009,metal)];
-      for(const side of [-1,1]){
-        const rim=M.turnedX(M.torus(.08,.006,metal,.4,20,5),halfPi);
-        for(let k=1;k<rim.verts.length;k+=3)rim.verts[k]*=.8;
-        glasses.push(M.moved(rim,side*.106,.305,.509),line([side*.184,.31,.507],[side*.273,.31,.45],.009,metal),
-          line([side*.273,.31,.45],[side*.293,.256,.177],.009,metal));
-      }
-      putPart(head,M.merge(...glasses));
-    }
+    accessories(head,lead,keys,parts);
     const chair=bass?0:role==="drums"?1:lead?2:3,part=keys?0:bass?1:2;
     function arm(side) {
       const upper=putPart(arms,parts.upper),lower=putPart(arms,parts.lower),hand=put(arms,null);
@@ -801,6 +813,20 @@
     };
   }
 
+  const bassRack=-1.08,bassCradle=1.28;
+  function placeElectric(frame,lift,sway,rock=0,dip=0) {
+    const angle=1.207*lift+sway,co=Math.cos(angle),si=Math.sin(angle);
+    frame.rotation.z=-angle;
+    frame.position.x=bassRack*(1-lift)-.305*lift-.96*si+.34*rock;
+    frame.position.y=.55+.464*lift+.22*Math.sin(Math.PI*lift)-.96*co-.21*dip;
+    frame.position.z=.308+.129*lift+.24*Math.sin(Math.PI*lift)+.24*dip;
+  }
+  function placeUpright(frame,stand,sway) {
+    frame.position.x=bassCradle*(1-stand)+.13*stand;
+    frame.position.z=.09+.6*stand+.33*Math.sin(stand*Math.PI);
+    frame.rotation.z=-.19*stand-.101*(1-stand)-sway*stand;
+  }
+
   // The two basses share a scale and string spacing in neck coordinates.
   // Rotate around the plucking hand so the headstock clears the cymbals.
   function electricBass(seat,strings) {
@@ -863,7 +889,7 @@
     for(let j=-8;j<=8;j++)amp.push(box(.045*j,.326,.264,.009,.523,.012,"#73614d"));
     for(let j=0;j<5;j++)amp.push(disc(.067*j-.283,.645,.259,.023,.021,black));
     putPart(seat,M.merge(...amp),-1.62,0,-.74,.1);
-    const rack=-1.08,stand=[line([0,.04,.18],[0,1.32,.18],.036,steel),
+    const stand=[line([0,.04,.18],[0,1.32,.18],.036,steel),
       line([0,1.31,.18],[0,1.31,.371],.039,ebony)];
     for(const side of [-1,1]){
       const x=.162*side;
@@ -871,16 +897,13 @@
         line([x,.115,.536],[x,.207,.586],.041,brass),
         line([0,.113,.18],[.27*side,.036,.552],.045,steel));
     }
-    putPart(seat,M.merge(...stand),rack);
+    putPart(seat,M.merge(...stand),bassRack);
     const shoulder=new Float64Array(3);
     return (lift,sway,body,pose,rock,dip)=>{
-      const angle=1.207*lift+sway,co=Math.cos(angle),si=Math.sin(angle);
-      frame.rotation.z=-angle;
-      frame.position.x=rack*(1-lift)-.305*lift-.96*si+.34*rock;
-      frame.position.y=.55+.464*lift+.22*Math.sin(Math.PI*lift)-.96*co-.21*dip;
-      frame.position.z=.308+.129*lift+.24*Math.sin(Math.PI*lift)+.24*dip;
+      placeElectric(frame,lift,sway,rock,dip);
       strap.visible=lift>.02;
       if(strap.visible){
+        const co=Math.cos(-frame.rotation.z),si=Math.sin(-frame.rotation.z);
         const x=frame.position.x+1.41*si-.233*co,y=frame.position.y+1.41*co+.233*si,z=frame.position.z+.13;
         // Keep the strap on the same moving shoulder as the sleeve.
         Q.rotateVec(shoulder,pose,.36,.7,.25);
@@ -984,10 +1007,9 @@
     putPart(frame,M.merge(...p));
     const wires=[],electric=electricBass(player.seat,wires),grip=put(player.arms,null),hands=bassHands(player,grip);
     // A low cradle catches the upright when the player takes the electric.
-    const cradle=1.28;
     for(const side of [-1,1]){
-      const x=cradle+.28*side;
-      put(player.seat,line([cradle,.048,.09],[x,.176,.193],.048,ebony));
+      const x=bassCradle+.28*side;
+      put(player.seat,line([bassCradle,.048,.09],[x,.176,.193],.048,ebony));
       put(player.seat,line([x,.176,.193],[x,.267,.29],.046,ebony));
     }
     // Move with the instrument, pivot toward its neck, then cross to the
@@ -1118,9 +1140,7 @@
       // Park first, move both empty hands between the necks, then lift.
       // All three transforms come straight from the playhead, even on a seek.
       const sway=feel.calm || !notes.length?0:feel.music*(.026*Math.sin(t*.031)+.032*phrase(feel.peaks,t));
-      frame.position.x=cradle*(1-stand)+.13*stand;
-      frame.position.z=.09+.6*stand+.33*Math.sin(stand*Math.PI);
-      frame.rotation.z=-.19*stand-.101*(1-stand)-sway*stand;
+      placeUpright(frame,stand,sway);
       const guitar=electric(lift*mix,.7*sway*mix+neck,playerRoot,player.sway,rock,dip);
       const through=4*mix*(1-mix);
       grip.position.x=frame.position.x+(guitar.position.x-frame.position.x)*mix;
@@ -2118,6 +2138,29 @@
     };
   }
 
+  function placeHorn(n,lip,brassLead,u,px,py,pz,angle,yaw,roll) {
+    // Lift the bell vertically off the peg before swinging it in.
+    const clear=brassLead?.19*ease(u/.15)*(1-u):0;
+    if(brassLead){
+      u=clamp((u-.12)/.88);
+      u=u*u*(2-u);
+    }
+    const arc=4*u*(1-u);
+    n.position.x=px+(lip[0]-px)*u;
+    n.position.y=py+(lip[1]-py)*u+.178*arc+clear;
+    n.position.z=pz+(lip[2]-pz)*u+.09*arc;
+    Q.fromEuler(n.quaternion,(brassLead?halfPi:0)*(1-u)+angle*u,yaw*u,roll*u);
+  }
+
+  function hornRest(f,i,since,until,up,brassLead) {
+    const carry=i>=0 && (f.track.key==="fourway" || f.track.key==="rain");
+    const pause=(f.track.key==="shadows" || carry) && until<Infinity && since+until>250;
+    f.tail=i>=0 && until===Infinity?ease((since-23)/54):0;
+    const cradle=Math.max(f.carryHorn,brassLead?f.tail:0);
+    f.lowerHorn=Math.max(cradle,pause?up*ease((since-12)/49)*ease((until-18)/51):0);
+    f.lowCarry=carry?f.lowerHorn:cradle;
+  }
+
   function horns(player) {
     const lip=new Float64Array(3),point=new Float64Array(3),inverse=BL.math.mat4.create();
     const local=Q.create(),grasp=Q.create(),target=Q.create();
@@ -2472,19 +2515,6 @@
     // The lips, both wrist positions and the angle of the hands are in
     // one moving frame. The two resting frames stay fixed on the floor.
     tenor.quaternion=Q.create();trumpet.quaternion=Q.create();
-    function place(n,u,px,py,pz,angle,yaw,roll) {
-      // Lift the bell vertically off the peg before swinging it in.
-      const clear=n===trumpet?.19*ease(u/.15)*(1-u):0;
-      if(n===trumpet){
-        u=clamp((u-.12)/.88);
-        u=u*u*(2-u);
-      }
-      const arc=4*u*(1-u);
-      n.position.x=px+(lip[0]-px)*u;
-      n.position.y=py+(lip[1]-py)*u+.178*arc+clear;
-      n.position.z=pz+(lip[2]-pz)*u+.09*arc;
-      Q.fromEuler(n.quaternion,(n===trumpet?halfPi:0)*(1-u)+angle*u,yaw*u,roll*u);
-    }
     // A few half-time responses to the live beat on Joy. Lift the
     // fingers together off the knee and let the last two trail off.
     const lapTaps=[608,643,677,1917,1950,1983,3263,3296,5025,5057,5089,
@@ -2632,8 +2662,8 @@
       lip[1]+=(1.49-lip[1])*lowCarry;
       lip[2]+=(.49-lip[2])*lowCarry;
       const angle=.108+.36*intro+.1*breath-lift+.54*lowerHorn+.47*lowCarry;
-      place(trumpet,brassLead?up:0,pegX-bellX,1.22,pegZ-bellY,angle,yaw,roll);
-      place(tenor,brassLead?0:up,saxX,saxY,saxZ,.195+.051*breath-.64*lift-.105*sitting,.69*yaw-.091,.71*roll-.244-.043*breath-.17*sitting);
+      placeHorn(trumpet,lip,true,brassLead?up:0,pegX-bellX,1.22,pegZ-bellY,angle,yaw,roll);
+      placeHorn(tenor,lip,false,brassLead?0:up,saxX,saxY,saxZ,.195+.051*breath-.64*lift-.105*sitting,.69*yaw-.091,.71*roll-.244-.043*breath-.17*sitting);
       const second=brassLead?ease((up-.32)/.53):ease((up-.23)/.59);
       const tension=ease((up-.55)/.45);
       leftStrap.visible=rightStrap.visible=!brassLead && tension>0;
@@ -2703,17 +2733,12 @@
       }
       // Let the final tone decay before lowering the bell. Keep both
       // hands on the instrument through the recorded tail.
-      const tail=i>=0 && until===Infinity?ease((since-23)/54):0;
-      intro=up*(i<0?ease((until-22)/42)*(1-feel.carryHorn):brassLead?0:tail);
+      hornRest(feel,i,since,until,up,brassLead);
+      intro=up*(i<0?ease((until-22)/42)*(1-feel.carryHorn):brassLead?0:feel.tail);
       breath=up*(brassLead?ease((since-28)/38)*ease((until-25)/38):ease((since-15)/32)*ease((until-18)/36));
       // Ignore short breaths and let the last note ring. Finish raising
       // the horn 18 ticks before the next entrance, even after a seek.
-      const carryLow=i>=0 && (feel.fourWay || score===BL.pokerJazzScore.rain);
-      const longRest=(feel.shadows || carryLow) && until<Infinity && since+until>250;
-      lowerHorn=longRest?up*ease((since-12)/49)*ease((until-18)/51):0;
-      const cradle=Math.max(feel.carryHorn,brassLead?tail:0);
-      lowerHorn=Math.max(lowerHorn,cradle);
-      lowCarry=carryLow?lowerHorn:cradle;
+      lowerHorn=feel.lowerHorn;lowCarry=feel.lowCarry;
       feel.hornFree=Math.max(sitting,lowerHorn,breath*.48);
       mute.visible=feel.mutedHorn && up>.24;
       mute.scale.z=ease((up-.24)/.45);
@@ -2857,85 +2882,164 @@
     f.sitting=track.horn?0:ease((t+103)/76)*ease((remaining+119)/83);
   }
 
-  // At the far tables keep the four silhouettes and the current instruments.
-  // Merge the kit with the deck. Only the players need to move.
-  function distant(parent) {
-    const cloth=BL.clankerDress.jacketColor("jazz"),skin="#242123";
-    const jacket=M.merge(box(0,.28,0,1.03,.87,.62,cloth,.64),box(0,.47,.32,.25,.47,.03,shirt),
-      box(0,.49,.35,.083,.42,.02,ebony),box(0,1,.11,.68,.66,.58,skin),
-      box(0,.89,.43,.47,.26,.2,"#735747",.58),box(0,1.09,.407,.32,.04,.02,cream),
-      box(0,1.09,.422,.18,.044,.02,skin));
-    const deck=[stage(true)],legs=[];
+  // Share the face, headwear, cuffs and stools with the close players.
+  // One tapered jacket replaces the fitted layers. Keep the sleeves jointed
+  // so wrists can still follow the instruments without posing any fingers.
+  function distant(parent,parts) {
+    const root=put(parent,stage(true),stand.x,0,stand.z);
+    const cloth=BL.clankerDress.jacketColor("jazz"),scale=BL.clankerBody.K;
+    const ref=BL.clankerDress.ref("ape"),headY=(ref.head.world[13]-ref.abdomen.world[13])*scale;
+    const headZ=(ref.head.world[14]-ref.abdomen.world[14])*scale;
+    const coat=lathe([[0,-.36],[.44,-.36],[.407,.09],[.55,.48],[.529,.626],[.285,.8],[0,.8]],cloth,0);
+    for(let j=2;j<coat.verts.length;j+=3)coat.verts[j]*=.682;
+    const chest=M.merge(coat,M.moved(M.prism([[0,.215],[.213,.735],[-.213,.735]],.08,shirt,.12),0,0,.337),
+      line([-.21,.715,.365],[0,.21,.375],.055,"#383e42",0),line([.21,.715,.365],[0,.21,.375],.055,"#383e42",0),
+      box(.292,.428,.313,.133,.038,.042,shirt,.12));
+    const palm=M.bevelBox({w:.226,h:.202,d:.251,color:"#292424",bevel:.066,emissive:.43});
+    const shoe=M.bevelBox({w:.345,h:.187,d:.524,color:"#1a1512",bevel:.064});
+    const leg=M.turnedX(lathe([[0,-.12],[.16,-.05],[.194,.15],[.166,.87],[.141,1.08],[0,1.13]],cloth,0,8),halfPi);
+    const point=new Float64Array(3),M4=BL.math.mat4;
+    function player(role){
+      const [x,z,yaw]=chairPositions[role];
+      const lead=role==="lead",keys=role==="keys",seated=keys || role==="drums";
+      const seat=put(root,null,x,.458,z,yaw),body=put(seat,chest),head=put(body,ref.head.geometry,0,headY,headZ);
+      head.scale.x=head.scale.y=head.scale.z=scale;
+      accessories(head,lead,keys,parts);
+      if(keys || role==="bass")put(body,box(0,.496,.39,.075,.426,.021,keys?"#263745":"#532b33",.12));
+      if(seated || lead)put(seat,lead?parts.soloStool:parts.stool,0,0,lead?-.68:0);
+      function side(s){
+        const upper=put(seat,parts.upper),lower=put(seat,parts.lower),hand=put(seat,palm);
+        upper.quaternion=Q.create();lower.quaternion=Q.create();
+        const thigh=put(seat,leg),shin=put(seat,leg),foot=put(seat,shoe);
+        function stance(down){
+          const x=s*.24,z=lead?-.68*down:0,knee=z+.49*down,ankle=z+.558*down;
+          aim(thigh,x,.86-.12*down,z,x,.491+.253*down,knee);
+          aim(shin,x,.491+.253*down,knee,x,.128+.292*down,ankle);
+          foot.position.x=x;foot.position.y=.098+.292*down;foot.position.z=ankle+.074;
+        }
+        stance(+seated);
+        function reach(x,y,z){
+          M4.transformPoint(point,body.local,s*.466,.568,.14);
+          const ax=point[0],ay=point[1],az=point[2];
+          const bend=Math.sqrt(Math.max(0,.57*.57-.25*((ax-x)**2+(ay-y)**2+(az-z)**2)));
+          const ex=(ax+x)*.5+s*.55*bend,ey=(ay+y)*.5-.77*bend,ez=(az+z)*.5-.32*bend;
+          aimSleeve(upper,ax,ay,az,ex,ey,ez,true);
+          aimSleeve(lower,ex,ey,ez,x,y,z,false);
+          hand.position.x=x;hand.position.y=y;hand.position.z=z;
+        }
+        return {reach,stance,hand};
+      }
+      const left=side(1),right=side(-1);
+      function pose(rock,lean,down=+seated){
+        body.position.y=1.06-.07*down;
+        body.position.z=lead?-.68*down:0;
+        body.rotation.z=-rock;body.rotation.x=lean;
+        head.rotation.x=lean*.37;head.rotation.z=rock*.52;
+        S.updateLocal(body);
+        if(lead){left.stance(down);right.stance(down);}
+      }
+      return {seat,body,head,pose,left,right};
+    }
+    const bass=player("bass"),drummer=player("drums");
+    const horn=player("lead"),piano=player("keys");
+    const trumpet=put(horn.seat,M.merge(line([0,0,0],[0,0,.72],.057,brass),box(0,-.005,.42,.163,.234,.167,brass),
+      line([0,-.094,.31],[.108,-.094,.73],.046,brass),
+      M.moved(M.turnedX(lathe([[.039,.18],[.052,.79],[.084,.93],[.155,1.023],[.146,1.031],[.046,.91]],gold,.55,10),halfPi),.108,.013,0)));
+    const sax=put(horn.seat,M.merge(line([0,0,0],[0,-.129,.335],.066,brass),
+      line([0,-.129,.335],[0,-1.103,.335],.134,brass),line([0,-1.103,.335],[-.07,-1.205,.526],.164,brass),
+      line([-.07,-1.205,.526],[-.111,-.727,.683],.169,brass),
+      M.moved(M.turnedX(lathe([[.079,0],[.103,.124],[.165,.213],[.136,.209],[.071,.087]],gold,.56,10),.34),-.111,-.783,.676)));
+    const wood="#943b19",upright=put(bass.seat,M.merge(disc(0,.566,-.124,.436,.256,"#a7461e",.43,12),
+      disc(0,1.174,-.124,.34,.255,wood,.43,10),box(0,.892,0,.475,.395,.254,wood),
+      box(0,1.709,.167,.142,1.37,.083,ebony),box(0,2.494,.103,.152,.263,.128,wood),
+      box(0,.41,.179,.104,.28,.057,ebony),box(0,.795,.216,.24,.046,.064,cream),box(0,.1,0,.035,.2,.035,steel)));
+    const electric=put(bass.seat,M.merge(disc(0,.813,.09,.331,.115,"#cf7332",.48,10),
+      disc(0,1.124,.09,.246,.112,wood),box(0,1.788,.174,.144,1.213,.08,ebony),
+      box(0,2.435,.149,.172,.242,.085,wood),box(0,.844,.221,.215,.067,.027,steel)));
+    put(bass.seat,box(-1.62,.37,-.74,1,.74,.63,ebony));
+    const keyboard=[box(0,.858,1.029,2.51,.154,.769,ebony),box(0,1.013,1.25,2.474,.212,.375,"#223a41"),
+      box(0,.999,.88,2.219,.07,.394,cream),box(0,1.02,1.448,.385,.141,.024,brass)];
     for(const side of [-1,1]){
-      legs.push(box(side*.23,.48,0,.37,.96,.42,cloth),box(side*.23,.11,.1,.38,.22,.62,ebony));
+      keyboard.push(box(side*1.174,1.006,1.022,.127,.219,.748,"#6d3020"));
+      for(const end of [-1,1])keyboard.push(line([side*1.2,0,1.043+end*.298],[side*1.025,.806,1.043+end*.222],.056,steel));
     }
-    const root=put(parent,null,stand.x,0,stand.z),trousers=M.merge(...legs);
-    function player(x,z,yaw,seated,handHeight){
-      const seat=put(root,trousers,x,.458,z,yaw);
-      const body=put(seat,jacket,0,seated?.99:1.06,0);
-      const arms=[];
-      for(const side of [-1,1]){
-        const elbow=[side*.62,.18,.31],hand=[side*.26,handHeight,.68];
-        arms.push(line([side*.52,.53,0],elbow,.31,cloth,.64),line(elbow,hand,.26,cloth,.64),
-          box(hand[0],handHeight,.68,.23,.24,.25,skin,.62),box(side*.35,handHeight-.04,.59,.21,.18,.16,shirt));
-      }
-      put(body,M.merge(...arms));
-      return body;
+    put(piano.seat,M.merge(...keyboard));
+    const stick=box(0,0,.15,.033,.033,.608,"#dca676");
+    const snare=put(drummer.left.hand,stick),ride=put(drummer.right.hand,stick);
+    ride.rotation.y=-.655;
+    const kit=[disc(0,.524,.87,.485,.548,"#155457",.43,16),disc(0,.524,1.419,.467,.02,cream,.48,16),
+      disc(0,.524,1.44,.39,.01,ebony,.44,16),disc(0,.524,1.451,.172,.01,gold,.76,12),
+      disc(.055,.571,1.462,.139,.01,ebony,.48,12)];
+    for(const [x,y,z,r,h] of [[.554,.816,.83,.303,.195],[-.86,.325,.59,.328,.49],[.259,1.024,1.234,.236,.236]]){
+      kit.push(M.moved(lathe([[0,0],[r,0],[r,h],[0,h]],"#155457",.43,10),x,y,z),
+        M.moved(lathe([[r,h-.024],[r,h+.012],[0,h+.012]],steel,.51,10),x,y,z));
     }
-    const bass=player(-4.22,-.44,.21,false,.32),drummer=player(-.68,-.95,.073,true,.12);
-    const horn=player(1.93,.11,-.43,false,.67),piano=player(5.02,-.44,-.74,true,.07);
-    put(horn,M.merge(box(0,1.31,.14,.9,.06,.83,ebony),box(0,1.43,.14,.62,.21,.59,skin)));
-    const trumpet=put(horn,M.merge(box(0,0,.41,.19,.17,.9,brass),disc(0,0,.86,.19,.06,gold,.6,8),
-      disc(0,0,.93,.14,.01,oxblood,.4,8)),0,.85,.57);
-    const sax=put(horn,M.merge(line([0,.86,.49],[-.16,-.42,.78],.137,brass),
-      line([-.16,-.42,.78],[-.09,.07,1.05],.176,brass),disc(-.09,.07,1.05,.14,.04,gold,.6,8)));
-    const upright=put(bass.parent,M.merge(disc(0,.62,0,.45,.24,"#8b4427",.45,10),
-      disc(0,1.16,0,.32,.23,"#8b4427",.45,10),box(0,1.47,.23,.133,2.11,.07,ebony),box(0,2.49,.22,.18,.23,.18,"#b76031")));
-    const electric=put(bass.parent,M.merge(disc(0,.37,0,.31,.14,"#bc5d2a",.73,8),disc(0,.39,.14,.18,.02,cream,.63,8),
-      box(0,1,.14,.115,1.42,.08,ebony),box(0,1.69,.14,.16,.26,.1,brass)));
-    const keyboard=[box(0,.97,1.05,2.51,.35,.76,blue),box(0,1.11,.77,2.29,.08,.29,cream)];
-    for(const side of [-1,1])keyboard.push(box(side*1.1,.39,1,.06,.78,.06,steel));
-    put(piano.parent,M.merge(...keyboard));
-    deck.push(disc(-.61,.98,-.14,.49,.54,ebony,.47,12),disc(-.61,.98,.41,.4,.02,cream,.48,12),
-      disc(-.61,.98,.44,.32,.01,ebony,.44,12),disc(-.61,.98,.46,.16,.02,gold,.94,10),
-      disc(-.56,1.02,.49,.13,.02,ebony,.48,10),box(-.6,1.38,-.12,1.88,.37,.59,teal),
-      box(-.6,1.57,-.12,1.91,.047,.6,steel),box(-5.9,.83,-.89,1,.74,.63,ebony));
-    for(const [x,y,r] of [[-1.53,1.72,.49],[.24,1.64,.35],[.04,2.12,.44]]){
-      deck.push(box(x,(y+.46)/2,.28,.04,y-.46,.04,steel),
-        M.moved(lathe([[0,0],[r,0],[.13,.058],[0,.08]],brass,.61,8),x,y,.28));
+    for(const [x,y,z,r] of [[-.92,1.261,1.06,.49],[.946,1.328,.767,.312],[-.382,1.62,1.415,.352]]){
+      kit.push(box(x,y/2,z,.035,y,.035,steel),M.moved(lathe([[0,0],[r,0],[.13,.058],[0,.08]],brass,.61,12),x,y,z));
     }
-    root.geometry=M.merge(...deck);
-    // The distant figures already consist entirely of silhouette meshes.
-    S.traverseVisible(root,node=>{if(node.geometry)M.characterGeometry(node.geometry);});
+    put(drummer.seat,M.merge(...kit),0,0,.21);
+    S.traverseVisible(root,node=>{if(node.geometry && !node.geometry.characterPart)M.characterGeometry(node.geometry);});
+
+    // Work in each chair's frame. The bell starts at the moving mouth,
+    // and the hands take their targets from the instrument in that pose.
+    const lip=new Float64Array(3);
+    trumpet.quaternion=Q.create();sax.quaternion=Q.create();
+    function grip(arm,instrument,x,y,z,amount,side,down){
+      M4.transformPoint(point,instrument.local,x,y,z);
+      const rest=1-amount;
+      arm.reach(side*(.58-.26*down)*rest+point[0]*amount,(.703+.352*down)*rest+point[1]*amount,
+        (.212-.29*down)*rest+point[2]*amount);
+    }
+    function playKeys(arm,notes,t,ready,side,music){
+      const i=prior(notes,2,t),pitch=i<0?notes[1]:notes[i+1];
+      const next=i+2<notes.length?notes[i+3]:pitch;
+      const shift=ready?shiftAt(notes,i,t,14):0;
+      const x=ready?.044*(60-pitch-(next-pitch)*shift):0;
+      const press=music*stroke(notes,2,i,t);
+      arm.reach(.395*side*(1-ready)+x*ready,.98+(.166-.038*press)*ready,.383+.305*ready);
+    }
     function play(f){
-      const track=f.track,t=f.t;
-      const beat=t*(track.bpm || 60)*Math.PI/3000;
-      const sway=f.calm?0:.052*f.music*Math.sin(beat);
-      bass.rotation.z=f.bassReady*sway;
-      drummer.rotation.x=f.drumReady*2*Math.abs(sway)+.13*f.kitSwap;
-      piano.rotation.x=.045*(f.lowReady+f.highReady)-sway;
-      horn.rotation.z=-f.hornReady*sway;
-      horn.position.y=1.06-.25*f.sitting;
-      horn.parent.position.z=.11-.54*f.sitting;
-      const up=ease((f.hornTime-18)/42);
-      sax.visible=track.horn==="sax" && up>0;
-      sax.rotation.x=.46*(1-up);
-      trumpet.visible=!!track.horn && track.horn!=="sax" && up>0;
-      if(trumpet.visible){
-        const notes=f.score.horn,k=prior(notes,3,t);
-        const after=k<0?Infinity:t-notes[k+1],before=k+3<notes.length?notes[k+3]-t:Infinity;
-        const lower=Math.max(1-up,f.carryHorn,ease((after-33)/42)*ease((before-21)/46)*(1-f.carryHorn));
-        trumpet.rotation.x=.69*lower;
-        trumpet.position.y=.85-.29*lower;
-      }
-      const stand=f.bassLift*(1-f.electric),plugged=f.bassLift*f.electric;
-      upright.position.x=1.28-1.15*stand;
-      upright.position.z=.09+.6*stand;
-      upright.rotation.z=-.101-.089*stand;
-      electric.position.x=-1.47+.94*plugged;
-      electric.position.y=.867*plugged;
-      electric.position.z=.28+.41*plugged;
-      electric.rotation.z=-1.22*plugged;
+      const {track,score,t}=f,beat=t*Math.PI/(track.bpm?3000/track.bpm:49);
+      const music=f.calm?0:f.music,sway=music*(.073*Math.sin(t*.0314)+.028*Math.sin(beat));
+      const mix=f.electric,lift=f.bassLift;
+      bass.pose(f.bassReady*sway,.05*f.bassReady);
+      const rock=f.bassReady*music*(.026*Math.sin(t*.031)+.032*phrase(peaks[track.key],t));
+      placeUpright(upright,lift*(1-mix),rock);
+      placeElectric(electric,lift*mix,.7*rock*mix);
+      const neck=mix<.5?upright:electric;
+      S.updateLocal(neck);
+      const pluck=music*stroke(score.bass,2,prior(score.bass,2,t),t);
+      grip(bass.left,neck,0,1.81+.083*sway,.198,lift,1,0);
+      grip(bass.right,neck,0,.987+.053*pluck,.284,lift,-1,0);
+
+      const ready=f.drumReady;
+      drummer.pose(-ready*sway,.038+.07*ready+.13*f.kitSwap);
+      const hit=music*stroke(score.snare,1,prior(score.snare,1,t),t);
+      const tap=music*stroke(score.ride,1,prior(score.ride,1,t),t);
+      snare.visible=ride.visible=f.kitTime>0;
+      snare.rotation.x=.11+.28*hit;ride.rotation.x=-.26+.42*tap;
+      drummer.left.reach(.51,.91+ready*(.338-.055*hit),.394+.27*ready);
+      drummer.right.reach(-.49,.91+ready*(.491-.055*tap),.394+.49*ready);
+      piano.pose(-sway,.055*(f.lowReady+f.highReady));
+      playKeys(piano.left,score.left,t,f.lowReady,1,music);
+      playKeys(piano.right,score.right,t,f.highReady,-1,music);
+
+      const down=f.sitting,brassLead=track.horn!=="sax",up=ease((f.hornTime-18)/42);
+      const a=score.horn,i=prior(a,3,t),since=i<0?Infinity:t-a[i+1],until=i+3<a.length?a[i+3]-t:Infinity;
+      hornRest(f,i,since,until,up,brassLead);
+      const lower=f.lowerHorn;
+      horn.pose(f.hornReady*sway,.035+.58*down*(1-down),down);
+      S.updateLocal(horn.head);
+      M4.transformPoint(point,horn.head.local,0,.085,.596);
+      M4.transformPoint(lip,horn.body.local,point[0],point[1],point[2]);
+      lip[1]-=.268*lower;lip[2]+=(.61-lip[2])*.91*lower;
+      lip[1]+=(1.49-lip[1])*f.lowCarry;lip[2]+=(.49-lip[2])*f.lowCarry;
+      placeHorn(trumpet,lip,true,brassLead?up:0,-1.222,1.22,.921,.108+.54*lower+.47*f.lowCarry,0,0);
+      placeHorn(sax,lip,false,brassLead?0:up,.962,1.545,.425,.195,-.091,-.244);
+      const hornBody=brassLead?trumpet:sax;
+      S.updateLocal(hornBody);
+      grip(horn.left,hornBody,.106,brassLead?-.079:-.412,.335,up,1,down);
+      grip(horn.right,hornBody,-.103,brassLead?.072:-.706,.379,ease(f.hornTime/18),-1,down);
     }
     return {root,play};
   }
@@ -2959,7 +3063,7 @@
   }
 
   function build(parent,lite) {
-    const far=distant(parent),rigs=[],feel={};
+    const parts=stageParts(),far=distant(parent,parts),rigs=[],feel={};
     let pending=null,near=null,close=false,lastNear=0,due=0,lastTime=null;
     function release(){
       if(near)S.removeChild(parent,near.root);
@@ -2976,7 +3080,7 @@
         // Assemble off the scene graph, one step per frame on approach.
         // A partial build owns its rigs too, even if the visitor leaves.
         if(!near){
-          if(!pending)pending=ensemble(lite,rigs);
+          if(!pending)pending=ensemble(lite,rigs,parts);
           const step=pending.next();
           if(step.done){
             near=step.value;
@@ -2997,35 +3101,35 @@
       if(elapsed<due && !(close && distance<10))return;
       changeover(feel,lastTime,calm);
       (close?near:far).play(feel);
-      const interval=close?(compact || lite?1/24:1/30):1/8;
+      const interval=close?(compact || lite?1/24:1/30):(compact || lite?1/15:1/20);
       due=elapsed+interval-.0001;
     }
     return {play,dispose:release};
   }
 
-  function* ensemble(lite,rigs) {
+  function* ensemble(lite,rigs,shared) {
     const root=put(null,stage(),stand.x,0,stand.z);
     yield;
     // The first jacket fits the whole shared wardrobe. Spread that work
     // across frames too, before the first musician requests the outfit.
     yield* BL.clankerDress.outfitSteps("jazz",{until:0,budget:3,work:0});
-    const parts=playerParts(),group=put(root,null);
-    const bass=musician(group,parts,-4.22,-.44,.21,"bass");
+    const parts=playerParts(shared),group=put(root,null);
+    const bass=musician(group,parts,"bass");
     rigs.push(bass.rig);
     yield;
     const pluck=basses(bass);
     yield;
-    const drummer=musician(group,parts,-.68,-.95,.073,"drums");
+    const drummer=musician(group,parts,"drums");
     rigs.push(drummer.rig);
     yield;
     const brush=drums(drummer);
     yield;
-    const horn=musician(group,parts,1.93,.11,-.43,"lead");
+    const horn=musician(group,parts,"lead");
     rigs.push(horn.rig);
     yield;
     const blow=horns(horn);
     yield;
-    const pianist=musician(group,parts,5.02,-.44,-.74,"keys");
+    const pianist=musician(group,parts,"keys");
     rigs.push(pianist.rig);
     yield;
     const playKeys=keys(pianist);

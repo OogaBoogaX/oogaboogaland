@@ -25,12 +25,12 @@
       const wz = -Math.sign(z)*max(0, Math.abs(z)-G.westDoor.half);
       const de = Math.hypot(east, ez, y), dw = Math.hypot(west, wz, y);
       const dx = de <= dw ? east : west, dz = de <= dw ? ez : wz, d = min(de,dw);
-      out.jazz = roll(d, 22);
-      out.damp = min(1, d/17);
+      out.jazz = roll(d, 30);
+      out.damp = min(1, d/24);
       out.pan = .68 * (-dx*ear.fz + dz*ear.fx) / max(5,d);
       // The entire ice slab radiates. A point immediately beyond a corner recedes diagonally.
       const deck = Math.hypot(max(0,-BL.pokerTreasuryLayout.outline.clearance(x,z)), y-b.deck);
-      out.strings = roll(deck, 26);
+      out.strings = roll(deck, 34);
     }
     // Each band has a broad stereo image up close. Across the room the direct sound falls away
     // into a quieter, darker wash. The lift keeps its centred, equal-power crossfade.

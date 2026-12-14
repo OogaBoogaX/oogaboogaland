@@ -53336,7 +53336,7 @@ const pokerPlaylistChecks = async (BL) => {
     W.A.dispose();
     record("poker playlist: sitting, a win and the mute scale a playing track exactly as the synth, through the one music bus both play into",
       playing && throughMusic(voice) && throughMusic(brush) && throughMusic(track) && voice.includes(synth) && track.includes(fade) &&
-      near(free, 0.16) && near(seated, 0.16 * 0.45, 1e-4) && near(won, 0.16 * 0.25, 1e-3) && near(muted, 0, 1e-9) && near(back, 0.16, 1e-4),
+      near(free, 0.21) && near(seated, 0.21 * 0.45, 1e-4) && near(won, 0.21 * 0.25, 1e-3) && near(muted, 0, 1e-9) && near(back, 0.21, 1e-4),
       JSON.stringify({ playing, free, seated, won, muted, back, voice: voice.length, track: track.length }));
   }
 

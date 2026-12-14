@@ -133,7 +133,7 @@
       block.visible = lean.visible = left > 0; block.scale.z = Math.max(.004, BLOCK * left / R.SHOE);
       discards.visible = played > 0; if (played > 0) D.stackHeight(discards, played * THIN);
     };
-    const wanted = new Float64Array(6), hands = new Float64Array(6), pupils = D.dealerEyes(agent);
+    const wanted = new Float64Array(6), hands = new Float64Array(6);
     const shuffleClock = new Float64Array([0,1]);
     const sampleShuffle = D.bindShuffle(feltShuffle(), packets, wanted, shuffleClock, 0, 1);
     const sourceX = MOUTH.x, sourceZ = MOUTH.z;
@@ -143,7 +143,7 @@
     const held = lanes.map(() => ({ round: -1, cards: [] }));
     const SIZE = [1, 1, .82, .66, .5], DROP = .075, SLIDE = .015;
     const events = [], spare = [], signals = [];
-    const headPitch = agent.parts.head.rotation.x;
+    let headPitch = 0, pupils = null, yaw = 0, dip = 0, glance = 0;
     let lastSignal = -1, ack = null, ackUntil = 0;
     const acknowledge = sign => { ack = sign; ackUntil = time + 1.4; changed++; };
     let time = 0, next = 0, end = 0, shuffleAt = -Infinity, riffle = -1;
@@ -151,8 +151,6 @@
     let round = -1, turn = -1, changed = 0, cards = 0, riffles = 0, landed = 0, peeked = -1;
     let resting = false;
     const chipSlides = [];
-    agent.chest.rotation.x = D.LEAN;
-    if (agent.wear?.fitted && BL.clankerDress) BL.clankerDress.prepareLean("poker", D.LEAN);
     const home = () => {
       for (const deck of packets) deck.visible = false;
       stock(inShoe, discarded);
@@ -162,8 +160,23 @@
       wanted[3] = D.REST_R.x; wanted[4] = D.REST_R.y; wanted[5] = D.REST_R.z + offset;
     };
     home(); hands.set(wanted);
-    const aim = () => { D.aim(agent, "armL", hands, 0); D.aim(agent, "armR", hands, 3); };
-    aim();
+    // Keep the pose with the shoe so a returning dealer can take over mid-gesture.
+    const poseDealer = () => {
+      D.aim(agent, "armL", hands, 0); D.aim(agent, "armR", hands, 3);
+      agent.parts.head.rotation.y = yaw;
+      agent.parts.head.rotation.x = headPitch + dip;
+      if (pupils) pupils.position.x = glance;
+    };
+    const setAgent = next => {
+      agent = next;
+      pupils = agent ? D.dealerEyes(agent) : null;
+      if (!agent) return;
+      headPitch = agent.parts.head.rotation.x;
+      agent.chest.rotation.x = D.LEAN;
+      if (agent.wear?.fitted && BL.clankerDress) BL.clankerDress.prepareLean("poker", D.LEAN);
+      poseDealer();
+    };
+    setAgent(agent);
     const acquire = () => {
       let n = spare.pop();
       if (!n) { n = S.createNode(); S.addChild(root, n); }
@@ -225,7 +238,8 @@
       }
       shoeNo = stand.n;
       if (immediate || opening) {
-        signals.length = 0; agent.parts.head.rotation.x = headPitch;
+        signals.length = 0; dip = 0;
+        if (agent) agent.parts.head.rotation.x = headPitch;
         if (opening || !s.signal || s.signal.seq < lastSignal) { lastSignal = -1; ack = null; }
       }
       const sign = s.signal;
@@ -440,17 +454,17 @@
       }
       const ease = far ? 1 : 1 - Math.exp(-24*dt);
       for (let i = 0; i < 6; i++) hands[i] += (wanted[i] - hands[i])*ease;
-      aim();
       const seat = acknowledging ? seats[sign.seat] : turn >= 0 && !keep && !(sh >= 0 && sh < R.SHUFFLE_S) ? seats[turn] : null;
-      const look = seat ? Math.atan2(seat.x, seat.z-dealerZ-.25) : 0, head = agent.parts.head;
+      const look = seat ? Math.atan2(seat.x, seat.z-dealerZ-.25) : 0;
       const headYaw = Math.max(-.45, Math.min(.45, look)), gaze = far ? 1 : 1 - Math.exp(-6*dt);
-      head.rotation.y += (headYaw-head.rotation.y)*gaze;
+      yaw += (headYaw-yaw)*gaze;
       const nod = acknowledging ? Math.min(1, Math.max(0, (time-sign.start-.32)/.40)) : 0;
-      head.rotation.x = headPitch + .19*Math.sin(Math.PI*nod) + .42*peeking;
-      resting = !inviting && !keep && !sliding && time > end + .3 && (far || Math.abs(headYaw-head.rotation.y) < .0001 && Math.abs(hands[3]-wanted[3]) < .0001 && Math.abs(hands[5]-wanted[5]) < .0001);
-      if (pupils) pupils.position.x += (.04*Math.max(-1,Math.min(1,(look-headYaw)/.6))-pupils.position.x)*gaze;
+      dip = .19*Math.sin(Math.PI*nod) + .42*peeking;
+      resting = !inviting && !keep && !sliding && time > end + .3 && (far || Math.abs(headYaw-yaw) < .0001 && Math.abs(hands[3]-wanted[3]) < .0001 && Math.abs(hands[5]-wanted[5]) < .0001);
+      glance += (.04*Math.max(-1,Math.min(1,(look-headYaw)/.6))-glance)*gaze;
+      if (agent) poseDealer();
     };
-    return { sync, update, poseSignal,
+    return { setAgent, sync, update, poseSignal,
       invited(s) { return turn >= 0 && cueRound === s.round && cueSeat === s.turn && cuePart === s.part; }, get acknowledged() { return ack; }, slideChips, resetChips() { chipSlides.length = 0; }, get busy() { return signals.length > 0 || events.some(e => e.kind !== "collect" && e.kind !== "burn"); },
       get shuffling() { return time < shuffleAt + R.SHUFFLE_S; },
       glanceAt(id) {

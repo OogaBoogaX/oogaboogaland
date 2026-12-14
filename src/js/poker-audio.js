@@ -41,7 +41,7 @@
   // The room's own tone voices for the cues, on the room bus: sines.
   const ROOM_TONES = 2;
   // The two buses' levels under their channels.
-  const MUSIC = 0.16, ROOM = 0.22;
+  const MUSIC = 0.21, ROOM = 0.22;
   // The music's ducks, as factors of its level: `SEATED` in a table's panel, eased over `SEAT_EASE` seconds; `WON` for
   // `WIN_HOLD` seconds after a hand is won, dipped over `WIN_EASE` and back over `SEAT_EASE`.
   const SEATED = 0.45, WON = 0.25, WIN_HOLD = 1.5, SEAT_EASE = 0.6, WIN_EASE = 0.15;

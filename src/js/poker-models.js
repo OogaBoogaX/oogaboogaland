@@ -955,7 +955,17 @@
   // with it. `build` takes an optional date (tests); anything that is not a Date means now.
   let holidayTrees = BL.pokerHoliday.treesFor();
   const holidays = () => holidayTrees;
-  const buildTable = (root, p, i, geo, era, chairGeometry = geo.chair, baseGeometry = geo.base) => {
+  const dealerAgent = (group, geo, z) => {
+    const agent = BL.agent.create({ groundAt: () => 0, x: 0, z, managed: true, scale: DEALER_SCALE });
+    agent.poseManaged(1, 0, 0, z, 0, 0, false, true);
+    // (the new body's jacket, shirt, tie, sleeves and cuffs painted on: clanker-dress.js)
+    if (agent.wear.fitted) agent.wear.outfit("poker");
+    else { S.addChild(agent.parts.torso, node(geo.jacket)); for (const arm of [agent.parts.armR, agent.parts.armL]) S.addChild(arm, node(geo.sleeve), node(geo.cuff)); }
+    BL.pokerHoliday.santa(agent);
+    S.addChild(group, agent.root);
+    return agent;
+  };
+  const buildTable = (root, p, i, geo, era, chairGeometry = geo.chair, baseGeometry = geo.base, deferDealer = false) => {
     const group = S.createNode({ position: { x: p.x, y: 0, z: p.z } });
     const top = node(era.top || geo.stone); top.scale.x = TOP_A; top.scale.z = TOP_B;
     const rim = node(era.rim); rim.scale.x = 4.5 * TABLE_K; rim.scale.z = 2.92 * TABLE_K;
@@ -987,13 +997,7 @@
     if (era.art) S.addChild(base,node(era.art));
     S.addChild(group,label,stand);
     // The dealer, a full-sized gorilla (DEALER_SCALE), its deck and every card it deals poker-deal.js's (`table.deal`).
-    const agent = BL.agent.create({ groundAt: () => 0, x: 0, z: DEALER_Z, managed: true, scale: DEALER_SCALE });
-    agent.poseManaged(1, 0, 0, DEALER_Z, 0, 0, false, true);
-    // (the new body's jacket, shirt, tie, sleeves and cuffs painted on: clanker-dress.js)
-    if (agent.wear.fitted) agent.wear.outfit("poker");
-    else { S.addChild(agent.parts.torso, node(geo.jacket)); for (const arm of [agent.parts.armR, agent.parts.armL]) S.addChild(arm, node(geo.sleeve), node(geo.cuff)); }
-    BL.pokerHoliday.santa(agent);
-    S.addChild(group, agent.root);
+    const agent = deferDealer ? null : dealerAgent(group, geo, DEALER_Z);
     S.addChild(root, group);
     const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, allIns, missed, label, plate:label, stand, piece, agent, deal: null,
       chairAt: new Float64Array(SEATS.length).fill(CHAIR_TUCK), chairHold: new Float64Array(SEATS.length), chairTaken: new Uint8Array(SEATS.length),
@@ -1461,6 +1465,6 @@
   const CHANDELIER_SLOT = TABLES.length, HALL_SLOTS = TABLES.length + 3;
   BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, CHANDELIER_SLOT, HALL_SLOTS, TABLE_K, CARD_K, CARD_W, CARD_L, CHIP_R, BOARD_GAP, BOARD_PITCH, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, EDGE_A, EDGE_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS,
     PLAQUE_HW, PLAQUE_HD, CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, BLACKJACK, ROW_GAP, GAMES, SEATS,
-    SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, geometrySteps, card, CARD_LIFT, cardRise, riseCards, build, buildTable, holidays, walkable, planWalkable, crosses, setLite, nearestClear, setClimber, surfaceAt,
+    SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, geometrySteps, card, CARD_LIFT, cardRise, riseCards, build, buildTable, dealerAgent, holidays, walkable, planWalkable, crosses, setLite, nearestClear, setClimber, surfaceAt,
     chairOut, seatChair, stepChairs, chairHip, seatFwd, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, spectatorLegs, sitPose, standPose };
 })();

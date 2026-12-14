@@ -295,7 +295,7 @@
       onLoungeReady?.(heirlooms,landscapes,chairs,entry);
     };
     const lounge=BL.doorReady.create({code:"poker",scope:"poker",steps:buildLounge});
-    const high=BL.highRollers.build(root,lite);
+    const high=BL.highRollers.build(root,lite,prepare);
     roofSeats.push(...high.concert.visitors);
     ROOMS.forEach((r, i) => {
       if(i===2){rooms.push(high.deck);solids.push(high.solids);return;}
@@ -348,7 +348,7 @@
       if(id===0 && !BL.offlineLoungePack && !lounge.ready)lounge.step(Infinity);
       if(id!==0)windowLight.visible=false;
       facade.visible=id<=0;
-      rooms[2].visible = id !== 1;
+      if(id===1)rooms[2].visible=false;
       for (let i = 0; i < 2; i++) rooms[i].visible = i === id;
       for (let i = 0; i < targets.length; i++) targets[i].visible = i===2 || i===5 ? id===-1 || id===2 : i !== 0 && i !== 3 && DOORS[i][0] === id && (i !== 6 || !den.pass);
     };
@@ -367,7 +367,6 @@
     // The nave drawn with the hall's view of it: inside, or through the open doors from the island.
     const nave=on=>{rooms[0].visible=windowLight.visible=on;};
     // The rooftop, hidden with the rest of the hall's side behind the fog bank.
-    const roofShown=on=>{rooms[2].visible=on;};
     const chapelView=(eye,closed)=>{
       // The painted walls, roof and shut leaves enclose the nave. Keep the garden
       // ready for an exterior orbit or the first frame the doors start to swing.
@@ -381,8 +380,7 @@
     };
     show(-1);
     const dispose=()=>{
-      lighting.abort();lounge.reset();heirlooms?.dispose();disposeStaff();high.concert.dispose();
-      for(const table of high.blackjack)table.agent.dispose();
+      lighting.abort();lounge.reset();heirlooms?.dispose();disposeStaff();high.dispose();
     };
     const blockGlass = strength => {
       if (glasswork.outerPortrait) glasswork.outerPortrait.glow = 1 + .44 * strength;
@@ -390,7 +388,7 @@
       if (glasswork.hearth) glasswork.hearth.glow = 1 + .32 * strength;
       if (windowLight.spill) windowLight.spill.glow = 1 + .58 * strength;
     };
-    return { blockGlass, facade, root, solids, targets, chairs, roofSeats, car, rugHeight, liftPose, plantFeet, guardDoor, porters, showStaff, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},
+    return { blockGlass, facade, root, solids, targets, chairs, roofSeats, car, rugHeight, liftPose, plantFeet, guardDoor, porters, showStaff, approach, finish, nave, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},
       get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, chapelView, iceExhibit, glyph, figure, frozen, high, guards, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.

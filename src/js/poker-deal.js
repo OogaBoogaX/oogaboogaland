@@ -336,11 +336,8 @@
 
   // ---- one table's deal -------------------------------------------------------------------------------------------
   const create = table => {
-    const geo = P.geometry(), back = geo.back, root = S.createNode(), agent = table.agent, index = table.index;
+    const geo = P.geometry(), back = geo.back, root = S.createNode(), index = table.index;
     S.addChild(table.root, root);
-    agent.chest.rotation.x = LEAN;
-    // (its suit's chest cloth fitted to that lean now, while the room builds: clanker-dress.js)
-    if (agent.wear?.fitted && BL.clankerDress) BL.clankerDress.prepareLean("poker", LEAN);
     // The pool: each card's geometry while it flies (`face`: its face's, or -1 for a back), and its state.
     const nodes = new Array(POOL), FREE = 0, FLYING = 1, RESTING = 2, MUCKED = 3, SPREADC = 4;
     for (let n = 0; n < POOL; n++) { const c = S.createNode({ geometry: back, scale: { x: K, y: K, z: K } }); c.visible = false; nodes[n] = c; S.addChild(root, c); }
@@ -399,11 +396,8 @@
     let awaited = false, idleOut = false;
     // The spread: asked for (`spreadWant`, from the scene each frame), and queued or lying on the felt (`spreadOn`).
     let spreadWant = false, spreadOn = false;
-    const head0 = agent.parts ? agent.parts.head : null;
-    const restPitch = head0?.rotation.x || 0;
+    let agent = null, head0 = null, restPitch = 0, pupils = null;
     let greeted = false, nod = 0, welcome = 0;
-    // The eyes that slide (`eyesOf`), on the head the dealer is drawn with; null where it has none to slide.
-    const pupils = dealerEyes(agent);
     // The hands: where each fist is now and where it is going, the free hand's action, and a gesture's path.
     const hand = new Float32Array(6), want = new Float32Array(6), dest = new Float32Array(4);
     // The chips' gesture on the free hand: its time and length (0 for none), and its path's start and end, x and z.
@@ -1109,8 +1103,7 @@
         const e = 1 - Math.exp(-EASE * dt);
         for (let k = 0; k < 6; k++) hand[k] += (want[k] - hand[k]) * e;
       }
-      aim(agent, "armL", hand, 0);
-      aim(agent, "armR", hand, 3);
+      if (agent) poseHands();
     };
     /** Raises every card's height and the burn pile's levels by `k` (poker-models.js `riseCards`, every frame). */
     const rise = k => {
@@ -1121,7 +1114,21 @@
     };
     // The hands start where they rest, the deck whole in the left.
     hand[0] = GRIP.x; hand[1] = GRIP.y; hand[2] = GRIP.z; hand[3] = REST_R.x; hand[4] = REST_R.y; hand[5] = REST_R.z;
-    clearAll(); aim(agent, "armL", hand, 0); aim(agent, "armR", hand, 3);
+    // The deal owns the hands and the clock even while the upstairs dealer is away.
+    const poseHands = () => { aim(agent, "armL", hand, 0); aim(agent, "armR", hand, 3); };
+    const setAgent = next => {
+      agent = next;
+      head0 = agent?.parts?.head;
+      pupils = agent ? dealerEyes(agent) : null;
+      if (!agent) { greeted = false; nod = 0; return; }
+      restPitch = head0?.rotation.x || 0;
+      if (head0) head0.rotation.y = F[LOOK];
+      if (pupils) pupils.position.x = F[EYE_AT] * EYE_SLIDE;
+      agent.chest.rotation.x = LEAN;
+      if (agent.wear?.fitted && BL.clankerDress) BL.clankerDress.prepareLean("poker", LEAN);
+      poseHands();
+    };
+    clearAll(); setAgent(table.agent);
     // Every card at the table, for the unit tier: the deck, the felt's and the pool's, which must make 52.
     const tally = () => {
       let felt = 0, flying = 0, resting = 0;
@@ -1141,7 +1148,7 @@
     /** Turns the dealer's head (and, for a seat right beside it, its eyes) to seat `seat`'s sitter, the seat on turn (-1 for none). */
     const look = seat => { const on = seat >= 0 && seat < SEATS; F[LOOK] = on ? SEAT_LOOK[seat] : 0; F[EYE] = on ? SEAT_EYE[seat] : 0; };
     const api = {
-      root, deck, sync, update, gesture, chipGesture, register, dispose, rise, events, tally, nodes, expect, look,
+      root, deck, setAgent, sync, update, gesture, chipGesture, register, dispose, rise, events, tally, nodes, expect, look,
       /** Seat j's card k (0 or 1) as it lies face up on the felt now (turned over at a showdown), or -1, for the rail. */
       faceAt: (j, k) => seatFace[j] ? seatCard[j * 2 + k] : -1,
       /** Riffles, cards sent off the deck and hands folded since the table was built, for the table sounds. */

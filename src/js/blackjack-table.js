@@ -570,7 +570,7 @@
         const portrait = portraitTray.matches, sideTray = !portrait && innerWidth <= 1050;
         const aspect = innerWidth / Math.max(1, innerHeight);
         camera.fov = Math.max(1.08, pilot.eyeFov(), portrait ? Math.min(1.5, 2 * Math.atan(.34 / aspect)) : 0);
-        const dx = t.x + (portrait || sideTray ? -.38 : models[table].agent.root.position.z) - c.x, dz = t.z - c.z;
+        const dx = t.x + (portrait || sideTray ? -.38 : F.DEALER_Z) - c.x, dz = t.z - c.z;
         const inset = sideTray ? Math.atan(.35 * aspect * Math.tan(camera.fov / 2)) : 0;
         const heading = Math.atan2(dx, dz) + inset + yaw;
         const focusY = (t.y || 0) + F.FELT_Y + (sideTray ? .48 : 0);

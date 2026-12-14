@@ -377,7 +377,7 @@
     parts.push(turned([[0,3.12],[.083,3.14],[.15,3.18],[.13,3.20],[0,3.21]],edge),prisms);
     return BL.pokerMarble.staticMesh(M.merge(...parts));
   };
-  const build=(root,lite)=>{
+  const build=(root,lite,prepare)=>{
     const PM=BL.pokerModels,kit=PM.geometry(),solids=[],parts=[],seats=[],dealers=[];
     const add=(parent,geometry,x=0,y=0,z=0,yaw=0)=>{
       const n=S.createNode({geometry,position:{x,y,z},rotation:{x:0,y:yaw,z:0}});
@@ -386,6 +386,7 @@
     const box=(x,y,z,w,h,d,color,emissive=0)=>parts.push(M.box({w,h,d,color,emissive,offset:{x,y,z}}));
     const block=(x,z,w,d)=>solids.push({x:x-BL.pokerSalons.ROOMS[2].x,z:z-centerZ,w,d});
     const deck=add(root,null,0,BL.rollerMotion.height,0);
+    deck.visible=false;
     const lampHeight=deck.position.y+3.16*lampRise;
     const lights=places.flatMap(q=>[q.x,lampHeight,q.z,9,2.12,1.71,1.23,0]);
     const base=tableBase(lite),pokerChair=clubChair("#774854","#905f68",lite),bjChair=clubChair("#395c55","#56766b",lite);
@@ -410,9 +411,9 @@
         add(table.root,blackjackBand);
         for(const b of BL.blackjackFloor.blocks([q]))block(b.x,b.z,b.hx,b.hz);
       }else{
-        const view=PM.buildTable(deck,q,BL.pokerRules.TABLES+index,kit,{rim:kit.rim,felt:kit.felt},pokerChair,base);
+        const view=PM.buildTable(deck,q,BL.pokerRules.TABLES+index,kit,{rim:kit.rim,felt:kit.felt},pokerChair,base,true);
         view.highRoller=true;view.stand.visible=false;
-        pokerTables.push(view);dealers.push(view.agent);
+        pokerTables.push(view);
         add(view.root,apron);
         block(x,z+PM.DEALER_Z,.45,.46);
         block(x,z,PM.WALK_A,PM.WALK_B);
@@ -462,7 +463,52 @@
     const rearZ=liftZ-half;
     box(liftX,-.06,(rearZ+bounds.z1)/2,4.5,.12,rearZ-bounds.z1,"#86b5c8");
     add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
-    return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights)};
+    // The tables stay live while the dealer models and concert staff are away.
+    const tables=pokerTables.concat(blackjack);
+    function* buildStaff(slice){
+      const surfaces=new Set();
+      const collect=node=>{
+        if(lite || !prepare)return;
+        if(node.geometry)surfaces.add(node.geometry);
+        for(const child of node.children)collect(child);
+      };
+      for(const table of tables){
+        const z=table.deal?PM.DEALER_Z:BL.blackjackFloor.DEALER_Z;
+        const agent=table.agent=PM.dealerAgent(table.root,kit,z);
+        (table.deal || table.dealer).setAgent(agent);
+        if(table.deal)dealers.push(agent);
+        collect(agent.root);
+        yield* BL.buildTasks.pause(slice);
+      }
+      yield* concert.setup(slice,collect);
+      for(const geometry of surfaces){
+        prepare(geometry);
+        yield* BL.buildTasks.pause(slice);
+      }
+    }
+    const staff=BL.doorReady.create({code:"poker",scope:"poker",steps:buildStaff});
+    const dispose=()=>{
+      staff.reset();
+      concert.dispose();
+      for(const table of tables){
+        if(!table.agent)continue;
+        (table.deal || table.dealer).setAgent(null);
+        table.agent.dispose();
+        table.agent=null;
+      }
+      dealers.length=0;
+    };
+    let keepUntil=0;
+    const showDeck=(visible,near,elapsed)=>{
+      // Finish before the first exposed frame, including a restored rooftop visit.
+      // Keep a short return trip or a camera dipping below the ice from rebuilding.
+      if(visible || near){
+        keepUntil=elapsed+30;
+        if(!staff.ready)staff.step(visible?Infinity:2);
+      }else if(staff.phase!=="idle" && elapsed>=keepUntil)dispose();
+      deck.visible=visible && staff.ready;
+    };
+    return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights),showDeck,dispose};
   };
   // Front and rear faces run between the two rounded sides of the lift.
   const shaftSlab=(half,height,thickness,color,door)=>{

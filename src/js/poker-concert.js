@@ -407,14 +407,6 @@
  }
  put(counter,M.merge(...parts));
  BL.pokerTerrace.minuetStock(counter,put,lite,1.91,front(1.91));
- // The counter is 33 cm higher than downstairs. Keep the tray, hands and
- // pouring tools in one frame, with the waiter's feet back on the deck.
- const rise=.33,work=put(counter,null,0,rise,0),lip=.73;
- const server=BL.agent.create({groundAt:()=>0,x:0,z:0,managed:true,form:"ape",scale:1});
- const waiter={agent:server,root:server.root,parts:server.parts,type:"waiter"};
- BL.pokerCrowd.dressStaff(waiter);
- sc.addChild(work,server.root);
- const keeper=BL.pokerTerrace.minuetService(work,put,lip,waiter);
  const stool=M.merge(lat(0,0,0,[[0,.07],[.42,.07],[.405,.14],[.14,.22],[.096,.58],[.33,.67],[0,.67]],brass,.48),
    lat(0,0,0,[[.23,.28],[.25,.305],[.25,.34],[.23,.36]],gold,.53),
    oval(0,.685,0,.85,.1,.85,wood),oval(0,.74,0,.88,.07,.88,gold,.54),oval(0,.815,0,.86,.14,.86,plush,.44));
@@ -658,6 +650,59 @@
    return k*k*(3-2*k);
  };
  const {lerp}=BL.math;
+ // Seats and their occupants stay registered while the deck is out of sight.
+ // Only the performers, instruments and bar service come and go together.
+ const players=[],staff=[],stands=[];
+ let work=null,bay=null,carrier=null,lastTrip=null;
+ if(lite){
+   // The stage, bar and listening booth share one depth buffer in Canvas.
+   // Their original local transforms still refer to the deck.
+   bay=sc.createNode({});
+   for(const part of [band,counter,salon,...patrons.map(guest=>guest.root)]){
+     sc.removeChild(deck,part);
+     sc.addChild(bay,part);
+   }
+   carrier=put(deck,box(0,2.2,0,BL.pokerTreasuryLayout.deck.width+14,5,32,wood),BL.pokerTreasuryLayout.deck.centerX,0,stageZ+9);
+   carrier.visible=false;
+ }
+ function releaseGrips(){
+   if(lastTrip)for(let i=0;i<2;i++){
+     const p=lastTrip.guests[i].parts;
+     p.armR.quaternion=null;p.forearmR.rotation.x=-.55;p.head.rotation.x=0;
+   }
+   lastTrip=null;
+ }
+ function dispose(){
+   releaseGrips();
+   if(carrier){carrier.canvasLayer=null;carrier.visible=false;}
+   for(const rig of players)rig.dispose();
+   for(const agent of staff)agent.dispose();
+   for(const seat of stands)sc.removeChild(band,seat);
+   if(work)sc.removeChild(counter,work);
+   work=null;
+   players.length=staff.length=stands.length=0;
+   concert.play=concert.serve=null;
+ }
+ const concert={stageZ,posts,visitors,get players(){return players.length;},setup,dispose,play:null,serve:null};
+ return concert;
+
+ function* setup(slice,collect){
+ yield* BL.clankerDress.outfitSteps("waiter",slice);
+ // The counter is 33 cm higher than downstairs. Keep the tray, hands and
+ // pouring tools in one frame, with the waiter's feet back on the deck.
+ const rise=.33,lip=.73;
+ work=put(counter,null,0,rise,0);
+ const server=BL.agent.create({groundAt:()=>0,x:0,z:0,managed:true,form:"ape",scale:1});
+ server.poseManaged(1,0,-rise,0,pi,0,false,true);
+ const waiter={agent:server,root:server.root,parts:server.parts,type:"waiter"};
+ BL.pokerCrowd.dressStaff(waiter);
+ sc.addChild(work,server.root);
+ staff.push(server);
+ yield* BL.buildTasks.pause(slice);
+ const keeper=BL.pokerTerrace.minuetService(work,put,lip,waiter);
+ staff.push(keeper.agent);
+ collect(work);
+ yield* BL.buildTasks.pause(slice);
  // Walk backwards clear of the stools, offer the tray at each right hand
  // and pass the same seats in reverse for the empties. Times are seconds
  // from the last handoff. Both legs end square to the counter.
@@ -806,7 +851,6 @@
    p.head.rotation.x=.18*(reach-held)-.18*sip;
    p.head.rotation.y*=1-reach+.54*held*(1-sip);
  }
- let lastTrip=null;
  const serve=(dt,clock,calm,local,taken)=>{
    // With three destinations each gets the opposite recipe next lap.
    const lap=calm?0:Math.floor(clock/cycle);
@@ -816,10 +860,7 @@
    // Returning to the deck can skip the end of a round. Release both
    // grips before the conversational poses resume.
    if(trip!==lastTrip){
-     if(lastTrip)for(let i=0;i<2;i++){
-       const p=lastTrip.guests[i].parts;
-       p.armR.quaternion=null;p.forearmR.rotation.x=-.55;p.head.rotation.x=0;
-     }
+     releaseGrips();
      lastTrip=trip;
    }
    for(let i=0;i<patrons.length;i++){
@@ -832,7 +873,8 @@
    const round=keeper.sample(t,roundId%2===1,trip.ready,calm);
    for(let i=0;i<2;i++)receive(trip.guests[i],round[i],waiter.drinks[i],t,trip.take[i],trip.give[i],trip.ready,roundId,calm);
  };
- const musicians=[],players=[],moving=[];
+ yield* BL.clankerDress.outfitSteps("quartet",slice);
+ const musicians=[],moving=[];
  // Both sides of all four desks share this hardware. The hinge is
  // below the crest and the shade opens toward the player (+Z) only.
  const pedestal=M.merge(
@@ -891,6 +933,7 @@
  }
  deskParts.push(scoreLines);
  const musicDesk=M.merge(...deskParts);
+ yield* BL.buildTasks.pause(slice);
  const paper=M.merge(turnRules,box(.194,0,0,.366,.455,.005,"#ffe6ba",.62),
    box(.375,0,0,.004,.452,.006,"#e1b474",.55));
  function instrument(tone,cello){
@@ -994,6 +1037,7 @@
  for(let i=0;i<4;i++){
  const cello=i===3, x=[-3.37,-1.19,1.15,3.36][i],dz=[.05,-.51,-.51,.05][i],turn=[.49,.16,-.18,-.5][i];
  const seat=put(band,null,x,.448,dz,turn);
+ stands.push(seat);
  // Ground the players on the velvet without a live shadow pass.
  put(seat,footShade,0,0,.09);
  const rig=BL.pokerCrowdModels.houseAgent(seat,0,0,0,false,"quartet");
@@ -1143,6 +1187,7 @@
  // Roll the treble instruments about their strings from a level top plate.
  const roll=(i===2?23:20)*pi/180,flat=unit(cross(Y,[0,1,0])),up=cross(flat,Y);
  const X=cello?unit(cross(Y,[.017,.28,1])):flat.map((v,k)=>v*Math.cos(roll)-up[k]*Math.sin(roll)),Z=cross(X,Y);
+ yield* BL.buildTasks.pause(slice);
  const rest=cello?[-.112,.214,.93]:[.208,1.661,.466];
  const map=(x,y,z)=>rest.map((c,j)=>c+scale*(x*X[j]+(y+(cello?.56:.445))*Y[j]+z*Z[j]));
  const tone=["#a74721","#bf662e","#86341c","#9c391e"][i],vi=instrument(tone,cello);
@@ -1314,6 +1359,7 @@
    beam(at(-.152,.021),at(-.14,.021),.059,"#f1d592",.58),
    beam(at(.124,.053),at(.207,.053),.03,"#ba965e",.53)];
  const bow=put(frame,M.merge(...frog));
+ yield* BL.buildTasks.pause(slice);
  bow.quaternion=quat.create();
  const bowHeel=put(bow,M.merge(bowPalm,thumb),...support);
  bowHeel.quaternion=quat.create();
@@ -1689,6 +1735,8 @@
  }
  musicians.push(perform);
  if(cello)put(seat,M.merge(...chair));
+ collect(seat);
+ yield* BL.buildTasks.pause(slice);
  }
  const play=(t,calm,eye,score)=>{
    const clock=BL.pokerMusicStream;
@@ -1710,21 +1758,15 @@
    applaud(time,release*smooth(remaining,0,.46));
  };
  if(lite){
-   // The stage, bar and listening booth share one depth buffer in Canvas.
-   // Their original local transforms still refer to the deck.
-   const bay=sc.createNode({});
-   for(const part of [band,counter,salon,...patrons.map(guest=>guest.root)]){
-     sc.removeChild(deck,part);
-     sc.addChild(bay,part);
-   }
    // The bulbs pulse with each phrase. Keep their glow out of the cached stage.
    moving.push(lamps,work,...patrons.map(guest=>guest.root));
    // The layer also carries the waiter and the two glasses on his tray.
-   const carrier=put(deck,box(0,2.2,0,BL.pokerTreasuryLayout.deck.width+14,5,32,wood),BL.pokerTreasuryLayout.deck.centerX,0,stageZ+9);
+   carrier.visible=true;
    carrier.canvasLayer={root:bay,draw:BL.pokerConcertCanvas.layer(moving)};
  }
- play(0,false);
- return {stageZ,play,serve,posts,visitors,players:players.length,dispose(){keeper.agent.dispose();server.dispose();for(const rig of players)rig.dispose();}};
+ concert.play=play;
+ concert.serve=serve;
+ }
  };
  BL.pokerConcert={build,bolster,curvedFinger,celloHeel,stopArch,aimStop};
 })();
