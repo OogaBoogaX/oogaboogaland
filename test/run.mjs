@@ -24037,6 +24037,45 @@ const mineControls = { name: "mine controls", why: "regression: steering keys ca
   const left = await b.evaluate(`({ scene: window.__ooga.scene, saved: !!localStorage.getItem("oogaboogaland.mine") })`);
   record("mine controls: Escape closes a card, then pauses, then leaves for the island with the run saved", ladder.opened && !ladder.first.card && !ladder.first.paused && ladder.second.paused && ladder.second.scene === "mine" && left.scene === "hub" && left.saved, JSON.stringify({ ...ladder, left }));
 } };
+// Both tunnels dug through the run's own dig, then W held through each, deeper and back, from behind in
+// the ordinary third-person view, one fixed 1/60 s frame at a time: the camera keeps pace with the Ooga.
+const mineTunnelCamera = { name: "mine tunnel camera", why: "regression: walking through a dug tunnel threw the camera 3.76 m deeper, and 5.66 m coming back, on a frame the Ooga moved 7 cm", run: async (b) => {
+  await b.open(sceneUrl("mine"));
+  await untilReady(b);
+  const r = await b.evaluate(`(() => { const B = window.__ooga, M = B.mine, C = B.camera.position, me = M.crew.crew[0], p = me.node.position, o = M.pilot.orbit, legs = [];
+    if (M.phase !== "run") M.start();
+    M.setBananas(1e9); M.buy("dig", -1); M.buy("dig", -1); M.setOverview(false); B.advance(1.5, 1 / 60);
+    for (const [wall, z0, dir] of [[0, 4, -1], [0, -5, 1], [-20, -16, -1], [-20, -25, 1]]) {
+      p.x = 0; p.z = z0; me.heading = dir < 0 ? Math.PI : 0; o.yaw = o.tYaw = me.heading - Math.PI;
+      B.advance(1, 1 / 60);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "w" }));
+      let jump = 0, step = 0, off = 0;
+      for (let f = 0; f < 150; f++) { const cx = C.x, cy = C.y, cz = C.z, px = p.x, pz = p.z; B.advance(1 / 60, 1 / 60); jump = Math.max(jump, Math.hypot(C.x - cx, C.y - cy, C.z - cz)); step = Math.max(step, Math.hypot(p.x - px, p.z - pz)); off = Math.max(off, Math.abs(p.x)); }
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "w" }));
+      legs.push({ wall, from: z0, to: +p.z.toFixed(2), off: +off.toFixed(2), jump: +jump.toFixed(3), step: +step.toFixed(3), dist: +o.dist.toFixed(2), pitch: +o.pitch.toFixed(2) });
+    }
+    // The eye can end inside the wall, or clear the near face and look through the far jamb.
+    const blocked = [];
+    for (const wall of [0, -20]) for (const [from, x, z] of [[0.05, 6.1, -0.45], [0.2, 9, -2], [-0.7, -9, 1.5], [-0.25, 6, -1]]) {
+      p.x = o.tx = o.target.x = 0;
+      p.z = o.tz = o.target.z = wall + from;
+      o.yaw = o.tYaw = Math.atan2(x, z - from);
+      o.pitch = o.tPitch = 0.12;
+      o.dist = o.tDist = Math.hypot(x, z - from) / Math.cos(o.pitch);
+      B.advance(0.2, 1 / 60);
+      const t = B.camera.target;
+      const back = Math.max(wall - 0.5, Math.min(t.z, C.z)), front = Math.min(wall, Math.max(t.z, C.z));
+      if (back > front) continue;
+      for (const face of [back, front]) {
+        const k = C.z === t.z ? 1 : (face - t.z) / (C.z - t.z);
+        if (Math.abs(t.x + k * (C.x - t.x)) >= 1.8 || t.y + k * (C.y - t.y) >= 3.4) blocked.push({ wall, from, x, z, face });
+      }
+    }
+    return { dug: M.state.dug, legs, blocked }; })()`);
+  record("mine tunnel camera: angled views clear both faces of the rock at each opening", !r.blocked.length, JSON.stringify(r.blocked));
+  const ok = r.dug === 2 && r.legs.every((l) => (l.from - l.wall) * (l.to - l.wall) < 0 && Math.abs(l.to - l.from) > 8 && l.off < 0.5 && l.jump < 0.25);
+  record("mine tunnel camera: walking through each dug tunnel, deeper and back, the camera behind the Ooga never jumps on a frame", ok, JSON.stringify(r));
+} };
 
 // Walking relative to the camera with real keyboard events. Each key starts from the same placement and
 // passes when most of the world-space move lies along the camera-relative direction on its label.
@@ -38668,7 +38707,7 @@ scene("drop", { steps: [dropStart, dropSteering, play("drop", "a jump lands on t
 
 scene("block", { steps: [blockStart, blockWalk, blockQuiz, play("block", "a round on autopilot reaches three captures, shows its results and saves the round", blockRun), blockPoses, blockMirage, blockDetail, blockRoofs, blockThrowScore, blockTally, blockZipline, trip("block")] });
 scene("orbit", { steps: [{ name: "orbit flow", why: "regression: the spacewalk air bonus was missing from the flight log", run: orbitFlow }, orbitSteering, orbitMissed, orbitEscape, trip("orbit"), orbitOwn] });
-scene("mine", { steps: [mineResume, trip("mine"), mineControls, mineOwn] });
+scene("mine", { steps: [mineResume, trip("mine"), mineControls, mineTunnelCamera, mineOwn] });
 // ---- The Lightning Jet Hangar ----
 const hangarWalking = { name: "hangar walking", why: "rule: W A S D walk the visitor's Ooga their way on screen in the Lightning Jet Hangar, as they do in the Factory", run: async (b) => {
   const ooga = await walkKeys(b, "portlandhodl", -1.5, 2, [0, 2.2], 0.5);
@@ -42902,6 +42941,43 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
   })()`);
   record("Ember Den: turning into either gallery keeps the trailing eye inside the glass and clear of the rear posts",
     turns.every(v=>v.eye>=-39.6 && v.eye< -39),JSON.stringify(turns));
+  const rail=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,a=d.pilot.player,rows=[];
+    for(const side of [-1,1])for(const close of [true,false]){
+      const x=-6+side*(close?8.4:10.54);
+      d.pilot.navigate({position:{x,y:-14.4,z:-2},yaw:-side*1.95,pitch:.04,dist:3});
+      __ooga.advance(.5,.025);
+      const eye=d.camera.position;
+      rows.push({close,hidden:BL.scene.hiddenFromCamera(a.root),present:a.root.visible,
+        deck:BL.pokerBasement.floorAt(eye.x,eye.z,-14.4)});
+    }
+    return rows;
+  })()`);
+  record("Ember Den: the rail keeps the eye on deck and clears the local body only while it blocks the suite",
+    rail.every(r=>r.present && r.hidden===r.close && r.deck===-14.4),JSON.stringify(rail));
+  const rays=await b.evaluate(`(()=>{
+    const root=BL.scenes.poker.debug.poker.terrace.root.children.find(n=>n.ocean);
+    const {joints,update}=root.mobiles,bodies=joints.filter(j=>!j.j && j.side>0).map(j=>j.hinge.parent);
+    const sample=(t,calm)=>{update(t,calm);return joints.map(j=>j.hinge.rotation.z);};
+    const a=sample(1,true),b=sample(5,true),c=sample(5,false);
+    let clearance=Infinity;
+    for(let i=0;i<24;i++){
+      update(i*Math.PI/9,false);
+      for(const body of bodies){
+        const floor=BL.pokerBasement.floorAt(body.position.x,body.position.z,body.position.y);
+        BL.scene.updateWorld(body);
+        BL.scene.traverseVisible(body,n=>{
+          const m=n.world,v=n.geometry.verts;
+          for(let k=0;k<v.length;k+=3)
+            clearance=Math.min(clearance,m[1]*v[k]+m[5]*v[k+1]+m[9]*v[k+2]+m[13]-floor);
+        });
+      }
+    }
+    update(0,true);
+    return {count:bodies.length,clearance,calm:b.every((v,i)=>v===a[i]),moving:c.every((v,i)=>v!==a[i])};
+  })()`);
+  record("Ember Den: all four manta rays clear the gallery walk and hold still with reduced motion",
+    rays.count===4 && Number.isFinite(rays.clearance) && rays.clearance>3 && rays.calm && rays.moving,JSON.stringify(rays));
   const levels=await b.evaluate(`(()=>{
     const B=BL.pokerBasement;
     return B.suites.map(q=>{

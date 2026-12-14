@@ -46,7 +46,7 @@
     { name: "Rack Hall", x0: -10, x1: 10, z0: -20, z1: 0, h: 5.6 },
     { name: "Big Cave", x0: -15, x1: 15, z0: -48, z1: -20, h: 8 }
   ];
-  const TUNNEL = { w: 3.6, h: 3.4 };
+  const TUNNEL = { w: 3.6, h: 3.4, depth: 0.5 };
   const HALF_PI = Math.PI / 2;
 
   // Spots, in the sim's order. Units face +z unless turned; `ry` turns the thing standing there.
@@ -192,7 +192,7 @@
   };
   const rockShell = variants((i) => {
     const c = CHAMBERS[i], u = ROCK_UNIT, last = i === CHAMBERS.length - 1;
-    const side = 1, back = last ? 1 : 0.5, cx = (c.x0 + c.x1) / 2;
+    const side = 1, back = last ? 1 : TUNNEL.depth, cx = (c.x0 + c.x1) / 2;
     const ox = c.x0 - side, oy = -0.5, oz = c.z0 - back;
     const sx = Math.round((c.x1 - c.x0 + side * 2) / u), sy = Math.round((c.h + 0.5 + side) / u), sz = Math.round((c.z1 - c.z0 + side + back) / u);
     const grid = BL.terrain.makeGrid(sx, sy, sz);

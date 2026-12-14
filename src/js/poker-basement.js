@@ -330,7 +330,7 @@
         for(const [a,b] of [[rear,-14],[14,front]]){
           box(x-.17,x+.17,lid-.27,lid,a,b,green);
           box(x-.1,x+.1,lid-.29,lid-.27,a,b,gold);
-          for(const t of [0,.23]){
+          if(a>0)for(const t of [0,.23]){
             const u=x+side*t;
             box(u-.052,u+.052,y+.001,y+.009,a,b,gold);
           }
@@ -403,16 +403,7 @@
         }
       }
       if(blind){
-        for(let i=0;i<10;i++){
-          const x=(i/5-1)*half,X=x+span/10;
-          face(glass,[[x,.46,0],[X,.46,0],[X,10.03,0],[x,10.03,0]],i%2?"#184457":"#16364b",.44);
-          frame.push(beam([x,.46,.02],[x,10.03,.02],.038,bronze));
-        }
-        for(const h of [.46,10.03])frame.push(beam([-half,h,.04],[half,h,.04],.09,gold));
-        for(const side of [-1,1])for(const h of [.72,1.06]){
-          const tip=[side*half*.83,6.92,.05];
-          frame.push(beam([0,h,.05],tip,.046,gold),beam(tip,[0,10.03,.05],.046,gold));
-        }
+        frame.push(beam([-half,10.03,.04],[half,10.03,.04],.09,gold));
       }
       frame.push(M.moved(M.bevelBox({w:.34,d:.23,h:.61,bevel:.05,color:gold,emissive:.51}),0,12.24,0));
       return mesh(M.merge(glass,...frame));
@@ -503,6 +494,8 @@
         chandelier(x,seatZ,y+clearance-.17,.78);
       }
     }
+    const art=yield* BL.pokerGalleryArt.buildSteps(add,lite,slice,cx,[upper,lower],clearance,lounges,seatZ);
+    root.mobiles=art.rays;
     root.suiteDoors=[];
     for(const q of suites){
       yield* BL.buildTasks.pause(slice);
@@ -513,10 +506,13 @@
         const leaf=M.merge(M.box({w:.10,h:3.14,d:1.18,color:walnut,offset:{x:0,y:1.57,z:-side*.59}}),
           M.box({w:.12,h:2.74,d:.94,color:gold,offset:{x:0,y:1.57,z:-side*.59}}),
           M.box({w:.14,h:2.62,d:.82,color:green,offset:{x:0,y:1.57,z:-side*.59}}));
-        leaves.push(add(leaf,face,y,side*1.2,-side*sign*Math.PI/2));
+        const doorLeaf=add(leaf,face,y,side*1.2,-side*sign*Math.PI/2);
+        S.addChild(doorLeaf,S.createNode({geometry:art.leaf,position:{x:-sign*.081,y:1.57,z:-side*.59},
+          rotation:{x:0,y:-sign*Math.PI/2,z:0}}));
+        leaves.push(doorLeaf);
       }
       for(const lock of locks){
-        const n=add(lock,face-sign*.21,y+3.7,0,-sign*Math.PI/2);n.visible=!signs.length;signs.push(n);
+        const n=add(lock,face-sign*.39,y+3.7,0,-sign*Math.PI/2);n.visible=!signs.length;signs.push(n);
       }
       root.suiteDoors.push({leaves,signs});
       for(const z of [-12,12])box(x0,x1,y,v,z-.15,z+.15,green);
@@ -532,8 +528,7 @@
       for(const side of [-1,1]){
         for(let j=0;j<8;j++){const z=side*(1.25+.10*j),edge=face+sign*(.18+.08*(j%2));
           box(edge-.07,edge+.07,y+.14,y+3.35,z-.075,z+.075,j%2?red:"#592f37");}
-        // A shallow bronze-framed mirror stays inside the recessed frontage. Its smoked
-        // static face catches the sconces without drawing a view into another suite.
+        // Sconces flank the recessed astronomical dials on the gallery side.
         const z=side*6.4,sideOf=(offset,width,y0,y1,z0,z1,color)=>{
           const cx=face-sign*offset;box(cx-width/2,cx+width/2,y0,y1,z0,z1,color);
         };

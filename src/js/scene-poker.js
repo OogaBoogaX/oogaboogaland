@@ -2600,9 +2600,10 @@
   // Table place `t` where the room is heard from (EAR), and its side of the view.
   const heardAt = t => tablesInEar() ? fadeAt(t, EAR.x, EAR.y || 0, EAR.z) : 0;
   // A table's sounds (its chips, cards and dealer) are for whoever stands on its rug (`kind`'s, poker-high-rollers.js's
-  // RUGS; the hall's tables are heard as if theirs lay there too): full on it, gone RUG_EDGE past its edge, so the
-  // couches and aisles between the tables keep them out. Its players' voices still carry by `fadeAt`.
-  const RUG_EDGE = 0.6;
+  // RUGS; the hall's tables are heard as if theirs lay there too): full on it, then fading as a sound does with
+  // distance, half RUG_HALF past its edge and gone RUG_GONE past it, so the aisles between rugs hear them softly and
+  // the couches (the quartet's is 4.8 m past the nearest rug) not at all. Its players' voices still carry by `fadeAt`.
+  const RUG_HALF = 1.2, RUG_GONE = 4;
   const onRugAt = (t, kind) => {
     const rug = BL.highRollers.RUGS[kind];
     if (!tablesInEar() || Math.abs((EAR.y || 0) - (t.y || 0)) > 1.5) return 0;
@@ -2611,7 +2612,7 @@
     if (r <= 1) return 1;
     // How far past the edge, in metres: the oval's excess over the steepness of its measure there.
     const past = (r - 1) * r / Math.hypot(u / rug.a, v / rug.b);
-    return past >= RUG_EDGE ? 0 : Math.cos(past / RUG_EDGE * Math.PI / 2) ** 2;
+    return past >= RUG_GONE ? 0 : Math.cos(past / RUG_GONE * Math.PI / 2) / (1 + (past / RUG_HALF) ** 2);
   };
   const panTo = t => .78 * BL.math.clamp(((t.z-EAR.z)*EAR.fx - (t.x-EAR.x)*EAR.fz) / Math.max(3, Math.hypot(t.x-EAR.x, t.z-EAR.z)), -1, 1);
   const heardNear = [], nearDist = new Float64Array(22), nearPick = [];
@@ -5433,11 +5434,23 @@
     renderOpts.heavyOverdraw = !compactFloor.matches && salon<0 && pilot.player===avatar &&
       (cabin || avatar.root.position.x>BL.pokerRailway.edge-9 && camera.target.x>=camera.position.x-.2*Math.abs(camera.target.z-camera.position.z));
     const inLowerCore=salon<0 && avatar.root.position.y-avatar.baseY< -2.3;
+    // The upper rail can pin the trailing eye against the walker's back.
+    // Keep the sweep intact and clear only the local view until the boom
+    // extends again. A small dead band avoids flicker along the curved rail.
+    const held=avatar.root.cameraOwners?.has(basement);
+    if(held || inLowerCore){
+      const eye=camera.position,a=avatar.root.position;
+      const crowded=inLowerCore && pilot.player===avatar && !avatar.camp.seat &&
+        !galleryLifts.moving && pilot.view!=="first-person" &&
+        Math.hypot(eye.x-a.x,eye.y-a.y-.58,eye.z-a.z)<(held?1.24:1.08);
+      S.hideFromCamera(avatar.root,basement,crowded);
+    }
     basement.visible=inLowerCore;
     room.hall.aquarium.setDeep(inLowerCore);
     if(inLowerCore){
       basement.ocean.update(dt,BL.net.serverNow()/1000,calm);
       basement.reef.update(elapsed,calm,basement.ocean.scatter);
+      basement.mobiles.update(elapsed,calm);
       basement.quantum.update(dt,calm,basement.ocean.scatter);
       suiteVisit.update(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z);
     }
@@ -5694,11 +5707,16 @@
     // The table sounds (poker-hud.js, while Table sounds is checked): what the dealer and the chips of the table the
     // visitor sits at or looks at did since the last frame. A table first heard is taken as it stands.
     const soundAt = panel.focused || watching || seatedUi.shown ? selected : -1;
-    // How loud that table plays here: full seated at it, else on its rug (`onRugAt`).
-    let tableLevel = 1, tablePan = 0;
-    if (blackjack?.active) { if (blackjack.seat < 0) { const t = blackjackPlaces[blackjack.table]; tableLevel = onRugAt(t, "blackjack"); tablePan = panTo(t); } }
-    else if (soundAt >= 0 && !seated) { const t = pokerPlaces[soundAt]; tableLevel = onRugAt(t, "poker"); tablePan = panTo(t); }
-    panel.setTableLevel(tableLevel, tablePan);
+    // How loud that table plays here: full seated at it, else by its rug (`onRugAt`). The panel follows the selected
+    // table after the visitor walks off and still cues its hand's end (the pot pushed to the winner), so its own cues
+    // are heard by that table's rug (`panelLevel`), while the floor's and shuffles' sounds keep their own levels.
+    let tableLevel = 1, tablePan = 0, panelLevel = 1, panelPan = 0;
+    if (blackjack?.active) { if (blackjack.seat < 0) { const t = blackjackPlaces[blackjack.table]; panelLevel = tableLevel = onRugAt(t, "blackjack"); panelPan = tablePan = panTo(t); } }
+    else if (!seated) {
+      const t = pokerPlaces[selected]; panelLevel = onRugAt(t, "poker"); panelPan = panTo(t);
+      if (soundAt >= 0) { tableLevel = panelLevel; tablePan = panelPan; }
+    }
+    panel.setTableLevel(tableLevel, tablePan, panelLevel, panelPan);
     if (soundAt >= 0) {
       const dl = gameTables[soundAt].deal, landed = chips.tables[soundAt].landed;
       if (soundAt !== soundTable) { soundTable = soundAt; soundRiffles = dl.riffles; soundCards = dl.cards; soundFolds = dl.folds; soundChips = landed; }

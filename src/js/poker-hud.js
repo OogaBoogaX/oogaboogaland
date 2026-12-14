@@ -384,10 +384,12 @@
     let chipQuietUntil = 0, riffleUntil = 0, soundEpoch = 0;
     // How loud the table heard here plays where the visitor stands (`setTableLevel`, from the scene every frame: 1
     // seated or beside it, fainter with distance) and its side of the view. Alerts for the visitor alone stay full.
-    let tableLevel = 1, tablePan = 0;
+    // `panelLevel` and `panelPan` are the panel's own table's, for its cues (a hand's end): the panel follows its table
+    // after the visitor walks off, while `tableSound` also carries other tables' sounds at their own levels.
+    let tableLevel = 1, tablePan = 0, panelLevel = 1, panelPan = 0;
     const cue = (kind, alert = false, ui = false, count = 1) => {
       if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running") return;
-      const level = alert || ui ? 1 : tableLevel, pan = alert || ui ? 0 : tablePan;
+      const level = alert || ui ? 1 : panelLevel, pan = alert || ui ? 0 : panelPan;
       if (level < .02) return;
       // A check is two knocks, each meeting the felt as the checking hand raps it (`pokerTells.RAPS`).
       if (kind === "check") {
@@ -1099,7 +1101,7 @@
     const setSeatedHud = on => { el.toggleAttribute("data-seated-hud", !!on); };
     return { setSeatedHud, openRules, tableSound,
       get tableSounds() { return sound.checked; },
-      setTableLevel(level, pan = 0) { tableLevel = level; tablePan = pan; },
+      setTableLevel(level, pan = 0, own = level, ownPan = pan) { tableLevel = level; tablePan = pan; panelLevel = own; panelPan = ownPan; },
       toggleTableSounds() { sound.click(); },
       dealerTurnSound() {
         if (sound.checked && !BL.sound.muted && audio?.state === "running") foley?.play("turn", true, 0, 0, .6);

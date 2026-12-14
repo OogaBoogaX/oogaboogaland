@@ -314,20 +314,45 @@
     t.x = clamp(t.x, c.x0 + 0.8, c.x1 - 0.8);
     t.y = clamp(t.y, 0.4, c.h - 0.8);
   };
-  // The camera stays in the chamber it is looking at, so a wall between two chambers never fills the
-  // view. Only the Den lets it back out into its own mouth.
+  // The rock extends into the deeper room. A straight view clears the whole rectangular
+  // opening if it clears both faces, clipped to the segment from the Ooga to the eye.
+  const TUBE_X = L.TUNNEL.w / 2 - 0.4, TUBE_Y = L.TUNNEL.h - 0.3;
+  // Only the Den lets the eye back out through the mine mouth.
+  const cameraEnd = (c) => c === L.CHAMBERS[0] ? c.z1 + 1.5 : c.z1 - L.TUNNEL.depth - 0.4;
   const clampCamera = (p) => {
-    const i = Math.min(chamberAt(pilot ? pilot.orbit.target.z : p.z), s ? s.dug : 0), c = L.CHAMBERS[i];
-    // Behind the player at a chamber's entrance, the camera backs into the tunnel he came through,
-    // inside its width and under its roof, rather than folding down over his head.
-    if (i > 0 && p.z > c.z1 - 0.4 && Math.abs(p.x) < L.TUNNEL.w / 2 - 0.4) {
-      p.z = Math.min(p.z, c.z1 + 1.5);
-      p.y = clamp(p.y, 0.5, L.TUNNEL.h - 0.3);
-      return;
+    const t = pilot ? pilot.orbit.target : p, dug = s ? s.dug : 0;
+    const i = Math.min(chamberAt(t.z), dug), c = L.CHAMBERS[i];
+    const far = c.z1 - L.TUNNEL.depth;
+    const up = i > 0 && (p.z > far - 0.4 || t.z >= far);
+    if (up || (i < dug && p.z < c.z0 + 0.4)) {
+      const front = up ? c.z1 : c.z0, back = front - L.TUNNEL.depth;
+      const shallow = up ? L.CHAMBERS[i - 1] : c, deep = up ? c : L.CHAMBERS[i + 1];
+      const z = clamp(p.z, deep.z0 + 0.4, cameraEnd(shallow)), dz = z - t.z;
+      const room = z > front ? shallow : deep, tube = z > back - 0.4 && z < front + 0.4;
+      const x = clamp(p.x, room.x0 + 0.4, room.x1 - 0.4);
+      let top = tube ? TUBE_Y : room.h - 0.6;
+      for (let face = 0; face < 2; face++) {
+        const k = dz ? clamp(((face ? back : front) - t.z) / dz, 0, 1) : 1;
+        if (Math.abs(t.x + (x - t.x) * k) > TUBE_X || (!k && t.y > TUBE_Y)) { top = 0; break; }
+        if (k) top = Math.min(top, t.y + (TUBE_Y - t.y) / k);
+      }
+      if (top >= 0.5 && (!tube || Math.abs(x) <= TUBE_X)) {
+        p.x = x;
+        p.y = clamp(p.y, 0.5, top);
+        p.z = z;
+        return;
+      }
+      // When the target itself is in the tunnel, there is no near chamber to fall back to.
+      if (t.z >= back && t.z <= front && Math.abs(t.x) <= TUBE_X && t.y <= TUBE_Y) {
+        p.x = clamp(p.x, -TUBE_X, TUBE_X);
+        p.y = clamp(p.y, 0.5, TUBE_Y);
+        p.z = clamp(p.z, back, front);
+        return;
+      }
     }
-    p.z = clamp(p.z, c.z0 + 0.4, i === 0 ? c.z1 + 1.5 : c.z1 - 0.4);
+    p.z = clamp(p.z, c.z0 + 0.4, cameraEnd(c));
     p.x = clamp(p.x, c.x0 + 0.4, c.x1 - 0.4);
-    // Under the timber sets' cap beams, which run the width of the chamber just below the ceiling.
+    // Under the timber cap beams spanning the chamber.
     p.y = clamp(p.y, 0.5, c.h - 0.6);
   };
 
