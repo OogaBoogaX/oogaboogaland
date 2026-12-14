@@ -827,8 +827,12 @@ movements in order on the room clock.
 Each musician follows a separate part timed to the recording. Join halfway
 through a movement and the bows and fingers pick up at the passage you hear.
 During each ten-second break, the players turn to the next piece one by one.
-After the Andante, the second violinist looks toward the scroll, grips the
-A-string peg and turns it while bowing one quiet note.
+Most breaks are quiet. In some, one violinist tunes: they look toward the
+scroll, turn the A-string peg while bowing the open A, then check the D–A and
+G–D fifths. In others the cellist tunes alone, or starts and a violinist joins
+on the cello's A. A player who tunes turns the page first. The sounds are
+recordings of a real violin and cello being tuned ([credits](../CREDITS.md)),
+and every page hears the same break the same way.
 On the downloadable page, or if the recording stream fails, the quartet
 lowers its bows and takes a quiet break. Jazz comes from the bandstand between
 the lift and vault, at full level within eight metres. The strings come

@@ -11,10 +11,34 @@
   // Stage time is the recording's time with those silences let in; every client reads the same room clock.
   const PAUSE = 10;
   const stageStarts = starts.map((t, i) => t + i * PAUSE);
-  // One quiet open A from the second violin after the Andante, on the same clock as the bow.
-  const tuning = { chair: 1, start: stageStarts[1] - PAUSE + 2.35, twist: .62, duration: 1.05 };
   const recordingEnd = i => starts[i+1] ?? BL.pokerMusicSpace.recordings.duration;
   const stageDuration = () => BL.pokerMusicSpace.recordings.duration + starts.length * PAUSE;
+  // Recorded tuning between pieces (`pokerMusicSpace.tuning`, CREDITS.md). Each take's bow strokes, read from the
+  // recording: [from, to, string] in seconds from its start, strings counted from the lowest (0) to the A (2 on a
+  // violin, 3 on the cello), a half between two for a fifth across both. The violinist turns the A peg for `twist`.
+  const tuning = {
+    violin: { strokes: [[0, 1.05, 2], [1.45, 2.6, 1.5], [2.65, 3.7, .5]], twist: .62 },
+    cello: { strokes: [[0, .6, 3], [.6, 1.45, 3], [1.5, 3.3, 3], [3.4, 5.15, .5]] }
+  };
+  // Most breaks are quiet. Otherwise one violinist tunes, the cellist does, or the cellist starts and one violinist
+  // joins on the cello's A. Each player turns the page first, so tuning starts `TUNE_AT` seconds into the break.
+  const TUNE_AT = 3, JOIN = 1.5;
+  // Which break the stage time is in, and who tunes there and when (stage times, -1 for nobody), written in place.
+  // The same on every page: hashed from the loop and the movement, the loop read from the room clock.
+  const plan = { movement: -1, loop: 0, violin: -1, violinAt: -1, celloAt: -1 };
+  function tuningPlan(time) {
+    const period = stageDuration(), movement = slot(time), loop = Math.round((seconds() - time) / period);
+    if (movement === plan.movement && loop === plan.loop) return plan;
+    plan.movement = movement; plan.loop = loop;
+    let h = Math.imul(loop ^ 0x9e3779b9, 2654435761) + movement * 40503 >>> 0;
+    h = Math.imul(h ^ h >>> 15, 2246822519) >>> 0; h = Math.imul(h ^ h >>> 13, 3266489917) >>> 0;
+    const roll = ((h ^ h >>> 16) >>> 0) / 4294967296, pause = stageStarts[movement] + recordingEnd(movement) - starts[movement];
+    const violin = roll >= .55 && roll < .77 || roll >= .89, cello = roll >= .77;
+    plan.violin = violin ? h & 1 : -1;
+    plan.celloAt = cello ? pause + TUNE_AT : -1;
+    plan.violinAt = violin ? pause + TUNE_AT + (cello ? JOIN : 0) : -1;
+    return plan;
+  }
   function slot(time) {
     let i = stageStarts.length - 1;
     while (i && time < stageStarts[i]) i--;
@@ -168,5 +192,5 @@
     }
     return { start: () => sync(true), sync, update, playhead, dispose };
   }
-  BL.pokerMusicStream = { create, phase, slot, movementTime, movementDuration, stageDuration, PAUSE, tuning };
+  BL.pokerMusicStream = { create, phase, slot, movementTime, movementDuration, stageDuration, PAUSE, tuning, tuningPlan };
 })();

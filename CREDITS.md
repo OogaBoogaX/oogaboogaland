@@ -32,6 +32,13 @@ The High Rollers quartet plays four complete performances by the Musopen String 
 
 The performance cues use the [OpenScore String Quartets](https://github.com/OpenScore/StringQuartets/tree/2614b0b2958dd1ce3f52e172a43e5f4d0e29570f) transcriptions of Mozart (sq7294793, movements II and III), Borodin (sq10675759, movement III) and Dvořák (sq8885439, movement II), released under [CC0 1.0](https://github.com/OpenScore/StringQuartets/blob/2614b0b2958dd1ce3f52e172a43e5f4d0e29570f/LICENSE.txt). The four parts were aligned offline to the Musopen recordings. Bow travel and fingering are reconstructed for the clankers.
 
+The players tune between pieces with two recordings, published under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+
+- FreqMan, [violin tuning.wav](https://freesound.org/people/FreqMan/sounds/25454/): the violin's A, D–A and G–D (`src/audio/quartet/tuning-violin.mp3`).
+- Sirderf, [Cello - Tuning - Close.wav](https://freesound.org/people/Sirderf/sounds/332286/): the cello's A and a low string (`src/audio/quartet/tuning-cello.mp3`).
+
+The inputs are the publicly available HQ MP3 previews (SHA-256 `470b56af83d1bfe9a43a66d058bbaadfba11ad115a668bb8b47e77f8fff6fc7d` and `2f53471864a20e39246c2debf4ca2b75b4dc8c0dd02c4d6056348d9a9bf6c9b3`). Edits: the violin from 0.7 s for 5.8 s and the cello from 0.75 s for 6.9 s, each faded in and out, loudness-matched to the quartet (-23 LUFS) and encoded as 160 kbps stereo MP3.
+
 The casino floor plays eight recordings. They were level-matched and re-encoded to 48 kHz stereo AAC. Four-Way, In Shadows, Joy and Fireside Jazz have short tail trims and fades. Rests separate the numbers. Pitch and tempo are unchanged. Playing cues are estimated from the recordings.
 
 - [Four-Way](https://freemusicarchive.org/music/William_Ross/Aim_to_Stay/William_Ross_Chernoffs_Nomads_-_Aim_to_Stay_-_05_Four-Way/) and [In Shadows](https://freemusicarchive.org/music/William_Ross/Aim_to_Stay/William_Ross_Chernoffs_Nomads_-_Aim_to_Stay_-_02_In_Shadows/), William Ross Chernoff’s Nomads, [Free Music Archive edition of Aim to Stay](https://archive.org/details/aimtostay), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Carson Tworow wrote In Shadows.

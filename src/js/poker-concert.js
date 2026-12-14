@@ -1192,7 +1192,8 @@
  yield* BL.buildTasks.pause(slice);
  const rest=cello?[-.112,.214,.93]:[.208,1.661,.466];
  const map=(x,y,z)=>rest.map((c,j)=>c+scale*(x*X[j]+(y+(cello?.56:.445))*Y[j]+z*Z[j]));
- const tunes=i===tuning.chair;
+ // Either violinist may tune between pieces, turning the A peg on its own axle.
+ const tunes=i<2;
  const tone=["#a74721","#bf662e","#86341c","#9c391e"][i],vi=instrument(tone,cello,tunes);
  const vv=vi.verts;
  for(let j=0;j<vv.length;j+=3){
@@ -1277,7 +1278,7 @@
  const dot=v=>rotated[0]*v[0]+rotated[1]*v[1]+rotated[2]*v[2];
  quat.fromAxisAngle(fingerTurn,Z[0],Z[1],Z[2],Math.atan2(-dot(Y),dot(X)));
  quat.multiply(hand.quaternion,fingerTurn,hand.quaternion);
- // Give the second violin's A peg its own axle. The brass stripe across
+ // Give each violin's A peg its own axle. The brass stripe across
  // the ebony paddle makes the turn visible between the finger pads.
  const neckFrame=tunes ? hand.quaternion.slice() : null;
  const peg=tunes ? put(held,M.merge(
@@ -1469,27 +1470,35 @@
  const tension=new Float32Array(4);
  // The pause after a piece, worked out once a frame: how far in, how settled the player is, and what their bow arm
  // does meanwhile, each player in their own way on each pause (`settle`, the same on every page).
- const rest_={idle:0,at:0,length:0,change:-1,reach:0,check:0,knee:0,tune:0,grip:0,gaze:0};
+ const rest_={idle:0,at:0,length:0,change:-1,reach:0,check:0,knee:0,tune:0,grip:0,gaze:0,twist:0};
  function pause(t,part,movement,stageTime){
    const R=rest_,music=BL.pokerPerformance,end=part.at(-1)[1]*.01;
-   const clock=BL.pokerMusicStream,cue=tuning;
+   const clock=BL.pokerMusicStream,plan=clock.tuningPlan(stageTime);
    R.at=t-end;R.length=clock.movementDuration(movement)+music.attackLead[movement]-end;
-   // Raise the bow, find the open A, draw once and settle before reaching for the score.
-   const dt=stageTime-cue.start;
-   R.tune=tunes ? smooth(dt,-.64,0)*(1-smooth(dt,cue.duration,cue.duration+.61)) : 0;
-   R.gaze=tunes ? smooth(dt,-1.08,-.55)*(1-smooth(dt,1.18,1.73)) : 0;
-   R.grip=tunes ? BL.math.clamp(Math.min((dt+1.03)/.97,(cue.twist+1.12-dt)/.96),0,1) : 0;
+   // When the room's plan has this player tune in this break, raise the bow, follow the recording's strokes
+   // across the strings and settle. A violinist grips and turns the A peg while drawing the open A.
+   const at=cello ? plan.celloAt : plan.violin===i ? plan.violinAt : -1;
+   const take=cello ? tuning.cello : tuning.violin,strokes=take.strokes,last=strokes[strokes.length-1][1];
+   const dt=stageTime-at,tuned=at>=0;
+   R.tune=tuned ? smooth(dt,-.64,0)*(1-smooth(dt,last,last+.61)) : 0;
+   R.gaze=tuned && tunes ? smooth(dt,-1.08,-.55)*(1-smooth(dt,1.18,1.73)) : 0;
+   R.grip=tuned && tunes ? BL.math.clamp(Math.min((dt+1.03)/.97,(take.twist+1.12-dt)/.96),0,1) : 0;
+   R.twist=R.grip ? .58*Math.sin(pi*BL.math.clamp(dt/take.twist,0,1)) : 0;
    if(R.tune){
+     let k=0;
+     while(k<strokes.length-1 && dt>=strokes[k][1])k++;
+     // Down-bows and up-bows alternate; cross to the next string in the gap between strokes.
+     const s=strokes[k],prev=k ? strokes[k-1] : s,draw=smooth(dt,s[0],s[1]);
      pose.lower*=1-R.tune;
      pose.pizz*=1-R.tune;
-     pose.lift*=1-smooth(dt,-.18,0)*(1-smooth(dt,cue.duration,cue.duration+.18));
-     pose.string+=R.tune*(2-pose.string);
-     pose.bow=R.tune*(58*smooth(dt,0,cue.duration)-29);
+     pose.lift*=1-smooth(dt,-.18,0)*(1-smooth(dt,last,last+.18));
+     pose.string+=R.tune*(prev[2]+(s[2]-prev[2])*smooth(dt,prev[1],s[0])-pose.string);
+     pose.bow=R.tune*(k%2 ? 29-58*draw : 58*draw-29);
    }
    R.idle=pose.finish*pose.lower;
    const {settle}=music;
-   // Stagger the stands on the shared pause, even when one part ended early.
-   const turnAt=R.length-clock.PAUSE+3.9+((i+movement)%4)+.22*settle(movement,i,4),turn=1.08;
+   // Stagger the stands on the shared pause, even when one part ended early. A player who tunes turns first.
+   const turnAt=R.length-clock.PAUSE+(tuned ? .6 : 3.9+((i+movement)%4))+.22*settle(movement,i,4),turn=1.08;
    R.change=R.idle>0 || R.at>turnAt ? (R.at-turnAt)/turn : -1;
    // The bow hand goes toward the stand for the turn and comes back.
    const u=Math.max(0,Math.min(1,(R.at-turnAt+.55)/(turn+1.1)));
@@ -1667,8 +1676,7 @@
    const gripPeg=R ? R.grip : 0;
    let open=0,close=0;
    if(peg){
-     const twist=.58*BL.math.clamp((stageTime-tuning.start)/tuning.twist,0,1);
-     quat.fromAxisAngle(fingerTurn,1,0,0,twist);
+     quat.fromAxisAngle(fingerTurn,1,0,0,R ? R.twist : 0);
      quat.multiply(peg.quaternion,neckFrame,fingerTurn);
      if(gripPeg){
        // Unhook the fingers first. Drop straight down, pass under the neck

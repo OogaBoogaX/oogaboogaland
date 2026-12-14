@@ -42,6 +42,8 @@
   const ROOM_TONES = 2;
   // The two buses' levels under their channels.
   const MUSIC = 0.21, ROOM = 0.22;
+  // The recorded tuning is level-matched to the quartet; play it 18 dB under, faint between pieces.
+  const TUNING_LEVEL = 0.125;
   // The music's ducks, as factors of its level: `SEATED` in a table's panel, eased over `SEAT_EASE` seconds; `WON` for
   // `WIN_HOLD` seconds after a hand is won, dipped over `WIN_EASE` and back over `SEAT_EASE`.
   const SEATED = 0.45, WON = 0.25, WIN_HOLD = 1.5, SEAT_EASE = 0.6, WIN_EASE = 0.15;
@@ -190,18 +192,39 @@
       jazzStream?.update(audible);
       if (jazzAudible) playlist.playing = audible ? jazzTitle()?.key ?? null : null;
     }
-    let tuningVoice = null, tuningGain = null, tuningAt = -1;
+    // The recorded tuning (`pokerMusicSpace.tuning`, CREDITS.md): one decoded clip per take, one one-shot source each.
+    const takes = [{ key: "violin", buffer: null, source: null, at: -1 }, { key: "cello", buffer: null, source: null, at: -1 }];
+    let tuningGain = null, tuningFetch = null;
+    const stopTake = take => {
+      const source = take.source;
+      if (!source) return;
+      take.source = null; source.onended = null;
+      source.stop(); source.disconnect();
+    };
+    // A take that fails to load leaves its player bowing silently; the quartet plays on.
+    const loadTuning = async urls => {
+      const fetching = tuningFetch = new AbortController();
+      try {
+        for (const take of takes) {
+          const response = await fetch(urls[take.key], { signal: fetching.signal, credentials: "omit" });
+          if (!response.ok) throw new Error("Tuning recording unavailable");
+          const decoded = await ctx.decodeAudioData(await response.arrayBuffer());
+          if (fetching.signal.aborted) return;
+          take.buffer = decoded;
+        }
+      } catch { /* aborted on dispose, or unavailable */ }
+      finally { if (tuningFetch === fetching) tuningFetch = null; }
+    };
     // The bows and the title follow scheduled audio only. A failed stream
     // retires every scheduled segment and leaves the quartet at rest.
     const startConcert = () => {
       quartetStarted = true;
       if (!program) return;
-      tuningGain = gain(0, stringBus);
-      tuningVoice = osc("sawtooth", 440, filter("lowpass", 1750, .7, tuningGain));
+      tuningGain = gain(TUNING_LEVEL, stringBus);
+      if (BL.pokerMusicSpace.tuning) loadTuning(BL.pokerMusicSpace.tuning);
       stream = concert.create(ctx, stringBus, program, () => {
         stream.dispose(); stream = null; quartetPlaying = false;
-        tuningGain.gain.cancelScheduledValues(ctx.currentTime);
-        tuningGain.gain.setTargetAtTime(0, ctx.currentTime, .02);
+        for (const take of takes) stopTake(take);
         stats.quartetUnavailable = true;
       }, () => { quartetPlaying = true; }, true);
       stream.start();
@@ -211,19 +234,22 @@
       if (stringBus && !quartetStarted && active) startConcert();
       stream?.update(active);
       if (!quartetPlaying || !active || ctx.state !== "running") return;
-      // Schedule a single soft stroke just ahead of the output. A late listener
-      // catches the end of the stroke, never a replay over the next piece.
-      const cue = concert.tuning, now = ctx.currentTime;
-      const at = now + cue.start - stream.playhead() - (ctx.outputLatency || 0);
-      if (at > now + .6 || at + cue.duration <= now + .16 || Math.abs(at-tuningAt) < .15) return;
-      tuningAt = at;
-      const start = Math.max(at, now), level = tuningGain.gain, pitch = tuningVoice.frequency;
-      pitch.setValueAtTime(440 - 3 * Math.max(0, 1 - (start-at)/cue.twist), start);
-      if (start < at + cue.twist) pitch.linearRampToValueAtTime(440, at + cue.twist);
-      level.setValueAtTime(0, start);
-      level.linearRampToValueAtTime(.042, start + .09);
-      level.linearRampToValueAtTime(.031, Math.max(start + .09, at + .8));
-      level.linearRampToValueAtTime(0, at + cue.duration);
+      // Schedule each recorded take just ahead of the output, at the time the room's plan gives it for this break.
+      // A late listener joins it partway, never a replay over the next piece.
+      const now = ctx.currentTime, time = stream.playhead(), plan = concert.tuningPlan(time);
+      for (const take of takes) {
+        const cueAt = take.key === "violin" ? plan.violinAt : plan.celloAt;
+        if (cueAt < 0 || !take.buffer) continue;
+        const at = now + cueAt - time - (ctx.outputLatency || 0);
+        if (at > now + .6 || at + take.buffer.duration <= now + .16 || Math.abs(at - take.at) < .15) continue;
+        take.at = at;
+        stopTake(take);
+        const start = Math.max(at, now), source = take.source = ctx.createBufferSource();
+        source.buffer = take.buffer;
+        source.connect(tuningGain);
+        source.onended = () => { if (take.source === source) take.source = null; source.disconnect(); };
+        source.start(start, start - at);
+      }
     }
     const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], clacks = [], bed = {};
     let roomLoaded = false, roomStarted = false, quietRoom = false;
@@ -1320,8 +1346,9 @@
       motors.length = 0; exhaust = null;
       jazzStream?.dispose(); jazzStream = null;
       stream?.dispose(); stream = null; quartetPlaying = false;
-      if (tuningVoice) { tuningVoice.stop(); tuningVoice.disconnect(); }
-      tuningVoice = tuningGain = null;
+      tuningFetch?.abort(); tuningFetch = null;
+      for (const take of takes) { stopTake(take); take.buffer = null; take.at = -1; }
+      tuningGain = null;
       stringBus = stringGain = stringFilter = stringPan = null;
       if (ctx) ctx.close().catch(() => {});
       ctx = buffer = music = synth = fade = room = null;
