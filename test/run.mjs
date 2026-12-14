@@ -42539,7 +42539,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     route.reached && route.sitting && route.stood && route.collected && route.route.join() === "-1,-1,0,0,-1,1,-1,-1,2,-1" && route.visitsLocked && route.saved.visits === 21 && route.saved.lounge && route.saved.pass && !route.saved.bigWin, JSON.stringify(route));
   const portrait=await b.evaluate(`(async()=>{
     const D=BL.scenes.poker.debug, booth=BL.pokerClub.booth;
-    D.pilot.navigate({position:{x:booth.x+.85,y:0,z:booth.z+3.3},yaw:0,pitch:.17,dist:3});
+    D.pilot.navigate({position:{x:booth.x-.85,y:0,z:booth.cameraZ-.2},yaw:Math.PI,pitch:.17,dist:3});
     const feet={...D.pilot.player.root.position};D.pilot.action();
     const studio=document.querySelector(".den-portrait"),save=studio.querySelector("a");
     if(!studio.open)return false;
@@ -42727,18 +42727,49 @@ scene("poker", {label:"west terrace rails",opts:{initScript:pokerSavedSpot({x:-3
     record("west terrace rails: the old connector is closed at both ends and the west doorway and bridge work both ways",
       route.length===10 && route.every(s=>s.reached),JSON.stringify(route));
   }}]});
-scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-6,y:-3.2,z:-38.5})},steps:[{name:"Walk the two vault stair cores",why:"playthrough: both terrace stairs connect through the dry gallery and their switchbacks reach both private floor landings",run:async b=>{
+scene("poker", {label:"gallery lift motion",query:"character=hotpixelgroup&pos=0",opts:{motion:true},steps:[{
+  name:"Track the rider through both doors",why:"regression: boarding and disembarking snapped the camera through the lift frame",run:async b=>{
+    for(const up of [false,true]){
+      const result=await b.evaluate(`(()=>{
+        const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,eye=d.camera.position;
+        const up=${up},to=up?0:2;
+        d.pilot.navigate(up?{position:{x:-49,y:-27.6,z:-37},yaw:-Math.PI/2,pitch:.32,dist:5}:
+          {position:{x:34.15,y:.04,z:-36},yaw:0,pitch:.32,dist:4.4});
+        __ooga.advance(.5,.025);
+        d.pilot.action();
+        const picker=document.querySelector(".gallery-lift");
+        if(!picker.open)return {picker:false};
+        picker.querySelectorAll("[data-stop]")[to].click();
+        let peak=0,drift=0,frames=0,clear=true;
+        for(let i=0;i<520;i++){
+          const x=eye.x,y=eye.y,z=eye.z,feet=p.y-a.baseY;
+          __ooga.advance(.025,.025);
+          peak=Math.max(peak,Math.hypot(eye.x-x,eye.y-y,eye.z-z));
+          if(feet< -1 && feet> -26 && p.z< -40){
+            frames++;
+            drift=Math.max(drift,Math.abs(eye.y-y-(p.y-a.baseY-feet)));
+            clear &&= eye.z< -40.2 && eye.z> -46 && eye.y>feet+.4 && eye.y<feet+2.4;
+          }
+        }
+        return {peak,drift,frames,clear,arrived:p.z> -40 && Math.abs(p.y-a.baseY-(up?.04:-27.6))<.01};
+      })()`);
+      record("Ember Den: continuous gallery lift camera on "+(up?"angled west ascent":"east descent"),
+        result.arrived && result.frames>100 && result.peak<.35 && result.drift<.01 && result.clear,JSON.stringify(result));
+    }
+  }
+}]});
+scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:-6,y:-3.2,z:-38.5})},steps:[{name:"Ride both gallery lift banks",why:"playthrough: both terrace banks connect through the playable floors and serve all four suites",run:async b=>{
   const restored=await b.evaluate(`(()=>{
     const a=BL.scenes.poker.debug.pilot.player,p=a.root.position;
     return {x:p.x,y:p.y-a.baseY,z:p.z};
   })()`);
-  record("Ember Den: a saved under-vault gallery visit resumes on the dry gallery floor",
-    Math.abs(restored.x+6)<.02 && Math.abs(restored.y+3.2)<.02 && Math.abs(restored.z+38.5)<.02,JSON.stringify(restored));
+  record("Ember Den: a retired passage save resumes at the upper gallery lift",
+    Math.abs(restored.x-34.15)<.02 && Math.abs(restored.y+14.4)<.02 && Math.abs(restored.z+37)<.02,JSON.stringify(restored));
   const water=await b.evaluate(`(()=>{
     const tank=BL.scenes.poker.debug.poker.room.hall.aquarium.root;
     const mesh=tank.children.map(n=>n.geometry).find(g=>g?.glass===.53 && g.verts[0]<-100);
     if(!mesh)return {surface:false};
-    const dry=BL.pokerVaultStairs.shells, wet=-45.5, sampleZ=-30;
+    const dry=BL.pokerGalleryLifts.shells, wet=dry[0].x0-1, sampleZ=-30;
     let cross=0,beside=false;
     for(const face of mesh.faces){
       let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
@@ -42748,48 +42779,80 @@ scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-
     }
     return {surface:true,cross,beside};
   })()`);
-  record("Whale Watch: the water reaches the outer stair wall and leaves the two dry cores clear",water.surface && !water.cross && water.beside,JSON.stringify(water));
-  const route=await b.evaluate(`(()=>{
-    const d=BL.scenes.poker.debug,avatar=d.pilot.player,p=avatar.root.position,trace=[];
-    d.pilot.navigate({position:{x:27.6,y:.04,z:-25.5},yaw:0,pitch:.15,dist:3});
-    const go=(key,x,z,y)=>{
-      const horizontal=key==="a" || key==="d", axis=horizontal?"x":"z",dest=horizontal?x:z;
-      const dir=key==="a" || key==="w"?-1:1,code="Key"+key.toUpperCase();
+  record("Whale Watch: the water reaches the outer elevator wall and leaves the two dry cores clear",water.surface && !water.cross && water.beside,JSON.stringify(water));
+  await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position;
+    const dialog=document.querySelector(".gallery-lift");
+    const go=(key,axis,dest)=>{
+      const sign=Math.sign(dest-p[axis]),code="Key"+key.toUpperCase();
       window.dispatchEvent(new KeyboardEvent("keydown",{key,code}));
-      for(let i=0;i<600 && dir*(dest-p[axis])>.02;i++)__ooga.advance(.04,.04);
+      for(let i=0;i<350 && sign*(dest-p[axis])>.02;i++)__ooga.advance(.04,.04);
       window.dispatchEvent(new KeyboardEvent("keyup",{key,code}));
       __ooga.advance(.12,.04);
-      const feet=p.y-avatar.baseY;
-      trace.push([key,+p.x.toFixed(2),+p.z.toFixed(2),+feet.toFixed(2)]);
-      return Math.abs(p.x-x)<.45 && Math.abs(p.z-z)<.45 && Math.abs(feet-y)<.2;
+      return Math.abs(p[axis]-dest)<.45;
     };
-    const east=go("w",27.6,-38.5,-3.2);
-    const gallery=east && go("a",-39.6,-38.5,-3.2);
-    const lower=gallery && go("s",-39.6,-34.4,-3.2) && go("a",-43,-34.4,-3.2) &&
-      go("s",-43,-28,-5.5) && go("d",-39.6,-28,-5.5) && go("w",-39.6,-34.4,-7.8) &&
-      go("a",-43,-34.4,-7.8) && go("s",-43,-26,-11.1) && go("d",-39.6,-26,-11.1) && go("w",-39.6,-34.4,-14.4);
-    const descend=(x,u,y)=>go(x<u?"a":"d",x,-34.4,y) && go("s",x,-26,y-3.3) &&
-      go(x<u?"d":"a",u,-26,y-3.3) && go("w",u,-34.4,y-6.6);
-    const ascend=y=>go("s",-39.6,-26,y+3.3) && go("a",-43,-26,y+3.3) &&
-      go("w",-43,-34.4,y+6.6) && go("d",-39.6,-34.4,y+6.6);
-    const lounge=lower && descend(-43,-39.6,-14.4) && descend(-43,-39.6,-21) &&
-      go("d",-34.1,-34.4,-27.6) && go("s",-34.1,-18,-27.6) &&
-      go("d",-8,-18,-27.6) && go("s",-8,2,-27.6) && go("w",-8,-18,-27.6) &&
-      go("a",-34.1,-18,-27.6) && go("w",-34.1,-34.4,-27.6) && go("a",-39.6,-34.4,-27.6);
-    const back=lounge && ascend(-27.6) && ascend(-21) &&
-      go("s",-39.6,-26,-11.1) && go("a",-43,-26,-11.1) && go("w",-43,-34.4,-7.8) &&
-      go("d",-39.6,-34.4,-7.8) && go("s",-39.6,-28,-5.5) && go("a",-43,-28,-5.5) &&
-      go("w",-43,-34.4,-3.2) && go("d",-39.6,-34.4,-3.2) && go("s",-39.6,-25.5,.04);
-    const eastUpper=back && go("w",-39.6,-38.5,-3.2) && go("d",27.6,-38.5,-3.2) &&
-      go("s",27.6,-34.4,-3.2) && go("d",31,-34.4,-3.2) && go("s",31,-28,-5.5) &&
-      go("a",27.6,-28,-5.5) && go("w",27.6,-34.4,-7.8) && descend(31,27.6,-7.8) &&
-      go("a",22,-34.4,-14.4) && go("s",22,-18,-14.4) && go("w",22,-34.4,-14.4);
-    const eastLower=eastUpper && descend(31,27.6,-14.4) && descend(31,27.6,-21) &&
-      go("a",22,-34.4,-27.6) && go("s",22,-18,-27.6);
-    return {east,gallery,lower,lounge,back,eastUpper,eastLower,trace};
+    const board=i=>{
+      d.pilot.action();
+      const buttons=dialog.querySelectorAll("[data-stop]");
+      const ok=dialog.open && buttons.length===3 && !buttons[i].disabled;
+      if(ok)buttons[i].click();
+      __ooga.advance(.3,.025);
+      return ok && !dialog.open && Math.abs(p.y-a.baseY-[.04,-14.4,-27.6][i])<.01;
+    };
+    const approach=(side,x)=>{
+      d.pilot.navigate({position:{x:side>0?26.5:-38.5,y:.04,z:-20.5},yaw:0,pitch:.21,dist:4});
+      __ooga.advance(.25,.025);
+      return go("w","z",-25) && go(side>0?"d":"a","x",x) && go("w","z",-36) && d.camera.position.z-p.z>2;
+    };
+    const room=side=>{
+      const key=side>0?"a":"d",back=side>0?"d":"a",x=side>0?20.4:-32.4;
+      return go("w","x",x) && go(key,"z",-18) && go(back,"z",-37) && go("s","x",side>0?34.15:-46.15);
+    };
+    window.liftCheck={approach,board,room,go,p};
   })()`);
-  record("Ember Den: a walker descends from the east terrace, crosses the underwater gallery, descends both west private levels, walks into the public aquarium lounge and climbs back",route.back,JSON.stringify(route));
-  record("Ember Den: the east stair serves both dry poker floor entrances from the gallery",route.eastLower,JSON.stringify(route));
+  const trip=async expr=>{
+    const result=await b.evaluate(`(()=>{const {approach,board,room,go,p}=liftCheck;
+      return {ok:${expr},x:p.x,z:p.z,y:p.y};})()`);
+    await b.sleep(65);
+    return result;
+  };
+  const east=await trip('approach(1,34.15) && board(1)');
+  const west=await trip('go("w","x",20.4) && go("a","z",-18) && go("w","x",-32.4) && go("d","z",-37) && go("w","x",-53.65) && board(2)');
+  const upper=await trip('board(1) && room(-1) && board(2)');
+  const lounge=await trip('go("w","x",-32.4) && go("d","z",-18) && go("w","x",-8) && go("d","z",2) && go("a","z",-18) && go("s","x",-32.4) && go("a","z",-37) && go("s","x",-46.15) && board(0)');
+  record("Ember Den: the east bank reaches the upper gallery, both west cars and the public aquarium lounge with a return to the casino",
+    east.ok && west.ok && upper.ok && lounge.ok,JSON.stringify({east,west,upper,lounge}));
+  const approach=await trip('approach(-1,-46.15) && board(1)');
+  const back=await trip('go("w","x",-32.4) && go("d","z",-18) && go("w","x",20.4) && go("a","z",-37) && go("w","x",41.65) && board(2)');
+  const high=await trip('board(1) && room(1) && board(2)');
+  const low=await trip('room(1) && board(0)');
+  record("Ember Den: the west promenade reaches both east cars, both gallery doors and the casino",
+    approach.ok && back.ok && high.ok && low.ok,JSON.stringify({approach,back,high,low}));
+  const cancel=await trip('approach(1,34.15) && (BL.scenes.poker.debug.pilot.action(),document.querySelector(".gallery-lift button:last-child").click(),!document.querySelector(".gallery-lift").open)');
+  const walkAway=await trip('go("s","z",-27)');
+  record("Ember Den: cancelling the floor picker releases movement on the same deck",cancel.ok && walkAway.ok,JSON.stringify({cancel,walkAway}));
+  const thresholds=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,rows=[];
+    for(const x of [-34.1,22.1])for(const y of [-14.4,-27.6])for(const z of [-34.55,-33.85]){
+      d.pilot.navigate({position:{x,y,z},yaw:Math.PI,pitch:.2,dist:3.25});
+      __ooga.advance(.3,.025);
+      rows.push({x,y,z,behind:z-d.camera.position.z});
+    }
+    return rows;
+  })()`);
+  record("Ember Den: the camera trails through both gallery thresholds on each floor",
+    thresholds.every(v=>v.behind>2.5),JSON.stringify(thresholds));
+  const turns=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,rows=[];
+    for(const x of [-32.4,20.4])for(const y of [-14.4,-27.6]){
+      d.pilot.navigate({position:{x,y,z:-37},yaw:Math.PI,pitch:.24,dist:3.72});
+      __ooga.advance(.4,.025);
+      rows.push({x,y,eye:d.camera.position.z});
+    }
+    return rows;
+  })()`);
+  record("Ember Den: turning into either gallery keeps the trailing eye inside the glass and clear of the rear posts",
+    turns.every(v=>v.eye>=-39.6 && v.eye< -39),JSON.stringify(turns));
   const levels=await b.evaluate(`(()=>{
     const B=BL.pokerBasement;
     return B.suites.map(q=>{
@@ -42812,9 +42875,9 @@ scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-
     }
     return views;
   })()`);
-  const stairHops=await b.evaluate(`(()=>{
+  const lobbyHops=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,a=d.pilot.player,rows=[];
-    for(const [x,z,feet] of [[-6,-38.5,-3.2],[27.6,-36.5,-3.2],[-39.6,-30,BL.pokerVaultStairs.heightAt(-39.6,-30,-1.4)]]){
+    for(const [x,z,feet] of [[26,-37,-14.4],[-38,-37,-27.6],[-46.15,-30,-14.4],[41.65,-30,-27.6]]){
       d.pilot.navigate({position:{x,y:feet,z},yaw:0,pitch:.95,dist:6});
       __ooga.advance(.2,.04);a.hopV=BL.crew.JUMP_SPEED;let peak=feet,eye=-Infinity;
       for(let i=0;i<50;i++){__ooga.advance(.025,.025);peak=Math.max(peak,a.root.position.y-a.baseY);eye=Math.max(eye,d.camera.position.y);}
@@ -42822,10 +42885,10 @@ scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-
     }
     return rows;
   })()`);
-  record("Ember Den: jumps in the dry gallery and on a stair tread return to the original support",
-    stairHops.every(v=>v.peak>v.feet+.42 && v.peak<v.feet+2 && Math.abs(v.land-v.feet)<.03),JSON.stringify(stairHops));
-  record("Ember Den: the Ooga and trailing camera stay under the gallery and connector roofs during a jump",
-    stairHops.slice(0,2).every(v=>v.head<=-.5+.001 && v.eye<=-.5-.21),JSON.stringify(stairHops));
+  record("Ember Den: jumps in both passages and both lift lobbies return to the original support",
+    lobbyHops.every(v=>v.peak>v.feet+.42 && v.peak<v.feet+2 && Math.abs(v.land-v.feet)<.03),JSON.stringify(lobbyHops));
+  record("Ember Den: the Ooga and trailing camera stay under both passage roofs during a jump",
+    lobbyHops.slice(0,2).every(v=>v.head<=v.feet+3.2+.001 && v.eye<=v.feet+3.2-.21),JSON.stringify(lobbyHops));
   const hops=await b.evaluate(`(()=>{
     const scene=BL.scenes.poker,d=scene.debug,a=d.pilot.player,rows=[];
     for(const floor of [-14.4,-27.6]){
@@ -42984,10 +43047,13 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
       last=now;
     };
     const back=step("w","z",0,seam),steady=jump<.5,hall=step("a","x",22) && Math.abs(p.y-player.baseY)<.02;
-    const T=BL.pokerTerrace,r=player.bodyRadius,{wall,booth}=BL.pokerClub;
-    const fame=wall.z===-booth.z && Math.abs(wall.x-booth.x)<=1 && Math.cos(wall.yaw)<-.99 &&
-      T.clear(wall.x,wall.z-2,wall.x,wall.z-1,r) && !T.clear(wall.x,wall.z-1,wall.x,wall.z,r);
-    return {fame,east,north,atVault,viewAtVault,west,alongWater,viewAtWater,front,pastMirror,back,steady,seamJump:jump.toFixed(2),hall,
+    const T=BL.pokerTerrace,r=player.bodyRadius,{booth,wall}=BL.pokerClub;
+    const portrait=booth.x===32 && booth.z===19 && booth.cameraZ<booth.z &&
+      T.clear(32,17,32,18,r) && !T.clear(32,18,32,19,r) && !T.clear(32,14,32,booth.cameraZ,r);
+    const liftApproach=T.clear(33,-14,33,-21,r);
+    const wallApproach=T.clear(wall.x+3,wall.z,wall.x+1,wall.z,r) &&
+      !T.clear(wall.x+1,wall.z,wall.x,wall.z,r);
+    return {portrait,liftApproach,wallApproach,east,north,atVault,viewAtVault,west,alongWater,viewAtWater,front,pastMirror,back,steady,seamJump:jump.toFixed(2),hall,
       rail:!T.promenadeClear(-26-BL.pokerFloor.WEST_EXTENSION,0,-29-BL.pokerFloor.WEST_EXTENSION,0,r),glass:!T.promenadeClear(0,-39,0,-36,r),deck,
       widths:Math.abs(G.TERRACE.out-G.SILL.outer-3.5)<1e-6 && Math.abs(G.TERRACE.endOut-G.SILL.endOuter-3.4)<1e-6};
   })()`);
@@ -61120,7 +61186,8 @@ const pokerAquariumChecks = BL => {
           for(const x of [min[0],max[0]])for(const y of [min[1],max[1]])for(const z of [min[2],max[2]]){
             BL.math.mat4.transformPoint(point,n.world,x,y,z);
             const underDeck=point[1]<underY && contains(bridgeCells,point[0],point[2]);
-            if(point[1]>=top || point[1]<=top-26 || !(wet(point[0],point[2]) || underDeck || BL.pokerTreasuryLayout.outline.inside(point[0],point[2]) && point[2]<-40 && point[1]<-.5)){galleryClear=false;galleryHit??={time,xyz:Array.from(point)};}
+            const inBay=point[1]<BL.pokerAquarium.BAY && contains(bay,point[0],point[2]);
+            if(point[1]>=top || point[1]<=top-26 || !(wet(point[0],point[2]) || inBay || underDeck || BL.pokerTreasuryLayout.outline.inside(point[0],point[2]) && point[2]<-40 && point[1]<-.5)){galleryClear=false;galleryHit??={time,xyz:Array.from(point)};}
           }
         }
       }
@@ -62185,6 +62252,86 @@ const pokerRoomChecks = async (BL) => {
   pokerMarbleHallChecks(BL);
   pokerFloorChecks(BL);
   pokerVaultChecks(BL);
+  {
+    const lifts=BL.pokerGalleryLifts;
+    record("Ember Den: the retired passage and both of its landings have no support",
+      [-53.65,-46.15,-6,34.15,41.65].every(x=>lifts.heightAt(x,-38.5,-3.2)===-Infinity));
+    for(const side of [-1,1])for(const r of [.335,.48,.65]){
+      const at=q=>side<0?-12-q:q;
+      let ok=true;
+      for(const q of [34.15,41.65])for(const y of [.04,-14.4,-27.6]){
+        const x=at(q),z=y===.04?-25:-37;
+        const u=at(y===.04?26.5:20.4);
+        ok &&= lifts.clear(u,z,x,z,y,r) && lifts.clear(x,z,u,z,y,r) &&
+          lifts.clear(x,z,x,-39,y,r) && !lifts.clear(x,-39,x,-41,y,r) &&
+          Math.abs(BL.pokerBasement.worldY(x,BL.pokerBasement.wireY(x,y,-43),-43)-y)<.001;
+      }
+      record("Ember Den: both lift lobbies and the shaft boundary at side "+side+" radius "+r,ok);
+    }
+    let age=4000,steady=true;
+    for(let i=1;i<=180;i++){
+      const target=4000+i*25+(i<40?-750:i<80?500:0);
+      const next=lifts.rideAge(age,25,target);
+      steady &&= next>age && next-age<30;
+      age=next;
+    }
+    record("Ember Den: a reconnect during a lift ride cannot reverse the car or jump to a new clock",
+      steady && Math.abs(age-8500)<.001);
+    const afterStall=lifts.rideAge(4000,407,4407);
+    age=afterStall;
+    for(let i=1;i<=160;i++)age=lifts.rideAge(age,25,4407+i*25);
+    record("Ember Den: the car absorbs a stalled frame and recovers room time without skipping the landing",
+      afterStall>4000 && afterStall<4060 && Math.abs(age-8407)<.001);
+    record("Ember Den: interrupted rides resume on a supported landing with a walkable exit",
+      [-53.65,-46.15,34.15,41.65].every(x=>[-1,-13,-25].every(y=>{
+        const spot={x,y,z:-43.91};
+        lifts.restoreLanding(spot);
+        return lifts.heightAt(spot.x,spot.z,spot.y)===spot.y &&
+          lifts.clear(spot.x,spot.z,spot.x-Math.sign(x)*2,spot.z,spot.y,.65);
+      })));
+    const queue=lifts.queueCode(2,0);
+    const passenger=(id,x,z,code)=>({id,body:"visitor",zone:"poker",x,z,visual:{17:code}});
+    const rush=Array.from({length:20},(_,id)=>passenger(id,34.15,-36,queue));
+    const spread=new Set(),lines=new Set();
+    for(const p of rush){
+      const rider={line:p.z},slot=lifts.place(34.15,p.id,rush,p.zone,queue,p.x,rider);
+      spread.add(slot);
+      lines.add(lifts.slotX(slot)+","+rider.line);
+    }
+    record("Ember Den: a simultaneous group gets twenty different places and the next rider waits",
+      spread.size===20 && !spread.has(-1) && lines.size===20 && lifts.place(34.15,20,rush,"poker",queue,34.15)===-1);
+    const pair=[passenger(3,32.35,-36,queue),passenger(4,35.95,-36,queue)];
+    const first=lifts.place(34.15,3,pair,"poker",queue,pair[0].x);
+    const delayed=lifts.place(34.15,4,[],"poker",queue,pair[1].x);
+    record("Ember Den: a delayed roster preserves separate lanes for opposite approaches",
+      first>=0 && delayed>=0 && lifts.slotX(first)<lifts.slotX(delayed) &&
+      delayed===lifts.place(34.15,4,pair,"poker",queue,pair[1].x));
+    const through=passenger(19,34.15,lifts.slotZ(7),0);
+    const other=[through,passenger(1,33,-36,lifts.queueCode(2,1)),passenger(2,34,-36,lifts.queueCode(3,0))];
+    record("Ember Den: a through rider keeps their place when a lower room ID boards later",
+      lifts.place(34.15,0,other,"poker",queue,34.15)===14);
+    other.push(passenger(18,34.15+lifts.slotX(14),lifts.slotZ(14),lifts.leaving),
+      passenger(8,33,-36,queue),passenger(3,35,-36,queue));
+    const left=lifts.place(34.15,8,other,"poker",queue,33),right=lifts.place(34.15,3,other.reverse(),"poker",queue,35);
+    record("Ember Den: new riders keep their approach order and leave a clear path to disembark",
+      left>=0 && right>=0 && lifts.slotX(left)<lifts.slotX(right) &&
+      [left,right].every(i=>i!==7 && lifts.slotX(i)!==lifts.slotX(14)));
+    // Use the same poses, allocation and car bounds as the scene.
+    for(const visitors of [25,50,100]){
+      let ok=true;
+      const seats=new Map(),xs=[-46.15,-53.65,34.15,41.65];
+      for(let id=0;id<visitors;id++){
+        if(id===80)seats.clear();
+        const x=xs[id%4],slot=lifts.place(x,id,seats,"poker",lifts.queueCode(id%4,0),x);
+        const u=x+lifts.slotX(slot),v=lifts.slotZ(slot);
+        for(const p of seats.values())if(Math.hypot(u-p.x,v-p.z)<1.30)ok=false;
+        ok &&= slot>=0 && Math.abs(u-x)<2.85 && Math.abs(v+43.25)<2.3;
+        seats.set(id,{id,body:"visitor",zone:"poker",x:u,z:v});
+        if(id===79)ok &&= xs.every((c,i)=>lifts.place(c,80,seats,"poker",lifts.queueCode(i,0),c)===-1);
+      }
+      record("Ember Den: "+visitors+" simulated lift boardings stay separated across four cars and successive trips",ok);
+    }
+  }
   pokerGlazingChecks(BL);
   pokerCrossingChecks(BL);
   pokerAquariumChecks(BL);

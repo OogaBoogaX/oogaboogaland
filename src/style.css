@@ -17599,6 +17599,43 @@ body[data-poker-seated="true"] .poker-seat.empty:not(.npc) :is(.poker-player,.po
 .poker-leave { pointer-events:auto; width:min(27rem,calc(100% - 2rem)); box-sizing:border-box; padding:22px; color:var(--pk-bright); background:var(--pk-surface); border:1px solid var(--pk-accent); border-radius:var(--ui-r); }
 .poker-leave::backdrop { background:#080909bf; }
 .poker-leave h3 { margin:0; font:500 23px var(--era-font); }
+/* The lift directory shares the enamel and brass of its landing. */
+#poker dialog.gallery-lift {
+  pointer-events:auto; box-sizing:border-box; width:min(368px,calc(100vw - 28px)); max-height:calc(100dvh - 24px);
+  margin:auto; overflow:auto; padding:0; color:#fff0d2; font:15px var(--ui-font,sans-serif);
+  background:linear-gradient(#103332,#081a20 55%); border:1px solid #c39c5c; border-radius:var(--ui-r);
+  box-shadow:inset 0 0 0 4px #071a1b,inset 0 0 0 5px #a783464f,0 24px 75px #000a;
+}
+.gallery-lift::backdrop { background:#030f16a8; }
+#poker .gallery-lift header { text-align:center; padding:20px 14px 13px; color:#f7ca83; }
+#poker .gallery-lift h3 { margin:4px 0 6px; color:#fff2d5; font:normal 28px/1.1 Georgia,serif; letter-spacing:0; }
+#poker .gallery-lift p { color:#9dd8cf; margin:0; font-size:13px; }
+#poker .gallery-lift div { display:grid; grid-template-columns:1fr; gap:7px; padding:4px 17px 12px; }
+#poker .gallery-lift button { cursor:pointer; font:600 14px var(--ui-font,sans-serif); color:#efddbb; background:transparent; border:0; }
+#poker .gallery-lift button[data-stop] {
+  display:grid; grid-template-columns:42px minmax(0,1fr) 16px; align-items:center; gap:12px;
+  padding:11px 12px; border-radius:var(--ui-r-btn); text-align:left; color:#fff5df; border:1px solid #6387867a; background:#16444669;
+}
+#poker .gallery-lift b {
+  box-sizing:border-box; display:grid; place-items:center; width:42px; height:42px; border-radius:50%;
+  border:1px solid #e0b477; color:#ffdf9a; background:#0b2123; box-shadow:inset 0 0 0 3px #183839; font:600 16px Georgia,serif;
+}
+#poker .gallery-lift span { font-size:16px; line-height:1.22; }
+#poker .gallery-lift small { display:block; margin-top:4px; font-size:12px; font-weight:400; color:#c1d7d4; }
+#poker .gallery-lift button[data-stop]::after { content:""; width:8px; height:8px; border:solid #f3ca89; border-width:2px 2px 0 0; transform:rotate(45deg); }
+#poker .gallery-lift button:disabled { opacity:1; cursor:default; border-color:#408b83; color:#8ce5d2; background:#091f24; }
+#poker .gallery-lift button:disabled b { color:#083331; background:#88e0cb; border-color:#88e0cb; box-shadow:none; }
+#poker .gallery-lift button:disabled::after { border:0; background:#88e0cb; border-radius:50%; box-shadow:0 0 9px #83ffcd91; }
+#poker .gallery-lift button:enabled:hover { border-color:#dfb16a; background:#245656; color:#ffefc5; }
+#poker .gallery-lift button:focus-visible { outline:2px solid #ffda96; outline-offset:2px; }
+@media (max-height:530px) {
+  #poker .gallery-lift header { padding:12px 6px 4px; }
+  #poker .gallery-lift header svg, #poker .gallery-lift small { display:none; }
+  #poker .gallery-lift h3 { font-size:22px; }
+  #poker .gallery-lift div { gap:4px; }
+  #poker .gallery-lift button[data-stop] { padding-block:3px; }
+  #poker .gallery-lift b { width:34px; height:34px; }
+}
 .poker-leave div { display:flex; flex-wrap:wrap; gap:8px; }
 .poker-leave > h3, .poker-sheet > header { padding:14px 20px; color:#fff; background:radial-gradient(ellipse at 50% 0,#ffffff1c,transparent 75%),var(--felt); border-bottom:1px solid color-mix(in srgb,var(--pick) 60%,transparent); }
 .poker-leave > h3 + p { margin:16px 20px; font-size:14px; line-height:1.5; }

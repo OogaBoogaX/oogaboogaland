@@ -53,7 +53,7 @@
   const scenery=lite=>{
     const reef=M.geometry(), surface=M.geometry(), bay=M.geometry(), insets=M.geometry(), cover=M.geometry(), bridgeWater=M.geometry(), falls=M.geometry();
     const random=BL.math.mulberry32(60138);
-    // Clip the water sheet to the stair-core frames. Keep the existing Canvas tile grid and
+    // Clip the water sheet to the lift frames. Keep the existing Canvas tile grid and
     // the continuous bed below; only tiles crossed by an enclosure need shorter faces.
     // The crossing runs west. Leave open space under its truss and the floating island.
     const C=BL.pokerCrossing;
@@ -64,7 +64,7 @@
     // truss dry, with one uninterrupted water sheet outside both kerbs.
     const truss={x0:C.LAND_Z,x1:C.WATER_EDGE_Z,z0:-C.X-G.BRIDGE_KERB,z1:-C.X+G.BRIDGE_KERB};
     const island={x0:C.ISLAND.z0,x1:C.ISLAND.z1,z0:-C.ISLAND.x1,z1:-C.ISLAND.x0};
-    const dry=[...BL.pokerVaultStairs.shells,island,truss,underBridge];
+    const dry=[...BL.pokerGalleryLifts.shells,island,truss,underBridge];
     const waterTile=(x0,x1,z0,z1,at=0)=>{
       for(let i=at;i<dry.length;i++){
         const h=dry[i],a=Math.max(h.x0,x0),b=Math.min(h.x1,x1),c=Math.max(h.z0,z0),d=Math.min(h.z1,z1);
@@ -341,7 +341,7 @@
   // A submerged blue whale passes both private-floor windows and the public gallery.
   // Two semicircles join straight lanes at their tangents, keeping its entire body
   // outside the dry rooms as it rounds the front of the casino and the back of the vault.
-  const laneRadius=46,laneBack=-36,laneFront=21,laneLength=laneFront-laneBack;
+  const laneRadius=46,laneBack=-52,laneFront=21,laneLength=laneFront-laneBack;
   const arcLength=Math.PI*laneRadius,loopLength=2*(laneLength+arcLength);
   const gallerySwim=(w,time,calm)=>{
     const phase=(time%144)/144,dist=phase*loopLength,body=w.body.position;
@@ -358,10 +358,17 @@
       x=-6-laneRadius*cos;z=laneBack-laneRadius*sin+16*sin*sin*sin;
       yaw=Math.atan2(cos*(laneRadius-48*sin*sin),laneRadius*sin);
     }
+    // Bow the two rear lanes around the dry lift shafts. On the east
+    // the whale dives under the lower bay before rounding the weir.
+    const t=Math.max(0,Math.min(1,(11-z)/32)),bow=t*t*(3-2*t);
+    const dx=(x>-6?1:-1)*16;
+    if(t>0 && t<1)yaw-=Math.atan(dx*6*t*(1-t)/32);
+    // Ease the offset away at the midpoint of the rear turn.
+    x+=dx*bow*Math.min(1,Math.abs(x+6)/laneRadius);
     // Alternate the depth of successive passes so each window sees the whale
     // at both levels. The velocity sets the pitch on the descent and ascent.
     const dive=((time+32)%288)*Math.PI/144;
-    body.x=x;body.z=z;body.y=TOP-9.2+4.1*Math.sin(dive);
+    body.x=x;body.z=z;body.y=TOP-9.2+4.1*Math.sin(dive)-3*bow*bow;
     BL.pokerBlueWhale.pose(w,time,yaw,Math.atan2(4.1*Math.PI*Math.cos(dive),loopLength),.035*Math.sin(phase*4*Math.PI),0,.73,calm);
   };
   // Canvas shares one lazily painted tile across the perimeter. Its height is in
@@ -455,7 +462,7 @@
     const residents=sites.map(([x,z],i)=>{
       const w=BL.pokerBlueWhale.build(root,x < -200?g.offshoreWhale:g.whale,sizes[i%3]);
       // Keep the offshore pods the same distance from the extended waterfront.
-      w.offsetX=x ? x-BL.pokerFloor.WEST_EXTENSION : 0;w.offsetZ=x && z<40?z-60:z;
+      w.offsetX=x ? x-BL.pokerFloor.WEST_EXTENSION : 0;w.offsetZ=x===0?-10:z<40?z-60:z;
       w.spillZ=x===0?rear:z<40?outerRear:w.offsetX+spillX<shoulder?G.END_Z:south;
       // The bar weir stops at the first corner of the basin.
       w.spillSpan=x===0?Math.min(spillWidth,spillX-outline[0][0]):spillWidth;
@@ -498,7 +505,7 @@
         // Run the same curve backwards on the return, reaching each strike at rest.
         const leaving=from.offsetX===0,offshore=leaving?to:from,t=leaving?u:1-u,smooth=BL.pokerWhaleBreach.smooth;
         x=offshore.offsetX*smooth(.125,1,t);
-        z=offshore.offsetZ*smooth(0,.36,t);
+        z=-10+(offshore.offsetZ+10)*smooth(0,.36,t);
       }else{
         const wind=Math.sin(Math.PI*u)**2;
         x=from.offsetX+(to.offsetX-from.offsetX)*blend+wind*2*Math.sin(2*Math.PI*u);

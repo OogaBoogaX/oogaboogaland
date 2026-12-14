@@ -3,7 +3,9 @@
   "use strict";
   const BL=window.BL, M=BL.models, S=BL.scene, tau=2*Math.PI;
   const brass="#c3995f", edge="#f0c888", copper="#a66240", dark="#30272a", enamel="#244b43", opal="#ffe7b4";
-  const booth=Object.freeze({x:33,z:-19}), wall=Object.freeze({x:booth.x-1,z:-booth.z,yaw:Math.PI});
+  const booth=Object.freeze({x:32,z:19,cameraZ:19-3.52});
+  // Face the terrace from its hall-side edge, clear of the lift approach.
+  const wall=Object.freeze({x:27,z:-18});
   const box=(x,y,z,w,h,d,color,emissive=.18)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
   const turn=(x,y,z,profile,color,n=12,emissive=.25)=>M.moved(M.lathe({profile,segments:n,color,emissive}),x,y,z);
   const node=(root,geometry,x=0,y=0,z=0)=>{
@@ -16,7 +18,8 @@
   const beam=M.beam;
   const lamp=(x,y,z,s=1)=>turn(x,y,z,[[0,0],[.18*s,0],[.22*s,.07*s],[.18*s,.45*s],[.09*s,.54*s],[0,.55*s]],opal,8,.87);
   const portraitCourt=(root,lite)=>{
-    const frame=[], stand=[],x=booth.x,z=booth.z;
+    const frame=[], stand=[],court=node(root,null,booth.x,0,booth.z);
+    court.rotation.y=Math.PI;
     for(const side of [-1,1]){
       const dx=side*1.83;
       frame.push(box(dx,1.61,0,.25,3.22,.54,brass),box(dx,1.61,.29,.15,2.94,.055,copper),
@@ -29,7 +32,7 @@
       frame.push(box(dx-side*.19,1.28,.36,.27,.065,.2,edge));
     }
     frame.push(box(0,1.56,-.16,3.74,3.12,.25,"#25272b"),box(0,3.12,0,4.07,.2,.58,brass),
-      box(0,3.30,0,3.57,.18,.50,copper),box(0,3.45,0,2.92,.17,.43,dark),word("MOON PORTRAITS",.044,0,3.46,.25),
+      box(0,3.30,0,3.57,.18,.50,copper),box(0,3.49,0,3.12,.37,.43,dark),box(0,3.7,0,3.29,.06,.49,edge),word("MOON PORTRAITS",.044,0,3.49,.25),
       box(0,.035,.65,3.83,.07,1.74,dark),box(0,.082,1.44,3.74,.018,.026,brass),
       M.moved(M.torus(.38,.017,brass,.5,24,4),0,.088,.95));
     for(const side of [-1,1]){
@@ -40,11 +43,10 @@
       for(const y of [.41,.52,2.72,2.82])frame.push(box(side*1.83,y,.04,.33,.053,.55,copper,.30));
     }
     for(const y of [.12,2.99])frame.push(box(0,y,.09,3.43,.034,.035,edge));
-    node(root,M.merge(...frame),x,0,z);
+    node(court,M.merge(...frame));
     // The same crater field used on the turning moon, presented here as a shallow relief.
-    const moon=node(root,BL.pokerHall.lunarSurface(true,lite),x+.26,1.78,z+.02);
+    const moon=node(court,BL.pokerHall.lunarSurface(true,lite),.26,1.78,.02);
     Object.assign(moon.scale,{x:.047,y:.047,z:.012});
-    const camZ=z+3.52;
     for(let i=0;i<3;i++){
       const a=i*tau/3;
       stand.push(beam(.49*Math.cos(a),.07,.49*Math.sin(a),0,1.20,0,.073,brass));
@@ -54,7 +56,7 @@
     for(let i=0;i<5;i++)stand.push(box(0,1.39,-.22-i*.042,.39-i*.027,.31-i*.025,.04,i%2?brass:dark));
     const lens=M.turnedX(turn(0,0,0,[[0,0],[.13,0],[.13,.06],[0,.06]],"#5996a2",12,.59),-Math.PI/2);
     stand.push(M.moved(lens,0,1.39,-.43));
-    return node(root,M.merge(...stand),x,0,camZ);
+    return node(court,M.merge(...stand),0,0,booth.z-booth.cameraZ);
   };
   const displayFrame=M.cached(()=>{
     const p=[box(0,1.72,0,5.28,3.42,.32,dark),box(0,3.26,.19,5.46,.17,.13,brass),
@@ -93,8 +95,8 @@
       });
     };
   };
-  const fameWall=(root,x=wall.x,z=wall.z,yaw=wall.yaw)=>{
-    const n=node(root,displayFrame(),x,0,z), rows=[]; n.rotation.y=yaw;
+  const fameWall=(root)=>{
+    const n=node(root,displayFrame(),wall.x,0,wall.z), rows=[]; n.rotation.y=Math.PI/2;
     for(let i=0;i<3;i++){
       const x=(i-1)*1.68;
       rows.push([line(n,x,1.77,1.32,16),line(n,x,1.26,1.30,16),line(n,x,.71,1.30,12)]);
@@ -133,7 +135,7 @@
       breath.position.x=bx+dx*u*.67;breath.position.z=bz+dz*u*.67;breath.position.y=by+u*.21;
     };
   };
-  const fixtures=[{x:booth.x,z:booth.z,hx:2.06,hz:.32},{x:booth.x,z:booth.z+3.52,hx:.45,hz:.47},
-    {x:wall.x,z:wall.z,hx:2.74,hz:.29}];
-  BL.pokerClub=Object.freeze({booth,wall,fixtures,portraitCourt,fameWall,word,line,weather});
+  const fixtures=[{x:booth.x,z:booth.z,hx:2.06,hz:.32},{x:booth.x,z:booth.cameraZ,hx:.45,hz:.47},
+    {x:wall.x,z:wall.z,hx:.29,hz:2.74}];
+  BL.pokerClub=Object.freeze({booth,wall,fixtures,portraitCourt,fameWall,weather});
 })();

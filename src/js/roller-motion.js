@@ -72,8 +72,8 @@
   };
   // One height for the car, riders and room. Ease the acceleration down
   // at each landing without bouncing through the dock or delaying exit.
-  const travelY=(trip,moving)=>{
-    const t=clamp(moving/travel);
+  const travelY=(trip,moving,duration=travel)=>{
+    const t=clamp(moving/duration);
     return mix(trip.from,trip.to,t*t*t*(10+t*(6*t-15)));
   };
   const cabin=(trip,now,out)=>{
@@ -241,5 +241,5 @@
     out.lower=ease((now-a.end+UP+LOWER)/LOWER);out.daze=1-out.lower;
     return out;
   };
-  BL.rollerMotion={height,shaftFall,shaftCatch,shaftPose,shaftLanding,inShaft,warningMs,overDeck,withinVisit,toss,board,doors,travel,exit,createTrip,canBoard,upperDocked,gateBays,gateEdge,stanchion,ropeClear,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,frontClear,cabinClear,rider,caught};
+  BL.rollerMotion={height,shaftFall,shaftCatch,shaftPose,shaftLanding,inShaft,warningMs,overDeck,withinVisit,toss,board,doors,travel,travelY,exit,createTrip,canBoard,upperDocked,gateBays,gateEdge,stanchion,ropeClear,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,frontClear,cabinClear,rider,caught};
 })();

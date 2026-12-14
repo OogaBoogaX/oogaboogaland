@@ -3,7 +3,8 @@
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene;
   const {bounds,outline,stations,near}=BL.pokerTreasuryLayout;
-  const thickness=bounds.deck-bounds.ceiling;
+  // The ice floor meets the terrace slab. Only the walls and lid take the full thickness.
+  const thickness=bounds.deck-bounds.ceiling,baseY=BL.pokerGalleryLifts.soffit;
   const brass="#ad8147",gold="#e3bd75",walnut="#4d3024",green="#234337",red="#773641";
   const cabinets=[bounds.x0+1.72,bounds.x1-1.72],loungeZ=bounds.z0+2.6;
   const pillars=[[-34,-42.5],[22,-42.5],[-36,-53],[24,-53],[-33,-68],[21,-68]];
@@ -160,7 +161,7 @@
     const ice=g=>{BL.pokerIce.material(g,lite);g.reflectAtlas=true;g.frostSkin=true;g.castShadow=false;return g;};
     const {z0,z1,ceiling,deck}=bounds;
     const {extents,outer,inner}=outline;
-    const outerMin=[extents.x0,-thickness,extents.z0],outerMax=[extents.x1,deck,z1];
+    const outerMin=[extents.x0,baseY,extents.z0],outerMax=[extents.x1,deck,z1];
     const doorHalf=3.9,lintel=5.45;
     const body=BL.math.hexToRgb("#779caf"),cut=BL.math.hexToRgb("#a6c4d0");
     let grain=null;
@@ -211,8 +212,8 @@
     // A separate batch keeps the bias off the ceiling and the main deck.
     const lid=M.geometry(),base=M.geometry(),bay=lite?M.geometry():lid;
     carveDeck(lid,body,bay);surface(lid,outer,deck,true,true);surface(lid,inner,ceiling,false);
-    surface(base,inner,0,true);surface(base,outer,-thickness,false);
-    finish(lid,[0,-1,0,deck]);finish(base,[0,1,0,thickness]);
+    surface(base,inner,0,true);surface(base,outer,baseY,false);
+    finish(lid,[0,-1,0,deck]);finish(base,[0,1,0,-baseY]);
     if(lite)finish(bay,[0,-1,0,deck]).depthBias=1.3;
     // No radial end caps between panels. The two skins meet the lid and
     // floor at their exact perimeter vertices and share one ice atlas.
@@ -226,7 +227,7 @@
       const [x,z]=outer[i-1],g=M.geometry();
       let u,w;
       do{
-        panel(g,outer[i-1],outer[i],-thickness,deck);
+        panel(g,outer[i-1],outer[i],baseY,deck);
         panel(g,inner[i-1],inner[i],0,ceiling,true);
         [u,w]=outer[i++];
         if(i===outer.length)break;
@@ -239,7 +240,7 @@
     const front=M.geometry();
     for(const ring of [outer,inner]){
       const a=ring[0],b=ring.at(-1),z=a[1],outside=ring===outer;
-      const low=outside?-thickness:0,high=outside?deck:ceiling;
+      const low=outside?baseY:0,high=outside?deck:ceiling;
       panel(front,b,[doorHalf,z],low,high,!outside);
       panel(front,[-doorHalf,z],a,low,high,!outside);
       panel(front,[doorHalf,z],[-doorHalf,z],lintel,high,!outside);
@@ -489,12 +490,12 @@
       box(.63,1.15,.26,.13,.32,.12,gold))),access[2],0,access[3]);
     const medium={min:[0,0,0],max:[0,0,0],strength:0,grain};
     const iceAt=({x,y,z})=>{
-      if(!root.visible || y>deck || y< -thickness || !inside(x,z))return null;
+      if(!root.visible || y>deck || y<baseY || !inside(x,z))return null;
       const edge=outline.clearance(x,z),room=outline.roomClearance(x,z);
       const jamb=Math.abs(x)-doorHalf,portal=z>=z1-thickness && jamb<0;
       if(y>0 && y<ceiling && (room>0 || portal && y<lintel))return null;
       const wall=room<=0 && !portal;
-      const low=wall || y<=0?-thickness:portal?lintel:ceiling,high=wall || y>=ceiling || portal && y>=lintel?deck:0;
+      const low=wall || y<=0?baseY:portal?lintel:ceiling,high=wall || y>=ceiling || portal && y>=lintel?deck:0;
       let depth=Math.min(edge,y-low,high-y);
       if(wall && y>0 && y<ceiling)depth=Math.min(depth,-room,z>z1-thickness && y<lintel?jamb:Infinity);
       const t=Math.min(1,Math.max(0,depth/.19)),r=Math.max(.001,edge);

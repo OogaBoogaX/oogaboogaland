@@ -111,11 +111,13 @@ than duplicating it; the old scene and entrance audio implementation are not res
 - The physical screen is a pick target. Nearby Space or the touch action opens
   the five-channel DSB TV menu. Channel 1 is Noderunners; 2–5 remain disabled.
   TV freezes movement, supports Back/Close/Escape, and returns to walking on close.
-  Closing TV does not stop radio, but does stop invoice monitoring.
+  Closing TV stops neither the radio nor an outstanding song request: its
+  invoice monitoring continues and reopening the TV returns to it (#261).
 - One uncached screen-text geometry updates only when displayed status or metadata
   changes and releases its predecessor. The approved frame, lettering depth bias,
   facade, pergola, road and props remain. No new light or render target is added.
-- Metadata refreshes every 15 seconds, skips hidden pages, times out at 10 seconds
+- Metadata refreshes every 15 seconds only while the screen is in view or the TV is
+  open (#261), skips hidden pages, times out at 10 seconds
   and preserves last-good values. Now Playing, station note, eight queued tracks
   and six history tracks are bounded. Search returns at most 12 items. Text uses
   textContent, strips controls/bidi overrides and caps lengths; unknown sources
@@ -129,8 +131,9 @@ than duplicating it; the old scene and entrance audio implementation are not res
   clipboard copy (selection fallback), price and station attribution are shown.
   One active request/invoice prevents duplicates. Payment polling runs every
   five seconds for up to 15 minutes, with distinct unpaid/paid/queued states.
-  Errors say not to pay twice. Closing invalidates the epoch and aborts in-flight
-  payment requests; it does not cancel the invoice at the station. The official
+  Errors say not to pay twice. Close invoice, or leaving DSB, invalidates the
+  epoch and aborts in-flight payment requests; closing the TV does neither.
+  Nothing cancels the invoice at the station. The official
   jukebox QR/link remains available if an integrated endpoint fails.
 
 Live validation on 2026-10-03: streaming GET returned HTTP 200 audio/mpeg;

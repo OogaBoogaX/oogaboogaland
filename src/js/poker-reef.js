@@ -271,6 +271,11 @@
       }
       yield* BL.buildTasks.pause(slice);
     }
+    // Reuse the shallow coral shelves in the view through each cabin.
+    for(const side of [-1,1])for(let j=0;j<3;j++){
+      const q=32+j*6.3,x=side<0?-12-q:q;
+      add(gardens[j],x,-12-j*5.9,-53-j%2*2,j*1.9);
+    }
     const snow=[];
     if(!lite)for(let j=0;j<4;j++){
       const angle=j*pi/2,d=(j%2?a:b)+8.5;
@@ -316,13 +321,15 @@
         const p=node.position,rot=node.rotation;
         p.x=cx+sign*x;p.z=cz+sign*z;p.y=y+scatter*2.6*Math.sin(phase)+.54*Math.sin(.49*t+start*.21)+.24*Math.cos(phase+t);
         rot.y=angle+(sign*speed<0?pi:0);
-        // Bow the close lanes around the dry stair cores and the shallow
+        // Bow the close lanes around the dry lift shafts and the shallow
         // walkway behind the vault. Keep fins clear even on the inside turn.
-        if(p.z<rear+21 && r<15){
-          const q=Math.min(1,(rear+21-p.z)/11);
+        if(p.z<rear+29 && r<28){
+          const q=Math.min(1,(rear+29-p.z)/14);
           const ease=q*q*(3-2*q);
-          p.x+=(p.x-cx)/a*Math.max(0,11-r)*ease;
-          p.z-=Math.max(0,9-r)*ease;
+          p.x+=(p.x-cx)/a*Math.max(0,26-r)*ease;
+          // Clear the outside wall before turning behind the shaft.
+          const back=Math.min(1,Math.max(0,(rear+13-p.z)/13));
+          p.z-=Math.max(0,24-r)*back*back*(3-2*back);
         }
         if(wings){
           const flap=.38*Math.sin(t*1.48+phase)+.12;

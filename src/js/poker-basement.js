@@ -3,10 +3,11 @@
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene;
   const west=-35.8,east=23.8,rear=-34,front=46,top=-1.8;
-  const {upper,lower}=BL.pokerVaultStairs,clearance=top-upper;
+  const {upper,lower}=BL.pokerGalleryLifts,clearance=top-upper;
   // The room's suite admission contract uses the original two floor elevations.
-  // Convert only the Den footprint below the connector, before pose interpolation.
-  const inShaft=(x,z)=>x>=-45 && x<=33 && z>=-40 && z<=front;
+  // Keep the existing wire mapping below -3.2 m for compatibility with the room.
+  const inShaft=(x,z)=>x>=-45 && x<=33 && z>=-40 && z<=front ||
+    BL.pokerGalleryLifts.inBank(x,z);
   const wireY=(x,y,z)=>y>=-3.2 || !inShaft(x,z)?y:
     y>=upper?-3.2+(y+3.2)*4.6/11.2:-7.8+(y-upper)*.5;
   const worldY=(x,y,z)=>y>=-3.2 || !inShaft(x,z)?y:
@@ -64,8 +65,9 @@
   // Keep the whole compass walkable. Conversation groups face each other
   // across the window bays, clear of the central vista and the glass itself.
   const lounges=[cx-19,cx+19],seatZ=38.5,span=(east-west)/10,windowSpan=(east-west)/9;
+  const rearPier=j=>west+j*span+(j===1?.86:j===9?-.86:0);
   for(const y of [upper,lower])for(let j=1;j<10;j++){
-    const x=west+j*span,u=west+j*windowSpan;
+    const x=rearPier(j),u=west+j*windowSpan;
     solids.push(rect(x-.31,x+.31,rear,rear+.57,y));
     if(j<9)solids.push(rect(u-.31,u+.31,front-.59,front,y));
   }
@@ -119,13 +121,13 @@
     if(Math.abs(y-lower)<.4 && inside(x,z))return "Aquarium Lounge";
     return Math.abs(y-upper)<.4?"Upper Poker Gallery":"Lower Poker Gallery";
   };
-  const doorway=(x,r)=>x>west+.4+r && x<west+3-r || x>east-3+r && x<east-.4-r;
+  const doorway=(x,r)=>x>west+.4+r && x<west+6.4-r || x>east-6.4+r && x<east-.4-r;
   const clear=(ax,az,bx,bz,y,r,occupied=null)=>{
     y=floorAt(ax,az,y)===lower?lower:levelAt(y);
     if(y===-Infinity)return false;
     const enters=(az<rear)!==(bz<rear);
     if(enters && !doorway(ax+(bx-ax)*(rear-az)/(bz-az),r))return false;
-    if(Math.min(az,bz)<rear && (!doorway(az<rear?ax:bx,r) || Math.min(az,bz)<rear-1.9+r))return false;
+    if(Math.min(az,bz)<rear && (!doorway(az<rear?ax:bx,r) || Math.min(az,bz)<rear-6+r))return false;
     const wall=Math.abs(bz)>12 ? .33 : .18;
     if(bx<west+wall+r || bx>east-wall-r || bz>front-.34-r || bz<rear+r+.32 && !doorway(bx,r))return false;
     if(y>lower+1 && crossesRim(ax,az,bx,bz,r+.07))return false;
@@ -209,7 +211,7 @@
     add(mesh(deck));
     const brass=M.merge(...rail);brass.tintedMetal=.38;add(mesh(brass));
     yield* BL.buildTasks.pause(slice);
-    // Inlaid brass runners tie the rose to the stair and whale galleries.
+    // Inlaid brass runners tie the rose to the lift and whale galleries.
     // Each tip ends in a split lozenge, leaving the threshold itself flat.
     if(!lite){
       const runner=M.geometry();
@@ -271,17 +273,14 @@
       parts.push(beam([cx+6.94*Math.cos(a),top-.15,6.94*Math.sin(a)],pt,.105,gold),
         beam(pt,[q.x,top-.19,q.z],.14,honey,.78));
     }
-    const steps=[];
-    for(let i=0;i<4;i++){
-      const x=(i-2)*.24,h=(i-1.5)*.17;
-      steps.push(beam([x,h,0],[x+.24,h,0],.064,honey,.9));
-      if(i<3)steps.push(beam([x+.24,h,0],[x+.24,h+.17,0],.064,honey,.9));
-    }
-    const stairs=mesh(M.merge(...steps));
+    const liftSign=mesh(M.merge(...[-1,1].flatMap(k=>[
+      beam([k*.25,-.27,0],[k*.25,.27,0],.05,honey,.9),
+      beam([k*.08,k*.09,0],[k*.25,k*.27,0],.05,honey,.9),
+      beam([k*.42,k*.09,0],[k*.25,k*.27,0],.05,honey,.9)])));
     for(const y of [upper,lower]){
       yield* BL.buildTasks.pause(slice);
       const lid=y+clearance;
-      // Continuous glazing on the four elevations. The stairs pass through
+      // Continuous glazing on the four elevations. The lift lobbies open into
       // the two end bays at the back, between the existing solid jambs.
       for(const x of [west+.09,east-.09]){
         box(x-.025,x+.025,y+.19,lid-.14,rear,front,"#77dadd",windows);
@@ -292,31 +291,31 @@
           box(x-.086,x+.086,y,lid,z-.058,z+.058,gold);
         }
       }
-      for(const [a,b] of [[west,west+.4],[west+3,west+3.3],[east-3.3,east-3],[east-.4,east]])box(a,b,y,lid,rear,rear+.18,green);
+      for(const [a,b] of [[west,west+.4],[west+6.4,west+6.7],[east-6.7,east-6.4],[east-.4,east]])box(a,b,y,lid,rear,rear+.18,green);
       for(const z of [rear+.09,front-.09]){
-        const inset=z<0?3.3:0,a=west+inset,b=east-inset;
+        const inset=z<0?6.7:0,a=west+inset,b=east-inset;
         box(a,b,y+.19,lid-.14,z-.024,z+.024,"#77dadd",windows);
         for(const h of [y,lid-.14])box(a,b,h,h+.14,z-.09,z+.09,green);
         box(a,b,y+.14,y+.20,z-.09,z+.09,gold);
       }
-      for(const x of [west+.4,east-3])box(x,x+2.6,y+3.2,lid,rear,rear+.18,walnut);
-      for(const x of [west+1.7,east-1.7]){
-        add(stairs,x,y+3.7,rear+.23);
+      for(const x of [west+.4,east-6.4])box(x,x+6,y+3.2,lid,rear,rear+.18,walnut);
+      for(const x of [west+3.4,east-3.4]){
+        add(liftSign,x,y+3.7,rear+.23);
         for(const side of [-1,1]){
-          const u=x+side*1.39;
+          const u=x+side*3.09;
           box(u-.08,u+.08,y+4.18,lid,rear+.18,rear+.29,gold);
           parts.push(beam([u,y+8.25,rear+.22],[x,y+11.8,rear+.22],.08,honey,.76),
             beam([u,y+8.25,rear+.22],[x,y+5.8,rear+.22],.08,honey,.76));
         }
         for(const side of [-1,1]){
-          const u=x+side*1.39;
+          const u=x+side*3.09;
           box(u-.08,u+.08,y,y+4.19,rear+.18,rear+.29,gold);
           for(let j=0;j<3;j++){
             const v=x+side*(.31+j*.19);
             box(v-.084,v+.084,y+4.2,y+5.5-j*.28,rear+.18,rear+.24,gold);
           }
         }
-        box(x-1.47,x+1.47,y+4.12,y+4.22,rear+.18,rear+.31,gold);
+        box(x-3.17,x+3.17,y+4.12,y+4.22,rear+.18,rear+.31,gold);
       }
       for(const z of [-22,24,seatZ]){
         // Shallow gold-edged coffers leave the full height above the walking lines.
@@ -421,12 +420,11 @@
     const fan=arch(true),open=arch(false),pier=BL.pokerMarble.column({h:clearance,r:.235});
     for(const y of [upper,lower]){
       for(let j=0;j<10;j++){
-        const x=west+(j+.5)*span;
         if(j<9)add(open,west+(j+.5)*windowSpan,y,front-.19,Math.PI,windowSpan/span);
-        if(j>0 && j<9)add(open,x,y,rear+.21);
+        if(j>0 && j<9)add(open,(rearPier(j)+rearPier(j+1))/2,y,rear+.21,0,(rearPier(j+1)-rearPier(j))/span);
       }
       for(let j=1;j<10;j++){
-        const x=west+j*span;
+        const x=rearPier(j);
         add(pier,x,y,rear+.26);
         if(j<9)add(pier,west+j*windowSpan,y,front-.28);
       }
