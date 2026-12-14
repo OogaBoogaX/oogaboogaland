@@ -2106,12 +2106,12 @@
         <div role="timer"><span></span><b></b></div>
       </div>
       <!-- How the visitor's own blackjack hand went, in the High Rollers warning's shape (blackjack-table.js `callout`). -->
-      <div id="bj-callout" hidden>
+      <div id="bj-callout" popover="manual" hidden>
         <svg aria-hidden="true" viewBox="0 0 48 44" fill="currentColor">
           <path fill-rule="evenodd" d="M8 6a4 4 0 0 1 4-4h18a4 4 0 0 1 4 4v28a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4zm13 8c-3 4-7 7-7 11a4 4 0 0 0 6 3l-1 4h4l-1-4a4 4 0 0 0 6-3c0-4-4-7-7-11z"/>
           <path d="M37 8l7 2a3 3 0 0 1 2 4l-7 26a3 3 0 0 1-4 2l-3-1h3a6 6 0 0 0 6-6V13z" opacity=".6"/>
         </svg>
-        <div role="status"><strong></strong><span></span></div>
+        <div role="status"><strong></strong><span></span><small></small></div>
         <div class="bj-callout-chips"><span>Chips</span><b></b></div>
       </div>
       <div id="blackjack-approach" class="poker-carry" role="group" aria-labelledby="blackjack-approach-title" hidden>
@@ -2165,9 +2165,8 @@
         <div class="poker-seated-actions" role="group" aria-label="Your move">
           <div class="poker-seated-presets" data-bj-seats hidden></div>
           <div class="bj-invited-seat" hidden><span role="status"></span><button type="button" class="poker-primary" data-bj="accept-chair">Take this chair</button></div>
-          <div class="bj-decision" hidden><small data-bj-dealer-card></small><strong data-bj-active-hand></strong><div class="bj-decision-cards"><span data-bj-active-cards></span><b data-bj-active-total></b></div><small data-bj-other-hands></small></div>
           <div class="poker-seated-size"><div class="poker-seated-presets"><button type="button" data-bj-size="min">Min</button><button type="button" data-bj-size="half">½</button><button type="button" data-bj-size="double">2×</button><button type="button" data-bj-size="max">Max</button></div><label><input type="range" data-bj-slider min="10" max="1000" step="2" aria-label="Your bet"><input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" spellcheck="false" data-seated="amount" data-own-escape aria-label="Your bet: type an amount"></label><div class="poker-seated-presets bj-sides" role="group" aria-label="Side bets"><button type="button" data-bj-side="0" aria-pressed="false">Perfect Pairs</button><button type="button" data-bj-side="1" aria-pressed="false">21+3</button></div></div>
-          <div class="poker-seated-buttons" data-bj-moves><button type="button" class="poker-primary" data-bj="bet" aria-keyshortcuts="B">Bet</button><button type="button" class="poker-primary" data-bj="hit" aria-keyshortcuts="H">Hit (H)</button><button type="button" data-bj="stand" aria-keyshortcuts="S">Stand (S)</button><button type="button" data-bj="double" aria-keyshortcuts="D">Double (D)</button><button type="button" data-bj="split" aria-keyshortcuts="P">Split (P)</button><button type="button" data-bj="surrender" aria-keyshortcuts="R">Surrender (R)</button><button type="button" class="poker-primary" data-bj="insure" aria-keyshortcuts="I">Insurance (I)</button><button type="button" data-bj="decline" aria-keyshortcuts="N">No insurance (N)</button></div>
+          <div class="poker-seated-buttons" data-bj-moves><button type="button" class="poker-primary" data-bj="insure" aria-keyshortcuts="I">Insurance (I)</button><button type="button" data-bj="decline" aria-keyshortcuts="N">No insurance (N)</button><button type="button" data-bj="double" aria-keyshortcuts="D">Double (D)</button><button type="button" data-bj="split" aria-keyshortcuts="P">Split (P)</button><button type="button" data-bj="surrender" aria-keyshortcuts="R">Surrender (R)</button><button type="button" class="poker-primary" data-bj="hit" aria-keyshortcuts="H">Hit (H)</button><button type="button" data-bj="stand" aria-keyshortcuts="S">Stand (S)</button><button type="button" class="poker-primary" data-bj="bet" aria-keyshortcuts="B">Bet</button></div>
           <div class="poker-seated-mine">
             <p class="poker-seated-turn" data-bj-status role="status"></p>
             <div class="poker-seated-clock" data-bj-clock data-off><span class="poker-seated-clock-bar"><i></i></span><b></b></div>

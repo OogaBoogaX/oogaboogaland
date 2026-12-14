@@ -474,6 +474,8 @@
         return n.shown !== undefined ? n.position : null;
       },
       shown(id) { return lanes[id].filter(n => n.shown !== undefined).map(n => n.shown); },
+      // Whether every card dealt to a lane has landed, those already being taken off the felt included.
+      down(id) { return lanes[id].every(n => n.shown !== undefined) && held[id].cards.every(c => !c.n || c.n.shown !== undefined); },
       // The cards a lane had landed when they were taken off the felt in round `r` (null if none were taken that round).
       kept(id, r) { const k = held[id]; return k.round !== r ? null : k.cards.map(c => c.n ? c.n.shown : c.value).filter(v => v !== undefined && v !== null); },
       get changed() { return changed; }, get cards() { return cards; }, get riffles() { return riffles; }, get landed() { return landed; } };

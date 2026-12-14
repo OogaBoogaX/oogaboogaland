@@ -25,8 +25,18 @@
     const confirmBet = moves.querySelector('[data-bj="bet"]'), refill = panel.querySelector('[data-bj="refill"]');
     const portraitTray = window.matchMedia("(max-width: 700px) and (orientation: portrait)");
     const say = n => n.toLocaleString("en-US");
-    // The panel's height, for the rows over it to stand clear (style.css, as the poker seat's own).
-    const measure = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (actions.offsetHeight) document.documentElement.style.setProperty("--poker-actions-h", actions.offsetHeight + "px"); }) : null;
+    // The panel's height, for the rows over it to stand clear (style.css, as the poker seat's own). It keeps the tallest it
+    // has been at this width this visit (`reserved`: the betting controls, as a rule), so the moves, the insurance question
+    // and the bet sizes take the same room and the rows over them stay put from phase to phase.
+    let reserved = 0, reservedWidth = 0;
+    const unreserve = () => { reserved = reservedWidth = 0; actions.style.minHeight = ""; };
+    const measure = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+      const h = actions.offsetHeight, w = actions.offsetWidth;
+      if (!h) return;
+      if (w !== reservedWidth) { unreserve(); reservedWidth = w; }
+      if (h > reserved) { reserved = h; actions.style.minHeight = h + "px"; }
+      document.documentElement.style.setProperty("--poker-actions-h", h + "px");
+    }) : null;
     measure?.observe(actions);
     let table = -1, mine = -1, nearby = -1, link = null, live = null, request = -1, busy = false, mode = "first", yaw = 0, pitch = 0;
     let lastLink = "", account = "", closing = false, clock = 0, lastPoll = 0, polling = false, epoch = 0, dead = false;
@@ -241,13 +251,15 @@
       });
       return { box, lines };
     };
-    // The list scrolls once the hands are more than it holds: it keeps the player whose turn it is in sight, else the visitor.
+    // The list scrolls once the hands are more than it holds: it keeps the player whose turn it is in sight, else the visitor,
+    // and of a row of split hands taller than the list the hand being played.
     // (until the visitor scrolls it themselves, as the panel round it settles too: `rowsResized`)
     const rowList = panel.querySelector("[data-bj-rows]");
     let followed = "", followRow = -1;
     const keepInSight = () => {
-      const li = followRow >= 0 && playerRows[followRow].li;
+      let li = followRow >= 0 && playerRows[followRow].li;
       if (!li || li.hidden || rowList.scrollHeight <= rowList.clientHeight) return;
+      if (li.offsetHeight > rowList.clientHeight) li = li.querySelector("[data-turn]") || li;
       const top = li.getBoundingClientRect().top - rowList.getBoundingClientRect().top + rowList.scrollTop, bottom = top + li.offsetHeight;
       if (top < rowList.scrollTop) rowList.scrollTop = top - 4;
       else if (bottom + 6 > rowList.scrollTop + rowList.clientHeight) rowList.scrollTop = bottom + 6 - rowList.clientHeight;
@@ -261,16 +273,25 @@
     rowsResized.observe(rowList);
     const letGo = () => { followRow = -1; };
     for (const kind of ["wheel", "touchstart", "keydown"]) rowList.addEventListener(kind, letGo, { passive: true });
+    // A seated player's row keeps one hand's five empty places between hands, so it stands as tall then as in one.
+    const NO_CARDS = [];
     const paintHands = (s, dealer) => s.seats.forEach((p, j) => {
-      const { box, lines } = playerRows[j].hands, has = !!p?.hands.length;
-      if (box.hidden === has) box.hidden = !has;
-      if (!has) return;
-      const hands = p.hands.length, split = hands > 1, own = j === mine;
+      const { box, lines } = playerRows[j].hands;
+      if (box.hidden === !!p) box.hidden = !p;
+      if (!p) return;
+      const hands = Math.max(1, p.hands.length), split = hands > 1, own = j === mine;
       lines.forEach((o, k) => {
         const out = k >= hands;
         if (o.el.hidden !== out) o.el.hidden = out;
         if (out) return;
         const h = p.hands[k], id = 1 + j*R.HANDS + k;
+        if (!h) {
+          cardRow(o.five, NO_CARDS, 5);
+          if (o.slots !== 5) { o.slots = 5; o.five.style.setProperty("--slots", "5"); }
+          o.el.removeAttribute("data-turn"); text(o.mark, ""); text(o.total, ""); text(o.outcome, ""); o.total.setAttribute("aria-label", "");
+          o.el.setAttribute("aria-label", own ? "Your hand" : (p.name || "Ooga") + "'s hand");
+          return;
+        }
         let cards = dealer.shown(id);
         // A hand settled early (a bust, a blackjack, a surrender) has its cards taken off the felt, but they stay on its row,
         // each as it lands, until the round is over.
@@ -282,40 +303,11 @@
         o.el.toggleAttribute("data-turn", active);
         text(o.mark, active ? "▶" : split ? String(k + 1) : "");
         const sum = cards.length ? total(cards, !!h.done) : "";
-        text(o.total, sum); text(o.outcome, !dealer.busy && h.outcome || "");
+        text(o.total, sum); text(o.outcome, h.outcome && said(dealer, h, k, j) ? h.outcome : "");
         o.total.setAttribute("aria-label", sum ? "Total " + sum.replace(" / ", " or ") : "");
         o.el.setAttribute("aria-label", (split ? "Hand " + (k + 1) + " of " + hands : own ? "Your hand" : (p.name || "Ooga") + "'s hand") + (active ? own ? ", your move" : ", their move" : ""));
       });
     });
-    const decision = panel.querySelector(".bj-decision"), handTitle = decision.querySelector("[data-bj-active-hand]");
-    const handCards = decision.querySelector("[data-bj-active-cards]"), otherHands = decision.querySelector("[data-bj-other-hands]");
-    const upcard = decision.querySelector("[data-bj-dealer-card]"), activeTotal = decision.querySelector("[data-bj-active-total]");
-    const cardName = c => RANKS[c % 13] + SUITS[Math.floor(c / 13)];
-    const showDecision = (s, p, dealer) => {
-      decision.hidden = !p || s.phase !== "players" || s.turn !== mine || !p.hands[s.part];
-      if (decision.hidden) return;
-      const k = s.part, h = p.hands[k], cards = dealer.shown(1 + mine * R.HANDS + k).filter(Number.isInteger);
-      const house = dealer.shown(0)[0];
-      text(upcard, "Dealer " + (Number.isInteger(house) ? cardName(house) : "…"));
-      const title = p.hands.length === 1 ? "Your hand" : "Hand " + (k + 1) + " of " + p.hands.length;
-      text(handTitle, title + " · " + say(h.bet) + " chips");
-      const key = cards.join(",");
-      if (handCards.dataset.cards !== key) {
-        handCards.dataset.cards = key;
-        handCards.replaceChildren(...cards.map(c => {
-          const face = document.createElement("span"); face.textContent = cardName(c);
-          face.dataset.red = String(c >= 13 && c < 39); face.setAttribute("aria-label", BL.pokerCards.label(c)); return face;
-        }));
-      }
-      text(activeTotal, cards.length ? total(cards, h.done) : "Dealing");
-      otherHands.hidden = p.hands.length === 1;
-      if (otherHands.hidden) return;
-      text(otherHands, p.hands.map((other, j) => {
-        if (j === k) return "";
-        const shown = dealer.shown(1 + mine * R.HANDS + j).filter(Number.isInteger);
-        return "H" + (j + 1) + " " + (shown.length ? total(shown, other.done) : "…") + (other.done ? " ✓" : "");
-      }).filter(Boolean).join("   "));
-    };
     const showBoard = (b, cards, name, active = false, done = false, outcome = "") => {
       cardRow(b.five, cards, 5); b.name.textContent = name; b.el.toggleAttribute("data-turn", active);
       const text = total(cards, done); b.total.textContent = outcome ? text + " · " + outcome : text;
@@ -442,21 +434,30 @@
     // How the visitor's own hands went, once each hand's last card is down (as its row says it): one panel for the hands
     // decided together, held CALLOUT_MS. A table opened mid-round calls nothing it already shows (`calledRound` -2).
     const CALLOUT_MS = 3000, callout = document.getElementById("bj-callout"), calloutHead = callout.querySelector("strong");
-    const calloutLine = callout.querySelector("[role=status] span"), calloutChips = callout.querySelector(".bj-callout-chips b");
-    let calledRound = -2, calledMask = 0, calloutUntil = 0;
-    const hideCallout = () => { callout.hidden = true; calloutUntil = 0; };
+    const calloutLine = callout.querySelector("[role=status] span"), calloutExtras = callout.querySelector("[role=status] small"), calloutChips = callout.querySelector(".bj-callout-chips b");
+    let calledRound = -2, calledMask = 0, calledExtras = 0, calloutUntil = 0;
+    // The side bets (settled as the cards come out) and insurance (as its window closes) are decided before any hand: the
+    // first hand called in a round carries them. `calledExtras` counts the ones already said, settled ones being first.
+    const settledExtras = p => { const xs = p.extras || []; let n = 0; while (n < xs.length && xs[n].settled) n++; return n; };
+    const extraSays = x => x.kind + (!x.paid ? " lost" : x.kind === "Insurance" ? " pays 2 to 1" : ": " + x.outcome);
+    // A hand is called once the table's cards have all landed, a bust as soon as its own last card is down.
+    const said = (dealer, h, k, j) => !dealer.busy || h.outcome === "Bust" && dealer.down(1 + j*R.HANDS + k);
+    // (a browser without popovers, Safari before 17, draws it at its z-index under any dialog instead)
+    const popover = "showPopover" in callout;
+    const hideCallout = () => { callout.hidden = true; calloutUntil = 0; if (popover && callout.matches(":popover-open")) callout.hidePopover(); };
     const SAID = { Blackjack: "Pays 3 to 2", Bust: "Over 21", Push: "Your bet comes back", Surrender: "Half your bet back", Forfeit: "You left the hand",
       "Even money": "Paid 1 to 1" };
     const callOut = (s, dealer) => {
       const p = s.seats[mine];
-      let fresh = 0;
-      p?.hands.forEach((h, k) => { if (h.outcome) fresh |= 1 << k; });
-      if (calledRound === -2 || calledRound !== s.round) { calledMask = calledRound === -2 ? fresh : 0; calledRound = s.round; }
-      if (!p?.hands.length || dealer.busy) return;
+      let decided = 0, fresh = 0;
+      p?.hands.forEach((h, k) => { if (h.outcome) { decided |= 1 << k; if (said(dealer, h, k, mine)) fresh |= 1 << k; } });
+      if (calledRound === -2 || calledRound !== s.round) { calledMask = calledRound === -2 ? decided : 0; calledExtras = calledRound === -2 && p ? settledExtras(p) : 0; calledRound = s.round; }
+      if (!p?.hands.length) return;
       fresh &= ~calledMask;
       if (!fresh) return;
       calledMask |= fresh;
-      const hands = p.hands.filter((_, k) => fresh & 1 << k), net = hands.reduce((n, h) => n + h.paid - h.bet, 0);
+      const extras = p.extras.slice(calledExtras, calledExtras = settledExtras(p));
+      const hands = p.hands.filter((_, k) => fresh & 1 << k), net = hands.reduce((n, h) => n + h.paid - h.bet, extras.reduce((n, x) => n + x.paid - x.bet, 0));
       // (the dealer's total only once the round is over: before then the hole card is hidden)
       const house = s.phase === "result" ? R.score(s.dealer) : 0, houseSays = !house ? "" : house > 21 ? ", the dealer busts" : " against the dealer's " + house;
       if (hands.length === 1) {
@@ -468,10 +469,12 @@
         text(calloutHead, net > 0 ? "You win" : net < 0 ? "You lose" : "Even");
         text(calloutLine, p.hands.map((h, k) => fresh & 1 << k ? "Hand " + (k + 1) + " " + h.outcome : "").filter(Boolean).join(" · "));
       }
+      text(calloutExtras, extras.map(extraSays).join(" · "));
       text(calloutChips, (net > 0 ? "+" : net < 0 ? "−" : "") + say(Math.abs(net)));
       callout.dataset.tone = hands.some(h => h.outcome === "Blackjack") && net > 0 ? "gold" : net > 0 ? "win" : net < 0 ? "lose" : "even";
       // (hidden first, so a second call straight after the first starts its pulse again)
       callout.hidden = true; void callout.offsetWidth; callout.hidden = false; calloutUntil = clock + CALLOUT_MS;
+      if (popover && !callout.matches(":popover-open")) callout.showPopover();
     };
     const paint = () => {
       if (table < 0) return;
@@ -495,9 +498,10 @@
       moves.hidden = refill.hidden = !p; size.hidden = !p || !betting;
       for (const b of moves.children) {
         const a = b.dataset.bj;
-        // (insurance has its own two buttons while it is open, and the moves none)
+        // The bottom row is the one to act on in every phase: Bet, then Hit and Stand, with Double, Split and Surrender over
+        // them. Insurance, while it is open, takes the row above those, the moves showing under it not yet to be played.
         const insuring = s?.phase === "insurance";
-        b.hidden = (a === "bet") !== betting || (a === "insure" || a === "decline") !== insuring;
+        b.hidden = (a === "bet") !== betting || (a === "insure" || a === "decline") && !insuring;
         if (a === "bet") continue;
         if (a === "insure") text(b, p?.hands.length && R.score(p.hands[0].cards) === 21 ? "Even money (I)" : "Insurance " + say((p?.hands[0]?.bet || 0) / 2) + " (I)");
         const legal = may(a);
@@ -514,7 +518,6 @@
       pick.hidden = !ready || !s || mine >= 0;
       text(panel.querySelector('[data-bj="leave"]'), p ? "Stand up" : "Walk away");
       paintChair(); showOptions();
-      showDecision(s, ready && p, dealer);
       if (!ready || !s) { text(status, "Connecting"); text(note, link?.refused ? "Connection closed: " + link.refused : "Reaching the live table…"); return; }
       text(panel.querySelector("[data-bj-count]"), s.seats.filter(Boolean).length + " seated" + (listening ? " · " + listening + " listening" : ""));
       s.seats.forEach((_, j) => { seatButtons[j].disabled = !R.canTake(s,j,!link); });
@@ -526,8 +529,8 @@
       text(note, live?.leaving ? "You leave when this round ends." : set?.awaiting ? set.host ? "" : "The host is choosing the table's rules." :
         short ? bring > 0 ? "Top up to bet: the minimum here is " + say(s.rules.min) + "." : live?.afar > 0 ? say(live.afar) + " of your chips are at another table. Stand up there, then top up." : "You have no chips left to bet." :
         !p ? "Choose a seat to play." : s.phase === "insurance" ? p.insure === null ? R.score(p.hands[0].cards) === 21 ?
-          "The dealer shows an ace: take even money, 1 to 1 now, or play on for 3 to 2." : "The dealer shows an ace. Insurance pays 2 to 1 if the dealer has blackjack." :
-          p.insure ? "Insured. The dealer checks once everyone has answered." : "The dealer checks once everyone has answered." : s.phase === "bets" ? (dealer.shuffling ? "Shuffling a new shoe · bets " : "Bets ") + say(s.rules.min) + " to " + say(s.rules.max) + ", in even amounts" :
+          "Even money pays 1 to 1 now, or play on for 3 to 2" : "Insurance pays 2 to 1 on a dealer blackjack" :
+          p.insure ? "Insured · the dealer checks once all have answered" : "The dealer checks once all have answered" : s.phase === "bets" ? (dealer.shuffling ? "Shuffling a new shoe · bets " : "Bets ") + say(s.rules.min) + " to " + say(s.rules.max) + ", in even amounts" :
         s.turn === mine && !dealer.busy ? (split ? "Playing hand " + (s.part+1) + " of " + hands : s.actions.includes("double") ? "Doubling adds " + say(p.hands[s.part].bet) : "") :
         s.shoe?.last ? "The cut card is out: the dealer shuffles after this hand." : "");
     };
@@ -729,7 +732,7 @@
     };
     const close = (lose = false) => {
       invitation = null; seatOffer.hidden = true; if (table >= 0) models[table].markChair(-1);
-      hideCallout(); calledRound = -2;
+      hideCallout(); calledRound = -2; unreserve();
       if (table < 0 || closing) return;
       closing = true; const token = epoch++;
       for (const d of [rulesDialog, leaveDialog]) if (d.open) d.close();
