@@ -353,6 +353,7 @@ test("display names keep what a person chose and nothing that reorders or hides 
   assert.equal(cleanDisplay("  Ooga   Booga  ", "x"), "Ooga Booga");
   assert.equal(cleanDisplay("a\u202eb\u2066c\u200bd\u0000e", "x"), "abcde");
   assert.equal(cleanDisplay("café 🍌", "x"), "café 🍌");
+  assert.equal(cleanDisplay("Zoë \u{1f469}\u200d\u{1f4bb}", "x"), "Zoë \u{1f469}\u200d\u{1f4bb}", "a joined emoji stays whole");
   assert.equal(cleanDisplay("", "login"), "login");
   assert.equal(cleanDisplay(null, "login"), "login");
   assert.equal(cleanDisplay("x".repeat(80), "l").length, 50);

@@ -65,9 +65,21 @@ test("sessions expire at their time and are touched at most every ten minutes", 
   assert.ok(needsTouch({ last_used_at: 100 }, 100 + TOUCH_SECONDS));
 });
 
-test("display names keep the donation character set and 3-24 characters", () => {
+test("display names take Unicode letters and symbols, 3-24 UTF-16 units, never angle brackets or controls", () => {
   assert.equal(sanitizeDisplay("  Ooga   Booga!  "), "Ooga Booga!");
-  assert.equal(sanitizeDisplay("<script>x</script>"), "scriptxscript");
+  assert.equal(sanitizeDisplay("<script>x</script>"), "scriptx/script");
+  assert.equal(sanitizeDisplay("₿itcoin Ooga"), "₿itcoin Ooga");
+  assert.equal(sanitizeDisplay("Zoë 🍌 Ünal"), "Zoë 🍌 Ünal");
+  assert.equal(sanitizeDisplay("Zoe\u0308"), "Zoë", "kept in NFC");
+  assert.equal(sanitizeDisplay("a\u202eb\u200bc"), "abc", "direction and invisible characters dropped");
+  assert.equal(sanitizeDisplay("\u3164\u3164\u3164"), null, "Hangul fillers are blank, not letters");
+  assert.equal(sanitizeDisplay("Oo\u2800\u034f\u115f\u1160\uffa0ga"), "Ooga", "blank symbols and fillers dropped");
+  assert.equal(sanitizeDisplay("Oo\u200dga"), "Ooga", "a joiner inside a word is dropped");
+  assert.equal(sanitizeDisplay("\ufe0f\ufe0f\ufe0f"), null, "variation selectors alone are blank");
+  assert.equal(sanitizeDisplay("Oo\ufe0f\ufe00\u17b4\u180b\u{e0100}ga"), "Ooga", "invisible marks inside a word are dropped");
+  assert.equal(sanitizeDisplay("\u2764\ufe0f Ooga 1\ufe0f\u20e3"), "\u2764\ufe0f Ooga 1\ufe0f\u20e3", "an emoji keeps its U+FE0F");
+  assert.equal(sanitizeDisplay("Zoë \u{1f469}\u200d\u{1f4bb} \u{1f3f3}\ufe0f\u200d\u{1f308} \u{1f469}\u{1f3fd}\u200d\u{1f680}"), "Zoë \u{1f469}\u200d\u{1f4bb} \u{1f3f3}\ufe0f\u200d\u{1f308} \u{1f469}\u{1f3fd}\u200d\u{1f680}", "joined emoji stay whole");
+  assert.equal(sanitizeDisplay("x".repeat(23) + "🍌"), "x".repeat(23), "a cut never splits a surrogate pair");
   assert.equal(sanitizeDisplay("ab"), null);
   assert.equal(sanitizeDisplay(null), null);
   assert.equal(sanitizeDisplay("x".repeat(40)).length, 24);

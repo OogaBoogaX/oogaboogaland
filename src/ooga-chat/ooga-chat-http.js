@@ -25,7 +25,7 @@
   // "pong" without waking, and closes a member silent past 90 s.
   const COMMONS_PATH = "/api/chat/commons", PING_MS = 30000;
   // The Commons' name, saved as the island's display name (the island's rules: 3 to 24 of these characters).
-  const COMMONS_NAME_PATH = "/api/chat/commons/name", NAME_RULE = "Use 3–24 letters A–Z, digits, spaces or _ . , ! ? ' @ # : -";
+  const COMMONS_NAME_PATH = "/api/chat/commons/name", NAME_RULE = "Use 3–24 letters, digits, spaces, punctuation or symbols like ₿.";
   // The public panels' data (#664): the island's cast and Oogatron's reading, for anyone, signed in or not.
   const PUBLIC_PATH = "/api/chat/public/contributors";
   // Voice's signalling (#666, #654): `POST <MEDIA_PATH><op>`, a JSON body naming the audience connection, answered JSON
