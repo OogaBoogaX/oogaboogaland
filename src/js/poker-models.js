@@ -8,8 +8,8 @@
   // Every figure in the room is drawn at the game's scale 1: an Ooga of the roster's middle height (1.04) stands 1.625 m,
   // its hip (the leg's pivot, the root) 0.455 m up, the shin folding when the thigh swings forward to sit. The tables and
   // chairs are built for that body: the felt at FELT_Y and the padded rail's top at RAIL_TOP, the chair's seat at
-  // SEAT_TOP. A seated figure's root stands at `sitY(height)`: SIT_HIP of its height over the seat, where its legs at
-  // the sitting pose's -1.35 just clear the cushion back to the seat's front edge, so they overhang it like lower legs.
+  // SEAT_TOP. `sitY(height)` is the standard body's hip and the height every body reports to the room.
+  // At a poker table `tableSitY` fits the articulated legs to the cushion instead.
   // The dealers and every other clanker in the room stand at DEALER_SCALE, full size: clankers.js's `SCALE`, 1, as on the island.
   const FELT_Y = 0.78, RAIL_TOP = 0.915, SEAT_TOP = 0.47, SIT_HIP = 0.155, DEALER_SCALE = 1;
   const sitY = height => SEAT_TOP + SIT_HIP * height;
@@ -56,6 +56,22 @@
   // STONE_UNDER, by the lathe's radius) at any seat takes that spare back a millimetre at a time. Measured once a
   // figure, sitting, from its own legs and body.
   const SEAT_FRONT = 0.27, SEAT_HALF = 0.39, STONE_UNDER = [[0, 0.52], [0.8, 0.52], [0.9, 0.7], [1, 0.7]];
+  // The two seated thighs mirror each other. After the hip's quarter turn, local z is up
+  // and -y is forward. Measure under the hip, short of the knee, once per shared mesh.
+  const seatHeights = new WeakMap();
+  const tableSitY = cave => {
+    if (!cave.parts.shinR) return sitY(cave.traits.height);
+    const leg = cave.parts.legR.skins.seated, known = seatHeights.get(leg);
+    if (known !== undefined) return known;
+    const v = leg.verts || BL.compactGeometry.storageOf(leg).verts;
+    let bottom = 0;
+    for (let i = 0; i < v.length; i += 3) {
+      if (-v[i + 1] <= SEAT_FRONT / 2) bottom = Math.min(bottom, v[i + 2]);
+    }
+    const y = SEAT_TOP - bottom;
+    seatHeights.set(leg, y);
+    return y;
+  };
   const undersideAt = r => {
     for (let k = 1; k < STONE_UNDER.length; k++) if (r <= STONE_UNDER[k][0]) { const a = STONE_UNDER[k - 1], b = STONE_UNDER[k]; return a[1] + (b[1] - a[1]) * (r - a[0]) / (b[0] - a[0]); }
     return Infinity;
@@ -78,7 +94,7 @@
     const r = cave.root, p = cave.parts, x = r.position.x, y = r.position.y, z = r.position.z, yaw = r.rotation.y, q = r.quaternion;
     const legs = [p.legL, p.legR].filter(Boolean), limbs = [p.legL, p.legR, p.armL, p.armR].filter(Boolean), held = limbs.map(l => [l.geometry, l.rotation.x]);
     sitPose(cave);
-    r.position.x = r.position.z = 0; r.position.y = sitY(cave.traits.height); r.rotation.y = 0; r.quaternion = null;
+    r.position.x = r.position.z = 0; r.position.y = tableSitY(cave); r.rotation.y = 0; r.quaternion = null;
     S.updateWorld(r, null);
     let back = Infinity;
     const body = [], skip = new Set(limbs);
@@ -1466,5 +1482,5 @@
   BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, CHANDELIER_SLOT, HALL_SLOTS, TABLE_K, CARD_K, CARD_W, CARD_L, CHIP_R, BOARD_GAP, BOARD_PITCH, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, EDGE_A, EDGE_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS,
     PLAQUE_HW, PLAQUE_HD, CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, BLACKJACK, ROW_GAP, GAMES, SEATS,
     SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, geometrySteps, card, CARD_LIFT, cardRise, riseCards, build, buildTable, dealerAgent, holidays, walkable, planWalkable, crosses, setLite, nearestClear, setClimber, surfaceAt,
-    chairOut, seatChair, stepChairs, chairHip, seatFwd, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, spectatorLegs, sitPose, standPose };
+    chairOut, seatChair, stepChairs, chairHip, seatFwd, tableSitY, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, spectatorLegs, sitPose, standPose };
 })();

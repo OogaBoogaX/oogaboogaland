@@ -291,20 +291,20 @@
   };
   // Map the authored rings around the knee once per model, keeping the
   // ankle, wraps and toes together. The crew still turns the hip a quarter turn for either seat.
-  const seatedLeg = (stand, side, u) => {
+  const seatedLeg = (stand, side, u, hip) => {
     // Distance from hip, height and reach of the centre, then the up and forward components of
     // the ring's front axis. Compress the inside of the bend so the calf clears the thigh.
     const chair = [
-      [0, 0.07, 0, 0.73, 0], [1.8, 0, 2.16, 0.75, 0],
-      [2.47, -0.18, 3.37, 0.8, 0.17], [2.82, -0.3, 4.05, 0.81, 0.48],
-      [3.03, -0.58, 4.37, 0.68, 0.7], [3.4, -1.24, 4.67, 0.32, 0.91],
+      [0, 0.16, 0, 0.8, 0], [1.8, 0.22, 2.16, 0.88, 0],
+      [2.47, 0.02, 3.37, 0.94, 0.17], [2.82, -0.19, 4.05, 0.9, 0.48],
+      [3.03, -0.52, 4.37, 0.73, 0.7], [3.4, -1.24, 4.67, 0.32, 0.91],
       [3.68, -1.72, 4.78, 0.12, 0.98], [4.33, -3.02, 4.94, 0.04, 1],
       [4.77, -3.93, 5.02, 0, 1], [5.03, -4.56, 5.05, 0, 1]
     ];
     const high = side > 0;
     const ground = [
-      [0, 0.08, 0, 0.73, 0], [1.77, high ? 0.97 : 0.41, 1.73, 0.83, -0.29],
-      [2.82, high ? 1.61 : 0.77, 2.7, 0.9, -0.18], [3.4, high ? 1.77 : 0.88, 3.25, 0.94, 0.08],
+      [0, 0.16, 0, 0.8, 0], [1.77, high ? 0.97 : 0.41, 1.73, 0.99, -0.29],
+      [2.82, high ? 1.61 : 0.77, 2.7, 1.05, -0.18], [3.4, high ? 1.77 : 0.88, 3.25, 0.99, 0.08],
       [3.86, high ? 1.65 : 0.85, 3.71, 0.96, 0.27], [4.33, high ? 1.52 : 0.81, 4.19, 0.94, 0.34],
       high ? [5.03, 1.09, 5.03, 0.8, 0.6] : [5.03, 0.83, 5.25, 0.93, 0.368]
     ];
@@ -325,11 +325,14 @@
           reach = ankle[2] + (d - ankle[0]) * ankle[3] + z * ankle[4];
         }
         reach += rows === ground ? Math.min(1, Math.max(0, d / 5)) : 0.48 * Math.min(1, Math.max(0, d / 3.4));
-        // On the ground let the knees open a little, with the ankles inside the supporting hands.
-        const x = v[i] / u + (rows === ground ? side * 0.26 * Math.max(0, 1 - Math.abs(d - 3.25) / 2) : 0);
+        // Widen from the inner thigh so the cloth still fits. Taper back to the original knee.
+        const thigh = 0.15 * Math.max(0, 1 - Math.abs(d - 1.7) / 1.7);
+        const open = rows === ground ? 0.26 * Math.max(0, 1 - Math.abs(d - 3.25) / 2) : 0;
+        const x = (v[i] * (1 + thigh) + side * hip * thigh) / u + side * open;
         v[i] = (x * c + reach * s) * u;
         v[i + 1] = (x * s - reach * c) * u;
-        v[i + 2] = y * u;
+        // The ground seat puts the hip 0.08 of the body's height above the grass.
+        v[i + 2] = (rows === ground ? Math.max(-16 * 0.08, y) : y) * u;
       }
       return { ...stand, verts: v };
     };
@@ -352,7 +355,7 @@
     for (const side of [-1, 1]) {
       const key = side < 0 ? "R" : "L", leg = parts["leg" + key], whole = side < 0 ? body.leg : body.legL;
       const thigh = geometry(), calf = geometry(), foot = geometry(), toes = geometry(), knee = 3.4 + thighExtra, ankle = 5.98 + extra;
-      leg.skins = seatedLeg(whole, side, u);
+      leg.skins = seatedLeg(whole, side, u, body.legX);
       const v = whole.verts;
       for (let i = 1; i < v.length; i += 3) {
         const d = -v[i] / u;
@@ -414,31 +417,113 @@
     }
     // The buckle stays fixed. The trim and the two halves of the long panel share a single hinge.
     const g = body.torso, solid = geometry(), front = geometry(), back = geometry(), left = geometry(), right = geometry();
+    const sides = geometry(), fringe = [[], []];
     for (const [i, f] of g.faces.entries()) {
       let dest = solid;
       if (i >= g.flap && i < g.buckle) dest = front;
       if (i >= g.fringe && i < g.belt) {
         let x = 0, z = 0;
         for (const ix of f.i) { x += g.verts[3 * ix]; z += g.verts[3 * ix + 2]; }
-        if (z > f.i.length * u * 1.4) dest = x > 0 ? left : right;
-        else if (z < -f.i.length * u * 1.4) dest = back;
+        x /= f.i.length * u;
+        z /= f.i.length * u;
+        if (z < -1.4) dest = back;
+        else {
+          dest = z > 1.4 ? (x > 0 ? left : right) : sides;
+          // fur emits the outer and inner face of each point together, undercoat first.
+          if ((i - g.fringe) % 2 === 0) {
+            const angle = Math.atan2(Math.abs(x), z);
+            fringe[x > 0 ? 1 : 0].push({ f, angle });
+          }
+        }
       }
       piece(g, dest, f);
     }
-    parts.torso.skins = { rest: g, moving: solid };
-    // Seated cloth follows the top of the bent thighs and falls over the knees. Keep the
-    // original depth between layers, including the gold and jade stripes on the front.
-    const seam = 0.51;
-    const lap = (geo, ground) => {
-      const v = geo.verts.slice();
-      for (let i = 0; i < v.length; i += 3) {
-        const x = v[i] / u, drop = 0.67 - seam - v[i + 1] / u;
-        const height = ground ? 2.47 + Math.min(1.25, Math.abs(x)) * (x > 0 ? 0.87 : 0.24) : 1.81;
-        const y = height - drop * (ground ? 0.1 : 0.17);
-        v[i + 1] = (y - seam + (geo === front ? 0.12 : 0)) * u + v[i + 2];
-        v[i + 2] = (drop * 0.94 - 0.05) * u;
+    // The side pieces hang still during a stride. When seated they turn with the front
+    // fringe, leaving just the belt and trunk on the torso.
+    parts.torso.skins = { rest: g, moving: BL.models.merge(solid, sides), seated: solid };
+    const seam = 0.51, lapZ = 2.35;
+    const wrapThigh = (side, ground) => {
+      const mesh = geometry(), width = body.legX / 1.79, high = side > 0;
+      const pieces = fringe[high ? 1 : 0], count = pieces.length / 2;
+      // From centre front to the back of the hip. Each seam runs over the top of
+      // the thigh, around its bevel, then down the side. Both layers follow it.
+      const y = ground ? (high ? 3.65 : 2.78) : 1.94;
+      const crest = ground ? 3.23 : 3.61, edge = ground ? 3.88 : 4.28;
+      const waist = [[0, y - 0.37, 1.8], [1.68, y - 0.12, 1.8], [3, 1.63, 0.86],
+        [3.42, 1.44, 0.44], [3.58, 1.14, -0.5], [3.58, 1.14, -1.56]];
+      const bend = [[0.42, y - 0.19, 2.48], [1.8, y + 0.04, 2.48], [crest, y + 0.03, 2.35],
+        [ground ? 4.15 : 4.37, y - 0.51, 2.22], [4.03, 1.28, 0.82], [3.74, 0.51, -1.56]];
+      const hem = [[0.79, y - 0.1, 3.61], [1.99, y, 3.61], [crest, y - 0.05, 3.56],
+        [edge, y - 0.93, 3.15], [4.17, 0.25, 1.17], [3.78, -0.56, -1.56]];
+      for (let layer = 0; layer < 2; layer++) {
+        const row = pieces.slice(layer * count, (layer + 1) * count);
+        row.sort((a, b) => a.angle - b.angle);
+        const lift = layer * 0.08;
+        const at = (line, i) => {
+          const [x, h, z] = line[i];
+          return [x + (i >= 3 ? lift : 0), h + (i <= 2 ? lift : 0), z];
+        };
+        for (let i = 0; i < count; i++) {
+          const { f } = row[i], color = f.color;
+          const a = at(hem, i), b = at(hem, i + 1), c = at(bend, i), d = at(bend, i + 1);
+          const length = (1.2 - g.verts[3 * f.i[2] + 1] / u) * 0.33 - layer * 0.28;
+          const tip = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+          tip[1] -= length * (i === 0 ? 0.23 : i < 3 ? 0.33 : 1);
+          if (i < 3) {
+            tip[2] += length;
+            if (i === 2) tip[0] -= ground ? 0.32 : 0.14;
+          } else tip[0] += i === 3 ? 0.17 : 0.05;
+          BL.heroBody.both(mesh, [at(waist, i), c, d, at(waist, i + 1)], color);
+          BL.heroBody.both(mesh, [c, a, b, d], color);
+          BL.heroBody.both(mesh, [a, tip, b], color);
+        }
       }
-      return { ...geo, verts: v };
+      return BL.models.moved(fitted(mesh, 1, side * width, u, u), 0, -seam * u, -lapZ * u);
+    };
+    // Two shallow bends roll the panel down between the thighs. Cut its stripes on
+    // the same lines as the cloth, once for both sitting poses.
+    const lapSkins = (geo) => {
+      const v = geo.verts.slice(), fold = [], { lerp } = BL.math;
+      for (let i = 0; i < v.length; i += 3) {
+        v[i + 1] = 0.67 - seam - v[i + 1] / u;
+        fold.push(v[i + 1] - 1.2 * Math.abs(v[i] / u));
+      }
+      const start = 0.55, end = 1.55;
+      let faces = geo.faces;
+      for (const line of [start, end]) {
+        const cut = geometry();
+        for (const f of faces) {
+          const top = [], down = [];
+          let a = f.i[f.i.length - 1];
+          for (const b of f.i) {
+            if ((fold[a] - line) * (fold[b] - line) < 0) {
+              const t = (line - fold[a]) / (fold[b] - fold[a]), edge = fold.length;
+              for (let j = 0; j < 3; j++) v.push(lerp(v[3 * a + j], v[3 * b + j], t));
+              fold.push(line);
+              top.push(edge); down.push(edge);
+            }
+            if (fold[b] <= line) top.push(b);
+            if (fold[b] >= line) down.push(b);
+            a = b;
+          }
+          if (top.length >= 3) face(cut, top, f.color, f);
+          if (down.length >= 3) face(cut, down, f.color, f);
+        }
+        faces = cut.faces;
+      }
+      const lap = (ground) => {
+        const verts = v.slice();
+        for (let i = 0; i < v.length; i += 3) {
+          const x = v[i] / u, drop = v[i + 1], d = fold[i / 3];
+          const bend = (Math.max(0, d - start) + Math.max(0, d - end)) * 0.5;
+          const height = ground ? 2.7 + Math.min(1.25, Math.abs(x)) * (x > 0 ? 0.87 : 0.24) : 2.06;
+          const y = height - drop * (ground ? 0.1 : 0.17) - bend * 0.76;
+          verts[i + 1] = (y - seam + 0.12) * u + v[i + 2];
+          verts[i + 2] = (drop * 0.94 - 0.05 - bend * 0.48) * u;
+        }
+        return { ...geo, verts, faces };
+      };
+      return { moving: geo, seated: lap(false), ground: lap(true) };
     };
     // A common seam under the buckle keeps the two layers in order through the swing.
     const hang = (key, geo, z) => {
@@ -452,11 +537,15 @@
       const node = pivot(parts.torso, key, BL.models.moved(geo, 0, -seam * u, -z * u), seam, z);
       node.surface = true;
       node.visible = false;
-      if (z > 0) node.skins = { moving: geo, seated: lap(geo, false), ground: lap(geo, true) };
+      if (geo === front) node.skins = lapSkins(geo);
+      if (geo === left || geo === right) {
+        const side = geo === left ? 1 : -1;
+        node.skins = { moving: geo, seated: wrapThigh(side, false), ground: wrapThigh(side, true) };
+      }
     };
-    hang("loin", front, 2.35);
-    hang("fringeL", left, 2.35);
-    hang("fringeR", right, 2.35);
+    hang("loin", front, lapZ);
+    hang("fringeL", left, lapZ);
+    hang("fringeR", right, lapZ);
     hang("fringeBack", back, -2.23);
   };
 
@@ -490,7 +579,9 @@
   };
   const drape = (parts, right, left, back, pose = "moving") => {
     const loose = pose !== "stand";
-    parts.torso.geometry = loose ? parts.torso.skins.moving : parts.torso.skins.rest;
+    const torso = parts.torso.skins;
+    // Previously baked frames carry the side fringe on the moving torso in both seats.
+    parts.torso.geometry = !loose ? torso.rest : pose === "moving" ? torso.moving : torso.seated || torso.moving;
     parts.fringeR.visible = parts.fringeL.visible = parts.fringeBack.visible = parts.loin.visible = loose;
     if (!loose) return;
     parts.loin.geometry = parts.loin.skins[pose];

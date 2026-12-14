@@ -3065,7 +3065,7 @@
     if (avatar.camp.seat?.kind === "spectator") people.standPlayer(avatar);
     const p = pokerPlaces[selected], s = BL.pokerModels.SEATS[index], hip = BL.pokerModels.chairHip(index, gameTables[selected].chairAt[index], BL.pokerModels.seatFwd(avatar), HIP);
     avatar.root.position.x = p.x + hip.x; avatar.root.position.z = p.z + hip.z;
-    avatar.root.position.y = (p.y || 0) + BL.pokerModels.sitY(avatar.traits.height); avatar.root.rotation.y = s.yaw;
+    avatar.root.position.y = (p.y || 0) + BL.pokerModels.tableSitY(avatar); avatar.root.rotation.y = s.yaw;
     pilot.controls.reset(); pilot.setActive(false); seated = true; watching = false; heroChair = index >= 0 ? selected * 9 + index : -1;
     document.body.dataset.pokerSeated = "true";
     seatView = view; if (seatView !== "2d") lastThree = seatView;
@@ -3376,7 +3376,7 @@
         // At the game's scale 1, as every Ooga, its hip over the seat as the visitor's sits, on its chair where it stands.
         BL.pokerModels.sitPose(actor);
         const hip = BL.pokerModels.chairHip(j, view.chairAt[j], BL.pokerModels.seatFwd(actor), HIP);
-        actor.root.position.x = hip.x; actor.root.position.z = hip.z; actor.root.position.y = BL.pokerModels.sitY(traits.height);
+        actor.root.position.x = hip.x; actor.root.position.z = hip.z; actor.root.position.y = BL.pokerModels.tableSitY(actor);
         actor.root.rotation.y = slot.yaw;
         // A cast member's item stays in hand (its dress hides the club when it carries none).
         if (actor.parts.club && !bot && !figure) actor.parts.club.visible = false;
@@ -3404,6 +3404,7 @@
     const i = (heroChair / 9) | 0, j = heroChair - i * 9, t = pokerPlaces[i];
     const hip = BL.pokerModels.chairHip(j, gameTables[i].chairAt[j], BL.pokerModels.seatFwd(avatar), HIP);
     avatar.root.position.x = t.x + hip.x; avatar.root.position.z = t.z + hip.z;
+    avatar.root.position.y = (t.y || 0) + BL.pokerModels.tableSitY(avatar);
   };
   // The panel's face at each seat of the selected table, from one record a seat reused every update: the visitor's
   // own Ooga, else a live player's own Ooga when they sit there as themselves, else the figure seated there (a bot's
@@ -4770,6 +4771,7 @@
         const t=Math.floor(k/9), table=pokerPlaces[t], hip=BL.pokerModels.chairHip(k%9,gameTables[t].chairAt[k%9],BL.pokerModels.seatFwd(cave),HIP);
         // Square to its chair, whatever yaw its pose carried (a pose sent mid-walk to the chair faces the way it walked).
         cave.root.position.x=table.x+hip.x; cave.root.position.z=table.z+hip.z; cave.root.rotation.y=BL.pokerModels.SEATS[k%9].yaw;
+        cave.root.position.y = (table.y || 0) + BL.pokerModels.tableSitY(cave);
         seatPose(cave,k,rec);
         // Their peek rides their pose as a flag, eased by the near-table pass, which bends their cards (paper side
         // toward everyone else); the reach is drawn here, settled once it lets go, before the shuffle's fist.
@@ -5186,7 +5188,9 @@
       if (visual && drivenHere === avatar && seated && shuffleOn) visual[3] |= BL.pokerChipShuffle.BIT;
       // Seated, the turn of the head goes where an aim's would (nothing aims at a table): `seatHead`'s, for the others' pages.
       if (visual && drivenHere === avatar && seated) visual[2] = Math.round(avatar.parts.head.rotation.y * 100);
-      BL.net.sendPose(p.x, BL.pokerBasement.wireY(p.x,p.y-drivenHere.baseY,p.z), p.z, drivenHere.root.rotation.y, null, BL.crew.jetFlags(drivenHere), 0, visual, onChaise()?chaiseRest:0); BL.net.setHealth(drivenHere.health.value, drivenHere.health.stunned); }
+      // Keep the room's chair height on the wire. The fitted hip minus standing leg length can put V2 below the seat band.
+      const y = drivenHere === avatar && seated && heroChair >= 0 ? (pokerPlaces[(heroChair / 9) | 0].y || 0) + BL.pokerModels.sitY(avatar.traits.height) : p.y;
+      BL.net.sendPose(p.x, BL.pokerBasement.wireY(p.x,y-drivenHere.baseY,p.z), p.z, drivenHere.root.rotation.y, null, BL.crew.jetFlags(drivenHere), 0, visual, onChaise()?chaiseRest:0); BL.net.setHealth(drivenHere.health.value, drivenHere.health.stunned); }
     if (drivenHere && !leaving && !liftRide && !loungeChair && !seated && !blackjack.active) {
       const p = drivenHere.root.position;
       if (salon === 0 || roofLevel() && BL.pokerSalons.onDeck(p.x, p.z))
