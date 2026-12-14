@@ -29,8 +29,8 @@
 // the rules' snapshot (`stateFor`), never put in the rules, so it bumps no version and voids no move in flight.
 //
 // A page sends `sit { seat }` (signed in only; an empty chair at once, a hand under way or not, as is an NPC's who is out of
-// the hand; one playing it, at the next one's start), `stand` (at once unless dealt into the hand under way, else at the next hand's
-// start, its remaining turns checked or folded at once, until a `sit` takes it back), `refill` (back to the table's starting stack between hands) and `act { a, n, h, v }` (fold, check, call, or raise to `n`, in hand
+// the hand; one playing it, at the next one's start), `stand` (release the seat and cash out at once, folding any hand
+// in play and leaving committed chips in its pot), `refill` (back to the table's starting stack between hands) and `act { a, n, h, v }` (fold, check, call, or raise to `n`, in hand
 // `h`, chosen at the table's version `v`). An act whose version is not the table's now is refused, so a repeated tap or a
 // late message never plays a later turn (the seat that closes a street often opens the next); the page hears a refusal
 // as the state again with `you.ack` set to that version, and holds its buttons until then. One token bucket, POKER.
@@ -51,8 +51,9 @@
 // alarm is set. A page that comes back finds the clocks where they would have been.
 //
 // Kept tables: a public table someone opens (`openTable`) is `kept`. Its last player gone, it keeps its rules and its
-// NPCs' chips, and its NPCs play on, on alarms while nobody follows it (`wakeAt`), for as long as the island room says
-// anyone is in the Ember Den (`den`, asked by game-host.js on each of those alarms). The next to sit hosts it as it
+// NPCs' chips, and sleeps where it stood while nobody follows it, as an NPC-only hand does: a table nobody watches
+// plays nothing, since every alarm it played on was a billed wake. Every DEN_CHECK_MS an alarm asks the island room
+// whether anyone is still in the Ember Den (`den`, game-host.js), and nothing else. The next to sit hosts it as it
 // stands. With nobody in the Ember Den and nobody seated, it goes back to the practice tables' own (`unkeep`).
 //
 // Chips: free, one total a player, kept in the Worker's database (poker-bank.js) between sessions and across tables. The
@@ -106,6 +107,8 @@ export const TABLE_COUNT = RULES.TABLES;
 export const VENUES = Object.freeze(Array.from({ length: TABLE_COUNT }, (_, i) => `table-${i + 1}`));
 const SEATS = RULES.SEATS, BUY_IN = RULES.BUY_IN, MAX_STACK = 1000000000;
 export const TICK_MS = 500, ACTION_MS = 15000, BANK_MS = 30000, BANK_REFILL_MS = 5000, BANK_EVERY = 5;
+// How often a kept table nobody follows asks whether anyone is still in the Ember Den.
+export const DEN_CHECK_MS = 5 * 60000;
 export const HAND_GAP_MS = RULES.PACES[0] * 1000, FIRST_DEAL_MS = 2000, AWAY_MS = 30000, SIT_OUT_MS = 600000, EMPTY_MS = 120000, SETUP_MS = 60000, DEBTS = 4;
 // An NPC's think time by the spot, ms (#959): an easy fold or check, a call, and a raise, an all in or a river call;
 // now and then a tank on a big spot. Every range ends inside ACTION_MS, so no NPC ever times out.
@@ -133,6 +136,7 @@ const parse = (m, high = false) => {
     return { t: "setup", blinds: m.blinds, act: m.act, bots: m.bots, stack: m.stack, ...(Number.isInteger(m.pace) && m.pace >= 0 && m.pace < RULES.PACES.length ? { pace: m.pace } : null) };
   }
   if (m.t === "plan") return m.plan === "post" || m.plan === "wait" ? { t: "plan", plan: m.plan, chips: Number.isSafeInteger(m.chips) && m.chips > 0 && m.chips <= MAX_STACK ? m.chips : 0 } : null;
+  if (m.t === "stand" && m.h !== undefined) return Number.isSafeInteger(m.h) && m.h >= 0 ? { t: "stand", h: m.h } : null;
   if (m.t === "balance" || m.t === "stand" || m.t === "refill" || m.t === "sitout" || m.t === "back" || m.t === "walk" || m.t === "show" || m.t === "deal") return { t: m.t };
   if (m.t === "move") return Number.isInteger(m.seat) && m.seat >= 0 && m.seat < RULES.SEATS ? { t: "move", seat: m.seat } : null;
   if (m.t === "act") {
@@ -435,7 +439,8 @@ const create = (now, env, name = "") => {
   };
   const standUp = (q) => {
     const stack = stackOf(q);
-    rules.leave(q.seatId);
+    if (rules.playing) rules.quit(q.seatId);
+    else rules.leave(q.seatId);
     pay(q, stack);
     q.standing = false; q.walking = false; q.out = 0; q.outAt = 0; q.look = false; q.moveTo = -1;
     if (q.id === setup.host) rehost();
@@ -534,6 +539,8 @@ const create = (now, env, name = "") => {
   const topUps = () => { for (const q of people.values()) if (q.due && seatOf(q) >= 0) { const got = q.due; q.due = 0; rules.topUp(q.seatId, got, setup.stack); } };
   const handEnded = (now) => {
     live = false;
+    // An empty table may never deal again. Apply a reset deferred by its last hand now.
+    if (setup.reset) applySetup();
     topUps();
     // (a runout's waits come before the result is shown, so the gap is counted past them: the result gets its time)
     nextHandAt = now + RULES.PACES[setup.pace] * 1000 + shown.paused;
@@ -765,11 +772,22 @@ const create = (now, env, name = "") => {
         rules.choose(q.seatId, m.plan);
         return true;
       }
-      if (m.t === "stand") {
+      if (m.t === "stand" || m.t === "suite-evict") {
+        // A suite host revoking access cannot force another player's hand to forfeit.
+        // Their socket closes now. The table checks or folds on turn and cashes out after the hand.
+        if (m.t === "suite-evict" && dealtIn(q)) {
+          q.standing = true;
+          if (turn.id === q.seatId) turn.dueAt = at;
+          return true;
+        }
         if (!seated) { const asked = q.pending !== NONE; q.pending = NONE; return asked; }
-        if (!dealtIn(q)) { still(() => standUp(q)); dealNow(at); return true; }
-        q.standing = true;
-        if (turn.id === q.seatId) turn.dueAt = at;
+        const before = rules.snapshot(null);
+        if (m.h !== undefined && m.h !== before.hand) return true;
+        standUp(q);
+        const after = rules.snapshot(null);
+        if (before.turn === after.turn && before.phase === after.phase && turn.version === before.version) turn.version = after.version;
+        afterChange(at);
+        dealNow(at);
         return true;
       }
       // A hand over with the player's cards face down: they may show them to the table (the rules' `show`).
@@ -793,7 +811,7 @@ const create = (now, env, name = "") => {
         return true;
       }
       // Sitting out to walk the Ember Den, the seat held SIT_OUT_MS (`keptOut`): at once between hands; in one, the hand
-      // given up as a stand's is (checked where it may be, else folded, at once on its turn: `walking`) and the seat
+      // checked where it may be, else folded, at once on its turn (`walking`), and the seat
       // sat out from the next deal.
       if (m.t === "walk") {
         if (!seated || q.look) return false;
@@ -838,7 +856,7 @@ const create = (now, env, name = "") => {
       for (let guard = 0; guard < 64; guard++) {
         if (!rules.playing) {
           // Woken with nobody here (`wakeAt`): the hand is over, and no other is dealt.
-          if (!connected && !(setup.kept && den)) break;
+          if (!connected) break;
           // A host gone while choosing the rules stands, their chair left empty: the choice passes to the person seated
           // longest (`rehost`), or with nobody seated the table is its NPCs' again. Nothing is dealt until a host chooses.
           if (setup.awaiting) {
@@ -864,6 +882,8 @@ const create = (now, env, name = "") => {
           afterChange(at);
           continue;
         }
+        // (a hand nobody but NPCs is dealt into sleeps while nobody follows the table, even woken for the den's check)
+        if (!connected && !peopleInHand()) break;
         syncTurn(at);
         if (turn.seat < 0 || at < turn.dueAt) break;
         if (!play(at)) continue;
@@ -896,13 +916,9 @@ const create = (now, env, name = "") => {
     /** When a hand a person is dealt into next comes due while nobody follows the table, or a seat is let go there (the host's alarm), else 0. */
     wakeAt(at) {
       if (connected) return 0;
-      // (a kept table plays on while anyone is in the Ember Den: its next turn or deal)
-      if (setup.kept && den && !setup.awaiting) {
-        if (!rules.playing) return Math.max(Math.min(nextHandAt || at, releaseAt()), 1);
-        syncTurn(at);
-        return Math.max(Math.min(turn.seat >= 0 ? turn.dueAt : at + TICK_MS, releaseAt()), 1);
-      }
-      if (!peopleInHand()) { const due = releaseAt(); return due < Infinity ? Math.max(due, 1) : 0; }
+      // (a kept table sleeps, woken only to ask after the Ember Den every DEN_CHECK_MS)
+      const check = setup.kept && den && !setup.awaiting ? at + DEN_CHECK_MS : Infinity;
+      if (!peopleInHand()) { const due = Math.min(releaseAt(), check); return due < Infinity ? Math.max(due, 1) : 0; }
       syncTurn(at);
       return turn.seat >= 0 ? Math.max(turn.dueAt, 1) : at;
     },

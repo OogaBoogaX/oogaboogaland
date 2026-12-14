@@ -29,11 +29,10 @@ banana chips.
   beside the sticks, and the seat card's extra line on the narrowest seats.
 - **Walk the floor** opens a confirmation for seated players. Stay at table
   dismisses it. Leaving returns the player to the aisle and releases the chair.
-  A live departure during a hand finishes through the connected worker.
   Spectators can walk away immediately.
 - **Leave:** Table options contains a separate Leave seat control. Practice
-  can check/fold remaining turns and leave after settlement; live play requires
-  waiting between hands. Walking never silently submits a poker action.
+  and casino tables show the chips at risk before a mid-hand departure. Confirming
+  folds even an all-in hand. Committed chips stay in the pot and the rest cash out.
 
 The selected table sets the artwork, title, crest, rail, seat and control palette in practice and live play. Each surface follows its matching floor table. The hosted site fetches the selected picture when the table opens. The single-file build embeds all ten.
 

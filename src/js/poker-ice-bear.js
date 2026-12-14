@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,rgb=BL.math.hexToRgb,radius=BL.pokerFloor.MEDALLIONS[0].r,scale=2.54;
-  const topY=.54,mountZ=-.16,ice="#89c0d2";
+  const topY=.54,mountZ=-.16,ice="#86d8e7";
   const model=M.variants(lite=>{
     const step=lite?.052:.026,ox=-.988,oy=.22,oz=-1.066;
     const nx=Math.ceil(1.976/step)+1,ny=Math.ceil(2.20/step)+1,nz=Math.ceil(2.44/step)+1;
@@ -149,8 +149,28 @@
     // carving planes continue through the feet. Flat rings keep the cap level.
     const bottomY=.012,wall=[[radius-.10,bottomY],[radius,.08],[radius,.16],[radius-.13,.22],
       [radius-.16,.27],[radius-.08,.33],[radius-.08,.47],[radius-.19,topY]];
-    const profile=[[0,bottomY],[radius-.16,bottomY],...wall,[radius-.25,topY],[0,topY]];
-    const plinth=M.lathe({profile:profile.map(([r,y])=>[r/scale,soleY+(y-topY)/scale]),segments:lite?24:64,color:ice});
+    const segments=lite?32:64,profile=[[0,bottomY],[radius-.16,bottomY],...wall,
+      [radius-.24,topY],[radius-.27,topY-.026],[radius-.30,topY],[radius-.58,topY],[0,topY]];
+    const plinth=M.lathe({profile:profile.map(([r,y])=>[r/scale,soleY+(y-topY)/scale]),segments,color:ice});
+    // Cut opposing facets into the ice belt itself. Each lozenge touches
+    // its neighbours at the middle of the belt, leaving both bevels intact.
+    const band=profile.findIndex(p=>p[1]===.33)*segments;
+    plinth.faces.splice(band,segments);
+    const facet=(a,b,c,color)=>M.face(plinth,[a,b,c],rgb(color));
+    for(let k=0;k<segments;k+=2){
+      const a=band+k,b=band+(k+1)%segments,c=band+(k+2)%segments;
+      const l=M.pushVert(plinth,plinth.verts[a*3],soleY+(.40-topY)/scale,plinth.verts[a*3+2]);
+      const r=M.pushVert(plinth,plinth.verts[c*3],soleY+(.40-topY)/scale,plinth.verts[c*3+2]);
+      const d=1-.069/(radius-.08);
+      const pit=M.pushVert(plinth,plinth.verts[b*3]*d,soleY+(.40-topY)/scale,plinth.verts[b*3+2]*d);
+      facet(a,l,b,ice);facet(l,a+segments,b+segments,ice);
+      facet(b,r,c,ice);facet(b+segments,c+segments,r,ice);
+      facet(b,l,pit,"#7cc5d8");facet(l,b+segments,pit,"#b4efff");
+      facet(b+segments,r,pit,"#97d6e4");facet(r,b,pit,"#6196bd");
+    }
+    // Shallow radial flutes run up to the scored line on the flat rim.
+    const groove=(profile.length-3)*segments;
+    for(let k=0;k<segments;k+=2)plinth.verts[(groove+k)*3+1]-=.032/scale;
     M.moved(plinth,0,0,-mountZ/scale);
     // Keep the same signed distances for the camera and the optical atlas, one byte per cell.
     const distances=new Int8Array(field.length);
@@ -196,7 +216,7 @@
       skin.imageSurface=plinth.imageSurface={canvas,owner:skin,rect:[0,0,1,1],smooth:true,curve:[-4,step,columns],
         atlasMin:[x0,y0,oz],atlasMax:[w,h,nz],version:1};
     }
-    skin.smooth=plinth.smooth=claws.smooth=true;
+    skin.smooth=claws.smooth=true;
     for(const g of [skin,plinth,claws]){
       g.carvedIce=true;g.glassGrazing=.70;g.glassOpacity=g===claws?.69:.74;
     }
@@ -207,7 +227,8 @@
     // The glass pass follows scene order. Draw the plinth before the paws resting on it.
     const cast=model(lite),mount=add(pedestal,cast.plinth,0,topY-cast.soleY*scale,mountZ);
     mount.scale.x=mount.scale.y=mount.scale.z=scale;
-    for(const mesh of cast.meshes)add(mount,mesh);
+    const carving=add(mount,cast.meshes[0]);
+    add(mount,cast.meshes[1]);
     const quote=BL.pokerHall.floatingQuote(deck,0,6.36,z);
     let cosine=1,sine=0;
     // World-space heights. A finite head asks whether the body intersects the
@@ -258,10 +279,13 @@
       medium.max[2]=p.z+reach(x,y,lz,-sine,0,cosine,depth);
       return medium;
     };
-    const update=(yaw,snap,now,camera)=>{
+    const update=(yaw,snap,now,camera,blockAge=Infinity)=>{
+      // A single wash of blue light, driven by the same clock as the vault.
+      const pulse=blockAge<3200?Math.sin(Math.PI*blockAge/3200):0;
+      carving.glow=mount.glow=1+1.6*pulse;
       pedestal.rotation.y=yaw;cosine=Math.cos(yaw);sine=Math.sin(yaw);
-      // The quote runs along local +x on the bull. The bear's nose points along +z.
-      quote(snap,now,camera,yaw-Math.PI/2);
+      // The bear faces local +z. Put BTC / USD on its right-facing profile.
+      quote(snap,now,camera,yaw+Math.PI/2);
     };
     return {pedestal,surfaceAt,iceAt,update};
   };

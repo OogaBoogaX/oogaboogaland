@@ -24,6 +24,11 @@
     const n=add(root,cut(text,cell,color),x,y,z); n.rotation.x=-Math.PI/2; return n;
   };
   const body=M.cached(()=>bevel(.73,.46,.72,.065,BLUE,.55));
+  const frozen=M.cached(()=>{
+    const kit=BL.pokerIce,lattice=kit.hexLattice(.57,.32,.091),pieces=[body()];
+    for(let i=0;i<4;i++)pieces.push(M.turnedY(M.moved(M.merge(lattice),0,0,i%2?.37:.365),i*Math.PI/2));
+    return BL.pokerMarble.staticMesh(kit.frosted(kit.material(M.merge(...pieces),false)));
+  });
   const linkTrim=M.cached(()=>{
     const pieces=[M.moved(box(.033,.012,.68,GOLD,.88),-.269,.232,0),
       M.moved(bevel(.56,.011,.19,.005,INK,.35),.025,.232,0)];
@@ -76,7 +81,7 @@
     const socket=add(rail,bevel(WIDTH+.13,.085,PITCH,.032,"#273e44",.30),0,-1.008,zAt(-1));
     // Canvas sorts faces by depth. Clip the outgoing block and its inscriptions at the intake.
     const clip=lite?[0,0,-1,intakeZ]:null;
-    const block=clip?{...body(),clipPlane:clip}:body(), trim=clip?{...linkTrim(),clipPlane:clip}:linkTrim();
+    const block=clip?{...body(),clipPlane:clip}:frozen(), trim=clip?{...linkTrim(),clipPlane:clip}:linkTrim();
     const links=Array.from({length:5},()=>link(rail,block,trim,clip));
     const crystals=[bevel(.67,.018,.075,.007,RIME,.76),
       M.moved(bevel(.22,.09,.22,.025,GOLD,.56),0,-.058,0)];
@@ -144,11 +149,11 @@
       get historical(){return !source;}};
   };
   // The arrival faces the specimen and its separate offline signing case. Both respond to inspection.
-  const exhibit=(room,solids)=>{
+  const exhibit=(room,solids,lite)=>{
     const station=add(room,null,1.75,0,1.30);
     add(station,bevel(1.84,.75,.83,.055,INK,.31),0,.377);
     solids.push({x:1.75,z:1.30,w:.92,d:.415});
-    const specimen=add(station,body(),-.45,.983);
+    const specimen=add(station,lite?body():frozen(),-.45,.983);
     const stamp=add(specimen,null,0,.237);stamp.rotation.x=-Math.PI/2;
     add(station,M.beam(-.45,.02,.42,-.45,.02,1.56,.022,GOLD));
     add(station,M.beam(-.45,.02,1.56,-1.75,.02,3.73,.022,GOLD));

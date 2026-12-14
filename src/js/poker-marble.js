@@ -103,11 +103,28 @@
   // A round shaft with a gold base and capital, base at y 0 and top at h.
   const column = ({ h, r = 0.42 }) => {
     const segments = lite ? 10 : 20;
-    return once(["column", h, r, segments].join(":"), () => M.shaded([
-      M.lathe({ segments, color: GOLD, profile: [[0, 0], [r * 1.3, 0], [r * 1.3, 0.12], [r * 1.15, 0.18], [r * 1.08, 0.3], [0, 0.3]] }),
-      M.lathe({ segments, color: "#161411", profile: [[r, 0.3], [r * 0.94, h - 0.34]] }),
-      M.lathe({ segments, color: GOLD, profile: [[0, h - 0.34], [r * 1.08, h - 0.34], [r * 1.2, h - 0.2], [r * 1.35, h - 0.12], [r * 1.35, h], [0, h]] })
-    ]));
+    return once(["column", h, r, segments].join(":"), () => {
+      const shaft = M.lathe({ segments, color: t => t < .2 ? "#ffca83" : t < .4 ? "#f6ddba" : WHITE, emissive: .16,
+        profile: [[r,.3],[r,.76],[r*.997,1.72],[r*.99,h*.44],[r*.94,h-.94]] });
+      // Recess every other arris into the ivory stone. Each channel ends in a fan of gold.
+      if (!lite) {
+        const shade = hexToRgb("#ad9b92");
+        for (let i = 3; i < shaft.verts.length; i += 6) {
+          shaft.verts[i] *= .926;
+          shaft.verts[i + 2] *= .926;
+        }
+        for (let i = 0; i < shaft.faces.length; i += 2) shaft.faces[i].color = shade;
+      }
+      return M.shaded([
+        M.lathe({ segments, color: GOLD, profile: [[0, 0], [r * 1.3, 0], [r * 1.3, 0.12], [r * 1.15, 0.18], [r * 1.08, 0.3], [0, 0.3]] }),
+        M.lathe({ segments, color:"#ffd28a", emissive:.98, profile:[[r*1.165,.18],[r*1.114,.255]] }),
+        shaft,
+        M.lathe({ segments, color: GOLD, profile: [[0, h - .94], [r * 1.1, h - .94], [r * 1.1, h - .83]] }),
+        M.lathe({ segments, color: "#ffcf79", emissive: .97, profile: [[r * 1.1, h - .83], [r * 1.03, h - .59]] }),
+        M.lathe({ segments, color: t => t < .5 ? GOLD : "#e3b96c", emissive: .28,
+          profile: [[r * 1.03, h - .59], [r * 1.26, h - .51], [r * 1.35, h - .16], [r * 1.35, h], [0, h]] })
+      ]);
+    });
   };
   // A square stepped block: a darker foot, a body veined round its four sides (its top is under the statue), a gold band under a white cap, base at y 0 and top at h.
   const plinth = ({ w = 1.2, h = 0.9 } = {}) => once(["plinth", w, h, lite].join(":"), () => M.merge(

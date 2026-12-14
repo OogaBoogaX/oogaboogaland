@@ -252,5 +252,38 @@
   // but a lintel would cover the B1 floor mark and recreate a roof across the
   // opening that the terrain cutaway has already exposed.
   const rampEntrance = variants((i) => buildRoomEntrance(i, true, true));
-  BL.headquartersModels = { room, entranceRamp, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, MATTRESS, ROOM_RADIUS };
+  // The bunk every bedroom but the dressed one stands its bed in: rough timber round the floor mattress, a slatted deck
+  // carrying a second mattress at `upper` (the room's same LifeHash geometry, so both bunks are one draw), head and foot
+  // boards, a guard rail along the open side and a ladder at its foot. In the mattress's frame (the pillow toward -z,
+  // the room's open side +x); it neither collides nor casts: each mattress keeps its own boxes, so the top bunk is a
+  // ceiling over the lower sleeper and a floor for whoever climbs up.
+  // `weaponsX`: where the top sleeper's club, rifle and jetpack stand on the floor against the head wall, just past the
+  // bunk's open-side post, clear of the lower sleeper's under the bunk.
+  const BUNK = { upper: 1.5, post: 0.11, top: 2.32, weaponsX: [0.98, 1.2, 1.56] };
+  const bunkFrame = cached(() => {
+    const W = MATTRESS.width / 2 + 0.06, D = MATTRESS.depth / 2 + 0.06, U = BUNK.upper, P = BUNK.post;
+    const POST = "#5a3d24", RAIL = "#7a5534", SLAT = "#8f6538", RUNG = "#6b4a2c";
+    const parts = [];
+    for (const x of [-W, W]) for (const z of [-D, D]) parts.push(box({ w: P, h: BUNK.top, d: P, color: POST, offset: { x, y: BUNK.top / 2, z } }));
+    // The deck: side and end rails under the top mattress, and slats across between them.
+    for (const x of [-W, W]) parts.push(box({ w: 0.07, h: 0.14, d: D * 2, color: RAIL, offset: { x, y: U - 0.07, z: 0 } }));
+    for (const z of [-D, D]) parts.push(box({ w: W * 2, h: 0.14, d: 0.07, color: RAIL, offset: { y: U - 0.07, z } }));
+    for (let i = 0; i < 7; i++) parts.push(box({ w: W * 2 - 0.08, h: 0.04, d: 0.16, color: SLAT, offset: { y: U - 0.02, z: -D + 0.2 + i * (D * 2 - 0.4) / 6 } }));
+    // Head and foot boards for each bunk, low enough to leave the pillow clear.
+    for (const z of [-D, D]) for (const y of [0.42, U + 0.5]) parts.push(box({ w: W * 2, h: 0.18, d: 0.05, color: RAIL, offset: { y, z } }));
+    // The top bunk's guard rails: full length along the wall, and from the head to the ladder on the open side.
+    parts.push(box({ w: 0.06, h: 0.1, d: D * 2, color: RAIL, offset: { x: -W, y: U + 0.42, z: 0 } }));
+    const ladderZ = D - 0.42, guard = ladderZ - 0.24 + D;
+    parts.push(box({ w: 0.06, h: 0.1, d: guard, color: RAIL, offset: { x: W, y: U + 0.42, z: -D + guard / 2 } }));
+    parts.push(box({ w: 0.06, h: 0.42, d: 0.07, color: POST, offset: { x: W, y: U + 0.21, z: -D + guard } }));
+    // The ladder stands against the open side at the foot, its stiles clear of the mattress and rising past the deck.
+    const ladderX = W + 0.08, ladderTop = U + 0.6;
+    for (const dz of [-0.2, 0.2]) parts.push(box({ w: 0.06, h: ladderTop, d: 0.06, color: POST, offset: { x: ladderX, y: ladderTop / 2, z: ladderZ + dz } }));
+    for (let i = 1; i <= 5; i++) parts.push(box({ w: 0.05, h: 0.05, d: 0.4, color: RUNG, offset: { x: ladderX, y: i * U / 5 - 0.05, z: ladderZ } }));
+    const geo = merge(...parts);
+    geo.castShadow = false;
+    geo.bunk = { ...BUNK, ladder: { x: ladderX, z: ladderZ } };
+    return geo;
+  });
+  BL.headquartersModels = { room, entranceRamp, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
 })();

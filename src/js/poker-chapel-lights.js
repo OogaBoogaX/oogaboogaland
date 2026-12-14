@@ -20,8 +20,22 @@
   const box=(x,y,z,w,h,d,color,emissive=0)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
   // One uninterrupted row on each bank. The same stations seed the planting.
   const border=Object.freeze({first:19.1,spacing:1.27,count:17});
+  // One soft-edged texture for both candle rows, built on first use.
+  const smokeImage=()=>{
+    const tile=document.createElement("canvas");
+    tile.width=64;tile.height=128;
+    const ctx=tile.getContext("2d");
+    for(let j=0;j<96;j++){
+      const f=j/96,x=30+f*(6+12*Math.sin(f*8)),y=121-102*f,r=2+13*f;
+      const puff=ctx.createRadialGradient(x,y,0,x,y,r);
+      puff.addColorStop(0,"#dad1bc");puff.addColorStop(1,"rgba(218,209,188,0)");
+      ctx.globalAlpha=.046*Math.sin(Math.PI*f)*(1-f);
+      ctx.fillStyle=puff;ctx.fillRect(x-r,y-r,2*r,2*r);
+    }
+    return tile;
+  };
   const court=(parent,r,lite)=>{
-    const frame=Array.from({length:6},()=>[]),candles=[],flames=[],door=BL.pokerLoungeDoor;
+    const frame=Array.from({length:6},()=>[]),candles=[],flames=[[],[],[]],door=BL.pokerLoungeDoor;
     const front=r.d/2,{SILL,APPROACH}=BL.pokerCrossingModels;
     place(parent,box(0,.04,front+SILL,2*APPROACH,.024,.04,"#c89246",.5));
     const {first,count,spacing}=border;
@@ -30,7 +44,11 @@
         const x=s*(APPROACH+.045),z=first+i*spacing;
         candles.push(box(x,.076,z,.32,.152,.32,"#785028"),box(x,.236,z,.195,.235,.195,"#ffbd59",.83),
           box(x,.35,z,.22,.025,.22,"#e18e32",.6));
-        flames.push(M.moved(M.lathe({profile:[[.025,0],[.069,.063],[.035,.15],[.002,.225]],color:"#fff2af",segments:6,emissive:1}),x,.36,z));
+        const h=.21+.027*Math.sin(i*3.7+s);
+        const tip=M.lathe({profile:[[.023,0],[.058,h*.27],[.031,h*.61],[.002,h]],
+          color:t=>t<.3?"#ffb04d":t<.6?"#fff9d4":"#ffdc82",segments:6,emissive:1});
+        for(let j=0;j<tip.verts.length;j+=3)tip.verts[j]+=.68*tip.verts[j+1]**2;
+        flames[(i+1+s)%3].push(M.moved(tip,x,0,z));
       }
       for(const [extra,color] of [[.09,"#fff1c2"],[.46,"#829aff"]]){
         const z=front+.985;
@@ -43,10 +61,19 @@
       }
     }
     const bases=place(parent,M.merge(...candles));
-    const flame=place(parent,M.merge(...flames)),arch=frame.map(parts=>place(parent,M.merge(...parts)));
+    const flame=flames.map(parts=>place(parent,M.merge(...parts),0,.36,0)),arch=frame.map(parts=>place(parent,M.merge(...parts)));
     // Keep the overhanging candles in front of the channel and low ground cover on Canvas.
-    if(lite)bases.depthBias=flame.depthBias=-BL.pokerCrossingModels.LITE_BIAS-.65;
-    return {arch,flame};
+    if(lite)for(const n of flame)bases.depthBias=n.depthBias=-BL.pokerCrossingModels.LITE_BIAS-.65;
+    const wisps=[];
+    if(!lite){
+      const g=BL.pokerTimelineGlass.hazePanel(1,1);
+      g.imageSurface={rect:[-.5,-.5,1,1],blend:"alpha",cutout:true,soft:true,featherEdge:true,bright:0,fallback:smokeImage};
+      for(const s of [-1,1])for(let i=0;i<count;i+=4){
+        const n=place(parent,g,s*(APPROACH+.045),.57,first+i*spacing);
+        n.visible=false;wisps.push(n);
+      }
+    }
+    return {arch,flame,wisps};
   };
   // The lower limbs stay outside the gable. Each pair meets on the centreline,
   // with the final arch reaching back to the copper cap at the front of the ridge.
@@ -140,6 +167,20 @@
         }
       }
     };
+    // Each pair hangs off the fork itself. Keep the shoot seed independent of fruit detail.
+    const fruit=(p,sign,ripe)=>{
+      const x=p.x+sign*.041,y=p.y-.084,z=p.z;
+      const spike=(dx,dy,dz)=>M.pushVert(leaves,x+dx,y+dy,z+dz);
+      const top=spike(0,.052,0),bottom=spike(0,-.052,0),stem=M.pushVert(leaves,p.x,p.y,p.z);
+      const dark=rgb(ripe?"#382338":"#7a722b"),light=rgb(ripe?"#80607a":"#c5bb63");
+      for(let i=0;i<5;i++)spike(.033*Math.cos(i*tau/5),0,.033*Math.sin(i*tau/5));
+      for(let i=0;i<5;i++){
+        const a=bottom+1+i,b=bottom+1+(i+1)%5;
+        M.face(leaves,[top,b,a],i===2?light:dark,{emissive:.39});
+        M.face(leaves,[bottom,a,b],dark,{emissive:.29});
+      }
+      M.face(leaves,[stem,top,bottom+1],tones[1],{emissive:.3});
+    };
     // A broad lateral and a taller leader fork at different heights on each tree.
     // Staggered secondary fans leave openings through which the sky is visible.
     const tips=side>0?[
@@ -163,6 +204,10 @@
           const heading=angle+j*2.4+rand()*.52;
           const rise=j%3===1?-.18-rand()*.28:.12+rand()*.34;
           sprig(fork(.19+.81*j/(shoots-1)),heading,.26+.37*rand(),rise);
+        }
+        if(!lite && k%2===0){
+          fruit(fork(.68),-1,(i+k)%3===0);
+          fruit(fork(.74),1,i%2===0);
         }
         if(k===3)star(stars,tip.x,tip.y+.03,tip.z,.021,rgb("#c3d8cf"));
       }
@@ -451,7 +496,7 @@
     };
   };
   const build=function* (parent,r,lite,slice){
-    const {arch,flame}=court(parent,r,lite),rows=[],bays=[],trees=[];
+    const {arch,flame,wisps}=court(parent,r,lite),rows=[],bays=[],trees=[];
     yield* BL.buildTasks.pause(slice);
     for(let i=0;i<4;i++){
       const z=rowsZ[i],last=i===rowsZ.length-1;
@@ -480,10 +525,25 @@
     return (time,calm,distance,opening,age,tier,walker)=>{
       petals(time,calm,distance,tier,walker);
       const t=calm?0:time,approach=Math.min(1,Math.max(0,(54-distance)/30));
-      const flicker=calm?0:.081*Math.sin(t*4.8)+.043*Math.sin(t*8.7)+.026*Math.sin(t*15.1);
-      flame.glow=.92+flicker;
-      flame.scale.y=1+flicker;
-      flame.position.y=-.36*flicker;
+      // Three interleaved batches pivot at wick height.
+      for(let i=0;i<flame.length;i++){
+        const phase=i*2.1,n=flame[i];
+        const flicker=calm?0:.065*Math.sin(t*4.8+.51*Math.sin(t*1.2)+phase)+.035*Math.sin(t*8.7-phase)+.016*Math.sin(t*15.1+i);
+        n.glow=.91+flicker;
+        n.scale.y=1+flicker;
+      }
+      for(let i=0;i<wisps.length;i++){
+        const n=wisps[i],p=n.position;
+        const dx=walker?walker.x-r.x-p.x:0,dz=walker?walker.z-r.z-p.z:0;
+        const fade=Math.min(1,(16-Math.hypot(dx,dz))/6);
+        n.visible=!calm && tier==="high" && fade>0 && !!walker;
+        if(!n.visible)continue;
+        const f=(t*.43+i*.382)%1;
+        n.scale.x=.21+.26*f;n.scale.y=.38+.48*f;
+        p.y=.52+n.scale.y*.5+.44*f*f;
+        n.rotation.y=Math.atan2(dx,dz);n.rotation.z=.17*Math.sin(3*f+i*2);
+        n.smokeOpacity=.72*fade*Math.sin(Math.PI*f);
+      }
       for(let i=0;i<arch.length;i++){
         const trace=calm?0:pulse((distance-18+i*1.7)/3.7);
         arch[i].glow=.48+.32*approach+.45*trace+.13*Math.cos(t*1.2-i*.42);
@@ -494,7 +554,7 @@
         const wave=calm?0:pulse((age-i*.38-.8)/1.1);
         // A gust travels between rows as the doors swing. The lights follow
         // their own branches while the trunks and all eight roots stay put.
-        const bend=calm?0:(.048+.083*opening+.052*approach)*Math.sin(t*1.36-i*.69);
+        const bend=calm?0:(.048+.083*opening+.052*approach)*(.82*Math.sin(t*1.36-i*.69)+.32*Math.sin(t*.83+i*1.27));
         row.leaves.position.x=bend;
         row.leaves.glow=.12+.46*approach+.58*sweep;
         row.leaves.highlight=wave;

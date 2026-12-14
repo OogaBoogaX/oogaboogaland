@@ -61,5 +61,14 @@ export const createGitHub = (repo, token, fetcher = fetch) => {
   };
   const account = (idOrLogin) => request(Number.isSafeInteger(idOrLogin)
     ? `user/${idOrLogin}` : `users/${encodeURIComponent(idOrLogin)}`);
-  return { repo, api, list, tree, file, commit, account };
+  // The branch's merge queue as GitHub holds it: each entry's PR and the commit it is testing. Null when no queue.
+  const queue = async (branch) => {
+    const [owner, name] = repo.split("/");
+    const result = await request("graphql", "POST", {
+      query: "query($owner: String!, $name: String!, $branch: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $branch) { entries(first: 100) { nodes { headCommit { oid } pullRequest { number headRefOid } } } } } }",
+      variables: { owner, name, branch }
+    });
+    return result.data.repository.mergeQueue?.entries.nodes ?? null;
+  };
+  return { repo, api, list, tree, file, commit, account, queue };
 };

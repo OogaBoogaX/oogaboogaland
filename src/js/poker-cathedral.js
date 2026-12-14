@@ -575,6 +575,14 @@
     const pool=shaftPool();
     if(pool.imageSurface)Object.assign(pool.imageSurface,{blend:"add",soft:true,cutout:true});
     const poolNode=add(windowLight,pool,to.x,to.y+.012,to.z);poolNode.rotation.x=-Math.PI/2;poolNode.visible=false;
+    // Project the actual rose onto the meadow, sharing its canvas without copying the glass shader.
+    const reflection={...flower,glass:.16,fogPierce:0,fogKeep:false};
+    if(flower.imageSurface){
+      const {canvas,rect}=flower.imageSurface;
+      reflection.imageSurface={canvas,rect,smooth:true,version:1,blend:"add",soft:true,cutout:true};
+    }
+    const skyPrint=add(windowLight,reflection,to.x,to.y+.021,to.z);
+    skyPrint.rotation.x=-Math.PI/2;skyPrint.scale.x=1.37;skyPrint.scale.y=1.84;
     for(const n of whitened)n.visible=false;
     for(const [radius,width,color] of [[1.548,.032,"#635545"],[1.57,.072,white],[1.68,.048,shade]]){
       add(roseFrame,M.turnedX(M.torus(radius,width,color,.42,64,8),Math.PI/2),0,roseY,rear+1.04);
@@ -644,7 +652,11 @@
     let displayBay=1,birdRest=9;
     return {block,view,sway,hollowLights,treeOccluders,update(dt,calm,quality,audio){
       if(document.hidden || !room.visible)return;
-      const light=BL.pokerBirthSky.light(Date.now());
+      const now=Date.now(),light=BL.pokerBirthSky.light(now);
+      const afternoon=Math.cos((now%86400000/86400000-20/24)*tau);
+      skyPrint.glow=.51+.24*afternoon+.48*light;
+      skyPrint.position.z=to.z+.72*afternoon;
+      skyPrint.visible=quality!=="low" || light>.01;
       sun.glow=.8+1.2*light;sun.scale.x=sun.scale.y=1+.18*light;
       halo.visible=light>.01;halo.glow=light;halo.scale.x=halo.scale.y=.6+.4*light;
       if(blossom)blossom.glow=1+.35*light;

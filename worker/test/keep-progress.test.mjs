@@ -50,9 +50,10 @@ test("rule: a write is checked whole and refused when malformed", async () => {
 });
 test("rule: a purse saved before the dagger went reads with the sword in its place and its levels on the three", () => {
   const old = purseOf({ bananas: 7, owned: ["dagger", "wand", "staff"], active: "dagger", levels: { wand: 3, staff: 4 }, use: { staff: 3 } });
-  assert.deepEqual(old, { v: 2, bananas: 7, owned: ["sword", "wand", "staff"], active: "sword", levels: { wand: 2, staff: 3 }, use: { staff: 2 } });
+  assert.deepEqual(old, { v: 2, bananas: 7, owned: ["sword", "wand"], active: "sword", levels: { wand: 2 }, use: {} });
   assert.deepEqual(purseOf({ bananas: 0, owned: ["dagger", "sword"], active: "sword" }).owned, ["sword"], "one sword, not two");
   assert.equal(purseOf({ v: 2, bananas: 0, owned: ["dagger"], active: null }), null, "a new purse holds no dagger");
+  assert.deepEqual(purseOf({ v: 2, bananas: 5, owned: ["sword", "staff"], active: "staff", levels: { staff: 3 }, use: { staff: 2 } }), { v: 2, bananas: 5, owned: ["sword"], active: null, levels: {}, use: {} }, "the staff, gone from the land, is let go");
   assert.equal(purseOf({ v: 2, bananas: 0, owned: ["sword"], active: null, levels: { sword: 4 } }), null, "nor a fourth level");
 });
 

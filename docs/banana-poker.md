@@ -23,7 +23,11 @@ The local poker browser playthrough covers practice hands, the ₿IFRÖST return
 
 ## Exploring Banana Club
 
-Follow the stream of amber blocks past the Bitcoin-orange Charging Bull to the Genesis Vault. Walk through the open door and use **Act** at the eight treasury exhibits. The ledger shows your available chips. Cold Storage opens from the far end of the treasury.
+Follow the stream of amber blocks past the Bitcoin-orange Charging Bull to the Genesis Vault. The open door’s time lock shows the last four digits of the block height (thousands and units on Canvas 2D). Tap the time lock to see the full height, the block’s age, how Bitcoin time locks work and what’s engraved on the door. Offline, the assembly pad supplies a historical example.
+
+Each new block rolls the dials, cycles the bolts and advances the handwheel by one spoke. The current tip appears quietly when you arrive. **Replay** at the assembly pad repeats the cycle. Face the door within 1.6 metres and use **Turn** to spin the wheel and throw the bolts without changing the height. These actions stay on your page. Reduced motion sets the dials and wheel immediately and skips the boltwork and frost puff.
+
+Walk through the open door and use **Act** at the eight treasury exhibits. The ledger shows your available chips. Cold Storage opens from the far end of the treasury.
 
 To find the Cypherpunk Lounge, go through the open double doors in the casino’s west wall. Walk straight across the terrace and follow the 150 m marble bridge to the chapel island. Amber blocks float above scrolling code under the same brass-edged glass as the casino floor. Lanterns stand above bronze rings and gold diamonds along both rails. Farther along the bridge, flecks of amber light resolve into a ₿. Stars, lanterns and the chapel light reflect in the bridge’s softly glowing white marble. The reflections fade as slow banks of fog cross the path. In the thickest stretch you can see just a few spans ahead. The hooded figure’s eyes cast the same amber light in a slow sweep that continues over the forecourt. Follow it until the fog lifts and reveals the chapel, its parapet and the roots hanging below the island. Zoom is held short on the bridge and the bird's-eye view is refused there, and a player in the chapel is not drawn to one in the hall. The doors slide open onto the finished stained-glass nave. Follow the white marble path through the flowering desert garden to walk all the way around the chapel. Hummingbirds visit the trumpet flowers along the path, and from the parapet you can look down at the roots. Look on the front of the central lectern for the founder’s pass, then return to the treasury to enter Cold Storage. Inside the glacier cave, an ice carving of the ₿IFRÖST core glyph turns above a fractured plinth.
 
@@ -33,11 +37,11 @@ Two alcoves are cut into Cold Storage's side walls. In one sits an ice copy of S
 
 The hourglass on the west side of the promenade shows the observed block height. Gold sand drains according to the time since the tip and the recent average block interval. When a new tip arrives, the height lifts and a two-tone chime sounds. For 15 seconds, orange light travels across the three chandeliers from the hourglass toward the vault. The block hash selects which crystal facets and table bank catch the light first. With reduced motion, the chandeliers brighten together, hold steady, and fade gradually. On compact screens, one shaft lights up and reflections concentrate on the watched or nearest table. Opening the room on an existing tip is quiet. The sound follows the room audio controls.
 
-Walk through the middle of the even-numbered table wall to reach the marble terrace. Your Ooga gets a jetpack on the terrace and rooftop, around the exterior walkway, across the chapel bridge, on the chapel island and inside the chapel. Hold Jump to climb, use J or the jetpack button to toggle it, and land to walk back through the doorway. The brass telescope has controls for the Moon, black hole and Earth. At the portrait camera, use **Act**, take a picture and select **Save PNG**. Leaving the camera returns you to where you stood. The three Wall of Fame plaques across the terrace from the booth rank settled player awards of at least 100 play chips observed by this browser. Returned bets are excluded. The board resets at 6 a.m. local time.
+Walk through the middle of the even-numbered table wall to reach the marble terrace. Your Ooga gets a jetpack on the terrace and rooftop, around the exterior walkway, across the chapel bridge, on the chapel island and inside the chapel. Hold Jump to climb, use J or the jetpack button to toggle it, and land to walk back through the doorway. The brass telescope has controls for the Moon, black hole and Earth. At the portrait camera, use **Act**, take a picture and select **Save PNG**. Leaving the camera returns you to where you stood. The three Wall of Fame plaques on the hall side of the terrace near the Aquarium Lifts rank settled player awards of at least 100 play chips observed by this browser. Returned bets are excluded. The board resets at 6 a.m. local time.
 
 Use **Act** by a booth cushion or select it to sit facing its circular firepit. Move or use **Act** again to stand.
 
-At either corner stair, descend through the dry gallery to the public aquarium lounge. Two poker suites open off each level. Sign in and use **Act** at an available door to start a private session. At the door you can issue a single-use invitation, allow a guest by account or online login, or revoke access. A guest redeems the link at the matching door, walks in, then chooses a chair and buy-in at the table. The lounge and stairs are public.
+At either Aquarium Lift bank, use **Lift** and choose **Upper Gallery** or **Aquarium Lounge**. Two poker suites open off each underwater level. Choose **Casino** to return to the terrace. Sign in and use **Act** at an available door to start a private session. At the door you can issue a single-use invitation, allow a guest by account or online login, or revoke access. A guest redeems the link at the matching door, walks in, then chooses a chair and buy-in at the table. The lifts, gallery and lounge are public.
 
 Fly above the eastern cornice and release Jump over the glass to land on the curved casino roof. For High Rollers, walk into the staffed lift west of the vault entrance. Walk around inside the parked car, then press **Space** (or **Act**) to have the operator work the lever from a seat facing across the cabin on the right. An Agent Clanker guards each landing. The downstairs guard glances toward nearby visitors. Press **Space** (or **Act**) beside the guard to call the shared car. Downstairs, the guard presses the up-arrow button. It lights until the car reaches the casino. The lower guard also blocks visitors below the admission threshold. A square woven rug covers most of the cabin’s ice floor. At the upper landing the rope posts stand at the two entrance corners. The guard faces the terrace and sidesteps on the visitor side to handle the rope with his left hand. He clips it across the entrance before the car descends and parks both ends on the same post as the car arrives upstairs. You can walk straight onto the terrace the moment the floors meet. The full-height metal scissor gate stays at the casino entrance. On departure the lower guard grips the handle and pulls the gate shut. The car starts rising as the gate reaches the latch. It stacks visibly against the right jamb when the car returns downstairs. You can walk and jump on the moving ice floor. The blue front slab stays fixed. The casino exit leads through the carved doorway when the gate is open. At either stop you stay where you are standing until you walk out or start another ride. Admission requires 100,000 chips. Available chips and your current table stacks count once each. Unsettled bets and pots are excluded. You can stay if you fall below the threshold during the visit. Leaving ends that admission. Returning to the roof or flying over it with fewer than 100,000 chips starts a five-second warning before security intervenes. Inside the vault below, the countdown stays off.
 
@@ -213,15 +217,17 @@ table. Taking a second seat requires leaving the first.
 
 **Walk the floor** and Escape ask seated players to confirm their departure.
 **Stay at table** keeps the hand open. Confirming stands your Ooga right behind
-the chair it sat in, facing the table (or on the open floor nearest that). Your
-chips go back to your total (see **Playing from the seat**).
-Practice folds at the next eligible turn and settles the hand immediately.
-Already all-in chips remain eligible. In a live hand, the connected worker
-finishes its card shares, folds at its next legal turn and releases the chair
-when the hand settles. Once the chair is free you can sit at another table.
+the chair it sat in, facing the table (or on the open floor nearest that).
+At the casino and at practice tables, leaving folds the hand immediately, including
+an all-in hand. The confirmation shows how many chips you will lose. Those chips
+stay in the pot, your unbet chips return to your balance, and your chair opens
+for the next player. You can walk away while the others finish the hand.
+On the standalone encrypted service, your browser finishes its card shares
+before the chair is released.
 Unseated visitors can return through the
 mirror to ₿IFRÖST. Leaving the scene pauses its local tables; returning resumes
-them. Reloading resets practice chips.
+them. Returning to OBL in the same browser also restores your last standing position
+and heading in High Rollers or the chapel.
 
 ## Earlier marble hall design
 
@@ -689,11 +695,123 @@ and the Canvas 2D set beyond one picture.
 
 ## Sound
 
-The casino floor plays Kevin MacLeod’s “I Knew a Guy,” “Backbay Lounge,” and
-“Night on the Docks - Sax” in that order. All three use the CC BY 4.0 license.
+Four clankers share the stage between the Genesis Vault door and the High
+Rollers lift. They change instruments during five-second breaks, then take
+fifteen seconds after the closing duet before the whole set repeats.
+Each player settles after their own last phrase. The bass change, stick
+exchange and horn pickup start at different points in each break.
+The trumpeter keeps the horn low in both hands between Late Night Swing
+Lounge and Four-Way and again between In Shadows and Rain at the
+Detective Agency. The pianist brings each hand over its first
+chord separately. The opening notes stay on the recording’s clock, even
+when several players come in together.
+
+| Piece | Horn | Bass | Drums |
+|---|---|---|---|
+| Late Night Swing Lounge | Trumpet | Upright | Brushes |
+| Four-Way | Trumpet | Electric | Sticks |
+| Saxophone at the Midnight Bar | Tenor sax | Upright | Brushes |
+| In Shadows | Trumpet | Electric | Sticks |
+| Rain at the Detective Agency | Trumpet | Upright | Brushes |
+| Joy | Rest | Upright | Sticks |
+| Fireside Jazz on a Snowy Night | Trumpet | Upright | Brushes |
+| Night on the Docks - Sax | Tenor sax | Rest | Rest |
+
+The keyboard covers piano and the electric piano part on the closing duet.
+The electric bass on the two Nomads cuts and the stick choices on those cuts
+and Joy are staging estimates. The upright parks on the drum side and the
+electric beside the amplifier. The electric player leans into runs and
+taps a heel-planted foot with selected phrases. The bass charts estimate
+attacks and sounding pitches from the stereo mix, following the fundamental
+and its harmonics through each sustain. Shorter windows separate the fast
+runs in the Four-Way solo. Both instruments use E1, A1, D2 and G2.
+Each bassPositions entry sets the index finger's position in semitones
+from the nut for that attack and the notes that follow until the next shift.
+The upright uses fingers 1, 2 and 4 and the electric uses all four. Open
+strings ring free. The plucking hand alternates index and middle fingers. The players turn and nod
+to each other at featured entrances, fills and solos.
+Both horns stay on their stands through Joy.
+The horn player sits only on numbers without a horn part. During a horn
+number the player stands and holds the instrument through every rest.
+The horn chart stores estimated concert pitches and release times. The
+player reads a major second higher for B-flat trumpet and a major ninth
+higher for tenor sax. The wrist prepares the next fingering before the
+attack. Shared keys stay down across short gaps, and the bell follows
+the shape of the phrase.
+The pianist leads wrist shifts with the elbow while the fingers finish
+the previous chord. During piano leads, the shoulders follow the run across
+the keyboard. The pianist lifts his head at phrase peaks and sometimes
+holds his eyes closed through the release. Piano pitches and solo boundaries
+are estimates from the stereo recordings.
+Each hand plays up to two notes together, so denser chords are simplified.
+The band stops marking time after the final phrase.
+
+The drum chart estimates each cymbal attack from its rise, decay, stereo
+position and timing in the mix. A pedal close or splash moves the left foot.
+The fills lane marks the first and last attacks of short snare runs and
+tom fills in pairs of ticks at 50 ticks per second. The elbow and shoulders
+prepare the next reach while each wrist times its rebound to the next
+hit by that hand. Listen for the short tom answers just before and
+between the drum breaks on Four-Way, the first rack tom after the rim
+clicks at 2:17 on In Shadows, the two brushes at 0:57 on Rain, and the
+descent to the floor tom at 3:20 on Joy. These are estimates from the mix.
+On Late Night Swing Lounge the walking sections add a light ride tap on
+the last triplet of beats two and four, with space for fills.
+The trumpet stays at the lips through quiet runs and the closing sustain.
+On Four-Way the trumpeter holds the horn low in both hands during the
+long breaks at 1:53 and 4:35. He raises it before each entrance and
+keeps it up through shorter rests. The drummer’s right hand keeps
+the swing pattern on the ride, moving toward its edge for accents.
+In the drum breaks at 4:26 and 4:35 the sticks share the snare and rack tom. The right hand also covers the
+floor tom and crash. Each stick rebounds according to its next attack,
+with less lift for quiet taps. The foot keeps closing the hi-hat on
+two and four. The sticking is inferred from the stereo recording.
+On In Shadows the right hand crosses to the hi-hat with the palm over
+the stick and the thumb along its side. The left hand stays on the snare. The crossStick ranges mark the first and last snare attacks
+of each rim-click passage, starting around 0:38, 2:49 and 5:33.
+The left hand turns palm down and pinches the shaft between thumb and
+index finger. The other three fingers rest on the snare head while the
+wrist rocks the stick against the far rim. The right hand keeps the live eighth-note pulse on the ride
+in the breaks and on the hi-hat elsewhere. The foot opens the hats for
+splashes and closes them again. The trumpeter holds the horn below the mouth for
+the piano intro and long piano break, raising it before the next entrance.
+On Rain at the Detective Agency both brushes sweep separate halves of
+the snare. The right brush moves to the ride bell for the ringing accents.
+The trumpeter holds the horn low in both hands during the piano
+break from 1:06 to 1:49 and raises it before the first note back.
+On Joy the right hand keeps the ride pulse, moving between the bow,
+bell and edge. It joins the left for short snare fills. The left foot closes
+the hi-hat every beat on Joy and Fireside, following the tempo of each recording.
+On Joy, Four-Way and In Shadows the left stick pivots at the wrist for
+ordinary snare taps. The forearm lifts for strong accents estimated from
+the recording and carries the stick over to the rack tom.
+The drummer transfers the pair in front of the kit and uses the right hand
+alone at the two pockets on the outer side of the floor tom. Each pocket
+holds a matching pair. The drummer keeps the same tools across songs
+or swaps pairs in a single reach. A glancing strike at the crash rim
+rocks the cymbal around its mount. On brush tracks the sustained noise between attacks controls
+snare contact and sweep size independently of the snare accents. The chart
+samples that noise every 100 ms. The stereo mix can mask simultaneous hits.
+
+The band follows the same playhead as the title. Each player reads separate
+cues estimated from the recordings, including the horn’s rests. The band
+takes a break during the synthesized fallback.
+
+Across the hall, a simpler stage and four moving figures follow the same
+track, with poses sampled eight times per second. The detailed players and
+instruments assemble in stages on approach, including the first suit fitting. At normal zoom the switch
+to full models happens within 18 metres of the stage on small screens,
+touch devices, Canvas and low quality, or 27 metres otherwise. The nearest
+ten metres update every frame. Looking away skips the band outside the
+camera bounds. After 30 seconds outside the approach zone or out of view,
+the scene detaches the detailed models and releases their rigs. The renderer
+reclaims unused buffers on its usual cleanup pass.
+
 The program loops on the room clock. Walk in halfway through a track and you
 hear the same passage as the players already at the tables. The hosted site streams six-second stereo
-AAC fragments from its own origin, buffering the next two. The downloadable
+AAC fragments from its own origin, buffering the next two. After two seconds
+of silence from the room mix or global mute, the idle jazz stream drops those
+buffers and stops fetching until needed. The downloadable
 page plays the same program from embedded fragments. A click or key enables
 audio. Synthesized swing plays while the first jazz fragment loads and serves
 as a fallback if playback fails. [Recording credits and licenses](../CREDITS.md)
@@ -708,22 +826,125 @@ movements in order on the room clock.
 
 Each musician follows a separate part timed to the recording. Join halfway
 through a movement and the bows and fingers pick up at the passage you hear.
-The downloadable page plays “Lantern Minuet,” the deck’s original score,
-which also serves as the hosted quartet’s fallback. Outside, the jazz fades
+During each ten-second break, the players turn to the next piece one by one.
+Most breaks are quiet. In some, one violinist tunes: they look toward the
+scroll, turn the A-string peg while bowing the open A, then check the D–A and
+G–D fifths. In others the cellist tunes alone, or starts and a violinist joins
+on the cello's A. A player who tunes turns the page first. The sounds are
+recordings of a real violin and cello being tuned ([credits](../CREDITS.md)),
+and every page hears the same break the same way.
+On the downloadable page, or if the recording stream fails, the quartet
+lowers its bows and takes a quiet break. Jazz comes from the bandstand between
+the lift and vault, at full level within eight metres. The strings come
+from the stage upstairs. Both grow quieter and lose some treble across
+the room. Turn while a bell rings and its sound stays with the bell.
+[Player voices](auth-and-presence.md) follow their speakers unless linked.
+
+Outside, the jazz fades
 with distance from the casino entrances and the strings fade with distance
 from the deck. The elevator crossfades between them as the car rises or descends.
+With sound enabled, the quartet starts buffering within 9 metres of the lift
+in the hall or 40 metres of the deck outside. The outdoor fade starts at 34 metres.
+Once you're clear of both the lift and the deck, the stream keeps its
+buffered audio for ten seconds without requesting more.
 
-The song title stays at the top center while music plays. Hover over it to
-adjust the volume or mute the music. On touchscreens the controls stay visible.
+The music pill shows the title and artist beside the volume and mute controls.
+Between jazz numbers it keeps the previous song up until one second before
+the next starts, then fades in the new credit. Long lines scroll unless you
+prefer reduced motion. Hover over the credit or focus it to pause scrolling.
 Tap the title or the brass **Music** plate on the bar to open
-the credits on that track. The board has one page per jazz recording, one for
-each hosted quartet movement when available, and one for “Lantern Minuet.”
+the music dialog for whichever program the Ooga hears loudest. On the jazz
+floor it is the jazz dialog, in the room's felt green. Its head names the record
+playing, its artist and its licence (a link to the licence), and the program
+lists every jazz recording in playing order. Where the High Rollers quartet
+outweighs the jazz, it is the classical dialog, in midnight blue and ivory. Its
+head names the movement, composer, work and players, with a link to the
+public-domain recording, and the program lists the four movements with their
+lengths. Both have a music level and mute. The playing row is marked with
+moving bars and follows the music, and an open dialog switches between jazz and
+classical as the Ooga walks between them. Between jazz records the head names
+the house trio; between movements it says the next one begins shortly.
 
 The speaker panel’s **Music** row controls both programs. The mix dips while a
 table’s playing view is open and briefly dips further when a hand ends at the
 table you sit at or watch. **Room hum** controls positional sounds such as
-footsteps, and **Poker table** controls deal, turn and win sounds. The page mute
+footsteps, and **Table sounds** controls deal, turn and win sounds. The page mute
 silences all three. Leaving the scene stops playback.
+
+### Adding a High Rollers quartet movement
+
+The animation follows the recorded performance. Use the shared hand model
+for every movement, including the first frame after a seek. The alignments
+live in [performance.json](../src/audio/quartet/performance.json). Each
+movement contains four parts in order — first violin, second violin, viola
+and cello. Each part is a list of rows in time order.
+
+```text
+[on, off, high, low, flags, intensity, bowStart, bowEnd, tremoloCount?]
+```
+
+- Measure `on` and `off` in centiseconds from the start of this recording,
+  including leading silence. Allow gaps. End each note before or at the
+  start of the next. Put simultaneous pitches in one row, higher MIDI note
+  first, with `low` set to zero for a single note.
+- Use flag 1 for a continued slur and 2 for pizzicato. Intensity runs
+  from 0 to 100. Keep bow positions between −50 and 50 and start each
+  stroke where the last ended. A tremolo row gives the number of strokes
+  on one held note. Keep separate attacks in the score even when the
+  fingering stays the same.
+
+#### How the hands follow the score
+
+[The performance sampler](../src/js/poker-performance.js) chooses the
+string and finger for each stop. From the lowest string (G3 for violin,
+C3 for viola or C2 for cello), adjacent strings rise by seven semitones.
+A stop `n` semitones above the open string lies at
+`bridge + (nut - bridge) * 2^(-n/12)` along the fingerboard.
+
+- **Repeats.** Keep the same string, finger and pressure across consecutive
+  identical notes or double stops. The bow or plucking index articulates
+  the repeats. The first violin's five Cs in the Andante, starting at score
+  time 8.37 seconds, are an example. A change in duration alone should
+  never switch an open string to a stopped fifth.
+- **Shifts and rests.** During short gaps keep the current position until
+  the next stop needs preparation. Let free fingers lead a shift and
+  neighbouring fingers follow gently. Avoid a trip back to first position
+  on an open string. Through a short gap the bow holds where the stroke
+  ended, the hair just off the string, then lifts in a small arc onto the
+  next string as the fingers cock against the coming stroke; it never
+  rises clear of the strings between close strokes. When the bow parks
+  for a long rest (currently 4.5 seconds), relax once and prepare the
+  incoming grip directly. Violins and viola park the bow on one diagonal,
+  its tip down across the body.
+- **Double stops.** Use adjacent strings. A single finger can cover a
+  fifth. Roll it onto or off the second string while holding the common
+  pitch. A different chord may require a new finger or string. Keep a
+  lower supporting finger down only when the stops fit the hand.
+- **Bow hold.** In [the concert model](../src/js/poker-concert.js) the
+  back of the hand is one surface. Keep finger bases inside the moving
+  palm and tips on the bow through reversals. The thumb bends at the frog.
+  The little finger balances on top for violin and viola and drapes down
+  the side for cello. During pizzicato the index reaches for the string
+  while the other fingers keep the bow stable.
+
+#### Publishing a recording
+
+1. Add the recording and score sources and their licenses to
+   [CREDITS.md](../CREDITS.md). Keep the movement list above and
+   `poker-music-space.js` in playback order.
+2. Add the 48 kHz stereo AAC-LC recording in ADTS format to `stageQuartet`
+   in `scripts/distribution-audio.mjs`. The first two movements already
+   share `concert.aac`. Enter the movement's cumulative packet offset in
+   `poker-music-stream.js` (1,024 samples per packet). The stage clock adds
+   the pauses between movements separately.
+3. Align `attackLead` in seconds and the phrase peaks and entrance cues
+   in centiseconds in `poker-performance.js`. Update the quartet movement
+   counts and packet boundaries in `test/run.mjs` for the new program.
+4. For review, compare the pitches implied by the stops at each attack
+   with both pitches in the row. Follow the gaps between repeated notes
+   as well as the attacks. In the hosted concert, look at the backs of
+   the bow hands through reversals, a shift in profile, a repeated passage
+   after seeking, and the last chord through the bow release.
 
 ## Chips and rules
 
@@ -903,10 +1124,14 @@ holding the fewest chips, who leaves (or, holding fewer than every other NPC, it
 leaves itself). A full table so ends one NPC fewer, and the host's count follows.
 
 Players at a table hear spectators standing within 8 m of them, unless **Hear
-spectators nearby** is off in **Options**. Anyone who walks within 8 m of a table's
-middle hears its players, the nearest table's only, and **Watch** keeps that table's
-voices from anywhere in the room. Neither needs Join voice, and neither opens a
-microphone. The players see how many are listening beside how many are seated.
+spectators nearby** is off in **Options**. On foot, you can hear players at up
+to three tables. Your browser connects within 14 m of each table's centre
+and stays connected until 16 m. **Watch** gives one table priority and keeps
+it connected wherever you walk. Its voices still fade with distance, from
+full within 4.5 m to silence by 16 m or on another floor; its chips, cards
+and dealer are heard only standing on its rug, and fall silent a step off it.
+Listening this way requires no microphone or **Join voice**.
+The players see how many are listening beside how many are seated.
 
 A seat taken during a hand is not dealt in. When that hand ends it either
 posts a live big blind and plays the next hand, or waits for the big blind to

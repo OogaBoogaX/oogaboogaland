@@ -1460,7 +1460,7 @@
       petLanding: (x, z, lying) => hammock.landing(x, z, lying) };
     crew = shared.crew = crewMod.create(shared);
     buildProps();
-    footsteps = BL.footsteps.create();
+    footsteps = BL.footsteps.create(null, () => "grass");
     pilot.bind(shared);
     cave = crew.cavemen.get(entry.name);
     crew.configureWeapon(cave, 0, "unlimited");
@@ -1605,7 +1605,7 @@
   };
   const liveGeometry = (set) => {
     for (const who of crew.cavemen.values()) set.add(who.headOpen).add(who.headClosed);
-    set.add(hubModels.jetpack()).add(hubModels.jetFlame());
+    set.add(hubModels.jetpack()).add(hubModels.jetFlame()).add(hubModels.jetFuel());
   };
   const stats = () => {
     let nodes = 0;

@@ -153,8 +153,12 @@
         const k = p.hands.findIndex(h => !h.done);
         if (k >= 0) { s.turn = i; s.part = k; s.due = now + (p.bot ? 1050 : s.rules.act * 1000); return; }
       }
-      s.phase = "dealer"; s.turn = -1; s.part = 0; s.due = now + 900;
+      // The hole card turns over. A dealer with nothing to draw settles there and then, so the result comes with the card.
+      s.phase = "dealer"; s.turn = -1; s.part = 0;
+      if (drawing()) s.due = now + 900; else settle(now);
     };
+    // Whether the dealer draws again: under 17, with a hand still in play against them.
+    const drawing = () => score(s.dealer) < 17 && s.seats.some(p => p && p.hands.some(h => !h.gave && !h.lost && score(h.cards) <= 21 && !(score(h.cards) === 21 && h.cards.length === 2 && p.hands.length === 1)));
     const settle = now => {
       const dealer = score(s.dealer), dealerNatural = dealer === 21 && s.dealer.length === 2;
       for (const p of s.seats) if (p) for (const h of p.hands) {
@@ -291,8 +295,9 @@
         const p = s.seats[s.turn], h = p.hands[s.part], n = score(h.cards);
         return act(s.turn, p.bot && n < 17 && (n < 12 || value(s.dealer[0]) >= 7) ? "hit" : "stand", now, p.bot);
       } else if (s.phase === "dealer") {
-        const contests = s.seats.some(p => p && p.hands.some(h => !h.gave && !h.lost && score(h.cards) <= 21 && !(score(h.cards) === 21 && h.cards.length === 2 && p.hands.length === 1)));
-        if (contests && score(s.dealer) < 17) { draw(s.dealer); s.due = now + 850; } else settle(now);
+        // (settling with the card that ends the dealer's hand, as at the hole card)
+        if (drawing()) draw(s.dealer);
+        if (drawing()) s.due = now + 850; else settle(now);
       } else {
         s.phase = "bets"; s.dealer = []; s.called = false;
         for (const p of s.seats) if (p) { p.hands = []; p.extras = []; }

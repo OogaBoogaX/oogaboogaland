@@ -27,13 +27,14 @@ export const validateCharacterData = (row, now = Date.now()) => {
   if (row.look !== undefined) {
     const colors = ["skin", "hair", "fur", "eyeColor"];
     const flags = ["bald", "cleanShaven", "hairless", "noBrow", "wideEyes", "noPupils", "cigarette", "gasMask", "stoneAxe", "skater", "pumpkin"];
-    const looks = [...colors, ...flags, "face", "build", "height", "eyeGlow", "portrait", "signatureKey"];
+    const looks = [...colors, ...flags, "face", "build", "frame", "height", "eyeGlow", "portrait", "signatureKey"];
     if (!keys(row.look, looks)) reject(`Unknown appearance field${object(row.look) ? ` ${named(unknown(row.look, looks))}` : ""}.`);
     for (const [key, value] of Object.entries(row.look)) {
       if (colors.includes(key) && (typeof value !== "string" || !/^#[a-f0-9]{6}$/i.test(value))) reject(`Colors must be six-digit hex values (\`${key}\`).`);
       if (flags.includes(key) && typeof value !== "boolean") reject(`Appearance flags must be boolean (\`${key}\`).`);
       // The faces models.js draws: "nose" is the one a slim or clean-shaven Ooga gets when it names none.
       if (key === "face" && !["none", "nose", "beard", "smirk"].includes(value)) reject("Unsupported face: use none, nose, beard or smirk.");
+      if (key === "frame" && value !== 2) reject("Use frame 2 for the detailed body or omit it for the standard body.");
       if (key === "build" && !["slim", "normal"].includes(value)) reject("Unsupported build: use slim or normal.");
       // crew.js `SIGNATURE_KEYS`: the letters nothing else takes on foot.
       if (key === "signatureKey" && !["c", "b", "k", "o", "u", "z"].includes(value)) reject("Unsupported signature key: use c, b, k, o, u or z.");

@@ -1299,10 +1299,6 @@
     if (scene.booth.mode) return boothKey(scene, e);
     if (BL.controls.matches(e, "resetView") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) return pilot.resetCamera();
     if (BL.controls.matches(e, "view") && !e.repeat && pilot.modeAction("mode-toggle")) return true;
-    if (e.key === "l" || e.key === "L") {
-      demoTip(120000);
-      return true;
-    }
     if (BL.controls.matches(e, "escape")) {
       // The guide closes before the cursor, the Ooga and the cave are left.
       if (greeter && greeter.escape()) return true;
@@ -1337,11 +1333,6 @@
   const tipEvent = (id, sats) => ({ id, sats, handle: donations.sanitize(game.state.handle, donations.HANDLE_MAX), message: donations.sanitize(game.state.message, donations.MESSAGE_MAX), at: Date.now() });
   const demoTip = (sats) => {
     if (!donations.real) onDonation(tipEvent(`demo-${Date.now()}`, sats));
-  };
-  const previewDonation = () => {
-    if (!donations.real) return false;
-    cook(scene, 12, 4800);
-    return true;
   };
   // An on-chain payment seen before its block: true when the kiosk holding its invoice shows it.
   const onSeen = (id, sats, due, left, pricing) => !!(scene.booth.flow && scene.booth.flow.seen(id, sats, due, left, pricing));
@@ -2015,7 +2006,7 @@
     // Other signed-in players in the hall, as the Oogas they drive.
     remotes = BL.remotePlayers.create({ root, crew: people, fx, unarmed: true });
     // The driven Ooga's own footsteps, heard by this page alone (footsteps.js).
-    footsteps = BL.footsteps.create();
+    footsteps = BL.footsteps.create(null, (x, feet) => feet > LEVEL.pit + 0.05 ? "wood" : "stone");
     // The hall's own sound: its machines at work and every event where it happens (factory-audio.js).
     audio = BL.factoryAudio.create(SPOTS);
     if (conduitIn) audio.cue("portal", CONDUIT_ARRIVAL.position.x, CONDUIT_ARRIVAL.position.y + 1.2, CONDUIT_ARRIVAL.position.z);
@@ -2637,7 +2628,7 @@
     // Voice zone: the Factory group, which its tunnel on the island shares (`factory`).
     voiceZone: "factory.hall",
     micKey: true,
-    id: "factory", prepare, buildSteps: () => FM.buildSteps(), warmSteps, enter, update, overlay, onDonation, previewDonation, onSeen, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry, allGeometry, hallGeometry,
+    id: "factory", prepare, buildSteps: () => FM.buildSteps(), warmSteps, enter, update, overlay, onDonation, onSeen, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry, allGeometry, hallGeometry,
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,
     // Diagnostics observe the existing detached owner without reading model caches.
     get retainedGeometry() { return world ? world.factoryKeep : null; },

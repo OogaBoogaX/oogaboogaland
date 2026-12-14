@@ -65,10 +65,10 @@
   });
   // The lower tier's pane, from the sill to the transom: the same glass in bands, catching the lit hall as a window at
   // night does, a warm sheen fading up the pane (SHEEN: [top of the band as a share of the pane, colour], each band
-  // glowing its colour, the top one the night's own, so it neither lightens nor darkens what lies beyond), denser than
+  // glowing its colour, the top one catching the cool blue of the sky), denser than
   // the plain panes (SHEEN_OPACITY) so the warmth shows. Seen down a wall's length the sheens run together into a warm
   // line along the sill, where the marble walls' wash once was.
-  const SHEEN = [[0.05, "#d9a462"], [0.12, "#a87842"], [0.21, "#6e4d2c"], [0.32, "#3c2c22"], [1, "#171624"]], SHEEN_OPACITY = 0.12;
+  const SHEEN = [[0.04, "#ffda91"], [0.09, "#eda458"], [0.16, "#ac6437"], [0.24, "#704837"], [0.35, "#41364a"], [0.52, "#292e48"], [1, "#182741"]], SHEEN_OPACITY = 0.125;
   const paneLow = () => once("pane-low", () => {
     const geo = M.merge(), row = y => [M.pushVert(geo, 0, y, -0.5), M.pushVert(geo, 0, y, 0.5)];
     let below = row(0);
@@ -118,7 +118,32 @@
         course([[0, h], [.021, h + .038], [0, h + .112]], FLAME, 1));
       parts.push(M.moved(candle, x, .455, z));
     }
-    return M.merge(...parts);
+    // Leave the candle side open and follow the soil, inside the planter's lip.
+    const flowers = M.geometry();
+    for (let i = 0; i < 13; i++) {
+      const a = .76 + i * .396, x = .507 * Math.cos(a), z = .507 * Math.sin(a);
+      parts.push(M.moved(course([[.111, 0], [.081, .043], [0, .057]], i % 2 ? "#586235" : "#3c502e", .34), x, .452, z));
+      if (i % 3 === 1) continue;
+      const y = .52 + .016 * (i % 3);
+      parts.push(box(.009, y - .49, .009, "#88904a", x, (y + .49) / 2, z),
+        box(.025, .018, .025, "#f3bd50", x, y + .003, z, .56));
+      const petal = (angle, r, rise) => M.pushVert(flowers, x + r * Math.cos(angle), y + rise, z + r * Math.sin(angle));
+      const core = petal(a, 0, 0);
+      for (let k = 0; k < 5; k++) {
+        const t = a + k * Math.PI * .4;
+        const face = [core, petal(t + .57, .039, .013), petal(t, .062, .024), petal(t - .57, .039, .013)];
+        M.face(flowers, face, rgb("#fff1ce"), { emissive: .58 });
+        M.face(flowers, face.slice().reverse(), rgb("#e9c891"), { emissive: .38 });
+      }
+    }
+    return M.merge(...parts, flowers);
+  });
+  const driftLeaf = () => once("olive-leaf", () => {
+    const g = M.geometry();
+    for (const [x, z] of [[-.094, 0], [0, .028], [.094, 0], [0, -.028]]) M.pushVert(g, x, 0, z);
+    M.face(g, [0, 1, 2, 3], rgb("#799353"), { emissive: .52 });
+    M.face(g, [3, 2, 1, 0], rgb("#c8ce97"), { emissive: .56 });
+    return noShadow(g);
   });
   const eastWing=grid(OPEN,END_Z,8);
   const eastGrid=Object.freeze([...eastWing].reverse().map(z=>-z).concat(eastWing));
@@ -234,13 +259,18 @@
   // band, and the balustrade with its corner newels.
   const terraceSide = (lite, east = false) => once("terrace-side:" + lite + ":" + east, () => {
     const T=TERRACE,parts=[],sign=east?1:-1;
-    const left=east?-35.9:24.9,right=east?-24.9:35.9;
-    // Keep the full terrace beside each stair core, cutting only the strip above its descending flight.
+    const {edge,front,rear}=BL.pokerGalleryLifts;
+    const left=east?rear:-front,right=east?front:-rear;
+    // Widen the promenade to meet the lift lobbies on both sides.
     const section=(a,b,outer,trim,square=false)=>{
       const mid=(a+b)/2,d=b-a,w=outer-SILL.outer;
-      parts.push(K.slab({w,h:T.top-T.under,d,seed:61,veins:10,on:"top",square,
-        offset:{x:(SILL.outer+outer)/2,y:(T.top+T.under)/2,z:mid}}));
+      // The gallery and its two links pass beneath the rear apron. The
+      // deep marble plinth stops at the opening, leaving the full headroom.
+      const overLink=east?b<=-35.9:a>=35.9,under=overLink?BL.pokerGalleryLifts.soffit:T.under;
+      parts.push(K.slab({w,h:T.top-under,d,seed:61,veins:outer===edge?0:10,on:"top",square,
+        offset:{x:(SILL.outer+outer)/2,y:(T.top+under)/2,z:mid}}));
       if(trim)parts.push(box(.05,.1,d,GOLD,outer+.02,T.top-.05,mid));
+      if(overLink)return;
       const end=Math.min(outer,T.podiumOut),start=Math.max(a,-T.podiumEnd),stop=Math.min(b,T.podiumEnd);
       if(stop>start)parts.push(box(end-T.podiumIn,T.under-T.podium,stop-start,SHADE,(T.podiumIn+end)/2,(T.under+T.podium)/2,(start+stop)/2));
     };
@@ -251,16 +281,16 @@
       section(-BRIDGE_CUT,BRIDGE_CUT,RAIL.x,false,true);
       section(BRIDGE_CUT,left,T.out,true,true);
     }
-    section(left,right,26.3,false);section(right,T.endOut,T.out,true);
+    section(left,sign*-35.9,edge,false);section(sign*-35.9,right,edge,false);section(right,T.endOut,T.out,true);
     const rail=(a,b)=>run(parts,lite,true,RAIL.x,sign*a,sign*b,Math.max(1,Math.round(RAIL.sideSegments*(b-a)/(2*RAIL.z))),true);
-    rail(-RAIL.z,-35.9);
-    if(east){rail(-24.9,-BL.pokerTerrace.halfSpan);rail(BL.pokerTerrace.halfSpan,RAIL.z);}
-    else {rail(-24.9,-BRIDGE_HALF);rail(BRIDGE_HALF,RAIL.z);}
+    rail(-RAIL.z,rear);
+    if(east){rail(BL.pokerTerrace.halfSpan,RAIL.z);}
+    else {rail(front,-BRIDGE_HALF);rail(BRIDGE_HALF,RAIL.z);}
     return noShadow(moonlit(M.merge(...parts)));
   });
   // What lies outside an end wall, built at +z, fitted between the long sides' pieces.
   const terraceEnd = (lite,rear=false) => once("terrace-end:"+lite+":"+rear, () => {
-    const T=TERRACE, d=T.endOut-SILL.endOuter, pd=T.podiumEnd-(SILL.endInner-.1), parts=[];
+    const T=TERRACE,under=rear?BL.pokerGalleryLifts.soffit:T.under, d=T.endOut-SILL.endOuter, pd=T.podiumEnd-(SILL.endInner-.1), parts=[];
     // This mesh faces +z and turns through pi at the rear of the hall.
     const vault=BL.pokerTreasury.bounds;
     const sections=rear?[[-RAIL.x,-vault.x1],[-vault.x0,RAIL.x]]:[[-RAIL.x,RAIL.x]];
@@ -268,12 +298,12 @@
       const railBays=Math.max(1,Math.round(RAIL.endSegments*(b-a)/(2*RAIL.x)));
       run(parts,lite,false,RAIL.z,a,b,railBays,false);
       const slabA=Math.max(-SILL.outer,a),slabB=Math.min(SILL.outer,b);
-      if(slabB>slabA)parts.push(M.merge(K.slab({w:slabB-slabA,h:T.top-T.under,d,seed:62,veins:10,on:"top",
-        offset:{x:(slabA+slabB)/2,y:(T.top+T.under)/2,z:(SILL.endOuter+T.endOut)/2}})));
+      if(slabB>slabA)parts.push(M.merge(K.slab({w:slabB-slabA,h:T.top-under,d,seed:62,veins:10,on:"top",
+        offset:{x:(slabA+slabB)/2,y:(T.top+under)/2,z:(SILL.endOuter+T.endOut)/2}})));
       const trimA=a===-RAIL.x?-T.out-.07:a,trimB=b===RAIL.x?T.out+.07:b;
       parts.push(box(trimB-trimA,.1,.05,GOLD,(trimA+trimB)/2,T.top-.05,T.endOut+.02));
       const pa=Math.max(-T.podiumIn,a),pb=Math.min(T.podiumIn,b);
-      if(pb>pa)parts.push(box(pb-pa,T.under-T.podium,pd,SHADE,(pa+pb)/2,(T.under+T.podium)/2,T.podiumEnd-pd/2),
+      if(!rear && pb>pa)parts.push(box(pb-pa,T.under-T.podium,pd,SHADE,(pa+pb)/2,(T.under+T.podium)/2,T.podiumEnd-pd/2),
         box(pb-pa,.05,pd+.06,GOLD,(pa+pb)/2,T.under-.12,T.podiumEnd-pd/2+.03));
     }
     return noShadow(moonlit(M.merge(...parts)));
@@ -367,7 +397,7 @@
     const lift=V.LIFT;
     for(const z of COLUMN_Z){
       if(Math.abs(z-lift.z)>lift.half+.07)frame.push(box(extension,.18,.14,GOLD,centre,V.FOOT-.08,z));
-      else for(const [a,b] of [[WEST_X,lift.x-lift.half],[lift.x+lift.half,-SIDE_X]]){
+      else for(const [a,b] of [[WEST_X,lift.x-lift.carHalf],[lift.x+lift.carHalf,-SIDE_X]]){
         frame.push(box(b-a,.18,.14,GOLD,(a+b)/2,V.FOOT-.08,z));
       }
     }
@@ -376,9 +406,9 @@
       // Tuck the vault-side header under the ice sill and roof where they cross the end wall.
       const top=s<0?V.FOOT-.025:V.FOOT;
       frame.push(box(extension, top - HEAD, .22, WHITE, centre, (top + HEAD) / 2, z));
-      const depth = TERRACE.endOut - SILL.endOuter;
-      apron.push(box(extension, TERRACE.top - TERRACE.podium, depth, WHITE, -SILL.outer - extension / 2,
-        (TERRACE.top + TERRACE.podium) / 2, s * (SILL.endOuter + depth / 2)));
+      const depth = TERRACE.endOut - SILL.endOuter, under = s < 0 ? BL.pokerGalleryLifts.soffit : TERRACE.podium;
+      apron.push(box(extension, TERRACE.top - under, depth, WHITE, -SILL.outer - extension / 2,
+        (TERRACE.top + under) / 2, s * (SILL.endOuter + depth / 2)));
       run(apron, lite, false, s * RAIL.z, -RAIL.x - extension, -RAIL.x, 3, false);
     }
     return { westFrame: noShadow(M.merge(...frame)), westApron: noShadow(moonlit(M.merge(...apron))) };
@@ -462,7 +492,7 @@
     ...BL.pokerStatues.SLOTS.flatMap(({ x, z }) => { const front = x - Math.sign(x) * (BL.pokerStatues.PLINTH.w / 2 + 0.16); return [[front, z - 0.45], [front, z + 0.45]]; })
   ].map(p => Object.freeze(p)));
   const build = (lite = false) => {
-    const p = parts(lite), root = S.createNode(), walkway = S.createNode(), glass = lite ? [p.pane] : [p.pane, p.paneLow], flames = [];
+    const p = parts(lite), root = S.createNode(), walkway = S.createNode(), glass = lite ? [p.pane] : [p.pane, p.paneLow], flames = [], crowns = [];
     S.addChild(root,walkway);
     const put = (geo, x, y, z, ry = 0, parent=root) => { const n = S.createNode({ geometry: geo, position: { x, y, z } }); n.rotation.y = ry; S.addChild(parent, n); return n; };
     for (const s of [1, -1]) {
@@ -474,12 +504,19 @@
       put(s<0?p.bridgeTerrace:p.terraceEnd, 0, 0, 0, ry, walkway).glow = 1;
     }
     put(once("chapel-entry-sill", westSill), 0, 0, 0).glow = 1;
+    const drift = [];
+    let breeze = 0;
     for (const bed of entryPlanters) {
+      if (!lite) {
+        const leaf = put(driftLeaf(), bed.x, 0, bed.z);
+        leaf.visible = false;
+        drift.push(leaf);
+      }
       const [wood, leaves, stars] = BL.pokerChapelLights.entryTree(lite, bed.side);
       put(entryPlanter(), bed.x, BL.pokerFloor.TOP, bed.z).glow = 1;
       const tree = put(null, bed.x, BL.pokerFloor.TOP + .45, bed.z, bed.side * Math.PI / 2);
       put(wood, 0, 0, 0, 0, tree).glow = 1;
-      put(leaves, 0, 0, 0, 0, tree).glow = 1;
+      crowns.push(put(leaves, 0, 0, 0, 0, tree));
       put(stars, 0, 0, 0, 0, tree).glow = .92;
     }
     put(p.westFrame, 0, 0, 0);
@@ -558,7 +595,21 @@
       }
       return true;
     };
-    const update=dt=>{
+    const update=(dt, drifts=false)=>{
+      if (drifts) breeze = (breeze + dt) % 18;
+      for (let i = 0; i < drift.length; i++) {
+        const leaf = drift[i], bed = entryPlanters[i], t = ((breeze + i * 9) % 18) / 6;
+        leaf.visible = drifts && t < 1;
+        if (!leaf.visible) continue;
+        const angle = t * 13 + i;
+        leaf.position.x = bed.x + .34 + .29 * Math.sin(angle);
+        leaf.position.z = bed.z - bed.side * (1.26 - t * .42 + .22 * Math.cos(angle));
+        leaf.position.y = 3.78 - 3.72 * t + .07 * Math.sin(t * 24);
+        leaf.rotation.x = angle * 1.7;
+        leaf.rotation.y = angle;
+        const size = Math.min(1, t * 12, (1 - t) * 11);
+        leaf.scale.x = leaf.scale.y = leaf.scale.z = size;
+      }
       for(let s=0;s<slots.length;s++){
         const slot=slots[s];if(slot.id<0)continue;
         const before=ages[s],t=ages[s]+=dt,d=list[slot.id],n=paneNodes[d.id];
@@ -600,7 +651,7 @@
     // Every pane whole and every shard pooled at once, for a scene's leave.
     const reset = () => { for (let s = 0; s < MAX_BROKEN; s++) if (slots[s].id >= 0) heal(s); };
     const dispose = () => { reset(); while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
-    return { root, walkway, glass, flames, shardNodes:shards, dispose, panes: () => list, blockers, shatter, update, intact, broken, shards: shardsOut, reset };
+    return { root, walkway, glass, flames, crowns, shardNodes:shards, dispose, panes: () => list, blockers, shatter, update, intact, broken, shards: shardsOut, reset };
   };
   // `balustrade` (a run of the walkway's rail, newels and balusters) and `moonlit` dress the chapel's bridge in the same family.
   BL.pokerGlazing = Object.freeze({ westDoor, entryPlanters, westSillHeight, barDoor, barGlass, OPEN, OPEN_TOP, BRIDGE_X, BRIDGE_HALF, BRIDGE_KERB, BRIDGE_CUT, SIDE_X, WEST_X, innerSideX, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,

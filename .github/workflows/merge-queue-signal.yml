@@ -1,0 +1,15 @@
+name: Signal merge queue
+
+on:
+  merge_group:
+
+# rock requires the character statuses on each commit its merge queue tests. This signal runs without checkout, secrets,
+# artifacts or write permissions; the trusted default-branch workflow_run consumer (Bundle character PRs) reads the
+# queue and the PR's own results through the API and posts them.
+permissions: {}
+
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Queued commit sent for trusted character status forwarding.'

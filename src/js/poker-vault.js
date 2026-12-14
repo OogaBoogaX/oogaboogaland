@@ -23,7 +23,7 @@
   const END_Z = WALL_Z - 0.08, END_RIB = WALL_Z - 0.2;
   const RIBS = Object.freeze([-END_RIB, -30, -18, -6, 6, 18, 30, END_RIB]);
   // Member sections, metres: the rib's web and flange (along z, and down from the glass), the purlin's, the ridge's.
-  const RIB = { web: 0.14, flange: 0.24, depth: 0.34, lip: 0.05 }, PURLIN = { width: 0.09, depth: 0.16 }, RIDGE_BEAM = { web: 0.24, flange: 0.36, depth: 0.38, lip: 0.06 };
+  const RIB = { web: 0.14, flange: 0.34, depth: 0.73, lip: 0.05 }, PURLIN = { width: 0.09, depth: 0.16 }, RIDGE_BEAM = { web: 0.24, flange: 0.36, depth: 0.38, lip: 0.06 };
   const GOLD = K.GOLD, PALE_GOLD = "#e0c27e", MARBLE = K.WHITE;
   // The glass, the roof's and (poker-glazing.js) the walls': the renderer's reflective glass (`glassOpacity`, as the
   // Timechain party room's panes and DSB Land's water), nearly clear face on (`opacity`), paler and catching a glint of
@@ -85,8 +85,43 @@
   // The rib: an arched gold web with a broader flange under it, foot to foot over every facet join, built at z 0.
   const rib = lite => once("rib:"+lite, () => {
     const geo = M.merge(), js = both(JOINS[lite ? "lite" : "full"]);
-    band(geo, js, RADIUS - RIB.depth, RADIUS + 0.02, -RIB.web / 2, RIB.web / 2, GOLD);
+    // The rib's two faces share a line of backlit lozenges. Tile the enamel
+    // around each jewel so even the distant arches have no overlapping faces.
+    const outer = RADIUS - .08, inner = RADIUS - RIB.depth, edge = RIB.web / 2;
+    for (let i = 1; i < js.length; i++) {
+      const a = js[i - 1], b = js[i], n = lite ? 2 : 4;
+      const [x, y] = at(a, inner), [u, v] = at(b, inner);
+      const [ox, oy] = at(a, outer), [ou, ov] = at(b, outer);
+      for (const side of [-1, 1]) {
+        const out = [0, 0, side], z = side * edge;
+        const p = (t, h) => [(x + (u-x)*t)*(1-h) + (ox + (ou-ox)*t)*h,
+          (y + (v-y)*t)*(1-h) + (oy + (ov-oy)*t)*h, z];
+        quad(geo, [p(0,0), p(1,0), p(1,.15), p(0,.15)], "#ffca69", out, .85);
+        for (let j = 0; j < n; j++) {
+          const l = j/n, r = (j+1)/n, m = (l+r)/2;
+          const left = p(l,.575), right = p(r,.575), top = p(m,1), bottom = p(m,.15);
+          quad(geo, [left, top, right, bottom], j % 2 ? "#326776" : "#143441", out, .32);
+          quad(geo, [left, p(l,1), top], GOLD, out, .44);
+          quad(geo, [right, p(r,1), top], PALE_GOLD, out, .56);
+          quad(geo, [left, p(l,.15), bottom], PALE_GOLD, out, .56);
+          quad(geo, [right, p(r,.15), bottom], GOLD, out, .44);
+        }
+      }
+    }
+    band(geo, js, outer, RADIUS + 0.02, -edge, edge, GOLD);
     band(geo, js, RADIUS - RIB.depth - RIB.lip, RADIUS - RIB.depth, -RIB.flange / 2, RIB.flange / 2, PALE_GOLD);
+    // Midnight enamel inside the flange, divided by brass at the facet joins.
+    if (!lite) {
+      const r = RADIUS - RIB.depth - RIB.lip - .012;
+      for (let i = 1; i < js.length; i++) {
+        const a = js[i - 1], b = js[i], mid = (a + b) / 2;
+        const [x, y] = at(a, r), [u, v] = at(b, r);
+        const point = (t, z) => [x + (u - x) * t, y + (v - y) * t, z];
+        const down = [-Math.sin(mid), -Math.cos(mid), 0];
+        for (const t of [0, .5]) quad(geo, [point(t + .01, -.068), point(t + .49, -.068),
+          point(t + .49, .068), point(t + .01, .068)], "#262135", down);
+      }
+    }
     geo.tintedMetal = .62;
     return geo;
   });
@@ -162,14 +197,21 @@
   const waterfrontPane = () => once("waterfront-pane", () => {
     const g = M.merge(), wall = BL.pokerGlazing, left = wall.WEST_X, right = -wall.SIDE_X, z = wall.END_Z;
     // The end wall meets the back of the shaft. The other three faces meet the wing roof.
-    const {x,z:cz,half}=LIFT,x0=x-half,x1=x+half,z0=cz-half,z1=cz+half;
+    const {x,z:cz,half,cabinEdge}=LIFT,z1=cz+half;
     const pane=(pts,out)=>{
       quad(g,pts,GLAZE.color,out);
       M.face(g,g.faces[g.faces.length-1].i.slice().reverse(),rgb(GLAZE.color));
     };
     const flat=(a,b,c,d,y)=>pane([[a,y,c],[b,y,c],[b,y,d],[a,y,d]],[0,-1,0]);
     flat(left,right,z1,z,FOOT);
-    flat(left,x0,z0,z1,FOOT);flat(x1,right,z0,z1,FOOT);
+    const edge=[[LIFT.flat,half],...cabinEdge,[LIFT.flat,-half]];
+    for(let i=1;i<edge.length;i++){
+      const [a,u]=edge[i-1],[b,v]=edge[i];
+      for(const side of [-1,1]){
+        const end=side<0?left:right;
+        pane([[end,FOOT,cz+u],[x+side*a,FOOT,cz+u],[x+side*b,FOOT,cz+v],[end,FOOT,cz+v]],[0,-1,0]);
+      }
+    }
     return glaze(g, GLAZE.roof);
   });
   // Every geometry of one set, for the room's record and the checks.

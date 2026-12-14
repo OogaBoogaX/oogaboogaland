@@ -59,7 +59,7 @@
   const STATE_LED = { working: 0, chilling: 3, sleeping: 1 };
 
   // One visit's state: made in enter(), dropped in leave().
-  let renderer, game, world, go, testBananas, root, camera, lab, hud, hooks, input, pilot, fx, pile, crew, pulseNodes, agent, agentPlay;
+  let renderer, game, world, go, root, camera, lab, hud, hooks, input, pilot, fx, pile, crew, pulseNodes, agent, agentPlay;
   let stateTimer = 0, unsubscribeActivity = null, dust = null, remotes = null, footsteps = null;
   const NO_ACTORS = [];
   const propTargets = [];
@@ -313,10 +313,6 @@
   const demoTip = (sats) => {
     if (!donations.real) onDonation({ id: `demo-${Date.now()}`, sats, handle: game.state.handle, message: game.state.message, at: Date.now() });
   };
-  const addTestBananas = (amount) => {
-    pile.deliverBananas(amount);
-    hud.toast(`+${amount} test bananas`);
-  };
   const resetDemo = () => {
     game.resetAll();
     location.reload();
@@ -336,12 +332,6 @@
     if (BL.crew.signatureMatch(e, crew.player)) { if (!e.repeat) crew.signature(); return; }
     if (BL.controls.matches(e, "swapWeapon")) pilot.weaponAction("weapon-toggle");
     if (BL.controls.matches(e, "attack")) pilot.weaponAction("weapon-fire");
-    if (e.key === "b" || e.key === "B") addTestBananas(testBananas);
-    if (e.key === "l" || e.key === "L") demoTip(120000);
-    if (e.key === "p" || e.key === "P") {
-      world.level = Math.max(world.level, pile.slots.length);
-      pile.syncPile(true);
-    }
     const digit = parseInt(e.key, 10);
     if (digit >= 1 && digit <= 9) {
       const contributor = contributors.roster[digit - 1];
@@ -355,7 +345,7 @@
   };
 
   const enter = (ctx) => {
-    ({ renderer, game, world, go, testBananas, agentPlay } = ctx);
+    ({ renderer, game, world, go, agentPlay } = ctx);
     camera = createCamera({ fov: 48, near: 0.25, far: 60 });
     root = createNode();
     lab = models.labRoom({ half: ROOM_HALF });

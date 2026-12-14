@@ -7,14 +7,19 @@ Ooga Booga Land is public domain under [The Ooga Booga License](LICENSE). Third-
 The approved table sounds and casino room bed (`src/js/poker-foley-data.js`) use recordings published under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/):
 
 - Kenney Vleugels / Kenney.nl, [Casino Audio 1.1](https://kenney.nl/assets/casino-audio): cards and chips, from the author's original OGG archive.
-- Breviceps, [Shuffle cards](https://freesound.org/people/Breviceps/sounds/447918/): riffle shuffle.
-- thatkellytrna, [Knock on Wood.wav](https://freesound.org/people/thatkellytrna/sounds/425780/): checks and attention knocks.
+- SilverDubloons recorded the [riffle shuffle](https://freesound.org/people/SilverDubloons/sounds/817570/).
+- Vrymaa recorded the [deal](https://freesound.org/people/Vrymaa/sounds/734631/).
+- Pixel_Stick recorded the [check tap](https://freesound.org/people/Pixel_Stick/sounds/838083/).
+- Flip_Book recorded the [chip landings, first two bets and pot](https://freesound.org/people/Flip_Book/sounds/850378/).
+- fartheststar recorded the [third bet with clay chips](https://freesound.org/people/fartheststar/sounds/201808/).
+- Joma86 recorded the [all-in push](https://freesound.org/people/Joma86/sounds/532861/).
+- thatkellytrna recorded the [attention knocks](https://freesound.org/people/thatkellytrna/sounds/425780/).
 - blukotek, [ticking of the clock 01.wav](https://freesound.org/people/blukotek/sounds/412751/): low-time and time-bank ticks.
 - tonmayster, [desk bell center.mp3](https://freesound.org/people/tonmayster/sounds/685111/): expiration bell.
 - craigsmith, [G16-05-Casino Ambience.wav](https://freesound.org/people/craigsmith/sounds/438129/): vintage casino room bed.
 - Breviceps, [Busy Room Ambience / People talking in background #2](https://freesound.org/people/Breviceps/sounds/465699/): distant crowd texture.
 
-Freesound inputs are the publicly available HQ MP3 previews, not WAV masters. Edits include trims, filtering, level matching, fades, panning, sequencing and ambience layering. The approved mixes are encoded as 160 kbps stereo MP3; Take C is used for dealing, checks and folds; takes A and B for single chips, and A, B and C, trimmed, for bets. See [poker sound mapping](docs/poker-sounds.md).
+Freesound inputs are the publicly available HQ MP3 previews. Edits include trims, filtering, level matching, fades, panning, sequencing and ambience layering. The approved mixes are encoded as 160 kbps stereo MP3. See the [poker sound mapping](docs/poker-sounds.md) for the selected takes.
 
 ## Music
 
@@ -27,13 +32,25 @@ The High Rollers quartet plays four complete performances by the Musopen String 
 
 The performance cues use the [OpenScore String Quartets](https://github.com/OpenScore/StringQuartets/tree/2614b0b2958dd1ce3f52e172a43e5f4d0e29570f) transcriptions of Mozart (sq7294793, movements II and III), Borodin (sq10675759, movement III) and Dvořák (sq8885439, movement II), released under [CC0 1.0](https://github.com/OpenScore/StringQuartets/blob/2614b0b2958dd1ce3f52e172a43e5f4d0e29570f/LICENSE.txt). The four parts were aligned offline to the Musopen recordings. Bow travel and fingering are reconstructed for the clankers.
 
-“Lantern Minuet” in High Rollers is an original 24-bar piece for two violins, viola and cello. The 36-second stereo recording was rendered with the macOS software instruments for this project. The score and performance are contributed under the Ooga Booga License.
+The players tune between pieces with two recordings, published under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
 
-The casino floor plays the following complete instrumental recordings by **Kevin MacLeod (incompetech.com)**, licensed under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). The published MP3s have been level-matched and encoded as 48 kHz stereo AAC for segmented playback. No sections have been cut.
+- FreqMan, [violin tuning.wav](https://freesound.org/people/FreqMan/sounds/25454/): the violin's A, D–A and G–D (`src/audio/quartet/tuning-violin.mp3`).
+- Sirderf, [Cello - Tuning - Close.wav](https://freesound.org/people/Sirderf/sounds/332286/): the cello's A and a low string (`src/audio/quartet/tuning-cello.mp3`).
 
-- [I Knew a Guy](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100199)
-- [Backbay Lounge](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700068)
-- [Night on the Docks - Sax](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100137)
+The inputs are the publicly available HQ MP3 previews (SHA-256 `470b56af83d1bfe9a43a66d058bbaadfba11ad115a668bb8b47e77f8fff6fc7d` and `2f53471864a20e39246c2debf4ca2b75b4dc8c0dd02c4d6056348d9a9bf6c9b3`). Edits: the violin from 0.7 s for 5.8 s and the cello from 0.75 s for 6.9 s, each faded in and out, loudness-matched to the quartet (-23 LUFS) and encoded as 160 kbps stereo MP3.
+
+The casino floor plays eight recordings. They were level-matched and re-encoded to 48 kHz stereo AAC. Four-Way, In Shadows, Joy and Fireside Jazz have short tail trims and fades. Rests separate the numbers. Pitch and tempo are unchanged. Playing cues are estimated from the recordings.
+
+- [Four-Way](https://freemusicarchive.org/music/William_Ross/Aim_to_Stay/William_Ross_Chernoffs_Nomads_-_Aim_to_Stay_-_05_Four-Way/) and [In Shadows](https://freemusicarchive.org/music/William_Ross/Aim_to_Stay/William_Ross_Chernoffs_Nomads_-_Aim_to_Stay_-_02_In_Shadows/), William Ross Chernoff’s Nomads, [Free Music Archive edition of Aim to Stay](https://archive.org/details/aimtostay), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Carson Tworow wrote In Shadows.
+- [Joy](https://gpeters.com/listen.php), Geoff Peters (https://gpeters.com), performed by the Geoff Peters Trio on Quiet Night, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- [Night on the Docks - Sax](https://incompetech.com/music/royalty-free/index.html?Search=Search&isrc=USUAN1100137), Kevin MacLeod (incompetech.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Four recordings by **Otomusu** remain subject to [Otomusu’s terms](https://www.otomusu.com/en/license/). These allow use and editing in games and prohibit redistribution of the recordings as standalone assets. Otomusu uses generative AI and edits the results.
+
+- [Saxophone at the Midnight Bar](https://www.otomusu.com/en/music/真夜中のバーのサックス/)
+- [Rain at the Detective Agency](https://www.otomusu.com/en/music/探偵事務所の雨音/)
+- [Late Night Swing Lounge](https://www.otomusu.com/en/music/深夜のスウィング・ラウンジ/)
+- [Fireside Jazz on a Snowy Night](https://www.otomusu.com/en/music/雪の夜の暖炉ジャズ/)
 
 The earlier Ember Den lounge recordings (`src/js/lounge-track-*.js`), retained for pages that supply the older playlist format. Each track was re-encoded from the published MP3 to AAC (M4A) at 96 kbps stereo; nothing was cut or mixed.
 
@@ -49,8 +66,6 @@ The earlier Ember Den lounge recordings (`src/js/lounge-track-*.js`), retained f
 - "Bossa Antigua" Kevin MacLeod (incompetech.com)
   Licensed under Creative Commons: By Attribution 4.0
   https://creativecommons.org/licenses/by/4.0/
-
-The downloadable page includes mono AAC encodings of the same four lounge recordings.
 
 ## Genesis Museum voices
 

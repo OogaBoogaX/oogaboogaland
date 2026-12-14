@@ -27,6 +27,8 @@
   "use strict";
   const BL = window.BL, TAU = Math.PI * 2;
   const KEY = "ooga-minimap", ZOOM_KEY = "ooga-minimap-zoom";
+  // Valhodl keeps its own choice (`KEEP_KEY`), off until a visitor turns it on there: its land has its own Map.
+  const KEEP_KEY = "ooga-minimap-valhodl", KEEP_SCENES = new Set(["keep", "keephalls"]);
   // Metres from the middle to the rim, nearest first; the full map's own zoom runs between FULL_MIN and FULL_MAX.
   const RANGES = [16, 28, 45, 70, 110], ZOOM_DEFAULT = 2, FULL_MIN = 8, FULL_MAX = 320, FULL_START = 55;
   // The terrain picture (TERRAIN pixels a side, over the whole land) and the floor survey's (BAKE, over SURVEY_SPAN).
@@ -74,7 +76,9 @@
     for (const [name, d] of Object.entries(BL.destinationAtlas?.ICONS || {})) icons.set(name, new Path2D(d));
     const pinIcon = new Path2D("M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7z");
 
-    let on = !SMALL(), zoomIndex = ZOOM_DEFAULT, range = RANGES[ZOOM_DEFAULT];
+    let on = !SMALL(), zoomIndex = ZOOM_DEFAULT, range = RANGES[ZOOM_DEFAULT], inKeep = false;
+    // The choice for where the visitor is: Valhodl's, or everywhere else's.
+    const readOn = () => { try { const kept = localStorage.getItem(inKeep ? KEEP_KEY : KEY); return kept === null ? !inKeep && !SMALL() : kept === "1"; } catch { return !inKeep && !SMALL(); } };
     try {
       const kept = localStorage.getItem(KEY);
       on = kept === null ? !SMALL() : kept === "1";
@@ -1051,7 +1055,7 @@
     const onFullClose = () => { if (fullOpen && !full.open) closeFull(); };
 
     // ---------- the radar's own controls ----------
-    const save = () => { try { localStorage.setItem(KEY, on ? "1" : "0"); localStorage.setItem(ZOOM_KEY, String(zoomIndex)); } catch { /* No persistence. */ } };
+    const save = () => { try { localStorage.setItem(inKeep ? KEEP_KEY : KEY, on ? "1" : "0"); localStorage.setItem(ZOOM_KEY, String(zoomIndex)); } catch { /* No persistence. */ } };
     const showToggle = () => { if (toggle) { toggle.setAttribute("aria-pressed", String(on)); toggle.textContent = on ? "Corner minimap: on" : "Corner minimap: off"; } };
     const show = visible => {
       if (visible === shown) return;
@@ -1103,7 +1107,11 @@
       // the full map opens at once wherever it can draw.
       const scene = ready() ? current() : null;
       if (fullOpen && scene !== owner) closeFull();
-      if (scene !== lastScene) { releaseScene(); lastScene = scene; }
+      if (scene !== lastScene) {
+        releaseScene(); lastScene = scene;
+        const keep = !!scene && KEEP_SCENES.has(scene.id);
+        if (keep !== inKeep) { inKeep = keep; on = readOn(); showToggle(); showSettings(); }
+      }
       if (!scene?.camera) { show(false); return; }
       // Ghost Hunt keeps its own radar through dawn, after game mode ends.
       if (!fullOpen && !ghostMap.hidden) { show(false); return; }

@@ -45,8 +45,10 @@ const fixture = (options = {}) => {
 };
 
 test("runtime schema accepts exact foundation bytes, digest and activation", async () => {
-  const seed = initial(), pointer = activationOf(seed.catalog);
-  assert.deepEqual(parseCatalog(seed.json, NOW), seed.catalog);
+  const seed = initial([source("Alice"), source("Bob", { look: { frame: 2 } })]), pointer = activationOf(seed.catalog);
+  const catalog = parseCatalog(seed.json, NOW);
+  assert.deepEqual(catalog, seed.catalog);
+  assert.equal(catalog.entries[1].row.look.frame, 2);
   assert.equal(canonicalJSON(seed.catalog), seed.json);
   assert.equal(await sha256(seed.json), seed.digest);
   assert.deepEqual(parseActivation(canonicalJSON(pointer)), pointer);
@@ -55,6 +57,7 @@ test("runtime schema accepts exact foundation bytes, digest and activation", asy
 test("runtime and writer reject the same malformed schema and character rows", () => {
   for (const mutate of [
     (v) => { v.version = 2; }, (v) => { v.extra = true; }, (v) => { v.entries[0].row.look.height = 20; },
+    (v) => { v.entries[0].row.look.frame = 1; }, (v) => { v.entries[0].row.look.frame = "2"; },
     (v) => { v.entries[0].row.voice = { poke: "hello", idle: [] }; }, (v) => { v.entries[0].row.look.dress = "code"; },
     (v) => { v.entries[0].row.github = "Other"; }, (v) => { v.entries[0].row.lastCommit = 99999999999; },
     (v) => { v.entries[0].identity.github = "../owner"; }, (v) => { v.entries.push(v.entries[0]); }

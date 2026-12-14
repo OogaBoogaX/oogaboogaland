@@ -7,7 +7,8 @@
   // The hosted tables (worker/src/games/poker.js, #962): every signed-in visitor where the Worker offers the kind
   // (/api/me's `games`). They are the only tables a signed-in visitor plays: no practice while signed in.
   const hosted = () => !!BL.net && !!BL.net.state.me && BL.net.state.games.includes("poker");
-  const SUMMARY_MS = 20000;
+  // (each read wakes every table it summarizes, billed: the server shares one a minute per data centre)
+  const SUMMARY_MS = 60000;
   const blank = () => BL.pokerRules.create().snapshot();
   const fairOf = phase => phase === "waiting" ? "idle" : phase === "showdown" ? "complete" : "betting";
   // A table the page does not follow, from the lobby's public summary (/api/games/poker): who sits where with what, the
@@ -121,7 +122,7 @@
         // The next hand wanted now: dealt once enough of the players ask.
         else if (name === "deal-now") send({ t: "deal" });
         else if (name === "post" || name === "wait") send({ t: "plan", plan: name, ...(value > 0 ? { chips: value } : null) });
-        else if (name === "depart" || name === "stand") send({ t: "stand" });
+        else if (name === "depart" || name === "stand") send({ t: "stand", h: hand() });
         else if (name === "refill") send({ t: "refill" });
         // Sitting out and back (at once between hands, else from the next deal; asked again, taken back).
         else if (name === "sitout" || name === "back") send({ t: name });

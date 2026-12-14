@@ -13,17 +13,6 @@
       }
     },
     {
-      "id": "hotpixelgroup-flame-crown",
-      "label": "Green flame crown",
-      "creator": "hotpixelgroup",
-      "profile": "open-cap",
-      "parent": null,
-      "source": {
-        "kind": "character",
-        "handle": "hotpixelgroup"
-      }
-    },
-    {
       "id": "itsliran-taproot-cap",
       "label": "Taproot cap",
       "creator": "itsLiran",

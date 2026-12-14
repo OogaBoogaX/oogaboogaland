@@ -7,7 +7,7 @@
 // with a pet is shown three ways (`setView`): the two together, the Ooga alone and the pet alone, each framed by what
 // shows. Only the view moves: the canvas's events stop here, so nothing in the world (its player, its camera) hears
 // them. It draws only while something changes, never on an idle timer.
-// `create(canvas, changed)` returns `{ show(handle, display, equipment), setView(i), views, view, resize(), dispose() }`,
+// `create(canvas, changed)` returns `{ show(handle, display, equipment, again), setView(i), views, view, resize(), dispose() }`,
 // where `views` is how many ways the Ooga shown can be seen (1 without a pet) and `VIEWS` names them; `changed`, if
 // given, hears every reframing (a new Ooga, a view, a look put on late that may bring a wardrobe pet). Needs gl-renderer.js, scene.js,
 // models.js, characters.js and island-view-live.js loaded (Ooga Chat's `live` chunk).
@@ -96,7 +96,8 @@
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
       box.minY = Infinity; box.maxY = -Infinity;
       const corner = (fn) => BL.scene.traverseVisible(root, (node) => {
-        if (!node.geometry || !node.geometry.verts) return;
+        // An empty mesh (a published build may keep one) has no bounds to frame.
+        if (!node.geometry || !node.geometry.verts || !node.geometry.verts.length) return;
         const b = BL.scene.boundsOf(node.geometry), m = node.world;
         for (let i = 0; i < 8; i++) {
           const x = i & 1 ? b.max[0] : b.min[0], y = i & 2 ? b.max[1] : b.min[1], z = i & 4 ? b.max[2] : b.min[2];
@@ -171,9 +172,10 @@
       if (BL.characterWardrobe) BL.characterWardrobe.apply(built, wardrobe);
       if (BL.characterEquipment) BL.characterEquipment.apply(built, hat, size);
     };
-    const show = (handle, display, outfit) => {
+    // `again` builds it anew even when the handle and outfit are the same, for a revision published since.
+    const show = (handle, display, outfit, again = false) => {
       const key = `${handle}\n${JSON.stringify(outfit || null)}`;
-      if (key === shown) { redraw(); return; }
+      if (key === shown && !again) { redraw(); return; }
       shown = key; look = outfit; token++;
       restore();
       if (cave) { removeChild(centre, cave.root); cave = null; }

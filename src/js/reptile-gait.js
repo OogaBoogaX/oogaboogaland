@@ -37,16 +37,27 @@
         hip.children.length !== 1 || knee.children.length !== 1 || !knee.position.z ||
         Math.min(length(knee.position), length(foot.position)) < 0.025) return null;
       legs.push({ hip, knee, foot, girdle, yaw: 0, sole: 0, la: 0, lb: 0, upper: quat.create(), lower: quat.create(), ankle: quat.create(),
-        x: 0, z: 0, y: 0, lift: 0, stance: false, cycle: -1 });
+        x: 0, z: 0, y: 0, lift: 0, stance: false, cycle: -1,
+        sx: 0, sz: 0, sy: 0, from: 0, settle: -1, fx: 0, fz: 0, fy: 0, fyaw: 0, tx: 0, tz: 0, ty: 0 });
     }
     for (let t = node.tail; t; t = t.children[0]) {
       if (t.parent !== (tail.length ? tail[tail.length - 1] : spine?.[0] || node) || t.children.length > 1 ||
         node.legs.includes(t) || !neutral(t) || tail.length === 8) return null;
       tail.push(t);
     }
-    const rig = { legs, tail, spine, motion: 0, steering: 0, tailYaw: new Float64Array(tail.length), inverse: quat.create(), absolute: quat.create(), phase: 0, heading: 0, warm: false, perched: false };
+    const rig = { legs, tail, spine, motion: 0, steering: 0, tailYaw: new Float64Array(tail.length), inverse: quat.create(), absolute: quat.create(), phase: 0, heading: 0, warm: false, perched: false, idle: 0, rested: false };
     measure(rig);
     return rig;
+  };
+  // Still this long, a resting reptile squares up a foot left too far from its natural footprint, one step at a time.
+  const REST = { after: 0.12, step: 0.24, lift: 0.1, side: 0.12, fore: 0.5 };
+  const SPOT = { x: 0, z: 0, y: 0 };
+  // A body-frame footprint in the world, with the ground under it.
+  const spot = (pet, ch, sh, scale, lx, lz) => {
+    SPOT.x = pet.x + ch*lx*scale.x + sh*lz*scale.z;
+    SPOT.z = pet.z - sh*lx*scale.x + ch*lz*scale.z;
+    const ground = pet.floorAt(SPOT.x, SPOT.z, pet.feet + 0.45);
+    SPOT.y = Number.isFinite(ground) && Math.abs(ground-pet.feet) <= 0.45 ? ground : pet.feet;
   };
   const inverse = (out, q) => { out[0] = -q[0]; out[1] = -q[1]; out[2] = -q[2]; out[3] = q[3]; };
   // Shortest rotation from the authored bone vector to the solved bone vector.
@@ -90,8 +101,9 @@
     for (const l of rig.legs) l.hip.quaternion = l.knee.quaternion = l.foot.quaternion = null;
     for (const t of rig.tail) t.rotation.y = 0;
     if (rig.spine) for (const joint of rig.spine) joint.rotation.y = 0;
-    rig.tailYaw.fill(0); rig.steering = rig.motion = 0;
-    rig.warm = false;
+    rig.tailYaw.fill(0); rig.steering = rig.motion = rig.idle = 0;
+    for (const l of rig.legs) l.settle = -1;
+    rig.warm = rig.rested = false;
   };
   const pose = (cave, distance, dt) => {
     const pet = cave.pet, rig = pet.reptile, node = pet.node, scale = node.scale;
@@ -124,6 +136,12 @@
     node.position.z = pet.z - sh * shift * scale.x;
     node.position.y = floor + height * scale.y;
     node.rotation.x = node.rotation.z = 0;
+    // Resting once nothing has moved for a moment; a swing frozen mid-air carries on from where the foot is.
+    rig.idle = rig.warm && travel < dt * 0.02 ? rig.idle + dt : 0;
+    const resting = rig.idle > REST.after;
+    // Turning hard or stepping across rather than ahead: a planted foot is left out of line with the stride.
+    const pivoting = Math.abs(turn) * reach > 0.25 * distance / scale.z || Math.cos(pet.course - h) < 0.9;
+    let worst = -1, worstBy = 1, settling = false;
     for (let i = 0; i < 4; i++) {
       const l = rig.legs[i], hip = l.hip.position, a = l.knee.position, b = l.foot.position;
       const phase = rig.phase + ((i === 1 || i === 2) ? 0.5 : 0) + (i < 2 ? 0.19 * (1-run) : 0);
@@ -133,18 +151,45 @@
       const advance = large ? contact * (stance ? 0.5-u/duty : arc-0.5) : stance ? duty/2-u : -duty/2 + arc - (u-duty);
       const pivot = l.girdle?.position, gx = pivot?.x || 0, gy = pivot?.y || 0, gz = pivot?.z || 0;
       // Aim for the unbent footprint. The leg solves back from that world contact through its moving girdle.
-      const lx = gx + hip.x + (a.x + b.x) * (pivot ? 0.85 : 1);
-      const lz = gz + hip.z + a.z + b.z + advance * stride;
-      // Save a world-space contact on touchdown. Swing smoothly catches up to the next contact.
-      if (!rig.warm || !stance || !l.stance || cycle !== l.cycle) {
-        l.yaw = h;
-        l.x = pet.x + ch*lx*scale.x + sh*lz*scale.z;
-        l.z = pet.z - sh*lx*scale.x + ch*lz*scale.z;
-        const ground = pet.floorAt(l.x, l.z, pet.feet + 0.45);
-        l.y = Number.isFinite(ground) && Math.abs(ground-pet.feet) <= 0.45 ? ground : pet.feet;
+      const lx = gx + hip.x + (a.x + b.x) * (pivot ? 0.85 : 1), lz = gz + hip.z + a.z + b.z;
+      if (resting) {
+        if (l.settle >= 0) {
+          // Lift it, carry it over and set it down flat on its natural footprint.
+          l.settle = Math.min(1, l.settle + dt / REST.step);
+          const k = l.settle*l.settle*(3-2*l.settle);
+          l.x = l.fx + (l.tx-l.fx)*k; l.z = l.fz + (l.tz-l.fz)*k; l.y = l.fy + (l.ty-l.fy)*k;
+          l.yaw = l.fyaw + Math.atan2(Math.sin(h-l.fyaw), Math.cos(h-l.fyaw)) * k;
+          l.lift = Math.sin(k*Math.PI) ** 2 * reach * REST.lift;
+          if (l.settle === 1) l.settle = -1; else settling = true;
+        } else {
+          l.lift *= Math.max(0, 1-dt*16);
+          // How far it lies from its natural footprint, across and along, as a share of what would look stretched.
+          const dx = l.x-pet.x, dz = l.z-pet.z;
+          const by = Math.max(Math.abs((ch*dx-sh*dz)/scale.x - lx) / (REST.side*reach), Math.abs((sh*dx+ch*dz)/scale.z - lz) / (REST.fore*reach));
+          if (by > worstBy) { worstBy = by; worst = i; }
+        }
+      } else {
+        // Moving again: whatever the foot was doing at rest, it goes on from where it stands.
+        const resumed = rig.rested || l.settle >= 0;
+        l.settle = -1;
+        if (!rig.warm || stance && (!l.stance || cycle !== l.cycle)) {
+          // Save a world-space contact on touchdown.
+          spot(pet, ch, sh, scale, lx, lz + advance * stride);
+          l.yaw = h; l.x = SPOT.x; l.z = SPOT.z; l.y = SPOT.y;
+        }
+        let lift = 0;
+        if (!stance) {
+          // Swing follows the stride. Setting off from rest, or lifting a foot the body has turned away from, it starts
+          // from where the foot stands instead, that offset fading out by touchdown, so the foot never jumps.
+          spot(pet, ch, sh, scale, lx, lz + advance * stride);
+          if (rig.warm && (resumed || pivoting && (l.stance || cycle !== l.cycle))) { l.sx = l.x-SPOT.x; l.sz = l.z-SPOT.z; l.sy = l.y-SPOT.y; l.from = arc; }
+          else if (!rig.warm || l.stance || cycle !== l.cycle) { l.sx = l.sz = l.sy = 0; l.from = 0; }
+          const k = l.from < 1 ? clamp((arc-l.from)/(1-l.from), 0, 1) : 1, keep = 1 - k*k*(3-2*k);
+          l.yaw = h; l.x = SPOT.x + l.sx*keep; l.z = SPOT.z + l.sz*keep; l.y = SPOT.y + l.sy*keep;
+          lift = Math.sin(Math.PI * (l.from > 0 ? k : swing)) ** 2 * reach * (0.14 + 0.11*run);
+        }
+        l.lift = lift;
       }
-      const lift = Math.sin(swing*Math.PI) ** 2 * reach * (0.14 + 0.11*run);
-      l.lift = travel > 0.00001 ? lift : l.lift * Math.max(0, 1-dt*16);
       const dx = l.x-pet.x, dz = l.z-pet.z;
       const yaw = l.girdle?.rotation.y || 0, cos = Math.cos(yaw), sin = Math.sin(yaw);
       const x = (ch*dx-sh*dz)/scale.x - shift - gx, z = (sh*dx+ch*dz)/scale.z - gz;
@@ -157,6 +202,13 @@
       }
       l.stance = stance; l.cycle = cycle;
     }
+    if (resting && !settling && worst >= 0) {
+      // The foot furthest out of place steps first; the next waits for it to land.
+      const l = rig.legs[worst], hip = l.hip.position, a = l.knee.position, b = l.foot.position, pivot = l.girdle?.position;
+      spot(pet, ch, sh, scale, (pivot?.x || 0) + hip.x + (a.x + b.x) * (pivot ? 0.85 : 1), (pivot?.z || 0) + hip.z + a.z + b.z);
+      l.fx = l.x; l.fz = l.z; l.fy = l.y; l.fyaw = l.yaw; l.tx = SPOT.x; l.tz = SPOT.z; l.ty = SPOT.y; l.settle = 0;
+    }
+    rig.rested = resting;
     // Each station chases a heading in body space. Phase delay travels to the tip even on a straight path.
     // Subtract the parent's heading to get a joint angle without accumulating a bend at every hinge.
     let parentYaw = rig.spine ? rig.spine[0].rotation.y : 0;

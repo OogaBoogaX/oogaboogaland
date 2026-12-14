@@ -208,6 +208,15 @@
     const g = casting(lite),
       steps = lite ? 2 : 4,
       sides = lite ? 8 : 14;
+    // Bake the warm underside and fine casting grain once, before attaching
+    // the horns, eyes and polished details. Keep one smooth normal field.
+    const finish = ["#b85b18","#cf751e","#df8c28","#ec9d33","#f6ae42","#ffbd52","#ffc965","#ffd57e"].map(rgb);
+    const v = g.verts;
+    for (const face of g.faces) {
+      const k = face.i[0]*3, y = v[k+1];
+      const grain = Math.sin(59*y+2*v[k]+v[k+2]);
+      face.color = finish[Math.min(7,Math.max(0,Math.floor(.4+y*2.12+grain*.27)))];
+    }
     const along = (knots, color, axis) => detail(g, knots, color, axis, steps, sides);
     for (const side of [-1, 1]) {
       // Curl outward from the poll, up and forward, with the polished tips above the forehead.
@@ -280,7 +289,7 @@
       [0, 0, 1]
     );
     g.smooth = true;
-    g.tintedMetal = 0.8;
+    g.tintedMetal = .88;
     return g;
   };
   // The top of the casting as walkers meet it: the highest vertex over each CELL-metre column of model space, widened by a

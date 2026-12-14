@@ -1,20 +1,20 @@
 {
   "version": 1,
   "lane": "daily",
-  "openedOn": "2026-12-09",
-  "round": "62d339993afd93b5ea256a6da0efa32b2efa4d42",
+  "openedOn": "2026-12-13T17",
+  "round": "99782041495aa250e29860dc81b378065d8388ee",
   "entries": [
     {
-      "pr": 1171,
-      "head": "ccc4b7ac52ef6c895a7f1e5d0c9147db2298987e",
-      "author": "LaptopsPlural",
-      "path": "src/characters/LaptopsPlural.js",
+      "pr": 1304,
+      "head": "889dfe98083c83e56a1d1194994712e3388f064c",
+      "author": "max-radin",
+      "path": "src/characters/max-radin.js",
       "base": null,
-      "hash": "3c020d3b7127504f5bec5609930a61042a33c352c43e9b88e61ba4595acba168",
+      "hash": "1f67e92079e00fdd658a59f07ade0439d50e958357337c97b0b362f3aca2f4a2",
       "lane": "daily",
-      "queuedAt": "2026-12-09T02:43:00.297Z",
+      "queuedAt": "2026-12-13T17:56:31.410Z",
       "versions": {
-        "day": "2026-12-09",
+        "day": "2026-12-13",
         "count": 1
       }
     }

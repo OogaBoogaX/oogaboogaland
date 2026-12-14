@@ -24,7 +24,10 @@
 // `sendNpc`, and every other page reads the latest one from `npcFrame` (with `state.npcVersion` counting).
 // `state.followers` is how many pages follow the host; with none, the host sends nothing.
 // A tab hidden for HIDDEN_PAUSE_MS leaves the room (`paused`, voice stopped) and comes back when it is
-// looked at again, so a forgotten tab does not hold the room, the host role or voice.
+// looked at again, so a forgotten tab does not hold the room, the host role or voice. A shown tab with no key,
+// pointer, wheel or pad input for IDLE_PAUSE_MS does the same (`idle`, heard by `subscribeIdle`, which game-net.js
+// follows), unless it is in voice, and rejoins at its next input: every minute the room and the games it wakes stay
+// awake is billed, so a tab left open on a screen must not hold them all day.
 // The room's clock: `serverNow()` estimates it from the timestamps on `welcome` and `state`, keeping the
 // sample that arrived fastest (the least delayed), and `state.loopEpoch` is when the pile's shared
 // sound loop started, so every page can play the same moment of it.
@@ -149,6 +152,8 @@
   const HIDDEN_PAUSE_MS = 5 * 60000;
   // How long before leaving a hidden tab still in voice hears each warning.
   const HIDDEN_WARN_BEFORE_MS = [30000, 15000];
+  // A shown tab nobody has touched this long leaves the room too (`idle`), checked every IDLE_CHECK_MS.
+  const IDLE_PAUSE_MS = 10 * 60000, IDLE_CHECK_MS = 30000;
   const BACKOFF_MS = 500, BACKOFF_MAX_MS = 15000;
   // The room's own limits (worker/src/protocol.js): characters in a line, lines it holds.
   const CHAT_MAX = BL.chatPolicy.MAX, CHAT_KEEP = 100;
@@ -428,7 +433,7 @@
     return true; };
   const extraText = (v) => `,"gx":[${v[0]},${v[1]},${v[2]},${v[3]},${v[4]}]`;
   let gxHas = false;
-  let gKnown = false, poseHasG = false, jetSent = 0, weaponSent = 0, signatureSent = 0, visualKnown = false, danceSent = -1;
+  let gKnown = false, poseHasG = false, jetSent = 0, fuelSent = 100, weaponSent = 0, signatureSent = 0, visualKnown = false, danceSent = -1;
   // A pose's visual state (crew.js `visualState`), each number between its low and high; an older page sends the
   // first 17 alone, without the body's own pose (`VISUAL_BODY` on).
   // A player's dance number (the Block Party's, timechain-party-dance.js: 0 standing still, 1 to 9 a move each), where
@@ -446,6 +451,18 @@
     if (!v || v.length !== VISUAL_SIZE && v.length !== VISUAL_BODY) return false;
     for (let i = 0; i < v.length; i++) if (!Number.isInteger(v[i]) || v[i] < VISUAL_LOWS[i] || v[i] > VISUAL_LIMITS[i]) return false;
     return true;
+  };
+  const petSent = new Float64Array(5);
+  let petActive = false;
+  const readPet = (rec, a, offset = 0) => {
+    rec.pet = null;
+    if (!Array.isArray(a) || a.length < offset + 5 || rec.bodyKind !== "ooga") return;
+    for (let k = 0; k < 5; k++) if (!Number.isFinite(a[offset+k])) return;
+    if (Math.abs(a[offset]) > BOUND_XZ || Math.abs(a[offset+2]) > BOUND_XZ || a[offset+1] < BOUND_Y_MIN
+      || a[offset+1] > BOUND_Y_MAX || Math.abs(a[offset+3]) > 3.142 || Math.abs(a[offset+4]) > 1.571) return;
+    const pose = rec.petData || (rec.petData = new Float64Array(5));
+    for (let k = 0; k < 5; k++) pose[k] = a[offset+k];
+    rec.pet = pose;
   };
   const restSent = new Int16Array(6);
   let restKnown = false, restActive = false;
@@ -602,6 +619,8 @@
     if (Array.isArray(p.g) && p.g.length === 6) readGorillaPose(rec, p.g);
     if (Array.isArray(p.gx) && p.gx.length === 5) readGorillaExtra(rec, p.gx);
     rec.jet = Number.isInteger(p.j) && p.j > 0 && p.j <= 7 ? p.j : 0;
+    rec.jetFuel = rec.jet && Number.isInteger(p.f) && p.f >= 0 && p.f < 100 ? p.f / 100 : 1;
+    readPet(rec, p.pet);
     rec.weapon = Number.isInteger(p.w) && p.w > 0 && p.w <= 255 ? p.w : 0;
     rec.signature = signatureOf(p.sg);
     rec.dance = danceOf(p.d);
@@ -744,9 +763,15 @@
         rec.x = ps[i + 1]; rec.y = ps[i + 2]; rec.z = ps[i + 3]; rec.yaw = ps[i + 4];
         // `js` lists every jetpack and `ws` every weapon; anyone in the snapshot left out has none.
         rec.jet = rec.weapon = rec.signature = 0;
+        rec.jetFuel = 1; rec.pet = null;
         rec.visual = null;
         rec.rest = undefined;
         rec.dance = -1;
+      }
+      const pets = msg.pets;
+      if (Array.isArray(pets)) for (let i = 0; i + 5 < pets.length; i += 6) {
+        const rec = remotes.get(pets[i]);
+        if (rec) readPet(rec, pets, i + 1);
       }
       const gs = msg.gs;
       if (Array.isArray(gs)) for (let i = 0; i + 6 < gs.length; i += 7) {
@@ -763,6 +788,11 @@
       if (Array.isArray(js)) for (let i = 0; i + 1 < js.length; i += 2) {
         const rec = remotes.get(js[i]), j = js[i + 1];
         if (rec && Number.isInteger(j) && j > 0 && j <= 7) rec.jet = j;
+      }
+      const fuel = msg.fuel;
+      if (Array.isArray(fuel)) for (let i = 0; i + 1 < fuel.length; i += 2) {
+        const rec = remotes.get(fuel[i]), f = fuel[i + 1];
+        if (rec?.jet && Number.isInteger(f) && f >= 0 && f < 100) rec.jetFuel = f / 100;
       }
       const ws = msg.ws;
       if (Array.isArray(ws)) for (let i = 0; i + 1 < ws.length; i += 2) {
@@ -862,13 +892,14 @@
       sendBody();
       // Restore the actor before admitting it to the destination zone. A reconnect therefore cannot briefly
       // appear, or become voice-eligible, in a room without its last bounded pose.
+      petActive = false;
       const restoredPose = body && Number.isFinite(px) && Number.isFinite(py) && Number.isFinite(pz) && Number.isFinite(pyaw);
       if (restoredPose) {
         // Cached equipment/look survive reconnect; transient actions are reconciled by the next
         // live sample rather than replayed with a fresh room timestamp.
         if (visualKnown) { visualSent[3] &= 7; for (let i = 4; i < 15; i++) visualSent[i] = 0; for (let i = VISUAL_BODY; i < VISUAL_SIZE; i++) visualSent[i] = 0; }
         const extra = state.bodyKind === "gorilla" && poseHasG ? `,"g":[${gSent[0]},${gSent[1].toFixed(3)},${gSent[2].toFixed(3)},${gSent[3].toFixed(3)},${gSent[4].toFixed(3)},${gSent[5].toFixed(3)}]` + (gxHas ? extraText(gxSent) : "")
-          : (jetSent ? `,"j":${jetSent}` : "") + (weaponSent ? `,"w":${weaponSent}` : "") + (signatureSent ? `,"sg":${signatureSent}` : "") + (visualKnown ? `,"v":[${visualSent.join(",")}]` : "")
+          : (jetSent ? `,"j":${jetSent}` : "") + (fuelSent < 100 ? `,"f":${fuelSent}` : "") + (weaponSent ? `,"w":${weaponSent}` : "") + (signatureSent ? `,"sg":${signatureSent}` : "") + (visualKnown ? `,"v":[${visualSent.join(",")}]` : "")
             + (state.dance && danceSent >= 0 ? `,"d":${danceSent}` : "")
             + (restKnown ? restActive ? `,"r":[${restSent.join(",")}]` : ',"r":0' : "");
         send(`{"t":"pose","x":${px.toFixed(3)},"y":${py.toFixed(3)},"z":${pz.toFixed(3)},"yaw":${pyaw.toFixed(3)}${extra}}`);
@@ -913,6 +944,7 @@
         rec.bodyName = bodyName(rec.body);
         rec.g = rec.gx = null;
         rec.jet = rec.weapon = rec.signature = 0;
+        rec.jetFuel = 1; rec.pet = null;
         rec.visual = null;
         rec.rest = undefined;
         rec.dance = -1;
@@ -950,6 +982,7 @@
           const across = !!rec.blendTo && BLEND.place(msg.name) === BLEND.place(rec.blendTo) && BLEND.STEPS - rec.blendK > 0;
           rec.blendTo = across ? BLEND.place(rec.zone) : null; rec.blendK = across ? BLEND.STEPS - rec.blendK : 0;
         }
+        if (rec.zone !== msg.name) rec.pet = null;
         rec.zone = msg.name;
       }
       rosterChanged();
@@ -1353,9 +1386,8 @@
   const setDisplay = async (display) => {
     const player = state.me;
     if (!state.backend || !player) return { ok: false, error: "Sign in first." };
-    const clean = String(display).trim();
-    if (clean.length < 3 || clean.length > 24 || /[^\w .,!?'@#:-]/.test(clean))
-      return { ok: false, error: "Use 3–24 letters A–Z, digits, spaces or _ . , ! ? ' @ # : -" };
+    const clean = BL.profilePolicy.display(display);
+    if (!clean) return { ok: false, error: BL.profilePolicy.DISPLAY_RULE };
     try {
       const res = await fetch("/api/me", { method: "PATCH", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ display: clean }), signal: AbortSignal.timeout(6000) });
       const data = await res.json();
@@ -1404,6 +1436,7 @@
   const setZone = (name) => {
     if (cabinetAnchor) return;
     if (name === zone) return;
+    petActive = false;
     if (name !== `sphere-${state.roomPinRoom}`) forgetRoomPin();
     // Between two zones of the main world nothing changes for voice: a crossing there is a level, whatever the zone.
     // Into the place being crossed into (voice-blend.js `place`): the crossing turns round as the room turns it, across
@@ -1465,8 +1498,10 @@
     if (document.hidden) {
       if (state.me && !stopped) armHidden();
     } else if (state.room === "paused") {
+      inputAt = Date.now();
+      setIdle(false);
       rejoin();
-    } else probe();
+    } else { inputAt = Date.now(); setIdle(false); probe(); }
   };
   // Someone in voice hears it coming: two warnings, then a hang-up that plays out before voice stops with the room.
   let hiddenStage = 0;
@@ -1495,6 +1530,41 @@
     close("paused", "paused");
   };
   document.addEventListener("visibilitychange", onVisibility);
+
+  // Idle (see the top): the last input, kept by listeners that only stamp a time, and a check every IDLE_CHECK_MS.
+  let inputAt = Date.now(), idle = false, idleTimer = 0;
+  const idleSubscribers = new Set();
+  const setIdle = (on) => {
+    if (idle === on) return;
+    idle = on;
+    for (const fn of idleSubscribers) fn(on);
+  };
+  const noteInput = () => {
+    inputAt = Date.now();
+    if (!idle) return;
+    setIdle(false);
+    if (state.room === "paused" && !document.hidden) rejoin();
+  };
+  const idleCheck = () => {
+    idleTimer = window.setTimeout(idleCheck, IDLE_CHECK_MS);
+    const pad = BL.gamepad && BL.gamepad.state;
+    if (pad && pad.activeAt > inputAt) inputAt = pad.activeAt;
+    if (idle || document.hidden || Date.now() - inputAt < IDLE_PAUSE_MS) return;
+    const voice = BL.voice && BL.voice.stats;
+    if (voice && (voice.enabled || voice.joining)) return;
+    if (new URLSearchParams(location.search).get("scene") === "studio") return;
+    setIdle(true);
+    if (stopped || !state.me || !ws) return;
+    stopped = true;
+    window.clearTimeout(retryTimer);
+    close("paused", "paused");
+    if (BL.hud && BL.hud.toast) BL.hud.toast("Away for a while, so you've stepped out of the island's room. Move or click to come back.", "idle");
+  };
+  const IDLE_EVENTS = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"];
+  const IDLE_OPTIONS = { capture: true, passive: true };
+  for (const type of IDLE_EVENTS) window.addEventListener(type, noteInput, IDLE_OPTIONS);
+  idleTimer = window.setTimeout(idleCheck, IDLE_CHECK_MS);
+  const subscribeIdle = (fn) => { idleSubscribers.add(fn); return () => idleSubscribers.delete(fn); };
 
   // The host's frame of Oogas, sent as bytes (a typed array view is sent as just its own bytes).
   const sendNpc = (view) => {
@@ -1532,6 +1602,7 @@
     state.bodyName = bodyName(name);
     poseAt = 0; px = NaN;
     gKnown = poseHasG = gxHas = false;
+    petActive = false; fuelSent = 100;
     jetSent = weaponSent = signatureSent = 0; visualKnown = false; restKnown = restActive = false; danceSent = -1;
     sendBody();
     // The room starts another actor at full health.
@@ -1718,8 +1789,11 @@
     if (state.bodyKind === "gorilla" || !validRest(rest)) rest = 0;
     dance = state.dance && state.bodyKind !== "gorilla" ? danceOf(dance) : -1;
     const signature = visual ? signatureOf(visual.signature) : 0;
-    let changed = !!g && !gKnown || jet !== jetSent || weapon !== weaponSent || signature !== signatureSent || !!visual !== visualKnown || dance !== danceSent
+    const fuel = jet && Number.isFinite(visual?.jetFuel) ? Math.max(0, Math.min(100, Math.round(100 * visual.jetFuel))) : 100;
+    const pet = !rest && visual && state.bodyKind === "ooga" ? BL.petControl?.sample(visual) : null;
+    let changed = !!pet !== petActive || fuel !== fuelSent || !!g && !gKnown || jet !== jetSent || weapon !== weaponSent || signature !== signatureSent || !!visual !== visualKnown || dance !== danceSent
       || state.bodyKind !== "gorilla" && (!restKnown || !!rest !== restActive);
+    if (pet && !changed) for (let i = 0; i < 5; i++) if (Math.abs(pet[i] - petSent[i]) >= .001) { changed = true; break; }
     if (rest && !changed) for (let i = 0; i < 6; i++) if (rest[i] !== restSent[i]) { changed = true; break; }
     if (visual && !changed) for (let i = 0; i < visual.length; i++) if (visual[i] !== visualSent[i]) { changed = true; break; }
     // A held wind-up can outlast its last changing sample. A bounded heartbeat keeps it live, and
@@ -1742,8 +1816,15 @@
       if (gx) { gxSent.set(gx); extra += extraText(gx); }
     }
     gxHas = !!gx;
+    petActive = !!pet;
+    if (pet) {
+      for (let i = 0; i < 5; i++) petSent[i] = Math.round(pet[i] * 1000) / 1000;
+      extra += ',"pet":[' + petSent.join(",") + ']';
+    }
+    fuelSent = fuel;
     jetSent = jet; weaponSent = weapon; signatureSent = signature; danceSent = dance;
     if (jet) extra += `,"j":${jet}`;
+    if (fuel < 100) extra += `,"f":${fuel}`;
     if (signature) extra += `,"sg":${signature}`;
     if (dance >= 0) extra += `,"d":${dance}`;
     if (weapon) extra += `,"w":${weapon}`;
@@ -1752,7 +1833,8 @@
     restKnown = state.bodyKind !== "gorilla"; restActive = !!rest;
     if (restKnown) {
       if (rest) { restSent.set(rest); extra += `,"r":[${restSent.join(",")}]`; }
-      else extra += ',"r":0';
+      // Driving a pet already implies being out of bed. Save six bytes in the bounded pose.
+      else if (!pet) extra += ',"r":0';
     }
     if (state.room === "live") send(`{"t":"pose","x":${x.toFixed(3)},"y":${y.toFixed(3)},"z":${z.toFixed(3)},"yaw":${yaw.toFixed(3)}${extra}}`);
     moved();
@@ -2011,6 +2093,9 @@
     connectionSubscribers.clear();
     document.removeEventListener("visibilitychange", onVisibility);
     window.removeEventListener("online", probe);
+    for (const type of IDLE_EVENTS) window.removeEventListener(type, noteInput, IDLE_OPTIONS);
+    window.clearTimeout(idleTimer);
+    idleSubscribers.clear();
     if (radio) radio.removeEventListener("change", onRadio);
     stopped = true;
     window.clearTimeout(retryTimer);
@@ -2032,5 +2117,5 @@
     diagnostic = null;
   };
 
-  BL.net = { callLift, leaveLift, subscribeRollers, suiteCommand, subscribeSuites, useExhibit, subscribeExhibits, inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeReviews, subscribeCharacters, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
+  BL.net = { subscribeIdle, wake: noteInput, get idle() { return idle; }, callLift, leaveLift, subscribeRollers, suiteCommand, subscribeSuites, useExhibit, subscribeExhibits, inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeReviews, subscribeCharacters, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
 })();

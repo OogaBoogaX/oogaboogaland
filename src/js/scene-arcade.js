@@ -2218,7 +2218,8 @@
         // Sliding down a handrail, sat on the cane as the crew sits a seated Ooga.
         if (zipline) zipline.poseRemote(cave, feet);
         if (railSitter(cave)) {
-          cave.parts.legR.rotation.x = cave.parts.legL.rotation.x = -Math.PI / 2;
+          if (cave.parts.shinR) BL.bodyFrameV2.poseSeatedLegs(cave.parts, "seated");
+          else cave.parts.legR.rotation.x = cave.parts.legL.rotation.x = -Math.PI / 2;
           cave.parts.armR.rotation.x = cave.parts.armL.rotation.x = -0.75;
         }
       }
@@ -2232,7 +2233,10 @@
     ghostEntry = BL.ghostEntry.create({ root, camera, npcSync: ghostChannel, addTarget, removeTarget, hud, fx, attach: attachHunt,
       heraldAt: (now) => heraldAt(now, ARENA.x, HAUNT.y, ARENA.z), heraldHeight: HERALD_HEIGHT, tapWakes: true });
     // The driven Ooga's own footsteps, heard by this page alone (footsteps.js).
-    footsteps = BL.footsteps.create();
+    footsteps = BL.footsteps.create(null, (x, feet, z) => {
+      if (z < HALL.back || x > HALL.halfW) return "stone";
+      return feet > 0.05 ? "wood" : "dirt";
+    });
     hireCrew();
     hangFame();
     for (const kind of BL.game.ARCADE_KINDS) if (kind !== "hockey") scoreSubscriptions.push(BL.highscores.watch(kind, () => refreshScores(kind)));

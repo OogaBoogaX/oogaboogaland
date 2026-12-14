@@ -24,7 +24,9 @@ The panels' own bells are gone. A closed tab still shows its own count.
   (`sheet.acknowledge`), just as opening the tab would, so `players.js`, `chat.js` and `cloud-panel.js` clear their own
   counts. The island lines that were read move into the list's snapshot, newest first, at most 12, with an "N earlier"
   line for the rest. They stay there until the next lines arrive or the page closes.
-- **Island rows** are buttons. Pressing one closes the list and opens that tab (`sheet.selectTab`).
+- **Island rows** are buttons. Each shows how long ago its line was heard (a run of messages, its latest), as a review
+  row does; the "N earlier" line and the pop-up cards show none. Pressing one closes the list and opens that tab
+  (`sheet.selectTab`).
 - **Review rows** link to the review on GitHub, in a new tab with `noopener noreferrer`. Each shows:
   - the reviewer's picture from this origin (`/api/avatar/<id>`), or their initial if it does not load. Watchtower
     gets a drawn lookout tower instead.

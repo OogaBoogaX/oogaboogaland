@@ -5,7 +5,8 @@
 //
 // Each raider is as scene-keep.js's `raidStep` runs one on a page alone: moored ones wait at home, roamers sail their
 // rounds, wanderers and BIG BTC's rovers make for points at random in their water; each comes for the nearest player who
-// sails or rows within its `wake` of it (its mooring, or where a roamer is now), closes to `stand`, runs broadside on
+// sails or rows within its `wake` of it (its mooring, or where a roamer is now), or hit it with their own gun (then
+// wherever they go, until it sinks or they leave the water), closes to `stand`, runs broadside on
 // and fires the side they lie off a gun after another, loses them past `lose`, and keeps its distance from the others
 // (`KEEP_OFF`). A broadside is an event (`fire`: each ball's place, velocity and whether it is a fireball), which every
 // page flies and lands on its own boat or ship; a player's hit on a raider comes back as `hit`, and the sinking names
@@ -56,7 +57,7 @@
     const say = (e) => { e.unshift(++seq); events.push(e); if (events.length > EVENTS) events.shift(); };
     const ships = SHARED().map((at, r) => {
       const g = { ...at, home: { ...at.home }, x: at.home.x, z: at.home.z, yaw: at.home.yaw };
-      return { r, g, C: RAID[classOf(at)], v: 0, hp: at.hull, sink: -1, hunting: false, target: 0, leg: 1, goal: null, goalFor: 0, rip: -1, ripSide: 0, ripT: 0, mine: new Set(),
+      return { r, g, C: RAID[classOf(at)], v: 0, hp: at.hull, sink: -1, hunting: false, target: 0, avenge: 0, leg: 1, goal: null, goalFor: 0, rip: -1, ripSide: 0, ripT: 0, mine: new Set(),
         guns: at.guns.map(([a, c, y, size]) => ({ a, c, y, size, side: c > 0 ? 1 : -1, wait: rand() * 3 })) };
     });
     const roveOpen = (ax, az, bx, bz) => {
@@ -131,15 +132,18 @@
         if (w.sink > RAID.sink && g.z < 4000) { g.x = H.x; g.z = 5000; }
         if (w.sink > RAID.sink + RAID.respawn) {
           if (g.rove) roveSpot(w, targets);
-          w.goal = null; g.x = H.x; g.z = H.z; g.yaw = H.yaw; w.sink = -1; w.hp = g.hull; w.v = 0; w.hunting = false; w.leg = 1; w.mine.clear();
+          w.goal = null; g.x = H.x; g.z = H.z; g.yaw = H.yaw; w.sink = -1; w.hp = g.hull; w.v = 0; w.hunting = false; w.avenge = 0; w.leg = 1; w.mine.clear();
           say(["back", w.r]);
         }
         return;
       }
       for (const gun of w.guns) if (gun.wait > 0) gun.wait = Math.max(0, gun.wait - dt);
-      // Its mark: the player it hunts while they stay within `lose`, else the nearest within its wake.
+      // Its mark: the player whose own gun last hit it (`avenge`), wherever they sail, until it is sunk or they are off
+      // the water; else the player it hunts while they stay within `lose`, else the nearest within its wake.
       const from = g.roam ? g : H;
-      let T = w.hunting ? targets.find((t) => t.id === w.target && Math.hypot(t.x - from.x, t.z - from.z) < RAID.lose) : null;
+      let T = w.avenge ? targets.find((t) => t.id === w.avenge) || null : null;
+      if (!T) w.avenge = 0;
+      if (!T && w.hunting) T = targets.find((t) => t.id === w.target && Math.hypot(t.x - from.x, t.z - from.z) < RAID.lose) || null;
       if (!T) {
         let best = g.wake || RAID.wake;
         for (const t of targets) { const d = Math.hypot(t.x - from.x, t.z - from.z); if (d < best) { best = d; T = t; } }
@@ -226,7 +230,7 @@
           sinking = 0;
           if (calm < CALM) for (const w of ships) raid(w, STEP, targets);
           else for (const w of ships) {
-            w.v = 0; w.rip = -1; w.hunting = false;
+            w.v = 0; w.rip = -1; w.hunting = false; w.avenge = 0;
             if (w.sink >= 0 && w.sink <= RAID.sink) raid(w, STEP, targets);
           }
           for (const w of ships) if (w.sink >= 0 && w.sink <= RAID.sink) sinking++;
@@ -251,11 +255,11 @@
       hit(r, n, by) {
         const w = ships[r];
         if (!w || w.sink >= 0 || !(n > 0)) return false;
-        if (by) w.mine.add(by);
+        if (by) { w.mine.add(by); w.avenge = by; }
         touched = true;
         w.hp = Math.max(0, w.hp - n);
         if (w.hp > 0.01) return true;
-        w.sink = 0; w.v = 0; w.rip = -1; w.hunting = false; sinking++;
+        w.sink = 0; w.v = 0; w.rip = -1; w.hunting = false; w.avenge = 0; sinking++;
         say(["sink", r, by && w.mine.has(by) ? by : 0]);
         return true;
       },

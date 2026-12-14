@@ -95,7 +95,7 @@ body {
   overflow: hidden;
   pointer-events: none;
   background: #000;
-  transition: opacity 0.9s ease;
+  transition: opacity 0.15s ease;
 }
 
 .curtain[data-open="true"] { opacity: 0; }
@@ -1987,7 +1987,7 @@ body[data-active-scene="block"] .view-hud {
   pointer-events: none;
 }
 
-/* A player's own disclosure keeps volume apart from mute and camera targeting. */
+/* Ooga Chat's per-speaker Volume row (ooga-chat-views.js volumeControl), which takes these rules from here. */
 .players-volume {
   display: grid;
   grid-column: 1 / -1;
@@ -2000,6 +2000,21 @@ body[data-active-scene="block"] .view-hud {
 }
 
 .players-volume[hidden] { display: none; }
+
+.players-volume-range {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.players-volume-value {
+  justify-self: end;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
 
 /* In Ooga Chat (players.js): a button a chat, its title wrapping and its counts under it. */
 .players-rows li.players-chat { display: block; padding: 0; }
@@ -2044,21 +2059,6 @@ body[data-active-scene="block"] .view-hud {
 .hosted-switch-go { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 @media (max-width: 399px) {
   .hosted-switch-go .foot-button { min-height: 44px; flex: 1 1 auto; }
-}
-
-.players-volume-range {
-  width: 100%;
-  min-width: 0;
-  height: 32px;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
-.players-volume-value {
-  justify-self: end;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
 }
 
 .players-look {
@@ -3673,6 +3673,19 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
   grid-template-columns: 1fr auto 116px;
 }
 
+/* The boat menu at a dock's rowboat ring: a row a boat, those not yet the visitor's to take greyed out. */
+.keep-boats {
+  width: min(520px, calc(100vw - 24px));
+}
+
+.keep-boats-list li {
+  grid-template-columns: 1fr 96px;
+}
+
+.keep-boats-list li.keep-boat-locked .keep-shop-info {
+  opacity: 0.5;
+}
+
 .keep-wright-tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -4231,7 +4244,7 @@ body[data-active-scene="keephalls"] .toast[data-diagnostics] {
   .keep-ship-act b { top: 12px; font-size: 16px; }
 }
 
-/* While sailing: Quests, the player card and Map in a column at the right, in the middle of the view's height, their
+/* While sailing: Quests, the bananas, the player card and Map in a column at the right, in the middle of the view's height, their
    opener arrows pointing left. */
 .keep-side.keep-sail-side {
   left: auto;
@@ -9403,6 +9416,7 @@ body.orbit-dragging #tooltip {
 
 @media (prefers-reduced-motion: reduce) {
 
+  .curtain,
   .toast,
   .hint {
     transition: none;
@@ -10499,6 +10513,7 @@ body[data-active-scene] :is(.world-clock, .world-block) {
 .notification-island[data-kind="chat"] .notification-mark::before, .notification-island[data-kind="earlier"] .notification-mark::before { content: none; }
 .notification-island[data-kind="earlier"] .notification-text { color: rgba(243, 239, 228, 0.55); }
 .notification-text { min-width: 0; overflow-wrap: anywhere; }
+.notification-island .notification-text { flex: 1; }
 .notifications-empty { margin: 8px 0 10px; font-size: 12px; line-height: 1.45; color: rgba(243, 239, 228, 0.7); }
 /* Signed out: what the bell would hold, and Sign in where the page has a backend. */
 .notifications-signin[hidden], .notifications-signin-go[hidden], .notifications-foot[hidden] { display: none; }
@@ -13141,6 +13156,43 @@ body[data-raid-mirror] #overlay {
   #roller-warning:not([hidden]) { animation: roller-warning-pulse 1s ease-in-out 5; }
   @keyframes roller-warning-pulse { 50% { border-color: #ffdfd9; box-shadow: 0 5px 18px #18000499, 0 0 44px 6px #ff001d; } }
 }
+/* The visitor's own blackjack result, in the High Rollers warning's shape: red for a loss, green for a win, gold for a
+   blackjack, stone for a push or a surrender. It points nothing out and takes no input, so it pulses three times and goes.
+   A manual popover, so the top layer draws it over every panel and dialog; the popover's own box (inset, margin, overflow,
+   height) is put back to the callout's. (z-index orders it only where popovers are missing: Safari before 17.) */
+#bj-callout {
+  --tone: #d3091b; --deep: #88000d; --deeper: #5d0009; --edge: #ff7972; --glow: #ff001d; --shade: #460005;
+  position: fixed; z-index: 8; inset-inline: 0; margin-inline: auto; top: max(10vh, calc(env(safe-area-inset-top) + 64px));
+  bottom: auto; height: auto; margin-block: 0; overflow: visible;
+  width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; pointer-events: none;
+  align-items: center; gap: 18px; padding: 14px 20px; border-radius: var(--ui-r); border: 2px solid var(--edge);
+  background: linear-gradient(110deg, var(--tone), var(--deep) 65%, var(--deeper)); color: white;
+  font: 600 clamp(14px, 1.2vw, 18px)/1.3 var(--ui-font); text-shadow: 0 1px 3px var(--shade);
+  box-shadow: 0 5px 18px #000a, 0 0 26px color-mix(in srgb, var(--glow) 70%, transparent);
+}
+#bj-callout[data-tone="win"] { --tone: #1d9a4c; --deep: #0b5d2c; --deeper: #06401e; --edge: #7ee0a2; --glow: #22c55e; --shade: #032712; }
+#bj-callout[data-tone="gold"] { --tone: #e0a915; --deep: #9b6a06; --deeper: #6c4703; --edge: #ffe08a; --glow: #ffc21a; --shade: #3d2600; }
+#bj-callout[data-tone="even"] { --tone: #6b6460; --deep: #463f3b; --deeper: #312b28; --edge: #c9bfb6; --glow: #b9aea4; --shade: #1a1513; }
+#bj-callout:not([hidden]) { display: flex; }
+#bj-callout::before { content: ""; position: fixed; inset: 0; z-index: -1; box-shadow: inset 0 0 9vmin color-mix(in srgb, var(--glow) 50%, transparent); }
+#bj-callout svg { flex: none; width: 44px; }
+#bj-callout [role=status] small { display: block; margin-top: 2px; font-size: .86em; opacity: .9; }
+#bj-callout strong { display: block; text-transform: uppercase; font-size: 1.72em; line-height: 1.1; font-weight: 900; margin-bottom: 4px; }
+#bj-callout .bj-callout-chips {
+  flex: none; min-width: 6em; padding-left: 16px; border-left: 1px solid #ffffff73; text-align: center;
+  text-transform: uppercase; letter-spacing: .05em; font-size: .74em; font-weight: 800;
+}
+#bj-callout .bj-callout-chips b { display: block; font-size: 3.45em; line-height: 1; font-variant-numeric: tabular-nums; text-transform: none; white-space: nowrap; }
+@media (max-width: 560px), (max-height: 480px) {
+  #bj-callout { gap: 10px; padding: 10px 12px; font-size: 13px; }
+  #bj-callout svg { display: none; }
+  #bj-callout strong { font-size: 1.38em; }
+  #bj-callout .bj-callout-chips { padding-left: 10px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #bj-callout:not([hidden]) { animation: bj-callout-pulse 1s ease-in-out 3; }
+  @keyframes bj-callout-pulse { 50% { border-color: #fff; box-shadow: 0 5px 18px #000a, 0 0 44px 6px var(--glow); } }
+}
 #poker .poker-carry { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); transform: translateX(-50%); z-index: 6; width: min(360px, calc(100vw - 32px)); box-sizing: border-box; padding: 12px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: var(--ui-glass); box-shadow: 0 8px 22px #0007; pointer-events: auto; text-align: center; }
 @media (pointer: coarse) { .poker-open-key { display: none; } }
 .poker-carry-hint { margin: 0 0 10px; line-height: 1.3; font-size: 14px; font-weight: 750; color: var(--pk-bright); }
@@ -13162,25 +13214,122 @@ body[data-raid-mirror] #overlay {
   [data-poker="carry"] .poker-carry-hint, [data-poker="carry"] .poker-carry-keys { margin: 0; }
   [data-poker="carry"] .poker-carry-actions { grid-column: 2; grid-row: 1 / 3; }
 }
-/* The title and its fader share one row, so opening it never covers the microphone notice. */
+/* The title and its fader share one row, clear of the microphone notice. */
 #poker .poker-now {
   position: fixed; left: var(--mic-x, 50%); top: var(--mic-top, calc(72px + var(--safe-top)));
   transform: translateX(-50%); z-index: 6; display: flex; align-items: center; pointer-events: auto;
-  box-sizing: border-box; width: min(336px, calc(100vw - 32px)); padding: 0 7px 0 12px;
+  box-sizing: border-box; width: min(336px, calc(100vw - 32px)); padding: 0 7px 0 0;
   background: var(--ui-glass); border: 1px solid var(--ui-edge); border-radius: var(--ui-r-pill);
   animation: poker-now-in .4s ease-out both;
 }
 #poker .poker-now button { min-height: 34px; padding: 0 5px; font-size: 12px; color: var(--pk-bright); background: none; border: 0; }
-/* Keep the full title on one line. On narrow phones the fader gives up width first. */
-#poker .poker-now .poker-track { flex: 1 0 auto; white-space: nowrap; }
+/* Stack the incoming and outgoing credits in one cell so the controls never shift. */
+#poker .poker-now .poker-track {
+  flex: 1 1 0; min-width: 0; display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center;
+  padding-left: 0; text-align: left; white-space: nowrap; overflow: hidden;
+}
+.poker-track::before { content: "♪"; font-size: 16px; line-height: 1; text-align: center; }
+.poker-credit { grid-area: 1 / 2; min-width: 0; line-height: 15px; pointer-events: none; }
+.poker-credit > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.poker-credit > span + span { color: var(--pk-text); opacity: .83; font-size: 11px; line-height: 14px; font-weight: 400; }
+@media (prefers-reduced-motion: no-preference) {
+  .poker-credit > span:has([data-repeat]) {
+    margin-left: -5px; padding-left: 5px;
+    mask-image: linear-gradient(90deg, transparent, #000 5px, #000 94%, transparent);
+  }
+  .poker-credit [data-repeat] { display: block; width: max-content; animation: poker-scroll var(--lap) linear 2s infinite; }
+  /* A 24px space after each copy makes half a strip exactly one lap. */
+  .poker-credit [data-repeat]::after { content: attr(data-repeat); padding: 0 24px; }
+  .poker-track:focus-visible [data-repeat] { animation-play-state: paused; }
+  @media (hover: hover) { .poker-track:hover [data-repeat] { animation-play-state: paused; } }
+}
+@keyframes poker-scroll { to { transform: translateX(-50%); } }
 #poker .poker-now .poker-mute { flex: 0 0 34px; display: grid; place-items: center; }
 .poker-mute[data-silent="true"] .poker-waves, .poker-mute:not([data-silent="true"]) .poker-silent { display: none; }
-#poker .poker-now input { width: 30%; min-width: 0; height: 30px; margin: 0 6px 0 0; cursor: pointer; accent-color: var(--pk-bright); }
-@media (hover: hover) and (pointer: fine) {
-  #poker .poker-now:not(:hover):not(:focus-within) input { display: none; }
-}
+#poker .poker-now input { width: 30%; min-width: 72px; height: 30px; margin: 0 6px 0 0; cursor: pointer; accent-color: var(--pk-bright); }
 body:not([data-ui="next"]):has(#poker-now:not([hidden])) .mic-note { margin-top: 41px; }
 @keyframes poker-now-in { from { opacity: 0; translate: 0 -6px; } }
+/* The lounge music dialog: a felt-lit head with the record playing (title in the era's face, the artist, its licence as a
+   link), the music level beside a big mute, then the program as numbered rows whose playing row trades its number for
+   moving bars. Only the program scrolls; the bars rest under reduced motion, between records and while muted. */
+#poker .poker-music {
+  pointer-events: auto; width: min(29rem, calc(100% - 24px)); max-height: min(46rem, calc(100dvh - 48px)); padding: 0;
+  box-sizing: border-box; display: none; flex-direction: column; overflow: hidden; color: var(--pk-text); outline: none;
+  background: var(--pk-deep); border: 1px solid var(--pk-line); border-radius: var(--ui-r);
+  box-shadow: 0 0 0 1px #0006, 0 24px 60px #000a, 0 0 42px var(--pk-soft);
+}
+#poker .poker-music[open] { display: flex; animation: poker-music-in .22s ease-out both; }
+.poker-music::backdrop { background: #080909b3; backdrop-filter: blur(2px); }
+.poker-music-hero {
+  position: relative; display: grid; gap: 4px; padding: 20px 56px 18px 22px;
+  background: radial-gradient(120% 140% at 0 0, color-mix(in srgb, var(--pk-accent) 26%, transparent), transparent 60%),
+    linear-gradient(160deg, var(--pk-feltLight, #3b7963), var(--pk-feltDark, #164332) 70%);
+  border-bottom: 1px solid var(--pk-line);
+}
+.poker-music-state { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 11px; font-weight: 700;
+  letter-spacing: .14em; text-transform: uppercase; color: var(--pk-accent); }
+.poker-music-hero h3 { margin: 0; font: 500 26px/1.15 var(--era-font, Georgia, serif); color: var(--pk-bright); overflow-wrap: anywhere; }
+.poker-music-by { margin: 0; font-size: 15px; color: var(--pk-text); opacity: .88; }
+.poker-music-work { margin: 2px 0 0; font-size: 13px; line-height: 1.4; color: var(--pk-muted); }
+/* The classical dialog: the High Rollers' moonlit ice rather than the felt, an ivory italic title and silver rules. */
+#poker .poker-music[data-kind="classical"] {
+  --pk-accent: #c9d6ee; --pk-bright: #f6f2e8; --pk-text: #ebe8e1; --pk-muted: #a9b3c9; --pk-deep: #0d1322; --pk-surface: #172038;
+  --pk-feltLight: #2c3d6b; --pk-feltDark: #10172e; --pk-line: #c9d6ee4d; --pk-soft: #c9d6ee1c;
+}
+.poker-music[data-kind="classical"] .poker-music-hero h3 { font: italic 400 30px/1.1 Baskerville, Georgia, serif; letter-spacing: .01em; }
+.poker-music[data-kind="classical"] .poker-music-by { font: 400 16px Baskerville, Georgia, serif; letter-spacing: .02em; }
+#poker .poker-music-hero .poker-music-licence { justify-self: start; margin-top: 8px; }
+#poker .poker-music-close {
+  position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; padding: 0; display: grid; place-items: center;
+  font-size: 22px; line-height: 1; color: var(--pk-bright); background: #0003; border: 1px solid var(--pk-line); border-radius: 50%; cursor: pointer;
+}
+#poker .poker-music-close:hover, #poker .poker-music-close:focus-visible { background: #0006; border-color: var(--pk-accent); }
+.poker-music-eq { display: inline-flex; align-items: flex-end; gap: 2px; width: 14px; height: 12px; }
+.poker-music-eq i { flex: 1; height: 35%; background: currentColor; }
+.poker-music-eq i:nth-child(2) { --t: .7s; --d: -.45s; height: 70%; }
+.poker-music-eq i:nth-child(3) { --t: 1.1s; --d: -.2s; height: 50%; }
+.poker-music-eq i:nth-child(4) { --t: .8s; --d: -.65s; height: 85%; }
+@media (prefers-reduced-motion: no-preference) {
+  .poker-music:not([data-silent="true"])[data-playing="true"] .poker-music-eq i { animation: poker-music-eq var(--t, .9s) ease-in-out var(--d, 0s) infinite alternate; }
+}
+@keyframes poker-music-eq { from { height: 20%; } to { height: 100%; } }
+@keyframes poker-music-in { from { opacity: 0; translate: 0 8px; scale: .98; } }
+.poker-music-level { display: flex; align-items: center; gap: 12px; padding: 12px 22px; border-bottom: 1px solid var(--pk-line);
+  background: color-mix(in srgb, var(--pk-surface) 70%, var(--pk-deep)); }
+#poker .poker-music-level .poker-mute { flex: none; width: 40px; height: 40px; padding: 0; display: grid; place-items: center;
+  color: var(--pk-bright); background: var(--pk-soft); border: 1px solid var(--pk-line); border-radius: 50%; cursor: pointer; }
+#poker .poker-music-level .poker-mute:hover, #poker .poker-music-level .poker-mute:focus-visible { border-color: var(--pk-accent); }
+#poker .poker-music-level input { flex: 1; min-width: 0; height: 30px; margin: 0; cursor: pointer; accent-color: var(--pk-accent); }
+.poker-music-level output { flex: none; min-width: 4.2em; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--pk-muted); }
+.poker-music-program { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 6px 0 10px; }
+.poker-music-program h4 { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 22px 6px;
+  font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--pk-accent); }
+.poker-music-program h4::after { content: attr(data-count); font-weight: 400; letter-spacing: .04em; text-transform: none; color: var(--pk-muted); }
+.poker-music-program ol { margin: 0; padding: 0 10px; list-style: none; }
+.poker-music-program li { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: 10px;
+  min-height: 52px; padding: 8px 12px; border-radius: var(--ui-r-in); border: 1px solid transparent; }
+.poker-music-program li[aria-current] { background: var(--pk-soft); border-color: var(--pk-line); box-shadow: inset 3px 0 var(--pk-accent); }
+.poker-music-program li > span:nth-child(2) { display: grid; gap: 3px; min-width: 0; }
+.poker-music-program b { font-size: 14px; line-height: 1.3; font-weight: 600; color: var(--pk-text); overflow-wrap: anywhere; }
+.poker-music-program li[aria-current] b { color: var(--pk-bright); }
+.poker-music-program li > span:nth-child(2) > span { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; color: var(--pk-muted); }
+.poker-music-program li .poker-music-licence { padding: 1px 7px; font-size: 10px; }
+.poker-music-n { display: grid; place-items: center; color: var(--pk-accent); }
+.poker-music-n::before { content: attr(data-n); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--pk-muted); }
+.poker-music-n .poker-music-eq, li[aria-current] .poker-music-n::before { display: none; }
+li[aria-current] .poker-music-n .poker-music-eq { display: inline-flex; }
+.poker-music-program p { margin: 6px 22px 4px; font-size: 12px; line-height: 1.45; color: var(--pk-muted); }
+#poker .poker-music-licence { display: inline-block; padding: 3px 9px; font-size: 11px; font-weight: 600; white-space: nowrap;
+  color: var(--pk-bright); text-decoration: none; background: #0003; border: 1px solid var(--pk-line); border-radius: var(--ui-r-pill); }
+#poker a.poker-music-licence:hover, #poker a.poker-music-licence:focus-visible { border-color: var(--pk-accent); background: var(--pk-soft); }
+#poker span.poker-music-licence { color: var(--pk-muted); }
+@media (max-width: 480px) {
+  #poker .poker-music { width: calc(100% - 16px); }
+  .poker-music-hero { padding: 18px 54px 16px 18px; }
+  .poker-music-hero h3 { font-size: 22px; }
+  .poker-music-level { padding: 10px 18px; }
+  .poker-music-program li { grid-template-columns: 24px minmax(0, 1fr); }
+}
 #poker [hidden] { display: none !important; }
 /* Dark glass, every Ember Den button's look (the Ember Den tab's too): a quiet translucent face mixed from the table's
    own text colour, so each era's palette carries through; one switched on ringed in green with a dot on its top left
@@ -13575,6 +13724,8 @@ dialog.poker-rules > details.bj-rules { margin: 0 20px 14px; font-size: 13.5px; 
 #poker #blackjack-panel [data-bj="surrender"] { color: #ffd2c8; background: #b8393933; border-color: #e5533d80; }
 #poker #blackjack-panel [data-bj="surrender"]:not(:disabled):hover { background: #b839394d; border-color: #e5533d; }
 #blackjack-panel .poker-seated-buttons > [data-bj="bet"] { grid-column: 1 / -1; }
+/* The controls keep their tallest height of the visit (blackjack-table.js `reserved`), the room to spare above the buttons. */
+#blackjack-panel .poker-seated-actions { align-content: end; }
 #blackjack-panel .bj-sides { margin-top: 6px; grid-template-columns: 1fr 1fr; }
 /* Every player's hands under their row in the players' list (blackjack-table.js `paintHands`), each a row of card places
    (five to start, `--slots` once it has drawn more) with its total beside it; the hand being played lit as a turn is. */
@@ -13599,19 +13750,28 @@ body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visib
 #poker #blackjack-panel > .poker-seated-actions { translate: 0 calc(-1 * var(--bj-keyboard, 0px)); }
 /* On a short screen the bet's controls stand aside while a hand plays, so the visitor's own cards stay in sight. */
 @media (max-height: 700px) { #blackjack-panel:has([data-bj="bet"][hidden]) .poker-seated-size { display: none; } }
-/* On a phone on its side both panels are one column at the left, clear of the dealer's hands. */
+/* On a phone on its side both panels are one column at the left, clear of the dealer's hands: the wide panel's rows,
+   folded to the visitor's hand beside the dealer's, over the same moves. It may use the screen's height, as it needs
+   all of it to show both without scrolling. */
 @media (max-height: 520px) and (min-width: 561px) {
-  #poker #blackjack-panel { inset: auto auto max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); width: clamp(230px, 40vw, 330px); max-height: 80dvh; overflow: hidden auto; pointer-events: auto; border-radius: var(--ui-r); }
-  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker #blackjack-panel { bottom: calc(53px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 121px); }
+  #poker #blackjack-panel { inset: auto auto max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); width: clamp(230px, 40vw, 330px); max-height: calc(100dvh - 16px - env(safe-area-inset-bottom)); overflow: hidden auto; pointer-events: auto; border-radius: var(--ui-r); }
+  /* (The HUD's top row is at the right, so the panel may reach the top: it needs all that height for Stand up to show) */
+  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker #blackjack-panel { bottom: calc(53px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 61px - env(safe-area-inset-bottom)); }
+  #blackjack-panel .poker-seated-own > *, #blackjack-panel .poker-players-row.yours { gap: 2px; }
+  #blackjack-panel .poker-seated-mine { padding-top: 6px; }
   #poker #blackjack-panel > * { position: static; width: auto; max-height: none; overflow: visible; border-radius: 0; }
-  /* The cards side by side over the moves, and only what the moment needs: nothing to scroll to before acting. */
   #blackjack-panel .poker-seated-own { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
-  #blackjack-panel .poker-seated-own:not(:has([data-rank])), #blackjack-panel:has([data-bj="bet"][hidden]) .poker-seated-size { display: none; }
-  /* Of the players' list only the visitor's own hands, beside the dealer's. */
+  #blackjack-panel:has([data-bj="bet"][hidden]) .poker-seated-size { display: none; }
+  /* Of the players' list only the visitor's own hand, named and totalled as the dealer's is, its cards under it. */
   #blackjack-panel :is(.poker-players-head, .poker-players-row:not(.yours), .poker-players-row.yours > :not(.bj-own-hands)) { display: none; }
-  #blackjack-panel .poker-players { order: 1; min-height: 0; }
+  #blackjack-panel .poker-players { min-height: 0; }
   #blackjack-panel .poker-players-row.yours { display: block; min-height: 0; padding: 0; border: 0; background: none; }
-  #blackjack-panel .poker-players-five { gap: 2px; padding: 0; }
+  #blackjack-panel .bj-own-hand { grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 6px; padding: 0; }
+  #blackjack-panel .bj-own-hand::before { content: "You"; grid-area: 1 / 1; align-self: center; padding-left: 5px; font-size: calc(11px * var(--lk)); font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; color: var(--pk-bright); }
+  #blackjack-panel .bj-own-mark { grid-area: 1 / 2; justify-self: start; }
+  #blackjack-panel .bj-own-total { grid-area: 1 / 3; min-height: 22px; align-content: center; }
+  #blackjack-panel .bj-own-hand .poker-players-five { grid-area: 2 / 1 / 3 / 4; }
+  #blackjack-panel .poker-players-five { grid-template-columns: repeat(var(--slots, 5), minmax(0, 1fr)); gap: 2px; padding: 0; }
   #blackjack-panel .bj-recap { grid-column: 1 / -1; }
 }
 
@@ -13619,29 +13779,15 @@ body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visib
 #chair-invitation p { margin: 0 0 8px; }
 #chair-invitation button { min-height: 44px; margin-right: 6px; padding: 0 12px; }
 #blackjack-panel .bj-invited-seat:not([hidden]) { display: grid; gap: 4px; }
-#blackjack-panel .bj-decision { display: none; }
 @media (max-width: 700px), (max-height: 520px) {
-  #poker #blackjack-panel:has(.bj-decision:not([hidden])) > [data-rail],
-  #poker #blackjack-panel:has(.bj-decision:not([hidden])) .poker-seated-plan p,
-  #poker #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] button:not([data-legal]) { display: none; }
-  #blackjack-panel .bj-decision:not([hidden]) { display: grid; grid-template-columns: 1fr auto; gap: 3px 6px; text-align: left; font-variant-numeric: tabular-nums; }
-  #blackjack-panel .bj-decision strong { grid-area: 1 / 1; color: var(--pk-bright); }
+  /* A phone keeps the wide panel's rows and moves: the table over the buttons, every move in its place (greyed while it
+     can't be played), the one to make on the bottom row. */
   #blackjack-panel:has(.bj-invited-seat:not([hidden]) button:not([hidden])) [data-bj-seats] { display: none; }
   #blackjack-panel .bj-invited-seat button { min-height: 44px; }
   /* Keep the chair preview and live decision reachable above the island drawer and its protruding tabs. */
-  #poker #blackjack-panel:has(:is(.bj-decision, .bj-invited-seat):not([hidden])) { z-index: 14; }
-  #poker #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] button { min-height: 44px; }
-  #poker #blackjack-panel:has(:is(.bj-decision, .bj-invited-seat):not([hidden])) > .poker-seated-actions { background: #15211c; }
-  #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] { display: flex; flex-wrap: wrap; gap: 4px; }
-  #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] > button { flex: 1 1 0; min-width: 44px; }
-  #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] > :is([data-bj="hit"], [data-bj="stand"]) { flex-basis: calc(50% - 2px); }
-  #blackjack-panel .bj-decision-cards, #blackjack-panel .bj-decision [data-bj-other-hands] { grid-column: 1 / -1; }
-  #blackjack-panel .bj-decision-cards, #blackjack-panel [data-bj-active-cards] { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-  #blackjack-panel [data-bj-active-cards] > span { border-radius: 4px; padding: 4px 6px; color: #19231f; background: #fff9ea; font: 750 22px/1.1 system-ui, sans-serif; }
-  #blackjack-panel [data-bj-active-cards] > [data-red="true"] { color: #a11e2c; }
-  #blackjack-panel [data-bj-active-total] { margin-left: 3px; }
-  #blackjack-panel .bj-decision b { font-size: 22px; line-height: 1.12; }
-  #blackjack-panel .bj-decision small { align-self: center; font-size: 12px; }
+  #poker #blackjack-panel:has(.bj-invited-seat:not([hidden]), [data-bj-moves] [data-legal]) { z-index: 14; }
+  #poker #blackjack-panel [data-bj-moves] button { min-height: 44px; }
+  #poker #blackjack-panel:has(.bj-invited-seat:not([hidden]), [data-bj-moves] [data-legal]) > .poker-seated-actions { background: #15211c; }
 }
 .den-table { border: 1px solid #ffffff14; border-radius: var(--ui-r-btn); background: #ffffff0a; }
 .den-table.yours { border-color: var(--ui-on); }
@@ -16979,8 +17125,6 @@ body.arcade-game .cloud-hopper-panel { z-index: 40; }
   white-space: normal;
 }
 .duel-flash[hidden], .duel-count[hidden], .duel-result[hidden] { display: none; }
-.players-duel { grid-column: 1 / -1; justify-self: start; margin-top: 6px; }
-.players-duel[hidden] { display: none; }
 
 /* In Valhodl the hover labels and the hints and messages at the foot of the screen are black with white words. */
 body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .tooltip,
@@ -17246,6 +17390,24 @@ body:has(.lounge-heirloom[open]) #stage > :not(#scene) { visibility: hidden; }
 }
 
 .lounge-heirloom:has(.lounge-landscape) { width: min(94vw, 1080px); max-width: 94vw; margin: auto; }
+.lounge-heirloom:has(.folio-page) {
+  width: min(94vw, 490px); max-height: 88dvh; margin: auto; border: 1px solid #ba905a;
+  background: #191723; padding: clamp(12px, 3vw, 24px); color: #f7deb0;
+}
+.folio-nav, .folio-page > div { display: flex; gap: 6px; flex-wrap: wrap; }
+.folio-nav button { flex: 1; }
+.folio-page {
+  margin-top: 12px; padding: 18px; background: linear-gradient(115deg,#edc98d,#fff0cf 40%,#eed5a3);
+  color: #382528; box-shadow: inset 0 0 0 4px #efdaae, inset 0 0 0 5px #a67440;
+  font: 16px/1.45 Georgia,serif;
+}
+.folio-page h3 { font: bold 24px/1.15 Georgia,serif; margin: .35em 0; color: #743628; }
+.folio-page small { font: bold 12px/1.4 monospace; letter-spacing: .05em; }
+.folio-page code { display: block; overflow-wrap: anywhere; font: 14px/1.5 monospace; }
+.folio-page p { margin: .7em 0; }
+.lounge-heirloom .folio-page :is(button,select) { background: #423045; color: #ffedc9; min-width: 0; }
+.lounge-heirloom .folio-page :is(button,select):not(:disabled):hover { background: #693c3c; }
+.folio-page button:disabled { opacity: .6; }
 .lounge-landscape { display: block; width: 100%; height: auto; max-height: 58dvh; object-fit: contain; }
 
 
@@ -17437,6 +17599,43 @@ body[data-poker-seated="true"] .poker-seat.empty:not(.npc) :is(.poker-player,.po
 .poker-leave { pointer-events:auto; width:min(27rem,calc(100% - 2rem)); box-sizing:border-box; padding:22px; color:var(--pk-bright); background:var(--pk-surface); border:1px solid var(--pk-accent); border-radius:var(--ui-r); }
 .poker-leave::backdrop { background:#080909bf; }
 .poker-leave h3 { margin:0; font:500 23px var(--era-font); }
+/* The lift directory shares the enamel and brass of its landing. */
+#poker dialog.gallery-lift {
+  pointer-events:auto; box-sizing:border-box; width:min(368px,calc(100vw - 28px)); max-height:calc(100dvh - 24px);
+  margin:auto; overflow:auto; padding:0; color:#fff0d2; font:15px var(--ui-font,sans-serif);
+  background:linear-gradient(#103332,#081a20 55%); border:1px solid #c39c5c; border-radius:var(--ui-r);
+  box-shadow:inset 0 0 0 4px #071a1b,inset 0 0 0 5px #a783464f,0 24px 75px #000a;
+}
+.gallery-lift::backdrop { background:#030f16a8; }
+#poker .gallery-lift header { text-align:center; padding:20px 14px 13px; color:#f7ca83; }
+#poker .gallery-lift h3 { margin:4px 0 6px; color:#fff2d5; font:normal 28px/1.1 Georgia,serif; letter-spacing:0; }
+#poker .gallery-lift p { color:#9dd8cf; margin:0; font-size:13px; }
+#poker .gallery-lift div { display:grid; grid-template-columns:1fr; gap:7px; padding:4px 17px 12px; }
+#poker .gallery-lift button { cursor:pointer; font:600 14px var(--ui-font,sans-serif); color:#efddbb; background:transparent; border:0; }
+#poker .gallery-lift button[data-stop] {
+  display:grid; grid-template-columns:42px minmax(0,1fr) 16px; align-items:center; gap:12px;
+  padding:11px 12px; border-radius:var(--ui-r-btn); text-align:left; color:#fff5df; border:1px solid #6387867a; background:#16444669;
+}
+#poker .gallery-lift b {
+  box-sizing:border-box; display:grid; place-items:center; width:42px; height:42px; border-radius:50%;
+  border:1px solid #e0b477; color:#ffdf9a; background:#0b2123; box-shadow:inset 0 0 0 3px #183839; font:600 16px Georgia,serif;
+}
+#poker .gallery-lift span { font-size:16px; line-height:1.22; }
+#poker .gallery-lift small { display:block; margin-top:4px; font-size:12px; font-weight:400; color:#c1d7d4; }
+#poker .gallery-lift button[data-stop]::after { content:""; width:8px; height:8px; border:solid #f3ca89; border-width:2px 2px 0 0; transform:rotate(45deg); }
+#poker .gallery-lift button:disabled { opacity:1; cursor:default; border-color:#408b83; color:#8ce5d2; background:#091f24; }
+#poker .gallery-lift button:disabled b { color:#083331; background:#88e0cb; border-color:#88e0cb; box-shadow:none; }
+#poker .gallery-lift button:disabled::after { border:0; background:#88e0cb; border-radius:50%; box-shadow:0 0 9px #83ffcd91; }
+#poker .gallery-lift button:enabled:hover { border-color:#dfb16a; background:#245656; color:#ffefc5; }
+#poker .gallery-lift button:focus-visible { outline:2px solid #ffda96; outline-offset:2px; }
+@media (max-height:530px) {
+  #poker .gallery-lift header { padding:12px 6px 4px; }
+  #poker .gallery-lift header svg, #poker .gallery-lift small { display:none; }
+  #poker .gallery-lift h3 { font-size:22px; }
+  #poker .gallery-lift div { gap:4px; }
+  #poker .gallery-lift button[data-stop] { padding-block:3px; }
+  #poker .gallery-lift b { width:34px; height:34px; }
+}
 .poker-leave div { display:flex; flex-wrap:wrap; gap:8px; }
 .poker-leave > h3, .poker-sheet > header { padding:14px 20px; color:#fff; background:radial-gradient(ellipse at 50% 0,#ffffff1c,transparent 75%),var(--felt); border-bottom:1px solid color-mix(in srgb,var(--pick) 60%,transparent); }
 .poker-leave > h3 + p { margin:16px 20px; font-size:14px; line-height:1.5; }
@@ -17486,7 +17685,8 @@ dialog.poker-rules .poker-rules-foot { padding-bottom:20px; }
 .poker-chips .poker-rules-head span { display:block; margin-top:4px; font-size:12.5px; color:#ffffffc7; }
 /* A dialog's close, in its head's corner. */
 #poker dialog:is(.poker-leave, .poker-sheet) > header > button { flex:none; width:44px; min-width:0; margin-right:-10px; padding:0; font-size:22px; line-height:1; background:none; border-color:transparent; }
-dialog.poker-chips > ol { margin:8px 12px; padding:0; list-style:none; }
+/* Twenty places, ten in view: the list scrolls between the head and the visitor's own chips, which stay put. */
+dialog.poker-chips > ol { margin:8px 12px; padding:0; list-style:none; max-height:min(460px,calc(100dvh - 15rem)); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
 .poker-chips li { display:grid; grid-template-columns:2ch 34px minmax(0,1fr) auto; align-items:center; gap:10px; min-height:46px; padding:0 10px 0 4px; border-radius:var(--ui-r-in); }
 .poker-chips li.yours { background:color-mix(in srgb,var(--pick) 14%,transparent); }
 .poker-chips li span { text-align:right; font-size:12.5px; color:#a9a59c; font-variant-numeric:tabular-nums; }
@@ -17511,6 +17711,35 @@ dialog.poker-chips > p:empty { display:none; }
   color:var(--pk-text); background:linear-gradient(160deg,#24404f,var(--pk-surface) 55%,var(--pk-deep)); border:1px solid var(--pk-accent); border-radius:var(--ui-r); box-shadow:0 0 22px #9fdcff33; }
 .htlc-card::backdrop { background:#050c10bf; }
 .htlc-card:focus { outline:none; }
+#poker #den-dive {
+  inset:auto 0 max(14px,env(safe-area-inset-bottom)); margin:auto; width:min(31rem,95vw);
+  padding:8px 12px 12px; border:1px solid #dfaf66; border-radius:var(--ui-r);
+  background:linear-gradient(145deg,#123b47f7,#071a27fa 74%); box-shadow:inset 0 1px #fff4c655,0 12px 42px #02131dda;
+}
+#den-dive::backdrop { background:radial-gradient(ellipse at 50% 38%,transparent 46%,#022235aa 80%,#051823 100%); }
+#den-dive header { display:flex; align-items:center; justify-content:space-between; }
+#den-dive small { font:600 12px var(--ui-font); letter-spacing:.08em; color:#ffce85; font-variant-numeric:tabular-nums; }
+#den-dive h3 { font-size:clamp(18px,4.7vw,23px); color:#fff0c6; margin:4px 0; }
+#den-dive p { font:14px/1.38 var(--ui-font); color:#ddf8ff; margin:4px 0; }
+#den-dive div { margin-top:8px; }
+#den-dive output { display:block; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.4 ui-monospace,monospace; }
+#poker #den-dive [data-surface] { flex:none; padding:4px 10px; }
+#poker #den-dive [data-scan] { flex:1.8; color:#211508; background:#f7c476; border:1px solid #ffdf98; font-weight:700; }
+#poker #den-dive button { white-space:nowrap; padding:5px; font-size:14px; }
+#den-dive summary, #den-quantum summary { cursor:pointer; padding:10px 0; color:#82ece9; }
+@media (max-height:510px) {
+  #poker #den-dive { inset:auto 8px 6px auto; width:43vw; max-height:96dvh; padding:8px; }
+  #den-dive::backdrop { background:transparent; }
+  #poker #den-dive button { font-size:12px; }
+}
+#poker #den-quantum { --pk-accent:#efbf80; background:linear-gradient(145deg,#143947,#0a1823 74%); }
+#den-quantum small { display:block; margin-bottom:8px; font-size:11px; letter-spacing:.1em; color:#efbf80; }
+#poker #den-quantum button[aria-pressed="true"] { border-color:#79f1f0; background:#23505c; color:white; }
+#poker #den-quantum [data-measure] { background:#efbf80; color:#211509; font-weight:700; }
+#den-quantum strong { flex:1; border-top:3px solid; padding-top:6px; font:600 19px ui-monospace,monospace; }
+#den-quantum [data-zeros] { color:#76efff; }
+#den-quantum [data-ones] { color:#ffb568; }
+#den-quantum [data-result] { min-height:4.4em; }
 #poker #den-suite { --pk-surface:#193b30; --pk-deep:#142821; --pk-accent:#d7b46b; --pk-bright:#fff2d6; max-height:86dvh; overflow:auto; }
 #poker #den-suite input { text-transform:none; letter-spacing:normal; }
 #poker #den-suite [data-suite-body] span { flex:1 1 42%; overflow-wrap:anywhere; }
@@ -17706,6 +17935,20 @@ dialog.poker-chips > p:empty { display:none; }
   flex-direction: column;
   gap: 4px;
   pointer-events: auto;
+}
+
+/* With a mouse the buttons stay out of sight until the pointer comes over the map or them (or a key reaches one);
+   a touch screen always shows them. */
+@media (hover: hover) and (pointer: fine) {
+  .minimap-zoom {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .minimap:hover .minimap-zoom,
+  .minimap-zoom:focus-within {
+    opacity: 1;
+  }
 }
 
 .minimap-zoom button,
@@ -18745,3 +18988,390 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
 @media (pointer: coarse) {
   .keep-side .keep-ship { flex-direction: column; }
 }
+
+/* Timechain Sphere · Bitcoin Observatory */
+#curve-projector, #curve-stage {
+  color: #edf7ff;
+  font: 15px/1.4 system-ui, sans-serif;
+}
+#curve-projector {
+  position: absolute;
+  z-index: 14;
+  left: 50%;
+  bottom: calc(68px + var(--safe-bottom));
+  transform: translateX(-50%);
+  width: min(450px, calc(100vw - 20px));
+  padding: 12px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #102739f7, #07111dfa);
+  border: 1px solid #45677a;
+  box-shadow: inset 0 1px #b2e8ff16, 0 6px 28px #0006;
+}
+#curve-projector span { display: block; margin: 3px 0 10px; text-wrap: balance; }
+#curve-projector div { display: flex; align-items: center; gap: 5px; }
+.curve-status { justify-content: space-between; font: bold 13px var(--mono); color: #89e6ff; }
+.curve-status output { color: #ffca85; white-space: nowrap; }
+#curve-projector button, #curve-stage button {
+  flex: 1 0 auto;
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0 7px;
+  border: 1px solid #365365;
+  background: #142938;
+  color: inherit;
+  border-radius: 8px;
+  font-weight: 650;
+  touch-action: manipulation;
+}
+#curve-projector button:hover, #curve-stage button:hover { border-color: #c8eeff; }
+#curve-projector .curve-tabs { border-radius: 9px; padding: 2px; background: #06121c; gap: 1px; margin-bottom: 6px; }
+#curve-projector .curve-tabs button { border-color: transparent; background: transparent; color: #bad0df; }
+#curve-projector .curve-tabs [aria-pressed="true"] { background: #14465d; color: #adf1ff; border-color: #337e98; }
+#curve-projector #curve-read { background: #ffbd68; color: #0c1c29; }
+#curve-projector #curve-focus { color: #8de3ff; }
+#curve-projector :is(#curve-less,#curve-more,#curve-reset) { font-size: 23px; }
+#curve-projector #curve-motion { min-width: 66px; }
+#curve-projector #curve-speed { min-width: 52px; }
+#stage > #curve-projector :is(#curve-speed,#curve-reset,#curve-less) { display: none; }
+#stage:has(#act:not([hidden])) > #curve-projector { bottom: calc(126px + var(--safe-bottom)); }
+@media (min-width: 1040px) and (min-height: 520px) {
+  #stage:has(#act:not([hidden])) > #curve-projector {
+    left: auto; right: calc(18px + var(--safe-right)); transform: none;
+    bottom: calc(68px + var(--safe-bottom)); width: min(420px, 36vw);
+  }
+}
+@media (max-width: 600px), (max-height: 640px) {
+  #curve-projector { padding: 7px; font-size: 13px; }
+  #curve-projector button { padding-inline: 4px; }
+  .curve-status { font-size: 11px; }
+  #curve-projector span { margin-bottom: 5px; }
+  #stage > #curve-projector .curve-tabs { display: none; }
+  #stage > #curve-projector #curve-focus { flex-grow: 2; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  #stage > #curve-projector, #stage:has(#act:not([hidden])) > #curve-projector { bottom: calc(184px + var(--safe-bottom)); }
+}
+@media (max-height: 519px) {
+  #stage > #curve-projector, #stage:has(#act:not([hidden])) > #curve-projector {
+    bottom: auto; top: calc(6px + var(--safe-top)); left: auto; right: 8px; transform: none; width: auto;
+  }
+  #stage > #curve-projector :is(.curve-status,span,#curve-more) { display: none; }
+}
+#curve-stage {
+  margin: 0; border: 0; max-width: none; max-height: none; padding: 0;
+  width: 100%; height: 100%; overflow: hidden; touch-action: none; cursor: grab;
+  background: radial-gradient(ellipse, transparent 42%, #02091099 100%);
+}
+#curve-stage::backdrop { background: transparent; }
+#stage:has(#curve-stage[open]) > :not(canvas,dialog), #stage:has(#curve-stage[open]) > #overlay { opacity: 0; visibility: hidden; }
+#curve-stage header {
+  position: absolute; top: calc(12px + var(--safe-top)); left: 4%; width: 92%;
+  display: flex; justify-content: space-between; align-items: center; text-shadow: 0 2px 4px black;
+}
+#curve-stage header small { display: block; color: #bcdbec; }
+#curve-stage header button { flex: none; }
+#curve-stage #curve-projector { bottom: calc(14px + var(--safe-bottom)); width: min(520px, 96vw); cursor: auto; }
+#curve-stage #curve-focus { display: none; }
+@media (max-height: 540px) and (orientation: landscape) {
+  #curve-stage header { width: 42%; left: auto; right: 1%; }
+  #curve-stage header small { font-size: 11px; }
+  #curve-stage #curve-projector { width: 42%; left: auto; right: 1%; transform: none; }
+  #curve-stage .curve-play, #curve-stage .curve-tabs { flex-wrap: wrap; }
+  #curve-projector .curve-status { font-size: 10px; }
+}
+/* Timechain Sphere. Only the lesson body scrolls, keeping the controls in reach. */
+#curve-lab {
+  width: min(1110px, 96vw);
+  max-width: none;
+  max-height: 94vh;
+  max-height: calc(96dvh - var(--safe-top) - var(--safe-bottom));
+  margin: auto;
+  padding: 0;
+  border: 1px solid #456175;
+  border-radius: 18px;
+  box-shadow: 0 24px 90px #000b;
+  background: #0c1b29;
+  color: #edf6ff;
+  font: 16px/1.44 system-ui, sans-serif;
+  overflow: hidden;
+}
+#curve-lab[open] { display: flex; flex-direction: column; }
+#curve-lab::backdrop { background: #020913ce; }
+#curve-lab header, #curve-lab footer, #curve-lab nav, #curve-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 22px;
+}
+#curve-lab header { gap: 14px; }
+#curve-lab header span {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  color: #101d28;
+  background: #ffbc64;
+  font: bold 29px var(--mono);
+}
+#curve-lab small, #curve-lab figcaption {
+  color: #8bdcf6;
+  font: bold 12px/1.5 var(--mono);
+  letter-spacing: .08em;
+}
+#curve-lab small { text-transform: uppercase; }
+#curve-lab h2, #curve-lab h3 { margin: 0; line-height: 1.15; text-wrap: balance; }
+#curve-lab h2 { font-size: 21px; }
+#curve-lab h3 { font-size: clamp(22px, 2.5vw, 30px); letter-spacing: -.025em; }
+#curve-lab button {
+  min-height: 44px;
+  padding: 8px 15px;
+  border: 1px solid #3d586c;
+  border-radius: 9px;
+  background: #162c3c;
+  color: #e8f4fa;
+  font-weight: 650;
+  font-size: 15px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#curve-lab button:hover { background: #244358; }
+#curve-lab :focus-visible { outline: 2px solid #f8fbff; outline-offset: -3px; }
+#curve-lab button:disabled { cursor: default; opacity: .45; }
+#curve-lab #curve-close { margin-left: auto; min-width: 44px; padding: 0; font-size: 24px; }
+#curve-lab nav {
+  position: relative;
+  overflow-x: auto;
+  padding-block: 0;
+  border-block: 1px solid #2b4254;
+  counter-reset: chapter;
+  scrollbar-width: thin;
+}
+#curve-lab nav button {
+  font-size: 14px;
+  flex: 1 0 auto;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: #b6cbdb;
+  padding-inline: 9px;
+  counter-increment: chapter;
+}
+#curve-lab nav button::before { content: counter(chapter, decimal-leading-zero) " "; font: 12px var(--mono); }
+#curve-lab nav [aria-current], #curve-lab nav button:hover { color: #ffbc64; box-shadow: inset 0 -3px #ffbc64; }
+#curve-scroll { overflow: auto; overscroll-behavior: contain; padding: 24px; }
+#curve-body { display: grid; grid-template-columns: 1.18fr 1fr; gap: 28px; align-items: center; }
+#curve-lab figure {
+  min-width: 0;
+  margin: 0;
+  background: radial-gradient(ellipse at center, #102c40, #071521 77%);
+  border: 1px solid #28455c;
+  border-radius: 12px;
+  overflow: hidden;
+}
+#curve-lab figcaption { padding: 13px 16px 0; }
+#curve-lab svg { display: block; width: 100%; height: auto; font-family: var(--mono); }
+#curve-controls { padding: 10px; flex-wrap: wrap; justify-content: center; background: #102230; }
+#curve-controls:empty { display: none; }
+#curve-controls [aria-pressed="true"] { background: #17455a; border-color: #70deff; color: #98e7ff; }
+#curve-lab p { margin: 12px 0; color: #c7d9e6; }
+#curve-lab ol { padding-left: 24px; }
+#curve-lab li { margin: 12px 0; padding-left: 4px; }
+#curve-lab li::marker { color: #ffbc64; font: bold 15px var(--mono); }
+#curve-lab strong { color: #80f4be; font-weight: 550; }
+#curve-lab details { overflow-wrap: anywhere; margin-top: 16px; border-top: 1px solid #28455c; }
+#curve-lab summary { cursor: pointer; padding: 12px 0; color: #ffbc64; font-weight: 650; }
+#curve-lab h4 { margin: 10px 0; }
+#curve-lab code {
+  display: block;
+  padding: 7px 10px;
+  margin-block: 4px;
+  background: #071521;
+  overflow-wrap: anywhere;
+  font: 14px/1.5 var(--mono);
+  color: #a6ebff;
+  user-select: text;
+}
+#curve-lab .curve-check {
+  background: #102838; border: 1px solid #2f5367; border-radius: 12px;
+  padding: 12px 15px; margin-top: 16px;
+}
+#curve-lab .curve-check h4 { margin: 0 0 9px; font-size: 16px; }
+#curve-lab .curve-check button { margin: 0 6px 4px 0; background: #0c1b29; }
+#curve-lab .curve-check button[aria-pressed="true"] { border-color: #8bdcf6; }
+#curve-lab .curve-check p { margin-bottom: 0; }
+#curve-lab .right { color: #80f4be; }
+#curve-lab .retry { color: #ffbf98; }
+#curve-lab footer { border-top: 1px solid #28455c; }
+#curve-lab #curve-next { background: #ffbc64; color: #13202d; margin-left: auto; }
+#curve-lab #curve-try { color: #a0eeff; border-color: #479ec0; background: #133d55; }
+#curve-lab #curve-next:focus-visible { outline-color: #13202d; }
+@keyframes curve-reveal { from { opacity: 0; } }
+@keyframes curve-trace { from { stroke-dashoffset: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .curve-reveal { animation: curve-reveal .38s ease-out backwards; }
+  .curve-trace { stroke-dasharray: 1; animation: curve-trace .65s ease-in-out backwards; }
+}
+@media (max-width: 760px) {
+  #curve-lab { font-size: 15px; }
+  #curve-lab header, #curve-lab footer, #curve-lab nav { padding-inline: 10px; gap: 5px; }
+  #curve-lab header, #curve-lab footer { padding-block: 7px; }
+  #curve-lab header span { display: none; }
+  #curve-lab h2 { font-size: 18px; }
+  #curve-lab button { font-size: 14px; padding-inline: 8px; }
+  #curve-scroll { padding: 12px; }
+  #curve-body { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  #curve-lab figure { width: min(100%, 465px); margin: auto; }
+  #curve-controls { gap: 5px; padding: 6px 3px; }
+  #curve-lab figcaption { font-size: 11px; padding-inline: 9px; }
+}
+@media (max-height: 480px) {
+  #curve-lab header, #curve-lab footer { padding-block: 3px; }
+  #curve-lab header span, #curve-lab small { display: none; }
+  #curve-lab nav { display: none; }
+}
+
+/* The hands-on instruments share the projection's footprint and camera framing. */
+#curve-stage header { gap: 6px; }
+#curve-stage header div { margin-right: auto; }
+#curve-stage header b { color: #fff1d2; letter-spacing: -.015em; }
+#curve-stage #curve-tour { color: #ffe2ab; background: #3b2b1b; border-color: #a47539; }
+#curve-stage #curve-class[aria-expanded="true"] { color: #a7efff; border-color: #65d9fc; }
+#curve-stage #curve-class-panel {
+  cursor: auto; position: absolute; z-index: 20; top: calc(66px + var(--safe-top)); right: 4%;
+  max-height: calc(100% - 84px); overflow: auto; touch-action: pan-y; text-align: left;
+  width: min(370px, 92vw); border-radius: 16px; padding: 17px;
+  background: #091b2bf7; border: 1px solid #547287; box-shadow: 0 15px 65px #0009;
+}
+#curve-class-panel p { color: #c3d9ea; margin: 9px 0 15px; }
+#curve-class-panel button { margin: 2px; }
+#curve-projector [hidden], #curve-stage [hidden] { display: none; }
+#curve-projector button, #curve-stage button { min-width: 44px; }
+#curve-stage #curve-projector { width: min(570px, 96vw); }
+#curve-projector .curve-tabs { overflow-x: auto; scrollbar-width: thin; touch-action: pan-x; }
+#curve-projector .curve-tabs button { padding-inline: 5px; font-size: 14px; touch-action: pan-x; }
+#curve-projector :is(#curve-hands,#curve-bits,#curve-poll,#curve-hours) { margin-bottom: 6px; }
+#curve-projector :is(#curve-hands,#curve-bits,#curve-poll,#curve-hours) button { font-family: var(--mono); font-size: 14px; }
+#curve-projector :is(#curve-hands,#curve-bits,#curve-poll,#curve-hours) [aria-pressed="true"] {
+  background: #563918; color: #ffdc94; border-color: #e4a252;
+}
+#curve-projector #curve-bits b { padding-inline: 8px; color: #ffcb82; }
+#curve-projector[data-verdict="pass"] { border-color: #47dea6; box-shadow: 0 0 35px #19ef8d2b; }
+#curve-projector[data-verdict="fail"] { border-color: #ff907e; box-shadow: 0 0 35px #fb53352b; }
+#curve-stage.following :is(#curve-tour,.curve-tabs,#curve-hands,#curve-bits,#curve-hours),
+#curve-stage.following .curve-play button:not(#curve-read) { display: none; }
+#curve-stage button:focus-visible { outline: 2px solid #a0ecff; outline-offset: -3px; }
+#curve-lab #curve-depth {
+  margin-left: auto; border: 1px solid #3d586c; border-radius: 9px; padding-inline: 10px;
+  color: #a2ecff; background: #102b42; font: 600 14px system-ui; min-height: 44px; cursor: pointer;
+}
+#curve-lab #curve-close { margin-left: 0; }
+#curve-lab .curve-review { margin-top: 16px; border-top: 1px solid #28455c; }
+#curve-lab .curve-review button { margin: 0 6px 6px 0; }
+#curve-lab .curve-review [aria-pressed="true"] { border-color: #95deff; }
+#curve-lab .curve-review strong { display: block; margin-block: 6px 15px; }
+#curve-lab .curve-source { color: #9debff; text-underline-offset: 3px; margin-right: 18px; display: inline-block; padding-block: 12px; }
+@media (max-width: 620px) {
+  #curve-stage header { width: 96%; left: 2%; }
+  #curve-stage header b { font-size: 14px; }
+  #curve-stage header small { font-size: 11px; }
+  #curve-stage header button { font-size: 13px; padding-inline: 6px; }
+  #curve-stage #curve-projector { bottom: calc(8px + var(--safe-bottom)); }
+  #curve-projector .curve-tabs button { font-size: 12px; padding-inline: 2px; }
+  #curve-lab #curve-depth { font-size: 13px; padding-inline: 4px; }
+  #curve-lab header small { font-size: 10px; }
+}
+@media (max-width: 470px), (max-height: 540px) and (orientation: landscape) {
+  #curve-stage header div { display: none; }
+  #curve-stage header button { flex: 1 0 auto; }
+  #curve-lab #curve-depth { max-width: 34vw; }
+  #curve-lab h2 { font-size: 15px; }
+  #curve-lab header small { letter-spacing: 0; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  #curve-stage #curve-projector { width: max(42%, 300px); bottom: 5px; max-height: calc(100% - 69px); overflow-y: auto; touch-action: pan-y; }
+  #curve-stage header { width: max(42%, 300px); top: 6px; }
+  #curve-stage .curve-tabs { flex-wrap: nowrap; }
+  #curve-stage .curve-tabs button { padding-inline: 3px; font-size: 12px; }
+}
+@media (max-width: 370px), (max-height: 540px) and (orientation: landscape) {
+  #curve-projector #curve-speed, #curve-projector #curve-motion { min-width: 44px; font-size: 13px; }
+  #curve-stage .curve-play, #curve-stage #curve-hands { gap: 2px; }
+  #curve-stage .curve-play button, #curve-stage #curve-hands button { padding-inline: 2px; font-size: 12px; }
+}
+
+/* Let the first visit begin with a decision about a payment. Keep playback
+   and the technical controls in the inspection camera. */
+#stage > #curve-projector :is(.curve-status,span,.curve-tabs,#curve-motion,#curve-more),
+#curve-stage :is(#curve-welcome,#curve-start),
+#curve-stage.learning :is(#curve-class,#curve-tour),
+#curve-stage.learning #curve-projector > :not(#curve-challenge),
+#curve-stage #curve-projector.guided .curve-tabs { display: none; }
+#curve-welcome small, #curve-challenge small {
+  display: block; color: #8deaff; text-transform: uppercase; letter-spacing: .14em;
+  font: 700 11px/1.5 var(--mono);
+}
+#curve-welcome b { display: block; margin: 4px 0 12px; font-size: 17px; line-height: 1.23; }
+#stage > #curve-projector #curve-read { color: #e3f5ff; background: #172d3d; }
+#curve-projector #curve-start, #curve-projector #curve-go, #curve-stage #curve-story {
+  background: linear-gradient(#ffd28b, #ffb64d); color: #211406; border-color: #ffde99;
+  box-shadow: inset 0 1px 0 #fff6, 0 3px 16px #ffa6451f;
+}
+#curve-projector #curve-start { flex-grow: 2; }
+#curve-start:hover, #curve-go:hover, #curve-story:hover { filter: brightness(1.12); }
+#curve-stage {
+  background: radial-gradient(ellipse at 50% 42%, transparent 36%, #04091a48 76%, #030818cb),
+    radial-gradient(ellipse at 8% 32%, #0282e822, transparent 43%),
+    radial-gradient(ellipse at 95% 42%, #5a47d827, transparent 49%);
+}
+#curve-stage.learning #curve-projector {
+  width: min(612px, 95vw); padding: 16px 20px 18px;
+  background: linear-gradient(125deg, #122c41fa, #061425fa 78%); box-shadow: 0 14px 50px #02050e99;
+}
+#curve-projector #curve-track { gap: 5px; margin-bottom: 13px; }
+#curve-track i { flex: 1; height: 3px; border-radius: 3px; background: #274459; }
+#curve-track i.lit { background: #ffbd60; box-shadow: 0 0 10px #ffb9574d; }
+#curve-challenge h3 { font-size: clamp(19px, 2.7vw, 24px); line-height: 1.17; margin: 4px 0 6px; text-wrap: balance; }
+#curve-challenge p { color: #d1e4ef; font-size: 16px; margin: 0 0 14px; line-height: 1.38; text-wrap: pretty; }
+#curve-projector #curve-back { font-size: 23px; flex: 0 0 44px; }
+#curve-projector #curve-actions { gap: 8px; }
+#curve-projector #curve-actions button { flex-shrink: 1; }
+#curve-projector .choice #curve-actions :is(#curve-go,#curve-alt) {
+  flex-basis: 0; color: #e6f9ff; border-color: #3d8eb4; background: #163c56; box-shadow: none;
+}
+#curve-projector .choice #curve-actions :is(#curve-go,#curve-alt):hover { background: #235a77; }
+#curve-projector #curve-build { margin: 0 0 9px; }
+#curve-build b { font: bold 15px var(--mono); color: #ffc970; margin-right: 8px; }
+#curve-build button[aria-pressed="true"] { border-color: #ffc070; color: #ffdfb3; background: #583822; }
+#curve-projector.guided span { font-size: 16px; text-wrap: pretty; color: #e6f3ff; }
+#curve-projector.guided strong { font: bold 18px system-ui; }
+@media (max-width: 700px) {
+  #curve-stage header div { display: none; }
+  #curve-stage header button { flex: 1 0 auto; }
+  #curve-stage header { gap: 4px; }
+  #curve-stage #curve-story { padding-inline: 4px; }
+}
+@media (max-width: 520px), (max-height: 650px) {
+  #curve-stage.learning #curve-projector { padding: 10px 12px; }
+  #curve-projector #curve-track { margin-bottom: 6px; }
+  #curve-challenge h3 { font-size: 18px; }
+  #curve-challenge p, #curve-projector.guided span { font-size: 14px; margin-bottom: 9px; }
+  #curve-projector #curve-actions { gap: 5px; }
+  #curve-projector #curve-actions button { font-size: 13px; }
+  #curve-projector #curve-actions #curve-back { font-size: 23px; }
+  #curve-welcome b { font-size: 15px; margin: 2px 0 8px; }
+}
+@media (max-width: 360px), (max-height: 540px) and (orientation: landscape) {
+  #curve-stage header button { padding-inline: 3px; font-size: 12px; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  #curve-stage.learning #curve-projector { width: max(42%, 300px); }
+  #stage > #curve-projector #curve-welcome { display: none; }
+}
+@media (max-height: 350px) and (orientation: landscape) {
+  #curve-stage.learning #curve-projector { padding: 6px 9px; }
+  #curve-challenge p { margin-bottom: 5px; line-height: 1.27; }
+  #curve-projector #curve-build { margin-bottom: 5px; }
+}
+

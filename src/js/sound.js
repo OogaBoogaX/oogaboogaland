@@ -16,7 +16,7 @@
     ["factory", "Lightning Factory"], ["hangar", "Jet Hangar"], ["lab", "EntropyLab"], ["arcade", "Arcade"],
     ["music", "Music"], ["hunt", "Ghost hunt"], ["hopper", "Cloud Hopper"],
     ["block", "Block Frenzy"], ["drop", "Ooga Drop"], ["mine", "Ooga Mine"], ["race", "Ooga Rally"], ["orbit", "Ooga Orbit"], ["raid", "Ooga Raid"],
-    ["poker", "Poker table"], ["room", "Room hum"], ["temple", "Temple bells"], ["newblock", "New block chime"],
+    ["poker", "Table sounds"], ["room", "Room hum"], ["temple", "Temple bells"], ["newblock", "New block chime"],
     ["lecture", "Lecture"], ["genesis", "Museum voice"], ["dsb", "DSB Land"],
     ["workshop", "Workshop hum"], ["wallets", "Wallet alarms"], ["keep", "Valhodl"]
   ];

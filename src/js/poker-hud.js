@@ -3,6 +3,19 @@
   const BL = window.BL, R = BL.pokerRules;
   const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
   const chips = n => number.format(n);
+  const leaveWarning = (mine, playing) => {
+    let warning = "";
+    if (playing && mine?.inHand) {
+      const bet = mine.totalBet, stake = chips(bet) + (bet === 1 ? " chip" : " chips");
+      if (mine.folded) warning = bet ? "You’ve already folded. The " + stake + " you bet will stay in the pot. " : "You’ve already folded. ";
+      else {
+        warning = mine.stack === 0 ? "Leaving folds your all-in hand. " : "Leaving folds your hand. ";
+        warning += bet ? "You’ll lose the " + stake + " you’ve bet and give up any chance to win the pot. " : "You haven’t bet any chips yet. ";
+      }
+    }
+    const cash = mine && mine.stack === 0 && !mine.rack ? "You have no unbet chips at this table." : "Your unbet chips return to your balance.";
+    return warning + "Your seat opens immediately. " + cash;
+  };
   const streetName = { waiting: "Waiting for players", preflop: "Pre-flop", flop: "Flop", turn: "Turn", river: "River", reveal: "Opening showdown", showdown: "Hand complete" };
   const fairName = { keys: "Preparing private keys", shuffle: "Shuffling & checking proofs", ack: "Agreeing on the deck", hole: "Dealing private cards", board: "Opening community cards", showdown: "Checking showdown", betting: "Shuffle checked · hand in play", complete: "Completed hand record checked", aborted: "Hand canceled · chips refunded", idle: "Waiting for a shared hand", failed: "Verification stopped · actions disabled" };
   // Pot sizing includes the call before calculating the raise, and returns a
@@ -369,30 +382,71 @@
     // Seconds before the action clock runs out that the ticking starts.
     const TICK_AT = 3;
     let chipQuietUntil = 0, riffleUntil = 0, soundEpoch = 0;
-    const cue = (kind, alert = false) => {
+    // How loud the table heard here plays where the visitor stands (`setTableLevel`, from the scene every frame: 1
+    // seated or beside it, fainter with distance) and its side of the view. Alerts for the visitor alone stay full.
+    // `panelLevel` and `panelPan` are the panel's own table's, for its cues (a hand's end): the panel follows its table
+    // after the visitor walks off, while `tableSound` also carries other tables' sounds at their own levels.
+    let tableLevel = 1, tablePan = 0, panelLevel = 1, panelPan = 0;
+    const cue = (kind, alert = false, ui = false, count = 1) => {
       if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running") return;
+      const level = alert || ui ? 1 : panelLevel, pan = alert || ui ? 0 : panelPan;
+      if (level < .02) return;
       // A check is two knocks, each meeting the felt as the checking hand raps it (`pokerTells.RAPS`).
-      if (kind === "check") { const raps = BL.pokerTells.RAPS; foley?.play(kind, false, 0, raps[0] - BL.pokerFoley.KNOCK_AT); foley?.play(kind, false, 0, raps[1] - BL.pokerFoley.KNOCK_AT, 0.8); return; }
-      if (foley?.play(kind, alert) && ["bet", "allin", "pot", "win"].includes(kind)) chipQuietUntil = audio.currentTime + (kind === "bet" ? .65 : 1.8);
+      if (kind === "check") {
+        const raps = BL.pokerTells.RAPS;
+        foley?.play(kind, false, pan, raps[0] - BL.pokerFoley.KNOCK_AT, level);
+        foley?.play(kind, false, pan, raps[1] - BL.pokerFoley.KNOCK_AT, level, 0, .8);
+        return;
+      }
+      // Each bet take has one contact. Let a stack settle in one or two lighter clicks, only on spare voices.
+      if (kind === "bet") {
+        if (!foley?.play(kind, false, pan, 0, level, 0, count === 1 ? .8 : 1)) return;
+        if (count >= 2) foley.play("chip", false, pan, .04 + Math.random() * .025, level, SHUFFLE_SPARE, .52);
+        if (count >= 5) foley.play("chip", false, pan, .105 + Math.random() * .035, level, SHUFFLE_SPARE, .32);
+        chipQuietUntil = audio.currentTime + .65;
+        return;
+      }
+      if (foley?.play(kind, alert, pan, 0, level) && (kind === "allin" || kind === "pot" || kind === "win")) chipQuietUntil = audio.currentTime + 1.8;
     };
     // `level` (0 to 1) and `pan` are a seat's chip shuffle's (poker-chip-shuffle.js), heard softer and to the side with
     // its distance from the eye through the chip recording: "shuffle" a chip landing in the riffle, "square" a tap
     // squaring the pile, a little louder.
     let shuffleFree = 0;
-    const tableSound = (kind, n, level = 1, pan = 0) => {
-      if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running" || !(n > 0)) return;
-      // One landing per rendered batch: a pot's many individual chips must not pile up dozens of identical hits.
-      if (kind === "chip" && audio.currentTime < chipQuietUntil) return;
+    const tableSound = (kind, n = 1, level = 1, pan = tablePan) => {
+      if (!(n > 0)) return;
+      // Blackjack shares poker's wager and settlement mix. A wager counts physical chips, not face value.
+      if (kind === "bet" || kind === "win" || kind === "pot") { cue(kind, false, false, n); return; }
+      if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running") return;
+      const heard = tableLevel;
+      if (heard < .02) return;
+      // A slow frame can start several folds together. Keep the slides distinct without queuing a replay.
+      if (kind === "fold") {
+        if (level * heard <= .02) return;
+        for (let i = 0; i < n; i++) {
+          if (!foley?.play(kind, false, pan, i * .04, level * heard, i || level < 1 ? SHUFFLE_SPARE : 0)) break;
+        }
+        return;
+      }
+      // A sweep can land chips on consecutive frames. Keep the clatter independent of the frame rate.
+      if (kind === "chip") {
+        if (audio.currentTime < chipQuietUntil) return;
+        chipQuietUntil = audio.currentTime + .075;
+      }
+      // Passing a table never takes a voice reserved for play or delays the next seated riffle.
+      if (level < 1 && kind !== "shuffle" && kind !== "square") {
+        if (level * heard > .02) foley?.play(kind, false, heard < 1 ? tablePan : pan, 0, level * heard, SHUFFLE_SPARE);
+        return;
+      }
       if (kind === "riffle") {
         if (audio.currentTime < riffleUntil) return;
         riffleUntil = audio.currentTime + .75;
       }
       if (kind === "shuffle" || kind === "square") {
-        if (!(level > 0.02) || audio.currentTime < shuffleFree) return;
-        if (foley?.play("chip", false, pan, 0, (kind === "square" ? 1 : 0.7) * level, SHUFFLE_SPARE)) shuffleFree = audio.currentTime + SHUFFLE_GAP;
+        if (!(level * heard > 0.02) || audio.currentTime < shuffleFree) return;
+        if (foley?.play("chip", false, heard < 1 ? tablePan : pan, 0, level * heard, SHUFFLE_SPARE, kind === "square" ? 1 : .7)) shuffleFree = audio.currentTime + SHUFFLE_GAP;
         return;
       }
-      foley?.play(kind);
+      foley?.play(kind, false, pan, 0, heard);
     };
     // Raw public transitions arrive before the dealer's staged result. The final call/check must still sound
     // when settlement has already cleared contributions and the displayed board is catching up.
@@ -402,9 +456,10 @@
         const p = s.seats[i], before = previous.seats[i];
         if (!p || !before || p.id !== before.id || !before.inHand) continue;
         const spent = before.stack - p.stack + (s.result?.awards[i] || 0), paid = spent > 0;
-        if (p.folded && !before.folded) cue("fold");
+        // The dealer sounds a fold as the pair slides away. Older hosts have no deal sequence.
+        if (p.folded && !before.folded) { if (!s.sequence) cue("fold"); }
         else if ((p.lastAction === "All in" && before.lastAction !== "All in") || paid && spent >= before.stack) cue("allin");
-        else if (paid) cue("bet");
+        else if (paid) cue("bet", false, false, BL.pokerChips.betCount(spent));
         else if (p.lastAction === "Check" && (before.lastAction !== "Check" || previous.turn === i && s.turn !== i)
           || previous.turn === i && s.phase !== previous.phase && !p.folded && p.stack > 0) cue("check");
       }
@@ -498,21 +553,27 @@
       hud.dismissOutside(sheet, closeSheet);
       hud.dismissOutside(leaveDialog, () => leaveDialog.close());
     }
-    let leaveHand = -1, heldText = "";
+    let leaveHand = -1, leaveAction = "depart", heldText = "", actual = null;
     const holdButton = el.querySelector('[data-poker="hold-leave"]');
-    const requestWalk = () => {
+    const handPlaying = () => actual && (live && !live.serverDeals ? !["idle","complete","aborted"].includes(actual.fairPhase) : actual.phase !== "waiting" && actual.phase !== "showdown");
+    const describeLeave = mine => {
+      const active = handPlaying(), sealed = active && live && !live.serverDeals;
+      holdButton.hidden = !live?.serverDeals || leaveAction === "give-up";
+      leaveDetail.textContent = sealed ? "Your browser will finish its card shares and release your seat when the hand settles." :
+        (actual.result && !snapshot.result ? "The pot has already been awarded. " : "") + leaveWarning(mine, active);
+      if (!holdButton.hidden) leaveDetail.textContent += " To hold your seat for 10 minutes, choose Sit out and walk around.";
+      by("confirm-leave").textContent = active && !sealed && mine?.inHand && !mine.folded ? "Fold and leave" : "Leave table";
+    };
+    const requestWalk = (explicit = false) => {
       closeEmoteMenu();
       if (!viewerId) { action("walk"); return; }
       if (leaveDialog.open) return;
-      // At a live table, a seat already sitting out is held as its Ooga gets up and walks (`away`), with nothing to ask.
-      const mine = snapshot.seats.find(p => p?.id === viewerId);
-      if (live && mine?.state === "sittingOut") { action("away"); return; }
-      holdButton.hidden = !live;
-      leaveHand = snapshot.hand;
+      const mine = actual.seats.find(p => p?.id === viewerId);
+      if (explicit !== true && live && mine?.state === "sittingOut") { action("away"); return; }
+      leaveAction = heldText ? "give-up" : "depart";
+      leaveHand = actual.hand;
       el.querySelector("#poker-leave-title").textContent = "Leave " + themes[lastIndex][0] + "?";
-      const active = live ? !["idle","complete","aborted"].includes(snapshot.fairPhase) : !["waiting","showdown"].includes(snapshot.phase);
-      leaveDetail.textContent = active ? (live ? "Your next available turn folds. Keep this tab connected until the hand settles and your seat is released." : "Your remaining playable hand folds. The practice hand settles and your seat opens immediately.") + " Chips already all in stay in the pot." : "Your seat will open and you can join another table.";
-      if (live) leaveDetail.textContent += " Or sit out and walk around: your seat and chips are kept for 10 minutes" + (active ? ", and your hand is checked or folded." : ".");
+      describeLeave(mine);
       leaveDialog.showModal(); by("stay").focus();
     };
     // Table tools docked in the seated 3D view's Ember Den tab (`dockTools(host)`): its tabs and panes moved there from
@@ -549,7 +610,8 @@
       if (e.currentTarget === el && settings.contains(e.target)) return;
       const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b) && !settings.contains(b) && !(docked && docked.contains(b))) return;
       if (docked && docked.contains(b) && b.dataset.sheet) { showPane(b.dataset.sheet); return; }
-      if (b === muteMusic) { BL.sound.setMusic(BL.sound.music ? 0 : resumeLevel); return; }
+      if (b === muteMusic || b === musicMute) { BL.sound.setMusic(BL.sound.music ? 0 : resumeLevel); return; }
+      if (b === musicClose) { musicDialog.close(); return; }
       if (b.dataset.pokerChips) {
         chipStyle = Number(b.dataset.pokerChips); showChips();
         try { localStorage.setItem(CHIP_KEY, String(chipStyle)); } catch {}
@@ -566,8 +628,9 @@
       else if (b.dataset.poker === "stay") leaveDialog.close();
       else if (b.dataset.poker === "hold-leave" && leaveDialog.open) { leaveDialog.close(); if (viewerId && snapshot.hand === leaveHand) action("away"); }
       else if (b.dataset.poker === "confirm-leave" && leaveDialog.open) {
-        leaveDialog.close(); if (viewerId && snapshot.hand === leaveHand) action("depart");
+        leaveDialog.close(); if (viewerId && actual.hand === leaveHand) action(leaveAction);
       } else if (b.dataset.pokerAction === "walk") requestWalk();
+      else if (["stand", "give-up"].includes(b.dataset.pokerAction) && handPlaying()) requestWalk(true);
       else if (b===chairButton) setChairView(!chairView);
       else if (b.dataset.poker === "tools") openSheet("history");
       else if (b.dataset.poker === "close-sheet") closeSheet();
@@ -589,7 +652,7 @@
     };
     const onInput = e => {
       if (e.target === slider) setAmount(slider.value);
-      else if (e.target === volume) BL.sound.setMusic(Number(volume.value) / 100);
+      else if (e.target === volume || e.target === musicVolume) BL.sound.setMusic(Number(e.target.value) / 100);
     };
     const onChange = e => {
       if (e.currentTarget === el && settings.contains(e.target)) return;
@@ -618,7 +681,7 @@
         }
         Promise.all([audio.resume(), foley.prepare()]).then(() => {
           // (a chip landing to say the table's sounds are on; the action reaching the visitor plays none)
-          if (confirm && !disposed && epoch === soundEpoch && sound.checked) cue("chip");
+          if (confirm && !disposed && epoch === soundEpoch && sound.checked) cue("chip", false, true);
         }).catch(() => {
           if (!disposed && epoch === soundEpoch && sound.checked) { sound.checked = false; foley.stop(); noticeText("Sound could not load. You can keep playing silently, or try Table sounds again."); }
         });
@@ -646,12 +709,16 @@
     };
     // What the visitor's seat can be topped up to now, 0 while it can't (a hand under way, or nothing to bring).
     let topTo = 0;
-    const update = (index, snapshots, viewer, pendingStand, isPaused, autoDeal) => {
+    const update = (index, snapshots, viewer, pendingStand, isPaused, autoDeal, current = snapshots[index]) => {
       const previous = snapshot, switched = index !== lastIndex;
       const s = snapshot = snapshots[index], ownIndex = s.seats.findIndex(p => p?.id === viewer), own = s.seats[ownIndex], legal = s.legal;
       if (sheet.open && (switched || (sheetKind === "bet" || sheetKind === "seat") && (sheetVersion !== s.version || viewBusy || live?.busy || live && live.connection !== "live" || isPaused || pendingStand))) closeSheet();
       era.update(index,focused);
-      if (leaveDialog.open && (switched || !own || leaveHand !== s.hand)) leaveDialog.close();
+      actual = current;
+      if (leaveDialog.open) {
+        if (switched || !own || leaveHand !== actual.hand) leaveDialog.close();
+        else describeLeave(actual.seats[ownIndex]);
+      }
       viewerId = viewer;
       // Seated it gives up the seat, as the 3D view's Stand up does; only watching, it closes the table.
       for (const w of el.querySelectorAll('[data-poker-action="walk"]')) { const t = viewer ? "Stand up" : "Walk the floor"; if (w.textContent !== t) w.textContent = t; }
@@ -757,8 +824,8 @@
       topTo = own && idle && own.stack < most ? most : 0;
       by("refill").hidden = !topTo || autoTopUp.checked && own.stack > 0; by("refill").disabled = paused || blocked;
       by("refill").textContent = `Top up to ${chips(most)}`;
-      by("stand").hidden = !viewer; by("stand").disabled = pendingStand || blocked || !!live && !idle;
-      by("stand").textContent = pendingStand ? "Leaving after hand" : idle ? "Leave seat" : live ? "Leave between hands" : "Leave after this hand";
+      by("stand").hidden = !viewer; by("stand").disabled = pendingStand || blocked || !!live && !live.serverDeals && !idle;
+      by("stand").textContent = pendingStand ? "Leaving after hand" : live && !live.serverDeals && !idle ? "Leave between hands" : "Leave seat";
       by("setup").hidden = !idle;
       controls.hidden = !legal || pendingStand || paused;
       // How a new seat joins (post or wait for the big blind), or the way back from sitting out.
@@ -912,26 +979,120 @@
     // voice, table sounds and the concert clock alone.
     const nowLine = by("now-playing"), track = by("track");
     const muteMusic = by("music-mute"), volume = by("music-volume");
-    let resumeLevel = 1;
+    // The music dialog (`openMusic`): the record playing, the same level as the pill, and the program, its rows by key.
+    const musicDialog = by("music"), musicList = by("music-list"), musicClose = by("music-close");
+    const musicMute = by("music-dialog-mute"), musicVolume = by("music-dialog-volume"), musicLevel = by("music-dialog-level");
+    const musicRows = new Map();
+    if (hud) hud.dismissOutside(musicDialog, () => musicDialog.close());
+    let resumeLevel = 1, musicNow = null, musicKind = "jazz", musicPrograms = null;
     const syncMusic = () => {
-      const level = BL.sound.music;
+      const level = BL.sound.music, percent = String(Math.round(level * 100));
       if (level > 0) resumeLevel = level;
-      volume.value = String(Math.round(level * 100));
-      volume.setAttribute("aria-valuetext", volume.value + "%");
-      muteMusic.dataset.silent = String(!level);
-      muteMusic.title = level ? "Mute music" : "Restore music";
-      muteMusic.setAttribute("aria-label", muteMusic.title);
+      for (const [range, button] of [[volume, muteMusic], [musicVolume, musicMute]]) {
+        range.value = percent;
+        range.setAttribute("aria-valuetext", percent + "%");
+        button.dataset.silent = String(!level);
+        button.title = level ? "Mute music" : "Restore music";
+        button.setAttribute("aria-label", button.title);
+      }
+      musicLevel.textContent = level ? percent + "%" : "Muted";
+      musicDialog.dataset.silent = String(!level);
     };
     const stopMusicWatch = BL.sound.watch(syncMusic);
     syncMusic();
-    const nowPlaying = song => {
+    // Measure the original copy only, on a new credit or a change of available width.
+    const fitCredit = new ResizeObserver(entries => {
+      for (const { target, contentRect } of entries) {
+        const strip = target.firstElementChild, text = strip.firstElementChild;
+        const width = text.offsetWidth;
+        if (contentRect.width && width > contentRect.width) {
+          strip.dataset.repeat = text.textContent;
+          strip.style.setProperty("--lap", (width + 24) / 21 + "s");
+        } else delete strip.dataset.repeat;
+      }
+    });
+    const creditLine = value => {
+      const line = document.createElement("span"), strip = document.createElement("span");
+      const text = document.createElement("span");
+      text.textContent = value;
+      strip.append(text); line.append(strip);
+      fitCredit.observe(line);
+      return line;
+    };
+    const nowPlaying = (song, loudest = "jazz") => {
+      fitCredit.disconnect();
       nowLine.hidden = !song;
-      if (song) {
-        track.textContent = "♪ " + song.title;
+      if (!song) track.replaceChildren();
+      else {
+        const previous = track.lastElementChild, credit = document.createElement("span");
+        credit.className = "poker-credit";
+        credit.setAttribute("aria-hidden", "true");
+        credit.append(creditLine(song.title), creditLine(song.by.replace(/ \([^)]+\)$/, "")));
+        track.append(credit);
+        if (previous) {
+          previous.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, fill: "forwards" }).onfinish = () => previous.remove();
+          credit.animate([{ opacity: 0 }, { opacity: 1 }], { delay: 230, duration: 470, easing: "ease-out", fill: "backwards" });
+        }
         track.title = song.title + " · " + song.by + " · Open music credits";
         track.setAttribute("aria-label", track.title);
       }
+      musicNow = song;
+      if (musicDialog.open) { if (loudest !== musicKind) { musicKind = loudest; renderMusic(); } else showMusicNow(); }
       BL.hud.placeMic();
+    };
+    // The music dialog's head and the playing row follow the record. Between records on the jazz floor the room's synth
+    // trio plays; between the quartet's movements, the players rest.
+    const showMusicNow = () => {
+      const song = musicNow, classical = musicKind === "classical", licence = by("music-licence"), work = by("music-work");
+      by("music-state").textContent = song ? (classical ? "Now performing" : "Now playing") : classical ? "Between movements" : "Between records";
+      by("music-title").textContent = song ? (classical ? song.movement : song.title) : classical ? "The High Rollers quartet" : "The house trio";
+      by("music-by").textContent = song ? (classical ? song.composer : song.by) : classical ? "The next movement begins shortly" : "Playing live until the next record";
+      work.hidden = !(classical && song);
+      if (classical && song) work.textContent = song.work + " · " + song.by;
+      licence.hidden = !song?.url;
+      if (song?.url) { licence.href = song.url; licence.textContent = (classical ? "Public-domain recording" : song.licence) + " ↗"; }
+      musicDialog.dataset.playing = String(!!song);
+      for (const [key, row] of musicRows) {
+        if (key === song?.key) row.setAttribute("aria-current", "true"); else row.removeAttribute("aria-current");
+      }
+    };
+    const MUSIC_GROUPS = { jazz: ["Jazz floor", "record", "Level-matched 80 kbps AAC, with trims and rests."], lounge: ["Lounge", "record", CREDIT_NOTE + "."],
+      quartet: ["High Rollers quartet", "movement", "Complete public-domain performances by the Musopen String Quartet, streamed as AAC from the original FLAC. The players bow from OpenScore's CC0 transcriptions."] };
+    const musicRow = (track, n, classical) => {
+      const row = document.createElement("li"), mark = document.createElement("span"), words = document.createElement("span");
+      const title = document.createElement("b"), line = document.createElement("span"), artist = document.createElement("span");
+      mark.className = "poker-music-n"; mark.dataset.n = String(n).padStart(2, "0");
+      mark.append(musicDialog.querySelector(".poker-music-eq").cloneNode(true));
+      const link = document.createElement(track.url ? "a" : "span");
+      link.className = "poker-music-licence"; link.textContent = track.licence || "Public domain";
+      if (track.url) { link.href = track.url; link.target = "_blank"; link.rel = "noopener noreferrer"; link.referrerPolicy = "no-referrer"; link.title = track.licence + " · open the source"; }
+      title.textContent = classical ? track.composer + " · " + track.movement : track.title;
+      artist.textContent = classical ? track.work + " · " + track.length : track.by;
+      line.append(artist, link); words.append(title, line);
+      row.append(mark, words);
+      musicRows.set(track.key, row);
+      return row;
+    };
+    // The program heard loudest, as its own dialog: the jazz floor's records or the quartet's movements, in playing order.
+    const renderMusic = () => {
+      const { kind, tracks } = musicPrograms[musicKind], [name, unit, text] = MUSIC_GROUPS[kind], classical = musicKind === "classical";
+      const section = document.createElement("section"), head = document.createElement("h4"), list = document.createElement("ol"), note = document.createElement("p");
+      musicRows.clear();
+      head.textContent = name; head.dataset.count = tracks.length + " " + unit + (tracks.length === 1 ? "" : "s");
+      list.append(...tracks.map((t, i) => musicRow(t, i + 1, classical)));
+      note.textContent = text;
+      section.append(head, list, note);
+      musicList.replaceChildren(section);
+      musicDialog.dataset.kind = musicKind;
+      showMusicNow();
+    };
+    // `programs`: { jazz, classical }, each { kind: "jazz" | "lounge" | "quartet", tracks }; `loudest` names the one shown.
+    const openMusic = (programs, song, loudest) => {
+      musicPrograms = programs; musicNow = song; musicKind = loudest;
+      renderMusic();
+      if (!musicDialog.open) musicDialog.showModal();
+      musicDialog.focus();
+      musicRows.get(song?.key)?.scrollIntoView({ block: "center" });
     };
     // The dealer's face, painted once a visit from the room's own gorilla (every table's dealer looks the same).
     const setDealer = agent => BL.hud.renderFaceIcon(by("dealer-face"), null, agent, 144);
@@ -940,6 +1101,7 @@
     const setSeatedHud = on => { el.toggleAttribute("data-seated-hud", !!on); };
     return { setSeatedHud, openRules, tableSound,
       get tableSounds() { return sound.checked; },
+      setTableLevel(level, pan = 0, own = level, ownPan = pan) { tableLevel = level; tablePan = pan; panelLevel = own; panelPan = ownPan; },
       toggleTableSounds() { sound.click(); },
       dealerTurnSound() {
         if (sound.checked && !BL.sound.muted && audio?.state === "running") foley?.play("turn", true, 0, 0, .6);
@@ -950,12 +1112,12 @@
       held(text) {
         heldText = text; by("give-up").hidden = !text;
         if (text) by("floor-turn").textContent = text;
-      }, actions, get autoRefill() { return autoRefill.checked; }, get autoTopUp() { return autoTopUp.checked; }, get topTo() { return topTo; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setPracticeRules, closeRules() { if (rulesDialog.open) rulesDialog.close(); }, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+      }, actions, get autoRefill() { return autoRefill.checked; }, get autoTopUp() { return autoTopUp.checked; }, get topTo() { return topTo; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setPracticeRules, closeRules() { if (rulesDialog.open) rulesDialog.close(); }, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, openMusic, get musicOpen() { return musicDialog.open; }, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); if (rulesDialog.open) rulesDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet); rulesDialog.removeEventListener("cancel", cancelRules);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);
       delete el.dataset.pokerEra;
-      carry(null); nowPlaying(null); stopMusicWatch();
+      carry(null); nowPlaying(null); stopMusicWatch(); if (musicDialog.open) musicDialog.close(); musicList.replaceChildren(); musicRows.clear(); musicPrograms = null;
       clearTimeout(dealTimer); endDeal();
       if (clockSeat >= 0) seats[clockSeat].clock.hidden = true; clockSeat = -1; seatPlan.hidden = preRoot.hidden = true; setPre("");
       closeEmoteMenu(); for (let i = 0; i < seats.length; i++) showEmote(i, "");
@@ -968,48 +1130,8 @@
       disposed = true; soundEpoch++; sound.checked = false; removeEventListener("pointerdown", wake, true); removeEventListener("keydown", wake, true); setFocused(false); foley?.dispose(); foley = null; soundChannel.release(); shuffleFree = 0; if (audio) { audio.close().catch(() => {}); audio = null; }
     } };
   };
-  // The lounge music's credits as one board for `hud.openBoard`, on the statues' placard pattern: a page a track with
-  // its three attribution lines (poker-audio.js's `credits`) and the encoding note. Made once a page.
-  const PAGE_W = 480, PAGE_H = 270, MARGIN = 28, TITLE_SCALE = 3, LINE_SCALE = 2;
+  // The lounge-only program's encoding note (the music dialog's Lounge group).
   const CREDIT_NOTE = "Re-encoded to AAC at 96 kbps; nothing cut or mixed";
-  let credits = null;
-  const wrapLine = (text, width, scale) => {
-    const font = BL.jumbotronFont, lines = [];
-    let line = "";
-    for (const word of text.split(" ")) {
-      const next = line ? line + " " + word : word;
-      if (line && font.measureText(next, scale) > width) { lines.push(line); line = word; } else line = next;
-    }
-    if (line) lines.push(line);
-    return lines;
-  };
-  const paintCredit = b => {
-    const font = BL.jumbotronFont, c2 = b.canvas.getContext("2d"), width = PAGE_W - 2 * MARGIN, [title, licence, url] = b.lines[b.index].split("\n");
-    c2.fillStyle = "#efe9dd"; c2.fillRect(0, 0, PAGE_W, PAGE_H);
-    c2.strokeStyle = BL.pokerMarble.BRASS; c2.lineWidth = 5; c2.strokeRect(9, 9, PAGE_W - 18, PAGE_H - 18);
-    let y = 30;
-    const draw = (lines, scale, color, gap) => { for (const line of lines) { font.drawText(c2, line, MARGIN, y, color, scale); y += font.GLYPH_H * scale + 6; } y += gap; };
-    // The alphabet has no double quote: the title's quotes are set as single ones. The link breaks wherever a line is full.
-    draw(wrapLine(title.replace(/"/g, "'"), width, TITLE_SCALE), TITLE_SCALE, "#2a2420", 10);
-    draw(wrapLine(licence, width, LINE_SCALE), LINE_SCALE, "#4a3f34", 8);
-    const per = Math.floor((width + font.TRACKING * LINE_SCALE) / ((font.GLYPH_W + font.TRACKING) * LINE_SCALE)), link = [];
-    for (let k = 0; k < url.length; k += per) link.push(url.slice(k, k + per));
-    draw(link, LINE_SCALE, "#4a3f34", 8);
-    draw(wrapLine(b.note, width, LINE_SCALE), LINE_SCALE, "#6b5a46", 0);
-  };
-  const creditsBoard = lines => {
-    if (credits) return credits;
-    const canvas = document.createElement("canvas");
-    canvas.width = PAGE_W; canvas.height = PAGE_H;
-    const b = credits = {
-      title: "Lounge music", help: "Tracks playing in the Ember Den. Arrow keys page through them.", lines, count: lines.length, index: 0, version: 0, canvas,
-      get caption() { return lines[b.index].split("\n")[0]; },
-      get note() { return lines[b.index].startsWith("Lantern Minuet") ? "Original score, recorded for High Rollers" : lines[b.index].includes("Musopen String Quartet") ? "Performed by the Musopen String Quartet" : CREDIT_NOTE; },
-      go(i) { const n = Math.max(0, Math.min(lines.length - 1, Math.round(i))); if (n === b.index && b.version) return; b.index = n; paintCredit(b); b.version++; }
-    };
-    paintCredit(b); b.version = 1;
-    return b;
-  };
   // Cold Storage's frozen coin (scene-poker.js): the padlock's dialog (#htlc-lock: the hash, one input, Unlock and Close)
   // and the pretend card (#htlc-pay: a carved PAY 1 SAT, one line, one button). Nothing here pays or sends anything:
   // Unlock hands the words to the scene's `check`, Pay calls the scene's `pay`. `closed` hears a close by a button,
@@ -1045,5 +1167,5 @@
     };
     return { openLock, openPay, refuse, hold, dispose, get lockOpen() { return lock.open; }, get shown() { return lock.open || card.open; } };
   };
-  BL.pokerHud = { create, holdToFold, FOLD_HOLD_MS, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, creditsBoard, CREDIT_NOTE, AUTO_KEY };
+  BL.pokerHud = { create, leaveWarning, holdToFold, FOLD_HOLD_MS, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, CREDIT_NOTE, AUTO_KEY };
 })();

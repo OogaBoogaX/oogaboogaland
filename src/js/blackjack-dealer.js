@@ -133,23 +133,24 @@
       block.visible = lean.visible = left > 0; block.scale.z = Math.max(.004, BLOCK * left / R.SHOE);
       discards.visible = played > 0; if (played > 0) D.stackHeight(discards, played * THIN);
     };
-    const wanted = new Float64Array(6), hands = new Float64Array(6), pupils = D.dealerEyes(agent);
+    const wanted = new Float64Array(6), hands = new Float64Array(6);
     const shuffleClock = new Float64Array([0,1]);
     const sampleShuffle = D.bindShuffle(feltShuffle(), packets, wanted, shuffleClock, 0, 1);
     const sourceX = MOUTH.x, sourceZ = MOUTH.z;
     const H = R.HANDS, lanes = Array.from({ length: 1 + seats.length * H }, () => []), swept = new Int32Array(lanes.length).fill(-1);
+    // Each lane's cards as they were when taken off the felt, and the round they were taken in: a hand settled early keeps them
+    // on its row in the panels until the round is over (`kept`).
+    const held = lanes.map(() => ({ round: -1, cards: [] }));
     const SIZE = [1, 1, .82, .66, .5], DROP = .075, SLIDE = .015;
     const events = [], spare = [], signals = [];
-    const headPitch = agent.parts.head.rotation.x;
+    let headPitch = 0, pupils = null, yaw = 0, dip = 0, glance = 0;
     let lastSignal = -1, ack = null, ackUntil = 0;
     const acknowledge = sign => { ack = sign; ackUntil = time + 1.4; changed++; };
     let time = 0, next = 0, end = 0, shuffleAt = -Infinity, riffle = -1;
     let part = -1, cueRound = -1, cueSeat = -1, cuePart = -1, cueAt = -Infinity, still = false;
-    let round = -1, turn = -1, changed = 0, cards = 0, riffles = 0, peeked = -1;
+    let round = -1, turn = -1, changed = 0, cards = 0, riffles = 0, landed = 0, peeked = -1;
     let resting = false;
     const chipSlides = [];
-    agent.chest.rotation.x = D.LEAN;
-    if (agent.wear?.fitted && BL.clankerDress) BL.clankerDress.prepareLean("poker", D.LEAN);
     const home = () => {
       for (const deck of packets) deck.visible = false;
       stock(inShoe, discarded);
@@ -159,29 +160,51 @@
       wanted[3] = D.REST_R.x; wanted[4] = D.REST_R.y; wanted[5] = D.REST_R.z + offset;
     };
     home(); hands.set(wanted);
-    const aim = () => { D.aim(agent, "armL", hands, 0); D.aim(agent, "armR", hands, 3); };
-    aim();
+    // Keep the pose with the shoe so a returning dealer can take over mid-gesture.
+    const poseDealer = () => {
+      D.aim(agent, "armL", hands, 0); D.aim(agent, "armR", hands, 3);
+      agent.parts.head.rotation.y = yaw;
+      agent.parts.head.rotation.x = headPitch + dip;
+      if (pupils) pupils.position.x = glance;
+    };
+    const setAgent = next => {
+      agent = next;
+      pupils = agent ? D.dealerEyes(agent) : null;
+      if (!agent) return;
+      headPitch = agent.parts.head.rotation.x;
+      agent.chest.rotation.x = D.LEAN;
+      if (agent.wear?.fitted && BL.clankerDress) BL.clankerDress.prepareLean("poker", D.LEAN);
+      poseDealer();
+    };
+    setAgent(agent);
     const acquire = () => {
       let n = spare.pop();
       if (!n) { n = S.createNode(); S.addChild(root, n); }
       n.visible = false; n.shown = undefined; n.face = null; return n;
     };
     const release = n => { n.visible = false; spare.push(n); };
+    // A card taken off the felt keeps its face once its node goes back to `spare`: the one it landed with, else (snapped
+    // away still in flight) the one it was dealt, and `kept` never reads a released node, which another card may reuse.
+    const letGo = card => { if (card.n) { card.value = card.n.shown !== undefined ? card.n.shown : card.n.face; card.n = null; } };
     const clear = snap => {
       const gatherAt = Math.max(time, end);
       if (snap) {
-        for (const e of events) if (e.kind === "collect" || e.kind === "burn") release(e.n);
+        for (const e of events) if (e.kind === "collect" || e.kind === "burn") { if (e.card) letGo(e.card); release(e.n); }
         events.length = 0; next = end = time; shuffleAt = -Infinity;
       }
       let gathered = 0;
-      for (const lane of lanes) gathered = gather(lane, snap, gatherAt, gathered);
+      for (const lane of lanes) gathered = gather(lane, snap, gatherAt, gathered, round);
       if (gathered) next = end;
     };
     // One lane's cards to the discard tray (or straight away, `snap`), after `gathered` others from `at`.
-    const gather = (lane, snap, at, gathered) => {
+    const gather = (lane, snap, at, gathered, r) => {
+      const keep = held[lanes.indexOf(lane)];
+      if (lane.length) { keep.round = r; keep.cards.length = 0; }
       for (const n of lane) {
-        if (snap) release(n);
-        else schedule("collect", n, TRAY.x, TRAY.y + .01 + THIN * (discarded + gathered++), TRAY.z, 0, null, at + gathered * .012, .46);
+        const card = { n, value: undefined };
+        keep.cards.push(card);
+        if (snap) { letGo(card); release(n); }
+        else { schedule("collect", n, TRAY.x, TRAY.y + .01 + THIN * (discarded + gathered++), TRAY.z, 0, null, at + gathered * .012, .46); events[events.length - 1].card = card; }
       }
       lane.length = 0;
       return gathered;
@@ -215,7 +238,8 @@
       }
       shoeNo = stand.n;
       if (immediate || opening) {
-        signals.length = 0; agent.parts.head.rotation.x = headPitch;
+        signals.length = 0; dip = 0;
+        if (agent) agent.parts.head.rotation.x = headPitch;
         if (opening || !s.signal || s.signal.seq < lastSignal) { lastSignal = -1; ack = null; }
       }
       const sign = s.signal;
@@ -293,7 +317,7 @@
           if (!(h.settled && immediate)) h.cards.forEach((v, k) => place(id, k, v, n, h.doubled && k === 2, h.cards.length));
           if (!h.settled) return;
           swept[id] = s.round;
-          if (gather(lanes[id], immediate, Math.max(time, end) + (h.gave ? 0 : SETTLE_HOLD), 0)) next = end;
+          if (gather(lanes[id], immediate, Math.max(time, end) + (h.gave ? 0 : SETTLE_HOLD), 0, s.round)) next = end;
         });
       });
       s.dealer.forEach((v, k) => place(0, k, v));
@@ -397,6 +421,7 @@
         n.rotation.z = angle >= Math.PI/2 ? angle-Math.PI : angle;
         if (u < 1) events[keep++] = e;
         else if (sweep) {
+          if (e.card) letGo(e.card);
           release(n); discarded++;
         }
         else { n.shown = e.face; changed++; if (pitch || flip) cards++; }
@@ -411,7 +436,7 @@
           wanted[5] = sourceZ + .30*(c.node.position.z-sourceZ);
         }
         if (u < 1) chipSlides[sliding++] = c;
-        else if (c.collect) c.node.visible = false;
+        else { landed++; if (c.collect) c.node.visible = false; }
       }
       chipSlides.length = sliding;
       // Invite the next hand only once its cards and the previous player's signal have landed.
@@ -429,17 +454,17 @@
       }
       const ease = far ? 1 : 1 - Math.exp(-24*dt);
       for (let i = 0; i < 6; i++) hands[i] += (wanted[i] - hands[i])*ease;
-      aim();
       const seat = acknowledging ? seats[sign.seat] : turn >= 0 && !keep && !(sh >= 0 && sh < R.SHUFFLE_S) ? seats[turn] : null;
-      const look = seat ? Math.atan2(seat.x, seat.z-dealerZ-.25) : 0, head = agent.parts.head;
+      const look = seat ? Math.atan2(seat.x, seat.z-dealerZ-.25) : 0;
       const headYaw = Math.max(-.45, Math.min(.45, look)), gaze = far ? 1 : 1 - Math.exp(-6*dt);
-      head.rotation.y += (headYaw-head.rotation.y)*gaze;
+      yaw += (headYaw-yaw)*gaze;
       const nod = acknowledging ? Math.min(1, Math.max(0, (time-sign.start-.32)/.40)) : 0;
-      head.rotation.x = headPitch + .19*Math.sin(Math.PI*nod) + .42*peeking;
-      resting = !inviting && !keep && !sliding && time > end + .3 && (far || Math.abs(headYaw-head.rotation.y) < .0001 && Math.abs(hands[3]-wanted[3]) < .0001 && Math.abs(hands[5]-wanted[5]) < .0001);
-      if (pupils) pupils.position.x += (.04*Math.max(-1,Math.min(1,(look-headYaw)/.6))-pupils.position.x)*gaze;
+      dip = .19*Math.sin(Math.PI*nod) + .42*peeking;
+      resting = !inviting && !keep && !sliding && time > end + .3 && (far || Math.abs(headYaw-yaw) < .0001 && Math.abs(hands[3]-wanted[3]) < .0001 && Math.abs(hands[5]-wanted[5]) < .0001);
+      glance += (.04*Math.max(-1,Math.min(1,(look-headYaw)/.6))-glance)*gaze;
+      if (agent) poseDealer();
     };
-    return { sync, update, poseSignal,
+    return { setAgent, sync, update, poseSignal,
       invited(s) { return turn >= 0 && cueRound === s.round && cueSeat === s.turn && cuePart === s.part; }, get acknowledged() { return ack; }, slideChips, resetChips() { chipSlides.length = 0; }, get busy() { return signals.length > 0 || events.some(e => e.kind !== "collect" && e.kind !== "burn"); },
       get shuffling() { return time < shuffleAt + R.SHUFFLE_S; },
       glanceAt(id) {
@@ -449,7 +474,11 @@
         return n.shown !== undefined ? n.position : null;
       },
       shown(id) { return lanes[id].filter(n => n.shown !== undefined).map(n => n.shown); },
-      get changed() { return changed; }, get cards() { return cards; }, get riffles() { return riffles; } };
+      // Whether every card dealt to a lane has landed, those already being taken off the felt included.
+      down(id) { return lanes[id].every(n => n.shown !== undefined) && held[id].cards.every(c => !c.n || c.n.shown !== undefined); },
+      // The cards a lane had landed when they were taken off the felt in round `r` (null if none were taken that round).
+      kept(id, r) { const k = held[id]; return k.round !== r ? null : k.cards.map(c => c.n ? c.n.shown : c.value).filter(v => v !== undefined && v !== null); },
+      get changed() { return changed; }, get cards() { return cards; }, get riffles() { return riffles; }, get landed() { return landed; } };
   };
   // How far along the edge split hand `k` of `n` at seat `j` stands from the seat's middle (its chips line up under it, blackjack-floor.js).
   const handAt = (k, n, j) => n > 1 ? (k - (n - 1) / 2) * GAP[n] + SHIFT[j] : 0;

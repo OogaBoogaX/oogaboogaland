@@ -162,7 +162,8 @@ const create = (now, env, name) => {
       if (m.t === "sit") { take(p, m, at); return true; }
       if (!q || q.seat < 0) return false;
       // (standing up from a hand in play, once the player has agreed to, forfeits it; a dropped connection never does)
-      if (m.t === "leave") { if (m.forfeit) game.forfeit(q.seat, at); release(q, at); return true; }
+      // (each of these may end a round: a stand on the last turn against a dealer with nothing to draw settles it at once)
+      if (m.t === "leave") { if (m.forfeit) game.forfeit(q.seat, at); release(q, at); changed(before, at); return true; }
       if (m.t === "setup") {
         if (setup.host !== q.id || q.leaving) return true;
         setup.want = m;
@@ -226,7 +227,7 @@ const create = (now, env, name) => {
     accountWrites() { const out = [...writes]; writes.clear(); return out; },
     jobs: () => queued.splice(0),
     ran(j, result, at) {
-      const q = people.get(j.id);
+      const q = people.get(j.id), before = game.state.phase;
       if (q && q.sid === j.sid && result && j.ends) { q.ends = q.ends.filter(([time]) => time > j.ends.at(-1)[0]); keep(q); }
       if (q && q.sid === j.sid && result && result.full >= BIG) { q.big = true; q.tell = 0; }
       // (a round's end tells of it too, so chips that came home from another table are known of here)
@@ -239,24 +240,24 @@ const create = (now, env, name) => {
       }
       else if (j.t === "read") {
         keep(q);
-        if (q.leaving) release(q, at); else if (!setup.awaiting && q.seat >= 0) job(q, "buy");
+        if (q.leaving) { release(q, at); changed(before, at); } else if (!setup.awaiting && q.seat >= 0) job(q, "buy");
       }
       else {
         q.done = j.op;
         if (result && q.seat >= 0) { game.credit(q.seat, result.got); q.kept = game.state.seats[q.seat].stack; }
-        keep(q); if (q.leaving) release(q, at);
+        keep(q); if (q.leaving) { release(q, at); changed(before, at); }
       }
       return true;
     },
     owes: recover,
     forget(id, at) {
-      const q = people.get(id);
+      const q = people.get(id), before = game.state.phase;
       if (!q) return false;
       if (q.seat >= 0) {
         const p = game.state.seats[q.seat]; p.name = "Departed Ooga"; p.bot = true;
         if (!game.leave(q.seat) && game.state.turn === q.seat) game.act(q.seat, "stand", at, false);
       }
-      people.delete(id); writes.set(id, null); rehost(at); return true;
+      people.delete(id); writes.set(id, null); rehost(at); changed(before, at); return true;
     }
   };
 };

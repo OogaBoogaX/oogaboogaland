@@ -1,7 +1,8 @@
 // The Online Oogas tab beside Contributing Oogas (#361), for signed-in visitors: every player in the island room, grouped by
 // the zone they are in (zone-map.js), the visitor's own group first with their own row at its head, then the other
 // groups by heading and everyone in a group by name. A row keeps the roster's marks (the online dot, the host's dot,
-// the voice mark, which mutes as it does there), a crosshair that turns the camera (`BL.pilot.turnToward`) and, for
+// the voice mark, which mutes as it does there), the name, which opens the player's profile (`BL.profileOpen`, where
+// profile-island.js offers their volume, a mute and a duel), a crosshair that turns the camera (`BL.pilot.turnToward`) and, for
 // others standing in the visitor's own coordinates (the whole main world, `BL.voiceBlend.sameFrame`), how many metres away they stand, kept up to date without moving any row.
 // Where people stand comes from net.js: a player's position counts in their zone only once they have moved there,
 // and one who let go of their Ooga keeps their last, shown in red as their last known location. The visitor's own is
@@ -95,7 +96,7 @@
     row.li.dataset.id = String(row.id); row.li.dataset.listener = key; row.li.classList.add("players-listener");
     const dot = row.li.querySelector(".roster-presence");
     dot.dataset.online = "listener"; dot.title = "Listening in Ooga Chat"; dot.setAttribute("aria-label", "Listening in Ooga Chat");
-    row.toggle.disabled = true; row.toggle.removeAttribute("aria-expanded"); row.toggle.removeAttribute("aria-controls");
+    row.toggle.disabled = true;
     row.button.hidden = true;
     listenerRows.set(key, row);
     return row;
@@ -135,19 +136,8 @@
     const voice = document.createElement("button"), look = document.createElement("button"), distance = document.createElement("span");
     const link = document.createElement("button"), call = document.createElement("span");
     const note = document.createElement("span"), id = `players-name-${++serial}`;
-    const toggle = document.createElement("button"), volume = document.createElement("div"), volumeLabel = document.createElement("label");
-    const slider = document.createElement("input"), value = document.createElement("output");
-    toggle.type = "button"; toggle.className = "roster-name players-name-toggle";
-    toggle.setAttribute("aria-expanded", "false"); toggle.setAttribute("aria-controls", `${id}-volume`);
-    volume.className = "players-volume"; volume.id = `${id}-volume`; volume.hidden = true;
-    volumeLabel.className = "players-hearing-label"; volumeLabel.htmlFor = `${id}-range`; volumeLabel.textContent = "Volume";
-    slider.type = "range"; slider.className = "players-volume-range"; slider.id = `${id}-range`;
-    slider.min = "0"; slider.max = String(V.VOLUME_MAX * 100); slider.step = "5"; slider.value = "100";
-    value.className = "players-volume-value"; value.htmlFor = slider.id; value.textContent = "100%";
-    // A duel (duel.js), offered under another player's name while the island can hold one.
-    const duel = document.createElement("button");
-    duel.type = "button"; duel.className = "duel-button players-duel"; duel.textContent = "Challenge to a duel"; duel.hidden = true;
-    volume.append(volumeLabel, slider, value, duel);
+    const toggle = document.createElement("button");
+    toggle.type = "button"; toggle.className = "roster-name players-name-toggle"; toggle.setAttribute("aria-haspopup", "dialog");
     dots.className = "roster-dots";
     presence.className = "roster-presence"; presence.dataset.online = "true"; presence.setAttribute("role", "img");
     presence.setAttribute("aria-label", "Online"); presence.title = "Online";
@@ -172,15 +162,13 @@
     distance.className = "players-distance"; distance.append("");
     note.className = "players-note"; note.textContent = ", last known location"; note.hidden = true;
     distance.append(note);
-    li.append(dots, name, mark, marks, look, distance, volume);
-    return { li, label, toggle, volume, slider, value, duel, host, voice, call, callOn: false, link, linkShown: "", linkName: "", mark, hand, handShown: "", react, reacting: null, button: look, distance, note, id: 0, self: false, name: "", zone: "", group: "", seen: 0,
+    li.append(dots, name, mark, marks, look, distance);
+    return { li, label, toggle, host, voice, call, callOn: false, link, linkShown: "", linkName: "", mark, hand, handShown: "", react, reacting: null, button: look, distance, note, id: 0, self: false, name: "", zone: "", group: "", seen: 0,
       aim: "", voiceLook: "", voiceLogin: "", voiceSelf: false, blocked: false, hostOn: false, metres: -1, lastKnown: false, far: false, faded: false };
   };
   const selfRow = makeRow();
   selfRow.self = true;
   selfRow.button.hidden = true;
-  selfRow.toggle.disabled = true;
-  selfRow.toggle.removeAttribute("aria-expanded"); selfRow.toggle.removeAttribute("aria-controls");
   const groupFor = (key) => {
     let group = groups.get(key);
     if (!group) {
@@ -224,10 +212,6 @@
       paintMark(row, look, rec.login, false, rec.id === s.hostId, rec.hand ? (rec.handEmoji || BL.reactionPolicy.HANDS[rec.handTone]) : "");
       paintCall(row, !!rec.call);
       paintLink(row, s.voiceLinks ? net.voiceLink(rec.id) : "", rec.display);
-      const level = V.volumeOf(row.id), words = `${Math.round(level * 100)}%`;
-      if (row.slider.value !== String(level * 100)) row.slider.value = String(level * 100);
-      if (row.value.textContent !== words) row.value.textContent = words;
-      row.slider.setAttribute("aria-valuetext", words);
     }
     // A cloud speaker's mark as a player's: green while this page hears them speak, faded and never green out of earshot.
     for (const row of cloudRows.values()) {
@@ -414,7 +398,7 @@
         row.li.dataset.id = String(row.id); row.li.dataset.cloud = c.id;
         const dot = row.li.querySelector(".roster-presence");
         dot.dataset.online = "cloud"; dot.title = "Speaking from Ooga Chat"; dot.setAttribute("aria-label", "Speaking from Ooga Chat");
-        row.toggle.disabled = true; row.toggle.removeAttribute("aria-expanded"); row.toggle.removeAttribute("aria-controls");
+        row.toggle.disabled = true;
         cloudRows.set(c.id, row);
       }
       row.name = c.display; row.zone = c.zone === "main" ? "outside" : "dsb-outside"; row.group = Z.groupOf(row.zone); row.seen = pass;
@@ -450,7 +434,8 @@
       if (group.ul.children[rowIndex] !== row.li) group.ul.insertBefore(row.li, group.ul.children[rowIndex] || null);
       rowIndex++;
       if (row.label.textContent !== row.name) { row.label.textContent = row.name; row.label.title = row.name; }
-      if (!row.self) row.slider.setAttribute("aria-label", `Volume for ${row.name}`);
+      const words = row.self ? "Open your profile" : `Open ${row.name}'s profile`;
+      if (row.toggle.title !== words) { row.toggle.title = words; row.toggle.setAttribute("aria-label", `${row.name}. ${words}`); }
     }
     // Ooga Chats comes last, after every zone's group.
     chatOrder.length = 0;
@@ -512,14 +497,16 @@
       else BL.voice.muteLocal(Number(voice.closest("li").dataset.id), voice.getAttribute("aria-pressed") !== "true");
       return;
     }
+    // A name opens that player's profile: their Ooga's, else their login's; another player's carries their voice.
     const toggle = e.target.closest(".players-name-toggle");
     if (toggle && !toggle.disabled) {
       const row = rowOf(toggle.closest("li"));
-      if (row && !row.cloud) {
-        const open = toggle.getAttribute("aria-expanded") !== "true";
-        toggle.setAttribute("aria-expanded", String(open)); row.volume.hidden = !open;
-        row.duel.hidden = !(open && BL.duel && BL.duel.offered(row.id));
-      }
+      if (!row || row.cloud || row.listener || !BL.profileOpen) return;
+      if (row.self) { const me = net.state.me, own = net.ownCharacter(); if (me) BL.profileOpen(own ? own.handle : me.login); return; }
+      const rec = net.remotes.get(row.id);
+      if (!rec) return;
+      const own = net.characterOf(rec.login, rec.id);
+      BL.profileOpen(own ? own.handle : rec.login, { player: rec.id });
       return;
     }
     // A chat in Ooga Chats: its preview, the focus coming back here as it closes.
@@ -528,26 +515,11 @@
       if (BL.cloudPanel) BL.cloudPanel.preview(chat.dataset.chat, chat);
       return;
     }
-    const duel = e.target.closest(".players-duel");
-    if (duel) {
-      if (e.detail) duel.blur();
-      BL.duel.challenge(Number(duel.closest("li").dataset.id));
-      return;
-    }
     const look = e.target.closest(".players-look");
     if (!look) return;
     look.blur();
     const row = rowOf(look.closest("li"));
     if (row && look.getAttribute("aria-disabled") !== "true") lookAt(row);
-  });
-
-  list.addEventListener("input", (e) => {
-    if (!e.target.matches(".players-volume-range")) return;
-    const row = rows.get(Number(e.target.closest("li").dataset.id));
-    if (!row || !net.remotes.has(row.id)) return;
-    V.setVolume(row.id, Number(row.slider.value) / 100);
-    const words = `${Math.round(V.volumeOf(row.id) * 100)}%`;
-    row.value.textContent = words; row.slider.setAttribute("aria-valuetext", words);
   });
 
   // Marks and distances are not kept up while hidden, so the panel is drawn afresh whenever it shows again.

@@ -128,6 +128,8 @@
     if (mapFrom === undefined || mapTo === undefined) return false;
     const dog = cave.parts.dog, nextDog = target.parts.dog;
     if (livePet) {
+      // The python's live sections are cut from its baked skin. Rebuild them with the published mesh.
+      if (cave.pet && (cave.pet.python || nextDog?.skins?.neck)) return false;
       const mapsTo = (node, next) => node ? at(mapTo, BL.models.templateNode(node)) === next : !next;
       if (!mapsTo(dog, nextDog) || (dog && (!!dog.reptile !== !!nextDog.reptile || !mapsTo(dog.tail, nextDog.tail)
         || (dog.reptile && cave.pet && BL.reptileGait.sizeOf(dog, cave.traits) !== BL.reptileGait.sizeOf(nextDog, target.traits))
@@ -154,6 +156,17 @@
           // An attached NPC pet can still show a mesh from an older build. A published pet is authoritative for
           // its own authored nodes; the live pack and other scene children have no template mapping and stay put.
           else if (petBranch || node.geometry === a.geometry) node.geometry = b.geometry;
+          // V2 can be mid-stride or seated when a new build moves its joints. Keep the
+          // current pose and take its other meshes too, before the next gait change.
+          if (!petBranch && a.skins && b.skins) {
+            for (const pose of Object.keys(a.skins)) {
+              if (node.geometry === a.skins[pose] && Object.hasOwn(b.skins, pose)) {
+                node.geometry = b.skins[pose];
+                break;
+              }
+            }
+            node.skins = b.skins;
+          }
           if (node !== cave.root) {
             if ((!petRoot || !cave.pet) && resting(node.position, a.position)) follow(node.position, b.position);
             if (resting(node.scale, a.scale)) follow(node.scale, b.scale);

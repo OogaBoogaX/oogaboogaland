@@ -41,9 +41,12 @@ export const warningUntil=(s,id)=>{
 export const deck=p=>M.overDeck(p.x,p.y+.35,p.z) && p.y<H+2.75;
 export const near=(p,floor)=>Math.abs(p.y-floor)<.45 && Math.abs(p.x-lift.x)<3.3 && (Math.abs(p.z-(floor?lift.deckExitZ:lift.floorExitZ))<2 || M.cabinClear(p.x,p.z,0));
 // The shaft has two guarded thresholds. A person already inside can always move out.
+const insideCabin=p=>{
+  const dz=p.z-lift.z;
+  return Math.abs(dz)<lift.half-lift.thickness && Math.abs(p.x-lift.x)<lift.cabinHalfAt(dz);
+};
 export function vacantEntry(s,from,to,now){
-  const inside=p=>Math.abs(p.x-lift.x)<2.22 && Math.abs(p.z-lift.z)<2.22;
-  if(!inside(to) || inside(from))return false;
+  if(!insideCabin(to) || insideCabin(from))return false;
   const floor=Math.abs(to.y)<.40?0:Math.abs(to.y-H)<.40?H:null;
   if(floor===null)return false;
   return s.trip?!M.canBoard(s.trip,floor,now) && !(floor===H && M.upperDocked(s.trip,now)):s.floor!==floor;

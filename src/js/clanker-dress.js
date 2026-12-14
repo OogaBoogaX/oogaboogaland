@@ -70,6 +70,8 @@
       return null; }; };
   const JACKETS = {
     poker: ["#292f33", "#1c2023", "#e6e1ce", "#c9a24a", "#292f33", "#1a1512", "#1f1a17", "#b8913a", "#9a7a32"],
+    quartet: ["#22242b", "#14151b", "#ece9de", null, "#22242b", "#131316", "#23232b", "#35343a", null],
+    jazz: ["#292f33", "#1c2023", "#dcd9c9", null, "#292f33", "#1a1512", "#1f1a17", "#b8913a", null],
     pitBoss: ["#0d0d10", "#060608", "#e6e1ce", "#0b0b0c", "#0d0d10", "#1a1512", "#1f1a17", "#b8913a", "#050506"],
     security: ["#0d0d10", "#060608", "#e6e1ce", "#0b0b0c", "#0d0d10", "#1a1512", "#1f1a17", "#b8913a", "#050506"],
     waiter: ["#1d1a1c", "#141213", "#e6e1ce", null, "#1d1a1c", "#1a1512", "#1f1a17", "#b8913a", null] };
@@ -299,6 +301,9 @@
   // wearer's left over the right, its edge standing a little proud) down to the second, then curve away below it so the
   // belt shows between them. Lined inside, its hem and front edges a shade darker. Cached by form and suit.
   const TUCK = 1, TUCK_FADE = 0.6, SKIRT = { top: 0.15, hem: -0.37, buttons: [0.075, -0.035], lap: 0.06, rows: [4, 9], cols: 48, open: 0.3, off: [0.004, 0.03] };
+  // The band wears the dealers' cut and cloth with a different shirt and
+  // ties. Reuse the fitted skirt, trousers and sleeve ends down to each lean.
+  const suitCloth = k => k === "jazz" ? "poker" : k;
   const skirts = new Map();
   // (`lean`, a leaning stance: fitted to the body leant so, and turned about its top TUCK of the lean's own angle back
   // toward the legs, as the rail a dealer leans on presses its front in. Hanging plumb would swing the front out into the
@@ -306,7 +311,7 @@
   // body below. Past a dealer's lean the turn eases off (`TUCK_FADE`), so on all fours the skirt lies along the back
   // and hips as it was fitted, rather than swung up off them.)
   const plumb = (form, t) => { const A = ref(form, t).abdomen.world, sy = Math.hypot(A[4], A[5], A[6]), sz = Math.hypot(A[8], A[9], A[10]); return Math.atan2(-A[9] / sz, A[5] / sy); };
-  const skirt = (form, k, lean = 1) => { const key = form + "/" + k + (lean === 1 ? "" : "@" + lean); if (skirts.has(key)) return skirts.get(key);
+  const skirt = (form, k, lean = 1) => { const key = form + "/" + suitCloth(k) + (lean === 1 ? "" : "@" + lean); if (skirts.has(key)) return skirts.get(key);
     // (bent toward all fours, past a dealer's lean (`TUCK_FADE`) and fully by 0.3, the skirt is cut shorter and lies closer, so it follows the back down
     // over the seat as a jacket rides up on a crouch, rather than standing off the rump in a bell: each row lies on the
     // body at its own height, not hung straight off the widest of the body above it)
@@ -337,11 +342,11 @@
     seam(0.94, S.top, backAt, 0.005, edge); seam(S.top, vent, skirtAt, 0.005, edge);
     seam(vent, S.hem, (y) => skirtAt(y) + 0.004, 0.035, shell, 0.03); seam(vent, S.hem, (y) => skirtAt(y) + 0.0045, 0.004, edge, -0.004);
     // a flap pocket over each hip: the flap proud of the skirt, its top edge a shade darker
-    for (const s of [1, -1]) { const a0 = s * 0.95, a1 = s * 1.4, y0 = -0.02, y1 = -0.075, at = (a, y, d) => { const t = skirtOut(a, y) - 0.003 + d; return push([Math.sin(a) * t, y, cz + Math.cos(a) * t]); };
+    for (const s of [1, -1]) { const a0 = s * 0.95, a1 = s * 1.4, y0 = -0.02, y1 = k === "quartet" ? -0.035 : -0.075, at = (a, y, d) => { const t = skirtOut(a, y) - 0.003 + d; return push([Math.sin(a) * t, y, cz + Math.cos(a) * t]); };
       for (let c = 0; c < 4; c++) { const b0 = a0 + (a1 - a0) * c / 4, b1 = a0 + (a1 - a0) * (c + 1) / 4, q = [at(b0, y0, 0.006), at(b0, y1, 0.006), at(b1, y1, 0.006), at(b1, y0, 0.006)], e = [at(b0, y0 + 0.006, 0.006), at(b0, y0, 0.006), at(b1, y0, 0.006), at(b1, y0 + 0.006, 0.006)];
         faces.push({ i: s < 0 ? q.slice().reverse() : q, color: shell }, { i: s < 0 ? e.slice().reverse() : e, color: edge }); } }
     // the two buttons, the same disc each, on the lapping front's edge
-    for (const by of S.buttons) { const B = M().prism(Array.from({ length: 10 }, (_, a) => [Math.cos(a / 10 * Math.PI * 2) * 0.02, by + Math.sin(a / 10 * Math.PI * 2) * 0.02]), 0.01, P[1]), bz = cz + skirtOut(0, by) + 0.004, base = verts.length / 3;
+    for (const by of k === "quartet" ? S.buttons.slice(0, 1) : S.buttons) { const B = M().prism(Array.from({ length: 10 }, (_, a) => [Math.cos(a / 10 * Math.PI * 2) * 0.02, by + Math.sin(a / 10 * Math.PI * 2) * 0.02]), 0.01, P[1]), bz = cz + skirtOut(0, by) + 0.004, base = verts.length / 3;
       for (let i = 0; i < B.verts.length; i += 3) verts.push(B.verts[i], B.verts[i + 1], B.verts[i + 2] + bz);
       for (const f of B.faces) faces.push({ ...f, i: f.i.map((n) => n + base) }); }
     // the hem and the two front edges, closing the cloth's thickness
@@ -359,14 +364,19 @@
   // form, bone and suit.
   const TROUSER = { top: -0.2, knee: -0.47, shin: [0.06, -0.315], ease: 0.014, n: 20 };
   const trousers = new Map();
-  const trouser = (form, bone, k) => { const key = form + "/" + bone + "/" + k; if (trousers.has(key)) return trousers.get(key);
+  const trouser = (form, bone, k) => { const key = form + "/" + bone + "/" + suitCloth(k); if (trousers.has(key)) return trousers.get(key);
     const R = ref(form), col = hex(palette(k)[4]), T = TROUSER, verts = [], faces = [], push = (p) => { verts.push(...p); return verts.length / 3 - 1; };
     const section = (geo, y, d = 0.03) => { const V = geo.verts; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < V.length; i += 3) if (Math.abs(V[i + 1] - y) < d) { x0 = Math.min(x0, V[i]); x1 = Math.max(x1, V[i]); z0 = Math.min(z0, V[i + 2]); z1 = Math.max(z1, V[i + 2]); }
       return { cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, rx: (x1 - x0) / 2 + T.ease, rz: (z1 - z0) / 2 + T.ease }; };
     const shinGeo = R[bone === "legR" || bone === "shinR" ? "shinR" : "shinL"].geometry; let calf = { cx: 0, cz: 0, rx: 0, rz: 0 };
     for (let y = T.shin[0]; y >= T.shin[1]; y -= 0.02) { const s = section(shinGeo, y); calf = { cx: 0, cz: 0, rx: Math.max(calf.rx, Math.abs(s.cx) + s.rx), rz: Math.max(calf.rz, Math.abs(s.cz) + s.rz) }; }
+    // A single satin braid down the outer seam of each dinner trouser.
+    const braid = k === "quartet" ? hex("#393940") : null;
+    const outside = bone.endsWith("R") ? T.n * 0.75 : T.n * 0.25;
     const tube = (rows) => { for (let j = 0; j + 1 < rows.length; j++) for (let c = 0; c < T.n; c++) { const at = (row, c) => { const a = c / T.n * Math.PI * 2, s = row.s; return push([s.cx + Math.sin(a) * s.rx, row.y, s.cz + Math.cos(a) * s.rz]); };
-      faces.push({ i: [at(rows[j], c), at(rows[j + 1], c), at(rows[j + 1], c + 1), at(rows[j], c + 1)], color: col }); } };
+      const panel = (from, to, color) => faces.push({ i: [at(rows[j], from), at(rows[j + 1], from), at(rows[j + 1], to), at(rows[j], to)], color });
+      if (braid && c === outside) { panel(c, c + 0.35, braid); panel(c + 0.35, c + 1, col); }
+      else panel(c, c + 1, col); } };
     if (bone === "legR" || bone === "legL") { const thigh = R[bone].geometry, a = section(thigh, T.top), rows = [];
       for (let j = 0; j <= 6; j++) { const t = j / 6, y = T.top + (T.knee - T.top) * t, e = t * t * (3 - 2 * t); rows.push({ y, s: { cx: a.cx + (0 - a.cx) * e, cz: a.cz + (0 - a.cz) * e, rx: a.rx + (calf.rx + 0.006 - a.rx) * e, rz: a.rz + (calf.rz + 0.006 - a.rz) * e } }); }
       // (rounded over the knee, so a bent knee shows cloth rather than the tube's open end)
@@ -379,7 +389,7 @@
   // shade darker. Cached by form, bone and suit.
   const SLEEVE_END = { top: -0.4, end: -0.452, out: 0.01 };
   const sleeves = new Map();
-  const sleeve = (form, bone, k) => { const key = form + "/" + bone + "/" + k; if (sleeves.has(key)) return sleeves.get(key);
+  const sleeve = (form, bone, k) => { const key = form + "/" + bone + "/" + suitCloth(k); if (sleeves.has(key)) return sleeves.get(key);
     const R = ref(form), P = palette(k), geo = R[bone].geometry, V = geo.verts, verts = [], faces = [], push = (p) => { verts.push(...p); return verts.length / 3 - 1; };
     // the mesh's reach from (cx, cz) toward angle a, among points near one height
     const near = (y) => { const out = []; for (let i = 0; i < V.length; i += 3) if (Math.abs(V[i + 1] - y) < 0.03) out.push([V[i], V[i + 2]]); return out; };
@@ -402,8 +412,34 @@
   // A suit's front, as a sports jacket's: the shirt in a deep V from the collar down to the button at the waist, a notched lapel each
   // side faced a shade lighter than the jacket, rolling from its notch down to a point at the top button (the skirt's) where the two
   // cross; modelled on the old box torso's front and wrapped on. Cached by suit.
+  // Build the formal shirt, peaked facings and bow on the same pattern as the
+  // jacket. The dresser fits them to the chest at each stance.
+  const tuxedoFacings = () => {
+    const m = M(), shirt = JACKETS.quartet[2], satin = "#393a43", silk = "#803349", pieces = [];
+    const panel = (points, z, color, depth = 0.006) => pieces.push(m.moved(m.prism(points, depth, color, 0.16), 0, 0, z));
+    panel([[0, 0.32], [0.244, 1.105], [-0.244, 1.105]], 0.304, shirt);
+    for (const sign of [-1, 1]) {
+      const fold = (points, z, color) => {
+        const half = points.map(([x, y]) => [sign * x, y]);
+        panel(sign < 0 ? half.reverse() : half, z, color);
+      };
+      fold([[0.002, 0.314], [0.068, 0.373], [0.376, 0.934], [0.422, 1.031],
+        [0.285, 0.982], [0.189, 1.075]], 0.34, satin);
+      fold([[0.189, 1.075], [0.285, 0.982], [0.35, 1.084], [0.247, 1.105]], 0.34, satin);
+      fold([[0.023, 0.952], [0.124, 0.811], [0.225, 1.022], [0.098, 1.049]], 0.326, "#f6f1e6");
+      fold([[0.018, 0.815], [0.159, 0.781], [0.169, 0.881], [0.144, 0.907], [0.018, 0.863]], 0.377, silk);
+    }
+    panel([[-0.033, 0.806], [0.033, 0.806], [0.038, 0.875], [-0.038, 0.875]], 0.399, "#4c1b2b", 0.019);
+    for (const y of [0.466, 0.593, 0.725])
+      panel([[0, y - 0.015], [0.014, y], [0, y + 0.015], [-0.014, y]], 0.333, "#36343a");
+    panel([[0.326, 0.731], [0.516, 0.751], [0.516, 0.778], [0.326, 0.758]], 0.319, satin);
+    panel([[0.351, 0.759], [0.497, 0.776], [0.485, 0.805], [0.351, 0.786]], 0.316, shirt);
+    return m.merge(...pieces);
+  };
   const fronts = {};
-  const front = (k) => fronts[k] || (fronts[k] = (() => { const P = palette(k), at = (g, z) => { const V = g.verts; for (let i = 2; i < V.length; i += 3) V[i] += z; return g; };
+  const front = (k) => fronts[k] || (fronts[k] = (() => {
+    if (k === "quartet") return tuxedoFacings();
+    const P = palette(k), at = (g, z) => { const V = g.verts; for (let i = 2; i < V.length; i += 3) V[i] += z; return g; };
     const side = (pts, s) => s > 0 ? pts : pts.map(([x, y]) => [-x, y]).reverse(), parts = [at(M().prism([[0, 0.37], [0.22, 1.1], [-0.22, 1.1]], 0.006, P[2]), 0.303)];
     const facing = "#" + [1, 3, 5].map((n) => Math.round(parseInt(P[0].slice(n, n + 2), 16) * 0.93 + 255 * 0.07).toString(16).padStart(2, "0")).join("");
     // (each lapel lined a little behind with its faces split another way, so a hairline crack where the wrap splits a
@@ -526,14 +562,30 @@
   // LEAN, the 0.8 fit), at or below BENT, so it is gone well before the gorilla is on all fours.
   const LEANS = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0], LEAN_SLACK = 0.07, BENT = 0.75;
   const leanOf = (t) => { let best = LEANS[0]; for (const l of LEANS) if (Math.abs(l - t) < Math.abs(best - t)) best = l; return best; };
+  // Keep the same fitted positions and normals. Only the shirt and pocket
+  // square change colour. The tie is a separate piece on both looks.
+  const jazzFronts = new WeakMap();
+  const fittedFront = (form, k, t = 1) => {
+    const fit = wrap(form, front(suitCloth(k)), SUIT_WRAP, t);
+    if (k !== "jazz") return fit;
+    if (jazzFronts.has(fit)) return jazzFronts.get(fit);
+    const [r, g, b] = hex(JACKETS.poker[2]), shirt = hex(JACKETS.jazz[2]);
+    const faces = fit.faces.map(f => f.color[0] === r && f.color[1] === g && f.color[2] === b ? { ...f, color: shirt } : f);
+    const jazz = { ...fit, faces };
+    jazzFronts.set(fit, jazz);
+    return jazz;
+  };
   // An outfit's chest cloth as fitted at a lean `t`: its front, its tie and a jacket's skirt, each a maker (LEAN_PIECES).
   const LEAN_PIECES = {};
-  const leanPieces = (k, jacket) => (form) => [(t) => wrap(form, front(k), SUIT_WRAP, t), ...(palette(k)[3] ? [(t) => wrap(form, tie(k), TIE_WRAP, t)] : []), ...(jacket ? [(t) => skirt(form, k, t)] : [])];
+  const leanPieces = (k, jacket) => (form) => [(t) => fittedFront(form, k, t), ...(palette(k)[3] ? [(t) => wrap(form, tie(k), TIE_WRAP, t)] : []), ...(jacket ? [(t) => skirt(form, k, t)] : [])];
+  const suitBelt = (form, k, P) => belt(form, k === "quartet"
+    ? { y: SUIT_BELT, color: P[6], h: 0.078, buckle: false }
+    : { y: SUIT_BELT, color: P[6], brass: P[7], h: 0.04 });
   const suitPieces = (k, jacket = true) => (r, form, add) => { const P = palette(k);
-    add(r.abdomen, wrap(form, front(k), SUIT_WRAP), (t) => wrap(form, front(k), SUIT_WRAP, t)); if (P[3]) add(r.abdomen, wrap(form, tie(k), TIE_WRAP), (t) => wrap(form, tie(k), TIE_WRAP, t));
+    add(r.abdomen, fittedFront(form, k), (t) => fittedFront(form, k, t)); if (P[3]) add(r.abdomen, wrap(form, tie(k), TIE_WRAP), (t) => wrap(form, tie(k), TIE_WRAP, t));
     for (const bone of ["legR", "legL", "shinR", "shinL"]) add(r[bone], trouser(form, bone, k));
     if (!jacket) return;
-    add(r.abdomen, belt(form, { y: SUIT_BELT, color: P[6], brass: P[7], h: 0.04 }), null); add(r.abdomen, skirt(form, k), (t) => skirt(form, k, t), BENT);
+    add(r.abdomen, suitBelt(form, k, P), null); add(r.abdomen, skirt(form, k), (t) => skirt(form, k, t), BENT);
     for (const bone of ["foreR", "foreL"]) add(r[bone], sleeve(form, bone, k)); };
   SUITS.forEach((P, k) => { PIECES["suit" + k] = suitPieces(k); LEAN_PIECES["suit" + k] = leanPieces(k, true); });
   for (const k of Object.keys(JACKETS)) { PIECES[k] = suitPieces(k, k !== "waiter"); LEAN_PIECES[k] = leanPieces(k, k !== "waiter"); }
@@ -620,7 +672,7 @@
     if (LEAN_PIECES[name]) { const k = name.startsWith("suit") ? Number(name.slice(4)) : name, P = palette(k), jacket = name !== "waiter";
       for (const make of LEAN_PIECES[name](form)) { make(1); yield* pause(slice); }
       for (const bone of ["legR", "legL", "shinR", "shinL"]) { trouser(form, bone, k); yield* pause(slice); }
-      if (jacket) { belt(form, { y: SUIT_BELT, color: P[6], brass: P[7], h: 0.04 }); yield* pause(slice); for (const bone of FORES) { sleeve(form, bone, k); yield* pause(slice); } } }
+      if (jacket) { suitBelt(form, k, P); yield* pause(slice); for (const bone of FORES) { sleeve(form, bone, k); yield* pause(slice); } } }
     else if (PIECES[name]) PIECES[name](ref(form), form, () => {});
     outfitsReady.add(key); };
   // How far either side of a veil's plane a body reaches (m): at a run its arms 1.64 ahead of its root, its legs 0.44
@@ -758,5 +810,5 @@
   const box = (form, bone) => boundsOf(ref(form)[bone].geometry);
   // An unclipped look's rig with its pieces on, off any body (the suite's reflection check).
   const look = (key, outlines) => { const r = rig(key, outlines, () => null); dressUp(r, () => null); return r; };
-  BL.clankerDress = { attach, look, print, prepareNow, prepareSteps, prepareLean, outfitSteps, FACE, OUTFITS, SUITS, FIST, painted, clipped, wrap, belt, tie, front, labKit, zipper, visor, hatFit, surface, ref, box, formOf };
+  BL.clankerDress = { attach, look, print, prepareNow, prepareSteps, prepareLean, outfitSteps, FACE, OUTFITS, SUITS, jacketColor: (name) => JACKETS[name][0], FIST, painted, clipped, wrap, belt, tie, front, labKit, zipper, visor, hatFit, surface, ref, box, formOf };
 })();

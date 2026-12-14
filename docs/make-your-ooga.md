@@ -211,6 +211,7 @@ comments you need kept (the bundle rewrites the file from its data).
   that keeps them. If the game already made a file for the player, keep its dates.
 - `look` may hold, and nothing else:
   - colours as six-digit hex: `skin`, `hair`, `fur`, `eyeColor`;
+  - `frame`: set to `2` to opt into [Body Frame V2](#body-frame-v2), or omit it to keep the standard body.
   - `build`: `"slim"` (female) or `"normal"` (male, the default);
   - `face`: `"nose"`, `"beard"`, `"smirk"` or `"none"`;
   - `height` from 0.8 to 1.3 (a hashed Ooga is 0.92 to 1.16);
@@ -228,6 +229,32 @@ ride, a mask to breathe through). On a plain-data Ooga they add nothing to see.
 
 A value outside these sends the file to custom review even though it holds no code.
 `npm run character:check` says so and names the field.
+
+### Body Frame V2
+
+Offer this option to players who want articulated knees, ankles and toes, sculpted
+hands and shoulders, a draped belt panel and separate ground and chair poses.
+For example, set `look: { frame: 2, build: "slim", skin: "#a9744c", height: 1.08 }`.
+Use `"normal"` for the broader build. Both use the same movement and grip points.
+The standing legs span eight model units from hip to sole. Re-bake an earlier
+V2 character to use the longer proportions. Older files keep their original leg
+length and can use the shared chair and ground poses.
+The frame includes its own wraps, sash and mantle. The head, hair, pet and equipment
+are separate choices. Leave out `frame` for the lighter standard model.
+
+For custom code, a `dress.model` hook takes precedence. Start it with
+`const body = BL.bodyFrameV2.build(k)`, then return that object with any custom
+head meshes. Pass `{ buckle: drawBuckle }` as the second argument to draw onto
+the belt in model units (16 per height). Keep the leg rings and torso face
+markers intact. The builder splits them once into these named parts on each side.
+
+- `legL` is the hip pivot. The three `kneeL` strips cover the bend to `shinL`,
+  with `footL` pivoting at the ankle and `toesL` at the ball. Replace L with R for the right side.
+- `armL`, `forearmL` and `fingersL` follow the standard shoulder, elbow and hand points.
+- `loin`, `fringeL`, `fringeR` and `fringeBack` pivot under the belt on `torso`.
+
+Preview both seats and a full stride before baking. V2 is a frame choice within
+the existing `hero-1` file format. Players can keep their current published files.
 
 ## 5. Custom code
 
@@ -492,7 +519,7 @@ Give the player the PR link. Explain what happens next and verify the live
 site before saying their Ooga is playable.
 
 - **It is sent, not live.** The bot's comment on the PR says which bundle took it. The
-  joining file merges at or after the next midnight UTC (a whole file sent without a
+  joining file merges within about an hour, after the next full hour UTC (a whole file sent without a
   repository: plain data the same, custom code when a maintainer has read it).
   `gh pr view <number> --repo OogaBoogaX/oogaboogaland --comments` shows the bot's answer,
   so read it before you say it went through.

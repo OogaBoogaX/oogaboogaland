@@ -421,18 +421,7 @@ test("a table that fails to let go of an account on deletion is asked again", as
   assert.equal(tries.get("poker:table-2:v1"), 1);
 });
 
-test("a sit takes back a stand asked for mid-hand, and the time bank is drawn on only by a page still connected", async () => {
-  const h = harness();
-  const a = (await h.player(1)).ws;
-  await h.send(a, { t: "sit", seat: 3 });
-  await h.send(a, keepRules(last(a).setup));
-  h.run(FIRST_DEAL_MS + 10);
-  await h.send(a, { t: "stand" });
-  assert.equal(last(a).you.standing, true);
-  await h.send(a, { t: "sit" });
-  assert.equal(last(a).you.standing, false, "taken back");
-  h.run(HAND_GAP_MS + 5 * 60000, autoplay(h, [a]));
-  assert.equal(last(a).you.seat, 3, "still seated hands later");
+test("the time bank is drawn on only by a page still connected", () => {
   // Gone when its action clock runs out, the player gets no bank: the clock checks or folds for them then.
   const g = create(1.7e12, {}, TABLE), p = { id: 9, login: "p9", display: "Nine" };
   let now = 1.7e12;
@@ -450,21 +439,30 @@ test("a sit takes back a stand asked for mid-hand, and the time bank is drawn on
   assert.ok(!after || after.startAt !== clock.startAt, "played when its action clock ran out, no bank");
 });
 
-test("a player who asks to stand mid-hand has their turns checked or folded, stands at the next hand, and keeps the chips", async () => {
+test("standing mid-hand releases the chair and pays the uncommitted chips once", async () => {
   const stored = new Map();
   const h = harness({ stored });
   const a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
   await h.send(a, keepRules(last(a).setup));
   h.run(FIRST_DEAL_MS + 10);
-  assert.ok(last(a).game.phase !== "waiting", "a hand is under way");
+  const before = last(a).game, seat = before.seats[3];
+  assert.ok(seat.inHand && seat.stack > 0 && !before.result);
   await h.send(a, { t: "stand" });
-  assert.equal(last(a).you.standing, true);
-  h.run(3 * 60000);
+  assert.equal(last(a).you.seat, -1);
+  assert.equal(last(a).game.seats[3], null);
+  assert.equal(last(a).game.pot, before.pot, "committed chips stay in the hand");
+  await h.send(a, { t: "stand" });
   await h.settle();
-  assert.equal(last(a).you.seat, -1, "stood");
-  assert.equal(last(a).game.seats[3], null, "a chair given up on purpose is left empty");
-  assert.ok(h.bank.wallets.get(1).chips > 0 && !stored.has("account:1"), "the seat's chips back in their total");
+  assert.equal(h.bank.wallets.get(1).chips, seat.stack + seat.rack);
+  assert.ok(!stored.has("account:1"));
+  const b = (await h.player(2)).ws;
+  await h.send(b, { t: "sit", seat: 3, plan: "look" });
+  assert.equal(last(b).you.seat, 3, "another player can take the chair during the same hand");
+  assert.equal(last(b).game.hand, before.hand);
+  h.run(3 * 60000);
+  assert.equal(last(a).you.seat, -1);
+  assert.equal(h.bank.wallets.get(1).chips, seat.stack + seat.rack);
 });
 
 test("a page's messages are read strictly and spend the POKER bucket", () => {
@@ -695,25 +693,25 @@ test("everyone gone mid-hand: the clocks keep their absolute deadlines, an alarm
   assert.ok(!s.clock || s.clock.startAt <= h.clock.now, "no clock pushed into the future");
 });
 
-test("a table someone opened stays as they left it, its NPCs playing on, while anyone is in the Ember Den, and resets once nobody is", async () => {
+test("a table someone opened stays as they left it, asleep while nobody watches, while anyone is in the Ember Den, and resets once nobody is", async () => {
   const den = { on: true }, h = harness({ den });
   const a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
   await choose(h, [a]);
   const opened = last(a);
   assert.deepEqual([opened.setup.kept, opened.setup.hosted], [true, true], "opened, the table is kept");
-  // The player goes off to another table: nobody follows this one, and its NPCs play on, hand after hand, on alarms.
+  // The player goes off to another table: nobody follows this one. Their own hand plays out on its clocks, and then the
+  // table sleeps (every alarm it played NPC hands on was a billed wake), woken only to ask after the Ember Den.
   h.host.webSocketClose(a, 1000, "", true);
   await h.alarms(10 * 60000);
   const b = (await h.player(1)).ws, back = last(b);
-  assert.ok(back.game.hand >= opened.game.hand + 3, `hands dealt while they were away (${opened.game.hand} to ${back.game.hand})`);
+  assert.ok(back.game.hand <= opened.game.hand + 1, `no hands dealt while nobody watched (${opened.game.hand} to ${back.game.hand})`);
   assert.equal(back.you.seat, -1, "the player stood while away, their chips paid back");
   assert.deepEqual([back.setup.kept, back.setup.hosted, back.setup.blinds, back.setup.bots], [true, true, opened.setup.blinds, opened.setup.bots], "the table as they made it");
-  assert.ok(back.game.seats.some((x) => x && x.bot && x.stack + (x.totalBet || 0) !== RULES.BUY_IN), "the NPCs' chips moved as they played");
-  // Nobody left in the Ember Den: the next alarm resets it to the practice tables' own.
+  // Nobody left in the Ember Den: the next check resets it to the practice tables' own.
   h.host.webSocketClose(b, 1000, "", true);
   den.on = false;
-  await h.alarms(5 * 60000);
+  await h.alarms(10 * 60000);
   const c = (await h.player(1)).ws, reset = last(c);
   assert.deepEqual([reset.setup.kept, reset.setup.hosted, reset.setup.bots], [false, false, -1], "reset once nobody was in the Ember Den");
   assert.equal(h.alarm.at, null, "and nothing left to wake for");
@@ -886,6 +884,25 @@ test("a page that joins, reconnects or comes back to a restarted table mid-deal 
   later.clock.now += 400;
   assert.deepEqual(last((await later.player(1)).ws).clock, dealt.clock);
 });
+
+test("standing after going all in forfeits the committed chips and opens the chair", fixedDraws(() => {
+  const t = atTurn("preflop"), before = t.state(), seat = before.you.seat;
+  t.g.message(t.p, { t: "act", a: "raise", n: before.game.legal.max, h: before.game.hand, v: before.game.version }, t.now);
+  const all = t.state().game;
+  assert.equal(all.seats[seat].stack, 0);
+  assert.ok(all.seats[seat].totalBet > 0 && !all.result);
+  t.g.message(t.p, { t: "stand", h: all.hand - 1 }, t.now);
+  assert.equal(t.state().you.seat, seat, "a late confirmation cannot fold a new hand");
+  t.g.message(t.p, { t: "stand", h: all.hand }, t.now);
+  assert.equal(t.state().game.seats[seat], null);
+  assert.equal(t.state().game.pot, all.pot);
+  for (let i = 0; i < 1600 && !t.state().game.result; i++) t.g.step(t.now += 250);
+  const end = t.state().game;
+  assert.ok(end.result && end.hand === all.hand);
+  assert.equal(end.result.awards[seat], 0);
+  assert.equal(end.result.awards.reduce((a, b) => a + b, 0), end.lastPot);
+  assert.ok(end.lastPot >= all.pot);
+}));
 
 test("an all-in runout, its showdown, collect and shuffle are one ordered timeline every page shares, and the next deal queues behind it", fixedDraws(() => {
   const t = atTurn("preflop"), w = { id: -1, watcher: true }, all = t.state();
@@ -1109,8 +1126,8 @@ test("an NPC's chair asked for mid-hand is given once the only person seated sta
     assert.equal(rules.playing, true, `${when}: A's game is dealt`);
     g.message(b, { t: "sit", seat: rules.snapshot(null).seats.findIndex((s) => s && s.bot) }, now);
     assert.equal(g.stateFor(b).you.pending, true, `${when}: B's seat waits for the hand's end`);
-    if (when === "mid-hand") { g.message(a, { t: "stand" }, now); assert.equal(g.stateFor(a).you.standing, true); }
-    // A plays the hand out (checking or calling; standing, the clock does it for them).
+    if (when === "mid-hand") { g.message(a, { t: "stand" }, now); assert.equal(g.stateFor(a).you.seat, -1); }
+    // If A stays seated, they check or call until the hand ends.
     for (let guard = 0; guard < 400 && rules.playing; guard++) {
       const s = g.stateFor(a).game;
       if (s.legal && when === "between hands") g.message(a, { t: "act", a: s.legal.check ? "check" : "call", h: s.hand, v: s.version }, now);
@@ -1487,14 +1504,14 @@ test("a table says at once when a seated player's page goes or comes back, to si
   assert.deepEqual(seen(null), [undefined, ""], "a signed-out watcher hears neither");
   assert.equal(g.join(a, 1000), true);
   assert.deepEqual(seen(b), ["p7", ""]);
-  // Dealt in and asking to stand, they are leaving, page or no page.
+  // Standing releases the seat for every watcher, including after disconnect.
   g.message(a, { t: "setup", ...g.stateFor(a).setup, bots: 3 }, 1000);
   g.message(a, { t: "plan", plan: "post" }, 1000);
   for (let now = 1000, i = 0; i < 4000 && !g.stateFor(a).game.seats[seat].inHand; i++) g.step(now += 250);
   g.message(a, { t: "stand" }, 1e7);
-  assert.deepEqual(seen(b), ["p7", "leaving"]);
+  assert.equal(g.stateFor(b).game.seats[seat], null);
   g.leave(a, 1e7);
-  assert.deepEqual(seen(b), ["p7", "leaving"]);
+  assert.equal(g.stateFor(b).game.seats[seat], null);
 });
 
 test("a player sits straight down in the chair of an NPC out of the hand, which gets up to sit again elsewhere next hand; one playing its hand keeps its chair until it ends", () => {
@@ -1959,7 +1976,7 @@ test("whatever order three tables' changes are heard in, the unlock is exactly w
 test("the chip leaderboard takes off every free chip, so breaking even is 0, and shows the ten highest", async () => {
   const db = equipmentDatabase();
   db.sql.exec(readFileSync(new URL("../migrations/0016_poker_chips.sql", import.meta.url), "utf8"));
-  for (let id = 1; id <= 12; id++) await equipmentAccount(db, id);
+  for (let id = 1; id <= 22; id++) await equipmentAccount(db, id);
   // Someone who played before the count began keeps their chips, at a table too, and starts level.
   db.sql.exec(`INSERT INTO poker_chips VALUES (3, 1500, '{"t":{"sid":"x","chips":300,"op":1,"got":300}}', 1, 1)`);
   db.sql.exec(readFileSync(new URL("../migrations/0017_poker_free_chips.sql", import.meta.url), "utf8"));
@@ -1972,14 +1989,14 @@ test("the chip leaderboard takes off every free chip, so breaking even is 0, and
   await op(2, 3, { t: "buy", want: 1000 });
   const row = (login, balance) => ({ login, name: login, balance });
   assert.deepEqual(await readLeaders(db), [row("owner1", 700), row("owner3", 0), row("owner2", -2000)], "chips at a table count, and chips lost stand below 0 however often they were topped up");
-  for (let id = 4; id <= 12; id++) await op(id, 1, { t: "top" });
+  for (let id = 4; id <= 22; id++) await op(id, 1, { t: "top" });
   const leaders = await readLeaders(db);
-  assert.deepEqual([leaders.length, leaders.some(p => p.balance < 0)], [10, false], "those below 0 only fill places left");
+  assert.deepEqual([leaders.length, leaders.some(p => p.balance < 0)], [20, false], "those below 0 only fill places left");
   db.sql.exec("UPDATE players SET banned_at = 1 WHERE id = 1");
   assert.equal((await readLeaders(db))[0].login, "owner3");
   // The public route: GET alone, one shared read.
   const handler = createPokerChipsHandler(() => null), ask = (method) => handler(new Request("https://ooga.test/api/poker-chips", { method }), { DB: db });
-  assert.deepEqual([(await ask("POST")).status, (await (await ask("GET")).json()).leaders.length], [405, 10]);
+  assert.deepEqual([(await ask("POST")).status, (await (await ask("GET")).json()).leaders.length], [405, 20]);
 });
 
 test("a seat's chips follow the table after every hand, told as its result has been seen, and its total is never changed by it", () => {
@@ -2475,6 +2492,8 @@ test("a private hand uses the shared wallet, hides hole cards from admitted spec
   assert.ok(spectated.seats.filter(s=>s && !s.bot).every(s=>s.cards.length===2 && s.cards.every(v=>v===null)));
   assert.equal((await change(1,"revoke",2)).ok,true);
   assert.equal(b.closed.reason,"suite closed");
+  const revoked=last(a).game.seats[last(b).you.seat];
+  assert.ok(revoked?.inHand && !revoked.folded,"revocation alone does not forfeit the guest’s hand");
   await change(1,"leave");await change(3,"leave");
   await h.alarms(180000);
   await h.settle();

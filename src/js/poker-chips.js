@@ -110,6 +110,16 @@
     if (over) { if (b < BET) out[PLAQUE - 1] += 10 * over; else out[PLAQUE] += over; }
     return out;
   };
+  // How many pieces hit the felt. Blackjack keeps even its largest bets in chips. Poker uses plaques too.
+  const wager = new Int32Array(N);
+  const betCount = (amount, blackjack = false) => {
+    if (amount <= 0) return 0;
+    if (blackjack) greedy(amount, wager);
+    else compose(BET, amount, false, wager);
+    let n = 0;
+    for (let d = 0; d < N; d++) n += wager[d];
+    return n;
+  };
   // Composition `out` of a seat with one or two stacks broken into more chips: while they hold fewer than FULL each, a
   // chip of the colour it has most of against the next one down is broken into that one, so the colours even out, none
   // of them added under or at the bet step `step`. Then down to the table's smallest chip `least`, if that is what LEAST chips take.
@@ -247,8 +257,7 @@
     });
   })());
 
-  // Chip geometry: one cached mesh per colour, so each colour is one draw call. Built at room size; lite (Canvas 2D)
-  // drops the spots and uses fewer sides.
+  // One cached pair per colour. Canvas uses the lighter set, as does WebGL for distant round chips.
   const geometry = M.cached(() => {
     // The printed value's glyphs, centred on the inlay a run of cells at a time, read from the chip's +z side, each cell
     // `px` across and its top at `y`.
@@ -315,7 +324,11 @@
       const geo = M.merge(...parts); geo.castShadow = false;
       return geo;
     });
-    return { full: make(false), lite: make(true) };
+    const full = make(false), lite = make(true);
+    // A printed cell is at most 5% of the diameter. Swap only below a pixel per cell,
+    // with room for camera sway. The gilded plaque always keeps its metal and markings.
+    for (let d = 0; d < PLAQUE; d++) full[d].smallDetail = { owner: full[d], small: lite[d], enter: 12, leave: 16 };
+    return { full, lite };
   });
 
   // The polish over the top plaque of a pile: a planar reflection, so one for the visitor's own pile alone (scene-poker.js).
@@ -1021,9 +1034,19 @@
         // ending on the newest numbers.
         targets(s, stageAmount);
         let changed = false, was = 0, now = 0;
-        for (let j = 0; j < SEATS; j++) if ((s.seats[j] ? s.seats[j].id : null) !== stageIds[j]) { changed = true; for (let k = 0; k < POTS; k++) stageAward[k * SEATS + j] = 0; }
+        amounts.set(amount);
+        for (let j = 0; j < SEATS; j++) {
+          const id = s.seats[j] ? s.seats[j].id : null;
+          if (id === stageIds[j]) continue;
+          // A player leaving during the dealer's runout takes their stack and any award already paid to them.
+          changed = true; stageIds[j] = id; amounts[j] = stageAmount[j]; amounts[BET + j] = 0;
+          for (let k = 0; k < stagePiles; k++) {
+            amounts[POT + k] -= stageAward[k * SEATS + j]; stageAward[k * SEATS + j] = 0;
+          }
+        }
         for (let b = 0; b < BUCKETS; b++) { was += amount[b]; now += stageAmount[b]; }
         if ((changed || was !== now) && (calm || !(deal && deal.beforeResult))) runStage(calm);
+        else if (changed) reconcile(amounts, stagePiles, calm);
         else if (restyled) { for (let j = 0; j < SEATS; j++) if (laid[j] !== style[j]) tidy[j] = 1; layout(); }
         return;
       }
@@ -1104,9 +1127,12 @@
           if (bucket[c] === -2) { mode[c] = SHRINK; t0[c] = clock; d2[c] = 0.25; } else { mode[c] = REST; busy--; }
           continue;
         }
-        const u = smooth(raw);
-        px[c] = fx + (qx[c] - fx) * u; py[c] = fy + (qy[c] - fy) * u + arc[c] * Math.sin(Math.PI * raw); pz[c] = fz + (qz[c] - fz) * u;
-        pw[c] = sw[c] + (qw[c] - sw[c]) * u; pa[c] = sa[c] + (qa[c] - sa[c]) * u; pk[c] = sk[c] + (qk[c] - sk[c]) * u;
+        // A lifted chip travels fastest just after release. Its spin dies
+        // on contact. Keep the final stack and every landing time exact.
+        const lift = Math.sin(Math.PI * raw);
+        const u = smooth(raw) + Math.min(.06, arc[c] * .22) * lift * lift;
+        px[c] = fx + (qx[c] - fx) * u; py[c] = fy + (qy[c] - fy) * u + arc[c] * lift; pz[c] = fz + (qz[c] - fz) * u;
+        pw[c] = sw[c] + (qw[c] - sw[c]) * u + (c & 1 ? 1 : -1) * Math.min(.62, arc[c] * 2) * lift * (1 - raw); pa[c] = sa[c] + (qa[c] - sa[c]) * u; pk[c] = sk[c] + (qk[c] - sk[c]) * u;
         write(c, 1, 1);
       }
     };
@@ -1207,12 +1233,12 @@
       update: dt => { for (let i = 0; i < list.length; i++) list[i].update(dt); },
       reach: (i, j) => list[i].reach(j),
       settle: () => { for (const t of list) t.settle(); },
-      liveGeometry: set => { for (const g of geos) set.add(g); },
+      liveGeometry: set => { for (const g of geos) { set.add(g); if (g.smallDetail) set.add(g.smallDetail.small); } },
       stats: () => { let used = 0, busy = 0; for (const t of list) { used += t.used; busy += t.busy; } return { used, busy, cap: list.reduce((n,t)=>n+t.cap,0) }; },
       dispose: () => { for (const t of list) t.dispose(); list.length = 0; }
     };
   };
   BL.pokerChips = Object.freeze({ DENOMS, COLORS, CHIP_H, GAP, FELT, STEP, BET, POT, POTS, BUCKETS, TOTAL, get CAP() { return limits().CAP; }, MAX_TOTAL, PLAQUE, TALL, FULL, LEAST, FILLED, HEAPS, fill, sort, arrange, GROUPS, shorten, LEND,
     get SPREAD_LOW() { return limits().SPREAD_LOW; }, get GREEDY_LOW() { return limits().GREEDY_LOW; }, get DENSE_MOST() { return limits().DENSE_MOST; }, FEW,
-    spread, greedy, stacked, compose, targets, settleInto, geometry, gloss, create, limitsSteps });
+    spread, greedy, stacked, compose, betCount, targets, settleInto, geometry, gloss, create, limitsSteps });
 })();

@@ -44,7 +44,7 @@ test("natural blackjack pays 3:2, two naturals push, and a soft 17 stands", () =
 test("split aces get a single card and ordinary odds; doubles need funds and stop after one card", () => {
   const split = deal([ace, ten, ace, nine, ten, ten]);
   assert.ok(split.act(0, "split", 5100));
-  assert.equal(split.state.phase, "dealer");
+  assert.equal(split.state.phase, "result", "a dealer standing on 19 settles with the hole card");
   assert.deepEqual(finish(split).hands.map(h => [h.outcome, h.paid]), [["Win", 20], ["Win", 20]]);
   const game = deal([seven, ten, seven, seven, two, two, ten, ten]);
   assert.ok(game.act(0, "split", 5200));
@@ -279,6 +279,29 @@ test("a player who stands up before the deal keeps their bet and can sit back do
   again.message(oak, { t: "sit", seat: 3 }, 4);
   for (let l = again.jobs(); l.length; l = again.jobs()) for (const j of l) again.ran(j, bank.run(j, 5), 5);
   assert.equal(again.stateFor(oak).seat, 3);
+});
+
+test("a round that settles when a player's account goes on the last turn is told to the others", () => {
+  const name = "blackjack:blackjack-3:v1", bank = memoryBank(), cedar = { id: 21, login: "cedar" }, juniper = { id: 22, login: "juniper" };
+  const first = blackjack.create(0, {}, name);
+  first.join(cedar, 0); first.message(cedar, { t: "sit", seat: 2 }, 1); open(first, cedar, bank, 2, { bots: 0 });
+  first.join(juniper, 3); first.message(juniper, { t: "sit", seat: 3 }, 3);
+  for (let l = first.jobs(); l.length; l = first.jobs()) for (const j of l) first.ran(j, bank.run(j, 4), 4);
+  // Both stand on 17 and the dealer shows an 8 over a ten: nothing to draw once the last turn ends.
+  const stored = JSON.parse(JSON.stringify(first.save()));
+  const eight = 6; stored.game.deck = [ten, ten, eight, seven, seven, ten].reverse();
+  const host = blackjack.create(5, {}, name); host.restore(stored, 5); host.join(cedar, 5); host.join(juniper, 5);
+  for (const p of [cedar, juniper]) { const s = host.stateFor(p).game; host.message(p, blackjack.parse({ t: "bet", n: 10, v: s.version, round: s.round }), 6); }
+  let at = 6;
+  for (let i = 0; i < 40 && host.stateFor(cedar).game.turn !== 2; i++) host.step(at = Math.max(at + 1, host.wakeAt()));
+  host.jobs();
+  host.message(cedar, blackjack.parse({ t: "act", a: "stand", v: host.stateFor(cedar).game.version }), at + 1);
+  assert.equal(host.stateFor(cedar).game.turn, 3);
+  host.forget(juniper.id, at + 2);
+  const game = host.stateFor(cedar).game, hold = host.jobs().find(j => j.t === "hold" && j.id === cedar.id);
+  assert.equal(game.phase, "result");
+  assert.ok(hold, "the player left at the table is told the round's end");
+  assert.equal(hold.hold, game.seats[2].stack);
 });
 
 test("chips that come home from another table can be drawn at a seat that had none of them", () => {

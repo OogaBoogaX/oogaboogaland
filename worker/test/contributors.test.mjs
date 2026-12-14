@@ -523,7 +523,7 @@ test("appearance edits need the owner too, aliases preserve ownership and identi
   assert.throws(() => checkOwner({ handle: "cave-name", github: "other" }, previous, "maintainer", true), CharacterRejection);
 });
 
-test("midnight gates are UTC, never merge empty or manual bundles, and reused bundles wait for their new day", () => {
+test("hourly gates are UTC, never merge empty or manual bundles, and reused bundles wait for their new hour", () => {
   const state = { lane: "daily", openedOn: "2026-10-04", entries: [{}] };
   assert.equal(due(state, new Date("2026-10-04T23:59:59Z")), false);
   assert.equal(due(state, new Date("2026-10-05T00:00:00Z")), true);
@@ -531,6 +531,14 @@ test("midnight gates are UTC, never merge empty or manual bundles, and reused bu
   assert.equal(due({ ...state, lane: "manual" }, new Date("2026-10-05T00:30:00Z")), false);
   assert.equal(due({ ...state, lane: "rename" }, new Date("2026-10-05T00:30:00Z")), false);
   assert.equal(due({ ...state, openedOn: "2026-10-05" }, new Date("2026-10-05T00:30:00Z")), false);
+  // Hourly cutoffs: a bundle opened in one UTC hour is due from the next, and a day-only manifest from before them
+  // is due from the following day's first hour, as it always was.
+  const hourly = { ...state, openedOn: "2026-10-05T13" };
+  assert.equal(due(hourly, new Date("2026-10-05T13:59:59Z")), false);
+  assert.equal(due(hourly, new Date("2026-10-05T14:00:00Z")), true);
+  assert.equal(due({ ...hourly, entries: [] }, new Date("2026-10-05T15:00:00Z")), false);
+  assert.equal(readManifest(JSON.stringify({ version: 1, lane: "daily", openedOn: "2026-10-05T13", entries: [] }), "daily").openedOn, "2026-10-05T13");
+  assert.throws(() => readManifest(JSON.stringify({ version: 1, lane: "daily", openedOn: "2026-10-05T1", entries: [] }), "daily"));
   assert.throws(() => readManifest(JSON.stringify({ version: 1, lane: "daily", openedOn: "2026-10-04", entries: [{ path: "../auth.js" }] }), "daily"));
 });
 
@@ -1942,4 +1950,43 @@ test("a bundle head is the bot's, or a maintainer's Update branch over it whose 
   assert.equal(await trusted(`s${MAINTAINER_UPDATES - 1}`), true);
   assert.equal(await trusted(top), false, "at most MAINTAINER_UPDATES stacked");
   assert.ok(asked > 0);
+});
+
+test("rock's merge queue gets a PR's character statuses only for the commit GitHub queued for that head", async () => {
+  const bot = "private-app[bot]", repo = "example/land", head = "a".repeat(40), base = "b".repeat(40), queued = "c".repeat(40);
+  const run = { head_branch: `gh-readonly-queue/rock/pr-7-${base}`, head_sha: queued, head_repository: { full_name: repo } };
+  const f = { entries: [{ headCommit: { oid: queued }, pullRequest: { number: 7, headRefOid: head } }], compare: "ahead", files: [{ filename: "src/js/hud.js" }],
+    statuses: [{ context: "Character intake", state: "success", creator: { login: bot } }, { context: "Character bundle safety", state: "success", creator: { login: bot } }],
+    identity: [{ id: 3, app: { slug: "github-actions" }, check_suite: { id: 30 }, conclusion: "success" }, { id: 1, app: { slug: "github-actions" }, check_suite: { id: 10 }, conclusion: "cancelled" }], posted: [] };
+  const checker = { path: ".github/workflows/character-identities.yml", event: "pull_request_target" }, other = { path: ".github/workflows/own.yml", event: "pull_request" };
+  const suites = new Map([[10, checker], [20, checker], [30, checker], [40, other], [50, other]]);
+  const actions = { api: async (url) => ({ workflow_runs: [suites.get(Number(/check_suite_id=(\d+)/.exec(url)[1]))] }) };
+  const gh = { repo, queue: async () => f.entries,
+    list: async (url) => url === `commits/${head}/statuses` ? f.statuses : url === "pulls/7/files" ? f.files : assert.fail(url),
+    api: async (url, method, data) => {
+      if (url === "pulls/7") return { number: 7, head: { sha: head } };
+      if (url === `commits/${queued}?per_page=1`) return { parents: [{ sha: base }, { sha: head }] };
+      if (url.startsWith(`commits/${head}/check-runs`)) return { check_runs: f.identity };
+      if (url === `compare/${base}...${head}?per_page=1`) return { status: f.compare };
+      if (url === `statuses/${queued}` && method === "POST") { f.posted.push(`${data.context}:${data.state}`); return {}; }
+      throw new Error(`Unexpected API call ${url}`);
+    } };
+  const forward = async () => { f.posted = []; await createCoordinator(gh, bot).forwardMergeGroup(run, actions); return f.posted; };
+  const all = (state) => ["Character intake", "Character bundle safety", "Character identity ownership"].map((context) => `${context}:${state}`);
+  assert.deepEqual(await forward(), all("success"), "a cleared PR's results carry onto its queued commit");
+  f.identity.push({ id: 2, app: { slug: "github-actions" }, check_suite: { id: 20 }, conclusion: "failure" }, { id: 4, app: { slug: "github-actions" }, check_suite: { id: 40 }, conclusion: "success" });
+  assert.deepEqual(await forward(), all("failure"), "a newer passing run of the same name never outvotes the checker's failure");
+  f.identity = [{ id: 1, app: { slug: "github-actions" }, check_suite: { id: 10 }, conclusion: "cancelled" }, { id: 5, app: { slug: "github-actions" }, check_suite: { id: 50 }, conclusion: "success" }];
+  assert.deepEqual(await forward(), all("failure"), "another workflow's run counts for nothing, even with the checker cancelled");
+  f.identity = [{ id: 3, app: { slug: "github-actions" }, check_suite: { id: 30 }, conclusion: "success" }, { id: 1, app: { slug: "github-actions" }, check_suite: { id: 10 }, conclusion: "cancelled" }];
+  f.compare = "diverged";
+  assert.deepEqual(await forward(), all("success"), "a PR changing no characters needs no update");
+  f.files = [{ filename: "src/characters/owner.js" }];
+  assert.deepEqual(await forward(), all("failure"), "character changes are only carried once current with the queue's base");
+  f.compare = "ahead";
+  f.statuses = [{ context: "Character intake", state: "success", creator: { login: "someone" } }, ...f.statuses.slice(1)];
+  assert.deepEqual(await forward(), all("failure"), "only the App's own intake result counts");
+  f.entries = [{ headCommit: { oid: "d".repeat(40) }, pullRequest: { number: 7, headRefOid: head } }];
+  assert.deepEqual(await forward(), [], "nothing is posted on a commit the queue does not hold for this PR");
+  await assert.rejects(createCoordinator(gh, bot).forwardMergeGroup({ ...run, head_branch: "gh-readonly-queue/main/pr-7-x" }), /Not a merge queue run/);
 });

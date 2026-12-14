@@ -4,11 +4,11 @@
 //
 // The lobby read wakes each venue's object for a moment and starts nothing there (no timer, no hand: a table plays only
 // while a page follows it). It is cached at the edge for SUMMARY_MAX_AGE seconds, so however many pages poll it, each
-// table is woken at most once in that time per data centre.
+// table is woken at most once in that time per data centre: every wake is billed, so pages poll it once a minute too.
 import { GAME_KINDS, gameName } from "./games.js";
 import { allowed, getSessionFromRequest, json } from "./http.js";
 
-export const SUMMARY_MAX_AGE = 15;
+export const SUMMARY_MAX_AGE = 60;
 
 // The object for a game's name, made where GAME_LOCATION_HINT says, as index.js `handleGame` makes it.
 const stubOf = (env, name) => {

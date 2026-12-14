@@ -457,13 +457,20 @@
       ink.globalCompositeOperation="destination-in";ink.fillStyle=edges;ink.fillRect(0,0,strip.width,1);
       for(let row=0;row<haze.height;row++){
         const t=(row+.5)/haze.height;
-        c.globalAlpha=.54*(1-.66*t)*Math.min(1,(1-t)*9,t*14);
-        c.drawImage(strip,(left-lo+drift*t)*pixels,row,width*pixels,1);
+        // Bake a widening penumbra into the same texture. Light spreads
+        // along the nave while the sharp pane colours fade into the air.
+        const x=(left-lo+drift*t)*pixels,w=width*pixels,blur=1+6*t;
+        const fade=Math.min(1,(1-t)*8,t*14);
+        c.globalAlpha=(.08+.12*t)*fade;
+        c.drawImage(strip,x-blur,row,w+blur*2,1);
+        c.globalAlpha=.83*(1-.73*t)*fade;
+        c.drawImage(strip,x,row,w,1);
       }
       const g=hazePanel(span,reach);
-      receive(group,g,{x:p.x+dx*drop/2,y:top-drop/2,z:p.z+side*(lo+hi)/2},
+      const shaft=receive(group,g,{x:p.x+dx*drop/2,y:top-drop/2,z:p.z+side*(lo+hi)/2},
         {x:Math.atan(side*dx),y:-side*Math.PI/2,z:0},[-span/2,-reach/2,span,reach],haze);
       g.imageSurface.featherEdge=true;
+      if(!lite)(group.shafts ||= []).push(shaft);
     }
   };
   // Dust hangs in the shafts. Two rigid clouds share the room's transform
@@ -477,10 +484,10 @@
         const top=rect[1]+rect[3]*(j%2?.31:.67),drop=rand()*(top-1);
         const x=p.x+dx*drop,y=top-drop,z=p.z+rect[0]+rect[2]*rand()+dz*drop;
         if(Math.abs(z)>BL.pokerCrossing.CHAPEL.d/2-.65 || drop<.65)continue;
-        const g=clouds[j%2],s=.007+.018*rand()**3;
+        const g=clouds[j%2],s=.009+.022*rand()**3;
         const a=M.pushVert(g,x-s,y,z),b=M.pushVert(g,x+s,y,z);
         const c=M.pushVert(g,x,y+s*1.4,z+s),d=M.pushVert(g,x,y-s*1.4,z+s);
-        for(const face of [[a,b,c],[b,a,d],[a,c,d],[b,d,c]])M.face(g,face,[255,218,142],{emissive:1});
+        for(const face of [[a,b,c],[b,a,d],[a,c,d],[b,d,c]])M.face(g,face,j%2?[255,222,158]:[215,228,255],{emissive:1});
       }
     }
     return clouds.map(geometry=>{
@@ -512,9 +519,15 @@
       shape:new Float32Array([rect[2],rect[3],Math.sign(p.x),1/source.x]),
       direction:new Float32Array([source.x,source.y,source.z])};
   };
+  // Begin decoding while the geometry is built. Reuse the same promises at installation.
+  const prime=()=>{
+    if(typeof Image==="undefined")return;
+    if(!atlas)atlas=readImage(BL.pokerTimelineArt).then(image=>{if(!image)atlas=null;return image;});
+    for(const art of [BL.satoshiGlassArt,BL.hearthGlassArt,BL.pokerFamilyGlassArt])if(art)wallTile(art);
+  };
   const install=(room,r,group,windows,rect,occluders,lite,groundMesh,signal,surfaces={})=>{
     if(typeof Image==="undefined")return [];
-    if(!atlas)atlas=readImage(BL.pokerTimelineArt).then(image=>{if(!image)atlas=null;return image;});
+    prime();
     const entrance=wallGlass(group,r,true,surfaces,signal,lite),hearth=wallGlass(group,r,false,surfaces,signal,lite),vault=ceilingGlass(group,r,surfaces,signal,lite);
     const width=r.w-.36,depth=r.d-.36,front=depth/2,height=r.h-.20,floorY=BL.pokerFloor.Y;
     const slice={budget:5,until:0,work:0};
@@ -553,7 +566,7 @@
           intensity*colour[0]*.84,intensity*colour[1]*.94,intensity*colour[2],0],o);
       }
       const ground=M.panel({w:width,h:depth,tilesX:1,tilesY:1,color:"#ffffff"});
-      receive(group,ground,{x:0,y:floorY-.002,z:0},{x:-Math.PI/2,y:0,z:0},[-width/2,-depth/2,width,depth],maps.floor,"alpha");
+      group.spill=receive(group,ground,{x:0,y:floorY-.002,z:0},{x:-Math.PI/2,y:0,z:0},[-width/2,-depth/2,width,depth],maps.floor,"alpha");
       const g=doorwayWall(width,height,0,0);
       receive(group,g,{x:0,y:0,z:front},{x:0,y:Math.PI,z:0},[-width/2,0,width,height],maps.wall);
       if(!lite)group.dust=dust(group,windows,rect);
@@ -583,5 +596,5 @@
       }};
     });
   };
-  BL.pokerTimelineGlass={install,facade,hazePanel,portrait};
+  BL.pokerTimelineGlass={prime,install,facade,hazePanel,portrait};
 })();

@@ -80,7 +80,7 @@
       }
       wakeGain = ctx.createGain(); wakeGain.gain.value = 0; wakeGain.connect(master);
       rowGain = ctx.createGain(); rowGain.gain.value = 0; rowGain.connect(musicChannel.node(ctx));
-      for (const name of ["wake", "cannonShot", "cannonFire", "cannonHit", "questStart", "questItem", "sword1", "sword2", "sword3", "maulSwing", "slam", "skeletonDie", "wolfGrab", "wolfHowl", "ogreDie", "ogreFall", "spellHold", "spellCharge", "wandFire", "swordRaise", "swordBolt", "lightningHit", "staffRune", "staffPulse", "wandRain", "wandStart"]) decode(name);
+      for (const name of ["wake", "cannonShot", "cannonFire", "cannonHit", "questStart", "questItem", "sword1", "sword2", "sword3", "maulSwing", "slam", "skeletonDie", "wolfGrab", "wolfHowl", "ogreDie", "ogreFall", "spellHold", "spellCharge", "wandFire", "swordRaise", "swordBolt", "lightningHit", "runeCall", "pulseBoom", "wandRain", "wandStart"]) decode(name);
     };
     const decode = (name, from = BL.keepAudioData) => {
       if (recorded.has(name) || !from || !from[name]) return;
@@ -448,10 +448,10 @@
     // The frost blade raised to the sky for its fourth step.
     // With it, the crackle of the bolt that stands on the blade.
     const swordRaise = (x, y, z) => { if (live()) { playAt("swordRaise", x, y, z, 1, 0.6); playAt("swordBolt", x, y, z, 0.9, 0.5); } };
-    // The staff's held strike let go, its pulse bursting out.
-    const staffPulse = (x, y, z, after = 0) => { if (live()) playAt("staffPulse", x, y, z, 1, 0.65, after); };
-    // The level 3 staff's fourth step, raised to the sky and its rune laid on the ground, heard whole.
-    const staffRune = (x, y, z) => { if (live()) playAt("staffRune", x, y, z, 1, 0.65); };
+    // The maul's slam's pulse bursting out.
+    const pulseBoom = (x, y, z, after = 0) => { if (live()) playAt("pulseBoom", x, y, z, 1, 0.65, after); };
+    // The level 3 wand's fourth step, raised to the sky and its rune laid on the ground, heard whole.
+    const runeCall = (x, y, z) => { if (live()) playAt("runeCall", x, y, z, 1, 0.65); };
     // A bolt from the sky striking an enemy at that step; each of the five strikes is heard where it lands.
     const lightningHit = (x, y, z) => { if (live()) playAt("lightningHit", x, y, z, 1, 0.45); };
     let popAt = 0;
@@ -543,7 +543,7 @@
       wakeLevel = 0;
       tones.length = noises.length = 0;
     };
-    return { maul, wandRain, wandRainStop, staffPulse, staffRune, swordRaise, lightningHit, crash, ram, quest, item, wash, wake, rowing, loose, flight, strike, swish, cut, growl, yelp, howl, smash, bones, pling, click, sword, slam, ogreDie, ogreFall, cannon, plunge, blast, rumble, erupt, hull, hammer, fireCast, fireball, spellHold, spellHoldStop, spellCharge, fireHit, burn, listen, setMuted, dispose, get open() { return !!ctx; } };
+    return { maul, wandRain, wandRainStop, pulseBoom, runeCall, swordRaise, lightningHit, crash, ram, quest, item, wash, wake, rowing, loose, flight, strike, swish, cut, growl, yelp, howl, smash, bones, pling, click, sword, slam, ogreDie, ogreFall, cannon, plunge, blast, rumble, erupt, hull, hammer, fireCast, fireball, spellHold, spellHoldStop, spellCharge, fireHit, burn, listen, setMuted, dispose, get open() { return !!ctx; } };
   };
 
   // ---------- the places' music ----------

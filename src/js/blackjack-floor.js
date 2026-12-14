@@ -241,15 +241,7 @@
         const chair = node(root, kit.chair, s.x, 0, s.z); chair.rotation.y = s.yaw; chairs.push(chair);
         wagers.push([]);
       }
-      const agent = BL.agent.create({ groundAt: () => 0, x: 0, z: DEALER, managed: true, scale: PM.DEALER_SCALE });
-      agent.poseManaged(1, 0, 0, DEALER, 0, 0, false, true);
-      if (agent.wear.fitted) agent.wear.outfit("poker");
-      else {
-        node(agent.parts.torso, kit.jacket);
-        for (const arm of [agent.parts.armR, agent.parts.armL]) { node(arm, kit.sleeve); node(arm, kit.cuff); }
-      }
-      BL.pokerHoliday.santa(agent);
-      S.addChild(root, agent.root);
+      const agent = hallFixtures ? PM.dealerAgent(root, kit, DEALER) : null;
       const dealer = BL.blackjackDealer.create(root, agent, DEALER, seats);
       // Each seat's bets settled early this round (`handled`: a bit a spot, for the round `handledRound`), and how many of its
       // own chips they hold.

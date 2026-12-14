@@ -32,8 +32,8 @@
       tint:"#d49457",liquid:"#571c0d",paper:"#f1dbb3",ink:"#552015",cap:"#812723"}
   ];
   // One projected sheet per bank of labels, printed once when the bar is built.
-  const labelSheet = (left,bottom,width,height,lite) => {
-    const g=M.geometry(), textured=typeof CanvasRenderingContext2D!=="undefined";
+  const labelSheet = (left,bottom,width,height,lite,printable=true) => {
+    const g=M.geometry(), textured=printable && typeof CanvasRenderingContext2D!=="undefined";
     let c;
     if(textured){
       const canvas=document.createElement("canvas"), scale=Math.min(lite?180:416,(lite?1024:2048)/width);
@@ -107,10 +107,81 @@
     }
   };
   const goblet = (x,y,z,n) => turned(x,y,z,[[0,0],[.08,0],[.07,.018],[.016,.028],[.016,.14],[.075,.20],[.089,.29],[.079,.29],[.06,.225]],"#bbe2dc",n,.38);
-  const entranceSign=words=>{
-    const ins=BL.poolModels.carve(words,{joined:true,cell:.092,color:opal,emissive:.67});
-    return M.merge(box(0,0,0,Math.max(3.6,ins.width+.34),.6,.27,dark),
-      M.moved(ins.geometry,-ins.width/2,.185,.155));
+  // A stepped brass casting, with compass roses on the end bosses.
+  // Both faces clear the transom behind them.
+  const entranceFrame=M.cached(()=>{
+    const p=[];
+    const band=(x,y,cut,d,col,glow)=>p.push(M.prism([[-x+cut,-y],[x-cut,-y],[x,cut-y],[x,y-cut],
+      [x-cut,y],[cut-x,y],[-x,y-cut],[-x,cut-y]],d,col,glow));
+    band(2.19,.32,.156,.23,"#533527",.35);
+    band(2.17,.307,.151,.253,brass,.54);
+    band(2.15,.29,.144,.267,"#ffdb88",.7);
+    band(2.126,.268,.132,.279,"#123338",.49);
+    for(const s of [-1,1]){
+      for(let j=-2;j<=2;j++){
+        const w=.18-.048*Math.abs(j);
+        p.push(box(s*(2.14+w/2),j*.076,0,w+.1,.052,.173,j%2?brass:edge,.57));
+      }
+      for(const face of [-1,1]){
+        const x=s*1.85;
+        p.push(M.moved(M.turnedX(M.torus(.18,.014,edge,.67,24,5),Math.PI/2),x,0,face*.15));
+        for(let j=0;j<8;j++){
+          const h=j%2?.101:.158;
+          const ray=M.prism([[-.034,.027],[.034,.027],[0,h]],.02,j%2?brass:opal,.79);
+          p.push(M.moved(M.turnedZ(ray,j*tau/8),x,0,face*.152));
+        }
+        p.push(M.moved(M.turnedZ(box(0,0,0,.073,.073,.04,"#5ce2ce",.86),Math.PI/4),x,0,face*.159));
+      }
+    }
+    const g=M.merge(...p);g.tintedMetal=.46;g.castShadow=false;
+    return K.staticMesh(g);
+  });
+  const entranceFace=words=>{
+    if(typeof CanvasRenderingContext2D==="undefined"){
+      const ins=BL.poolModels.carve(words,{joined:true,cell:.078,color:opal,emissive:.76});
+      return M.moved(ins.geometry,-ins.width/2,.156,0);
+    }
+    const canvas=document.createElement("canvas");canvas.width=1024;canvas.height=164;
+    const c=canvas.getContext("2d");
+    const enamel=c.createLinearGradient(0,0,0,164);
+    enamel.addColorStop(0,"#123338");enamel.addColorStop(.32,"#204a48");
+    enamel.addColorStop(.77,"#071c21");enamel.addColorStop(1,"#123338");
+    c.fillStyle=enamel;c.fillRect(0,0,1024,164);
+    for(const s of [1,-1]){
+      c.save();c.translate(512,82);c.scale(s,1);
+      c.strokeStyle="#dfb56c";c.lineWidth=3;
+      c.beginPath();c.moveTo(0,-74);c.lineTo(456,-74);c.lineTo(498,-32);
+      c.lineTo(498,32);c.lineTo(456,74);c.lineTo(0,74);c.stroke();
+      c.fillStyle="#ffe1a1";
+      c.beginPath();c.moveTo(470,0);c.lineTo(481,-17);c.lineTo(492,0);c.lineTo(481,17);c.fill();
+      c.restore();
+    }
+    const gilt=c.createLinearGradient(0,20,0,143);
+    gilt.addColorStop(0,"#fff9d9");gilt.addColorStop(.46,"#ffe2a0");
+    gilt.addColorStop(.52,"#e7ad54");gilt.addColorStop(1,"#ffdc8a");
+    c.font="bold 148px Georgia,serif";c.textAlign="center";c.textBaseline="alphabetic";
+    const gap=17,widths=Array.from(words,ch=>c.measureText(ch).width);
+    const total=widths.reduce((a,b)=>a+b)+gap*(words.length-1);
+    c.translate(512,82+c.measureText(words).actualBoundingBoxAscent/2);c.scale(847/total,1);
+    let x=-total/2;
+    for(let i=0;i<words.length;i++){
+      const ch=words[i],w=widths[i];
+      c.fillStyle="#040e10";c.fillText(ch,x+w/2,6);
+      c.fillStyle=gilt;c.fillText(ch,x+w/2,0);x+=w+gap;
+    }
+    const g=M.panel({w:3.28,h:.525,tilesX:1,tilesY:1,color:"#ffffff",emissive:.93});
+    g.imageSurface={canvas,rect:[-1.64,-.2625,3.28,.525],smooth:true,version:1};
+    g.castShadow=false;g.fogPierce=1;
+    return g;
+  };
+  const cashierFace=M.cached(()=>entranceFace("CASHIER"));
+  const entranceSign=(words,back)=>{
+    const root=S.createNode({geometry:entranceFrame()});
+    const face=S.createNode({geometry:words==="CASHIER"?cashierFace():entranceFace(words),position:{x:0,y:0,z:.144}});
+    face.depthBias=-1.4;
+    S.addChild(root,face);
+    if(back)S.addChild(root,S.createNode({geometry:entranceFace(back),position:{x:0,y:0,z:-.144},rotation:{x:0,y:Math.PI,z:0}}));
+    return root;
   };
   const lamp = (x,y,z,h) => M.merge(turned(x,y,z,[[0,0],[.19,0],[.16,.05],[.042,.1],[.034,h*.69],[.2,h*.72]],brass),
     turned(x,y,z,[[.23,h*.72],[.21,h*.86],[.13,h],[0,h]],opal,10,.92));
@@ -134,7 +205,7 @@
       box(cx,.092,face,width,.14,.11,"#191d20"),
       box(cx,.163,face+.045,width,.026,.055,brass,.28),
       box(cx,.84,face+.02,width,.09,.095,"#503e2e"),
-      box(cx,.845,face+.072,width,.022,.018,opal,.85),
+      box(cx,.845,face+.072,width,.044,.018,opal,.94),
       box(cx,.894,face+.051,width+.19,.038,.15,brass,.28),
       box(cx,.964,front+.292,width+.28,.014,.009,edge,.32));
     for(let i=0;i<bays;i++){
@@ -154,21 +225,23 @@
     }
   };
   // Keep the rims, stems and bevels crisp. All clear crystal shares one glass pass.
-  const barSettings = (p,cx,z,lite) => {
+  const fluteX=4.23, fluteGap=.128;
+  const barSettings = (p,cx,z,lite,compactSpan=0) => {
     const glass=[], n=lite?8:14, crystal="#c8e4e4", darkGreen="#112727";
     for(const side of [-1,1]){
       const lampX=cx+side*3.08;
-      p.push(turned(lampX,1.02,z,[[0,0],[.21,0],[.21,.026],[.17,.05],[.09,.075],[.047,.13],[.034,.4],[.12,.48]],brass,n,.37),
+      if(!compactSpan)p.push(turned(lampX,1.02,z,[[0,0],[.21,0],[.21,.026],[.17,.05],[.09,.075],[.047,.13],[.034,.4],[.12,.48]],brass,n,.37),
         turned(lampX,1.02,z,[[.13,.065],[.084,.12],[.062,.26],[.086,.31],[.048,.35]],darkGreen,n,.22),
         turned(lampX,1.02,z,[[0,.42],[.24,.425],[.238,.49],[.205,.635],[.14,.707],[0,.71]],opal,n,.8),
         turned(lampX,1.02,z,[[.048,.327],[.075,.355],[.075,.385],[.13,.411],[.246,.42],[.246,.443],[.236,.45]],brass,n,.46),
         turned(lampX,1.02,z,[[.146,.699],[.148,.72],[.064,.73],[.035,.77],[0,.77]],edge,n,.4));
-      if(!lite)for(let j=0;j<n;j++){
+      if(!compactSpan && !lite)for(let j=0;j<n;j++){
         const a=j*tau/n, u=Math.cos(a), v=Math.sin(a);
         p.push(beam(lampX+.24*u,1.473,z+.24*v,lampX+.206*u,1.656,z+.206*v,.009,"#cfad7e",.64));
       }
       for(const outer of [false,true]){
-        const x=cx+side*(outer?5.59:4.23), r=outer?.455:.41;
+        if(compactSpan && outer!==(side>0))continue;
+        const x=cx+side*(compactSpan || (outer?5.59:fluteX)), r=outer?.455:.41;
         p.push(turned(x,1.02,z,[[0,0],[r-.04,0],[r,.039],[r,.061],[r-.02,.061],[r-.04,.035],[0,.035]],brass,n+4,.33),
           turned(x,1.02,z,[[r-.043,.036],[0,.036]],darkGreen,n+4,.14));
         for(const end of [-1,1]){
@@ -199,10 +272,12 @@
               turned(tx,1.056,z+dz,[[.103,.178],[.103,.194],[.096,.194]],edge,10,.47));
           }
         }else{
-          for(const dx of [-.128,.128])for(const dz of [-.128,.128]){
+          for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap]){
             const gx=x+dx, gz=z+dz;
             p.push(turned(gx,1.056,gz,[[0,0],[.086,0],[.08,.016],[.014,.031],[.012,.179],[.056,.201]],crystal,n,.52),
               turned(gx,1.056,gz,[[.08,.387],[.08,.399],[.073,.399]],edge,n,.57));
+            if(!compactSpan)p.push(turned(gx,1.056,gz,[[.042,.201],[.089,.252],[.08,.33],[0,.33]],
+              t=>t<.65?"#be7421":"#ffd47a",lite?6:10,.46));
             glass.push(turned(gx,1.056,gz,[[.05,.197],[.096,.252],[.079,.39]],crystal,n,.42));
           }
         }
@@ -212,16 +287,40 @@
     shell.glassOpacity=.26; shell.glassGrazing=.62; shell.castShadow=false;
     return K.staticMesh(shell);
   };
+  // Two rows in the Minuet cabinet. Its Canvas layer shades solid faces only,
+  // so use the label paper colours there instead of a white texture backing.
+  const minuetStock=(root,add,lite,span,z)=>{
+    const p=[], glass=[], labels=labelSheet(-2.3,.94,4.6,1.42,lite,!lite);
+    const count=lite?2:3;
+    for(let row=0;row<2;row++)for(let bay=0;bay<4;bay++)for(let j=0;j<count;j++){
+      const x=(bay-1.5)*1.15+(j-(count-1)/2)*.35;
+      const style=spirits[(bay*count+j+row*3)%spirits.length];
+      bottle(p,glass,labels,x,.946+.75*row,-1.176,style,.62,lite);
+    }
+    add(root,K.staticMesh(M.merge(...p)));
+    add(root,K.staticMesh(labels.g));
+    const shells=M.merge(...glass);
+    shells.glassOpacity=.36;shells.glassGrazing=1;shells.castShadow=false;
+    add(root,K.staticMesh(shells));
+    const trays=[];
+    add(root,barSettings(trays,0,z,lite,span),0,.33,0);
+    add(root,K.staticMesh(M.merge(...trays)),0,.33,0);
+  };
   const bar = (cx,cz,lite,sectionsOnly=false,width=cx<0?westSpan:15) => {
     const sections=[], glassware=[];
     const west = cx<0;
     const p=[], z=cz-1.27, front=cz+1.29, n=lite?5:9;
+    const glow = west ? "#ffb660" : "#78e7ce";
     const wood = west ? "#53362c" : "#183634", inset = west ? "#32242b" : "#223b40";
     p.push(box(cx,.46,counterZ(cz),width,.92,.7,wood),K.slab({w:width+.30,h:.12,d:1.02,color:west?"#342a2a":"#29504b",seed:103,veins:west?12:6,on:"top",offset:{x:cx,y:.96,z:counterZ(cz)}}));
     p.push(beam(cx-width/2+.06,.19,front+.41,cx+width/2-.06,.19,front+.41,.054,brass,west?0:.27));
+    // Recess the light under the stone overhang. The darker rail masks its
+    // top edge, so the glow reads along the whole counter from a stool.
+    p.push(box(cx,.875,front+.207,width-.08,.039,.045,glow,.92),
+      box(cx,.924,front+.212,width-.025,.024,.058,brass,.42));
     if(!west)greenBarFront(p,cx,front,width,lite);
     else{
-      for(const y of [.12,.82,.94]) p.push(box(cx,y,front+.16,width+.15,.035,.045,brass));
+      for(const y of [.12,.82,.94]) p.push(box(cx,y,front+.16,width+.15,.035,.045,y===.82?opal:brass,y===.82?.88:.28));
       const panels=Math.round(width),pitch=width/panels;
       for(let i=0;i<panels;i++){
         const x=cx-width/2+(i+.5)*pitch, grain=Math.min(i,panels-1-i);
@@ -276,17 +375,23 @@
       if(!west)p.push(box(x,2.3,z-.19,rad*2+.18,4.55,.38,inset));
       for(const side of [-1,1]){
         const dx=x+side*rad;
-        p.push(box(dx,1.82,z+.04,.15,3.64,.33,brass));
+        p.push(box(dx,1.82,z+.04,.15,3.64,.33,brass),box(dx,2.39,z+.218,.035,2.37,.02,opal,.9));
         for(const shift of [-.09,.09]) p.push(box(dx+shift,1.83,z+.1,.045,3.55,.25,wood));
       }
       for(let j=0;j<12;j++){
         const a=j*Math.PI/12,b=(j+1)*Math.PI/12;
-        p.push(beam(x+rad*Math.cos(a),3.46+.96*Math.sin(a),z+.12,x+rad*Math.cos(b),3.46+.96*Math.sin(b),z+.12,.09,edge));
+        p.push(beam(x+rad*Math.cos(a),3.46+.96*Math.sin(a),z+.12,x+rad*Math.cos(b),3.46+.96*Math.sin(b),z+.12,.09,edge,.76));
       }
       const labels=labelSheet(x-rad,1.46,2*rad,1.96,lite);
       for(let row=0;row<3;row++){
         const y=1.46+row*.78, qty=west?(lite?4:8):(lite?2:3);
-        p.push(box(x,y-.065,z+.12,rad*1.93,.12,.40,wood),box(x,y-.04,z+.33,rad*1.93,.025,.025,opal,.72));
+        p.push(box(x,y-.065,z+.12,rad*1.93,.12,.40,wood),
+          box(x,y-.04,z+.33,rad*1.93,.045,.025,opal,.93),
+          box(x,y+.17,z+.012,rad*1.84,.34,.018,glow,.68));
+        if(!lite) for(let slot=0;slot<qty;slot++){
+          const bx=x+((slot+.5)/qty-.5)*rad*1.84;
+          p.push(box(bx,y+.26,z+.041,.046,.50,.024,opal,.95));
+        }
         for(let i=0;i<qty;i++){
           const slot=offset>0?qty-1-i:i;
           const bx=x+((i+.5)/qty-.5)*rad*1.84;
@@ -301,8 +406,30 @@
       sections.push(K.staticMesh(M.merge(...p)));p.length=0;
     }
     if(!west){
+      // A brass fan bridges the two cabinets. Keep the ice and sky visible
+      // through the centre, with inverted stemware just under each wing.
+      const half=6.65-rad;
+      p.push(box(cx,3.52,z+.24,2*half,.14,.32,brass,.44),
+        box(cx,3.506,z+.412,2*half,.055,.025,opal,.96));
+      const fan=M.geometry(), rays=lite?6:10;
+      const crown=t=>3.73+1.63*(1-t*t);
+      for(let j=-rays;j<=rays;j++){
+        const t=j/rays, foot=cx+t*half*.64, x=cx+t*half, y=crown(t);
+        p.push(beam(foot,3.59,z+.23,x,y,z+.23,.075,brass,.68));
+        const v=M.pushVert(fan,foot,3.59,z+.18);
+        M.pushVert(fan,x,y,z+.18);
+        if(j===-rays)continue;
+        const prev=(j-1)/rays;
+        p.push(beam(cx+prev*half,crown(prev),z+.23,x,y,z+.23,.095,opal,.91));
+        M.face(fan,[v-2,v,v+1,v-1],BL.math.hexToRgb(j%2?"#0b4146":"#137266"),{emissive:.46});
+      }
+      p.push(fan);
+      for(const side of [-1,1])for(let i=0;i<(lite?4:8);i++){
+        const x=cx+side*(half-.29-i*(lite?.54:.27));
+        p.push(M.moved(M.turnedZ(goblet(0,0,0,lite?4:6),Math.PI),x,3.45,z+.25));
+      }
       // A continuous low bottle rail between the two tall cabinets, behind the bartender's lane.
-      const span=2*(6.65-rad), y=.99;
+      const span=2*half, y=.99;
       p.push(box(cx,y-.07,z+.11,span,.14,.46,wood),box(cx,y-.047,z+.348,span,.037,.029,brass));
       for(const dx of [-5.3,-2.65,0,2.65,5.3]){
         p.push(box(cx+dx,y*.45,z+.06,.11,y*.90,.18,inset),
@@ -315,7 +442,8 @@
           const mid=cx+side*(1.74+tier*1.64), rise=.1+tier*.16, row=lite?3:5;
           p.push(box(mid,y+rise/2,z+.11,1.64,rise,.45,inset),
             box(mid,y+rise-.044,z+.34,1.64,.068,.025,brass,.34),
-            box(mid,y+rise-.037,z+.356,1.58,.021,.012,opal,.86));
+            box(mid,y+rise-.037,z+.356,1.58,.032,.012,opal,.96),
+            box(mid,y+rise+.125,z-.05,1.62,.25,.019,glow,.72));
           for(let i=0;i<row;i++){
             const x=mid+side*((i+.5)/row-.5)*1.58;
             bottle(p,glassware,labels,x,y+rise,z+.12,spirits[(i+tier*3)%spirits.length],.64,lite);
@@ -420,6 +548,12 @@
       glass.push(beam(x,.026,z,u,top,v,.0035,cut,.68));
       if(rye)glass.push(beam(foot*Math.cos(b),.026,foot*Math.sin(b),radius*Math.cos(a),top,radius*Math.sin(a),.0035,cut,.68));
     }
+    // Condensation stays on the outside of the tumbler as it tilts.
+    for(let i=0;i<13;i++){
+      const a=i*2.4,h=.092+(i*7%13)*.006, radius=foot+(r-foot)*(h-.028)/(rim-.028);
+      const s=i%3===0?.004:.0025;
+      glass.push(turned(radius*Math.cos(a),h,radius*Math.sin(a),[[0,-s*1.6],[s,0],[0,s]],"#eeffff",4,.77));
+    }
     let ice,glint;
     if(rye){
       // A round ice ball, a dark cherry on a gold pick and a curled ribbon of citrus.
@@ -489,6 +623,8 @@
     }else if(!wine)glass.top.position.y=-(kind?.071:.087)*Math.min(1,(1-level)*1.8);
     return 1.034+height+(beer?.052*level*level:0);
   };
+  const readyAt=bottled=>bottled?10.56:21.96;
+  const setupTime=1.6, passTime=2.94;
   // All work positions are metres from the centre of the bartender's station,
   // with z=0 through the two glasses. The rig bends its elbows to the driver hands.
   const barMotion=(station,add,agent,lipZ,glasses,serviceX)=>{
@@ -557,12 +693,18 @@
     // The waiter holds the tray level. Follow the two actual landing spots,
     // including the small offset where the walk stopped and the wrist's scale.
     const target=new Float64Array(3);
-    const pass=(kind,waiter,h,arm,restX)=>{
-      const glass=glasses[kind], slot=waiter.drinks[kind].position, tray=waiter.drinks[kind].parent.world;
+    const pass=(kind,waiter,h,arm,restX,returns)=>{
+      const glass=(returns || glasses)[kind], slot=waiter.drinks[kind].position, tray=waiter.drinks[kind].parent.world;
       BL.math.mat4.transformPoint(target,tray,slot.x,slot.y,slot.z);
       const grip=ease(h,0,.55)-ease(h,1.49,2.03), move=ease(h,.58,1.46);
-      const side=kind?1:-1, x=mix(serviceX+(kind?.12:-.30),target[0],move);
-      const y=mix(1.034,target[1],move)+.157*Math.sin(Math.PI*move), z=mix(lipZ,target[2],move);
+      // On the return, lift clear of the fresh pair on the mat and lower
+      // the used glasses into the well behind it.
+      const side=kind?1:-1, away=returns?1-move:0;
+      const x=mix(serviceX+(kind?.12:-.30),target[0],move)+side*.16*Math.sin(Math.PI*away);
+      const y=mix(1.034,target[1],move)+.157*Math.sin(Math.PI*move)
+        +(returns?.42*(ease(away,0,.28)-ease(away,.73,1))-.43*ease(away,.87,1):0);
+      const z=returns?mix(target[2],lipZ-.81,ease(away,.19,.88)):mix(lipZ,target[2],move);
+      if(returns)glass.visible=move>.01;
       const size=mix(1,Math.hypot(tray[0],tray[1],tray[2]),move);
       glass.scale.x=glass.scale.y=glass.scale.z=size;
       glass.position.x=x;glass.position.y=y;glass.position.z=z;
@@ -593,7 +735,7 @@
         mix(side<0?1.167:1.164,pos.y,grip)+.07*Math.sin(grip*Math.PI),mix(side<0?-.48:-.485,pos.z-.115,grip));
       return pos.y+ay*lip;
     };
-    return (t,calm,waiter,h,bottled)=>{
+    return (t,calm,waiter,h,bottled,returns=null)=>{
       // The bottled round skips the shake and the stir.
       const clock=t, first=t-(bottled?1.78:6.78), second=first-4.84;
       if(bottled)t=0;
@@ -609,7 +751,7 @@
       const grab=ease(t,15.56,16.59)-ease(t,21.21,21.96);
       const dip=ease(t,16.61,17.59)-ease(t,20.26,21.2);
       const stir=calm?0:ease(t,17.59,17.98)-ease(t,19.77,20.26);
-      const offer=ease(h,0,.65)-ease(h,2.32,2.94);
+      const offer=ease(h,0,.65)-ease(h,2.32,passTime);
       const look=ease(second,-1.78,-.75)-ease(second,3.42,3.94);
       const wineLook=bottled?ease(first,-1.78,-.75)-ease(first,3.1,3.94):0;
       const breathe=calm?0:.014*Math.sin(clock*tau*4/21.96);
@@ -624,6 +766,7 @@
       const z=mix(-.303,-.508,lift)+.055*follow+present*(.536-.285*az);
       shaker.position.x=x;shaker.position.y=y;shaker.position.z=z;
       shaker.rotation.x=pitch;shaker.rotation.z=roll;
+      shaker.glow=calm?1:1+beat*.34*Math.max(0,stroke);
       armTo(p.armR,mix(-.47,x-.066*ax,hold),mix(1.167,y-.066*ay,hold)+.055*Math.sin(Math.PI*hold),
         mix(-.48,z-.066*az-.088,hold));
       // Lift the spoon clear of the rim on the way in and out. It rests on
@@ -657,7 +800,7 @@
       }
       if(clock<0){
         // Bring the next pair forward from behind the bar under the bartender's hands.
-        const reach=ease(clock,-1.6,-1.12)-ease(clock,-.49,0), slide=ease(clock,-1.12,-.49);
+        const reach=ease(clock,-setupTime,-1.12)-ease(clock,-.49,0), slide=ease(clock,-1.12,-.49);
         agent.chest.rotation.x+=.15*reach;
         for(let i=0;i<2;i++){
           const glass=glasses[i];
@@ -669,13 +812,13 @@
         }
       }else if(waiter){
         S.updateWorld(waiter.root);
-        pass(0,waiter,h,p.armR,-.47);
-        pass(1,waiter,h-.91,p.armL,.565);
+        pass(0,waiter,h,p.armR,-.47,returns);
+        pass(1,waiter,h-.91,p.armL,.565,returns);
       }
     };
   };
   // Both bars use the same apron, driver arms, tools and pour positions.
-  const bartender=(root,add,serviceX,lipZ)=>{
+  const bartender=(root,add,serviceX,lipZ,mirrorX=null)=>{
     const z=lipZ-1.22, agent=BL.agent.create({groundAt:()=>0,x:serviceX,z,managed:true,scale:.96});
     agent.poseManaged(1,serviceX,0,z,0,0,false,true);
     const p=agent.parts, d=BL.pokerCrowdModels.staffDress("waiter");
@@ -687,13 +830,7 @@
     BL.pokerHoliday.santa(agent);
     S.addChild(root,agent.root);
     const glasses=[], animate=barMotion(add(root,null,serviceX,0,lipZ),add,agent,lipZ,glasses,serviceX);
-    return {agent,glasses,animate};
-  };
-  const service=(root,add)=>{
-    const bar=BL.pokerModels.FURNITURE.find(f=>f.kind==="bar"), lipZ=counterZ(bar.z)+.165;
-    const {glasses,animate}=bartender(root,add,serviceX,lipZ);
-    // Mirror the working drinks at the other end of the runner. The pour and spoon
-    // stay over the bartender's own glasses on the right.
+    // Only the long casino bar mirrors the working pair at the other end of the runner.
     const counter=[], signs=[], models=[0,1,2,3].map(kind=>cocktail(kind));
     const captions=["PIZZA DAY NEGRONI","HODL OLD FASHIONED","PINOT NOIR","FROST LAGER"].map(name=>{
       const t=BL.poolModels.carve(name,{joined:true,cell:.0052,color:"#ffe1a2",emissive:.58});
@@ -702,7 +839,8 @@
         box(0,0,.009,.392,.059,.004,dark),M.moved(t.geometry,-t.width/2,.01,.013)),-.91);
     });
     for(const side of [-1,1]){
-      const x=bar.x+side*(serviceX-bar.x), tx=x-side*.09;
+      if(side<0 && mirrorX===null)continue;
+      const x=side>0?serviceX:mirrorX, tx=x-side*.09;
       counter.push(box(tx,1.026,lipZ,1.18,.012,.46,brass,.28),
         box(tx,1.033,lipZ,1.135,.002,.425,"#192322"));
       // Keep each caption beneath its own glass when the pair is mirrored.
@@ -717,17 +855,96 @@
       }
     }
     add(root,M.merge(...counter));
-    // A finished round waits on the counter. Exchange the actual glasses for the
-    // tray's empty slots once both glasses have landed.
-    let t=0, handoff=0, bottled=false;
-    const readyAt=()=>bottled?10.56:21.96;
     const reset=(glass,i)=>{
       glass.position.x=serviceX+(i?.12:-.30);glass.position.y=1.034;glass.position.z=lipZ;
       glass.scale.x=glass.scale.y=glass.scale.z=1;
       glass.rotation.y=0;
     };
+    const order=(i,bottled)=>{
+      const kind=(bottled?2:0)+i;
+      signs[i].geometry=captions[kind];
+      setDrink(glasses[i],kind,models[kind]);
+    };
+    return {agent,glasses,animate,reset,order};
+  };
+  // While the waiter visits the lounges, hold the next pair at the bar.
+  // Both recipes use the same exchange once the empties are back.
+  const minuetService=(root,add,lipZ,waiter)=>{
+    const {agent,glasses,animate,reset,order}=bartender(root,add,0,lipZ);
+    const mixed=glasses.slice(), bottled=waiter.drinks.slice();
+    // Keep all four glasses in the station frame from the pour to the last sip.
+    // Only the two landing points are fixed to the moving tray.
+    for(let i=0;i<2;i++){
+      const glass=bottled[i], tray=glass.parent;
+      waiter.drinks[i]={parent:tray,position:glass.position};
+      glass.position={x:0,y:0,z:0};
+      S.removeChild(tray,glass);S.addChild(root,glass);
+      setDrink(glass,2+i,cocktail(2+i));
+    }
+    const sample=(t,wine,ready,calm)=>{
+      const incoming=wine?bottled:mixed;
+      for(let i=0;i<2;i++){
+        const glass=incoming[i];
+        if(glasses[i]!==glass){glasses[i]=glass;order(i,wine);}
+        reset(glass,i);glass.rotation.x=0;glass.visible=true;
+      }
+      const round=wine?mixed:bottled, elapsed=t-ready;
+      const clearing=elapsed>=0 && elapsed<passTime;
+      if(elapsed>=0)for(let i=0;i<2;i++){
+        const glass=round[i];
+        glass.rotation.x=glass.rotation.y=0;
+        glass.visible=clearing;
+      }
+      const h=elapsed<0?0:Math.abs(elapsed-passTime);
+      animate(Math.min(t-setupTime,readyAt(wine)),calm,elapsed>=0?waiter:null,h,wine,clearing?round:null);
+      if(elapsed<0)S.updateWorld(waiter.root);
+      return round;
+    };
+    return {agent,ready:readyAt(false)+setupTime,exchange:2*passTime,sample};
+  };
+  // Three staggered streams share one mesh per tray. A bright sliver moves
+  // along the outside of each bowl as the bubbles climb inside the glass.
+  const champagne=(root,add,x,z)=>{
+    const parts=[], streams=[], glints=[];
+    for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap]){
+      for(let k=0;k<3;k++){
+        const a=.77*k+2*dx+dz-.77, r=.088, size=.004+.002*(k%2);
+        parts.push(box(dx+r*Math.sin(a),.008*(k===1?2:k/2),dz+r*Math.cos(a),size,size,size,"#ffedd4",.7));
+      }
+    }
+    const fizz=M.merge(...parts);fizz.castShadow=false;
+    const flash=beam(-.032,0,.087,-.022,.079,.081,.009,"#fffded",.97);
+    flash.castShadow=false;
+    for(const side of [-1,1]){
+      const mid=x+side*fluteX;
+      for(let k=0;k<3;k++)streams.push(add(root,fizz,mid,1.31,z));
+      for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap])
+        glints.push(add(root,flash,mid+dx,1.33,z+dz));
+    }
+    return (t,calm,eye)=>{
+      const near=!calm && eye && (eye.x-x)**2+(eye.z-z)**2<13**2;
+      for(let i=0;i<streams.length;i++){
+        const n=streams[i];n.visible=!!near;
+        if(!near)continue;
+        const u=(t*.83+i*.35)%1;
+        n.position.y=1.308+.073*u;
+        n.scale.y=.15+.85*Math.sin(Math.PI*u);
+      }
+      for(let i=0;i<glints.length;i++){
+        const n=glints[i];n.visible=!!near;
+        if(near)n.rotation.y=.69*Math.sin(t*.93+i*1.47);
+      }
+    };
+  };
+  const service=(root,add,lite)=>{
+    const bar=BL.pokerModels.FURNITURE.find(f=>f.kind==="bar"), lipZ=counterZ(bar.z)+.165;
+    const fizz=lite?null:champagne(root,add,bar.x,counterZ(bar.z));
+    const {glasses,animate,reset,order}=bartender(root,add,serviceX,lipZ,2*bar.x-serviceX);
+    // A finished round waits on the counter. Exchange the actual glasses for the
+    // tray's empty slots once both glasses have landed.
+    let t=0, handoff=0, bottled=false;
     const update=(dt,calm,waiter)=>{
-      t=Math.min(readyAt(),t+dt);
+      t=Math.min(readyAt(bottled),t+dt);
       if(handoff && !waiter){
         for(let i=0;i<2;i++)reset(glasses[i],i);
         handoff=0;
@@ -735,9 +952,9 @@
       if(t>=0 && !handoff)for(let i=0;i<2;i++){
         glasses[i].visible=true;reset(glasses[i],i);
       }
-      if(waiter && t>=readyAt())handoff+=dt;
+      if(waiter && t>=readyAt(bottled))handoff+=dt;
       animate(t,calm,handoff?waiter:null,handoff,bottled);
-      if(handoff<2.94)return;
+      if(handoff<passTime)return;
       bottled=!bottled;
       for(let i=0;i<2;i++){
         const glass=glasses[i], slot=waiter.drinks[i], tray=slot.parent;
@@ -748,15 +965,13 @@
         glass.scale.x=glass.scale.y=glass.scale.z=1;
         glass.rotation.y=Math.PI;
         waiter.drinks[i]=glass;glasses[i]=slot;
-        const kind=(bottled?2:0)+i;
-        signs[i].geometry=captions[kind];
-        reset(slot,i);setDrink(slot,kind,models[kind]);fillGlass(slot,0);
+        reset(slot,i);order(i,bottled);fillGlass(slot,0);
       }
-      handoff=0;t=-1.6;
+      handoff=0;t=-setupTime;
     };
     update(0,true,null);
     // Leave the sightline to both pours open until the last bottle is going down.
-    return {update,get callWaiter(){return t>=(bottled?8.77:16.8);}};
+    return {update,fizz,get callWaiter(){return t>=(bottled?8.77:16.8);}};
   };
   // Five steam-driven mining engines share castings. The rotor, eccentric and slider of
   // each engine follow one crank angle. The same exhaust strokes feed its stack.
@@ -767,13 +982,13 @@
   const valveOpens=5.5, valveSeconds=4.2;
   const ventLevel=age=>pressureRamp((age-valveOpens)/.45)*(1-pressureRamp((age-valveOpens-valveSeconds+.8)/.8));
   const miningShelf=(parent,add,lite)=>{
-    const iron="#34454c", steel="#728381", bronze="#b68147", gold="#ebba76", soot="#232e34";
+    const iron="#233239", steel="#758886", bronze="#966435", gold="#d7a75e", soot="#181d23";
     const pack=g=>{g.fogPierce=.83;g.castShadow=false;return K.staticMesh(g);};
     const mount=(g,x,y,z)=>add(bank,pack(g),x,y,z);
     const plate=(x,y,z,r,thick,color)=>M.moved(M.turnedX(turned(0,0,0,
       [[0,0],[r,0],[r,thick],[0,thick]],color,lite?10:18,.65),Math.PI/2),x,y,z);
     const hoop=(x,y,z,r,thick,color)=>M.moved(M.turnedX(M.torus(r,thick,color,.64,lite?14:24,5),Math.PI/2),x,y,z);
-    const bank=add(parent,null,far+33,0,32);bank.rotation.y=-2.24;
+    const bank=add(parent,null,far+40,1.7,16);bank.rotation.y=-Math.PI/2;
     mount(BL.pokerIce.floe(lite),0,0,0);
     const deck=[box(0,-1.84,.6,31.9,.28,5.05,iron,.47)];
     for(let x=-15;x<=15;x+=2.5){
@@ -808,6 +1023,7 @@
       plate(-.635,0,.035,.10,.075,bronze),plate(.635,0,.035,.10,.075,bronze)));
     const slipper=pack(box(0,0,0,.30,.23,.18,steel,.64));
     const needle=pack(M.merge(box(0,.103,0,.024,.20,.015,soot,.65),plate(0,0,0,.033,.023,bronze)));
+    flywheel.tintedMetal=.71;fan.tintedMetal=.62;rod.tintedMetal=.71;slipper.tintedMetal=.6;
     // A single soft density map for the entire bank. Feathered lobes overlap as they
     // rise. Both renderers reuse the same bitmap, including in the single-file build.
     const steam=M.geometry();
@@ -906,7 +1122,7 @@
         p.push(turned(stackX,mouthY-.36,stackZ,[[.56,0],[.64,.11],[.64,.16],[.53,.23]],bronze,16,.64));
       }
       if(j<4)p.push(beam(x+2.68,foot+.7,z,x+3.63,foot+.7,z+(j%2?-.78:.78),.32,copper));
-      mount(M.merge(...p),0,0,0);
+      const casing=M.merge(...p);casing.tintedMetal=.55;mount(casing,0,0,0);
       const driven=add(bank,flywheel,axisX,axisY,wall+.20);
       const fans=[add(bank,fan,x+1.04,axisY,wall+.18),add(bank,fan,x+2.12,axisY,wall+.18)];
       const link=add(bank,rod,0,0,wall+.53),slide=add(bank,slipper,0,axisY,wall+.47);
@@ -924,7 +1140,8 @@
       liquid.scale.y=travel*(.19+.74*fill);
       meniscus.position.y=glassY+liquid.scale.y;
       for(let j=0;j<engines.length;j++){
-        const e=engines[j],t=calm?0:time,a=t*sources[j].speed+sources[j].phase;
+        const surge=age<12?Math.max(0,Math.min(5,age-3,12-age)):0;
+        const e=engines[j],t=calm?0:time+surge*.54,a=t*sources[j].speed+sources[j].phase;
         e.driven.rotation.z=a;e.fans[0].rotation.z=-a*2.3;e.fans[1].rotation.z=a*2.7+.81;
         const dx=.42*Math.cos(a),dy=.42*Math.sin(a),run=Math.sqrt(1.27**2-dy**2);
         e.slide.position.x=e.axisX+dx-run;
@@ -959,7 +1176,7 @@
         n.smokeOpacity=pressureRamp(u*16)*(1-u*u)*.95;
       }
     };
-    return {update,sources,ventLevel};
+    return {update,sources,ventLevel,vapour};
   };
   const booths=[], pitRadius=1.04;
   const fixtures=[{x:station.x,z:station.z,r:.55}];
@@ -1020,7 +1237,11 @@
   const wing=BL.pokerFloor.WEST_EXTENSION;
   const hall={x:-wing/2,z:0,hx:SILL.outer+wing/2,hz:SILL.endOuter};
   // The promenade joins the loggia inside both end posts. Keep a swept body between the sill and rail.
+  const liftGate=36.4;
   const promenadeClear=(ax,az,bx,bz,r)=>{
+    if(Math.min(ax,bx)>=inner+r && Math.max(ax,bx)<=liftGate-r &&
+      Math.min(az,bz)>=BL.pokerGalleryLifts.front-r-.3 && Math.max(az,bz)<-halfSpan+2)
+      return fixturesClear(ax,az,bx,bz,r);
     const limit=RAIL.x-.10-r;
     if(Math.min(ax,bx)<-limit-wing || Math.max(ax,bx)>limit || Math.max(Math.abs(az),Math.abs(bz))>RAIL.z-.10-r)return false;
     if(BL.pokerModels.crosses(ax,az,bx,bz,r,hall))return false;
@@ -1048,7 +1269,7 @@
         couples.push([first,second]);
       }
       for(let j=0;j<(lite?2:4);j++){
-        const z=side*(5.3+j*3.9);
+        const z=side*((side>0?7.7:5.3)+j*3.9);
         person(outer(z)-.97-(j%2)*.36,z,Math.PI/2+side*(.16+j*.055),
           j%2?guests[(j+(side+1))%guests.length]:cast[(j+(side+1))%cast.length],"rail",j*1.73+side);
       }
@@ -1103,7 +1324,6 @@
     const install = () => {
       const g=K.staticMesh(M.merge(...p));g.castShadow=false;add(root,g);p.length=0;
     };
-    S.addChild(root,BL.pokerVaultStairs.build());
     const floor=BL.pokerFloor.tiles(lite);
     // Reuse full-size casino marble. At the two chamfers only the outermost tile is tapered.
     const rows=14, dz=2*halfSpan/rows, columns=Math.ceil((far-inner)/4);
@@ -1136,16 +1356,20 @@
       p.push(beam(x,-.075,z,xx,-.075,zz,.065,brass));
     }
     p.push(apron);install();
-    const perimeter=[[RAIL.x,-halfSpan],...rim.slice(1,-1),[RAIL.x,halfSpan]],points=[];
+    const perimeter=[[liftGate,-halfSpan],...rim.slice(1,-1),[RAIL.x,halfSpan]],points=[];
     for(let i=0;i<perimeter.length-1;i++){
       const [x,z]=perimeter[i],[xx,zz]=perimeter[i+1],n=Math.ceil(Math.hypot(xx-x,zz-z)/3.4);
       for(let k=0;k<n;k++)points.push([x+(xx-x)*k/n,z+(zz-z)*k/n]);
     }
     points.push(perimeter[perimeter.length-1]);
+    // Leave the full four metres between the platform portal posts clear.
+    const gate=points.findIndex(([x,z])=>x===far && z>=2);
+    while(points[gate][1]<6)points.splice(gate,1);
+    points.splice(gate,0,[far,2],[far,6]);
     points.forEach(([x,z],i)=>{
       p.push(turned(x,.06,z,[[0,0],[.14,0],[.095,.10],[.055,.16],[.055,1.05],[.11,1.08],[.07,1.16],[0,1.18]],brass,lite?5:8,.3));
       if(i%2===1) p.push(terraceLamp(x,1.23,z));
-      if(!i)return;const [xx,zz]=points[i-1];
+      if(!i || i===gate+1)return;const [xx,zz]=points[i-1];
       for(const y of [.13,1.10])p.push(beam(x,y,z,xx,y,zz,y>1?.073:.06,edge));
       for (const level of [.22,.97]) p.push(beam(x,level,z,xx,level,zz,.025,brass));
       const ids=[[x,.19,z],[xx,.19,zz],[xx,1.03,zz],[x,1.03,z]].map(v=>M.pushVert(glass,...v));
@@ -1198,24 +1422,12 @@
       install();
     }
     p.push(beam(24.4,4.26,-4.6,24.4,4.26,4.6,.22,brass));
-    p.push(M.moved(M.turnedY(entranceSign("TERRACE"),-Math.PI/2),24.4,4.42,0));
-    // Brass compass in the marble marks the observation court from the threshold.
-    install();
-    const court=station.x-3.8;
-    for(const r of [2.7,2.84,3.38])p.push(ring(court,.075,0,r,.023,brass));
-    for(let i=0;i<16;i++){
-      const a=i*tau/16,r=i%4===0?2.65:i%2===0?1.93:1.12, star=M.geometry();
-      const point=(along,across)=>[court+along*Math.cos(a)-across*Math.sin(a),.081,along*Math.sin(a)+across*Math.cos(a)];
-      for(const side of [-1,1]){
-        const vertices=[point(.17,0),point(.52,side*.23),point(r,0)];
-        if(side<0)vertices.reverse();
-        M.face(star,vertices.map(v=>M.pushVert(star,...v)),BL.math.hexToRgb(side>0?edge:copper),{emissive:.28});
-      }
-      p.push(star);
-    }
+    const sign=entranceSign("TERRACE","CASINO");
+    sign.position.x=24.4;sign.position.y=4.42;sign.rotation.y=-Math.PI/2;
+    S.addChild(root,sign);
     install();
     const engines=miningShelf(root,add,lite);
-    const barService=service(root,add), guests=company(root,lite);
+    const barService=service(root,add,lite), guests=company(root,lite);
     const updateService=(t,calm,listener,fx,pressureAge=Infinity)=>{guests.update(t,calm,listener,fx);engines.update(t,calm,pressureAge);
       if(listener && contains(listener.root.position.x,listener.root.position.z))fire.update(calm?0:t);};
     const scope=mount(station); S.addChild(root,scope.root);
@@ -1244,5 +1456,5 @@
     for(const y of [-.43,-.13,.23,.60]){const r=y>.2?.165:.134;const band=turned(0,0,0,[[r,y],[r+.007,y+.016],[r,y+.044]],dark,16);S.addChild(pitch,S.createNode({geometry:M.turnedX(band,Math.PI/2)}));}
     const target=add(pitch,M.turnedX(tube,Math.PI/2));return {root,yaw,pitch,target,station};
   };
-  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,makeCocktail,bartender,counterZ,bar,mount,terraceLamp,entranceSign,build});
+  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,makeCocktail,bartender,minuetStock,minuetService,fillGlass,counterZ,bar,mount,terraceLamp,entranceSign,build});
 })();

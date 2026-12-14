@@ -1,11 +1,11 @@
-// Duels on the island (duel-rules.js, worker/src/duel.js): pick another player (a click on their Ooga, or Duel under
-// their name in Online Oogas) and challenge them, or land a blow on them, which challenges them too; once they accept
-// (or hit back) a flag goes up halfway between you and both rifles are filled; after a countdown shown large, each blow
-// you land with your own weapons is told to the room, which keeps both bars and names the winner. Both bars stand over
-// the duelists' heads on every page. A blow taken flashes the screen's edge red and points an arrow at where it came
-// from. The loser stands stunned STUN_MS under circling birds (the crew's own stun for the visitor's Ooga; over another
-// page's, and across the visitor's own first-person view, birds drawn on the overlay), and both read how it ended in
-// large letters.
+// Duels on the island (duel-rules.js, worker/src/duel.js): pick another player (a click on their Ooga, or Duel in
+// their profile, opened from their name in Online Oogas) and challenge them, or land a blow on them, which
+// challenges them too; once they accept (or hit back) a flag goes up halfway between you and both rifles are
+// filled; after a countdown shown large, each blow you land with your own weapons is told to the room, which keeps
+// both bars and names the winner. Both bars stand over the duelists' heads on every page. A blow taken flashes the
+// screen's edge red and points an arrow at where it came from. The loser stands stunned STUN_MS under circling
+// birds (the crew's own stun for the visitor's Ooga; over another page's, and across the visitor's own first-person
+// view, birds drawn on the overlay), and both read how it ended in large letters.
 // Stray more than RADIUS from the flag for OUT_MS and you forfeit; Yield gives up.
 // `create` once a hub visit: `update(dt)` each frame after the crew, `draw(ctx, project)` in the overlay after the
 // nameplates, `shot(cave, from, to)` and `swing(cave, charge)` from the crew's hooks, `tap(ray)` for a click in the
@@ -659,7 +659,7 @@
 
   BL.duel = {
     create, birds,
-    // For Online Oogas: whether a player can be challenged from here, and the challenge.
+    // For a player's profile: whether they can be challenged from here, and the challenge.
     offered: (id) => !!active && !!BL.net.state.duel && id !== BL.net.state.selfId,
     challenge: (id) => active ? active.challenge(id) : false,
     get active() { return active; },

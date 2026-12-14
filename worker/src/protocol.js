@@ -445,6 +445,14 @@ export const parseClientMessage = (text) => {
     if (!finite(x) || !finite(y) || !finite(z) || !finite(yaw)) return null;
     if (Math.abs(x) > BOUND_XZ || Math.abs(z) > BOUND_XZ || y < BOUND_Y_MIN || y > BOUND_Y_MAX) return null;
     const pose = { t: "pose", x: round(x), y: round(y), z: round(z), yaw: round(Math.atan2(Math.sin(yaw), Math.cos(yaw))) };
+    // Presentation only. The player's feet still govern every interaction.
+    if (msg.pet !== undefined) {
+      const a = msg.pet;
+      if (!Array.isArray(a) || a.length !== 5 || !a.every(finite)
+        || Math.abs(a[0]) > BOUND_XZ || Math.abs(a[2]) > BOUND_XZ || a[1] < BOUND_Y_MIN || a[1] > BOUND_Y_MAX
+        || Math.abs(a[3]) > 3.142 || Math.abs(a[4]) > 1.571) return null;
+      pose.pet = a.map(round);
+    }
     if (msg.g !== undefined) {
       const g = msg.g;
       // Bits: airborne, biped, climbing, running, lab stance, office stance, sleeping. These
@@ -461,6 +469,10 @@ export const parseClientMessage = (text) => {
     if (msg.j !== undefined) {
       if (!Number.isInteger(msg.j) || msg.j < 0 || msg.j > 7) return null;
       if (msg.j) pose.j = msg.j;
+    }
+    if (msg.f !== undefined) {
+      if (!Number.isInteger(msg.f) || msg.f < 0 || msg.f > 100) return null;
+      if (pose.j && msg.f < 100) pose.f = msg.f;
     }
     if (msg.w !== undefined) {
       if (!Number.isInteger(msg.w) || msg.w < 0 || msg.w > 255) return null;
