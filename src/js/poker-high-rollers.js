@@ -869,7 +869,10 @@
     const lit=add(push,chevron("#c5ffff",1),0,0,.029);
     lit.visible=false;
     lower.wear.bend("R",0);lower.poseManaged(1,x+postX,0,z+half+.75,-.48,0,false,true);
-    let intercept=0,lastGrab=0,lastPress=0,returnAt=null;
+    // `intercept` runs 0 (at his post) to 1 (across the door) at INTERCEPT_RATE a second, eased in and out, and `guardX`
+    // follows the visitor along the door at no more than SIDESTEP m/s, so he steps across rather than lunging.
+    const INTERCEPT_RATE=.8,SIDESTEP=1.6;
+    let intercept=0,guardX=NaN,lastGrab=0,lastPress=0,returnAt=null;
     const look={headYaw:0};
     // Face the destination before stepping. If another visitor approaches, steer to the
     // doorway from the guard's current position. Finish the turn in place at the post.
@@ -892,9 +895,12 @@
       const press=callTime<0?0:easePress(callTime/.70)*(1-easePress((callTime-.92)/.78));
       lit.visible=callTime>=.70;
       push.position.z=.048-.014*(press===1?1:0);
-      const prev=intercept,next=prev+Math.sign(Number(block)-prev)*Math.min(Math.abs(Number(block)-prev),dt*2.4);
-      intercept=next;
-      const stopX=Math.max(.7-doorHalf,Math.min(doorHalf-.7,visitorX-x)),px=x+postX+(stopX-postX)*next,pz=z+half+.75-.42*next;
+      const prevK=intercept,nextK=prevK+Math.sign(Number(block)-prevK)*Math.min(Math.abs(Number(block)-prevK),dt*INTERCEPT_RATE);
+      intercept=nextK;
+      const prev=prevK*prevK*(3-2*prevK),next=nextK*nextK*(3-2*nextK);
+      const wantX=Math.max(.7-doorHalf,Math.min(doorHalf-.7,visitorX-x));
+      guardX=Number.isFinite(guardX)?guardX+Math.sign(wantX-guardX)*Math.min(Math.abs(wantX-guardX),dt*SIDESTEP):wantX;
+      const stopX=guardX,px=x+postX+(stopX-postX)*next,pz=z+half+.75-.42*next;
       const dx=visitor.x-px,dz=visitor.z-pz,d2=dx*dx+dz*dz,yaw=-.48*(1-next);
       if(shaft && now<shaft.release)returnAt=shaft.release;
       if(grab || press || !shaft && returnAt!==null && now<returnAt)returnAt=null;

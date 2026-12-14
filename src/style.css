@@ -13154,6 +13154,39 @@ body[data-raid-mirror] #overlay {
   #roller-warning:not([hidden]) { animation: roller-warning-pulse 1s ease-in-out 5; }
   @keyframes roller-warning-pulse { 50% { border-color: #ffdfd9; box-shadow: 0 5px 18px #18000499, 0 0 44px 6px #ff001d; } }
 }
+/* The visitor's own blackjack result, in the High Rollers warning's shape: red for a loss, green for a win, gold for a
+   blackjack, stone for a push or a surrender. It points nothing out and takes no input, so it pulses three times and goes. */
+#bj-callout {
+  --tone: #d3091b; --deep: #88000d; --deeper: #5d0009; --edge: #ff7972; --glow: #ff001d; --shade: #460005;
+  position: fixed; z-index: 8; inset-inline: 0; margin-inline: auto; top: max(10vh, calc(env(safe-area-inset-top) + 64px));
+  width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; pointer-events: none;
+  align-items: center; gap: 18px; padding: 14px 20px; border-radius: var(--ui-r); border: 2px solid var(--edge);
+  background: linear-gradient(110deg, var(--tone), var(--deep) 65%, var(--deeper)); color: white;
+  font: 600 clamp(14px, 1.2vw, 18px)/1.3 var(--ui-font); text-shadow: 0 1px 3px var(--shade);
+  box-shadow: 0 5px 18px #000a, 0 0 26px color-mix(in srgb, var(--glow) 70%, transparent);
+}
+#bj-callout[data-tone="win"] { --tone: #1d9a4c; --deep: #0b5d2c; --deeper: #06401e; --edge: #7ee0a2; --glow: #22c55e; --shade: #032712; }
+#bj-callout[data-tone="gold"] { --tone: #e0a915; --deep: #9b6a06; --deeper: #6c4703; --edge: #ffe08a; --glow: #ffc21a; --shade: #3d2600; }
+#bj-callout[data-tone="even"] { --tone: #6b6460; --deep: #463f3b; --deeper: #312b28; --edge: #c9bfb6; --glow: #b9aea4; --shade: #1a1513; }
+#bj-callout:not([hidden]) { display: flex; }
+#bj-callout::before { content: ""; position: fixed; inset: 0; z-index: -1; box-shadow: inset 0 0 9vmin color-mix(in srgb, var(--glow) 50%, transparent); }
+#bj-callout svg { flex: none; width: 44px; }
+#bj-callout strong { display: block; text-transform: uppercase; font-size: 1.72em; line-height: 1.1; font-weight: 900; margin-bottom: 4px; }
+#bj-callout .bj-callout-chips {
+  flex: none; min-width: 6em; padding-left: 16px; border-left: 1px solid #ffffff73; text-align: center;
+  text-transform: uppercase; letter-spacing: .05em; font-size: .74em; font-weight: 800;
+}
+#bj-callout .bj-callout-chips b { display: block; font-size: 3.45em; line-height: 1; font-variant-numeric: tabular-nums; text-transform: none; white-space: nowrap; }
+@media (max-width: 560px), (max-height: 480px) {
+  #bj-callout { gap: 10px; padding: 10px 12px; font-size: 13px; }
+  #bj-callout svg { display: none; }
+  #bj-callout strong { font-size: 1.38em; }
+  #bj-callout .bj-callout-chips { padding-left: 10px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #bj-callout:not([hidden]) { animation: bj-callout-pulse 1s ease-in-out 3; }
+  @keyframes bj-callout-pulse { 50% { border-color: #fff; box-shadow: 0 5px 18px #000a, 0 0 44px 6px var(--glow); } }
+}
 #poker .poker-carry { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); transform: translateX(-50%); z-index: 6; width: min(360px, calc(100vw - 32px)); box-sizing: border-box; padding: 12px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: var(--ui-glass); box-shadow: 0 8px 22px #0007; pointer-events: auto; text-align: center; }
 @media (pointer: coarse) { .poker-open-key { display: none; } }
 .poker-carry-hint { margin: 0 0 10px; line-height: 1.3; font-size: 14px; font-weight: 750; color: var(--pk-bright); }
