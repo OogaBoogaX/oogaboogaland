@@ -1,14 +1,15 @@
-// The Ember Den's western Christmas tree, an ode to the Arizona Bitcoiners: a second December tree in the far west
-// corner, diagonally across the floor from the display's main tree (poker-holiday.js) and well under its height. Green tiers in a whiskey barrel, red bandanas knotted evenly
+// The Ember Den's western Christmas tree, an ode to the Arizona Bitcoiners: a second December tree in the west
+// arrival corner, across the Bifröst entrance from the display's main tree (poker-holiday.js) and well under its height. Green tiers in a whiskey barrel, red bandanas knotted evenly
 // round the branch tips, strings of white lights, western ornaments (hats, boots, guitars, stars, chaps,
 // tumbleweeds, cacti, cowboys, cowgirls, horses, horseshoes, lassos) and a sheriff's star on top.
 // Decoration only: scene-scoped cached geometry (`M.cached`), and one footprint the floor's `walkable` keeps clear.
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models;
-  // The far west corner, across the floor from the arrival corner's main tree; the tree turns to face the room's centre.
+  // Mirror the main fir across Bifröst and face the greeting into the hall.
   // SCALE 1.6 brings the star's tip to about 7.8 m. `FOOT` is its box for the floor's `walkable` and the crowd's lattice.
-  const POS = { x: -26.3, z: -32.2 }, SCALE = 1.6, RADIUS = 1.75 * SCALE;
+  const diamond = BL.pokerFloor.ARRIVAL_DIAMOND;
+  const POS = { x: -diamond.x, z: diamond.z }, SCALE = 1.6, RADIUS = 1.75 * SCALE;
   const FOOT = Object.freeze({ x: POS.x, z: POS.z, hx: 2.2, hz: 2.2 });
   const YAW = Math.atan2(-POS.x, -POS.z);
   const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));

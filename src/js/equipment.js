@@ -12,6 +12,7 @@
   const READY = Promise.resolve(true), FAILED = Promise.resolve(false), RETRY_MS = [1000, 4000, 15000, 30000];
   let account = 0, epoch = 0, reading = null, geometryEpoch = 0, intent = 0, retryTimer = 0, wardrobeLoad = null, wardrobeRetryAt = 0;
   const WARDROBE = BL.equipmentWardrobe;
+  let savedWardrobe = null;
   // The wardrobe as this page knows it: a choice whose item this page has never heard of (a newer deploy's) is the
   // character's own look here, never a reason to refuse the rest.
   const wardrobeOf = (value) => {
@@ -40,6 +41,8 @@
   const emit = () => { notice(); for (const fn of subscribers) fn(state); };
   const adopt = (r) => {
     if (!record(r) || r.revision < state.record.revision) return false;
+    // A pet-only save must also carry slots added since this page loaded, even ones it cannot draw.
+    savedWardrobe = r.wardrobe || null;
     state.record = { ...r, size: sizeOf(r), wardrobe: wardrobeOf(r.wardrobe) };
     ensure(r.selection);
     if (!wardrobeReady(state.record.wardrobe)) loadWardrobe();
@@ -153,6 +156,17 @@
   };
   const accept = () => state.record.update ? save(state.record.update) : Promise.resolve(false);
   const decline = () => state.record.update ? write({ decline: state.record.update.version }) : Promise.resolve(false);
+  // Only the owner's page can return an older species choice to Original. Capture the choice before
+  // looking up a publication or downloading its file. A later save wins, here or in another tab.
+  const onPetPublication = (character) => {
+    if (!account || !state.supported || state.busy || !state.record.wardrobe?.pet?.species || BL.net.ownCharacter() !== character) return null;
+    const own = epoch, ticket = intent, revision = state.record.revision, wardrobe = savedWardrobe;
+    return () => {
+      if (own !== epoch || ticket !== intent || revision !== state.record.revision || BL.net.ownCharacter()?.handle !== character.handle) return;
+      const { pet, ...rest } = wardrobe;
+      return write({ wardrobe: Object.keys(rest).length ? rest : null }, revision);
+    };
+  };
   const receive = (msg) => {
     if (!state.supported || !msg || msg.t !== "equipment") return;
     if (msg.kind === "snapshot") {
@@ -232,11 +246,11 @@
     const id = net.me ? net.me.id : 0, supported = net.equipment === true;
     if (id !== account || supported !== state.supported) {
       account = id; epoch++; intent++; reading = null;
-      state.supported = supported; state.record = EMPTY; state.busy = false; state.error = "";
+      state.supported = supported; state.record = EMPTY; savedWardrobe = null; state.busy = false; state.error = "";
       remotes.clear(); loading.clear(); clearTimeout(retryTimer); retryTimer = 0; emit();
       if (account && supported) refresh();
     }
   });
-  BL.equipment = { state, refresh, save, accept, decline, receive, applyLocal, applyRemote, clear, wardrobeReady, loadWardrobe: () => { wardrobeRetryAt = 0; loadWardrobe(); return wardrobeLoad; },
+  BL.equipment = { state, refresh, save, accept, decline, receive, onPetPublication, applyLocal, applyRemote, clear, wardrobeReady, loadWardrobe: () => { wardrobeRetryAt = 0; loadWardrobe(); return wardrobeLoad; },
     subscribe: (fn) => { subscribers.add(fn); return () => subscribers.delete(fn); } };
 })();

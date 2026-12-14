@@ -59,7 +59,7 @@
   const STATE_LED = { working: 0, chilling: 3, sleeping: 1 };
 
   // One visit's state: made in enter(), dropped in leave().
-  let renderer, game, world, go, testBananas, root, camera, lab, hud, hooks, input, pilot, fx, pile, crew, pulseNodes, agent, agentPlay;
+  let renderer, game, world, go, root, camera, lab, hud, hooks, input, pilot, fx, pile, crew, pulseNodes, agent, agentPlay;
   let stateTimer = 0, unsubscribeActivity = null, dust = null, remotes = null, footsteps = null;
   const NO_ACTORS = [];
   const propTargets = [];
@@ -313,10 +313,6 @@
   const demoTip = (sats) => {
     if (!donations.real) onDonation({ id: `demo-${Date.now()}`, sats, handle: game.state.handle, message: game.state.message, at: Date.now() });
   };
-  const addTestBananas = (amount) => {
-    pile.deliverBananas(amount);
-    hud.toast(`+${amount} test bananas`);
-  };
   const resetDemo = () => {
     game.resetAll();
     location.reload();
@@ -331,15 +327,11 @@
     }
     // N spins a driven Ooga's nunchaku, C changes the colourway of one built with two.
     if (BL.controls.matches(e, "twirl") && !e.repeat && crew.twirl()) return;
-    if (BL.controls.matches(e, "tint") && !e.repeat && crew.toggleTint(crew.player)) return;
+    // The driven Ooga's signature key (C, or its own) plays its signature (crew.js `signatureMatch`); the director
+    // passes B on for one that chose it (`ownKey`).
+    if (BL.crew.signatureMatch(e, crew.player)) { if (!e.repeat) crew.signature(); return; }
     if (BL.controls.matches(e, "swapWeapon")) pilot.weaponAction("weapon-toggle");
     if (BL.controls.matches(e, "attack")) pilot.weaponAction("weapon-fire");
-    if (e.key === "b" || e.key === "B") addTestBananas(testBananas);
-    if (e.key === "l" || e.key === "L") demoTip(120000);
-    if (e.key === "p" || e.key === "P") {
-      world.level = Math.max(world.level, pile.slots.length);
-      pile.syncPile(true);
-    }
     const digit = parseInt(e.key, 10);
     if (digit >= 1 && digit <= 9) {
       const contributor = contributors.roster[digit - 1];
@@ -353,7 +345,7 @@
   };
 
   const enter = (ctx) => {
-    ({ renderer, game, world, go, testBananas, agentPlay } = ctx);
+    ({ renderer, game, world, go, agentPlay } = ctx);
     camera = createCamera({ fov: 48, near: 0.25, far: 60 });
     root = createNode();
     lab = models.labRoom({ half: ROOM_HALF });
@@ -531,6 +523,7 @@
     voiceZone: "lab.hall",
     micKey: true,
     id: "lab", enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, leave, stats, liveGeometry,
+    ownKey: e => BL.crew.signatureMatch(e, crew?.player),
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null, summonAgent: null,
     get inMotion() {
       return pile.inMotion || fx.inMotion;
@@ -541,7 +534,7 @@
     const H = BL.controlsHelp, help = pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon"]), player = pilot.player;
     if (!touch && player) {
       if (!pilot.birdsEye && player.traits.nunchaku && player.state !== "sleeping" && !player.camp.burning && !player.camp.rolling) help.rows.push(H.row(BL.controls.shortcutKeys("twirl"), "Twirl nunchaku"));
-      if (player.tint) help.rows.push(H.row(BL.controls.shortcutKeys("tint"), "Change colourway"));
+      if (BL.crew.signatureOf(player)) help.rows.push(H.row([BL.crew.signatureKey(player)], BL.crew.SIGNATURES[BL.crew.signatureOf(player)]));
     }
     help.title = "Lab · " + help.title; return help;
   };

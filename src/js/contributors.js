@@ -243,7 +243,13 @@
     }
     for (const notify of listeners) notify();
   };
-  const voiceFor = (name) => BL.characters.get(name)?.voice || null;
+  // An Ooga's lines: the sayings its owner saved in its Character Profile (profile-island.js, `BL.profileSayings`) in
+  // place of its file's idle lines, keeping its file's poke; with none saved, its file's own.
+  const voiceFor = (name) => {
+    const own = BL.characters.get(name)?.voice || null, saved = BL.profileSayings && BL.profileSayings.get(String(name).toLowerCase());
+    if (!saved) return own;
+    return saved.length ? { poke: own ? own.poke : saved[0], idle: saved } : null;
+  };
   // The look an Ooga is built from (characters.js `traitsFor`, which Ooga Chat's 3D view shares), named here as the
   // roster names it.
   const traitsFor = (name) => BL.characters.traitsFor(name, byName.get(name.toLowerCase())?.display);

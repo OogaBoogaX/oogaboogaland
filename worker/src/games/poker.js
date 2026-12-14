@@ -29,8 +29,8 @@
 // the rules' snapshot (`stateFor`), never put in the rules, so it bumps no version and voids no move in flight.
 //
 // A page sends `sit { seat }` (signed in only; an empty chair at once, a hand under way or not, as is an NPC's who is out of
-// the hand; one playing it, at the next one's start), `stand` (at once unless dealt into the hand under way, else at the next hand's
-// start, its remaining turns checked or folded at once, until a `sit` takes it back), `refill` (back to the table's starting stack between hands) and `act { a, n, h, v }` (fold, check, call, or raise to `n`, in hand
+// the hand; one playing it, at the next one's start), `stand` (release the seat and cash out at once, folding any hand
+// in play and leaving committed chips in its pot), `refill` (back to the table's starting stack between hands) and `act { a, n, h, v }` (fold, check, call, or raise to `n`, in hand
 // `h`, chosen at the table's version `v`). An act whose version is not the table's now is refused, so a repeated tap or a
 // late message never plays a later turn (the seat that closes a street often opens the next); the page hears a refusal
 // as the state again with `you.ack` set to that version, and holds its buttons until then. One token bucket, POKER.
@@ -42,7 +42,7 @@
 //
 // Time (#959 part 12): every turn has an action clock (ACTION_MS) and, behind it, the player's time bank (BANK_MS,
 // carried between hands, BANK_REFILL_MS back every BANK_EVERY hands), drawn on only if their page is connected when the
-// action clock runs out. A clock that runs out checks if it may, else folds. An NPC decides at its turn's start with the rules' `botAction`, which reads only its own seat's view, and
+// action clock runs out. A clock that runs out checks if it may, else folds. An NPC decides at its turn's start with the rules' `botAction` (at a high roller table, `hr-p`, its table mind's `decide`, poker-mind.js), which reads only its own seat's view, and
 // acts after a think time drawn for the spot, always inside its action clock. Hands come HAND_GAP_MS apart. All of it
 // runs only while a page follows the table (`running`). With nobody connected the host keeps no timer. A hand with
 // nobody but NPCs dealt in sleeps where it stood, and its clocks carry on from there when someone comes back. A hand a
@@ -51,8 +51,9 @@
 // alarm is set. A page that comes back finds the clocks where they would have been.
 //
 // Kept tables: a public table someone opens (`openTable`) is `kept`. Its last player gone, it keeps its rules and its
-// NPCs' chips, and its NPCs play on, on alarms while nobody follows it (`wakeAt`), for as long as the island room says
-// anyone is in the Ember Den (`den`, asked by game-host.js on each of those alarms). The next to sit hosts it as it
+// NPCs' chips, and sleeps where it stood while nobody follows it, as an NPC-only hand does: a table nobody watches
+// plays nothing, since every alarm it played on was a billed wake. Every DEN_CHECK_MS an alarm asks the island room
+// whether anyone is still in the Ember Den (`den`, game-host.js), and nothing else. The next to sit hosts it as it
 // stands. With nobody in the Ember Den and nobody seated, it goes back to the practice tables' own (`unkeep`).
 //
 // Chips: free, one total a player, kept in the Worker's database (poker-bank.js) between sessions and across tables. The
@@ -95,16 +96,19 @@
 import "../../../src/js/math.js";
 import { privateVenues } from "../poker-suites.js";
 import "../../../src/js/poker-rules.js";
+import "../../../src/js/poker-mind.js";
 import "../../../src/js/poker-carry.js";
 import { createPlay } from "./poker-play.js";
 import { BIG, FREE, run, IDLE_MS, LINE } from "./poker-bank.js";
 
-const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry;
+const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry, MIND = globalThis.BL.pokerMind;
 /** The floor's tables: the rules' one count of them (poker-rules.js `TABLES`). */
 export const TABLE_COUNT = RULES.TABLES;
 export const VENUES = Object.freeze(Array.from({ length: TABLE_COUNT }, (_, i) => `table-${i + 1}`));
 const SEATS = RULES.SEATS, BUY_IN = RULES.BUY_IN, MAX_STACK = 1000000000;
 export const TICK_MS = 500, ACTION_MS = 15000, BANK_MS = 30000, BANK_REFILL_MS = 5000, BANK_EVERY = 5;
+// How often a kept table nobody follows asks whether anyone is still in the Ember Den.
+export const DEN_CHECK_MS = 5 * 60000;
 export const HAND_GAP_MS = RULES.PACES[0] * 1000, FIRST_DEAL_MS = 2000, AWAY_MS = 30000, SIT_OUT_MS = 600000, EMPTY_MS = 120000, SETUP_MS = 60000, DEBTS = 4;
 // An NPC's think time by the spot, ms (#959): an easy fold or check, a call, and a raise, an all in or a river call;
 // now and then a tank on a big spot. Every range ends inside ACTION_MS, so no NPC ever times out.
@@ -119,7 +123,7 @@ const styleOf = (v) => Number.isInteger(v) && v >= 0 && v < RULES.STYLES ? v : -
 const NONE = -2, ANY = -1;
 
 /** A page's message as a table reads it: false for one that is not a message at all, null for one to ignore. */
-const parse = (m) => {
+const parse = (m, high = false) => {
   if (!m || typeof m !== "object" || Array.isArray(m) || typeof m.t !== "string") return false;
   // A sit may say whether to post the big blind or wait for it (poker-rules.js `PLANS`); `plan` changes that while waiting.
   if (m.t === "sit") return { t: "sit", seat: Number.isInteger(m.seat) && m.seat >= 0 && m.seat < SEATS ? m.seat : ANY, plan: m.plan === "wait" || m.plan === "look" ? m.plan : "post", style: styleOf(m.style) };
@@ -127,11 +131,12 @@ const parse = (m) => {
   if (m.t === "setup") {
     if (!Number.isInteger(m.blinds) || m.blinds < 0 || m.blinds >= RULES.BLINDS.length || !ACT_CHOICES.includes(m.act)
       || !Number.isInteger(m.bots) || m.bots < 0 || m.bots > CARRY.NPC_MAX) return null;
-    if (!RULES.STACKS.includes(m.stack)) return null;
+    if (!(high ? RULES.HIGH_STACKS : RULES.STACKS).includes(m.stack)) return null;
     // (`pace`, the time between hands, one of the rules' PACES; an older page names none and leaves it)
     return { t: "setup", blinds: m.blinds, act: m.act, bots: m.bots, stack: m.stack, ...(Number.isInteger(m.pace) && m.pace >= 0 && m.pace < RULES.PACES.length ? { pace: m.pace } : null) };
   }
   if (m.t === "plan") return m.plan === "post" || m.plan === "wait" ? { t: "plan", plan: m.plan, chips: Number.isSafeInteger(m.chips) && m.chips > 0 && m.chips <= MAX_STACK ? m.chips : 0 } : null;
+  if (m.t === "stand" && m.h !== undefined) return Number.isSafeInteger(m.h) && m.h >= 0 ? { t: "stand", h: m.h } : null;
   if (m.t === "balance" || m.t === "stand" || m.t === "refill" || m.t === "sitout" || m.t === "back" || m.t === "walk" || m.t === "show" || m.t === "deal") return { t: m.t };
   if (m.t === "move") return Number.isInteger(m.seat) && m.seat >= 0 && m.seat < RULES.SEATS ? { t: "move", seat: m.seat } : null;
   if (m.t === "act") {
@@ -153,8 +158,17 @@ const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, allVenues.indexOf(venue));
   // With racks: chips of a person's own that do not fit on the felt under TABLE_MAX wait beside it (poker-rules.js).
+  const high = venue?.startsWith("hr-p"), blinds = high ? RULES.HIGH_BLINDS : RULES.BLINDS;
+  const defaultStack = high ? RULES.HIGH_STACKS[0] : BUY_IN;
   const rules = RULES.create({ racks: true, draw: true });
+  // A high roller table's NPCs play from its own memory of everyone at it (poker-mind.js); the others keep the rules' own.
+  const mind = high ? MIND.create() : null;
+  if (mind) rules.watch(mind.hear);
   CARRY.preseat(rules, index);
+  if(high){
+    rules.setStack(defaultStack);rules.setBlinds(...blinds[0]);
+    for(const p of rules.snapshot().seats)if(p?.bot)rules.rebuy(p.id,defaultStack);
+  }
   // Account id → { id, seatId, name, connected, awayAt, stack (while standing), bank, hands, standing, forgotten, pending }.
   const people = new Map();
   // Account id → its record to write (null to drop it), taken by the host (`accountWrites`), and the changes to players'
@@ -172,7 +186,7 @@ const create = (now, env, name = "") => {
   // (`applied`: the count last seated; `bots` over it, the host has asked for more since, still to be seated)
   // (`awaiting`: when the first person sat at a table of NPCs alone, any hand under way ended for them, and nothing is
   // dealt until its host chooses the rules; the time the wait began, 0 for no wait)
-  const setup = { host: 0, blinds: 0, act: ACT_DEFAULT, bots: -1, stack: BUY_IN, pace: 0, reset: false, awaiting: 0, applied: -1, opening: false, due: 0, kept: false };
+  const setup = { host: 0, blinds: 0, act: ACT_DEFAULT, bots: -1, stack: defaultStack, pace: 0, reset: false, awaiting: 0, applied: -1, opening: false, due: 0, kept: false };
   // (`kept`: a public table someone has opened stays as it was made, its rules and its NPCs' chips, after its last player
   // has gone, its NPCs playing on, until nobody is left in the Ember Den (`den`, from the island room): then it resets)
   const keepable = VENUES.includes(venue);
@@ -239,7 +253,7 @@ const create = (now, env, name = "") => {
   const draw = (q, chips) => {
     // (nor any more while the database is too far behind to have paid in their last few)
     if (q.want || (debts.get(q.id) || []).length >= DEBTS) return false;
-    const s = seatFor(q), have = s.stack + (s.rack || 0) + q.due, least = RULES.buyRange(setup.stack, RULES.BLINDS[setup.blinds][1])[0];
+    const s = seatFor(q), have = s.stack + (s.rack || 0) + q.due, least = RULES.buyRange(setup.stack, blinds[setup.blinds][1])[0];
     const want = Math.min(setup.stack, Math.max(least, chips || setup.stack)) - have;
     if (want <= 0) return false;
     q.op++; q.want = want;
@@ -376,7 +390,7 @@ const create = (now, env, name = "") => {
   // The table as it was made: its rules the practice tables' own and its NPCs theirs, from the next time no hand plays.
   const unkeep = () => {
     setup.kept = false;
-    setup.host = 0; setup.blinds = 0; setup.act = ACT_DEFAULT; setup.bots = -1; setup.stack = BUY_IN; setup.pace = 0; setup.reset = true; setup.awaiting = setup.due = 0; setup.opening = false;
+    setup.host = 0; setup.blinds = 0; setup.act = ACT_DEFAULT; setup.bots = -1; setup.stack = defaultStack; setup.pace = 0; setup.reset = true; setup.awaiting = setup.due = 0; setup.opening = false;
     applySetup();
   };
   // One table has one host, however many sit down at once: the first whose sit the server takes. With someone else here
@@ -402,7 +416,7 @@ const create = (now, env, name = "") => {
     if (rules.playing) return;
     const asked = setup.bots > setup.applied;
     setup.applied = setup.bots;
-    const [small, big] = RULES.BLINDS[setup.blinds];
+    const [small, big] = blinds[setup.blinds];
     rules.setBlinds(small, big);
     if (setup.bots < 0) {
       // The last host gone: the NPCs a host added, and any holding other than a buy-in, leave, once, and the practice
@@ -425,7 +439,8 @@ const create = (now, env, name = "") => {
   };
   const standUp = (q) => {
     const stack = stackOf(q);
-    rules.leave(q.seatId);
+    if (rules.playing) rules.quit(q.seatId);
+    else rules.leave(q.seatId);
     pay(q, stack);
     q.standing = false; q.walking = false; q.out = 0; q.outAt = 0; q.look = false; q.moveTo = -1;
     if (q.id === setup.host) rehost();
@@ -524,6 +539,8 @@ const create = (now, env, name = "") => {
   const topUps = () => { for (const q of people.values()) if (q.due && seatOf(q) >= 0) { const got = q.due; q.due = 0; rules.topUp(q.seatId, got, setup.stack); } };
   const handEnded = (now) => {
     live = false;
+    // An empty table may never deal again. Apply a reset deferred by its last hand now.
+    if (setup.reset) applySetup();
     topUps();
     // (a runout's waits come before the result is shown, so the gap is counted past them: the result gets its time)
     nextHandAt = now + RULES.PACES[setup.pace] * 1000 + shown.paused;
@@ -545,7 +562,8 @@ const create = (now, env, name = "") => {
     if (!who) return;
     if (who.bot) {
       decision.a = "";
-      RULES.botAction(proxy, who.id);
+      if (mind) { const d = mind.decide(rules, who.id); if (d) { decision.a = d.action; decision.n = d.amount || 0; } }
+      else RULES.botAction(proxy, who.id);
       const view = rules.snapshot(who.id), l = view.legal, own = view.seats[view.turn];
       const big = decision.a === "raise" || decision.a === "call" && (l.call >= own.stack || view.board.length === 5);
       const range = decision.a === "fold" || decision.a === "check" ? THINK_EASY : big ? Math.random() < TANK_CHANCE ? TANK : THINK_BIG : THINK_CALL;
@@ -754,11 +772,22 @@ const create = (now, env, name = "") => {
         rules.choose(q.seatId, m.plan);
         return true;
       }
-      if (m.t === "stand") {
+      if (m.t === "stand" || m.t === "suite-evict") {
+        // A suite host revoking access cannot force another player's hand to forfeit.
+        // Their socket closes now. The table checks or folds on turn and cashes out after the hand.
+        if (m.t === "suite-evict" && dealtIn(q)) {
+          q.standing = true;
+          if (turn.id === q.seatId) turn.dueAt = at;
+          return true;
+        }
         if (!seated) { const asked = q.pending !== NONE; q.pending = NONE; return asked; }
-        if (!dealtIn(q)) { still(() => standUp(q)); dealNow(at); return true; }
-        q.standing = true;
-        if (turn.id === q.seatId) turn.dueAt = at;
+        const before = rules.snapshot(null);
+        if (m.h !== undefined && m.h !== before.hand) return true;
+        standUp(q);
+        const after = rules.snapshot(null);
+        if (before.turn === after.turn && before.phase === after.phase && turn.version === before.version) turn.version = after.version;
+        afterChange(at);
+        dealNow(at);
         return true;
       }
       // A hand over with the player's cards face down: they may show them to the table (the rules' `show`).
@@ -782,7 +811,7 @@ const create = (now, env, name = "") => {
         return true;
       }
       // Sitting out to walk the Ember Den, the seat held SIT_OUT_MS (`keptOut`): at once between hands; in one, the hand
-      // given up as a stand's is (checked where it may be, else folded, at once on its turn: `walking`) and the seat
+      // checked where it may be, else folded, at once on its turn (`walking`), and the seat
       // sat out from the next deal.
       if (m.t === "walk") {
         if (!seated || q.look) return false;
@@ -827,7 +856,7 @@ const create = (now, env, name = "") => {
       for (let guard = 0; guard < 64; guard++) {
         if (!rules.playing) {
           // Woken with nobody here (`wakeAt`): the hand is over, and no other is dealt.
-          if (!connected && !(setup.kept && den)) break;
+          if (!connected) break;
           // A host gone while choosing the rules stands, their chair left empty: the choice passes to the person seated
           // longest (`rehost`), or with nobody seated the table is its NPCs' again. Nothing is dealt until a host chooses.
           if (setup.awaiting) {
@@ -853,6 +882,8 @@ const create = (now, env, name = "") => {
           afterChange(at);
           continue;
         }
+        // (a hand nobody but NPCs is dealt into sleeps while nobody follows the table, even woken for the den's check)
+        if (!connected && !peopleInHand()) break;
         syncTurn(at);
         if (turn.seat < 0 || at < turn.dueAt) break;
         if (!play(at)) continue;
@@ -885,13 +916,9 @@ const create = (now, env, name = "") => {
     /** When a hand a person is dealt into next comes due while nobody follows the table, or a seat is let go there (the host's alarm), else 0. */
     wakeAt(at) {
       if (connected) return 0;
-      // (a kept table plays on while anyone is in the Ember Den: its next turn or deal)
-      if (setup.kept && den && !setup.awaiting) {
-        if (!rules.playing) return Math.max(Math.min(nextHandAt || at, releaseAt()), 1);
-        syncTurn(at);
-        return Math.max(Math.min(turn.seat >= 0 ? turn.dueAt : at + TICK_MS, releaseAt()), 1);
-      }
-      if (!peopleInHand()) { const due = releaseAt(); return due < Infinity ? Math.max(due, 1) : 0; }
+      // (a kept table sleeps, woken only to ask after the Ember Den every DEN_CHECK_MS)
+      const check = setup.kept && den && !setup.awaiting ? at + DEN_CHECK_MS : Infinity;
+      if (!peopleInHand()) { const due = Math.min(releaseAt(), check); return due < Infinity ? Math.max(due, 1) : 0; }
       syncTurn(at);
       return turn.seat >= 0 ? Math.max(turn.dueAt, 1) : at;
     },
@@ -909,14 +936,17 @@ const create = (now, env, name = "") => {
     },
     /** The table's record while a person is seated or the table is kept (null otherwise): enough to carry on the same hand after a restart. */
     save() {
+      // (the mind's counts on a person go into it only while they sit here and have not deleted their account; an NPC's always)
+      const remembered = (seatId) => { const q = personAt(seatId); return seatId[0] !== "u" || !!q && !q.forgotten && seatOf(q) >= 0; };
       if (!setup.kept && ![...people.values()].some((q) => seatOf(q) >= 0)) return null;
       // (a kept table with nobody seated keeps no one's id or name: its people's rows go, the chips owed stay to be paid)
       const seated = [...people.values()].some((q) => seatOf(q) >= 0);
-      return { v: 1, rules: rules.dump(), people: seated ? [...people.values()].map((q) => PERSON.map((k) => q[k])) : [], turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump(), setup: { ...setup }, sat, held: [...held], debts: [...debts], displaced: [...displaced] };
+      return { v: 1, rules: rules.dump(), people: seated ? [...people.values()].map((q) => PERSON.map((k) => q[k])) : [], turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump(), setup: { ...setup }, sat, held: [...held], debts: [...debts], displaced: [...displaced], ...(mind ? { mind: mind.dump(remembered) } : null) };
     },
     restore(data, at) {
       if (!data || data.v !== 1) return;
       rules.load(data.rules);
+      if (mind) mind.load(data.mind);
       people.clear();
       for (const row of data.people) {
         const q = Object.fromEntries(PERSON.map((k, i) => [k, row[i]]));
@@ -994,6 +1024,8 @@ const create = (now, env, name = "") => {
      * checked or folded meanwhile, and nothing more written for it. True when the table changed. */
     forget(id, at) {
       writes.delete(id); held.delete(id); debts.delete(id);
+      // (and everything the table's mind learned of them, at once, seated or not)
+      if (mind) mind.forget("u" + id);
       const q = people.get(id);
       if (!q) return false;
       q.forgotten = true; q.pending = NONE;
@@ -1022,7 +1054,7 @@ const create = (now, env, name = "") => {
       const s = rules.snapshot(null);
       return { hand: s.hand, phase: s.phase, people: s.seats.filter((x) => x && !x.bot).length, npcs: s.seats.filter((x) => x && x.bot).length, watching: connected };
     },
-    debug: { rules, people, turn, setup }
+    debug: { rules, people, turn, setup, mind }
   };
 };
 

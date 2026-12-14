@@ -225,6 +225,8 @@
     if (building) fresh.set(name, value);
     return value;
   };
+  // Built geometries are still being read to be stored.
+  let storing = false;
   /** The build is over: let the snapshot go, and when anything had to be built, store this build's own at idle. */
   const finish = () => {
     const had = snap, built = [...fresh], mine = run;
@@ -234,14 +236,18 @@
     const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 200)), making = packer(key());
     // One builder's geometry an idle period, so the packing never shows as a hitch.
     const next = () => {
-      if (mine !== run || building) return;
+      if (mine !== run || building) { storing = false; return; }
       try {
         if (built.length) { const [name, value] = built.pop(); making.add(name, value); idle(next, { timeout: 4000 }); return; }
+        storing = false;
         const buffer = making.done();
         write(buffer).then(() => { stats.stored++; stats.bytes = buffer.byteLength; }, () => { stats.failures++; });
-      } catch { stats.failures++; }
+      } catch { storing = false; stats.failures++; }
     };
+    storing = true;
     idle(next, { timeout: 4000 });
   };
-  BL.keepSnapshot = { VERSION, pack, packer, open, unpack, begin, wrap, finish, stats, get settled() { return settled; }, get active() { return !!snap; } };
+  BL.keepSnapshot = { VERSION, pack, packer, open, unpack, begin, wrap, finish, stats, get settled() { return settled; }, get active() { return !!snap; },
+    /** Whether it is still reading the built geometries to store (plain, so not yet to be packed). */
+    get busy() { return building || storing; } };
 })();

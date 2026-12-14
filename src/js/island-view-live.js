@@ -293,8 +293,11 @@
     const sit = (cave) => {
       const p = cave.parts;
       for (const key of ["club", "chuk", "gun", "dog", "jetpack", "jetFlame"]) if (p[key]) p[key].visible = false;
-      if (p.legL) p.legL.rotation.x = -Math.PI / 2;
-      if (p.legR) p.legR.rotation.x = -Math.PI / 2;
+      if (p.shinR) BL.bodyFrameV2.poseSeatedLegs(p, "ground");
+      else {
+        if (p.legL) p.legL.rotation.x = -Math.PI / 2;
+        if (p.legR) p.legR.rotation.x = -Math.PI / 2;
+      }
       if (p.armL) sitArm(cave, p.armL, p.forearmL);
       if (p.armR) sitArm(cave, p.armR, p.forearmR);
       if (p.head) { p.head.quaternion = null; p.head.rotation.x = p.head.rotation.y = 0; }
@@ -505,5 +508,5 @@
     aim();
     return self;
   };
-  BL.islandViewLive = { prepare, create, HOME, TICK, cloudPlan, cloudAt, seatOf };
+  BL.islandViewLive = { prepare, create, HOME, TICK, cloudPlan, cloudAt, seatOf, wardrobeOf, wardrobeReady, hatOf, fetchGroup, HERE };
 })();

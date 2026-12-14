@@ -366,7 +366,14 @@
       describeMic(ctx, p, you, t);
     };
     let menu = null;
-    const tiles = BL.audienceTiles.create(list, { mic: (id) => pressMic(ctx, id, id === self), menu: (...a) => menu?.(...a) });
+    // A portrait opens that person's Character Profile, outside a hosted chat (whose tile menu offers it beside its own
+    // actions, chat-hosts.js): their Ooga, or a GitHub account's by its login. An X account has none.
+    const profileOf = (id) => { const p = people.find((p) => p.id === id); return p ? p.character || (p.id.startsWith("gh:") ? p.login : null) : null; };
+    const tiles = BL.audienceTiles.create(list, { mic: (id) => pressMic(ctx, id, id === self), menu: (id, tile) => {
+      if (menu) return menu(id, tile, profileOf(id));
+      const who = profileOf(id);
+      if (who && ctx.profile) ctx.profile.open(who);
+    } });
     // The speakers' marks fill with their voices' levels on each meter read (ooga-chat-media.js `subscribeLevels`).
     const offLevels = ctx.media.subscribeLevels(() => tiles.levels((id) => id === self ? ctx.media.ownLevel() : ctx.media.level(id)));
     const render = () => {
@@ -443,9 +450,12 @@
     const look = on ? muted ? "muted" : "live" : "";
     if (el.dataset.mic !== look) el.dataset.mic = look;
   };
-  const cloudFoot = ({ actions, media }) => {
+  const cloudFoot = (ctx) => {
+    const { actions, media } = ctx;
     const listeners = new AbortController(), { signal } = listeners;
-    const name = make("span", "cloud-foot-name");
+    // The visitor's name opens their own Character Profile, where its owner finds Edit.
+    const name = button("cloud-foot-name profile-open", "");
+    name.addEventListener("click", () => { const mine = ctx.profile && ctx.profile.mine(); if (mine) ctx.profile.open(mine); }, { signal });
     const mute = button("foot-button cloud-mute", "Unmute"), join = button("foot-button cloud-voice", "Join voice"), out = button("link", "Sign out");
     const muteWhy = explain(mute), joinWhy = explain(join);
     mute.setAttribute("aria-pressed", "false");
@@ -471,6 +481,9 @@
       micPicker.update(media, !!who);
       if (!who) return;
       set(name, "textContent", who.identity.display);
+      const mine = !!(ctx.profile && ctx.profile.mine());
+      set(name, "disabled", !mine);
+      set(name, "title", mine ? "Your profile" : "");
       const speaker = state.voice.role === "speaker", allowed = state.room ? { joinVoice: state.room.you?.speak === "eligible" || !!state.voice.elsewhere, why: null } : gates(state, Date.now());
       const source = "chat";
       if (name.dataset.source !== source) name.dataset.source = source;

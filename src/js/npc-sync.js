@@ -56,6 +56,7 @@
   const F_VISIBLE = 1, F_CLOSED = 2, F_ROOT_Q = 4, F_ARM_L_Q = 8, F_ARM_R_Q = 16, F_HEAD_Q = 32;
   const F_CLUB = 64, F_CLUB_Q = 128, F_GUN = 256, F_GUN_Q = 512, F_FLASH = 1024, F_SNACK = 2048;
   const F_STUNNED = 4096, F_FLAME = 8192, F_BED_GEAR = 16384, F_OUTDOOR_SLEEP = 32768;
+  const F_CHAIR = 65536, F_GROUND = 131072;
   const BODY = ["torso", "head", "legL", "legR", "armL", "armR"];
   const STATES = ["working", "chilling", "sleeping", "away"];
   const PHASES = ["", "outbound", "station", "shoot", "return", "reload"];
@@ -206,6 +207,10 @@
       let flags = 0;
       if (r.visible) flags |= F_VISIBLE;
       if (p.head.geometry === cave.headClosed) flags |= F_CLOSED;
+      if (p.shinR) {
+        if (p.legR.geometry === p.legR.skins.seated) flags |= F_CHAIR;
+        else if (p.legR.geometry === p.legR.skins.ground) flags |= F_GROUND;
+      }
       out[o] = i;
       writeXYZ(o + 2, r.position); writeXYZ(o + 5, r.rotation);
       if (writeQuat(o + 8, r.quaternion)) flags |= F_ROOT_Q;
@@ -460,6 +465,9 @@
         a.at = elapsed + interval * (a.interval ? 1 : 0.5 + i * 0.61803398875 % 0.5);
         a.interval = interval;
         a.updates++;
+      }
+      if (p.shinR && ((poseFlags[i] ^ flags) & (F_CHAIR | F_GROUND))) {
+        BL.bodyFrameV2.poseSeatedLegs(p, flags & F_CHAIR ? "seated" : flags & F_GROUND ? "ground" : "stand");
       }
       poseFlags[i] = flags;
       p.legL.rotation.x = mixAngle(15, w); p.legL.rotation.z = mixAngle(16, w);

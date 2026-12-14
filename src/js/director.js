@@ -9,8 +9,6 @@
   const DEBUG = params.has("debug");
   // The banner's layout, chosen before any HUD is made: the new one (game-menu.js), or the classic one under `ui=classic`.
   document.body.dataset.ui = window.BL.gameMenu.choose(params);
-  // Local play-tests can run the donation show without emitting a paid event or changing the tally.
-  const TEST_DONATIONS = params.get("testdonations") === "1" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   // A game still being built sets `wip: true` on its scene and stays unregistered, so nothing can enter it
   // and its cave seals, unless the page opts in: ?wip=<scene id> opens that game and lands in it, wip=1 opens
   // every one. No debug needed, so anyone can play a shared link. Its saves are left alone for the day it opens. A scene
@@ -24,10 +22,6 @@
   const START_BANANAS = DEBUG && params.has("bananas") && Number.isFinite(requestedBananas) && requestedBananas >= 0
     ? Math.min(pileMod.MAX_BANANAS, Math.floor(requestedBananas))
     : 1000;
-  const requestedTestBananas = Number(params.get("b"));
-  const TEST_BANANAS = DEBUG && params.has("b") && Number.isFinite(requestedTestBananas) && requestedTestBananas >= 0
-    ? Math.min(pileMod.MAX_BANANAS, Math.floor(requestedTestBananas))
-    : 100;
   const FADE = 0.25;
   const COARSE = window.matchMedia("(pointer: coarse)").matches;
   // Choose before renderer creation so a memory-limited device never allocates high-tier targets.
@@ -73,6 +67,9 @@
     soundButton.dataset.muted = String(sound.muted);
   };
   BL.destinationMap = BL.destinationMap.create({ current: () => active, ready: () => !!active && !transition });
+  const minimap = BL.minimap.create({ current: () => active, ready: () => !!active && !transition });
+  // Map opens the full minimap wherever it can draw, and its own dialog elsewhere.
+  BL.destinationMap.useMerged({ open: () => minimap.open(), close: chosen => minimap.close(chosen) });
   let helpHeld = false;
   // Both panels pause the scene. A pad keeps working inside them: its Menus context reaches no scene while they show.
   const controlsHelp = BL.controlsHelp.create({ current: () => active, ready: () => !!active && !transition,
@@ -338,7 +335,7 @@
     if (active && active.id !== "hub") go("hub");
   });
   const agentPlay = BL.agent.createPlay();
-  const ctx = { renderer, canvas: sceneCanvas, overlay: overlayCanvas, game, world, go, testBananas: TEST_BANANAS, agentPlay, hubPolicy: KEEP_HUB ? "keep" : "release", from: null, place: null, signal: null };
+  const ctx = { renderer, canvas: sceneCanvas, overlay: overlayCanvas, game, world, go, agentPlay, hubPolicy: KEEP_HUB ? "keep" : "release", from: null, place: null, signal: null };
   cabinetView = window.BL.arcadeView.create({ canvas: sceneCanvas, renderer, go });
   ctx.cabinet = cabinetView;
   const sceneSections = [...document.querySelectorAll("[data-scene]")];
@@ -710,17 +707,13 @@
   let lastRender = 0, capAt = 0;
   let renderedFrames = 0;
   let firstDraw = false, firstPlayable = false;
-  // A first visit opens the Bananas panel a beat after the black curtain (0.9 s) has faded (`sheet.welcome`),
-  // unless the visitor chose a panel, left the scene or began a game meanwhile. Quiet `nosim` pages (the suite, the
-  // cards) opt out unless `welcome=1` asks; `welcome=0` turns it off anywhere.
-  const WELCOME_MS = 1800;
-  const WELCOME = params.get("welcome") === "1" || params.get("welcome") !== "0" && !params.has("nosim");
-  let welcomeTimer = 0;
   const openCurtain = () => {
-    curtain.addEventListener("transitionend", (e) => {
-      if (e.target === curtain && e.propertyName === "opacity") curtain.remove();
-    });
     curtain.dataset.open = "true";
+    // A cancelled or disabled fade never fires transitionend. Only wait for the curtain itself, not its spinner.
+    const fade = curtain.getAnimations().find((animation) => animation.transitionProperty === "opacity");
+    const uncover = () => curtain.remove();
+    if (fade) fade.finished.then(uncover, uncover);
+    else uncover();
   };
   const frameInterval = () => {
     const interval = fpsCap > 0 ? 1000 / fpsCap : 0;
@@ -736,6 +729,7 @@
   const step = (dt, now) => {
     gamepad.poll();
     BL.destinationMap.update(now);
+    minimap.update(now);
     elapsed += dt;
     if (transition) stepTransition(dt);
     // Hold the fully black frame while resumable pure builders run; the old visit keeps its graph and controls.
@@ -777,13 +771,6 @@
       firstDraw = true;
       mark("drawn");
       openCurtain();
-      if (WELCOME) {
-        const landed = active;
-        welcomeTimer = window.setTimeout(() => {
-          welcomeTimer = 0;
-          if (!transition && active === landed) window.BL.sheet.welcome();
-        }, WELCOME_MS);
-      }
       if (params.get("signin") === "contributor-required") {
         window.BL.hud.openRecipe(true);
         params.delete("signin");
@@ -904,15 +891,6 @@
       konamiAt = 0;
       feedPanel.toggle();
     }
-    if (TEST_DONATIONS && key === "l" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (transition) return;
-      const shown = active.previewDonation && active.previewDonation();
-      window.BL.hud.toast(shown ? "Test donation animation · real totals unchanged"
-        : active.previewDonation ? "Waiting for the local donation backend" : "Enter the mainland or Lightning Factory to preview a donation");
-      return;
-    }
     // Game scenes can expose a dedicated Agent. Hub companions are selected
     // directly; Right Shift+A never creates another gorilla there. Left Shift+A runs left.
     if ((active.agent || active.summonAgent) && e.shiftKey && rightShift
@@ -936,15 +914,18 @@
       sound.toggle();
       return;
     }
-    // L is the room's while one takes voice links (a demo tip is the scene's otherwise); H is the scene's first, for a
+    // L is the room's while one takes voice links; H is the scene's first, for a
     // forklift's horn, and the raised hand's when the scene had no use for it. Shift still counts, since it is the run key.
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
     if (key === "l" && plain && net.linkEveryone()) { e.preventDefault(); return; }
-    // Every scene's B shortcut adds demo bananas; ordinary visits leave donations to the feed, unless the scene takes the
-    // key for its own (`ownKey(e)`: B places a blackjack bet).
-    if (key === "b" && !DEBUG && !(active.ownKey && active.ownKey(e))) return;
     const used = active.onKey(e);
     if (key === "h" && plain && !used && window.BL.reactions.toggleHand()) e.preventDefault();
+    // Where the scene had no use for it, I opens the map and Shift+I shows or hides the corner minimap.
+    if (key === "i" && plain && !used && !e.repeat) {
+      e.preventDefault();
+      if (e.shiftKey) minimap.toggle();
+      else BL.destinationMap.open();
+    }
   };
   const onVisibility = () => {
     // A hidden tab holds no sockets; the chain's REST polls already skip themselves while hidden.
@@ -1019,7 +1000,7 @@
   const unsubscribeChair = net.subscribeChairInvites(msg => {
     if ("sent" in msg) { BL.hud.toast(msg.sent ? "Chair invitation sent." : "The invitation could not be delivered."); return; }
     offeredChair = msg;
-    chairNotice.querySelector("p").textContent = msg.name + " invites you to seat " + (msg.seat + 1) + " at Blackjack " + (msg.table + 1) + " · " + msg.min + "-chip minimum";
+    chairNotice.querySelector("p").textContent = msg.name + " invites you to seat " + (msg.seat + 1) + " at " + (msg.table >= 7 ? "High Rollers Blackjack " + (msg.table - 6) : "Blackjack " + (msg.table + 1)) + " · " + msg.min + "-chip minimum";
     chairNotice.hidden = false;
   });
   const unsubscribeAccount = net.subscribe(window.BL.hud.showAccount);
@@ -1289,7 +1270,6 @@
       startLevel: START_BANANAS,
       get bootCPU() { return bootCPU; },
       hubPolicy: ctx.hubPolicy,
-      testBananas: TEST_BANANAS,
       project: renderer.project,
       housekeep,
       go,
@@ -1339,11 +1319,13 @@
     for (const key of ["slots", "drops", "core", "shell", "delivery", "spillEffect", "cavemen", "lab", "headquarters", "hud", "demoTip", "setPileLevel", "refreshStates", "trimPool", "shown", "island", "mouths", "labels", "camera", "cameraCave", "crew", "fx", "controls", "props", "altar", "path", "scenery", "jetpack", "magazine", "mirrorCave", "matrixCave", "matrixGate", "pilot", "renderOpts", "lamps", "lighting", "fireSeats", "critters", "storm", "daylight", "setHour", "track", "racers", "items", "race", "audio", "weather", "drop", "diver", "plane", "course", "jumbotron", "repoIsland", "physics", "fireworks", "fireworksPending", "orbit", "flight", "site", "agent", "poolIsland", "mine", "block", "dsb", "clankers", "clankerPlay", "factory", "hangar", "cleanroom", "bifrost", "arcade", "carnival", "npcSync", "footsteps", "timechain", "studio", "raid", "secretPortal", "halloween" /* HALLOWEEN */]) {
       Object.defineProperty(ooga, key, { get: () => active && active.debug && active.debug[key], enumerable: true });
     }
+    ooga.minimap = minimap;
     window.__ooga = ooga;
   }
   const destroy = () => {
     cabinetView.dispose();
     BL.destinationMap.dispose();
+    minimap.dispose();
     controlsHelp.dispose();
     destroyed = true;
     bootBuildController.abort();
@@ -1353,7 +1335,6 @@
     terrainController?.abort();
     window.cancelAnimationFrame(raf);
     window.clearInterval(housekeepTimer);
-    window.clearTimeout(welcomeTimer);
     overlayObserver.disconnect();
     if (unsubscribeDonations) unsubscribeDonations();
     unsubscribeBlockFeed();

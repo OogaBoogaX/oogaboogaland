@@ -9,7 +9,6 @@
     const linkPattern=/#suite=(\d+)-(\d+)-([A-Za-z0-9_-]{43})$/;
     let invitation=linkPattern.exec(location.hash);
     if(invitation)history.replaceState(history.state,"",location.pathname+location.search);
-    let deckTable=null,blackjack=null;
     let active=-1,live=null,atTable=false,lastState="",approaching=-1,nextRequest=0;
     const element=(tag,text,parent=body)=>{
       const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;
@@ -25,27 +24,44 @@
       if(net.state.room!=="live"){status.textContent="Sign in to the shared room first.";return;}
       net.suiteCommand(op,active,views[active].generation,arg);
     };
+    let leave=null;
     const stop=()=>{
-      blackjack?.close();blackjack=deckTable=null;
+      leave=null;
       live?.dispose();live=null;lastState="";active=-1;atTable=false;body.replaceChildren();status.textContent="";
       if(dialog.open)dialog.close();
     };
+    const stand=closing=>{
+      if(live && (live.playing || live.asked || live.tables[0].snapshot().seats.some(s=>s?.id===live.identity)))live.action("stand");
+      if(closing)stop();
+    };
+    const requestStand=closing=>{
+      const s=live?.tables[0].snapshot(),mine=s?.seats.find(p=>p && p.id===live.identity);
+      if(!mine?.inHand || !live.tables[0].playing){stand(closing);return;}
+      leave={hand:s.hand,closing};table();
+    };
     const dismiss=()=>{
-      blackjack?.send({t:"leave"});
-      if(live && (live.playing || live.asked || live.tables[0].snapshot().seats.some(s=>s?.id===live.identity))){
-        live.action("stand");
-      }
-      stop();
+      if(leave){leave=null;table();}
+      else requestStand(true);
     };
     const cancel=e=>{e.preventDefault();dismiss();};
     close.addEventListener("click",dismiss);dialog.addEventListener("cancel",cancel);
     const table=()=>{
       if(!live || !dialog.open)return;
       const s=live.tables[0].snapshot(),mine=s.seats.find(p=>p && p.id===live.identity);
-      const key=[s.version,live.connection,live.looking,live.host,live.setup?.awaiting,live.purse,live.busy,live.asked,live.departing,s.phase,s.turn].join("/");
+      if(leave && (!mine || s.hand!==leave.hand))leave=null;
+      const key=[!!leave,s.version,live.connection,live.looking,live.host,live.setup?.awaiting,live.purse,live.busy,live.asked,live.departing,s.phase,s.turn].join("/");
       if(key===lastState)return;
       lastState=key;body.replaceChildren();
       if(!live.connected || !live.setup){element("p",live.connection==="failed"?"Table unavailable":"Connecting to the table…");return;}
+      if(leave){
+        element("p",BL.pokerHud.leaveWarning(mine,live.tables[0].playing));
+        button("Stay at table",()=>{leave=null;table();});
+        body.lastElementChild.focus();
+        button(live.tables[0].playing && !mine.folded?"Fold and leave":"Leave table",()=>{
+          const closing=leave.closing;leave=null;stand(closing);if(!closing)table();
+        });
+        return;
+      }
       const cards=list=>list.filter(Number.isInteger).map(BL.pokerRules.cardName).join(" ");
       const act=(name,value)=>live.action(name,value,s.version);
       element("p","Blinds "+s.blinds.join(" / ")+" · Pot "+s.pot+" · "+s.phase);
@@ -59,7 +75,7 @@
       if(live.asked)element("p","Your seat is reserved for the next hand.");
       if(!mine)return;
       if(live.host && live.setup.awaiting){
-        const setup=deckTable?{...live.setup,blinds:3,stack:10000}:live.setup;
+        const setup=live.setup;
         element("p","Open with "+BL.pokerRules.BLINDS[setup.blinds].join(" / ")+" blinds and a "+setup.stack+" chip buy-in.");
         button("Open table",()=>act("setup",{...setup,bots:0}));
       }else if(live.looking){
@@ -77,46 +93,7 @@
         const out=mine.state==="sittingOut";
         button(out?"Return":"Sit out",()=>act(out?"back":"sitout"));
       }
-      button("Stand up",()=>act("stand"));
-    };
-    const openDeck=(q,admitted)=>{
-      if(!q)return false;
-      if(!admitted){hud.toast("A High Rollers visit is required to play.");return true;}
-      deckTable=q;dialog.showModal();title.textContent="High Rollers · "+q.label;
-      if(q.kind==="poker"){
-        live=BL.pokerLive.createHosted(table,hud.toast,null,undefined,{name:q.name,index:BL.pokerRules.TABLES+4+q.index});
-        live.connect(0);table();
-      }else{
-        element("p","Connecting to the table…");
-        blackjack=BL.gameNet.open("blackjack",q.name,{state:msg=>{
-          if(!blackjack || deckTable!==q)return;
-          const {seat,game:s,setup,pending,leaving}=msg.s;
-          const key=[seat,s.version,setup.host,setup.awaiting,setup.waiting,pending,leaving].join("/");
-          if(key===lastState)return;
-          lastState=key;body.replaceChildren();
-          const send=m=>blackjack.send(m);
-          const cards=list=>list.map(c=>c===null?"?":BL.pokerRules.cardName(c%52)).join(" ");
-          element("p","Dealer  "+cards(s.dealer)+" · "+s.phase);
-          const row=element("div","");
-          s.seats.forEach((p,i)=>{
-            if(p)element("span",p.name+" · "+p.stack,row);
-            else if(seat<0 && !pending)button("Sit "+(i+1),()=>send({t:"sit",seat:i}),row);
-          });
-          if(seat<0 || pending || leaving)return;
-          const mine=s.seats[seat];
-          for(const h of mine.hands)element("p",cards(h.cards)+" · "+h.bet+" chips "+(h.outcome || ""));
-          if(setup.awaiting && setup.host){
-            button("Open · 100–5,000 · 10,000 buy-in",()=>send({t:"setup",min:100,max:5000,stack:10000,act:30,pace:15,bots:0}));
-          }else if(!setup.awaiting && s.phase==="bets"){
-            const n=field("Bet","number",s.rules.min);
-            n.min=s.rules.min;n.max=Math.min(mine.stack,s.rules.max);n.step=2;
-            button("Bet",()=>{if(n.reportValidity())send({t:"bet",n:n.valueAsNumber,round:s.round,v:s.version});});
-            if(mine.stack<s.rules.min)button("Refill",()=>send({t:"refill"}));
-          }else if(s.turn===seat)for(const a of s.actions)button(a,()=>send({t:"act",a,v:s.version}));
-          button("Stand up",()=>send({t:"leave"}));
-        }});
-      }
-      return true;
+      button("Stand up",()=>requestStand(false));
     };
     const render=()=>{
       if(active<0 || !dialog.open)return;
@@ -220,7 +197,7 @@
       }
       return true;
     };
-    return {near,use,openDeck,clear,update,dispose(){unsubscribe();stop();close.removeEventListener("click",dismiss);dialog.removeEventListener("cancel",cancel);}};
+    return {near,use,clear,update,dispose(){unsubscribe();stop();close.removeEventListener("click",dismiss);dialog.removeEventListener("cancel",cancel);}};
   };
   BL.pokerSuites={create};
 })();

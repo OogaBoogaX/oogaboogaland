@@ -30,7 +30,7 @@
 // Hearing range (#380): a visitor may turn their own hearing down from no limit to RADIUS_MIN..RADIUS_MAX metres
 // (`setRadius`, `stats.radius`, 0 for no limit, kept in localStorage). It changes only how loud this page plays each
 // voice it receives, never the microphone or what anyone else hears; the room still decides who is pulled, so nothing
-// is saved on the network. A voice plays at full inside the radius and is silent at or beyond it (`falloff`).
+// is saved on the network. The radius passes the local mix inside it and silences it at or beyond it (`falloff`).
 // Distances are this page's last reported position (`net.state.self`)
 // to each remote's, in the place both stand in: a voice in another place of the same voice group, which has coordinates
 // of its own, or one not yet placed here counts as past the radius; a page with no position of its own here plays everyone.
@@ -148,7 +148,7 @@
   let outdoorHeard = false, tableHeard = false, tableWatched = false, tableTried = -Infinity;
   // The Ember Den's fade by table (`overhearTable`'s `gain`): from a table's index, how loud its players play for a
   // spectator on the floor where they stand now (0 to 1), or null to hear them at full.
-  let tableGain = null, watchedTable = -1;
+  let tableGain = null, watchedTable = -1, casinoEar = null;
   let passive = false, passiveWanted = false, passiveOpening = false, passiveArmed = false, soundWatched = false;
   // A session is up: the visitor's own voice, or the overheard conversation.
   const up = () => stats.enabled || passive;
@@ -389,11 +389,40 @@
     }
     return share;
   };
+  // The Ember Den shares one coordinate frame. Its listener is the driven Ooga's feet facing the view,
+  // the same ear as the room sounds. Never use a position left over from another scene.
+  const casinoPose = id => {
+    const p = BL.net.remotes.get(id);
+    return p && p.poseZone === p.zone && BL.voiceBlend.group(p.zone) === "emberden" ? p : null;
+  };
+  // Nearby conversation stays clear. It falls away across the aisle and cannot pass through a floor.
+  const TALK_FULL = 4.5, TALK_HALF = 3, TALK_GONE = 16;
+  const casinoShare = id => {
+    const p = casinoPose(id), ear = casinoEar;
+    if (!p || Math.abs(p.y - ear.y) > 1.5) return 0;
+    const d = Math.hypot(p.x - ear.x, p.z - ear.z) - TALK_FULL;
+    if (d <= 0) return 1;
+    const u = d / (TALK_GONE - TALK_FULL);
+    return u >= 1 ? 0 : Math.cos(u * Math.PI / 2) / (1 + (d / TALK_HALF) ** 2);
+  };
+  // Pan individual speakers even when their table sets the level. Ease through the centre as they pass.
+  const casinoPan = id => {
+    if (BL.net.state.zone !== "emberden" || BL.net.voiceLink(id) === "linked") return 0;
+    const p = casinoPose(id), ear = casinoEar;
+    if (!p) return 0;
+    const dx = p.x - ear.x, dz = p.z - ear.z;
+    return .78 * (dz * ear.fx - dx * ear.fz) / Math.max(3, Math.hypot(dx, dz));
+  };
   const RAIL_M = 8, RAIL_KEY = "oogaboogaland.voice-rail";
   const railRange = (id) => {
     const me = BL.net.state.self, rec = BL.net.remotes.get(id);
     if (!rec || rec.poseZone !== rec.zone || me.zone !== rec.zone) return 0;
-    return falloff(Math.hypot(rec.x - me.x, rec.y - me.y, rec.z - me.z), stats.radius ? Math.min(RAIL_M, stats.radius) : RAIL_M);
+    // Fade the last quarter of the rail range while keeping the player's
+    // chosen hearing limit and the table's spectator switch authoritative.
+    const radius = stats.radius ? Math.min(RAIL_M, stats.radius) : RAIL_M;
+    const d = Math.hypot(rec.x - me.x, rec.y - me.y, rec.z - me.z);
+    if (!(d < radius)) return 0;
+    return d <= .75 * radius ? 1 : Math.cos((d / radius - .75) * 2 * Math.PI);
   };
   // Whether the visitor hears spectators at a poker table (the table's Options; on until turned off, this browser's choice).
   try { stats.rail = localStorage.getItem(RAIL_KEY) !== "0"; } catch { /* storage refused: on */ }
@@ -403,11 +432,14 @@
   };
   // Two zones a crossing joins share coordinates, so a voice across it is measured too.
   const withinRange = (id) => {
-    // At a poker table a spectator on the floor is heard from near it alone, and only while this visitor wants them.
-    const rail = BL.net.state.rail;
-    if (rail && rail.has(id)) return stats.rail ? railRange(id) : 0;
-    // A linked partner plays at full from anywhere, a table or not.
+    // A link takes precedence even while the room also lists that partner on the rail.
     if (BL.net.voiceLink(id) === "linked") return 1;
+    const s = BL.net.state, zone = s.zone, casino = casinoEar && zone === "emberden";
+    if (s.rail?.has(id)) {
+      if (!stats.rail) return 0;
+      const rail = railRange(id);
+      return casino ? Math.min(rail, casinoShare(id)) : rail;
+    }
     // A player at a table heard from the floor: that table's share by the spectator's distance to it, then the hearing
     // range as for anyone, unless it is the table followed from anywhere in the room.
     let share = 1;
@@ -416,9 +448,9 @@
       const t = BL.net.state.tableOf?.get(id);
       share = tableGain && t !== undefined ? tableGain(t) : 1;
       if (!share || tableWatched && (t === undefined || t === watchedTable)) return share;
-    }
-    if (!stats.radius || BL.net.voiceLink(id) === "linked" || outdoorSource(id)) return share;
-    const s = BL.net.state, zone = s.zone, me = s.self, rec = BL.net.remotes.get(id);
+    } else if (casino && s.pokerVoice == null) share = casinoShare(id);
+    if (!share || !stats.radius || outdoorSource(id)) return share;
+    const me = s.self, rec = BL.net.remotes.get(id);
     if (me.zone !== zone) return 1;
     const frame = BL.voiceBlend.sameFrame, Z = BL.zoneMap;
     const across = rec && (frame(rec.zone, zone) || Z.sharedFrame(rec.zone, zone) || rec.zone === s.blendTo || rec.blendTo === zone);
@@ -460,6 +492,10 @@
     else s.el.muted = !on;
   };
   const nearSub = (s, id) => {
+    if (s.panner) {
+      const pan = casinoPan(id);
+      if (pan !== s.pan) s.panner.pan.setTargetAtTime(s.pan = pan, audio.currentTime, GAIN_TAU);
+    }
     // Heard or not changes at once; a level in between (a table's fade) glides there, as the crossing's share does.
     const want = nearness(id), near = s.near, inRange = withinRange(id), cutoff = (inRange > 0) !== (s.inRange > 0);
     if (want === near && inRange === s.inRange) return;
@@ -510,6 +546,19 @@
       sub.blocked = true; reflectBlocked();
     });
   };
+  // Wire the output when a track arrives or the listener enters or leaves the casino. The meter,
+  // microphone, mute and limiter keep their ordinary paths. Movement only updates AudioParams.
+  const routeVoice = s => {
+    if (!s.limiter) return;
+    s.limiter.disconnect();
+    if (s.panner) { s.panner.disconnect(); s.panner = null; }
+    if (casinoEar && audio.createStereoPanner) {
+      s.panner = audio.createStereoPanner();
+      s.panner.pan.value = s.pan = casinoPan(s.id);
+      s.limiter.connect(s.panner);
+      s.panner.connect(audio.destination);
+    } else s.limiter.connect(audio.destination);
+  };
   // On GAIN_PLAY a voice sounds through a gain and peak limiter on its meter's own source. Its first
   // level is set at once, so a voice that lands faded or muted never starts at full.
   const plug = (s) => {
@@ -521,7 +570,7 @@
     // Local room reflections sit before this voice's gain: mute, range cutoff and
     // receive volume silence its dry sound and tail together. Never process the microphone.
     s.acoustics = BL.roomAcoustics.create(audio, s.meter.source, s.gain, 0.6);
-    s.gain.connect(s.limiter); s.limiter.connect(audio.destination);
+    s.gain.connect(s.limiter); routeVoice(s);
   };
   // Lets go of a voice's audio nodes; a source is bound to its one stream, so nothing here is kept for reuse.
   const unplug = (s) => {
@@ -529,7 +578,8 @@
     if (s.meter) s.meter.source.disconnect();
     if (s.gain) s.gain.disconnect();
     if (s.limiter) s.limiter.disconnect();
-    s.meter = s.gain = s.limiter = null;
+    if (s.panner) s.panner.disconnect();
+    s.meter = s.gain = s.limiter = s.panner = null;
   };
   const silence = (s, notify = true) => {
     s.el.muted = true;
@@ -1087,8 +1137,14 @@
   // `watched`: the table is followed from anywhere in the room, so the visitor's own hearing range does not cut it off.
   // `gain`: from a table's index, its players' share where the visitor stands (the scene's fade by distance), or null;
   // `table`, the followed table's index, whose players alone skip the hearing range.
-  const overhearTable = (on, watched = false, gain = null, table = -1) => {
-    if (watched !== tableWatched || gain !== tableGain || table !== watchedTable) { tableWatched = watched; tableGain = gain; watchedTable = table; subs.forEach(nearSub); }
+  // The scene writes `ear` in place and clears it on exit, including when nobody is at a table.
+  const overhearTable = (on, watched = false, gain = null, table = -1, ear = null) => {
+    const moved = casinoEar !== ear;
+    if (moved) { casinoEar = ear; subs.forEach(routeVoice); }
+    if (moved || watched !== tableWatched || gain !== tableGain || table !== watchedTable) {
+      tableWatched = watched; tableGain = gain; watchedTable = table;
+      subs.forEach(nearSub);
+    }
     if (on === tableHeard && !(on && !passive && !stats.enabled && performance.now() - tableTried > 5000)) return;
     tableHeard = on; tableTried = performance.now(); passiveWanted = outdoorHeard || on;
     if (on) overhear();

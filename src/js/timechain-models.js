@@ -490,10 +490,11 @@
     let chosen = -1;
     const locked = new Uint8Array(rooms.length);
     const board = {
-      title: "Room Directory", help: "Choose a room here or on the keypad, then press Enter on the keypad. Choose it again to clear it.", canvas, count: 1, index: 0, version: 0,
+      title: "Room Directory", help: "Choose 0–8 and press Enter, or choose 9 and solve the Bitcoin supply clue on the keypad.", canvas, count: 1, index: 0, version: 0,
       onChoose: null, canChoose: null, asking: null,
       get pickable() { return !!(board.canChoose && board.canChoose()); },
       get caption() {
+        if (chosen === 9 && board.asking && board.asking()) return "Room 9 · Enter the first four digits of 21,000,000 BTC";
         if (board.asking && board.asking()) return `Room ${chosen} is locked · enter its PIN on the keypad`;
         return chosen >= 0 ? `Room ${chosen} selected · press Enter on the keypad` : board.pickable ? "Tap a room or press its number" : "Walk onto the bridge up to the doors to choose";
       },

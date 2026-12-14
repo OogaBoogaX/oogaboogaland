@@ -24,8 +24,9 @@ export const clearSessionCookie = (env) => sessionCookie(env, "", 0);
 
 export const newPrincipalId = () => `pr_${randomToken().slice(0, 22)}`;
 
-// Text a person chose, for display only: no control, format or direction characters, collapsed spaces, bounded.
-const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff]/g;
+// Text a person chose, for display only: no control, format or direction characters (the emoji joiner kept, so a
+// joined emoji the island's rule allowed stays whole), collapsed spaces, bounded.
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff]/g;
 export const cleanDisplay = (text, fallback) => {
   const clean = typeof text === "string" ? text.replace(UNSAFE, "").replace(/\s+/g, " ").trim().slice(0, DISPLAY_MAX).trim() : "";
   return clean || fallback;

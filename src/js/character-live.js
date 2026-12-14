@@ -39,14 +39,42 @@
     for (const fn of listeners) fn(character.handle);
   };
 
-  const want = async (handle, digest) => {
+  // Compare just the authored companion, including its legs and tail. Node and mesh numbers can shift when
+  // the owner changes clothes. Compare the mesh strings directly, without decoding or serializing them again.
+  const PET_FIELDS = ["verts", "colors", "index", "sizes", "emissive", "normals"];
+  const petMeshes = (data) => {
+    const root = data.parts.dog, family = new Set(), meshes = [];
+    for (let i = root; i < data.nodes.length; i++) {
+      const node = data.nodes[i];
+      if (i !== root && !family.has(node.parent)) continue;
+      family.add(i);
+      if (node.geometry !== undefined) meshes.push(data.geometries[node.geometry]);
+    }
+    return meshes;
+  };
+  const changedPet = (before, after) => {
+    if (!Number.isInteger(after.parts.dog)) return false;
+    const b = petMeshes(after);
+    if (!b.length) return false;
+    if (!before.baked) return !BL.models.templateFor((BL.contributors || BL.characters).traitsFor(before.handle)).parts.dog;
+    if (!Number.isInteger(before.baked.parts.dog)) return true;
+    const a = petMeshes(before.baked);
+    return a.length !== b.length || a.some((mesh, i) => PET_FIELDS.some((key) => mesh[key] !== b[i][key]));
+  };
+
+  const want = async (handle, digest, live = false) => {
     const key = String(handle).toLowerCase(), current = BL.characters.get(key);
     if (!current || (digest !== null && !DIGEST.test(digest))) return;
     wanted.set(key, digest);
     if (digest === null) { const own = original.get(key) || current; if (current.baked) show(current.handle, codeOf(own) || own); return; }
     if (current.digest === digest) return;
-    const own = original.get(key);
-    if (own && own.digest === digest) { show(current.handle, own); return; }
+    const own = original.get(key), follow = live && BL.equipment?.onPetPublication?.(current);
+    const publish = (next) => {
+      const reset = follow && changedPet(current, next.baked);
+      show(current.handle, next);
+      if (reset) return follow();
+    };
+    if (own && own.digest === digest) return publish(own);
     let data;
     try {
       const text = await fetchText(`${LIST}/json/${digest}`, LIMIT);
@@ -57,13 +85,16 @@
     const c = data.character, base = own || current;
     // Only the newest word for a handle is shown, and only as the character it replaces: the same handle and owner.
     if (wanted.get(key) !== digest || c.handle !== base.handle || (c.github || c.handle).toLowerCase() !== (base.github || base.handle).toLowerCase()) return;
-    show(c.handle, revision(own || current, data, digest));
+    return publish(revision(own || current, data, digest));
   };
 
   const read = async () => {
     try {
       const list = JSON.parse(await fetchText(LIST, 64 * 1024));
-      if (list && Array.isArray(list.characters)) for (const row of list.characters.slice(0, 256)) if (row && typeof row.handle === "string") want(row.handle, row.digest);
+      // A late, cached startup list must not supersede a room notice received while it was in flight.
+      if (list && Array.isArray(list.characters)) for (const row of list.characters.slice(0, 256)) {
+        if (row && typeof row.handle === "string" && !wanted.has(row.handle.toLowerCase())) want(row.handle, row.digest);
+      }
     } catch { /* The page keeps what it was built with. */ }
   };
 
@@ -109,13 +140,65 @@
     }
   };
 
+  // The equipment API has revisions but no save time. Remember which publication this browser
+  // actually saw with this exact choice. A first visit or a different save only establishes a baseline.
+  const PET_KEY = "ooga-pet-publication";
+  let observed, check = 0, connected = false;
+  const observePet = async ({ record, busy }) => {
+    if (busy || observed === record) return;
+    observed = record;
+    const ticket = ++check, owner = BL.net.ownCharacter();
+    const follow = owner && BL.equipment.onPetPublication(owner);
+    if (!follow) return;
+    try {
+      const { sha256 } = BL.characterCatalogSchema;
+      const choice = await sha256(JSON.stringify([BL.net.state.me.id, owner.handle, record.revision, record.wardrobe.pet]));
+      // The public list can still be cached from before the save. Only the owner's uncached status
+      // establishes order. A newer room notice or equipment change cancels this read.
+      const status = JSON.parse(await fetchText("/api/characters/repo", 64 * 1024));
+      if (ticket !== check || !Array.isArray(status.characters)) return;
+      const row = status.characters.find((r) => r.handle === owner.handle);
+      if (!row || !DIGEST.test(row.digest) || !Number.isSafeInteger(row.publishedAt) || row.publishedAt <= 0) return;
+      await want(owner.handle, row.digest);
+      const current = BL.net.ownCharacter();
+      if (ticket !== check || current?.digest !== row.digest || !current.baked) return;
+      // A mesh can be shared by many nodes. Hash its bytes only once, preserving the order of references.
+      const meshes = petMeshes(current.baked), unique = [...new Set(meshes)];
+      const fields = unique.map((mesh) => PET_FIELDS.map((key) => mesh[key]));
+      const pet = meshes.length ? await sha256(JSON.stringify([fields, meshes.map((m) => unique.indexOf(m))])) : null;
+      if (ticket !== check || BL.net.ownCharacter() !== current) return;
+      let prior;
+      try { prior = JSON.parse(localStorage.getItem(PET_KEY)); } catch { /* No usable observation. */ }
+      if (prior?.choice === choice && Number.isSafeInteger(prior.at) && prior.at > 0 && DIGEST.test(prior.digest)
+        && (prior.pet === null || DIGEST.test(prior.pet))) {
+        if (row.publishedAt < prior.at) return;
+        if (row.publishedAt > prior.at && prior.digest !== row.digest && pet && prior.pet !== pet) return await follow();
+      }
+      localStorage.setItem(PET_KEY, JSON.stringify({ choice, at: row.publishedAt, digest: row.digest, pet }));
+    } catch { /* Without reliable history keep the saved choice. Try again on refresh or reconnect. */ }
+  };
+
   const start = () => {
     if (started) return;
     started = true;
     read();
-    BL.net.subscribeCharacters((list) => { for (const row of list.slice(0, 8)) if (row && typeof row.handle === "string") want(row.handle, row.digest); });
+    BL.net.subscribeCharacters((list) => {
+      for (const row of list.slice(0, 8)) if (row && typeof row.handle === "string") {
+        if (row.handle === BL.net.ownCharacter()?.handle) check++;
+        want(row.handle, row.digest, true);
+      }
+    });
+    if (BL.equipment) {
+      BL.equipment.subscribe(observePet);
+      observePet(BL.equipment.state);
+    }
   };
-  BL.net?.subscribe((net) => { if (net.characterRepos) start(); });
+  BL.net?.subscribe((net) => {
+    if (net.characterRepos) start();
+    if (connected && net.room !== "live") observed = null;
+    if (started && !connected && net.room === "live" && BL.equipment) observePet(BL.equipment.state);
+    connected = net.room === "live";
+  });
   // `subscribe(fn)` hears each handle whose revision this page shows anew (the studio redraws its Ooga).
   // `forget` drops what `refresh` kept of a body its holder has built anew in place (crew.js `renewBody`).
   BL.characterLive = { start, refresh, want, outdated, sparkle, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };

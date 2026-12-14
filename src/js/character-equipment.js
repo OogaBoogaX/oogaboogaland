@@ -216,10 +216,10 @@
   const supported = (cave) => {
     if (!cave?.parts?.head || !cave.traits || !cave.headOpen || !cave.headClosed || typeof cave.bareHead !== "function") return false;
     const dress = cave.traits.dress || {}, look = cave.traits;
-    // Ten authored hat owners have reviewed head fittings; every other replacement head is measured. A gas mask
-    // closes over the face and stays its own.
+    // Ten authored hat owners have reviewed head fittings; every other replacement head is measured. A one-piece gas mask stays its own. A mask with a separate native hat
+    // can swap that hat and keep the respirator in place.
     if (reviewed(cave) || stockHead(dress, look)) return true;
-    return !look.gasMask && !!measure(cave.headOpen, look.height, cave.parts.nativeHeadgear || []);
+    return (!look.gasMask || !!cave.parts.nativeHat?.length) && !!measure(cave.headOpen, look.height, cave.parts.nativeHeadgear || []);
   };
   // A cap on the apple stretches its rim, the band just over the apple's crown short of a bill, to the apple's 9 x 8 shell
   // with a little clearance round it: measured once a hat, in its own cells.

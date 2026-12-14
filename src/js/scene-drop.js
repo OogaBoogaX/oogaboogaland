@@ -100,7 +100,7 @@
   // One visit's state: made in enter, dropped in leave.
   // Where the game exits to: back to Ooga Arcade when a cabinet started it, otherwise the island.
   let home = "hub";
-  let renderer, game, world, go, testBananas, root, camera, island, hud, dhud, hooks, input, fx, controls, audio, clock, diver, plane, streaks, mound, hole, agent, marker;
+  let renderer, game, world, go, root, camera, island, hud, dhud, hooks, input, fx, controls, audio, clock, diver, plane, streaks, mound, hole, agent, marker;
   let phase = "board", jumpOpenUntil = 0, callStage = 0, markNear = 0, accumulator = 0, sceneTime = 0, flightTime = 0, landedAt = 0, score = 0, ringsHit = 0, pulled = false, jumpOpen = false, result = null;
   // The pull altitude and the sink at touchdown, for the bonuses they earn.
   let pullAlt = 0, landSink = 0, life = null;
@@ -800,11 +800,6 @@
     }
     if (BL.controls.matches(e, "start") && (phase === "board" || phase === "results")) startFlight();
     if (BL.controls.matches(e, "resetView")) cam.offset = cam.tilt = 0;
-    if (e.key === "b" || e.key === "B") {
-      world.level = Math.min(pileMod.MAX_BANANAS, world.level + testBananas);
-      hud.toast(`+${testBananas} test bananas`);
-    }
-    if (e.key === "l" || e.key === "L") demoTip(120000);
   };
   const tooltipFor = (hit) => hit.owner.kind === "diver" ? diver.cave.traits.display : "";
   const pickDiver = (name) => {
@@ -825,7 +820,7 @@
   };
 
   const enter = (ctx) => {
-    ({ renderer, game, world, go, testBananas } = ctx);
+    ({ renderer, game, world, go } = ctx);
     home = ctx.from === "arcade" ? "arcade" : "hub";
     hudMod.leaveTo("drop", home);
     camera = createCamera({ fov: 50, near: 0.4, far: 820 });

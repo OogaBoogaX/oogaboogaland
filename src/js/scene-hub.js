@@ -269,7 +269,7 @@
   };
 
   // One visit's state: created in enter, dropped in leave.
-  let oogatronUnsub, renderer, game, world, go, testBananas, root, camera, overlayCanvas, island, terrainRampRoof, pathNode, altar, hud, hooks, input, pilot, fx, cameraCover, bananaCover, solids, totemSolids, rockGuides, objectGuides, sightGuides, bananaGuides, pileGuides, platformGuides, mirrorGuides, pile, crew, critters, clock, presets, entering, mirrorCave, matrixCave, matrixControl, gateRain, fireRigs, firePitRig, fire, headquarters, jumbotron, positionDebug, remotes, duels, npcSync, propSync, npcStatusBeams, npcGhosts, physics, islandWorld;
+  let oogatronUnsub, renderer, game, world, go, root, camera, overlayCanvas, island, terrainRampRoof, pathNode, altar, hud, hooks, input, pilot, fx, cameraCover, bananaCover, solids, totemSolids, rockGuides, objectGuides, sightGuides, bananaGuides, pileGuides, platformGuides, mirrorGuides, pile, crew, critters, clock, presets, entering, mirrorCave, matrixCave, matrixControl, gateRain, fireRigs, firePitRig, fire, headquarters, jumbotron, positionDebug, remotes, duels, npcSync, propSync, npcStatusBeams, npcGhosts, physics, islandWorld;
   // GAME MODE (`setGameMode`): an island event holds the island still for play while it runs.
   let gameMode = false, gameCombatOnly = false;
   let cloudHopper = null, cloudIsland = null, cloudPile = null, cloudPileSolids = null, cloudFinishFruit = null;
@@ -307,7 +307,7 @@
     for (const node of cloudOffMap) cloudHide(node);
     for (const c of clouds) cloudHide(c.node);
     cloudHideActors();
-    for (const bed of headquarters.mattresses) cloudHide(bed.node);
+    for (const bed of headquarters.mattresses) { cloudHide(bed.node); if (bed.bunk) cloudHide(bed.bunk); }
     if (headquarters.outdoorBeds) for (const bed of headquarters.outdoorBeds) cloudHide(bed.node);
   };
   const cloudPileSurface = (x, z, y, rise, radius) => {
@@ -666,7 +666,11 @@
     for (let i = 0; i < props.length; i++) hideNodeIfCut(props[i].node);
     for (let i = 0; i < clankers.list.length; i++) hideNodeIfCut(clankers.list[i].root);
     for (let i = 0; i < clankerEquipment.length; i++) hideNodeIfCut(clankerEquipment[i].node);
-    for (let i = 0; i < headquarters.mattresses.length; i++) hideNodeIfCut(headquarters.mattresses[i].node);
+    for (let i = 0; i < headquarters.mattresses.length; i++) {
+      const bed = headquarters.mattresses[i];
+      hideNodeIfCut(bed.node);
+      if (bed.bunk) hideNodeIfCut(bed.bunk);
+    }
     for (let i = 0; i < headquarters.roomSigns.length; i++) hideNodeIfCut(headquarters.roomSigns[i].node);
     hideNodeIfCut(headquarters.firepit);
     const den = headquarters.denSite.den;
@@ -745,6 +749,14 @@
   let poolEffectsActive = false, poolCameraActive = false, poolEffectsTime = 0;
   // The driven Ooga's own footsteps, heard by this page alone (footsteps.js).
   let footsteps = null, petReactions = null;
+  const footSurface = (x, feet, z) => {
+    // The painted paths and lawn belong to the top of a column, never the rooms below.
+    if (island.onLand(x, z) && Math.abs(feet - island.surfaceAt(x, z)) <= island.unit) {
+      if (island.isPath(x, z)) return "dirt";
+      if (island.isGrassAt(x, z, feet)) return "grass";
+    }
+    return mempoolIsland.footSurface(x, feet, z);
+  };
   let weather = null, unsubscribeMempool = null, unsubscribeChain = null, mempoolIsland = null, timechainIsland = null, bifrostIsle = null, repoIsland = null;
   // Decorative motion follows the view or the driven character, with room between waking and resting.
   const effectPointNear = (p, x, y, z, radius2) => (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2 <= radius2;
@@ -1217,8 +1229,12 @@
   // places among the props, and `entranceClear` keeps the doorway itself open. Reserving every row the whole roster
   // could fill (twelve for 46 Oogas) and a walking detour round them emptied the north of the meadow.
   const WORK_CLEAR_ROWS = 2;
+  // The bundled cast the island is laid out for (contributors.js `roster` without the guest, server-vouched or invited
+  // likenesses a page adds for its own visitor), so the meadow's props, seats and spots, and the routine tables baked
+  // from them (`routineLayout`), are the same on every page and on the Worker, whoever is visiting.
+  const CAST_SIZE = contributors.activeRoster.filter((entry) => !entry.temporary).length;
   const workSceneryClear = (x, z, radius) => {
-    const row = Math.max(0, Math.min(WORK_CLEAR_ROWS, Math.ceil(contributors.activeRoster.length / 4)) - 1);
+    const row = Math.max(0, Math.min(WORK_CLEAR_ROWS, Math.ceil(CAST_SIZE / 4)) - 1);
     const front = 4.8 + row * 1.35 + 4.15 * 0.32, margin = radius + PLAYER_RADIUS;
     for (let i = 0; i < workZones.length; i++) {
       const zone = workZones[i], dx = x - zone.x, dz = z - zone.z;
@@ -1471,7 +1487,7 @@
     claim(p.x, p.z, 1.4);
     // Spare concentric rings let the whole chilling roster arrive together.
     // Keep the original six seats first; ordinary strolls still use that ring.
-    for (let ring = 1; fireSeats.length < Math.max(FIRE_SEATS, contributors.activeRoster.length * 3); ring++) {
+    for (let ring = 1; fireSeats.length < Math.max(FIRE_SEATS, CAST_SIZE * 3); ring++) {
       const count = FIRE_SEATS * ring, radius = FIRE_SEAT_RADIUS * ring;
       for (let i = 0; i < count; i++) {
         const a = (i + 0.5) / count * Math.PI * 2;
@@ -2871,6 +2887,19 @@
         walkAt: { x: node.position.x + cx * side, y: cave.floor, z: node.position.z + sx * side }
       });
       if (LAZY_BEDDING) lazyBeds.push({ bed: mattresses[mattresses.length - 1], ready: false, failed: false });
+      // Every bedroom but the dressed one (DEN_ROOM, its own Ooga's) sleeps two: a bunk whose top bed carries the same
+      // LifeHash as the bottom one, reached from the same spot beside it.
+      if (level === basement && i === DEN_ROOM.index) continue;
+      const bunk = headquartersModels.BUNK, lower = mattresses[mattresses.length - 1];
+      const frame = createNode({ position: { x: node.position.x, y: cave.floor, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry: headquartersModels.bunkFrame() });
+      const top = createNode({ position: { x: node.position.x, y: cave.floor + bunk.upper, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry });
+      addChild(root, frame, top);
+      placed.push(frame, top);
+      mattresses.push({ ...lower, corner: "rear-left-upper", node: top, y: cave.floor + bunk.upper, sleeper: null, bunk: frame,
+        weaponsY: cave.floor, weaponsX: bunk.weaponsX });
+      // Under the top bed no Ooga stands on the lower one, so it is taken and left from the spot beside it (`standAt`).
+      lower.standAt = lower.walkAt;
+      if (LAZY_BEDDING) lazyBeds.push({ bed: mattresses[mattresses.length - 1], ready: false, failed: false });
     }
     const denSite = createDenSite(DEN_ROOM.basement ? basement : island.headquarters);
     for (const ramp of basement.ramps) {
@@ -3411,12 +3440,31 @@
     const solidAt = (wx, wy, wz) => L.solidAt(localX(wx, wz), wy - place.y, localZ(wx, wz));
     // The camera's near-plane rock fill uses the same voxels and palette as the visible island shell.
     const rockSource = site.ground.geometry.cutawaySource;
-    const rockMaterialAt = (wx, wy, wz) => {
+    const materialIdAt = (wx, wy, wz) => {
       const i = Math.floor((localX(wx, wz) - L.ORIGIN.x) / L.UNIT);
       const j = Math.floor((wy - place.y - L.ORIGIN.y) / L.UNIT);
       const k = Math.floor((localZ(wx, wz) - L.ORIGIN.z) / L.UNIT);
-      return i < 0 || j < 0 || k < 0 || i >= L.SX || j >= L.SY || k >= L.SZ ? null
-        : rockSource.palette[rockSource.data[(i * L.SY + j) * L.SZ + k]] || null;
+      return i < 0 || j < 0 || k < 0 || i >= L.SX || j >= L.SY || k >= L.SZ ? 0
+        : rockSource.data[(i * L.SY + j) * L.SZ + k];
+    };
+    const rockMaterialAt = (wx, wy, wz) => rockSource.palette[materialIdAt(wx, wy, wz)] || null;
+    const footSurface = (wx, feet, wz) => {
+      const x = localX(wx, wz), z = localZ(wx, wz), y = feet - place.y, along = z - place.bridgeLocalZ;
+      if (Math.abs(x) <= S.width / 2 && along >= S.deckStart && along <= S.span
+        && Math.abs(y - P.deckY(along / S.span)) < 0.2) return "wood";
+      if (!overAt(wx, wz)) return "stone";
+      // The small plank crossings sit just above the channels in the ring path.
+      if (Math.abs(y - L.LEVEL.ground) < 0.1) {
+        for (const crossing of site.crossings) {
+          const dx = x - crossing.position.x, dz = z - crossing.position.z;
+          const c = Math.cos(crossing.rotation.y), s = Math.sin(crossing.rotation.y);
+          if (Math.abs(dx * c - dz * s) <= P.CROSSING.length / 2 && Math.abs(dx * s + dz * c) <= P.CROSSING.width / 2) return "wood";
+        }
+      }
+      const id = materialIdAt(wx, feet - L.UNIT / 2, wz), m = L.M;
+      if (id === m.grass || id === m.grassDark || id === m.nest) return "grass";
+      if (id === m.path || id === m.mud || id === m.bed) return "dirt";
+      return "stone";
     };
     const turned = Math.abs(cos), across = Math.abs(sin);
     const boxIn = (test) => (minX, minY, minZ, maxX, maxY, maxZ) => {
@@ -3430,7 +3478,7 @@
     // Sync once; later searches must not observe visitors, tree animations or this visit's visibility changes.
     sleepSolids.sync();
     const sleepClear = (x, y, z) => sleepSolids.segmentClear(x, y, z, x, y, z, 0.15, 1.5);
-    return { site, place, centre, groundAt, rainAt, rainHit, wake, worldX, worldZ, localX, localZ, cos, sin, claimGround, wildlife, water, paintings, overAt, coveredAt, billboardOccludes, sightClear, solidAt, rockMaterialAt, boxSolid, boxClear, floatAt, afloat, walked, sleepClear, layout: L, preview,
+    return { site, place, centre, groundAt, footSurface, rainAt, rainHit, wake, worldX, worldZ, localX, localZ, cos, sin, claimGround, wildlife, water, paintings, overAt, coveredAt, billboardOccludes, sightClear, solidAt, rockMaterialAt, boxSolid, boxClear, floatAt, afloat, walked, sleepClear, layout: L, preview,
       get effectsActive() { return poolEffectsActive; } };
   };
   const nearPoolEffects = (p, radius) => {
@@ -3917,7 +3965,7 @@
       spots.push({ x: m.apron.x, z: m.apron.z, ry: Math.atan2(m.x - m.apron.x, m.z - m.apron.z) });
     }
     // Leave spare destinations when the roster outgrows the original meadow pool.
-    const rand = mulberry32(SEED + 5), count = Math.max(WANDER_COUNT, contributors.activeRoster.length * 2);
+    const rand = mulberry32(SEED + 5), count = Math.max(WANDER_COUNT, CAST_SIZE * 2);
     for (let n = 0, tries = 0; n < count && tries < 1500; tries++) {
       const { x, z } = polar(rand() * 360, Math.sqrt(lerp(WANDER_INNER * WANDER_INNER, MEADOW_OUTER * MEADOW_OUTER, rand())));
       if (island.surfaceAt(x, z) !== 0 || nearMouth(x, z, 3) || npcClosedCaveAt(x, z) || !free(x, z, 0.9)) continue;
@@ -4038,15 +4086,30 @@
   };
   const PILE_TABLE = [0, 100, 302, 400, 500, 604, 1e3, 2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6, 2e6, 5e6, 1e7];
   const routineLayout = () => {
-    const r = (v) => Math.round(v * 100) / 100, height = Math.max(...crew.list.map((cave) => cave.traits.height));
+    // The bundled cast's tallest, not a guest likeness's: the tables must not depend on who is visiting.
+    const cast = crew.list.filter((cave) => !cave.contributor.temporary);
+    const r = (v) => Math.round(v * 100) / 100, height = Math.max(...(cast.length ? cast : crew.list).map((cave) => cave.traits.height));
+    // `walkable` standing still, on the island's fixed geometry alone: terrain, beds, scenery, doorways, gates and the
+    // fire. No body counts (the visitor's Ooga, the crew's, another player's or a gorilla), nor the pile, which the sim
+    // sizes itself, nor anything a game or a physics block puts down, so nobody standing on a spot can change its flag.
     const still = (s) => {
-      const feet = island.surfaceAt(s.x, s.z);
-      return feet === 0 && !npcRampRoofAt(s.x, feet, s.z) && !npcClosedCaveAt(s.x, s.z, feet, 1.5)
-        && npcFireClear(s.x, feet, s.z, s.x, feet, s.z, 1.5) && walkable(s.x, s.z, s.x, s.z, feet, 1.5, null);
+      const x = s.x, z = s.z, feet = island.surfaceAt(x, z), upper = 1.5 - STEP_MAX;
+      if (feet !== 0 || npcRampRoofAt(x, feet, z) || npcClosedCaveAt(x, z, feet, 1.5) || !npcFireClear(x, feet, z, x, feet, z, 1.5)) return false;
+      if (architectCave?.contains(x, feet, z, null)) return architectCave.segmentClear(x, feet, z, x, feet, z, PLAYER_RADIUS, 1.5);
+      if (Math.hypot(x, z) > FLY_BOUND) return false;
+      const floor = Math.max(island.supportAt(x, z, feet, STEP_MAX, ABYSS_FLOOR, PLAYER_RADIUS), bedSupportAt(x, z, feet, STEP_MAX, PLAYER_RADIUS),
+        solids.supportAt(x, z, feet, STEP_MAX, PLAYER_RADIUS));
+      if (floor - feet > STEP_MAX) return false;
+      const y = Math.max(feet, floor), up = y + STEP_MAX;
+      return y + 1.5 <= Math.min(ceilingAt(x, z, y, null, false, false), solids.ceilingAt(x, z, y, PLAYER_RADIUS)) + 1e-7
+        && island.clearAt(x, up, z, PLAYER_RADIUS, upper)
+        && up + upper <= Math.min(entranceCeilingAt(x, z, up, PLAYER_RADIUS), bedCeilingAt(x, z, up, PLAYER_RADIUS), solids.ceilingAt(x, z, up, PLAYER_RADIUS)) + 1e-7
+        && solids.clearAt(x, up, z, PLAYER_RADIUS, upper)
+        && matrixGateSegmentClear(x, feet, z, x, y, z, PLAYER_RADIUS, 1.5);
     };
     // A spot as [x, z, its own heading or null, 1 when it passes the checks that never change].
     const spot = (s) => [r(s.x), r(s.z), Number.isNaN(s.ry) ? null : r(s.ry), still(s) ? 1 : 0];
-    const fire = firePitRig.root.parent.position, places = crew.cavemen.size * 4 + 16, at = { x: 0, y: 0, z: 0 };
+    const fire = firePitRig.root.parent.position, places = CAST_SIZE * 4 + 16, at = { x: 0, y: 0, z: 0 };
     // The meadow planner's own lines (npc-paths.js `fixed`).
     const lines = island.path.centerlines.filter((line) => line.length > 1 && Math.hypot(line[0].x, line[0].z) < island.meadowRadius
       && Math.hypot(line[line.length - 1].x, line[line.length - 1].z) <= island.meadowRadius + 0.01);
@@ -6776,6 +6839,10 @@
         const dx = x - bed.x, dz = z - bed.z, lx = dx * bed.cr - dz * bed.sr, lz = dx * bed.sr + dz * bed.cr;
         if (Math.abs(lx) < bed.width / 2 && Math.abs(lz) < bed.depth / 2 && Math.abs(floor - bed.y - bed.sleep.surface) < bed.sleep.pillowTop) return bed;
       }
+      for (const bed of headquarters.mattresses) {
+        if (!bed.standAt || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
+        if (Math.abs(feet - bed.y) < 0.08 && (x - bed.standAt.x) ** 2 + (z - bed.standAt.z) ** 2 < 1) return bed;
+      }
     }
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {
       let nearest = null, distance = Math.min(reach, 1.5) ** 2;
@@ -7761,7 +7828,9 @@
   const navigationClearAt = (x, y, z, radius, height) => {
     if (!physicalClearAt(x, y, z, radius, height)) return false;
     for (const prop of props) {
-      if (!prop.active || prop.prop === "gate" || prop.prop === "bifrostgate" || prop.prop === "bifrostbridge" || prop.prop === "timechainbridge" || !prop.node.geometry) continue;
+      // The turned doorway's world-aligned box covers the bridge in front of the keypad.
+      // Its actual collision shell and door plug were both checked by physicalClearAt above.
+      if (!prop.active || prop.prop === "gate" || prop.prop === "bifrostgate" || prop.prop === "bifrostbridge" || prop.prop === "timechainbridge" || prop.prop === "timechainentrance" || !prop.node.geometry) continue;
       const b = BL.scene.boundsOf(prop.node.geometry), m = prop.node.world;
       const cx = (b.min[0] + b.max[0]) / 2, cy = (b.min[1] + b.max[1]) / 2, cz = (b.min[2] + b.max[2]) / 2;
       const hx = (b.max[0] - b.min[0]) / 2, hy = (b.max[1] - b.min[1]) / 2, hz = (b.max[2] - b.min[2]) / 2;
@@ -7827,8 +7896,9 @@
       // On the bridge, square to the closed doors with the keypad in reach; a look sees them from further out.
       const T = timechainIsland, site = T.place;
       yaw = site.ry;
-      x = T.worldX(0.4, 15.4); z = T.worldZ(0.4, 15.4);
-      setVec(target, T.worldX(0.4, 12.7), site.y + 2.1, T.worldZ(0.4, 12.7));
+      const approach = BL.timechainModels.SPOTS.WAIT.z;
+      x = T.worldX(1, approach); z = T.worldZ(1, approach);
+      setVec(target, T.worldX(1.75, 12.7), site.y + 2.1, T.worldZ(1.75, 12.7));
       pitch = player ? 0.1 : 0.06;
       dist = player ? 5 : 9;
     } else if (name === "bifrost" && bifrostIsle) {
@@ -9795,7 +9865,8 @@
   };
   const advanceRockGuides = () => {
     if (!rockGuidesIdled) {
-      rockGuidesSlice.budget = ROCK_GUIDES_SLICE_MS;
+      // Share a busy frame with the minimap survey. Idle periods keep their full budget.
+      rockGuidesSlice.budget = ROCK_GUIDES_SLICE_MS / 2;
       if (stepRockGuides()) return;
     }
     rockGuidesIdled = false;
@@ -11539,7 +11610,9 @@
     const view = createCamera();
     view.fov = camera.fov; view.near = camera.near; view.far = camera.far;
     setVec(view.target, p.x, p.y + 0.8, p.z);
-    setVec(view.position, p.x, p.y + 8, p.z + 50);
+    // Warm the nearby contours from above the crowd. A distant, shallow view
+    // looks through the entire island and exhausts the samples of hidden bodies.
+    setVec(view.position, p.x, p.y + 8, p.z + 6);
     try {
       preparingGuideActor = actor;
       const objects = objectGuides.collect(actor, p.x, p.y, p.z, view, aspect, null, 0, true);
@@ -11719,15 +11792,6 @@
   const demoTip = (sats) => {
     if (!donations.real) onDonation({ id: `demo-${Date.now()}`, sats, handle: game.state.handle, message: game.state.message, at: Date.now() });
   };
-  const previewDonation = () => {
-    if (!donations.real) return false;
-    pile.deliverBananas(12);
-    return true;
-  };
-  const addTestBananas = (amount) => {
-    pile.deliverBananas(amount);
-    hud.toast(`+${amount} test bananas`);
-  };
   const resetDemo = () => {
     game.resetAll();
     location.reload();
@@ -11767,17 +11831,12 @@
     if (clankerPlay.active) return;
     if (BL.controls.matches(e, "view") && !e.repeat && pilot.modeAction("mode-toggle")) return;
     if (BL.controls.matches(e, "weapon") && pilot.weaponMode(Number(e.key))) return;
-    if (e.key === "b" || e.key === "B") addTestBananas(testBananas);
-    if (e.key === "l" || e.key === "L") demoTip(120000);
-    if (e.key === "p" || e.key === "P") {
-      world.level = Math.max(world.level, pile.slots.length);
-      pile.syncPile(true);
-    }
+    // The driven Ooga can choose its own signature key.
+    if (BL.crew.signatureMatch(e, crew.player)) { if (!e.repeat) crew.signature(); return; }
     // J mirrors the carried jetpack button without changing its fuel.
     if (BL.controls.matches(e, "jetpack") && !e.repeat) toggleJetpack();
     // N spins a driven Ooga's nunchaku, C changes the colourway of one built with two.
     if (BL.controls.matches(e, "twirl") && !e.repeat && crew.twirl()) return;
-    if (BL.controls.matches(e, "tint") && !e.repeat && crew.toggleTint(crew.player)) return;
     if (BL.controls.matches(e, "swapWeapon")) pilot.weaponAction("weapon-toggle");
     if (BL.controls.matches(e, "attack")) pilot.weaponAction("weapon-fire");
     const digit = parseInt(e.key, 10);
@@ -11885,7 +11944,7 @@
     return { targets: input.targetCount };
   };
   const resumeHub = (ctx) => {
-    ({ renderer, game, world, go, testBananas } = ctx);
+    ({ renderer, game, world, go } = ctx);
     glCanvas = ctx.canvas; overlayCanvas = ctx.overlay;
     heldHub = false;
     listenHammockShots();
@@ -11908,7 +11967,7 @@
     if (factoryMouth?.hall) factoryMouth.hall.resume();
     if (factoryMouth?.roofWindow) factoryMouth.roofWindow.resume();
     weather = weatherMod.create({ root, renderer, camera, heightAt: mempoolIsland.rainAt, fx, onRain: mempoolIsland.rainHit, centre: mempoolIsland.centre });
-    footsteps = BL.footsteps.create();
+    footsteps = BL.footsteps.create(null, footSurface);
     petReactions = BL.petReactions.create();
     hubScene.debug.weather = weather;
     hubScene.debug.petReactions = petReactions;
@@ -12071,7 +12130,7 @@
     prefetchAt = 0;
     reuseHub = ctx.hubPolicy === "keep";
     if (heldHub) { resumeHub(ctx); return; }
-    ({ renderer, game, world, go, testBananas } = ctx);
+    ({ renderer, game, world, go } = ctx);
     poolEffectsActive = poolCameraActive = false; poolEffectsTime = 0;
     glCanvas = ctx.canvas;
     factoryDeparting = bifrostDeparting = factoryHeld = false;
@@ -12390,7 +12449,7 @@
     shared.renderOpts = RENDER_OPTS;
     fx = shared.fx = fxMod.create(shared);
     weather = weatherMod.create({ root, renderer, camera, heightAt: mempoolIsland.rainAt, fx, onRain: mempoolIsland.rainHit, centre: mempoolIsland.centre });
-    footsteps = BL.footsteps.create();
+    footsteps = BL.footsteps.create(null, footSurface);
     petReactions = BL.petReactions.create();
     // The snapshot outlives the visit, so a re-entered hub opens in the weather it left.
     weather.apply(chain.snapshot);
@@ -13668,7 +13727,8 @@
     voiceZone: "none",
     micKey: true,
     get cabinetMenu() { return cloudHopper && cloudHopper.phase === "intro"; },
-    id: "hub", enter, enterSteps, update, overlay, onDonation, previewDonation, onKey,
+    id: "hub", enter, enterSteps, update, overlay, onDonation, onKey,
+    ownKey: e => BL.crew.signatureMatch(e, crew?.player),
     get renderOpts() { return architectCave?.active ? ARCHITECT_OPTS : RENDER_OPTS; },
     stay, leave, stats, liveGeometry, cachedGeometry, islandGeometry, libraryNook: LIBRARY,
     get architect() { return architectCave; },
@@ -13719,7 +13779,7 @@
       const player = pilot.player;
       if (!gorilla && player) {
         if (!architectCave?.active && !pilot.birdsEye && player.traits.nunchaku && player.state !== "sleeping" && !player.camp.burning && !player.camp.rolling) help.rows.push(H.row(BL.controls.shortcutKeys("twirl"), "Twirl nunchaku"));
-        if (player.tint) help.rows.push(H.row(BL.controls.shortcutKeys("tint"), "Change colourway"));
+        if (BL.crew.signatureOf(player)) help.rows.push(H.row([BL.crew.signatureKey(player)], BL.crew.SIGNATURES[BL.crew.signatureOf(player)]));
       }
     }
     if (!gorilla) help.title = (architectCave?.active ? "Observatory · " : "Island · ") + help.title; return help;

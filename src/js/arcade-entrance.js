@@ -18,7 +18,7 @@
   const entry = (parent, slot) => {
     const node = createNode({ position: { x: slot.lx, y: 0, z: slot.lz }, rotation: { x: 0, y: slot.turn, z: 0 } });
     const body = createNode({}), screen = createNode({ position: { x: 0, y: AM.SCREEN.y, z: AM.SCREEN.z }, rotation: { x: AM.SCREEN.lean, y: 0, z: 0 }, sightHidden: true, depthBias: -0.1 });
-    const marquee = createNode({ position: { x: 0, y: AM.MARQUEE.y, z: AM.MARQUEE.z } }), lever = AM.joystick();
+    const marquee = createNode({ position: { x: 0, y: AM.MARQUEE.y, z: AM.MARQUEE.z }, sightHidden: true }), lever = AM.joystick();
     addChild(node, body, screen, marquee, lever.node);
     addChild(parent, node);
     return { slot, node, body, screen, marquee, stick: lever.stick, game: null, cabinet: null, frames: null, shown: -1,

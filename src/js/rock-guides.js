@@ -160,8 +160,9 @@
     // Wall faces are clipped at that same piecewise-linear floor during build.
     const floorVertices = new Map();
     const floorKey = (context, x, z) => `${context.basement ? 1 : 0}:${context.index}:${round(x)},${round(z)}`;
-    for (const face of island.geometry.faces) if (face.headquartersRamp || face.headquartersBasementRamp) {
+    for (const face of island.geometry.faces) {
       if (due(slice, 63)) yield* pause(slice);
+      if (!face.headquartersRamp && !face.headquartersBasementRamp) continue;
       const v = island.geometry.verts;
       let x = 0, z = 0, owner = null, nearest = Infinity;
       for (const i of face.i) { x += v[i * 3]; z += v[i * 3 + 2]; } x /= face.i.length; z /= face.i.length;
@@ -623,9 +624,10 @@
     }
     contexts.push(...outdoorContexts);
     floorVertices.clear(); floorGrids.clear();
-    const finish = (context) => {
+    const finish = function* (context, budget) {
       const merged = [];
       for (const group of context.groups.values()) {
+        if (due(budget, 63)) yield* pause(budget);
         group.spans.sort((a, b) => a.lo - b.lo);
         let lo = Infinity, hi = -Infinity, priority = 0;
         const emit = () => { if (hi - lo > EPS) merged.push({ group, lo, hi, priority }); };
@@ -671,6 +673,7 @@
       context.surfaceGroupBounds = new Float32Array(context.surfaceGroupCount * 6);
       for (let group = 0; group < context.surfaceGroupCount; group++) context.surfaceGroupBounds.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], group * 6);
       for (let at = 0; at < context.surface.length; at += 9) {
+        if (due(budget, 255)) yield* pause(budget);
         const group = context.surfaceGroups[at / 9] * 6, bounds = context.surfaceGroupBounds;
         for (let n = 0; n < 9; n += 3) for (let axis = 0; axis < 3; axis++) {
           const value = context.surface[at + n + axis]; bounds[group + axis] = Math.min(bounds[group + axis], value); bounds[group + axis + 3] = Math.max(bounds[group + axis + 3], value);
@@ -681,6 +684,7 @@
       // A long curved wall rarely fits behind one solid cross-section.
       // Split its fixed air samples spatially so smaller branches can share a proof.
       for (let wallIndex = 0; wallIndex < context.walls.length; wallIndex++) {
+        if (due(budget, 7)) yield* pause(budget);
         const wall = context.walls[wallIndex], order = [], samples = context.surfaceSamples;
         for (let group = 0; group < context.surfaceGroupCount; group++) if (context.surfaceWallGroups[group] === wallIndex) order.push(group);
         const scratch = BL.math.sortScratch(order.length);
@@ -728,7 +732,7 @@
     let total = 0;
     for (const context of contexts) {
       yield* pause(slice);
-      total += finish(context);
+      total += yield* finish(context, slice);
     }
     outdoorMap.clear(); windowOwners.clear();
     return { contexts, total, tested, creases, windowReveals, surfaceContexts: outdoorContexts.filter((context) => context.kind === "surface").length, frontageContexts: outdoorContexts.filter((context) => context.kind === "front").length, rampAt, probe, splitFace, appendOutdoor, finish };
@@ -768,6 +772,7 @@
         windows: [], groups: new Map(), surfaceFaces: [], surfaceGroupMap: new Map(), surfaceGroups: [], surfaceGroupSums: [], surfaceColumns: [], surfaceColumnMap: new Map(), surfaceWallGroups: [], surfaceSamples: [], walls: [], wallMap: new Map(),
         lines: null, count: 0, bounds: new Float32Array(descriptor.bounds), searchBounds: new Float64Array(descriptor.bounds), contains: descriptor.contains };
       for (const face of descriptor.faces) {
+        if (due(slice, 63)) yield* pause(slice);
         let wallIndex = context.wallMap.get(face.wall);
         if (wallIndex === undefined) {
           wallIndex = context.walls.length; context.wallMap.set(face.wall, wallIndex);
@@ -777,7 +782,7 @@
       }
       descriptor.faces.length = 0;
       contexts.push(context);
-      total += finish(context);
+      total += yield* finish(context, slice);
       arm(context, island);
       yield* pause(slice);
     }

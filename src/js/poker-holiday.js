@@ -14,7 +14,7 @@
 
   // The tree and its skirt share one footprint in the arrival corner, clear of the cashier.
   const december = Object.freeze([Object.freeze({
-    x: G.SIDE_X - 6.25, z: G.END_Z - 3.1, hx: 2.2, hz: 2.2
+    ...BL.pokerFloor.ARRIVAL_DIAMOND, hx: 2.2, hz: 2.2
   })]);
   const empty = Object.freeze([]);
   const treesFor = (date = new Date()) => date.getUTCMonth() === 11 ? december : empty;
@@ -565,9 +565,10 @@
     // Its twin over the west door, the way out over the bridge to the chapel, at the same height on the glass.
     const west = S.createNode({ geometry: ring, position: { x: G.WEST_X + .45, y: great.position.y, z: 0 } });
     west.rotation.y = Math.PI / 2; west.scale.x = west.scale.y = west.scale.z = GREAT; S.addChild(root, west);
-    // A single nine-light hanukkiah, between the trays on the green marble bar, lit for the night the room is built in.
-    put(menorahPlinth(lite), 9.15, 1.02 - MENORAH_BASE, -33.52);
-    put(menorah(lite, candlesLit(date)), 9.15, 1.02 + MENORAH_LIFT, -33.52);
+    // Centre the hanukkiah and its runner on the green marble slab.
+    const bar = BL.pokerModels.FURNITURE.find(f => f.kind === "bar"), counterZ = BL.pokerTerrace.counterZ(bar.z);
+    put(menorahPlinth(lite), bar.x, 1.02 - MENORAH_BASE, counterZ);
+    put(menorah(lite, candlesLit(date)), bar.x, 1.02 + MENORAH_LIFT, counterZ);
     return root;
   };
 

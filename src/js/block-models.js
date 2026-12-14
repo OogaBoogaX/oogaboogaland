@@ -1324,26 +1324,9 @@
     geo.castShadow = false;
     return geo;
   });
-  // The jetpack every Ooga wears, in its own frame on the Ooga's back (+z forward): two team-banded tanks with a
-  // strap between and a nozzle under each, and the flames that burn under the nozzles while it thrusts.
-  const jetpack = variants((i) => {
-    const c = TEAM[SIM.TEAMS[i]], parts = [];
-    for (const x of [-0.13, 0.13]) {
-      parts.push(bevelBox({ w: 0.2, h: 0.5, d: 0.2, color: "#8a8e96", offset: { x, y: 0.25 } }));
-      parts.push(box({ w: 0.21, h: 0.08, d: 0.21, color: c.paint, emissive: 0.3, offset: { x, y: 0.36 } }));
-      parts.push(box({ w: 0.12, h: 0.1, d: 0.12, color: "#3a3a40", offset: { x, y: -0.04 } }));
-    }
-    parts.push(box({ w: 0.12, h: 0.32, d: 0.08, color: "#5a3a22", offset: { y: 0.28, z: 0.1 } }));
-    return merge(...parts);
-  });
-  const jetFlames = cached(() => {
-    const geo = merge(...[-0.13, 0.13].map((x) => merge(
-      moved(lathe({ profile: [[0, 0], [0.1, -0.08], [0.06, -0.3], [0, -0.5]], segments: 6, color: "#ff8a2a", emissive: 1 }), x, -0.08, 0),
-      moved(lathe({ profile: [[0, 0], [0.06, -0.06], [0.03, -0.2], [0, -0.3]], segments: 6, color: "#fff3a0", emissive: 1 }), x, -0.08, 0)
-    )));
-    geo.castShadow = false;
-    return geo;
-  });
+  // Use the island's nozzle positions and silhouette, with the wearer's team paint.
+  const jetpack = variants(i => BL.hubModels.buildJetpack(TEAM[SIM.TEAMS[i]]));
+  const jetFlames = BL.hubModels.jetFlame;
   // A cargo net hung on a climb's face: rope squares from the ground to its top, `w` wide, in its own frame facing +z.
   const net2 = variants((key) => {
     const [w10, top10] = key.split(":").map(Number), w = w10 / 10, top = top10 / 10, parts = [];

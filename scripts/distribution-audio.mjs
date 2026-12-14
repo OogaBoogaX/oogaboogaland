@@ -40,6 +40,77 @@ export function externalizeLoungeTrack(src, text, out) {
   return `(window.BL.loungeMusic ||= {}).${key} = "/audio/${name}";`;
 }
 
+// Split an ADTS program without re-encoding it.
+export function splitMusic(audio) {
+  const packets = 282, preroll = 4, secondsPerPacket = 1024 / 48000;
+  const offsets = [];
+  for (let i = 0; i < audio.length;) {
+    const size = ((audio[i + 3] & 3) << 11) | (audio[i + 4] << 3) | (audio[i + 5] >> 5);
+    // 48 kHz stereo AAC-LC, one 1024-sample block per ADTS packet.
+    if (audio[i] !== 255 || audio[i+1] !== 241 || audio[i+2] !== 0x4c ||
+        audio[i+3] >> 6 !== 2 || (audio[i+6] & 3) || size <= 7 || i + size > audio.length)
+      throw new Error("Invalid music AAC packet at " + i);
+    offsets.push(i);
+    i += size;
+  }
+  const total = offsets.length;
+  if (total < packets) throw new Error("Incomplete music program");
+  offsets.push(audio.length);
+  const parts = [];
+  for (let i = 0; i < total; i += packets) {
+    // Give each decoder the previous four packets for AAC overlap, including at
+    // the loop. The player skips this preroll when scheduling the audible part.
+    const lead = i || total;
+    const part = Buffer.concat([audio.subarray(offsets[lead-preroll], offsets[lead]),
+      audio.subarray(offsets[i], offsets[Math.min(i+packets, total)])]);
+    parts.push(part);
+  }
+  return { parts, segment: packets * secondsPerPacket, preroll: preroll * secondsPerPacket,
+    count: parts.length, duration: total * secondsPerPacket };
+}
+
+function publishMusic(out, prefix, { parts, ...metadata }) {
+  const digest = createHash("sha256").update(JSON.stringify(metadata));
+  for (const part of parts) digest.update(part);
+  const name = prefix + "-" + digest.digest("hex").slice(0, 16);
+  const dir = join(out, "audio", name);
+  mkdirSync(dir, { recursive: true });
+  parts.forEach((part, i) => writeFileSync(join(dir, i + ".aac"), part));
+  return JSON.stringify({ ...metadata, url: "/audio/" + name + "/" });
+}
+
+export function stageQuartet(root, out) {
+  // The original two movements share a master. Join at packet boundaries
+  // before splitting so the decoder preroll follows the complete program.
+  const files = ["concert.aac", "minuetto.aac", "lento.aac"];
+  const program = splitMusic(Buffer.concat(files.map(file => readFileSync(join(root, "src/audio/quartet", file)))));
+  // Offline score alignment belongs only to the hosted concert. Keep its
+  // timeline out of the portable Minuet and out of the AAC cache key.
+  const parts = JSON.parse(readFileSync(join(root, "src/audio/quartet/performance.json"), "utf8"));
+  // The recorded violin and cello tuning between pieces (CREDITS.md), fetched once the quartet starts. They go in the
+  // program's own hashed folder, under its one immutable _headers rule (Cloudflare reads at most 100).
+  const recordings = publishMusic(out, "quartet", program), folder = JSON.parse(recordings).url;
+  const tuning = {};
+  for (const take of ["violin", "cello"]) {
+    const bytes = readFileSync(join(root, "src/audio/quartet", `tuning-${take}.mp3`));
+    const name = `tuning-${take}-${hash(bytes, "hex").slice(0, 16)}.mp3`;
+    writeFileSync(join(out, folder, name), bytes);
+    tuning[take] = folder + name;
+  }
+  return "\nwindow.BL.pokerMusicSpace.recordings = " + recordings + ";" +
+    "\nwindow.BL.pokerMusicSpace.parts = " + JSON.stringify(parts) + ";" +
+    "\nwindow.BL.pokerMusicSpace.tuning = " + JSON.stringify(tuning) + ";";
+}
+
+export function stageJazz(text, out) {
+  const scope = { window: { BL: {} } };
+  vm.runInNewContext(text, scope);
+  const jazz = scope.window.BL.pokerJazzProgram;
+  return "window.BL.pokerJazzProgram = " + publishMusic(out, "jazz", {
+    ...jazz, parts: jazz.parts.map(s => Buffer.from(s, "base64"))
+  }) + ";";
+}
+
 // The table pack has a tiny deferred descriptor; only the enabled table/room player fetches its recordings.
 export function externalizePokerFoley(text, out) {
   const context = { window: {} };

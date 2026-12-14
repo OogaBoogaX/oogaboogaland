@@ -1,0 +1,151 @@
+// The island's side of Character Profiles (character-profile.js, worker/src/profiles.js): the one dialog, opened on the
+// driven Ooga by its face button (hud.js), from a stats strip in Contributing Oogas (roster-panel.js) or by anything
+// else through `BL.profileOpen(handle)`, and the sayings owners saved, which the world's Oogas say in place of their
+// files' idle lines (contributors.js `voiceFor`, read from `BL.profileSayings`). Behind the Worker the profile is read
+// from and saved to it; served anywhere else, or when it can't be reached, the dialog shows the Ooga with its file's
+// name and lines and nothing to edit. Sayings are read once the account's look has answered, and again after a save.
+// Opened on another player in the room (`options.player`, their room id, from Online Oogas' names in players.js), the
+// profile carries their voice for this visitor: Mute, a volume slider (voice.js `muteLocal`, `setVolume`, kept per
+// listener as the roster's were) and, while the island can hold one, a duel (duel.js). They follow the player while the
+// profile shows them and grey out once the player has left the room.
+(() => {
+  "use strict";
+  const BL = window.BL = window.BL || {};
+  const net = BL.net;
+  BL.profileSayings = new Map();
+  const HANDLE = /^[A-Za-z0-9-]{1,39}$/;
+  const readSayings = async () => {
+    try {
+      const res = await fetch("/api/profiles/sayings", { credentials: "same-origin", cache: "no-store" });
+      const data = res.ok ? await res.json() : null;
+      if (!data || !data.sayings || typeof data.sayings !== "object") return;
+      const next = new Map(), P = BL.profilePolicy;
+      for (const [handle, list] of Object.entries(data.sayings)) {
+        if (!HANDLE.test(handle) || !Array.isArray(list) || list.length > P.SAYINGS_MAX || list.some((line) => P.sayingError(line))) continue;
+        next.set(handle.toLowerCase(), Object.freeze(list.map((line) => line.trim())));
+      }
+      BL.profileSayings = next;
+    } catch { /* the files' own lines stay */ }
+  };
+  // Only a page served over http(s) has a Worker to ask: one opened from disk has none.
+  const served = /^https?:$/.test(location.protocol);
+  let asked = false;
+  net.subscribe(() => { if (!asked && served && net.state.backend) { asked = true; readSayings(); } });
+
+  const mine = () => { const own = net.state.me && net.ownCharacter(); return own ? own.handle : null; };
+  const local = (handle) => {
+    const c = BL.characters.get(handle);
+    return c ? { handle: c.handle, display: c.display || c.handle, revision: 0, equipment: null } : null;
+  };
+  const load = async (handle) => {
+    if (!served || !net.state.backend) return local(handle);
+    try {
+      const res = await fetch(`/api/profile/${encodeURIComponent(handle)}`, { credentials: "same-origin", cache: "no-store" });
+      const data = res.ok ? await res.json() : null;
+      return data && data.profile ? data.profile : local(handle);
+    } catch { return local(handle); }
+  };
+  const dialog = BL.characterProfile.create({
+    load,
+    save: async (body) => {
+      try {
+        const res = await fetch("/api/profile", { method: "PUT", credentials: "same-origin", cache: "no-store",
+          headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) });
+        const data = await res.json().catch(() => ({}));
+        return { status: res.status, profile: data.profile || null, errors: data.errors || null };
+      } catch { return { status: 0 }; }
+    },
+    mine: () => net.state.backend ? mine() : null,
+    lines: (handle) => BL.characters.get(handle)?.voice?.idle || null,
+    preview: async () => !!BL.characterPreview,
+    saved: () => { readSayings(); },
+  });
+  // Signed out, the face button's own Ooga (net.js `preferredCharacter`): a returning visitor whose account has an Ooga
+  // sees its profile as everyone does, with a way back in to edit it; anyone else (a first visit's default Ooga, or a
+  // remembered login with no Ooga yet) gets the default Ooga and how to get one of their own.
+  const signIn = () => net.login();
+  const makeOoga = () => { if (BL.hud && BL.hud.openRecipe) BL.hud.openRecipe(false); };
+  const signedOutOwn = (handle) => {
+    if (!net.state.backend || net.state.me) return null;
+    const own = net.preferredCharacter();
+    if (!own || own.handle.toLowerCase() !== String(handle).toLowerCase()) return null;
+    if (BL.characters.get(own.handle)) return { title: "Your Ooga", note: { lead: "You're signed out. Your profile shows as everyone sees it.",
+      steps: [{ text: "Sign in to edit it.", actions: [{ label: "Sign in with GitHub", primary: true, run: signIn }] }] } };
+    const returning = own.handle !== "Ooga" && own.handle;
+    return {
+      title: returning ? `Welcome back, ${returning}` : "Welcome to Ooga Booga Land",
+      bare: true,
+      profile: { handle: own.handle, display: own.display || own.handle, revision: 0, equipment: null, sayings: [] },
+      note: {
+        lead: returning ? "There's no Ooga for your GitHub account yet. This is the island's default Ooga until yours arrives."
+          : "This is the island's default Ooga. Here's how to get one of your own.",
+        steps: [
+          { text: "Sign in with GitHub. No account yet? Making one is free.",
+            actions: [{ label: "Sign in with GitHub", primary: true, run: signIn }, { label: "Create a GitHub account", href: "https://github.com/signup" }] },
+          { text: "Make your Ooga. An AI assistant helps you design it, and a pet if you like. It joins the island once it's added.",
+            actions: [{ label: "Make my Ooga", run: makeOoga }] },
+          { text: "Then sign in to drive it and fill in this profile." }
+        ]
+      }
+    };
+  };
+  // Another player's voice, built once a page and filled for whoever's profile carries it.
+  const V = BL.voice;
+  let voice = null, voiceFor = 0;
+  const buildVoice = () => {
+    const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; };
+    const box = el("section", "profile-section profile-voice"), head = el("h3", "profile-section-head", "Voice");
+    const mute = el("button", "profile-voice-mute"), label = el("label", "profile-voice-label", "Volume");
+    const slider = el("input", "profile-voice-range"), value = el("output", "profile-voice-value"), away = el("p", "profile-voice-away", "Not on the island right now.");
+    const duel = el("button", "duel-button profile-duel", "Challenge to a duel");
+    mute.type = duel.type = "button";
+    slider.type = "range"; slider.id = "profile-voice-range"; label.htmlFor = slider.id; value.htmlFor = slider.id;
+    slider.min = "0"; slider.max = String(V.VOLUME_MAX * 100); slider.step = "5";
+    const row = el("div", "profile-voice-row");
+    row.append(mute, label, slider, value);
+    box.append(head, row, away, duel);
+    mute.addEventListener("click", () => { if (net.remotes.has(voiceFor)) V.muteLocal(voiceFor, !V.mutedLocally(voiceFor)); });
+    slider.addEventListener("input", () => { if (net.remotes.has(voiceFor)) V.setVolume(voiceFor, Number(slider.value) / 100); });
+    duel.addEventListener("click", () => { if (BL.duel && BL.duel.challenge(voiceFor)) dialog.close(); });
+    voice = { box, mute, slider, value, away, duel };
+  };
+  // Drawn again on every change of voice, room or duel while the profile shows the box; nothing otherwise.
+  const paintVoice = () => {
+    if (!voice || !voice.box.isConnected) return;
+    const rec = net.remotes.get(voiceFor), here = !!rec, muted = here && V.mutedLocally(voiceFor);
+    const level = here ? V.volumeOf(voiceFor) : 1, words = `${Math.round(level * 100)}%`, who = rec ? rec.display : "this player";
+    voice.mute.disabled = voice.slider.disabled = !here;
+    voice.mute.setAttribute("aria-pressed", String(muted));
+    voice.mute.textContent = muted ? "Muted" : "Mute";
+    voice.mute.setAttribute("aria-label", muted ? `Unmute ${who}` : `Mute ${who}`);
+    if (document.activeElement !== voice.slider) voice.slider.value = String(Math.round(level * 100));
+    voice.slider.setAttribute("aria-label", `Volume for ${who}`); voice.slider.setAttribute("aria-valuetext", words);
+    voice.value.textContent = words;
+    voice.away.hidden = here;
+    voice.duel.hidden = !(here && BL.duel && BL.duel.offered(voiceFor));
+  };
+  V.subscribe(paintVoice); net.subscribe(paintVoice); net.subscribeRoster(paintVoice); net.subscribeDuel(paintVoice);
+  BL.profileOpen = (handle, options) => {
+    const own = signedOutOwn(handle);
+    const player = options && Number.isSafeInteger(options.player) && net.remotes.has(options.player) ? options.player : 0;
+    if (player && !voice) buildVoice();
+    voiceFor = player;
+    const opened = dialog.open(own ? own.profile ? own.profile.handle : handle : handle, { ...options, ...own, aside: player ? voice.box : null });
+    paintVoice();
+    return opened;
+  };
+  // An open profile follows its Ooga: a revision published from its owner's repository (a pet drawn on among it) is
+  // drawn again at once, and the visitor's own outfit, saved from the studio or another page, is read again and put on.
+  if (BL.characterLive) BL.characterLive.subscribe((handle) => dialog.refresh(handle));
+  let outfitRevision = -1;
+  if (BL.equipment) BL.equipment.subscribe(async (state) => {
+    const revision = state.record.revision, own = mine();
+    if (state.busy || revision === outfitRevision) return;
+    const first = outfitRevision < 0;
+    outfitRevision = revision;
+    if (first || !own || !dialog.node || !dialog.node.open || dialog.handle.toLowerCase() !== own.toLowerCase()) return;
+    const p = await load(own);
+    if (p && outfitRevision === revision) dialog.refresh(own, p.equipment || null);
+  });
+  BL.profileIsland = { dialog, readSayings };
+})();

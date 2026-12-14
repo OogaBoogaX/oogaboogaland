@@ -224,7 +224,10 @@
       activeCamera = camera;
       const p = camera.position, t = camera.target, length = Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z);
       forward[0] = (t.x - p.x) / length; forward[1] = (t.y - p.y) / length; forward[2] = (t.z - p.z) / length;
-      const tangent = Math.tan(camera.fov / 2), aspect = overlay.clientWidth / Math.max(1, overlay.clientHeight);
+      // The renderer already measured this viewport during resize. A second
+      // layout read here would flush pending HUD edits on every Hub frame.
+      const width = renderer?.size?.width ?? overlay.clientWidth, height = renderer?.size?.height ?? overlay.clientHeight;
+      const tangent = Math.tan(camera.fov / 2), aspect = width / Math.max(1, height);
       const reach = camera.near * Math.sqrt(1 + tangent * tangent * (1 + aspect * aspect));
       state.touchesPile = core.visible && Math.hypot(p.x - core.position.x, p.z - core.position.z) <= core.scale.x + reach
         && p.y + reach >= floor && p.y - reach <= core.position.y + bounds.max[1] * core.scale.y;
@@ -239,7 +242,6 @@
       // Confirm the cover's own sample grid before taking over the actor; heap bounds alone are not enough.
       if (!state.cameraInPile && state.touchesPile) {
         BL.math.mat4.lookAt(view, camera.position, camera.target, camera.up || UP);
-        const width = overlay.clientWidth, height = overlay.clientHeight;
         const cols = Math.max(1, Math.ceil(32 * Math.min(1, width / height))), rows = Math.max(1, Math.ceil(32 * Math.min(1, height / width)));
         const size = 2 * camera.near * tangent;
         for (let y = 0; y <= rows && !state.cameraInPile; y++) for (let x = 0; x <= cols; x++) {

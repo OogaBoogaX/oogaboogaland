@@ -1,11 +1,11 @@
-// The chip leaderboard the banner's chips button opens in the Ember Den: the ten highest totals once the free chips
+// The chip leaderboard the banner's chips button opens in the Ember Den: the twenty highest totals once the free chips
 // each player was given are taken off (the Worker's /api/poker-chips), each beside their Ooga's face, with the visitor's
 // own chips under them. Read as it opens and every REFRESH_MS while it stays open. A result just seen at the
 // visitor's own seat shows in their row at once, marked as saving (and read every SAVING_MS) until the server's list has it.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const WAIT_MS = 300, REFRESH_MS = 10000, SAVING_MS = 3000, TOP = 10, FACE_PX = 96;
+  const WAIT_MS = 300, REFRESH_MS = 10000, SAVING_MS = 3000, TOP = 20, FACE_PX = 96;
   const say = (n) => n.toLocaleString("en-US").replace("-", "−");
   // An Ooga's face is drawn once, on its own canvas, and kept while they are on the board.
   const faces = new Map();

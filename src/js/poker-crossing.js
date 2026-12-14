@@ -1,11 +1,11 @@
-// Ember Den's crossing: the bridge from the west balustrade out over the water, past the pool's far edge and on
-// over open space to the chapel's floating island, and the island itself. Every later part (the deck, the island's
+// Ember Den's crossing connects the west balustrade to the chapel's island. Water follows both sides of the bridge
+// through the fog and meets the rounded shore. Every later part (the deck, the island's
 // ground, the chapel on it, the walkers) reads this one layout, so what a visitor sees and what holds them up cannot
 // disagree.
 //
 // Metres in the crossing frame (world x = z, world z = -x): the bridge leaves the terrace through the balustrade at z = HEAD_Z, on the line of the
-// bridge head (x = X), crosses the pool to its far edge at WATER_EDGE_Z, splits at FOG_Z (the first span boundary past
-// the edge, where the fog bank's front face stands) and runs SPACE on over the void to the island's north rim at LAND_Z,
+// bridge head (x = X). Only the water directly under the deck ends at WATER_EDGE_Z. The deck splits at FOG_Z,
+// the fog bank's front face, and runs another SPACE to the island's north rim at LAND_Z,
 // LENGTH in all. The island is a rounded superellipse (`ISLE`) with the chapel at its middle, ringed by a low parapet
 // (`PARAPET`) broken only by a gap (`GAP_HALF` either side of X) where the deck lands. `clear` is the walk rule out
 // there, round the chapel, its piers and its door's surround (`BLOCKS`); it leaves moves wholly inside the chapel to the
@@ -17,6 +17,8 @@
   const DECK_UNDER = DECK_Y + BL.pokerFloor.gallery.CODE_BED - .04;
   const SPAN = 5, FOG_Z = HEAD_Z - 18 * SPAN, WATER_EDGE_Z = FOG_Z + 3.5;
   const SPACE = 60, LENGTH = HEAD_Z - FOG_Z + SPACE, LAND_Z = HEAD_Z - LENGTH;
+  const LOOKOUT = Object.freeze({ z: HEAD_Z - LENGTH / 2, half: SPAN, reach: SPAN });
+  const onLookout = (x,z,r) => Math.abs(z-LOOKOUT.z)<=LOOKOUT.half-r && Math.abs(x-X)<=HALF+LOOKOUT.reach-r;
   // The island's outline, |dx/a|^n + |dz/b|^n <= 1 about (cx, cz), its north rim at LAND_Z; the parapet stands on it,
   // `t` thick inside the rim and `h` high.
   const ISLE = Object.freeze({ cx: X, cz: LAND_Z - 41.5, a: 40, b: 41.5, n: 4 }), PARAPET = Object.freeze({ h: 0.9, t: 0.5 });
@@ -61,7 +63,7 @@
   })();
 
   // Tree trunks keep both the transverse walk and the middle of the forecourt open.
-  const GROVE=Object.freeze({rows:Object.freeze([38.8,35.1,31.55,22.25]),x:16.7,radius:1.16});
+  const GROVE=Object.freeze({rows:Object.freeze([37.75,32.25,26.75,21.25]),x:16.7,radius:1.16});
   const walkBlocks=(()=>{
     const list=Array.from(BLOCKS),d=GROVE.radius;
     for(const s of [-1,1])for(const z of GROVE.rows){
@@ -78,7 +80,7 @@
   const zoneAt = (x, z) => {
     if (inChapel(x, z)) return ZONE.CHAPEL;
     if (rim(x, z, 0) || inGap(x, z, 0)) return ZONE.ISLAND;
-    if (Math.abs(x - X) <= HALF && z >= LAND_Z && z <= HEAD_Z) return ZONE.BRIDGE;
+    if (onDeck(x,z,0) || onLookout(x,z,0)) return ZONE.BRIDGE;
     return ZONE.HALL;
   };
   // The deck and the island's ground, each inset by the body's radius, meet on the line z = LAND_Z - r: the deck
@@ -135,6 +137,20 @@
     }
     const aDeck = onDeck(ax, az, r), bDeck = onDeck(bx, bz, r);
     if (aDeck && bDeck) return true;
+    // Two overlapping rectangles. A diagonal must pass through their overlap, in either direction.
+    const aBay=onLookout(ax,az,r), bBay=onLookout(bx,bz,r);
+    if (aBay || bBay) {
+      for(let side=-1;side<=1;side+=2){
+        const seat=X+side*(HALF+LOOKOUT.reach-1.4), dx=.315+r, dz=.95+r;
+        if((Math.abs(ax-seat)>dx || Math.abs(az-LOOKOUT.z)>dz) &&
+           meetsBox(ax,az,bx,bz,seat-dx,seat+dx,LOOKOUT.z-dz,LOOKOUT.z+dz))return false;
+      }
+    }
+    if (aBay && bBay) return true;
+    if (aDeck && bBay || bDeck && aBay) {
+      const edge=X+Math.sign((aDeck?bx:ax)-X)*(HALF-r);
+      return Math.abs(az+(bz-az)*(edge-ax)/(bx-ax)-LOOKOUT.z)<=LOOKOUT.half-r;
+    }
     const aIsle = onIsland(ax, az, r), bIsle = onIsland(bx, bz, r);
     if (!(aDeck || aIsle) || !(bDeck || bIsle)) return false;
     // The ground inside the parapet is convex, and so is it with the gap's column; a move with an end off it (on the
@@ -150,10 +166,10 @@
     return !meetsBox(ax, az, bx, bz, X - CW - r, X + CW + r, BACK_Z - r, FRONT_Z) && !meetsFront(ax, az, bx, bz, r) && !blocked(ax, az, bx, bz, r);
   };
 
-  // The fog bank: a box from its front face at FOG_Z, just past the water's edge, over the span through space, the
+  // The fog bank extends from FOG_Z across the last stretch of the bridge, the
   // island and 20 m past its back rim, from `bottom` under the island to `top` over it. Out on the bridge the fog follows
   // the walker's progress t (0 at the rail, 1 at the landing), its thresholds set by distance: over the water the hall's
-  // haze holds until START, 10 m short of the edge, and thickens to THICK by ENTER, 12 m into the bank, where the hall
+  // haze holds until START, 10 m before WATER_EDGE_Z, and thickens to THICK by ENTER, 12 m into the bank, where the hall
   // drops from view; the chapel's set takes over unseen at SWAP, under the thickest fog; from OPEN, 30 m before the
   // landing, the bank lifts to the chapel's own haze by LIFTED, 10 m on, so the whole island stands revealed at once.
   // `veil` is a pure function of its arguments with no memory, so a walker turning round in the fog meets the fog they
@@ -176,10 +192,11 @@
     out.near = t < OPEN ? hall.near + (THICK.near - hall.near) * shut : THICK.near + (OPEN_NEAR - THICK.near) * open;
     // Interpolate extinction (inverse visibility) so the last few metres of approach do not suddenly go opaque.
     out.far = t < OPEN ? hall.far * THICK.far / (THICK.far + (hall.far - THICK.far) * shut)
-      : THICK.far * OPEN_FAR / (OPEN_FAR + (THICK.far - OPEN_FAR) * open);
+      : THICK.far + (OPEN_FAR - THICK.far) * open * open;
     // Leave the hall's warm ambient haze on the first spans. The bank has one colour throughout the approach.
     out.mix = ease(t, 0, .12);
-    out.sky = t < OPEN ? shut : 1 - open;
+    // Clear the architecture before the stars or its silhouette cuts holes in the sky.
+    out.sky = t < OPEN ? ease(shut, 0, .64) : 1 - ease(open, .54, 1);
     out.sheets = 1 - shut;
     out.chapel = ready && t >= SWAP;
     out.hallShown = t < ENTER;
@@ -191,7 +208,7 @@
   // The island, its interior and the mist share one local frame, facing back towards the casino.
   const worldZone = (x,z) => zoneAt(-z,x);
   const worldBank = (x,z) => inBank(-z,x);
-  BL.pokerCrossing = Object.freeze({ worldZone, worldBank, X, HEAD_Z, LENGTH, LAND_Z, HALF, DECK_Y, DECK_UNDER, FORECOURT, APRON, CHAPEL, FRONT_Z, CHAPEL_Z, BACK_Z, DOOR_HALF,
+  BL.pokerCrossing = Object.freeze({ worldZone, worldBank, LOOKOUT, X, HEAD_Z, LENGTH, LAND_Z, HALF, DECK_Y, DECK_UNDER, FORECOURT, APRON, CHAPEL, FRONT_Z, CHAPEL_Z, BACK_Z, DOOR_HALF,
     WATER_EDGE_Z, SPAN, FOG_Z, SPACE, ISLE, PARAPET, GAP_HALF, rim,
     PIER, SURROUND, BLOCKS, GROVE, ISLAND, ZONE, progress, zoneAt, clear, meetsBox, BANK, THICK, START, ENTER, SWAP, OPEN, ZOOM_MAX, inBank, veil });
 })();

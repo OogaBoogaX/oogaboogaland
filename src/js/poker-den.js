@@ -17,7 +17,7 @@
     ["Three of a kind", "", "9♠ 9♥ 9♦ K♣ 3♠"], ["Two pair", "", "J♠ J♦ 6♥ 6♣ A♠"], ["Pair", "", "10♠ 10♥ K♦ 7♣ 2♠"], ["High card", "Nothing else made", "A♠ Q♦ 9♥ 6♣ 3♠"]];
   const miniCards = text => { const row = el("span", "poker-players-five"); for (const card of text.split(" ")) { const n = el("i", "poker-seated-card"), suit = card.slice(-1); n.dataset.rank = card.slice(0, -1); n.dataset.suit = suit; n.dataset.red = String("♥♦".includes(suit)); row.append(n); } return row; };
 
-  const create = ({ action, hud, room, resize, view, recolor }) => {
+  const create = ({ action, hud, room, resize, view, recolor, available = () => true }) => {
     const panel = document.getElementById("poker-panel"), tabs = [...panel.querySelectorAll(".den-nav button")];
     const page = panel.querySelector('[data-den-page="tables"]'), play = page.querySelector('[data-den="play"]'), prefs = BL.pokerPrefs;
     const lists = [...page.querySelectorAll(".den-list")], login = page.querySelector(".den-login");
@@ -42,16 +42,16 @@
       const from = faces.get(name), to = el("canvas"); to.width = from.width; to.height = from.height; to.setAttribute("aria-hidden", "true"); to.getContext("2d").drawImage(from, 0, 0);
       return to;
     };
-    for (let i = 0; i < BL.pokerRules.TABLES; i++) {
+    for (let i = 0; i < BL.pokerTableHud.tables.length; i++) {
       const li = el("li", "den-table"), head = button("", "open", i, "den-row"), no = el("span", "den-no", String(i + 1)), words = el("span", "den-words"), name = el("b", "", BL.pokerTableHud.tables[i][0]), note = el("small"), side = el("span", "den-side"), more = el("div", "den-more");
-      no.style.background = FELT[i]; head.setAttribute("aria-expanded", "false"); more.hidden = true;
+      no.style.background = FELT[i % FELT.length]; head.setAttribute("aria-expanded", "false"); more.hidden = true;
       words.append(name, note); head.append(no, words, side); li.append(head, more);
       rows.push({ li, head, note, side, more, key: "", people: 0, open: 0 });
     }
     // Every table stands in the open list from the start, in the room's order, so the first paint fills rows already laid
     // out instead of popping the list in and pushing what is under it (a layout shift).
-    lists[1].replaceChildren(...rows.map((row) => row.li)); lists[1].previousElementSibling.hidden = false;
-    shown = rows.map((_, i) => i).join();
+    lists[1].replaceChildren(...rows.filter((_,i)=>available(i)).map(row => row.li)); lists[1].previousElementSibling.hidden = false;
+    shown = rows.map((_, i) => i).filter(available).join();
     // One table as the list says it.
     const read = i => {
       const s = room(i), people = [], chairs = s.seats.filter(p => !p).length, bots = s.seats.filter(p => p && p.bot).length;
@@ -64,6 +64,7 @@
       for (let i = 0; i < rows.length; i++) if (!room(i)) return;
       best = -1; const order = [];
       for (let i = 0; i < rows.length; i++) {
+        if (!available(i)) continue;
         const row = rows[i], t = read(i), big = t.blinds[1], key = JSON.stringify([t, opened === i, state.watching === i, state.seat, state.seat < 0 || state.seat === i, prefs.state.blinds]);
         row.people = t.people.length; row.open = t.chairs; row.bots = t.bots; order.push(i);
         if (key === row.key) continue;

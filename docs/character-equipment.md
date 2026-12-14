@@ -43,9 +43,10 @@ grows it only up to its authored size. It is centred over that footprint, except
 on a head whose own mesh is deeper than the hat (long hair hanging back, a bun),
 where the hat's front lines up with the face and the rest stands out behind; a
 helmet round the head is only gone over, centred. A character's own `hat` is
-taken off first, as for any head. A gas mask closes over the face and still
-shows an explicit fitting limitation, keeping its own appearance. Gorillas keep
-their own look.
+taken off first, as for any head. A one-piece gas mask closes over the face and
+still shows an explicit fitting limitation, keeping its own appearance. A mask
+whose hat comes from `dress.hatNodes` (its own `parts.nativeHat`) swaps that hat
+for a shared one and keeps the respirator. Gorillas keep their own look.
 
 Apple fittings use each hat's authored crown size: the five voxel caps need only
 small side clearance, while the straw hat, ruby crown and top hat retain their

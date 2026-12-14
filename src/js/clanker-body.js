@@ -194,6 +194,21 @@
   // Everything the bodies otherwise make ready in idle time (both forms' welds, the outfits' pieces), made now: for the
   // suite's warm-ups, which then measure what a visit itself keeps.
   const prepareNow = () => { glyphs = true; for (const _ of glyphSteps(null)); if (BL.clankerDress) BL.clankerDress.prepareNow(); };
+  // Both curved lids share one small mesh, recessed under the brow at
+  // the iris plane. Add them after the pose and contact regions are built.
+  const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)");
+  let lidMesh = null, blinkSeed = 0;
+  const eyelids = (head) => {
+    if (!lidMesh) {
+      const lid = (x) => BL.models.moved(BL.models.prism([[-.029,-.049],[-.017,-.055],[0,-.058],
+        [.017,-.055],[.029,-.049],[.029,0],[-.029,0]], .001, "#141414"), x, 0, 0);
+      lidMesh = BL.models.merge(lid(-.093), lid(.093));
+    }
+    const node = createNode({ geometry: lidMesh, position: { x: 0, y: .329, z: .486 } });
+    node.visible = false;
+    addChild(head, node);
+    return node;
+  };
   const attach = (d) => { const t0 = now(); prepareGlyphs();
     const { root: droot, hips: dhips, state, managed } = d;
     // The scene's root shares the driver root's transform objects, so whatever moves one moves the other.
@@ -274,6 +289,11 @@
       // (the scene's aim tips the head about its own side axis, then turns it: up at a target off to one side)
       if (aim || up) qmul(qa, qp, qh); else qmul(qa, qh, qp); qc[0] = pose[k]; qc[1] = pose[k + 1]; qc[2] = pose[k + 2]; qc[3] = pose[k + 3]; qmul(qb, qa, qc);
       pose[k] = qb[0]; pose[k + 1] = qb[1]; pose[k + 2] = qb[2]; pose[k + 3] = qb[3]; };
+    // Stagger neighbours without random numbers, timers or a simulation
+    // update. A performer can instead follow a shared musical phrase.
+    const seed = blinkSeed++, period = 3870 + seed * 431 % 2210, offset = seed * 1789 % period;
+    let closure = null;
+    const setEyeClosure = value => { closure = value; };
     let clock = typeof performance !== "undefined" ? performance.now() : 0;
     // The driver's parts as last synced (each one's rotation, position and scale), to tell whether anything moved them.
     const DPARTS = Object.values(dparts).filter(Boolean), LAST = new Float64Array(DPARTS.length * 13).fill(NaN);
@@ -290,6 +310,12 @@
       show(dress ? dress.key() : state.form || "ape");
       if (dress && dress.second && !rigs[dress.second]) make(dress.second);
       const r = rig.r;
+      if (rig.lids) {
+        const amount = reduced && reduced.matches ? 0 : closure === null ?
+          1 - Math.abs((tnow + offset) % period - 1830) / 96 : closure;
+        rig.lids.visible = amount > .01;
+        if (rig.lids.visible) rig.lids.scale.y = Math.min(1, amount);
+      }
       // Nothing posed since the last sync (the hub re-poses a settled body only a few times a second) in the same look
       // and not easing between moves: the rig keeps the pose it has (no blend, no bones, no sleeve upload); only the code
       // rain moves on.
@@ -453,6 +479,7 @@
     const make = (key) => { const tr = now(), M = BL.clankerModel, r = dress ? dress.rig(key, outlines) : M.rig(M.sets.B, key); if (!dress) outlines(r); TIME.rig += now() - tr;
       const s = sampler(dress ? dress.formOf(key) : key), N = walk(r); if (dress) dress.dressUp(r);
       const e = rigs[key] = { r, nodes: N, s, buf: new Float32Array(s.size), from: new Float32Array(s.size), headAt: N.indexOf(r.head) * FIELDS, ...regionsOf(r) }; addChild(scaled, r.root);
+      e.lids = eyelids(r.head);
       // the new rig's hips stand back of its root; the driver's stand over its root, and so does the body
       scaled.position.z = -r.hips.position.z * K;
       if (onRig) onRig(r.root); return e; };
@@ -464,7 +491,7 @@
     // driver part a drawn node stands for, and `onRig(root)`, told of each rig as it is made (the glyph form's later).
     const drawn = (name) => rig.r[DRAWN[name] || name] || null;
     const grip = (side, out) => BL.math.mat4.transformPoint(out, side === "armR" ? rig.r.foreR.world : rig.r.foreL.world, FIST[0], FIST[1], FIST[2]);
-    return { root, sync, socket, notePosed, liveGeometry, dispose, drawn, grip, dress, outfit, get rig() { return rig && rig.r; }, get retarget() { return retargetK; },
+    return { root, sync, socket, notePosed, liveGeometry, dispose, drawn, grip, dress, outfit, setEyeClosure, get rig() { return rig && rig.r; }, get retarget() { return retargetK; },
       get rigs() { return Object.values(rigs).map((e) => e.r.root); },
       region: (name) => rig.regions[name] || null, regionOf: (node) => { for (const f in rigs) { const reg = rigs[f].regionOf.get(node); if (reg) return reg; } return null; },
       regionsOf: (root) => { for (const f in rigs) if (rigs[f].r.root === root) return rigs[f].regions; return null; },

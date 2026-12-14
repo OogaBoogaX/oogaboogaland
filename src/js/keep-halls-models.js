@@ -530,16 +530,16 @@
       ...candle(0.1, 0.66, -0.05, 0.22), moved(lathe({ profile: [[0, 0], [0.04, 0], [0.02, 0.04], [0.02, 0.1], [0.05, 0.13], [0.055, 0.2], [0, 0.2]], segments: 8, color: GILT }), -0.14, 0.66, 0.08)),
     // The lounge's fireplace, from the maintainer's art, its foot on the floor at the chimney breast's face and its
     // front toward +z: a wall of coursed dark stone round a pointed arch of three moulded orders stepping in to the
-    // hearth, a broad band outside them cut with runes that glow like embers, a cluster of three shafts on a plinth
+    // hearth, a broad band outside them cut with words that glow like embers, a cluster of three shafts on a plinth
     // under a stepped capital either side, a cornice over all and a hearthstone before the fire.
     mantel: () => {
       const HALF = 1.5, PEAK = 2.7, C = 0.4, W = 3.75, TOP = 5.6, STEP = 0.2, STONE = ["#3b3631", "#332e2a", "#443e38", "#2e2925"], MOULD = ["#5a4c40", "#4c4037", "#63544a"], BAND = "#231e1b", RUNE = "#ff8a3a";
       // The top of an arch `grow` out from the hearth's own, at `x` across: two arcs struck from past the middle.
       const arch = (x, grow) => { const ax = Math.abs(x), half = HALF + grow, r = half + C; return ax >= half ? 0 : PEAK - Math.sqrt((HALF + C) ** 2 - C * C) + grow * 0.35 + Math.sqrt(Math.max(0, r * r - (ax + C) ** 2)); };
-      const rand = mulberry32(2207), parts = [], ORDERS = [0, 0.16, 0.32, 0.48, 0.88];
+      const parts = [], ORDERS = [0, 0.16, 0.32, 0.48, 0.88];
       for (let x = -W + STEP / 2; x < W; x += STEP) {
         // The mouldings: each order from the arch inside it to its own, further forward the further out; then the
-        // rune band; then the wall in courses.
+        // words' band; then the wall in courses.
         for (let i = 0; i < 4; i++) {
           const lo = arch(x, ORDERS[i]), hi = arch(x, ORDERS[i + 1]);
           if (hi > lo + 0.01) parts.push(B(STEP, hi - lo, 0.3 + (i + 1) * 0.07, i === 3 ? BAND : MOULD[i], x, (lo + hi) / 2, (0.3 + (i + 1) * 0.07) / 2));
@@ -550,13 +550,17 @@
           if (hi > lo + 0.01) parts.push(B(STEP, hi - lo - 0.02, 0.3, STONE[Math.floor(hash3(block, course, 5) * STONE.length)], x, (lo + hi) / 2, 0.15));
         }
       }
-      // The runes down both jambs and round the arch, each a stave with a stroke or two off it.
-      const rune = (x, y) => { const z = 0.3 + 4 * 0.07 + 0.012; parts.push(B(0.035, 0.2, 0.02, RUNE, x, y, z, 0.75)); for (let k = 0; k < 2; k++) if (rand() < 0.75) parts.push(B(0.1, 0.035, 0.02, RUNE, x + (rand() < 0.5 ? -0.05 : 0.05), y + (rand() - 0.5) * 0.14, z, 0.75)); };
-      const MID = (ORDERS[3] + ORDERS[4]) / 2;
-      for (const sx of [-1, 1]) {
-        for (let y = 0.35; y < 0.95; y += 0.3) rune(sx * (HALF + MID), y);
-        for (let x = HALF + MID - 0.12; x > 0.05; x -= 0.27) rune(sx * x, (arch(x, ORDERS[3]) + arch(x, ORDERS[4])) / 2);
-      }
+      // The words cut round the band in pairs, in the carved signs' letters, up the left jamb, over the arch and down
+      // the right, evenly spaced along the band's middle line and each pair upright.
+      const WORDS = "6F 6F 67 61 20 62 6F 6F 67 61".split(" "), CELL_W = 0.05, FOOT_Y = 0.45;
+      const G = (ORDERS[3] + ORDERS[4]) / 2, r0 = HALF + G + C, yb = PEAK - Math.sqrt((HALF + C) ** 2 - C * C) + G * 0.35, jamb = yb - FOOT_Y, sweep = Math.acos(C / r0), side = jamb + r0 * sweep, z = 0.3 + 4 * 0.07 + 0.012;
+      WORDS.forEach((word, n) => {
+        const at = (n + 0.5) / WORDS.length * 2 * side, d = Math.min(at, 2 * side - at), th = Math.max(0, d - jamb) / r0, sx = at < side ? -1 : 1;
+        const cx = sx * (r0 * Math.cos(th) - C), cy = d < jamb ? FOOT_Y + d : yb + r0 * Math.sin(th);
+        for (let k = 0; k < word.length; k++) BL.signGlyphs.SIGN_GLYPHS[word[k]].forEach((row, r) => {
+          for (const m of row.matchAll(/1+/g)) parts.push(B(m[0].length * CELL_W, CELL_W, 0.02, RUNE, cx + (k * 4 + m.index + m[0].length / 2 - 3.5) * CELL_W, cy + (2 - r) * CELL_W, z, 0.9));
+        });
+      });
       // The clustered columns: a plinth, three shafts ringed at foot and head, a stepped capital and the block over it.
       for (const sx of [-1, 1]) {
         const cx = sx * 3.05;
@@ -880,6 +884,89 @@
     for (const f of geo.faces) f.emissive = 0.08;
     return geo;
   });
+  // FUD Island's inside (keep-halls-layout.js `FUD_LOBBY`, `FUD_ROOMS`), carved the same way in the dungeon's dark
+  // cobbles: courses of blocks in the arena's rock, here and there a vein of the skull's green, floors flagged, the
+  // sea cave's dock in paler stone over a black bed. A stage's room is carved once, at the first slot's place, and
+  // the scene stands it at each slot's (moved by its `x` from the first's).
+  const FUD_RGB = [null, "#101114", "#17181b", "#1d1e22", "#121316", "#232428", "#2e2a27", "#37322e", "#3f3a36", "#050807", "#34373a", "#1c7a45", "#2a2d30"].map((c) => c && BL.math.hexToRgb(c));
+  const fudWall = (x, y, z) => { const course = y >> 1, brick = (x + z + (course & 1) * 2) >> 2; return hash3(x, y, z) < 0.006 ? 11 : 2 + Math.floor(hash3(brick, course, 7) * 3.99); };
+  const fudFloor = (k, x, z) => k === HL.FUD_KIND.WATER ? 9 : k === HL.FUD_KIND.DOCK ? (hash3(x >> 2, 3, z >> 2) < 0.5 ? 10 : 12) : 6 + Math.floor(hash3(x >> 2, 1, (z + ((x >> 2) & 1) * 2) >> 2) * 2.99);
+  const fudCarve = function* (C, slice) {
+    const geo = yield* carveCave(C, FUD_RGB, (A) => A.kind, fudFloor, (x, z) => 2 + ((x >> 3) + (z >> 3)) % 3, fudWall, slice);
+    for (const f of geo.faces) if (f.color === FUD_RGB[11]) f.emissive = 0.55;
+    return geo;
+  };
+  const fudLobby = cachedSteps(function* (slice = null) { return yield* fudCarve(HL.FUD_LOBBY, slice); });
+  const fudRoom = variants((n) => cachedSteps(function* (slice = null) { return yield* fudCarve(HL.fudRoom(0, n), slice); }));
+  const fudEnd = cachedSteps(function* (slice = null) { return yield* fudCarve(HL.FUD_END, slice); });
+  // The sea cave's black water, about the lobby's middle, and what stands at a passage's mouth: a door of dark
+  // boards banded in iron, a unit to its doorway's half width (`half`), shut across it.
+  const fudWater = cached(() => {
+    const C = HL.FUD_LOBBY, z0 = C.room.d / 2 + 0.75, geo = noShadow(BL.models.box({ w: C.sea.half * 2 + 4, h: 0.1, d: C.sea.z1 - z0, color: "#04100c", emissive: 0.18, offset: { y: C.water - 0.05, z: (z0 + C.sea.z1) / 2 } }));
+    return geo;
+  });
+  // FUD Island's rooms lined as the keep's are (`liner`): blocks a metre square of the arena's dark rock, lapping,
+  // chamfered and bulging, a little in and out at random, on each room's four inner walls from its floor to its
+  // ceiling, open where a doorway's frame or the harbour's arch stands; and floored in the yard's own flagstones. In
+  // the room's own frame, about its middle. `which`: 0 the lobby's hall, 1 the way out, 2 + n stage n's room.
+  const fudRoomOf = (which) => {
+    const P = HL.FUD_PASS, gap = (half) => half + 1.25, tallGap = P.tall + 1.3;
+    if (which === 0) { const C = HL.FUD_LOBBY; return { room: C.room, open: [{ side: -1, x: C.door.x, half: gap(C.door.half), tall: tallGap }, { side: 1, x: 0, half: C.arch.half + 0.3, tall: C.arch.tall + 0.4 }] }; }
+    if (which === 1) { const E = HL.FUD_END; return { room: E.room, open: [{ side: -1, x: E.exit.x, half: gap(E.exit.half), tall: tallGap }, { side: 1, x: 0, half: gap(E.exit.half), tall: tallGap }] }; }
+    const st = HL.FUD_ROOMS[which - 2].stage;
+    return { room: st.room, open: [{ side: -1, x: st.exit.x, half: gap(st.exit.half), tall: tallGap }, { side: 1, x: st.entry.x, half: gap(st.exit.half), tall: tallGap }] };
+  };
+  const fudLiner = variants((which) => {
+    const { room, open } = fudRoomOf(which), rand = mulberry32(7301 + which * 97), crag = geometry(), UPV = [0, 1, 0], hw = room.w / 2 - 0.07, hd = room.d / 2 - 0.07, rows = Math.round(room.h / 0.95), ch = room.h / rows;
+    const STYLE = { lap: LINER.lap, depth: LINER.depth, chamfer: LINER.chamfer, bulge: LINER.bulge, back: 0.12 };
+    // Each wall: its lower corner, along it, its face's normal (into the room), how long it is, and which side's doors it has.
+    for (const [o, r, n, len, side] of [[[-hw, 0, -hd], [1, 0, 0], [0, 0, 1], room.w, -1], [[hw, 0, hd], [-1, 0, 0], [0, 0, -1], room.w, 1], [[hw, 0, -hd], [0, 0, 1], [-1, 0, 0], room.d, 0], [[-hw, 0, hd], [0, 0, -1], [1, 0, 0], room.d, 0]]) {
+      const cols = Math.round(len / LINER.block), cw = len / cols;
+      const free = (i, j) => {
+        const along = (i + 0.5) * cw, x = o[0] + r[0] * along, y = (j + 0.5) * ch;
+        for (const d of open) if (d.side === side && side !== 0 && Math.abs(x - d.x) < d.half && y < d.tall) return false;
+        return true;
+      };
+      KM.blockFace(crag, rand, o, r, UPV, n, cols, rows, cw, ch, KM.BIG_BLOCKS, STYLE, free);
+    }
+    const floor = KM.paved((x, z) => Math.abs(x) < room.w / 2 - 0.15 && Math.abs(z) < room.d / 2 - 0.15, -room.w / 2, room.w / 2, -room.d / 2, room.d / 2, 1.55, 6301 + which * 31);
+    return merge(shaded([crag]), floor);
+  });
+  // A doorway of FUD Island's rooms, as the Ghost Hunter arena's hallway is barred (haunt-models.js `ironFence`, which
+  // the scene stands across it and sinks into the floor as it opens): in its wall's frame, the face at z 0 looking +z
+  // into the room and the passage behind it toward -z, `tenths` tenths of a metre to its opening's half width.
+  // `frame`: two posts and a heavy lintel of the wall's dark blocks, a skull on each post whose eyes glow green as the
+  // arena's do. `veil`: the passage's far end lit, so the way through reads from across the room. `arrow`: an arrow
+  // glowing on the floor just inside it, pointing through. The scene shows the veil and the arrow while it is open.
+  const FUD_GLOW = "#46ff72";
+  // A skull `S` times life size facing +z on y 0, its eyes a part of the same mesh, glowing.
+  const fudSkull = cached(() => {
+    const S = 2.4, bone = "#cfc3a4", k = (v) => v * S;
+    return merge(lathe({ profile: [[0, 0.06], [0.1, 0.07], [0.13, 0.13], [0.13, 0.19], [0.1, 0.245], [0, 0.265]].map(([r, y]) => [k(r), k(y)]), segments: 10, color: bone }),
+      bevelBox({ w: k(0.16), h: k(0.07), d: k(0.12), color: bone, bevel: k(0.02), offset: { y: k(0.04), z: k(0.035) } }),
+      ...[-1, 1].map((f) => box({ w: k(0.05), h: k(0.05), d: k(0.02), color: FUD_GLOW, emissive: 0.95, offset: { x: k(f * 0.047), y: k(0.155), z: k(0.118) } })));
+  });
+  const fudDoorway = variants((tenths) => {
+    const half = tenths / 10, tall = HL.FUD_PASS.tall, post = 1.1, lint = 1.05, rand = mulberry32(911 + tenths), crag = geometry(), UPV = [0, 1, 0], STYLE = { lap: 0.06, depth: 0.7, chamfer: 0.14, bulge: 0.08, back: 0.05 };
+    // The posts and the lintel, each its own face of blocks, standing proud of the wall.
+    for (const sx of [-1, 1]) KM.blockFace(crag, rand, [sx * (half + post / 2) - post / 2, 0, 0.35], [1, 0, 0], UPV, [0, 0, 1], 1, Math.round(tall / 0.75), post, tall / Math.round(tall / 0.75), [[1, 1]], STYLE);
+    KM.blockFace(crag, rand, [-(half + post), tall, 0.45], [1, 0, 0], UPV, [0, 0, 1], Math.round((half + post) * 2 / 0.9), 1, (half + post) * 2 / Math.round((half + post) * 2 / 0.9), lint, [[1, 1]], STYLE);
+    const frame = [shaded([crag]), B(half * 2 + 0.2, 0.08, 1.4, "#121316", 0, 0.04, -0.4)];
+    // The skulls, one on each post a little under the lintel, their eyes glowing.
+    for (const sx of [-1, 1]) frame.push(moved(merge(fudSkull()), sx * (half + post / 2), tall - 1.1, 0.75));
+    const veil = noShadow(box({ w: half * 2 + 0.1, h: tall, d: 0.08, color: "#bfffd6", emissive: 1, offset: { x: 0, y: tall / 2, z: -HL.FUD_PASS.len + 0.25 } }));
+    veil.fogPierce = 1;
+    return { frame: merge(...frame), veil, arrow: moved(KM.doorArrow(), 0, 0, -1.6) };
+  });
+  // A pillar of a stage's hall, a unit to its radius, `tall` high from the floor: a drum of the wall's blocks.
+  const fudPillar = variants((tall) => {
+    const drum = (r, h, y, color) => moved(lathe({ profile: [[0, 0], [r, 0], [r, h], [0, h]], segments: 10, color }), 0, y, 0), parts = [];
+    for (let y = 0, k = 0; y < tall; y += 0.75, k++) parts.push(drum(1 - 0.06 * (k & 1), 0.75, y, ["#1d1e22", "#17181b", "#232428"][k % 3]));
+    parts.push(drum(1.25, 0.4, 0, "#232428"), drum(1.3, 0.5, tall - 0.5, "#232428"));
+    return merge(...parts);
+  });
+  // A grave plot of the crypt, a unit square about its middle: a low kerb of stone round dark earth.
+  const fudGrave = cached(() => merge(B(1, 0.6, 1, "#1d1e22", 0, 0.3, 0), B(0.86, 0.08, 0.9, "#0d0a08", 0, 0.62, 0)));
   // The glyphs on each ice cave's wall, after what its name means on EntropyLab (entropylab.online): its words
   // (`ICE_WORDS`) in the carved signs' letters (sign-glyphs.js) and its pictures (`ICE_PICTURES`, rows of cells, a
   // die's faces, bits, a sprout, a key tree) between them, in two bands round the chamber's smooth wall (`ICE_BANDS`,
@@ -982,11 +1069,16 @@
     yield* shardsCave.steps(slice);
     if (BL.repoIslandModels) { yield* pause(slice); shardsCaveCrystals(); }
     yield* iceCave.steps(slice);
+    yield* fudLobby.steps(slice);
+    for (let n = 0; n < HL.FUD_ROOMS.length; n++) yield* fudRoom(n).steps(slice);
+    yield* fudEnd.steps(slice);
+    for (let i = 0; i < 2 + HL.FUD_ROOMS.length; i++) { yield* pause(slice); fudLiner(i); }
+    yield* pause(slice); fudDoorway(21);
     for (let i = 0; i < HL.ICE_CAVES.length; i++) { yield* pause(slice); iceGlyphs(i); }
     for (const p of HL.PROPS) { yield* pause(slice); prop(p); }
     for (const t of TOWERS) for (const [k, x, z, turnBy] of t.props) { yield* pause(slice); prop({ k, x, z, turn: turnBy }); }
     lamps(); torch(); floatCandle(); floatCandle(true);
   };
 
-  BL.keepHallsModels = { cave, shardsCave, shardsCaveCrystals, iceCave, iceGlyphs, HEX, buildSteps, halls, liner, floors, towerLiner, towerInside, prop, torch, FLAME, lamps, glimpse, floatCandle };
+  BL.keepHallsModels = { fudLiner, fudDoorway, fudLobby, fudRoom, fudEnd, fudWater, fudPillar, fudGrave, cave, shardsCave, shardsCaveCrystals, iceCave, iceGlyphs, HEX, buildSteps, halls, liner, floors, towerLiner, towerInside, prop, torch, FLAME, lamps, glimpse, floatCandle };
 })();

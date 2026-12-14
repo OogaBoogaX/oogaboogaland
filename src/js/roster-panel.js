@@ -248,6 +248,13 @@
       // Links in a group, not list items: the roster's own rows are its <li>s.
       repos.className = "roster-stats-repos"; repos.setAttribute("role", "group"); repos.setAttribute("aria-label", "Repositories");
       box.append(faceCanvas, facts, kinds, repos);
+      // Their Character Profile (character-profile.js), where the page offers profiles.
+      if (BL.profileOpen) {
+        const open = doc.createElement("button");
+        open.type = "button"; open.className = "roster-stats-profile profile-open"; open.textContent = "View profile";
+        open.addEventListener("click", () => BL.profileOpen(row.contributor.name));
+        box.append(open);
+      }
       const strip = row.nodes.stats = { box, face: faceCanvas, facts, total, since, kinds, repos, long: "", short: "", fitWidth: 0 };
       row.li.append(box);
       own.sinceFits.set(facts, strip);

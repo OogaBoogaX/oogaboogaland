@@ -1,9 +1,9 @@
-// The Ember Den's chip leaderboard: the ten highest totals once the free chips each player was given are taken off (poker-bank.js
+// The Ember Den's chip leaderboard: the twenty highest totals once the free chips each player was given are taken off (poker-bank.js
 // keeps the count). Public, and shared through the edge cache for 5 seconds. Chips at a table count as they stood after
 // its last hand.
 import { allowed, clientIp, json } from "./http.js";
 
-const TOP = 10, SNAPSHOT_MS = 5000;
+const TOP = 20, SNAPSHOT_MS = 5000;
 const closed = () => json({ error: "closed" }, 503, { "retry-after": "60" });
 
 export const readLeaders = async (db) => (await db.prepare(`SELECT login, name, held - free AS balance FROM (

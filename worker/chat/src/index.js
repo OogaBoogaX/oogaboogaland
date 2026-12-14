@@ -17,6 +17,7 @@ import { handleDonations } from "./donations.js";
 import { handleMedia } from "./media.js";
 import { handleChats } from "./chats.js";
 import { handlePublic } from "./public.js";
+import { handleProfile } from "./profile.js";
 import { allowed, clientIp, json, refusal } from "./http.js";
 import { metricLine } from "./metrics.js";
 import { purgeExpired } from "./session.js";
@@ -56,6 +57,7 @@ const dispatch = async (request, env, deps) => {
   if (path === "/api/chat/chats") return handleChats(request, env, deps);
   if (path === "/api/chat/commons/name") return handleCommonsName(request, env, deps);
   if (path === "/api/chat/commons") return handleCommonsSocket(request, env, deps);
+  if (path === "/api/chat/profile" || path.startsWith("/api/chat/profile/")) return handleProfile(request, env, url);
   if (path.startsWith("/api/chat/media/")) return handleMedia(request, env, url, deps);
   if (path.startsWith("/api/chat/avatar/")) return handleAvatar(request, env, url, deps);
   if (path.startsWith("/api/chat/public/")) return handlePublic(request, env, url, deps);

@@ -4,7 +4,7 @@
   const BL=window.BL;
   const create=(camera,pilot,canvas,stand)=>{
     // The pet stands on the Ooga's open side of the frame, a little forward of it, turned to the lens (`pose`'s camera).
-    const at=BL.pokerClub.booth, petX=at.x+.22, petZ=at.z+1.12, petSpot=Object.freeze({x:petX,z:petZ,yaw:Math.atan2(at.x-petX,at.z+4.10-petZ)}), dialog=document.createElement("dialog"), controls=document.createElement("div");
+    const at=BL.pokerClub.booth, petX=at.x-.22, petZ=at.z-1.12, petSpot=Object.freeze({x:petX,z:petZ,yaw:Math.atan2(at.x-petX,at.z-4.10-petZ)}), dialog=document.createElement("dialog"), controls=document.createElement("div");
     dialog.className="den-portrait";dialog.setAttribute("aria-label","Moon portrait studio");
     controls.className="den-optics";dialog.append(controls);document.body.append(dialog);
     const button=(label,action)=>{
@@ -32,9 +32,12 @@
       if(!saved)return;
       const actor=saved.actor,h=actor.traits.height || 1.7;
       actor.root.visible=true;actor.root.cameraHidden=false;
-      Object.assign(camera.position,{x:at.x,y:1.42,z:at.z+4.10});
-      Object.assign(camera.target,{x:at.x-.13,y:Math.min(1.63,Math.max(.96,h*.59)),z:at.z+.94});
-      camera.fov=55*Math.PI/180;camera.up=null;camera.orthoMix=0;
+      // Give the subject and pet room at either edge of a portrait
+      // phone, keeping the wider studio composition on desktop.
+      const narrow=Math.max(0,Math.min(1,(.82-canvas.width/canvas.height)/.36));
+      Object.assign(camera.position,{x:at.x,y:1.42,z:at.z-4.10});
+      Object.assign(camera.target,{x:at.x+.13+narrow*(actor.pet ? .09 : .21),y:Math.min(1.63,Math.max(.96,h*.59)),z:at.z-.94});
+      camera.fov=(55+12*narrow)*Math.PI/180;camera.up=null;camera.orthoMix=0;
       // The pilot judged the head from its own eye (inside it in first person); judge it again from the lens.
       pilot.syncHeadVisibility(actor);
     };
@@ -45,7 +48,7 @@
       saved={actor,feet:{x:p.x,y:p.y-actor.baseY,z:p.z},yaw:actor.root.rotation.y-Math.PI,
         pitch:Math.atan2(dy,Math.hypot(dx,dz)),dist:Math.hypot(dx,dy,dz),visible:actor.root.visible,cameraHidden:actor.root.cameraHidden,
         eye:{...camera.position},look:{...camera.target},up:camera.up,mix:camera.orthoMix,fov:camera.fov};
-      pilot.navigate({position:{x:at.x-.48,y:0,z:at.z+.97},yaw:Math.PI,pitch:.1,dist:2.4});
+      pilot.navigate({position:{x:at.x+.48,y:0,z:at.z-.97},yaw:0,pitch:.1,dist:2.4});
       // Its trailing spot would be inside the backdrop, so the pet is held beside the Ooga, facing the camera, until close.
       if(actor.pet)actor.pet.hold=petSpot;
       stand.visible=false;pilot.setActive(false);take.disabled=false;take.textContent="Take portrait";dialog.showModal();pose();

@@ -5,7 +5,8 @@
 // Each is the whole built page with its own head. 404.html sends a miscased or slash-ended route
 // (/OogaRally/) to its address and anything else home; map.html is the World Map, a page of its own
 // (scripts/distribution-map.mjs); sitemap.xml and robots.txt list the routes and the map, llms.txt
-// points an AI asked to make someone a character to docs/make-your-ooga.md, and cards/ holds the card images from `npm run cards`; a route without an `image` uses home's. Modules tagged
+// points to a plain-text copy of docs/make-your-ooga.md, and cards/ holds the card images from
+// `npm run cards`; a route without an `image` uses home's. Modules tagged
 // `data-defer` move out of the pages into js/<group>-<hash>.js (scripts/distribution-modules.mjs), fetched when needed.
 // The keyboard noise filter's worklet goes out as js/mic-filter-<hash>.js (scripts/distribution-mic.mjs), and the hidden
 // page's clock as js/hidden-clock-<hash>.js (scripts/distribution-clock.mjs).
@@ -19,7 +20,7 @@
 // minified (scripts/distribution-minify.mjs: comments and whitespace only), and every route page preconnects to the
 // live feeds' origins. The favicons go out as files too (favicon-32.png,
 // favicon-64.png, favicon.ico, apple-touch-icon.png and its -precomposed twin), so none of those addresses answers 404. `--headers
-// <file>` writes that file as _headers plus one immutable rule per file under js/, css/ and audio/ (all named by their
+// <file>` writes that file as _headers plus one immutable rule per production file under js/, css/ and audio/ (all named by their
 // content hash): exact paths, so a 404 there
 // (a page from one deploy asking another) is never cached for a year. `npm run build:site` passes both.
 import { createHash } from "node:crypto";
@@ -27,7 +28,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { externalizeAudio, externalizeLoungeTrack, externalizePokerFoley } from "./distribution-audio.mjs";
+import { externalizeAudio, externalizeLoungeTrack, externalizePokerFoley, stageQuartet, stageJazz } from "./distribution-audio.mjs";
 import { stageIcons } from "./distribution-icons.mjs";
 import { MAP_ENTRY, stageMap } from "./distribution-map.mjs";
 import { PICTURE_MODULES, externalizeModules, externalizePage, externalizePictures } from "./distribution-modules.mjs";
@@ -41,18 +42,20 @@ import { pack } from "./distribution-minify.mjs";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(root, process.argv[2] || "untracked/site");
 const keepGeometry = bakeKeepGeometry(root);
-const { deferred, block, portableLounge } = await import("./build.mjs");
+const { deferred, block } = await import("./build.mjs");
 
 const context = { window: {} };
 vm.runInNewContext(readFileSync(join(root, "src", "js", "routes.js"), "utf8"), context);
 const routes = context.window.BL.routes;
 const { site, name, list } = routes;
+const guide = "make-your-ooga.txt";
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, "cards"), { recursive: true });
 mkdirSync(join(out, "media"), { recursive: true });
 copyFileSync(join(root, "src/apple-touch-icon.png"), join(out, "apple-touch-icon.png"));
 copyFileSync(join(root, "src/manifest.webmanifest"), join(out, "manifest.webmanifest"));
+copyFileSync(join(root, "docs/make-your-ooga.md"), join(out, guide));
 // Stage only catalogue-reviewed assets; never proxy or fetch a supplied media URL.
 const mediaContext = {};
 vm.runInNewContext(readFileSync(join(root, "src/js/studio-catalogue.js"), "utf8"), mediaContext);
@@ -87,10 +90,11 @@ const inlinePictures = pictures ? PICTURE_MODULES.filter((src) => ![...deferred.
 const hostedModule = (src, text) => {
   if (process.argv.includes("--audio-assets") && src === "js/poker-foley-data.js") return externalizePokerFoley(text, out);
   if (process.argv.includes("--audio-assets") && src.startsWith("js/lounge-track-")) return externalizeLoungeTrack(src, text, out);
-  if (src === portableLounge) return "";
+  if (process.argv.includes("--audio-assets") && src === "js/poker-music-space.js") return text + stageQuartet(root, out);
+  if (src === "js/lounge-portable.js") return stageJazz(text, out);
   return pictures && PICTURE_MODULES.includes(src) ? externalizePictures(src, text, out) : text;
 };
-shell = externalizeModules(shell, out, deferred, block, writeTerrainWorker(root, out), hostedModule, [...inlinePictures, portableLounge], writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out), pack);
+shell = externalizeModules(shell, out, deferred, block, writeTerrainWorker(root, out), hostedModule, inlinePictures, writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out), pack);
 if (process.argv.includes("--page-assets")) shell = externalizePage(shell, out, block, ["js/jumbotron-data.js"], pack);
 if (shell.split("</title>").length !== 2 || shell.split("</head>").length !== 2) throw new Error("oogaboogaland.html: expected one <title> and one </head>");
 
@@ -102,6 +106,7 @@ const head = (entry) => {
   return [
     `<meta name="description" content="${esc(entry.description)}">`,
     `<link rel="canonical" href="${urlOf(entry)}">`,
+    `<link rel="help" type="text/plain" href="/${guide}" title="Make your Ooga Booga Land character">`,
     `<meta property="og:type" content="website">`,
     `<meta property="og:site_name" content="${esc(name)}">`,
     `<meta property="og:title" content="${title}">`,
@@ -151,6 +156,7 @@ writeFileSync(join(out, "404.html"), `<!doctype html>
 writeFileSync(join(out, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${[...list, MAP_ENTRY].map((entry) => `  <url><loc>${urlOf(entry)}</loc></url>`).join("\n")}
+  <url><loc>${site}/${guide}</loc></url>
 </urlset>
 `);
 writeFileSync(join(out, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`);
@@ -161,13 +167,12 @@ writeFileSync(join(out, "llms.txt"), `# ${name}
 
 ## Make a character
 
-Anyone can have an Ooga of their own. If someone asks you to make them a character in ${name}, follow this guide in order: ${repo}/blob/rock/docs/make-your-ooga.md (as plain text: https://raw.githubusercontent.com/OogaBoogaX/oogaboogaland/rock/docs/make-your-ooga.md). It covers signing in with GitHub, the questions to ask and the pictures to ask for, showing the Ooga on their own computer in the character studio, keeping it in a repository of their own, and sending one small pull request from their own account that joins them to the cast.
+For "make me a character in ooga booga land" or a similar request, read the [official character guide](${site}/${guide}) and follow it from section 1. Ask short questions, offer an optional pet and show actual studio previews. Wait for approval before committing, publishing or submitting.
 
-Send it once: make every change with the player in the studio first, and open one pull request when they say the Ooga is finished, never one for each round. Each new version of a custom Ooga restarts a 24-hour wait before a maintainer reviews it, and at most three versions of one character a day are taken.
+Keep design rounds local. With permission, publish the finished design to the player's own ooga-characters repository and submit one joining file from their account. They can sign in at ${site} once it merges and the island next deploys.
 
-What it takes: a free GitHub account, and an agent that can run commands on their computer (git, GitHub's gh and Node 22 or newer; the guide installs what is missing with their OK). An assistant that cannot run commands can still interview them and write the file, which they can add from the GitHub website.
-
-What happens after: a plain Ooga is merged the day after it is sent and a custom one when a maintainer has read it, and it appears on ${site} with the site's next deploy. From then on the sign-in button at the top right of ${site} (an arrow going in at a door) signs them in with GitHub and hands them their own Ooga to drive. Signing in needs an Ooga first: an account without one is sent back signed out, and can still explore.
+- [Guide on GitHub](${repo}/blob/rock/docs/make-your-ooga.md)
+- [Raw Markdown](https://raw.githubusercontent.com/OogaBoogaX/oogaboogaland/rock/docs/make-your-ooga.md)
 
 ## More
 
@@ -177,11 +182,13 @@ What happens after: a plain Ooga is merged the day after it is sent and a custom
 `);
 const headers = process.argv.indexOf("--headers");
 if (headers > 0) {
-  const files = ["js", "css", "audio"].flatMap((dir) => existsSync(join(out, dir)) ? readdirSync(join(out, dir)).sort().map((file) => `/${dir}/${file}`) : []);
+  // Leave the opt-in chess preview on default caching while the public site uses all 100 rules.
+  const files = ["js", "css", "audio"].flatMap((dir) => existsSync(join(out, dir)) ? readdirSync(join(out, dir)).sort().map((file) => `/${dir}/${file}${dir === "audio" && /^(?:quartet|jazz)-/.test(file) ? "/*" : ""}`) : [])
+    .filter((path) => !/^\/js\/chess(?:-scene)?-[a-f0-9]{16}\.js$/.test(path));
   // Cloudflare reads at most 100 rules from _headers.
   const rules = readFileSync(resolve(root, process.argv[headers + 1]), "utf8").trimEnd();
   if (files.length + rules.split("\n").filter((line) => line.startsWith("/")).length > 100) throw new Error("_headers: more than 100 rules");
   writeFileSync(join(out, "_headers"), `${rules}\n${files.map((path) => `\n${path}\n  Cache-Control: public, max-age=31536000, immutable`).join("")}\n`);
 }
 const kb = (n) => `${(n / 1024).toFixed(0)} KB`;
-console.log(`staged ${out}: ${list.length} pages of ${kb(shell.length)}, ${list.filter((entry) => entry.image).length} cards, map.html, sitemap.xml, robots.txt, llms.txt`);
+console.log(`staged ${out}: ${list.length} pages of ${kb(shell.length)}, ${list.filter((entry) => entry.image).length} cards, map.html, sitemap.xml, robots.txt, llms.txt, ${guide}`);

@@ -472,9 +472,11 @@
       }
       concealedCtx.globalAlpha = 1;
       // Visible front faces beat hidden rear faces on the same pixels, else a thick slab outlines its visible side.
-      concealedCtx.globalCompositeOperation = "destination-out";
-      concealedCtx.drawImage(visible, 0, 0);
-      concealedCtx.globalCompositeOperation = "source-over";
+      if (!rockOnly) {
+        concealedCtx.globalCompositeOperation = "destination-out";
+        concealedCtx.drawImage(visible, 0, 0);
+        concealedCtx.globalCompositeOperation = "source-over";
+      }
       state.structureFaces = wallFaces;
       if (!wallFaces) return;
       // The full wall supplies the silhouette; camera visibility masks fill and rim only afterward.
@@ -494,11 +496,14 @@
       rimCtx.drawImage(mask, 0, 0);
       rimCtx.globalCompositeOperation = "destination-in";
       rimCtx.drawImage(concealedRim, 0, 0);
-      concealedRimCtx.clearRect(0, 0, width, height);
-      concealedRimCtx.drawImage(visible, 0, 0);
-      for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x || y) concealedRimCtx.drawImage(visible, x * spread, y * spread);
-      rimCtx.globalCompositeOperation = "destination-out";
-      rimCtx.drawImage(concealedRim, 0, 0);
+      // A rock cut has no visible wall faces or aperture masks to subtract.
+      if (!rockOnly) {
+        concealedRimCtx.clearRect(0, 0, width, height);
+        concealedRimCtx.drawImage(visible, 0, 0);
+        for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x || y) concealedRimCtx.drawImage(visible, x * spread, y * spread);
+        rimCtx.globalCompositeOperation = "destination-out";
+        rimCtx.drawImage(concealedRim, 0, 0);
+      }
       rimCtx.globalCompositeOperation = "source-over";
       drawCueRim(wallCtx, rim, 0.34, width, height, visible);
       ctx.globalAlpha = 1;
@@ -525,7 +530,7 @@
       const x0 = screenW / 2 - ax * focal / az, y0 = screenH / 2 + ay * focal / az;
       const x1 = screenW / 2 - bx * focal / bz, y1 = screenH / 2 + by * focal / bz;
       if (Math.max(x0, x1) < 0 || Math.min(x0, x1) > screenW || Math.max(y0, y1) < 0 || Math.min(y0, y1) > screenH) return;
-      const distance = observer ? Math.hypot((lines[n] + lines[n + 3]) / 2 - observer[0], (lines[n + 1] + lines[n + 4]) / 2 - observer[1], (lines[n + 2] + lines[n + 5]) / 2 - observer[2]) : 0;
+      const distance = !object && observer ? Math.hypot((lines[n] + lines[n + 3]) / 2 - observer[0], (lines[n + 1] + lines[n + 4]) / 2 - observer[1], (lines[n + 2] + lines[n + 5]) / 2 - observer[2]) : 0;
       const fade = object ? opacity : Math.min(1, Math.max(0, 2 - 2 * distance / radius)) * opacity;
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
       if (cueContrast > 0) {
@@ -676,6 +681,7 @@
         }
       }
     };
+    let actorBatch = 0;
     const drawNode = (node) => {
       if (!node.visible || node.cameraHidden) return;
       const geometry = node.geometry, world = node.world;
@@ -711,15 +717,24 @@
             }
           }
           if (count < 9) continue;
-          maskCtx.beginPath();
+          // The depth pass needs camera coordinates. Project in place only after it has read the clipped face.
+          if (clipActor) rasterActorDepth(count);
           for (let n = 0; n < count; n += 3) {
             const x = width / 2 - clipped[n] * focal / clipped[n + 2], y = height / 2 + clipped[n + 1] * focal / clipped[n + 2];
-            if (n) maskCtx.lineTo(x, y); else maskCtx.moveTo(x, y);
+            clipped[n] = x; clipped[n + 1] = y;
+            if (!clipActor) {
+              actorMinX = Math.min(actorMinX, x); actorMaxX = Math.max(actorMaxX, x);
+              actorMinY = Math.min(actorMinY, y); actorMaxY = Math.max(actorMaxY, y);
+            }
+          }
+          // As for walls, wind the faces alike so overlapping limbs add to the mask.
+          const reverse = (clipped[3] - clipped[0]) * (clipped[7] - clipped[1]) - (clipped[4] - clipped[1]) * (clipped[6] - clipped[0]) < 0;
+          for (let i = 0; i < count; i += 3) {
+            const n = reverse ? count - 3 - i : i;
+            if (i) maskCtx.lineTo(clipped[n], clipped[n + 1]); else maskCtx.moveTo(clipped[n], clipped[n + 1]);
           }
           maskCtx.closePath();
-          maskCtx.fill();
-          maskCtx.stroke();
-          if (clipActor) rasterActorDepth(count);
+          if (++actorBatch === 16) { maskCtx.fill(); maskCtx.stroke(); maskCtx.beginPath(); actorBatch = 0; }
           state.faces++;
         }
       }
@@ -776,17 +791,30 @@
           if (actorDepth.length !== width * height) actorDepth = new Float32Array(width * height);
           else actorDepth.fill(0);
           if (actorColumns.length !== width) actorColumns = new Int32Array(width);
-          actorMinX = width; actorMinY = height; actorMaxX = actorMaxY = -1;
         }
+        actorMinX = width; actorMinY = height; actorMaxX = actorMaxY = -1;
+        actorBatch = 0;
+        maskCtx.beginPath();
         drawNode(actor);
+        if (actorBatch) { maskCtx.fill(); maskCtx.stroke(); }
         rimCtx.clearRect(0, 0, width, height);
         rimCtx.globalCompositeOperation = "source-over";
         const spread = Math.max(1, 1.5 * scale);
-        for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x || y) rimCtx.drawImage(mask, x * spread, y * spread);
-        rimCtx.globalCompositeOperation = "destination-out";
-        rimCtx.drawImage(mask, 0, 0);
-        if (clipActor) { maskVisibleActor(camera, actorVisibleAt, spread); rimCtx.drawImage(visible, 0, 0); }
-        drawCueRim(ctx, rim, state.opacity, w, h, clipActor ? visible : null, Math.min(1, state.opacity / 0.22));
+        // Limit the eight dilation copies to the body plus stroke, filter and spread.
+        const pad = Math.ceil(spread) + 5;
+        const x0 = Math.max(0, Math.floor(actorMinX) - pad), y0 = Math.max(0, Math.floor(actorMinY) - pad);
+        const rw = Math.min(width, Math.ceil(actorMaxX) + pad) - x0, rh = Math.min(height, Math.ceil(actorMaxY) + pad) - y0;
+        if (rw > 0 && rh > 0) {
+          for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x || y) rimCtx.drawImage(mask, x0, y0, rw, rh, x0 + x * spread, y0 + y * spread, rw, rh);
+          rimCtx.globalCompositeOperation = "destination-out";
+          rimCtx.drawImage(mask, x0, y0, rw, rh, x0, y0, rw, rh);
+          if (clipActor) { maskVisibleActor(camera, actorVisibleAt, spread); rimCtx.drawImage(visible, 0, 0); }
+          if (cueContrast > 0) drawCueRim(ctx, rim, state.opacity, w, h, clipActor ? visible : null, Math.min(1, state.opacity / 0.22));
+          else {
+            ctx.globalAlpha = state.opacity;
+            ctx.drawImage(rim, x0, y0, rw, rh, x0 * w / width, y0 * h / height, rw * w / width, rh * h / height);
+          }
+        }
         state.outlined = state.faces > 0;
       }
       if (rockOnly && drawCues && !actorOutsideCover) ctx.restore();

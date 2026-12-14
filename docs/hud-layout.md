@@ -6,21 +6,24 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
 
 ## What goes where
 
-- **Top left**: the equipment row (the Ooga's face, its weapons and the jetpack), on every screen. It
+- **Top left**: the equipment row (on a touch screen the carry/combat target, then the jetpack and the weapons; the club
+  a square as tall as the row), on every screen. It
   sits beside the rail when it fits and under it when it doesn't. Where the place has its own strip of buttons (its
   views, a game's buttons), the strip follows it on the same row, or goes under it. The title, the zone line, the clock
   and the block height are gone from the screen; the menu says where the visitor is and when. No shade runs behind
   the buttons: the view goes up to the screen's top edge. The buttons stand one small gap (6px, style.css `--ui-gap`)
   in from the screen's top and sides, and the messages line up with them. On a screen wider than a phone they are as
-  tall as the rail's buttons (hud.js `fitNext`); on a phone a little shorter. The face, which switches between carry and
-  combat, shows only where the player can switch: not in a game with no Ooga to walk (Drop, Orbit, Mine, the hall's
+  tall as the rail's buttons (hud.js `fitNext`); on a phone a little shorter. The face (in the rail, below) and the
+  touch screen's target, which switches between carry and combat, show only where the player can switch: not in a game with no Ooga to walk (Drop, Orbit, Mine, the hall's
   machines and cabinets), while a game keeps the Ooga in combat (the ghost hunt), or at a card table; Cloud Hopper keeps
   it. In either layout.
 - **Messages** (who came online, Commons lines, notices) come down from the top left, under all of that. The newest is
   at the foot. At most six lines show, four on a phone, and the oldest leave first. On a phone, a hint or notice in the
   same corner stands above them.
 - **Top right**, the rail, left to right:
-  - Sign in, a gold button, shown only while signed out where the page has a backend
+  - Sign in, a gold button as tall as the others, shown only while signed out where the page has a backend
+  - the driven Ooga's face, a square with the face in its middle, which opens its Character Profile (signed out: the
+    visitor's own read-only, or a first visit's welcome with the default Ooga; `profile-island.js`)
   - the bell, with every notification (`docs/review-notices.md`); signed out it shows too, and its list says what signing
     in brings, with Sign in where the page can
   - the menu, which holds Map, so the rail has no Map of its own and no place shows the classic Map tile

@@ -4,7 +4,7 @@ GitHub Actions keeps three PRs open against `rock`, each title saying how many c
 
 | PR | Changes | Merge |
 |---|---|---|
-| [Batch] Daily character updates | Bounded literal character data in the documented wrapper | First successful run at/after the following midnight UTC |
+| [Batch] Character data updates | Bounded literal character data in the documented wrapper | First successful run after the next full hour (UTC) |
 | [Batch] Character updates · maintainer review required | Custom code that passes the preliminary screen and ownership checks | w-s-bitcoin or 2140data approves the current head, then an authorized human merges |
 | [Batch] Character display names · maintainer review required | Operator-submitted display names matching the existing GitHub owner; all other bytes unchanged | Same exact-head approval and manual merge as custom code |
 
@@ -14,7 +14,7 @@ merges, its replacement opens. An idle PR has a small
 `.github/character-bundles/<lane>.json` manifest as its only change, since GitHub
 cannot open a PR with an identical tree. Valid empty bundles pass identity
 validation but keep their merge gates pending; the automatic merger also refuses them. The first
-submission to a reused daily placeholder starts its UTC day.
+submission to a reused data placeholder starts its UTC hour (the lane keeps its `daily` id and branch names).
 
 ## Intake and ownership
 
@@ -295,12 +295,36 @@ wait for its checks, and merge (a manual bundle's new head needs its approval
 again). A merge pushed from a machine, a commit of anyone's own, or a rock side not
 on `rock` is still refused, and the bot's next write goes on top of a trusted head.
 
-The schedule targets `00:00 UTC`, with recovery attempts at minutes 17, 37 and 57.
-GitHub schedules can be delayed or dropped: midnight is a target, not an exact
-wall-clock guarantee. Recovery runs merge overdue eligible bundles. New-day
-submissions wait for the previous nonempty daily bundle to finish; they are never
-silently merged before their own cutoff. Conflicts or failed checks keep PRs open.
+The data lane closes every UTC hour: a bundle whose first entry came in one hour
+(`openedOn`, `YYYY-MM-DDTHH`; a manifest from the old daily cutoff holds only its day
+and is due from the next day) is due from the next. GitHub delivers only a few of this
+repository's scheduled runs a day, so the merge gate is driven by events: the data
+bundle's own **Unit tests** passing, and every **Publish the built page** run on
+`rock`, as well as the sweeps scheduled at minutes 3, 17, 37 and 57. From those events
+the gate (`settleDaily`) waits up to a minute for the bundle's required statuses,
+then leaves a bundle that is not ready for the next event without failing the run;
+revalidation failures still fail it. Submissions after the cutoff wait for the
+previous nonempty bundle to finish; they are never silently merged before their own
+cutoff.
+
+The data bundle is brought up to `rock` only once it is due: every update reruns the
+whole unit lane, and `rock` moves many times an hour. Its due merge updates the
+branch, waits for that head's checks and merges it. The manual lanes keep their head
+current as before. Conflicts or failed checks keep PRs open.
 Nothing force-pushes `rock` or bypasses required checks.
+
+Other PRs reach `rock` through its merge queue, which tests each one merged onto
+the latest `rock` and requires the character statuses on that commit too. The
+no-permission **Signal merge queue** workflow wakes the coordinator's inspect job
+(`forwardMergeGroup`), which posts them only on a commit GitHub's queue holds
+for that PR at its current head, and only when the head itself carries passing
+results: intake and bundle safety from the App, identity from the App or the
+checker's own runs (`character-identities.yml` on `pull_request_target`, looked
+up with the inspect job's read-only Actions token; cancelled runs drop out and
+every other run must pass, so a PR's own job of the same name never counts).
+A PR that changes character files is carried only once it
+already contains the commit it is queued on, since those checks read `rock`;
+otherwise the queue entry fails asking for Update branch.
 When unrelated changes advance `rock`, the coordinator updates the bundle branch through
 GitHub's expected-head update API and waits for fresh checks. A manual bundle's
 new head also requires a new approval.
@@ -367,12 +391,17 @@ Setup uses an owner-approved GitHub App registration and GitHub CLI/API:
    coordinator requests only its needed permissions; the separate artifact job
    requests Contents and Commit statuses write plus Pull requests read to recheck
    queued identities. Neither imports PR code.
-3. Protect `rock`: require PRs, an up-to-date base, and **Character identity ownership**,
-   **Character intake**, **Character bundle safety**. Bind intake and safety to
+3. Protect `rock`: require PRs and **Character identity ownership**,
+   **Character intake**, **Character bundle safety**, and merge through a merge
+   queue (a ruleset whose only rule is the queue, with the App as its one bypass
+   actor, so the bundle merges and the generated artifact commit still land)
+   instead of requiring an up-to-date base. Bind intake and safety to
    the installed App. Identity is emitted by the read-only Actions checker for
    source PRs and by the App for validated bundles and generated artifacts.
-   Restrict human push/merge authority to the two operators and allow the installed
-   App as a writer. Give only the App the PR requirement exception needed for
+   Do not restrict who can push: the queue merges as GitHub's own
+   `github-merge-queue` app, which a push restriction refuses and cannot list
+   (only installed apps can be listed), so every merge would fail. Who can merge
+   is who has write access, through the queue. Give only the App the PR requirement exception needed for
    the existing generated artifact commit; do not bypass required status checks.
 4. Protect `automation/characters-*` against arbitrary creation, updates and
    deletion using a ruleset whose operator list is the App and two account IDs.
@@ -498,7 +527,7 @@ GitHub references: [workflow triggering](https://docs.github.com/en/actions/how-
 ## Validation and rollout
 
 Contributor tests cover whole-file parsing, malicious intermediate revisions,
-appearance ownership, UTC cutoffs, empty placeholders, operator IDs, stale and
+appearance ownership, hourly UTC cutoffs, empty placeholders, operator IDs, stale and
 dismissed reviews, manual PR replacement and post-merge dispatch recovery.
 Run `npm --prefix worker test`, `npm run test:unit`, `npm run build` and syntax
 checks when the maintainer requests verification. Operational rollout must also

@@ -34,6 +34,9 @@ test("poses inside the bounds are accepted, rounded and their yaw wrapped", () =
   assert.equal("j" in parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, j: 0 })), false, "no jetpack adds nothing");
   assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, w: 255 })).w, 255, "the gun in hand, aimed, with every round, rides the pose");
   assert.equal("w" in parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, w: 0 })), false, "empty hands add nothing");
+  assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, sg: 255 })).sg, 255, "a signature's colourway, puffs and rocket ride the pose");
+  assert.equal("sg" in parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, sg: 0 })), false, "no signature adds nothing");
+  assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, sg: 256 })), null, "a signature past its byte drops the pose");
 });
 
 test("a dance number rides the pose from 0 to its most, and anything else drops the pose", () => {
@@ -49,6 +52,16 @@ test("presentation phases are bounded integers and fit the existing pose envelop
   const wire = JSON.stringify({ t: "pose", x: -159.999, y: -129.999, z: -159.999, yaw: -3.142, j: 7, w: 255, v });
   assert.ok(wire.length <= MESSAGE_MAX, "the largest bounded Ooga sample must not close its socket");
   assert.deepEqual(parseClientMessage(wire).v, v);
+  const pet = [-359.999, -129.999, -359.999, -3.142, -1.571];
+  const driving = JSON.stringify({ ...JSON.parse(wire), pet, f: 99, sg: 255, d: DANCE_MAX });
+  assert.ok(driving.length <= MESSAGE_MAX, "a stationary Ooga and a driven pet share one bounded pose");
+  assert.deepEqual(parseClientMessage(driving).pet, pet);
+  assert.equal(parseClientMessage(driving).f, 99);
+  for (const f of [-1, 0.5, 101, "2"]) assert.equal(parseClientMessage(JSON.stringify({ ...JSON.parse(wire), f })), null);
+  for (const bad of [null, [], [0, 0, 0, 0], [0, 0, 0, 0, "0"], [BOUND_XZ + 1, 0, 0, 0, 0], [0, -131, 0, 0, 0],
+    [0, 0, -BOUND_XZ - 1, 0, 0], [0, 0, 0, 3.15, 0], [0, 0, 0, 0, -1.58], [0, 0, 0, 0, 0, 1]]) {
+    assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 0, z: 0, yaw: 0, pet: bad })), null);
+  }
   const r = [0, 3, 255, -577, -577, -577], resting = JSON.stringify({ t: "pose", x: -159.999, y: -129.999, z: -159.999, yaw: -3.142, j: 7, w: 255, v, r });
   assert.ok(resting.length <= MESSAGE_MAX, "all presentation fields plus a hammock transition keep the existing 256-byte cap");
   assert.deepEqual(parseClientMessage(resting).r, r);
@@ -295,11 +308,11 @@ test("Ember Den voice separates ten tables and the walking floor without changin
   players[2].pokerVoice = 0;
   assert.deepEqual(voicePeers(players).get(3), [1, 2, 4, 5]);
   assert.ok(players.every(p => p.zone === "emberden"));
-  for (const table of [null, 0, 7, 8, 9, 10, 11, 12, 13, 14]) assert.deepEqual(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), { t: "poker-voice", table });
+  for (const table of [null, 0, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21]) assert.deepEqual(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), { t: "poker-voice", table });
   assert.deepEqual(parseClientMessage('{"t":"poker-voice","table":null,"near":3}'), { t: "poker-voice", table: null, near: 3 });
   for (const msg of ['{"t":"poker-voice","table":null,"near":15}', '{"t":"poker-voice","table":null,"near":"3"}']) assert.deepEqual(parseClientMessage(msg), { t: "poker-voice", table: null });
   assert.deepEqual(parseClientMessage('{"t":"poker-voice","table":2,"near":3}'), { t: "poker-voice", table: 2 });
-  for (const table of [-1, 15, 0.5, "0", undefined]) assert.equal(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), null);
+  for (const table of [-1, 15, 22, 0.5, "0", undefined]) assert.equal(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), null);
 });
 
 // Contract (#1025): a spectator between tables hears the players of every table in reach, and seated players still only their own.
@@ -439,5 +452,6 @@ test("chair invitations name one recipient, table, chair, sitting and table mini
   const message = { t: "chair-invite", to: 18, table: 6, seat: 0, friend: "807aa743-4a31-4bbb-a7cf-41aa83755413", min: 20 };
   const parse = change => parseClientMessage(JSON.stringify({ ...message, ...change }));
   assert.deepEqual(parse({}), message);
-  for (const change of [{ to: 0 }, { seat: -1 }, { table: 7 }, { min: 15 }, { friend: "Juniper" }]) assert.equal(parse(change), null);
+  for (const table of [7,8]) assert.deepEqual(parse({table,min:2500}), {...message,table,min:2500});
+  for (const change of [{ to: 0 }, { seat: -1 }, { table: 9, min:500 }, { table: 7 }, { min: 15 }, { friend: "Juniper" }]) assert.equal(parse(change), null);
 });

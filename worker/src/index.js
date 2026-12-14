@@ -33,6 +33,7 @@ import { handleTotems } from "./totems.js";
 import { handleRepoTotems } from "./repo-totems.js";
 import { GAME_KINDS, gameName } from "./games.js";
 import { handleGameSummaries } from "./game-summaries.js";
+import { handleProfiles } from "./profiles.js";
 import { handleInspect } from "./inspect.js";
 import { handleKeepMusic, handleLectureAudio } from "./lecture-audio.js";
 import { handleArt } from "./art-assets.js";
@@ -150,6 +151,7 @@ export default {
     if (url.pathname === "/api/world/live") return handleWorldLive(request, env);
     if (url.pathname === "/api/chats" || url.pathname.startsWith("/api/chats/")) return handleChats(request, env, url);
     if (url.pathname.startsWith("/api/games/")) return handleGameSummaries(request, env, url, ctx);
+    if (url.pathname === "/api/profile" || url.pathname.startsWith("/api/profile/") || url.pathname === "/api/profiles/sayings") return handleProfiles(request, env, url);
     if (url.pathname.startsWith("/api/")) return handleApi(request, env, url, ctx);
     if (url.pathname === "/room") return handleRoom(request, env, ctx);
     if (url.pathname.startsWith("/game/")) return handleGame(request, env, url, ctx);

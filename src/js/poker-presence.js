@@ -17,14 +17,13 @@
   }));
   // `table * seats.length + seat` for a position on a chair's spot at chair height, or -1.
   const seatAt = (tables, seats, x, y, z) => {
-    if (!(y >= MIN_CHAIR_Y && y <= CHAIR_Y + BAND)) {
-      if (!(Math.abs(y - OLD_CHAIR_Y) <= BAND)) return -1;
-      seats = OLD_SEATS;
-    }
     for (let t = 0; t < tables.length; t++) {
+      const feet=y-(tables[t].y || 0);
+      const chairs=feet>=MIN_CHAIR_Y && feet<=CHAIR_Y+BAND ? seats : Math.abs(feet-OLD_CHAIR_Y)<=BAND ? OLD_SEATS : null;
+      if(!chairs)continue;
       const tx = x - tables[t].x, tz = z - tables[t].z;
       for (let s = 0; s < seats.length; s++) {
-        const dx = tx - seats[s].x, dz = tz - seats[s].z;
+        const dx = tx - chairs[s].x, dz = tz - chairs[s].z;
         if (dx * dx + dz * dz <= R2) return t * seats.length + s;
       }
     }
@@ -65,5 +64,36 @@
     const k = seatAt(tables, seats, remote.x, remote.y, remote.z);
     return k < 0 ? 0 : owner[k] === remote ? 1 : 2;
   };
-  BL.pokerPresence = Object.freeze({ CHAIR_Y, OLD_CHAIR_Y, OLD_SEATS, RADIUS, BAND, seatAt, resolve, stateOf });
+  // Spend the finite body pool on the visible bank, nearest first. Give an
+  // incumbent two metres of slack so neighbours at the cutoff keep their rigs.
+  const nearby = (limit, listener, camera = null, worldY = null) => {
+    const people = [], range = new Float64Array(limit);
+    return (remotes, bodies, visible) => {
+      const eye = listener();
+      const fx = camera ? camera.target.x-camera.position.x : 0, fz = camera ? camera.target.z-camera.position.z : 0;
+      const forward = Math.hypot(fx,fz);
+      people.length = 0;
+      for (const rec of remotes.values()) {
+        if (!rec.body || !visible(rec)) continue;
+        const x = rec.x-eye.x, y = (worldY ? worldY(rec.x, rec.y, rec.z) : rec.y)-eye.y, z = rec.z-eye.z, d2 = x*x+y*y+z*z;
+        let j = people.length;
+        // Even with the incumbent allowance a distant arrival cannot make the cut.
+        if (j === limit && d2 >= (range[j-1]+2)**2) continue;
+        const distance = Math.sqrt(d2);
+        // At similar range prefer a distant guest ahead. Leave the nearest
+        // tables alone and fade the penalty through turns and overhead views.
+        const behind = distance > 10 && forward > .01
+          ? Math.min(1,(distance-10)*.2)*Math.max(0,-(x*fx+z*fz)/(distance*Math.max(1,forward))) : 0;
+        const d = distance + 4*behind - (bodies.has(rec.id) ? 2 : 0);
+        if (j === limit && d >= range[j-1]) continue;
+        while (j && d < range[j-1]) {
+          if (j < limit) { people[j] = people[j-1]; range[j] = range[j-1]; }
+          j--;
+        }
+        people[j] = rec; range[j] = d;
+      }
+      return people;
+    };
+  };
+  BL.pokerPresence = Object.freeze({ nearby, CHAIR_Y, OLD_CHAIR_Y, OLD_SEATS, RADIUS, BAND, seatAt, resolve, stateOf });
 })();

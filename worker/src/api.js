@@ -43,7 +43,7 @@ const me = async (request, env, ctx) => {
       return json({ error: "bad json" }, 400);
     }
     const display = sanitizeDisplay(body && body.display);
-    if (!display) return json({ error: "display must be 3-24 letters, digits or simple punctuation" }, 400);
+    if (!display) return json({ error: "display must be 3-24 letters, digits, punctuation or symbols" }, 400);
     await updateDisplay(env.DB, found.player.id, display);
     // Every live page and Ooga Chat connection showing this account takes the new name now (renames.js).
     await announceRename(env, found.player.id, display);

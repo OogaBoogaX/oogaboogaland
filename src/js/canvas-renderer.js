@@ -150,6 +150,41 @@
     const environmentVertices = new Float64Array((ENVIRONMENT_GRID + 1) ** 2 * 5), environmentClip = new Float64Array(40), environmentClipped = new Float64Array(40);
     const imageVertices = new Float64Array(13 * 9 * 5), imageView = mat4.create();
     let canvasMatrix = null, canvasMatrixContext = null;
+    let frostTile = null, frostDepth = -Infinity;
+    // Downsample the painted background under a frosted face before tinting it.
+    // Snap to one screen grid so neighboring faces share the same filter footprint.
+    const defocusFace = rec => {
+      const step=Math.max(6,Math.round(height*.014));
+      const x=Math.max(0,(Math.floor(rec.scrMinX/step)-1)*step), y=Math.max(0,(Math.floor(rec.scrMinY/step)-1)*step);
+      const w=Math.min(width,(Math.ceil(rec.scrMaxX/step)+1)*step)-x;
+      const h=Math.min(height,(Math.ceil(rec.scrMaxY/step)+1)*step)-y;
+      if(w<=0 || h<=0)return;
+      const cols=Math.ceil(w/step),rows=Math.ceil(h/step);
+      if(!frostTile)frostTile=document.createElement("canvas").getContext("2d");
+      if (solids) {
+        // Adjacent cuts of the same ice see one frosted background, sampled
+        // on the screen grid. Refresh as the painter reaches a nearer band.
+        const nx=Math.ceil(width/step), ny=Math.ceil(height/step);
+        if (rec.depth-frostDepth>5 || rec.depth<frostDepth) {
+          if(frostTile.canvas.width<nx)frostTile.canvas.width=nx;
+          if(frostTile.canvas.height<ny)frostTile.canvas.height=ny;
+          frostTile.imageSmoothingQuality="high";
+          frostTile.drawImage(canvas,0,0,width*dpr,height*dpr,0,0,width/step,height/step);
+          frostDepth=rec.depth;
+        }
+        ctx.save();ctx.clip();ctx.globalAlpha=1;
+        ctx.drawImage(frostTile.canvas,x/step,y/step,w/step,h/step,x,y,w,h);
+        ctx.restore();
+        return;
+      }
+      if(frostTile.canvas.width<cols)frostTile.canvas.width=cols;
+      if(frostTile.canvas.height<rows)frostTile.canvas.height=rows;
+      frostTile.imageSmoothingQuality="high";
+      frostTile.drawImage(canvas,x*dpr,y*dpr,w*dpr,h*dpr,0,0,cols,rows);
+      ctx.save();ctx.clip();ctx.globalAlpha=1;
+      ctx.drawImage(frostTile.canvas,0,0,cols,rows,x,y,w,h);
+      ctx.restore();
+    };
     // `fogPicture`'s scratch for a picture with clear parts: the picture drawn again, then filled in the fog's colour
     // over what it covers alone. Made the first time one is fogged, grown to the canvas.
     let fogShape = null, fogShapeContext = null;
@@ -209,9 +244,11 @@
       if (poolUsed === pool.length) {
         const start = (pool.length % FACES_PER_PAGE) * FACE_COORDS;
         if (!start) coordinatePage = new Float32Array(FACES_PER_PAGE * FACE_COORDS);
-        pool.push({ pts: coordinatePage.subarray(start, start + FACE_COORDS), n: 0, depth: 0, depthOffset: false, style: "", coreStyle: "", line: false, lineGlow: 0, smokeOpacity: 1, mirror: false, mirrorNode: null, imageNode: null, imageA: 0, imageB: 0, imageC: 0, imageD: 0, canvasR: 1, canvasG: 1, canvasB: 1, canvasAddR: 0, canvasAddG: 0, canvasAddB: 0, mirrorMinX: 0, mirrorMaxX: 0, mirrorMinY: 0, mirrorMaxY: 0, portal: false, matrix: 0, matrixGlyph: false, matrixGlyphOpacity: 1, matrixWall: 0, matrixNx: 0, matrixNy: 0, matrixNz: 0, matrixPlane: 0, matrixCenterDepth: 0, matrixMinX: 0, matrixMaxX: 0, matrixMinY: 0, matrixMaxY: 0, matrixRed: 0, matrixGreen: 0, matrixBlue: 0, matrixCave: 0, matrixLocal: false, matrixLiving: false, matrixDynamic: false, matrixPermanentOnly: false, matrixPartial: false, matrixBacking: false, matrixFaceNx: 0, matrixFaceNy: 0, matrixFaceNz: 0, matrixFacePlane: 0, scrMinX: 0, scrMinY: 0, scrMaxX: 0, scrMaxY: 0 });
+        pool.push({ pts: coordinatePage.subarray(start, start + FACE_COORDS), n: 0, depth: 0, depthOffset: false, style: "", coreStyle: "", line: false, lineGlow: 0, smokeOpacity: 1, frost: false, mirror: false, mirrorNode: null, imageNode: null, imageA: 0, imageB: 0, imageC: 0, imageD: 0, canvasR: 1, canvasG: 1, canvasB: 1, canvasAddR: 0, canvasAddG: 0, canvasAddB: 0, mirrorMinX: 0, mirrorMaxX: 0, mirrorMinY: 0, mirrorMaxY: 0, portal: false, matrix: 0, matrixGlyph: false, matrixGlyphOpacity: 1, matrixWall: 0, matrixNx: 0, matrixNy: 0, matrixNz: 0, matrixPlane: 0, matrixCenterDepth: 0, matrixMinX: 0, matrixMaxX: 0, matrixMinY: 0, matrixMaxY: 0, matrixRed: 0, matrixGreen: 0, matrixBlue: 0, matrixCave: 0, matrixLocal: false, matrixLiving: false, matrixDynamic: false, matrixPermanentOnly: false, matrixPartial: false, matrixBacking: false, matrixFaceNx: 0, matrixFaceNy: 0, matrixFaceNz: 0, matrixFacePlane: 0, scrMinX: 0, scrMinY: 0, scrMaxX: 0, scrMaxY: 0 });
       }
       const rec = pool[poolUsed++];
+      rec.tile = null;
+      rec.band = 0;
       if (rec.pts.length < vertices * 2) rec.pts = new Float32Array(Math.min(CLIP_VERTICES * 2, Math.max(vertices * 2, rec.pts.length * 2)));
       return rec;
     };
@@ -968,6 +1005,12 @@
               rec.depthOffset = !!node.geometry.depthOffset;
               rec.line = false;
               rec.smokeOpacity = faceOpacity;
+              rec.frost = !!node.geometry.frostPlane;
+              // From above the slab, sort its relief (up to 82 mm deep)
+              // under the woven rugs and the people sitting on them.
+              if (solids && centerY >= solids.floor - .1) {
+                rec.band = rec.frost ? 1 : node.geometry.imageSurface?.pile ? 2 : 3;
+              }
               rec.mirror = mirrorFace;
               rec.mirrorNode = mirrorFace ? node : null;
               rec.imageNode = node.geometry.imageSurface ? node : null;
@@ -1117,8 +1160,9 @@
               }
               if (face.water === "moonlit") {
                 const range=Math.hypot(eye.x-centerX,eye.z-centerZ);
-                const swell=(.5+.5*Math.sin(centerX*.24-centerZ*.17+waterTime*.54)) / (1+range*.027);
-                red=25+17*swell; green=54+26*swell; blue=65+27*swell;
+                const swell=(.5+.31*Math.sin(centerX*.24-centerZ*.17+waterTime*.54)
+                  +.19*Math.sin(centerX*.11+centerZ*.31-waterTime*.32))/(1+range*.027);
+                red=13+18*swell; green=45+53*swell; blue=71+48*swell;
                 rec.smokeOpacity=Math.min(.98,opacity+.44*range/(range+8));
               } else if (face.lake && node.geometry.lakeWaves?.basin) {
                 BL.poolWater.sampleWaves(waterWave,centerX,centerZ,node.geometry.lakeWaves);
@@ -1365,7 +1409,24 @@
     // The per-frame gather callback is module-level: render() re-arms the two
     // scratch fields instead of allocating a closure each frame.
     let gatheredMirror = null;
+    const layerFrame = {};
+    let solids = null;
+    const gatherLayerGlass = node => {
+      if ((node.geometry?.glassOpacity || node.geometry?.glass) && !outsideView(node) && !pastFog(node)) shadeNode(node);
+    };
+    const emitTile = (canvas,x,y,w,h,depth,above=true,scale=1) => {
+      const rec=acquire();rec.tile=canvas;rec.tileScale=scale;rec.band=solids && above ? 3 : 0;rec.depth=depth;rec.depthOffset=rec.matrixGlyph=rec.line=false;
+      rec.pts[0]=x;rec.pts[1]=y;rec.pts[2]=w;rec.pts[3]=h;
+    };
     const gatherNode = (node) => {
+      if(node.canvasLayer){
+        if(outsideView(node) || pastFog(node))return;
+        const layer=node.canvasLayer;
+        updateWorld(layer.root,node.parent.world);
+        traverseVisible(layer.root,gatherLayerGlass);
+        layer.draw(layer.root,layerFrame,emitTile);
+        return;
+      }
       if (environmentCapture && (node.mirror || node.mirrorPortal || node.mirrorShard || node.mirrorRippleOnly)) return;
       if (node.mirror || node.mirrorPortal) {
         if (mirrorDebug.active) throw new Error("A scene may contain at most one mirror node");
@@ -1393,7 +1454,9 @@
       }
       if (!hiddenFromCutaway(node) && (environmentCapture || !hiddenFromCamera(node))) {
         if (node.instanceData) shadeBatch(node);
-        else if (node.geometry && !outsideView(node) && !pastFog(node)) shadeNode(node);
+        else if (node.geometry && !outsideView(node) && !pastFog(node)) {
+          if (!solids || !solids.submit(node)) shadeNode(node);
+        }
       }
     };
     // Integrate each voxel face over the sample footprint: keeps small distant pixels, no screen-size cutoff.
@@ -2310,6 +2373,7 @@
       perspectiveWeight = 1 - orthoMix;
       orthographicDepth = orthoMix * Math.max(0, camera.orthoHeight || 0) / (2 * Math.tan(camera.fov / 2));
       near = camera.near;
+      layerFrame.far = camera.far;
       eye = camera.position;
       mat4.lookAt(view, camera.position, camera.target, camera.up || UP);
       const llen = Math.hypot(light.x, light.y, light.z) || 1;
@@ -2337,6 +2401,14 @@
       mirrorDebug.shardsDrawn = 0;
       gatheredMirror = null;
       mirrorComposeNode = null;
+      layerFrame.width=width; layerFrame.height=height; layerFrame.view=view; layerFrame.near=near;
+      layerFrame.fogNear=fogNear; layerFrame.fogFar=fogFar; layerFrame.fogRgb=fogRgb;
+      layerFrame.light=lightDir; layerFrame.focal=lastF; layerFrame.perspective=perspectiveWeight;
+      layerFrame.ortho=orthographicDepth; layerFrame.ambient=ambientFloor; layerFrame.diffuse=diffuseFloor;
+      layerFrame.direct=directStrength; layerFrame.sky=skyLuma; layerFrame.ground=groundLuma;
+      layerFrame.lights=pointLights; layerFrame.count=pointLightCount;
+      solids = !environmentCapture && !matrixActive && !cutawayRegionCount && !characterProjection && !spotLight &&
+        !blacklight && opts.canvasSolids?.begin(layerFrame, eye) ? opts.canvasSolids : null;
       const viewActor = !environmentCapture && opts.beforeView?.();
       if (opts.viewRoots) {
         for (const node of opts.viewRoots) {
@@ -2344,6 +2416,7 @@
           traverseVisible(node, gatherNode);
         }
       } else { updateWorld(root, null); traverseVisible(root, gatherNode); }
+      if (solids) solids.finish(emitTile);
       const mirrorNode = gatheredMirror;
       if (viewActor) { opts.afterView?.(); updateWorld(viewActor.root, viewActor.root.parent?.world || null); }
       if (!environmentCapture && mirrorNode && mirrorDebug.shardsDrawn) updateEnvironment(root, mirrorNode, camera, opts);
@@ -2360,7 +2433,7 @@
         }
         // Painter fallback for the GL surface bias: near-equal face depths favor the overlay, without
         // changing projection, fog or genuinely nearer occluders. Lines never inherit a pooled face's bias.
-        sortIds[i] = i; sortKeys[i] = rec.depth + (rec.depthOffset ? 0.0001 : 0);
+        sortIds[i] = i; sortKeys[i] = rec.depth + (rec.band ? rec.band * (camera.far + 1) : 0) + (rec.depthOffset ? 0.0001 : 0);
       }
       sortByKey(sortIds, 0, poolUsed, sortKeys, 1, 0, sortWork);
       for (let i = 0; i < poolUsed; i++) active[i] = pool[sortIds[i]];
@@ -2481,6 +2554,7 @@
       // Same-value canvas writes skip the state assignment across records;
       // branches that draw outside the ordinary fill/stroke path reset them.
       let lastFill = null, lastStroke = null, lastWidth = 0, lastAlpha = NaN;
+      frostDepth = -Infinity;
       for (const rec of active) {
         // Glyphs paint sampled rects, never the polygon path; keep additive state across records without reordering.
         if (rec.matrixGlyph && !rec.line) {
@@ -2491,6 +2565,12 @@
           continue;
         }
         if (glyphBlend) { ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over"; glyphBlend = false; lastAlpha = 1; }
+        if(rec.tile){
+          const p=rec.pts;ctx.globalAlpha=1;lastAlpha=1;
+          const k=rec.tileScale;
+          ctx.drawImage(rec.tile,p[0]*k,p[1]*k,p[2]*k,p[3]*k,p[0],p[1],p[2],p[3]);
+          continue;
+        }
         ctx.beginPath();
         ctx.moveTo(rec.pts[0], rec.pts[1]);
         if (rec.line) {
@@ -2517,6 +2597,7 @@
         } else {
           for (let k = 1; k < rec.n; k++) ctx.lineTo(rec.pts[k * 2], rec.pts[k * 2 + 1]);
           ctx.closePath();
+          if (rec.frost) defocusFace(rec);
           // A cut-out picture (a sprite) has no face of its own behind it.
           const canvasImage = rec.imageNode?.geometry.imageSurface.canvas;
           if (!canvasImage && (!rec.matrixBacking || !rec.matrixPartial) && !(rec.mirrorNode && (rec.mirrorNode.mirrorRippleOnly || rec.mirrorNode.mirrorShard && environment.valid === 63)) && !(rec.imageNode && rec.imageNode.geometry.imageSurface.cutout)) {
@@ -2617,6 +2698,7 @@
         canvasShades.dispose();
         if (canvasMatrix) canvasMatrix.width = canvasMatrix.height = 0;
         if (fogShape) fogShape.width = fogShape.height = 0;
+        if (frostTile) frostTile.canvas.width = frostTile.canvas.height = 0;
         canvasCoverage = new WeakMap();
         if (!fixedW) {
           window.removeEventListener("resize", onResize);

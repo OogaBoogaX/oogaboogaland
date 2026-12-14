@@ -9,12 +9,14 @@
     const controls=document.createElement("div"), instructions=document.createElement("p"), readout=document.createElement("output");
     instructions.textContent="Drag or use the arrow keys to aim";
     controls.className="den-optics";controls.append(instructions);dialog.append(controls);document.body.append(dialog);
+    let tracking=null;
     let zoom=2,yaw=0,elevation=0,pointer=-1,lastX=0,lastY=0,saved;
     const bearing=(p=moon.position)=>{
       const dx=p.x-at.x,dy=p.y-at.y,dz=p.z-at.z;
       yaw=Math.atan2(dx,dz);elevation=Math.atan2(dy,Math.hypot(dx,dz));
     };
     const pose=()=>{
+      if(tracking)bearing(tracking);
       rig.yaw.rotation.y=yaw;rig.pitch.rotation.x=-elevation;
       if(!dialog.open)return;
       const dx=Math.sin(yaw)*Math.cos(elevation),dy=Math.sin(elevation),dz=Math.cos(yaw)*Math.cos(elevation);
@@ -26,7 +28,7 @@
     const magnify=value=>{zoom=clamp(value,1,64);readout.value=Number(zoom.toFixed(1))+"×";pose();};
     const close=()=>{
       if(!dialog.open)return;
-      dialog.close();pointer=-1;pilot.setActive(true);
+      tracking=null;dialog.close();pointer=-1;pilot.setActive(true);
       Object.assign(camera.position,saved.position);Object.assign(camera.target,saved.target);
       camera.fov=saved.fov;camera.up=saved.up;camera.orthoMix=saved.orthoMix;saved=null;
     };
@@ -35,11 +37,16 @@
       b.addEventListener("click",act);controls.append(b);
     };
     button("−","Zoom out",()=>magnify(zoom/1.4));controls.append(readout);button("+","Zoom in",()=>magnify(zoom*1.4));
-    button("Find Moon","Center on the Moon",()=>{bearing();pose();});
-    button("Black hole","Center on the black hole",()=>{bearing(hole.center);magnify(1);});
-    button("Earth","Center on Earth",()=>{bearing(hole.planet);magnify(48);});
+    const follow=(target,label,power)=>{
+      tracking=target;
+      instructions.textContent="Tracking "+label+" · Drag or use arrows to release";
+      magnify(power);
+    };
+    button("Find Moon","Center on the Moon",()=>follow(moon.position,"the Moon",zoom));
+    button("Black hole","Center on the black hole",()=>follow(hole.center,"the black hole",1));
+    button("Earth","Center on Earth",()=>follow(hole.planet,"Earth",48));
     button("Leave","Leave telescope",close);
-    const aim=(dx,dy)=>{yaw-=dx;elevation=clamp(elevation+dy,-.12,Math.PI/2-.01);pose();};
+    const aim=(dx,dy)=>{if(tracking){tracking=null;instructions.textContent="Drag or use the arrow keys to aim";}yaw-=dx;elevation=clamp(elevation+dy,-.12,Math.PI/2-.01);pose();};
     dialog.addEventListener("pointerdown",e=>{
       if(e.target!==dialog || pointer!==-1 || e.button!==0)return;
       pointer=e.pointerId;lastX=e.clientX;lastY=e.clientY;dialog.setPointerCapture(pointer);
@@ -68,6 +75,7 @@
     });
     const open=(mount=rig)=>{
       if(dialog.open)return;
+      instructions.textContent="Drag or use the arrow keys to aim";
       if(mount!==rig){rig=mount;at=rig.station;bearing();}
       saved={position:{...camera.position},target:{...camera.target},up:camera.up,fov:camera.fov,orthoMix:camera.orthoMix};
       pilot.setActive(false);dialog.showModal();pose();

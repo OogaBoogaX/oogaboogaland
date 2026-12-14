@@ -64,7 +64,7 @@
   // These are one visit's state: created in enter, dropped in leave.
   // Where the game exits to: back to Ooga Arcade when a cabinet started it, otherwise the island.
   let home = "hub";
-  let renderer, game, world, go, testBananas, root, camera, hud, rhud, hooks, input, fx, controls, track, racers, items, audio, weather, agent;
+  let renderer, game, world, go, root, camera, hud, rhud, hooks, input, fx, controls, track, racers, items, audio, weather, agent;
   let phase = "garage", countdown = 0, accumulator = 0, sceneTime = 0, finishedAt = 0;
   let stateTimer = 0, unsubscribeAccount = null;
   let scoreTicket = null, unwatchScores = null;
@@ -741,11 +741,6 @@
     if (BL.controls.matches(e, "resetView")) cam.offset = 0;
     if (BL.controls.matches(e, "start") && phase === "garage") startRace();
     if (BL.controls.matches(e, "start") && phase === "finished" && !rhud.el.next.hidden) nextRace();
-    if (e.key === "b" || e.key === "B") {
-      world.level = Math.min(pileMod.MAX_BANANAS, world.level + testBananas);
-      hud.toast(`+${testBananas} test bananas`);
-    }
-    if (e.key === "l" || e.key === "L") demoTip(120000);
   };
   const onBlur = () => pause(true);
   // The sign-in can answer once the garage is up; anywhere else the next garage applies it.
@@ -754,7 +749,7 @@
   };
 
   const enter = (ctx) => {
-    ({ renderer, game, world, go, testBananas } = ctx);
+    ({ renderer, game, world, go } = ctx);
     home = ctx.from === "arcade" ? "arcade" : "hub";
     hudMod.leaveTo("race", home);
     camera = createCamera({ fov: 50, near: 0.3, far: 280 });

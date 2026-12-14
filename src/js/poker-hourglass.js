@@ -232,25 +232,14 @@
     for (const f of luminous.faces) f.emissive = 0.95;
     const metal = M.merge(...frame);
     metal.tintedMetal = 0.47;
-    // The island board's 5×7 digits have open counters even looking up from the foot of the clock.
-    const digits = Array.from({ length: 10 }, (_, i) => {
-      const rows = BL.jumbotronFont.FONT[i],
-        strokes = [],
-        cell = 0.032;
-      for (let y = 0; y < rows.length; y++)
-        for (let x = 0; x < 5; x++) {
-          if (rows[y] & (16 >> x)) add(strokes, M.box({ w: cell, h: cell, d: 0.009, color: "#ffb672", emissive: 0.83 }), x * cell, -y * cell, 0);
-        }
-      const g = M.merge(...strokes);
-      g.castShadow = false;
-      return g;
-    });
-    const parts = { base: M.merge(...stone), metal, glass, upper, lower, sandfall, ore: M.merge(...ore), luminous, digits };
-    for (const g of [parts.base, metal, glass, upper, lower, sandfall, parts.ore, luminous, ...digits]) BL.pokerMarble.staticMesh(g);
+    const parts = { base: M.merge(...stone), metal, glass, upper, lower, sandfall, ore: M.merge(...ore), luminous };
+    for (const g of [parts.base, metal, glass, upper, lower, sandfall, parts.ore, luminous]) BL.pokerMarble.staticMesh(g);
     cache.set(lite, parts);
     return parts;
   };
-  const build = lite => {
+  // The clock is twice life size, so a quarter-unit glyph matches the price's half-metre lettering.
+  const LABEL_Y = 2.83, DIGIT_SIZE = 0.25;
+  const build = (lite, quoteGlyph) => {
     const g = geometry(lite),
       root = S.createNode({ position: { x: X, y: 0, z: Z } });
     root.scale.x = root.scale.y = root.scale.z = 2;
@@ -267,8 +256,13 @@
       stream = add(root, g.sandfall),
       grains = add(root, g.ore);
     const bezel = add(root, g.luminous),
-      label = add(root, null, 2.72);
-    const digits = Array.from({ length: 10 }, () => add(label, null));
+      label = add(root, null, LABEL_Y);
+    // Centre the 5 by 7 face within the price font's six-cell advance.
+    const digits = Array.from({ length: 10 }, () => {
+      const n = add(label, null, -5 * DIGIT_SIZE / 12);
+      n.scale.x = n.scale.y = n.scale.z = DIGIT_SIZE;
+      return n;
+    });
     let height = 0,
       highest = 0,
       observedAt = 0,
@@ -280,8 +274,8 @@
       digits.forEach((n, i) => {
         n.visible = i < number.length;
         if (n.visible) {
-          n.geometry = g.digits[Number(number[i])];
-          n.position.x = (i - number.length / 2) * 0.192 + 0.032;
+          n.geometry = quoteGlyph("block", number[i]);
+          n.position.x = (i - (number.length - 1) / 2 + 1 / 12) * DIGIT_SIZE;
         }
       });
     };
@@ -320,9 +314,10 @@
         const dx = eye.x - X,
           dz = eye.z - Z;
         label.rotation.y = Math.atan2(dx, dz);
-        label.rotation.x = Math.atan2(label.position.y * 2 - eye.y, Math.hypot(dx, dz));
+        // Leave the lower edges visible from the floor while keeping the face readable up close.
+        label.rotation.x = 0.55 * Math.atan2(label.position.y * 2 - eye.y, Math.hypot(dx, dz));
       }
-      label.position.y = 2.71 + 0.14 * pulse + 0.012 * Math.sin(time * 1.7);
+      label.position.y = LABEL_Y + 0.14 * pulse + 0.012 * Math.sin(time * 1.7);
       for (const n of digits) {
         if (n.visible) n.glow = 0.75 + 0.35 * pulse;
       }

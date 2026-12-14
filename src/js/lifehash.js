@@ -175,5 +175,5 @@
     return { width: 32, height: 32, colors, hash };
   };
   const hash = (seed) => Array.from(sha256(UTF8.encode(seed)), v => v.toString(16).padStart(2, "0")).join("");
-  BL.lifehash = { make, hash };
+  BL.lifehash = { make, hash, sha256 };
 })();

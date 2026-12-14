@@ -1317,7 +1317,9 @@
     if (BL.controls.matches(e, "weapon") && pilot.weaponMode(Number(e.key))) return;
     if (BL.controls.matches(e, "escape")) { pilot.escape(); return; }
     if (BL.controls.matches(e, "twirl") && !e.repeat && crew.twirl()) return;
-    if (BL.controls.matches(e, "tint") && !e.repeat && crew.toggleTint(crew.player)) return;
+    // The driven Ooga's signature key (C, or its own) plays its signature (crew.js `signatureMatch`); the director
+    // passes B on for one that chose it (`ownKey`).
+    if (BL.crew.signatureMatch(e, crew.player)) { if (!e.repeat) crew.signature(); return; }
     if (BL.controls.matches(e, "jetpack") && !e.repeat) { toggle("jetpack"); return; }
     if (BL.controls.matches(e, "swapWeapon")) pilot.weaponAction("weapon-toggle");
     if (BL.controls.matches(e, "attack")) pilot.weaponAction("weapon-fire");
@@ -1458,7 +1460,7 @@
       petLanding: (x, z, lying) => hammock.landing(x, z, lying) };
     crew = shared.crew = crewMod.create(shared);
     buildProps();
-    footsteps = BL.footsteps.create();
+    footsteps = BL.footsteps.create(null, () => "grass");
     pilot.bind(shared);
     cave = crew.cavemen.get(entry.name);
     crew.configureWeapon(cave, 0, "unlimited");
@@ -1603,7 +1605,7 @@
   };
   const liveGeometry = (set) => {
     for (const who of crew.cavemen.values()) set.add(who.headOpen).add(who.headClosed);
-    set.add(hubModels.jetpack()).add(hubModels.jetFlame());
+    set.add(hubModels.jetpack()).add(hubModels.jetFlame()).add(hubModels.jetFuel());
   };
   const stats = () => {
     let nodes = 0;
@@ -1615,11 +1617,14 @@
     // Nobody else is ever here: the studio reports no body and shares no voice.
     voiceZone: "none",
     id: "studio", enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, leave, stats, liveGeometry,
+    ownKey: e => BL.crew.signatureMatch(e, crew?.player),
     root: null, camera: null, input: null, debug: null,
     get inMotion() { return !!fx && fx.inMotion; }
   });
   studioScene.controlsHelp = (touch) => {
     const help = pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon", "jetpack"]);
+    const signature = BL.crew.signatureOf(pilot.player);
+    if (!touch && signature) help.rows.push(BL.controlsHelp.row([BL.crew.signatureKey(pilot.player)], BL.crew.SIGNATURES[signature]));
     help.title = "Studio · " + help.title;
     return help;
   };

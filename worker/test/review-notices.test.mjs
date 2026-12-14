@@ -78,6 +78,12 @@ test("review notices: a review by someone else, or Watchtower's on any pull requ
   assert.equal(noticeFrom(event({ state: "COMMENTED", body: "" })).state, "commented");
   const own = noticeFrom(event({ reviewer: AUTHOR, body: WATCHTOWER, state: "COMMENTED", title: "Poker seat entry (10 required fixes)" }));
   assert.deepEqual([own.state, own.verdict, own.title], ["watchtower", "10 required fixes", "Poker seat entry"]);
+  const supplement = WATCHTOWER.replace("### Watchtower", "### Watchtower (supplemental)").replace("watchtower:reviewed=", "watchtower-supplement:reviewed=");
+  for (const reviewer of [REVIEWER, AUTHOR]) {
+    const extra = noticeFrom(event({ reviewer, body: supplement, state: "COMMENTED" }));
+    assert.deepEqual([extra.state, extra.verdict], ["watchtower", "10 required fixes"], "a supplemental Watchtower review counts as Watchtower's");
+  }
+  assert.equal(noticeFrom(event({ reviewer: AUTHOR, body: "quoting watchtower:reviewed=abc in passing" })), null, "the mark counts only as Watchtower writes it");
   assert.equal(noticeFrom(event({ reviewer: AUTHOR })), null, "their own review of their own pull request is no news");
   for (const n of [event({ action: "edited" }), event({ action: "dismissed" }), event({ owner: "SomeoneElse" }), event({ state: "PENDING" }),
     event({ url: "https://evil.test/x" }), event({ author: 0 }), { action: "submitted" }, null]) assert.equal(noticeFrom(n), null);

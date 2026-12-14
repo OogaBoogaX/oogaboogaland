@@ -3,7 +3,7 @@
 // quests done and battles survived; what each level opens (weapons to buy and raise, health, a rank); a weapon's
 // mastery, earned by using it; and a ship level, 1 to `SHIP_CAP`, from sailing and sea fights, which opens the helm's
 // abilities, the larger ships to buy and their upgrades. Pure: no DOM, clock or randomness, loadable in Node and the
-// Worker, as keep-rules.js is.
+// Worker.
 (() => {
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window;
@@ -29,16 +29,18 @@
   const FOE_XP = [0, 20, 40, 70, 110, 160, 220, 300];
   const SHIP_CLASSES = ["small", "large", "galleon"];
   const SINK_XP = { small: 150, large: 400, galleon: 800 };
+  // The bananas a ship of each class pays whoever sank her (out at sea: a ShipWars match pays its win instead).
+  const SINK_BANANAS = { small: 25, large: 60, galleon: 120 };
   const TOWER_XP = 120;
-  const QUEST_XP = { crystal: 300, cannon: 600, sails: 1500, shards: 1200, lanes: 800, outpost: 1500, redgalleon: 3000, wall: 4000 };
-  const SEA_QUESTS = ["cannon", "sails", "lanes", "outpost", "redgalleon", "wall"];
+  const QUEST_XP = { crystal: 300, cannon: 600, sails: 1500, shards: 1200, lanes: 800, outpost: 1500, redgalleon: 3000, wall: 4000, galleons: 5000 };
+  const SEA_QUESTS = ["cannon", "sails", "lanes", "outpost", "redgalleon", "wall", "galleons"];
   // Old Gunnar's quests at the Shipwright's Hall, one after another: the ship level each asks before he gives it, and
   // the bananas it pays on top of its experience (the land's purse, paid by the scene when it is done).
-  const QUEST_GATE = { lanes: 2, outpost: 4, redgalleon: 6, wall: 8 };
+  const QUEST_GATE = { lanes: 2, outpost: 4, redgalleon: 6, wall: 8, galleons: 9 };
   // A ShipWars match: experience for a win and for a loss or a draw (half as much again to the ship), and the
   // bananas a win pays.
   const SHIPWARS_XP = { win: 300, loss: 100 }, SHIPWARS_BANANAS = 60;
-  const QUEST_BANANAS = { lanes: 300, outpost: 600, redgalleon: 1500, wall: 2000 };
+  const QUEST_BANANAS = { lanes: 300, outpost: 600, redgalleon: 1500, wall: 2000, galleons: 3000 };
   /** Whether Gunnar may give quest `id` now: `{ ok, ship }`, `ship` the ship level it asks. */
   const canTakeQuest = (state, id) => { const ship = QUEST_GATE[id] || 0; return { ok: shipLevelOf(state.shipXp) >= ship, ship }; };
   const BATTLE_XP = 30, SEA_BATTLE_XP = { small: 100, large: 200, galleon: 300 };
@@ -62,8 +64,10 @@
 
   // The player level each weapon's tiers ask (tier 1 is buying it; the sword's is Eryk's Crystal's reward, given
   // whatever the level), and the mastery tiers 2 and 3 ask.
-  const WEAPON_GATES = { sword: [2, 4, 12], axe: [5, 7, 15], wand: [9, 11, 18], staff: [13, 15, 21] };
+  const WEAPON_GATES = { sword: [2, 4, 12], axe: [5, 7, 15], wand: [9, 11, 18] };
   const WEAPONS = Object.keys(WEAPON_GATES);
+  // Weapons the land no longer has (the staff): their mastery in a saved state is let go as it is read.
+  const RETIRED = ["staff"];
   const MASTERY = [0, 100, 1200], MASTERY_HIT = 1, MASTERY_KILL = 5, MAX_MASTERY = MASTERY[2];
   /** What stands between `state` and tier `tier` (1 to 3) of weapon `id`: `ok`, and the level and mastery it asks. */
   const gate = (state, id, tier) => {
@@ -121,7 +125,7 @@
     out.xp = raw.xp; out.shipXp = raw.shipXp;
     if (raw.mastery !== undefined) {
       if (!raw.mastery || typeof raw.mastery !== "object" || Array.isArray(raw.mastery)) return null;
-      for (const id of Object.keys(raw.mastery)) { if (!WEAPONS.includes(id) || !whole(raw.mastery[id], MAX_MASTERY)) return null; if (raw.mastery[id]) out.mastery[id] = raw.mastery[id]; }
+      for (const id of Object.keys(raw.mastery)) { if (RETIRED.includes(id)) continue; if (!WEAPONS.includes(id) || !whole(raw.mastery[id], MAX_MASTERY)) return null; if (raw.mastery[id]) out.mastery[id] = raw.mastery[id]; }
     }
     if (raw.ships !== undefined) {
       if (!Array.isArray(raw.ships) || raw.ships.length > SHIP_CLASSES.length) return null;
@@ -172,6 +176,9 @@
   const tower = (state) => give(state, TOWER_XP, TOWER_XP);
   /** A ShipWars match played to its end (src/js/keep-shipwars.js): `SHIPWARS_XP` for a win, a loss or a draw. */
   const shipwars = (state, won) => { const X = SHIPWARS_XP[won ? "win" : "loss"]; return give(state, X, X / 2); };
+  /** A FUD Island stage passed or run finished (src/js/keep-fud.js says how much, `FUD_XP_MAX` at most at once). */
+  const FUD_XP_MAX = 600;
+  const fud = (state, xp) => give(state, Math.min(FUD_XP_MAX, xp), 0);
   const quest = (state, id) => {
     if (!Object.hasOwn(QUEST_XP, id) || state.done.includes(id)) return give(state, 0, 0);
     state.done.push(id);
@@ -234,9 +241,9 @@
       && Object.keys(sent.p.upgrades || {}).every((c) => ranks(SU[c], sent.p.upgrades[c], BU[c]));
   };
 
-  BL.keepProgress = { CAP, SHIP_CAP, TOTAL, SHIP_TOTAL, MAX_XP, MAX_SHIP_XP, need, shipNeed, levelOf, shipLevelOf, part, shipPart, FOE_XP, SINK_XP, QUEST_XP, BATTLE_XP, SEA_BATTLE_XP, SAIL_XP, TOWER_XP, SHIP_CLASSES,
+  BL.keepProgress = { CAP, SHIP_CAP, TOTAL, SHIP_TOTAL, MAX_XP, MAX_SHIP_XP, need, shipNeed, levelOf, shipLevelOf, part, shipPart, FOE_XP, SINK_XP, SINK_BANANAS, QUEST_XP, BATTLE_XP, SEA_BATTLE_XP, SAIL_XP, TOWER_XP, SHIP_CLASSES,
     scale, shipScale, HEALTH, healthAt, RANKS, rankOf, WEAPON_GATES, WEAPONS, MASTERY, MAX_MASTERY, gate, canBuy, canRaise, ACT_LEVEL, SHIP_BUY, UPGRADES, UPGRADE_IDS, UPGRADE_PRICE, COST, canBuyShip, rankOfUpgrade, nextUpgrade, fitted,
     SHOT, FIRE_SHOT, SHOT_KINDS, firesFire, canFireShot, enemyFires, GEAR, GEAR_IDS, canBuyGear,
-    QUEST_GATE, QUEST_BANANAS, SEA_QUESTS, SHIPWARS_XP, SHIPWARS_BANANAS, shipwars, canTakeQuest, SHIP_RANKS, shipRankOf, summary,
+    QUEST_GATE, QUEST_BANANAS, SEA_QUESTS, SHIPWARS_XP, SHIPWARS_BANANAS, shipwars, fud, FUD_XP_MAX, canTakeQuest, SHIP_RANKS, shipRankOf, summary,
     fresh, load, kill, practise, sink, tower, quest, battle, sailed, allowance, POOL, merge, holds };
 })();

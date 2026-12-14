@@ -2,7 +2,7 @@ name: Signal character changes
 
 on:
   push:
-    branches-ignore: ['automation/characters-**', 'automation/site-artifact-**']
+    branches-ignore: ['automation/characters-**', 'automation/site-artifact-**', 'gh-readonly-queue/**']
     paths: ['src/characters/**']
   pull_request_review:
     types: [submitted, dismissed]

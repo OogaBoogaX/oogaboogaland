@@ -47,7 +47,10 @@
     // `stageIndex` into `stages`, `loops` completed, `wait` the steps left in a transition or the ending, `acc` the frame
     // time banked, `paused` 1 while paused; `cheats` the run's CHEAT bits.
     const state = { phase: PHASE.PLAY, stageIndex: start, loops: 0, wait: 0, acc: 0, paused: 0, players, stageCount: stages.length, cheats };
-    let sim = createSim({ seed, stage: stages[start], loops: 0, players, cheats }), carry = null;   // carry: the cleared sim's, for the hand-over
+    // createSim reads the options synchronously. Reuse the record for each stage
+    // and release its carry immediately so the old stage can be collected.
+    const options = { seed, stage: stages[start], loops: 0, players, cheats, carry: null };
+    let sim = createSim(options), carry = null;   // carry: the cleared sim's, for the hand-over
 
     // The controller's phase from the sim's, while it plays or is over.
     const follow = () => {
@@ -64,7 +67,9 @@
     };
     const handOver = (index, loops) => {
       const held = sim.state.input, idle = sim.state.pIdle;
-      sim = createSim({ seed: sim.state.randState, stage: stages[index], loops, players, carry, cheats });
+      options.seed = sim.state.randState; options.stage = stages[index]; options.loops = loops; options.carry = carry;
+      sim = createSim(options);
+      options.carry = null;
       sim.state.pIdle.set(idle);   // a player idle, or not, stays so across the hand-over (raid-sim.js's two players)
       carry = null;
       for (let p = 0; p < players; p++) sim.setInput(held >>> 6 * p & 63, p);

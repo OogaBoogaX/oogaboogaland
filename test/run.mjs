@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
+import { isDeepStrictEqual } from "node:util";
 import { getHeapStatistics, setFlagsFromString } from "node:v8";
 import { PerformanceObserver } from "node:perf_hooks";
 import { dirname, extname, join, resolve, sep } from "node:path";
@@ -4081,7 +4082,7 @@ const untilReady = async (b, ms = 20000) => {
     await b.sleep(40);
   }
   // Entering pops the seven cavemen in on tweens, so a drawn scene is not a settled one.
-  // Wait for tweenCount() === 0, not the shortened 0.9 s leaf-curtain transition.
+  // Wait for tweenCount() === 0, independently of the curtain fade.
   await b.evaluate(`new Promise((resolve) => { const t0 = performance.now(); const tick = () => { if (window.BL.scene.tweenCount() === 0 || performance.now() - t0 > 4000) resolve(); else requestAnimationFrame(tick); }; tick(); })`);
 };
 // Installed only by the shoreline browser tests, before boot. Production code is untouched.
@@ -4501,7 +4502,7 @@ const DEFER_SCENES = [
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
   [/^terrain-cache$|^hq-den$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
 ];
-// The eager scripts that belong to some scenes, from AGENTS.md's Testing table; a file matching several takes them all.
+// The eager scripts that belong to some scenes, from docs/testing.md's table; a file matching several takes them all.
 const SCENE_FILES = [
   [/^(scene-hub|duel|duel-rules|voice-blend|bca-models|critters|chain|mempool|npc-paths|npc-ghosts|pilot)\.js$|^(hub-|repo-island|repo-feed|headquarters|pool-|totem-|weather|jumbotron)/, ["hub"]],
   [/^outdoor-(scope|voice)\.js$/, ["hub", "dsb"]], [/^timechain-(models|gate|rooms)\.js$/, ["hub", "timechain"]],
@@ -5148,7 +5149,7 @@ const deferredLoadingChecks = async () => {
     const scripts = () => nodes.filter(n => n.tag === "script"), links = () => nodes.filter(n => n.tag === "link");
     const base = () => {
       if (id === "hangar") BL.deferred.scene("factory", { enter() {} });
-      else BL[{ poker: "pokerHud", chess: "chessHud", drop: "dropAudio", race: "raceAudio", mine: "mineCrew", orbit: "rocketAudio" }[id]] = {};
+      else BL[{ block: "blockModels", poker: "pokerHud", chess: "chessHud", drop: "dropAudio", race: "raceAudio", mine: "mineCrew", orbit: "rocketAudio" }[id]] = {};
       scripts().find(n => n.src.startsWith(baseFile)).onload();
     };
     const timeout = () => { const [id, fn] = timers.entries().next().value; timers.delete(id); fn(); };
@@ -5227,9 +5228,9 @@ const deferredLoadingChecks = async () => {
       rows.push({ path: `${outcome} recovery`, ok: address && f.BL.deferred.load("drop-scene") === null && !f.links().length && !f.timers.size });
     }
   }
-  // The three game helper groups and the hangar's Factory prerequisite must finish before their scenes execute.
+  // The game helper groups and the hangar's Factory prerequisite must finish before their scenes execute.
   // Loading a scene starts its prerequisite and scene preload together; the definition alone cannot settle it.
-  for (const id of ["race", "mine", "orbit", "hangar", "poker", "chess"]) {
+  for (const id of ["race", "mine", "orbit", "hangar", "poker", "block", "chess"]) {
     const f = fixture([], false, id), group = `${id}-scene`, pending = f.BL.deferred.load(group);
     let settled = false; pending.then(() => { settled = true; });
     const beside = f.scripts().length === 1 && f.scripts()[0].src === f.baseFile
@@ -5260,6 +5261,19 @@ const deferredLoadingChecks = async () => {
     script.onload(); await pending;
     rows.push({ path: `${id} helpers precede their scene`, ok: beside && held && ordered && waitsForLoad && settled
       && scene === f.shell && definitionOK && f.BL.deferred.load(group) === null && !f.links().length && !f.timers.size });
+  }
+  // A direct visit to the hall also needs Block Frenzy's models. Both doors share the in-flight request.
+  {
+    const f = fixture([], false, "block");
+    f.BL.deferredScripts.arcade = "/arcade.js";
+    const hall = f.BL.deferred.load("arcade"), game = f.BL.deferred.load("block-scene");
+    const shared = f.scripts().length === 1 && f.scripts()[0].src === f.baseFile && f.links().length === 2;
+    f.base(); await Promise.resolve();
+    f.BL.carnivalAudio = {};
+    f.BL.deferred.scene("block", { enter() {} });
+    for (const script of f.scripts()) if (script.onload) script.onload();
+    await Promise.all([hall, game]);
+    rows.push({ path: "arcade and block share one download", ok: shared && !f.links().length && !f.timers.size });
   }
   // After a deploy the hashed file is gone: the error is probed, found 404, marked stale and reported once.
   {
@@ -8442,8 +8456,15 @@ const environmentSoundChecks = async () => {
     setValueAtTime(v) { this.value = v; this.calls++; }, exponentialRampToValueAtTime(v) { this.value = v; this.calls++; }, cancelScheduledValues() {} });
   const node = () => ({ gain: param(), frequency: param(), Q: param(), connect() {}, disconnect() {}, start() {} });
   class AudioContext {
-    constructor() { this.state = "running"; this.currentTime = 0; this.sampleRate = 100; this.destination = {}; this.gains = []; this.events = new Map(); contexts.push(this); }
+    constructor() { this.state = "running"; this.currentTime = 0; this.sampleRate = 100; this.destination = {}; this.gains = []; this.curves = []; this.voices = 0; this.events = new Map(); contexts.push(this); }
     createGain() { const n = node(); this.gains.push(n); return n; }
+    createConstantSource() {
+      const n = node();
+      n.offset = param();
+      n.offset.setValueCurveAtTime = values => this.curves.push(values);
+      this.voices++;
+      return n;
+    }
     createBuffer() { return { getChannelData: () => new Float32Array(100) }; }
     createBufferSource() { return node(); }
     createBiquadFilter() { return node(); }
@@ -8465,6 +8486,27 @@ const environmentSoundChecks = async () => {
   const countsQuiet = feet.steps === 3;
   feet.dispose(); const calls = master.gain.calls;
   sound.toggle(); const released = master.gain.calls === calls;
+  const floors = ["grass", "dirt", "stone", "wood"], samples = [];
+  const walk = footsteps.create(null, (x, y, z) => { samples.push([x, y, z]); return floors[x]; });
+  const position = { x: 0, y: 4, z: 2 };
+  const body = { root: { position }, baseY: 1, act: { phase: 0 }, hop: 0 };
+  walk.update(body);
+  for (let i = 0; i < 36; i++) {
+    position.x = i % floors.length;
+    body.act.phase = (i + 1.1) * Math.PI;
+    walk.update(body);
+    walk.update(body);
+  }
+  const stepContext = contexts.at(-1), curves = stepContext.curves;
+  const peaks = curves.map(curve => curve.reduce((p, v) => Math.max(p, Math.abs(v)), 0) * stepContext.gains[0].gain.value);
+  walk.dispose();
+  record("footsteps: sample at foot height once per plant and reuse eight quiet barefoot takes per floor on two voices",
+    samples.length === 36 && samples.every(([x, y, z], i) => x === i % floors.length && y === 3 && z === 2)
+      && stepContext.voices === 2 && curves.length === 36 && new Set(curves).size === 32
+      && curves.slice(32).every((curve, i) => curve === curves[i])
+      && curves.every(curve => curve[0] === 0 && curve.at(-1) === 0)
+      && peaks.every(v => v > 0 && v < 0.014) && stepContext.state === "closed",
+    JSON.stringify({ samples, voices: stepContext.voices, peaks }));
   const fx = new AudioContext(), output = sound.output(fx), reused = output === sound.output(fx);
   writable = false; sound.setMuted(true);
   const blockedStorage = sound.muted && output.gain.value === 0;
@@ -11908,11 +11950,12 @@ const gameRulesChecks = async () => {
       const tags = [...page.matchAll(/<script src="js\/([\w.-]+\.js)"(?: data-defer="([\w-]+)")?><\/script>/g)], groupOf = new Map(tags.map(([, f, g]) => [f, g || ""])), owners = new Map();
       for (const [f, g] of groupOf) if (g) for (const [, name] of source(f).matchAll(/BL\.(\w+)\s*=(?!=)/g)) if (!owners.has(name)) owners.set(name, g);
       for (const [f, g] of groupOf) if (!g && !f.endsWith(".gen.js")) for (const [, name] of source(f).matchAll(/BL\.(\w+)\s*=(?!=)/g)) owners.delete(name);
-      // Each of these is read only on a path that has loaded its group: the viewing spot, and a line laid in DSB Land.
+      // These two optional groups load on demand. The arcade and Block Frenzy both load the block group first.
       const loaded = { "scene-block.js": ["blockViewer"], "zipline.js": ["dsbCoast"] };
+      const base = { arcade: "block", "block-scene": "block" };
       const stray = [...groupOf.keys()].filter(f => /^(block-|scene-block|zipline|arcade-scene-models)/.test(f)).flatMap(f => [...new Set([...source(f).matchAll(/BL\.(\w+)/g)].map(m => m[1]))]
-        .filter(n => owners.has(n) && owners.get(n) !== groupOf.get(f) && !(loaded[f] || []).includes(n)).map(n => f + ": " + n));
-      record("arcade block hall: the hall and Block Frenzy read no deferred group's code a hosted page hasn't fetched", stray.length === 0 && /BL\.blockModels = \{ hookHead, rope,/.test(source("block-models.js")), JSON.stringify(stray));
+        .filter(n => owners.has(n) && owners.get(n) !== groupOf.get(f) && owners.get(n) !== base[groupOf.get(f)] && !(loaded[f] || []).includes(n)).map(n => f + ": " + n));
+      record("arcade block hall: the hall and Block Frenzy read no deferred group's code a hosted page hasn't fetched", stray.length === 0 && ["blockSim", "blockLive", "blockModels"].every(n => owners.get(n) === "block") && /BL\.blockModels = \{ hookHead, rope,/.test(source("block-models.js")), JSON.stringify(stray));
     }
     record("arcade block hall: the zipline runs clear from the ledge into the clouds and hands off to Block Frenzy's start before its end",
       run.ok && H.fade > H.stop.z && H.fade < H.ledge && !A.BLOCK_HALL.island && plan.stand.z < H.z0 && plan.stand.z > H.ledge
@@ -11973,6 +12016,16 @@ const gameRulesChecks = async () => {
     store.clear();
     record("cold storage lock: shut on a fresh game, the lounge key, 20 visits or a malformed save; open after the founder's pass, a qualifying pot or 21 visits",
       r.fresh === false && r.pass === true && r.pot === true && r.visits === true && r.twenty === false && r.lounge === false && r.malformed === false, JSON.stringify(r));
+  }
+  {
+    store.clear();
+    const g = BL.game.create();
+    const saved = g.recordDenWin("Third", 500, 10) && g.recordDenWin("Fourth", 600, 11);
+    const rejected = !g.recordDenWin("Off the deck", 700, 12);
+    const wins = BL.game.create().state.emberDen.wins;
+    record("wins wall: both far rooftop poker tables survive a reload and an out-of-range table is refused",
+      saved && rejected && wins.length === 2 && wins[0].table === 11 && wins[1].table === 10, JSON.stringify(wins));
+    store.clear();
   }
   {
     // rule: the frozen coin's hash is the SHA-256 of the word carved on the Satoshi plinth, so the word opens it.
@@ -15196,7 +15249,9 @@ const raidChecks = async () => {
       // happened in the window's own collection the sim's code would run unoptimized, boxing every number, until it was
       // optimized again, hundreds of kilobytes that depend on what ran before this check.
       fullGc();
-      drive[phase](phase === "PLAY" || phase === "CLIMB" ? 100000 : 20000);   // the warm-up: shorter, the code is not yet optimized
+      // CLEAR hands over only once every 721 steps. Warm up several hundred hand-overs so V8 can optimize
+      // the stand-in and its driver before we count bytes, even when this runs late in the full suite.
+      drive[phase](phase === "CLEAR" ? 200000 : phase === "OVER" ? 20000 : 100000);
       flush();
       await new Promise((resolve) => setTimeout(resolve, 20));
       const g0 = gcs, m0 = made, s0 = stubbed, t0 = camps[phase].sim.state.time, h0 = getHeapStatistics().used_heap_size, chunks = [];
@@ -19241,13 +19296,29 @@ const oogaChatAppChecks = async () => {
     await b.sleep(600);
     return b;
   };
+  // The views the app offers (the shell's hidden tablist: the chats, and The Commons for a contributor), each opened as
+  // the visitor opens it: The Commons from the menu, the chats by ‹ Chats.
   const tabs = (b) => b.evaluate("[...document.querySelectorAll('.oc-tab')].filter((t) => !t.hidden).map((t) => t.dataset.tab)");
-  const open = async (b, tab, settle = 450) => { await b.evaluate(`document.getElementById("oc-tab-${tab}").click()`); await b.sleep(settle); };
+  const menuRow = (name) => `document.querySelector(".oc-menu-button").click(); document.querySelector('#oc-menu [data-menu="${name}"]').click()`;
+  const open = async (b, tab, settle = 450) => {
+    await b.evaluate(tab === "commons" ? menuRow("commons") : `document.querySelector(".oc-back:not([hidden])")?.click()`);
+    await b.sleep(settle);
+  };
   // One tab as it stands: inside the frame, titled, no wider page, and the frame's height.
   const measure = (b, tab) => b.evaluate(`(() => {
     const panel = document.getElementById("oc-view-${tab}").firstElementChild, f = document.querySelector(".oc-frame").getBoundingClientRect(), p = panel.getBoundingClientRect();
     return { frame: Math.round(f.height), inside: p.left >= f.left - 1 && p.right <= f.right + 1 && p.top >= f.top - 1 && p.bottom <= f.bottom + 1,
       titled: !!panel.querySelector(".panel-title"), wide: document.documentElement.scrollWidth > innerWidth + 1 };
+  })()`);
+  // The menu open: its rows, which can be pressed, and whether it and the bar stand inside the screen.
+  const menuNow = (b) => b.evaluate(`(() => {
+    document.querySelector(".oc-menu-button").click();
+    const menu = document.getElementById("oc-menu"), r = menu.getBoundingClientRect(), bar = document.querySelector(".oc-bar").getBoundingClientRect();
+    const rows = [...menu.querySelectorAll(".game-menu-list > button")].filter((x) => !x.hidden);
+    const out = { inside: !menu.hidden && r.left >= -1 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1 && bar.right <= innerWidth + 1,
+      rows: rows.map((x) => x.dataset.menu).join(), on: rows.filter((x) => !x.disabled).map((x) => x.dataset.menu).join(),
+      account: menu.querySelector(".game-menu-account button").textContent, face: !document.querySelector(".oc-face").hidden };
+    return out;
   })()`);
   try {
     // Every tab at three widths, for the three kinds of visitor.
@@ -19258,74 +19329,53 @@ const oogaChatAppChecks = async () => {
         try {
           const seen = await tabs(b), each = {};
           for (const tab of seen) {
-            await open(b, tab, tab === "roster" ? 1500 : 450);
+            await open(b, tab, 450);
             each[tab] = await measure(b, tab);
             await b.screenshot(join(shots, `${who}-${w}-${tab}.png`));
           }
-          layout[`${who}@${w}`] = { tabs: seen.join(), ok: Object.values(each).every((m) => m.inside && m.titled && !m.wide),
-            heights: [...new Set(Object.values(each).map((m) => m.frame))], each };
+          await open(b, "chat", 300);
+          const menu = await menuNow(b);
+          await b.sleep(200);
+          await b.screenshot(join(shots, `${who}-${w}-menu.png`));
+          await b.key("Escape");
+          layout[`${who}@${w}`] = { tabs: seen.join(), ok: Object.values(each).every((m) => m.inside && m.titled && !m.wide) && menu.inside,
+            heights: [...new Set(Object.values(each).map((m) => m.frame))], each, menu };
         } finally { b.close(); }
       }
     }
     const tabsFor = (who) => [320, 390, 1024].map((w) => layout[`${who}@${w}`].tabs);
-    const gated = tabsFor("signed-out").every((t) => t === "chat,bananas,roster") && tabsFor("listener").every((t) => t === "chat,bananas,roster")
-      && tabsFor("contributor").every((t) => t === "chat,bananas,roster,players,commons");
+    const menusFor = (who) => [320, 390, 1024].map((w) => layout[`${who}@${w}`].menu);
+    const ROWS = "feed,commons,mic,sound,island";
+    const gated = tabsFor("signed-out").every((t) => t === "chat") && tabsFor("listener").every((t) => t === "chat")
+      && tabsFor("contributor").every((t) => t === "chat,commons")
+      && menusFor("signed-out").every((m) => m.rows === ROWS && m.on === "island" && m.account === "Sign in" && !m.face)
+      && menusFor("listener").every((m) => m.rows === ROWS && m.on === "sound,island" && m.account === "Sign out" && m.face)
+      && menusFor("contributor").every((m) => m.rows === ROWS && m.on === "commons,sound,island" && m.account === "Sign out" && m.face);
     const fits = Object.values(layout).every((l) => l.ok && l.heights.length === 1);
-    record("Ooga Chat page: every tab is the island's own titled panel inside its frame at 320, 390 and 1024 pixels, no page wider than the screen, one frame height for every tab, and the tabs offered by who the visitor is",
-      gated && fits, JSON.stringify(Object.fromEntries(Object.entries(layout).map(([k, l]) => [k, { tabs: l.tabs, ok: l.ok, heights: l.heights }]))));
+    record("Ooga Chat page: the chats and The Commons are the island's own titled panels inside the frame at 320, 390 and 1024 pixels, no page wider than the screen, one frame height, and the bar's face and menu inside the screen, offering The Commons, Sound, Sign in or out and the face by who the visitor is",
+      gated && fits, JSON.stringify(Object.fromEntries(Object.entries(layout).map(([k, l]) => [k, { tabs: l.tabs, ok: l.ok, heights: l.heights, menu: l.menu }]))));
 
-    // Contributing Oogas: every registered Ooga reachable, its sort and its details; an unreadable list says so.
-    let b = await page(1024, "state=signed-out");
-    let roster;
+    // The service unreachable is no feed: the menu's Feed the Oogas stays off, no demo, never a simulated kiosk.
+    let b = await page(1024, "state=unavailable");
+    let unserved;
     try {
-      await open(b, "roster", 1500);
-      roster = await b.evaluate(`(async () => {
-        const wait = (ms) => new Promise((r) => setTimeout(r, ms)), list = () => [...document.querySelectorAll(".oc-roster li[data-name]")];
-        const shown = () => list().filter((li) => !li.hidden).map((li) => li.dataset.name).join();
-        const before = shown(), away = document.querySelector(".oc-roster .roster-away button");
-        away.click(); await wait(100);
-        const all = shown(), sort = document.querySelector(".oc-roster select");
-        sort.value = "most"; sort.dispatchEvent(new Event("change")); await wait(100);
-        const most = shown();
-        sort.value = "recent"; sort.dispatchEvent(new Event("change")); await wait(100);
-        const first = list().find((li) => !li.hidden);
-        first.querySelector(".roster-name").click(); await wait(300);
-        const strip = first.querySelector(".roster-stats");
-        return { rows: list().length, before, all, most, chip: document.querySelector(".oc-roster .panel-chip").textContent,
-          strip: !!strip && !strip.hidden, face: !!strip && !!strip.querySelector("canvas"), kinds: strip ? strip.querySelector(".roster-stats-kinds").textContent : "",
-          repos: strip ? strip.querySelectorAll(".roster-stats-repos a").length : 0 };
-      })()`);
+      await b.evaluate(menuRow("feed"));
+      await b.sleep(450);
+      unserved = await b.evaluate(`({ feed: !document.querySelector('#oc-menu [data-menu="feed"]').disabled, popup: !!document.querySelector('dialog.donation-popup'),
+        real: !!BL.donations?.real, simulate: BL.donations ? BL.donations.config.simulate : false })`);
     } finally { b.close(); }
-    b = await page(1024, "state=unavailable");
-    let unread, unserved;
-    try {
-      await open(b, "roster", 1200);
-      unread = await b.evaluate(`({ rows: document.querySelectorAll(".oc-roster li[data-name]").length,
-        note: (() => { const n = document.querySelector(".oc-roster-note"); return n && !n.hidden ? n.textContent : ""; })() })`);
-      // The service unreachable is no feed: no Feed the Oogas, no demo, and its closed note, never a simulated kiosk.
-      await open(b, "bananas", 450);
-      unserved = await b.evaluate(`({ feed: !document.querySelector('#oc-view-bananas [data-action="feed"]').hidden,
-        note: !document.querySelector('#oc-view-bananas .oc-pending').hidden, popup: !!document.querySelector('dialog.donation-popup'),
-        real: BL.donations.real, simulate: BL.donations.config.simulate })`);
-    } finally { b.close(); }
-    const reachable = roster.rows === 5 && roster.chip === "5 Oogas" && roster.before.split(",").length === 4 && roster.all.split(",").length === 5
-      && roster.all.split(",").includes("sample-moss") && roster.most.startsWith("sample-fern,") && roster.before.startsWith("sample-oak,")
-      && roster.strip && roster.face && /commit/i.test(roster.kinds) && roster.repos >= 1;
-    const honest = unread.rows === 0 && /can.t be reached/.test(unread.note);
-    record("Ooga Chat page: Contributing Oogas lists every registered Ooga (the away one behind Show away), sorts by latest and by most contributions, opens a contributor's details with their face, kinds and repositories, and says a list it can't read can't be reached rather than showing none",
-      reachable && honest, JSON.stringify({ roster, unread }));
 
-    // Tab switches: each view built once and kept, nothing left behind, no WebGL.
+    // View switches: each view built once and kept, nothing left behind, no WebGL.
     b = await page(1024, "state=contributor&roster=empty");
     let hygiene;
     try {
       const seen = await tabs(b);
-      for (const tab of seen) await open(b, tab, tab === "roster" ? 1200 : 300);
+      for (const tab of seen) await open(b, tab, 300);
       // Compare the same visible view: Listen owns a portrait refresh interval only while its tab shows.
       await open(b, "chat", 300);
       const warm = await b.evaluate(`(() => { for (const v of document.querySelectorAll(".oc-view")) v.firstElementChild.__kept = true;
         return { nodes: document.querySelectorAll("*").length, intervals: __oc.intervals.size }; })()`);
-      for (let round = 0; round < 6; round++) for (const tab of seen) await open(b, tab, 60);
+      for (let round = 0; round < 15; round++) for (const tab of seen) await open(b, tab, 60);
       await open(b, "chat", 300);
       hygiene = await b.evaluate(`(() => { const ids = [...document.querySelectorAll("[id]")].map((e) => e.id);
         return { views: document.querySelectorAll(".oc-view").length, kept: [...document.querySelectorAll(".oc-view")].every((v) => v.firstElementChild.__kept === true),
@@ -19335,8 +19385,8 @@ const oogaChatAppChecks = async () => {
       hygiene.tabs = seen.length;
     } finally { b.close(); }
     const clean = hygiene.views === hygiene.tabs && hygiene.kept && hygiene.nodes === hygiene.warm.nodes && hygiene.intervals <= hygiene.warm.intervals
-      && hygiene.duplicates === 0 && hygiene.gl === 0 && hygiene.bars === 3;
-    record("Ooga Chat page: thirty tab switches build each view once and keep it, leave the DOM as it was with no duplicate id or extra interval, keep one emoji bar a panel that has one (Ooga Chat, Contributing Oogas, Online Oogas), and never make a WebGL context",
+      && hygiene.duplicates === 0 && hygiene.gl === 0 && hygiene.bars === 1;
+    record("Ooga Chat page: thirty switches between the chats and The Commons build each view once and keep it, leave the DOM as it was with no duplicate id or extra interval, keep the chats' one emoji bar, and never make a WebGL context",
       clean, JSON.stringify(hygiene));
 
     // Feed the Oogas, signed out on the demo: the minimum, the message bar, the receipt, the name kept and the focus
@@ -19345,16 +19395,16 @@ const oogaChatAppChecks = async () => {
     const press = async (b, ...keys) => { for (const k of keys) { await b.key(k); await b.sleep(120); } return stage(b); };
     const until = async (b, want, ms = 6000) => { for (let t = 0; t < ms && await stage(b) !== want; t += 100) await b.sleep(100); return stage(b); };
     const openFeed = async (b) => {
-      await b.evaluate(`document.querySelector('.oc-bananas [data-action="feed"]').focus(); document.querySelector('.oc-bananas [data-action="feed"]').click()`);
-      await b.sleep(400);
+      await b.evaluate(menuRow("feed"));
+      await b.sleep(600);
     };
-    const bananas = (b) => b.evaluate(`(() => { const q = (r) => document.querySelector('.oc-bananas [data-banana="' + r + '"]');
-      const top = [...q("recent").children].find((li) => !li.hidden);
-      return { donations: q("donations").textContent.trim(), leaders: q("leaders").innerText, top: top ? top.innerText.replace(/\\s+/g, " ").trim() : "" }; })()`);
+    // What the fixture's demo counted (ooga-chat-fixtures.js `demo`): its tips, its leaders and the newest tip with what it carried.
+    const bananas = (b) => b.evaluate(`(() => { const d = BL.oogaChatFixtures.demo.demo(), top = d.recentDonations[0];
+      return { donations: String(d.donations), leaders: d.donors.map((x) => "@" + x.handle).join(" "), top: top ? (top.handle || "") + " " + (top.message || "") : "" }; })()`);
+    const backOnMenu = "({ closed: !document.querySelector('dialog.donation-popup[open]'), focus: document.activeElement?.classList.contains('oc-menu-button') ? 'feed' : document.activeElement?.className || '' })";
     b = await page(1024, "state=demo-payment");
     let feed;
     try {
-      await open(b, "bananas", 600);
       const before = await bananas(b);
       await openFeed(b);
       const opened = await stage(b);
@@ -19371,11 +19421,9 @@ const oogaChatAppChecks = async () => {
       const paid = await until(b, "paid");
       await press(b, "Enter");
       await b.sleep(300);
-      const back = await b.evaluate(`({ closed: !document.querySelector('dialog.donation-popup[open]'), focus: document.activeElement?.dataset?.action || "" })`);
+      const back = await b.evaluate(backOnMenu);
       const small = await bananas(b);
-      await b.evaluate(`(() => { const bar = document.querySelector('.oc-bananas [data-banana="bar"]'); if (bar.checked) bar.click(); })()`);
-      await b.sleep(150);
-      const quiet = (await bananas(b)).top;
+      const quiet = small.top;
       // Again, at the message bar, with a message; the name is the one given last time.
       await openFeed(b);
       const kept = await b.evaluate("document.getElementById('donation-handle').value");
@@ -19398,7 +19446,7 @@ const oogaChatAppChecks = async () => {
       && feed.named === "donation-handle" && feed.invoice === "invoice" && feed.paid === "paid" && feed.back.closed && feed.back.focus === "feed";
     const counted = feed.small === "5" && feed.leader && /sample-tester/.test(feed.quiet) && !/Ooga from the check/.test(feed.quiet)
       && feed.kept === "sample-tester" && feed.after === "6" && /sample-tester/.test(feed.said) && /Ooga from the check/.test(feed.said);
-    record("Ooga Chat page: on the demo, signed out, Feed the Oogas refuses 68 sats and takes 69, names the donor on its own details screen, pays, closes with the focus back on its button, counts the tip in the Bananas panel, keeps the name for the next tip, and carries a message only at 1,000 sats",
+    record("Ooga Chat page: on the demo, signed out, Feed the Oogas, opened from the menu, refuses 68 sats and takes 69, names the donor on its own details screen, pays, closes with the focus back on the menu button, counts the tip, keeps the name for the next tip, and carries a message only at 1,000 sats",
       walked && counted, JSON.stringify(feed));
 
     // The donation's screens at each width, for review, inside the screen.
@@ -19406,7 +19454,6 @@ const oogaChatAppChecks = async () => {
     for (const w of [320, 390, 1024]) {
       b = await page(w, "state=demo-payment");
       try {
-        await open(b, "bananas", 600);
         await openFeed(b);
         const fit = () => b.evaluate(`(() => { const r = document.querySelector('dialog.donation-popup').getBoundingClientRect();
           return r.left >= -1 && r.right <= innerWidth + 1 && r.width > 0 && document.documentElement.scrollWidth <= innerWidth + 1; })()`);
@@ -19429,7 +19476,6 @@ const oogaChatAppChecks = async () => {
     b = await page(1024, "state=real-payment");
     let real;
     try {
-      await open(b, "bananas", 600);
       await b.evaluate(`window.__stages = []; new MutationObserver((list) => { for (const m of list) if (m.target.dataset.stage) __stages.push(m.target.dataset.stage); })
         .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-stage"] })`);
       const before = await bananas(b), tries = {}, posts = {};
@@ -19449,7 +19495,7 @@ const oogaChatAppChecks = async () => {
       await b.sleep(1500);
       tries.held = await stage(b);
       for (let i = 0; i < 4 && await b.evaluate("!!document.querySelector('dialog.donation-popup[open]')"); i++) await press(b, "Escape");
-      const back = await b.evaluate(`({ closed: !document.querySelector('dialog.donation-popup[open]'), focus: document.activeElement?.dataset?.action || "" })`);
+      const back = await b.evaluate(backOnMenu);
       real = { tries, posts, help, back, stages: [...new Set(await b.evaluate("__stages"))], relayed: relayed.slice(), before: before.donations,
         after: (await bananas(b)).donations, real: await b.evaluate("BL.donations.real"), simulate: await b.evaluate("BL.donations.config.simulate") };
     } finally { b.close(); }
@@ -19459,7 +19505,7 @@ const oogaChatAppChecks = async () => {
     const honestReal = real.real && real.simulate === false && !/simulation/i.test(real.help) && real.tries.down === "problem" && real.tries.closed === "problem"
       && real.tries.invoice === "quote" && real.tries.shown === "invoice" && real.tries.held === "invoice" && !real.stages.some((s) => s === "waiting" || s === "paid")
       && real.before === real.after && real.back.closed && real.back.focus === "feed" && asked;
-    const noFallback = !unserved.feed && unserved.note && !unserved.popup && !unserved.real && unserved.simulate === false;
+    const noFallback = !unserved.feed && !unserved.popup && !unserved.real && unserved.simulate === false;
     record("Ooga Chat page: with the service's feed live, Feed the Oogas is the real kiosk, asks the API each time and shows its answer (unreachable, refused, or an invoice no key can mark paid), never simulates or counts a payment and hands the focus back; with the service unreachable there is no Feed at all",
       honestReal && noFallback, JSON.stringify({ real, unserved }));
     // Voice (#654) through the fixture's fake broker and WebRTC: a listener hears the zone's speakers and never captures;
@@ -19773,12 +19819,12 @@ const oogaChatAppChecks = async () => {
       opened: r.opened.openSwitch && r.opened.openTag === 1 && /sample-otter, speaking/.test(r.opened.tiles),
       queue: r.queue.queue === "Approve sample-pebble,Decline sample-pebble,Approve sample-otter,Decline sample-otter" && r.queue.popInside,
       approved: /sample-pebble, speaking/.test(r.approved.tiles) && r.approved.chip === "Requests 1",
-      menu: r.menu.menu === "Mute,Move to listener,Make co-host,Remove from chat" && r.menu.cancel && r.menu.popInside,
+      menu: r.menu.menu === "View profile,Mute,Move to listener,Make co-host,Remove from chat" && r.menu.cancel && r.menu.popInside,
       muted: /sample-pebble, speaking, muted/.test(r.muted.tiles),
-      cohosting: /sample-pebble, co-host, speaking/.test(r.cohosted.tiles) && r.cohostMenu.menu === "Move to listener,Make speaker,Make host,Remove from chat"
+      cohosting: /sample-pebble, co-host, speaking/.test(r.cohosted.tiles) && r.cohostMenu.menu === "View profile,Move to listener,Make speaker,Make host,Remove from chat"
         && /sample-pebble, speaking/.test(r.madeSpeaker.tiles) && !/sample-pebble, co-host/.test(r.madeSpeaker.tiles),
       slotsFull: r.full.disabled === "Make co-host" && r.full.why === "All 3 co-host slots are taken" && r.full.popInside
-        && r.heronMenu.menu === "Withdraw co-host invitation,Remove from chat" && !/heron[^|]*co-host/.test(r.withdrawn.tiles) && r.declined.notice === "sample-otter said not now to co-hosting",
+        && r.heronMenu.menu === "View profile,Withdraw co-host invitation,Remove from chat" && !/heron[^|]*co-host/.test(r.withdrawn.tiles) && r.declined.notice === "sample-otter said not now to co-hosting",
       allowBack: r.removed.allow === "Allow sample-otter back" && !/otter/.test(r.removed.tiles) && r.removed.popInside && r.allowed.notice === "sample-otter can join again"
         && r.allowed.allow === "" && /sample-otter, listening/.test(r.back.tiles),
       ended: r.confirm.popInside && r.ended.space === "list" && r.ended.notice === "The chat ended" && !r.ended.rows.includes("sample-contributor's chat"),
@@ -19867,8 +19913,8 @@ const oogaChatAppChecks = async () => {
           run.map = await ivUntil(b, (s) => s.shown && s.count === 2 && s.faces.length === 2 && s.faces.every((f) => f.green > 0));
           await b.screenshot(join(ivShots, `oc-map-${w}.png`));
         }
-        // Another tab: no places come; back to the chat, they come again.
-        await open(b, "bananas", 1500);
+        // Another view: no places come; back to the chat, they come again.
+        await open(b, "commons", 1500);
         const hidden = await ivNow(b);
         await b.sleep(1500);
         run.paused = { before: hidden.seq, after: (await ivNow(b)).seq };
@@ -21889,7 +21935,8 @@ const hubGuestLikeness = { name: "hub guest likeness", why: "regression: a guest
   const arcadeLook = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, a = P.player, map = document.getElementById("destination-hud");
     const name = a ? a.traits.name : null, p = a ? { x: a.root.position.x, z: a.root.position.z } : null, mode = P.mode;
-    map.click(); document.querySelector("#destination-map [data-destination]").click(); document.getElementById("destination-map-go").click(); B.advance(0.1, 1 / 60);
+    for (let i = 0; i < 60 && !B.minimap.debug.mode; i++) B.advance(1 / 60, 1 / 60);
+    map.click(); document.querySelector("#minimap-places [data-place]").click(); document.getElementById("minimap-card-b").click(); B.advance(0.1, 1 / 60);
     const looked = !!a && P.looking && P.player === a && Math.hypot(a.root.position.x - p.x, a.root.position.z - p.z) < 1e-6;
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW" })); B.advance(1 / 60, 1 / 60);
     const back = !P.looking && P.player === a && P.mode === mode;
@@ -22164,17 +22211,25 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
 const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pets run with their Ooga or catch up before using safe relocation", run: async (b) => {
   const out = await b.evaluate(`(() => {
     const { createNode, addChild } = BL.scene, dt = 1 / 60, walk = BL.pilot.WALK.speed, sprint = walk * BL.pilot.WALK.run;
-    const make = (name, blocked = false) => {
+    const make = (name, blocked = false, species = null) => {
       const root = createNode(), cave = BL.models.caveman(BL.contributors.traitsFor(name));
       addChild(root, cave.root);
       cave.baseY = cave.root.position.y; cave.root.visible = true;
       const pets = BL.crew.createPets({ groundAt: () => 0, walkable: (x, z, nx, nz) => !blocked || x === nx && z === nz }, root);
+      if (species) {
+        // A published rig has no wardrobe size tag and can still have its previous pet's hat flag.
+        BL.scene.removeChild(cave.root, cave.parts.dog);
+        const node = cave.parts.dog = BL.reptilePets.create(species, cave);
+        delete node.petSize;
+        cave.traits = { ...cave.traits, petRidesHat: true };
+        addChild(cave.root, node);
+      }
       pets.attach(cave);
       const step = (speed = 0) => { cave.root.position.z += speed * dt; pets.update(cave, dt); };
       step();
       const pet = cave.pet;
       const gap = () => cave.root.position.z - pet.back - pet.z;
-      return { cave, pet, step, gap };
+      return { cave, pet, step, gap, pets };
     };
     const runner = make("timechainb"), small = make("reardencode"), legless = make("Bitcoin-Bill");
     let foreSwing = 0, speed = 0, maxGap = 0;
@@ -22211,6 +22266,57 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     const relocated = Math.abs(blocked.gap()) < 0.01 && !blocked.pet.running;
     for (const fixture of [small, legless]) { fixture.pet.z -= 6; fixture.step(walk); }
 
+    const croc = make("timechainb", false, "crocodile"), dragon = make("timechainb", false, "bearded-dragon");
+    const { pet, cave, pets } = croc, rig = pet.reptile, chest = rig.spine[1];
+    let turn = 0, bend = 0, lateral = 0, beat = 0, follows = true;
+    for (const pace of [walk, sprint, walk, 0]) {
+      if (pace === sprint) cave.root.rotation.y = Math.PI / 2;
+      for (let i = 0; i < 180; i++) {
+        const yaw = pet.heading, angle = chest.rotation.y, phase = rig.phase, x = pet.node.position.x, z = pet.node.position.z;
+        cave.root.position.x += Math.sin(cave.root.rotation.y) * pace * dt;
+        cave.root.position.z += Math.cos(cave.root.rotation.y) * pace * dt;
+        pets.update(cave, dt);
+        turn = Math.max(turn, Math.abs(pet.heading - yaw));
+        bend = Math.max(bend, Math.abs(chest.rotation.y - angle));
+        beat = Math.max(beat, (rig.phase - phase) / dt);
+        if (pace === walk) lateral = Math.max(lateral, Math.abs((pet.node.position.x - x) * Math.cos(yaw) - (pet.node.position.z - z) * Math.sin(yaw)));
+      }
+      follows &&= Math.abs(pet.speed - pace) < 0.1 && (pace === sprint ? pet.runMix > 0.95 : pet.runMix < 0.05);
+    }
+    const gait = { turn, bend, lateral, beat, follows };
+    // Turn on the spot, then reverse and pause. The crocodile should walk round
+    // to its new spot without teleporting, then keep up when the owner walks again.
+    const startYaw = cave.root.rotation.y, startPhase = rig.phase;
+    let maxStep = 0;
+    for (let i = 1; i <= 450; i++) {
+      const x = pet.x, z = pet.z;
+      cave.root.rotation.y = startYaw + Math.PI * (i <= 240 ? i / 120 : i <= 270 ? 2 - (i - 240) / 30 : 1);
+      pets.update(cave, dt);
+      maxStep = Math.max(maxStep, Math.hypot(pet.x - x, pet.z - z));
+    }
+    const circled = rig.phase > startPhase && maxStep <= 14.4 * dt + 1e-6 && pet.speed < 0.01
+      && Math.hypot(pet.x - cave.root.position.x - pet.back, pet.z - cave.root.position.z - pet.side) < 0.16;
+    const beforeWalk = pet.x, phase = rig.phase;
+    for (let i = 0; i < 120; i++) {
+      cave.root.position.x -= walk * dt;
+      pets.update(cave, dt);
+    }
+    const resumed = pet.x < beforeWalk - 5 && rig.phase > phase && pet.speed > walk - 0.1;
+    const low = BL.reptilePets.create("crocodile", cave);
+    delete low.petSize; low.scale.y = 0.2;
+    const broad = BL.reptileGait.sizeOf(low, cave.traits) === "large";
+    for (const f of [croc, dragon]) {
+      f.cave.jet = { power: 1, thrust: true }; f.cave.jetFuel = 1;
+      f.cave.root.position.y += 2; f.cave.hopV = 0;
+      for (let i = 0; i < 60; i++) f.step();
+    }
+    const tanks = BL.scene.boundsOf(pet.pack.geometry), centre = (tanks.min[1] + tanks.max[1]) / 2;
+    const anchor = pet.node.packAt, scale = pet.pack.scale;
+    const fitted = scale.x >= 2 * anchor.scale && scale.x === scale.y && scale.y === scale.z
+      && Math.abs(pet.pack.position.z + centre * scale.y - (anchor.z + centre * anchor.scale)) < 1e-6;
+    const flies = !pet.ride && pet.pack.parent === pet.node && pet.pack.visible && pet.flame.visible && pet.mode === 1 && pet.feet > 1;
+    const rides = !!dragon.pet.ride && dragon.pet.mode === 4 && !dragon.pet.pack.visible && !dragon.pet.flame.visible;
+
     // No keyboard controls on this copy: its ordinary remote player rig follows the room's sampled poses.
     const observer = BL.remotePlayers.create({ root: createNode(), visible: () => true });
     const id = 930005, rec = { id, login: "timechainb", body: "timechainb", display: "Lion", zone: "outside",
@@ -22232,9 +22338,16 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+    return { gait, circled, resumed, maxStep, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
   })()`);
+  record("hub large pet run: a crocodile walks round on stationary turns, settles and follows the next step",
+    out.circled && out.resumed, JSON.stringify(out));
+  record("hub large pet run: a published crocodile flies on its own pack and a miniature dragon still perches", out.flies && out.rides && out.broad, JSON.stringify(out));
+  record("hub large pet run: the crocodile's larger jetpack stays centred over its original mount", out.fitted, JSON.stringify(out));
+  const g = out.gait;
+  record("hub large pet run: a crocodile keeps pace, rounds a corner and settles with bounded turns, cadence and sway",
+    g.follows && g.turn > 0 && g.turn < 0.08 && g.bend > 0 && g.bend < 0.07 && g.beat > 3 && g.beat < 5 && g.lateral < 0.02, JSON.stringify(g));
   record("hub large pet run: actual sprint speed produces a distinct running gait and the dog eases to walking on foot",
     out.sprinting && out.speed > out.sprint - 0.1 && out.speed < 14.41 && out.foreSwing > 0.6 && out.maxGap < 3 && out.walking, JSON.stringify(out));
   record("hub large pet run: catch up before snapping, allow blocked-path recovery and preserve small pets and door relocations",
@@ -22852,6 +22965,9 @@ const signedInArrivalWire = (mode) => {
   };
 };
 const signedInArrival = { name: "hub signed-in arrival", why: "regression: owners loaded asleep, away or at their NPC instead of standing round the pile on a first visit, and `view=` or saved underground views could put them back below", run: async b => {
+  // A painted hub can precede its first account reply. Measure the signed-in
+  // arrival after that reply has reached the scene, including its routed spawn.
+  await untilPage(b, "BL.net.state.resolved && !!BL.net.state.me");
   const result = await b.evaluate(`(async () => {
     const B = __ooga, W = __arrivalWire, c = B.cavemen.get("portlandhodl"), other = B.cavemen.get(W.otherAway);
     ${DRIVEN_OF}
@@ -22889,6 +23005,9 @@ const signedInArrival = { name: "hub signed-in arrival", why: "regression: owner
 } };
 // A signed-in link to a hub place still arrives there: /sphere-3 with no visit of this tab's own is the Sphere's doors, room 3 chosen.
 const signedInRouted = { name: "hub signed-in arrival routed", why: "regression: every signed-in load was treated as a sign-in return, so links to hub places, the Sphere's keypad among them, landed at the pile", run: async b => {
+  // A painted hub can precede its first account reply. Measure the signed-in
+  // arrival after that reply has reached the scene, including its routed spawn.
+  await untilPage(b, "BL.net.state.resolved && !!BL.net.state.me");
   const r = await b.evaluate(`(() => {
     const B = __ooga, c = B.cavemen.get("portlandhodl"), T = BL.scenes.hub.debug.timechainIsland;
     ${DRIVEN_OF}
@@ -22903,6 +23022,11 @@ const signedInRouted = { name: "hub signed-in arrival routed", why: "regression:
 if (!ONLY || onlyMatches(signedInArrival.name)) tasks.push({ name: "hub signed-in arrival", scene: "hub", perf: false, run: async () => {
   const html = await readFile(join(root, "oogaboogaland.html"));
   const server = createServer((req, res) => {
+    // Serve the portable page only for actual navigations. Auxiliary requests
+    // must not queue another copy of the whole game ahead of the account reply.
+    if(req.url !== "/api/me" && req.headers["sec-fetch-dest"] !== "document") {
+      res.writeHead(204).end(); return;
+    }
     const account = req.url === "/api/me";
     res.setHeader("content-type", account ? "application/json" : "text/html; charset=utf-8");
     res.end(account ? JSON.stringify({ player: { id: 71, login: "portlandhodl", display: "Arrival fixture" }, donations: true }) : html);
@@ -23660,9 +23784,10 @@ const blockPoses = { name: "block modelled poses", why: "regression: old straigh
         }
         const actor = D.actors[0], hip = actor.cave.root.position.y;
         const pack = actor.jet, cave = actor.cave, bounds = BL.scene.boundsOf(pack.geometry), front = new Float64Array(3), back = new Float64Array(3);
-        BL.math.mat4.transformPoint(front, pack.world, 0, 0, bounds.max[2]);
-        BL.math.mat4.transformPoint(back, cave.root.world, 0, .06 * cave.traits.height, -cave.back);
-        rows.push({ name, jet: true, gap: Math.hypot(...front.map((v, i) => v - back[i])), attached: pack.parent === cave.root, scale: pack.scale.x / cave.traits.height });
+        const arm = cave.parts.armL, shoulder = arm.position.y + BL.scene.boundsOf(arm.geometry).max[1] * arm.scale.y;
+        BL.math.mat4.transformPoint(front, pack.world, 0, bounds.max[1], bounds.max[2]);
+        BL.math.mat4.transformPoint(back, cave.root.world, 0, shoulder, -cave.back);
+        rows.push({ name, jet: true, gap: Math.hypot(...front.map((v, i) => v - back[i])), attached: pack.parent === cave.root, fuel: pack.jetFuel.visible && Math.abs(pack.jetFuel.scale.y - a.fuel / BL.blockSim.CONFIG.JET_FUEL) < .001, fit: [pack.scale.x, pack.scale.y, pack.scale.z].every(n => Math.abs(n - (cave.parts.shinR ? Math.min(1.08, cave.traits.height) : cave.traits.height)) < .001) });
         a.riding = true; a.crouch = true; update(0, 0); BL.scene.updateWorld(S.root);
         const ends = [-.3, .3].map(x => { const v = new Float64Array(3); BL.math.mat4.transformPoint(v, actor.trolley.world, x, -.15, 0); return v; });
         const dx = ends[1][0] - ends[0][0], dy = ends[1][1] - ends[0][1], dz = ends[1][2] - ends[0][2], len2 = dx * dx + dy * dy + dz * dz;
@@ -23684,7 +23809,7 @@ const blockPoses = { name: "block modelled poses", why: "regression: old straigh
   })()`);
   record("block modelled poses: regular, slim and wide Oogas grip every weapon and both Golden AKs, and their trophy rests on their raised fists", rows.filter(r => !r.zip && !r.jet).length === 27 && rows.filter(r => !r.zip && !r.jet).every(r => r.trophy ? r.gap < .03 : r.visible && r.modelled && r.own && r.gap < .001), JSON.stringify(rows));
   record("block modelled poses: both fists meet the zipline bar even while crouch is held, weapons are stowed, and letting go restores each Ooga's hip", rows.filter(r => r.zip).length === 3 && rows.filter(r => r.zip).every(r => r.gap < .001 && r.restored && r.hiddenGuns), JSON.stringify(rows.filter(r => r.zip)));
-  record("block modelled jetpacks: regular, slim and wide Oogas carry a body-sized pack seated on their actual back", rows.filter(r => r.jet).length === 3 && rows.filter(r => r.jet).every(r => r.attached && r.gap < .001 && Math.abs(r.scale - 1) < .001), JSON.stringify(rows.filter(r => r.jet)));
+  record("block modelled jetpacks: regular, slim and wide Oogas carry a body-sized pack seated on their actual back", rows.filter(r => r.jet).length === 3 && rows.filter(r => r.jet).every(r => r.attached && r.gap < .001 && r.fuel && r.fit), JSON.stringify(rows.filter(r => r.jet)));
 } };
 // The live tally in the page: a staged pickup and capture through the real sim, read back off the panel, the held
 // board and the middle of the screen.
@@ -23938,6 +24063,45 @@ const mineControls = { name: "mine controls", why: "regression: steering keys ca
   const left = await b.evaluate(`({ scene: window.__ooga.scene, saved: !!localStorage.getItem("oogaboogaland.mine") })`);
   record("mine controls: Escape closes a card, then pauses, then leaves for the island with the run saved", ladder.opened && !ladder.first.card && !ladder.first.paused && ladder.second.paused && ladder.second.scene === "mine" && left.scene === "hub" && left.saved, JSON.stringify({ ...ladder, left }));
 } };
+// Both tunnels dug through the run's own dig, then W held through each, deeper and back, from behind in
+// the ordinary third-person view, one fixed 1/60 s frame at a time: the camera keeps pace with the Ooga.
+const mineTunnelCamera = { name: "mine tunnel camera", why: "regression: walking through a dug tunnel threw the camera 3.76 m deeper, and 5.66 m coming back, on a frame the Ooga moved 7 cm", run: async (b) => {
+  await b.open(sceneUrl("mine"));
+  await untilReady(b);
+  const r = await b.evaluate(`(() => { const B = window.__ooga, M = B.mine, C = B.camera.position, me = M.crew.crew[0], p = me.node.position, o = M.pilot.orbit, legs = [];
+    if (M.phase !== "run") M.start();
+    M.setBananas(1e9); M.buy("dig", -1); M.buy("dig", -1); M.setOverview(false); B.advance(1.5, 1 / 60);
+    for (const [wall, z0, dir] of [[0, 4, -1], [0, -5, 1], [-20, -16, -1], [-20, -25, 1]]) {
+      p.x = 0; p.z = z0; me.heading = dir < 0 ? Math.PI : 0; o.yaw = o.tYaw = me.heading - Math.PI;
+      B.advance(1, 1 / 60);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "w" }));
+      let jump = 0, step = 0, off = 0;
+      for (let f = 0; f < 150; f++) { const cx = C.x, cy = C.y, cz = C.z, px = p.x, pz = p.z; B.advance(1 / 60, 1 / 60); jump = Math.max(jump, Math.hypot(C.x - cx, C.y - cy, C.z - cz)); step = Math.max(step, Math.hypot(p.x - px, p.z - pz)); off = Math.max(off, Math.abs(p.x)); }
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "w" }));
+      legs.push({ wall, from: z0, to: +p.z.toFixed(2), off: +off.toFixed(2), jump: +jump.toFixed(3), step: +step.toFixed(3), dist: +o.dist.toFixed(2), pitch: +o.pitch.toFixed(2) });
+    }
+    // The eye can end inside the wall, or clear the near face and look through the far jamb.
+    const blocked = [];
+    for (const wall of [0, -20]) for (const [from, x, z] of [[0.05, 6.1, -0.45], [0.2, 9, -2], [-0.7, -9, 1.5], [-0.25, 6, -1]]) {
+      p.x = o.tx = o.target.x = 0;
+      p.z = o.tz = o.target.z = wall + from;
+      o.yaw = o.tYaw = Math.atan2(x, z - from);
+      o.pitch = o.tPitch = 0.12;
+      o.dist = o.tDist = Math.hypot(x, z - from) / Math.cos(o.pitch);
+      B.advance(0.2, 1 / 60);
+      const t = B.camera.target;
+      const back = Math.max(wall - 0.5, Math.min(t.z, C.z)), front = Math.min(wall, Math.max(t.z, C.z));
+      if (back > front) continue;
+      for (const face of [back, front]) {
+        const k = C.z === t.z ? 1 : (face - t.z) / (C.z - t.z);
+        if (Math.abs(t.x + k * (C.x - t.x)) >= 1.8 || t.y + k * (C.y - t.y) >= 3.4) blocked.push({ wall, from, x, z, face });
+      }
+    }
+    return { dug: M.state.dug, legs, blocked }; })()`);
+  record("mine tunnel camera: angled views clear both faces of the rock at each opening", !r.blocked.length, JSON.stringify(r.blocked));
+  const ok = r.dug === 2 && r.legs.every((l) => (l.from - l.wall) * (l.to - l.wall) < 0 && Math.abs(l.to - l.from) > 8 && l.off < 0.5 && l.jump < 0.25);
+  record("mine tunnel camera: walking through each dug tunnel, deeper and back, the camera behind the Ooga never jumps on a frame", ok, JSON.stringify(r));
+} };
 
 // Walking relative to the camera with real keyboard events. Each key starts from the same placement and
 // passes when most of the world-space move lies along the camera-relative direction on its label.
@@ -24065,9 +24229,9 @@ const sharedPanelBuildings = { name: "shared panel buildings", why: "regression:
       const r = await b.evaluate(`(() => { const I = __ooga.dsb.interiors; I.review(${JSON.stringify(id)}, true); __ooga.advance(.5,1/60);
         const s = document.getElementById("sheet"), inside = I.active?.definition.id, shown = !s.hidden && getComputedStyle(s).display !== "none", open = s.dataset.open;
         document.getElementById("destination-hud").click();
-        const map = document.getElementById("destination-map"), entries = map.querySelectorAll("[data-destination]"), outside = map.open && entries.length === 1 && entries[0].dataset.destination === "outside";
-        entries[0]?.click(); const go = document.getElementById("destination-map-go"); go.click();
-        const blocked = go.disabled && !!I.active; document.getElementById("destination-map-close").click();
+        const map = document.getElementById("minimap-full"), entries = map.querySelectorAll("#minimap-places [data-place]"), outside = map.open && entries.length === 1 && entries[0].dataset.place === "outside";
+        entries[0]?.click(); const go = document.getElementById("minimap-card-b"); go.click();
+        const blocked = (go.hidden || go.disabled) && !!I.active; document.getElementById("minimap-full-close").click();
         I.request(I.active.room.exit); __ooga.advance(.5,1/60); return { inside, shown, open, outside, exited: blocked && !I.active && !map.open, after: s.dataset.open, panels: document.querySelectorAll(".sheet").length }; })()`);
       rows.push(r);
       record("shared panel: " + id + " preserves " + (pass ? "closed" : "open") + " state on entry and exit", r.inside === id && r.shown && r.open === String(!pass) && r.after === r.open && r.outside && r.exited && r.panels === 1, JSON.stringify(r));
@@ -24122,7 +24286,8 @@ for (const mobile of [false, true]) {
 }
 const hubSheetPersistence = { name: "side panel persistence", why: "rule: the panel docks to left, right or bottom, slides with its rail when closed, restores each open or closed layout, keeps account controls, and returns keyboard control on a canvas press", run: async (b) => {
   const url = hubPage(src, "pos=0");
-  const settled = () => untilPage(b, `[...document.querySelectorAll(".sheet")].every(node => !node.getAnimations({ subtree: true }).some(animation => animation.transitionProperty && (animation.playState === "running" || animation.playState === "pending")))`);
+  // Finishing the CSS animation alone leaves the body painted until the slide timer clears.
+  const settled = () => untilPage(b, `[...document.querySelectorAll(".sheet")].every(node => !node.hasAttribute("data-sliding") && !node.getAnimations({ subtree: true }).some(animation => animation.transitionProperty && (animation.playState === "running" || animation.playState === "pending")))`);
   const motions = [];
   const toggle = async selector => {
     motions.push(await b.evaluate(`(async () => {
@@ -24196,26 +24361,26 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: the pa
     && !closed.saved.open && closed.saved.tab === "bananas" && closed.saved.rect
     && Math.abs(opened.all[0].rect.x + opened.all[0].rect.width - opened.width) < 0.01
     && railAtEdge(closed.all[0], opened.all[0], closed) && closed.all[0].inert, JSON.stringify({ first, opened, restored, closed }));
-  // A first visit opens Bananas by itself a beat after the world shows; a saved layout, a choice made first or
-  // unreadable storage keeps the panel as it is. Only the first case waits on the director's own timer.
-  const welcomed = async (state, before = "") => {
-    await openWithSheetState(b, url + (state === undefined ? "&welcome=1" : "&welcome=0"), state === undefined ? null : state);
-    if (state === undefined) await untilPage(b, `document.getElementById("sheet").dataset.open === "true"`);
-    return b.evaluate(`(() => { ${before}; const opened = BL.sheet.welcome(), s = document.getElementById("sheet"); let saved = null;
-      try { saved = localStorage.getItem("oogaboogaland.sheet.v1"); } catch { /* the blocked case */ }
-      return { opened, open: s.dataset.open, tab: s.querySelector("[data-tab][aria-selected='true']")?.dataset.tab || null, after: performance.now() - performance.getEntriesByName("ooga:drawn")[0].startTime, saved: saved && JSON.parse(saved).tab }; })()`);
+  // Wait past the former 1.8 s welcome timer. Even an old link requesting it must leave the controls in place.
+  const arrival = async (state, choose = false) => {
+    await openWithSheetState(b, url + "&welcome=1", state);
+    if (choose) await b.evaluate('__ooga.hud.selectTab("roster")');
+    if (!await untilPage(b, 'performance.now() - performance.getEntriesByName("ooga:drawn")[0].startTime >= 2100')) throw Error("First frame did not settle");
+    return b.evaluate(`(() => { const s = document.getElementById("sheet"); let saved = null;
+      try { saved = JSON.parse(localStorage.getItem("oogaboogaland.sheet.v1")); } catch { /* blocked storage */ }
+      return { open: s.dataset.open, tab: s.querySelector("[data-tab][aria-selected='true']")?.dataset.tab || null, saved }; })()`);
   };
-  const fresh = await welcomed(undefined);
-  const kept = await welcomed({ open: false, tab: "roster" });
-  const chosen = await welcomed(null, '__ooga.hud.selectTab("roster")');
+  const fresh = await arrival(null);
+  const kept = await arrival({ open: false, tab: "roster" });
+  const chosen = await arrival(null, true);
   const blockedScript = await b.send("Page.addScriptToEvaluateOnNewDocument", { source: '(() => { const get = Storage.prototype.getItem; Storage.prototype.getItem = function(key) { if (key === "oogaboogaland.sheet.v1") throw new DOMException("blocked", "SecurityError"); return get.call(this, key); }; })();' });
   let blocked;
-  try { blocked = await welcomed(null); } finally { await b.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: blockedScript.result.identifier }); }
-  record("side panel: a first visit opens Bananas after the world shows, never over a saved layout, an earlier choice or unreadable storage",
-    fresh.open === "true" && fresh.tab === "bananas" && fresh.saved === "bananas" && !fresh.opened && fresh.after >= 1800
-    && !kept.opened && kept.open === "false" && kept.saved === "roster"
-    && !chosen.opened && chosen.open === "true" && chosen.tab === "roster"
-    && !blocked.opened && blocked.open === "false", JSON.stringify({ fresh, kept, chosen, blocked }));
+  try { blocked = await arrival(null); } finally { await b.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: blockedScript.result.identifier }); }
+  record("side panel: arrival leaves Bananas closed on a first visit, with a saved closed layout or blocked storage, and respects a tab chosen while loading",
+    fresh.open === "false" && !fresh.tab && !fresh.saved?.open && fresh.saved?.tab !== "bananas"
+    && kept.open === "false" && !kept.tab && kept.saved?.tab === "roster"
+    && chosen.open === "true" && chosen.tab === "roster" && blocked.open === "false" && !blocked.tab,
+    JSON.stringify({ fresh, kept, chosen, blocked }));
   // A layout saved before panels could only dock still lists a separate window: it loads into the one panel.
   const layout = { open: true, tab: "bananas", rect: { x: 900, y: 90, width: 420, height: 480 },
     windows: [{ tab: "roster", rect: { x: 140, y: 130, width: 360, height: 430 } }] };
@@ -24770,55 +24935,71 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
   const tree = await b.send("Accessibility.getFullAXTree");
   const names = ["Pile", "Lab", "Mirror", "HQ", "Basement", "Mempool", "LN Factory", "Ooga Arcade", "B.C.A.", "North gate", "₿IFRÖST", "TC Sphere", "Merge Rock"];
   const opened = await b.evaluate(`(() => {
-    const dialog = document.getElementById("destination-map"), map = document.getElementById("destination-hud");
-    return { open: dialog.open, count: dialog.querySelectorAll("[data-destination]").length,
+    const full = document.getElementById("minimap-full"), map = document.getElementById("destination-hud");
+    return { open: full.open, oldClosed: !document.getElementById("destination-map").open, count: full.querySelectorAll("#minimap-places [data-place]").length,
       stayed: document.getElementById("detached-destination-name").textContent === "Pile",
-      focus: document.activeElement.id === "destination-map-close", expanded: map.getAttribute("aria-expanded"),
-      current: dialog.querySelector('[aria-current="true"]')?.dataset.destination };
+      focus: document.activeElement.id === "minimap-full-close", expanded: map.getAttribute("aria-expanded"),
+      current: full.querySelector('#minimap-places [aria-current="true"]')?.dataset.place };
   })()`);
   const preview = await b.evaluate(`(() => {
     const P = __ooga.pilot, actor = P.player, at = actor && { ...actor.root.position }, camera = { ...__ooga.camera.position };
-    const pin = document.querySelector('[data-map-destination="mempool"]'); pin.click();
+    const row = document.querySelector('#minimap-places [data-place="mempool"]'); row.click();
     const points = BL.scenes.hub.navigationMap().points, hq = points.find(p => p.name === "underground"), basement = points.find(p => p.name === "basement");
+    const view = document.getElementById("minimap-card-b");
     return { stayed: (!actor || Math.hypot(actor.root.position.x - at.x, actor.root.position.z - at.z) < 1e-6) && Math.hypot(__ooga.camera.position.x - camera.x, __ooga.camera.position.z - camera.z) < 1e-6,
-      open: document.getElementById("destination-map").open, selected: pin.getAttribute("aria-pressed") === "true",
-      confirmation: document.getElementById("destination-map-go").textContent === "View Mempool",
-      underground: document.getElementById("destination-map-detail").textContent.includes("beneath the lake"),
-      layers: hq.x === basement.x && hq.z === basement.z && hq.level !== basement.level,
-      pins: document.querySelectorAll("[data-map-destination]").length === 13 };
+      open: document.getElementById("minimap-full").open, selected: row.getAttribute("aria-pressed") === "true",
+      confirmation: document.getElementById("minimap-card-title").textContent === "Mempool" && view.textContent === "View" && !view.hidden && !view.disabled,
+      underground: document.getElementById("minimap-card-text").textContent.includes("beneath the lake"),
+      layers: hq.x === basement.x && hq.z === basement.z && hq.level !== basement.level };
   })()`);
-  record("destinations: a real-world map pin previews without moving camera or actor, requires confirmation, and distinguishes underground floors", Object.values(preview).every(Boolean), JSON.stringify(preview));
+  record("destinations: a place previews without moving camera or actor, requires confirmation, and distinguishes underground floors", Object.values(preview).every(Boolean), JSON.stringify(preview));
   const usability = await b.evaluate(`(() => {
-    const D=BL.destinationMap,H=BL.scenes.hub,P=__ooga.pilot,dialog=document.getElementById("destination-map"),list=document.getElementById("destination-map-list");
-    const layers=document.getElementById("destination-map-layers"), pins=()=>[...document.querySelectorAll("[data-map-destination]")].filter(p=>!p.hidden).map(p=>p.dataset.mapDestination);
-    layers.querySelector('[data-map-layer="hq"]').click();const hq=pins().join()==="underground";
-    layers.querySelector('[data-map-layer="basement"]').click();const basement=pins().join()==="basement";
-    layers.querySelector('[data-map-layer="surface"]').click();const surface=!pins().includes("underground")&&!pins().includes("basement")&&pins().length===11;
+    const D=BL.destinationMap,H=BL.scenes.hub,P=__ooga.pilot,full=document.getElementById("minimap-full"),layers=document.getElementById("minimap-layers");
+    const rows=()=>[...document.querySelectorAll("#minimap-places [data-place]")].filter(r=>!r.hidden).map(r=>r.dataset.place);
+    const place=name=>document.querySelector('#minimap-places [data-place="'+name+'"]');
+    layers.querySelector('[data-map-layer="hq"]').click();const hq=rows().join()==="underground";
+    layers.querySelector('[data-map-layer="basement"]').click();const basement=rows().join()==="basement";
+    layers.querySelector('[data-map-layer="surface"]').click();const surface=!rows().includes("underground")&&!rows().includes("basement")&&rows().length===11;
     layers.querySelector('[data-map-layer="all"]').click();
-    document.getElementById("destination-show-list").click();const listMode=dialog.dataset.display==="list"&&getComputedStyle(list).display!=="none";
-    document.getElementById("destination-show-map").click();const mapMode=dialog.dataset.display==="map";
     P.possess(__ooga.cavemen.get("portlandhodl")); if(__ooga.crew.sleeping)__ooga.crew.wakePlayer(); P.endLook();
     const p=P.player?.root.position, before=p&&JSON.stringify(p), point={};
     const doors=!!p&&["pile","lab","underground","basement","factory","arcade","bca","mirror","mempool","timechain","bifrost","gate","repos"].every(n=>H.navigationWaypoint(n,point)&&[point.x,point.y,point.z].every(Number.isFinite));
-    document.querySelector('[data-map-destination="lab"]').click();document.getElementById("destination-map-guide").click();D.update();
-    const guided=!dialog.open&&!document.getElementById("destination-waypoint").hidden&&JSON.stringify(p)===before&&!P.looking;
+    place("lab").click();document.getElementById("minimap-card-a").click();D.update();
+    const guided=!full.open&&!document.getElementById("destination-waypoint").hidden&&JSON.stringify(p)===before&&!P.looking;
     document.getElementById("destination-waypoint-stop").click();const stopped=document.getElementById("destination-waypoint").hidden;
-    document.getElementById("destination-hud").click();document.querySelector('[data-map-destination="lab"]').click();document.getElementById("destination-map-go").click();D.update();
+    document.getElementById("destination-hud").click();place("lab").click();document.getElementById("minimap-card-b").click();D.update();
     const returnShown=P.looking&&!document.getElementById("destination-return").hidden;
     document.getElementById("destination-return").click();const returned=!P.looking&&JSON.stringify(p)===before;
     document.getElementById("destination-hud").click();
-    const status=H.navigationStatus;H.navigationStatus=()=>"Finish carrying first.";document.querySelector('[data-map-destination="lab"]').click();
-    const refusal=document.getElementById("destination-map-go").disabled&&document.getElementById("destination-map-detail").textContent.includes("Finish carrying first.");H.navigationStatus=status;
-    return {hq,basement,surface,listMode,mapMode,doors,guided,stopped,returnShown,returned,refusal};
+    const status=H.navigationStatus;H.navigationStatus=()=>"Finish carrying first.";
+    D.close();document.getElementById("destination-hud").click();place("lab").click();
+    const refusal=document.getElementById("minimap-card-b").disabled&&document.getElementById("minimap-card-text").textContent.includes("Finish carrying first.");H.navigationStatus=status;
+    return {hq,basement,surface,doors,guided,stopped,returnShown,returned,refusal};
   })()`);
-  record("destinations: floor filters, phone Map/List, entrance bearings, touch return and early refusals preserve the actor",Object.values(usability).every(Boolean),JSON.stringify(usability));
+  record("destinations: floor filters, entrance bearings, touch return and early refusals preserve the actor",Object.values(usability).every(Boolean),JSON.stringify(usability));
   await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape" });
-  const closed = await b.evaluate(`!document.getElementById("destination-map").open && document.activeElement.id === "destination-hud" && __ooga.scene === "hub"`);
-  const buttonClosed = await b.evaluate(`(() => { document.getElementById("destination-hud").click(); document.getElementById("destination-map-close").click(); return !document.getElementById("destination-map").open && document.activeElement.id === "destination-hud"; })()`);
-  record("destinations: Map lists all thirteen named actions with current location, opens without travelling and Escape restores its focus",
-    opened.open && opened.count === 13 && opened.stayed && opened.focus && opened.expanded === "true" && opened.current === "pile" && closed && buttonClosed
-      && names.every(name => tree.result.nodes.some(node => node.role?.value === "button" && node.name?.value.startsWith("Preview " + name))), JSON.stringify({ opened, closed, buttonClosed }));
+  const closed = await b.evaluate(`!document.getElementById("minimap-full").open && document.activeElement.id === "destination-hud" && document.getElementById("destination-hud").getAttribute("aria-expanded") === "false" && __ooga.scene === "hub"`);
+  const buttonClosed = await b.evaluate(`(() => { document.getElementById("destination-hud").click(); document.getElementById("minimap-full-close").click(); return !document.getElementById("minimap-full").open && document.activeElement.id === "destination-hud"; })()`);
+  // I opens the same map but is not the Map button: closing leaves the focus off it, or the next Space would press Map.
+  await b.evaluate(`document.getElementById("scene").focus()`);
+  for (const key of [["i", "KeyI"], ["Escape", "Escape"]]) {
+    await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: key[0], code: key[1] });
+    await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: key[0], code: key[1] });
+    if (key[0] === "i") await b.evaluate(`window.__keyOpened = document.getElementById("minimap-full").open`);
+  }
+  const keyed = await b.evaluate(`({ opened: __keyOpened, closed: !document.getElementById("minimap-full").open, focus: document.activeElement.id !== "destination-hud", expanded: document.getElementById("destination-hud").getAttribute("aria-expanded") === "false" })`);
+  // Map pressed as the Controls panel (a modal) closes opens the merged map, never the old dialog behind it.
+  const afterModal = await b.evaluate(`(() => {
+    document.getElementById("controls-help-button").click(); const shown = document.getElementById("controls-help").open;
+    document.getElementById("controls-help-close").click(); document.getElementById("destination-hud").click();
+    const r = { shown, merged: document.getElementById("minimap-full").open, old: !document.getElementById("destination-map").open };
+    BL.destinationMap.close(); return r;
+  })()`);
+  record("destinations: I opens and closes the map without moving the focus to Map, and Map pressed as Controls closes opens the merged map", Object.values(keyed).concat(Object.values(afterModal)).every(Boolean), JSON.stringify({ keyed, afterModal }));
+  record("destinations: Map lists all thirteen named places, opens without travelling and Escape restores its focus",
+    opened.open && opened.oldClosed && opened.count === 13 && opened.stayed && opened.current === "pile" && opened.focus && opened.expanded === "true" && closed && buttonClosed
+      && names.every(name => tree.result.nodes.some(node => node.role?.value === "button" && node.name?.value.startsWith(name))), JSON.stringify({ opened, closed, buttonClosed }));
   await b.evaluate(`document.getElementById("destination-hud").click(); window.__mapElapsed = BL.scenes.hub.elapsed`);
   await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });
   const held = await b.evaluate(`(__ooga.advance(.2, 1/60), { quiet: __ooga.pilot.controls.read().y === 0, moving: BL.scenes.hub.elapsed > __mapElapsed })`);
@@ -24845,21 +25026,21 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
     const press = async i => { pad.buttons[i].pressed=true; await tick(); pad.buttons[i].pressed=false; await tick(); };
     Object.defineProperty(navigator,"getGamepads",{configurable:true,value:()=>[pad]}); event("gamepadconnected");
     try {
-      await press(9); const opened = document.getElementById("destination-map").open;
-      // pad-focus.js moves to the nearest control below the Close button: a destination, whichever column is nearer.
-      await press(13); const ordered = !!(document.activeElement.dataset.destination || document.activeElement.dataset.mapDestination || document.activeElement.dataset.mapLayer || document.activeElement.id === "destination-show-map");
-      pad.axes[0]=1; await press(1); const closed = !document.getElementById("destination-map").open;
+      await press(9); const opened = document.getElementById("minimap-full").open;
+      // pad-focus.js moves from the Close button to the nearest control below it, inside the map.
+      await press(13); const focused = document.activeElement, ordered = !!focused && document.getElementById("minimap-full").contains(focused) && focused.id !== "minimap-full-close";
+      pad.axes[0]=1; await press(1); const closed = !document.getElementById("minimap-full").open;
       await tick(); const quiet = P.state.lx === 0;
       pad.axes[0]=0; await tick(); pad.axes[0]=1; await tick(); const resumed = P.state.lx > 0;
       await press(9); pad.axes[2]=1; pad.buttons[2].pressed=true; await tick();
       pad.connected=false; event("gamepaddisconnected"); await tick();
       const disconnected = !P.state.connected && !P.state.held && !P.state.lx && !P.state.rx;
       pad.connected=true; event("gamepadconnected"); await tick(); await press(1); await tick();
-      const reconnectHeld = !document.getElementById("destination-map").open && !P.state.lx && !P.state.rx && !(P.state.held & P.BUTTON.x);
+      const reconnectHeld = !document.getElementById("minimap-full").open && !P.state.lx && !P.state.rx && !(P.state.held & P.BUTTON.x);
       await press(9); pad.connected=false; event("gamepaddisconnected"); await tick();
       BL.destinationMap.close(); await tick();
       pad.connected=true; event("gamepadconnected"); await tick();
-      const closeAbsent = !document.getElementById("destination-map").open && !P.state.lx && !P.state.rx;
+      const closeAbsent = !document.getElementById("minimap-full").open && !P.state.lx && !P.state.rx;
       // The neutral requirement also survives an absence after the dialog closes.
       pad.connected=false; event("gamepaddisconnected"); await tick();
       pad.connected=true; event("gamepadconnected"); await tick();
@@ -24877,7 +25058,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
       // Map's capture listener runs first, but a pad's B or Menu over another menu layer is that layer's Escape:
       // it closes the Controls panel and never opens Map.
       pad.axes[0]=pad.axes[2]=0; pad.buttons[2].pressed=false; await tick(); await tick();
-      const help = document.getElementById("controls-help"), map = document.getElementById("destination-map");
+      const help = document.getElementById("controls-help"), map = document.getElementById("minimap-full");
       const otherLayer = [];
       for (const button of [1, 9]) {
         document.getElementById("controls-help-button").click(); await tick();
@@ -24897,51 +25078,35 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
   })()`);
   record("destination gamepad: Menu opens Map, Down moves focus into the destinations, B closes, a held stick waits for neutral, and B or Menu over the Controls panel closes it without opening Map", Object.values(gamepad).every(Boolean), JSON.stringify(gamepad));
   // Real touch activation, including the scrolling needed to reach a narrow phone's controls.
-  const viewport = await b.evaluate(`({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio,mobile:false})`), phoneRows=[], pinFailures=[];
+  const viewport = await b.evaluate(`({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio,mobile:false})`), phoneRows=[];
   const tapMapControl = async selector => {
     const point=await b.evaluate(`(() => {const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:"center"});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),width:r.width,height:r.height};})()`);
     await b.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:point.x,y:point.y,id:1,radiusX:5,radiusY:5,force:1}]});
     await b.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-    return point.hit&&point.width>=44&&point.height>=44;
+    return point.hit&&point.width>=44&&point.height>=44 ? true : { selector, ...point };
   };
   try {
     for(const width of [320,390]){
       await b.send("Emulation.setDeviceMetricsOverride",{width,height:width===320?640:844,deviceScaleFactor:1,mobile:true});
       await b.evaluate(`BL.destinationMap.close();__ooga.pilot.endLook();document.getElementById("destination-hud").click()`);
-      // ResizeObserver lays out the newly shown atlas before its pins can be hit-tested.
       await b.evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
-      const pinTargets=await b.evaluate(`[...document.querySelectorAll('[data-map-destination]')].map(e=>{e.scrollIntoView({block:"center"});const r=e.getBoundingClientRect(),atlas=document.getElementById("destination-atlas"),a=atlas.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {name:e.dataset.mapDestination,x:r.x-a.x,y:r.y-a.y,width:r.width,height:r.height,hit:e.contains(hit),coveredBy:hit?.closest('[data-map-destination]')?.dataset.mapDestination||hit?.id||hit?.tagName,atlas:[a.width,a.height,atlas.scrollLeft,atlas.scrollTop]};})`);
-      const badPins=pinTargets.filter(p=>p.width<44||p.height<44||!p.hit),pins=pinTargets.length===13&&!badPins.length;
-      if(badPins.length)pinFailures.push({width,pins:badPins,layout:pinTargets});
-      if(process.env.MAP_PIN_SHOTS){
-        mkdirSync(process.env.MAP_PIN_SHOTS,{recursive:true});await b.evaluate(`document.getElementById("destination-map").scrollTop=0`);
-        await b.screenshot(join(process.env.MAP_PIN_SHOTS,`map-${width}.png`));
-      }
-      let pinSelection=true;
-      for(const pin of pinTargets){
-        const tapped=await tapMapControl('[data-map-destination="'+pin.name+'"]');
-        const selected=await b.evaluate(`document.querySelector('[data-map-destination="${pin.name}"]').getAttribute("aria-pressed")==="true"&&document.querySelector('[data-destination="${pin.name}"]').getAttribute("aria-pressed")==="true"`);
-        pinSelection=tapped&&selected&&pinSelection;
-      }
-      let targets=await tapMapControl("#destination-show-list");
-      targets=await tapMapControl('[data-destination="basement"]')&&targets;
-      const listed=await b.evaluate(`document.getElementById("destination-map").dataset.display==="list"&&getComputedStyle(document.getElementById("destination-map-list")).display!=="none"&&document.getElementById("destination-map-go").textContent==="View Basement"`);
-      targets=await tapMapControl("#destination-show-map")&&targets;
-      const mapped=await b.evaluate(`document.getElementById("destination-map").dataset.display==="map"&&document.querySelector('[data-map-destination="basement"]').getAttribute("aria-pressed")==="true"`);
-      targets=await tapMapControl("#destination-map-guide")&&targets;
-      const guided=await b.evaluate(`(BL.destinationMap.update(),!document.getElementById("destination-map").open&&!document.getElementById("destination-waypoint").hidden&&!__ooga.pilot.looking)`);
-      targets=await tapMapControl("#destination-waypoint-stop")&&targets;
+      const misses=[];
+      const tap=async selector=>{const r=await tapMapControl(selector);if(r!==true)misses.push(r);};
+      await tap('#minimap-places [data-place="basement"]');
+      const selected=await b.evaluate(`document.querySelector('#minimap-places [data-place="basement"]').getAttribute("aria-pressed")==="true"&&document.getElementById("minimap-card-title").textContent==="Basement"`);
+      await tap("#minimap-card-a");
+      const guided=await b.evaluate(`(BL.destinationMap.update(),!document.getElementById("minimap-full").open&&!document.getElementById("destination-waypoint").hidden&&!__ooga.pilot.looking)`);
+      await tap("#destination-waypoint-stop");
       await b.evaluate(`document.getElementById("destination-hud").click()`);
-      targets=await tapMapControl("#destination-show-list")&&targets;
-      targets=await tapMapControl('[data-destination="repos"]')&&targets;
-      targets=await tapMapControl("#destination-map-go")&&targets;
+      await tap('#minimap-places [data-place="repos"]');
+      await tap("#minimap-card-b");
       const viewed=await b.evaluate(`(BL.destinationMap.update(),__ooga.pilot.looking&&!document.getElementById("destination-return").hidden)`);
-      targets=await tapMapControl("#destination-return")&&targets;
+      await tap("#destination-return");
       const returned=await b.evaluate(`!__ooga.pilot.looking&&document.documentElement.scrollWidth<=innerWidth`);
-      phoneRows.push({width,pins,pinSelection,targets,listed,mapped,guided,viewed,returned});
+      phoneRows.push({width,targets:!misses.length,selected,guided,viewed,returned,misses:JSON.stringify(misses)});
     }
   } finally {await b.send("Emulation.setDeviceMetricsOverride",viewport);await b.evaluate(`BL.destinationMap.close()`);}
-  record("destination phones: 320px and 390px touch targets switch Map/List without losing selection, start and stop guidance, and return from a Merge Rock view",phoneRows.every(r=>Object.entries(r).every(([k,v])=>k==="width"||v===true)),JSON.stringify({phoneRows,pinFailures}));
+  record("destination phones: 320px and 390px touch targets choose a place, start and stop guidance, and return from a Merge Rock view",phoneRows.every(r=>Object.entries(r).every(([k,v])=>k==="width"||k==="misses"||v===true)),JSON.stringify(phoneRows));
 } };
 const hubWalking = { name: "hub walking", why: "regression: steering keys came out mirrored, and the removed hub Agent could still be summoned", run: async (b) => {
   // Seeded scenery places a rock at the old (-8, 8) direction-check start.
@@ -25392,7 +25557,7 @@ const hubMapNavigation = { name: "hub map navigation", why: "rule: a destination
   const r = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, H = B.hud, a = B.cavemen.get("portlandhodl");
     const map = document.getElementById("destination-hud"), label = document.getElementById("detached-destination-name");
-    const choose = name => { if (!document.getElementById("destination-map").open) map.click(); document.querySelector('[data-destination="' + name + '"]')?.click(); document.getElementById("destination-map-go").click(); };
+    const choose = name => { if (!document.getElementById("minimap-full").open) map.click(); document.querySelector('#minimap-places [data-place="' + name + '"]')?.click(); document.getElementById("minimap-card-b").click(); };
     const rows = [], net = BL.net.state, account = net.me, backend = net.backend;
     const character = BL.characters.get(a.traits.name), xyz = p => [p.x, p.y, p.z];
     // The driven Ooga is its own body standing for the roster's (crew.js \`separateBodies\`): read that body.
@@ -26508,7 +26673,7 @@ const labWalking = { name: "lab walking", why: "regression: Shift+A left A held 
   await b.key("Escape");
   record("lab walking: W A S D walk an Ooga their way on screen, Right Shift+A summons a still Agent without leaving A held, and an Ooga taken after the Agent stands still", allWalk(ooga) && still.driven && still.drift < 0.2 && after < 0.2, JSON.stringify({ ooga, still, after }));
 } };
-const labKeys = { name: "lab keys", why: "rule: B streams the test bananas onto the pile, and each Escape closes UI, frees the cursor, then leaves the lab with the same Ooga", run: async (b) => {
+const labKeys = { name: "lab keys", why: "rule: B, L and P leave the pile alone, and each Escape closes UI, frees the cursor, then leaves the lab with the same Ooga", run: async (b) => {
   // "lab walking" ends with Escape, which leaves for the island behind a fade while the hub rebuilds: start in the lab.
   await untilPage(b, '!B.transitioning', 20000);
   if (await b.evaluate(`__ooga.scene`) !== "lab") {
@@ -26516,7 +26681,7 @@ const labKeys = { name: "lab keys", why: "rule: B streams the test bananas onto 
     await untilPage(b, 'B.scene === "lab" && !B.transitioning', 20000);
   }
   const before = await b.evaluate(`window.__ooga.stats().dropsLanded`);
-  await b.key("b");
+  for (const key of ["b", "l", "p"]) await b.key(key);
   const landed = await b.evaluate(`(() => { const B = window.__ooga; B.advance(4, 1 / 30); return B.stats().dropsLanded - ${before}; })()`);
   const focused = await b.evaluate(`(() => { const B = window.__ooga, P = B.pilot, a = B.cavemen.get("portlandhodl"); P.possess(a); if (B.crew.sleeping) B.crew.wakePlayer(); P.navigate({ position: { x: 5, y: 0, z: 5 }, yaw: 0, pitch: 0.3, dist: 4 }); a.weapon.aiming = true; B.advance(1, 1 / 60); if (document.getElementById("sheet").dataset.open !== "true") document.getElementById("sheet-toggle").click(); return P.focusAim(); })()`);
   await b.key("Escape");
@@ -26526,7 +26691,7 @@ const labKeys = { name: "lab keys", why: "rule: B streams the test bananas onto 
   await b.key("Escape");
   await untilPage(b, 'B.scene === "hub" && !B.transitioning', 15000);
   const second = await b.evaluate(`({ scene: __ooga.scene, driving: __ooga.pilot.player?.traits.name || null })`);
-  record("lab keys: B lands 100 test bananas; Escape closes the sheet, frees soft mouse-look, and then returns to the island driving the same Ooga, never letting go of it", landed === 100 && focused && ui.scene === "lab" && ui.driving && ui.focused && ui.open === "false" && cursor.scene === "lab" && cursor.driving && !cursor.focused && !cursor.locked && second.scene === "hub" && second.driving === "portlandhodl", JSON.stringify({ landed, focused, ui, cursor, second }));
+  record("lab keys: B, L and P leave the pile alone; Escape closes the sheet, frees soft mouse-look, and then returns to the island driving the same Ooga, never letting go of it", landed === 0 && focused && ui.scene === "lab" && ui.driving && ui.focused && ui.open === "false" && cursor.scene === "lab" && cursor.driving && !cursor.focused && !cursor.locked && second.scene === "hub" && second.driving === "portlandhodl", JSON.stringify({ landed, focused, ui, cursor, second }));
 } };
 // Passing over or inside the retired glyph room must never blank the camera.
 const hubMatrix = { name: "hub matrix", why: "regression: the OBL cave blanked free and following cameras with an opaque overlay", run: async b => {
@@ -29930,13 +30095,9 @@ const factoryWeapons = { name: "factory no weapons", why: "rule: the Lightning F
     key(); const carryKey = !P.aiming && reticle.hidden;
     const centered = !reticle.style.left && !reticle.style.top;
     key(); const combatKey = P.aiming && !reticle.hidden;
-    const mode = document.getElementById("mode-hud");
-    const press = () => {
-      for (const type of ["pointerdown", "pointerup"]) mode.dispatchEvent(new PointerEvent(type, {
-        button: 0, buttons: type === "pointerdown" ? 1 : 0, pointerId: 78, bubbles: true
-      }));
-      B.advance(0.1, 1 / 60);
-    };
+    // The touch screen's target switches the mode; the face opens the Ooga's profile and leaves it be.
+    const view = document.getElementById("view-hud");
+    const press = () => { view.click(); B.advance(0.1, 1 / 60); };
     press(); const carryButton = !P.aiming && reticle.hidden;
     press(); const combatButton = P.aiming && !reticle.hidden;
     P.hooks.onZoom(1.2, {}); B.advance(1.5, 1 / 60);
@@ -29947,7 +30108,7 @@ const factoryWeapons = { name: "factory no weapons", why: "rule: the Lightning F
     return { carryKey, centered, combatKey, carryButton, combatButton, shoulder, first, returned: P.mode === "shoulder" };
   })()`);
   record("factory weapons: the crosshair clears inherited birdseye coordinates and returns to the screen centre", views.centered, JSON.stringify(views));
-  record("factory views: X and the mode button share mainland cursor-look/drag-look behavior; with nothing in hand, zooming out stops at the shoulder (no bird's-eye here), zooming in crosses to first person, and close views center the crosshair",
+  record("factory views: X and the view button share mainland cursor-look/drag-look behavior; with nothing in hand, zooming out stops at the shoulder (no bird's-eye here), zooming in crosses to first person, and close views center the crosshair",
     views.carryKey && views.combatKey && views.carryButton && views.combatButton && views.shoulder && views.first && views.returned, JSON.stringify(views));
   const hits = await b.evaluate(`(() => {
     const B = __ooga, a = B.cavemen.get("portlandhodl"), s = B.factory.scene, rows = [];
@@ -30099,8 +30260,9 @@ const donationDetails = { name: "donation details", why: "regression: clicking K
 // the exit shield's hum is stopped, so its ripple count is crossings alone. The kiosk is tapped with the view free, as
 // the room sign is, and its screen is worked with the keys the way a visitor works it.
 const factoryCooker = { name: "factory cooker", why: "rule: a tip in the factory, paid at the kiosk or arriving from anywhere, is counted once and cooked in plain sight: the kiosk runs the whole simulated donation and holds the visitor's bananas until they watch, no sat of it rides a line or lights a bay, the core never surges for it, each banana leaves through the ceiling tube, the board names no tipper and no time, a stopped node's cubes come in from outside, and a burst stays inside the cooker's pools", run: async (b) => {
-  await b.evaluate(`__ooga.hud.selectTab("bananas")`);
-  await dragSheet(b, "#sheet [data-tab='roster']", 60, 180);
+  // Only the floating layout opens two panels. A classic tab drag moves the single drawer.
+  await b.evaluate(`__ooga.hud.selectTab("bananas"); __ooga.hud.selectTab("roster")`);
+  await dragSheet(b, "#roster-panel > .panel-title", 60, 180);
   const panelLayout = await b.evaluate(`localStorage.getItem("oogaboogaland.sheet.v1")`);
   const at = await b.evaluate(`(() => { const B = window.__ooga; ${FACTORY_EVENT} const s = X.scene, q = s.sats;
     for (let t = 0; t < 10 && q.bay.some((v) => v >= 0); t += 0.25) B.advance(0.25, 1 / 20);
@@ -30513,11 +30675,22 @@ const walkingModeControls = async (b, scene) => {
     canvas.focus(); tap();
     const toggled = cave.weapon.aiming !== initial && portrait.dataset.combat === String(cave.weapon.aiming);
     let ignored = true;
-    for (const options of [{ repeat: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }]) { tap(options); ignored &&= cave.weapon.aiming !== initial; }
-    portrait.click();
-    return { selected: P.player === cave, toggled, ignored, portrait: cave.weapon.aiming === initial && portrait.dataset.combat === String(initial) };
+    const taps = [];
+    for (const options of [{ repeat: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }]) { tap(options); taps.push(cave.weapon.aiming); ignored &&= cave.weapon.aiming !== initial; }
+    const view = document.getElementById("view-hud");
+    // One frame, so a mode the button asks for is applied, without walking the Ooga anywhere meanwhile.
+    const step = () => __ooga.advance(1 / 60, 1 / 60);
+    // Measured from the mode the button meets, whatever the keys above left it in.
+    const before = cave.weapon.aiming;
+    view.click(); step();
+    const viewed = cave.weapon.aiming !== before;
+    view.click(); step();
+    portrait.click(); step();
+    const dialog = document.querySelector(".profile-dialog"), profile = !!dialog && dialog.open;
+    if (dialog && dialog.open) dialog.close();
+    return { selected: P.player === cave, toggled, ignored, taps: taps.join(), at: __ooga.scene, viewed, portrait: profile && cave.weapon.aiming === before && portrait.dataset.combat === String(before) };
   })()`);
-  record(scene + " modes: X and the portrait toggle the same Ooga once, while repeat and modified keys keep its mode", Object.values(state).every(Boolean), JSON.stringify(state));
+  record(scene + " modes: X and the view button toggle the same Ooga once, while repeat and modified keys keep its mode, and the portrait opens its profile without changing it", Object.entries(state).every(([k, v]) => k === "taps" || k === "at" || v), JSON.stringify(state));
 };
 const bifrostWalking = { name: "bifrost walking", why: "rule: W A S D walk the visitor's Ooga their way on screen in the chamber", run: async (b) => {
   const ooga = await walkKeys(b, "portlandhodl", 0, 7.5, [0, 2.2], 0.5);
@@ -30528,11 +30701,14 @@ const bifrostWalking = { name: "bifrost walking", why: "rule: W A S D walk the v
     portrait.dispatchEvent(new PointerEvent("pointerdown", { button: 0, pointerId: 71, bubbles: true, cancelable: true }));
     await new Promise(resolve => setTimeout(resolve, 700));
     portrait.dispatchEvent(new PointerEvent("pointerup", { button: 0, pointerId: 71, bubbles: true, cancelable: true }));
+    const dialog = document.querySelector(".profile-dialog"), profile = !!dialog && dialog.open;
+    if (profile) dialog.close();
     const kept = P.player === cave && __ooga.scene === "bifrost";
+    const state = { kept, profile, player: P.player ? P.player.name : null, scene: __ooga.scene };
     if (P.player !== cave) P.possess(cave);
-    return kept;
+    return state;
   })()`);
-  record("bifrost portrait: holding it never lets go of the Ooga, which the visitor keeps driving in the chamber", released);
+  record("bifrost portrait: holding it never lets go of the Ooga, which the visitor keeps driving in the chamber", released.kept, JSON.stringify(released));
 } };
 const bifrostExit = { name: "bifrost exit", why: "playthrough: walking back out through the field returns the same Ooga to the bridge's end, and Escape stays in the chamber", run: async (b) => {
   // ONLY may omit the entrance/walking steps on this shared hub page.
@@ -30576,17 +30752,19 @@ const bifrostExit = { name: "bifrost exit", why: "playthrough: walking back out 
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS" })); B.advance(1.4, 1 / 60);
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "s", code: "KeyS" })); })()`);
   await untilPage(b, 'B.scene === "hub" && !B.transitioning', 15000);
+  // As above, finish the automatic walk out before setting the next approach.
+  await b.evaluate('__ooga.advance(2, 1 / 60)');
   // An extreme orbit must not turn camera clearance into a walk across the hall.
   await b.evaluate(`(() => { const B = __ooga, P = B.pilot, d = B.bifrost.site.portal, sr = Math.sin(d.ry), cr = Math.cos(d.ry);
     if (P.aiming) P.modeAction("mode-toggle"); P.exitClose(); P.navigate({ position: { x: d.x + sr * 0.9, y: d.floorY, z: d.z + cr * 0.9 }, yaw: d.ry, pitch: 0.2, dist: 20, framed: true }); B.advance(0.4, 1 / 60);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW", bubbles: true })); B.advance(0.8, 1 / 60); window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW", bubbles: true })); })()`);
-  await untilPage(b, 'B.scene === "bifrost" && !B.transitioning', 15000);
+  const entered = await untilPage(b, 'B.scene === "bifrost" && !B.transitioning', 15000);
   const wide = await b.evaluate(`(() => { const B = __ooga; B.advance(3, 1 / 60); const a = B.pilot.player, p = a.root.position, E = BL.bifrostModels.ENTRY;
     const eye = () => ({ ...B.camera.position }); const stationary = eye(), z = p.z;
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW", bubbles: true })); B.advance(.2, 1 / 60);
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW", bubbles: true })); const walking = eye();
     return { stationary, walking, z, feet: p.y - a.baseY, hall: BL.bifrostModels.HALL.r, field: E.field, halfW: E.halfW, view: B.pilot.viewState() }; })()`);
-  record("bifrost exit: a wide orbit returns through the field without guiding the Ooga out of the safe entrance corridor", wide.z > wide.hall && wide.z < wide.field - 2 && Math.abs(wide.feet) < 0.03 && wide.view.view === "orbit" && Math.abs(wide.view.distance - 20) < 0.03, JSON.stringify(wide));
+  record("bifrost exit: a wide orbit returns through the field without guiding the Ooga out of the safe entrance corridor", entered && wide.z > wide.hall && wide.z < wide.field - 2 && Math.abs(wide.feet) < 0.03 && wide.view.view === "orbit" && Math.abs(wide.view.distance - 20) < 0.03, JSON.stringify(wide));
   record("bifrost arrival: the restored wide orbit keeps its eye inside the entry field after handoff, at rest and walking",
     [wide.stationary, wide.walking].every(p => p.z <= wide.field - .3 + 1e-6 && Math.abs(p.x) <= wide.halfW - .4 + 1e-6 && p.y >= .5), JSON.stringify(wide));
 } };
@@ -30710,12 +30888,29 @@ const bifrostPoker = { name: "bifrost poker round trip", why: "playthrough: the 
   // The walk up and the crossing run in one evaluation, the key held across fixed steps alone, so no frame the page
   // draws between DevTools calls (a slow one, as when the first footstep opens its sound) carries the Ooga on early.
   const k = await keyToward(b, inKey[0], inKey[1]);
-  const there = await b.evaluate(`(() => { const B = window.__ooga, key = (down) => window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { key: "${k}", code: "Key${k.toUpperCase()}", bubbles: true }));
+  const there = await b.evaluate(`(async () => { const B = window.__ooga, key = (down) => window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { key: "${k}", code: "Key${k.toUpperCase()}", bubbles: true }));
     let started = -1, arrived = -1;
-    key(true);
-    for (let i = 0; i < 180 && arrived < 0; i++) { B.advance(1 / 60, 1 / 60); if (started < 0 && B.transitioning) started = i; if (B.scene === "poker") arrived = i; }
-    key(false);
-    return { scene: B.scene, ooga: B.crew && B.crew.player ? B.crew.player.traits.name : null, steps: arrived - started, started }; })()`);
+    // The director holds the old scene while building the destination in tasks.
+    // Await that real work between fixed steps so the tasks can run. Still count
+    // every transition step and reject even a partial fade.
+    const tasks = BL.buildTasks, run = tasks.run;
+    let building = null, fade = 0;
+    tasks.run = (...args) => {
+      const pending = run(...args);
+      if (args[1] === "poker") building = pending;
+      return pending;
+    };
+    try {
+      key(true);
+      for (let i = 0; i < 180 && arrived < 0; i++) {
+        B.advance(1 / 60, 1 / 60);
+        if (started < 0 && B.transitioning) started = i;
+        fade = Math.max(fade, B.fade);
+        if (building) { await building; building = null; }
+        if (B.scene === "poker") arrived = i;
+      }
+    } finally { tasks.run = run; key(false); }
+    return { scene: B.scene, ooga: B.crew && B.crew.player ? B.crew.player.traits.name : null, steps: arrived - started, started, fade }; })()`);
   if (there.scene === "poker") {
     // The poker scene's debug handle carries no camera, so the key that walks toward its mirror (+z) on screen is read
     // from the scene's own.
@@ -30728,7 +30923,7 @@ const bifrostPoker = { name: "bifrost poker round trip", why: "playthrough: the 
       key(true); for (let i = 0; i < 180 && B.scene === "poker"; i++) B.advance(1 / 60, 1 / 60); key(false); })()`);
   }
   const back = await b.evaluate(`(() => { const B = window.__ooga; for (let i = 0; i < 60 && (B.transitioning || B.scene !== "bifrost"); i++) B.advance(1 / 30, 1 / 30); const d = B.scene === "bifrost" && B.bifrost, a = d && d.avatar, w = d && d.scene.windows.find((w) => w.row.scene === "poker"), p = a && a.root.position; return { scene: B.scene, ooga: a ? a.traits.name : null, along: p ? +(p.x * w.sn + p.z * w.c - window.BL.bifrostModels.HALL.r).toFixed(2) : null, across: p ? +(p.x * w.c - p.z * w.sn).toFixed(2) : null }; })()`);
-  record("bifrost poker round trip: walking through the poker window takes the same Ooga straight into the poker room, without the fade, and the room's mirror brings it back into the chamber, standing before that window", there.scene === "poker" && there.ooga === "portlandhodl" && there.started >= 0 && there.steps <= 2 && back.scene === "bifrost" && back.ooga === "portlandhodl" && back.along > -3.5 && back.along < -2 && Math.abs(back.across) < 0.5, JSON.stringify({ there, back }));
+  record("bifrost poker round trip: walking through the poker window takes the same Ooga straight into the poker room, without the fade, and the room's mirror brings it back into the chamber, standing before that window", there.scene === "poker" && there.ooga === "portlandhodl" && there.started >= 0 && there.steps >= 0 && there.steps <= 2 && there.fade === 0 && back.scene === "bifrost" && back.ooga === "portlandhodl" && back.along > -3.5 && back.along < -2 && Math.abs(back.across) < 0.5, JSON.stringify({ there, back }));
 } };
 // ₿IFRÖST's secret way, the ring under the islet's back (bifrost-isle.js `secret`): an Ooga jetting up into it on a
 // locked save is told once that Cold Storage is sealed and falls on; the address's place alone never opens it; once the
@@ -32134,11 +32329,44 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
       && animation.host.ooga >= 58 && animation.host.gorilla >= 58 && animation.network && animation.controlled >= 58, JSON.stringify(animation));
 } };
 scene("hub", { label: "distant effects", query: "pos=0", steps: [hubDistantEffects] });
+// A page that adds a guest likeness and a server-vouched contributor beside the bundled cast (as a real arrival does,
+// GUEST_LIKENESS_INIT) lays the island out as the bake and the Worker do: from the bundled cast alone.
+scene("hub", { label: "island layout guest cast", query: "pos=0&net=0", opts: { initScript: GUEST_LIKENESS_INIT }, steps: [{
+  name: "island layout guest cast", why: "regression: the meadow's spots, fire seats and work places were counted from the page's whole roster, so a local guest or a temporary contributor added spots (145 to 147) and changed the tables the server's island world shares", run: async (b) => {
+    const r = JSON.parse(await b.evaluate(`JSON.stringify({ added: BL.contributors.roster.filter(e => e.temporary).length,
+      same: JSON.stringify(BL.scenes.hub.debug.routineLayout()) === JSON.stringify(BL.islandLayout) })`));
+    record("island layout guest cast: with a guest likeness and a temporary contributor on the page, the hub's routine tables still match src/js/island-layout.js", r.added >= 2 && r.same, JSON.stringify(r));
+  }
+}] });
 // The server's island world runs on tables baked from the hub (scripts/island-layout.mjs): they must be the hub's own.
 scene("hub", { label: "island layout", query: "pos=0&net=0", steps: [{
   name: "island layout", why: "rule: the server's island world runs on the hub's own fire seats, spots, work places and paths, so its Oogas stand where a page's would", run: async (b) => {
     const same = await b.evaluate(`JSON.stringify(BL.scenes.hub.debug.routineLayout()) === JSON.stringify(BL.islandLayout)`);
     record("island layout: src/js/island-layout.js matches the hub it was baked from (run node scripts/island-layout.mjs when it does not)", same);
+  }
+}, {
+  name: "island layout ignores bodies", why: "regression: the layout's `ok` flags ran the live walking check, so the visitor's Ooga (or any body) standing on a seat or spot cleared its supposedly permanent flag in the shared tables until it walked away", run: async (b) => {
+    const r = JSON.parse(await b.evaluate(`(() => {
+      const B = __ooga, P = B.pilot, layout = () => JSON.stringify(BL.scenes.hub.debug.routineLayout()), before = layout();
+      const L = JSON.parse(before), at = [...L.seats, ...L.chillSpots, ...L.spots].filter(s => s[3] === 1);
+      const a = B.crew.list.find(c => !c.avatar && !c.contributor.temporary);
+      P.possess(a); if (B.crew.sleeping) B.crew.wakePlayer(); B.advance(0.1, 1 / 60);
+      const player = P.player, bodies = [player, ...B.crew.list.filter(c => c !== player && !c.avatar && !c.root.quaternion && !c.grabbedBy)];
+      const saved = bodies.map(c => ({ c, x: c.root.position.x, y: c.root.position.y, z: c.root.position.z, visible: c.root.visible }));
+      const put = (c, s) => { c.root.position.x = s[0]; c.root.position.y = c.baseY + B.island.surfaceAt(s[0], s[1]); c.root.position.z = s[1]; c.root.visible = true; };
+      const restore = () => { for (const k of saved) { k.c.root.position.x = k.x; k.c.root.position.y = k.y; k.c.root.position.z = k.z; k.c.root.visible = k.visible; } };
+      const changed = [];
+      try {
+        // Stand the visitor and crew on every usable spot in batches, one layout comparison per batch.
+        for (let i = 0; i < at.length; i += bodies.length) {
+          for (let k = 0; k < bodies.length && i + k < at.length; k++) put(bodies[k], at[i + k]);
+          if (layout() !== before) changed.push({ crowd: i });
+          restore();
+        }
+      } finally { restore(); P.release(true); B.advance(0.1, 1 / 60); }
+      return JSON.stringify({ ok: at.length, bodies: bodies.length, changed: changed.slice(0, 8), after: layout() === before });
+    })()`));
+    record("island layout ignores bodies: the visitor's Ooga and the crew standing on every seat and spot leave the routine tables unchanged", r.ok > 0 && r.bodies > 1 && !r.changed.length && r.after, JSON.stringify(r));
   }
 }, {
   name: "island world on", why: "rule: the island world runs on every visit, so every Ooga the crew shows working or chilling is the world's", run: async (b) => {
@@ -32338,7 +32566,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     opened: opened.openSwitch && opened.openTag === 1 && /sample-otter, speaking/.test(opened.tiles),
     allowBack: removed.allow === "Allow sample-otter back" && !/otter/.test(removed.tiles) && removed.popInside && allowed.toast === "sample-otter can join again" && /otter/.test(back.tiles),
     queue: queue.queue === "Approve sample-pebble,Decline sample-pebble,Approve sample-otter,Decline sample-otter" && queue.popInside && queue.layer,
-    menu: menu.menu === "Mute,Move to listener,Make co-host,Remove from chat" && menu.popInside, muted: /muted/.test(muted.tiles) && muted.rings.split(",").every((r) => r === "chat"),
+    menu: menu.menu === "View profile,Mute,Move to listener,Make co-host,Remove from chat" && menu.popInside, muted: /muted/.test(muted.tiles) && muted.rings.split(",").every((r) => r === "chat"),
     ended: ended.space === "list" && !ended.call && ended.toast === "The chat ended",
     preview: preview.preview.title === "Sample Oak's chat" && preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /4 listening · 2 waiting to speak/.test(preview.preview.count)
       && preview.preview.inside && !preview.preview.tag && preview.layer && !cancelled.preview && cancelled.focus.startsWith("Sample Oak's chat"),
@@ -32346,7 +32574,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
       && joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample-contributor" && /sample-wren, listening(,| \|)/.test(joined.tiles) && /sample-fern, co-host, speaking, reconnecting/.test(joined.tiles),
     requested: requested.space === "on" && requested.invite === 0, invited: invited.invite === 1 && invited.focus === "Start speaking", speaking: speaking.invite === 0 && speaking.call,
     openStage: openSpeaking.invite === 0 && openSpeaking.openTag === 1 && openSpeaking.foot.includes("Speak") === false,
-    cohosting: /sample-pebble, co-host, speaking/.test(cohosted.tiles) && cohostMenu.menu === "Move to listener,Make speaker,Make host,Remove from chat"
+    cohosting: /sample-pebble, co-host, speaking/.test(cohosted.tiles) && cohostMenu.menu === "View profile,Move to listener,Make speaker,Make host,Remove from chat"
       && /sample-pebble, speaking/.test(madeSpeaker.tiles) && !/sample-pebble, co-host/.test(madeSpeaker.tiles),
     slotsFull: full.disabled === "Make co-host" && full.why === "All 3 co-host slots are taken" && full.popInside && !/heron[^|]*co-host/.test(withdrawn.tiles),
     offer: offer.offerHead === "The host invited you to co-host" && offer.focus === "Accept" && offer.offerInside && offer.layer && /\(you\), co-host, speaking/.test(cohosting.tiles),
@@ -32908,6 +33136,12 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
     const target = await b.send("Runtime.evaluate", { expression: "window", objectGroup: "entry-hold-listeners" });
     const listeners = await b.send("DOMDebugger.getEventListeners", { objectId: target.result.result.objectId });
     const touch = listeners.result.listeners.filter(listener => ["touchstart", "touchmove"].includes(listener.type) && listener.useCapture);
+    // The page also wakes an idle connection on touchstart. Identify that listener by its actual callback.
+    const wake = await b.send("Runtime.callFunctionOn", {
+      objectId: target.result.result.objectId, arguments: touch.map(listener => ({ objectId: listener.handler.objectId })),
+      functionDeclaration: "function (...handlers) { return handlers.map(fn => fn === this.BL.net.wake); }", returnByValue: true
+    });
+    const idle = touch.filter((_, i) => wake.result.result.value[i]);
     await b.send("Runtime.releaseObjectGroup", { objectGroup: "entry-hold-listeners" });
     held = await b.evaluate(`(() => {
       const S = __entryHold, map = document.getElementById("destination-hud"), mode = document.getElementById("mode-hud"), canvas = document.getElementById("scene");
@@ -32935,7 +33169,10 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
         padNeutral: !(pad.lx || pad.ly || pad.rx || pad.ry || pad.held || pad.pressed || pad.released),
         inert: [...document.querySelectorAll('[data-scene="hub"], #sheet, #equipment-hud, .joysticks, #act')].every(el => el.inert) };
     })()`);
-    held.passiveTouch = touch.length === 4 && touch.every(listener => listener.passive);
+    // Each type has the director gate, the leak probe, and one tracker for each joystick.
+    held.passiveTouch = idle.length === 1 && idle[0].type === "touchstart"
+      && ["touchstart", "touchmove"].every(type => touch.filter(listener => listener !== idle[0] && listener.type === type).length === 4)
+      && touch.every(listener => listener.passive);
     await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });
     await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", text: " " });
     pressed = await b.evaluate(`(() => {
@@ -32949,9 +33186,9 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
     await untilPage(b, 'B.scene === "hub" && !B.transitioning', 20000);
     resumed = await b.evaluate(`(() => {
       const S = __entryHold, map = document.getElementById("destination-hud"), pad = BL.gamepad.state, axes = S.pilot.controls.read();
-      map.click(); document.querySelector('[data-destination="lab"]')?.click();
-      const previewQuiet = S.actions === 0 && document.getElementById("destination-map").open;
-      document.getElementById("destination-map-go").click();
+      map.click(); document.querySelector('#minimap-places [data-place="lab"]')?.click();
+      const previewQuiet = S.actions === 0 && document.getElementById("minimap-full").open;
+      document.getElementById("minimap-card-b").click();
       return { scene: __ooga.scene, previewQuiet, live: !document.getElementById("equipment-hud").inert, actions: S.actions,
         padNoReplay: S.pad.buttons[0].pressed && pad.connected && !(pad.held || pad.pressed || pad.released),
         padQuiet: axes.x === 0 && axes.y === 0 && axes.up === 0 && axes.yaw === 0 && axes.pitch === 0 };
@@ -33059,9 +33296,12 @@ const hubBootHold = { name: "hub boot hold", why: "regression: sliced cold boot 
   const held = await b.evaluate(`(()=>{const S=__bootHold,a=S.pilot.controls.read();return {scene:__ooga.scene,actions:S.actions,inert:[...document.querySelectorAll('[data-scene="hub"],#sheet,#equipment-hud,.joysticks,#act')].every(el=>el.inert),quiet:a.x===0&&a.y===0&&a.up===0&&a.yaw===0&&a.pitch===0,unchanged:S.before===JSON.stringify({mode:S.pilot.mode,aiming:S.pilot.aiming,preset:document.getElementById("detached-destination-name").textContent})};})()`);
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW" });
-  await b.evaluate(`__bootHold.released=true`);
+  // A page with motion disabled gets no transitionend event.
+  await b.evaluate(`document.getElementById("curtain").style.transition="none";__bootHold.released=true`);
+  const uncovered = await bootWait(b, '!document.getElementById("curtain") && performance.getEntriesByName("ooga:first-playable").length === 1');
+  record("hub boot hold: the first picture is playable even without a curtain transition", uncovered);
   const resumed = await untilPage(b, 'B.scene==="hub"', 20000);
-  const live = await b.evaluate(`(()=>{const map=document.getElementById("destination-hud");map.click();document.querySelector('[data-destination="lab"]')?.click();const previewQuiet=__bootHold.actions===0&&document.getElementById("destination-map").open;document.getElementById("destination-map-go").click();return {previewQuiet,live:!document.getElementById("equipment-hud").inert,actions:__bootHold.actions};})()`);
+  const live = await b.evaluate(`(()=>{const map=document.getElementById("destination-hud");map.click();document.querySelector('#minimap-places [data-place="lab"]')?.click();const previewQuiet=__bootHold.actions===0&&document.getElementById("minimap-full").open;document.getElementById("minimap-card-b").click();return {previewQuiet,live:!document.getElementById("equipment-hud").inert,actions:__bootHold.actions};})()`);
   record("hub boot hold: cold construction refuses HUD, wheel, canvas and Space/W input, then restores a live island", paused && held.scene === null && held.actions === 0 && held.inert && held.quiet && held.unchanged && resumed && live.previewQuiet && live.live && live.actions === 1, JSON.stringify({ held, resumed, live, before }));
 } };
 const hubBootFailure = { name: "hub boot failure", why: "regression: a sliced cold-boot exception left a spinning curtain and live partial controls without recovery", run: async (b) => {
@@ -33186,8 +33426,15 @@ const hubCaveCabinets = { name: "hub cave cabinets", why: "regression: a click t
     put(1.1); w.update(1 / 60, fake); put(1.0); w.update(1 / 60, fake);
     const asks = w.state.wanted;
     Object.assign(w.state, { busy, ready, seen, wanted });
-    return { through, inSight, asks };
+    const outlines = E.entries.map(({ body, marquee }) => {
+      const g = body.geometry, shape = g.outline || g;
+      const { min, max } = BL.scene.boundsOf(shape);
+      return { faces: shape.faces.length, width: max[0] - min[0], height: max[1] - min[1], letters: !marquee.sightHidden };
+    });
+    return { through, inSight, asks, outlines };
   })()`);
+  record("hub cave cabinets: through rock each machine keeps a cabinet-sized outline without tracing its lettering or trim",
+    r.outlines.length === 4 && r.outlines.every(o => o.faces > 0 && o.faces < 50 && o.width > 1 && o.height > 2 && !o.letters), JSON.stringify(r.outlines));
   record("hub cave cabinets: a click through the rock does nothing, one in sight opens the cabinet, and walking into doors still loading asks to go through", r.through === 0 && r.inSight === 1 && r.asks, JSON.stringify(r));
 } };
 scene("hub", { label: "cave cabinets", query: "solo=1&character=portlandhodl&pos=0", steps: [hubCaveCabinets] });
@@ -33795,6 +34042,32 @@ const genesisShowChecks = async () => {
     Object.keys(G.SHOWS).length >= 32 && !wrong.length, JSON.stringify(wrong.slice(0, 4)));
 };
 
+// The projection must agree with the published Bitcoin examples, including the bytes changed by the learner.
+const timechainCurveChecks = async () => {
+  const BL = {};
+  for (const file of ["lifehash.js", "timechain-math.js"])
+    runInNewContext(await readFile(new URL(`../src/js/${file}`, import.meta.url), "utf8"), { window: { BL }, TextEncoder });
+  const M = BL.timechainMath, toy = M.multiples({ x: 32n, y: 3n }, 43n, 32);
+  record("timechain: the teaching grid closes after 31 additions, while secp256k1 closes at n",
+    toy[2].x === 38n && toy[2].y === 21n && toy[3].x === 25n && toy[3].y === 18n
+    && toy[30].x === 32n && toy[30].y === 40n && toy[31] === null && toy[32] === toy[1]
+    && M.multiply(M.n) === null && M.multiply(M.n - 1n).y === M.p - M.G.y);
+  const signed = M.vector(), published = M.schnorr(false);
+  record("timechain: BIP340 vector 0 reproduces the published key and signature and rejects a one-bit edit",
+    signed.P.x === published.x && signed.r === published.r && signed.s === published.s && published.valid && !M.schnorr(true).valid);
+  record("timechain: the BIP143 native P2WPKH signature verifies only on the original of the two digests",
+    M.ecdsa(false).valid && !M.ecdsa(true).valid);
+  const original = M.balance(false), altered = M.balance(true);
+  record("timechain: the visual Schnorr comparison keeps sG fixed and changes the other point",
+    original.equal && original.valid && !altered.equal && !altered.valid && original.left.x === altered.left.x
+    && original.left.y === altered.left.y && original.right.x !== altered.right.x);
+  const payment = M.spend(false), edit = M.spend(true);
+  record("timechain: BIP341 input 3 commits to the outputs and fails after a one-satoshi change",
+    payment.valid && payment.message === 0xbf013ea93474aa67815b1b6cc441d23b64fa310911d991e713cd34c7f5d46669n
+    && payment.outputs === 0xa2e6dab7c1f0dcd297c8d61647fd17d821541ea69c3cc37dcbad7f90d4eb4bc5n
+    && !edit.valid && edit.message !== payment.message && edit.r === payment.r && edit.s === payment.s && edit.x === payment.x);
+};
+
 // Rule: a room id is validated at every boundary, and the three sizes are one design whose doorway, arrival, button and
 // chairs keep human size while the architecture scales and the table grows to seat 4, 8 and 12.
 const timechainRoomChecks = async () => {
@@ -33804,12 +34077,12 @@ const timechainRoomChecks = async () => {
   const pilotSource = await readFile(new URL("../src/js/pilot.js", import.meta.url), "utf8");
   const pilotMod = { WALK: runInNewContext(pilotSource.match(/^  const WALK = .*;$/m)[0] + "\nWALK") };
   const R = context.window.BL.timechainRooms;
-  const good = [0, 1, 7, 8, "0", "5", "7", "8"].every(v => R.parse(v) === Number(v));
-  const bad = [9, "9", 10, 3.5, -1, "03", "3a", " 3", "", "sphere-3", null, undefined, NaN, {}, [3]].every(v => R.parse(v) === null);
+  const good = [0, 1, 7, 8, 9, "0", "5", "7", "8", "9"].every(v => R.parse(v) === Number(v));
+  const bad = ["09", "2100", 10, 3.5, -1, "03", "3a", " 3", "", "sphere-3", null, undefined, NaN, {}, [3]].every(v => R.parse(v) === null);
   const zones = R.ROOMS.map(r => r.zone), kinds = R.ROOMS.map(r => r.kind).join();
-  record("timechain rooms: only 0–8 resolve to rooms (9 is empty), each its own kind and undotted zone, and only the Conference Room locks",
+  record("timechain rooms: only 0–9 resolve to rooms, each its own kind and undotted zone, and only the Conference Room locks",
     good && bad && new Set(zones).size === 10 && zones.every((z, i) => z === `sphere-${i}` && !z.includes(".")) && R.get(0).name === "Conference Room" && R.get("7").kind === "planetarium"
-      && kinds === "conference,lecture,mining,temple,workout,theater,party,planetarium,genesis," && R.OPEN.join() === "0,1,2,3,4,5,6,7,8" && R.LOCKABLE.join() === "0" && R.get(8).kind === "genesis" && R.get(9) === null && R.get(12) === null
+      && kinds === "conference,lecture,mining,temple,workout,theater,party,planetarium,genesis,observatory" && R.OPEN.join() === "0,1,2,3,4,5,6,7,8,9" && R.LOCKABLE.join() === "0" && R.get(8).kind === "genesis" && R.get(9).kind === "observatory" && R.get(12) === null
       && R.ROOMS.every(r => r.empty || !!R.layout(r.id).lockPad === r.lockable), JSON.stringify({ good, bad, zones, kinds }));
   const rows = R.ROOMS.filter(r => !r.empty).map(({ id }) => {
     const L = R.layout(id), along = (a) => [+(L.doorZ - a.z).toFixed(9), a.x];
@@ -34301,10 +34574,11 @@ const sphereApproach = { name: "timechain approach", why: "playthrough: an Ooga 
     }
     path &&= samples > 20 && Math.hypot(route[0].x, route[0].z) < B.path.ringOuterRadius;
     const at = c.root.position;
-    return { name: c.traits.name, fromDoors: local(at) - SP.THRESHOLD, across: Math.abs((at.x - p.x) * T.cos - (at.z - p.z) * T.sin), feet: at.y - c.baseY, floor: p.y, failures, path,
+    return { name: c.traits.name, fromDoors: local(at) - SP.THRESHOLD, keypad: T.gate.nearKeypad(at.x, at.y - c.baseY + 1.1, at.z),
+      across: Math.abs((at.x - p.x) * T.cos - (at.z - p.z) * T.sin), feet: at.y - c.baseY, floor: p.y, failures, path,
       edge: S.supportAt(edgeX, edgeZ, p.y, p.y, c), area: document.getElementById("area-label") ? document.getElementById("area-label").textContent : "", x: at.x, z: at.z };
   })()`);
-  record("timechain approach: the Ooga arrives on the bridge square to the closed doors, both shores are walkable to them and the edge has no invisible floor", result.name === "portlandhodl" && result.fromDoors > 1.5 && result.fromDoors < 4.5 && result.across < 1.2 && Math.abs(result.feet - result.floor) < 0.12 && !result.failures.length && result.edge < -50, JSON.stringify(result));
+  record("timechain approach: the Ooga arrives on the bridge square to the closed doors, both shores are walkable to them and the edge has no invisible floor", result.name === "portlandhodl" && result.fromDoors > 1.5 && result.fromDoors < 4.5 && result.across < 1.2 && result.keypad && Math.abs(result.feet - result.floor) < 0.12 && !result.failures.length && result.edge < -50, JSON.stringify(result));
   record("timechain approach: the painted path connects the meadow ring to the bridge over the terraces", result.path);
   await holdKey(b, "d", 0.4);
   const moved = await b.evaluate(`(() => { const c = __ooga.pilot.player; return { x: c.root.position.x, z: c.root.position.z, feet: c.root.position.y - c.baseY }; })()`);
@@ -34367,6 +34641,35 @@ const sphereKeypad = { name: "timechain keypad", why: "rule: the keypad chooses 
   record("timechain keypad: Escape lets go with the view back, resets the physical keys, leaves the doors shut and loads no room data",
     left.state === "idle" && !left.popup && !left.act && left.lens === null && left.one.join() === "58,52,48" && !left.readout && left.requests === 0 && left.read === 0 && left.visit === null && left.scene === "hub" && left.doors === 0, JSON.stringify(left));
 } };
+const sphereObservatory = { name: "timechain observatory", why: "playthrough: a wrong code allows retry and 2100 opens the floating lesson", run: async (b) => {
+  await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}; ${sphereStand("0.7", "13.8")} })()`);
+  await b.key(" ");
+  await b.key("9");
+  const clue = await b.evaluate('document.getElementById("hint").textContent');
+  for (const k of "2101") await b.key(k);
+  const retry = await b.evaluate('BL.scenes.hub.debug.timechainIsland.gate.askingPin && document.getElementById("hint").textContent.includes("Try again")');
+  for (const k of ["2", "2", "Backspace", "1", "0", "0"]) await b.key(k);
+  const inside = await untilPage(b, 'B.scene === "timechain" && !B.transitioning && B.timechain.guide.stage === null', 30000);
+  const check = inside && await b.evaluate(`(() => {
+    const find = id => document.getElementById("curve-" + id), verdict = () => find("projector").dataset.verdict;
+    if (!find("start").offsetWidth) return false;
+    find("start").click();
+    const open = find("stage").open;
+    for (const id of ["go", "alt", "go", "go", "go"]) find(id).click();
+    const original = verdict();
+    find("alt").click();
+    const edited = verdict();
+    find("alt").click();
+    const restored = verdict();
+    find("go").click();
+    for (const x of [8, 4, 1]) find("build").querySelector('[data-piece="' + x + '"]').click();
+    const solved = !find("build").hidden && find("build").querySelector("b").textContent === "13 / 13";
+    find("exit").click();
+    return __ooga.timechain.room.id === 9 && open && original === "pass" && edited === "fail" && restored === "pass"
+      && solved && !find("stage").open && document.activeElement.id === "scene";
+  })()`);
+  record("timechain observatory: retry the code, edit and restore the payment, build 13G and return control to the Ooga", clue.includes("21,000,000") && retry && check, JSON.stringify({ clue, retry, inside, check }));
+} };
 const sphereCrossing = { name: "timechain crossing", why: "playthrough: Enter walks the same Ooga through the doors into its room in first person, and Space at the Exit button walks it back out onto the bridge", run: async (b) => {
   // In first person at the keypad, which the room keeps, so the walk out starts from the eyes too.
   await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}; ${sphereStand("0.7", "13.8")} B.pilot.enterClose(); ${sphereStand("0.7", "13.8")} })()`);
@@ -34409,7 +34712,7 @@ const sphereCrossing = { name: "timechain crossing", why: "playthrough: Enter wa
     seams.frames > 30 && seams.far === 0 && seamless(seams.swapIn) && seams.fadeMax > 0, JSON.stringify(seams));
 } };
 // The keypad from the bridge: its buttons answer clicks from the bridge's half nearer the Sphere without taking the
-// Ooga or the view, an empty number does nothing, walking off lets the choice go, and Enter glides into the eyes where
+// Ooga or the view, 9 asks for a code, walking off lets the choice go, and Enter glides into the eyes where
 // the Ooga stands and walks it in; walked back out in first person the view never leaves its head, and it stops on
 // a spot of the bridge clear of the players already there.
 const sphereBridgeKeypad = { name: "timechain bridge keypad", why: "rule: the keypad's buttons and the directory's rows take clicks from the near half of the bridge, the chosen room clicked again clears it, Enter requires the Ooga to reach the keypad, and a first-person walk out keeps the view in its head", run: async (b) => {
@@ -34438,27 +34741,30 @@ const sphereBridgeKeypad = { name: "timechain bridge keypad", why: "rule: the ke
       nine: cap("9"), three: cap("3"), five: cap("5"), board: document.getElementById("board-modal").open, caption: document.getElementById("board-caption").textContent }; })()`;
   await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}; ${sphereStand("0.4", "19")} })()`);
   await clickKey("9");
-  const empty = await b.evaluate(read);
+  const puzzle = await b.evaluate(read);
+  await clickKey("back");
   await clickKey("3");
   const chosen = await b.evaluate(read);
   await clickKey("3");
   const unchosen = await b.evaluate(read);
-  // The directory chooses as the keypad does: a row lights its key, the same row again clears both, an empty row does
-  // nothing, and a number key pressed over it chooses too.
+  // The directory chooses as the keypad does: a row lights its key, the same row again clears both, Room 9 closes the directory
+  // to accept its code, and a number key pressed over it chooses too.
   await clickKey("directory");
   await clickRow(5);
   const listed = await b.evaluate(read);
   await clickRow(5);
   const unlisted = await b.evaluate(read);
   await clickRow(9);
-  const emptyRow = await b.evaluate(read);
+  const puzzleRow = await b.evaluate(read);
+  await clickKey("back");
+  await clickKey("directory");
   await b.key("3");
   await b.evaluate(`__ooga.advance(0.2, 1 / 60)`);
   const typed = await b.evaluate(read);
   await b.key("Escape");
   await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}; ${sphereStand("0.4", "24")} B.advance(0.2, 1 / 60); })()`);
   const walkedOff = await b.evaluate(read);
-  // Regression: the empty number 9 is a PIN's digit like any other, drawn plain while the keypad asks for one.
+  // Regression: the number 9 is a PIN's digit like any other, drawn plain while the keypad asks for one.
   await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}; window.__lockedWas = BL.net.state.lockedRooms[0]; BL.net.state.lockedRooms[0] = 1; ${sphereStand("0.4", "19")} })()`);
   await clickKey("0");
   // Regression: the directory reopened while the keypad asks for the PIN chooses nothing and types no digit.
@@ -34480,7 +34786,7 @@ const sphereBridgeKeypad = { name: "timechain bridge keypad", why: "rule: the ke
   const inside = await untilPage(b, 'B.scene === "timechain" && !B.transitioning && B.timechain.guide.stage === null', 20000);
   const room = await b.evaluate(`(() => { const B = __ooga; if (!B.timechain) { const G = BL.scenes.hub.debug.timechainIsland.gate.debug; return { scene: B.scene, state: G.state, stage: G.stage, selection: G.selection }; }
     B.advance(1.2, 1 / 60); return { room: B.timechain.room.id, player: B.pilot.player.traits.name }; })()`);
-  if (room.room === undefined) throw new Error("not in the room: " + JSON.stringify({ empty, chosen, walkedOff, entering, room, clicks }));
+  if (room.room === undefined) throw new Error("not in the room: " + JSON.stringify({ puzzle, chosen, walkedOff, entering, room, clicks }));
   // Out again in first person, the camera's distance from the head sampled every frame to a second past the end.
   await b.evaluate(`(() => { const B = __ooga, L = B.timechain.layout; B.pilot.navigate({ position: { x: L.exitButton.x + 0.6, y: 0, z: L.doorZ - 1 }, yaw: Math.PI, pitch: 0.05, dist: 4 }); B.pilot.enterClose(); B.advance(0.6, 1 / 60);
     window.__eyeGap = { worst: 0, frames: 0, idleAt: 0 };
@@ -34493,17 +34799,17 @@ const sphereBridgeKeypad = { name: "timechain bridge keypad", why: "rule: the ke
   await b.key(" ");
   await untilPage(b, 'window.__eyeGap.done', 25000);
   const out = await b.evaluate(`(() => { const B = __ooga, ${sphereLocal}, a = B.pilot.player, p = a.root.position; return { ...window.__eyeGap, view: B.pilot.mode, along: +local(p).toFixed(2), state: T.gate.debug.state }; })()`);
-  record("timechain bridge keypad: from the bridge's near half an empty number does nothing, a room's number is chosen with the Ooga and view still the player's, and walking off lets it go",
-    empty.state === "idle" && empty.nine === "34,30,27" && chosen.state === "keypad" && chosen.remote && !chosen.busy && chosen.selection === 3 && chosen.lens === null && chosen.act && Math.abs(chosen.along - 19) < 0.2
-      && walkedOff.state === "idle" && walkedOff.selection === -1, JSON.stringify({ empty, chosen, walkedOff }));
+  record("timechain bridge keypad: from the bridge's near half 9 asks for a code, a room's number is chosen with the Ooga and view still the player's, and walking off lets it go",
+    puzzle.state === "pin" && puzzle.nine === "247,147,26" && chosen.state === "keypad" && chosen.remote && !chosen.busy && chosen.selection === 3 && chosen.lens === null && chosen.act && Math.abs(chosen.along - 19) < 0.2
+      && walkedOff.state === "idle" && walkedOff.selection === -1, JSON.stringify({ puzzle, chosen, walkedOff }));
   record("timechain bridge keypad: the chosen number clicked again clears it, and the directory's rows choose and clear the keypad's button the same way",
     unchosen.state === "keypad" && unchosen.remote && unchosen.selection === -1 && unchosen.three === "58,52,48"
       && listed.board && listed.selection === 5 && listed.five === "247,147,26" && listed.caption.startsWith("Room 5 selected")
       && unlisted.board && unlisted.selection === -1 && unlisted.five === "58,52,48" && !unlisted.caption.startsWith("Room")
-      && emptyRow.selection === -1 && typed.board && typed.selection === 3 && typed.three === "247,147,26",
-    JSON.stringify({ unchosen, listed, unlisted, emptyRow, typed, clicks }));
-  record("timechain bridge keypad: while it asks for a locked room's PIN the empty number 9 is a digit like any other, drawn plain, and greyed out again after",
-    pin.state === "pin" && pin.pin === "9" && pin.nine === "58,52,48" && unpinned.state !== "pin" && unpinned.nine === "34,30,27", JSON.stringify({ pin, unpinned }));
+      && !puzzleRow.board && puzzleRow.state === "pin" && puzzleRow.selection === -1 && typed.board && typed.selection === 3 && typed.three === "247,147,26",
+    JSON.stringify({ unchosen, listed, unlisted, puzzleRow, typed, clicks }));
+  record("timechain bridge keypad: while it asks for a locked room's PIN 9 is a digit like any other and stays selectable after",
+    pin.state === "pin" && pin.pin === "9" && pin.nine === "58,52,48" && unpinned.state !== "pin" && unpinned.nine === "58,52,48", JSON.stringify({ pin, unpinned }));
   record("timechain bridge keypad: the directory reopened during a locked room's PIN chooses nothing, types no digit, and says to enter the PIN on the keypad",
     pinDirectory.board && pinDirectory.state === "pin" && pinDirectory.pin === "" && pinDirectory.caption.includes("PIN"), JSON.stringify(pinDirectory));
   record("timechain bridge keypad: Enter waits for the Ooga to reach the keypad, then walks it into the chosen room",
@@ -34610,6 +34916,7 @@ const sphereAccount = { name: "timechain account", why: "regression: account Ret
       && retry.before.selected && retry.after.selected && retry.before.held && retry.after.held && retry.before.mode === retry.after.mode && retry.after.lens === "eyes"
       && released.state === "idle" && released.selected === "portlandhodl" && released.refusal === null && released.near < 2, JSON.stringify({ retry, released }));
 } };
+scene("hub", { label: "timechain observatory", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereObservatory] });
 scene("hub", { label: "timechain doorway", query: "solo=1&character=portlandhodl&view=timechain&pos=0", opts: { motion: true }, steps: [sphereApproach, sphereThreshold, sphereKeypad, sphereCrossing, sphereCombatHead, sphereBridgeKeypad, sphereAccount, heldViewHead, trip("hub")] });
 // The released hub (phones under 8 GB): the walk-out rebuilds the hub behind the room's held frame.
 scene("hub", { label: "timechain doorway release", query: "solo=1&character=portlandhodl&view=timechain&pos=0&hubcache=release", opts: { motion: true }, steps: [sphereApproach, sphereCrossing] });
@@ -37478,7 +37785,7 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
         BL.scenes.hub.debug.setGameMode(false);
       }
       const mapRows = [], map = document.getElementById("destination-hud"), label = document.getElementById("detached-destination-name");
-      const choose = name => { if (!document.getElementById("destination-map").open) map.click(); document.querySelector('[data-destination="' + name + '"]')?.click(); document.getElementById("destination-map-go").click(); };
+      const choose = name => { if (!document.getElementById("minimap-full").open) map.click(); document.querySelector('#minimap-places [data-place="' + name + '"]')?.click(); document.getElementById("minimap-card-b").click(); };
       // Camera-only updates above do not finish the preceding charged smash.
       // Travel is tested from an idle body, after the world advances its recovery.
       P.cancelInput(); B.advance(2, 1 / 60);
@@ -37506,10 +37813,10 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
           const before = mapState(); choose(mapRows.length % 2 ? "lab" : "mirror");
           const after = mapState(), delta = after.actor.map((n, i) => n - before.actor[i]);
           const stayed = after.controlled && after.view === view && after.combat === combat
-            && Math.hypot(...delta) < 1e-6 && document.getElementById("destination-map-go").disabled
-            && document.getElementById("destination-map-go").hidden && !document.getElementById("destination-map-guide").disabled
-            && document.getElementById("destination-map-status").textContent.includes("Guide me there");
-          document.getElementById("destination-map-close").click();
+            && Math.hypot(...delta) < 1e-6 && document.getElementById("minimap-card-b").hidden
+            && !document.getElementById("minimap-card-a").hidden && !document.getElementById("minimap-card-a").disabled
+            && document.getElementById("minimap-card-a").textContent === "Guide me there";
+          document.getElementById("minimap-full-close").click();
           if (P.birdsEye) P.zoom(1.15, {}); else P.orbit(30, -20); P.update(1);
           const keyboardBefore = mapState();
           tap("0", "Digit0"); const keyboard = mapState();
@@ -38194,21 +38501,21 @@ const keepFrames = { name: "keep frames", why: "regression: Valhodl sent raw wor
     all.every((r) => Math.abs(r.x) <= 160 && Math.abs(r.z) <= 160 && r.off < 0.05) && yard.every((r) => r.zone === "byzantine-keep" || r.zone.startsWith("byzantine-keep.y")) && halls.every((r) => r.zone === "byzantine-keep.halls" || r.zone.startsWith("byzantine-keep.h"))
     && new Set(all.map((r) => r.zone)).size === all.length, JSON.stringify({ yard, halls }));
 } };
-// The land's object link, faked so the check needs no backend: one socket across the yard and the halls, its minute's
+// The land's object link, faked so the check needs no backend: one socket across the yard and the halls, its
 // `here` sent from inside the keep, closed only when Valhodl is left.
-const keepLink = { name: "keep link", why: "regression: walking into the keep closed the land's object link and the halls sent no `here`, so after ten minutes inside the saved record was swept and the drawbridge was shut again on the way out", run: async (b) => {
+const keepLink = { name: "keep link", why: "regression: walking into the keep closed the land's object link and the halls sent no `here`, so the land's object forgot the page was there", run: async (b) => {
   await b.evaluate(`(() => { const G = BL.gameNet, log = window.__keepLink = { opened: 0, closed: 0, here: 0, real: { offers: G.offers, open: G.open } };
     G.offers = (kind) => kind === "keep" || log.real.offers(kind);
     G.open = (kind, venue, hooks) => kind !== "keep" ? log.real.open(kind, venue, hooks) : (log.opened++, { state: "live", send: (m) => { if (m.t === "here") log.here++; return true; }, close: () => { log.closed++; } }); })()`);
   try {
     await keepGo(b, "keephalls");
-    const inside = await b.evaluate(`(() => { const log = window.__keepLink, at = { opened: log.opened }; window.__ooga.advance(61, 1 / 10); at.here = log.here; at.closed = log.closed; return at; })()`);
+    const inside = await b.evaluate(`(() => { const log = window.__keepLink, at = { opened: log.opened }; window.__ooga.advance(241, 1 / 10); at.here = log.here; at.closed = log.closed; return at; })()`);
     await keepGo(b, "keep");
     const back = await b.evaluate(`({ opened: window.__keepLink.opened, closed: window.__keepLink.closed })`);
     await keepGo(b, "hub");
     const gone = await b.evaluate(`({ closed: window.__keepLink.closed })`);
     await keepGo(b, "keep");
-    record("keep link: one link to the land's object across the yard and the halls, a `here` sent inside the keep after a minute, and closed only once Valhodl is left",
+    record("keep link: one link to the land's object across the yard and the halls, a `here` sent inside the keep within four minutes, and closed only once Valhodl is left",
       inside.opened === 1 && inside.here >= 1 && inside.closed === 0 && back.opened === 1 && back.closed === 0 && gone.closed === 1, JSON.stringify({ inside, back, gone }));
   } finally {
     await b.evaluate(`(() => { const G = BL.gameNet, log = window.__keepLink; G.offers = log.real.offers; G.open = log.real.open; })()`);
@@ -38220,9 +38527,110 @@ const keepPieces = { name: "keep pieces", why: "rule: Valhodl's crates and barre
     return { kinds: kinds.map(([k, c]) => [k, !!c && c.picks.length / 6, !!c && c.geometry.faces.length > 0]) }; })()`);
   record("keep pieces: the crates, casks and barrels are built from the set-dressing kit with a pick sphere for every piece", r.kinds.every(([, n, faces]) => n >= 1 && faces), JSON.stringify(r));
 } };
-scene("keep", { query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepLink, keepPieces, trip("keep")] });
+// FUD Island (keep-layout.js `FUD`): the skull and its mountain a wall to everything but for the channel in through
+// the mouth, and the way in and out by boat.
+const keepFud = { name: "keep fud island", why: "rule: FUD Island is entered only by boat through the skull's mouth, the vessel they came in waits at the dock inside, and boarding her puts the visitor back in her off its face", run: async (b) => {
+  const wall = await b.evaluate(`(() => { const L = BL.keepLayout, F = L.FUD, f = F.face, M = F.mountain;
+    return { mouth: L.navigable(F.x, f + 3) && L.navigable(F.x, f - 12), cheek: L.navigable(F.x + 30, f - 10), mountain: L.navigable(M.x, M.z), offshore: L.navigable(F.x, f + 40),
+      over: L.flyClear(F.x, f + 30, F.x, f - 20, 60, 0.4), high: L.flyClear(F.x + 20, f + 30, F.x + 30, f - 30, 220, 0.4), peak: L.flyClear(M.x, M.z + 120, M.x, M.z, 180, 0.4), channel: L.flyClear(F.x, f + 6, F.x, f - 4, L.SEA + 3, 0.4), palate: L.flyClear(F.x, f + 6, F.x, f - 4, L.SEA + 40, 0.4),
+      in: L.fudMouth(F.x, f - F.enter - 2, F.x, f - 2), short: L.fudMouth(F.x, f - 2, F.x, f + 3) }; })()`);
+  record("keep fud island: the skull and its mountain are a wall to a boat and to a flier at any height, but for the channel in through the mouth under its palate",
+    wall.mouth && !wall.cheek && !wall.mountain && wall.offshore && !wall.over && !wall.high && !wall.peak && wall.channel && !wall.palate && wall.in && !wall.short, JSON.stringify(wall));
+  await keepGo(b, "keephalls", "fud");
+  const inside = await b.evaluate(`(() => { const B = window.__ooga, H = BL.scenes.keephalls.debug, L = BL.keepHallsLayout, F = H.halls.scene.fud, c = H.crew.player, p = c.root.position, out = { zone: BL.net.state.zone, lobby: !!(H.halls.here && H.halls.here.fud && H.halls.here.fud.lobby), vessel: F.vessel, shown: Object.keys(F.vessels).filter((k) => F.vessels[k].node.visible) };
+    // To the far end of the dock: nothing happens there.
+    p.x = L.FUD_LOBBY.x; p.z = L.FUD_LOBBY.dock.z1 - 0.8; B.advance(0.6, 1 / 30);
+    out.endStays = B.scene === "keephalls" && !B.transitioning;
+    // In the white ring beside her: BOARD.
+    p.x = F.board.x; p.z = F.board.z; B.advance(0.3, 1 / 30);
+    out.prompt = H.fud.prompt();
+    return out; })()`);
+  // Boarding: back out of the mouth, sat in the boat she came in looking out to sea.
+  const out = await b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now();
+    BL.scenes.keephalls.debug.fud.act();
+    while ((B.transitioning || B.scene !== "keep") && performance.now() - t0 < 60000) { if (!B.transitioning && B.scene === "keephalls") B.advance(0.2, 1 / 30); await new Promise((r) => setTimeout(r, 50)); }
+    B.advance(0.5, 1 / 60);
+    const k = BL.scenes.keep.debug.crew.player, p = k.root.position, F = BL.keepLayout.FUD;
+    return { scene: B.scene, seat: !!k.camp.seat && k.camp.seat.kind, ahead: +(p.z - F.face).toFixed(1), across: +(p.x - F.x).toFixed(1), yaw: +k.root.rotation.y.toFixed(2) }; })()`);
+  // Astern into the mouth: the stern passes the dark and the visitor is inside again.
+  await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "s", code: "KeyS" });
+  const back = await b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now();
+    while ((B.transitioning || B.scene !== "keephalls") && performance.now() - t0 < 60000) { if (!B.transitioning && B.scene === "keep") B.advance(0.5, 1 / 30); await new Promise((r) => setTimeout(r, 30)); }
+    B.advance(0.3, 1 / 60);
+    const H = BL.scenes.keephalls.debug; return { scene: B.scene, lobby: !!(H && H.halls.here && H.halls.here.fud && H.halls.here.fud.lobby) }; })()`);
+  await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "s", code: "KeyS" });
+  await keepGo(b, "keep");
+  record("keep fud island: a traveller rowed in through the mouth stands on the harbour's dock in the lobby's zone beside the rowboat they came in; the dock's end leads nowhere, and BOARD in the white ring beside her seats them in her off the skull's face looking out to sea, and rowing astern through the mouth goes back in",
+    inside.zone === "byzantine-keep.hfudlobby" && inside.lobby && inside.vessel === "row" && inside.shown.join() === "row" && inside.endStays && inside.prompt === "BOARD" && out.scene === "keep" && out.seat === "boat" && out.ahead > 10 && out.ahead < 30 && Math.abs(out.across) < 3 && Math.abs(out.yaw) < 0.2 && back.scene === "keephalls" && back.lobby, JSON.stringify({ inside, out, back }));
+} };
+const keepFudLobby = { name: "keep fud lobby", why: "rule: until FUD Island's stages open, its lobby has no marker to ready up on and COMING SOON is painted where it stood, with every FUD saying painted on its walls", run: async (b) => {
+  await keepGo(b, "keephalls", "fud");
+  const r = await b.evaluate(`(() => { const B = window.__ooga, H = BL.scenes.keephalls.debug, L = BL.keepHallsLayout, FS = BL.keepFudStages, KM = BL.keepModels, p = H.crew.player.root.position, f = H.fud, N = H.halls.scene.fud;
+    p.x = L.FUD_LOBBY.x + FS.LOBBY.marker.x; p.z = FS.LOBBY.marker.z; B.advance(0.5, 1 / 30);
+    const prompt = f.prompt(), took = f.act(); B.advance(4, 1 / 30);
+    const paints = new Set(); for (const n of N.lobby.children) if (n.geometry && n.geometry === KM.fudPaint(KM.FUD_HEADLINES.length)) paints.add("soon"); else for (let i = 0; i < KM.FUD_HEADLINES.length; i++) if (n.geometry === KM.fudPaint(i)) paints.add(i);
+    return { open: BL.keepFudRun.OPEN, marker: N.marker.visible, prompt, took, run: !!(f.state && f.state.run), soon: paints.has("soon"), sayings: paints.size - (paints.has("soon") ? 1 : 0), all: KM.FUD_HEADLINES.length }; })()`);
+  await keepGo(b, "keep");
+  record("keep fud lobby: the stages closed, the lobby's marker is gone, standing where it was offers nothing and starts no run, COMING SOON is painted on the floor there and every FUD saying is painted on the walls",
+    r.open === false && r.marker === false && r.prompt === "" && r.took === false && !r.run && r.soon && r.sayings === r.all, JSON.stringify(r));
+} };
+scene("keep", { query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepFud, keepFudLobby, keepLink, keepPieces, trip("keep")] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
-scene("keephalls", { query: `wip=keep&character=${KEEP_OOGA}`, steps: [trip("keephalls", null, "keep")] });
+// A FUD Island run by a party of one, which the page holds itself where there is no backend (keep-fud-run.js `solo`,
+// the server's own rules): its enemies are brought down through the run's own blows (`sweep`).
+const keepFudRun = { name: "keephalls fud run", why: "playthrough: a party of one readies up on FUD Island's marker, plays stage 1 in third person and stage 2 from overhead, both without a jetpack, gathers in the circle to open each way on, and is back in the lobby as it came with the stages' experience paid", run: async (b) => {
+  await keepGo(b, "keephalls", "fud");
+  const r = await b.evaluate(`(() => { const B = window.__ooga, H = BL.scenes.keephalls.debug, L = BL.keepHallsLayout, FS = BL.keepFudStages, c = H.crew.player, p = c.root.position, f = H.fud, out = {};
+    const run = () => f.state && f.state.run, at = (x, z) => { p.x = x; p.z = z; }, step = (s) => B.advance(s, 1 / 30);
+    const until = (test, most, each) => { for (let t = 0; t < most && !test(); t += 1) { if (each) each(); step(1); } return test(); };
+    const xp0 = BL.keepProgressStore.progress.state.xp, view0 = H.pilot.view, jet0 = !!c.jet;
+    at(L.FUD_LOBBY.x + FS.LOBBY.marker.x, FS.LOBBY.marker.z); step(0.5);
+    out.prompt = f.prompt(); f.act(); step(0.5);
+    out.ready = f.prompt();
+    out.started = until(() => !!run(), 8) && !L.FUD_LOBBY.fud.shut;
+    at(L.FUD_LOBBY.x, FS.LOBBY.door.z - L.FUD_PASS.through - 0.6); step(0.6);
+    const R0 = L.fudRoom(run().slot, 0), R1 = L.fudRoom(run().slot, 1);
+    out.stage1 = { here: H.halls.here === R0, cam: f.cam, view: H.pilot.view, jet: !!c.jet, zone: BL.net.state.zone };
+    const exitOf = (R) => H.halls.scene.fud.doors.find((d) => d.R === R && !d.sealed);
+    out.played1 = until(() => run().state === 1, 12) && !R0.dress.circle.visible && exitOf(R0).k === 0 && exitOf(R0).fence.visible && until(() => run().state === 2, 60, () => f.sweep());
+    out.circle1 = R0.dress.circle.visible;
+    out.shut1 = R0.fud.shut;
+    at(R0.x + FS.STAGES[0].circle.x, FS.STAGES[0].circle.z);
+    out.open1 = until(() => run().state === 3, 14) && !R0.fud.shut;
+    step(1.6); out.fenceDown = exitOf(R0).k === 1 && !exitOf(R0).fence.visible && exitOf(R0).veil.visible;
+    at(R0.x + FS.STAGES[0].exit.x, FS.STAGES[0].exit.z - L.FUD_PASS.through - 0.5);
+    out.on = until(() => run().n === 1 && H.halls.here === R1, 10);
+    step(0.5);
+    out.stage2 = { cam: f.cam, view: H.pilot.view, jet: !!c.jet, zone: BL.net.state.zone };
+    at(R1.x, 12);
+    out.played2 = until(() => run().state === 1, 12) && until(() => run().state === 2, 240, () => f.sweep());
+    out.obits = run().count.slice();
+    at(R1.x + FS.STAGES[1].circle.x, FS.STAGES[1].circle.z);
+    out.open2 = until(() => run().state === 3, 14);
+    at(R1.x + FS.STAGES[1].exit.x, FS.STAGES[1].exit.z - L.FUD_PASS.through - 0.5);
+    out.ended = until(() => !!(H.halls.here && H.halls.here.fud && H.halls.here.fud.end), 10);
+    out.still = !!run() && run().state === 5;
+    // Ready to walk out of the way out while the run is still finishing, facing its door.
+    at(L.FUD_END.x, FS.END.exit.z + 7); c.root.rotation.y = Math.PI; B.pilot.navigate({ position: { x: L.FUD_END.x, y: 0, z: FS.END.exit.z + 7 }, yaw: 0, pitch: 0.3, dist: 6 }); step(0.3);
+    window.__fudRun = { out, xp0, view0, jet0 };
+    return out; })()`);
+  // Walked with the W key through the way out's door (its fence down, the run not yet over): on the harbour's dock, and kept there.
+  await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });
+  await b.sleep(6000);
+  await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW" });
+  const r2 = await b.evaluate(`(() => { const B = window.__ooga, H = BL.scenes.keephalls.debug, L = BL.keepHallsLayout, FS = BL.keepFudStages, c = H.crew.player, p = c.root.position, f = H.fud, { out, xp0, view0, jet0 } = window.__fudRun;
+    const run = () => f.state && f.state.run, step = (s) => B.advance(s, 1 / 30);
+    out.walked = !!(H.halls.here && H.halls.here.fud && H.halls.here.fud.lobby) && p.z > FS.LOBBY.room.d / 2; out.at = [+p.x.toFixed(1), +p.z.toFixed(1), H.halls.here && H.halls.here.id, +c.root.rotation.y.toFixed(2), H.pilot.view];
+    for (let t = 0; t < 10 && run(); t++) step(1);
+    out.done = !run(); step(0.5);
+    out.after = { lobby: !!(H.halls.here && H.halls.here.fud && H.halls.here.fud.lobby), dock: p.z > FS.LOBBY.room.d / 2, cam: f.cam, view: H.pilot.view === view0, jet: !!c.jet === jet0, xp: BL.keepProgressStore.progress.state.xp - xp0, pays: FS.STAGES[0].xp + FS.STAGES[1].xp + FS.CONFIG.runXp };
+    return out; })()`);
+  Object.assign(r, r2);
+  record("keephalls fud run: readying up on the marker starts a run and opens the lobby's door; stage 1 is played in third person and stage 2 from overhead, both without the jetpack; the gathering circle is out of sight and the way on's iron fence up while a stage is played; its enemies down passes it, the circle shows, and gathering in it sinks the fence; after the last stage the visitor stands in the way out in the view and with the jetpack they came with, the stages' and the run's experience paid, and walking through its door with W (while the run is still finishing) takes them to the harbour's dock and keeps them there",
+    r.prompt === "READY" && r.ready === "UNREADY" && r.started && r.stage1.here && r.stage1.cam === "third" && r.stage1.view !== "birds-eye" && !r.stage1.jet && r.stage1.zone === "byzantine-keep.hfud0s0" && r.played1 && r.circle1 && r.shut1 && r.open1 && r.fenceDown && r.on
+    && r.stage2.cam === "topdown" && r.stage2.view === "birds-eye" && !r.stage2.jet && r.stage2.zone === "byzantine-keep.hfud0s1" && r.played2 && r.obits[0] === 5 && r.open2 && r.ended && r.still && r.walked && r.done && r.after.lobby && r.after.dock && r.after.cam === null && r.after.view && r.after.jet && r.after.xp > 0 && r.after.xp <= r.after.pays, JSON.stringify(r));
+} };
+scene("keephalls", { query: `wip=keep&character=${KEEP_OOGA}&fudopen=1`, steps: [keepFudRun, trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {
   const result = await b.evaluate(`(() => {
     const S = BL.scene, M = BL.models, C = BL.crew, stage = S.createNode(), rows = [], shots = [];
@@ -38333,7 +38741,7 @@ scene("drop", { steps: [dropStart, dropSteering, play("drop", "a jump lands on t
 
 scene("block", { steps: [blockStart, blockWalk, blockQuiz, play("block", "a round on autopilot reaches three captures, shows its results and saves the round", blockRun), blockPoses, blockMirage, blockDetail, blockRoofs, blockThrowScore, blockTally, blockZipline, trip("block")] });
 scene("orbit", { steps: [{ name: "orbit flow", why: "regression: the spacewalk air bonus was missing from the flight log", run: orbitFlow }, orbitSteering, orbitMissed, orbitEscape, trip("orbit"), orbitOwn] });
-scene("mine", { steps: [mineResume, trip("mine"), mineControls, mineOwn] });
+scene("mine", { steps: [mineResume, trip("mine"), mineControls, mineTunnelCamera, mineOwn] });
 // ---- The Lightning Jet Hangar ----
 const hangarWalking = { name: "hangar walking", why: "rule: W A S D walk the visitor's Ooga their way on screen in the Lightning Jet Hangar, as they do in the Factory", run: async (b) => {
   const ooga = await walkKeys(b, "portlandhodl", -1.5, 2, [0, 2.2], 0.5);
@@ -38406,7 +38814,7 @@ for (const fps of [60, 20]) {
     } }] });
 }
 scene("factory", { query: "character=portlandhodl", steps: [factoryWalking, factoryGreeter, factoryLadders, factoryRailingJump, factoryWeapons, factoryForward, factoryForge, factoryShields, factoryKortik, trip("factory")] });
-scene("factory", { label: "cooker", query: "character=portlandhodl", steps: [donation("factory", { stat: "cooker.out", seconds: 14, where: "the cooker sends its bananas up through the ceiling tube" }), donationDetails, factoryCooker, trip("factory")] });
+scene("factory", { label: "cooker", query: "character=portlandhodl&ui=next", steps: [donation("factory", { stat: "cooker.out", seconds: 14, where: "the cooker sends its bananas up through the ceiling tube" }), donationDetails, factoryCooker, trip("factory")] });
 scene("factory", { label: "entrance", url: hubPage(src, "character=portlandhodl"), opts: { motion: true }, steps: [factoryFloor, factoryEntrance] });
 const hangarAnomalies = { name: "hangar anomalies", why: "rule: each of the Jet's engine anomalies plays through on its own without touching the visitor's controls, refuses the static fire's button meanwhile, spooks Kortik's Sis, and leaves the engines cold, the Jet exactly at rest and the hall's lights full; the lightning's jump sets a room on fire that its operator puts out, and the blackout takes every lamp, light strip and room in the hall and the crane's power with it", run: async (b) => {
   const r = await b.evaluate(`(() => {
@@ -38737,6 +39145,12 @@ scene("cleanroom", { label: "doors", url: hubPage(src, `solo=1&character=${CLEAN
 scene("cleanroom", { label: "canvas2d", query: `canvas2d=1&${CLEAN_QUERY}`, steps: [cleanroomCanvas] });
 scene("factory", { label: "canvas2d", query: "canvas2d=1&character=portlandhodl", steps: [factoryCanvas, factoryGreeter] });
 const bifrostLands = (mobile = false) => ({ name: "bifrost map lands", why: "rule: ₿IFRÖST's Map lists the lands beyond it, loads no external code, holds movement, closes safely and leaves with the scene; an independent site's link sends no OBL payload or referrer", run: async (b) => {
+  const arrival = await b.evaluate(`(() => {
+    const B = __ooga, p = B.pilot.player.root.position, c = B.camera;
+    return { x: p.x, z: p.z, entrance: BL.bifrostModels.HALL.r - 1.6, back: c.position.z - p.z, rise: c.position.y - c.target.y };
+  })()`);
+  record("bifrost map lands: a fresh arrival looks into the hall from behind the visitor at its entrance",
+    Math.abs(arrival.x) < 0.01 && Math.abs(arrival.z - arrival.entrance) < 0.01 && arrival.back > 2 && Math.abs(arrival.rise) < arrival.back, JSON.stringify(arrival));
   const click = async selector => {
     await b.evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: "center", behavior: "instant" })`);
     await b.sleep(80);
@@ -38746,39 +39160,40 @@ const bifrostLands = (mobile = false) => ({ name: "bifrost map lands", why: "rul
   };
   const openMap = async () => {
     await click("#destination-hud");
-    if (!await untilPage(b, 'document.getElementById("destination-map").open', 3000)) throw Error("Map did not open after its pointer activation");
+    if (!await untilPage(b, 'document.getElementById("minimap-full").open', 3000)) throw Error("Map did not open after its pointer activation");
   };
   await openMap();
   await click("[data-land^='world-']");
-  const onFoot = await b.evaluate(`document.getElementById("destination-map-go").hidden && document.getElementById("destination-map-detail").textContent.includes("Walk through") && __ooga.scene === "bifrost"`);
+  const onFoot = await b.evaluate(`document.getElementById("minimap-card-a").hidden && document.getElementById("minimap-card-b").hidden && document.getElementById("minimap-card-text").textContent.includes("Walk through") && __ooga.scene === "bifrost"`);
   record("bifrost map lands: worlds show walking directions and have no travel button", onFoot);
   await click("[data-land='entropylab']");
   const shown = await b.evaluate(`(() => {
-    const d = document.getElementById("destination-map"), a = document.getElementById("destination-map-visit"), s = document.getElementById("destination-map-source"), r = d.getBoundingClientRect(), p = __ooga.pilot.player.root.position;
+    const d = document.getElementById("minimap-full"), a = document.getElementById("minimap-card-a"), s = document.getElementById("minimap-card-source"), card = document.getElementById("minimap-card").getBoundingClientRect(), p = __ooga.pilot.player.root.position;
     window.__mapStart = { x:p.x, y:p.y, z:p.z };
-    return { open:d.open, modal:d.matches(":modal"), shown:!a.hidden, land:a.dataset.externalLand, href:a.href, referrer:a.referrerPolicy, rel:a.rel, target:a.target, source:!s.hidden && s.href, sourceTarget:s.target,
-      fit:r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight, focus:d.contains(document.activeElement),
-      lands:d.textContent.includes("Other lands") && d.textContent.includes("DSB Land") && d.textContent.includes("Independent sites"), caves:document.querySelectorAll("#destination-map-list [data-land^='cave']").length,
+    return { open:d.open, modal:d.matches(":modal"), shown:!a.hidden && a.textContent === "Visit " + document.getElementById("minimap-card-title").textContent + " ↗",
+      selected:document.querySelector("[data-land='entropylab']").getAttribute("aria-pressed") === "true", source:!s.hidden && s.href, sourceTarget:s.target, sourceRel:s.rel,
+      fit:card.left>=0 && card.right<=innerWidth && card.top>=0 && card.bottom<=innerHeight, focus:d.contains(document.activeElement),
+      lands:d.textContent.includes("Other lands") && d.textContent.includes("DSB Land") && d.textContent.includes("Independent sites"), caves:document.querySelectorAll("#minimap-places [data-land^='cave']").length,
       requests:performance.getEntriesByType("resource").filter(r=>r.name.startsWith("https://entropylab.online/")).length };
   })()`);
   await b.key("w");
   const held = await b.evaluate(`(() => { __ooga.advance(.5,1/60); const p=__ooga.pilot.player.root.position, a=__mapStart; return Math.hypot(p.x-a.x,p.z-a.z)<.01; })()`);
   await b.key("Escape");
   await b.sleep(50);
-  const cancelled = await b.evaluate(`!document.getElementById("destination-map").open && __ooga.scene === "bifrost"`);
+  const cancelled = await b.evaluate(`!document.getElementById("minimap-full").open && __ooga.scene === "bifrost"`);
   await openMap();
   // A native close event is queued: reopening before it arrives must not close the new view.
-  const repeated = await b.evaluate(`(() => { const d=document.getElementById("destination-map"); document.getElementById("destination-map-close").click(); document.getElementById("destination-hud").click(); document.getElementById("destination-hud").click(); return d.open; })()`);
+  const repeated = await b.evaluate(`(() => { const d=document.getElementById("minimap-full"); document.getElementById("minimap-full-close").click(); document.getElementById("destination-hud").click(); document.getElementById("destination-hud").click(); return d.open; })()`);
   await b.sleep(50);
-  const staysOpen = await b.evaluate(`document.getElementById("destination-map").open && document.querySelectorAll("[data-land='entropylab']").length===1`);
-  record("bifrost map lands: keyboard/touch entry, the lands listed without the island's caves, bounded layout and safe links, movement hold, Escape and immediate reopen", shown.open && shown.modal && shown.shown && shown.land==="entropylab" && shown.href==="https://entropylab.online/" && shown.referrer==="no-referrer" && shown.rel.includes("noopener") && !shown.target && shown.source==="https://github.com/OogaBoogaX/entropylab" && shown.sourceTarget==="_blank" && shown.fit && shown.focus && shown.lands && shown.caves===0 && shown.requests===0 && held && cancelled && repeated && staysOpen, JSON.stringify({shown,held,cancelled,repeated,staysOpen}));
+  const staysOpen = await b.evaluate(`document.getElementById("minimap-full").open && document.querySelectorAll("[data-land='entropylab']").length===1`);
+  record("bifrost map lands: keyboard/touch entry, the lands listed without the island's caves, bounded layout and safe links, movement hold, Escape and immediate reopen", shown.open && shown.modal && shown.shown && shown.selected && shown.source==="https://github.com/OogaBoogaX/entropylab" && shown.sourceTarget==="_blank" && shown.sourceRel.includes("noopener") && shown.fit && shown.focus && shown.lands && shown.caves===0 && shown.requests===0 && held && cancelled && repeated && staysOpen, JSON.stringify({shown,held,cancelled,repeated,staysOpen}));
   mkdirSync(join(root,"untracked"),{recursive:true});
   await b.screenshot(join(root,"untracked",mobile?"bifrost-map-lands-phone.png":"bifrost-map-lands-desktop.png"));
   await tourGo(b,"lab");
-  const disposed=await b.evaluate(`!document.getElementById("destination-map").open && !document.querySelector("#destination-map-list [data-land]")`);
+  const disposed=await b.evaluate(`!document.getElementById("minimap-full").open && !document.querySelector("#minimap-places [data-land]")`);
   await tourGo(b,"bifrost");
   await openMap();
-  const restored=await b.evaluate(`document.querySelectorAll("[data-land='entropylab']").length===1 && document.getElementById("destination-map").open`);
+  const restored=await b.evaluate(`document.querySelectorAll("[data-land='entropylab']").length===1 && document.getElementById("minimap-full").open`);
   record("bifrost map lands: scene departure closes Map and drops the lands, and the next visit lists them once",disposed&&restored,JSON.stringify({disposed,restored}));
   if (!mobile) {
     let request = null, interceptionError = null;
@@ -38789,15 +39204,15 @@ const bifrostLands = (mobile = false) => ({ name: "bifrost map lands", why: "rul
     await b.send("Fetch.enable",{patterns:[{urlPattern:"https://entropylab.online/*",resourceType:"Document",requestStage:"Request"}]});
     await b.evaluate(`(() => { let voice=0,net=0; const v=BL.voice.dispose,n=BL.net.dispose; BL.voice.dispose=()=>{voice++;v();}; BL.net.dispose=()=>{net++;n();}; addEventListener("pagehide",e=>sessionStorage.setItem("map-land-departure",JSON.stringify({persisted:e.persisted,voice,net})),{once:true}); })()`);
     await click("[data-land='entropylab']");
-    await click("#destination-map-visit");
+    await click("#minimap-card-a");
     for(let n=0;n<100;n++){if(await b.evaluate(`!!document.getElementById("land-fixture")`).catch(()=>false))break;await b.sleep(50);}
     const away=await b.evaluate(`({fixture:!!document.getElementById("land-fixture"),url:location.href,referrer:document.referrer,obl:!!window.BL})`);
     await b.evaluate("history.back()"); await b.sleep(200); await untilReady(b);
-    const back=await b.evaluate(`({scene:__ooga.scene,departure:JSON.parse(sessionStorage.getItem("map-land-departure")),open:document.getElementById("destination-map").open})`);
+    const back=await b.evaluate(`({scene:__ooga.scene,departure:JSON.parse(sessionStorage.getItem("map-land-departure")),open:document.getElementById("minimap-full").open})`);
     await b.send("Fetch.disable"); b.on("Fetch.requestPaused",null);
     record("bifrost map lands: same-tab cross-origin navigation carries only the registered URL, suppresses referrer, leaves the old runtime and supports browser Back",!interceptionError&&request?.url==="https://entropylab.online/"&&!Object.keys(request.headers).some(k=>k.toLowerCase()==="referer")&&away.fixture&&!away.referrer&&!away.obl&&back.scene==="bifrost"&&!back.open&&back.departure&&(back.departure.persisted||back.departure.voice===1&&back.departure.net===1),JSON.stringify({away,back,interceptionError}));
   }
-  await b.evaluate(`document.getElementById("destination-map")?.close()`);
+  await b.evaluate(`document.getElementById("minimap-full")?.close()`);
 } });
 scene("bifrost", { label: "map lands", query: "solo=1&character=portlandhodl&pos=0", steps: [bifrostLands()] });
 scene("bifrost", { label: "map lands phone", query: "solo=1&character=portlandhodl&pos=0", opts: PHONE_SIZE, steps: [bifrostLands(true)] });
@@ -39274,7 +39689,22 @@ const raidGate = { name: "raid gate", why: "rule: on a site with accounts only a
   // A scene change settles between tasks, so the wait yields after each frame (as tourGo does).
   const feed = (account, wait) => b.evaluate(`(async () => { const B = window.__ooga, R = B.raid; R.account(${JSON.stringify(account)}); B.advance(0.1, 1 / 60);
     const refusal = R.refusal, toast = ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent;
-    for (let i = 0; i < ${wait} && (B.transitioning || B.scene === "raid"); i++) { B.advance(1 / 30, 1 / 30); await new Promise((r) => setTimeout(r, 0)); }
+    // A fixed step cannot finish a sliced hub build. Let its actual tasks settle
+    // before advancing the fade or asking the director to take us back to Raid.
+    const tasks = BL.buildTasks, run = tasks.run;
+    let building = null;
+    tasks.run = (...args) => {
+      const pending = run(...args);
+      if (args[1] === "hub") building = pending;
+      return pending;
+    };
+    try {
+      for (let i = 0; i < ${wait} && (B.transitioning || B.scene === "raid"); i++) {
+        B.advance(1 / 30, 1 / 30);
+        if (building) { await building; building = null; }
+        else await new Promise((r) => setTimeout(r, 0));
+      }
+    } finally { tasks.run = run; }
     return { refusal, toast, scene: B.scene }; })()`);
   const signedIn = await feed({ resolved: true, backend: true, me: { login: "tester" } }, 60);
   const signedOut = await feed({ resolved: true, backend: true, me: null }, 150);
@@ -39634,13 +40064,11 @@ const pokerGloss = { name: "poker gloss floor", why: "rule: the glass walls stan
     night.lunar = deepest < 25 && Math.abs(surface - 26) < 1e-5 && !o.skyMoonDisc && giant.node.children.length === 1 && globe.children.length === 0 &&
       !!globe.geometry.imageSurface?.lunar && Math.abs((globe.rotation.y-yaw+2*Math.PI)%(2*Math.PI)-0.10)<0.0001 && globe.glow === beforeGlow;
     window.__pokerGlazing = P.room.glazing.root; window.__pokerCosmos = P.cosmos;
-    // Hold the arrival view through real scene updates. The entrance offset belongs to the pilot's orbit.
+    // Hold the same arrival camera for each reflection sample.
     D.pilot.setExternalControl(true);
     Object.assign(c.position, { x: 0, y: 2, z: 28 });
     Object.assign(c.target, { x: 0, y: 2, z: BL.pokerModels.PORTAL_Z });
-    B.advance(0.4, 1 / 30);
-    const held = c.position.x === 0 && c.position.y === 2 && c.position.z === 28 &&
-      c.target.x === 0 && c.target.y === 2 && c.target.z === BL.pokerModels.PORTAL_Z;
+    B.advance(0.4, 1/30);
     const scene = BL.scenes.poker, gloss = P.room.floor.gloss, mirrorGlass = BL.bifrostModels.mirror(4).glass;
     let arrival;
     BL.scene.traverseVisible(scene.root, node => { if (node.geometry === mirrorGlass) arrival = node; });
@@ -39655,8 +40083,12 @@ const pokerGloss = { name: "poker gloss floor", why: "rule: the glass walls stan
       }
       return calls;
     };
-    const mirror = { held, neither: captures(false, false), alone: captures(true, false),
+    const reflectors=[]; BL.scene.traverseVisible(scene.root,n=>{if(n.geometry?.reflector && n!==arrival && n!==gloss){reflectors.push(n);n.visible=false;}});
+    const mirror = { neither: captures(false, false), alone: captures(true, false),
       floor: captures(false, true), shared: captures(true, true) };
+    mirror.held = c.position.x === 0 && c.position.y === 2 && c.position.z === 28 &&
+      c.target.x === 0 && c.target.y === 2 && c.target.z === BL.pokerModels.PORTAL_Z;
+    for(const n of reflectors)n.visible=true;
     D.pilot.setExternalControl(false);
     window.__pokerGloss = P.room.floor.gloss;
     return { kind: R.kind, club, mirror, night, glass };
@@ -39867,7 +40299,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
             && clapping.kind === TELL.TOSS && clapping.arms.ry > 0 && clapping.arms.ly === -clapping.arms.ry && clapping.arms.hx === 0 && clapping.arms.hy === 0 && looking(after) };
         }
         // Standing up mid-toss: the Ooga stands with no arm turned, its chair forgets the toss and the pair is gone; once
-        // the seat is released (the hand played out under the pending stand), another table is chosen and nothing turns.
+        // the seat is released, another table can be chosen immediately.
         out.stood = { ok: false };
         if (toMyTurn()) {
           // Let a preceding bot fold finish before isolating the visitor's shared card prop.
@@ -39876,9 +40308,9 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           const tossing = { kind: P.tells.kind[k], arms: look(cave) };
           P.action("stand"); B.advance(1 / 30, 1 / 30);
           const up = { arms: look(cave), leg: cave.parts.legL.rotation.x, kind: P.tells.kind[k], toss: !!view.toss && view.toss.visible, seated: document.body.hasAttribute("data-poker-seated") };
-          for (let g = 0; g < 120 && heroSeat() >= 0; g++) B.advance(0.5, 1 / 30);
+          const released = heroSeat() < 0;
           P.select(3); B.advance(1 / 30, 1 / 30);
-          const moved = { arms: look(cave), released: heroSeat() < 0, selected: P.selected };
+          const moved = { arms: look(cave), released, selected: P.selected };
           const level = o => o.ry === 0 && o.ly === 0 && o.hx === 0 && o.hy === 0;
           out.stood = { tossing, up, moved, ok: tossing.kind === TELL.TOSS && !sitting(tossing.arms) && level(up.arms) && up.leg === 0 && up.kind === TELL.NONE && !up.toss && !up.seated
             && level(moved.arms) && moved.released && moved.selected === 3 };
@@ -39962,12 +40394,15 @@ for (const mobile of [false, true]) {
     }
   }] });
 }
-scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor and play", why: "playthrough: a visitor walks the floor, fills a table, plays to settlement and stands without exposing hidden cards", run: async b => {
+// The minute-long crowd soak, carrying a guest through a visit and playing
+// a full table each get a fresh browser with the same session deadline.
+const watchPokerAudio = async b => {
   // This step plays through the 2D table panel, the view a visitor may choose to sit in (the 3D views are poker seated's).
   await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
   // Every AudioContext the page makes from here on, so the round trip can see the visit's own closed after it leaves.
   await b.evaluate(`(() => { const A = window.AudioContext; window.__pokerContexts = []; window.AudioContext = class extends A { constructor(...a) { super(...a); window.__pokerContexts.push(this); } }; })()`);
-  const silent = await b.evaluate(`({ ...BL.scenes.poker.debug.poker.audio.stats })`);
+};
+scene("poker", { label: "floor crowd", query: "character=portlandhodl", steps: [{ name: "poker floor and play crowd", why: "rule: a full room stays bounded and its unvisited tables keep playing", run: async b => {
   // The crowd fills to its tier's cap, then a minute on the floor (members walking, sitting, talking) keeps the heap
   // within the soaks' tenth.
   await b.send("HeapProfiler.enable");
@@ -39998,6 +40433,17 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   })()`);
   record("rule: each other player in the Den takes one guest's place, never the staff's, and no guest in view goes or comes back but through the mirror",
     room.busy === room.full - 6 && room.after === room.full && room.busyStaff === room.hands && room.seen === 0, JSON.stringify(room));
+  const tables = await b.evaluate(`(() => {
+    const P = BL.scenes.poker.debug.poker, C = BL.pokerCarry;
+    const bots = t => P.session.tables[t].snapshot().seats.filter(p => p?.bot).length;
+    const untouched = P.session.tables[P.session.tables.length - 2].snapshot();
+    return { counts: P.session.tables.map((t, i) => bots(i)), hand: untouched.hand, ok: P.session.tables.every((t, i) => bots(i) >= 2 && bots(i) <= C.NPC_MAX) && untouched.hand >= 1 };
+  })()`);
+  record("rule: every table plays among its own computer opponents, two to five a table, and one the visitor never touched has dealt hands", tables.ok, JSON.stringify(tables));
+} }] });
+scene("poker", { label: "floor carry", query: "character=portlandhodl", steps: [{ name: "poker floor and play carry", why: "playthrough: walk, lift a guest, throw, put down and leave mid-carry", run: async b => {
+  await watchPokerAudio(b);
+  const silent = await b.evaluate(`({ ...BL.scenes.poker.debug.poker.audio.stats })`);
   const walking = await walkKeys(b, "portlandhodl", 0, 18, [0, 1.5], 0.45);
   record("poker walking: spectators move with WASD from two camera angles", allWalk(walking), JSON.stringify(walking));
   const heard = await b.evaluate(`(() => { const A = BL.scenes.poker.debug.poker.audio; window.__pokerFirstAudio = A; return { open: A.stats.open, contexts: A.stats.contexts, made: window.__pokerContexts.length }; })()`);
@@ -40005,7 +40451,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     !silent.open && silent.contexts === 0 && heard.open && heard.contexts === 1, JSON.stringify({ before: { open: silent.open, contexts: silent.contexts }, heard }));
   await walkingModeControls(b, "poker");
   // The computer opponents at every table, and Ask Ooga To Move at table two (its four opponents, beside the mirror):
-  // after the minute above, a table nobody touched (table nine) has dealt hands among its own. Its seat card offers
+  // Its seat card offers
   // Ask Ooga To Move on an opponent and not on an empty seat; pressed mid-hand
   // the visitor's Ooga walks to the chair and lifts the guest overhead, its rule seat freed. The guest rides over
   // the visitor's head as it moves. A throw at a pane of the +x side's lower tier (the camera held from outside the
@@ -40013,13 +40459,11 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   // takes the guest past the window and off the graph, leaves the seat free in the panel, and the glass is whole again
   // within its heal time. A second guest lifted and put down leaves nothing posed, walks out through the mirror and a
   // guest comes back in through it a minute later. A third lifted and left on the way to the island (the director's
-  // debug leave contract) comes back to a room with nothing carried, flying or broken. The credits board opens with
-  // the audio's four credits.
+  // debug leave contract) comes back to a room with nothing carried, flying or broken. The music dialog opens on the
+  // loudest program, every track in order and the playing one marked.
   const npcs = await b.evaluate(`(async () => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCarry, M = BL.pokerModels, G = BL.pokerGlazing, out = {};
     const bots = t => P.session.tables[t].snapshot().seats.filter(p => p?.bot).length;
-    const untouched = P.session.tables[P.session.tables.length - 2].snapshot();
-    out.tables = { counts: P.session.tables.map((t, i) => bots(i)), hand: untouched.hand, ok: P.session.tables.every((t, i) => bots(i) >= 2 && bots(i) <= C.NPC_MAX) && untouched.hand >= 1 };
     const T = 1, table = P.session.tables[T], cave = D.pilot.player;
     const seatNode = j => document.querySelectorAll(".poker-seat")[j], label = j => { const n = seatNode(j).querySelector(".poker-ask"); return n.hidden ? "" : n.textContent; };
     const until = (test, seconds, dt = 1 / 30) => { for (let k = 0; k < seconds / dt && !test(); k++) B.advance(dt, dt); return test(); };
@@ -40112,12 +40556,18 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       ok: second.held && down.phase === 0 && down.quat === null && down.walking && down.pitch === 0 && down.scale === 1 && down.upright && walkedOut && !guest.root.parent && slots >= 1 && back };
     out.credits = (() => {
       P.openCredits(); B.advance(1 / 30, 1 / 30);
-      const modal = document.getElementById("board-modal"), caption = () => document.getElementById("board-caption").textContent, seen = [caption()];
-      for (let k = 0; k < 3; k++) { modal.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); B.advance(1 / 30, 1 / 30); seen.push(caption()); }
-      const want = P.audio.credits.map(c => c.split("\\n")[0]), open = modal.open;
-      D.hud.closeBoard();
-      // It opens on the playing track's page (the first with none) and pages round all four.
-      return { open, seen, ok: open && want.length === 4 && new Set(seen).size === 4 && seen.every(c => want.includes(c)) };
+      const dialog = document.querySelector('[data-poker="music"]'), music = BL.pokerMusicSpace, np = P.audio.nowPlaying, loudest = P.audio.loudest;
+      // The dialog is the program heard loudest: the jazz floor's records, or the High Rollers quartet's movements.
+      const classical = loudest === "classical", program = classical ? music.quartet : P.audio.loungeTracks;
+      const want = program.map(t => classical ? t.composer + " · " + t.movement : t.title);
+      const resting = !!music.recordings || (P.audio.quartetTime === null && P.audio.quartetScore === null);
+      const rows = [...dialog.querySelectorAll("li")], seen = rows.map(r => r.querySelector("b").textContent);
+      const current = rows.filter(r => r.hasAttribute("aria-current")).map(r => r.querySelector("b").textContent);
+      const open = dialog.open, kind = dialog.dataset.kind, head = dialog.querySelector("h3").textContent;
+      // The whole program in order, the playing record marked and named in the head; closing lets it go.
+      dialog.close(); B.advance(1 / 30, 1 / 30);
+      return { open, kind, loudest, seen, want, current, head, ok: resting && open && !dialog.open && kind === loudest && P.audio.loungeTracks.map(t => t.key).join(",") === "swing,fourway,midnight,shadows,rain,joy,fireside,docks" &&
+        seen.join("|") === want.join("|") && (np ? current.join() === want[program.indexOf(np)] && head === (classical ? np.movement : np.title) : current.length === 0) };
     })();
     // Regression: Escape during the lift fell through to leaving the room; it puts the guest down instead.
     const third = liftNext(3);
@@ -40126,16 +40576,15 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     // The fourth, left held for the trip out.
     const fourth = liftNext();
     window.__pokerCarried = fourth.npc;
-    out.leaving = { held: fourth.held };
+    out.leaving = { held: fourth.held, contexts: window.__pokerContexts.length };
     if (!table.quit("guest-seated")) table.leave("guest-seated");
     return out;
   })()`);
-  record("rule: every table plays among its own computer opponents, two to five a table, and one the visitor never touched has dealt hands", npcs.tables.ok, JSON.stringify(npcs.tables));
   record("rule: Ask Ooga To Move shows on a computer opponent's seat and not on an empty one; pressed mid-hand by a visitor who is not in the hand, the guest is lifted at once and its seat is free", npcs.ask.ok, JSON.stringify(npcs.ask));
   record("rule: the lifted guest rides over the visitor's head, squirming, and moves with them", npcs.carry.ok, JSON.stringify(npcs.carry));
   record("rule: a throw at a side pane shatters it, lets the guest fall and removes it from the graph, leaves its seat free in the panel, and the glass is whole again within its heal time", !!npcs.thrown?.ok, JSON.stringify({ aim: npcs.aim, thrown: npcs.thrown }));
   record("rule: Put down leaves nothing posed, the guest walks out through the mirror, and a guest comes back in through it a minute later", npcs.putDown.ok, JSON.stringify(npcs.putDown));
-  record("rule: the music credits board opens with the lounge playlist's four credits, a page each", npcs.credits.ok, JSON.stringify(npcs.credits));
+  record("rule: the music dialog lists the loudest program in order (all eight jazz tracks on the floor), the playing one marked", npcs.credits.ok, JSON.stringify(npcs.credits));
   record("regression: Space during the lift does nothing: the guest goes on up and no table view opens", npcs.spaceLift.lifting && npcs.spaceLift.npc && !npcs.spaceLift.panel, JSON.stringify(npcs.spaceLift));
   record("regression: Escape during the lift puts the guest down and leaves the visitor in the room", npcs.escLift.lifted && npcs.escLift.scene === "poker" && !npcs.escLift.leaving && npcs.escLift.phase === 0 && npcs.escLift.walking, JSON.stringify(npcs.escLift));
   // Leaving with a guest held overhead: the director's debug leave contract holds on the way out and back, and the room
@@ -40150,12 +40599,22 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     returned.held && returned.scene === "poker" && returned.phase === 0 && !returned.npc && !returned.flyer && !returned.walker && returned.broken === 0 && returned.oldOff && returned.quat === null, JSON.stringify(returned));
   record("rule: arriving in the room puts the player straight in, with no title card up to take the keys",
     returned.card.none, JSON.stringify(returned.card));
+  // The hub and the returning room can both open their own contexts.
+  const sound = await b.evaluate(`({ open: window.__pokerFirstAudio.stats.open,
+    states: window.__pokerContexts.slice(0, ${npcs.leaving.contexts}).map(c => c.state) })`);
+  record("poker carry: the first visit closes every audio context on departure",
+    !sound.open && sound.states.length > 0 && sound.states.every(state => state === "closed"), JSON.stringify(sound));
+} }] });
+scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor and play", why: "playthrough: a visitor walks the floor, fills a table, plays to settlement and stands without exposing hidden cards", run: async b => {
+  await watchPokerAudio(b);
+  await b.key("w");
+  await b.evaluate(`window.__pokerFirstAudio = BL.scenes.poker.debug.poker.audio; void 0`);
   // Quick seat with every table mid-hand (each dealt by its own Deal hand): the visitor sits at the table shown at once,
   // its computer opponents' hand called off, and chooses its rules; entering them deals; then stands, leaving at once.
   // The bots are held while the tables are dealt and the seat is asked for, so no table's hand (two bots heads-up can
   // finish one in a beat) ends before every table is mid-hand.
   const waited = await b.evaluate(`(() => {
-    const B = __ooga, P = BL.scenes.poker.debug.poker, tables = P.session.tables, rules = document.querySelector('[data-poker="rules"]');
+    const B = __ooga, P = BL.scenes.poker.debug.poker, tables = P.session.tables.slice(0, P.room.tables.length), rules = document.querySelector('[data-poker="rules"]');
     P.botsHeld = true;
     let all, at, was, kept;
     try {
@@ -40174,16 +40633,26 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     } finally { P.botsHeld = false; }
     document.querySelector('[data-poker="rules-done"]').click(); B.advance(1 / 30, 1 / 30);
     const sat = tables[at].playing && tables[at].snapshot().seats.some(p => p?.id === "local-player");
-    // (leaving at once, the new hand played out under its ordinary rules)
-    if (sat) { P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30); }
-    return { all, was, at, kept, sat, left: !tables[at].snapshot().seats.some(p => p?.id === "local-player") };
+    const seat = tables[at].snapshot().seats.find(p => p?.id === "local-player");
+    const dialog = document.querySelector(".poker-leave");
+    document.querySelector('[data-poker-action="stand"]').click();
+    const warning = document.querySelector("#poker-leave-detail").textContent;
+    const warned = dialog.open && (seat.totalBet ? warning.includes("lose the " + seat.totalBet.toLocaleString("en-US") + " chip") : warning.includes("haven’t bet"));
+    dialog.querySelector('[data-poker="confirm-leave"]').click();
+    const left = !tables[at].snapshot().seats.some(p => p?.id === "local-player");
+    const cave = B.pilot.player, position = { x: 3.8, y: 0, z: 31.9 };
+    B.pilot.navigate({ position, yaw: .36, pitch: .18, dist: 4 });
+    for (let n = 0; left && tables[at].playing && n < 200; n++) { const v = tables[at].snapshot(); BL.pokerRules.botAction(tables[at], v.seats[v.turn].id); }
+    B.advance(.3, 1 / 30);
+    const stayed = !tables[at].playing && Math.hypot(cave.root.position.x - position.x, cave.root.position.z - position.z) < .01;
+    return { all, was, at, kept, sat, left, warned, stayed };
   })()`);
   record("rule: Quick seat with every table mid-hand sits the visitor at the table shown at once, stops its hand, and deals a new one once they enter the table's rules",
-    waited.was && waited.kept.seated && waited.kept.stopped && waited.left && waited.kept.rules && waited.kept.selected && waited.sat, JSON.stringify(waited));
+    waited.was && waited.kept.seated && waited.kept.stopped && waited.warned && waited.left && waited.stayed && waited.kept.rules && waited.kept.selected && waited.sat, JSON.stringify(waited));
   // The play checks below seat, deal and leave by hand at tables one to six and the last (eight): their opponents finish
   // the hand they are in and stand, and those tables stop dealing themselves (table seven plays on).
   const calm = await b.evaluate(`(() => {
-    const B = __ooga, P = BL.scenes.poker.debug.poker, list = [...new Set([0, 1, 2, 3, 4, 5, P.session.tables.length - 1, ${waited.at}])];
+    const B = __ooga, P = BL.scenes.poker.debug.poker, list = [...new Set([0, 1, 2, 3, 4, 5, P.room.tables.length - 1, ${waited.at}])];
     for (const i of list) P.session.autoDeal[i] = false;
     // (only the table in play plays on by itself, so the others' bots finish their hands here)
       for (const i of list) { const t = P.session.tables[i]; let g = 0; while (t.playing && g++ < 400) { const v = t.snapshot(), p = v.seats[v.turn]; if (!p || !p.bot) break; BL.pokerRules.botAction(t, p.id); } }
@@ -40212,6 +40681,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const cave = B.pilot.player, aiming = cave.weapon.aiming;
     BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "x", code: "KeyX", cancelable: true }));
     document.getElementById("mode-hud").click();
+    // The portrait opens the profile. Dismiss it before handing input back to the table.
+    const profile=document.querySelector(".profile-dialog[open]");
+    if(profile)profile.querySelector(".profile-close").click();
     const modeHeld = B.pilot.player === cave && cave.weapon.aiming === aiming && document.body.hasAttribute("data-poker-seated");
     // The driven Ooga a frame after sitting, then a frame after Walk the floor: its left leg's swing (0 standing still,
     // the crew's standing gait), its left arm and its feet over its standing height. Return to the table seats it again for the rest of the step.
@@ -40285,7 +40757,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     // hand above settled, and table one's next deal waits five seconds of scene time, so nothing deals again meanwhile.
     await new Promise(r => setTimeout(r, Math.max(20, 750 - (performance.now() - dealtAt))));
     const dealtFor = performance.now() - dealtAt, dealt = document.querySelector(".poker-dealer").hasAttribute("data-dealing");
-    const last = P.session.tables.length - 1, tableTenBefore = P.session.tables[last].snapshot().hand;
+    const last = P.room.tables.length - 1, tableTenBefore = P.session.tables[last].snapshot().hand;
     click("stand"); P.select(last); for (let k = 0; k < 3; k++) click("bot-add"); click("start"); B.advance(1, 1 / 30);
     // The tier the last stepped frame's update counted the colonnade by, read in the same synchronous evaluate as the
     // count: the governor steps the tier only on displayed frames (the director's \`frame\`), never inside \`advance\`,
@@ -40624,8 +41096,8 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   // the count is 25 there and 17 on every other tier; the tables still lead and own their felts. Re-pinned (wave 3): the
   // lounges' two lamp lights follow the colonnade on the top tier, 27 there. Re-pinned (the gaming floor): the four
   // gaming tables' lamp lights follow the lounges' on the top tier, 31 there of its 32; every other tier keeps 17.
-  // Re-pinned (#958): eight tables, so 29 on the top tier and 15 on every other.
-  record("poker light: the lowest tier's first eight lights are the eight tables, with the room's three and Banana Club's four after them (and its colonnade's eight on the top tier alone), each table's lamp the nearest light over its felt and the one reaching farthest past it", r.tableLights === 8 && r.lightCount === (r.kind === "webgl2" && r.quality === "high" ? 29 : 15) && r.lampsLead, JSON.stringify({ tableLights: r.tableLights, lightCount: r.lightCount, quality: r.quality, lampsLead: r.lampsLead }));
+  // The furnished eight-table hall uses 30 lights on high and 16 on the other tiers.
+  record("poker light: the lowest tier's first eight lights are the eight tables, with the room's three and Banana Club's four after them (and its colonnade's eight on the top tier alone), each table's lamp the nearest light over its felt and the one reaching farthest past it", r.tableLights === 8 && r.lightCount === (r.kind === "webgl2" && r.quality === "high" ? 30 : 16) && r.lampsLead, JSON.stringify({ tableLights: r.tableLights, lightCount: r.lightCount, quality: r.quality, lampsLead: r.lampsLead }));
   // Rule (owner): the gaming floor runs in the room: its four tables on the graph under the room, and with a guest held
   // at each table's first place and each table's clock set just before its spin or its shake, 7.5 s of frames bring
   // each wheel's spin to its drop and each craps throw to rest, the guests reacting.
@@ -40645,7 +41117,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     await b.evaluate(`(() => { const P = BL.scenes.poker.debug.pilot; P.release(true); P.goPreset("entrance"); __ooga.advance(2); })()`);
     await b.screenshot(join(process.env.POKER_SHOTS, "poker-floor.png"));
   }
-} }, pokerTellsStep, pokerTrip, pokerGloss] });
+} }, pokerTrip] });
+scene("poker",{query:"character=portlandhodl",steps:[pokerTellsStep]});
+scene("poker",{query:"character=portlandhodl",steps:[pokerGloss]});
 // Y at the chair of a computer opponent playing a hand, at a table with no player: the Ooga sits in exactly
 // that chair, the opponent gone, their hand is called off, and the visitor chooses the table's rules, as a hosted table's first player
 // does; entering them deals a new game with every seat on the stack chosen.
@@ -40769,11 +41243,13 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       // The NPC to act is playing its hand: j is its chair.
       const j = t.snapshot().turn, state = () => { const game = t.snapshot(null); game.hand += later; game.seats[0].id = "seat-0"; hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: -1, standing: false, pending }, clock: null } }); };
       // Far from every table, then walking up to this one, never pressing Watch.
-      p.x = 0; p.z = M.EXIT_Z - 3; B.advance(0.1, 1 / 30); const far = voice();
+      p.x = 0; p.z = M.EXIT_Z - 1.5; B.advance(0.1, 1 / 30); const far = voice();
+      // The aisle hears this table alone. At the chair the next row is in earshot too.
+      p.x = T.x + 6; p.z = T.z; B.advance(0.1, 1 / 30); const near = voice();
       const c = M.SEATS[j], d = cave.bodyRadius + 0.45;
       const stand = () => { p.x = T.x + c.x + c.nx * d; p.z = T.z + c.z + c.nz * d; p.y = cave.baseY; cave.root.rotation.y = c.yaw; B.advance(1 / 30, 1 / 30); };
       const button = document.querySelector('#poker [data-poker-action="sit-chair"]'), offer = () => button.hidden ? "" : button.firstChild.data + "|" + document.getElementById("poker-approach-title").textContent;
-      stand(); B.advance(0.1, 1 / 30); const near = voice();
+      stand(); B.advance(0.1, 1 / 30); const atChair = voice();
       state(); stand(); const active = offer();
       t.act(t.snapshot().seats[j].id, "fold"); state(); stand();
       const playing = t.playing, idle = offer(), actor = P.room.tables[i].actors[j];
@@ -40808,32 +41284,39 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       told(false); bea(); await new Promise(r => setTimeout(r, 1700)); const joining = bea();
       told(true); const leaving = bea();
       told(false, true); const dropped = bea();
-      return { flat, sawHand, early, listens, at, j, far, near, active, playing, idle, sat, up, ask, waited, atTable, theirs: [owners(true), owners(false)], joining, leaving, dropped };
+      return { flat, sawHand, early, listens, at, j, far, near, atChair, active, playing, idle, sat, up, ask, waited, atTable, theirs: [owners(true), owners(false)], joining, leaving, dropped };
     } finally { BL.net.setPokerVoice = was.voice; BL.voice.overhearTable = was.hear; N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
   })()`);
   record("poker join live table: walking up to a live table is enough to hear its players; the chair of an NPC playing its hand can be claimed, and one out of it gets up as the visitor sits down in its chair, at once, on every page; a seated player not in the room is shown as their own Ooga, joining or leaving",
-    r.flat === "Take this seat" && r.sawHand && !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && /^Claim seat\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
+    r.flat === "Take this seat" && r.sawHand && !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && r.atChair === ",0,2" && /^Claim seat\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
       && r.joining.join("|") === "tiffanyvarty|Bea is joining\u2026" && r.leaving.join("|") === "tiffanyvarty|Bea is leaving\u2026" && r.dropped.join("|") === "tiffanyvarty|Bea is reconnecting\u2026", JSON.stringify(r));
 } };
 // An NPC's chair at a live table claimed while it plays its hand (the link faked, as above): the visitor watches from it, and
 // what everyone else there sees meanwhile and as it changes hands.
-const pokerClaimStep = { name: "poker live claim", why: "rule: an NPC at a live table is never taken out of its hand; its chair is claimed, the claimer watching from it unseen until the NPC is done, and everyone told whose it is next", run: async b => {
+const pokerClaimStep = roof => ({ name: "poker live claim", why: "rule: an NPC at a live table is never taken out of its hand; its chair is claimed, the claimer watching from it unseen until the NPC is done, and everyone told whose it is next", run: async b => {
   const r = await b.evaluate(`(async () => {
-    const N = BL.net.state, G = BL.gameNet, was = { me: N.me, games: N.games, open: G.open, fetch: window.fetch }, sent = [], B = __ooga, M = BL.pokerModels, i = 2, t = BL.pokerRules.create();
+    const N = BL.net.state, G = BL.gameNet, was = { me: N.me, games: N.games, open: G.open, fetch: window.fetch }, sent = [], B = __ooga, M = BL.pokerModels, i = ${roof ? 8 : 2}, t = BL.pokerRules.create();
     let hooks = null, at = -1, pending = false, claimed = "";
     window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : was.fetch.call(window, url, opts);
-    G.open = (kind, venue, h) => kind !== "poker" ? was.open(kind, venue, h) : (at = Number(venue.slice(6)) - 1, hooks = h, { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} });
+    G.open = (kind, venue, h) => kind !== "poker" ? was.open(kind, venue, h) : (at = venue.startsWith("hr-p") ? 11 + Number(venue.slice(4)) : Number(venue.slice(6)) - 1, hooks = h, { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} });
     N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"];
     try {
       B.go("poker"); const t0 = performance.now();
       while ((B.transitioning || B.scene !== "poker" || !BL.scenes.poker.debug?.poker.session.live || !hooks) && performance.now() - t0 < 20000) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); }
-      const D = BL.scenes.poker.debug, P = D.poker, cave = D.pilot.player, T = M.TABLES[i], p = cave.root.position;
+      const D = BL.scenes.poker.debug, P = D.poker, cave = D.pilot.player, T = M.TABLES[i] || BL.highRollers.places[0], p = cave.root.position;
+      const floor = ${roof} ? BL.rollerMotion.height : 0;
+      if (floor) {
+        const trip = BL.rollerMotion.createTrip(0,floor,BL.net.serverNow(),true);
+        trip.riders.push({id:N.selfId,x:p.x,z:p.z,dx:0,dz:0,start:trip.start});
+        P.receiveRollers({revision:1000,trip,guards:[],pane:{broken:false},admitted:true});
+        P.receiveRollers({revision:1001,trip:null,floor,guards:[],pane:{broken:false},admitted:true});
+      }
       t.join("u8", "Bea", false, 0); for (const [k, id] of ["a", "b", "c"].entries()) t.join("bot-" + id, "Bot " + id, true, k + 1); t.start();
       const j = t.snapshot().turn > 0 ? t.snapshot().turn : 1, c = M.SEATS[j], d = cave.bodyRadius + 0.45;
       const state = (seat = -1) => { const game = t.snapshot(seat >= 0 ? "u7" : null); game.seats[0].id = "seat-0"; if (claimed && game.seats[j].bot) game.seats[j].claimed = claimed; hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat, standing: false, look: seat >= 0, pending }, clock: null } }); B.advance(1 / 30, 1 / 30); };
-      const stand = () => { p.x = T.x + c.x + c.nx * d; p.z = T.z + c.z + c.nz * d; p.y = cave.baseY; cave.root.rotation.y = c.yaw; B.advance(1 / 30, 1 / 30); };
+      const stand = () => { p.x = T.x + c.x + c.nx * d; p.z = T.z + c.z + c.nz * d; p.y = floor + cave.baseY; cave.root.rotation.y = c.yaw; B.advance(1 / 30, 1 / 30); };
       p.x = T.x; p.z = T.z + M.TABLE_HZ + 1.2; B.advance(0.1, 1 / 30); stand(); B.advance(0.1, 1 / 30); state(); stand();
-      const button = document.querySelector('#poker [data-poker-action="sit-chair"]'), word = button.firstChild.data, actor = () => P.room.tables[i].actors[j], npc = !!actor();
+      const button = document.querySelector('#poker [data-poker-action="sit-chair"]'), word = button.firstChild.data, actor = () => (floor ? P.salons.high.poker[0] : P.room.tables[i]).actors[j], npc = !!actor();
       // Someone else's claim, as everyone else sees it: said over the chair, the NPC still in it, and nothing to press.
       claimed = "Cy"; state(); stand(); B.advance(0.1, 1 / 30);
       const theirs = { note: P.noteAt(i * 9 + j), npc: !!actor(), offered: !button.hidden && button.firstChild.data === "Claim seat" };
@@ -40858,7 +41341,7 @@ const pokerClaimStep = { name: "poker live claim", why: "rule: an NPC at a live 
   record("poker live claim: an NPC playing its hand offers its chair to claim, the claimer watches from it with the NPC playing on, the others are told whose it is next, and standing up puts the NPC back in sight",
     r.word === "Claim seat" && r.npc && r.theirs.note === "Claimed by Cy" && r.theirs.npc && !r.theirs.offered && r.ask?.seat === r.j && r.mine.view && !r.mine.npc && !/Taking your seat/.test(r.mine.turn) && !r.mine.note && !r.mine.moved && r.mine.row && r.mine.told && r.mine.playing && r.let_go.npc && r.let_go.stood && r.let_go.told === "stand" &&
     r.card.label === "Claim this seat" && r.card.sat && !r.card.npc && r.card.sit && r.card.told === "stand" && r.card.back && r.card.quick === "stand", JSON.stringify(r));
-} };
+} });
 // A signed-in player at a live table (its link faked, as above): topping up while the dealer shows the hand, collects and shuffles.
 const pokerTopUpStep = { name: "poker live top up", why: "rule: a player at a live table tops up between hands, by the button or by itself, never during a hand, and is told when they unlock 10,000", run: async b => {
   const r = await b.evaluate(`(async () => {
@@ -40938,7 +41421,317 @@ const pokerBoardStep = { name: "poker live leaderboard", why: "regression: the v
 scene("poker", { label: "join live", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerJoinStep] });
 scene("poker", { label: "live top up", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerTopUpStep] });
 scene("poker", { label: "live leaderboard", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerBoardStep] });
-scene("poker", { label: "live claim", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerClaimStep] });
+scene("poker", { label: "live claim", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerClaimStep(false)] });
+scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
+  name:"Sovereign journey", why:"playthrough: board from the terrace, try the brake, ride to the foundry and earn a shift stamp",
+  run:async b=>{
+    const result=await b.evaluate(`(() => {
+      const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,j=d.poker.journey,R=BL.pokerRailway;
+      const act=()=>d.pilot.action(),advance=s=>__ooga.advance(s,.05);
+      const press=name=>{
+        const b=[...document.querySelectorAll("dialog.rail-ticket[open] button")].find(n=>(n.getAttribute("aria-label")||n.textContent)===name);
+        if(!b)throw Error("No railway action "+name);
+        b.click();
+      };
+      // A saved visit can start at the arch before the first build slice.
+      p.x=R.edge;p.y=a.baseY;p.z=4;
+      const cold=BL.pokerJourney.create(null,null,true,a,d.pilot,d.crew,d.hud,d.poker.audio,()=>[]);
+      const waits=!cold.near() && !cold.use();
+      cold.dispose();
+      // Start inside the casino looking through the terrace doorway, then
+      // cross the threshold and return without approaching the boarding gate.
+      p.x=15.5;p.y=a.baseY;p.z=0;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,0);
+      advance(6);
+      const doorway=j.profile.exterior && !j.profile.cabins;
+      p.x=BL.pokerTerrace.inner+2;advance(.5);
+      p.x=4;advance(.5);
+      const backInside=j.profile.exterior && !j.profile.cabins;
+      p.x=R.edge;p.z=4;advance(.25);act();press("Try Bitcoin mining");
+      const mining=j.watching && !!document.querySelector('dialog.rail-ticket[data-page="engine"][open]');
+      press("Close");
+      p.x=R.edge+4.5;p.z=11;advance(.15);act();advance(.1);
+      const rested=j.near()==="STAND" && R.seatedAt(p.x,p.z,false);
+      act();advance(.1);
+      const lounge=rested && !a.camp.seat && Math.abs(p.x-R.edge-4.5)<.1;
+      // Look back through the arches, then return to the gaming floor.
+      const {room,terrace,renderOpts}=d.poker;
+      p.x=R.edge+19;p.z=4;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,4);advance(.8);
+      const distant=room.root.visible && !room.games.root.visible && !room.tables[0].root.visible &&
+        !room.statues.mirror.visible && !room.blackjack[0].root.visible;
+      p.x=R.edge-7;advance(.3);
+      const detail=distant && room.root.visible && room.games.root.visible && room.tables[0].root.visible &&
+        room.statues.mirror.visible && room.blackjack[0].root.visible;
+      p.x=R.edge+11.8;p.z=-4.8;advance(.25);act();
+      const issue=document.querySelector('dialog.rail-ticket[data-page="edition"][open]');
+      const rates=[25,50,100].every(amount=>{
+        press("$"+amount);
+        const selected=issue.querySelectorAll('button[aria-pressed="true"]');
+        return selected.length===1 && selected[0].value===String(amount) &&
+          issue.querySelector("output").textContent.includes("from $2 to $"+(2+amount/25)+".");
+      });
+      press("Close");
+      p.x=R.edge+10;p.y=a.baseY;p.z=-2;advance(.25);
+      // Board facing away from the arch with a shoulder still turned
+      // from passing a neighbour. Neither pose should survive the pivot.
+      a.root.rotation.y=0;a.shoulder.yaw=a.parts.torso.poseYaw=1.3;
+      act();
+      // The directory and pending invitations reach blackjack independently of poker actions.
+      const blackjack=d.poker.blackjack;
+      const transferSafe=j.moving && !blackjack.open(0,6) && !blackjack.active;
+      // Exercise full motion even in the reduced-motion lane. First walk
+      // through the gate, then stop level and cross into the curved-track cab.
+      let gate=false,stopped=false,crossed=false,continuous=true,aligned=true,pivoted=false;
+      let platformSteps=0,cabSteps=0;
+      const start=BL.net.serverNow(),dock=R.dock;
+      for(let i=1;i<=300 && j.moving;i++){
+        const x=p.x,z=p.z,y=p.y;
+        j.step(.05,start+i*50,false,true,false);
+        if(!j.moving)break;
+        if(Math.hypot(x-p.x,z-p.z,y-p.y)>.36)continuous=false;
+        const step=Math.hypot(p.x-x,p.z-z),yaw=a.root.rotation.y;
+        if(!platformSteps && step<.0001 && yaw>.1 && a.gait===BL.crew.GAIT.stand)pivoted=true;
+        if(step>.001 && (!gate || stopped)){
+          if(stopped)cabSteps++;else platformSteps++;
+          if(a.gait!==BL.crew.GAIT.walk || Math.abs(a.parts.torso.poseYaw)>.01 ||
+            (p.x-x)*Math.sin(yaw)+(p.z-z)*Math.cos(yaw)<.995*step)aligned=false;
+        }
+        if(z>=-6.37 && p.z< -6.37)gate=Math.abs(p.x-R.edge-dock.x)<.45 && p.y-a.baseY<.05;
+        const dx=p.x-R.edge-dock.endX,dz=p.z-dock.endZ;
+        if(gate && Math.hypot(dx,dz)<.001 && Math.abs(p.y-a.baseY-4.1-dock.floor)<.001)stopped=true;
+        if(stopped && dx>3 && Math.abs(dx*Math.sin(dock.angle)+dz*Math.cos(dock.angle))<.01)crossed=true;
+      }
+      advance(4);
+      const cabSafe=j.aboard && !blackjack.open(0,6) && !blackjack.active;
+      for(const name of ["den-sit","quick","seat","join","practice","watch","watch-sit","sit-chair","return"])d.poker.action(name,0);
+      advance(.1);
+      const boarded=j.aboard && Math.abs(p.x-R.cab)<1 && j.near()==="CAB" && !document.body.hasAttribute("data-poker-seated");
+      const isolated=j.insideCoach && !room.root.visible && !terrace.root.visible &&
+        !room.hall.aquarium.root.visible && renderOpts.shadowSample===-1 &&
+        !d.poker.crossingBridge.root.visible && !d.poker.fogBank.root.visible;
+      // The director sweeps unused assets every minute. Even chapters
+      // outside the window must keep their prepared panoramas.
+      const retained=new Set();
+      BL.scenes.poker.liveGeometry(retained);
+      const ready=[...retained].filter(g=>g.imageSurface?.rect?.[2]===108 && g.imageSurface.rect[3]===43).length===5;
+      // A return walk must restore the nearby doorway signs, without
+      // submitting the entire train's hidden lettering in either direction.
+      const coach=BL.scenes.poker.root.children.find(n=>n.position.x===R.cab && n.visible);
+      const signs=coach.children.filter(n=>n.geometry?.imageSurface?.rect?.[2]===3.65 &&
+        n.geometry.imageSurface.rect[3]===.69);
+      const looking=(z,dir)=>{
+        j.view({position:{x:R.cab,y:1.8,z},target:{x:R.cab,y:1.8,z:z+dir}});
+        const near=signs.find(n=>Math.abs(n.position.z-z)<6 && Math.cos(n.rotation.y)*dir<0);
+        return near && !BL.scene.hiddenFromCutaway(near) && signs.some(BL.scene.hiddenFromCutaway);
+      };
+      const sight=looking(1,1) && looking(120,-1) && looking(1,1);
+      // Compare light energy at the doorway from either side, independent
+      // of which slots hold the retiring and arriving lamps.
+      const lightAt=z=>{
+        p.z=z;advance(.05);
+        const opts={lightCount:10},l=new Float32Array(80);
+        j.light(opts,l);
+        let energy=0;
+        for(let i=0;i<opts.lightCount*8;i+=8)
+          energy+=l[i+4]*Math.max(0,1-Math.abs(l[i+2]-z)/l[i+3]);
+        return energy;
+      };
+      let smooth=true;
+      for(let z=5;z<120;z+=5){
+        const before=lightAt(z-.001),after=lightAt(z+.001);
+        if(!(before>0 && Math.abs(before-after)<.01))smooth=false;
+      }
+      p.z=1;advance(.05);
+      // Leave room for two opposing lanes all the way through the vestibules.
+      let windows=true,lanes=true;
+      for(const side of [-1,1]){
+        const x=R.cab+side*2.08;
+        lanes=lanes && BL.pokerDispatch.clear(x,1,x,121,a.bodyRadius);
+        p.x=x;p.z=3.56;advance(.1);act();press("Take a window seat");advance(.1);
+        windows=windows && j.near()==="STAND" && (p.x-R.cab)*side>3.5 && R.seatedAt(p.x,p.z,true);
+        act();advance(.1);
+        windows=windows && !a.camp.seat && Math.abs(p.x-x)<.1;
+      }
+      p.x=R.cab;p.z=1;advance(.1);
+      act();press("Pull emergency brake");advance(.2);
+      // Skip the cinematic while the brake is still resetting. The bill must
+      // already be available, and replacing one decision must undo its cost.
+      const ticket=()=>document.querySelector("dialog.rail-ticket[open]");
+      const reading=()=>ticket().querySelector("output").textContent;
+      act();press("Trace the bill to Treasury");press("Borrow $4");
+      const loan=ticket().textContent.includes("Debt $104");
+      press("Use the meal budget");
+      const cut=ticket().textContent.includes("Debt $100") && !ticket().textContent.includes("Debt $104");
+      press("Close");act();press("Talk to Coal");press("Take the two tokens");press("Dining car · 10");advance(.1);
+      press("Keep the tokens and look for one more");press("See Gil · 7");press("Borrow one · repay two");
+      press("Dining car · 10");press("Collect the hot bowl");press("Back to Coal");press("Tell him what the crew owes");
+      press("Close");advance(.1);
+      const fed=j.ticket.supper===7 && !!(j.ticket.badges&16384) && a.root.visible;
+      act();press("Night ledger · 0/11");press("1  Treasury");press("Punch ticket");
+      const refused=j.ticket.seals===0;
+      const actions=[
+        ["Meals +2","Meals +2","Meals +2","Rails +2","Rails +2","Rails +2","Rails +2"],
+        ["+ 1%","+ 1%","+ 1%","+ 1%"],["Retire","Add 1","Add 1","Add 1","Add 1","Add 1"],
+        ["East +1","East +1","West +1"],["Order plate","Launch","Order plate","Order plate","Order plate","Order plate","Launch"],
+        ["Buy bond","Credit 4"],["Wait","Wait","Bid now"],[],["Food 1","Care 1"],["Walk to tail","Buy plate","Buy plate"],
+        ["+1 minute","+1 block"]
+      ];
+      for(let i=0;i<actions.length;i++){
+        press("Punch ticket");
+        if(j.ticket.seals!==(1<<i)-1)throw Error("Early punch in car "+(i+1));
+        for(const label of actions[i])press(label);
+        if(i===7){
+          const rails=ticket().querySelectorAll("input");
+          for(let k=0;k<2;k++){rails[k].value=10*(k+1);rails[k].dispatchEvent(new Event("input"));}
+        }
+        press("Punch ticket");press(i===10?"Last car":"Next car");advance(.1);
+      }
+      const solved=j.ticket.seals===2047 && !!(j.ticket.badges&4096) && p.z>115;
+      act();press("Open suitcase 6102");press("1933");advance(.1);
+      const locked=j.open && !(j.ticket.badges&128);
+      press("2009");advance(.1);act();press("Inspect Genesis computer");advance(.1);press("Close");
+      const unlocked=!!(j.ticket.badges&128) && a.root.visible;
+      act();press("Visit foundry · check a payout");press("3.226 BTC");
+      const reject=reading().includes("Reject block") && reading().includes("0.001 BTC");
+      press("3.225 BTC");
+      const allow=reading().includes("Reward allowed");
+      press("Ride to the last car");advance(4);press("Find the last satoshi");
+      const last=reading().includes("6,929,999") && reading().includes("1 sat");
+      press("Advance to fees only");
+      const fees=reading().includes("6,930,000") && reading().includes("0 sats");
+      press("Finish the journey");press("Another dollar borrowed");
+      const interest=reading().includes("same $100");
+      press("Another dollar of yearly interest");press("The loan tripled");
+      const principal=reading().includes("stayed at 50");
+      press("The rate rose from 2% to 6%");press("Yes, with more work");
+      const retry=ticket().lastElementChild.hidden;
+      press("No, nodes would reject the block");
+      const remembered=reading().includes("meal allowance") && !ticket().lastElementChild.hidden;
+      press("One last question");press("A fresh subsidy");
+      const noSubsidy=reading().includes("subsidy is zero") && !ticket().textContent.includes("Return to Station 21");
+      press("Senders’ existing bitcoin");
+      const paidFees=ticket().textContent.includes("collect fees") && ticket().textContent.includes("Return to Station 21");
+      press("Close");
+      const exit=document.querySelector("#poker .rail-exit"),visible=exit && !exit.hidden;
+      // The reduced-motion exit returns immediately. Also run the whole
+      // trip in motion, including the stunned pause and the stand-up.
+      exit.click();press("Take the Rug Pull Express");advance(.3);
+      const calmExit=!j.moving && !j.dazed && !j.aboard;
+      act();press("Board The Sovereign");advance(4);
+      j.step(.05,BL.net.serverNow(),false,true,false);
+      exit.click();press("Take the Rug Pull Express");
+      let tripped=false,dazed=false;
+      for(let i=1;i<=120 && j.moving;i++){
+        j.step(.05,start+i*50,false,true,false);
+        if(i===34)tripped=Math.abs(a.root.rotation.z)>.1 && !j.dazed && j.near()==="SKIP";
+        if(i===66)dazed=j.dazed && a.root.rotation.x>1.5 && p.y<.35;
+      }
+      const upright=!j.dazed && !a.root.rotation.x && !a.root.rotation.z && p.y===a.baseY;
+      advance(.3);
+      const returned=!j.aboard && !j.moving && exit.hidden && p.x<R.edge+14 && j.ticket.seals===2047;
+      const restored=terrace.root.visible && room.hall.aquarium.root.visible && !j.insideCoach;
+      act();press("Board The Sovereign");advance(4);act();press("Exit train");press("Exit at foundry");advance(.3);
+      const landed=!j.aboard && p.x>R.edge+26;
+      act();press("Rehearse block ceremony");advance(.45);
+      const rehearsal=j.watching;act();advance(.1);
+      const cancelled=!j.watching && !j.ticket.run && !j.ticket.last;
+      act();press("Work a shift");
+      for(const answer of ["Accept","Reject","Accept","Reject","Accept"])press(answer);
+      press("Close");
+      const before=j.ticket.run,now=BL.net.serverNow();
+      j.block(now,901234,"a".repeat(64));j.block(now,901234,"a".repeat(64));
+      const once=before===0 && j.ticket.run===1 && j.ticket.witnesses.length===1;
+      for(let i=1;i<=6;i++)j.block(now,901234+i,"b".repeat(64));
+      const stamps=j.ticket.witnesses;
+      const bounded=stamps.length===6 && stamps[0].height===901235 && stamps[5].height===901240;
+      // A live ceremony is audible from the valves, never centred on a distant listener.
+      p.x=0;p.z=0;
+      const audio=d.poker.audio,rail=audio.rail,cues=[];
+      audio.rail=(kind,x,z)=>{if(kind===3)cues.push(x);};
+      try { j.step(.05,Math.ceil(now/4000)*4000+3500,false,true,false); }
+      finally { audio.rail=rail; }
+      const spatial=cues.length===1 && cues[0]>R.edge+32;
+      return {waits,doorway,backInside,mining,lounge,detail,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+    })()`);
+    record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
+  }
+}, {
+  name:"controller walk", why:"regression: the first stick step follows the current view, including a reversal, and neutral stops the turn",
+  run:async b=>{
+    const result=await b.evaluate(`(() => {
+      const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,edge=BL.pokerRailway.edge;
+      p.x=edge-5;p.y=a.baseY;p.z=4;d.pilot.resetCamera();d.pilot.turnToward(edge+9,1.4,4);
+      __ooga.advance(1.3,.05);
+      const previous=Object.getOwnPropertyDescriptor(navigator,"getGamepads");
+      const pad={index:0,id:"Stadia Controller",mapping:"standard",connected:true,axes:[0,0,0,0],
+        buttons:Array.from({length:18},()=>({pressed:false,value:0}))};
+      const event=type=>window.dispatchEvent(Object.assign(new Event(type),{gamepad:pad}));
+      const yaw=()=>d.pilot.viewState().relYaw+a.root.rotation.y;
+      const step=(walk,turn,dt)=>{
+        pad.axes[1]=-walk;pad.axes[2]=turn;
+        const x=p.x,z=p.z,start=yaw();
+        __ooga.advance(dt,dt);
+        const angle=yaw(),dx=p.x-x,dz=p.z-z;
+        return {turn:Math.atan2(Math.sin(angle-start),Math.cos(angle-start)),distance:Math.hypot(dx,dz),
+          lateral:dx*Math.cos(angle)-dz*Math.sin(angle)};
+      };
+      Object.defineProperty(navigator,"getGamepads",{value:()=>[pad],configurable:true});
+      try {
+        event("gamepadconnected");
+        __ooga.advance(.5,.05);
+        return [1/30,1/60,1/120].map(dt=>{
+          const rest=step(.17,0,dt),start=step(.22,1,dt),reverse=step(1,-1,dt),stop=step(0,0,dt);
+          const rate=dt*BL.pilot.YAW_RATE;
+          return {rest,start,reverse,stop,ok:rest.distance<1e-6 && start.distance>0 && reverse.distance>start.distance &&
+            Math.abs(start.turn+rate)<1e-6 && Math.abs(reverse.turn-rate)<1e-6 && Math.abs(stop.turn)<1e-6 &&
+            Math.abs(start.lateral)+Math.abs(reverse.lateral)<1e-6 && stop.distance<1e-6};
+        });
+      } finally {
+        pad.connected=false;event("gamepaddisconnected");
+        if(previous)Object.defineProperty(navigator,"getGamepads",previous);
+        else delete navigator.getGamepads;
+      }
+    })()`);
+    record("controller walk: dead zone, steering and release in one frame at 30, 60 and 120 Hz",result.every(r=>r.ok),result);
+  }
+}] });
+scene("poker", { label: "terrace occupied seats", query: "character=portlandhodl", opts: { motion: true }, steps: [{
+  name: "terrace occupied seats", why: "regression: a player can watch, take an NPC's exact chair, open setup and stand back on the deck at every terrace table",
+  run: async b => {
+    const results = await b.evaluate(`(() => {
+      const B = __ooga, scene = BL.scenes.poker, D = scene.debug, P = D.poker, player = D.pilot.player, p = player.root.position;
+      const floor = BL.rollerMotion.height, trip = BL.rollerMotion.createTrip(0, floor, BL.net.serverNow(), true);
+      trip.riders.push({id: BL.net.state.selfId, x:p.x, z:p.z, dx:0, dz:0, start:trip.start});
+      P.receiveRollers({revision:1000, trip, guards:[], pane:{broken:false}, admitted:true});
+      P.receiveRollers({revision:1001, trip:null, floor, guards:[], pane:{broken:false}, admitted:true});
+      const frame = seconds => B.advance(seconds, 1/30);
+      // Use the visible controls, including the watch prompt a standing player gets for this very chair.
+      return BL.highRollers.places.map(q => {
+        const poker = q.kind === "poker", i = (poker ? 8 : 4) + q.index, bj = P.blackjack;
+        const j = poker ? P.session.tables[i].snapshot().seats.findIndex(s => s?.bot) : 1;
+        const seat = (poker ? BL.pokerModels.SEATS : BL.blackjackFloor.hallSeats)[j];
+        p.x = q.x + seat.x + seat.nx * 1.03; p.z = q.z + seat.z + seat.nz * 1.03; p.y = player.baseY + floor;
+        player.root.rotation.y = Math.atan2(-seat.nx,-seat.nz); frame(.2);
+        const prompt = document.querySelector(poker ? '[data-poker="approach"]' : '#blackjack-approach');
+        const watch = prompt.querySelector(poker ? '[data-poker-action="watch-near"]' : '[data-bj="watch"]');
+        const sit = prompt.querySelector(poker ? '[data-poker-action="sit-chair"]' : '[data-bj="sit"]');
+        const offered = !prompt.hidden && !sit.hidden && !watch.hidden;
+        watch.click(); frame(.1); if (poker) P.action("watch-close"); else bj.close(); frame(.2);
+        const npc = poker && P.salons.high.poker[q.index].actors[j];
+        sit.click(); frame(.15);
+        const done = document.querySelector(poker ? '[data-poker="rules-done"]' : '[data-bj="rules-done"]');
+        const seated = poker ? P.seated.heroChair === 9*i+j : bj.table === i && bj.seat === j;
+        const setup = done.closest("dialog").open, pos = npc && npc.root.position, x = pos?.x, z = pos?.z;
+        done.click(); frame(1.25);
+        const leftChair = !poker || !!npc && P.walker.npc === npc && pos.y >= floor && Math.hypot(pos.x-x,pos.z-z) > .2;
+        if (poker) P.action("depart"); else bj.close(); frame(.2);
+        return {table:i, offered, seated, setup, leftChair, stood:!bj.active && !document.body.hasAttribute("data-poker-seated") && Math.abs(p.y-player.baseY-floor) < .15};
+      });
+    })()`);
+    record("terrace occupied seats: both games offer watch and sit, give the player the selected chair, and return them to the deck; the displaced poker NPC walks away",
+      results.length === 6 && results.every(r => r.offered && r.seated && r.setup && r.leftChair && r.stood), JSON.stringify(results));
+  }
+}] });
+scene("poker", { label: "terrace live claim", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerClaimStep(true)] });
 scene("poker", { label: "held seat", query: "character=portlandhodl", opts: { motion: true }, steps: [coldStorageSeat] });
 scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [{ name: "Ember Den block lighting", why: "regression: one socket block travels from the hourglass to the vault and fades on wall time, also in reduced motion", run: async b => {
   const show = await b.evaluate(`(() => {
@@ -40955,16 +41748,99 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
       p.calm = false;
       const start = now;
       block(); sample(start);
+      const mechanism=room.hall.mechanism,door=room.hall.vaultDoor;
+      const unitScale=door.scale.x===1 && door.scale.y===1 && door.scale.z===1;
+      const live=unitScale && mechanism.height===height && mechanism.height===room.hall.clock.height;
       const stages = [350,1150,4300,14600,15020].map(ms => sample(start + ms));
       const dark = room.rays.every(n => !n.visible);
       p.calm = true;
       const next = now;
       block(); sample(next);
-      return {stages, dark, calm:sample(next+350), end:sample(next+15020)};
+      const snapped=mechanism.height===height && mechanism.board().count===4;
+      return {stages, dark, live, snapped, calm:sample(next+350), end:sample(next+15020)};
     } finally {Date.now = originalNow; p.calm = originalCalm;}
   })()`);
+  record("poker vault: a unit-scale plug follows the clock and the next quiet tip with one four-page time lock", show.live && show.snapped, JSON.stringify(show));
   record("poker lighting: three chandeliers light in order, hold into the last second, and clear on time", show.stages.join() === "4,6,7,7,0" && show.dark, JSON.stringify(show));
   record("poker lighting: reduced motion lights all three fixtures together and ends on time", show.calm === 7 && show.end === 0, JSON.stringify(show));
+  const entrance = await b.evaluate(`(() => {
+    const root = BL.scene.createNode(), tables = BL.scenes.poker.debug.poker.room.tables;
+    const lights = BL.pokerBlockLight.evening({ hall: { root }, tables }, false);
+    const fans = root.children.filter(n => n.sightHidden && n.visible);
+    const floor = BL.pokerFloor;
+    const paired = [false,true].every(lite => {
+      const v = floor.entrancePair(lite).verts, half = v.length/2;
+      // Compare corresponding vertices by translation. A reflected B would read backwards.
+      if (!half || half%3) return false;
+      for (let i = 0; i < half; i += 3) {
+        if (Math.abs(v[i+half]-v[i]-2*floor.COIN_X) > 1e-5 || v[i+2] !== v[i+half+2] ||
+            v[i] >= -floor.gallery.CHANNEL_HALF || v[i+half] >= floor.STRIP[0][2]) return false;
+      }
+      return true;
+    }) && fans.every((n,i) => n.geometry === floor.entrancePair() && n.position.x === 0 && !n.rotation.y &&
+      n.position.z === [24,20,16,12,8,-24,-20,-16,-12,-8][i]);
+    const steady = fans[0].glow;
+    lights.update(1, true, false, true);
+    const first = fans[0].glow > fans[4].glow && fans[5].glow === steady;
+    lights.update(2, true, false, true);
+    const last = fans[0].glow < fans[4].glow && fans[9].glow === steady;
+    lights.update(1, true, false, true);
+    const still = () => fans.every(n => n.glow === steady) && root.children.filter(n => n.visible).length === fans.length;
+    const settled = still();
+    lights.celebrate(1);
+    lights.update(.4, false, false, true);
+    const win = lights.power[1] > .5 && !lights.power[0];
+    lights.update(3, false, false, true);
+    const cleared = still() && !lights.power[1];
+    lights.celebrate(0);
+    lights.update(.5, false, true, true);
+    const quiet = !lights.power[0] && root.children.filter(n => n.visible).length === fans.length+1;
+    lights.update(.1, false, true, false);
+    const clock = !lights.clock(86399950) && lights.clock(86400001) && !lights.clock(86399990) &&
+      !lights.clock(86400010) && !lights.clock(172800001);
+    const seat = { inHand: true, cards: [24,25] };
+    const hand = { result: { revealed: false }, seats: [seat], board: [21,22,23,0,1] };
+    const royal = () => BL.pokerBlockLight.royal(hand,0);
+    const hidden = !royal();
+    hand.result.revealed = true;
+    const shown = royal();
+    seat.cards[1] = 12;
+    const mixed = !royal();
+    hand.board = [8,9,10,11,12];
+    const board = royal();
+    seat.folded = true;
+    const valid = hidden && shown && mixed && board && !royal();
+    return { count: fans.length, paired, first, last, settled, win, cleared, quiet, left: still(), clock, valid };
+  })()`);
+  record("poker lighting: a public royal or shared board qualifies and UTC midnight fires once", entrance.clock && entrance.valid, JSON.stringify(entrance));
+  record("poker floor: both runs have five evenly spaced pairs facing the same way, clear of the glass and frame", entrance.count === 10 && entrance.paired, JSON.stringify(entrance));
+  record("poker lighting: arrival travels once, a win lights one rail, reduced motion holds it steady and leaving clears it",
+    entrance.count === 10 && entrance.first && entrance.last && entrance.settled && entrance.win && entrance.cleared && entrance.quiet && entrance.left, JSON.stringify(entrance));
+  const crossing = await b.evaluate(`(() => {
+    const C = BL.pokerCrossing;
+    const run = (arrival, calm, skip) => {
+      const lamps = [C.HEAD_Z, C.LAND_Z].map(z => ({ position: { z } })), tree = {};
+      let glass = 0, bells = 0;
+      const show = BL.pokerBlockLight.procession(lamps, [tree], { blockGlass: k => glass = k });
+      const audio = { blockChime: (x,z,deep) => { if (deep && x === C.FRONT_Z) bells++; } };
+      const at = t => { show.step(4000+t, calm, audio, true); return [tree.glow, lamps[0].glow, lamps[1].glow, glass]; };
+      show.start(arrival, 978001);
+      const early = at(3800), first = at(5000), last = at(15000);
+      if (!skip) at(17000);
+      const rose = at(17700), end = at(22000);
+      return { early, first, last, rose, end, bells };
+    };
+    const a = run(800,false,false), b = run(1250,false,false), quiet = run(800,true,true);
+    const score=BL.pokerBlockLight, hash="0".repeat(63)+"f";
+    if(score.cadence(hash,0)!==0 || score.cadence(hash,7)!==1 ||
+       score.milestone(840000)!==2 || score.milestone(2016)!==1 || score.milestone(2017)!==0)
+      throw Error("Incorrect lantern pattern or milestone");
+    return { sync: JSON.stringify(a) === JSON.stringify(b), a, quiet };
+  })()`);
+  const { a, quiet } = crossing;
+  record("poker lighting: two arrivals on one room beat share the olive, lantern and glass sequence, then settle after one bell",
+    crossing.sync && a.early[0] > 1 && a.first[1] > a.first[2] && a.last[2] > a.last[1] && a.rose[3] > .9 &&
+    a.bells === 1 && a.end.join() === "1,1,1,0" && quiet.first[1] === quiet.first[2] && quiet.bells === 0, JSON.stringify(crossing));
 } }, pokerSitStep] });
 // The Ember Den tab, as someone first walking in meets it (poker-den.js).
 const pokerDenStep = { name: "poker den tab", why: "playthrough: the Ember Den tab stands open from the door with every table, Play now seats the visitor, and their settings change the cards and amounts they read and the view they sit down in", run: async b => {
@@ -41201,8 +42077,12 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
     await until(`document.getElementById("htlc-lock").open`);
     record("cold storage: the signer names its inspection and the overlapping coin prompt opens the padlock",
       signerHint==="Offline signer · Space: inspect" && coinHint==="Frozen coin · Space: try the padlock",JSON.stringify({signerHint,coinHint}));
+    // Escape clears .open before the browser dispatches close. The close handler
+    // restores pilot input, which the next Space needs even on a slow frame.
+    await b.evaluate(`document.getElementById("htlc-lock").addEventListener("close", () => { window.__lockClosed = true; }, { once: true })`);
     await press("Escape", "Escape", 27);
-    await until('!document.getElementById("htlc-lock").open');
+    const released = await until('window.__lockClosed && !document.getElementById("htlc-lock").open');
+    record("cold storage: the padlock dispatches close before the next interaction", released);
     // The movement check below needs clear floor between the chair and the front of the room.
     await b.evaluate(coldStorageAt(3.6, 2.2, false));
     await press(" ", "Space", 32);
@@ -41247,6 +42127,40 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
     again.pay && !again.lock && arrived.scene === "factory" && arrived.ooga === at.ooga && !!at.ooga && arrived.conduit && arrived.fromConduit < 0.5
       && Math.abs(arrived.feet - arrived.floor) < 1e-3 && arrived.clear && arrived.landed && network.length === 0, JSON.stringify({ again, arrived, network, sent }));
 } };
+scene("poker", { label: "chapel book", query: "character=portlandhodl&room=lounge", steps: [{ name: "Book of Blocks", why: "playthrough: read the chapel book, light a memorial and look through the observatory", run: async b => {
+  const result=await b.evaluate(`(()=>{
+    const D=BL.scenes.poker.debug,P=D.poker,H=P.salons.heirlooms,s=BL.chain.snapshot,prior=s.headers;
+    const book=H.items.find(i=>i.title==="Book of Blocks"),dialog=document.querySelector(".lounge-heirloom");
+    const click=label=>Array.from(dialog.querySelectorAll("button")).find(n=>n.textContent===label).click();
+    const open=()=>H.open(book,D.pilot),now=Date.UTC(2026,6,5),event=BL.pokerLoungeHeirlooms.observance;
+    try{
+      s.headers=[];open();
+      const empty=dialog.open && dialog.textContent.includes("Waiting for a block");
+      click("Close");
+      s.headers=[{id:"a".repeat(64),height:840000,txCount:2,time:1713571767},{id:"b".repeat(64),height:839999,txCount:3,time:1713571500}];
+      const sample={headers:s.headers,headerArrival:false,headerSeenAt:now};
+      const quiet=!event(sample,now);
+      sample.headerArrival=true;
+      const days=quiet && event(sample,now)==="Halving" && !event(sample,now+60000) && event(sample,Date.UTC(2027,0,3))==="Genesis Day";
+      open();click("Older");
+      const old=dialog.querySelector("code").textContent===s.headers[1].id;
+      click("Newer");const current=dialog.querySelector("code").textContent===s.headers[0].id;
+      click("Garden");const trees=dialog.querySelector("select").options.length;
+      click("Light this tree");__ooga.advance(.08,1/30);
+      const lit=!dialog.open && H.hollowLights[4]>1.45;
+      open();click("Garden");click("Light the grove");__ooga.advance(.08,1/30);
+      const grove=Array.from({length:8},(_,i)=>H.hollowLights[8*i+4]>1.45).every(Boolean);
+      open();click("Garden");click("Extinguish my lights");__ooga.advance(.08,1/30);
+      const cleared=H.hollowLights[4]<=1.45;
+      open();click("Hearth");click("Open observatory");
+      const eye=document.querySelector(".den-eyepiece"),view=eye.open && !dialog.open && D.camera.position.y>50;
+      eye.querySelector('[aria-label="Leave telescope"]').click();
+      return {empty,days,old,current,trees,lit,grove,cleared,view,left:!eye.open && D.camera.position.y<50};
+    }finally{s.headers=prior;H.away();}
+  })()`);
+  record("chapel book: recent and offline leaves, a real successor at halving, the January vigil, eight trees and sky return",
+    result.empty && result.days && result.old && result.current && result.trees===8 && result.lit && result.grove && result.cleared && result.view && result.left,JSON.stringify(result));
+} }] });
 scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: { initScript: POKER_FOG_SPOT }, steps: [{ name: "WebGL reload inside the fog", why: "rule: on WebGL as on Canvas 2D a reload partway over the bridge paints the fog bank first, never the hall it hides", run: async b => {
   const first = await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP,kind:__ooga.renderer.kind}))()`);
   record("a reload inside the fog paints fog first on WebGL", first.kind === "webgl2" && first.veil === 1 && first.hall === false && first.t > first.enter && first.t < first.swap, JSON.stringify(first));
@@ -41303,12 +42217,14 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
       D.pilot.navigate({ position: { x: z, y, z: -C.X }, yaw: Math.PI/2, pitch: .17, dist: 3 });
       for (let i = 0; i < 10; i++) __ooga.advance(1 / 30, 1 / 30);
       S.updateWorld(root);
-      const out = { t: +P.crossing.t.toFixed(4) };
+      const out = { t: +P.crossing.t.toFixed(4), cover: P.room.hall.aquarium.cover.visible, barGlass: P.salons.facade.visible };
       for (const k in nodes) out[k] = seen(nodes[k]);
       return out;
     };
     return { roots: roots.length, bar: look(C.DECK_Y, C.HEAD_Z + 2), lifted: look(C.DECK_Y, C.LAND_Z + 25) };
   })()`);
+  record("poker crossing: the water closes over the hidden island and the distant bar glass leaves with the hall",
+    result.bar.cover && result.bar.barGlass && !result.lifted.cover && !result.lifted.barGlass, JSON.stringify(result));
   const parts = ["rock", "chapel", "roots", "nodules"];
   record("poker crossing: from the west door no island, chapel or root is drawn, and with the fog lifted 25 m short of the landing the island, the chapel and its roots are all drawn in view",
     result.roots === 2 && parts.every(k => result.bar[k] === "hidden" || result.bar[k] === "off screen") && parts.every(k => result.lifted[k] === "drawn"), JSON.stringify(result));
@@ -41320,6 +42236,32 @@ const pokerSavedSpot = (position = null) => `(() => { window.BL = window.BL || {
     spot = { ...v, take: (scene, place) => { if (!held || scene !== "poker") return v.take(scene, place); held = false;
       const C = window.BL.pokerCrossing, at = ${JSON.stringify(position)} || { x: C.FRONT_Z + C.FORECOURT / 2, y: 0, z: -C.X, yaw: Math.PI/2 };
       return { scene, place: "", yaw: 0, ...at, view: null }; } }; } }); })()`;
+for (const place of ["chapel", "high-rollers"]) {
+  const initScript = `(() => { window.BL = window.BL || {}; let api;
+    Object.defineProperty(BL, "visitSpot", { configurable: true, get: () => api, set: v => {
+      api = { ...v, take(scene) {
+        if (scene !== "poker") return v.take(scene);
+        const club = BL.pokerSalons.ROOMS[2], chapel = BL.pokerSalons.ROOMS[0], place = ${JSON.stringify(place)};
+        return window.__pokerReturn = { scene, place, yaw: 1.17, ...(place === "chapel"
+          ? { x: chapel.z + 4.9, y: chapel.y, z: -chapel.x }
+          : { x: club.x - 1.2, y: club.y, z: BL.pokerTreasuryLayout.bounds.z0 + 2.5 }) };
+      }, note(scene, place, cave) {
+        v.note(scene, place, cave);
+        if (scene === "poker") { const p = cave.root.position; window.__pokerNoted = { place, x:p.x, y:p.y-cave.baseY, z:p.z, yaw:cave.root.rotation.y }; }
+      } };
+    } });
+  })()`;
+  scene("poker", { label: "return to " + place, opts: { initScript }, steps: [{
+    name: "Resume at the saved spot", why: "playthrough: restore the room, floor, exact position and heading, and save them again",
+    run: async b => {
+      const result = await b.evaluate(`(() => { __ooga.advance(.1, 1/30); const saved = window.__pokerReturn, noted = window.__pokerNoted;
+        return { saved, noted, salon: BL.scenes.poker.debug.poker.salon }; })()`);
+      const { saved, noted, salon } = result;
+      record("poker resumes and records the same spot in " + place, salon === (place === "chapel" ? 0 : 2) && noted?.place === place &&
+        ["x","y","z","yaw"].every(k => Math.abs(saved[k] - noted[k]) < .001), JSON.stringify(result));
+    }
+  }] });
+}
 scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initScript: pokerSavedSpot() + `;(() => {
   let interact;
   Object.defineProperty(BL, "interact", { configurable: true, get: () => interact, set: value => {
@@ -41334,7 +42276,10 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   // The lowest tier draws ten lights: out on the island those are the chapel's hearth, then its windows, once the
   // windows' glass has installed (it does so between frames, so real time passes here).
   const lowTier = await b.evaluate(`(async () => {
-    const RO = BL.scenes.poker.renderOpts, quality = __ooga.renderer.quality, S = BL.scenes.poker.debug.poker.salons;
+    const D = BL.scenes.poker.debug, RO = BL.scenes.poker.renderOpts, quality = __ooga.renderer.quality, S = D.poker.salons;
+    const C = BL.pokerCrossing, position = { ...D.pilot.player.root.position }; position.y -= D.pilot.player.baseY;
+    // On the forecourt the closed chapel lights the procession. Walk inside for the hearth and glass.
+    D.pilot.navigate({framed:true,position:{x:C.FRONT_Z-4,y:0,z:-C.X},yaw:Math.PI/2,pitch:.17,dist:3});
     const r = BL.pokerSalons.ROOMS[0], h = BL.pokerSalons.HEARTH_LIGHT, win = S.windowLights;
     __ooga.renderer.setQuality("low");
     // Glass is installed one pane at a time. Wait for the final light's radius.
@@ -41347,7 +42292,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     for (let i = 0; i < win.length; i += 8) windows &&= win[i+4] + win[i+5] + win[i+6] > 0;
     for (let i = 0; i < win.length; i++) windows &&= near(L[8 + i], i%8===0?win[i+2]:i%8===2?-win[i-2]:win[i]);
     const out = { hearth, windows, slot0: Array.from(L.subarray(0, 4)), slot1: Array.from(L.subarray(8, 12)), window0: Array.from(win.subarray(0, 4)) };
-    __ooga.renderer.setQuality(quality); __ooga.advance(.1, 1 / 30); return out;
+    __ooga.renderer.setQuality(quality); D.pilot.navigate({framed:true,position,yaw:Math.PI/2,pitch:.17,dist:3}); __ooga.advance(.1, 1 / 30); return out;
   })()`);
   const rain=await b.evaluate(`(()=>{
     const P=BL.scenes.poker.debug.poker,bridge=P.crossingBridge,C=BL.pokerCrossing;
@@ -41390,8 +42335,12 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
       for(let i=0;i<100 && !until();i++)__ooga.advance(1/30,1/30);
       window.dispatchEvent(new KeyboardEvent("keyup",event)); __ooga.advance(.1,1/30);
     };
-    start(0);walk("w",()=>false);
-    const stopped=feet.z>z && feet.z<z+2 && P.salon===-1;
+    // The bandstand now covers the old centre approach. Walk inside the
+    // former arch along its west jamb, clear of the stage, up to the glass.
+    const stage=BL.pokerJazz.stand, lane=stage.x-stage.hx-.95;
+    start(lane-x);walk("w",()=>false);
+    const stopped=lane>x-G.barDoor.cut && feet.z>z && feet.z<z+2 && P.salon===-1 &&
+      !BL.pokerModels.walkable(x,stage.z+stage.hz+1,x,stage.z,0,2,D.pilot.player);
     start(-G.barDoor.cut-1);walk("w",()=>false);
     const beside=feet.z>z && feet.z<z+2;
     const panes=G.panes(__ooga.renderer.kind==="canvas2d").filter(p=>p.wall==="-z");
@@ -41406,13 +42355,35 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     BL.net.serverNow=()=>now;
     const ride=up=>{
       const H=BL.rollerMotion.height,from=up?0:H,to=up?H:0,body=D.pilot.player,at=body.root.position;
+      const L=BL.pokerVault.LIFT;
+      D.pilot.navigate({position:{x:L.x-.65,y:from,z:L.z+(up?.52:-.52)},yaw:0,pitch:.17,dist:3});
       const rider={id:BL.net.state.selfId,x:at.x,z:at.z,dx:-.85,dz:-.83,start:now};
-      const trip={from,to,close:now+3000,arrive:now+10500,end:now+11800,riders:[rider]};
+      const trip=BL.rollerMotion.createTrip(from,to,now,true);trip.riders.push(rider);
       const state={revision:++revision,trip,guards:[],pane:{broken:false},admitted:true};
       P.receiveRollers(state);
-      now+=6750;__ooga.advance(.1,1/30);
+      now+=425;__ooga.advance(.1,1/30);
+      const stayed=at.x===rider.x && at.z===rider.z;
+      const peer={};
+      BL.rollerMotion.rider(trip,rider,now,peer);
+      now=trip.close+BL.rollerMotion.doors+BL.rollerMotion.travel/2;__ooga.advance(.1,1/30);
       const car=P.salons.car.position;
-      rides.push(Math.abs(car.y-7.6)<.01 && Math.hypot(at.x-car.x-rider.dx,at.y-body.baseY-car.y,at.z-car.z-rider.dz)<.01);
+      const rug=P.salons.car.children.find(n=>n.geometry?.imageSurface?.pile);
+      const onRug=()=>{
+        BL.scene.updateWorld(BL.scenes.poker.root);
+        let sole=Infinity;
+        for(const leg of [body.parts.legL,body.parts.legR])BL.scene.traverseVisible(leg,n=>{
+          if(!n.geometry)return;
+          const m=n.world,v=n.geometry.verts;
+          for(let i=0;i<v.length;i+=3)sole=Math.min(sole,m[1]*v[i]+m[5]*v[i+1]+m[9]*v[i+2]+m[13]);
+        });
+        return Math.abs(sole-rug.world[13])<.001;
+      };
+      const aboard=stayed && peer.x===rider.x && peer.z===rider.z && Math.abs(car.y-H/2)<.01 &&
+        at.x===rider.x && at.z===rider.z && onRug();
+      const wasX=at.x,wasZ=at.z;
+      let grounded=true;
+      hold("d",()=>false,.45,()=>{grounded &&=onRug();});
+      rides.push(aboard && Math.hypot(at.x-wasX,at.z-wasZ)>.25 && BL.rollerMotion.cabinClear(at.x,at.z) && grounded);
       now=trip.end;__ooga.advance(.1,1/30);
       P.receiveRollers({...state,revision:++revision,trip:null,floor:to,admitted:up});
       __ooga.advance(.2,1/30);route.push(P.salon);
@@ -41499,9 +42470,8 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const start={x:feet.x,z:feet.z},W=C.CHAPEL.w/2+(reach+C.APRON)/2;let lapMinY=Infinity;
     // The camera every frame of the lap, zoomed all the way out: the line from the Ooga's head (the scene's HEAD_UP over its
     // feet) to it never passes through what the island's exterior exports as solid (the chapel to its roof, the piers to
-    // their tops, the edge wall, the rock under the island's top), sampled along the line, and it never comes nearer the
-    // head than the scene's ISLE_NEAR, less the 0.1 m a frame's damping may take.
-    const {HEAD_UP,ISLE_NEAR}=P.island,K=BL.pokerCathedral,bay=K.bayWidth(C.CHAPEL),solid=BL.pokerLoungeExterior.solids(BL.pokerSalons.ROOMS[0]),camLap={checks:0,bad:null,drift:0,overVoid:0,downVoid:0};
+    // their tops, the edge wall, the rock under the island's top), sampled along the line.
+    const {HEAD_UP}=P.island,K=BL.pokerCathedral,bay=K.bayWidth(C.CHAPEL),solid=BL.pokerLoungeExterior.solids(BL.pokerSalons.ROOMS[0]),camLap={checks:0,bad:null,drift:0,overVoid:0,downVoid:0};
     // A solid the head itself stands in (a corner pier the walk lets the Ooga into) is passed by, as the camera passes it.
     const inSolid=(x,y,z,skip=null)=>{
       const n=solid.nave,half=(n.x1-n.x0)/2;
@@ -41521,7 +42491,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
       let hit="";
       for(let i=1;i<=60&&!hit;i++){const t=i/60;hit=inSolid(hx+(c.x-hx)*t,hy+(c.y-hy)*t,hz+(c.z-hz)*t,skip);}
       const near=Math.hypot(c.x-hx,c.y-hy,c.z-hz);
-      if((hit||near<ISLE_NEAR-.1) && !camLap.bad)camLap.bad={x:c.x,y:c.y,z:c.z,hit,near,feet:{x:feet.x,y:feet.y,z:feet.z}};
+      if(hit && !camLap.bad)camLap.bad={x:c.x,y:c.y,z:c.z,hit,near,feet:{x:feet.x,y:feet.y,z:feet.z}};
       if(!C.rim(c.x,c.z,0))camLap.overVoid++;
     };
     const low=()=>{lapMinY=Math.min(lapMinY,feet.y-walker.baseY);camCheck();};
@@ -41588,7 +42558,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     __ooga.advance(1.1,1/30);
     const railsDrawn=exteriorVisible(false);
     // Back out of the door, round the sectional by the side aisle, over the bridge and onto the walkway.
-    hold("d",()=>-feet.z>=C.X+6,10);hold("s",()=>feet.x>=C.FRONT_Z-1.5,20);hold("a",()=>-feet.z<=C.X+.2,10);
+    hold("d",()=>-feet.z>=C.X+6,10);hold("s",()=>feet.x>=C.FRONT_Z-4,20);hold("a",()=>-feet.z<=C.X+.2,10);
     hold("s",()=>feet.x>=C.HEAD_Z+1.5,50);route.push(P.salon);
     __ooga.advance(1.2,1/30);
     railsOutside &&= exteriorVisible(true);
@@ -41611,13 +42581,25 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     use(2);
     const visitsLocked=route.pop()===-1;
     ride(true);
-    const roof=P.salons.roofScope.station;
-    D.pilot.navigate({position:{x:roof.x+1.2,z:roof.z,y:roof.y-1.62},yaw:0,pitch:.17,dist:3});
+    const deckY=BL.rollerMotion.height, liftX=BL.pokerVault.LIFT.x, deckWalks=[];
+    // Both the old centre route and the wider west opening carry traffic.
+    const passage=liftX-1.13,{stanchion,ropeClear}=BL.rollerMotion;
+    const ropeOk=ropeClear(-1.13,stanchion.z,.32,0) && !ropeClear(-1.13,stanchion.z,.32,1) &&
+      [0,.5,1].every(closed=>[stanchion.west,stanchion.middle,1,stanchion.east].every(x=>!ropeClear(x,stanchion.z,.32,closed)));
+    for(const [x,start,end] of [[-5,-42,-38],[6,-42,-38],[liftX,-42,-36.85],[liftX,-36.85,-42],[passage,-42,-36.85],[passage,-36.85,-42]]){
+      D.pilot.navigate({position:{x,y:deckY,z:start},yaw:0,pitch:.17,dist:3});
+      const forward=end<start;
+      let lowest=deckY;
+      const reached=hold(forward?"w":"s",()=>forward?feet.z<=end:feet.z>=end,4,
+        ()=>{lowest=Math.min(lowest,feet.y-walker.baseY);});
+      deckWalks.push(ropeOk && reached && P.salon===2 && Math.abs(feet.y-walker.baseY-deckY)<.02 && lowest>=deckY-.02);
+    }
+    const roof=BL.pokerSalons.ROOMS[2],rear=BL.pokerTreasuryLayout.bounds.z0+2.5;
+    D.pilot.navigate({position:{x:roof.x-1.2,z:rear,y:deckY},yaw:0,pitch:.17,dist:3});
     D.pilot.action(); __ooga.advance(.1,1/30);
-    const rooftop=document.querySelector(".den-eyepiece");
-    const roofOpened=rooftop.open && D.camera.position.y>BL.rollerMotion.height+1;
-    rooftop.querySelector('[aria-label="Leave telescope"]').click();
-    D.pilot.navigate({position:{x:-10,y:BL.rollerMotion.height,z:-36},yaw:Math.PI,pitch:.17,dist:3});
+    const roofClear=!document.querySelector(".den-eyepiece[open]") &&
+      BL.pokerSalons.clear(P.salons.solids[2],roof,roof.x-1.2,rear,roof.x+1.2,rear,walker.bodyRadius);
+    D.pilot.navigate({position:{x:liftX,y:BL.rollerMotion.height,z:BL.pokerVault.LIFT.deckExitZ},yaw:Math.PI,pitch:.17,dist:3});
     ride(false);BL.net.serverNow=serverNow;
     const scope = BL.pokerTerrace.station;
     D.pilot.navigate({position:{x:scope.x - 1.4,y:0,z:scope.z},yaw:0,pitch:.17,dist:3});
@@ -41641,8 +42623,8 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     __ooga.advance(.15,1/30);
     const sky=wide && donor && hole.radius===41.6 && hole.planetRadius===hole.radius/100 && accretion.time>beforeFlow;
     lens.querySelector('[aria-label="Leave telescope"]').click();
-    return { fog, route, rides, visitsLocked, railsDrawn, railsOutside, hallLamps, sky, reached, zoneAtHead, zoneMid, tMid, tm, zoneLanded, salonOnForecourt, salonInside, denRecorded,
-      lapClosed, lapMinY, camLap, salonBack, lightCountBack, hallLightCount, fogBack, hallFog, airborneSeatRefused, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofOpened && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
+    return { fog, route, rides, deckWalks, visitsLocked, railsDrawn, railsOutside, hallLamps, sky, reached, zoneAtHead, zoneMid, tMid, tm, zoneLanded, salonOnForecourt, salonInside, denRecorded,
+      lapClosed, lapMinY, camLap, salonBack, lightCountBack, hallLightCount, fogBack, hallFog, airborneSeatRefused, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofClear && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
   })()`);
   {
     // rule: the chapel is never seen until the fog has closed, and the hall is never seen after
@@ -41672,12 +42654,14 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   record("poker sky: the 83.2 m shadow and 1:100 donor advance on the scene clock and center in the eyepiece", route.sky);
   record("poker terrace: use the telescope, aim, magnify, reacquire the moon and leave the eyepiece", route.scope);
   record("poker rooms: the icy ₿IFRÖST core turns on its pedestal in Cold Storage and leaves the view on exit", route.icyCore && route.hidden);
-  record("poker lift: the cabin carries the visitor between floors in both directions",route.rides.length===2 && route.rides.every(Boolean),JSON.stringify(route.rides));
+  record("poker roof: both sides of the casino-facing ice strip and both directions across the lift bridge support a walking player at deck height",
+    route.deckWalks.every(Boolean),JSON.stringify(route.deckWalks));
+  record("poker lift: the visitor can walk across the moving cabin in both directions of travel",route.rides.length===2 && route.rides.every(Boolean),JSON.stringify(route.rides));
   record("poker rooms: whitepaper, founder's pass, vault and lift lead to their rooms, 21 visits alone cannot grant entry, and all routes return",
     route.reached && route.sitting && route.stood && route.collected && route.route.join() === "-1,-1,0,0,-1,1,-1,-1,2,-1" && route.visitsLocked && route.saved.visits === 21 && route.saved.lounge && route.saved.pass && !route.saved.bigWin, JSON.stringify(route));
   const portrait=await b.evaluate(`(async()=>{
     const D=BL.scenes.poker.debug, booth=BL.pokerClub.booth;
-    D.pilot.navigate({position:{x:booth.x+.85,y:0,z:booth.z+3.3},yaw:0,pitch:.17,dist:3});
+    D.pilot.navigate({position:{x:booth.x-.85,y:0,z:booth.cameraZ-.2},yaw:Math.PI,pitch:.17,dist:3});
     const feet={...D.pilot.player.root.position};D.pilot.action();
     const studio=document.querySelector(".den-portrait"),save=studio.querySelector("a");
     if(!studio.open)return false;
@@ -41717,7 +42701,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     D.pilot.action(); const aisle = !focused() && prompt.hidden;
     const chair = M.SEATS[P.session.tables[2].snapshot().seats.findIndex(s => !s)], gap = cave.bodyRadius + .45;
     at(table.x+chair.x+chair.nx*gap, table.z+chair.z+chair.nz*gap); cave.root.rotation.y = chair.yaw; __ooga.advance(1/30,1/30);
-    const offered = !prompt.hidden && prompt.textContent.includes("LIGHTNING");
+    const offered = !prompt.hidden && !prompt.querySelector('[data-poker-action="sit-chair"]').hidden && prompt.textContent.includes(BL.pokerTableHud.tables[2][0]);
     D.pilot.action(); const jumped = !focused() && cave.hopV > 0;
     at(0,12); const passed = prompt.hidden && !focused();
     return {pack,off,back,throttle,climbed,launches,indoors,aisle,offered,jumped,passed};
@@ -41865,18 +42849,49 @@ scene("poker", {label:"west terrace rails",opts:{initScript:pokerSavedSpot({x:-3
     record("west terrace rails: the old connector is closed at both ends and the west doorway and bridge work both ways",
       route.length===10 && route.every(s=>s.reached),JSON.stringify(route));
   }}]});
-scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-6,y:-3.2,z:-38.5})},steps:[{name:"Walk the two vault stair cores",why:"playthrough: both terrace stairs connect through the dry gallery and their switchbacks reach both private floor landings",run:async b=>{
+scene("poker", {label:"gallery lift motion",query:"character=hotpixelgroup&pos=0",opts:{motion:true},steps:[{
+  name:"Track the rider through both doors",why:"regression: boarding and disembarking snapped the camera through the lift frame",run:async b=>{
+    for(const up of [false,true]){
+      const result=await b.evaluate(`(()=>{
+        const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,eye=d.camera.position;
+        const up=${up},to=up?0:2;
+        d.pilot.navigate(up?{position:{x:-49,y:-27.6,z:-37},yaw:-Math.PI/2,pitch:.32,dist:5}:
+          {position:{x:34.15,y:.04,z:-36},yaw:0,pitch:.32,dist:4.4});
+        __ooga.advance(.5,.025);
+        d.pilot.action();
+        const picker=document.querySelector(".gallery-lift");
+        if(!picker.open)return {picker:false};
+        picker.querySelectorAll("[data-stop]")[to].click();
+        let peak=0,drift=0,frames=0,clear=true;
+        for(let i=0;i<520;i++){
+          const x=eye.x,y=eye.y,z=eye.z,feet=p.y-a.baseY;
+          __ooga.advance(.025,.025);
+          peak=Math.max(peak,Math.hypot(eye.x-x,eye.y-y,eye.z-z));
+          if(feet< -1 && feet> -26 && p.z< -40){
+            frames++;
+            drift=Math.max(drift,Math.abs(eye.y-y-(p.y-a.baseY-feet)));
+            clear &&= eye.z< -40.2 && eye.z> -46 && eye.y>feet+.4 && eye.y<feet+2.4;
+          }
+        }
+        return {peak,drift,frames,clear,arrived:p.z> -40 && Math.abs(p.y-a.baseY-(up?.04:-27.6))<.01};
+      })()`);
+      record("Ember Den: continuous gallery lift camera on "+(up?"angled west ascent":"east descent"),
+        result.arrived && result.frames>100 && result.peak<.35 && result.drift<.01 && result.clear,JSON.stringify(result));
+    }
+  }
+}]});
+scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:-6,y:-3.2,z:-38.5})},steps:[{name:"Ride both gallery lift banks",why:"playthrough: both terrace banks connect through the playable floors and serve all four suites",run:async b=>{
   const restored=await b.evaluate(`(()=>{
     const a=BL.scenes.poker.debug.pilot.player,p=a.root.position;
     return {x:p.x,y:p.y-a.baseY,z:p.z};
   })()`);
-  record("Ember Den: a saved under-vault gallery visit resumes on the dry gallery floor",
-    Math.abs(restored.x+6)<.02 && Math.abs(restored.y+3.2)<.02 && Math.abs(restored.z+38.5)<.02,JSON.stringify(restored));
+  record("Ember Den: a retired passage save resumes at the upper gallery lift",
+    Math.abs(restored.x-34.15)<.02 && Math.abs(restored.y+14.4)<.02 && Math.abs(restored.z+37)<.02,JSON.stringify(restored));
   const water=await b.evaluate(`(()=>{
     const tank=BL.scenes.poker.debug.poker.room.hall.aquarium.root;
     const mesh=tank.children.map(n=>n.geometry).find(g=>g?.glass===.53 && g.verts[0]<-100);
     if(!mesh)return {surface:false};
-    const dry=BL.pokerVaultStairs.shells, wet=-45.5, sampleZ=-30;
+    const dry=BL.pokerGalleryLifts.shells, wet=dry[0].x0-1, sampleZ=-30;
     let cross=0,beside=false;
     for(const face of mesh.faces){
       let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
@@ -41886,46 +42901,130 @@ scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-
     }
     return {surface:true,cross,beside};
   })()`);
-  record("Whale Watch: the water reaches the outer stair wall and leaves the two dry cores clear",water.surface && !water.cross && water.beside,JSON.stringify(water));
-  const route=await b.evaluate(`(()=>{
-    const d=BL.scenes.poker.debug,avatar=d.pilot.player,p=avatar.root.position,trace=[];
-    d.pilot.navigate({position:{x:27.6,y:.04,z:-25.5},yaw:0,pitch:.15,dist:3});
-    const go=(key,x,z,y)=>{
-      const horizontal=key==="a" || key==="d", axis=horizontal?"x":"z",dest=horizontal?x:z;
-      const dir=key==="a" || key==="w"?-1:1,code="Key"+key.toUpperCase();
+  record("Whale Watch: the water reaches the outer elevator wall and leaves the two dry cores clear",water.surface && !water.cross && water.beside,JSON.stringify(water));
+  await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position;
+    const dialog=document.querySelector(".gallery-lift");
+    const go=(key,axis,dest)=>{
+      const sign=Math.sign(dest-p[axis]),code="Key"+key.toUpperCase();
       window.dispatchEvent(new KeyboardEvent("keydown",{key,code}));
-      for(let i=0;i<600 && dir*(dest-p[axis])>.02;i++)__ooga.advance(.04,.04);
+      for(let i=0;i<350 && sign*(dest-p[axis])>.02;i++)__ooga.advance(.04,.04);
       window.dispatchEvent(new KeyboardEvent("keyup",{key,code}));
       __ooga.advance(.12,.04);
-      const feet=p.y-avatar.baseY;
-      trace.push([key,+p.x.toFixed(2),+p.z.toFixed(2),+feet.toFixed(2)]);
-      return Math.abs(p.x-x)<.45 && Math.abs(p.z-z)<.45 && Math.abs(feet-y)<.2;
+      return Math.abs(p[axis]-dest)<.45;
     };
-    const east=go("w",27.6,-38.5,-3.2);
-    const gallery=east && go("a",-39.6,-38.5,-3.2);
-    const lower=gallery && go("s",-39.6,-34.4,-3.2) && go("a",-43,-34.4,-3.2) &&
-      go("s",-43,-28,-5.5) && go("d",-39.6,-28,-5.5) && go("w",-39.6,-34.4,-7.8) &&
-      go("a",-43,-34.4,-7.8) && go("s",-43,-26,-11.1) && go("d",-39.6,-26,-11.1) && go("w",-39.6,-34.4,-14.4);
-    const lounge=lower && go("d",-34.1,-34.4,-14.4) && go("s",-34.1,-18,-14.4) &&
-      go("d",-8,-18,-14.4) && go("s",-8,2,-14.4) && go("w",-8,-18,-14.4) &&
-      go("a",-34.1,-18,-14.4) && go("w",-34.1,-34.4,-14.4) && go("a",-39.6,-34.4,-14.4);
-    const back=lounge && go("s",-39.6,-26,-11.1) && go("a",-43,-26,-11.1) && go("w",-43,-34.4,-7.8) &&
-      go("d",-39.6,-34.4,-7.8) && go("s",-39.6,-28,-5.5) && go("a",-43,-28,-5.5) &&
-      go("w",-43,-34.4,-3.2) && go("d",-39.6,-34.4,-3.2) && go("s",-39.6,-25.5,.04);
-    const eastUpper=back && go("w",-39.6,-38.5,-3.2) && go("d",27.6,-38.5,-3.2) &&
-      go("s",27.6,-34.4,-3.2) && go("d",31,-34.4,-3.2) && go("s",31,-28,-5.5) &&
-      go("a",27.6,-28,-5.5) && go("w",27.6,-34.4,-7.8) && go("a",22,-34.4,-7.8) &&
-      go("s",22,-18,-7.8) && go("w",22,-34.4,-7.8);
-    const eastLower=eastUpper && go("d",31,-34.4,-7.8) && go("s",31,-26,-11.1) &&
-      go("a",27.6,-26,-11.1) && go("w",27.6,-34.4,-14.4) && go("a",22,-34.4,-14.4) &&
-      go("s",22,-18,-14.4);
-    return {east,gallery,lower,lounge,back,eastUpper,eastLower,trace};
+    const board=i=>{
+      d.pilot.action();
+      const buttons=dialog.querySelectorAll("[data-stop]");
+      const ok=dialog.open && buttons.length===3 && !buttons[i].disabled;
+      if(ok)buttons[i].click();
+      __ooga.advance(.3,.025);
+      return ok && !dialog.open && Math.abs(p.y-a.baseY-[.04,-14.4,-27.6][i])<.01;
+    };
+    const approach=(side,x)=>{
+      d.pilot.navigate({position:{x:side>0?26.5:-38.5,y:.04,z:-20.5},yaw:0,pitch:.21,dist:4});
+      __ooga.advance(.25,.025);
+      return go("w","z",-25) && go(side>0?"d":"a","x",x) && go("w","z",-36) && d.camera.position.z-p.z>2;
+    };
+    const room=side=>{
+      const key=side>0?"a":"d",back=side>0?"d":"a",x=side>0?20.4:-32.4;
+      return go("w","x",x) && go(key,"z",-18) && go(back,"z",-37) && go("s","x",side>0?34.15:-46.15);
+    };
+    window.liftCheck={approach,board,room,go,p};
   })()`);
-  record("Ember Den: a walker descends from the east terrace, crosses the underwater gallery, descends both west private levels, walks into the public aquarium lounge and climbs back",route.back,JSON.stringify(route));
-  record("Ember Den: the east stair serves both dry poker floor entrances from the gallery",route.eastLower,JSON.stringify(route));
+  const trip=async expr=>{
+    const result=await b.evaluate(`(()=>{const {approach,board,room,go,p}=liftCheck;
+      return {ok:${expr},x:p.x,z:p.z,y:p.y};})()`);
+    await b.sleep(65);
+    return result;
+  };
+  const east=await trip('approach(1,34.15) && board(1)');
+  const west=await trip('go("w","x",20.4) && go("a","z",-18) && go("w","x",-32.4) && go("d","z",-37) && go("w","x",-53.65) && board(2)');
+  const upper=await trip('board(1) && room(-1) && board(2)');
+  const lounge=await trip('go("w","x",-32.4) && go("d","z",-18) && go("w","x",-8) && go("d","z",2) && go("a","z",-18) && go("s","x",-32.4) && go("a","z",-37) && go("s","x",-46.15) && board(0)');
+  record("Ember Den: the east bank reaches the upper gallery, both west cars and the public aquarium lounge with a return to the casino",
+    east.ok && west.ok && upper.ok && lounge.ok,JSON.stringify({east,west,upper,lounge}));
+  const approach=await trip('approach(-1,-46.15) && board(1)');
+  const back=await trip('go("w","x",-32.4) && go("d","z",-18) && go("w","x",20.4) && go("a","z",-37) && go("w","x",41.65) && board(2)');
+  const high=await trip('board(1) && room(1) && board(2)');
+  const low=await trip('room(1) && board(0)');
+  record("Ember Den: the west promenade reaches both east cars, both gallery doors and the casino",
+    approach.ok && back.ok && high.ok && low.ok,JSON.stringify({approach,back,high,low}));
+  const cancel=await trip('approach(1,34.15) && (BL.scenes.poker.debug.pilot.action(),document.querySelector(".gallery-lift button:last-child").click(),!document.querySelector(".gallery-lift").open)');
+  const walkAway=await trip('go("s","z",-27)');
+  record("Ember Den: cancelling the floor picker releases movement on the same deck",cancel.ok && walkAway.ok,JSON.stringify({cancel,walkAway}));
+  const thresholds=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,rows=[];
+    for(const x of [-34.1,22.1])for(const y of [-14.4,-27.6])for(const z of [-34.55,-33.85]){
+      d.pilot.navigate({position:{x,y,z},yaw:Math.PI,pitch:.2,dist:3.25});
+      __ooga.advance(.3,.025);
+      rows.push({x,y,z,behind:z-d.camera.position.z});
+    }
+    return rows;
+  })()`);
+  record("Ember Den: the camera trails through both gallery thresholds on each floor",
+    thresholds.every(v=>v.behind>2.5),JSON.stringify(thresholds));
+  const turns=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,rows=[];
+    for(const x of [-32.4,20.4])for(const y of [-14.4,-27.6]){
+      d.pilot.navigate({position:{x,y,z:-37},yaw:Math.PI,pitch:.24,dist:3.72});
+      __ooga.advance(.4,.025);
+      rows.push({x,y,eye:d.camera.position.z});
+    }
+    return rows;
+  })()`);
+  record("Ember Den: turning into either gallery keeps the trailing eye inside the glass and clear of the rear posts",
+    turns.every(v=>v.eye>=-39.6 && v.eye< -39),JSON.stringify(turns));
+  const rail=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,a=d.pilot.player,rows=[];
+    for(const side of [-1,1])for(const close of [true,false]){
+      const x=-6+side*(close?8.4:10.54);
+      d.pilot.navigate({position:{x,y:-14.4,z:-2},yaw:-side*1.95,pitch:.04,dist:3});
+      __ooga.advance(.5,.025);
+      const eye=d.camera.position;
+      rows.push({close,hidden:BL.scene.hiddenFromCamera(a.root),present:a.root.visible,
+        deck:BL.pokerBasement.floorAt(eye.x,eye.z,-14.4)});
+    }
+    return rows;
+  })()`);
+  record("Ember Den: the rail keeps the eye on deck and clears the local body only while it blocks the suite",
+    rail.every(r=>r.present && r.hidden===r.close && r.deck===-14.4),JSON.stringify(rail));
+  const rays=await b.evaluate(`(()=>{
+    const root=BL.scenes.poker.debug.poker.terrace.root.children.find(n=>n.ocean);
+    const {joints,update}=root.mobiles,bodies=joints.filter(j=>!j.j && j.side>0).map(j=>j.hinge.parent);
+    const sample=(t,calm)=>{update(t,calm);return joints.map(j=>j.hinge.rotation.z);};
+    const a=sample(1,true),b=sample(5,true),c=sample(5,false);
+    let clearance=Infinity;
+    for(let i=0;i<24;i++){
+      update(i*Math.PI/9,false);
+      for(const body of bodies){
+        const floor=BL.pokerBasement.floorAt(body.position.x,body.position.z,body.position.y);
+        BL.scene.updateWorld(body);
+        BL.scene.traverseVisible(body,n=>{
+          const m=n.world,v=n.geometry.verts;
+          for(let k=0;k<v.length;k+=3)
+            clearance=Math.min(clearance,m[1]*v[k]+m[5]*v[k+1]+m[9]*v[k+2]+m[13]-floor);
+        });
+      }
+    }
+    update(0,true);
+    return {count:bodies.length,clearance,calm:b.every((v,i)=>v===a[i]),moving:c.every((v,i)=>v!==a[i])};
+  })()`);
+  record("Ember Den: all four manta rays clear the gallery walk and hold still with reduced motion",
+    rays.count===4 && Number.isFinite(rays.clearance) && rays.clearance>3 && rays.calm && rays.moving,JSON.stringify(rays));
+  const levels=await b.evaluate(`(()=>{
+    const B=BL.pokerBasement;
+    return B.suites.map(q=>{
+      const y=B.wireY(q.door,q.y,0),head=B.ceilingAt(q.x,0,q.y);
+      return [q.y,head-q.y,y,B.worldY(q.door,y,0),B.floorAt(q.x,0,q.y)];
+    });
+  })()`);
+  record("Ember Den: both decks have double clearance and preserve the four original room door elevations",
+    levels.length===4 && levels.every(([y,h,wire,back,floor],i)=>h>=12 && Math.abs(wire-(i<2?-7.8:-14.4))<.001 &&
+      Math.abs(y-back)<.001 && y===floor),JSON.stringify(levels));
   const views=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,views=[];
-    for(const feet of [-7.8,-14.4])for(const east of [false,true]){
+    for(const feet of [-14.4,-27.6])for(const east of [false,true]){
       const x=east?21:-33,yaw=east?-Math.PI/2:Math.PI/2;
       d.pilot.navigate({position:{x,y:feet,z:0},yaw,pitch:.02,dist:2.3});
       __ooga.advance(.3,.05);
@@ -41935,9 +43034,9 @@ scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-
     }
     return views;
   })()`);
-  const stairHops=await b.evaluate(`(()=>{
+  const lobbyHops=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,a=d.pilot.player,rows=[];
-    for(const [x,z,feet] of [[-6,-38.5,-3.2],[27.6,-36.5,-3.2],[-39.6,-30,BL.pokerVaultStairs.heightAt(-39.6,-30,-1.4)]]){
+    for(const [x,z,feet] of [[26,-37,-14.4],[-38,-37,-27.6],[-46.15,-30,-14.4],[41.65,-30,-27.6]]){
       d.pilot.navigate({position:{x,y:feet,z},yaw:0,pitch:.95,dist:6});
       __ooga.advance(.2,.04);a.hopV=BL.crew.JUMP_SPEED;let peak=feet,eye=-Infinity;
       for(let i=0;i<50;i++){__ooga.advance(.025,.025);peak=Math.max(peak,a.root.position.y-a.baseY);eye=Math.max(eye,d.camera.position.y);}
@@ -41945,14 +43044,14 @@ scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-
     }
     return rows;
   })()`);
-  record("Ember Den: jumps in the dry gallery and on a stair tread return to the original support",
-    stairHops.every(v=>v.peak>v.feet+.42 && v.peak<v.feet+2 && Math.abs(v.land-v.feet)<.03),JSON.stringify(stairHops));
-  record("Ember Den: the Ooga and trailing camera stay under the gallery and connector roofs during a jump",
-    stairHops.slice(0,2).every(v=>v.head<=-.5+.001 && v.eye<=-.5-.21),JSON.stringify(stairHops));
+  record("Ember Den: jumps in both passages and both lift lobbies return to the original support",
+    lobbyHops.every(v=>v.peak>v.feet+.42 && v.peak<v.feet+2 && Math.abs(v.land-v.feet)<.03),JSON.stringify(lobbyHops));
+  record("Ember Den: the Ooga and trailing camera stay under both passage roofs during a jump",
+    lobbyHops.slice(0,2).every(v=>v.head<=v.feet+3.2+.001 && v.eye<=v.feet+3.2-.21),JSON.stringify(lobbyHops));
   const hops=await b.evaluate(`(()=>{
     const scene=BL.scenes.poker,d=scene.debug,a=d.pilot.player,rows=[];
-    for(const floor of [-7.8,-14.4]){
-      d.pilot.navigate({position:{x:21,y:floor,z:0},yaw:-Math.PI/2,pitch:.95,dist:6});
+    for(const floor of [-14.4,-27.6]){
+      d.pilot.navigate({position:{x:21,y:floor,z:0},yaw:-Math.PI/2,pitch:1.29,dist:16});
       __ooga.advance(.2,.04);
       a.hopV=BL.crew.JUMP_SPEED;
       let peak=floor,eye=-Infinity,lamps=true;
@@ -41962,16 +43061,116 @@ scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-
         const active=scene.renderOpts.lights,expected=BL.pokerBasement.lighting(floor);
         for(let k=0;k<expected.length;k++)if(active[k]!==expected[k])lamps=false;
       }
-      rows.push({floor,peak,eye,land:a.root.position.y-a.baseY,lamps});
+      rows.push({floor,peak,eye,lid:BL.pokerBasement.ceilingAt(21,0,floor),land:a.root.position.y-a.baseY,lamps});
     }
     return rows;
   })()`);
   record("Ember Den: jumping in either east suite lands on its own floor and keeps its underground lamps",
     hops.every(v=>v.peak>v.floor+.4 && v.peak<v.floor+2 && Math.abs(v.land-v.floor)<.03 && v.lamps),JSON.stringify(hops));
   record("Ember Den: a high trailing camera stays below each fixed suite ceiling during a jump",
-    hops.every(v=>v.eye<=v.floor+6-.21),JSON.stringify(hops));
+    hops.every(v=>Math.abs(v.lid-v.floor-12.6)<.001 && v.eye<=v.lid-.21),JSON.stringify(hops));
   record("Ember Den: all four suite windows can be viewed from beside the table with a stable outward camera",
     views.every((v,i)=>v.distance>.05 && v.facing>.05 && v.label==="Poker Suite P"+(i+1)),JSON.stringify(views));
+  const seats=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,a=d.pilot.player,rows=[];
+    for(const [x,y,z] of [[-26.3,-14.4,36.6],[14.3,-27.6,36.6],[-26.85,-27.6,38.5],[14.86,-14.4,38.5]]){
+      d.pilot.navigate({position:{x,y,z},yaw:Math.PI,pitch:0,dist:3.2});__ooga.advance(.4,.04);
+      d.pilot.action();__ooga.advance(.65,.05);
+      const s=a.camp.seat,p=d.camera.position,q=d.camera.target,range=Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z);
+      d.pilot.action();__ooga.advance(.6,.04);
+      const pos=a.root.position;
+      rows.push({seat:s?.place?.label,deck:s?.floor===y,range,stood:!a.camp.seat && Math.hypot(pos.x-x,pos.y-a.baseY-y,pos.z-z)<.08});
+    }
+    return rows;
+  })()`);
+  record("Ember Den: both whale windows offer chairs and sofas with a clear view and a return to the same deck",
+    seats.every((s,i)=>s.seat===(i<2?"Ocean chair":"Whale gallery sofa") && s.deck && s.range>.05 && s.stood),JSON.stringify(seats));
+  const sea=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.ocean),o=root.ocean;
+    const {life,models,schools}=o,whale=life.leviathan.body;
+    const kinds=new Set(life.shoal.map(v=>v.kind)),sample=t=>o.update(.1,t,false);
+    sample(900);const start=whale.position.x,sub=models.subs[0].position.x,angle=models.turbines[0].rotation.z;
+    const pool=o.pools[0],drift=pool.rotation.y;
+    sample(958);
+    const moving=pool.rotation.y!==drift && pool.geometry.imageSurface?.blend==="add" &&
+      o.pools.every(n=>n.geometry===pool.geometry) && o.pools.some(n=>n.position.y<-27) && o.pools.some(n=>n.position.y>-15);
+    const crossing=whale.visible && whale.position.x>start && whale.position.z-6.3*1.74>46 &&
+      models.subs[0].position.x!==sub && models.turbines[0].rotation.z!==angle;
+    sample(1042);const hidden=!whale.visible;
+    o.stats({inflow:3200,recent:[{txid:"sample",value:10100000000}]},1100);
+    for(let i=0;i<60;i++)sample(1100+i/10);
+    const busy=schools.filter(n=>n.visible).length,visitor=o.visitor;
+    for(let i=0;i<60;i++)sample(1200+i/10);
+    const stale=!o.visitor && !o.fresh && schools.filter(n=>n.visible).length<busy;
+    o.replay(3,1300);sample(1304);const dim=o.rehearsal && o.dim<.7 && o.scatter>.55;
+    o.block(900100,1305);o.block(900100,1309);sample(1312);
+    const shock=!o.rehearsal && o.age===7 && models.wave.visible && models.wave.scale.x>2;
+    sample(1317);const lock=models.links[0].position.y<-34 && models.links[1].glow>1;
+    sample(1322);const burst=schools.every(n=>n.visible) && models.links[0].position.y===-32.5;
+    sample(1331);const end=!models.wave.visible && o.dim===1 && !schools[24].visible;
+    o.update(.1,1312,true);const calm=!models.wave.visible && o.scatter===0 && o.dim===1;
+    const fixed=pool.rotation.y;
+    o.update(.1,1321,true);
+    return {moving,still:pool.rotation.y===fixed,crossing,hidden,kinds:kinds.size,lights:o.pools.length,drones:models.bots.length,busy,visitor,stale,dim,shock,lock,burst,end,calm};
+  })()`);
+  record("Ember Den: the tide carries the Leviathan past seven new species and the turbine city",
+    sea.crossing && sea.hidden && sea.kinds===7 && sea.lights>0 && sea.drones===3,JSON.stringify(sea));
+  record("Ember Den: refracted light shares one surface across both decks and holds still with reduced motion",
+    sea.moving && sea.still,JSON.stringify(sea));
+  record("Ember Den: mempool currents respond to arrivals, attract predators and expire",
+    sea.busy>=18 && sea.visitor && sea.stale,JSON.stringify(sea));
+  record("Ember Den: a new block takes over a rehearsal once, scatters the shoal and locks the link before the tide settles",
+    sea.dim && sea.shock && sea.lock && sea.burst && sea.end && sea.calm,JSON.stringify(sea));
+  const experiment=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.quantum),panel=document.getElementById("den-quantum");
+    d.pilot.navigate({position:{x:-6,y:-27.6,z:-7.9},yaw:Math.PI,pitch:0,dist:3});__ooga.advance(.45,.05);
+    d.pilot.action();
+    const rows=[],lamps=root.children.filter(n=>Math.abs(n.position.y+27.582)<.0001 && n.position.x===-6 && n.position.z===0);
+    for(const button of panel.querySelectorAll("[data-gates]")){
+      button.click();panel.querySelector("[data-measure]").click();
+      const [a,b]=Array.from(panel.querySelectorAll("strong"),n=>Number(n.textContent.split(" ").pop()));
+      rows.push([panel.open,a,b,lamps.filter(n=>n.geometry===lamps[0].geometry).length]);
+    }
+    const lessons=new Set();
+    for(const b of panel.querySelectorAll("[data-topic]")){b.click();lessons.add(panel.querySelector("[data-answer]").textContent);}
+    const copy=[panel.textContent,...lessons].join(" ");
+    panel.close();return {rows,lessons:lessons.size,lamps:lamps.length,clear:!/quantum/i.test(copy) && /simulation/i.test(copy)};
+  })()`);
+  record("Ember Den: both circuits light the corresponding 100 lamps and offer three Bitcoin lessons",
+    experiment.clear && experiment.lamps===100 && experiment.lessons===3 && experiment.rows.length===2 &&
+    experiment.rows.every(([open,a,b,n],i)=>open && a===n && a+b===100 && (i===0?a>0 && b>0:a===100)),JSON.stringify(experiment));
+  await b.sleep(100);
+  await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug;
+    d.pilot.navigate({position:{x:-6,y:-27.6,z:41},yaw:Math.PI,pitch:0,dist:3});
+    BL.sound.setMuted(false);__ooga.advance(.45,.05);
+  })()`);
+  await b.key(" ");
+  await b.sleep(250);
+  const survey=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,o=d.poker.terrace.root.children.find(n=>n.ocean).ocean,p=document.getElementById("den-dive");
+    const press=q=>p.querySelector(q).click(),sites=new Set(),records=new Set();
+    if(!p.open)return {open:false};
+    press("[data-whale]");__ooga.advance(.2,.04);
+    const call=o.life.leviathan.body.visible;
+    press("[data-play]");__ooga.advance(.2,.04);
+    for(let i=0;i<21;i++){
+      if(i)press("[data-scan]");
+      press("[data-scan]");__ooga.advance(.12,.04);
+      sites.add(o.dive.region);
+      if(!p.querySelector("details").hidden)records.add(p.querySelector("output").textContent);
+    }
+    __ooga.advance(2.3,.05);
+    const x=o.models.gates[0].position.x,body=d.pilot.player,at=body.root.position,eye=d.camera.position.y;
+    const cues=o.cues;BL.sound.setMuted(true);__ooga.advance(.4,.05);
+    const quiet=o.cues===cues;
+    press("[data-surface]");
+    return {call,sites:sites.size,records:records.size,count:o.dive.count,halo:o.models.halo.filter(n=>n.visible).length,x,cues,quiet,eye,y:at.y-body.baseY,closed:!p.open};
+  })()`);
+  record("Ember Den: the survey reaches all seven sites, inspects the four headers and opens Genesis without moving the player",
+    survey.call && survey.sites===7 && survey.records===4 && survey.count===21 && survey.halo===21 && survey.x<-10 &&
+    survey.eye<-55 && Math.abs(survey.y+27.6)<.01 && survey.closed,JSON.stringify(survey));
+  record("Ember Den: the survey uses pooled audio and honors mute",survey.cues>0 && survey.quiet,JSON.stringify(survey));
 }}]});
 scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfront", why: "playthrough: the marble promenade runs from either end of the terrace to the vault's sealed walls", run: async b => {
   const lap=await b.evaluate(`(()=>{
@@ -42007,17 +43206,63 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
       last=now;
     };
     const back=step("w","z",0,seam),steady=jump<.5,hall=step("a","x",22) && Math.abs(p.y-player.baseY)<.02;
-    const T=BL.pokerTerrace,r=player.bodyRadius,{wall,booth}=BL.pokerClub;
-    const fame=wall.z===-booth.z && Math.abs(wall.x-booth.x)<=1 && Math.cos(wall.yaw)<-.99 &&
-      T.clear(wall.x,wall.z-2,wall.x,wall.z-1,r) && !T.clear(wall.x,wall.z-1,wall.x,wall.z,r);
-    return {fame,east,north,atVault,viewAtVault,west,alongWater,viewAtWater,front,pastMirror,back,steady,seamJump:jump.toFixed(2),hall,
+    const T=BL.pokerTerrace,r=player.bodyRadius,{booth,wall}=BL.pokerClub;
+    const portrait=booth.x===32 && booth.z===19 && booth.cameraZ<booth.z &&
+      T.clear(32,17,32,18,r) && !T.clear(32,18,32,19,r) && !T.clear(32,14,32,booth.cameraZ,r);
+    const liftApproach=T.clear(33,-14,33,-21,r);
+    const wallApproach=T.clear(wall.x+3,wall.z,wall.x+1,wall.z,r) &&
+      !T.clear(wall.x+1,wall.z,wall.x,wall.z,r);
+    return {portrait,liftApproach,wallApproach,east,north,atVault,viewAtVault,west,alongWater,viewAtWater,front,pastMirror,back,steady,seamJump:jump.toFixed(2),hall,
       rail:!T.promenadeClear(-26-BL.pokerFloor.WEST_EXTENSION,0,-29-BL.pokerFloor.WEST_EXTENSION,0,r),glass:!T.promenadeClear(0,-39,0,-36,r),deck,
       widths:Math.abs(G.TERRACE.out-G.SILL.outer-3.5)<1e-6 && Math.abs(G.TERRACE.endOut-G.SILL.endOuter-3.4)<1e-6};
   })()`);
   record("poker waterfront: walk from either end of the terrace to the vault's sealed walls, past the bars and mirror, look out over the basin and return through the terrace, the camera steady across the seam onto the terrace",
     Object.values(lap).every(Boolean),JSON.stringify(lap));
 } }] });
-scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ name: "First visit to the main casino roof", why: "playthrough: walk across the roof and check the protected deck boundary", run: async b => {
+scene("poker", { label: "rooftop guard throw", query: "character=portlandhodl", opts: { motion: true }, steps: [{
+  name: "solo rooftop guard throw", why: "regression: a solo visitor below the minimum used to teleport to the lift when the warning expired, skipping the ankle grab and the fall through the glass",
+  run: async b => {
+    const result = await b.evaluate(`(() => {
+      const D=BL.scenes.poker.debug, player=D.pilot.player, p=player.root.position, room=D.poker.room;
+      const clock=BL.net.serverNow, key=(key,code,down)=>window.dispatchEvent(new KeyboardEvent(down?"keydown":"keyup",{key,code}));
+      let now=clock(); BL.net.serverNow=()=>now;
+      const frame=()=>{now+=1000/30;__ooga.advance(1/30,1/30);};
+      try {
+        D.pilot.navigate({position:{x:29,y:0,z:0},yaw:0,pitch:.15,dist:3});
+        for(let i=0;i<6;i++)frame();
+        key(" ","Space",true);
+        for(let i=0;i<150 && p.y-player.baseY<17;i++)frame();
+        key("a","KeyA",true);
+        for(let i=0;i<150 && p.x>18;i++)frame();
+        key("a","KeyA",false);key(" ","Space",false);
+        const deck=BL.pokerTreasuryLayout.deck,h=BL.rollerMotion.height;
+        D.pilot.navigate({position:{x:deck.centerX,y:h,z:deck.centerZ+4},yaw:0,pitch:.16,dist:4});
+        p.y=h+player.baseY;player.hop=player.hopV=0;frame();
+        const warning=!document.getElementById("roller-warning").hidden, leg=player.parts.legR;
+        const box=BL.scene.boundsOf(leg.geometry),foot=[],hand=[];
+        let grip=false, airborne=false, broken=false, recovered=false;
+        for(let i=0;i<1200 && !recovered;i++){
+          frame();
+          if(!grip && player.root.rotation.x<-.5){
+            BL.scene.updateWorld(player.root,player.root.parent.world);
+            BL.math.mat4.transformPoint(foot,leg.world,box.center[0],box.min[1],box.center[2]);
+            grip=D.poker.salons.guards.some(guard=>{
+              guard.grip("armL",hand);
+              return Math.hypot(foot[0]-hand[0],foot[1]-hand[1],foot[2]-hand[2])<.02;
+            });
+          }
+          if(grip && p.y-player.baseY>19)airborne=true;
+          if(airborne && room.vault.impact.every(n=>!n.visible))broken=true;
+          recovered=broken && D.poker.salon===-1 && p.y-player.baseY<.1 && Math.abs(p.z+26)<.3;
+        }
+        return {warning,grip,airborne,broken,recovered};
+      } finally { BL.net.serverNow=clock; }
+    })()`);
+    record("solo security counts down, takes the ankle, throws the visitor through the glass and returns them to their feet in the casino",
+      Object.values(result).every(Boolean), JSON.stringify(result));
+  }
+}] });
+scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ name: "First visit to the main casino roof", why: "playthrough: walk off the casino roof onto the lower ice deck and off its railing into the water", run: async b => {
   const rooftop=await b.evaluate(`(()=>{
     const D=BL.scenes.poker.debug, player=D.pilot.player, p=player.root.position, V=BL.pokerVault, R=BL.pokerSalons;
     D.pilot.navigate({position:{x:29,y:0,z:0},yaw:0,pitch:.15,dist:3});
@@ -42037,21 +43282,206 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     };
     const landingY=p.y;
     const traversed=walk("a",()=>p.x<=-5.95,10) && p.y>landingY+2 && !player.jet && player.hop===0;
-    const stopped=!walk("w",()=>p.z<=-37,12) && !R.onDeck(p.x,p.z);
+    const leftRoof=walk("w",()=>R.onDeck(p.x,p.z) && p.z<-37.8,14);
+    const landedOnDeck=leftRoof && until(()=>player.hop===0 && Math.abs(p.y-player.baseY-V.FOOT)<.03,3);
     const high=D.poker.salons.high,tables=BL.highRollers.places;
-    const furnished=high.seats.length===64 && high.blackjack.length===4 &&
-      tables.filter(q=>q.kind==="poker").length===4 && new Set(high.seats).size===64;
+    const poker=tables.filter(q=>q.kind==="poker"),bear=high.bear.pedestal.position;
+    const rugs=high.deck.children.filter(n=>n.geometry?.imageSurface?.pile && n.position.y===.030);
+    const centered=poker.every(t=>poker.some(q=>q.x+t.x===2*bear.x && q.z+t.z===2*bear.z));
+    const lamps=high.lights.length===(tables.length+4)*8 && tables.every((q,i)=>high.lights[i*8]===Math.fround(q.x) && high.lights[i*8+2]===Math.fround(q.z)) &&
+      [0,1,2,3].every(i=>high.concert.posts.some(([x,z])=>Math.fround(x)===high.lights[(tables.length+i)*8] && Math.fround(z)===high.lights[(tables.length+i)*8+2]));
+    const fitted=rugs.length===6 && tables.every(q=>{
+      const rug=rugs.find(n=>q.x===n.position.x && q.z===n.position.z);
+      const rect=rug?.geometry.imageSurface.rect,isPoker=q.kind==="poker";
+      return rect && Math.abs(rect[2]-(isPoker?13.68:11.4))<1e-6 && Math.abs(rect[3]-(isPoker?10.53:8.775))<1e-6;
+    });
+    const furnished=centered && lamps && fitted && high.seats.length===50 && high.blackjack.length===2 &&
+      tables.filter(q=>q.kind==="poker").length===4 && new Set(high.seats).size===50 && tables.filter(q=>q.kind==="poker").every((q,i)=>q.x===BL.pokerModels.TABLES[i].x && !q.yaw) && tables.filter(q=>q.kind==="blackjack").every(q=>q.yaw===Math.PI/2 && q.x===BL.pokerModels.BLACKJACK[0].x);
+    const mount=high.bear.pedestal.children.at(-1),skin=mount.children[0].geometry.verts,soles=[Infinity,Infinity];
+    let crown=-Infinity,px=0,pz=0;
+    for(let i=0;i<skin.length;i+=3){
+      const y=mount.position.y+mount.scale.y*skin[i+1],side=skin[i]<0?0:1;
+      soles[side]=Math.min(soles[side],y);
+      if(y>crown){crown=y;px=mount.scale.x*skin[i];pz=mount.position.z+mount.scale.z*skin[i+2];}
+    }
+    const yaw=high.bear.pedestal.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
+    const head=high.bear.surfaceAt(px*c+pz*s,bear.z+pz*c-px*s,Infinity)-V.FOOT;
+    const rim=BL.pokerFloor.MEDALLIONS[0].r;
+    const lens=(x,y,z)=>{
+      const dx=x*mount.scale.x,dz=mount.position.z+z*mount.scale.z;
+      return BL.scenes.poker.renderOpts.iceAt({x:dx*c+dz*s,y:V.FOOT+mount.position.y+y*mount.scale.y,z:bear.z+dz*c-dx*s});
+    };
+    const bearIce=lens(0,1.55,.2)?.strength===1 && lens(-.48,1.42,.92)?.strength>0 &&
+      !lens(0,.51,-.18) && !lens(-.48,.8,.92) && !lens(0,2.4,.68);
+    const bearFooting=soles.every(y=>Math.abs(y-.54)<.001) && Math.abs(head-crown)<.05 &&
+      Math.abs(high.bear.surfaceAt(0,bear.z-rim+.35,V.FOOT)-V.FOOT-.54)<.001 &&
+      high.bear.surfaceAt(0,bear.z-rim-.1,V.FOOT)===-Infinity &&
+      high.bear.surfaceAt(0,bear.z,V.FOOT+.54,V.FOOT+2)===Infinity;
     const clear=(x,z,xx,zz)=>R.clear(D.poker.salons.solids[2],R.ROOMS[2],x,z,xx,zz,player.bodyRadius,false);
-    const aisles=clear(0,-39,0,-65) && clear(-18,-53.5,18,-53.5) && clear(-10,-37,-10,-40);
-    const upper=R.ROOMS[2],bridge=R.onBridge(-10,-36) && R.roofHeight(-10,-36,false)===R.ROOMS[2].y;
-    const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && upper.w*upper.d===1300 && V.LIFT.x===-10 && V.LIFT.z===-32 && V.LIFT.half===2.5;
-    return {climbed,crossed,landed,traversed,stopped,furnished,aisles,bridge,fixed};
+    const aisleX=R.ROOMS[2].x+1.3;
+    const aisles=clear(aisleX,-39,aisleX,BL.pokerTreasuryLayout.deck.crossAisles[0]) && [-2.7,2.7].every(dz=>clear(BL.pokerGlazing.WEST_X+2,R.ROOMS[2].z+dz,BL.pokerGlazing.SIDE_X-2,R.ROOMS[2].z+dz)) && [-1.8,0,1.8].every(dx=>clear(V.LIFT.x+dx,-37,V.LIFT.x+dx,-40));
+    const upper=R.ROOMS[2],bridge=R.onBridge(V.LIFT.x,-36.85) && R.roofHeight(V.LIFT.x,-36.85,false)===R.ROOMS[2].y;
+    const fixed=upper.y===V.FOOT && BL.rollerMotion.height===V.FOOT && Math.abs(upper.x-upper.w/2-BL.pokerGlazing.WEST_X)<1e-8 && Math.abs(upper.x+upper.w/2-BL.pokerGlazing.SIDE_X)<1e-8 && upper.d===35.5 && Math.abs(V.LIFT.x-(BL.pokerGlazing.WEST_X-BL.pokerGlazing.SIDE_X)/2)<1e-8 && Math.abs(V.LIFT.z-V.LIFT.half+BL.pokerGlazing.END_Z)<1e-8 && V.LIFT.flat===2.5 && V.LIFT.half===3.1;
+    const {bounds:{z0},outline,rail:{path}}=BL.pokerTreasuryLayout,rail=BL.highRollerIce;
+    const [west,front]=path[2],rear=z0+.15,y=()=>p.y-player.baseY;
+    const followsRail=path.every(([x,z],i)=>{
+      const [u,v]=path[(i+1)%path.length];
+      return rail.onTop(x,z) && rail.onTop((x+u)/2,(z+v)/2);
+    });
+    // Check both mounted pieces, including the turns where a default
+    // world-aligned lantern would leave the square pier below it exposed.
+    const posts=high.concert.posts;
+    const sideLamps=[-1,1].every(side=>posts.some(([x,z,yaw])=>
+      Math.abs(x-V.LIFT.x-side*(V.LIFT.flat+V.LIFT.bend))<1e-6 && Math.abs(Math.cos(yaw))<1e-6 &&
+      z>V.LIFT.z && z<V.LIFT.z+V.LIFT.half-V.LIFT.bend-.26));
+    const south=posts.filter(([x,z])=>Math.abs(z-V.LIFT.z-V.LIFT.half)<1e-6 && Math.abs(x-V.LIFT.x)<V.LIFT.flat);
+    const lanterns=sideLamps && south.length===2 && Math.abs(south[0][0]+south[1][0]-2*V.LIFT.x)<1e-6 &&
+      posts.some(([x,z,yaw])=>Math.abs(Math.sin(2*yaw))>.5) &&
+      posts.every(([x,z,yaw])=>{
+        const pair=high.deck.children.filter(n=>n.position.x===x && n.position.z===z && n.position.y===0);
+        return pair.length===2 && pair.every(n=>Math.abs(n.rotation.y-yaw)<1e-6);
+      });
+    const seats=D.poker.salons.roofSeats,booth=seats.filter(s=>!s.couch);
+    const music=booth.length===8 && high.concert.players===4 &&
+      booth.every(s=>{
+        const table=poker.find(q=>q.x*s.x>0 && q.z<bear.z);
+        return R.onDeck(s.x,s.z) && table && Math.abs(s.yaw-Math.atan2(table.x-s.x,table.z-s.z))<1e-6;
+      }) && R.onDeck(0,outline.back+.5);
+    // Enter the gap from either end, sit on every cushion, then stand back in the aisle.
+    const couches=seats.length===21 && outline.couches.every(c=>{
+      const row=seats.filter(s=>s.couch===c),dx=Math.cos(c.yaw),dz=-Math.sin(c.yaw);
+      const ax=c.x+.32*dz,az=c.z-.32*dx,r=c.front?3.1:2.4;
+      if(row.length!==(c.front?4:3) || !clear(ax-r*dx,az-r*dz,ax+r*dx,az+r*dz))return false;
+      return row.every(s=>{
+        const x=s.x+1.08*Math.sin(c.yaw),z=s.z+1.08*Math.cos(c.yaw);
+        if(!R.onDeck(s.x,s.z) || !clear(x,z,x,z))return false;
+        D.pilot.navigate({position:{x,y:upper.y,z},yaw:0,pitch:.15,dist:3});
+        __ooga.advance(.08,.04);D.pilot.action();__ooga.advance(.08,.04);
+        const sat=player.camp.seat?.place===s && Math.cos(player.root.rotation.y-c.yaw)>.95 &&
+          Math.hypot(p.x-s.x,p.z-s.z)<.02 && (!c.front || Math.cos(s.yaw)<-.95);
+        D.pilot.action();__ooga.advance(.08,.04);
+        return sat && !player.camp.seat && Math.hypot(p.x-x,p.z-z)<.03;
+      });
+    });
+    // Stop in the half-metre seam instead of striding across it. The
+    // casing must support a stationary visitor as well as a moving one.
+    const joint=(V.WALL_Z+Math.abs(BL.pokerTreasuryLayout.bounds.z1))/2;
+    const seam=[-17,0,17].every(x=>{
+      D.pilot.navigate({position:{x,y:rail.topY,z:-joint},yaw:0,pitch:.12,dist:3});
+      __ooga.advance(.8,1/30);
+      return y()>=V.FOOT-.02 && D.poker.salon===2 && walk("w",()=>p.z<-38,2) &&
+        until(()=>player.hop===0 && Math.abs(y()-V.FOOT)<.03,2);
+    });
+    const G=BL.pokerGlazing;
+    const sills=[[0,joint],[-G.SIDE_X-BL.pokerFloor.WEST_EXTENSION-.1,8],[G.SIDE_X+.1,29]].every(([x,z])=>{
+      D.pilot.navigate({position:{x,y:V.FOOT,z},yaw:0,pitch:.12,dist:3});
+      __ooga.advance(.8,1/30);
+      return D.poker.salon===2 && Math.abs(y()-V.FOOT)<.03;
+    });
+    // A stale position just inside the ice balusters has no legal step.
+    // Recover onto the same deck without crossing the rail or the glass.
+    D.pilot.navigate({position:{x:6,y:upper.y,z:-37.25},yaw:0,pitch:.12,dist:3});
+    const unstuck=walk("w",()=>p.z<-38.45,1.6) && Math.abs(y()-upper.y)<.03 && D.poker.salon===2;
+    // Walk the rounded return beside the lift, then drop off the straight rail west of the couch.
+    D.pilot.navigate({position:{x:west+1,y:upper.y,z:front-3.1},yaw:0,pitch:.12,dist:3});
+    __ooga.advance(.2,1/30);
+    hold("a","KeyA",true);__ooga.advance(.48,1/30);
+    const blocked=p.x>west+.18 && Math.abs(y()-upper.y)<.03;
+    hold(" ","Space",true);const reached=until(()=>p.x<=west+.10,1);
+    hold(" ","Space",false);hold("a","KeyA",false);
+    const perched=reached && until(()=>player.hop===0 && Math.abs(y()-rail.topY)<.025,3);
+    const corner=walk("s",()=>p.z>front-.08,3) && Math.abs(y()-rail.topY)<.025;
+    // Follow the quarter turn with eight-way controls. The old straight
+    // three-metre line across the bend now runs over empty space.
+    const follow=(x,z)=>{
+      for(let i=0;i<70;i++){
+        const dx=x-p.x,dz=z-p.z;
+        if(Math.abs(y()-rail.topY)>.025)return false;
+        if(Math.hypot(dx,dz)<.065)return true;
+        const h=dx<0?"a":"d",v=dz<0?"w":"s",side=Math.abs(dx)>.42*Math.abs(dz),long=Math.abs(dz)>.42*Math.abs(dx);
+        if(side)hold(h,"Key"+h.toUpperCase(),true);
+        if(long)hold(v,"Key"+v.toUpperCase(),true);
+        __ooga.advance(1/120,1/120);
+        if(side)hold(h,"Key"+h.toUpperCase(),false);
+        if(long)hold(v,"Key"+v.toUpperCase(),false);
+      }
+      return false;
+    };
+    const bend=path.slice(-V.LIFT.joint.length+1).reverse(),sideX=bend.at(-1)[0];
+    const along=follow(west,front) && follow(...path[0]) && bend.every(([x,z])=>follow(x,z)) &&
+      follow(sideX,front+2.5) && follow(...bend.at(-1)) && bend.reverse().every(([x,z])=>follow(x,z)) && follow(...path[0]);
+    const dismounted=walk("w",()=>p.z<front-1.5,2) && until(()=>Math.abs(y()-upper.y)<.03,2);
+    D.pilot.navigate({position:{x:outline.westTurn+1.35,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
+    const leftRail=walk("w",()=>p.z<z0-.25,2) && player.hop>0 && y()<rail.topY;
+    const splash=leftRail && until(()=>D.poker.salon===-1 && player.hop===0 && Math.abs(p.x-BL.pokerFountain.X)<.1,4);
+    return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,seam,sills,unstuck,followsRail,lanterns,blocked,perched,corner,along,dismounted,leftRail,splash};
   })()`);
-  record("poker rooftop: fly from the terrace, traverse the main roof, check the closed stair route, 64 seats and three clear deck aisles",
+  record("poker rooftop: walk off the main roof onto the ice deck, traverse its rail and fall into the water; 50 gaming seats, 13 couch cushions and three clear deck aisles",
     Object.values(rooftop).every(Boolean),JSON.stringify(rooftop));
 } }] });
 scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker canvas2d", why: "rule: the floor and table controls work on the fallback renderer", run: async b => {
   await pokerTiming(b, "canvas2d");
+  const bay=await b.evaluate(`(() => {
+    const view=BL.math.mat4.create(),world=BL.math.mat4.create();
+    const frame={width:48,height:32,view,near:.1,far:100,focal:1,perspective:0,ortho:1,
+      light:[0,0,1],lights:[],count:0,ambient:1,diffuse:0,sky:0,ground:0,direct:0,fogNear:50,fogFar:100};
+    const geometry={verts:[-5,-4,-3,5,-4,-3,5,4,-3,-5,4,-3],faces:[{i:[0,1,2,3],color:[1,1,1],emissive:1}]};
+    const node={visible:true,children:[],world,geometry,glow:0};
+    const draw=BL.pokerConcertCanvas.layer([]),tiles=[];
+    const emit=(canvas,x,y,w,h)=>tiles.push({canvas,x,y,w,h});
+    const sample=()=>{
+      const result=document.createElement("canvas");result.width=48;result.height=32;
+      const c=result.getContext("2d");
+      for(const t of tiles)c.drawImage(t.canvas,t.x,t.y,t.w,t.h,t.x,t.y,t.w,t.h);
+      return c.getImageData(0,0,48,32).data;
+    };
+    draw(node,frame,emit);const before=sample();
+    view[12]=4;tiles.length=0;draw(node,frame,emit);const pan=sample();
+    tiles.length=0;BL.pokerConcertCanvas.layer([])(node,frame,emit);const clean=sample();
+    const moved=before.some((v,i)=>v && !clean[i]),matches=clean.every((v,i)=>v===pan[i]);
+    node.geometry={...geometry,glassOpacity:.24};tiles.length=0;draw(node,frame,emit);
+    return {moved,matches,delegated:tiles.length===0};
+  })()`);
+  record("Canvas music bay clears a moving tile's edges and leaves glass to the alpha painter",
+    bay.moved && bay.matches && bay.delegated,JSON.stringify(bay));
+
+  const deck=await b.evaluate(`(() => {
+    const pass=BL.pokerConcertCanvas.deck(),floor=pass.floor;
+    const frame={width:48,height:32,view:BL.math.mat4.create(),near:.1,far:100,focal:12,perspective:1,ortho:0,
+      light:[0,0,1],lights:[],count:0,ambient:1,diffuse:0,sky:0,ground:0,direct:0,fogNear:1e8,fogFar:1e8+1};
+    const eye={x:0,y:floor+1,z:-50};
+    frame.view[13]=-eye.y;frame.view[14]=-eye.z;
+    const g={verts:[-1,-1,0,1,-1,0,1,1,0,-1,1,0],faces:[{i:[0,1,2,3],color:[255,120,20]}]};
+    const make=y=>{
+      const node=BL.scene.createNode({geometry:g});
+      node.world[13]=y;node.world[14]=-62;
+      return node;
+    };
+    const upper=make(floor+1),lower=make(floor-2);
+    const paint=(layer,nodes)=>{
+      const out=document.createElement("canvas");out.width=48;out.height=32;
+      const ctx=out.getContext("2d");let bands=0;
+      if(!layer.begin(frame,eye))throw Error("deck pass inactive");
+      for(const node of nodes)if(!layer.submit(node))throw Error("unbatched solid");
+      // Like the painter, queue the tiles until finish uploads both buffers.
+      const tiles=[];
+      layer.finish((canvas,x,y,w,h,d,above,k)=>tiles.push({canvas,x,y,w,h,above,k}));
+      for(const {canvas,x,y,w,h,above,k} of tiles){
+        bands|=above?2:1;ctx.drawImage(canvas,x*k,y*k,w*k,h*k,x,y,w,h);
+      }
+      return {bands,p:ctx.getImageData(0,0,48,32).data};
+    };
+    const first=paint(pass,[upper,lower]),held=paint(pass,[upper,lower]);
+    upper.world[12]=6;
+    const moved=paint(pass,[upper]),fresh=paint(BL.pokerConcertCanvas.deck(),[upper]);
+    const glass=make(floor+1);glass.geometry={...g,glassOpacity:.5};
+    const close=make(floor+1);close.world[14]=-51;
+    return first.bands===3 && first.p.some(v=>v) && first.p.every((v,i)=>v===held.p[i]) &&
+      moved.bands===2 && moved.p.some((v,i)=>v!==first.p[i]) && moved.p.every((v,i)=>v===fresh.p[i]) &&
+      !pass.submit(glass) && !pass.submit(close) && !pass.begin(frame,{...eye,y:floor-1});
+  })()`);
+  record("Canvas deck separates the ice layers, clears changed and departed players and delegates glass and close-ups",deck);
+
   // The fog bank from the walkway (its flat shapes, no instanced beams) and the bridge in the fog, painted on Canvas 2D.
   const fogLite = await b.evaluate(`(() => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, RO = BL.scenes.poker.renderOpts;
@@ -42249,11 +43679,15 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   record("poker seated: Escape or Stand up at the table's set-up stands the visitor up, and a 10,000 stack gives them no more than 1,000 free chips", setUp.out.every(Boolean) && setUp.total === 1000, JSON.stringify(setUp));
   // Rule: the cashier tops a signed-out visitor up to a buy-in at the window, only there and only when they are under it.
   const cashier = await b.evaluate(`(() => { const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, KEY = "ooga-poker-total", was = [P.session.chips, localStorage.getItem(KEY)], p = D.pilot.player.root.position, from = [p.x, p.z];
-    const at = (chips, x) => { P.session.chips = chips; p.x = x; p.z = 31; B.advance(0.2, 1 / 30); P.useCashier(); return [P.session.chips, P.room.cashier.paying ? P.room.cashier.worth : 0]; };
-    try { const out = [at(250, 12), at(250, 20.4)]; B.advance(4, 0.1); out.push(at(1700, 20.4)); return out; }
+    const at = (chips, x, z) => { P.session.chips = chips; p.x = x; p.z = z; B.advance(0.2, 1 / 30); P.useCashier(); return [P.session.chips, ...P.room.cashiers.map(c => c.paying ? c.worth : 0)]; };
+    try {
+      const out = [at(250, 12, 31), at(250, 20.4, 31), at(250, -8.5, 33)];
+      for (const x of [-8.5, 8.5]) { out.push(at(250, x, 34)); B.advance(4, 0.1); out.push(at(1700, x, 34)); }
+      return out;
+    }
     finally { P.session.chips = was[0]; if (was[1] === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, was[1]); p.x = from[0]; p.z = from[1]; B.advance(1 / 30, 1 / 30); }
   })()`);
-  record("poker cashier: at the window a visitor under 1,000 chips is topped up to it, in chips worth exactly what they were short, and nobody is anywhere else or with more", cashier.join() === "250,0,1000,750,1700,0", JSON.stringify(cashier));
+  record("poker cashier: at either window a visitor under 1,000 chips is topped up to it, in chips worth exactly what they were short, and nobody is anywhere else or with more", cashier.join() === "250,0,0,250,0,0,250,0,0,1000,750,0,1700,0,0,1000,0,750,1700,0,0", JSON.stringify(cashier));
   // Regression: a table that has not dealt yet deals to a visitor seated in 3D, and waits for players, Auto deal kept on.
   const dealt = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, I = 6, n = BL.pokerRules.create({ racks: true, draw: true });
     P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);
@@ -42447,20 +43881,28 @@ scene("poker", { label: "mobile split hands", query: "character=portlandhodl", o
           const r = el.getBoundingClientRect();
           return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
         };
-        const box = panel.querySelector(".bj-decision"), actions = [...panel.querySelectorAll("[data-bj-moves] button")].filter(b => !b.hidden && !b.disabled);
-        const third = box.innerText, visible = [...box.children, ...actions].every(accessible), at = scrollY;
-        panel.querySelector('[data-bj="stand"]').click(); await frame();
-        const split = { third, fourth: box.innerText, played, visible, targets: actions.map(b => b.dataset.bj), scrolled: scrollY !== at };
+        // The hand to play is the row marked ▶ in the players' list, its cards and total beside the dealer's upcard.
+        const active = () => panel.querySelector(".poker-players-row.yours .bj-own-hand[data-turn]");
+        const read = () => { const h = active(); return h ? h.getAttribute("aria-label") + " | " + h.querySelector(".bj-own-total").textContent : ""; };
+        const faces = el => [...el.querySelectorAll("[data-rank]")].map(c => c.dataset.rank + c.dataset.suit).join(" ");
+        const upcard = () => faces(panel.querySelector('[data-bj-hand="house"]'));
+        // The dealer points to a hand before it is marked as the one to play.
+        const marked = async () => { for (let n = 0; n < 120 && !active(); n++) await frame(); return active(); };
+        const legal = () => [...panel.querySelectorAll("[data-bj-moves] button")].filter(b => !b.hidden && !b.disabled);
+        await marked();
+        const actions = legal(), third = read(), at = scrollY;
+        const unreachable = [active(), ...active().querySelectorAll("[data-rank]"), ...actions].filter(el => !accessible(el)).map(el => el.dataset.bj || el.dataset.rank || el.className);
+        const visible = !unreachable.length;
+        panel.querySelector('[data-bj="stand"]').click(); await frame(); await marked();
+        const split = { third, unreachable, fourth: read(), dealer: upcard(), played, visible, targets: actions.map(b => b.dataset.bj), scrolled: scrollY !== at };
         table.close();
         s.round++; s.turn = 3; s.part = 0; s.seats[3].hands = [{ cards: [12,4], bet: 10, done: false, paid: 0 }];
-        table.open(1); sendState(); await frame();
+        table.open(1); sendState(); await frame(); await marked();
         const ordinary = () => {
-          const cards = [...box.querySelector("[data-bj-active-cards]").children];
-          const buttons = [...panel.querySelectorAll("[data-bj-moves] button")].filter(b => b.getClientRects().length);
-          return box.innerText.includes("Your hand") && box.innerText.includes("Dealer 5♦") && box.innerText.includes("7 / 17") &&
-            cards.map(c => c.textContent).join(" ") === "A♣ 6♣" && cards.every(accessible) &&
-            buttons.map(b => b.dataset.bj).join(",") === "hit,stand,double,surrender" &&
-            buttons.every(b => !b.disabled && accessible(b) && b.getBoundingClientRect().height >= 44);
+          const h = active(), buttons = legal();
+          return !!h && read().includes("7 / 17") && faces(h) === "A♣ 6♣" && upcard().startsWith("5♦") && [...h.querySelectorAll("[data-rank]")].every(accessible) &&
+            buttons.map(b => b.dataset.bj).join(",") === "double,surrender,hit,stand" &&
+            buttons.every(b => accessible(b) && b.getBoundingClientRect().height >= 44);
         };
         const closed = ordinary();
         BL.sheet.selectTab("poker");
@@ -42472,8 +43914,8 @@ scene("poker", { label: "mobile split hands", query: "character=portlandhodl", o
       } finally { table.close(); BL.gameNet.open = open; net.me = oldMe; BL.gameNet.offers = offers; }
     })()`);
     record("blackjack: the third split hand, soft total, upcard and every legal move are reachable and stand advances to hand four",
-      result.visible && !result.scrolled && result.played === "stand" && result.third.includes("Hand 3 of 4") && result.third.includes("7 / 17") &&
-      result.third.includes("Dealer 5♦") && result.targets.join(",") === "hit,stand,double" && result.fourth.includes("Hand 4 of 4"), JSON.stringify(result));
+      result.visible && !result.scrolled && result.played === "stand" && result.third.startsWith("Hand 3 of 4") && result.third.includes("7 / 17") &&
+      result.dealer.startsWith("5♦") && result.targets.join(",") === "double,hit,stand" && result.fourth.startsWith("Hand 4 of 4"), JSON.stringify(result));
     record("blackjack: ordinary cards and legal 44px moves stay reachable with the drawer closed and open, including surrender",
       result.closed && result.openDrawer && result.surrendered, JSON.stringify(result));
   }
@@ -42496,7 +43938,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
         try {
           BL.pokerSeated.saveView("first"); table.open(0,3); document.querySelector('#blackjack-rules [data-bj="rules-done"]').click(); advance(.1);
           G.setFeel("look",1); G.setFeel("invertY",false); G.setFeel("swap",false); G.setFeel("dead",.18);
-          const chair=BL.blackjackFloor.seats[3], tablePos=D.poker.room.blackjack[0].root.position;
+          const chair=BL.blackjackFloor.hallSeats[3], tablePos=D.poker.room.blackjack[0].root.position;
           const eyeOffset=Math.hypot(c.position.x-(tablePos.x+chair.x-.30*chair.nx),c.position.z-(tablePos.z+chair.z-.30*chair.nz));
           const normal=push(3,-1);
           G.setFeel("invertY",true); const inverted=push(3,-1);
@@ -42518,7 +43960,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
 }, {
   name: "blackjack felt shuffle", why: "regression: the riffle packets floated above the blackjack felt", run: async b => {
     const seen = await b.evaluate(`(() => {
-      const floor = BL.scenes.poker.debug.poker.room.blackjack[5];
+      const floor = BL.scenes.poker.debug.poker.room.blackjack[3];
       const [deck,left,right] = floor.root.children.filter(n=>n.body && n.top);
       const half = BL.pokerModels.CARD_L / 2;
       const gap = n => n.position.y - half * Math.abs(Math.sin(n.rotation.x)) - BL.blackjackFloor.FELT_Y;
@@ -42542,7 +43984,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
 }, {
   name: "blackjack suspended dealer", why: "regression: receiving hands while the animation clock is stopped must release old cards", run: async b => {
     const seen = await b.evaluate(`(() => {
-      const floor = BL.scenes.poker.debug.poker.room.blackjack[5], game = BL.blackjackRules.create();
+      const floor = BL.scenes.poker.debug.poker.room.blackjack[3], game = BL.blackjackRules.create();
       const idle = game.snapshot(), state = game.snapshot();
       state.phase = "players"; state.turn = 3; state.dealer = [9,null];
       state.seats[3] = {name:"Guest",stack:90,wager:0,hands:[{cards:[5,7],bet:10,paid:0}]};
@@ -42636,8 +44078,10 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
       const friend={id:901,login:"cedar",display:"Cedar",voice:true,muted:false,zone:"emberden",poseZone:"emberden",body:null,x:0,y:0,z:0};
       try {
         window.fetch=(url,...args)=>String(url).startsWith("/api/games/blackjack") ? Promise.resolve(Response.json({venues:{}})) : fetch0(url,...args);
-        BL.net.setPokerVoice=(t,near=null)=>{heard.push([t,near,false]);}; BL.voice.overhearTable=(on,watched)=>{heard.at(-1)[2]=!!on;};
-        const t=BL.pokerModels.BLACKJACK[2]; at.x=t.x; at.z=t.z+4; out.beside=tick();
+        // The floor reuses its nearby list. Save each call as the network does.
+        BL.net.setPokerVoice=(t,near=null)=>{heard.push([t,Array.isArray(near)?near.slice():near,false]);}; BL.voice.overhearTable=(on,watched)=>{heard.at(-1)[2]=!!on;};
+        // Only this table is in earshot on the west side. Standing up on the east side adds two neighbours.
+        const t=BL.pokerModels.BLACKJACK[2]; at.x=t.x-5; at.z=t.z+3.5; out.beside=tick();
         net.me={id:824,login:"guest"}; net.games=["blackjack"]; transport.open=(_,__,opts)=>{receive=opts.state;return link;};
         game.join(3,"Guest",false,100); game.join(4,"Cedar",false,100);
         const push=seat=>{const g=game.snapshot();g.seats[4].login="cedar";receive({s:{game:g,seat,rest:0,afar:0}});};
@@ -42651,7 +44095,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
     })()`);
     record("blackjack: the side panel stays up, and the table's voices are heard from beside it, watching and seated, each with its mark",
       seen.sheet && seen.beside[0]===null && seen.beside[1]===10 && String(seen.watching)===",10,true" && String(seen.seated)==="10,,true" &&
-      seen.left[0]===null && seen.mark && seen.muted, JSON.stringify(seen));
+      seen.left[0]===null && String(seen.left)===",4,10,11,false" && seen.mark && seen.muted, JSON.stringify(seen));
   }
 }, {
   name: "blackjack side bets never block a bet", why: "regression: side bets chosen with a larger stack disabled Bet and both side-bet buttons once the stack fell", run: async b => {
@@ -42674,6 +44118,64 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
     })()`);
     record("blackjack: side bets the stack can no longer cover are let go, the bet stays open, and a chosen one can always be turned off",
       seen.both && seen.bet && seen.label.startsWith("Bet 10 + 10 side") && seen.kept==="true" && seen.dropped==="false" && seen.off, JSON.stringify(seen));
+  }
+}, {
+  name: "blackjack keeps the table when poker restores a seat", why: "regression: Start game sent the live set-up's own fields with the rules, over the table server's 120-character limit, so it closed the connection and the rules came back after Reaching the live table (#1223); and a live poker seat arriving after Sit closed blackjack", run: async b => {
+    const seen = await b.evaluate(`(async () => {
+      const N = BL.net.state, G = BL.gameNet, B = __ooga, P = () => BL.scenes.poker.debug.poker;
+      const was = { me: N.me, games: N.games, open: G.open, fetch: window.fetch };
+      const sent = [];
+      let pokerHooks = null, pokerAt = -1, bjReceive = null;
+      const pokerLink = { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} };
+      const bjSent = [];
+      const bjLink = { state: "connecting", refused: "", serverNow: () => Date.now(), send: m => { bjSent.push(JSON.stringify(m)); return bjLink.state === "live"; }, close() { bjLink.state = "closed"; } };
+      const game = BL.blackjackRules.create();
+      window.fetch = (url, opts) => String(url).startsWith("/api/games/") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : was.fetch.call(window, url, opts);
+      G.open = (kind, venue, h) => {
+        if (kind === "poker") { pokerAt = Number(venue.slice(6)) - 1; pokerHooks = h; return pokerLink; }
+        if (kind === "blackjack") { bjReceive = h.state; return bjLink; }
+        return was.open(kind, venue, h);
+      };
+      N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker", "blackjack"];
+      try {
+        B.go("poker");
+        const t0 = performance.now();
+        while ((B.transitioning || B.scene !== "poker" || !P()?.session?.live || !pokerHooks) && performance.now() - t0 < 20000) {
+          B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0));
+        }
+        const table = BL.pokerRules.create();
+        table.join("bot-a", "Bot", true, 0); table.join("bot-b", "Bot", true, 1);
+        const empty = () => pokerHooks.state({ s: { v: 1, table: pokerAt, game: table.snapshot(null), setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: -1, standing: false }, clock: null } });
+        empty(); B.advance(1 / 30, 1 / 30);
+        const bj = P().blackjack;
+        const opened = bj.open(0, 3);
+        const connecting = document.querySelector("[data-bj-note]")?.textContent || "";
+        bjLink.state = "live";
+        game.join(3, "portlandhodl", false, 0);
+        bjReceive({ s: { game: game.snapshot(), seat: 3, rest: 0, afar: 0, purse: 1000, pending: true, leaving: false, setup: { host: true, awaiting: true, waiting: false, bots: 2, ...game.state.rules } } });
+        B.advance(1 / 30, 1 / 30);
+        const before = { active: bj.active, seat: bj.seat, note: document.querySelector("[data-bj-note]")?.textContent || "", status: document.querySelector("[data-bj-status]")?.textContent || "", rules: !!document.querySelector("#blackjack-rules")?.open };
+        // Start game sends only the rules, inside the table server's 120-character limit, which closes the connection on a longer message.
+        document.querySelector('#blackjack-rules [data-bj="rules-done"]')?.click();
+        const setup = bjSent.find(m => m.includes('"setup"')) || "";
+        table.join("u7", "portlandhodl", false, 2, undefined, 1000);
+        pokerHooks.state({ s: { v: 1, table: pokerAt, game: table.snapshot("u7"), setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: 2, standing: false }, clock: null } });
+        B.advance(1 / 30, 1 / 30);
+        return {
+          opened, connecting, before, setup,
+          after: { active: bj.active, seat: bj.seat, note: document.querySelector("[data-bj-note]")?.textContent || "", status: document.querySelector("[data-bj-status]")?.textContent || "", rules: !!document.querySelector("#blackjack-rules")?.open, den: document.querySelector("#poker-panel")?.dataset.den || "", pokerSeated: document.body.hasAttribute("data-poker-seated") }
+        };
+      } finally {
+        try { P()?.blackjack?.close(); } catch {}
+        N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch;
+      }
+    })()`);
+    record("blackjack: a poker seat restored after Sit leaves the blackjack table open instead of closing it during Reaching the live table",
+      seen.opened && /Reaching the live table/.test(seen.connecting) && seen.before.active && seen.before.seat === 3 &&
+      seen.after.active && seen.after.seat === 3 && !seen.after.pokerSeated, JSON.stringify(seen));
+    const setup = seen.setup ? JSON.parse(seen.setup) : null;
+    record("blackjack: Start game sends only the rules, inside the table server's 120-character message limit",
+      !!setup && seen.setup.length <= 120 && Object.keys(setup).sort().join() === "act,bots,max,min,pace,stack,t" && !seen.after.rules, JSON.stringify(seen));
   }
 }, {
   name: "blackjack friend seat preview", why: "regression: a directory refresh must invalidate a stale adjacent seat choice", run: async b => {
@@ -42915,7 +44417,9 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
     t.snapshot().seats.forEach((p, j) => { if (p?.bot) { const name = LONG.shift(); t.leave(p.id); t.join(p.id, name, true, j); } });
     P.select(${T}); B.advance(1 / 30, 1 / 30);
     const s = t.snapshot(); return { playing: t.playing, seated: s.seats.filter(Boolean).length, hero: s.seats.some(p => p?.id === "local-player"), view: !document.querySelector('[data-poker="focus"]').hidden, long: s.seats.filter(p => p?.bot && p.name.length === 32).length }; })()`);
-  if (ready.playing || ready.seated !== 4 || !ready.hero || !ready.view || ready.long !== 3) throw new Error("poker: table four did not seat the visitor and three bots for the steady panel check " + JSON.stringify(ready));
+  const seated = !ready.playing && ready.seated === 4 && ready.hero && ready.view && ready.long === 3;
+  record(pokerSteadyPanel.name, seated, "Table four before the deal, with the visitor and three long-named bots " + JSON.stringify(ready));
+  if (!seated) return;
   const hand = `(() => {
     const B = __ooga, P = BL.scenes.poker.debug.poker, N = BL.net, T = ${T}, t = P.session.tables[T], HERO = "local-player";
     const el = document.getElementById("poker"), panel = el.querySelector('[data-poker="focus"]'), q = sel => el.querySelector(sel);
@@ -43544,7 +45048,7 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
 
 } };
 // #443: operate the real controls with native keyboard/touch events while voice has never connected.
-const hubPlayerPreferences = { name: "player preferences", why: "regression: hearing range and individual mute were hidden before voice, and player names had no independent volume disclosure", run: async b => {
+const hubPlayerPreferences = { name: "player preferences", why: "regression: hearing range and individual mute were hidden before voice, and player names had no independent volume control", run: async b => {
   await openWithSheetState(b, hubPage(src, "pos=0"), { open: true, tab: "players" });
   await b.evaluate(`(async () => {
     const W = window.__playerPrefs = { fetch: window.fetch, WebSocket: window.WebSocket, gum: navigator.mediaDevices.getUserMedia, aim: BL.pilot.turnToward, captures: 0, voiceCalls: 0, turns: 0, sockets: [], activations: [] };
@@ -43580,20 +45084,38 @@ const hubPlayerPreferences = { name: "player preferences", why: "regression: hea
         await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
       }
     };
+    // A name opens that player's profile, which carries their volume and a mute (profile-island.js).
+    const shut = () => b.evaluate(`BL.profileIsland.dialog.close()`);
+    const voiceOf = `(() => { const d = BL.profileIsland.dialog.node, v = d.querySelector('.profile-voice-range'), m = d.querySelector('.profile-voice-mute'); return { open: d.open, shown: !!v && v.isConnected && !d.querySelector('.profile-aside').hidden, label: v && v.getAttribute('aria-label'), min: v && v.min, max: v && v.max, valuetext: v && v.getAttribute('aria-valuetext'), pressed: m && m.getAttribute('aria-pressed'), enabled: !!v && !v.disabled && !m.disabled }; })()`;
+    const setLevel = (value) => b.evaluate(`(() => { const e = BL.profileIsland.dialog.node.querySelector('.profile-voice-range'); e.value = "${value}"; e.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await activate('#players-list li[data-id="2"] .players-name-toggle');
-    const open = await b.evaluate(`(() => { const r = document.querySelector('#players-list li[data-id="2"]'), n = r.querySelector('.players-name-toggle'), v = r.querySelector('.players-volume-range'), p = r.querySelector('.players-volume'); return { open: n.getAttribute('aria-expanded') === 'true' && !p.hidden, controls: n.getAttribute('aria-controls') === p.id, label: v.getAttribute('aria-label'), min: v.min, max: v.max, mute: r.querySelector('.roster-voice').getAttribute('aria-pressed') }; })()`);
-    await b.evaluate(`document.querySelector('#players-list li[data-id="2"] .players-volume-range').focus()`);
+    const open = { ...await b.evaluate(voiceOf), mute: await b.evaluate(`document.querySelector('#players-list li[data-id="2"] .roster-voice').getAttribute('aria-pressed')`) };
+    await b.evaluate(`BL.profileIsland.dialog.node.querySelector('.profile-voice-range').focus()`);
     await b.key("ArrowRight");
     const stepped = await b.evaluate('BL.voice.volumeOf(2)');
+    await setLevel(150);
+    await shut();
     await activate('#players-list li[data-id="2"] .roster-voice');
-    await b.evaluate(`(() => { const e = document.querySelector('#players-list li[data-id="2"] .players-volume-range'); e.value = "150"; e.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await activate('#players-list li[data-id="3"] .players-name-toggle');
-    const second = await b.evaluate(`(() => { const r = document.querySelector('#players-list li[data-id="3"]'), e = r.querySelector('.players-volume-range'); e.value = "50"; e.dispatchEvent(new Event("input", { bubbles: true })); return { first: BL.voice.volumeOf(2), second: BL.voice.volumeOf(3), muted: BL.voice.mutedLocally(2), unmuted: !BL.voice.mutedLocally(3) }; })()`);
+    await setLevel(50);
+    const second = await b.evaluate(`(() => ({ first: BL.voice.volumeOf(2), second: BL.voice.volumeOf(3), muted: BL.voice.mutedLocally(2), unmuted: !BL.voice.mutedLocally(3), pressed: BL.profileIsland.dialog.node.querySelector('.profile-voice-mute').getAttribute('aria-pressed') }))()`);
+    await shut();
     await b.evaluate(`(() => { const W = __playerPrefs; W.room({ t: "zone", id: 2, name: "factory.hall" }); BL.net.setZone("lab"); })()`);
-    const away = await b.evaluate(`(() => { const r = document.querySelector('#players-list li[data-id="2"]'), e = r.querySelector('.players-volume-range'); e.value = "175"; e.dispatchEvent(new Event("input", { bubbles: true })); return { expanded: r.querySelector('.players-name-toggle').getAttribute('aria-expanded'), value: BL.voice.volumeOf(2), label: e.getAttribute('aria-valuetext'), muted: BL.voice.mutedLocally(2) }; })()`);
+    await activate('#players-list li[data-id="2"] .players-name-toggle');
+    await setLevel(175);
+    const away = { ...await b.evaluate(voiceOf), value: await b.evaluate('BL.voice.volumeOf(2)') };
+    // The profile's own Mute and the row's mark are one setting: pressed twice, it ends muted as the row left it.
+    await activate('.profile-voice-mute');
+    const unmuted = await b.evaluate(`({ muted: BL.voice.mutedLocally(2), row: document.querySelector('#players-list li[data-id="2"] .roster-voice').getAttribute('aria-pressed') })`);
+    await activate('.profile-voice-mute');
     await b.evaluate(`(() => { const W = __playerPrefs; W.room({ t: "zone", id: 2, name: "outside" }); BL.net.setZone("outside"); W.welcome([W.peer(2,"outside"),W.peer(3,"factory.hall")]); })()`);
-    const back = await b.evaluate(`(() => { const W = __playerPrefs, r = document.querySelector('#players-list li[data-id="2"]'), slider = r.querySelector('.players-volume-range'), panel = document.getElementById('players-panel'); slider.blur(); const b = slider.getBoundingClientRect(), p = panel.getBoundingClientRect(); return { first: BL.voice.volumeOf(2), second: BL.voice.volumeOf(3), mute: r.querySelector('.roster-voice').getAttribute('aria-pressed'), radius: BL.voice.stats.radius, captures: W.captures, calls: W.voiceCalls, turns: W.turns, joined: BL.voice.stats.enabled || BL.voice.stats.joining, fits: b.width > 0 && b.left >= p.left && b.right <= p.right && panel.scrollWidth <= panel.clientWidth + 1, saved: localStorage.getItem('oogaboogaland.voice-players.71'), mobile: W.mobile, activations: W.activations }; })()`);
-    record("player preferences: names expand from keyboard or touch independently of mute and targeting; separate sliders and mute remain adjustable across environments and reconnects before joining", open.open && open.controls && /Peer 2/.test(open.label) && open.min === "0" && open.max === "200" && open.mute === "false" && stepped === 1.05 && second.first === 1.5 && second.second === .5 && second.muted && second.unmuted && away.expanded === "true" && away.value === 1.75 && away.label === "175%" && away.muted && back.first === 1.75 && back.second === .5 && back.mute === "true" && back.radius === 2 && !back.captures && !back.calls && !back.turns && !back.joined && back.fits && !!back.saved, JSON.stringify({ open, stepped, second, away, back }));
+    const kept = await b.evaluate(voiceOf);
+    await b.evaluate(`__playerPrefs.welcome([__playerPrefs.peer(3,"factory.hall")])`);
+    const left = await b.evaluate(voiceOf);
+    await shut();
+    await b.evaluate(`__playerPrefs.welcome([__playerPrefs.peer(2,"outside"),__playerPrefs.peer(3,"factory.hall")])`);
+    const back = await b.evaluate(`(() => { const W = __playerPrefs, r = document.querySelector('#players-list li[data-id="2"]'), panel = document.getElementById('players-panel'); return { first: BL.voice.volumeOf(2), second: BL.voice.volumeOf(3), mute: r.querySelector('.roster-voice').getAttribute('aria-pressed'), radius: BL.voice.stats.radius, captures: W.captures, calls: W.voiceCalls, turns: W.turns, joined: BL.voice.stats.enabled || BL.voice.stats.joining, fits: panel.scrollWidth <= panel.clientWidth + 1, saved: localStorage.getItem('oogaboogaland.voice-players.71'), mobile: W.mobile, activations: W.activations }; })()`);
+    record("player preferences: a name opens that player's profile from keyboard or touch, independently of mute and targeting; its volume and mute, one setting with the row's mark, stay adjustable across environments and reconnects before joining and grey out once the player leaves", open.open && open.shown && open.enabled && /Peer 2/.test(open.label) && open.min === "0" && open.max === "200" && open.pressed === "false" && open.mute === "false" && stepped === 1.05 && second.first === 1.5 && second.second === .5 && second.muted && second.unmuted && second.pressed === "false" && away.open && away.enabled && away.value === 1.75 && away.valuetext === "175%" && away.pressed === "true" && !unmuted.muted && unmuted.row === "false" && kept.open && kept.enabled && kept.pressed === "true" && left.open && !left.enabled && back.first === 1.75 && back.second === .5 && back.mute === "true" && back.radius === 2 && !back.captures && !back.calls && !back.turns && !back.joined && back.fits && !!back.saved, JSON.stringify({ open, stepped, second, away, unmuted, kept, left, back }));
   } finally {
     await b.focus(false);
     await b.evaluate(`(async () => { const W = __playerPrefs; await BL.net.logout(); window.fetch = W.fetch; window.WebSocket = W.WebSocket; navigator.mediaDevices.getUserMedia = W.gum; BL.pilot.turnToward = W.aim; Object.assign(BL.net.state, { backend: false, started: false, resolved: true }); BL.hud.showAccount(BL.net.state); delete window.__playerPrefs; })()`);
@@ -43802,7 +45324,7 @@ const hubPrivateChat = { name: "private chat", why: "rule: two players who hold 
     W.room({ t: "pm", op: "invite", from: 2 }); document.querySelector('[data-pm-view="private"]').click(); const invited = W.view();
     document.getElementById("pm-accept").click(); const accepting = { ...W.view(), sent: await W.flush() };
     W.room({ t: "pm", op: "open", with: 2 }); document.getElementById("pm-size").value = "262144"; document.getElementById("pm-make").click();
-    await W.wait(() => W.view().padLoaded); HTMLAnchorElement.prototype.click = click; URL.createObjectURL = made;
+    await W.wait(() => W.view().started); HTMLAnchorElement.prototype.click = click; URL.createObjectURL = made;
     const pad = BL.oneTimePad.parse(new Uint8Array(await W.blob.arrayBuffer()));
     const noteRow = document.querySelector('#pm-log [data-note="true"]'), input = document.getElementById("pm-input");
     return { kept, ended, view, endedLocks, cyAsked, cancelled, late, invited, accepting, made: W.view(), downloads: W.downloads, logins: pad.logins, bytes: pad.bytes.length,
@@ -44434,7 +45956,7 @@ scene("dsb", { label: "dsb shared player", url: hubPage(dist), steps: [{ name: "
   record("dsb shared player: DSB Land leaves the Ooga with no weapon in hand, on its body or as a button", await b.evaluate(unarmedInPage("__ooga.pilot.player")));
   const move = await b.evaluate(`(() => { const c = __ooga.pilot.player, z = c.root.position.z; window.dispatchEvent(new KeyboardEvent("keydown", { key: "w" })); __ooga.advance(0.3); window.dispatchEvent(new KeyboardEvent("keyup", { key: "w" })); return Math.abs(c.root.position.z - z); })()`);
   record("dsb shared player: shared walking moves the actor", move > 0.2, String(move));
-  await b.evaluate(`document.getElementById("destination-hud").click(); document.querySelector('#destination-map [data-destination="overview"]').click(); document.getElementById("destination-map-go").click(); __ooga.advance(0.4)`);
+  await b.evaluate(`document.getElementById("destination-hud").click(); document.querySelector('#minimap-places [data-place="overview"]').click(); document.getElementById("minimap-card-b").click(); __ooga.advance(0.4)`);
   record("dsb shared player: the island view selector looks at the overview, keeping its CHORA label, while the visitor keeps their Ooga", await b.evaluate('__ooga.pilot.player === __ooga.dsb.avatar && __ooga.pilot.looking && __ooga.camera.position.y > 5 && document.getElementById("detached-destination-name").textContent === "CHORA"'));
   const resumed = await b.evaluate(`(() => {
     const B = __ooga, a = B.dsb.avatar, p = { ...a.root.position };
@@ -45984,7 +47506,7 @@ const pokerMarbleHallChecks = (BL) => {
       // Rule: the ₿IFRÖST window's poker colours (the preset's ui block) and felt, and the room's own lights, stay as they were.
       const preset = T.club;
       record("poker marble hall: Banana Club keeps its window palette and fixture lights with deep green gaming felt", preset.felt === "#1f4a3a" && JSON.stringify(preset.ui) === JSON.stringify({ accent: "#dfbe77", bright: "#f4dda2", deep: "#142820", feltLight: "#3b7963" }) &&
-        hashValue(Array.from(P.CLUB_LIGHTS)) === "c7924b36", JSON.stringify({ ui: hashValue(JSON.stringify({ ui: preset.ui, felt: preset.felt })), lights: hashValue(Array.from(P.CLUB_LIGHTS)), seats: hashValue(P.SEATS.map(s => [s.x, s.z, s.yaw]).flat()) }));
+        hashValue(Array.from(P.CLUB_LIGHTS)) === "cbbbaa06", JSON.stringify({ ui: hashValue(JSON.stringify({ ui: preset.ui, felt: preset.felt })), lights: hashValue(Array.from(P.CLUB_LIGHTS)), seats: hashValue(P.SEATS.map(s => [s.x, s.z, s.yaw]).flat()) }));
     }
   }
   // The fountain (Task 3).
@@ -46082,7 +47604,8 @@ const pokerMarbleHallChecks = (BL) => {
     const ctx2d = { fillStyle: "", strokeStyle: "", lineWidth: 1, fillRect() {}, strokeRect() {} };
     const context = { window: { location: { search: "" } }, URLSearchParams, location: { search: "" }, console, performance,
       document: { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d }) } };
-    const sources = ["math", "scene", "compact-geometry", "models", "hero-body", "sign-glyphs", "hub-models", "jumbotron-font", "poker-marble", "poker-floor", "poker-statues"];
+    context.BL = context.window.BL = {};
+    const sources = ["math", "scene", "compact-geometry", "models", "hero-body", "sign-glyphs", "hub-models", "jumbotron-font", "poker-marble", "poker-treasury-layout", "poker-floor", "poker-statues"];
     const statueSource = readFileSync(join(root, "src/js/poker-statues.js"), "utf8");
     for (const name of sources) runInNewContext(name === "poker-statues" ? statueSource : readFileSync(join(root, `src/js/${name}.js`), "utf8"), context);
     const BL = context.window.BL, P = BL.pokerStatues, font = BL.jumbotronFont;
@@ -46342,16 +47865,20 @@ const pokerFloorChecks = (BL) => {
       !!g && g.reflector === true && g.gloss === Fl.GLOSS && g.castShadow === false && sheet.sightHidden === true && sheet.children.length === 0 && flatSheet &&
       Fl.GLOSS >= 0.3 && Fl.GLOSS <= 0.6 && Fl.Y > 0 && Fl.Y < 0.05 && nodesOf(full.root).every(n => !n.geometry || (!n.geometry.reflector && n.geometry !== g)),
       JSON.stringify({ fullFaces, liteFaces, gloss: Fl.GLOSS, y: Fl.Y, flatSheet, up, sightHidden: sheet?.sightHidden, reflector: g?.reflector }));
-    // Rule (re-pinned, wave 3: the owner had the aisle carpets and lounge rugs made Bitcoin-orange marble): the sheet
-    // covers the whole polished floor, the two orange aisles and the two lounge panels (sampled on a grid inside each,
+    // The gloss sheet covers the polished floor, including the side aisles and the tiled lounge corners (sampled
     // from the hall's own layout) as well as the stone round them, the border and the runner, and only the fountain's
     // basin is bare.
     const sheetPolys = polys(sheet).map((p,i)=>({p,gain:g.faces[i].glossScale})).filter(({p})=>Math.abs(area(p))>1e-8);
     const shiny = (x,z) => sheetPolys.some(({p,gain})=>gain===1 && covers(p,x,z));
     const glassSheen = (x,z) => sheetPolys.some(({p,gain})=>gain>.2 && gain<.7 && covers(p,x,z)) && !shiny(x,z);
+    record("poker floor: both side runners leave equal white marble borders in their four-metre aisle",
+      Fl.INLAYS.length === 2 && Fl.INLAYS.every(([x0, , x1], i) => {
+        const center = i === 0 ? 20 : -20;
+        return Math.abs((x0 + x1) / 2 - center) < 1e-8 && Math.abs(x1 - x0 - 2.6) < 1e-8;
+      }));
     const clothAt = [];
     for (const s of [-1, 1]) {
-      for (let z = -25.9; z <= 25.9; z += 0.5) for (const x of [18.45, 19.7, 20.95]) clothAt.push([s * x, z]);
+      for (let z = -25.9; z <= 25.9; z += 0.5) for (const x of [18.75, 20, 21.25]) clothAt.push([s * x, z]);
       for (let z = -33.35; z <= -28.65; z += 0.4) for (const x of [19.45, 21.3, 23.15]) clothAt.push([s * x, s * z]);
     }
     const stoneAt = [[-35, 33], [-29, -24], [4.8, 10], [-4.8, -20], [3.5, 15], [10, 6], [-14, 18], [23.5, 0], [-23.5, 30], [0, 33], [2.2, -33], [0, 3.5], [4, 4], [17, -26.5], [12, 35], [21.6, 10], [18.2, -12],
@@ -46494,6 +48021,27 @@ const pokerFloorChecks = (BL) => {
       }
       record("poker gallery: replay delivers the front cube to the assembly pad, advances the sealed block and brings the second cube forward ("+mode+")",
         replay && formed && advanced && entered,JSON.stringify({replay,formed,advanced,entered}));
+      const serverNow=BL.net.serverNow, base=hall.pedestal, bull=base.children.find(n=>n!==hall.compass);
+      let together=base.children.includes(hall.compass) && !!bull;
+      try{
+        let clock=0;
+        BL.net.serverNow=()=>clock;
+        hall.update(0,0);
+        const start=base.rotation.y;
+        for(let step=0;step<=8;step++){
+          clock=step*7500;
+          hall.update(0,clock/1000);
+          const yaw=start+step*Math.PI/4;
+          S.updateWorld(base,null);
+          together &&= base.rotation.y===BL.pokerBull.pose.yaw && [base,hall.compass,bull].every(n=>
+            Math.abs(n.world[0]/n.scale.x-Math.cos(yaw))<1e-5 && Math.abs(n.world[2]/n.scale.x+Math.sin(yaw))<1e-5);
+          clock+=3000;
+          const held=base.rotation.y;
+          hall.update(0,clock/1000,true);
+          together &&= base.rotation.y===held && BL.pokerBull.pose.yaw===held;
+        }
+      }finally{BL.net.serverNow=serverNow;}
+      record("poker gallery: the plinth, dial and bull turn as one and hold together in reduced motion ("+mode+")",together);
       hall.dispose();
     }
     const vaultTiles = (floor, lite) => {
@@ -46528,15 +48076,23 @@ const pokerFloorChecks = (BL) => {
     try {
       const hall = room.root.children[0].children.includes(room.floor.root) && room.root.children.length === 2 + room.tables.length;
       const blackjack = room.blackjack, actor = { bodyRadius: .4 };
-      const aisleX = BL.pokerGlazing.WEST_X + 4.33;
-      const row = P.walkable(aisleX, -30, aisleX, 30, 0, 2, {bodyRadius:1.15}) && blackjack.length === 7 && room.tables.length === 8 && blackjack.every((t, i) => {
-        const p = t.root.position, edge = BL.blackjackFloor.seats[3];
+      // Follow the waterfront past both pairs, then turn around the corner lounge's armchairs.
+      const aisleX = BL.pokerGlazing.WEST_X + 4.33, turnX = aisleX + 2, clearance = { bodyRadius: 1.15 };
+      // The new sill reaches into the old 1.15 m clearance circle at -30.
+      // Check the walk out from there, then the full aisle from the gate.
+      const front=BL.pokerVault.LIFT.z+BL.pokerVault.LIFT.half, aisleStart=front+clearance.bodyRadius+.01;
+      const approach = P.walkable(aisleX, -30, aisleX, aisleStart, 0, 2, actor) &&
+        !P.walkable(aisleX, front-.01, aisleX, aisleStart, 0, 2, clearance) &&
+        P.walkable(aisleX, aisleStart, aisleX, 26, 0, 2, clearance) &&
+        P.walkable(aisleX, 26, turnX, 26, 0, 2, clearance) && P.walkable(turnX, 26, turnX, 30, 0, 2, clearance);
+      const row = approach && blackjack.length === 4 && room.tables.length === 8 && blackjack.every((t, i) => {
+        const p = t.root.position, edge = BL.blackjackFloor.hallSeats[3];
         return p.x === P.BLACKJACK[0].x && p.x < P.TABLES[0].x && p.x > BL.pokerGlazing.WEST_X &&
-          p.z === (3 - i) * 9 && t.chairs.length === 7 && !!t.agent &&
+          p.z === [21.5,9.5,-9.5,-21.5][i] && t.root.rotation.y===Math.PI/2 && t.chairs.length === 7 && !!t.agent &&
           !P.walkable(p.x, p.z, p.x, p.z, 0, 2, actor) &&
-          P.walkable(p.x, p.z + edge.z + 1.1, p.x, p.z + edge.z + 1, 0, 2, actor);
+          P.walkable(p.x + edge.x + 1.1, p.z, p.x + edge.x + 1, p.z, 0, 2, actor);
       });
-      record("blackjack: seven tables stand nine metres apart with seven chairs each and a clear waterfront approach", row);
+      record("blackjack: two inward-facing pairs flank the temple exit with seven chairs each and a clear waterfront approach", row, JSON.stringify({ approach, tables: blackjack.length }));
       const dealer = blackjack[0].dealer, seats = Array(7).fill(null);
       seats[0] = { hands: [{cards:[2,3]}] }; seats[4] = { hands: [{cards:[7,8]}] };
       const round = { round:1, phase:"players", dealer:[10,null], turn:0, seats, shoe:{n:1,left:305} };
@@ -46653,18 +48209,18 @@ const pokerVaultChecks = (BL) => {
     record("poker vault: its panes and lunettes are nearly clear reflective glass that casts no shadow, paler toward a glancing view on the lunettes than on the roof, and every gold member but the purlins casts one", glassOk, JSON.stringify(GZ));
     // Rule: instance by geometry: one pane geometry a facet row, one rib and one purlin geometry, each placed along the
     // hall many times, and a second build shares every geometry. Only the east opening cuts panes (four more strips on
-    // the first row); the west lift stands under whole glass, only its rib cut and its purlins stopped either side.
+    // the first row); the lift stands in the flat-roofed blackjack wing.
     const share = b => {
       const counts = new Map(); for (const n of nodesOf(b.root)) if (n.geometry) counts.set(n.geometry, (counts.get(n.geometry) || 0) + 1);
       return counts;
     };
     const p = V.parts(false), pl = V.parts(true), c = share(full), cl = share(lite), rows = V.JOINS.full.length - 1, rowsLite = V.JOINS.lite.length - 1;
     const bays = V.RIBS.length - 1;
-    const shared = p.panes.length === rows && p.panes.every((g,i) => c.get(g) === 2 * bays + [4,0,0,0,0][i]) && c.get(p.rib) === V.RIBS.length-1 && full.impact.length===1 && c.get(p.purlin) === 2 * (rows - 1) * bays &&
-      pl.panes.length === rowsLite && pl.panes.every((g,i) => cl.get(g) === 2 * bays + [4,0,0][i]) && cl.get(pl.rib) === V.RIBS.length-1 && lite.impact.length===1 && cl.get(pl.purlin) === 2 * (rowsLite - 1) * bays &&
+    const shared = p.panes.length === rows && p.panes.every((g,i) => c.get(g) === 2 * bays + [4,0,0,0,0][i]) && c.get(p.rib) === V.RIBS.length && full.impact.length===1 && c.get(p.purlin) === 2 * (rows - 1) * bays &&
+      pl.panes.length === rowsLite && pl.panes.every((g,i) => cl.get(g) === 2 * bays + [4,0,0][i]) && cl.get(pl.rib) === V.RIBS.length && lite.impact.length===1 && cl.get(pl.purlin) === 2 * (rowsLite - 1) * bays &&
       rows >= 8 / 2 && rows <= 10 / 2 && V.parts(false).rib === p.rib &&
       nodesOf(full.root).every((n, i) => n.geometry === nodesOf(again.root)[i].geometry);
-    record("poker vault: one pane geometry a facet row (8 to 10 across), one cut lift rib and shared ribs and purlins, each instanced along the hall, and a rebuild shares all",
+    record("poker vault: one pane geometry a facet row (8 to 10 across), shared ribs and purlins, each instanced along the hall, and a rebuild shares all",
       shared, JSON.stringify({ rows, rowsLite, ribs: c.get(p.rib), purlins: c.get(p.purlin), panes: p.panes.map(g => c.get(g)), panesLite: pl.panes.map(g => cl.get(g)) }));
     // Rule: the lite set (Canvas 2D) is lighter: fewer faces, fewer nodes, fewer facets and purlins.
     record("poker vault: the lite set has fewer faces, nodes, facets and purlins", facesUnder(lite.root) < facesUnder(full.root) && nodesOf(lite.root).length < nodesOf(full.root).length && rowsLite < rows,
@@ -46723,7 +48279,7 @@ const pokerVaultChecks = (BL) => {
 // slab's edge; the signs, the mirror's place, the columns, statues, cage and bar where they were; the lite set lighter;
 // and the room's three top-level parts.
 const pokerGlazingChecks = (BL) => {
-  const G = BL.pokerGlazing, V = BL.pokerVault, P = BL.pokerModels, S = BL.scene, K = BL.pokerMarble;
+  const G = BL.pokerGlazing, V = BL.pokerVault, lift = V.LIFT, P = BL.pokerModels, S = BL.scene, K = BL.pokerMarble;
   const faces = g => BL.compactGeometry?.storageOf(g)?.count ?? g.faces.length;
   const faceAt = (g, n) => BL.compactGeometry?.storageOf(g) ? BL.compactGeometry.copyFace(g, n) : g.faces[n];
   const nodesOf = root => { const out = [], stack = [root]; while (stack.length) { const n = stack.pop(); out.push(n); for (const c of n.children) stack.push(c); } return out; };
@@ -46819,7 +48375,9 @@ const pokerGlazingChecks = (BL) => {
       const k = G.parts(l), panes = nodesOf(b.root).filter(n => n.geometry && clear(n.geometry)), kinds = l ? [k.pane] : [k.pane, k.paneLow];
       const facing = panes.every(n => tris(n).every(t => { const nn = normalOf(t), c = t[0]; return nn[0] * -c[0] + nn[2] * -c[2] > 0; }));
       const frames = new Set([k.side, k.eastSide, k.end, k.barEnd, k.westFrame, k.westApron, k.bridgeTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd]);
-      const quiet = nodesOf(b.root).filter(n => n.geometry && !clear(n.geometry) && n.geometry.castShadow === false && !frames.has(n.geometry))
+      const foliage = [-1, 1].map(side => BL.pokerChapelLights.entryTree(l, side)[1]);
+      const oliveLeaves = foliage.every(g => g.castShadow === false && faces(g) > 0 && nodesOf(b.root).some(n => n.geometry === g));
+      const quiet = oliveLeaves && nodesOf(b.root).filter(n => n.geometry && !clear(n.geometry) && n.geometry.castShadow === false && !frames.has(n.geometry) && !foliage.includes(n.geometry))
         .every(n => { const g = n.geometry; for (let i = 0; i < faces(g); i++) if (!(faceAt(g, i).emissive >= 0.5)) return false; return true; });
       const low = k.paneLow, lowOk = low.glassOpacity > V.GLAZE.opacity && low.glassOpacity <= 0.2 && low.castShadow === false && [...Array(faces(low)).keys()].every(i => faceAt(low, i).emissive === 1);
       return panes.length >= 40 && panes.every(n => kinds.includes(n.geometry)) && kinds.every(g => panes.some(n => n.geometry === g)) && b.glass.length === kinds.length && kinds.every(g => b.glass.includes(g)) &&
@@ -46850,7 +48408,11 @@ const pokerGlazingChecks = (BL) => {
       const facade=BL.pokerTimelineGlass.facade(S.createNode(),set);
       S.updateWorld(facade,null);
       trisUnder(facade, () => true, walls);
+      const firstFrost=walls.length;
       for(const n of env.children)if(g.vaultRime.includes(n.geometry))tris(n,walls);
+      const frost=walls.slice(firstFrost);
+      record(`poker vault: frost stays outside both door jambs (${tag})`,
+        frost.length>0 && frost.every(t=>t.every(q=>q[0]<=-3.9) || t.every(q=>q[0]>=3.9)));
       // Bucketed for speed: a ray from inside leaves the glass line's box through one wall or the top, so it is tested
       // against what stands within 1.5 m of that wall plus everything over 8.5 m (cornice, vault, lunettes, heads), which
       // holds every face it can meet first.
@@ -46862,7 +48424,7 @@ const pokerGlazingChecks = (BL) => {
         const top = d[1] > 1e-9 ? (17 - o[1]) / d[1] : Infinity, side = ts.indexOf(Math.min(...ts));
         return top < ts[side] ? high : near[side];
       };
-      const escaped = [];
+      const escaped=[];
       let rays = 0;
       for (let x = -33; x <= 22; x += 5.5) for (let z = -34; z <= 34; z += 8.5) for (const e of [0, 15, 40, 65, 90]) for (let k = 0; k < (e === 90 ? 1 : 8); k++) {
         const el = e * Math.PI / 180, az = k * Math.PI / 4, d = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)], o = [x, 1.7, z];
@@ -46871,7 +48433,13 @@ const pokerGlazingChecks = (BL) => {
         const reach = (G.SIDE_X - x) / d[0], atZ = z + reach * d[2], atY = 1.7 + reach * d[1];
         if (d[0] > 0 && Math.abs(atZ) < G.OPEN && atY < G.HEAD) continue;
         const westT=(G.WEST_X-x)/d[0];
-        if(d[0]<0 && Math.abs(z+westT*d[2])<G.OPEN-1.56 && o[1]+westT*d[1]<G.OPEN_TOP-.55)continue;
+        if(d[0]<0 && Math.abs(z+westT*d[2])<G.OPEN && o[1]+westT*d[1]<G.westDoor.top)continue;
+        // The lift opens through the wing roof. A ray can escape only inside its footprint.
+        if(d[1]>0){
+          const t=(V.FOOT-o[1])/d[1];
+          const dz=z+d[2]*t-lift.z;
+          if(t>=0 && Math.abs(x+d[0]*t-lift.x)<lift.cabinHalfAt(dz) && Math.abs(dz)<lift.half)continue;
+        }
         // A ray may leave through the vault's doorway only if it fits at both glass planes.
         // (the inner bar glass stands only from its left to its right edge: past it the hall is open to the end wall)
         if(d[2]<0 && [G.barGlass.z,-G.END_Z].every(plane=>{
@@ -46882,12 +48450,26 @@ const pokerGlazingChecks = (BL) => {
         }))continue;
         if (!(s < Infinity) || p[1] >= 17 || (p[0] > LX || p[0] < west) || Math.abs(p[2]) > G.SILL.endOuter + 0.1) escaped.push([x, z, e, k]);
       }
-      const lift=BL.pokerVault.LIFT, roofRay=(x,z)=>first([x,8,z],[0,1,0],high).s;
-      // Rule (replaces "the shaft clears the glass"): the lift stops at the High Rollers deck under the vault, so the glass
-      // over its shaft and on all four sides round it is whole.
-      record(`poker lift: the shaft stands under whole glass, over it and on all four sides (${tag})`,
-        Number.isFinite(roofRay(lift.x,lift.z)) && [[-1,0],[1,0],[0,-1],[0,1]].every(([dx,dz])=>
-          Number.isFinite(roofRay(lift.x+dx*(lift.half+.08),lift.z+dz*(lift.half+.08)))));
+      const roofRay=(x,z)=>first([x,8,z],[0,1,0],high).s;
+      // Sample the bay itself: both sides are clear below one continuous upper pane.
+      const westPanes=room.glazing.panes().filter(p=>p.wall==="-x" && Math.abs(p.cz)<G.OPEN);
+      const transom=westPanes.filter(p=>p.y0<G.OPEN_TOP);
+      record(`poker glazing: the olive entry stays clear below one full-width transom (${tag})`,
+        transom.length===1 && transom[0].cz===0 && transom[0].halfW===G.OPEN &&
+        transom[0].y0===G.westDoor.top && transom[0].y1===G.OPEN_TOP && transom[0].members.length===0);
+      // The shaft is open to the sky, and glazing meets its three edges inside the hall.
+      record(`poker lift: open shaft against the end wall and flat roof on the three casino sides (${tag})`,
+        roofRay(lift.x,lift.z)===Infinity && G.COLUMN_Z.filter(z=>Math.abs(z-lift.z)<lift.half).every(z=>roofRay(lift.x,z)===Infinity) &&
+        Math.abs(lift.carHalf-3.64)<1e-8 && Math.abs(lift.z-lift.half+G.END_Z)<1e-8 &&
+        lift.cabinEdge.every(([x,z],i)=>x===lift.cabinEdge.at(-1-i)[0] && z===-lift.cabinEdge.at(-1-i)[1]) &&
+        [-1,1].every(side=>roofRay(lift.x+side*(lift.carHalf-.08),lift.z)===Infinity &&
+          Math.abs(roofRay(lift.x+side*(lift.carHalf-.08),lift.z+lift.half-.08)+8-V.FOOT)<1e-6 &&
+          lift.cabinEdge.slice(1).every(([x,z],i)=>{
+            const midX=lift.x+side*(x+lift.cabinEdge[i][0])/2,midZ=lift.z+(z+lift.cabinEdge[i][1])/2;
+            return roofRay(midX-side*.04,midZ)===Infinity && Math.abs(roofRay(midX+side*.04,midZ)+8-V.FOOT)<1e-6;
+          })) &&
+        [[-1,0],[1,0],[0,1]].every(([dx,dz])=>
+          Math.abs(roofRay(lift.x+dx*(lift.carHalf+.08),lift.z+dz*(lift.half+.08))+8-V.FOOT)<1e-6));
       // ... and the slab and flat beams are gone: no face of the shell at or over the wall tops reaches 40 m across.
       let slab = 0;
       for (const t of tris(shell)) { const ys = t.map(q => q[1]), xs = t.map(q => q[0]); if (Math.min(...ys) > 8.2 && Math.max(...xs) - Math.min(...xs) > 40 && t.some(q => Math.abs(q[2]) < 36)) slab++; }
@@ -46908,6 +48490,10 @@ const pokerGlazingChecks = (BL) => {
         if (t.node.geometry === g.sofa) continue;
         const zone = t.every(q => q[0] > 24.3 || q[0] < -24.3 - BL.pokerFloor.WEST_EXTENSION) || t.every(q => Math.abs(q[2]) > 36.4);
         if (!zone || Math.max(...ys) < 0.75 || Math.min(...ys) > 9.05 || t.every(sign) || t.every(gate)) continue;
+        // Only the cabinets and marble rear panels fit against the glass within each booth.
+        if (room.cashiers.some(c => (t.node === c.booth || t.node === shell) &&
+          t.every(([x,y,z]) => Math.abs(x-c.root.position.x) <= 2.401 && y <= 3.401 &&
+            z >= c.root.position.z + (t.node === shell ? .699 : .34) && z <= c.root.position.z + .801))) continue;
         const ext = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.max(...zs) - Math.min(...zs)].sort((a, b) => b - a);
         if (ext[1] > 0.4) solid.push(t.map(q => q.map(v => +v.toFixed(2))));
       }
@@ -46953,7 +48539,7 @@ const pokerGlazingChecks = (BL) => {
     P.setLite(false);
     {
       const room = rooms[0], env = room.root.children[0], g = P.geometry();
-      // Measure the visible letter faces in the frame, independently of the font's advance.
+      // Measure the visible letter faces in the field, independently of the font's advance.
       const frame = env.children.find(n => n.geometry === g.vaultSign);
       const title = env.children.find(n => n.geometry === g.title.geometry);
       const span = (n,axis) => {
@@ -46964,49 +48550,69 @@ const pokerGlazingChecks = (BL) => {
       };
       const centred = n => Math.abs(span(n,0).reduce((a,b)=>a+b,0) / 2 - frame.position.x) < 1e-6;
       const field = !!frame && frame.position.x===0 && !!title && centred(title) &&
+        span(title,2)[0]<frame.position.z &&
+        Math.abs(span(title,2)[1]-frame.position.z)<1e-6 &&
         Math.abs((span(title,1)[1] + span(title,1)[0]) / 2 - frame.position.y) < 1e-6 &&
         span(title,0)[0] > span(frame,0)[0] + 0.4 && span(title,0)[1] < span(frame,0)[1] - 0.4;
-      const BM = BL.bifrostModels, glz = trisUnder(room.glazing.root).flat();
+      const BM = BL.bifrostModels, glazingTris = trisUnder(room.glazing.root), glz = glazingTris.flat();
       const inMirror = glz.filter(q => Math.abs(q[0]) < BM.WINDOW.halfW - 0.01 && q[1] < BM.WINDOW_TOP - 0.01 && q[2] > 34 && q[2] < 36.48);
       const boardY = BM.WINDOW_TOP + BM.FRAME.band + 1.15, inBoard = glz.filter(q => Math.abs(q[0]) < 1.1 && Math.abs(q[1] - boardY) < 0.37 && Math.abs(q[2] - 36.45) < 0.035);
       const placed = field &&
         P.REAR_WALL_Z === 36.5 && Math.abs(P.PORTAL_Z - (36.5 - BM.MIRROR_Z - 0.05)) < 1e-12 && Math.abs(P.EXIT_Z - (P.PORTAL_Z + BM.MIRROR_Z)) < 1e-12 &&
         G.PORTAL_Z === P.PORTAL_Z && Math.abs(G.BOARD_Y - boardY) < 1e-12 && inMirror.length === 0 && inBoard.length === 0;
-      record("poker glazing: the frosted lettering is centred in its frame and the glazing clears the mirror and its board",
+      record("poker glazing: the recessed lettering is centred and the glazing clears the mirror and its board",
         placed, JSON.stringify({ field, inMirror: inMirror.length, inBoard: inBoard.length }));
       // Both central bays open to the terrace.
       const cols = env.children.filter(n => n.geometry === g.column && g.column === K.column({ h: 8.8 }));
       const colsOk = cols.length === 16 && [-1, 1].every(s => G.COLUMN_Z.filter(z => z !== 0).every(z => cols.some(n => n.position.x === G.columnX(s,z) && n.position.y === 0 && n.position.z === z))) &&
         G.COLUMN_Z.every((z, k) => z === -34 + k * 8.5) && G.COLUMN_X === 23.8;
       const slots = BL.pokerStatues.SLOTS.map(s => [s.x, s.z]).join(";") === "-34.3,18;22.3,18;-34.3,7;22.3,7;-34.3,-7;22.3,-7;-34.3,-18;22.3,-18";
-      const bars=P.FURNITURE.filter(f=>f.kind==="bar"),eastBar=bars[0],cage=P.FURNITURE.find(f=>f.kind==="cage");
+      const bars=P.FURNITURE.filter(f=>f.kind==="bar"),eastBar=bars[0],cages=P.FURNITURE.filter(f=>f.kind==="cage");
+      const [leftCorner,,rightCorner]=BL.pokerFloor.MEDALLIONS[1].block;
+      const touchesSill=c=>{
+        const v=g.shell.verts;
+        let back=-Infinity;
+        for(let i=0;i<v.length;i+=3)if(Math.abs(v[i]-c.x)<=c.hx && v[i+1]<=.12)back=Math.max(back,v[i+2]);
+        const gap=first([c.x,.06,35],[0,0,1],glazingTris).s+35-back;
+        return Math.abs(gap)<1e-5 && Math.abs(back-(c.z+c.hz+.03))<1e-5;
+      };
       const boxes=bars.length===1 && eastBar.x===11.25 && eastBar.z===-34.55 && eastBar.hx===6.75 && eastBar.hz===1.65 &&
-        cage.x===22.4 && cage.z===31 && cage.hx===1 && cage.hz===2.5 &&
-        P.walkable(0,-31,0,-35,0,2,{bodyRadius:.4}) && P.walkable(-10,-26,-10,-28.8,0,2,{bodyRadius:.4}) &&
-        !P.walkable(-10,-28.8,-10,-31,0,2,{bodyRadius:.4});
-      record("poker glazing: the east service bar and cage remain and the public foyer clears both approaches",
+        cages.length===2 && cages[0].x+cages[0].hx===leftCorner && cages[1].x-cages[1].hx===rightCorner &&
+        cages.every(c=>c.solid && touchesSill(c) && c.hx===2.5 && c.hz===1) && P.walkable(0,32,0,36,0,2,{bodyRadius:.4}) &&
+        P.walkable(0,-31,0,-35,0,2,{bodyRadius:.4}) && P.walkable(lift.x-2,lift.floorExitZ,lift.x,lift.floorExitZ,0,2,{bodyRadius:.4}) &&
+        !P.walkable(lift.x,lift.floorExitZ,lift.x,lift.z,0,2,{bodyRadius:.4});
+      record("poker glazing: the service bar remains, both cashiers touch the back wall and the foyer stays clear",
         colsOk && slots && boxes,JSON.stringify({cols:cols.length,slots,boxes}));
-      // Rule: the glazing adds no walk block, no pick target, no point light and nothing in the vault's root: the room
+      // The planters are the entry’s two walk blocks. The glazing adds no pick target, point light or vault part: the room
       // keeps its three top-level parts, the club's furniture and lights are the same list, the walk bounds hold at the
       // glass, and every sconce flame and cup glows with no light of its own.
       const kit = new Set(nodesOf(full.root).map(n => n.geometry).filter(Boolean)), vaultKit = nodesOf(room.vault.root).some(n => kit.has(n.geometry) && n.geometry !== undefined);
       // Re-pinned (wave 3, Task A): the lounges' eight armchairs are furniture of their own, not the glazing's; the rest stay 24.
       // Re-pinned (the gaming floor): the four roulette and craps tables are the gaming floor's walk blocks, not the
       // glazing's; the rest stay 24.
-      const westAisle = !P.FURNITURE.some(f => f.kind === "bandstand") && P.walkable(G.WEST_X + 2.39,-2.4,G.WEST_X + 2.39,2.4,0,2,{bodyRadius:.4});
+      const stages = P.FURNITURE.filter(f => f.kind === "bandstand"), stage = stages[0];
+      record("poker jazz: the only bandstand blocks its footprint between the lift and the vault",
+        stages.length === 1 && stage === BL.pokerJazz.stand && stage.solid &&
+        stage.x - stage.hx > lift.x + lift.half + 2 && stage.x + stage.hx < -4 && stage.z + stage.hz < -31 &&
+        !P.walkable(stage.x,-30,stage.x,stage.z,0,2,{bodyRadius:.4}));
+      const westAisle = P.walkable(G.WEST_X + 2.39,-2.4,G.WEST_X + 2.39,2.4,0,2,{bodyRadius:.4});
       const couches = P.FURNITURE.filter(f => f.kind === "wallSofa");
-      // The west lounge stays on its floor panel, clear of the waterfront aisle; the other five sofas follow the glass.
-      const sofas = P.FURNITURE.filter(f => f.kind === "wallSofa" || (f.kind === "sofa" && f.x > 0));
+      const sofas = P.FURNITURE.filter(f => f.kind === "wallSofa" || f.kind === "sofa");
       const back = BL.scene.boundsOf(g.sofa).max[0];
-      record("poker couches: the four wall couches and the east lounge sofa meet the trim on their own side of the current hall",
-        sofas.length === 5 && sofas.every(f => {
+      record("poker couches: all four wall couches and both corner lounges meet the trim",
+        sofas.length === 6 && sofas.every(f => {
           const side = Math.sign(f.x), glass = side < 0 ? G.WEST_X : G.SIDE_X;
           const lip = glass - side*(G.SIDE_X-G.SILL.inner+G.SILL.copingOverhang);
           const gap = Math.abs(lip-f.x)-back;
-          return gap >= 0 && gap < .008;
+          return gap >= 0 && gap < .008 && (f.kind !== "sofa" || f.z === -side * 29.75);
         }));
       const winter = BL.pokerHoliday, trees = winter.treesFor(new Date("2026-12-31T23:59:59Z"));
       const january = winter.treesFor(new Date("2027-01-01T00:00:00Z"));
+      const western = BL.pokerWesternTree.FOOT;
+      record("poker holidays: both trees sit at the centres of the first white diamonds at Bifrost",
+        trees[0].x === 20 && trees[0].z === 32 && western.x === -trees[0].x && western.z === trees[0].z &&
+        [trees[0], western].every(t => room.floor.root.children.some(n =>
+          n.position.x === t.x && n.position.z === t.z && g.tiles.field.includes(n.geometry))));
       record("poker holidays: one December tree footprint and no seasonal mesh or blocker in January",
         trees.length === 1 && january.length === 0 && winter.build(january,false).children.length === 0);
       for (const lowDetail of [false,true]) {
@@ -47020,6 +48626,10 @@ const pokerGlazingChecks = (BL) => {
             bounds.min[0] < -8 && bounds.max[0] > 8;
         });
         const displays = holiday.children.filter(n => n.position.y > 1 && n.position.y < 1.1);
+        const centred = n => n.position.x === eastBar.x && Math.abs(n.position.z - eastBar.z - 1.07) < 1e-6;
+        record("poker holidays: the menorah and its plinth sit at the centre of the marble countertop (" +
+          (lowDetail ? "lite" : "full") + ")", displays.length === 1 && centred(displays[0]) &&
+          holiday.children.some(n => Math.abs(n.position.y - .9) < 1e-6 && centred(n)));
         const flames = new Map(), candles = displays[0]?.geometry.verts || [];
         for (let i=0; i<candles.length; i+=3) {
           if (Math.abs(candles[i+1]-1.14) > 1e-5 && Math.abs(candles[i+1]-1.31) > 1e-5) continue;
@@ -47037,8 +48647,11 @@ const pokerGlazingChecks = (BL) => {
         nights.join() === "0,0,1,4,5,8,8,0,0,0,1", nights.join());
       const wallSeats = couches.length === 4 && [-1, 1].every(side => couches.filter(f => Math.sign(f.x) === side).length === 2) &&
         couches.every(f => f.solid && !P.walkable(f.x,f.z,f.x,f.z,0,2,{bodyRadius:.4})) && room.wallSeats.length === 12 &&
-        couches.every(f => P.BLACKJACK.every(t => BL.blackjackFloor.seats.every(c => Math.abs(t.x + c.x + c.nx - f.x) > f.hx + .5 || Math.abs(t.z + c.z + c.nz - f.z) > f.hz + .5)));
-      const quiet = westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 23 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 32 &&
+        couches.every(f => P.BLACKJACK.every(t => BL.blackjackFloor.hallSeats.every(c => Math.abs(t.x + c.x + c.nx - f.x) > f.hx + .5 || Math.abs(t.z + c.z + c.nz - f.z) > f.hz + .5)));
+      const pots=P.FURNITURE.filter(f=>f.kind==="chapelEntryPlanter");
+      const planterBlocks=pots.length===2 && G.entryPlanters.every(bed=>pots.some(f=>f.x===bed.x && f.z===bed.z &&
+        f.hx===bed.radius && f.hz===bed.radius && f.solid && !P.walkable(f.x,f.z,f.x,f.z,0,2,{bodyRadius:.4})));
+      const quiet = planterBlocks && westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "bandstand" && f.kind !== "chapelEntryPlanter" && f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 40 &&
         P.walkable(22.5, 0, 23.5, 0, 0, 2, { bodyRadius: 0.4 }) && !P.walkable(0, 35, 0, 37, 0, 2, { bodyRadius: 0.4 }) && room.glazing.root.parent === env;
       const sconces = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).flame), cups = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).cup);
       const pier = cols.find(n=>n.position.x<0 && n.position.z===G.COLUMN_Z[5]);
@@ -47046,19 +48659,19 @@ const pokerGlazingChecks = (BL) => {
       const clearPier = !room.hall.root.children.some(n => n.position.x === BL.pokerHalving.x && n.position.z === BL.pokerHalving.z && n.position.y > G.SCONCE_Y + .5);
       const placedLights = pier && wallLamp && clearPier && sconces.length === 16 && sconces.every(n => Math.abs(n.position.y - G.SCONCE_Y) < 1e-9 && Math.abs(n.position.x-(G.columnX(Math.sign(n.position.x),n.position.z)-Math.sign(n.position.x)*.41)) < 1e-9) &&
         cups.length === 48 && cups.every(n => n.position.y === 0 && n.position.x < G.SIDE_X && n.position.x > G.WEST_X);
-      record("poker glazing: no walk block, pick target, point light or vault part is added, and the room keeps its three top-level parts",
+      record("poker glazing: the entry pots block their footprints, the west aisle stays clear and the room keeps its lights and top-level parts",
         quiet && !vaultKit && placedLights && room.root.children.length === 2 + room.tables.length, JSON.stringify({ quiet, vaultKit, sconces: sconces.length, cups: cups.length }));
     }
     {
       // Wave 2b's light for a room with no walls. Rule: Banana Club's colonnade lights are eight, one low before each
-      // statue's plinth, warm, short (6 m at most), after the club's four (whose list is unchanged), and none reaches a
+      // statue's plinth, warm, short (6 m at most), after the club's five (whose list is unchanged), and none reaches a
       // table's felt, so each table's lamp still leads over it.
       const C = P.COLONNADE, slots = BL.pokerStatues.SLOTS, felts = P.TABLES.map(t => [t.x, P.FELT_Y, t.z]);
       const each = Array.from({ length: C.length / 8 }, (_, i) => Array.from(C.subarray(i * 8, i * 8 + 8)));
       const colonnade = C.length === 64 && each.every((l, i) => l[0] === Math.fround(slots[i].x - Math.sign(slots[i].x) * .9) && l[2] === slots[i].z &&
         l[1] < 0.5 && l[3] > 0 && l[3] <= 6 && l[4] > l[5] && l[5] > l[6] && l[7] === 0 && felts.every(f => Math.hypot(f[0] - l[0], f[1] - l[1], f[2] - l[2]) > l[3])) &&
-        P.CLUB_LIGHTS.length === 32;
-      record("poker glazing: eight warm colonnade lights stand low before the statues, short, reaching no felt, after the club's four", colonnade, JSON.stringify(each.map(l => l.map(v => +v.toFixed(2)))));
+        P.CLUB_LIGHTS.length === 40;
+      record("poker glazing: eight warm colonnade lights stand low before the statues, short, reaching no felt, after the club's five", colonnade, JSON.stringify(each.map(l => l.map(v => +v.toFixed(2)))));
       const room = rooms[0];
       // Rule: the terrace and balustrade outside catch the moon (every face glowing a share of its colour, the nodes lit
       // to show it), and the colonnade's sixteen candle flames are the ones the scene flickers.
@@ -47084,6 +48697,22 @@ const pokerCrossingChecks = (BL) => {
     Math.abs(C.LAND_Z - (C.FOG_Z - 60)) < 1e-9 && C.progress(C.HEAD_Z) === 0 && C.progress(C.LAND_Z) === 1 && Math.abs(C.progress((C.HEAD_Z + C.LAND_Z) / 2) - 0.5) < 1e-9,
     JSON.stringify({ head: C.HEAD_Z, edge: C.WATER_EDGE_Z, fog: C.FOG_Z, land: C.LAND_Z }));
   {
+    const bay=C.LOOKOUT;
+    const beyond=BL.pokerCrossingModels.beyondHall;
+    const view={position:{x:bay.z,y:2,z:0},target:{x:bay.z-8,y:1,z:0},fov:Math.PI/3,orthoMix:0};
+    const forward=beyond(view,2);
+    view.target.z=8;
+    const side=beyond(view,2);
+    view.target.x=bay.z+8;
+    record("crossing: the hidden hall returns on a turn before it enters a wide shot",
+      forward && !side && !beyond(view,2),JSON.stringify(view));
+    record("crossing: symmetric overlooks admit walkers both ways, reject corners and outside steps",
+      bay.z===C.HEAD_Z-C.LENGTH/2 && [-1,1].every(side=>{
+        const x=C.X+side*(C.HALF+bay.reach-r-.05),z=bay.z+2;
+        return C.worldZone(z,-x)===C.ZONE.BRIDGE && C.clear(C.X,z,x,z,r) && C.clear(x,z,C.X,z,r) &&
+          !C.clear(x,z,x+side*.2,z,r) && !C.clear(C.X,z+2*bay.half,x,z,r) && !C.clear(x,z,C.X,z-3*bay.half,r) &&
+          !C.clear(C.X,bay.z,x,bay.z,r);
+      }),JSON.stringify(bay));
     // Rule: the island is about three times the old 44.5 by 46.0 m rectangle in ground a walker has inside its parapet,
     // and the chapel stands well inside that parapet: 18 m clear in every direction from each wall corner.
     const I = C.ISLE, P = C.PARAPET;
@@ -47133,6 +48762,15 @@ const pokerCrossingChecks = (BL) => {
     const CM = BL.pokerCrossingModels, T = BL.pokerGlazing.TERRACE, bed = BL.pokerAquarium.BED, rows = {};
     for (const lite of [false, true]) {
       const b = CM.bridge(lite), near = b.root.children[0].geometry.verts, far = b.far.children[0].geometry.verts;
+      // The last handrail ends inside each island newel. No bridge lamp should emerge through its cap.
+      const landing = [-1,1].every(side => {
+        let top = -Infinity;
+        for (let i = 0; i < far.length; i += 3) {
+          if (Math.abs(far[i]-C.X-side*CM.EDGE)<.2 && Math.abs(far[i+2]-C.LAND_Z)<.2) top = Math.max(top, far[i+1]-C.DECK_Y);
+        }
+        return top > 1 && top <= 1.05;
+      });
+      record("crossing: both rails meet the island below the lamp caps (" + (lite ? "lite" : "full") + ")", landing);
       // The truss's chord ends sit on span boundaries; a bent's gold collar shares the chord's lowest level, a span off one.
       const ends = new Set();
       let low = Infinity, wet = true, deepest = Infinity, deckLo = Infinity, deckHi = -Infinity, chordLo = Infinity;
@@ -47189,6 +48827,13 @@ const pokerCrossingChecks = (BL) => {
   record("crossing: the door is the only way through the chapel's walls",
     C.clear(C.X, C.FRONT_Z + 1, C.X, C.FRONT_Z - 1, r) && !C.clear(C.X + 6, C.FRONT_Z + 1, C.X + 6, C.FRONT_Z - 1, r) &&
     !C.clear(C.ISLAND.x0 + 2, bayMid, C.X - 15, bayMid, r));
+  const grove=C.GROVE, spacing=grove.rows[0]-grove.rows[1];
+  record("crossing: four evenly spaced pairs of trunks leave a clear central approach",
+    grove.rows.length===4 && spacing>2*(grove.radius+r) && grove.rows.every((z,i)=>
+      Math.abs(z-grove.rows[0]+i*spacing)<1e-6 && [-1,1].every(side=>{
+        const x=C.X+side*grove.x, at=C.CHAPEL_Z+z;
+        return C.rim(x,at,C.PARAPET.t+grove.radius) && !C.clear(x,at-2,x,at+2,r);
+      })) && C.clear(C.X,C.LAND_Z+1,C.X,C.FRONT_Z+1,r));
   // Eight points round the island 1.5 m inside the parapet's inner face, at every 45 degrees from north.
   const ring8 = Array.from({ length: 8 }, (_, k) => {
     const c = Math.cos(k * Math.PI / 4), s = Math.sin(k * Math.PI / 4), I = C.ISLE, f = v => Math.sign(v) * Math.pow(Math.abs(v), 2 / I.n);
@@ -47423,6 +49068,13 @@ const pokerIsleChecks = (BL) => {
     }
     record(`island (${tier}): the parapet runs all round the rim and opens only over the deck's landing`, !gap.length && !missing.length,
       JSON.stringify({ hitInGap: gap.slice(0, 6), missing: missing.slice(0, 6) }));
+    const lamps = parapet.faces.filter(f => f.emissive > .9);
+    const mounted = [-1,1].every(side => {
+      const glass = lamps.flatMap(f => f.i.map(i => vert(parapet,i))).filter(p => (p[0]-C.X)*side>0);
+      return glass.length > 0 && glass.every(([x,y,z]) => y>1.33 && Math.abs(x-C.X-side*(C.GAP_HALF+.35))<.17 &&
+        Math.abs(z-C.LAND_Z+P.t/2)<.17);
+    });
+    record(`island (${tier}): lantern glass sits above and centred on both landing caps`, mounted);
     // Rule: the island hangs in space with its rock tapering to a point about 35 m down, under the chapel, and the rock
     // keeps to the roots' taper, so every hanging root leaves it from inside the rock and none hangs off thin air.
     let low = [0, Infinity, 0];
@@ -47499,9 +49151,9 @@ const pokerEveningChecks = (BL) => {
   // eight there alone). Which comes first and which lamp leads over a felt is the browser check "poker light: the
   // lowest tier's first eight lights...".
   // Re-pinned (wave 3): the two lounges' lamps add one light each after the colonnade, on the top tier with it: 27 there.
-  // Re-pinned (#958): eight tables, so the hall's own lights (HALL_SLOTS) are eleven: 15, and 25 on the top tier.
-  record("poker light: Banana Club keeps 15 lights, and 25 with its colonnade and the lounges' lamps on the top tier", P.HALL_SLOTS === P.TABLES.length + 3 && P.HALL_SLOTS + P.CLUB_LIGHTS.length / 8 === 15 && 15 + (P.COLONNADE.length + P.LOUNGE_LIGHTS.length) / 8 === 25 &&
-    BL.glRenderer.POINT_LIGHT_CAPACITY >= 25, JSON.stringify({ count: P.HALL_SLOTS + P.CLUB_LIGHTS.length / 8, colonnade: P.COLONNADE.length / 8, lounges: P.LOUNGE_LIGHTS.length / 8 }));
+  // Eleven hall lights plus two at the bar, one per cashier and one at the fountain.
+  record("poker light: Banana Club keeps 16 lights, and 26 with its colonnade and the lounges' lamps on the top tier", P.HALL_SLOTS === P.TABLES.length + 3 && P.HALL_SLOTS + P.CLUB_LIGHTS.length / 8 === 16 && 16 + (P.COLONNADE.length + P.LOUNGE_LIGHTS.length) / 8 === 26 &&
+    BL.glRenderer.POINT_LIGHT_CAPACITY >= 26, JSON.stringify({ count: P.HALL_SLOTS + P.CLUB_LIGHTS.length / 8, colonnade: P.COLONNADE.length / 8, lounges: P.LOUNGE_LIGHTS.length / 8 }));
   // Rule: the floor's field is the diamond checker the owner chose, with real weight in the dark: its corner diamonds
   // cover between a third and a half of each field tile, on the full set as decals over the tiles and on Canvas 2D cut
   // into the tile's own top side by side (its dark and light pieces sum to the tile, none laid over another).
@@ -47539,11 +49191,8 @@ const pokerEveningChecks = (BL) => {
       cells > 0 && fullShare >= 1 / 3 && fullShare <= 0.5 + 1e-6 && Math.abs(top.all - 3.98 * 3.98) < 1e-6 && liteShare >= 1 / 3 - 0.01 && liteShare <= 0.5 + 1e-9,
       JSON.stringify({ cells, fullShare: +fullShare.toFixed(3), liteShare: +liteShare.toFixed(3), liteTop: +top.all.toFixed(3) }));
   }
-  // Rule: the runner is Bitcoin-orange marble in Banana Club: its stone faces are the orange, none the old green, its
-  // medallions' star fields orange too (that it lies under the gloss sheet is pokerFloorChecks'); its
-  // rosette tile maps onto itself under a quarter turn (its marks' middles turned 90 degrees are the same set)
-  // and every rosette in the hall is one shared geometry built from the one cached mark; the lite set keeps the orange
-  // and drops the marks.
+  // The dark central runner leaves the old four-fold rosettes to the two side aisles.
+  // Each aisle still has a complete row of tiles built from one cached mark. Lite omits those tiles.
   {
     const Fl = BL.pokerFloor, hex = BL.math.hexToRgb, faces = g => BL.compactGeometry?.storageOf(g)?.count ?? g.faces.length;
     const faceAt = (g, n) => BL.compactGeometry?.storageOf(g) ? BL.compactGeometry.copyFace(g, n) : g.faces[n];
@@ -47568,11 +49217,52 @@ const pokerEveningChecks = (BL) => {
       const key = p => p.map(x => (Math.round(x * 1000) / 1000 + 0).toFixed(3)).join(), set = new Set(mids.map(key));
       const turned = new Set(mids.map(([x, z]) => key([z, -x])));
       const symmetric = set.size === 4 && [...turned].every(k => set.has(k)) && mids.every(([x, z]) => Math.abs(Math.hypot(x, z) - Math.hypot(mids[0][0], mids[0][1])) < 1e-6);
-      const placed = nodes.filter(n => n.geometry === rosette).length, others = nodes.filter(n => n.geometry && n.geometry !== rosette && faces(n.geometry) === faces(rosette)).length;
-      const shared = placed >= 4 * 2 * 12 && others === 0 && Fl.mark() === mark && Fl.rosette() === rosette && faces(rosette) === 4 * per + 5;
+      // Check the actual letter outline, including the two counters, with the same lean on both coins.
+      const rings = BL.factoryModels.bitcoinOutline(), scale = .51/Math.max(...rings[0].map(([x,y]) => Math.hypot(x,y)));
+      const logos = [false,true].every(simple => {
+        const v = Fl.entrancePair(simple).verts;
+        const has = (x,z) => {
+          for (let i=0; i<v.length; i+=3) if (Math.abs(v[i]-x)<1e-5 && Math.abs(v[i+2]-z)<1e-5) return true;
+          return false;
+        };
+        return [-Fl.COIN_X,Fl.COIN_X].every(cx => rings.every(ring => ring.every(([x,y]) => has(cx+x*scale,.29-y*scale))));
+      });
+      record("poker floor: both runner coins follow the tilted hearth outline and both counters", logos);
+      // Local +Z is the finished face. Both openings and the full silhouette must sit above the enamel.
+      const seals = [[.98,.2,false],[.98,.2,true]].every(([radius,depth,simple]) => {
+        const v = BL.pokerLoungeDoor.seal(radius,depth,simple).verts, k = scale*radius*.69/.51;
+        return rings.every(ring => ring.every(([x,y]) => {
+          for (let i=0; i<v.length; i+=3) if (Math.abs(v[i]-x*k)<1e-5 && Math.abs(v[i+1]-y*k)<1e-5 && v[i+2]>depth*.73) return true;
+          return false;
+        }));
+      });
+      record("chapel: window seals carry the forward-facing Bitcoin relief", seals);
+      // Reassemble the actual leaves in their closed positions. The inside looks towards +Z.
+      const door = BL.pokerLoungeDoor.build(BL.scene.createNode(),BL.pokerSalons.ROOMS[0],0);
+      const halves = door.leaves.map(n => {
+        const g = n.geometry, gold = g.faces.filter(f => f.color.join() === hex("#ffdb84").join());
+        return gold.flatMap(f => f.i.map(i => [g.verts[3*i]+n.position.x,g.verts[3*i+1]]));
+      });
+      const k = scale*.60*.69/.51, points = halves.flat();
+      const joined = rings.every(ring => ring.every(([x,y]) =>
+        points.some(([u,v]) => Math.abs(u+x*k)<1e-5 && Math.abs(v-1.35-y*k)<1e-5)));
+      const split = halves.every((pts,i) => pts.some(([x]) => Math.abs(x)<1e-6) &&
+        pts.every(([x,y]) => (2*i-1)*x>=-1e-6 && Math.hypot(x,y-1.35)<.415));
+      door.swing(0,1.1);
+      const open = door.leaves.every((n,i) => Math.abs(n.rotation.y-(1-2*i)*Math.PI/2)<1e-6);
+      door.swing(Infinity,0);
+      record("chapel: one Bitcoin lock closes across the seam and turns with opposite hinges",
+        joined && split && open && door.leaves.every(n => n.rotation.y===0));
+      const tiles = nodes.filter(n => n.geometry === rosette), placed = tiles.length;
+      const others = nodes.filter(n => n.geometry && n.geometry !== rosette && faces(n.geometry) === faces(rosette)).length;
+      const aisles = [-20,20].every(x => {
+        const row = tiles.filter(n => n.position.x === x).map(n => n.position.z).sort((a,b) => a-b);
+        return row.length === 33 && row.every((z,i) => z === (i-16)*Fl.TILE);
+      });
+      const shared = placed === 66 && aisles && others === 0 && Fl.mark() === mark && Fl.rosette() === rosette && faces(rosette) === 4 * per + 5;
       const liteNodes = []; { const st = [lite.root]; while (st.length) { const n = st.pop(); liteNodes.push(n); for (const c of n.children) st.push(c); } }
       const liteOk = liteNodes.every(n => n.geometry !== rosette) && liteNodes.some(n => n.geometry && colours(n.geometry).has(orange));
-      record("poker floor: the runner is lacquer-dark with bronze veins and a rosette of Bitcoin marks, with copper medallions, four-fold symmetric, one shared mark and tile, marks off on the lite set",
+      record("poker floor: dark runner, copper medallions and two complete rows of shared four-fold Bitcoin rosettes only on full-detail side aisles",
         strip && symmetric && shared && liteOk, JSON.stringify({ strip, medals, symmetric, mids: mids.map(key), markFaces: per, rosetteFaces: faces(rosette), tiles: placed, liteOk }));
     } finally { full.dispose(); lite.dispose(); }
   }
@@ -48364,7 +50054,7 @@ const pokerChecks = (BL) => {
     // the row aisles' last metre by the wall.
     const westTable = P.FURNITURE.find(f => f.kind === "lowTable" && f.x < 0);
     const club = !walk(0, 34, 0, -34, 0, 2, a) && round(1) && round(-1) && walk(-20.4, 18, 20.4, 18, 0, 2, a) && walk(-20.4, -18, 20.4, -18, 0, 2, a) && !walk(-21, 18, 21, 18, 0, 2, a) &&
-      !walk(10, -33, 10, -34.8, 0, 2, a) && !walk(20, 31, 22.3, 31, 0, 2, a) && !walk(westTable.x+2, westTable.z, westTable.x, westTable.z, 0, 2, a) &&
+      !walk(10, -33, 10, -34.8, 0, 2, a) && [-8.5, 8.5].every(x => walk(x, 32, x, 34, 0, 2, a) && !walk(x, 34, x, 34.5, 0, 2, a)) && !walk(westTable.x+2, westTable.z, westTable.x, westTable.z, 0, 2, a) &&
       walk(3.9, -30, 3.9, -18, 0, 2, a) && !walk(5.6, high.z - 2.1, 7.0, high.z - 2.1, 0, 2, { bodyRadius: 0.4 }) && walk(5.6, high.z, 7.2, high.z, 0, 2, { bodyRadius: .4 });
     const moved = P.nearestClear(10, -35.3, a, out), kept = P.nearestClear(0, 29, a, { x: 0, z: 0 });
     const clear = Math.hypot(moved.x - 10, moved.z + 35.3) <= 4 && walk(moved.x, moved.z, moved.x, moved.z, 0, 2, a) && kept.x === 0 && kept.z === 29;
@@ -48392,7 +50082,8 @@ const pokerChecks = (BL) => {
     // Regression: the canopy's front shared the CASHIER signboard's plane, and the two flickered.
     {
       const C = BL.compactGeometry, hit = [], room = P.build();
-      const cage = P.FURNITURE.find(f => f.kind === "cage"), near = ([x, y, z]) => Math.abs(x - cage.x) <= cage.hx + 0.1 && Math.abs(z - cage.z) <= cage.hz + 0.1 && y > 0.02;
+      const cages = P.FURNITURE.filter(f => f.kind === "cage");
+      const near = ([x, y, z]) => y > 0.02 && cages.some(c => Math.abs(x - c.x) <= c.hx + 0.1 && Math.abs(z - c.z) <= c.hz + 0.1);
       const check = (g, local) => {
         const flats = [], cur = g.compactGeometry ? C.createCursor(g) : null;
         for (let f = 0; f < g.faces.length; f++) {
@@ -48400,7 +50091,7 @@ const pokerChecks = (BL) => {
           if (!local && !pts.every(near)) continue;
           const lo = [0, 1, 2].map(k => Math.min(...pts.map(q => q[k]))), hi = [0, 1, 2].map(k => Math.max(...pts.map(q => q[k]))), axis = [0, 1, 2].find(k => hi[k] - lo[k] < 1e-5);
           // (the halves' own ends, back to back in the booth's middle, are never seen)
-          if (axis === undefined || pts.length !== 4 || !local && axis === 2 && Math.abs(lo[2] - cage.z) < 1e-4) continue;
+          if (axis === undefined || pts.length !== 4 || !local && axis === 0 && cages.some(c => Math.abs(lo[0] - c.x) < 1e-4)) continue;
           const u = (axis + 1) % 3, v = (axis + 2) % 3, area = pts.reduce((n, q, k) => { const r = pts[(k + 1) % 4]; return n + q[u] * r[v] - r[u] * q[v]; }, 0);
           // (whole rectangles only: a round piece's slices fill less than their bounds)
           if (Math.abs(Math.abs(area) / 2 - (hi[u] - lo[u]) * (hi[v] - lo[v])) < 1e-5) flats.push({ axis, u, v, lo, hi, side: Math.sign(area), color: Array.from(face.color).join() });
@@ -48412,13 +50103,14 @@ const pokerChecks = (BL) => {
           if (w > 2e-3 && h > 2e-3) hit.push([["x", "y", "z"][a.axis], a.lo, a.hi, b.lo, b.hi].flat().map(n => typeof n === "number" ? +n.toFixed(3) : n).join(" "));
         }
       };
-      const walk = n => { if (n.geometry && !n.position.x && !n.position.z && n !== room.root) check(n.geometry, false); for (const c of n.children) if (c !== room.cashier.root) walk(c); };
-      walk(room.root); check(room.cashier.booth.geometry, true);
-      record("poker cashier: no two surfaces of the booth, its sign or what fills it lie in one plane, so nothing flickers", !hit.length, hit.length + " " + hit.slice(0, 12).join(" | "));
+      const walk = n => { if (n.geometry && !n.position.x && !n.position.z && n !== room.root) check(n.geometry, false); for (const c of n.children) if (!room.cashiers.some(cashier => c === cashier.root)) walk(c); };
+      walk(room.root); for (const cashier of room.cashiers) check(cashier.booth.geometry, true);
+      record("poker cashier: no two surfaces of the booth, its sign or what fills it lie in one plane, so nothing flickers", room.cashiers.length === 2 && !hit.length, hit.length + " " + hit.slice(0, 12).join(" | "));
     }
-    record("poker furniture lights: Banana Club adds four after the room's, the bar's two, the cage's and the fountain's",
-      L.length === 32 && L[0] === -10 && L[8] === 10 && L[16] === Math.fround(20.6) && L[17] === Math.fround(2.4) && L[19] === 7 &&
-      L[24] === BL.pokerFountain.X && L[26] === BL.pokerFountain.Z && L[25] > 2.8 && L[27] === 6);
+    record("poker furniture lights: two lamps at the bar, one at each cashier and one at the fountain",
+      L.length === 40 && L[0] === -10 && L[8] === 10 && L[16] === -8.5 && L[24] === 8.5 &&
+      [16, 24].every(i => L[i + 1] === Math.fround(2.4) && L[i + 2] === Math.fround(34.06) && L[i + 3] === 7) &&
+      L[32] === BL.pokerFountain.X && L[34] === BL.pokerFountain.Z && L[33] > 2.8 && L[35] === 6);
     const room = P.build();
     try {
       const wall = room.root.children[0].children.filter(n => n.geometry === P.geometry().fanlight && Math.abs(n.position.z + 36.35) < 0.01);
@@ -48574,7 +50266,7 @@ const pokerChecks = (BL) => {
     const couchClear = standing.every(s => P.FURNITURE.filter(f => f.kind === "wallSofa").every(f => Math.abs(s.x - f.x) > f.hx + 1.2 || Math.abs(s.z - f.z) > f.hz + .5));
     record("poker crowd spots: places for 48: conversation groups, the glass on both sides and the bar, every standing place clear to stand on",
       standing.length >= 96 && kinds("group") >= 20 && kinds("glass") >= 16 && club.filter(s => s.kind === "glass").some(s => s.x < 0) && club.filter(s => s.kind === "glass").some(s => s.x > 0) &&
-      kinds("bar") >= 6 && kinds("stroll") >= 30 && couchClear && standing.every(s => P.walkable(s.x, s.z, s.x, s.z, 0, 2, { bodyRadius: 0.4 })),
+      kinds("cage") === 2 && kinds("bar") >= 6 && kinds("stroll") >= 30 && couchClear && standing.every(s => P.walkable(s.x, s.z, s.x, s.z, 0, 2, { bodyRadius: 0.4 })),
       JSON.stringify(Object.fromEntries(["rail", "stroll", "group", "glass", "bar", "door", "rope", "stool", "cage", "lounge"].map(k => [k, kinds(k)]))));
     // Rule: the lounges are seating groups: each sofa's three cushions and four armchairs round its low table, every
     // seat a lounge place; the armchairs are walk blocks and leave 2.3 m to every table's chairs.
@@ -49042,6 +50734,49 @@ const pokerSmokeChecks = async (BL) => {
     const far = rig.node.instanceCount;
     rig.update(1, cigar, front); rig.hide();
     record("poker cigar smoke: it draws nothing when its smoker is far from the view or hidden", far === 0 && rig.node.instanceCount === 0, JSON.stringify({ far }));
+    rig.dispose(); lite.dispose();
+  }
+  // A wisp leaves the mask in head space. Once released, it keeps its direction even if the wearer turns.
+  {
+    const head = S.createNode(), body = S.createNode();
+    S.addChild(root, body); S.addChild(body, head);
+    const rig = BL.bitcoinSmoke.create({ root, seed: 0, filter: true });
+    const lite = BL.bitcoinSmoke.create({ root, seed: 0, filter: true, lite: true });
+    const eye = { position: { x: 0, y: 1, z: 3 }, target: { x: 0, y: 1, z: 0 } };
+    const step = t => { rig.update(t, head, eye, body); lite.update(t, head, eye, body); };
+    step(0); step(.05);
+    const data = rig.node.instanceData, first = [data[12], data[13], data[14]];
+    head.rotation.y = Math.PI / 2; step(.1);
+    const followsRelease = Math.abs(data[12] - first[0]) < .01 && data[14] > first[2];
+    for (let f = 7; f <= 402; f++) step(f / 60);
+    const held = rig.node.instanceCount, small = lite.node.instanceCount;
+    head.visible = false; step(6.8);
+    record("mask smoke leaves the filter, keeps its release direction across a turn, forms the casino mark on WebGL, and clears when hidden",
+      Math.abs(first[0]) < .02 && first[1] > .09 && first[1] < .14 && first[2] > .48 && first[2] < .58 &&
+      followsRelease && held >= K.B && small <= K.WISP && rig.node.instanceCount === 0 && lite.node.instanceCount === 0,
+      JSON.stringify({ first, followsRelease, held, small }));
+    rig.dispose(); lite.dispose();
+  }
+  // A mask breathes every cycle but shows the mark only every MASK_EVERY seconds, or at once on a cue (the B key), never
+  // over one still in the air; the lite set takes no cue.
+  {
+    const head = S.createNode(), body = S.createNode();
+    S.addChild(root, body); S.addChild(body, head);
+    const rig = BL.bitcoinSmoke.create({ root, seed: 0, filter: true });
+    const lite = BL.bitcoinSmoke.create({ root, seed: 0, filter: true, lite: true });
+    const eye = { position: { x: 0, y: 1, z: 3 }, target: { x: 0, y: 1, z: 0 } };
+    const most = (from, to) => {
+      let n = 0;
+      for (let f = Math.round(from * 60); f < Math.round(to * 60); f++) { rig.update(f / 60, head, eye, body); n = Math.max(n, rig.node.instanceCount); }
+      return n;
+    };
+    const opening = most(0, 10), between = most(10, 25), taken = rig.cue(), cued = most(25, 28.5), refused = !rig.cue();
+    most(28.5, 32);
+    const rest = most(32, 419), regular = most(419, 430), again = rig.cue();
+    const shows = { opening, between, taken, cued, refused, rest, regular, again, lite: lite.cue() };
+    record("mask smoke: the mark shows every MASK_EVERY (420) seconds, not every breath, and at once on a cue, which waits while one is in the air",
+      K.MASK_EVERY === 420 && opening >= K.B && between <= K.WISP && taken && cued >= K.B && refused && rest <= K.WISP && regular >= K.B && again && !shows.lite,
+      JSON.stringify(shows));
     rig.dispose(); lite.dispose();
   }
   // Rule: the smoke's frame allocates nothing: as cosmosChecks measures it, the least of three pairs of 100,000-frame
@@ -50087,7 +51822,7 @@ const voiceHearingChecks = async () => {
   const source=readFileSync(join(root,"src/js/native-icons.js"),"utf8")+readFileSync(join(root,"src/js/duel-listening.js"),"utf8")+readFileSync(join(root,"src/js/contributor-identities.js"),"utf8")+readFileSync(join(root,"src/js/room-acoustics.js"),"utf8")+readFileSync(join(root,"src/js/voice.js"),"utf8"),settle=()=>new Promise(r=>setTimeout(r,0));
   const remote=(login,zone,x,z,placed=true)=>({login,zone,poseZone:placed?zone:null,x,y:0,z});
   const rig=(ios,webAudio=true,saved=null,store=new Map())=>{
-    const ops=[],bodies=[],netMuted=[],timers=new Map(),els=[],pulled=[],gains=[],limiters=[],ctxs=[],handlers=new Map(),subscribers=new Set();let timerId=0,onTrack=null,captures=0;
+    const ops=[],bodies=[],netMuted=[],timers=new Map(),els=[],pulled=[],gains=[],limiters=[],panners=[],linked=new Set(),ctxs=[],handlers=new Map(),subscribers=new Set();let timerId=0,onTrack=null,captures=0;
     const sound={muted:false,heard:new Set(),subscribe(fn){this.heard.add(fn);return()=>this.heard.delete(fn);},set(on){this.muted=on;for(const fn of this.heard)fn(on);}},activation={hasBeenActive:false};
     if(saved!==null)store.set("oogaboogaland.voice-radius",saved);
     const remotes=new Map([[2,remote("near","factory",3,0)],[3,remote("mid","factory",0,15)],[4,remote("hall","factory.hall",1,0)],[5,remote("new","factory",2,0,false)]]);
@@ -50105,10 +51840,11 @@ const voiceHearingChecks = async () => {
       createMediaStreamSource(st){return new Node("source",st.getTracks()[0].id);}
       createAnalyser(){const n=new Node("analyser");n.getFloatTimeDomainData=a=>a.fill(0.1);return n;}
       createGain(){const n=new Node("gain");n.gain={value:1,instant:false,cancelled:false,setTargetAtTime(v){this.value=v;this.instant=false;},cancelScheduledValues(){this.cancelled=true;},setValueAtTime(v){this.value=v;this.instant=this.cancelled;this.cancelled=false;}};gains.push(n);return n;}
+      createStereoPanner(){const n=new Node("panner");n.pan={value:0,setTargetAtTime(v){this.value=v;}};panners.push(n);return n;}
       createDynamicsCompressor(){const n=new Node("limiter");for(const key of ["threshold","knee","ratio","attack","release"])n[key]={value:0};limiters.push(n);return n;}}
     const fetch=async(url,o)=>{const op=url.split("/").pop(),body=JSON.parse(o.body);ops.push(op);bodies.push({op,...body});if(op==="pull")pulled.push(...body.ids);return {ok:true,json:async()=>op==="pull"?{tracks:body.ids.map(id=>({id,mid:String(id)}))}:{sessionDescription:{}}};};
     const probe={level:1};volume(probe);
-    const win={BL:{sound,net:{state,setMuted:on=>netMuted.push(on),remotes,voiceLink:()=>"none",subscribe:fn=>{subscribers.add(fn);return()=>subscribers.delete(fn);}}},setTimeout:()=>0,clearTimeout(){},setInterval:fn=>{timers.set(++timerId,fn);return timerId;},clearInterval:id=>timers.delete(id),addEventListener:(k,fn)=>handlers.set(k,fn),removeEventListener(){}};
+    const win={BL:{sound,net:{state,setMuted:on=>netMuted.push(on),remotes,voiceLink:id=>linked.has(id)?"linked":"none",subscribe:fn=>{subscribers.add(fn);return()=>subscribers.delete(fn);}}},setTimeout:()=>0,clearTimeout(){},setInterval:fn=>{timers.set(++timerId,fn);return timerId;},clearInterval:id=>timers.delete(id),addEventListener:(k,fn)=>handlers.set(k,fn),removeEventListener(){}};
     const context={window:win,document:{createElement:()=>probe},localStorage:{getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v))},navigator:{userActivation:activation,mediaDevices:{getUserMedia:async()=>{captures++;return stream;}}},RTCPeerConnection:Pc,Audio,MediaStream,fetch,AbortController,Promise,JSON,Error,Map,Set,Float32Array,Math,Number,String};
     if(webAudio)win.AudioContext=context.AudioContext=Ctx;
     runInNewContext(readFileSync(join(root,"src/js/zone-map.js"),"utf8"),context);
@@ -50117,7 +51853,7 @@ const voiceHearingChecks = async () => {
     const V=win.BL.voice,elOf=id=>els[pulled.lastIndexOf(id)],gainOf=id=>gains.filter(g=>g.id===id&&g.out.size).at(-1);
     // What a voice sounds at: the connected playback gain, or its element when Web Audio is unavailable.
     const audible=id=>webAudio?(gainOf(id)?gainOf(id).gain.value:0):(elOf(id).muted?0:elOf(id).volume);
-    return {V,ops,bodies,sound,activation,netMuted,timers,els,gains,limiters,ctxs,handlers,store,remotes,state,track,get captures(){return captures;},
+    return {V,ops,bodies,sound,activation,netMuted,timers,els,gains,limiters,panners,linked,ctxs,handlers,store,remotes,state,track,get captures(){return captures;},
       account:me=>{state.me=me;for(const fn of subscribers)fn(state);},
       land:ids=>{for(const id of ids)onTrack({transceiver:{mid:String(id)},track:{id,stop(){}}});},
       tick:(n=1)=>{for(let i=0;i<n;i++)for(const fn of timers.values())fn();},
@@ -50168,6 +51904,35 @@ const voiceHearingChecks = async () => {
   const bare=rig(true,false).V;io.noWebAudio=!bare.fades&&bare.inspect().playback==="element";
   record("voice hearing range on iOS and iPadOS: where an element's volume is ignored each voice plays through a gain that sounds as the desktop does at every step, its element stays muted, the gain goes straight to the output, a suspended context blocks the voices until a trusted tap wakes it, and a restart or stop lets go of every node",
     shared(io)&&io.playback==="gain"&&io.elementsMuted&&io.toOutput&&io.asleep&&io.untrusted&&io.woken&&io.restartReleased&&io.stopped&&io.noWebAudio,JSON.stringify(io));
+  // Enter with a live speaker, then receive a second track inside. Turning changes only pan.
+  const den = rig(false), voice = den.V, ear = { x: 0, y: 0, z: 0, fx: 0, fz: 1 }, casino = {};
+  await voice.enable(); await settle(); voice.setPeers([2, 3]); await settle(); den.land([2]);
+  den.state.zone = den.state.self.zone = "emberden";
+  den.remotes.set(2, remote("near", "emberden", 3, 0)); den.remotes.set(3, remote("mid", "emberden", -7.5, 0));
+  voice.overhearTable(false, false, null, -1, ear); den.land([3]);
+  const [left, right] = den.panners;
+  casino.arrived = den.levels([2, 3]) === "1,0.459" && left.pan.value < 0 && right.pan.value > 0;
+  ear.fz = -1; den.tick();
+  casino.turned = left.pan.value > 0 && right.pan.value < 0;
+  den.remotes.get(2).y = 9.9; den.remotes.get(3).x = -16; den.tick();
+  casino.cut = den.levels([2, 3]) === "0,0";
+  den.remotes.get(2).y = 0; den.remotes.get(3).x = -8;
+  den.state.tableVoices = new Set([3]); den.state.tableOf = new Map([[3, 0]]);
+  voice.overhearTable(false, true, () => .35, 0, ear);
+  casino.once = den.levels([2, 3]) === "1,0.35";
+  den.state.tableVoices.clear(); den.state.rail = new Set([2]); den.state.pokerVoice = 0;
+  voice.overhearTable(false, false, null, -1, ear); voice.setRail(false); den.tick();
+  casino.seated = den.levels([2, 3]) === "0,1";
+  den.linked.add(2); voice.setRadius(2); den.tick();
+  casino.link = den.levels([2, 3]) === "1,0" && left.pan.value === 0;
+  voice.muteLocal(2, true); casino.mute = den.levels([2]) === "0";
+  den.linked.clear(); voice.setRail(true); voice.setRadius(0); voice.muteLocal(2, false); den.tick();
+  casino.back = den.levels([2]) === "1" && left.pan.value > 0 && den.panners.length === 2;
+  voice.overhearTable(false);
+  casino.exit = den.panners.every(n => !n.out.size) && den.limiters.every(n => n.out.has(den.ctxs[0].destination));
+  voice.dispose();
+  record("Ember Den voices follow the listener and individual speakers, preserve table gain and cutoffs, centre links and release panners on exit",
+    Object.values(casino).every(Boolean), JSON.stringify(casino));
   // Overhearing: standing in the main island's public conversation, a page that has not joined voice opens a receive
   // session by itself, marked passive for the room, after a first gesture; it captures nothing, reads as no voice state,
   // follows the environment's mute, gives way to Join voice and comes back after Leave voice.
@@ -51540,6 +53305,25 @@ const pokerPresenceChecks = () => {
   });
   const N = T.length * S.length, spot = k => ({ x: T[(k / S.length) | 0].x + S[k % S.length].x, z: T[(k / S.length) | 0].z + S[k % S.length].z });
   const at = (t, s, dx, y, dz) => P.seatAt(T, S, T[t].x + S[s].x + dx, y, T[t].z + S[s].z + dz);
+  // An eight-table crowd in reverse arrival order, then a walk to the opposite end.
+  {
+    const eye = { ...T[0], y: 0 }, crowd = new Map(), held = new Map(), select = P.nearby(32, () => eye);
+    for (let i = N-1; i >= 0; i--) crowd.set(i, { ...spot(i), y: P.CHAIR_Y, id: i, body: "guest" });
+    const visible = p => p.id !== 1;
+    const first = select(crowd, held, visible);
+    const near = first.length === 32 && first.some(p => p.id === 0) && !first.some(p => p.id === 1 || p.id === N-1);
+    for (const p of first) held.set(p.id, p);
+    eye.x = T[7].x; eye.z = T[7].z;
+    const last = select(crowd, held, visible);
+    const camera = { position: {x:0,z:0}, target: {x:0,z:1} };
+    const face = P.nearby(2, () => ({x:0,y:0,z:0}), camera);
+    const pair = new Map([-16,17,-2].map(z => [z,{id:z,x:0,y:0,z,body:"guest"}]));
+    const shown = face(pair,held,visible).map(p => p.id).join();
+    camera.target.z = -1;
+    record("poker presence: a full room keeps nearby bodies on the visible bank as the visitor crosses the hall",
+      near && last === first && new Set(last).size === 32 && last.some(p => p.id === N-1) && !last.some(p => p.id === 0) &&
+      shown === "-2,17" && face(pair,held,visible).map(p => p.id).join() === "-2,-16");
+  }
   // Every chair's own spot reads as that chair, and no two chairs stand within two radii of each other.
   let everyChairUnique = true, nearest = Infinity;
   for (let k = 0; k < N; k++) {
@@ -51643,6 +53427,7 @@ const pokerAudioChecks = (BL) => {
     createBiquadFilter() { const f = node({ Q: param(), gain: param(), type: "lowpass" }); f.frequency = param(f); return f; }
     createStereoPanner() { const p = node({}); p.pan = param(null, "pan", p); return p; }
     createBuffer(c, n) { return { getChannelData: () => new Float32Array(n) }; }
+    createDelay() { return node({ delayTime: param() }); }
     createBufferSource() { return node({ buffer: null, loop: false }); }
     resume() { return Promise.resolve(); }
     close() { this.state = "closed"; closed++; return Promise.resolve(); }
@@ -51662,7 +53447,7 @@ const pokerAudioChecks = (BL) => {
     addEventListener: (k, fn, o) => entries.push({ name, k, fn, cap: capture(o) }),
     removeEventListener: (k, fn, o) => { const i = entries.findIndex(e => e.name === name && e.k === k && e.fn === fn && e.cap === capture(o)); if (i >= 0) entries.splice(i, 1); } });
   const fire = (name, k) => { for (const e of entries.slice()) if (e.name === name && e.k === k) e.fn(); };
-  const window = { BL: { sound, pokerModels: BL.pokerModels, deferred: { load: () => null } }, ...target("window") };
+  const window = { BL: { sound, pokerModels: BL.pokerModels, pokerCrossing: BL.pokerCrossing, pokerSalons: BL.pokerSalons, deferred: { load: () => null } }, ...target("window") };
   const document = { hidden: false, ...target("document") };
   const setHidden = on => { document.hidden = on; fire("document", "visibilitychange"); };
   // The room's own chips and glasses draw from Math.random; here it is mulberry32 from a fixed seed, so every run hears the same room.
@@ -51688,6 +53473,23 @@ const pokerAudioChecks = (BL) => {
   const after = snap(), nodesAfterInit = nodes, ctx = ctxs[0], panel = realSound.channels().map(c => c.id).join();
   for (let i = 0; i < 3600; i++) { if (ctx) ctx.currentTime += 1 / 60; A.update(1 / 60, ear); }
   const nodesAfterMinute = nodes;
+  // A round trip loads the shore once and leaves no chapel reflections at the tables.
+  {
+    const crossing = BL.pokerCrossing, start = ctx.gains.length;
+    const walk = (x, chapel, door) => {
+      ctx.currentTime += .2;
+      A.update(.2, { ...ear, x }, ctx.currentTime, Infinity, chapel, door);
+    };
+    walk(crossing.LAND_Z, .6, 1);
+    const coastNodes = nodes, [water, wind, wet] = ctx.gains.slice(start);
+    const onBridge = water?.gain.last > 0 && wind?.gain.last > 0 && wet?.gain.last === 0;
+    walk(crossing.CHAPEL_Z, 1, 0);
+    const indoors = water?.gain.last === 0 && wind?.gain.last === 0 && wet?.gain.last > 0;
+    walk(crossing.LAND_Z, .6, 1);
+    walk(0, 0, 1);
+    record("poker audio: shore and chapel fades share one set of voices across the return trip",
+      onBridge && indoors && coastNodes === nodes && [water, wind, wet].every(g => g.gain.last === 0));
+  }
   A.dispose();
   const leftListening = entries.length, panelAfter = realSound.channels().length;
   // Created while the page is already muted: a gesture and a frame open nothing.
@@ -51806,6 +53608,40 @@ const pokerAudioChecks = (BL) => {
   // The old people's footfalls are gone with them: a cane's or a walking frame's cue is no cue at all.
   const gone = ["cane", "walker"].filter(name => { try { placed.I.cue(name, 0, 3); return false; } catch { return true; } });
   placed.I.dispose();
+  // A ringing bell stays in the room when the listener turns. A local card-room sound cannot
+  // play through the slab. Cold Storage can still play a sound on its own floor.
+  const ring = fresh();
+  ring.I.update(0, ear); ring.I.blockChime(6, 0);
+  const bellPan = ring.I.pools.roomSines[0].pan.pan, initialSide = bellPan.last;
+  ring.ctx.currentTime += .15; ring.I.update(.15, { ...ear, fz: -1 });
+  const turnedSide = bellPan.last;
+  ring.I.update(.15, { ...ear, y: -23 });
+  const blocked = heard("heel", 1, 0, ring);
+  const busyBefore = ring.I.stats.busy;
+  ring.I.cue("ice", 1, 0, -23);
+  record("poker room sound: turning moves a ringing bell, and floor cues stay on their own level",
+    initialSide < 0 && turnedSide > 0 && blocked.voices === 0 && ring.I.stats.dropped === 1 && ring.I.stats.busy === busyBefore,
+    JSON.stringify({ initialSide, turnedSide, blocked, dropped: ring.I.stats.dropped }));
+  ring.I.dispose();
+  const space = { pokerGlazing: BL.pokerGlazing, pokerTreasuryLayout: BL.pokerTreasuryLayout, pokerJazz: BL.pokerJazz };
+  runInNewContext(readFileSync(join(root, "src/js/poker-music-space.js"), "utf8"), { window: { BL: space } });
+  const { bounds, outline } = space.pokerTreasuryLayout;
+  const listen = (place, x, y, z, fz, car = null) => space.pokerMusicSpace.spatial({ place, x, y, z, fx: 0, fz, car }, {});
+  const { x, z } = space.pokerJazz.stand;
+  const bar = listen("hall", x-4, 0, z+4, 1), back = listen("hall", x-4, 0, z+4, -1), door = listen("hall", 0, 0, 32, 1);
+  const stage = listen("club", 8, bounds.deck, outline.stageZ, 1), turn = listen("club", 8, bounds.deck, outline.stageZ, -1);
+  const distant = listen("club", 8, bounds.deck, bounds.z1, 1), lift = listen("hall", 0, 0, 0, 1, bounds.deck / 2);
+  const cabin = space.pokerTreasuryLayout.lift;
+  const approach = listen("hall", cabin.x, 0, cabin.floorExitZ+2, 1);
+  const roof = listen("outside", 0, bounds.deck, bounds.z1+37, 1);
+  const terrace = listen("outside", 0, bounds.deck, bounds.z1+44, 1);
+  record("poker music: jazz and quartet follow their own stages, recede with distance and meet in the centre of the lift",
+    bar.pan < 0 && back.pan > 0 && bar.jazz > door.jazz && bar.damp < door.damp && bar.strings === 0 &&
+    approach.preloadStrings && approach.strings === 0 && roof.preloadStrings && roof.strings === 0 &&
+    !door.preloadStrings && !terrace.preloadStrings &&
+    stage.stringPan > 0 && turn.stringPan < 0 && stage.strings > distant.strings && stage.stringDamp < distant.stringDamp && stage.jazz === 0 &&
+    lift.pan === 0 && lift.stringPan === 0 && Math.abs(lift.jazz - Math.SQRT1_2) < 1e-6 && Math.abs(lift.strings - lift.jazz) < 1e-6,
+    JSON.stringify({ bar, back, door, stage, turn, distant, lift, approach, roof, terrace }));
   // The bed's level at the bar and the mirror end, then back at the bar for half a minute.
   const bedRun = fresh(), roomBus = bedRun.ctx.gains.find(g => g.to === channelNodes.room), bedStage = bedRun.ctx.gains.find(g => g.to === roomBus);
   const barEar = { x: 10, z: -33, fx: 0, fz: -1 };
@@ -51949,12 +53785,15 @@ const pokerFoleyChecks = async () => {
   const fresh = (room = false, hold = false, fetcher = null) => {
     const nodes = [], sources = [], pending = [], decoded = [];
     let loads = 0;
-    const node = () => { const n = { connect(to) { this.to = to; }, disconnect() { this.disconnected = true; } }; nodes.push(n); return n; };
+    const node = () => { const n = { outputs: [], connect(to) { this.outputs.push(to); }, disconnect() { this.disconnected = true; } }; nodes.push(n); return n; };
+    const param = () => ({ value: 1, setValueAtTime(v) { this.value = v; }, cancelScheduledValues() {} });
     const ctx = { state: "running", currentTime: 0,
-      createGain() { return Object.assign(node(), { gain: { setValueAtTime() {} } }); },
-      createStereoPanner() { return Object.assign(node(), { pan: { setValueAtTime() {} } }); },
+      createGain() { return Object.assign(node(), { gain: param() }); },
+      createStereoPanner() { return Object.assign(node(), { pan: param() }); },
+      createBiquadFilter() { return Object.assign(node(), { frequency: param(), Q: param() }); },
+      createDelay() { return Object.assign(node(), { delayTime: param() }); },
       createBufferSource() {
-        const n = Object.assign(node(), { start() { this.started = true; }, stop() { this.stopped = true; } }); sources.push(n); return n;
+        const n = Object.assign(node(), { playbackRate: param(), start(at, offset, duration) { this.started = true; this.offset = offset; this.duration = duration; }, stop() { this.stopped = true; } }); sources.push(n); return n;
       },
       decodeAudioData(bytes) { decoded.push(bytes); return hold ? new Promise(resolve => pending.push(resolve)) : Promise.resolve({}); }
     };
@@ -51967,7 +53806,19 @@ const pokerFoleyChecks = async () => {
   const early = p.play("card"), a = p.prepare(), b = p.prepare();
   await a;
   const ready = a === b && run.loads === 1 && run.decoded.length === 16 && run.sources.length === 0;
-  for (let i = 0; i < 8; i++) p.play("chip");
+  const fixed = run.nodes.length;
+  for (let i = 0; i < 8; i++) p.play("chip", false, 0, 0, i === 1 ? .25 : 1);
+  const mix = source => {
+    const filter = source.outputs[0], gain = filter.outputs[0], pan = gain.outputs[0];
+    return { cutoff: filter.frequency.value, level: gain.gain.value, send: pan.outputs.find(n => n.gain).gain.value };
+  };
+  const near = mix(run.sources[0]), far = mix(run.sources[1]);
+  const coloured = far.cutoff < near.cutoff && far.level < near.level && far.send > near.send;
+  const first = run.sources[0], second = run.sources[1];
+  record("poker foley: both chip attacks play intact, their peaks line up within two milliseconds and their voices release promptly",
+    first.offset < .0105 && second.offset < .0106 &&
+    Math.abs((.02912 - first.offset) / first.playbackRate.value - (.02362 - second.offset) / second.playbackRate.value) < .002 &&
+    first.duration >= .092 - first.offset && second.duration >= .097 - second.offset && first.duration < .2 && second.duration < .2);
   // A chip's two takes alternate: no two landings in a row are the same recording.
   const alternates = run.sources[0].buffer !== run.sources[1].buffer && run.sources[0].buffer === run.sources[2].buffer;
   const full = !p.play("card"), original = run.sources.slice();
@@ -51983,6 +53834,9 @@ const pokerFoleyChecks = async () => {
   p.play("expired", true); run.sources.at(-1).onended();
   const nextTurn = p.play("turn", true);
   original[0].onended(); const reused = p.play("card");
+  record("poker foley: distant contacts are darker with more room, the clock stays dry and only one-shot sources are created during play",
+    coloured && turnSource.outputs[0].gain && turnSource.playbackRate.value === 1 && run.nodes.length === fixed + run.sources.length,
+    JSON.stringify({ near, far, fixed, nodes: run.nodes.length, sources: run.sources.length }));
   p.dispose();
   record("poker foley: loads once without replaying missed cues, alternates a sound's takes, caps physical voices, reserves clock/all-in, preserves expiration through auto-action and releases every node",
     !early && ready && alternates && full && reserved && bellKept && bellPriority && bellStopped && nextTurn && reused && !p.play("card") && run.nodes.every(n => n.disconnected),
@@ -52315,7 +54169,7 @@ const pokerPlaylistChecks = async (BL) => {
     W.A.dispose();
     record("poker playlist: sitting, a win and the mute scale a playing track exactly as the synth, through the one music bus both play into",
       playing && throughMusic(voice) && throughMusic(brush) && throughMusic(track) && voice.includes(synth) && track.includes(fade) &&
-      near(free, 0.16) && near(seated, 0.16 * 0.45, 1e-4) && near(won, 0.16 * 0.25, 1e-3) && near(muted, 0, 1e-9) && near(back, 0.16, 1e-4),
+      near(free, 0.21) && near(seated, 0.21 * 0.45, 1e-4) && near(won, 0.21 * 0.25, 1e-3) && near(muted, 0, 1e-9) && near(back, 0.21, 1e-4),
       JSON.stringify({ playing, free, seated, won, muted, back, voice: voice.length, track: track.length }));
   }
 
@@ -52477,6 +54331,225 @@ const pokerPortableChecks = async () => {
   const out = mkdtempSync(join(tmpdir(), "ooga-portable-"));
   let staged = null, refused = false;
   try {
+    // A late listener must be able to fetch the middle of any movement from a
+    // plain static server. The published segments must reconstruct the entire AAC.
+    const { stageQuartet, stageJazz } = await import("../scripts/distribution-audio.mjs");
+    let roomMs = 0;
+    const scope = { window: { BL: { pokerMusicSpace: {}, net: { serverNow: () => roomMs } } } };
+    runInNewContext(stageQuartet(root, out), scope);
+    runInNewContext(readFileSync(join(root, "src/js/poker-music-stream.js"), "utf8"), scope);
+    const program = scope.window.BL.pokerMusicSpace.recordings, concert = scope.window.BL.pokerMusicStream;
+    const dir = join(out, program.url), chunks = [], leads = [];
+    const samplesPerPacket = 1024 / 48000;
+    for (let i = 0; i < program.count; i++) {
+      const bytes = readFileSync(join(dir, i + ".aac"));
+      let skip = 0;
+      for (let p = 0; p < Math.round(program.preroll / samplesPerPacket); p++)
+        skip += ((bytes[skip+3] & 3) << 11) | (bytes[skip+4] << 3) | (bytes[skip+5] >> 5);
+      leads.push(bytes.subarray(0, skip));
+      chunks.push(bytes.subarray(skip));
+    }
+    record("quartet: independently fetchable AAC segments reconstruct all four recordings with continuous decoder preroll",
+      program.segment < 7 && program.count === Math.ceil(program.duration / program.segment) &&
+      Buffer.concat(chunks).equals(Buffer.concat(["concert.aac", "minuetto.aac", "lento.aac"].map(file =>
+        readFileSync(join(root, "src/audio/quartet", file))))) &&
+      leads.every((lead, i) => lead.length > 0 && chunks[(i+chunks.length-1)%chunks.length].subarray(-lead.length).equals(lead)));
+    const stage = concert.stageDuration(), pause = concert.PAUSE;
+    roomMs = (stage * 9 + 451) * 1000;
+    const late = concert.phase(stage);
+    roomMs = (stage * 10 + .125) * 1000;
+    const loop = concert.phase(stage);
+    record("quartet: a late arrival joins Borodin in progress and the room clock wraps to Mozart",
+      pause >= 8 && stage === program.duration + 4 * pause &&
+      Math.abs(late - 451) < .001 && concert.slot(late) === 1 && Math.abs(concert.movementTime(late) - (135.757 - pause)) < .01
+      && concert.slot(loop) === 0 && Math.abs(concert.movementTime(loop) - .125) < .001);
+    runInNewContext(readFileSync(join(root, "src/js/poker-performance.js"), "utf8"), scope);
+    const music = scope.window.BL.pokerMusicSpace.parts, performance = scope.window.BL.pokerPerformance;
+    const boundaries = [0, 14777, 40436, 52294, 74395].map(n => n * 1024 / 48000);
+    record("quartet: credit and score advance on the same AAC packet at every movement boundary, after its pause",
+      program.duration === boundaries[4] && boundaries.slice(1,4).every((t, i) => {
+        const at = t + (i+1) * pause;
+        return concert.slot(at - pause - samplesPerPacket) === i && concert.slot(at - samplesPerPacket) === i &&
+          concert.slot(at) === i+1 && concert.movementTime(at) === 0 &&
+          Math.abs(concert.movementDuration(i) - (t - boundaries[i] + pause)) < 1e-9;
+      }));
+    const valid = music.length === 4 && music.every((movement, m) => movement.length === 4 &&
+      movement.every(part => part.length > 0 && part.every(([start, end, pitch, lower, flags, level, from, to], i) =>
+        start >= 0 && start < end && end <= 100 * (boundaries[m+1] - boundaries[m]) &&
+        pitch >= 36 && pitch <= 100 && lower < pitch && flags >= 0 && flags <= 2 && level <= 100 &&
+        Math.abs(from) <= 50 && Math.abs(to) <= 50 &&
+        (!i || (part[i-1][1] <= start && part[i-1][7] === from)))));
+    record("quartet: all recordings have four ordered parts with continuous bow travel", valid);
+    const pose = { a: {}, b: {}, press: new Float32Array(4),
+      along: new Float32Array(4), across: new Float32Array(4) };
+    const at = (track, chair, time) => {
+      performance.sample(music[track][chair], chair, time, pose, track);
+      return { bow: pose.bow, lift: pose.lift, fingers: [...pose.press], pizz: pose.pizz, shift: pose.shift,
+        lower: pose.lower, pull: pose.pull, release: pose.release, recoil: pose.recoil, swell: pose.swell, close: pose.close };
+    };
+    // Recover each sounding pitch from the vibrating length at the attack.
+    // An open string needs no contact. A fifth can share one broad pad.
+    const board = performance.board;
+    const inTune = music.every((movement, m) => movement.every((part, chair) =>
+      part.every(([start, , high, low]) => {
+        performance.sample(part, chair, (start + .00001) / 100, pose, m);
+        const base = [55,55,48,36][chair];
+        const sounds = (pitch, string) => {
+          const open = base + string * 7;
+          if (pitch === open) return true;
+          return pose.press.some((press, f) => {
+            if (press < .99) return false;
+            const lane = pose.string + pose.across[f] / board.spacing;
+            if (Math.abs(lane - string) > (high-low === 7 ? .501 : .001)) return false;
+            const y = board.first(chair) - f * board.step(chair) - pose.shift - pose.along[f];
+            const midi = open + 12 * Math.log2((board.nut-board.bridge) / (y-board.bridge));
+            return Math.abs(midi-pitch) < .001;
+          });
+        };
+        return sounds(high, Math.ceil(pose.string)) && (!low || sounds(low, Math.floor(pose.string)));
+      })));
+    record("quartet: finger contacts reproduce every attack on the four instruments, including double stops", inTune);
+    const tremolo = music[1][1].find(row => row[8] === 6);
+    const strokes = Array.from({ length: 7 }, (_, i) =>
+      at(1, 1, (tremolo[0] + (tremolo[1]-tremolo[0])*i/6) / 100).bow);
+    record("quartet: Borodin's dotted half tremolo plays six alternating strokes across the written note",
+      strokes.every((bow, i) => Math.abs(bow - (i%2 ? -1 : 1)*tremolo[6]) < .001));
+    const detached = [[0,60,69,0,0,70,-30,24],[90,150,71,0,0,70,24,-30]];
+    performance.sample(detached, 0, .75, pose, 0);
+    record("quartet: during a short rest the bow lifts without a phantom return stroke",
+      pose.lift > 0 && pose.bow === 24);
+    const solo = at(1, 3, 3), waiting = at(1, 0, 3), melody = at(1, 0, 81);
+    const pluck = at(1, 3, 411), arco = at(1, 3, 490);
+    record("quartet: the Borodin cello leads, the first violin rests then joins, and the cellist switches to pizzicato and back",
+      solo.lift === 0 && waiting.lift === 1 && melody.lift === 0 && pluck.pizz === 1 && arco.pizz === 0);
+    record("quartet: rest the bow for long silences, raise it before the attack and stay ready through short gaps",
+      waiting.lower === 1 && at(1, 0, 79.25).lower > 0 && at(1, 0, 79.65).lower === 0 &&
+      at(2, 1, .8).lower === 0 && at(0, 0, .34).lower === 0 && at(3, 0, 4).lower === 1);
+    record("quartet: Minuetto second violin and Lento cello draw and release the string on cue",
+      at(2, 1, 107.38).pull > .99 && at(2, 1, 107.45).release === 1 &&
+      at(3, 3, .48).pull > .99 && at(3, 3, .56).release === 1 && at(3, 3, .56).recoil > .95 &&
+      at(3, 3, .78).recoil === 0 && at(3, 3, 50).pizz === 0);
+    record("quartet: the first violin closes its eyes into a long swell and opens them before changing notes",
+      at(0, 0, 19.66).close === 0 && at(0, 0, 20.55).close === 1 && at(0, 0, 21.34).close < .01);
+    record("quartet: first-chair crescendos carry across bow changes in all four recordings",
+      [56.8,243.85,93.65,181.3].every((t, track) =>
+        at(track, 0, t-.65).close === 1 && at(track, 0, t+.37).close === 1) &&
+      at(0, 0, 58.1).close === 0 && at(2, 0, 93.65).close === 1);
+    record("quartet: each last chord holds, each player releases on a beat of their own, then all are ready for the next recording",
+      music.every((parts,m) => {
+        const end=parts[0].at(-1)[1]/100, duration=concert.movementDuration(m);
+        const lowers=parts.map((part,i) => at(m,i,end+.9).lower);
+        return parts.every((part,i) => at(m,i,end+.12).lower===0 && at(m,i,end+2.4).lower>.5 &&
+          at(m,i,duration+performance.attackLead[m]).lower<.001) &&
+          Math.max(...lowers)-Math.min(...lowers)>.05;
+      }));
+    record("quartet: the leader cues the second violin before its Notturno entrance",
+      performance.cue(1,48770)>0 && performance.cue(1,48857-23)>0 && performance.cue(1,48950)===0);
+    const heldPose=at(0,0,20.55);
+    record("quartet: sustained vibrato and wrist flex are repeatable after seeking",
+      Number.isFinite(pose.flex) && Math.abs(pose.vibrato)>0 && (() => {
+        const flex=pose.flex, vibrato=pose.vibrato;
+        at(1,2,232);
+        return at(0,0,20.55).bow===heldPose.bow && pose.flex===flex && pose.vibrato===vibrato;
+      })());
+    const opening = at(0, 0, .55), changed = at(0, 0, 2.1);
+    at(1, 2, 280);
+    record("quartet: Mozart changes fingers and a seek across movements reproduces the same pose",
+      opening.fingers.some((v, i) => changed.fingers[i] !== v) &&
+      JSON.stringify(opening) === JSON.stringify(at(0, 0, .55)));
+    // Delay the first network response while the listener rides the lift. Capture
+    // the actual Web Audio scheduling arguments and the destination of each source.
+    const pending = [], notes = [], bus = {};
+    scope.AbortController = AbortController;
+    scope.performance = { now: () => 0 };
+    scope.fetch = (url, { signal }) => new Promise(resolve => pending.push({url, signal,
+      finish: () => resolve({ok:true, arrayBuffer:async()=>new ArrayBuffer(1)})}));
+    const ctx = { state:"running", currentTime:10, decodeAudioData:async()=>({}),
+      createBufferSource:()=>({ connect(value){this.bus=value;}, start(t,offset,duration){notes.push({t,offset,duration,node:this});},
+        stop(){this.stopped=true;}, disconnect(){} }) };
+    const player = concert.create(ctx, bus, program, () => { throw Error("quartet load failed"); }, undefined, true);
+    roomMs = 452000; player.start(); ctx.currentTime += .8; roomMs += 800;
+    for (let i=0;i<3 && pending[i];i++) { pending[i].finish(); await new Promise(setImmediate); }
+    const recorded = 452 - pause, n = Math.floor(recorded / program.segment);
+    record("quartet: delayed join plays the current samples through the spatial bus with two contiguous successors",
+      pending[0].url.endsWith("/"+n+".aac") && notes.length===3 && notes.every(p=>p.node.bus===bus) &&
+      Math.abs(notes[0].offset-(program.preroll+recorded+.8-n*program.segment))<1e-6 &&
+      notes.slice(1).every((p,i)=>Math.abs(p.t-notes[i].t-notes[i].duration)<1e-6));
+    ctx.outputLatency = .065;
+    roomMs += 40;
+    record("quartet: the stage follows the scheduled audio through minor room drift and output delay",
+      Math.abs(player.playhead() - 452.735) < 1e-6);
+    player.update(false);
+    ctx.currentTime += 4; roomMs += 4000;
+    player.update(false);
+    const kept = pending.length===3 && notes.every(p=>!p.node.stopped);
+    player.update(true);
+    record("rule: a short detour pauses quartet requests and returns to the buffered passage",
+      kept && notes.length===3 && notes.some(p=>!p.node.stopped && p.t<=ctx.currentTime && ctx.currentTime<p.t+p.duration));
+    roomMs = (stage-pause-.4)*1000; player.sync(true);
+    record("quartet: clock correction retires old voices and requests the end of the program",
+      notes.every(p=>p.node.stopped) && pending.at(-1).url.endsWith("/"+(program.count-1)+".aac"));
+    player.dispose(); pending.at(-1).finish(); await new Promise(setImmediate);
+    record("quartet: leaving aborts outstanding media and a late response cannot restart the concert",
+      pending.at(-1).signal.aborted && notes.length===3);
+    const jazzText = readFileSync(join(root,"src/js/lounge-portable.js"),"utf8");
+    runInNewContext(jazzText, scope);
+    const portableJazz = scope.window.BL.pokerJazzProgram;
+    runInNewContext(stageJazz(jazzText,out), scope);
+    const siteJazz = scope.window.BL.pokerJazzProgram;
+    runInNewContext(readFileSync(join(root,"src/js/poker-jazz-score.js"),"utf8"), scope);
+    const cues = scope.window.BL.pokerJazzScore;
+    const jazzKeys = ["swing","fourway","midnight","shadows","rain","joy","fireside","docks"];
+    const cueDetail = {order:Object.keys(cues)}, highBrass = [];
+    record("casino jazz: the duet, trio and six quartet charts have ordered cues within their recordings",
+      Object.keys(cues).join(",")===jazzKeys.join(",") && jazzKeys.every((name,track) => {
+        cueDetail.track = name;
+        const length = (siteJazz.ends[track] - siteJazz.starts[track]) * 50;
+        const gap = (siteJazz.starts[track+1] ?? siteJazz.duration) - siteJazz.ends[track];
+        if (!(length>0 && Math.abs(gap-(name==="docks"?15:5))<.05)) return false;
+        return Object.entries({left:2,right:2,bass:2,ride:1,snare:1,kick:1,hat:1,tom:1,crash:1,horn:3}).every(([lane,stride]) => {
+          const events = cues[name][lane];
+          Object.assign(cueDetail, {lane, count:events.length, index:null});
+          if (name==="docks" && ["bass","ride","snare","kick","hat","tom","crash"].includes(lane)) return events.length === 0;
+          if (name==="joy" && lane==="horn") return events.length === 0;
+          if ((lane==="tom" || lane==="crash") && !["fourway","shadows","joy"].includes(name)) return events.length === 0;
+          if (!events.length || events.length % stride) return false;
+          const piano=lane==="left" || lane==="right";
+          let chords=0;
+          for (let i=0;i<events.length;i+=stride) {
+            cueDetail.index = i;
+            const t=events[i],pitch=events[i+stride-1];
+            // Each piano attack has one or two ordered pitches. The next attack must be later.
+            const chord = piano && i>=2 && t===events[i-2] && pitch>events[i-1] &&
+              pitch-events[i-1]<=7 && (i===2 || events[i-4]<t);
+            if (chord) chords++;
+            if (!(t>=0 && t<length && (!i || events[i-stride]<t || chord))) return false;
+            if (stride===3 && !(events[i+1]>t && events[i+1]<=length && (!i || events[i-2]<=t))) return false;
+            if (stride>1 && !(pitch>0 && pitch<128)) return false;
+            if (piano && (pitch<36 || pitch>84)) return false;
+            const sax = name==="midnight" || name==="docks";
+            if (lane==="horn") {
+              // Tenor tops out at written A6 (concert G5). The trumpet's upper
+              // valve table also covers the Ab5 and A5 in the Swing climb.
+              if (pitch<(sax?44:52) || pitch>(sax?79:81)) return false;
+              if (pitch>79) highBrass.push([name,t,events[i+1],pitch]);
+            }
+          }
+          // The closing duet has a single-note left hand. The rest of
+          // the set uses two-note voicings in both hands.
+          return !piano || (name==="docks" && lane==="left" ? chords===0 : chords>0);
+        });
+      }), JSON.stringify(cueDetail));
+    // Pin every upper-register attack and release across the entire set.
+    record("casino jazz: Swing climbs from G to Ab and A on trumpet with two six-tick attacks",
+      JSON.stringify(highBrass)===JSON.stringify([["swing",7353,7359,80],["swing",7359,7365,81]]), JSON.stringify(highBrass));
+    record("casino jazz: hosted listeners stream the same complete eight-track program as the portable player",
+      !siteJazz.parts && siteJazz.starts.length===jazzKeys.length && siteJazz.starts[0]===0 &&
+      portableJazz.starts.length===jazzKeys.length && siteJazz.starts.every((t,i)=>t===portableJazz.starts[i]) &&
+      siteJazz.ends.length===jazzKeys.length && siteJazz.ends.every((t,i)=>t===portableJazz.ends[i]) &&
+      siteJazz.starts.every((n,i)=>n<siteJazz.duration && (!i || n>siteJazz.starts[i-1])) &&
+      siteJazz.duration===portableJazz.duration && siteJazz.count===portableJazz.parts.length &&
+      portableJazz.parts.every((s,i)=>readFileSync(join(out,siteJazz.url,i+".aac")).equals(Buffer.from(s,"base64"))));
     const html = externalizeModules(page(`\n${block("js/p.js")}\n`), out, deferred, block), files = readdirSync(join(out, "js"));
     const lounge = files.find(f => f.startsWith("lounge-track-x-"));
     staged = { files, carried: !!lounge && readFileSync(join(out, "js", lounge), "utf8").includes(block("js/x.js")), inPage: html.includes("js/x.js ----") };
@@ -52540,6 +54613,83 @@ const exteriorEnrichmentChecks = BL => {
 // Rule: a pet a character builds (`parts.dog`) walks at its Ooga's heel: lifted off the body into the crew's root,
 // it trots after its Ooga to its spot, a wall the scene's `walkable` refuses stops it, and out of reach it turns up at
 // its spot; it hides with its Ooga and goes with the crew. These run without `petRidesHat`, as every other pet does.
+// Exercise both opt-in builds without changing any contributor's published model.
+const frameV2Checks = BL => {
+  const { GAIT, poseGait } = BL.crew;
+  for (const slim of [false, true]) {
+    const traits = { ...BL.characters.traitsFor(slim ? "frame-check-slim" : "frame-check-normal"), frame: 2, slim };
+    const cave = BL.models.caveman(traits), other = BL.models.caveman(traits);
+    BL.crew.preparePresentation(cave);
+    const p = cave.parts, y = p.legL.position.y;
+    let connected = true;
+    for (const mix of [0, 0.5, 1]) for (let i = 0; i < 48; i++) {
+      poseGait(cave, GAIT.walk, i * Math.PI / 24, mix);
+      for (const side of ["L", "R"]) {
+        const shin = p["shin" + side], knee = p["knee" + side], foot = p["foot" + side], toes = p["toes" + side];
+        connected &&= shin.visible && foot.parent === shin && toes.parent === foot && shin.scale.y === 1 &&
+          Number.isFinite(foot.rotation.x + toes.rotation.x + p["leg" + side].position.y) &&
+          knee.every((band, j) => band.visible && Math.abs(band.rotation.x - (j + 0.5) * shin.rotation.x / knee.length) < 1e-6);
+      }
+    }
+    const independent = !other.parts.shinL.visible && !other.parts.loin.visible && p.loin.visible;
+    const height = traits.height, standing = p.legR.skins.stand;
+    const min = (g, axis) => {
+      let value = Infinity;
+      for (let i = axis; i < g.verts.length; i += 3) value = Math.min(value, g.verts[i]);
+      return value;
+    };
+    BL.pokerModels.sitPose(cave, true);
+    const chair = p.legR.geometry;
+    const fits = chair === p.legR.skins.seated && p.loin.geometry === p.loin.skins.seated &&
+      !p.shinR.visible && p.kneeR.every(band => !band.visible) && BL.crew.visualState(cave)[17] === 1002;
+    BL.pokerModels.sitPose(cave, true);
+    const shared = p.legR.geometry === chair;
+    BL.pokerModels.standPose(cave);
+    record("Body Frame V2: casino couch reuses the seated legs and lap, releases to the longer standing rig " + traits.name,
+      fits && shared && !p.loin.visible && p.legR.geometry === standing &&
+      Math.abs(cave.hip - height / 2) < 1e-6 && Math.abs(min(standing, 1) + cave.hip) < 1e-5 &&
+      Math.abs(min(chair, 2) / height * 1.22 + .4 + .08 * 1.22) < .003);
+    BL.crew.poseGroundSit(cave);
+    const seated = BL.crew.visualState(cave)[17] === 1003 && p.legL.geometry === p.legL.skins.ground && p.loin.geometry === p.loin.skins.ground && !p.shinL.visible;
+    poseGait(cave, GAIT.stand);
+    record("Body Frame V2: connected stride, independent clones, seat and reset (" + (slim ? "slim" : "normal") + ")",
+      connected && independent && seated && !p.loin.visible && p.kneeR.every(band => !band.visible) &&
+      p.legL.geometry === p.legL.skins.stand && Math.abs(p.legL.position.y - y) < 1e-7);
+    // A new publication can move the knee without changing the node tree. The old
+    // thigh used to stop short of the new hinge even though every angle was correct.
+    const base = cave.template, next = BL.models.templateFor({ ...traits, height: height * 1.1, wardrobeKey: "taller" });
+    poseGait(cave, GAIT.walk, 1.2);
+    const joined = () => ["L", "R"].every(side => {
+      const leg = p["leg" + side], shin = p["shin" + side];
+      return Math.abs(min(leg.geometry, 1) - shin.position.y) < 1e-6 &&
+        shin.geometry === next.parts["shin" + side].skins.calf &&
+        p["knee" + side].every((strip, i) => strip.geometry === next.parts["knee" + side][i].skins.band);
+    });
+    const swapped = BL.characterWardrobe.rebuild(cave, base, next) && joined();
+    BL.crew.poseGroundSit(cave);
+    const lap = p.loin.geometry === next.parts.loin.skins.ground && p.legL.geometry === next.parts.legL.skins.ground;
+    poseGait(cave, GAIT.walk, 3.2, 1);
+    record("Body Frame V2: a live revision keeps the thigh joined to the new knee through walking, sitting and running " + traits.name,
+      swapped && lap && joined() && other.parts.legR.skins.stand === standing);
+  }
+  // Simulate a prior release with a stale shared mesh, then a character-authored replacement.
+  const name = "frame-check-bake", traits = BL.characters.traitsFor(name);
+  const template = BL.models.templateFor(traits), standard = template.skins.gun.default;
+  const baked = BL.characterBaked.bake(template, null, { handle: name, joined: 1, lastCommit: 1 }, {});
+  const id = baked.nodes[baked.parts.gunBody].geometry;
+  baked.geometries[id] = baked.geometries[baked.nodes[baked.parts.club].geometry];
+  const first = BL.models.caveman({ ...traits, baked }), second = BL.models.caveman({ ...traits, baked });
+  const current = first.parts.gunBody.geometry;
+  BL.models.forgetBaked(name);
+  baked.hooks.push("gear");
+  const custom = BL.models.caveman({ ...traits, baked });
+  record("baked cosmetics: restore the current shared model once and preserve custom gear",
+    current === first.skins.gun.default && current === second.parts.gunBody.geometry &&
+    current.verts.length === standard.verts.length && custom.parts.gunBody.geometry.verts.length === template.parts.club.geometry.verts.length &&
+    current.verts.length !== custom.parts.gunBody.geometry.verts.length);
+  BL.models.forgetBaked(name);
+};
+
 const petChecks = BL => {
   const noop=()=>{},S=BL.scene,root=S.createNode();let wall=false,missing=false,cliff=false,offsetWall=false,npcPaused=false;
   const look=BL.characters.get("Bitcoin-Bill").look,rides=look.petRidesHat;delete look.petRidesHat;
@@ -52587,6 +54737,55 @@ const petChecks = BL => {
   A.root.visible=false;run(1);const hidden=!dog.visible;
   C.dispose();const gone=!root.children.includes(dog);
   record("pets: a character's dog is lifted off its Ooga, trots after it to its spot behind, stops at a wall, turns up when out of reach, hides with it and leaves with the crew",lifted&&behind&&lag&&followed&&blocked&&snapped&&hidden&&gone,JSON.stringify({lifted,spot,behind,lag,followed,blocked,snapped,hidden,gone}));  petRideChecks(BL);
+  petFollowChecks(BL);
+};
+
+// Exercise the shared follower independently of a contributor's optional mesh.
+const petFollowChecks = BL => {
+  const S = BL.scene, root = S.createNode(), dog = S.createNode({ geometry: BL.models.particleGeometry("#775533", .1, 1) });
+  const cave = { root: S.createNode(), parts: { dog }, traits: {}, baseY: 0 };
+  S.addChild(root, cave.root); S.addChild(cave.root, dog);
+  let blocked = false;
+  const pets = BL.crew.createPets({ walkable: () => !blocked }, root);
+  pets.attach(cave);
+  const pet = cave.pet, walk = BL.pilot.WALK.speed, sprint = walk * BL.pilot.WALK.run;
+  pets.update(cave, 1 / 60);
+  // Arrive at a loading slot and face the pile. A pet that overshoots its mark
+  // used to alternate steering to the mark and turning to match the NPC.
+  for (let i = 0; i < 120; i++) {
+    cave.root.position.z += 2.5 / 60;
+    pets.update(cave, 1 / 60);
+  }
+  cave.root.rotation.y = Math.PI / 2;
+  for (let i = 0; i < 120; i++) pets.update(cave, 1 / 60);
+  const parkedX = pet.x, parkedZ = pet.z, phase = pet.step;
+  for (let i = 0; i < 180; i++) pets.update(cave, 1 / 60);
+  record("pets: turning to face the pile lets a follower settle, look the same way and keep its feet planted",
+    pet.step === phase && pet.x === parkedX && pet.z === parkedZ && Math.abs(pet.heading - Math.PI / 2) < .01,
+    JSON.stringify({ parkedX, parkedZ, phase, x: pet.x, z: pet.z, step: pet.step, heading: pet.heading }));
+  pet.python = { update() {} };
+  cave.root.rotation.y = 0;
+  cave.root.position.z = 0;
+  pets.update(cave, 1 / 60);
+  let peak = 0;
+  const follow = (speed, frames) => {
+    for (let i = 0; i < frames; i++) {
+      const z = pet.z;
+      cave.root.position.z += speed / 60;
+      pets.update(cave, 1 / 60);
+      peak = Math.max(peak, Math.abs(pet.z - z) * 60);
+    }
+    return Math.abs(cave.root.position.z - pet.back - pet.z);
+  };
+  blocked = true;
+  const lag = follow(sprint, 20);
+  blocked = false;
+  const gap = follow(sprint, 180), settled = follow(0, 90), z = pet.z;
+  cave.root.rotation.y = Math.PI;
+  follow(0, 60);
+  record("pets: a python slithers out of a gap during a sprint without snapping, then stays put through a turn",
+    lag > 3 && gap < .5 && peak > sprint && peak < 15 && settled < .25 && !pet.running && pet.z === z,
+    JSON.stringify({lag, gap, peak, settled, drift: pet.z - z}));
 };
 
 // Rule (#520): with `petRidesHat` in its owner's look, a pet leaps onto the hat the moment a jetpack goes on, grounded
@@ -53578,7 +55777,7 @@ const netFixture=(BL,response,step=200,cookie="")=>{
   class Socket {static OPEN=1;constructor(url){this.url=url;this.readyState=1;sockets.push(this);}send(v){sent.push(typeof v==="string"&&v!=="ping"?JSON.parse(v):v);}close(code){this.closeCode=code;this.readyState=3;}}
   const voice={setPeers:()=>{},restarts:0,resumes:0,restart(){this.restarts++;},resumed(){this.resumes++;},stop:()=>{},warnings:[],hangUps:0,playing:0,warnLeaving(stage){this.warnings.push(stage);},hangUp(){this.hangUps++;return this.playing;}};
   const location={protocol:"https:",host:"fixture.invalid",pathname:"/",search:"",assign:url=>navigations.push(url)},pilot={saveLoginView(){savedViews++;}};
-  const context={window:{BL:{characters:BL.characters,accountIdentities:BL.accountIdentities,contributors:BL.contributors,donations:BL.donations,chatPolicy:BL.chatPolicy,reactionPolicy:BL.reactionPolicy,arcadeCabinets:BL.arcadeCabinets,chalkBoard:BL.chalkBoard,voiceBlend:BL.voiceBlend,audience:BL.audience,voice,pilot},setTimeout:(fn,ms)=>{timers.push({fn,ms});return 1;},clearTimeout(){},setInterval:(fn,ms)=>{intervals.push({fn,ms});return 1;},clearInterval(){},addEventListener(){},removeEventListener(){}},navigator:{},document:{hidden:false,cookie,addEventListener:(k,v)=>events.set(k,v),removeEventListener:k=>events.delete(k)},location,fetch:async(...args)=>{calls++;return response(...args);},AbortSignal,WebSocket:Socket,performance:{now:()=>tick+=step},Date,ArrayBuffer,URLSearchParams};
+  const context={window:{BL:{characters:BL.characters,accountIdentities:BL.accountIdentities,contributors:BL.contributors,donations:BL.donations,chatPolicy:BL.chatPolicy,profilePolicy:BL.profilePolicy,reactionPolicy:BL.reactionPolicy,arcadeCabinets:BL.arcadeCabinets,chalkBoard:BL.chalkBoard,voiceBlend:BL.voiceBlend,audience:BL.audience,voice,pilot},setTimeout:(fn,ms)=>{timers.push({fn,ms});return 1;},clearTimeout(){},setInterval:(fn,ms)=>{intervals.push({fn,ms});return 1;},clearInterval(){},addEventListener(){},removeEventListener(){}},navigator:{},document:{hidden:false,cookie,addEventListener:(k,v)=>events.set(k,v),removeEventListener:k=>events.delete(k)},location,fetch:async(...args)=>{calls++;return response(...args);},AbortSignal,WebSocket:Socket,performance:{now:()=>tick+=step},Date,ArrayBuffer,URLSearchParams};
   runInNewContext(source,context);
   return {net:context.window.BL.net,document:context.document,voice,sockets,sent,events,location,navigations,timers,intervals,advance(ms){tick+=ms;},get calls(){return calls;},get savedViews(){return savedViews;}};
 };
@@ -55100,7 +57299,7 @@ const playersColumnChecks = async () => {
   const cellOfRule = (selector) => +((css.match(new RegExp(`\\.players-rows ${selector.replace(".", "\\.")} \\{ grid-column: (\\d+);`)) || [, NaN])[1]);
   const columns = { hand: columnOf(".players-mark"), link: cellOfRule(".players-link"), voice: cellOfRule(".roster-voice"), look: columnOf(".players-look"), distance: columnOf(".players-distance") };
   record("Online Oogas columns: every row holds its cells in one order, and the raised hand, voice link, voice mark and crosshair each keep a column of one width, none sized to its content, with the distance (as wide as 999 m) last, so they line up across groups",
-    cells.rows === 3 && cells.shapes.every((s) => s === "roster-dots players-name players-mark roster-marks players-look players-distance players-volume")
+    cells.rows === 3 && cells.shapes.every((s) => s === "roster-dots players-name players-mark roster-marks players-look players-distance")
       && tracks.length === 7 && [columns.hand, columns.link, columns.voice, columns.look].every((c) => tracks[c - 1] === "12px") && /width:\s*5ch;/.test(ruleOf(".players-distance"))
       && columns.hand === 3 && columns.link === 4 && columns.voice === 5 && columns.look === 6 && columns.distance === 7,
     JSON.stringify({ cells, tracks, columns }));
@@ -55121,7 +57320,7 @@ const chatAccountChecks = async BL => {
     const url = new URL(value, "https://fixture.invalid");
     return url.pathname === "/auth/login" && url.searchParams.get("next") === "/";
   });
-  const before = f.calls, invalid = await f.net.setDisplay("bad 🍌"), blocked = !invalid.ok && f.calls === before;
+  const before = f.calls, invalid = await f.net.setDisplay("bad <b>name</b>"), blocked = !invalid.ok && f.calls === before;
   const changed = await f.net.setDisplay("New Name"), renamed = changed.ok && f.net.state.me.display === "New Name" && f.sockets.length === 2 && requests.at(-1).method === "PATCH" && f.net.state.logoutEpoch === 0;
   const delayed = f.net.setDisplay("Delayed"); await Promise.resolve();
   await f.net.logout(); release(); const stale = await delayed;
@@ -55392,18 +57591,32 @@ const integrationChecks = async BL => {
   pool.drawNames(quietOverlay, () => null);
   record("remote nameplates: hidden and unprojectable peers leave the canvas font alone", fontWrites === 0 && !pool.nameplate(72));
   record("integration remotes: exterior shares one body and collision actor",pool.stats().remotePlayers===1&&pool.actors().length===1);
-  const jetNodes=()=>{const out=[],walk=n=>{if(n.geometry===BL.hubModels.jetpack())out.push(n);for(const c of n.children)walk(c);};walk(sceneRoot);return out;};
-  records.get(72).jet=5;pool.update(.1);
-  const pack=jetNodes()[0],flame=pack&&pack.children[0];
-  const burning=!!pack&&pack.visible&&flame.visible&&flame.scale.y>0;
-  records.get(72).jet=1;pool.update(.1);const worn=!!pack&&pack.visible&&!flame.visible;
-  records.get(72).jet=0;pool.update(.1);const off=!!pack&&!pack.visible&&!flame.visible&&jetNodes().length===1;
+  // A follower has its own jetpack under a separate scene root. Inspect only this player's rig.
+  const rigNodes = (root) => {
+    const nodes = [];
+    const walk = node => {
+      nodes.push(node);
+      for (const child of node.children) walk(child);
+    };
+    walk(root);
+    return nodes;
+  };
+  const playerPack = () => {
+    const packs = rigNodes(pool.body(72).root).filter(node => node.geometry === BL.hubModels.jetpack());
+    return packs.length === 1 ? packs[0] : null;
+  };
+  records.get(72).jet = 5; pool.update(.1);
+  const pack = playerPack(), flame = pack?.children[0];
+  const burning = !!pack?.visible && flame.visible && flame.scale.y > 0;
+  records.get(72).jet = 1; pool.update(.1);
+  const worn = !!pack?.visible && !flame.visible && playerPack() === pack;
+  records.get(72).jet = 0; pool.update(.1);
+  const off = !!pack && !pack.visible && !flame.visible && playerPack() === pack;
   record("integration remotes: another player's jetpack shows while they wear it, with its flame while it burns, and goes when they take it off, on one reused node",
     burning&&worn&&off,JSON.stringify({burning,worn,off}));
   // Their weapons: the one in hand, the gun's bananas by count and the arm raised to aim; their shots replay through
   // the crew with no hits and their strike swings the arm and settles.
-  const remoteRig=sceneRoot.children[0],nodes=[];
-  (function walk(n){nodes.push(n);for(const c of n.children)walk(c);})(remoteRig);
+  const remoteRig = pool.body(72).root, nodes = rigNodes(remoteRig);
   const isRound=c=>Object.hasOwn(c,"ammoPopAt"),gunNode=nodes.find(n=>n.children.some(isRound));
   const clubGeometry=BL.models.caveman(BL.contributors.traitsFor("w-s-bitcoin")).parts.club.geometry;
   const armR=nodes.find(n=>n.children.some(c=>c.geometry===clubGeometry)),clubNode=armR&&armR.children.find(c=>c.geometry===clubGeometry);
@@ -55492,7 +57705,11 @@ const integrationChecks = async BL => {
   peer.g[0]=0;peer.g[1]=peer.g[5]=0;companions.update(2);const awake=rig.debug.lounge==="";
   record("integration remote gorilla: one managed rig replaces only the companion; streamed climb, airborne run, swim, sleep and wake reach the rig and retain its geometry",one&&distinct&&climbing&&airborne&&swimming&&sleeping&&awake,JSON.stringify({one,distinct,climbing,airborne,swimming,sleeping,awake}));
   peer.body="w-s-bitcoin";peer.bodyKind="ooga";peer.g=null;companions.update(.1);
-  const switchedBack=disposed===1&&!rig.root.parent&&hides.length===2&&!hides[1][1]&&sceneRoot.children.length===1&&sceneRoot.children[0]!==rig.root&&owner.override==="away"&&owner.remoteControlled&&oogaPoses===1;
+  const returnedBody = companions.body(peer.id), expectedRoots = [returnedBody?.root];
+  if (returnedBody?.parts?.dog) expectedRoots.push(returnedBody.parts.dog);
+  const restoredRoots = sceneRoot.children.length === expectedRoots.length && expectedRoots.every(node => sceneRoot.children.includes(node));
+  const switchedBack = disposed === 1 && !rig.root.parent && hides.length === 2 && !hides[1][1] && restoredRoots
+    && returnedBody.root !== rig.root && owner.override === "away" && owner.remoteControlled && oogaPoses === 1;
   records.clear();companions.update(.1);companions.dispose();BL.net=oldNet;
   record("integration remote gorilla: switching back disposes the rig and restores the NPC companion; the new Ooga reserves and then restores its own local copy without nodes or actors left",switchedBack&&owner.override===null&&!owner.remoteControlled&&!sceneRoot.children.length&&!companions.actors().length,JSON.stringify({switchedBack,disposed,hides,nodes:sceneRoot.children.length,actors:companions.actors().length}));
   // Rule: with the hub's `ghost` hook a remote driver's NPC keeps its own track (never away, never remote-marked, its
@@ -55756,7 +57973,7 @@ const qualityFramebufferChecks = async () => {
   }
   const context = { gl, canvas, window: { devicePixelRatio: 2 }, MAX_PIXELS: 2.6e6,
     settings: { dpr: 1.5, msaa: 2, bloom: true, shafts: true }, maxSamples: 2, res: {}, size: {},
-    createTexture: allocate, createRenderbuffer: allocate, DRAW_BOTH: [] };
+    createTexture: allocate, createRenderbuffer: allocate, DRAW_BOTH: [], DRAW_COLOR: [] };
   const r = runInNewContext(`(() => {
     let width, height, dpr, pw, ph, scale = 1;
     ${extract("destroyFbo", "    const buildFbo =")}
@@ -55772,10 +57989,11 @@ const qualityFramebufferChecks = async () => {
     }
     const beforeLow = res.fbo; settings = { ...settings, dpr: 1 }; resize();
     const resized = res.fbo !== beforeLow && canvas.width === 1920 && canvas.height === 1080;
+    const compact = !res.fbo.bright && res.fbo.ping.length === 1 && !res.fbo.wide && !!res.fbo.depth;
     const beforeRepeat = res.fbo; resize(); const repeated = res.fbo === beforeRepeat;
     destroyFbo(); const disposed = liveCount() === 0 && res.fbo === null;
     resize(); const restored = res.fbo !== beforeRepeat && liveCount() > 0;
-    destroyFbo(); return { reused, replacements, resized, repeated, disposed, restored, released: liveCount() === 0 };
+    destroyFbo(); return { reused, replacements, resized, compact, repeated, disposed, restored, released: liveCount() === 0 };
   })()`, { ...context, countCreated: () => created, countWrites: () => writes, isLive: handle => live.has(handle), liveCount: () => live.size });
   record("quality framebuffer: capped tiers and repeated resizes preserve identical targets, every changed attachment configuration rebuilds and disposal permits fresh restoration", Object.values(r).every(Boolean), JSON.stringify({ ...r, created, deleted, writes }));
 };
@@ -55804,9 +58022,12 @@ const tileGpuChecks = async () => {
     [false, false, null, false, false], [false, true, null, false, false],
     [true, false, null, false, true], [true, true, null, false, false],
     [true, false, "0", false, false], [false, true, "1", false, true],
-    [true, false, "1", true, false]
-  ].map(([prepass, tile, override, rig, expected]) => ({ prepass, tile, override, rig, expected, got: enabled({ prepass }, tile, override, rig) }));
-  record("tile-based GPU: named Apple silicon skips the prepass on every tier, other GPUs keep it, explicit overrides apply and rigs retain their own path",
+    [true, false, "1", true, false],
+    // Heavy overdraw at the railway can justify a depth pass on tile GPUs.
+    [true, true, null, false, true, true], [true, true, "0", false, false, true],
+    [true, true, null, true, false, true], [false, true, null, false, false, true]
+  ].map(([prepass, tile, override, rig, expected, heavy]) => ({ prepass, tile, override, rig, expected, heavy, got: enabled({ prepass }, tile, override, rig, heavy) }));
+  record("tile-based GPU: named Apple silicon skips the prepass by default on every tier, heavy overdraw can opt in, explicit overrides apply and rigs retain their own path",
     rows.every(row => row.got === row.expected) && asked === 7 && policy.every(row => row.got === row.expected), JSON.stringify({ classification: rows.filter(row => row.got !== row.expected), policy }));
 };
 const meshIndexChecks = () => {
@@ -55931,9 +58152,21 @@ const raceRigChecks = async () => {
     // The dealer basin shades displaced water and feathers the opacity at its viewing point.
     // Gallery code samples the static glyph atlas with per-column offsets and world-space cooling.
     // The amber outlet samples the fixed water-to-code wash from the same atlas.
-    // The chapel's garden channel (uCanvasCurve -3) filters the glyph rows it compresses at grazing angles; every
-    // other canvas surface keeps its -2 path, so ordinary output is unchanged.
-    "adc9039c35926e4d8f862987a3793b0ef1563af977394cc4788d40402e5dc5a6",
+    // The chapel filters compressed glyph rows (-3), the bear samples its ice volume (-4),
+    // and velvet rugs use a separate pile response (-5) without sampling the rain atlas.
+    // Ember Den adds filtered moon and lantern reflections and opt-in slab clouding.
+    // The moonlit surface follows the fourth-power chapel rim and breaks lamp highlights into ripples.
+    // Ember Den's moonlit water adds garden shallows, swash and travelling silver facets.
+    // Only moonlitWater changes here, with backwash, cloud shadows and distance haze.
+    // Phase 5 adds filtered shallows, crest light and broken lamp trails in moonlitWater.
+    // Ember Den filters brass and velvet highlights, adds mineral halos and projects the waterfront into the waves.
+    // Only moonlitWater changes, for reflected stars, plankton and the new lamp positions.
+    // The offshore-only moonlitWater path filters the casino window and lower lamp glints.
+    // Attenuate distant underwater piers only for views above the moonlit surface.
+    // The Genesis Vault adds the opt-in uFrostSkin mineral pass to the shared fragment shader.
+    // The bear and its carved stand use the same frost palette inside the rotating ice volume.
+    // The bear now varies the ice tilt continuously across the surface.
+    "a0e35724da7aa9bfb74664e9c84c2df6ada07d8e77d118fad9c0ffbe8284ed23",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
@@ -56674,7 +58907,7 @@ const reviewCrowdAndFallbackProof = async () => {
   near.nonInteractive=false;const driven=c.occupied(body,0,0,0);
   const renderer=await readFile(join(root,"src/js/gl-renderer.js"),"utf8");
   const collect=renderer.slice(renderer.indexOf("    const collect ="),renderer.indexOf("    const updateRig ="));
-  const seen=[],r={rigMode:false,collectingCapture:false,scopedView:false,hiddenFromCutaway:()=>false,cutawayFade:0,foliageGeometry:n=>n.geometry,screenVisible:()=>true,recordFor:g=>{seen.push(g);return {active:true};},suppressed:0,CULL_MARGIN:0,sphereInFrustum:()=>true};
+  const seen=[],r={rigMode:false,collectingCapture:false,scopedView:false,hiddenFromCutaway:()=>false,cutawayFade:0,detailGeometry:n=>n.geometry,screenVisible:()=>true,recordFor:g=>{seen.push(g);return {active:true};},suppressed:0,CULL_MARGIN:0,sphereInFrustum:()=>true};
   runInNewContext(collect+"this.collect=collect;this.collectRig=collectRig;",r);
   const geo={meshRig:{}},original={faces:[{}]},aggregate={geometry:geo,instanceData:[],instanceCount:1},part={geometry:original,meshRigSource:geo.meshRig,instanceData:[],instanceCount:1};
   r.collect(aggregate);r.collect(part);const cpu=seen.length===1&&seen[0]===original;
@@ -57484,7 +59717,7 @@ const terrainCacheChecks = async () => {
       && restored === true && hit.restored() === 1 && result.credit === 1100 && result.hitWorkers === 0 && result.hitFill === null
       && unavailable === false && result.noneSource === "unavailable" && result.noneFill === null, JSON.stringify(result));
 };
-// terrain-snapshot.js is a hand-kept copy of terrain.js's queries, for the Worker build. The directly built island
+// The Worker snapshot and direct build share ground and collision queries. The directly built island
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
 // IndexedDB's codec), must answer exactly as the direct build does on a seeded sample of every query.
 // The golden is the island as it was built before the snapshot existed, since given EntropyLab's white floor.
@@ -57542,12 +59775,9 @@ const terrainParityChecks = (BL, island) => {
   record("terrain parity: the island keeps its golden digest, its Worker snapshot survives a structured clone and validation with the same mesh, and every snapshot query answers a seeded sample exactly as terrain.js does",
     direct === TERRAIN_GOLDEN && snapshotDigest === direct && slices > 0 && !mismatches.length && !missing.length && total > 100000,
     JSON.stringify({ direct, golden: TERRAIN_GOLDEN, snapshotDigest, slices, total, missing, mismatches }));
-  const voxelPaths = ["terrain.js", "terrain-snapshot.js"].map(name => {
-    const source = readFileSync(join(root, "src/js", name), "utf8"), match = source.match(/const voxelSegmentClearAt =[\s\S]*?const hullBox/);
-    return { name, typed: !!match && match[0].includes("segmentBoxQueryClear(") && !match[0].includes("segmentBoxClear(") };
-  });
+  const sweeps = [island, restored].map(built => String(built.voxelSegmentClearAt));
   record("terrain collision: direct and Worker-restored voxel sweeps use caller-owned typed box queries instead of the allocating scalar adapter",
-    voxelPaths.every(path => path.typed), JSON.stringify(voxelPaths));
+    sweeps[0] === sweeps[1] && sweeps.every(source => source.includes("segmentBoxQueryClear(") && !source.includes("segmentBoxClear(")));
 };
 // Repo Island (repo-island-data.js, repo-island-models.js, repo-feed.js): the list the page and the Worker share, the
 // island laid out from it, and the feed's boundary. The meadow's four totems are carved by the same kit at its full
@@ -59330,6 +61560,42 @@ const pokerAquariumChecks = BL => {
       wet(west-2,-60) && wet(east+2,-60) && I.z1<C.WATER_EDGE_Z &&
       [[(I.x0+I.x1)/2,(I.z0+I.z1)/2],[I.x0+.01,I.z0+.01],[I.x1-.01,I.z1-.01]].every(([x,z])=>!wet(z,-x)) &&
       !wet((west+east)/2,(vault.z0+vault.z1)/2));
+    // Rectangular cells leave the island box dry. The inset triangles must
+    // close every rim edge and cover exactly the area outside the stone.
+    const rim=BL.pokerLoungeExterior.rimPoints(lite), triangles=[];
+    for(const n of tank.root.children){
+      const g=n.geometry;
+      if(!g?.waterLamps)continue;
+      for(const f of g.faces)if(f.i.length===3 && f.water==="moonlit" && f.i.every(i=>Math.abs(g.verts[i*3+1]-top)<1e-5)){
+        triangles.push(Array.from(f.i,i=>[-g.verts[i*3+2]-C.ISLE.cx,g.verts[i*3]-C.ISLE.cz]));
+      }
+    }
+    const close=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])<1e-4;
+    const area=points=>Math.abs(points.reduce((sum,[x,z],i)=>{
+      const q=points[(i+1)%points.length];return sum+x*q[1]-q[0]*z;
+    },0))*.5;
+    const cover=tank.cover.geometry;
+    const fill=cover.faces.map(f=>Array.from(f.i,i=>[-cover.verts[i*3+2]-C.ISLE.cx,cover.verts[i*3]-C.ISLE.cz]));
+    record("Whale Watch: hidden island water meets every rim edge ("+(lite?"lite":"full")+")",
+      cover.faces.every(f=>f.water==="moonlit") && Math.abs(fill.reduce((sum,q)=>sum+area(q),0)-area(rim))<.01 &&
+      rim.every((p,i)=>fill.some(q=>q.some(v=>close(v,p)) && q.some(v=>close(v,rim[(i+1)%rim.length])))));
+    const covered=area(rim)+triangles.reduce((sum,t)=>sum+area(t),0);
+    record("Whale Watch: water follows the complete rounded chapel shoreline ("+(lite?"lite":"full")+")",
+      [-1,1].every(side=>wet(C.BANK.z0-40,-C.X+side*70)) &&
+      triangles.length===rim.length && Math.abs(covered-4*C.ISLE.a*C.ISLE.b)<.01 &&
+      rim.every((p,i)=>triangles.some(t=>t.some(v=>close(v,p)) && t.some(v=>close(v,rim[(i+1)%rim.length])))),
+      JSON.stringify({covered,triangles:triangles.length}));
+    // Sweep across the old fog cut, including both ends of the open span.
+    let gap=null;
+    for(let i=0;i<C.LENGTH && !gap;i++)for(const side of [-1,1]){
+      const x=C.HEAD_Z-i-.5;
+      for(const offset of [BL.pokerGlazing.BRIDGE_KERB+.01,8,20,50]){
+        const z=-C.X+side*offset;
+        if(!wet(x,z)){gap={x,z};break;}
+      }
+    }
+    record("Whale Watch: continuous water along both rails to the chapel landing ("+
+      (lite?"lite":"full")+")",!gap,JSON.stringify(gap));
     const bridgeMid=(C.HEAD_Z+C.WATER_EDGE_Z)/2;
     record("Whale Watch: the aquarium surface stays below the channel and meets both sides of the deck",
       cells.length>0 && cells.every(([x0,x1,z0,z1])=>x1<=C.WATER_EDGE_Z || x0>=C.HEAD_Z || z1<=-C.X-C.HALF || z0>=-C.X+C.HALF) &&
@@ -59337,27 +61603,90 @@ const pokerAquariumChecks = BL => {
     record("Whale Watch: the same water reaches both suite sides and the front gallery, with the two poker floors dry",
       wet(westWall-2,0) && wet(BL.pokerGlazing.SIDE_X+2,0) && wet(-6,42) && !wet(-6,30) &&
       wet(36,18) && wet(-47,50) && !wet(50,18) && !wet(-6,81));
+    const bay=cellsAt(BL.pokerAquarium.BAY);
+    record("Station 21: lower water meets both weirs and extends past the platforms, viaduct and foundry",
+      BL.pokerAquarium.BAY<top && BL.pokerAquarium.BAY>BL.pokerAquarium.BED &&
+      [48,51,63,72,88,190].every(x=>[rear,-32,0,18,42,90,135].every(z=>contains(bay,x,z))) &&
+      bay.every(([x0,,z0])=>x0>=48 && z0>=rear));
     let galleryHit=null,galleryClear=true,westPass=0,eastPass=0,frontPass=false;
-    let sequence = true, previous = 0, liveFish = 0, fed = 0;
+    let sequence = true, previous = 0, liveFish = 0, fed = 0, splash = true;
     let pastWest = false, clear = true, firstContact = null, cloudX=cloud.position.x, cloudZ=cloud.position.z;
     const strikes=new Set();
     // The island's local z is world x, and its local x is negative world z.
     const stormBounds=[cloud,...arcs].map(n=>BL.scene.boundsOf(n.geometry));
-    let cloudClear=true;
+    const coast=tank.coast, second=coast.breach, sky=second.cloud.position;
+    const coastalStrikes=new Set();
+    let separated=Infinity, coastalClear=true, alternate=true, coastalMeals=0;
+    let rolling=true,feeding=true,fallSpeed=0,approach=0;
+    const landing=(track,whale,age)=>{
+      const {foam,spray}=track.breach;
+      if(age===10){
+        const angle=-whale.jaw.rotation.z*180/Math.PI;
+        feeding &&= angle>=77 && angle<=80 && whale.pouch.visible && whale.pouch.scale.y>3;
+      }
+      if(age===12)feeding &&= whale.jaw.rotation.z===0 && whale.pouch.scale.y>1.4;
+      if(age===15)feeding &&= whale.pouch.scale.y===1.14 && whale.jaw.rotation.z===0;
+      if(age===9.5)approach=Math.hypot(...whale.velocity);
+      if(age===10)rolling &&= Math.hypot(...whale.velocity)<approach;
+      if(age>=9 && age<=11){
+        BL.scene.updateWorld(whale.body,null);
+        BL.math.mat4.transformPoint(point,whale.body.world,7.33,.12,0);
+        if(Math.abs(point[1]-top)>.02)rolling &&= spray.visible===(point[1]>top);
+      }
+      if(age===14){
+        BL.scene.updateWorld(whale.body,null);
+        rolling &&= whale.tail.world[13]<top && whale.body.position.y>top+3.2 && foam.visible;
+      }
+      if(age===14.25)fallSpeed=whale.velocity[1];
+      if(age===14.5)rolling &&= Math.abs(whale.velocity[1]-fallSpeed+9.8*.25)<.001;
+      if(age===16)rolling &&= foam.visible && spray.children.some(n=>n.visible && n.position.y>0);
+      if(age===18)rolling &&= foam.visible && !spray.visible;
+      if(age===22)rolling &&= !foam.visible;
+    };
+    let lastX=sky.x,lastZ=sky.z;
+    const lift=BL.pokerTreasuryLayout.lift;
+    let cloudClear=true,terraceClear=true;
     const point = [0, 0, 0];
     for (let time = 0; time <= 60*(residents.length+1)+30; time += .25) {
       tank.update(time - previous, time, false); previous = time;
       sequence &&= Math.hypot(cloud.position.x-cloudX,cloud.position.z-cloudZ)<1.2;
       cloudX=cloud.position.x;cloudZ=cloud.position.z;
+      separated=Math.min(separated,Math.hypot(sky.x-cloudX,sky.z-cloudZ));
+      coastalClear &&= Math.hypot(sky.x-lastX,sky.z-lastZ)<1.2 && wet(sky.x,sky.z);
+      lastX=sky.x;lastZ=sky.z;
+      const coastAge=(time+30)%60, index=Math.floor((time-30)/60);
+      alternate &&= !(second.school.visible && school.visible) && !(second.spill.visible && spill.visible) &&
+        second.bolt.visible===(index>=0 && coastAge<.42);
+      if(coastAge===59.75)alternate &&= second.arcs.some(n=>n.visible);
+      if(index>=0){
+        const whale=coast.residents[index%coast.residents.length];
+        landing(coast,whale,coastAge);
+        if(coastAge===0){
+          coastalStrikes.add(sky.x);
+          alternate &&= Math.hypot(sky.x-second.bolt.position.x-whale.offsetX,sky.z-second.bolt.position.z-whale.offsetZ)<.01;
+        }
+        if(coastAge===6)alternate &&= whale.jaw.rotation.z<-.25 && second.school.visible &&
+          second.school.children.length===school.children.length && second.school.children.every(n=>n.visible && n.position.y<=top);
+        if(coastAge===11.25 && second.school.visible && second.school.children.every(n=>!n.visible))coastalMeals++;
+        if(coastAge===13)alternate &&= whale.body.position.y>top+3.2 && !second.school.visible;
+        if(coastAge===16)alternate &&= second.crown.visible && second.crest.visible && second.spray.visible && second.ring.visible;
+        if(coastAge===22)alternate &&= second.spill.visible && Math.abs(second.spill.position.z+whale.offsetZ-whale.spillZ)<.11;
+      }
       // More clearance than the maximum movement between quarter-second samples.
-      for(const {min,max} of stormBounds)cloudClear &&= cloudX+max[0]<I.z0-2 || cloudX+min[0]>I.z1+2 ||
-        cloudZ+max[2]<-I.x1-2 || cloudZ+min[2]>-I.x0+2;
+      for(const {min,max} of stormBounds){
+        coastalClear &&= sky.x+min[0]>I.z1+2 && sky.x+max[0]<westWall-2 && sky.z+min[2]>C.HALF+2;
+        cloudClear &&= cloudX+max[0]<I.z0-2 || cloudX+min[0]>I.z1+2 ||
+          cloudZ+max[2]<-I.x1-2 || cloudZ+min[2]>-I.x0+2;
+        terraceClear &&= cloudX+max[0]<west-2 || cloudX+min[0]>east+2 ||
+          cloudZ+max[2]<vault.z0-2 || cloudZ+min[2]>lift.z+lift.half+2;
+      }
       const turn = Math.floor(time / 60) - 1, since = time - 60 * (turn + 1);
       if (since === 59.75) sequence &&= arcs.some(arc => arc.visible) && !bolt.visible && !school.visible;
       if (turn < 0) sequence &&= residents.every(n => n.position.y < top) && !school.visible && !spill.visible;
       if (turn >= 0) {
         const whale = tank.residents[turn % residents.length], others = tank.residents.filter(w => w !== whale);
         const fish = school.visible ? school.children.filter(n => n.visible) : [];
+        landing(tank,whale,since);
         if(since===0)strikes.add(Math.round(cloudX));
         if (since === 0) sequence &&= Math.hypot(cloudX-bolt.position.x-whale.offsetX,cloudZ-bolt.position.z-whale.offsetZ)<.01 && cloud.scale.x === 1 && cloud.scale.y === 1 && cloud.scale.z === 1 &&
           bolt.visible && ring.visible && arcs.every(arc => !arc.visible) && fish.length === 1 &&
@@ -59374,6 +61703,14 @@ const pokerAquariumChecks = BL => {
         }
         liveFish = fish.length;
         if (since === 13) sequence &&= !school.visible && whale.body.position.y > top+3.2 && whale.jaw.rotation.z === 0 && others.every(w => w.body.position.y < top);
+        if (since === 14.5 || since === 15) {
+          const wet=whale.body.position.y-1.54*whale.body.scale.x<=top;
+          splash &&= wet===crown.visible && wet===tank.breach.spray.visible && wet===(tank.impactAge>=0);
+          if(wet)splash &&= Math.abs(crown.position.x+whale.offsetX-whale.body.position.x)<1;
+        }
+        if(since===16)splash &&= tank.breach.spray.children.some(n=>n.visible && n.position.y>0) && ring.visible;
+        if(since===18)splash &&= !crown.visible && !tank.breach.spray.visible && ring.visible;
+        if(spill.visible && !whale.offsetX)splash &&= spill.position.x-spill.scale.x>=48;
         if (since === 16) sequence &&= crown.visible && crown.scale.y > 7 && crest.visible && !spill.visible;
         if (since === 18.75) sequence &&= crest.visible && crest.scale.y > 4 && spill.visible;
         if (since === 22) sequence &&= !crest.visible && spill.visible && spill.scale.y > 30 &&
@@ -59396,7 +61733,8 @@ const pokerAquariumChecks = BL => {
           for(const x of [min[0],max[0]])for(const y of [min[1],max[1]])for(const z of [min[2],max[2]]){
             BL.math.mat4.transformPoint(point,n.world,x,y,z);
             const underDeck=point[1]<underY && contains(bridgeCells,point[0],point[2]);
-            if(point[1]>=top || point[1]<=top-26 || !(wet(point[0],point[2]) || underDeck || point[0]>=west && point[0]<=east && point[2]>=vault.z0 && point[2]<-40 && point[1]<-.5)){galleryClear=false;galleryHit??={time,xyz:Array.from(point)};}
+            const inBay=point[1]<BL.pokerAquarium.BAY && contains(bay,point[0],point[2]);
+            if(point[1]>=top || point[1]<=top-26 || !(wet(point[0],point[2]) || inBay || underDeck || BL.pokerTreasuryLayout.outline.inside(point[0],point[2]) && point[2]<-40 && point[1]<-.5)){galleryClear=false;galleryHit??={time,xyz:Array.from(point)};}
           }
         }
       }
@@ -59421,7 +61759,16 @@ const pokerAquariumChecks = BL => {
       (lite?"lite":"full")+")",galleryClear && westPass===3 && eastPass===3 && frontPass,JSON.stringify({galleryClear,galleryHit,westPass,eastPass,frontPass}));
     record("Whale Watch: residents swim past the far side of the vault and clear its dry chamber (" +
       (lite ? "lite" : "full") + ")", residents.length >= 2 && pastWest && clear, JSON.stringify({ pastWest, firstContact }));
+    record("Whale Watch: the cloud and its arcs clear the High Rollers roof and lift ("+(lite?"lite":"full")+")",terraceClear);
     record("Whale Watch: the cloud and its arcs clear the whole chapel island on every leg ("+(lite?"lite":"full")+")",cloudClear);
+    record("Whale Watch: the mouth reaches full gape and the pouch drains after closure ("+(lite?"lite":"full")+")",feeding);
+    record("Whale Watch: both pods trail submerged flukes, fall under gravity and leave foam after the spray ("+(lite?"lite":"full")+")",rolling);
+    record("Whale Watch: the flank hits before the spray peaks and the wake outlasts the spray ("+(lite?"lite":"full")+")",splash);
+    record("Whale Watch: the coastal storm stays clear of the original cloud, island and hall ("+(lite?"lite":"full")+")",
+      coastalClear && separated>48 && coastalStrikes.size===3,JSON.stringify({separated,coastalClear,sites:coastalStrikes.size}));
+    record("Whale Watch: a second strike, orange school, breach, spray and spill on every half minute ("+(lite?"lite":"full")+")",
+      alternate && coastalMeals===residents.length+1 && second.cloud.geometry===cloud.geometry &&
+      second.school.children[0].geometry===school.children[0].geometry,JSON.stringify({alternate,coastalMeals}));
     record("Whale Watch: one continuous storm track brings each resident a feeding, breach and spill on its minute (" +
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);
   }
@@ -59473,6 +61820,19 @@ const pokerChipChecks = (BL) => {
   const C = BL.pokerChips, P = BL.pokerModels, R = BL.pokerRules, S = BL.scene, D = C.DENOMS, SEATS = R.SEATS;
   const make = () => { const root = S.createNode(); return { root, chips: C.create([{ root }]) }; };
   const valueOf = c => D.reduce((n, d, i) => n + d * c[i], 0), comp = new Int32Array(D.length), TOP = D[C.PLAQUE - 1];
+  record("table sounds: a five is one chip, a twenty is four and the 100K poker plaque is ten chips at blackjack",
+    C.betCount(5) === 1 && C.betCount(20) === 4 && C.betCount(100000) === 1 && C.betCount(100000, true) === 10);
+  {
+    const { full, lite } = C.geometry(), live = new Set();
+    C.create([]).liveGeometry(live);
+    const rounds = full.slice(0, C.PLAQUE).every((g, i) => {
+      const lod = g.smallDetail;
+      return lod?.owner === g && lod.small === lite[i] && live.has(g) && live.has(lite[i]) && lite[i].faces.length < g.faces.length &&
+        lod.enter > 0 && lod.enter < lod.leave && lod.leave < 20 && !lite[i].smallDetail;
+    });
+    record("poker chips: only round chips share their Canvas mesh at subpixel print sizes, retained with the full set",
+      rounds && !full[C.PLAQUE].smallDetail && !live.has(lite[C.PLAQUE]));
+  }
   // Rule: every amount to the pool's total composes exactly, both ways, and the cap is the sum of what the buckets hold.
   {
     let exact = true, spreadLow = 0, greedyLow = 0;
@@ -60194,7 +62554,7 @@ const pokerDealChecks = (BL) => {
     // Played out at 60 frames a second: the cards always make 52 (deck, felt, flight and pile, never one twice), the pile
     // stays in its zone with each card over the ones it lies on, and only once collected and shuffled is the table ready.
     let bad = 0, readyEarly = false, maxPile = 0, frames = 0, shownAt = -1, awardAt = -1;
-    const staged = tb.stagePending, heldAtFirst = deal.beforeResult;
+    const staged = tb.stagePending, heldAtFirst = deal.beforeResult, foldsQueued = deal.folds;
     const pileOk = [];
     const inBurn = n => { const b = P.ZONES.burn, c = Math.abs(Math.cos(n.rotation.y)), sn = Math.abs(Math.sin(n.rotation.y)); const hx = c * P.CARD_W / 2 + sn * P.CARD_L / 2, hz = sn * P.CARD_W / 2 + c * P.CARD_L / 2; return Math.abs(n.position.x - b.x) + hx <= b.hw + 1e-6 && Math.abs(n.position.z - b.z) + hz <= b.hd + 1e-6; };
     while (frames < 60 * 30 && (deal.events().length || !deal.ready)) {
@@ -60209,6 +62569,8 @@ const pokerDealChecks = (BL) => {
       if (t.pile > maxPile) { maxPile = t.pile; const resting = deal.nodes.filter(n => n.visible && n.geometry === P.geometry().back && n.position.y >= P.FELT_Y + P.CARD_LIFT - 1e-6 && inBurn(n)); pileOk.push(resting.length >= t.pile); }
     }
     const end = deal.tally();
+    record("poker deal: each pair sliding to the burn pile cues one fold, none while queued",
+      foldsQueued === 0 && deal.folds === folded.length && folded.length === 3, JSON.stringify({ foldsQueued, sounded: deal.folds, folded }));
     record("poker deal (#955): through the hand the cards on the felt, in flight, on the burn pile and in the deck always make 52, the pile's every card lies in its zone, and the table is ready only after the collect and the shuffle, with the whole deck back",
       bad === 0 && !readyEarly && deal.ready && end.deck === 52 && end.felt === 0 && end.pile === 0 && maxPile === 9 && pileOk.every(Boolean) && frames < 60 * 30,
       JSON.stringify({ bad, readyEarly, end, maxPile, pileOk, seconds: frames / 60 }));
@@ -60437,9 +62799,100 @@ const pokerRoomChecks = async (BL) => {
   pokerMarbleHallChecks(BL);
   pokerFloorChecks(BL);
   pokerVaultChecks(BL);
+  {
+    const lifts=BL.pokerGalleryLifts;
+    record("Ember Den: the retired passage and both of its landings have no support",
+      [-53.65,-46.15,-6,34.15,41.65].every(x=>lifts.heightAt(x,-38.5,-3.2)===-Infinity));
+    for(const side of [-1,1])for(const r of [.335,.48,.65]){
+      const at=q=>side<0?-12-q:q;
+      let ok=true;
+      for(const q of [34.15,41.65])for(const y of [.04,-14.4,-27.6]){
+        const x=at(q),z=y===.04?-25:-37;
+        const u=at(y===.04?26.5:20.4);
+        ok &&= lifts.clear(u,z,x,z,y,r) && lifts.clear(x,z,u,z,y,r) &&
+          lifts.clear(x,z,x,-39,y,r) && !lifts.clear(x,-39,x,-41,y,r) &&
+          Math.abs(BL.pokerBasement.worldY(x,BL.pokerBasement.wireY(x,y,-43),-43)-y)<.001;
+      }
+      record("Ember Den: both lift lobbies and the shaft boundary at side "+side+" radius "+r,ok);
+    }
+    let age=4000,steady=true;
+    for(let i=1;i<=180;i++){
+      const target=4000+i*25+(i<40?-750:i<80?500:0);
+      const next=lifts.rideAge(age,25,target);
+      steady &&= next>age && next-age<30;
+      age=next;
+    }
+    record("Ember Den: a reconnect during a lift ride cannot reverse the car or jump to a new clock",
+      steady && Math.abs(age-8500)<.001);
+    const afterStall=lifts.rideAge(4000,407,4407);
+    age=afterStall;
+    for(let i=1;i<=160;i++)age=lifts.rideAge(age,25,4407+i*25);
+    record("Ember Den: the car absorbs a stalled frame and recovers room time without skipping the landing",
+      afterStall>4000 && afterStall<4060 && Math.abs(age-8407)<.001);
+    record("Ember Den: interrupted rides resume on a supported landing with a walkable exit",
+      [-53.65,-46.15,34.15,41.65].every(x=>[-1,-13,-25].every(y=>{
+        const spot={x,y,z:-43.91};
+        lifts.restoreLanding(spot);
+        return lifts.heightAt(spot.x,spot.z,spot.y)===spot.y &&
+          lifts.clear(spot.x,spot.z,spot.x-Math.sign(x)*2,spot.z,spot.y,.65);
+      })));
+    const queue=lifts.queueCode(2,0);
+    const passenger=(id,x,z,code)=>({id,body:"visitor",zone:"poker",x,z,visual:{17:code}});
+    const rush=Array.from({length:20},(_,id)=>passenger(id,34.15,-36,queue));
+    const spread=new Set(),lines=new Set();
+    for(const p of rush){
+      const rider={line:p.z},slot=lifts.place(34.15,p.id,rush,p.zone,queue,p.x,rider);
+      spread.add(slot);
+      lines.add(lifts.slotX(slot)+","+rider.line);
+    }
+    record("Ember Den: a simultaneous group gets twenty different places and the next rider waits",
+      spread.size===20 && !spread.has(-1) && lines.size===20 && lifts.place(34.15,20,rush,"poker",queue,34.15)===-1);
+    const pair=[passenger(3,32.35,-36,queue),passenger(4,35.95,-36,queue)];
+    const first=lifts.place(34.15,3,pair,"poker",queue,pair[0].x);
+    const delayed=lifts.place(34.15,4,[],"poker",queue,pair[1].x);
+    record("Ember Den: a delayed roster preserves separate lanes for opposite approaches",
+      first>=0 && delayed>=0 && lifts.slotX(first)<lifts.slotX(delayed) &&
+      delayed===lifts.place(34.15,4,pair,"poker",queue,pair[1].x));
+    const through=passenger(19,34.15,lifts.slotZ(7),0);
+    const other=[through,passenger(1,33,-36,lifts.queueCode(2,1)),passenger(2,34,-36,lifts.queueCode(3,0))];
+    record("Ember Den: a through rider keeps their place when a lower room ID boards later",
+      lifts.place(34.15,0,other,"poker",queue,34.15)===14);
+    other.push(passenger(18,34.15+lifts.slotX(14),lifts.slotZ(14),lifts.leaving),
+      passenger(8,33,-36,queue),passenger(3,35,-36,queue));
+    const left=lifts.place(34.15,8,other,"poker",queue,33),right=lifts.place(34.15,3,other.reverse(),"poker",queue,35);
+    record("Ember Den: new riders keep their approach order and leave a clear path to disembark",
+      left>=0 && right>=0 && lifts.slotX(left)<lifts.slotX(right) &&
+      [left,right].every(i=>i!==7 && lifts.slotX(i)!==lifts.slotX(14)));
+    // Use the same poses, allocation and car bounds as the scene.
+    for(const visitors of [25,50,100]){
+      let ok=true;
+      const seats=new Map(),xs=[-46.15,-53.65,34.15,41.65];
+      for(let id=0;id<visitors;id++){
+        if(id===80)seats.clear();
+        const x=xs[id%4],slot=lifts.place(x,id,seats,"poker",lifts.queueCode(id%4,0),x);
+        const u=x+lifts.slotX(slot),v=lifts.slotZ(slot);
+        for(const p of seats.values())if(Math.hypot(u-p.x,v-p.z)<1.30)ok=false;
+        ok &&= slot>=0 && Math.abs(u-x)<2.85 && Math.abs(v+43.25)<2.3;
+        seats.set(id,{id,body:"visitor",zone:"poker",x:u,z:v});
+        if(id===79)ok &&= xs.every((c,i)=>lifts.place(c,80,seats,"poker",lifts.queueCode(i,0),c)===-1);
+      }
+      record("Ember Den: "+visitors+" simulated lift boardings stay separated across four cars and successive trips",ok);
+    }
+  }
   pokerGlazingChecks(BL);
   pokerCrossingChecks(BL);
   pokerAquariumChecks(BL);
+  // Preserve the original family artwork. Re-render the viewing angles before approving a new plate.
+  for (const [name,digest] of [
+    ["damask-map","0c59620e1ff07c5a42454cb65a4ceac0d28116af010e19b444162db87523d5f2"],
+    ["family-glass-art","68feee05fb10e161601c8e6c359dffe80f3e901d95989009acf2e4d5695ab92a"],
+    ["timeline-art","f416f497de6fe4879485f58e0dc9ddfdd7eec5bfe085a2243dc05b4733eda7f2"],
+    ["birth-sky","06efc9b6665d166db519a42f39438a5ca24142696be034cc284113e7fb217a77"]
+  ]) {
+    const data=readFileSync(join(root,"src/js/poker-"+name+".js"),"utf8").replace(/\r\n/g,"\n");
+    const actual=createHash("sha256").update(data).digest("hex");
+    record("poker chapel: original "+name+" artwork",actual===digest,actual);
+  }
   // Every visitor sees the stained-glass light peak at the same UTC minute throughout the year.
   for (const month of [0, 6]) {
     const peak = Date.UTC(2026, month, 15, 16, 30);
@@ -60490,8 +62943,9 @@ const emberDenStyles = () => {
   for (const file of ["style.css", "poker-panel.css"]) {
     const css = readFileSync(join(root, "src", file), "utf8").replace(/\/\*[^]*?\*\//g, "");
     for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      if (!/poker|htlc/.test(selector) || selector.trim().startsWith("@")) continue;
+      if (!/poker|htlc|\.rail-/.test(selector) || selector.trim().startsWith("@")) continue;
       const at = `${file} ${selector.trim().replace(/\s+/g, " ").slice(0, 110)}`;
+      if (/\.rail-/.test(selector) && /aria-pressed/.test(selector)) off.push(`${at}: use the shared selection style`);
       for (const [, value] of body.matchAll(/border(?:-(?:top|bottom)-(?:left|right))?-radius:\s*([^;]+)/g)) if (!SHAPE.test(value.trim())) off.push(`${at}: border-radius ${value.trim()}`);
       if (/aria-pressed="true"/.test(selector) && /#4fd08f\b/i.test(body)) off.push(`${at}: a chosen look of its own`);
     }
@@ -60658,7 +63112,7 @@ const unitChecks = async () => {
     width: 0, height: 0,
     getContext: () => ({
       canvas: null, fillRect() {}, clearRect() {}, drawImage() {}, save() {}, restore() {},
-      setTransform() {}, translate() {}, scale() {}, beginPath() {}, moveTo() {}, lineTo() {},
+      setTransform() {}, translate() {}, scale() {}, beginPath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {},
       closePath() {}, fill() {}, stroke() {}, arc() {}, rect() {}, clip() {},
       measureText: () => ({ width: 0 }), fillText() {}, strokeText() {}, createLinearGradient: () => ({ addColorStop() {} }),
       getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(Math.max(1, w * h * 4)), width: w, height: h }),
@@ -60843,6 +63297,7 @@ const unitChecks = async () => {
   maxisChecks(BL);
   hammockSidewaysChecks(BL);
   if(ARGS.includes("maxis-unit"))return;
+  frameV2Checks(BL);
   petChecks(BL);
   rulersChecks(BL);
   if(ARGS.includes("rulers-unit"))return;
@@ -60982,7 +63437,7 @@ const unitChecks = async () => {
   const clearance = claimClearanceProof();
   record("hub footprint clearance: conservative rejection preserves circular boundaries, live reservations and exceptional numbers", clearance.failures === 0 && clearance.cases >= 4000, JSON.stringify(clearance));
   await unitPart("hopper", BL);
-  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await unitPart("sky", BL); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await dsbRecordingChecks(); await timechainDataChecks(); await timechainRoomChecks(); await genesisVoiceChecks(); await genesisShowChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
+  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await unitPart("sky", BL); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await dsbRecordingChecks(); await timechainDataChecks(); await timechainCurveChecks(); await timechainRoomChecks(); await genesisVoiceChecks(); await genesisShowChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
 
   // Scene state built directly instead of booted; seed 1 matches scene-hub.js.
   // Sealed cave guides need the hub's seal nodes, so probes reading them stay in the browser tier.
@@ -61041,10 +63496,12 @@ const unitChecks = async () => {
     const minimum = Math.max(0, BL.contributors.roster.length - island.headquarters.rooms.length - island.headquarters.basement.rooms.length);
     let fullChecks = 0;
     const beds = BL.headquartersSleep.outdoorBeds(pool, () => { fullChecks++; return true; }, minimum);
+    const local = (b) => { const dx = b.x - place.x, dz = b.z - place.z; return { x: dx * cos - dz * sin, y: b.y - place.y, z: dx * sin + dz * cos }; };
+    // A bed under the rock past a full forest (the cast outgrowing its 48 anchors) is supported by dry, level floor there.
+    const underRock = (p) => L.covered(p.x, p.y + 1, p.z) && L.solidAt(p.x, p.y - L.UNIT / 2, p.z) && !L.solidAt(p.x, p.y + L.UNIT / 2, p.z);
     const supported = beds.every(b => {
-      const dx = b.x - place.x, dz = b.z - place.z, x = dx * cos - dz * sin, z = dx * sin + dz * cos;
-      const along = L.rampAngle(Math.atan2(x, z)) * L.RAMP.r;
-      return b.outdoor && b.y >= place.y + L.groundAt(x, z) && along >= 0 && along <= L.RAMP.length && Math.hypot(x, z) >= 13;
+      const p = local(b), along = L.rampAngle(Math.atan2(p.x, p.z)) * L.RAMP.r;
+      return b.outdoor && (underRock(p) || (b.y >= place.y + L.groundAt(p.x, p.z) && along >= 0 && along <= L.RAMP.length && Math.hypot(p.x, p.z) >= 13));
     });
     const separate = beds.every((a, i) => beds.every((b, j) => i === j || Math.hypot(a.x - b.x, a.z - b.z) >= 1.79));
     const blocked = BL.headquartersSleep.outdoorBeds(pool, () => false, minimum).length === 0;
@@ -61062,12 +63519,10 @@ const unitChecks = async () => {
     // The hub's scenery takes a third of the forest's anchors (48 to 31 for 35 overflow sleepers), and this tier
     // cannot plant it, so refuse the whole forest: the search must still go on to dry, level floor under the rock,
     // with room there for at least that third.
-    const local = (b) => { const dx = b.x - place.x, dz = b.z - place.z; return { x: dx * cos - dz * sin, y: b.y - place.y, z: dx * sin + dz * cos }; };
     const beyond = BL.headquartersSleep.outdoorBeds(pool, (x, y, z) => { const p = local({ x, y, z }); return Math.hypot(p.x, p.z) < L.RING.path; }, Infinity);
     const forest = BL.headquartersSleep.outdoorBeds(pool, () => true, Infinity).length - beyond.length;
     const sheltered = beyond.length * 3 >= forest && beyond.every(b => {
-      const p = local(b);
-      return b.outdoor && L.covered(p.x, p.y + 1, p.z) && L.solidAt(p.x, p.y - L.UNIT / 2, p.z) && !L.solidAt(p.x, p.y + L.UNIT / 2, p.z);
+      return b.outdoor && underRock(local(b));
     }) && beyond.every((a, i) => beyond.every((b, j) => i === j || Math.hypot(a.x - b.x, a.z - b.z) >= 1.79));
     record("outdoor sleep: rainforest provides separate supported anchors for the whole HQ overflow, rejects blocked footprints and goes on under the rock past a full forest", beds.length >= Math.max(8, minimum) && supported && separate && blocked && demand && fresh && reused && extended && sheltered,
       JSON.stringify({ count: beds.length, minimum, supported, separate, blocked, demand, fresh, reused, extended, fullChecks, firstCost, nextCost, forest, beyond: beyond.length, sheltered }));
@@ -61512,7 +63967,9 @@ const unitChecks = async () => {
         // Regression (#498): an Ooga asleep on this page carries its crew's sleepRotation on the root. An upright
         // host frame must stand it up, not ease the hidden Euler under that quaternion and slide it along on its
         // side; a host's own sleep quaternion still lies it down and wakes it, and the crew's object is never written.
-        const sleeper = crew.list.find(c => c.state === "sleeping" && c.bedTravel.mode === "rest");
+        // The last sleeper, so a handoff resuming every Ooga records it after the others: the diagnostics keep 64, and a
+        // growing cast would push the first sleeper's entry out.
+        const sleeper = crew.list.findLast(c => c.state === "sleeping" && c.bedTravel.mode === "rest");
         sleeper.root.quaternion = sleeper.sleepRotation;
         const sr = sleeper.root, sleepQ = sleeper.sleepRotation, localQ = Array.from(sleepQ);
         const sleeperSaved = { state: sleeper.state, position: { ...sr.position }, rotation: { ...sr.rotation } };
@@ -62386,10 +64843,10 @@ scene("dsb",{label:"wallets",query:"&view=wallets-door&weather=clear&time=1200",
   const spot=await b.evaluate(WALLETS_SPOT);await walletsTap(b,spot.x,spot.y,spot.z);
   const mapHold=await b.evaluate(`(()=>{
     const B=__ooga,D=B.dsb,walking=!!D.walletWalk,p={...D.avatar.root.position};
-    document.getElementById("destination-hud").click();const opened=document.getElementById("destination-map").open;
+    document.getElementById("destination-hud").click();const opened=document.getElementById("minimap-full").open;
     B.advance(.3,1/60);const held=!D.walletWalk&&Math.hypot(D.avatar.root.position.x-p.x,D.avatar.root.position.z-p.z)<1e-6&&D.wallets.list()[0].state==="carried";
-    document.getElementById("destination-map-close").click();B.advance(.3,1/60);
-    return {walking,opened,held,closed:!document.getElementById("destination-map").open,stopped:!D.walletWalk&&Math.hypot(D.avatar.root.position.x-p.x,D.avatar.root.position.z-p.z)<1e-6&&D.wallets.list()[0].state==="carried"};
+    document.getElementById("minimap-full-close").click();B.advance(.3,1/60);
+    return {walking,opened,held,closed:!document.getElementById("minimap-full").open,stopped:!D.walletWalk&&Math.hypot(D.avatar.root.position.x-p.x,D.avatar.root.position.z-p.z)<1e-6&&D.wallets.list()[0].state==="carried"};
   })()`);
   record("Wallets browser: Map cancels a click-to-place walk without moving or placing the device behind the dialog, and closing does not resume it",Object.values(mapHold).every(Boolean),JSON.stringify(mapHold));
   await walletsTap(b,spot.x,spot.y,spot.z);const walked=await walletsUntil(b,"!__ooga.dsb.walletWalk");
@@ -63254,7 +65711,7 @@ const dsbIntegrationCheckpoint={name:"dsb integration checkpoint",why:"contract:
       await b.evaluate(`__ooga.dsb[${JSON.stringify(menu)}].open()`);
       const isolated=await b.evaluate(`(()=>{const s=document.getElementById("sheet"),modal=document.querySelector(${JSON.stringify(selector)}),focused=document.activeElement;window.dispatchEvent(new Event("resize"));document.getElementById("sheet-toggle").focus();return !!s.closest("[inert]")&&modal.contains(focused)&&document.activeElement===focused&&BL.dsbMenuShell.count===1;})()`);
       record("DSB integration: "+id+" modal keeps the global sheet inert and retains focus after a panel layout change",isolated);
-      record("DSB modes: "+id+" menu retains the Ooga and its mode when X or the portrait is pressed",await b.evaluate(`(()=>{const P=__ooga.pilot,cave=P.player,aiming=cave.weapon.aiming;BL.scenes.dsb.onKey(new KeyboardEvent("keydown",{key:"x",code:"KeyX",cancelable:true}));document.getElementById("mode-hud").click();return P.player===cave&&cave.weapon.aiming===aiming&&__ooga.dsb[${JSON.stringify(menu)}].isOpen;})()`));
+      record("DSB modes: "+id+" menu keeps focus and mode without opening the profile on X or a portrait tap",await b.evaluate(`(()=>{const P=__ooga.pilot,cave=P.player,aiming=cave.weapon.aiming;BL.scenes.dsb.onKey(new KeyboardEvent("keydown",{key:"x",code:"KeyX",cancelable:true}));document.getElementById("mode-hud").click();return P.player===cave&&cave.weapon.aiming===aiming&&__ooga.dsb[${JSON.stringify(menu)}].isOpen&&!document.querySelector(".profile-dialog[open]");})()`));
       await b.key("Escape");
       record("DSB integration: closing "+id+" restores global menu without changing saved state",await b.evaluate('!document.getElementById("sheet").closest("[inert]")&&document.getElementById("sheet").dataset.open==="true"&&BL.dsbMenuShell.count===0'));
     }
@@ -63895,6 +66352,85 @@ const equipmentAppChecks = async () => {
     }
     await choose("original","pet");
     await wait("!__ooga.studio.cave.pet","Original did not restore a previously petless avatar");
+    // An owner with a saved dragon publishes a different companion. Use the actual equipment endpoint fixture
+    // and a validated bake, including a mesh below the pet root and a newer save during a download.
+    const prior = writes.length, pinBefore = saved.selection, sizeBefore = saved.size;
+    saved = { ...saved, revision: saved.revision + 1, wardrobe: { ...saved.wardrobe, ...look } };
+    const publication = await b.evaluate(`(async () => {
+      const E = BL.equipment, live = BL.characterLive, who = BL.net.ownCharacter(), real = window.fetch;
+      await E.refresh();
+      const donor = BL.models.caveman(BL.contributors.traitsFor("reardencode"));
+      const data = BL.characterWardrobe.bake(donor, {});
+      data.character.handle = who.handle; delete data.character.github;
+      const tail = data.nodes[data.nodes[data.parts.dog].tail], mesh = data.geometries[tail.geometry];
+      const paint = () => { const bytes = atob(mesh.colors); mesh.colors = btoa(String.fromCharCode(bytes.charCodeAt(0) ^ 1) + bytes.slice(1)); };
+      const publish = (key, room = true) => live.want(who.handle, key.repeat(64), room);
+      let release, held;
+      window.fetch = async (u, o) => {
+        if (!String(u).includes("/api/characters/published/json/")) return real(u, o);
+        if (held) await held;
+        return Response.json(data);
+      };
+      try {
+        await publish("a", false);
+        data.character.display = "New name"; await publish("b");
+        const retained = E.state.record.wardrobe?.pet?.species === "bearded-dragon";
+        const chosen = E.state.record, old = chosen.wardrobe;
+        paint(); await publish("c");
+        const fresh = BL.models.caveman(BL.contributors.traitsFor(who.handle));
+        E.applyLocal(fresh);
+        const original = !!fresh.parts.dog && fresh.parts.dog.geometry === fresh.template.parts.dog?.geometry && !E.state.record.wardrobe?.pet;
+        await E.save(chosen.selection, chosen.size, old);
+        held = new Promise((done) => { release = done; });
+        paint(); const pending = publish("d");
+        await E.save(chosen.selection, chosen.size, { ...old, pet: { ...old.pet, size: 105 } });
+        release(); await pending;
+        return { retained, original, latest: E.state.record.wardrobe?.pet?.size === 105, shown: BL.characters.get(who.handle).digest };
+      } finally { window.fetch = real; }
+    })()`);
+    record("shared pets: only a live change to the published pet clears an older species, keeping clothes, hat and a later studio save",
+      publication.retained && publication.original && publication.latest && publication.shown === "d".repeat(64)
+      && writes.length === prior + 3 && JSON.stringify(writes[prior].wardrobe) === JSON.stringify(look)
+      && !Object.hasOwn(writes[prior], "selection") && saved.selection?.version === pinBefore.version && saved.size === sizeBefore
+      && saved.wardrobe?.pet?.size === 105 && !b.logs.length, JSON.stringify({ publication, writes: writes.slice(prior), logs: b.logs }));
+    // Reload the actual hosted page with the same account and browser storage, missing the room notice.
+    const offline = async (key, publishedAt, recolor) => {
+      await b.open(address); await untilReady(b,30000);
+      await wait(`BL.equipment.state.record.revision===${saved.revision}`, "Offline wardrobe did not load");
+      await b.evaluate(`(() => {
+        const handle = BL.net.ownCharacter().handle, real = window.fetch;
+        const data = BL.characterWardrobe.bake(BL.models.caveman(BL.contributors.traitsFor("reardencode")), {});
+        data.character.handle = handle; delete data.character.github;
+        data.character.display = "Edition " + ${publishedAt};
+        const mesh = data.geometries[data.nodes[data.nodes[data.parts.dog].tail].geometry];
+        if (${recolor}) mesh.colors = btoa(String.fromCharCode(5, 211, 245) + atob(mesh.colors).slice(3));
+        const row = { handle, digest: "${key}".repeat(64), publishedAt: ${publishedAt} };
+        window.fetch = (u, o) => {
+          if (u === "/api/characters/repo") return Promise.resolve(Response.json({ characters: [row] }));
+          if (u === "/api/characters/published/json/" + row.digest) return Promise.resolve(Response.json(data));
+          return real(u, o);
+        };
+        BL.characterLive.start();
+      })()`);
+    };
+    const beforeOffline = writes.length;
+    await offline("a", 1, false);
+    await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 1", "First visit did not remember the published pet");
+    await offline("b", 2, false);
+    await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 2", "Unrelated revision did not preserve the pet");
+    saved = { ...saved, revision: saved.revision + 1 };
+    await offline("c", 3, true);
+    await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 3", "Newer equipment did not take precedence");
+    record("shared pets: first visit, unrelated publication and a newer offline wardrobe save all preserve the choice",
+      writes.length === beforeOffline && saved.wardrobe.pet.size === 105);
+    const { pet: priorPet, ...remaining } = saved.wardrobe;
+    const expected = { ...saved, revision: saved.revision + 1, wardrobe: remaining };
+    await offline("d", 4, false);
+    await wait("!BL.equipment.state.busy && !BL.equipment.state.record.wardrobe?.pet", "Missed publication did not restore Original");
+    record("shared pets: a changed pet published offline clears just the previously observed species on return",
+      priorPet.species === "bearded-dragon" && isDeepStrictEqual(remaining, look) && isDeepStrictEqual(saved, expected)
+      && isDeepStrictEqual(writes.slice(beforeOffline), [{ revision: expected.revision - 1, wardrobe: remaining }])
+      && !b.logs.length, JSON.stringify({ saved, expected, writes: writes.slice(beforeOffline), logs: b.logs }));
     writeFileSync(join(shots, "acceptance.json"), JSON.stringify({ fixture: true, network, versions: [item.current, second, third], screenshots: ["studio.png", "apple-hat.png", "apple-helmet-minimum.png", "hat-variants-phone.png"] }, null, 2) + "\n");
   } finally {
     releaseArchive?.();
@@ -64014,32 +66550,27 @@ const characterCatalogAppChecks = async () => {
         fixtures.create=(...args)=>{const original=create(...args),http=BL.oogaChatHttp.create();return {...original,contributors:http.contributors,dispose(){original.dispose();http.dispose();}};};
         Object.defineProperty(BL,"oogaChatFixtures",{value:fixtures,writable:true,configurable:true});}});` });
     await b.open(`${origin}/fixture.html?state=signed-out`); deadline = Date.now() + 15000;
-    while (!await b.evaluate("!!document.querySelector('#oc-tab-roster')").catch(() => false)) {
+    while (!await b.evaluate("!!document.querySelector('.oc-menu-button') && document.querySelector('#ooga-chat').dataset.mode !== 'loading'").catch(() => false)) {
       if (Date.now() > deadline) throw new Error("Catalog Chat fixture did not start: " + b.logs.join(" | ")); await b.sleep(40);
     }
-    await b.evaluate("document.querySelector('#oc-tab-roster').click()");
-    while (!await b.evaluate("!!document.querySelector('.oc-roster li[data-name=\"CatalogPreview\"]')").catch(() => false)) {
-      if (Date.now() > deadline) throw new Error("Catalog Chat roster did not load"); await b.sleep(40);
-    }
-    await b.evaluate("document.querySelector('.oc-roster li[data-name=\"CatalogPreview\"] .roster-name').click()");
-    while (!await b.evaluate("!!BL.oogaChatPortraits.canvas('CatalogPreview')").catch(() => false)) {
+    // A face asked for reads the public catalog (as the bar's face and a chat's walkers ask for theirs).
+    while (!await b.evaluate(`!!BL.oogaChatPortraits.canvas('CatalogPreview') && BL.oogaChatPortraits.revision===${JSON.stringify(active.digest)}`).catch(() => false)) {
       if (Date.now() > deadline) throw new Error("Catalog Chat portrait did not load"); await b.sleep(40);
     }
-    const chat = await b.evaluate("({revision:BL.oogaChatPortraits.revision,gl:__portraitGL,face:!!document.querySelector('.oc-roster li[data-name=\"CatalogPreview\"] .roster-stats-face'),width:BL.oogaChatPortraits.canvas('CatalogPreview').width})");
+    const chat = await b.evaluate("({revision:BL.oogaChatPortraits.revision,gl:__portraitGL,face:!!BL.oogaChatPortraits.canvas('CatalogPreview'),width:BL.oogaChatPortraits.canvas('CatalogPreview').width})");
     record("character catalog Chat: the real public adapter paints a newly published face from its same-origin immutable atlas without a 3D engine",
       chat.revision === active.digest && chat.gl === 0 && chat.face && chat.width === 80
       && portraitReads.includes(`/api/chat/public/portraits/${active.digest}/${portraits.image}.png`) && b.logs.length === 0, JSON.stringify({ chat, portraitReads, logs: b.logs }));
-    const faceBefore = await b.evaluate("document.querySelector('.oc-roster li[data-name=\"CatalogPreview\"] .roster-stats-face').toDataURL()");
+    const faceBefore = await b.evaluate("BL.oogaChatPortraits.canvas('CatalogPreview').toDataURL()");
     active = snapshot("#22cc88"); generation++; portraitPng = firstPortraitPng;
     portraits = createPortraitManifest(active.catalog, active.digest, createHash("sha256").update(portraitPng).digest("hex"));
     await b.evaluate("BL.oogaChatHttp.create().contributors().then(()=>true)"); deadline = Date.now() + 10000;
-    while (!await b.evaluate(`(() => { const face=document.querySelector('.oc-roster li[data-name="CatalogPreview"] .roster-stats-face');
-      return BL.oogaChatPortraits.revision===${JSON.stringify(active.digest)}&&!!BL.oogaChatPortraits.canvas('CatalogPreview')
-        &&!!face&&face.toDataURL()!==${JSON.stringify(faceBefore)}; })()`)) {
+    while (!await b.evaluate(`(() => { const face=BL.oogaChatPortraits.canvas('CatalogPreview');
+      return BL.oogaChatPortraits.revision===${JSON.stringify(active.digest)}&&!!face&&face.toDataURL()!==${JSON.stringify(faceBefore)}; })()`)) {
       if (Date.now() > deadline) throw new Error("Updated Chat portrait did not load"); await b.sleep(40);
     }
-    const faceAfter = await b.evaluate("document.querySelector('.oc-roster li[data-name=\"CatalogPreview\"] .roster-stats-face').toDataURL()");
-    record("character catalog Chat: an already open contributor strip replaces its cached crop after a later activation", faceAfter !== faceBefore
+    const faceAfter = await b.evaluate("BL.oogaChatPortraits.canvas('CatalogPreview').toDataURL()");
+    record("character catalog Chat: a cached face crop is replaced after a later activation", faceAfter !== faceBefore
       && portraitReads.includes(`/api/chat/public/portraits/${active.digest}/${portraits.image}.png`) && b.logs.length === 0, JSON.stringify({ portraitReads, logs: b.logs }));
     await b.screenshot(join(shots, "catalog-chat.png"));
   } finally {

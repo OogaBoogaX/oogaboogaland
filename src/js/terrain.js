@@ -465,6 +465,347 @@
     }
     return result.length >= 3 ? result : null;
   };
+  // Fresh and cached islands use the same ground and collision queries. Cutting the roof needs the ground
+  // height before the mesh exists. Bind the collision queries once its final ramp faces are known.
+  const islandQueries = ({ data, land, surface, height, cavities, lowerCavities, basementCavities, basementCells,
+    basementHeights, basementCollision, basementHole, rampCells, rampHeights, rampCollision, frontageCells,
+    headquartersRamps, windowColumns, paths }) => {
+    const column = (x, z) => {
+      const gx = Math.floor((x - ORIGIN.x) / UNIT), gz = Math.floor((z - ORIGIN.z) / UNIT);
+      return gx >= 0 && gz >= 0 && gx < SX && gz < SZ ? gx * SZ + gz : -1;
+    };
+    const rampFloorAt = (x, z) => {
+      const px = (x - ORIGIN.x) / UNIT, pz = (z - ORIGIN.z) / UNIT;
+      const gx = Math.floor(px), gz = Math.floor(pz), tx = px - gx, tz = pz - gz, i = gx * (SZ + 1) + gz;
+      const ramp = headquartersRamps[rampCells[gx * SZ + gz] - 1], along = (x - ramp.from.x) * ramp.axis.x + (z - ramp.from.z) * ramp.axis.z;
+      if (along <= 0) return 0;
+      if (along < 0.75) return -along * ramp.slope;
+      const a = rampHeights[i], b = rampHeights[i + 1], c = rampHeights[i + SZ + 2], d = rampHeights[i + SZ + 1];
+      return tz >= tx ? a * (1 - tz) + b * (tz - tx) + c * tx : a * (1 - tx) + c * tz + d * (tx - tz);
+    };
+    const basementFloorAt = (x, z) => {
+      if (basementHole.contains(x, z)) return -Infinity;
+      const px = (x - ORIGIN.x) / UNIT, pz = (z - ORIGIN.z) / UNIT, gx = Math.floor(px), gz = Math.floor(pz);
+      const cell = gx * SZ + gz;
+      if (!basementCells[cell]) return (((basementCavities[cell] >> 4) & 63) - 64) * UNIT;
+      const i = gx * (SZ + 1) + gz, tx = px - gx, tz = pz - gz;
+      const a = basementHeights[i], b = basementHeights[i + 1], c = basementHeights[i + SZ + 2], d = basementHeights[i + SZ + 1];
+      return tz >= tx ? a * (1 - tz) + b * (tz - tx) + c * tx : a * (1 - tx) + c * tz + d * (tx - tz);
+    };
+    const heightAt = (x, z) => {
+      const i = column(x, z);
+      return i < 0 ? 0 : rampCells[i] ? rampFloorAt(x, z) : lowerCavities[i] ? (((lowerCavities[i] >> 4) & 63) - 32) * UNIT : basementCavities[i] ? basementFloorAt(x, z) : height[i];
+    };
+    const surfaceAt = (x, z) => {
+      const i = column(x, z);
+      return i < 0 ? 0 : rampCells[i] ? Math.max(surface[i], rampFloorAt(x, z)) : surface[i];
+    };
+    const forMesh = (geometry, rampFaceOffset) => {
+      // Pick the supporting run by height, shelves and window sills included; a rock column taller than maxStep
+      // returns its own top so callers can reject it instead of falling back to the room below.
+      const voxelSupportAt = (x, z, y = Infinity, maxStep = 0.6, emptyFloor = null) => {
+        const i = column(x, z);
+        if (i < 0 || !land[i]) return emptyFloor === null ? 0 : emptyFloor;
+        if (y + maxStep < ORIGIN.y && emptyFloor !== null) return emptyFloor;
+        if (y >= surface[i] - maxStep) return surfaceAt(x, z);
+        const gx = Math.floor(i / SZ), gz = i % SZ, base = gx * SY * SZ + gz;
+        let gy = clamp(Math.floor((y + maxStep - ORIGIN.y) / UNIT), 0, SY - 1);
+        if (data[base + gy * SZ]) {
+          while (gy < SY && data[base + gy * SZ]) gy++;
+        } else {
+          while (gy >= 0 && !data[base + gy * SZ]) gy--;
+          if (gy < 0 && emptyFloor !== null) return emptyFloor;
+          gy++;
+        }
+        const floor = (gy - SURFACE) * UNIT;
+        if (basementCells[i] && y < ((basementCavities[i] >> 10) - 64) * UNIT) return Math.max(floor, basementFloorAt(x, z));
+        const rampBase = (((lowerCavities[i] >> 4) & 63) - 32) * UNIT;
+        return rampCells[i] && y + maxStep >= rampBase ? Math.max(floor, rampFloorAt(x, z)) : floor;
+      };
+      const windowPieceTop = (piece, x, z, radius, direction = 1) => {
+        let top = -Infinity;
+        for (let i = 0; i < piece.triangles.i.length; i += 3) top = Math.max(top, rampTriangleTop(piece.triangles, x, z, radius, direction, piece.vertices, i));
+        return top;
+      };
+      const pointSupportAt = (x, z, y = Infinity, maxStep = 0.6, emptyFloor = null) => {
+        let floor = voxelSupportAt(x, z, y, maxStep, emptyFloor);
+        const pieces = windowColumns[column(x, z)];
+        if (pieces) for (const piece of pieces) {
+          if (piece.minY > y + maxStep || piece.maxY < floor) continue;
+          const top = windowPieceTop(piece, x, z, 0), bottom = -windowPieceTop(piece, x, z, 0, -1);
+          if (bottom <= y + maxStep + 1e-7) floor = Math.max(floor, top);
+        }
+        return floor;
+      };
+      // Exact circle/column overlap: corner-only contact is not a wall.
+      const overlapsColumn = (x, z, radius2, gx, gz) => {
+        const dx = Math.max(0, Math.abs((gx + 0.5) * UNIT + ORIGIN.x - x) - UNIT / 2);
+        const dz = Math.max(0, Math.abs((gz + 0.5) * UNIT + ORIGIN.z - z) - UNIT / 2);
+        return radius2 ? dx * dx + dz * dz < radius2 - 1e-12 : true;
+      };
+      // Keep feet on a discrete sill until the whole footprint clears its edge; ramps keep their continuous centre
+      // height, only discrete rock and window sills raise the footprint above that slope.
+      const supportAt = (x, z, y = Infinity, maxStep = 0.6, emptyFloor = null, radius = 0) => {
+        let floor = pointSupportAt(x, z, y, maxStep, emptyFloor);
+        if (!radius || floor > y + maxStep) return floor;
+        const gx0 = Math.max(0, Math.floor((x - radius - ORIGIN.x) / UNIT)), gx1 = Math.min(SX - 1, Math.floor((x + radius - ORIGIN.x) / UNIT));
+        const gz0 = Math.max(0, Math.floor((z - radius - ORIGIN.z) / UNIT)), gz1 = Math.min(SZ - 1, Math.floor((z + radius - ORIGIN.z) / UNIT));
+        for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+          if (!overlapsColumn(x, z, radius * radius, gx, gz)) continue;
+          const cell = gx * SZ + gz, px = (gx + 0.5) * UNIT + ORIGIN.x, pz = (gz + 0.5) * UNIT + ORIGIN.z;
+          const pieces = windowColumns[cell];
+          if (pieces) for (const piece of pieces) {
+            if (piece.minY > y + maxStep || piece.maxY < floor) continue;
+            const top = windowPieceTop(piece, x, z, radius), bottom = -windowPieceTop(piece, x, z, radius, -1);
+            if (bottom <= y + maxStep + 1e-7 && top <= y + maxStep + 1e-7) floor = Math.max(floor, top);
+          }
+          const support = voxelSupportAt(px, pz, y, maxStep, emptyFloor);
+          if (support <= floor || support > y + maxStep) continue;
+          if (rampCells[cell] && Math.abs(support - rampFloorAt(px, pz)) < 1e-7 || basementCells[cell] && Math.abs(support - basementFloorAt(px, pz)) < 1e-7) continue;
+          floor = support;
+        }
+        return floor;
+      };
+      // Highest point of a rendered slope triangle under a circular footprint: the max lies on an edge or at the
+      // disk's uphill point, so no samples or temp vectors are needed, even at clipped doorway triangles.
+      const rampTriangleTop = (face, x, z, radius, direction = 1, verts = geometry.verts, triangle = 0) => {
+        const indices = face.i;
+        const a = indices[triangle] * 3, b = indices[triangle + 1] * 3, c = indices[triangle + 2] * 3;
+        const ax = verts[a], ay = verts[a + 1] * direction, az = verts[a + 2];
+        const bx = verts[b] - ax, by = verts[b + 1] * direction - ay, bz = verts[b + 2] - az;
+        const cx = verts[c] - ax, cy = verts[c + 1] * direction - ay, cz = verts[c + 2] - az;
+        const determinant = bx * cz - bz * cx;
+        if (Math.abs(determinant) < 1e-12) return -Infinity;
+        const gradientX = (by * cz - cy * bz) / determinant, gradientZ = (bx * cy - cx * by) / determinant;
+        const length = Math.hypot(gradientX, gradientZ), scale = length ? radius / length : 0;
+        const px = x + gradientX * scale - ax, pz = z + gradientZ * scale - az;
+        const u = (px * cz - pz * cx) / determinant, v = (bx * pz - bz * px) / determinant;
+        let top = u >= -1e-9 && v >= -1e-9 && u + v <= 1 + 1e-9 ? ay + gradientX * px + gradientZ * pz : -Infinity;
+        for (let edge = 0; edge < 3; edge++) {
+          const p = indices[triangle + edge] * 3, q = indices[triangle + (edge + 1) % 3] * 3;
+          const dx = verts[q] - verts[p], dz = verts[q + 2] - verts[p + 2], dy = (verts[q + 1] - verts[p + 1]) * direction;
+          const ex = x - verts[p], ez = z - verts[p + 2], length2 = dx * dx + dz * dz;
+          const middle = (ex * dx + ez * dz) / length2;
+          const perpendicularX = ex - dx * middle, perpendicularZ = ez - dz * middle;
+          const remaining = radius * radius - perpendicularX * perpendicularX - perpendicularZ * perpendicularZ;
+          if (remaining < 0) continue;
+          const half = Math.sqrt(remaining / length2), lo = Math.max(0, middle - half), hi = Math.min(1, middle + half);
+          if (lo <= hi) top = Math.max(top, verts[p + 1] * direction + dy * (dy > 0 ? hi : lo));
+        }
+        return top;
+      };
+      // Exact voxel overlap for a vertical cylinder given bottom y and upward height; slopes fill the gap above
+      // their voxel bases using the render mesh.
+      const clearAt = (x, y, z, radius = 0, bodyHeight = 0) => {
+        const epsilon = 1e-7, edge = radius ? epsilon : 0, cap = bodyHeight ? epsilon : 0;
+        const gx0 = Math.max(0, Math.floor((x - radius - ORIGIN.x + edge) / UNIT)), gx1 = Math.min(SX - 1, Math.floor((x + radius - ORIGIN.x - edge) / UNIT));
+        const gz0 = Math.max(0, Math.floor((z - radius - ORIGIN.z + edge) / UNIT)), gz1 = Math.min(SZ - 1, Math.floor((z + radius - ORIGIN.z - edge) / UNIT));
+        const gy0 = Math.max(0, Math.floor((y - ORIGIN.y + cap) / UNIT)), gy1 = Math.min(SY - 1, Math.floor((y + bodyHeight - ORIGIN.y - cap) / UNIT));
+        for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+          if (!overlapsColumn(x, z, radius * radius, gx, gz)) continue;
+          const base = gx * SY * SZ + gz, i = gx * SZ + gz;
+          for (let gy = gy0; gy <= gy1; gy++) if (data[base + gy * SZ]) return false;
+          const pieces = windowColumns[i];
+          if (pieces) for (const piece of pieces) {
+            if (y >= piece.maxY - epsilon || y + bodyHeight <= piece.minY + epsilon) continue;
+            if (BL.convex.sweptCylinder(piece.vertices, x, y, z, x, y, z, radius, bodyHeight)) return false;
+          }
+          for (let layer = 0; layer < 2; layer++) {
+            const range = layer ? basementCollision[i] : rampCollision[i];
+            const base = layer ? (((basementCavities[i] >> 4) & 63) - 64) * UNIT : (((lowerCavities[i] >> 4) & 63) - 32) * UNIT;
+            if (!range || y + bodyHeight <= base + epsilon) continue;
+            for (let n = 0; n < (range & 3); n++) {
+              const face = geometry.faces[rampFaceOffset + (range >>> 2) + n], verts = geometry.verts;
+              if (Math.max(verts[face.i[0] * 3 + 1], verts[face.i[1] * 3 + 1], verts[face.i[2] * 3 + 1]) <= y + epsilon) continue;
+              if (rampTriangleTop(face, x, z, radius) > y + epsilon) return false;
+            }
+          }
+        }
+        return true;
+      };
+      // Camera substeps already test rendered ramp triangles with clearAt; this sweeps the volume between them
+      // exactly against the solid voxel boxes.
+      const boxQuery = new Float64Array(14);
+      const voxelSegmentClearAt = (x, y, z, toX, toY, toZ, radius, height) => {
+        const gx0 = Math.max(0, Math.floor((Math.min(x, toX) - radius - ORIGIN.x) / UNIT)), gx1 = Math.min(SX - 1, Math.floor((Math.max(x, toX) + radius - ORIGIN.x) / UNIT));
+        const gz0 = Math.max(0, Math.floor((Math.min(z, toZ) - radius - ORIGIN.z) / UNIT)), gz1 = Math.min(SZ - 1, Math.floor((Math.max(z, toZ) + radius - ORIGIN.z) / UNIT));
+        const gy0 = Math.max(0, Math.floor((Math.min(y, toY) - ORIGIN.y) / UNIT)), gy1 = Math.min(SY - 1, Math.floor((Math.max(y, toY) + height - ORIGIN.y) / UNIT));
+        const dx = toX - x, dy = toY - y, dz = toZ - z;
+        boxQuery[0] = x; boxQuery[1] = y; boxQuery[2] = z; boxQuery[3] = dx; boxQuery[4] = dy; boxQuery[5] = dz; boxQuery[6] = radius; boxQuery[7] = height;
+        for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+          const base = gx * SY * SZ + gz, minX = gx * UNIT + ORIGIN.x, minZ = gz * UNIT + ORIGIN.z;
+          for (let gy = gy0; gy <= gy1; gy++) {
+            if (!data[base + gy * SZ]) continue;
+            const minY = gy * UNIT + ORIGIN.y;
+            boxQuery[8] = minX; boxQuery[9] = minY; boxQuery[10] = minZ; boxQuery[11] = minX + UNIT; boxQuery[12] = minY + UNIT; boxQuery[13] = minZ + UNIT;
+            if (!segmentBoxQueryClear(boxQuery)) return false;
+          }
+          const pieces = windowColumns[gx * SZ + gz];
+          if (pieces) for (const piece of pieces) {
+            if (Math.min(y, toY) >= piece.maxY - 1e-7 || Math.max(y, toY) + height <= piece.minY + 1e-7) continue;
+            if (BL.convex.sweptCylinder(piece.vertices, x, y, z, toX, toY, toZ, radius, height)) return false;
+          }
+        }
+        return true;
+      };
+      const hullBox = new Float64Array(24), hullRamp = new Float64Array(18);
+      const hullClearAt = (vertices) => {
+        let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+        for (let i = 0; i < vertices.length; i += 3) {
+          minX = Math.min(minX, vertices[i]); maxX = Math.max(maxX, vertices[i]);
+          minY = Math.min(minY, vertices[i + 1]); maxY = Math.max(maxY, vertices[i + 1]);
+          minZ = Math.min(minZ, vertices[i + 2]); maxZ = Math.max(maxZ, vertices[i + 2]);
+        }
+        const gx0 = Math.max(0, Math.floor((minX - ORIGIN.x) / UNIT)), gx1 = Math.min(SX - 1, Math.floor((maxX - ORIGIN.x) / UNIT));
+        const gz0 = Math.max(0, Math.floor((minZ - ORIGIN.z) / UNIT)), gz1 = Math.min(SZ - 1, Math.floor((maxZ - ORIGIN.z) / UNIT));
+        const gy0 = Math.max(0, Math.floor((minY - ORIGIN.y) / UNIT)), gy1 = Math.min(SY - 1, Math.floor((maxY - ORIGIN.y) / UNIT));
+        for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+          const cell = gx * SZ + gz, base = gx * SY * SZ + gz;
+          for (let gy = gy0; gy <= gy1; gy++) if (data[base + gy * SZ]) {
+            for (let corner = 0; corner < 8; corner++) {
+              const at = corner * 3;
+              hullBox[at] = (gx + (corner & 1)) * UNIT + ORIGIN.x;
+              hullBox[at + 1] = (gy + ((corner >> 1) & 1)) * UNIT + ORIGIN.y;
+              hullBox[at + 2] = (gz + ((corner >> 2) & 1)) * UNIT + ORIGIN.z;
+            }
+            if (BL.convex.hullsOverlap(hullBox, vertices)) return false;
+          }
+          const pieces = windowColumns[cell];
+          if (pieces) for (const piece of pieces) if (minY < piece.maxY && maxY > piece.minY
+            && BL.convex.hullsOverlap(piece.vertices, vertices)) return false;
+          for (let layer = 0; layer < 2; layer++) {
+            const range = layer ? basementCollision[cell] : rampCollision[cell];
+            const floor = layer ? (((basementCavities[cell] >> 4) & 63) - 64) * UNIT : (((lowerCavities[cell] >> 4) & 63) - 32) * UNIT;
+            if (!range || maxY <= floor) continue;
+            for (let n = 0; n < (range & 3); n++) {
+              const face = geometry.faces[rampFaceOffset + (range >>> 2) + n], verts = geometry.verts;
+              if (Math.max(verts[face.i[0] * 3 + 1], verts[face.i[1] * 3 + 1], verts[face.i[2] * 3 + 1]) <= minY) continue;
+              for (let k = 0; k < 3; k++) {
+                const at = k * 3, v = face.i[k] * 3;
+                hullRamp[at] = hullRamp[at + 9] = verts[v];
+                hullRamp[at + 1] = verts[v + 1]; hullRamp[at + 10] = floor;
+                hullRamp[at + 2] = hullRamp[at + 11] = verts[v + 2];
+              }
+              if (BL.convex.hullsOverlap(hullRamp, vertices)) return false;
+            }
+          }
+        }
+        return true;
+      };
+      const ceilingAt = (x, y, z, radius = 0) => {
+        const gx0 = Math.max(0, Math.floor((x - radius - ORIGIN.x) / UNIT)), gx1 = Math.min(SX - 1, Math.floor((x + radius - ORIGIN.x) / UNIT));
+        const gz0 = Math.max(0, Math.floor((z - radius - ORIGIN.z) / UNIT)), gz1 = Math.min(SZ - 1, Math.floor((z + radius - ORIGIN.z) / UNIT));
+        let ceiling = Infinity;
+        for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+          if (!overlapsColumn(x, z, radius * radius, gx, gz)) continue;
+          const base = gx * SY * SZ + gz;
+          let gy = Math.max(0, Math.floor((y - ORIGIN.y + 1e-7) / UNIT));
+          // The initial solid run is the floor at a slope's uphill edge.
+          while (gy < SY && data[base + gy * SZ]) gy++;
+          while (gy < SY && !data[base + gy * SZ]) gy++;
+          if (gy < SY) ceiling = Math.min(ceiling, (gy - SURFACE) * UNIT);
+          const pieces = windowColumns[gx * SZ + gz];
+          if (pieces) for (const piece of pieces) {
+            if (piece.maxY <= y + 1e-7 || piece.minY >= ceiling) continue;
+            const bottom = -windowPieceTop(piece, x, z, radius, -1);
+            if (bottom > y + 1e-7) ceiling = Math.min(ceiling, bottom);
+          }
+        }
+        return ceiling;
+      };
+      // Movement-only continuous support across neighbouring walkable voxel tops; rendering and collision keep
+      // using the exact stepped arrays above.
+      const upperFloorAt = (i, fallback, y, maxStep) => {
+        for (let layer = 0; layer < 2; layer++) {
+          const cavity = layer ? lowerCavities[i] : cavities[i], floor = (((cavity >> 4) & 63) - 32) * UNIT;
+          if (cavity && floor <= y + maxStep && floor > fallback) fallback = floor;
+        }
+        return fallback;
+      };
+      const smoothSupportAt = (x, z, y, maxStep, radius = 0) => {
+        const center = column(x, z);
+        if (center >= 0 && basementCells[center] && y < ((basementCavities[center] >> 10) - 64) * UNIT) return basementFloorAt(x, z);
+        if (center >= 0 && rampCells[center] && y + maxStep >= (((lowerCavities[center] >> 4) & 63) - 32) * UNIT && (y < surface[center] - maxStep || surface[center] <= rampFloorAt(x, z))) return upperFloorAt(center, rampFloorAt(x, z), y, maxStep);
+        const px = (x - ORIGIN.x) / UNIT - 0.5, pz = (z - ORIGIN.z) / UNIT - 0.5;
+        const gx = Math.floor(px), gz = Math.floor(pz), tx = px - gx, tz = pz - gz;
+        if (gx < 0 || gz < 0 || gx + 1 >= SX || gz + 1 >= SZ) return y;
+        const i00 = gx * SZ + gz, i10 = i00 + SZ, i01 = i00 + 1, i11 = i10 + 1;
+        let a = land[i00] ? y >= surface[i00] - maxStep ? surface[i00] : height[i00] : y;
+        let b = land[i10] ? y >= surface[i10] - maxStep ? surface[i10] : height[i10] : y;
+        let c = land[i01] ? y >= surface[i01] - maxStep ? surface[i01] : height[i01] : y;
+        let d = land[i11] ? y >= surface[i11] - maxStep ? surface[i11] : height[i11] : y;
+        if (radius) {
+          // Interpolate the footprint that lands on a step's leading edge: centre-only samples lag that contact and
+          // pin the visual lift.
+          const x0 = (gx + 0.5) * UNIT + ORIGIN.x, z0 = (gz + 0.5) * UNIT + ORIGIN.z;
+          if (land[i00]) a = supportAt(x0, z0, y, maxStep, null, radius);
+          if (land[i10]) b = supportAt(x0 + UNIT, z0, y, maxStep, null, radius);
+          if (land[i01]) c = supportAt(x0, z0 + UNIT, y, maxStep, null, radius);
+          if (land[i11]) d = supportAt(x0 + UNIT, z0 + UNIT, y, maxStep, null, radius);
+        }
+        a = upperFloorAt(i00, a, y, maxStep);
+        b = upperFloorAt(i10, b, y, maxStep);
+        c = upperFloorAt(i01, c, y, maxStep);
+        d = upperFloorAt(i11, d, y, maxStep);
+        if (Math.abs(a - y) > maxStep) a = y;
+        if (Math.abs(b - y) > maxStep) b = y;
+        if (Math.abs(c - y) > maxStep) c = y;
+        if (Math.abs(d - y) > maxStep) d = y;
+        return (a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz;
+      };
+      const cavityAt = (x, z, out, caveIndex = 0, y = Infinity) => {
+        if (Number.isFinite(y) && y < basementHole.bottom && basementHole.contains(x, z)) return false;
+        const i = column(x, z), cavity = i < 0 ? 0 : caveIndex === HEADQUARTERS_CAVE ? lowerCavities[i] : cavities[i] || lowerCavities[i];
+        if (i >= 0 && basementCavities[i] && (!caveIndex || caveIndex === HEADQUARTERS_CAVE)) {
+          const ceiling = ((basementCavities[i] >> 10) - 64) * UNIT;
+          if (!cavity || y < ceiling) {
+            out.caveIndex = HEADQUARTERS_CAVE;
+            out.floor = basementFloorAt(x, z);
+            out.ceiling = ceiling;
+            return true;
+          }
+        }
+        if (!cavity) return false;
+        out.caveIndex = cavity & 15;
+        out.floor = out.caveIndex === HEADQUARTERS_CAVE && rampCells[i] ? rampFloorAt(x, z) : (((cavity >> 4) & 63) - 32) * UNIT;
+        const ceiling = cavity >> 10;
+        out.ceiling = ceiling === 63 ? Infinity : (ceiling - 32) * UNIT;
+        return true;
+      };
+      // Structural guides use the carved footprint to tell a tunnel's side wall from its stepped ceiling's risers.
+      const rampColumnAt = (x, z, basement, out) => {
+        const i = column(x, z), id = i < 0 ? 0 : basement ? basementCells[i] : rampCells[i];
+        if (!id) return 0;
+        const cavity = basement ? basementCavities[i] : lowerCavities[i], offset = basement ? 64 : 32;
+        out.floor = (((cavity >> 4) & 63) - offset) * UNIT;
+        out.ceiling = ((cavity >> 10) - offset) * UNIT;
+        return id;
+      };
+      const frontageColumnAt = (x, z) => { const i = column(x, z); return i < 0 ? 0 : frontageCells[i]; };
+      const pathColumn = (x, z) => {
+        const gx = Math.floor((x - ORIGIN.x) / PATH_UNIT), gz = Math.floor((z - ORIGIN.z) / PATH_UNIT);
+        return gx >= 0 && gz >= 0 && gx < PX && gz < PZ ? gx * PZ + gz : -1;
+      };
+      const isPath = (x, z) => {
+        const i = pathColumn(x, z);
+        return i >= 0 && paths[i] === 1;
+      };
+      const isGrassAt = (x, z, y = surfaceAt(x, z)) => {
+        const i = column(x, z);
+        if (i < 0 || !land[i] || isPath(x, z) || Math.abs(y - surfaceAt(x, z)) > UNIT + 1e-7) return false;
+        const gy = Math.round((surface[i] - ORIGIN.y) / UNIT) - 1;
+        const material = data[(Math.floor(i / SZ) * SY + gy) * SZ + i % SZ];
+        return material === P.grass || material === P.grassLight || material === P.grassDark;
+      };
+      const onLand = (x, z) => {
+        const i = column(x, z);
+        return i >= 0 && land[i] === 1;
+      };
+      return { supportAt, rampTriangleTop, clearAt, voxelSegmentClearAt, hullClearAt, ceilingAt, smoothSupportAt,
+        cavityAt, rampColumnAt, frontageColumnAt, isPath, isGrassAt, onLand };
+    };
+    return { column, rampFloorAt, heightAt, surfaceAt, forMesh };
+  };
   const ISLANDS = new Map();
   const islandSteps = function* ({ seed = 1, roofHole = null, nook = null } = {}, slice = { until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 }, capture = null) {
     if (slice && !slice.until) { slice.work = 0; slice.until = performance.now() + slice.budget; }
@@ -1473,336 +1814,11 @@
         surface[i] = (top - SURFACE) * UNIT;
       }
     }
-    const column = (x, z) => {
-      const gx = Math.floor((x - ORIGIN.x) / UNIT), gz = Math.floor((z - ORIGIN.z) / UNIT);
-      return gx >= 0 && gz >= 0 && gx < SX && gz < SZ ? gx * SZ + gz : -1;
-    };
-    const rampFloorAt = (x, z) => {
-      const px = (x - ORIGIN.x) / UNIT, pz = (z - ORIGIN.z) / UNIT;
-      const gx = Math.floor(px), gz = Math.floor(pz), tx = px - gx, tz = pz - gz, i = gx * (SZ + 1) + gz;
-      const ramp = headquartersRamps[rampCells[gx * SZ + gz] - 1], along = (x - ramp.from.x) * ramp.axis.x + (z - ramp.from.z) * ramp.axis.z;
-      if (along <= 0) return 0;
-      if (along < 0.75) return -along * ramp.slope;
-      const a = rampHeights[i], b = rampHeights[i + 1], c = rampHeights[i + SZ + 2], d = rampHeights[i + SZ + 1];
-      return tz >= tx ? a * (1 - tz) + b * (tz - tx) + c * tx : a * (1 - tx) + c * tz + d * (tx - tz);
-    };
-    const basementFloorAt = (x, z) => {
-      if (basementHole.contains(x, z)) return -Infinity;
-      const px = (x - ORIGIN.x) / UNIT, pz = (z - ORIGIN.z) / UNIT, gx = Math.floor(px), gz = Math.floor(pz);
-      const cell = gx * SZ + gz;
-      if (!basementCells[cell]) return (((basementCavities[cell] >> 4) & 63) - 64) * UNIT;
-      const i = gx * (SZ + 1) + gz, tx = px - gx, tz = pz - gz;
-      const a = basementHeights[i], b = basementHeights[i + 1], c = basementHeights[i + SZ + 2], d = basementHeights[i + SZ + 1];
-      return tz >= tx ? a * (1 - tz) + b * (tz - tx) + c * tx : a * (1 - tx) + c * tz + d * (tx - tz);
-    };
-    const heightAt = (x, z) => {
-      const i = column(x, z);
-      return i < 0 ? 0 : rampCells[i] ? rampFloorAt(x, z) : lowerCavities[i] ? (((lowerCavities[i] >> 4) & 63) - 32) * UNIT : basementCavities[i] ? basementFloorAt(x, z) : height[i];
-    };
-    const surfaceAt = (x, z) => {
-      const i = column(x, z);
-      return i < 0 ? 0 : rampCells[i] ? Math.max(surface[i], rampFloorAt(x, z)) : surface[i];
-    };
-    // Pick the supporting run by height, shelves and window sills included; a rock column taller than maxStep
-    // returns its own top so callers can reject it instead of falling back to the room below.
-    const voxelSupportAt = (x, z, y = Infinity, maxStep = 0.6, emptyFloor = null) => {
-      const i = column(x, z);
-      if (i < 0 || !land[i]) return emptyFloor === null ? 0 : emptyFloor;
-      if (y + maxStep < ORIGIN.y && emptyFloor !== null) return emptyFloor;
-      if (y >= surface[i] - maxStep) return surfaceAt(x, z);
-      const gx = Math.floor(i / SZ), gz = i % SZ, base = gx * SY * SZ + gz;
-      let gy = clamp(Math.floor((y + maxStep - ORIGIN.y) / UNIT), 0, SY - 1);
-      if (data[base + gy * SZ]) {
-        while (gy < SY && data[base + gy * SZ]) gy++;
-      } else {
-        while (gy >= 0 && !data[base + gy * SZ]) gy--;
-        if (gy < 0 && emptyFloor !== null) return emptyFloor;
-        gy++;
-      }
-      const floor = (gy - SURFACE) * UNIT;
-      if (basementCells[i] && y < ((basementCavities[i] >> 10) - 64) * UNIT) return Math.max(floor, basementFloorAt(x, z));
-      const rampBase = (((lowerCavities[i] >> 4) & 63) - 32) * UNIT;
-      return rampCells[i] && y + maxStep >= rampBase ? Math.max(floor, rampFloorAt(x, z)) : floor;
-    };
-    const windowPieceTop = (piece, x, z, radius, direction = 1) => {
-      let top = -Infinity;
-      for (let i = 0; i < piece.triangles.i.length; i += 3) top = Math.max(top, rampTriangleTop(piece.triangles, x, z, radius, direction, piece.vertices, i));
-      return top;
-    };
-    const pointSupportAt = (x, z, y = Infinity, maxStep = 0.6, emptyFloor = null) => {
-      let floor = voxelSupportAt(x, z, y, maxStep, emptyFloor);
-      const pieces = windowColumns[column(x, z)];
-      if (pieces) for (const piece of pieces) {
-        if (piece.minY > y + maxStep || piece.maxY < floor) continue;
-        const top = windowPieceTop(piece, x, z, 0), bottom = -windowPieceTop(piece, x, z, 0, -1);
-        if (bottom <= y + maxStep + 1e-7) floor = Math.max(floor, top);
-      }
-      return floor;
-    };
-    // Exact circle/column overlap: corner-only contact is not a wall.
-    const overlapsColumn = (x, z, radius2, gx, gz) => {
-      const dx = Math.max(0, Math.abs((gx + 0.5) * UNIT + ORIGIN.x - x) - UNIT / 2);
-      const dz = Math.max(0, Math.abs((gz + 0.5) * UNIT + ORIGIN.z - z) - UNIT / 2);
-      return radius2 ? dx * dx + dz * dz < radius2 - 1e-12 : true;
-    };
-    // Keep feet on a discrete sill until the whole footprint clears its edge; ramps keep their continuous centre
-    // height, only discrete rock and window sills raise the footprint above that slope.
-    const supportAt = (x, z, y = Infinity, maxStep = 0.6, emptyFloor = null, radius = 0) => {
-      let floor = pointSupportAt(x, z, y, maxStep, emptyFloor);
-      if (!radius || floor > y + maxStep) return floor;
-      const gx0 = Math.max(0, Math.floor((x - radius - ORIGIN.x) / UNIT)), gx1 = Math.min(SX - 1, Math.floor((x + radius - ORIGIN.x) / UNIT));
-      const gz0 = Math.max(0, Math.floor((z - radius - ORIGIN.z) / UNIT)), gz1 = Math.min(SZ - 1, Math.floor((z + radius - ORIGIN.z) / UNIT));
-      for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
-        if (!overlapsColumn(x, z, radius * radius, gx, gz)) continue;
-        const cell = gx * SZ + gz, px = (gx + 0.5) * UNIT + ORIGIN.x, pz = (gz + 0.5) * UNIT + ORIGIN.z;
-        const pieces = windowColumns[cell];
-        if (pieces) for (const piece of pieces) {
-          if (piece.minY > y + maxStep || piece.maxY < floor) continue;
-          const top = windowPieceTop(piece, x, z, radius), bottom = -windowPieceTop(piece, x, z, radius, -1);
-          if (bottom <= y + maxStep + 1e-7 && top <= y + maxStep + 1e-7) floor = Math.max(floor, top);
-        }
-        const support = voxelSupportAt(px, pz, y, maxStep, emptyFloor);
-        if (support <= floor || support > y + maxStep) continue;
-        if (rampCells[cell] && Math.abs(support - rampFloorAt(px, pz)) < 1e-7 || basementCells[cell] && Math.abs(support - basementFloorAt(px, pz)) < 1e-7) continue;
-        floor = support;
-      }
-      return floor;
-    };
-    // Highest point of a rendered slope triangle under a circular footprint: the max lies on an edge or at the
-    // disk's uphill point, so no samples or temp vectors are needed, even at clipped doorway triangles.
-    const rampTriangleTop = (face, x, z, radius, direction = 1, verts = geometry.verts, triangle = 0) => {
-      const indices = face.i;
-      const a = indices[triangle] * 3, b = indices[triangle + 1] * 3, c = indices[triangle + 2] * 3;
-      const ax = verts[a], ay = verts[a + 1] * direction, az = verts[a + 2];
-      const bx = verts[b] - ax, by = verts[b + 1] * direction - ay, bz = verts[b + 2] - az;
-      const cx = verts[c] - ax, cy = verts[c + 1] * direction - ay, cz = verts[c + 2] - az;
-      const determinant = bx * cz - bz * cx;
-      if (Math.abs(determinant) < 1e-12) return -Infinity;
-      const gradientX = (by * cz - cy * bz) / determinant, gradientZ = (bx * cy - cx * by) / determinant;
-      const length = Math.hypot(gradientX, gradientZ), scale = length ? radius / length : 0;
-      const px = x + gradientX * scale - ax, pz = z + gradientZ * scale - az;
-      const u = (px * cz - pz * cx) / determinant, v = (bx * pz - bz * px) / determinant;
-      let top = u >= -1e-9 && v >= -1e-9 && u + v <= 1 + 1e-9 ? ay + gradientX * px + gradientZ * pz : -Infinity;
-      for (let edge = 0; edge < 3; edge++) {
-        const p = indices[triangle + edge] * 3, q = indices[triangle + (edge + 1) % 3] * 3;
-        const dx = verts[q] - verts[p], dz = verts[q + 2] - verts[p + 2], dy = (verts[q + 1] - verts[p + 1]) * direction;
-        const ex = x - verts[p], ez = z - verts[p + 2], length2 = dx * dx + dz * dz;
-        const middle = (ex * dx + ez * dz) / length2;
-        const perpendicularX = ex - dx * middle, perpendicularZ = ez - dz * middle;
-        const remaining = radius * radius - perpendicularX * perpendicularX - perpendicularZ * perpendicularZ;
-        if (remaining < 0) continue;
-        const half = Math.sqrt(remaining / length2), lo = Math.max(0, middle - half), hi = Math.min(1, middle + half);
-        if (lo <= hi) top = Math.max(top, verts[p + 1] * direction + dy * (dy > 0 ? hi : lo));
-      }
-      return top;
-    };
-    // Exact voxel overlap for a vertical cylinder given bottom y and upward height; slopes fill the gap above
-    // their voxel bases using the render mesh.
-    const clearAt = (x, y, z, radius = 0, bodyHeight = 0) => {
-      const epsilon = 1e-7, edge = radius ? epsilon : 0, cap = bodyHeight ? epsilon : 0;
-      const gx0 = Math.max(0, Math.floor((x - radius - ORIGIN.x + edge) / UNIT)), gx1 = Math.min(SX - 1, Math.floor((x + radius - ORIGIN.x - edge) / UNIT));
-      const gz0 = Math.max(0, Math.floor((z - radius - ORIGIN.z + edge) / UNIT)), gz1 = Math.min(SZ - 1, Math.floor((z + radius - ORIGIN.z - edge) / UNIT));
-      const gy0 = Math.max(0, Math.floor((y - ORIGIN.y + cap) / UNIT)), gy1 = Math.min(SY - 1, Math.floor((y + bodyHeight - ORIGIN.y - cap) / UNIT));
-      for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
-        if (!overlapsColumn(x, z, radius * radius, gx, gz)) continue;
-        const base = gx * SY * SZ + gz, i = gx * SZ + gz;
-        for (let gy = gy0; gy <= gy1; gy++) if (data[base + gy * SZ]) return false;
-        const pieces = windowColumns[i];
-        if (pieces) for (const piece of pieces) {
-          if (y >= piece.maxY - epsilon || y + bodyHeight <= piece.minY + epsilon) continue;
-          if (BL.convex.sweptCylinder(piece.vertices, x, y, z, x, y, z, radius, bodyHeight)) return false;
-        }
-        for (let layer = 0; layer < 2; layer++) {
-          const range = layer ? basementCollision[i] : rampCollision[i];
-          const base = layer ? (((basementCavities[i] >> 4) & 63) - 64) * UNIT : (((lowerCavities[i] >> 4) & 63) - 32) * UNIT;
-          if (!range || y + bodyHeight <= base + epsilon) continue;
-          for (let n = 0; n < (range & 3); n++) {
-            const face = geometry.faces[rampFaceOffset + (range >>> 2) + n], verts = geometry.verts;
-            if (Math.max(verts[face.i[0] * 3 + 1], verts[face.i[1] * 3 + 1], verts[face.i[2] * 3 + 1]) <= y + epsilon) continue;
-            if (rampTriangleTop(face, x, z, radius) > y + epsilon) return false;
-          }
-        }
-      }
-      return true;
-    };
-    // Camera substeps already test rendered ramp triangles with clearAt; this sweeps the volume between them
-    // exactly against the solid voxel boxes.
-    const boxQuery = new Float64Array(14);
-    const voxelSegmentClearAt = (x, y, z, toX, toY, toZ, radius, height) => {
-      const gx0 = Math.max(0, Math.floor((Math.min(x, toX) - radius - ORIGIN.x) / UNIT)), gx1 = Math.min(SX - 1, Math.floor((Math.max(x, toX) + radius - ORIGIN.x) / UNIT));
-      const gz0 = Math.max(0, Math.floor((Math.min(z, toZ) - radius - ORIGIN.z) / UNIT)), gz1 = Math.min(SZ - 1, Math.floor((Math.max(z, toZ) + radius - ORIGIN.z) / UNIT));
-      const gy0 = Math.max(0, Math.floor((Math.min(y, toY) - ORIGIN.y) / UNIT)), gy1 = Math.min(SY - 1, Math.floor((Math.max(y, toY) + height - ORIGIN.y) / UNIT));
-      const dx = toX - x, dy = toY - y, dz = toZ - z;
-      boxQuery[0] = x; boxQuery[1] = y; boxQuery[2] = z; boxQuery[3] = dx; boxQuery[4] = dy; boxQuery[5] = dz; boxQuery[6] = radius; boxQuery[7] = height;
-      for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
-        const base = gx * SY * SZ + gz, minX = gx * UNIT + ORIGIN.x, minZ = gz * UNIT + ORIGIN.z;
-        for (let gy = gy0; gy <= gy1; gy++) {
-          if (!data[base + gy * SZ]) continue;
-          const minY = gy * UNIT + ORIGIN.y;
-          boxQuery[8] = minX; boxQuery[9] = minY; boxQuery[10] = minZ; boxQuery[11] = minX + UNIT; boxQuery[12] = minY + UNIT; boxQuery[13] = minZ + UNIT;
-          if (!segmentBoxQueryClear(boxQuery)) return false;
-        }
-        const pieces = windowColumns[gx * SZ + gz];
-        if (pieces) for (const piece of pieces) {
-          if (Math.min(y, toY) >= piece.maxY - 1e-7 || Math.max(y, toY) + height <= piece.minY + 1e-7) continue;
-          if (BL.convex.sweptCylinder(piece.vertices, x, y, z, toX, toY, toZ, radius, height)) return false;
-        }
-      }
-      return true;
-    };
-    const hullBox = new Float64Array(24), hullRamp = new Float64Array(18);
-    const hullClearAt = (vertices) => {
-      let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-      for (let i = 0; i < vertices.length; i += 3) {
-        minX = Math.min(minX, vertices[i]); maxX = Math.max(maxX, vertices[i]);
-        minY = Math.min(minY, vertices[i + 1]); maxY = Math.max(maxY, vertices[i + 1]);
-        minZ = Math.min(minZ, vertices[i + 2]); maxZ = Math.max(maxZ, vertices[i + 2]);
-      }
-      const gx0 = Math.max(0, Math.floor((minX - ORIGIN.x) / UNIT)), gx1 = Math.min(SX - 1, Math.floor((maxX - ORIGIN.x) / UNIT));
-      const gz0 = Math.max(0, Math.floor((minZ - ORIGIN.z) / UNIT)), gz1 = Math.min(SZ - 1, Math.floor((maxZ - ORIGIN.z) / UNIT));
-      const gy0 = Math.max(0, Math.floor((minY - ORIGIN.y) / UNIT)), gy1 = Math.min(SY - 1, Math.floor((maxY - ORIGIN.y) / UNIT));
-      for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
-        const cell = gx * SZ + gz, base = gx * SY * SZ + gz;
-        for (let gy = gy0; gy <= gy1; gy++) if (data[base + gy * SZ]) {
-          for (let corner = 0; corner < 8; corner++) {
-            const at = corner * 3;
-            hullBox[at] = (gx + (corner & 1)) * UNIT + ORIGIN.x;
-            hullBox[at + 1] = (gy + ((corner >> 1) & 1)) * UNIT + ORIGIN.y;
-            hullBox[at + 2] = (gz + ((corner >> 2) & 1)) * UNIT + ORIGIN.z;
-          }
-          if (BL.convex.hullsOverlap(hullBox, vertices)) return false;
-        }
-        const pieces = windowColumns[cell];
-        if (pieces) for (const piece of pieces) if (minY < piece.maxY && maxY > piece.minY
-          && BL.convex.hullsOverlap(piece.vertices, vertices)) return false;
-        for (let layer = 0; layer < 2; layer++) {
-          const range = layer ? basementCollision[cell] : rampCollision[cell];
-          const floor = layer ? (((basementCavities[cell] >> 4) & 63) - 64) * UNIT : (((lowerCavities[cell] >> 4) & 63) - 32) * UNIT;
-          if (!range || maxY <= floor) continue;
-          for (let n = 0; n < (range & 3); n++) {
-            const face = geometry.faces[rampFaceOffset + (range >>> 2) + n], verts = geometry.verts;
-            if (Math.max(verts[face.i[0] * 3 + 1], verts[face.i[1] * 3 + 1], verts[face.i[2] * 3 + 1]) <= minY) continue;
-            for (let k = 0; k < 3; k++) {
-              const at = k * 3, v = face.i[k] * 3;
-              hullRamp[at] = hullRamp[at + 9] = verts[v];
-              hullRamp[at + 1] = verts[v + 1]; hullRamp[at + 10] = floor;
-              hullRamp[at + 2] = hullRamp[at + 11] = verts[v + 2];
-            }
-            if (BL.convex.hullsOverlap(hullRamp, vertices)) return false;
-          }
-        }
-      }
-      return true;
-    };
-    const ceilingAt = (x, y, z, radius = 0) => {
-      const gx0 = Math.max(0, Math.floor((x - radius - ORIGIN.x) / UNIT)), gx1 = Math.min(SX - 1, Math.floor((x + radius - ORIGIN.x) / UNIT));
-      const gz0 = Math.max(0, Math.floor((z - radius - ORIGIN.z) / UNIT)), gz1 = Math.min(SZ - 1, Math.floor((z + radius - ORIGIN.z) / UNIT));
-      let ceiling = Infinity;
-      for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
-        if (!overlapsColumn(x, z, radius * radius, gx, gz)) continue;
-        const base = gx * SY * SZ + gz;
-        let gy = Math.max(0, Math.floor((y - ORIGIN.y + 1e-7) / UNIT));
-        // The initial solid run is the floor at a slope's uphill edge.
-        while (gy < SY && data[base + gy * SZ]) gy++;
-        while (gy < SY && !data[base + gy * SZ]) gy++;
-        if (gy < SY) ceiling = Math.min(ceiling, (gy - SURFACE) * UNIT);
-        const pieces = windowColumns[gx * SZ + gz];
-        if (pieces) for (const piece of pieces) {
-          if (piece.maxY <= y + 1e-7 || piece.minY >= ceiling) continue;
-          const bottom = -windowPieceTop(piece, x, z, radius, -1);
-          if (bottom > y + 1e-7) ceiling = Math.min(ceiling, bottom);
-        }
-      }
-      return ceiling;
-    };
-    // Movement-only continuous support across neighbouring walkable voxel tops; rendering and collision keep
-    // using the exact stepped arrays above.
-    const upperFloorAt = (i, fallback, y, maxStep) => {
-      for (let layer = 0; layer < 2; layer++) {
-        const cavity = layer ? lowerCavities[i] : cavities[i], floor = (((cavity >> 4) & 63) - 32) * UNIT;
-        if (cavity && floor <= y + maxStep && floor > fallback) fallback = floor;
-      }
-      return fallback;
-    };
-    const smoothSupportAt = (x, z, y, maxStep, radius = 0) => {
-      const center = column(x, z);
-      if (center >= 0 && basementCells[center] && y < ((basementCavities[center] >> 10) - 64) * UNIT) return basementFloorAt(x, z);
-      if (center >= 0 && rampCells[center] && y + maxStep >= (((lowerCavities[center] >> 4) & 63) - 32) * UNIT && (y < surface[center] - maxStep || surface[center] <= rampFloorAt(x, z))) return upperFloorAt(center, rampFloorAt(x, z), y, maxStep);
-      const px = (x - ORIGIN.x) / UNIT - 0.5, pz = (z - ORIGIN.z) / UNIT - 0.5;
-      const gx = Math.floor(px), gz = Math.floor(pz), tx = px - gx, tz = pz - gz;
-      if (gx < 0 || gz < 0 || gx + 1 >= SX || gz + 1 >= SZ) return y;
-      const i00 = gx * SZ + gz, i10 = i00 + SZ, i01 = i00 + 1, i11 = i10 + 1;
-      let a = land[i00] ? y >= surface[i00] - maxStep ? surface[i00] : height[i00] : y;
-      let b = land[i10] ? y >= surface[i10] - maxStep ? surface[i10] : height[i10] : y;
-      let c = land[i01] ? y >= surface[i01] - maxStep ? surface[i01] : height[i01] : y;
-      let d = land[i11] ? y >= surface[i11] - maxStep ? surface[i11] : height[i11] : y;
-      if (radius) {
-        // Interpolate the footprint that lands on a step's leading edge: centre-only samples lag that contact and
-        // pin the visual lift.
-        const x0 = (gx + 0.5) * UNIT + ORIGIN.x, z0 = (gz + 0.5) * UNIT + ORIGIN.z;
-        if (land[i00]) a = supportAt(x0, z0, y, maxStep, null, radius);
-        if (land[i10]) b = supportAt(x0 + UNIT, z0, y, maxStep, null, radius);
-        if (land[i01]) c = supportAt(x0, z0 + UNIT, y, maxStep, null, radius);
-        if (land[i11]) d = supportAt(x0 + UNIT, z0 + UNIT, y, maxStep, null, radius);
-      }
-      a = upperFloorAt(i00, a, y, maxStep);
-      b = upperFloorAt(i10, b, y, maxStep);
-      c = upperFloorAt(i01, c, y, maxStep);
-      d = upperFloorAt(i11, d, y, maxStep);
-      if (Math.abs(a - y) > maxStep) a = y;
-      if (Math.abs(b - y) > maxStep) b = y;
-      if (Math.abs(c - y) > maxStep) c = y;
-      if (Math.abs(d - y) > maxStep) d = y;
-      return (a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz;
-    };
-    const cavityAt = (x, z, out, caveIndex = 0, y = Infinity) => {
-      if (Number.isFinite(y) && y < basementHole.bottom && basementHole.contains(x, z)) return false;
-      const i = column(x, z), cavity = i < 0 ? 0 : caveIndex === HEADQUARTERS_CAVE ? lowerCavities[i] : cavities[i] || lowerCavities[i];
-      if (i >= 0 && basementCavities[i] && (!caveIndex || caveIndex === HEADQUARTERS_CAVE)) {
-        const ceiling = ((basementCavities[i] >> 10) - 64) * UNIT;
-        if (!cavity || y < ceiling) {
-          out.caveIndex = HEADQUARTERS_CAVE;
-          out.floor = basementFloorAt(x, z);
-          out.ceiling = ceiling;
-          return true;
-        }
-      }
-      if (!cavity) return false;
-      out.caveIndex = cavity & 15;
-      out.floor = out.caveIndex === HEADQUARTERS_CAVE && rampCells[i] ? rampFloorAt(x, z) : (((cavity >> 4) & 63) - 32) * UNIT;
-      const ceiling = cavity >> 10;
-      out.ceiling = ceiling === 63 ? Infinity : (ceiling - 32) * UNIT;
-      return true;
-    };
-    // Structural guides use the carved footprint to tell a tunnel's side wall from its stepped ceiling's risers.
-    const rampColumnAt = (x, z, basement, out) => {
-      const i = column(x, z), id = i < 0 ? 0 : basement ? basementCells[i] : rampCells[i];
-      if (!id) return 0;
-      const cavity = basement ? basementCavities[i] : lowerCavities[i], offset = basement ? 64 : 32;
-      out.floor = (((cavity >> 4) & 63) - offset) * UNIT;
-      out.ceiling = ((cavity >> 10) - offset) * UNIT;
-      return id;
-    };
-    const frontageColumnAt = (x, z) => { const i = column(x, z); return i < 0 ? 0 : frontageCells[i]; };
-    const pathColumn = (x, z) => {
-      const gx = Math.floor((x - ORIGIN.x) / PATH_UNIT), gz = Math.floor((z - ORIGIN.z) / PATH_UNIT);
-      return gx >= 0 && gz >= 0 && gx < PX && gz < PZ ? gx * PZ + gz : -1;
-    };
-    const isPath = (x, z) => {
-      const i = pathColumn(x, z);
-      return i >= 0 && paths[i] === 1;
-    };
-    const isGrassAt = (x, z, y = surfaceAt(x, z)) => {
-      const i = column(x, z);
-      if (i < 0 || !land[i] || isPath(x, z) || Math.abs(y - surfaceAt(x, z)) > UNIT + 1e-7) return false;
-      const gy = Math.round((surface[i] - ORIGIN.y) / UNIT) - 1;
-      const material = data[(Math.floor(i / SZ) * SY + gy) * SZ + i % SZ];
-      return material === P.grass || material === P.grassLight || material === P.grassDark;
-    };
-    const onLand = (x, z) => {
-      const i = column(x, z);
-      return i >= 0 && land[i] === 1;
-    };
+    const { column, rampFloorAt, heightAt, surfaceAt, forMesh } = islandQueries({
+      data, land, surface, height, cavities, lowerCavities, basementCavities, basementCells,
+      basementHeights, basementCollision, basementHole, rampCells, rampHeights, rampCollision, frontageCells,
+      headquartersRamps, windowColumns, paths
+    });
     // Master spokes are banana-independent; ring changes only clip this fixed mask.
     let masterPaths = new Uint8Array(PX * PZ);
     const masterList = [];
@@ -2250,6 +2266,8 @@
       rampSight[at + 12] = -gradientX / length; rampSight[at + 13] = 1 / length; rampSight[at + 14] = -gradientZ / length; rampSight[at + 15] = (ay - gradientX * ax - gradientZ * az) / length;
       rampSight[at + 16] = Math.max(ay, v[b + 1], v[c + 1]);
     }
+    const { supportAt, rampTriangleTop, clearAt, voxelSegmentClearAt, hullClearAt, ceilingAt, smoothSupportAt,
+      cavityAt, rampColumnAt, frontageColumnAt, isPath, isGrassAt, onLand } = forMesh(geometry, rampFaceOffset);
     const windowPieceAt = (x, y, z) => {
       const pieces = windowColumns[column(x, z)];
       if (pieces) for (const piece of pieces) {
@@ -2603,5 +2621,5 @@
     return built;
   };
   const island = (options) => finishBuild(islandSteps(options, null));
-  BL.terrain = { makeGrid, gridGeometry, gridGeometrySteps, compactVertices, compactVerticesSteps, island, islandSteps, islandSnapshotSteps, hasIsland, restoreIslandSnapshot, segmentBoxClear, segmentBoxQueryClear, cutawaySourceFromVox, PALETTE, MAX_HEIGHT, TIMECHAIN, POOL_APPROACH };
+  BL.terrain = { makeGrid, gridGeometry, gridGeometrySteps, compactVertices, compactVerticesSteps, island, islandSteps, islandQueries, islandSnapshotSteps, hasIsland, restoreIslandSnapshot, segmentBoxClear, segmentBoxQueryClear, cutawaySourceFromVox, PALETTE, MAX_HEIGHT, TIMECHAIN, POOL_APPROACH };
 })();

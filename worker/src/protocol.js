@@ -47,7 +47,7 @@ import "../../src/js/reaction-policy.js";
 // Client → room:  { t: "pose", x, y, z, yaw }   the driven body's feet and heading, at most MOVE_HZ
 //                 { t: "body", name }            Ooga handle, `gorilla:<handle>` for its companion, or null
 //                 { t: "zone", name }            where that body is (see Zones below)
-//                 { t: "poker-voice", table, near? }   0-14 while seated at a casino table, null for the Ember Den floor, where
+//                 { t: "poker-voice", table, near? }   0-14 in the hall or 16-21 on the terrace while seated at a casino table, null for the Ember Den floor, where
 //                                                `near` is the table stood by or watched, whose players are heard, or a
 //                                                list of up to POKER_NEAR_MAX such tables (the page fades each by distance)
 //                 { t: "blend", to, k }          crossing toward voice group `to`, k of BLEND.STEPS along (null, 0: none)
@@ -70,6 +70,9 @@ import "../../src/js/reaction-policy.js";
 //                                                flame's power (0-3) times 2; absent is none
 //                 pose.w                         optional weapons, for drawing only: the one in an Ooga's hand (1 its
 //                                                primary, 2 the gun), 4 while aiming, plus the gun's rounds (0-31) times 8
+//                 pose.sg                        optional signature, for drawing only (crew.js `signatureFlags`, 0-255):
+//                                                the colourway worn (1), a count of mask puffs (0-63) times 2, and a foot
+//                                                rocket burning (128); absent is 0
 //                 { t: "shot", a }               a banana the driven Ooga fired: [from x, y, z, to x, y, z]
 //                 { t: "swing" }                 the driven Ooga's melee strike
 //                 { t: "duel", op, to?, kind?, hit? }  a duel (duel-rules.js, duel.js): `challenge` (`hit` true when made by
@@ -430,8 +433,8 @@ export const parseClientMessage = (text) => {
   if (msg.t === "bf") return BLOCK.parse(msg);
   if (msg.t === "chair-invite") {
     const { to, table, seat, friend, min } = msg;
-    if (!Number.isSafeInteger(to) || to <= 0 || !Number.isInteger(table) || table < 0 || table >= 7 ||
-        !Number.isInteger(seat) || seat < 0 || seat >= 7 || ![10, 20, 50, 100].includes(min) ||
+    if (!Number.isSafeInteger(to) || to <= 0 || !Number.isInteger(table) || table < 0 || table >= 9 ||
+        !Number.isInteger(seat) || seat < 0 || seat >= 7 || !(table < 7 ? [10, 20, 50, 100] : [500, 1000, 2500, 5000]).includes(min) ||
         typeof friend !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(friend)) return null;
     return { t: msg.t, to, table, seat, friend, min };
   }
@@ -442,6 +445,14 @@ export const parseClientMessage = (text) => {
     if (!finite(x) || !finite(y) || !finite(z) || !finite(yaw)) return null;
     if (Math.abs(x) > BOUND_XZ || Math.abs(z) > BOUND_XZ || y < BOUND_Y_MIN || y > BOUND_Y_MAX) return null;
     const pose = { t: "pose", x: round(x), y: round(y), z: round(z), yaw: round(Math.atan2(Math.sin(yaw), Math.cos(yaw))) };
+    // Presentation only. The player's feet still govern every interaction.
+    if (msg.pet !== undefined) {
+      const a = msg.pet;
+      if (!Array.isArray(a) || a.length !== 5 || !a.every(finite)
+        || Math.abs(a[0]) > BOUND_XZ || Math.abs(a[2]) > BOUND_XZ || a[1] < BOUND_Y_MIN || a[1] > BOUND_Y_MAX
+        || Math.abs(a[3]) > 3.142 || Math.abs(a[4]) > 1.571) return null;
+      pose.pet = a.map(round);
+    }
     if (msg.g !== undefined) {
       const g = msg.g;
       // Bits: airborne, biped, climbing, running, lab stance, office stance, sleeping. These
@@ -459,6 +470,10 @@ export const parseClientMessage = (text) => {
       if (!Number.isInteger(msg.j) || msg.j < 0 || msg.j > 7) return null;
       if (msg.j) pose.j = msg.j;
     }
+    if (msg.f !== undefined) {
+      if (!Number.isInteger(msg.f) || msg.f < 0 || msg.f > 100) return null;
+      if (pose.j && msg.f < 100) pose.f = msg.f;
+    }
     if (msg.w !== undefined) {
       if (!Number.isInteger(msg.w) || msg.w < 0 || msg.w > 255) return null;
       if (msg.w) pose.w = msg.w;
@@ -475,6 +490,10 @@ export const parseClientMessage = (text) => {
       if (!Number.isInteger(msg.d) || msg.d < 0 || msg.d > DANCE_MAX) return null;
       pose.d = msg.d;
     }
+    if (msg.sg !== undefined) {
+      if (!Number.isInteger(msg.sg) || msg.sg < 0 || msg.sg > 255) return null;
+      if (msg.sg) pose.sg = msg.sg;
+    }
     return pose;
   }
   if (msg.t === "body") {
@@ -485,7 +504,12 @@ export const parseClientMessage = (text) => {
     if (typeof msg.on !== "boolean" || msg.roster !== undefined && (typeof msg.roster !== "string" || !/^[a-f0-9]{64}$/.test(msg.roster))) return null;
     return { t: "hub", on: msg.on, ...(msg.props === true ? { props: true } : {}), ...(msg.roster !== undefined ? { roster: msg.roster } : {}) };
   }
-  if(msg.t==="lift")return msg.floor===0 || msg.floor===rollers.HEIGHT?{t:"lift",floor:msg.floor}:null;
+  if(msg.t==="lift"){
+    if(msg.exit!==undefined)return Number.isSafeInteger(msg.exit) && msg.exit>=0?{t:"lift",exit:msg.exit}:null;
+    if(msg.floor!==0 && msg.floor!==rollers.HEIGHT)return null;
+    if(msg.check===true)return msg.floor===0?{t:"lift",floor:0,check:true}:null;
+    return {t:"lift",floor:msg.floor};
+  }
   if (msg.t === "suite")return pokerSuites.parse(msg);
   if (msg.t === "treasury") return Number.isInteger(msg.index) && msg.index>=0 && msg.index<TREASURY.stations.length ? {t:msg.t,index:msg.index} : null;
   if (msg.t === "prop") return PROP_KINDS.has(msg.k) && Array.isArray(msg.a) && msg.a.length === 6 && msg.a.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= PROP_RANGE) ? { t: "prop", k: msg.k, a: msg.a } : null;
@@ -574,7 +598,7 @@ export const parseClientMessage = (text) => {
   if (msg.t === "back") return BACK_WHY.includes(msg.why) && Number.isInteger(msg.code) && msg.code >= 0 && msg.code <= 4999 && typeof msg.clean === "boolean"
     && Number.isInteger(msg.down) && msg.down >= 0 && msg.down <= 86400000 ? { t: "back", why: msg.why, code: msg.code, clean: msg.clean, down: msg.down } : null;
   if (msg.t === "poker-voice") {
-    const table = (v) => Number.isInteger(v) && v >= 0 && v < 15;
+    const table = (v) => Number.isInteger(v) && v >= 0 && v !== 15 && v < 22;
     if (msg.table !== null) return table(msg.table) ? { t: "poker-voice", table: msg.table } : null;
     // A list of tables in reach, nearest first: kept to the first POKER_NEAR_MAX valid, distinct ones, sorted so the same
     // set always reads the same; one alone stays the single number an older page sends.
