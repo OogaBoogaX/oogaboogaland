@@ -1,4 +1,6 @@
 // Only the companion moves. The room continues to use the owner's pose for doors, voice and games.
+// Started from first person the camera is the pet's eyes; from a third-person view it orbits behind the pet
+// at a chase distance sized to it, the pet left in sight, and look pitch raises the camera instead of the pet's head.
 (() => {
   "use strict";
   const BL = window.BL, { clamp } = BL.math;
@@ -8,7 +10,7 @@
   const available = c => c?.pet?.warm && c.pet.node.visible && !c.pet.mode && !c.pet.wrapping
     && !c.hop && !c.hopV && !c.camp?.seat && !c.grabbedBy && !c.ladder?.plane && !c.health?.stunned && !c.health?.ko;
   const create = camera => {
-    let owner, pet, near, up, ortho, hidden;
+    let owner, pet, near, up, ortho, hidden, third = false, chase = 0, rise = 0;
     const stop = () => {
       if (!pet) return;
       pet.node.cameraHidden = hidden;
@@ -16,15 +18,17 @@
       pet.node.rotation.x = pet.restPitch;
       camera.near = near; camera.up = up; camera.orthoMix = ortho;
       if (driven === owner) driven = null;
-      owner = pet = null;
+      owner = pet = null; third = false;
     };
-    const start = c => {
+    const start = (c, thirdPerson) => {
       if (!available(c)) return false;
       owner = driven = c;
       pet = c.pet;
       near = camera.near; up = camera.up; ortho = camera.orthoMix;
       hidden = pet.node.cameraHidden;
-      pet.node.cameraHidden = true;
+      third = !!thirdPerson;
+      if (!third) pet.node.cameraHidden = true;
+      chase = clamp(pet.eye.y * pet.node.scale.y * 7, 1.4, 4); rise = .35;
       pet.drive = new Float64Array([pet.x, pet.feet, pet.z, angle(pet.heading), 0]);
       pet.speed = 0;
       return true;
@@ -32,7 +36,8 @@
     const turn = (yaw, pitch) => {
       const p = pet.drive;
       p[3] = angle(p[3] + yaw);
-      p[4] = clamp(p[4] + pitch, -1.25, 1.25);
+      if (third) rise = clamp(rise - pitch, -.15, 1.2);
+      else p[4] = clamp(p[4] + pitch, -1.25, 1.25);
     };
     const input = (c, axes, dt) => {
       if (!pet) return false;
@@ -49,6 +54,13 @@
       if (owner !== c || pet !== c.pet || !available(c)) { stop(); return false; }
       const node = pet.node, eye = pet.eye, a = pet.drive, pos = camera.position;
       const s = Math.sin(a[3]), co = Math.cos(a[3]), cp = Math.cos(a[4]);
+      camera.near = third ? near : .025; camera.up = null; camera.orthoMix = 0;
+      if (third) {
+        const t = camera.target, d = chase * Math.cos(rise);
+        t.x = node.position.x; t.y = node.position.y + eye.y * node.scale.y; t.z = node.position.z;
+        pos.x = t.x - d * s; pos.y = t.y + chase * Math.sin(rise); pos.z = t.z - d * co;
+        return true;
+      }
       const x = eye.x * node.scale.x, z = eye.z * node.scale.z;
       pos.x = node.position.x + x * co + z * s;
       pos.y = node.position.y + eye.y * node.scale.y;
@@ -56,10 +68,9 @@
       camera.target.x = pos.x + cp * s;
       camera.target.y = pos.y + Math.sin(a[4]);
       camera.target.z = pos.z + cp * co;
-      camera.near = .025; camera.up = null; camera.orthoMix = 0;
       return true;
     };
-    return { start, stop, turn, view, input, get active() { return !!pet; } };
+    return { start, stop, turn, view, input, get active() { return !!pet; }, get third() { return third; } };
   };
 
   // Both copies walk through the same posing code. Only the driver's inputs
