@@ -68,10 +68,10 @@
     }
     return S.createNode({ geometry: M.merge(...parts), position: { x, y, z } });
   };
-  // The dealer's float: a recess cut into the felt, a rounded row a colour, the chips lying in it on their edges, each row as
-  // long as the bank holds of it: 5s at the right, up to 1,000s. `x`, `z` its middle.
-  const FLOAT = { x: -1.16, z: -.43, deep: .42, rows: [12, 8, 10, 5, 3] };
-  const floatPitch = () => 2 * BL.pokerModels.CHIP_R + .03, floatWide = () => FLOAT.rows.length * floatPitch();
+  // The dealer's float: a recess cut into the felt, `rows` rounded rows a colour, the chips lying in it on their edges, each
+  // row as long as the bank holds of it, the lowest colour at the right. `x`, `z` its middle.
+  const FLOAT = { x: -1.16, z: -.43, deep: .42, rows: 5 };
+  const floatPitch = () => 2 * BL.pokerModels.CHIP_R + .03, floatWide = () => FLOAT.rows * floatPitch();
   const floatX = d => floatWide() / 2 - (d + .5) * floatPitch();
   // What is left of the convex `poly` (of [x, z]) where `axis` times `sign` is at least `at` times it.
   const keepSide = (poly, axis, sign, at) => poly.flatMap((p, i) => {
@@ -82,7 +82,7 @@
   const floatTray = lite => {
     const R = BL.pokerModels.CHIP_R + .005, wide = floatWide(), half = FLOAT.deep / 2, n = lite ? 6 : 12, shape = M.geometry(), parts = [shape];
     const DARK = BL.math.hexToRgb("#22282c"), RIM = "#c9986b", box = (w, d, x, z) => parts.push(M.box({ w, h: .012, d, color: RIM, offset: { x, y: .001, z } }));
-    for (let d = 0; d < FLOAT.rows.length; d++) {
+    for (let d = 0; d < FLOAT.rows; d++) {
       const x = floatX(d), ends = [-half, half].map(z => Array.from({ length: n + 1 }, (_, i) => M.pushVert(shape, x + R * Math.cos(Math.PI * (1 + i / n)), R * Math.sin(Math.PI * (1 + i / n)), z)));
       for (let i = 0; i < n; i++) M.face(shape, [ends[0][i], ends[1][i], ends[1][i+1], ends[0][i+1]], DARK);
       for (let i = 1; i < n; i++) { M.face(shape, [ends[0][0], ends[0][i], ends[0][i+1]], DARK); M.face(shape, [ends[1][0], ends[1][i+1], ends[1][i]], DARK); }
@@ -179,18 +179,19 @@
     const PM = BL.pokerModels, felt = top(lite), chips = BL.pokerChips, base = cutBase(kit.base);
     const chipsByDetail = chips.geometry();
     const tray = floatTray(lite);
+    // A row of the float: `n` chips of colour `d` on their edges, from the row's far end toward the dealer.
     const racks = new Map();
-    const rackMesh = colours => {
-      if (racks.has(colours)) return racks.get(colours);
-      const parts = [];
-      FLOAT.rows.forEach((n, d) => {
-        const row = M.turnedX(M.merge(...Array.from({ length: n }, (_, k) => M.moved(M.merge(colours[d + 1]), 0, k * chips.STEP, 0))), Math.PI / 2);
-        parts.push(M.moved(row, floatX(d), 0, -FLOAT.deep / 2));
-      });
-      const geometry = M.merge(...parts); geometry.castShadow = false;
-      const mesh = BL.pokerMarble.staticMesh(geometry);
-      racks.set(colours, mesh); return mesh;
+    const rackMesh = (colours, d, n) => {
+      const key = (colours === chipsByDetail.lite ? 0 : 1) + ":" + d + ":" + n;
+      if (!racks.has(key)) {
+        const geometry = M.turnedX(M.merge(...Array.from({ length: n }, (_, k) => M.moved(M.merge(colours[d]), 0, k * chips.STEP, 0))), Math.PI / 2);
+        geometry.castShadow = false; racks.set(key, BL.pokerMarble.staticMesh(geometry));
+      }
+      return racks.get(key);
     };
+    // The bank the float holds: a working few (WORK, SHARE of the bank at most) in each of its lower rows for paying, the
+    // rest in its top colour, the lowest top that keeps every row within the CAP chips a row's length holds.
+    const DENOMS = chips.DENOMS, CAP = Math.floor(FLOAT.deep / chips.STEP), WORK = 10, SHARE = [.08, .12, .2, .25];
     // A seat's own chips, in the colours a poker stack holds: columns of one colour, each a mesh shared by every table.
     const columns = new Map();
     const column = (colours, d, n) => {
@@ -224,14 +225,90 @@
         node(root, M.merge(M.box({ w: .66, h: .62, d: .12, color: "#16423e", offset: { x: 0, y: 4.57, z: 0 } }), digit, M.turnedY(M.merge(digit), Math.PI)));
       }
       node(root, base);
-      // The float behind the betting arc uses the same denominations as the wagers on the felt.
+      // The float behind the betting arc uses the same denominations as the wagers on the felt. Its bank is the chips the
+      // seated players started with (one player's at an empty table), counted chip by chip (`bank`, by colour): a payment
+      // leaves from it and a loss goes into it, as they slide, rows `shown` as they stand. Five rows from colour `top` down;
+      // a colour under the lowest row is loose change (`change`, in chips' worth), and one over the top is counted in it.
       let colours = lite ? chipsByDetail.lite : chipsByDetail.full;
-      const rack = node(root, rackMesh(colours), FLOAT.x, FELT_Y - .004, FLOAT.z);
+      const bank = new Int32Array(DENOMS.length), start = new Int32Array(DENOMS.length), shown = new Int32Array(FLOAT.rows);
+      // A round's chips are counted in and out of the bank once, only for a round watched from before it settled
+      // (`watching`), the bets settled early by their bits (`counted`), however often the table is seen afresh.
+      let top = 5, change = 0, bankFor = -1, watching = -1;
+      const counted = new Int32Array(R.SEATS), countedRound = new Int32Array(R.SEATS).fill(-1);
+      const low = () => top - FLOAT.rows + 1;
+      const rows = Array.from({ length: FLOAT.rows }, (_, r) => node(root, null, FLOAT.x + floatX(r), FELT_Y - .004, FLOAT.z - FLOAT.deep / 2));
       node(root, tray, FLOAT.x, FELT_Y, FLOAT.z);
+      const drawRows = () => {
+        for (let r = 0; r < rows.length; r++) {
+          const n = Math.max(0, Math.min(CAP, shown[r]));
+          rows[r].visible = n > 0;
+          if (n) rows[r].geometry = rackMesh(colours, low() + r, n);
+        }
+      };
+      const showBank = () => { for (let r = 0; r < shown.length; r++) shown[r] = bank[low() + r]; drawRows(); };
+      // Over CAP a row colours up into the next; over CAP at the top the surplus goes to the cage (a credit), leaving the
+      // float's own; change makes up chips of the lowest row.
+      const tidy = () => {
+        const l = low();
+        while (change >= DENOMS[l]) { bank[l]++; change -= DENOMS[l]; }
+        for (let d = l; d < top; d++) while (bank[d] > CAP) { bank[d] -= DENOMS[d + 1] / DENOMS[d]; bank[d + 1]++; }
+        if (bank[top] > CAP) bank[top] = Math.min(CAP, start[top]);
+      };
+      const open = amount => {
+        for (top = 5; ; top++) {
+          const l = low();
+          let r = amount;
+          bank.fill(0);
+          for (let k = 0; k < SHARE.length; k++) { const d = l + k; bank[d] = Math.min(WORK, Math.floor(amount * SHARE[k] / DENOMS[d])); r -= bank[d] * DENOMS[d]; }
+          bank[top] = Math.floor(r / DENOMS[top]); r -= bank[top] * DENOMS[top];
+          for (let d = top - 1; d >= l; d--) { const n = Math.floor(r / DENOMS[d]); bank[d] += n; r -= n * DENOMS[d]; }
+          if (bank[top] <= CAP || top === DENOMS.length - 1) break;
+        }
+        change = 0; bank[top] = Math.min(CAP, bank[top]); start.set(bank); tidy(); start.set(bank); showBank();
+      };
+      // A fill from the cage: the float's opening chips again, on top of what it holds.
+      const fill = () => { const l = low(); for (let d = l; d <= top; d++) { bank[d] += start[d]; shown[d - l] += start[d]; } tidy(); };
+      // Breaking a chip of the lowest row above `d` that holds any into the row under it, as a dealer colours down (false
+      // when none does).
+      const breakDown = d => {
+        const l = low();
+        let h = d + 1;
+        while (h <= top && !bank[h]) h++;
+        if (h > top) return false;
+        const ratio = DENOMS[h] / DENOMS[h - 1];
+        bank[h]--; bank[h - 1] += ratio; shown[h - l]--; shown[h - 1 - l] += ratio;
+        return true;
+      };
+      // Paying `amount` from the float into `out` (by colour): its chips highest first, a higher chip broken down when the
+      // rows under it run short, a fill when none is left to break, and what is under its lowest row from the change, a
+      // chip of that row broken for it when the change runs short.
+      const payFrom = (amount, out) => {
+        const l = low();
+        let r = amount;
+        out.fill(0);
+        for (;;) {
+          for (let d = top; d >= l; d--) { const n = Math.min(bank[d], Math.floor(r / DENOMS[d])); bank[d] -= n; out[d] += n; r -= n * DENOMS[d]; }
+          if (r < DENOMS[l]) break;
+          if (!breakDown(l)) fill();
+        }
+        change -= r;
+        while (change < 0) { if (!bank[l] && !breakDown(l)) fill(); bank[l]--; shown[0]--; change += DENOMS[l]; }
+        for (let d = l - 1; d >= 0; d--) { out[d] = Math.floor(r / DENOMS[d]); r -= out[d] * DENOMS[d]; }
+      };
+      // A chip of colour `d` into the float: the row it goes into (`rows.length` for none, as change).
+      const takeIn = d => {
+        const l = low();
+        if (d > top) { bank[top] += DENOMS[d] / DENOMS[top]; return top - l; }
+        if (d >= l) { bank[d]++; return d - l; }
+        change += DENOMS[d]; return rows.length;
+      };
+      // Where in the float a chip leaves or lands: row `r` (change by the lowest row), its `k`th chip from the far end.
+      const slot = (r, k) => { SLOT[0] = FLOAT.x + floatX(r < rows.length ? r : 0); SLOT[1] = FLOAT.z - FLOAT.deep / 2 + (Math.max(0, Math.min(CAP - 1, k)) + .5) * chips.STEP; return SLOT; };
+      const SLOT = [0, 0];
       const chipDetail = distant => {
         const next = lite || distant ? chipsByDetail.lite : chipsByDetail.full;
         if (next === colours) return;
-        colours = next; rack.geometry = rackMesh(next);
+        colours = next; drawRows();
         for (const pile of stacks) for (const n of pile) n.geometry = column(next, n.denom, n.chips);
         for (const pile of [...wagers, ...gives]) for (const chip of pile) chip.geometry = next[chip.denom];
       };
@@ -243,6 +320,16 @@
       }
       const agent = hallFixtures ? PM.dealerAgent(root, kit, DEALER) : null;
       const dealer = BL.blackjackDealer.create(root, agent, DEALER, seats);
+      // As a chip leaves the float or lands in it, its row shows one fewer or one more, a full row coloured up into the next
+      // as it fills; once none is moving the rows show the bank as it is.
+      dealer.chipHook = (r, delta) => {
+        if (r < 0) { showBank(); return; }
+        if (r >= shown.length) return;
+        shown[r] += delta;
+        const d = low() + r;
+        if (shown[r] > CAP && r + 1 < shown.length) { shown[r] -= DENOMS[d + 1] / DENOMS[d]; shown[r + 1]++; }
+        drawRows();
+      };
       // Each seat's bets settled early this round (`handled`: a bit a spot, for the round `handledRound`), and how many of its
       // own chips they hold.
       let lastResult = -1, occupied = [];
@@ -296,77 +383,120 @@
         const settled = s.phase === "result", paying = settled && !snap && lastResult !== s.round;
         if (snap || s.phase === "bets") dealer.resetChips();
         dealer.sync(s, snap);
-        const rackX = FLOAT.x, rackZ = FLOAT.z;
+        // The float opens again for the players seated, as betting opens or the table is seen afresh, keeping what the
+        // house has won or lost since it last opened.
+        const seated = s.seats.reduce((n, p) => n + (p ? 1 : 0), 0), opening = Math.max(1, seated) * s.rules.stack;
+        if (opening !== bankFor && (snap || s.phase === "bets" || bankFor < 0)) {
+          let held = change;
+          for (let d = low(); d <= top; d++) held += bank[d] * DENOMS[d];
+          open(bankFor < 0 ? opening : Math.max(s.rules.stack, opening + held - bankFor)); bankFor = opening;
+        }
+        const rackX = FLOAT.x, rackZ = FLOAT.z, watched = watching === s.round;
         s.seats.forEach((p, j) => {
           const a = seats[j], pile = wagers[j], own = gives[j];
+          if (countedRound[j] !== s.round) { counted[j] = 0; countedRound[j] = s.round; }
           // A new round, or the table seen afresh: what was settled early is laid out again from nothing.
           if (snap || s.phase === "bets" || handledRound[j] !== s.round) {
             handled[j] = 0; handledRound[j] = s.round; ownUsed[j] = 0;
             for (const chip of own) chip.visible = false;
           }
-          // Each spot's chips: [stake, paid, x, z, its bit, settled early, surrendered]. The bet (split, each hand's on the
-          // betting line under its own cards), the two side bets and insurance, in front of the bet between them.
+          // Each spot's chips: [stake, paid, x, z, its bit, settled early, surrendered, u, v]. The bet (split, each hand's on the
+          // betting line under its own cards), the two side bets and insurance, in front of the bet between them. A win is paid
+          // touching its stake, a stack's width (u, v) from it in the seat's own terms (`at`), where nothing else stands: a
+          // hand's toward the player, clear of the split hands beside it; a side bet's out along the edge, clear of the hands'
+          // bets and cards; insurance's (only ever won before any split) half toward the player and half to the right, clear of
+          // the bet below it and the side bets beside it.
           const extras = p?.extras || [], extra = kind => extras.find(x => x.kind === kind);
-          const n = p ? p.hands.length : 0, handAt = BL.blackjackDealer.handAt, spots = [];
+          const n = p ? p.hands.length : 0, handAt = BL.blackjackDealer.handAt, spots = [], D = 2 * PM.CHIP_R, DIAG = D * Math.SQRT1_2;
           if (p) {
-            if (!n) spots.push([p.wager, 0, a.betX, a.betZ, 0, false, false]);
-            p.hands.forEach((h, k) => spots.push([h.bet, h.paid, n > 1 ? a.betX + a.nz * handAt(k, n, j) : a.betX, n > 1 ? a.betZ - a.nx * handAt(k, n, j) : a.betZ, 1 << k, !!h.settled, !!h.gave]));
-            R.SIDES.forEach((kind, k) => { const x = extra(kind); spots.push([p.sides?.[k] || x?.bet || 0, x?.paid || 0, a.sideX[k], a.sideZ[k], 16 << k, !!x?.settled, false]); });
+            if (!n) spots.push([p.wager, 0, a.betX, a.betZ, 0, false, false, 0, -D]);
+            p.hands.forEach((h, k) => spots.push([h.bet, h.paid, n > 1 ? a.betX + a.nz * handAt(k, n, j) : a.betX, n > 1 ? a.betZ - a.nx * handAt(k, n, j) : a.betZ, 1 << k, !!h.settled, !!h.gave, 0, -D]));
+            R.SIDES.forEach((kind, k) => { const x = extra(kind); spots.push([p.sides?.[k] || x?.bet || 0, x?.paid || 0, a.sideX[k], a.sideZ[k], 16 << k, !!x?.settled, false, k ? D : -D, 0]); });
             const insured = extra("Insurance");
-            if (insured) spots.push([insured.bet, insured.paid, a.insureX, a.insureZ, 64, !!insured.settled, false]);
+            if (insured) spots.push([insured.bet, insured.paid, a.insureX, a.insureZ, 64, !!insured.settled, false, DIAG, -DIAG]);
           }
           // A bet settled before the round's end the dealer settles where it stands, once, with chips of its own: a loss raked
           // to the rack, a win paid beside the bet from the rack, a surrender cut in two (half raked, half pushed back to the
           // stack). What a win leaves on the felt joins the stack as betting opens, as at the round's end.
           const side = j === 0 ? 1 : -1, [homeX, homeZ] = a.at(side * .6, .27);
-          const put = (amount, x, z, toX, toZ, collect, base) => {
-            chips.greedy(amount, composition);
+          // Chips from the float (`x` at rackX), when they `count`, are the float's own, each leaving the end of its row;
+          // chips into it (`toX` at rackX) each land at the end of the row of its colour. Seen afresh, they are where they
+          // end at once.
+          const put = (amount, x, z, toX, toZ, collect, base, count) => {
+            const out = count && x === rackX && z === rackZ, into = count && toX === rackX && toZ === rackZ;
+            if (out) payFrom(amount, composition); else chips.greedy(amount, composition);
             let level = base;
             for (let d = composition.length - 1; d >= 0; d--) for (let k = 0; k < composition[d]; k++) {
               const chip = own[ownUsed[j]] || (own[ownUsed[j]] = node(root, null));
               ownUsed[j]++; chip.denom = d; chip.geometry = colours[d]; chip.visible = true; chip.position.y = .798 + level++ * chips.STEP;
               chip.position.x = x; chip.position.z = z;
               if (x === toX && z === toZ) continue;
-              if (snap) { chip.position.x = toX; chip.position.z = toZ; chip.visible = !collect; }
-              else dealer.slideChips(chip, x, z, toX, toZ, collect, j);
+              if (snap) { chip.position.x = toX; chip.position.z = toZ; chip.visible = !collect; if (into) takeIn(d); }
+              else slide(chip, d, k, x, z, toX, toZ, collect, out, into);
             }
             return level;
           };
+          const slide = (chip, d, k, x, z, toX, toZ, collect, out, into) => {
+            const l = low();
+            if (out) {
+              const r = d < l ? rows.length : d - l, [fx, fz] = slot(r, d < l ? 0 : bank[d] + k);
+              chip.position.x = fx; chip.position.z = fz; dealer.slideChips(chip, fx, fz, toX, toZ, collect, j, r);
+            } else if (into) {
+              const r = takeIn(d), [tx, tz] = slot(r, r < rows.length ? bank[l + r] - 1 : 0);
+              dealer.slideChips(chip, x, z, tx, tz, collect, j, r);
+            } else dealer.slideChips(chip, x, z, toX, toZ, collect, j);
+          };
           let paid = 0;
-          for (const [stake, won, x, z, bit, early, gave] of spots) {
+          for (const [stake, won, x, z, bit, early, gave, u, v] of spots) {
             if (!early) { if (settled) paid += won; continue; }
             if (!gave) paid += won;
             if (!stake || handled[j] & bit) continue;
             handled[j] |= bit;
-            if (gave) { put(stake / 2, x, z, homeX, homeZ, true, put(stake / 2, x, z, rackX, rackZ, true, 0)); continue; }
-            const top = put(Math.min(stake, won), x, z, x, z, false, 0);
-            if (stake > won) put(stake - won, x, z, rackX, rackZ, true, top);
-            if (won > stake) put(won - stake, rackX, rackZ, x + .2, z, false, 0);
+            const count = watched && !(counted[j] & bit);
+            counted[j] |= bit;
+            if (gave) { put(stake / 2, x, z, homeX, homeZ, true, put(stake / 2, x, z, rackX, rackZ, true, 0, count), false); continue; }
+            const top = put(Math.min(stake, won), x, z, x, z, false, 0, false);
+            if (stake > won) put(stake - won, x, z, rackX, rackZ, true, top, count);
+            if (won > stake) put(won - stake, rackX, rackZ, x + a.nz * u - a.nx * v, z - a.nx * u - a.nz * v, false, 0, count);
           }
           stackAt(j, p ? p.stack - paid : 0);
           // The rest stay in place until the round's end. Only the lost chips or the house's profit payment travel.
           if (!settled || paying || snap) {
             let count = 0;
             const pileAt = (amount, x, z, toX, toZ, collect, base) => {
-              chips.greedy(amount, composition);
+              const out = watched && x === rackX && z === rackZ, into = watched && toX === rackX && toZ === rackZ;
+              if (out) payFrom(amount, composition); else chips.greedy(amount, composition);
               let level = base;
               for (let d = composition.length - 1; d >= 0; d--) for (let k = 0; k < composition[d]; k++) {
                 const chip = pile[count] || (pile[count] = node(root, null));
                 chip.denom = d; chip.geometry = colours[d]; chip.visible = true; chip.position.y = .798 + level++ * chips.STEP;
                 chip.position.x = x; chip.position.z = z; count++;
-                if (x !== toX || z !== toZ) dealer.slideChips(chip, x, z, toX, toZ, collect, j);
+                if (x !== toX || z !== toZ) slide(chip, d, k, x, z, toX, toZ, collect, out, into);
               }
             };
-            for (const [stake, won, x, z, , early] of spots) {
+            for (const [stake, won, x, z, , early, , u, v] of spots) {
               if (!stake || early) continue;
               const back = settled ? won : 0, at = count;
               pileAt(paying ? Math.min(stake, back) : settled ? back : stake, x, z, x, z, false, 0);
               if (paying && back < stake) pileAt(stake-back, x, z, rackX, rackZ, true, count - at);
-              if (paying && back > stake) pileAt(back-stake, rackX, rackZ, x+.2, z, false, 0);
+              if (paying && back > stake) pileAt(back-stake, rackX, rackZ, x + a.nz * u - a.nx * v, z - a.nx * u - a.nz * v, false, 0);
             }
             for (let k = count; k < pile.length; k++) pile[k].visible = false;
           }
+          // Seen at once (reduced motion, a hidden tab), the round's end moves no chips but the bank still pays and takes.
+          if (settled && snap && watched && lastResult !== s.round) for (const [stake, won, , , , early] of spots) {
+            if (!stake || early || won === stake) continue;
+            if (won > stake) { payFrom(won - stake, composition); continue; }
+            chips.greedy(stake - won, composition);
+            for (let d = 0; d < composition.length; d++) for (let k = 0; k < composition[d]; k++) takeIn(d);
+          }
         });
+        // (a round's first snapshot already settles its side bets, a natural paid at the deal or the whole round on a dealer
+        // blackjack, so a round is watched from the betting before it)
+        if (s.phase === "bets") watching = s.round + 1;
+        else if (!settled) watching = s.round;
+        tidy();
+        if (!dealer.sliding) showBank();
         occupied = s.seats;
         lastResult = settled ? s.round : -1;
       };

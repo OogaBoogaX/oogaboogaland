@@ -52,8 +52,10 @@
   const MARK_TIP = .026, MARK_GAP = .022, MARK_AHEAD = -1;
   const markTip = M.cached(() => { const g = M.lathe({ segments: 3, profile: [[0, 0], [MARK_TIP, 0], [MARK_TIP, .003], [0, .003]], color: "#4fd08f", emissive: .9 }); g.castShadow = false; return g; });
   // How a seat's split hands share its room: GAP apart (their cards SIZE of a card, in `create`), the group SHIFT along the
-  // edge toward the table's middle at the outer seats, so four hands of six cards stay on the felt and clear of the next seat.
-  const GAP = [0, 0, .28, .22, .18], SHIFT = [.14, .12, .03, 0, -.03, -.12, -.14];
+  // edge toward the table's middle at the outer seats, so four hands stay on the felt and clear of the next seat. GAP is a
+  // hand's widest reach along the edge, its first card's half width one way and its eighth card's slide and half width (or a
+  // doubled card's, laid across) the other, SIZE[n] * 0.375 cards, and room for the turn outline: no two hands overlap.
+  const GAP = [0, 0, .33, .27, .21], SHIFT = [.14, .12, .03, 0, -.03, -.12, -.14];
   const blockMesh = M.cached(() => M.merge(M.box({ w: PM.CARD_L, h: PM.CARD_W * .86, d: 1, color: "#efe9da", offset: { x: 0, y: PM.CARD_W * .43, z: -.5 } })));
   const create = (root, agent, dealerZ, seats) => {
     const offset = dealerZ - PM.DEALER_Z, back = PM.card(null);
@@ -323,10 +325,14 @@
       s.dealer.forEach((v, k) => place(0, k, v));
       if (immediate) { changed++; home(); }
     };
-    // The dealer rakes a losing bet to the rack and sends a winning stack out along the felt.
-    const slideChips = (node, x, z, toX, toZ, collect, seat) => {
+    // The dealer rakes a losing bet to the rack and sends a winning stack out along the felt. A chip of the float (`row`, of
+    // its rows, or past them for its change) is out of sight until the dealer takes it from there, telling `chipHook` as it
+    // leaves the row or lands in it, and once no chip is moving (row -1).
+    let chipHook = null;
+    const slideChips = (node, x, z, toX, toZ, collect, seat, row = -1) => {
       // (from the end of the table play finishes at back to the one it starts from, as a casino dealer settles)
-      chipSlides.push({node, x, z, toX, toZ, collect, start: Math.max(time, end) + (R.SEATS - 1 - seat) * .17});
+      chipSlides.push({node, x, z, toX, toZ, collect, row, out: false, start: Math.max(time, end) + (R.SEATS - 1 - seat) * .17});
+      if (row >= 0 && !collect) node.visible = false;
       resting = false;
     };
     const poseSignal = (cave, j) => {
@@ -428,17 +434,20 @@
       }
       events.length = keep;
       let sliding = 0;
+      const moving = chipSlides.length;
       for (const c of chipSlides) {
         const u = Math.min(1, Math.max(0, (time-c.start)/.52)), amount = u*u*(3-2*u);
+        if (u > 0 && !c.out && c.row >= 0 && !c.collect) { c.out = true; c.node.visible = true; chipHook?.(c.row, -1); }
         c.node.position.x = c.x + (c.toX-c.x)*amount; c.node.position.z = c.z + (c.toZ-c.z)*amount;
         if (u > 0 && u < 1) {
           wanted[3] = -.35 + .32*c.node.position.x; wanted[4] = .92;
           wanted[5] = sourceZ + .30*(c.node.position.z-sourceZ);
         }
         if (u < 1) chipSlides[sliding++] = c;
-        else { landed++; if (c.collect) c.node.visible = false; }
+        else { landed++; if (c.collect) { c.node.visible = false; if (c.row >= 0) chipHook?.(c.row, 1); } }
       }
       chipSlides.length = sliding;
+      if (moving && !sliding) chipHook?.(-1, 0);
       // Invite the next hand only once its cards and the previous player's signal have landed.
       if (turn >= 0 && !keep && !signals.length && (round !== cueRound || turn !== cueSeat || part !== cuePart)) {
         cueRound = round; cueSeat = turn; cuePart = part; cueAt = time;
@@ -465,7 +474,7 @@
       if (agent) poseDealer();
     };
     return { setAgent, sync, update, poseSignal,
-      invited(s) { return turn >= 0 && cueRound === s.round && cueSeat === s.turn && cuePart === s.part; }, get acknowledged() { return ack; }, slideChips, resetChips() { chipSlides.length = 0; }, get busy() { return signals.length > 0 || events.some(e => e.kind !== "collect" && e.kind !== "burn"); },
+      invited(s) { return turn >= 0 && cueRound === s.round && cueSeat === s.turn && cuePart === s.part; }, get acknowledged() { return ack; }, slideChips, resetChips() { chipSlides.length = 0; chipHook?.(-1, 0); }, get sliding() { return chipSlides.length; }, set chipHook(f) { chipHook = f; }, get busy() { return signals.length > 0 || events.some(e => e.kind !== "collect" && e.kind !== "burn"); },
       get shuffling() { return time < shuffleAt + R.SHUFFLE_S; },
       glanceAt(id) {
         const lane = lanes[id];
