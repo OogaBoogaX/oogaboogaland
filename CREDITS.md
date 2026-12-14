@@ -23,14 +23,16 @@ Freesound inputs are the publicly available HQ MP3 previews. Edits include trims
 
 ## Music
 
-The High Rollers quartet plays four complete performances by the Musopen String Quartet. The source pages identify the recordings as public domain. The hosted site serves stereo AAC encodes of the original FLAC files.
+The High Rollers quartet plays six complete performances by the Musopen String Quartet. The source pages identify the recordings as public domain. The hosted site serves stereo AAC encodes of the original FLAC files.
 
 - Wolfgang Amadeus Mozart, String Quartet No. 15 in D minor, K. 421, II. Andante (5:15). [Source recording and dedication](https://commons.wikimedia.org/wiki/File:Mozart_-_String_Quartet_No._15_in_D_minor,_K421_-_II._Andante_%28Musopen_String_Quartet%29.flac)
 - Alexander Borodin, String Quartet No. 2 in D major, III. Notturno (9:07). [Source recording and dedication](https://commons.wikimedia.org/wiki/File:Borodin_-_String_Quartet_No._2_in_D_major_-_III._Notturno._Andante_%28Musopen_String_Quartet%29.flac)
 - Wolfgang Amadeus Mozart, String Quartet No. 15 in D minor, K. 421, III. Minuetto (4:13). [Source recording and dedication](https://commons.wikimedia.org/wiki/File:Mozart_-_String_Quartet_No._15_in_D_minor,_K421_-_III._Minuetto_%28Allegretto%29_%28Musopen_String_Quartet%29.flac)
 - Antonín Dvořák, String Quartet No. 12 in F major, Op. 96, II. Lento (7:51). [Source recording and dedication](https://commons.wikimedia.org/wiki/File:Dvo%C5%99%C3%A1k_-_String_Quartet_No._12_in_F_major,_Op._96_%27American%27_-_II._Lento_%28Musopen_String_Quartet%29.flac)
+- Joseph Haydn, String Quartet in D major, Op. 64 No. 5, The Lark, I. Allegro moderato (6:12). [Source recording and dedication](https://commons.wikimedia.org/wiki/File:Haydn_-_String_Quartet%2C_Op._64_No._5_in_D_major_%27The_Lark%27_-_I._Allegro_moderato_%28Musopen_String_Quartet%29.flac)
+- Ludwig van Beethoven, String Quartet No. 6 in B-flat major, Op. 18 No. 6, II. Adagio ma non troppo (7:02). [Source recording and dedication](https://commons.wikimedia.org/wiki/File:Beethoven_-_String_Quartet_No._6_in_B_flat_major%2C_Op._18_No._6_-_II._Adagio%2C_ma_non_troppo_%28Musopen_String_Quartet%29.flac)
 
-The performance cues use the [OpenScore String Quartets](https://github.com/OpenScore/StringQuartets/tree/2614b0b2958dd1ce3f52e172a43e5f4d0e29570f) transcriptions of Mozart (sq7294793, movements II and III), Borodin (sq10675759, movement III) and Dvořák (sq8885439, movement II), released under [CC0 1.0](https://github.com/OpenScore/StringQuartets/blob/2614b0b2958dd1ce3f52e172a43e5f4d0e29570f/LICENSE.txt). The four parts were aligned offline to the Musopen recordings. Bow travel and fingering are reconstructed for the clankers.
+The performance cues use the [OpenScore String Quartets](https://github.com/OpenScore/StringQuartets/tree/2614b0b2958dd1ce3f52e172a43e5f4d0e29570f) transcriptions of Mozart (sq7294793, movements II and III), Borodin (sq10675759, movement III), Dvořák (sq8885439, movement II), Haydn (sq7284122, movement I) and Beethoven (sq9719026, movement II), released under [CC0 1.0](https://github.com/OpenScore/StringQuartets/blob/2614b0b2958dd1ce3f52e172a43e5f4d0e29570f/LICENSE.txt). The four parts were aligned offline to the Musopen recordings. Bow travel and fingering are reconstructed for the clankers.
 
 The players tune between pieces with two recordings, published under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
 

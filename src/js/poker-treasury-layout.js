@@ -140,19 +140,29 @@
   // Register the outer corners against the same rail profile, then split
   // the gap from the west couch's inner end to the brass stage rim.
   const sofaX=-pokerX-extension-(2.76-2.17),barX=(sofaX+2.17-6.15)/2;
-  const wings=[{x:barX,z:stageZ,w:2.72,d:1.77},
-    {x:pokerX,z:stageZ,w:2.95,d:1.86,tableZ:1.18,tableW:1.18,tableD:.62,lampX:2.77,lampZ:-.28}];
+  const inward=Math.PI/18;
+  const booth={x:pokerX,z:stageZ,w:2.95,d:1.86,yaw:-inward,tableZ:1.18,tableW:1.18,tableD:.62};
+  const wings=[{x:barX,z:stageZ,w:2.72,d:1.77},booth];
   // Keep the front table south of the patrol aisle with the same walkable
   // gap between table and cushions as in the three perimeter lounges.
   const sofa={x:sofaX,z:stageZ-.37,w:2.41,d:1.78};
   const coffee={w:1.35,d:.46,z:.84,frontScale:1.24},loungeSolids=[];
-  const couches=[...lounges,{x:sofa.x,z:sofa.z+1.06,yaw:0},
+  const couches=[...lounges,{x:sofa.x,z:sofa.z+1.06,yaw:inward},
     {x:0,z:crossAisles[0]+coffee.z+coffee.d+1,yaw:Math.PI,front:true}];
-  // The couches face the four cardinal directions. Share their footprints
-  // and the turned oval tables between visitors and the guards.
+  // Guards route around axis-aligned bounds. Keep the local dimensions of the
+  // angled furniture too so visitors can walk the full gap in front of the seats.
+  const footprint=(bay,z,w,d,oval)=>{
+    const sin=Math.sin(bay.yaw),cos=Math.cos(bay.yaw);
+    if(Math.abs(bay.yaw)===inward){
+      const s=Math.abs(sin);
+      return {x:bay.x+sin*z,z:bay.z+cos*z,w:w*cos+d*s,d:d*cos+w*s,oval,turn:{sin,cos,w,d}};
+    }
+    const sx=Math.round(sin),sz=Math.round(cos);
+    return {x:bay.x+sx*z,z:bay.z+sz*z,w:sx?d:w,d:sx?w:d,oval};
+  };
+  booth.table=footprint(booth,booth.tableZ,booth.tableW,booth.tableD,true);
   for(const bay of couches){
-    const sx=Math.round(Math.sin(bay.yaw)),sz=Math.round(Math.cos(bay.yaw));
-    const piece=(z,w,d,oval)=>loungeSolids.push({x:bay.x+sx*z,z:bay.z+sz*z,w:sx?d:w,d:sx?w:d,oval});
+    const piece=(z,w,d,oval)=>loungeSolids.push(footprint(bay,z,w,d,oval));
     if(bay.front)piece(-1.83,2.93,.89,false);
     else piece(-2.06,2.24,.76,false);
     piece(coffee.z,coffee.w*(bay.front?coffee.frontScale:1),coffee.d,true);

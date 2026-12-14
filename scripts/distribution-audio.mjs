@@ -82,7 +82,7 @@ function publishMusic(out, prefix, { parts, ...metadata }) {
 export function stageQuartet(root, out) {
   // The original two movements share a master. Join at packet boundaries
   // before splitting so the decoder preroll follows the complete program.
-  const files = ["concert.aac", "minuetto.aac", "lento.aac"];
+  const files = ["concert.aac", "minuetto.aac", "lento.aac", "lark.aac", "adagio.aac"];
   const program = splitMusic(Buffer.concat(files.map(file => readFileSync(join(root, "src/audio/quartet", file)))));
   // Offline score alignment belongs only to the hosted concert. Keep its
   // timeline out of the portable Minuet and out of the AAC cache key.

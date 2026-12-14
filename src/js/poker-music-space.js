@@ -67,7 +67,11 @@
     { key:"mozart-minuetto", title:"Mozart · Minuetto, K. 421", ...musopen, composer:"Wolfgang Amadeus Mozart", work:"String Quartet No. 15 in D minor, K. 421", movement:"III. Minuetto", length:"4:13",
       url:commons + "Mozart_-_String_Quartet_No._15_in_D_minor,_K421_-_III._Minuetto_%28Allegretto%29_%28Musopen_String_Quartet%29.flac" },
     { key:"dvorak-lento", title:"Dvořák · Lento, Op. 96", ...musopen, composer:"Antonín Dvořák", work:"String Quartet No. 12 in F major, Op. 96 ‘American’", movement:"II. Lento", length:"7:51",
-      url:commons + "Dvo%C5%99%C3%A1k_-_String_Quartet_No._12_in_F_major,_Op._96_%27American%27_-_II._Lento_%28Musopen_String_Quartet%29.flac" }
+      url:commons + "Dvo%C5%99%C3%A1k_-_String_Quartet_No._12_in_F_major,_Op._96_%27American%27_-_II._Lento_%28Musopen_String_Quartet%29.flac" },
+    { key:"haydn-lark", title:"Haydn · The Lark, Allegro moderato", ...musopen, composer:"Joseph Haydn", work:"String Quartet in D major, Op. 64 No. 5 ‘The Lark’", movement:"I. Allegro moderato", length:"6:12",
+      url:commons + "Haydn_-_String_Quartet%2C_Op._64_No._5_in_D_major_%27The_Lark%27_-_I._Allegro_moderato_%28Musopen_String_Quartet%29.flac" },
+    { key:"beethoven-adagio", title:"Beethoven · Adagio ma non troppo, Op. 18 No. 6", ...musopen, composer:"Ludwig van Beethoven", work:"String Quartet No. 6 in B-flat major, Op. 18 No. 6", movement:"II. Adagio ma non troppo", length:"7:02",
+      url:commons + "Beethoven_-_String_Quartet_No._6_in_B_flat_major%2C_Op._18_No._6_-_II._Adagio%2C_ma_non_troppo_%28Musopen_String_Quartet%29.flac" }
   ].map(Object.freeze));
   const macLeod = { by:"Kevin MacLeod (incompetech.com)", licence:"CC BY 4.0", url:"https://creativecommons.org/licenses/by/4.0/" };
   const otomusu = { by:"Otomusu", licence:"Otomusu terms", url:"https://www.otomusu.com/en/license/" };

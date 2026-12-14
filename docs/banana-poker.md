@@ -51,7 +51,7 @@ Fly above the eastern cornice and release Jump over the glass to land on the cur
 
 For a local lift play-test, open the poker scene on localhost with `debug=1&net=0&liftChips=0` or `liftChips=100000` alongside the same debug and network flags. **Shift+B** switches the test balance during the visit. Saved chips and live accounts keep their own balances.
 
-The curved terrace extends about 42 metres from the casino-side rail to the back of the 34-metre-wide music bay. The quartet plays between the Minuet bar and a listening booth with a four-seat couch. Both face the poker rows, and seated guests yield their places to players. The main playing floor has two rows of three tables. Each row has one blackjack dealer facing inward from the chapel side and two poker tables aligned with the banks downstairs. A rearing ice bear turns on the carved medallion between the four poker tables. Its floating quote follows the bronze bull’s Bitcoin price and switches to the reciprocal price on the opposite face. Each table has a cantilevered bronze lantern with two tiers of cut glass and an opal diffuser. Face a chair to sit down, or watch from the rail, just as on the casino floor. Terrace starting stacks are 50,000, 100,000, 250,000 and 500,000 chips. Poker blinds and blackjack minimum bets use 50 times the downstairs values. The blackjack maximum bet can be 5,000, 25,000, 50,000 or 100,000 chips. Use the lift to ride back down for free. Arriving by jetpack takes the same chip check. Three Agent Clankers patrol the deck upright. One pursues an unauthorized visitor while the others cover separate flanks. A guard who catches the visitor throws them back through the glass to the main floor.
+The curved terrace extends about 42 metres from the casino-side rail to the back of the 34-metre-wide music bay. The quartet plays between the Minuet bar and a listening booth with a four-seat couch. The listening booth and the couch west of the bar angle slightly toward the center of the deck. Seated guests yield their places to players. The main playing floor has two rows of three tables. Each row has one blackjack dealer facing inward from the chapel side and two poker tables aligned with the banks downstairs. A rearing ice bear turns on the carved medallion between the four poker tables. Its floating quote follows the bronze bull’s Bitcoin price and switches to the reciprocal price on the opposite face. The stained-glass pendants above the tables have ruby accents for poker and emerald accents for blackjack, with a compass pattern visible from the seats. Face a chair to sit down, or watch from the rail, just as on the casino floor. Terrace starting stacks are 50,000, 100,000, 250,000 and 500,000 chips. Poker blinds and blackjack minimum bets use 50 times the downstairs values. The blackjack maximum bet can be 5,000, 25,000, 50,000 or 100,000 chips. Use the lift to ride back down for free. Arriving by jetpack takes the same chip check. Three Agent Clankers patrol the deck upright. One pursues an unauthorized visitor while the others cover separate flanks. A guard who catches the visitor throws them back through the glass to the main floor.
 
 The river, dome and Whale Watch aquarium use recent transactions sampled by the existing mempool socket. A passing whale represents a transaction with at least 10 BTC in total outputs, including change. A new high in Kraken’s BTC/USD trading history brings up the hall lights and sounds a short fanfare. The first reading establishes a silent baseline.
 
@@ -833,16 +833,22 @@ page plays the same program from embedded fragments. A click or key enables
 audio. Synthesized swing plays while the first jazz fragment loads and serves
 as a fallback if playback fails. [Recording credits and licenses](../CREDITS.md)
 
-On the hosted High Rollers deck, the Musopen String Quartet plays four
+On the hosted High Rollers deck, the Musopen String Quartet plays six
 movements in order on the room clock.
 
 1. Mozart — Andante from String Quartet No. 15, K. 421
 2. Borodin — Notturno from String Quartet No. 2
 3. Mozart — Minuetto from String Quartet No. 15, K. 421
 4. Dvořák — Lento from String Quartet No. 12, Op. 96
+5. Haydn — Allegro moderato from The Lark, Op. 64 No. 5
+6. Beethoven — Adagio ma non troppo from String Quartet No. 6, Op. 18 No. 6
 
 Each musician follows a separate part timed to the recording. Join halfway
 through a movement and the bows and fingers pick up at the passage you hear.
+In The Lark, the second violin and viola start together. The cello joins
+before the first violin enters. All four players pluck the last two chords
+of Beethoven's Adagio before turning back to Mozart.
+
 During each ten-second break, the players turn to the next piece one by one.
 Most breaks are quiet. In some, one violinist tunes: they look toward the
 scroll, turn the A-string peg while bowing the open A, then check the D–A and
@@ -876,7 +882,7 @@ playing, its artist and its licence (a link to the licence), and the program
 lists every jazz recording in playing order. Where the High Rollers quartet
 outweighs the jazz, it is the classical dialog, in midnight blue and ivory. Its
 head names the movement, composer, work and players, with a link to the
-public-domain recording, and the program lists the four movements with their
+public-domain recording, and the program lists the six movements with their
 lengths. Both have a music level and mute. The playing row is marked with
 moving bars and follows the music, and an open dialog switches between jazz and
 classical as the Ooga walks between them. Between jazz records the head names

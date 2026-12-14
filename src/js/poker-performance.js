@@ -1,4 +1,4 @@
-// The four performed movements, four parts each, in seating order. The offline
+// The performed movements, four parts each, in seating order. The offline
 // alignment uses centiseconds within the movement, including its opening silence.
 // Each row is [on, off, top MIDI note, lower note or 0, articulation, intensity,
 // bow start, bow end, optional tremolo stroke count]. Bit 0 continues a slur, bit 1 marks pizzicato.
@@ -26,8 +26,8 @@
 
   // The original alignment followed sustained pitch. Mean positive
   // spectral flux at non-slurred attacks peaks this many seconds earlier
-  // in the four recordings. Compensate only when reading the stage clock.
-  const attackLead=[.05,.02,.04,.04];
+  // in each recording. Compensate only when reading the stage clock.
+  const attackLead=[.05,.02,.04,.04,.02,.02];
 
   // First-violin phrases, in concert order. Peaks in the smoothed
   // recording level with a preceding rise and an active first part.
@@ -36,7 +36,9 @@
     [920,2915,5680,7675,8675,14285,15320,19045,20770,22540,25140,29455],
     [9965,12620,19705,24385,41635,42855,44810,49690,51605],
     [1525,4035,5460,9365,11050,13285,14850,18710,21290,22495,23990],
-    [1835,3525,7660,10585,12390,14420,17090,18130,20100,21335,22370,24760,29100,31030,33440]
+    [1835,3525,7660,10585,12390,14420,17090,18130,20100,21335,22370,24760,29100,31030,33440],
+    [3305,5445,6605,7780,12315,14440,15615,16800,18590,22125,23150,24590,27505,29835,32590,34250],
+    [2660,4265,5615,6670,10020,11805,20770,23090,24220,28945,31140,33655,38180]
   ];
   function phrase(movement,t) {
     const times=peaks[movement];
@@ -54,7 +56,9 @@
     [1019,3649,8420,18847,25140,29455],
     [7977,16690,24042,32559,47601,48857,49527,51998,52978],
     [163,4035,9365,14850,21290,23990],
-    [937,7660,14420,20524,30157,33440]
+    [937,7660,14420,20524,30157,33440],
+    [178,1139,6605,9052,10149,15615,18307,23150,28207,30992,34250],
+    [6828,9181,9776,11598,17646,22895,24369,33107,36599,39684,40610,41683,41884]
   ];
   function cue(movement,t) {
     const times=entries[movement];
@@ -238,7 +242,8 @@
     pose.index=Math.max(0,lo-1);
     pose.energy=mix(note[5],next ? next[5] : note[5],change)*.01*(1-lift);
     const pluck=!before && note[4]&2;
-    pose.pizz=pluck ? (next && !(next[4]&2) ? ease(gap/18) : 1) :
+    // Beethoven ends pizzicato. Return to the bowed grip as the arm lowers.
+    pose.pizz=pluck ? (!next ? 1-pose.finish : next[4]&2 ? 1 : ease(gap/18)) :
       next && next[4]&2 ? 1-ease(gap/18) : 0;
     // Load the fingertip before the attack, pull across, then curl clear
     // and return. Even on repeated notes the string is free between attacks.

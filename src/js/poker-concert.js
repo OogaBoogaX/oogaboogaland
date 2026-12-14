@@ -355,10 +355,10 @@
  const {wings,lounges,couches,coffee}=BL.pokerTreasuryLayout.outline,visitors=[];
  const floor=BL.pokerTreasuryLayout.bounds.deck;
  const [bar,booth]=wings;
- // The bar and listening booth look toward the nearer gaming table.
+ // Fan the seats toward the nearer poker row before turning the whole booth inward.
  const rowZ=z-BL.pokerTreasuryLayout.deck.rowGap/2;
  const seatYaw=(wing,x,dz)=>Math.atan2(Math.sign(wing.x)*BL.pokerTreasuryLayout.deck.pokerX-wing.x-x,rowZ-wing.z-dz);
- const counter=put(deck,null,bar.x,0,bar.z),salon=put(deck,null,booth.x,0,booth.z);
+ const counter=put(deck,null,bar.x,0,bar.z),salon=put(deck,null,booth.x,0,booth.z,booth.yaw);
  const plush="#a03950",lacquer="#371f28",jade="#175447";
  // Give all six rugs one woven surface. Keep them outside the stage's
  // Canvas depth layer so both renderers can use the pile texture.
@@ -366,7 +366,7 @@
    const mat=put(deck,rug,x,.076,z,yaw);
    mat.rotation.x=-pi/2;mat.scale.x=span;
  };
- layRug(bar.x,bar.z,0);layRug(booth.x,booth.z,0);
+ layRug(bar.x,bar.z,0);layRug(booth.x,booth.z,booth.yaw);
  const parts=[box(0,1.51,-1.56,4.77,2.94,.26,wood),box(0,1.67,-1.4,4.52,2.49,.12,green)];
  for(const h of [.89,1.64,2.39,2.98]){
    parts.push(box(0,h,-1.32,4.88,.112,.61,wood),box(0,h,-1,4.92,.043,.035,brass,.66),
@@ -457,13 +457,15 @@
    roll([[0,-.48],[.125,-.43],[.145,-.32],[.145,.46],[.13,.545],[0,.545]],velvet,.39),
    roll([[.143,.445],[.15,.45],[.15,.475],[.143,.48],[.134,.541],[.12,.56],[0,.56]],brass,.53),
    roll([[0,.56],[.102,.56],[.096,.576],[0,.576]],pine,.4),lens(0,1.01,.577,.046,gold,.62));
+ const boothCos=Math.cos(booth.yaw),boothSin=Math.sin(booth.yaw);
  for(const x of [-1.98,-.66,.66,1.98]){
    const z=-1.13+.045*x*x,yaw=seatYaw(booth,x,z);
    const node=put(salon,cushion,x,0,z,yaw);
    if(Math.abs(x)>1)put(node,armrest,Math.sign(x)*.61,0,0);
-   visitors.push({node,label:"Listening booth",x:booth.x+x,z:booth.z+z,floor,top:.79,yaw});
+   visitors.push({node,label:"Listening booth",x:booth.x+x*boothCos+z*boothSin,
+     z:booth.z+z*boothCos-x*boothSin,floor,top:.79,yaw:booth.yaw+yaw});
  }
- const {tableZ,tableW,tableD,lampX,lampZ}=booth;
+ const {tableZ,tableW,tableD}=booth;
  // Turn the walnut apron, two brass fillets and recessed teal field in
  // one profile. The outer lip follows the collision ellipse exactly.
  function salonTop(w,d,y){
@@ -527,10 +529,6 @@
  const drinks=[[-.69,-.08,2],[-.40,.235,0],[.40,.21,1],[.71,-.085,3]];
  for(const [x,z,kind] of drinks)setGlass(salon,x,top,tableZ+z,kind);
  put(salon,M.merge(...table),0,0,tableZ);
- for(const side of [-1,1]){
-   put(salon,lat(side*lampX,0,lampZ,[[0,.04],[.34,.04],[.27,.19],[.095,.29],[.09,1.61],[.29,1.68],[0,1.76]],brass,.5));
-   put(salon,lamp,side*lampX,1.76,lampZ);
- }
  // The listeners keep their hands free. Only the seats on a service route take drinks.
  const guestAt=(spot,id)=>{
    const cast=BL.pokerCrowdModels.CAST.find(c=>c.id===id);

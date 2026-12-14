@@ -43370,10 +43370,15 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
         return pair.length===2 && pair.every(n=>Math.abs(n.rotation.y-yaw)<1e-6);
       });
     const seats=D.poker.salons.roofSeats,booth=seats.filter(s=>!s.couch);
-    const music=booth.length===8 && high.concert.players===4 &&
+    const eastBooth=outline.wings[1],westCouch=outline.couches.find(c=>c.x===outline.sofa.x);
+    const music=booth.length===8 && high.concert.players===4 && eastBooth.yaw<0 && westCouch.yaw===-eastBooth.yaw &&
       booth.every(s=>{
         const table=poker.find(q=>q.x*s.x>0 && q.z<bear.z);
-        return R.onDeck(s.x,s.z) && table && Math.abs(s.yaw-Math.atan2(table.x-s.x,table.z-s.z))<1e-6;
+        if(!R.onDeck(s.x,s.z) || !table)return false;
+        // The listening booth's sightline turns with the cushions. The bar still faces its table.
+        const turn=s.x>0?eastBooth.yaw:0,depth=table.z-eastBooth.z;
+        const x=table.x+depth*Math.sin(turn),z=eastBooth.z+depth*Math.cos(turn);
+        return s.node.parent.rotation.y===turn && Math.abs(s.yaw-Math.atan2(x-s.x,z-s.z))<1e-6;
       }) && R.onDeck(0,outline.back+.5);
     // Enter the gap from either end, sit on every cushion, then stand back in the aisle.
     const couches=seats.length===21 && outline.couches.every(c=>{
@@ -54005,9 +54010,9 @@ const pokerPortableChecks = async () => {
       leads.push(bytes.subarray(0, skip));
       chunks.push(bytes.subarray(skip));
     }
-    record("quartet: independently fetchable AAC segments reconstruct all four recordings with continuous decoder preroll",
+    record("quartet: independently fetchable AAC segments reconstruct all six recordings with continuous decoder preroll",
       program.segment < 7 && program.count === Math.ceil(program.duration / program.segment) &&
-      Buffer.concat(chunks).equals(Buffer.concat(["concert.aac", "minuetto.aac", "lento.aac"].map(file =>
+      Buffer.concat(chunks).equals(Buffer.concat(["concert.aac", "minuetto.aac", "lento.aac", "lark.aac", "adagio.aac"].map(file =>
         readFileSync(join(root, "src/audio/quartet", file))))) &&
       leads.every((lead, i) => lead.length > 0 && chunks[(i+chunks.length-1)%chunks.length].subarray(-lead.length).equals(lead)));
     const stage = concert.stageDuration(), pause = concert.PAUSE;
@@ -54016,20 +54021,21 @@ const pokerPortableChecks = async () => {
     roomMs = (stage * 10 + .125) * 1000;
     const loop = concert.phase(stage);
     record("quartet: a late arrival joins Borodin in progress and the room clock wraps to Mozart",
-      pause >= 8 && stage === program.duration + 4 * pause &&
+      pause >= 8 && stage === program.duration + 6 * pause &&
       Math.abs(late - 451) < .001 && concert.slot(late) === 1 && Math.abs(concert.movementTime(late) - (135.757 - pause)) < .01
       && concert.slot(loop) === 0 && Math.abs(concert.movementTime(loop) - .125) < .001);
     runInNewContext(readFileSync(join(root, "src/js/poker-performance.js"), "utf8"), scope);
     const music = scope.window.BL.pokerMusicSpace.parts, performance = scope.window.BL.pokerPerformance;
-    const boundaries = [0, 14777, 40436, 52294, 74395].map(n => n * 1024 / 48000);
+    const boundaries = [0, 14777, 40436, 52294, 74395, 91819].map(n => n * 1024 / 48000);
+    boundaries.push(111593 * samplesPerPacket);
     record("quartet: credit and score advance on the same AAC packet at every movement boundary, after its pause",
-      program.duration === boundaries[4] && boundaries.slice(1,4).every((t, i) => {
+      program.duration === boundaries.at(-1) && boundaries.slice(1,-1).every((t, i) => {
         const at = t + (i+1) * pause;
         return concert.slot(at - pause - samplesPerPacket) === i && concert.slot(at - samplesPerPacket) === i &&
           concert.slot(at) === i+1 && concert.movementTime(at) === 0 &&
           Math.abs(concert.movementDuration(i) - (t - boundaries[i] + pause)) < 1e-9;
       }));
-    const valid = music.length === 4 && music.every((movement, m) => movement.length === 4 &&
+    const valid = music.length === 6 && music.every((movement, m) => movement.length === 4 &&
       movement.every(part => part.length > 0 && part.every(([start, end, pitch, lower, flags, level, from, to], i) =>
         start >= 0 && start < end && end <= 100 * (boundaries[m+1] - boundaries[m]) &&
         pitch >= 36 && pitch <= 100 && lower < pitch && flags >= 0 && flags <= 2 && level <= 100 &&
@@ -54078,17 +54084,23 @@ const pokerPortableChecks = async () => {
     const pluck = at(1, 3, 411), arco = at(1, 3, 490);
     record("quartet: the Borodin cello leads, the first violin rests then joins, and the cellist switches to pizzicato and back",
       solo.lift === 0 && waiting.lift === 1 && melody.lift === 0 && pluck.pizz === 1 && arco.pizz === 0);
-    record("quartet: rest the bow for long silences, raise it before the attack and stay ready through short gaps",
+    record("quartet: rest the bow for long silences, raise it before the attack and join Haydn in staggered order",
       waiting.lower === 1 && at(1, 0, 79.25).lower > 0 && at(1, 0, 79.65).lower === 0 &&
-      at(2, 1, .8).lower === 0 && at(0, 0, .34).lower === 0 && at(3, 0, 4).lower === 1);
-    record("quartet: Minuetto second violin and Lento cello draw and release the string on cue",
+      at(2, 1, .8).lower === 0 && at(0, 0, .34).lower === 0 && at(3, 0, 4).lower === 1 &&
+      at(4, 1, .32).lift === 0 && at(4, 2, .32).lift === 0 && at(4, 3, .32).lift === 1 &&
+      at(4, 3, 1.82).lift === 0 && at(4, 0, 5).lower === 1 && at(4, 0, 11.45).lift === 0);
+    record("quartet: Minuetto and Lento plucks and both closing Adagio chords draw and release the string on cue",
       at(2, 1, 107.38).pull > .99 && at(2, 1, 107.45).release === 1 &&
       at(3, 3, .48).pull > .99 && at(3, 3, .56).release === 1 && at(3, 3, .56).recoil > .95 &&
-      at(3, 3, .78).recoil === 0 && at(3, 3, 50).pizz === 0);
+      at(3, 3, .78).recoil === 0 && at(3, 3, 50).pizz === 0 &&
+      music[5].every((_, chair) => [418.86, 420.20].every(t =>
+        at(5, chair, t + performance.attackLead[5]).pull > .99 &&
+        at(5, chair, t + .1 + performance.attackLead[5]).release === 1) &&
+        at(5, chair, 424).pizz === 0));
     record("quartet: the first violin closes its eyes into a long swell and opens them before changing notes",
       at(0, 0, 19.66).close === 0 && at(0, 0, 20.55).close === 1 && at(0, 0, 21.34).close < .01);
-    record("quartet: first-chair crescendos carry across bow changes in all four recordings",
-      [56.8,243.85,93.65,181.3].every((t, track) =>
+    record("quartet: first-chair crescendos carry across bow changes in all six recordings",
+      [56.8,243.85,93.65,181.3,66.05,118.05].every((t, track) =>
         at(track, 0, t-.65).close === 1 && at(track, 0, t+.37).close === 1) &&
       at(0, 0, 58.1).close === 0 && at(2, 0, 93.65).close === 1);
     record("quartet: each last chord holds, each player releases on a beat of their own, then all are ready for the next recording",

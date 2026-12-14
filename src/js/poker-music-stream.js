@@ -6,7 +6,7 @@
   const seconds = () => (BL.net?.serverNow?.() ?? Date.now()) / 1000;
   const phase = duration => seconds() % duration;
   // Exact AAC packet offsets in the staged concert, in credit order.
-  const starts = [0, 14777, 40436, 52294].map(packet => packet * 1024 / 48000);
+  const starts = [0, 14777, 40436, 52294, 74395, 91819].map(packet => packet * 1024 / 48000);
   // The stage clock adds a silence after each movement, for the players to rest, look about and change their parts.
   // Stage time is the recording's time with those silences let in; every client reads the same room clock.
   const PAUSE = 10;

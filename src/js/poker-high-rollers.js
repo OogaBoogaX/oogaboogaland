@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene;
-  const cream="#ffe4a1",green="#154438";
+  const cream="#ffe4a1";
   // Two rows continue the hall's poker banks, with a blackjack dealer against the chapel side of each row.
   const {bounds,deck:{centerX,centerZ,pokerX,rowGap,blackjackX}}=BL.pokerTreasuryLayout;
   const places=[];
@@ -294,9 +294,8 @@
       oval(1.44,.72,[[.94,.12],[.95,.145],[.92,.16]],champagne,n),
       oval(1.44,.72,[[.92,.16],[.73,.23],[.63,.42],[.82,.54],[0,.54]],walnut,n));
   };
-  // A double cantilever carries the oval lantern from the numbered dealer standard.
-  // Two ranks of cut-glass prisms surround the opal lens, with a bronze gallery above.
-  const lampSpan=1.48,lampRise=1.18;
+  // The walkable lid and the dealer standard scale with the shade.
+  const lampSpan=1.48,lampRise=1.18,lampEnamel=["#732239","#125044"];
   // Footprints follow the mesh in table-local coordinates, including the flat dealer edge of blackjack.
   const tableTop=(q,x,z)=>{
     const PM=BL.pokerModels,dx=x-q.x,dz=z-q.z;
@@ -321,65 +320,84 @@
     const top=tableTop(q,x,z);
     return top<=limit?base+top:-Infinity;
   };
-  const readingLamp=(lite,standZ)=>{
-    const z=standZ/lampSpan,n=lite?24:48,parts=[];
-    const frame="#544842",edge="#bfaa83",opal="#f9e6bd",recess="#3c3431";
-    const turned=(profile,color,glow=0)=>oval(1,1,profile,color,n,glow);
-    const ring=(a,b,profile,color,glow=0)=>parts.push(oval(a,b,profile,color,n,glow));
-    const beam=(a,b,w,tone)=>parts.push(M.beam(...a,...b,w,tone));
-    const standard=turned([[0,.015],[.31,.015],[.34,.065],[.32,.115],[.24,.15],[.18,.25],
-      [.15,.30],[.15,.38],[.10,.44],[.095,3.54],[.14,3.60],[.14,3.74],[.095,3.80]],frame);
-    parts.push(M.moved(standard,0,0,z));
-    for(const y of [.12,.31,2.86,3.58,3.72])parts.push(M.moved(turned([[.15,y],[.158,y+.016],[.15,y+.038]],edge),0,0,z));
-    const point=(t,y)=>[0,y,z*(1-t)];
-    const crown=point(1,4.62);
-    const upper=[point(0,3.73),point(.08,4.12),point(.19,4.40),point(.34,4.56),point(.52,4.62),crown];
-    for(let i=1;i<upper.length;i++)beam(upper[i-1],upper[i],.103,frame);
-    const brace=[point(0,3.02),point(.08,3.39),point(.22,3.84),point(.43,4.18),point(.66,4.45),point(.84,4.62)];
-    for(let i=1;i<brace.length;i++)beam(brace[i-1],brace[i],.048,edge);
+  // A stained-glass pendant in the colours of the table's carpet. The swept
+  // arm reaches from behind the dealer on the open-air deck.
+  const readingLamp=(lite,standZ,which)=>{
+    const z=standZ/lampSpan,n=lite?16:32,parts=[],glass=M.geometry();
+    const ink="#302828",brass="#bf8643",gold="#f2c675",patina="#174443";
+    const enamel=lampEnamel[which];
+    const gems=(which===1?["#12705d","#47c7a0","#93e7c5","#259d81"]:
+      ["#81203b","#e45164","#ff9b89","#b12a50"]).map(BL.math.hexToRgb);
+    const turn=(x,z,profile,color,e=.48)=>parts.push(M.moved(M.lathe({profile,color,segments:lite?8:16,emissive:e}),x,0,z));
+    const beam=(a,b,w,color,e=.5)=>parts.push(M.beam(...a,...b,w,color,e));
+    // The shaft necks down inside the two-sided number plate.
+    turn(0,z,[[0,.015],[.31,.015],[.34,.053],[.34,.09],[.26,.13],[.17,.22],[.139,.32],
+      [.09,.42],[.065,2.22],[.043,2.27],[.043,2.63],[.065,2.68],[.079,3.57],[.12,3.66],[.12,3.75],[0,3.79]],patina);
+    for(const [y,r] of [[.075,.344],[.30,.16],[.41,.107],[2.21,.085],[2.65,.085],[3.61,.124],[3.73,.13]])
+      turn(0,z,[[r*.65,y],[r,y],[r,y+.026],[r*.65,y+.046]],gold,.65);
+    // Sweep in the x/y plane, then turn the arch towards the felt.
+    const arch=(y,bend,r,color,e)=>parts.push(M.turnedY(M.tube({
+      path:t=>({x:-z*(1-t*t),y:4.62-(4.62-y)*(1-t)**bend,z:0}),
+      radius:t=>r*(1-.28*t),rings:lite?8:16,segments:lite?6:10,colorFn:()=>color,emissive:e
+    }),Math.PI/2));
+    arch(3.72,3,.082,ink,.4);
+    arch(3.04,1.7,.038,gold,.67);
     for(const side of [-1,1]){
-      const end=[side*1.12,4.48,0];
-      beam(crown,end,.072,frame);
-      beam(end,[side*1.12,4.12,0],.043,edge);
-      parts.push(M.moved(turned([[.055,4.09],[.075,4.12],[.065,4.17],[.04,4.19]],edge),end[0],0,0));
+      const x=side*1.1;
+      beam([0,4.62,0],[x,4.46,0],.081,brass);
+      beam([0,4.52,0],[x,4.38,0],.032,gold,.7);
+      turn(x,0,[[.095,4.10],[.095,4.13],[.034,4.18],[.025,4.34],[.062,4.39],[.062,4.49],[0,4.53]],gold,.62);
     }
-    // Each baguette has its own bevel, a long face and a sloped toe. Recessed
-    // joints divide the glass even when the lamp is seen from the far railing.
-    const prisms=M.geometry(),count=lite?24:40;
-    const tier=(rx,rz,top,bottom)=>{
-      const glass=["#b8bfaf","#f8e5bd","#e4cc9f","#fff2d3"].map(BL.math.hexToRgb);
-      for(let i=0;i<count;i++){
-        const t=2*Math.PI*i/count,half=Math.PI/count;
-        const rows=[];
-        for(const [fraction,y] of [[.974,top],[1,top-.052],[1,bottom+.063],[.956,bottom]]){
-          const row=[];
-          for(const [offset,ridge] of [[-.96,0],[-.70,.012],[.22,.043],[.88,0]]){
-            const angle=t+offset*half;
-            row.push(M.pushVert(prisms,rx*(fraction+ridge)*Math.cos(angle),y,rz*(fraction+ridge)*Math.sin(angle)));
-          }
-          rows.push(row);
-        }
-        for(let j=0;j<3;j++)for(let k=0;k<3;k++)
-          M.face(prisms,[rows[j][k],rows[j][k+1],rows[j+1][k+1],rows[j+1][k]],glass[j===1?k:(j+k)%4],{emissive:j===1?.48:.34});
+    turn(0,0,[[0,4.43],[.073,4.51],[.079,4.65],[.044,4.70],[0,4.73]],gold,.66);
+
+    const rim=(profile,color,e)=>parts.push(oval(1.68,.86,profile,color,n,e));
+    rim([[.93,3.91],[.982,3.91],[1,3.946],[1,3.965]],gold,.72);
+    rim([[1,3.965],[1,4],[.94,4.025]],patina,.44);
+    rim([[.94,4.025],[.88,4.05]],brass,.65);
+    rim([[.88,4.05],[.76,4.10],[0,4.10]],patina,.44);
+    rim([[.73,3.43],[.86,3.43],[.90,3.47],[.90,3.52],[.86,3.54]],ink,.45);
+    rim([[.88,3.455],[.909,3.47],[.909,3.493],[.90,3.50]],gold,.74);
+    const point=(a,r,y)=>[1.68*r*Math.cos(a),y,.86*r*Math.sin(a)];
+    const vertex=(a,r,y)=>M.pushVert(glass,...point(a,r,y));
+    const rgb=BL.math.hexToRgb,honey=rgb("#ffc268"),opal=rgb("#ffe7b1"),lead=rgb(ink),gilt=rgb(gold);
+    const pane=(ids,color,emissive)=>M.face(glass,ids,color,{emissive});
+    // Each window is cut around a raised, gold-set jewel. The corners
+    // meet the next window at a bronze upright, right through both rims.
+    const step=2*Math.PI/n;
+    for(let i=0;i<n;i+=2){
+      const a=(i+1)*step;
+      const cut=(w,h,r)=>[vertex(a,r-.04*h,3.72-.21*h),vertex(a-step*w,r,3.72),
+        vertex(a,r+.04*h,3.72+.21*h),vertex(a+step*w,r,3.72)];
+      const edge=cut(1,1,.92),border=cut(.67,.93,.936),bezel=cut(.55,.79,.954),stone=cut(.42,.64,.962);
+      const tip=vertex(a,.998,3.72);
+      for(let k=0;k<4;k++){
+        const j=(k+1)%4,top=k===1 || k===2;
+        const corner=vertex(a+(k<2?-step:step),top?.96:.88,top?3.93:3.51);
+        pane([edge[k],corner,edge[j]],top?honey:opal,.91);
+        pane([edge[k],edge[j],border[j],border[k]],opal,.98);
+        pane([border[k],border[j],bezel[j],bezel[k]],lead,.42);
+        pane([bezel[k],bezel[j],stone[j],stone[k]],gilt,.76);
+        pane([stone[k],stone[j],tip],gems[k],.83);
       }
-    };
-    ring(1.68,.86,[[.96,3.93],[1,3.95],[1,4.00],[.91,4.06],[.76,4.10],[0,4.10]],frame);
-    ring(1.68,.86,[[.92,4.065],[.94,4.067],[.94,4.09],[.90,4.09]],edge);
-    ring(1.68,.86,[[.99,3.95],[1.01,3.956],[1.01,3.977],[.99,3.982]],edge);
-    tier(1.64,.84,3.94,3.59);
-    ring(1.64,.84,[[.88,3.52],[.99,3.54],[.99,3.57],[.97,3.59]],edge);
-    tier(1.40,.68,3.55,3.33);
-    ring(1.42,.69,[[.84,3.28],[.97,3.29],[1,3.315],[.99,3.34]],frame);
-    ring(1.40,.67,[[0,3.19],[.50,3.20],[.83,3.24],[.93,3.29],[.94,3.33]],opal,.68);
-    // Reticulated fan ribs catch the light below the lens; the dark rail gives
-    // each casting a crisp outline against the illuminated glass.
-    for(let i=0;i<12;i++){
-      const a=i*Math.PI/6,c=Math.cos(a),s=Math.sin(a);
-      beam([.20*c,3.178,.098*s],[1.10*c,3.226,.53*s],.023,edge);
-      beam([1.10*c,3.226,.53*s],[1.38*c,3.313,.67*s],.024,frame);
-      beam([1.60*c,3.57,.82*s],[1.65*c,3.95,.85*s],.031,recess);
+      beam(point(a-step,.88,3.50),point(a-step,.96,3.94),.034,brass);
     }
-    parts.push(turned([[0,3.12],[.083,3.14],[.15,3.18],[.13,3.20],[0,3.21]],edge),prisms);
+    // From a seat the lens shows the eight-point compass woven into the rugs.
+    const lens=[],inlay=rgb(enamel);
+    for(let i=0;i<16;i++){
+      const a=i*Math.PI/8,r=i%2?.31:.69,y=3.19+.19*r;
+      lens.push([vertex(a,.11,3.19),vertex(a,r-.06,y-.012),vertex(a,r,y),vertex(a,.82,3.44)]);
+      beam(point(a,r,y),point(a,.81,3.43),.018,brass);
+    }
+    for(let i=0;i<16;i++){
+      const a=lens[i],b=lens[(i+1)%16];
+      pane([a[0],a[1],b[1],b[0]],i%2?gilt:opal,.92);
+      pane([a[1],a[2],b[2],b[1]],inlay,.56);
+      pane([a[2],a[3],b[3],b[2]],i%2?opal:honey,.89);
+    }
+    rim([[0,3.12],[.068,3.139]],gold,.69);
+    rim([[.068,3.139],[.10,3.15],[.115,3.166]],enamel,.64);
+    rim([[.115,3.166],[.13,3.19],[.133,3.21]],gold,.69);
+    parts.push(glass);
     return BL.pokerMarble.staticMesh(M.merge(...parts));
   };
   const build=(root,lite,prepare)=>{
@@ -396,10 +414,10 @@
     const lights=places.flatMap(q=>[q.x,lampHeight,q.z,9,2.12,1.71,1.23,0]);
     const base=tableBase(lite),pokerChair=clubChair("#774854","#905f68",lite),bjChair=clubChair("#395c55","#56766b",lite);
     const blackjack=BL.blackjackFloor.build(blackjackPlaces,{...kit,chair:bjChair,base},lite,false);
-    const pokerTables=[];
+    const pokerTables=[],pokerKit={...kit,slots:kit.terraceSlots};
     const rugs=[RUGS.poker,RUGS.blackjack].map((r,i)=>carpet(r.a,r.b,i===1,lite));
     const standZ=[PM.DEALER_Z-1.2,BL.blackjackFloor.DEALER_Z-1.2];
-    const lamps=standZ.map(z=>readingLamp(lite,z));
+    const lamps=standZ.map((z,i)=>readingLamp(lite,z,i));
     const apron=oval(PM.TOP_A,PM.TOP_B,[[.984,.686],[1.002,.69],[1.002,.716],[.986,.724]],champagne,lite?24:48);
     const bjApron=[];
     for(let i=0,n=lite?18:36;i<n;i++){
@@ -416,7 +434,7 @@
         add(table.root,blackjackBand);
         for(const b of BL.blackjackFloor.blocks([q]))block(b.x,b.z,b.hx,b.hz);
       }else{
-        const view=PM.buildTable(deck,q,BL.pokerRules.TABLES+index,kit,{rim:kit.rim,felt:kit.felt},pokerChair,base,true);
+        const view=PM.buildTable(deck,q,BL.pokerRules.TABLES+index,pokerKit,{rim:kit.rim,felt:kit.felt},pokerChair,base,true);
         view.highRoller=true;view.stand.visible=false;
         pokerTables.push(view);
         add(view.root,apron);
@@ -436,8 +454,8 @@
       const mx=x+Math.sin(yaw)*standZ[which],mz=z+Math.cos(yaw)*standZ[which];
       block(mx,mz,.34*lampSpan,.34*lampSpan);
       // The enamel number faces the players on the same axis as the dealer.
-      box(mx,2.89,mz,poker?.90:.13,.42,poker?.13:.90,champagne);
-      box(mx,2.89,mz,poker?.84:.15,.36,poker?.15:.84,green);
+      box(mx,2.89,mz,poker?.90:.13,.42,poker?.13:.90,champagne,.56);
+      box(mx,2.89,mz,poker?.84:.15,.36,poker?.15:.84,lampEnamel[which],.42);
       const plate=BL.pokerIce.line((poker?"P":"B")+(index+1),.044,cream,lite);
       for(const face of [-1,1])add(deck,plate.geometry,mx+face*.085*Math.sin(yaw),2.89,mz+face*.085*Math.cos(yaw),yaw+(face<0?Math.PI:0));
     }
@@ -453,11 +471,11 @@
     solids[solids.length-1].oval=true;
     const [bar,booth]=BL.pokerTreasuryLayout.outline.wings;
     block(bar.x,bar.z-.35,bar.w,1.42);
-    block(booth.x,booth.z+booth.tableZ,booth.tableW,booth.tableD);solids[solids.length-1].oval=true;
-    for(const side of [-1,1])block(booth.x+side*booth.lampX,booth.z+booth.lampZ,.34,.34);
-    for(const b of BL.pokerTreasuryLayout.outline.loungeSolids){
-      block(b.x,b.z,b.w,b.d);
-      if(b.oval)solids[solids.length-1].oval=true;
+    for(const b of [booth.table,...BL.pokerTreasuryLayout.outline.loungeSolids]){
+      const shape=b.turn || b;
+      block(b.x,b.z,shape.w,shape.d);
+      const solid=solids[solids.length-1];
+      solid.oval=b.oval;solid.turn=b.turn;
     }
     for(const seat of concert.visitors){
       if(seat.couch)continue; // One solid covers the entire couch.
