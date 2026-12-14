@@ -4502,7 +4502,7 @@ const DEFER_SCENES = [
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
   [/^terrain-cache$|^hq-den$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
 ];
-// The eager scripts that belong to some scenes, from AGENTS.md's Testing table; a file matching several takes them all.
+// The eager scripts that belong to some scenes, from docs/testing.md's table; a file matching several takes them all.
 const SCENE_FILES = [
   [/^(scene-hub|duel|duel-rules|voice-blend|bca-models|critters|chain|mempool|npc-paths|npc-ghosts|pilot)\.js$|^(hub-|repo-island|repo-feed|headquarters|pool-|totem-|weather|jumbotron)/, ["hub"]],
   [/^outdoor-(scope|voice)\.js$/, ["hub", "dsb"]], [/^timechain-(models|gate|rooms)\.js$/, ["hub", "timechain"]],

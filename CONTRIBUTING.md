@@ -71,7 +71,7 @@ idea belongs, say so in the issue.
 - **Frameworks, TypeScript, bundlers, npm dependencies, external scripts or
   fonts.** The page is dependency-free on purpose.
 - **Analytics, tracking or collecting anything about visitors** beyond what
-  [AGENTS.md](AGENTS.md)'s Privacy section already allows.
+  [docs/privacy.md](docs/privacy.md) already allows.
 - **Weakened or skipped checks** to get a change through.
 - **Rebuilding a closed proposal** (see below).
 - **Promotion** that a maintainer has not explicitly allowed (next section).
