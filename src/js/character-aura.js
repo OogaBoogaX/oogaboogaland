@@ -1,22 +1,24 @@
 // What a character's own look keeps moving round it, for every body that shows it: the crew's Oogas (crew.js) and other
 // players' copies (remote-players.js) call `update` once a frame after the body is posed. A character opts in with plain
 // data, so a baked character (character-baked.js) carries it too and nothing of its own ever runs:
-//   `look.pixieDust: true`   motes of light rise round it from the ground, as off Valhodl's weapons;
+//   `look.pixieDust: true`   small soft orbs of light rise round it from the ground to its waist and fade;
 //   `parts.torch`            a list of flame nodes, each built with its foot at its own origin at scale 1 (hung on the
 //                            club or anywhere else on the body): each burns, swaying and stretching on its own clock, and
 //                            the first throws sparks while it is drawn (never from a torch put away with its club).
-// The motes are the scene's pooled particles (fx.js), so a full pool drops them; under reduced motion nothing rises and
+// The orbs and sparks are the scene's pooled particles (fx.js), so a full pool drops them; under reduced motion nothing rises and
 // the flames hold still. Nothing is sent: every page moves its own copy. Allocates one small record a body, once.
 (() => {
   "use strict";
   const BL = window.BL, M4 = BL.math.mat4;
   const CALM = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
-  // Motes a second, the ring they rise from and the height they start at (shares of the body's height), their rise and
-  // drift (m/s) and life (s).
-  const DUST = { rate: 20, ring: [0.2, 0.62], low: 0.5, up: [0.3, 0.85], drift: 0.1, life: [1.1, 2.1] };
+  // Orbs a second, the ring they rise from (shares of the body's height), how far up each gets before it fades (a share of the
+  // hip's height: to the waist and a little over), their drift (m/s) and life (s). Each rises at a steady pace, with no gravity.
+  const DUST = { rate: 16, ring: [0.16, 0.6], reach: [0.95, 1.4], drift: 0.05, life: [1.6, 2.6] };
   const SPARK = { every: 0.16, up: [0.5, 1.1], drift: 0.22, life: [0.5, 1.1] };
   const bits = (list) => list.map(([color, w]) => BL.models.particleGeometry(color, w, 1));
-  const DUST_BITS = bits([["#ffd27a", 0.034], ["#fff3c4", 0.024], ["#ff9a3c", 0.03], ["#ffffff", 0.02], ["#ffb347", 0.04]]);
+  // Small round orbs in red, white and orange. Like the motes they replaced, they cast no shadow.
+  const orb = (color, r) => BL.models.noShadow(BL.models.lathe({ profile: [[0, -r], [r * 0.71, -r * 0.71], [r, 0], [r * 0.71, r * 0.71], [0, r]], segments: 8, color, emissive: 0.85 }));
+  const DUST_BITS = [["#ff3b1f", 0.011], ["#ffffff", 0.008], ["#ff7a14", 0.013], ["#ffffff", 0.007], ["#ff5a10", 0.01], ["#e8200f", 0.009]].map(([color, r]) => orb(color, r));
   const SPARK_BITS = bits([["#ff7a1a", 0.03], ["#ffc14d", 0.022], ["#fff0b0", 0.016]]);
   const AT = new Float32Array(3);
   const between = (r) => r[0] + Math.random() * (r[1] - r[0]);
@@ -53,9 +55,9 @@
     state.dust += dt * DUST.rate;
     while (state.dust >= 1) {
       state.dust -= 1;
-      const a = Math.random() * Math.PI * 2, r = between(DUST.ring) * h, hip = cave.hip || 0.4375 * h;
-      M4.transformPoint(AT, cave.root.world, Math.cos(a) * r, -hip + Math.random() * DUST.low * h, Math.sin(a) * r);
-      fx.spawnParticle(pick(DUST_BITS), AT[0], AT[1], AT[2], (Math.random() - 0.5) * DUST.drift, between(DUST.up), (Math.random() - 0.5) * DUST.drift, between(DUST.life), 6, -0.25, -1e3);
+      const a = Math.random() * Math.PI * 2, r = between(DUST.ring) * h, hip = cave.hip || 0.4375 * h, life = between(DUST.life);
+      M4.transformPoint(AT, cave.root.world, Math.cos(a) * r, -hip, Math.sin(a) * r);
+      fx.spawnParticle(pick(DUST_BITS), AT[0], AT[1], AT[2], (Math.random() - 0.5) * DUST.drift, hip * between(DUST.reach) / life, (Math.random() - 0.5) * DUST.drift, life, 0, 0, -1e3);
     }
   };
   BL.characterAura = { update, DUST, SPARK };
