@@ -420,12 +420,14 @@
         // The edges keep the same gap as the rail does (style.css `--ui-gap`).
         // On a wider screen the equipment stands as tall as the rail's buttons; a phone's, a little shorter, as it was.
         const railNode = $("rail"), phone = window.innerWidth <= 720;
-        let rail = inStage(railNode), count = 0, buttonHeight = 0;
-        for (const button of el.equipmentRow.children) if (!button.hidden && getComputedStyle(button).display !== "none") { count++; buttonHeight = Math.max(buttonHeight, button.offsetHeight); }
+        let rail = inStage(railNode), count = 0, buttonHeight = 0, firstTwo = 0;
+        for (const button of el.equipmentRow.children) if (!button.hidden && getComputedStyle(button).display !== "none") { count++; buttonHeight = Math.max(buttonHeight, button.offsetHeight); if (count <= 2) firstTwo += button.offsetWidth; }
         const scale = phone || !buttonHeight ? 0.8 : Math.min(0.9, (rail.bottom - rail.top) / buttonHeight);
-        // The rail's buttons stand as far apart as the equipment's do on screen (their gap at the row's scale), measured
-        // again after, so everything placed from the rail's edge sees it.
-        bannerStyle(railNode, "--rail-gap", `${(parseFloat(getComputedStyle(el.equipmentRow).columnGap) || 8) * scale}px`);
+        // The rail's buttons and the equipment's stand equally far apart on screen, by whole pixels, since a part of one is
+        // drawn wider between some buttons than others. Measured again after, so everything placed from the rail's edge sees it.
+        const apart = phone ? 6 : 8;
+        bannerStyle(railNode, "--rail-gap", `${apart}px`);
+        bannerStyle(el.equipmentRow, "--hub-equipment-gap", `${apart / scale}px`);
         rail = inStage(railNode);
         const gutter = parseFloat(getComputedStyle(document.body).getPropertyValue("--ui-gap")) || 6;
         const banner = phone ? "compact" : "full";
@@ -433,13 +435,15 @@
         bannerStyle(el.equipment, "--hub-equipment-scale", String(scale));
         // As many of the equipment's buttons as fit left of the rail stand on its row, and the rest wrap onto rows under
         // them, as far apart down as across (style.css: `--hub-equipment-wrap` is that room in the row's own pixels).
-        bannerStyle(el.equipmentRow, "--hub-equipment-wrap", `${Math.max(0, (rail.left - gutter * 2) / scale)}px`);
+        // Where not even the first two fit there (the Ember Den's chips on a phone), all of them stand under the rail.
+        const under = count > 0 && firstTwo * scale + (count > 1 ? apart : 0) > rail.left - gutter * 2;
+        bannerStyle(el.equipmentRow, "--hub-equipment-wrap", `${Math.max(0, ((under ? stageWidth : rail.left) - gutter * 2) / scale)}px`);
         // `free`: where the rail's row is free from, left of the rail (the mic note stands there where it fits, `placeMic`);
         // `last…`: the last row of buttons, where the place's own strip goes on where it fits.
-        let rowTop = rail.top, rowBottom = rail.bottom, rowRight = gutter, free = gutter, rows = 0;
+        let rowTop = rail.top, rowBottom = rail.bottom, rowRight = gutter, free = gutter, rows = under ? 1 : 0;
         let lastTop = rail.top, lastBottom = rail.bottom, lastRight = gutter;
         if (count) {
-          const top = (rail.top + rail.bottom - buttonHeight * scale) / 2;
+          const top = under ? rail.bottom + apart : (rail.top + rail.bottom - buttonHeight * scale) / 2;
           bannerStyle(el.equipment, "--hub-equipment-top", `${top}px`);
           bannerStyle(el.equipment, "--hub-equipment-left", `${gutter}px`);
           rowTop = Math.min(rowTop, top);
@@ -469,7 +473,7 @@
         }
         // The mic note is measured while the layout is still clean, before the writes after it: the body's properties
         // restyle the whole page, and a read after them forced it again.
-        micRow = { left: free, right: rail.left, top: rail.top, bottom: rail.bottom, below: controlsBottom + 8, width: stageWidth };
+        micRow = { left: free, right: rail.left, top: rail.top, bottom: rail.bottom, below: controlsBottom + 8, width: stageWidth, controls: Math.max(free, controlsRight) };
         placeMic();
         const bottom = `${controlsBottom + 8}px`;
         bannerStyle(el.messageStack, "--hub-equipment-bottom", bottom);
@@ -1990,7 +1994,7 @@
       else if (BL.chatCall?.room && b.dataset.action === "account-voice-leave") BL.chatCall.media.leave();
       else if (b.dataset.action === "account-chat-end") BL.cloudPanel?.endChat(b);
       else if (b.dataset.action === "account-chat-leave") BL.cloudPanel?.leaveChat(b);
-      else if (b.dataset.action === "account-voice" || b.dataset.action === "account-mute") BL.voice.toggle();
+      else if (b.dataset.action === "account-voice" || b.dataset.action === "account-mute" || b.dataset.action === "rail-mic") BL.voice.toggle();
       else if (b.dataset.action === "account-voice-leave") BL.voice.leave();
       else actionHandler && actionHandler(b.dataset.action);
     });
@@ -2392,20 +2396,32 @@
   // The microphone's note (#181), page-level as the account line is: muted in voice, it stays until unmuted;
   // alone in voice (nobody here to hear, so the microphone is held off), it says so until someone comes; held (Ooga Chat's
   // public audience is still being cut off after leaving the outdoors, outdoor-voice.js), it says so until the room confirms;
-  // unmuting, or someone coming, says "Mic on" for MIC_ON_MS, then it goes. A mute outranks alone.
+  // unmuting, or someone coming, says "Mic on" for MIC_ON_MS, then it goes. Before voice it is a live player's button to join it. A mute outranks alone.
   // `keyed` is whether the page reserves M for voice mute outside editable fields.
   const MIC_ON_MS = 1500, MIC_COARSE = window.matchMedia("(pointer: coarse)").matches;
   let micShown = "", micTimer = 0;
   // Under the new layout the note stands up in the rail's row (`micRow`, from `fitNext`: the free stretch between the
   // controls on the left and the rail), in the screen's middle where it fits there, else in the middle of that stretch;
-  // where it fits neither, under the controls. Placed again whenever the banner is fitted or the note's words change.
+  // where it fits neither, under the controls. Placed again whenever the banner is fitted or the note's words change. A
+  // phone or a touch screen has only the rail's microphone button (`#rail-mic`), not the note (style.css).
   let micRow = null;
+  // The duel's boxes (duel.js) stand in the screen's middle under the mic note, whose foot is `foot` (0 while hidden),
+  // else at the top of the rail's row; under the controls where they would meet them or the rail.
+  const placeDuel = (foot) => {
+    const stack = $("duel-stack"), w = stack.offsetWidth, mid = micRow.width / 2;
+    if (!w) return;
+    const fits = mid - w / 2 >= micRow.controls + 12 && mid + w / 2 <= micRow.right - 12;
+    const top = `${Math.max(fits ? micRow.top : micRow.below, foot ? foot + 8 : 0)}px`;
+    if (stack.style.getPropertyValue("--duel-top") !== top) stack.style.setProperty("--duel-top", top);
+  };
   const placeMic = () => {
     const note = $("mic-note"), music = $("poker-now");
     const playing = music && !music.hidden;
-    if (!micRow || (note.hidden && !playing) || document.body.dataset.ui !== "next") return;
+    if (!micRow || document.body.dataset.ui !== "next") return;
+    const noted = note.offsetWidth > 0;
+    if (!noted && !playing) { placeDuel(0); return; }
     // Size the two as one column. Only the first item sits in the rail.
-    const w = Math.max(note.hidden ? 0 : note.offsetWidth, playing ? music.offsetWidth : 0);
+    const w = Math.max(note.offsetWidth, playing ? music.offsetWidth : 0);
     const h = (playing ? music : note).offsetHeight, { left, right, width } = micRow, gap = 12, mid = width / 2;
     const fits = right - left - 2 * gap >= w, centred = mid - w / 2 >= left + gap && mid + w / 2 <= right - gap;
     const row = fits ? "banner" : "below", x = `${fits && !centred ? (left + right) / 2 : mid}px`;
@@ -2416,14 +2432,34 @@
       if (line.style.getPropertyValue("--mic-top") !== top) line.style.setProperty("--mic-top", top);
     };
     if (playing) place(music, y + "px");
-    if (!note.hidden) place(note, (playing ? y + h + 5 : y) + "px");
+    const noteTop = playing ? y + h + 5 : y;
+    if (noted) place(note, noteTop + "px");
+    placeDuel(noted ? noteTop + note.offsetHeight : y + h);
   };
-  const showMic = (voice, keyed) => {
-    // Listen-only visitors (never opted in to speak, unlike one back from an earlier session) see no microphone status at all.
+  // Why the microphone's last try failed. Voices the browser will not play yet (`blocked`) are no failure of it.
+  const micFailure = (voice) => voice.micWanted || voice.joining ? "" : voice.micError || (voice.blocked ? "" : voice.error) || "";
+  // What the microphone is to the visitor: "" for nothing to show, "join" or "joining" before voice (only with `live`, a
+  // live player whom voice can take), "failed" where the last try did not work, then "muted", "held" or "on" as a speaker,
+  // and "reconnecting" while a dropped voice comes back.
+  const micState = (voice, live) => {
     const speaker = !!voice.micWanted || !!voice.returning;
+    if (speaker && voice.reconnecting) return "reconnecting";
+    // Before "muted": a returning visitor whose Unmute failed is still `returning` and muted.
+    if (live && micFailure(voice)) return "failed";
+    if (speaker && voice.muted && (voice.publishing || voice.joining || voice.returning)) return "muted";
     // Alone (voice.js) says nothing: the microphone still meters, so the visitor sees it work with nobody about.
-    const muted = speaker && voice.muted && (voice.publishing || voice.joining || voice.returning), alone = !muted && speaker && voice.held;
-    const shown = muted ? keyed && !MIC_COARSE ? "Mic muted \u00b7 M to unmute" : "Mic muted \u00b7 Unmute in the panel" : alone ? "Leaving public voice \u00b7 mic held" : speaker && voice.publishing ? "Mic on" : "";
+    if (speaker && voice.held) return "held";
+    if (speaker && voice.publishing) return "on";
+    return !live ? "" : voice.joining ? "joining" : "join";
+  };
+  const showMic = (voice, keyed, live) => {
+    const state = micState(voice, live);
+    // A visitor only listening chose to: the rail's button still offers voice, the note says nothing until
+    // a try at it fails.
+    const look = voice.enabled && state === "join" ? "" : state, muted = look === "muted";
+    const shown = muted ? keyed && !MIC_COARSE ? "Mic muted \u00b7 M to unmute" : "Mic muted \u00b7 Unmute in the panel"
+      : look === "held" ? "Leaving public voice \u00b7 mic held" : look === "on" ? "Mic on" : look === "reconnecting" ? "Reconnecting voice"
+        : look === "join" ? "Join voice" : look === "joining" ? "Joining voice\u2026" : look === "failed" ? `Voice: ${micFailure(voice)} \u00b7 Try again` : "";
     if (shown === micShown) return;
     const note = $("mic-note"), was = micShown;
     micShown = shown;
@@ -2431,10 +2467,25 @@
     micTimer = 0;
     note.textContent = shown;
     note.dataset.muted = String(muted);
-    if (muted || alone) note.hidden = false;
+    note.dataset.look = look;
+    note.disabled = look !== "join" && look !== "failed";
+    if (shown && look !== "on") note.hidden = false;
     else if (shown && was && !note.hidden) micTimer = window.setTimeout(() => { note.hidden = true; }, MIC_ON_MS);
     else note.hidden = true;
     placeMic();
+  };
+  // The rail's microphone button: grey and joining voice before it, then muting and unmuting for as long as the visitor is
+  // in voice as a speaker.
+  const MIC_WORDS = { join: "Join voice", failed: "Join voice", joining: "Joining voice\u2026", muted: "Unmute microphone", on: "Mute microphone", held: "Mute microphone" };
+  const showMicButton = (voice, live) => {
+    const button = $("rail-mic"), state = micState(voice, live);
+    const words = state === "reconnecting" ? `Reconnecting voice \u00b7 ${voice.muted ? "Unmute" : "Mute"}` : MIC_WORDS[state] || "";
+    const look = state === "reconnecting" ? voice.muted ? "muted" : "live" : state === "on" || state === "held" ? "live" : state === "muted" ? "muted" : "off";
+    if (!button.firstChild) button.append(BL.nativeIcons.mic());
+    if (button.hidden !== !state) button.hidden = !state;
+    if (button.disabled !== (state === "joining")) button.disabled = state === "joining";
+    if (button.dataset.mic !== look) button.dataset.mic = look;
+    if (button.title !== words) { button.title = words; button.setAttribute("aria-label", words); }
   };
   // The roster's marks are page-level too: whichever scene's roster is up, each signed-in player's row
   // (their own Ooga, else the one they drive) shows the host dot and their voice. The director hands every
@@ -2532,7 +2583,10 @@
   };
   // A speaking mark fills with its voice's level on each meter read (voice.js `subscribeLevels`, which the director
   // hands this; style.css `--lv`): the visitor's own (`voiceId` -1) from their microphone, anyone else's from their voice.
+  let railLevel = 0;
   const showLevels = () => {
+    const button = $("rail-mic"), own = button.hidden ? 0 : Math.round(BL.voice.ownLevel() * 20) / 20;
+    if (own !== railLevel) { railLevel = own; button.style.setProperty("--lv", String(own)); }
     if (!liveRows) return;
     for (const row of liveRows.values()) {
       if (!row.voiceId) continue;
@@ -2603,5 +2657,5 @@
     const clear = () => { for (const r of pool) r.li.remove(); pool.length = 0; };
     return { set, clear };
   };
-  BL.hud = { tooltipFloor: 0, toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, placeMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
+  BL.hud = { tooltipFloor: 0, toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showMicButton, placeMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
 })();

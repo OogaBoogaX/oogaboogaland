@@ -150,11 +150,13 @@
       targetName.textContent = nameOf(target);
       challengeButton.textContent = challenging === target ? "Challenge sent…" : "Duel";
       challengeButton.disabled = challenging === target;
+      BL.hud.placeMic();
     };
     const showInvite = () => {
       inviteBox.hidden = !invite || !!mine;
       if (!inviteBox.hidden) inviteText.textContent = inviteHit ? `${nameOf(invite)} attacked you! Hit back or accept to duel`
         : `${nameOf(invite)} challenges you to a duel!`;
+      BL.hud.placeMic();
     };
     const closeInvite = () => {
       window.clearTimeout(inviteTimer); inviteTimer = 0;
@@ -258,6 +260,7 @@
         hudBox.hidden = false;
         const [first, second] = d.a === me ? [d.a, d.b] : [d.b, d.a];
         names[0].textContent = names[0].title = nameOf(first); names[1].textContent = names[1].title = nameOf(second);
+        BL.hud.placeMic();
         BL.hud.toast(`Duel with ${nameOf(opponent())} · stay within ${R.RADIUS} m of the flag`);
       }
     };

@@ -390,6 +390,7 @@
       <!-- The new layout's rail at the top right (game-menu.js, only under ui=next): the bell and, while signed out, Sign in
            move into it beside the menu, which holds Map and the panels. -->
       <div class="rail" id="rail" hidden>
+        <button type="button" class="rail-button" id="rail-mic" data-action="rail-mic" hidden></button>
         <button type="button" class="rail-button" id="rail-menu" aria-label="Menu" title="Menu" aria-haspopup="dialog" aria-controls="game-menu" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <path d="M4 7h16M4 12h16M4 17h16"/>
@@ -2782,26 +2783,27 @@
       </div>
     </div>
     <ol class="message-log" id="message-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages"></ol>
-    <output class="mic-note" id="mic-note" data-muted="false" hidden></output>
+    <button type="button" class="mic-note" id="mic-note" data-action="rail-mic" data-muted="false" aria-live="polite" disabled hidden></button>
     <!-- Duels on the island (duel.js shows and hides these; the hub alone creates it). -->
-    <div class="duel-target" id="duel-target" role="group" aria-label="Target" hidden>
-      <span class="duel-target-name"></span>
-      <button type="button" class="duel-button" data-duel="challenge">Duel</button>
-      <button type="button" class="duel-close" data-duel="clear" aria-label="Clear target" title="Clear target">×</button>
-    </div>
-    <div class="duel-invite" id="duel-invite" role="alertdialog" aria-label="Duel challenge" hidden>
-      <p class="duel-invite-text"></p>
-      <button type="button" class="duel-button" data-duel="accept">Accept</button>
-      <button type="button" class="duel-button duel-decline" data-duel="decline">Decline</button>
-    </div>
-    <div class="duel-hud" id="duel-hud" role="group" aria-label="Duel" hidden>
-      <div class="duel-head"><span class="duel-title">Duel</span><span class="duel-clock"></span></div>
-      <div class="duel-rows">
-        <div class="duel-side"><span class="duel-name"></span><span class="duel-bar"><span class="duel-chip"></span><span class="duel-fill"></span></span><span class="duel-hp"></span><span class="duel-far"></span></div>
-        <div class="duel-side duel-them"><span class="duel-name"></span><span class="duel-bar"><span class="duel-chip"></span><span class="duel-fill"></span></span><span class="duel-hp"></span><span class="duel-far"></span></div>
+    <div class="duel-stack" id="duel-stack">
+      <div class="duel-target" id="duel-target" role="group" aria-label="Target" hidden>
+        <span class="duel-target-name"></span>
+        <button type="button" class="duel-button" data-duel="challenge">Duel</button>
+        <button type="button" class="duel-close" data-duel="clear" aria-label="Clear target" title="Clear target">×</button>
       </div>
-      <p class="duel-note" role="alert" hidden></p>
-      <button type="button" class="duel-yield" data-duel="yield">Yield</button>
+      <div class="duel-invite" id="duel-invite" role="alertdialog" aria-label="Duel challenge" hidden>
+        <p class="duel-invite-text"></p>
+        <button type="button" class="duel-button" data-duel="accept">Accept</button>
+        <button type="button" class="duel-button duel-decline" data-duel="decline">Decline</button>
+      </div>
+      <div class="duel-hud" id="duel-hud" role="group" aria-label="Duel" hidden>
+        <div class="duel-head"><span class="duel-title">Duel</span><span class="duel-clock"></span><button type="button" class="duel-yield" data-duel="yield">Yield</button></div>
+        <div class="duel-rows">
+          <div class="duel-side"><span class="duel-name"></span><span class="duel-bar"><span class="duel-chip"></span><span class="duel-fill"></span></span><span class="duel-hp"></span><span class="duel-far"></span></div>
+          <div class="duel-side duel-them"><span class="duel-name"></span><span class="duel-bar"><span class="duel-chip"></span><span class="duel-fill"></span></span><span class="duel-hp"></span><span class="duel-far"></span></div>
+        </div>
+        <p class="duel-note" role="alert" hidden></p>
+      </div>
     </div>
     <div class="duel-flash" id="duel-flash" aria-hidden="true" hidden></div>
     <p class="duel-count" id="duel-count" role="status" hidden></p>

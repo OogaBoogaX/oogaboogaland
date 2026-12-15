@@ -8159,6 +8159,7 @@ const feedLifecycleChecks = async () => {
       donationRate: { stop() {} }, contributors: { applySnapshot() {} },
       hud: { showAccount() {}, showVoices() {}, showLevels() {} }, outdoorScope: { reset() {} },
       outdoorVoice: { attach() { return {}; } }, voiceSwitch: { attach() { return {}; } },
+      chatCall: { subscribe() { return () => {}; } },
       voice: { subscribe() { return () => {}; }, subscribeLevels() { return () => {}; } },
       net: { state: { room: "off", me: null }, subscribeChairInvites() { return () => {}; }, subscribe() { return () => {}; }, subscribeRoster() { return () => {}; }, start() { netStarts++; return Promise.resolve(); } }
     });
@@ -59767,6 +59768,8 @@ const listenOnlyMicStatusProof = async () => {
   ctx.showMic({...base,micWanted:true,publishing:true,muted:true},true);const speakerMuted=note.textContent.startsWith("Mic muted")&&!note.hidden;
   ctx.showMic({...base,micWanted:true,publishing:true},true);const speakerOn=note.textContent==="Mic on";
   const back=quiet({});
+  // A returning visitor's refused Unmute leaves them returning and muted: the note says why, not "Mic muted".
+  ctx.showMic({...base,returning:true,muted:true,micError:"microphone blocked"},true,true);const refusedReturn=note.textContent.startsWith("Voice: microphone blocked")&&!note.hidden&&!note.disabled;
   // A returning listener's failed ICE probe must say why it failed instead of offering an unexplained Unmute.
   const accountStart=source.indexOf("  const ROOM_WORDS"),accountEnd=source.indexOf("\n  // The microphone's note",accountStart);
   const nodes=new Map(),makeElement=()=>({dataset:{},getAttribute(){return "";},setAttribute(){},addEventListener(){},after(node){this.picker=node;}}),element=id=>{if(!nodes.has(id))nodes.set(id,makeElement());return nodes.get(id);};
@@ -59781,7 +59784,7 @@ const listenOnlyMicStatusProof = async () => {
   const picker=element("account-mute").picker,listenerPickerHidden=picker.hidden;
   voice.microphone=()=>({active:true,available:true,label:"USB microphone"});account.showAccount(live);
   const pickerShown=!picker.hidden&&!picker.disabled&&picker.title==="Microphone: USB microphone";
-  return {listening,listeningAlone,listeningMuted,afterDrop,speakerAlone,speakerMuted,speakerOn,back,blockedReturn,clearedReturn,listenerPickerHidden,pickerShown};
+  return {listening,listeningAlone,listeningMuted,afterDrop,speakerAlone,speakerMuted,speakerOn,back,refusedReturn,blockedReturn,clearedReturn,listenerPickerHidden,pickerShown};
 };
 
 // terrain-cache.js under an in-memory IndexedDB and a stand-in Worker: a boot miss must not wait on the Worker (it starts

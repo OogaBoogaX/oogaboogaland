@@ -371,8 +371,11 @@
   if (coarse) for (const n of document.querySelectorAll("[data-intro] [data-coarse]")) n.textContent = n.dataset.coarse;
   const openIntro = () => { for (const el of intros) if (!el.hidden) return el; return null; };
   const showMic = () => {
-    const voice = window.BL.voice.stats;
-    window.BL.hud.showMic(voice, voice.enabled || voice.joining || voice.returning);
+    const BL = window.BL, voice = BL.voice.stats, { me, room, copy } = BL.net.state, can = BL.voice.support();
+    // Whom voice can take: a live player, outside a hosted chat (which has a microphone of its own) and its island.
+    const live = !!me && room === "live" && !copy && !BL.chatCall?.room && can.secure && can.webrtc && can.mic;
+    BL.hud.showMic(voice, voice.enabled || voice.joining || voice.returning, live);
+    BL.hud.showMicButton(voice, live);
     showSound();
   };
   // An arrival in three parts: `arriving` before the scene's own enter, the enter, then `arrived`. A scene with
@@ -1053,7 +1056,7 @@
   const unsubscribeRosterMarks = net.subscribeRoster(window.BL.hud.showVoices);
   const unsubscribeVoiceMarks = window.BL.voice.subscribe(window.BL.hud.showVoices);
   const unsubscribeVoiceLevels = window.BL.voice.subscribeLevels(window.BL.hud.showLevels);
-  const unsubscribeMic = window.BL.voice.subscribe(showMic);
+  const micSubscriptions = [window.BL.voice.subscribe(showMic), net.subscribe(showMic), window.BL.chatCall.subscribe(showMic)];
   const accountReady = !params.has("nosim") && params.get("net") !== "0" ? net.start() : Promise.resolve();
   // Each donation goes to the active scene with the API's banana count (null when simulated); in real mode the pile
   // follows the API's. The page's own Worker turns real mode on in the account's look at /api/me, so the subscription
@@ -1394,7 +1397,7 @@
     unsubscribeRosterMarks();
     unsubscribeVoiceMarks();
     unsubscribeVoiceLevels();
-    unsubscribeMic();
+    for (const off of micSubscriptions) off();
     window.BL.voice.dispose();
     window.BL.highscores.dispose();
     unsubscribeChair(); chairButtons[0].removeEventListener("click", inspectChair); chairButtons[1].removeEventListener("click", dismissChair); dismissChair();
