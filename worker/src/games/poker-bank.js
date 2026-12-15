@@ -9,7 +9,9 @@
 // change can be asked for again safely (a table that restarts asks again): a draw already made answers what it gave, and
 // a sitting already paid back is paid nothing more.
 //
-// `free` counts every free chip a player is given, for the leaderboard (poker-chips.js).
+// `free` counts every free chip a player is given and has not paid back, for the leaderboard (poker-chips.js). A player at no
+// table settles up (`settle`) by paying back what they can of it from their chips: their total and `free` fall together,
+// so their place on the leaderboard never moves, and once it is all paid back their chips are their score.
 import "../../../src/js/poker-rules.js";
 
 /** The total a player is topped up to for free, and the one that, once reached, they are topped up to from then on. */
@@ -84,6 +86,11 @@ const change = (w, op) => {
   // The cashier's top-up: to their `full`, for a player off the tables.
   if (op.t === "top") {
     if (!Object.keys(w.play).length && w.chips < fullOf(w)) { got = fullOf(w) - w.chips; w.chips += got; w.free += got; }
+    return got;
+  }
+  // Settling up: the free chips paid back from those off the tables, as many as they hold, answering how many.
+  if (op.t === "settle") {
+    if (!Object.keys(w.play).length) { got = Math.min(w.chips, w.free); w.chips -= got; w.free -= got; }
     return got;
   }
   // A sitting here that was never paid back (its table's record lost): its chips as last known come home first.

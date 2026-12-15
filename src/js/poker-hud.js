@@ -1,8 +1,7 @@
 (() => {
   "use strict";
   const BL = window.BL, R = BL.pokerRules;
-  const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-  const chips = n => number.format(n);
+  const chips = n => BL.pokerPrefs.chips(n);
   const leaveWarning = (mine, playing) => {
     let warning = "";
     if (playing && mine?.inHand) {

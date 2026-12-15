@@ -3504,13 +3504,6 @@
     if (!live.serverDeals) chipRest = chipGiven = -1;
     else if (live.rest >= 0) { chipRest = live.rest; chipOut = live.afar; chipGiven = live.given; }
   };
-  // Written out under a million (345,675); from a million up, in millions (or billions) to two decimals, cut rather than
-  // rounded so it never says more than there is (1.23M).
-  const shortChips = n => {
-    if (n < 1e6) return n.toLocaleString("en-US");
-    const [unit, size] = n < 1e9 ? ["M", 1e6] : ["B", 1e9];
-    return (Math.floor(n * 100 / size) / 100).toFixed(2) + unit;
-  };
   // The total the visitor is topped up to for free: a buy-in, or what a signed-in player's server says once they have had
   // 10,000 chips, told to them the moment it rises (`fullWas`, 0 until the first reading).
   let fullWas = 0;
@@ -3520,7 +3513,7 @@
   const SAVING_FOR = 30000;
   let netWas = null, netAt = -Infinity;
   const countNet = () => {
-    const net = chipRest >= 0 && chipGiven > 0 && !chipOut ? chipRest + chipSeat - chipGiven : null;
+    const net = chipRest >= 0 && chipGiven >= 0 && !chipOut ? chipRest + chipSeat - chipGiven : null;
     if (net === netWas) return;
     if (net !== null && netWas !== null && (seatTable >= 0 || blackjack?.seat >= 0)) netAt = performance.now();
     netWas = net;
@@ -3536,13 +3529,13 @@
     chipShown = key;
     const b = document.getElementById("chips-hud"), words = n.toLocaleString("en-US") + " chips" + (chipOut ? ", " + chipOut.toLocaleString("en-US") + " of them at another table as last counted" : "");
     b.hidden = n < 0; document.getElementById("chips-tip").textContent = words; b.setAttribute("aria-label", "Your chips: " + words);
-    document.getElementById("chips-count").textContent = shortChips(n);
+    document.getElementById("chips-count").textContent = BL.pokerPrefs.chips(n);
     chipsBoard?.changed();
   };
   const ownChips = () => {
     const n = chipRest + chipSeat, full = freeTotal();
     return [n, chipOut ? `${chipOut.toLocaleString("en-US")} at another table, as last counted` : !chipSeat && n < full ? `The cashier tops you up to ${full.toLocaleString("en-US")} for free` : "",
-      netWas !== null && performance.now() - netAt < SAVING_FOR ? { balance: netWas, at: netAt } : null];
+      netWas !== null && performance.now() - netAt < SAVING_FOR ? { balance: netWas, at: netAt } : null, settling()];
   };
   const tellChips = () => chipsBoard.open(ownChips);
   const updatePanel = () => {
@@ -4320,6 +4313,30 @@
     try { cashTops = live.tops; live.action("refill"); pendingCashier = cashier; cashAsked = performance.now() / 1000; }
     catch { cashierSays(cashier, "I can't reach the vault. Try again in a moment."); }
   };
+  // Settling up (the chip leaderboard's footer, poker-chips-board.js): a signed-in player on their feet pays back the free
+  // chips they were given (`settle`, worker/src/games/poker.js), as many as they hold. The footer says how it stands: what is
+  // borrowed, what holds it up, and whether the vault answered within SETTLE_WAIT seconds.
+  const SETTLE_WAIT = 6;
+  let settleAsked = 0, settleWas = 0, settleFailed = false;
+  const settling = () => {
+    if (!session.live?.serverDeals || chipRest < 0 || chipGiven < 0) return null;
+    const why = seatTable >= 0 || blackjack?.seat >= 0 || chipSeat ? "Stand up from your table to settle up." : chipOut ? "Leave your other table to settle up." : "";
+    return { owed: chipGiven, rest: chipRest, score: chipRest + chipSeat - chipGiven, why, busy: !!settleAsked, failed: settleFailed };
+  };
+  const settleUp = () => {
+    const live = session.live;
+    if (settleAsked || !settling() || settling().why) return;
+    settleFailed = false;
+    try { settleWas = live.settles; live.action("settle"); settleAsked = performance.now() / 1000; }
+    catch { settleFailed = true; }
+    chipsBoard.changed();
+  };
+  const stepSettle = () => {
+    const live = session.live, told = !!live && live.settles !== settleWas;
+    if (!told && performance.now() / 1000 - settleAsked <= SETTLE_WAIT) return;
+    settleAsked = 0; settleFailed = !told;
+    showChipTotal(); chipsBoard.changed();
+  };
   const stepCashier = () => {
     const live = session.live, told = !!live && live.tops !== cashTops;
     if (!told && performance.now() / 1000 - cashAsked <= CASH_WAIT) return;
@@ -4857,7 +4874,7 @@
     roomLeave = document.querySelector('[data-poker="room-leave"]'); roomCanvas = ctx.canvas;
     roomLeave.addEventListener("click", onRoomLeave); roomLeave.addEventListener("close", roomLeaveClosed);
     hud.dismissOutside(roomLeave, () => roomLeave.close());
-    chipsBoard = BL.pokerChipsBoard.create(hud, () => session.live?.refreshBank?.());
+    chipsBoard = BL.pokerChipsBoard.create(hud, () => session.live?.refreshBank?.(), settleUp);
     den = BL.pokerDen.create({ action, hud, room: presented, available: i => i<hallCount ? !roofLevel() : roofLevel() && rollerState?.admitted, resize: k => seatedUi.size(k), view: seatedView, recolor: geometry => renderer.releaseGeometry(geometry) });
     den.seated(seatedUi.shown);
     blackjack = BL.blackjackTable.create({ seatTab: on => den?.seated(on), takeInvite: ctx.takeChairInvite, dealerStep, tableAudio:panel, models: blackjackModels, places: blackjackPlaces, avatar, pilot, hud, camera, saved: savedChips, save: setChips,
@@ -5346,6 +5363,7 @@
     room.games.update(dt, camera, gameCtx);
     for (const cashier of room.cashiers) cashier.update(dt, avatar ? avatar.root.position.x : NaN, avatar ? avatar.root.position.z : NaN);
     if (cashAsked) stepCashier();
+    if (settleAsked) stepSettle();
     if (room.root.visible) smokeSeats(elapsed);
     crowdTimer += dt;
     if (crowdTimer >= 1) { crowdTimer = 0; crowd.setCap(crowdCap()); crowd.makeRoom(playersHere(), camera); }
@@ -5860,7 +5878,7 @@
     chips.dispose(); chips = sortPosed = null;
     shuffle = shuffleBy = null; shuffleMine = shuffleOn = false; roomCanvas.removeEventListener("pointerdown", onShufflePress); roomCanvas.removeEventListener("pointerdown", onChairDown); roomCanvas.removeEventListener("pointerup", onChairUp);
     room.games.dispose(); for (const cashier of room.cashiers) cashier.dispose();
-    cashAsked = 0; pendingCashier = null; gameCtx.crowd = gameCtx.cue = null; gameCtx = null;
+    cashAsked = 0; pendingCashier = null; settleAsked = 0; settleFailed = false; gameCtx.crowd = gameCtx.cue = null; gameCtx = null;
     market.dispose();market=null;weather=null;
     unlistenBlock(); unlistenBlock = null; procession = blockLight = evening = floorEvents = compactFloor = coarsePointer = null;
     motionPreference.removeEventListener("change",motionChanged);

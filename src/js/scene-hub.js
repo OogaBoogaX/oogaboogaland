@@ -2018,7 +2018,7 @@
   let libraryPlugNode = null;
   const libraryPlugGeometry = () => {
     if (LIBRARY_PLUGS.has(island)) return LIBRARY_PLUGS.get(island);
-    const [U, ox, oy, oz] = island.sightGrid, PALETTE = BL.terrain.PALETTE, cos = Math.cos(LIBRARY.ry), sin = Math.sin(LIBRARY.ry);
+    const [U, ox, oy, oz] = island.sightGrid, PALETTE = island.cutawaySource.palette, cos = Math.cos(LIBRARY.ry), sin = Math.sin(LIBRARY.ry);
     const half = LIBRARY.width / 2, out = half + 2.5 * U, reach = Math.hypot(half, LIBRARY.depth + LIBRARY.entry) + 2 * U;
     const gx0 = Math.floor((LIBRARY.x - reach - ox) / U), gz0 = Math.floor((LIBRARY.z - reach - oz) / U);
     const gy0 = Math.floor((LIBRARY.floor - U - oy) / U), gy1 = Math.ceil((LIBRARY.floor + LIBRARY.height + U - oy) / U);

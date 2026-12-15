@@ -1752,7 +1752,7 @@ test("free chips only bring a total up to 1,000, however a player asks for them"
   assert.deepEqual([poor.run({ ...op, id: 4, t: "read" }).chips, poor.run({ ...op, id: 4, t: "buy", want: 1000 }).got, poor.wallets.get(4).chips], [300, 1000, 0]);
 });
 
-test("the cashier tops a player on their feet up to 1,000, and gives nobody else anything", () => {
+test("the cashier tops a player on their feet up to 1,000, and gives nobody else anything; settling up pays free chips back", () => {
   const bank = memoryBank(new Map([[1, { chips: 300, play: {} }], [2, { chips: 1200, play: {} }], [3, { chips: 10, play: { "poker:table-8:v1": { sid: "x", chips: 90, op: 1, got: 90 } } }]])), now = 1.7e12;
   const g = create(now, {}, TABLE, bank), person = (id) => ({ id, login: "p" + id, display: "P" + id }), ask = (p) => g.message(p, poker.parse({ t: "refill" }), now);
   for (const id of [1, 2, 3]) { const p = person(id); g.join(p, now); ask(p); ask(p); }
@@ -1763,6 +1763,9 @@ test("the cashier tops a player on their feet up to 1,000, and gives nobody else
   const you = g.stateFor(p).you; assert.deepEqual([you.rest, you.tops, you.topped], [45000, 1, 0], "answered, and given nothing");
   const q = person(6); bank.wallets.set(6, { chips: 200, play: {} }); g.join(q, now); ask(q);
   assert.equal(g.stateFor(q).you.topped, 800, "given what they were short");
+  // Settling up on their feet pays back the free chips, and the page hears what was paid and what is still owed.
+  const r = person(7); bank.wallets.set(7, { chips: 5000, play: {}, free: 1000, unlocked: 0 }); g.join(r, now); g.message(r, poker.parse({ t: "settle" }), now);
+  const settled = g.stateFor(r).you; assert.deepEqual([settled.rest, settled.given, settled.settles, settled.settled], [4000, 0, 1, 1000]);
 });
 
 test("the database keeps one row a player: changes made at once both land, and an account that is gone gets nothing", async () => {
@@ -1973,7 +1976,7 @@ test("whatever order three tables' changes are heard in, the unlock is exactly w
   assert.ok(unlocked > 300 && unlocked < 2700, String(unlocked));
 });
 
-test("the chip leaderboard takes off every free chip, so breaking even is 0, and shows the ten highest", async () => {
+test("the chip leaderboard takes off every free chip not paid back, so breaking even is 0, and lists everyone who has played", async () => {
   const db = equipmentDatabase();
   db.sql.exec(readFileSync(new URL("../migrations/0016_poker_chips.sql", import.meta.url), "utf8"));
   for (let id = 1; id <= 22; id++) await equipmentAccount(db, id);
@@ -1991,12 +1994,24 @@ test("the chip leaderboard takes off every free chip, so breaking even is 0, and
   assert.deepEqual(await readLeaders(db), [row("owner1", 700), row("owner3", 0), row("owner2", -2000)], "chips at a table count, and chips lost stand below 0 however often they were topped up");
   for (let id = 4; id <= 22; id++) await op(id, 1, { t: "top" });
   const leaders = await readLeaders(db);
-  assert.deepEqual([leaders.length, leaders.some(p => p.balance < 0)], [20, false], "those below 0 only fill places left");
+  assert.deepEqual([leaders.length, leaders.at(-1).login], [22, "owner2"], "everyone who has played is listed, those below 0 last");
+  // Settling up pays back what free chips they can and moves nobody: one ahead ends with their score in chips, one behind
+  // pays all they hold, one at a table pays nothing, and asked again it pays nothing more.
+  await op(5, 1, { t: "buy", want: 1000 }); await op(5, 1, { t: "cash", stack: 1600 });
+  const seated = (await op(2, 3, { t: "settle" })).got;
+  await op(2, 3, { t: "cash", stack: 300 });
+  const scores = async () => Object.fromEntries((await readLeaders(db)).map(p => [p.login, p.balance]));
+  const wallet = (id) => db.prepare("SELECT chips, free FROM poker_chips WHERE player_id = ?1").bind(id).first();
+  const before = await scores();
+  const paid = [(await op(1, 4, { t: "settle" })).got, (await op(5, 2, { t: "settle" })).got, (await op(2, 4, { t: "settle" })).got, (await op(1, 4, { t: "settle" })).got];
+  assert.deepEqual([seated, paid, await wallet(1), await wallet(5), await wallet(2)],
+    [0, [200, 1000, 300, 0], { chips: 700, free: 0 }, { chips: 600, free: 0 }, { chips: 0, free: 2700 }]);
+  assert.deepEqual([await scores(), before.owner2], [before, -2700], "nobody's score moves but by their play");
   db.sql.exec("UPDATE players SET banned_at = 1 WHERE id = 1");
-  assert.equal((await readLeaders(db))[0].login, "owner3");
+  assert.equal((await readLeaders(db))[0].login, "owner5");
   // The public route: GET alone, one shared read.
   const handler = createPokerChipsHandler(() => null), ask = (method) => handler(new Request("https://ooga.test/api/poker-chips", { method }), { DB: db });
-  assert.deepEqual([(await ask("POST")).status, (await (await ask("GET")).json()).leaders.length], [405, 20]);
+  assert.deepEqual([(await ask("POST")).status, (await (await ask("GET")).json()).leaders.length], [405, 21]);
 });
 
 test("a seat's chips follow the table after every hand, told as its result has been seen, and its total is never changed by it", () => {

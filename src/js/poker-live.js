@@ -124,6 +124,8 @@
         else if (name === "post" || name === "wait") send({ t: "plan", plan: name, ...(value > 0 ? { chips: value } : null) });
         else if (name === "depart" || name === "stand") send({ t: "stand", h: hand() });
         else if (name === "refill") send({ t: "refill" });
+        // Settling up on their feet: the free chips they were given paid back, as many as they hold.
+        else if (name === "settle") send({ t: "settle" });
         // Sitting out and back (at once between hands, else from the next deal; asked again, taken back).
         else if (name === "sitout" || name === "back") send({ t: name });
         // Sitting out to walk the Ember Den, the seat held for its player (worker/src/games/poker.js `walk`).
@@ -157,12 +159,14 @@
       get rest() { return last && last.you && Number.isSafeInteger(last.you.rest) ? last.you.rest : -1; },
       // How many of those are at another table, as last counted.
       get afar() { return last && last.you && last.you.afar > 0 ? last.you.afar : 0; },
-      // Every free chip the visitor was ever given, -1 not known yet.
+      // Every free chip the visitor was given and has not paid back, -1 not known yet.
       get given() { return last && last.you && Number.isSafeInteger(last.you.given) ? last.you.given : -1; },
       // The total the visitor is topped up to for free, 0 not known yet.
       get full() { return last && last.you && last.you.full || 0; },
       // The cashier's answers so far, and what the last one gave.
       get tops() { return last && last.you && last.you.tops || 0; }, get topped() { return last && last.you && last.you.topped || 0; },
+      // Settling up's answers so far, and what the last one paid back.
+      get settles() { return last && last.you && last.you.settles || 0; }, get settled() { return last && last.you && last.you.settled || 0; },
       get buying() { return !!(last && last.you && last.you.buying); },
       get asked() { return !!(last && last.you && last.you.seat < 0 && last.you.pending); },
       get departing() { return !!(last && last.you && last.you.seat >= 0 && last.you.standing); },

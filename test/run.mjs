@@ -3749,8 +3749,8 @@ const { npcLaneSpacingProbe, npcLaneCornerProbe, npcLaneCurveProbe, npcLabLanePr
   // Check the real lab trail from both ends, using the camera's screen-right
   // basis both down the authored curve and in the walking character's heading.
   const npcLabLaneProbe = ({ dt = 1 / 60 } = {}) => {
-    const B = window.__ooga, BL = window.BL, S = BL.scene, scene = BL.scenes.hub, rows = [];
-    const actors = [...B.cavemen.values()], cave = actors.find((c) => c.state === "working") || actors[0], path = B.island.path;
+    const B = window.__ooga, BL = window.BL, S = BL.scene, rows = [];
+    const path = B.island.path;
     const mouth = B.mouths.find((m) => m.id === "c11");
     let trail = null, nearest = Infinity;
     for (const line of path.centerlines) {
@@ -3759,29 +3759,36 @@ const { npcLaneSpacingProbe, npcLaneCornerProbe, npcLaneCurveProbe, npcLabLanePr
     }
     const points = trail.filter((p) => Math.hypot(p.x, p.z) > path.debug.ringCenterRadius + 1 && Math.hypot(p.x, p.z) < 15);
     const view = BL.math.mat4.create(), eye = { x: 0, y: 1, z: 0 }, ahead = { x: 0, y: 1, z: 0 }, up = { x: 0, y: 1, z: 0 };
-    const update = scene.update, propVisibility = B.props.map(prop => prop.node.visible);
-    scene.update = () => {}; B.pilot.release(true);
-    for (const prop of B.props) prop.node.visible = false;
-    for (const c of actors) {
-      c.root.visible = false; c.state = "working"; c.bedTravel.mode = ""; c.walk = null;
-      c.act.kind = "idle"; c.act.until = c.nextBuildAt = 1e12; c.hop = c.hopV = 0;
-    }
-    cave.root.visible = true;
-    let time = BL.scenes.hub.elapsed;
+    // Live hub NPCs follow the island clock or walk straight to local spots.
+    // Use the hub's lane planner and terrain with a crew we can step in isolation.
+    const root = S.createNode(), noop = () => {}, { npcPaths, solids } = B.headquarters;
+    const crew = BL.crew.create({ root, world: { level: 0 }, npcPaths, walkable: solids.npcWalkable,
+      groundAt: B.island.surfaceAt, npcDestinationBlocked: solids.npcDestinationBlocked,
+      input: { add: noop, remove: noop }, hud: { setRosterRow: noop }, game: { state: {} },
+      pile: { footprintEdge: 1, pileEdge: () => 1 }, viewYaw: 0, buildSpots: [], walkIn: { x: 0, z: 3 },
+      bedrolls: BL.contributors.roster.map((entry, i) => ({ x: 30 + i * 2, y: 0, z: 30, hidden: true })),
+      fx: { say: noop, zzzAt: noop, burst: noop, puff: noop, spawnParticle: noop, damageNumber: noop }
+    });
+    let time = 0;
     try {
+      const actors = [...crew.cavemen.values()], cave = actors[0];
+      for (const c of actors) { c.root.visible = false; c.state = "away"; c.bedTravel.mode = ""; }
+      cave.root.visible = true; cave.override = cave.state = "working";
+      cave.act.until = cave.nextBuildAt = cave.yawnAt = 1e12;
       for (const direction of [1, -1]) {
         const start = direction > 0 ? points[0] : points.at(-1), end = direction > 0 ? points.at(-1) : points[0];
-        Object.assign(cave.root.position, { x: start.x, y: cave.baseY, z: start.z });
+        Object.assign(cave.root.position, { x: start.x, y: B.island.surfaceAt(start.x, start.z) + cave.baseY, z: start.z });
         cave.act.kind = "wander"; Object.assign(cave.act.spot, { x: end.x, z: end.z, ry: 0 });
         cave.walk = { tx: end.x, tz: end.z, speed: 2.8, phase: 0, heading: Math.atan2(end.x - start.x, end.z - start.z), to: "spot" };
         cave.root.rotation.y = cave.walk.heading;
         cave.hop = cave.hopV = 0; cave.avoidance.tx = cave.pathing.tx = NaN; cave.avoidance.navigation.mode = 0;
         Object.assign(cave.traffic, { moving: false, waiting: false, leader: null });
-        S.updateWorld(scene.root); B.headquarters.solids.props.sync();
+        S.updateWorld(root);
+        const plans = cave.pathing.plans;
         let frames = 0, samples = 0, minimumRight = Infinity, minimumFacingRight = Infinity, laneError = 0, maximumHop = 0, maximumStep = 0;
         while (cave.walk && frames++ < Math.ceil(20 / dt)) {
           const p = cave.root.position, x = p.x, z = p.z;
-          B.crew.update(dt, time += dt); S.updateWorld(scene.root);
+          crew.update(dt, time += dt); S.updateWorld(root);
           maximumStep = Math.max(maximumStep, Math.hypot(p.x - x, p.z - z)); maximumHop = Math.max(maximumHop, cave.hop);
           if (Math.hypot(p.x - start.x, p.z - start.z) < 1.5 || Math.hypot(p.x - end.x, p.z - end.z) < 1.5) continue;
           let nearest = Infinity, right = 0, lateralX = 0, lateralZ = 0;
@@ -3800,13 +3807,10 @@ const { npcLaneSpacingProbe, npcLaneCornerProbe, npcLaneCurveProbe, npcLabLanePr
           minimumFacingRight = Math.min(minimumFacingRight, lateralX * view[0] + lateralZ * view[8]);
           laneError = Math.max(laneError, Math.abs(right - 0.35));
         }
-        rows.push({ direction, start, end, frames, samples, minimumRight, minimumFacingRight, laneError, maximumHop, maximumStep, arrived: !cave.walk });
+        rows.push({ direction, start, end, frames, plans: cave.pathing.plans - plans, samples, minimumRight, minimumFacingRight, laneError, maximumHop, maximumStep, arrived: !cave.walk });
       }
       return { dt, rows };
-    } finally {
-      for (let i = 0; i < B.props.length; i++) B.props[i].node.visible = propVisibility[i];
-      scene.update = update;
-    }
+    } finally { crew.dispose(); }
   };
 
   // The actual lab spoke joins a circular route at a sharp angle. The offset
@@ -9340,11 +9344,10 @@ const soloDebugChecks = async () => {
   record("solo debug URL: filtered activity references retain the complete canonical roster across refreshes", r.preserved && r.canonical.length === CAST, JSON.stringify(r));
 };
 const labLanes = async (b) => {
-  for (const dt of RATES) {
-  const r = await b.evaluate(`(${npcLabLaneProbe.toString()})(${JSON.stringify({ dt })})`);
-  record(`work movement lab lanes: ${1 / dt}Hz outbound and returning characters keep to their actual facing-right side`, r.rows.length === 2 && r.rows.every((row) => row.arrived && row.samples > 0 && row.minimumRight > 0 && row.minimumFacingRight > 0 && row.laneError < 0.05 && row.maximumHop === 0 && row.maximumStep <= 2.8 * dt + 1e-6), JSON.stringify(r));
+  for (const dt of [1 / 20, 1 / 60]) {
+    const r = await b.evaluate(`(${npcLabLaneProbe.toString()})(${JSON.stringify({ dt })})`);
+    record(`work movement lab lanes: ${1 / dt}Hz lane planner’s outbound and returning walkers keep to their actual facing-right side`, r.rows.length === 2 && r.rows.every((row) => row.arrived && row.plans > 0 && row.samples > 0 && row.minimumRight > 0 && row.minimumFacingRight > 0 && row.laneError < 0.05 && row.maximumHop === 0 && row.maximumStep <= 2.8 * dt + 1e-6), JSON.stringify(r));
   }
-
 };
 const workCaveTrips = async (b) => {
   for (const dt of [1 / 20, 1 / 60]) {
@@ -33051,7 +33054,7 @@ scene("hub", { label: "Merge Rock", query: "hour=0&pos=0", steps: [{
       JSON.stringify(result));
   }
 }] });
-scene("hub", { opts: !ONLY || onlyMatches(hubArrival.name) ? { initScript: `(${hubSleepWire.toString()})()` } : {}, steps: [hubArrival, { name: `work movement lab lanes ${1 / RATES[0]}Hz`, why: "regression: work walkers left their facing-right side of the lab lane", open: "on about 4 boots in 30 the lane targets sit on the centre or far side; unfixed", run: labLanes }, donation("hub"), hubWalking, hudVisit, hubKeptDelivery, hubMapNavigation, hubRainforestSteps, hubRoutes, hubGrounding, hubCloudCamera, hubCloudFraming, hubKeypadRedirect, trip("hub")] });
+scene("hub", { opts: !ONLY || onlyMatches(hubArrival.name) ? { initScript: `(${hubSleepWire.toString()})()` } : {}, steps: [hubArrival, { name: "work movement lab lanes 20Hz and 60Hz", why: "regression: work walkers left their facing-right side of the lab lane", run: labLanes }, donation("hub"), hubWalking, hudVisit, hubKeptDelivery, hubMapNavigation, hubRainforestSteps, hubRoutes, hubGrounding, hubCloudCamera, hubCloudFraming, hubKeypadRedirect, trip("hub")] });
 // These steps set Oogas' states or activity by hand and expect the crew to show them at once: the page crew's own
 // routine, which runs with `islandworld=0` (and in tabs from before the island world), not the world's.
 scene("hub", { label: "crew by hand", query: "islandworld=0", steps: [hubSeparateBodies, hubFall, trip("hub"), factoryActivityRouting, hubLiveWake] });

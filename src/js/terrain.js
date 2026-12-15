@@ -414,6 +414,22 @@
     }
     return -1;
   };
+  // Both the visible opening and the solid behind it use the same edge
+  // intersections. Only the solid needs the rim to close the cut face.
+  const clipPolygon = (points, nx, ny, nz, offset, rim = null) => {
+    const result = [];
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i], b = points[(i + 1) % points.length];
+      const da = nx * a[0] + ny * a[1] + nz * a[2] - offset, db = nx * b[0] + ny * b[1] + nz * b[2] - offset;
+      if (da <= 1e-8) result.push(a);
+      if (da < -1e-8 && db > 1e-8 || da > 1e-8 && db < -1e-8) {
+        const k = da / (da - db), p = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+        result.push(p);
+        if (rim && near(rim, p) < 0) rim.push(p);
+      } else if (rim && Math.abs(da) <= 1e-8 && near(rim, a) < 0) rim.push(a);
+    }
+    return result.length >= 3 ? result : null;
+  };
   const clipCut = (faces, plane, direction, windowIndex) => {
     const nx = plane[0] * direction, ny = plane[1] * direction, nz = plane[2] * direction, offset = plane[3] * direction;
     let inside = false, outside = false;
@@ -426,18 +442,8 @@
     if (!outside) return faces;
     const clipped = [], rim = [];
     for (const face of faces) {
-      const points = [];
-      for (let i = 0; i < face.points.length; i++) {
-        const a = face.points[i], b = face.points[(i + 1) % face.points.length];
-        const da = nx * a[0] + ny * a[1] + nz * a[2] - offset, db = nx * b[0] + ny * b[1] + nz * b[2] - offset;
-        if (da <= 1e-8) points.push(a);
-        if (da < -1e-8 && db > 1e-8 || da > 1e-8 && db < -1e-8) {
-          const k = da / (da - db), p = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-          points.push(p);
-          if (near(rim, p) < 0) rim.push(p);
-        } else if (Math.abs(da) <= 1e-8 && near(rim, a) < 0) rim.push(a);
-      }
-      if (points.length >= 3) clipped.push({ points, reveal: face.reveal, windowIndex: face.windowIndex });
+      const points = clipPolygon(face.points, nx, ny, nz, offset, rim);
+      if (points) clipped.push({ points, reveal: face.reveal, windowIndex: face.windowIndex });
     }
     if (rim.length >= 3) {
       const center = [0, 0, 0];
@@ -451,19 +457,6 @@
       clipped.push({ points: rim, reveal: true, windowIndex });
     }
     return clipped;
-  };
-  const clipReveal = (points, plane) => {
-    const result = [];
-    for (let i = 0; i < points.length; i++) {
-      const a = points[i], b = points[(i + 1) % points.length];
-      const da = plane[0] * a[0] + plane[1] * a[1] + plane[2] * a[2] - plane[3], db = plane[0] * b[0] + plane[1] * b[1] + plane[2] * b[2] - plane[3];
-      if (da <= 1e-8) result.push(a);
-      if (da < -1e-8 && db > 1e-8 || da > 1e-8 && db < -1e-8) {
-        const k = da / (da - db);
-        result.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]);
-      }
-    }
-    return result.length >= 3 ? result : null;
   };
   // Fresh and cached islands use the same ground and collision queries. Cutting the roof needs the ground
   // height before the mesh exists. Bind the collision queries once its final ramp faces are known.
@@ -1615,6 +1608,9 @@
       windowCutawayStations[column] = window.cutawayStation;
       windowCutawayBottoms[column] = window.cutawayCeiling;
     };
+    // Each fragment stays inside its original cube. Reuse the box test below
+    // to skip planes that contain the entire cube, leaving room for roundoff.
+    const crossing = [];
     const cutColumn = (window, planes, lower, upper, gx, gz, x, z, cx, cz) => {
       const column = gx * SZ + gz;
       let recorded = false;
@@ -1622,11 +1618,12 @@
         const id = grid.index(gx, gy, gz), prior = windowCuts.get(id), color = prior ? prior.color : data[id];
         if (!color) continue;
         const y = gy * UNIT + ORIGIN.y;
-        let outside = false, whollyInside = true;
+        let outside = false, whollyInside = true, count = 0;
         for (const p of planes) {
           const mid = p[0] * cx + p[1] * (y + UNIT / 2) + p[2] * cz - p[3], reach = (Math.abs(p[0]) + Math.abs(p[1]) + Math.abs(p[2])) * UNIT / 2;
           if (mid - reach >= -1e-8) { outside = true; break; }
           if (mid + reach > 1e-8) whollyInside = false;
+          if (mid + reach >= -1e-8) crossing[count++] = p;
         }
         if (outside) continue;
         if (!recorded) { recordWindowCutaway(window, column); recorded = true; }
@@ -1634,9 +1631,11 @@
         const remaining = [];
         for (const fragment of prior ? prior.fragments : [cutCube(x, y, z, UNIT)]) {
           let inside = fragment;
-          for (const plane of planes) {
+          for (let i = 0; i < count; i++) {
+            const plane = crossing[i];
             const piece = clipCut(inside, plane, -1, window.index);
             if (piece) remaining.push(piece);
+            if (i + 1 === count) break; // The last plane leaves only the opening to discard.
             inside = clipCut(inside, plane, 1, window.index);
             if (!inside) break;
           }
@@ -1716,7 +1715,7 @@
         for (const frustum of headquartersWindows[polygon.windowIndex].flare.frusta) {
           if (!frustum.planes.some((p) => nx * p[0] + ny * p[1] + nz * p[2] < -1e-10 && polygon.points.every((point) => Math.abs(point[0] * p[0] + point[1] * p[1] + point[2] * p[2] - p[3]) < 1e-7))) continue;
           let visible = polygon.points;
-          for (const plane of frustum.planes) { visible = clipReveal(visible, plane); if (!visible) break; }
+          for (const plane of frustum.planes) { visible = clipPolygon(visible, plane[0], plane[1], plane[2], plane[3]); if (!visible) break; }
           if (visible) exposed.push({ ...polygon, points: visible });
         }
       }

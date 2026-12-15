@@ -1,16 +1,16 @@
-// The Ember Den's chip leaderboard: the twenty highest totals once the free chips each player was given are taken off (poker-bank.js
-// keeps the count). Public, and shared through the edge cache for 5 seconds. Chips at a table count as they stood after
+// The Ember Den's chip leaderboard: everyone who has ever played, highest first, each total less the free chips they were given and
+// have not paid back (poker-bank.js keeps the count). Public, and shared through the edge cache for 5 seconds. Chips at a table count as they stood after
 // its last hand.
 import { allowed, clientIp, json } from "./http.js";
 
-const TOP = 20, SNAPSHOT_MS = 5000;
+const SNAPSHOT_MS = 5000;
 const closed = () => json({ error: "closed" }, 503, { "retry-after": "60" });
 
 export const readLeaders = async (db) => (await db.prepare(`SELECT login, name, held - free AS balance FROM (
     SELECT p.id, p.login, COALESCE(p.display, p.login) AS name, b.free, b.updated_at,
       b.chips + COALESCE((SELECT SUM(json_extract(j.value, '$.chips')) FROM json_each(b.play) j), 0) AS held
     FROM poker_chips b JOIN players p ON p.id = b.player_id WHERE p.banned_at IS NULL)
-  ORDER BY balance DESC, updated_at, id LIMIT ?1`).bind(TOP).all()).results;
+  ORDER BY balance DESC, updated_at, id`).all()).results;
 
 // Injecting the cache lets the route's actual SQL run against SQLite in its checks.
 export const createPokerChipsHandler = (cacheFor = () => globalThis.caches?.default) => async (request, env) => {

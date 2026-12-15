@@ -989,6 +989,12 @@ A stop `n` semitones above the open string lies at
   hand, collects and shuffles. **Auto top up between hands** in Settings does it after every hand.
 - Free chips bring a signed-in player's total up to 1,000. Once they have had 10,000 in all, they bring it up to 10,000 from
   then on.
+- The chip leaderboard (the chips button in the banner) lists everyone who has played, each total less the free chips
+  they were given, and opens at your own row. **Settle up** in its footer, on your feet, pays those free chips back from
+  your total, as many as you hold, after a question that says what your chips become: your score stays where it was, and
+  once everything is paid back your chips are your score.
+- Amounts of a million chips and more are written in millions (or billions) to two decimals, cut rather than rounded
+  (1,028,830 is 1.02M).
 - Refills are free between hands when below 1,000. A table holds at most 20,000
   chips (`TABLE_MAX`): a join or refill adds only the room left under it, and
   winnings are never cut. A practice table (and a hosted one, with an account's kept chips) makes the room first, so a refill or a

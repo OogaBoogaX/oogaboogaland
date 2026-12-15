@@ -30,7 +30,8 @@
 //
 // A page sends `sit { seat }` (signed in only; an empty chair at once, a hand under way or not, as is an NPC's who is out of
 // the hand; one playing it, at the next one's start), `stand` (release the seat and cash out at once, folding any hand
-// in play and leaving committed chips in its pot), `refill` (back to the table's starting stack between hands) and `act { a, n, h, v }` (fold, check, call, or raise to `n`, in hand
+// in play and leaving committed chips in its pot), `refill` (back to the table's starting stack between hands; on their feet, the cashier's top-up), `settle` (on their
+// feet: the free chips they were given paid back, as many as they hold, poker-bank.js) and `act { a, n, h, v }` (fold, check, call, or raise to `n`, in hand
 // `h`, chosen at the table's version `v`). An act whose version is not the table's now is refused, so a repeated tap or a
 // late message never plays a later turn (the seat that closes a street often opens the next); the page hears a refusal
 // as the state again with `you.ack` set to that version, and holds its buttons until then. One token bucket, POKER.
@@ -137,7 +138,7 @@ const parse = (m, high = false) => {
   }
   if (m.t === "plan") return m.plan === "post" || m.plan === "wait" ? { t: "plan", plan: m.plan, chips: Number.isSafeInteger(m.chips) && m.chips > 0 && m.chips <= MAX_STACK ? m.chips : 0 } : null;
   if (m.t === "stand" && m.h !== undefined) return Number.isSafeInteger(m.h) && m.h >= 0 ? { t: "stand", h: m.h } : null;
-  if (m.t === "balance" || m.t === "stand" || m.t === "refill" || m.t === "sitout" || m.t === "back" || m.t === "walk" || m.t === "show" || m.t === "deal") return { t: m.t };
+  if (m.t === "balance" || m.t === "stand" || m.t === "refill" || m.t === "sitout" || m.t === "back" || m.t === "walk" || m.t === "show" || m.t === "deal" || m.t === "settle") return { t: m.t };
   if (m.t === "move") return Number.isInteger(m.seat) && m.seat >= 0 && m.seat < RULES.SEATS ? { t: "move", seat: m.seat } : null;
   if (m.t === "act") {
     if (!ACTIONS.has(m.a) || !Number.isSafeInteger(m.h) || m.h < 1 || !Number.isSafeInteger(m.v) || m.v < 0) return null;
@@ -667,6 +668,8 @@ const create = (now, env, name = "") => {
         full: q.purse >= 0 ? q.full : 0,
         // The cashier's answers to this connection, and what the last one gave.
         tops: q.tops || 0, topped: q.topped || 0,
+        // Their settling up's answers to this connection, and what the last one paid back.
+        settles: q.settles || 0, settled: q.settled || 0,
         out: q.out || 0, releaseAt: q.outAt ? q.outAt + SIT_OUT_MS : 0, moveTo: q.moveTo >= 0 ? q.moveTo : -1, moveAt: q.movedAt ? q.movedAt + MOVE_MS : 0 } : null
     };
   };
@@ -682,7 +685,7 @@ const create = (now, env, name = "") => {
       if (!q) people.set(p.id, q = { id: p.id, seatId: `u${p.id}`, name: String(p.display || p.login).slice(0, 32), connected: false, awayAt: 0,
         stack: 0, bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1, plan: "post", style: -1, since: 0, out: 0, outAt: 0, look: false,
         sid: "", op: 0, done: 0, want: 0, due: 0, purse: -1, away: false, rest: 0, full: FREE, ends: [], given: -1 });
-      q.connected = true; q.awayAt = 0; q.tops = q.topped = 0;
+      q.connected = true; q.awayAt = 0; q.tops = q.topped = q.settles = q.settled = 0;
       owes(p.id, kept);
       // (kept while their page is here, never in the table's record)
       q.login = p.login;
@@ -830,6 +833,7 @@ const create = (now, env, name = "") => {
         sitOutNow(q, on, at); dealNow(at);
         return true;
       }
+      if (m.t === "settle") { if (!seated && q.pending === NONE) job("settle", q); return false; }
       if (m.t === "refill") {
         // On their feet, at the Ember Den's cashier: their total, up to what they are topped up to for free.
         if (!seated) { if (q.pending === NONE && !(q.purse >= q.full)) job("top", q); return false; }
@@ -1010,6 +1014,7 @@ const create = (now, env, name = "") => {
       if (!here) return false;
       read(r);
       if (j.t === "top") { q.tops++; q.topped = r ? r.got : 0; }
+      if (j.t === "settle") { q.settles++; q.settled = r ? r.got : 0; }
       if (j.t === "buy") {
         if (!q.want || j.op !== q.op) return false;
         q.want = 0; q.done = j.op;

@@ -24,7 +24,8 @@
     const slider = panel.querySelector("[data-bj-slider]"), typed = size.querySelector('[type="text"]'), sizes = [...size.querySelectorAll("[data-bj-size]")];
     const confirmBet = moves.querySelector('[data-bj="bet"]'), refill = panel.querySelector('[data-bj="refill"]');
     const portraitTray = window.matchMedia("(max-width: 700px) and (orientation: portrait)");
-    const say = n => n.toLocaleString("en-US");
+    // (`short` over a million: 1.23M, poker-prefs.js; `say` stays exact, as a bet is typed)
+    const say = n => n.toLocaleString("en-US"), short = n => BL.pokerPrefs.chips(n);
     // The panel's height, for the rows over it to stand clear (style.css, as the poker seat's own). It keeps the tallest it
     // has been at this width this visit (`reserved`: the betting controls, as a rule), so the moves, the insurance question
     // and the bet sizes take the same room and the rows over them stay put from phase to phase.
@@ -425,8 +426,8 @@
         text(row.name, own ? "You" : seat.name);
         // (each hand's cards, total and outcome are on its own line under the row)
         text(row.note, !own && active && s.phase === "players" ? "Thinking…" : "");
-        text(row.stack, say(seat.stack));
-        const pill = over && net > 0 ? "+" + say(net) : bet ? say(bet) : "";
+        text(row.stack, short(seat.stack));
+        const pill = over && net > 0 ? "+" + short(net) : bet ? short(bet) : "";
         text(row.bet, pill); row.bet.hidden = !pill;
         for (const [kind, on] of [["yours", own], ["turn", active], ["winner", over && net > 0], ["lost", over && net < 0]]) row.li.classList.toggle(kind, on);
       });
@@ -470,7 +471,7 @@
         text(calloutLine, p.hands.map((h, k) => fresh & 1 << k ? "Hand " + (k + 1) + " " + h.outcome : "").filter(Boolean).join(" · "));
       }
       text(calloutExtras, extras.map(extraSays).join(" · "));
-      text(calloutChips, (net > 0 ? "+" : net < 0 ? "−" : "") + say(Math.abs(net)));
+      text(calloutChips, (net > 0 ? "+" : net < 0 ? "−" : "") + short(Math.abs(net)));
       callout.dataset.tone = hands.some(h => h.outcome === "Blackjack") && net > 0 ? "gold" : net > 0 ? "win" : net < 0 ? "lose" : "even";
       // (hidden first, so a second call straight after the first starts its pulse again)
       callout.hidden = true; void callout.offsetWidth; callout.hidden = false; calloutUntil = clock + CALLOUT_MS;
