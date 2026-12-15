@@ -42,6 +42,11 @@
     let table = -1, mine = -1, nearby = -1, link = null, live = null, request = -1, busy = false, mode = "first", yaw = 0, pitch = 0;
     let lastLink = "", account = "", closing = false, clock = 0, lastPoll = 0, polling = false, epoch = 0, dead = false;
     let directoryAccount = "", seatCheck = null, checkingSeat = false, glance = 0, glanceYaw = 0, glancePitch = 0;
+    // The visitor's own head as they look from the chair (+x bows it, +y turns it to the figure's left), and each chair's
+    // remote head eased toward the look its pose carries: two numbers a chair.
+    let headX = 0, headY = 0;
+    const remoteHead = new Float32Array(places.length * R.SEATS * 2);
+    const turnHead = (cave, x, y) => { const p = cave.parts.head; if (p) { p.rotation.x = x; p.rotation.y = y; } };
     const receipt = panel.querySelector("[data-bj-signal]"), option = key => seatOptions.querySelector('[data-bj="' + key + '"]');
     const pulseKey = "ooga-blackjack-turn-vibration";
     let pulse = false, notifiedRound = -1, notifiedPart = -1;
@@ -546,7 +551,7 @@
       if (mine < 0 || table < 0) return false;
       const t = places[table], s = F.hallSeats[mine], r = avatar.root;
       r.position.x = t.x + s.x - s.nx*.08; r.position.z = t.z + s.z - s.nz*.08; r.position.y = (t.y || 0) + PM.sitY(avatar.traits.height);
-      r.rotation.y = s.yaw; PM.sitPose(avatar); models[table].dealer.poseSignal(avatar,mine); return true;
+      r.rotation.y = s.yaw; PM.sitPose(avatar); models[table].dealer.poseSignal(avatar,mine); turnHead(avatar,headX,headY); return true;
     };
     const setGlance = n => {
       if (mine < 0 || mode !== "first") return;
@@ -598,7 +603,13 @@
         if (!glance && Math.abs(glancePitch) < .0001) glancePitch = 0;
         aim.x = c.x + Math.sin(heading+glanceYaw); aim.z = c.z + Math.cos(heading+glanceYaw);
         aim.y = c.y + Math.tan(tilt+glancePitch);
+        // The head goes where they look, less the tray's inset, which only shifts the picture (a glance aims past it).
+        const look = heading + glanceYaw - (glance ? 0 : inset) - s.yaw;
+        headX = BL.math.clamp(-tilt-glancePitch, -.5, .9); headY = BL.math.clamp(Math.atan2(Math.sin(look),Math.cos(look)), -1, 1);
+        turnHead(avatar,headX,headY);
       } else {
+        // From overhead nobody looks round from the chair: the head faces the table.
+        headX = .22; headY = 0; if (mine >= 0) turnHead(avatar,headX,headY);
         const angle = t.yaw + yaw;
         c.x = t.x + 4.5*Math.sin(angle); c.z = t.z + 4.5*Math.cos(angle);
         c.y = (t.y || 0) + (mode === "2d" ? 7 : 3.2) + pitch; aim.x = t.x; aim.y = (t.y || 0) + .8; aim.z = t.z; camera.fov = 1.04;
@@ -761,7 +772,7 @@
         if (!p.y) PM.nearestClear(clear.x, clear.z, avatar, clear);
         Object.assign(avatar.root.position, { x: clear.x, y: (p.y || 0) + avatar.baseY, z: clear.z });
         if (avatar.blackjackSign) { BL.pokerTells.settle(avatar); avatar.blackjackSign = false; }
-        PM.standPose(avatar);
+        PM.standPose(avatar); turnHead(avatar,0,0);
       }
       const wasLive = !!link; pendingWin = null; glance = glanceYaw = glancePitch = 0; checkingSeat = false;
       link = live = null; busy = false; table = mine = request = -1; faces.clear(); for (const row of playerRows) row.key = ""; closing = false; lastLink = "";
@@ -961,11 +972,15 @@
         if (!dead && who === presence()) for (let i=start;i<end;i++) { lobby[i] = null; directoryAt(i); }
       } finally { polling = false; }
     };
-    const remotePose = (cave,rec) => {
+    const remotePose = (cave,rec,dt) => {
       const chair = nearChair(places,rec.x,rec.z,.3,rec.y);
       if (chair < 0 || !cave.root.visible) return false;
       const i = Math.floor(chair/R.SEATS), j = chair % R.SEATS;
-      masks[i] |= 1 << j; PM.sitPose(cave); models[i].dealer.poseSignal(cave,j); return true;
+      masks[i] |= 1 << j; PM.sitPose(cave); models[i].dealer.poseSignal(cave,j);
+      // Their head as they turn it, over a hand signal's nod, eased from where it was drawn last (as at a poker table).
+      const v = rec.visual, e = 1 - Math.exp(-10*dt), k = chair*2;
+      remoteHead[k] += ((v ? v[0]/100 : 0)-remoteHead[k])*e; remoteHead[k+1] += ((v ? v[2]/100 : 0)-remoteHead[k+1])*e;
+      turnHead(cave,remoteHead[k],remoteHead[k+1]); return true;
     };
     // At most one new seated figure built a frame across the tables (a build is a whole caveman), the rest on later frames.
     const build = { left: 0 };

@@ -4838,7 +4838,7 @@
         return;
       }
       if (Math.abs(rec.y - (rec.y > BL.rollerMotion.height/2 ? BL.rollerMotion.height : 0) - (BL.pokerModels.sitY(cave.traits.height) - cave.baseY)) < .035 && rec.y >= .02 &&
-          blackjack?.remotePose(cave,rec)) return;
+          blackjack?.remotePose(cave,rec,dt)) return;
       if (cave.blackjackSign) { BL.pokerTells.settle(cave); cave.blackjackSign = false; }
       const k = BL.pokerPresence.seatAt(pokerPlaces, BL.pokerModels.SEATS, rec.x, rec.y, rec.z);
       if (k >= 0 && owner[k] === rec) {
@@ -5276,8 +5276,8 @@
       if (visual && drivenHere === avatar) galleryLifts.share(visual);
       if (visual && drivenHere === avatar && seated && peekK > 0.5) visual[3] |= PEEK_BIT;
       if (visual && drivenHere === avatar && seated && shuffleOn) visual[3] |= BL.pokerChipShuffle.BIT;
-      // Seated, the turn of the head goes where an aim's would (nothing aims at a table): `seatHead`'s, for the others' pages.
-      if (visual && drivenHere === avatar && seated) visual[2] = Math.round(avatar.parts.head.rotation.y * 100);
+      // Seated, the turn of the head goes where an aim's would (nothing aims at a table): `seatHead`'s or the blackjack seat's, for the others' pages.
+      if (visual && drivenHere === avatar && (seated || blackjack.seat >= 0)) visual[2] = Math.round(avatar.parts.head.rotation.y * 100);
       // Keep the room's chair height on the wire. The fitted hip minus standing leg length can put V2 below the seat band.
       const y = drivenHere === avatar && seated && heroChair >= 0 ? (pokerPlaces[(heroChair / 9) | 0].y || 0) + BL.pokerModels.sitY(avatar.traits.height) : p.y;
       BL.net.sendPose(p.x, BL.pokerBasement.wireY(p.x,y-drivenHere.baseY,p.z), p.z, drivenHere.root.rotation.y, null, BL.crew.jetFlags(drivenHere), 0, visual, onChaise()?chaiseRest:0); BL.net.setHealth(drivenHere.health.value, drivenHere.health.stunned); }

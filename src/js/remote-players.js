@@ -790,6 +790,7 @@
           if (entry.cave.traits.gasMask || entry.cave.maskBreath) {
             BL.bitcoinSmoke.breathe(entry.cave, root, fx, jetClock, !entry.cloud && !entry.beamIn);
           }
+          if (entry.cave.parts.torch || entry.cave.traits.pixieDust) BL.characterAura.update(entry.cave, fx, dt, jetClock, !entry.cloud && !entry.beamIn);
           if (entry.cave.pet) {
             const p = entry.cave.root.position, riding = entry.cave.riding;
             riding.x = p.x; riding.y = p.y; riding.z = p.z;

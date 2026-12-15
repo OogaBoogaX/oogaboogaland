@@ -8936,6 +8936,8 @@
         const cave = members[i];
         if (cave.traits.gasMask || cave.maskBreath) BL.bitcoinSmoke.breathe(cave, root, ctx.fx, now,
           cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
+        if (cave.parts.torch || cave.traits.pixieDust) BL.characterAura.update(cave, ctx.fx, dt, now,
+          cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
       }
       // A paused NPC's companion waits too; the driven Ooga's pet still follows.
       for (let i = 0; i < members.length; i++) if (members[i].pet && (!npcPaused || members[i] === player)) updatePet(members[i], dt);
