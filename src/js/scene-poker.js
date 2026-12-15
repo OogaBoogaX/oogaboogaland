@@ -495,7 +495,7 @@
   const defaultPatrol=Object.freeze({patrol:true});
   let lastShaftFeet=0,fallingInShaft=false,atShaftLanding=false;
   let rollerState=null,unlistenRollers=null;
-  let liftTestChips=null,liftEligible=null,liftCheckAt=0,liftRequestAt=0,localTrip=null;
+  let liftTestChips=null,liftEligible=null,liftCheckAt=0,liftRequestAt=0,liftWaitAt=0,localTrip=null;
   let leftLift=null,localCall=null,clearingLowerDoor=false;
   // The lower guard reads an approach from further off than the door's own reach (`GUARD_SEES`: across and out from the
   // door's front, m), so he steps across in good time rather than lunging at the last moment: he watches an Ooga that
@@ -504,7 +504,12 @@
   let guardWatch=false,guardGap=-1;
   let rollerWarning=null,warningSeconds=-1,soloGuards=null;
   const soloLift=()=>BL.net.state.room!=="live" && !BL.net.state.me;
-  const entryAllowed=()=>soloLift()?(liftTestChips??savedChips())>=100000:liftEligible===true;
+  // The server answers whether a signed-in player may ride only near the door. Until it does, the doorway and the guard
+  // both go by the balance this page shows (tables included); the server still checks it before the lift takes anyone up.
+  const entryAllowed=()=>soloLift()?(liftTestChips??savedChips())>=100000:liftEligible ?? (chipRest>=0 && chipRest+chipSeat>=100000);
+  // An unanswered check is asked again after LIFT_RETRY ms (the server drops one whose last pose is still short of the
+  // door), an answered one after LIFT_RECHECK; a wait longer than LIFT_WAIT is explained.
+  const LIFT_RETRY=300,LIFT_RECHECK=5000,LIFT_WAIT=500;
   const liftOpenAt=floor=>!rollerState?.trip?(rollerState?.floor??0)===floor:
     BL.rollerMotion.canBoard(rollerState.trip,floor,BL.net.serverNow()) || floor===BL.rollerMotion.height && BL.rollerMotion.upperDocked(rollerState.trip,BL.net.serverNow());
   let wantTerracePack = true, liftRide = null, atClub = false, promenade = false;
@@ -1651,10 +1656,7 @@
     guardGap=lower?gap:-1;
     if(!lower || closing< -GUARD_CLOSING)guardWatch=false;
     else if(closing>GUARD_CLOSING)guardWatch=true;
-    // The server answers whether a signed-in player may ride only near the door, so further off the guard goes by the
-    // balance this page shows (everything at the tables counted) until it does.
-    const short=soloLift()?!entryAllowed():liftEligible===false || liftEligible===null && chipRest>=0 && chipRest+chipSeat+chipOut<100000;
-    const blocked=(near && dz>=L.half-.1 || guardWatch) && !upper && !clearingLowerDoor && !atShaftLanding && short;
+    const blocked=(near && dz>=L.half-.1 || guardWatch) && !upper && !clearingLowerDoor && !atShaftLanding && !entryAllowed();
     const trip=rollerState?.trip;
     const callAt=localCall?.floor===0?localCall.at:rollerState?.lowerCallAt??trip?.lowerCallAt;
     const calling=callAt!=null && trip && (trip.to!==0 || now<trip.arrive-m.doors);
@@ -1669,18 +1671,22 @@
         trip?(i?carPose.ropeGrip:carPose.grab):0,carPose.gate,trip?carPose.ropeClosed:parked?0:1,
         trip?carPose.ropeWalk:parked?-1:2,calling?(now-pressAt)/1000:-1,rollerState?.shaft,now,trip?carPose:null);
     }
-    if(!near){liftRequestAt=0;if(!lower){liftEligible=null;liftCheckAt=0;}return;}
+    if(!near){liftRequestAt=liftWaitAt=0;if(!lower){liftEligible=null;liftCheckAt=0;}return;}
     if(!upper && BL.net.state.room==="live" && now>=liftCheckAt &&
       (Math.abs(p.z-L.floorExitZ)<2 || m.cabinClear(p.x,p.z,0))){
-      liftCheckAt=now+5000;BL.net.callLift(0,true);
+      liftCheckAt=now+(liftEligible===null?LIFT_RETRY:LIFT_RECHECK);BL.net.callLift(0,true);
+      if(liftEligible===null && chipRest<0){
+        if(!liftWaitAt)liftWaitAt=now+LIFT_WAIT;
+        else if(now>=liftWaitAt){liftWaitAt=Infinity;hud.toast("Checking your chips…");}
+      }
     }
     // A passenger already inside joins a trip another player has started. An idle car waits for Action.
     if(trip && !localTrip && leftLift!==trip.close && trip.from===floor && !blocked && (upper || entryAllowed()))
       startCabin();
   };
   const receiveRollers=(msg,local=false)=>{
-    if(typeof msg?.eligible==="boolean"){liftEligible=msg.eligible;return;}
-    if(msg?.error){hud.toast(msg.error);return;}
+    if(typeof msg?.eligible==="boolean"){liftEligible=msg.eligible;liftCheckAt=BL.net.serverNow()+LIFT_RECHECK;return;}
+    if(msg?.error){liftCheckAt=BL.net.serverNow()+LIFT_RECHECK;hud.toast(msg.error);return;}
     if(!local && msg && rollerState && msg.revision<=rollerState.revision)return;
     if(!local){localTrip=null;soloGuards=null;fallingInShaft=false;}
     else if(soloGuards)msg={...msg,guards:soloGuards.guards,held:soloGuards.catch,pane:soloGuards.pane};
@@ -4413,7 +4419,7 @@
     const flags=new URLSearchParams(location.search),test=flags.get("liftChips");
     const local=["127.0.0.1","localhost","[::1]"].includes(location.hostname);
     liftTestChips=local && flags.has("debug") && flags.get("net")==="0" && (test==="0" || test==="100000")?Number(test):null;
-    liftEligible=null;liftCheckAt=liftRequestAt=0;localTrip=null;localCall=leftLift=null;clearingLowerDoor=false;
+    liftEligible=null;liftCheckAt=liftRequestAt=liftWaitAt=0;localTrip=null;localCall=leftLift=null;clearingLowerDoor=false;
     // The table views wait for the deferred models; nearly overhead, the dealer's side at the bottom, the eye below
     // the ceiling.
     if (!presets["table-1"]) for (let i = 0; i < pokerPlaces.length; i++) {

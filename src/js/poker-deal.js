@@ -409,14 +409,14 @@
   const handParts = M.cached(() => {
     const { bolster, curvedFinger } = BL.pokerConcert, local = (x, y, z) => [x, y, z];
     const bone = joints => curvedFinger(joints, "#342c29", local);
-    const palm = [bolster(local, 0, 0, -.046, .288, .182, .218, "#211e20"),
-      bolster(local, 0, 0, .044, .33, .147, .182, "#282426")];
-    for (let j = 0; j < 4; j++) palm.push(bolster(local, (1.5 - j) * SPAN, .005, KNUCKLE[j], .093, .106, .105, "#292424"));
+    const palm = [bolster(local, 0, 0, -.046, .312, .206, .236, "#211e20"),
+      bolster(local, 0, 0, .044, .346, .166, .19, "#282426")];
+    for (let j = 0; j < 4; j++) palm.push(bolster(local, (1.5 - j) * SPAN, .005, KNUCKLE[j], .099, .118, .113, "#292424"));
     return {
       palm: M.characterGeometry(M.merge(...palm)),
-      base: M.characterGeometry(M.merge(bone([[0, 0, -.022, .035], [0, .006, .018, .038], [0, .005, .073, .034], [0, 0, .103, .031]]),
-        bolster(local, 0, 0, .101, .076, .08, .072, "#342c29"))),
-      tip: M.characterGeometry(bone([[0, 0, -.016, .03], [0, .005, .016, .033], [0, .01, .049, .032],
+      base: M.characterGeometry(M.merge(bone([[0, 0, -.022, .039], [0, .006, .018, .043], [0, .005, .073, .039], [0, 0, .103, .036]]),
+        bolster(local, 0, 0, .101, .085, .089, .08, "#342c29"))),
+      tip: M.characterGeometry(bone([[0, 0, -.016, .034], [0, .005, .016, .035], [0, .01, .049, .032],
         [0, .007, .075, .03], [0, .003, .092, .025], [0, 0, .102, .016], [0, -.001, .106, .006]])),
       ball: M.characterGeometry(bolster(local, 0, 0, 0, .156, .188, .118, "#252122")),
       thumb: M.characterGeometry(M.merge(bolster(local, 0, -.008, -.021, .115, .115, .124, "#282426"),
@@ -426,6 +426,9 @@
   });
   // The old closed fist was part of the fitted forearm. Keep the sleeve and cuff
   // intact, rounding the heel of the new hand all the way back to the cuff.
+  // The hand bends and reaches away from the arm where the fist did not, so the
+  // sleeve and cuff run SLEEVE further down it and the wrist fills the cuff.
+  const SLEEVE = .06, SLEEVE_FROM = -.23, SLEEVE_TO = -.39;
   const wrists = new WeakMap();
   const freeWrist = fore => {
     const src = fore.geometry;
@@ -438,12 +441,15 @@
       // Tuck the inner corners of the shirt back under the round sleeve end.
       for (let i = 0; i < v.length; i += 3) {
         if (v[i + 1] > -.45 && v[i + 1] < -.44) { v[i] *= .94; v[i + 2] *= .94; }
+        v[i + 1] -= SLEEVE * Math.min(1, Math.max(0, (SLEEVE_FROM - v[i + 1]) / (SLEEVE_FROM - SLEEVE_TO)));
       }
-      const heel = M.lathe({ profile: [[0, -.695], [.084, -.661], [.111, -.608], [.105, -.56],
-        [.098, -.523], [.109, -.476], [0, -.45]], color: "#211e20", emissive: .43, segments: 16 });
+      const heel = M.lathe({ profile: [[0, -.712], [.092, -.677], [.128, -.618], [.131, -.572],
+        [.118, -.54], [.112, -.5], [0, -.47]], color: "#211e20", emissive: .43, segments: 16 });
       wrists.set(src, M.characterGeometry(M.merge(sleeve, heel)));
     }
     fore.geometry = wrists.get(src);
+    // (the suit's sleeve end, over the cuff)
+    for (const end of fore.children) end.position.y = -SLEEVE;
   };
   const wristPoint = new Float32Array(3), toTable = BL.math.mat4.create();
   // Roll around the outer knuckles as the arch rises, keeping the palm
