@@ -367,16 +367,16 @@
     // The nave drawn with the hall's view of it: inside, or through the open doors from the island.
     const nave=on=>{rooms[0].visible=windowLight.visible=on;};
     // The rooftop, hidden with the rest of the hall's side behind the fog bank.
-    const chapelView=(eye,closed)=>{
-      // The painted walls, roof and shut leaves enclose the nave. Keep the garden
-      // ready for an exterior orbit or the first frame the doors start to swing.
+    const chapelView=(eye,closed,inward)=>{
+      // Keep the exterior wall and its glass when the doors open. The garden
+      // can stay hidden until the eye turns toward the doorway or goes outside.
       const r=ROOMS[0];
-      const inside=closed && eye.y>r.y && eye.y<r.y+r.h-.5 &&
+      const inside=eye.y>r.y && eye.y<r.y+r.h-.5 &&
         Math.abs(eye.x-r.x)<r.w/2-.5 && Math.abs(eye.z-r.z)<r.d/2-.5;
-      if(gardens)gardens.visible=!inside;
+      if(gardens)gardens.visible=!(inside && (closed || inward && windowLight.projector));
       if(windowLight.visible)heirlooms?.view(eye);
       // During loading the exterior is the fallback until the interior glass is complete.
-      return inside && !!windowLight.projector;
+      return closed && inside && !!windowLight.projector;
     };
     show(-1);
     const dispose=()=>{

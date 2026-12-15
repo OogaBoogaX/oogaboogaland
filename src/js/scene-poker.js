@@ -9,7 +9,7 @@
   const hallLights = new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8);
   const renderOpts = { clear: [0.1, 0.12, 0.09], sky: [0.62, 0.57, 0.45], ground: [0.31, 0.36, 0.27],
     direct: [0.88, 0.77, 0.58], directStrength: 0.38, ambientFloor: 0.48, sun: { x: 0.2, y: 1, z: 0.3 },
-    shadowCenter: { x: 0, y: 1.5, z: 0 }, shadowExtent: 35, stableShadowCasters: true, tightStaticBounds: true, bloomStrength: 0.24,
+    shadowCenter: { x: 0, y: 1.5, z: 0 }, shadowExtent: 35, stableShadowCasters: true, tightStaticBounds: true, crowdBatches: true, bloomStrength: 0.24,
     lights: hallLights, lightCount: 11 };
   let root, camera, input, hud, panel, pilot, fx, people, avatar, room, mirror, game, world, session, go;
   let leaving = false, timer = 0, selected = 0, pendingStand = false, seatTable = -1, shownCountdown = null;
@@ -5036,7 +5036,11 @@
     // frame or the end of the vault hangs alone in the mist on the way back.
     salons.facade.visible = !hide && salon <= 0;
     salons.nave(chapelShown && (salon === 0 || doorOpen > 0));
-    const enclosed=salons.chapelView(chapelPoint(camera.position),salon===0 && doorOpen===0);
+    // Inside the nave, the open entrance can only show the garden if some
+    // part of the view points east. The swinging leaves belong to the nave.
+    const inward = salon===0 && renderer.kind==="webgl2" && !camera.orthoMix && !camera.up && !photo.active && !telescope.active &&
+      dx < -slope*Math.hypot(dy,dz);
+    const enclosed=salons.chapelView(chapelPoint(camera.position),salon===0 && doorOpen===0,inward);
     if (salons.exterior) salons.exterior.visible = chapelShown && !enclosed;
     crossingBridge.cradle.visible = !veil.hallShown || chapelShown;
     BL.pokerCrossingModels.surfaceView(crossingBridge,camera,veil,salon);
@@ -5493,9 +5497,12 @@
     terraceScope.root.visible = salon !== 1 && !cabin;
     // The layers of painted glass, carpets and moving scenery make a
     // depth pass cheaper than shading the covered pixels on desktop.
-    // Looking back towards the casino is instead geometry bound.
-    renderOpts.heavyOverdraw = !compactFloor.matches && salon<0 && pilot.player===avatar &&
-      (cabin || avatar.root.position.x>BL.pokerRailway.edge-9 && camera.target.x>=camera.position.x-.2*Math.abs(camera.target.z-camera.position.z));
+    const interiorView = salon===0 || salon<0 && crossing===BL.pokerCrossing.ZONE.HALL && !cabin && room.root.visible &&
+      Math.abs(camera.position.x)<35 && Math.abs(camera.position.z)<35 && camera.position.y>0;
+    renderOpts.tiledLighting = interiorView;
+    renderOpts.roomDepth = interiorView && salon<0;
+    renderOpts.heavyOverdraw = !compactFloor.matches && pilot.player===avatar && (interiorView ||
+      salon<0 && (cabin || avatar.root.position.x>BL.pokerRailway.edge-9 && camera.target.x>=camera.position.x-.2*Math.abs(camera.target.z-camera.position.z)));
     const inLowerCore=salon<0 && avatar.root.position.y-avatar.baseY< -2.3;
     // The upper rail can pin the trailing eye against the walker's back.
     // Keep the sweep intact and clear only the local view until the boom
@@ -5966,7 +5973,7 @@
     const count = input.targetCount; input.dispose();
     document.body.removeAttribute("data-poker-seated");
     document.body.removeAttribute("data-poker-table-view");
-    renderOpts.lights=hallLights;renderOpts.heavyOverdraw=false;
+    renderOpts.lights=hallLights;renderOpts.heavyOverdraw=false;renderOpts.tiledLighting=renderOpts.roomDepth=false;
     scene.input = scene.debug = null;
     hallSide = farTables = null; hallHidden = false;
     hud = panel = pilot = fx = people = avatar = room = mirror = input = session = game = world = go = cosmos = snow = null;
