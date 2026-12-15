@@ -7,6 +7,7 @@ Ooga Booga Land is public domain under [The Ooga Booga License](LICENSE). Third-
 The approved table sounds and casino room bed (`src/js/poker-foley-data.js`) use recordings published under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/):
 
 - Kenney Vleugels / Kenney.nl, [Casino Audio 1.1](https://kenney.nl/assets/casino-audio): cards and chips, from the author's original OGG archive.
+- Magnesus recorded [Using playing cards](https://freesound.org/people/Magnesus/sounds/749323/), the table wash.
 - SilverDubloons recorded the [riffle shuffle](https://freesound.org/people/SilverDubloons/sounds/817570/).
 - Vrymaa recorded the [deal](https://freesound.org/people/Vrymaa/sounds/734631/).
 - Pixel_Stick recorded the [check tap](https://freesound.org/people/Pixel_Stick/sounds/838083/).

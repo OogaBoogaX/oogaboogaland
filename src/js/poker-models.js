@@ -730,16 +730,7 @@
       strip(2 * hw, SLOT_LINE, slot.x, slot.z - hd + SLOT_LINE / 2); strip(2 * hw, SLOT_LINE, slot.x, slot.z + hd - SLOT_LINE / 2);
       strip(SLOT_LINE, 2 * hd - 2 * SLOT_LINE, slot.x - hw + SLOT_LINE / 2, slot.z); strip(SLOT_LINE, 2 * hd - 2 * SLOT_LINE, slot.x + hw - SLOT_LINE / 2, slot.z);
     }
-    if (!lite) {
-      if (dealerWells) parts.push(wells());
-      // A shallow change rack on the back rail, clear of the deck and burn pile.
-      const z = -RAIL_B, y = RAIL_TOP;
-      parts.push(M.box({w:.59,h:.024,d:.145,color:"#b98b49",offset:{x:-.66,y,z}}));
-      parts.push(M.box({w:.565,h:.012,d:.12,color:"#211920",offset:{x:-.66,y:y+.014,z}}));
-      for (const [i,color] of ["#c7443b","#efd399","#427c73","#362846"].entries()) {
-        for (let k=0;k<3;k++) parts.push(M.moved(disk(.05,0,.012,color,10),-.87+i*.14,y+.02+k*.013,z));
-      }
-    }
+    if (!lite && dealerWells) parts.push(wells());
     const geo = M.merge(...parts); geo.castShadow = false;
     return geo;
   };

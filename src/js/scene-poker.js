@@ -99,7 +99,7 @@
   let chips = null, sortPosed = null;
   // The table sounds' table (the one the visitor sits at or looks at, -1 none) and its dealer's riffles, cards, folds and its
   // chips' landings as last heard; `refilledFor`, the hand Auto refill last refilled after.
-  let soundTable = -1, soundRiffles = 0, soundCards = 0, soundFolds = 0, soundChips = 0, refilledFor = -1;
+  let soundTable = -1, soundRiffles = 0, soundBridges = 0, soundCards = 0, soundFolds = 0, soundChips = 0, refilledFor = -1;
   const LOOK_YAW = new Float32Array(81), BROW = 0.844;
   // A figure that stops being posed at a chair keeps its own arms' x (sitting or standing): only what a tell turned goes back.
   const unbend = cave => { const p = cave.parts; BL.pokerTells.unreach(cave); if (p.armL) p.armL.rotation.y = 0; if (p.armR) p.armR.rotation.y = 0; if (p.head) { p.head.rotation.x = 0; p.head.rotation.y = 0; } };
@@ -137,7 +137,7 @@
   // so a walk past a finished hand never plays it back. The panel keeps its own mix.
   const floorLife = () => {
     const pending = new Float64Array(hallCount).fill(-1), special = new Uint8Array(hallCount), shower = new Uint8Array(hallCount);
-    let last = -1, cards = 0, riffles = 0, folds = 0, chipsIn = 0, quiet = 0, encore = 0;
+    let last = -1, cards = 0, riffles = 0, bridges = 0, folds = 0, chipsIn = 0, quiet = 0, encore = 0;
     const forget = i => { if (i < hallCount) pending[i] = -1; if (last === i) last = -1; };
     const award = (i, s, won) => {
       let flash = false, royal = false, coins = false;
@@ -186,18 +186,20 @@
           const p = pokerPlaces[nearest];
           panel.tableSound("fold", deal.folds - folds, onRugAt(p, "poker"), panTo(p));
         }
-        if (nearest === last && quiet <= 0) {
-          const kind = deal.riffles > riffles ? "riffle" : landed > chipsIn ? "chip" : deal.cards > cards ? "card" : "";
+        if (nearest === last) {
+          const kind = deal.bridges > bridges ? "bridge" : deal.riffles > riffles ? "interleave" :
+            quiet > 0 ? "" : landed > chipsIn && chips.tables[nearest].holder.visible ? "chip" : deal.cards > cards ? "card" : "";
           if (kind) {
             const p = pokerPlaces[nearest], gain = heardAt(p), onRug = onRugAt(p, "poker");
-            if (onRug > .02) panel.tableSound(kind,1,onRug,panTo(p));
+            if (onRug > .02) panel.tableSound(kind,1,onRug,panTo(p),deal.shuffleRate);
             if (!calm && nearest < hallCount) evening.power[nearest] = Math.max(evening.power[nearest], (kind === "card" ? .085 : .17)*gain);
             quiet = .14;
           }
         }
-        cards = deal.cards; riffles = deal.riffles; folds = deal.folds; chipsIn = landed;
+        cards = deal.cards; riffles = deal.riffles; bridges = deal.bridges; folds = deal.folds; chipsIn = landed;
       }
       last = nearest;
+      return nearest;
     };
     return { award, forget, update };
   };
@@ -2399,7 +2401,7 @@
     full: false, heroChair: -1,
     drawn: i => !!nearTable[i],
     listen: (i, k) => {
-      if (i !== soundTable) return 0;
+      if (i !== soundTable || !chips.tables[i].holder.visible) return 0;
       const T = pokerPlaces[i], j = k * 3, dx = T.x + shuffle.spot[j] - camera.position.x, dz = T.z + shuffle.spot[j + 1] - camera.position.z;
       return 1 / (1 + (dx * dx + dz * dz) / 4);
     },
@@ -2740,10 +2742,9 @@
   // Whether table i, still waiting for its first hand, deals itself: a table nobody plays at, or the visitor's own, in
   // either view (both show the seated HUD, which has no Deal button before a first result).
   const dealsWaiting = i => !humanAt[i] || i === seatTable;
-  // Whether table i is waiting for its next hand with players to deal to (the dealer shuffles on through the wait,
+  // Whether table i is waiting for its next hand with players to deal to (the dealer may riffle up to three times,
   // poker-deal.js): between hands or before the first, two or more seated, not paused, and motion not reduced. A
-  // practice table about to deal itself stops being one AWAIT_LEAD before, so the deck is back in the dealer's hand as
-  // the countdown ends.
+  // practice table needs time for a whole extra riffle before it starts one, plus the cut and return (AWAIT_LEAD).
   const AWAIT_LEAD = 0.9;
   // Whether table i waits for its game with the visitor seated at it: no hand in play, and its rules still to choose or
   // fewer than two players with chips (a table of only the visitor, waiting for another person to sit down).
@@ -2756,7 +2757,11 @@
   };
   const awaitsDeal = i => {
     const s = snapshots[i];
-    if (calm || !s || !(s.result || s.phase === "waiting") || !session.live && (session.paused || session.autoDeal[i] && nextHand[i] <= AWAIT_LEAD)) return false;
+    if (calm || !s || !(s.result || s.phase === "waiting")) return false;
+    if (!session.live) {
+      const lead = AWAIT_LEAD + (gameTables[i].deal.idling ? 0 : BL.pokerDeal.SH_ROUND);
+      if (session.paused || session.autoDeal[i] && nextHand[i] <= lead) return false;
+    }
     let n = 0;
     for (let j = 0; j < s.seats.length; j++) if (s.seats[j]) n++;
     return n >= 2;
@@ -2908,30 +2913,21 @@
       if (s && !s.result && s.phase === "waiting") for (let j = 0; j < s.seats.length; j++) { const p = s.seats[j]; if (p && p.stack > 0 && p.state !== "sittingOut") funded++; }
       const firstDeal = funded >= 2 && !session.live && !session.autoDeal[seatTable] && !session.paused;
       // The draw for the button, said over the table while it runs: what it is as its cards go out, then who drew highest.
-      let drawTitle = "", drawSub = "", drawCard = -1;
-      if (dl.drawing && s && s.draw) {
-        let w = -1; for (let k = 0; k + 2 < s.sequence.length; k += 3) if (s.sequence[k] === BL.pokerRules.PLAY.DRAWN) { w = s.sequence[k + 1]; break; }
-        if (w >= 0 && dl.drawDealt) {
-          const p = s.seats[w], c = s.draw[w];
-          drawTitle = (p && p.id === HERO ? "You take" : (p ? p.name : "Seat " + (w + 1)) + " takes") + " the button";
-          drawCard = c;
-        } else { drawTitle = "Drawing for the button"; drawSub = "One card each, face up · high card deals"; }
-      }
-      seatedUi.announce(drawTitle, drawSub, drawCard);
-      // And the rail shows the draw while any of it is still to play: each seat's card as it lies face up, the winner once named.
       let drawBits = -1, drawWin = -1;
-      if (dl.drawAhead && s && s.draw) {
-        drawBits = 0; for (let j = 0; j < 9; j++) if (dl.drawLanded(j)) drawBits |= 1 << j;
-        if (dl.drawDealt) for (let k = 0; k + 2 < s.sequence.length; k += 3) if (s.sequence[k] === BL.pokerRules.PLAY.DRAWN) { drawWin = s.sequence[k + 1]; break; }
+      if (s && s.draw && dl.drawAhead) {
+        drawBits = 0;
+        for (let j = 0; j < 9; j++) if (dl.drawLanded(j)) drawBits |= 1 << j;
+        if (dl.drawDealt) drawWin = s.dealer;
       }
-      seatedUi.setDraw(drawBits, drawWin);
+      seatedUi.setDraw(drawBits, drawWin, s);
+      panel.setDraw(drawBits, drawWin);
       const nextIn = nextDealIn(s), over = !!s && !!s.result && !dl.beforeResult;
       seatedUi.between(over || firstDeal, nextIn >= 0 ? Math.ceil(nextIn) : -1, dealWords(over), stage === 1 && left >= nextIn ? left : -1, !!session.live?.hurried);
       // With nobody's clock running and the dealer at rest, the next deal's countdown takes the clock's place (a practice
       // table that deals itself), so a timer always shows.
       // Between hands one countdown runs to the next deal (the auto deal's seconds or the shuffle's, whichever is longer),
       // saying Shuffling while the dealer does, so the bar never starts over as the shuffle begins or ends.
-      if (dl.drawing) seatedUi.dealing(dl.restTime(), "Drawing", dt);
+      if (dl.drawing) seatedUi.dealing(dl.drawLeft(), "Drawing", dt);
       else if (stage === 2 && !boardDeal(seatTable)) seatedUi.dealing(dl.stageLeft(), "Dealing", dt);
       else if (stage === 2) seatedUi.dealing(-1);
       else { const left = Math.max(nextIn, stage === 1 ? dl.stageLeft() : -1); seatedUi.dealing(left, stage === 1 ? "Shuffling" : "Next hand", dt, "between"); }
@@ -3205,8 +3201,6 @@
       n.rotation.y = btnSlide[k + 2] + dy * e;
     }
   };
-  // What a dealer takes to collect the cards and shuffle, once the result has been shown.
-  const GATHER_S = 6.6;
   const syncTable = i => {
     const t = session.tables[i], view = gameTables[i], s = t.snapshot(i === seatTable && !pendingStand ? HERO : null), was = snapshots[i];
     if (panel && i === selected && was) {
@@ -3260,7 +3254,11 @@
       // (and never before the dealer has collected the cards and shuffled: the countdown waits it out)
       const rest = view.deal.restTime(), R = BL.pokerRules, mine = !session.live && session.rules && session.rules[i];
       completed[i] = s.hand; nextHand[i] = Math.max(far ? NEXT_FAR : 5, rest);
-      if (mine) nextHand[i] = Math.max(nextHand[i], rest - GATHER_S - (s.result.revealed ? R.DEAL.SHOW : R.DEAL.FOLD_WIN) + R.PACES[mine.pace || 0]);
+      if (mine) {
+        // The selected pace includes the result hold, wash and shuffle.
+        const tail = (s.result.revealed ? R.DEAL.SHOW : R.DEAL.FOLD_WIN) + BL.pokerDeal.MUCK + BL.pokerDeal.SH_TIME;
+        nextHand[i] = Math.max(nextHand[i], rest - tail + R.PACES[mine.pace || 0]);
+      }
       // A hand ending at the table the visitor sits at or watches, won or lost, dips the music, only when this visit saw it played.
       if (cheers && was && (!was.result || was.hand !== s.hand) && (i === seatTable || panel.focused && i === selected)) audio.win();
     }
@@ -5429,7 +5427,7 @@
       BL.pokerModels.riseCards(v, BL.pokerModels.cardRise(Math.hypot(p.x - camera.position.x, camera.position.y - BL.pokerModels.FELT_Y, p.z - camera.position.z), camera.near));
       // The table signs clear the overhead view with the fixtures.
       v.label.visible = room.fixtures.visible;
-      // The dealer's deck, cards and hands; past FAR_DEAL its hands rest. It shuffles on while a hand is awaited and
+      // The dealer's deck, cards and hands; past FAR_DEAL its hands rest. It holds the deck after at most three riffles and
       // looks at the seat whose turn it is.
       // Sat down at a table waiting for its game (its rules still to choose, or fewer than two players), the dealer spreads
       // the deck in its arch and the felt's chips are put away until the game starts.
@@ -5773,13 +5771,23 @@
     panel.setTableLevel(tableLevel, tablePan, panelLevel, panelPan);
     if (soundAt >= 0) {
       const dl = gameTables[soundAt].deal, landed = chips.tables[soundAt].landed;
-      if (soundAt !== soundTable) { soundTable = soundAt; soundRiffles = dl.riffles; soundCards = dl.cards; soundFolds = dl.folds; soundChips = landed; }
+      if (soundAt !== soundTable) { soundTable = soundAt; soundRiffles = dl.riffles; soundBridges = dl.bridges; soundCards = dl.cards; soundFolds = dl.folds; soundChips = landed; }
       if (dl.folds !== soundFolds) { panel.tableSound("fold", dl.folds - soundFolds); soundFolds = dl.folds; }
-      if (dl.riffles !== soundRiffles) { panel.tableSound("riffle", dl.riffles - soundRiffles); soundRiffles = dl.riffles; }
+      if (dl.riffles !== soundRiffles) { panel.tableSound("interleave", dl.riffles - soundRiffles, 1, tablePan, dl.shuffleRate); soundRiffles = dl.riffles; }
+      if (dl.bridges !== soundBridges) { panel.tableSound("bridge", dl.bridges - soundBridges, 1, tablePan, dl.shuffleRate); soundBridges = dl.bridges; }
       if (dl.cards !== soundCards) { panel.tableSound("card", dl.cards - soundCards); soundCards = dl.cards; }
-      if (landed !== soundChips) { panel.tableSound("chip", landed - soundChips); soundChips = landed; }
+      // Keep counting while the ribbon hides the chips, so bringing the
+      // stacks back never replays a landing from the spread or gather.
+      if (landed !== soundChips) {
+        if (chips.tables[soundAt].holder.visible) panel.tableSound("chip", landed - soundChips);
+        soundChips = landed;
+      }
     } else soundTable = -1;
-    floorEvents.update(dt, soundAt, (inCasino || roofLevel() && !document.hidden) && !blackjack?.active && !leaving && !liftRide);
+    const nearby = floorEvents.update(dt, soundAt, (inCasino || roofLevel() && !document.hidden) && !blackjack?.active && !leaving && !liftRide);
+    if (nearby >= 0 && gameTables[nearby].deal.slideTime >= 0) {
+      const place = pokerPlaces[nearby];
+      panel.tableWash(gameTables[nearby].deal, onRugAt(place, "poker"), panTo(place));
+    } else panel.tableWash(soundAt >= 0 && !leaving && !blackjack?.active ? gameTables[soundAt].deal : null);
     // Auto top up, and Auto refill once out of chips: as the hand's result shows (or between hands), once a hand.
     if ((panel.autoRefill || panel.autoTopUp && panel.topTo) && !session.live?.looking && seatTable >= 0 && seatTable === selected && !pendingStand && !session.paused && !(session.live && (session.live.busy || session.live.connection !== "live"))) {
       const s = presented(seatTable), me = s && s.seats.find(p => p?.id === HERO);

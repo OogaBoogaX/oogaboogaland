@@ -14042,7 +14042,25 @@ body[data-poker-seated-table] #poker .poker-seated > .poker-seated-own { display
 body[data-poker-seated-table] [data-seated-act="peek"] { display: none; }
 /* The Table view shows the hand's result on the table, so the between-hands card is left out, and its Deal next hand
    takes the betting buttons' place across the panel's foot (poker-seated.js `dealRow`). */
-body[data-poker-seated-table] #poker .poker-seated > .poker-seated-between { display: none; }
+body[data-poker-seated-table] #poker .poker-seated > .poker-seated-between:not([data-draw]) { display: none; }
+/* Keep the opening draw above the cards in both views. */
+#poker .poker-seated > .poker-seated-between[data-draw] {
+  top: calc(var(--safe-top, 0px) + clamp(62px, 12vh, 110px));
+  width: max-content;
+  max-height: none;
+  pointer-events: none;
+  background: #10221ff5;
+  border-color: #cda75d;
+  box-shadow: 0 6px 22px #0008;
+}
+body[data-poker-seated-table] #poker .poker-seated > .poker-seated-between[data-draw] {
+  top: 54%;
+  left: calc(50% + var(--draw-offset, 0px));
+  transform: translate(-50%, -50%);
+}
+#poker[data-drawing] :is(.poker-pot-area, .poker-board, .poker-bet, .poker-seat-hand-name, .poker-clock, .poker-seat-clock, .poker-last-action) { visibility: hidden; }
+.poker-seated-between[data-draw] .poker-seated-between-title { color: #ffda83; }
+.poker-seated-between[data-draw] .poker-seated-between-sub { margin-top: 4px; }
 #poker .poker-seated-deal-row { width: 100%; min-height: 48px; font-size: 13px; }
 #poker .poker-seated-deal-row[hidden], body:not([data-poker-seated-table]) #poker .poker-seated-deal-row { display: none; }
 body[data-poker-seated-table] #poker .poker-seated-actions:has(> .poker-seated-deal-row:not([hidden])) > .poker-seated-buttons { display: none; }
@@ -14055,9 +14073,11 @@ body[data-poker-seated-table] #poker .poker-seated-actions:has(> .poker-seated-d
    edge), so the view keeps its own layout there. (`body` first, so
    it outranks the short-window rule further down.) */
 @media (min-width: 1320px) and (min-height: 781px) and (max-height: 900px), (min-width: 1430px) and (min-height: 901px) {
+  body #poker[data-seated-hud] { --draw-offset: calc(var(--poker-left-w) / 2); }
   body #poker[data-seated-hud]:not([data-chair-view]) .poker-arena { width: auto; max-width: none; height: max(300px, calc(100dvh - 255px)); aspect-ratio: auto; margin: 94px 100px 0 calc(var(--poker-left-w) + 100px); }
 }
 @media (min-width: 1260px) and (min-height: 521px) and (max-height: 780px) {
+  body #poker[data-seated-hud] { --draw-offset: calc(var(--poker-left-w) / 2); }
   body #poker[data-seated-hud]:not([data-chair-view]) .poker-arena { width: auto; max-width: none; height: max(300px, calc(100dvh - 255px)); aspect-ratio: auto; margin: 94px 100px 0 calc(var(--poker-left-w) + 100px); }
 }
 /* Its header carries the side panel's buttons, in the side panel's dark glass: Hand history and Options (Auto deal

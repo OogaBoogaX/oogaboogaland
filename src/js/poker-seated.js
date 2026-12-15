@@ -421,9 +421,14 @@
     // felt (`drawBits`, a bit a seat; -1 no draw under way) and the seat that drew highest once it is named (-1 not yet).
     // While it runs each row shows that card alone, with no position, bet or turn, and stacks as before the blinds.
     let drawBits = -1, drawWinner = -1;
-    const setDraw = (bits, winner) => {
+    const setDraw = (bits, winner, s) => {
       if (bits === drawBits && winner === drawWinner) return;
       drawBits = bits; drawWinner = winner;
+      if (winner >= 0) {
+        const p = s.seats[winner];
+        announce(winner === own ? "You take the button" : (p ? p.name : "Seat " + (winner + 1)) + " takes the button", "", s.draw[winner]);
+      } else if (bits >= 0) announce("Drawing for the first dealer", "One card each. High card wins the button.");
+      else announce("");
       if (snap) rail(snap, own);
     };
     // A blind's note is one line: "Small blind" where every one shown fits, else "SB" and "BB" for all. Measured only when such a note, a voice mark
@@ -614,13 +619,14 @@
     // The draw for the button over the result card's place: `title` and `sub` while it runs ("" hands the card back to
     // `between`, which writes it afresh), with no buttons, cards or countdown of its own.
     // `card`: the card that won it, shown under the line once its winner is named (-1 none).
-    let announced = "";
+    let announced = "", announcedSub = "", announcedCard = -1;
     const drawCardEl = document.createElement("span"); drawCardEl.className = "poker-seated-card poker-seated-drawn"; drawCardEl.hidden = true;
     betweenSub.after(drawCardEl);
     const announce = (title, sub = "", card = -1) => {
-      const key = title ? title + "|" + sub + "|" + card : "";
-      if (key === announced) return;
-      announced = key;
+      if (title === announced && sub === announcedSub && card === announcedCard) return;
+      announced = title; announcedSub = sub; announcedCard = card;
+      betweenEl.toggleAttribute("data-draw", !!title);
+      if (title) betweenClock.hidden = true;
       drawCardEl.hidden = !(title && card >= 0);
       if (!drawCardEl.hidden) railCard(drawCardEl, card);
       if (!title) { betweenIn = -3; cardsKey = "~"; betweenEl.hidden = !betweenOn; return; }
@@ -928,7 +934,7 @@
       document.body.toggleAttribute("data-poker-seated-table", shown && view === "2d");
       showTools(shown && view !== "2d");
       seat(shown);
-      if (!shown) { closeEmotes(); if (peekOn) setPeek(false); pointer = -1; mark.on = false; labelsWanted = false; boardAt.fill(-1); unhover(); showBoard(false); holding = false; peekB.disabled = true; between(false, -1); }
+      if (!shown) { closeEmotes(); if (peekOn) setPeek(false); pointer = -1; mark.on = false; labelsWanted = false; boardAt.fill(-1); unhover(); showBoard(false); holding = false; peekB.disabled = true; drawBits = drawWinner = -1; announce(""); between(false, -1); }
     };
     // The board's cards in 2D in the middle of the screen, the same faces the dealer has turned up and an empty slot for
     // each still to come, built again only when they change and shown only while the pointer is on the board.

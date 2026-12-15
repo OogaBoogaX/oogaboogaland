@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const BL = window.BL, S = BL.scene, PM = BL.pokerModels, D = BL.pokerDeal, T = BL.pokerRules.DEAL;
-  const feltShuffle = BL.models.cached(() => D.buildShuffleTable(BL.blackjackFloor.FELT_Y + .001));
+  const feltShuffle = BL.models.cached(() => D.buildShuffleTable(BL.blackjackFloor.FELT_Y + .001, R.RIFFLE_S));
   const M = BL.models, R = BL.blackjackRules, beat = T.TAKE + T.BEAT_HOLE;
   // The shoe stands at the dealer's left, its mouth turned in to the table. A card leaves at MOUTH. The block of cards in it
   // is BLOCK long when full, and the tray of played ones at the dealer's right rises THIN a card.
@@ -137,7 +137,7 @@
     };
     const wanted = new Float64Array(6), hands = new Float64Array(6);
     const shuffleClock = new Float64Array([0,1]);
-    const sampleShuffle = D.bindShuffle(feltShuffle(), packets, wanted, shuffleClock, 0, 1);
+    const sampleShuffle = D.bindShuffle(feltShuffle(), packets, wanted, shuffleClock, 0, 1, R.RIFFLE_S);
     const sourceX = MOUTH.x, sourceZ = MOUTH.z;
     const H = R.HANDS, lanes = Array.from({ length: 1 + seats.length * H }, () => []), swept = new Int32Array(lanes.length).fill(-1);
     // Each lane's cards as they were when taken off the felt, and the round they were taken in: a hand settled early keeps them
@@ -372,7 +372,7 @@
       const sh = time - shuffleAt;
       if (sh >= 0 && sh < R.SHUFFLE_S) {
         // Poker's shuffle with its two riffles played over and over, a handful at a time: the tray empties as the shoe fills.
-        const extra = R.SHUFFLE_S - D.SH_TIME, pair = extra / (R.RIFFLES / 2 - 1), turns = sh - T.GATHER;
+        const pair = 2 * R.PASS_S, extra = (R.RIFFLES - 2) * R.PASS_S, turns = sh - T.GATHER;
         shuffleClock[0] = turns < 0 ? sh : turns < extra + pair ? T.GATHER + turns % pair : sh - extra;
         const key = sampleShuffle(), u = sh / R.SHUFFLE_S;
         inShoe = Math.round(R.SHOE * u); discarded = R.SHOE - inShoe; stock(inShoe, discarded);

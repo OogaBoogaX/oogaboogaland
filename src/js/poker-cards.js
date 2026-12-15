@@ -219,7 +219,7 @@
   const bent = (c, step, tight = false) => {
     const key = (c === null ? 52 : c) * (BENDS + 1) + step, cache = tight ? tightBends : bends;
     if (cache[key]) return cache[key];
-    const geo = M.geometry(), angle = bendAngle(step, tight), arc = tight ? TIGHT_R * angle : BEND_ARC, BEND_R = arc / angle, segs = tight ? TIGHT_SEGS : BEND_SEGS;
+    const angle = bendAngle(step, tight), arc = tight ? TIGHT_R * angle : BEND_ARC, BEND_R = arc / angle, segs = tight ? TIGHT_SEGS : BEND_SEGS;
     // The strips' edges as distances along the card from the bend's line toward its near edge, and the angle each
     // strip stands at: the flat half, the curl's strips, then the straight run to the near edge.
     const edge = [-1], lean = [0];
@@ -232,7 +232,10 @@
       const a = s < arc ? s / BEND_R : angle, past = s < arc ? 0 : s - arc;
       out[1] = BEND_R - (BEND_R - d) * Math.cos(a) + past * Math.sin(a); out[2] = BEND_AT - (BEND_R - d) * Math.sin(a) - past * Math.cos(a);
     };
-    const A = [0, 0, 0], B = [0, 0, 0];
+    return cache[key] = stripCard(c, edge, lean, on);
+  };
+  const stripCard = (c, edge, lean, on) => {
+    const geo = M.geometry(), A = [0, 0, 0], B = [0, 0, 0];
     const place = (x, z, d, strip) => {
       const s = BEND_AT - z;
       if (strip === 0 || strip === edge.length - 2) on(s, d, A);
@@ -291,7 +294,44 @@
     const back = design(null);
     print(back, levels(null, back), 1, 1, 0);
     if (c !== null) { const face = design(c); print(face, levels(c, face), -1, -1, 1); }
-    return cache[key] = geo;
+    return geo;
+  };
+  // Clip the back once. Every shuffle pose shares the faces, bending paper and ink along
+  // the same chords. For the bridge each half follows the same circle, extending
+  // only a little beyond its crown until the cards slide home on the way down.
+  const shuffleBacks = (steps, curl, arch, thickness, offset) => {
+    const n = BEND_SEGS, edge = [], lean = new Array(n).fill(0);
+    for (let i = 0; i <= n; i++) edge.push(BEND_AT - .42 + .84 * i / n);
+    const flat = stripCard(null, edge, lean, (s, d, out) => {
+      // Fit paper and ink together, keeping the underside on the packet's baseline.
+      // A shuffle layer can be thinner than the ordinary card's paper alone.
+      out[1] = (d + HALF) * thickness / STACK - HALF;
+      out[2] = BEND_AT - s;
+    });
+    const poses = [], y = new Float64Array(n + 1), z = new Float64Array(n + 1);
+    const edgeReach = new Float32Array(3 * steps + 1), height = new Float32Array(3 * steps + 1);
+    edgeReach[3 * steps] = .42;
+    for (let k = -steps; k <= 2 * steps; k++) {
+      if (!k || k === 2 * steps) { poses.push(flat); continue; }
+      const riffle = k < 0, bend = 1 - Math.abs(1 - k / steps);
+      const span = .42 + offset * (k <= steps ? 1 : bend);
+      const angle = riffle ? -curl * k / steps : arch * bend, radius = (riffle ? .84 : span) / angle;
+      if (!riffle) edgeReach[steps + k] = radius * Math.sin(angle);
+      height[steps + k] = radius * (1 - Math.cos(angle));
+      for (let i = 0; i <= n; i++) {
+        const a = riffle ? angle * i / n : angle - .84 * i / (n * radius);
+        y[i] = radius * (riffle ? 1 - Math.cos(a) : Math.cos(a) - Math.cos(angle));
+        z[i] = riffle ? .42 - radius * Math.sin(a) : .42 + radius * (Math.sin(a) - Math.sin(angle));
+      }
+      const v = flat.verts.slice();
+      for (let j = 0; j < v.length; j += 3) {
+        const f = (.42 - v[j + 2]) * n / .84, i = Math.min(n - 1, f | 0), u = f - i;
+        v[j + 1] += y[i] + (y[i + 1] - y[i]) * u;
+        v[j + 2] = z[i] + (z[i + 1] - z[i]) * u;
+      }
+      poses.push({ verts: v, faces: flat.faces, lines: flat.lines });
+    }
+    return { backs: poses, edgeReach, height };
   };
   // Each face is printed once per deck of inks into an SVG data URL (the policy's img-src allows data:), and a HUD card
   // shows it through one <image>: a few nodes under the card instead of one per printed shape (about 300 for a court
@@ -358,5 +398,5 @@
     for (const n of document.querySelectorAll("image[data-art]")) { const c = +n.dataset.art; n.setAttribute("href", art(c === 52 ? null : c, n.hasAttribute("data-ranks"))); }
     for (const cache of [bends, tightBends]) cache.forEach((geo, k) => again(geo, Math.floor(k / (BENDS + 1))));
   };
-  BL.pokerCards = { setSuits, geometry, bent, bendAngle, BENDS, svg, label, STEP, LEVELS, STACK };
+  BL.pokerCards = { setSuits, geometry, bent, shuffleBacks, bendAngle, BENDS, svg, label, STEP, LEVELS, STACK };
 })();

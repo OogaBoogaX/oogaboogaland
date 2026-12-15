@@ -363,14 +363,22 @@ the tables came down 0.6 m, and closer together over the smaller felt. Guests ga
 table has two rings of watchers' places. The dealer
 gorilla stands full-sized, as every clanker in the room does (the island's
 size), leaning over its rail with its hands at the table's edge: the deck held
-out over the felt in its left hand, the right taking each card off it. Every
-card is dealt in the rules' own order and flies to where it rests (the hole
+out over the felt in its left hand, the right taking each card off it. Before
+the opening draw, the right hand spreads the cards in an arc near the centre
+of the felt and gathers them along the same path. Every card is dealt in the rules' own order and flies to where it rests (the hole
 cards one at a time from left of the button, a burn before each street, the
 folded hands and burns to a messy pile by the dealer), and between hands the
-dealer sets the deck down on that pile, spreads every card face down on the felt
-before it and washes them round under both fists, squares and lifts the deck,
-riffles it with the halves held flat between its fists and cuts it once before
-the next deal (`poker-deal.js`). Bar stools are 0.62 m at a
+dealer sets the deck down on that pile. The dealer leans over the rail to sweep
+the board back, gathers the cards sliding in from the seats and washes them
+face down under both hands. The palms circle in opposite directions, taking
+turns sweeping through the middle. Cards slide and turn under the hands,
+then slow on the felt. The dealer draws the outer cards in first, squares
+the deck, lifts it and curls the inner ends of the two halves. The riffle takes 0.9 seconds, with 12 thin
+groups from each half alternating at the edges. Each riffle ends
+with a bridge as the deck arches between the hands and springs flat from the
+bottom up. To cut the deck, the right hand draws the top half clear and
+passes it under the other half. The left palm cradles the deck while the
+thumb slides each top card to the right hand for the pitch (`poker-deal.js`). Bar stools are 0.62 m at a
 0.95 m counter whose marble is set back under the top; the cashier's counter is
 0.95 m; the lounges' sofas and armchairs seat at 0.40 m with backs at 0.85 m;
 the low tables are 0.38 m and the rope posts 0.9 m. Everyone seated, at a table,
@@ -897,8 +905,8 @@ the house trio; between movements it says the next one begins shortly.
 The speaker panel’s **Music** row controls both programs. The mix dips while a
 table’s playing view is open and briefly dips further when a hand ends at the
 table you sit at or watch. **Room hum** controls positional sounds such as
-footsteps, and **Table sounds** controls deal, turn and win sounds. The page mute
-silences all three. Leaving the scene stops playback.
+footsteps, and **Table sounds** controls the spread, gather, wash, deal, turn
+and win sounds. The page mute silences all three. Leaving the scene stops playback.
 
 ### Adding a High Rollers quartet movement
 
@@ -1219,9 +1227,12 @@ river, then a beat before the hands are turned over. Until the dealer shows the
 result, the table panel and the seated view show the hand as it lies on the
 felt: the board dealt so far, the pot still in the middle, every stack as it
 was, nobody's cards but the visitor's own, and no winner; cheers and slumps
-wait for it too. While a table waits for its next deal the dealer keeps
-shuffling (not under reduced motion), and during the betting it looks at
-whoever's turn it is. In the table panel the visitor's hand is named from the
+wait for it too. At the start of a game a popup in both seated views explains
+the draw for the first dealer. One card goes out every 0.28 seconds. When
+the last one lands, the popup names the winner and shows the high card.
+Between hands the dealer riffles twice, with a third riffle if time allows
+and motion is not reduced, then holds the squared deck for the rest of the
+countdown. During betting the dealer looks at whoever's turn it is. In the table panel the visitor's hand is named from the
 start: before the flop "Pair" or "High card", then their best hand with the
 board. Their own two
 cards also show in 2D in the bottom left corner in both views, and pointing at
