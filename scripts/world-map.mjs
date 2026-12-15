@@ -25,7 +25,7 @@ export const ORPHANS = Object.freeze({ "block-frenzy": "arcade.hall" });
 // DSB Land's venue zones, by venue (scene-dsb.js `VOICE_ZONES`, which is not exported).
 const VENUE_ZONES = { "dsb-studio": "dsb-studio", "maxis-club": "dsb-maxis", "without-rulers": "dsb-without-rulers", "proof-of-ink": "dsb-proof-of-ink",
   "big-bitcoin": "dsb-big-bitcoin", "meme-factory": "dsb-meme-factory", "stackchain-magazine": "dsb-stackchain", "svrn-society": "dsb-svrn",
-  "puppy-rescue": "dsb-puppy-rescue", "free-wallets": "dsb-free-wallets" };
+  "puppy-rescue": "dsb-puppy-rescue", "free-wallets": "dsb-free-wallets", "farmer-bills": "dsb-farmer.shop" };
 // The ₿IFRÖST windows the map knows how to draw, by window id: their colour on the map, their zones and what else
 // serves them. A travel window not here fails the build.
 const WINDOW_PLACES = {
@@ -105,7 +105,7 @@ export const buildTree = (BL = load()) => {
         if (!zone) throw new Error(`World Map: DSB Land's venue "${d.id}" has no zone here`);
         const entry = routes.list.find((r) => r.scene === "dsb" && r.place === d.id);
         if (!entry) throw new Error(`World Map: DSB Land's venue "${d.id}" has no route`);
-        return node(`dsb-${d.id}`, d.label || d.building, { kind: "room", land: "dsb", via: "door", zones: [zone], ...href(entry.path), blurb: zoneMap.heading(zone).replace(/^DSB · /, "In DSB Land: ") });
+        return node(`dsb-${d.id}`, d.label || d.building, { kind: "room", land: "dsb", via: "door", zones: d.id==="farmer-bills"?[zone,"dsb-farmer.ranch"]:[zone], ...href(entry.path), blurb: zoneMap.heading(zone).replace(/^DSB · /, "In DSB Land: ") });
       });
       return node("dsb", w.name, { ...fields, ...at("dsb"), open: true, tint: w.tint, children: venues });
     }

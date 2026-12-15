@@ -19,6 +19,7 @@
     "run_worker_first": ["/auth/*", "/api/*", "/poker/*", "/room", "/game/*", "/donations/*", "/inspect", "/media/lectures/*", "/media/keep/*", "/art/*"]
   },
   "vars": {
+    "MERCHANT_PREVIEW": "1",
     "ENVIRONMENT": "staging",
     // Account equipment: a hat and the wardrobe beside it, saved per account in the hosted studio and worn in the world.
     "EQUIPMENT_ENABLED": "1",
@@ -99,6 +100,7 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["GameHost"] }, { "tag": "v3", "new_sqlite_classes": ["Inspector"] }, { "tag": "v4", "new_sqlite_classes": ["Audience"] }, { "tag": "v5", "new_sqlite_classes": ["WorldWatch"] }, { "tag": "v6", "new_sqlite_classes": ["ChatDirectory"] }],
   // Namespaces are per account: staging counts in 2001-2008, production in 1001-1008.
   "ratelimits": [
+    { "name": "MERCHANT_LIMITER", "namespace_id": "2021", "simple": { "limit": 30, "period": 60 } },
     // Equipment reads and saves per signed-in account, counted on separate method keys.
     { "name": "EQUIPMENT_LIMITER", "namespace_id": "2017", "simple": { "limit": 30, "period": 60 } },
     // Valhodl progress reads and saves per signed-in account (worker/src/keep-progress.js).

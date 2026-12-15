@@ -230,7 +230,7 @@
     // A long backing face can paint over nearby tiles on Canvas. Give the
     // underside short faces there and leave the finished floor as the only top.
     const ceiling=(x0,x1,z0,z1,y)=>{
-      const frozen=y===top || y===SLAB;
+      const frozen=y===SLAB;
       const g=M.geometry();
       for(let x=x0;x<x1;x+=4)for(let z=z0;z<z1;z+=4){
         const X=Math.min(x+4,x1),Z=Math.min(z+4,z1);
@@ -241,9 +241,7 @@
           face(g,[a,c,d],tint>.6?"#b2d9e7":tint<-.6?"#487996":glacier);
         }else face(g,[a,b,c,d],marble);
       }
-      // Keep the backing behind the projected channel and glacier at grazing angles.
-      if(y===top)freeze(g).depthBias=3;
-      else if(frozen)wings.push(g);
+      if(frozen)wings.push(g);
       else parts.push(g);
     };
     // Cut the corners off each flag and set a contrasting lozenge in the joint.
@@ -281,9 +279,14 @@
     slab(west,cx-10,-14,14,8,12);slab(cx+10,east,-14,14,8,12);
     // A pressure window fills the entire lower atrium. Collision stays flat.
     box(cx-10,cx+10,lower-.08,lower-.014,-14,14,"#207799",windows);
-    if(lite)ceiling(west,east,rear,front,top);
-    else freeze(M.box({w:east-west,h:.32,d:front-rear,color:glacier,emissive:.29,
-      offset:{x:cx,y:top+.16,z:(rear+front)/2}}));
+    // The slab opens for the transaction channel and the lake at its head. A thin
+    // lid over both beds keeps the sun out of the cut.
+    const soffitIce=BL.pokerCeiling.underside(west-cx,east-cx,rear,front,lite);
+    const roofIce=add(mesh(BL.pokerIce.frosted(BL.pokerIce.material(lite?soffitIce:M.merge(soffitIce,
+      M.box({w:east-west,h:.012,d:front-rear,color:glacier,emissive:.29,
+        offset:{x:0,y:BL.pokerCeiling.LID,z:(rear+front)/2}})),lite))),cx,top);
+    // Keep the backing behind the projected channel and glacier at grazing angles.
+    if(lite)roofIce.depthBias=3;
     yield* BL.buildTasks.pause(slice);
     // The soffit and fascia return around the oval. Two ice lips frame a
     // luminous band of cut glass, visible from the lower approach in both directions.
@@ -354,10 +357,10 @@
     }
     const dial=mesh(rose);
     add(dial,cx,lower+.012);
-    // The transaction bed ends flush with the inside faces of the window headers.
     const header=.18,frames=[];
     const post=(x0,x1,y0,y1,z0,z1)=>box(x0,x1,y0,y1,z0,z1,glacier,frames);
-    root.ceiling=yield* BL.pokerCeiling.buildSteps(add,lite,slice,cx,top,rear+header,front-header);
+    // Keep the glacier off the window arches and their columns.
+    root.ceiling=yield* BL.pokerCeiling.buildSteps(add,lite,slice,cx,top,rear+.68,front-.68);
     const liftSign=mesh(M.merge(...[-1,1].flatMap(k=>[
       beam([k*.25,-.27,0],[k*.25,.27,0],.05,honey,.9),
       beam([k*.08,k*.09,0],[k*.25,k*.27,0],.05,honey,.9),

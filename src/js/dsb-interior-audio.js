@@ -27,27 +27,47 @@
       noiseGain=context.createGain();noiseGain.gain.value=.01;noise.connect(filter);filter.connect(noiseGain);noiseGain.connect(bus);noise.start();
       gate();
     };
+    let chime=null,envelope=null;
+    const cue=name=>{
+      if(!active||muted||window.BL.sound.muted)return;
+      wake();if(!context)return;
+      if(!chime){
+        chime=context.createOscillator();envelope=context.createGain();envelope.gain.value=0;
+        chime.connect(envelope);envelope.connect(bus);chime.start();
+      }
+      const t=context.currentTime,ring=name==="bell",stamp=name==="stamp";
+      const f=chime.frequency,g=envelope.gain;
+      f.cancelScheduledValues(t);g.cancelScheduledValues(t);
+      f.setValueAtTime(ring?1120:stamp?175:362,t);
+      f.exponentialRampToValueAtTime(ring?1100:69,t+(ring?.42:.094));
+      g.setValueAtTime(.001,t);g.linearRampToValueAtTime(ring?.18:.38,t+.008);
+      g.exponentialRampToValueAtTime(.0001,t+(ring?.76:.16));g.setValueAtTime(0,t+.8);
+    };
     const gesture=()=>{wake();if(active&&context?.state==="suspended")context.resume().catch(()=>{});};
     document.addEventListener("pointerdown",gesture);document.addEventListener("keydown",gesture);
     const offSound=window.BL.sound.subscribe(gate);
     return {
-      setActive:(on,room="meme-factory")=>{active=!!on;soundChannel.show(active);kind=room;duck=false;wake();gate();},
+      cue,setActive:(on,room="meme-factory")=>{active=!!on;soundChannel.show(active);kind=room;duck=false;wake();gate();if(active&&kind==="provisions")cue("bell");},
       setDucked:on=>{duck=!!on;},
       update:on=>{
         if(muted!==!!on){muted=!!on;gate();}
         if(!active||!context)return;
         const t=context.currentTime;
-        bus.gain.setTargetAtTime((kind==="shop"?.12:kind==="studio"?.32:.7)*(duck?.2:1),t,.15);
+        bus.gain.setTargetAtTime((kind==="shop"||kind==="provisions"||kind==="ranch"?.12:kind==="studio"?.32:.7)*(duck?.2:1),t,.15);
+        const wind=kind==="ranch";
+        humGain.gain.setTargetAtTime(wind?0:.028,t,.12);
+        filter.frequency.setTargetAtTime(wind?760:1100,t,.2);
         hum.frequency.setTargetAtTime(44+Math.sin(t*.8)*2,t,.08);
         buzz.frequency.setTargetAtTime(90+Math.sin(t*3.2)*7,t,.08);
-        buzzGain.gain.setTargetAtTime(.006+.003*(.5+.5*Math.sin(t*1.7)),t,.12);
-        noiseGain.gain.setTargetAtTime(.008+.004*(.5+.5*Math.sin(t*2.3)),t,.12);
+        buzzGain.gain.setTargetAtTime(wind?0:.006+.003*(.5+.5*Math.sin(t*1.7)),t,.12);
+        noiseGain.gain.setTargetAtTime(wind?.046+.026*Math.sin(t*1.22):.008+.004*(.5+.5*Math.sin(t*2.3)),t,.12);
       },
-      get stats(){return {active,connected,contexts:context?1:0,sources:context?3:0,state:context?.state||"locked"};},
+      get stats(){return {active,connected,contexts:context?1:0,sources:context?chime?4:3:0,state:context?.state||"locked"};},
       dispose:()=>{
         offSound();soundChannel.release();disposed=true;active=false;gate();
         document.removeEventListener("pointerdown",gesture);document.removeEventListener("keydown",gesture);
         if(!context)return;
+        if(chime){chime.stop();chime.disconnect();envelope.disconnect();chime=envelope=null;}
         for(const source of [hum,buzz,noise]){source.stop();source.disconnect();}
         for(const node of [filter,humGain,buzzGain,noiseGain,bus])node.disconnect();
         context.close().catch(()=>{});context=null;

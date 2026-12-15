@@ -21,6 +21,15 @@ test("every DSB venue isolates voice from other venues, hub and Bifrost", () => 
   }
 });
 
+test("the shop and ranch share voice with each other only", () => {
+  const players = ["dsb-farmer.shop", "dsb-farmer.ranch", ...zones].map((zone, id) =>
+    ({ id, zone, body: "visitor-" + id, voice: { sub: "receive", track: "mic" } }));
+  const peers = protocol.voicePeers(players);
+  assert.deepEqual(peers.get(0), [1]);
+  assert.deepEqual(peers.get(1), [0]);
+  for (let i = 2; i < players.length; i++) assert.deepEqual(peers.get(i), []);
+});
+
 // Execute the real room methods with a minimal Cloudflare host, sockets and SFU mocked.
 const roomClass = (extra = {}) => {
   const source = readFileSync(new URL("../src/room.js", import.meta.url), "utf8")

@@ -10,7 +10,7 @@ const target = new URL('worker/src/rescue-routes.js', root);
 const modules = ['math', 'scene', 'compact-geometry', 'terrain', 'models', 'sign-glyphs', 'hub-models', 'dressing', 'dressing-mediterranean',
   'dressing-chora', 'dressing-coastal', 'convex', 'solid-props', 'ooga-portal-models',
   'dsb-coast', 'dsb-geography', 'dsb-models', 'dsb-nature', 'dsb-exterior', 'dsb-enrichment',
-  'dsb-town', 'dsb-atmosphere', 'dsb-olympus', 'dsb-vacancies', 'dsb-noderunner', 'dsb-collision'];
+  'dsb-town', 'dsb-atmosphere', 'dsb-olympus', 'farmer-models', 'dsb-vacancies', 'dsb-noderunner', 'dsb-collision'];
 const sha = value => createHash('sha256').update(value).digest('hex');
 // Fail closed if a refactor makes a boundary disappear or ambiguous. These are
 // complete declarations from the page, not a second implementation of physics.

@@ -63,7 +63,7 @@
         at(b,side*b.w*.26,2.1,-front-.06,"window",.8,Math.PI);
         at(b,side*b.w*.26,1.5,-front-.1,"flowerbox",.85,Math.PI);
         at(b,side*b.w*.26,2.1,-front-.23,"windowglow",.72,Math.PI);
-        const p=at(b,side*(b.w/2-.4),2.6,front+.28,"lantern",.7);add("glass",p.x,p.y,p.z,p.yaw,.7,.7,.7,"facade");
+        const p=at(b,side*(b.w/2-.4),b.name==="VACANT 19"?1.62:2.6,front+.28,"lantern",.7);add("glass",p.x,p.y,p.z,p.yaw,.7,.7,.7,"facade");
       }
       // Rooftop terraces are scenery, located inside existing building footprints.
       if(i%4===1&&b.w>=5&&b.d>=5){at(b,0,h+.06,-.2,"pergola",.9);at(b,0,h+.06,-.2,"shade",.9);at(b,0,h+.08,0,"table",.8);at(b,-1.3,h+.05,-1,"planter",1.1);}

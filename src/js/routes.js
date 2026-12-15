@@ -57,6 +57,7 @@
         ["stackchain", "stackchain-magazine", "dsb-stackchain", "Stackchain Magazine", "Stackchain Magazine's warm industrial newsroom and library in DSB Land."],
         ["svrn", "svrn-society", "dsb-svrn", "SVRN Society", "The SVRN Society in DSB Land: a dark timber boutique and ideas lounge."],
         ["puppy-rescue", "puppy-rescue", "dsb-puppy-rescue", "Free Puppies Rescue", "Free Puppies Rescue in DSB Land: a kennel hall with a fenced yard, where puppies wait for an Ooga to adopt them."],
+        ["farmer-bills", "farmer-bills", "dsb-farmer.shop", "Farmer Bill’s Provisions", "Pack a crate on the Chora waterfront and walk through the red doors to a Florida ranch."],
         ["free-wallets", "free-wallets", "dsb-free-wallets", "Free Hardware Wallets", "Free Hardware Wallets in DSB Land: a crammed, slightly dubious giveaway store round one vending machine."]
       ].map(([path, place, zone, name, description]) => ({ path: `dsb-${path}`, scene: "dsb", place, zone, title: `DSB Land · ${name}`, description })),
       { path: "valhodl", scene: "keep", zone: "byzantine-keep", title: "Valhodl",

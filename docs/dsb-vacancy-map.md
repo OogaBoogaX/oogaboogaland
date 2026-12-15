@@ -1,7 +1,7 @@
 # DSB Chora vacancy addresses
 
 Frozen initial assignment: **35 properties — 33 houses and 2 windmills**.
-**Current occupancy:** VAC 1 — occupied by **Free Puppies Rescue**; VAC 2 — occupied by **Free Hardware Wallets**; VAC 7 — occupied by **SVRN Society**. The frozen 35-address map remains intact; 32 properties remain vacant (30 houses and both windmills).
+**Current occupancy:** VAC 1 — occupied by **Free Puppies Rescue**; VAC 2 — occupied by **Free Hardware Wallets**; VAC 3 — occupied by **Farmer Bill’s Provisions**; VAC 7 — occupied by **SVRN Society**. The frozen 35-address map remains intact; 31 properties remain vacant (29 houses and both windmills).
 
 Source checkpoint: `abd624cc3c6e719cf6cac20d140b41a106609b56`.
 
@@ -17,7 +17,7 @@ All 33 `VACANT` lots in the current geography are included, including domed/cros
 |---|---|---|---:|---:|---:|
 | VAC 1 — Free Puppies Rescue (occupied) | VACANT 21 | house | 5 | 51 | -0.422853926 |
 | VAC 2 — Free Hardware Wallets (occupied) | VACANT 20 | house | 26 | 60 | 0.124354995 |
-| VAC 3 | VACANT 19 | house | 57 | 57 | -2.516107613 |
+| VAC 3 — Farmer Bill’s Provisions (occupied) | VACANT 19 | house | 57 | 57 | -2.516107613 |
 | VAC 4 | VACANT 4 | house | 56 | 40 | -2.743070208 |
 | VAC 5 | VACANT 1 | house | 31 | 45 | -3.094009550 |
 | VAC 6 | VACANT 5 | house | 4 | 44 | -1.570796327 |

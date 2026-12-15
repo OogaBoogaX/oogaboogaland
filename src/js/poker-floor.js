@@ -410,33 +410,39 @@
       emit(pts);
     }
   };
+  // The lake's sloping bed. The gallery ceiling hangs the same one upside down.
+  const poolBed = (geo, m, N) => {
+    const at = (r, a) => [m.x + r * Math.sin(a), m.z + r * Math.cos(a)];
+    // Water and brass share their outer vertices. Equal radial bands stay concentric
+    // from every viewpoint, and no compass faces can sort in front of the water.
+    const shades = ["#a55b23", "#ae6224", "#b76b28", "#c4762c", "#ce8033", "#d88938"];
+    for (let j=0;j<shades.length;j++) {
+      const inner=m.ro*j/shades.length, outer=m.ro*(j+1)/shades.length;
+      for (let i=0;i<N;i++) {
+        const a=i*2*Math.PI/N, b=(i+1)*2*Math.PI/N;
+        const face=[at(outer,a),at(outer,b),at(inner,b)];
+        if (j) face.push(at(inner,a));
+        flat(geo,face,TOP,shades[j]);
+        const bed=geo.faces[geo.faces.length-1];
+        bed.emissive=.36;bed.poolBed=true;
+        // Slope the shallows into the brass so a vertical wall never silhouettes a second rim.
+        for(const vertex of bed.i){
+          const v=vertex*3, r=Math.hypot(geo.verts[v]-m.x,geo.verts[v+2]-m.z)/m.ro;
+          const bank=Math.max(0,Math.min(1,(1-r)/.4));
+          const rim=geo.verts[v+2]<m.z && r>0?outletBed((geo.verts[v]-m.x)/r):TOP;
+          geo.verts[v+1]=rim+(m.bedY-.39*Math.max(0,1-r**4)-rim)*bank*bank*(3-2*bank);
+        }
+      }
+    }
+    return geo;
+  };
   const medallion = (m, lite) => {
     const pool = m === MEDALLIONS[1];
     const geo = M.merge(), P = m.points, h = Math.PI / P, SUB = lite ? 1 : 3;
     const N = pool ? lakeSectors(lite) : 2 * P * SUB, [bx0, bz0, bx1, bz1] = m.block;
     const at = (r, a) => [m.x + r * Math.sin(a), m.z + r * Math.cos(a)];
     if (pool) {
-      // Water and brass share their outer vertices. Equal radial bands stay concentric
-      // from every viewpoint, and no compass faces can sort in front of the water.
-      const shades = ["#a55b23", "#ae6224", "#b76b28", "#c4762c", "#ce8033", "#d88938"];
-      for (let j=0;j<shades.length;j++) {
-        const inner=m.ro*j/shades.length, outer=m.ro*(j+1)/shades.length;
-        for (let i=0;i<N;i++) {
-          const a=i*2*Math.PI/N, b=(i+1)*2*Math.PI/N;
-          const face=[at(outer,a),at(outer,b),at(inner,b)];
-          if (j) face.push(at(inner,a));
-          flat(geo,face,TOP,shades[j]);
-          const bed=geo.faces[geo.faces.length-1];
-          bed.emissive=.36;bed.poolBed=true;
-          // Slope the shallows into the brass so a vertical wall never silhouettes a second rim.
-          for(const vertex of bed.i){
-            const v=vertex*3, r=Math.hypot(geo.verts[v]-m.x,geo.verts[v+2]-m.z)/m.ro;
-            const bank=Math.max(0,Math.min(1,(1-r)/.4));
-            const rim=geo.verts[v+2]<m.z && r>0?outletBed((geo.verts[v]-m.x)/r):TOP;
-            geo.verts[v+1]=rim+(m.bedY-.39*Math.max(0,1-r**4)-rim)*bank*bank*(3-2*bank);
-          }
-        }
-      }
+      poolBed(geo, m, N);
     } else {
       // On the orange field: the longest points white, the next dark, any shorter gold.
       const tipOf = k => m.tips[k % m.tips.length], second = Math.max(...m.tips.slice(1));
@@ -645,5 +651,5 @@
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, gloss, medallions, dispose };
   };
-  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, bridgeSlab, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, seamX, RUNNER_HALF, MEDALLIONS, ARRIVAL_DIAMOND, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, COIN_X, entrancePair, coinMark, build, tiles, tilesSteps, mark, rosette });
+  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, poolBed, bridgeSlab, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, seamX, RUNNER_HALF, MEDALLIONS, ARRIVAL_DIAMOND, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, COIN_X, entrancePair, coinMark, build, tiles, tilesSteps, mark, rosette });
 })();

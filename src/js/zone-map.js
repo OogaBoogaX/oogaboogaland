@@ -34,7 +34,8 @@
     "dsb-transit": "DSB · Arriving", "dsb-studio": "DSB · DSB Studio", "dsb-maxis": "DSB · Maxis Club",
     "dsb-without-rulers": "DSB · Without Rulers", "dsb-proof-of-ink": "DSB · Proof of Ink", "dsb-big-bitcoin": "DSB · Big Bitcoin",
     "dsb-meme-factory": "DSB · Meme Factory", "dsb-stackchain": "DSB · Stackchain Magazine", "dsb-svrn": "DSB · SVRN Society",
-    "dsb-puppy-rescue": "DSB · Puppy Rescue", "dsb-free-wallets": "DSB · Free Wallets"
+    "dsb-puppy-rescue": "DSB · Puppy Rescue", "dsb-free-wallets": "DSB · Free Wallets",
+    "dsb-farmer.shop": "DSB · Farmer Bill’s", "dsb-farmer.ranch": "DSB · Florida Ranch"
   };
   const heading = (group) => Object.hasOwn(HEADINGS, group) ? HEADINGS[group] : landOf(group);
   // The banner's line under its title: where a player is, named as the tab's headings are, the main island's own line
@@ -48,7 +49,7 @@
     between: ROOT, lab: ROOT, bca: ROOT, mirror: ROOT, hq: ROOT, factory: ROOT, arcade: ROOT, sphere: ROOT, rainforest: ROOT, bifrost: ROOT, repos: ROOT,
     "hq-basement": "hq", "rainforest-under": "rainforest", "lab.hall": "lab", "lab.cleanroom": "lab", "factory.hall": "factory", "factory.hangar": "factory.hall", "arcade.hall": "arcade",
     "arcade.haunt": "arcade.hall", "ghost-arena.haunt": "arcade.haunt", "ghost-arena": "ghost-arena.haunt", "arcade-hunt": "ghost-arena", "arcade.arena": "ghost-arena",
-    "bifrost.chamber": "bifrost", emberden: "bifrost.chamber", "ember-den": "emberden", "byzantine-keep": "bifrost.chamber", "byzantine-keep.halls": "byzantine-keep", "dsb-outside": "bifrost.chamber", "dsb-transit": "bifrost.chamber"
+    "bifrost.chamber": "bifrost", emberden: "bifrost.chamber", "ember-den": "emberden", "byzantine-keep": "bifrost.chamber", "byzantine-keep.halls": "byzantine-keep", "dsb-outside": "bifrost.chamber", "dsb-transit": "bifrost.chamber", "dsb-farmer.ranch": "dsb-farmer.shop"
   };
   // A zone is whatever a page reports, so the tables are read by their own keys alone, never their prototype's.
   const parentOf = (zone) => Object.hasOwn(PARENTS, zone) ? PARENTS[zone] : keepPlace(zone) && keepPlace(zone) !== zone ? (keepPlace(zone) === "byzantine-keep" ? PARENTS["byzantine-keep"] : "byzantine-keep") : (zone.startsWith("cave-") ? ROOT : /^sphere-[0-9]$/.test(zone) ? "sphere"

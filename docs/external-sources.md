@@ -33,3 +33,7 @@ Plain links (citations, shop and project pages) open only when a visitor follows
 ## Not in use
 
 - The in-game DSB Spaces archive stays off. #261 approves restoring it after the integration and security review, as a published playlist and audio files played by our own code, with no third-party scripts on our origin. It gets its row here when it returns.
+
+## Farmer Bill’s Provisions
+
+The demo uses local sample data and keeps checkout inside OBL. Live activation requires maintainer approval. The browser calls the same-origin merchant API. In live mode the Worker queries the configured merchant’s myshopify.com Storefront endpoint, forwarding buyer IP, and proxies approved Shopify product photos. Product links and checkout open the merchant site only on a visitor action. See the [merchant guide](merchant-platform.md).

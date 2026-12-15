@@ -7,6 +7,7 @@
 // account also deletes what those games keep for it (game-summaries.js `forgetGameAccounts`: Ember Den's chips). Its `reviews`
 // says this Worker keeps review notices (review-notices.js) for the banner's bell; deleting the account deletes them too.
 
+import { handleMerchant } from "./merchants.js";
 import { cookieNames, isSecureOrigin, serializeCookie } from "./cookies.js";
 import { deletePlayer, getPlayer, publicPlayer, sanitizeDisplay, updateDisplay } from "./db.js";
 import { fromSite, getSessionForRemoval, getSessionFromRequest, json, text } from "./http.js";
@@ -75,6 +76,7 @@ const me = async (request, env, ctx) => {
 };
 
 export const handleApi = (request, env, url, ctx) => {
+  if (url.pathname.startsWith("/api/merchants/")) return handleMerchant(request, env, url);
   if (url.pathname === "/api/me") return me(request, env, ctx);
   if (url.pathname === "/api/health") return text("ok", 200);
   return json({ error: "not found" }, 404);

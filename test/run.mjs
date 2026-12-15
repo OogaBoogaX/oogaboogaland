@@ -4662,7 +4662,7 @@ const changedArgs = (args) => {
   return [...args.filter((a) => a !== "changed" && a !== "--list"), ...picked, "unit"];
 };
 const ARGS = process.argv.slice(2).includes("changed") ? changedArgs(process.argv.slice(2)) : process.argv.slice(2);
-for (const a of ARGS) if (!SCENES.includes(a) && !["--browser-only", "unit", "poker-unit", "cloud-hopper-arcade", "cloud-hopper-record", "cloud-hopper-controller", "highscores-unit", "chat-unit", "integration-unit", "ooga-chat-app", "character-catalog-app", "equipment-app", "svrn-unit", "svrn-review", "vacancy-unit", "rescue-unit", "wallets-unit", "portal-unit", "water-baseline", "water-review", "water-unit", "stackchain-review", "stackchain-unit", "dsb-menus-unit", "maxis-unit", "exterior-unit", "rulers-unit", "ink-unit", "big-unit", "perf", "full", "poker-protocol"].includes(a)) throw new Error(`Unknown argument "${a}" (unit | perf | full | poker-protocol | --browser-only <scene> | ${SCENES.join(" | ")})`);
+for (const a of ARGS) if (!SCENES.includes(a) && !["--browser-only", "unit", "poker-unit", "cloud-hopper-arcade", "cloud-hopper-record", "cloud-hopper-controller", "highscores-unit", "chat-unit", "integration-unit", "ooga-chat-app", "character-catalog-app", "equipment-app", "farmer-unit", "svrn-unit", "svrn-review", "vacancy-unit", "rescue-unit", "wallets-unit", "portal-unit", "water-baseline", "water-review", "water-unit", "stackchain-review", "stackchain-unit", "dsb-menus-unit", "maxis-unit", "exterior-unit", "rulers-unit", "ink-unit", "big-unit", "perf", "full", "poker-protocol"].includes(a)) throw new Error(`Unknown argument "${a}" (unit | perf | full | poker-protocol | --browser-only <scene> | ${SCENES.join(" | ")})`);
 const ONLY = process.env.ONLY || ""; // Optional comma-separated substrings within the requested scenes.
 const onlyMatches = value => ONLY.split(",").some(part => value.includes(part));
 const FULL = ARGS.includes("full");
@@ -29581,8 +29581,7 @@ const PHONE_COARSE = `(() => { const lines = [...document.querySelectorAll('[dat
 const PHONE_GO = `(() => { const g = document.querySelector('[data-intro]:not([hidden]) .game-intro-go, #mine-intro:not([hidden]) .game-intro-go'); if (!g) return null; const r = g.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`;
 
 const PHONE_SIZE = { w: 390, h: 844, mobile: true };
-const phone = (id, { card = null, play = null, required, sheet = false }) => ({ name: `${id} phone`, why: "rule: every scene is readable and playable on a phone, nothing clipped and every control under a thumb", run: async (b) => {
-  const seen = {};
+const phoneReference = async (b, id) => {
   const invoker = await b.evaluate(`(() => {
     const existing=document.querySelector("dialog[open]"), button=document.getElementById("controls-help-button"), r=button.getBoundingClientRect();
     window.__controlsExistingDialog = existing;
@@ -29608,6 +29607,18 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
   // that modal's inert background; ordinary scene visits exercise the open panel.
   if (reference.existing) record(`${id} phone: controls reference preserves the existing modal without opening a second`, reference.preserved&&!reference.open, JSON.stringify(reference));
   else record(`${id} phone: controls reference fits, uses touch controls and excludes removed equipment`, reference.open&&reference.rows>1&&reference.touch&&reference.fits&&!reference.overflow&&reference.returned&&(id!=="timechain"||!/weapon|rifle|jetpack/i.test(reference.text)), JSON.stringify(reference));
+};
+const phone = (id, { card = null, play = null, required, sheet = false }) => ({ name: `${id} phone`, why: "rule: every scene is readable and playable on a phone, nothing clipped and every control under a thumb", run: async (b) => {
+  const seen = {};
+  if (id === "wallets") {
+    // The review picker opens after the door fade. Exercise both the inert background
+    // and a real help tap in the room, without racing the opening dialog.
+    if (!await untilPage(b, "B.dsb.walletsMenu.isOpen")) throw Error("Wallet picker did not open");
+    await phoneReference(b, id);
+    await b.evaluate("__ooga.dsb.walletsMenu.close()");
+    if (!await untilPage(b, '!document.querySelector("dialog[open]")')) throw Error("Wallet picker did not close");
+  }
+  await phoneReference(b, id);
   if (["race", "drop", "orbit", "mine"].includes(id)) record(`${id} phone: Back help describes leaving separately from in-game navigation or pause`, /Leave (the race|Ooga Drop|Ooga Orbit|Ooga Mine)/.test(reference.text) && (id!=="drop"||reference.text.includes("Board button")) && (id!=="orbit"||reference.text.includes("Build button")), reference.text);
   if (["skee", "snake", "stacker"].includes(id)) record(`${id} phone: help does not invent a touch Pause button`, !reference.text.includes("Pause button"), reference.text);
   if (card) {
@@ -43375,49 +43386,33 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
   const underside=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,h=d.poker.room.hall,b=d.poker.terrace.root.children.find(n=>n.quantum);
     const {packets,bed}=b.ceiling,axis=b.quantum.rotor.position;
-    // Measure the laid channel in gallery space, including the midpoint
-    // of each inner facet where a chord comes closest to the gold rim.
+    // The ceiling hangs the hall's own channel, code and lake, turned half over about
+    // the refrigerator's axis, so the two levels cannot drift apart.
     BL.scene.updateWorld(bed);
-    const gap=[Infinity,Infinity],span=[0,0],tiles=[],rim=BL.pokerQuantum.rimRadius;
-    for(const node of bed.children){
-      const m=node.world,v=node.geometry.verts;
-      const x=i=>m[0]*v[i]+m[4]*v[i+1]+m[8]*v[i+2]+m[12]-axis.x;
-      const z=i=>m[2]*v[i]+m[6]*v[i+1]+m[10]*v[i+2]+m[14]-axis.z;
-      let lo=Infinity,hi=-Infinity;
-      for(let i=0;i<v.length;i+=6){
-        lo=Math.min(lo,z(i),z(i+3));hi=Math.max(hi,z(i),z(i+3));
-        // The two inner edges coincide on the straight. Read the outer vertex.
-        const side=x(i+3)<0?0:1;
-        if(z(i)>8 && z(i)<20)span[side]=Math.max(span[side],Math.abs(x(i+3)));
-        gap[side]=Math.min(gap[side],Math.hypot(x(i),z(i))-rim);
-        if(i && x(i)*x(i-6)>0)
-          gap[side]=Math.min(gap[side],Math.hypot(x(i)+x(i-6),z(i)+z(i-6))*.5-rim);
-      }
-      const rain=node.geometry.imageSurface?.rain;
-      tiles.push({lo,hi,live:rain && !rain.washScale && rain.shifts===h.channel.surface.rain.shifts});
-    }
-    tiles.sort((a,b)=>a.lo-b.lo);
-    const rear=tiles[0].lo,front=tiles[tiles.length-1].hi;
-    const continuous=tiles.every((t,i)=>t.live && t.hi>t.lo && (!i || Math.abs(t.lo-tiles[i-1].hi)<.001));
-    const aligned=()=>bed.position.x===axis.x && bed.position.z===axis.z &&
-      packets.length===h.channel.packets.length && packets.length>0 && packets.every((n,i)=>{
-        const packet=h.channel.packets[i],p=packet.n,x=n.position.x-axis.x,z=p.position.z;
-        const width=span[x<0?0:1],dock=p.position.x,wide=dock*width/BL.pokerFloor.gallery.CHANNEL_HALF;
-        // Preserve the hall lane fraction across the wider run. Only the
-        // approach to the queue can lie between the wide and dock lanes.
-        const straight=z<=-24?Math.abs(x-dock)<.001:z>=-19?Math.abs(x-wide)<.001:
-          (x-dock)*(x-wide)<=.0001;
-        const follows=Math.abs(z)<BL.pokerFloor.gallery.FORK?
-          x*packet.lane>0 && Math.hypot(x,z)-n.scale.x*.71>rim:
-          straight && n.rotation.y===p.rotation.y;
-        // Both galleries see the same packet at the same fraction of each
-        // run. The split and packed cube keep their original dimensions.
-        const Z=n.position.z-axis.z,edge=n.scale.x*.71,fork=BL.pokerFloor.gallery.FORK;
-        const timing=z>fork?Math.abs((Z-fork)/(front-.34-fork)-(z-fork)/(h.channel.birth-fork))<.0001:
-          z<=-24?Math.abs((Z-rear)-(z+26)-3.3)<.001:
-          z< -fork?Math.abs((Z+fork)/(rear+5.3+fork)-(z+fork)/(-24+fork))<.0001:Z===z;
-        return n.visible===p.visible && (!p.visible || n.geometry===p.geometry && follows && timing &&
-          Z-edge>=rear && Z+edge<=front && n.scale.x===p.scale.x && n.position.y< -1.8);
+    const {LIP,REAR}=BL.pokerCeiling,{spans,PANE_Y}=BL.pokerFloor.gallery,near=BL.pokerFloor.LOCK_WELL.near,c=h.channel;
+    const hung=g=>bed.children.some(n=>n.geometry===g && n.position.y===0);
+    const tiles=c.lining.filter(t=>t.start>=near);
+    const inverted=bed.rotation.z===Math.PI && Math.abs(bed.position.y-PANE_Y+1.8+LIP)<1e-9 &&
+      [c.frame,c.pane,c.cover].every(hung) && tiles.length>=13 && tiles.every(t=>
+        bed.children.some(n=>n.geometry===t.skin && n.position.z===t.start)) &&
+      bed.children.some(n=>n.geometry.imageSurface?.rain && n.position.z===REAR && REAR===near-4);
+    // A chord between two sections comes closest to the mount's gold rim at its middle.
+    const gap=Math.min(...spans.filter(s=>s.ia && s.ib).flatMap(s=>[Math.hypot(s.ia,s.za),Math.hypot(s.ib,s.zb),
+      Math.hypot(s.ia+s.ib,s.za+s.zb)/2]))-BL.pokerQuantum.rimRadius;
+    const lake=()=>{
+      const here=b.ceiling.ripples(),there=c.waves;
+      const node=bed.children.find(n=>n.geometry.lakeWaves===here);
+      if(!node || node.geometry.faces!==c.pool.faces || here.surface[0]!==axis.x || here.surface[1]!==there.surface[1] || here.count!==there.count)return false;
+      for(let i=0;i<here.count*4;i++)if(Math.abs(here.data[i]-(i%4?there.data[i]:axis.x-there.data[i]))>1e-4)return false;
+      return true;
+    };
+    const aligned=()=>bed.position.x===axis.x && bed.position.z===axis.z && lake() &&
+      packets.length===c.packets.length && packets.length>0 && packets.every((n,i)=>{
+        const p=c.packets[i].n,z=p.position.z,slide=n.position.z-z;
+        return n.visible===p.visible && (!p.visible || n.geometry===p.geometry && n.rotation.y===p.rotation.y &&
+          ["x","y","z"].every(k=>n.scale[k]===p.scale[k]) && n.position.x===p.position.x && n.position.y===p.position.y &&
+          // Only the queue by the lock slides, to leave the last cube room to settle.
+          (z>=-BL.pokerFloor.gallery.FORK?slide===0:slide<=0 && slide>=-.7001) && n.position.z-n.scale.z*.71>=REAR);
       });
     const yaws=[];
     for(const y of [-14.4,-27.6]){
@@ -43433,15 +43428,14 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     const art=[publicArt,suiteArt].every(nodes=>nodes.length===8 && new Set(nodes.map(n=>n.geometry)).size===4);
     const ice=b.children.filter(n=>n.geometry?.frostSkin);
     const fixtures=ice.filter(n=>n.geometry===b.lattice.lenses).length;
-    return {yaws,art,fixtures,gap,span,rear,front,continuous,ice:ice.length,shared:ice.every(n=>n.geometry.imageSurface.canvas===ice[0].geometry.imageSurface.canvas)};
+    const calm=lake();c.waves.count=2;c.waves.data.set([0,30,.5,.1,0,29.9,.2,.05]);b.ceiling.update(c,0,true,true);const rippling=lake() && b.ceiling.ripples().count===2;c.waves.count=0;
+    return {yaws,art,fixtures,gap,inverted,calm,rippling,ice:ice.length,shared:ice.every(n=>n.geometry.imageSurface.canvas===ice[0].geometry.imageSurface.canvas)};
   })()`);
   record("Ember Den: neither gallery window shows the underside of the promenade",
     underside.yaws.every(row=>row[3]===false),JSON.stringify(underside.yaws));
   record("Ember Den: ceiling packets centre on the frozen rotary joint and both decks hold the bull angle under reduced motion",
     underside.yaws.every(([rotor,bull,packets])=>rotor===bull && rotor===underside.yaws[0][0] && packets) && underside.art &&
-      underside.continuous && Math.abs(underside.rear+33.82)<.001 && Math.abs(underside.front-45.82)<.001 &&
-      underside.span.every(w=>Math.abs(w-2.86)<.001) &&
-      underside.gap.every(d=>d>.79 && d<.81) && Math.abs(underside.gap[0]-underside.gap[1])<.001 &&
+      underside.inverted && underside.calm && underside.rippling && underside.gap>.15 &&
       underside.fixtures===10 && underside.ice-underside.fixtures>=3 && underside.shared,JSON.stringify(underside));
   const experiment=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.quantum),panel=document.getElementById("den-quantum");
@@ -51178,7 +51172,9 @@ const waterGolden = W => {
 const waterUploadProbe = (BL, W) => {
   const buffers=new Map(),bindings=new Map(),attributes=new Map(),errors=[],uploads=new Map(),listeners=new Set();
   const fields=new Map(),fieldBuffers=new Map(),vaoFields=new Map(),fieldVaos=new Map(),bits=new Map();let serial=0,tier="",draws=0,vao=null;
-  const associate=(v,data)=>{vaoFields.set(v,data);let list=fieldVaos.get(data);if(!list)fieldVaos.set(data,list=new Set());list.add(v);};
+  // The renderer keys records by geometry. A flowerbox or vine reuses one CPU array across
+  // two meshes. Only the active mesh owns the current span, and drawing the other is an error.
+  const associate=(v,data,geometry)=>{vaoFields.set(v,{data,geometry});let list=fieldVaos.get(geometry);if(!list)fieldVaos.set(geometry,list=new Set());list.add(v);};
   const exactSpan=(v,data,count,start=0)=>{
     const expected=bits.get(data),attrs=attributes.get(v);if(!expected||!attrs||start+count>data.length/20)return false;
     for(let loc=3;loc<=7;loc++){
@@ -51190,7 +51186,8 @@ const waterUploadProbe = (BL, W) => {
   const draw=count=>{
     draws++;if(!count)return;
     for(const a of attributes.get(vao)?.values()||[])if(a.offset+(count-1)*a.stride+a.size*4>buffers.get(a.buffer)?.size)errors.push({tier,drawCount:count,offset:a.offset,stride:a.stride,capacity:buffers.get(a.buffer)?.size});
-    const data=vaoFields.get(vao),field=data&&fields.get(data);
+    const record=vaoFields.get(vao),data=record?.data,field=data&&fields.get(data);
+    if(field&&field.geometry!==record.geometry)errors.push({tier,inactiveGeometry:true,count});
     if(field){let found=false;for(let first=0;!found&&first+count<=field.instanceCount;first++)found=exactSpan(vao,data,count,first);if(!found)errors.push({tier,drawData:true,count,live:field.instanceCount});}
   };
   const api={
@@ -51214,7 +51211,7 @@ const waterUploadProbe = (BL, W) => {
       else{if(!storage.bytes){storage.bytes=new Uint8Array(capacity);storage.words=new Uint32Array(storage.bytes.buffer);}storage.bytes.set(new Uint8Array(data.buffer,data.byteOffset+start*data.BYTES_PER_ELEMENT,count*data.BYTES_PER_ELEMENT),offset);}
       uploads.set(data,{count,capacity});
       // First private uploads identify a field's VAOs. Later shared uploads must still fetch that exact field.
-      if(fields.has(data)){fieldBuffers.set(data,handle);for(const [v,attrs]of attributes)if(attrs.get(3)?.buffer===handle)associate(v,data);}
+      if(fields.has(data)){const geometry=fields.get(data).geometry;fieldBuffers.set(geometry,handle);for(const [v,attrs]of attributes)if(attrs.get(3)?.buffer===handle)associate(v,data,geometry);}
     },
     copyBufferSubData:(read,write,from,to,size)=>{
       const source=buffers.get(bindings.get(read)),target=buffers.get(bindings.get(write)),capacity=target.size;
@@ -51223,7 +51220,7 @@ const waterUploadProbe = (BL, W) => {
     },
     bindVertexArray:v=>{vao=v;if(v&&!attributes.has(v))attributes.set(v,new Map());},
     vertexAttribPointer:(loc,size,type,normalized,stride,offset)=>{if(loc>=3&&loc<=7)attributes.get(vao).set(loc,{buffer:bindings.get(gl.ARRAY_BUFFER),size,stride,offset});},
-    deleteVertexArray:v=>{const data=vaoFields.get(v);if(data)fieldVaos.get(data).delete(v);vaoFields.delete(v);attributes.delete(v);},deleteBuffer:b=>buffers.delete(b),
+    deleteVertexArray:v=>{const record=vaoFields.get(v);if(record)fieldVaos.get(record.geometry).delete(v);vaoFields.delete(v);attributes.delete(v);},deleteBuffer:b=>buffers.delete(b),
     drawArraysInstanced:(mode,first,count,instances)=>draw(instances),drawElementsInstanced:(mode,count,type,offset,instances)=>draw(instances)
   };
   const gl=new Proxy(api,{get:(o,k)=>k in o?o[k]:o[k]=/^[A-Z0-9_]+$/.test(k)?++serial:k.startsWith("create")||k==="getUniformLocation"?()=>({id:++serial}):()=>{}});
@@ -51242,9 +51239,9 @@ const waterUploadProbe = (BL, W) => {
       for(const [n,data]of arrays){
         if(uploads.has(data)){const upload=uploads.get(data);exact&&=upload.count===n.instanceCount*20&&upload.capacity===data.byteLength;}
         if(n.instanceCount&&owners.get(n.geometry)?.includes(n)){
-          const privateBuffer=fieldBuffers.get(data),vaos=fieldVaos.get(data);
+          const privateBuffer=fieldBuffers.get(n.geometry),vaos=fieldVaos.get(n.geometry);
           exact&&=!!privateBuffer&&buffers.get(privateBuffer)?.size===data.byteLength&&!!vaos?.size;
-          for(const v of vaos||[])exact&&=exactSpan(v,data,n.instanceCount);
+          for(const v of vaos||[])exact&&=vaoFields.get(v).data===data&&exactSpan(v,data,n.instanceCount);
         }
       }
       rows.push({tier,x,y,z,exclusive,bounded,drawn,exact});
@@ -51442,7 +51439,11 @@ const waterChecks = BL => {
 // eligible west-flank underwater shelf changes the full Olympus group (including
 // the stream's sea-facing geometry). The original dry-land fingerprint stays
 // separately fixed at bc6a1a4f, while the updated Olympus group is pinned below.
-const WATER_GOLDEN = {ground:"bc6a1a4f",olympus:"932687d1",bridges:"9164c056",buildings:"634c3799",fft:"aa331f6b"};
+// The same Node binary on Apple Silicon and under x64 emulation differs only at vertex
+// components 17 and 65 of one repeated mesh (19 nodes, <= 2^-55). All Float32 vertices,
+// indices and transforms match. Pin one exact full-precision hash per runtime.
+const OLYMPUS_GOLDEN = process.platform==="darwin"&&process.arch==="arm64" ? "b4a118b2" : "932687d1";
+const WATER_GOLDEN = {ground:"bc6a1a4f",olympus:OLYMPUS_GOLDEN,bridges:"9164c056",buildings:"634c3799",fft:"aa331f6b"};
 
 // Rule: exterior addresses must survive registry reordering and preserve every established route/venue.
 const vacancyChecks = async BL => {
@@ -51455,8 +51456,8 @@ const vacancyChecks = async BL => {
   record("Vacancies: frozen initial IDs are unique and contiguous 1 through 35",R.length===35&&new Set(R.map(p=>p.number)).size===35&&Array.from({length:35},(_,i)=>i+1).every(n=>V.resolve(n))&&Object.isFrozen(R)&&R.every(Object.isFrozen));
   record("Vacancies: published identities cannot silently renumber",JSON.stringify(R.map(p=>p.buildingId))===JSON.stringify([21,20,19,4,1,5,2,3,11,10,9,8,7,6,25,24,23,22,15,12,13,14,17,18,16,32,26,33,27,28,31,30,29].map(n=>"VACANT "+n).concat(["olympus-mill-east","olympus-mill-west"])));
   record("Vacancies: one two-part world sign belongs to each registered address",V.group.children.length===35&&P.every(p=>p.node.parent===V.group&&p.node.children.length===2&&p.plaque.parent===p.node&&p.lettering.parent===p.node)&&new Set(P.map(p=>p.building)).size===35);
-  const OCCUPIED={1:"Free Puppies Rescue",2:"Free Hardware Wallets",7:"SVRN Society"};
-  record("Vacancies: actual lettering preserves VAC numbers with only VAC 1, VAC 2 and VAC 7 occupied, by Free Puppies Rescue, Free Hardware Wallets and SVRN Society",P.every(p=>p.text===(OCCUPIED[p.address.number]||"VAC "+p.address.number)&&p.lettering.geometry===BL.dsbModels.text(p.text,"#fff4df")&&(p.address.status==="occupied")===!!OCCUPIED[p.address.number]));
+  const OCCUPIED={1:"Free Puppies Rescue",2:"Free Hardware Wallets",3:"Farmer Bill\'s",7:"SVRN Society"};
+  record("Vacancies: actual lettering preserves VAC numbers with only VAC 1, VAC 2, VAC 3 and VAC 7 occupied",P.every(p=>p.text===(OCCUPIED[p.address.number]||"VAC "+p.address.number)&&p.lettering.geometry===BL.dsbModels.text(p.text,"#fff4df")&&(p.address.status==="occupied")===!!OCCUPIED[p.address.number]));
   S.updateWorld(W.root);
   const bounds=node=>{const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity],q=[];for(let i=0;i<node.geometry.verts.length;i+=3){BL.math.mat4.transformPoint(q,node.local,...node.geometry.verts.slice(i,i+3));for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],q[j]);hi[j]=Math.max(hi[j],q[j]);}}return {lo,hi};};
   const placement=P.map(p=>{const b=p.building,a=bounds(p.plaque),t=bounds(p.lettering),house=p.address.type==="house",front=house?b.d/2:2.1;
@@ -55222,6 +55223,52 @@ const stackchainChecks = BL => {
   C.dispose();I.dispose();record("Stackchain lifecycle: ten visits preserve exterior return and audio gates without growing room/input resources",lifecycle&&targets.size===0&&!roomRoot.children.includes(R.root)&&!I.audio.stats.contexts);
 };
 
+const farmerChecks = BL => {
+  const {order,items,catalog,packCode}=BL.farmerBills,box=order("SDGO"),haul=order("HAUL"),mix=order("DDA");
+  record("Farmer Bill’s: exact packs, duplicates and mixed cuts keep their one-time Shopify variants",
+    box.total===69&&box.url===null&&box.lines.length===1&&box.lines[0].item.id==="48604892233953"&&box.lines[0].quantity===1&&
+    haul.total===118&&haul.url===null&&haul.lines[0].item.id==="51499756716257"&&haul.bags.reduce((s,b)=>s+b.oz,0)===26&&
+    mix.total===72&&mix.url===null&&mix.lines.map(l=>l.item.id+":"+l.quantity).join(",")==="48604547317985:2,48604548169953:1"&&
+    items.size===12&&new Set(Array.from(items.values(),b=>b.id)).size===12&&["","SDGGG","<",null,"XXXX","/buy"].every(c=>!order(c)));
+  const demo=BL.farmerBills.demo(),sample=demo.order("OGDS");
+  record("Farmer Bill’s: demo shows a pack discount and sold-out stock without checkout",sample.total===69&&sample.savings===3&&sample.url===null&&demo.order("M").blocked);
+  const root=BL.scene.createNode(),exterior={visible:true},noop=()=>{},weather={shared:{state:{muted:true}},setInterior:noop};
+  let point;
+  const I=BL.dsbInteriors.create({root,exterior,land:BL.dsbGeography.build(),weather,lock:noop,onChange:noop,relocate:p=>point=p});
+  const shelf=Array.from(items.values(),item=>({...item,stock:"available",price:1995}));
+  const special={id:"50001",name:"Limited edition",stock:"low",price:1499};
+  const sampler={...BL.farmerBills.variety,stock:"available",price:7295};
+  const live=catalog({items:[special,...shelf,sampler]});
+  const custom=live.order("#50001.O.#50001"),pack=live.order("OGDS");
+  record("Farmer Bill’s: new variants survive reordering and live totals use cents",
+    packCode(custom.bags)==="#50001.O.#50001"&&custom.total===49.93&&custom.lines[0].quantity===2&&custom.url===null&&
+    catalog({items:[...shelf,special]}).order(custom.code).total===custom.total&&pack.total===72.95&&pack.savings===6.85);
+  record("Farmer Bill’s: no substitution of missing products or more expensive packs",
+    !catalog({items:shelf}).order(custom.code)&&catalog({items:[...shelf,{...sampler,price:9999}]}).order("OGDS").total===79.8&&
+    catalog({items:[{...special,stock:"out"}]}).order("#50001").blocked&&!catalog({items:[]}).order("HAUL"));
+  const v=BL.dsbVacancies.REGISTRY[2],e=I.registry.get("farmer-bills"),use=p=>{I.request(p);I.update(.4);};
+  record("Farmer Bill’s: neighboring doors choose the right venue",["maxis-club","farmer-bills","free-wallets"].every(id=>I.target(I.registry.get(id).entry).id===id));
+  use(e.entry);
+  const shop=I.active.room,clear=(x,z,bx,bz)=>I.walkable(x,z,bx,bz,0,1.75,{bodyRadius:.44});
+  const visible=()=>shop.picks.filter(p=>p.node.visible&&p.route==="item-O").length;
+  shop.stock(live);const full=visible();
+  shop.stock(catalog({items:[special,{...shelf[0],stock:"low"}]}));const low=visible();
+  shop.stock(catalog({items:[special,{...shelf[0],stock:"out"}]}));const empty=visible();
+  shop.stock(live);shop.pack(custom,special,0);
+  record("Farmer Bill’s: shelves reflect stock changes without losing targets",full===3&&low===1&&empty===0&&visible()===3);
+  record("Farmer Bill’s: permanent VAC 3, packing table collision and clear east aisle to the ranch",
+    v.status==="occupied"&&v.interiorId===shop.id&&e.building.name==="VACANT 19"&&e.building.x===57&&e.building.z===57&&
+    !clear(0,4,0,1)&&clear(0,6,3.42,6)&&clear(3.42,6,3.42,-6)&&clear(3.42,-6,5,-9)&&shop.seats.every(s=>clear(s.walkAt.x,s.walkAt.z,s.walkAt.x,s.walkAt.z)));
+  use(shop.portal.point);const r=I.active.room;
+  r.release();const locked=!r.opened;r.pump();r.update(2,2,point);r.release();r.update(16,18,point);
+  record("Farmer Bill’s: fill before release and reach both pasture controls",r.id==="farmer-ranch"&&locked&&r.filled&&r.complete&&clear(0,9,0,-4)&&clear(0,-1,9,-1));
+  record("Farmer Bill’s: facing the visible barn door offers the way back",I.target({x:0,y:0,z:12.8},0)===I.active.definition&&!I.target({x:0,y:0,z:12.8},Math.PI));
+  use(r.exit);const back=I.active.room===shop&&!I.target(point)&&shop.root.visible&&!r.root.visible;
+  use(shop.exit);
+  record("Farmer Bill’s: nested trip returns to the same table then the correct Chora doorway",back&&!I.active&&exterior.visible&&point===e.entry&&I.rooms.size===2);
+  I.dispose();
+};
+
 const svrnChecks = BL => {
   // Regression: a healthy interior has zero water targets, unlike its exterior doorway.
   const health={scene:"dsb",kind:"webgl2",ready:true,failure:"",frames:111,draws:17,curtain:false,lost:false,errors:[],initialized:true,capacity:24,records:411,textures:0,interior:"svrn-society",roomVisible:true,exteriorVisible:false};
@@ -55244,7 +55291,7 @@ const svrnChecks = BL => {
   let seating=true;for(const seat of R.seats){Object.assign(A.root.position,{x:seat.walkAt.x,y:A.baseY,z:seat.walkAt.z});A.hop=A.hopV=0;seating&&=C.sitPlayer(seat);C.steer(.6,0);C.look(seat.ry,.3,1);C.update(.2,1);seating&&=A.camp.seat===seat&&A.root.position.x===seat.x&&A.root.position.z===seat.z;C.steer(0,0);seating&&=C.standPlayer()&&!A.camp.seat&&!seat.sitter&&clear(A.root.position.x,A.root.position.z);}
   record("SVRN seating: two shared seats support pose, look, movement lock and safe stand",seating&&R.seats.length===2);
   const v=BL.dsbVacancies.REGISTRY.find(p=>p.number===7),e=I.registry.get("svrn-society");
-  record("SVRN address: occupied VAC 7 keeps VACANT 2 at 10/23 and original facade",v.status==="occupied"&&v.occupant==="SVRN Society"&&v.interiorId===R.id&&e.building.name===v.buildingId&&e.building.x===10&&e.building.z===23&&e.building.yaw===Math.PI/2&&e.building.w===6&&e.building.d===5&&BL.dsbVacancies.REGISTRY.filter(p=>p.status==="vacant").length===32);
+  record("SVRN address: occupied VAC 7 keeps VACANT 2 at 10/23 and original facade",v.status==="occupied"&&v.occupant==="SVRN Society"&&v.interiorId===R.id&&e.building.name===v.buildingId&&e.building.x===10&&e.building.z===23&&e.building.yaw===Math.PI/2&&e.building.w===6&&e.building.d===5&&BL.dsbVacancies.REGISTRY.filter(p=>p.status==="vacant").length===31);
   const cases=[[8.3,11,"home"],[-9,-4,"shirts"],[-9,4,"hoodies"],[9,-4,"faith"],[9,5,"hats"],[0,-11.7,"collections"],[-6.5,-8.5,"lookbook"],[0,6.5,"home"]];
   record("SVRN zones: walkable apparel, faith, hats, collections, kiosk and lounge routes",cases.every(([x,z,r])=>reachable({x,z})&&BL.dsbMenuZones.resolve(R,{x,z}).route===r),JSON.stringify(cases.map(([x,z,want])=>({x,z,want,got:BL.dsbMenuZones.resolve(R,{x,z}).route,clear:reachable({x,z})}))));
   let nodes=0,finite=true;const geometry=new Set(),walk=n=>{nodes++;if(n.geometry){geometry.add(n.geometry);finite&&=n.geometry.verts.every(Number.isFinite);}n.children.forEach(walk);};S.updateWorld(R.root);walk(R.root);
@@ -55297,7 +55344,7 @@ const rescueChecks = BL => {
     const v=BL.dsbVacancies.REGISTRY.find(p=>p.number===1),W=waterWorld(BL),land=W.land,A=W.avatar,targets=new Set(),toasts=[];
     const exterior={visible:true},weather={shared:{state:{muted:true}},inside:false,setInterior(on){this.inside=on;}};
     const I=BL.dsbInteriors.create({root:W.root,exterior,land,weather,relocate:noop,lock:noop,onChange:noop}),e=I.registry.get("puppy-rescue");
-    record("Rescue address: occupied VAC 1 keeps VACANT 21 at 5/51 with its 4 x 4 m facade, beside SVRN at VAC 7",v.status==="occupied"&&v.occupant==="Free Puppies Rescue"&&v.interiorId==="puppy-rescue"&&e.building.name===v.buildingId&&e.building.x===5&&e.building.z===51&&e.building.w===4&&e.building.d===4&&e.label==="Free Puppies Rescue"&&BL.dsbVacancies.REGISTRY.filter(p=>p.status==="vacant").length===32,JSON.stringify({v,building:e.building}));
+    record("Rescue address: occupied VAC 1 keeps VACANT 21 at 5/51 with its 4 x 4 m facade, beside SVRN at VAC 7",v.status==="occupied"&&v.occupant==="Free Puppies Rescue"&&v.interiorId==="puppy-rescue"&&e.building.name===v.buildingId&&e.building.x===5&&e.building.z===51&&e.building.w===4&&e.building.d===4&&e.label==="Free Puppies Rescue"&&BL.dsbVacancies.REGISTRY.filter(p=>p.status==="vacant").length===31,JSON.stringify({v,building:e.building}));
     I.review("puppy-rescue",true);I.update(.4);const R=I.active.room;
     const clear=(ax,az,bx=ax,bz=az)=>I.walkable(ax,az,bx,bz,0,A.bodyHeight,A),step=.25,minX=-8.5,minZ=-9.5,w=69,h=77,seen=new Uint8Array(w*h),queue=[];
     const index=(x,z)=>Math.round((z-minZ)/step)*w+Math.round((x-minX)/step),start=index(R.spawn.x,R.spawn.z);seen[start]=1;queue.push(start);
@@ -55588,7 +55635,7 @@ const walletsChecks = BL => {
   const v=BL.dsbVacancies.REGISTRY.find(p=>p.number===2),Wd=waterWorld(BL),land=Wd.land,A=Wd.avatar,targets=new Set();
   const exterior={visible:true},weather={shared:{state:{muted:true}},inside:false,setInterior(on){this.inside=on;}};
   const I=BL.dsbInteriors.create({root:Wd.root,exterior,land,weather,relocate:noop,lock:noop,onChange:noop}),e=I.registry.get("free-wallets");
-  record("Wallets address: occupied VAC 2 keeps VACANT 20 at 26/60 with its 4 x 4 m facade, beside SVRN at VAC 7",v.status==="occupied"&&v.occupant==="Free Hardware Wallets"&&v.interiorId==="free-wallets"&&e.building.name===v.buildingId&&e.building.x===26&&e.building.z===60&&e.building.w===4&&e.building.d===4&&e.label==="Free Hardware Wallets"&&BL.dsbVacancies.REGISTRY.filter(p=>p.status==="vacant").length===32,JSON.stringify({v,building:e.building}));
+  record("Wallets address: occupied VAC 2 keeps VACANT 20 at 26/60 with its 4 x 4 m facade, beside SVRN at VAC 7",v.status==="occupied"&&v.occupant==="Free Hardware Wallets"&&v.interiorId==="free-wallets"&&e.building.name===v.buildingId&&e.building.x===26&&e.building.z===60&&e.building.w===4&&e.building.d===4&&e.label==="Free Hardware Wallets"&&BL.dsbVacancies.REGISTRY.filter(p=>p.status==="vacant").length===31,JSON.stringify({v,building:e.building}));
   I.review("free-wallets",true);I.update(.4);const Rm=I.active.room;
   // Regression: flat footprint blockers prevented jumping over furniture and never supplied a landing surface.
   const counterTop=I.groundAt(3.9,4.6,1.2,1.2,A),caseTop=I.groundAt(-4.1,-4.5,1.7,1.7,A);
@@ -57838,7 +57885,7 @@ const worldMapChecks = async () => {
     unknown: refused((t) => { find(t, "library").zones = ["library-nook"]; }, "which the game never reports"),
     unlinked: refused((t) => { find(t, "dsb").href = null; }, "/dsb is on the map 0 times"),
     everyRoute: routes.every((path) => hrefs.filter((h) => h === path).length === 1),
-    dsbVenues: find(tree, "dsb").children.length === game.dsbInteriors.definitions.length && find(tree, "dsb").children.every((n) => n.zones.length === 1),
+    dsbVenues: find(tree, "dsb").children.length === game.dsbInteriors.definitions.length && find(tree, "dsb").children.every((n) => n.id === "dsb-farmer-bills" ? n.zones.join() === "dsb-farmer.shop,dsb-farmer.ranch" : n.zones.length === 1),
     sphereRooms: find(tree, "sphere").children.map((n) => n.zones[0]).join() === game.timechainRooms.OPEN.map((id) => `sphere-${id}`).join()
   };
   record("World Map: every zone the game names is placed or dropped by name, each under its parent's place, every address once, DSB Land's venues and the Sphere's rooms from their own lists",
@@ -63318,6 +63365,7 @@ const unitChecks = async () => {
   if(ARGS.includes("highscores-unit")){await highscoreClientChecks();return;}
   if(ARGS.includes("chat-unit")){await chatNetChecks(BL);await chatClientChecks();await privatePadChecks();await chatAccountChecks(BL);return;}
   if(ARGS.includes("integration-unit")){await reviewCaptureChecks();await integrationChecks(BL);return;}
+  if(ARGS.includes("farmer-unit")){farmerChecks(BL);return;}
   if(ARGS.includes("svrn-unit")){svrnChecks(BL);menuShellChecks(BL);return;}
   if(ARGS.includes("vacancy-unit")){await vacancyChecks(BL);return;}
   if(ARGS.includes("wallets-unit")){walletsChecks(BL);return;}
@@ -63392,6 +63440,7 @@ const unitChecks = async () => {
   await integrationChecks(BL);
   walletShareChecks(BL);
   footstepChecks(BL);
+  farmerChecks(BL);
   fogVeilChecks(BL);
   await voiceAloneChecks();
   await voiceFailureChecks();
@@ -64936,6 +64985,28 @@ const WALLETS_SPOT=`(()=>{const D=__ooga.dsb,I=D.interiors,p=D.avatar.root.posit
     if(I.active?I.walkable(x,z,x,z,0,1,{bodyRadius:.7}):D.land.clearAt(x,z,.7))return {x,y,z};}
   return null;})()`;
 const walletsUntil=(b,cond)=>b.evaluate(`(()=>{for(let i=0;i<40&&!(${cond});i++)for(let k=0;k<2;k++)BL.scenes.dsb.update(1/20,k/20);return !!(${cond});})()`);
+scene("dsb",{label:"farmer demo",query:"&shop=farmer-bills&weather=clear&time=1200",opts:{w:390,h:844,mobile:true},steps:[{name:"dsb farmer demo",why:"playthrough: a guest packs a crate and gets a local receipt without customer details, merchant links or a cart request",run:async b=>{
+  if(!await untilPage(b,'B.dsb.interiors.active?.room.id==="farmer-bills"&&!B.dsb.interiors.transitioning'))throw Error("Packing table did not open");
+  const result=await b.evaluate(`(()=>{
+    const menu=__ooga.dsb.farmerMenu,send=window.fetch;
+    let requests=0,local=true;
+    window.fetch=(...args)=>{requests++;return send(...args);};
+    try{
+      menu.open();
+      const panel=document.getElementById("farmer-panel"),read=()=>panel.innerText;
+      const tap=selector=>{panel.querySelector(selector).click();local&&=!panel.querySelector("a,input,textarea,form");};
+      tap(".fb-tone0 + button");tap("footer .fb-add");tap("footer .fb-add");
+      const standard=read().includes("Demo checkout")&&read().includes("$18 USD");
+      tap("nav button:last-child");
+      const express=read().includes("$26 USD");
+      tap("footer .fb-add");
+      const receipt=read().includes("Demo receipt")&&read().includes("$26 USD")&&read().includes("not charged");
+      tap("section .fb-add");
+      return {standard,express,receipt,local,requests,empty:!menu.code};
+    }finally{window.fetch=send;menu.close();}
+  })()`);
+  record("Farmer Bill’s: local demo updates shipping, confirms a simulated order and resets the crate",result.standard&&result.express&&result.receipt&&result.local&&!result.requests&&result.empty,JSON.stringify(result));
+}}]});
 scene("dsb",{label:"wallets",query:"&view=wallets-door&weather=clear&time=1200",opts:{w:640,h:400},steps:[{name:"dsb wallets",why:"playthrough: VAC 2's real door enters Free Hardware Wallets, Space at the machine offers all six wallets by picture and name alone, Take hands one over with its countdown line and the keys, a floor click sets it down exactly there, Y throws the next; out in the Chora a carried device stays in hand, a ground click sets it down, devices together go off as one bigger blast and one left in the store goes off unseen; carried into the Studio's and Maxis's seats it rests on the lap and its blast leaves the Ooga seated",run:async b=>{
   await walletsStep(b);await b.key(" ");await walletsStep(b);
   const entry=await b.evaluate('(()=>{const D=__ooga.dsb,V=D.vacancies.resolve(2);return {id:D.interiors.active?.room.id,text:V.text,status:V.address.status,exterior:D.exterior.visible};})()');
@@ -65049,7 +65120,7 @@ scene("dsb",{label:"SVRN visual review",query:"&view=svrn-door&weather=clear&tim
 
 scene("dsb",{label:"vacancy checkpoint",query:"&view=vac-overview&weather=clear&time=1200",opts:{w:640,h:400,readyMs:45000},steps:[{name:"dsb shoreline vacancy review",why:"contract: the integrated scene draws every vacancy sign and preserves review evidence",run:async b=>{
   const out=join(root,"untracked/vacancy-review");mkdirSync(out,{recursive:true});
-  const state=await b.evaluate('(()=>{const V=__ooga.dsb.vacancies;return {count:V.properties.length,signs:V.group.children.length,ids:V.properties.map(p=>p.address.number),texts:V.properties.every(p=>p.text===({1:"Free Puppies Rescue",2:"Free Hardware Wallets",7:"SVRN Society"}[p.address.number]||"VAC "+p.address.number)),visible:V.group.visible&&__ooga.dsb.exterior.visible};})()');
+  const state=await b.evaluate('(()=>{const V=__ooga.dsb.vacancies;return {count:V.properties.length,signs:V.group.children.length,ids:V.properties.map(p=>p.address.number),texts:V.properties.every(p=>p.text===({1:"Free Puppies Rescue",2:"Free Hardware Wallets",3:"Farmer Bill\'s",7:"SVRN Society"}[p.address.number]||"VAC "+p.address.number)),visible:V.group.visible&&__ooga.dsb.exterior.visible};})()');
   record("Vacancy browser: 35 registered signs are attached to the visible exterior",state.count===35&&state.signs===35&&state.texts&&state.visible&&new Set(state.ids).size===35,JSON.stringify(state));
   for(const name of ["vac-overview","vac-lower","vac-central","vac-upper","vac-windmills"]){
     await b.evaluate(`__ooga.pilot.goPreset(${JSON.stringify(name)});__shoreline.advance(.3)`);
@@ -65104,7 +65175,7 @@ scene("dsb",{label:"shoreline checkpoint weather",query:"&view=water-dry&weather
     record("DSB shoreline browser: "+name+" has finite water and bounded waterfall impacts",r.finite&&r.visible&&r.stats.impacts===5&&r.stats.streaks>0&&r.stats.active<=24&&r.maxActive<=24,JSON.stringify(r));
   }
   const preserved=await b.evaluate(`(()=>{const D=__ooga.dsb,O=D.olympus,L=D.land,A=D.avatar;let blocked=0;for(let i=1;i<L.trail.length;i++){const a=L.trail[i-1],b=L.trail[i];if(!L.walkable(...a.slice(0,2),...b.slice(0,2),L.heightAt(...a),A.bodyHeight,A)||!O.clearSegment(...a.slice(0,2),...b.slice(0,2),L.heightAt(...a),A.bodyHeight,A))blocked++;}return {blocked,bridges:O.bridges.length,rear:L.heightAt(-55,-91),milestones:Array.from(D.interiors.registry.keys())};})()`);
-  record("DSB shoreline browser: Sacred Way, both bridges, seven preserved venues plus SVRN, Free Puppies Rescue, Free Hardware Wallets and deep rear Olympus remain intact",preserved.blocked===0&&preserved.bridges===2&&preserved.rear===-5&&preserved.milestones.length===10&&["meme-factory","dsb-studio","maxis-club","without-rulers","proof-of-ink","big-bitcoin","stackchain-magazine","svrn-society","puppy-rescue","free-wallets"].every(id=>preserved.milestones.includes(id)),JSON.stringify(preserved));
+  record("DSB shoreline browser: Sacred Way, both bridges, seven preserved venues plus SVRN, Free Puppies Rescue, Free Hardware Wallets, Farmer Bill’s and deep rear Olympus remain intact",preserved.blocked===0&&preserved.bridges===2&&preserved.rear===-5&&preserved.milestones.length===11&&["meme-factory","dsb-studio","maxis-club","without-rulers","proof-of-ink","big-bitcoin","stackchain-magazine","svrn-society","puppy-rescue","free-wallets","farmer-bills"].every(id=>preserved.milestones.includes(id)),JSON.stringify(preserved));
   await shorelineFinish(b,"weather",{});
 }}]});
 scene("dsb",{label:"shoreline checkpoint reentry",query:"&view=water-dry&weather=clear&time=1200",opts:{w:480,h:320},steps:[{name:"dsb shoreline checkpoint reentry",why:"contract: two consecutive Portara trips release effects and retain identical renderer resources",run:async b=>{
@@ -65493,6 +65564,16 @@ const dsbInteriorCheckpoint = { name: "dsb interior checkpoint", why: "rule: a r
     await b.send("Runtime.releaseObject",{objectId:obj.result.result.objectId});return result.result.listeners.length;
   };
   await warmDsbRoomResidents(b);
+  // Quality can change mid-visit. Warm both fixed meshes for each of the two
+  // plants that switch geometry, without advancing the scene or changing tiers.
+  const plants=await b.evaluate(`(()=>{
+    const B=__ooga,R=B.renderer,fields=B.dsb.enrichment.fields.filter(f=>f.geometry!==f.lowGeometry);
+    const meshes=new Set(fields.flatMap(f=>[f.geometry,f.lowGeometry]));
+    const prepare=()=>[...meshes].every(g=>R.prepareGeometry(g));
+    const first=prepare(),count=R.stats.records,second=prepare(),resident=new Set(R.geometryRecords());
+    return {kinds:fields.map(f=>f.kind).sort().join(","),size:meshes.size,ready:first&&second&&[...meshes].every(g=>resident.has(g)),stable:R.stats.records===count};
+  })()`);
+  record("DSB interior: both flowerbox and vine detail levels have fixed, reusable records",plants.kinds==="flowerbox,vine"&&plants.size===4&&plants.ready&&plants.stable,JSON.stringify(plants));
   const initial=await snapshot(),base=initial.counts,listeners=await listenerCount();
   let cycles=1;
   for(;cycles<10;cycles++){await tap();await b.evaluate('__ooga.pilot.navigate({position:__ooga.dsb.interiors.active.room.spawn,yaw:Math.PI,pitch:.22,dist:3})');await step();await tap();}

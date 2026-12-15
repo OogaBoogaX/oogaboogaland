@@ -5,7 +5,7 @@
   // Occupied addresses keep their number and identity; the plaque names the establishment within its facade: name,
   // interior, plaque width and height, its lift above the address's mounting height (a 4 m house's wide plaque rises
   // clear of the facade's two lanterns), lettering size and the lettering's drop below the plaque centre.
-  const OCCUPANTS={1:["Free Puppies Rescue","puppy-rescue",3.7,.42,.77,.29,.09],2:["Free Hardware Wallets","free-wallets",3.7,.42,.77,.265,.085],7:["SVRN Society","svrn-society",4.4,.58,0,.48,.18]};
+  const OCCUPANTS={1:["Free Puppies Rescue","puppy-rescue",3.7,.42,.77,.29,.09],2:["Free Hardware Wallets","free-wallets",3.7,.42,.77,.265,.085],3:["Farmer Bill's","farmer-bills",3.95,.58,0,.434,.18],7:["SVRN Society","svrn-society",4.4,.58,0,.48,.18]};
   // number, existing identity, x, z, type, plaque centre above floor, front offset, mount.
   // Houses use their authored local +z facade; balcony signs attach to the outward rail.
   const REGISTRY=Object.freeze([
@@ -54,6 +54,7 @@
   };
   const create=({root,land,olympus})=>{
     const group=S.createNode({sightHidden:true}),properties=[];S.addChild(root,group);
+    let storefront=null;
     for(const address of REGISTRY){
       const house=address.type==="house";
       const matches=house?land.buildings.filter(b=>b.name===address.buildingId):olympus.group.children.filter(n=>n.children.length===1&&n.position.x===address.x&&n.position.z===address.z);
@@ -64,13 +65,17 @@
       const c=Math.cos(yaw),s=Math.sin(yaw),point=(lx,y,lz)=>({x:x+c*lx+s*lz,y:floor+y,z:z-s*lx+c*lz});
       const node=S.createNode({position:{x,y:floor,z},rotation:{x:0,y:yaw+(house?0:.85),z:0},sightHidden:true});S.addChild(group,node);
       const occupant=OCCUPANTS[address.number],text=address.occupant||"VAC "+address.number,width=occupant?occupant[2]:house?2.25:1.65,height=occupant?occupant[3]:house?.58:.48,depth=.16,signZ=front+address.signZ,signY=address.signY+(occupant?occupant[4]:0);
-      const plaque=BL.dsbModels.block(node,"#346e9c",0,signY,signZ,width,height,depth);
+      const plaque=BL.dsbModels.block(node,address.number===3?"#902d22":"#346e9c",0,signY,signZ,width,height,depth);
       const lettering=BL.dsbModels.sign(node,text,.04,signY-(occupant?occupant[6]:house?.18:.14),signZ+.12,occupant?occupant[5]:house?.48:.36,"#fff4df");
+      if(address.number===3){
+        storefront=BL.farmerModels.node(root,null,x,floor,z,yaw);
+        BL.farmerModels.facade(storefront,front);
+      }
       properties.push({address,building,node,plaque,lettering,text,x,z,yaw,floor,front:"local +z",mount:address.mount,
         door:point(0,house?0:.2,house?front+.075:2.18),approach:point(0,0,house?front+1.5:3.8)});
     }
     const resolve=number=>properties.find(p=>p.address.number===number);
-    const dispose=()=>{S.removeChild(root,group);while(group.children.length)S.removeChild(group,group.children[group.children.length-1]);properties.length=0;};
+    const dispose=()=>{if(storefront)S.removeChild(root,storefront);S.removeChild(root,group);while(group.children.length)S.removeChild(group,group.children[group.children.length-1]);properties.length=0;};
     return {group,properties,resolve,dispose};
   };
   BL.dsbVacancies={REGISTRY,REVIEWS,create};
