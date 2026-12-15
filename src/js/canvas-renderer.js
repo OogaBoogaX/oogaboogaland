@@ -55,13 +55,15 @@
   // wave tint across that surface for the frame, an accepted Canvas quality trade-off. Light is keyed as the 8-bit values the
   // paint uses (`shade`), so a sun creeping across the sky repaints only when the pixels would change. Eight reusable
   // slots share a 2,097,152-pixel budget, so the largest board (1200x540) fits beside the smaller ones; an evicted
-  // slot of the same size keeps its backing store. Oversized surfaces (a Timechain room's 4096x1024 dome) keep a single
-  // grow-only scratch image, shaded once a frame for the surface its first face asks for, then reused by its other faces.
+  // slot of the same size keeps its backing store. Oversized surfaces (a Timechain room's 4096x1024 dome) use scratch
+  // images outside the small cache. The dome and floor interleave in depth order: one slot would
+  // repeatedly evict the other. Allocate the second only when both are on screen in the same frame.
   const createSurfaceShadeCache = (paint) => {
     const MAX_PIXELS = 2048 * 1024;
     const entries = Array.from({ length: 8 }, () => ({ canvas: null, context: null, geometry: null, source: null, pixels: 0, used: 0, frame: -1,
       version: 0, w: 0, h: 0, sourceW: 0, sourceH: 0, br: 0, bg: 0, bb: 0, r: 0, g: 0, b: 0, ar: 0, ag: 0, ab: 0 }));
-    const fallback = { canvas: null, context: null, geometry: null, source: null, frame: -1, version: 0, w: 0, h: 0, sourceW: 0, sourceH: 0, br: 0, bg: 0, bb: 0 };
+    const scratch = () => ({ canvas: null, context: null, geometry: null, source: null, frame: -1, pixels: 0, used: 0, version: 0, w: 0, h: 0, sourceW: 0, sourceH: 0, br: 0, bg: 0, bb: 0 });
+    const fallback = scratch(), second = scratch();
     const shade = { r: 0, g: 0, b: 0, ar: 0, ag: 0, ab: 0 };
     let pixels = 0, clock = 0, frame = 0;
     const clear = entry => {
@@ -89,7 +91,13 @@
         }
       }
       if (fallback.frame === frame && holds(fallback, geometry, surface, source, w, h, br, bg, bb)) return fallback.canvas;
+      if (second.frame === frame && holds(second, geometry, surface, source, w, h, br, bg, bb)) return second.canvas;
+      // Keep the pair on their own backings even when the nearer one changes. Cap the
+      // extra slot at four megapixels and release its pixels with the scene.
+      const large = w * h > MAX_PIXELS;
       let entry = fallback;
+      if (large && w * h <= 2 * MAX_PIXELS && (second.geometry === geometry ||
+          fallback.frame === frame && fallback.geometry !== geometry)) entry = second;
       if (w * h <= MAX_PIXELS) {
         // This surface's own slot first, else the least recently used: forgetting a key keeps its backing store.
         entry = entries[0];
@@ -120,7 +128,7 @@
       entry.geometry = geometry; entry.source = source; entry.version = surface.version; entry.w = w; entry.h = h;
       entry.sourceW = source.width; entry.sourceH = source.height;
       entry.br = br; entry.bg = bg; entry.bb = bb; entry.frame = frame;
-      if (entry !== fallback) {
+      if (!large) {
         entry.r = shade.r; entry.g = shade.g; entry.b = shade.b;
         entry.ar = shade.ar; entry.ag = shade.ag; entry.ab = shade.ab;
         entry.pixels = w * h; pixels += entry.pixels; entry.used = ++clock;
@@ -132,9 +140,10 @@
       frame: () => { frame++; },
       release: live => {
         for (const entry of entries) if (entry.geometry && !live.has(entry.geometry)) clear(entry);
-        if (fallback.geometry && !live.has(fallback.geometry)) fallback.geometry = fallback.source = null;
+        if (fallback.geometry && !live.has(fallback.geometry)) clear(fallback);
+        if (second.geometry && !live.has(second.geometry)) clear(second);
       },
-      dispose: () => { for (const entry of entries) clear(entry); if (fallback.canvas) fallback.canvas.width = fallback.canvas.height = 0; fallback.geometry = fallback.source = null; },
+      dispose: () => { for (const entry of entries) clear(entry); clear(fallback); clear(second); },
       get pixels() { return pixels; }, get size() { let n = 0; for (const entry of entries) if (entry.geometry) n++; return n; } };
   };
   const createRenderer = (canvas, { width: fixedW = 0, height: fixedH = 0, transparent = false, environmentCapture = false } = {}) => {
@@ -2307,6 +2316,50 @@
       ctx.globalAlpha = alpha;
     };
     let pictureDim = 1, pictureFog = false;
+    // A doorway can look out across hundreds of thousands of small faces. Walk the painter
+    // order backwards and mark only tiles wholly inside a later opaque polygon. Do not use
+    // this across filters (which sample neighbouring pixels) or a reflected view.
+    let covered = new Uint8Array(0);
+    const trimCovered = () => {
+      const size = 4, cols = Math.ceil(width / size), rows = Math.ceil(height / size);
+      if (covered.length < cols * rows) covered = new Uint8Array(cols * rows);
+      else covered.fill(0, 0, cols * rows);
+      for (let i = active.length - 1; i >= 0; i--) {
+        const r = active[i];
+        if (r.frost) return;
+        if (r.line || r.tile || r.imageNode || r.mirror || r.matrixGlyph || r.matrix || r.matrixBacking) continue;
+        // Include the full one-pixel stroke at the default miter limit and the antialias fringe.
+        const left = Math.max(0, Math.floor((r.scrMinX - 6) / size)), right = Math.min(cols - 1, Math.floor((r.scrMaxX + 6) / size));
+        const top = Math.max(0, Math.floor((r.scrMinY - 6) / size)), bottom = Math.min(rows - 1, Math.floor((r.scrMaxY + 6) / size));
+        let hidden = true;
+        for (let y = top; hidden && y <= bottom; y++) for (let x = left; x <= right; x++) {
+          if (!covered[y * cols + x]) { hidden = false; break; }
+        }
+        if (hidden) {
+          active[i] = null;
+          info.calls--; info.passes.main.calls--;
+          continue;
+        }
+        if (r.smokeOpacity !== 1 || r.n > 4 || r.scrMaxX - r.scrMinX < size + 2 || r.scrMaxY - r.scrMinY < size + 2) continue;
+        const p = r.pts, n = r.n * 2;
+        // A tile centre must lie on the same side of every edge, with a margin
+        // for its most distant corner and one extra pixel for antialiasing.
+        for (let y = top; y <= bottom; y++) {
+          const cy = (y + 0.5) * size;
+          for (let x = left; x <= right; x++) {
+            if (covered[y * cols + x]) continue;
+            const cx = (x + 0.5) * size;
+            let side = 0;
+            for (let a = n - 2, b = 0; b < n; a = b, b += 2) {
+              const dx = p[b] - p[a], dy = p[b + 1] - p[a + 1], d = dx * (cy - p[a + 1]) - dy * (cx - p[a]);
+              if (Math.abs(d) <= (size * 0.5 + 1) * (Math.abs(dx) + Math.abs(dy)) || side * d < 0) { side = 0; break; }
+              side = d;
+            }
+            if (side) covered[y * cols + x] = 1;
+          }
+        }
+      }
+    };
     const render = (root, camera, opts = {}) => {
       canvasShades.frame();
       pictureDim = opts.pictureDim === undefined ? 1 : Math.max(0, Math.min(1, opts.pictureDim));
@@ -2573,9 +2626,11 @@
       let glyphBlend = false, glyphComposite = "";
       // Same-value canvas writes skip the state assignment across records;
       // branches that draw outside the ordinary fill/stroke path reset them.
+      if (poolUsed > 30000 && !environmentCapture && dpr >= 1) trimCovered();
       let lastFill = null, lastStroke = null, lastWidth = 0, lastAlpha = NaN;
       frostDepth = -Infinity;
       for (const rec of active) {
+        if (!rec) continue;
         // Glyphs paint sampled rects, never the polygon path; keep additive state across records without reordering.
         if (rec.matrixGlyph && !rec.line) {
           const composite = rec.matrixGlyphOpacity < 1 ? "source-over" : "lighter";
@@ -2708,6 +2763,7 @@
       releaseGeometry: () => { },
       prepareScene: () => { },
       prepareGeometry: () => true,
+      prepareGeometrySteps: function* () {},
       prepareSteps: function* () { },
       // Canvas has no resident GPU geometry records.
       geometryRecords: function* () { },

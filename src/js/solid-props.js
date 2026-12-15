@@ -26,6 +26,13 @@
       bounds.push(Math.min(vertices[a], vertices[b], vertices[c]), Math.min(vertices[a + 1], vertices[b + 1], vertices[c + 1]), Math.min(vertices[a + 2], vertices[b + 2], vertices[c + 2]),
         Math.max(vertices[a], vertices[b], vertices[c]), Math.max(vertices[a + 1], vertices[b + 1], vertices[c + 1]), Math.max(vertices[a + 2], vertices[b + 2], vertices[c + 2]));
     }
+    // All levels of this tree sort the same triangle centres. Form their keys once,
+    // and share the stable sort workspace down the two disjoint branches.
+    const centres = new Float64Array(order.length * 3), scratch = BL.math.sortScratch(order.length);
+    for (let i = 0; i < centres.length; i++) {
+      const at = (i / 3 | 0) * 6 + i % 3;
+      centres[i] = bounds[at] + bounds[at + 3];
+    }
     const nodes = [];
     const build = (from, to) => {
       const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
@@ -39,8 +46,7 @@
         let axis = 0;
         if (box[4] - box[1] > box[3] - box[0]) axis = 1;
         if (box[5] - box[2] > box[axis + 3] - box[axis]) axis = 2;
-        const sorted = order.slice(from, to).sort((a, b) => bounds[a * 6 + axis] + bounds[a * 6 + axis + 3] - bounds[b * 6 + axis] - bounds[b * 6 + axis + 3]);
-        for (let i = 0; i < sorted.length; i++) order[from + i] = sorted[i];
+        BL.math.sortByKey(order, from, to, centres, 3, axis, scratch);
         const middle = (from + to) >>> 1;
         node.left = build(from, middle); node.right = build(middle, to);
       }

@@ -356,10 +356,9 @@
       g.font = subFont;
       g.fillText(sub, w / 2, 90 + (lines.length - 1) * 44);
     }
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
+    // The finished board is already a texture source. Avoid encoding and decoding it on each visit.
     const m = height / 124, W = w * m, H = h * m, face = { verts: [-W / 2, -H / 2, 0.03, W / 2, -H / 2, 0.03, W / 2, H / 2, 0.03, -W / 2, H / 2, 0.03], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    face.imageSurface = { asset: { width: w, height: h, load: () => image }, rect: [-W / 2, -H / 2, W, H] };
+    face.imageSurface = { fallback: () => canvas, rect: [-W / 2, -H / 2, W, H] };
     const back = bevelBox({ w: W + 0.14, h: H + 0.14, d: 0.08, color: S.back, bevel: 0.03, offset: { z: -0.02 } });
     back.castShadow = false;
     out = { face, back, width: W, height: H };

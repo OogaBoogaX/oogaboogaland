@@ -2637,14 +2637,14 @@
     const { pause } = BL.buildTasks;
     yield* FM.buildSteps(slice);
     for (const read of [...FM.BULK, FM.coreChamber, FM.forgeFire, FM.forgeSign, FM.forgeWave, FM.switchScreens, FM.rebalancerRing, FM.rebalancerFlow, FM.lookoutLamp, FM.galleryCaps, FM.capacitor, FM.cookerPort, FM.forgeShafts, FM.teslaArcs, FM.exitTunnel, BL.kortikModels.station, BL.kortikModels.geometries]) {
-      meshesIn(read(), out);
+      meshesIn(read.steps ? yield* read.steps(slice) : read(), out);
       yield* pause(slice);
     }
     for (const geometry of out) {
       // One upload cannot be cut short, so the hall's rock goes up under the crossing's held frame instead: a stumble
       // in a free walk shows where a held frame a little longer does not. The hangar's door window stays there for the same reason.
       if (geometry.faces.length > WARM_FACES) { out.delete(geometry); continue; }
-      gl.prepareGeometry(geometry);
+      yield* gl.prepareGeometrySteps(geometry, slice);
       yield* pause(slice);
     }
     return null;

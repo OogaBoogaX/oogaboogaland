@@ -1426,6 +1426,22 @@ const visibilityStorageProof = async ({ compact = false, deferred = false } = {}
       lazyContours &&= materializations > 0 && materializations < 20;
       delayed.refresh(); lazyContours &&= delayed.contourScratchClear();
       eager.dispose(); delayed.dispose(); a.dispose(); b.dispose();
+      // A widening rock cut must restore lines before the next 15 Hz contour tick, including a segment
+      // crossing the cap with both ends outside. Compare against the unbounded production filter.
+      camera.position.x = 0;
+      const whole = sight(), bounded = sight(), lines = [];
+      for (let i = 0; i < 64; i++) lines.push(-0.2, 1 + i / 100, 8, 0.2, 1 + i / 100, 8);
+      lines.push(0, -2, 8, 0, 2, 8);
+      const edges = { version: 1, count: lines.length / 6, lines, ownerCapacity: 1 };
+      const band = { left: 0, right: 320, top: 95, bottom: 105, width: 320, height: 200 };
+      const all = whole.update(actor, null, edges, camera, 1.6, 0.25, true, true, 15);
+      const cut = bounded.update(actor, null, edges, camera, 1.6, 0.25, true, true, 15, band);
+      lazyContours &&= all.count === edges.count && cut.count === 1 && cut.sources[0] === 64;
+      band.top = 0;
+      const restored = bounded.update(actor, null, edges, camera, 1.6, 1 / 60, true, true, 15, band);
+      lazyContours &&= restored.count === all.count && restored.ownerAlphas[0] === all.ownerAlphas[0]
+        && all.lines.subarray(0, all.count * 6).every((v, i) => v === restored.lines[i]);
+      whole.dispose(); bounded.dispose();
     }
     return { lazyContours, exact, unchanged, bounded, tightBacking, storage, demand, sharedIdentity, coverAlignment, nearBounds, nearCases, boundaryHits, gridQueries, deferredExact, deferredGrids, deferredFewer, eagerBoundaryBuilds, deferredBoundaryBuilds, deferredRepeatBoundaryBuilds, values, count, bytes, lifecycle: sharedBake && removal && replacement && survivor && released && second.geometryRecords().size === 0 && hiddenTransitions, sharedBake, removal, replacement, survivor, released, hiddenTransitions, hiddenCases, disposed: guides.stats.registered === 0 };
   })()`, context);
@@ -4817,6 +4833,25 @@ const canvasSurfaceCacheChecks = async () => {
   cache.get(a, rec); cache.dispose();
   if (cache.size || cache.pixels || canvases.some(c => c.width || c.height) || canvases.length > 9) failures++;
   record("Canvas surface reuse: unchanged faces reuse exact shaded images, every content/lighting/dimension input invalidates, an oversized surface shades once a frame, and eviction, scene release and disposal bound owned canvases", failures === 0, JSON.stringify({ failures, paints, canvases: canvases.length }));
+  {
+    let count = 0;
+    const room = create(() => count++), dome = geometry(), floor = geometry(), start = canvases.length;
+    dome.imageSurface.canvas = { width: 4096, height: 1024 };
+    floor.imageSurface.canvas = { width: 1920, height: 1920 };
+    for (let frame = 0; frame < 3; frame++) {
+      room.frame();
+      for (let face = 0; face < 68; face++) {
+        room.get(frame === 1 ? floor : dome, rec);
+        room.get(frame === 1 ? dome : floor, rec);
+      }
+    }
+    const reuse = count === 6;
+    floor.imageSurface.version++; room.get(floor, rec);
+    room.release(new Set());
+    record("Canvas surface reuse: interleaved Timechain dome and floor shade once each per frame, track content changes and release both backings",
+      reuse && count === 7 && canvases.length === start + 2 && canvases.slice(start).every(c => !c.width && !c.height), JSON.stringify({ count }));
+    room.dispose();
+  }
   // The curved jumbotron: a 1200x540 board drawn as ten faces a frame, each lit a little differently, under a sun
   // that moves every frame. It shades at most once a frame, and a slot keeps its backing store across repaints.
   const board = create(canvas => { canvas.serial = ++paints; }), slide = geometry();
@@ -5488,6 +5523,17 @@ const characterChecks = async () => {
     return !bytes;
   }).map(c => c.handle);
   record("characters: every Ooga's look passes the Cloud Hopper replay codec, so a record run uploads its ghost (regression: #897)", unreplayable.length === 0, JSON.stringify(unreplayable));
+  {
+    const vox = BL.models.makeVox(), opts = { unit: 0.125, palette: ["#334455", "#cc7722"] };
+    vox.fill(-4, 4, -2, 2, -3, 3, (x, y, z) => (x + y - z) % 5 ? (x + y + z) & 1 : null);
+    const same = () => JSON.stringify(BL.models.voxelGeometry(vox, opts)) ===
+      JSON.stringify(BL.models.voxelGeometry({ each: vox.each, has: vox.has }, opts));
+    const compact = same();
+    vox.set(10000, 0, 1, 0);
+    const sparse = same();
+    vox.set(0.5, 2, 3, 1);
+    record("voxel occupancy: dense, sparse and half-cell models preserve every face, colour and vertex in order", compact && sparse && same());
+  }
   const spare = BL.models.spareMagazine();
   collect(spare.node);
   for (const name of ["jumbotron-font", "jumbotron", "factory-kiosk-core", "factory-kiosk", "factory-models", "kortik-models", "tess"])
@@ -57846,11 +57892,13 @@ const meshIndexChecks = () => {
   const context = { window: { location: { search: "?compactGeometry=1" } }, URLSearchParams, Object };
   runInNewContext(readFileSync(join(root, "src/js/compact-geometry.js"), "utf8"), context);
   const compact = context.window.BL.compactGeometry;
+  context.performance = performance;
+  runInNewContext(readFileSync(join(root, "src/js/build-tasks.js"), "utf8"), context);
   const writers = runInNewContext(`${source.match(/const MESH_WORDS = \d+;/)[0]}
 ${extract("indexArray", "    const meshLayout =")}
 ${extract("buildMeshPart", "    const buildRigPart =")}
 ${extract("buildRigPart", "    const LINE_CORNERS =")}
-({ buildMeshPart, buildRigPart });`, {
+({ buildMeshPart, buildRigPart, meshSteps });`, {
     BL: context.window.BL, meshLayout: () => [],
     makePart: (data, _stride, _layout, _ibo, indices) => ({ data: new Uint8Array(data), indices, count: indices.length })
   });
@@ -57867,7 +57915,12 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
     const ordinary = build();
     for (const input of inputs) compact.pack(input, { immutable: true, renderOnly: true });
     const packed = build(), noLegacy = inputs.every(input => compact.storageOf(input).legacy.size === 0);
-    for (const [mode, parts] of [["ordinary", ordinary], ["compact", packed]]) {
+    // Exhaust the budget at every checkpoint, including both sides of the index width boundary.
+    const steps = writers.meshSteps(inputs[0], null, false, { until: 0, budget: 0 });
+    let result = steps.next(), pauses = 0;
+    while (!result.done) { pauses++; result = steps.next(); }
+    const resumed = result.value(null);
+    for (const [mode, parts] of [["ordinary", ordinary], ["compact", packed], ["resumed", [resumed]]]) {
       for (let i = 0; i < parts.length; i++) {
         const kind = i ? "rig" : "mesh", part = parts[i], expected = ordinary[i];
         const indices = part.indices, restart = indices.BYTES_PER_ELEMENT === 2 ? 65535 : 4294967295;
@@ -57876,7 +57929,7 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
         rows.push({ kind, mode, corners, bytes: indices.BYTES_PER_ELEMENT, last: indices.at(-1), parity, noLegacy,
           valid: indices.BYTES_PER_ELEMENT === bytes && indices.at(-1) === corners - 1
             && indices.every(index => index !== restart) && (kind === "rig" || part.plainCount === indices.length)
-            && parity && noLegacy });
+            && parity && noLegacy && (mode !== "resumed" || pauses > 1 && compact.storageOf(inputs[0]).legacy.size === 0) });
       }
     }
   }

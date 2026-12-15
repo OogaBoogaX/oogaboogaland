@@ -123,6 +123,13 @@
     const rockCorner = (index, x, y, solid) => {
       rockTriangle[index] = x; rockTriangle[index + 1] = y; rockTriangle[index + 2] = solid;
     };
+    // Bounds of the actual cap, including every bisected crossing. Only the rock-only pass clips
+    // outlines here. Keep the exact path for painting after the guides have been computed.
+    const cap = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 };
+    const extendCap = (x, y) => {
+      cap.left = Math.min(cap.left, x); cap.right = Math.max(cap.right, x);
+      cap.top = Math.min(cap.top, y); cap.bottom = Math.max(cap.bottom, y);
+    };
     const capTriangle = () => {
       let count = 0;
       for (let i = 0; i < 3; i++) {
@@ -139,10 +146,12 @@
           else hi = t;
         }
         const t = (lo + hi) / 2, x = rockTriangle[a] + (rockTriangle[b] - rockTriangle[a]) * t, y = rockTriangle[a + 1] + (rockTriangle[b + 1] - rockTriangle[a + 1]) * t;
+        extendCap(x, y);
         if (count++) ctx.lineTo(x, y); else ctx.moveTo(x, y);
       }
       if (count) ctx.closePath();
     };
+    let stoneTop = 0, stoneBottom = 0;
     const updateStone = (materialAt) => {
       textureNext[0] = planeX; textureNext[1] = planeY; textureNext[2] = planeZ;
       textureNext[3] = view[0] * screenW * planeScale; textureNext[4] = view[4] * screenW * planeScale; textureNext[5] = view[8] * screenW * planeScale;
@@ -152,7 +161,13 @@
       const nextTick = Math.floor(glyphTime * GLYPH_RATE), tick = uniformGlyph || textureGlyph ? nextTick : -1, drift = nextTick / GLYPH_RATE * 0.1;
       let changed = glyphMaterial !== textureMaterial || revision !== textureRevision || interiorRevision !== textureInteriorRevision || uniformGlyph !== textureUniformGlyph || tick !== textureTick;
       for (let i = 0; i < 9; i++) if (!(Math.abs(textureNext[i] - textureTransform[i]) < 1e-5)) { changed = true; break; }
-      if (!changed) { state.glyphInterior = textureGlyph; return; }
+      // A partial plain stone cap only samples the rows it covers. Include the filter footprint and
+      // refresh newly exposed rows even if the camera stood still while the rock changed.
+      const crop = !glyphMaterial && !uniformGlyph && !interiorTextureAt && state.partialRock && screenH >= TEXTURE_SIZE;
+      const first = crop ? Math.max(0, Math.floor(cap.top * TEXTURE_SIZE / screenH) - 3) : 0;
+      const end = crop ? Math.min(TEXTURE_SIZE, Math.ceil(cap.bottom * TEXTURE_SIZE / screenH) + 3) : TEXTURE_SIZE;
+      if (!changed && first >= stoneTop && end <= stoneBottom) { state.glyphInterior = textureGlyph; return; }
+      stoneTop = first; stoneBottom = end;
       textureTransform.set(textureNext); textureMaterial = glyphMaterial; textureRevision = revision; textureInteriorRevision = interiorRevision; textureUniformGlyph = uniformGlyph;
       let minimum = 1, maximum = 0;
       // Sample the real near-plane section; grain is a stationary 3D field, not a sliding screen-space wallpaper.
@@ -161,7 +176,7 @@
         textureColumns[n * 3] = textureNext[3] * right; textureColumns[n * 3 + 1] = textureNext[4] * right; textureColumns[n * 3 + 2] = textureNext[5] * right;
         textureRows[n * 3] = textureNext[6] * up; textureRows[n * 3 + 1] = textureNext[7] * up; textureRows[n * 3 + 2] = textureNext[8] * up;
       }
-      for (let y = 0; y < TEXTURE_SIZE; y++) for (let x = 0; x < TEXTURE_SIZE; x++) {
+      for (let y = first; y < end; y++) for (let x = 0; x < TEXTURE_SIZE; x++) {
         const wx = planeX + textureColumns[x * 3] + textureRows[y * 3];
         const wy = planeY + textureColumns[x * 3 + 1] + textureRows[y * 3 + 1];
         const wz = planeZ + textureColumns[x * 3 + 2] + textureRows[y * 3 + 2];
@@ -197,7 +212,9 @@
       state.textureUpdates++;
       if (textureGlyph) state.glyphTextureUpdates++;
     };
-    const drawRock = (camera, solidAt, materialAt) => {
+    const prepareRock = (camera, solidAt) => {
+      mat4.lookAt(view, camera.position, camera.target, camera.up || UP);
+      cap.left = cap.width = cssW; cap.top = cap.height = cssH; cap.bottom = cap.right = 0;
       rockAt = solidAt;
       screenW = cssW; screenH = cssH;
       planeX = camera.position.x - view[2] * camera.near;
@@ -209,6 +226,7 @@
       let count = 0;
       for (let y = 0; y <= rows; y++) for (let x = 0; x <= cols; x++) {
         const solid = +sampleRock(x * dx, y * dy);
+        if (solid) extendCap(x * dx, y * dy);
         rockSamples[y * stride + x] = solid;
         count += solid;
       }
@@ -222,7 +240,13 @@
         // One combined path prevents seams between neighbouring mask triangles.
         for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
           const i = y * stride + x, a = rockSamples[i], b = rockSamples[i + 1], c = rockSamples[i + stride + 1], d = rockSamples[i + stride];
-          if (a && b && c && d) { ctx.rect(x * dx, y * dy, dx, dy); continue; }
+          if (a && b && c && d) {
+            // One rectangle per solid run leaves the same winding at the refined boundary.
+            const start = x;
+            while (x + 1 < cols && rockSamples[y * stride + x + 2] && rockSamples[(y + 1) * stride + x + 2]) x++;
+            ctx.rect(start * dx, y * dy, (x + 1 - start) * dx, dy);
+            continue;
+          }
           if (!(a || b || c || d)) continue;
           rockCorner(0, x * dx, y * dy, a); rockCorner(3, (x + 1) * dx, y * dy, b); rockCorner(6, (x + 1) * dx, (y + 1) * dy, c);
           capTriangle();
@@ -230,14 +254,17 @@
           capTriangle();
         }
       }
-      if (count) {
+      rockAt = null;
+      return cap;
+    };
+    const drawRock = (materialAt) => {
+      if (state.insideRock || state.partialRock) {
         updateStone(materialAt);
         ctx.save();
         ctx.clip();
         ctx.drawImage(stone, 0, 0, screenW, screenH);
         ctx.restore();
       }
-      rockAt = null;
     };
     const ensureBuffers = (w, h) => {
       const nextScale = Math.min(1, 1024 / Math.max(w, h));
@@ -740,14 +767,13 @@
       }
       for (const child of node.children) drawNode(child);
     };
-    const draw = (camera, actor, touchesRock, occluded, solidAt, materialAt, guides = null, dt = 1 / 60, contrast = 0, effect = null, actorVisibleAt = null, actorOutsideCover = false) => {
+    const draw = (camera, actor, touchesRock, occluded, solidAt, materialAt, guides = null, dt = 1 / 60, contrast = 0, effect = null, actorVisibleAt = null, actorOutsideCover = false, preparedCap = null) => {
       state.contrast = cueContrast = Math.max(0, Math.min(1, contrast));
       glyphMaterial = effect;
       if (glyphMaterial) glyphTime = glyphMaterial.time;
       else if (cueContrast > 0) glyphTime += Math.max(0, dt);
       state.glyphInterior = false;
-      state.insideRock = state.partialRock = false;
-      state.rockCoverage = 0;
+      if (!touchesRock) { state.insideRock = state.partialRock = false; state.rockCoverage = 0; }
       state.outlined = false;
       state.faces = 0;
       state.guideLines = 0;
@@ -764,8 +790,10 @@
       ctx.save();
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
-      mat4.lookAt(view, camera.position, camera.target, camera.up || UP);
-      if (touchesRock) drawRock(camera, solidAt, materialAt);
+      if (touchesRock) {
+        if (!preparedCap) prepareRock(camera, solidAt);
+        drawRock(materialAt);
+      } else mat4.lookAt(view, camera.position, camera.target, camera.up || UP);
       const rockOnly = guides?.rockOnly === true;
       const drawCues = !rockOnly || state.insideRock || state.partialRock;
       // A near-plane rock cut re-enables cues only inside that cut; the clear part of the view stays clean.
@@ -827,7 +855,7 @@
       glyphMaterial = textureMaterial = null;
       actorDepth = new Float32Array(0); actorColumns = new Int32Array(0); clipActor = false;
     };
-    return { draw, dispose, state };
+    return { draw, prepareRock, dispose, state };
   };
   BL.cameraCover = { create };
 })();

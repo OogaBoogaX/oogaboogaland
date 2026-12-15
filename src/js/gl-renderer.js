@@ -3505,12 +3505,16 @@ void main() {
       if (extra) layout.push([extra[0], extra[1], gl.FLOAT, false, MESH_WORDS * 4]);
       return layout;
     };
-    const buildMeshPart = (geometry, ibo, dataOnly = false) => {
+    const buildMeshPart = (geometry, ibo, dataOnly = false) => meshSteps(geometry, ibo, dataOnly, null).next().value;
+    // Keep only private CPU data across a pause. A cancelled approach owns no GL objects, and a draw
+    // that reaches this geometry meanwhile can build its record normally.
+    const meshSteps = function* (geometry, ibo, dataOnly, slice) {
       const { verts, faces } = geometry;
       const cursor = geometry.compactGeometry ? BL.compactGeometry.createCursor(geometry) : null;
       const readFace = index => cursor ? BL.compactGeometry.readFace(geometry, index, cursor) : faces[index];
       let triCount = 0, corners = 0;
       for (let index = 0; index < faces.length; index++) {
+        if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
         const f = readFace(index);
         if (f.i.length > 2) { triCount += f.i.length - 2; corners += f.i.length; }
       }
@@ -3538,6 +3542,7 @@ void main() {
       // taking the direction out of their canopy instead of their own facing.
       const given = geometry.normals || null;
       if (smooth) for (let index = 0; index < faces.length; index++) {
+        if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
         const f = readFace(index);
         let nx = 0, ny = 0, nz = 0;
         for (let k = 0, m = f.i.length; k < m; k++) {
@@ -3608,7 +3613,17 @@ void main() {
         const first = o / stride;
         // The mirror program reads this material slot as a reflection weight on glossy sheets.
         const material = geometry.gloss ? (f.glossScale ?? 1) : e;
-        for (const idx of f.i) put(idx, nx, ny, nz, f.color, material);
+        if (!smooth && !given && !source) {
+          // Flat corners share the exact packed normal, color and material. Quantize just once per face.
+          const start = o;
+          put(f.i[0], nx, ny, nz, f.color, material);
+          for (let k = 1; k < f.i.length; k++) {
+            const b = f.i[k] * 3;
+            floats[o] = verts[b]; floats[o + 1] = verts[b + 1]; floats[o + 2] = verts[b + 2];
+            words[o + 3] = words[start + 3]; words[o + 4] = words[start + 4]; words[o + 5] = words[start + 5];
+            o += stride;
+          }
+        } else for (const idx of f.i) put(idx, nx, ny, nz, f.color, material);
         for (let k = 1; k < f.i.length - 1; k++) {
           indices[n++] = first;
           indices[n++] = first + k;
@@ -3620,20 +3635,32 @@ void main() {
       const special = (f) => f.water || f.lake || f.matrixCave || f.matrixLocalGlyphSurface || f.matrixWorldGlyphSurface || f.matrixPermanentFallback;
       let plainCount = 0, plainGlass = !!geometry.glass;
       if (dataOnly || geometry.glass || geometry.glassOpacity || geometry.matrixGlyph || geometry.matrixRevealBacking) {
-        for (let index = 0; index < faces.length; index++) { const f = readFace(index); if (plainGlass && special(f)) plainGlass = false; writeFace(f); }
+        for (let index = 0; index < faces.length; index++) {
+          if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
+          const f = readFace(index); if (plainGlass && special(f)) plainGlass = false; writeFace(f);
+        }
       } else {
-        for (let index = 0; index < faces.length; index++) { const f = readFace(index); if (!special(f)) writeFace(f); }
+        for (let index = 0; index < faces.length; index++) {
+          if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
+          const f = readFace(index); if (!special(f)) writeFace(f);
+        }
         plainCount = n;
-        for (let index = 0; index < faces.length; index++) { const f = readFace(index); if (special(f)) writeFace(f); }
+        for (let index = 0; index < faces.length; index++) {
+          if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
+          const f = readFace(index); if (special(f)) writeFace(f);
+        }
       }
       if (dataOnly) return { data: words, indices, voxel: gridded ? voxel : null };
-      const part = makePart(out, stride * 4, meshLayout(source ? [9, 3] : null), ibo, indices);
-      part.voxel = gridded ? voxel : null;
-      part.plainCount = plainCount;
-      // Glass with no such face: the plain variant can shade it too, whole and in its own order (`drawGlass`).
-      part.plainGlass = plainGlass;
-      if (dynamic) part.dynamic = { floats, words, cornerOf, smooth, stride, revision: geometry.revision };
-      return part;
+      const upload = (buffer) => {
+        const part = makePart(out, stride * 4, meshLayout(source ? [9, 3] : null), buffer, indices);
+        part.voxel = gridded ? voxel : null;
+        part.plainCount = plainCount;
+        // Glass with no such face: the plain variant can shade it too, whole and in its own order (`drawGlass`).
+        part.plainGlass = plainGlass;
+        if (dynamic) part.dynamic = { floats, words, cornerOf, smooth, stride, revision: geometry.revision };
+        return part;
+      };
+      return slice ? upload : upload(ibo);
     };
     // A dynamic geometry whose `revision` moved: its positions and vertex normals rewritten into its buffer, nothing allocated.
     const refreshDynamic = (rec) => {
@@ -3710,11 +3737,11 @@ void main() {
       part.width = geometry.lineWidth || 1.5;
       return part;
     };
-    const recordFor = (geometry) => {
+    const recordFor = (geometry, upload = null) => {
       let rec = records.get(geometry);
       if (!rec) {
         const ibo = gl.createBuffer();
-        rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
+        rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: upload ? upload(ibo) : geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
         records.set(geometry, rec);
       }
       return rec;
@@ -3795,21 +3822,29 @@ void main() {
         s[j * 4 + k] = t;
       }
     };
-    // Shadow and mirror draw every instance of a record; one wholly outside that pass's clip volume skips the
-    // draw call, partial records draw in full.
+    // Reject whole records outside this light. For large shared meshes in the hub,
+    // keep a visibility bit per instance so a partial record can draw in runs.
     const markLightVisible = () => {
       for (let i = 0; i < activeRecords.length; i++) {
         const rec = activeRecords[i];
         if (rec.geometry.castShadow === false || !rec.viewCount) { rec.lightVisible = false; continue; }
         const sphere = rec.batch && rec.batch.cullSphere;
         let visible = rec.batch ? !sphere || sphereInFrustum(sphere[0], sphere[1], sphere[2], sphere[3] + CULL_MARGIN, LIGHT_FRUSTUM) : false;
-        for (let k = 0; !rec.batch && !visible && k < rec.viewCount; k++) {
+        // A shared body part may have one caster on the island and dozens beyond the light.
+        // Keep its instance order for all passes. Draw just the runs in the light's frustum.
+        const trim = trimPassInstances && !rec.batch && rec.viewCount > 1 && rec.mesh?.count >= 384 &&
+          !rec.geometry.meshRig && !rec.geometry.projective && !rec.geometry.imageSurface;
+        rec.trimShadow = trim;
+        if (trim && (!rec.lightMask || rec.lightMask.length < rec.viewCount)) rec.lightMask = new Uint8Array(rec.viewCount * 2);
+        for (let k = 0; !rec.batch && (trim || !visible) && k < rec.viewCount; k++) {
           const node = rec.nodes[k], o = k * 4;
           // A marked prop's true physical bound may fall wholly outside the shadow volume even while the
           // camera's extra one-metre cull margin overlaps it. Keep unmarked/rig/cloud bounds unchanged.
-          visible = screenCullable(node) && !node.matrixCloud
+          const keep = screenCullable(node) && !node.matrixCloud
             ? sphereInFrustum(rec.spheres[o],rec.spheres[o+1],rec.spheres[o+2],Math.min(rec.spheres[o+3],physicalRadius(node.geometry,node.world,0,false)),LIGHT_FRUSTUM)
             : slotInFrustum(rec.spheres,o,LIGHT_FRUSTUM);
+          if (trim) rec.lightMask[k] = keep;
+          if (keep) visible = true;
         }
         rec.lightVisible = visible;
       }
@@ -3841,7 +3876,7 @@ void main() {
     };
     // A long wall, flat floor or rail has a loose enclosing sphere. Project its three
     // transformed half-axes onto each capture plane to bound the rigid mesh exactly.
-    let tightStaticBounds = false;
+    let tightStaticBounds = false, trimPassInstances = false;
     const boxInView = (rec, index, planes) => {
       let w, hx, hy, hz;
       const o = index * 4, x = rec.spheres[o], y = rec.spheres[o+1], z = rec.spheres[o+2];
@@ -5052,18 +5087,19 @@ uniform float uDiffuseFloor;`)
       return (radius >= minimum || rec.geometry.characterPart === true || cameraFeedCapture && rec.geometry.cameraFeedKeep
         || cameraFeedRoom && rec.geometry.architectRoom) && sphereInFrustum(x, y, z, radius + CULL_MARGIN, MIRROR_FRUSTUM);
     };
-    const drawCaptureRuns = (part, rec, first, count, instances, fullDetail=false) => {
+    const drawCaptureRuns = (part, rec, first, count, instances, mask) => {
       let shifted = false;
       try {
         let start = -1;
         for (let i = 0; i <= instances; i++) {
-          const visible = i < instances && (fullDetail ? rec.mirrorMask[i] : captureInstanceVisible(rec, i));
+          const visible = i < instances && (mask ? mask[i] : captureInstanceVisible(rec, i));
           if (visible && start < 0) start = i;
           if (!visible && start >= 0) {
             if (start) {
               bindInstanceAttribs(rec.instanceBuffer, rec.instanceFirst + start, false);
               shifted = true;
             }
+            if (mask && mask === rec.lightMask) shadowDraws++;
             drawPart(part, first, count, i - start);
             start = -1;
           }
@@ -5154,7 +5190,7 @@ uniform float uDiffuseFloor;`)
           program.objectClip = objectClip;
         }
         if (rigMode && kind === "mesh") applyRig(program, rec, useProgram === "shadow" ? 2 : cull ? 1 : 3);
-        if (useProgram === "shadow") shadowDraws++;
+        if (useProgram === "shadow" && !rec.trimShadow) shadowDraws++;
         if (useProgram === "shadow" && g.imageSurface?.atlas) {
           // Ordinary shadow bytes stay unchanged. Only silhouette cards need their alpha-tested shadow shader.
           const p = programs.foliageShadow;
@@ -5356,9 +5392,10 @@ uniform float uDiffuseFloor;`)
           gl.polygonOffset(0, -4);
         }
         const trim = excludeMirror && !cull && rec.trimMirror && n > 1;
-        if (reducedCapture || trim) {
+        const trimLight = useProgram === "shadow" && rec.trimShadow;
+        if (reducedCapture || trim || trimLight) {
           gl.bindVertexArray(part.vao);
-          drawCaptureRuns(part, rec, first, count, n,!reducedCapture);
+          drawCaptureRuns(part, rec, first, count, n, trimLight ? rec.lightMask : trim ? rec.mirrorMask : null);
           if (offset) gl.disable(gl.POLYGON_OFFSET_FILL);
           continue;
         }
@@ -5395,7 +5432,7 @@ uniform float uDiffuseFloor;`)
       if (target !== mirror) ensureReflectorTarget(target);
       else if (!cube) ensureMirrorTarget();
       extractFrustum(mirrorViewProj, MIRROR_FRUSTUM);
-      markMirrorVisible(qualityName === "high" && target.record?.geometry.trimReflectionInstances && !cameraFeedCapture);
+      markMirrorVisible(qualityName === "high" && (target.record?.geometry.trimReflectionInstances || trimPassInstances && target === mirror) && !cameraFeedCapture);
       // Every reflector shows in a reflection as its plain glass, but the one being captured.
       reflectorPass = target.record;
       const pg = programs;
@@ -6014,6 +6051,7 @@ uniform float uDiffuseFloor;`)
       shadowFrame++;
       stableCasters=opts.stableShadowCasters===true;
       tightStaticBounds=opts.tightStaticBounds===true;
+      trimPassInstances = opts.trimPassInstances === true;
       fogCull = opts.fogCull === true && fog && fogFar > fogNear && !projection ? fogFar : Infinity;
       fogEye[0] = camera.position.x; fogEye[1] = camera.position.y; fogEye[2] = camera.position.z;
       scopedView = !!opts.viewRoots;
@@ -6760,6 +6798,16 @@ uniform float uDiffuseFloor;`)
           gl.activeTexture(gl.TEXTURE0);
         }
         return true;
+      },
+      prepareGeometrySteps: function* (geometry, slice) {
+        if (lost || !pollPrograms() || records.has(geometry)) return;
+        if (!slice || geometry.dynamic || geometry.meshRig || geometry.faces.length < 1024) {
+          recordFor(geometry);
+          return;
+        }
+        const upload = yield* meshSteps(geometry, null, false, slice);
+        yield* BL.buildTasks.pause(slice);
+        if (!lost && pollPrograms()) recordFor(geometry, upload);
       },
       // A scene entering in slices (a released hub's return) builds here, a slice at a time, the meshes its first frame
       // would otherwise build all at once: every shown node's own mesh (with each of a foliage mesh's levels of detail,

@@ -229,13 +229,16 @@
     for (let i = 0; i < count; i++) geo.lines.push({ i: [idx[i], idx[(i + 1) % idx.length]], color: rgb, emissive });
     return geo;
   };
-  const merge = (...geos) => {
+  const mergeTarget = (geos) => {
     const out = geometry();
     // One grid survives a merge when every voxel part shares its unit; the renderer checks each face against it.
     const voxel = geos.find((geo) => geo.voxel)?.voxel;
     if (voxel && geos.every((geo) => !geo.voxel || geo.voxel[0] === voxel[0])) out.voxel = voxel;
-    for (const geo of geos) {
-      const shift = out.verts.length / 3;
+    return out;
+  };
+  const appendParts = (out, geos, begin, end) => {
+    for (let p = begin; p < end; p++) {
+      const geo = geos[p], shift = out.verts.length / 3;
       // Index walk, not a spread: a large geometry would overflow the stack.
       const v = geo.verts;
       for (let i = 0; i < v.length; i++) out.verts.push(v[i]);
@@ -246,6 +249,17 @@
         out.faces.push({ ...f, i: f.i.map((i) => i + shift) });
       }
       for (const l of geo.lines) out.lines.push({ ...l, i: l.i.map((i) => i + shift) });
+    }
+    return out;
+  };
+  const merge = (...geos) => appendParts(mergeTarget(geos), geos, 0, geos.length);
+  // Large assemblies can exhaust a frame just copying the parts. Preserve face and vertex order.
+  const mergeSteps = function* (geos, slice) {
+    const out = mergeTarget(geos);
+    if (!slice) return appendParts(out, geos, 0, geos.length);
+    for (let i = 0; i < geos.length; i += 16) {
+      appendParts(out, geos, i, Math.min(i + 16, geos.length));
+      yield* BL.buildTasks.pause(slice);
     }
     return out;
   };
@@ -531,6 +545,31 @@
       }
     }
   };
+  // Keep the public string keys (including half cells) used by character hooks. For a compact
+  // integer model, one dense occupancy byte replaces six string lookups per cell while meshing.
+  const meshCells = (vox, emit) => {
+    const size = vox.map?.size;
+    if (!(size >= 128 && size <= 65536)) return voxelFaces(fn => vox.each(fn), vox.has, emit);
+    const cells = new Int32Array(size * 3), colors = new Array(size);
+    let n = 0, lx = Infinity, ly = Infinity, lz = Infinity, hx = -Infinity, hy = -Infinity, hz = -Infinity;
+    vox.each((x, y, z, c) => {
+      if (n < 0) return;
+      if (x !== (x | 0) || y !== (y | 0) || z !== (z | 0)) { n = -1; return; }
+      cells[n * 3] = x; cells[n * 3 + 1] = y; cells[n * 3 + 2] = z; colors[n++] = c;
+      lx = Math.min(lx, x); ly = Math.min(ly, y); lz = Math.min(lz, z);
+      hx = Math.max(hx, x); hy = Math.max(hy, y); hz = Math.max(hz, z);
+    });
+    // A border of empty cells keeps neighbour indices in range. Sparse or fractional
+    // geometry uses its original lookup with exactly the same iteration order.
+    const sy = hz - lz + 3, sx = sy * (hy - ly + 3), volume = sx * (hx - lx + 3);
+    if (n !== size || volume > 16 * size) return voxelFaces(fn => vox.each(fn), vox.has, emit);
+    const occupied = new Uint8Array(volume);
+    const at = (x, y, z) => (x - lx + 1) * sx + (y - ly + 1) * sy + z - lz + 1;
+    for (let i = 0; i < cells.length; i += 3) occupied[at(cells[i], cells[i + 1], cells[i + 2])] = 1;
+    voxelFaces(fn => {
+      for (let i = 0; i < n; i++) fn(cells[i * 3], cells[i * 3 + 1], cells[i * 3 + 2], colors[i]);
+    }, (x, y, z) => occupied[at(x, y, z)], emit);
+  };
   const voxelGeometry = (vox, { unit, palette, origin = { x: 0, y: 0, z: 0 }, emissive = {}, rects = false }) => {
     const geo = geometry();
     geo.voxel = new Float32Array([unit, origin.x, origin.y, origin.z]);
@@ -545,7 +584,7 @@
       face(geo, [n, n + 1, n + 2, n + 3], rgb[c], { emissive: emissive[c] || 0 });
     };
     if (rects) gridRects(vox, quad);
-    else voxelFaces((fn) => vox.each(fn), vox.has, emit);
+    else meshCells(vox, emit);
     return geo;
   };
   // voxelGeometry's run-merged faces a slice at a time (`voxelFacesSteps`), the same geometry.
@@ -2784,11 +2823,14 @@
     });
     return lathe({ profile: points, segments, color, emissive });
   };
-  const shaded = (round, flat = []) => {
-    const g = merge(...round);
+  const shadeParts = (g, flat) => {
     g.smooth = true;
     if (flat.length) BL.hubModels.flatInto(g, ...flat);
     return g;
+  };
+  const shaded = (round, flat = []) => shadeParts(merge(...round), flat);
+  const shadedSteps = function* (round, flat, slice) {
+    return shadeParts(yield* mergeSteps(round, slice), flat);
   };
   // A ring of round section: `R` to the middle of the tube, `r` its thickness, lying flat about +y.
   const torus = (R, r, color, emissive = 0, segments = 20, sides = 8) => lathe({
@@ -3058,5 +3100,5 @@
     for (const geo of set) if (geo.foliageLods?.owner === geo) { set.add(geo.foliageLods.medium); set.add(geo.foliageLods.far); }
     return set;
   };
-  BL.models = { cloneArticulated, STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, track, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, QUAD_GAIT, poseQuadruped, templateFor, forgetBaked: (name) => cavemen.delete(name + "\0baked"), templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
+  BL.models = { cloneArticulated, STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, shadedSteps, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, mergeSteps, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, track, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, QUAD_GAIT, poseQuadruped, templateFor, forgetBaked: (name) => cavemen.delete(name + "\0baked"), templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
 })();

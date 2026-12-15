@@ -8,6 +8,8 @@
     const owners = [], ownerProviders = [], retainedOwners = [];
     let ownerStates = new Uint8Array(0), ownerSlots = new Uint32Array(0), ownerViews = new Uint8Array(0);
     let ownerPhases = new Float64Array(0), ownerAlphas = new Float32Array(0), ownerTargets = new Float32Array(0), ownerDistances = new Float64Array(0), ownerSeen = new Uint8Array(0);
+    // Index only the expensive contours cut by the cap. Small props keep their complete outlines.
+    let ownerEdges = new Uint32Array(0), skipped = new Uint32Array(0), skipCount = 0;
     const observer = new Float64Array(22), previous = new Float64Array(22), view = BL.math.mat4.create(), worldUp = { x: 0, y: 1, z: 0 }, eye = { x: 0, y: 0, z: 0 };
     previous.fill(NaN);
     const output = { lines, kinds, sources, alphas, owners, ownerProviders, ownerStates, ownerAlphas, ownerTargets, ownerDistances, ownerViews, retainedOwners, retainedCount: 0, ownerCount: 0, providerCount: 0, objectsEnabled: true, rockOnly: false, capacity: 0, ownerCapacity: 0, structureSourceCount: 0, bufferGrowths: 0, fading: 0, fadeSeconds: FADE_SECONDS, fadeStart: FADE_START, count: 0, kind: "perception", index: -1, basement: false, structureCount: 0, objectCount: 0, rays: 0, actorRays: 0, updates: 0, observer, radius: RADIUS, observerPixels: OBSERVER_PIXELS, edgeStep: EDGE_STEP };
@@ -26,6 +28,7 @@
       const capacity = Math.max(32, wanted, owners.length * 2);
       while (owners.length < capacity) { owners.push(null); ownerProviders.push(null); retainedOwners.push(null); }
       output.ownerStates = ownerStates = grow(ownerStates, capacity); output.ownerViews = ownerViews = grow(ownerViews, capacity);
+      ownerEdges = grow(ownerEdges, capacity);
       ownerPhases = grow(ownerPhases, capacity); ownerSeen = grow(ownerSeen, capacity);
       output.ownerAlphas = ownerAlphas = grow(ownerAlphas, capacity); output.ownerTargets = ownerTargets = grow(ownerTargets, capacity);
       output.ownerDistances = ownerDistances = grow(ownerDistances, capacity); output.ownerCapacity = capacity; output.bufferGrowths++;
@@ -92,7 +95,7 @@
     };
     const perceiveObjects = (source) => {
       const registry = source && source.nearOwners, count = source ? registry ? source.nearCount : source.count : 0;
-      ownerSeen.fill(0); ownerDistances.fill(Infinity);
+      ownerSeen.fill(0); ownerDistances.fill(Infinity); ownerEdges.fill(0);
       pruneOwners(source);
       for (let n = 0; n < count; n++) {
         const owner = registry ? registry[n] : source.owners ? source.owners[n] : source;
@@ -126,6 +129,7 @@
         while (slot < output.ownerCount && owners[slot] !== owner) slot++;
         ownerSlots[n] = slot;
         if (slot === output.ownerCount) continue;
+        ownerEdges[slot]++;
         const v = source.lines, at = n * 6, ax = v[at], ay = v[at + 1], az = v[at + 2], dx = v[at + 3] - ax, dy = v[at + 4] - ay, dz = v[at + 5] - az;
         if (!registry && !ownerDistance) {
           const span2 = dx * dx + dy * dy + dz * dz;
@@ -187,7 +191,33 @@
       alphas[output.count] = kind ? ownerAlphas[ownerSlots[source]] : 1; kinds[output.count++] = kind;
       if (kind) output.objectCount++; else output.structureCount++;
     };
-    const filter = (source, kind) => {
+    // Reject whole lines only. The projection of a segment in front of the near plane lies between
+    // its projected ends. Padding covers the stroke, raster rounding and Float32 endpoint storage.
+    let left = 0, right = 0, top = 0, bottom = 0;
+    const setCap = (cap, pad) => {
+      const unit = 2 * tanY / cap.height;
+      left = (cap.left - cap.width / 2 - pad) * unit; right = (cap.right - cap.width / 2 + pad) * unit;
+      bottom = (cap.height / 2 - cap.bottom - pad) * unit; top = (cap.height / 2 - cap.top + pad) * unit;
+    };
+    const outside = (x, y, z, bx, by, bz) => z > observer[17] && bz > observer[17] &&
+      (y > top * z && by > top * bz || y < bottom * z && by < bottom * bz
+      || x < left * z && bx < left * bz || x > right * z && bx > right * bz);
+    // The camera can move between contour updates. Recheck the skipped source lines in the new view
+    // with a smaller guard band. If one could now show, rebuild immediately, before painting.
+    const needsContours = (source, cap) => {
+      if (!skipCount) return false;
+      if (!cap || source.version !== lastObjects) return true;
+      setCap(cap, 3);
+      const v = source.lines;
+      for (let i = 0; i < skipCount; i++) {
+        const n = skipped[i], x = v[n] - ox, y = v[n + 1] - oy, z = v[n + 2] - oz;
+        const a = v[n + 3] - ox, b = v[n + 4] - oy, c = v[n + 5] - oz;
+        if (!outside(view[0]*x + view[4]*y + view[8]*z, view[1]*x + view[5]*y + view[9]*z, -(view[2]*x + view[6]*y + view[10]*z),
+          view[0]*a + view[4]*b + view[8]*c, view[1]*a + view[5]*b + view[9]*c, -(view[2]*a + view[6]*b + view[10]*c))) return true;
+      }
+      return false;
+    };
+    const filter = (source, kind, cap = null) => {
       if (!source) return;
       const v = source.lines;
       for (let n = 0; n < source.count * 6; n += 6) {
@@ -198,6 +228,7 @@
         const x = ax - ox, y = ay - oy, z = az - oz;
         const cx = x * observer[3] + y * observer[4] + z * observer[5], cy = x * observer[6] + y * observer[7] + z * observer[8], cz = x * observer[9] + y * observer[10] + z * observer[11];
         const ex = cx + dx * observer[3] + dy * observer[4] + dz * observer[5], ey = cy + dx * observer[6] + dy * observer[7] + dz * observer[8], ez = cz + dx * observer[9] + dy * observer[10] + dz * observer[11];
+        if (cap && ownerEdges[slot] >= 64 && outside(cx, cy, cz, ex, ey, ez)) { skipped[skipCount++] = n; continue; }
         const sx = ax - observer[0], sy = ay - observer[1], sz = az - observer[2], span2 = dx * dx + dy * dy + dz * dz, middle = sx * dx + sy * dy + sz * dz;
         const discriminant = middle * middle - span2 * (sx * sx + sy * sy + sz * sz - RADIUS * RADIUS);
         if (span2 < 1e-12 || !kind && discriminant <= 0) continue;
@@ -238,11 +269,11 @@
     let sinceCompute = Infinity;
     // `recomputeHz` throttles motion-driven recomputes to that many a second of game time; 0 (the default,
     // and what every direct caller gets) recomputes on every change, as the checks expect.
-    const update = (cave, structure, objects, camera, aspect, dt = 0, objectsEnabled = true, rockOnly = false, recomputeHz = 0) => {
+    const update = (cave, structure, objects, camera, aspect, dt = 0, objectsEnabled = true, rockOnly = false, recomputeHz = 0, cap = null) => {
       actor = cave;
       output.objectsEnabled = objectsEnabled;
       output.rockOnly = rockOnly;
-      if (!actor) { output.count = output.structureCount = output.objectCount = 0; clearOwners(); lastActor = null; return output; }
+      if (!actor) { skipCount = 0; output.count = output.structureCount = output.objectCount = 0; clearOwners(); lastActor = null; return output; }
       reserve(objects, structure);
       if (actor !== lastActor) clearOwners();
       const p = camera.position, center = cave.root.position;
@@ -267,6 +298,8 @@
       // move alone recomputes them at most RECOMPUTE_HZ times a second of game time; anything else at once.
       sinceCompute += Math.max(0, dt);
       if (changed && !versionChanged && recomputeHz > 0 && sinceCompute < 1 / recomputeHz) changed = false;
+      if (!rockOnly || !cap?.height || !cap.width) cap = null;
+      if (!changed && needsContours(objects, cap)) changed = true;
       if (!changed) { if (objectsEnabled && output.fading) advanceFades(dt); return output; }
       sinceCompute = 0;
       // A clear view and a throttled frame need no new object contours. Materialize only for this recompute,
@@ -282,7 +315,12 @@
         for (let n = 0; n < output.retainedCount; n++) retainedOwners[n] = null;
         output.retainedCount = output.providerCount = output.fading = 0;
       }
-      if (objectsEnabled) { filter(structure, 0); filter(objects, 1); }
+      skipCount = 0;
+      if (cap) {
+        if (skipped.length < objects.count) skipped = new Uint32Array(ownerSlots.length);
+        setCap(cap, 3 + cap.height * 0.005);
+      }
+      if (objectsEnabled) { filter(structure, 0); filter(objects, 1, cap); }
       output.updates++;
       return output;
     };
