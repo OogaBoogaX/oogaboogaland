@@ -230,7 +230,8 @@ ride, a mask to breathe through). On a plain-data Ooga they add nothing to see.
 `pixieDust: true` has small soft orbs of light rise round the Ooga from the ground to its waist, for an Ooga baked
 from its player's own repository (section 10); the intake does not take it in a cast file yet. A
 flame that burns is custom code: build each tongue of flame as a node of its own, its foot
-at the node's origin, and list the nodes as `k.parts.torch` (section 5).
+at the node's origin, and list the nodes as `k.parts.torch` (section 5). A circle laid flat on
+the ground under the Ooga turns slowly when its node is `k.parts.sigil`.
 
 A value outside these sends the file to custom review even though it holds no code.
 `npm run character:check` says so and names the field.

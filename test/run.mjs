@@ -33592,7 +33592,7 @@ scene("hub", { label: "entry failure", query: "hubcache=release", steps: [{ name
   await hubEntryFailure(b, "first");
 } }] });
 scene("hub", { label: "kept entry failure", query: "hubcache=keep", steps: [{ name: "hub kept entry failure", why: "regression: a kept hub resumes inside the first entry slice, where an error repeated the swap instead of offering Reload", run: b => hubEntryFailure(b, "resume") }] });
-scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "hub black loading", why: "rule: build and entry holds stay opaque black without spinner graphics, including instant crossings", run: async (b) => {
+scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "hub black loading", why: "regression: the startup curtain flashed over long scene changes, including landings in Valhodl", run: async (b) => {
   const rows = await b.evaluate(`(async () => {
     const B = __ooga, L = BL.scenes.lab, canvas = document.getElementById("overlay"), ctx = canvas.getContext("2d");
     const saved = { build: L.buildSteps, enter: L.enterSteps, clear: ctx.clearRect, fill: ctx.fillRect, arc: ctx.arc };
@@ -33604,6 +33604,7 @@ scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "
       if (a && x === 0 && y === 0 && w === canvas.clientWidth && h === canvas.clientHeight) {
         a.frames++; a.opaque = this.globalAlpha === 1 && this.fillStyle === "#000000"; a.clear = null;
         if (a.opaque) a.black++;
+        a.curtain ||= !!document.getElementById("curtain");
       }
       return saved.fill.call(this, x, y, w, h);
     };
@@ -33629,9 +33630,9 @@ scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "
       if (!condition()) throw new Error("spinner hold did not settle");
     };
     const sample = label => {
-      S.audit = { frames: 0, black: 0, clears: 0, arcs: 0, covered: true, bounded: true, blackIntact: true };
+      S.audit = { frames: 0, black: 0, curtain: false, clears: 0, arcs: 0, covered: true, bounded: true, blackIntact: true };
       B.advance(2.8, 1 / 60);
-      rows.push({ label, ...S.audit, clear: undefined, scene: B.scene, fade: B.fade, art: !!document.querySelector("#curtain:not([data-open]) .curtain-label") });
+      rows.push({ label, ...S.audit, clear: undefined, scene: B.scene, fade: B.fade });
       S.audit = null;
     };
     try {
@@ -33656,8 +33657,8 @@ scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "
       ctx.clearRect = saved.clear; ctx.fillRect = saved.fill; ctx.arc = saved.arc;
     }
   })()`);
-  record("hub loading: long crossings reuse the original artwork and clear it on both landings",
-    rows.length === 4 && rows.every(row => row.art && (!row.label.endsWith("enter") || row.cleared)), JSON.stringify(rows));
+  record("hub loading: the startup curtain stays off every frame of long crossings and both landings",
+    rows.length === 4 && rows.every(row => !row.curtain && (!row.label.endsWith("enter") || row.cleared)), JSON.stringify(rows));
   record("hub loading: repeated build and entry holds are opaque black with no spinner, for regular and instant crossings",
     rows.length === 4 && rows.every(row => row.frames > 100 && row.arcs === 0 && row.black === row.frames
       && row.fade === (row.label.startsWith("instant") ? 0 : 1)), JSON.stringify(rows));

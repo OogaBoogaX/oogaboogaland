@@ -169,20 +169,6 @@
   const pulse = BL.worldPulse.create($("block-occasion"), reduced);
   const arrival = BL.islandArrival.create(world, params, DEBUG, reduced);
   const rehearsal = DEBUG ? Number(params.get("rehearsal")) : 0;
-  let crossingCurtain = false;
-  // Reuse the original artwork after a sustained opaque hold. Short doorway
-  // crossings stay instantaneous and recovery controls always take precedence.
-  const coverCrossing = () => {
-    const held = transition && !transition.entryFailed && transition.out &&
-      (transition.instant || fade === 1) && transition.held > .4;
-    if (held && !crossingCurtain && !curtain.isConnected) {
-      delete curtain.dataset.open;
-      $("stage").appendChild(curtain);
-      crossingCurtain = true;
-    } else if (!held && crossingCurtain) {
-      curtain.remove(); crossingCurtain = false;
-    }
-  };
   const debugMagazines = DEBUG ? (params.get("mag") === "2" ? 2 : params.get("mag") === "1" ? 1 : 0) : 0;
   world.magazine = { owned: debugMagazines > 0, count: debugMagazines, ammo: debugMagazines ? 30 : 0, carrier: null };
 
@@ -333,7 +319,7 @@
     // settles, whatever the old scene's last frames report (outdoor-scope.js `hold`); the next scene reports after.
     window.BL.outdoorScope.hold(true);
     controlsHelp.close();
-    transition = { next, place, out: true, t: 0, held: 0, instant, ready: true, redirect: null, failed: null, controller: new AbortController() };
+    transition = { next, place, out: true, t: 0, instant, ready: true, redirect: null, failed: null, controller: new AbortController() };
     if (next.prepare) {
       try { settle(transition, models.withScope(next.id, () => next.prepare(place, { ...ctx, signal: transition.controller.signal }, next.id))); }
       catch (error) { transition.failed = error; }
@@ -517,7 +503,7 @@
     // a way out, with honest wording: an entry error says nothing about whether the deployment changed.
     active = null;
     window.BL.net.leaveCabinet();
-    if (t) t.entering = t.building = t.entryFailed = true;
+    if (t) t.entering = t.building = true;
     visitController?.abort();
     holdInput(true);
     window.BL.hud.offerReload("Ooga Booga Land could not be opened");
@@ -618,8 +604,6 @@
     const failed = transition.failed;
     transition.controller.abort();
     transition = null;
-    // The last enter slice can finish between display frames.
-    if (crossingCurtain) coverCrossing();
     window.BL.outdoorScope.hold(false);
     if (active) holdInput(false);
     if (failed) cabinetView.failed();
@@ -628,14 +612,11 @@
   };
   const stepTransition = (dt) => {
     // A scene entering in slices carries the transition on when its last slice is done (`swap`'s `done`).
-    if (transition.entering) {
-      if (fade === 1 || transition.instant) transition.held += dt;
-      return;
-    }
+    if (transition.entering) return;
     // Instant crossings skip the fade ramp. The departing scene can keep updating,
     // but drawFade covers preparation and sliced entry with an opaque black hold.
     if (transition.instant) {
-      if (!transition.ready || !buildLanding(transition)) { transition.held += dt; return; }
+      if (!transition.ready || !buildLanding(transition)) return;
       const arrive = () => { settled(); fade = 0; };
       if (transition.failed) abandon();
       else { const { next, place } = landing(transition); if (!swap(next, place, arrive)) return; }
@@ -645,7 +626,6 @@
     transition.t += dt;
     if (transition.out) {
       fade = Math.min(1, transition.t / FADE);
-      if (fade === 1) transition.held += dt;
       if (fade < 1 || !transition.ready || !buildLanding(transition)) return;
       const t = transition, fadeIn = () => { t.out = false; t.t = 0; };
       if (transition.failed) abandon();
@@ -657,7 +637,6 @@
     if (fade === 0) settled();
   };
   // Fills in CSS pixels (clientWidth/clientHeight, cached above), not backing-store pixels.
-  // The fade paints black; coverCrossing puts the loading curtain over a sustained hold.
   const drawFade = () => {
     overlayCtx.globalAlpha = transition && transition.instant && (!transition.ready || transition.entering) ? 1 : fade;
     overlayCtx.fillStyle = "#000000";
@@ -756,7 +735,6 @@
       if (arrival.active) arrival.stop();
       stepTransition(dt);
     }
-    if (transition) coverCrossing();
     if (pulse.epoch !== -Infinity) pulse.sample(net.serverNow(), !transition && !arrival.active &&
       (active?.id === "hub" || active?.id === "factory" || active?.id === "poker"));
     // Hold the fully black frame while resumable pure builders run; the old visit keeps its graph and controls.
