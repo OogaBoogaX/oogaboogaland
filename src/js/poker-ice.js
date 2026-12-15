@@ -30,6 +30,13 @@
   // The vault's own ice (door, sign, sill and the frost spreading from it) takes the shell's bright frost
   // (gl-renderer's \`frostSkin\`), which spares the metal and gives the recessed lettering a lighter touch.
   const frosted = g => { if (g.imageSurface) g.frostSkin = true; return g; };
+  // Use fresh, merged parts so the shared marble column and metal fittings
+  // elsewhere keep their own colours. Blue faces select the vault shader.
+  const framework = (g, lite) => {
+    const core = rgb("#487996"), edge = rgb("#94c9df"), body = rgb("#6596b0");
+    for (const f of g.faces) f.color = f.emissive > .7 ? edge : f.emissive < .3 ? core : body;
+    return BL.pokerMarble.staticMesh(frosted(ice(g, lite)));
+  };
   // Fractured prism with an asymmetric broken tip. Winding also works for hanging icicles.
   const shard = (x, y, z, radius, height, lean, random, short=false) => {
     const g = M.geometry(),
@@ -1155,5 +1162,5 @@
     for (const f of bolts.faces) f.emissive = 1;
     return { shell, front: lite ? M.merge(...front) : null, coin, coinIce: block, padlock, bolts };
   };
-  BL.pokerIce = Object.freeze({ material:ice, frosted, snowflake, icicles, frostFern, hexPrism, crystalCluster, rimeCrust, hexLattice, GENESIS, door, intakeRime, liftRime, sign, inscription, chiseled, shadeCuts, line, wallRime, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
+  BL.pokerIce = Object.freeze({ material:ice, frosted, framework, snowflake, icicles, frostFern, hexPrism, crystalCluster, rimeCrust, hexLattice, GENESIS, door, intakeRime, liftRime, sign, inscription, chiseled, shadeCuts, line, wallRime, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
 })();

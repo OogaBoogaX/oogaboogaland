@@ -100,7 +100,7 @@
     const current={age:Infinity,height:0,rehearsal:false,fresh:false,inflow:0,visitor:false,scatter:0,
       ping:0,cues:0,dim:1,life,models,schools,pools};
     const dive=BL.pokerOceanDive.create(models,current);
-    let when=-Infinity,latest=-1,sample=-Infinity,guest=-Infinity,preview=-Infinity,passage=-Infinity,approach=0,rate=0,distance=0,seen="";
+    let when=-Infinity,latest=-1,sample=-Infinity,guest=-Infinity,approach=0,rate=0,distance=0,seen="";
     const stats=(e,now)=>{
       if(!Number.isFinite(e.inflow) || e.inflow<0)return;
       current.inflow=e.inflow;sample=now;
@@ -118,20 +118,19 @@
       if(!current.rehearsal && now-when<25)return;
       current.height=height;current.age=0;current.rehearsal=true;when=now;
     };
-    const summon=now=>{preview=now;};
     const update=(dt,now,calm,sky)=>{
       const age=current.age=Math.max(0,now-when),t=calm?0:now%86400;
       current.fresh=now-sample<90;
       current.visitor=now-guest<36;
-      // During a block the whale crosses the gallery with the light.
-      // A player's organ call always has priority over the automatic pass.
-      if(sky?.power)passage=sky.epoch/1000;
-      const tide=now-preview<85?now-preview+58:now>=passage && now-passage<91?now-passage+50:now%900;
+      // Every window sees the same pass, even if a visitor replays a block.
+      const tide=now%900;
       approach+=((current.visitor?1:0)-approach)*Math.min(1,dt*.46);
       life.update(t,dive.region>0?200:calm?(tide<141?60:200):tide,calm,calm?0:approach);
+      const whale=life.leviathan.body;
+      const shadow=whale.visible && !calm ? Math.max(0,1-Math.abs(whale.position.x+6)/65) : 0;
       models.update(t,age,dive.update(dt,calm),calm,dive.mask);
       current.scatter=!calm && age>3 && age<12?Math.sin(pi*.5*Math.min(1,(age-3)/1.5,(12-age)/6)):0;
-      current.dim=1-.53*current.scatter;
+      current.dim=(1-.53*current.scatter)*(1-.27*shadow);
       const storm=calm?0:Math.max(0,Math.cos(t*.103))**36;
       for(let i=0;i<pools.length;i++){
         const p=pools[i],k=t*.28+i;
@@ -155,6 +154,10 @@
         const a=i*2.4+t*.21,arc=i*.48+age*.43;
         p.x=-6+((calm?0:distance)+i*27)%69-34.5;
         p.y=-6-(i*7%24)+Math.sin(a);p.z=54+4*Math.sin(2*a);
+        if(shadow){
+          const gap=p.x-whale.position.x;
+          p.y+=Math.tanh(p.y+16)*shadow*5.5*Math.max(0,1-Math.abs(gap)/28);
+        }
         if(fold){
           p.x+=(Math.cos(arc)*11-6-p.x)*fold;
           p.y+=(-16+7*Math.sin(arc)-p.y)*fold;
@@ -163,7 +166,7 @@
         if(sky?.power)n.glow+=sky.power*(calm?.32:.88+.71*Math.sin(i*.96-sky.age*1.9));
       }
     };
-    return Object.assign(current,{stats,block,replay,summon,update,dive,near:dive.near,use:dive.use,view:dive.view,
+    return Object.assign(current,{stats,block,replay,update,dive,near:dive.near,use:dive.use,view:dive.view,
       close:dive.close,dispose:dive.dispose});
   };
   BL.pokerOcean=Object.freeze({buildSteps});

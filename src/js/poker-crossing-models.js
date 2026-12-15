@@ -1,6 +1,6 @@
 // Ember Den's bridge to the chapel's island, laid out by `BL.pokerCrossing`. A white marble deck on the walkway's level
 // leaves the west terrace through its balustrade's gap and crosses the pool to the island's rim. The promenade's
-// marble rails and gold diamonds follow it out on white marble kerbs in line with the gap's newels. Marble piers
+// marble rails and gold diamonds follow it out on white marble kerbs in line with the gap's newels. Ice piers
 // stand on the pool bed before WATER_EDGE_Z. From the last bent to the landing a shallow timber truss runs under
 // each kerb, with water outside both kerbs. Low lanterns line the kerbs below the post lamps. Their separate
 // flames glow without using point lights.
@@ -34,7 +34,7 @@
   // under the deck's top, and the first span it carries. TRUSS_Y marks the bottom of the span beyond the last pier.
   const TRUSS_Y = C.DECK_Y - 1, TRUSS_TOP = C.DECK_Y - 0.36, TRUSS_FROM = Math.round((C.HEAD_Z - PIERS[PIERS.length - 1]) / SPAN), TIMBER = BRONZE;
   const body = (lite, far) => once("body:" + lite + ":" + far, () => {
-    const parts = [], deck = [], y = C.DECK_Y, h = y - UNDER;
+    const parts = [], deck = [], supports = [], y = C.DECK_Y, h = y - UNDER;
     for (let k = far ? NEAR_BAYS : 0; k < (far ? SEGMENTS : NEAR_BAYS); k++) {
       const z0 = k ? C.HEAD_Z - k * SPAN : START, z1 = C.HEAD_Z - (k + 1) * SPAN, d = z0 - z1, z = (z0 + z1) / 2;
       deck.push(M.moved(BL.pokerFloor.bridgeSlab(2 * C.HALF,h,d,RUNNER,83+k,lite),C.X,y-h/2,z));
@@ -46,11 +46,11 @@
     for (const s of [-1, 1]) parts.push(box(0.05, 0.1, len, K.GOLD, C.X + s * (KERB + 0.02), y - 0.05, mid));
     // A bent on each of PIERS' lines (over the water, so all in the near part): two square piers under the kerbs from
     // the pool's bed to a capping beam under the deck.
-    const bed = BL.pokerAquarium.BED, tall = UNDER - 0.3 - bed;
+    const bed = BL.pokerAquarium.BED, tall = UNDER - 0.3 - bed, glacier = "#6596b0";
     for (const z of far ? [] : PIERS) {
-      parts.push(box(2 * KERB + 0.4, 0.3, 0.8, K.SHADE, C.X, UNDER - 0.15, z));
-      for (const s of [-1, 1]) parts.push(box(0.6, tall, 0.6, K.SHADE, C.X + s * (EDGE - 0.05), bed + tall / 2, z),
-        box(0.7, 0.06, 0.7, K.GOLD, C.X + s * (EDGE - 0.05), UNDER - 0.33, z));
+      supports.push(box(2 * KERB + 0.4, 0.3, 0.8, glacier, C.X, UNDER - 0.15, z));
+      for (const s of [-1, 1]) supports.push(box(0.6, tall, 0.6, glacier, C.X + s * (EDGE - 0.05), bed + tall / 2, z),
+        box(0.7, 0.06, 0.7, glacier, C.X + s * (EDGE - 0.05), UNDER - 0.33, z));
     }
     // From the last bent on, a girder a span along each kerb's outer face, the top chord beside the slab and the bottom
     // chord under it, posts at the quarters and braces between them (posts at the halves alone on the lite set), and a
@@ -72,7 +72,7 @@
       }
     }
     const stone = G.moonlit(M.merge(...parts));
-    // Keep the rails, gold and lamps outside the piers' moon tint.
+    // The walkway stays marble and gold above the icy spans.
     const walk = BL.pokerPromenade, lantern = walk.railLamp(), rails = [];
     const bay=C.LOOKOUT, front=bay.z+bay.half, back=bay.z-bay.half;
     for (const side of [-1,1]) {
@@ -92,7 +92,7 @@
         deck.push(K.slab({w:bay.reach,h,d:2*bay.half,seed:127,color:K.WHITE,veins:lite?2:8,on:"top",
           offset:{x:centre,y:y-h/2,z:bay.z}}));
         for(const end of [front,back]){
-          rails.push(M.beam(x,UNDER-2,end,outer,UNDER-.13,end,.25,BRONZE,.18));
+          supports.push(M.beam(x,UNDER-2,end,outer,UNDER-.13,end,.25,glacier,.28));
           rails.push(box(bay.reach,.12,.09,K.GOLD,centre,y-.07,end,.44));
         }
         rails.push(box(.12,.17,2*bay.half,BRONZE,outer+side*.12,y-.095,bay.z,.28),
@@ -103,7 +103,7 @@
           let py=UNDER-2.8,pz=PIERS[j-1];
           for(let i=1;i<=count;i++){
             const t=i/count,az=PIERS[j-1]-2*SPAN*t,ay=UNDER-.18-2.62*(2*t-1)**2;
-            rails.push(M.beam(x,py,pz,x,ay,az,.23,"#d1b37d",.32));
+            supports.push(M.beam(x,py,pz,x,ay,az,.23,glacier,.32));
             py=ay;pz=az;
           }
         }
@@ -123,16 +123,24 @@
     for (const f of marble.faces) {
       if (f.i.every(i => marble.verts[i * 3 + 1] > y - .08)) f.emissive = .36;
     }
+    // Reflection captures skip atlas surfaces below high quality.
     const g = M.merge(stone, marble, ...rails, ...cages);
     g.castShadow = false;
-    return K.staticMesh(g);
+    let ice = null;
+    if (supports.length) {
+      const piers = BL.pokerIce.frosted(BL.pokerIce.material(M.merge(...supports), lite));
+      piers.chrome = 0;
+      piers.castShadow = false;
+      ice = K.staticMesh(piers);
+    }
+    return { stone: K.staticMesh(g), ice };
   });
   const flame = () => once("flame", () => {
     const g = M.lathe({ segments: 6, color: FLAME, emissive: 1, profile: [[0, 0], [0.028, 0.035], [0, 0.1]] });
     g.fogPierce = 1; g.castShadow = false;
     return g;
   });
-  // `root` holds the deck, rails, piers and cages as two nodes and a node a flame; `far` is the group of the part inside
+  // `root` holds the deck, rails, piers and cages, with one node per flame; `far` is the group of the part inside
   // the fog bank (its stone and flames), fading into the same haze as the near spans; `lanterns` are the flame
   // nodes, in LANTERNS' order, for a later dimming or flicker.
   // Canvas 2D sorts faces by their centres, and the pool's cells under the deck run 9 m deep: on the lite set the
@@ -223,8 +231,12 @@
   const bridge = (lite,channel) => {
     const root = S.createNode(), far = S.createNode(), lanterns = [], bias = lite ? -LITE_BIAS : 0;
     for (const inside of [false, true]) {
-      const stone = S.createNode({ geometry: body(lite, inside) });
-      stone.glow = 1; stone.depthBias = bias; S.addChild(inside ? far : root, stone);
+      const { stone, ice } = body(lite, inside), parent = inside ? far : root;
+      for (const geometry of [stone, ice]) {
+        if (!geometry) continue;
+        const n = S.createNode({ geometry });
+        n.glow = 1; n.depthBias = bias; S.addChild(parent, n);
+      }
     }
     S.addChild(root, far);
     for (const p of LANTERNS) {

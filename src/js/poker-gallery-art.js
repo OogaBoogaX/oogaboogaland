@@ -36,8 +36,6 @@
     return {g,pane,stroke,radial,ring,gem};
   };
 
-  // A humpback, built from sections along its spine. Cobalt dorsal
-  // plates, an ivory pleated throat and the long paired pectorals.
   const whale=({pane,stroke,ring,gem})=>{
     const spine=[[-6.67,5.74,.16],[-6.48,5.93,.5],[-5.84,5.91,.78],[-4.87,5.78,1.07],
       [-3.48,5.51,1.32],[-2.12,5.22,1.44],[-.4,4.88,1.31],[1.12,4.69,1.02],
@@ -220,8 +218,33 @@
 
   // High relief is confined to the jambs. The lights are ribbed opal
   // tubes set inside double bronze collars, all above shoulder level.
+  const brass="#d79e54",oak="#532634";
+  const bead=(x,y,z,r,color)=>M.moved(M.lathe({segments:8,profile:[[0,-r],[r,0],[0,r]],color,emissive:.94}),x,y,z);
+  // Buttoned backs, gold piping and round cocktail trays stay within the
+  // shared seats' walk boxes, with nothing on a sitter's hip or eye line.
+  const upholstery=()=>{
+    const p=[box(.469,.89,0,.169,.19,3.68,oak),box(.47,1,0,.18,.042,3.71,brass)];
+    for(let j=-7;j<=7;j++){
+      const z=j*.233;
+      p.push(box(.35,.73,z,.16,.5,.227,j%2?"#802b48":"#a43950"),
+        bead(.255,.781,z,.032,brass),bead(.564,.89,z,.03,brass));
+    }
+    for(const k of [-1,1])p.push(box(.16,.612,1.86*k,.66,.059,.135,brass),bead(.49,.996,1.87*k,.093,"#fff1c6"));
+    return pack(M.merge(...p));
+  };
+  const tray=()=>{
+    const p=[M.moved(M.torus(.32,.017,brass,.8,24,5),0,.411,0)];
+    for(const k of [-1,1]){
+      const x=.157*k;
+      p.push(M.moved(M.lathe({segments:10,profile:[[0,.39],[.09,.392],[.017,.417],[.016,.555],[.112,.68],[0,.68]],
+        color:h=>h<.65?brass:k>0?"#f27147":"#3ecfbb",emissive:.76}),x,0,.119*k),
+        bead(x+.088,.709,.119*k,.05,k>0?"#ffcf65":"#ff6375"));
+    }
+    return pack(M.merge(...p));
+  };
+  // Keep the lit tubes separate from the frozen uprights and collars.
   const surround=(lite)=>{
-    const parts=[];
+    const parts=[],lamps=[];
     for(const [h,w,d,c,e] of [[.24,.47,.24,night,.6],[.48,.082,.28,gold,.69],[.55,.054,.24,cream,.87],
       [9.94,.088,.23,gold,.78],[10.05,.14,.29,bronze,.62]])
       parts.push(box(0,h,0,17.65,w,d,c,e));
@@ -233,12 +256,14 @@
         parts.push(box(x,h,.055,.71,.117,.32,gold,.71));
       for(const k of [-1,0,1]){
         const tx=x+.12*k;
-        parts.push(box(tx,3.56,.186,.092,1.94-.37*Math.abs(k),.075,k?gold:cream,.96));
+        lamps.push(box(tx,3.56,.186,.092,1.94-.37*Math.abs(k),.075,k?gold:cream,.96));
         if(!lite)for(const h of [2.24,4.91])
           parts.push(beam([tx,h,.18],[x,h+(h>4?.65:-.65),.18],.039,gold));
       }
     }
-    return pack(M.merge(...parts),.27);
+    const frame=M.merge(...parts);
+    frame.castShadow=false;
+    return [BL.pokerIce.framework(frame,lite),pack(M.merge(...lamps),.27)];
   };
 
   // A suspended kinetic sculpture. Each rib is hinged to the preceding
@@ -404,34 +429,121 @@
     return pack(g);
   };
 
-  // Suspended scalloped shades surround the existing chandeliers.
-  // Their lower rim stays above the seated view across the whale tank.
-  const shade=(lite,ceiling)=>{
-    const g=M.geometry(),parts=[],n=lite?24:72;
-    const tip=(i,r,h)=>[r*Math.cos(i*tau/n),h,r*Math.sin(i*tau/n)];
-    for(let i=0;i<n;i++){
-      const fold=i=>.49*Math.abs(Math.sin(i*tau*6/n));
-      const a=tip(i,4.78,4.97),b=tip(i+1,4.78,4.97);
-      const c=tip(i+1,4.86,4.62-fold(i+1)),d=tip(i,4.86,4.62-fold(i));
-      const seam=(points,col,e)=>{
-        const ix=points.map(p=>M.pushVert(g,...p)),rgb=BL.math.hexToRgb(col);
-        M.face(g,ix,rgb,{emissive:e});M.face(g,ix.slice().reverse(),rgb,{emissive:e});
-      };
-      seam([a,b,c,d],i%2?"#753342":"#a44343",.73);
-      const p=tip(i,3.29,5.85),q=tip(i+1,3.29,5.85);
-      seam([a,b,q,p],i%2?"#166074":"#11384b",.64);
-      parts.push(beam(c,d,.07,cream,.91),beam(a,b,.115,gold),beam(p,q,.108,gold));
-      if(!(i%(n/12))){
-        parts.push(beam(d,a,.064,bronze),beam(a,p,.094,gold,.76),
-          beam(p,tip(i,2.18,ceiling-.18),.043,bronze),
-          beam(tip(i,2.18,ceiling-.18),tip(i+n/12,2.18,ceiling-.18),.09,gold));
+  // The Quantum Lattice has 19 sockets. Three open bays expose the ceiling
+  // through the frame. Integer corner coordinates share each rail and joint.
+  const latticeSteps=function* (add,lite,slice){
+    const ice=[],frame=[],wiring=[],wave=[[],[],[]],cells=[],joints=new Map(),edges=new Set();
+    const silver="#bbd6e7",brass="#ffc673",copper="#e49756",radius=1.12,dz=radius*Math.sqrt(3)/2;
+    const cut=(x,z,profile,color,e=.24,segments=6)=>M.moved(M.lathe({segments,profile,color,emissive:e}),x,0,z);
+    const corner=(u,v)=>{
+      const key=u+32*v;
+      let p=joints.get(key);
+      if(!p){
+        p={x:u*radius/2,z:v*dz,key};
+        joints.set(key,p);
       }
-      if(i%(n/12)===n/24){
-        const [x,y,z]=d;
-        parts.push(M.moved(M.lathe({segments:6,profile:[[0,-.48],[.116,-.18],[.084,-.06],[0,0]],color:cream,emissive:.97}),x,y,z));
+      return p;
+    };
+    const around=[[2,0],[1,1],[-1,1],[-2,0],[-1,-1],[1,-1]];
+    for(let q=-2;q<=2;q++)for(let r=-2;r<=2;r++){
+      const band=Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r));
+      if(band>2)continue;
+      const u=3*q,v=2*r+q,x=u*radius/2,z=v*dz;
+      const rim=around.map(([a,b])=>corner(u+a,v+b));
+      for(let k=0;k<6;k++){
+        const a=rim[k],b=rim[(k+1)%6],key=Math.min(a.key,b.key)*512+Math.max(a.key,b.key);
+        if(edges.has(key))continue;
+        edges.add(key);
+        frame.push(beam([a.x,-1.21,a.z],[b.x,-1.21,b.z],.154,silver,.27));
+        if(!lite)frame.push(beam([a.x,-1.11,a.z],[b.x,-1.11,b.z],.078,ink,.19));
       }
+      if(!q && r===2 || Math.abs(q)===2 && !v)continue;
+      cells.push({x,z,q,r,band});
+      // Every lens is seated in the frame at the same height. Different
+      // depths leave the facets visible in silhouette from the seats.
+      const floor=-2.03+.135*band+.051*((v+8)%3);
+      const blue=band===0?"#a8e3ff":(q+r)%2?"#438ac4":"#74c7ee";
+      ice.push(cut(x,z,[[0,floor],[.845,floor],[.97,floor+.08],[1.025,floor+.23],
+        [1.025,-1.23],[.94,-1.14],[0,-1.14]],t=>t<.16?blue:t<.32?"#b0e5ff":t<.49?"#75c6ef":"#28679c",.5));
+      // An illuminated seam follows the bevel. Copper feeds meet on a
+      // common plane below the lenses, insulated by the small ceramic hubs.
+      if(!lite)wiring.push(cut(x,z,[[.845,floor+.003],[.856,floor-.009],[.882,floor+.017]],"#b4edff",.84));
+      frame.push(cut(x,z,[[0,-2.142],[.151,-2.142],[.185,-2.11],[.079,-2.055],[.079,floor+.04],[0,floor+.04]],brass));
+      wiring.push(cut(x,z,[[0,-2.215],[.092,-2.196],[.126,-2.151],[.126,-2.139]],"#f1ffff",1,lite?6:12));
+      wave[band].push(cut(x,z,[[.18,-2.148],[.244,-2.148],[.251,-2.12],[.18,-2.12]],"#8affff",1),
+        cut(x,z,[[.78,floor-.014],[.841,floor-.014],[.865,floor+.004]],"#a8ffff",1));
     }
-    return pack(M.merge(g,...parts),.17);
+    const glass=BL.pokerIce.frosted(BL.pokerIce.material(M.merge(...ice),lite));
+    if(glass.frostSkin)glass.frostSkin=1.03;
+    const lenses=pack(glass);
+    yield* BL.buildTasks.pause(slice);
+    for(const {x,z} of joints.values()){
+      frame.push(cut(x,z,[[0,-1.37],[.103,-1.37],[.134,-1.33],[.134,-1.065],[.082,-1.03],[0,-1.03]],brass));
+      if(!lite)frame.push(cut(x,z,[[0,-1.379],[.052,-1.379],[.052,-1.366]],ink));
+    }
+    for(const sx of [-1,1])for(const sz of [-1,1]){
+      const x=3.5*radius*sx,z=3*dz*sz;
+      frame.push(cut(x,z,[[.128,-1.14],[.128,-.25],[.225,-.215],[.268,-.146],[.268,.012],[0,.012]],silver,.25,lite?8:16),
+        cut(x,z,[[.126,-1.126],[.182,-1.09],[.182,-.951],[.117,-.917]],brass),
+        cut(x,z,[[.126,-.36],[.153,-.36],[.153,-.23],[.126,-.23]],brass));
+    }
+    // Each diagonal is laid once. A measurement sends light out from
+    // the centre across these same contacts without moving the fixture.
+    for(const a of cells)for(const b of cells){
+      if(b.q!==a.q+1 || b.r!==a.r && b.r!==a.r-1)continue;
+      wiring.push(beam([a.x,-2.087,a.z],[b.x,-2.087,b.z],.039,copper,.69));
+      wave[Math.max(a.band,b.band)].push(beam([a.x,-2.112,a.z],[b.x,-2.112,b.z],.026,"#c7ffff",1));
+    }
+    const alloy=M.merge(...frame);
+    alloy.polishedMetal=.74;
+    const parts=[pack(alloy),lenses,pack(M.merge(...wiring))];
+    const bands=wave.map(group=>({mesh:pack(M.merge(...group)),nodes:[]}));
+    // All sixteen pools of light share one soft projection just below the
+    // contacts. No extra point lights or texture updates per measurement.
+    let glow=null;
+    if(!lite){
+      const map=document.createElement("canvas");
+      map.width=map.height=512;
+      const ctx=map.getContext("2d");
+      ctx.translate(256,256);ctx.scale(50,-50);
+      for(const {x,z} of cells){
+        const halo=ctx.createRadialGradient(x,z,0,x,z,.85);
+        halo.addColorStop(0,"rgba(226,255,255,.96)");
+        halo.addColorStop(.17,"rgba(111,220,255,.43)");
+        halo.addColorStop(.46,"rgba(70,183,255,.14)");
+        halo.addColorStop(1,"rgba(42,156,255,0)");
+        ctx.fillStyle=halo;ctx.fillRect(x-.86,z-.86,1.72,1.72);
+      }
+      glow=M.panel({w:10.24,h:10.24,tilesX:1,tilesY:1,color:"#ffffff",emissive:1});
+      glow.castShadow=false;
+      glow.imageSurface={rect:[-5.12,-5.12,10.24,10.24],fallback:()=>map,blend:"add",soft:true,cutout:true,bright:.18};
+    }
+    yield* BL.buildTasks.pause(slice);
+    const mount=(x,y,z,scale)=>{
+      const place=g=>{
+        const n=add(g,x,y,z,0,scale,scale);
+        n.scale.y=scale;
+        return n;
+      };
+      for(const g of parts)place(g);
+      if(glow){
+        const n=place(glow);
+        n.position.y-=2.218*scale;n.rotation.x=pi/2;
+      }
+      for(const band of bands){
+        const n=place(band.mesh);
+        n.visible=false;
+        band.nodes.push(n);
+      }
+    };
+    let active=-1;
+    const light=index=>{
+      if(index===active)return;
+      if(active>=0)for(const n of bands[active].nodes)n.visible=false;
+      active=index;
+      if(active>=0)for(const n of bands[active].nodes)n.visible=true;
+    };
+    return {mount,light,bands,lenses};
   };
 
   // Brass astronomical dials inset into the smoked panel on either
@@ -455,14 +567,13 @@
     return pack(g);
   };
 
-  const buildSteps=function* (add,lite,slice,cx,levels,clearance,lounges,seatZ){
-    const frame=surround(lite),jamb=gate(lite),dial=orrery(lite),silk=shade(lite,clearance);
+  const buildSteps=function* (add,lite,slice,cx,levels,clearance){
+    const [frame,lamps]=surround(lite),jamb=gate(lite),dial=orrery(lite);
     yield* BL.buildTasks.pause(slice);
     for(const y of levels){
       const deep=y===levels[1],glass=seascape(deep,false,lite);
       yield* BL.buildTasks.pause(slice);
       const partner=seascape(deep,true,lite);
-      for(const x of lounges)add(silk,x,y,seatZ);
       yield* BL.buildTasks.pause(slice);
       const floor=pavement(deep,lite);
       for(const s of [-1,1]){
@@ -472,6 +583,7 @@
           add(dir===s?partner:glass,x,y,dir*12.18,yaw);
           add(dial,cx+s*12.17,y+3.085,dir*6.4,-s*pi/2);
           add(frame,x,y,dir*12.183,yaw);
+          add(lamps,x,y,dir*12.183,yaw);
         }
         add(floor,cx+s*14.3,y,-22,s<0?pi:0);
         add(jamb,cx+s*12.23,y,0,-s*pi/2);
@@ -482,5 +594,5 @@
     yield* BL.buildTasks.pause(slice);
     return {rays,leaf:doorLeaf()};
   };
-  BL.pokerGalleryArt=Object.freeze({panel,buildSteps});
+  BL.pokerGalleryArt=Object.freeze({panel,upholstery,tray,latticeSteps,buildSteps});
 })();

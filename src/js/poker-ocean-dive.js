@@ -91,7 +91,6 @@
       }else if(button===rehearsal){
         ocean.replay(chain.headers[0].height,BL.net.serverNow()/1000);visit(0);tour=true;
       }else if(button.hasAttribute("data-site"))visit((Math.floor(index/3)+Number(button.dataset.site))*3);
-      else if(button.hasAttribute("data-whale")){ocean.summon(BL.net.serverNow()/1000);visit(0);}
       else panel.close();
     };
     const keydown=e=>{

@@ -1634,6 +1634,22 @@ void main() {
     float halo=1.-smoothstep(.025,.12,abs(seam-.064*grain));
     col+=detail*(vec3(.048,.031,.012)*halo-vec3(.025,.018,.009)*thread);
     col+=vec3(.042,.052,.069)*rim*(.65+.35*mineral);
+  } else if (uChrome > 1.0) {
+    // Polished metal reflects the icy ceiling and tall gallery windows.
+    // Filter the thin mullions across a pixel on distant cable runs.
+    vec3 eye = normalize(viewTowardEye(vWorld));
+    vec3 ray = reflect(-eye, n);
+    float bay = ray.x * 3.5 + ray.z * 2.2;
+    float width = min(.45, fwidth(bay));
+    float bar = abs(fract(bay + .5) - .5);
+    float stripe = (1.0 - smoothstep(.025, .083 + width, bar)) * .08 / (.08 + width);
+    float windows = 1.0 - smoothstep(.16,.6,abs(ray.y + .17));
+    float key = smoothstep(.82,.995,dot(ray,normalize(vec3(.52,-.65,.58))));
+    vec3 room = .54 * iceLight(ray) + vec3(.093,.059,.036) + windows * vec3(.29,.26,.23);
+    room += vec3(1.1,.94,.76) * (stripe * (.45 + windows) + key);
+    float edge = pow(1.0 - abs(dot(n, eye)), 5.0);
+    vec3 metal = base * (.10 + 1.47 * room) + (.09 + .18 * edge) * room * room;
+    col = mix(col, metal, uChrome - 1.0);
   } else if (uChrome != 0.0) {
     vec3 eye = normalize(viewTowardEye(vWorld));
     vec3 reflected = reflect(-eye, n);
@@ -5451,7 +5467,8 @@ void main() {
             gl.uniform1i(mesh.u.uPolishedStone, polishedStone ? 1 : 0);
             mesh.polishedStone = polishedStone;
           }
-          const chrome = g.tintedMetal ? -g.tintedMetal : g.chrome || 0;
+          // The extra interval reuses the chrome uniform only on polished meshes.
+          const chrome = g.polishedMetal ? 1 + g.polishedMetal : g.tintedMetal ? -g.tintedMetal : g.chrome || 0;
           if (chrome !== mesh.chrome) {
             gl.uniform1f(mesh.u.uChrome, chrome);
             mesh.chrome = chrome;

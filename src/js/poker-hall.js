@@ -665,7 +665,7 @@
     const warm=typeof CanvasRenderingContext2D==="undefined"?null:
       amberRain(72,192,rect,lite);
     const cold=warm && stream(ICE_BACK,ICE_INK);
-    const skins=new Map(), blends=[], outflows=[];
+    const skins=new Map(), blends=[], outflows=[], lining=[];
     const wash=warm && outletWash(warm.surface.canvas.width,2*warm.ctx.canvas.height);
     if(warm && !lite){
       // Stack matching warm and cold pigment bands; the shader reads the same scrolling texel from both.
@@ -718,6 +718,7 @@
         skin={...mesh,imageSurface:surface};
       }
       const n=child(root,skin,endWall?-foldY:0,endWall?foldY:0,start);
+      if(!endWall)lining.push({start,surface:skin.imageSurface});
       if(endWall)n.scale.x=1/DIAGONAL;
       else n.quaternion=codeRotation();
     }
@@ -740,7 +741,7 @@
         surface.version++;
       }
     };
-    return {paint,surface:warm?.surface};
+    return {paint,surface:warm?.surface,lining};
   };
   // The bull's resting yaw, and its carousel turn: one revolution a minute.
   const BULL_YAW = -0.72, BULL_PERIOD = 60000;
@@ -749,7 +750,7 @@
     const count=CAPACITY+(lite?16:40);
     const pedestal=child(root,g.base), compass=child(pedestal,g.compass);
     child(root,g.channel.frame); child(root,g.channel.pane);
-    const channel={...lineChannel(root,g.channel.lining,lite),block:g.block,packets,travel:0};
+    const channel={...lineChannel(root,g.channel.lining,lite),block:g.block,packets,travel:0,birth:BIRTH};
     const waves={data:new Float32Array(BL.poolWater.WAVE_CAP*4),count:0,
       surface:new Float32Array([POOL.x,POOL.z,POOL.ro-EDGE,0]),suction:new Float32Array(4),
       basin:new Float32Array([.20,.075,HEADROOM])};

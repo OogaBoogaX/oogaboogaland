@@ -1,199 +1,152 @@
-// A cutaway dilution refrigerator. Dimensions here describe the enlarged exhibit.
-// One radial loom repeats around the plates. The 100 lamps double as a shot counter.
-(() => {
+// An enlarged cutaway dilution refrigerator. The rotary joint isolates the
+// moving stages from the frozen ceiling. Dimensions below the flange in metres.
+(()=>{
   "use strict";
-  const BL=window.BL,M=BL.models,tau=Math.PI*2;
-  const brass="#edac53",copper="#bc5c2e",gold="#ffe598",dark="#512b25",cyan="#69faff";
-  const steps=[[0,3.2,.28],[.63,2.92,.38],[2.19,2.48,.32],[3.77,2.08,.3],
-    [5.23,1.73,.26],[6.71,1.38,.32],[7.38,.81,.24]];
-  const pack=(parts,metal=.46)=>{
-    const g=M.merge(...parts);
-    g.tintedMetal=metal;g.castShadow=false;
-    return BL.pokerMarble.staticMesh(g);
+  const BL=window.BL,M=BL.models,S=BL.scene,tau=2*Math.PI;
+  const gold="#f1b95d",pale="#ffdb88",copper="#ca7542",silver="#b9c7ce",seal="#30262b",ink="#101e28";
+  const flangeRadius=2.46,beadRadius=.063,rimRadius=flangeRadius-.04+beadRadius;
+  const stages=[[6.4,4.56,.38],[8.22,4.36,.33],[11.06,3.86,.32],[13.77,3.38,.32],
+    [16.51,2.94,.28],[18.96,2.33,.31],[20.4,1.74,.29]];
+  // Axisymmetric clearance includes the cable bends at each change of diameter.
+  const clearance=distance=>{
+    if(distance<1.6)return 22.04;
+    for(let i=stages.length-1;i>=0;i--){
+      if(distance<stages[i][1]+.13)return i+1<stages.length?stages[i+1][0]:stages[i][0]+stages[i][2];
+    }
+    return 0;
+  };
+  // Sweep the eye against the same stepped silhouette as the headroom check.
+  // A target already inside a tier can still look out from it.
+  const cameraHit=(x,y,z,dx,dy,dz)=>{
+    let hit=1;
+    const span=dx*dx+dz*dz, projection=x*dx+z*dz, distance=x*x+z*z;
+    for(let i=-1;i<stages.length;i++){
+      const r=i<0?1.6:stages[i][1]+.13;
+      const bottom=i<0?-22.04:i+1<stages.length?-stages[i+1][0]:-stages[i][0]-stages[i][2];
+      const offset=distance-r*r;
+      if(y>=bottom && offset<=0)continue;
+      let first=0,last=hit;
+      if(span){
+        const disc=projection*projection-span*offset;
+        if(disc<=0)continue;
+        const root=Math.sqrt(disc);
+        first=Math.max(first,(-projection-root)/span);
+        last=Math.min(last,(-projection+root)/span);
+      }else if(offset>0)continue;
+      if(dy>0)first=Math.max(first,(bottom-y)/dy);
+      else if(dy<0)last=Math.min(last,(bottom-y)/dy);
+      else if(y<bottom)continue;
+      if(first<last)hit=first;
+    }
+    return hit;
   };
   const box=(x,y,z,w,h,d,color,emissive)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
-  // A fixed carrier holds five pinions against a 90-tooth annulus.
-  // Both paths share a pitch. The annulus has an open centre for the qubit.
-  const escapement=(add,lite,cx,y)=>{
-    const pitch=.04,large=90,small=18,reach=(large+small)*pitch;
-    const gear=(count,metal)=>{
-      const teeth=count===large && lite?45:count===small && lite?9:count,r=pitch*count;
-      const p=[M.lathe({segments:teeth,profile:[[r-.24,-.091],[r-.046,-.091],[r-.046,.091],[r-.24,.091],[r-.24,-.091]],color:metal,emissive:.62})];
-      for(let j=0;j<teeth;j++){
-        const a=tau*j/teeth;
-        p.push(M.turnedY(box(0,0,r, lite?.21:.107,.154,.161,gold,.67),a));
-      }
-      if(count===small){
-        for(let j=0;j<3;j++)p.push(M.turnedY(box(0,0,0,1.09,.108,.112,copper,.7),j*tau/6));
-        p.push(M.lathe({segments:12,profile:[[0,-.24],[.139,-.24],[.21,0],[.14,.21],[0,.21]],color:gold,emissive:.73}));
-      }
-      return pack(p);
-    };
-    const dial=add(gear(large,copper),cx,y),pinion=gear(small,brass),wheels=[];
-    const cage=[],markers=[];
-    for(const h of [-.38,.38])for(const r of [3.24,5.33])
-      cage.push(M.moved(M.torus(r,.074,h>0?brass:copper,.62,lite?30:60,5),0,h,0));
-    for(let j=0;j<5;j++){
-      const a=tau*j/5,x=reach*Math.sin(a),z=reach*Math.cos(a);
-      wheels.push(add(pinion,cx+x,y,z));
-      cage.push(M.beam(x,-.47,z,x,.47,z,.147,copper,.54));
-      for(const k of [-1,1]){
-        cage.push(M.turnedY(box(0,k*.38,reach,.188,.075,2.27,brass,.64),a));
-        markers.push(M.moved(M.lathe({segments:8,profile:[[0,-.19],[.21,0],[0,.19]],color:cyan,emissive:.95}),x,k*.48,z));
-      }
-      // Splayed hangers run to the bell's five pairs of ribs.
-      for(const k of [-1,1]){
-        const b=a+k*tau/20;
-        cage.push(M.beam(x,.38,z,3.56*Math.sin(b),5.63,3.56*Math.cos(b),.055,brass,.59));
-      }
-    }
-    cage.push(M.moved(M.torus(3.56,.113,copper,.67,lite?30:60,5),0,5.63,0));
-    for(let j=0;j<5;j++)cage.push(M.turnedY(box(0,5.63,3.04,.17,.18,1.21,brass),j*tau/5));
-    add(pack(cage),cx,y);
-    const beacons=add(pack(markers,0),cx,y);
-    return (angle,light)=>{
-      dial.rotation.y=angle;
-      for(let j=0;j<wheels.length;j++)wheels[j].rotation.y=(lite?0:tau/36)-angle*large/small;
-      beacons.glow=.69+light;
-    };
+  const pack=(g,finish=0)=>{
+    if(finish)g.polishedMetal=finish;
+    g.castShadow=false;
+    return BL.pokerMarble.staticMesh(g);
   };
-  const buildSteps=function* (add,lite,slice,cx,top,lower,upper,rx,rz){
-    const plates=[],loom=[],pulses=[],segments=lite?28:72;
-    const crown=top-7.5,stretch=1.58,wide=1.44,rig=[];
-    for(let j=0;j<12;j++){
-      const a=j*tau/12,point=(r,h)=>[r*Math.cos(a),h,r*Math.sin(a)];
-      rig.push(M.beam(...point(6.65,0),...point(4.32,-7.5),.18,brass,.51),
-        M.beam(...point(3.2,0),...point(3.2,-7.5),.13,copper,.51),
-        M.beam(...point(3.33,0),...point(3.33,-7.5),.05,cyan,.93));
-    }
-    for(const h of [-1,-3.8,-6.6])for(const r of [3.21,6.65+h*.31])
-      rig.push(M.moved(M.torus(r,.093,h===-3.8?cyan:gold,.77,segments,5),0,h,0));
-    rig.push(M.moved(M.torus(5.1,.14,gold,.74,segments,6),0,-.6,0));
-    for(let j=0;j<10;j++){
-      const a=tau*(j+.5)/10,x=5.1*Math.cos(a),z=5.1*Math.sin(a);
-      rig.push(M.beam(x,0,z,x,-.6,z,.18,brass,.56));
-    }
-    add(pack(rig),cx,top);
-    // The suspension reads as a bell from afar. Each rib bifurcates, twists
-    // around the plate stack and folds back under it into a tip of blue enamel.
-    const spine=[],enamel=M.geometry(),count=lite?12:32;
-    const leaf=(t,edge)=>{
-      const belly=Math.sin(Math.PI*t),curl=Math.sin(2*Math.PI*t);
-      const r=3.14+1.96*Math.cos(Math.PI*t)+2.78*belly+.58*curl+.19*Math.abs(edge)*belly;
-      const a=.43*t+.067*curl+edge*.069*belly;
-      return [r*Math.cos(a),6.9-20.05*t,r*Math.sin(a)];
+  const buildSteps=function* (add,lite,slice,cx,top,lower,upper,rx,rz,light){
+    const rotor=add(null,cx,top),pulses=[],segments=lite?28:80;
+    const mount=(geometry,angle=0)=>{
+      const n=S.createNode({geometry});
+      n.rotation.y=angle;S.addChild(rotor,n);return n;
     };
-    const facet=(g,points,c,e)=>M.face(g,points.map(p=>M.pushVert(g,...p)),BL.math.hexToRgb(c),{emissive:e});
-    for(let i=0;i<count;i++){
-      const t=i/count,u=(i+1)/count;
-      for(const side of [-1,1]){
-        const a=leaf(t,side),b=leaf(u,side);
-        spine.push(M.beam(...a,...b,.075,brass,.61));
-        const offset=side*(.62+.35*Math.cos(t*tau*3));
-        const next=side*(.62+.35*Math.cos(u*tau*3));
-        facet(enamel,[a,b,leaf(u,next),leaf(t,offset)],side<0?"#128898":"#235766",.72);
-        if(!lite)spine.push(M.beam(...leaf(t,offset),...leaf(u,next),.022,gold,.79));
-      }
-      if(i%2===0 || !lite)spine.push(M.beam(...leaf(t,0),...leaf(u,0),.035,cyan,.92));
+    const ring=(r,y,w,c,e=.09)=>M.moved(M.torus(r,w,c,e,segments,lite?4:7),0,y,0);
+    const barrel=(x,y,z,r,h,c,s=lite?6:10)=>M.moved(M.lathe({segments:s,
+      profile:[[0,0],[r,0],[r,h],[0,h]],color:c,emissive:.11}),x,y,z);
+    const metal=[],steel=[],dark=[],board=[];
+    // Recess the flange so its rim stays close to the plane of the
+    // channel even when seen at an angle from the opposite balcony.
+    const flange=[
+      M.turn([[1.65,-.12],[1.84,-.41],[2.29,-.41],[flangeRadius,-.27],[flangeRadius,0],[1.65,0]],segments,silver,.12),
+      ring(flangeRadius-.04,-.28,beadRadius,gold),ring(1.87,-.41,.046,copper)];
+    for(let i=0;i<16;i++){
+      const a=tau*i/16;
+      flange.push(barrel(2.12*Math.sin(a),-.51,2.12*Math.cos(a),.108,.12,gold,6));
     }
-    // A copper socket under the chip gathers the tapered rib ends.
-    spine.push(enamel);
-    plates.push(M.moved(M.torus(.821,.056,brass,.76,segments,6),0,-8.32,0));
-    for(const t of [.22,.5,.78]){
-      const p=leaf(t,0);
-      spine.push(M.moved(M.lathe({segments:8,profile:[[0,-.33],[.115,0],[0,.33]],color:gold,emissive:.9}),...p));
-    }
-    const petal=pack(spine,.28),ribs=10;
-    for(let j=0;j<ribs;j++)add(petal,cx,crown,0,tau*(j+.5)/ribs);
-    yield* BL.buildTasks.pause(slice);
-    const hang=(g,a=0)=>{
-      const node=add(g,cx,crown,0,a,wide,wide);node.scale.y=stretch;return node;
-    };
-    for(let i=0;i<steps.length;i++){
-      const [depth,r,h]=steps[i],y=-depth;
-      plates.push(M.lathe({segments,profile:[[0,y-h],[r-.08,y-h],[r,y-h+.055],[r,y-h+.095],
-        [r-.025,y-h+.12],[r-.025,y-.07],[r,y-.05],[r-.05,y],[0,y]],
-        color:t=>t<.11?"#6b3323":t<.28?gold:t<.43?dark:t<.7?copper:brass,emissive:.36}));
-      const light=hang(pack([M.moved(M.torus(r-.014,.024,cyan,1,segments,5),0,y-.092,0)],0));
-      light.visible=false;pulses.push(light);
-      if(i===0)continue;
-      const [prev,r0,h0]=steps[i-1],a=-prev-h0,b=y,d=a-b;
-      const rod=r*.61;
-      loom.push(M.beam(rod,a,0,rod,b,0,.09,brass,.5));
-      for(const v of [a-.046,b+.046])loom.push(box(rod,v,0,.15,.09,.15,gold,.51));
-      // Independent return bends leave daylight between the wire bundles.
-      const wires=lite?3:6;
-      for(let j=0;j<wires;j++){
-        const u=j/(wires-1)-.5,z=u*r*.32,x=r*.88,X=r0*.88,bend=d*(.16+.11*Math.cos(j*1.4));
-        const colour=j===1?"#5adbdc":j%2?gold:"#e7894b",count=lite?3:8;
-        let last=[X,a,z];
-        for(let k=1;k<=count;k++){
-          const t=k/count,s=t*t*(3-2*t),p=[X+(x-X)*s+bend*Math.sin(t*Math.PI),a-d*t,z+.09*Math.sin(t*tau)*d];
-          loom.push(M.beam(...last,...p,j===1?.039:.028,colour,j===1?.94:.48));
-          last=p;
+    flange.push(M.turn([[0,-3.59],[1.42,-3.59],[1.61,-3.51],[1.61,-3.2],
+      [1.44,-3.16],[1.44,-.1],[0,-.1]],segments,silver,.12),
+      ring(1.44,-2.9,.085,silver),ring(1.43,-2.58,.056,silver));
+    add(pack(M.shaded(flange),.76),cx,top);
+    dark.push(barrel(0,-3.86,0,1.36,.29,ink,segments));
+    metal.push(ring(1.55,-3.75,.117,gold),ring(1.31,-4.14,.048,copper));
+    steel.push(barrel(0,-4.14,0,1.36,.37,silver,segments));
+    const loom=[],plugs=[],stays=[],clips=[],bundles=lite?8:12;
+    const rod=(x,a,X,b,z,r,c)=>M.along(M.lathe({segments:lite?5:9,profile:[[r,0],[r,Math.hypot(X-x,b-a)]],
+      color:c,emissive:.1}),x,a,z,X-x,b-a,0);
+    stays.push(rod(1.08,-4.12,3.71,-6.43,0,.081,silver));
+    for(let j=-1;j<=1;j++)loom.push(rod(.8,-4.11,2.9,-6.43,j*.158,.055,j?copper:pale));
+    for(let i=0;i<stages.length;i++){
+      const [depth,r,h]=stages[i],y=-depth,b=y-h;
+      metal.push(M.turn([[0,b],[r-.105,b],[r-.024,b+.042],[r,b+.088],[r,y-.068],
+        [r-.044,y-.018],[r-.12,y],[0,y]],segments,i===1?copper:gold,.095),
+        ring(r-.004,b+.105,.022,pale),ring(r-.24,b,.041,copper));
+      dark.push(ring(r-.006,y-.097,.015,seal),ring(r*.64,b,.034,seal));
+      if(!lite)metal.push(ring(r*.59,b,.019,pale),ring(r*.69,b,.018,copper));
+      // A captive hex fastener with a black socket and washer, repeated with its sector.
+      const bolt=r-.245;
+      stays.push(barrel(bolt,b-.104,0,.108,.117,silver,6));
+      plugs.push(barrel(bolt,b-.033,0,.145,.044,copper),barrel(bolt,b-.11,0,.05,.01,ink,6));
+      const pulse=mount(pack(ring(r+.013,y-.082,.026,"#9aeaff",1)));
+      pulse.visible=false;pulses.push(pulse);
+      if(i){
+        const [prev,R,H]=stages[i-1],a=-prev-H,d=a-y;
+        const x=r*.58;
+        stays.push(rod(x,y,x,a,0,.052,silver));
+        for(const v of [y,a-.18])plugs.push(barrel(x,v,0,.102,.18,gold,6));
+        const wires=lite?3:7;
+        for(let j=0;j<wires;j++){
+          const k=j/(wires-1)-.5,z=k*r*.31,X=R*.83,u=r*.83;
+          // Long bends leave clearance for the neighbouring plugs and the next stage.
+          const color=j%3===0?silver:j%3===1?pale:copper;
+          const path=t=>({x:X+(u-X)*t*t*(3-2*t)+(.16+.032*j)*Math.sin(t*Math.PI),
+            y:a-.1-(d-.2)*t,z:z+.073*Math.sin(t*tau)});
+          loom.push(M.tube({path,radius:()=>j%3===0?.032:.025,rings:lite?4:10,segments:lite?4:6,colorFn:()=>color,emissive:.12}));
+          const length=.15+.08*(j%2),size=Math.min(.061,r*.022);
+          plugs.push(barrel(u,y,z,size,length,j%2?gold:copper,6),barrel(X,a-.145,z,size,.145,pale,6));
+          if(!lite)stays.push(barrel(u,y+length-.04,z,size*1.1,.064,silver,6));
         }
-        const size=Math.min(.069,r*.045),len=Math.min(.19+j%2*.095,d*.28);
-        loom.push(box(x,b+len/2,z,size,len,size,j%2?"#e4eff1":brass,.56),
-          box(x,b+len,z,size*1.1,.036,size*1.1,dark,.45));
+        const guide=R*.83+(r-R)*.83*.28*.28*(3-2*.28)+.22*Math.sin(.28*Math.PI);
+        const anchor=a-.1-(d-.2)*.28;
+        clips.push(box(guide,anchor,.071,.28,.088,r*.332,copper,.12),
+          box(guide+.141,anchor,.071,.014,.044,r*.337,pale,.15));
+        if(!lite)for(const k of [-1,1])stays.push(barrel(guide,anchor-.066,.071+k*r*.15,.045,.134,silver,6));
+        metal.push(M.turn([[.32,y],[.32,y+.19],[.246,y+.23],[.246,a-.23],[.32,a-.19],[.32,a]],16,copper,.13));
+        for(let k=1;k<=3;k++)steel.push(ring(.254,y+d*k/4,.026,silver));
       }
-      // Three concentric turns of exposed copper around the central spindle.
-      plates.push(M.lathe({segments:16,profile:[[.22,b],[.22,a]],color:dark,emissive:.34}));
-      if(!lite)for(let j=1;j<=3;j++)plates.push(M.moved(M.torus(.255,.043,brass,.65,24,5),0,b+d*j/4,0));
       yield* BL.buildTasks.pause(slice);
     }
-    // The last board is visible edge-on from the gallery and face-on from below.
-    plates.push(box(0,-7.72,0,1.04,.2,1.04,brass,.65),box(0,-7.896,0,.90,.192,.90,"#087d9c",.94));
-    for(let j=-3;j<=3;j++){
-      for(const sign of [-1,1]){
-        plates.push(box(j*.115,-7.9,sign*.452,.068,.15,.024,cyan,1),
-          box(sign*.452,-7.9,j*.115,.024,.15,.068,cyan,1));
-      }
-      for(let k=-3;k<=3;k++)plates.push(box(j*.115,-7.996,k*.115,.092,.008,.092,(k+j)%2?cyan:"#a4fff7",1));
+    // The coldest stage ends in a shield, a square carrier and the recessed die.
+    metal.push(M.turn([[0,-21.35],[1.15,-21.35],[1.25,-21.24],[1.25,-20.95],[1.5,-20.82],[1.5,-20.67],[0,-20.67]],segments,copper,.13),
+      ring(1.25,-21.1,.045,gold),ring(1.28,-20.95,.039,pale));
+    steel.push(ring(1.19,-21.31,.048,silver));
+    board.push(box(0,-21.47,0,1.72,.27,1.72,seal,.12),box(0,-21.63,0,1.59,.075,1.59,"#12464d",.33),
+      box(0,-21.71,0,.84,.11,.84,gold,.25),box(0,-21.79,0,.73,.062,.73,"#112432",.44));
+    for(const s of [-1,1])for(let i=-5;i<=5;i++){
+      const q=i*.107;
+      board.push(box(q,-21.68,s*.586,.05,.052,.33,pale,.37),box(s*.586,-21.68,q,.33,.052,.05,pale,.37));
     }
-    hang(pack(plates));
-    const cable=pack(loom,.35),bundles=lite?9:14;
-    for(let i=0;i<bundles;i++)hang(cable,tau*i/bundles);
-    yield* BL.buildTasks.pause(slice);
-    // A three-axis qubit instrument floats just below the mixing chamber.
-    const shell=pack([M.torus(.94,.019,cyan,.98,48,4),
-      M.turnedX(M.torus(.94,.013,gold,.98,48,4),tau/4),
-      M.turnedZ(M.torus(.94,.013,cyan,.98,48,4),tau/4)],0);
-    const globe=add(shell,cx,lower+4.19);
-    globe.rotation.z=.54;
-    const vector=add(pack([M.beam(0,0,0,0,.98,0,.044,gold,.92),
-      M.moved(M.lathe({segments:12,profile:[[0,-.12],[.11,-.04],[.11,.04],[0,.12]],color:gold,emissive:1}),0,.94,0)],0),cx,lower+4.19);
-    // Broken scales on two independent bearings. Their inclined paths leave
-    // the underside of the processor visible from the centre of the compass.
-    const bearing=(r,n,accent)=>{
-      const wheel=[M.torus(r,.034,brass,.69,n,6),M.torus(r-.133,.012,accent,.94,n,4)];
-      const at=(i,d)=>[d*Math.cos(tau*i/n),0,d*Math.sin(tau*i/n)];
-      for(let i=0;i<n;i++){
-        const major=i%6===0,mark=at(i,r-.125);
-        wheel.push(M.beam(...mark,...at(i,r+(major?.13:-.064)),major?.032:.018,major?gold:brass,.78));
-        if(major)wheel.push(M.moved(M.lathe({segments:6,profile:[[0,-.105],[.062,0],[0,.105]],color:accent,emissive:1}),...at(i,r)));
-      }
-      return pack(wheel,.31);
-    };
-    const drive=escapement(add,lite,cx,lower+4.12);
-    yield* BL.buildTasks.pause(slice);
-    const outer=add(bearing(2.83,96,cyan),cx,lower+5.22);
-    const inner=add(bearing(2.29,72,gold),cx,lower+4.81);
-    outer.rotation.z=.32;inner.rotation.z=-.39;
-    const seed=add(pack([M.lathe({segments:9,profile:[[0,-.31],[.14,-.13],[.18,.074],[0,.29]],
-      color:t=>t<.5?"#398fbd":cyan,emissive:.97})],0),cx,lower+4.19);
-    // A small mechanical orrery articulates the input and measured state.
-    const orbiters=[],tail=[];
-    for(let i=0;i<(lite?4:15);i++){
-      const r=.098*Math.exp(-i*.17),a=i*.034;
-      tail.push(M.moved(M.lathe({segments:6,profile:[[0,-r],[r,0],[0,r]],color:i?cyan:gold,emissive:1}),
-        2.18*Math.cos(a),.35*Math.sin(a*2),2.18*Math.sin(a)));
+    for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++)board.push(box(i*.125,-21.826,j*.125,.102,.016,.102,
+      (i+j)%2?"#479fac":"#a8dce2",.69));
+    // One asymmetric service spine makes even a small part of a turn legible.
+    const spine=[];
+    for(let i=1;i<stages.length;i++){
+      const [prev,R,H]=stages[i-1],[depth,r]=stages[i];
+      spine.push(rod(R*.92,-prev-H,r*.92,-depth,.05,.106,copper),rod(R*.92,-prev-H,r*.92,-depth,-.19,.076,pale));
     }
-    const spark=pack(tail,0);
-    for(let i=0;i<3;i++)orbiters.push(add(spark,cx,lower+4.13,0,i*tau/3));
-    const shades=["#376478",cyan,"#ff9c3c"].map((c,i)=>pack([
-      box(0,0,6.03,.312,.014,.16,c,i?1:.55),
-      box(0,crown-lower-6.97*stretch,1.4*wide,.094,.16,.065,c,i?1:.55)
-    ],0));
+    mount(pack(M.shaded(spine),.62),tau/(2*bundles));
+    mount(pack(M.shaded(metal),.81));
+    yield* BL.buildTasks.pause(slice);
+    mount(pack(M.shaded(steel),.79));
+    mount(pack(M.shaded(dark,board)));
+    const harness=pack(M.shaded(loom.concat(plugs),clips),.73),rods=pack(M.shaded(stays),.69);
+    for(let i=0;i<bundles;i++){
+      const a=tau*i/bundles;
+      mount(harness,a);mount(rods,a);
+    }
+    yield* BL.buildTasks.pause(slice);
+    const shades=["#376478","#69faff","#ff9c3c"].map((c,i)=>pack(box(0,0,6.03,.312,.014,.16,c,i?1:.55)));
     const lamps=[];
     for(let i=0;i<100;i++)lamps.push(add(shades[0],cx,lower+.018,0,Math.PI+i*tau/100));
     // Act is also available looking down through the rail or standing below the chip.
@@ -201,7 +154,7 @@
       Math.abs(y-upper)<.65 && Math.hypot((x-cx)/rx,z/rz)<1.24;
     const panel=document.getElementById("den-quantum"),find=s=>panel.querySelector(s);
     const gates=panel.querySelectorAll("[data-gates]"),zeros=find("[data-zeros]"),ones=find("[data-ones]"),note=find("[data-result]");
-    let pilot=null,n=1,pulse=-1,turn=0;
+    let pilot=null,n=1,pulse=-1;
     const select=count=>{
       n=count;
       for(const button of gates)button.setAttribute("aria-pressed",+button.dataset.gates===n);
@@ -210,6 +163,7 @@
       for(const lamp of lamps)lamp.geometry=shades[0];
       pulse=-1;
       for(const ring of pulses)ring.visible=false;
+      light(-1);
     };
     const measure=()=>{
       // Identical preparation on each shot. Compute the two real amplitudes once.
@@ -256,28 +210,16 @@
       panel.addEventListener("keydown",key);panel.addEventListener("click",click);panel.addEventListener("close",release);
       select(1);panel.showModal();return true;
     };
-    const update=(dt,calm,scatter=0)=>{
-      if(!calm)turn+=dt*.21;
-      globe.rotation.y=turn;vector.rotation.y=turn;
-      vector.rotation.z=n===1?tau/4:0;
-      const wave=pulse>=0 && !calm?Math.sin(Math.PI*pulse/1.4):0;
-      outer.rotation.y=turn*.52;inner.rotation.y=-turn*.79;
-      outer.rotation.z=.32+wave*.16;inner.rotation.z=-.39-wave*.14;
-      seed.rotation.y=turn*2;
-      seed.glow=1+wave+scatter;
-      drive(turn*.35,wave+scatter);
-      for(let i=0;i<orbiters.length;i++){
-        const a=turn*2.1+i*tau/3;
-        orbiters[i].rotation.y=a;
-        orbiters[i].position.y=lower+4.13+.29*Math.sin(2*a);
-      }
+    const update=(dt,calm)=>{
       if(pulse<0)return;
       pulse=calm?2:pulse+dt;
       for(let i=0;i<pulses.length;i++)pulses[i].visible=pulse>=i*.16 && pulse<i*.16+.32;
+      // The three ranks of lenses carry the same measurement outward.
+      light(pulse<.36?0:pulse<.72?1:pulse<1.08?2:-1);
       if(pulse>1.4)pulse=-1;
     };
     const close=()=>{if(panel.open)panel.close();};
-    return {near,use,update,close,get open(){return panel.open;},dispose(){close();release();}};
+    return {rotor,near,use,update,close,get open(){return panel.open;},dispose(){close();release();}};
   };
-  BL.pokerQuantum=Object.freeze({buildSteps});
+  BL.pokerQuantum=Object.freeze({buildSteps,clearance,cameraHit,rimRadius});
 })();

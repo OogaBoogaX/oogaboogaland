@@ -242,8 +242,13 @@
     }
     return mesh(p);
   }));
-  const cabin=M.cached(()=>{
-    const frame=[],glass=[];
+  const iceFrame=(parts,lite)=>{
+    const g=M.merge(...parts);
+    g.castShadow=false;
+    return BL.pokerIce.framework(g,lite);
+  };
+  const cabin=lite=>{
+    const frame=[],glass=[],rails=[];
     for(const y of [-.11,3.06]){
       for(const k of [-1,1]){
         frame.push(box(0,y,k*3,7,.18,.15,brass),box(k*3.43,y,0,.14,.18,6,brass));
@@ -254,13 +259,15 @@
     for(const k of [-1,1]){
       glass.push(box(k*3.43,1.5,0,.04,3,6,"#78bbb4"));
       for(const z of [-3,0,3]){
-        frame.push(box(k*3.4,1.5,z,.11,3,.11,brass));
-        for(const y of [.15,2.85])frame.push(box(k*3.4,y,z,.16,.21,.16,gilt));
+        rails.push(box(k*3.4,1.5,z,.11,3,.11,brass));
+        for(const y of [.15,2.85])rails.push(box(k*3.4,y,z,.16,.21,.16,gilt));
       }
-      frame.push(box(k*3.35,1,0,.08,.08,6,gilt),box(k*2.59,-.09,0,.065,.09,6,brass));
+      rails.push(box(k*3.35,1,0,.08,.08,6,gilt));
+      frame.push(box(k*2.59,-.09,0,.065,.09,6,brass));
     }
     glass.push(box(0,1.5,-3,6.8,3,.04,"#78bbb4"));
-    frame.push(box(0,1,-2.94,6.8,.08,.08,gilt),box(0,2.94,0,6.8,.06,.09,lamp,.93));
+    rails.push(box(0,1,-2.94,6.8,.08,.08,gilt));
+    frame.push(box(0,2.94,0,6.8,.06,.09,lamp,.93));
     // The glass floor reads as a porthole, with a solid deck around it.
     for(const k of [-1,1]){
       frame.push(box(0,-.058,k*2.54,6.8,.108,.89,enamel),box(k*2.99,-.058,0,.81,.108,4.2,enamel));
@@ -271,8 +278,8 @@
       frame.push(beam(x*1.88,.012,z*1.88,x*r,.012,z*r,i%4?.033:.065,i%4?gilt:aqua,.92));
     }
     for(const r of [1.75,1.88])frame.push(M.moved(M.torus(r,.023,gilt,.7,32,5),0,.008,0));
-    return [mesh(frame),mesh(glass,true)];
-  });
+    return [mesh(frame),mesh(glass,true),iceFrame(rails,lite)];
+  };
   const portal=M.cached(()=>{
     const parts=[];
     for(const k of [-1,1]){
@@ -287,8 +294,8 @@
   const leaf=M.cached(()=>mesh([box(0,1.21,0,3.36,2.4,.04,"#96d6cc"),box(0,.24,.025,3.36,.38,.035,enamel)],true));
   const trim=M.cached(()=>mesh([box(0,1.22,0,.073,2.44,.08,brass),box(0,1.13,.05,.075,.64,.05,lamp,.95),
     box(0,1.17,.092,.145,.145,.04,gilt,.9)]));
-  const build=root=>{
-    const cars=[],parts=[],panes=[];
+  const build=(root,lite)=>{
+    const cars=[],parts=[],panes=[],supports=[],[deck,glass,rails]=cabin(lite);
     const add=(parent,g,x,y,z)=>{
       const n=S.createNode({geometry:g,position:{x,y,z}});n.glow=1;S.addChild(parent,n);return n;
     };
@@ -320,7 +327,7 @@
       pane(at(edge),-37,.05,6,lower+3.2,upper-lower-3.2);
       for(const x of [at(edge),at(far)])for(let z=rear;z<front;z+=3.5){
         if(x===at(edge) && z< -34)continue;
-        parts.push(box(x,lower/2,z,.11,-lower,.11,brass));
+        supports.push(box(x,lower/2,z,.11,-lower,.11,brass));
       }
       parts.push(box(mid,-.43,cz,15,.14,depth,iron));
       for(const [floor,y] of levels.entries()){
@@ -331,29 +338,32 @@
         if(floor){
           add(root,passages[floor][side<0?0:1](),at(20.4),y,-37);
           const midX=at(23.9);
-          parts.push(box(midX,y-.09,-37,13,.18,6,iron),box(midX,y+3.28,-37,13,.16,6,iron));
+          parts.push(box(midX,y-.09,-37,13,.18,6,iron));
+          supports.push(box(midX,y+3.28,-37,13,.16,6,iron));
           pane(midX,-40,13,.05,y,3.2);pane(at(17.4),-37,.05,6,y,3.2);pane(at(26.9),-34,7,.05,y,3.2);
           // Ribbed glass passage. All the relief is in the jambs and
           // soffit, leaving the six-metre turning bay free of obstacles.
           const {enamel,jade,brass,gilt,aqua}=finishes[floor];
           for(const k of [-1,1]){
             const z=-37+k*2.9;
-            parts.push(box(midX,y+.13,z,13,.25,.14,enamel),box(midX,y+.26,z,13,.045,.15,gilt,.81),
-              box(midX,y+3.04,z,13,.31,.18,brass),box(midX,y+2.9,z,13,.072,.2,lamp,.99),
+            supports.push(box(midX,y+.13,z,13,.25,.14,enamel),box(midX,y+.26,z,13,.045,.15,gilt,.81),
+              box(midX,y+3.04,z,13,.31,.18,brass));
+            parts.push(box(midX,y+2.9,z,13,.072,.2,lamp,.99),
               box(midX,y+3.16,-37+k*1.66,13,.06,.093,aqua,.95));
           }
           for(const q of [17.54,20.4,23.54,26.9,30.28]){
             const x=at(q);
-            parts.push(box(x,y+3.12,-37,.26,.16,6,brass),box(x,y+3.02,-37,.09,.055,4.72,gilt,.85),
-              box(x,y+2.98,-37,.32,.06,.74,lamp,1));
+            supports.push(box(x,y+3.12,-37,.26,.16,6,brass),box(x,y+3.02,-37,.09,.055,4.72,gilt,.85));
+            parts.push(box(x,y+2.98,-37,.32,.06,.74,lamp,1));
             for(const k of [-1,1]){
               if(k>0 && q<23.4)continue;
               const z=-37+k*2.91;
-              parts.push(beam(x,y+2.37,z,x,y+3.08,-37+k*2.18,.18,brass,.76),
-                beam(x,y+2.32,z,x,y+3.01,-37+k*2.18,.064,aqua,.96));
-              parts.push(box(x,y+1.53,z,.24,3.06,.15,enamel),box(x,y+1.56,z-k*.09,.1,1.64,.034,lamp,1));
+              supports.push(beam(x,y+2.37,z,x,y+3.08,-37+k*2.18,.18,brass,.76));
+              parts.push(beam(x,y+2.32,z,x,y+3.01,-37+k*2.18,.064,aqua,.96));
+              supports.push(box(x,y+1.53,z,.24,3.06,.15,enamel));
+              parts.push(box(x,y+1.56,z-k*.09,.1,1.64,.034,lamp,1));
               for(const h of [.57,.74,2.38,2.55])
-                parts.push(box(x,y+h,z,.32,.09,.2,gilt,.87));
+                supports.push(box(x,y+h,z,.32,.09,.2,gilt,.87));
             }
           }
           // Trace the exit through the glass passage and around its turn.
@@ -366,11 +376,11 @@
           // facing lights high so the two directions never share a sign.
           sign(at(27.08),y+2.72,-37,names[floor].toUpperCase(),.97,side*Math.PI/2);
           for(const k of [-1,1]){
-            parts.push(box(at(edge),y+3.35,-37+k*1.46,.28,.22,2.91,bronze),
+            supports.push(box(at(edge),y+3.35,-37+k*1.46,.28,.22,2.91,bronze),
               box(at(edge+.15),y+3.37,-37+k*1.46,.065,.074,2.8,gilt,.92));
             for(const q of [18.97,21.97,25.22,28.59]){
               const x=at(q);
-              parts.push(beam(x,y+3.145,-37+k*1.25,x+1.29,y+3.145,-37,.058,gilt,.87),
+              supports.push(beam(x,y+3.145,-37+k*1.25,x+1.29,y+3.145,-37,.058,gilt,.87),
                 beam(x,y+3.145,-37+k*1.25,x-1.29,y+3.145,-37,.058,gilt,.87),
                 beam(x,y+3.13,-37+k*.64,x+.71,y+3.13,-37,.074,jade,.93),
                 beam(x,y+3.13,-37+k*.64,x-.71,y+3.13,-37,.074,jade,.93));
@@ -382,12 +392,14 @@
       pane(mid,back,15,.06,lower,3.18-lower);
       for(const q of [edge,far])pane(at(q),carZ,.06,6.5,lower,3.18-lower);
       for(let i=0;i<2;i++){
-        const x=at(centre(i)),body=add(root,cabin()[0],x,levels[0],carZ),doors=[];
-        add(body,cabin()[1],0,0,0);
+        const x=at(centre(i)),body=add(root,deck,x,levels[0],carZ),doors=[];
+        add(body,glass,0,0,0);add(body,rails,0,0,0);
         cars.push({x,body,doors,index:i,number:cars.length});
         for(const k of [-1,1]){
-          parts.push(box(x+k*3.61,(lower+3.2)/2,carZ,.15,3.2-lower,.2,brass),
-            box(x+k*3.61,(lower+3.2)/2,carZ+.12,.05,3.2-lower,.05,aqua,.89));
+          const post=x+k*3.61;
+          supports.push(box(post,lower/2,carZ,.15,-lower,.2,brass));
+          parts.push(box(post,1.6,carZ,.15,3.2,.2,brass),
+            box(post,(lower+3.2)/2,carZ+.12,.05,3.2-lower,.05,aqua,.89));
         }
         parts.push(box(x,3.18,carZ,7.5,.17,6.5,enamel));
         for(const y of levels){
@@ -401,6 +413,7 @@
         }
       }
     }
+    add(root,iceFrame(supports,lite),0,0,0);
     add(root,mesh(parts),0,0,0);add(root,mesh(panes,true),0,0,0);
     return cars;
   };
@@ -502,8 +515,8 @@
     spot.x=west?-12-centre(0):centre(0);spot.y=upper;spot.z=-37;
     spot.yaw=Math.PI+(west?-1:1)*Math.PI/2;
   };
-  const create=(root,dialog,pilot,avatar,hud,canvas,audio)=>{
-    const cars=build(root),buttons=dialog.querySelectorAll("[data-stop]"),p=avatar.root.position;
+  const create=(root,dialog,pilot,avatar,hud,canvas,audio,lite)=>{
+    const cars=build(root,lite),buttons=dialog.querySelectorAll("[data-stop]"),p=avatar.root.position;
     let ride=null,focus=null,from=0,car=null,parked=-1,closing=null,closed=0;
     const share=visual=>{
       if(!ride?.online)return;

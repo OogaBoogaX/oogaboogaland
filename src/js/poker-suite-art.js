@@ -140,39 +140,6 @@
     }
     return pack(M.turnedX(g,-pi/2));
   };
-  // Suspended from the vault. Whalebone hoops, crystalline drops, ship's
-  // wheels and branching coral have distinct profiles from the doorway.
-  const canopy=(id,t,lite)=>{
-    const parts=[],n=lite?10:18;
-    const point=(i,r,y)=>[r*Math.sin(i*tau/n),y,r*Math.cos(i*tau/n)];
-    for(let j=0;j<n;j++){
-      const a=point(j,4.11,6.05),b=point(j+1,4.11,6.05);
-      parts.push(bar(a,b,.142,brass),bar(point(j,4.14,6.24),point(j+1,4.14,6.24),.048,t.light,.93));
-      const rib=u=>point(j+u*(id===1?1.46:0),4.1+3.84*u,6.12+5.79*Math.sin(u*pi/2));
-      for(let k=0;k<6;k++)parts.push(bar(rib(k/6),rib((k+1)/6),id===0?.22:.108,id===0?ivory:t.trim));
-      if(id===0){
-        const lower=point(j,3.84,4.85);
-        parts.push(bar(a,lower,.119,t.trim),bar(lower,point(j+.5,3.27,4.32),.077,t.light));
-      }else if(id===1){
-        const h=3.99+.69*Math.cos(j*2.31);
-        const end=point(j,4.11,h);
-        parts.push(bar(a,end,.035,brass),bead(...end,.18,t.light));
-        for(const k of [-1,1])parts.push(bar(point(j+k*.24,4.11,5),end,.073,t.trim));
-      }else if(id===2){
-        const v=point(j,4.11,5.21);
-        parts.push(bar(a,v,.128,oak),bar(v,point(j,4.11,4.78),.11,brass),bead(...v,.19,t.light));
-        for(const k of [-1,1])parts.push(bar(v,point(j+k*.5,4.11,5.6),.045,t.light));
-      }else{
-        const v=point(j+.13,4.21,5.45);
-        parts.push(bar(a,v,.133,t.light));
-        for(const k of [-1,1]){
-          const tip=point(j+k*.32,4.28,4.9+.15*k);
-          parts.push(bar(v,tip,.096,t.light),bead(...tip,.133,ivory));
-        }
-      }
-    }
-    return pack(M.merge(...parts));
-  };
   const buildSteps=function* (add,lite,slice,q,id){
     const t=rooms[id],{x,y,sign}=q,chairGeo=chair(t,id);
     add(carpet(id,t,lite),x,y);
@@ -188,8 +155,6 @@
     yield* BL.buildTasks.pause(slice);
     const art=wall(id,t,lite);
     for(const k of [-1,1])add(art,x+sign*.19,y+6.12,k*11.8,k>0?pi:0);
-    yield* BL.buildTasks.pause(slice);
-    add(canopy(id,t,lite),x,y);
     yield* BL.buildTasks.pause(slice);
   };
   BL.pokerSuiteArt=Object.freeze({rooms,buildSteps});

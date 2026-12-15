@@ -42451,6 +42451,10 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   })()`);
   const rain=await b.evaluate(`(()=>{
     const P=BL.scenes.poker.debug.poker,bridge=P.crossingBridge,C=BL.pokerCrossing;
+    // Only the piers use the vault atlas. Both deck halves must still draw in reduced reflections.
+    const piers=bridge.root.children[1].geometry;
+    if(!piers?.frostSkin || !piers.imageSurface?.atlas || bridge.root.children[0].geometry.imageSurface ||
+      bridge.far.children[0].geometry.imageSurface)return false;
     const spans=[...bridge.root.children,...bridge.far.children].filter(n=>n.geometry?.imageSurface?.rain);
     const surface=spans[0]?.geometry.imageSurface;
     const walls=spans.filter(n=>!n.quaternion);
@@ -43006,6 +43010,38 @@ scene("poker", {label:"west terrace rails",opts:{initScript:pokerSavedSpot({x:-3
   }}]});
 scene("poker", {label:"gallery lift motion",query:"character=hotpixelgroup&pos=0",opts:{motion:true},steps:[{
   name:"Track the rider through both doors",why:"regression: boarding and disembarking snapped the camera through the lift frame",run:async b=>{
+    const spin=await b.evaluate(`(()=>{
+      const d=BL.scenes.poker.debug,h=d.poker.room.hall,root=d.poker.terrace.root.children.find(n=>n.quantum);
+      const old=Date.now,minute=Math.floor(old()/60000)*60000,angles=[];
+      try{
+        for(const offset of [59999,60000,75000]){
+          Date.now=()=>minute+offset;
+          __ooga.advance(.08,.04);
+          angles.push([root.quantum.rotor.rotation.y,h.pedestal.rotation.y]);
+        }
+      }finally{Date.now=old;}
+      return angles;
+    })()`);
+    record("Ember Den: the plate stack turns with the bull through the minute boundary and the next quarter turn",
+      spin.every(([rotor,bull])=>rotor===bull) && Math.abs(spin[2][0]-spin[1][0]-Math.PI/2)<.001,JSON.stringify(spin));
+    const pulse=await b.evaluate(`(()=>{
+      const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.quantum);
+      const panel=document.getElementById("den-quantum"),bands=root.lattice.bands;
+      d.pilot.navigate({position:{x:-6,y:-27.6,z:-7.9},yaw:Math.PI,pitch:0,dist:3});__ooga.advance(.45,.05);
+      d.pilot.action();
+      if(!panel.open)return [];
+      panel.querySelector("[data-measure]").click();
+      const trace=[];
+      for(const dt of [.16,.36,.36,.6]){
+        __ooga.advance(dt,.04);
+        trace.push(bands.map(b=>b.nodes.filter(n=>n.visible).length));
+      }
+      panel.close();
+      return trace;
+    })()`);
+    record("Ember Den: measuring lights each rank of the ten gallery lattices from the centre out before they settle",
+      JSON.stringify(pulse)==="[[10,0,0],[0,10,0],[0,0,10],[0,0,0]]",JSON.stringify(pulse));
+    await b.sleep(100);
     for(const up of [false,true]){
       const result=await b.evaluate(`(()=>{
         const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,eye=d.camera.position;
@@ -43028,10 +43064,16 @@ scene("poker", {label:"gallery lift motion",query:"character=hotpixelgroup&pos=0
             clear &&= eye.z< -40.2 && eye.z> -46 && eye.y>feet+.4 && eye.y<feet+2.4;
           }
         }
-        return {peak,drift,frames,clear,arrived:p.z> -40 && Math.abs(p.y-a.baseY-(up?.04:-27.6))<.01};
+        // The window shell stays present on both decks. The tables and crowd
+        // must be back when the west lift returns to the casino.
+        const room=d.poker.room;
+        const floorView=room.root.visible && room.occupants.visible===up && room.games.root.visible===up &&
+          (!up || room.glazing.walkway.visible) &&
+          room.tables.every(t=>t.root.visible===up) && room.blackjack.every(t=>t.root.visible===up);
+        return {peak,drift,frames,clear,floorView,arrived:p.z> -40 && Math.abs(p.y-a.baseY-(up?.04:-27.6))<.01};
       })()`);
       record("Ember Den: continuous gallery lift camera on "+(up?"angled west ascent":"east descent"),
-        result.arrived && result.frames>100 && result.peak<.35 && result.drift<.01 && result.clear,JSON.stringify(result));
+        result.arrived && result.floorView && result.frames>100 && result.peak<.35 && result.drift<.01 && result.clear,JSON.stringify(result));
     }
   }
 }]});
@@ -43154,6 +43196,20 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
   })()`);
   record("Ember Den: the rail keeps the eye on deck and clears the local body only while it blocks the suite",
     rail.every(r=>r.present && r.hidden===r.close && r.deck===-14.4),JSON.stringify(rail));
+  const sweep=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug;
+    const view=(x,y,z,yaw)=>{
+      d.pilot.navigate({position:{x,y,z},yaw,pitch:.25,dist:6.5,framed:true});
+      __ooga.advance(.025,.025);
+      return d.camera.position.z;
+    };
+    return {front:view(-6,-24.1,3.3,Math.PI),back:view(-6,-24.1,-3.3,0),
+      oblique:view(-7,-24.1,3.3,Math.PI),upper:view(-6,-14.4,6,Math.PI),
+      under:view(-6,-27.6,3.3,Math.PI),away:view(-6,-24.1,3.3,0)};
+  })()`);
+  record("Ember Den: the follow camera stops at the first quantum stage from either side and passes freely below it",
+    sweep.front>1.6 && sweep.front<1.9 && Math.abs(sweep.back+sweep.front)<.01 && sweep.oblique>1.25 && sweep.oblique<1.55 &&
+      sweep.upper>3.95 && sweep.upper<4.5 && sweep.under< -2.95 && sweep.away>9.55,JSON.stringify(sweep));
   const rays=await b.evaluate(`(()=>{
     const root=BL.scenes.poker.debug.poker.terrace.root.children.find(n=>n.ocean);
     const {joints,update}=root.mobiles,bodies=joints.filter(j=>!j.j && j.side>0).map(j=>j.hinge.parent);
@@ -43300,32 +43356,92 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     sea.busy>=18 && sea.visitor && sea.stale,JSON.stringify(sea));
   record("Ember Den: a new block takes over a rehearsal once, scatters the shoal and locks the link before the tide settles",
     sea.dim && sea.shock && sea.lock && sea.burst && sea.end && sea.calm,JSON.stringify(sea));
-  const tunes=[];
-  for(const [x,y] of [[-17.2,-14.4],[5.2,-27.6]]){
-    const result=await b.evaluate(`(()=>{
-      const d=BL.scenes.poker.debug,p=document.getElementById("den-organ"),pos=d.pilot.player.root.position;
-      const o=d.poker.terrace.root.children.find(n=>n.ocean).ocean;
-      d.pilot.navigate({position:{x:${x},y:${y},z:36.5},yaw:Math.PI,pitch:0,dist:3});__ooga.advance(.4,.04);
-      d.pilot.action();
-      if(!p.open)return {opened:false};
-      const notes=Array.from(p.querySelectorAll("li"),m=>Number(m.textContent));
-      const press=i=>p.querySelectorAll("[data-pipe]")[i-1].click();
-      p.querySelector("[data-listen]").click();
-      const listen=p.querySelector(".sounding")?.dataset.pipe===String(notes[0]);
-      press(notes[0]);press(notes[1]===1?2:1);
-      const retry=p.querySelectorAll(".played").length===1;
-      for(const id of notes.slice(1))press(id);
-      __ooga.advance(.1,.05);
-      const success=p.querySelectorAll(".played").length===6 && o.life.leviathan.body.visible;
-      p.querySelector("[data-stop-organ]").click();
-      return {notes:notes.join(""),listen,retry,success,back:!p.open &&
-        Math.hypot(pos.x-(${x}),pos.y-d.pilot.player.baseY-(${y}),pos.z-36.5)<.08};
-    })()`);
-    tunes.push(result);
-    await b.sleep(100);
-  }
-  record("Ember Den: the two organs teach different songs, keep progress after a mistake and call the whale from either floor",
-    tunes[0].notes!==tunes[1].notes && tunes.every(t=>t.listen && t.retry && t.success && t.back),JSON.stringify(tunes));
+  const tide=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.ocean),o=root.ocean;
+    const whale=o.life.leviathan.body;
+    const pass=t=>{o.update(.1,t,false);return whale.visible?whale.position.x:null;};
+    const start=pass(0),middle=pass(70),end=pass(141),quiet=pass(899),repeat=pass(900);
+    o.replay(3,1500);o.update(.1,1503,false,{power:1,epoch:1500000,age:3});
+    const replay=!whale.visible;
+    o.block(900101,1530);o.update(.1,1533,false,{power:1,epoch:1530000,age:3});
+    const clear=[[-17.2,-14.4],[5.2,-27.6]].every(([x,y])=>BL.pokerBasement.clear(x,36.5,x,40,y,.4));
+    return {start,middle,end,quiet,repeat,replay,block:!whale.visible,clear,
+      natural:!root.organ && !o.summon && !document.querySelector("#den-organ,[data-whale]")};
+  })()`);
+  record("Ember Den: both console sites stay clear and only the shared quarter-hour tide brings the Leviathan",
+    tide.start< -100 && tide.middle===-6 && tide.end===null && tide.quiet===null && tide.repeat===tide.start &&
+    tide.replay && tide.block && tide.clear && tide.natural,JSON.stringify(tide));
+  const underside=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,h=d.poker.room.hall,b=d.poker.terrace.root.children.find(n=>n.quantum);
+    const {packets,bed}=b.ceiling,axis=b.quantum.rotor.position;
+    // Measure the laid channel in gallery space, including the midpoint
+    // of each inner facet where a chord comes closest to the gold rim.
+    BL.scene.updateWorld(bed);
+    const gap=[Infinity,Infinity],span=[0,0],tiles=[],rim=BL.pokerQuantum.rimRadius;
+    for(const node of bed.children){
+      const m=node.world,v=node.geometry.verts;
+      const x=i=>m[0]*v[i]+m[4]*v[i+1]+m[8]*v[i+2]+m[12]-axis.x;
+      const z=i=>m[2]*v[i]+m[6]*v[i+1]+m[10]*v[i+2]+m[14]-axis.z;
+      let lo=Infinity,hi=-Infinity;
+      for(let i=0;i<v.length;i+=6){
+        lo=Math.min(lo,z(i),z(i+3));hi=Math.max(hi,z(i),z(i+3));
+        // The two inner edges coincide on the straight. Read the outer vertex.
+        const side=x(i+3)<0?0:1;
+        if(z(i)>8 && z(i)<20)span[side]=Math.max(span[side],Math.abs(x(i+3)));
+        gap[side]=Math.min(gap[side],Math.hypot(x(i),z(i))-rim);
+        if(i && x(i)*x(i-6)>0)
+          gap[side]=Math.min(gap[side],Math.hypot(x(i)+x(i-6),z(i)+z(i-6))*.5-rim);
+      }
+      const rain=node.geometry.imageSurface?.rain;
+      tiles.push({lo,hi,live:rain && !rain.washScale && rain.shifts===h.channel.surface.rain.shifts});
+    }
+    tiles.sort((a,b)=>a.lo-b.lo);
+    const rear=tiles[0].lo,front=tiles[tiles.length-1].hi;
+    const continuous=tiles.every((t,i)=>t.live && t.hi>t.lo && (!i || Math.abs(t.lo-tiles[i-1].hi)<.001));
+    const aligned=()=>bed.position.x===axis.x && bed.position.z===axis.z &&
+      packets.length===h.channel.packets.length && packets.length>0 && packets.every((n,i)=>{
+        const packet=h.channel.packets[i],p=packet.n,x=n.position.x-axis.x,z=p.position.z;
+        const width=span[x<0?0:1],dock=p.position.x,wide=dock*width/BL.pokerFloor.gallery.CHANNEL_HALF;
+        // Preserve the hall lane fraction across the wider run. Only the
+        // approach to the queue can lie between the wide and dock lanes.
+        const straight=z<=-24?Math.abs(x-dock)<.001:z>=-19?Math.abs(x-wide)<.001:
+          (x-dock)*(x-wide)<=.0001;
+        const follows=Math.abs(z)<BL.pokerFloor.gallery.FORK?
+          x*packet.lane>0 && Math.hypot(x,z)-n.scale.x*.71>rim:
+          straight && n.rotation.y===p.rotation.y;
+        // Both galleries see the same packet at the same fraction of each
+        // run. The split and packed cube keep their original dimensions.
+        const Z=n.position.z-axis.z,edge=n.scale.x*.71,fork=BL.pokerFloor.gallery.FORK;
+        const timing=z>fork?Math.abs((Z-fork)/(front-.34-fork)-(z-fork)/(h.channel.birth-fork))<.0001:
+          z<=-24?Math.abs((Z-rear)-(z+26)-3.3)<.001:
+          z< -fork?Math.abs((Z+fork)/(rear+5.3+fork)-(z+fork)/(-24+fork))<.0001:Z===z;
+        return n.visible===p.visible && (!p.visible || n.geometry===p.geometry && follows && timing &&
+          Z-edge>=rear && Z+edge<=front && n.scale.x===p.scale.x && n.position.y< -1.8);
+      });
+    const yaws=[];
+    for(const y of [-14.4,-27.6]){
+      d.pilot.navigate({position:{x:-6,y,z:-18},yaw:Math.PI,pitch:-.25,dist:3});
+      __ooga.advance(.3,.04);
+      yaws.push([b.quantum.rotor.rotation.y,h.pedestal.rotation.y,aligned(),d.poker.room.glazing.walkway.visible]);
+    }
+    const decks=[BL.pokerGalleryLifts.upper,BL.pokerGalleryLifts.lower];
+    const publicArt=b.children.filter(n=>n.geometry && Math.abs(n.position.z)===12.18 &&
+      decks.includes(n.position.y));
+    const suiteArt=b.children.filter(n=>n.geometry && Math.abs(n.position.z)===11.8 &&
+      decks.some(y=>Math.abs(n.position.y-y-6.12)<.0001));
+    const art=[publicArt,suiteArt].every(nodes=>nodes.length===8 && new Set(nodes.map(n=>n.geometry)).size===4);
+    const ice=b.children.filter(n=>n.geometry?.frostSkin);
+    const fixtures=ice.filter(n=>n.geometry===b.lattice.lenses).length;
+    return {yaws,art,fixtures,gap,span,rear,front,continuous,ice:ice.length,shared:ice.every(n=>n.geometry.imageSurface.canvas===ice[0].geometry.imageSurface.canvas)};
+  })()`);
+  record("Ember Den: neither gallery window shows the underside of the promenade",
+    underside.yaws.every(row=>row[3]===false),JSON.stringify(underside.yaws));
+  record("Ember Den: ceiling packets centre on the frozen rotary joint and both decks hold the bull angle under reduced motion",
+    underside.yaws.every(([rotor,bull,packets])=>rotor===bull && rotor===underside.yaws[0][0] && packets) && underside.art &&
+      underside.continuous && Math.abs(underside.rear+33.82)<.001 && Math.abs(underside.front-45.82)<.001 &&
+      underside.span.every(w=>Math.abs(w-2.86)<.001) &&
+      underside.gap.every(d=>d>.79 && d<.81) && Math.abs(underside.gap[0]-underside.gap[1])<.001 &&
+      underside.fixtures===10 && underside.ice-underside.fixtures>=3 && underside.shared,JSON.stringify(underside));
   const experiment=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.quantum),panel=document.getElementById("den-quantum");
     d.pilot.navigate({position:{x:-6,y:-27.6,z:-7.9},yaw:Math.PI,pitch:0,dist:3});__ooga.advance(.45,.05);
@@ -43334,7 +43450,9 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     for(const button of panel.querySelectorAll("[data-gates]")){
       button.click();panel.querySelector("[data-measure]").click();
       const [a,b]=Array.from(panel.querySelectorAll("strong"),n=>Number(n.textContent.split(" ").pop()));
-      rows.push([panel.open,a,b,lamps.filter(n=>n.geometry===lamps[0].geometry).length]);
+      __ooga.advance(.18,.03);
+      const steady=root.lattice.bands.every(b=>b.nodes.every(n=>!n.visible));
+      rows.push([panel.open,a,b,lamps.filter(n=>n.geometry===lamps[0].geometry).length,steady]);
     }
     const lessons=new Set();
     for(const b of panel.querySelectorAll("[data-topic]")){b.click();lessons.add(panel.querySelector("[data-answer]").textContent);}
@@ -43343,7 +43461,7 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
   })()`);
   record("Ember Den: both circuits light the corresponding 100 lamps and offer three Bitcoin lessons",
     experiment.clear && experiment.lamps===100 && experiment.lessons===3 && experiment.rows.length===2 &&
-    experiment.rows.every(([open,a,b,n],i)=>open && a===n && a+b===100 && (i===0?a>0 && b>0:a===100)),JSON.stringify(experiment));
+    experiment.rows.every(([open,a,b,n,steady],i)=>open && steady && a===n && a+b===100 && (i===0?a>0 && b>0:a===100)),JSON.stringify(experiment));
   await b.sleep(100);
   await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug;
@@ -43356,8 +43474,6 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     const d=BL.scenes.poker.debug,o=d.poker.terrace.root.children.find(n=>n.ocean).ocean,p=document.getElementById("den-dive");
     const press=q=>p.querySelector(q).click(),sites=new Set(),records=new Set();
     if(!p.open)return {open:false};
-    press("[data-whale]");__ooga.advance(.2,.04);
-    const call=o.life.leviathan.body.visible;
     press("[data-play]");__ooga.advance(.2,.04);
     for(let i=0;i<21;i++){
       if(i)press("[data-scan]");
@@ -43370,10 +43486,10 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     const cues=o.cues;BL.sound.setMuted(true);__ooga.advance(.4,.05);
     const quiet=o.cues===cues;
     press("[data-surface]");
-    return {call,sites:sites.size,records:records.size,count:o.dive.count,halo:o.models.halo.filter(n=>n.visible).length,x,cues,quiet,eye,y:at.y-body.baseY,closed:!p.open};
+    return {sites:sites.size,records:records.size,count:o.dive.count,halo:o.models.halo.filter(n=>n.visible).length,x,cues,quiet,eye,y:at.y-body.baseY,closed:!p.open};
   })()`);
   record("Ember Den: the survey reaches all seven sites, inspects the four headers and opens Genesis without moving the player",
-    survey.call && survey.sites===7 && survey.records===4 && survey.count===21 && survey.halo===21 && survey.x<-10 &&
+    survey.sites===7 && survey.records===4 && survey.count===21 && survey.halo===21 && survey.x<-10 &&
     survey.eye<-55 && Math.abs(survey.y+27.6)<.01 && survey.closed,JSON.stringify(survey));
   record("Ember Den: the survey uses pooled audio and honors mute",survey.cues>0 && survey.quiet,JSON.stringify(survey));
 }}]});
@@ -48878,7 +48994,11 @@ const pokerCrossingChecks = (BL) => {
     // evenly out along it. Measured on the built geometry of both sets.
     const CM = BL.pokerCrossingModels, T = BL.pokerGlazing.TERRACE, bed = BL.pokerAquarium.BED, rows = {};
     for (const lite of [false, true]) {
-      const b = CM.bridge(lite), near = b.root.children[0].geometry.verts, far = b.far.children[0].geometry.verts;
+      const b = CM.bridge(lite), deck = b.root.children[0].geometry, island = b.far.children[0].geometry;
+      const near = deck.verts, far = island.verts, supports = b.root.children[1].geometry.verts;
+      record("crossing: the icy supports keep both marble spans eligible for reduced reflections (" + (lite ? "lite" : "full") + ")",
+        !deck.imageSurface && !island.imageSurface && supports.some((v,i)=>i%3===1 && v<=bed+.01) &&
+          near.every((v,i)=>i%3!==1 || v>=CM.TRUSS_Y-1e-9));
       // The last handrail ends inside each island newel. No bridge lamp should emerge through its cap.
       const landing = [-1,1].every(side => {
         let top = -Infinity;
@@ -48891,7 +49011,7 @@ const pokerCrossingChecks = (BL) => {
       // The truss's chord ends sit on span boundaries; a bent's gold collar shares the chord's lowest level, a span off one.
       const ends = new Set();
       let low = Infinity, wet = true, deepest = Infinity, deckLo = Infinity, deckHi = -Infinity, chordLo = Infinity;
-      for (const v of [near, far]) for (let i = 0; i < v.length; i += 3) {
+      for (const v of [near, far, supports]) for (let i = 0; i < v.length; i += 3) {
         const x = v[i], y = v[i + 1], z = v[i + 2];
         if (v === far) low = Math.min(low, y);
         if (y < CM.TRUSS_Y - .01) { deepest = Math.min(deepest, y); if (z <= C.WATER_EDGE_Z) wet = false; }
@@ -58138,10 +58258,17 @@ const raceRigChecks = async () => {
     // The Genesis Vault adds the opt-in uFrostSkin mineral pass to the shared fragment shader.
     // The bear and its carved stand use the same frost palette inside the rotating ice volume.
     // The bear now varies the ice tilt continuously across the surface.
-    "a0e35724da7aa9bfb74664e9c84c2df6ada07d8e77d118fad9c0ffbe8284ed23",
+    // Only the opt-in polished-metal branch is new. Check the rest against the previous shader below.
+    "930494b6f76d31a4778335b0676e97302bd6900a8c7a3fadb89e9448f7e84d55",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
+  const fragment = context.window.__ordinaryRigProof[1];
+  const polished = fragment.indexOf("  } else if (uChrome > 1.0) {");
+  const chrome = fragment.indexOf("  } else if (uChrome != 0.0) {", polished);
+  record("polished metal: regular chrome and all other fragment paths retain their previous bytes",
+    polished > 0 && chrome > polished && createHash("sha256").update(fragment.slice(0, polished) + fragment.slice(chrome)).digest("hex") ===
+      "a0e35724da7aa9bfb74664e9c84c2df6ada07d8e77d118fad9c0ffbe8284ed23");
   const extract = (name, next) => rendererSource.slice(rendererSource.indexOf(`    const ${name} =`), rendererSource.indexOf(next, rendererSource.indexOf(`    const ${name} =`))).trim();
   const cachedRig = {}, cachedGeometry = { meshRig: cachedRig }, cacheRecords = new Map([[cachedGeometry, {}]]), uniformCalls = [];
   const cacheMesh = { rig: cachedRig, u: { uRigCount: "mesh-count" } }, cacheShadow = { rig: cachedRig, u: { uRigCount: "shadow-count" } };
