@@ -919,8 +919,9 @@ and cello. Each part is a list of rows in time order.
 - Use flag 1 for a continued slur and 2 for pizzicato. Intensity runs
   from 0 to 100. Keep bow positions between −50 and 50 and start each
   stroke where the last ended. A tremolo row gives the number of strokes
-  on one held note. Keep separate attacks in the score even when the
-  fingering stays the same.
+  on one held note. Count them in the recording, since an unmeasured
+  tremolo runs faster than the written notes suggest. Keep separate
+  attacks in the score even when the fingering stays the same.
 
 #### How the hands follow the score
 
