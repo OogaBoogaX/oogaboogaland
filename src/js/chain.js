@@ -275,8 +275,12 @@
     if (source==="rest" && BL.mempool?.state.connected && Date.now()-BL.mempool.state.lastAt<90000 &&
         old && head.height<=old.height && old.id===BL.mempool.state.tipHash && head.id!==old.id) return;
     const byId=new Map(previous.map(h=>[h.id,h]));
-    for (const b of valid) byId.set(b.id.toLowerCase(),{id:b.id.toLowerCase(),height:b.height,
-      parent:b.height ? b.previousblockhash.toLowerCase() : null,time:b.timestamp,txCount:b.tx_count});
+    for (const b of valid) {
+      const id=b.id.toLowerCase();
+      const difficulty=Number.isFinite(b.difficulty) && b.difficulty>0 ? b.difficulty : byId.get(id)?.difficulty || 0;
+      byId.set(id,{id,height:b.height,difficulty,
+        parent:b.height ? b.previousblockhash.toLowerCase() : null,time:b.timestamp,txCount:b.tx_count});
+    }
     const linked=[];
     let h=byId.get(head.id.toLowerCase());
     while (h && linked.length<5) {
@@ -284,7 +288,7 @@
       const parent=byId.get(h.parent);
       h=parent && parent.height===h.height-1 ? parent : null;
     }
-    if (linked.length===previous.length && linked.every((b,i)=>b.id===previous[i].id)) return;
+    if (linked.length===previous.length && linked.every((b,i)=>b.id===previous[i].id && b.difficulty===previous[i].difficulty)) return;
     if (!old || linked[0].id!==old.id) {
       snapshot.headerArrival=source!=="baseline" && !!old && linked[0].parent===old.id && linked[0].height===old.height+1;
       snapshot.headerSeenAt=Date.now();

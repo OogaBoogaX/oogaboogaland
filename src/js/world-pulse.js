@@ -6,13 +6,14 @@
   const ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t*t*(3-2*t);
   const create = (tag, reduced) => {
     let highest = 0, caption = "", showing = false;
-    const event = { epoch: -Infinity, height: 0, age: Infinity, seed: 0, tier: 0, power: 0, rehearsal: false, calm: false, serial: 0 };
-    const begin = (height, at, rehearsal) => {
+    const event = { epoch: -Infinity, height: 0, age: Infinity, seed: 0, tier: 0, adjustment: 0, power: 0, rehearsal: false, calm: false, serial: 0 };
+    const begin = (height, at, rehearsal, adjustment = 0) => {
       const tier = height % 210000 === 0 ? 3 : height % 2016 === 0 ? 2 : height % 10000 === 0 ? 1 : 0;
       event.serial++;
       event.height = height;
       event.seed = (Math.imul(height, 2654435761) >>> 0) / 4294967296;
       event.tier = tier;
+      event.adjustment = tier === 2 ? adjustment : 0;
       event.rehearsal = rehearsal;
       event.epoch = at; event.age = -Infinity; event.power = 0;
       const name = ["New block", "Milestone block", "Difficulty adjustment", "Bitcoin halving"][tier];
@@ -36,6 +37,13 @@
       if (event.epoch === -Infinity) return;
       const age = (now - event.epoch) * .001;
       if (age >= 30) { clear(); return; }
+      // A retarget is measured against its linked parent. The epoch forecast already points
+      // at the next retarget. REST can fill missing headers after the socket announced the block.
+      if (event.tier === 2 && !event.rehearsal && !event.adjustment) {
+        const headers = BL.chain.snapshot.headers;
+        if (headers[0]?.height === event.height && headers[0].difficulty && headers[1]?.difficulty)
+          event.adjustment = Math.sign(headers[0].difficulty - headers[1].difficulty);
+      }
       event.age = age;
       event.calm = reduced.matches;
       const light = ease(age / 3) * ease((30-age)/7);
@@ -46,8 +54,9 @@
         if (show) { tag.textContent = caption; tag.dataset.tier = event.tier; }
       }
     };
-    const rehearse = (height, now) => {
-      if (Number.isSafeInteger(height) && height > 0 && (event.epoch === -Infinity || event.rehearsal)) begin(height, now, true);
+    const rehearse = (height, now, direction) => {
+      if (Number.isSafeInteger(height) && height > 0 && (event.epoch === -Infinity || event.rehearsal)) begin(height, now, true,
+        direction === "down" ? -1 : direction === "up" ? 1 : 0);
     };
     return Object.assign(event, { sample, announce, clear, rehearse });
   };

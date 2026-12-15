@@ -740,6 +740,11 @@
     window.addEventListener("pagehide", saveSpot);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveSpot(); });
   }
+  // Aurora Heights keeps the island curtains lit between blocks, without starting a celebration.
+  // The race looks downhill. Lower the curtains partway with the haze bank as the lift climbs.
+  const levelAurora = { drop: 0.43, seed: 0.37, tier: 0, adjustment: 0, age: 0, power: 0.9, calm: false };
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let blockPulse = null;
   // The daylight inputs as last sampled; sampledDay starts at a never-true 0 so the first frame always samples.
   // `sampledSky` is the Cloud Hopper level sky sampled instead of the clock, and `skyHour` the hour the sky shows.
   let sampledHour = 0, sampledDay = 0, sampledLatitude = NaN, sampledContinuousDay = 0, sampledUtcMs = 0, sampledSky = null, skyHour = 12;
@@ -8830,6 +8835,14 @@
     // A Cloud Hopper run flies under its level's own fixed sky, sampled once as it begins; the clock's hour still
     // turns the island's phases, so no phase toast comes of it, while the lamps light by the sky shown.
     const fixedSky = cloudPlaying() ? cloudHopper.sky : null;
+    if (fixedSky?.scenery === "aurora") {
+      levelAurora.age = elapsed;
+      levelAurora.calm = reduceMotion.matches;
+      levelAurora.power = levelAurora.calm ? 0.46 : 0.9;
+      levelAurora.tier = blockPulse.power > 0 ? blockPulse.tier : 0;
+      levelAurora.adjustment = blockPulse.power > 0 ? blockPulse.adjustment : 0;
+      RENDER_OPTS.blockSky = levelAurora;
+    } else RENDER_OPTS.blockSky = blockPulse;
     skyHour = fixedSky ? fixedSky.hour : hour;
     // The ephemeris turns the sun 0.0042 deg/s of island time (a 6e-4-hour budget is 2.16 s and misses no
     // pixel), so it resamples only when an input drifts; a fast debug clock misses the budget every frame,
@@ -12145,7 +12158,7 @@
   let arrival = null;
   const enterSteps = function* (ctx) {
     arrival = ctx.arrival || null;
-    RENDER_OPTS.blockSky = ctx.pulse;
+    blockPulse = RENDER_OPTS.blockSky = ctx.pulse;
     const slice = { until: performance.now() + ENTER_SLICE_MS };
     prefetchAt = 0;
     reuseHub = ctx.hubPolicy === "keep";
@@ -13496,6 +13509,7 @@
     POOL_BLOCK_HIT.node = POOL_BLOCK_HIT.owner = GHOST_HIT.node = GHOST_HIT.owner = LIVE_HIT.node = LIVE_HIT.owner = null;
     selectDebugGorilla(null);
     arrival = null;
+    blockPulse = RENDER_OPTS.blockSky = null;
     islandGuide.dispose();
     islandGuide = null;
     // GAME MODE ends with the visit; the island comes back built afresh.

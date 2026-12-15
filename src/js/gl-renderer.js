@@ -2282,7 +2282,7 @@ uniform float uStars;
 uniform float uTime;
 uniform float uHazeDrop;
 uniform float uClouds;
-uniform vec4 uSea;
+uniform vec4 uSea; // enabled, surface height, eye height, curtain share of the haze drop
 uniform vec2 uSeaEye;
 uniform vec2 uSeaFog;
 uniform vec3 uSeaFogColor;
@@ -2351,7 +2351,7 @@ float moonAlbedo(vec2 p) {
 // Geomagnetic curtains in world direction, under the clouds. Integer
 // harmonics keep the folds continuous across the azimuth seam. The sea
 // samples the same sky along its reflected ray.
-uniform vec4 uBlockSky; // strength, seconds, block seed, occasion
+uniform vec4 uBlockSky; // strength, seconds, block seed, palette (-1 down, 1 up, 3 halving)
 vec3 blockCurtains(vec3 ray) {
   float h = ray.y, a = atan(ray.x,ray.z);
   float t = uBlockSky.y, seed = uBlockSky.z * 6.2831853;
@@ -2373,6 +2373,13 @@ vec3 blockCurtains(vec3 ray) {
     vec3 low = mix(vec3(.05,.98,.71),vec3(.09,.54,1.0),j*.42);
     low = mix(low,vec3(1.0,.61,.09),gold*(1.0-.3*j));
     vec3 high = mix(vec3(.64,.22,.98),vec3(.99,.32,.16),gold);
+    if (uBlockSky.w == -1.0) {
+      low = vec3(.12,1.0,.26);
+      high = vec3(.015,.79,.38);
+    } else if (uBlockSky.w == 1.0) {
+      low = vec3(1.0,.105,.055);
+      high = vec3(.93,.015,.14);
+    }
     vec3 tint = mix(low,high,smoothstep(.018,.24,y));
     sum += tint*(.38+.62*weight)*(.47*edge+veil*(.38+.29*weave+.12*sparks));
   }
@@ -2439,9 +2446,11 @@ void main() {
     }
   }
   stars *= 1.0 - moonDisc;
-  if (uBlockSky.x > 0.0 && d.y > 0.0 && d.y < .94) {
-    vec3 aurora = blockCurtains(d);
-    col = col * (1.0 - .55*uBlockSky.x*smoothstep(0.0,.17,d.y)) + aurora;
+  float curtainDrop = uSea.w * uHazeDrop;
+  float curtainY = d.y + curtainDrop;
+  if (uBlockSky.x > 0.0 && curtainY > 0.0 && curtainY < .94) {
+    vec3 aurora = blockCurtains(vec3(d.x,curtainY,d.z));
+    col = col * (1.0 - .55*uBlockSky.x*smoothstep(0.0,.17,curtainY)) + aurora;
     stars += aurora*.085;
   }
   // The sea far below the island: the view ray meets a level plane, waves from two drifting noise fields bend
@@ -2461,7 +2470,8 @@ void main() {
     vec3 r = reflect(d, n);
     float fres = 0.08 + 0.92 * pow(1.0 - max(dot(-d, n), 0.0), 5.0);
     vec3 skyR = mix(uHorizon, uZenith, smoothstep(0.0, 0.5, r.y));
-    if (uBlockSky.x > 0.0 && r.y > .0 && r.y < .94) skyR += blockCurtains(r)*.64;
+    float reflectedY = r.y - curtainDrop;
+    if (uBlockSky.x > 0.0 && reflectedY > .0 && reflectedY < .94) skyR += blockCurtains(vec3(r.x,reflectedY,r.z))*.64;
     float day = 1.0 - uStars;
     vec3 deep = mix(vec3(0.04, 0.06, 0.12), vec3(0.03, 0.34, 0.52), day);
     vec3 shallow = mix(vec3(0.05, 0.09, 0.15), vec3(0.06, 0.55, 0.62), day);
@@ -5993,12 +6003,12 @@ uniform float uDiffuseFloor;`)
         gl.uniformMatrix3fv(pg.sky.u.uStarMatrix, false, starMatrix);
         gl.uniform1f(pg.sky.u.uStars, stars);
         const aurora = opts.blockSky;
-        if (aurora?.power > 0) gl.uniform4f(pg.sky.u.uBlockSky, aurora.power, aurora.calm ? 0 : aurora.age, aurora.seed, aurora.tier);
+        if (aurora?.power > 0) gl.uniform4f(pg.sky.u.uBlockSky, aurora.power, aurora.calm ? 0 : aurora.age, aurora.seed, aurora.tier === 3 ? 3 : aurora.adjustment);
         else gl.uniform4f(pg.sky.u.uBlockSky, 0, 0, 0, 0);
         // The sky's clouds, stars and sea move on the renderer's own clock, so every scene's water is alive.
         gl.uniform1f(pg.sky.u.uTime, performance.now() * 0.001 % 3600);
         gl.uniform1f(pg.sky.u.uClouds, clouds);
-        gl.uniform4f(pg.sky.u.uSea, sea === null ? 0 : 1, sea === null ? 0 : sea, camera.position.y, 0);
+        gl.uniform4f(pg.sky.u.uSea, sea === null ? 0 : 1, sea === null ? 0 : sea, camera.position.y, aurora?.drop || 0);
         gl.uniform2f(pg.sky.u.uSeaEye, camera.position.x, camera.position.z);
         gl.uniform2f(pg.sky.u.uSeaFog, opts.seaFog && fog ? fogNear : FOG_OFF, opts.seaFog && fog ? fogFar : FOG_OFF + 1);
         gl.uniform3fv(pg.sky.u.uSeaFogColor, opts.seaFog && fog ? fog : NO_FOG);

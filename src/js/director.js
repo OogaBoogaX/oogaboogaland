@@ -798,7 +798,7 @@
     if (drawn && !firstPlayable && !curtain.isConnected && !inputHeld && !transition) {
       firstPlayable = true;
       mark("first-playable");
-      if (rehearsal) pulse.rehearse(rehearsal, net.serverNow());
+      if (rehearsal) pulse.rehearse(rehearsal, net.serverNow(), params.get("adjustment"));
     }
     if (drawn && !firstDraw) {
       firstDraw = true;
