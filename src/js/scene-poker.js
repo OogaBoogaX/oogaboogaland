@@ -738,8 +738,12 @@
     return x>=-80 && x<=BL.pokerTerrace.outer(0) && z>=-180 && z<=75 && BL.pokerCrossing.worldZone(x,z)===BL.pokerCrossing.ZONE.HALL;
   };
   const onTerrace = (x, z) => salon < 0 && BL.pokerTerrace.contains(x, z);
+  // On or over either aquarium floor: the galleries, the lounge and the suites, up to their ceilings.
+  const inGalleries = (x,y,z) => salon<0 && BL.pokerBasement.floorAt(x,z,y)!==-Infinity;
+  const packBelow = (x,y,z) => inGalleries(x,y,z) && !suiteVisit?.doorway(x,BL.pokerBasement.floorAt(x,z,y),z);
   const terracePackAllowed = cave => cave === avatar && pilot.player === cave && !seated && !cave.camp.seat && !panel.focused && !leaving &&
-    carry.phase === IDLE && !liftRide && !galleryLifts?.moving && !loungeChair && !bridgeTime && (roofLevel() || roofApproach() || salon === 0 || outdoors() && !belowTerrace());
+    carry.phase === IDLE && !liftRide && !galleryLifts?.moving && !loungeChair && !bridgeTime && (roofLevel() || roofApproach() || salon === 0 || outdoors() && !belowTerrace() ||
+      packBelow(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z));
   const packState = { owned: false, equipped: false, fuel: 0, blocked: false };
   const jetpackStatus = cave => {
     packState.owned = !!cave?.jetpackOwned;
@@ -993,8 +997,9 @@
       if(salon<0){
         const lobby=BL.pokerGalleryLifts,r=actor.bodyRadius, supportY=landingFeet(y);
         if((BL.pokerBasement.floorAt(ax,az,y)!==-Infinity || BL.pokerBasement.floorAt(bx,bz,y)!==-Infinity)){
-          if(suiteVisit && !suiteVisit.clear(ax,bx,y,bz))return false;
-          if(BL.pokerBasement.clear(ax,az,bx,bz,y,r))return true;
+          // A suite's door is judged by the floor below, so nobody jumps or flies past a closed one.
+          if(suiteVisit && !suiteVisit.clear(ax,bx,BL.pokerBasement.floorAt(ax,az,y),bz,y))return false;
+          if(BL.pokerBasement.clear(ax,az,bx,bz,y,r,null,h))return true;
           // The rear landing overlaps the doorway. It still supports lateral travel outside the wall.
           if(Math.max(az,bz)>-34-r)return false;
         }
@@ -2075,7 +2080,7 @@
   const inTreasury=()=>salon<0 && avatar && avatar.root.position.y-avatar.baseY>=-.06 && BL.pokerTreasury.inside(avatar.root.position.x,avatar.root.position.z);
   const outdoors = () => inTreasury() || promenade || onCrossing() || !!avatar && (onTerrace(avatar.root.position.x, avatar.root.position.z) || salon<0 && westThreshold(avatar.root.position.x,avatar.root.position.z));
   const undergroundCeiling=(x,z,feet,actor)=>actor===avatar && salon<0 && feet<-.07?
-    Math.min(BL.pokerBasement.ceilingAt(x,z,feet),BL.pokerGalleryLifts.ceilingAt(x,z,feet)):Infinity;
+    Math.min(BL.pokerBasement.headroomAt(x,z,feet,actor.bodyRadius,actor.bodyHeight),BL.pokerGalleryLifts.ceilingAt(x,z,feet)):Infinity;
   const belowTerrace=()=>salon<0 && avatar && avatar.root.position.y-avatar.baseY<-.07;
   const clampLandingView=(p,margin)=>{
     const a=avatar.root.position,feet=a.y-avatar.baseY, s=BL.pokerGalleryLifts;
@@ -5359,7 +5364,7 @@
     const doorPass = through*through*(3-2*through)*(1-.55*depth*depth*(3-2*depth));
     EAR.nave = Math.max(0, (chapel-.6)*2.5) * (1-.28*doorPass);
     footsteps.update(drivenHere);
-    EAR.ocean=salon<0 && EAR.y< -5.3?basement.ocean:null;
+    EAR.ocean=salon<0 && EAR.y< -5.3 || inGalleries(EAR.x,EAR.y,EAR.z)?basement.ocean:null;
     audio.update(dt, EAR, elapsed, engineBlockAge, chapel, doorPass);
     if(tubeFx){
       tubeFx=false;
@@ -5578,8 +5583,9 @@
       renderOpts.ambientFloor=Math.max(renderOpts.ambientFloor,.47);
       renderOpts.lightCount=salons.high.lights.length/8;
     }
-    if(inLowerCore && avatar.root.position.y-avatar.baseY< -5.3){
-      const lamps=BL.pokerBasement.lighting(avatar.root.position.y-avatar.baseY);
+    const lampFeet=avatar.root.position.y-avatar.baseY;
+    if(inLowerCore && (lampFeet< -5.3 || inGalleries(avatar.root.position.x,lampFeet,avatar.root.position.z))){
+      const lamps=BL.pokerBasement.lighting(lampFeet);
       lights.set(lamps);renderOpts.lightCount=lamps.length/8;
       const dim=basement.ocean.dim;
       if(dim<1)for(let i=0;i<lamps.length;i+=8){

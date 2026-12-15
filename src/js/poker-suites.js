@@ -184,11 +184,22 @@
       }
       approaching=closeTo;
     };
-    const clear=(ax,bx,y,z)=>{
+    // The room admits a member on foot and without a pack, by a pose just inside the door (`suitePose` in the Worker's
+    // room.js): the pack stays off through a private suite's doorway, and `clear` holds back feet above its reach.
+    const doorway=(x,floor,z)=>{
+      for(let i=0;i<rooms.length;i++){
+        const q=rooms[i],v=views[i];
+        if(v.admitted && !v.available && q.y===floor && Math.abs(x-q.door)<2.5 && Math.abs(z)<2)return true;
+      }
+      return false;
+    };
+    // `y` is the floor below the body, `feet` its own height.
+    const clear=(ax,bx,y,z,feet)=>{
       for(let i=0;i<rooms.length;i++){
         const q=rooms[i],v=views[i];
         if(Math.abs(y-q.y)>.6 || Math.abs(z)>12 || (bx-q.door)*q.sign<=0 || (ax-q.door)*q.sign>0)continue;
         if(v.available)return net.state.room!=="live";
+        if(feet>q.y+1)return false;
         const age=net.serverNow()-v.opened;
         if(!v.admitted || age<240 || age>1850){
           if(v.admitted && age>1850 && net.serverNow()>=nextRequest){nextRequest=net.serverNow()+1500;net.suiteCommand("enter",i,v.generation);}
@@ -197,7 +208,7 @@
       }
       return true;
     };
-    return {near,use,clear,update,dispose(){unsubscribe();stop();close.removeEventListener("click",dismiss);dialog.removeEventListener("cancel",cancel);}};
+    return {near,use,clear,doorway,update,dispose(){unsubscribe();stop();close.removeEventListener("click",dismiss);dialog.removeEventListener("cancel",cancel);}};
   };
   BL.pokerSuites={create};
 })();

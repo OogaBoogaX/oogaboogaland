@@ -12,7 +12,7 @@
     y>=upper?-3.2+(y+3.2)*4.6/11.2:-7.8+(y-upper)*.5;
   const worldY=(x,y,z)=>y>=-3.2 || !inShaft(x,z)?y:
     y>=-7.8?-3.2+(y+3.2)*11.2/4.6:upper+(y+7.8)*2;
-  const suites=[],solids=[],rim=[],cx=-6,rx=7.5,rz=13.5,tau=2*Math.PI;
+  const suites=[],solids=[],lintels=[],rim=[],cx=-6,rx=7.5,rz=13.5,tau=2*Math.PI;
   const green="#112e39",walnut="#49262b",gold="#d6a458",red="#823444",marble="#122837";
   const pearl="#e8d7b8",bronze="#935c32",honey="#ffdc93";
   // The railing, the edge of the stone, the floor query and the camera sweep all
@@ -32,6 +32,12 @@
       if((x-p.x)*p.nx+(z-p.z)*p.nz>=0)return false;
     }
     return true;
+  };
+  // How far a point stands in from the atrium's edge, negative out on the deck.
+  const rimDepth=(x,z)=>{
+    let depth=Infinity;
+    for(let i=0;i<rim.length;i++){const p=rim[i];depth=Math.min(depth,(p.x-x)*p.nx+(p.z-z)*p.nz);}
+    return depth;
   };
   const crossesRim=(ax,az,bx,bz,r)=>{
     if(Math.min(ax,bx)>cx+rx+r || Math.max(ax,bx)<cx-rx-r ||
@@ -53,9 +59,15 @@
     const face=door+sign*.4;
     for(const z of [-12,12]) solids.push(rect(x0,x1,z-.15,z+.15,y));
     for(const [a,b] of [[-12,-1.2],[1.2,12]])solids.push(rect(face-.18,face+.18,a,b,y));
+    lintels.push({...rect(face-.18,face+.18,-1.2,1.2,y),top:y+3.25});
     solids.push(rect(x-BL.pokerModels.TABLE_HX,x+BL.pokerModels.TABLE_HX,-BL.pokerModels.TABLE_HZ,BL.pokerModels.TABLE_HZ,y));
     for(const s of BL.pokerModels.SEATS)solids.push(rect(x+s.tuckX-.30,x+s.tuckX+.30,s.tuckZ-.30,s.tuckZ+.30,y));
   }
+  for(const y of [upper,lower])for(const x of [west+.4,east-6.4])lintels.push({...rect(x,x+6,rear,rear+.18,y),top:y+3.2});
+  // What a jumper or flyer keeps clear of in the atrium: the slab's edge and its rail, and the quantum computer hanging in
+  // the middle (poker-quantum.js), with room to pass down every side of it.
+  const SLAB=upper-.60, RAIL=upper+1, HEAD=2.2, EDGE=.07, works={r:5.4,bottom:lower+3.6};
+  const worksDistance=(x,z)=>Math.hypot(x-cx,z);
   // Use the same placement for the furnishings and their walk blocks on either level.
   const furniture=[];
   const furnish=(kind,x,y,z,yaw,hx,hz)=>{
@@ -101,7 +113,14 @@
     west+7,y+4,-24,14,1.2,1.44,1.56,0,
     east-7,y+4,-24,14,1.2,1.44,1.56,0
   ]));
-  const lighting=feet=>floorLamps[feet<(upper+lower)/2?1:0];
+  // Between the floors a flyer's lamps ease from one set to the other.
+  const airLamps=new Float32Array(floorLamps[0].length);
+  const lighting=feet=>{
+    const t=(feet-lower-5)/(upper-lower-7);
+    if(t<=0 || t>=1)return floorLamps[t<=0?1:0];
+    for(let i=0;i<airLamps.length;i++)airLamps[i]=floorLamps[1][i]+(floorLamps[0][i]-floorLamps[1][i])*t;
+    return airLamps;
+  };
   // Select the supporting slab throughout the air above it. The center opens to the lower lounge.
   const levelAt=y=>y<lower-.40 || y>=top ? -Infinity : y<upper-.40 ? lower : upper;
   const floorAt=(x,z,y)=>{
@@ -113,6 +132,19 @@
     const floor=floorAt(x,z,feet);
     if(floor===-Infinity)return Infinity;
     return floor===lower && !inside(x,z)?upper-.60:top;
+  };
+  // The ceiling over a body of radius r and height h: lower under a doorway's head, the slab's edge and the hanging machine.
+  const headroomAt=(x,z,feet,r,h)=>{
+    let ceiling=ceilingAt(x,z,feet);
+    if(ceiling===Infinity)return ceiling;
+    const floor=floorAt(x,z,feet);
+    for(const f of lintels)if(f.y===floor && feet<f.top && Math.abs(x-f.x)<f.hx+r && Math.abs(z-f.z)<f.hz+r)ceiling=Math.min(ceiling,f.top);
+    if(floor===lower){
+      // Only for a head coming up under the edge: one dropping past it from the balcony is never pulled down.
+      if(feet+h<SLAB+.3 && ceiling>SLAB && rimDepth(x,z)<r+EDGE)ceiling=SLAB;
+      if(feet<works.bottom && worksDistance(x,z)<works.r+r)ceiling=Math.min(ceiling,works.bottom);
+    }
+    return ceiling;
   };
   // Called on a supported private floor, with the walker's feet in hall coordinates.
   const areaAt=(x,z,y)=>{
@@ -126,7 +158,9 @@
     return Math.abs(y-upper)<.4?"Upper Poker Gallery":"Lower Poker Gallery";
   };
   const doorway=(x,r)=>x>west+.4+r && x<west+6.4-r || x>east-6.4+r && x<east-.4-r;
-  const clear=(ax,az,bx,bz,y,r,occupied=null)=>{
+  // `head` is the body's height above its feet (a camera's is its margin). Feet above the atrium's rail pass over it.
+  const clear=(ax,az,bx,bz,y,r,occupied=null,head=r)=>{
+    const feet=y;
     y=floorAt(ax,az,y)===lower?lower:levelAt(y);
     if(y===-Infinity)return false;
     const enters=(az<rear)!==(bz<rear);
@@ -134,7 +168,22 @@
     if(Math.min(az,bz)<rear && (!doorway(az<rear?ax:bx,r) || Math.min(az,bz)<rear-6+r))return false;
     const wall=Math.abs(bz)>12 ? .33 : .18;
     if(bx<west+wall+r || bx>east-wall-r || bz>front-.34-r || bz<rear+r+.32 && !doorway(bx,r))return false;
-    if(y>lower+1 && crossesRim(ax,az,bx,bz,r+.07))return false;
+    for(const f of lintels)if(f.y===y && feet+head>f.top && BL.pokerModels.crosses(ax,az,bx,bz,r,f))return false;
+    if(bz<rear && feet+head>y+3.2)return false;
+    if(y>lower+1){
+      // Anyone who came down against the rail can still step away from it.
+      if(feet<RAIL && crossesRim(ax,az,bx,bz,r+EDGE)){
+        const from=rimDepth(ax,az);
+        if(from<=-r-EDGE || rimDepth(bx,bz)>=from || crossesRim(ax,az,bx,bz,0))return false;
+      }
+    } else if(feet+HEAD>SLAB && feet<RAIL && inside(ax,az)){
+      const to=rimDepth(bx,bz);
+      if(to<r+EDGE && to<rimDepth(ax,az))return false;
+    }
+    if(feet+head>works.bottom){
+      const to=worksDistance(bx,bz);
+      if(to<works.r+r && to<worksDistance(ax,az))return false;
+    }
     for(const f of solids)if(f!==occupied && Math.abs(f.y-y)<.4 && BL.pokerModels.crosses(ax,az,bx,bz,r,f))return false;
     return true;
   };
@@ -581,5 +630,5 @@
     }
     return root;
   };
-  BL.pokerBasement=Object.freeze({suites,wireY,worldY,floorAt,ceilingAt,areaAt,clear,lighting,buildSteps});
+  BL.pokerBasement=Object.freeze({suites,wireY,worldY,floorAt,ceilingAt,headroomAt,areaAt,clear,lighting,buildSteps});
 })();
