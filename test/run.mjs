@@ -33387,9 +33387,16 @@ scene("hub", { label: "first expedition", query: "pos=0&character=hotpixelgroup&
   name: "first expedition", why: "playthrough: step out of the opening, set a walking bearing and see the first new block exactly once", run: async b => {
     const r = await b.evaluate(`(() => {
       const $ = id => document.getElementById(id), pulse = __ooga.pulse;
-      const opening = !$("island-arrival").hidden && document.body.hasAttribute("data-landfall");
+      const offered = !$("arrival-route").hidden && $("island-arrival").hidden && !document.body.hasAttribute("data-landfall");
+      $("arrival-roam").focus();
+      $("arrival-fly").focus();
+      const canChoose = !$("arrival-route").hidden && !$("arrival-fly").hidden && document.activeElement === $("arrival-fly");
+      $("arrival-fly").click();
+      const opening = !$("island-arrival").hidden && $("arrival-route").hidden && document.body.hasAttribute("data-landfall")
+        && document.activeElement === $("arrival-skip");
       $("arrival-skip").click();
-      const landed = $("island-arrival").hidden && !$("arrival-route").hidden;
+      const landed = $("island-arrival").hidden && !$("arrival-route").hidden && !document.body.hasAttribute("data-landfall")
+        && document.activeElement === $("arrival-guide");
       $("arrival-guide").click();
       const goal = BL.destinationMap.guiding({});
       const play = $("arrival-route").hidden && !document.body.hasAttribute("data-landfall");
@@ -33401,10 +33408,20 @@ scene("hub", { label: "first expedition", query: "pos=0&character=hotpixelgroup&
       pulse.sample(pulse.epoch + 4000, true);
       const seen = pulse.serial === 1 && pulse.power > 0 && !$("block-occasion").hidden && $("block-occasion").textContent.includes("Bitcoin halving");
       pulse.sample(pulse.epoch + 31000, true);
-      return {opening, landed, goal, play, quiet, seen, done:pulse.power === 0 && $("block-occasion").hidden};
+      return {offered, canChoose, opening, landed, goal, play, quiet, seen, done:pulse.power === 0 && $("block-occasion").hidden};
     })()`);
-    record("hub arrival: skip hands control to the walker and the guide points to Mempool", r.opening && r.landed && r.play && r.goal === "Mempool", JSON.stringify(r));
+    record("hub arrival: flyover is opt-in; Skip restores the card and its guide", r.offered && r.canChoose && r.opening && r.landed && r.play && r.goal === "Mempool", JSON.stringify(r));
     record("hub sky: silent baseline, one halving, then the ordinary sky", r.quiet && r.seen && r.done, JSON.stringify(r));
+  }
+}] });
+scene("factory", { label: "first expedition direct link", url: hubPage(src, "character=hotpixelgroup&arrival=1&rehearsal=1050000") + "#/lightning", steps: [{
+  name: "direct link preserves the block announcement", why: "regression: a first visit to another scene must not be held by the hub's arrival card", run: async b => {
+    const shown = await bootWait(b, `__ooga.scene === "factory" && !document.getElementById("block-occasion").hidden`);
+    const r = await b.evaluate(`(() => ({
+      cardHidden: document.getElementById("arrival-route").hidden,
+      label: document.getElementById("block-occasion").textContent
+    }))()`);
+    record("factory direct link: no expedition card and the block announcement is visible", shown && r.cardHidden && r.label.includes("Bitcoin halving"), JSON.stringify(r));
   }
 }] });
 scene("hub", { label: "boot lifecycle", query: "terrainworker=0", opts: { coldBoot: true }, steps: [hubBootHold, hubBootTierUploads, hubBootDonationReplay, hubBootFailure, hubBootPagehide] });

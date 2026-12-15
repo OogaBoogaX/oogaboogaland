@@ -657,7 +657,7 @@
     if (fade === 0) settled();
   };
   // Fills in CSS pixels (clientWidth/clientHeight, cached above), not backing-store pixels.
-  // Loading holds stay plain black, including an instant crossing awaiting its destination.
+  // The fade paints black; coverCrossing puts the loading curtain over a sustained hold.
   const drawFade = () => {
     overlayCtx.globalAlpha = transition && transition.instant && (!transition.ready || transition.entering) ? 1 : fade;
     overlayCtx.fillStyle = "#000000";
@@ -1225,6 +1225,7 @@
     if (destroyed) { models.release(first.id, []); return; }
     if (!DEBUG) world.pilot = net.prepareLocalCharacter().handle;
     if (first === scenes.hub && !place && !params.has("view") && !params.has("signin")) ctx.arrival = arrival;
+    else arrival.stop();
     if (first.prepare) {
       try {
         const redirect = await window.BL.buildTasks.measure(() => models.withScope(first.id, () => first.prepare(place, { ...ctx, signal: bootBuildController.signal }, first.id)));

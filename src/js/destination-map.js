@@ -344,7 +344,7 @@
               const facing = camera ? Math.atan2(camera.target.x - camera.position.x, camera.target.z - camera.position.z) : 0;
               waypointArrow.style.transform = `rotate(${(facing - Math.atan2(dx, dz)) * 180 / Math.PI}deg)`;
               waypointArrow.hidden = arrived;
-              const text = onReach ? (arrived ? "Cross the vine bridge" : "Vine bridge · " + Math.round(distance) + " m") :
+              const text = onReach && waypointPoint.vineBridge ? (arrived ? "Cross the vine bridge" : "Vine bridge · " + Math.round(distance) + " m") :
                 `${provider.label(waypointName)} · ${arrived ? waypointPoint.note || "Entrance reached · use the on-screen action" : Math.round(distance) + " m to next entrance · follow paths"}`;
               if (waypointText.textContent !== text) waypointText.textContent = text;
               waypoint.hidden = dialog.open;

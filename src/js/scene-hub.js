@@ -12064,15 +12064,7 @@
   };
   // Prepare only raw character rigs: the published crew, its stable roster order, input, health and NPC/remote
   // registration are still created together by enter. No partly populated actor registry reaches a live scene.
-  const preparedCharacters = models.scopedMap(), characterLocations = new Map();
-  const rememberCharacterLocations = () => {
-    if (!crew) return;
-    characterLocations.clear();
-    for (const cave of crew.list) {
-      const p = cave.root.position;
-      characterLocations.set(cave.traits.name, { x: p.x, y: p.y, z: p.z });
-    }
-  };
+  const preparedCharacters = models.scopedMap();
   // A released hub comes back to an island its departure dropped, and to every hub-scoped model cache with it. The pure
   // builds run here in slices behind the fade, not in the swap frame (seconds on a phone): the island, the Mempool
   // island's meshes, the rock guides' walls (BL.rockGuides.prepareSteps) and every Ooga's rig. What is left for enter
@@ -12109,19 +12101,8 @@
     if (heldHub || ctx.from === "hub") return null;
     preparedCharacters.clear();
     if (!ctx.builtLandscape) yield* landscapeSteps(ctx);
-    const roster = contributors.activeRoster, point = camera ? camera.position : PILE_VIEW.target;
-    const requested = ctx.world.pilot || params.get("character")?.trim().toLowerCase();
-    const distance = contributor => {
-      if (requested && contributor.name.toLowerCase() === requested.toLowerCase()) return -Infinity;
-      const p = characterLocations.get(contributor.name);
-      return p ? (p.x - point.x) ** 2 + (p.y - point.y) ** 2 + (p.z - point.z) ** 2 : Infinity;
-    };
-    // Last-visit positions give an exact nearest-first priority on a rebuild. Cold boot has no placed actors yet;
-    // its requested driver leads, then stable roster order. A cold spatial spawn planner remains a separate step.
-    const nearest = roster.map((contributor, index) => ({ contributor, index, distance: distance(contributor) }))
-      .sort((a, b) => a.distance - b.distance || a.index - b.index).slice(0, 10).map(row => row.contributor);
-    const first = new Set(nearest), ordered = nearest.concat(roster.filter(contributor => !first.has(contributor)));
-    for (const contributor of ordered) {
+    // Enter takes the finished rigs by name. Snapshot the roster in case it grows between yields.
+    for (const contributor of contributors.activeRoster.slice()) {
       preparedCharacters.set(contributor.name, models.caveman(contributors.traitsFor(contributor.name)));
       yield;
     }
@@ -13467,7 +13448,6 @@
       BL.headquartersDen.liveBoard(false);
       headquarters.denSite.den.shown = headquarters.denSite.den.group.visible = false;
     }
-    rememberCharacterLocations();
     stopLazyBedding();
     // What was readied behind the shield goes with the visit: the hall's own visit now holds its meshes, and a later
     // approach readies again whatever it needs.
@@ -13855,8 +13835,12 @@
     if (!actor || !island || !Object.hasOwn(MAP_ZONES, name)) return false;
     const p = actor.root.position, from = zoneOf(actor, !!clankerPlay?.active), to = MAP_ZONES[name], step = BL.zoneMap.next(from, to);
     out.inZone = from === to;
+    out.vineBridge = false;
     out.note = "Entrance reached · use the on-screen action";
-    if (step && doorToward(from, step, out, p.x, p.z)) return true;
+    if (step && doorToward(from, step, out, p.x, p.z)) {
+      out.vineBridge = step === "rainforest" && BL.zoneMap.routeFrom(from) === "outside" && !!mempoolIsland;
+      return true;
+    }
     if (to === "hq") {
       if (BL.zoneMap.routeFrom(from) === "hq") { out.x = p.x; out.y = p.y; out.z = p.z; out.note = name === "basement" ? "Inside HQ · follow the stairs down to the basement" : "You are inside HQ"; return true; }
       return mouthDoor("hq", out, p.x, p.z);

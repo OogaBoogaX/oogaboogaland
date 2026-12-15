@@ -64,7 +64,9 @@
       for (const pts of c) BL.heroBody.poly(g, pts, col, null, e); });
     // (one of a looping set: a look painted over it, the NPC ghost's, is kept while it may come round again)
     g.characterPart = true; g.cycles = true; return src.frames[f] = g; };
-  const torsoShellSteps = function* (P, form, pal, o, id, bellyTop = 0.7, join = null, slice = null) {
+  // All 41 poses start from the same two cross sections per form. Trace and shade them once.
+  const shellSections = new Map();
+  const traceRows = (P, pal, id) => {
     const has = new Map(); let y0 = 1e9, y1 = -1e9;
     for (const [x, y, z, k] of P.cells) { has.set(x + "," + y + "," + z, k); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     const rows = [];
@@ -111,6 +113,13 @@
     // eased round each ring, then along the body (the radii only; colours stay where the blocks put them)
     for (const r of rows) for (let pass = 0; pass < 2; pass++) { const p0 = Float32Array.from(r.rad); for (let a = 0; a < TSIDES; a++) r.rad[a] = (p0[(a + TSIDES - 1) % TSIDES] + 2 * p0[a] + p0[(a + 1) % TSIDES]) / 4; }
     for (let pass = 0; pass < 3; pass++) { const p0 = rows.map((r) => Float32Array.from(r.rad)); for (let i = 1; i < rows.length - 1; i++) for (let a = 0; a < TSIDES; a++) rows[i].rad[a] = (p0[i - 1][a] + 2 * p0[i][a] + p0[i + 1][a]) / 4; }
+    return rows;
+  };
+  const torsoShellSteps = function* (P, form, pal, o, id, bellyTop = 0.7, join = null, slice = null) {
+    const key = form + ":" + id;
+    if (!shellSections.has(key)) shellSections.set(key, traceRows(P, pal, id));
+    // A join cuts and reshapes its own rows, including the colours and glow.
+    const rows = shellSections.get(key).map(r => ({ ...r, rad: r.rad.slice(), col: r.col.slice(), glow: r.glow.slice() }));
     // b90: a fatter stomach: the belly's front (local +z, the belly's side in every pose) swollen by up to BELLY of its
     // radius, most at its middle and fading to its ends, the sides a little with it; the chest's lowest rows follow so
     // the two meet

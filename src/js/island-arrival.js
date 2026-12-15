@@ -13,6 +13,7 @@
   const create = (world, params, debug, reduced) => {
     const intro = document.getElementById("island-arrival"), route = document.getElementById("arrival-route");
     const skip = document.getElementById("arrival-skip"), guide = document.getElementById("arrival-guide");
+    const fly = document.getElementById("arrival-fly");
     const listeners = new AbortController(), options = { signal: listeners.signal, capture: true };
     let pending = opening(params, debug), flying = false, shown = false, begin = -1;
     const foreground = [];
@@ -30,6 +31,7 @@
     const land = () => {
       if (!flying) return;
       flying = false; intro.hidden = true;
+      if (begin < 0) begin = performance.now();
       clearView();
       route.hidden = false;
       if (document.activeElement === skip) guide.focus({preventScroll:true});
@@ -42,13 +44,33 @@
       }
       stop();
     };
-    const offer = () => {
+    const offer = clouds => {
+      route.hidden = false;
+      const motionChanged = () => { fly.hidden = reduced.matches || begin >= 0 || flying; };
+      motionChanged();
+      reduced.addEventListener("change", motionChanged, options);
+      fly.addEventListener("click", () => {
+        if (!shown || flying || begin >= 0 || reduced.matches) return;
+        flying = true;
+        fly.hidden = true;
+        // High clouds on the near arc can fill the frame. Leave their shared flight untouched.
+        for (const cloud of clouds) {
+          const node = cloud.node, p = node.position;
+          if (cloud.baseY > 0 && p.z + .42*p.x > 18 && !node.cameraHidden) {
+            foreground.push(node); node.cameraHidden = true;
+          }
+        }
+        route.hidden = true;
+        document.body.dataset.landfall = "";
+        intro.hidden = false;
+        skip.focus({preventScroll:true});
+      }, options);
       shown = true;
       if (!debug) try { localStorage.setItem(KEY, "1"); } catch { /* private window */ }
       window.addEventListener("keydown", interrupt, options);
       window.addEventListener("wheel", interrupt, options);
       window.addEventListener("pointerdown", interrupt, options);
-      window.addEventListener("blur", stop, options);
+      window.addEventListener("blur", e => { if (e.target === window) stop(); }, options);
       skip.addEventListener("click", land, options);
       document.getElementById("arrival-roam").addEventListener("click", stop, options);
       guide.addEventListener("click", () => {
@@ -62,26 +84,15 @@
     const view = (camera, pilot, now, ready, clouds) => {
       if (!pending && !shown) return;
       if (pending) {
+        if (!ready) return;
         pending = false;
         if (!pilot.player || Math.hypot(camera.target.x, camera.target.z) > 14 || pilot.closeMix > .01) return;
-        flying = !reduced.matches;
-        if (flying) {
-          // High clouds on the near arc can fill the frame on approach.
-          // Keep their shared flight and every other view untouched.
-          for (const cloud of clouds) {
-            const node = cloud.node, p = node.position;
-            if (cloud.baseY > 0 && p.z + .42*p.x > 18 && !node.cameraHidden) {
-              foreground.push(node); node.cameraHidden = true;
-            }
-          }
-          document.body.dataset.landfall = ""; intro.hidden = false;
-        } else route.hidden = false;
-        offer();
+        offer(clouds);
       }
       if (pilot.controls.moving()) { stop(); return; }
-      if (begin < 0 && ready) begin = now;
       if (!flying) return;
-      const t = begin < 0 ? 0 : Math.min(1, (now-begin)/5800);
+      if (begin < 0) begin = now;
+      const t = Math.min(1, (now-begin)/5800);
       if (t >= 1 || reduced.matches) { land(); return; }
       // A sweeping arc above the sea, then a steep glide over the palm
       // canopy. Both velocity and acceleration settle to zero at handoff.
@@ -94,7 +105,7 @@
       q.y += 5*far;
       q.z -= 6*far;
     };
-    return { view, stop, get active() { return flying || shown; } };
+    return { view, stop, get active() { return pending || flying || shown; } };
   };
   BL.islandArrival = { create };
 })();
