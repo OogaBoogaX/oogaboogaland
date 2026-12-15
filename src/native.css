@@ -620,11 +620,29 @@ select {
 .profile-links li, .profile-tips li { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .profile-label { flex: none; width: 78px; color: var(--pf-muted); font-size: 12px; }
 .profile-link { min-width: 0; color: var(--pf-gold-bright); overflow-wrap: anywhere; }
-.profile-code { flex: 1; min-width: 0; font-family: ui-monospace, Menlo, monospace; font-size: 11px; white-space: nowrap; overflow: hidden; }
-.profile-copy { flex: none; min-width: 64px; min-height: 30px; padding: 0 10px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 12px; cursor: pointer; }
-.profile-copy:hover, .profile-copy:focus-visible { background: var(--pf-face-hover); border-color: var(--pf-gold-bright); outline: none; }
+.profile-code { flex: 1; min-width: 0; min-height: 30px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--pf-r-in); background: none; color: var(--pf-text); font-family: ui-monospace, Menlo, monospace; font-size: 11px; text-align: left; white-space: nowrap; overflow: hidden; }
+.profile-dialog .profile-code { font-family: ui-monospace, Menlo, monospace; }
+/* Pressed to copy: "Copied to clipboard" laid over it for a moment. */
+.profile-copyable { position: relative; cursor: copy; }
+.profile-copyable:hover, .profile-copyable:focus-visible { border-color: var(--pf-face-edge); background: var(--pf-face-hover); outline: none; }
+.profile-copyable[data-flash]::after { content: attr(data-flash); position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: #131715; color: var(--pf-on); font: 600 12px var(--pf-font); white-space: nowrap; }
 .profile-tips-note { margin: 0; color: var(--pf-faint); font-size: 11px; }
 .profile-copy-area { position: fixed; left: -9999px; top: 0; }
+.profile-qr { display: inline-grid; place-items: center; padding: 0; }
+.profile-qr-mark { width: 16px; height: 16px; }
+.profile-tips li .profile-qr-small { width: 30px; height: 30px; }
+.profile-tips li .profile-qr-small .profile-qr-mark { width: 14px; height: 14px; }
+.profile-dialog.profile-qr-dialog { width: min(340px, calc(100vw - 24px)); height: fit-content; max-height: calc(100dvh - 24px); border-width: 1px; border-radius: var(--pf-r); }
+.profile-qr-body { display: grid; justify-items: center; gap: 10px; padding: 0 16px 16px; overflow: auto; }
+.profile-qr-copy { display: block; width: min(260px, 100%); padding: 0; border: 1px solid transparent; border-radius: var(--pf-r-in); background: none; }
+.profile-qr-copy[hidden] { display: none; }
+/* Over the QR code the word stands on the code faded back, not covering it. */
+.profile-qr-copy[data-flash]::after { inset: 50% auto auto 50%; transform: translate(-50%, -50%); padding: 8px 14px; border-radius: 999px; background: #131715e6; font-size: 14px; }
+.profile-qr-code { display: block; width: 100%; height: auto; aspect-ratio: 1; border-radius: var(--pf-r-in); image-rendering: pixelated; transition: opacity 0.2s; }
+.profile-qr-copy[data-flash] .profile-qr-code { opacity: 0.3; }
+.profile-qr-text { width: 100%; padding: 8px 10px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-in); background: #00000059; color: var(--pf-text); font-family: ui-monospace, Menlo, monospace; font-size: 11px; line-height: 1.45; text-align: center; overflow-wrap: anywhere; }
+.profile-dialog .profile-qr-text { font-family: ui-monospace, Menlo, monospace; }
+.profile-qr-body .profile-tips-note { text-align: center; }
 .profile-status { margin: 0; color: var(--pf-muted); font-size: 12px; }
 .profile-status:empty { display: none; }
 /* A page's controls for the Ooga's player (character-profile.js `aside`): on the island, their voice (profile-island.js). */
@@ -693,8 +711,9 @@ select {
   .profile-stage-wrap { height: min(280px, 38dvh); }
 }
 @media (pointer: coarse) {
-  .profile-copy, .profile-add, .profile-voice-mute { min-height: 40px; }
+  .profile-code, .profile-add, .profile-voice-mute { min-height: 40px; }
   .profile-icon { width: 40px; height: 40px; }
+  .profile-tips li .profile-qr-small { width: 40px; height: 40px; }
 }
 .roster-stats-profile { grid-column: 1 / -1; justify-self: start; font-size: 11px; color: var(--accent-text); }
 .profile-note { display: grid; gap: 10px; padding: 12px 14px; }

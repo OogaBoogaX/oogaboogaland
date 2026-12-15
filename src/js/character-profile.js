@@ -3,16 +3,18 @@
 // out by the wheel or a pinch, easing back face on when let go (character-preview.js), with arrows either side to show
 // an Ooga with a pet together, the Ooga alone and the pet alone; and under
 // it the display name, bio, sayings, links and tipping details its owner chose to publish (profile-policy.js), each
-// tipping detail with a Copy button; nothing here pays. The owner sees the editor in its place from the start, beside the
+// tipping detail copied by a press on it, with a QR button (a pop-up of the code a wallet scans, the code and the
+// address there copied the same way); nothing here pays. The owner sees the editor in its place from the start, beside the
 // viewer on a wide screen and under it on a narrow one: the display name (the island's own, which the world and Ooga Chat show), a short bio, the sayings (added,
 // changed and removed, and fed to the Ooga's idle lines), X, Nostr and other links, and an LNURL or
 // Lightning Address, an on-chain address and a Silent Payments address. Every field is optional and checked as it is
-// typed. Showing the editor changes nothing: an Ooga with no sayings of its own starts from its file's lines, which
+// typed, each tip with a QR button that wakes once the field holds a valid address. Showing the editor changes nothing: an Ooga with no sayings of its own starts from its file's lines, which
 // stay its lines unless the owner changes them, and the name is saved only when it was changed.
 // `create(host)` takes what only the page knows: `load(handle)` (a promise of the public profile, `{ handle, display,
 // revision, equipment, … }`), `save(body)` (a promise of `{ status, profile?, errors? }`), `mine()` (the handle the
 // visitor owns, or null), `lines(handle)` (its file's own sayings), `preview()` (a promise, true once the 3D code is
-// here) and optional `saved(profile)`. `open`'s `aside`, a node the page builds, shows under the profile while it
+// here), optional `saved(profile)` and optional `qr()` (a promise, settled once `BL.qr` is here, for a page that
+// fetches it later). `open`'s `aside`, a node the page builds, shows under the profile while it
 // is open, the island's controls for a player's voice (profile-island.js), even when the profile can't load. Returns `{ open(handle), refresh(handle, equipment), close(), node }`: `refresh`
 // draws an open profile's Ooga again from the cast as it is now (a revision published since, a pet among it), in the
 // outfit given or the one it had. Reads nothing at load but
@@ -21,6 +23,8 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const TIPS = [["lnurl", "Lightning", "LNURL or Lightning Address"], ["onchain", "On-chain", "Bitcoin address"], ["silent", "Silent Payments", "Silent Payments address"]];
+  // What a wallet scans for each tip: LUD-01/17's `lightning:`, BIP-21's `bitcoin:`, a Silent Payments address bare.
+  const SCHEME = { lnurl: "lightning:", onchain: "bitcoin:", silent: "" };
 
   const make = (tag, cls, ...kids) => {
     const el = document.createElement(tag);
@@ -40,11 +44,25 @@
     try { await navigator.clipboard.writeText(text); return true; } catch { /* below */ }
     const area = make("textarea", "profile-copy-area");
     area.value = text; area.setAttribute("readonly", "");
-    document.body.append(area); area.select();
+    // Into the topmost open dialog: under a modal one the rest of the page is inert and cannot be selected.
+    ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append(area); area.select();
     let ok = false;
     try { ok = document.execCommand("copy"); } catch { ok = false; }
     area.remove();
     return ok;
+  };
+  // A QR code's mark, drawn in the button's own colour: three finder squares (ring and centre) and a few modules.
+  const SVG = "http://www.w3.org/2000/svg";
+  const QR_MARK = "M1 1h6v6H1zM2 2v4h4V2zM3 3h2v2H3zM9 1h6v6H9zM10 2v4h4V2zM11 3h2v2h-2zM1 9h6v6H1zM2 10v4h4v-4zM3 11h2v2H3z"
+    + "M9 9h2v2H9zM13 9h2v2h-2zM11 11h2v2h-2zM9 13h2v2H9zM13 13h2v2h-2z";
+  const qrButton = (cls, label) => {
+    const b = button(`profile-icon profile-qr ${cls}`);
+    const svg = document.createElementNS(SVG, "svg"), path = document.createElementNS(SVG, "path");
+    svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", "profile-qr-mark");
+    path.setAttribute("d", QR_MARK); path.setAttribute("fill", "currentColor"); path.setAttribute("fill-rule", "evenodd");
+    svg.append(path); b.append(svg);
+    b.setAttribute("aria-label", `Show ${label} QR code`); b.title = "Show QR code";
+    return b;
   };
   // The GitHub account behind an Ooga: its character's own login, else its handle, which is one. Shown, never edited.
   const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
@@ -54,6 +72,7 @@
   const create = (host) => {
     const P = BL.profilePolicy;
     let dialog = null, ui = null, preview = null, profile = null, handle = "", asked = 0, observer = null;
+    const VALID = { lnurl: P.lnurl, onchain: P.onchain, silent: P.silentPayment };
 
     const build = () => {
       dialog = make("dialog", "profile-dialog");
@@ -82,7 +101,7 @@
       const links = make("ul", "profile-links");
       const linksBox = make("section", "profile-section", make("h3", "profile-section-head", "Links"), links);
       const tips = make("ul", "profile-tips");
-      const tipsBox = make("section", "profile-section", make("h3", "profile-section-head", "Tips"), tips, make("p", "profile-tips-note", "Copy to pay from your own wallet. Nothing is sent from here."));
+      const tipsBox = make("section", "profile-section", make("h3", "profile-section-head", "Tips"), tips, make("p", "profile-tips-note", "Tap an address to copy it. Nothing is sent from here."));
       const status = make("p", "profile-status");
       status.setAttribute("role", "status");
       // A page's own words under the Ooga (`open`'s `note`): a returning visitor signed out, or a first one's way in.
@@ -184,23 +203,73 @@
       for (const row of p.links || []) linkRows.push(make("li", "", make("span", "profile-label", "Link"), outLink(row.url, P.linkText(row))));
       ui.links.replaceChildren(...linkRows);
       ui.linksBox.hidden = !linkRows.length;
-      const tipRows = TIPS.filter(([key]) => p[key]).map(([key, label]) => tipRow(label, p[key]));
+      const tipRows = TIPS.filter(([key]) => p[key]).map(([key, label]) => tipRow(label, p[key], key));
       ui.tips.replaceChildren(...tipRows);
       ui.tipsBox.hidden = !tipRows.length;
       ui.status.textContent = !owner && !p.bio && !lines.length && !linkRows.length && !tipRows.length ? "Nothing more here yet." : "";
       return owner;
     };
-    const tipRow = (label, value) => {
-      const code = make("code", "profile-code", shortCode(value));
-      code.title = value;
-      const copy = button("profile-copy", "Copy");
-      copy.setAttribute("aria-label", `Copy ${label}`);
-      copy.addEventListener("click", async () => {
-        const ok = await copyText(value);
-        copy.textContent = ok ? "Copied" : "Copy failed";
-        setTimeout(() => { copy.textContent = "Copy"; }, 1600);
+    // A button holding `kids` that copies `text()` when pressed, the word laid over it for a moment (`data-flash`).
+    const copyOnPress = (cls, label, text, ...kids) => {
+      const b = make("button", `profile-copyable ${cls}`, ...kids);
+      b.type = "button";
+      b.setAttribute("aria-label", `Copy ${label}`);
+      let timer = 0;
+      b.addEventListener("click", async () => {
+        const ok = await copyText(text());
+        b.dataset.flash = ok ? "Copied to clipboard" : "Couldn't copy";
+        clearTimeout(timer);
+        timer = setTimeout(() => { delete b.dataset.flash; }, 1600);
       });
-      return make("li", "", make("span", "profile-label", label), code, copy);
+      return b;
+    };
+    // `key` names a tip (TIPS), which gets a QR button; a link row (Nostr) has none.
+    const tipRow = (label, value, key = null) => {
+      const code = copyOnPress("profile-code", label, () => value, shortCode(value));
+      code.title = value;
+      let qr = null;
+      if (key) { qr = qrButton("profile-qr-small", label); qr.addEventListener("click", () => showQr(key, label, value)); }
+      return make("li", "", make("span", "profile-label", label), code, qr);
+    };
+
+    // The QR pop-up: one small dialog over the profile, the code a wallet scans for one tip and the address in full,
+    // either copying the address when pressed. Built on first use; Escape, ×, or a press outside it closes it and the profile stays open.
+    let qrBox = null, qrText = "";
+    const buildQr = () => {
+      const box = make("dialog", "profile-dialog profile-qr-dialog");
+      box.setAttribute("aria-labelledby", "profile-qr-title");
+      const title = make("h2", "profile-title");
+      title.id = "profile-qr-title";
+      const close = button("profile-close", "×");
+      close.setAttribute("aria-label", "Close QR code");
+      const canvas = make("canvas", "profile-qr-code");
+      canvas.setAttribute("role", "img");
+      const shown = copyOnPress("profile-qr-copy", "address", () => qrText, canvas), status = make("p", "profile-status");
+      const code = copyOnPress("profile-qr-text", "address", () => qrText);
+      const body = make("div", "profile-qr-body", shown, status, code, make("p", "profile-tips-note", "Scan with your own wallet, or tap to copy. Nothing is sent from here."));
+      box.append(make("header", "profile-head", title, close), body);
+      document.body.append(box);
+      close.addEventListener("click", () => box.close());
+      box.addEventListener("click", (event) => { if (event.target === box) box.close(); });
+      box.addEventListener("keydown", (event) => event.stopPropagation());
+      box.addEventListener("keyup", (event) => event.stopPropagation());
+      qrBox = { box, title, canvas, shown, code, status };
+    };
+    const showQr = async (key, label, value) => {
+      if (!qrBox) buildQr();
+      const q = qrBox;
+      qrText = value;
+      q.title.textContent = `${label} QR code`;
+      q.code.textContent = value;
+      q.shown.hidden = true; q.status.textContent = "Loading…";
+      q.canvas.setAttribute("aria-label", `QR code for ${value}`);
+      if (!q.box.open) q.box.showModal();
+      let ok = !!BL.qr;
+      if (!ok && host.qr) try { await host.qr(); ok = !!BL.qr; } catch { ok = false; }
+      if (!q.box.open || qrText !== value) return;
+      if (!ok) { q.status.textContent = "Couldn't load the QR code. Tap the address to copy it."; return; }
+      BL.qr.drawTo(q.canvas, SCHEME[key] + value, { scale: 8, light: "#ffffff" });
+      q.shown.hidden = false; q.status.textContent = "";
     };
 
     // The editor: built afresh from the profile each time it opens, so nothing it shows is saved until Save.
@@ -274,7 +343,13 @@
       const links = make("ul", "profile-link-list");
       for (const row of p.links || []) links.append(linkRow(row));
       const addLink = button("profile-add", "+ Add link");
-      const tips = TIPS.map(([key, label, hint]) => field(key, label, p[key], { placeholder: hint }));
+      const tips = TIPS.map(([key, label, hint]) => {
+        const f = field(key, label, p[key], { placeholder: hint }), line = make("div", "profile-row-line");
+        f.qr = qrButton("", label);
+        f.input.replaceWith(line); line.append(f.input, f.qr);
+        f.qr.addEventListener("click", () => { const value = VALID[key](f.input.value); if (value) showQr(key, label, value); });
+        return f;
+      });
       const error = make("p", "profile-error profile-form-error");
       error.setAttribute("role", "alert");
       const discard = button("profile-cancel", "Discard changes"), save = make("button", "panel-primary profile-save", "Save");
@@ -287,7 +362,7 @@
         group("Name", display.wrap, bio.wrap),
         group("Sayings", sayingsHelp, sayings, make("div", "profile-add-row", addSaying, reset), sayingsError),
         group("Links", github, x.wrap, npub.wrap, links, addLink),
-        group("Bitcoin tips", make("p", "profile-help", "Shown with a Copy button. Mainnet only."), ...tips.map((f) => f.wrap)),
+        group("Bitcoin tips", make("p", "profile-help", "Shown with a QR code, and copied with a tap. Mainnet only."), ...tips.map((f) => f.wrap)),
         error, make("div", "profile-actions", saved, discard, save));
       fields = { display, bio, github, sayings, addSaying, reset, sayingsError, x, npub, links, addLink, tips, error, save, discard, saved, defaults, own: Array.isArray(p.sayings) };
       addSaying.addEventListener("click", () => {
@@ -348,7 +423,7 @@
       say(f.x.error, f.x.input, all.x); say(f.npub.error, f.npub.input, all.npub);
       [...f.links.children].forEach((li, i) => say(li.querySelector(".profile-error"), li.querySelector("input:last-of-type"), all[`links.${i}`]));
       f.addLink.disabled = f.links.children.length >= P.LINKS_MAX;
-      for (const t of f.tips) say(t.error, t.input, all[t.input.name]);
+      for (const t of f.tips) { say(t.error, t.input, all[t.input.name]); t.qr.disabled = !!all[t.input.name] || !t.input.value.trim(); }
       const bad = Object.keys(all).length > 0;
       const changed = JSON.stringify(value) !== start;
       f.save.disabled = bad || f.saving || !changed;
@@ -388,6 +463,7 @@
     };
     const closeDialog = () => {
       if (!dialog || !dialog.open) return;
+      if (qrBox && qrBox.box.open) qrBox.box.close();
       asked++;
       fields = null;
       ui.form.hidden = true; ui.form.replaceChildren(); ui.body.hidden = false;
