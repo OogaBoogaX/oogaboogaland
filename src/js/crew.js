@@ -1722,11 +1722,11 @@
   // `COMBO_SPIN_HOP`, head and all), which a charged strike also is. A cut
   // starts no sooner than COMBO_GAP after the last one did. Each is its strike's length and two poses, drawn up and struck through: how far the arm is lifted
   // from hanging, turned across the body (+ toward the left), its elbow's bend, the blade tipped on the fist (0 square
-  // to the forearm, -pi/2 along it) and the body's turn with the cut. A tap draws up over the first COMBO_LEAD of its strike.
+  // to the forearm, -pi/2 along it) and the body's turn with the cut. A `level` cut keeps a sword's edge level. A tap draws up over the first COMBO_LEAD of its strike.
   const COMBO = Object.freeze([
     { strike: 0.2, wind: [2.25, -0.55, 1.0, -0.3, -0.4], end: [0.55, 0.95, 0.3, -1.0, Math.PI / 2] },
-    { strike: 0.22, wind: [1.1, 1.15, 1.4, -1.55, Math.PI / 2], end: [1.3, -0.5, 0.1, -1.5, -Math.PI / 2] },
-    { strike: 0.85, quick: 0.55, wind: [1.35, -0.75, 0.5, -1.5, 0], end: [1.4, -0.55, 0.05, -1.55, 0] },
+    { strike: 0.22, level: true, wind: [1.1, 1.15, 1.4, -1.55, Math.PI / 2], end: [1.3, -0.5, 0.1, -1.5, -Math.PI / 2] },
+    { strike: 0.85, quick: 0.55, level: true, wind: [1.35, -0.75, 0.5, -1.5, 0], end: [1.4, -0.55, 0.05, -1.55, 0] },
     { strike: 0.88, lead: 0.55, hop: 1.69, both: true, wind: [2.75, 0.1, 0.8, 0.35, 0], end: [0.7, 0.05, 0.1, -1.0, 0] },
   ]);
   const COMBO_FIST = new Float64Array(3);
@@ -1758,9 +1758,11 @@
   // The weapon in the right fist, at its middle, square to the forearm bent by `flex`, the hand turned on its forearm
   // as it hangs, so the weapon stands in the elbow's plane: in the arm's frame, the forearm's bend, then the hand's hold.
   // A weapon's `combatTurn` turns it that much more about its own length in this hold (Joe's scales, front to back).
-  const COMBAT_TURN = math.quat.create();
-  const restInFist = (cave, flex, tip = 0) => {
-    const club = cave.parts.club, e = cave.elbow, turn = club.geometry.combatTurn;
+  // A sword (a weapon slung hilt up, broad along its z) turns a quarter, its edge ahead as in its carry; `edge` is how
+  // much of that quarter it takes, 0 for a cut swept level.
+  const COMBAT_TURN = math.quat.create(), EDGE_TURN = -Math.PI / 2;
+  const restInFist = (cave, flex, tip = 0, edge = 1) => {
+    const club = cave.parts.club, e = cave.elbow, turn = club.geometry.combatTurn || (club.geometry.slingHiltUp ? EDGE_TURN * edge : 0);
     cave.handTurnR = Math.PI / 2;
     math.quat.fromAxisAngle(cave.axeRotation, 1, 0, 0, -flex - tip);
     math.quat.multiply(cave.axeRotation, cave.axeRotation, SWING_CLUB);
@@ -1823,7 +1825,7 @@
       arm.quaternion = cave.reachR;
       const flex = lerp(hang, lerp(a[2], b[2], stroke), wind);
       fore.rotation.x = -flex;
-      restInFist(cave, flex, lerp(a[3], b[3], stroke) * wind);
+      restInFist(cave, flex, lerp(a[3], b[3], stroke) * wind, 1 - wind * (combo.level ? 1 : heavy));
       // The cross slash finishes turned a quarter to the left, the right shoulder to the attack, and the backhand sweep a
       // quarter to the right, the left shoulder to it; each holds there while the chain may go on (the next cut taking
       // the body from there), easing back once it can't.
@@ -2299,7 +2301,7 @@
         sitArm(cave, parts.armR, parts.forearmR, cave.reachR, ground);
         // The right arm mirrors the left, its hand unturned, and the weapon in it stands where that hand holds it.
         if (parts.club.parent === parts.armR) {
-          restInFist(cave, -parts.forearmR.rotation.x);
+          restInFist(cave, -parts.forearmR.rotation.x, 0, 0);
           if (parts.club.geometry.slingTurn !== undefined) math.quat.multiply(cave.axeRotation, cave.axeRotation, SIT_BLADE);
           restingClub = true;
         }
