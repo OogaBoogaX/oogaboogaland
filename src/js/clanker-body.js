@@ -227,7 +227,7 @@
     const socket = (name) => { let s = sockets[name]; if (!s) { s = sockets[name] = createNode(); s.quaternion = [0, 0, 0, 1]; addChild(root, s); } return s; };
     // One rig a form, made as the form is first shown.
     const rigs = {};
-    let rig = null, form = null, pose = null, nodes = null, sleeveAt = 0, retargetK = 0, fistLift = 0, leaning = false;
+    let rig = null, form = null, pose = null, nodes = null, sleeveAt = 0, retargetK = 0, fistLift = 0, leanK = 0;
     let onRig = null;
     // A change of move eases from the pose last shown (`from`) over a fifth of a second.
     let move = -1, fade = 1;
@@ -259,6 +259,7 @@
       else if (managed && state.rollBlend > 0.001) { kind = K_ROLL; u = state.rollBlend; }
       else if (lounge === "sit" && state.groomBlend > 0.05) { kind = K_GROOM; u = state.groomBlend; sub = state.groomSide < 0 ? 1 : 0; ph = state.groomTime * 10.5; periodic = true; }
       else if (lounge === "sit") { kind = K_REST; u = restMotion(); ph = restTime() * 0.9; periodic = true; }
+      else if (acting()) { kind = K_REST; periodic = true; }
       else if (managed && state.officeSeat > 0) { kind = K_OFFICE; u = state.officeSeat; const w = state.officeWork;
         sub = (w === "type" ? W_TYPE : w === "abacus" ? W_ABACUS : w === "look" ? W_LOOK : 0) << 1 | (state.officeSide < 0 ? 1 : 0);
         if (w === "type" || w === "abacus") { periodic = true; ph = state.officePhase * (w === "type" ? 11 : 2); } }
@@ -335,7 +336,7 @@
       IN.phase = (state.phase || 0) * Math.PI * 2;
       IN.air = state.air ? 1 : 0; IN.land = managed ? Math.min(1, state.crouch || 0) : 0;
       IN.climb = managed ? Math.min(1, state.climbBlend || 0) : 0; IN.climbPhase = managed ? (state.climbStride || 0) / 1.2 * Math.PI * 2 : 0;
-      IN.sit = lounge === "sit" ? 1 : 0; IN.lay = onSide ? 1 : 0;
+      IN.sit = lounge === "sit" || acting() ? 1 : 0; IN.lay = onSide ? 1 : 0;
       // lying: the rig's pose record (0 on its side, 1 on its back), and the side uppermost (the driver's "left" lies on its
       // right side, its left uppermost)
       IN.layPose = lounge === "back" ? 1 : 0; IN.layTop = lounge === "left" ? 1 : 0;
@@ -396,21 +397,17 @@
         PIV[0] = hp.x; PIV[1] = hp.y; PIV[2] = hp.z; if (rq) rotate(PIV, rq);
         PIV[0] = K * (PIV[0] + r.root.position.x); PIV[2] = K * (PIV[2] + r.root.position.z) + scaled.position.z;
         tilt.position.x = (lr[12] + ll[12]) / 2 - PIV[0]; tilt.position.z = (lr[14] + ll[14]) / 2 - PIV[2]; }
+      // Leaning back on its hands: the native sit, its seat and legs on the ground, tipped back about the hips; the legs
+      // and head are turned back by as much below, so the legs stay along the ground and the face stays level.
+      leanK += ((acting() ? 1 : 0) - leanK) * Math.min(1, dt * 10); if (leanK < 0.002) leanK = 0;
+      if (leanK) turnAbout(r, tilt, -LEAN_BACK * leanK);
       // Leaned in toward rock set back at the hands' height (state.climbLean, degrees, its top toward the rock), about
       // its hips, as the new rig's own climbing lean turns it.
       const lean = managed && IN.hold ? (state.climbLean || 0) * IN.climb : 0;
-      if (lean > 0.01) { const rq = r.root.quaternion, hp = r.hips.position, ha = lean * Math.PI / 360;
-        qa[0] = Math.sin(ha); qa[1] = qa[2] = 0; qa[3] = Math.cos(ha);
-        PIV[0] = hp.x; PIV[1] = hp.y; PIV[2] = hp.z; if (rq) rotate(PIV, rq);
-        PIV[0] = K * (PIV[0] + r.root.position.x); PIV[1] = K * (PIV[1] + r.root.position.y); PIV[2] = K * (PIV[2] + r.root.position.z);
-        LV[0] = PIV[0]; LV[1] = PIV[1]; LV[2] = PIV[2]; rotate(LV, qa); LV[0] = PIV[0] - LV[0]; LV[1] = PIV[1] - LV[1]; LV[2] = PIV[2] - LV[2];
-        rotate(LV, tilt.quaternion); tilt.position.x += LV[0]; tilt.position.y += LV[1]; tilt.position.z += LV[2];
-        qmul(tilt.quaternion, tilt.quaternion, qa); }
+      if (lean > 0.01) turnAbout(r, tilt, lean);
       // Hauling over a top, its legs swung back from the hips, and the body held with its higher fist's lowest on the
       // top (the root never above it), eased in and out at the ends of the haul.
-      if (legSwing) for (const side of LEGS) { const bone = r[side]; if (!bone) continue; const ha = legSwing * Math.PI / 360;
-        qb[0] = Math.sin(ha); qb[1] = qb[2] = 0; qb[3] = Math.cos(ha);
-        worldOf(bone.parent, r, qp); qinv(qc, qp); qmul(qa, qc, qb); qmul(qa, qa, qp); qmul(bone.quaternion, qa, bone.quaternion); }
+      if (legSwing) for (const side of LEGS) swing(r[side], r, legSwing);
       let fistWant = 0;
       if (hauling) { const sy = droot.scale.y || 1, rootY = droot.position.y + tilt.position.y * sy;
         const top = Math.max(fistY(r, "foreR", tilt, droot), fistY(r, "foreL", tilt, droot));
@@ -425,21 +422,21 @@
       const want = acting() || overridden() ? 1 : 0;
       retargetK += (want - retargetK) * Math.min(1, (unposed > 0.5 ? dtSync : dt) * 10);
       if (retargetK > 0.002) { const rest = restOf(rig.s);
-        for (const [dn, nn, lower, lowerLocal] of LIMBS) { const dpart = dparts[dn], bone = r[nn]; if (!dpart || !bone) continue;
+        for (const [dn, nn, lower, lowerLocal] of LIMBS) { const dpart = dparts[dn], bone = r[nn]; if (!dpart || !bone || leanK && (nn === "legR" || nn === "legL")) continue;
           // the driver bone's turn in the body (relative to its hips) over the new bone's rest in the rig
           qinv(qh, dq.hips); qmul(qa, qh, dq[dn]); qmul(qb, qa, rest[nn]);
           // as a local turn under the new bone's parent, from the rig's root down
           worldOf(bone.parent, r, qp); qinv(qc, qp); qmul(qa, qc, qb);
           qlerp(bone.quaternion, bone.quaternion, qa, retargetK);
           if (lower && r[lower]) qlerp(r[lower].quaternion, r[lower].quaternion, rest[lowerLocal], retargetK); }
-        // Leaning back on its hands, the driver's hips are down on the ground while the new rig is still at its
-        // standing height with its legs folded out in front of it: the body is let down until its seat and legs
-        // rest on the ground (and back up as it rises, while the lean eases out), before the arms reach.
-        if (acting()) leaning = true;
-        if (leaning) { updateWorld(tilt, IDENT); const low = lowestOf(rig); if (low < Infinity) tilt.position.y -= low - supportY; }
-        // and each fist brought to where the driver's hand is, the elbow bending to reach it
-        updateWorld(tilt, IDENT); reach(r.armR, r.foreR, dparts.armR, retargetK); reach(r.armL, r.foreL, dparts.armL, retargetK); }
-      else leaning = false;
+        if (leanK) { for (const side of LEGS) swing(r[side], r, LEAN_BACK * leanK); swing(r.head, r, LEAN_BACK * leanK);
+          // let down (or up) until the seat and legs rest on the ground, before the arms reach
+          updateWorld(tilt, IDENT); const low = lowestOf(rig); if (low < Infinity) tilt.position.y -= low - supportY; }
+        // and each fist brought to where the driver's hand is, the elbow bending to reach it; a hand it leans on, to the ground
+        // (the driver's lean-left props on its right hand)
+        updateWorld(tilt, IDENT);
+        reach(r.armR, r.foreR, dparts.armR, retargetK, lounge === "lean-left" || lounge === "lean-back" ? supportY : NaN);
+        reach(r.armL, r.foreL, dparts.armL, retargetK, lounge === "lean-right" || lounge === "lean-back" ? supportY : NaN); }
       // What it wears (clanker-dress.js): the elbows a held thing bends, the outfit's side of a veil in the same pose, and
       // each worn piece where it goes.
       if (dress) dress.after(rig, rigs, dtSync, pose[nodes.length * FIELDS] > 0.5, pose[nodes.length * FIELDS + 1] | 0);
@@ -465,6 +462,18 @@
       for (let n = node; n && n !== r.root; n = n.parent) chain.push(n);
       for (let i = chain.length - 1; i >= 0; i--) { const q = chain[i].quaternion; if (q) qmul(out, out, q); }
       return out; };
+    // A bone turned by `deg` about the rig's own sideways axis, whatever its parents' turns.
+    const swing = (bone, r, deg) => { if (!bone) return; const ha = deg * Math.PI / 360;
+      qb[0] = Math.sin(ha); qb[1] = qb[2] = 0; qb[3] = Math.cos(ha);
+      worldOf(bone.parent, r, qp); qinv(qc, qp); qmul(qa, qc, qb); qmul(qa, qa, qp); qmul(bone.quaternion, qa, bone.quaternion); };
+    // The whole body tipped forward by `deg` about its hips.
+    const turnAbout = (r, tilt, deg) => { const rq = r.root.quaternion, hp = r.hips.position, ha = deg * Math.PI / 360;
+      qa[0] = Math.sin(ha); qa[1] = qa[2] = 0; qa[3] = Math.cos(ha);
+      PIV[0] = hp.x; PIV[1] = hp.y; PIV[2] = hp.z; if (rq) rotate(PIV, rq);
+      PIV[0] = K * (PIV[0] + r.root.position.x); PIV[1] = K * (PIV[1] + r.root.position.y); PIV[2] = K * (PIV[2] + r.root.position.z);
+      LV[0] = PIV[0]; LV[1] = PIV[1]; LV[2] = PIV[2]; rotate(LV, qa); LV[0] = PIV[0] - LV[0]; LV[1] = PIV[1] - LV[1]; LV[2] = PIV[2] - LV[2];
+      rotate(LV, tilt.quaternion); tilt.position.x += LV[0]; tilt.position.y += LV[1]; tilt.position.z += LV[2];
+      qmul(tilt.quaternion, tilt.quaternion, qa); };
     const liveGeometry = (set) => { if (dress) dress.liveGeometry(set); for (const f in rigs) { const r = rigs[f].r;
         (function w(n) { if (n.geometry) set.add(n.geometry); for (const c of n.children) w(c); })(r.root);
         // (once its form's welds are all made, every weld step of its look, so what is kept does not depend on the stances it
@@ -502,6 +511,8 @@
   // may be moved to hold its fists on the top, metres.
   const HAUL_A = 0.4, HAUL_B = 0.78, HAUL_LEG = 35, HAUL_LIFT = 0.6, LEGS = ["legR", "legL"];
   const ease = (u) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+  // How far a clanker leaning back on its hands tips, degrees.
+  const LEAN_BACK = 20;
   const PIV = [0, 0, 0], LV = [0, 0, 0], FP = [0, 0, 0];
   // v turned by the quaternion q, in place
   const rotate = (v, q) => { const x = v[0], y = v[1], z = v[2], qx = q[0], qy = q[1], qz = q[2], qw = q[3];
@@ -538,15 +549,17 @@
   const qd = [0, 0, 0, 1], qA = [0, 0, 0, 1], qF = [0, 0, 0, 1], qT = [0, 0, 0, 1], qi = [0, 0, 0, 1], qL = [0, 0, 0, 1], qs = [0, 0, 0, 1];
   // An arm brought to the driver's hand, by `k`: the forearm bent about the elbow until the fist is as far from the
   // shoulder as the hand, keeping the bend's plane, then the whole arm swung about the shoulder onto it. Every world
-  // matrix is in the body root's frame (the driver's parts' too), up to date for the arm's own pose.
-  const reach = (A, F, dpart, k) => { if (!A || !F || !dpart || !dpart.geometry) return;
+  // matrix is in the body root's frame (the driver's parts' too), up to date for the arm's own pose. A hand to be planted
+  // (`ground`, the height under it) goes down onto it, as far out toward the driver's hand as the arm can reach there.
+  const reach = (A, F, dpart, k, ground) => { if (!A || !F || !dpart || !dpart.geometry) return;
     const M4 = BL.math.mat4, b = BL.scene.boundsOf(dpart.geometry), Aw = A.world, Fw = F.world;
     M4.transformPoint(HAND, dpart.world, b.center[0], b.min[1] + HAND_UP, b.center[2]);
     M4.transformPoint(PT, Fw, FIST[0], FIST[1], FIST[2]);
     const sx = Aw[12], sy = Aw[13], sz = Aw[14], ex = Fw[12], ey = Fw[13], ez = Fw[14];
     const ux = sx - ex, uy = sy - ey, uz = sz - ez, vx = PT[0] - ex, vy = PT[1] - ey, vz = PT[2] - ez;
-    const tx = HAND[0] - sx, ty = HAND[1] - sy, tz = HAND[2] - sz, L1 = Math.hypot(ux, uy, uz), L2 = Math.hypot(vx, vy, vz);
+    const L1 = Math.hypot(ux, uy, uz), L2 = Math.hypot(vx, vy, vz); let tx = HAND[0] - sx, ty = HAND[1] - sy, tz = HAND[2] - sz;
     if (L1 < 1e-6 || L2 < 1e-6) return;
+    if (ground === ground) { ty = ground + FIST_HALF * 1.3 - sy; const out = Math.hypot(tx, tz), far = Math.sqrt(Math.max(0, ((L1 + L2) * 0.98) ** 2 - ty * ty)); if (out > far) { tx *= far / out; tz *= far / out; } }
     const d = Math.max(Math.abs(L1 - L2) + 0.01, Math.min(L1 + L2 - 0.01, Math.hypot(tx, ty, tz)));
     const c0 = Math.max(-1, Math.min(1, (ux * vx + uy * vy + uz * vz) / (L1 * L2))), c1 = Math.max(-1, Math.min(1, (L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2)));
     // the bend's axis (u x v turns u toward v, so turning v about it opens the elbow); straight, the forearm's own x
