@@ -1236,13 +1236,21 @@
       flex[i]=Math.max(0,1-r2)*(1-.4*r2);
       overtone[i]=flex[i]*(1-5*r2);
     }
+    // Feathered kicks start closer to the head and rebound less. Keep
+    // full contact at the attack, easing back to rest across longer gaps.
+    function kickPressure(age,velocity,span) {
+      if(age>=18)return 0;
+      const close=.8*(1-velocity/127);
+      return 1-(1-close)*ease(age/span)-close*ease(age/18);
+    }
     // Sum in song time so quick doubles can reinforce a ringing skin.
     // The smaller, faster mode moves the shoulder opposite the centre.
     let ringing=false;
-    function vibrate(hits,k,t,calm){
+    function vibrate(score,k,t,calm){
+      const hits=score.kick;
       let push=0,ripple=0,impact=0;
       if(!calm)for(;k>=0 && t-hits[k]<19;k--){
-        const age=t-hits[k],fade=ease((19-age)/6);
+        const age=t-hits[k],fade=score.kickVelocity[k]/127*ease((19-age)/6);
         push+=.057*Math.exp(-.164*age)*Math.sin(1.06*age)*fade;
         ripple+=.016*Math.exp(-.25*age)*Math.sin(1.83*age)*fade;
         impact+=.023*Math.exp(-.36*age)*Math.sin(1.37*age)*fade;
@@ -2036,10 +2044,13 @@
         pedalWeight=.3+.7*Math.max(held,chick);
       }
       const foot=feel.shadows?1-air:1-feel.ready*(1-pedalWeight);
-      const kick=stroke(score.kick,1,kickIndex,t,score.hatHold?8:4,score.hatHold?9:7);
+      const nextKick=kickIndex+1;
+      const kick=Math.max(
+        kickIndex<0?0:kickPressure(t-score.kick[kickIndex],score.kickVelocity[kickIndex],score.hatHold?9:7),
+        nextKick===score.kick.length?0:kickPressure(score.kick[nextKick]-t,score.kickVelocity[nextKick],score.hatHold?8:4));
       const angle=beater.rotation.x=-.36+.525*kick;
       kickPedal(1-feel.ready*(1-kick),-.068,pivot+crank*Math.cos(angle),hinge+crank*Math.sin(angle));
-      vibrate(score.kick,kickIndex,t,feel.calm);
+      vibrate(score,kickIndex,t,feel.calm);
       const hatGap=.047-.045*foot;
       hat.position.y=hatY+hatGap;
       pull.position.y=collar+hatGap;

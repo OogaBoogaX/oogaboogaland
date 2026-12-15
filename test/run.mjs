@@ -54222,6 +54222,7 @@ const pokerPortableChecks = async () => {
         return Object.entries(lanes).every(([lane,stride]) => {
           const events = cues[name][lane];
           Object.assign(cueDetail, {lane, count:events.length, index:null});
+          if (lane==="kick" && cues[name].kickVelocity?.length!==events.length) return false;
           if (name==="docks" && ["bass","ride","snare","kick","hat","tom","crash"].includes(lane)) return events.length === 0;
           if (name==="joy" && lane==="horn") return events.length === 0;
           if (name==="fireside" && lane==="ride") return events.length === 0;
@@ -54232,6 +54233,10 @@ const pokerPortableChecks = async () => {
           for (let i=0;i<events.length;i+=stride) {
             cueDetail.index = i;
             const t=events[i],pitch=events[i+stride-1];
+            if (lane==="kick") {
+              const velocity = cues[name].kickVelocity[i];
+              if (!Number.isInteger(velocity) || velocity<1 || velocity>127) return false;
+            }
             // Each piano attack has one or two ordered pitches. The next attack must be later.
             const chord = piano && i>=2 && t===events[i-2] && pitch>events[i-1] &&
               pitch-events[i-1]<=7 && (i===2 || events[i-4]<t);

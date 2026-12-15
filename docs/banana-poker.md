@@ -752,6 +752,12 @@ The band stops marking time after the final phrase.
 
 The drum chart estimates each cymbal attack from its rise, decay, stereo
 position and timing in the mix. A pedal close or splash moves the left foot.
+For the right foot, the charts use drum and bass tracks separated offline
+with Hybrid Demucs. The transcription discounts energy at the bass note
+and its harmonics and compares the attack and decay with kick samples
+from the same song. A kick can still land with a bass pluck. On soft hits
+the beater starts closer to the head, rebounds less and sets both skins
+moving more gently.
 The fills lane marks the first and last attacks of short snare runs and
 tom fills in pairs of ticks at 50 ticks per second. The elbow and shoulders
 prepare the next reach while each wrist times its rebound to the next
