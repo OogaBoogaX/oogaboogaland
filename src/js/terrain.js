@@ -44,8 +44,7 @@
   };
   const compactVertices = (...args) => finishBuild(compactVerticesSteps(...args));
   // Dense voxel grid; value 0 and out-of-bounds are both empty.
-  const makeGrid = (sx, sy, sz) => {
-    const data = new Uint8Array(sx * sy * sz);
+  const makeGrid = (sx, sy, sz, data = new Uint8Array(sx * sy * sz)) => {
     const inside = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < sx && y < sy && z < sz;
     const index = (x, y, z) => (x * sy + y) * sz + z;
     return {
@@ -468,9 +467,16 @@
   };
   // Fresh and cached islands use the same ground and collision queries. Cutting the roof needs the ground
   // height before the mesh exists. Bind the collision queries once its final ramp faces are known.
-  const islandQueries = ({ data, land, surface, height, cavities, lowerCavities, basementCavities, basementCells,
-    basementHeights, basementCollision, basementHole, rampCells, rampHeights, rampCollision, frontageCells,
-    headquartersRamps, windowColumns, paths }) => {
+  const islandQueries = ({ gridData: data, land, surface, height, cavities, lowerCavities, basementCavities, basementCells,
+    basementHeights, basementCollision, basement: source, rampCells, rampHeights, rampCollision, frontageCells,
+    headquartersRamps, windowColumns }) => {
+    const paths = new Uint8Array(PX * PZ);
+    const basement = { ...source, hole: { ...source.hole } }, basementHole = basement.hole;
+    basementHole.contains = (x, z) => {
+      const dx = (Math.floor((x - ORIGIN.x) / UNIT) + 0.5) * UNIT + ORIGIN.x - basementHole.x;
+      const dz = (Math.floor((z - ORIGIN.z) / UNIT) + 0.5) * UNIT + ORIGIN.z - basementHole.z;
+      return dx * dx + dz * dz < basementHole.radius * basementHole.radius;
+    };
     const column = (x, z) => {
       const gx = Math.floor((x - ORIGIN.x) / UNIT), gz = Math.floor((z - ORIGIN.z) / UNIT);
       return gx >= 0 && gz >= 0 && gx < SX && gz < SZ ? gx * SZ + gz : -1;
@@ -805,14 +811,14 @@
       return { supportAt, rampTriangleTop, clearAt, voxelSegmentClearAt, hullClearAt, ceilingAt, smoothSupportAt,
         cavityAt, rampColumnAt, frontageColumnAt, isPath, isGrassAt, onLand };
     };
-    return { column, rampFloorAt, heightAt, surfaceAt, forMesh };
+    return { column, rampFloorAt, heightAt, surfaceAt, forMesh, paths, basement };
   };
   const ISLANDS = new Map();
-  const islandSteps = function* ({ seed = 1, roofHole = null, nook = null } = {}, slice = { until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 }, capture = null) {
+  const islandSteps = function* ({ seed = 1, roofHole = null, nook = null } = {}, slice = { until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 }, snapshotOnly = false) {
     if (slice && !slice.until) { slice.work = 0; slice.until = performance.now() + slice.budget; }
     const cacheKey = islandKey({ seed, roofHole, nook });
     const hit = ISLANDS.get(cacheKey);
-    if (hit && !capture) { hit.scope.use(); return hit.value; }
+    if (hit && !snapshotOnly) { hit.scope.use(); return hit.value; }
     const rand = mulberry32(seed);
     const noise = valueNoise(rand);
     const spoke = (angle, axis = angle) => {
@@ -862,7 +868,6 @@
     const rampCollision = new Uint32Array(SX * SZ);
     const rampHeights = new Float32Array((SX + 1) * (SZ + 1));
     const height = new Float32Array(SX * SZ);
-    const paths = new Uint8Array(PX * PZ);
     const meadow = new Uint8Array(SX * SZ);
     // Per column: walkable top, colour and underside.
     const NONE = -SY;
@@ -1342,11 +1347,6 @@
     };
     const basement = { floor: HEADQUARTERS_FLOOR, ceiling: 0, height: HEADQUARTERS_HEIGHT, rockCover: HEADQUARTERS_ROCK, room: { x: 0, z: 0, radius: 9 }, rooms: [], ramps: [] };
     const basementHole = basement.hole = { x: 0, z: 0, radius: 4, mouthRadius: 4.5, rimDepth: 0.5, floor: 0, bottom: -Math.ceil(undersideDepthAt(0) / UNIT) * UNIT };
-    basementHole.contains = (x, z) => {
-      const dx = (Math.floor((x - ORIGIN.x) / UNIT) + 0.5) * UNIT + ORIGIN.x - basementHole.x;
-      const dz = (Math.floor((z - ORIGIN.z) / UNIT) + 0.5) * UNIT + ORIGIN.z - basementHole.z;
-      return dx * dx + dz * dz < basementHole.radius * basementHole.radius;
-    };
     for (const [index, degrees] of [-50, -30, -10, 10, 30, 50, 146, 169, 191, 214].entries()) {
       const angle = degrees * Math.PI / 180, sx = Math.sin(angle), sz = -Math.cos(angle), radius = 18, width = Math.abs(degrees) <= 50 ? 5.5 : 5, depth = 5;
       basement.rooms.push({ index, basement: true, angle, radius, width, depth, corridorWidth: 2.6, height: HEADQUARTERS_HEIGHT, window: true, x: sx * radius, z: sz * radius, approach: { x: sx * 8.25, z: sz * 8.25 }, entrance: { x: sx * 9.25, z: sz * 9.25 }, back: { x: sx * (radius + depth / 2 - 0.2), z: sz * (radius + depth / 2 - 0.2) } });
@@ -1821,10 +1821,10 @@
         surface[i] = (top - SURFACE) * UNIT;
       }
     }
-    const { column, rampFloorAt, heightAt, surfaceAt, forMesh } = islandQueries({
-      data, land, surface, height, cavities, lowerCavities, basementCavities, basementCells,
-      basementHeights, basementCollision, basementHole, rampCells, rampHeights, rampCollision, frontageCells,
-      headquartersRamps, windowColumns, paths
+    const ground = islandQueries({
+      gridData: data, land, surface, height, cavities, lowerCavities, basementCavities, basementCells,
+      basementHeights, basementCollision, basement, rampCells, rampHeights, rampCollision, frontageCells,
+      headquartersRamps, windowColumns
     });
     // Master spokes are banana-independent; ring changes only clip this fixed mask.
     let masterPaths = new Uint8Array(PX * PZ);
@@ -1904,129 +1904,6 @@
     // Column scaffolding is done: null it out so the closures the island hands out do not retain it.
     masterPaths = tops = surfaces = bottoms = null;
     const masterPathHash = (masterHashValue >>> 0).toString(16).padStart(8, "0");
-    const pathData = new Float32Array(PATH_CAPACITY * 20);
-    let pathCount = 0, pathVersion = 0, pathReflows = 0, ringPathCount = 0, visibleSpokeCount = 0;
-    let requestedInner = 0, ringInner = 0, ringCenter = 0, ringOuter = 0, pathVisible = false;
-    const tileInnerRadius = (x, z) => Math.hypot(Math.max(0, Math.abs(x) - PATH_UNIT / 2), Math.max(0, Math.abs(z) - PATH_UNIT / 2));
-    const writePathTile = (i, x, z) => {
-      if (pathCount >= PATH_CAPACITY) throw new Error("Dynamic path instance capacity exceeded");
-      paths[i] = 1;
-      const o = pathCount++ * 20;
-      pathData[o] = 1;
-      pathData[o + 1] = 0;
-      pathData[o + 2] = 0;
-      pathData[o + 3] = 0;
-      pathData[o + 4] = 0;
-      pathData[o + 5] = 1;
-      pathData[o + 6] = 0;
-      pathData[o + 7] = 0;
-      pathData[o + 8] = 0;
-      pathData[o + 9] = 0;
-      pathData[o + 10] = 1;
-      pathData[o + 11] = 0;
-      pathData[o + 12] = x;
-      pathData[o + 13] = surfaceAt(x, z) + PATH_LIFT;
-      pathData[o + 14] = z;
-      pathData[o + 15] = 1;
-      pathData[o + 16] = 1;
-      pathData[o + 17] = 0;
-      pathData[o + 18] = 0;
-      pathData[o + 19] = 0;
-    };
-    // The ring scans only its own square of cells; the spokes only their master list.
-    const setPathRadius = (platformRadius) => {
-      requestedInner = platformRadius + PATH_UNIT;
-      const quantized = Math.ceil((requestedInner - 1e-9) / PATH_UNIT) * PATH_UNIT;
-      if (quantized === ringInner) return false;
-      ringInner = quantized;
-      // Keep loading beside the pile, with a separate passing lane outside it.
-      ringCenter = ringInner + RING_HALF;
-      ringOuter = ringCenter + RING_HALF;
-      pathVisible = ringOuter <= MEADOW;
-      pathCount = 0;
-      ringPathCount = 0;
-      visibleSpokeCount = 0;
-      paths.fill(0);
-      if (pathVisible) {
-        const g0 = Math.max(0, Math.floor((-ringOuter - ORIGIN.x) / PATH_UNIT)), g1 = Math.min(PX - 1, Math.ceil((ringOuter - ORIGIN.x) / PATH_UNIT));
-        for (let gx = g0; gx <= g1; gx++) {
-          const wx = (gx + 0.5) * PATH_UNIT + ORIGIN.x;
-          for (let gz = g0; gz <= g1; gz++) {
-            const i = gx * PZ + gz, c = (gx >> 1) * SZ + (gz >> 1);
-            if (!land[c] || !meadow[c]) continue;
-            const wz = (gz + 0.5) * PATH_UNIT + ORIGIN.z;
-            const innerRadius = tileInnerRadius(wx, wz);
-            if (innerRadius < ringInner || innerRadius >= ringOuter) continue;
-            writePathTile(i, wx, wz);
-            ringPathCount++;
-          }
-        }
-      }
-      for (let n = 0; n < masterList.length; n++) {
-        const i = masterList[n], gx = Math.floor(i / PZ), gz = i % PZ;
-        const wx = (gx + 0.5) * PATH_UNIT + ORIGIN.x, wz = (gz + 0.5) * PATH_UNIT + ORIGIN.z;
-        if (tileInnerRadius(wx, wz) < ringOuter) continue;
-        writePathTile(i, wx, wz);
-        visibleSpokeCount++;
-      }
-      // Each tile carries which of its eight neighbours are road (1 +x, 2 -x, 4 +z, 8 -z, then 16 +x+z, 32 -x+z,
-      // 64 +x-z, 128 -x-z) in its first parameter, stored as 1 + mask (road tiles are never emissive, so the slot is
-      // free); the road shader cuts each tile along the marching-squares half line of those neighbours, which turns
-      // the tile staircase into straight diagonals and curves.
-      for (let t = 0; t < pathCount; t++) {
-        const o = t * 20, gx = Math.floor((pathData[o + 12] - ORIGIN.x) / PATH_UNIT), gz = Math.floor((pathData[o + 14] - ORIGIN.z) / PATH_UNIT);
-        const at = (x, z) => x >= 0 && z >= 0 && x < PX && z < PZ && paths[x * PZ + z] === 1;
-        pathData[o + 16] = 1 + (at(gx + 1, gz) ? 1 : 0) + (at(gx - 1, gz) ? 2 : 0) + (at(gx, gz + 1) ? 4 : 0) + (at(gx, gz - 1) ? 8 : 0)
-          + (at(gx + 1, gz + 1) ? 16 : 0) + (at(gx - 1, gz + 1) ? 32 : 0) + (at(gx + 1, gz - 1) ? 64 : 0) + (at(gx - 1, gz - 1) ? 128 : 0);
-      }
-      pathVersion++;
-      pathReflows++;
-      return true;
-    };
-    const overlapsPath = (x, z, radius) => {
-      const gx0 = Math.max(0, Math.floor((x - radius - ORIGIN.x) / PATH_UNIT));
-      const gx1 = Math.min(PX - 1, Math.floor((x + radius - ORIGIN.x) / PATH_UNIT));
-      const gz0 = Math.max(0, Math.floor((z - radius - ORIGIN.z) / PATH_UNIT));
-      const gz1 = Math.min(PZ - 1, Math.floor((z + radius - ORIGIN.z) / PATH_UNIT));
-      const half = PATH_UNIT / 2, radius2 = radius * radius;
-      for (let gx = gx0; gx <= gx1; gx++) {
-        const cx = (gx + 0.5) * PATH_UNIT + ORIGIN.x;
-        const dx = Math.max(0, Math.abs(cx - x) - half);
-        for (let gz = gz0; gz <= gz1; gz++) {
-          const i = gx * PZ + gz;
-          if (!paths[i]) continue;
-          const cz = (gz + 0.5) * PATH_UNIT + ORIGIN.z;
-          const dz = Math.max(0, Math.abs(cz - z) - half);
-          if (dx * dx + dz * dz <= radius2) return true;
-        }
-      }
-      return false;
-    };
-    // The rainforest approach has no painted path, but all three terrace cuts must stay clear of scenery.
-    const overlapsStairs = (x, z, radius) => {
-      if (z + radius >= STAIR_TERRACE.from - 1 && Math.abs(x) <= STAIR_TERRACE.halfWidth + STAIR_TERRACE.blend + radius) return true;
-      const timechainAlong = x * TIMECHAIN_X + z * TIMECHAIN_Z;
-      if (timechainAlong + radius >= TIMECHAIN.from - 1
-        && Math.abs(x * TIMECHAIN_Z - z * TIMECHAIN_X) <= TIMECHAIN.halfWidth + TIMECHAIN.blend + radius) return true;
-      const poolAlong = x * POOL_X + z * POOL_Z;
-      return poolAlong + radius >= POOL_APPROACH.from - 1 && poolAlong - radius <= POOL_APPROACH.to + 0.5
-        && Math.abs(x * POOL_Z - z * POOL_X) <= POOL_APPROACH.halfWidth + POOL_APPROACH.blend + radius;
-    };
-    const stairAt = (x, y, z) => {
-      const i = column(x, z);
-      if (i < 0) return false;
-      if (rampCells[i] && Math.abs(rampFloorAt(x, z) - y) <= UNIT + 0.05) return true;
-      if (Math.abs(surfaceAt(x, z) - y) > UNIT + 0.05) return false;
-      if (Math.abs(x) < PASS_HALF && z < -MEADOW && z > -RADIUS) return true;
-      if (z >= STAIR_TERRACE.from - 1 && z <= STAIR_TERRACE.from + STAIR_TERRACE.top * 2 + 1
-        && Math.abs(x) < STAIR_TERRACE.halfWidth + STAIR_TERRACE.blend) return true;
-      const timechainAlong = x * TIMECHAIN_X + z * TIMECHAIN_Z;
-      if (timechainAlong >= TIMECHAIN.from - 1 && timechainAlong <= TIMECHAIN.from + TIMECHAIN.top * 2 + 1
-        && Math.abs(x * TIMECHAIN_Z - z * TIMECHAIN_X) < TIMECHAIN.halfWidth + TIMECHAIN.blend) return true;
-      const poolAlong = x * POOL_X + z * POOL_Z;
-      return poolAlong >= POOL_APPROACH.from - 1 && poolAlong <= POOL_APPROACH.to + 0.5
-        && Math.abs(x * POOL_Z - z * POOL_X) < POOL_APPROACH.halfWidth + POOL_APPROACH.blend;
-    };
     // Walking centerlines reuse the rendered path mask's bends; master curves stay fixed and navigation clips
     // them to the growing ring.
     const centerlines = spokes.map((s) => {
@@ -2060,38 +1937,6 @@
       for (let n = -front.halfLength + PATH_HALF; n <= front.halfLength - PATH_HALF; n += PATH_UNIT) { points.push({ x: front.center.x + front.tangent.x * n, z: front.center.z + front.tangent.z * n }); }
       centerlines.push(points);
     }
-    const path = {
-      geometry: PATH_TILE,
-      instanceData: pathData,
-      centerlines,
-      get version() { return pathVersion; },
-      setRadius: setPathRadius,
-      overlaps: overlapsPath,
-      apply(node) {
-        node.instanceCount = pathCount;
-        node.instanceVersion = pathVersion;
-        node.visible = pathCount > 0;
-      },
-      debug: {
-        get active() { return pathVisible; },
-        get requestedInnerRadius() { return requestedInner; },
-        get ringInnerRadius() { return ringInner; },
-        get ringCenterRadius() { return ringCenter; },
-        get ringOuterRadius() { return ringOuter; },
-        get ringLoadingRadius() { return ringInner + RING_HALF / 2; },
-        get ringTrafficRadius() { return ringOuter - RING_HALF / 2; },
-        get quantizedRadius() { return ringInner; },
-        get visibleInstanceCount() { return pathCount; },
-        masterSpokeCellCount: masterPathCount,
-        get visibleSpokeCellCount() { return visibleSpokeCount; },
-        get ringCellCount() { return ringPathCount; },
-        get clippedSpokeCellCount() { return masterPathCount - visibleSpokeCount; },
-        masterMaskBuildCount: 1,
-        masterMaskHash: masterPathHash,
-        bufferCapacity: PATH_CAPACITY,
-        get reflowCount() { return pathReflows; }
-      }
-    };
     const mouths = frames.map((f) => {
       const room = f.room || ROOM, inside = (room.from + room.to) / 2;
       return { id: f.id, clock: f.clock, angle: f.angle, x: f.x, z: f.z, ry: facing(f.axis), floorY: 0, room,
@@ -2234,7 +2079,7 @@
     if (roofMouth) {
       const sr = Math.sin(roofMouth.ry), cr = Math.cos(roofMouth.ry);
       const x = roofMouth.x + cr * roofHole.x + sr * roofHole.z, z = roofMouth.z - sr * roofHole.x + cr * roofHole.z;
-      const top = surfaceAt(x, z);
+      const top = ground.surfaceAt(x, z);
       roofOpening = { x, z, radius: roofHole.radius, y: top - 0.4, bottom: top - 1.3 };
       // A centimetre of clearance hides the voxel edge behind the rotated iron liner.
       BL.models.cutCylinder(geometry, x, z, roofHole.radius + 0.01, roofOpening.bottom);
@@ -2273,8 +2118,194 @@
       rampSight[at + 12] = -gradientX / length; rampSight[at + 13] = 1 / length; rampSight[at + 14] = -gradientZ / length; rampSight[at + 15] = (ay - gradientX * ax - gradientZ * az) / length;
       rampSight[at + 16] = Math.max(ay, v[b + 1], v[c + 1]);
     }
+    // A point ray visits only the voxels it crosses, clipping window fragments and ramp prisms once per column;
+    // most columns hold neither, so rays cross them on voxels alone.
+    const sightColumnWork = new Uint8Array(SX * SZ);
+    for (let i = 0; i < SX * SZ; i++) { if (due(slice, 63)) yield* pause(slice); if (windowColumns[i] || rampCollision[i] || basementCollision[i]) sightColumnWork[i] = 1; }
+    // Only data crosses the Worker and IndexedDB boundary. The Worker never
+    // needs to assemble the live paths or queries it would immediately discard.
+    const state = { version: 1, options: { seed, roofHole, nook }, gridData: data,
+      constants: { UNIT, SX, SY, SZ, PX, PZ, SURFACE, ORIGIN, RADIUS, MEADOW, DEPTH, RING_HALF, PATH_UNIT, PATH_CAPACITY, PATH_LIFT, GATE_Z, PASS_HALF, STAIR_TERRACE, TIMECHAIN, TIMECHAIN_X, TIMECHAIN_Z, POOL_APPROACH, POOL_X, POOL_Z, P, PALETTE, PATH_TILE, UNDER_SPHERE_CENTER, UNDER_SPHERE_RADIUS, HEADQUARTERS_CAVE, HEADQUARTERS_FLOOR, HEADQUARTERS_CEILING, HEADQUARTERS_HEIGHT, HEADQUARTERS_ROCK, HEADQUARTERS_ROOM },
+      cavities, lowerCavities, basementCavities, basementCells, basementHeights, basementCollision, rampCells, rampHeights, rampCollision, frontageCells, height, surface, land, meadow, windowColumns, windowSightPlanes, windowSightRefs, headquartersRamps, headquartersRooms, headquartersWindows, headquartersGallery, headquartersBalconies, headquartersFronts, cutawayPaths, birdseyeWindowMask, birdseyeWindowTops, birdseyeWindowCeilings, geometry, roofOpening, rampFaceOffset, rockCaves, rampSight, sightColumnWork, masterList, masterPathCount, masterPathHash, centerlines, mouths, windowFragmentCount,
+      basement, windowFaceCount: windowGeometry.faces.length };
+    if (snapshotOnly) return state;
+    return rememberIsland(cacheKey, finishIsland(state, ground));
+  };
+  // Drop and Orbit use an unperforated island. The hub has the Factory roof opening.
+  const rememberIsland = (cacheKey, built) => {
+    const scope = BL.models.track(() => ISLANDS.delete(cacheKey));
+    scope.use();
+    ISLANDS.set(cacheKey, { value: built, scope });
+    return built;
+  };
+  // Fresh rock and validated snapshots become playable through the same code.
+  // The builder already has ground queries because it needed them to cut the roof.
+  const finishIsland = (state, ground = islandQueries(state)) => {
+    const { PALETTE, PATH_TILE, HEADQUARTERS_ROOM } = state.constants;
+    const { gridData: data, cavities, lowerCavities, basementCavities, basementCollision, rampCells, rampCollision,
+      surface, land, meadow, windowColumns, windowSightPlanes, windowSightRefs, headquartersRamps, headquartersRooms,
+      headquartersWindows, headquartersGallery, headquartersBalconies, headquartersFronts, cutawayPaths, birdseyeWindowMask,
+      birdseyeWindowTops, birdseyeWindowCeilings, geometry, roofOpening, rampFaceOffset, rockCaves, rampSight, sightColumnWork,
+      masterList, masterPathCount, masterPathHash, centerlines, mouths, windowFragmentCount } = state;
+    const grid = makeGrid(SX, SY, SZ, data);
+    const { column, rampFloorAt, heightAt, surfaceAt, forMesh, paths, basement } = ground;
     const { supportAt, rampTriangleTop, clearAt, voxelSegmentClearAt, hullClearAt, ceilingAt, smoothSupportAt,
       cavityAt, rampColumnAt, frontageColumnAt, isPath, isGrassAt, onLand } = forMesh(geometry, rampFaceOffset);
+    const pathData = new Float32Array(PATH_CAPACITY * 20);
+    let pathCount = 0, pathVersion = 0, pathReflows = 0, ringPathCount = 0, visibleSpokeCount = 0;
+    let requestedInner = 0, ringInner = 0, ringCenter = 0, ringOuter = 0, pathVisible = false;
+    const tileInnerRadius = (x, z) => Math.hypot(Math.max(0, Math.abs(x) - PATH_UNIT / 2), Math.max(0, Math.abs(z) - PATH_UNIT / 2));
+    const writePathTile = (i, x, z) => {
+      if (pathCount >= PATH_CAPACITY) throw new Error("Dynamic path instance capacity exceeded");
+      paths[i] = 1;
+      const o = pathCount++ * 20;
+      pathData[o] = 1;
+      pathData[o + 1] = 0;
+      pathData[o + 2] = 0;
+      pathData[o + 3] = 0;
+      pathData[o + 4] = 0;
+      pathData[o + 5] = 1;
+      pathData[o + 6] = 0;
+      pathData[o + 7] = 0;
+      pathData[o + 8] = 0;
+      pathData[o + 9] = 0;
+      pathData[o + 10] = 1;
+      pathData[o + 11] = 0;
+      pathData[o + 12] = x;
+      pathData[o + 13] = surfaceAt(x, z) + PATH_LIFT;
+      pathData[o + 14] = z;
+      pathData[o + 15] = 1;
+      pathData[o + 16] = 1;
+      pathData[o + 17] = 0;
+      pathData[o + 18] = 0;
+      pathData[o + 19] = 0;
+    };
+    // The ring scans only its own square of cells; the spokes only their master list.
+    const setPathRadius = (platformRadius) => {
+      requestedInner = platformRadius + PATH_UNIT;
+      const quantized = Math.ceil((requestedInner - 1e-9) / PATH_UNIT) * PATH_UNIT;
+      if (quantized === ringInner) return false;
+      ringInner = quantized;
+      // Keep loading beside the pile, with a separate passing lane outside it.
+      ringCenter = ringInner + RING_HALF;
+      ringOuter = ringCenter + RING_HALF;
+      pathVisible = ringOuter <= MEADOW;
+      pathCount = 0;
+      ringPathCount = 0;
+      visibleSpokeCount = 0;
+      paths.fill(0);
+      if (pathVisible) {
+        const g0 = Math.max(0, Math.floor((-ringOuter - ORIGIN.x) / PATH_UNIT)), g1 = Math.min(PX - 1, Math.ceil((ringOuter - ORIGIN.x) / PATH_UNIT));
+        for (let gx = g0; gx <= g1; gx++) {
+          const wx = (gx + 0.5) * PATH_UNIT + ORIGIN.x;
+          for (let gz = g0; gz <= g1; gz++) {
+            const i = gx * PZ + gz, c = (gx >> 1) * SZ + (gz >> 1);
+            if (!land[c] || !meadow[c]) continue;
+            const wz = (gz + 0.5) * PATH_UNIT + ORIGIN.z;
+            const innerRadius = tileInnerRadius(wx, wz);
+            if (innerRadius < ringInner || innerRadius >= ringOuter) continue;
+            writePathTile(i, wx, wz);
+            ringPathCount++;
+          }
+        }
+      }
+      for (let n = 0; n < masterList.length; n++) {
+        const i = masterList[n], gx = Math.floor(i / PZ), gz = i % PZ;
+        const wx = (gx + 0.5) * PATH_UNIT + ORIGIN.x, wz = (gz + 0.5) * PATH_UNIT + ORIGIN.z;
+        if (tileInnerRadius(wx, wz) < ringOuter) continue;
+        writePathTile(i, wx, wz);
+        visibleSpokeCount++;
+      }
+      // Each tile carries which of its eight neighbours are road (1 +x, 2 -x, 4 +z, 8 -z, then 16 +x+z, 32 -x+z,
+      // 64 +x-z, 128 -x-z) in its first parameter, stored as 1 + mask (road tiles are never emissive, so the slot is
+      // free); the road shader cuts each tile along the marching-squares half line of those neighbours, which turns
+      // the tile staircase into straight diagonals and curves.
+      for (let t = 0; t < pathCount; t++) {
+        const o = t * 20, gx = Math.floor((pathData[o + 12] - ORIGIN.x) / PATH_UNIT), gz = Math.floor((pathData[o + 14] - ORIGIN.z) / PATH_UNIT);
+        const at = (x, z) => x >= 0 && z >= 0 && x < PX && z < PZ && paths[x * PZ + z] === 1;
+        pathData[o + 16] = 1 + (at(gx + 1, gz) ? 1 : 0) + (at(gx - 1, gz) ? 2 : 0) + (at(gx, gz + 1) ? 4 : 0) + (at(gx, gz - 1) ? 8 : 0)
+          + (at(gx + 1, gz + 1) ? 16 : 0) + (at(gx - 1, gz + 1) ? 32 : 0) + (at(gx + 1, gz - 1) ? 64 : 0) + (at(gx - 1, gz - 1) ? 128 : 0);
+      }
+      pathVersion++;
+      pathReflows++;
+      return true;
+    };
+    const overlapsPath = (x, z, radius) => {
+      const gx0 = Math.max(0, Math.floor((x - radius - ORIGIN.x) / PATH_UNIT));
+      const gx1 = Math.min(PX - 1, Math.floor((x + radius - ORIGIN.x) / PATH_UNIT));
+      const gz0 = Math.max(0, Math.floor((z - radius - ORIGIN.z) / PATH_UNIT));
+      const gz1 = Math.min(PZ - 1, Math.floor((z + radius - ORIGIN.z) / PATH_UNIT));
+      const half = PATH_UNIT / 2, radius2 = radius * radius;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const cx = (gx + 0.5) * PATH_UNIT + ORIGIN.x;
+        const dx = Math.max(0, Math.abs(cx - x) - half);
+        for (let gz = gz0; gz <= gz1; gz++) {
+          const i = gx * PZ + gz;
+          if (!paths[i]) continue;
+          const cz = (gz + 0.5) * PATH_UNIT + ORIGIN.z;
+          const dz = Math.max(0, Math.abs(cz - z) - half);
+          if (dx * dx + dz * dz <= radius2) return true;
+        }
+      }
+      return false;
+    };
+    // The rainforest approach has no painted path, but all three terrace cuts must stay clear of scenery.
+    const overlapsStairs = (x, z, radius) => {
+      if (z + radius >= STAIR_TERRACE.from - 1 && Math.abs(x) <= STAIR_TERRACE.halfWidth + STAIR_TERRACE.blend + radius) return true;
+      const timechainAlong = x * TIMECHAIN_X + z * TIMECHAIN_Z;
+      if (timechainAlong + radius >= TIMECHAIN.from - 1
+        && Math.abs(x * TIMECHAIN_Z - z * TIMECHAIN_X) <= TIMECHAIN.halfWidth + TIMECHAIN.blend + radius) return true;
+      const poolAlong = x * POOL_X + z * POOL_Z;
+      return poolAlong + radius >= POOL_APPROACH.from - 1 && poolAlong - radius <= POOL_APPROACH.to + 0.5
+        && Math.abs(x * POOL_Z - z * POOL_X) <= POOL_APPROACH.halfWidth + POOL_APPROACH.blend + radius;
+    };
+    const stairAt = (x, y, z) => {
+      const i = column(x, z);
+      if (i < 0) return false;
+      if (rampCells[i] && Math.abs(rampFloorAt(x, z) - y) <= UNIT + 0.05) return true;
+      if (Math.abs(surfaceAt(x, z) - y) > UNIT + 0.05) return false;
+      if (Math.abs(x) < PASS_HALF && z < -MEADOW && z > -RADIUS) return true;
+      if (z >= STAIR_TERRACE.from - 1 && z <= STAIR_TERRACE.from + STAIR_TERRACE.top * 2 + 1
+        && Math.abs(x) < STAIR_TERRACE.halfWidth + STAIR_TERRACE.blend) return true;
+      const timechainAlong = x * TIMECHAIN_X + z * TIMECHAIN_Z;
+      if (timechainAlong >= TIMECHAIN.from - 1 && timechainAlong <= TIMECHAIN.from + TIMECHAIN.top * 2 + 1
+        && Math.abs(x * TIMECHAIN_Z - z * TIMECHAIN_X) < TIMECHAIN.halfWidth + TIMECHAIN.blend) return true;
+      const poolAlong = x * POOL_X + z * POOL_Z;
+      return poolAlong >= POOL_APPROACH.from - 1 && poolAlong <= POOL_APPROACH.to + 0.5
+        && Math.abs(x * POOL_Z - z * POOL_X) < POOL_APPROACH.halfWidth + POOL_APPROACH.blend;
+    };
+    const path = {
+      geometry: PATH_TILE,
+      instanceData: pathData,
+      centerlines,
+      get version() { return pathVersion; },
+      setRadius: setPathRadius,
+      overlaps: overlapsPath,
+      apply(node) {
+        node.instanceCount = pathCount;
+        node.instanceVersion = pathVersion;
+        node.visible = pathCount > 0;
+      },
+      debug: {
+        get active() { return pathVisible; },
+        get requestedInnerRadius() { return requestedInner; },
+        get ringInnerRadius() { return ringInner; },
+        get ringCenterRadius() { return ringCenter; },
+        get ringOuterRadius() { return ringOuter; },
+        get ringLoadingRadius() { return ringInner + RING_HALF / 2; },
+        get ringTrafficRadius() { return ringOuter - RING_HALF / 2; },
+        get quantizedRadius() { return ringInner; },
+        get visibleInstanceCount() { return pathCount; },
+        masterSpokeCellCount: masterPathCount,
+        get visibleSpokeCellCount() { return visibleSpokeCount; },
+        get ringCellCount() { return ringPathCount; },
+        get clippedSpokeCellCount() { return masterPathCount - visibleSpokeCount; },
+        masterMaskBuildCount: 1,
+        masterMaskHash: masterPathHash,
+        bufferCapacity: PATH_CAPACITY,
+        get reflowCount() { return pathReflows; }
+      }
+    };
     const windowPieceAt = (x, y, z) => {
       const pieces = windowColumns[column(x, z)];
       if (pieces) for (const piece of pieces) {
@@ -2390,10 +2421,6 @@
       }
       return lo < hi - 1e-12;
     };
-    // A point ray visits only the voxels it crosses, clipping window fragments and ramp prisms once per column;
-    // most columns hold neither, so rays cross them on voxels alone.
-    const sightColumnWork = new Uint8Array(SX * SZ);
-    for (let i = 0; i < SX * SZ; i++) { if (due(slice, 63)) yield* pause(slice); if (windowColumns[i] || rampCollision[i] || basementCollision[i]) sightColumnWork[i] = 1; }
     const sightCacheStats = { queries: 0, hits: 0 };
     const sightClearAt = (x, y, z, toX, toY, toZ, witness = null, slot = 0) => {
       const dx = toX - x, dy = toY - y, dz = toZ - z;
@@ -2539,7 +2566,7 @@
       }
       return true;
     };
-    const built = {
+    return {
       geometry,
       roofOpening,
       // Shared construction data is read-only to rendering. The cap builder
@@ -2578,7 +2605,7 @@
       isGrassAt,
       onLand,
       mouths,
-      headquarters: { caveIndex: HEADQUARTERS_CAVE, floor: HEADQUARTERS_FLOOR, ceiling: HEADQUARTERS_CEILING, rockCover: HEADQUARTERS_ROCK, room: HEADQUARTERS_ROOM, rooms: headquartersRooms, windows: headquartersWindows, windowFragments: windowFragmentCount, windowFaces: windowGeometry.faces.length, gallery: headquartersGallery, balconies: headquartersBalconies, ramps: headquartersRamps, fronts: headquartersFronts, basement },
+      headquarters: { caveIndex: HEADQUARTERS_CAVE, floor: HEADQUARTERS_FLOOR, ceiling: HEADQUARTERS_CEILING, rockCover: HEADQUARTERS_ROCK, room: HEADQUARTERS_ROOM, rooms: headquartersRooms, windows: headquartersWindows, windowFragments: windowFragmentCount, windowFaces: state.windowFaceCount, gallery: headquartersGallery, balconies: headquartersBalconies, ramps: headquartersRamps, fronts: headquartersFronts, basement },
       gate: { x: 0, z: GATE_Z, ry: 0 },
       radius: RADIUS,
       undersideDepth: DEPTH,
@@ -2588,28 +2615,8 @@
       unit: UNIT,
       pathUnit: PATH_UNIT
     };
-    // Drop and Orbit use an unperforated island; the hub has the Factory roof opening. Track each key separately
-    // so the games' second full voxel/mesh graph does not stay resident after a return to the hub.
-    // Only the opt-in worker asks for this data record. Every query dependency is explicit; functions never cross
-    // the worker/IndexedDB boundary. Preserve shared array-buffer views and palette/layout object aliases.
-    if (capture) {
-      const hole = { ...basementHole }; delete hole.contains;
-      capture({ version: 1, options: { seed, roofHole, nook }, gridData: data,
-        constants: { UNIT, SX, SY, SZ, PX, PZ, SURFACE, ORIGIN, RADIUS, MEADOW, DEPTH, RING_HALF, PATH_UNIT, PATH_CAPACITY, PATH_LIFT, GATE_Z, PASS_HALF, STAIR_TERRACE, TIMECHAIN, TIMECHAIN_X, TIMECHAIN_Z, POOL_APPROACH, POOL_X, POOL_Z, P, PALETTE, PATH_TILE, UNDER_SPHERE_CENTER, UNDER_SPHERE_RADIUS, HEADQUARTERS_CAVE, HEADQUARTERS_FLOOR, HEADQUARTERS_CEILING, HEADQUARTERS_HEIGHT, HEADQUARTERS_ROCK, HEADQUARTERS_ROOM },
-        cavities, lowerCavities, basementCavities, basementCells, basementHeights, basementCollision, rampCells, rampHeights, rampCollision, frontageCells, height, surface, land, meadow, windowColumns, windowSightPlanes, windowSightRefs, headquartersRamps, headquartersRooms, headquartersWindows, headquartersGallery, headquartersBalconies, headquartersFronts, cutawayPaths, birdseyeWindowMask, birdseyeWindowTops, birdseyeWindowCeilings, geometry, roofOpening, rampFaceOffset, rockCaves, rampSight, sightColumnWork, masterList, masterPathCount, masterPathHash, centerlines, mouths, windowFragmentCount,
-        basement: { ...basement, hole }, windowFaceCount: windowGeometry.faces.length });
-      return built;
-    }
-    const scope = BL.models.track(() => ISLANDS.delete(cacheKey));
-    scope.use();
-    ISLANDS.set(cacheKey, { value: built, scope });
-    return built;
   };
-  const islandSnapshotSteps = function* (options, slice = null) {
-    let snapshot;
-    yield* islandSteps(options, slice, value => { snapshot = value; });
-    return snapshot;
-  };
+  const islandSnapshotSteps = (options, slice = null) => islandSteps(options, slice, true);
   const islandKey = ({ seed = 1, roofHole = null, nook = null } = {}) => {
     let key = String(seed);
     if (roofHole) key += `:${roofHole.id}:${roofHole.x}:${roofHole.z}:${roofHole.radius}`;
@@ -2622,11 +2629,8 @@
     const cacheKey = islandKey(options), hit = ISLANDS.get(cacheKey);
     if (hit) { hit.scope.use(); return hit.value; }
     if (!snapshot.options || islandKey(snapshot.options) !== cacheKey) throw new Error("Terrain snapshot options differ");
-    const built = BL.terrainSnapshot.create(snapshot);
-    const scope = BL.models.track(() => ISLANDS.delete(cacheKey));
-    scope.use(); ISLANDS.set(cacheKey, { value: built, scope });
-    return built;
+    return rememberIsland(cacheKey, BL.terrainSnapshot.create(snapshot));
   };
   const island = (options) => finishBuild(islandSteps(options, null));
-  BL.terrain = { makeGrid, gridGeometry, gridGeometrySteps, compactVertices, compactVerticesSteps, island, islandSteps, islandQueries, islandSnapshotSteps, hasIsland, restoreIslandSnapshot, segmentBoxClear, segmentBoxQueryClear, cutawaySourceFromVox, PALETTE, MAX_HEIGHT, TIMECHAIN, POOL_APPROACH };
+  BL.terrain = { makeGrid, gridGeometry, gridGeometrySteps, compactVertices, compactVerticesSteps, island, islandSteps, islandSnapshotSteps, finishIsland, hasIsland, restoreIslandSnapshot, segmentBoxClear, segmentBoxQueryClear, cutawaySourceFromVox, PALETTE, MAX_HEIGHT, TIMECHAIN, POOL_APPROACH };
 })();
