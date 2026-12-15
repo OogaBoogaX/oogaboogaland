@@ -3107,7 +3107,8 @@
     if (!session.live) { const auto = autoDealSaved(); if (auto !== null) session.autoDeal[selected] = auto; }
   };
   // The dealer buttons on their way to a new seat (`btnSlide`, seven floats a table: from x, z, yaw, to x, z, yaw, and
-  // how far along, 1 at rest), BUTTON_SLIDE s round the table's middle, easing in and out. Allocates nothing.
+  // how far along, 1 at rest), BUTTON_SLIDE s round the table, easing in and out, along the gold line's own oval
+  // (`ZONES.line`) drawn in or out to meet each end. Allocates nothing.
   const BUTTON_SLIDE = 0.7;
   // Each chair's ALL IN marker (`allInT`, -1 off the felt, 0 to 1 on its way from the dealer, 1 down in front of the
   // player): thrown in by the dealer as its player goes all in, ALLIN_FLY s along an arc ALLIN_ARC high, spinning, to the
@@ -3179,13 +3180,14 @@
       const k = i * 7;
       if (btnSlide[k + 6] >= 1) { const j = btnSeat[i]; if (j >= 0) slideMark(gameTables[i].button, markSpot(i, j, 0, true, otherMark(i, j)), dt); continue; }
       const u = btnSlide[k + 6] = Math.min(1, btnSlide[k + 6] + dt / BUTTON_SLIDE), e = smooth(u), n = gameTables[i].button;
-      const x0 = btnSlide[k], z0 = btnSlide[k + 1], x1 = btnSlide[k + 3], z1 = btnSlide[k + 4];
-      const a0 = Math.atan2(x0, z0), a1 = Math.atan2(x1, z1), r0 = Math.hypot(x0, z0), r1 = Math.hypot(x1, z1);
+      const x0 = btnSlide[k], z0 = btnSlide[k + 1], x1 = btnSlide[k + 3], z1 = btnSlide[k + 4], L = BL.pokerModels.ZONES.line;
+      // (each end as a point on the gold oval scaled by r, at angle a round it)
+      const a0 = Math.atan2(x0 / L.a, z0 / L.b), a1 = Math.atan2(x1 / L.a, z1 / L.b), r0 = Math.hypot(x0 / L.a, z0 / L.b), r1 = Math.hypot(x1 / L.a, z1 / L.b);
       const da = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)), dy = Math.atan2(Math.sin(btnSlide[k + 5] - btnSlide[k + 2]), Math.cos(btnSlide[k + 5] - btnSlide[k + 2]));
       const a = a0 + da * e, r = r0 + (r1 - r0) * e;
       // (to or from the dealer's home spot it goes straight across the felt, as the dealer slides it over)
       if (btnStraight[i]) { n.position.x = x0 + (x1 - x0) * e; n.position.z = z0 + (z1 - z0) * e; }
-      else { n.position.x = Math.sin(a) * r; n.position.z = Math.cos(a) * r; }
+      else { n.position.x = Math.sin(a) * r * L.a; n.position.z = Math.cos(a) * r * L.b; }
       n.rotation.y = btnSlide[k + 2] + dy * e;
     }
   };
