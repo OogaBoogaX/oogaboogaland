@@ -347,13 +347,21 @@
         target.drawImage(apertureMask, 0, 0, width, height, 0, 0, w, h);
       }
     };
+    // A partial rock cut clips the finished cues. Work in mask pixels, with room
+    // for the mitered stroke, dilation, contrast keyline and both bilinear filters.
+    // Leave full-screen masks and depth-tested or independently drawn actors alone.
+    let cutLeft, cutTop, cutRight, cutBottom, trimActor;
+    let wallLeft, wallTop, wallRight, wallBottom;
     const drawStructure = (camera, guides, w, h) => {
       if (guides.objectsEnabled === false) return;
       const structures = guides.structures, size = structures ? structures.length : guides.structure ? 1 : 0;
       if (!size) return;
       const rockOnly = guides.rockOnly === true;
       ensureBuffers(w, h);
-      let changed = !wallCached || wallCount !== size || wallContrast !== cueContrast || wallRockOnly !== rockOnly || wallView[16] !== camera.fov || wallView[17] !== camera.near;
+      // The rock can change without the camera moving. A cached wall must cover
+      // the newly exposed region before we can reuse it.
+      let changed = cutLeft !== wallLeft || cutTop !== wallTop || cutRight !== wallRight || cutBottom !== wallBottom ||
+        !wallCached || wallCount !== size || wallContrast !== cueContrast || wallRockOnly !== rockOnly || wallView[16] !== camera.fov || wallView[17] !== camera.near;
       for (let n = 0; n < 16; n++) if (wallView[n] !== view[n]) changed = true;
       let surfaceCapacity = 0;
       for (let item = 0; item < size; item++) {
@@ -375,6 +383,7 @@
         const capacity = Math.max(surfaceCapacity, surfaceCorners.length * 2, 4096);
         surfacePoints = new Float32Array(capacity * 8); surfaceCorners = new Uint8Array(capacity); surfaceNext = new Int32Array(capacity);
       }
+      wallLeft = cutLeft; wallTop = cutTop; wallRight = cutRight; wallBottom = cutBottom;
       wallCount = size; wallContrast = cueContrast; wallRockOnly = rockOnly; wallView.set(view); wallView[16] = camera.fov; wallView[17] = camera.near;
       for (let item = 0; item < size; item++) {
         const structure = structures ? structures[item] : guides.structure;
@@ -392,7 +401,7 @@
       maskCtx.fillStyle = maskCtx.strokeStyle = concealedCtx.fillStyle = visibleCtx.fillStyle = visibleCtx.strokeStyle = "#ffffff";
       maskCtx.lineWidth = visibleCtx.lineWidth = 0.6;
       maskCtx.beginPath(); visibleCtx.beginPath(); phaseHeads.fill(-1);
-      let opaqueBatch = 0, visibleBatch = 0;
+      let opaqueBatch = 0, visibleBatch = 0, phased = 0;
       for (let item = 0; item < size; item++) {
         const structure = structures ? structures[item] : guides.structure;
         if (!(structure.surfaceWholeActive || structure.surfaceActive)) continue;
@@ -428,10 +437,20 @@
             minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
           }
           if (maxX < -4 || minX > width + 4 || maxY < -4 || minY > height + 4) continue;
+          // Keep the original 16-face path boundaries in both masks. Rebatching
+          // the surviving faces changes antialiasing at shared edges.
+          if (maxX < cutLeft || minX > cutRight || maxY < cutTop || minY > cutBottom) {
+            if (++opaqueBatch === 16) { maskCtx.fill(); maskCtx.stroke(); maskCtx.beginPath(); opaqueBatch = 0; }
+            if (phase > 0) {
+              const level = Math.max(1, Math.min(255, Math.round(phase * 255)));
+              surfaceCorners[phased] = 0; surfaceNext[phased] = phaseHeads[level]; phaseHeads[level] = phased++;
+            }
+            continue;
+          }
           // Equal winding preserves the union where opposing slab faces overlap.
           // Keep each rasterized path small; one huge path makes the canvas resolve thousands of overlapping contours.
           const reverse = (clipped[3] - clipped[0]) * (clipped[7] - clipped[1]) - (clipped[4] - clipped[1]) * (clipped[6] - clipped[0]) < 0;
-          const corners = count / 3, start = wallFaces * 8, cameraVisible = !rockOnly && structure.surfaceHidden && !structure.surfaceHidden[group];
+          const corners = count / 3, start = phased * 8, cameraVisible = !rockOnly && structure.surfaceHidden && !structure.surfaceHidden[group];
           for (let corner = 0; corner < corners; corner++) {
             const n = (reverse ? corners - 1 - corner : corner) * 3, x = clipped[n], y = clipped[n + 1];
             if (corner) maskCtx.lineTo(x, y); else maskCtx.moveTo(x, y);
@@ -448,7 +467,8 @@
             // One alpha unit is below the overlay's 8-bit opacity.
             // Reusable buckets keep fades smooth without a path or canvas allocation per triangle per frame.
             const level = Math.max(1, Math.min(255, Math.round(phase * 255)));
-            surfaceCorners[wallFaces] = corners; surfaceNext[wallFaces] = phaseHeads[level]; phaseHeads[level] = wallFaces++;
+            surfaceCorners[phased] = corners; surfaceNext[phased] = phaseHeads[level]; phaseHeads[level] = phased++;
+            wallFaces++;
           }
         }
       }
@@ -492,7 +512,7 @@
             const at = start + corner * 2;
             if (corner) concealedCtx.lineTo(surfacePoints[at], surfacePoints[at + 1]); else concealedCtx.moveTo(surfacePoints[at], surfacePoints[at + 1]);
           }
-          concealedCtx.closePath();
+          if (surfaceCorners[face]) concealedCtx.closePath();
           if (++batch === 16) { concealedCtx.fill(); concealedCtx.beginPath(); batch = 0; }
         }
         if (batch) concealedCtx.fill();
@@ -514,11 +534,20 @@
       rimCtx.globalCompositeOperation = "source-over";
       concealedRimCtx.clearRect(0, 0, width, height);
       concealedRimCtx.drawImage(concealed, 0, 0);
+      // Clip the destination, keeping the original source and subpixel sampling
+      // for all sixteen dilation copies. Cropping the source changes rounding.
+      const partial = cutLeft > 0 || cutTop > 0 || cutRight < width || cutBottom < height;
+      if (partial) {
+        rimCtx.save(); concealedRimCtx.save();
+        rimCtx.beginPath(); rimCtx.rect(cutLeft, cutTop, cutRight - cutLeft, cutBottom - cutTop); rimCtx.clip();
+        concealedRimCtx.beginPath(); concealedRimCtx.rect(cutLeft, cutTop, cutRight - cutLeft, cutBottom - cutTop); concealedRimCtx.clip();
+      }
       const spread = Math.max(1.5, 2.25 * scale);
       for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x || y) {
         rimCtx.drawImage(mask, x * spread, y * spread);
         concealedRimCtx.drawImage(concealed, x * spread, y * spread);
       }
+      if (partial) { rimCtx.restore(); concealedRimCtx.restore(); }
       rimCtx.globalCompositeOperation = "destination-out";
       rimCtx.drawImage(mask, 0, 0);
       rimCtx.globalCompositeOperation = "destination-in";
@@ -708,7 +737,11 @@
         }
       }
     };
-    let actorBatch = 0;
+    let actorBatch = 0, actorPaths = 0;
+    const flushActor = () => {
+      if (actorPaths) { maskCtx.fill(); maskCtx.stroke(); maskCtx.beginPath(); }
+      actorBatch = actorPaths = 0;
+    };
     const drawNode = (node) => {
       if (!node.visible || node.cameraHidden) return;
       const geometry = node.geometry, world = node.world;
@@ -746,14 +779,17 @@
           if (count < 9) continue;
           // The depth pass needs camera coordinates. Project in place only after it has read the clipped face.
           if (clipActor) rasterActorDepth(count);
+          let outside = trimActor ? 15 : 0;
           for (let n = 0; n < count; n += 3) {
             const x = width / 2 - clipped[n] * focal / clipped[n + 2], y = height / 2 + clipped[n + 1] * focal / clipped[n + 2];
             clipped[n] = x; clipped[n + 1] = y;
+            if (outside) outside &= (x < cutLeft ? 1 : x > cutRight ? 2 : 0) | (y < cutTop ? 4 : y > cutBottom ? 8 : 0);
             if (!clipActor) {
               actorMinX = Math.min(actorMinX, x); actorMaxX = Math.max(actorMaxX, x);
               actorMinY = Math.min(actorMinY, y); actorMaxY = Math.max(actorMaxY, y);
             }
           }
+          if (outside) { if (++actorBatch === 16) flushActor(); continue; }
           // As for walls, wind the faces alike so overlapping limbs add to the mask.
           const reverse = (clipped[3] - clipped[0]) * (clipped[7] - clipped[1]) - (clipped[4] - clipped[1]) * (clipped[6] - clipped[0]) < 0;
           for (let i = 0; i < count; i += 3) {
@@ -761,7 +797,8 @@
             if (i) maskCtx.lineTo(clipped[n], clipped[n + 1]); else maskCtx.moveTo(clipped[n], clipped[n + 1]);
           }
           maskCtx.closePath();
-          if (++actorBatch === 16) { maskCtx.fill(); maskCtx.stroke(); maskCtx.beginPath(); actorBatch = 0; }
+          actorPaths++;
+          if (++actorBatch === 16) flushActor();
           state.faces++;
         }
       }
@@ -798,6 +835,16 @@
       const drawCues = !rockOnly || state.insideRock || state.partialRock;
       // A near-plane rock cut re-enables cues only inside that cut; the clear part of the view stays clean.
       if (rockOnly && drawCues) { ctx.save(); ctx.clip(); }
+      const trim = rockOnly && state.partialRock && w > 0 && h > 0;
+      if (trim) {
+        ensureBuffers(w, h);
+        cutLeft = Math.floor(cap.left * width / w) - 10;
+        cutTop = Math.floor(cap.top * height / h) - 10;
+        cutRight = Math.ceil(cap.right * width / w) + 10;
+        cutBottom = Math.ceil(cap.bottom * height / h) + 10;
+      } else {
+        cutLeft = cutTop = -Infinity; cutRight = cutBottom = Infinity;
+      }
       if (guides && drawCues) drawStructure(camera, guides, w, h);
       // Guide occlusion is tested per segment against the camera, in open air too, independent of the rock cap.
       if (guides && drawCues && guides.objectsEnabled !== false) drawGuides(camera, guides, dt);
@@ -815,6 +862,7 @@
         maskCtx.fillStyle = maskCtx.strokeStyle = "#d9c9a9";
         maskCtx.lineWidth = 0.6;
         clipActor = !!actorVisibleAt;
+        trimActor = trim && !actorOutsideCover && !clipActor;
         if (clipActor) {
           if (actorDepth.length !== width * height) actorDepth = new Float32Array(width * height);
           else actorDepth.fill(0);
@@ -824,7 +872,7 @@
         actorBatch = 0;
         maskCtx.beginPath();
         drawNode(actor);
-        if (actorBatch) { maskCtx.fill(); maskCtx.stroke(); }
+        flushActor();
         rimCtx.clearRect(0, 0, width, height);
         rimCtx.globalCompositeOperation = "source-over";
         const spread = Math.max(1, 1.5 * scale);

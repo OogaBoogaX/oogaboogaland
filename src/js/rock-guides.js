@@ -341,7 +341,6 @@
       for (const p of points) if (p[1] < floorAt(context, p[0], p[2]) + island.unit) low = true;
       if (!low) return [points];
       // Vertical voxel panels split only along their horizontal axis; each lower edge matches one floor grid edge.
-      if (Math.abs(ny) > 0.5) return [];
       const axis = Math.abs(nx) > Math.abs(nz) ? 2 : 0, origin = island.sightGrid[axis === 0 ? 1 : 3], unit = island.unit;
       let min = Infinity, max = -Infinity, bottom = Infinity;
       for (const p of points) { min = Math.min(min, p[axis]); max = Math.max(max, p[axis]); bottom = Math.min(bottom, p[1]); }
@@ -388,7 +387,7 @@
     const surfaceRelevant = (context, x, y, z, ny) => {
       const inset = island.unit * 0.65, source = context.source;
       if (ny < -0.5) return false;
-      if (context.kind === "ramp") return Math.abs(ny) <= 0.2;
+      if (context.kind === "ramp") return true;
       // A window extends navigation through the shell but must not extend the wall mask.
       // Its voxel faces are not tagged as reveals; accepting the aperture here makes floating sill fragments.
       if (!context.contains(x, y, z, island.unit * 0.65, false)) return false;
@@ -421,7 +420,6 @@
       let tx = 0, ty = 0, tz = 0;
       for (const point of polygon) { tx += point[0]; ty += point[1]; tz += point[2]; }
       tx /= polygon.length; ty /= polygon.length; tz /= polygon.length;
-      if (ny < -0.5) return false;
       const direction = island.clearAt(tx + nx * 0.025, ty + ny * 0.025, tz + nz * 0.025, 0, 0) ? 0.025 : -0.025;
       if (!surfaceRelevant(context, tx, ty, tz, ny * Math.sign(direction))) return false;
       if (context.kind === "ramp" && !rampSide(context, tx, ty, tz, nx * Math.sign(direction), nz * Math.sign(direction))) return false;
@@ -479,9 +477,59 @@
       return false;
     };
     const v = island.geometry.verts, candidates = new Uint8Array(contexts.length), faceContexts = new Uint8Array(contexts.length);
+    // Most shell faces share a few metres of rock. Test a box enclosing the
+    // whole cell (including faces crossing a cell edge) once, then apply the
+    // original tests to its candidates in order. Large faces use the full lists.
+    const frusta = H.windows.flatMap(window => window.flare.frusta);
+    const allCandidates = { indices: contexts.map((_, i) => i), frusta }, cells = new Map();
+    const candidatesFor = (minX, minY, minZ, maxX, maxY, maxZ) => {
+      const x = Math.floor(minX / 4), y = Math.floor(minY / 4), z = Math.floor(minZ / 4);
+      const ax = x * 4, ay = y * 4, az = z * 4, bx = ax + 6, by = ay + 6, bz = az + 6;
+      if (maxX > bx || maxY > by || maxZ > bz || Math.abs(x) >= 128 || Math.abs(y) >= 128 || Math.abs(z) >= 128) return allCandidates;
+      const key = (x * 256 + y) * 256 + z;
+      let cell = cells.get(key);
+      if (!cell) {
+        cell = { indices: [], frusta: [] };
+        for (let i = 0; i < contexts.length; i++) {
+          const b = contexts[i].searchBounds;
+          if (ax <= b[3] && bx >= b[0] && ay <= b[4] && by >= b[1] && az <= b[5] && bz >= b[2]) cell.indices.push(i);
+        }
+        for (const f of frusta) if (!boxOutside(f.planes, ax, ay, az, bx, by, bz)) cell.frusta.push(f);
+        cells.set(key, cell);
+      }
+      return cell;
+    };
+    const isReveal = (face, cell, minX, minY, minZ, maxX, maxY, maxZ, cx, cy, cz) => {
+      // The four reveal planes identify side panels, sills and soffits.
+      // A normal-angle cutoff would misclassify them on steep flares.
+      for (const frustum of cell.frusta) {
+        if (boxOutside(frustum.planes, minX, minY, minZ, maxX, maxY, maxZ)) continue;
+        let inside = cx !== undefined;
+        if (inside) for (const plane of frustum.planes) if (plane[0] * cx + plane[1] * cy + plane[2] * cz > plane[3] + EPS * 8) { inside = false; break; }
+        // A quad can straddle the opening with its center outside; one triangulated half still belongs to the sill.
+        if (!inside) for (const index of face.i) {
+          const at = index * 3;
+          inside = true;
+          for (const plane of frustum.planes) if (plane[0] * v[at] + plane[1] * v[at + 1] + plane[2] * v[at + 2] > plane[3] + EPS * 8) { inside = false; break; }
+          if (inside) break;
+        }
+        if (!inside) continue;
+        for (let side = 2; side <= 5; side++) {
+          const plane = frustum.planes[side];
+          let onPlane = true;
+          for (const index of face.i) {
+            const at = index * 3;
+            if (Math.abs(plane[0] * v[at] + plane[1] * v[at + 1] + plane[2] * v[at + 2] - plane[3]) > EPS * 8) { onPlane = false; break; }
+          }
+          if (onPlane) return true;
+        }
+      }
+      return false;
+    };
     let tested = 0, creases = 0, windowReveals = 0;
     for (const face of island.geometry.faces) {
-      if (due(slice, 63)) yield* pause(slice);
+      // A long ramp face can cross many floor samples. Keep busy slices short.
+      if (due(slice, 7)) yield* pause(slice);
       if (face.i.length < 3) continue;
       // Window reveals are authored after the voxel shell is carved: exclude them by identity, before classification.
       // Plane matching alone can miss clipped fragments at frustum joins.
@@ -489,7 +537,9 @@
       const windowOwner = face.windowIndex === undefined ? null : windowOwners.get(face.windowIndex);
       let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity, nearby = 0;
       for (const index of face.i) { const i = index * 3; minX = Math.min(minX, v[i]); minY = Math.min(minY, v[i + 1]); minZ = Math.min(minZ, v[i + 2]); maxX = Math.max(maxX, v[i]); maxY = Math.max(maxY, v[i + 1]); maxZ = Math.max(maxZ, v[i + 2]); }
-      for (let j = 0; j < contexts.length; j++) {
+      // Authored owners bypass spatial bounds, including cells with no nearby rooms.
+      const cell = windowOwner ? allCandidates : candidatesFor(minX, minY, minZ, maxX, maxY, maxZ);
+      for (const j of cell.indices) {
         const b = contexts[j].searchBounds;
         if (windowOwner ? contexts[j] === windowOwner : minX <= b[3] && maxX >= b[0] && minY <= b[4] && maxY >= b[1] && minZ <= b[5] && maxZ >= b[2]) faceContexts[nearby++] = j;
       }
@@ -503,37 +553,12 @@
       let cx = 0, cy = 0, cz = 0;
       for (const index of face.i) { const i = index * 3; cx += v[i]; cy += v[i + 1]; cz += v[i + 2]; }
       cx /= face.i.length; cy /= face.i.length; cz /= face.i.length;
-      let windowCap = false;
-      for (const window of H.windows) {
-        // The four reveal planes identify side panels, sills and soffits.
-        // A normal-angle cutoff would misclassify them on steep flares.
-        for (const frustum of window.flare.frusta) {
-          if (boxOutside(frustum.planes, minX, minY, minZ, maxX, maxY, maxZ)) continue;
-          let inside = true;
-          for (const plane of frustum.planes) if (plane[0] * cx + plane[1] * cy + plane[2] * cz > plane[3] + EPS * 8) { inside = false; break; }
-          // A quad can straddle the opening with its center outside; one triangulated half still belongs to the sill.
-          if (!inside) for (const index of face.i) {
-            const at = index * 3;
-            inside = true;
-            for (const plane of frustum.planes) if (plane[0] * v[at] + plane[1] * v[at + 1] + plane[2] * v[at + 2] > plane[3] + EPS * 8) { inside = false; break; }
-            if (inside) break;
-          }
-          if (!inside) continue;
-          for (let side = 2; side <= 5; side++) {
-            const plane = frustum.planes[side];
-            let onPlane = true;
-            for (const index of face.i) {
-              const at = index * 3;
-              if (Math.abs(plane[0] * v[at] + plane[1] * v[at + 1] + plane[2] * v[at + 2] - plane[3]) > EPS * 8) { onPlane = false; break; }
-            }
-            if (onPlane) windowCap = true;
-          }
-        }
-        if (windowCap) break;
-      }
+      const windowCap = isReveal(face, cell, minX, minY, minZ, maxX, maxY, maxZ, cx, cy, cz);
       for (let j = 0; j < nearby; j++) {
         const context = contexts[faceContexts[j]];
-        if (windowCap || face.headquartersRamp || face.headquartersBasementRamp) continue;
+        // A split keeps the face normal. Reject ceilings and non-wall ramp
+        // faces before subdividing them and looking up the floor at every corner.
+        if (windowCap || face.headquartersRamp || face.headquartersBasementRamp || ny < -0.5 || (context.kind === "ramp" && Math.abs(ny) > 0.2)) continue;
         const points = face.i.map((i) => [v[i * 3], v[i * 3 + 1], v[i * 3 + 2]]);
         const polygons = context.kind === "ramp" ? rampWallFaces(context, points, nx, ny, nz) : [points];
         if (!polygons.length) continue;
@@ -583,7 +608,7 @@
     // Keep each connected hillside aspect together, including its short stair treads.
     // Opposing aspects stop at the crest and qualify separately.
     for (const face of island.geometry.faces) {
-      if (due(slice, 63)) yield* pause(slice);
+      if (due(slice, 15)) yield* pause(slice);
       if (face.i.length < 3 || face.headquartersWindowReveal || face.windowIndex !== undefined) continue;
       const ia = face.i[0] * 3, ib = face.i[1] * 3, ic = face.i[2] * 3;
       const ux = v[ib] - v[ia], uy = v[ib + 1] - v[ia + 1], uz = v[ib + 2] - v[ia + 2], vx = v[ic] - v[ia], vy = v[ic + 1] - v[ia + 1], vz = v[ic + 2] - v[ia + 2];
@@ -602,26 +627,13 @@
       if (front === back) continue;
       const outwardY = front ? ny : -ny, riser = Math.abs(outwardY) <= 0.1, tread = outwardY > 0.9 && cy > EPS;
       if (!riser && !tread || riser && maxY < -EPS) continue;
+      // Outdoor panels use the vertex test alone, without the interior centre sample.
+      const cell = candidatesFor(minX, minY, minZ, maxX, maxY, maxZ);
+      if (isReveal(face, cell, minX, minY, minZ, maxX, maxY, maxZ)) continue;
       const points = face.i.map((i) => [v[i * 3], v[i * 3 + 1], v[i * 3 + 2]]);
-      let reveal = false;
-      for (const window of H.windows) {
-        for (const frustum of window.flare.frusta) {
-          if (boxOutside(frustum.planes, minX, minY, minZ, maxX, maxY, maxZ)) continue;
-          for (const p of points) {
-            let inside = true;
-            for (const plane of frustum.planes) if (plane[0] * p[0] + plane[1] * p[1] + plane[2] * p[2] > plane[3] + EPS * 8) { inside = false; break; }
-            if (inside) for (let side = 2; side <= 5; side++) {
-              const plane = frustum.planes[side];
-              if (points.every((point) => Math.abs(plane[0] * point[0] + plane[1] * point[1] + plane[2] * point[2] - plane[3]) <= EPS * 8)) { reveal = true; break; }
-            }
-            if (reveal) break;
-          }
-          if (reveal) break;
-        }
-        if (reveal) break;
-      }
-      if (!reveal) appendOutdoorFace(points, front ? nx : -nx, outwardY, front ? nz : -nz);
+      appendOutdoorFace(points, front ? nx : -nx, outwardY, front ? nz : -nz);
     }
+    cells.clear();
     contexts.push(...outdoorContexts);
     floorVertices.clear(); floorGrids.clear();
     const finish = function* (context, budget) {
@@ -763,9 +775,13 @@
     if (!built) BUILDS.set(island, built = yield* buildSteps(island, slice));
     yield* pause(slice);
     const { rampAt, probe, splitFace, appendOutdoor, finish } = built;
-    const contexts = built.contexts.map((template) => arm({ ...template, walls: template.walls.map((wall) => ({ ...wall })) }, island));
+    const contexts = [];
+    for (const template of built.contexts) {
+      if (due(slice, 31)) yield* pause(slice);
+      contexts.push(arm({ ...template, walls: template.walls.map((wall) => ({ ...wall })) }, island));
+    }
     let total = built.total;
-    const caves = BL.caveGuides.create({ island, sealed });
+    const caves = yield* BL.caveGuides.createSteps({ island, sealed }, slice);
     yield* pause(slice);
     for (const descriptor of caves.contexts) {
       const context = { kind: descriptor.kind, index: descriptor.index, basement: false, source: descriptor.source, floor: descriptor.floor, ceiling: descriptor.ceiling, height: descriptor.ceiling - descriptor.floor,
@@ -798,6 +814,7 @@
     // Keep one deduplicated world set for sight filtering, independent of the orbit eye.
     const unique = new Map();
     for (const context of contexts) for (let i = 0; i < context.lines.length; i += 6) {
+      if (due(slice, 255)) yield* pause(slice);
       const v = context.lines, a = `${round(v[i])},${round(v[i + 1])},${round(v[i + 2])}`, b = `${round(v[i + 3])},${round(v[i + 4])},${round(v[i + 5])}`;
       const key = a < b ? `${a}:${b}` : `${b}:${a}`;
       if (!unique.has(key)) unique.set(key, { context, i });

@@ -9865,10 +9865,13 @@
   const rockGuidesWork = (deadline) => {
     rockGuidesHandle = 0;
     if (!rockGuidesSteps) return;
-    rockGuidesIdled = true;
     for (;;) {
-      const left = deadline ? deadline.timeRemaining() - 1 : 0;
-      rockGuidesSlice.budget = left >= 1 ? Math.min(ROCK_GUIDES_SLICE_MS, left) : ROCK_GUIDES_SLICE_MS;
+      // An expired idle callback has no spare frame time. Leave the busy-frame
+      // slice to advanceRockGuides instead of starting a full slice here.
+      const left = deadline ? deadline.timeRemaining() - 1 : ROCK_GUIDES_SLICE_MS;
+      if (left < 1) break;
+      rockGuidesIdled = true;
+      rockGuidesSlice.budget = Math.min(ROCK_GUIDES_SLICE_MS, left);
       if (stepRockGuides()) return;
       if (!deadline || deadline.timeRemaining() <= 2) break;
     }
@@ -11615,6 +11618,15 @@
     if (!uiGuideObjects) uiGuideObjects = collectViewObjects();
     return !objectGuides.actorVisible(cave, guideSegmentClear);
   };
+  // A camera turn into rock can demand dozens of nearby silhouettes at once.
+  // Use only real idle time while driving, one immutable bake from the latest
+  // view per frame. The first covered frame still resolves every missing shape.
+  let outlineIdle = 0;
+  const warmOutline = (deadline) => {
+    outlineIdle = 0;
+    const left = deadline.timeRemaining();
+    if (left >= 3 && controlledGuideActor()) objectGuides.result.bakeNext(Math.min(2048, (left - 1) * 300));
+  };
   const prepareCoveredView = function* (overlayCanvas, slice) {
     const actor = crew.list.find((cave) => cave.root.visible);
     if (!actor) return;
@@ -11773,6 +11785,9 @@
       const rockSection = viewEligible && !cutawayPool && touchesRock && actorVisible && !exteriorRamp;
       const objectsEnabled = viewEligible && !cutawayPool && (exteriorRamp || rockSection || !actorVisible);
       const bananaEnabled = bananaCover.state.cameraInPile;
+      if (objects.idleBake && viewEligible && !cutawayPool && !objectsEnabled && !bananaEnabled && !outlineIdle && typeof requestIdleCallback === "function") {
+        outlineIdle = requestIdleCallback(warmOutline);
+      }
       occluded = cutawayPool ? viewEligible && !actorVisible : objectsEnabled;
       const contourUpdates = sightGuides.state.updates;
       // The cap is the overlay's current path until cameraCover.draw consumes it. No painting between them.
@@ -13576,6 +13591,8 @@
     cameraCover.dispose();
     bananaCover.dispose();
     solids.dispose(); totemSolids.dispose();
+    if (outlineIdle) cancelIdleCallback(outlineIdle);
+    outlineIdle = 0;
     dropRockGuidesWork();
     if (rockGuides) rockGuides.dispose();
     delete headquarters.rockGuides;

@@ -26,7 +26,7 @@
     const sceneRoot = roots.length ? roots[0].parent : null, stack = new Int32Array(64), boundaryView = new Float64Array(16), boundaryCorners = new Float64Array(9);
     let candidates = [], occluders = [], cameraOccluders = [], targetOccluders = [], perceptionOccluders = [];
     let lines = new Float32Array(0), owners = [], nearOwners = [], nearDistances = new Float64Array(0);
-    const result = { lines, owners, count: 0, contours: 0, capacity: 0, version: 0, occlusionVersion: 0, structuralVersion: 0, perceptionVersion: 0, nearOwners, nearDistances, nearCount: 0, nearVersion: 0, ownerCapacity: 0 };
+    const result = { lines, owners, idleBake: false, count: 0, contours: 0, capacity: 0, version: 0, occlusionVersion: 0, structuralVersion: 0, perceptionVersion: 0, nearOwners, nearDistances, nearCount: 0, nearVersion: 0, ownerCapacity: 0 };
     const stats = { geometries: 0, registered: 0, candidates: 0, occluders: 0, cameraOccluders: 0, limit: 0, nodes: 0, owners: 0, nearOwners: 0, triangles: 0, triangleBytes: 0, samples: 0, perceptionQueries: 0, perceptionCacheHits: 0, perceptionWitnessHits: 0, cameraWitnessHits: 0, cameraCertificates: 0, boundaryTriangles: 0, boundaryBuilds: 0, boundaryEntries: 0, boundaryNodes: 0, boundaryGridBuilds: 0, boundaryGridQueries: 0, boundaryGridBytes: 0, boundaryGridReferences: 0 };
     const characterRoots = new Map();
     let ignoredPerceptionOwner = null;
@@ -682,11 +682,14 @@
     result.ensureContours = ensureContours;
     // A deferred emission's lazy bakes, one a call (true while any is left), so a caller can spread a first emission
     // over several tasks before `ensureContours`; the bakes are the ones the emission would make.
-    result.bakeNext = () => {
+    // Idle work only takes small, nearby shapes. A low triangle count alone
+    // can still mean a very large surface sampling grid on a wide panel.
+    const fitsIdle = (geometry, limit) => geometry.triangleSlots <= limit && geometry.sphere.radius <= 4;
+    result.bakeNext = (limit = Infinity) => {
       if (!contoursPending) return false;
       for (let n = 0; n < candidateCount; n++) {
         const geometry = candidates[n].geometry;
-        if (geometry.ready === false) { void geometry.lines; return true; }
+        if (geometry.ready === false && (limit === Infinity || fitsIdle(geometry, limit))) { void geometry.lines; return true; }
       }
       return false;
     };
@@ -800,6 +803,7 @@
       result.nearCount = stats.nearOwners = nearCount; if (nearChanged) result.nearVersion++;
       // A nearby owner's whole contour stays eligible, including parts beyond the proximity sphere; expand the
       // camera corridor so a blocker beside those farther parts is not missed.
+      result.idleBake = false;
       let guideRange = RANGE;
       for (let n = 0; n < occluderCount; n++) {
         const entry = occluders[n];
@@ -812,6 +816,7 @@
         if (!camera || qx * qx + qy * qy + qz * qz <= (guideRange + entry.radius) ** 2 && cameraIncludes(entry.x, entry.y, entry.z, entry.radius)) cameraOccluders[cameraOccluderCount++] = entry;
         if (entry.group.provider || !entry.group.near || !cameraIncludes(entry.x, entry.y, entry.z, entry.radius)) continue;
         candidates[candidateCount++] = entry;
+        if (!result.idleBake && deferContours && entry.geometry.ready === false && fitsIdle(entry.geometry, 2048)) result.idleBake = true;
       }
       contoursPending = false; contourActor = contourRetained = null; contourRetainedCount = 0;
       if (deferContours) {

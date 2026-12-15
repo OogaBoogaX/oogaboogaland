@@ -33255,7 +33255,42 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
       && resumed.scene === "hub" && resumed.previewQuiet && resumed.live && resumed.actions === 1
       && held.padConnected && held.padReads >= 3 && held.padNeutral && resumed.padNoReplay && resumed.padQuiet, JSON.stringify({ held, pressed, resumed }));
 } };
-scene("hub", { label: "release policy", query: "hubcache=release", steps: [hudVisit, hubEntryHold, hubSlicedReturn, trip("hub")] });
+const hubRockMask = { name: "hub rock mask", why: "regression: changing the rock cut at a fixed camera must expose the right wall and preserve an independently outlined actor", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320; canvas.height = 180;
+    document.body.appendChild(canvas);
+    const cover = BL.cameraCover.create(canvas), ctx = canvas.getContext("2d");
+    try {
+      const camera = BL.scene.createCamera(), actor = BL.scene.createNode();
+      Object.assign(camera.position, { x: 0, y: 0, z: 4 });
+      Object.assign(camera.target, { x: 0, y: 0, z: 0 });
+      const surface = [];
+      for (const x of [-1.5, 1.5]) {
+        BL.scene.addChild(actor, BL.scene.createNode({ geometry: BL.models.box({ w: 0.6, h: 0.6, d: 0.6, color: "#fff" }), position: { x, y: 0, z: 0 } }));
+        surface.push(x - 0.7, -1, 0, x + 0.7, -1, 0, x, 1, 0);
+      }
+      BL.scene.updateWorld(actor);
+      // Give the right side one more panel so stale cached masks can never pass.
+      surface.push(1.5, 1, 0, 2.2, -1, 0, 2.2, 1, 0);
+      const wall = { surface, surfaceCount: 3, surfaceGroups: [0, 0, 0], surfacePhases: [1], surfaceActive: true, surfaceVersion: 1 };
+      const guides = { rockOnly: true, structures: [wall], count: 0 }, rock = [128, 128, 128];
+      const draw = (side, outside = false) => {
+        ctx.clearRect(0, 0, 320, 180);
+        cover.draw(camera, actor, true, true, x => x * side > 0, () => rock, guides, 1 / 60, 0, null, null, outside);
+        return { ...cover.state };
+      };
+      const left = draw(-1), right = draw(1), repeat = draw(1), independent = draw(1, true);
+      wall.surfaceVersion++;
+      const fresh = draw(1);
+      return { partial: left.partialRock && right.partialRock, actor: left.faces, independent: independent.faces, wall: right.structureFaces,
+        moved: left.structureFaces === 1 && right.structureUpdates === left.structureUpdates + 1,
+        cached: repeat.structureCacheHits === right.structureCacheHits + 1 && repeat.structureFaces === right.structureFaces && right.structureFaces === fresh.structureFaces && fresh.structureUpdates === independent.structureUpdates + 1 };
+    } finally { cover.dispose(); canvas.remove(); }
+  })()`);
+  record("hub rock mask: a stationary camera follows a moving cut and keeps independent actor cues", r.partial && r.actor > 0 && r.independent === r.actor * 2 && r.wall === 2 && r.moved && r.cached, JSON.stringify(r));
+} };
+scene("hub", { label: "release policy", query: "hubcache=release", steps: [hudVisit, hubRockMask, hubEntryHold, hubSlicedReturn, trip("hub")] });
 const hubEntryFailure = async (b, stage) => {
   if (stage === "resume") await b.evaluate(`window.__resumeHud = __ooga.hud`);
   await tourGo(b, "lab");
