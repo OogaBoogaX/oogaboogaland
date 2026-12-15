@@ -1173,7 +1173,8 @@ to three tables. Your browser connects within 14 m of each table's centre
 and stays connected until 16 m. **Watch** gives one table priority and keeps
 it connected wherever you walk. Its voices still fade with distance, from
 full within 4.5 m to silence by 16 m or on another floor; its chips, cards
-and dealer are heard only standing on its rug, and fall silent a step off it.
+and dealer play at half the level seated players hear while you stand on its
+rug, then fade to silence 4 m past it.
 Listening this way requires no microphone or **Join voice**.
 The players see how many are listening beside how many are seated.
 

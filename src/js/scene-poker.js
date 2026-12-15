@@ -2631,19 +2631,20 @@
   // Table place `t` where the room is heard from (EAR), and its side of the view.
   const heardAt = t => tablesInEar() ? fadeAt(t, EAR.x, EAR.y || 0, EAR.z) : 0;
   // A table's sounds (its chips, cards and dealer) are for whoever stands on its rug (`kind`'s, poker-high-rollers.js's
-  // RUGS; the hall's tables are heard as if theirs lay there too): full on it, then fading as a sound does with
-  // distance, half RUG_HALF past its edge and gone RUG_GONE past it, so the aisles between rugs hear them softly and
-  // the couches (the quartet's is 4.8 m past the nearest rug) not at all. Its players' voices still carry by `fadeAt`.
-  const RUG_HALF = 1.2, RUG_GONE = 4;
+  // RUGS; the hall's tables are heard as if theirs lay there too): RUG_LEVEL on it, since only those seated at the
+  // table hear it full, then fading as a sound does with distance, half that RUG_HALF past its edge and gone RUG_GONE
+  // past it, so the aisles between rugs hear them softly and the couches (the quartet's is 4.8 m past the nearest rug)
+  // not at all. Its players' voices still carry by `fadeAt`.
+  const RUG_LEVEL = .5, RUG_HALF = 1.2, RUG_GONE = 4;
   const onRugAt = (t, kind) => {
     const rug = BL.highRollers.RUGS[kind];
     if (!tablesInEar() || Math.abs((EAR.y || 0) - (t.y || 0)) > 1.5) return 0;
     const dx = EAR.x - t.x, dz = EAR.z - t.z, c = Math.cos(t.yaw || 0), s = Math.sin(t.yaw || 0);
     const u = (dx * c - dz * s) / rug.a, v = (dx * s + dz * c) / rug.b, r = Math.hypot(u, v);
-    if (r <= 1) return 1;
+    if (r <= 1) return RUG_LEVEL;
     // How far past the edge, in metres: the oval's excess over the steepness of its measure there.
     const past = (r - 1) * r / Math.hypot(u / rug.a, v / rug.b);
-    return past >= RUG_GONE ? 0 : Math.cos(past / RUG_GONE * Math.PI / 2) / (1 + (past / RUG_HALF) ** 2);
+    return past >= RUG_GONE ? 0 : RUG_LEVEL * Math.cos(past / RUG_GONE * Math.PI / 2) / (1 + (past / RUG_HALF) ** 2);
   };
   const panTo = t => .78 * BL.math.clamp(((t.z-EAR.z)*EAR.fx - (t.x-EAR.x)*EAR.fz) / Math.max(3, Math.hypot(t.x-EAR.x, t.z-EAR.z)), -1, 1);
   const heardNear = [], nearDist = new Float64Array(22), nearPick = [];

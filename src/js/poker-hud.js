@@ -382,7 +382,7 @@
     const TICK_AT = 3;
     let chipQuietUntil = 0, riffleUntil = 0, soundEpoch = 0;
     // How loud the table heard here plays where the visitor stands (`setTableLevel`, from the scene every frame: 1
-    // seated or beside it, fainter with distance) and its side of the view. Alerts for the visitor alone stay full.
+    // seated, half on its rug, fainter with distance) and its side of the view. Alerts for the visitor alone stay full.
     // `panelLevel` and `panelPan` are the panel's own table's, for its cues (a hand's end): the panel follows its table
     // after the visitor walks off, while `tableSound` also carries other tables' sounds at their own levels.
     let tableLevel = 1, tablePan = 0, panelLevel = 1, panelPan = 0;
