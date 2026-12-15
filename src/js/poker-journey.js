@@ -62,7 +62,7 @@
     const dialog=document.createElement("dialog");
     dialog.className="poker-leave rail-ticket";document.getElementById("poker").append(dialog);
     let valley=null,coach=null,aboard=false,transfer=-1,elapsed=0,chapter=-1,seen=0,loops=0,car=0;
-    let blockHash="",showAt=-Infinity,seed=0,shown=0,tip=-1,printed=0,phase=-1,shiftRound=0;
+    let blockHash="",showAt=-Infinity,seed=0,shown=0,tip=-1,litStars=0,sweeping=false,printed=0,phase=-1,shiftRound=0;
     let brakeView=false,braking=-Infinity,extra=0,remoteHeld=false,lastFront=-1,whistleAt=-Infinity,guiding=false,directionsUntil=-Infinity;
     let counter=-1,brakeBeat=-1,sceneClock=0,rideDistance=0,score=0,previous=0;
     const badges=[],gear=[
@@ -1022,7 +1022,7 @@
       const cost=performance.now()-start;
       slices++;peak=Math.max(peak,cost);total+=cost;
     };
-    const step=(dt,now,calm,hall,roof)=>{
+    const step=(dt,now,calm,hall,roof,sky)=>{
       sceneClock=now*.001;
       // The entire east wall is glass. Distance to the pier gates the cabins
       // and interactions, never the skyline seen from the gaming floor.
@@ -1047,7 +1047,7 @@
       if(transfer>=0)transfer+=dt;
       if(!valley || !roof && !coach && (p.x>edge-9 || transfer>=0))prepare();
       if(!valley)return;
-      const v=valley.station,h=height(),age=rehearsal?tour:sceneClock-showAt;
+      const v=valley.station,h=height(),age=rehearsal?tour:Number.isFinite(sky?.age)?sky.age:sceneClock-showAt;
       if(guiding && directionsUntil!==-Infinity && (sceneClock>=directionsUntil || p.x>=edge+27 || roof || aboard || transfer>=0)){
         guiding=false;directionsUntil=-Infinity;caption.hidden=true;
       }
@@ -1060,8 +1060,18 @@
       if(h && !t.first && p.x>edge-18){t.first=h;save(t);}
       if(h && h!==tip){
         tip=h;v.dial("BLOCK  "+h,"MAX  "+D.subsidy(h)/1e8+" BTC    /    "+(210000-h%210000)+" TO NEXT ERA");
-        const count=Math.round(D.issued(h)/1e6);
-        for(let j=0;j<21;j++)v.stars[j].glow=j<count?1.45:.12;
+        litStars=Math.round(D.issued(h)/1e6);
+        sweeping=true;
+      }
+      // The lit stars still count issuance. A gold sweep visits only
+      // stars that were already lit, from the platform to the engine.
+      const power=sky?.power || 0;
+      if(power || sweeping){
+        for(let j=0;j<21;j++){
+          const wave=!power?0:calm?.42:Math.max(0,1-Math.abs(j-((age*2.1)%26-2))/3);
+          v.stars[j].glow=j<litStars?1.45+power*wave*2.2:.12;
+        }
+        sweeping=power>0;
       }
       if(shown && shown!==printed && sceneClock-showAt>=22){
         const hash=blockHash || (BL.chain.snapshot.height===shown?BL.chain.snapshot.tipHash:BL.mempool.state.height===shown?BL.mempool.state.tipHash:"");

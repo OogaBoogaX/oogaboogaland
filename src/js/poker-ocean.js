@@ -100,7 +100,7 @@
     const current={age:Infinity,height:0,rehearsal:false,fresh:false,inflow:0,visitor:false,scatter:0,
       ping:0,cues:0,dim:1,life,models,schools,pools};
     const dive=BL.pokerOceanDive.create(models,current);
-    let when=-Infinity,latest=-1,sample=-Infinity,guest=-Infinity,preview=-Infinity,approach=0,rate=0,distance=0,seen="";
+    let when=-Infinity,latest=-1,sample=-Infinity,guest=-Infinity,preview=-Infinity,passage=-Infinity,approach=0,rate=0,distance=0,seen="";
     const stats=(e,now)=>{
       if(!Number.isFinite(e.inflow) || e.inflow<0)return;
       current.inflow=e.inflow;sample=now;
@@ -119,11 +119,14 @@
       current.height=height;current.age=0;current.rehearsal=true;when=now;
     };
     const summon=now=>{preview=now;};
-    const update=(dt,now,calm)=>{
+    const update=(dt,now,calm,sky)=>{
       const age=current.age=Math.max(0,now-when),t=calm?0:now%86400;
       current.fresh=now-sample<90;
       current.visitor=now-guest<36;
-      const tide=now-preview<85?now-preview+58:now%900;
+      // During a block the whale crosses the gallery with the light.
+      // A player's organ call always has priority over the automatic pass.
+      if(sky?.power)passage=sky.epoch/1000;
+      const tide=now-preview<85?now-preview+58:now>=passage && now-passage<91?now-passage+50:now%900;
       approach+=((current.visitor?1:0)-approach)*Math.min(1,dt*.46);
       life.update(t,dive.region>0?200:calm?(tide<141?60:200):tide,calm,calm?0:approach);
       models.update(t,age,dive.update(dt,calm),calm,dive.mask);
@@ -134,6 +137,7 @@
         const p=pools[i],k=t*.28+i;
         p.scale.x=24+1.7*Math.sin(k);p.rotation.y=.41*i+.12*Math.sin(k*.6);
         p.smokeOpacity=(.68+.22*Math.cos(k)+storm*.18)*current.dim;
+        p.glow=1+(sky?.power?sky.power*(calm?.4:1+.62*Math.cos(i*.67-sky.age)):0);
       }
       for(let i=0;i<curtains.length;i++){
         const shaft=curtains[i];
@@ -156,6 +160,7 @@
           p.y+=(-16+7*Math.sin(arc)-p.y)*fold;
         }
         n.glow=burst?1.7:.79+.16*Math.cos(a);
+        if(sky?.power)n.glow+=sky.power*(calm?.32:.88+.71*Math.sin(i*.96-sky.age*1.9));
       }
     };
     return Object.assign(current,{stats,block,replay,summon,update,dive,near:dive.near,use:dive.use,view:dive.view,

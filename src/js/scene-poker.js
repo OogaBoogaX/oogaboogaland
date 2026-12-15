@@ -288,20 +288,31 @@
   let galleryLifts = null, journey = null, engineBlockAge = Infinity;
   // The floor inlay travels once. The chandeliers hold their light on the same wall clock
   // so returning from a background tab cannot extend the show.
-  let blockLightStart = -Infinity;
+  let blockLightStart = -Infinity, pulseSerial = 0;
+  // A new visit can join a show already in flight. Only this visual
+  // layer resumes. Witnesses, ledger entries and chimes stay live-only.
+  const lightBlock = (now, height, hash, epoch, live = false) => {
+    // The inlay responds immediately to a live block. The procession
+    // follows on the common beat, including when entering partway through.
+    blockLightStart = Date.now() + (live ? 0 : epoch - now);
+    blockLight.start(blockLightStart, height);
+    procession.start(epoch, height, hash);
+    pulseSerial = renderOpts.blockSky.serial;
+  };
   const RIBBON_MS = 5200;
   let blockLight, evening, floorEvents, procession, compactFloor, coarsePointer, motionPreference;
   const motionChanged = () => { calm = motionPreference.matches; };
   const onDenBlock = (x,z,height) => {
     if(document.hidden)return;
-    blockLightStart = Date.now();
-    blockLight.start(blockLightStart,height);
-    basement.ocean.block(height,BL.net.serverNow()/1000);
+    const now=BL.net.serverNow();
+    const sky=renderOpts.blockSky;
+    const epoch=sky.height===height && !sky.rehearsal && Number.isFinite(sky.epoch) ? sky.epoch : Math.ceil(now/4000)*4000;
+    basement.ocean.block(height,now/1000);
     room.hall.mechanism.tip(height,calm,fx,audio);
     const socket=BL.mempool.state,chain=BL.chain.snapshot;
     const hash=(socket.height===height && socket.tipHash) || (chain.height===height && chain.tipHash) || "";
-    procession.start(BL.net.serverNow(),height,hash);
-    journey?.block(BL.net.serverNow(),height,hash);
+    lightBlock(now,height,hash,epoch,true);
+    journey?.block(now,height,hash);
     salons.heirlooms?.block(height,salon===0 && !calm);
     engineBlockAge = 0;
     const door = BL.pokerSalons.DOORS[0];
@@ -4383,6 +4394,8 @@
     yield* BL.pokerCrossingModels.prepareSteps({ budget: BL.buildTasks.SLICE_MS, until: 0, work: 0 });
   };
   const enter = ctx => {
+    renderOpts.blockSky=ctx.pulse;
+    pulseSerial=0;
     hallCount=BL.pokerRules.TABLES;
     const deckPlaces=kind=>BL.highRollers.places.filter(q=>q.kind===kind).map(q=>({...q,y:BL.rollerMotion.height}));
     pokerPlaces=BL.pokerModels.TABLES.concat(deckPlaces("poker"));
@@ -5079,7 +5092,14 @@
       doorOpen=salons.entry?.swing(near?Math.hypot(p.x-C.FRONT_Z,p.z+C.X):Infinity,dt) ?? 0;
     }
     const hearthPulse=salons.hearth?.(elapsed,calm) ?? 0;
-    const rite = procession.step(BL.net.serverNow(), calm, audio, !document.hidden && salon !== 1);
+    const sky=renderOpts.blockSky, beat=BL.net.serverNow();
+    if(sky.serial!==pulseSerial && Number.isFinite(sky.age)){
+      const epoch=sky.epoch, hash=BL.mempool.state.height===sky.height?BL.mempool.state.tipHash:"";
+      lightBlock(beat,sky.height,hash,epoch);
+      if(sky.rehearsal)basement.ocean.replay(sky.height,epoch/1000);
+      else basement.ocean.block(sky.height,epoch/1000);
+    }
+    const rite = procession.step(beat, calm, audio, !document.hidden && salon !== 1);
     const gardenAge = rite - 14;
     renderOpts.windTime=calm?0:undefined;
     if(chapelShown && salon<0 && salons.gardenLife){
@@ -5141,7 +5161,7 @@
       (BL.pokerTerrace.promenadeClear(pos.x,pos.z,pos.x,pos.z,avatar.bodyRadius) || headGap(pos.x,pos.z,avatar.bodyRadius));
     if(riding || salon>0)crossing=C.ZONE.HALL;
     else crossing=inTreasury()?C.ZONE.HALL:onChapelRoof(pos.x,pos.z,pos.y-avatar.baseY)?C.ZONE.ISLAND:C.worldZone(pos.x,pos.z);
-    journey.step(dt,liftNow,calm,salon<0 && !privateFloor && !hallHidden,roofLevel() || riding);
+    journey.step(dt,liftNow,calm,salon<0 && !privateFloor && !hallHidden,roofLevel() || riding,sky);
     if(riding)stepLift(liftNow);
     else if(pilot.player && (salon<0 || roofLevel())){
       const p=avatar.root.position, feet=p.y-avatar.baseY;
@@ -5478,7 +5498,7 @@
     basement.visible=inLowerCore;
     room.hall.aquarium.setDeep(inLowerCore);
     if(inLowerCore){
-      basement.ocean.update(dt,BL.net.serverNow()/1000,calm);
+      basement.ocean.update(dt,BL.net.serverNow()/1000,calm,sky);
       basement.reef.update(elapsed,calm,basement.ocean.scatter,basement.ocean.life.sharks);
       basement.mobiles.update(elapsed,calm);
       basement.organ.update(dt);

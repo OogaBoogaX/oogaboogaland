@@ -39,7 +39,8 @@
     const showSource = repo => { source.hidden = !repo; if (repo) source.href = `https://github.com/${repo}`; };
     let layer = "all", waypointName = "", waypointOwner = null, waypointAt = 0, merged = null, mergedOpen = false, mergedFromButton = false;
     const waypointPoint = { x: 0, y: 0, z: 0, note: "" }, probe = { x: 0, y: 0, z: 0, note: "" };
-    const stopGuidance = () => { waypointName = ""; waypointOwner = null; waypoint.hidden = true; };
+    let onReach = null;
+    const stopGuidance = () => { onReach = null; waypointName = ""; waypointOwner = null; waypoint.hidden = true; };
     const returnToActor = () => { current()?.navigationReturn?.(); hideReceipt(); returnButton.hidden = true; $("scene").focus({ preventScroll: true }); };
     const setDisplay = view => { dialog.dataset.display = view; mapTab.setAttribute("aria-pressed", String(view === "map")); listTab.setAttribute("aria-pressed", String(view === "list")); };
     const showMap = () => setDisplay("map"), showList = () => setDisplay("list");
@@ -57,9 +58,10 @@
       detail.textContent = "Choose a landmark on this floor."; status.textContent = "";
       atlas?.select("", provider?.position?.());
     };
-    const guideTo = name => {
+    const guideTo = (name, reached = null) => {
       const scene = current();
       if (!canOpen() || !name || !provider.names().includes(name) || !scene.navigationWaypoint?.(name, waypointPoint)) return false;
+      onReach = reached; waypoint.classList.toggle("expedition", !!onReach);
       waypointName = name; waypointOwner = scene; waypointAt = 0;
       scene.navigationReturn?.(); hideReceipt();
       return true;
@@ -331,13 +333,19 @@
           else if (at >= waypointAt) {
             waypointAt = at + 100;
             if (!scene.navigationWaypoint(waypointName, waypointPoint)) stopGuidance();
+            else if (onReach && waypointPoint.inZone) {
+              const reached = onReach;
+              stopGuidance();
+              reached();
+            }
             else {
               const p = provider.position(), camera = scene.camera, dx = waypointPoint.x - p.x, dz = waypointPoint.z - p.z, distance = Math.hypot(dx, dz);
               const arrived = distance < 2.5 && Math.abs(p.y - waypointPoint.y) < 3;
               const facing = camera ? Math.atan2(camera.target.x - camera.position.x, camera.target.z - camera.position.z) : 0;
               waypointArrow.style.transform = `rotate(${(facing - Math.atan2(dx, dz)) * 180 / Math.PI}deg)`;
               waypointArrow.hidden = arrived;
-              const text = `${provider.label(waypointName)} · ${arrived ? waypointPoint.note || "Entrance reached · use the on-screen action" : Math.round(distance) + " m to next entrance · follow paths"}`;
+              const text = onReach ? (arrived ? "Cross the vine bridge" : "Vine bridge · " + Math.round(distance) + " m") :
+                `${provider.label(waypointName)} · ${arrived ? waypointPoint.note || "Entrance reached · use the on-screen action" : Math.round(distance) + " m to next entrance · follow paths"}`;
               if (waypointText.textContent !== text) waypointText.textContent = text;
               waypoint.hidden = dialog.open;
             }

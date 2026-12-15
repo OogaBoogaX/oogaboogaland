@@ -2348,6 +2348,36 @@ float moonAlbedo(vec2 p) {
   albedo += moonCrater(p, vec2(-0.65, 0.43), 0.012); // Aristarchus
   return clamp(albedo, 0.4, 1.0);
 }
+// Geomagnetic curtains in world direction, under the clouds. Integer
+// harmonics keep the folds continuous across the azimuth seam. The sea
+// samples the same sky along its reflected ray.
+uniform vec4 uBlockSky; // strength, seconds, block seed, occasion
+vec3 blockCurtains(vec3 ray) {
+  float h = ray.y, a = atan(ray.x,ray.z);
+  float t = uBlockSky.y, seed = uBlockSky.z * 6.2831853;
+  vec3 sum = vec3(0.0);
+  float gold = step(2.5,uBlockSky.w);
+  for (int i=0;i<3;i++) {
+    float j = float(i);
+    float x = a + seed + .72*j + t*(.037-.009*j) + .13*h;
+    float fold = sin(4.0*x + .7*sin(x*7.0+t*.23));
+    float tendril = sin(11.0*x - .19*t + fold);
+    float base = .13 + .102*j + .083*fold + .028*tendril;
+    float y = h-base;
+    float f = x + .026*tendril + .12*fold + .03*sin(h*4.3+x*5.0+t*.31);
+    float weave = .5+.5*sin(77.0*f+4.0*sin(23.0*f)+j);
+    float sparks = .5+.5*sin(181.0*f-2.0*sin(36.0*f)+t*.16);
+    float weight = .5+.5*sin(5.0*x+.4*t+j+fold);
+    float veil = smoothstep(-.015,.012,y)*exp2(-max(0.0,y)*(12.0-5.0*weight));
+    float edge = exp2(-abs(y)*79.0);
+    vec3 low = mix(vec3(.05,.98,.71),vec3(.09,.54,1.0),j*.42);
+    low = mix(low,vec3(1.0,.61,.09),gold*(1.0-.3*j));
+    vec3 high = mix(vec3(.64,.22,.98),vec3(.99,.32,.16),gold);
+    vec3 tint = mix(low,high,smoothstep(.018,.24,y));
+    sum += tint*(.38+.62*weight)*(.47*edge+veil*(.38+.29*weave+.12*sparks));
+  }
+  return sum * uBlockSky.x * smoothstep(.0,.065,h) * (1.0-smoothstep(.63,.94,h));
+}
 void main() {
   vec4 far = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec3 d = normalize(far.xyz / far.w);
@@ -2409,6 +2439,11 @@ void main() {
     }
   }
   stars *= 1.0 - moonDisc;
+  if (uBlockSky.x > 0.0 && d.y > 0.0 && d.y < .94) {
+    vec3 aurora = blockCurtains(d);
+    col = col * (1.0 - .55*uBlockSky.x*smoothstep(0.0,.17,d.y)) + aurora;
+    stars += aurora*.085;
+  }
   // The sea far below the island: the view ray meets a level plane, waves from two drifting noise fields bend
   // its normal, the sky reflects by Fresnel, the sun glints, crests foam, and it hazes into the horizon.
   if (uSea.x > 0.0 && d.y < -0.0005) {
@@ -2426,6 +2461,7 @@ void main() {
     vec3 r = reflect(d, n);
     float fres = 0.08 + 0.92 * pow(1.0 - max(dot(-d, n), 0.0), 5.0);
     vec3 skyR = mix(uHorizon, uZenith, smoothstep(0.0, 0.5, r.y));
+    if (uBlockSky.x > 0.0 && r.y > .0 && r.y < .94) skyR += blockCurtains(r)*.64;
     float day = 1.0 - uStars;
     vec3 deep = mix(vec3(0.04, 0.06, 0.12), vec3(0.03, 0.34, 0.52), day);
     vec3 shallow = mix(vec3(0.05, 0.09, 0.15), vec3(0.06, 0.55, 0.62), day);
@@ -2906,7 +2942,7 @@ void main() {
         foliageShadow: compile(FOLIAGE_SHADOW_VS, FOLIAGE_SHADOW_FS, MESH_UNIFORMS),
         shadow: compile(ORDINARY_SHADOW_VS, SHADOW_FS, ["uRigCount", "uRigPass", "uRigMatrices", "uRigVisibility", "uLightViewProj", "uClipMinY", "uClipMaxY", "uObjectClip"]),
         line: compile(LINE_VS, LINE_FS, ["uViewProj", "uViewport", "uWidth", "uClipMaxY", "uObjectClip"]),
-        sky: compile(QUAD_VS, SKY_FS, ["uInvViewProj", "uHorizon", "uZenith", "uSun", "uSunDir", "uMoonDir", "uMoonSunDir", "uStarMatrix", "uStars", "uTime", "uHazeDrop", "uClouds", "uSea", "uSeaEye", "uSeaFog", "uSeaFogColor", "uFogVeil"]),
+        sky: compile(QUAD_VS, SKY_FS, ["uBlockSky", "uInvViewProj", "uHorizon", "uZenith", "uSun", "uSunDir", "uMoonDir", "uMoonSunDir", "uStarMatrix", "uStars", "uTime", "uHazeDrop", "uClouds", "uSea", "uSeaEye", "uSeaFog", "uSeaFogColor", "uFogVeil"]),
         frost: compile(IMAGE_VS, FROST_FS, ["uViewProj", "uPixel", "uBackdrop"]),
         blur: compile(QUAD_VS, BLUR_FS, ["uTex", "uDir"]),
         composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor", "uIce", "uIceMin", "uIceMax", "uIceEye", "uIceInverse", "uIceGrain"])
@@ -5919,6 +5955,9 @@ uniform float uDiffuseFloor;`)
         gl.uniform3f(pg.sky.u.uMoonSunDir, moonSun.x, moonSun.y, moonSun.z);
         gl.uniformMatrix3fv(pg.sky.u.uStarMatrix, false, starMatrix);
         gl.uniform1f(pg.sky.u.uStars, stars);
+        const aurora = opts.blockSky;
+        if (aurora?.power > 0) gl.uniform4f(pg.sky.u.uBlockSky, aurora.power, aurora.calm ? 0 : aurora.age, aurora.seed, aurora.tier);
+        else gl.uniform4f(pg.sky.u.uBlockSky, 0, 0, 0, 0);
         // The sky's clouds, stars and sea move on the renderer's own clock, so every scene's water is alive.
         gl.uniform1f(pg.sky.u.uTime, performance.now() * 0.001 % 3600);
         gl.uniform1f(pg.sky.u.uClouds, clouds);

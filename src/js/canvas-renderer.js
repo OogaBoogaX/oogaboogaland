@@ -331,6 +331,25 @@
       backdrop.addColorStop(1, "#0a0a0a");
       skyGradient = null;
     };
+    const curtains = (event, view) => {
+      const phase = Math.atan2(view[8], view[10]) + event.seed*6.28 + (event.calm ? 0 : event.age*.04);
+      const horizon = height*.5 - view[6]*lastF;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      for (let row=0; row<3; row++) {
+        ctx.fillStyle = row===2 ? "#845dff" : event.tier===3 ? "#ffae3a" : row ? "#4ac5ff" : "#17ffac";
+        for (let x=0; x<width; x+=4) {
+          const a = phase+row*.77+Math.atan((x-width*.5)/lastF);
+          const y = horizon-lastF*(.08+.095*row+.05*Math.sin(a*4+.7*Math.sin(a*7))+.02*Math.sin(a*11));
+          const power = event.power*(.7+.23*Math.sin(a*150)+.07*Math.sin(a*80));
+          for (let j=0;j<6;j++) {
+            ctx.globalAlpha=power*(6-j)*.048;
+            ctx.fillRect(x,y-(j+1)*lastF*.034,4,lastF*.034);
+          }
+        }
+      }
+      ctx.restore();
+    };
     const buildSky = (horizon, zenith) => {
       let same = skyGradient !== null;
       for (let i = 0; i < 3; i++) {
@@ -2456,6 +2475,7 @@
         ctx.translate(0, hazeShift);
         ctx.fillRect(0, -hazeShift, width, height);
         ctx.translate(0, -hazeShift);
+        if (gradientSky && opts.blockSky?.power > 0) curtains(opts.blockSky, view);
         const moon = opts.moon, moonSun = opts.moonSun || opts.sunDirection;
         if (gradientSky && opts.skyMoonDisc !== false && moon && moonSun && moon.y > 0) {
           const mx = view[0] * moon.x + view[4] * moon.y + view[8] * moon.z;

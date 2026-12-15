@@ -1368,6 +1368,28 @@
     s.coreRings = [0, 1, 2].map(() => createNode({ position: { x: L.core.x, y: 0, z: L.core.z }, geometry: FM.coreRing(), visible: false, sightHidden: true }));
     s.arcs = FM.teslaArcs().map((shapes) => createNode({ geometry: shapes[0], visible: false, sightHidden: true }));
     addChild(root, ...s.coreRings, ...s.arcs);
+    // A separate crown over the node, with no connection to the demo
+    // channel or payment indicators. One shared arc per ring segment.
+    const sparks = [], rand = math.mulberry32(210000);
+    for (let i=0; i<12; i++) {
+      const point = j => {
+        const a = j*Math.PI/36, radius = 5.7 + (j===0 || j===12 ? 0 : rand()*.48);
+        return [radius*Math.cos(a), j===0 || j===12 ? 0 : rand()*.74-.37, radius*Math.sin(a)];
+      };
+      if (!i) sparks.push(point(0));
+      sparks.push(point(i+1));
+    }
+    const lines = [];
+    for(let j=1;j<sparks.length;j++) lines.push(models.beam(...sparks[j-1], ...sparks[j], .078, j%3?"#80f9f4":"#fff4b4", 1));
+    const arc = models.merge(...lines);
+    arc.castShadow = false;
+    s.crown = createNode({position:{x:L.core.x,y:9.5,z:L.core.z},visible:false,sightHidden:true});
+    addChild(root,s.crown);
+    for(let j=0;j<6;j++){
+      const part = createNode({geometry:arc});
+      part.rotation.y=j*Math.PI/3;
+      addChild(s.crown,part);
+    }
     const peer = FM.peerPipes();
     addChild(root, createNode({ geometry: peer.pipe }), createNode({ geometry: peer.glow, sightHidden: true }));
     // Banners of the bolt hung either side of the core from the high lines' decks, as the concept hangs them.
@@ -1935,6 +1957,7 @@
     const dressed = dressing(), lit = lighting();
     addChild(root, ...BL.dressing.nodes(dressed, { glow: 1 }), createNode({ geometry: lit.frame }), createNode({ geometry: lit.glass, sightHidden: true }));
     scene = build();
+    scene.blockSky = ctx.pulse;
     scene.donationLink = donationRequest.url;
     showMode(scene);
     hireCrew(scene);
@@ -2342,6 +2365,15 @@
     const cc = FM.coreChamber(), chamberGeo = s.glow > 0.35 ? s.surge > 0.45 ? cc.surge : s.lime > 0.4 ? cc.lime : cc.lit : cc.dark;
     if (s.chamber.geometry !== chamberGeo) s.chamber.geometry = chamberGeo;
     surgeFrame(s, dt);
+    const sky=s.blockSky, crown=s.crown;
+    crown.visible=sky?.power>.01;
+    if(crown.visible){
+      const wave=sky.calm?0:sky.age;
+      crown.rotation.y=wave*.45;
+      const span=sky.calm?1:1+.14*Math.sin(wave*1.6);
+      crown.scale.x=crown.scale.z=span;
+      for(let j=0;j<6;j++)crown.children[j].glow=sky.power*(1.6+.84*Math.sin(j*1.0472-wave*2));
+    }
     limeFrame(s, dt);
     glowNear(elapsed);
     const L = RENDER_OPTS.lights, B = LIGHT_BASE;

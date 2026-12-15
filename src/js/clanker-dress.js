@@ -192,7 +192,14 @@
         for (const f of n.geometry.faces) for (let k = 1; k + 1 < f.i.length; k++) out.push([P[f.i[0]], P[f.i[k]], P[f.i[k + 1]]]); } return out; };
     const body = tris([r.chest, ...(r.torsoWeld || []), r.sleeveNode]), arms = tris([r.armR, r.armL]), legs = tris([r.legR, r.legL]);
     const BIN = 0.02, bins = new Map(), legBins = new Map(), binY = (list, map) => { for (const t of list) { const lo = Math.floor(Math.min(t[0][1], t[1][1], t[2][1]) / BIN), hi = Math.floor(Math.max(t[0][1], t[1][1], t[2][1]) / BIN); for (let b = lo; b <= hi; b++) { if (!map.has(b)) map.set(b, []); map.get(b).push(t); } } };
-    binY(body, bins); binY(legs, legBins);
+    // A side ray always starts at x=0. Index the two half spaces
+    // independently, preserving traversal order on the centre seam.
+    const negative = new Map(), negativeLegs = new Map();
+    const halves = (list, left, right) => {
+      binY(list.filter(t => Math.min(t[0][0], t[1][0], t[2][0]) <= 0), left);
+      binY(list.filter(t => Math.max(t[0][0], t[1][0], t[2][0]) >= 0), right);
+    };
+    halves(body, negative, bins); halves(legs, negativeLegs, legBins);
     const GRID = 0.05, grid = new Map(), armSet = new Set(arms), cell = (x, z) => Math.floor(x / GRID) * 4096 + Math.floor(z / GRID);
     for (const t of body.concat(arms)) { const x0 = Math.floor(Math.min(t[0][0], t[1][0], t[2][0]) / GRID), x1 = Math.floor(Math.max(t[0][0], t[1][0], t[2][0]) / GRID), z0 = Math.floor(Math.min(t[0][2], t[1][2], t[2][2]) / GRID), z1 = Math.floor(Math.max(t[0][2], t[1][2], t[2][2]) / GRID);
       for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) { const k = x * 4096 + z; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(t); } }
@@ -201,7 +208,7 @@
     // the outermost crossing of a horizontal ray from (0, y, cz) toward (dx, dz), with the outward normal flattened
     const side = (y, cz, dx, dz, withLegs = false) => { y = Math.max(y0 + 0.005, Math.min(y1 - 0.005, y)); const l = Math.hypot(dx, dz) || 1, d = [dx / l, 0, dz / l], o = [0, y, cz]; let best = null;
       const scan = (list) => { if (list) for (const t of list) { const k = rayHit(o, d, t); if (k > 0 && (!best || k > best.t)) best = { t: k, tri: t }; } };
-      scan(bins.get(Math.floor(y / BIN))); if (withLegs) scan(legBins.get(Math.floor(y / BIN)));
+      const row = Math.floor(y / BIN); scan((dx < 0 ? negative : bins).get(row)); if (withLegs) scan((dx < 0 ? negativeLegs : legBins).get(row));
       if (!best) return null; let n = normal(best.tri); n = [n[0], 0, n[2]]; const nl = Math.hypot(n[0], n[2]) || 1; n = [n[0] / nl, 0, n[2] / nl]; if (n[0] * d[0] + n[2] * d[2] < 0) n = [-n[0], 0, -n[2]];
       return { y, p: [d[0] * best.t, y, cz + d[2] * best.t], n }; };
     // the topmost crossing straight down at (x, z), the upper arms included
@@ -312,6 +319,15 @@
   // and hips as it was fitted, rather than swung up off them.)
   const plumb = (form, t) => { const A = ref(form, t).abdomen.world, sy = Math.hypot(A[4], A[5], A[6]), sz = Math.hypot(A[8], A[9], A[10]); return Math.atan2(-A[9] / sz, A[5] / sy); };
   const skirt = (form, k, lean = 1) => { const key = form + "/" + suitCloth(k) + (lean === 1 ? "" : "@" + lean); if (skirts.has(key)) return skirts.get(key);
+    // The three office suits differ only in dye. Reuse the fitted
+    // pattern, including its hems and normals, across their palettes.
+    if (typeof k === "number" && k > 0) {
+      const pattern = skirt(form, 0, lean), cloth = hex(SUITS[k][0]), trim = hex(SUITS[k][1]);
+      const shell = pattern.faces[0].color;
+      const made = { ...pattern, faces: pattern.faces.map(f => ({ ...f, color: f.color === shell ? cloth : trim })) };
+      skirts.set(key, made);
+      return made;
+    }
     // (bent toward all fours, past a dealer's lean (`TUCK_FADE`) and fully by 0.3, the skirt is cut shorter and lies closer, so it follows the back down
     // over the seat as a jacket rides up on a crouch, rather than standing off the rump in a bell: each row lies on the
     // body at its own height, not hung straight off the widest of the body above it)

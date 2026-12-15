@@ -94,12 +94,13 @@ body {
   justify-content: center;
   overflow: hidden;
   pointer-events: none;
-  background: #000;
-  transition: opacity 0.15s ease;
+  background: #12261a;
+  transition: opacity .45s ease;
 }
 
-.curtain[data-open="true"] { opacity: 0; }
-.curtain-half, .curtain-label { visibility: hidden; }
+.curtain[data-open="true"] { opacity: 0; background: transparent; }
+.curtain-label { max-width:94vw; }
+.curtain-label .sign { max-width:75vw; }
 .curtain[data-failed="true"] { pointer-events: auto; }
 .curtain[data-failed="true"] .curtain-label { visibility: visible; }
 
@@ -109,7 +110,7 @@ body {
   left: 0;
   width: 100%;
   height: 100%;
-  transition: transform 0.9s cubic-bezier(0.7, 0, 0.3, 1);
+  transition: transform .45s cubic-bezier(.42,0,.24,1);
   will-change: transform;
 }
 
@@ -167,6 +168,53 @@ body {
 .curtain[data-open="true"] .curtain-label {
   opacity: 0;
 }
+
+/* The first landing and its one optional walk. The scene continues to
+   own movement. Touching the view or taking a step hands it straight back. */
+body[data-landfall] #stage > :not(#scene,#island-arrival,#curtain,.vignette,.scanlines) { visibility:hidden; opacity:0; pointer-events:none; }
+#island-arrival {
+  position:absolute; inset:0; z-index:15; pointer-events:none; color:#ffdfa0;
+  background:linear-gradient(#03131888,transparent 23%,transparent 54%,#05151999);
+}
+.arrival-wordmark {
+  position:absolute; inset:auto 0 10%; text-align:center; animation:landfall 5.8s ease both;
+  filter:drop-shadow(0 3px 5px #071811);
+}
+.arrival-wordmark svg { width:min(67vw,420px); }
+.arrival-wordmark h1 {
+  color:#fff2cf; font:bold clamp(25px,6vw,72px)/1.1 Georgia,serif; text-transform:uppercase;
+  margin:5px 0; letter-spacing:.058em; text-shadow:0 2px #763716,0 4px 12px #062333;
+}
+@keyframes landfall {
+  0%,100% { opacity:0; }
+  14%,65% { opacity:1; }
+  0% { transform:translateY(12px); }
+  100% { transform:translateY(-7px); }
+}
+#stage #arrival-skip, #arrival-route button {
+  min-height:44px; font:600 14px/1.25 var(--ui-font,system-ui); border:1px solid #eec57899;
+  color:#fff1c9; background:#0c2427db; padding:8px 17px; border-radius:30px; pointer-events:auto;
+}
+#stage #arrival-skip { position:absolute; top:max(15px,env(safe-area-inset-top)); right:18px; }
+#arrival-skip span { padding-left:5px; }
+#arrival-route, #block-occasion {
+  position:absolute; left:50%; transform:translateX(-50%); text-align:center;
+  color:#fff1c9; background:linear-gradient(130deg,#164340f5,#09202bf5);
+  border:1px solid #d7ad67; box-shadow:0 6px 32px #04171977,inset 0 0 0 3px #051e27;
+  border-radius:14px; z-index:9;
+}
+#arrival-route { bottom:max(6%,env(safe-area-inset-bottom)); padding:15px 20px 17px; width:max-content; max-width:94vw; }
+#arrival-route p { margin:0 0 13px; font:600 clamp(17px,3vw,23px)/1.2 Georgia,serif; }
+#arrival-route div { display:flex; justify-content:center; gap:8px; }
+#arrival-route #arrival-guide { background:linear-gradient(#ffe1a3,#e4ac51); color:#1c2622; }
+#stage :is(#arrival-skip,#arrival-route button):is(:focus-visible,:hover) { outline:2px solid #ffefbb; outline-offset:2px; }
+#block-occasion { top:max(11%,calc(64px + env(safe-area-inset-top))); padding:10px 18px; font:bold 14px/1.3 var(--ui-font,system-ui); pointer-events:none; width:max-content; max-width:85vw; }
+#block-occasion[data-tier="3"] { border-color:#ffe19b; box-shadow:0 0 28px #ffba5277; }
+@media (max-width:640px),(max-height:490px) {
+  #arrival-route { bottom:auto; top:calc(60px + env(safe-area-inset-top)); padding:12px; }
+  #arrival-route button { font-size:13px; padding:6px 11px; }
+}
+@media (prefers-reduced-motion:reduce) { .arrival-wordmark { animation:none; } }
 
 @keyframes curtain-spin {
   to {
@@ -16614,6 +16662,8 @@ body.arcade-game .cloud-hopper-panel { z-index: 40; }
 #destination-return, #destination-waypoint { position: fixed; z-index: 46; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 24px); padding: 8px 12px; border: 1px solid #d9c28c; border-radius: 10px; background: #192a29f5; color: #fff1cc; }
 #destination-return { top: calc(132px + var(--safe-top)); min-height: 44px; }
 #destination-waypoint { top: calc(185px + var(--safe-top)); display: flex; align-items: center; gap: 10px; width: max-content; font-size: 12px; }
+#destination-waypoint.expedition { top:calc(57px + var(--safe-top)); padding:2px 6px 2px 14px; }
+body:has(#block-occasion:not([hidden])) #destination-waypoint.expedition { top:calc(11% + 58px + var(--safe-top)); }
 #destination-waypoint-arrow { display: inline-block; font-size: 28px; }
 #destination-waypoint-stop { min-width: 44px; min-height: 44px; margin: 0; }
 #destination-return[hidden], #destination-waypoint[hidden], #destination-waypoint-arrow[hidden] { display: none; }

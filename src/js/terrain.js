@@ -126,15 +126,14 @@
     for (let d = 0; d < 3; d++) {
       const u = (d + 1) % 3, v = (d + 2) % 3;
       const nd = dims[d], nu = dims[u], nv = dims[v];
-      const sd = strides[d], su = strides[u], sv = strides[v];
+      const sd = strides[d];
       for (let k = 0; k <= nd; k++) {
         // Faces between cells k-1 and k along axis d.
         let i0 = nu, i1 = -1, j0 = nv, j1 = -1;
         const rooms = d === 1 ? floorsByRow.get(k) || NO_ROOMS : floorDetails;
-        const cell = (i, j) => {
-          const base = i * su + j * sv + k * sd;
-          const a = k > 0 ? data[base - sd] : 0, b = k < nd ? data[base] : 0;
-          if (!a === !b) return;
+        // Most adjacent voxels have no exposed face. Stay in the tight
+        // row loop for those and only materialize the boundary cells.
+        const cell = (i, j, base, a, b) => {
           const n = j * nu + i;
           if (pathMask || windowMask) {
             const solid = a && !b ? base - sd : base;
@@ -169,7 +168,10 @@
           // Rows run along z: one cell per row, in memory order.
           for (let x = 0; x < sx; x++) { if (due(slice, 63)) yield* pause(slice); if (slabLo[x] <= k && slabHi[x] >= k - 1) for (let y = 0; y < sy; y++) {
             const r = x * sy + y;
-            if (rowLo[r] <= k && rowHi[r] >= k - 1) cell(x, y);
+            if (rowLo[r] > k || rowHi[r] < k - 1) continue;
+            const base = r * sz + k;
+            const a = k ? data[base - 1] : 0, b = k < nd ? data[base] : 0;
+            if (!a !== !b) cell(x, y, base, a, b);
           } }
         } else {
           // The two rows either side of the slice, over their joint solid span.
@@ -177,7 +179,13 @@
           for (let m = 0; m < count; m++) { if (due(slice, 63)) yield* pause(slice);
             const near = d === 0 ? k * sy + m : m * sy + k, far = d === 0 ? near - sy : near - 1;
             const lo = Math.min(k < nd ? rowLo[near] : sz, k > 0 ? rowLo[far] : sz), hi = Math.max(k < nd ? rowHi[near] : -1, k > 0 ? rowHi[far] : -1);
-            for (let z = lo; z <= hi; z++) { if (d === 0) cell(m, z); else cell(z, m); }
+            let base = near * sz + lo;
+            for (let z = lo; z <= hi; z++, base++) {
+              const a = k ? data[base - sd] : 0, b = k < nd ? data[base] : 0;
+              if (!a === !b) continue;
+              if (d === 0) cell(m, z, base, a, b);
+              else cell(z, m, base, a, b);
+            }
           }
         }
         for (let j = j0; j <= j1; j++) { if (due(slice, 63)) yield* pause(slice);
