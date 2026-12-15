@@ -9,43 +9,48 @@
   const terrainTree = (geometry) => {
     if (!geometry) return null;
     if (trees.has(geometry)) return trees.get(geometry);
-    const bounds = new Float64Array(geometry.faces.length * 6), order = [];
-    for (let face = 0; face < geometry.faces.length; face++) {
-      const indices = geometry.faces[face].i, at = face * 6;
+    const count = geometry.faces.length, v = geometry.verts;
+    const bounds = new Float64Array(count * 6), keys = new Float64Array(count * 3), ids = new Uint32Array(count);
+    let size = 0;
+    for (let face = 0; face < count; face++) {
+      const indices = geometry.faces[face].i;
       if (indices.length < 3) continue;
-      bounds.fill(Infinity, at, at + 3); bounds.fill(-Infinity, at + 3, at + 6);
-      for (const index of indices) for (let axis = 0; axis < 3; axis++) {
-        const value = geometry.verts[index * 3 + axis];
-        bounds[at + axis] = Math.min(bounds[at + axis], value); bounds[at + axis + 3] = Math.max(bounds[at + axis + 3], value);
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      for (let i = 0; i < indices.length; i++) {
+        const at = indices[i] * 3, x = v[at], y = v[at + 1], z = v[at + 2];
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); z0 = Math.min(z0, z);
+        x1 = Math.max(x1, x); y1 = Math.max(y1, y); z1 = Math.max(z1, z);
       }
-      order.push(face);
+      const b = face * 6, k = face * 3;
+      bounds[b] = x0; bounds[b + 1] = y0; bounds[b + 2] = z0;
+      bounds[b + 3] = x1; bounds[b + 4] = y1; bounds[b + 5] = z1;
+      keys[k] = x0 + x1; keys[k + 1] = y0 + y1; keys[k + 2] = z0 + z1;
+      ids[size++] = face;
     }
-    // Precompute centroid sort keys: every level of the tree re-sorts.
-    // Summing inside the comparator measured 181 ms of a 2.2 s boot.
-    const keys = new Float64Array(geometry.faces.length * 3);
-    for (const face of order) for (let axis = 0; axis < 3; axis++) keys[face * 3 + axis] = bounds[face * 6 + axis] + bounds[face * 6 + axis + 3];
-    const ids = Uint32Array.from(order), scratch = BL.math.sortScratch(ids.length);
+    const scratch = BL.math.sortScratch(size);
     // Nodes live in flat arrays in build (preorder) order.
     // Keeps the island's tens of thousands of branches off the page's object heap.
     const nodeBounds = [], nodeStart = [], nodeEnd = [], nodeLeft = [], nodeRight = [];
-    const build = (start, end) => {
-      const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-      for (let n = start; n < end; n++) for (let axis = 0; axis < 3; axis++) {
+    const build = (start, end, sortedAxis) => {
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      for (let n = start; n < end; n++) {
         const at = ids[n] * 6;
-        box[axis] = Math.min(box[axis], bounds[at + axis]); box[axis + 3] = Math.max(box[axis + 3], bounds[at + axis + 3]);
+        x0 = Math.min(x0, bounds[at]); y0 = Math.min(y0, bounds[at + 1]); z0 = Math.min(z0, bounds[at + 2]);
+        x1 = Math.max(x1, bounds[at + 3]); y1 = Math.max(y1, bounds[at + 4]); z1 = Math.max(z1, bounds[at + 5]);
       }
       const node = nodeStart.length;
-      nodeBounds.push(...box); nodeStart.push(start); nodeEnd.push(end); nodeLeft.push(-1); nodeRight.push(-1);
+      nodeBounds.push(x0, y0, z0, x1, y1, z1); nodeStart.push(start); nodeEnd.push(end); nodeLeft.push(-1); nodeRight.push(-1);
       if (end - start > 16) {
-        let axis = 0;
-        for (let n = 1; n < 3; n++) if (box[n + 3] - box[n] > box[axis + 3] - box[axis]) axis = n;
-        BL.math.sortByKey(ids, start, end, keys, 3, axis, scratch);
+        const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+        const axis = dy > dx ? (dz > dy ? 2 : 1) : (dz > dx ? 2 : 0);
+        // Both halves inherit the parent's ordering along its split axis.
+        if (axis !== sortedAxis) BL.math.sortByKey(ids, start, end, keys, 3, axis, scratch);
         const middle = (start + end) >>> 1;
-        nodeLeft[node] = build(start, middle); nodeRight[node] = build(middle, end);
+        nodeLeft[node] = build(start, middle, axis); nodeRight[node] = build(middle, end, axis);
       }
       return node;
     };
-    const root = build(0, ids.length);
+    const root = build(0, size, -1);
     const tree = { root, nodeBounds: new Float64Array(nodeBounds), nodeStart: new Uint32Array(nodeStart), nodeEnd: new Uint32Array(nodeEnd), nodeLeft: new Int32Array(nodeLeft), nodeRight: new Int32Array(nodeRight), order: ids, bounds, geometry };
     trees.set(geometry, tree); return tree;
   };

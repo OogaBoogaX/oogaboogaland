@@ -71,8 +71,56 @@
     }
     return pending;
   };
+  // Keep the long loops in ordinary functions. Only the outer traversal needs
+  // to suspend when an idle callback runs out of time.
+  const fillTriangles = (geometry, from, to, n, indices, boxes, order, keys) => {
+    const vertices = geometry.verts;
+    for (let index = from; index < to; index++) {
+      const face = readFace(geometry, index);
+      if (face.visibility === false) continue;
+      for (let i = 1; i + 1 < face.i.length; i++) {
+        const a = face.i[0] * 3, b = face.i[i] * 3, c = face.i[i + 1] * 3;
+        indices[n * 3] = a; indices[n * 3 + 1] = b; indices[n * 3 + 2] = c; order[n] = n;
+        for (let axis = 0; axis < 3; axis++) {
+          const va = vertices[a + axis], vb = vertices[b + axis], vc = vertices[c + axis];
+          const low = Math.min(va, vb, vc), high = Math.max(va, vb, vc);
+          boxes[n * 6 + axis] = low; boxes[n * 6 + axis + 3] = high;
+          keys[n * 3 + axis] = low + high;
+        }
+        n++;
+      }
+    }
+    return n;
+  };
+  const partition = (order, keys, axis, pivot, split, slice) => {
+    let { left, right } = split;
+    // Check only after making progress. A resumed scan may already be out of idle time.
+    let nextCheck = right - left - 512;
+    while (left <= right) {
+      while (keys[order[left] * 3 + axis] < pivot) left++;
+      while (keys[order[right] * 3 + axis] > pivot) right--;
+      if (left <= right) { const id = order[left]; order[left++] = order[right]; order[right--] = id; }
+      if (slice.until !== Infinity && right - left <= nextCheck) {
+        if (performance.now() >= slice.until) break;
+        nextCheck = right - left - 512;
+      }
+    }
+    split.left = left; split.right = right;
+    return left > right;
+  };
+  const growBox = (boxes, order, from, to, box) => {
+    let x0 = box[0], y0 = box[1], z0 = box[2], x1 = box[3], y1 = box[4], z1 = box[5];
+    for (let i = from; i < to; i++) {
+      const o = order[i] * 6;
+      x0 = Math.min(x0, boxes[o]); y0 = Math.min(y0, boxes[o + 1]); z0 = Math.min(z0, boxes[o + 2]);
+      x1 = Math.max(x1, boxes[o + 3]); y1 = Math.max(y1, boxes[o + 4]); z1 = Math.max(z1, boxes[o + 5]);
+    }
+    box[0] = x0; box[1] = y0; box[2] = z0; box[3] = x1; box[4] = y1; box[5] = z1;
+  };
   const buildMesh = function* (geometry, slice) {
     const vertices = geometry.verts, nodes = [];
+    // An immediate query drains the range. Idle work stops at 512-item boundaries.
+    const chunkEnd = (i, end) => slice.until === Infinity ? end : Math.min(end, i + 512 - i % 512);
     let count = 0;
     for (let index = 0; index < geometry.faces.length; index++) {
       if (!(index & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
@@ -80,72 +128,63 @@
       if (face.visibility !== false && face.i.length > 2) count += face.i.length - 2;
     }
     const indices = new Uint32Array(count * 3), boxes = new Float64Array(count * 6), order = new Uint32Array(count);
+    const keys = new Float64Array(count * 3), split = { left: 0, right: 0 };
     let n = 0;
-    for (let index = 0; index < geometry.faces.length; index++) {
-      if (!(index & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
-      const face = readFace(geometry, index);
-      if (face.visibility === false) continue;
-      for (let i = 1; i + 1 < face.i.length; i++) {
-        const a = face.i[0] * 3, b = face.i[i] * 3, c = face.i[i + 1] * 3;
-        indices[n * 3] = a; indices[n * 3 + 1] = b; indices[n * 3 + 2] = c; order[n] = n;
-        for (let axis = 0; axis < 3; axis++) boxes[n * 6 + axis] = Math.min(vertices[a + axis], vertices[b + axis], vertices[c + axis]);
-        for (let axis = 0; axis < 3; axis++) boxes[n * 6 + axis + 3] = Math.max(vertices[a + axis], vertices[b + axis], vertices[c + axis]);
-        n++;
-      }
+    for (let i = 0; i < geometry.faces.length;) {
+      if (slice.until !== Infinity && performance.now() >= slice.until) yield;
+      const end = chunkEnd(i, geometry.faces.length);
+      n = fillTriangles(geometry, i, end, n, indices, boxes, order, keys);
+      i = end;
     }
-    const keys = new Float64Array(count * 3);
-    let ordered = true;
-    for (let i = 0; i < count; i++) for (let axis = 0; axis < 3; axis++) { const k = keys[i * 3 + axis] = boxes[i * 6 + axis] + boxes[i * 6 + axis + 3]; if (k !== k) ordered = false; }
+    const ordered = !keys.includes(NaN);
     let scratch = null;
-    // The BVH needs two equal-sized spatial halves, not a fully sorted range at
-    // every level. Partition around the median in place; equal keys still make
-    // progress. A bounded selection budget retains the sort fallback for unusual
-    // inputs, while ordinary bakes avoid repeated full sorts and their scratch.
-    const partition = function* (from, to, middle, axis) {
+    // A single resumable traversal. Save the right half while visiting the left,
+    // keeping the original node order without a generator per branch.
+    const pending = [];
+    let from = 0, to = count;
+    while (from < to) {
+      const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (let i = from; i < to;) {
+        if (!(i & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+        const end = chunkEnd(i, to);
+        growBox(boxes, order, i, end, box);
+        i = end;
+      }
+      const node = { box, from, to, left: -1, right: -1 };
+      nodes.push(node);
+      if (to - from <= 12) {
+        if (!pending.length) break;
+        const parent = pending.pop();
+        parent.right = nodes.length;
+        from = (parent.from + parent.to) >>> 1;
+        to = parent.to;
+        continue;
+      }
+      let axis = 0;
+      if (box[4] - box[1] > box[3] - box[0]) axis = 1;
+      if (box[5] - box[2] > box[axis + 3] - box[axis]) axis = 2;
+      const middle = (from + to) >>> 1;
+      // Split at the median without sorting both halves. Bound selection work on unusual inputs.
       let lo = from, hi = to - 1, budget = 2 * Math.ceil(Math.log2(to - from));
       while (lo < hi) {
         if (slice.until !== Infinity && performance.now() >= slice.until) yield;
         if (!ordered || --budget < 0) {
           if (!scratch) scratch = BL.math.sortScratch(count);
           BL.math.sortByKey(order, lo, hi + 1, keys, 3, axis, scratch);
-          return;
+          break;
         }
         const a = keys[order[lo] * 3 + axis], b = keys[order[(lo + hi) >>> 1] * 3 + axis], c = keys[order[hi] * 3 + axis];
         const pivot = a < b ? b < c ? b : Math.max(a, c) : a < c ? a : Math.max(b, c);
-        let left = lo, right = hi;
-        while (left <= right) {
-          if (!(left & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
-          while (keys[order[left] * 3 + axis] < pivot) left++;
-          while (keys[order[right] * 3 + axis] > pivot) right--;
-          if (left <= right) { const id = order[left]; order[left++] = order[right]; order[right--] = id; }
-        }
-        if (middle <= right) hi = right;
-        else if (middle >= left) lo = left;
-        else return;
+        split.left = lo; split.right = hi;
+        while (!partition(order, keys, axis, pivot, split, slice)) yield;
+        if (middle <= split.right) hi = split.right;
+        else if (middle >= split.left) lo = split.left;
+        else break;
       }
-    };
-    const build = function* (from, to) {
-      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-      for (let i = from; i < to; i++) {
-        if (!(i & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
-        const o = order[i] * 6;
-        x0 = Math.min(x0, boxes[o]); y0 = Math.min(y0, boxes[o + 1]); z0 = Math.min(z0, boxes[o + 2]);
-        x1 = Math.max(x1, boxes[o + 3]); y1 = Math.max(y1, boxes[o + 4]); z1 = Math.max(z1, boxes[o + 5]);
-      }
-      const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-      box[0] = x0; box[1] = y0; box[2] = z0; box[3] = x1; box[4] = y1; box[5] = z1;
-      const index = nodes.length, node = { box, from, to, left: -1, right: -1 }; nodes.push(node);
-      if (to - from > 12) {
-        let axis = 0;
-        if (box[4] - box[1] > box[3] - box[0]) axis = 1;
-        if (box[5] - box[2] > box[axis + 3] - box[axis]) axis = 2;
-        const middle = (from + to) >>> 1;
-        yield* partition(from, to, middle, axis);
-        node.left = yield* build(from, middle); node.right = yield* build(middle, to);
-      }
-      return index;
-    };
-    if (count) yield* build(0, count);
+      pending.push(node);
+      node.left = nodes.length;
+      to = middle;
+    }
     return { vertices, indices, order, nodes };
   };
   const create = ({ root, renderer, camera, occluded = null, renderOpts = null }) => {
