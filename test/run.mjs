@@ -1235,7 +1235,8 @@ const visibilityStorageProof = async ({ compact = false, deferred = false } = {}
     let values = 0, exact = true, tightBacking = true, bytes = 0, count = 0, sharedIdentity = true;
     for (const [source, geometry] of guides.geometryRecords()) {
       const shared = B.characterVisibility.meshOf?.(source);
-      sharedIdentity &&= !!shared && geometry.indices === shared.order && geometry.triangleIndices === shared.indices;
+      sharedIdentity &&= !!shared && geometry.indices === shared.order && geometry.triangleIndices === shared.indices
+        && ["bounds", "left", "right", "starts", "counts"].every(key => ArrayBuffer.isView(shared[key]) && geometry[key] === shared[key]);
       const v = source.verts, expected = [];
       // The shared fan retains zero-area faces, which the exact ray predicate rejects;
       // edge and sample construction above still applies its original degenerate-face filter.
@@ -46464,7 +46465,7 @@ const gpuGeometryDiagnosticChecks = async () => {
   factoryCases.accumulatingInside = insideRejected;
   record("Factory residency guard: real current-visit collection excludes history; shared owners and hall upload phases pass while stale, accumulating, malformed and over-budget retention fails", Object.values(factoryCases).every(Boolean), JSON.stringify({ ...factoryCases, collectorError }));
 };
-const dsbSoak = async (b, { geometry = false, factory = false } = {}) => {
+const dsbSoak = async (b, { factory = false } = {}) => {
   // Compare the same roster and work sites even when an activity expires during the soak.
   // Only classification uses this instant; scene animation and the Factory feed keep their clocks.
   await b.evaluate(`(() => {
@@ -46480,7 +46481,6 @@ const dsbSoak = async (b, { geometry = false, factory = false } = {}) => {
   await b.send("HeapProfiler.enable");
   const until = (cond, ms) => b.evaluate(`new Promise((resolve) => { const B = window.__ooga; const t0 = performance.now(); const tick = () => { const ok = !!(${cond}); if (ok || performance.now() - t0 > ${ms}) resolve(ok); else requestAnimationFrame(tick); }; tick(); })`);
   const rendered = (frames, ms = 6000) => b.evaluate(`new Promise((resolve) => { const B = window.__ooga; const start = B.renderedFrames; const t0 = performance.now(); const tick = () => { if (B.renderedFrames >= start + ${frames} || performance.now() - t0 > ${ms}) resolve(B.renderedFrames - start); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
-  const settled = (ms = 4000) => until("window.BL.scene.tweenCount() === 0", ms);
   // Later visits can expose a different attract frame or an Ooga that was behind scenery at baseline.
   // Upload the retained hub's existing character meshes and finite foliage LODs, without building new models, changing visibility or
   // replacing any resource. Subsequent growth is still measured by the same bounds. Cloud Hopper's cabinet now stands in
@@ -46569,16 +46569,13 @@ const dsbSoak = async (b, { geometry = false, factory = false } = {}) => {
       throw new Error("Incomplete heap node accounting");
     return { used: (await b.send("Runtime.getHeapUsage")).result.usedSize, objects: total - compiled, code: compiled, nodes: dom.nodes, listeners: dom.jsEventListeners };
   };
-  const snapshot = async (stats = null, { heap: measureHeap = true } = {}) => {
-    // Freeze the page so stats, DOM counters and heap describe one state despite other lanes' delays.
+  const snapshot = async () => {
+    // Freeze only for the two measurements that span separate stats, DOM and heap reads.
     await b.focus(false);
     try {
       await b.send("Page.setWebLifecycleState", { state: "frozen" });
-      if (geometry) {
-        const state = await b.evaluate(`({ stats: window.__ooga.stats(), geometry: ${gpuGeometryPageSnapshot}${factory ? ", factory: window.__factoryGeometryAudit.snapshot()" : ""} })`);
-        return { ...state, stats: stats || state.stats, ...(measureHeap ? await heap() : {}) };
-      }
-      return { stats: stats || await b.evaluate("window.__ooga.stats()"), ...(measureHeap ? await heap() : {}) };
+      const state = await b.evaluate(`({ stats: window.__ooga.stats(), geometry: ${gpuGeometryPageSnapshot}${factory ? ", factory: window.__factoryGeometryAudit.snapshot()" : ""} })`);
+      return { ...state, ...await heap() };
     } finally {
       await b.send("Page.setWebLifecycleState", { state: "active" });
       await b.focus(true);
@@ -46595,16 +46592,16 @@ const dsbSoak = async (b, { geometry = false, factory = false } = {}) => {
   };
   const heapDetail = (a, z) => `objects ${mb(a.objects)} -> ${mb(z.objects)} MB (used ${mb(a.used)} -> ${mb(z.used)} MB, code ${mb(a.code)} -> ${mb(z.code)} MB)`;
   const within = (a, z, share) => Math.abs(z.objects - a.objects) <= a.objects * share;
-  return { until, rendered, settled, snapshot, travel: visit, heapDetail, within, warmHubGeometry, warmWindowBatches };
+  return { until, rendered, snapshot, travel: visit, heapDetail, within, warmHubGeometry, warmWindowBatches };
 };
 
 scene("dsb", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ name: "dsb lifecycle", why: "contract: repeated DSB visits release nodes, listeners and GPU resources", run: async (b) => {
-  const { until, rendered, settled, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b, { geometry: true });
+  const { until, rendered, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b);
   // The weather deck is sized by tier on each visit. Compare the same tier;
   // low is terminal, so the governor cannot change capacity during the soak.
   await b.evaluate('window.__ooga.renderer.setQuality("low")');
   // Warm the new cached model builders before comparing retained memory.
-  await travel("dsb"); await travel("hub"); await settled(); await rendered(2);
+  await travel("dsb"); await travel("hub"); await rendered(2);
   if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
   const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), before = await snapshot();
   for (let i = 0; i < 6; i++) { await travel("dsb"); await travel("hub"); }
@@ -46619,8 +46616,10 @@ scene("dsb", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ na
     + (bounded ? "" : `, hub warmup ${JSON.stringify(hubWarm)}, geometry ${JSON.stringify(gpuGeometryDelta(before.geometry, after.geometry))}`));
 } }] });
 
-scene("factory", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ name: "factory lifecycle", why: "contract: repeated factory visits, each left with a tip's show in the air, release the hall's listeners, nodes and GPU resources while retaining one bounded shared node", run: async (b) => {
-  const { until, rendered, settled, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b, { geometry: true, factory: true });
+// The two full heap snapshots competed with other Chrome sessions (#1249): 120 s timeout in three lanes,
+// 77.5 s alone. Keep all six trips, including the Lab stop, and the same session deadline.
+scene("factory", { label: "lifecycle", exclusive: true, url: hubPage(src, "repospin=0"), steps: [{ name: "factory lifecycle", why: "contract: repeated factory visits, each left with a tip's show in the air, release the hall's listeners, nodes and GPU resources while retaining one bounded shared node", run: async (b) => {
+  const { until, rendered, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b, { factory: true });
   // Keep resource comparisons at one tier, as in the other lifecycle soaks.
   await b.evaluate('__ooga.renderer.setQuality("low")');
   // Replay can become live after the first snapshot. These four static signal labels are intentionally
@@ -46656,7 +46655,7 @@ scene("factory", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [
   // later visits are held to, so neither the pool nor the heap counts it as retained by a visit.
   await b.evaluate("BL.clankerBody && BL.clankerBody.prepareNow()");
   // Warm both scenes and the cooker's show, so the counts below start from a visit made after the instrumenting.
-  await travel("factory"); await tip("soak-warm"); await travel("lab"); await travel("hub"); await settled(); await rendered(2);
+  await travel("factory"); await tip("soak-warm"); await travel("lab"); await travel("hub"); await rendered(2);
   // Hold Merge Rock rotation steady and finish its required detail preloads before accounting.
   // Otherwise newly approached chunks are counted as resources retained by a departed scene.
   if (!await until("(() => { const s = window.BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
@@ -46673,12 +46672,16 @@ scene("factory", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [
     const inFlight = await tip(`soak-${i}`);
     await travel("lab");
     const away = await b.evaluate('__factoryLife.subscriptions');
-    await travel("hub"); await settled(); await rendered(2);
-    const visit = await b.evaluate(`(() => {
+    await travel("hub"); await rendered(2);
+    // One synchronous read cannot straddle a frame. Keep full owner diagnostics at the endpoints,
+    // and send only the resident IDs used by factoryGeometryBound on intermediate visits.
+    const { visit, current } = await b.evaluate(`(() => {
       const n = __ooga.factory.node;
-      return { same: n === __factoryLife.node, subscriptions: __factoryLife.subscriptions, lines: n.placeOf.size, places: n.bays.length + n.stands.length };
+      const visit = { same: n === __factoryLife.node, subscriptions: __factoryLife.subscriptions, lines: n.placeOf.size, places: n.bays.length + n.stands.length };
+      const current = { stats: __ooga.stats(), geometry: ${gpuGeometryPageSnapshot}.map(({ id }) => ({ id })), factory: __factoryGeometryAudit.snapshot() };
+      return { visit, current };
     })()`);
-    const current = await snapshot(null, { heap: false }), geometry = factoryGeometryBound(before, previous, current);
+    const geometry = factoryGeometryBound(before, previous, current);
     previous = current;
     visits.push({ ...visit, hall, away, lighter, inFlight, geometry });
   }
@@ -58037,6 +58040,8 @@ const visibilitySourceBakeProof = () => {
   const expose = source.replace("BL.characterVisibility = { create, meshOf };", "BL.characterVisibility = { create, meshOf }; window.__meshProof={meshOf,meshes,startMesh,builds};");
   return runInNewContext(math + "\n" + compact + "\n" + expose + `
 (() => {
+    const sameTree = (a, b) => ["bounds", "left", "right", "starts", "counts", "order"].every(key =>
+      a[key].length === b[key].length && a[key].every((v, i) => Object.is(v, b[key][i])));
     const {meshOf,meshes,startMesh,builds}=window.__meshProof;
     const source={verts:new Float64Array([0,0,0, 1,0,0, 0,1,0, 0,0,1]),faces:[{i:[0,1,2]},{i:[0,2,3]}]};
     const wrapper=()=>({...source,faces:source.faces.map(f=>({...f,matrixCave:2,matrixLocalGlyphSurface:true})),matrixSourceGeometry:source});
@@ -58044,7 +58049,7 @@ const visibilitySourceBakeProof = () => {
     const check=(ok,label)=>{cases++;if(!ok)throw Error(label);};
     for(let i=0;i<100;i++){const g=wrapper();check(meshOf(g)===baked,'Identical topology not shared');check(meshOf(g)===baked,'Alias cache changed');}
     const exact=wrapper(), independent=meshOf({verts:exact.verts,faces:exact.faces});
-    check(JSON.stringify(baked.nodes)===JSON.stringify(independent.nodes),'Shared BVH bounds differ');
+    check(sameTree(baked, independent),'Shared BVH bounds differ');
     check(JSON.stringify(Array.from(baked.indices))===JSON.stringify(Array.from(independent.indices)),'Shared triangles differ');
     check(JSON.stringify(Array.from(baked.order))===JSON.stringify(Array.from(independent.order)),'Shared order differs');
     check(exact.faces[0].matrixCave===2 && exact.faces[0].matrixLocalGlyphSurface===true,'Wrapper material ownership changed');
@@ -58062,7 +58067,7 @@ const visibilitySourceBakeProof = () => {
     for(const g of [changedVerts,changedFaces,reordered,truncated]){const fresh={verts:g.verts,faces:g.faces};const l=meshOf(g),r=meshOf(fresh);check(JSON.stringify(Array.from(l.indices))===JSON.stringify(Array.from(r.indices)),'Rejected topology differs');check(JSON.stringify(Array.from(l.order))===JSON.stringify(Array.from(r.order)),'Rejected ordering differs');}
     source.verts[0]=.125;
     const movedSource=wrapper();check(meshOf(movedSource)!==baked,'Mutated source vertices reused stale bounds');
-    const movedFresh=meshOf({verts:movedSource.verts,faces:movedSource.faces});check(JSON.stringify(meshOf(movedSource).nodes)===JSON.stringify(movedFresh.nodes),'Mutated source bounds differ');
+    const movedFresh=meshOf({verts:movedSource.verts,faces:movedSource.faces});check(sameTree(meshOf(movedSource), movedFresh),'Mutated source bounds differ');
     const decorated = { verts: plain.verts, faces: plain.faces.map((f,i)=>({...f,visibility:i ? false : undefined})) };
     const detailed = meshOf(decorated);
     check(detailed.indices.length===3,'Render-only decoration entered the visibility BVH');
@@ -58083,7 +58088,7 @@ const visibilitySourceBakeProof = () => {
     const data=C.storageOf(packed), cursor=C.createCursor(packed), actual=meshOf(packed);
     check(data && packed.verts instanceof Float64Array && Array.isArray(packed.faces),'Compact storage lost its explicit representation');
     check(packed.verts.every((v,i)=>Object.is(v,original.verts[i])),'Compact source doubles or signed zero changed');
-    check(JSON.stringify(Array.from(actual.indices))===JSON.stringify(Array.from(expected.indices)) && JSON.stringify(actual.nodes)===JSON.stringify(expected.nodes),'Compact visibility triangles differ');
+    check(JSON.stringify(Array.from(actual.indices))===JSON.stringify(Array.from(expected.indices)) && sameTree(actual, expected),'Compact visibility triangles differ');
     const firstFace=C.readFace(packed,0,cursor);
     check(firstFace.metadata===metadata && firstFace.matrixCave===2 && firstFace.emissive===.9 && firstFace.color.length===4 && firstFace.color[3]===-1,'Compact material metadata changed');
     check(C.readFace(packed,1,cursor)===firstFace && cursor.visibility===false && cursor.water===true && cursor.color[0]===255,'Compact face cursor lost reuse or tags');
@@ -58125,7 +58130,10 @@ const visibilitySourceBakeProof = () => {
       check(!builds.has(geometry) && meshes.get(geometry) === mesh, "On-demand query did not finish and publish the pending bake");
       warmGeometry = { ...geometry }; warmExpected = mesh;
       check(triangles === geometry.faces.filter(f => f.visibility).length, "Partition dropped visible triangles");
-      for (const node of mesh.nodes) {
+      const nodes = Array.from(mesh.starts, (from, i) => ({
+        from, to: from + mesh.counts[i], left: mesh.left[i], right: mesh.right[i], box: mesh.bounds.subarray(i * 6, i * 6 + 6)
+      }));
+      for (const node of nodes) {
         for (let k = node.from; k < node.to; k++) {
           const id = mesh.order[k];
           if (node.left < 0) seen[id]++;
@@ -58135,7 +58143,7 @@ const visibilitySourceBakeProof = () => {
           }
         }
         if (node.left >= 0) {
-          const left = mesh.nodes[node.left], right = mesh.nodes[node.right];
+          const left = nodes[node.left], right = nodes[node.right];
           check(left.from === node.from && left.to === right.from && right.to === node.to && Math.abs((left.to - left.from) - (right.to - right.from)) <= 1, "Partition is not balanced and contiguous");
         }
       }
@@ -58150,7 +58158,7 @@ const visibilitySourceBakeProof = () => {
         let expected = Infinity;
         for (let id = 0; id < triangles; id++) expected = Math.min(expected, hit(id, x, y));
         const visit = index => {
-          const n = mesh.nodes[index], box = n.box;
+          const n = nodes[index], box = n.box;
           if (x < box[0] || x > box[3] || y < box[1] || y > box[4]) return Infinity;
           if (n.left >= 0) return Math.min(visit(n.left), visit(n.right));
           let nearest = Infinity;
@@ -58185,7 +58193,7 @@ const visibilitySourceBakeProof = () => {
     check(ineligible.every(node => !meshes.has(node.geometry)), "Idle warmer baked a node the exact query cannot use");
     const warmed = meshes.get(warmGeometry);
     check(warmSlices > 1 && warmSlices < 1000 && warmed && !builds.has(warmGeometry), "Large idle bake was skipped, did not yield or did not finish");
-    check(JSON.stringify(warmed.nodes) === JSON.stringify(warmExpected.nodes) && warmed.indices.every((v, i) => v === warmExpected.indices[i]), "Idle and synchronous bakes differ");
+    check(sameTree(warmed, warmExpected) && warmed.indices.every((v, i) => v === warmExpected.indices[i]), "Idle and synchronous bakes differ");
     visibility.dispose();
     warmRoot.children[0].geometry = { ...warmGeometry };
     const leaving = window.BL.characterVisibility.create({ root: warmRoot, renderer: {}, camera: {} });

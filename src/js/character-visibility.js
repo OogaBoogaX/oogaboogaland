@@ -185,7 +185,17 @@
       node.left = nodes.length;
       to = middle;
     }
-    return { vertices, indices, order, nodes };
+    // Keep one tree for both character visibility and object outlines. Only the builder needs node objects.
+    const size = nodes.length, bounds = new Float64Array(size * 6);
+    const left = new Int32Array(size), right = new Int32Array(size), starts = new Uint32Array(size), counts = new Uint32Array(size);
+    for (let i = 0; i < size; i++) {
+      if (!(i & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      const node = nodes[i];
+      bounds.set(node.box, i * 6);
+      left[i] = node.left; right[i] = node.right;
+      starts[i] = node.from; counts[i] = node.to - node.from;
+    }
+    return { vertices, indices, order, bounds, left, right, starts, counts };
   };
   const create = ({ root, renderer, camera, occluded = null, renderOpts = null }) => {
     let records = new WeakMap(), memo = new WeakMap();
@@ -335,11 +345,11 @@
       }
       visit(root);
     };
-    const rayBox = (box, x, y, z, dx, dy, dz, limit, min = box.min, max = box.max) => {
+    const rayBox = (box, x, y, z, dx, dy, dz, limit, at = 0, min = box.min, max = box.max) => {
       let low = near, high = limit;
       for (let axis = 0; axis < 3; axis++) {
         const p = axis === 0 ? x : axis === 1 ? y : z, d = axis === 0 ? dx : axis === 1 ? dy : dz;
-        const a = min ? min[axis] : box[axis], b = max ? max[axis] : box[axis + 3];
+        const a = min ? min[axis] : box[at + axis], b = max ? max[axis] : box[at + axis + 3];
         if (Math.abs(d) < 1e-15) { if (p < a || p > b) return false; }
         else { const u = (a - p) / d, v = (b - p) / d; low = Math.max(low, Math.min(u, v)); high = Math.min(high, Math.max(u, v)); if (high < low) return false; }
       }
@@ -368,12 +378,12 @@
         const ux = m[0] * dx + m[4] * dy + m[8] * dz, uy = m[1] * dx + m[5] * dy + m[9] * dz, uz = m[2] * dx + m[6] * dy + m[10] * dz;
         if (!rayBox(entry.bounds, x, y, z, ux, uy, uz, hitDepth)) continue;
         const mesh = meshOf(entry.geometry), v = mesh.vertices, indices = mesh.indices;
-        let top = mesh.nodes.length ? 1 : 0; stack[0] = 0;
+        let top = mesh.counts.length ? 1 : 0; stack[0] = 0;
         while (top) {
-          const node = mesh.nodes[stack[--top]];
-          if (!rayBox(node.box, x, y, z, ux, uy, uz, hitDepth)) continue;
-          if (node.left >= 0) { stack[top++] = node.left; stack[top++] = node.right; continue; }
-          for (let i = node.from; i < node.to; i++) {
+          const id = stack[--top];
+          if (!rayBox(mesh.bounds, x, y, z, ux, uy, uz, hitDepth, id * 6)) continue;
+          if (mesh.left[id] >= 0) { stack[top++] = mesh.left[id]; stack[top++] = mesh.right[id]; continue; }
+          for (let i = mesh.starts[id], end = i + mesh.counts[id]; i < end; i++) {
             const at = mesh.order[i] * 3, a = indices[at], b = indices[at + 1], c = indices[at + 2];
             const abx = v[b] - v[a], aby = v[b + 1] - v[a + 1], abz = v[b + 2] - v[a + 2], acx = v[c] - v[a], acy = v[c + 1] - v[a + 1], acz = v[c + 2] - v[a + 2];
             const px = uy * acz - uz * acy, py = uz * acx - ux * acz, pz = ux * acy - uy * acx, determinant = abx * px + aby * py + abz * pz;
@@ -508,8 +518,8 @@
       }
       return false;
     };
-    const visiblePart = (node, owner) => {
-      if (!node.visible || node.cameraHidden) return false;
+    const visiblePart = (node, owner, skip) => {
+      if (node === skip || !node.visible || node.cameraHidden) return false;
       const entry = records.get(node)?.[0], geometry = node.geometry;
       if (entry && entry.frame === frame && geometry) for (let index = 0; index < geometry.faces.length; index++) {
         const face = readFace(geometry, index, visibleCursors);
@@ -518,7 +528,7 @@
           if (count >= 3 && area(projected, count) >= 1e-14 && exposed(count, owner)) return true;
         }
       }
-      for (const child of node.children) if (visiblePart(child, owner)) return true;
+      for (const child of node.children) if (visiblePart(child, owner, skip)) return true;
       return false;
     };
     let headMinX = Infinity, headMaxX = -Infinity, headTop = Infinity;
@@ -573,11 +583,13 @@
       if (!present(cave.root) || occluded && occluded(cave)) return result;
       prepare();
       selectCandidates(cave.root);
-      if (!visiblePart(cave.root, cave.root)) return result;
+      // A head in view gives both the anchor and a witness. Try it before scanning the body behind a wall.
+      const head = cave.visualHead || cave.parts?.head, shown = present(head);
+      const first = shown && belongs(head, cave.root) ? head : null;
+      const headVisible = first && visiblePart(first, cave.root);
+      if (!headVisible && !visiblePart(cave.root, cave.root, first)) return result;
       result.visible = true; result.x = (witnessX + 1) * width / 2; result.y = (1 - witnessY) * height / 2;
-      // the drawn head (a clanker's new body draws its own: agent.visualHead)
-      const head = cave.visualHead || cave.parts.head;
-      if (present(head)) {
+      if (shown) {
         headMinX = Infinity; headMaxX = -Infinity; headTop = Infinity;
         projectHead(head);
         if (headTop !== Infinity) { result.x = (headMinX + headMaxX) / 2; result.y = headTop; }

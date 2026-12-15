@@ -699,7 +699,7 @@
   // delays. Recalibrated 2026-09-24 against the hub as it now is: an M4 Max builds it in about 2.35 s, so the old 2200 started every machine at medium. The same ratio to
   // that fast build is kept, and the frame-interval auto-tier still steps a slow device down while it plays.
   const BOOT_MEDIUM = 3600, BOOT_LOW = 5400;
-  let bootCPU = null, deferredBoot = null;
+  let bootCPU = null;
   const tierFromBoot = (ms) => {
     if (renderer.kind !== "webgl2") return;
     const wanted = ms > BOOT_LOW ? "low" : ms > BOOT_MEDIUM || MEMORY_LIMITED ? "medium" : null;
@@ -884,11 +884,6 @@
     // Only a displayed frame carries a real interval; `advance` must not tier. A step resizes the canvas, which
     // clears it, so it comes before this frame's draw: after it, the browser presented one black frame. Every displayed
     // frame is judged (an unfocused one `autoTier` itself sets aside), so a laptop capped at 30 on battery still steps down.
-    if (deferredBoot && !transition && deferredBoot.deferredBootCPU !== null) {
-      bootCPU += deferredBoot.deferredBootCPU;
-      deferredBoot = null;
-      tierFromBoot(bootCPU);
-    }
     autoTier(delivered, now);
     // A throw every frame stops the picture while the panels, chat and voice carry on: report it once, and after a
     // moment offer the way out rather than leave the visitor with a frozen screen.
@@ -1303,10 +1298,9 @@
     }
     mark("core-ready");
     mark("ready");
-    // A restored island counts as the build it replaced. The deferred
-    // walls count once when complete, just before a displayed frame.
+    // Seed the opening quality once, counting a restored island as the build it replaced.
+    // After the first paint, autoTier judges delivered frames, including any work on the walls.
     bootCPU = window.BL.buildTasks.cpu - constructionCPU - uploadCPU + (window.BL.terrainCache?.stats.credit || 0);
-    if (active?.deferredBootCPU === null) deferredBoot = active;
     tierFromBoot(bootCPU);
     raf = window.requestAnimationFrame(frame);
     if (terrainController && window.BL.terrainCache?.stats.lastSource === "miss") fillTerrain();

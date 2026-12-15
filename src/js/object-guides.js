@@ -333,15 +333,9 @@
         }
       }
       if (!count) return null;
-      const shared = BL.characterVisibility.meshOf(geometry), bounds = [], left = [], right = [], starts = [], counts = [];
-      count = shared.indices.length / 3;
-      for (const node of shared.nodes) {
-        bounds.push(...node.box);
-        left.push(node.left); right.push(node.right);
-        starts.push(node.from); counts.push(node.to - node.from);
-      }
-      const indices = shared.order, triangleIndices = shared.indices;
-      cached = { lines: edgeLines, samples, sampleBounds, coverFaces: new Uint32Array(coverFaces), triangleCoverFaces: count === slots ? triangleCoverFaces : triangleCoverFaces.slice(0, count), edgeStarts, edgeNormals: new Float64Array(edgeNormals), vertices: v, triangleIndices, indices, bounds: new Float64Array(bounds), left: new Int32Array(left), right: new Int32Array(right), starts: new Uint32Array(starts), counts: new Uint32Array(counts), sphere: BL.scene.boundsOf(geometry) };
+      const { indices: triangleIndices, order: indices, bounds, left, right, starts, counts } = BL.characterVisibility.meshOf(geometry);
+      count = triangleIndices.length / 3;
+      cached = { lines: edgeLines, samples, sampleBounds, coverFaces: new Uint32Array(coverFaces), triangleCoverFaces: count === slots ? triangleCoverFaces : triangleCoverFaces.slice(0, count), edgeStarts, edgeNormals: new Float64Array(edgeNormals), vertices: v, triangleIndices, indices, bounds, left, right, starts, counts, sphere: BL.scene.boundsOf(geometry) };
       const bake = { faces: BL.compactGeometry?.storageOf(geometry) ? null : geometry.faces.map((face) => face.visibility === false ? null : face.i), compact: BL.compactGeometry?.storageOf(geometry) || null, record: cached };
       if (baked) baked.push(bake); else bakes.set(geometry.verts, [bake]);
       stats.triangles += count; stats.triangleBytes += cached.triangleIndices.byteLength; stats.samples += samples.length / 3;

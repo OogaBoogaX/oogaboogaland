@@ -9835,15 +9835,11 @@
   // rock shows no wall outlines. Any other arrival builds it in `enter`, its wall build having run behind the fade, and
   // so does Canvas 2D, whose few frames a second would stretch the slices out over a minute.
   // A read that cannot wait (`headquarters.rockGuides`: an inspector, the suite) finishes the build at once.
-  // Charge the actual synchronous wall slices to the opening tier. Idle
-  // waits and the duration of unrelated construction tell us nothing about them.
   const ROCK_GUIDES_SLICE_MS = 4, ROCK_GUIDES_IDLE = { timeout: 100 };
-  let rockGuidesCPU = 0;
   const rockGuidesSlice = { until: 0, budget: ROCK_GUIDES_SLICE_MS, work: 0 };
   let rockGuidesSteps = null, rockGuidesHandle = 0, rockGuidesIdle = false, rockGuidesIdled = false;
   const stepRockGuides = () => {
-    const before = performance.now(), step = rockGuidesSteps.next();
-    rockGuidesCPU += performance.now() - before;
+    const step = rockGuidesSteps.next();
     if (!step.done) return false;
     rockGuidesSteps = null;
     rockGuides = step.value;
@@ -12601,7 +12597,6 @@
     yield* pause(slice);
     if (!ctx.from && renderer.kind === "webgl2" && !BL.rockGuides.built(island)) {
       Object.assign(rockGuidesSlice, { until: 0, budget: ROCK_GUIDES_SLICE_MS, work: 0 });
-      rockGuidesCPU = 0;
       rockGuidesSteps = BL.rockGuides.createSteps({ island, sealed: sealedCaves }, rockGuidesSlice);
       // The first frame, the one that lifts the curtain, takes no slice: the build starts in the idle time after it.
       rockGuidesIdled = true;
@@ -13736,7 +13731,6 @@
     routed(place) { spotPlace = spotPlaceOf(place); },
     // Readying the hall takes a slice of frames that are otherwise the island's; the tier does not judge them.
     get warming() { return factoryWalk.warming || !!arcadeMouth?.entrance.warming || !!headquarters?.denSite.warming || !!labDoor?.entrance.warming; },
-    get deferredBootCPU() { return rockGuidesSteps ? null : rockGuidesCPU; },
     // The Lightning Factory's builders stay warm while the island runs, since its shield walks straight in.
     keeps: ["factory", "arcade"],
     root: null, camera: null, input: null, debug: null,
