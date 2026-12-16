@@ -24173,7 +24173,48 @@ const agentShortcut = async (b) => {
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Shift", code: "ShiftRight", location: 2 });
 };
 const WALK = { w: [0, 1], s: [0, -1], a: [-1, 0], d: [1, 0] };
+// DSB used to put the eye at the chest. Measure the displayed eye against the live model, independently
+// of the pilot's height calculation. The face spans seven rows above the neck. Sample through a stride
+// so breathing or a change of pose cannot bring the torso into a level view between stops.
+const walkingEyes = async (b, who = null, x = 0, z = 0) => {
+  const r = await b.evaluate(`(() => {
+    const B = __ooga, P = B.pilot, who = ${JSON.stringify(who)};
+    ${DRIVEN_OF}
+    if (who) {
+      const npc = B.cavemen.get(who);
+      if (!drivenOf(B, npc)) P.possess(npc);
+    }
+    const a = P.player, p = a.root.position, saved = P.viewState(), { head, torso } = a.parts;
+    const x = ${x}, z = ${z}, position = who ? { x, y: B.island ? B.island.surfaceAt(x, z) : 0, z }
+      : { x: p.x, y: p.y - a.baseY, z: p.z };
+    const yaw = who ? 0 : P.orbit.yaw, pitch = P.orbit.pitch, dist = P.orbit.dist;
+    P.adopt({ ...saved, view: "first-person", combat: false }, false);
+    P.navigate({ position, yaw, pitch: 0, dist: 4 });
+    B.advance(0.25);
+    const sample = () => {
+      const eye = B.camera.position, angle = a.root.rotation.y;
+      const row = (eye.y - p.y - head.position.y) / (a.traits.height / 16);
+      const ahead = (eye.x - p.x) * Math.sin(angle) + (eye.z - p.z) * Math.cos(angle);
+      const clear = eye.y - p.y - torso.position.y - BL.scene.boundsOf(torso.geometry).max[1] * torso.scale.y;
+      return { row, ahead, clear, view: P.view };
+    };
+    const samples = [sample()], startX = p.x, startZ = p.z;
+    const key = type => window.dispatchEvent(new KeyboardEvent(type, { key: "w", code: "KeyW", bubbles: true }));
+    key("keydown");
+    try {
+      for (let i = 0; i < 18; i++) { B.advance(1 / 60); samples.push(sample()); }
+    } finally { key("keyup"); }
+    const moved = Math.hypot(p.x - startX, p.z - startZ);
+    P.adopt(saved, false);
+    P.navigate({ position, yaw, pitch, dist });
+    return { scene: B.scene, name: a.traits.name, height: a.traits.height, moved, samples };
+  })()`);
+  const bad = r.samples.find(s => !(s.view === "first-person" && s.row > 2 && s.row < 5 && s.ahead > 0.1 && s.clear > 0));
+  record(r.scene + " first person: " + r.name + " at " + r.height.toFixed(2) + " keeps the eye above the chest at rest and walking",
+    (!who || r.name === who) && r.moved > 0.1 && !bad, JSON.stringify({ name: r.name, moved: r.moved, bad }));
+};
 const walkKeys = async (b, who, x, z, yaws, seconds) => {
+  await walkingEyes(b, who, x, z);
   const rows = {};
   for (const yaw of yaws) for (const k of "wasd") {
     await b.evaluate(`(() => { const B = window.__ooga; let body; ${DRIVEN_OF}
@@ -35133,6 +35174,7 @@ const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out 
     r.before === "first-person" && r.near === "orbit" && Math.abs(r.nearDistance - 3.6) < 1e-6 && r.orbit === "orbit" && r.orbitDistance > r.nearDistance
       && r.kept && r.after === "first-person"
       && r.player === "portlandhodl" && !r.jet && r.jetHud && r.emptyViews && r.deniedWeapons, JSON.stringify(r));
+  await walkingEyes(b);
   await b.evaluate('document.getElementById("scene").focus()');
   await b.key("x");
   const dots = await b.evaluate(`(() => {
@@ -65544,6 +65586,32 @@ const warmDsbRoomResidents = async b => {
   record("DSB room residency: the finite rescue batches, muzzle flash and banana warm once without changing visibility, counts or instance storage",
     r.batches === r.expected && r.geometries === r.expected + 2 && r.prepared && r.idempotent && r.unchanged, JSON.stringify(r));
 };
+// Give this page a tall articulated Ooga before the scene builds its crew, then resize it without a reload.
+const dsbFrameWire = () => {
+  const BL = window.BL = window.BL || {};
+  Object.defineProperty(BL, "characters", { configurable: true, set(api) {
+    Object.defineProperty(BL, "characters", { configurable: true, writable: true, value: api });
+    const add = api.add;
+    api.add = character => {
+      if (character.handle === "portlandhodl") Object.assign(character.look, { frame: 2, height: 1.2 });
+      return add(character);
+    };
+  } });
+};
+scene("dsb", { label: "first-person height", query: "character=portlandhodl&weather=clear", opts: { initScript: `(${dsbFrameWire.toString()})()` }, steps: [{
+  name: "dsb first-person height", why: "regression: DSB placed the eye inside the chest of a taller Ooga", run: async b => {
+    record("dsb first person: the tall articulated body is driven", await b.evaluate("!!__ooga.pilot.player.parts.shinR && __ooga.pilot.player.traits.height === 1.2"));
+    await walkingEyes(b);
+    const changed = await b.evaluate(`(() => {
+      const a = __ooga.pilot.player;
+      return BL.characterWardrobe.apply(a, { height: { item: "custom", version: null, height: 85 } })
+        && a.traits.height === 0.85 && !!a.parts.shinR;
+    })()`);
+    record("dsb first person: the same body takes the shorter wardrobe height", changed);
+    await walkingEyes(b);
+  }
+}] });
+
 const dsbDoorHandoff = { name: "dsb door handoff", why: "regression: building fades reset pitch, zoom and held movement", run: async b => {
   await b.evaluate(doorCameraTrace);
   const rows = await b.evaluate(`(() => {
