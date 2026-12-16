@@ -349,16 +349,22 @@
   const buildSteps = function* () {
     const slice = { until: 0, budget: 20, work: 0 };
     prepared.clear();
+    // Keep the room with this visit's models, before any live crew or input exists.
+    prepared.set(models.labRoom, models.labRoom({ half: ROOM_HALF }));
+    festoons();
+    yield* BL.buildTasks.pause(slice);
     for (const contributor of contributors.activeRoster.slice()) {
       prepared.set(contributor.name, models.caveman(contributors.traitsFor(contributor.name)));
       yield* BL.buildTasks.pause(slice);
     }
+    // Start the live crew in a fresh task, even when the last model was cheap.
+    yield;
   };
   const enter = (ctx) => {
     ({ renderer, game, world, go, agentPlay } = ctx);
     camera = createCamera({ fov: 48, near: 0.25, far: 60 });
     root = createNode();
-    lab = models.labRoom({ half: ROOM_HALF });
+    lab = prepared.get(models.labRoom) || models.labRoom({ half: ROOM_HALF });
     addChild(root, lab.room);
     const dressed = festoons();
     addChild(lab.room, ...BL.dressing.nodes(dressed, { glow: 1 }));

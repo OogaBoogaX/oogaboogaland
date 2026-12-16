@@ -5551,10 +5551,10 @@ void main() {
     // its own cropped viewport. The main pass and its depth pass always agree.
     const distantSlot = (rec, i, floor) => {
       const s = rec.spheres, o = i * 4, r = s[o+3] - CULL_MARGIN;
-      if (!floor) return screenDiameter(s[o],s[o+1],s[o+2],r) < 36;
+      if (!floor) return screenDiameter(s[o],s[o+1],s[o+2],r) < (stableCasters ? 48 : 36);
       const m = mirrorViewProj;
       const depth = m[3]*s[o]+m[7]*s[o+1]+m[11]*s[o+2]+m[15]-r;
-      const limit = rec.geometry.smallDetail?.floorPixels || 48;
+      const limit = rec.geometry.smallDetail?.floorPixels || (stableCasters ? 60 : 48);
       return depth > 0 && r * reflectorScale < limit * depth;
     };
     let reflectorScale = 0;
@@ -5925,6 +5925,12 @@ void main() {
         }
         const trim = excludeMirror && !cull && rec.trimMirror && n > 1;
         const trimLight = useProgram === "shadow" && rec.trimShadow;
+        // The hall's fixed light spans the whole room. Use the reduced silhouette
+        // for its depth map, independent of the camera so the static bake stays valid.
+        if (useProgram === "shadow" && stableCasters && crowdEnabled && part.farCount && !rec.batch) {
+          first = part.count;
+          count = part.farCount;
+        }
         const detail = !!part.farCount && crowdEnabled && !rec.batch && !cameraFeedCapture &&
           (floorCapture && (!reducedCapture || rec.captureChecked) || cull && meshPass && g.characterPart);
         if (detail || (reducedCapture && !rec.captureChecked) || trim || trimLight) {
@@ -6902,8 +6908,10 @@ void main() {
           const node = reflectorNodes[i], t = reflectorTargets.get(node.geometry);
           // A polished floor can reuse its soft image at rest, never during a pan.
           // Cap the hold by wall time too, so slow frames never prolong a stale reflection.
-          if (t.stillView && t.valid && t.area > 0 && glossClock - t.at < (qualityName === "high" ? 5 : 7) &&
-              performance.now() - t.stillAt < 105 &&
+          // Offset a still floor refresh only when the very next frame can capture it.
+          const stagger = settings.mirrorCadence === 1 && stableCasters && shadowsOn && !reuseShadow;
+          if (t.stillView && t.valid && t.area > 0 && glossClock - t.at < (qualityName === "high" ? 5 : 7) + (stagger ? 1 : 0) &&
+              performance.now() - t.stillAt < (stagger ? 125 : 105) &&
               !node.geometry.reflectEveryFrame && node.reflectionRevision === t.revision) {
             let j = 0;
             while (j < 16 && t.stillView[j] === viewProj[j]) j++;

@@ -1106,7 +1106,7 @@
       const body = document.body.classList;
       return body.contains("game-mode") || body.contains("cloud-hopper-active") || body.contains("arcade-game") || GAMES.has(scene.id) || !fullOpen && !!document.querySelector("dialog:modal");
     };
-    const update = now => {
+    const update = (now, layoutOnly = false) => {
       // The radar's work runs only while it shows or the full map is open; otherwise the place is only kept known, so
       // the full map opens at once wherever it can draw.
       const scene = ready() ? current() : null;
@@ -1141,6 +1141,8 @@
       const next = map && !under ? "terrain" : scene.root && (surveyScene === scene) ? "floor" : "";
       if (next !== mode) { mode = next; selected.kind = ""; }
       if (!mode || blocked && !fullOpen || !on && !fullOpen) { show(false); if (fullOpen && !mode) closeFull(); return; }
+      // Boot can size the radar without visiting nodes whose world matrices have not been drawn yet.
+      if (layoutOnly) { setCaption(); show(!fullOpen); return; }
       // Outdoors the detail is surveyed once the terrain picture is whole.
       if (mode === "terrain" && painted < TERRAIN) bakeStep();
       else surveyStep(fullOpen ? BAKE_FULL_MS : BAKE_MS);

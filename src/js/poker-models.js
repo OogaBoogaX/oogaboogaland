@@ -833,10 +833,10 @@
     // Projected diameter, with separate thresholds for leaving and returning.
     // The full chair and rail always own picking, walking and their seat transforms.
     if (!lite) {
-      built.chair.smallDetail = {owner:built.chair, small:ornateChair(true), floorPixels:94, enter:94, leave:116};
+      built.chair.smallDetail = {owner:built.chair, small:ornateChair(true), floorPixels:116, enter:110, leave:132};
       for (const [key, era] of built.eras.entries()) if (era && !era.rim.smallDetail) {
         const rim = era.rim;
-        rim.smallDetail = {owner:rim, small:rail(rim.leather,true,key+1), floorPixels:235, enter:235, leave:275};
+        rim.smallDetail = {owner:rim, small:rail(rim.leather,true,key+1), floorPixels:275, enter:260, leave:300};
       }
     }
     const founder=built.eras[0];
@@ -1015,7 +1015,7 @@
     // The fountain, statues, patterned marble floor, glass vault and glass walls, built once a room on the set `setLite`
     // chose; the hall animates only while its scene is active.
     if (slice) yield* BL.buildTasks.pause(slice);
-    const hall = BL.pokerHall.build(lite);
+    const hall = yield* BL.pokerHall.buildSteps(lite, slice);
     if (slice) yield* BL.buildTasks.pause(slice);
     const statues = BL.pokerStatues.build(lite, trees.length > 0);
     if (slice) yield* BL.buildTasks.pause(slice);

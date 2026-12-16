@@ -1859,8 +1859,20 @@
     return false;
   };
 
+  // The first updates swap Tess's detail tiers and open the hangar view. These
+  // meshes are absent from the ordinary visible-tree upload until then.
+  const prepareEntryGeometrySteps = function* (slice) {
+    if (renderer.kind !== "webgl2") return;
+    const pending = new Set();
+    greeter.liveGeometry(pending);
+    if (scene.hangar?.window) for (const batch of scene.hangar.window.root.children) pending.add(batch.geometry);
+    for (const geometry of pending) {
+      yield* BL.buildTasks.pause(slice);
+      yield* renderer.prepareGeometrySteps(geometry, slice, false);
+    }
+  };
   const enter = (ctx) => { const steps = enterSteps(ctx); while (!steps.next().done); };
-  const enterSteps = function* (ctx) {
+  const enterSteps = function* (ctx, boot = false) {
     const slice = { until: performance.now() + 20, budget: 20, work: 0 };
     if (BL.clankerBody?.on) yield* BL.clankerModel.prepareSteps("ape", slice, true);
     ({ renderer, game, world, go, agentPlay } = ctx);
@@ -2091,6 +2103,8 @@
     // Sent from the island's dialog to tip: on to the kiosk's glass at the first frame, once the pilot has placed the view.
     scene.toKiosk = ctx.place === "kiosk" && scene.corner;
 
+    // Boot prepares these in the director's separately measured upload phase.
+    if (!boot) yield* prepareEntryGeometrySteps(slice);
     factoryScene.root = root;
     factoryScene.camera = camera;
     factoryScene.input = input;
@@ -2681,7 +2695,7 @@
     // Voice zone: the Factory group, which its tunnel on the island shares (`factory`).
     voiceZone: "factory.hall",
     micKey: true,
-    id: "factory", prepare, buildSteps: () => FM.buildSteps(), warmSteps, enter, enterSteps, update, overlay, onDonation, onSeen, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry, allGeometry, hallGeometry,
+    id: "factory", prepare, buildSteps: () => FM.buildSteps(), warmSteps, enter, enterSteps, prepareEntryGeometrySteps, update, overlay, onDonation, onSeen, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry, allGeometry, hallGeometry,
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,
     // Diagnostics observe the existing detached owner without reading model caches.
     get retainedGeometry() { return world ? world.factoryKeep : null; },

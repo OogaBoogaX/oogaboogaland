@@ -400,6 +400,12 @@
     return BL.pokerMarble.staticMesh(M.merge(...parts));
   };
   const build=(root,lite,prepare)=>{
+    const steps=buildSteps(root,lite,prepare,null);
+    let step;
+    do { step=steps.next(); } while(!step.done);
+    return step.value;
+  };
+  const buildSteps=function* (root,lite,prepare,slice){
     const PM=BL.pokerModels,kit=PM.geometry(),solids=[],parts=[],seats=[],dealers=[];
     const add=(parent,geometry,x=0,y=0,z=0,yaw=0)=>{
       const n=S.createNode({geometry,position:{x,y,z},rotation:{x:0,y:yaw,z:0}});
@@ -460,13 +466,16 @@
       for(const face of [-1,1])add(deck,plate.geometry,mx+face*.085*Math.sin(yaw),2.89,mz+face*.085*Math.cos(yaw),yaw+(face<0?Math.PI:0));
     }
     const {x:liftX,z:liftZ,half}=BL.pokerVault.LIFT;
+    if(slice)yield* BL.buildTasks.pause(slice);
     const lampPosts=BL.highRollerIce.build(deck,lite);
     // Light the ice and carpet from the actual piers beside the car.
     const liftAt=BL.pokerVault.LIFT;
     for(const [x,z] of lampPosts)if(Math.abs(x-liftAt.x)<=liftAt.flat+liftAt.bend+.01 && z>liftAt.z)
       lights.push(x,deck.position.y+1.43,z,3.7,1.42,.81,.32,0);
     const bear=BL.pokerIceBear.build(deck,add,lite,centerZ);
+    if(slice)yield* BL.buildTasks.pause(slice);
     const concert=BL.pokerConcert.build(deck,centerZ,lampPosts,lite,carpet(3.14,2.48,false,lite,true));
+    if(slice)yield* BL.buildTasks.pause(slice);
     block(0,concert.stageZ,6.12,2.67);
     solids[solids.length-1].oval=true;
     const [bar,booth]=BL.pokerTreasuryLayout.outline.wings;
@@ -1062,5 +1071,5 @@
     const showStaff=on=>{operator.root.visible=on;for(const porter of porters)porter.root.visible=on;};
     return {car,rugHeight:rug.position.y,liftPose,plantFeet,guardDoor,callButton,porters,guards,showStaff,disposeStaff};
   };
-  BL.highRollers={build,lift,near,places,RUGS,tableTop,furnitureTop};
+  BL.highRollers={build,buildSteps,lift,near,places,RUGS,tableTop,furnitureTop};
 })();

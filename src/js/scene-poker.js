@@ -4618,6 +4618,9 @@
     };
     treasury=preparedTreasury;preparedTreasury=null;
     yield* BL.buildTasks.pause(slice);
+    // Populate the racks before the first draw. Later updates still follow chain revisions.
+    treasury.glacier.label(room.hall.iceChain);
+    yield* BL.buildTasks.pause(slice);
     salons = yield* BL.pokerSalons.buildSteps(ctx.renderer.kind === "canvas2d", treasury.furnishings, game.state.emberDen,registerLounge,ctx.renderer.prepareGeometry,slice); S.addChild(root, salons.root);
     if(ctx.renderer.kind==="canvas2d")renderOpts.canvasSolids=BL.pokerConcertCanvas.deck();
     renderOpts.iceAt=p=>treasury.iceAt(p) || salons.high.bear.iceAt(p,treasury.iceGrain);

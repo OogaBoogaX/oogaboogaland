@@ -252,7 +252,7 @@
       onLoungeReady?.(heirlooms,landscapes,chairs,entry);
     };
     const lounge=BL.doorReady.create({code:"poker",scope:"poker",steps:buildLounge});
-    const high=BL.highRollers.build(root,lite,prepare);
+    const high=yield* BL.highRollers.buildSteps(root,lite,prepare,slice);
     roofSeats.push(...high.concert.visitors);
     if (slice) yield* BL.buildTasks.pause(slice);
     ROOMS.forEach((r, i) => {
