@@ -8,6 +8,8 @@
   // Looking at a poker table from overhead (`lookAt`); the wheel or a pinch brings the eye in and out between
   // TABLE_NEAR and TABLE_FAR of the view's own distance, `tableZoom` easing to the one asked for.
   const TABLE_NEAR = 0.4, TABLE_FAR = 1.3;
+  // A drag turns the view round the table, from TABLE_TILT[0] up to the straight-down framing it opens with.
+  const TABLE_TILT = [0.55, 1.48];
   let tableZoom = 1, tableZoomTo = 1;
   let tableView = false, entranceView = false, blackjack = null;
   const hallLights = new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8);
@@ -4447,7 +4449,7 @@
     if (!presets["table-1"]) for (let i = 0; i < pokerPlaces.length; i++) {
       const table = pokerPlaces[i], name = `table-${i + 1}`;
       // The view's distance comes in with the table's plan (7.1 m over the full-size table), so the felt fills it as before.
-      presets[name] = { yaw: Math.PI, pitch: 1.48, dist: 7.1 * BL.pokerModels.TABLE_K, target: { x: table.x, y: (table.y || 0) + BL.pokerModels.FELT_Y + 0.03, z: table.z } };
+      presets[name] = { yaw: Math.PI, pitch: TABLE_TILT[1], dist: 7.1 * BL.pokerModels.TABLE_K, target: { x: table.x, y: (table.y || 0) + BL.pokerModels.FELT_Y + 0.03, z: table.z } };
       VIEW_NAMES[name] = `Table ${i + 1}`;
     }
     visit++; if (btnSeat) btnSeat.fill(-1); if (btnSlide) for (let k = 6; k < btnSlide.length; k += 7) btnSlide[k] = 1;
@@ -4544,6 +4546,7 @@
         // Seated in 3D a drag looks round from the chair (never an action). In first person the view goes the way of
         // the drag (left looks left, up looks up); in third person the drag turns the camera round the chair, as an orbit does.
         if(in3d()){const way=seatView==="first"?-1:1;seatYaw=clamp(seatYaw-way*dx*.004,-2.4,2.4);seatPitch=clamp(seatPitch+way*dy*.004,-.95,.52);return;}
+        if (tableView && pilot.looking && !panel.focused) { pilot.turnLook(dx,dy,TABLE_TILT[0],TABLE_TILT[1]); hud.fadeDetachedName(); return; }
         pilot.hooks.onOrbit(dx,dy);
       },
       onZoom: (factor, ...rest) => {

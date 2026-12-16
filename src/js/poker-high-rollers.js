@@ -413,7 +413,7 @@
     const lights=places.flatMap(q=>[q.x,lampHeight,q.z,9,2.12,1.71,1.23,0]);
     const base=tableBase(lite),pokerChair=clubChair("#774854","#905f68",lite),bjChair=clubChair("#395c55","#56766b",lite);
     const blackjack=BL.blackjackFloor.build(blackjackPlaces,{...kit,chair:bjChair,base},lite,false);
-    const pokerTables=[],pokerKit={...kit,slots:kit.terraceSlots};
+    const pokerTables=[];
     const rugs=[RUGS.poker,RUGS.blackjack].map((r,i)=>carpet(r.a,r.b,i===1,lite));
     const standZ=[PM.DEALER_Z-1.2,BL.blackjackFloor.DEALER_Z-1.2];
     const lamps=standZ.map((z,i)=>readingLamp(lite,z,i));
@@ -433,7 +433,7 @@
         add(table.root,blackjackBand);
         for(const b of BL.blackjackFloor.blocks([q]))block(b.x,b.z,b.hx,b.hz);
       }else{
-        const view=PM.buildTable(deck,q,BL.pokerRules.TABLES+index,pokerKit,{rim:kit.rim,felt:kit.felt},pokerChair,base,true);
+        const view=PM.buildTable(deck,q,BL.pokerRules.TABLES+index,kit,{rim:kit.rim,felt:kit.felt},pokerChair,base,true);
         view.highRoller=true;view.stand.visible=false;
         pokerTables.push(view);
         add(view.root,apron);
