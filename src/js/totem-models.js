@@ -20,13 +20,15 @@
 // it cuts, and is reached by the hub at run time only.
 //
 // Repo Island's carvings (`repo-island-models.js`) come from the same kit through `layoutOf(design, importance)`,
-// `carve(L, word, seed, opts)`, `glyphsOf(L, word)` and `ringSectorOf(L)`, a design spelled out rather than looked up by index. `opts.detail`
+// `carve(L, word, seed, opts)`, `glyphsOf(L, word, true)` and `ringSectorOf(L)`, a design spelled out rather than looked up by index. `opts.detail`
 // (1 by default, which builds exactly what the four meadow totems have always been) scales every turned part's segments
 // down; under 0.45 it also leaves out the small carvings and thins the foot stones, and under 0.2 keeps only the masks,
 // eyes, bands and crest, a stand-in for seeing the island from across the water;
 // `opts.board` false leaves the name board off (a geometry stands in its place instead), `opts.leanStones` sets
-// fewer, plainer foot stones and `opts.highlights` false skips the glow overlay. The island's crests
-// add a key, a gear, a pickaxe, a scroll, an eye, a chain, a crescent moon, a shield, a flame, a stepped tower and a star
+// fewer, plainer foot stones and `opts.highlights` false skips the glow overlay. Merge Rock passes a repository hash
+// as `opts.ornament` for sculpted masks, plumes, back inlays, ear drops, a rune seal and a patterned foot.
+// Close carvings have tapered brows, inset eyes and raised bindings. The wood stain goes on after the glow surfaces are taken.
+// The island's crests add a key, a gear, a pickaxe, a scroll, an eye, a chain, a crescent moon, a shield, a flame, a stepped tower and a star
 // to the meadow's four.
 (() => {
   "use strict";
@@ -123,8 +125,39 @@
   // A turned dome of radius r and height h facing +z with its base at (x, y, z).
   const dome = (x, y, z, r, h, color, segments = 12) => moved(turnedX(turn([[r, 0], [r, h * 0.35], [r * 0.7, h * 0.8], [0, h]], sg(segments), color), Math.PI / 2), x, y, z);
   // A face's mask: a closed half ellipsoid on the pole's front.
-  const mask = (f, color) => {
-    const n = lite() ? 3 : 6, g = turn([[0, 0], ...Array.from({ length: n + 1 }, (_, k) => [Math.cos(k / n * Math.PI / 2), Math.sin(k / n * Math.PI / 2)])], sg(20), color), v = g.verts;
+  const mask = (c, f, color) => {
+    const n = lite() ? 3 : 6, segments = c.pattern === undefined ? sg(20) : bare() ? 6 : lite() ? 8 : 16;
+    const g = turn([[0, 0], ...Array.from({ length: n + 1 }, (_, k) => [Math.cos(k / n * Math.PI / 2), Math.sin(k / n * Math.PI / 2)])], segments, color), v = g.verts;
+    // Paint the actual mask panels, mirrored about the nose. Before the turn, -z is up the face.
+    // Some masks are lacquered all over, others leave the centre in wood.
+    if (c.pattern !== undefined) {
+      const p = c.pattern, style = p & 3, primary = hexToRgb(p & 4 ? c.d.paint2 : c.d.paint), trim = hexToRgb(p & 4 ? c.d.paint : c.d.paint2);
+      const lacquer = p & 8 ? trim : null;
+      const rim = new Map();
+      for (const face of g.faces) {
+        const a = face.i[0] * 3, b = face.i[1] * 3, u = face.i[2] * 3, w = face.i[3] * 3;
+        const depth = (v[a + 1] + v[b + 1]) / 2;
+        if (depth === 0 || depth > 0.91) continue;
+        const x = Math.abs(v[a] + v[b] + v[u] + v[w]) / 4, y = -(v[a + 2] + v[b + 2] + v[u + 2] + v[w + 2]) / 4;
+        const mark = style === 0 ? y > 0.16 : style === 1 ? x > 0.45 && y < 0.18 : style === 2 ? y < -0.28 : Math.abs(y - x * 0.5 + 0.24) < 0.3;
+        if (mark) face.color = depth < 0.3 ? trim : primary;
+        else if (lacquer) face.color = lacquer;
+        // Keep the pigment for the glow, but shade the cut where it meets the shaft.
+        if (depth < 0.3) {
+          if (!rim.has(face.color)) {
+            const shaded = face.color.map(v => Math.round(v * 0.68));
+            rim.set(face.color, shaded);
+            c.pigments.set(shaded, face.color);
+          }
+          face.color = rim.get(face.color);
+        }
+      }
+      // Taper the jaw or flare the temples only at the rim. The eye sockets sit on the original dome.
+      if (f.kind !== "sun") for (let k = 0; k < v.length; k += 3) {
+        const rim = Math.max(0, 1 - v[k + 1] * 1.8);
+        v[k] *= 1 + rim * (p & 16 ? -0.38 * v[k + 2] : 0.2 * Math.abs(v[k + 2]));
+      }
+    }
     for (let k = 0; k < v.length; k += 3) { v[k] *= f.ax; v[k + 1] *= f.az; v[k + 2] *= f.ay; }
     return moved(turnedX(g, Math.PI / 2), 0, f.y, f.zc);
   };
@@ -137,14 +170,42 @@
   // A brow ridge over both eyes, bent to follow the mask.
   const brow = (c, f, y, half, r) => {
     if (lite()) return;
+    if (c.ornament !== undefined) {
+      // A continuous arch with the ends cut back into the temples. The heavier centre shades the nose.
+      const g = { verts: [], faces: [], lines: [] }, wood = hexToRgb(c.d.dk), ridge = hexToRgb(c.d.wood);
+      for (let k = 0; k <= 10; k++) {
+        const t = (k - 5) / 5, x = half * 1.12 * t, thick = r * (1 - 0.94 * t ** 4);
+        const cy = y - r * 0.28 + r * (0.46 * Math.sin(Math.abs(t) * Math.PI) - 0.2 * t * t);
+        const z = surf(f, x, cy) - 0.024;
+        for (let j = 0; j < 6; j++) {
+          const a = j * Math.PI / 3, i = g.verts.length / 3, next = j === 5 ? i - 5 : i + 1;
+          g.verts.push(x, cy + Math.cos(a) * thick * 0.73, z + Math.sin(a) * thick);
+          if (k) g.faces.push({ i: [i - 6, next - 6, next, i], color: j === 0 ? ridge : wood });
+        }
+      }
+      c.round.push(g);
+      return;
+    }
     for (const sx of [-1, 1]) c.round.push(log(0, y, surf(f, 0, y) - r * 0.5, sx * half, y - 0.03, surf(f, sx * half, y - 0.03) - r * 0.5, r, c.d.dk));
   };
   // A bone eye with a dark socket in it, `r` round with its base at z, ringed in `ring` when given, and its socket
   // kept for the hub's fire at `flame` scale.
   const eye = (c, x, y, z, r, flame, ring) => {
-    if (ring && !lite()) c.round.push(dome(x, y, z - 0.01, r * 1.3, r * 0.5, ring));
-    c.round.push(dome(x, y, z, r, r * 0.7, BONE));
-    if (!lite()) c.round.push(dome(x, y, z + r * 0.5, r * 0.6, r * 0.32, HOLLOW, 10));
+    if (c.ornament !== undefined) {
+      // One turned piece from the socket lip through the bone and iris to the obsidian centre.
+      // The two tier profiles meet the fire at the same depth.
+      const iris = c.pattern & 1 ? "#92582c" : "#42685d";
+      const profile = lite() ? [[1.15, -0.1], [1, 0.34], [0.6, 0.62], [0, 0.8]]
+        : [[1.29, -0.22], [1.22, 0.28], [1.02, 0.39], [0.92, 0.37], [0.67, 0.61], [0.51, 0.68], [0.4, 0.75], [0, 0.8]];
+      const colors = lite() ? [ring || c.d.dk, BONE, HOLLOW] : [c.d.dk, ring || c.d.wood, CUT, BONE, iris, iris, HOLLOW];
+      const g = models.lathe({ profile: profile.map(([w, h]) => [w * r, h * r]), segments: lite() ? 6 : 12, color: t => colors[Math.round(t * colors.length)] });
+      c.round.push(moved(turnedX(g, Math.PI / 2), x, y, z));
+      if (!lite()) c.flat.push(moved(prism(oval(0.11 * r, 0.095 * r, 5), 0.07 * r, "#fff3cd"), x - 0.21 * r, y + 0.24 * r, z + r * 0.775));
+    } else {
+      if (ring && !lite()) c.round.push(dome(x, y, z - 0.01, r * 1.3, r * 0.5, ring));
+      c.round.push(dome(x, y, z, r, r * 0.7, BONE));
+      if (!lite()) c.round.push(dome(x, y, z + r * 0.5, r * 0.6, r * 0.32, HOLLOW, 10));
+    }
     c.eyes.push([x, y, z + r * 0.8, flame]);
   };
   const faceEye = (c, f, x, y, r, flame, ring) => eye(c, x, y, surf(f, x, y) - 0.02, r, flame, ring);
@@ -159,16 +220,31 @@
     }
   };
   // A pointed feather `len` long and `w` wide along +x from its quill, a blade with a sharp tip painted `tip`.
-  const feather = (len, w, color, tip, depth = 0.09) => [
-    prism([[0, -w * 0.35], [len * 0.45, -w], [len, w * 0.15], [len * 0.45, w], [0, w * 0.35]], depth, color),
-    prism([[len * 0.64, -w * 0.82], [len * 1.01, w * 0.15], [len * 0.64, w * 0.97]], depth + 0.02, tip)
-  ];
+  const feather = (c, len, w, color, tip, depth = 0.09) => {
+    if (c.ornament === undefined || lite()) return [
+      prism([[0, -w * 0.35], [len * 0.45, -w], [len, w * 0.15], [len * 0.45, w], [0, w * 0.35]], depth, color),
+      prism([[len * 0.64, -w * 0.82], [len * 1.01, w * 0.15], [len * 0.64, w * 0.97]], depth + 0.02, tip)
+    ];
+    // A cambered blade. The four points of each section run from the lower edge over the
+    // raised spine to the upper edge and back underneath. Paint follows the cut at the tip.
+    const g = { verts: [], faces: [], lines: [] }, body = hexToRgb(color), end = hexToRgb(tip), dark = hexToRgb(CUT), gold = hexToRgb("#edc077");
+    for (const [t, span, bend] of [[0, 0.28, 0], [0.36, 1, -0.08], [0.54, 0.96, -0.04], [0.6, 0.87, 0], [0.65, 0.89, 0.02], [0.94, 0.34, 0.19], [1, 0, 0.24]]) {
+      const x = t * len, y = bend * w, h = depth * span, i = g.verts.length / 3;
+      g.verts.push(x, y - span * w, 0, x, y, h * 0.67, x, y + span * w, 0, x, y, -h * 0.52);
+      if (i) for (let j = 0; j < 4; j++) {
+        const a = i + j, b = i + (j + 1) % 4;
+        g.faces.push({ i: [a - 4, a, b, b - 4], color: t === 0.6 ? dark : t === 0.65 ? gold : t > 0.7 ? end : body });
+      }
+    }
+    g.faces.push({ i: [0, 1, 2, 3], color: body });
+    return [g];
+  };
   // A fan of feathers from (0, y, z), angles measured from straight up, alternating `colors` with `tips`.
   const fan = (c, y, z, spread, lens, colors, tips, w = 0.08) => {
     lens.forEach((len, k) => {
       if (lite() && k % 2) return;
       const a = lens.length > 1 ? (k / (lens.length - 1) - 0.5) * 2 * spread : 0;
-      for (const g of feather(len, w, colors[k % 2], tips[k % 2], 0.07)) c.flat.push(moved(turnedZ(g, Math.PI / 2 + a), 0, y, z));
+      for (const g of feather(c, len, w, colors[k % 2], tips[k % 2], 0.07)) c.flat.push(moved(turnedZ(g, Math.PI / 2 + a), 0, y, z));
     });
   };
   // One wing, x outward by `side`, `w` its scale: five pointed feathers fanned from the shoulder behind the bird's
@@ -177,7 +253,7 @@
     const d = c.d;
     [[-0.4, 0.54], [-0.15, 0.68], [0.1, 0.8], [0.36, 0.78], [0.62, 0.62]].forEach(([a, len], k) => {
       if (lite() && k % 2) return;
-      for (const g of feather(len * w, 0.085 * Math.sqrt(w), k % 2 ? d.paint : d.lt, k % 2 ? d.paint2 : d.paint)) {
+      for (const g of feather(c, len * w, 0.085 * Math.sqrt(w), k % 2 ? d.paint : d.lt, k % 2 ? d.paint2 : d.paint)) {
         if (side < 0) { for (let n = 0; n < g.verts.length; n += 3) g.verts[n] = -g.verts[n]; g.faces.forEach((q) => q.i.reverse()); }
         c.flat.push(moved(turnedZ(g, a * side), side * 0.3, f.y + 0.02, -0.04 - k * 0.022));
       }
@@ -189,11 +265,11 @@
     // The Ooga: a heavy brow, a round nose, red cheeks, ears and a toothy grin.
     ooga: (c, f) => {
       const d = c.d;
-      c.round.push(mask(f, d.wood));
+      c.round.push(mask(c, f, d.wood));
       for (const side of [-1, 1]) ear(c, f, side, f.y + 0.04, 0.1, d.wood);
       brow(c, f, f.y + 0.25, 0.3, 0.09);
       for (const sx of [-1, 1]) faceEye(c, f, sx * 0.165, f.y + 0.09, 0.11, 0.6);
-      c.round.push(dome(0, f.y - 0.05, surf(f, 0, f.y - 0.05) - 0.03, 0.115, 0.17, d.lt));
+      c.round.push(dome(0, f.y - 0.05, surf(f, 0, f.y - 0.05) - 0.03, 0.115, 0.17, d.lt, c.pattern !== undefined && !lite() ? 22 : 12));
       if (!lite()) for (const sx of [-1, 1]) c.round.push(dome(sx * 0.27, f.y - 0.06, surf(f, sx * 0.27, f.y - 0.06) - 0.04, 0.07, 0.06, RED, 10));
       grin(c, f, f.y - 0.25, 0.25, 0.1);
     },
@@ -201,11 +277,11 @@
     // nostrils and a mouth line.
     gorilla: (c, f) => {
       const d = c.d;
-      c.round.push(mask(f, d.dk));
+      c.round.push(mask(c, f, d.dk));
       for (const side of [-1, 1]) ear(c, f, side, f.y + 0.06, 0.08, d.lt);
       brow(c, f, f.y + 0.2, 0.32, 0.11);
       for (const sx of [-1, 1]) faceEye(c, f, sx * 0.13, f.y + 0.07, 0.085, 0.5);
-      const muzzle = dome(0, 0, 0, 0.26, 0.19, d.lt, 14), mz = surf(f, 0, f.y - 0.16) - 0.08;
+      const muzzle = dome(0, 0, 0, 0.26, 0.19, d.lt, c.pattern !== undefined && !lite() ? 26 : 14), mz = surf(f, 0, f.y - 0.16) - 0.08;
       for (let k = 1; k < muzzle.verts.length; k += 3) muzzle.verts[k] *= 0.72;
       c.round.push(moved(muzzle, 0, f.y - 0.16, mz));
       if (!lite()) for (const sx of [-1, 1]) c.round.push(dome(sx * 0.065, f.y - 0.1, mz + 0.15, 0.032, 0.025, HOLLOW, 8));
@@ -214,7 +290,7 @@
     // The bird: big ringed eyes, a hooked beak, and wings spread behind when its design has them.
     bird: (c, f) => {
       const d = c.d;
-      c.round.push(mask(f, d.lt));
+      c.round.push(mask(c, f, d.lt));
       for (const sx of [-1, 1]) faceEye(c, f, sx * 0.17, f.y + 0.08, 0.12, 0.66, OCHRE);
       c.round.push(along(turn([[0.12, 0], [0.1, 0.12], [0.05, 0.26], [0, 0.34]], sg(12), OCHRE), 0, f.y - 0.06, surf(f, 0, f.y - 0.06) - 0.06, 0, -0.5, 1));
       c.round.push(along(turn([[0.07, 0], [0.04, 0.1], [0, 0.16]], sg(10), d.paint2 === BONE ? RED : d.paint2), 0, f.y - 0.16, surf(f, 0, f.y - 0.16) - 0.05, 0, -0.9, 1));
@@ -223,12 +299,12 @@
     // The owl: great eyes in painted rings, a small hooked beak, ear tufts and rows of breast feathers.
     owl: (c, f) => {
       const d = c.d;
-      c.round.push(mask(f, d.lt));
+      c.round.push(mask(c, f, d.lt));
       for (const sx of [-1, 1]) {
         const x = sx * 0.18, y = f.y + 0.08, z = surf(f, x, y) - 0.02;
-        if (!lite()) c.round.push(dome(x, y, z - 0.03, 0.25, 0.06, BONE === d.paint2 ? d.dk : BONE));
+        if (!lite()) c.round.push(dome(x, y, z - 0.03, 0.25, 0.06, BONE === d.paint2 ? d.dk : BONE, c.pattern !== undefined ? 28 : 12));
         eye(c, x, y, z, 0.14, 0.72, d.paint);
-        for (const g of feather(0.36, 0.07, d.dk, d.paint, 0.07)) c.flat.push(moved(turnedZ(g, Math.PI / 2 - sx * 0.45), sx * 0.24, f.y + 0.34, f.zc + 0.04));
+        for (const g of feather(c, 0.36, 0.07, d.dk, d.paint, 0.07)) c.flat.push(moved(turnedZ(g, Math.PI / 2 - sx * 0.45), sx * 0.24, f.y + 0.34, f.zc + 0.04));
       }
       c.round.push(along(turn([[0.06, 0], [0.035, 0.1], [0, 0.17]], sg(10), OCHRE), 0, f.y - 0.04, surf(f, 0, f.y - 0.04) - 0.03, 0, -0.7, 1));
       if (!lite()) for (const [y, xs] of [[f.y - 0.2, [-0.14, 0, 0.14]], [f.y - 0.31, [-0.21, -0.07, 0.07, 0.21]]]) for (const x of xs) {
@@ -239,12 +315,14 @@
     // The sun: a flat round face ringed in paint inside a ring of rays, almond eyes, red cheeks and a round mouth.
     sun: (c, f) => {
       const d = c.d;
-      for (let k = 0; k < 12; k++) {
-        const a = k / 12 * Math.PI * 2, tip = k % 2 ? 0.58 : 0.66, x = Math.sin(a), y = Math.cos(a), px = Math.cos(a), py = -Math.sin(a);
-        const pts = [[x * 0.36 + px * 0.1, y * 0.36 + py * 0.1], [x * tip, y * tip], [x * 0.36 - px * 0.1, y * 0.36 - py * 0.1]];
-        c.flat.push(moved(prism(ccw(pts), 0.07, k % 2 ? OCHRE : d.paint), 0, f.y, R + 0.02));
+      const rays = c.pattern === undefined ? 12 : 8 + (c.pattern % 3) * 4;
+      const sweep = c.pattern & 8 ? 0.105 : 0, alternate = c.pattern & 16 ? d.paint2 : OCHRE;
+      for (let k = 0; k < rays; k++) {
+        const a = k / rays * Math.PI * 2, tip = k % 2 ? 0.58 : 0.66, x = Math.sin(a), y = Math.cos(a), px = Math.cos(a), py = -Math.sin(a);
+        const pts = [[x * 0.36 + px * 0.1, y * 0.36 + py * 0.1], [x * tip + px * sweep, y * tip + py * sweep], [x * 0.36 - px * 0.1, y * 0.36 - py * 0.1]];
+        c.flat.push(moved(prism(ccw(pts), 0.07, k % 2 ? alternate : d.paint), 0, f.y, R + 0.02));
       }
-      c.round.push(mask(f, d.lt), moved(turnedX(torus(f.ax - 0.01, 0.035, d.paint, 0, sg(24), lite() ? 4 : 6), Math.PI / 2), 0, f.y, R + 0.02));
+      c.round.push(mask(c, f, d.lt), moved(turnedX(torus(f.ax - 0.01, 0.035, d.paint, 0, sg(24), lite() ? 4 : 6), Math.PI / 2), 0, f.y, R + 0.02));
       for (const sx of [-1, 1]) faceEye(c, f, sx * 0.14, f.y + 0.08, 0.09, 0.45, d.paint);
       c.round.push(dome(0, f.y - 0.04, surf(f, 0, f.y - 0.04) - 0.03, 0.07, 0.1, d.wood));
       if (!lite()) for (const sx of [-1, 1]) c.round.push(dome(sx * 0.24, f.y - 0.1, surf(f, sx * 0.24, f.y - 0.1) - 0.03, 0.06, 0.05, RED, 10));
@@ -254,7 +332,7 @@
     // The frog: a wide low face, eyes bulging over its brow, a long smile, nostrils and painted spots.
     frog: (c, f) => {
       const d = c.d;
-      c.round.push(mask(f, d.wood));
+      c.round.push(mask(c, f, d.wood));
       for (const sx of [-1, 1]) {
         const x = sx * 0.27, y = f.y + 0.2, z = surf(f, x, y) - 0.06;
         c.round.push(dome(x, y, z, 0.16, 0.13, d.wood));
@@ -282,6 +360,23 @@
       c.round.push(moved(turnedX(turn([[0, -0.05], [0.4, -0.05], [0.4, 0.05], [0, 0.05]], sg(24), "#d38a22"), Math.PI / 2), 0, cy, 0));
       c.round.push(moved(turnedX(torus(0.41, 0.06, "#a8661a", 0, sg(28), lite() ? 4 : 6), Math.PI / 2), 0, cy, 0));
       fan(c, cy - 0.1, -0.1, 1.3, [0.46, 0.56, 0.62, 0.66, 0.62, 0.56, 0.46], [d.paint, OCHRE], [RED, d.paint]);
+      // Core's stamp stays legible between merges. Its lit relief stands proud of this dark enamel.
+      if (c.ornament !== undefined && !bare()) {
+        const g = { verts: [], faces: [], lines: [] }, ink = hexToRgb(CUT);
+        if (!lite()) {
+          const rim = models.lathe({ profile: [[0.38, 0.043], [0.363, 0.076], [0.33, 0.069], [0.31, 0.073], [0.29, 0.046]],
+            segments: 48, color: t => t < 0.5 ? BRASS : t === 0.5 ? "#f5cc79" : CUT });
+          for (let k = 0; k < 48; k += 2) rim.faces[48 + k].color = ink;
+          c.flat.push(moved(turnedX(rim, Math.PI / 2), 0, cy, 0));
+        }
+        for (const side of [-1, 1]) BTC_SIGN.forEach((row, r) => [...row].forEach((on, col) => {
+          if (on !== "#") return;
+          const x = (col - 2) * 0.06, y = cy + (3 - r) * 0.06, k = g.verts.length / 3;
+          for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) g.verts.push(side * (x + u * 0.03), y + v * 0.03, side * 0.052);
+          g.faces.push({ i: [k, k + 1, k + 2, k + 3], color: ink });
+        }));
+        c.flat.push(g);
+      }
     },
     // A lightning bolt struck up from the cap, its tip down in the wood.
     bolt: (c, top) => {
@@ -344,9 +439,12 @@
     eye: (c, top) => {
       const d = c.d, cy = top + 0.58;
       collar(c, top);
-      c.round.push(moved(turnedX(torus(0.3, 0.05, d.paint, 0, sg(20), lite() ? 4 : 6), Math.PI / 2), 0, cy, 0));
-      const white = dome(0, 0, 0, 0.24, 0.1, BONE);
+      c.round.push(moved(turn([[0.09, 0], [0.064, 0.09], [0, 0.09]], sg(16), BRASS), 0, top + 0.19, 0));
+      c.round.push(moved(turnedX(torus(0.3, 0.05, d.paint, 0, lite() ? sg(20) : 18, lite() ? 4 : 6), Math.PI / 2), 0, cy, 0));
+      const white = dome(0, 0, 0, 0.275, 0.1, BONE, lite() ? 12 : 30);
       for (let k = 1; k < white.verts.length; k += 3) white.verts[k] *= 0.55;
+      if (!lite()) c.round.push(moved(turnedY(merge(white), Math.PI), 0, cy, 0.02),
+        moved(turnedY(dome(0, 0, 0, 0.08, 0.055, d.paint), Math.PI), 0, cy, -0.061));
       c.round.push(moved(white, 0, cy, 0.02), dome(0, cy, 0.09, 0.1, 0.05, d.paint2), dome(0, cy, 0.13, 0.05, 0.03, HOLLOW, 8));
     },
     // Three links of chain hung end to end, every other one turned square to its neighbours.
@@ -412,10 +510,159 @@
     for (let k = 0; k < 5; k++) c.flat.push(prism(ccw([at(k - 0.5, inner), at(k, outer), at(k + 0.5, inner)]), 0.08, color));
   };
 
+  // Merge Rock. A pair of fans cut to the repository's own spread, rising behind the crest.
+  // Keep their tips below the crest and inside the foot's reach, even on a narrow pole.
+  const plumes = (c, top, hash) => {
+    const d = c.d, count = 1 + hash % 3, lean = 0.58 + ((hash >>> 4) & 3) * 0.12;
+    for (const side of [-1, 1]) for (let k = 0; k < count; k++) {
+      const a = lean - k * 0.39, len = 0.55 - k * 0.055, w = count === 1 ? 0.115 : 0.082;
+      const parts = feather(c, len, w, k % 2 ? d.paint2 : d.paint, hash & 8 ? BONE : k % 2 ? d.paint : d.paint2, 0.055);
+      if (!lite()) parts.push(prism([[0, -0.018], [len * 0.82, 0], [0, 0.018]], 0.085, BRASS));
+      for (const g of parts) c.flat.push(moved(turnedZ(g, side > 0 ? a : Math.PI - a), side * 0.23, top - 0.14, -0.15 - k * 0.048));
+    }
+  };
+  // Side carvings cut in pairs. Each outline runs from the log to a tip and back. The two
+  // ridges give the carving a different face from either side without another layer of paint.
+  const flank = (c, f) => {
+    const d = c.d, p = c.pattern, main = hexToRgb(d.paint), edge = hexToRgb(d.paint2), bone = hexToRgb(BONE), dark = hexToRgb(d.dk);
+    const g = { verts: [], faces: [], lines: [] };
+    const pair = (outline, x, y, z, color, tip) => {
+      const corners = ccw(outline);
+      const pts = lite() ? corners : corners.flatMap(([u, v], i) => [-1, 1].map(step => {
+        const next = corners[(i + step + corners.length) % corners.length];
+        return [u + (next[0] - u) * 0.14, v + (next[1] - v) * 0.14];
+      }));
+      for (const side of [-1, 1]) {
+        const base = g.verts.length / 3, front = base + pts.length;
+        for (const [u, v] of pts) g.verts.push(side * u, f.y + v, z);
+        g.verts.push(side * x, f.y + y, z + 0.085, side * x, f.y + y, z - 0.065);
+        for (let k = 0; k < pts.length; k++) {
+          const a = base + k, b = base + (k + 1) % pts.length;
+          const paint = Math.max(pts[k][0], pts[(k + 1) % pts.length][0]) > 0.61 ? tip : color;
+          g.faces.push({ i: side > 0 ? [a, b, front] : [b, a, front], color: paint },
+            { i: side > 0 ? [b, a, front + 1] : [a, b, front + 1], color: k % 2 ? color : dark });
+        }
+      }
+    };
+    if (f.kind === "frog") {
+      // Axolotl gills or scalloped fins.
+      const n = p & 1 ? 3 : 2;
+      for (let k = 0; k < n; k++) {
+        const y = 0.33 - k * 0.59 / (n - 1);
+        pair([[0.31, 0], [0.53, y - 0.135], [0.77 - k * 0.035, y], [0.49, y + 0.085]], 0.5, y * 0.82, 0.12 - k * 0.05, main, k % 2 ? bone : edge);
+      }
+    } else if (f.kind === "bird" || f.kind === "owl") {
+      // Folded wings on owls, a swept brow on the wide-winged birds.
+      const up = f.kind === "bird" && (d.wings || p & 2) ? 1 : -1;
+      const span = 0.64 + (p & 3) * 0.04;
+      pair([[0.22, 0], [0.39, -0.18 * up], [span, 0.42 * up], [0.4, 0.32 * up]], 0.43, 0.12 * up, 0.18, main, edge);
+      if (p & 1) pair([[0.29, 0], [0.5, -0.21 * up], [0.7, 0.04 * up], [0.48, 0.08 * up]], 0.46, -0.035 * up, 0.07, dark, main);
+    } else if (p & 2) {
+      // Two cuts meet at the bend of a horn, tipped in ivory.
+      pair([[0.24, 0.21], [0.53, 0.09], [0.69, 0.29], [0.41, 0.36]], 0.48, 0.24, 0.14, main, edge);
+      const tip = p & 1 ? 0.75 : 0.5;
+      pair([[0.5, 0.12], [0.69, 0.29], [tip, 0.51]], (1.19 + tip) / 3, 0.3, 0.14, bone, bone);
+    } else {
+      // A high cat ear and a ruff, or the broad stepped mane of a lion.
+      const h = p & 1 ? 0.51 : 0.31;
+      pair([[0.2, 0.12], [0.51, -0.11], [0.66, h], [0.34, 0.33]], 0.46, 0.19, 0.15, dark, main);
+      pair([[0.29, 0.1], [0.48, -0.4], [0.71, -0.16], [0.58, 0.12]], 0.51, -0.12, 0.1, main, edge);
+    }
+    c.flat.push(g);
+  };
+  // The back carries the repository's unique word as two mirrored mosaics. Read from the top,
+  // one letter a row in five bits (A = 1). No tile crosses a band or covers the glowing runes.
+  const inlay = (c, f, word, index) => {
+    const count = c.d.faces.length, start = Math.floor(index * word.length / count), end = Math.floor((index + 1) * word.length / count);
+    const rows = lite() ? 1 : end - start, cols = lite() ? 2 : 5;
+    const half = f.h * 0.4, rise = half * (c.pattern & 2 ? 0.23 : -0.23);
+    const g = { verts: [], faces: [], lines: [] }, paint = hexToRgb(c.d.paint), trim = hexToRgb(c.d.paint2), brass = hexToRgb(BRASS), dark = hexToRgb(c.d.dk);
+    for (const side of [-1, 1]) {
+      const tips = [], firstTip = g.verts.length / 3 + (rows + 3) * (cols + 1);
+      for (let row = 0; row <= rows + 2; row++) for (let col = 0; col <= cols; col++) {
+        const t = col / cols, a = Math.PI + side * (0.41 + t * 0.75), peak = 1 - Math.abs(t * 2 - 1);
+        const rim = row === 0 || row === rows + 2;
+        const r = 0.386 + 0.041 * peak + (lite() || rim ? 0 : 0.012 + (col % 2) * 0.014);
+        const y = rim ? (row ? -half : half) : half * 0.62 * (1 - 2 * (row - 1) / Math.max(1, rows)) + rise * peak;
+        g.verts.push(Math.sin(a) * r, f.y + y, Math.cos(a) * r);
+        if (!row || !col) continue;
+        const k = g.verts.length / 3 - 1, above = k - cols - 1;
+        let color = row === 1 ? paint : brass;
+        if (row > 1 && !rim) {
+          const bits = lite() ? 3 : word.charCodeAt(start + row - 2) - 64;
+          color = bits & (1 << (col - 1)) ? trim : dark;
+        }
+        const corners = side > 0 ? [k - 1, k, above, above - 1] : [above - 1, above, k, k - 1];
+        if (!lite() && color === trim) {
+          // A raised facet on each set bit catches light from either side of the pole.
+          const mid = firstTip + tips.length / 3;
+          for (let axis = 0; axis < 3; axis++) {
+            let sum = 0;
+            for (const i of corners) sum += g.verts[i * 3 + axis];
+            tips.push(sum * (axis === 1 ? 0.25 : 0.27));
+          }
+          for (let j = 0; j < 4; j++) g.faces.push({ i: [corners[j], corners[(j + 1) % 4], mid], color });
+        } else g.faces.push({ i: corners, color });
+      }
+      g.verts.push(...tips);
+    }
+    c.flat.push(g);
+  };
+  // Diamond, fang or split tassel on a brass pin either side of the mask. The sun already has rays.
+  const drops = (c, f) => {
+    const kind = (c.pattern >>> 3) % 3, color = c.pattern & 4 ? c.d.paint : c.d.paint2;
+    for (const side of [-1, 1]) {
+      const x = side * (f.ax - 0.036), y = f.y - 0.045, z = surf(f, x, y) - 0.02;
+      const hang = (pts, paint) => c.flat.push(moved(prism(ccw(pts), 0.065, paint), x, y, z));
+      if (!kind) hang([[0, 0.025], [0.077, -0.13], [0, -0.29], [-0.077, -0.13]], color);
+      else if (kind === 1) hang([[-0.055, 0], [0.055, 0], [side * 0.075, -0.16], [side * 0.01, -0.28]], BONE);
+      else for (const s of [-1, 1]) hang([[0, 0.025], [s * 0.07, -0.16], [s * 0.04, -0.26], [s * 0.008, -0.16]], s === side ? color : BONE);
+      c.round.push(dome(x, y, z + 0.022, 0.047, 0.038, BRASS, 8));
+    }
+  };
+  // The first rune on a brass-framed seal above the inscription, readable from the plaza.
+  const seal = (c, top, word) => {
+    const y = top - 0.46;
+    const plate = (w, h, z, paint) => moved(prism([[0, -h], [w, 0], [0, h], [-w, 0]], 0.08, paint), 0, y, z);
+    c.flat.push(plate(0.24, 0.28, -0.365, BRASS), plate(0.196, 0.232, -0.38, CUT));
+    const rune = merge(bifrostGate.runeWord(word[0], 0.2, BONE, 0));
+    c.flat.push(moved(turnedY(rune, Math.PI), 0, y, -0.418));
+  };
+  // Raised lozenges around a dark turned ferrule above the foot stones.
+  const ferrule = (c, hash) => {
+    const count = 8 + (hash & 3) * 2;
+    c.round.push(turn([[R, 0.26], [0.42, 0.3], [0.42, 0.51], [R, 0.55]], 16, t => t < 0.2 || t > 0.6 ? BRASS : c.d.dk));
+    if (!lite()) for (let k = 0; k < count; k++) {
+      const a = k / count * Math.PI * 2, w = 0.96 / count;
+      const g = prism([[0, -0.087], [w, 0], [0, 0.087], [-w, 0]], 0.04, k % 2 ? c.d.paint : c.d.paint2);
+      c.flat.push(moved(turnedY(g, a), Math.sin(a) * 0.42, 0.405, Math.cos(a) * 0.42));
+    }
+  };
+
+  // Twisted bindings alongside the travelling stripe. Each slanted strand rises
+  // from the dark groove to a worn edge. Keep the stripe's entire face clear.
+  const binding = (c, y) => {
+    const g = { verts: [], faces: [], lines: [] }, n = 24 + 4 * (c.ornament & 3);
+    const colors = [hexToRgb("#56311d"), hexToRgb(c.ornament & 4 ? "#d7aa64" : "#c2894e"), hexToRgb("#f0d499")];
+    for (let k = 0; k < n; k++) {
+      const base = g.verts.length / 3;
+      for (const s of [-1, 1]) for (let j = 0; j < 4; j++) {
+        const a = (k + j / 3 + s * 0.28) * Math.PI * 2 / n, r = j === 0 || j === 3 ? 0.39 : 0.409;
+        g.verts.push(Math.sin(a) * r, y + s * 0.029, Math.cos(a) * r);
+      }
+      for (let j = 0; j < 3; j++) {
+        const i = base + j;
+        g.faces.push({ i: [i, i + 1, i + 5, i + 4], color: colors[j] });
+      }
+    }
+    c.flat.push(g);
+  };
+
   // A carved band round the pole at y, painted between dark rims, beaded with bone studs when `studs`.
   // Keep its facets at every detail so the shared traveling glow sits on the painted stripe.
   const band = (c, y) => {
     const d = c.d;
+    if (c.ornament !== undefined && !lite()) binding(c, y + 0.074);
     const profile = bare() ? [[R + 0.03, 0], [R + 0.03, 0.1]] : lite() ? [[R * 0.98, 0], [R + 0.03, 0.012], [R + 0.03, 0.088], [R * 0.98, 0.1]]
       : [[R * 0.98, 0], [R + 0.03, 0.012], [R + 0.03, 0.028], [R + 0.022, 0.03], [R + 0.022, 0.07], [R + 0.03, 0.072], [R + 0.03, 0.088], [R * 0.98, 0.1]];
     c.round.push(moved(turn(profile, RING_SEGMENTS, (t) => lite() ? t < 0.2 || t > 0.8 ? d.dk : d.paint : t < 0.3 || t > 0.7 ? d.dk : d.paint), 0, y - 0.05, 0));
@@ -440,22 +687,71 @@
   };
   const ringSector = variants((i) => ringSectorOf(layout(i)));
 
+  // Warm the pigments with a little of the underlying timber. Leave the original glow colours intact.
+  const stain = (g) => {
+    const palette = new Map();
+    for (const face of g.faces) {
+      const [r, green, b] = face.color, key = (r << 16) | (green << 8) | b;
+      let color = palette.get(key);
+      if (!color) {
+        const value = 0.3 * r + 0.56 * green + 0.14 * b;
+        const base = [r * 0.84 + value * 0.21, green * 0.8 + value * 0.19, b * 0.78 + value * 0.15];
+        color = base.map(channel => Math.min(255, Math.round(channel)));
+        palette.set(key, color);
+      }
+      face.color = color;
+    }
+  };
+
+  // Turn the shaft down under the bindings and darken the shoulders beneath
+  // the bands. A lighter strip down the spine sets off the unlit inscription.
+  const shaft = (L) => {
+    const d = L.design, profile = [[0, 0.05], [R, 0.05]], colors = [d.dk];
+    for (const f of L.faces) {
+      const y = f.y - f.h / 2;
+      profile.push([R - 0.009, y], [R, y + 0.09], [R, y + f.h - 0.12]);
+      colors.push(d.dk, d.dk, d.wood);
+    }
+    profile.push([R - 0.008, L.top], [0, L.top]);
+    colors.push(d.dk, d.dk);
+    const g = models.lathe({ profile, segments: 20, color: t => colors[Math.round(t * colors.length)] });
+    const pale = hexToRgb(d.lt);
+    for (let k = 3; k < colors.length; k += 3) {
+      g.faces[20 * k + 14].color = g.faces[20 * k + 15].color = pale;
+    }
+    return g;
+  };
+
   // A totem's carving at its layout L: the wood, stone, paint and board of the totem whose name board reads `word`,
   // its foot stones drawn from `seed`. See the header for `opts`.
   const carve = (L, word, seed, opts = {}) => {
-    const d = L.design, c = { d, round: [], flat: [], eyes: L.eyes };
+    const d = L.design, c = { d, round: [], flat: [], eyes: L.eyes, ornament: opts.ornament };
     DETAIL = opts.detail || 1;
     try {
       c.eyes.length = 0;
-      c.round.push(bare() ? moved(turn([[R, 0], [R, L.top - 0.05], [0, L.top - 0.05]], 6, d.wood), 0, 0.05, 0) : log(0, 0.05, 0, 0, L.top, 0, R, d.wood));
+      if (opts.ornament !== undefined && !lite()) {
+        c.round.push(shaft(L));
+        c.flat.push(...inscription(L, word, false, true));
+      } else c.round.push(bare() ? moved(turn([[R, 0], [R, L.top - 0.05], [0, L.top - 0.05]], 6, d.wood), 0, 0.05, 0) : log(0, 0.05, 0, 0, L.top, 0, R, d.wood));
       // The cap over the end grain.
       c.round.push(moved(turn([[R * 1.02, 0], [R * 0.95, 0.08], [R * 0.6, 0.16], [0, 0.2]], sg(14), d.dk), 0, L.top - 0.02, 0));
       CREST[d.crest](c, L.top);
+      const hash = opts.ornament;
+      if (hash !== undefined) {
+        c.pigments = new Map();
+        plumes(c, L.top, hash);
+        if (!bare()) ferrule(c, hash >>> 6);
+        if (!lite()) {
+          seal(c, L.top, word);
+          binding(c, L.top - 0.018);
+        }
+      }
       L.faces.forEach((f, k) => {
+        if (hash !== undefined) c.pattern = hash >>> (7 + k * 5) & 31;
         if (k) band(c, f.y - f.h / 2);
         if (!bare()) FACES[f.kind](c, f);
         else {
-          c.round.push(mask(f, f.kind === "gorilla" ? d.dk : f.kind === "bird" || f.kind === "owl" || f.kind === "sun" ? d.lt : d.wood));
+          c.round.push(mask(c, f, f.kind === "gorilla" ? d.dk : f.kind === "bird" || f.kind === "owl" || f.kind === "sun" ? d.lt : d.wood));
           // Each kind's eyes where its full carving puts them, so their fires stand in the same sockets at any detail.
           const [ex, dy, r, flame, dz] = BARE_EYES[f.kind];
           for (const sx of [-1, 1]) {
@@ -463,6 +759,13 @@
             c.flat.push(box({ w: r * 1.5, h: r * 1.1, d: r, color: BONE, offset: { x, y, z: z + r * 0.4 } }));
             c.eyes.push([x, y, z + r * 0.8, flame]);
           }
+        }
+        if (hash !== undefined) {
+          if (f.kind !== "sun") {
+            flank(c, f);
+            if (!lite()) drops(c, f);
+          }
+          if (!bare()) inlay(c, f, word, L.faces.length - 1 - k);
         }
       });
       band(c, FOOT - 0.05);
@@ -474,7 +777,8 @@
         const highlights = { verts: [], faces: [], lines: [], smooth: true, castShadow: false, depthOffset: true, surfaceOverlay: true };
         const remap = new Map();
         for (const f of geo.faces) {
-          if (!colors.some((c) => c[0] === f.color[0] && c[1] === f.color[1] && c[2] === f.color[2])) continue;
+          const color = c.pigments?.get(f.color) || f.color;
+          if (!colors.some((c) => c[0] === color[0] && c[1] === color[1] && c[2] === color[2])) continue;
           const y = f.i.reduce((sum, k) => sum + geo.verts[k * 3 + 1], 0) / f.i.length;
           if (Math.abs(y - (FOOT - 0.05) * L.s) < 0.055 * L.s || L.rings.some((at) => Math.abs(y - at) < 0.055 * L.s)) continue;
           const indices = f.i.map((k) => {
@@ -486,10 +790,11 @@
             }
             return j;
           });
-          highlights.faces.push({ ...f, i: indices, emissive: 1 });
+          highlights.faces.push({ ...f, color, i: indices, emissive: 1 });
         }
         geo.featureHighlights = highlights;
       }
+      if (hash !== undefined) stain(geo);
       for (const e of c.eyes) { e[0] *= L.w; e[1] *= L.s; e[2] *= L.w; e[3] *= L.w; }
       // The name board, standing on its pegs in front of the stones.
       if (opts.board !== false) flatInto(geo, moved(merge(opts.board || postSign(word, 0.32, 0.18)), 0, 0, 0.15 + 0.85 * L.w));
@@ -510,15 +815,28 @@
   const featureHighlights = (i) => body(i).featureHighlights;
 
   // The runes read the word's letters, X as the KS it sounds, anything without a rune (a digit) left out.
-  const glyphsOf = (L, word) => {
+  const inscription = (L, word, lit, island) => {
     const runes = [...word.toUpperCase().replace(/X/g, "KS").replace(/[^A-Z]/g, "")], parts = [];
     const from = 0.8, to = L.top - 0.95, height = L.faces.length > 3 ? 0.34 : 0.28;
-    const step = Math.min(height * 1.35, (to - from) / runes.length), h = Math.min(height, step / 1.25);
-    const first = (from + to) / 2 + step * (runes.length - 1) / 2;
-    // The runes read down the back and both sides, sunk to stand a few millimetres proud of the round.
-    for (const turnY of [Math.PI / 2, Math.PI, -Math.PI / 2]) runes.forEach((ch, k) => {
-      parts.push(turnedY(moved(merge(bifrostGate.runeWord(ch, h, CUT)), 0, first - k * step, R - h * 0.08), turnY));
-    });
+    const turns = lit ? [Math.PI / 2, Math.PI, -Math.PI / 2] : [Math.PI];
+    // On Merge Rock the seal occupies the top panel. Keep complete letters
+    // between the bindings below it and fit the lit relief to the same cuts.
+    const panels = island ? L.faces.length - 1 : 1;
+    for (let i = 0; i < panels; i++) {
+      const start = Math.floor(i * runes.length / panels), end = Math.floor((i + 1) * runes.length / panels);
+      if (start === end) continue;
+      const f = L.faces[panels - 1 - i], mid = island ? f.y + 0.026 : (from + to) / 2;
+      const step = Math.min(height * 1.35, (island ? f.h - 0.24 : to - from) / (end - start)), h = Math.min(height, step / 1.25);
+      const first = mid + step * (end - start - 1) / 2;
+      for (const turnY of turns) for (let k = start; k < end; k++) {
+        const rune = merge(bifrostGate.runeWord(runes[k], h, CUT, lit ? 1 : 0));
+        parts.push(turnedY(moved(rune, 0, first - (k - start) * step, R - h * (lit ? 0.08 : 0.096)), turnY));
+      }
+    }
+    return parts;
+  };
+  const glyphsOf = (L, word, island = false) => {
+    const parts = inscription(L, word, true, island);
     // An ember in each Ooga's throat.
     for (const f of L.faces) if (f.kind === "ooga") parts.push(moved(prism(oval(0.07, 0.028, 10), 0.006, EMBER, 1), 0, f.y - 0.265, surf(f, 0, f.y - 0.25) + 0.02));
     // Core's coin is stamped ₿ on both faces.

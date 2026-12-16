@@ -63404,14 +63404,15 @@ const unitChecks = async () => {
   if (!UNIT_PART || UNIT_PART.includes("source")) await sourceChecks();
   const canvasStub = () => ({
     width: 0, height: 0,
-    getContext: () => ({
-      canvas: null, fillRect() {}, strokeRect() {}, clearRect() {}, drawImage() {}, save() {}, restore() {},
+    getContext() { return {
+      canvas: this, fillRect() {}, strokeRect() {}, clearRect() {}, drawImage() {}, save() {}, restore() {},
       setTransform() {}, translate() {}, scale() {}, beginPath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {},
-      closePath() {}, fill() {}, stroke() {}, arc() {}, rect() {}, clip() {},
-      measureText: () => ({ width: 0 }), fillText() {}, strokeText() {}, createLinearGradient: () => ({ addColorStop() {} }),
+      closePath() {}, fill() {}, stroke() {}, arc() {}, ellipse() {}, rect() {}, clip() {},
+      measureText: () => ({ width: 0 }), fillText() {}, strokeText() {},
+      createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }),
       getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(Math.max(1, w * h * 4)), width: w, height: h }),
       putImageData() {}, createImageData: (w, h) => ({ data: new Uint8ClampedArray(Math.max(1, w * h * 4)), width: w, height: h })
-    })
+    }; }
   });
   const el = () => ({
     style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
@@ -63423,6 +63424,7 @@ const unitChecks = async () => {
   });
   globalThis.window = globalThis;
   globalThis.self = globalThis;
+  globalThis.Path2D = class { moveTo() {} lineTo() {} };
   globalThis.document = {
     createElement: (tag) => (tag === "canvas" ? Object.assign(el(), canvasStub()) : el()),
     createElementNS: () => el(),

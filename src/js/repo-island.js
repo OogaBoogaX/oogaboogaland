@@ -61,13 +61,15 @@
     const M = BL.repoIslandModels, D = BL.repoIslandData, P = M.plan(), spot = M.spot(island), feed = BL.repoFeed;
     const rock = M.rockSteps(), bridge = M.bridge(), signs = M.signs();
     const group = createNode({ position: { x: spot.x, y: spot.y, z: spot.z }, sightHidden: true }), spin = createNode({ sightHidden: true });
-    const soil = createNode({ geometry: rock.soil, sightHidden: true, sightSolid: true }), lip = createNode({ geometry: rock.lip, sightHidden: true });
+    // Canvas 2D paints faces individually and cannot project the WebGL stone atlas.
+    const canvas = renderer.kind !== "webgl2";
+    const surface = g => canvas ? { ...g, imageSurface: null } : g;
+    const soil = createNode({ geometry: surface(rock.soil), sightHidden: true, sightSolid: true }), lip = createNode({ geometry: surface(rock.lip), sightHidden: true });
     const pavement = createNode({ geometry: rock.pavement, sightHidden: true }), crystals = createNode({ geometry: rock.crystals, sightHidden: true });
     const crystalBase = createNode({ geometry: rock.crystalBase, sightHidden: true }), carpet = createNode({ geometry: rock.carpet, sightHidden: true });
     const stone = createNode({ geometry: bridge.stone, sightHidden: true, sightSolid: true, noPass: true }), glass = createNode({ geometry: bridge.glass, glow: 0, sightHidden: true });
     const boards = createNode({ geometry: signs.geometry, sightHidden: true });
     // Canvas 2D sorts every face it draws each frame: it gets the island and its bridge, without the signs or totems.
-    const canvas = renderer.kind !== "webgl2";
     addChild(group, spin, stone, glass);
     addChild(spin, soil, lip);
     if (!canvas) addChild(spin, boards, pavement, crystalBase, carpet, crystals);
