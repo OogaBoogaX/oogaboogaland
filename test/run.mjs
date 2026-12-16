@@ -49471,7 +49471,8 @@ const pokerEveningChecks = (BL) => {
     const bar = P.HALL_SLOTS * 8;
     hallLights.set(P.CLUB_LIGHTS, bar);
     const setup = { BL, hallLights, galleryLights, renderOpts, salon: -1, elapsed: 0, calm: true,
-      camera: { position: { x: -6, y: floor + 3, z: 27 }, target: { x: -6, y: floor + 3, z: 38 } },
+      // This view is within 20 m of both drifting ember lights in the new layout.
+      camera: { position: { x: -1, y: floor + 3, z: 19 }, target: { x: -1, y: floor + 3, z: 30 } },
       avatar: { root: { position: { x: -6, y: floor, z: 27 } }, baseY: 0 },
       inLowerCore: true, inGalleries: () => true,
       basement: { ocean: { dim: 1 }, air: (eye, time, calm, bank, offset) => heat(eye, time, bank, offset, floor) } };
