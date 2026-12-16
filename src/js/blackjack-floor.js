@@ -49,24 +49,93 @@
     }
     return M.merge(...lines);
   };
-  const wayfinder = lite => {
-    // Hung from the rib crossing the entrance aisle. Both arrows point west in room space.
-    const x = 7.35, y = 4.3, z = 18, parts = [];
-    for (const dx of [-2.55, 2.55]) parts.push(M.beam(dx, .86, 0, dx, BL.pokerVault.surfaceAt(x + dx, lite) - y, 0, .035, "#aa864c"));
-    parts.push(M.box({ w: 6.3, h: 1.72, d: .15, color: "#bc975a" }));
-    for (const side of [1, -1]) {
-      const arrow = -side, ax = arrow * 2.4;
-      const face = [M.box({ w: 6.18, h: 1.60, d: .035, color: "#143c38", offset: { x: 0, y: 0, z: .084 } }),
-        wave(-arrow * 2.48, 0, .13, .63),
-        M.beam(ax - .35, 0, .14, ax + .35, 0, .14, .085, "#f4d591", .52)];
-      for (const dy of [-.24, .24]) face.push(M.beam(ax + arrow * .35, 0, .14, ax, dy, .14, .085, "#f4d591", .52));
-      for (const [word, cell, top] of [["WATERFRONT", .077, .55], ["BLACKJACK", .115, .02]]) {
-        const letters = BL.poolModels.carve(word, { cell, joined: true, color: "#fff1c9", emissive: .65 });
-        face.push(M.moved(letters.geometry, -letters.width / 2 + cell, top, .01));
-      }
-      parts.push(M.turnedY(M.merge(...face), side === 1 ? 0 : Math.PI));
+  // The Cashier and Terrace signs' enamel and gilt, with one inscription shared by both sides.
+  const waterfrontFace = M.cached(() => {
+    if (typeof CanvasRenderingContext2D === "undefined") {
+      const line = (word, cell, top) => {
+        const letters = BL.poolModels.carve(word, { cell, joined: true, color: "#ffe5ae", emissive: .76 });
+        return M.moved(letters.geometry, cell - letters.width / 2, top, -.12);
+      };
+      return M.merge(line("WATERFRONT", .075, .51), line("BLACKJACK", .105, -.015));
     }
-    return S.createNode({ geometry: M.merge(...parts), position: { x, y, z } });
+    const canvas = document.createElement("canvas");
+    canvas.width = 1024; canvas.height = 336;
+    const c = canvas.getContext("2d"), enamel = c.createLinearGradient(0, 0, 0, 336);
+    enamel.addColorStop(0, "#123338"); enamel.addColorStop(.32, "#204a48");
+    enamel.addColorStop(.77, "#071c21"); enamel.addColorStop(1, "#123338");
+    c.fillStyle = enamel; c.fillRect(0, 0, 1024, 336);
+    c.strokeStyle = "#dfb56c"; c.lineWidth = 4;
+    c.beginPath(); c.moveTo(44, 8);
+    for (const [x, y] of [[980, 8], [1016, 44], [1016, 292], [980, 328], [44, 328], [8, 292], [8, 44]]) c.lineTo(x, y);
+    c.closePath(); c.stroke();
+    for (const x of [88, 936]) {
+      c.fillStyle = "#dfb56c"; c.fillRect(x - 47, 85, 94, 4);
+      c.fillStyle = "#ffe5ae"; c.beginPath(); c.moveTo(x, 72); c.lineTo(x + 11, 87);
+      c.lineTo(x, 102); c.lineTo(x - 11, 87); c.fill();
+    }
+    const line = (word, y, width, height, gap) => {
+      c.font = "bold 180px Georgia,serif";
+      const metrics = c.measureText(word), widths = Array.from(word, ch => c.measureText(ch).width);
+      const span = widths.reduce((a, b) => a + b) + gap * (word.length - 1);
+      const cap = metrics.actualBoundingBoxAscent, full = cap + metrics.actualBoundingBoxDescent;
+      const gilt = c.createLinearGradient(0, 0, 0, full);
+      gilt.addColorStop(0, "#fff9d9"); gilt.addColorStop(.46, "#ffe2a0");
+      gilt.addColorStop(.52, "#e7ad54"); gilt.addColorStop(1, "#ffdc8a");
+      c.save(); c.translate(512 - width / 2, y);
+      c.scale(width / span, height / full);
+      let x = 0;
+      for (let i = 0; i < word.length; i++) {
+        c.fillStyle = "#040e10"; c.fillText(word[i], x, cap + 6);
+        c.fillStyle = gilt; c.fillText(word[i], x, cap);
+        x += widths[i] + gap;
+      }
+      c.restore();
+    };
+    line("WATERFRONT", 47, 700, 80, 33);
+    line("BLACKJACK", 161, 934, 124, 9);
+    const g = M.panel({ w: 4, h: 1.3125, tilesX: 1, tilesY: 1, color: "#ffffff", emissive: .93 });
+    g.imageSurface = { canvas, rect: [-2, -.65625, 4, 1.3125], smooth: true, version: 1 };
+    g.castShadow = false; g.fogPierce = 1;
+    return g;
+  });
+  const wayfinder = lite => {
+    // Keep the entrance sightline and the original 6.3 m span, including the stepped brass ends.
+    const x = 7.35, y = 4.3, z = 18, parts = [], brass = "#b78b4e", gilt = "#ffdb88";
+    const band = (w, h, cut, d, color, glow) => parts.push(M.prism([[-w + cut, -h], [w - cut, -h],
+      [w, cut - h], [w, h - cut], [w - cut, h], [cut - w, h], [-w, h - cut], [-w, cut - h]], d, color, glow));
+    band(3.03, .86, .34, .15, "#533527", .35);
+    band(3, .83, .32, .18, brass, .54);
+    band(2.95, .78, .29, .20, gilt, .7);
+    band(2.92, .75, .27, .22, "#123338", .49);
+    for (const s of [-1, 1]) {
+      const dx = s * 2.55;
+      parts.push(M.beam(dx, .86, 0, dx, BL.pokerVault.surfaceAt(x + dx, lite) - y, 0, .035, brass),
+        M.box({ w: .18, h: .085, d: .18, color: brass, emissive: .44, offset: { x: dx, y: .89, z: 0 } }));
+      for (let i = -2; i <= 2; i++) {
+        const w = .2 - .045 * Math.abs(i);
+        parts.push(M.box({ w, h: .078, d: .12, color: i % 2 ? brass : gilt, emissive: .57,
+          offset: { x: s * (2.95 + w / 2), y: i * .11, z: 0 } }));
+      }
+      // The arrow stays at the west end in room space. Only the lettering turns on the reverse.
+      const faceZ = s * .14;
+      parts.push(wave(2.47, 0, faceZ, .5), M.beam(-2.77, 0, faceZ, -2.16, 0, faceZ, .09, "#ffe5ae", .8));
+      for (const k of [-1, 1]) {
+        parts.push(M.beam(-2.77, 0, faceZ, -2.51, k * .22, faceZ, .09, "#ffe5ae", .8),
+          M.moved(M.turnedX(M.torus(.415, .022, gilt, .7, 32, 5), Math.PI / 2), k * 2.47, 0, faceZ));
+        for (const dy of [-.565, .565]) parts.push(M.moved(M.turnedZ(M.box({ w: .089, h: .089, d: .04,
+          color: "#5ce2ce", emissive: .86 }), Math.PI / 4), k * 2.47, dy, s * .125));
+      }
+    }
+    const frame = M.merge(...parts);
+    frame.tintedMetal = .46; frame.castShadow = false;
+    const root = S.createNode({ geometry: BL.pokerMarble.staticMesh(frame), position: { x, y, z } });
+    for (const side of [-1, 1]) {
+      const face = S.createNode({ geometry: waterfrontFace(), position: { x: 0, y: 0, z: side * .116 } });
+      face.rotation.y = side === 1 ? 0 : Math.PI;
+      face.depthBias = -1.4;
+      S.addChild(root, face);
+    }
+    return root;
   };
   // The dealer's float: a recess cut into the felt, `rows` rounded rows a colour, the chips lying in it on their edges, each
   // row as long as the bank holds of it, the lowest colour at the right. `x`, `z` its middle.
