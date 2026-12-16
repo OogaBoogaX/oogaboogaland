@@ -564,7 +564,7 @@
       groundPlane: false, groundX: 0, groundZ: 0, groundY: 0,
       route: null, routeIndex: 0, idleFor: 1 + Math.random() * 2, gaitFor: 0, beat: 0,
       pace: null, driven: false, walkStyle: "knuckle", inX: 0, inZ: 0, inRun: false,
-      vy: 0, air: false, jumps: 0, revealFor: 0, pound: 0, chewing: 0, biped: false, lounge: "", hipHeight: HIP,
+      vy: 0, air: false, jumps: 0, revealFor: 0, pound: 0, chewing: 0, biped: false, uprightRun: false, lounge: "", hipHeight: HIP,
       poundCharge: 0, takeoff: 0, landing: 0, crouch: 0, roll: 0, rollBlend: 0, rollAngle: 0, rollTarget: 0, rollSide: 0,
       smash: false, dragging: false, hugging: false, headYaw: 0, headPitch: 0, throwProgress: 0, hipOffsetZ: 0, sideAngle: 0, swim: 0, swimBlend: 0,
       climb: 0, climbBlend: 0, climbPose: NaN, climbStride: 0, climbDirection: 0, climbSide: 0,
@@ -1333,6 +1333,8 @@
         && !state.beat && !state.pound && groundPlaneAt(px, py, pz, facing, state, motion));
       state.gait = state.beat > 0 ? "beat" : state.biped ? "upright" : state.speed <= 0.01 ? "idle"
         : motion && motion.walkGait ? motion.walkGait : state.speed > (state.gait === "gallop" ? 1.5 : 1.9) ? "gallop" : "knuckle";
+      // The driver shares one upright gait. Only use the walking animation at walking pace.
+      state.uprightRun = state.gait === "upright" && state.speed > 0.01 && motion?.walkGait === "gallop";
       pose(Math.max(0, dt));
       measureBody();
       // The controller supplies the whole rig's support offset; limbs never correct it.
