@@ -40,7 +40,7 @@
     return (geometry, min, max) => {
       const paper = atlas();
       geometry.imageSurface = {
-        canvas: paper.canvas, atlas: true, atlasMin: min, atlasMax: max, rect: [0, 0, 1, 1],
+        canvas: paper.canvas, atlas: true, sharedAtlas: true, atlasMin: min, atlasMax: max, rect: [0, 0, 1, 1],
         get version() { return paper.version; }
       };
     };

@@ -4415,7 +4415,13 @@
     BL.pokerModels.setLite(ctx.renderer.kind === "canvas2d");
     // The chip pool's bounds sweep every amount: worked out here, a slice at a time, before any table's chips are made.
     yield* BL.pokerChips.limitsSteps({ budget: BL.buildTasks.SLICE_MS, until: 0, work: 0 });
-    preparedBasement=yield* BL.pokerBasement.buildSteps(ctx.renderer);
+    // The lower floors supply seats and collision from the start. On touch devices keep their
+    // upload list on the visit instead of filling GPU memory with both galleries at the door.
+    const defer = ctx.renderer.kind === "webgl2" && matchMedia("(pointer: coarse)").matches;
+    const pending = defer ? [] : null;
+    preparedBasement=yield* BL.pokerBasement.buildSteps(defer ?
+      { kind: ctx.renderer.kind, prepareGeometry: g => pending.push(g) } : ctx.renderer);
+    preparedBasement.pendingUploads = pending;
     preparedTreasury=yield* BL.pokerTreasury.buildSteps(ctx.renderer);
     // The crossing's beam fans, which the hall shows from its first frame, painted here rather than as they are first drawn.
     yield* BL.pokerCrossingModels.prepareSteps({ budget: BL.buildTasks.SLICE_MS, until: 0, work: 0 });
@@ -5573,6 +5579,17 @@
     treasury.glacier.submerged.visible=vaultView;
     galleryLifts.root.visible=!vaultView;
     basement.visible=inLowerCore && room.building.visible;
+    // Warm through the approach and ride. A direct arrival or a skipped ride needs no queue:
+    // the renderer uploads visible meshes on demand, including the ocean seen from the vault.
+    const pending = basement.pendingUploads;
+    if (pending && salon < 0) {
+      if (inLowerCore) basement.pendingUploads = null;
+      else if (galleryLifts.moving || BL.pokerGalleryLifts.inBank(pos.x,pos.z)) {
+        const until = performance.now() + 2;
+        while (pending.length && performance.now() < until) renderer.prepareGeometry(pending.pop());
+        if (!pending.length) basement.pendingUploads = null;
+      }
+    }
     // The casino's recessed transaction well projects past the rear glass.
     // Its packet clock still drives the ceiling while the eye is downstairs.
     const galleryView=inLowerCore && inGalleries(camera.position.x,camera.position.y,camera.position.z);

@@ -40276,6 +40276,27 @@ const pokerTrip = (() => {
 // frame (the sky pass's stars with it, through the options' `starMatrix`) with the camera reaching it; leaving disposes
 // the rig and a new visit stands one.
 const pokerGloss = { name: "poker gloss floor", why: "rule: the glass walls stand once and leave with the visit; the polished floor mirrors the room on WebGL, its gloss sheet once on the graph, gone after leaving, back once on return, and the arrival mirror still captures beside it; the night over the glass vault turns, its rig once on the graph, disposed on leaving and once again on return", run: async b => {
+  const textures = await b.evaluate(`(() => {
+    const R = __ooga.renderer, S = BL.scene, root = S.createNode(), camera = S.createCamera();
+    const paint = BL.pokerMarble.mineralAtlas(() => BL.pokerIceMap, 16);
+    const slabs = [-1, 1].map(x => {
+      const g = BL.models.box({ color: "#ffffff" });
+      paint(g, [-.5,-.5,-.5], [.5,.5,.5]);
+      const n = S.createNode({ geometry: g, position: { x, y: 1, z: 0 } });
+      S.addChild(root, n); return n;
+    });
+    const before = R.stats.imageTextures;
+    R.render(root, camera);
+    const both = R.stats.imageTextures - before;
+    for (const n of slabs) { S.removeChild(root, n); R.releaseGeometry(n.geometry); }
+    const released = R.stats.imageTextures - before;
+    S.addChild(root, slabs[1]); R.render(root, camera);
+    const rebuilt = R.stats.imageTextures - before;
+    R.releaseGeometry(slabs[1].geometry);
+    return { both, released, rebuilt, end: R.stats.imageTextures - before };
+  })()`);
+  record("regression: casino slabs share one GPU texture and can draw again after its owner leaves",
+    textures.both === 1 && !textures.released && textures.rebuilt === 1 && !textures.end, JSON.stringify(textures));
   const count = `(() => { const g = BL.scenes.poker.debug.poker.room.floor.gloss, stack = [BL.scenes.poker.root]; let n = 0; while (stack.length) { const x = stack.pop(); if (g && x.geometry === g.geometry) n++; for (const c of x.children) stack.push(c); } return n; })()`;
   // Rigs on the graph: nodes drawing the shared star field of either sky (full or sparse), one per rig.
   const rigs = `(() => { const BM = BL.bifrostModels, a = BM.sky(0).stars, z = BM.sky(1).stars, stack = [BL.scenes.poker.root]; let n = 0; while (stack.length) { const x = stack.pop(); if (x.geometry === a || x.geometry === z) n++; for (const c of x.children) stack.push(c); } return n; })()`;
@@ -44718,6 +44739,12 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
 } };
 scene("poker", { opts: PHONE_SIZE, steps: [pokerEraHudStep] });
 scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-move", "#joy-look"] }), { name: "poker phone actions", why: "rule: seated touch players can read private cards and access legal actions without horizontal overflow", run: async b => {
+  const gallery = await b.evaluate(`(() => {
+    const floor = BL.scenes.poker.debug.poker.terrace.root.children.find(n => n.quantum);
+    const resident = new Set(__ooga.renderer.geometryRecords());
+    return { hidden: !floor.visible, waiting: floor.pendingUploads?.some(g => !resident.has(g)) };
+  })()`);
+  record("regression: a phone entering the casino leaves hidden gallery uploads for the lift", gallery.hidden && gallery.waiting, JSON.stringify(gallery));
   await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
   for (const [width,height] of [[844,390],[390,844]]) {
     await b.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
@@ -62669,6 +62696,34 @@ const pokerDealChecks = (BL) => {
   }
 };
 const pokerRoomChecks = async (BL) => {
+  // Reopen from storage without dispatching pagehide or visibilitychange, as after an abrupt tab restart.
+  {
+    const source = readFileSync(join(root, "src/js/visit-spot.js"), "utf8");
+    let saved = null, writes = 0, timer = 0;
+    const pending = new Map(), storage = { getItem: () => saved, setItem(key, value) { saved = value; writes++; } };
+    const open = () => {
+      const window = { localStorage: storage, addEventListener() {},
+        setTimeout(fn) { pending.set(++timer, fn); return timer; }, clearTimeout(id) { pending.delete(id); } };
+      runInNewContext(source, { window, document: { addEventListener() {} }, location: { search: "" }, URLSearchParams });
+      return window.BL.visitSpot;
+    };
+    const visit = open(), rootNode = { position: { x: 3.8, y: 1, z: 31.9 }, rotation: { y: 1.2 } };
+    const cave = { root: rootNode, camp: {}, baseY: 1, hop: 0, hopV: 0 };
+    visit.note("poker", "", cave);
+    rootNode.position.z = 22;
+    visit.note("poker", "", cave);
+    const once = pending.size === 1 && writes === 0;
+    cave.camp.seat = {}; rootNode.position.z = 18;
+    visit.note("poker", "", cave);
+    for (const save of [...pending.values()]) save();
+    const spot = open().take("poker");
+    cave.camp.seat = null; rootNode.position.z = 22;
+    visit.note("poker", "", cave);
+    const idle = pending.size === 0;
+    rootNode.position.x = 4; visit.note("poker", "", cave); visit.clear();
+    record("regression: an abrupt casino restart keeps the latest free feet and heading, with no idle or departed timer",
+      once && writes === 1 && spot?.x === 3.8 && spot.y === 0 && spot.z === 22 && spot.yaw === 1.2 && idle && !pending.size, JSON.stringify(spot));
+  }
   pokerChecks(BL);
   await pokerSmokeChecks(BL);
   pokerMarbleChecks(BL);
