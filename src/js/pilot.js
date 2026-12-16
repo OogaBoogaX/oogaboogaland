@@ -3986,6 +3986,7 @@
     // the same Ooga, which stands where it is. The character's own camera, its view and carry or combat, is kept once, as
     // the first look begins; looking from one place to another keeps that first one. A movement (or any other camera
     // input, or Escape) ends the look and gives it all back, and the movement goes on to the Ooga in that same frame.
+    // A scene may keep a look through a drag by turning it instead (`turnLook`).
     const posePlace = () => ({
       position: [0, 0, 0], target: [0, 0, 0], up: [0, 1, 0], fov: 0, orthoMix: 0, orthoHeight: 0, mode: "", closeWanted: false,
       combat: false, birdsEyeNorthUp: false, character: "", orbit: [0, 0, 0, 0, 0, 0], shoulderSide: 0, closeMix: 0, ads: 0,
@@ -4018,6 +4019,16 @@
       lookPose.orthoMix = lookPose.orthoHeight = 0;
       restoredPose = lookPose;
       update(0);
+    };
+    // Turn a held look round its own target, at the rates a drag turns the orbit; the look goes on. `minPitch`, `maxPitch`
+    // bound its height.
+    const turnLook = (dx, dy, minPitch, maxPitch) => {
+      if (!looking()) return;
+      const p = lookPose.position, t = lookPose.target, x = p[0] - t[0], y = p[1] - t[1], z = p[2] - t[2], dist = Math.hypot(x, y, z);
+      const yaw = Math.atan2(x, z) - dx * 4e-3, pitch = clamp(Math.asin(y / dist) + dy * 3.5e-3, minPitch, maxPitch);
+      p[0] = t[0] + Math.sin(yaw) * Math.cos(pitch) * dist;
+      p[1] = t[1] + Math.sin(pitch) * dist;
+      p[2] = t[2] + Math.cos(yaw) * Math.cos(pitch) * dist;
     };
     const endLook = () => {
       if (!looking()) return;
@@ -4269,7 +4280,7 @@
       get shoulderEntryMix() { return aimMix; },
       // The view being kept: "first-person", "shoulder", "birds-eye", "orbit", or "detached" with nobody driven.
       get view() { return viewMode(); },
-      bind, setActive, setButtonsHeld, refreshCombat, viewState, adopt, readInput, update, syncHeadVisibility, setViewFrame, onSettle, judgeHead, turnToward, goPreset, look, endLook, get looking() { return looking(); }, resetCamera, freeCursor, navigate, travelRefusal, travel, transformView, tiltView, framePoint, releaseFrame, enterClose, exitClose, possess, release, escape, action, modeAction, weaponAction, weaponMode, showAct, suspend, resume, dispose, get player() {
+      bind, setActive, setButtonsHeld, refreshCombat, viewState, adopt, readInput, update, syncHeadVisibility, setViewFrame, onSettle, judgeHead, turnToward, goPreset, look, turnLook, endLook, get looking() { return looking(); }, resetCamera, freeCursor, navigate, travelRefusal, travel, transformView, tiltView, framePoint, releaseFrame, enterClose, exitClose, possess, release, escape, action, modeAction, weaponAction, weaponMode, showAct, suspend, resume, dispose, get player() {
       return player();
     }, get assistedTarget() {
       if (birdsEye() && assistedTargetActive) return assistedTargetHit;

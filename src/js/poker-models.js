@@ -665,8 +665,8 @@
       const ux = at(b, 0) - at(a, 0), uy = at(b, 1) - at(a, 1), uz = at(b, 2) - at(a, 2), wx = at(d, 0) - at(a, 0), wy = at(d, 1) - at(a, 1), wz = at(d, 2) - at(a, 2);
       const t = k / segments * Math.PI * 2, ox = at(a, 0) - A * Math.cos(t) / SX, oy = at(a, 1) - y, oz = at(a, 2) - B * Math.sin(t) / SZ;
       const dot = (uy * wz - uz * wy) * ox + (uz * wx - ux * wz) * oy + (ux * wy - uy * wx) * oz;
-      // Gilt keys fold over the rail without raising the playing surface.
-      const key = k % 7 === 0 && (j === 1 || (!simple && j >= 2 && j <= 4));
+      // Gilt keys fold over the High Rollers rails without raising the playing surface; a numbered table's is plain.
+      const key = !number && k % 7 === 0 && (j === 1 || (!simple && j >= 2 && j <= 4));
       const trim = !simple && j === 1;
       M.face(geo, dot < 0 ? [a, d, c, b] : [a, b, c, d], key ? thread : trim ? welt : rgb, { emissive: key || trim ? .42 : 0 });
     }
@@ -679,7 +679,7 @@
         return M.pushVert(geo,(A*c+c*d/A)/SX,y,(B*s+s*d/B)/SZ);
       };
       for (let i=0;i<112;i++) {
-        if (i%14===0) continue;
+        if (!number && i%14===0) continue;
         const t=i*Math.PI/56;
         for (const dir of [-1,1]) {
           const a=y-dir*.024,b=y+dir*.024;
@@ -712,25 +712,13 @@
   // The board's five card spots outlined on the felt in the pinstripe's gold: a thin frame SLOT_PAD outside each card,
   // SLOT_LINE wide and lying flat at the pinstripe's height, so a card dealt there lies framed by it.
   const SLOT_PAD = 0.012, SLOT_LINE = 0.008;
-  // Recessed brass wells along the dealer's end, outside the active card area.
-  const wells = () => {
-    const parts = [];
-    for (const sign of [-1,1]) {
-      const t=-Math.PI/2+sign*.66, x=RAIL_A*Math.cos(t),z=RAIL_B*Math.sin(t);
-      parts.push(M.moved(M.lathe({segments:16, color:"#e3b268",emissive:.31,
-        profile:[[.107,0],[.104,.017],[.087,.024],[.079,.021],[.076,.006]]}),x,RAIL_TOP-.003,z));
-      parts.push(M.moved(disk(.077,.003,.005,"#24181b",16),x,RAIL_TOP,z));
-    }
-    return M.merge(...parts);
-  };
-  const slotOutlines = (dealerWells = true) => {
+  const slotOutlines = () => {
     const y = FELT_Y + 0.004, hw = CARD_W / 2 + SLOT_PAD, hd = CARD_L / 2 + SLOT_PAD, parts = [];
     const strip = (w, d, x, z) => parts.push(M.box({ w, h: 0.001, d, color: GOLD, emissive: 0.2, offset: { x, y, z } }));
     for (const slot of ZONES.slots) {
       strip(2 * hw, SLOT_LINE, slot.x, slot.z - hd + SLOT_LINE / 2); strip(2 * hw, SLOT_LINE, slot.x, slot.z + hd - SLOT_LINE / 2);
       strip(SLOT_LINE, 2 * hd - 2 * SLOT_LINE, slot.x - hw + SLOT_LINE / 2, slot.z); strip(SLOT_LINE, 2 * hd - 2 * SLOT_LINE, slot.x + hw - SLOT_LINE / 2, slot.z);
     }
-    if (!lite && dealerWells) parts.push(wells());
     const geo = M.merge(...parts); geo.castShadow = false;
     return geo;
   };
@@ -829,7 +817,6 @@
       column: yield* at(() => K.column({ h: 8.8 })), palm: yield* at(palm), post: yield* at(ropePost), chandelier: yield* at(chandelierFrame), crystals: yield* at(crystals), ray: yield* at(chandelierRay),
       pinstripeGold: M.lathe({ segments: 64, profile: [[1, FELT_Y + 0.005], [0.993, FELT_Y + 0.005]], color: "#f2cf6e", emissive: 0.45 })
     };
-    built.terraceSlots = lite ? built.slots : slotOutlines(false);
     // Brushed brass and opal share the pendant mesh. Keep the lighter
     // finish there so the diffuser still supplies most of its own light.
     built.chandelier.tintedMetal = .72;
@@ -849,16 +836,16 @@
       yield* at(() => null);
       let art=key===0 ? M.merge(BL.pokerEraTables.founder(built.chair,FOUNDER.x+0.28,FOUNDER.z),BL.pokerSatoshi.table(RAIL_A,RAIL_B,lite)) : null, sign=BL.pokerEraTables.sign(key);
       if(key===0) sign=M.merge(sign,BL.pokerSatoshi.signTrim());
-      built.eras[key] = { felt:key===0 ? disk(1,FELT_Y-.02,FELT_Y,felt) : cloth(felt), rim:lite && leather===OXBLOOD ? built.rim : rail(leather,lite,key+1),
+      built.eras[key] = { felt:key===0 ? disk(1,FELT_Y-.02,FELT_Y,felt) : cloth(felt), rim:rail(leather,lite,key+1),
         art:art && K.staticMesh(art), sign:K.staticMesh(sign), piece:K.staticMesh(BL.pokerEraTables.piece(key,lite)) };
     }
     // Projected diameter, with separate thresholds for leaving and returning.
     // The full chair and rail always own picking, walking and their seat transforms.
     if (!lite) {
       built.chair.smallDetail = {owner:built.chair, small:ornateChair(true), floorPixels:94, enter:94, leave:116};
-      for (const era of built.eras) if (era && !era.rim.smallDetail) {
+      for (const [key, era] of built.eras.entries()) if (era && !era.rim.smallDetail) {
         const rim = era.rim;
-        rim.smallDetail = {owner:rim, small:rail(rim.leather,true), floorPixels:235, enter:235, leave:275};
+        rim.smallDetail = {owner:rim, small:rail(rim.leather,true,key+1), floorPixels:235, enter:235, leave:275};
       }
     }
     const founder=built.eras[0];
