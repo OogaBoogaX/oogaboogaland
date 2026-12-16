@@ -173,7 +173,15 @@
   const facing=couches.at(-1),brim=stageZ+3.02,table=facing.z-coffee.z-coffee.d;
   const view=Object.freeze({x:facing.x,z:(brim+table)/2-.2,w:4.6,d:(table-brim)/2+2.4});
   const behind=facing.z+1.83+.89+.8+.6;
-  const outline=Object.freeze({wings,sofa,lounges,couches,coffee,loungeSolids,view,behind,outer,inner,inset,inside,allows,clearance,roomClearance,back,stageZ,extents,westTurn,eastTurn});
+  // Each table's rug, an oval of semi-axes `a` across the table and `b` along it, and where the six lie in hall metres.
+  const rug=Object.freeze({poker:Object.freeze({a:4.56*1.5,b:3.51*1.5}),blackjack:Object.freeze({a:4.56*1.25,b:3.51*1.25})});
+  const carpets=[];
+  for(const sign of [-1,1]){
+    const z=centerZ+sign*rowGap/2;
+    for(const x of [-pokerX,pokerX])carpets.push({x,z,a:rug.poker.a,b:rug.poker.b});
+    carpets.push({x:blackjackX,z,a:rug.blackjack.b,b:rug.blackjack.a});
+  }
+  const outline=Object.freeze({rug,carpets,wings,sofa,lounges,couches,coffee,loungeSolids,view,behind,outer,inner,inset,inside,allows,clearance,roomClearance,back,stageZ,extents,westTurn,eastTurn});
   // The renderer, foot support and room admission share the full crown, including the lift returns.
   const top=1.115,topHalf=.178,topY=bounds.deck+top;
   // Offset the concave returns into the deck to meet its inset rail tangentially.

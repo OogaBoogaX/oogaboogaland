@@ -44742,9 +44742,11 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
   const gallery = await b.evaluate(`(() => {
     const floor = BL.scenes.poker.debug.poker.terrace.root.children.find(n => n.quantum);
     const resident = new Set(__ooga.renderer.geometryRecords());
-    return { hidden: !floor.visible, waiting: floor.pendingUploads?.some(g => !resident.has(g)) };
+    return { hidden: !floor.visible, waiting: floor.pendingUploads?.some(g => !resident.has(g)),
+      deferred: !floor.ocean.life && !floor.suiteDoors, listening: typeof floor.ocean.block === "function" };
   })()`);
   record("regression: a phone entering the casino leaves hidden gallery uploads for the lift", gallery.hidden && gallery.waiting, JSON.stringify(gallery));
+  record("regression: the ocean listens for blocks before the gallery scenery is built", gallery.deferred && gallery.listening, JSON.stringify(gallery));
   await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
   for (const [width,height] of [[844,390],[390,844]]) {
     await b.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
@@ -50419,7 +50421,8 @@ const pokerChecks = (BL) => {
     // The carried item hangs from the right arm: a businessman's glass arm stays still, the other swings.
     const arms = { suitHeld: 0, suitSwung: 0, suitL: [Infinity, -Infinity], itemArm: true, upright: true };
     const crowd = BL.pokerCrowd.create({ root, fx: quietFx, walkable: P.walkable, spots: P.spots(), publicState: (t, out) => out, others: () => others, day: 20000, cap: 48 });
-    let inside = 0, max = 0, filledAt = -1, nodesAt10 = -1, routesMax = 0, lastRoutes = 0;
+    let inside = 0, max = 0, filledAt = -1, nodesAt10 = -1, routesMax = 0, lastRoutes = 0, staffTurn = 0;
+    const faced = new Map();
     const times = [];
     try {
       for (let f = 0; f < 3600; f++) {
@@ -50432,6 +50435,11 @@ const pokerChecks = (BL) => {
         if (f === 300) nodesAt10 = root.children.length;
         for (const m of crowd.members) if (m.state === "walk" && !P.walkable(m.x, m.z, m.x, m.z, 0, 2, { bodyRadius: 0.3 })) inside++;
         max = Math.max(max, st.crowd);
+        // The staff come round in curves: none pivots on the spot at a corner of its route or on reaching a stop.
+        for (const m of crowd.members) if (m.agent) {
+          if (f > 300) staffTurn = Math.max(staffTurn, Math.abs(Math.atan2(Math.sin(m.yaw - faced.get(m)), Math.cos(m.yaw - faced.get(m)))) * 30);
+          faced.set(m, m.yaw);
+        }
         for (const m of crowd.members) {
           if (!m.root || m.agent || m.state !== "walk" || m.pending) continue;
           if (m.type === "businessman") {
@@ -50446,8 +50454,8 @@ const pokerChecks = (BL) => {
       const shown = () => crowd.members.filter(m => m.root && m.root.visible).length;
       crowd.setCap(18); crowd.update(1 / 30, 121);
       const shrunk = crowd.stats().crowd === 18 && shown() === 18 && crowd.stats().lounge === 14;
-      record("poker crowd pool: forty-eight members walk two minutes without entering furniture, the pool never grows, and a lower tier shrinks it at once",
-        inside === 0 && max === 48 && nodes === nodesAt10 && moved >= 40 && shrunk, JSON.stringify({ inside, max, nodes, nodesAt10, moved }));
+      record("poker crowd pool: forty-eight members walk two minutes without entering furniture, the staff turning in curves, the pool never grows, and a lower tier shrinks it at once",
+        inside === 0 && staffTurn > 1 && staffTurn < 2.5 && max === 48 && nodes === nodesAt10 && moved >= 40 && shrunk, JSON.stringify({ inside, staffTurn, max, nodes, nodesAt10, moved }));
       // Rule: the room fills in a few frames, not seconds a member: at least one member is built a frame, so 48 and the
       // lounges' fourteen are up within 62 frames whatever a build costs.
       record("poker crowd pool: the room fills within a frame a figure, all 48 and the lounges' 14 up in 62 frames at most", filledAt > 0 && filledAt <= 62, JSON.stringify({ filledAt }));
@@ -57906,14 +57914,15 @@ const meshIndexChecks = () => {
   const compact = context.window.BL.compactGeometry;
   context.performance = performance;
   runInNewContext(readFileSync(join(root, "src/js/build-tasks.js"), "utf8"), context);
+  const writerContext = {
+    BL: context.window.BL, crowdEnabled: false, meshLayout: () => [],
+    makePart: (data, _stride, _layout, _ibo, indices) => ({ data: new Uint8Array(data), indices, count: indices.length })
+  };
   const writers = runInNewContext(`${source.match(/const MESH_WORDS = \d+;/)[0]}
 ${extract("indexArray", "    const meshLayout =")}
 ${extract("buildMeshPart", "    const buildRigPart =")}
 ${extract("buildRigPart", "    const LINE_CORNERS =")}
-({ buildMeshPart, buildRigPart, meshSteps });`, {
-    BL: context.window.BL, meshLayout: () => [],
-    makePart: (data, _stride, _layout, _ibo, indices) => ({ data: new Uint8Array(data), indices, count: indices.length })
-  });
+({ buildMeshPart, buildRigPart, meshSteps });`, writerContext);
   const triangle = { i: [0, 1, 2], color: [255, 255, 255] };
   const geometry = corners => {
     const faces = Array(Math.floor(corners / 3) - 1).fill(triangle);
@@ -57945,6 +57954,16 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
       }
     }
   }
+  // The small floor mesh shares the near mesh's vertex buffer. Its first
+  // vertex can push the combined index range past the 16-bit restart value.
+  writerContext.crowdEnabled = true;
+  const chair = geometry(65535);
+  chair.lines = [];
+  chair.smallDetail = { owner: chair, small: geometry(3), floorPixels: 94 };
+  const floor = writers.buildMeshPart(chair, null);
+  rows.push({ kind: "floor", bytes: floor.indices.BYTES_PER_ELEMENT, last: floor.indices.at(-1),
+    valid: floor.indices.BYTES_PER_ELEMENT === 4 && floor.count === 65535 && floor.plainCount === floor.count &&
+      floor.farCount === 3 && floor.indices[floor.count] === 65535 && floor.indices.at(-1) === 65537 });
   record("mesh indices: boundary faces and joined rigs retain their last corner without a primitive restart, and plainCount counts indices", rows.every(row => row.valid), JSON.stringify(rows));
 };
 const raceRigChecks = async () => {

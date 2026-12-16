@@ -28,45 +28,133 @@
   const mix=(a,b,t)=>a+(b-a)*t;
   // Three guards walk the aisles on the shared clock, a third of a lap apart.
   // Returning from a chase, a guard rejoins the same loop at its saved phase.
-  const {lanes,crossAisles}=BL.pokerTreasuryLayout.deck;
-  const [backAisle,,frontAisle]=crossAisles;
-  // The back leg steps round behind the quartet couch, so nobody walks between it and the stage.
-  const {behind}=BL.pokerTreasuryLayout.outline;
-  const WALK=.0011,LOOP=[[lanes[0],frontAisle],[lanes[4],frontAisle],[lanes[4],backAisle],[lanes[3],backAisle],
-    [lanes[3],behind],[lanes[2],behind],[lanes[2],backAisle],[lanes[0],backAisle]];
-  const legs=[];let PERIOD=0;
-  for(let i=0;i<LOOP.length;i++){
-    const [x,z]=LOOP[i],[nx,nz]=LOOP[(i+1)%LOOP.length],walk=Math.hypot(nx-x,nz-z)/WALK;
-    legs.push({x,z,nx,nz,at:PERIOD,walk,face:Math.atan2(nx-x,nz-z)});PERIOD+=walk;
+  const {crossAisles}=BL.pokerTreasuryLayout.deck;
+  const frontAisle=crossAisles[2];
+  // The walk keeps off the tables' carpets (`OFF` metres clear of each, `curve`), and its back leg steps round
+  // behind the quartet couch, so nobody walks between it and the stage. `aisles` are the open ice down either side,
+  // along the back and through the gaps beside that couch; the waiter walks them too (poker-concert.js).
+  const OFF=.5;
+  const aisles=Object.freeze({west:-34.2,east:21,back:-69.4,gap:4.2,behind:-61.1});
+  const {west,east,back,gap,behind}=aisles;
+  const WALK=.0011,LOOP=[[west,frontAisle],[east,frontAisle],[east,back],[gap+1.6,back],[gap,-65],
+    [gap-1.6,behind],[1.6-gap,behind],[-gap,-65],[-gap-1.6,back],[west,back]];
+  // Clearance around the bear, the musicians, the lounges and both banks of tables.
+  const {outline,deck:{centerZ,pokerX,blackjackX,rowGap}}=BL.pokerTreasuryLayout,{view}=outline;
+  const avoid=[[0,centerZ,2.99,2.99],[0,outline.stageZ,6.47,3.02]];
+  for(const w of outline.wings)avoid.push([w.x,w.z,w.w+.8,w.d+.85]);
+  for(const b of outline.loungeSolids)avoid.push([b.x,b.z,b.w+.85,b.d+.8]);
+  for(const sign of [-1,1]){
+    const z=centerZ+sign*rowGap/2;
+    for(const x of [-pokerX,pokerX])avoid.push([x,z,3.99,3.12]);
+    avoid.push([blackjackX,z,3.17,3.97]);
   }
-  const loopAt=(t,out)=>{
-    t=(t%PERIOD+PERIOD)%PERIOD;
-    for(const l of legs)if(t<l.at+l.walk){
-      const k=(t-l.at)/l.walk;
-      out.x=mix(l.x,l.nx,k);out.z=mix(l.z,l.nz,k);out.moving=true;out.face=l.face;break;
+  // Each table with its chairs drawn out is a box no guard cuts the corner of, round the ellipse that keeps the aisles.
+  const boxes=[];
+  for(const sign of [-1,1]){
+    const z=centerZ+sign*rowGap/2;
+    for(const x of [-pokerX,pokerX])boxes.push([x,z,3.8,2.55]);
+    boxes.push([blackjackX,z,2.55,3.8]);
+  }
+  const open=(x,z)=>{
+    if(!outline.allows(x,z,.62))return false;
+    for(const b of avoid)if(((x-b[0])/b[2])**2+((z-b[1])/b[3])**2<1)return false;
+    for(const b of boxes)if(Math.abs(x-b[0])<=b[2] && Math.abs(z-b[1])<=b[3])return false;
+    return true;
+  };
+  const inView=(x,z)=>((x-view.x)/view.w)**2+((z-view.z)/view.d)**2<1;
+  // What a walk bends round: the couch's view, the couch itself with room for an easy turn behind it, and the carpets.
+  const around=[[view.x,view.z,view.w,view.d],[view.x,-64,3.95,2.9],
+    ...outline.carpets.map(c=>[c.x,c.z,c.a+OFF,c.b+OFF])];
+  // A walk through `points` with its corners bent into curves: the line is sampled every STRIDE and blurred over about
+  // BEND metres, pressed outside `around` as it goes, and a sample that would leave the open floor stays where it is.
+  // The ends of an open walk are kept. Built once per route and read with `along`.
+  const STRIDE=.5,BEND=3.2;
+  const curve=(points,closed=false)=>{
+    const xs=[],zs=[],ends=closed?points.length:points.length-1;
+    for(let i=0;i<ends;i++){
+      const [x,z]=points[i],[nx,nz]=points[(i+1)%points.length],n=Math.ceil(Math.hypot(nx-x,nz-z)/STRIDE);
+      for(let k=0;k<n;k++){xs.push(mix(x,nx,k/n));zs.push(mix(z,nz,k/n));}
     }
+    if(closed || !xs.length){xs.push(points[0][0]);zs.push(points[0][1]);}
+    if(!closed){xs.push(points.at(-1)[0]);zs.push(points.at(-1)[1]);}
+    const x=Float64Array.from(xs),z=Float64Array.from(zs),last=x.length-1;
+    // A walk that starts on a carpet bends off it over its first few metres.
+    const from=around.map(e=>closed?1:Math.min(1,Math.hypot((x[0]-e[0])/e[2],(z[0]-e[1])/e[3])));
+    for(let n=Math.round(2*(BEND/STRIDE)**2);n--;){
+      let px=closed?x[last-1]:x[0],pz=closed?z[last-1]:z[0];
+      for(let i=closed?0:1;i<last;i++){
+        const cx=x[i],cz=z[i];
+        let u=(px+2*cx+x[i+1])/4,v=(pz+2*cz+z[i+1])/4;
+        for(let j=0;j<around.length;j++){
+          const e=around[j],dx=(u-e[0])/e[2],dz=(v-e[1])/e[3],q=Math.hypot(dx,dz),edge=mix(from[j],1,Math.min(1,i*STRIDE/3));
+          if(q<edge && q>0){u=e[0]+dx/q*edge*e[2];v=e[1]+dz/q*edge*e[3];}
+        }
+        if(open(u,v)){x[i]=u;z[i]=v;}
+        px=cx;pz=cz;
+      }
+      if(closed){x[last]=x[0];z[last]=z[0];}
+    }
+    // Distance walked and heading at each sample.
+    const at=new Float64Array(last+1),dx=new Float64Array(last+1),dz=new Float64Array(last+1);
+    for(let i=0;i<=last;i++){
+      if(i)at[i]=at[i-1]+Math.hypot(x[i]-x[i-1],z[i]-z[i-1]);
+      const a=i?i-1:closed?last-1:0,b=i<last?i+1:closed?1:last,l=Math.hypot(x[b]-x[a],z[b]-z[a]) || 1;
+      dx[i]=(x[b]-x[a])/l;dz[i]=(z[b]-z[a])/l;
+    }
+    return {x,z,at,dx,dz,length:at[last]};
+  };
+  // `d` metres along a curve.
+  const along=(path,d,out)=>{
+    const {x,z,at,dx,dz}=path;
+    let a=0,b=at.length-1;
+    while(b-a>1){const m=(a+b)>>1;if(at[m]>d)b=m;else a=m;}
+    const k=clamp((d-at[a])/(at[b]-at[a] || 1));
+    out.x=mix(x[a],x[b],k);out.z=mix(z[a],z[b],k);out.moving=true;out.face=Math.atan2(mix(dx[a],dx[b],k),mix(dz[a],dz[b],k));
     return out;
   };
-  // When in the loop a guard walks on from (x, z), a point on it.
-  const loopTime=(x,z)=>{
-    let best=Infinity,time=0;
-    for(const l of legs){
-      const dx=l.nx-l.x,dz=l.nz-l.z,k=clamp(((x-l.x)*dx+(z-l.z)*dz)/(dx*dx+dz*dz)),d=Math.hypot(l.x+dx*k-x,l.z+dz*k-z);
-      if(d<best){best=d;time=l.at+k*l.walk;}
+  const loop=curve(LOOP,true),PERIOD=loop.length/WALK;
+  const loopAt=(t,out)=>along(loop,(t%PERIOD+PERIOD)%PERIOD*WALK,out);
+  // How far round the loop its nearest point to (x, z) is, and when a guard walks it.
+  const loopNear=(x,z)=>{
+    let best=Infinity,d=0;
+    for(let i=0;i<loop.at.length;i++){
+      const g=Math.hypot(loop.x[i]-x,loop.z[i]-z);
+      if(g<best){best=g;d=loop.at[i];}
     }
-    return time;
+    return d;
+  };
+  const loopTime=(x,z)=>loopNear(x,z)/WALK;
+  // A guard's way back to the loop from where its chase ended: to its aisle, along it and into the loop's stride MERGE
+  // metres on from where they meet, or straight there when nothing stands between. `g.ax`, `g.az` is that meeting place.
+  // Each guard's is kept until it next comes back.
+  const MERGE=4.5,backs=[],JOIN={x:0,z:0};
+  const bare=(x,z)=>!around.some(e=>((x-e[0])/e[2])**2+((z-e[1])/e[3])**2<.999);
+  const direct=(ax,az,bx,bz)=>{
+    const n=Math.ceil(Math.hypot(bx-ax,bz-az)/STRIDE);
+    for(let k=1;k<n;k++){const x=mix(ax,bx,k/n),z=mix(az,bz,k/n);if(!open(x,z) || k>4 && !bare(x,z))return false;}
+    return true;
+  };
+  const wayBack=(g,index)=>{
+    const kept=backs[index];
+    if(kept && kept.gx===g.x && kept.gz===g.z && kept.ax===g.ax && kept.az===g.az)return kept;
+    const points=[[g.x,g.z]];
+    let join=loopNear(g.x,g.z)+MERGE;
+    loopAt(join/WALK,JOIN);
+    if(!direct(g.x,g.z,JOIN.x,JOIN.z)){
+      join=loopNear(g.ax,g.az)+MERGE;points.push([g.ax,g.z],[g.ax,g.az]);
+    }
+    // Take in the loop's next stretch, so the bend eases into its heading.
+    for(let k=0;k<=8;k++){loopAt((join+k*MERGE/8)/WALK,JOIN);points.push([JOIN.x,JOIN.z]);}
+    join+=MERGE;
+    const path=curve(points);
+    return backs[index]={gx:g.x,gz:g.z,ax:g.ax,az:g.az,path,phase:(path.length-join)/WALK};
   };
   const SPOT={x:0,z:0,moving:false,face:NaN};
   const patrol=(guard,index,now,out=SPOT)=>{
     if(!guard.patrol){out.x=guard.x;out.z=guard.z;out.moving=false;out.face=NaN;return out;}
     if(guard.back){
-      const d1=Math.abs(guard.ax-guard.x),d2=Math.abs(guard.az-guard.z),k=(now-guard.back)*WALK;
-      if(k<d1+d2){
-        out.moving=true;
-        if(k<d1){out.x=mix(guard.x,guard.ax,k/d1);out.z=guard.z;out.face=Math.atan2(guard.ax-guard.x,0);}
-        else{out.x=guard.ax;out.z=mix(guard.z,guard.az,(k-d1)/d2);out.face=Math.atan2(0,guard.az-guard.z);}
-        return out;
-      }
+      const {path}=wayBack(guard,index),d=(now-guard.back)*WALK;
+      if(d<path.length)return along(path,Math.max(0,d),out);
     }
     return loopAt(now-(guard.phase ?? -index*PERIOD/3),out);
   };
@@ -241,5 +329,5 @@
     out.lower=ease((now-a.end+UP+LOWER)/LOWER);out.daze=1-out.lower;
     return out;
   };
-  BL.rollerMotion={height,shaftFall,shaftCatch,shaftPose,shaftLanding,inShaft,warningMs,overDeck,withinVisit,toss,board,doors,travel,travelY,exit,createTrip,canBoard,upperDocked,gateBays,gateEdge,stanchion,ropeClear,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,loopTime,WALK,cabin,walking,operator,frontClear,cabinClear,rider,caught};
+  BL.rollerMotion={height,shaftFall,shaftCatch,shaftPose,shaftLanding,inShaft,warningMs,overDeck,withinVisit,toss,board,doors,travel,travelY,exit,createTrip,canBoard,upperDocked,gateBays,gateEdge,stanchion,ropeClear,BEAM,GRIP,DRAG,WINDUP,DOWN,UP,LOWER,DAZE,HUG,LAUNCH,dragStart,patrol,PERIOD,loopTime,wayBack,curve,along,aisles,bare,open,inView,avoid,boxes,WALK,cabin,walking,operator,frontClear,cabinClear,rider,caught};
 })();
