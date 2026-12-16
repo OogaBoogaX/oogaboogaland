@@ -61,6 +61,8 @@
   const create = ({ current, ready }) => {
     const $ = id => document.getElementById(id);
     const glass = document.body.dataset.ui === "next";
+    const reducedMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const still = () => !!reducedMotion && reducedMotion.matches;
     const root = $("minimap"), title = $("minimap-title"), scaleLabel = $("minimap-scale");
     const ghostMap = $("ghost-minimap");
     const zoomIn = $("minimap-zoom-in"), zoomOut = $("minimap-zoom-out"), expand = $("minimap-expand"), toggle = $("minimap-toggle");
@@ -464,10 +466,11 @@
       project(v, x, z, v.round ? v.mx - 12 * k : -10 * k);
       const tx = out.x, ty = out.y, inside = out.in;
       project(v, at.x, at.z, 1e9);
-      g.setLineDash(DASH); g.lineDashOffset = -t * 12 * k;
+      const quiet = still();
+      g.setLineDash(DASH); g.lineDashOffset = quiet ? 0 : -t * 12 * k;
       g.beginPath(); g.moveTo(out.x, out.y); g.lineTo(tx, ty);
       g.lineWidth = 2 * k; g.strokeStyle = glow; g.stroke(); g.setLineDash(NO_DASH);
-      const pulse = 0.5 + 0.5 * Math.sin(t * 5);
+      const pulse = quiet ? 0.5 : 0.5 + 0.5 * Math.sin(t * 5);
       if (inside || !v.round) {
         g.save(); g.translate(tx, ty);
         g.shadowColor = ink; g.shadowBlur = (6 + pulse * 8) * k;
@@ -552,7 +555,8 @@
           continue;
         }
         let flare;
-        if (v.round) {
+        if (still()) flare = 0.4;
+        else if (v.round) {
           // How long since the sweep crossed this bearing, 0 to 1: a face flares as the sweep passes and fades after.
           const bearing = (Math.atan2(out.y - v.my, out.x - v.mx) + TAU) % TAU;
           flare = Math.max(0, 1 - ((sweepAngle - bearing) % TAU + TAU) % TAU / TAU * 4);
@@ -634,7 +638,7 @@
       g.lineWidth = 1 * k; g.strokeStyle = INK.ring;
       for (let i = 1; i <= 2; i++) { g.beginPath(); g.arc(v.mx, v.my, inner * i / 3, 0, TAU); g.stroke(); }
       const sweepAngle = (t / SWEEP_S) % 1 * TAU;
-      if (v.sweep) {
+      if (v.sweep && !still()) {
         g.save(); g.translate(v.mx, v.my); g.rotate(sweepAngle); g.translate(-v.mx, -v.my);
         g.fillStyle = v.sweep; g.fillRect(0, 0, v.w, v.h); g.restore();
       }
@@ -676,7 +680,7 @@
       drawLandmarks(v, true);
       if (selected.kind === "ground") {
         project(v, selected.x, selected.z, 1e9);
-        g.beginPath(); g.arc(out.x, out.y, (6 + 3 * Math.sin(t * 6)) * k, 0, TAU);
+        g.beginPath(); g.arc(out.x, out.y, (still() ? 6 : 6 + 3 * Math.sin(t * 6)) * k, 0, TAU);
         g.lineWidth = 2 * k; g.strokeStyle = INK.select; g.stroke();
       }
       drawMarks(v, t);

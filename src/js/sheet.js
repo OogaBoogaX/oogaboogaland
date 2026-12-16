@@ -575,7 +575,7 @@
     });
     on(parent, "dblclick", (e) => {
       const w = findWindow(e.target);
-      if (!w || !e.target.closest(".sheet-drag")) return;
+      if (!w || (!e.target.closest(".sheet-drag") && !titleBar(e.target))) return;
       finish();
       if (w === main) {
         w.rect = null; w.dock = null; savedHeight = null;
