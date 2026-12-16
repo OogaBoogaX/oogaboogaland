@@ -1908,7 +1908,9 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         // the foot (b53): a faceted gorilla foot in the world's frame (sole flat, toes forward), then carried into the
         // shin's frame: a long body from heel to toes, a big toe set apart on the inner side, and four short toes
         const F = P.foot, A0 = F.ank, [x0, x1, y00, z0, z1] = F.box, y0 = y00 - ${FOOTDROP}, w = x1 - x0, cx = (x0 + x1) / 2, Lz = z1 - z0, H = Math.max(2, F.ank[1] - y0 + 0.8), inn = F.inner;
-        const gfoot = ${+(process.env.FOOTSKIN || 2.4)} + 0.3, fcol = (v) => { v = Math.max(0, Math.min(11, v)); const a = Math.floor(v), b = Math.min(11, a + 1), t = v - a, ha = pal.palette[a], hb = pal.palette[b];
+        // Warmer bare skin on the sole and toes, with lighter nails. Keep the ankle in the shin's fur.
+        const skin = form === "code" ? pal.palette : ["#121116", "#1b191e", "#242127", "#302c32", "#3a363c", "#464349", "#535259", "#65656d", "#787b85", "#8c909b", "#a6a9b2", "#bbbec7"];
+        const gfoot = ${+(process.env.FOOTSKIN || 3.1)} + 0.3, fcol = (v, palette = skin) => { v = Math.max(0, Math.min(11, v)); const a = Math.floor(v), b = Math.min(11, a + 1), t = v - a, ha = palette[a], hb = palette[b];
           return "#" + [1, 3, 5].map((n) => Math.round(parseInt(ha.slice(n, n + 2), 16) * (1 - t) + parseInt(hb.slice(n, n + 2), 16) * t).toString(16).padStart(2, "0")).join(""); };
         const part = (secs, grey) => {
           // secs: [along z, half width, bottom, top, centre x]; built as a loft along y, then turned so y runs along z
@@ -1925,9 +1927,9 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         // (b181: the front of the foot and the toes were flat: the foot's front sections FOOTTHICK times taller (the ball,
         // the knuckle and the tip of the forefoot), and the toes, their nails and the big toe TOETHICK times taller, about the sole)
         const FT = ${+(process.env.FOOTTHICK ?? 1.3)}, TT = ${+(process.env.TOETHICK ?? 1.35)};
-        const S = ${+(process.env.FOOTSIZE || 1)}, fx = A0[0], zh = A0[2] - 2.6 * S, zb = zh + 7.0 * S, HS = ${+(process.env.HALLUX || 28)} * Math.PI / 180;
-        const body = part([[zh, 1.35 * S, y0 + 0.4, y0 + H * 0.7, fx], [zh + 0.55 * S, 1.75 * S, y0 + 0.05, y0 + H * 0.92, fx], [zh + 2.6 * S, 1.85 * S, y0, y0 + H, fx],
-          [zh + 4.8 * S, 2.05 * S, y0, y0 + H * Math.min(0.95, 0.6 * FT), fx - inn * 0.2 * S], [zb, 2.0 * S, y0, y0 + H * 0.42 * FT, fx - inn * 0.35 * S], [zb + 0.45 * S, 1.75 * S, y0 + 0.08, y0 + H * 0.3 * FT, fx - inn * 0.4 * S]], gfoot);
+        const S = ${+(process.env.FOOTSIZE || 1.075)}, fx = A0[0], zh = A0[2] - 2.6 * S, zb = zh + 7.0 * S, HS = ${+(process.env.HALLUX || 35)} * Math.PI / 180;
+        const body = part([[zh, 0.94 * S, y0 + 0.51, y0 + H * 0.64, fx], [zh + 0.55 * S, 1.75 * S, y0 + 0.05, y0 + H * 0.92, fx], [zh + 2.6 * S, 1.8 * S, y0, y0 + H * 1.12, fx],
+          [zh + 4.8 * S, 1.89 * S, y0 + 0.17, y0 + H * Math.min(0.95, 0.6 * FT), fx - inn * 0.2 * S], [zb, 2.0 * S, y0, y0 + H * 0.42 * FT, fx - inn * 0.35 * S], [zb + 0.45 * S, 1.75 * S, y0 + 0.08, y0 + H * 0.3 * FT, fx - inn * 0.4 * S]], gfoot);
         // a digit along its own axis from its base (bx, bz), turned ang radians toward the inner side
         const digit = (bx, bz, ang, secs, grey) => { const L = part(secs.map(([u, hw, b, t]) => [u, hw, b, t, 0]), grey), V = L.verts, c = Math.cos(ang), sn = Math.sin(ang);
           for (let i = 0; i < V.length; i += 3) { const x = V[i], u = V[i + 2]; V[i] = bx + x * c + u * inn * sn; V[i + 2] = bz - x * inn * sn + u * c; }
@@ -1937,25 +1939,25 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         // shin's lowest full ring, in the shin's own fur colour, so the shin always meets the foot whatever its tilt
         const SR = (P.loft ? Math.min(P.loft.sections[0][1], P.loft.sections[0][2]) : 1.5) * ${+(process.env.ANKLEFIT || 1)};
         const collar = BL.heroBody.loft(BL.models.geometry(), [[y0 + H * 0.5, SR, SR, 0.4 * SR, A0[0], A0[2]], [A0[1], SR, SR, 0.4 * SR, A0[0], A0[2]], [A0[1] + 0.5, SR * 0.85, SR * 0.85, 0.4 * SR, A0[0], A0[2]]],
-          fcol(Math.min(${+(process.env.ARMTOP || 4.4)}, (P.loft ? P.loft.greys[0] : 2))));
+          fcol(Math.min(${+(process.env.ARMTOP || 4.4)}, (P.loft ? P.loft.greys[0] : 2)), pal.palette));
         let gf = merge(body, collar);
         // the four short toes, toe 2 (inner) to toe 5 (outer), splaying a little; the fifth set back
         // (b146: every toe TOELEN longer, and the fifth (outer) toe fuller, PINKYR thick and PINKYLEN long, set back only
         // PINKYBACK, so it fills the outer corner of the foot's knuckle instead of sitting small behind the rest)
-        const TL = ${+(process.env.TOELEN ?? 1.475)}, TOES = [[1.3, 1.65 * TL, 0.5, 0.02], [0.4, 1.85 * TL, 0.52, -0.02], [-0.5, 1.7 * TL, 0.49, -0.07], [-1.35, ${+(process.env.PINKYLEN ?? 1.62)} * TL, ${+(process.env.PINKYR ?? 0.5)}, -0.14]];
+        const TL = ${+(process.env.TOELEN ?? 1.475)}, TOES = [[1.3, 1.88 * TL, 0.55, 0.09], [0.4, 1.97 * TL, 0.53, -0.01], [-0.5, 1.78 * TL, 0.5, -0.12], [-1.35, ${+(process.env.PINKYLEN ?? 1.49)} * TL, ${+(process.env.PINKYR ?? 0.5)}, -0.22]];
         // (b170: the toes, from here on, too small to carry the glyphs: the foot's rain stops at them)
         const toeFrom = gf.faces.length, toeV = gf.verts.length;
         for (const [k, [ox, len, r, a]] of TOES.entries()) {
           const bz = zb - (k === 3 ? ${+(process.env.PINKYBACK ?? 0.15)} : k === 0 ? 0.1 : 0) * S - 0.3 * S, bx = fx + inn * ox * S;
-          gf = merge(gf, digit(bx, bz, a, toe(len * S, r * S, y0, y0 + 1.05 * S), ${+(process.env.FOOTSKIN || 2.4)}));
+          gf = merge(gf, digit(bx, bz, a, toe(len * S, r * S, y0, y0 + 1.05 * S), ${+(process.env.FOOTSKIN || 3.1)}));
           // its flat nail, a shade lighter, over the tip
-          gf = merge(gf, digit(bx + inn * Math.sin(a) * (len - 0.3) * S, bz + Math.cos(a) * (len - 0.3) * S, a, [[-0.2 * S, 0.22 * S, y0 + 0.42 * S, y0 + 0.6 * S], [0.25 * S, 0.18 * S, y0 + 0.36 * S, y0 + 0.5 * S]], 4.2));
+          gf = merge(gf, digit(bx + inn * Math.sin(a) * (len - 0.3) * S, bz + Math.cos(a) * (len - 0.3) * S, a, [[-0.2 * S, 0.22 * S, y0 + 0.42 * S, y0 + 0.6 * S], [0.25 * S, 0.18 * S, y0 + 0.36 * S, y0 + 0.5 * S]], 5.5));
         }
         // the big toe: from the inner side behind the ball, thick, angled away, its tip a rounded pad on the ground
-        // (b153: the big toe brought in a little: HALLUX 28 (was 32) and its base HALLUXIN 1.475 blocks out (was 1.55))
+        // (b153: the big toe brought in a little: HALLUX degrees and its base HALLUXIN 1.475 blocks out (was 1.55))
         { const bx = fx + inn * ${+(process.env.HALLUXIN ?? 1.475)} * S, bz = zh + 4.4 * S, len = 3.0 * S;
-          gf = merge(gf, digit(bx, bz, HS, [[0, 0.78 * S, y0, y0 + 1.45 * S], [1.2 * S, 0.64 * S, y0, y0 + 1.1 * S], [2.3 * S, 0.62 * S, y0, y0 + 1.0 * S], [len, 0.4 * S, y0 + 0.06 * S, y0 + 0.62 * S]], ${+(process.env.FOOTSKIN || 2.4)}));
-          gf = merge(gf, digit(bx + inn * Math.sin(HS) * (len - 0.4 * S), bz + Math.cos(HS) * (len - 0.4 * S), HS, [[-0.25 * S, 0.3 * S, y0 + 0.58 * S, y0 + 0.82 * S], [0.3 * S, 0.24 * S, y0 + 0.48 * S, y0 + 0.68 * S]], 4.2)); }
+          gf = merge(gf, digit(bx, bz, HS, [[0, 0.78 * S, y0, y0 + 1.45 * S], [1.2 * S, 0.64 * S, y0, y0 + 1.1 * S], [2.3 * S, 0.62 * S, y0, y0 + 1.0 * S], [len, 0.4 * S, y0 + 0.06 * S, y0 + 0.62 * S]], ${+(process.env.FOOTSKIN || 3.1)}));
+          gf = merge(gf, digit(bx + inn * Math.sin(HS) * (len - 0.4 * S), bz + Math.cos(HS) * (len - 0.4 * S), HS, [[-0.25 * S, 0.3 * S, y0 + 0.58 * S, y0 + 0.82 * S], [0.3 * S, 0.24 * S, y0 + 0.48 * S, y0 + 0.68 * S]], 5.5)); }
         // its own part (b53), about the ankle in the world's axes: pose() keeps it level whatever the shin does, so the
         // sole stays flat on the ground standing too
         // (straight down on the foot is the world's down, the foot kept level whatever the shin does; ankY sets it to meet
@@ -2321,6 +2323,7 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
     // chest and belly wherever they turn
     const welded = !!r.weldGeos, weldF = welded && t < 0.5, weldS = welded && t >= 0.5;
     const weldK = welded ? weldNear(r, Math.round(Math.max(0, Math.min(1, t)) * (r.weldGeos.length - 1))) : -1;
+    const walk = g && (g.walk ?? !g.run);
     if (g) {
       // b54: the in-game gorillas' timing (agent.js OFFSETS): walking, a four-beat walk, each limb a quarter cycle after
       // the one before (right leg, right arm, left leg, left arm); running (g.run toward 1), a gallop, both legs
@@ -2332,7 +2335,7 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       // (b137: walking on all fours in diagonal pairs, the right leg with the left arm and the left leg with the right arm,
       // each pair stepping and landing together (DIAGONAL); the gallop and upright as before)
       const DG = ${+(process.env.DIAGONAL ?? 1)}, OFF = { legR: 0, armR: um(mix(0.25 + (0.25 + ${+(process.env.DIAGSHIFT ?? 0.06)}) * DG, 0.5), 0.5), legL: um(mix(0.5, 0.08), 0.5), armL: um(mix(0.75 + (0.25 + ${+(process.env.DIAGSHIFT ?? 0.06)}) * DG, 0.58), 1) };
-      const A = g.amp * mix(1, 1.6), L = g.lift * mix(1, 1.3), LEGA = um(1, mix(${+(process.env.UPSTRIDE || 0.45)}, ${+(process.env.UPRUNSTRIDE || 0.55)})), ARMA = um(1, mix(${+(process.env.UPARMS || 0.35)}, 0.6)), LIFTA = um(1, mix(1.2, ${+(process.env.UPRUNLIFT || 1.8)}));
+      const A = g.amp * mix(1, 1.6), L = g.lift * mix(1, 1.3), LEGA = um(1, mix(walk ? 0.67 : ${+(process.env.UPSTRIDE || 0.45)}, ${+(process.env.UPRUNSTRIDE || 0.55)})), ARMA = um(1, mix(walk ? 0.82 : ${+(process.env.UPARMS || 0.35)}, 0.6)), LIFTA = um(1, mix(walk ? 1 : 1.2, ${+(process.env.UPRUNLIFT || 1.8)}));
       // b72: running upright, a runner's stride: the thigh swings fully from the hip (the all-fours THIGHSHARE is for
       // keeping its top under the back), driven further forward (UPRUNFWD), and the knee folds deep as it comes through
       const TS = um(${+(process.env.THIGHSHARE || 0.65)}, 1), FWDX = um(0, mix(0, ${+(process.env.UPRUNFWD || 0.25)}));
@@ -2344,11 +2347,12 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       // Hold both arms steady around the passenger while the legs keep stepping.
       const free = 1 - (act?.hug || 0);
       const WK = (1 - up01) * (1 - Math.min(1, (g.run || 0) * 1.5)), sm4 = (a, b) => a + (b - a) * WK;
-      const AU = sm4(0.45, ${+(process.env.ARMSWING || 0.8)}), AF = sm4(0.45, ${+(process.env.FORESWING || 0.8)}), EL = sm4(0.7, ${+(process.env.ELBOWLIFT || 0.35)});
+      const armSwing = walk ? um(0.64, 0.45) : 0.45;
+      const AU = sm4(armSwing, ${+(process.env.ARMSWING || 0.8)}), AF = sm4(armSwing, ${+(process.env.FORESWING || 0.8)}), EL = sm4(0.7, ${+(process.env.ELBOWLIFT || 0.35)});
       // b55: an elbow or knee only ever folds (flex: the hand forward of the upper arm's line, a turn of negative
       // degrees about x; the foot behind the thigh's, positive), never past straight: the lower part's turn relative to
       // the upper is clamped to that side
-      for (const [limb, lower, ku, kl, kb, flex] of [["armR", "foreR", AU * ARMA, AF * ARMA, EL, -1], ["armL", "foreL", AU * ARMA, AF * ARMA, EL, -1], ["legR", "shinR", 0.85 * LEGA * TS, 0.85 * LEGA, LIFTA * sm4(1, ${+(process.env.STEPLIFT4 ?? 1.5)}), 1], ["legL", "shinL", 0.85 * LEGA * TS, 0.85 * LEGA, LIFTA * sm4(1, ${+(process.env.STEPLIFT4 ?? 1.2)}), 1]]) {
+      for (const [limb, lower, ku, kl, kb, flex] of [["armR", "foreR", AU * ARMA, AF * ARMA, EL, -1], ["armL", "foreL", AU * ARMA, AF * ARMA, EL, -1], ["legR", "shinR", 0.85 * LEGA * TS, 0.85 * LEGA, LIFTA * sm4(1, walk ? 1.2 : ${+(process.env.STEPLIFT4 ?? 1.5)}), 1], ["legL", "shinL", 0.85 * LEGA * TS, 0.85 * LEGA, LIFTA * sm4(1, ${+(process.env.STEPLIFT4 ?? 1.2)}), 1]]) {
         const ph = g.phase + OFF[limb] * Math.PI * 2, sn = Math.sin(ph), c0 = Math.max(0, Math.cos(ph));
         // b70: upright the lift never rests: a raised cosine over the whole cycle with a little bend kept at its low
         // (UPBASE), so knees and elbows keep moving; on all fours it is b64's eased half-cycle lift as before
@@ -2373,10 +2377,11 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         // over the first HEELEND 0.65 of the swing, peaking at HEEL4 26 degrees a third of the way through: the heel rose 40 degrees in a third of the swing and
         // read as a snap); the knee folds HEELBEND
         // of that more, so the trailing toes clear the ground)
-        if (flex > 0 && c0 > 0) { const sw = Math.max(0, Math.min(1, (ph % (Math.PI * 2) + Math.PI * 2.5) % (Math.PI * 2) / Math.PI)); heel[lower] = ${+(process.env.HEEL4 ?? 26)} * WK * Math.min(1, (g.amp || 0) / 24) * (${process.env.HEELSHAPE === "old"} ? 45.56 * sw * sw * Math.pow(1 - sw, 4) * 4 / 3 : sw < ${+(process.env.HEELEND ?? 0.65)} ? 0.5 - 0.5 * Math.cos(2 * Math.PI * sw / ${+(process.env.HEELEND ?? 0.65)}) : 0); heelSw[lower] = sw; swing[lower] += ${+(process.env.HEELBEND ?? 0.9)} * heel[lower]; }
+        if (flex > 0 && c0 > 0) { const sw = Math.max(0, Math.min(1, (ph % (Math.PI * 2) + Math.PI * 2.5) % (Math.PI * 2) / Math.PI)); heel[lower] = (${+(process.env.HEEL4 ?? 26)} * WK + (walk ? 12 * up01 : 0)) * Math.min(1, (g.amp || 0) / 24) * (${process.env.HEELSHAPE === "old"} ? 45.56 * sw * sw * Math.pow(1 - sw, 4) * 4 / 3 : sw < ${+(process.env.HEELEND ?? 0.65)} ? 0.5 - 0.5 * Math.cos(2 * Math.PI * sw / ${+(process.env.HEELEND ?? 0.65)}) : 0); heelSw[lower] = sw; swing[lower] += ${+(process.env.HEELBEND ?? 0.9)} * (walk ? 1 - up01 : 1) * heel[lower]; }
         // (b149, option B: walking on all fours, the swinging thigh comes forward from the hip in the middle of the swing
         // (KNEEFWD4 of the lift, peaking as the foot passes under the body), so the knee leads the step)
-        if (flex > 0 && c0 > 0 && ${+(process.env.KNEEFWD4 ?? 0)}) { const sw = Math.max(0, Math.min(1, (ph % (Math.PI * 2) + Math.PI * 2.5) % (Math.PI * 2) / Math.PI)), kf = ${+(process.env.KNEEFWD4 ?? 0)} * WK * L * Math.sin(Math.PI * sw) * Math.sin(Math.PI * sw);
+        const knee = walk ? 0.22 : ${+(process.env.KNEEFWD4 ?? 0)};
+        if (flex > 0 && c0 > 0 && knee) { const sw = Math.max(0, Math.min(1, (ph % (Math.PI * 2) + Math.PI * 2.5) % (Math.PI * 2) / Math.PI)), kf = knee * WK * L * Math.sin(Math.PI * sw) * Math.sin(Math.PI * sw);
           swing[limb] -= kf; swing[lower] += ${+(process.env.KNEEFWDSHIN ?? 0.4)} * kf; }
         // (b151: a hind foot rolling heel-up in the swing keeps its tipped toes on the ground: the knee folds by g.give, found
         // at the end of pose() as the arms' is, so the heel goes up and over the toes instead of the toes going under)
@@ -2385,6 +2390,13 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       // (b81: the belly's pitch with the gallop is for all fours alone: upright it rocked the torso and head like a pigeon)
       // (b196: by the stride's size, so a walk stopped mid-stride stands straight instead of holding half a sway)
       swing.chest = 0; swing.abdomen = mix(0, 6) * (1 - up01) * (welded ? 0 : 1) * Math.sin(g.phase * 2) * Math.min(1, (g.amp || 0) / 24);
+      if (walk) {
+        // Shift over the supporting side, bringing the opposite shoulder through with the knee.
+        const drive = free * Math.min(1, g.amp / 24), turn = drive * Math.sin(g.phase) * um(4, 5);
+        yaw.chest = -turn; yaw.abdomen = 0.32 * turn;
+        roll.chest = -drive * Math.cos(g.phase) * um(2.4, 2.8);
+        swing.chest = drive * up01 * 3; swing.abdomen = swing.chest * 0.55;
+      }
       r.hips.quaternion = qz(g.sway * free * mix(1, 0.3) * um(1, ${+(process.env.WADDLE || 0.7)}) * Math.sin(g.phase));
     } else r.hips.quaternion = [0, 0, 0, 1];
     if (act) {
@@ -2658,8 +2670,7 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       for (const v of lows) sum += Math.exp(-(v - low) / K);
       low = low - K * Math.log(sum) + K * Math.log(4 - 2 * t);
     }
-    // b73-b74: upright (walking or running) the body holds a steady height, the stride's running mean (UPBOB 0 of
-    // the swing kept), so it does not bob with each step
+    // Upright walking keeps some of the rise over the planted foot. Running holds the stride's mean height.
     // (b120: sitting or lying, the body itself rests on the ground: its lowest point, of every part, counts as support)
     if (act && ((act.sit || 0) > 0 || (act.lay || 0) > 0)) { let m = 1e9;
       // (b178: lying, the bottom arm is not support (nor its forearm, LAYSINKFORE): its shoulder sinks into the ground and
@@ -2680,13 +2691,13 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
     const restK = act ? Math.min(1, (act.sit || 0) + (act.lay || 0)) : 0;
     if (g && !g.inner && (t > 0 || hold4 > 0) && restK < 1) {
       // the stride's mean height, found once per kind of stride (16 phases, cached), so it holds at any frame rate
-      const key = [t.toFixed(2), (g.run || 0).toFixed(2), Math.round(g.amp), Math.round(g.lift), Math.round(g.sway)].join(",");
+      const key = [t.toFixed(2), walk ? "walk" : (g.run || 0).toFixed(2), Math.round(g.amp), Math.round(g.lift), Math.round(g.sway)].join(",");
       let m = BOBMEAN.get(key);
       if (m === undefined) { let sum = 0; for (let i = 0; i < 16; i++) { pose(r, t, { ...g, phase: (i / 16) * Math.PI * 2, inner: true }); sum += r.rawLow; }
         m = sum / 16; if (BOBMEAN.size > 512) BOBMEAN.clear(); BOBMEAN.set(key, m); pose(r, t, { ...g, inner: true }, act); low = r.rawLow; }
       // (b182: sitting or lying the body rests on the ground: the walking hold (which finds a stride's mean height in the
       // stance without the rest) eases out with the rest, or a still gait lifted the lying body 5 blocks)
-      const k = Math.max(Math.max(0, Math.min(1, t)) * (1 - ${+(process.env.UPBOB ?? 0)}), hold4) * (1 - restK); low = m + (low - m) * (1 - k);
+      const k = Math.max(Math.max(0, Math.min(1, t)) * (1 - (walk ? 0.52 : ${+(process.env.UPBOB ?? 0)})), hold4) * (1 - restK); low = m + (low - m) * (1 - k);
       // (and lowered FEETDOWN4 blocks so the planted feet reach the ground; the arms give at the elbow for it)
       // (b142: standing still (stride 0) only FEETREST4 of it, so the body rests at the height it walks at, the elbows giving
       // as walking, and stops without popping up; it grows to the whole of it with the stride)

@@ -77,7 +77,7 @@
   // the hands work on the rock (0 hanging still to 1 a full stroke), in quarters. And one of the driver's moves: its kind,
   // its variant (sub: bit 0 the right hand, the rest the desk's or bench's work), and its amount u, on a grid of AS
   // steps; a periodic move (`periodic`) takes the phase grid in place of the gait's, the gait standing still.
-  const IN = { t: 0, phase: 0, k: 0, run: 0, air: 0, land: 0, climb: 0, climbPhase: 0, sit: 0, lay: 0, layPose: 0, layTop: 0, hold: 0, move: 0, kind: 0, sub: 0, u: 0, periodic: false };
+  const IN = { t: 0, phase: 0, k: 0, run: 0, uprightRun: false, air: 0, land: 0, climb: 0, climbPhase: 0, sit: 0, lay: 0, layPose: 0, layTop: 0, hold: 0, move: 0, kind: 0, sub: 0, u: 0, periodic: false };
   const q4 = (v) => Math.max(0, Math.min(4, Math.round(v * 4)));
   // The moves, and the rig's act fields each is sampled with (u its amount, ph its phase in radians). A smash runs one
   // path through u: the fists rising overhead to a third of the way, struck down onto the ground to two thirds, and the
@@ -103,7 +103,9 @@
     return act; };
   const sample = (s, ti, pi, ui) => { const ki = q4(IN.k), ri = q4(IN.run), ai = q4(IN.air), li = q4(IN.land), ci = q4(IN.climb), si = q4(IN.sit), yi = q4(IN.lay), ly = yi ? IN.layPose * 2 + IN.layTop : 0, kind = IN.kind, sub = kind ? IN.sub : 0, periodic = kind > 0 && IN.periodic;
     const climbing = ci > 0 && IN.hold > 0, mi = ci > 0 ? q4(climbing ? IN.move : 0) : 0, moving = ki > 0 && ai === 0 && !climbing && si === 0 && yi === 0, p = moving || climbing || periodic ? pi % PHASES : 0;
-    const key = ((((((((((((((ti * PHASES + p) * 5 + ki) * 5 + ri) * 5 + ai) * 5 + li) * 5 + ci) * 5 + si) * 5 + yi) * 5 + mi) * 2 + (climbing ? 1 : 0)) * KINDS + kind) * SUBS + sub) * (AS + 1) + (kind ? ui : 0)) * 2 + (periodic ? 1 : 0)) * 32 + ly;
+    // The driver uses the same gait for walking and running upright. Keep their samples distinct.
+    const walk = moving && !ri && !IN.uprightRun && !kind && !ci && !li;
+    const key = ((((((((((((((ti * PHASES + p) * 5 + ki) * 5 + ri) * 5 + ai) * 5 + li) * 5 + ci) * 5 + si) * 5 + yi) * 5 + mi) * 2 + (climbing ? 1 : 0)) * KINDS + kind) * SUBS + sub) * (AS + 1) + (kind ? ui : 0)) * 2 + (periodic ? 1 : 0)) * 64 + ly + (walk ? 32 : 0);
     // (a sample posed while its torso weld was still being made shows the nearest made (poseSoon), and is posed again
     // into the same record once its own is made)
     let out = s.cache.get(key);
@@ -111,7 +113,7 @@
     // full: the older half goes (a Map keeps its keys in the order they came)
     else if (s.cache.size >= LIMIT) { let n = LIMIT >> 1; for (const old of s.cache.keys()) { s.cache.delete(old); s.short.delete(old); if (--n <= 0) break; } }
     const ph = p / PHASES * Math.PI * 2, k = ki / 4;
-    const gait = moving ? { phase: ph, amp: 24 * k, lift: 28 * k, sway: 3 * k, run: ri / 4 } : null;
+    const gait = moving ? { phase: ph, amp: 24 * k, lift: 28 * k, sway: 3 * k, run: ri / 4, walk } : null;
     const act = { air: ai / 4, land: li / 4, climb: ci / 4, climbPhase: climbing ? ph : 0, climbMove: mi / 4, sit: si / 4, lay: yi / 4, layPose: IN.layPose, layTop: IN.layTop ? "L" : "R" };
     if (kind) fill(act, kind, sub, ui / AS, periodic ? ph : 0);
     BL.clankerModel.poseSoon(s.r, ti / TS, gait, act);
@@ -332,7 +334,7 @@
       // (the driver's chest as it stands, which is its pitch unless a scene has leant it itself)
       IN.t = stance(d.chest.rotation.x);
       const pace = state.gait === "gallop" ? 1 : 0, still = state.air || lounge || (managed && state.climbBlend > 0.05);
-      IN.k = still ? 0 : Math.max(0, Math.min(1, state.speed / 1.2)); IN.run = still ? 0 : pace;
+      IN.k = still ? 0 : Math.max(0, Math.min(1, state.speed / 1.2)); IN.run = still ? 0 : pace; IN.uprightRun = state.uprightRun;
       IN.phase = (state.phase || 0) * Math.PI * 2;
       IN.air = state.air ? 1 : 0; IN.land = managed ? Math.min(1, state.crouch || 0) : 0;
       IN.climb = managed ? Math.min(1, state.climbBlend || 0) : 0; IN.climbPhase = managed ? (state.climbStride || 0) / 1.2 * Math.PI * 2 : 0;
