@@ -30,10 +30,8 @@
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(w * px); canvas.height = Math.round(h * px);
     paint(canvas.getContext("2d"), canvas.width, canvas.height);
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const geo = { verts: [-w / 2, -h / 2, 0, w / 2, -h / 2, 0, w / 2, h / 2, 0, -w / 2, h / 2, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: canvas.width, height: canvas.height, load: () => image }, rect: [-w / 2, -h / 2, w, h], bright };
+    geo.imageSurface = { fallback: () => canvas, rect: [-w / 2, -h / 2, w, h], bright };
     return geo;
   };
   // Words centred on a dark plate, narrowed to fit rather than cut, with a line of small print under them.

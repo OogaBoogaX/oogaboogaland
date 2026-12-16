@@ -61,17 +61,23 @@
     c.width = w; c.height = h;
     return c;
   };
+  // Store the long film as JPEGs. Its frames can release the painting canvases after encoding.
+  const filmAsset = (canvas) => {
+    const image = new Image();
+    image.src = canvas.toDataURL("image/jpeg", 0.86);
+    return { width: canvas.width, height: canvas.height, load: () => image };
+  };
   // A canvas as a picture of `w` by `h` metres facing +z, opaque, or with `over` see-through and blended over what is
   // behind it; `bright` its bloom.
   const plane = (canvas, w, h, bright, over = false, jpeg = false) => {
-    const image = new Image();
-    image.src = jpeg ? canvas.toDataURL("image/jpeg", 0.86) : canvas.toDataURL("image/png");
     const geo = { verts: [-w / 2, -h / 2, 0, w / 2, -h / 2, 0, w / 2, h / 2, 0, -w / 2, h / 2, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: canvas.width, height: canvas.height, load: () => image }, rect: [-w / 2, -h / 2, w, h], bright };
+    geo.imageSurface = { rect: [-w / 2, -h / 2, w, h], bright };
+    if (jpeg) geo.imageSurface.asset = filmAsset(canvas);
+    else geo.imageSurface.fallback = () => canvas;
     if (over) Object.assign(geo.imageSurface, { cutout: true, soft: true, blend: "alpha" });
     return geo;
   };
-  const ready = (geo) => {
+  const frameReady = (geo) => {
     const image = geo.imageSurface.asset.load();
     return image.complete && image.naturalWidth > 0;
   };
@@ -951,7 +957,7 @@
       let geo = X.light, shine = 1;
       if (phase === "film" && splice <= 0) {
         const e = film[index], f = frames.get(e.key);
-        if (f && ready(f)) { geo = f; shine = SHINE[e.kind]; }
+        if (f && frameReady(f)) { geo = f; shine = SHINE[e.kind]; }
       }
       slide.geometry = geo;
       slide.visible = lit;
@@ -980,8 +986,8 @@
         else { grain[shownGrain].position.x = pic.x + wx; grain[shownGrain].position.y = pic.y + wy; }
       }
       light.level = lit ? lamp * shine * (1 - flick) : 0;
-      // The desks: each monitor its pair's picture, turned on by however many presses it has had, once that has
-      // loaded, blank while it blinks; and the next desk's painted.
+      // The desks: each monitor its pair's picture, turned on by however many presses it has had,
+      // blank while it blinks; and the next desk's painted.
       for (let i = 0; i < desks.length; i++) {
         const d = desks[i], n = Math.floor((clock + d.offset) / DESK_HOLD);
         for (let m = 0; m < d.nodes.length; m++) {
@@ -990,7 +996,6 @@
           const k = (n + d.turned[m]) % d.steps.length, pic = d.pics[k][m];
           if (k === d.at[m] && node.visible) continue;
           if (!pic) { paintDesk(d, k); continue; }
-          if (!ready(pic)) continue;
           d.at[m] = k;
           node.geometry = pic;
           node.visible = true;

@@ -20,27 +20,33 @@
   const LOOKS = [
     { art: "plain", tint: null, outline: null, bright: 0.35 },
     { art: "general", tint: "rgba(60,130,255,0.42)", outline: "rgb(70,150,255)", bright: 0.45 },
-    { art: "general", tint: "rgba(12,10,20,0.88)", outline: "rgb(255,255,255)", bright: 0.2 },
-    { art: "plain", tint: null, outline: null, bright: 0.35 },
-    { art: "plain", tint: null, outline: null, bright: 0.35 }
+    { art: "general", tint: "rgba(12,10,20,0.88)", outline: "rgb(255,255,255)", bright: 0.2 }
   ];
+  // The boss and herald have the same views and washes as the plain ghost. Share their painted quads.
+  const lookOf = (tier) => tier === TIERS.boss || tier === TIERS.herald ? TIERS.plain : tier;
   // The views: plain art 0 front, 1 back, 2 side; general art 0 front, 1 back, 2 side, 3 quarter left, 4 quarter right.
   const ART = { plain: ["front", "back", "side"], general: ["generalFront", "generalBack", "generalSide", "generalLeft", "generalRight"] };
   // The lab's eight screen sectors of a general's heading (0 right, then clockwise with y down): which view, mirrored.
   const GENERAL_VIEWS = [[2, true], [4, false], [0, false], [3, false], [2, false], [1, false], [1, false], [1, false]];
 
   // ---------- pictures ----------
-  const sources = {};
-  let preparing = null;
-  /** Decodes the embedded pictures once; sprites are built as their picture becomes ready. */
-  const prepare = () => preparing || (preparing = Promise.all(Object.keys(BL.ghostArtData).map((name) => {
-    if (sources[name]) return Promise.resolve(true);
-    const image = new Image();
-    image.src = BL.ghostArtData[name];
-    return image.decode().then(() => { sources[name] = image; return true; }, () => false);
-  })).then((results) => {
-    if (results.includes(false)) preparing = null;
-  }));
+  // The decoded originals belong to this visit too. A late decode only writes to its own visit's set.
+  let sources = {}, preparing = null;
+  const pictures = track(() => { sources = {}; preparing = null; });
+  const prepare = () => {
+    pictures.use();
+    if (preparing) return preparing;
+    const visit = sources;
+    preparing = Promise.all(Object.keys(BL.ghostArtData).map((name) => {
+      if (visit[name]) return Promise.resolve(true);
+      const image = new Image();
+      image.src = BL.ghostArtData[name];
+      return image.decode().then(() => { visit[name] = image; return true; }, () => false);
+    })).then((results) => {
+      if (visit === sources && results.includes(false)) preparing = null;
+    });
+    return preparing;
+  };
   const ready = (name) => !!sources[name];
   const canvasOf = (w, h) => {
     const canvas = document.createElement("canvas");
@@ -59,11 +65,10 @@
   // fades with its alpha (light), otherwise its edge is hard.
   // `blend` draws it truly see-through after everything opaque: "add" for light, "alpha" for a soft-edged picture.
   const spriteOf = (canvas, body, foot, bright, soft = false, blend = null) => {
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
+    // Both picture passes accept a finished canvas directly, without encoding and decoding a PNG.
     const unit = 1 / body, w = canvas.width * unit, h = canvas.height * unit, x0 = -w / 2, y0 = -foot * unit;
     const geo = { verts: [x0, y0, 0, x0 + w, y0, 0, x0 + w, y0 + h, 0, x0, y0 + h, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: canvas.width, height: canvas.height, load: () => image }, rect: [x0, y0, w, h], cutout: true, soft, blend, bright };
+    geo.imageSurface = { fallback: () => canvas, rect: [x0, y0, w, h], cutout: true, soft, blend, bright };
     return geo;
   };
   // A picture washed in `tint`, edged with a crisp `outline` (its silhouette in that colour, stamped round it `px`
@@ -102,6 +107,7 @@
    */
   const ghost = (tier, view, mirror, mode) => {
     ghostEntry.use();
+    tier = lookOf(tier);
     const key = tier * 1000 + view * 100 + (mirror ? 10 : 0) + mode;
     let geo = ghostCache.get(key);
     if (geo) return geo;
@@ -120,6 +126,7 @@
   const portraitCache = new Map(), portraitEntry = track(() => portraitCache.clear());
   const portrait = (tier) => {
     portraitEntry.use();
+    tier = lookOf(tier);
     let canvas = portraitCache.get(tier);
     if (canvas) return canvas;
     const look = LOOKS[tier], name = ART[look.art][0];

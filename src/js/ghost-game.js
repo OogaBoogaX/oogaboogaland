@@ -972,8 +972,7 @@
     };
     // The "$" at `marks[o..o + 3]` (its foot and height) painted where the card's camera sees it.
     const cardMark = (g, marks, o) => {
-      const image = MODELS.dollar().imageSurface.asset.load(), e = cardCamera.position, at = cardCamera.target;
-      if (!image.complete || !image.naturalWidth) return;
+      const image = MODELS.dollar().imageSurface.fallback(), e = cardCamera.position, at = cardCamera.target;
       let fx = at.x - e.x, fy = at.y - e.y, fz = at.z - e.z;
       const fl = Math.hypot(fx, fy, fz);
       fx /= fl; fy /= fl; fz /= fl;
@@ -981,7 +980,7 @@
       const vx = marks[o] - e.x, vy = marks[o + 1] - e.y, vz = marks[o + 2] - e.z;
       const cz = vx * fx + vy * fy + vz * fz, F = CARD_H / 2 / Math.tan(cardCamera.fov / 2) / cz;
       const sx = CARD_W / 2 + (vx * rx + vz * rz) * F, sy = CARD_H / 2 - (vx * ux + vy * uy + vz * uz) * F;
-      const h = marks[o + 3] * F, w = h * image.naturalWidth / image.naturalHeight;
+      const h = marks[o + 3] * F, w = h * image.width / image.height;
       g.drawImage(image, sx - w / 2, sy - h, w, h);
     };
     // The picture card `page` shows at `t`: its ghost's, or its model's loop frame among those drawn so far.

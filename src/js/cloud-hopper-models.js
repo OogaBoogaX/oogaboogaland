@@ -111,11 +111,9 @@
     gradient.addColorStop(0.35, `rgba(${middle},0.4)`);
     gradient.addColorStop(1, `rgba(${outer},0)`);
     paint.fillStyle = gradient; paint.fillRect(0, 0, 128, 128);
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const geometry = M.panel({ tilesX: 1, tilesY: 1, color: "#000000" });
     geometry.castShadow = false; geometry.cutawayPreserve = true;
-    geometry.imageSurface = { asset: { width: 128, height: 128, load: () => image },
+    geometry.imageSurface = { fallback: () => canvas,
       rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright: 0.2 };
     return geometry;
   });
@@ -223,10 +221,9 @@
     const paint = canvas.getContext("2d"), glow = paint.createRadialGradient(32, 32, 0, 32, 32, 31);
     glow.addColorStop(0, "rgba(255,248,255,1)"); glow.addColorStop(0.18, "rgba(227,204,255,0.85)"); glow.addColorStop(0.45, "rgba(163,92,255,0.35)"); glow.addColorStop(1, "rgba(163,92,255,0)");
     paint.fillStyle = glow; paint.fillRect(0, 0, 64, 64);
-    const image = new Image(); image.src = canvas.toDataURL("image/png");
     const geometry = M.panel({ tilesX: 1, tilesY: 1, color: "#000000" });
     geometry.castShadow = false; geometry.cutawayPreserve = true;
-    geometry.imageSurface = { asset: { width: 64, height: 64, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright: 1.4 };
+    geometry.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright: 1.4 };
     return geometry;
   });
   const boostTexture = M.cached(() => {

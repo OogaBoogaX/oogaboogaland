@@ -25,9 +25,11 @@ runInNewContext(read("js/cave-directory.js"), { window: {}, URL });
 writeCharacters();
 writeEquipmentHats();
 writeWardrobe();
-// Drop indentation between tags before inlining. Keep the separating newline,
-// literal text and whitespace-sensitive blocks, including the offline instructions.
-let html = read("index.html").replace(/<(pre|textarea|script|style)\b[^>]*>[\s\S]*?<\/\1>|>\r?\n[ \t]+(?=<)/gi,
+// Drop whole-line developer comments before inlining. Keep notices, directives and literal blocks intact.
+let html = read("index.html").replace(/<(pre|textarea|script|style)\b[^>]*>[\s\S]*?<\/\1>|^[ \t]*<!-- (?:[^-]|-(?!->))*-->[ \t]*\r?\n/gim,
+  (part, tag) => tag || /licen[cs]e|copyright|©|\(c\)|spdx|creative commons|cc by|@preserve|<!-- \[if/i.test(part) ? part : "");
+// Keep the separating newline and literal text, including the offline instructions.
+html = html.replace(/<(pre|textarea|script|style)\b[^>]*>[\s\S]*?<\/\1>|>\r?\n[ \t]+(?=<)/gi,
   (part, tag) => tag ? part : ">\n");
 
 // The source links its touch icon beside index.html; the single-file page has no file beside it (opened from disk it
@@ -69,8 +71,11 @@ const latin1 = (code) => code.replace(/[^\x00-\xff]/g, (ch) => `\\u${ch.charCode
 // scripts/site.mjs finds a deferred module in the page.
 // Keep the module boundaries used by the offline pack and the hosted-page checks.
 // Pack one module at a time so the tokenizer never holds the entire game in memory.
+const lengths = new Map();
 export const block = (src) => {
-  const text = latin1(read(src).trim().replace(/\r\n/g, "\n")).replace(/<\/script/gi, "<\\/script");
+  const source = read(src).trim();
+  lengths.set(src, source.length);
+  const text = latin1(source.replace(/\r\n/g, "\n")).replace(/<\/script/gi, "<\\/script");
   return `// ---- ${src} ----\n${standalone ? pack(text, "js") : text}`;
 };
 const js = catalogContinuation(sources, block, catalogBaseline(root));
@@ -112,7 +117,7 @@ const out = join(root, "oogaboogaland.html");
 writeFileSync(out, html);
 const kb = (n) => `${(n / 1024).toFixed(0)} KB`;
 // Per-module sizes make a payload regression visible instead of one 4-digit total.
-const sizes = sources.map((src) => [src, read(src).trim().length]).sort((a, b) => b[1] - a[1]);
+const sizes = sources.map((src) => [src, lengths.get(src)]).sort((a, b) => b[1] - a[1]);
 for (const [src, bytes] of sizes.slice(0, 8)) console.log(`  ${kb(bytes).padStart(9)}  ${src}`);
 // Compressing the page only says how big it is, so the site's build, which imports this one, leaves it out.
 const gzipped = standalone ? `gzip ${kb(gzipSync(html).length)}, ` : "";

@@ -40,6 +40,9 @@
     horizon: [0.075, 0.092, 0.155], zenith: [0.012, 0.016, 0.036], stars: 0.5, moon: { x: MOON[0], y: MOON[1], z: MOON[2] }, moonSun: { x: -MOON[0] + 0.25, y: -MOON[1], z: -MOON[2] },
     starMatrix: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
     light: { x: MOON[0], y: MOON[1], z: MOON[2] }, sun: [0.06, 0.07, 0.11], direct: [0.42, 0.5, 0.74], directStrength: 0.5, ambientFloor: 0.27,
+    // The same meshes stand on islands hundreds of metres apart. Cull rigid parts by their box
+    // in the camera and keep only the instances in the light's reach when drawing the shadow map.
+    tightStaticBounds: true, trimPassInstances: true,
     shadowCenter: { x: 0, y: 2, z: 60 }, shadowExtent: 52, clouds: 0.62,
     fog: [0.04, 0.05, 0.088], fogNear: 34, fogFar: 362, sea: L.SEA, seaFog: true, hazeDrop: 0,
     lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 0, bloomStrength: 0.9
@@ -55,6 +58,9 @@
     if ((scatterWait -= dt) > 0 || !s.scatter) return;
     scatterWait = SCATTER_EVERY;
     const far = SCATTER[renderer.quality] ?? Infinity, cx = camera.position.x, cz = camera.position.z, f2 = far * far;
+    // The scatter is fixed for this visit. On high, only a return from a lower tier can reveal more.
+    if (s.scatterFar === far && (far === Infinity || s.scatterX === cx && s.scatterZ === cz)) return;
+    s.scatterFar = far; s.scatterX = cx; s.scatterZ = cz;
     for (let i = 0; i < s.scatter.length; i++) {
       const e = s.scatter[i], dx = e.x - cx, dz = e.z - cz;
       e.node.visible = far === Infinity || dx * dx + dz * dz < f2;

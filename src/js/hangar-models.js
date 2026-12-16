@@ -734,10 +734,8 @@
     canvas.width = Math.round(w * px); canvas.height = Math.round(h * px);
     const g = canvas.getContext("2d");
     paint(g, canvas.width, canvas.height);
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const geo = { verts: [-w / 2, -h / 2, 0, w / 2, -h / 2, 0, w / 2, h / 2, 0, -w / 2, h / 2, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: canvas.width, height: canvas.height, load: () => image }, rect: [-w / 2, -h / 2, w, h], bright };
+    geo.imageSurface = { fallback: () => canvas, rect: [-w / 2, -h / 2, w, h], bright };
     return geo;
   };
   // A screen's picture painted once and cut into `n` upright slices side by side, each a picture of its own, for a face
@@ -2072,10 +2070,8 @@
     for (const [at, rgba] of [[0, "130,196,255,0.5"], [0.55, "60,140,255,0.32"], [0.76, "40,120,255,0.24"], [0.84, "120,186,255,0.9"], [0.9, "60,140,255,0.36"], [1, "30,100,255,0"]]) gradient.addColorStop(at, `rgba(${rgba})`);
     paint.fillStyle = gradient;
     paint.fillRect(0, 0, n, n);
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const R = CRANE.spot, P = R * OVER, geo = { verts: [-R, -R, 0, R, -R, 0, R, R, 0, -R, R, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: n, height: n, load: () => image }, rect: [-P, -P, 2 * P, 2 * P], cutout: true, soft: true, blend: "add", bright: 0.25 };
+    geo.imageSurface = { fallback: () => canvas, rect: [-P, -P, 2 * P, 2 * P], cutout: true, soft: true, blend: "add", bright: 0.25 };
     return geo;
   });
 
@@ -2727,11 +2723,9 @@
   const boardText = (key, r) => {
     const B = LAYOUT.boards[key], canvas = document.createElement("canvas");
     (key === "stats" ? paintStats : paintTimeline)(canvas, r, false);
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const w = B.w, h = B.h, z = 0.085;
     const geo = { verts: [-w / 2, -h / 2, z, w / 2, -h / 2, z, w / 2, h / 2, z, -w / 2, h / 2, z], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: canvas.width, height: canvas.height, load: () => image }, rect: [-w / 2, -h / 2, w, h], cutout: true, soft: true, blend: "alpha", bright: 0.08 };
+    geo.imageSurface = { fallback: () => canvas, rect: [-w / 2, -h / 2, w, h], cutout: true, soft: true, blend: "alpha", bright: 0.08 };
     return geo;
   };
   // A board painted whole into `canvas` for the board dialog.
@@ -3241,11 +3235,9 @@
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(w * FIRE_PX); canvas.height = Math.round(h * FIRE_PX);
     paintPicture(canvas.getContext("2d"), canvas.width, canvas.height, key);
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const lit = FIRE_SCREENS[kind] || kind === "timer" || kind === "scope" ? 0.45 : kind === "plate" ? 0.6 : 0.05;
     geo = { verts: [-w / 2, -h / 2, 0, w / 2, -h / 2, 0, w / 2, h / 2, 0, -w / 2, h / 2, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: canvas.width, height: canvas.height, load: () => image }, rect: [-w / 2, -h / 2, w, h], bright: lit };
+    geo.imageSurface = { fallback: () => canvas, rect: [-w / 2, -h / 2, w, h], bright: lit };
     firePictures.set(key, geo);
     return geo;
   };

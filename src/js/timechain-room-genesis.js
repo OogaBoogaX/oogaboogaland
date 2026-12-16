@@ -1505,9 +1505,8 @@
   const lightPicture = (cv, w, h, bright) => {
     // The renderer blends only pictures that come as an image asset (as the hangar's sparks do): the canvas goes to an
     // image once, the quad's own face stays black.
-    const image = new Image(); image.src = cv.toDataURL("image/png");
     const geo = { verts: [-w / 2, -h / 2, 0, w / 2, -h / 2, 0, w / 2, h / 2, 0, -w / 2, h / 2, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: cv.width, height: cv.height, load: () => image }, rect: [-w / 2, -h / 2, w, h], cutout: true, soft: true, blend: "add", bright };
+    geo.imageSurface = { fallback: () => cv, rect: [-w / 2, -h / 2, w, h], cutout: true, soft: true, blend: "add", bright };
     return geo;
   };
   const softDot = (hex, size, core = 0.3, peak = 1, bright = 1) => own(() => {
@@ -2405,9 +2404,8 @@
     BL.timechainGenesis.showing = () => showing;
     const SHOW_KEYS = ["Escape"], NO_KEYS = [], PLAY_FONT = '600 14px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
     // The paper's piece shows its first page, a still beside its account, and the page or the button opens the
-    // reader. The pages are cut from their strip as the room is entered (a second's work, so a first press is not
-    // kept waiting for it). Until they are cut, a pop-up opened at the paper waits for them, and one opened elsewhere
-    // and paged to the paper shows the paper again when they are.
+    // reader. Cut the cover on entry. A pop-up opened at the paper waits for it, and one opened
+    // elsewhere and paged to the paper shows the cover when it arrives.
     let left = false;
     if (BL.whitepaperPages) BL.whitepaperPages.load();
     const look = (i) => {
@@ -2433,7 +2431,11 @@
         // The dialog and its parts are the HUD's (`hud.genesis`); the room slides the strip and listens for the visit.
         const G = hud.genesis, d = G.reader, view = G.view, img = G.strip, thumb = G.thumb, pageEl = G.page, about = G.about;
         const on = (node, type, fn, opts) => node.addEventListener(type, fn, { ...opts, signal: gone.signal });
-        img.src = D.strip;
+        on(img, "error", () => {
+          if (left || !d.open) return;
+          d.close();
+          hud.toast("The whitepaper could not load. Open it again to retry.");
+        });
         // Where the strip stands: `y` down it and `x` across it in pixels (y may run past an end while held or thrown),
         // `v` its speed once let go, `glide` where a key or the wheel is easing it to.
         let y = 0, x = 0, v = 0, zoom = 1, glide = -1, held = null, raf = 0, last = 0, fade = 0;
@@ -2501,7 +2503,11 @@
       if (document.pointerLockElement) document.exitPointerLock();
       hud.openReader();
       const jump = () => { R.setZoom(1); R.to(n); R.view.focus({ preventScroll: true }); };
-      if (R.img.complete && R.img.naturalWidth) requestAnimationFrame(jump); else R.img.addEventListener("load", () => requestAnimationFrame(jump), { once: true });
+      if (R.img.complete && R.img.naturalWidth) requestAnimationFrame(jump);
+      else {
+        R.img.onload = () => { R.img.onload = null; if (!left && R.d.open) requestAnimationFrame(jump); };
+        if (!R.img.hasAttribute("src") || R.img.complete) R.img.src = D.strip;
+      }
     };
     BL.timechainGenesis.readLarge = readLarge;
     BL.timechainGenesis.readerClose = () => { if (readerEl && readerEl.d.open) readerEl.d.close(); };
@@ -2688,7 +2694,7 @@
         look(owner.index);
         return true;
       },
-      dispose() { left = true; if (showing) showing.end(); BL.modelViewer.close(); portal.dispose(); disc.dispose(); for (const k of ["portal", "portalSpot", "live", "disc", "floorPoc", "blockScreen", "readLarge", "readPaper", "readerClose", "readerTo", "look", "watch", "showing", "play"]) delete BL.timechainGenesis[k]; if (dbg) delete dbg.genesis; if (poc && poc.dispose) poc.dispose(); gone.abort(); hud.closeReader(); hud.genesis.strip.removeAttribute("src"); readerEl = null; }
+      dispose() { left = true; if (showing) showing.end(); BL.modelViewer.close(); portal.dispose(); disc.dispose(); for (const k of ["portal", "portalSpot", "live", "disc", "floorPoc", "blockScreen", "readLarge", "readPaper", "readerClose", "readerTo", "look", "watch", "showing", "play"]) delete BL.timechainGenesis[k]; if (dbg) delete dbg.genesis; if (poc && poc.dispose) poc.dispose(); gone.abort(); hud.closeReader(); hud.genesis.strip.onload = null; hud.genesis.strip.removeAttribute("src"); readerEl = null; }
     };
     portal.bind(self);
     return self;

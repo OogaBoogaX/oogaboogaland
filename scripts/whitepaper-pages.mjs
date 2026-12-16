@@ -2,7 +2,7 @@
 // Timechain Sphere): pdftoppm (poppler), each page's white margins cut back by 60% so the text reads bigger, the box
 // padded with the page's own paper to one aspect, greyscale, the pages stacked into one tall strip with a dark gap
 // between them, WebP at quality 75 through cwebp, base64 into the module. One strip is one picture the large reader
-// scrolls, and the pop-up cuts its pages from it. Committed, so the page needs no PDF reader and no third-party script:
+// scrolls, and the pop-up cuts the cover from it. Committed, so the page needs no PDF reader and no third-party script:
 // bitcoin.org sends no CORS header, and rasterising a PDF in the browser would take an external library. Adapted from
 // stacktoshi's whitepaper monolith (#354, removed in #539). Run `node scripts/whitepaper-pages.mjs` (cwebp required);
 // on any failure it keeps the committed file.
@@ -124,7 +124,7 @@ try {
 // strip: each page's white margins cut back by 60% so the text reads bigger, the pages stacked with a dark gap between
 // them, WebP q${quality}, base64, baked by scripts/whitepaper-pages.mjs (pdftoppm and cwebp). The strip and its script are
 // stacktoshi's, from the whitepaper monolith (PR #354, removed from the mainland in #539); the Genesis room's large
-// reader scrolls the same strip in a full-screen window, and its pop-up cuts its pages from it (\`load\`). bitcoin.org
+// reader scrolls the same strip in a full-screen window, and its pop-up cuts the cover from it (\`load\`). bitcoin.org
 // publishes the paper under the MIT licence (its footer: "Released under the MIT license"); the text and figures are
 // reproduced unchanged. Regenerate with \`node scripts/whitepaper-pages.mjs\`.
 //
@@ -152,25 +152,27 @@ try {
     width: ${width}, height: ${height}, page: ${pageHeight}, gap: ${gap}, count: ${count},
     strip: "data:image/webp;base64,${data.toString("base64")}",
     pages: [], ready: null,
-    // The strip decoded once; each page cut from it as its own JPEG data URL (one a frame) for the pop-up's page mode.
+    // The pop-up uses only the cover. The full reader scrolls the original nine-page strip.
     load() {
       if (D.ready) return D.ready;
       D.ready = new Promise((resolve) => {
         const img = new Image();
         img.onload = () => {
           const c = document.createElement("canvas"); c.width = D.width; c.height = D.page;
-          const ctx = c.getContext("2d");
-          let i = 0;
-          const cut = () => {
-            // The decoded strip (some 80 MB of pixels) is let go with the canvas once the last page is cut.
-            if (i >= D.count) { c.width = c.height = 0; img.onerror = null; img.src = ""; resolve(D); return; }
-            ctx.drawImage(img, 0, i * (D.page + D.gap), D.width, D.page, 0, 0, D.width, D.page);
-            D.pages[i++] = c.toDataURL("image/jpeg", 0.88);
-            requestAnimationFrame(cut);
-          };
-          cut();
+          c.getContext("2d").drawImage(img, 0, 0, D.width, D.page, 0, 0, D.width, D.page);
+          D.pages[0] = c.toDataURL("image/jpeg", 0.88);
+          c.width = c.height = 0;
+          img.onerror = null;
+          img.removeAttribute("src");
+          resolve(D);
         };
-        img.onerror = () => { D.ready = null; resolve(D); };
+        // Retry a failed hosted request once. A later visit or press can try again.
+        let retry = D.strip.startsWith("/art/");
+        img.onerror = () => {
+          if (retry) { retry = false; img.src = D.strip + "?retry=1"; return; }
+          D.ready = null;
+          resolve(D);
+        };
         img.src = D.strip;
       });
       return D.ready;

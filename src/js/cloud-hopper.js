@@ -1441,10 +1441,9 @@
       for (const [at, rgba] of stops) gr.addColorStop(at, rgba);
       paint.fillStyle = gr; paint.fillRect(0, 0, 128, 128);
       if (ring) { paint.strokeStyle = ring; paint.lineWidth = 3; paint.shadowColor = ring; paint.shadowBlur = 6; paint.beginPath(); paint.arc(64, 64, 44, 0, TAU); paint.stroke(); }
-      const image = new Image(); image.src = canvas.toDataURL("image/png");
       const g = BL.models.panel({ tilesX: 1, tilesY: 1, color: "#000000" });
       g.castShadow = false; g.cutawayPreserve = true;
-      g.imageSurface = { asset: { width: 128, height: 128, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright: 1.6 };
+      g.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright: 1.6 };
       return g;
     };
     const buildFinishLights = () => {

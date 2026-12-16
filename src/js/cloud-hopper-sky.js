@@ -381,8 +381,11 @@
         const toPx = (v) => (v * 0.5 + 0.5) * n, R = Math.max(rx, ry) * n * 0.5 * 1.8, ca = Math.cos(a), sa = Math.sin(a);
         const x0 = Math.max(0, Math.floor(toPx(cx) - R)), x1 = Math.min(n - 1, Math.ceil(toPx(cx) + R)), y0 = Math.max(0, Math.floor(toPx(cy) - R)), y1 = Math.min(n - 1, Math.ceil(toPx(cy) + R));
         const from = y0 + J.sub, to = Math.min(y1, from + LAGOON_ROWS - 1);
+        // Noise lies in [0, 1]. Outside even the widest warp, this feature adds nothing.
+        const reach = 1 / (1 - warp * 0.5);
         for (let y = from; y <= to; y++) for (let x = x0; x <= x1; x++) {
           const u = x / n * 2 - 1 - cx, v = y / n * 2 - 1 - cy, lu = (u * ca + v * sa) / rx, lv = (-u * sa + v * ca) / ry;
+          if (lu * lu + lv * lv > reach * reach) continue;
           const d = Math.hypot(lu, lv) * (1 + warp * (N(x / n * 40 + cx * 9, y / n * 40 + cy * 7, 3) - 0.5));
           let k = Math.pow(Math.max(0, 1 - d), sharp);
           if (inner) k -= inner * Math.pow(Math.max(0, 1 - d / 0.62), 2);
@@ -390,10 +393,10 @@
         }
         if (to < y1) { J.sub += LAGOON_ROWS; continue; }
         J.sub = 0;
-        if (++J.row === J.features.length) { J.phase = 2; J.row = 0; J.img = J.g.createImageData(n, n); }
+        if (++J.row === J.features.length) { J.features = null; J.phase = 2; J.row = 0; J.img = J.g.createImageData(n, LAGOON_ROWS); }
       } else if (J.phase === 2) {
-        // Colour, a row at a time.
-        const px = J.img.data, y = J.row, v = y / n, o = lagoonInk;
+        // Reuse a strip instead of a second full-size picture. The canvas clips the last partial strip.
+        const px = J.img.data, y = J.row, row = y % LAGOON_ROWS, v = y / n, o = lagoonInk;
         for (let x = 0; x < n; x++) {
           const i = y * n + x, u = x / n, t = h[i];
           let j = 0; while (j < LAGOON_RAMP.length - 2 && t > LAGOON_RAMP[j + 1][0]) j++;
@@ -409,9 +412,11 @@
           // Its outer reaches fade to nothing, so beyond them the sea every level shares (hazing into the sky as
           // on Floating Isles) carries on with no edge between them.
           const rim = Math.max(0, Math.min(1, (0.46 - Math.hypot(u - 0.5, v - 0.5)) / 0.2)), a = rim * rim * (3 - 2 * rim);
-          px[i * 4] = o[0]; px[i * 4 + 1] = o[1]; px[i * 4 + 2] = o[2]; px[i * 4 + 3] = a * 255;
+          const b = (row * n + x) * 4;
+          px[b] = o[0]; px[b + 1] = o[1]; px[b + 2] = o[2]; px[b + 3] = a * 255;
         }
-        if (++J.row === n) { J.g.putImageData(J.img, 0, 0); J.img = null; J.phase = 3; J.row = 0; J.waveImg = J.g.createImageData(WAVE_SIZE, WAVE_SIZE); }
+        if (row + 1 === LAGOON_ROWS || y + 1 === n) J.g.putImageData(J.img, 0, y - row);
+        if (++J.row === n) { J.img = null; J.phase = 3; J.row = 0; J.waveImg = J.g.createImageData(WAVE_SIZE, WAVE_SIZE); }
       } else {
         // The swell's two layers, a row at a time each.
         const w = J.phase - 3, m = WAVE_SIZE, F = n / m, px = J.waveImg.data, y = J.row, wv0 = y / m;
@@ -670,10 +675,9 @@
     ctx.translate(w / 2, h / 2); ctx.scale(w / 2, h / 2);
     const fade = ctx.createRadialGradient(0, 0, 0, 0, 0, 1); fade.addColorStop(0, "rgba(0,0,0,1)"); fade.addColorStop(0.55, "rgba(0,0,0,1)"); fade.addColorStop(0.95, "rgba(0,0,0,0)");
     ctx.fillStyle = fade; ctx.fillRect(-1, -1, 2, 2);
-    const image = new Image(); image.src = canvas.toDataURL("image/png");
     const g = M.panel({ tilesX: 1, tilesY: 1, color: "#000000" });
     g.castShadow = false; g.cutawayPreserve = true; g.fogPierce = 0.9;
-    g.imageSurface = { asset: { width: w, height: h, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright: 2.4 };
+    g.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright: 2.4 };
     return g;
   };
   const blob = (ctx, x, y, r, rgb, a) => { const gr = ctx.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(0.5, `rgba(${rgb},${a * 0.4})`); gr.addColorStop(1, `rgba(${rgb},0)`); ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2); };
@@ -1011,11 +1015,9 @@
     const paint = canvas.getContext("2d"), gradient = paint.createRadialGradient(64, 64, 0, 64, 64, 64);
     gradient.addColorStop(0, `rgba(${GLOWS[v]},0.55)`); gradient.addColorStop(0.4, `rgba(${GLOWS[v]},0.2)`); gradient.addColorStop(1, `rgba(${GLOWS[v]},0)`);
     paint.fillStyle = gradient; paint.fillRect(0, 0, 128, 128);
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const g = M.panel({ tilesX: 1, tilesY: 1, color: "#000000" });
     g.castShadow = false; g.cutawayPreserve = true;
-    g.imageSurface = { asset: { width: 128, height: 128, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright: 0.25 };
+    g.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright: 0.25 };
     return g;
   });
   // A lighthouse's warm light far off in the haze, turned to the eye every frame: it falls away smoothly to nothing
@@ -1026,11 +1028,9 @@
     const paint = canvas.getContext("2d"), gradient = paint.createRadialGradient(64, 64, 0, 64, 64, 54);
     for (const [at, alpha] of [[0, 0.6], [0.2, 0.42], [0.45, 0.17], [0.7, 0.05], [1, 0]]) gradient.addColorStop(at, `rgba(255,226,160,${alpha})`);
     paint.fillStyle = gradient; paint.beginPath(); paint.arc(64, 64, 54, 0, TAU); paint.fill();
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const g = M.panel({ tilesX: 1, tilesY: 1, color: "#000000" });
     g.castShadow = false; g.cutawayPreserve = true;
-    g.imageSurface = { asset: { width: 128, height: 128, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright: 0.25 };
+    g.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright: 0.25 };
     return g;
   });
   // Glowing mushrooms, three to a clump: pale stems under caps glowing cyan (0) or pink (1), darker underneath.

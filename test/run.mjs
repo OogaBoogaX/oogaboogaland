@@ -7446,6 +7446,23 @@ const cloudHopperFailureChecks = async engine => {
     Object.values(guideRows).every(Boolean), JSON.stringify(guideRows));
 };
 // Shared cave impacts keep their original expanding-ring lifetime and fade.
+// Passing a fresh fractional time into the VM boxes 16 bytes per frame. Even the idle driver can then
+// trigger a collection in a 100,000-frame window. Prepare the same continuous clock before the full GC.
+// Fill with null first so the array holds boxed values instead of unboxing doubles and reboxing on read.
+const cosmosDriver = (context, update, opts) => {
+  const times = new Array(200000).fill(null);
+  let elapsed = 0;
+  const clock = (n) => {
+    times.length = n;
+    for (let i = 0; i < n; i++) times[i] = elapsed += 1 / 60;
+    return times;
+  };
+  const driver = frame => ticks => {
+    for (let i = 0; i < ticks.length; i++) frame(1 / 60, ticks[i], opts);
+  };
+  return { clock, drive: driver(update), still: driver(runInNewContext("(dt, elapsed, renderOpts) => {}", context)) };
+};
+
 // The shared cosmos rig (cosmos.js) over ₿IFRÖST's sky (bifrost-models.js): it builds full and sparse with every
 // geometry piercing fog, casting no shadow and every node hidden from the sight guides; building, updating and placing
 // it leaves the shared builder's output as it was (fogPierce aside, which the renderers read only under fog, and
@@ -7631,23 +7648,17 @@ const cosmosChecks = async () => {
   {
     const rig = C.create({ rand: seeded(9) }), o = opts();
     C.place(rig, { giant: [0, 0.3, -1] });
-    // The clock in a typed array (a closure's number is boxed on every write), and the same driver run first through a
-    // frame that does nothing, from the rig's own context: a number handed to a call the optimizer does not inline is
-    // boxed (as the director's elapsed is for every scene), which is the driver's cost, not the rig's.
-    const clock = new Float64Array(1), idle = runInNewContext("(dt, elapsed, renderOpts) => {}", context);
-    const driver = (frame) => (n) => { for (let i = 0; i < n; i++) { clock[0] += 1 / 60; frame(1 / 60, clock[0], o); } };
-    const drive = driver(rig.update), still = driver(idle);
+    const { clock, drive, still } = cosmosDriver(context, rig.update, o);
     setFlagsFromString("--expose-gc");
     const fullGc = runInNewContext("gc");
-    // A collection counts only when it starts inside a window's frames: the driver's own boxed numbers (16 bytes a frame)
-    // can fill the young generation past the share at which V8 posts a scavenge task, which then runs in the wait after
-    // the window, where it is no frame's doing.
+    // Count only collections starting inside the measured frames.
     let gcs = 0, from = Infinity, to = -Infinity;
     const watch = new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (entry.startTime >= from && entry.startTime <= to) gcs++; });
     watch.observe({ entryTypes: ["gc"] });
     const ring = new Array(64);
     // A window of 100,000 frames after a full collection and a flush of the young generation; its growth and collections.
     const measure = async (run) => {
+      const times = clock(100000);
       fullGc();
       for (let at = getHeapStatistics().used_heap_size, n = 0; n < 100000; n++) {
         for (let i = 0; i < 256; i++) ring[i & 63] = [n, i];
@@ -7658,7 +7669,7 @@ const cosmosChecks = async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
       const g0 = gcs, h0 = getHeapStatistics().used_heap_size;
       from = performance.now();
-      run(100000);
+      run(times);
       to = performance.now();
       const grew = getHeapStatistics().used_heap_size - h0;
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -7668,7 +7679,7 @@ const cosmosChecks = async () => {
     // frame. Then three pairs of windows, the driver's alone and the rig's, the least difference kept: a frame that
     // allocates shows in every window, while a background compile lands in one.
     fullGc();
-    still(200000); drive(200000);
+    still(clock(200000)); drive(clock(200000));
     await measure(still); await measure(drive);
     const pairs = [];
     for (let k = 0; k < 3; k++) { const base = await measure(still), framed = await measure(drive); pairs.push({ base: base.grew, framed: framed.grew, gcs: base.gcs + framed.gcs }); }
@@ -7938,19 +7949,16 @@ const cosmosSkyChecks = async () => {
   {
     const rig = C.create({ below: true, rand: seeded(9) }), o = opts();
     C.place(rig, { giant: [0, 0.3, -1], extra: { dir: [1, -0.2, 0], kind: "ice", size: 8 } });
-    const clock = new Float64Array(1), idle = runInNewContext("(dt, elapsed, renderOpts) => {}", context);
-    const driver = (frame) => (n) => { for (let i = 0; i < n; i++) { clock[0] += 1 / 60; frame(1 / 60, clock[0], o); } };
-    const drive = driver(rig.update), still = driver(idle);
+    const { clock, drive, still } = cosmosDriver(context, rig.update, o);
     setFlagsFromString("--expose-gc");
     const fullGc = runInNewContext("gc");
-    // A collection counts only when it starts inside a window's frames: the driver's own boxed numbers (16 bytes a frame)
-    // can fill the young generation past the share at which V8 posts a scavenge task, which then runs in the wait after
-    // the window, where it is no frame's doing.
+    // Count only collections starting inside the measured frames.
     let gcs = 0, from = Infinity, to = -Infinity;
     const watch = new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (entry.startTime >= from && entry.startTime <= to) gcs++; });
     watch.observe({ entryTypes: ["gc"] });
     const ring = new Array(64);
     const measure = async (run) => {
+      const times = clock(100000);
       fullGc();
       for (let at = getHeapStatistics().used_heap_size, n = 0; n < 100000; n++) {
         for (let i = 0; i < 256; i++) ring[i & 63] = [n, i];
@@ -7961,14 +7969,14 @@ const cosmosSkyChecks = async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
       const g0 = gcs, h0 = getHeapStatistics().used_heap_size;
       from = performance.now();
-      run(100000);
+      run(times);
       to = performance.now();
       const grew = getHeapStatistics().used_heap_size - h0;
       await new Promise((resolve) => setTimeout(resolve, 20));
       return { grew, gcs: gcs - g0 };
     };
     fullGc();
-    still(200000); drive(200000);
+    still(clock(200000)); drive(clock(200000));
     await measure(still); await measure(drive);
     const pairs = [];
     for (let k = 0; k < 3; k++) { const base = await measure(still), framed = await measure(drive); pairs.push({ base: base.grew, framed: framed.grew, gcs: base.gcs + framed.gcs }); }
@@ -23252,6 +23260,8 @@ const dropRefusals = (b) => { for (let i = b.logs.length - 1; i >= 0; i--) if (/
 // One group's file exactly: `drop` is not `drop-scene`, which shares its prefix.
 const chunkOf = (group) => (path) => new RegExp(`^/js/${group}-[0-9a-f]{16}\\.js$`).test(path);
 const orbitHosted = { name: "orbit hosted", why: "regression: Ooga Orbit read Ooga Drop's models at load, which a hosted page had deferred, so it threw on entry, cold and after a Drop visit", run: async (b, site) => {
+  // Shared readiness can return on frame two. Wait for the cold draw this check measures.
+  await untilPage(b, "B.renderedFrames > 2");
   const cold = await b.evaluate(`({ scene: __ooga.scene, frames: __ooga.renderedFrames, models: !!BL.dropModels, diver: !!BL.skydiver })`);
   // A whole flight on the cold page, to its log, before Drop's code has ever arrived.
   await b.evaluate(`(() => { const O = window.__ooga.orbit; O.toBuild(); O.launch(); O.simulate(3.05); O.simulate(1.85); O.releaseClamps(); for (let t = 0; t < 400 && O.phase !== "results"; t += 0.25) O.simulate(0.25); })()`);
@@ -29678,6 +29688,7 @@ const phoneReference = async (b, id) => {
   // that modal's inert background; ordinary scene visits exercise the open panel.
   if (reference.existing) record(`${id} phone: controls reference preserves the existing modal without opening a second`, reference.preserved&&!reference.open, JSON.stringify(reference));
   else record(`${id} phone: controls reference fits, uses touch controls and excludes removed equipment`, reference.open&&reference.rows>1&&reference.touch&&reference.fits&&!reference.overflow&&reference.returned&&(id!=="timechain"||!/weapon|rifle|jetpack/i.test(reference.text)), JSON.stringify(reference));
+  return reference;
 };
 const phone = (id, { card = null, play = null, required, sheet = false }) => ({ name: `${id} phone`, why: "rule: every scene is readable and playable on a phone, nothing clipped and every control under a thumb", run: async (b) => {
   const seen = {};
@@ -29689,7 +29700,7 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
     await b.evaluate("__ooga.dsb.walletsMenu.close()");
     if (!await untilPage(b, '!document.querySelector("dialog[open]")')) throw Error("Wallet picker did not close");
   }
-  await phoneReference(b, id);
+  const reference = await phoneReference(b, id);
   if (["race", "drop", "orbit", "mine"].includes(id)) record(`${id} phone: Back help describes leaving separately from in-game navigation or pause`, /Leave (the race|Ooga Drop|Ooga Orbit|Ooga Mine)/.test(reference.text) && (id!=="drop"||reference.text.includes("Board button")) && (id!=="orbit"||reference.text.includes("Build button")), reference.text);
   if (["skee", "snake", "stacker"].includes(id)) record(`${id} phone: help does not invent a touch Pause button`, !reference.text.includes("Pause button"), reference.text);
   if (card) {
