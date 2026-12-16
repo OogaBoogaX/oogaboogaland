@@ -1,7 +1,8 @@
 // Banana Club's gaming floor: roulette and craps tables standing in the banks' cross aisles as set dressing, at an
 // Ooga's scale, each run by a gorilla in the dealers' uniform for whichever of the room's crowd stands round it. They are
 // for watching only: no bet is taken from anyone, nothing is won, kept, saved or sent, and nothing here reads or touches
-// the poker tables. Every outcome is for show, drawn from this module's own seeded generator (`mulberry32` from the
+// the poker tables. None stand on the floor for now (`pokerModels.GAMES` is empty); poker-deal.js and the cashiers use
+// `aim`. Every outcome is for show, drawn from this module's own seeded generator (`mulberry32` from the
 // table and a running count of its spins or throws, so no two tables match), and local to the page.
 //
 // `poker-models.js` places the tables (`GAMES`: kind, x, z, yaw), makes their walk blocks and their guests' crowd spots
@@ -367,7 +368,7 @@
    * `dress` (`{ jacket, sleeve, cuff }`, the poker dealers' meshes) at `scale`. Returns the handle the scene ticks.
    */
   const build = (layout, { lite: liteSet = false, dress = null, scale = 1 } = {}) => {
-    const g = geo(liteSet), S = BL.scene, M = BL.models, root = S.createNode(), tables = [];
+    const g = layout.length ? geo(liteSet) : null, S = BL.scene, M = BL.models, root = S.createNode(), tables = [];
     const node = (geometry, x = 0, y = 0, z = 0) => S.createNode({ geometry, position: { x, y, z } });
     let rIndex = 0, cIndex = 0;
     for (let i = 0; i < layout.length; i++) {
