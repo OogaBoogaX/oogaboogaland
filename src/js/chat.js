@@ -123,7 +123,8 @@
     }
     roomChip.dataset.tone = live ? "live" : "idle";
     conversation.setLive({ live, me: player ? player.login : "", words: room === "revoked" ? ROOM_WORDS.revoked
-      : !player ? (logoutEpoch ? "Signed out. Local chat and draft cleared. Sign in to chat." : "Sign in to chat with everyone on the island.") : ROOM_WORDS[room] || "" });
+      : !player ? (logoutEpoch ? "Signed out. Local chat and draft cleared. Sign in to chat." : "Sign in to chat with everyone on the island.")
+      : room === "paused" && net.state.pauseReason === "idle" ? "Paused while idle." : ROOM_WORDS[room] || "" });
   };
 
   if (displayForm) {

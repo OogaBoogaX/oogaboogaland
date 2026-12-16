@@ -289,6 +289,8 @@
       panel.style.setProperty("--notifications-top", `${Math.round(r.bottom + 8)}px`);
       panel.style.setProperty("--notifications-right", `${Math.round(Math.max(8, Math.min(window.innerWidth - right, window.innerWidth - width - 8)))}px`);
     };
+    const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+    const focusables = () => [...panel.querySelectorAll(FOCUSABLE)].filter((el) => !el.hidden && el.getClientRects().length > 0);
     const onOutside = (e) => { if (!panel.contains(e.target) && !button.contains(e.target)) close(); };
     const open = () => {
       if (!panel.hidden || button.hidden) return;
@@ -297,24 +299,39 @@
       button.setAttribute("aria-expanded", "true");
       readAll(); paintButton(); render();
       window.addEventListener("resize", place);
+      window.addEventListener("keydown", onKey, true);
       document.addEventListener("pointerdown", onOutside, true);
       panel.focus({ preventScroll: true });
     };
-    function close() {
+    function close(restore = false) {
       if (panel.hidden) return;
-      if (panel.contains(document.activeElement)) document.activeElement.blur();
+      const active = document.activeElement, hadFocus = panel.contains(active);
       panel.hidden = true;
       island = []; fresh.clear();
       button.setAttribute("aria-expanded", "false");
       window.removeEventListener("resize", place);
+      window.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onOutside, true);
+      if (restore && hadFocus) {
+        if (!button.hidden && button.getClientRects().length) button.focus({ preventScroll: true });
+        else active.blur();
+      } else if (hadFocus || (!restore && active === button)) active.blur();
     }
-    const onClick = () => { if (panel.hidden) open(); else close(); };
+    const onClick = (e) => { if (panel.hidden) open(); else close(e.detail === 0); };
     const onSignIn = () => net.login();
     const onKey = (e) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault(); e.stopPropagation();
-      close(); button.focus({ preventScroll: true });
+      if (panel.hidden) return;
+      if (e.key === "Escape") {
+        e.preventDefault(); e.stopPropagation();
+        close(true);
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const list = focusables();
+      if (!list.length) { e.preventDefault(); panel.focus({ preventScroll: true }); return; }
+      const first = list[0], last = list[list.length - 1], active = document.activeElement;
+      if (e.shiftKey && (active === first || active === panel || !panel.contains(active))) { e.preventDefault(); last.focus({ preventScroll: true }); }
+      else if (!e.shiftKey && (active === last || !panel.contains(active))) { e.preventDefault(); first.focus({ preventScroll: true }); }
     };
     const onList = (e) => {
       const drop = e.target.closest(".notification-drop");
@@ -327,8 +344,8 @@
         return;
       }
       const tab = e.target.closest("[data-tab]");
-      if (tab) { close(); sheet.selectTab(tab.dataset.tab); return; }
-      if (e.target.closest("a.notification-link")) window.setTimeout(close, 0);
+      if (tab) { close(false); sheet.selectTab(tab.dataset.tab); return; }
+      if (e.target.closest("a.notification-link")) window.setTimeout(() => close(false), 0);
     };
     const onClear = () => {
       reviews = []; island = []; unpopAll();
@@ -391,9 +408,9 @@
     const onVisible = () => { if (document.visibilityState === "visible" && account && Date.now() - readAt > STALE_MS) read(); };
 
     button.addEventListener("click", onClick);
-    panel.addEventListener("keydown", onKey);
     panel.addEventListener("click", onList);
-    $("notifications-close").addEventListener("click", close);
+    const onCloseButton = (e) => close(e.detail === 0);
+    $("notifications-close").addEventListener("click", onCloseButton);
     clear.addEventListener("click", onClear);
     signinGo.addEventListener("click", onSignIn);
     pops.addEventListener("click", onPops);
@@ -410,9 +427,8 @@
       close(); unpopAll(); offNet(); offPush(); offNotices();
       window.clearTimeout(ringTimer);
       button.removeEventListener("click", onClick);
-      panel.removeEventListener("keydown", onKey);
       panel.removeEventListener("click", onList);
-      $("notifications-close").removeEventListener("click", close);
+      $("notifications-close").removeEventListener("click", onCloseButton);
       clear.removeEventListener("click", onClear);
       signinGo.removeEventListener("click", onSignIn);
       pops.removeEventListener("click", onPops);

@@ -11,6 +11,7 @@
   --faint: #6f6f6c;
   --border: rgba(255, 255, 255, 0.09);
   --accent: #d8892b;
+  --accent-ink: #2a1a0c;
   --accent-text: #ffd9a0;
   --ok: #22c55e;
   --warn: #c9a44a;
@@ -265,7 +266,7 @@ select {
   border: 2px solid var(--wood-edge);
   border-radius: 6px;
   background: linear-gradient(#e2a04a, var(--accent));
-  color: var(--ink);
+  color: var(--accent-ink);
   font-size: 15px;
   box-shadow: 0 3px 0 var(--nail);
   cursor: pointer;
@@ -452,7 +453,7 @@ select {
 
 .banana-units button[aria-pressed="true"] {
   background: linear-gradient(#e2a04a, var(--accent));
-  color: var(--ink);
+  color: var(--accent-ink);
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
 }
 

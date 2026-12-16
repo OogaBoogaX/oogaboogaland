@@ -72,17 +72,25 @@
     let mapData = null, selectedName = "", directionsOnly = false, acting = false, receiptTimer = 0;
     const hideReceipt = () => { if (receiptTimer) window.clearTimeout(receiptTimer); receiptTimer = 0; receipt.hidden = true; effect.hidden = true; receipt.textContent = ""; };
     const KEY = "ooga-explore-coach-v1", down = new Set(), swallowed = new Set();
-    let provider = null, owner = null, rows = [], seen = false, hinted = false, hinting = false, hintTimer = 0;
+    let provider = null, owner = null, rows = [], seen = false, hinted = false, hinting = false, hintTimer = 0, hintNode = null;
+    const visible = el => !!el && el.isConnected !== false && !el.hidden && (typeof el.getClientRects !== "function" || el.getClientRects().length > 0);
+    const focusInvoker = () => {
+      const target = visible(button) ? button : document.getElementById("rail-menu");
+      if (visible(target)) target.focus({ preventScroll: true });
+    };
+    const hintTarget = () => visible(controls) ? controls : document.getElementById("rail-menu") || controls;
     try { seen = localStorage.getItem(KEY) === "1"; } catch { /* The hint also works without storage. */ }
     const remember = () => { seen = true; try { localStorage.setItem(KEY, "1"); } catch { /* No persistence. */ } };
     // The pulse ends by itself after its three rings, unstored, so it shows again next visit. Opening Controls or a
     // press anywhere but the button (a press on it opens Controls) ends it for good.
     const endHint = () => {
       if (!hinting) return;
-      hinting = false; window.clearTimeout(hintTimer); hintTimer = 0; delete controls.dataset.hint;
+      hinting = false; window.clearTimeout(hintTimer); hintTimer = 0;
+      if (hintNode) delete hintNode.dataset.hint;
+      hintNode = null;
       document.removeEventListener("pointerdown", onHintPress, true);
     };
-    const onHintPress = e => { if (!controls.contains(e.target)) { remember(); endHint(); } };
+    const onHintPress = e => { if (!hintNode || !hintNode.contains(e.target)) { remember(); endHint(); } };
     const canOpen = () => !!provider && ready() && current()?.navigationReady !== false && provider.available();
     // A successful choice hands the keys back to the world, so Space acts there; closing returns to Map.
     const finish = (chosen = false) => {
@@ -93,7 +101,7 @@
       BL.controls.resetAll(); BL.gamepad.requireNeutral();
       button.setAttribute("aria-expanded", "false");
       if (chosen) $("scene").focus({ preventScroll: true });
-      else if (!button.hidden) button.focus({ preventScroll: true });
+      else focusInvoker();
       rows = []; list.replaceChildren(); status.textContent = "";
       atlas?.clear(); mapData = null; selectedName = ""; acting = false; go.disabled = guide.disabled = true; guide.hidden = true;
       go.hidden = false; visit.hidden = true; showSource("");
@@ -315,7 +323,7 @@
       mergedClosed(chosen) {
         if (!mergedOpen) return;
         mergedOpen = false; button.setAttribute("aria-expanded", "false");
-        if (mergedFromButton && !chosen && !button.hidden) button.focus({ preventScroll: true });
+        if (mergedFromButton && !chosen) focusInvoker();
         mergedFromButton = false;
       },
       travel(name) {
@@ -355,7 +363,7 @@
         if (hinting) { if (controlsDialog.open) { remember(); endHint(); } return; }
         if (seen || hinted || current()?.id !== "hub") return;
         if (!receipt.hidden || !canOpen() || current().coachingReady === false || document.querySelector("dialog:modal, dialog[open]:not(.board-floating)")) return;
-        hinted = hinting = true; controls.dataset.hint = "pulse";
+        hinted = hinting = true; hintNode = hintTarget(); hintNode.dataset.hint = "pulse";
         hintTimer = window.setTimeout(endHint, HINT_MS);
         document.addEventListener("pointerdown", onHintPress, true);
       },

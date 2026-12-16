@@ -252,7 +252,20 @@
       if (BL.profileOpen) {
         const open = doc.createElement("button");
         open.type = "button"; open.className = "roster-stats-profile profile-open"; open.textContent = "View profile";
-        open.addEventListener("click", () => BL.profileOpen(row.contributor.name));
+        open.addEventListener("click", () => {
+          let player = 0;
+          if (BL.net && BL.net.remotes) {
+            const handle = row.contributor.name.toLowerCase();
+            let driver = 0;
+            for (const rec of BL.net.remotes.values()) {
+              const own = BL.net.characterOf && BL.net.characterOf(rec.login, rec.id);
+              if (own && own.handle.toLowerCase() === handle) { player = rec.id; break; }
+              if (!driver && rec.body && rec.body.toLowerCase() === handle) driver = rec.id;
+            }
+            if (!player) player = driver;
+          }
+          BL.profileOpen(row.contributor.name, player ? { player } : undefined);
+        });
         box.append(open);
       }
       const strip = row.nodes.stats = { box, face: faceCanvas, facts, total, since, kinds, repos, long: "", short: "", fitWidth: 0 };

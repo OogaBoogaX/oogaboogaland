@@ -203,23 +203,43 @@
       panel.style.setProperty("--game-menu-top", `${Math.round(r.bottom + 8)}px`);
       panel.style.setProperty("--game-menu-right", `${Math.round(Math.max(8, Math.min(window.innerWidth - r.right, window.innerWidth - width - 8)))}px`);
     };
+    const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+    const focusables = () => [...panel.querySelectorAll(FOCUSABLE)].filter((el) => !el.hidden && el.getClientRects().length > 0);
     const onOutside = (e) => { if (!panel.contains(e.target) && !button.contains(e.target)) close(); };
+    // Escape closes the menu alone; Tab stays inside the open menu dialog.
+    const onKey = (e) => {
+      if (panel.hidden) return;
+      if (e.key === "Escape") {
+        e.preventDefault(); e.stopPropagation();
+        close();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const list = focusables();
+      if (!list.length) { e.preventDefault(); panel.focus({ preventScroll: true }); return; }
+      const first = list[0], last = list[list.length - 1], active = document.activeElement;
+      if (e.shiftKey && (active === first || active === panel || !panel.contains(active))) { e.preventDefault(); last.focus({ preventScroll: true }); }
+      else if (!e.shiftKey && (active === last || !panel.contains(active))) { e.preventDefault(); first.focus({ preventScroll: true }); }
+    };
     const open = () => {
       if (!panel.hidden) return;
       render(); fit();
       panel.hidden = false;
       button.setAttribute("aria-expanded", "true");
       window.addEventListener("resize", fit);
+      window.addEventListener("keydown", onKey, true);
       document.addEventListener("pointerdown", onOutside, true);
       panel.focus({ preventScroll: true });
     };
-    const close = () => {
+    const close = (restore = true) => {
       if (panel.hidden) return;
-      if (panel.contains(document.activeElement)) button.focus({ preventScroll: true });
+      const returnFocus = restore && panel.contains(document.activeElement);
       panel.hidden = true;
       button.setAttribute("aria-expanded", "false");
       window.removeEventListener("resize", fit);
+      window.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onOutside, true);
+      if (returnFocus) button.focus({ preventScroll: true });
     };
     // Each item presses what it stands for, once the menu is out of the way.
     const press = (id) => { const node = $(id); if (node) node.click(); };
@@ -232,19 +252,13 @@
       panel: (row) => pick(row.dataset.panelName),
     };
     on(button, "click", () => { button.blur(); if (panel.hidden) open(); else close(); });
-    on($("game-menu-close"), "click", close);
-    on(accountButton, "click", () => { close(); press("account-top"); });
+    on($("game-menu-close"), "click", () => close());
+    on(accountButton, "click", () => { close(false); press("account-top"); });
     on(panel, "click", (e) => {
       const item = e.target.closest("[data-menu]");
       if (!item || !items[item.dataset.menu]) return;
-      close();
+      close(false);
       items[item.dataset.menu](item);
-    });
-    // Escape closes the menu alone; the scene never hears it.
-    on(panel, "keydown", (e) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault(); e.stopPropagation();
-      close();
     });
     return {
       active: true,

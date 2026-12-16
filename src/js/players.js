@@ -365,7 +365,7 @@
     if (!showing) { stale = true; return; }
     stale = false;
     const s = net.state, live = s.room === "live" && !!s.me;
-    const words = !s.me || live ? "" : ROOM_WORDS[s.room] || "";
+    const words = !s.me || live ? "" : s.room === "paused" && s.pauseReason === "idle" ? "Paused while idle." : ROOM_WORDS[s.room] || "";
     if (status.textContent !== words) status.textContent = words;
     status.hidden = !words;
     list.hidden = !live;

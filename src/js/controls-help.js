@@ -108,6 +108,7 @@
       mode = next; clear();
       if (dialog.open) render();
     };
+    const visible = el => !!el && el.isConnected && !el.hidden && (typeof el.getClientRects !== "function" || el.getClientRects().length > 0);
     const finish = () => {
       clear();
       if (!owner) return;
@@ -117,8 +118,9 @@
       button.setAttribute("aria-expanded", "false");
       // A native modal restores its invoker. Keep a keyboard invoker reachable,
       // but return pointer users to the canvas, away from the sheet's typing guard.
-      const target = returnFocus?.isConnected && !returnFocus.closest(".sheet") ? returnFocus : button;
-      target.focus({ preventScroll: true });
+      const fallback = visible(button) ? button : document.getElementById("rail-menu") || button;
+      const target = visible(returnFocus) && !returnFocus.closest(".sheet") ? returnFocus : fallback;
+      if (visible(target)) target.focus({ preventScroll: true });
       returnFocus = null;
     };
     const close = () => { if (dialog.open) dialog.close(); finish(); };
@@ -126,7 +128,7 @@
       if (dialog.open || !ready() || document.querySelector("dialog[open]")) return;
       owner = current();
       if (!owner) return;
-      returnFocus = e?.detail ? document.getElementById("scene") : button;
+      returnFocus = e?.detail ? document.getElementById("scene") : visible(button) ? button : document.getElementById("rail-menu") || button;
       if (BL.controls.usingPad()) mode = "controller";
       else if (mode === "controller") mode = coarse.matches ? "touch" : "keyboard";
       if (returnFocus.tagName === "CANVAS") returnFocus.tabIndex = -1;
