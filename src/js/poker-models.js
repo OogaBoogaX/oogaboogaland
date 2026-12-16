@@ -855,10 +855,10 @@
     // Projected diameter, with separate thresholds for leaving and returning.
     // The full chair and rail always own picking, walking and their seat transforms.
     if (!lite) {
-      built.chair.smallDetail = {owner:built.chair, small:ornateChair(true), enter:94, leave:116};
+      built.chair.smallDetail = {owner:built.chair, small:ornateChair(true), floorPixels:94, enter:94, leave:116};
       for (const era of built.eras) if (era && !era.rim.smallDetail) {
         const rim = era.rim;
-        rim.smallDetail = {owner:rim, small:rail(rim.leather,true), enter:235, leave:275};
+        rim.smallDetail = {owner:rim, small:rail(rim.leather,true), floorPixels:235, enter:235, leave:275};
       }
     }
     const founder=built.eras[0];

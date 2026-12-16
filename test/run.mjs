@@ -44742,9 +44742,11 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
   const gallery = await b.evaluate(`(() => {
     const floor = BL.scenes.poker.debug.poker.terrace.root.children.find(n => n.quantum);
     const resident = new Set(__ooga.renderer.geometryRecords());
-    return { hidden: !floor.visible, waiting: floor.pendingUploads?.some(g => !resident.has(g)) };
+    return { hidden: !floor.visible, waiting: floor.pendingUploads?.some(g => !resident.has(g)),
+      deferred: !floor.ocean.life && !floor.suiteDoors, listening: typeof floor.ocean.block === "function" };
   })()`);
   record("regression: a phone entering the casino leaves hidden gallery uploads for the lift", gallery.hidden && gallery.waiting, JSON.stringify(gallery));
+  record("regression: the ocean listens for blocks before the gallery scenery is built", gallery.deferred && gallery.listening, JSON.stringify(gallery));
   await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
   for (const [width,height] of [[844,390],[390,844]]) {
     await b.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
@@ -57911,14 +57913,15 @@ const meshIndexChecks = () => {
   const compact = context.window.BL.compactGeometry;
   context.performance = performance;
   runInNewContext(readFileSync(join(root, "src/js/build-tasks.js"), "utf8"), context);
+  const writerContext = {
+    BL: context.window.BL, crowdEnabled: false, meshLayout: () => [],
+    makePart: (data, _stride, _layout, _ibo, indices) => ({ data: new Uint8Array(data), indices, count: indices.length })
+  };
   const writers = runInNewContext(`${source.match(/const MESH_WORDS = \d+;/)[0]}
 ${extract("indexArray", "    const meshLayout =")}
 ${extract("buildMeshPart", "    const buildRigPart =")}
 ${extract("buildRigPart", "    const LINE_CORNERS =")}
-({ buildMeshPart, buildRigPart, meshSteps });`, {
-    BL: context.window.BL, meshLayout: () => [],
-    makePart: (data, _stride, _layout, _ibo, indices) => ({ data: new Uint8Array(data), indices, count: indices.length })
-  });
+({ buildMeshPart, buildRigPart, meshSteps });`, writerContext);
   const triangle = { i: [0, 1, 2], color: [255, 255, 255] };
   const geometry = corners => {
     const faces = Array(Math.floor(corners / 3) - 1).fill(triangle);
@@ -57950,6 +57953,16 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
       }
     }
   }
+  // The small floor mesh shares the near mesh's vertex buffer. Its first
+  // vertex can push the combined index range past the 16-bit restart value.
+  writerContext.crowdEnabled = true;
+  const chair = geometry(65535);
+  chair.lines = [];
+  chair.smallDetail = { owner: chair, small: geometry(3), floorPixels: 94 };
+  const floor = writers.buildMeshPart(chair, null);
+  rows.push({ kind: "floor", bytes: floor.indices.BYTES_PER_ELEMENT, last: floor.indices.at(-1),
+    valid: floor.indices.BYTES_PER_ELEMENT === 4 && floor.count === 65535 && floor.plainCount === floor.count &&
+      floor.farCount === 3 && floor.indices[floor.count] === 65535 && floor.indices.at(-1) === 65537 });
   record("mesh indices: boundary faces and joined rigs retain their last corner without a primitive restart, and plainCount counts indices", rows.every(row => row.valid), JSON.stringify(rows));
 };
 const raceRigChecks = async () => {

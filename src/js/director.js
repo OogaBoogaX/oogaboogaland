@@ -553,7 +553,7 @@
     const rest = (function* () {
       yield* steps;
       yield;
-      yield* renderer.prepareSteps(next.root, next.renderOpts?.meshRigs === true, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 });
+      yield* renderer.prepareSteps(next.root, next.renderOpts?.meshRigs === true, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, next.renderOpts?.crowdBatches);
     })();
     window.BL.buildTasks.run(rest, next.id, visitController.signal).then(() => {
       finish();
@@ -1248,7 +1248,7 @@
           const beforeUpload = BL.buildTasks.cpu;
           const uploads = (function* () {
             yield;
-            yield* renderer.prepareSteps(first.root, first.renderOpts?.meshRigs === true, { until: performance.now() + BL.buildTasks.SLICE_MS / 2 });
+            yield* renderer.prepareSteps(first.root, first.renderOpts?.meshRigs === true, { until: performance.now() + BL.buildTasks.SLICE_MS / 2 }, first.renderOpts?.crowdBatches);
           })();
           await BL.buildTasks.run(uploads, first.id, bootBuildController.signal);
           uploadCPU = BL.buildTasks.cpu - beforeUpload;
@@ -1269,7 +1269,7 @@
       const beforeUpload = window.BL.buildTasks.cpu;
       try {
         holdInput(true);
-        await window.BL.buildTasks.run(renderer.prepareSteps(first.root, activeMeshRigs, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }), first.id, bootBuildController.signal);
+        await window.BL.buildTasks.run(renderer.prepareSteps(first.root, activeMeshRigs, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, first.renderOpts?.crowdBatches), first.id, bootBuildController.signal);
         holdInput(false);
       } catch (error) {
         if (destroyed) { models.release(first.id, []); return; }

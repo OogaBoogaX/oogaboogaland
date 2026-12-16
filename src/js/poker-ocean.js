@@ -6,7 +6,7 @@
   // Refract a grid of rays through crossing swells once. Where the rays
   // converge, their footprints pile up to produce the fine lines on the stone.
   // The slow counter-drift of two projections breaks up their repetition.
-  const sunlight=M.cached(()=>{
+  const sunlight=M.cachedSteps(function* (slice){
     const size=256,n=2*size,flux=new Float32Array(size*size);
     const canvas=document.createElement("canvas");canvas.width=canvas.height=size;
     const ctx=canvas.getContext("2d"),pixels=ctx.createImageData(size,size);
@@ -16,6 +16,7 @@
       waves.push([Math.cos(a),Math.sin(a),k,rand()*6.28,1.55/k/Math.sqrt(2+i)]);
     }
     for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+      if(!i && !(j&7))yield* BL.buildTasks.pause(slice);
       const x=i*.5,y=j*.5;
       let u=x,v=y;
       for(let k=0;k<waves.length;k++){
@@ -28,6 +29,7 @@
       flux[q+c]+=(1-h)*l;flux[q+d]+=h*l;
     }
     for(let i=0;i<flux.length;i++){
+      if(!(i&4095))yield* BL.buildTasks.pause(slice);
       const x=(i%size)/128-1,y=Math.floor(i/size)/128-1;
       const fade=Math.max(0,1-x*x-y*y);
       const data=pixels.data,j=i*4;
@@ -67,14 +69,43 @@
     }
     g.fogPierce=1;g.castShadow=false;return BL.pokerMarble.staticMesh(g);
   };
-  const buildSteps=function* (add,root,lite,slice){
+  // Keep receiving the live clock and inflow upstairs, before the ocean has any meshes.
+  const create=()=>{
+    const current={age:Infinity,height:0,rehearsal:false,fresh:false,inflow:0,visitor:false,scatter:0,
+      cues:0,dim:1};
+    let when=-Infinity,latest=-1,sample=-Infinity,guest=-Infinity,seen="";
+    const stats=(e,now)=>{
+      if(!Number.isFinite(e.inflow) || e.inflow<0)return;
+      current.inflow=e.inflow;sample=now;
+      if(e.recent)for(const tx of e.recent){
+        if(tx && tx.value>=1e10 && tx.txid && tx.txid!==seen){
+          guest=now;seen=tx.txid;break;
+        }
+      }
+    };
+    const block=(height,now)=>{
+      if(!Number.isSafeInteger(height) || height<=latest || height<1)return;
+      latest=height;current.height=height;current.rehearsal=false;when=now;
+    };
+    const replay=(height,now)=>{
+      if(!current.rehearsal && now-when<25)return;
+      current.height=height;current.age=0;current.rehearsal=true;when=now;
+    };
+    const sampleAt=now=>{
+      current.age=Math.max(0,now-when);
+      current.fresh=now-sample<90;
+      current.visitor=now-guest<36;
+    };
+    return Object.assign(current,{stats,block,replay,sampleAt});
+  };
+  const buildSteps=function* (add,root,lite,slice,current){
     const models=yield* BL.pokerOceanModels.buildSteps(add,lite,slice);
     const life=yield* BL.pokerOceanLife.buildSteps(add,root,lite,slice);
     const group=school(lite),schools=[];
     for(let j=0;j<25;j++)schools.push(add(group));
     const pools=[],curtains=[];
     if(!lite){
-      const light=sunlight(),rays=shafts();
+      const light=yield* sunlight.steps(slice),rays=shafts();
       yield* BL.buildTasks.pause(slice);
       for(const y of [-14.4,-27.6]){
         for(const s of [-1,1])for(let j=0;j<4;j++){
@@ -97,30 +128,10 @@
         }
       }
     }
-    const current={age:Infinity,height:0,rehearsal:false,fresh:false,inflow:0,visitor:false,scatter:0,
-      cues:0,dim:1,life,models,schools,pools};
-    let when=-Infinity,latest=-1,sample=-Infinity,guest=-Infinity,approach=0,rate=0,distance=0,seen="";
-    const stats=(e,now)=>{
-      if(!Number.isFinite(e.inflow) || e.inflow<0)return;
-      current.inflow=e.inflow;sample=now;
-      if(e.recent)for(const tx of e.recent){
-        if(tx && tx.value>=1e10 && tx.txid && tx.txid!==seen){
-          guest=now;seen=tx.txid;break;
-        }
-      }
-    };
-    const block=(height,now)=>{
-      if(!Number.isSafeInteger(height) || height<=latest || height<1)return;
-      latest=height;current.height=height;current.rehearsal=false;when=now;
-    };
-    const replay=(height,now)=>{
-      if(!current.rehearsal && now-when<25)return;
-      current.height=height;current.age=0;current.rehearsal=true;when=now;
-    };
+    let approach=0,rate=0,distance=0;
     const update=(dt,now,calm,sky)=>{
-      const age=current.age=Math.max(0,now-when),t=calm?0:now%86400;
-      current.fresh=now-sample<90;
-      current.visitor=now-guest<36;
+      current.sampleAt(now);
+      const age=current.age,t=calm?0:now%86400;
       // Every window sees the same pass, even if a visitor replays a block.
       const tide=now%900;
       approach+=((current.visitor?1:0)-approach)*Math.min(1,dt*.46);
@@ -165,7 +176,7 @@
         if(sky?.power)n.glow+=sky.power*(calm?.32:.88+.71*Math.sin(i*.96-sky.age*1.9));
       }
     };
-    return Object.assign(current,{stats,block,replay,update});
+    return Object.assign(current,{life,models,schools,pools,update});
   };
-  BL.pokerOcean=Object.freeze({buildSteps});
+  BL.pokerOcean=Object.freeze({create,buildSteps});
 })();

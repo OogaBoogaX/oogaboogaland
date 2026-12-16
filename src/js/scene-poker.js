@@ -4415,13 +4415,7 @@
     BL.pokerModels.setLite(ctx.renderer.kind === "canvas2d");
     // The chip pool's bounds sweep every amount: worked out here, a slice at a time, before any table's chips are made.
     yield* BL.pokerChips.limitsSteps({ budget: BL.buildTasks.SLICE_MS, until: 0, work: 0 });
-    // The lower floors supply seats and collision from the start. On touch devices keep their
-    // upload list on the visit instead of filling GPU memory with both galleries at the door.
-    const defer = ctx.renderer.kind === "webgl2" && matchMedia("(pointer: coarse)").matches;
-    const pending = defer ? [] : null;
-    preparedBasement=yield* BL.pokerBasement.buildSteps(defer ?
-      { kind: ctx.renderer.kind, prepareGeometry: g => pending.push(g) } : ctx.renderer);
-    preparedBasement.pendingUploads = pending;
+    preparedBasement=yield* BL.pokerBasement.buildSteps(ctx.renderer);
     preparedTreasury=yield* BL.pokerTreasury.buildSteps(ctx.renderer);
     // The crossing's beam fans, which the hall shows from its first frame, painted here rather than as they are first drawn.
     yield* BL.pokerCrossingModels.prepareSteps({ budget: BL.buildTasks.SLICE_MS, until: 0, work: 0 });
@@ -5428,7 +5422,7 @@
     const doorPass = through*through*(3-2*through)*(1-.55*depth*depth*(3-2*depth));
     EAR.nave = Math.max(0, (chapel-.6)*2.5) * (1-.28*doorPass);
     footsteps.update(drivenHere);
-    EAR.ocean=salon<0 && EAR.y< -5.3 || inGalleries(EAR.x,EAR.y,EAR.z)?basement.ocean:null;
+    EAR.ocean=basement.ocean.life && (salon<0 && EAR.y< -5.3 || inGalleries(EAR.x,EAR.y,EAR.z))?basement.ocean:null;
     audio.update(dt, EAR, elapsed, chapel, doorPass);
     if(tubeFx){
       tubeFx=false;
@@ -5575,21 +5569,14 @@
     // The ice windows and the lower galleries look into one ocean. Keep
     // the dry rooms, suite triggers and passenger lifts on their own floor.
     const vaultView=!inLowerCore && inVaultView();
+    const lifts=BL.pokerGalleryLifts;
+    const nearLift=salon<0 && (galleryLifts.moving || pos.z<lifts.front+12 &&
+      (pos.x>lifts.edge-12 || pos.x< -lifts.edge));
+    basement.prepare(inLowerCore,vaultView,nearLift,salon<0 && pos.z<BL.pokerTreasury.bounds.z1+14);
     basement.exterior.visible=inLowerCore || vaultView;
     treasury.glacier.submerged.visible=vaultView;
     galleryLifts.root.visible=!vaultView;
     basement.visible=inLowerCore && room.building.visible;
-    // Warm through the approach and ride. A direct arrival or a skipped ride needs no queue:
-    // the renderer uploads visible meshes on demand, including the ocean seen from the vault.
-    const pending = basement.pendingUploads;
-    if (pending && salon < 0) {
-      if (inLowerCore) basement.pendingUploads = null;
-      else if (galleryLifts.moving || BL.pokerGalleryLifts.inBank(pos.x,pos.z)) {
-        const until = performance.now() + 2;
-        while (pending.length && performance.now() < until) renderer.prepareGeometry(pending.pop());
-        if (!pending.length) basement.pendingUploads = null;
-      }
-    }
     // The casino's recessed transaction well projects past the rear glass.
     // Its packet clock still drives the ceiling while the eye is downstairs.
     const galleryView=inLowerCore && inGalleries(camera.position.x,camera.position.y,camera.position.z);

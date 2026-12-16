@@ -318,14 +318,110 @@
   };
   const buildSteps=function* (renderer){
     const slice={budget:BL.buildTasks.SLICE_MS,until:0,work:0};
-    const g=yield* BL.pokerModels.geometrySteps(slice),root=S.createNode(),parts=[],windows=[];
+    const g=yield* BL.pokerModels.geometrySteps(slice),root=S.createNode();
     const addTo=parent=>(geo,x=0,y=0,z=0,ry=0,sx=1,sz=1)=>{
       const n=S.createNode({geometry:geo,position:{x,y,z},rotation:{x:0,y:ry,z:0}});
       n.scale.x=sx;n.scale.z=sz;S.addChild(parent,n);return n;
     };
     const add=addTo(root);
+    const lite=renderer.kind==="canvas2d";
+    // Seat transforms, the channel binding and the synchronized rotor belong to the visit.
+    // Keep these available even when neither of the two scenery builders has run.
+    // Like the hall couches, three separate cushions share a single pick target.
+    // Keep the decks separate since their seats coincide in plan.
+    root.balconySeats=[];root.loungeSeats=[];
+    root.seatsAt=y=>y<(upper+lower)/2?root.loungeSeats:root.balconySeats;
+    const pillows=BL.pokerGalleryArt.upholstery(),drinks=BL.pokerGalleryArt.tray();
+    for(const f of furniture){
+      if(f.z>32 && f.kind!=="armchair")add(f.kind==="sofa"?pillows:drinks,f.x,f.y,f.z,f.yaw);
+      const node=add(g[f.kind],f.x,f.y,f.z,f.yaw);
+      if(f.z<28 || f.kind==="lowTable")continue;
+      const sofa=f.kind==="sofa",yaw=f.yaw-Math.PI/2;
+      for(const dz of sofa?[-1.17,0,1.17]:[0]){
+        root.seatsAt(f.y).push({node,label:sofa?"Whale gallery sofa":"Ocean chair",floor:f.y,top:.4,
+          x:f.x+.065*Math.sin(yaw),z:f.z+dz+.065*Math.cos(yaw),yaw,solid:f.solid});
+      }
+    }
+    // Keep the glacier off the window arches and their columns.
+    root.ceiling=yield* BL.pokerCeiling.buildSteps(add,lite,slice,cx,top,rear+.68,front-.68);
+    root.lattice=yield* BL.pokerGalleryArt.latticeSteps(add,lite,slice);
+    for(const f of fixtures)root.lattice.mount(f.x,f.y+clearance,f.z,f.scale);
+    root.quantum=yield* BL.pokerQuantum.buildSteps(add,lite,slice,cx,top,lower,upper,rx,rz,root.lattice.light);
+    root.exterior=S.createNode();
+    root.ocean=BL.pokerOcean.create();
+    // Separate the vault's sight line from the lift route. Each iterator belongs
+    // to this visit and advances only on approach. The normal draw uploads any
+    // remaining meshes on a direct arrival or a skipped ride.
+    const queue=(node,pending)=>{
+      if(lite)return;
+      const meshes=new Set();
+      const collect=n=>{
+        if(n.geometry)meshes.add(n.geometry);
+        for(const child of n.children)collect(child);
+      };
+      collect(node);
+      for(const geometry of meshes)pending.push(geometry);
+    };
+    const uploads=function* (pending){
+      const slice={budget:2,until:performance.now()+2,work:0};
+      while(pending.length){
+        yield* renderer.prepareGeometrySteps(pending.pop(),slice);
+        yield* BL.buildTasks.pause(slice);
+      }
+    };
+    let water=waterSteps(root,addTo(root.exterior),lite),rooms=roomSteps(root,add,lite,g);
+    let seaUpload=null,roomUpload=null;
+    const seaMeshes=[];
+    root.pendingUploads=[];
+    queue(root,root.pendingUploads);
+    const advance=steps=>steps.next().done;
+    root.prepare=(lowerView,vaultView,nearLift,nearVault)=>{
+      if(!water && !rooms && !seaUpload && !roomUpload)return;
+      if(lowerView){
+        while(water && !M.withScope("poker",advance,water)){}
+        while(rooms && !M.withScope("poker",advance,rooms)){}
+        water=rooms=seaUpload=roomUpload=root.pendingUploads=null;
+        seaMeshes.length=0;
+        return;
+      }
+      if(vaultView && (water || seaUpload)){
+        while(water && !M.withScope("poker",advance,water)){}
+        water=seaUpload=null;
+        seaMeshes.length=0;
+      }
+      if(!nearLift && !nearVault)return;
+      // Finish the room itself before spending spare time on uploads. A rider can
+      // skip the trip, while the renderer can already draw an unprepared mesh.
+      if(water){
+        if(M.withScope("poker",advance,water)){
+          water=null;
+          queue(root.exterior,seaMeshes);
+          seaUpload=uploads(seaMeshes);
+        }
+      }else if(nearLift && rooms){
+        if(M.withScope("poker",advance,rooms)){
+          rooms=null;
+          root.pendingUploads.length=0;
+          queue(root,root.pendingUploads);
+          roomUpload=uploads(root.pendingUploads);
+        }
+      }else if(seaUpload){
+        if(M.withScope("poker",advance,seaUpload))seaUpload=null;
+      }else if(nearLift && roomUpload && M.withScope("poker",advance,roomUpload)){
+        roomUpload=root.pendingUploads=null;
+      }
+    };
+    return root;
+  };
+  const waterSteps=function* (root,outside,lite){
+    const slice={budget:1,until:performance.now()+1,work:0};
+    root.reef=yield* BL.pokerReef.buildSteps(outside,lite,slice,{west,east,rear,front});
+    yield* BL.pokerOcean.buildSteps(outside,root.exterior,lite,slice,root.ocean);
+  };
+  const roomSteps=function* (root,add,lite,g){
+    const slice={budget:1,until:performance.now()+1,work:0},parts=[],windows=[];
     const box=(x0,x1,y0,y1,z0,z1,color,list=parts)=>list.push(M.box({w:x1-x0,h:y1-y0,d:z1-z0,color,emissive:.29,offset:{x:(x0+x1)/2,y:(y0+y1)/2,z:(z0+z1)/2}}));
-    const mesh=BL.pokerMarble.staticMesh,lite=renderer.kind==="canvas2d";
+    const mesh=BL.pokerMarble.staticMesh;
     const face=(geo,points,color,e=.29)=>M.face(geo,points.map(p=>M.pushVert(geo,...p)),BL.math.hexToRgb(color),{emissive:e});
     const beam=(a,b,w,c,e=.34)=>M.beam(...a,...b,w,c,e);
     // Give each ceiling one continuous projection of the vault photograph.
@@ -381,8 +477,12 @@
         add(tiles,x0,y,z0);
       }
     };
-    slab(west,east,rear,-14,24,8);slab(west,east,14,front,24,13);
+    slab(west,east,rear,-14,24,8);
+    yield* BL.buildTasks.pause(slice);
+    slab(west,east,14,front,24,13);
+    yield* BL.buildTasks.pause(slice);
     slab(west,cx-10,-14,14,8,12);slab(cx+10,east,-14,14,8,12);
+    yield* BL.buildTasks.pause(slice);
     // A pressure window fills the entire lower atrium. Collision stays flat.
     box(cx-10,cx+10,lower-.08,lower-.014,-14,14,"#207799",windows);
     // The slab opens for the transaction channel and the lake at its head. A thin
@@ -519,8 +619,6 @@
       if(z0>=14)box(x0,x1,y0,y1,z0,z1,bronze);
       else box(x0,x1,y0,y1,z0,z1,glacier,frames);
     };
-    // Keep the glacier off the window arches and their columns.
-    root.ceiling=yield* BL.pokerCeiling.buildSteps(add,lite,slice,cx,top,rear+.68,front-.68);
     // Keep the up and down arrows on either side of the gallery return label.
     const arrows=mesh(M.merge(...[-1,1].flatMap(k=>[
       beam([k*1.34,-.17,.18],[k*1.34,.17,.18],.05,honey,.9),
@@ -652,6 +750,7 @@
       return mesh(g);
     };
     const fan=arch(true),open=arch(false),warm=arch(false,true),panels=mesh(glassFan);
+    yield* BL.buildTasks.pause(slice);
     const emberArch=arch(true,true),emberPanels=mesh(emberFan);
     const pier=framework(M.shaded([BL.pokerMarble.column({h:clearance,r:.235})]));
     const copper=M.shaded([BL.pokerMarble.column({h:clearance,r:.235})]);
@@ -729,15 +828,6 @@
       diamond(x,z,.09,.09,.038,red);
     }
     const rug=BL.pokerMarble.staticMesh(cloth);
-    root.lattice=yield* BL.pokerGalleryArt.latticeSteps(add,lite,slice);
-    for(const f of fixtures)root.lattice.mount(f.x,f.y+clearance,f.z,f.scale);
-    root.quantum=yield* BL.pokerQuantum.buildSteps(add,lite,slice,cx,top,lower,upper,rx,rz,root.lattice.light);
-    // The lift can face the reef with both gallery interiors behind it.
-    // Give the ocean its own visibility without moving the deck fittings.
-    root.exterior=S.createNode();
-    const outside=addTo(root.exterior);
-    root.reef=yield* BL.pokerReef.buildSteps(outside,lite,slice,{west,east,rear,front});
-    root.ocean=yield* BL.pokerOcean.buildSteps(outside,root.exterior,lite,slice);
     for(const y of [upper,lower])for(const x of lounges)add(rug,x,y,seatZ,0,4.65,4.5);
     const art=yield* BL.pokerGalleryArt.buildSteps(add,lite,slice,cx,[upper,lower],clearance);
     root.mobiles=art.rays;
@@ -792,41 +882,17 @@
       add(g.rim,x,y,0,0,4.5*BL.pokerModels.TABLE_K,2.92*BL.pokerModels.TABLE_K);
       add(g.felt,x,y,0,0,BL.pokerModels.FELT_A,BL.pokerModels.FELT_B);
     }
-    // Like the hall couches, three separate cushions share a single pick target.
-    // Keep the decks separate since their seats coincide in plan.
-    root.balconySeats=[];root.loungeSeats=[];
-    root.seatsAt=y=>y<(upper+lower)/2?root.loungeSeats:root.balconySeats;
-    const pillows=BL.pokerGalleryArt.upholstery(),drinks=BL.pokerGalleryArt.tray();
-    for(const f of furniture){
-      if(f.z>32 && f.kind!=="armchair")add(f.kind==="sofa"?pillows:drinks,f.x,f.y,f.z,f.yaw);
-      const node=add(g[f.kind],f.x,f.y,f.z,f.yaw);
-      if(f.z<28 || f.kind==="lowTable")continue;
-      const sofa=f.kind==="sofa",yaw=f.yaw-Math.PI/2;
-      for(const dz of sofa?[-1.17,0,1.17]:[0]){
-        root.seatsAt(f.y).push({node,label:sofa?"Whale gallery sofa":"Ocean chair",floor:f.y,top:.4,
-          x:f.x+.065*Math.sin(yaw),z:f.z+dz+.065*Math.cos(yaw),yaw,solid:f.solid});
-      }
-    }
+    yield* BL.buildTasks.pause(slice);
     add(framework(M.merge(...frames)));
+    yield* BL.buildTasks.pause(slice);
     add(BL.pokerMarble.staticMesh(M.merge(...parts)));
     const glass=M.merge(...windows);glass.glassOpacity=.038;glass.glassGrazing=.09;glass.castShadow=false;add(BL.pokerMarble.staticMesh(glass));
+    yield* BL.buildTasks.pause(slice);
     const embers=airCurrent(root,false,lite),iceDust=airCurrent(root,true,lite);
     root.air=(camera,elapsed,calm,lights,offset)=>{
       const t=calm?0:elapsed,level=camera.position.y<upper?lower:upper;
       return iceDust(camera,t,lights,embers(camera,t,lights,offset,level),level);
     };
-    // Upload each distinct mesh during the scene transition, including the hidden suites.
-    const meshes=new Set();
-    const collect=n=>{
-      if(n.geometry)meshes.add(n.geometry);
-      for(const child of n.children)collect(child);
-    };
-    collect(root);collect(root.exterior);
-    for(const geometry of meshes){
-      renderer.prepareGeometry(geometry);
-      yield* BL.buildTasks.pause(slice);
-    }
-    return root;
   };
   BL.pokerBasement=Object.freeze({suites,wireY,worldY,floorAt,ceilingAt,overheadAt,headroomAt,areaAt,clear,clampQuantumView,lighting,buildSteps});
 })();

@@ -36,7 +36,7 @@
   // A glossy reflector's capture: its size against the tier's mirror size, and how many frames apart it refreshes on
   // each tier at most. A capture shows the floor as the eye saw it then, so while the eye moves (a turn swings the view
   // round the Ooga) one reused between captures trails the floor. High refreshes every frame in motion.
-  // A fixed floor with restGloss can hold a soft reflection briefly at an unchanged view.
+  // A fixed floor with restGloss can hold a soft reflection briefly at rest or for a small step.
   const GLOSS_CAPTURE = { size: 0.5, every: { high: 1, medium: 2, low: 2 } };
   // Up to two cone lights (`renderOpts.spotLight`, 12 floats each); a scene that passes one has the second zeroed.
   const NO_SPOT_LIGHT = new Float32Array(24), SPOT_SCRATCH = new Float32Array(24);
@@ -3324,7 +3324,7 @@ void main() {
     };
     const reflectorTarget = (geometry) => {
       let t = reflectorTargets.get(geometry);
-      if (!t) reflectorTargets.set(geometry, t = { fb: null, tex: null, depth: null, size: 0, renderWidth: 0, renderHeight: 0, viewProj: new Float32Array(16), stillAt: -Infinity, stillView: geometry.restGloss ? new Float32Array(16) : null, valid: false, area: 0, record: null, at: 0, revision: -1, list: 0, shared: null, sharers: [], sharerCount: 0, coveredAt: -1 });
+      if (!t) reflectorTargets.set(geometry, t = { fb: null, tex: null, depth: null, size: 0, renderWidth: 0, renderHeight: 0, viewProj: new Float32Array(16), stillAt: -Infinity, stillX: 0, stillY: 0, stillZ: 0, stillView: geometry.restGloss ? new Float32Array(16) : null, valid: false, area: 0, record: null, at: 0, revision: -1, list: 0, shared: null, sharers: [], sharerCount: 0, coveredAt: -1 });
       return t;
     };
     // Reflectors use the tier's square mirror size; camera screens use a fixed rectangular target.
@@ -3600,11 +3600,11 @@ void main() {
       instanceStream.layout++;
       instanceStream.trimFrame = instanceStream.trimSince = -1;
     };
-    // Only immutable, ordinary costume parts share storage. Each VAO keeps its own
+    // Only immutable, ordinary costume and furnishing parts share storage. Each VAO keeps its own
     // instance stream and index range for shadows, single draws and other cameras.
     const PAGE_VERTICES = 16384, PAGE_INDICES = PAGE_VERTICES * 3;
     let crowdPage = null, crowdEnabled = false;
-    const crowdField = key => key === "characterPart" || key === "verts" || key === "faces" || key === "lines" || key === "pointing";
+    const crowdField = key => key === "characterPart" || key === "verts" || key === "faces" || key === "lines" || key === "pointing" || key === "compactGeometry";
     const crowdStorage = (vertices, indices) => {
       if (vertices > PAGE_VERTICES || indices > PAGE_INDICES) return null;
       if (!crowdPage || crowdPage.vertices + vertices > PAGE_VERTICES || crowdPage.indices + indices > PAGE_INDICES) {
@@ -3791,6 +3791,31 @@ void main() {
       if (extra) layout.push([extra[0], extra[1], gl.FLOAT, false, MESH_WORDS * 4]);
       return layout;
     };
+    // For a dense costume part smaller than a few dozen pixels, collapse corners in
+    // the same cell to one original vertex. Keep a second index range only when
+    // it pays for itself. Both ranges use the same VAO, pose and vertex storage.
+    const distantCostume = (g, positions, indices) => {
+      const b = boundsOf(g), cells = 24, scale = cells / (2 * b.radius);
+      if (!Number.isFinite(scale)) return null;
+      const bins = new Int32Array((cells+1)**3), map = new Uint32Array(positions.length / MESH_WORDS);
+      for (let i = 0, k = 0; i < map.length; i++, k += MESH_WORDS) {
+        const x = Math.round((positions[k] - b.min[0]) * scale);
+        const y = Math.round((positions[k+1] - b.min[1]) * scale);
+        const z = Math.round((positions[k+2] - b.min[2]) * scale);
+        const bin = (x * (cells+1) + y) * (cells+1) + z;
+        if (!bins[bin]) bins[bin] = i+1;
+        map[i] = bins[bin]-1;
+      }
+      const joined = new indices.constructor(indices.length * 2);
+      joined.set(indices);
+      let end = indices.length;
+      for (let i = 0; i < indices.length; i += 3) {
+        const a = map[indices[i]], b = map[indices[i+1]], c = map[indices[i+2]];
+        if (a === b || b === c || c === a) continue;
+        joined[end++] = a; joined[end++] = b; joined[end++] = c;
+      }
+      return end > indices.length && end < indices.length * 1.65 ? joined.subarray(0,end) : null;
+    };
     const buildMeshPart = (geometry, ibo, dataOnly = false) => meshSteps(geometry, ibo, dataOnly, null).next().value;
     // Keep only private CPU data across a pause. A cancelled approach owns no GL objects, and a draw
     // that reaches this geometry meanwhile can build its record normally.
@@ -3944,9 +3969,27 @@ void main() {
       }
       if (dataOnly) return { data: words, indices, voxel: gridded ? voxel : null };
       const upload = (buffer) => {
-        const page = geometry.characterPart && crowdEnabled && !dynamic && !voxel && !source && !road && n === plainCount &&
-          !geometry.lines.length && Object.keys(geometry).every(crowdField) ? crowdStorage(corners, indices.length) : null;
-        const part = makePart(out, stride * 4, meshLayout(source ? [9, 3] : null), buffer, indices, page);
+        const ordinary = crowdEnabled && !dynamic && !source && !road && n === plainCount && !geometry.lines.length;
+        const far = ordinary && geometry.characterPart && n >= 3000 && !geometry.imageSurface &&
+          !geometry.glassOpacity && !geometry.glass && !geometry.meshRig && !geometry.projective && !geometry.depthOffset
+          ? distantCostume(geometry, floats, indices) : null;
+        const page = ordinary && !far && !voxel && (geometry.characterPart || geometry.compactGeometry) &&
+          Object.keys(geometry).every(crowdField) ? crowdStorage(corners, indices.length) : null;
+        // A near chair can still be tiny in the floor. Append the authored low mesh
+        // once so either pass can draw the same instance stream with no extra VAO.
+        const lod = geometry.smallDetail;
+        let vertices = out, elements = far || indices;
+        if (ordinary && !page && !far && lod?.owner === geometry && lod.floorPixels) {
+          const low = buildMeshPart(lod.small, null, true);
+          const combined = new Uint32Array(words.length + low.data.length);
+          combined.set(words); combined.set(low.data, words.length);
+          vertices = combined.buffer;
+          elements = indexArray(combined.length / stride, n + low.indices.length);
+          elements.set(indices);
+          for (let i = 0; i < low.indices.length; i++) elements[n+i] = corners + low.indices[i];
+        }
+        const part = makePart(vertices, stride * 4, meshLayout(source ? [9, 3] : null), buffer, elements, page);
+        if (elements !== indices) { part.farCount = elements.length - n; part.count = n; }
         part.voxel = gridded ? voxel : null;
         part.plainCount = plainCount;
         part.road = road;
@@ -5501,22 +5544,34 @@ void main() {
       return (radius >= minimum || rec.geometry.characterPart === true || cameraFeedCapture && rec.geometry.cameraFeedKeep
         || cameraFeedRoom && rec.geometry.architectRoom) && sphereInFrustum(x, y, z, radius + CULL_MARGIN, MIRROR_FRUSTUM);
     };
-    const drawCaptureRuns = (part, rec, first, count, instances, mask) => {
+    // The polished floor is a separate, softer camera. Judge projected size in
+    // its own cropped viewport. The main pass and its depth pass always agree.
+    const distantSlot = (rec, i, floor) => {
+      const s = rec.spheres, o = i * 4, r = s[o+3] - CULL_MARGIN;
+      if (!floor) return screenDiameter(s[o],s[o+1],s[o+2],r) < 36;
+      const m = mirrorViewProj;
+      const depth = m[3]*s[o]+m[7]*s[o+1]+m[11]*s[o+2]+m[15]-r;
+      const limit = rec.geometry.smallDetail?.floorPixels || 48;
+      return depth > 0 && r * reflectorScale < limit * depth;
+    };
+    let reflectorScale = 0;
+    const drawCaptureRuns = (part, rec, first, count, instances, mask, detail = false, floor = false) => {
       let shifted = false;
       try {
-        let start = -1;
+        let start = -1, far = false;
         for (let i = 0; i <= instances; i++) {
-          const visible = i < instances && (mask ? mask[i] : captureInstanceVisible(rec, i));
-          if (visible && start < 0) start = i;
-          if (!visible && start >= 0) {
+          const visible = i < instances && (mask ? mask[i] : detail || captureInstanceVisible(rec, i));
+          const next = !!visible && detail && distantSlot(rec, i, floor);
+          if (start >= 0 && (!visible || next !== far)) {
             if (start) {
               bindInstanceAttribs(rec.instanceBuffer, rec.instanceFirst + start, false);
               shifted = true;
             }
             if (mask && mask === rec.lightMask) shadowDraws++;
-            drawPart(part, first, count, i - start);
+            drawPart(part, far ? part.count : first, far ? part.farCount : count, i - start);
             start = -1;
           }
+          if (visible && start < 0) { start = i; far = next; }
         }
       } finally {
         if (shifted) bindInstanceAttribs(rec.instanceBuffer, rec.instanceFirst, false);
@@ -5865,9 +5920,11 @@ void main() {
         }
         const trim = excludeMirror && !cull && rec.trimMirror && n > 1;
         const trimLight = useProgram === "shadow" && rec.trimShadow;
-        if ((reducedCapture && !rec.captureChecked) || trim || trimLight) {
+        const detail = !!part.farCount && crowdEnabled && !rec.batch && !cameraFeedCapture &&
+          (floorCapture && (!reducedCapture || rec.captureChecked) || cull && meshPass && g.characterPart);
+        if (detail || (reducedCapture && !rec.captureChecked) || trim || trimLight) {
           gl.bindVertexArray(part.vao);
-          drawCaptureRuns(part, rec, first, count, n, trimLight ? rec.lightMask : trim ? rec.mirrorMask : null);
+          drawCaptureRuns(part, rec, first, count, n, trimLight ? rec.lightMask : trim ? rec.mirrorMask : null, detail, floorCapture);
           if (offset) gl.disable(gl.POLYGON_OFFSET_FILL);
           continue;
         }
@@ -5913,6 +5970,7 @@ void main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, cube ? environment.fb : target.fb);
       if (cube) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + environmentFace, environment.tex, 0);
       const captureWidth = cube ? environment.size : target.renderWidth, captureHeight = cube ? environment.size : target.renderHeight;
+      reflectorScale = Math.max(Math.abs(mirrorProj[0])*captureWidth, Math.abs(mirrorProj[5])*captureHeight);
       gl.viewport(0, 0, captureWidth, captureHeight);
       gl.enable(gl.SCISSOR_TEST);
       gl.scissor(0, 0, captureWidth, captureHeight);
@@ -6838,6 +6896,13 @@ void main() {
             let j = 0;
             while (j < 16 && t.stillView[j] === viewProj[j]) j++;
             if (j === 16) { t.area = 0; continue; }
+            // The sheet samples the last capture in world space. On High allow
+            // one short, level step with the same lens and heading. A turn,
+            // lift ride, long frame or camera cut needs a fresh image.
+            if (j >= 12 && qualityName === "high" && glossClock === t.at && performance.now() - t.stillAt < 42) {
+              const eye = camera.position, dx = eye.x - t.stillX, dz = eye.z - t.stillZ;
+              if (eye.y === t.stillY && dx*dx + dz*dz < 0.24*0.24) { t.area = 0; continue; }
+            }
           }
           if (t.area > bestArea) { bestArea = t.area; best = i; }
           if ((node.geometry.reflectEveryFrame || node.reflectionRevision !== undefined && node.reflectionRevision !== t.revision) && t.area > changedArea) {
@@ -6874,7 +6939,10 @@ void main() {
           const node = reflectorNodes[i], t = reflectorTargets.get(node.geometry);
           if (!prepareMirrorCamera(camera, node, t)) continue;
           renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, lx, ly, lz, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight, -1, t);
-          if (t.stillView) { t.stillView.set(viewProj); t.stillAt = performance.now(); }
+          if (t.stillView) {
+            t.stillView.set(viewProj); t.stillAt = performance.now();
+            t.stillX = camera.position.x; t.stillY = camera.position.y; t.stillZ = camera.position.z;
+          }
           t.at = glossClock;
           for (let s = 0; s < t.sharerCount; s++) reflectorTargets.get(t.sharers[s].geometry).coveredAt = glossClock;
           t.revision = node.reflectionRevision;
@@ -7309,7 +7377,7 @@ void main() {
       // A scene entering in slices (a released hub's return) builds here, a slice at a time, the meshes its first frame
       // would otherwise build all at once: every shown node's own mesh (with each of a foliage mesh's levels of detail,
       // since its frame picks one by distance) and, as the frame does, a rig's parts when rigs are drawn and its rig when not.
-      prepareSteps: function* (root, rigs, slice) {
+      prepareSteps: function* (root, rigs, slice, crowd = false) {
         const stack = [root];
         while (stack.length) {
           const node = stack.pop();
@@ -7321,8 +7389,14 @@ void main() {
           const small = g.smallDetail?.owner === g ? g.smallDetail.small : null;
           if (records.has(g) && (!small || records.has(small)) && (!lods || records.has(lods.medium) && records.has(lods.far))) continue;
           if (lost || !pollPrograms()) return;
-          recordFor(g);
-          if (small) recordFor(small);
+          // Preparation precedes the first render, so the last frame's crowd
+          // setting can still belong to a different scene.
+          const previous = crowdEnabled;
+          crowdEnabled = crowd && !rigs;
+          try {
+            recordFor(g);
+            if (small) recordFor(small);
+          } finally { crowdEnabled = previous; }
           if (lods) {
             // A large canopy and its two variants can each exhaust a slice.
             if (performance.now() >= slice.until) { yield; slice.until = performance.now() + BL.buildTasks.SLICE_MS / 2; }
