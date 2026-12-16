@@ -50418,7 +50418,8 @@ const pokerChecks = (BL) => {
     // The carried item hangs from the right arm: a businessman's glass arm stays still, the other swings.
     const arms = { suitHeld: 0, suitSwung: 0, suitL: [Infinity, -Infinity], itemArm: true, upright: true };
     const crowd = BL.pokerCrowd.create({ root, fx: quietFx, walkable: P.walkable, spots: P.spots(), publicState: (t, out) => out, others: () => others, day: 20000, cap: 48 });
-    let inside = 0, max = 0, filledAt = -1, nodesAt10 = -1, routesMax = 0, lastRoutes = 0;
+    let inside = 0, max = 0, filledAt = -1, nodesAt10 = -1, routesMax = 0, lastRoutes = 0, staffTurn = 0;
+    const faced = new Map();
     const times = [];
     try {
       for (let f = 0; f < 3600; f++) {
@@ -50431,6 +50432,11 @@ const pokerChecks = (BL) => {
         if (f === 300) nodesAt10 = root.children.length;
         for (const m of crowd.members) if (m.state === "walk" && !P.walkable(m.x, m.z, m.x, m.z, 0, 2, { bodyRadius: 0.3 })) inside++;
         max = Math.max(max, st.crowd);
+        // The staff come round in curves: none pivots on the spot at a corner of its route or on reaching a stop.
+        for (const m of crowd.members) if (m.agent) {
+          if (f > 300) staffTurn = Math.max(staffTurn, Math.abs(Math.atan2(Math.sin(m.yaw - faced.get(m)), Math.cos(m.yaw - faced.get(m)))) * 30);
+          faced.set(m, m.yaw);
+        }
         for (const m of crowd.members) {
           if (!m.root || m.agent || m.state !== "walk" || m.pending) continue;
           if (m.type === "businessman") {
@@ -50445,8 +50451,8 @@ const pokerChecks = (BL) => {
       const shown = () => crowd.members.filter(m => m.root && m.root.visible).length;
       crowd.setCap(18); crowd.update(1 / 30, 121);
       const shrunk = crowd.stats().crowd === 18 && shown() === 18 && crowd.stats().lounge === 14;
-      record("poker crowd pool: forty-eight members walk two minutes without entering furniture, the pool never grows, and a lower tier shrinks it at once",
-        inside === 0 && max === 48 && nodes === nodesAt10 && moved >= 40 && shrunk, JSON.stringify({ inside, max, nodes, nodesAt10, moved }));
+      record("poker crowd pool: forty-eight members walk two minutes without entering furniture, the staff turning in curves, the pool never grows, and a lower tier shrinks it at once",
+        inside === 0 && staffTurn > 1 && staffTurn < 2.5 && max === 48 && nodes === nodesAt10 && moved >= 40 && shrunk, JSON.stringify({ inside, staffTurn, max, nodes, nodesAt10, moved }));
       // Rule: the room fills in a few frames, not seconds a member: at least one member is built a frame, so 48 and the
       // lounges' fourteen are up within 62 frames whatever a build costs.
       record("poker crowd pool: the room fills within a frame a figure, all 48 and the lounges' 14 up in 62 frames at most", filledAt > 0 && filledAt <= 62, JSON.stringify({ filledAt }));

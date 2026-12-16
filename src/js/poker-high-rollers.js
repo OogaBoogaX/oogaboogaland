@@ -12,9 +12,8 @@
     places.push(tablePlace("poker",places.length,x,centerZ+row*rowGap/2,0));
   const blackjackPlaces=[1,-1].map((row,i)=>tablePlace("blackjack",i,blackjackX,centerZ+row*rowGap/2,Math.PI/2));
   places.push(...blackjackPlaces);
-  // Each table's rug, an oval of semi-axes `a` across the table and `b` along it (scene-poker.js plays a table's sounds
-  // to a visitor on it).
-  const RUGS=Object.freeze({poker:Object.freeze({a:4.56*1.5,b:3.51*1.5}),blackjack:Object.freeze({a:4.56*1.25,b:3.51*1.25})});
+  // Each table's rug (scene-poker.js plays a table's sounds to a visitor on it).
+  const RUGS=BL.pokerTreasuryLayout.outline.rug;
   // The lift's band puts its gold line level with the glazing's transom on the wall behind it.
   const BAND=BL.pokerGlazing.TRANSOM_Y-.053,SEAM=BAND-.02;
   const near=(x,z)=>places.find(q=>Math.abs(q.x-x)<(q.yaw?3.65:4.25) && Math.abs(q.z-z)<(q.yaw?4.25:3.65));
