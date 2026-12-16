@@ -795,12 +795,14 @@
       M.lathe({ segments: lite ? 8 : 16, profile: [[0, 3.45], [0.54, 3.45], [0.54, 3.52], [0.43, 3.57], [0.43, 3.67], [0.26, 3.7], [0.23, 3.82], [0, 3.82]], color: GOLD }),
       M.lathe({ segments: lite ? 8 : 24, profile: [[.541,3.46],[.542,3.493]], color: "#ffdb92", emissive:.96 }),
       M.lathe({ segments: lite ? 8 : 16, profile: [[0, 3.31], [0.31, 3.31], [0.45, 3.45]], color: "#ecd5a2", emissive: 0.68 }));
+    // The rods show and hide with their shades (`fixtures`), so a table seen from overhead has nothing across its felt.
+    const rods = [];
     for (const p of [...TABLES, ...GAMES]) {
       const dz = GAMES.includes(p) ? 0.6 : 1.8 * TABLE_K;
       for (const sign of [-1, 1]) {
         const z = p.z + sign * dz;
         if (GAMES.includes(p)) shell.push(M.beam(p.x, 8.76, z, p.x, V.lampHang(p.x), z, 0.035, T.accent));
-        shell.push(M.beam(p.x, 8.8, z, p.x, 3.81, p.z + sign * 0.15, 0.035, GOLD));
+        rods.push(M.beam(p.x, 8.8, z, p.x, 3.81, p.z + sign * 0.15, 0.035, GOLD));
       }
     }
     const jacket = M.merge(box(0.92, 0.96, 0.66, "#292f33", 0, 0.49),
@@ -809,7 +811,7 @@
       box(0.18, 0.14, 0.1, "#f7d052", 0, 0.84, 0.42));
     const signY=7.25,title=yield* at(() => BL.pokerIce.sign(lite,signY));
     const built = {
-      shell: K.staticMesh(M.merge(...shell)), bars, shade, chair: yield* at(ornateChair), jacket,
+      shell: K.staticMesh(M.merge(...shell)), rods: K.staticMesh(M.merge(...rods)), bars, shade, chair: yield* at(ornateChair), jacket,
       sleeve: box(0.4, 0.78, 0.43, "#292f33", 0, -0.29, 0.025),
       cuff: box(0.41, 0.12, 0.44, "#e6e1ce", 0, -0.73, 0.025),
       base: yield* at(pedestal), stone: yield* at(stoneTop), rim: yield* at(rail), felt: disk(1, FELT_Y - 0.02, FELT_Y, T.felt), pinstripe: yield* at(inlay), slots: yield* at(slotOutlines),
@@ -1032,6 +1034,7 @@
     S.addChild(environment, node(geo.shell),satoshiBay);
     for(const section of geo.bars) S.addChild(environment,node(section));
     for (const p of [...TABLES, ...GAMES]) S.addChild(fixtures, node(geo.shade, p.x, 0, p.z));
+    S.addChild(fixtures, node(geo.rods));
     S.addChild(environment, floor.root, vault.root, glazing.root);
     if (trees.length) S.addChild(environment, BL.pokerHoliday.build(trees, lite, date instanceof Date ? date : undefined));
     // The Arizona Bitcoiners' western tree stands with the December display, in the west corner by the Bifröst entrance.

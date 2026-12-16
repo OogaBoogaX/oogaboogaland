@@ -5,6 +5,10 @@
   const BL = window.BL, S = BL.scene, Themes = BL.pokerThemes;
   const presets = { entrance: { yaw: 0, pitch: 0.48, dist: 18, target: { x: 0, y: 1, z: 17 } } };
   const VIEW_NAMES = { entrance: "Overview" };
+  // Looking at a poker table from overhead (`lookAt`); the wheel or a pinch brings the eye in and out between
+  // TABLE_NEAR and TABLE_FAR of the view's own distance, `tableZoom` easing to the one asked for.
+  const TABLE_NEAR = 0.4, TABLE_FAR = 1.3;
+  let tableZoom = 1, tableZoomTo = 1;
   let tableView = false, entranceView = false, blackjack = null;
   const hallLights = new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8);
   const renderOpts = { clear: [0.1, 0.12, 0.09], sky: [0.62, 0.57, 0.45], ground: [0.31, 0.36, 0.27],
@@ -855,8 +859,13 @@
     if (seated) return;
     // Beside it, a click looks at the table from overhead, as Map's table view does; any movement gives the Ooga back.
     // (a seat held elsewhere, or at this table, keeps the view on the Ooga, as Map's table view does: nothing to say)
-    if (nearbyTable() === index) { if (pokerCloseUp(index)) { const name = `table-${index + 1}`; pilot.goPreset(name); hud.setDetachedView(name, true); } return; }
+    if (nearbyTable() === index) { if (pokerCloseUp(index)) lookAt(`table-${index + 1}`); return; }
     hud.toast("Walk up to this table to sit down, watch or see it up close.");
+  };
+  // A view preset: one of a table starts at its own distance.
+  const lookAt = name => {
+    tableView = name !== "entrance"; tableZoom = tableZoomTo = 1;
+    pilot.goPreset(name); hud.setDetachedView(name, true);
   };
   // Whether a click on poker table i gives its close-up: the Ooga beside it, holding no seat.
   const pokerCloseUp = i => nearbyTable() === i && (seatTable < 0 || pendingStand);
@@ -3120,6 +3129,8 @@
   const HIP = { x: 0, z: 0 };
   // Into chair `index` of the selected table, in `view` (the visitor's choice of 3D or 2D, kept from their last seat).
   const sit = (index, view = BL.pokerSeated.savedView()) => {
+    // A close-up ends here, so its hidden lamps come back and standing up returns the Ooga's own view.
+    pilot.endLook();
     if (avatar.camp.seat?.kind === "spectator") people.standPlayer(avatar);
     const p = pokerPlaces[selected], s = BL.pokerModels.SEATS[index], hip = BL.pokerModels.chairHip(index, gameTables[selected].chairAt[index], BL.pokerModels.seatFwd(avatar), HIP);
     avatar.root.position.x = p.x + hip.x; avatar.root.position.z = p.z + hip.z;
@@ -4526,6 +4537,10 @@
         if(in3d()){const way=seatView==="first"?-1:1;seatYaw=clamp(seatYaw-way*dx*.004,-2.4,2.4);seatPitch=clamp(seatPitch+way*dy*.004,-.95,.52);return;}
         pilot.hooks.onOrbit(dx,dy);
       },
+      onZoom: (factor, ...rest) => {
+        if (!tableView || panel.focused) { pilot.hooks.onZoom(factor, ...rest); return; }
+        tableZoomTo = clamp(tableZoomTo * factor, TABLE_NEAR, TABLE_FAR); hud.fadeDetachedName();
+      },
       onHover: (hit, p) => { if(blackjack?.active)return;
         if(hit?.owner.kind==="vaultIce"){hud.tooltip.show(hit.owner.action==="lock"?"Read the time lock":hit.owner.action==="replay"?"Replay block "+room.hall.iceChain.headers[0].height:hit.owner.action==="signer"?"Inspect offline signer":"Read block record",p.x,p.y);return;} if ((salon < 0 || roofLevel()) && hit?.owner.kind === "blackjack") { hud.tooltip.show((blackjackPlaces[hit.owner.index].label || "Blackjack " + (hit.owner.index + 1)) + (!pilot.player || besideBlackjack(hit.owner.index) ? " · select to see it up close" : " · walk up to see it up close"), p.x, p.y); return; } if(salon===0){hud.tooltip.hide();return;} if(hit?.owner.kind==="western-tree"){hud.tooltip.show("Read this merry message",p.x,p.y);return;} if(hit?.owner.kind==="spectatorSeat") { if(avatar.camp.seat?.place?.node===hit.node)hud.tooltip.show("Stand up",p.x,p.y); else if(nearbyVisitorSeat(hit.node))hud.tooltip.show("Sit · "+hit.owner.label,p.x,p.y); else hud.tooltip.hide(); } else if(hit?.owner.kind==="htlc" && bolt<0)hud.tooltip.show(world.htlc.solved?"Frozen coin · pay the pretend sat":"Frosted padlock · walk up and try it",p.x,p.y); else if(hit?.owner.kind==="booth" && salon<0)hud.tooltip.show(avatar.camp.seat?.kind==="booth"?"Stand up":"Sit in the booth",p.x,p.y); else if (hit?.owner.kind === "portrait") hud.tooltip.show("Take a moon portrait",p.x,p.y); else if (hit?.owner.kind === "telescope") hud.tooltip.show("Look through the telescope", p.x, p.y); else if (hit?.owner.kind === "salon" && doorAvailable(hit.owner.index)) hud.tooltip.show(doorHint(hit.owner.index), p.x, p.y); else if (salon >= 0 && !(hit?.owner.kind === "poker" && onGamingFloor(hit.owner.index))) hud.tooltip.hide(); else if (hit?.owner.kind === "poker" && seated) hud.tooltip.hide(); else if (hit?.owner.kind === "poker") hud.tooltip.show(`Table ${hit.owner.index + 1} · ${!pilot.player ? "select to watch" : pokerCloseUp(hit.owner.index) ? "select to see it up close" : "walk up to a chair"}`, p.x, p.y); else if (hit?.owner.kind === "placard") hud.tooltip.show(BL.pokerStatues.tip(hit.owner.index), p.x, p.y); else if (hit?.owner.kind === "music") hud.tooltip.show("Lounge music · select for credits", p.x, p.y); else if (hit?.owner.kind === "game") hud.tooltip.show(BL.pokerGames.TOOLTIP[BL.pokerModels.GAMES[hit.owner.index].kind], p.x, p.y); else hud.tooltip.hide(); },
       onTap: hit => { if (blackjack?.active) return; if (hit?.owner.kind === "blackjack") { if (!pilot.player || besideBlackjack(hit.owner.index)) blackjack.open(hit.owner.index, hit.owner.seat ?? -1); else hud.toast("Walk up to this table to see it up close."); return; } if(liftRide || bolt>=0)return; if(hit?.owner.kind==="loungePack"){if(BL.offlineLoungePack)chooseLoungePack();return;} if(hit?.owner.kind==="chapelDoor"){hud.toast("The cathedral doors · walk up to them to go back out to the bridge");return;} if(hit?.owner.kind==="vaultIce"){useIce(hit.owner.action);return;} if(hit?.owner.kind==="western-tree"){readGreeting();return;} if(hit?.owner.kind==="spectatorSeat")tapFurniture(hit.node); else if(hit?.owner.kind==="htlc")openHtlc(); else if(hit?.owner.kind==="booth" && salon<0)sitAtBooth(hit.owner.seat); else if(hit?.owner.kind==="landscape" && salon===0) salons.heirlooms.open(hit.owner.prop,pilot); else if(hit?.owner.kind==="heirloom") useHeirloom(hit.owner.prop); else if(hit?.owner.kind==="loungeChair") sitLounge(hit.owner.chair); else if(hit?.owner.kind === "portrait") usePhoto(); else if (hit?.owner.kind === "telescope") useScope(); else if (hit?.owner.kind === "salon") { const i=hit.owner.index; if(i===2 || i===5 || i===6)useDoor(i); else hud.toast("Walk up to the door and use Action."); } else if (hit?.owner.kind === "poker" && onGamingFloor(hit.owner.index)) pickFloorTable(hit.owner.index); else if (salon >= 0) return; else if (hit?.owner.kind === "placard") openPlacard(hit.owner.index); else if (hit?.owner.kind === "music") openCredits(); else if (hit?.owner.kind === "poker-exit") exitHint(); else if (hit?.owner.kind === "game") hud.toast(BL.pokerGames.WATCH_ONLY); else if (hit?.owner.kind === "cashier") { if (nearCashier() === hit.owner.cashier) useCashier(); else hud.toast("Cashier · walk up to the window."); } }
@@ -4536,8 +4551,7 @@
     hud.el.modeDestinationLabel.textContent = "Ember Den views. Open Map to choose a table";
     const presetView = name => {
       if (liftRide || salon >= 0 && !roofLevel() || leaving || panel.focused || seatTable >= 0 && !pendingStand || !VIEW_NAMES[name]) return false;
-      tableView = name !== "entrance";
-      pilot.goPreset(name); hud.setDetachedView(name, true);
+      lookAt(name);
       return true;
     };
     hud.onPreset(presetView);
@@ -5253,9 +5267,14 @@
     pilot.update(dt);
     // The view was framed on the Ooga at the floor; only then does it drop back to where the rise has it.
     if(tubeRise>0){tubeRise=Math.max(0,tubeRise-dt);const k=1-tubeRise/TUBE_RISE;tubeHold(TUBE_DEPTH*(1-k*k*(3-2*k)));}
-    if (pilot.player) tableView = false;
+    if (pilot.player && !pilot.looking) tableView = false;
+    if (tableView && !panel.focused) {
+      tableZoom += (tableZoomTo - tableZoom) * (1 - Math.exp(-14 * dt));
+      const p = camera.position, t = camera.target;
+      p.x = t.x + (p.x - t.x) * tableZoom; p.y = t.y + (p.y - t.y) * tableZoom; p.z = t.z + (p.z - t.z) * tableZoom;
+    }
     // Widen the table framing instead of backing the camera through the room's ceiling.
-    if (tableView && !panel.focused) camera.fov = 2 * Math.atan(Math.tan(camera.fov / 2) * 1.4);
+    if (tableView && !pilot.player && !panel.focused) camera.fov = 2 * Math.atan(Math.tan(camera.fov / 2) * 1.4);
     // Clear the overhead sightline while keeping the tables illuminated.
     room.fixtures.visible = !tableView || panel.focused;
     // Restored views and possession blends can replace the ordinary solver's camera position.
@@ -5468,6 +5487,7 @@
       BL.pokerModels.riseCards(v, BL.pokerModels.cardRise(Math.hypot(p.x - camera.position.x, camera.position.y - BL.pokerModels.FELT_Y, p.z - camera.position.z), camera.near));
       // The table signs clear the overhead view with the fixtures.
       v.label.visible = room.fixtures.visible;
+      if (v.lamp) v.lamp.visible = room.fixtures.visible;
       // The dealer's deck, cards and hands; past FAR_DEAL its hands rest. It holds the deck after at most three riffles and
       // looks at the seat whose turn it is.
       // Sat down at a table waiting for its game (its rules still to choose, or fewer than two players), the dealer spreads

@@ -707,7 +707,7 @@
       stopRail(); notifiedRound = notifiedPart = -1; table = i; request = chair; seatCheck = check; checkingSeat = false; glance = glanceYaw = glancePitch = 0; account = presence(); mode = BL.pokerSeated.savedView(); yaw = pitch = 0;
       const token = ++epoch;
       prompt.hidden = true; nearby = -1; panel.hidden = false; showSeatTab(true); hud.tooltip.hide();
-      pilot.controls.reset(); pilot.setActive(false); seatedAudio(true);
+      pilot.endLook(); pilot.controls.reset(); pilot.setActive(false); seatedAudio(true);
       if (account || offered() && summaries[i] && chair < 0) {
         link = BL.gameNet.open("blackjack", places[i].name || "blackjack-" + (i+1), { keep: () => mine >= 0, state: m => {
           if (dead || !m.s?.game) return;

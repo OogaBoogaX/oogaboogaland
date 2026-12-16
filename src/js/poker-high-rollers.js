@@ -451,6 +451,7 @@
       add(deck,rugs[which],x,.030,z,yaw).rotation.x=-Math.PI/2;
       const lamp=add(deck,lamps[which],x,0,z,yaw);
       lamp.scale.x=lamp.scale.z=lampSpan;lamp.scale.y=lampRise;
+      if(q.kind==="poker")pokerTables[index].lamp=lamp;
       const mx=x+Math.sin(yaw)*standZ[which],mz=z+Math.cos(yaw)*standZ[which];
       block(mx,mz,.34*lampSpan,.34*lampSpan);
       // The enamel number faces the players on the same axis as the dealer.
