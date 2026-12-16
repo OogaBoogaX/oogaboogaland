@@ -114,14 +114,15 @@
     // the next seat's chips is narrower than they are, so they lie over the edge of the cards by as much as keeps them
     // CLEAR of those chips. `top` is the pile's height over the felt now.
     const SPOT = new Float32Array(chairs * 3), top = new Float32Array(chairs).fill(N * H * K), APART = (R + GAP) * K, RK = R * K;
-    for (let k = 0; k < chairs; k++) {
-      const q = P.ZONES.seats[k % 9].cards, c = Math.cos(q.yaw), sn = Math.sin(q.yaw);
+    // Solve the nine table-local positions once. The hand and its stack still belong to the individual chair.
+    for (let k = 0; k < Math.min(9, chairs); k++) {
+      const q = P.ZONES.seats[k].cards, c = Math.cos(q.yaw), sn = Math.sin(q.yaw);
       let u = -(q.hw + CLEAR + APART + RK), v = -q.hd * 2;
       const X = (a, b) => q.x + c * a + sn * b, Z = (a, b) => q.z - sn * a + c * b, felt = a => {
         for (let n = 0; n < 24; n++) if ((X(a + RK * Math.cos(n * Math.PI / 12), v + RK * Math.sin(n * Math.PI / 12)) / P.FELT_A) ** 2 + (Z(a + RK * Math.cos(n * Math.PI / 12), v + RK * Math.sin(n * Math.PI / 12)) / P.FELT_B) ** 2 > 1) return false;
         return true;
       };
-      const near = a => P.ZONES.seats.some((seat, i) => i !== k % 9 && P.ZONES.styles.some(style => style.some(col => {
+      const near = a => P.ZONES.seats.some((seat, i) => i !== k && P.ZONES.styles.some(style => style.some(col => {
         const st = seat.stack, cs = Math.cos(st.yaw), ss = Math.sin(st.yaw);
         return Math.hypot(X(a, v) - st.x - cs * col.side - ss * col.fwd, Z(a, v) - st.z + ss * col.side - cs * col.fwd) < 2 * RK + CLEAR;
       })));
@@ -129,6 +130,7 @@
       for (settle(); near(u - APART) || near(u + APART); settle()) u += 0.002;
       SPOT[k * 3] = X(u, v); SPOT[k * 3 + 1] = Z(u, v); SPOT[k * 3 + 2] = q.yaw;
     }
+    for (let k = 9; k < chairs; k += 9) SPOT.copyWithin(k * 3, 0, 27);
     const place = new Float32Array(T * 4);
     // Chair k's chips lent off its stack into its hand, or put back on it.
     const lift = k => { if (chips[(k / 9) | 0].lend(k % 9, got, k * T)) { held[k] = over[k] = 1; t[k] = 0; reset(k); } };

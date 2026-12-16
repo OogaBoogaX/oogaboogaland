@@ -1094,7 +1094,14 @@
   // The bull's resting yaw, and its carousel turn: one revolution a minute.
   const BULL_YAW = -0.72, BULL_PERIOD = 60000;
   const build = lite => {
+    const steps = buildSteps(lite, null);
+    let step;
+    do { step = steps.next(); } while (!step.done);
+    return step.value;
+  };
+  const buildSteps = function* (lite, slice) {
     const g = gallery(lite), root = S.createNode(), packets = [];
+    if (slice) yield* BL.buildTasks.pause(slice);
     // Resting chunks live in the heap. Keep the hall's circulating pool.
     const count=lite?16:40;
     const pedestal=child(root,g.base), compass=child(pedestal,g.compass);
@@ -1150,7 +1157,9 @@
     const vaultDoor = child(root,g.safe.body,-3,2.26,-33.39);
     vaultDoor.rotation.y=-Math.PI/2;
     const mechanism=BL.pokerVaultDoor.create(vaultDoor,g.safe,lite,iceChain);
+    if (slice) yield* BL.buildTasks.pause(slice);
     const aquarium = BL.pokerAquarium.build(lite);
+    if (slice) yield* BL.buildTasks.pause(slice);
     const random = BL.math.mulberry32(210000);
     const heap=buildHeap(root,lite,iceChain),meter=queueMeter(root);
     // Only the gallery freezes. The bridge keeps the warm source mesh.
@@ -1278,5 +1287,5 @@
     const dispose = () => { mechanism.dispose(); while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, channel, clock, pedestal, compass, vaultDoor, mechanism, iceChain, halving, aquarium, observe, blockRibbon, update, dispose };
   };
-  BL.pokerHall = Object.freeze({ CODE_LENGTH, CODE_WALL, CODE_FOOT, CODE_EDGE, codeRotation, bridgeChannel, bridgeEnd, build, floatingQuote, hangMoon, lunarSurface });
+  BL.pokerHall = Object.freeze({ CODE_LENGTH, CODE_WALL, CODE_FOOT, CODE_EDGE, codeRotation, bridgeChannel, bridgeEnd, build, buildSteps, floatingQuote, hangMoon, lunarSurface });
 })();

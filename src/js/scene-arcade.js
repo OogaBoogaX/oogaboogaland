@@ -186,7 +186,13 @@
   const readyIsland = (ctx) => () => {
     const scene = BL.scenes.hub;
     if (!scene.buildSteps || scene.retained) return null;
-    return BL.buildTasks.run(BL.models.withScope("hub", () => scene.buildSteps(ctx)), "hub", ctx.signal);
+    // Starting the island build synchronously adds its entire first slice to the
+    // doorway frame. Keep cancellation and model ownership with this visit.
+    const prepare = function* () {
+      yield;
+      yield* scene.buildSteps(ctx);
+    };
+    return BL.buildTasks.run(prepare(), "hub", ctx.signal);
   };
   // Into a game; a carnival machine names which of its kind (`place`), and the game comes back to it.
   const open = (id, place = null) => {
