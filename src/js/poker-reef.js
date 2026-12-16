@@ -80,6 +80,29 @@
     g.fogPierce=1;g.castShadow=false;
     return g;
   });
+  // The plume spreads under the waterline and dims the southern light shafts.
+  // Tint a reduced copy once, sharing it between the water and its folded lid.
+  const volcanicWater=M.cached(()=>{
+    const canvas=document.createElement("canvas"),c=canvas.getContext("2d");
+    canvas.width=1024;canvas.height=256;
+    c.fillStyle="#060509";c.fillRect(0,0,1024,256);
+    const rand=BL.math.mulberry32(8191);
+    const cloud=(x,y,r,color,alpha)=>{
+      c.globalAlpha=alpha;
+      const g=c.createRadialGradient(x,y,0,x,y,r);
+      g.addColorStop(0,color);g.addColorStop(1,color+"00");
+      c.fillStyle=g;c.fillRect(x-r,y-r,2*r,2*r);
+    };
+    cloud(512,128,147,"#771605",.83);
+    for(let j=0;j<470;j++){
+      const t=rand(),x=512+(rand()-.5)*(30+286*t),y=106-57*t+11*rand();
+      cloud(x,y,4+rand()*27,rand()<.57?"#0a060a":"#462024",.23+.57*rand());
+    }
+    c.globalCompositeOperation="lighter";
+    cloud(512,110,63,"#a31c02",.83);cloud(512,109,25,"#ff6607",.97);
+    const tint=g=>({...g,imageSurface:{...g.imageSurface,canvas}});
+    return {wall:tint(water()),lid:tint(canopy())};
+  });
   const jelly=M.cached(()=>{
     const p=[],dome=M.lathe({segments:22,profile:[[0,.015],[.39,.024],[.61,-.11],[.63,-.05],[.55,.14],[.41,.26],[.21,.34],[0,.37]],
       color:t=>t<.27?"#af4fbf":t<.46?"#ffb1f3":t<.73?"#ac97ff":"#91eeff",emissive:.94});
@@ -234,11 +257,17 @@
   const buildSteps=function* (add,lite,slice,{west,east,rear,front}) {
     const rand=BL.math.mulberry32(36704),cx=(west+east)/2,cz=(rear+front)/2;
     const a=(east-west)/2,b=(front-rear)/2,blue=water();
+    // Carry the 168 m square out to 224 m across, keeping the folded lid
+    // joined to the walls and the volcano clear of both side panels.
+    const stretch=112/84;
     for(let j=0;j<4;j++){
       const angle=j*pi/2;
-      const x=cx-84*Math.sin(angle),z=cz-84*Math.cos(angle);
-      add(blue,x,-11.65,z,angle);
-      const lid=add(canopy(),x,-.65,z,angle);
+      const x=cx-112*Math.sin(angle),z=cz-84*Math.cos(angle);
+      const south=j===2?volcanicWater():null;
+      const wall=add(south?south.wall:blue,x,-11.65,z,angle);
+      const lid=add(south?south.lid:canopy(),x,-.65,z,angle);
+      if(j%2)lid.scale.y=stretch;
+      else wall.scale.x=lid.scale.x=stretch;
       lid.rotation.x=pi/2;
       // Canvas sorts on the average depth of a tile. Keep the large water
       // tiles behind the small ceiling panels and the suspended copper.

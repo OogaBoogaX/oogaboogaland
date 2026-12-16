@@ -601,6 +601,7 @@ uniform vec2 uFogRange;
 uniform float uFogPierce;
 // xyz follows the played character; w enables the room's fluorescence and visibility falloff.
 uniform vec4 uBlacklight;
+uniform float uFirelight;
 uniform vec4 uMatrixParams;
 uniform vec3 uMatrixOrigin;
 uniform float uMatrixGlyph;
@@ -1247,6 +1248,72 @@ vec3 lavaShade(out vec3 bright) {
   bright = hot * max(crack, smoothstep(0.62, 0.78, n) * 0.5) * 0.9;
   return col;
 }
+// Follow each channel's banks, including the bends. The floor and the free
+// fall agree at the lip, where the crust starts to stretch under gravity.
+vec3 magmaShade(bool slope, out vec3 bright) {
+  float t = uWindTime;
+  float drop = slope ? 0. : max(.012-vLocal.y,0.);
+  float plunge = smoothstep(0.,1.8,drop);
+  float deck = clamp((vLocal.z-14.)/31.84,0.,1.);
+  float crossFlow = slope ? 2.*vColor.r-1. :
+    (abs(vLocal.x)-2.14-.79*deck*deck)/(.435+.24*deck*deck);
+  float along = slope ? 45.*vColor.g :
+    2.25*(14.-vLocal.z+.28*(sqrt(1.+8.*drop)-1.));
+  float bank = abs(crossFlow);
+  float source = slope ? 1.-smoothstep(.02,.29,vColor.g) : 0.;
+  float seed = slope ? floor(vColor.b*8.) : sign(vLocal.x);
+  float speed = slope ? .82 : .76;
+  // Two currents avoid accumulating shear over long visits. The faster core
+  // pulls folds into the slower plates that gather at either side.
+  float core = 1.-smoothstep(.06,.94,bank);
+  vec2 p = vec2(crossFlow*(slope?2.84:1.72)+seed*9.,along);
+  float pixel = length(fwidth(p));
+  float fine = 1.-smoothstep(.09,.47,pixel);
+  vec2 q = p - vec2(0.,t*speed+1.32*core);
+  vec2 slow = p - vec2(0.,.43*t*speed+.41*core);
+  float surge = vnoise(vec2(p.x*.37,p.y*.28-t*.33));
+  float eddy = vnoise(q*vec2(.74,.45)+1.4*surge);
+  vec2 fold = vec2(eddy-.5,vnoise(slow*.75)-.5);
+  q += fold*vec2(.92,1.53);
+  slow += fold*vec2(.6,.93);
+  float shear = smoothstep(.37,.93,bank+.32*(eddy-.5));
+  float raft = mix(vnoise(q*vec2(1.28,.79)),vnoise(slow*vec2(1.47,.94)),shear);
+  float grain = mix(vnoise(q*vec2(3.8,1.76)+raft*2.3),vnoise(slow*vec2(4.1,2.32)+eddy*2.1),shear);
+  float grit = vnoise(q*vec2(10.4,5.7)+3.1*grain);
+  float rough = raft+.43*(grain-.5)+fine*.26*(grit-.5);
+  float split = abs(rough-.49);
+  float hot = 1.-smoothstep(.009,.082+.086*surge,split);
+  float hair = (1.-smoothstep(.003,.049,abs(grain+.12*grit-.52)))*fine;
+  float rim = smoothstep(.78,.97,bank+.16*(grain-.5));
+  float fresh = smoothstep(.63,.91,surge+.12*eddy+.12*core);
+  float heat = .115+.21*grain+.16*raft+.28*fresh+.34*source+.28*plunge;
+  heat += (.42+.16*core)*hot+.22*hair+.39*rim;
+  heat -= .27*smoothstep(.115,.35,split)*(1.-.63*plunge);
+  heat = mix(heat,.54+.24*surge+.11*core,smoothstep(.3,1.5,pixel));
+  vec3 col = mix(vec3(.033,.012,.013),vec3(.38,.024,.006),smoothstep(.03,.41,heat));
+  col = mix(col,vec3(1.04,.095,.004),smoothstep(.34,.64,heat));
+  col = mix(col,vec3(1.2,.48,.023),smoothstep(.59,.94,heat));
+  col = mix(col,vec3(1.3,.92,.44),smoothstep(.91,1.23,heat));
+  float fade = 1.-smoothstep(16.,62.,drop);
+  bright = vec3(.5,.16,.008)*fade*smoothstep(.55,1.,heat);
+  return col*fade*clamp(vParams.x,.9,1.1);
+}
+// Baked distance to the nearest hot bank, broken up by ridges and clinker.
+vec3 basaltShade(out vec3 bright) {
+  vec2 p = vLocal.xy+vLocal.z*vec2(.33,-.46);
+  float coarse = vnoise(.91*p);
+  float rubble = vnoise(3.1*p+1.7*coarse);
+  float grit = vnoise(9.7*p+2.8*rubble);
+  float vein = abs(coarse+.4*rubble+.14*grit-.74);
+  float heat = vColor.r;
+  float light = (.22+.55*rubble+.35*grit)*(.42+.58*vColor.g);
+  float pulse = .92+.08*sin(uWindTime*1.37+coarse*4.+p.y*.43);
+  float crack = (1.-smoothstep(.002,.042,vein))*smoothstep(.46,1.,heat);
+  vec3 col = vec3(.027,.018,.024)*light+vec3(.51,.073,.013)*heat*light*pulse;
+  col += vec3(.49,.105,.009)*crack*pulse;
+  bright = col*.11;
+  return col;
+}
 vec3 matrixGlyphColor(vec3 base, float glow, float tip, float sideMix, float sideShade) {
   float emission = mix(0.78, 1.15, glow);
   vec3 front = base * emission;
@@ -1518,8 +1585,12 @@ void main() {
   if (offshore) col = moonlitWater(surfaceBright);
   else if (nl > 55.0 && nl < 58.0) col = codefall(col, n, surfaceBright, fallAlpha);
   else if (nl > 45.0 && nl < 55.0) col = dsbWaterShade(surfaceBright);
+  else if (nl > 42.0 && nl < 45.0) col = basaltShade(surfaceBright);
   else if (lake) col = lakeShade(col, surfaceBright, lakeAlpha);
-  else if (nl > 12.0 && nl < 20.0) col = lavaShade(surfaceBright);
+  else if (nl > 12.0 && nl < 20.0) {
+    if (nl < 15.0 || nl > 17.0) col = magmaShade(nl > 17.0, surfaceBright);
+    else col = lavaShade(surfaceBright);
+  }
   else if (nl > 6.0 && nl < 12.0) col = waterShade(col, n, surfaceBright);
 #endif
   if (uFrostSkin > 0.) {
@@ -1716,6 +1787,43 @@ void main() {
     normalColor = mix(uFog, normalColor, visibility);
     normalBright *= visibility;
   }
+  // The hot end of the gallery receives light from the channels and vent.
+  // The far reef reads in silhouette, including otherwise self-lit animals.
+  if (uFirelight > 0. && (vWorld.z>4. || vWorld.y< -26.) && !(nl>12. && nl<20.) && !(nl>42. && nl<45.)) {
+    vec3 p = vWorld;
+    float south = smoothstep(4.,18.,p.z);
+    float shaft = (1.-smoothstep(14.,21.,length(p.xz+vec2(6.,0.))))*smoothstep(26.,30.,-p.y);
+    float zone = max(south,shaft);
+    float sea = smoothstep(45.9,47.5,p.z);
+    float pulse = uFirelight*(.92+.08*sin(p.x*.36+p.z*.53+uWindTime*1.67));
+    float deck = clamp((p.z-14.)/31.84,0.,1.);
+    float lateral = abs(p.x+6.)-2.14-.79*deck*deck;
+    float h = min(abs(p.y+14.4),abs(p.y+27.6));
+    float wash = 1./(1.+.86*lateral*lateral+.43*h*h);
+    float cascade = shaft/(1.+.83*lateral*lateral+pow(abs(p.z-13.4),2.));
+    float back = 1.-abs(dot(n,normalize(viewTowardEye(p))));
+    float copper = smoothstep(36.,46.,p.z)*(.36+.64*abs(n.z));
+    vec3 bounce = vec3(1.,.215,.035)*pulse;
+    vec3 room = normalColor*vec3(.42,.27,.24)+bounce*(.145*copper+.24*wash+.28*cascade);
+    if (uPolishedStone) {
+      float broken = vnoise(p.xz*vec2(3.,12.)+uWindTime*.09);
+      room += bounce*(.025+.21*rim)*(.27+.73*broken)*(.29+.71*wash);
+    }
+    vec3 silhouette = vec3(.009,.006,.012)+normalColor*vec3(.056,.021,.017);
+    silhouette += bounce*(.013+.16*back*back)*(.32+.68*normalColor.r);
+    // Rim light on the plume and hot spray escaping from the crater.
+    if (p.z>46. && p.y> -17.) {
+      vec3 vent = (p-vec3(-6.,-3.6,81.))*vec3(.071,.149,.065);
+      float radius = dot(vent,vent);
+      float smoke = vnoise(p.xz*.25+vec2(.08,-.18)*uWindTime+p.y*.32);
+      silhouette += bounce*exp(-radius)*(.18+.53*smoke);
+      float spray = (1.-smoothstep(.34,.77,radius))*smoothstep(.48,.9,vColor.r)*smoothstep(.25,.52,vColor.g);
+      silhouette += normalColor*spray*(1.-smoothstep(-1.8,-.8,p.y));
+    }
+    normalColor = mix(normalColor,mix(room,silhouette,sea),zone);
+    normalBright = mix(normalBright,room*.14,zone);
+    normalBright *= 1.-.98*sea;
+  }
   glassAlpha *= fallAlpha * canvasAlpha;
   oColor = vec4(mix(normalColor, matrixColorResult, front), glassAlpha);
   oBright = vec4(mix(normalBright, matrixBrightResult, front), glassAlpha);
@@ -1767,7 +1875,7 @@ void main() {
   const ORDINARY_MESH_FS = derive(MESH_FS, ["flat in vec4 vVoxel;", "uniform vec4 uVoxel;"], [/\bvVoxel\b/g, "uVoxel"]);
   // The camera's depth pre-pass: the mesh shader's cuts and nothing else, the rest compiled away.
   const DEPTH_MESH_FS = ORDINARY_MESH_FS.slice(0, ORDINARY_MESH_FS.indexOf("void main() {")) + "void main() {\n  if (clipped()) discard;\n}";
-  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
+  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uFirelight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
   const ORDINARY_SHADOW_VS = derive(SHADOW_VS, [RIG_GLSL, ""], ["rigMatrix(mat4(aM0, aM1, aM2, aM3))", "mat4(aM0, aM1, aM2, aM3)"],
     ["layout(location=6) in vec4 aM3;\n\n", "layout(location=6) in vec4 aM3;\n"]);
   const LINE_VS = `#version 300 es
@@ -3611,6 +3719,8 @@ void main() {
       const dynamic = !dataOnly && geometry.dynamic === true;
       if (dynamic && (!smooth || source)) throw new Error("A dynamic geometry must be smooth, with no mirror source");
       const cornerOf = dynamic ? new Int32Array(corners) : null;
+      // Optional per-corner colour data shares the existing RGB slot.
+      const pigment = geometry.vertexPigment;
       const put = (idx, nx, ny, nz, c, e) => {
         const b = idx * 3;
         if (cornerOf) cornerOf[o / stride] = idx;
@@ -3626,9 +3736,9 @@ void main() {
         const length = Math.hypot(nx, ny, nz), unit = length ? 511 / length : 0;
         words[o + 3] = (Math.round(nx * unit) & 1023) | (Math.round(ny * unit) & 1023) << 10 | (Math.round(nz * unit) & 1023) << 20;
         const at = (o + 4) * 4;
-        bytes[at] = c[0];
-        bytes[at + 1] = c[1];
-        bytes[at + 2] = c[2];
+        bytes[at] = pigment ? pigment[b] : c[0];
+        bytes[at + 1] = pigment ? pigment[b+1] : c[1];
+        bytes[at + 2] = pigment ? pigment[b+2] : c[2];
         bytes[at + 3] = length * 32;
         floats[o + 5] = e;
         if (source) { floats[o + 6] = source[b]; floats[o + 7] = source[b + 1]; floats[o + 8] = source[b + 2]; }
@@ -3648,7 +3758,9 @@ void main() {
         ny /= len;
         nz /= len;
         // Water, lava, roads and transparent lake water: three, four, five and six times over.
-        const surface = f.water === "codefall" ? 7.5 : f.water === "moonlit" ? 8 : f.water === "aegean" ? 7 : f.lake ? 6 : f.water === "lava" ? 4 : f.water ? 3 : f.road ? 5 : 0;
+        // The two molten surfaces flank ordinary lava at 120, 128 and 136 in the packed length byte.
+        const surface = f.water === "basalt" ? 211/32 : f.water === "magma" ? 3.75 : f.water === "magmaFall" ? 4.25 :
+          f.water === "codefall" ? 7.5 : f.water === "moonlit" ? 8 : f.water === "aegean" ? 7 : f.lake ? 6 : f.water === "lava" ? 4 : f.water ? 3 : f.road ? 5 : 0;
         if (surface) {
           nx *= surface;
           ny *= surface;
@@ -3665,7 +3777,7 @@ void main() {
         const first = o / stride;
         // The mirror program reads this material slot as a reflection weight on glossy sheets.
         const material = geometry.gloss ? (f.glossScale ?? 1) : e;
-        if (!smooth && !given && !source) {
+        if (!smooth && !given && !source && !pigment) {
           // Flat corners share the exact packed normal, color and material. Quantize just once per face.
           const start = o;
           put(f.i[0], nx, ny, nz, f.color, material);
@@ -5710,6 +5822,7 @@ void main() {
         gl.uniform4fv(mp.u.uSpotLight, spotUniform(spotLight));
         gl.uniform3fv(mp.u.uFog, fog);
         gl.uniform2f(mp.u.uFogRange, fogNear, fogFar);
+        gl.uniform1f(mp.u.uFirelight, 0);
         gl.uniform4f(mp.u.uBlacklight, blacklight ? blacklight[0] : 0, blacklight ? blacklight[1] : 0, blacklight ? blacklight[2] : 0, blacklight ? blacklight[3] : 0);
       }
       // The mirror closes before the retreat reaches the pile; its reflection must still show the same partially
@@ -6758,6 +6871,7 @@ void main() {
         gl.uniform4fv(mp.u.uSpotLight, spotUniform(spotLight));
         gl.uniform3fv(mp.u.uFog, fogColor);
         gl.uniform2f(mp.u.uFogRange, fogA, fogB);
+        gl.uniform1f(mp.u.uFirelight, opts.firelight || 0);
         gl.uniform4f(mp.u.uBlacklight, blacklight ? blacklight[0] : 0, blacklight ? blacklight[1] : 0, blacklight ? blacklight[2] : 0, blacklight ? blacklight[3] : 0);
         // With no matrix running these resolve to the same constants — its readers stay unreachable behind
         // uMatrixParams.x 0 and uMatrixPermanentCave 0 — so only the wave's arrivals move them again.

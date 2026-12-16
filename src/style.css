@@ -17824,27 +17824,7 @@ dialog.poker-chips > p:empty { display:none; }
   color:var(--pk-text); background:linear-gradient(160deg,#24404f,var(--pk-surface) 55%,var(--pk-deep)); border:1px solid var(--pk-accent); border-radius:var(--ui-r); box-shadow:0 0 22px #9fdcff33; }
 .htlc-card::backdrop { background:#050c10bf; }
 .htlc-card:focus { outline:none; }
-#poker #den-dive {
-  inset:auto 0 max(14px,env(safe-area-inset-bottom)); margin:auto; width:min(31rem,95vw);
-  padding:8px 12px 12px; border:1px solid #dfaf66; border-radius:var(--ui-r);
-  background:linear-gradient(145deg,#123b47f7,#071a27fa 74%); box-shadow:inset 0 1px #fff4c655,0 12px 42px #02131dda;
-}
-#den-dive::backdrop { background:radial-gradient(ellipse at 50% 38%,transparent 46%,#022235aa 80%,#051823 100%); }
-#den-dive header { display:flex; align-items:center; justify-content:space-between; }
-#den-dive small { font:600 12px var(--ui-font); letter-spacing:.08em; color:#ffce85; font-variant-numeric:tabular-nums; }
-#den-dive h3 { font-size:clamp(18px,4.7vw,23px); color:#fff0c6; margin:4px 0; }
-#den-dive p { font:14px/1.38 var(--ui-font); color:#ddf8ff; margin:4px 0; }
-#den-dive div { margin-top:8px; }
-#den-dive output { display:block; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.4 ui-monospace,monospace; }
-#poker #den-dive [data-surface] { flex:none; padding:4px 10px; }
-#poker #den-dive [data-scan] { flex:1.8; color:#211508; background:#f7c476; border:1px solid #ffdf98; font-weight:700; }
-#poker #den-dive button { white-space:nowrap; padding:5px; font-size:14px; }
-#den-dive summary, #den-quantum summary { cursor:pointer; padding:10px 0; color:#82ece9; }
-@media (max-height:510px) {
-  #poker #den-dive { inset:auto 8px 6px auto; width:43vw; max-height:96dvh; padding:8px; }
-  #den-dive::backdrop { background:transparent; }
-  #poker #den-dive button { font-size:12px; }
-}
+#den-quantum summary { cursor:pointer; padding:10px 0; color:#82ece9; }
 #poker #den-quantum { --pk-accent:#efbf80; background:linear-gradient(145deg,#143947,#0a1823 74%); }
 #den-quantum small { display:block; margin-bottom:8px; font-size:11px; letter-spacing:.1em; color:#efbf80; }
 #poker #den-quantum button[aria-pressed="true"] { border-color:#79f1f0; background:#23505c; color:white; }

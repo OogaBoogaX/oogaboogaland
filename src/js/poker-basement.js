@@ -86,7 +86,7 @@
     const solid=rect(x-hx,x+hx,z-hz,z+hz,y);
     furniture.push({kind,x,y,z,yaw,solid});solids.push(solid);
   };
-  // Keep the whole compass walkable. Conversation groups face each other
+  // Keep the whole pressure window walkable. Conversation groups face each other
   // across the window bays, clear of the central vista and the glass itself.
   const lounges=[cx-19,cx+19],seatZ=38.5,span=(east-west)/10,windowSpan=(east-west)/9;
   const rearPier=j=>west+j*span+(j===1?.86:j===9?-.86:0);
@@ -98,7 +98,9 @@
   for(const y of [upper,lower])for(const x of lounges){
     for(const side of [-1,1]){
       furnish("sofa",x+side*3,y,seatZ,side<0?Math.PI:0,.60,2);
-      furnish("armchair",x+side*1.3,y,seatZ-3,Math.PI/2,.48,.45);
+      // Aim the window chairs at the vent. Enclose their rotated backs and arms.
+      const chair=x+side*1.3,turn=Math.atan2(cx-chair,82-(seatZ-3));
+      furnish("armchair",chair,y,seatZ-3,Math.PI/2+turn,.55,.50);
     }
     furnish("lowTable",x,y,seatZ,0,.5,.9);
   }
@@ -127,10 +129,10 @@
     (west-18)/2,y+3.3,0,12,2.4,1.72,1.1,0,
     (east+6)/2,y+3.3,0,12,2.4,1.72,1.1,0,
     cx,y+4.3,-22,16,1.14,1.9,2.35,0,
-    cx,y+5.6,24,17,1.21,1.97,2.41,0,
-    lounges[0],y+5.6,seatZ,15,1.12,1.82,2.38,0,
-    lounges[1],y+5.6,seatZ,15,1.12,1.82,2.38,0,
-    cx,y+4,42,15,.46,1.36,1.76,0,
+    cx,y+.65,17,12,3.17,.69,.13,0,
+    cx-2.34,y+.46,29,13,4.38,.89,.13,0,
+    cx+2.34,y+.46,29,13,4.38,.89,.13,0,
+    cx,y+2.4,45.6,24,4.8,1.02,.16,0,
     west+7,y+4,-24,14,1.2,1.44,1.56,0,
     east-7,y+4,-24,14,1.2,1.44,1.56,0
   ]));
@@ -210,6 +212,110 @@
     for(const f of solids)if(f!==occupied && Math.abs(f.y-y)<.4 && BL.pokerModels.crosses(ax,az,bx,bz,r,f))return false;
     return true;
   };
+  // The Hangar's wrapping field, with two currents straddling the atrium.
+  // Each spark carries its own soft halo in the same draw as its hot core.
+  const fleck=(ice,lite)=>{
+    if(lite){
+      // Canvas sorts the faces of each instance, but paints picture transforms later.
+      const g=M.geometry(),ink=BL.math.hexToRgb(ice?"#9be8ff":"#ffc457");
+      for(let j=0;j<(ice?3:1);j++){
+        const a=j*tau/3,c=Math.cos(a),s=Math.sin(a);
+        const point=(x,y)=>M.pushVert(g,x*c-y*s,x*s+y*c,0);
+        M.face(g,[point(-.12,-.10),point(.12,-.10),point(0,ice?.34:.26)],ink,{emissive:1});
+      }
+      g.castShadow=false;
+      return g;
+    }
+    const map=document.createElement("canvas"),c=map.getContext("2d");
+    map.width=map.height=128;
+    c.translate(64,64);
+    const glow=c.createRadialGradient(0,0,0,0,0,63);
+    glow.addColorStop(0,ice?"#faffff":"#fff7a7");
+    glow.addColorStop(.09,ice?"#83efffe6":"#ff9d2bef");
+    glow.addColorStop(.22,ice?"#50bff946":"#ff500253");
+    glow.addColorStop(.55,ice?"#378eff14":"#f432021b");
+    glow.addColorStop(1,ice?"#086cff00":"#d20e0000");
+    c.fillStyle=glow;c.fillRect(-64,-64,128,128);
+    if(ice){
+      for(let j=0;j<6;j++){
+        c.rotate(tau/6);
+        c.fillStyle=["#ffffff","#96f4ff","#42c6ff"][j%3];
+        c.beginPath();c.moveTo(0,0);c.lineTo(0,-12);c.lineTo(10.4,-6);c.fill();
+        c.fillStyle="#e2fcffbb";
+        c.beginPath();c.moveTo(-2,-8);c.lineTo(0,j%3===0?-42:-23);c.lineTo(2,-8);c.fill();
+      }
+    }else{
+      c.fillStyle="#fff4a7";c.beginPath();c.moveTo(-5,1);c.lineTo(1,-17);
+      c.lineTo(5,2);c.lineTo(-1,9);c.fill();
+    }
+    const g=M.panel({w:1,h:1,tilesX:1,tilesY:1,color:"#ffffff",emissive:1});
+    g.castShadow=false;
+    g.imageSurface={rect:[-.5,-.5,1,1],fallback:()=>map,soft:true,cutout:true,blend:"add",bright:.68};
+    return g;
+  };
+  const airCurrent=(root,ice,lite)=>{
+    const rand=BL.math.mulberry32(ice?911:2121),count=lite?120:740,span=38;
+    const seed=new Float32Array(count*5),data=new Float32Array((count+2)*20);
+    for(let i=0;i<seed.length;i++)seed[i]=rand();
+    const node=S.createNode({geometry:fleck(ice,lite),instanceData:data,instanceCount:count+2,
+      drawInstanceCount:0,instanceVersion:0,fixedInstanceCapacity:true,sightHidden:true});
+    S.addChild(root,node);
+    const wrap=(x,c)=>x-span*Math.floor((x-c)/span+.5);
+    const view=new Float32Array(16),up={x:0,y:1,z:0};
+    let used=0;
+    const put=(x,y,z,size,angle,alpha)=>{
+      const o=20*used++,a=size*Math.cos(angle),b=size*Math.sin(angle);
+      for(let j=0;j<3;j++){
+        const r=view[4*j],u=view[4*j+1];
+        data[o+j]=a*r+b*u;data[o+j+4]=a*u-b*r;data[o+j+8]=view[4*j+2];
+      }
+      data[o+12]=x;data[o+13]=y;data[o+14]=z;data[o+15]=data[o+16]=1;
+      data[o+18]=-1-alpha;
+    };
+    // Keep the lights on the same paths as the two brightest drifting flecks.
+    // They cast onto the stone without a lamp for every particle.
+    const update=(camera,t,lights,offset,floor)=>{
+      const eye=camera.position;
+      node.visible=ice?eye.z<30:eye.z> -28;
+      if(!node.visible)return offset;
+      BL.math.mat4.lookAt(view,eye,camera.target,camera.up || up);
+      used=0;
+      for(let i=0;i<count;i++){
+        const k=5*i,p=tau*seed[k],a=p+t*(.52+seed[k+1]*.72);
+        const z=wrap(seed[k+2]*span+.65*Math.cos(.73*a),eye.z);
+        const weight=Math.min(1,(ice?11-z:z+9)/20);
+        if(weight<=0 || z<=rear+.6 || z>=front-.55)continue;
+        const u=seed[k+3]+t*(ice?-.027:.043)*(.61+seed[k+1]);
+        const age=u-Math.floor(u);
+        const lift=ice?1-age:age;
+        const x=wrap(seed[k+4]*span+.7*Math.sin(a)+.33*Math.sin(.52*z+.61*t),eye.x);
+        if(x<=west+.4 || x>=east-.4 || Math.abs(z)<12.3 && Math.abs(x-cx)>11.8)continue;
+        const y=floor+.25+10.95*age+.16*Math.sin(a*1.31);
+        const dx=x-eye.x,dy=y-eye.y,dz=z-eye.z,d2=dx*dx+dy*dy+dz*dz;
+        const fade=Math.min(1,(d2-.8)*.38,(360-d2)*.008,lift*11,(1-lift)*6);
+        if(fade<=0)continue;
+        const flash=.5+.5*Math.cos(2.38*a+p),size=((ice?.22:.15)+.36*seed[k+1]**3)*(.84+.35*flash);
+        put(x,y,z,size,ice?a*.52:.56*Math.sin(a)+.31*Math.cos(2*a),weight*fade*(.49+.51*flash));
+      }
+      for(let j=0;j<2;j++){
+        const a=t*.65+j*3.8,x=cx+(j?1:-1)*(2.8+1.07*Math.cos(a));
+        const y=floor+1.27+.72*Math.sin(a*1.4),z=(ice?-17:20)+(ice?-9:15)*j+2*Math.sin(a*.7);
+        const glow=.79+.19*Math.sin(2.3*a);
+        const d2=(eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2;
+        if(d2>=400)continue;
+        const fade=Math.min(1,(400-d2)*.008);
+        if(d2>1)put(x,y,z,.73,a,glow*fade*Math.min(1,d2-1));
+        lights[offset]=x;lights[offset+1]=y;lights[offset+2]=z;lights[offset+3]=4.5;
+        lights[offset+4]=glow*fade*(ice?.43:4.9);
+        lights[offset+5]=glow*fade*(ice?2.17:1.22);
+        lights[offset+6]=glow*fade*(ice?3.1:.15);
+        offset+=8;
+      }
+      node.drawInstanceCount=used;node.instanceVersion++;
+      return offset;
+    };
+    return update;
+  };
   const buildSteps=function* (renderer){
     const slice={budget:BL.buildTasks.SLICE_MS,until:0,work:0};
     const g=yield* BL.pokerModels.geometrySteps(slice),root=S.createNode(),parts=[],windows=[];
@@ -230,7 +336,7 @@
     // A long backing face can paint over nearby tiles on Canvas. Give the
     // underside short faces there and leave the finished floor as the only top.
     const ceiling=(x0,x1,z0,z1,y)=>{
-      const frozen=y===SLAB;
+      const frozen=y===SLAB && z0!==14;
       const g=M.geometry();
       for(let x=x0;x<x1;x+=4)for(let z=z0;z<z1;z+=4){
         const X=Math.min(x+4,x1),Z=Math.min(z+4,z1);
@@ -246,11 +352,11 @@
     };
     // Cut the corners off each flag and set a contrasting lozenge in the joint.
     // Reuse the two wings and end fields across floors, including the ceiling below.
-    const field=(w,d,cols,rows)=>{
+    const field=(w,d,cols,rows,south)=>{
       const floor=M.geometry(),u=w/cols,v=d/rows,t=.24;
       for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
         const x=i*u,z=j*v,X=x+u,Z=z+v;
-        const color=(i+j)%2?"#25404e":"#324e5a";
+        const color=south?((i+j)%2?"#17151a":"#221d20"):(i+j)%2?"#25404e":"#324e5a";
         if(lite){
           face(floor,[[x,0,z],[x,0,Z],[X,0,Z],[X,0,z]],color);
           continue;
@@ -267,11 +373,11 @@
       return mesh(floor);
     };
     const slab=(x0,x1,z0,z1,cols,rows)=>{
-      const tiles=field(x1-x0,z1-z0,cols,rows);
+      const tiles=field(x1-x0,z1-z0,cols,rows,z0===14);
       for(const y of [lower,upper]){
         if(lite)ceiling(x0,x1,z0,z1,y-.6);
-        else if(y===upper)box(x0,x1,SLAB,y-.012,z0,z1,glacier,wings);
-        else box(x0,x1,y-.6,y-.012,z0,z1,marble);
+        else if(y===upper && z0!==14)box(x0,x1,SLAB,y-.012,z0,z1,glacier,wings);
+        else box(x0,x1,y-.6,y-.012,z0,z1,z0===14?"#261b21":marble);
         add(tiles,x0,y,z0);
       }
     };
@@ -308,7 +414,7 @@
     add(mesh(deck));
     add(framework(M.merge(...rail)));
     yield* BL.buildTasks.pause(slice);
-    // Inlaid brass runners tie the rose to the lift and whale galleries.
+    // Inlaid brass runners tie the atrium to the lift and whale galleries.
     // Each tip ends in a split lozenge, leaving the threshold itself flat.
     if(!lite){
       const runner=M.geometry();
@@ -324,10 +430,75 @@
         }
       }
       const strip=mesh(runner);
-      for(const y of [lower,upper])for(const z of [-26,-18,18,26,34,42])add(strip,cx,y,z);
+      for(const y of [lower,upper])for(const z of [-26,-18])add(strip,cx,y,z);
     }
-    // The compass on the lower deck holds the measurement lamps.
-    const rose=M.geometry(),polar=(a,r)=>[r*Math.cos(a),0,r*Math.sin(a)];
+    // The two south inlays follow the same centres as the north runners.
+    // A single molten surface under each pane. Canvas splits it into dark
+    // crust and an irregular incandescent seam down the middle.
+    const cracks=M.geometry(),pane=M.geometry(),falls=M.geometry(),noise=BL.math.mulberry32(20091),count=48;
+    // The lower channels meet the edge of the pressure window at z=14.
+    // A flat lip curls over into a narrower stream outside the shaft rings.
+    const spill=(x,r,side)=>{
+      const steps=lite?28:64,slices=lite?6:12;
+      let last;
+      for(let i=0;i<=steps;i++){
+        const t=i/steps,h=68*t*t,turn=1-Math.exp(-t*36),phase=side*2.8+t*44;
+        const z=14-.41*turn-.69*t,drift=.078*turn*Math.sin(phase*.51);
+        const width=r*(1-turn*(.24+.08*Math.sin(phase)+.05*Math.sin(phase*2.7)));
+        const row=[];
+        for(let k=0;k<slices;k++){
+          const a=tau*k/slices,u=Math.cos(a),v=Math.sin(a);
+          const ripple=.023*turn*Math.sin(phase*1.7+u*8);
+          row.push(M.pushVert(falls,x+drift+width*u,.012-h,z-.108*turn*v+ripple));
+        }
+        if(last)for(let k=0;k<slices;k++){
+          const j=(k+1)%slices;
+          const c=lite && (i+k)%4===0?"#ffde69":"#ff5b0b";
+          M.face(falls,[last[k],row[k],row[j],last[j]],BL.math.hexToRgb(c),{emissive:1});
+          if(!lite)falls.faces[falls.faces.length-1].water="magma";
+        }
+        last=row;
+      }
+    };
+    for(const side of [-1,1]){
+      let last,lip;
+      for(let i=0;i<=count;i++){
+        const t=i/count,z=14+31.84*t,x=side*(2.14+.79*t*t),r=.435+.24*t*t;
+        if(!i)spill(x,r,side);
+        const cuts=[-r-.115,-r-.055,-r];
+        if(lite){
+          const vein=.13*Math.sin(z*1.89+side)+.058*Math.sin(4*z)+.1*(noise()-.5);
+          const width=(.024+.11*t)*(.31+noise());
+          cuts.push(vein-width,vein,vein+width);
+        }
+        cuts.push(r,r+.055,r+.115);
+        const row=cuts.map(u=>M.pushVert(cracks,x+u,.012,z));
+        if(last)for(let k=0;k<row.length-1;k++){
+          const band=Math.min(k,row.length-2-k),hot=band===3,melt=!lite && band===2;
+          const c=band===0?bronze:band===1?gold:hot?(noise()<.37?"#ffe273":"#ff570c"):"#331614";
+          M.face(cracks,[last[k],row[k],row[k+1],last[k+1]],BL.math.hexToRgb(c),{emissive:hot || melt?1:.45});
+          if(melt)cracks.faces[cracks.faces.length-1].water="magma";
+        }
+        if(!lite && i%3===0){
+          const edge=[[x-r-.055,.016,z],[x+r+.055,.016,z]];
+          if(lip)face(pane,[lip[0],edge[0],edge[1],lip[1]],"#e4955a",.2);
+          lip=edge;
+        }
+        last=row;
+      }
+    }
+    falls.castShadow=false;
+    add(mesh(falls),cx,lower);
+    const veins=mesh(cracks);
+    for(const y of [lower,upper]){
+      const node=add(veins,cx,y);
+      // Canvas sorts by face centre. Clear the diagonal half-span of a floor tile.
+      if(lite)node.depthBias=-1.9;
+      else windows.push(M.moved(M.merge(pane),cx,y,0));
+    }
+    yield* BL.buildTasks.pause(slice);
+    // Keep the ring of measurement lamps around clear glass.
+    const surround=M.geometry(),polar=(a,r)=>[r*Math.cos(a),0,r*Math.sin(a)];
     // Sixteen radial braces pick up the corners of the pressure frame.
     const edge=a=>{
       const c=Math.cos(a),s=Math.sin(a),k=Math.max(Math.abs(c),Math.abs(s));
@@ -337,28 +508,17 @@
       const a=tau*i/96,b=tau*(i+1)/96;
       if(i%6===0)parts.push(beam(polar(a,5.62).map((v,k)=>k===0?v+cx:k===1?lower-.09:v),
         edge(a).map((v,k)=>k===0?v+cx:k===1?lower-.09:v),.18,bronze,.57));
-      for(const [r,s,c] of [[0,3.97,"#0d2835"],[3.97,4.07,gold],[4.07,4.4,i%4?marble:pearl],
+      for(const [r,s,c] of [[3.97,4.07,gold],[4.07,4.4,i%4?marble:pearl],
         [4.4,4.5,bronze],[4.5,5.18,i%2?"#23626c":"#33818a"],[5.18,5.3,honey],[5.3,5.6,marble],[5.6,5.67,gold]]){
-        if(!r)continue;
-        const pts=[polar(b,r),polar(b,s),polar(a,s)];
-        if(r)pts.push(polar(a,r));
-        face(rose,pts,c,c===honey?.86:.4);
+        face(surround,[polar(b,r),polar(b,s),polar(a,s),polar(a,r)],c,c===honey?.86:.4);
       }
     }
-
-    for(let i=0;i<16;i++){
-      const a=i*tau/16,r=i%2?2.61:i%4?3.36:3.92;
-      for(const side of [-1,1]){
-        const points=[polar(a,.54),polar(a,r),polar(a+side*Math.PI/16,1.29)];
-        if(side>0)points.reverse();
-        if(!lite)for(const p of points)p[1]=.006;
-        face(rose,points,side>0?bronze:honey,.56);
-      }
-    }
-    const dial=mesh(rose);
-    add(dial,cx,lower+.012);
+    add(mesh(surround),cx,lower+.012);
     const header=.18,frames=[];
-    const post=(x0,x1,y0,y1,z0,z1)=>box(x0,x1,y0,y1,z0,z1,glacier,frames);
+    const post=(x0,x1,y0,y1,z0,z1)=>{
+      if(z0>=14)box(x0,x1,y0,y1,z0,z1,bronze);
+      else box(x0,x1,y0,y1,z0,z1,glacier,frames);
+    };
     // Keep the glacier off the window arches and their columns.
     root.ceiling=yield* BL.pokerCeiling.buildSteps(add,lite,slice,cx,top,rear+.68,front-.68);
     const liftSign=mesh(M.merge(...[-1,1].flatMap(k=>[
@@ -460,8 +620,8 @@
     // Scalloped arcades. The front bays have open spandrels to the water.
     // On the blind walls a fan of leaded glass catches the light behind each rib.
 
-    const glassFan=M.geometry();
-    const arch=(blind)=>{
+    const glassFan=M.geometry(),emberFan=M.geometry();
+    const arch=(blind,warm=false)=>{
       const frame=[],half=span/2;
       const arc=(a,r=1,d=0)=>[half*r*Math.cos(a),10.03+2.19*r*Math.sin(a),d];
       const count=lite?10:20;
@@ -470,9 +630,12 @@
         frame.push(beam(arc(a),arc(b),.18,bronze),beam(arc(a,.944,.035),arc(b,.944,.035),.061,honey,.91));
         if(blind){
           const mid=(a+b)/2;
-          face(glassFan,[[0,10.03,0],arc(a),arc(mid,.76)],i%2?"#7ec7ba":"#267b89",.65);
-          face(glassFan,[[0,10.03,0],arc(mid,.76),arc(b)],i%2?"#317987":"#164361",.65);
-          face(glassFan,[arc(a),arc(b),arc(mid,.76)],i%2?"#ffc46b":"#e28e52",.86);
+          const fan=warm?emberFan:glassFan;
+          const dark=warm?"#341510":"#267b89",light=warm?"#823718":"#7ec7ba";
+          const shade=warm?"#170f0d":"#164361",gleam=warm?"#4a1d13":"#317987";
+          face(fan,[[0,10.03,0],arc(a),arc(mid,.76)],i%2?light:dark,.65);
+          face(fan,[[0,10.03,0],arc(mid,.76),arc(b)],i%2?gleam:shade,.65);
+          face(fan,[arc(a),arc(b),arc(mid,.76)],i%2?"#ffc46b":"#e28e52",.86);
           frame.push(beam([0,10.03,.02],arc(a,1,.02),.035,gold));
         }
       }
@@ -480,30 +643,37 @@
         frame.push(beam([-half,10.03,.04],[half,10.03,.04],.09,gold));
       }
       frame.push(M.moved(M.bevelBox({w:.34,d:.23,h:.61,bevel:.05,color:gold,emissive:.51}),0,12.24,0));
-      return framework(M.merge(...frame));
+      const g=M.merge(...frame);
+      if(!warm)return framework(g);
+      g.tintedMetal=.48;
+      return mesh(g);
     };
-    const fan=arch(true),open=arch(false),panels=mesh(glassFan);
+    const fan=arch(true),open=arch(false),warm=arch(false,true),panels=mesh(glassFan);
+    const emberArch=arch(true,true),emberPanels=mesh(emberFan);
     const pier=framework(M.shaded([BL.pokerMarble.column({h:clearance,r:.235})]));
+    const copper=M.shaded([BL.pokerMarble.column({h:clearance,r:.235})]);
+    copper.tintedMetal=.49;
+    const hotPier=mesh(copper);
     for(const y of [upper,lower]){
       for(let j=0;j<10;j++){
-        if(j<9)add(open,west+(j+.5)*windowSpan,y,front-.19,Math.PI,windowSpan/span);
+        if(j<9)add(warm,west+(j+.5)*windowSpan,y,front-.19,Math.PI,windowSpan/span);
         if(j>0 && j<9)add(open,(rearPier(j)+rearPier(j+1))/2,y,rear+.21,0,(rearPier(j+1)-rearPier(j))/span);
       }
       for(let j=1;j<10;j++){
         const x=rearPier(j);
         add(pier,x,y,rear+.26);
-        if(j<9)add(pier,west+j*windowSpan,y,front-.28);
+        if(j<9)add(hotPier,west+j*windowSpan,y,front-.28);
       }
       for(const side of [-1,1]){
         const x=side<0?west+.23:east-.23;
         const pitch=(front-rear)/12;
-        for(let j=0;j<12;j++)add(open,x,y,rear+(j+.5)*pitch,-side*Math.PI/2,pitch/span);
+        for(let j=0;j<12;j++)add(j>=7?warm:open,x,y,rear+(j+.5)*pitch,-side*Math.PI/2,pitch/span);
         const mid=cx+side*20.9;
         for(const dir of [-1,1]){
           for(let j=-1;j<=1;j++){
             const x=mid+j*5.8,turn=dir<0?Math.PI:0;
-            add(fan,x,y,dir*12.24,turn,.97,1);
-            add(panels,x,y,dir*12.24,turn,.97,1);
+            add(dir>0?emberArch:fan,x,y,dir*12.24,turn,.97,1);
+            add(dir>0?emberPanels:panels,x,y,dir*12.24,turn,.97,1);
           }
         }
       }
@@ -637,6 +807,11 @@
     add(framework(M.merge(...frames)));
     add(BL.pokerMarble.staticMesh(M.merge(...parts)));
     const glass=M.merge(...windows);glass.glassOpacity=.038;glass.glassGrazing=.09;glass.castShadow=false;add(BL.pokerMarble.staticMesh(glass));
+    const embers=airCurrent(root,false,lite),iceDust=airCurrent(root,true,lite);
+    root.air=(camera,elapsed,calm,lights,offset)=>{
+      const t=calm?0:elapsed,level=camera.position.y<upper?lower:upper;
+      return iceDust(camera,t,lights,embers(camera,t,lights,offset,level),level);
+    };
     // Upload each distinct mesh during the scene transition, including the hidden suites.
     const meshes=new Set();
     const collect=n=>{

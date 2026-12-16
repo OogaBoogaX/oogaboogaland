@@ -93,20 +93,19 @@
         if(shark)fin.push(M.prism([[-1.68,0],[-2.36,s*(s>0?.84:.52)],[-2.15,0]],.105,c,.73));
         else fin.push(oval(-2.02,0,s*.4,.27,.08,.51,c));
       }
-    }else if(kind==="squid" || kind==="octopus"){
-      const squid=kind==="squid",c=squid?"#bb3974":"#ed633f";
-      p.push(oval(.4,.08,0,squid?1.28:.54,.54,.53,c),oval(-.28,-.07,0,.45,.385,.38,"#fa915c"));
+    }else if(kind==="squid"){
+      const c="#bb3974";
+      p.push(oval(.4,.08,0,1.28,.54,.53,c),oval(-.28,-.07,0,.45,.385,.38,"#fa915c"));
       for(const s of [-1,1]){
         eye(-.38,.02,s*.366);
-        if(squid)p.push(oval(1.14,.03,s*.38,.59,.12,.35,"#fb7591"));
+        p.push(oval(1.14,.03,s*.38,.59,.12,.35,"#fb7591"));
       }
-      for(let j=0;j<(squid?10:8);j++){
-        const a=tau*j/8,d=squid?(j>7?3.7:2):1.15;
+      for(let j=0;j<10;j++){
+        const a=tau*j/8,d=j>7?3.7:2;
         let q=[-.36,-.16,0];
         for(let i=1;i<=9;i++){
           const u=i/9,r=.34+.42*u;
-          const v=squid?[-.38-d*u,r*Math.cos(a)+.21*Math.sin(u*8+a),r*Math.sin(a)]:
-            [-.26+d*u*Math.cos(a),-.19-.46*Math.sin(2*u)+.16*Math.sin(8*u+a),d*u*Math.sin(a)];
+          const v=[-.38-d*u,r*Math.cos(a)+.21*Math.sin(u*8+a),r*Math.sin(a)];
           fin.push(rod(q,v,.165-.1*u,c));
           if(i%2)fin.push(oval(v[0],v[1]-.064,v[2],.04,.039,.04,gold,.98));
           q=v;
@@ -135,7 +134,7 @@
     return {body:pack(p),fin:pack(fin)};
   };
   const buildSteps=function* (add,root,lite,slice){
-    const shoal=[],species=["dolphin","hammerhead","turtle","squid","octopus","crab","seahorse"];
+    const shoal=[],species=["dolphin","hammerhead","turtle","squid","crab","seahorse"];
     for(const kind of species){
       const m=specimen(kind),n=lite?1:kind==="hammerhead"?5:kind==="squid"?2:4;
       for(let j=0;j<n;j++){
@@ -156,7 +155,7 @@
     const visitorBody=add(giant.body.geometry,0,0,0,-pi/2,2.51,2.51);
     visitorBody.scale.y=2.51;
     const arms=S.createNode({geometry:giant.fin.geometry});S.addChild(visitorBody,arms);
-    // Fold the pectorals back to cruise through the channel between the glass and domes.
+    // Fold the pectorals back to cruise through the channel between the glass and caldera.
     leviathan.fins[0].rotation.y=.91;leviathan.fins[1].rotation.y=-.91;
     leviathan.tail.scale.z=.59;
     leviathan.body.visible=false;
@@ -190,12 +189,10 @@
         if(kind==="seahorse"){
           p.x=-10+2.6*j;p.y=-12.8+.48*Math.sin(t+j);p.z=48.2+j*.53;r.y=j%2?0:pi;
           fin.rotation.x=.41*Math.sin(7*t+j);
-        }else if(kind==="crab" || kind==="octopus"){
-          const crab=kind==="crab";
-          p.x=(crab?1:-1)*(15+j*4)+.8*Math.sin(.4*t+j);p.z=50.5+j*.86;
-          p.y=crab?-27.5:-26.8+.13*Math.sin(t+j);r.y=j%2?0:pi;
+        }else if(kind==="crab"){
+          p.x=15+j*4+.8*Math.sin(.4*t+j);p.z=50.5+j*.86;
+          p.y=-27.5;r.y=j%2?0:pi;
           fin.rotation.z=.107*Math.cos(2.1*t+j);
-          if(!crab)body.glow=.74+.26*Math.sin(.45*t+j);
         }else{
           const dolphin=kind==="dolphin",shark=kind==="hammerhead",squid=kind==="squid";
           const w=shark?.047:dolphin?.082:.032,u=t*w+j*.42+.09*Math.sin(a+j)+(shark?1.3:squid?.7:0);

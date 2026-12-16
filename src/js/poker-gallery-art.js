@@ -263,7 +263,8 @@
     }
     const frame=M.merge(...parts);
     frame.castShadow=false;
-    return [BL.pokerIce.framework(frame,lite),pack(M.merge(...lamps),.27)];
+    const copper=pack(M.merge(frame),.52);
+    return [BL.pokerIce.framework(frame,lite),pack(M.merge(...lamps),.27),copper];
   };
 
   // A suspended kinetic sculpture. Each rib is hinged to the preceding
@@ -567,8 +568,38 @@
     return pack(g);
   };
 
+  // Four copper engravings face the volcano. Decode once per page and
+  // retain just the four caption-free panels.
+  const builders=M.cached(()=>{
+    const image=new Image();
+    const works=Array.from({length:4},()=>{
+      const g=M.moved(M.panel({w:17.2,h:9.59,tilesX:12,tilesY:6,color:"#ffffff",emissive:.82}),0,5.235,0);
+      const canvas=document.createElement("canvas");
+      canvas.width=836;canvas.height=470;
+      g.imageSurface={canvas,rect:[-8.6,.44,17.2,9.59],version:1,smooth:true};
+      return pack(g);
+    });
+    image.onload=()=>{
+      for(let i=0;i<works.length;i++){
+        const surface=works[i].imageSurface,c=surface.canvas.getContext("2d");
+        const w=image.naturalWidth/2,h=image.naturalHeight/2;
+        c.drawImage(image,(i%2)*w+2,(i>>1)*h+2,w-4,h-4,0,0,836,470);
+        surface.version++;
+      }
+    };
+    image.src=BL.pokerBuildersArt;
+    return works;
+  });
+  const seal=()=>{
+    const {g,ring}=panel(),coin=M.geometry();
+    ring(0,0,.79,.79,.04,"#170d0b",.38);
+    ring(0,0,.78,.048,.06,gold,.76);
+    ring(0,0,.68,.017,.065,cream,.68);
+    BL.pokerFloor.coinMark(coin,0,0,0,.54,cream);
+    return pack(M.merge(g,M.moved(M.turnedX(coin,pi/2),0,0,.08)),.28);
+  };
   const buildSteps=function* (add,lite,slice,cx,levels,clearance){
-    const [frame,lamps]=surround(lite),jamb=gate(lite),dial=orrery(lite);
+    const [frame,lamps,copper]=surround(lite),prints=builders(),mark=seal(),jamb=gate(lite),dial=orrery(lite);
     yield* BL.buildTasks.pause(slice);
     for(const y of levels){
       const deep=y===levels[1],glass=seascape(deep,false,lite);
@@ -580,9 +611,11 @@
         const x=cx+s*20.9;
         for(const dir of [-1,1]){
           const yaw=dir<0?pi:0;
-          add(dir===s?partner:glass,x,y,dir*12.18,yaw);
+          const art=dir>0?prints[(deep?2:0)+(s>0?1:0)]:dir===s?partner:glass;
+          add(art,x,y,dir*12.18,yaw);
+          if(dir>0)add(mark,x,y+10.94,12.42);
           add(dial,cx+s*12.17,y+3.085,dir*6.4,-s*pi/2);
-          add(frame,x,y,dir*12.183,yaw);
+          add(dir>0?copper:frame,x,y,dir*12.183,yaw);
           add(lamps,x,y,dir*12.183,yaw);
         }
         add(floor,cx+s*14.3,y,-22,s<0?pi:0);

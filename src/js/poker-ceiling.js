@@ -24,6 +24,19 @@
     return rows;
   };
   // Only the outer margin and end rows disappear into the slab.
+  // The same fractured banks become basalt above the Whale Gallery. Keep the
+  // blue faces on the Genesis atlas and let the metal and rock retain their pigment.
+  const basalt=g=>{
+    const stone=["#131722","#211e22","#362528","#4b2a21","#6d341e"].map(BL.math.hexToRgb);
+    for(const f of g.faces){
+      const k=3*f.i[0],x=g.verts[k],z=g.verts[k+2];
+      if(z<14+1.3*Math.sin(x))continue;
+      const v=Math.sin(x*3.2+z*.87)+Math.cos(2.6*z-x);
+      f.color=stone[Math.min(4,Math.floor(1.1+.54*v+(Math.abs(x)<4?2:0)))];
+      f.emissive=.33;
+    }
+    return g;
+  };
   const glacier=function* (add,lite,slice,cx,top,rear,front){
     const random=BL.math.mulberry32(4186);
     const blue=["#345c78","#527e9a","#6997ae","#93bbce","#b3d7e7","#dff7ff"].map(BL.math.hexToRgb);
@@ -84,7 +97,7 @@
         }
         last=row;
       }
-      add(ice(M.merge(...parts)),cx,top);
+      add(ice(basalt(M.merge(...parts))),cx,top);
       yield* BL.buildTasks.pause(slice);
     }
     // Break up the ice jacket into flutes that narrow towards the shaft.
@@ -176,7 +189,7 @@
       tile([a,z],[margin,z],[margin,Z],[b,Z]);
       if(c || d)tile([-c,z],[c,z],[d,Z],[-d,Z]);
     }
-    return g;
+    return basalt(g);
   };
   // The lake's black and gold rings, open where the channel leaves it, and the brass
   // cheeks that close the step from the glass up to the slab.

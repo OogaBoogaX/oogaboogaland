@@ -1,5 +1,4 @@
-// The open shaft sits below the existing pressure window. The dive follows its
-// axis, so all the heavy scenery stays outside the central seven metre radius.
+// Keep the centre of the shaft open below the pressure window.
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,pi=Math.PI,tau=pi*2;
@@ -32,40 +31,6 @@
       p.push(M.moved(m,0,0,s*1.88),M.moved(M.turnedX(ring(1.52,0,blue,.043),pi/2),0,0,s*1.9));
     }
     return pack(p,.36);
-  };
-  const dome=lite=>{
-    const p=[drum(0,-37,0,4.8,37,"#113656"),drum(0,-.3,0,5.4,.6,bronze),
-      M.lathe({segments:32,profile:[[5,0],[4.77,1.5],[3.94,3],[2.1,4.55],[0,5.1]],
-        color:t=>t<.2?"#14728e":t<.5?"#29819a":"#55b7b2",emissive:.61}),ring(5,0,light),ring(4.04,3,gold),ring(2.14,4.55,gold),
-      drum(0,4.95,0,.26,1.6,gold),dot(0,6.7,0,.32,light)];
-    for(let j=0;j<16;j++){
-      const a=j*tau/16,at=(r,y)=>[r*Math.cos(a),y,r*Math.sin(a)];
-      for(let i=0;i<7;i++){
-        const tip=k=>at(5.07*Math.cos(k*pi/14),5.09*Math.sin(k*pi/14));
-        p.push(rail(tip(i),tip(i+1),.113,gold));
-      }
-      p.push(rail(at(4.85,0),at(4.85,-16),.21,bronze));
-      if(!lite)for(let k=0;k<6;k++)p.push(dot(...at(4.93,-1.2-1.42*k),.17,(k+j)%4?light:blue));
-    }
-    for(let k=0;k<6;k++)p.push(ring(4.89,-.57-k*2.85,gold,.14));
-    return pack(p,.28);
-  };
-  // The beacons narrow into an open lantern. The aperture lets the shoals
-  // show through and keeps the high skyline clear of the surface.
-  const beacon=()=>{
-    const p=[M.lathe({segments:16,profile:[[4.4,-38],[3.6,-9],[2.3,-3],[3.8,-.7],[3.8,0],[0,0]],
-      color:t=>t<.4?"#0c3450":"#146378",emissive:.68}),
-      M.lathe({segments:16,profile:[[3.9,5],[3.1,5.4],[1.6,6.6],[.72,8.2],[.22,10.2],[0,11]],
-        color:t=>t<.4?"#247681":"#62c5b0",emissive:.77}),
-      ring(3.8,0,gold,.21),ring(3.9,5,gold,.19),ring(2.4,-3,blue),ring(3.63,-9,bronze,.28),
-      drum(0,0,0,.76,5,"#f78032",.93),drum(0,1,0,.79,3,light,.99),dot(0,10.6,0,.35,light)];
-    for(let j=0;j<8;j++){
-      const a=j*pi/4,at=(r,y,u=0)=>[r*Math.cos(a+u),y,r*Math.sin(a+u)];
-      p.push(rail(at(3.65,-9),at(2.36,-3),.17,bronze),rail(at(3,0),at(3,3),.23,gold),
-        rail(at(3,3),at(3,4.88,pi/8),.17,light),rail(at(3,3),at(3,4.88,-pi/8),.17,light),
-        rail(at(3.9,5),at(1.68,6.64),.14,gold),rail(at(1.68,6.64),at(.25,10.2),.1,gold));
-    }
-    return pack(p,.28);
   };
   const sub=()=>{
     const p=[M.turnedZ(M.lathe({segments:18,profile:[[0,-3],[.47,-2.4],[1,-1.55],[1,1.57],[.81,2.11],[.27,2.46],[0,2.51]],
@@ -105,11 +70,146 @@
     }
     return pack(p);
   };
+  // A broken caldera seen through both rows of southern arches. Each ring grows
+  // sideways faster than it deepens. Leave the shipping lane and whale tide open
+  // in front of the near slope, with the summit framed by the central bay.
+  const caldera=function* (add,cx,lite,slice){
+    const rand=BL.math.mulberry32(210079),rock=M.geometry(),melt=M.geometry();
+    const n=lite?34:108,steps=lite?6:16;
+    const fire=["#6c211b","#bf3114","#fb490e","#ff8418","#ffbe43","#ffe898"].map(BL.math.hexToRgb);
+    // Follow the same broken banks with the crust and incandescent core so no
+    // ribbon floats off the surface when seen obliquely from a window seat.
+    const courses=[-.9,-.69,-.37,-.084,.18,.51,.82];
+    const peaks=[.63,1.15,1.73,2.88,1.26,2.04,.81];
+    // Store across-stream position, downhill travel and stream identity
+    // in the melt. The banks interpolate their heat and exposed ridges.
+    const hot=[],cold=[];
+    const vertex=(g,p)=>{
+      if(g===melt){
+        if(p.hot!==undefined)return p.hot;
+        if(!lite)hot.push(Math.round((1+p.across)*127.5),Math.round(p.t*255),16+p.channel*32);
+        return p.hot=M.pushVert(g,p.x,p.y,p.z);
+      }
+      if(p.cold!==undefined)return p.cold;
+      if(!lite)cold.push(Math.min(255,Math.round(255*p.heat)),Math.round(255*p.exposure),0);
+      return p.cold=M.pushVert(g,p.x,p.y,p.z);
+    };
+    const triangle=(a,b,c,band)=>{
+      const lava=band>=0,g=lava?melt:rock;
+      let color;
+      if(lava){
+        const k=band===1 || band===4?1:band===2 || band===3?3:0;
+        color=fire[k+Math.floor(rand()*(k===3?3:2))];
+      }else{
+        const s=rand(),heat=(a.heat+b.heat+c.heat)/3;
+        color=[9+14*s+108*heat,6+8*s+18*heat,11+9*s].map(Math.round);
+      }
+      M.face(g,[vertex(g,a),vertex(g,b),vertex(g,c)],color,{emissive:lava || !lite?1:.69});
+      if(!lite)g.faces[g.faces.length-1].water=lava?"magmaFall":"basalt";
+    };
+    let last;
+    for(let j=0;j<=n;j++){
+      // The 17 m crater opens to a 208 m apron below the seabed.
+      const t=j/n,w=8.5+95.5*Math.pow(t,1.12),depth=5.15+47.65*t*(.84+.16*t);
+      const row=[],lines=[],bend=1.71*Math.sin(8*t)+.61*Math.sin(21*t);
+      const point=(x,heat,across=0,channel=-1)=>{
+        const bed=channel>=0,u=x/w,a=29*u+.79*Math.sin(9*t+u*7);
+        const rib=Math.sin(a)+.46*Math.sin(2.68*a)+.24*Math.cos(6.8*a);
+        const rough=bed?.055:.19+Math.min(.55,2*t);
+        const levee=bed?.12*(1-across*across):(.4+1.44*Math.sin(pi*t))*rib+.48*heat;
+        const y=-depth+levee+rough*(rand()-.5)-Math.abs(u)*(.97+4.68*t);
+        const z=82+5*u*u-3.4*t+.34*Math.sin(t*19)+rough*(rand()-.5)-(bed?.1:.55)*rib;
+        row.push({x:x+bend,y,z,t,across,channel,exposure:.5+.24*rib,heat:heat+.49*Math.exp(-t*10),band:-1});
+      };
+      // Let the middle streams spread on two shelves. Reserve room for the
+      // smaller runs at the summit so the banks never fold over each other.
+      const high=(t-.43)/.105,low=(t-.74)/.12,shelf=Math.exp(-high*high)+.83*Math.exp(-low*low);
+      let span=.04;
+      for(let i=0;i<courses.length;i++){
+        const phase=i*4.37;
+        const fork=i===3?.105*Math.sin(t*8):.053*Math.sin(12*t+phase);
+        const drift=w*(courses[i]+fork)+Math.min(1,4*t)*(1.01*Math.sin(t*25+phase)+.29*Math.sin(77*t+phase));
+        const wide=i===3?.68:i===2 || i===4?.4:.16;
+        const r=peaks[i]*(.67+.16*Math.sin(26*t+phase)+rand()*.078+wide*shelf*.71)*(.78+t);
+        lines.push({x:drift,r});
+        span+=2*r+.04;
+      }
+      let bank=-w+.04;
+      for(const line of lines){
+        span-=line.r+.04;
+        line.x=Math.max(bank+line.r,Math.min(w-span,line.x));
+        bank=line.x+line.r+.04;
+        span-=line.r;
+      }
+      let left=-w;
+      for(let i=0;i<=lines.length;i++){
+        const line=lines[i],right=line?line.x-line.r:w;
+        for(let k=0;k<steps;k++){
+          const f=(k+(k?.67*(rand()-.5):0))/steps;
+          const glow=Math.exp(-Math.min(i?f:1,line?1-f:1)*(right-left)*.58);
+          point(left+f*(right-left),glow);
+        }
+        if(!line){point(w,0);break;}
+        let band=0;
+        for(const d of [-1,-.72,-.37,0,.33,.68,1]){
+          point(line.x+d*line.r,1,d,i);
+          row[row.length-1].band=d===1?-1:band++;
+        }
+        left=line.x+line.r;
+      }
+      if(last){
+        for(let k=1;k<row.length;k++){
+          const a=last[k-1],b=last[k],c=row[k],d=row[k-1];
+          triangle(a,b,c,a.band);triangle(a,c,d,a.band);
+        }
+      }else{
+        // The far rim catches the light from the vent above the nearer lip.
+        const rim=row.map(p=>({x:p.x,y:-2.18+.39*Math.sin(1.6*p.x)-.036*p.x*p.x,z:88,heat:.86,exposure:.69,across:p.x/8.5,channel:3,t:0}));
+        for(let k=1;k<row.length;k++){
+          const a=row[k-1],b=row[k],c=rim[k-1],d=rim[k];
+          const band=a.band;
+          triangle(a,c,d,band);triangle(a,d,b,band);
+        }
+      }
+      last=row;
+      if((j&7)===7)yield* BL.buildTasks.pause(slice);
+    }
+    if(!lite){
+      rock.vertexPigment=new Uint8Array(cold);
+      melt.vertexPigment=new Uint8Array(hot);
+    }
+    rock.castShadow=melt.castShadow=false;
+    rock.fogPierce=melt.fogPierce=1;
+    add(BL.pokerMarble.staticMesh(rock),cx);
+    yield* BL.buildTasks.pause(slice);
+    const core=add(BL.pokerMarble.staticMesh(melt),cx);
+    yield* BL.buildTasks.pause(slice);
+    const vents=[],spray=[];
+    for(let i=0;i<(lite?16:70);i++){
+      const a=rand()*tau,r=rand()**.5;
+      spray.push(dot(4.87*Math.cos(a)*r,rand()*3.72,1.8*Math.sin(a)*r,.025+rand()**3*.094,
+        i%3?"#ff8e34":"#ffe9a4",1));
+    }
+    const gas=pack(spray);
+    for(let j=0;j<3;j++)vents.push(add(gas,cx,-5.8,79,j*tau/3));
+    const update=t=>{
+      core.glow=1+.06*Math.sin(t*1.31)+.035*Math.cos(t*2.57);
+      for(let j=0;j<vents.length;j++){
+        const v=vents[j],u=(t*.24+j/3)%1;
+        v.position.y=-6+u*1.36;
+        v.scale.y=.12+.88*Math.sin(pi*u);
+        v.rotation.y=j*tau/3+t*.18;
+        v.scale.x=.87+u*.61;
+        v.glow=.6+.4*Math.sin(pi*u);
+      }
+    };
+    return {rock,vents,update};
+  };
   const buildSteps=function* (add,lite,slice){
     const rand=BL.math.mulberry32(20090103),cx=-6;
-    const abyss=[],machinery=[],steam=[],links=[],gates=[],rays=[];
+    const abyss=[],machinery=[],steam=[],links=[];
     // Cut out the bottom of the sea itself so the central pressure glass looks down to Genesis.
-    for(const [x,z,w,d] of [[-56,6,68,168],[44,6,68,168],[cx,-48,32,60],[cx,54,32,72]])
+    for(const [x,z,w,d] of [[cx-64,6,96,168],[cx+64,6,96,168],[cx,-48,32,60],[cx,54,32,72]])
       abyss.push(box(x,-52.5,z,w,.62,d,"#071938",.91));
     const wall=M.lathe({profile:[[17,-50],[15,-63],[18,-83],[14,-97],[0,-97]],segments:32,
       color:t=>t<.32?"#0a2345":t<.62?"#081433":"#030c20",emissive:.95});
@@ -152,13 +252,6 @@
     add(pack(hoard,.35));
     const survey=add(ship);
     const sanctuary=add(dial(2.9,gold),cx,-85.5,10.1,pi);sanctuary.rotation.x=pi/2;
-    const halo=[],stud=pack([dot(0,0,0,.125,blue)]);
-    for(let j=0;j<21;j++){
-      const a=tau*j/21;
-      halo.push(add(stud,cx+3.19*Math.sin(a),-85.5+3.19*Math.cos(a),9.91));
-    }
-    const door=pack([box(0,0,0,3.17,7,.36,bronze),...[-1,0,1].map(i=>box(i*1.23,0,-.22,.11,7,.16,gold))]);
-    for(const s of [-1,1])gates.push(add(door,cx+s*1.6,-85.4,9.53));
     const link=block(),chain=[];
     for(let j=0;j<10;j++){
       const angle=.66+j*.49,x=cx+9.4*Math.cos(angle),y=-32.5-j*5.38,z=9.4*Math.sin(angle);
@@ -171,43 +264,7 @@
     }
     add(pack(chain,.41));
     yield* BL.buildTasks.pause(slice);
-    const city=dome(lite),tower=beacon(),turbines=[],rotor=[];
-    // A rotating escapement around a stationary coin. Sweep the spokes back
-    // and leave the water visible between them, even from the lower promenade.
-    for(let i=0;i<21;i++){
-      const a=i*tau/21,at=(r,u)=>[r*Math.cos(a+u),r*Math.sin(a+u),0];
-      rotor.push(rail(at(2.2,0),at(4.8,.29),.12,i%3?gold:blue),
-        rail(at(4.8,.29),at(5.54,.32),.24,bronze),dot(...at(5.54,.32),.14,light));
-    }
-    for(const r of [2.28,4.8,5.19])rotor.push(M.turnedX(ring(r,0,r===4.8?blue:gold,.12,64),pi/2));
-    const wheel=pack(rotor,.36);
-    const heights=[-23,-30,-16,-28,-29,-19,-26,-14,-24],depths=[86,80,84,88,82,86,80,83,87];
-    for(let k=0;k<heights.length;k++){
-      const x=cx+(k-4)*11.6,y=heights[k],z=depths[k];
-      if(k===4){
-        machinery.push(drum(x,-53,z,5.8,24,"#104057"),drum(x,y,z,6,.67,bronze),drum(x,y+.67,z,5.9,.18,light));
-        for(const s of [-1,1])machinery.push(rail([x+s*4,y,z],[x+s*6,y+6.5,z],.62,bronze),
-          rail([x+s*6,y+6.5,z],[x,y+6.5,z],.46,gold),dot(x+s*6,y+6.5,z,.49,blue));
-        turbines.push(add(wheel,x,y+6.5,z-.7));
-        const hub=add(dial(2.21,gold),x,y+6.5,z-1.1,pi);hub.rotation.x=pi/2;
-      }else if(k===2 || k===5 || k===7)add(tower,x,y,z);
-      else{
-        add(city,x,y,z,k*.6);
-        if(k===0 || k===6){
-          const n=add(wheel,x,y-5,z-5.5);
-          n.scale.x=n.scale.y=.52;turbines.push(n);
-        }
-      }
-      if(!k)continue;
-      const h=heights[k-1]-2,d=depths[k-1];
-      const cable=t=>[x-11.6*(1-t),h+(y-2-h)*t-4.6*Math.sin(t*pi),d+(z-d)*t];
-      for(let i=0;i<10;i++){
-        const a=cable(i*.1),b=cable((i+1)*.1);
-        machinery.push(rail(a,b,.19,gold),rail(a,[a[0],-35,a[2]],.089,bronze),dot(...a,.15,light));
-      }
-      machinery.push(rail([x-11.6,-35,d],[x,-35,z],.63,bronze));
-    }
-    yield* BL.buildTasks.pause(slice);
+    const volcano=yield* caldera(add,cx,lite,slice);
     for(let j=0;j<12;j++){
       const x=cx+(j<6?-1:1)*(13+rand()*14),z=57+rand()*13,y=-42+rand()*7;
       machinery.push(drum(x,-52,z,1.47,y+52,"#263952"),drum(x,y,z,1.2,.25,"#ff5935",.99),
@@ -216,9 +273,9 @@
       for(let k=0;k<22;k++)gas.push(dot(rand()*1.79-.89,k*.37,rand()*1.76-.88,.04+.16*rand(),k%3?"#76d6d9":"#ff9853"));
       const plume=add(pack(gas),x,y,z);steam.push({plume,y});
     }
-    // Low ledges support the scuttling residents below the southern glass.
-    for(const s of [-1,1])for(let j=0;j<4;j++){
-      const x=s*(15+j*4),z=50.5+j*.86;
+    // The crabs move along the ledges east of the southern glass.
+    for(let j=0;j<4;j++){
+      const x=15+j*4,z=50.5+j*.86;
       machinery.push(drum(x,-52,z,2.29,24.1,"#104668",.81,9),drum(x,-28,z,2.35,.1,"#259096",.69,9));
     }
     add(pack(machinery));yield* BL.buildTasks.pause(slice);
@@ -242,37 +299,14 @@
       drift.push(dot(-6+8.1*Math.cos(a),-90.82,8.1*Math.sin(a),.18,blue));
     }
     add(pack(drift));
-    const robot=pack([box(0,0,0,1.8,1,1.35,gold),box(0,.1,-.76,1.42,.28,.22,blue,1),
-      ...[-1,1].flatMap(s=>[rail([s*.71,0,0],[s*1.34,-.81,-.6],.21,bronze),dot(s*1.34,-.81,-.6,.21,light)])]);
-    const bots=[add(robot),add(robot),add(robot)],subs=[add(ship),add(ship)];
-    const beam=M.lathe({profile:[[2.7,-13],[.12,0]],segments:12,color:"#a6f6ff",emissive:.96});
-    beam.glassOpacity=.071;beam.glassGrazing=0;beam.fogPierce=1;beam.castShadow=false;
-    for(let i=0;i<4;i++)rays.push(add(beam,cx+(i-1.5)*17,-13,72));
+    const subs=[add(ship),add(ship)];
     const ripple=pack([ring(1,0,light,.019,96),ring(.94,-.08,gold,.007,96)]);
     const wave=add(ripple,cx,-27.49,0);
-    // A descending pair of echo arcs at each embarkation point.
-    const echoes=[];
-    for(const r of [.52,.92,1.32]){
-      const pt=a=>[r*Math.cos(a),0,r*Math.sin(a)];
-      for(let i=0;i<18;i++){
-        const a=.24*pi+i*.52*pi/18;
-        echoes.push(rail(pt(a),pt(a+.52*pi/18),.034,r<1?light:blue,.94));
-      }
-    }
-    const sounder=pack(echoes);
-    for(const y of [-14.4,-27.6])add(sounder,cx,y+.038,40.56);
-    const update=(t,age,unlock,calm,signals)=>{
-      for(let j=0;j<halo.length;j++)halo[j].visible=!!(signals>>j&1);
-      sanctuary.glow=1+unlock*.35;
-      for(let i=0;i<turbines.length;i++)turbines[i].rotation.z=t*(i%2?.29:-.33);
+    const update=(t,age,calm)=>{
+      volcano.update(t);
       for(let i=0;i<steam.length;i++){
         const {plume,y}=steam[i],u=(t*.42+i*.13)%1;
         plume.position.y=y+u*.39;plume.rotation.y=t*.25+i;plume.glow=.81+.17*Math.sin(6.28*u);
-      }
-      for(let i=0;i<bots.length;i++){
-        const a=t*.21+i*2.12,p=bots[i].position;
-        p.x=cx+22*Math.sin(a);p.y=-29+2.6*Math.cos(a*3);p.z=68+i;
-        bots[i].rotation.z=.15*Math.cos(a*3);
       }
       for(let i=0;i<2;i++){
         const a=t*.053+i*pi,p=subs[i].position;
@@ -284,8 +318,6 @@
       survey.position.y=-17.79+.57*Math.sin(course*2);
       survey.position.z=23*Math.sin(course);
       survey.rotation.y=Math.atan2(-23*Math.cos(course),-3.4*Math.sin(course));
-      for(let i=0;i<rays.length;i++)rays[i].rotation.z=.72*Math.sin(.29*t+i);
-      gates[0].position.x=cx-1.6-unlock*3.47;gates[1].position.x=cx+1.6+unlock*3.47;
       wave.visible=!calm && age>=6 && age<10;
       if(wave.visible)wave.scale.x=wave.scale.z=1+(age-6)*14;
       const head=links[0],k=calm?1:Math.min(1,Math.max(0,(age-10)/5));
@@ -293,7 +325,7 @@
       head.rotation.y=1.5*pi-.66+k*tau;
       for(let i=0;i<links.length;i++)links[i].glow=age>=10 && age<20 && (calm || Math.abs(age-11-i*.64)<.66)?2.3:1;
     };
-    return {links,update,gates,subs,bots,turbines,wave,coin,halo,survey};
+    return {links,update,subs,volcano,wave,coin,survey};
   };
   BL.pokerOceanModels=Object.freeze({buildSteps});
 })();

@@ -43171,7 +43171,7 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
 }}]});
 // The gallery checks start from a fresh save. None may depend on a particular
 // car being parked, or on a previous passenger having opened a floor picker.
-scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the dive survey",run:async b=>{
+scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the volcano windows",run:async b=>{
   const thresholds=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,rows=[];
     for(const x of [-34.1,22.1])for(const y of [-14.4,-27.6])for(const z of [-34.55,-33.85]){
@@ -43328,17 +43328,22 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
   const sea=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.ocean),o=root.ocean;
     const {life,models,schools}=o,whale=life.leviathan.body;
-    const kinds=new Set(life.shoal.map(v=>v.kind)),sample=t=>o.update(.1,t,false);
+    const kinds=[...new Set(life.shoal.map(v=>v.kind))].sort(),sample=t=>o.update(.1,t,false);
+    const slope=models.volcano.rock.verts;
+    let westFoot=Infinity,eastFoot=-Infinity;
+    for(let i=0;i<slope.length;i+=3)if(slope[i+1]>=-52.19){
+      westFoot=Math.min(westFoot,slope[i]);eastFoot=Math.max(eastFoot,slope[i]);
+    }
     sample(30);
     const visitorPass=life.visitorBody.visible,patrol=models.survey.position.z;
     const west=life.pod.map(w=>w.body.position.z);
-    sample(900);const start=whale.position.x,sub=models.subs[0].position.x,angle=models.turbines[0].rotation.z;
+    sample(900);const start=whale.position.x,sub=models.subs[0].position.x,angle=models.volcano.vents[0].rotation.y;
     const pool=o.pools[0],drift=pool.rotation.y;
     sample(958);
     const moving=pool.rotation.y!==drift && pool.geometry.imageSurface?.blend==="add" &&
       o.pools.every(n=>n.geometry===pool.geometry) && o.pools.some(n=>n.position.y<-27) && o.pools.some(n=>n.position.y>-15);
     const crossing=whale.visible && whale.position.x>start && whale.position.z-6.3*1.74>46 &&
-      models.subs[0].position.x!==sub && models.turbines[0].rotation.z!==angle;
+      models.subs[0].position.x!==sub && models.volcano.vents[0].rotation.y!==angle;
     sample(1042);const hidden=!whale.visible;
     const channel=visitorPass && !life.visitorBody.visible && models.survey.position.z!==patrol &&
       models.survey.position.x>24 && west.length===2 && life.pod.every((w,i)=>w.body.position.x< -36 && west[i]!==w.body.position.z);
@@ -43356,12 +43361,13 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     o.update(.1,1312,true);const calm=!models.wave.visible && o.scatter===0 && o.dim===1;
     const fixed=pool.rotation.y,rest=life.pod[0].body.position.z;
     o.update(.1,1321,true);
-    return {channel,moving,still:pool.rotation.y===fixed && rest===life.pod[0].body.position.z && !life.visitorBody.visible,crossing,hidden,kinds:kinds.size,lights:o.pools.length,drones:models.bots.length,busy,visitor,stale,dim,shock,lock,burst,end,calm};
+    return {channel,moving,still:pool.rotation.y===fixed && rest===life.pod[0].body.position.z && !life.visitorBody.visible,crossing,hidden,kinds,span:eastFoot-westFoot,lights:o.pools.length,vents:models.volcano.vents.length,busy,visitor,stale,dim,shock,lock,burst,end,calm};
   })()`);
   record("Ember Den: the whale pair stays west of the suites while the sub patrols the east and the squid passes",
     sea.channel,JSON.stringify(sea));
-  record("Ember Den: the tide carries the Leviathan past seven new species and the turbine city",
-    sea.crossing && sea.hidden && sea.kinds===7 && sea.lights>0 && sea.drones===3,JSON.stringify(sea));
+  record("Ember Den: the Leviathan passes the gallery wildlife and a volcano at least 172 metres wide above the seabed",
+    sea.crossing && sea.hidden && sea.span>=172 && sea.lights>0 && sea.vents===3 &&
+    sea.kinds.join(",")==="crab,dolphin,hammerhead,seahorse,squid,turtle",JSON.stringify(sea));
   record("Ember Den: refracted light shares one surface across both decks and holds still with reduced motion",
     sea.moving && sea.still,JSON.stringify(sea));
   record("Ember Den: mempool currents respond to arrivals, attract predators and expire",
@@ -43425,7 +43431,10 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       decks.includes(n.position.y));
     const suiteArt=b.children.filter(n=>n.geometry && Math.abs(n.position.z)===11.8 &&
       decks.some(y=>Math.abs(n.position.y-y-6.12)<.0001));
-    const art=[publicArt,suiteArt].every(nodes=>nodes.length===8 && new Set(nodes.map(n=>n.geometry)).size===4);
+    const murals=publicArt.filter(n=>n.position.z>0);
+    const art=publicArt.length===8 && new Set(publicArt.map(n=>n.geometry)).size===8 &&
+      murals.length===4 && murals.every(n=>n.geometry.imageSurface?.canvas) &&
+      suiteArt.length===8 && new Set(suiteArt.map(n=>n.geometry)).size===4;
     const ice=b.children.filter(n=>n.geometry?.frostSkin);
     const fixtures=ice.filter(n=>n.geometry===b.lattice.lenses).length;
     const calm=lake();c.waves.count=2;c.waves.data.set([0,30,.5,.1,0,29.9,.2,.05]);b.ceiling.update(c,0,true,true);const rippling=lake() && b.ceiling.ripples().count===2;c.waves.count=0;
@@ -43465,28 +43474,26 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
   })()`);
   await b.key(" ");
   await b.sleep(250);
-  const survey=await b.evaluate(`(()=>{
-    const d=BL.scenes.poker.debug,o=d.poker.terrace.root.children.find(n=>n.ocean).ocean,p=document.getElementById("den-dive");
-    const press=q=>p.querySelector(q).click(),sites=new Set(),records=new Set();
-    if(!p.open)return {open:false};
-    press("[data-play]");__ooga.advance(.2,.04);
-    for(let i=0;i<21;i++){
-      if(i)press("[data-scan]");
-      press("[data-scan]");__ooga.advance(.12,.04);
-      sites.add(o.dive.region);
-      if(!p.querySelector("details").hidden)records.add(p.querySelector("output").textContent);
-    }
-    __ooga.advance(2.3,.05);
-    const x=o.models.gates[0].position.x,body=d.pilot.player,at=body.root.position,eye=d.camera.position.y;
-    const cues=o.cues;BL.sound.setMuted(true);__ooga.advance(.4,.05);
-    const quiet=o.cues===cues;
-    press("[data-surface]");
-    return {sites:sites.size,records:records.size,count:o.dive.count,halo:o.models.halo.filter(n=>n.visible).length,x,cues,quiet,eye,y:at.y-body.baseY,closed:!p.open};
+  const windows=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,o=d.poker.terrace.root.children.find(n=>n.ocean).ocean;
+    const onDeck=y=>{
+      const body=d.pilot.player,at=body.root.position;
+      return Math.abs(at.y-body.baseY-y)<.01 && Math.abs(at.z-41)<.1 && Math.abs(d.camera.position.y-y)<5 &&
+        !document.querySelector("dialog[open]");
+    };
+    o.replay(3,BL.net.serverNow()/1000);__ooga.advance(1.2,.05);
+    const lower=onDeck(-27.6);
+    d.pilot.navigate({position:{x:-6,y:-14.4,z:41},yaw:Math.PI,pitch:0,dist:3});
+    __ooga.advance(.45,.05);d.pilot.action();__ooga.advance(1.2,.05);
+    const upper=onDeck(-14.4),cues=o.cues;
+    BL.sound.setMuted(true);__ooga.advance(.4,.05);
+    const clear=!BL.pokerOceanDive && !o.dive && !document.getElementById("den-dive") &&
+      !o.models.halo && !o.models.gates && !o.models.turbines && !o.models.bots;
+    return {lower,upper,clear,cues,quiet:o.cues===cues};
   })()`);
-  record("Ember Den: the survey reaches all seven sites, inspects the four headers and opens Genesis without moving the player",
-    survey.sites===7 && survey.records===4 && survey.count===21 && survey.halo===21 && survey.x<-10 &&
-    survey.eye<-55 && Math.abs(survey.y+27.6)<.01 && survey.closed,JSON.stringify(survey));
-  record("Ember Den: the survey uses pooled audio and honors mute",survey.cues>0 && survey.quiet,JSON.stringify(survey));
+  record("Ember Den: using either volcano window keeps the visitor and camera on the same deck",
+    windows.lower && windows.upper && windows.clear,JSON.stringify(windows));
+  record("Ember Den: gallery audio uses pooled voices and honors mute",windows.cues>0 && windows.quiet,JSON.stringify(windows));
 }}]});
 scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfront", why: "playthrough: the marble promenade runs from either end of the terrace to the vault's sealed walls", run: async b => {
   const lap=await b.evaluate(`(()=>{
@@ -49386,6 +49393,45 @@ const pokerEveningChecks = (BL) => {
   // Eleven hall lights plus two at the bar, one per cashier and one at the fountain.
   record("poker light: Banana Club keeps 16 lights, and 26 with its colonnade and the lounges' lamps on the top tier", P.HALL_SLOTS === P.TABLES.length + 3 && P.HALL_SLOTS + P.CLUB_LIGHTS.length / 8 === 16 && 16 + (P.COLONNADE.length + P.LOUNGE_LIGHTS.length) / 8 === 26 &&
     BL.glRenderer.POINT_LIGHT_CAPACITY >= 26, JSON.stringify({ count: P.HALL_SLOTS + P.CLUB_LIGHTS.length / 8, colonnade: P.COLONNADE.length / 8, lounges: P.LOUNGE_LIGHTS.length / 8 }));
+  {
+    const source = readFileSync(join(root, "src/js/poker-basement.js"), "utf8");
+    const from = source.indexOf("  const fleck="), to = source.indexOf("  const buildSteps=", from);
+    const env = { BL, M: BL.models, S: BL.scene, tau: 2 * Math.PI, west: -35.8, east: 23.8, rear: -34, front: 46, cx: -6 };
+    const airCurrent = runInNewContext(source.slice(from, to) + "\nairCurrent", env);
+    const gallery = BL.scene.createNode(), lights = new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8);
+    const heat = airCurrent(gallery, false, true), cold = airCurrent(gallery, true, true), floor = -14.4;
+    const camera = { position: { x: -6, y: floor + 3, z: 11 }, target: { x: -6, y: floor + 3, z: 25 } };
+    cold(camera, 0, lights, heat(camera, 0, lights, 0, floor), floor);
+    const [embers, ice] = gallery.children;
+    const distinct = node => {
+      const positions = new Set();
+      for (let i = 0; i < node.drawInstanceCount; i++) {
+        positions.add(Array.from(node.instanceData.subarray(i * 20 + 12, i * 20 + 15)).join(","));
+      }
+      return positions.size > 1 && positions.size === node.drawInstanceCount && node.drawInstanceCount <= 122 &&
+        !node.geometry.imageSurface && node.geometry.faces.length > 0 && !node.geometry.castShadow;
+    };
+    record("Ember Den: Canvas uses independent emissive faces for simultaneous embers and ice",
+      distinct(embers) && distinct(ice) && embers.geometry.faces[0].color[0] > ice.geometry.faces[0].color[0]);
+    const scene = readFileSync(join(root, "src/js/scene-poker.js"), "utf8");
+    const select = scene.indexOf("    renderOpts.lights=salon===2"), end = scene.indexOf("    renderOpts.characterProjection=", select);
+    const hallLights = new Float32Array(lights.length), galleryLights = new Float32Array(lights.length), renderOpts = {};
+    const bar = P.HALL_SLOTS * 8;
+    hallLights.set(P.CLUB_LIGHTS, bar);
+    const setup = { BL, hallLights, galleryLights, renderOpts, salon: -1, elapsed: 0, calm: true,
+      camera: { position: { x: -6, y: floor + 3, z: 27 }, target: { x: -6, y: floor + 3, z: 38 } },
+      avatar: { root: { position: { x: -6, y: floor, z: 27 } }, baseY: 0 },
+      inLowerCore: true, inGalleries: () => true,
+      basement: { ocean: { dim: 1 }, air: (eye, time, calm, bank, offset) => heat(eye, time, bank, offset, floor) } };
+    const lightFrame = runInNewContext(`() => { ${scene.slice(select, end)} }`, setup);
+    lightFrame();
+    const galleryBank = renderOpts.lights === galleryLights && renderOpts.lightCount === P.HALL_SLOTS + 1 &&
+      galleryLights[bar - 5] === 4.5 && galleryLights[bar + 3] === 4.5;
+    setup.inLowerCore = false;
+    lightFrame();
+    record("Ember Den: returning from galleries with two extra lights leaves the fixed bar lamp intact",
+      galleryBank && renderOpts.lights === hallLights && P.CLUB_LIGHTS.every((v, i) => hallLights[bar + i] === v));
+  }
   // Rule: the floor's field is the diamond checker the owner chose, with real weight in the dark: its corner diamonds
   // cover between a third and a half of each field tile, on the full set as decals over the tiles and on Canvas 2D cut
   // into the tile's own top side by side (its dark and light pieces sum to the tile, none laid over another).
@@ -58307,15 +58353,27 @@ const raceRigChecks = async () => {
     // The bear and its carved stand use the same frost palette inside the rotating ice volume.
     // The bear now varies the ice tilt continuously across the surface.
     // Only the opt-in polished-metal branch is new. Check the rest against the previous shader below.
-    "930494b6f76d31a4778335b0676e97302bd6900a8c7a3fadb89e9448f7e84d55",
+    // Ember Den adds opt-in magma, basalt and gallery firelight to the shared fragment shader.
+    "5661b665efe8b9fbed38a514bbba44ba9a0555468f31d30e61ed21cb21e660f4",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
   const fragment = context.window.__ordinaryRigProof[1];
-  const polished = fragment.indexOf("  } else if (uChrome > 1.0) {");
-  const chrome = fragment.indexOf("  } else if (uChrome != 0.0) {", polished);
+  // Remove only the gallery additions before comparing with the original polished-metal baseline.
+  const withoutGallery = fragment
+    .replace("uniform float uFirelight;\n", "")
+    .replace(/\/\/ Follow each channel's banks,[\s\S]*?(?=vec3 matrixGlyphColor\()/, "")
+    .replace("  else if (nl > 42.0 && nl < 45.0) col = basaltShade(surfaceBright);\n", "")
+    .replace(/  else if \(nl > 12\.0 && nl < 20\.0\) \{\n    if \(nl < 15\.0 \|\| nl > 17\.0\) col = magmaShade\(nl > 17\.0, surfaceBright\);\n    else col = lavaShade\(surfaceBright\);\n  \}\n/,
+      "  else if (nl > 12.0 && nl < 20.0) col = lavaShade(surfaceBright);\n")
+    .replace(/  \/\/ The hot end of the gallery receives light[\s\S]*?(?=  glassAlpha \*= fallAlpha)/, "");
+  record("Ember Den firelight: other fragment paths retain their previous bytes",
+    createHash("sha256").update(withoutGallery).digest("hex") ===
+      "930494b6f76d31a4778335b0676e97302bd6900a8c7a3fadb89e9448f7e84d55");
+  const polished = withoutGallery.indexOf("  } else if (uChrome > 1.0) {");
+  const chrome = withoutGallery.indexOf("  } else if (uChrome != 0.0) {", polished);
   record("polished metal: regular chrome and all other fragment paths retain their previous bytes",
-    polished > 0 && chrome > polished && createHash("sha256").update(fragment.slice(0, polished) + fragment.slice(chrome)).digest("hex") ===
+    polished > 0 && chrome > polished && createHash("sha256").update(withoutGallery.slice(0, polished) + withoutGallery.slice(chrome)).digest("hex") ===
       "a0e35724da7aa9bfb74664e9c84c2df6ada07d8e77d118fad9c0ffbe8284ed23");
   const extract = (name, next) => rendererSource.slice(rendererSource.indexOf(`    const ${name} =`), rendererSource.indexOf(next, rendererSource.indexOf(`    const ${name} =`))).trim();
   const cachedRig = {}, cachedGeometry = { meshRig: cachedRig }, cacheRecords = new Map([[cachedGeometry, {}]]), uniformCalls = [];

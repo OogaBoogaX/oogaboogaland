@@ -1116,33 +1116,33 @@
     let rumble = null;
     // Submerged gallery cues borrow the room voices, including their spatial
     // rolloff, mute bus and teardown. Never queue a sound for a missed beat.
-    let ping=0,nextTide=0,pressure=-1,tideNote=0;
+    let nextTide=0,pressure=-1,tideNote=0;
     const oceanSound=(ear,time)=>{
       const sea=ear.ocean;
       if(!sea || muted || document.hidden)return;
       const phase=sea.age<3?0:sea.age<6?1:sea.age<10?2:sea.age<15?3:sea.age<20?4:-1;
-      const scan=sea.ping!==ping,beat=phase>=0 && phase!==pressure;
-      pressure=phase;ping=sea.ping;
-      if(!scan && !beat && time<nextTide)return;
+      const beat=phase>=0 && phase!==pressure;
+      pressure=phase;
+      if(!beat && time<nextTide)return;
       const now=ctx.currentTime,whale=sea.life.leviathan.body;
-      const kind=scan?0:beat?1:whale.visible && tideNote%2?2:3+tideNote%3;
-      if(!scan && !beat){tideNote++;nextTide=time+3.2+1.2*Math.cos(time*.29);}
+      const kind=beat?1:whale.visible && tideNote%2?2:3+tideNote%3;
+      if(!beat){tideNote++;nextTide=time+3.2+1.2*Math.cos(time*.29);}
       const noise=kind===4 || beat && phase===1;
       const v=noise?free(noises,noiseNext=(noiseNext+1)%NOISES,now):
         free(roomSines,roomSineNext=(roomSineNext+1)%ROOM_TONES,now);
       if(!v)return;
-      const hum=kind===3,call=kind===2,sonar=kind===5 || scan;
-      const x=hum?-6:call?Math.max(-29,Math.min(17,whale.position.x)):ear.x+(scan?0:4*Math.sin(time));
+      const hum=kind===3,call=kind===2,sonar=kind===5;
+      const x=hum?-6:call?Math.max(-29,Math.min(17,whale.position.x)):ear.x+4*Math.sin(time);
       place(x,hum?0:call?46:ear.z+2,hum?-22:ear.y);
-      const dur=scan?.36:call?2.6:sonar?1.03:noise?.83:2.14;
-      const hz=scan?784:call?162:sonar?554:hum?85:phase<2?57:phase===2?87:phase===3?164:329;
+      const dur=call?2.6:sonar?1.03:noise?.83:2.14;
+      const hz=call?162:sonar?554:hum?85:phase<2?57:phase===2?87:phase===3?164:329;
       if(!noise){
         v.osc.frequency.cancelScheduledValues(now);
         v.osc.frequency.setValueAtTime(hz,now);
-        v.osc.frequency.exponentialRampToValueAtTime(hz*(call?.43:scan?1.5:beat?.66:.97),now+dur);
+        v.osc.frequency.exponentialRampToValueAtTime(hz*(call?.43:beat?.66:.97),now+dur);
       }
       v.filter.frequency.setValueAtTime(noise?320:1800,now);
-      taps(v,1,0,noise?.093:call?.24:sonar?.072:.12,dur,now,scan?.006:beat?.054:.23);
+      taps(v,1,0,noise?.093:call?.24:sonar?.072:.12,dur,now,beat?.054:.23);
       sea.cues++;
     };
     const terraceSound = (ear, time) => {
