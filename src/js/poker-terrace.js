@@ -5,7 +5,8 @@
   const brass = "#b78b4e", edge = "#e4c594", dark = "#302223", copper = "#b9704a", leather = "#713536", opal = "#ffe5ae";
   // Preserve the 8.5 m throat at the east bay. Scale the chamfered deck to ten times
   // the old walk polygon's area, including that unchanged throat (floor plan in metres).
-  const inner=25, halfSpan=7*Math.sqrt(10), flatSpan=3*Math.sqrt(10);
+  const {inner,front,tile:tileWidth,tileY,far:liftGate}=BL.pokerGalleryLifts;
+  const halfSpan=-front, flatSpan=3*Math.sqrt(10);
   const throatArea=(inner-23)*2*BL.pokerGlazing.OPEN;
   const formerArea=throatArea+14*(32.2-inner)-4;
   const far=inner+(10*formerArea-throatArea+.25*(halfSpan-flatSpan)**2)/(2*halfSpan);
@@ -1193,7 +1194,6 @@
   const wing=BL.pokerFloor.WEST_EXTENSION;
   const hall={x:-wing/2,z:0,hx:SILL.outer+wing/2,hz:SILL.endOuter};
   // The promenade joins the loggia inside both end posts. Keep a swept body between the sill and rail.
-  const liftGate=36.4;
   const promenadeClear=(ax,az,bx,bz,r)=>{
     if(Math.min(ax,bx)>=inner+r && Math.max(ax,bx)<=liftGate-r &&
       Math.min(az,bz)>=BL.pokerGalleryLifts.front-r-.3 && Math.max(az,bz)<-halfSpan+2)
@@ -1281,11 +1281,13 @@
       const g=K.staticMesh(M.merge(...p));g.castShadow=false;add(root,g);p.length=0;
     };
     const floor=BL.pokerFloor.tiles(lite);
-    // Reuse full-size casino marble. At the two chamfers only the outermost tile is tapered.
-    const rows=14, dz=2*halfSpan/rows, columns=Math.ceil((far-inner)/4);
-    const tileWidth=(outer(halfSpan)-inner)/(columns-1);
+    // Continue the lift grid through the first and last rows. Spread
+    // the remaining depth evenly inside the terrace, away from the join.
+    const rows=Math.round(2*halfSpan/tileWidth), step=2*(halfSpan-tileWidth)/(rows-2);
+    const columns=Math.ceil((outer(halfSpan)-inner)/tileWidth);
     for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
-      const z0=-halfSpan+row*dz, z=z0+dz/2, x0=inner+col*tileWidth;
+      const dz=row===0 || row===rows-1?tileWidth:step;
+      const z0=row===0?front:front+tileWidth+(row-1)*step,z=z0+dz/2,x0=inner+col*tileWidth;
       const set=(row+col)%2?floor.border:floor.field, tile=set[(row*3+col)%set.length];
       if(col===columns-1){
         const g=M.merge(tile),v=g.verts;
@@ -1294,9 +1296,9 @@
           v[k]=x0+(v[k]/4+.5)*(outer(wz)-x0);
           v[k+2]=wz;
         }
-        add(root,g,0,-.112,0);
+        add(root,g,0,tileY,0);
       }else{
-        const n=add(root,tile,x0+tileWidth/2,-.112,z);n.scale.x=tileWidth/4;n.scale.z=dz/4;
+        const n=add(root,tile,x0+tileWidth/2,tileY,z);n.scale.x=tileWidth/4;n.scale.z=dz/4;
       }
     }
     // Continue the marble through the open bay, overlapping the indoor threshold.
@@ -1307,7 +1309,9 @@
     const apron=M.merge(),rim=[[inner,-halfSpan],[outer(halfSpan),-halfSpan],[far,-flatSpan],[far,flatSpan],[outer(halfSpan),halfSpan],[inner,halfSpan]];
     for(let i=0;i<rim.length;i++){
       const [x,z]=rim[i],[xx,zz]=rim[(i+1)%rim.length];
-      const ids=[[x,.04,z],[xx,.04,zz],[xx,-.54,zz],[x,-.54,z]].map(q=>M.pushVert(apron,...q));
+      // Recess the north skirt behind the marble faces and the ice at the open chute.
+      const inset=i===0?.045:0;
+      const ids=[[x,.04,z+inset],[xx,.04,zz+inset],[xx,-.54,zz+inset],[x,-.54,z+inset]].map(q=>M.pushVert(apron,...q));
       M.face(apron,ids,BL.math.hexToRgb("#654d40"));
       p.push(beam(x,-.075,z,xx,-.075,zz,.065,brass));
     }

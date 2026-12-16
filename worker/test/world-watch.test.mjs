@@ -27,7 +27,7 @@ const watchHost = ({ room = view(), ids = "7", down = 0 } = {}) => {
   const env = {
     INSPECTOR_IDS: ids,
     INSPECTOR: { getByName: (name) => { assert.equal(name, INSPECTOR_NAME); return { objects: async () => { asked.objects++; return [{ cls: "Room", name: "island", rates: { in: 6, out: 6 } }]; } }; } },
-    ROOM: { getByName: () => ({ worldWatch: async () => { asked.room++; if (down-- > 0) throw new Error("room down"); return structuredClone(room); } }) },
+    ROOM: { getByName: (name) => ({ worldWatch: async () => { if (name === "emberden-aquarium") return { ...view({}), name }; asked.room++; if (down-- > 0) throw new Error("room down"); return structuredClone(room); } }) },
   };
   const source = readFileSync(new URL("../src/world-watch.js", import.meta.url), "utf8")
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "").replace(/export const /g, "const ").replace("export class WorldWatch", "class WorldWatch")
@@ -63,6 +63,12 @@ test("a report reaches every viewer at once, tier by tier, and tells the room wh
   assert.deepEqual(pub.ws.sent.at(-1).zones, { "dsb-maxis": 1, outside: 1 });
   assert.equal(pub.ws.sent.at(-1).names, undefined);
   assert.deepEqual(player.ws.sent.at(-1).names["dsb-maxis"], [{ display: "Bea", login: "bea" }]);
+  await object.report({ ...view({ "emberden-aquarium": [{ display: "D", login: "d" }] }), name: "emberden-aquarium" });
+  assert.equal(pub.ws.sent.at(-1).players, 3);
+  assert.equal(pub.ws.sent.at(-1).names, undefined);
+  assert.equal(player.ws.sent.at(-1).names["emberden-aquarium"][0].login, "d");
+  await object.report(moved);
+  assert.equal(pub.ws.sent.at(-1).zones["emberden-aquarium"], 1);
   pub.ws.close(); player.ws.close();
   assert.equal((await object.report(moved)).watching, false, "nobody left: the room goes quiet");
 });

@@ -259,15 +259,19 @@
   // band, and the balustrade with its corner newels.
   const terraceSide = (lite, east = false) => once("terrace-side:" + lite + ":" + east, () => {
     const T=TERRACE,parts=[],sign=east?1:-1;
-    const {edge,front,rear}=BL.pokerGalleryLifts;
+    const {inner,edge,front,rear,tileY}=BL.pokerGalleryLifts;
     const left=east?rear:-front,right=east?front:-rear;
-    // Widen the promenade to meet the lift lobbies on both sides.
+    // The lift tiles run to the sill, with just a brass seam at the wall.
     const section=(a,b,outer,trim,square=false)=>{
       const mid=(a+b)/2,d=b-a,w=outer-SILL.outer;
       // The gallery and its two links pass beneath the rear apron. The
       // deep marble plinth stops at the opening, leaving the full headroom.
       const overLink=east?b<=-35.9:a>=35.9,under=overLink?BL.pokerGalleryLifts.soffit:T.under;
-      parts.push(K.slab({w,h:T.top-under,d,seed:61,veins:outer===edge?0:10,on:"top",square,
+      if(outer===edge){
+        const base=tileY-.175;
+        parts.push(box(w,base-under,d,SHADE,(SILL.outer+edge)/2,(base+under)/2,mid),
+          box(inner-SILL.outer,T.top-base,d,GOLD,(SILL.outer+inner)/2,(T.top+base)/2,mid));
+      }else parts.push(K.slab({w,h:T.top-under,d,seed:61,veins:10,on:"top",square,
         offset:{x:(SILL.outer+outer)/2,y:(T.top+under)/2,z:mid}}));
       if(trim)parts.push(box(.05,.1,d,GOLD,outer+.02,T.top-.05,mid));
       if(overLink)return;

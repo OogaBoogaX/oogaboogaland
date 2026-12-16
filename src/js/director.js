@@ -361,7 +361,7 @@
   // may already be the next scene's. The scene hears its new place (`routed`), so what it remembers of where the visitor
   // stands (visit-spot.js) is kept under the address a reload will open.
   const followZone = () => {
-    const entry = router.follow(active.id, window.BL.net.state.zone);
+    const entry = router.follow(active.id, active.routeZone || window.BL.net.state.zone);
     if (entry && active.routed) active.routed(entry.place);
   };
   // The title cards of the games that have no phase of their own for one: shown on every arrival,
@@ -401,7 +401,7 @@
     window.BL.net.setBody(null);
     window.BL.net.setBlend(null, 0);
     // The scene's own zone (`voiceZone`), else one of its own; the island and DSB Land report theirs as they go.
-    window.BL.net.setZone(next.voiceZone || (next.id === "dsb" ? "dsb-outside" : `scene-${next.id}`));
+    window.BL.net.setZone(next.id === "poker" && (place === "galleries" || /^p[1-6]$/.test(place)) ? "emberden-aquarium" : next.voiceZone || (next.id === "dsb" ? "dsb-outside" : `scene-${next.id}`));
     window.BL.models.setScope(next.id);
     visitController = new AbortController();
     ctx.signal = visitController.signal;

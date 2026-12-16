@@ -1211,7 +1211,7 @@ export class Audience extends DurableObject {
 
 
   /**
-   * The island room hears a GitHub account took or left this chat's stage, so its island voice gives way (room.js). A
+   * Both presence rooms hear when a GitHub account takes or leaves this chat's stage (room.js). A
    * word the Room did not take is kept (`islandWords`, stored) and sent again from the alarm until it does.
    */
   tellIsland(id, on) {
@@ -1224,7 +1224,11 @@ export class Audience extends DurableObject {
   async sendIsland(id, word) {
     if (!word || !word.chat || !this.env.ROOM) return;
     let told = false;
-    try { told = (await this.env.ROOM.getByName("island").chatVoice(Number(id.slice(3)), word.chat, word.on)).ok === true; } catch { told = false; }
+    try {
+      const replies = await Promise.all(["island", "emberden-aquarium"].map(async name =>
+        this.env.ROOM.getByName(name).chatVoice(Number(id.slice(3)), word.chat, word.on)));
+      told = replies.every(reply => reply.ok === true);
+    } catch { told = false; }
     if (told && this.islandWords.get(id) === word) this.islandWords.delete(id);
     await this.ctx.storage.put("islandWords", [...this.islandWords]);
     if (!told) await this.scheduleAlarm();

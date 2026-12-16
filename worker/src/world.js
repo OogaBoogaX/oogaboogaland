@@ -58,15 +58,17 @@ const byName = (a, b) => a.display.localeCompare(b.display, undefined, { sensiti
 // What a viewer of `tier` ("public", "player" or "inspector") is told of the room's `worldView()` read at `at`, with the
 // Inspector's `objects()` for an Inspector account. The one shape both the poll and the socket send.
 export const answerFor = (value, at, tier, objects = []) => {
-  const zones = {};
-  for (const [zone, list] of Object.entries(value.zones)) zones[zone] = list.length;
-  const answer = { at, refreshMs: REFRESH_MS, tier, players: value.players, zones };
+  // Each room owns disjoint zones. Keep the Inspector's island socket count specific to that object.
+  const aquarium = value.aquarium, zones = {};
+  const occupants = aquarium ? { ...value.zones, ...aquarium.zones } : value.zones;
+  for (const [zone, list] of Object.entries(occupants)) zones[zone] = list.length;
+  const answer = { at, refreshMs: REFRESH_MS, tier, players: value.players + (aquarium?.players || 0), zones };
   if (tier !== "public") {
     answer.names = {};
-    for (const [zone, list] of Object.entries(value.zones)) answer.names[zone] = [...list].sort(byName);
+    for (const [zone, list] of Object.entries(occupants)) answer.names[zone] = [...list].sort(byName);
     if (value.load) {
       const cpu = { model: CPU_MODEL, seconds: value.load.seconds, zones: {}, total: 0 };
-      for (const [zone, rates] of Object.entries(value.load.zones)) cpu.total += cpu.zones[zone] = cpuMs(rates);
+      for (const [zone, rates] of Object.entries({ ...value.load.zones, ...aquarium?.load?.zones })) cpu.total += cpu.zones[zone] = cpuMs(rates);
       cpu.total = Math.round(cpu.total * 100) / 100;
       answer.cpu = cpu;
     }
@@ -90,7 +92,10 @@ export const createWorldHandler = (sessionFor = getSessionFromRequest, cacheFor 
   const origin = new URL(request.url).origin, cache = cacheFor();
   let room;
   try {
-    room = await shared(origin, "room", cache, ctx, () => env.ROOM.getByName(ISLAND).worldView(), (v) => v.players ? LIVE_MS : EMPTY_MS);
+    room = await shared(origin, "rooms", cache, ctx, async () => {
+      const [island, aquarium] = await Promise.all([env.ROOM.getByName(ISLAND).worldView(), env.ROOM.getByName("emberden-aquarium").worldView()]);
+      return { ...island, aquarium };
+    }, (v) => v.players || v.aquarium.players ? LIVE_MS : EMPTY_MS);
   } catch {
     return json({ error: "unavailable" }, 503, NO_STORE);
   }

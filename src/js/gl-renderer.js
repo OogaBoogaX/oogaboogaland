@@ -1019,6 +1019,7 @@ float frostSurface(inout vec3 base, inout float emission, float progress) {
 // Two rows of lamps along x: first post, last post, half width and spacing.
 uniform vec4 uWaterLamps;
 uniform vec4 uWaterShore;
+uniform float uSummitZ;
 vec3 moonlitWater(out vec3 bright) {
   vec2 p=vWorld.xz, footprint=fwidth(p);
   float pixel=max(footprint.x,footprint.y);
@@ -1037,6 +1038,29 @@ vec3 moonlitWater(out vec3 bright) {
   // Long, oblique sets carry the smaller ripples, filtered with distance.
   float setWave=sin(dot(p,vec2(.74,.41))-t*.84+1.6*roll);
   slope+=swell*vec2(.054,.03)*setWave;
+  // Undersea view of the same waves. Refraction admits the sky inside
+  // Snell's window and reflects the darker reef outside the broken rim.
+  if (dot(vLocalNormal,vLocalNormal)<62.) {
+    vec3 ray=normalize(vWorld-uEye);
+    vec3 normal=normalize(vec3(slope.x,1.,slope.y));
+    float facing=clamp(dot(ray,normal),0.,1.);
+    float openSky=smoothstep(.62,.71,facing);
+    vec2 skyRay=refract(ray,-normal,1.333).xz;
+    float cloud=vnoise(4.*skyRay+wind*.18);
+    float crest=smoothstep(.12,.54,roll+.83*crossSea+.6*chop)*swell;
+    float ripple=1.-smoothstep(.02,.17,abs(roll-crossSea+.55*chop));
+    float silver=pow(max(0.,dot(normalize(ray-1.8*vec3(slope.x,0.,slope.y)),
+      vec3(-.32,.93,.18))),55.);
+    float south=smoothstep(0.,54.,p.y);
+    vec3 reef=mix(vec3(.012,.095,.185),vec3(.035,.48,.57),.34+.52*crest+.14*setWave*swell);
+    vec3 sky=mix(vec3(.12,.53,.69),vec3(.56,.95,.95),.72*cloud+.28*facing);
+    vec3 sea=mix(reef,sky,openSky)*(1.-.71*south);
+    vec3 shine=vec3(.68,.96,1.)*(.74*silver+.21*ripple*fine+.25*crest)*(1.-.65*south);
+    vec2 vent=(p-vec2(-6.,uSummitZ))+slope*13.;
+    shine+=vec3(1.,.24,.042)*exp2(-.0025*dot(vent,vent))*(.25+.75*crest);
+    bright=shine*.36;
+    return sea+shine;
+  }
   // The garden rim is a superellipse. Its gradient gives an outward
   // normal and converts the implicit distance to metres near the stones.
   vec2 shore=(p-uWaterShore.xy)*uWaterShore.zw;
@@ -1099,6 +1123,15 @@ vec3 moonlitWater(out vec3 bright) {
   // Advected ribbons and plankton borrow the wave field and vanish in the distance.
   float bloomBand=1.0-smoothstep(.01,.23,abs(setWave+.78*crossSea-.44*roll));
   light+=vec3(.012,.32,.29)*bloomBand*(.24+crest+fine*smoothstep(.29,.47,chop))*swell;
+  // Break the volcanic glow into streaks along the south basin's chop.
+  if (p.y>38. && p.y<uSummitZ+12. && abs(p.x+6.)<32. && uEye.y>0.) {
+    float reach=uSummitZ-9.-p.y;
+    float x=p.x+6.+reach*(slope.x*1.84+(p.x-uEye.x)/max(8.,length(p-uEye.xz)));
+    float ripples=smoothstep(-.24,.41,roll+.84*crossSea+chop+.16*setWave);
+    float pool=exp2(-.019*x*x-.006*reach*reach);
+    float glints=exp2(-.042*x*x-.0028*reach*reach)*ripples;
+    light+=vec3(1.,.124,.012)*(.17*pool+glints*(.25+.79*ripples));
+  }
   // Only the nearest lamp along the bank contributes. Break its warm pool
   // into fragments with the same wave normals that catch the moon.
   float middle=.5*(uWaterLamps.x+uWaterLamps.w+uWaterLamps.y);
@@ -1377,6 +1410,12 @@ vec3 magmaShade(bool slope, out vec3 bright) {
   col = mix(col,vec3(1.2,.48,.023),smoothstep(.59,.94,heat));
   col = mix(col,vec3(1.3,.92,.44),smoothstep(.91,1.23,heat));
   float fade = 1.-smoothstep(16.,62.,drop);
+  // Light from the submerged channels loses its reds with depth.
+  if (slope) {
+    float deep=(1.-exp2(-.28*max(0.,-vWorld.y)))*smoothstep(0.,2.,uEye.y);
+    col=mix(col,vec3(.025,.083,.13),deep);
+    fade*=1.-.84*deep;
+  }
   bright = vec3(.5,.16,.008)*fade*smoothstep(.55,1.,heat);
   return col*fade*clamp(vParams.x,.9,1.1);
 }
@@ -1393,6 +1432,7 @@ vec3 basaltShade(out vec3 bright) {
   float crack = (1.-smoothstep(.002,.042,vein))*smoothstep(.46,1.,heat);
   vec3 col = vec3(.027,.018,.024)*light+vec3(.51,.073,.013)*heat*light*pulse;
   col += vec3(.49,.105,.009)*crack*pulse;
+  col=mix(col,vec3(.023,.071,.124)*(.55+light),smoothstep(0.,8.,-vWorld.y)*smoothstep(0.,2.,uEye.y));
   bright = col*.11;
   return col;
 }
@@ -1881,6 +1921,21 @@ void main() {
   if (offshore && uEye.y > vWorld.y) {
     vec2 reach = uEye.xz - vWorld.xz;
     glassAlpha = mix(glassAlpha, 1.0, smoothstep(144.0, 1936.0, dot(reach, reach)));
+    // Let the near flank show through the water beyond the south terrace.
+    // Keep the wave highlights and the offshore haze beyond the crater.
+    if (vWorld.z>37.) {
+      // Follow the whole crossing, narrowing the clear water at the crater.
+      float flank=smoothstep(60.,uSummitZ,vWorld.z);
+      float across=abs(vWorld.x+6.)/mix(54.,27.,flank);
+      float clear=(1.-smoothstep(.68,1.,across))*smoothstep(37.,43.,vWorld.z)
+        *(1.-smoothstep(uSummitZ+4.,uSummitZ+20.,vWorld.z));
+      glassAlpha=mix(glassAlpha,.39,clear);
+      // Ease the distant water and spill into the open night sky.
+      float horizon=smoothstep(0.,1.,max((vWorld.z-uSummitZ-9.)/63.,(-vWorld.x-33.)/27.))
+        *smoothstep(58.,80.,vWorld.z)*(1.-smoothstep(56.,84.,abs(vWorld.x+6.)));
+      normalColor=mix(normalColor,vec3(.031,.026,.054),horizon);
+      normalBright*=1.-horizon;
+    }
   }
   if (lake) glassAlpha = lakeAlpha;
   // Dust scatters faint light without a glass rim; its intensity fades toward the far end.
@@ -1910,17 +1965,20 @@ void main() {
   }
   // The hot end of the gallery receives light from the channels and vent.
   // The far reef reads in silhouette, including otherwise self-lit animals.
-  if (uFirelight > 0. && (vWorld.z>4. || vWorld.y< -26.) && !(nl>12. && nl<20.) && !(nl>42. && nl<45.)) {
+  // The inverted casino pool supplies its own light, like the flowing lava.
+  if (uFirelight > 0. && !lake && !(offshore && nl<62.) && (vWorld.z>4. || vWorld.y< -26.) && !(nl>12. && nl<20.) && !(nl>42. && nl<45.)) {
     vec3 p = vWorld;
     float south = smoothstep(4.,18.,p.z);
     float shaft = (1.-smoothstep(14.,21.,length(p.xz+vec2(6.,0.))))*smoothstep(26.,30.,-p.y);
-    float zone = max(south,shaft);
+    float zone = max(south,shaft)*(uFrostSkin.x>0. ? .53 : 1.);
     float sea = smoothstep(45.9,47.5,p.z);
     float pulse = uFirelight*(.92+.08*sin(p.x*.36+p.z*.53+uWindTime*1.67));
-    float deck = clamp((p.z-14.)/31.84,0.,1.);
-    float lateral = abs(p.x+6.)-2.14-.79*deck*deck;
-    float h = min(abs(p.y+14.4),abs(p.y+27.6));
-    float wash = 1./(1.+.86*lateral*lateral+.43*h*h);
+    // The bevel itself catches the lava light along each meander.
+    float lateral = abs(p.x+6.)-2.14;
+    float h = -27.6-p.y;
+    float bank = uFrostSkin.x>0. && p.z>=14. ? smoothstep(.0,.1,h)*(1.-smoothstep(.16,.28,h)) : 0.;
+    float wash = bank*smoothstep(.075,.17,h);
+    normalColor *= 1.-.49*bank;
     float cascade = shaft/(1.+.83*lateral*lateral+pow(abs(p.z-13.4),2.));
     float back = 1.-abs(dot(n,normalize(viewTowardEye(p))));
     float copper = smoothstep(36.,46.,p.z)*(.36+.64*abs(n.z));
@@ -1932,9 +1990,14 @@ void main() {
     }
     vec3 silhouette = vec3(.009,.006,.012)+normalColor*vec3(.056,.021,.017);
     silhouette += bounce*(.013+.16*back*back)*(.32+.68*normalColor.r);
-    // Rim light on the plume and hot spray escaping from the crater.
+    // Cool light through the open water catches the whale's markings.
+    // Let it fall away before the lava beds and the distant reef.
+    float lane = smoothstep(48.,55.,p.z)*(1.-smoothstep(69.,78.,p.z));
+    lane *= smoothstep(-25.,-10.,p.y)*(1.-smoothstep(-3.,0.,p.y));
+    silhouette += normalColor*vec3(.28,.46,.61)*lane*(.61+.39*max(n.y,0.));
+    // Rim light on the plume and hot spray escaping from the slope.
     if (p.z>46. && p.y> -17.) {
-      vec3 vent = (p-vec3(-6.,-3.6,81.))*vec3(.071,.149,.065);
+      vec3 vent = (p-vec3(-6.,-3.6,uSummitZ-19.))*vec3(.071,.149,.065);
       float radius = dot(vent,vent);
       float smoke = vnoise(p.xz*.25+vec2(.08,-.18)*uWindTime+p.y*.32);
       silhouette += bounce*exp(-radius)*(.18+.53*smoke);
@@ -1996,7 +2059,7 @@ void main() {
   const ORDINARY_MESH_FS = derive(MESH_FS, ["flat in vec4 vVoxel;", "uniform vec4 uVoxel;"], [/\bvVoxel\b/g, "uVoxel"]);
   // The camera's depth pre-pass: the mesh shader's cuts and nothing else, the rest compiled away.
   const DEPTH_MESH_FS = ORDINARY_MESH_FS.slice(0, ORDINARY_MESH_FS.indexOf("void main() {")) + "void main() {\n  if (clipped()) discard;\n}";
-  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uFirelight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
+  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uFirelight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uSummitZ", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
   const ORDINARY_SHADOW_VS = derive(SHADOW_VS, [RIG_GLSL, ""], ["rigMatrix(mat4(aM0, aM1, aM2, aM3))", "mat4(aM0, aM1, aM2, aM3)"],
     ["layout(location=6) in vec4 aM3;\n\n", "layout(location=6) in vec4 aM3;\n"]);
   const LINE_VS = `#version 300 es
@@ -2840,7 +2903,7 @@ uniform vec4 uShaft;
 uniform vec3 uShaftColor;
 // Optional solid ice around the lens. The scene supplies the cut piece containing
 // the camera; the ordinary composite samples its scene texture once outside it.
-uniform float uIce;
+uniform float uIce, uIceLight;
 uniform vec3 uIceMin, uIceMax, uIceEye;
 uniform mat4 uIceInverse;
 out vec4 oColor;
@@ -2877,7 +2940,7 @@ vec3 throughIce(vec3 scene) {
   vec3 refracted=(texture(uScene,uv).rgb*2.0+texture(uScene,uv+spread).rgb+texture(uScene,uv-spread).rgb)*.25;
   vec3 transmission=exp(-travel*(.66+.95*cloud)*vec3(1.50,.66,.42));
   vec3 frost=mix(vec3(.030,.135,.205),vec3(.37,.61,.70),smoothstep(.22,.74,cloud));
-  return mix(scene,refracted*transmission+(frost+vec3(.26,.37,.40)*vein)*(1.0-transmission),uIce);
+  return mix(scene,refracted*transmission+uIceLight*(frost+vec3(.26,.37,.40)*vein)*(1.0-transmission),uIce);
 }
 void main() {
   vec3 col = texture(uScene, vUv).rgb;
@@ -3225,7 +3288,7 @@ void main() {
         frost: compile(IMAGE_VS, FROST_FS, ["uViewProj", "uPixel", "uBackdrop"]),
         blur: compile(QUAD_VS, BLUR_FS, ["uTex", "uDir"]),
         shaft: compile(QUAD_VS, SHAFT_FS, ["uDepth", "uShaft"]),
-        composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor", "uIce", "uIceMin", "uIceMax", "uIceEye", "uIceInverse", "uIceGrain"])
+        composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor", "uIce", "uIceLight", "uIceMin", "uIceMax", "uIceEye", "uIceInverse", "uIceGrain"])
       };
       programs = res.programs;
       rigPrograms = null; rigProgramsReady = false; rigFailure = null;
@@ -3936,7 +3999,7 @@ void main() {
         // Water, lava, roads and transparent lake water: three, four, five and six times over.
         // The two molten surfaces flank ordinary lava at 120, 128 and 136 in the packed length byte.
         const surface = f.water === "basalt" ? 211/32 : f.water === "magma" ? 3.75 : f.water === "magmaFall" ? 4.25 :
-          f.water === "codefall" ? 7.5 : f.water === "moonlit" ? 8 : f.water === "aegean" ? 7 : f.lake ? 6 : f.water === "lava" ? 4 : f.water ? 3 : f.road ? 5 : 0;
+          f.water === "codefall" ? 7.5 : f.water === "undersea" ? 7.75 : f.water === "moonlit" ? 8 : f.water === "aegean" ? 7 : f.lake ? 6 : f.water === "lava" ? 4 : f.water ? 3 : f.road ? 5 : 0;
         if (surface) {
           nx *= surface;
           ny *= surface;
@@ -7121,6 +7184,7 @@ void main() {
         gl.uniform3fv(mp.u.uFog, fogColor);
         gl.uniform2f(mp.u.uFogRange, fogA, fogB);
         gl.uniform1f(mp.u.uFirelight, opts.firelight || 0);
+        if (opts.summitZ) gl.uniform1f(mp.u.uSummitZ, opts.summitZ);
         gl.uniform4f(mp.u.uBlacklight, blacklight ? blacklight[0] : 0, blacklight ? blacklight[1] : 0, blacklight ? blacklight[2] : 0, blacklight ? blacklight[3] : 0);
         // With no matrix running these resolve to the same constants — its readers stay unreachable behind
         // uMatrixParams.x 0 and uMatrixPermanentCave 0 — so only the wave's arrivals move them again.
@@ -7252,6 +7316,7 @@ void main() {
         const grain = atlasRecords.get(ice.grain.imageSurface?.canvas) || recordFor(ice.grain);
         gl.bindTexture(gl.TEXTURE_2D,grain.imageTexture || res.matrixTexture);
         gl.uniform1i(pg.composite.u.uIceGrain,3);
+        gl.uniform1f(pg.composite.u.uIceLight,ice.light??1);
         mat4.invert(invViewProj,viewProj);
         gl.uniformMatrix4fv(pg.composite.u.uIceInverse,false,invViewProj);
         gl.uniform3f(pg.composite.u.uIceEye,camera.position.x,camera.position.y,camera.position.z);

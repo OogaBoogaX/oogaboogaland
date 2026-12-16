@@ -169,7 +169,7 @@ export const PICTURE_MODULES = ["js/without-rulers-data.js", "js/stackchain-art.
   "js/cloud-hopper-art.js", "js/keep-icon-data.js", "js/bifrost-valhodl-art.js",
   "js/island-view-art.js", "js/poker-timeline-art.js", "js/poker-minneapolis-art.js", "js/poker-desert-throw-art.js", "js/poker-family-glass-art.js",
   "js/poker-railway-art.js", "js/poker-table-art.js", "js/poker-moon-map.js", "js/poker-ice-map.js", "js/poker-hearth-map.js",
-  "js/poker-builders-art.js", "js/poker-onyx-map.js",
+  "js/poker-onyx-map.js",
   "js/ghost-herald-data.js", "js/ghost-art-data.js", "js/whitepaper-pages.js",
 ];
 export function externalizePictures(src, text, out) {

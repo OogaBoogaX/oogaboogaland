@@ -122,7 +122,7 @@
     return el;
   };
   const LINK_WORDS = Object.freeze({
-    none: (name) => `Link voices with ${name}: once they link back, you hear each other in any zone`,
+    none: (name) => `Ask ${name} to link voices`,
     asked: (name) => `Waiting for ${name} to link back: click to cancel`,
     linked: (name) => `Voices linked with ${name}: click to unlink`,
   });

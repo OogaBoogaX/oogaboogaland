@@ -1,6 +1,6 @@
-// Session authority for the four private poker suites. Only the room calls these methods.
+// Session authority for the six private poker suites. Only the room calls these methods.
 // The caller supplies its authenticated account id and the server clock in milliseconds.
-export const SUITE_COUNT=4, HOST_GRACE=60000, DOOR_HOLD=1800;
+export const SUITE_COUNT=6, HOST_GRACE=60000, DOOR_HOLD=1800;
 const LIMIT=32;
 const member=(s,id)=>s.occupants.find(p=>p.id===id);
 const granted=(s,id)=>s.host===id || s.whitelist.includes(id) || s.invites.some(i=>i.account===id);
@@ -101,7 +101,7 @@ export function forget(s,id,now,settled) {
   reconcile(s,now,settled);
 }
 
-export const privateVenues=Object.freeze(["suite-p1","suite-p2","suite-p3","suite-p4"]);
+export const privateVenues=Object.freeze(Array.from({length:SUITE_COUNT},(_,i)=>"suite-p"+(i+1)));
 export const suiteIndex=name=>typeof name==="string" && name.startsWith("poker:")?privateVenues.indexOf(name.split(":")[1]):-1;
 
 export function nextDeadline(s,now) {
@@ -141,13 +141,29 @@ export function parse(msg) {
   }
 }
 
+// West and east share each doorway style. Once inside, only the
+// authenticated door grant can distinguish the three overlapping rooms.
+const doors=privateVenues.map((_,i)=>{
+  const east=i%2,dz=i<2?1:i<4?0:-1;
+  return {x:dz?(east?14.9:-26.9):(east?6:-18),z:-12*dz,dx:dz?0:east?1:-1,dz};
+});
 export function atDoor(p,index) {
-  const x=index%2?6:-18, y=index<2?-7.8:-14.4;
-  return Math.abs(p.y-y)<.6 && Math.abs(p.x-x)<2.35 && Math.abs(p.z)<1.85;
+  const {x,z,dx,dz}=doors[index];
+  return Math.abs(p.y+7.8)<.6 && Math.abs((p.x-x)*dx+(p.z-z)*dz)<2.35 &&
+    Math.abs((p.x-x)*dz-(p.z-z)*dx)<2.8;
 }
+export function outside(p,index) {
+  const {x,z,dx,dz}=doors[index];
+  p.x=x-1.5*dx;p.y=-7.8;p.z=z-1.5*dz;
+}
+export function atSuite(p,grant) {
+  if(p.y< -7.9 || p.y>=-1.8 || Math.abs(p.z)>=12 || p.x< -35.8 || p.x>23.8 || p.x>=-18 && p.x<=6)return -1;
+  const side=p.x>6?1:0;
+  return grant && grant.index%2===side?grant.index:side;
+}
+export const together=(a,b)=>a.suite?.index===b.suite?.index && a.suite?.generation===b.suite?.generation;
 
-export function atSuite(p) {
-  if(Math.abs(p.z)>=12 || p.x< -35.8 || p.x>23.8 || p.x>=-18 && p.x<=6)return -1;
-  const floor=p.y>=-7.9 && p.y< -1.8?0:p.y>=-14.5 && p.y< -8.4?2:-1;
-  return floor<0?-1:floor+(p.x>6?1:0);
-}
+// The aquarium owns the socket. Only an accepted crossing changes the
+// public location, never a pending invitation or a client zone message.
+const zones=Array.from({length:SUITE_COUNT},(_,i)=>"emberden-p"+(i+1));
+export const zoneOf=p=>p.suite?zones[p.suite.index]:p.zone;

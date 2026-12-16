@@ -9,11 +9,14 @@
   // Keep the step back to the offshore falls a full basin width past the
   // bank, outside the view through the garden arches.
   const south=80, shoulder=crossing.BANK.z0-south;
+  // Extend only the volcanic bay. The chapel, coastal breach and weirs
+  // keep their original positions on the two sides of the headland.
+  const summitZ=108,farBank=summitZ+72;
   // Extend the southern shore past the chapel so the basin surrounds the whole island.
   // The east and south arms join the existing water around the dry casino. The old
   // falls still meet the feeding sites beyond the two shoulders of the new cove.
   const outline=[[48,rear],[outerEast,rear],[outerEast,outerRear],[outerWest,outerRear],
-    [outerWest,G.END_Z],[shoulder,G.END_Z],[shoulder,south],[48,south]];
+    [outerWest,G.END_Z],[shoulder,G.END_Z],[shoulder,south],[-60,south],[-60,farBank],[48,farBank]];
   const shore=[[west,G.END_Z],[G.SIDE_X,G.END_Z],[G.SIDE_X,rear],[vault.x1,rear],
     [vault.x1,vault.z0],[vault.x0,vault.z0],[vault.x0,rear],[west,rear]];
   const shores=[outline,shore];
@@ -64,7 +67,11 @@
     // truss dry, with one uninterrupted water sheet outside both kerbs.
     const truss={x0:C.LAND_Z,x1:C.WATER_EDGE_Z,z0:-C.X-G.BRIDGE_KERB,z1:-C.X+G.BRIDGE_KERB};
     const island={x0:C.ISLAND.z0,x1:C.ISLAND.z1,z0:-C.ISLAND.x1,z1:-C.ISLAND.x0};
-    const dry=[...BL.pokerGalleryLifts.shells,island,truss,underBridge];
+    const lift=BL.pokerGalleryLifts,dry=[...lift.shells,island,truss,underBridge];
+    // The basin extends beneath the landings. Keep scenery clear of the
+    // carved shell, including the ice flaring out beyond the deck edges.
+    const ice=[...lift.shells,{x0:west,x1:G.SIDE_X,z0:lift.rear,z1:46}];
+    const hitsIce=(x,z,r)=>ice.some(b=>x+r>=b.x0-3 && x-r<=b.x1+3 && z+r>=b.z0-3 && z-r<=b.z1+3);
     const waterTile=(x0,x1,z0,z1,at=0)=>{
       for(let i=at;i<dry.length;i++){
         const h=dry[i],a=Math.max(h.x0,x0),b=Math.min(h.x1,x1),c=Math.max(h.z0,z0),d=Math.min(h.z1,z1);
@@ -104,7 +111,7 @@
     }
     // The two eastern weirs empty into a lower basin. Carry its bed
     // beyond the viaduct and foundry, clear of the walking decks.
-    const lip=outline[0][0],far=south+60,step=lite?9:24;
+    const lip=outline[0][0],far=farBank+12,step=lite?9:24;
     for(let x=lip;x<outerEast;x+=step)for(let z=rear;z<far;z+=step){
       const xx=Math.min(outerEast,x+step),zz=Math.min(far,z+step);
       const quad=y=>[[x,y,z],[x,y,zz],[xx,y,zz],[xx,y,z]];
@@ -190,6 +197,7 @@
     for(const {edge:i,a,b,start,end} of spillRuns){
       const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
       const intoBay=i===0 || i===outline.length-1;
+      const beyondCove=!intoBay && (a[1]>south || b[1]>south);
       const shallow=spillHeight(...a)===0 && spillHeight(...b)===0;
       const [nx,nz]=normal(i), n=Math.ceil(len/(len>600?(lite?32:18):len>180?(lite?12:6):(lite?3.1:1.6)));
       const first=normal((i+outline.length-1)%outline.length),last=normal((i+1)%outline.length);
@@ -202,14 +210,17 @@
           const lip=Math.min(out/1.36,1),reach=deep*out+(1-deep)*lip*(.35+.34*ripple);
           return [x+edgeX*reach,TOP-deep*drop-(1-deep)*lip*lip*(.17+.31*ripple),z+edgeZ*reach];
         };
+        // The distant spills behind the volcano and into the station
+        // basin share the dim moonlight of the surrounding water.
+        const distant=(intoBay && z>G.END_Z) || beyondCove;
         const waterRow=[at(0,0),at(.27,.055),at(.65,.43),at(1.05,1.8)];
         if(!intoBay)waterRow.push(at(1.36,6.2));
-        if(!intoBay && !lite && !shallow)waterRow.push(at(1.62,24),at(1.78,150));
+        if(!intoBay && !lite && !shallow && !beyondCove)waterRow.push(at(1.62,24),at(1.78,150));
         const vertices=waterRow.map(p=>M.pushVert(falls,...p));
         if(prevWater)for(let k=1;k<vertices.length;k++){
-          const c=k===1?[169,221,216]:j%7===0?[124,200,207]:[75,158,181];
+          const c=distant?[29,91,103]:k===1?[169,221,216]:j%7===0?[124,200,207]:[75,158,181];
           M.face(falls,[prevWater[k-1],prevWater[k],vertices[k],vertices[k-1]],c,{emissive:k===1?.78:.64});
-          falls.faces[falls.faces.length-1].water=shallow?"moonlit":lite?true:"codefall";
+          falls.faces[falls.faces.length-1].water=shallow || distant?"moonlit":lite?true:"codefall";
         }
         prevWater=vertices;
       }
@@ -229,8 +240,9 @@
     for(let i=0;i<(lite?36:75);i++){
       const [x,z]=bedPoint(),y=BED-.42,h=1+random()*2.9;
       // Low outcrops on the sandy bed and ribbon kelp with a visible midrib.
-      const r=M.lathe({segments:6,profile:[[0,0],[1,0],[.85,h*.55],[.4,h],[0,h*.93]],color:i%2?"#345b63":"#42666a",emissive:.57});
       const wide=1.4+random()*2.1;
+      if(hitsIce(x,z,Math.max(wide,3)))continue;
+      const r=M.lathe({segments:6,profile:[[0,0],[1,0],[.85,h*.55],[.4,h],[0,h*.93]],color:i%2?"#345b63":"#42666a",emissive:.57});
       for(let j=0;j<r.verts.length;j+=3){r.verts[j]=x+r.verts[j]*wide;r.verts[j+1]+=y;r.verts[j+2]=z+r.verts[j+2]*wide*.71;}
       const bed=beds[(x>=west?1:0)+(z<rear?2:0)],plants=bed.plants;
       bed.stones.push(r);
@@ -245,6 +257,9 @@
       }
     }
     // Kelp on a submerged basalt ledge can be seen through the waterfront glazing.
+    // Begin south of the west shaft, allowing for the full boulder
+    // radius and the tips of the blades along the viewing windows.
+    const start=lift.front+5;
     const ledge=beds[4],kelp=(x,y,z,h,phase)=>{
       let last;
       for(let k=0;k<=8;k++){
@@ -260,7 +275,7 @@
       }
     };
     for(let i=0;i<(lite?18:38);i++){
-      const z=rear+2+random()*(G.END_Z-rear-4), x=west-5-random()*3.9,y=TOP-6-random()*2.1;
+      const z=start+random()*(G.END_Z-start-2), x=west-5.5-random()*3.9,y=TOP-6-random()*2.1;
       ledge.stones.push(pebble(x,y,z,1.1+random(),.6+random(),.8+random(),"#385c61"));
       for(let j=0;j<3;j++)kelp(x+j*.28,y+.77,z+.18*j,1.3+random()*3.2,i*.91+j);
     }
@@ -268,6 +283,7 @@
     const shafts=M.geometry();
     for(let i=0;i<(lite?24:52);i++){
       const [x,z]=bedPoint(),h=7+random()*13,r=.20+random()*.80;
+      if(hitsIce(x+1.5,z-1,1.5+2*r))continue;
       face(shafts,[[x-r,TOP-.2,z],[x+r,TOP-.2,z],[x+3+r*2,TOP-h,z-2],[x+3-r*2,TOP-h,z-2]],
         [99,177,179],.83);
     }
@@ -603,5 +619,5 @@
     update(0,0,false);
     return {root,cover,visit,update,setDeep,residents:main.residents,galleryWhale,breach:main.breach,coast,get impactAge(){return main.impactAge;}};
   };
-  BL.pokerAquarium=Object.freeze({build,BED,BAY});
+  BL.pokerAquarium=Object.freeze({build,BED,BAY,summitZ,farBank});
 })();

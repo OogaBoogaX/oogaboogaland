@@ -120,7 +120,7 @@
 // `subscribePresence`'s `fn(rec, false, true)` as they go and `fn(rec, true, true)` back. The island says whose Oogas
 // are away in a copy (its welcome's `away`, a travel `leave`'s `character`, `{ t: "away", id, on: false }` and a
 // return's `join`): `state.away` (account id → character name), whose NPCs every page keeps as ghosts meanwhile.
-// Exports travel, sendDuel, subscribeDuel, voiceLink, toggleVoiceLink, linkEveryone, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, setBody, setZone, setBlend, setPokerVoice, setHub,
+// Exports travel, sendDuel, subscribeDuel, voiceLink, toggleVoiceLink, linkEveryone, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, galleryOrder, subscribeGallery, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, setBody, setZone, setBlend, setPokerVoice, setHub,
 // sendProps, sendPropInput, subscribeProps (the loose props' host frames and followers' inputs, prop-sync.js),
 // setMuted, setHealth, sendNpc, sendChat, sendPrivate, npcFrame, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid,
 // ownCharacter, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX and CHAT_KEEP.
@@ -230,7 +230,14 @@
   const walletSubscribers = new Set();
   const chairInvites = new Set(), exhibitSubscribers=new Set(), suiteSubscribers=new Set();
   const suites=[],rollerListeners=new Set();
-  let rollerState=null;
+  let rollerState=null, galleryState=null;
+  const galleryListeners=new Set();
+  const galleryOrder=(car,to,start)=>send(JSON.stringify({t:"gallery-lift",car,to,start}));
+  const subscribeGallery=fn=>{
+    galleryListeners.add(fn);
+    if(galleryState)fn(galleryState);
+    return ()=>galleryListeners.delete(fn);
+  };
   const leaveLift=close=>send(JSON.stringify({t:"lift",exit:close}));
   const callLift=(floor,check=false)=>send(JSON.stringify(check?{t:"lift",floor,check:true}:{t:"lift",floor}));
   const subscribeRollers=fn=>{
@@ -359,7 +366,7 @@
     && typeof q.login === "string" && LINK_LOGIN.test(q.login)).map((q) => Object.freeze({ id: q.id, login: q.login,
     display: typeof q.display === "string" && q.display.length <= 50 && !/[\u0000-\u001f\u007f]/.test(q.display) && q.display.trim() ? q.display : q.login })) : []);
   // The room's last word on whom to hear, for what a move to another place keeps.
-  let peersHeard = [], gensHeard = null;
+  let peersHeard = [], gensHeard = null, waitingVoice = null;
   let ws = null, retry = 0, retryTimer = 0, pingTimer = 0, unanswered = 0, hiddenTimer = 0, stopped = false;
   let probeTimer = 0, heardCount = 0, openingAt = 0;
   // The Durable Object inspector (worker/src/inspect-report.js), only while the room's welcome names its feature: why
@@ -525,7 +532,7 @@
     if (room !== "live") { cabinetSeats.clear(); cabinetSeat = null; state.cabinets = false; finishCabinetRequest("Connection to the arcade was lost"); }
     if (room !== "live") state.tessGuide = null;
     if (room !== "live") state.chatUnicode = state.privateChat = state.audience = state.chats = state.travel = false;
-    if (room !== "live") { state.voiceLinks = false; state.linkWants.clear(); state.linked.clear(); state.linkApp = linkApp(null); peersHeard = []; gensHeard = null; }
+    if (room !== "live") { state.voiceLinks = false; state.linkWants.clear(); state.linked.clear(); state.linkApp = linkApp(null); peersHeard = []; gensHeard = null; waitingVoice = null; }
     if (room !== "live") state.outdoorVoice = false;
     if (room !== "live") { chatMembersOn = false; if (state.chatMembers.size || state.chatOnline || state.chatPeople.length) { state.chatMembers.clear(); state.chatOnline = 0; state.chatPeople = NO_PEOPLE; chatMembersChanged(); } }
     if (lost) privateHeard({ op: "lost" });
@@ -533,7 +540,7 @@
     if (room !== "live") { hockeyTables.fill(null); hockeyEmit({ k: "lost" }); state.hockey = false; }
     if (room !== "live") { for (const fn of bfSubscribers) fn({ k: "lost" }); state.blockLive = false; }
     if (room !== "live" && state.duel) { state.duel = false; for (const fn of duelSubscribers) fn({ op: "lost" }); }
-    if(room!=="live"){rollerState=null;for(const fn of rollerListeners)fn(null);suites.length=0;for(const fn of suiteSubscribers)fn(null);}
+    if(room!=="live"){galleryState=null;rollerState=null;for(const fn of rollerListeners)fn(null);suites.length=0;for(const fn of suiteSubscribers)fn(null);}
     if (room !== "live") { state.studio = null; state.connectionToken = ""; studioEmit({t:"studio-state",state:null}); }
     state.online = room === "live" ? remotes.size + 1 : 0;
     emit();
@@ -546,7 +553,16 @@
   const PLACED = { op: "placed" };
   const placed = () => { state.placed++; if (state.outdoorVoice) outdoorHeard(PLACED); };
   const sendBody = () => { send(JSON.stringify({ t: "body", name: body })); placed(); };
-  const sendZone = () => { send(JSON.stringify({ t: "zone", name: zone })); placed(); };
+  // The six private addresses share the aquarium socket. Only the Worker
+  // can admit a body to a suite, after checking its doorway crossing.
+  const suiteIndex = name => /^emberden-p[1-6]$/.test(name) ? Number(name.slice(-1)) - 1 : -1;
+  const aquariumZone = name => name === "emberden-aquarium" || suiteIndex(name) >= 0;
+  const sendZone = () => {
+    send(JSON.stringify({ t: "zone", name: aquariumZone(zone) ? "emberden-aquarium" : zone }));
+    galleryState=null;
+    if (!target && (zone==="emberden" || aquariumZone(zone))) send('{"t":"gallery-lift"}');
+    placed();
+  };
   // The crossing last sent (`to`/`k`), "" for none; null after a zone forces the next report, including a clear.
   const BLEND = BL.voiceBlend, BLEND_MS = 250;
   let blendSent = "", blendAt = -Infinity;
@@ -608,6 +624,16 @@
     rec.gx = v;
   };
 
+  const readStatus = (rec, p) => {
+    rec.voice = p.voice === true;
+    rec.hp = Number.isFinite(p.hp) ? p.hp : 100;
+    rec.ko = p.ko === true;
+    rec.muted = p.muted === true;
+    rec.call = p.call === true;
+    rec.hand = p.hand === true;
+    rec.handTone = BL.reactionPolicy.tone(p.handTone) ? p.handTone : 0;
+    rec.handEmoji = BL.reactionPolicy.valid(p.handEmoji) ? p.handEmoji : "";
+  };
   const upsert = (p) => {
     if (!p || !Number.isSafeInteger(p.id) || p.id === state.selfId) return;
     const rec = remotes.get(p.id) || { id: p.id, login: "", display: "", body: null, bodyKind: null, bodyName: null, zone: "outside", voice: false, muted: false, hand: false, handTone: 0, handEmoji: "", hp: 100, ko: false, x: 0, y: 0, z: 0, yaw: 0, poseZone: null, g: null, gData: null, gx: null, gxData: null, jet: 0, weapon: 0 };
@@ -628,14 +654,7 @@
     readVisual(rec, p.v, p.va);
     readRest(rec, p.r);
     rec.zone = typeof p.zone === "string" ? p.zone : "outside";
-    rec.voice = p.voice === true;
-    rec.hp = Number.isFinite(p.hp) ? p.hp : 100;
-    rec.ko = p.ko === true;
-    rec.muted = p.muted === true;
-    rec.call = p.call === true;
-    rec.hand = p.hand === true;
-    rec.handTone = BL.reactionPolicy.tone(p.handTone) ? p.handTone : 0;
-    rec.handEmoji = BL.reactionPolicy.valid(p.handEmoji) ? p.handEmoji : "";
+    readStatus(rec, p);
     rec.x = +p.x || 0; rec.y = +p.y || 0; rec.z = +p.z || 0; rec.yaw = +p.yaw || 0;
     // A pose the room holds for someone driving is where they stand now; for anyone else it may be from a zone they
     // have since left, so it is not taken (`poseZone`).
@@ -684,6 +703,25 @@
     state.catalogMatch = !required && (!local || local.status === "embedded")
       || required && !!state.catalog && local?.status === "ready" && local.roster === state.catalog.roster;
     if (previous !== state.catalog?.roster || !state.catalogMatch) { npcFrame = null; state.npcVersion++; }
+  };
+
+  const hearVoice = (msg) => {
+    state.rail.clear();
+    state.tableVoices.clear(); state.tableOf.clear();
+    // Each one's table: the room's `tables` beside them, or the one table this page asked to hear.
+    const one = Number.isInteger(pokerNear) ? pokerNear : -1, tables = Array.isArray(msg.tables) ? msg.tables : null;
+    if (Array.isArray(msg.table)) msg.table.forEach((id, i) => {
+      if (!Number.isSafeInteger(id)) return;
+      state.tableVoices.add(id);
+      const t = tables ? tables[i] : one;
+      if (Number.isInteger(t) && t >= 0) state.tableOf.set(id, t);
+    });
+    state.tableListeners = Number.isSafeInteger(msg.near) && msg.near > 0 ? msg.near : 0;
+    if (Array.isArray(msg.rail)) for (const id of msg.rail) if (Number.isSafeInteger(id)) state.rail.add(id);
+    peersHeard = msg.peers; gensHeard = Array.isArray(msg.gens) ? msg.gens : null;
+    // Linked partners who only listen hold the microphone open as the Studio's audience does there.
+    const ears = Number.isSafeInteger(msg.ears) && msg.ears > 0 ? msg.peers.length + msg.ears : undefined;
+    BL.voice.setPeers(msg.peers, gensHeard, state.zone === "dsb-studio" ? msg.listeners : ears);
   };
 
   const onMessage = (e) => {
@@ -757,7 +795,10 @@
         const rec = remotes.get(ps[i]);
         if (!rec) continue;
         // Every snapshot repeats everyone's last pose; only a new one says where a player stands in their zone now.
-        if (typeof ps[i + 1] === "number" && (ps[i + 1] !== rec.x || ps[i + 2] !== rec.y || ps[i + 3] !== rec.z || ps[i + 4] !== rec.yaw)) {
+        // The aquarium filters snapshots by admission. Its first pose after
+        // rejoining is valid even if this guest stayed in the same chair.
+        const restored = !rec.poseZone && rec.body && aquariumZone(rec.zone);
+        if (typeof ps[i + 1] === "number" && (restored || ps[i + 1] !== rec.x || ps[i + 2] !== rec.y || ps[i + 3] !== rec.z || ps[i + 4] !== rec.yaw)) {
           rec.poseZone = rec.zone;
           changed = true;
         }
@@ -940,6 +981,10 @@
       const rec = remotes.get(msg.id);
       if (rec) {
         if (diagnostic || connectionSubscribers.size) traceConnection("peer-body", { id: rec.id, body: typeof msg.name === "string" });
+        if (aquariumZone(rec.zone) && msg.name === null) {
+          rec.poseZone = null;
+          readStatus(rec, {});
+        }
         rec.body = typeof msg.name === "string" ? msg.name : null;
         rec.bodyKind = bodyKind(rec.body);
         rec.bodyName = bodyName(rec.body);
@@ -951,6 +996,7 @@
         rec.dance = -1;
         rec.hp = 100;
         rec.ko = false;
+        if (msg.status) readStatus(rec, msg.status);
       }
       rosterChanged();
     } else if (msg.t === "call") {
@@ -1005,6 +1051,10 @@
     } else if (msg.t === "prop") {
       // A follower's own round, blow or poke at a loose prop, for this page as host (prop-sync.js).
       if (typeof msg.k === "string" && Array.isArray(msg.a) && msg.a.length === 6 && msg.a.every(Number.isFinite)) for (const fn of propSubscribers) fn(null, msg);
+    } else if(msg.t==="gallery-lifts"){
+      if(target || zone!=="emberden" && !aquariumZone(zone))return;
+      if(msg.trips)galleryState=msg;
+      for(const fn of galleryListeners)fn(msg);
     } else if(msg.t==="rollers"){
       if(!msg.error && typeof msg.eligible!=="boolean"){
         if(!Number.isSafeInteger(msg.revision) || rollerState && rollerState.revision>=msg.revision)return;
@@ -1012,7 +1062,7 @@
       }
       for(const fn of rollerListeners)fn(msg);
     } else if(msg.t==="suite"){
-      if(Number.isInteger(msg.revision) && msg.index>=0 && msg.index<4){
+      if(Number.isInteger(msg.revision) && Number.isInteger(msg.index) && msg.index>=0 && msg.index<6){
         if(suites[msg.index]?.revision>msg.revision)return;
         suites[msg.index]=msg;
       }
@@ -1107,22 +1157,9 @@
       if (chatIdValid(msg.cycle)) doorHeard({ t: "transit-end", cycle: msg.cycle });
     } else if (msg.t === "voice") {
       if (Array.isArray(msg.peers)) {
-        state.rail.clear();
-        state.tableVoices.clear(); state.tableOf.clear();
-        // Each one's table: the room's `tables` beside them, or the one table this page asked to hear.
-        const one = Number.isInteger(pokerNear) ? pokerNear : -1, tables = Array.isArray(msg.tables) ? msg.tables : null;
-        if (Array.isArray(msg.table)) msg.table.forEach((id, i) => {
-          if (!Number.isSafeInteger(id)) return;
-          state.tableVoices.add(id);
-          const t = tables ? tables[i] : one;
-          if (Number.isInteger(t) && t >= 0) state.tableOf.set(id, t);
-        });
-        state.tableListeners = Number.isSafeInteger(msg.near) && msg.near > 0 ? msg.near : 0;
-        if (Array.isArray(msg.rail)) for (const id of msg.rail) if (Number.isSafeInteger(id)) state.rail.add(id);
-        peersHeard = msg.peers; gensHeard = Array.isArray(msg.gens) ? msg.gens : null;
-        // Linked partners who only listen hold the microphone open as the Studio's audience does there.
-        const ears = Number.isSafeInteger(msg.ears) && msg.ears > 0 ? msg.peers.length + msg.ears : undefined;
-        BL.voice.setPeers(msg.peers, gensHeard, state.zone === "dsb-studio" ? msg.listeners : ears);
+        // Revocation can move the listener before the scene returns them to the door.
+        waitingVoice = msg.zone && msg.zone !== zone ? msg : null;
+        if (!waitingVoice) hearVoice(msg);
       }
     } else if (msg.t === "links") {
       state.linkWants = linkIds(msg.wants); state.linked = linkIds(msg.linked); state.linkApp = linkApp(msg.app);
@@ -1239,8 +1276,9 @@
     // A tab opened in the background has no visibility change to arm this.
     if (document.hidden && !hiddenTimer) armHidden();
     openingAt = performance.now();
-    const path = target ? `/api/chats/${encodeURIComponent(target.chat)}/world` : "/room";
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${resumeKey ? "?resume=" + encodeURIComponent(resumeKey) : ""}`);
+    const aquarium = !target && aquariumZone(zone);
+    const path = target ? `/api/chats/${encodeURIComponent(target.chat)}/world` : aquarium ? "/room?zone=emberden-aquarium" : "/room";
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${resumeKey ? (aquarium ? "&resume=" : "?resume=") + encodeURIComponent(resumeKey) : ""}`);
     ws.binaryType = "arraybuffer";
     ws.onmessage = onMessage;
     ws.onopen = () => {
@@ -1434,6 +1472,14 @@
     peersHeard = ids; gensHeard = gens;
     BL.voice.setPeers(ids, gens);
   };
+  // A change of Durable Object releases the old presence immediately, even on a short lift ride.
+  const switchRoom = () => {
+    travelling = true;
+    try { close("connecting", "travel"); } finally { travelling = false; }
+    window.clearTimeout(retryTimer);
+    retryTimer = 0; retry = 0; stopped = false;
+    connect();
+  };
   const setZone = (name) => {
     if (cabinetAnchor) return;
     if (name === zone) return;
@@ -1450,11 +1496,30 @@
       state.blendTo = back ? BLEND.place(zone) : null;
       state.blendT = back ? 1 - state.blendT : 0;
     }
+    const wasBelow = aquariumZone(zone), below = aquariumZone(name);
+    const transfer = !target && below !== wasBelow;
     zone = state.zone = name;
     pokerVoice = state.pokerVoice = pokerNear = null;
     poseAt = 0; px = NaN;
-    if (moved) keepLinkedVoices();
-    sendZone();
+    if (transfer) {
+      resumeKey = "";
+      if (state.me && !stopped && (ws || state.room === "connecting")) {
+        switchRoom();
+        BL.voice.restart();
+      }
+    } else if (wasBelow && below) {
+      // No voice link follows a player across a private threshold.
+      if (waitingVoice?.zone === name) hearVoice(waitingVoice);
+      else {
+        peersHeard = []; gensHeard = [];
+        BL.voice.setPeers(peersHeard, gensHeard);
+      }
+      waitingVoice = null;
+      placed();
+    } else {
+      if (moved) keepLinkedVoices();
+      sendZone();
+    }
     // The room may have inverted an older quantized step, even when this page is already at the endpoint. Always send
     // the next crossing, including none, so that stale remainder cannot keep the land just left audible.
     blendSent = null; blendAt = -Infinity;
@@ -1716,11 +1781,7 @@
     state.target = chat;
     const at = spotOf(spot);
     if (at) { px = at.x; py = at.y; pz = at.z; pyaw = at.yaw; zone = state.zone = at.zone; }
-    travelling = true;
-    try { close("connecting", "travel"); } finally { travelling = false; }
-    window.clearTimeout(retryTimer);
-    retryTimer = 0; retry = 0; stopped = false;
-    connect();
+    switchRoom();
     return true;
   };
   // A copy that sent this page home, or never was one: back to the island where the visitor stood before.
@@ -1750,13 +1811,20 @@
     privateSubscribers.add(fn);
     return () => privateSubscribers.delete(fn);
   };
+  // Commons keeps one pending line. Its retries must keep the original audience.
+  let chatRetry = null;
   const sendChat = (text, clientId) => {
     if (BL.chatPolicy.error(text)) return false;
     const line = BL.chatPolicy.text(text);
     if (!state.chatUnicode && !BL.chatPolicy.legacy(line)) return false;
     if (state.room !== "live" || !ws || ws.readyState !== WebSocket.OPEN || !line || line.length > CHAT_MAX) return false;
     if (clientId !== undefined && !chatIdValid(clientId)) return false;
-    send(JSON.stringify({ t: "chat", text: line, ...(clientId === undefined ? {} : { clientId }) }));
+    const index = suiteIndex(zone), view = suites[index];
+    if (index >= 0 && !view?.admitted) return false;
+    const suite = clientId !== undefined && chatRetry?.clientId === clientId ? chatRetry.suite
+      : index < 0 ? undefined : { index, generation: view.generation };
+    if (clientId !== undefined) chatRetry = { clientId, suite };
+    send(JSON.stringify({ t: "chat", text: line, clientId, suite }));
     return true;
   };
 
@@ -2120,5 +2188,5 @@
     diagnostic = null;
   };
 
-  BL.net = { subscribeIdle, wake: noteInput, get idle() { return idle; }, callLift, leaveLift, subscribeRollers, suiteCommand, subscribeSuites, useExhibit, subscribeExhibits, inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeReviews, subscribeCharacters, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
+  BL.net = { subscribeIdle, wake: noteInput, galleryOrder, subscribeGallery, get idle() { return idle; }, callLift, leaveLift, subscribeRollers, suiteCommand, subscribeSuites, useExhibit, subscribeExhibits, inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeReviews, subscribeCharacters, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
 })();

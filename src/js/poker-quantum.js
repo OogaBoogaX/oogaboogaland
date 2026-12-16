@@ -15,38 +15,44 @@
     }
     return 0;
   };
-  // Sweep the eye against the same stepped silhouette as the headroom check.
-  // A target already inside a tier can still look out from it.
-  const cameraHit=(x,y,z,dx,dy,dz)=>{
-    let hit=1;
-    const span=dx*dx+dz*dz, projection=x*dx+z*dz, distance=x*x+z*z;
-    for(let i=-1;i<stages.length;i++){
-      const r=i<0?1.6:stages[i][1]+.13;
-      const bottom=i<0?-22.04:i+1<stages.length?-stages[i+1][0]:-stages[i][0]-stages[i][2];
-      const offset=distance-r*r;
-      if(y>=bottom && offset<=0)continue;
-      let first=0,last=hit;
-      if(span){
-        const disc=projection*projection-span*offset;
-        if(disc<=0)continue;
-        const root=Math.sqrt(disc);
-        first=Math.max(first,(-projection-root)/span);
-        last=Math.min(last,(-projection+root)/span);
-      }else if(offset>0)continue;
-      if(dy>0)first=Math.max(first,(bottom-y)/dy);
-      else if(dy<0)last=Math.min(last,(bottom-y)/dy);
-      else if(y<bottom)continue;
-      if(first<last)hit=first;
-    }
-    return hit;
-  };
   const box=(x,y,z,w,h,d,color,emissive)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
   const pack=(g,finish=0)=>{
     if(finish)g.polishedMetal=finish;
     g.castShadow=false;
     return BL.pokerMarble.staticMesh(g);
   };
-  const buildSteps=function* (add,lite,slice,cx,top,lower,upper,rx,rz,light){
+  // The two rail consoles share a display. Only its front face takes a tap.
+  const screens=(add,cx,upper,padZ)=>{
+    const canvas=document.createElement("canvas");canvas.width=512;canvas.height=240;
+    const c=canvas.getContext("2d");
+    c.fillStyle="#071f36";c.fillRect(0,0,512,240);
+    c.strokeStyle="#65e3ff";c.lineWidth=4;
+    for(let i=0;i<3;i++){
+      c.beginPath();c.ellipse(106,120,76,26,i*tau/6,0,tau);c.stroke();
+    }
+    c.fillStyle="#dbfcff";c.beginPath();c.arc(106,120,10,0,tau);c.fill();
+    c.font="bold 49px sans-serif";c.fillText("QUANTUM",211,108,270);
+    c.fillStyle="#65e3ff";c.fillRect(211,132,268,55);
+    c.fillStyle="#071f36";c.font="bold 33px sans-serif";c.fillText("INSPECT  ›",254,171);
+    const w=.864,h=.405,face=M.panel({w,h,tilesX:1,tilesY:1,color:"#ffffff",emissive:1});
+    face.imageSurface={canvas,version:1,smooth:true,rect:[-w/2,-h/2,w,h]};
+    face.castShadow=false;
+    const frame=pack(M.merge(box(0,0,-.091,w+.085,h+.085,.14,"#45759a",.46),
+      box(0,0,-.024,w+.035,h+.035,.04,"#a5eafa",.82)));
+    return [-1,1].map(side=>{
+      const base=add(null,cx,upper+1.205,side*padZ,side<0?Math.PI:0);
+      const body=S.createNode({geometry:frame}),node=S.createNode({geometry:face});
+      body.rotation.x=-.28;S.addChild(base,body);S.addChild(body,node);
+      const pickRay=ray=>{
+        const m=node.world,dot=ray.dx*m[8]+ray.dy*m[9]+ray.dz*m[10];
+        if(dot>=0)return Infinity;
+        const x=m[12]-ray.ox,y=m[13]-ray.oy,z=m[14]-ray.oz,t=(x*m[8]+y*m[9]+z*m[10])/dot;
+        return Math.abs(x-t*ray.dx)<=w/2 && Math.abs(y-t*ray.dy)<=h/2*m[5]?t:Infinity;
+      };
+      return {node,side,pickRay};
+    });
+  };
+  const buildSteps=function* (add,lite,slice,cx,top,upper,rz,light){
     const rotor=add(null,cx,top),pulses=[],segments=lite?28:80;
     const mount=(geometry,angle=0)=>{
       const n=S.createNode({geometry});
@@ -146,12 +152,9 @@
       mount(harness,a);mount(rods,a);
     }
     yield* BL.buildTasks.pause(slice);
-    const shades=["#376478","#69faff","#ff9c3c"].map((c,i)=>pack(box(0,0,6.03,.312,.014,.16,c,i?1:.55)));
-    const lamps=[];
-    for(let i=0;i<100;i++)lamps.push(add(shades[0],cx,lower+.018,0,Math.PI+i*tau/100));
-    // Act is also available looking down through the rail or standing below the chip.
-    const near=(x,y,z)=>Math.abs(y-lower)<.65 ? Math.hypot(x-cx,z)<=8.9 :
-      Math.abs(y-upper)<.65 && Math.hypot((x-cx)/rx,z/rz)<1.24;
+    const padZ=rz+.125,pads=screens(add,cx,upper,padZ);
+    const near=(x,y,z,side=Math.sign(z))=>Math.abs(y-upper)<.65 && side*z>=rz &&
+      Math.hypot(x-cx,side*z-padZ)<=1.4;
     const panel=document.getElementById("den-quantum"),find=s=>panel.querySelector(s);
     const gates=panel.querySelectorAll("[data-gates]"),zeros=find("[data-zeros]"),ones=find("[data-ones]"),note=find("[data-result]");
     let pilot=null,n=1,pulse=-1;
@@ -160,7 +163,6 @@
       for(const button of gates)button.setAttribute("aria-pressed",+button.dataset.gates===n);
       zeros.textContent="0 → —";ones.textContent="1 → —";
       note.textContent=n===1?"|0⟩ → H → Measure. Expect about half of each reading.":"|0⟩ → H → H → Measure. Expect all zeros.";
-      for(const lamp of lamps)lamp.geometry=shades[0];
       pulse=-1;
       for(const ring of pulses)ring.visible=false;
       light(-1);
@@ -175,7 +177,6 @@
       let count=0;
       const cut=Math.round(b*b*65536);
       for(let i=0;i<100;i++)if(BL.math.randomInt(65536)<cut)count++;
-      for(let i=0;i<100;i++)lamps[i].geometry=shades[i<100-count?1:2];
       zeros.textContent="0 → "+(100-count);ones.textContent="1 → "+count;
       note.textContent=n===1?"One H makes 0 and 1 equally likely. The split varies. Try two gates before measuring.":
         "The second H cancels the amplitude for 1. With no measurement between gates, every trial returns to 0.";
@@ -203,8 +204,8 @@
       if(pilot)pilot.setMenuOpen(false,false);
       pilot=null;
     };
-    const use=(p,x,y,z)=>{
-      if(!near(x,y,z))return false;
+    const use=(p,x,y,z,side)=>{
+      if(!near(x,y,z,side))return false;
       if(panel.open)return true;
       pilot=p;pilot.controls.reset();pilot.setMenuOpen(true,false);
       panel.addEventListener("keydown",key);panel.addEventListener("click",click);panel.addEventListener("close",release);
@@ -219,7 +220,7 @@
       if(pulse>1.4)pulse=-1;
     };
     const close=()=>{if(panel.open)panel.close();};
-    return {rotor,near,use,update,close,get open(){return panel.open;},dispose(){close();release();}};
+    return {rotor,pads,near,use,update,close,get open(){return panel.open;},dispose(){close();release();}};
   };
-  BL.pokerQuantum=Object.freeze({buildSteps,clearance,cameraHit,rimRadius});
+  BL.pokerQuantum=Object.freeze({buildSteps,clearance,rimRadius});
 })();

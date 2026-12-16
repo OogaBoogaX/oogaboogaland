@@ -16,6 +16,7 @@ const SHA = (n) => String(n).repeat(40).slice(0, 40);
 
 globalThis.caches = { default: { match: async () => undefined, put: async () => {}, delete: async () => false } };
 
+const bothRooms = digest => ["island", "emberden-aquarium"].map(name => ({ name, changes: [{ handle: "w-s-bitcoin", digest }] }));
 const setup = (t) => {
   const DB = memoryD1(new URL("../migrations/", import.meta.url)), told = [];
   DB.raw.prepare("INSERT INTO players (id, login, created_at, last_login_at) VALUES (100, 'w-s-bitcoin', 0, 0), (200, 'someone', 0, 0)").run();
@@ -43,7 +44,7 @@ const setup = (t) => {
     return new Response("missing", { status: 404 });
   };
   t.after(() => { globalThis.fetch = saved; });
-  const env = { DB, CHARACTER_REPOS: "1", ROOM: { getByName: () => ({ charactersPublished: async (changes) => told.push(...changes) }) } };
+  const env = { DB, CHARACTER_REPOS: "1", ROOM: { getByName: name => ({ charactersPublished: async changes => told.push({ name, changes }) }) } };
   return { DB, env, gh, told, me: { id: 100, login: "w-s-bitcoin" } };
 };
 
@@ -51,7 +52,7 @@ test("character repos: <login>/ooga-characters is found by itself and publishes 
   const { DB, env, gh, told, me } = setup(t);
   const result = await syncRepository(env, me, { force: true });
   assert.equal(result.error, null);
-  assert.deepEqual(told, [{ handle: "w-s-bitcoin", digest: DIGEST }]);
+  assert.deepEqual(told, bothRooms(DIGEST));
   const row = DB.raw.prepare("SELECT digest, commit_sha, body, data FROM character_published WHERE handle = 'W-S-BITCOIN'").get();
   assert.equal(row.digest, DIGEST); assert.equal(row.commit_sha, SHA(1)); assert.equal(row.body, "hero-1");
   assert.equal(gunzipSync(row.data).toString(), CANONICAL);
@@ -229,7 +230,7 @@ test("character repos: a character the manifest stops naming is withdrawn", asyn
   Object.assign(gh, { head: SHA(3), etag: '"e3"', manifest: '{"standard":1,"characters":["kortik-ii"]}' });
   const result = await syncRepository(env, me);
   assert.match(result.error, /kortik-ii/);
-  assert.deepEqual(told, [{ handle: "w-s-bitcoin", digest: null }]);
+  assert.deepEqual(told, bothRooms(null));
   assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM character_published").get().n, 0);
   // Deleting the account deletes its link and anything it published.
   DB.raw.prepare("DELETE FROM players WHERE id = 100").run();
@@ -248,11 +249,11 @@ test("character repos: no repository costs one look a day, and one that goes awa
   gh.exists = true;
   DB.raw.prepare("UPDATE character_repos SET checked_at = checked_at - 86400").run();
   await syncOnVisit(env, me);
-  assert.deepEqual(told, [{ handle: "w-s-bitcoin", digest: DIGEST }]);
+  assert.deepEqual(told, bothRooms(DIGEST));
   // Deleted (or turned private): everything it published is withdrawn and it is looked for again by name.
   told.length = 0; gh.exists = false;
   await syncRepository(env, me, { force: true });
-  assert.deepEqual(told, [{ handle: "w-s-bitcoin", digest: null }]);
+  assert.deepEqual(told, bothRooms(null));
   assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM character_published").get().n, 0);
   assert.equal(DB.raw.prepare("SELECT repo_id FROM character_repos").get().repo_id, null);
 });
@@ -279,13 +280,13 @@ test("character repos: a push's webhook nudge reads the repository at once, beli
   assert.deepEqual(gh.calls, []);
   assert.deepEqual(told, []);
   await syncRepository(env, me);
-  assert.deepEqual(told, [{ handle: "w-s-bitcoin", digest: DIGEST }]);
+  assert.deepEqual(told, bothRooms(DIGEST));
   // A later push, named by GitHub's header: read again from GitHub, by its head commit.
   DB.raw.prepare("UPDATE character_repos SET checked_at = checked_at - 11").run();
   told.length = 0;
   const digest = revise(gh, 4);
   await push(env, { "x-github-hook-installation-target-id": "555" });
-  assert.deepEqual(told, [{ handle: "w-s-bitcoin", digest }]);
+  assert.deepEqual(told, bothRooms(digest));
   // Nudges closer together than NUDGE_GAP_S ask GitHub nothing; one for a repository nobody has asks nothing either.
   gh.calls.length = 0;
   await push(env, { "x-github-hook-installation-target-id": "555" });
@@ -297,7 +298,7 @@ test("character repos: a push's webhook nudge reads the repository at once, beli
   told.length = 0;
   const later = revise(gh, 6);
   await push(env, { "x-github-hook-installation-target-id": "6122782" }, JSON.stringify({ repository: { id: 555 } }));
-  assert.deepEqual(told, [{ handle: "w-s-bitcoin", digest: later }]);
+  assert.deepEqual(told, bothRooms(later));
   // Too many nudges from one address are refused before anything is read.
   let left = 1;
   const limited = { ...env, CHARACTER_PUSH_LIMITER: { limit: async () => ({ success: left-- > 0 }) } };
@@ -398,7 +399,7 @@ test("character repos: the studio's Save commits through the island's App, as th
   assert.equal(reply.status, 200);
   const body = await reply.json();
   assert.equal(body.saved, digest);
-  assert.deepEqual(told, [{ handle: "w-s-bitcoin", digest }]);
+  assert.deepEqual(told, bothRooms(digest));
   assert.deepEqual(gh.writes.map((w) => [w.path, w.sha, w.author.email]), [["characters/w-s-bitcoin/character.json", "b1", "100+w-s-bitcoin@users.noreply.github.com"]]);
   // The App's JWT is its own, signed with its key; the token asked for is one repository's contents.
   const [head, claims, signature] = gh.jwts[0].split(".");

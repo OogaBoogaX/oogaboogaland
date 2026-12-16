@@ -16,10 +16,10 @@ const memoryCache = () => {
   const saved = new Map();
   return { saved, match: async (key) => saved.get(key.url)?.clone(), put: async (key, response) => { saved.set(key.url, response.clone()); } };
 };
-const setup = ({ view = VIEW, success = true, broken = false } = {}) => {
+const setup = ({ view = VIEW, aquarium = { zones: {}, players: 0 }, success = true, broken = false } = {}) => {
   const calls = { room: 0, objects: 0 };
   const env = {
-    ROOM: { getByName: (name) => { assert.equal(name, "island"); return { worldView: async () => { calls.room++; if (broken) throw new Error("room down"); return structuredClone(view); } }; } },
+    ROOM: { getByName: (name) => { if (name === "emberden-aquarium") return { worldView: async () => structuredClone(aquarium) }; assert.equal(name, "island"); return { worldView: async () => { calls.room++; if (broken) throw new Error("room down"); return structuredClone(view); } }; } },
     INSPECTOR: { getByName: () => ({ objects: async () => { calls.objects++; return structuredClone(OBJECTS); } }) },
     INSPECTOR_IDS: "7",
     WORLD_LIMITER: { limit: async () => ({ success }) }
@@ -40,6 +40,11 @@ test("a viewer signed out is told how many stand where, never who or what serves
   assert.equal(res.headers.get("cache-control"), "no-store");
   assert.deepEqual({ ...body, at: 0 }, { at: 0, refreshMs: REFRESH_MS, tier: "public", players: 3, zones: { outside: 2, "dsb-maxis": 1 } });
   assert.equal(calls.objects, 0, "the Inspector is not asked");
+  const aquarium = { players: 1, zones: { "emberden-aquarium": [{ display: "D", login: "d" }] } };
+  const both = await ask(0, setup({ aquarium }).env);
+  assert.equal(both.body.players, 4);
+  assert.equal(both.body.zones["emberden-aquarium"], 1);
+  assert.equal(both.body.names, undefined);
 });
 
 test("a signed-in player sees names as the players tab shows them, and an Inspector account the sockets and objects too", async () => {

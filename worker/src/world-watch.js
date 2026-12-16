@@ -18,6 +18,7 @@ export class WorldWatch extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.view = null;
+    this.aquarium = null;
     this.at = 0;
     this.objects = [];
     this.objectsAt = 0;
@@ -38,7 +39,7 @@ export class WorldWatch extends DurableObject {
     // The first viewer (or one after a wake) asks the room: it starts reporting, and the view is current. A room that
     // could not be asked may not be reporting at all, so the socket would claim to be live over a stale view: it is
     // closed instead, and the page goes on polling and tries the socket again later.
-    if ((!others || !this.view) && !(await this.ask())) {
+    if ((!others || !this.view || !this.aquarium) && !(await this.ask())) {
       server.close(1011, "room unavailable");
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -50,6 +51,8 @@ export class WorldWatch extends DurableObject {
   // The room's report (world-report.js): the view as it now stands. Its answer tells the room whether to go on.
   async report(view) {
     this.take(view);
+    // A report can be the first event after hibernation. Recover the other room before publishing.
+    if ((!this.view || !this.aquarium) && this.ctx.getWebSockets().length) await this.ask();
     await this.push();
     return { watching: this.ctx.getWebSockets().length > 0 };
   }
@@ -58,14 +61,22 @@ export class WorldWatch extends DurableObject {
   webSocketMessage() {}
 
   take(view) {
-    this.view = view;
+    if (view.name === "emberden-aquarium") this.aquarium = view;
+    else this.view = view;
     this.at = Date.now();
   }
 
   // True once the room has answered, so it reports from now on; false when it could not be reached.
   ask() {
-    if (!this.asking) this.asking = this.env.ROOM.getByName(ISLAND).worldWatch()
-      .then((view) => { this.take(view); return true; }, () => false).finally(() => { this.asking = null; });
+    if (!this.asking) {
+      const before = this.view, below = this.aquarium;
+      this.asking = Promise.all([this.env.ROOM.getByName(ISLAND).worldWatch(), this.env.ROOM.getByName("emberden-aquarium").worldWatch()])
+        .then(([island, aquarium]) => {
+          if (before === this.view) this.take(island);
+          if (below === this.aquarium) this.take(aquarium);
+          return true;
+        }, () => false).finally(() => { this.asking = null; });
+    }
     return this.asking;
   }
 
@@ -78,12 +89,12 @@ export class WorldWatch extends DurableObject {
   }
 
   answer(tier) {
-    return JSON.stringify(answerFor(this.view, this.at, tier, tier === "inspector" ? this.objects : []));
+    return JSON.stringify(answerFor({ ...this.view, aquarium: this.aquarium }, this.at, tier, tier === "inspector" ? this.objects : []));
   }
 
   // One answer a tier, sent to that tier's viewers alone.
   async push() {
-    if (!this.view) return;
+    if (!this.view || !this.aquarium) return;
     for (const tier of TIERS) {
       const viewers = this.ctx.getWebSockets(tier);
       if (!viewers.length) continue;

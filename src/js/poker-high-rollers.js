@@ -637,6 +637,18 @@
     }
     return {ice:M.merge(g,...fringe),trim};
   };
+  // Both banks use the guard's beveled button. Keep the cap and
+  // illuminated mark separate for the press and arrival animations.
+  const landingButton=(root,add,x,y,z,up=true,metal="#ab9675")=>{
+    const callButton=add(root,M.bevelBox({w:.32,h:.45,d:.065,color:metal,bevel:.025,emissive:.32}),x,y,z);
+    const push=add(callButton,M.bevelBox({w:.24,h:.32,d:.045,color:"#263640",bevel:.024,emissive:.32}),0,0,.048);
+    const dir=up?1:-1;
+    const chevron=(color,glow)=>M.merge(...[-1,1].map(side=>M.beam(side*.069,-.014*dir,0,0,.062*dir,0,.025,color,glow)));
+    add(push,chevron("#aec6c8",.42),0,0,.025);
+    const lit=add(push,chevron("#c5ffff",1),0,0,.029);
+    lit.visible=false;
+    return {callButton,push,lit};
+  };
   const lift=(root,add,lite)=>{
     const {x,z,half,flat,cabinHalfAt,thickness,doorHalf,buttonX}=BL.pokerVault.LIFT,height=BL.rollerMotion.height;
     const blue="#81aeba",metal="#ab9675";
@@ -942,12 +954,7 @@
     lower.poseManaged(1,x,0,z,pressYaw,0,false,true);
     if(!lower.wear.fitted)lower.parts.armR.rotation.x=pressBend;
     S.updateWorld(lower.root);
-    const buttonY=gateHand.world[13],callButton=add(root,cut(.32,.45,.065,metal,0,0,0,.025),x-buttonX,buttonY,z+half+.037);
-    const push=add(callButton,cut(.24,.32,.045,"#263640",0,0,0,.024),0,0,.048);
-    const chevron=(color,glow)=>M.merge(...[-1,1].map(side=>M.beam(side*.069,-.014,0,0,.062,0,.025,color,glow)));
-    add(push,chevron("#aec6c8",.42),0,0,.025);
-    const lit=add(push,chevron("#c5ffff",1),0,0,.029);
-    lit.visible=false;
+    const {callButton,push,lit}=landingButton(root,add,x-buttonX,gateHand.world[13],z+half+.037);
     lower.wear.bend("R",0);lower.poseManaged(1,x+postX,0,z+half+.75,-.48,0,false,true);
     // `intercept` runs 0 (at his post) to 1 (across the door) at INTERCEPT_RATE a second, eased in and out, and `guardX`
     // follows the visitor along the door at no more than SIDESTEP m/s, so he steps across rather than lunging.
@@ -1071,5 +1078,5 @@
     const showStaff=on=>{operator.root.visible=on;for(const porter of porters)porter.root.visible=on;};
     return {car,rugHeight:rug.position.y,liftPose,plantFeet,guardDoor,callButton,porters,guards,showStaff,disposeStaff};
   };
-  BL.highRollers={build,buildSteps,lift,near,places,RUGS,tableTop,furnitureTop};
+  BL.highRollers={build,buildSteps,lift,landingButton,near,places,RUGS,tableTop,furnitureTop};
 })();

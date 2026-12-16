@@ -423,10 +423,10 @@
   // Up to `count` more opponents at table `t` (the "Quick seat" and "Add bots" buttons), its pattern seats first, then
   // any free seat, never past NPC_MAX. The rules refuse it during a hand. Returns how many sat down.
   // `stack`, optional: the chips each sits down with (a hosted table's starting stack), else a buy-in.
-  const addBots = (table, t, count, stack = null) => {
+  const addBots = (table, t, count, stack = null, limit = SEAT_COUNT) => {
     const seats = table.snapshot().seats, list = npcSeats[t % npcSeats.length];
     let bots = botsAt(seats), added = 0;
-    const sit = s => { if (added < count && bots < NPC_MAX && !seats[s]) { table.join(botId(t, s), `Bot ${s + 1}`, true, s, undefined, stack); seated(table, botId(t, s)); seats[s] = true; bots++; added++; } };
+    const sit = s => { if (s < limit && added < count && bots < NPC_MAX && !seats[s]) { table.join(botId(t, s), `Bot ${s + 1}`, true, s, undefined, stack); seated(table, botId(t, s)); seats[s] = true; bots++; added++; } };
     for (let k = 0; k < list.length; k++) sit(list[k]);
     for (let s = 0; s < SEAT_COUNT; s++) sit(s);
     return added;

@@ -33,6 +33,20 @@
     }
     return pack(g);
   };
+  // A single projection runs from the submerged vault across both ceilings.
+  // Keep the atlas in world coordinates even on the channel's local meshes.
+  const galleryIce=(g,lite,x=0,y=0)=>{
+    const blue=rgb("#284e72");
+    for(const f of g.faces)if(f.color[2]>f.color[0]){
+      f.color=blue;f.emissive=.53;
+    }
+    const stone=layered(g,lite,true);
+    if(stone.imageSurface){
+      stone.imageSurface.atlasMin=[-60-x,-29-y,-81];
+      stone.imageSurface.atlasMax=[55-x,1-y,46];
+    }
+    return stone;
+  };
   const tint=(c,k)=>[c[0]*k,c[1]*k,c[2]*k];
   const blues=["#0e2548","#143761","#1c4979","#276196","#387fb3","#56a2ca","#8bd6ec","#ccf4fa"].map(rgb);
   const cut=(g,p,q,r,c,e=.48)=>M.face(g,[p,q,r],c,{emissive:e});
@@ -135,6 +149,8 @@
     }
     wall(23,-38.52,4,-38.52,0,-1,true);wall(-4,-38.52,-34,-38.52,0,-1,true);
     for(const [x,z,r] of pillars){
+      // The upper flare can be wider than the gap to the terrace.
+      // Roll it into the inner wall before it pierces the outer skin.
       let prev;
       const n=lite?9:17;
       for(let j=0;j<10;j++){
@@ -142,7 +158,9 @@
         for(let i=0;i<n;i++){
           const a=tau*i/n+.044*j;
           const rad=r*(.75+.14*cos(5*a+y*.3)+.18*rng()+.18*Math.max(0,1-y))+.19*Math.max(0,y-2.6)**2;
-          p.push(ice(g,x+cos(a)*rad+.48*sin(y*.89),y+.34*rng(),z+sin(a)*rad*.88));
+          const q=Math.min(-38.51,z+sin(a)*rad*.88),[left,right]=span(q);
+          const u=x+cos(a)*rad+.48*sin(y*.89);
+          p.push(ice(g,Math.max(left-.16,Math.min(right+.16,u)),y+.34*rng(),q));
         }
         if(prev)for(let i=0;i<n;i++){
           const b=(i+1)%n,k=Math.max(0,Math.floor(2.4+1.8*cos(3*i+.88*j)));
@@ -636,10 +654,27 @@
     [-8.45,8.45,windowZ-4.16,windowZ+4.16]];
   const windows=[[-well.half,well.half,hatchFar,-38.5],...panes];
   const baseWindows=[...windows,[-well.half,well.half,-38.5,well.far]];
-  const floor=(root,lite,rng)=>{
+  // Three metres of ice below the water. Leave the full roller bed open
+  // along the gallery axis, which is offset from the upstairs hoist.
+  const footY=BL.pokerGalleryLifts.soffit-3;
+  const axis=BL.pokerTreasuryLayout.deck.centerX;
+  // Leave room for the broken ice lip behind the pickup and along both rails.
+  const recessHalf=well.half+1.24;
+  const lowerCuts=[...panes,[axis-recessHalf,axis+recessHalf,hatchFar-1.18,BL.pokerGalleryLifts.rear]];
+  const floor=(root,lite,rng,underside)=>{
     const channels=M.geometry();
     // Keep the solid backing behind the scrolling face at hatchFar.
     add(root,box(pickX,-well.depth/2,hatchFar-.04,streamHalf*2,well.depth,.06,"#143058"));
+    // Turn the same fractured lips and translucent centres over for
+    // the view from the aquarium, with a clearer view into the vault.
+    const below=(source,opacity)=>{
+      const g=M.merge(source);
+      // Extend the cut walls up through the full thickness of the ice.
+      for(let i=1;i<g.verts.length;i+=3)g.verts[i]=g.verts[i]<0?-footY:-g.verts[i];
+      for(const f of g.faces)f.i.reverse();
+      if(opacity){g.glassOpacity=opacity;g.glassGrazing=.18;}
+      add(underside,layered(g,lite,!opacity),0,footY);
+    };
     // The thin centre and the thicker perimeter share a single grain.
     const glaze=(p,opacity)=>{
       p.glassOpacity=opacity;p.glassGrazing=.14;
@@ -672,8 +707,10 @@
         }
         last={ring,glass,lip,edge,bottom};
       }
+      below(p,.23);
       glaze(p,.9);
     }
+    below(rimIce,.77);below(channels,0);
     glaze(rimIce,.97);
     add(root,layered(channels,lite,true));
     // Hairline fractures and the broken amber glint on the last few metres.
@@ -719,6 +756,7 @@
       c.clearRect(w*(.5-2.36/34),h*(hatchFar+69.8)/31,w*4.72/34,h);
     },"add");
     add(root,patina,0,.041,-54.3).rotation.x=-PI/2;
+    add(underside,patina,0,footY-.041,-54.3).rotation.x=PI/2;
   };
   // Four packages stand above the rim. Looking down the gap reveals
   // the next one in the shaft. Each tick on the plaque marks 144 blocks.
@@ -949,17 +987,28 @@
       return u>=min[0] && u<=max[0] && v>=min[1] && v<=max[1]?t:Infinity;
     }};
   };
-  // The die has one ice tile per cell in the bottom layer of the parcel.
-  // The brass serial plate follows the header bound to this delivery.
-  const blockPress=(root,lite,key,cap,controls)=>{
+  // Both views use the same nine press cells and bronze perimeter. The
+  // aquarium looks through the die at the underside of the forming block.
+  const pressPad=(root,lite,below)=>{
     const deck=depthY-BL.pokerIceChain.tier/2;
-    const press=add(root,pack(slab(0,0,0,1.65,pitch,.09,iron,.032)),pickX,deck-.143,pressZ);
+    const press=add(root,below?null:pack(slab(0,0,0,1.65,pitch,.09,iron,.032)),pickX,deck-.143,pressZ);
     press.rotation.x=-PI/2;
-    controls.push(stationTarget(press,"replay"));
-    const cells=[],fittings=[],bearing=bearings(lite);
+    // Keep the forming surface fixed. The lower face of the glass die
+    // meets the bottom of the drums, 19 cm below the track surface.
+    const cells=[],fittings=[],foot=below?.143-.19:.0295,thickness=.0985-foot;
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)
-      cells.push(slab(i*.506,j*.576,.064,.498,.568,.069,"#437ea9",.021,.38));
-    add(press,pack(K.frosted(K.material(M.merge(...cells),lite))));
+      cells.push(slab(i*.506,j*.576,foot+thickness/2,.498,.568,thickness,"#437ea9",.021,.38));
+    const tiles=M.merge(...cells);
+    if(below){
+      tiles.glassOpacity=.26;tiles.glassGrazing=.36;tiles.castShadow=false;
+      for(const s of [-1,1]){
+        fittings.push(slab(s*.782,0,foot+.04,.064,1.79,.08,bronze,.012,.56),
+          slab(0,s*.875,foot+.04,1.52,.049,.08,bronze,.01,.56),
+          box(s*.253,0,foot+.003,.013,1.72,.012,iceBlue,.83),
+          box(0,s*.288,foot+.003,1.51,.013,.012,iceBlue,.83));
+      }
+      add(press,tiles);
+    }else add(press,pack(K.frosted(K.material(tiles,lite))));
     for(const s of [-1,1]){
       fittings.push(slab(s*.775,0,.079,.061,1.76,.093,bronze,.014),
         slab(0,s*.866,.084,1.53,.055,.082,bronze,.012));
@@ -968,6 +1017,16 @@
           box(s*.726,end*.652,.114,.047,.191,.036,edge,.74));
       }
     }
+    return {press,fittings};
+  };
+  const lowerPress=(root,lite)=>{
+    const {press,fittings}=pressPad(root,lite,true);
+    add(press,galleryIce(BL.pokerGalleryLifts.iceTrim(M.merge(...fittings)),lite));
+  };
+  // The brass serial plate follows the header bound to this delivery.
+  const blockPress=(root,lite,key,cap,controls)=>{
+    const {press,fittings}=pressPad(root,lite,false),bearing=bearings(lite);
+    controls.push(stationTarget(press,"replay"));
     fittings.push(slab(0,.335,.101,1.38,.532,.058,bronze,.019),
       slab(0,-.197,.094,1.33,.33,.055,iron,.018),
       slab(-.141,-.197,.118,.956,.235,.032,bronze,.013),
@@ -1156,95 +1215,282 @@
   // Six fully modelled parcels span the rim and moving handoff. Deeper
   // down, four fluted faces share a strip of stamped package fronts. Keep
   // the pitch and height numbers exact without a scene node per block.
-  // The view down through the vault only sees the outside of the galleries.
-  // Bake the leaded fans and the reflections into one opaque pane so the
-  // view never exposes the backs of the rooms or needs another glass pass.
-  const galleryPane=M.cached(()=>{
-    const canvas=document.createElement("canvas");canvas.width=256;canvas.height=512;
-    const c=canvas.getContext("2d"),water=c.createLinearGradient(0,0,0,512);
-    for(const [at,color] of [[0,"#092a46"],[.2,"#378b9f"],[.48,"#175679"],[.91,"#0a294d"],[1,"#154969"]])
-      water.addColorStop(at,color);
-    c.fillStyle=water;c.fillRect(0,0,256,512);
-    const rand=BL.math.mulberry32(1423);
-    for(let i=0;i<28;i++){
-      const x=rand()*370,w=2+rand()**3*37;
-      c.fillStyle="rgba(144,244,255,"+(.02+.09*rand())+")";
-      c.beginPath();c.moveTo(x,0);c.lineTo(x+w,0);c.lineTo(x+w-163,512);c.lineTo(x-163,512);c.fill();
+  // Carry the folded roof of the Genesis cavern into the outer bays.
+  // Feather both ends into the slab and stop short of the stream.
+  const galleryRoof=(g,lite,x0,x1,z0,z1,y)=>{
+    const step=lite?3:1.54,cols=Math.ceil((x1-x0)/step),rows=Math.ceil((z1-z0)/step);
+    let last;
+    for(let j=0;j<=rows;j++){
+      const z=z0+(z1-z0)*j/rows,row=[];
+      // Include the neighbouring row so no sloping facet cuts through a suite lid.
+      const clearance=abs(z)<=12+step?BL.pokerGalleryLifts.upper+BL.pokerSuiteArt.lid+.05:-Infinity;
+      for(let i=0;i<=cols;i++){
+        const x=x0+(x1-x0)*i/cols,dist=Math.min(i,j,cols-i,rows-j);
+        const q=y===BL.pokerGalleryLifts.top?BL.pokerCeiling.shelf(z):0;
+        const fold=Math.max(.1,8.03-roofY(x,z-54))*.79;
+        const h=Math.max(clearance,y+q+.12-Math.min(1,dist*.61)*fold);
+        const v=ice(g,x,h,z);row.push(v);
+        if(i && j){
+          cut(g,last[i-1],v,row[i-1],blues[2]);
+          cut(g,last[i-1],last[i],v,blues[3]);
+        }
+      }
+      last=row;
     }
-    const line=(x,y,u,v,w,col)=>{
-      c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.strokeStyle=col;c.lineWidth=w;c.stroke();
-    };
-    for(let i=0;i<12;i++){
-      const a=i*Math.PI/12,b=(i+1)*Math.PI/12;
-      c.beginPath();c.moveTo(128,104);c.ellipse(128,104,118,91,0,Math.PI+a,Math.PI+b);c.closePath();
-      c.fillStyle=i%2?"#21667b":"#3e97a3";c.fill();
-      c.strokeStyle="#d1aa70";c.lineWidth=2;c.stroke();
-    }
-    for(const x of [10,72,184,246]){
-      line(x,104,x,512,8,"#0a2b44");line(x+3,104,x+3,512,2,"#6bb2b9");
-    }
-    for(const y of [106,454,486])line(0,y,256,y,5,"#0e354e");
-    for(const y of [108,488])line(0,y,256,y,2,"#ebbc76");
-    const pane=M.panel({w:1,h:1,tilesX:2,tilesY:4,color:"#ffffff",emissive:.84});
-    pane.imageSurface={canvas,version:1,smooth:true,rect:[-.5,-.5,1,1]};
-    pane.castShadow=false;pane.fogPierce=.7;
-    return pane;
-  });
-  const galleryExterior=root=>{
-    const west=-35.8,east=23.8,rear=-34,front=46,top=-1.8,cx=(west+east)/2;
-    const {upper,lower}=BL.pokerGalleryLifts,clearance=top-upper,gold="#d6a458";
-    const rearPier=j=>west+j*(east-west)/10+(j===1?.86:j===9?-.86:0);
-    const lift=BL.pokerGalleryLifts,parts=[],pane=galleryPane(),pi=Math.PI;
-    const trim=(x,y,z,w,h,d,color,bevel,e=.62)=>{
-      parts.push(M.bevelBox({w,h,d,bevel,color,emissive:e,offset:{x,y,z}}));
-    };
-    const bay=(x,y,z,w,h,turn=pi)=>{
-      const n=add(root,pane,x,y+h/2,z,turn);n.scale.x=w;n.scale.y=h;
-    };
-    // Rounded coping, a dark shadow course and a fine illuminated edge
-    // carry the two real floor heights around the corners of the building.
-    const shell=(x,z,w,d,cap)=>{
-      trim(x,(lower+cap)/2,z,w,cap-lower,d,"#103047",.39);
-      for(const y of [lower,upper,cap]){
-        trim(x,y-.18,z,w+.58,.64,d+.58,"#24536b",.15);
-        trim(x,y-.34,z,w+.72,.095,d+.72,"#cd975a",.038,.79);
-        trim(x,y+.07,z,w+.69,.086,d+.69,"#7fd6dc",.034,.95);
+  };
+  // Each cut starts as a full wall rectangle. Fractured courses turn
+  // into the ice and end at the very same vertices as the thin centre.
+  // Each irregular aperture follows the rounded cuts of the Genesis floor.
+  const carveGallery=lite=>{
+    const lift=BL.pokerGalleryLifts,{upper,lower,top,hall,rear,front,far}=lift;
+    const rock=M.geometry(),pane=M.geometry(),n=lite?24:64;
+    const rng=BL.math.mulberry32(418318),cutBack=(a,b,c)=>cut(rock,a,b,c,blues[2]);
+    const walls=[];
+    const bay=(x,z,X,Z,y,lid,shaft=false,north=false)=>{
+      const dx=X-x,dz=Z-z,length=Math.hypot(dx,dz),seed=x+z+y;
+      const point=(g,u,v,d)=>{
+        // Splay just the high shoulder beneath the conveyor back to
+        // its pickup. The glass at eye height stays south of the stacks.
+        const along=x+dx*u,under=north && y===upper;
+        const reach=under?Math.min(1,Math.max(0,(6-abs(along-axis))/2.5)):0;
+        const q=z+dz*u+(rear-z-dz*u)*reach*v**4;
+        const cap=under?top+BL.pokerCeiling.shelf(q):lid;
+        return ice(g,x+dx*u+dz*d/length,y+(cap-y)*v,q-dx*d/length);
+      };
+      walls.push({x,z,y,lid,dx,dz,length,shaft,seed});
+      // Full-depth rock behind the cars and across the submerged end of the chute.
+      if(shaft){
+        let prev;
+        for(let j=0;j<=12;j++){
+          const row=[];
+          for(let i=0;i<=12;i++){
+            const u=i/12,v=j/12,chip=sin(2*i+3*j+seed),k=sin(u*PI)*sin(v*PI);
+            row.push([point(rock,u,v,k*(.19+.14*chip)),point(rock,u,v,k*(1.93+.52*chip+.32*cos(i-j)))]);
+            if(!prev || !i)continue;
+            for(let side=0;side<2;side++){
+              const a=prev[i-1][side],b=prev[i][side],c=row[i][side],d=row[i-1][side];
+              cutBack(a,side?c:b,side?b:c);cutBack(a,side?d:c,side?c:d);
+            }
+          }
+          prev=row;
+        }
+        return;
+      }
+      // Recess the viewing bay beside the east chute into the outer shell.
+      // Its return must stay beyond the rail all the way down to the lounge.
+      const chute=x===far && X===far;
+      const centre=point(pane,.5,.45,.72);
+      let last;
+      for(let i=0;i<=n;i++){
+        const t=i%n*tau/n,c=cos(t),s=sin(t),edge=1/Math.max(abs(c),abs(s));
+        const wave=.038*sin(5*t+seed)+.021*cos(9*t-seed)+.017*sin(15*t+z);
+        const r=(.81+wave)/(abs(c)**3+abs(s)**3)**(1/3),chip=sin(19*t+seed)*.5+.5;
+        const u=.5+.5*c*r,v=.45+.5*s*r;
+        const U=Math.max(0,Math.min(1,.5+.5*c*edge)),V=Math.max(0,Math.min(1,.5+.5*s*edge));
+        const cut=(g,k,d)=>point(g,u+k*(U-u),v+k*(V-v),d);
+        const atTop=Math.max(0,s),atFoot=Math.max(0,-s);
+        // The upper wall rolls into the roof several metres before
+        // the perimeter. The return closes each course behind the fold.
+        const landing=abs(x+6)>hall+6 || abs(X+6)>hall+6;
+        const arch=chute?0:Math.min(1,4*U,4*(1-U))*(landing?.35:1);
+        const shoulder=arch*(north?Math.min(1,Math.max(0,(abs(x+dx*U-axis)-2.8)/3)):1)*(atTop*(3.3+1.13*chip+.62*sin(6*t+seed))+atFoot*.36);
+        // Bring both opaque slopes right up to the pane. A separate
+        // translucent bevel outlines distant windows through nearer ones.
+        const ring=[point(rock,u,v,.72),cut(rock,.35+.13*chip,.15-.08*shoulder),
+          cut(rock,.66+.09*chip,chute?.08:-.09-.31*shoulder),cut(rock,.91,chute?.04:-.65*shoulder),
+          cut(rock,1,-shoulder),cut(rock,1,0)];
+        // Sink the last row into the slab to avoid coplanar triangles.
+        // At the suite windows the lower arch must close inside the slab.
+        // Its top return flares several metres inwards under the finish.
+        const belowSuite=y===lower && abs(z+dz*U)<=12;
+        if(shoulder)rock.verts[ring[4]*3+1]+=s>0 && !belowSuite?.18:-.08;
+        const glass=point(pane,u,v,.72);
+        // Outside, turn back from the same translucent lip to the
+        // shared edge of the next bay. The back of the wall has its
+        // own outward normals, independent of the camera and player.
+        const depth=(north?1.26:1.82)+.46*chip+.24*sin(t*5+seed);
+        const back=[ring[0],cut(rock,.43,depth*.86),cut(rock,.78,depth),ring[5]];
+        if(shoulder>1.9 && rng()<.21){
+          const j=ring[3]*3;
+          for(let k=0;k<(lite?1:3);k++)tooth(rock,rng,rock.verts[j]+.15*k,rock.verts[j+1]+.19,
+            rock.verts[j+2]+.14*k,.09+.07*rng(),-.46-rng()*.96,.12,.07,4);
+        }
+        if(last){
+          M.face(pane,[centre,last.glass,glass],blues[3],{emissive:.35});
+          M.face(pane,[centre,glass,last.glass],blues[3],{emissive:.35});
+          for(let j=1;j<back.length;j++){
+            cutBack(last.back[j-1],back[j],last.back[j]);
+            cutBack(last.back[j-1],back[j-1],back[j]);
+          }
+          for(let j=1;j<ring.length;j++){
+            if(j===ring.length-1 && !shoulder && !last.shoulder)continue;
+            const a=last.ring[j-1],b=last.ring[j],q=ring[j],p=ring[j-1];
+            if(j<ring.length-1 || last.shoulder)M.face(rock,[a,b,q],blues[2],{emissive:.5});
+            if(j<ring.length-1 || shoulder)M.face(rock,[a,q,p],blues[2],{emissive:.5});
+          }
+        }
+        last={ring,glass,shoulder,back};
       }
     };
-    shell(cx,(front+rear)/2,east-west,front-rear,top);
+    const {shore}=BL.pokerBasement;
     for(const y of [upper,lower]){
-      for(let i=1;i<9;i++){
-        const x=rearPier(i),u=rearPier(i+1);
-        bay((x+u)/2,y+.21,rear-.055,u-x-.27,clearance-.81);
-      }
-      for(let i=1;i<=9;i++){
-        const x=rearPier(i);
-        trim(x,y+clearance/2,rear-.14,.33,clearance,.4,"#26607a",.09);
-        trim(x,y+clearance/2,rear-.36,.085,clearance-.97,.06,gold,.02,.83);
-      }
-    }
-    // Twin shafts and the two short glazed passages share the footprint
-    // of the working lift banks, including the wider west wing.
-    for(const {x0,x1,z0,z1} of lift.shells){
-      const x=(x0+x1)/2,z=(z0+z1)/2,w=x1-x0,side=x<cx?-1:1;
-      const inner=side<0?x1:x0,join=side<0?rearPier(1):rearPier(9);
-      shell(x,z,w,z1-z0,lift.soffit);
-      for(const k of [-1,0,1]){
-        trim(x+k*(w/2-.56),lower/2,z0-.16,.47,-lower,.58,"#305974",.12);
-        trim(x+k*(w/2-.56),lower/2,z0-.47,.13,-lower-1,.08,"#85ced7",.03,.93);
-      }
-      for(const y of [upper,lower]){
-        const height=(y===upper?lift.soffit:upper)-y-.91;
-        for(const k of [-1,1])bay(x+k*w/4,y+.24,z0-.07,w/2-1.22,height);
-        for(let i=0;i<3;i++)bay(inner-side*.06,y+.24,z0+3.8+i*8,6.54,height,-side*pi/2);
-        const mid=(inner+join)/2,width=Math.abs(inner-join);
-        trim(mid,y+1.6,-37,width,3.35,6,"#245069",.19);
-        for(const h of [.15,3.04])trim(mid,y+h,-37,width,.12,6.21,gold,.045,.88);
-        for(let i=-1;i<=1;i++)bay(mid+i*width/3,y+.33,lift.rear-.06,width/3-.28,2.53);
+      const lid=y===upper?top:upper,cap=y===upper?lift.soffit:upper;
+      // The three sides of the lift core share the landing outline.
+      bay(lift.edge,lift.back,far,lift.back,y,cap,true);
+      bay(lift.edge,rear,lift.edge,lift.back,y,cap,true);
+      bay(far,lift.back,far,rear,y,cap,true);
+      for(const e of shore)bay(e.x,e.z,e.X,e.Z,y,lid,false,e.north);
+      for(const side of [-1,1]){
+        const at=q=>side<0?-12-q:q,h=at(hall),f=at(far);
+        // Leave the lobby side open. The outer ice wraps the south
+        // corner of the east well up to the underside of the terrace.
+        bay(f,side>0?rear:front,f,side>0?front:rear,y,cap);
+        if(side<0){
+          bay(f,rear,h,rear,y,cap);
+          bay(h,front,f,front,y,cap);
+        }else{
+          bay(h,rear,lift.edge,rear,y,cap);
+          bay(f,front,lift.wellEdge,front,y,cap,true);
+          bay(lift.wellEdge,front,h,front,y,cap);
+        }
       }
     }
-    const g=M.merge(...parts);g.castShadow=false;g.fogPierce=.68;
-    add(root,pack(g));
+    // The outer corners and suite returns flare into the roof like
+    // the buttresses of the vault. Keep their toes on the wall line.
+    const spur=(x,z,y,lid,r,side=0)=>{
+      let last;
+      const n=lite?9:17;
+      for(let j=0;j<=10;j++){
+        const t=j/10,h=y-.1+(lid-y+.22)*t,row=[];
+        for(let i=0;i<n;i++){
+          const a=i*tau/n+.073*j;
+          const w=(.26+r*(.08*sin(4*a+j)+.24*rng()+.27*t+3.48*t**3))*(1+.16*cos(3*a+z));
+          let X=x+w*cos(a),Z=z+w*sin(a);
+          if(side){
+            // Keep the public flare, folding the inside back into the
+            // two 15 cm skins before it can pierce the salon linings.
+            const inset=Math.max(0,(side*(X-x)+.45+12-abs(Z))*.5-.12);
+            X-=side*inset;Z+=Math.sign(z)*inset;
+          }
+          row.push(ice(rock,X,h+.28*sin(i+j)*sin(t*PI),Z));
+          if(last){
+            const k=(i+n-1)%n;
+            if(i){cut(rock,last[k],row[k],row[i],blues[2]);cut(rock,last[k],row[i],last[i],blues[3]);}
+          }
+        }
+        if(last){cut(rock,last[n-1],row[n-1],row[0],blues[2]);cut(rock,last[n-1],row[0],last[0],blues[3]);}
+        last=row;
+      }
+    };
+    for(const y of [upper,lower]){
+      const lid=y===upper?top:lift.slab;
+      for(const e of shore){
+        if(e.north || e.len<8)continue;
+        spur(e.x,e.z,y,lid,.72);
+      }
+      if(y===upper)for(const q of BL.pokerBasement.suites)if(q.dx)for(const z of [-11.86,11.86])spur(q.door+q.sign*.45,z,y,lid,.91,q.sign);
+    }
+    // Carry the full outer contour around both landings, including
+    // the lift pit. The old shortcut along the hall left the underside
+    // of each rectangular landing exposed outside the iceberg.
+    const skirt=shore.slice();
+    for(const path of [[[-12-hall,front],[-12-far,front],[-12-far,rear],[-12-hall,rear]],
+      [[hall,rear],[lift.edge,rear],[lift.edge,lift.back],[far,lift.back],[far,rear],[far,front],[hall,front]]]){
+      for(let i=1;i<path.length;i++){
+        const [x,z]=path[i-1],[X,Z]=path[i];
+        skirt.push({x,z,X,Z});
+      }
+    }
+    // At the landings, taper each wing back to the main keel before
+    // turning in towards the window. Sharing the edge samples all the
+    // way round keeps every corner closed even at grazing angles.
+    const heel=(x,z)=>{
+      const wave=sin(.52*x+.72*z)+.52*sin(1.49*z-x);
+      const wing=Math.max(0,abs(x+6)-hall-6),u=x-Math.sign(x+6)*wing;
+      const v=Math.max(rear,z),k=Math.max(abs(u+6)/10,abs(v)/14);
+      return [ice(rock,x,lower+.15,z),
+        ice(rock,x+.048*(x+6)+.42*wave,lower-1.38-.55*wave,z*1.05-.57*wave),
+        ice(rock,-6+.96*(x+6)+.91*wave,lower-3.76-.89*wave,z*.96),
+        ice(rock,-6+.79*(x+6),lower-5.7-1.27*wave,z*.84+.77*wave),
+        ice(rock,-6+(u+6)*.67,lower-7.34-.94*sin(.61*u+.52*v),v*.67),
+        ice(rock,-6+(u+6)/k,lower-.54,v/k)];
+    };
+    for(const e of skirt){
+      const dx=e.X-e.x,dz=e.Z-e.z,n=Math.ceil(Math.hypot(dx,dz)/(lite?2.6:1.04));
+      let last=heel(e.x,e.z);
+      for(let i=1;i<=n;i++){
+        const row=heel(e.x+dx*i/n,e.z+dz*i/n);
+        for(let j=1;j<row.length;j++){
+          cutBack(last[j-1],row[j],last[j]);
+          cutBack(last[j-1],row[j-1],row[j]);
+        }
+        last=row;
+      }
+    }
+    // Round off exposed corners with broken vertical folds and cover
+    // the floor seams from outside. Leave the two flight paths clear.
+    for(const e of skirt){
+      if(Math.max(abs(e.x+6),abs(e.X+6))<=hall+6)continue;
+      const dx=e.X-e.x,dz=e.Z-e.z,len=Math.hypot(dx,dz),n=Math.ceil(len/(lite?2:1));
+      for(const y of [lower,upper,lift.soffit]){
+        let prev;
+        for(let i=0;i<=n;i++){
+          const u=i/n,x=e.x+dx*u,z=e.z+dz*u,chip=sin(x*4+z*3+y),fold=cos(.8*x+z*.63);
+          const r=1.66+.32*chip+.44*fold;
+          const row=[[-1.14-.35*chip,0],[-.78+.31*fold,r*.72],[-.25+.22*chip,r],
+            [y===lift.soffit?.12:.68+.21*fold,0]].map(([h,d])=>ice(rock,x+d*dz/len,y+h,z-d*dx/len));
+          if(prev)for(let j=1;j<row.length;j++){
+            cutBack(prev[j-1],prev[j],row[j]);cutBack(prev[j-1],row[j],row[j-1]);
+          }
+          prev=row;
+        }
+      }
+      if(abs(e.x+6)<far+6-.01 && e.z!==lift.back)continue;
+      const m=lite?8:14;
+      let last;
+      for(let j=0;j<=23;j++){
+        const t=j/23,row=[];
+        for(let i=0;i<m;i++){
+          const a=tau*i/m+.13*sin(j),r=(1.55+.42*cos(3*a+j*.54)+.54*sin(j*.53+e.x)+rng()*.39)*sin(PI*t)**.33;
+          const dx=e.x===far && e.z===front ? .68+.64*cos(a) : cos(a);
+          row.push(ice(rock,e.x+r*dx,lower-2.7+t*(lift.soffit-lower+2.68),e.z+r*sin(a)));
+        }
+        if(last)for(let i=0;i<m;i++){
+          const k=(i+1)%m;
+          cutBack(last[i],row[i],row[k]);cutBack(last[i],row[k],last[k]);
+        }
+        last=row;
+      }
+    }
+    // Project the same grain across the rock and the thinner viewing ice.
+    pane.glassOpacity=.57;pane.glassGrazing=.18;
+    const windows=layered(pane,lite);
+    if(windows.imageSurface){
+      windows.imageSurface.atlasMin=[-60,-29,-81];windows.imageSurface.atlasMax=[55,1,46];
+    }
+    return {wall:galleryIce(rock,lite),windows,walls};
+  };
+  const lightWalls=M.cached(()=>carveGallery(true)),fullWalls=M.cached(()=>carveGallery(false));
+  const galleryWalls=lite=>lite?lightWalls():fullWalls();
+  // Seen down through the vault floor, the same cuts are backed by deep
+  // blue ice so that this view need not draw the rooms and their contents.
+  const galleryExterior=(root,lite)=>{
+    const {wall,windows}=galleryWalls(lite);
+    add(root,wall);
+    add(root,{...windows,glassOpacity:0,glassGrazing:0});
+  };
+  // Cast a stepped ice socket around each real package shaft. Leave
+  // the middle open so the active column can still rise through the ice.
+  const socket=()=>{
+    const pieces=[],y=footY;
+    for(const [drop,w,h,color] of [[.08,.28,.18,iron],[.19,.24,.06,iceBlue],[.3,.17,.16,"#25516a"],[.41,.12,.065,iceBlue]]){
+      for(const k of [-1,1]){
+        pieces.push(slab(k*(.84+w/2),y-drop,0,w,h,1.96+2*w,color,.025,.8),
+          slab(0,y-drop,k*(.98+w/2),1.68,h,w,color,.025,.8));
+      }
+    }
+    const g=M.merge(...pieces);g.castShadow=false;
+    return pack(g);
   };
   const submergedStack=(parent,x,z)=>{
     const {tier,grid}=BL.pokerIceChain,top=collar-2*tier;
@@ -1257,7 +1503,7 @@
       n.scale.x=side?d:w;faces.push(n);
     }
     const foot=add(node,pack(M.merge(slab(0,-.104,0,w+.16,.208,d+.16,iron,.043),
-      slab(0,-.064,0,w+.19,.045,d+.19,edge,.012,.8),slab(0,-.227,0,w-.13,.046,d-.13,iceBlue,.012,.86))));
+      slab(0,-.064,0,w+.19,.045,d+.19,iceBlue,.012,.8),slab(0,-.227,0,w-.13,.046,d-.13,iceBlue,.012,.86))));
     let count=-1,last=-1,surface;
     const row=47;
     const resize=n=>{
@@ -1300,13 +1546,13 @@
           c.fillStyle="#c5f5ff";c.fillRect(u+1,v+2,38,1);
         }
         for(const u of [13,107]){
-          c.fillStyle="#8f4825";c.fillRect(u-5,y,10,row);
-          c.fillStyle="#ea9e40";c.fillRect(u-4,y,8,row);
-          c.fillStyle="#ffe39b";c.fillRect(u-3,y,2,row);
-          c.fillStyle="#643319";c.fillRect(u-5,y+19,10,10);
-          c.fillStyle="#ffcc65";c.fillRect(u-3,y+21,6,6);
+          c.fillStyle="#154059";c.fillRect(u-5,y,10,row);
+          c.fillStyle="#69b9db";c.fillRect(u-4,y,8,row);
+          c.fillStyle="#c5f5ff";c.fillRect(u-3,y,2,row);
+          c.fillStyle="#16456a";c.fillRect(u-5,y+19,10,10);
+          c.fillStyle="#91d9ee";c.fillRect(u-3,y+21,6,6);
         }
-        c.fillStyle="#e4aa5b";c.fillRect(19,y+11,82,26);
+        c.fillStyle="#84badd";c.fillRect(19,y+11,82,26);
         c.fillStyle="#071d30";c.fillRect(21,y+13,78,22);
         c.fillStyle="#ddfbff";c.fillText(String(height-i),60,y+30,68);
       }
@@ -1315,7 +1561,7 @@
     return {node,stamp};
   };
   const drawBanks=(hall,lite,rng,times)=>{
-    const racks=[],submerged=S.createNode();
+    const racks=[],submerged=S.createNode(),mount=socket();
     const {shipment,tier}=BL.pokerIceChain;
     const plateWidth=2.24,base=freeze(slab(0,0,0,plateWidth,plinth,2.42,"#305780",.12,.48),lite);
     const shelves=M.geometry();
@@ -1330,6 +1576,7 @@
     let frame;
     for(const {x,z,yaw,rank,c,s} of bays){
       const root=add(hall,null,x,0,z,yaw),deepRoot=add(submerged,null,x,0,z,yaw);
+      add(deepRoot,mount);
       const items=[];
       add(root,base,0,plinth/2,0);
       // The name and the summary are a single inclined instrument. Its
@@ -1569,8 +1816,9 @@
     }
     parts.push(slab(pickX,deck+.015,pickZ-pitch/2-.06,1.99,.202,.105,iron,.031));
     for(const side of [-1,1])parts.push(slab(pickX+side*.588,deck+.049,pickZ-pitch/2-.01,.265,.139,.06,bronze,.019));
-    add(rail,pack(M.merge(...parts)));
+    const bed=add(rail,pack(M.merge(...parts)));
     const carriage=add(rail,pack(M.merge(...shoes)));
+    bed.trackFrame=carriage.trackFrame=true;
     return (parcel,age)=>{
       // The shoes ride with the load, then retract into the guides before
       // the empty carriage returns. A blocked hatch also holds the shoes.
@@ -1777,18 +2025,21 @@
   function* build(root,lite,slice){
     const rng=BL.math.mulberry32(20090103);
     const collision=BL.solidProps.create();
-    cavern(root,lite,rng,collision);
+    const vista=S.createNode(),underside=S.createNode();
+    cavern(vista,lite,rng,collision);
     yield* BL.buildTasks.pause(slice);
     const {plaque,seal}=genesis(root,lite,rng,collision);
-    floor(root,lite,rng);
+    floor(root,lite,rng,underside);
     yield* BL.buildTasks.pause(slice);
     const times=archiveTimes(),{racks,label,controls,submerged}=drawBanks(root,lite,rng,times);
-    // These shapes only belong to the sightline from the upstairs windows.
-    galleryExterior(submerged);
-    S.addChild(root,submerged);
+    // The gallery shell is a stand-in seen through the vault floor.
+    // The numbered stacks themselves also belong to the aquarium view.
+    const shell=add(root,null);
+    galleryExterior(shell,lite);
+    S.addChild(submerged,underside);
     const hoist=crane(root,lite,racks[0]);
     yield* BL.buildTasks.pause(slice);
-    const turnMural=mural(root,lite,collision);
+    const turnMural=mural(vista,lite,collision);
     const illuminate=lanterns(root,lite,rng);
     // A rising Ooga can also meet the signs and the crane crossbar.
     const header=box(0,4.12,-.56,11.82,1.19,.34,iron);
@@ -1801,8 +2052,8 @@
     const update=(dt,t,calm,chain,audio,fx,shards,eye)=>{
       times.update(chain,root.visible && eye.z< -28);
       label(chain);hoist(chain,audio,fx,shards);
+      if(vista.visible)turnMural(t,calm,eye);
       if(!root.visible)return;
-      turnMural(t,calm,eye);
       inspect(dt,calm);illuminate(t,calm);
       const d=Math.hypot(eye.x,eye.z-originZ-3.25);
       if(d<5 && !ring){audio.cue("origin",0,originZ+3.25);ring=true;}
@@ -1811,7 +2062,7 @@
         next=t+17+11*rng();audio.cue(eye.z< -55?"song":"creak",eye.x+6,eye.z-4);
       }
     };
-    return {plaque,seal,racks,submerged,controls,label,update,dispose:times.dispose,
+    return {plaque,seal,racks,submerged,shell,vista,underside,controls,label,update,dispose:times.dispose,
       inspect(chain,action){return directoryBoard(chain,racks[action.rack],action.level||0,times);},
       ceilingAt(x,z,r){
         return Math.min(BL.pokerTreasury.headroom(x,z,r),collision.ceilingAt(x,z,.15,r));
@@ -1822,5 +2073,5 @@
       },
       get deliveryTime(){return hoist.deliveryTime;}};
   }
-  BL.pokerGlacier=Object.freeze({build,archiveTimes,layered,windows,baseWindows,windowZ,streamHalf,hatchNear,hatchFar,onHatch,route,conveyor,pressZ,slots,columnSize,pitch,depthY,freezeAt,departTime,lowerTime,gripTime,landTime,resetTime,solids,crossesBank,light,near});
+  BL.pokerGlacier=Object.freeze({build,archiveTimes,layered,galleryIce,galleryWalls,galleryRoof,windows,baseWindows,panes,lowerCuts,footY,windowZ,streamHalf,hatchNear,hatchFar,onHatch,route,conveyor,lowerPress,pressZ,slots,columnSize,pitch,depthY,freezeAt,departTime,lowerTime,gripTime,landTime,resetTime,solids,crossesBank,light,near});
 })();

@@ -115,7 +115,8 @@ export const HAND_GAP_MS = RULES.PACES[0] * 1000, FIRST_DEAL_MS = 2000, AWAY_MS 
 // now and then a tank on a big spot. Every range ends inside ACTION_MS, so no NPC ever times out.
 const THINK_EASY = [400, 1200], THINK_CALL = [800, 2000], THINK_BIG = [1600, 4000], TANK = [4000, 5800], TANK_CHANCE = 0.08;
 const ACTIONS = new Set(["fold", "check", "call", "raise"]);
-const allVenues=Object.freeze([...VENUES,...privateVenues,"hr-p1","hr-p2","hr-p3","hr-p4"]);
+// Keep the four high roller tables at their existing wire indices.
+const allVenues=Object.freeze([...VENUES,...privateVenues.slice(0,4),"hr-p1","hr-p2","hr-p3","hr-p4",...privateVenues.slice(4)]);
 /** The action clocks a table's host may choose, seconds; the default is ACTION_MS's. */
 export const ACT_CHOICES = Object.freeze([10, 15, 20, 30, 45]);
 const ACT_DEFAULT = ACTION_MS / 1000;
@@ -158,6 +159,9 @@ const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", 
 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, allVenues.indexOf(venue));
+  // Suites open with all eight places free. Keep the common snapshot layout
+  // so saved hands and the public and high roller tables retain their indices.
+  const suite = privateVenues.includes(venue), limit = suite ? RULES.SUITE_SEATS : SEATS;
   // With racks: chips of a person's own that do not fit on the felt under TABLE_MAX wait beside it (poker-rules.js).
   const high = venue?.startsWith("hr-p"), blinds = high ? RULES.HIGH_BLINDS : RULES.BLINDS;
   const defaultStack = high ? RULES.HIGH_STACKS[0] : BUY_IN;
@@ -165,7 +169,7 @@ const create = (now, env, name = "") => {
   // A high roller table's NPCs play from its own memory of everyone at it (poker-mind.js); the others keep the rules' own.
   const mind = high ? MIND.create() : null;
   if (mind) rules.watch(mind.hear);
-  CARRY.preseat(rules, index);
+  if (!suite) CARRY.preseat(rules, index);
   if(high){
     rules.setStack(defaultStack);rules.setBlinds(...blinds[0]);
     for(const p of rules.snapshot().seats)if(p?.bot)rules.rebuy(p.id,defaultStack);
@@ -301,10 +305,10 @@ const create = (now, env, name = "") => {
     while (displaced.length) {
       const npc = displaced.shift(), seats = rules.snapshot(null).seats;
       if (npc.stack <= 0) { fewer = true; continue; }
-      let at = seats.findIndex((x, k) => !x && !asked(k));
+      let at = seats.findIndex((x, k) => k < limit && !x && !asked(k));
       if (at < 0) {
         let low = -1;
-        for (let k = 0; k < seats.length; k++) if (seats[k] && seats[k].bot && (low < 0 || chipsOf(seats[k]) < chipsOf(seats[low]))) low = k;
+        for (let k = 0; k < limit; k++) if (seats[k] && seats[k].bot && (low < 0 || chipsOf(seats[k]) < chipsOf(seats[low]))) low = k;
         fewer = true;
         if (low < 0 || chipsOf(seats[low]) >= npc.stack) continue;
         rules.leave(seats[low].id); at = low;
@@ -320,7 +324,7 @@ const create = (now, env, name = "") => {
   const moveSeat = (q, now) => {
     const to = q.moveTo, from = seatOf(q);
     q.moveTo = -1;
-    if (from < 0 || to < 0 || to === from || rules.playing || resultShown() || q.movedAt && now - q.movedAt < MOVE_MS) return false;
+    if (from < 0 || to < 0 || to >= limit || to === from || rules.playing || resultShown() || q.movedAt && now - q.movedAt < MOVE_MS) return false;
     const there = rules.snapshot(null).seats[to];
     if (there && !there.bot || claimant(to, q)) return false;
     const npc = there ? { stack: chipsOf(there), style: there.style } : null;
@@ -332,6 +336,7 @@ const create = (now, env, name = "") => {
   };
   const sitDown = (q, wanted, now) => {
     const seats = rules.snapshot(null).seats;
+    if (wanted >= limit) { q.pending = NONE; return false; }
     let at = wanted >= 0 && !seats[wanted] ? wanted : -1;
     // A chair asked for is the only one given: nobody is ever put in another (an NPC's is given up between hands).
     const look = !!q.look, only = wanted >= 0;
@@ -339,8 +344,8 @@ const create = (now, env, name = "") => {
     if (at < 0 && only && seats[wanted] && !seats[wanted].bot) { q.pending = NONE; return false; }
     // A chair an NPC holds is given up to a person who asks for it, or when none was asked for and no chair is free.
     if (at < 0 && wanted >= 0 && seats[wanted] && seats[wanted].bot && idle(seats[wanted])) { displace(seats[wanted]); at = wanted; }
-    if (at < 0 && !only) at = seats.findIndex((s, k) => !s && !claimant(k, q));
-    if (at < 0 && !only) { const bot = seats.findIndex((s, k) => s && s.bot && !claimant(k, q)); if (bot >= 0 && CARRY.freeSeat(rules, bot)) at = bot; }
+    if (at < 0 && !only) at = seats.findIndex((s, k) => k < limit && !s && !claimant(k, q));
+    if (at < 0 && !only) { const bot = seats.findIndex((s, k) => k < limit && s && s.bot && !claimant(k, q)); if (bot >= 0 && CARRY.freeSeat(rules, bot)) at = bot; }
     if (at < 0) return false;
     rules.join(q.seatId, label(at), false, at, undefined, 0, "post");
     rules.sitOut(q.seatId);
@@ -425,9 +430,11 @@ const create = (now, env, name = "") => {
       if (setup.reset) {
         setup.reset = false;
         const list = CARRY.npcSeats[index % CARRY.npcSeats.length];
-        rules.snapshot(null).seats.forEach((s, k) => { if (s && s.bot && (!list.includes(k) || s.stack + (s.rack || 0) !== BUY_IN)) rules.leave(s.id); });
+        rules.snapshot(null).seats.forEach((s, k) => { if (s && s.bot && (suite || !list.includes(k) || s.stack + (s.rack || 0) !== BUY_IN)) rules.leave(s.id); });
       }
-      displaced.length = 0; CARRY.preseat(rules, index); return;
+      displaced.length = 0;
+      if (!suite) CARRY.preseat(rules, index);
+      return;
     }
     // NPCs past the count leave; more sit down only as the host asks for them (`applied`), so the chair of a player who has
     // left stays open for the next player. The count is then those seated.
@@ -435,7 +442,7 @@ const create = (now, env, name = "") => {
     const bots = () => rules.snapshot(null).seats.filter((x) => x && x.bot).length + displaced.length;
     // (those waiting to sit go first: none of them is at the table to remove)
     for (let n = bots(); n > setup.bots; n--) if (displaced.length) displaced.pop(); else if (!CARRY.removeBot(rules, index)) break;
-    if (asked && bots() < setup.bots) CARRY.addBots(rules, index, setup.bots - bots(), setup.stack);
+    if (asked && bots() < setup.bots) CARRY.addBots(rules, index, setup.bots - bots(), setup.stack, limit);
     setup.bots = setup.applied = bots();
   };
   const standUp = (q) => {
@@ -708,7 +715,7 @@ const create = (now, env, name = "") => {
     /** A page's message, read by `parse`; true when the table's state should go out now. */
     message(p, m, at) {
       const q = p.watcher ? null : people.get(p.id);
-      if (!q) return false;
+      if (!q || (m.t === "sit" || m.t === "move") && m.seat >= limit) return false;
       const seated = seatOf(q) >= 0;
       if (m.t === "balance") { job("read", q); return false; }
       if (m.t === "style") { const changed = q.style !== m.style; q.style = m.style; return changed && seated; }
@@ -717,7 +724,7 @@ const create = (now, env, name = "") => {
         // (never more NPCs than the chairs nobody sits in: the same count asked for again asks for nobody new)
         setup.blinds = m.blinds; setup.act = m.act; setup.stack = m.stack;
         if (m.pace !== undefined) setup.pace = m.pace;
-        setup.bots = Math.min(m.bots, rules.snapshot(null).seats.filter((x) => !x || x.bot).length);
+        setup.bots = Math.min(m.bots, rules.snapshot(null).seats.filter((x, k) => k < limit && (!x || x.bot)).length);
         if (setup.awaiting && !rules.playing) {
           q.plan = "post"; rules.setStack(setup.stack);
           if (q.want || draw(q, 0)) { setup.opening = true; return true; }

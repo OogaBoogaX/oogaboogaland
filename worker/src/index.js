@@ -63,6 +63,7 @@ const handleRoom = async (request, env, ctx) => {
     inspectEdge(env, ctx, "limited", found.player, { which: "room" });
     return text("Too many reconnects", 429);
   }
+  // The island orders upgrades by account and forwards aquarium upgrades intact.
   return env.ROOM.getByName(ROOM_NAME).fetch(asPlayer(request, found,
     env.EQUIPMENT_ENABLED === "1" ? { "x-player-equipment-session": found.session.token_hash } : null));
 };
@@ -117,7 +118,9 @@ const handleVoice = async (request, env, url, ctx) => {
   if (body === null) return text("Too large", 413);
   const headers = new Headers({ "content-type": "application/json", "x-player-id": String(found.player.id) });
   headers.set("x-room-token", request.headers.get("x-room-token") || "");
-  return env.ROOM.getByName(ROOM_NAME).fetch(new Request(new URL(`/voice/${op}`, url), { method: "POST", headers, body }));
+  // Keep delayed cleanup on the issuing object. It verifies the entire token against the signed-in player.
+  const aquarium = headers.get("x-room-token").startsWith("aquarium:");
+  return env.ROOM.getByName(aquarium ? "emberden-aquarium" : ROOM_NAME).fetch(new Request(new URL(`/voice/${op}`, url), { method: "POST", headers, body }));
 };
 
 export default {

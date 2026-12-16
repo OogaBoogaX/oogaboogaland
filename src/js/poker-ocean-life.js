@@ -133,7 +133,26 @@
     }
     return {body:pack(p),fin:pack(fin)};
   };
-  const buildSteps=function* (add,root,lite,slice){
+  // Keep one articulated whale in the bay even before the reef streams in.
+  const buildCrossing=(root,lite)=>{
+    const hide=skin(lite),whale=BL.pokerBlueWhale;
+    const leviathan=whale.build(root,hide,6.3);
+    // Fold the pectorals back to cruise through the channel between the glass and caldera.
+    leviathan.fins[0].rotation.y=.91;leviathan.fins[1].rotation.y=-.91;
+    leviathan.tail.scale.z=.59;
+    leviathan.body.visible=false;
+    const update=(t,tide,calm)=>{
+      leviathan.body.visible=tide>=0 && tide<141;
+      if(leviathan.body.visible){
+        const phase=calm?60:tide,p=leviathan.body.position;
+        p.x=-6+(phase-70)*2.15;p.y=-11.5+.42*Math.sin(t*.13);p.z=60;
+        whale.pose(leviathan,t*.46,0,.014*Math.cos(.13*t),.035,0,.7,calm);
+      }
+    };
+    return {hide,leviathan,update};
+  };
+  const buildSteps=function* (add,root,lite,slice,crossing){
+    const {channelY,crabLedges}=BL.pokerOceanModels;
     const shoal=[],species=["dolphin","hammerhead","turtle","squid","crab","seahorse"];
     for(const kind of species){
       const m=specimen(kind),n=lite?1:kind==="hammerhead"?5:kind==="squid"?2:4;
@@ -145,8 +164,7 @@
       }
       yield* BL.buildTasks.pause(slice);
     }
-    const hide=skin(lite),whale=BL.pokerBlueWhale;
-    const leviathan=whale.build(root,hide,6.3);
+    const {hide,leviathan}=crossing,whale=BL.pokerBlueWhale;
     // The west channel is deep enough for a pair to round the ends of the
     // reef. Their headings follow the tangent, even on the return pass.
     const pod=[whale.build(root,hide,1.33),whale.build(root,hide,.71)];
@@ -155,14 +173,11 @@
     const visitorBody=add(giant.body.geometry,0,0,0,-pi/2,2.51,2.51);
     visitorBody.scale.y=2.51;
     const arms=S.createNode({geometry:giant.fin.geometry});S.addChild(visitorBody,arms);
-    // Fold the pectorals back to cruise through the channel between the glass and caldera.
-    leviathan.fins[0].rotation.y=.91;leviathan.fins[1].rotation.y=-.91;
-    leviathan.tail.scale.z=.59;
-    leviathan.body.visible=false;
-    const update=(t,phase,calm,visitor)=>{
+    const update=(t,calm,visitor)=>{
+      const pass=leviathan.body.visible;
       for(let i=0;i<pod.length;i++){
         const w=pod[i],pos=w.body.position,a=t*tau/96-i*.38;
-        pos.x=-54+(10+3*i)*Math.cos(a);pos.z=(21-i*3)*Math.sin(a);
+        pos.x=-54+(10+3*i)*Math.cos(a);pos.z=10+(21-i*3)*Math.sin(a);
         pos.y=-9.85+2.36*i+.76*Math.sin(a*2);
         whale.pose(w,t*.92+i,Math.atan2(-(21-i*3)*Math.cos(a),-(10+3*i)*Math.sin(a)),
           .058*Math.cos(2*a),.087*Math.cos(a),0,.77,calm);
@@ -172,17 +187,12 @@
       const passTime=t%240;
       visitorBody.visible=!calm && passTime<60;
       if(visitorBody.visible){
-        visitorBody.position.x=35+1.3*Math.sin(passTime*.19)+.24*Math.max(0,12-passTime)**2;
-        visitorBody.position.y=-8.3+1.52*Math.sin(passTime*.33);
         visitorBody.position.z=passTime*1.24-36;
+        // Round the east landing before turning towards the suite.
+        const u=BL.math.clamp((-visitorBody.position.z-7)/12,0,1);
+        visitorBody.position.x=35+1.3*Math.sin(passTime*.19)+21*u*u*(3-2*u)+.24*Math.max(0,12-passTime)**2;
+        visitorBody.position.y=-8.3+1.52*Math.sin(passTime*.33);
         arms.rotation.z=.119*Math.sin(passTime*1.7);
-      }
-      // At 2.15 m/s about a minute passes between the eye and the flukes.
-      const p=leviathan.body.position,pass=phase>=0 && phase<141;
-      leviathan.body.visible=pass;
-      if(pass){
-        p.x=-6+(phase-70)*2.15;p.y=-16+1.36*Math.sin(t*.13);p.z=64.7;
-        BL.pokerBlueWhale.pose(leviathan,t*.46,0,.014*Math.cos(.13*t),.035,0,.81,calm);
       }
       for(let i=0;i<shoal.length;i++){
         const {kind,j,body,fin}=shoal[i],p=body.position,r=body.rotation,a=t*.054+j*.12;
@@ -190,16 +200,18 @@
           p.x=-10+2.6*j;p.y=-12.8+.48*Math.sin(t+j);p.z=48.2+j*.53;r.y=j%2?0:pi;
           fin.rotation.x=.41*Math.sin(7*t+j);
         }else if(kind==="crab"){
-          p.x=15+j*4+.8*Math.sin(.4*t+j);p.z=50.5+j*.86;
+          const ledge=crabLedges[j];
+          p.x=ledge[0]+.8*Math.sin(.4*t+j);p.z=ledge[1];
           p.y=-27.5;r.y=j%2?0:pi;
           fin.rotation.z=.107*Math.cos(2.1*t+j);
         }else{
           const dolphin=kind==="dolphin",shark=kind==="hammerhead",squid=kind==="squid";
           const w=shark?.047:dolphin?.082:.032,u=t*w+j*.42+.09*Math.sin(a+j)+(shark?1.3:squid?.7:0);
           const reach=shark?30-12*visitor:30,x=reach*Math.sin(u),z=3.3*Math.cos(u);
-          p.x=-6+x;p.z=(shark?56:squid?58:dolphin?52:51)+z+.29*j;
-          p.y=(dolphin?-6.7:shark?-18.3:squid?-29.5:-11.1)+1.46*Math.sin(2*a+j)+
+          p.x=-6+x;p.z=(shark?53:squid?52:dolphin?52:51)+z+.29*j;
+          p.y=(dolphin?-6.7:shark?-17.8:squid?-18.4:-11.1)+1.46*Math.sin(2*a+j)+
             1.25*Math.sin(3*u+j*1.7)+(pass?1.7:0);
+          p.y=channelY(p.y,p.z);
           r.y=Math.atan2(3.3*Math.sin(u),reach*Math.cos(u));
           r.z=.092*Math.cos(a*2+j);
           const stroke=Math.sin(t*(dolphin?3.62:shark?2.53:1.24)+j);
@@ -211,5 +223,5 @@
     };
     return {update,leviathan,shoal,sharks,pod,visitorBody};
   };
-  BL.pokerOceanLife=Object.freeze({buildSteps});
+  BL.pokerOceanLife=Object.freeze({buildCrossing,buildSteps});
 })();

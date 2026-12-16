@@ -80,7 +80,7 @@ export const checkCharacter = (text, handle, login) => {
 
 const tellRoom = (env, changes) => {
   if (!changes.length || !env.ROOM) return Promise.resolve();
-  return Promise.resolve().then(() => env.ROOM.getByName("island").charactersPublished(changes)).catch(() => {});
+  return Promise.allSettled(["island", "emberden-aquarium"].map(async name => env.ROOM.getByName(name).charactersPublished(changes)));
 };
 
 // Every published character of an account back to the island's own copy (a repository gone, private or no longer theirs).

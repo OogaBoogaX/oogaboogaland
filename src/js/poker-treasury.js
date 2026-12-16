@@ -144,6 +144,63 @@
       }
     }
   };
+  const iceFoot=(bottom,outer,surface,lite)=>{
+    const {z1}=bounds;
+    // Carry the ice down outside the north glass. Draw the flanks in
+    // towards the foot, keeping the first bank of epochs under the shelf.
+    const {footY,lowerCuts}=BL.pokerGlacier,front=BL.pokerGalleryLifts.rear;
+    const {centerX,centerZ}=BL.pokerTreasuryLayout.deck;
+    const rim=outer.map(([x,z])=>[centerX+(x-centerX)*.946,
+      z>centerZ?z+(front-z1)*(z-centerZ)/(z1-centerZ):centerZ+(z-centerZ)*.94]);
+    surface(bottom,rim,footY,false);
+    const rock=M.geometry(),random=BL.math.mulberry32(86121);
+    const point=(x,y,z)=>M.pushVert(rock,x,y,z);
+    const facet=(a,b,c,k)=>{
+      const tone=k===0?"#3c739b":k===1?"#659dbe":"#98d8ee";
+      M.face(rock,[a,b,c],BL.math.hexToRgb(tone),{emissive:.54});
+    };
+    const join=(a,b)=>{
+      for(let i=1;i<a.length;i++){
+        const k=Math.floor(3*random());
+        facet(a[i-1],b[i-1],a[i],k);
+        facet(b[i-1],b[i],a[i],(k+1)%3);
+      }
+    };
+    let previous;
+    for(let i=0;i<outer.length;i++){
+      const [x,z]=outer[i],[u,v]=rim[i],t=.24+random()*.48;
+      const row=[point(x,baseY,z),point(x+(u-x)*.32,baseY+(footY-baseY)*t,z+(v-z)*.32),point(u,footY,v)];
+      if(previous)join(previous,row);
+      previous=row;
+    }
+    // The front edge joins the sloped ceiling at footY.
+    const [left,right,end]=lowerCuts.at(-1);
+    // Break the rectangular cut back to a scalloped rim. The top two
+    // courses stay clear of the glass. Let the lower lip curl under the
+    // corners of the opening, clear of the moving carriage.
+    const n=lite?8:17,axis=(left+right)/2;
+    const width=BL.pokerFloor.LOCK_WELL.half,stop=BL.pokerGlacier.hatchFar;
+    let last;
+    for(let i=0;i<=3*n;i++){
+      const side=i<n?-1:i>2*n?1:0;
+      const t=side?(side<0?i:3*n-i)/n:(i-n)/n;
+      const x=side?(side<0?left:right):left+t*(right-left);
+      const z=side?front+t*(end-front):end;
+      const bend=side?t**6:Math.abs(2*t-1)**6;
+      // End each return on the exact line of the gallery opening.
+      const seam=i===0 || i===3*n;
+      const inset=seam?0:.1+.22*random(),w=width+inset+.34*bend;
+      const u=axis+(side || 2*t-1)*w;
+      const v=side?front+t*(stop-inset-front)-.39*bend:stop-inset-.39*bend;
+      const fang=random()**2,drift=.12+.32*random();
+      const row=[point(u,baseY,v),point(u+(x-u)*(seam?0:drift),-1.4-.68*random(),v+(z-v)*drift),
+        point(u,seam?footY:-2.81-.21*random(),v),point(u+(x-u)*.28,seam?footY:footY-.09-.66*fang,v+(z-v)*.28),
+        point(x,footY,z)];
+      if(last)join(row,last);
+      last=row;
+    }
+    return BL.pokerGlacier.galleryIce(rock,lite);
+  };
   const buildSteps=function* (renderer){
     const lite=renderer.kind==="canvas2d",root=S.createNode(),slice={budget:BL.buildTasks.SLICE_MS,until:0,work:0};
     const furnishings=S.createNode();
@@ -182,7 +239,7 @@
     // Both contours are monotone in z. Fill from one edge to the other
     // in strips, leaving the carved field intact on the upper surface.
     const surface=(g,ring,y,up,carved=false)=>{
-      const wells=g===base?BL.pokerGlacier.baseWindows:g===floor?BL.pokerGlacier.windows:[];
+      const wells=g===base?BL.pokerGlacier.baseWindows:g===floor?BL.pokerGlacier.windows:g===bottom?BL.pokerGlacier.lowerCuts:[];
       const levels=[...new Set(ring.map(p=>p[1]).concat(wells.flatMap(w=>w.slice(2))))].sort((a,b)=>a-b);
       const strip=(z,w,l,r,u,v)=>{
         const n=lite?Math.ceil(Math.max(r-l,v-u)/4):1;
@@ -226,15 +283,22 @@
     };
     // Sort the ice beneath the bandstand behind its low apron in Canvas.
     // A separate batch keeps the bias off the ceiling and the main deck.
-    const floor=M.geometry(),lid=M.geometry(),base=M.geometry(),bay=lite?M.geometry():lid;
+    const floor=M.geometry(),lid=M.geometry(),base=M.geometry(),bottom=M.geometry(),bay=lite?M.geometry():lid;
     carveDeck(lid,body,bay);surface(lid,outer,deck,true,true);surface(lid,inner,ceiling,false);
     surface(floor,inner,0,true);
     const j=z1-thickness,h=doorHalf,edge=BL.pokerFloor.LOCK_WELL.half;
     for(const [a,b] of [[-h,-edge],[edge,h]]){
       M.face(floor,[[a,0,j],[a,0,z1],[b,0,z1],[b,0,j]].map(v=>M.pushVert(floor,...v)),body);
     }
-    for(const face of floor.faces){face.color=BL.math.hexToRgb("#284e72");face.emissive=.53;}
-    node(BL.pokerGlacier.layered(floor,lite,true));surface(base,outer,baseY,false);
+    // Both faces use the same grain and window cuts. Only the upper
+    // face has a separate slot for the incoming transaction channel.
+    const frozen=g=>{
+      for(const face of g.faces){face.color=BL.math.hexToRgb("#284e72");face.emissive=.53;}
+      return BL.pokerGlacier.layered(g,lite,true);
+    };
+    node(frozen(floor));
+    const rock=iceFoot(bottom,outer,surface,lite);
+    surface(base,outer,baseY,false);
     finish(lid,[0,-1,0,deck]);finish(base,[0,1,0,-baseY]);
     if(lite)finish(bay,[0,-1,0,deck]).depthBias=1.3;
     // No radial end caps between panels. The two skins meet the lid and
@@ -355,6 +419,8 @@
     install(true);
     parent=furnishings;
     const glacier=yield* BL.pokerGlacier.build(furnishings,lite,slice);
+    glacier.underside.geometry=BL.pokerGlacier.galleryIce(bottom,lite);
+    S.addChild(glacier.underside,S.createNode({geometry:rock}));
     const medium={min:[0,0,0],max:[0,0,0],strength:0,grain};
     const iceAt=({x,y,z})=>{
       if(!root.visible || y>deck || y<baseY || !inside(x,z))return null;

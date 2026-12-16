@@ -125,8 +125,9 @@ export const pruneReviewNotices = (db) => db
   ? db.batch(["review_notices", "character_update_notices"].map((table) => db.prepare(`DELETE FROM ${table} WHERE created_at < ?1`).bind(Math.floor(Date.now() / 1000) - RETAIN)))
   : Promise.resolve();
 
-// The island's room tells the author's page now, if it is there; a page elsewhere reads it at its next look.
-export const pushNoticeToRoom = (env, player, notice) => env.ROOM.getByName("island").notifyReview(player, notice);
+// Only the room holding the author's socket delivers the receipt.
+export const pushNoticeToRoom = (env, player, notice) => Promise.allSettled(
+  ["island", "emberden-aquarium"].map(async name => env.ROOM.getByName(name).notifyReview(player, notice)));
 
 export const createWebhookHandler = (push = pushNoticeToRoom) => async (request, env) => {
   if (request.method !== "POST") return text("Method not allowed", 405, { allow: "POST" });

@@ -16,8 +16,13 @@
       event.adjustment = tier === 2 ? adjustment : 0;
       event.rehearsal = rehearsal;
       event.epoch = at; event.age = -Infinity; event.power = 0;
-      const name = ["New block", "Milestone block", "Difficulty adjustment", "Bitcoin halving"][tier];
-      caption = (rehearsal ? "Rehearsal  ·  " : "") + name + "  ·  " + height.toLocaleString("en-US");
+      // Ordinary blocks still drive the scene effects. Only special events
+      // and labelled debug rehearsals have a caption.
+      caption = "";
+      if (tier || rehearsal) {
+        const name = ["New block", "Milestone block", "Difficulty adjustment", "Bitcoin halving"][tier];
+        caption = (rehearsal ? "Rehearsal  ·  " : "") + name + "  ·  " + height.toLocaleString("en-US");
+      }
       tag.hidden = true;
       showing = false;
     };
@@ -48,7 +53,7 @@
       event.calm = reduced.matches;
       const light = ease(age / 3) * ease((30-age)/7);
       event.power = light * (event.calm ? .46 : .83 + .17*Math.cos((age-15)*.54));
-      const show = visible && age >= 0 && (age < 6 || event.rehearsal);
+      const show = visible && !!caption && age >= 0 && (age < 6 || event.rehearsal);
       if (show !== showing) {
         showing = show; tag.hidden = !show;
         if (show) { tag.textContent = caption; tag.dataset.tier = event.tier; }

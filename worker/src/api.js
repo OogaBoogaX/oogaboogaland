@@ -61,10 +61,10 @@ const me = async (request, env, ctx) => {
     catch { return json({ error: "account cleanup unavailable" }, 503, { "retry-after": "5" }); }
     await deletePlayer(env.DB, found.player.id);
     // The room's voice links are by account; one that cannot be reached now must not undo the deletion.
-    await Promise.resolve().then(() => env.ROOM.getByName("island").forgetVoiceLinks(found.player.id)).catch(() => {});
+    await Promise.allSettled(["island", "emberden-aquarium"].map(async name => env.ROOM.getByName(name).forgetVoiceLinks(found.player.id)));
     // Its hosted chat sockets from the island close; one that cannot be reached now must not undo the deletion.
     await revokeChats(env, { id: `ob_${found.player.id}` }, "deleted").catch(() => 0);
-    if (equipmentEnabled(env)) await Promise.resolve().then(() => env.ROOM.getByName("island").forgetEquipment(found.player.id)).catch(() => {});
+    if (equipmentEnabled(env)) await Promise.allSettled(["island", "emberden-aquarium"].map(async name => env.ROOM.getByName(name).forgetEquipment(found.player.id)));
     // Its chips at Ember Den's hosted tables (game-summaries.js): a table that fails is asked again, and one that still
     // cannot be reached sweeps the record itself within game-host.js's ACCOUNT_KEEP_MS.
     await forgetGameAccounts(env, found.player.id, undefined, false).catch(() => 0);

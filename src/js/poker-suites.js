@@ -2,14 +2,16 @@
 (() => {
   "use strict";
   const BL=window.BL;
-  const create=(basement,hud)=>{
+  const create=(basement,hud,returnToDoor,place)=>{
     const rooms=BL.pokerBasement.suites,net=BL.net,dialog=document.getElementById("den-suite");
     const title=dialog.querySelector("h3"),body=dialog.querySelector("[data-suite-body]"),status=dialog.querySelector("[role=status]");
     const views=rooms.map(()=>({available:true,revision:0,generation:0})),close=dialog.querySelector("[data-suite-close]");
     const linkPattern=/#suite=(\d+)-(\d+)-([A-Za-z0-9_-]{43})$/;
     let invitation=linkPattern.exec(location.hash);
+    // A deep link selects the approach. Access still comes from the lock.
+    let arrival=rooms.find(q=>q.place===place);
     if(invitation)history.replaceState(history.state,"",location.pathname+location.search);
-    let active=-1,live=null,atTable=false,lastState="",approaching=-1,nextRequest=0;
+    let inside=-1,active=-1,live=null,atTable=false,lastState="";
     const element=(tag,text,parent=body)=>{
       const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;
     };
@@ -69,7 +71,7 @@
       if(mine && cards(mine.cards))element("p","Your cards  "+cards(mine.cards));
       const row=element("div","");
       s.seats.forEach((p,i)=>{
-        if(!p && !mine && !live.asked)button("Sit "+(i+1),()=>act("seat",{seat:i,plan:"look"}),row);
+        if(!p && i<BL.pokerRules.SUITE_SEATS && !mine && !live.asked)button("Sit "+(i+1),()=>act("seat",{seat:i,plan:"look"}),row);
         else if(p)element("span",(s.turn===i?"▶ ":"")+p.name+" · "+p.stack+(p.folded?" folded":""),row);
       });
       if(live.asked)element("p","Your seat is reserved for the next hand.");
@@ -114,11 +116,10 @@
         return;
       }
       if(atTable){
-        live=BL.pokerLive.createHosted(table,hud.toast,null,undefined,{name:"suite-p"+(active+1),index:BL.pokerRules.TABLES+active});
+        live=BL.pokerLive.createHosted(table,hud.toast,null,undefined,{name:"suite-p"+(active+1),index:BL.pokerRules.TABLES+active+(active>=4?4:0)});
         live.connect(0);return;
       }
-      element("p","Walk through the doorway to enter. Approach the felt to play.");
-      button("Open door",()=>command("enter"));
+      element("p",inside===active?"Walk back through this doorway to leave the suite.":"Walk through the doorway to enter. Approach the felt to play.");
       if(view.host){
         button("Create single-use invitation",()=>command("invite"));
         const account=field("Account, player name or invitation link","text","");
@@ -135,14 +136,15 @@
       button("Leave session",()=>command("leave"));
     };
     const heard=msg=>{
-      if(!msg){stop();for(const v of views)v.admitted=v.host=false;return;}
+      if(!msg){stop();for(const v of views){v.admitted=v.host=false;v.available=true;}return;}
+      if(msg.index>=rooms.length)return;
       if(msg.error){if(dialog.open)status.textContent=msg.error;else hud.toast(msg.error);return;}
       if(msg.link && msg.index===active){
-        const url=new URL(location.href);url.hash="suite="+active+"-"+msg.generation+"-"+msg.link;
+        const url=new URL("/"+rooms[active].zone,location.href);url.hash="suite="+active+"-"+msg.generation+"-"+msg.link;
         const input=field("Single-use invitation","text",url.href);input.readOnly=true;input.select();
         button("Copy link",()=>navigator.clipboard.writeText(input.value).then(()=>{status.textContent="Invitation copied.";},()=>input.select()));
       }else if(msg.confirmed){
-        if(msg.confirmed==="redeem"){invitation=null;command("enter");}
+        if(msg.confirmed==="redeem"){invitation=null;if(active===msg.index)command("enter");}
         else status.textContent="Guest access updated.";
       }else if(Number.isInteger(msg.revision)){
         const prev=views[msg.index];views[msg.index]=msg;
@@ -154,61 +156,95 @@
       }
     };
     const unsubscribe=net.subscribeSuites(heard);
-    const near=(x,y,z)=>{
+    const half=BL.pokerSuiteArt.width/2;
+    const distance=(q,x,z)=>(x-q.px)*q.dx+(z-q.pz)*q.dz;
+    const aligned=(q,x,z)=>Math.abs((x-q.px)*q.dz-(z-q.pz)*q.dx)<half;
+    const threshold=(x,z,r)=>{
       for(let i=0;i<rooms.length;i++){
         const q=rooms[i];
-        if(Math.abs(q.y-y)>.5)continue;
-        if(Math.abs(q.door-x)<2.2 && Math.abs(z)<1.7)return i;
-        if(views[i].admitted && Math.abs(x-q.x)<5 && Math.abs(z)<4.5)return i;
+        if((inside<0 || inside===i) && Math.abs(distance(q,x,z))<r && aligned(q,x,z))return i;
       }
       return -1;
+    };
+    const near=(x,y,z)=>{
+      if(Math.abs(rooms[0].y-y)>.5)return -1;
+      if(inside>=0 && Math.abs(x-rooms[inside].x)<5 && Math.abs(z)<4.5)return inside;
+      return threshold(x,z,2.2);
     };
     const use=(x,y,z)=>{
       const i=near(x,y,z);
       if(i<0)return false;
-      active=i;atTable=Math.abs(x-rooms[i].x)<5;
+      active=i;atTable=inside===i && Math.abs(x-rooms[i].x)<5 && Math.abs(z)<4.5;
       dialog.showModal();render();return true;
     };
-    const update=(x,y,z)=>{
-      const now=net.serverNow();
-      let closeTo=-1;
+    const doorway=(x,floor,z)=>floor===rooms[0].y && threshold(x,z,2.5)>=0;
+    // Keep movement probes side-effect free. Only a committed step changes
+    // the room, and the other two openings are solid on its private side.
+    const clear=(ax,az,bx,bz,y,feet)=>{
+      if(y!==rooms[0].y)return true;
       for(let i=0;i<rooms.length;i++){
-        const v=views[i],q=rooms[i],d=basement.suiteDoors[i],age=now-v.opened;
-        const angle=v.available?1:Math.max(0,Math.min(1,age/300,(2100-age)/300));
-        d.leaves[0].rotation.y=q.sign*angle*Math.PI/2;d.leaves[1].rotation.y=-d.leaves[0].rotation.y;
-        d.signs[0].visible=v.available;d.signs[1].visible=!v.available;
-        if(v.admitted && Math.abs(q.y-y)<.5 && Math.abs(x-q.door)<1.4 && Math.abs(z)<1.6  ){
-          closeTo=i;
-          if(approaching!==i && age>1500 && now>=nextRequest){nextRequest=now+1500;net.suiteCommand("enter",i,v.generation);}
-        }
-      }
-      approaching=closeTo;
-    };
-    // The room admits a member on foot and without a pack, by a pose just inside the door (`suitePose` in the Worker's
-    // room.js): the pack stays off through a private suite's doorway, and `clear` holds back feet above its reach.
-    const doorway=(x,floor,z)=>{
-      for(let i=0;i<rooms.length;i++){
-        const q=rooms[i],v=views[i];
-        if(v.admitted && !v.available && q.y===floor && Math.abs(x-q.door)<2.5 && Math.abs(z)<2)return true;
-      }
-      return false;
-    };
-    // `y` is the floor below the body, `feet` its own height.
-    const clear=(ax,bx,y,z,feet)=>{
-      for(let i=0;i<rooms.length;i++){
-        const q=rooms[i],v=views[i];
-        if(Math.abs(y-q.y)>.6 || Math.abs(z)>12 || (bx-q.door)*q.sign<=0 || (ax-q.door)*q.sign>0)continue;
-        if(v.available)return net.state.room!=="live";
-        if(feet>q.y+1)return false;
-        const age=net.serverNow()-v.opened;
-        if(!v.admitted || age<240 || age>1850){
-          if(v.admitted && age>1850 && net.serverNow()>=nextRequest){nextRequest=net.serverNow()+1500;net.suiteCommand("enter",i,v.generation);}
-          return false;
-        }
+        const q=rooms[i],a=distance(q,ax,az),b=distance(q,bx,bz);
+        if(!aligned(q,bx,bz))continue;
+        if(inside>=0 && q.sign===rooms[inside].sign && i!==inside && b<.6 && b<a)return false;
+        if(inside===i && a>0 && b<=0 && feet>q.y+1)return false;
+        if(a>0 || b<=0)continue;
+        if(net.state.room!=="live")return !net.state.me;
+        const v=views[i];
+        return feet<=q.y+1 && v.admitted && !v.available;
       }
       return true;
     };
-    return {near,use,clear,doorway,update,dispose(){unsubscribe();stop();close.removeEventListener("click",dismiss);dialog.removeEventListener("cancel",cancel);}};
+    const select=i=>{
+      if(inside===i)return;
+      if(inside>=0){
+        if(active===inside)stop();
+      }
+      inside=i;
+    };
+    const update=(x,y,z)=>{
+      const onFloor=y>=rooms[0].y-.4 && y<BL.pokerGalleryLifts.top;
+      const bay=x< -18?0:x>6?1:-1;
+      if(arrival && (!onFloor || !aligned(arrival,x,z) || Math.abs(distance(arrival,x,z))>2.5))arrival=null;
+      if(!onFloor || bay<0 || Math.abs(z)>=12 || x<rooms[0].x0 || x>rooms[1].x1)select(-1);
+      else{
+        if(inside<0 || inside%2!==bay){
+          // The two other doors occupy the very same bay. Never switch
+          // to a different grant just because its footprint also fits.
+          const entry=threshold(x,z,2.5);
+          select(entry<0?2+bay:entry);
+          arrival=null;
+        }
+        if(net.state.room==="live" && !views[inside].admitted){
+          returnToDoor(rooms[inside]);select(-1);
+        }
+      }
+    };
+    // The aquarium finishes preparing the door meshes before this step.
+    const drawDoors=(x,z,dt,calm)=>{
+      // The approach reveals the actual table through the arch. Crossing
+      // locks that view until the player walks back through the same door.
+      const pair=z<=-12?0:z>=12?4:2;
+      for(let i=0;i<rooms.length;i++){
+        const v=views[i],d=basement.suiteDoors[i];
+        const shown=inside>=0 && i%2===inside%2?inside===i:i===pair+i%2;
+        if(shown && !d.room.visible)basement.suiteLight(rooms[i]);
+        d.room.visible=shown;
+        d.iceWall.visible=inside>=0 && i%2===inside%2 && inside!==i;
+        d.portal.visible=!d.iceWall.visible;
+        const q=rooms[i],approach=Math.hypot(x-q.px,z-q.pz);
+        const open=shown && (v.available || v.admitted) && (inside===i || approach<11);
+        // Keep one reversible travel time. Turning back mid-stroke
+        // retraces the same curve without resetting either panel.
+        const step=dt/.42;
+        d.travel=calm?Number(open):open?Math.min(1,d.travel+step):Math.max(0,d.travel-step);
+        const slide=d.travel*d.travel*(3-2*d.travel);
+        d.leaves[0].visible=d.leaves[1].visible=slide<1;
+        d.leaves[0].position.x=-half*(.5+slide);d.leaves[1].position.x=-d.leaves[0].position.x;
+        d.signs[0].visible=v.available;d.signs[1].visible=!v.available;
+      }
+    };
+    return {get index(){return inside;},get room(){return rooms[inside];},get arrival(){return arrival;},
+      near,use,clear,doorway,update,drawDoors,dispose(){unsubscribe();stop();close.removeEventListener("click",dismiss);dialog.removeEventListener("cancel",cancel);}};
   };
   BL.pokerSuites={create};
 })();

@@ -31,6 +31,8 @@ const VENUE_ZONES = { "dsb-studio": "dsb-studio", "maxis-club": "dsb-maxis", "wi
 const WINDOW_PLACES = {
   dsb: { land: "dsb", zones: ["dsb-outside", "dsb-transit"] },
   poker: { land: "ember", zones: ["emberden", "ember-den"], path: "emberden", blurb: "A poker room of ten tables by the fire, reached through ₿IFRÖST.",
+    inside: { id: "emberden-aquarium", name: "Ember Den Aquarium", via: "lifts and jetpack shafts", path: "emberden-aquarium",
+      zones: ["emberden-aquarium"], objects: [{ cls: "Room", name: "emberden-aquarium" }] },
     objects: [{ cls: "Service", name: "poker service", note: "its tables run on a service of their own, not a Durable Object" }] },
   keep: { land: "keep", zones: ["byzantine-keep"], path: "valhodl", frames: ["keep-yard"],
     inside: { id: "keep-halls", name: "The Keep", via: "great door", path: "valhodl-keep", frames: ["keep-halls"] }, blurb: "Valhodl: islands in a dark sea under a night sky, reached through ₿IFRÖST: Portal Island, a rowboat over to Citadel Island and its keep, the Shipyard, the Armory & Forge, BIG BTC, Shards and Outpost Island.",
@@ -111,7 +113,12 @@ export const buildTree = (BL = load()) => {
     }
     // A land's inside with an address of its own (Valhodl's keep), under the land.
     const inside = place.inside && node(place.inside.id, place.inside.name, { kind: "room", land: place.land, via: place.inside.via,
-      zones: [...new Set(place.inside.frames.flatMap((set) => zoneMap.FRAME_SETS[set].map((f) => f.zone)))], ...at(place.inside.path) });
+      objects: place.inside.objects || [], zones: place.inside.zones || [...new Set(place.inside.frames.flatMap((set) => zoneMap.FRAME_SETS[set].map((f) => f.zone)))], ...at(place.inside.path) });
+    if (w.id === "poker") {
+      inside.children = routes.list.filter(r => r.scene === "poker" && zoneMap.parentOf(r.zone) === inside.id)
+        .map(r => node(r.zone, r.title, { kind: "room", land: place.land, via: "B1 private entrance", zones: [r.zone],
+          objects: [{ cls: "GameHost", name: "poker:suite-" + r.place + ":v1" }], ...at(r.path) }));
+    }
     return node(w.id, w.name, { ...fields, ...(place.path ? href(place.path) : {}), ...(inside ? { children: [inside] } : {}) });
   });
   const directory = caveDirectory.registry.entries.filter((e) => e.status === "open")

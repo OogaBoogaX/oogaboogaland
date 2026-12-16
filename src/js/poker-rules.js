@@ -33,7 +33,7 @@
   const BL = scope.BL = scope.BL || {};
   // TABLES is the one count of the Ember Den's poker tables: the room lays out that many (poker-models.js), the live
   // floor keeps that many snapshots (poker-live.js) and every host serves that many (server/poker, poker-match.js).
-  const TABLES = 8, SEATS = 9, BUY_IN = 1000, SMALL = 5, BIG = 10;
+  const TABLES = 8, SEATS = 9, SUITE_SEATS = 8, BUY_IN = 1000, SMALL = 5, BIG = 10;
   // The blinds a hosted table's first player may choose (`setBlinds`, worker/src/games/poker.js); every other table
   // plays SMALL/BIG, the first of them.
   const BLINDS = Object.freeze([[5, 10], [10, 20], [25, 50], [50, 100]].map(b => Object.freeze(b)));
@@ -859,6 +859,6 @@
     return passive;
   };
   const botAction = (table, id) => { const d = botDecide(table, id); if (d) table.act(id, d.action, d.amount); };
-  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, HIGH_FELT_MAX, SMALL, BIG, BLINDS, STACKS, HIGH_MULTIPLIER, HIGH_BLINDS, HIGH_STACKS, PACES, buyRange, unitOf, chipOf, snapBet, STYLES, STYLE_STACKS, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle, won,
+  BL.pokerRules = { TABLES, SEATS, SUITE_SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, HIGH_FELT_MAX, SMALL, BIG, BLINDS, STACKS, HIGH_MULTIPLIER, HIGH_BLINDS, HIGH_STACKS, PACES, buyRange, unitOf, chipOf, snapBet, STYLES, STYLE_STACKS, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle, won,
     create: ({ racks = false, draw = false } = {}) => create(false, null, racks, draw), createSealed: initial => create(true, initial), botDecide, botAction, botStyle: styleOf, cardName, chen, equity, strength };
 })();

@@ -66,6 +66,14 @@
         description: "Inside Valhodl's keep: a dungeon under a great lounge, the armory, the alchemy room and Founders Hall on the roof, one stair up the wall." },
       { path: "emberden", scene: "poker", zone: "emberden", title: "Ember Den",
         description: "A firelit card room through ₿IFRÖST's window: eight tables of Ooga poker round a fountain." },
+      { path: "emberden-aquarium", scene: "poker", place: "galleries", zone: "emberden-aquarium", title: "Ember Den Aquarium",
+        description: "Explore two galleries carved into the iceberg beneath Ember Den, with views into the deep ocean." },
+      ...Array.from({ length: 6 }, (_, i) => {
+        const place = "p" + (i + 1), path = "emberden-" + place;
+        const theme = ["Frost Crown", "Quantum Relay", "Ember Forge"][i >> 1];
+        return { path, scene: "poker", place, zone: path, title: "Ember Den · P" + (i + 1) + " · " + theme,
+          description: "The " + (i % 2 ? "east" : "west") + " " + theme + " private poker suite on B1 of Ember Den Aquarium." };
+      }),
       { path: "entropylab", scene: "hub", place: "lab", zone: "outside", image: "entropylab", title: "EntropyLab",
         description: "The EntropyLab cave, where donated bananas feed the voxel cavemen who stand for its contributors." },
       { path: "entropylab-lab", scene: "cleanroom", zone: "lab.cleanroom", title: "EntropyLab · The Lab",

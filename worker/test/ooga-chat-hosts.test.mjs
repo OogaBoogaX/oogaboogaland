@@ -526,19 +526,19 @@ test("one voice an account with the island: a chat tells the island room when a 
   now += START_GAP_MS;
   const w = await world();
   const told = [];
-  w.env.ROOM = { getByName: () => ({ chatVoice: async (id, chat, on) => { told.push([id, chat, on]); return { ok: true }; } }) };
+  w.env.ROOM = { getByName: name => ({ chatVoice: async (id, chat, on) => { told.push([name, id, chat, on]); return { ok: true }; } }) };
   const { chat } = await startChat(w.env, host(1), { title: "Island", zone: "main" });
   const amy = await connect(w, chat.id, 1), zed = await connect(w, chat.id, 9);
   await ask(amy, { type: "setRole", role: "speaker" });
   await w.settle();
-  assert.deepEqual(told, [[1, chat.id, true]], "the island hears the account took the stage");
+  assert.deepEqual(told, [["island", 1, chat.id, true], ["emberden-aquarium", 1, chat.id, true]], "both rooms hear the account took the stage");
   await ask(amy, { type: "invite", id: "x:9" });
   await ask(zed, { type: "setRole", role: "speaker" });
   await w.settle();
-  assert.equal(told.length, 1, "an X account has no island voice to end");
+  assert.equal(told.length, 2, "an X account has no island voice to end");
   await ask(amy, { type: "setRole", role: "listener" });
   await w.settle();
-  assert.deepEqual(told.at(-1), [1, chat.id, false], "and that it left it");
+  assert.deepEqual(told.slice(2), [["island", 1, chat.id, false], ["emberden-aquarium", 1, chat.id, false]], "and that it left it");
 });
 
 
@@ -678,7 +678,7 @@ test("a word the island room missed is kept and sent again from the alarm", asyn
   assert.ok(ctx.alarm <= now + 30000, "and the alarm will try again");
   up = true;
   await a.alarm();
-  assert.deepEqual(told, [[1, true]]);
+  assert.deepEqual(told, [[1, true], [1, true]]);
   assert.equal(a.islandWords.size, 0);
 });
 
@@ -1027,7 +1027,7 @@ test("a chat ending while the island room is away still frees its speakers' isla
   up = true;
   await ctx.storage.setAlarm(null);
   await a.alarm();
-  assert.deepEqual(told, [[1, chat.id, false]]);
+  assert.deepEqual(told, [[1, chat.id, false], [1, chat.id, false]]);
   assert.equal(a.islandWords.size, 0);
 });
 

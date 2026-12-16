@@ -310,7 +310,7 @@
     };
     // The mempool is never part of the numbered inventory. Only the
     // current tip is withheld, and only until its feet touch the rack.
-    const display={parcel,replay,update,get deliveryTime(){return age;},
+    const display={rail,parcel,replay,update,get deliveryTime(){return age;},
       heightAt(i){return headers[0].height-i;},
       get archiveStart(){return age<landTime?1:0;},get headers(){return headers;},get mode(){return mode;},
       get cycle(){return cycle;},get assembly(){return Math.min(1,age/freezeAt);},get onPad(){return age<arrival;},

@@ -93,7 +93,7 @@ const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now 
   const aborts = [];
   const ctx = { abort: (reason) => aborts.push(reason), setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => (ready = fn()), acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed && ws.store), storage };
-  const host = new context.GameHost(ctx, { DB: db, ROOM: { getByName: () => ({ denOccupied: () => den.on }) } });
+  const host = new context.GameHost(ctx, { DB: db, ROOM: { getByName: name => ({ denOccupied: () => name === "emberden-aquarium" ? den.downstairs : den.on }) } });
   const connect = async (headers) => {
     await ready;
     const before = accepted.length;
@@ -708,9 +708,15 @@ test("a table someone opened stays as they left it, asleep while nobody watches,
   assert.ok(back.game.hand <= opened.game.hand + 1, `no hands dealt while nobody watched (${opened.game.hand} to ${back.game.hand})`);
   assert.equal(back.you.seat, -1, "the player stood while away, their chips paid back");
   assert.deepEqual([back.setup.kept, back.setup.hosted, back.setup.blinds, back.setup.bots], [true, true, opened.setup.blinds, opened.setup.bots], "the table as they made it");
-  // Nobody left in the Ember Den: the next check resets it to the practice tables' own.
   h.host.webSocketClose(b, 1000, "", true);
   den.on = false;
+  den.downstairs = true;
+  await h.alarms(10 * 60000);
+  const gallery = (await h.player(1)).ws;
+  assert.equal(last(gallery).setup.kept, true, "the last visitor went downstairs");
+  h.host.webSocketClose(gallery, 1000, "", true);
+  // Nobody left in either room: the next check resets the table.
+  den.downstairs = false;
   await h.alarms(10 * 60000);
   const c = (await h.player(1)).ws, reset = last(c);
   assert.deepEqual([reset.setup.kept, reset.setup.hosted, reset.setup.bots], [false, false, -1], "reset once nobody was in the Ember Den");
@@ -2251,8 +2257,13 @@ test("a player who sits out to walk keeps their chair its whole ten minutes thou
 test("a walk during a hand at a table that is not kept, by the last page there, holds the seat its ten minutes", () => {
   const g = create(1.7e12, {}, "poker:suite-p1:v1"), rules = g.debug.rules, b = { id: 2, login: "b", display: "B" };
   let now = 1.7e12;
-  g.join(b, now); g.message(b, { t: "sit", seat: rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now);
-  chooseG(g, [b], now);
+  g.join(b, now);
+  assert.ok(rules.snapshot(null).seats.every(s => !s), "private tables open empty");
+  const sit = seat => g.message(b, { t: "sit", seat, plan: "post", style: -1 }, now);
+  assert.equal(sit(8), false, "no ninth chair in a suite");
+  sit(7);
+  // Request an opponent explicitly so there is a hand to walk away from.
+  g.message(b, { ...keepRules(g.stateFor(b).setup), bots: 1 }, now);
   for (let guard = 0; guard < 4000 && !g.stateFor(b).game.legal; guard++) { now += 250; g.step(now); }
   assert.ok(g.stateFor(b).game.legal, "in the hand, on turn");
   const chair = g.stateFor(b).you.seat;
@@ -2464,7 +2475,7 @@ test("suite host transfer waits for the original lease through restart and prese
 });
 
 test("private voice stays inside an admitted generation, even for linked accounts", () => {
-  const players=[1,2,3,4].map(id=>({id,body:"p"+id,zone:"emberden",voice:{track:"mic",sub:"sub"},
+  const players=[1,2,3,4].map(id=>({id,body:"p"+id,zone:"emberden-aquarium",voice:{track:"mic",sub:"sub"},
     suite:id===4?null:{index:0,generation:id===3?2:1}}));
   const links=new Map([[1,new Set([4])],[4,new Set([1])]]);
   const peers=protocol.voicePeers(players,null,links);

@@ -31,7 +31,7 @@ const loader = (state) => {
   };
 };
 const plain = (value) => JSON.parse(JSON.stringify(value));
-const host = async ({ enabled = true, rows = [] } = {}) => {
+const host = async ({ enabled = true, rows = [], name = "island" } = {}) => {
   const state = { now: START, remote: snapshot(START), reads: 0, restores: 0 };
   const stored = new Map(), writes = [], sockets = [], timers = new Map();
   let ready, nextTimer = 0;
@@ -51,7 +51,7 @@ const host = async ({ enabled = true, rows = [] } = {}) => {
   const source = readFileSync(new URL("../src/room.js", import.meta.url), "utf8")
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "").replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
   runInNewContext(source, context);
-  const ctx = { setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => { ready = fn(); },
+  const ctx = { id: { name }, setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => { ready = fn(); },
     acceptWebSocket: (ws) => sockets.push(ws), getWebSockets: () => sockets.filter((ws) => ws.readyState === 1),
     getWebSocketAutoResponseTimestamp: () => new Date(state.now), waitUntil() {},
     storage: { get: async (key) => structuredClone(stored.get(key)), put: async (key, value) => { writes.push(key); stored.set(key, structuredClone(value)); },
@@ -61,7 +61,8 @@ const host = async ({ enabled = true, rows = [] } = {}) => {
   h.wake = async () => { h.room = new context.Room(ctx, env); await ready; return h.room; };
   h.join = async (id = 1, login = "owner", resume = null) => {
     const count = sockets.length;
-    const response = await h.room.fetch({ url: `https://island.invalid/room${resume ? "?resume=" + resume : ""}`, headers: new Headers({ upgrade: "websocket",
+    const entry = env.ROOM ? env.ROOM.getByName("island") : h.room;
+    const response = await entry.fetch({ url: `https://island.invalid/room?zone=${name}${resume ? "&resume=" + resume : ""}`, headers: new Headers({ upgrade: "websocket",
       "x-player-id": String(id), "x-player-login": login, "x-player-contributor": "0" }) });
     return { response, ws: sockets[count] };
   };
@@ -223,11 +224,106 @@ test("catalog expiry stops NPC authority in memory while keeping connected playe
   assert.equal(h.state.reads, reads, "expiry detection never reads storage from a message");
 });
 
+test("regression: the island retires the old suite members once on upgrade", async () => {
+  const island = await host({ enabled: false, rows: [] }), ended = [];
+  island.stored.set("suiteViews", [{ index: 0, generation: 7, members: [3, 4] }]);
+  island.env.GAMES = { idFromName: name => name, get: () => ({ changeSuite: async (...args) => ended.push(args) }) };
+  await island.wake();
+  assert.equal(island.stored.has("suiteViews"), false);
+  await island.wake();
+  assert.deepEqual(ended, [3, 4].map(id => ["poker:suite-p1:v1", id, 7, "disconnect"]));
+});
+
+test("contract: crossing rooms replaces the old voice but carries Commons history and account links", async () => {
+  const rows = [{ handle: "owner" }, { handle: "guest" }];
+  const island = await host({ enabled: false, rows });
+  const aquarium = await host({ enabled: false, rows, name: "emberden-aquarium" });
+  island.env.ROOM = aquarium.env.ROOM = { getByName: name => name === "island" ? island.room : aquarium.room };
+  const { ws: old } = await island.join(), { ws: guest } = await island.join(2, "guest");
+  const player = island.room.players.get(1);
+  player.voice.pub = "live";
+  await island.send(old, { t: "link", to: 2, on: true });
+  await island.send(guest, { t: "link", to: 1, on: true });
+  const { ws: diver } = await aquarium.join();
+  assert.equal(old.closed.reason, "replaced");
+  assert.equal(player.voice.pub, null);
+  assert.deepEqual(diver.sent.find(m => m.t === "links").linked, [2]);
+  const chat = { t: "chat", text: "from below", clientId: "d1" };
+  await aquarium.send(diver, chat);
+  assert.ok(diver.sent.some(m => m.t === "chat-ack" && m.clientId === "d1"));
+  await island.send(guest, { t: "chat", text: "from above", clientId: "g1" });
+  for (const ws of [guest, diver]) assert.deepEqual(ws.sent.filter(m => m.t === "chat").map(m => m.text), ["from below", "from above"]);
+  await aquarium.send(diver, { t: "link-all" });
+  assert.deepEqual(guest.sent.filter(m => m.t === "links").at(-1).linked, []);
+  const { ws: back } = await island.join();
+  assert.equal(diver.closed.reason, "replaced");
+  assert.deepEqual(back.sent.find(m => m.t === "links").wants, []);
+  await island.send(back, chat);
+  assert.equal(guest.sent.filter(m => m.t === "chat").length, 2, "retry after crossing");
+  const { ws: again } = await aquarium.join();
+  assert.deepEqual(again.sent.find(m => m.t === "chat-history").messages.map(m => m.text), ["from below", "from above"]);
+  assert.equal(aquarium.room.denOccupied(), true);
+  await Promise.all([island.join(), aquarium.join()]);
+  assert.equal(island.room.players.has(1), false);
+  assert.equal(aquarium.room.players.has(1), true);
+  assert.equal(island.room.joins.size, 0);
+});
+
+test("contract: two riders and both Ember Den rooms follow the same lifts across simultaneous calls and sleep", async () => {
+  const rows = [{ handle: "owner" }, { handle: "guest" }, { handle: "diver" }];
+  const island = await host({ enabled: false, rows });
+  const aquarium = await host({ enabled: false, rows, name: "emberden-aquarium" });
+  island.env.ROOM = aquarium.env.ROOM = { getByName: name => name === "island" ? island.room : aquarium.room };
+  const board = async (h, id, x, y, z) => {
+    const login = rows[id-1].handle, { ws } = await h.join(id, login);
+    if (h === island) h.send(ws, { t: "zone", name: "emberden" });
+    h.send(ws, { t: "body", name: login });
+    h.send(ws, { t: "pose", x, y, z, yaw: 0 });
+    await h.send(ws, { t: "gallery-lift" });
+    return ws;
+  };
+  const trips = ws => ws.sent.filter(m => m.t === "gallery-lifts").at(-1).trips;
+  const a = await board(island, 1, 33, .04, -43), b = await board(island, 2, 35, .04, -42);
+  const c = await board(aquarium, 3, 41.65, -7.8, -37);
+  assert.deepEqual(trips(a), [null, null]);
+  const order = { t: "gallery-lift", car: 0, to: 2, start: 0 };
+  await Promise.all([island.send(a, order), island.send(b, { ...order, to: 1 })]);
+  assert.equal(trips(a)[0].to, 2);
+  assert.deepEqual(trips(a), trips(b));
+  assert.deepEqual(trips(a), trips(c));
+  assert.deepEqual(Object.keys(trips(c)[0]).sort(), ["from", "start", "to", "travel"]);
+  const first = trips(c)[0];
+  await aquarium.send(c, { ...order, car: 1, to: 1 });
+  assert.equal(trips(a)[1].to, 1);
+  assert.deepEqual(trips(b)[0], first);
+  assert.equal(aquarium.writes.filter(k => k === "galleryTrips").length, 2);
+  aquarium.state.now += 1800;
+  await aquarium.wake();
+  const joining = await board(aquarium, 1, 34.15, -27.6, -37);
+  assert.deepEqual(trips(joining), trips(a));
+  assert.equal(a.closed.reason, "replaced");
+  assert.equal(island.room.players.has(1), false);
+  await aquarium.send(joining, { ...order, start: first.start });
+  assert.deepEqual(trips(joining)[0], first);
+  aquarium.state.now += 6000;
+  await island.send(b, { ...order, to: 0, start: first.start });
+  assert.deepEqual(trips(b)[0], first, "an upstairs landing cannot select a floor inside the parked B2 car");
+  await island.send(b, { t: "pose", x: 34, y: .04, z: -37, yaw: 0 });
+  await island.send(b, { ...order, to: 0, start: first.start });
+  assert.equal(trips(joining)[0].from, 2);
+  assert.equal(trips(joining)[0].to, 0);
+  assert.deepEqual(trips(joining), trips(b));
+});
+
 test("lost and reclaimed sockets keep private suite poses and voice until a real drop or revocation", async()=>{
-  const h=await host({enabled:false,rows:[{handle:"owner"}]});
+  const h=await host({enabled:false,rows:[{handle:"owner"}],name:"emberden-aquarium"});
   const {ws}=await h.join();
   const room=h.room,p=room.players.get(1);
-  Object.assign(p,{zone:"emberden",body:"owner",x:-20,y:-7.8,z:0,suite:{index:0,generation:3}});
+  assert.equal(p.zone,"emberden-aquarium");
+  assert.match(p.connectionToken,/^aquarium:/);
+  h.send(ws,{t:"zone",name:"emberden"});
+  assert.equal(p.zone,"emberden-aquarium");
+  Object.assign(p,{body:"owner",x:-20,y:-7.8,z:0,suite:{index:0,generation:3}});
   const view={index:0,generation:3,revision:5,host:1,members:[1],available:false,opened:0};
   await room.suiteChanged(view);
   room.webSocketClose(ws,1006,"",false);
@@ -240,12 +336,28 @@ test("lost and reclaimed sockets keep private suite poses and voice until a real
     assert.deepEqual(plain(resumed.attachment.suite),{index:0,generation:3});
     assert.ok(room.suitePose(p,{x:-22,y:-7.8,z:0}));
     const mic={track:"mic",sub:"sub"};
-    const voices=protocol.voicePeers([{...p,voice:mic},{id:2,zone:"emberden",body:"visitor",voice:mic}]);
+    const voices=protocol.voicePeers([{...p,voice:mic},{id:2,zone:"emberden-aquarium",body:"visitor",voice:mic}]);
     assert.deepEqual(voices.get(1),[]);
   }
+  // Walking out while offline may put the first pose far beyond the threshold.
+  assert.equal(room.suitePose(p,{x:0,y:-7.8,z:0}),false);
+  room.hold(p,{code:1006});
+  const outside=(await h.join(1,"owner",p.resumeKey)).ws;
+  await h.send(outside,{t:"pose",x:0,y:-7.8,z:0,yaw:0});
+  assert.equal(p.suite,null);
+  assert.equal(p.x,0);
+
+  Object.assign(p,{x:-20,suite:{index:0,generation:3}});
+  const line={t:"chat",text:"Private",clientId:"one",suite:p.suite};
+  assert.equal(protocol.parseClientMessage(JSON.stringify({...line,suite:{index:6,generation:3}})),null);
+  await h.send(outside,{...line,suite:{index:0,generation:2}});
+  assert.equal(outside.sent.at(-1).t,"chat-rejected");
   room.hold(p,{code:1006});
   await room.suiteChanged({...view,revision:6,host:0,available:true,members:[]});
   const back=(await h.join(1,"owner",p.resumeKey)).ws;
   assert.equal(back.sent.find(m=>m.t==="suite").admitted,false);
   assert.equal(room.suitePresent(1,0,3),false);
+  await h.send(back,line);
+  assert.equal(back.sent.at(-1).t,"chat-rejected");
+  assert.ok(!back.sent.some(m=>m.t==="chat"));
 });

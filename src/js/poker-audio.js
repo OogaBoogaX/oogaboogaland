@@ -100,7 +100,7 @@
   const TRACK_LEVEL = 1.85;
 
   const create = () => {
-    let ctx = null, buffer = null, music = null, synth = null, fade = null, room = null, ready = false, muted = BL.sound.muted, disposed = false;
+    let ctx = null, buffer = null, music = null, synth = null, fade = null, room = null, ocean = null, submerged = false, ready = false, muted = BL.sound.muted, disposed = false;
     const playlist = { playing: null, fallback: true };
     let doorGain, doorFilter, doorPan, lastDistance = -1, lastPan = -2, bellPass = 1;
     const musicChannel = BL.sound.channel("music"), roomChannel = BL.sound.channel("room");
@@ -198,7 +198,7 @@
         source.start(start, start - at);
       }
     }
-    const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], bed = {};
+    const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], seaSines = [], bed = {};
     let quietRoom = false, hearthWait = 0;
     let wingBuffer=null,flutter=null,nextFlutter=0;
     const stopFlutter=()=>{
@@ -407,7 +407,7 @@
       stats.contexts++;
       doorPan = panner(musicChannel.node(ctx));
       doorFilter = filter("lowpass", Math.min(22000, ctx.sampleRate * 0.49), 0.707, doorPan);
-      doorGain = gain(1, doorFilter);
+      doorGain = gain(submerged ? 0 : 1, doorFilter);
       music = gain(musicLevel(0), doorGain);
       if (BL.pokerMusicSpace) {
         stringPan = panner(musicChannel.node(ctx));
@@ -418,7 +418,8 @@
       // The synth's level under the bus (1, or 0 while the program plays) and the program's fade.
       synth = gain(1, music);
       fade = gain(0, music);
-      room = gain(muted ? 0 : ROOM, roomChannel.node(ctx));
+      room = gain(muted || submerged ? 0 : ROOM, roomChannel.node(ctx));
+      ocean = gain(muted || !submerged ? 0 : ROOM, roomChannel.node(ctx));
       buffer = ctx.createBuffer(1, ctx.sampleRate * NOISE_SECONDS, ctx.sampleRate);
       const data = buffer.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -426,9 +427,10 @@
         const pan = panner(synth), g = gain(0, pan), f = filter("lowpass", 4000, 0.7, g), bass = i < BASS_TONES;
         (bass ? triangles : sines).push({ osc: osc(bass ? "triangle" : "sine", 220, f), filter: f, gain: g, pan, until: 0 });
       }
-      for (let i = 0; i < ROOM_TONES; i++) {
-        const pan = panner(room), gate = gain(1,pan), g = gain(0,gate), f = filter("lowpass", 4000, 0.7, g);
-        roomSines.push({ osc: osc("sine", 220, f), filter: f, gain: g, pan, gate, bell: false, until: 0, x: 0, y: 0, z: 0, side: 0 });
+      // A separate pair of ocean tones keep long tails on their own side of sea level.
+      for (let i = 0; i < ROOM_TONES + 2; i++) {
+        const pan = panner(i < ROOM_TONES ? room : ocean), gate = gain(1,pan), g = gain(0,gate), f = filter("lowpass", 4000, 0.7, g);
+        (i < ROOM_TONES ? roomSines : seaSines).push({ osc: osc("sine", 220, f), filter: f, gain: g, pan, gate, bell: false, until: 0, x: 0, y: 0, z: 0, side: 0 });
       }
       for (let i = 0; i < NOISES; i++) {
         const pan = panner(room), g = gain(0, pan), f = filter("bandpass", 1000, 1, g);
@@ -633,7 +635,7 @@
       // `dropped` counts cues unheard for distance (or before the context opens), `busy` those with no voice free.
       if (!ready || Math.abs(EAR.y - floorY) > FLOOR_GAP || place(x, z, floorY) > CUE_FAR) { stats.dropped++; return; }
       const now = ctx.currentTime;
-      const v = kind === "noise" ? free(noises, noiseNext = (noiseNext + 1) % NOISES, now)
+      const v = name === "arrival" && floorY < 0 ? free(seaSines, 0, now) : kind === "noise" ? free(noises, noiseNext = (noiseNext + 1) % NOISES, now)
         : free(roomSines, roomSineNext = (roomSineNext + 1) % ROOM_TONES, now);
       if (v === null) { stats.busy++; return; }
       const game = GAME_CUES[name];
@@ -778,12 +780,11 @@
     };
     // A low wash from the black hole beyond the terrace. Share the Room bus and its noise buffer.
     let rumble = null;
-    // Submerged gallery cues borrow the room voices, including their spatial
-    // rolloff, mute bus and teardown. Never queue a sound for a missed beat.
+    // Never queue an ocean sound for a missed beat.
     let nextTide=0,pressure=-1,tideNote=0;
     const oceanSound=(ear,time)=>{
       const sea=ear.ocean;
-      if(!sea || muted || document.hidden)return;
+      if(!sea || !sea.life || ear.suite || muted || document.hidden)return;
       const phase=sea.age<3?0:sea.age<6?1:sea.age<10?2:sea.age<15?3:sea.age<20?4:-1;
       const beat=phase>=0 && phase!==pressure;
       pressure=phase;
@@ -793,7 +794,7 @@
       if(!beat){tideNote++;nextTide=time+3.2+1.2*Math.cos(time*.29);}
       // A rest where the rushing water was, so the other voices keep their pace.
       if(kind===4 || beat && phase===1)return;
-      const v=free(roomSines,roomSineNext=(roomSineNext+1)%ROOM_TONES,now);
+      const v=free(seaSines,0,now);
       if(!v)return;
       const hum=kind===3,call=kind===2,sonar=kind===5;
       const x=hum?-6:call?Math.max(-29,Math.min(17,whale.position.x)):ear.x+4*Math.sin(time);
@@ -845,6 +846,10 @@
     };
 
     const update = (dt, ear, time = 0, chapel = 0, transmission = 1) => {
+      if (submerged !== !!ear.ocean) {
+        submerged = !!ear.ocean;
+        if (ready) mixRooms(.012);
+      }
       EAR.x = ear.x; EAR.y = ear.y || 0; EAR.z = ear.z; EAR.fx = ear.fx; EAR.fz = ear.fz;
       activate();
       if (transmission !== bellPass) {
@@ -860,6 +865,9 @@
         bedWait = BED_EVERY;
         follow(roomSines, ctx.currentTime);
         follow(noises, ctx.currentTime);
+        if (submerged) {
+          follow(seaSines, ctx.currentTime);
+        }
         bedLevel(chapel);
         crossingSound(time, chapel, transmission);
         terraceSound(ear, time);
@@ -879,6 +887,7 @@
         BL.pokerMusicSpace.spatial(ear, mix);
         if (ear.place === "outside") mix.damp *= 1 + .24 * mix.damp;
       }
+      if (submerged) mix.jazz = mix.strings = 0;
       stepJazz();
       stepConcert();
       const at = ctx.currentTime;
@@ -953,11 +962,15 @@
       duck(WIN_EASE);
     };
 
+    const mixRooms = ease => {
+      room.gain.setTargetAtTime(muted || submerged ? 0 : ROOM, ctx.currentTime, ease);
+      ocean.gain.setTargetAtTime(muted || !submerged ? 0 : ROOM, ctx.currentTime, ease);
+    };
     const setMuted = (value) => {
       muted = !!value;
       if (ready) {
         duck(0.15);
-        room.gain.setTargetAtTime(muted ? 0 : ROOM, ctx.currentTime, 0.05);
+        mixRooms(.05);
         rearm();
       } else if (!muted) activate();
     };
@@ -987,9 +1000,9 @@
       tuningGain = null;
       stringBus = stringGain = stringFilter = stringPan = null;
       if (ctx) ctx.close().catch(() => {});
-      ctx = buffer = music = synth = fade = room = null;
+      ctx = buffer = music = synth = fade = room = ocean = null;
       stats.open = ready = false;
-      triangles.length = sines.length = noises.length = brushes.length = roomSines.length = 0;
+      triangles.length = sines.length = noises.length = brushes.length = roomSines.length = seaSines.length = 0;
       for (const key of Object.keys(bed)) bed[key] = null;
     };
 
