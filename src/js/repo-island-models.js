@@ -906,20 +906,22 @@
 
   // ---- the totems ----------------------------------------------------------------------------------------------
   // Name plaques spell the GitHub repository name, independent of the short rune word. Only names over 32
-  // characters use the catalog's readable project name. Wrap to two centered rows, preferably at a separator,
-  // and cap the plank's width so long names do not reach into neighbouring carvings.
-  const CELL = 0.024, PEG = 0.18, PLANK = "#b27a43", PANEL = "#3a2a1c", INK = hexToRgb("#f6ecd2");
+  // characters use the catalog's readable project name. Use the whole lettering span before wrapping, allowing
+  // the cut to narrow by a quarter. The plank itself must stay clear of neighbouring carvings.
+  const SPAN = 1.25, CELL = 0.024, PEG = 0.18, PLANK = "#bf884f", PANEL = "#302219", INK = hexToRgb("#fff1ce");
   const UNDERSCORE = ["000", "000", "000", "000", "111"];
   const boardGlyph = ch => ch === "M" ? BL.hubModels.CARVED_M : ch === "_" ? UNDERSCORE : BL.hubModels.SIGN_GLYPHS[ch];
   const boardCells = text => [...text].reduce((sum, ch) => sum + (ch === " " ? 3 : boardGlyph(ch)[0].length) + 1, -1);
   const boardLines = (repo) => {
-    const name = repo.repo.slice(repo.repo.indexOf("/") + 1), text = (name.length > 32 ? repo.name : name).toUpperCase();
-    if (boardCells(text) <= 43) return [text];
+    const name = repo.repo.slice(repo.repo.indexOf("/") + 1), label = name.length > 32 ? repo.name : name, text = label.toUpperCase();
+    if (boardCells(text) * CELL * 0.75 <= SPAN) return [text];
     let split = 1, best = Infinity;
     for (let i = 1; i < text.length; i++) {
       const left = boardCells(text.slice(0, i).trim()), right = boardCells(text.slice(i).trim());
       if (left < 0 || right < 0) continue;
-      const score = Math.max(left, right) + (/[-_. ]/.test(text[i - 1]) ? 0 : 8);
+      // Prefer whole words, including the original capital breaks in names like BTCPayServerPlugins.
+      const boundary = /[-_. ]/.test(label[i - 1]) || /[a-z][A-Z]/.test(label.slice(i - 1, i + 1));
+      const score = Math.max(left, right) * (boundary ? 1 : 1.5);
       if (score < best) { best = score; split = i; }
     }
     return [text.slice(0, split).trim(), text.slice(split).trim()];
@@ -928,10 +930,21 @@
   const nameBoard = (repo) => {
     let geo = boards.get(repo.repo);
     if (geo) return geo;
-    const rows = boardLines(repo), widths = rows.map(boardCells), cells = Math.max(...widths), cell = Math.min(CELL, 1.25 / cells);
-    const height = 5 + (rows.length - 1) * 7, w = cells * cell + 0.08, h = height * cell + 0.07, y = PEG + h / 2 + 0.02;
+    const rows = boardLines(repo), widths = rows.map(boardCells), cells = Math.max(...widths), cell = Math.min(CELL, SPAN / cells);
+    const height = 5 + (rows.length - 1) * 7, rise = Math.min(CELL, cell * 1.25);
+    const w = cells * cell + 0.08, h = height * rise + 0.07, y = PEG + h / 2 + 0.02;
     geo = merge(bevelBox({ w: w + 0.04, h: h + 0.03, d: 0.05, color: PLANK, offset: { y } }), box({ w, h, d: 0.056, color: PANEL, offset: { y } }),
       ...[-1, 1].map((side) => bevelBox({ w: 0.05, h: PEG + 0.12, d: 0.05, color: "#5c4425", offset: { x: side * (w / 2 - 0.03), y: (PEG + 0.12) / 2 - 0.06, z: -0.01 } })));
+    // Faceted brass pins in the clear margin at either end of the dark wood.
+    for (const side of [-1, 1]) {
+      const x = side * (w / 2 - 0.016), tip = [x, y, 0.039];
+      const left = [x - 0.011, y, 0.028], right = [x + 0.011, y, 0.028];
+      for (const dy of [-0.02, 0.02]) {
+        const end = [x, y + dy, 0.028];
+        facet(geo, [left, tip, end], x, y, 0, dy > 0 ? IVORY : AMBER);
+        facet(geo, [right, tip, end], x, y, 0, AMBER);
+      }
+    }
     rows.forEach((text, line) => {
       let x = -widths[line] * cell / 2;
       for (const ch of text) {
@@ -942,8 +955,8 @@
             if (row[c] !== "1") { c++; continue; }
             let n = 1;
             while (row[c + n] === "1") n++;
-            const x0 = x + c * cell, top = y + height * cell / 2 - (line * 7 + r) * cell, z = 0.03, at = geo.verts.length / 3;
-            geo.verts.push(x0, top - cell, z, x0 + n * cell, top - cell, z, x0 + n * cell, top, z, x0, top, z);
+            const x0 = x + c * cell, top = y + height * rise / 2 - (line * 7 + r) * rise, z = 0.03, at = geo.verts.length / 3;
+            geo.verts.push(x0, top - rise, z, x0 + n * cell, top - rise, z, x0 + n * cell, top, z, x0, top, z);
             geo.faces.push({ i: [at, at + 1, at + 2, at + 3], color: INK, emissive: 0.15 });
             c += n;
           }

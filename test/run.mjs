@@ -60073,7 +60073,10 @@ const repoIslandChecks = (BL, island) => {
   record("Merge Rock plaques: GitHub names retain every letter, digit and separator, wrap into at most two rows, and fit bounded planks; only exceptionally long names use a readable project name",
     plaques.every(p => p.full && p.bounded && p.lines.length >= 1 && p.lines.length <= 2)
       && plaques.find(p => p.name === "rbitcoin").lines.join("") === "RBITCOIN"
-      && plaques.find(p => p.name === "lightning-browser-extension").lines.length === 2,
+      && plaques.find(p => p.name === "bitcoin-safe").lines.length === 1
+      && plaques.find(p => p.name === "btcpayserver").lines.length === 1
+      && plaques.find(p => p.name === "lightning-browser-extension").lines.length === 2
+      && plaques.find(p => p.name === "lightning-browser-extension").lines[0].endsWith("-"),
     JSON.stringify(plaques.filter(p => !p.full || !p.bounded)));
   const P = M.plan(), spot = M.spot(island), seen = new Set(), signatures = new Set(), meadow = new Set(BL.totemFeed.REPOS.map((t) => t.repo));
   let placed = true, own = true, tall = true, inside = true;
