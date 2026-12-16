@@ -8,6 +8,8 @@
   // Both kits tip the heads toward his shoulder by `tilt` radians.
   // Leave space for both rims and the tuning lugs between the shells.
   const bongos = Object.freeze({ x:1.45, y:.86, z:.5, tilt:.3, gap:.196 });
+  // The crash hangs off a boom. Its stand clears the front of the kick.
+  const boom = Object.freeze({ x:-.68, y:1.36, z:1.84 });
   const firesideCrash=.36;
   const brass="#d49746", gold="#ffda83", ebony="#17141e", cream="#ffedc8", oxblood="#76203c";
   const blue="#123549", teal="#226569", steel="#adc1c4", pearl="#fff0bd";
@@ -1415,7 +1417,17 @@
       box(-.068,crank/2,0,.031,crank,.035,steel),axle(-.068,crank,0,.023,.059,brass),
       line([0,0,0],[0,.392,0],.019,chrome),box(0,.31,0,.034,.036,.034,brass),
       disc(0,.392,-.048,.059,.025,treadRubber),disc(0,.392,-.023,.057,.072,cream)),0,pivot,hinge);
-    standAt(crashX,crashY,crashZ,.215);
+    // The boom climbs from a tilter on the stand to a short post under the
+    // bell, low enough to clear the rim at full rock. A weight balances it.
+    standAt(boom.x,boom.y,boom.z,.235);
+    const reachX=crashX-boom.x,reachZ=crashZ-boom.z,armY=crashY-.075,rise=armY-boom.y;
+    const along=k=>[boom.x+reachX*k,boom.y+rise*k,boom.z+reachZ*k];
+    const tilter=M.turnedY(M.merge(disc(0,0,-.034,.041,.068,rim,.46,12),disc(0,0,.034,.025,.014,brass,.5,10),
+      box(0,.004,.06,.074,.019,.016,chrome)),Math.atan2(reachX,reachZ)+halfPi);
+    p.push(line(along(-.46),along(1),.024,chrome),line(along(-.47),along(-.27),.066,rim),
+      line(along(-.275),along(-.255),.073,brass),M.moved(tilter,boom.x,boom.y,boom.z),
+      box(crashX,armY,crashZ,.046,.042,.046,rim),
+      M.moved(lathe([[.013,0],[.013,.075]],chrome,.46,8),crashX,armY,crashZ));
     const crash=putPart(seat,cymbal(crashRadius),crashX,crashY,crashZ);
     p.push(clutch(crashX,crashY+.042,crashZ));
     putPart(seat,M.merge(...p));
@@ -3327,7 +3339,10 @@
         M.moved(lathe([[r,h-.024],[r,h+.012],[0,h+.012]],steel,.51,10),x,y,z));
     }
     for(const [x,y,z,r] of [[-.92,1.261,1.06,.49],[.946,1.328,.767,.312],[-.382,1.62,1.415,.352]]){
-      kit.push(box(x,y/2,z,.035,y,.035,steel),M.moved(lathe([[0,0],[r,0],[.13,.058],[0,.08]],brass,.61,12),x,y,z));
+      if(r===.352)kit.push(box(boom.x,boom.y/2,boom.z,.035,boom.y,.035,steel),
+        line([boom.x,boom.y,boom.z],[x,y,z],.03,steel));
+      else kit.push(box(x,y/2,z,.035,y,.035,steel));
+      kit.push(M.moved(lathe([[0,0],[r,0],[.13,.058],[0,.08]],brass,.61,12),x,y,z));
     }
     // The bongo pair, level, on a single post.
     const bongoTurn=Math.atan2(bongos.x,bongos.z+.21);

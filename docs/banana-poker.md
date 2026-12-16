@@ -820,7 +820,8 @@ The drummer transfers the pair in front of the kit and uses the right hand
 alone at the two pockets on the outer side of the floor tom. Each pocket
 holds a matching pair. The drummer keeps the same tools across songs
 or swaps pairs in a single reach. A glancing strike at the crash rim
-rocks the cymbal around its mount. On brush tracks the sustained noise between attacks controls
+rocks the cymbal around its mount. The crash hangs from a boom whose stand clears
+the front of the kick on both versions of the kit. On brush tracks the sustained noise between attacks controls
 snare contact and sweep size independently of the snare accents. The chart
 samples that noise every 100 ms. The stereo mix can mask simultaneous hits.
 
