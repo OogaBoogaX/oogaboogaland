@@ -5177,15 +5177,18 @@ void main() {
 #define aM3 m3
 #define aParams pose
 `]);
-        const plain=compile(plainVS,roomFS.replace("#version 300 es","#version 300 es\n#define PLAIN"),
-          joined ? uniforms.concat(["uEnds","uCrowd"]) : uniforms);
-        sets.set(key,{...parent,mesh,plain});
+        const plainUniforms=joined ? uniforms.concat(["uEnds","uCrowd"]) : uniforms;
+        const plain=compile(plainVS,roomFS.replace("#version 300 es","#version 300 es\n#define PLAIN"),plainUniforms);
+        // The depth pre-pass draws plain faces through plainVS too: the ordinary depth program's vertex shader is not
+        // this one, and two different shaders need not agree on a depth to the last bit. Rigs draw no pre-pass.
+        const own=rig ? [] : [compile(plainVS,DEPTH_MESH_FS,plainUniforms)];
+        sets.set(key,{...parent,mesh,plain,plainDepth:own[0],own:[mesh,plain,...own]});
       }
       const set=sets.get(key);
       if(!set.projectionReady){
-        if(parallel && (!gl.getProgramParameter(set.mesh.prog,parallel.COMPLETION_STATUS_KHR) ||
-            !gl.getProgramParameter(set.plain.prog,parallel.COMPLETION_STATUS_KHR)))return parent;
-        finishProgram(set.mesh);finishProgram(set.plain);set.projectionReady=true;
+        if(parallel && set.own.some(p=>!gl.getProgramParameter(p.prog,parallel.COMPLETION_STATUS_KHR)))return parent;
+        for(const p of set.own)finishProgram(p);
+        set.projectionReady=true;
       }
       return set;
     };
@@ -5618,10 +5621,11 @@ void main() {
       !g.matrixCave && !g.portalSurface && !g.lakeBody && !g.lakeOcclude && !g.lakeWaves && !g.lakeChargeRise;
     const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0, records = null, floorCapture = false) => {
       // The depth pre-pass's and the plain variant's programs take every per-draw setting the mesh program does.
-      const meshPass = useProgram === "mesh" || useProgram === "depth" || useProgram === "plain";
+      const depthPlain = useProgram === "plainDepth";
+      const meshPass = useProgram === "mesh" || useProgram === "depth" || useProgram === "plain" || depthPlain;
       const drawRecords = records || cameraFeedSource?.captureRecords || (kind === "line" ? lineRecords : stageRecords[matrixStage]
         || (glassPass ? glassRecords : blendPass ? blendRecords : activeRecords));
-      const room = floorCapture || useProgram === "plain" && programs.projectionReady;
+      const room = floorCapture || (useProgram === "plain" || depthPlain) && programs.projectionReady;
       const initial = programs[useProgram];
       let program = initial;
       for (let i = 0; i < drawRecords.length; i++) {
@@ -5671,7 +5675,8 @@ void main() {
         // the reflection where a mixed record is drawn as one complete mesh.
         if (room) {
           const simple = (!floorCapture || part.plainCount === part.count) && roomOpaque(rec, g, part);
-          const next = simple ? programs.plain : programs.mesh;
+          // The pre-pass makes the same choice, so each face draws through the same vertex shader in both passes.
+          const next = depthPlain ? simple ? programs.plainDepth : programs.depth : simple ? programs.plain : programs.mesh;
           if (program !== next) { program = next; gl.useProgram(program.prog); }
         }
         applyCutaway(program, g);
@@ -7099,17 +7104,31 @@ void main() {
       // tile GPUs. Preserve the debug override and rig exclusions.
       const prepass = depthPrepassEnabled(settings, tileBased, prepassOverride, rigMode, opts.heavyOverdraw);
       if (prepass) {
-        const dp = pg.depth;
-        gl.useProgram(dp.prog);
-        gl.uniformMatrix4fv(dp.u.uViewProj, false, viewProj);
-        gl.uniform3f(dp.u.uEye, camera.position.x, camera.position.y, camera.position.z);
-        applyViewDirection(dp, proj, view);
-        gl.uniform1f(dp.u.uWindTime, windTime);
+        // A projected or tiled room shades its plain faces with its own vertex shader (roomVS, and the joined crowd
+        // path), so the pre-pass draws those faces with it as well (plainDepth) and the rest as before.
+        const exact = plainFrame && pg.projectionReady === true;
+        for (let k = exact ? 0 : 1; k < 2; k++) {
+          const dp = k ? pg.depth : pg.plainDepth;
+          gl.useProgram(dp.prog);
+          gl.uniformMatrix4fv(dp.u.uViewProj, false, viewProj);
+          gl.uniform3f(dp.u.uEye, camera.position.x, camera.position.y, camera.position.z);
+          applyViewDirection(dp, proj, view);
+          gl.uniform1f(dp.u.uWindTime, windTime);
+        }
         gl.colorMask(false, false, false, false);
         // Hundreds of small costume meshes cost more to submit twice than
         // they hide. Let them write depth in the colour pass against the room.
         roomDepth = opts.roomDepth === true;
-        drawParts("mesh", "depth", true, true);
+        if (exact) {
+          // The same split as the colour pass below: plain spans, then the rest.
+          gl.useProgram(pg.plainDepth.prog);
+          plainFilter = 1;
+          drawParts("mesh", "plainDepth", true, true);
+          gl.useProgram(pg.depth.prog);
+          plainFilter = -1;
+          drawParts("mesh", "depth", true, true);
+          plainFilter = 0;
+        } else drawParts("mesh", "depth", true, true);
         gl.colorMask(true, true, true, true);
         gl.depthFunc(roomDepth ? gl.LEQUAL : gl.EQUAL);
         gl.depthMask(roomDepth);
@@ -7276,7 +7295,7 @@ void main() {
       window.removeEventListener("resize", onResize);
       if (window.visualViewport) window.visualViewport.removeEventListener("resize", onResize);
       if(res.projectionSets){
-        for(const set of res.projectionSets.values())for(const p of [set.mesh,set.plain]){
+        for(const set of res.projectionSets.values())for(const p of set.own){
           for(const shader of p.shaders)gl.deleteShader(shader);
           gl.deleteProgram(p.prog);
         }
