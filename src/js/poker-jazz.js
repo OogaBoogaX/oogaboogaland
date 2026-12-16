@@ -2194,13 +2194,14 @@
       // the shaft angle so it still meets the rim on the shortest fill.
       const past=ci<0?Infinity:t-score.crash[ci];
       const future=ci+1<score.crash.length?score.crash[ci+1]-t:Infinity;
-      // Strike two thirds of the way down. Carry the wrist across the
-      // dipping edge for three more ticks, then let the fingers rebound.
-      const crashTime=past<future?past:-future;
-      const crashLift=crashForce*ease(future/6)*ease((past-3)/7);
-      const crashHeight=crashForce*(feel.calm?.176*ease(Math.min(past,future)/8)
-        :.35*(ease(2/3)-ease((crashTime+6)/9)+ease((crashTime-3)/7)));
-      const swipe=crashForce*(ease((crashTime+6)/12)-.5);
+      // Sweep through both contacts in the same direction. Bring the
+      // wrist back across the cymbal during the rebound, without switching
+      // to the nearer strike halfway through a double. Compress fast pairs.
+      const scale=Math.min(1,(past+future)/16),after=past/scale,before=future/scale;
+      const returning=future===Infinity?0:ease(.5+(after-before)/32);
+      const force=crashForce*scale;
+      const swipe=force*(ease((after+6)/12)-.5-returning+ease((6-before)/12));
+      const rise=ease((after-3)/7),crashLift=force*rise*ease(before/6);
       // Follow the right shoulder as the torso rocks. Aim from the
       // forearm through the knuckles and keep the rim contact fixed.
       if(cym)Q.rotateVec(offset,player.sway,-1,1,0);
@@ -2208,9 +2209,15 @@
       const edgeAngle=.06+.92*swipe,crashYaw=.29+.3*swipe-.67*shoulderShift;
       const crashDip=-.33-.33*crashLift+.06*swipe+.4*shoulderShift;
       const tip=.16*Math.cos(crashDip);
-      const cx=crashX+crashRadius*Math.sin(edgeAngle)+tip*Math.sin(crashYaw);
+      // Follow the dipping edge for three ticks, then lift clear.
+      // On the next downstroke the rim may still be rocking from the first.
+      const rimX=crashRadius*Math.sin(edgeAngle),rimZ=-crashRadius*Math.cos(edgeAngle);
+      const free=rise*(1-ease((6-before)/9)/ease(2/3));
+      const rim=cym && !feel.calm?(rimX*Math.sin(rock)*Math.cos(tilt)-rimZ*Math.sin(tilt))*(1-free):0;
+      const crashHeight=feel.calm?.176*force*ease(Math.min(after,before)/8):.35*force*ease(2/3)*free+rim;
+      const cx=crashX+rimX+tip*Math.sin(crashYaw);
       const cy=crashY+.013-.16*Math.sin(crashDip)+crashHeight;
-      const cz=crashZ-crashRadius*Math.cos(edgeAngle)+tip*Math.cos(crashYaw);
+      const cz=crashZ+rimZ+tip*Math.cos(crashYaw);
       // Keep the right stick on its own side while passing the left
       // on the rack. The detour vanishes at either end of the stroke.
       const rx=(-.92+dx)*onRide+(hx-.032)*cross+cx*cym+rightX*duet+(rackX-.091-.34*duet)*rack+(tomX+.13*run)*floor;
@@ -2228,7 +2235,7 @@
         :swingRide?playing*height*(.31+.49*quick):0;
       // Pass around the ride on the floor tom arcs. A straight path
       // would fold the forearm into the shoulder midway to the crash.
-      const sweep=floor && cym?.092:floor && onRide?-.137:cym?-.062-.11*ease(crashTime/7):rack && duet?-.054:.125;
+      const sweep=floor && cym?.092:floor && onRide?-.137:cym?-.062-.11*ease(after/7)*(1-returning):rack && duet?-.054:.125;
       const around=floor*(1.04*cym-1.38*onRide);
       rideHand(-.736+(rx+.736+around)*playing+.23*clear,
         .89+(ry-.89)*playing+(.155+.32*floor*onRide)*transit-.16*tuck,
