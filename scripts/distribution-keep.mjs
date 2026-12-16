@@ -62,7 +62,7 @@ export const writeKeepGeometry = (baked, out) => {
   if (!baked) return null;
   const { file, key } = baked;
   // Gzipped here and opened by the page itself (a `DecompressionStream`): a host does not compress a binary type, and
-  // grid coordinates shrink to about a quarter.
+  // the runs of small coordinate differences compress well.
   const bytes = gzipSync(readFileSync(file), { level: 9 }), name = `keep-geometry-${hash(bytes).slice(0, 16)}.bin`;
   mkdirSync(join(out, "js"), { recursive: true });
   writeFileSync(join(out, "js", name), bytes);
@@ -81,10 +81,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const mine = S.open(buffer), theirs = S.open(new Uint8Array(readFileSync(root)).buffer);
     if (!theirs) { console.error("not a snapshot of this version"); process.exit(1); }
     let bad = 0;
-    const bytesOf = (snap, n) => { const s = snap.header.spans[n]; return hash(new Uint8Array(snap.buffer, snap.base + s[0], s[1])); };
+    const bytesOf = (snap, n, width = 1) => { const s = snap.header.spans[n]; return hash(new Uint8Array(snap.buffer, snap.base + s[0], s[1] * width)); };
     for (const name of Object.keys(mine.header.items)) {
       const a = mine.header.items[name], b = theirs.header.items[name];
-      const same = b && Object.keys(a.parts).every((part) => { const x = a.parts[part], y = b.parts[part]; return y && x.count === y.count && JSON.stringify([x.voxel, x.kinds, x.extra]) === JSON.stringify([y.voxel, y.kinds, y.extra]) && bytesOf(mine, x.grid) === bytesOf(theirs, y.grid) && bytesOf(mine, x.kind) === bytesOf(theirs, y.kind) && bytesOf(mine, x.flip) === bytesOf(theirs, y.flip); });
+      const same = b && Object.keys(a.parts).every((part) => { const x = a.parts[part], y = b.parts[part]; return y && x.count === y.count && JSON.stringify([x.voxel, x.kinds, x.extra]) === JSON.stringify([y.voxel, y.kinds, y.extra]) && bytesOf(mine, x.grid) === bytesOf(theirs, y.grid) && bytesOf(mine, x.kind, 2) === bytesOf(theirs, y.kind, 2) && bytesOf(mine, x.flip) === bytesOf(theirs, y.flip); });
       if (!same) { bad++; console.log(`${name}: differs`); }
     }
     console.log(bad ? `${bad} differ` : `all ${Object.keys(mine.header.items).length} agree`);

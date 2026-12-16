@@ -303,7 +303,7 @@
         const g=node.geometry;
         // Near-field art, alpha, projected images and clipped surfaces stay
         // on the painter. Distant cards have real geometry for each print layer.
-        if(!g.faces?.length || g.dynamic || g.glassOpacity || g.glass || g.twoSided || g.lines?.length || g.imageSurface ||
+        if(node.canvasSign || node.canvasDecal || !g.faces?.length || g.dynamic || g.glassOpacity || g.glass || g.twoSided || g.lines?.length || g.imageSurface ||
            g.clipPlane || g.clipSlab || g.clipSlab2 || g.clipMinY!==undefined || g.clipMaxY!==undefined ||
            g.projective || g.reflector || g.lightBeam || g.portalSurface || g.lakeBody || g.lakeWaves ||
            node.mirror || node.mirrorPortal || node.mirrorShard || node.mirrorRippleOnly || node.depthBias ||

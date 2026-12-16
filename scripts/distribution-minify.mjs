@@ -1,7 +1,7 @@
-// Hosted pages only: a conservative, dependency-free minifier for the files scripts/distribution-modules.mjs writes
+// A conservative, dependency-free minifier for the files scripts/distribution-modules.mjs writes
 // (js/main-<hash>.js, each data-defer group, the jumbotron's snapshot, css/style-<hash>.css) and the World Map's
 // stylesheet. It only takes out comments and whitespace; it renames nothing and rewrites no literal. The portable page
-// (oogaboogaland.html) is never minified.
+// (oogaboogaland.html) uses the same checks one module at a time.
 //
 // JavaScript goes through a real tokenizer (strings, template literals with nested `${}`, regular expressions told
 // from division by the token before them, comments), and whitespace between two tokens is kept only where it means
@@ -218,11 +218,12 @@ function keepComment(comment, gap) {
   return false;
 }
 
-export function minifyJs(src) {
+export function minifyJs(src, original = null) {
   const tokens = jsTokens(src), out = [];
   let prev = null, gap = [];
   for (const t of tokens) {
     if (trivia(t)) { gap.push(t); continue; }
+    if (original) original.push(t.text);
     if (prev) {
       if (gap.some((g) => g.kind === "comment" && keepComment(g, gap))) {
         // A notice stays with the whitespace round it, a newline still a newline.
@@ -313,7 +314,9 @@ export function minifyCss(src) {
 export function pack(text, kind) {
   if (kind === "css") return minifyCss(text);
   if (kind !== "js") throw new Error(`minify: unknown kind ${kind}`);
-  const packed = minifyJs(text), before = significant(text), after = significant(packed);
+  // Save the original spelling while reading the input. Only the output needs
+  // a second tokenization to verify that every significant token survived.
+  const before = [], packed = minifyJs(text, before), after = significant(packed);
   if (before.length !== after.length || before.some((t, k) => t !== after[k])) throw new Error("minify: the tokens changed");
   new vm.Script(packed); // throws on a syntax error
   return packed;

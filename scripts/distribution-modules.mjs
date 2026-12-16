@@ -1,15 +1,16 @@
 // Hosted pages only: each group of modules tagged `data-defer` in src/index.html leaves the page's one inline script
-// for a same-origin file, js/<group>-<hash>.js, named in `BL.deferredScripts` at the head of the script, where
+// for js/<group>-<hash>.js (audio/<group>-<hash>.mp3 for hunt tracks), named in `BL.deferredScripts` at the head of the script, where
 // src/js/deferred.js finds it when the group is first needed (the Timechain Sphere's rooms, once a visitor commits to
 // one). The page's script policy gains 'self' for that file, as src/index.html already allows; the portable page
 // (oogaboogaland.html) keeps every module inline, so file:// and a single download still work. `transform(src, text)`
 // may rewrite a module's text as it enters its bundle: `--image-assets` writes the DSB rooms' pictures out of the dsb
 // bundle that way (`externalizePictures`), and `inline` names modules left in the page whose text it rewrites in place.
 // `pack(text, kind)` rewrites each file's whole text as it is written, before it is hashed and named: scripts/site.mjs
-// passes scripts/distribution-minify.mjs's `pack`, so the staged files go out minified and the portable page does not.
+// passes scripts/distribution-minify.mjs's `pack`, so each staged file is minified once.
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { stageHuntTrack } from "./distribution-audio.mjs";
 
 const hash = (text, encoding) => createHash("sha256").update(text, "utf8").digest(encoding);
 // Groups the portable page leaves out (scripts/build.mjs never inlines them): the Ember Den's four lounge recordings
@@ -22,6 +23,13 @@ export function externalizeModules(html, out, deferred, block, terrainWorker = n
   const oldPolicy = `script-src 'sha256-${hash(script[1], "base64")}'`;
   if (html.split(oldPolicy).length !== 2) throw new Error("distribution: script hash not found");
   let body = script[1];
+  // Index the exact module markers once. Searching the whole page for every
+  // module used to scan the large embedded recordings hundreds of times.
+  const offsets = new Map();
+  for (const match of body.matchAll(/\/\/ ---- ([^\n]+?\.js) ----\n/g)) {
+    if (offsets.has(match[1])) throw new Error(`distribution: duplicate marker for ${match[1]}`);
+    offsets.set(match[1], match.index);
+  }
   const named = {}, taken = [];
   mkdirSync(join(out, "js"), { recursive: true });
   for (const [group, sources] of deferred) {
@@ -29,11 +37,18 @@ export function externalizeModules(html, out, deferred, block, terrainWorker = n
       const text = block(src);
       // A hosted-only group is not in the portable page at all: its bundle comes from the source.
       if (hostedOnly(group)) { if (body.includes(text)) throw new Error(`distribution: ${src} is hosted only but is in the page`); return transform(src, text); }
-      const at = body.indexOf(text);
-      if (at < 0 || body.indexOf(text, at + text.length) >= 0) throw new Error(`distribution: ${src} is not in the page exactly once`);
+      // Callers can also supply plain, unmarked blocks.
+      const marked = text.startsWith(`// ---- ${src} ----\n`);
+      const at = marked ? offsets.get(src) : body.indexOf(text);
+      if (marked ? at === undefined || !body.startsWith(text, at) : at < 0 || body.indexOf(text, at + text.length) >= 0)
+        throw new Error(`distribution: ${src} is not in the page exactly once`);
       taken.push([at, at + text.length, src]);
       return transform(src, text);
     });
+    if (group.startsWith("halloween-track-")) {
+      named[group] = stageHuntTrack(group, parts, out);
+      continue;
+    }
     // Script evaluation can finish while another scene is active. Eager builders belong to the requested group;
     // later asynchronous build batches scope themselves explicitly. Standalone data-bundle tools have no models.
     // A scene implementation is a separate fetch group, but its eager builders still belong to the scene's owner.
@@ -72,14 +87,14 @@ export function externalizeModules(html, out, deferred, block, terrainWorker = n
     .replace(oldPolicy, `script-src 'self' 'sha256-${hash(updated, "base64")}'`);
 }
 
-// Hosted pages only, after the steps above: the page's one inline script leaves for js/main-<hash>.js in the same
-// place, and its stylesheet for css/style-<hash>.css, so a browser keeps both across reloads, routes and tabs and V8
+// Hosted pages only, after the steps above: the inline game becomes js/main-<hash>.js and the stylesheet
+// css/style-<hash>.css, so a browser keeps both across reloads, routes and tabs and V8
 // can cache the script's compiled code; every route page names the same files. Each module in `data` (the jumbotron's
 // snapshot, rebaked by every deploy) leaves the main script for js/<module>-<hash>.js, loaded just before it, so a
 // deploy that changes only that data keeps the code's file. Such a module must read nothing at load but window.BL.
-// The policies keep 'self' and the data-early hashes and drop the two blocks' hashes. The scripts are `defer`: they
-// keep their order, nothing inline follows them, and the page's own script already ran after the markup before it,
-// so neither blocks the first paint (it now also finds the few dialogs after it parsed). `pack(text, kind)` rewrites
+// The policies keep 'self' and the data-early hashes and drop the two blocks' hashes. Discover both scripts
+// beside the stylesheet instead of waiting for the whole body to arrive. With `defer` they still execute
+// in order after the DOM and the curtain's inline script are ready. `pack(text, kind)` rewrites
 // each file before it is hashed, as in `externalizeModules`.
 export function externalizePage(html, out, block, data = [], pack = (text) => text) {
   const script = html.match(/<script>([\s\S]*?)<\/script>/), style = html.match(/<style>([\s\S]*?)<\/style>/);
@@ -103,8 +118,8 @@ export function externalizePage(html, out, block, data = [], pack = (text) => te
   });
   tags.push(`<script defer src="${write("js", "main", body)}"></script>`);
   const sheet = write("css", "style", style[1]);
-  return html.replace(script[0], () => tags.join("\n"))
-    .replace(style[0], () => `<link rel="stylesheet" href="${sheet}">`)
+  return html.replace(script[0], "")
+    .replace(style[0], () => `<link rel="stylesheet" href="${sheet}">\n${tags.join("\n")}`)
     .replace(scriptHash, "").replace(stylePolicy, "style-src 'self'");
 }
 
@@ -117,7 +132,9 @@ export const PICTURE_MODULES = ["js/without-rulers-data.js", "js/stackchain-art.
   "js/cloud-hopper-art.js", "js/keep-icon-data.js", "js/bifrost-valhodl-art.js",
   "js/island-view-art.js", "js/poker-timeline-art.js", "js/poker-minneapolis-art.js", "js/poker-desert-throw-art.js", "js/poker-family-glass-art.js",
   "js/poker-railway-art.js", "js/poker-table-art.js", "js/poker-moon-map.js", "js/poker-ice-map.js", "js/poker-hearth-map.js",
-  "js/ghost-herald-data.js", // HALLOWEEN: the herald's views; goes with the ghost hunt.
+  "js/poker-builders-art.js", "js/poker-onyx-map.js",
+  "js/ghost-herald-data.js",
+  // Keep ghost-art-data.js and whitepaper-pages.js embedded: their loaders cache failed image requests.
 ];
 export function externalizePictures(src, text, out) {
   mkdirSync(join(out, "art"), { recursive: true });

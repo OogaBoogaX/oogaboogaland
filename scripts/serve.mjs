@@ -1,6 +1,6 @@
 // Builds and stages the site (scripts/site.mjs into untracked/site) and serves it locally; --watch rebuilds
 // on every change under src/, staging beside the site and swapping it in whole, so a page open meanwhile never
-// finds a file gone and a failed build leaves the last good site in place. Everything outside `/src/` uses Worker-style audio and picture assets, so
+// finds a file gone and a failed build leaves the last good site in place. Everything outside `/src/` uses the Worker’s shared assets, so
 // /rally answers from rally.html and an unknown path from 404.html; `/src/` is the unbundled source tree,
 // which gives DevTools real file names while the same flags apply to both.
 import { previewResponse } from "./preview-response.mjs";
@@ -49,7 +49,7 @@ function rebuild() {
   }
   building = new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn(process.execPath, [build, next, "--audio-assets", "--image-assets"], { cwd: root, stdio: "inherit" });
+    const child = spawn(process.execPath, [build, next], { cwd: root, stdio: "inherit" });
     child.on("exit", (code) => {
       if (code !== 0) {
         rmSync(next, { recursive: true, force: true });

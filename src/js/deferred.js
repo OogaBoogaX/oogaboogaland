@@ -11,7 +11,7 @@
 // models, whose canopy Ooga Orbit's capsule lands under). Rally's tracks, racers, items, HUD and sound, Mine's HUD, sound
 // and crew, and Orbit's models, HUD and sound load as bases before their scene implementations; their shared model,
 // flight and save modules stay inline. `npm run site` moves each group's modules out of the page into
-// js/<group>-<hash>.js and names the file here (`BL.deferredScripts`, written ahead of every module); the portable
+// js/<group>-<hash>.js (audio/<group>-<hash>.mp3 for hunt tracks) and names the file here (`BL.deferredScripts`, written ahead of every module); the portable
 // single-file page and the source tree carry the modules already, so `load` finds them present and answers at once
 // with null, with no request. Otherwise it adds one same-origin script (the page's policy allows 'self'), bounded by
 // TIMEOUT_MS; a failure or timeout rejects and is forgotten, so the next `load` tries again. A chunk that runs twice (a
@@ -22,7 +22,7 @@
 // deploy that changes the page's code or look, so `check()` asks for them with a HEAD and a 404 is `stale` too. The
 // director calls it on events alone (the room's socket back after a drop, which every deploy causes; the tab shown
 // again; the network back), at most once every CHECK_MS, never on a timer; a page without those files (the portable
-// page, the source tree, `npm run serve`) asks nothing.
+// page or source tree) asks nothing.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -77,6 +77,30 @@
     // A retry after an error asks under its own address, so a failed response the page still holds (a refused preload)
     // is never reused. A timeout keeps the address: its copy may still arrive and run, and must not download twice.
     const tries = attempts.get(group) || 0, src = tries ? `${file}${file.includes("?") ? "&" : "?"}r=${tries}` : file;
+    // The six hunt tracks arrive as compressed audio. Share in-flight requests with
+    // the next-track prefetch. Only publish complete bytes and let a failed load retry.
+    if (group.startsWith("halloween-track-") && file.endsWith(".mp3")) {
+      const key = group.slice("halloween-track-".length);
+      const controller = new AbortController();
+      // Bound the wait for a response, not the transfer time of a multi-megabyte track.
+      const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+      const request = fetch(src, { signal: controller.signal }).then(response => {
+        clearTimeout(timer);
+        if (response.status === 404 || response.status === 410) gone();
+        if (response.status !== 200) throw new Error(`The ${group} recording could not be fetched`);
+        return response.arrayBuffer();
+      }).then(buffer => {
+        const bytes = new Uint8Array(buffer);
+        if (bytes[0] !== 73 || bytes[1] !== 68 || bytes[2] !== 51) throw new Error(`Invalid ${group} recording`);
+        (BL.ghostMusic ||= {})[key] = buffer;
+        return null;
+      }).catch(error => {
+        attempts.set(group, tries + 1);
+        throw error;
+      }).finally(() => { clearTimeout(timer); loading.delete(group); });
+      loading.set(group, request);
+      return request;
+    }
     const base = SCENE_BASE[group], prerequisite = base && typeof PRESENT[base] === "function" ? load(base) : null;
     // The scene's chunk downloads beside its base's and still runs after it.
     let preload = null;
