@@ -2359,16 +2359,15 @@
         <p role="status"></p>
         <div><button type="button" data-suite-close>Close</button></div>
       </dialog>
-      <!-- Cold Storage's frozen coin (scene-poker.js, poker-hud.js `htlc`): the padlock opens for the words whose SHA-256 it
-           shows, checked on this page; the card after it is pretend, carved words with nothing a wallet could read. -->
+      <!-- The Lightning shortcut checks the Block 0 stamp locally. The card is pretend. -->
       <dialog class="htlc-card" id="htlc-lock" aria-labelledby="htlc-lock-title" aria-describedby="htlc-lock-help">
-        <h3 id="htlc-lock-title">Frosted padlock</h3>
-        <p id="htlc-lock-help">It opens for the word whose SHA-256 is frosted on it.</p>
+        <h3 id="htlc-lock-title">Lightning shortcut</h3>
+        <p id="htlc-lock-help">Enter the word to the left of the zero on Block 0. Its SHA-256 hash must match this one.</p>
         <p class="htlc-hash" data-htlc="hash"></p>
         <form data-htlc="form" autocomplete="off">
-          <input data-htlc="input" type="text" maxlength="64" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Preimage" placeholder="Preimage">
+          <input data-htlc="input" type="text" maxlength="64" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Word on Block 0" placeholder="Word on Block 0">
           <p class="htlc-wrong" data-htlc="wrong" role="status" aria-live="polite" hidden></p>
-          <div><button type="submit" class="poker-primary">Unlock</button><button type="button" data-htlc="close">Close</button></div>
+          <div><button type="submit" class="poker-primary">Check word</button><button type="button" data-htlc="close">Close</button></div>
         </form>
       </dialog>
       <dialog class="htlc-card" id="htlc-pay" tabindex="-1" aria-labelledby="htlc-pay-title" aria-describedby="htlc-pay-note">
@@ -3667,6 +3666,7 @@
   <script src="js/roller-guards.js" data-defer="poker"></script>
   <script src="js/poker-high-roller-ice.js" data-defer="poker"></script>
   <script src="js/poker-bull.js" data-defer="poker"></script>
+  <script src="js/poker-vault-reader.js" data-defer="poker"></script>
   <script src="js/poker-vault-door.js" data-defer="poker"></script>
   <script src="js/poker-ice-bear.js" data-defer="poker"></script>
   <script src="js/poker-concert-canvas.js" data-defer="poker"></script>
@@ -3684,6 +3684,9 @@
   <script src="js/poker-blue-whale.js" data-defer="poker"></script>
   <script src="js/poker-onyx-map.js" data-defer="poker"></script>
   <script src="js/poker-whale-breach.js" data-defer="poker"></script>
+  <script src="js/poker-epochs.js" data-defer="poker"></script>
+  <script src="js/poker-vault-inspectors.js" data-defer="poker"></script>
+  <script src="js/poker-glacier.js" data-defer="poker"></script>
   <script src="js/poker-treasury.js" data-defer="poker"></script>
   <script src="js/poker-aquarium.js" data-defer="poker"></script>
   <script src="js/poker-ice-chain.js" data-defer="poker"></script>

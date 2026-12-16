@@ -19,8 +19,7 @@
       out.jazz = 1; out.strings = 0;
       out.preloadStrings = (x-lift.x)**2 + (z-lift.z)**2 < 9*9;
     } else if (place === "vault") {
-      out.jazz = .66 * roll(Math.hypot(max(0, Math.abs(x)-3), z-b.z1), 16);
-      out.damp = .65; out.strings = 0;
+      out.jazz = .66; out.damp = .82; out.strings = 0;
     } else {
       // Each bay projects to a segment, so its full width sounds open, right up to the jamb.
       const east = G.SIDE_X-x, west = G.WEST_X-x;
@@ -45,7 +44,12 @@
       out.jazz /= 1 + (max(0, d - 8) / 16) ** 2;
       out.damp += .32 * far * (1 - out.damp);
       if (place === "hall") out.pan = .38 * (dz * ear.fx - dx * ear.fz) / max(7, d);
-      else if (place === "vault") out.pan = .48 * ((b.z1 - z) * ear.fx + x * ear.fz) / max(5, Math.hypot(x, b.z1 - z));
+      else if (place === "vault") {
+        // Doorway sound gives way to a faint, diffuse wash throughout the ice.
+        const direct = roll(Math.hypot(max(0, Math.abs(x)-3), z-b.z1), 9);
+        out.jazz = .05 + (out.jazz - .05) * direct;
+        out.pan = .48 * direct * ((b.z1 - z) * ear.fx + x * ear.fz) / max(5, Math.hypot(x, b.z1 - z));
+      }
     }
     if (car == null && out.strings > 0) {
       const dz = BL.pokerTreasuryLayout.outline.stageZ - z, d = Math.hypot(x, dz, y - b.deck);

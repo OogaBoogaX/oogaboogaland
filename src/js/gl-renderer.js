@@ -520,6 +520,13 @@ uniform vec3 uCanvasAtlasMax;
 in vec3 vLocalNormal;
 ${FOLIAGE_UV_GLSL}
 vec4 canvasColor() {
+  if (uCanvasAtlas > 1.5) {
+    // A merged grid keeps the same grain on each cell as when loose.
+    // The bounds enclose the central cell, including its share of the seam.
+    vec3 cell=fract((vLocal-uCanvasAtlasMin)/(uCanvasAtlasMax-uCanvasAtlasMin));
+    vec3 p=.5+(cell-.5)/uCanvasAtlas;
+    return texture(uCanvasImage,foliageUV(p,vLocalNormal,vec3(0.),vec3(1.)));
+  }
   if (uCanvasAtlas > 0.5) return texture(uCanvasImage, foliageUV(vLocal, vLocalNormal, uCanvasAtlasMin, uCanvasAtlasMax));
   vec2 local = vLocal.xy;
   if (uCanvasCurve.x > 0.0) local = vec2(atan(vLocal.x, uCanvasCurve.x - vLocal.z) * uCanvasCurve.x - uCanvasCurve.y, vLocal.y - uCanvasCurve.z);
@@ -549,12 +556,11 @@ vec4 canvasColor() {
     if(uRainLayout.w>0.0){
       vec3 ice=texelFetch(uCanvasImage,p+ivec2(0,int(uRainLayout.x)),0).rgb;
       ink=mix(ink,ice,clamp((uRainLayout.z-vWorld.z)*uRainLayout.w,0.0,1.0));
-      if(vWorld.z>uCanvasCurve.y && uCanvasCurve.z>0.0){
-        int band=2*int(uRainLayout.x), height=size.y-band;
-        float depth=clamp(1.0-(vWorld.z-uCanvasCurve.y)*uCanvasCurve.z,0.,1.);
-        vec4 wash=texelFetch(uCanvasImage,ivec2(p.x,band+min(int(depth*float(height)),height-1)),0);
-        ink=mix(ink,wash.rgb,wash.a);
-      }
+      // Only the two brightest inks catch the light at the vent and the
+      // receiving well. Preserve the long amber-to-blue fade between them.
+      float ember=smoothstep(22.,26.7,vWorld.z)*smoothstep(.73,.98,ink.r);
+      float frost=smoothstep(24.,29.,-vWorld.z)*smoothstep(.69,.99,ink.b);
+      ink+=vec3(.22,.057,.008)*ember+vec3(.11,.14,.21)*frost;
     }else for(int i=0;i<2;i++){
       vec4 c=uRainContact[i];
       float r=distance(pixel,c.xy)/max(c.z,0.001);
@@ -613,6 +619,7 @@ uniform vec4 uLakeFlowV;
 uniform vec4 uLakeCharge;
 uniform vec2 uLakeChargeCenter;
 uniform vec4 uLakeClear;
+uniform vec4 uLakeSurface;
 uniform vec3 uLakeBasin;
 uniform vec4 uLakeOcclude;
 uniform vec2 uLightBeam;
@@ -645,7 +652,9 @@ uniform bool uCarvedIce;
 // (\`throughIce\`): the same mineral grain, anchored in the same world cuts, as deep teal frost clearing to
 // pale blue with bright veins, so passing through the wall keeps the ice it showed.
 // Frost brightness. Zero disables it, one is the wall, polished cuts catch more light.
-uniform float uFrostSkin;
+// Brightness, then the optional start Z, inverse reach and strength of
+// glacial layers. They share one world-space field across separate meshes.
+uniform vec4 uFrostSkin;
 float frostGrain(vec2 p) {
   vec2 uv=.002+.996*(1.0-abs(mod(p,2.0)-1.0));
   return dot(texture(uCanvasImage,vec2(uv.x/3.0,uv.y)).rgb,vec3(.24,.58,.18));
@@ -653,7 +662,8 @@ float frostGrain(vec2 p) {
 vec3 vaultFrost(float cloud,float vein) {
   return mix(vec3(.030,.135,.205),vec3(.37,.61,.70),smoothstep(.18,.78,cloud))+vec3(.26,.37,.40)*vein;
 }
-uniform vec2 uFrostZ;
+// Start and inverse length of freezing (xy) and cooling to gold (zw).
+uniform vec4 uFrostZ;
 flat in vec4 vVoxel;
 uniform float uWindTime;
 #ifdef MATRIX_SAMPLE_INTERPOLATION
@@ -936,9 +946,44 @@ vec3 iceLight(vec3 ray) {
   float rim=smoothstep(.75,.98,dot(ray,normalize(vec3(.64,.57,-.52))));
   return c+vec3(.88,.97,1.)*key+vec3(.64,.86,1.)*rim;
 }
+// Distance to the boundary between the two nearest pieces of crust.
+float crustGap(vec2 q) {
+  vec2 cell=floor(q),local=fract(q);
+  float first=4.,second=4.;
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    vec2 offset=vec2(float(x),float(y)),id=cell+offset;
+    vec2 site=offset+.12+.76*vec2(hash21(id),hash21(id+13.7))-local;
+    float d=dot(site,site);
+    second=min(second,max(first,d));
+    first=min(first,d);
+  }
+  return sqrt(second)-sqrt(first);
+}
+// Anchor the faults to each cube, varying the cut by its initial quarter turn.
+void emberSurface(inout vec3 base, inout float emission, float temperature) {
+  float heat=smoothstep(0.,1.,temperature);
+  float core=smoothstep(.57,1.22,temperature);
+  vec3 p=vLocal;
+  vec2 q=vec2(p.x+.72*p.z,p.y-.81*p.z)*3.15+round(vInstanceFacing.xz)*7.3;
+  float grain=vnoise(q*3.1+5.4);
+  q+=.34*vec2(grain,vnoise(q*2.6-4.8));
+  float gap=crustGap(q);
+  float aa=min(.17,.48*fwidth(gap));
+  float width=.016+.053*core+.043*grain;
+  float seam=1.-smoothstep(max(0.,width-aa),width+.032+aa,gap);
+  float mantle=1.-smoothstep(width,.27+.19*core,gap);
+  vec3 axis=abs(vLocalNormal);
+  float bevel=1.-step(.99,max(axis.x,max(axis.y,axis.z)));
+  vec3 crust=mix(vec3(.18,.009,.003),vec3(.84,.044,.005),grain+.16*core);
+  vec3 magma=mix(crust,vec3(1.35,.12+.17*core,.009),max(mantle,bevel*.84));
+  float fire=max(seam,bevel*(.26+.52*grain));
+  magma=mix(magma,vec3(1.65,.48+.66*core,.04+.52*core),fire*heat);
+  base=mix(base,magma,heat);
+  emission=mix(emission,.62+.22*mantle+.16*fire,heat);
+}
 // Frost grows from several cold corners. The warped crystal field is in model space so
 // a moving block carries its grain around bevels. Only its distance down the track changes.
-void frostSurface(inout vec3 base, inout float emission, float progress) {
+float frostSurface(inout vec3 base, inout float emission, float progress) {
   vec3 p = vLocal;
   vec2 q = vec2(p.x + .51*p.z, p.y - .68*p.z);
   float coarse = vnoise(q*4.3 + vec2(7.4,3.1));
@@ -963,6 +1008,11 @@ void frostSurface(inout vec3 base, inout float emission, float progress) {
   glass=mix(glass,vec3(.98,.55,.16),.64*ember);
   base = mix(mix(base,vec3(.80,.87,.87),.47*haze),glass,cover);
   emission = mix(emission,.39+.07*crystal,cover);
+  // Pass the entire frozen surface, including the cut edges, through
+  // the same ice lighting as the loose pile and the finished parcel.
+  float frozen = max(smoothstep(.06,.47,age),smoothstep(.88,1.,progress));
+  emission = mix(emission,.49,frozen);
+  return frozen;
 }
 // Water: level faces ripple under two drifting noise fields, steep faces fall in streaks; both reflect the sky
 // by Fresnel and glint in the sun, and the brightest crests reach the bloom.
@@ -1165,7 +1215,39 @@ vec3 codefall(vec3 lit, vec3 n, out vec3 bright, out float alpha) {
 ${BL.dsbWater.shader}
 // The pool uses the waterfall's luminous blue blocks and small square foam flecks.
 // World-space cells continue across the lake/stream join; wave geometry still changes their lighting.
+// Opaque magma in the hall basin. The clinker drifts towards the outlet,
+// splitting across the crests pushed out by the vent and bursting bubbles.
+vec3 magmaShade(out vec3 bright) {
+  float t=uLakeSurface.w;
+  vec2 p=vLocal.xz;
+  float shore=smoothstep(1.13,1.9,length(p));
+  float vent=1.-smoothstep(.05,.86,length(p-vec2(0.,1.02)));
+  vec2 flow=p*2.13+vec2(0.,t*.21);
+  vec2 fold=vec2(vnoise(flow*1.25-t*.17),vnoise(flow*1.52+t*.11+7.9));
+  float grain=vnoise(flow*6.1+fold*2.+t*.14);
+  float ore=vnoise(flow*14.+3.7*fold);
+  vec2 q=flow+.74*fold+.13*grain+.065*ore;
+  float gap=crustGap(q);
+  float swell=length(normalize(vNormal).xz);
+  float heat=.48*fold.x+.32*grain+.2*ore+.16*vent-.34*shore+.24*swell;
+  float width=.011+.115*smoothstep(.32,.88,heat);
+  float aa=min(.1,.5*fwidth(gap));
+  float seam=1.-smoothstep(max(0.,width-aa),width+.054+aa,gap);
+  float fire=max(seam,smoothstep(.65,.94,heat));
+  float mantle=1.-smoothstep(.04,.49,gap);
+  float glow=smoothstep(.28,.95,heat+.42*mantle);
+  vec3 basalt=mix(vec3(.046,.019,.026),vec3(.29,.037,.019),ore);
+  vec3 col=mix(basalt,vec3(1.28,.12,.006),glow);
+  col+=vec3(.34,.21,.012)*mantle*glow;
+  col=mix(col,vec3(1.46,.42+.62*heat,.018+.34*heat*heat),fire);
+  bright=vec3(1.,.27,.022)*(.28*glow+.64*fire);
+  return col;
+}
 vec3 lakeShade(vec3 lit, out vec3 bright, out float alpha) {
+  if (uLakeBasin.x > 0.0 && uGlass >= 1.0) {
+    alpha=1.;
+    return magmaShade(bright);
+  }
   if (uLakeBasin.x > 0.0) {
     vec3 n = normalize(vNormal), eye = normalize(viewTowardEye(vWorld));
     vec3 lamp = normalize(vec3(-0.46, 0.95, 0.64));
@@ -1395,6 +1477,7 @@ void main() {
   vec3 n = normalize(vNormal);
   vec3 base = vColor.rgb;
   float canvasAlpha = 1.0;
+  vec3 photo = vec3(0.);
   if (uCanvasSurface > 0.5 && uCanvasCurve.x != -4.0) {
     // Spherical lunar reflectance. Crater floors and rims share the same fixed sunlight as the rest of the globe.
     if (uCanvasCurve.x == -1.0) {
@@ -1415,8 +1498,9 @@ void main() {
       return;
     }
     vec4 pigment = canvasColor();
-    // Frost samples this atlas below. Its metal, enamel and lettering keep their own pigment.
-    if (uFrostSkin == 0.) base *= pigment.rgb;
+    // Reuse the atlas sample for frost. Enamel and lettering retain their own pigment.
+    photo = pigment.rgb;
+    if (uFrostSkin.x == 0. || uFrostSkin.w > 0.) base *= pigment.rgb;
     if (uCanvasCurve.x == -5.0) {
       // The warp follows the rug's local x even when two rugs face different ways.
       vec3 warp = dFdx(vWorld) * dFdy(vLocal.y) - dFdy(vWorld) * dFdx(vLocal.y);
@@ -1547,8 +1631,11 @@ void main() {
   vec3 heat = vec3(1.0, 0.12 + ember * 0.85, 0.01 + ember * ember * ember * 0.74) * detail;
   base = mix(base, heat, ember * 0.9);
   float emissive = max(clamp(vColor.a * max(0.0, vParams.x), 0.0, 1.0), ember * 0.9);
-  if (uFrostZ.y > 0.0 && vWorld.z < uFrostZ.x) {
-    frostSurface(base, emissive, clamp((uFrostZ.x-vWorld.z)*uFrostZ.y,0.0,1.0));
+  float packetIce = 0.;
+  if (uFrostZ.w > 0.0 && vWorld.z > uFrostZ.z) {
+    emberSurface(base, emissive, (vWorld.z-uFrostZ.z)*uFrostZ.w);
+  } else if (uFrostZ.y > 0.0 && vWorld.z < uFrostZ.x) {
+    packetIce = frostSurface(base, emissive, clamp((uFrostZ.x-vWorld.z)*uFrostZ.y,0.0,1.0));
   }
   base *= mix(voxelDetail(), 1.0, max(emissive, cloud));
   float nl = dot(vLocalNormal, vLocalNormal);
@@ -1593,12 +1680,11 @@ void main() {
   }
   else if (nl > 6.0 && nl < 12.0) col = waterShade(col, n, surfaceBright);
 #endif
-  if (uFrostSkin > 0.) {
+  if (uFrostSkin.x > 0.) {
     // The vault-wide photograph (the atlas, stretched once over the whole shell) carries the large, irregular
     // structure; a slow march into the ice adds depth under it without tiling the surface into a small repeat.
     vec3 eye=normalize(viewTowardEye(vWorld));
     vec3 ray=refract(-eye,n,1./1.31);
-    vec3 photo=canvasColor().rgb;
     float g0=dot(photo,vec3(.24,.58,.18));
     vec2 tilt=vec2(dFdx(g0),dFdy(g0));
     float deep=0.;
@@ -1614,8 +1700,43 @@ void main() {
     float glint=pow(max(dot(reflect(-uLightDir,n),eye),0.),24.)*uDirectStrength;
     // Only icy faces frost: blue over red, and short of the near-white letters; bronze, gold and iron keep theirs.
     float icy=smoothstep(.15,.19,vColor.b-vColor.r)*(1.-smoothstep(.88,.92,dot(vColor.rgb,vec3(.2126,.7152,.0722))));
+    if (uFrostZ.y > 0.) icy=packetIce;
     vec3 litIce=frost*(1.05+.2*relief+.3*pow(1.-clamp(dot(n,eye),0.,1.),2.))+uSun*glint*.2;
-    col=mix(col,litIce*uFrostSkin,icy);
+    if (uCanvasAtlas > 1.5) {
+      // One ice texture runs all the way around the cell. Its
+      // bevels catch the room light through the change of normal alone.
+      float grazing=1.-clamp(dot(n,eye),0.,1.);
+      vec3 reflected=reflect(-eye,n);
+      float sky=.5+.5*reflected.y;
+      float key=pow(max(0.,dot(reflected,vec3(-.44,.86,.26))),24.);
+      float line=1.-smoothstep(.015,.115,abs(reflected.y-.57+.065*(g0-.5)));
+      float light=.71+dot(n,vec3(-.17,.28,.07));
+      vec3 blue=mix(vec3(.012,.18,.54),vec3(.21,.70,1.),smoothstep(.19,.86,cloud));
+      litIce=blue*light+vec3(.35,.52,.55)*vein;
+      litIce+=vec3(.23,.38,.49)*(.10*sky+.68*grazing*grazing+.09*relief);
+      litIce+=vec3(.77,.94,1.)*(.52*key+.18*line);
+    }
+    if (uFrostSkin.w > 0.) {
+      // Fold broad strata across the rock, then split them along the
+      // photograph's fine grain. Neither layer moves with the camera.
+      vec3 p=vWorld;
+      vec2 uv=vec2(.064*p.x+.022*p.y-.032*p.z, .041*p.x+.079*p.y+.056*p.z);
+      float fold=frostGrain(uv);
+      float grain=frostGrain(uv*2.73+vec2(.28,-.43));
+      float front=1.-smoothstep(0.,1.,(uFrostSkin.y-p.z)*uFrostSkin.z);
+      float phase=.65*p.x+1.94*p.y+.88*p.z+1.65*sin(.37*p.z-.18*p.x+.55*p.y)
+                  +.73*sin(.71*p.x+.32*p.z)+1.48*fold+.42*grain;
+      float strata=.5+.5*cos(phase);
+      float seam=smoothstep(.69,1.,strata+.34*(grain-.48));
+      float field=.44*strata+.48*fold+.28*grain;
+      float strength=smoothstep(.61,1.06,field+.15*front);
+      float coverage=.10+.37*front+.65*strength+.18*seam;
+      vec3 pale=mix(vec3(.03,.21,.42),litIce,.68+.32*strength);
+      pale+=vec3(.03,.15,.21)*seam*smoothstep(.36,.78,grain);
+      litIce=pale;
+      icy=uFrostSkin.w*min(1.,coverage)*(.42+.31*front+.44*strength);
+    }
+    col=mix(col,litIce*uFrostSkin.x,min(1.,icy));
   }
   float icePath=0.;
   if (uCarvedIce) {
@@ -4981,8 +5102,8 @@ uniform float uDiffuseFloor;`)
           ["uLakeChargeRise > 0.0", "false"]);
         const roomFS = derive(fs,
           ["uniform float uCanvasSurface;", "const float uCanvasSurface = 0.0;"],
-          ["uniform float uFrostSkin;", "const float uFrostSkin = 0.0;"],
-          ["uniform vec2 uFrostZ;", "const vec2 uFrostZ = vec2(0.0);"],
+          ["uniform vec4 uFrostSkin;", "const vec4 uFrostSkin = vec4(0.0);"],
+          ["uniform vec4 uFrostZ;", "const vec4 uFrostZ = vec4(0.0);"],
           ["if (clipped()) discard;", "vWorld = vWorldH.xyz;"]);
         // A joined draw has at most four consecutive parts, one pose each.
         // The shared index buffer addresses the whole page. Select the pose
@@ -5121,13 +5242,13 @@ void main() {
         program.canvasSurfaceId = identity;
         program.canvasSurfaceVersion = canvas ? version : -1;
         if (canvas) {
-          gl.uniform1f(program.u.uCanvasAtlas, surface.atlas ? 1 : 0);
+          gl.uniform1f(program.u.uCanvasAtlas, surface.atlasCells || (surface.atlas ? 1 : 0));
           if (surface.atlasMin) { gl.uniform3fv(program.u.uCanvasAtlasMin, surface.atlasMin); gl.uniform3fv(program.u.uCanvasAtlasMax, surface.atlasMax); }
           gl.uniform4fv(program.u.uCanvasRect, surface.rect);
           gl.uniform2f(program.u.uCanvasScale, (surface.width || canvas.width) / canvas.width, (surface.height || canvas.height) / canvas.height);
           const bg = surface.background;
           gl.uniform3f(program.u.uCanvasBackground, bg ? bg[0] / 255 : 0, bg ? bg[1] / 255 : 0, bg ? bg[2] / 255 : 0);
-          if(surface.rain)gl.uniform3f(program.u.uCanvasCurve,filterRows?-3:-2,surface.rain.washStart||0,surface.rain.washScale||0);
+          if(surface.rain)gl.uniform3f(program.u.uCanvasCurve,filterRows?-3:-2,0,0);
           else if (surface.pile) gl.uniform3f(program.u.uCanvasCurve, -5, 0, 0);
           else if (surface.lunar) gl.uniform3f(program.u.uCanvasCurve, -1, 0, 0);
           else if (surface.curve) gl.uniform3fv(program.u.uCanvasCurve, surface.curve);
@@ -5561,7 +5682,8 @@ void main() {
           }
           const frost = g.frostZ || null;
           if (frost !== mesh.frostZ) {
-            gl.uniform2f(mesh.u.uFrostZ, frost ? frost[0] : 0, frost ? frost[1] : 0);
+            if (frost) gl.uniform4fv(mesh.u.uFrostZ, frost);
+            else gl.uniform4f(mesh.u.uFrostZ, 0, 0, 0, 0);
             mesh.frostZ = frost;
           }
           const carvedIce = !!g.carvedIce;
@@ -5570,9 +5692,11 @@ void main() {
             mesh.carvedIce = carvedIce;
           }
           const frostSkin = Number(g.frostSkin) || 0;
-          if (frostSkin !== mesh.frostSkin) {
-            gl.uniform1f(mesh.u.uFrostSkin, frostSkin);
+          const layers = g.frostLayers || null;
+          if (frostSkin !== mesh.frostSkin || layers !== mesh.frostLayers) {
+            gl.uniform4f(mesh.u.uFrostSkin, frostSkin, layers ? layers[0] : 0, layers ? layers[1] : 0, layers ? layers[2] : 0);
             mesh.frostSkin = frostSkin;
+            mesh.frostLayers = layers;
           }
           const polishedStone = !!g.polishedStone;
           if (polishedStone !== mesh.polishedStone) {

@@ -32,63 +32,6 @@
     g.castShadow=false;
     return g;
   };
-  const makeBoard=(door,display)=>{
-    const canvas=document.createElement("canvas"), c=canvas.getContext("2d"), genesis=BL.pokerIce.GENESIS;
-    canvas.width=960;canvas.height=540;
-    const gold="#eac287",white="#f6fcff";
-    const print=(text,y,size,color=white)=>{
-      c.fillStyle=color;c.font="bold "+size+"px monospace";c.fillText(text,480,y);
-    };
-    const captions=["Block height","What a time lock is","Genesis block header","The Times headline"];
-    let shown=-1,seconds=-1;
-    const board={
-      title:"Genesis Vault",help:"Read the time lock",canvas,count:4,index:0,version:0,
-      get caption(){return captions[this.index];},
-      get note(){return this.index===0 && display.historical && display.headers[0].height===shown ?
-        "Historical mainnet example from the assembly pad." : "";},
-      go(i){
-        this.index=Math.max(0,Math.min(3,i));shown=-1;
-        this.update();
-      },
-      update(){
-        const h=door.height, snapshot=BL.chain.snapshot, row=display.headers[0];
-        const stamp=h===snapshot.height?snapshot.lastBlockAt:h===row.height?row.time*1000:0;
-        const age=stamp?Math.max(0,Math.floor((Date.now()-stamp)/1000)):-1;
-        if(h===shown && (this.index!==0 || age===seconds))return;
-        shown=h;seconds=age;
-        c.fillStyle="#122127";c.fillRect(0,0,960,540);
-        c.strokeStyle="#ae804a";c.lineWidth=3;c.strokeRect(14,14,932,512);
-        c.textAlign="center";
-        if(this.index===0){
-          print("TIME LOCK",108,42,gold);
-          print(h.toLocaleString("en-US"),250,112);
-          print("BLOCK HEIGHT",308,31,gold);
-          print(age<0?"Waiting for the block time":Math.floor(age/60).toLocaleString("en-US")+" min "+age%60+" s since this block",434,30);
-        }else if(this.index===1){
-          print("WHAT A TIME LOCK IS",99,40,gold);
-          print("A transaction’s nLockTime can make it",200,34);
-          print("wait for a block height or time.",250,34);
-          print("CLTV lets a coin require a spending",344,34);
-          print("transaction to set its lock time",394,34);
-          print("at least that far ahead.",444,34);
-        }else if(this.index===2){
-          print("BLOCK 0  /  HASH",75,32,gold);
-          print(genesis.hash.slice(0,32),133,36);print(genesis.hash.slice(32),178,36);
-          print("MERKLE ROOT",251,32,gold);
-          print(genesis.merkle.slice(0,32),309,36);print(genesis.merkle.slice(32),354,36);
-          print(genesis.fields,459,27,gold);
-        }else{
-          print("THE TIMES",118,56,gold);
-          print("03/Jan/2009",183,36);
-          print("Chancellor on brink of",302,48);
-          print("second bailout for banks",366,48);
-          print("Recorded in Bitcoin’s first block",462,30,gold);
-        }
-        this.version++;
-      }
-    };
-    return board;
-  };
   const create=(root,g,lite,display)=>{
     const {count,dials,lockX,lockY}=g, bolts=[], rollers=[], stops=new Float32Array(count*4);
     const body=root,cam=add(root,g.cam),wheel=add(root,g.wheel);
@@ -208,7 +151,7 @@
     let record=null;
     return {tip,turn,replay,update,near,dispose,body,pickRay,get height(){return height;},
       board(){
-        if(!record)record=makeBoard(this,display);
+        if(!record)record=BL.pokerVaultReader.clock(this,display);
         record.go(0);
         return record;
       }};

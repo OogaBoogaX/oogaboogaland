@@ -13177,8 +13177,10 @@ body[data-raid-mirror] #overlay {
    styles" check holds them to it): corners (--ui-r a panel's, --ui-r-btn a control's, --ui-r-in what stands inside one,
    --ui-r-card a playing card's, --ui-r-pill a badge's), the dark glass and its edge, the lettering, and how a chosen
    button looks. A table's era keeps its own colours and title lettering (--pk-*, --era-font), never its own shapes. */
-#poker, #poker-panel {
+#poker, #poker-panel, .board-modal.board-reader {
   --ui-r: 12px; --ui-r-btn: 10px; --ui-r-in: 7px; --ui-r-card: 4px; --ui-r-pill: 99px;
+}
+#poker, #poker-panel {
   --ui-glass: #0f1211e0; --ui-edge: #ffffff1f; --ui-font: system-ui, sans-serif;
   --ui-on: #4fd08f; --ui-on-text: #c9f5dd; --ui-on-face: #2e7d5b33; --ui-on-ring: inset 0 0 0 1px #4fd08f55;
   --pk-accent: #dfbe77; --pk-bright: #f4dda2; --pk-ink: #213023;
@@ -19539,3 +19541,148 @@ body:has(.fb-table[open]) .dsb-menu-shade, .fb-table[open]::backdrop { backgroun
 .farmer-menu s { font-size: 13px; color: #775746; }
 .farmer-menu :is(.fb-code,.fb-item,.fb-special,section) { overflow-wrap: anywhere; }
 .farmer-menu .fb-line > :first-child { min-width: 0; }
+
+/* The vault uses the shared board dialog with a native reading surface. */
+.board-modal.board-reader, #poker :is(#htlc-lock,#htlc-pay) {
+  --vr-gold:#ffd187;
+  --vr-blue:#93e4ec;
+  --vr-muted:#aac5d7;
+  --vr-edge:#426980;
+  --vr-dark:#071b2d;
+  box-sizing:border-box;
+  max-width:calc(100vw - 20px);
+  max-height:calc(100dvh - 24px);
+  overflow:auto;
+  overscroll-behavior:contain;
+  color:#eefaff;
+  background:radial-gradient(ellipse at top left,#19496566,transparent 62%),linear-gradient(150deg,#102d45,#071929);
+  border:1px solid #6f9bb1;
+  border-radius:var(--ui-r);
+  box-shadow:0 18px 70px #020b18aa,inset 0 2px #b9ecff26,inset 0 -3px #03111f;
+  scrollbar-color:var(--vr-edge) var(--vr-dark);
+}
+.board-reader::backdrop, :is(#htlc-lock,#htlc-pay)::backdrop { background:#020d1ac9; }
+.board-modal.board-reader { width:660px; padding:0; }
+.board-modal.board-reader:has(.vr-archive) { width:740px; }
+.board-reader > :not(.panel-head,.board-content) { display:none; }
+.board-reader .panel-head {
+  position:sticky; top:0; z-index:2; margin:0; padding:10px 18px; align-items:center;
+  background:linear-gradient(100deg,#183d53,#0b2338); border-bottom:1px solid #44677b;
+}
+.board-reader .panel-head h2 { margin:0; color:var(--vr-gold); }
+.board-reader .panel-head .sign { height:17px; max-width:58vw; width:auto; display:block; }
+.board-reader .panel-head::before {
+  content:""; width:13px; height:13px; transform:rotate(45deg); border:2px solid var(--vr-gold);
+  background:#c78636; box-shadow:inset 0 0 0 3px #163247,0 0 12px #ffc15938;
+}
+.board-reader .modal-close { margin:0 0 0 auto; width:40px; height:40px; font-size:25px; }
+.board-reader button, #poker :is(#htlc-lock,#htlc-pay) button {
+  background:#13354b; color:#e1f4ff; border:1px solid var(--vr-edge); border-radius:var(--ui-r-btn);
+  box-shadow:inset 0 1px #ffffff0e; cursor:pointer; touch-action:manipulation;
+}
+.board-reader button:disabled { opacity:.4; cursor:default; }
+.board-reader button:enabled:not([aria-pressed="true"]):is(:hover,.virtual-hover) { background:#285672; color:#e1f4ff; border-color:var(--vr-blue); }
+.board-reader button:focus-visible, .vault-reader summary:focus-visible, #poker :is(#htlc-lock,#htlc-pay) :focus-visible {
+  outline:2px solid #fff0be; outline-offset:2px;
+}
+.board-reader button[aria-pressed="true"], #poker :is(#htlc-lock,#htlc-pay) .poker-primary {
+  background:linear-gradient(#ffda93,#ebb064); color:#182638; border-color:#ffe5aa; box-shadow:inset 0 -2px #b66d31;
+}
+.vault-reader { padding:18px 20px 22px; font:15px/1.5 system-ui,sans-serif; text-align:left; }
+.vault-reader * { box-sizing:border-box; }
+.vault-reader h3 { margin:4px 0 10px; font:600 clamp(21px,4vw,29px)/1.18 Georgia,serif; color:#fff5d8; }
+.vault-reader p { margin:12px 0 0; }
+.vault-reader :is(button,summary) { padding:6px 12px; min-height:42px; font:600 14px/1.3 system-ui,sans-serif; }
+.vault-reader .vr-muted { color:var(--vr-muted); font-size:14px; }
+.vr-tabs,.vr-row,.vr-facts { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.vr-tabs button { flex:1 0 auto; }
+.vr-body { padding:20px 4px 0; min-height:300px; }
+.vr-facts { align-items:flex-start; gap:12px 24px; }
+.vr-label { display:block; color:var(--vr-blue); font:700 11px/1.5 system-ui,sans-serif; letter-spacing:.105em; text-transform:uppercase; }
+.vr-metric strong, .vr-mono, .vr-height, .vr-hash code, .vr-bar, .vr-state { font-family:ui-monospace,Menlo,monospace; font-variant-numeric:tabular-nums; }
+.vr-height { display:block; margin:25px 0; font-size:clamp(42px,9vw,72px); line-height:1; letter-spacing:-.045em; color:var(--vr-gold); }
+.vr-metric strong { display:block; margin-top:4px; font-size:14px; }
+.vr-mono { color:var(--vr-gold); font-size:14px; }
+.vr-hash { border:1px solid #31536b; background:var(--vr-dark); padding:10px 13px; margin-top:14px; border-radius:10px; }
+.vr-hash code { display:block; margin-top:4px; color:#f9edc7; font-size:14px; overflow-wrap:anywhere; user-select:all; -webkit-user-select:all; cursor:text; }
+.vr-paper {
+  display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap;
+  padding:14px 20px; margin:16px 0; color:#33271f; font:16px Georgia,serif;
+  background:linear-gradient(110deg,#dec49b,#fff1ca 49%,#edcf9d); border-radius:4px; box-shadow:0 4px 12px #040c164d;
+}
+.vr-paper strong { font-size:24px; }
+.vr-paper blockquote { margin:8px 0 0; width:100%; padding-top:10px; border-top:3px double #675239; font:bold clamp(20px,4vw,26px)/1.2 Georgia,serif; }
+.vr-bar { display:grid; grid-template-columns:9ch minmax(30px,1fr) 10ch; gap:8px; align-items:center; margin-top:13px; font-size:14px; }
+.vr-bar b { text-align:right; }
+.vr-bar progress { width:100%; height:12px; border:0; accent-color:var(--vr-blue); }
+.vr-bar progress::-webkit-progress-bar { background:#061a2b; border-radius:3px; }
+.vr-bar progress::-webkit-progress-value { background:linear-gradient(#a3f3fb,#44afcf); border-radius:3px; }
+.vr-body p + .vr-bar progress::-webkit-progress-value { background:var(--vr-gold); }
+.vr-recent { margin:16px 0; }
+.vr-row { justify-content:space-between; }
+.vr-row h3 { margin:0; }
+.vr-metrics { display:grid; grid-template-columns:1fr 1fr 1fr; margin-top:14px; background:#071d30; border:1px solid #31536b; border-radius:10px; }
+.vr-metrics .vr-metric { padding:11px 14px; }
+.vr-metrics .vr-metric + .vr-metric { border-left:1px solid #31536b; }
+.vr-metrics strong { font-size:18px; }
+.vr-track { display:block; width:100%; height:8px; border-radius:3px; margin:12px 0 6px; }
+.vr-identity { display:flex; align-items:center; gap:12px; }
+.vr-badge { padding:3px 8px; color:var(--vr-blue); border:1px solid #44788b; border-radius:5px; font-size:12px; }
+.vr-archive .vr-dates { margin:3px 0 14px; font-variant-numeric:tabular-nums; }
+.vr-hero {
+  display:grid; grid-template-columns:minmax(182px,32%) auto; align-items:center; gap:20px;
+  background:linear-gradient(112deg,#17445c,#0c283f 68%); border:1px solid #417791;
+  padding:16px 19px; border-radius:12px;
+}
+.vr-hero .vr-metric strong { font:bold clamp(27px,4.7vw,40px)/1.15 ui-monospace,monospace; letter-spacing:-.05em; }
+.vr-hero > div + div { border-left:1px solid #417791; padding-left:20px; }
+.vr-hero p { margin:4px 0 0; font-size:14px; color:#c8e1f0; }
+.vr-compare { margin:17px 0 7px; }
+.vr-history { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; }
+.vr-history button { display:grid; gap:4px; padding:8px 0; font-size:13px; color:#bbd9e8; background:#0a2136; }
+.vr-history button[aria-pressed="true"] {
+  background:#163952; border-color:var(--vr-gold); color:var(--vr-gold); box-shadow:inset 0 -2px #c08f51;
+}
+.vr-plot { position:relative; height:46px; margin:0 9%; }
+.vr-plot::before { content:""; position:absolute; top:50%; left:0; right:0; background:#52748a; height:1px; }
+.vr-plot i { position:absolute; bottom:50%; left:27%; width:46%; border-radius:3px 3px 0 0; }
+.vr-plot i.negative { bottom:auto; top:50%; border-radius:0 0 3px 3px; }
+.vr-history b { font:600 14px ui-monospace,monospace; }
+.vr-inspect { margin-top:16px; border-top:1px solid #31536b; }
+.vr-inspect summary { color:var(--vr-blue); cursor:pointer; padding:14px 0 4px; }
+.vr-detail input { margin:6px 0 0; width:100%; height:28px; cursor:pointer; accent-color:var(--vr-gold); }
+.vr-detail { min-width:0; }
+.vr-detail .vr-row strong { font-size:clamp(17px,3vw,21px); }
+.vr-detail .vr-row button { min-width:42px; font-size:23px; }
+.vr-detail .vr-state { font-size:13px; color:var(--vr-gold); margin:7px 0 14px; }
+#poker :is(#htlc-lock,#htlc-pay) h3 { color:var(--vr-gold); }
+#poker #htlc-pay .htlc-tablet { background:var(--vr-dark); border:1px solid var(--vr-edge); }
+#poker #htlc-pay .htlc-tablet .sign { color:var(--vr-gold); }
+#poker #htlc-lock .htlc-hash { user-select:all; background:var(--vr-dark); color:var(--vr-blue); }
+@media (max-width:670px) {
+  .vault-reader { padding:12px; font-size:14px; }
+  .board-reader .panel-head { padding:7px 12px; }
+  .vr-tabs { gap:4px; }
+  .vr-tabs button { font-size:13px; padding:6px 8px; }
+  .vr-metrics strong { font-size:clamp(11px,3.3vw,15px); white-space:nowrap; }
+  .vr-metrics .vr-metric { padding:8px 3px; }
+  .vr-metrics .vr-label { font-size:clamp(8px,2.56vw,10px); letter-spacing:0; }
+  .vr-archive .vr-tabs { flex:1 0 100%; }
+  .vr-archive .vr-dates { margin:9px 0; font-size:12px; }
+  .vr-hero { grid-template-columns:1fr; padding:12px; gap:9px; }
+  .vr-hero .vr-metric { display:flex; flex-wrap:wrap; align-items:center; gap:3px; justify-content:space-between; }
+  .vr-hero .vr-metric strong { margin:0; }
+  .vr-hero > div + div { padding:0; border:0; }
+  .vr-hero p { font-size:13px; }
+  .vr-compare { gap:4px; }
+  .vr-compare .vr-muted { font-size:12px; }
+  .vr-history { gap:3px; }
+  .vr-history button { font-size:11px; }
+  .vr-history b { font-size:clamp(9px,2.6vw,13px); }
+  .vr-plot { height:36px; }
+  .vr-inspect summary { font-size:13px; }
+  .vr-bar { font-size:12px; gap:5px; }
+  .vr-body { padding:15px 0 0; }
+  .vr-detail .vr-state { margin-top:3px; }
+  .vr-row.vr-muted { font-size:12px; }
+}

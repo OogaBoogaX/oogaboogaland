@@ -102,7 +102,7 @@
     // Chain
     headers: [], headerArrival:false, headerSeenAt:0, height: 0, tipHash: "", lastTxCount: 0, lastWeight: 0, lastSize: 0, lastBlockAt: 0, pace: TARGET_BLOCK,
     // Mining and market
-    progressPercent: 0, difficultyChange: 0, remainingBlocks: 0, remainingTime: 0, avgBlockMs: 0,
+    progressPercent: 0, difficultyChange: 0, retarget: null, remainingBlocks: 0, remainingTime: 0, avgBlockMs: 0,
     hashrate: 0, difficulty: 0, priceUsd: 0, priceOpenUsd: 0, priceSource: null,
     // The open of the current UTC day (`priceDayOpenAt` that day's midnight, UTC ms), from Coinbase's daily candle.
     priceDayOpenUsd: 0, priceDayOpenAt: 0,
@@ -139,8 +139,7 @@
   };
   const visible = () => typeof document === "undefined" || document.visibilityState !== "hidden";
 
-  const getUrl = async (url) => {
-    const controller = new AbortController();
+  const getUrl = async (url, controller = new AbortController()) => {
     const timer = window.setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
       const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
@@ -158,6 +157,8 @@
     }
   };
   const get = (path) => getUrl(`${base}${path}`);
+  // Historical pages for the vault, through the same provider as the tip.
+  const blockPage = (height, controller) => getUrl(base + (base === MEMPOOL ? "/v1/blocks/" : "/blocks/") + height, controller);
   // Three consecutive failures on the preferred provider hand the session to Esplora; a pinned
   // provider never switches, it just keeps failing quietly and the island keeps its last numbers.
   // Every failure pushes the next poll of every kind further out, so a provider that is down or rate
@@ -283,7 +284,8 @@
     }
     const linked=[];
     let h=byId.get(head.id.toLowerCase());
-    while (h && linked.length<5) {
+    // Keep a bounded history for one archive page plus in-flight arrivals.
+    while (h && linked.length<153) {
       linked.push(h);
       const parent=byId.get(h.parent);
       h=parent && parent.height===h.height-1 ? parent : null;
@@ -349,6 +351,12 @@
     if (!d || typeof d !== "object") return;
     snapshot.progressPercent = Number(d.progressPercent) || 0;
     snapshot.difficultyChange = Number(d.difficultyChange) || 0;
+    // Bind both percentages to their boundary. A zero change is a real
+    // reading, distinct from an incomplete socket message or a cold cache.
+    if (Number.isSafeInteger(d.nextRetargetHeight) && d.nextRetargetHeight > 0 &&
+        Number.isFinite(d.difficultyChange) && Number.isFinite(d.previousRetarget)) {
+      snapshot.retarget = { next: d.nextRetargetHeight, estimate: d.difficultyChange, previous: d.previousRetarget };
+    }
     snapshot.remainingBlocks = d.remainingBlocks | 0;
     snapshot.remainingTime = Number(d.remainingTime) || 0;
     const avg = Number(d.timeAvg);
@@ -734,7 +742,7 @@
 
   BL.chain = {
     MEMPOOL, ESPLORA, LADDER, TARGET_BLOCK, PAY_DRY, PAY_FULL, snapshot, start, setHidden, subscribe, dispose, derive,
-    paySoak, noteHeaders, readBacklog, readBlocks, readFees, readEstimates, readDifficulty, readTicker,
+    paySoak, noteHeaders, blockPage, readBacklog, readBlocks, readFees, readEstimates, readDifficulty, readTicker,
     get extended() { return extended(); }, get backoff() { return backoff; }, get base() { return base; }, recover,
     PRICE_SOURCES, pollPrice, ingest: onFeedEvent
   };

@@ -140,7 +140,28 @@
         const row=[[x*a,-.52,z],[u*a,-.52,v],[u*b,-.52,v],[x*b,-.52,z]];
         if(Math.abs(x)<1e-8)row.pop();
         if(Math.abs(u)<1e-8)row.splice(2,1);
-        face(insets,row,[29,91,103],.50);
+        // At this depth the channel passes under the whole door sill.
+        // Cut to the outer wall, including the short reach below the arch.
+        const wet=(poly,k)=>{
+          if(poly.length<3)return;
+          if(k===BL.pokerGlacier.baseWindows.length){face(insets,poly,[29,91,103],.50);return;}
+          const [left,right,back,front]=BL.pokerGlacier.baseWindows[k];
+          for(const [axis,line,sign] of [[0,left,1],[0,right,-1],[2,back,1],[2,front,-1]]){
+            if(!poly.length)return;
+            const inside=[],outside=[];
+            let last=poly.at(-1),d=sign*(last[axis]-line);
+            for(const point of poly){
+              const e=sign*(point[axis]-line);
+              if((d<0)!==(e<0)){
+                const t=d/(d-e),cut=[last[0]+(point[0]-last[0])*t,-.52,last[2]+(point[2]-last[2])*t];
+                inside.push(cut);outside.push(cut);
+              }
+              (e<0?outside:inside).push(point);last=point;d=e;
+            }
+            wet(outside,k+1);poly=inside;
+          }
+        };
+        wet(row,0);
       }
     }
     // The bed continues beneath the entire basin.
@@ -339,10 +360,14 @@
     }
   };
   // A submerged blue whale passes both private-floor windows and the public gallery.
-  // Two semicircles join straight lanes at their tangents, keeping its entire body
-  // outside the dry rooms as it rounds the front of the casino and the back of the vault.
+  // The gallery whale rounds the lift banks, crosses directly beneath the
+  // ice window and returns along the suites. Measure the turns in metres so
+  // the head stays tangent to the route throughout the 144 second circuit.
   const laneRadius=46,laneBack=-52,laneFront=21,laneLength=laneFront-laneBack;
-  const arcLength=Math.PI*laneRadius,loopLength=2*(laneLength+arcLength);
+  const arcLength=Math.PI*laneRadius,returnStart=2*laneLength+arcLength;
+  const offset=16,windowZ=BL.pokerGlacier.windowZ,turnRadius=laneBack-windowZ;
+  const halfRun=laneRadius+offset-turnRadius,turnLength=Math.PI*turnRadius/2;
+  const loopLength=returnStart+2*(turnLength+halfRun);
   const gallerySwim=(w,time,calm)=>{
     const phase=(time%144)/144,dist=phase*loopLength,body=w.body.position;
     let x,z,yaw;
@@ -350,21 +375,24 @@
     else if(dist<laneLength+arcLength){
       const a=(dist-laneLength)/laneRadius;
       x=-6+laneRadius*Math.cos(a);z=laneFront+laneRadius*Math.sin(a);yaw=-Math.PI/2-a;
-    }else if(dist<2*laneLength+arcLength){x=-52;z=laneFront-(dist-laneLength-arcLength);yaw=Math.PI/2;}
+    }else if(dist<returnStart){x=-52;z=laneFront-(dist-laneLength-arcLength);yaw=Math.PI/2;}
     else{
-      const a=(dist-2*laneLength-arcLength)/laneRadius;
-      // Bow the seaward turn under the public ice floor, keeping its ends tangent to the suite lanes.
-      const sin=Math.sin(a),cos=Math.cos(a);
-      x=-6-laneRadius*cos;z=laneBack-laneRadius*sin+16*sin*sin*sin;
-      yaw=Math.atan2(cos*(laneRadius-48*sin*sin),laneRadius*sin);
+      const d=dist-returnStart-turnLength-halfRun;
+      if(Math.abs(d)<=halfRun){x=-6+d;z=windowZ;yaw=0;}
+      else{
+        const sign=Math.sign(d),angle=(Math.abs(d)-halfRun)/turnRadius;
+        x=-6+sign*(halfRun+turnRadius*Math.sin(angle));
+        z=windowZ+turnRadius*(1-Math.cos(angle));yaw=-sign*angle;
+      }
     }
-    // Bow the two rear lanes around the dry lift shafts. On the east
-    // the whale dives under the lower bay before rounding the weir.
+    // Bow the two side lanes around the dry lift shafts. The rear turns
+    // already start at the full offset.
     const t=Math.max(0,Math.min(1,(11-z)/32)),bow=t*t*(3-2*t);
-    const dx=(x>-6?1:-1)*16;
-    if(t>0 && t<1)yaw-=Math.atan(dx*6*t*(1-t)/32);
-    // Ease the offset away at the midpoint of the rear turn.
-    x+=dx*bow*Math.min(1,Math.abs(x+6)/laneRadius);
+    if(dist<returnStart){
+      const dx=x>-6?offset:-offset;
+      if(t>0 && t<1)yaw-=Math.atan(dx*6*t*(1-t)/32);
+      x+=dx*bow;
+    }
     // Alternate the depth of successive passes so each window sees the whale
     // at both levels. The velocity sets the pitch on the descent and ascent.
     const dive=((time+32)%288)*Math.PI/144;

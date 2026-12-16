@@ -84,7 +84,7 @@
   const LANE_SPLIT = 29.88, BIRTH = LANE_SPLIT + .34;
   const {spans,outletBed,bankAt,FORK,BANK,CHANNEL_HALF,OUTLET,TRACK_Y,CODE_BED,PANE_Y} = BL.pokerFloor.gallery;
   const POOL = BL.pokerFloor.MEDALLIONS[1], GLASS_BOTTOM = BL.pokerFloor.TOP;
-  const HEADROOM = .028, WATER_Y = GLASS_BOTTOM-HEADROOM, EDGE = .12;
+  const LAVA_Y=CODE_BED+.014, LAUNCH=1.12;
 
   const fanAt = z => {
     const t = Math.max(0, Math.min(1, (LANE_SPLIT-z)/2.6));
@@ -96,7 +96,7 @@
   const codeFace = (g,points,start=0,k=1) => M.face(g,points.map(([x,y,z])=>
     M.pushVert(g,(x+y)*DIAGONAL,z-start,(x-y)*DIAGONAL)),[210,199,183].map(c=>c*k),{emissive:.85*k});
   // The light falls off from the lip to the foot of each wall, in bands from the bed
-  // up, and over the edge of the bed.
+  // up, and over the edge of the bed. The gallery's ceiling channel shares it.
   const CODE_WALL=Object.freeze([.34,.46,.64,.86]), CODE_FOOT=.7, CODE_EDGE=.12;
   const codeRotation = () => {
     const half=Math.PI/8;
@@ -174,7 +174,11 @@
       }
     }
     if(sections!==spans)return [{start:0,mesh:tiles.get(0)}];
-    for(const side of [-1,1])section(WELL.far,WELL.near,0,0,WELL.half-.025,WELL.half-.025,side,-WELL.depth-.015,false,false);
+    // The lock and the indoor rollers share one straight bed and two full-height banks.
+    for(const side of [-1,1]){
+      section(lip,WELL.near,0,0,streamHalf,streamHalf,side,-WELL.depth-.015,false,false);
+      section(hatchFar,lip,bedHalf,bedHalf,streamHalf,streamHalf,side,-WELL.depth-.015,false,false);
+    }
     for(const [start,g] of tiles){
       // The straight sections on either side of the bull instance one mesh.
       const straight=start>=WELL.near && start+CODE_LENGTH<=-FORK || start>=FORK && start+CODE_LENGTH<=26;
@@ -186,10 +190,17 @@
     const endWall=M.geometry(), bottom=-WELL.depth-.015;
     endWall.castShadow=false;
     const endPanel=(left,right,top)=>foldCode(endWall,lite,left,right,bottom,0,top-bottom);
-    endPanel(-WELL.half,-CHANNEL_HALF,PANE_Y);
+    endPanel(-streamHalf,-CHANNEL_HALF,PANE_Y);
     endPanel(-CHANNEL_HALF,CHANNEL_HALF,bed);
-    endPanel(CHANNEL_HALF,WELL.half,PANE_Y);
+    endPanel(CHANNEL_HALF,streamHalf,PANE_Y);
     panels.push({mesh:endWall,start:WELL.near,foldY:bottom});
+    // Face the pickup wall back towards the incoming parcels. Reverse only
+    // the winding so the same atlas scrolls down from the hatch to the bed.
+    const pickupWall=M.geometry();
+    pickupWall.castShadow=false;
+    foldCode(pickupWall,lite,-streamHalf,streamHalf,bottom,0,PANE_Y-bottom);
+    for(const face of pickupWall.faces)face.i.reverse();
+    panels.push({mesh:pickupWall,start:hatchFar,foldY:bottom});
     return panels;
   };
   const channelPane = () => {
@@ -243,27 +254,86 @@
     frame.castShadow=false;
     return {frame,pane,lining:channelLining(lite,sections)};
   };
-  // The brass fixes the shoreline. A fine surface above the orange bed carries the
-  // same world-space wave packets and sloping normals as the Mempool island’s lake.
+  // The lava sits just above the channel bed. The basalt sides of the
+  // crater intersect the surface, leaving the hot centre open to the track.
   const entrancePool = lite => {
-    const g=M.geometry(), rings=lite?14:56, sectors=BL.pokerFloor.lakeSectors(lite);
-    const center=M.pushVert(g,0,WATER_Y,0), amber=BL.math.hexToRgb("#ab6028");
+    const g=M.geometry(), rings=lite?15:48, sectors=BL.pokerFloor.lakeSectors(lite);
+    const center=M.pushVert(g,0,LAVA_Y,0), random=BL.math.mulberry32(5407);
+    const colors=["#70190b","#bd280b","#fe4609","#ff8a11","#ffda58"].map(BL.math.hexToRgb);
     let inner;
     for(let j=1;j<=rings;j++){
-      const outer=[], r=POOL.ro*j/rings, y=GLASS_BOTTOM-HEADROOM*ease((POOL.ro-r)/EDGE);
+      const outer=[], r=POOL.ro*j/rings;
       for(let i=0;i<sectors;i++){
         const a=2*Math.PI*i/sectors;
-        outer.push(M.pushVert(g,r*Math.sin(a),y,r*Math.cos(a)));
+        outer.push(M.pushVert(g,r*Math.sin(a),LAVA_Y,r*Math.cos(a)));
       }
       for(let i=0;i<sectors;i++){
         const k=(i+1)%sectors;
-        M.face(g,inner?[outer[i],outer[k],inner[k],inner[i]]:[outer[i],outer[k],center],amber,{emissive:.18});
+        const color=lite?colors[Math.floor(random()*colors.length)]:colors[2];
+        M.face(g,inner?[outer[i],outer[k],inner[k],inner[i]]:[outer[i],outer[k],center],color,{emissive:lite?.92:.07});
+        g.faces[g.faces.length-1].lake=true;
       }
       inner=outer;
     }
-    for(const f of g.faces)f.lake=true;
-    g.castShadow=false;g.glass=.54;
+    g.castShadow=false;
     return g;
+  };
+  // Fixed vents share one molten dome and one spray of little square
+  // cinders. The central vent follows the actual carrier's launch phase.
+  const eruptions=(root,lite,wave)=>{
+    const random=BL.math.mulberry32(4735), nodes=[], vents=[];
+    const colors=["#fb4806","#ffb21d","#ff6509","#dc2707","#84170b"];
+    const dome=turn([[1,-.54],[1,0],[.96,.2],[.81,.58],[.48,.89],[0,1]],
+      t=>colors[Math.round(t*5)],lite?8:14,1);
+    // A hot reflection follows one flank as the thin cap inflates.
+    const gleam=BL.math.hexToRgb("#ffe17a"),rim=BL.math.hexToRgb("#ff990b");
+    for(const f of dome.faces){
+      const k=f.i[0]*3,x=dome.verts[k],y=dome.verts[k+1],z=dome.verts[k+2];
+      if(y>.5 && z>.2 && x<0)f.color=x<-.3?gleam:rim;
+    }
+    const spark=M.bevelBox({w:1,h:1,d:1,bevel:.09,color:"#ff830b",emissive:1});
+    for(const f of spark.faces)if(f.i.length===4)f.color=gleam;
+    dome.castShadow=spark.castShadow=false;
+    const spawn=mesh=>{const n=child(root,mesh);nodes.push(n);return n;};
+    for(let i=0;i<(lite?8:17);i++){
+      const a=i*2.39996,r=.4+.98*random(),x=r*Math.sin(a),z=POOL.z+r*Math.cos(a);
+      if(i && Math.abs(x)<.32 && z>POOL.z)continue;
+      const cap=spawn(dome),spray=[];
+      cap.position.x=i?x:0;cap.position.z=i?z:BIRTH-.13;
+      for(let k=0;k<(i?3:11);k++){
+        const theta=2*Math.PI*(k+random())/(i?3:11), reach=(i?.13:.26)+random()*(i?.19:.39);
+        spray.push({n:spawn(spark),dx:Math.sin(theta)*reach,dz:Math.cos(theta)*reach,
+          lift:.15+random()*(i?.24:.46),size:.018+.044*random(),spin:(random()-.5)*13});
+      }
+      vents.push({cap,spray,radius:i?.06+random()*.132:.29,phase:random(),rate:.34+.37*random()});
+    }
+    const update=(time,distance,calm)=>{
+      for(let i=0;i<vents.length;i++){
+        const v=vents[i], cap=v.cap, x=cap.position.x,z=cap.position.z;
+        const phase=i?(time*v.rate+v.phase)%1:distance/LAUNCH;
+        const burst=i?.49:.135;
+        const rise=ease(phase/burst),pop=ease((phase-burst)/.09);
+        const radius=v.radius*rise;
+        cap.visible=radius>.006 && pop<1;
+        if(cap.visible){
+          cap.scale.x=cap.scale.z=radius*(1+.46*pop);
+          cap.scale.y=radius*(1-pop);
+          cap.position.y=LAVA_Y-.018;
+        }
+        const age=(phase-burst)/(i?.32:.62);
+        if(age>=0 && age<1 && !calm)wave(x,z,.54*age,.105*(1-age));
+        for(const s of v.spray){
+          const n=s.n;
+          n.visible=!calm && age>0 && age<1;
+          if(!n.visible)continue;
+          n.position.x=x+s.dx*age;n.position.z=z+s.dz*age;
+          n.position.y=LAVA_Y+4*age*(1-age)*s.lift;
+          n.scale.x=n.scale.y=n.scale.z=s.size*(1-.51*age);
+          n.rotation.x=s.spin*age;n.rotation.z=age*5;
+        }
+      }
+    };
+    return {nodes,update};
   };
   const poolCover = lite => {
     const g=M.geometry(), sectors=BL.pokerFloor.lakeSectors(lite), y=PANE_Y;
@@ -281,22 +351,357 @@
     g.glassOpacity=.07;g.glassGrazing=.26;g.castShadow=false;
     return g;
   };
-  // The transaction backlog fills in three layers of nine, just under the glass.
+  // The broad section under the glass holds the loose mempool, then one empty press.
   const LOCK_Z = -30.75;
   const WELL = BL.pokerFloor.LOCK_WELL;
-  const GRID_FRONT=WELL.near+.09, GRID_BED=CODE_BED;
-  const CELL=.225, PITCH=.238, GROUP_STEP=.88, CELLS=27, CAPACITY=CELLS*2;
-  const slotZ=i=>GRID_FRONT+CELL/2+Math.floor(i/CELLS)*GROUP_STEP+Math.floor(i/3)%3*PITCH;
-  const GRID_CENTER_Y=GRID_BED+CELL/2+PITCH, FRONT_CENTER_Z=GRID_FRONT+CELL/2+PITCH;
-  const BACK_FACE=slotZ(CAPACITY-1)+CELL/2;
-  const dock=(p,i)=>{
-    p.x=(i%3-1)*PITCH;
-    p.y=GRID_BED+CELL/2+Math.floor(i%CELLS/9)*PITCH;
-    p.z=slotZ(i);
+  const {streamHalf,hatchNear,hatchFar,pressZ,pitch,depthY,freezeAt}=BL.pokerGlacier;
+  const grid=BL.pokerIceChain.grid,CELLS=27,bedHalf=1.04,lip=pressZ+pitch/2,mouth=WELL.near-.21;
+  // The wide well holds one 27-piece package per MvB up to the
+  // rainforest's spill point. Only the visualisation has a capacity.
+  const {HYDRO}=BL.poolWater;
+  const chunks=vsize=>vsize>0?Math.max(1,Math.round(vsize*CELLS/1e6)):0;
+  const wellLimit=chunks(HYDRO.OVERFLOW_VB);
+  // Drop randomly oriented chunks onto a temporary height field once at build.
+  // Each footprint stores the lower and upper face hit by a vertical ray. The
+  // resulting order lets us peel off a block's worth without leaving floaters.
+  const heapLayout=lite=>{
+    const rand=BL.math.mulberry32(603921),Q=BL.math.quat,A=BL.math.mat4;
+    const step=lite?.036:.026,nx=Math.floor(streamHalf*2/step),nz=Math.floor((WELL.near-lip)/step);
+    const bed=new Float32Array(nx*nz),m=A.create(),unit={x:1,y:1,z:1},zero={x:0,y:0,z:0};
+    const shapes=[],slots=[];
+    for(let i=0;i<64;i++){
+      const size=i===0?.081:i<12?.165+.095*rand():.088+.163*Math.pow(rand(),1.23),r=size/2;
+      const tilt=i<12?0:.24+.97*rand(),q=Q.fromEuler(Q.create(),(rand()-.5)*tilt,
+        (rand()-.5)*Math.PI,(rand()-.5)*tilt);
+      A.fromTQS(m,zero,q,unit);
+      const span=k=>r*(Math.abs(m[k])+Math.abs(m[k+4])+Math.abs(m[k+8]));
+      const w=Math.ceil(span(0)/step),d=Math.ceil(span(2)/step),h=span(1),hits=[];
+      for(let z=-d;z<=d;z++)for(let x=-w;x<=w;x++){
+        let lo=-h,hi=h;
+        for(let k=0;k<12;k+=4){
+          const a=step*(m[k]*x+m[k+2]*z),b=m[k+1];
+          if(Math.abs(b)<1e-6){if(Math.abs(a)>r){hi=-Infinity;break;}continue;}
+          const mid=-a/b,half=r/Math.abs(b);
+          lo=Math.max(lo,mid-half);hi=Math.min(hi,mid+half);
+        }
+        if(lo<hi)hits.push(x+nx*z,lo,hi);
+      }
+      shapes.push({w,d,h,size,q,hits});
+    }
+    // Try several pockets. Prefer support under the centre and leave a low
+    // shoulder at the press, with a pair of uneven crests behind it.
+    for(let i=0;i<wellLimit*3 && slots.length<wellLimit;i++){
+      // Use the smallest loose fragments to close any last pockets.
+      const shape=shapes[i>=wellLimit*2?0:Math.floor(rand()*(slots.length<CELLS*3?12:shapes.length))];
+      const {w,d,h,size,q,hits}=shape;
+      let best=Infinity,at=-1,y=0;
+      for(let j=0;j<10;j++){
+        const x=w+Math.floor(rand()*(nx-2*w)),z=d+Math.floor(rand()*(nz-2*d)),p=x+z*nx;
+        const u=z/nz,v=x/nx*2-1;
+        let height=h;
+        for(let k=0;k<hits.length;k+=3)height=Math.max(height,bed[p+hits[k]]-hits[k+1]);
+        if(height+h>WELL.depth-.068-.18*Math.max(0,1-u*6))continue;
+        const edge=v-.21*Math.sin(u*9);
+        const score=height+.38*(height-h-bed[p])+.18*edge*edge+.83*u+.10*Math.cos(u*13+v);
+        if(score<best){best=score;at=p;y=height;}
+      }
+      if(at<0)continue;
+      for(let k=0;k<hits.length;k+=3)bed[at+hits[k]]=y+hits[k+2];
+      slots.push({x:(at%nx+.5)*step-streamHalf,y:y-WELL.depth,z:lip+(Math.floor(at/nx)+.5)*step,
+        size,q,rotation:Q.create(),fall:0,delay:0,fromX:0,fromY:0,fromSize:0});
+    }
+    return slots;
+  };
+  // Each additional MvB adds a short cross section to the two shoulders
+  // of the straight channel. Stop at the fork, leaving the moving lane open.
+  const backupRun=-FORK-WELL.near,backupVB=HYDRO.FULL_VB-HYDRO.OVERFLOW_VB;
+  const spillBanks=(root,lite)=>{
+    const rand=BL.math.mulberry32(6073),Q=BL.math.quat,A=BL.math.mat4;
+    // Canvas groups the smaller fragments to limit the face sort.
+    const rows=Math.ceil(backupVB/(lite?2e6:1e6));
+    const perRow=lite?8:CELLS,lanes=lite?4:6,step=backupRun/rows;
+    const width=(CHANNEL_HALF-.45)*2/lanes,heights=new Float32Array(lanes);
+    const data=new Float32Array(rows*perRow*20),m=A.create(),q=Q.create();
+    const p={x:0,y:0,z:0},s={x:0,y:0,z:0};
+    for(let row=0;row<rows;row++){
+      heights.fill(CODE_BED);
+      for(let i=0;i<perRow;i++){
+        const lane=(i+row)%lanes,side=lane%2?1:-1,k=(row*perRow+i)*20;
+        p.x=side*(.4+(Math.floor(lane/2)+.5+(rand()-.5)*.06)*width);
+        p.z=WELL.near+(row+.5+(rand()-.5)*.06)*step;
+        s.x=s.y=s.z=Math.min(step,width)*(.66+.17*rand());
+        p.y=heights[lane]+s.y/2;heights[lane]+=s.y;
+        Q.fromEuler(q,0,(rand()-.5)*.27,0);
+        A.fromTQS(m,p,q,s);data.set(m,k);data[k+16]=.92+.21*rand();
+      }
+    }
+    const node=chunkBatch(root,lite,data,[0,-.4,WELL.near+backupRun/2,backupRun/2+.35]);
+    return {node,step,perRow,capacity:rows*perRow};
+  };
+  // The reserve has its own immutable transforms. Indexing the press
+  // only uploads the active pile, even when backed up to the bull.
+  const chunkBatch=(root,lite,data,cullSphere)=>{
+    const mesh=BL.pokerIceChain.chunk(lite);
+    const node=S.createNode({geometry:mesh,instanceData:data,instanceCount:0,instanceVersion:0,
+      fixedInstanceCapacity:true,sightHidden:true,cullSphere});
+    S.addChild(root,node);
+    return node;
+  };
+  const buildHeap=(root,lite,chain)=>{
+    const slots=heapLayout(lite),capacity=slots.length,data=new Float32Array(capacity*20);
+    // Enclose the whole approach, including the far row of the press.
+    const far=pressZ-pitch/2,half=(WELL.near-far)/2;
+    const pile=chunkBatch(root,lite,data,[0,-WELL.depth/2,far+half,Math.hypot(half,streamHalf,WELL.depth/2)]);
+    const banks=spillBanks(root,lite);
+    const Q=BL.math.quat,A=BL.math.mat4,rotation=Q.create(),spin=Q.create(),upright=Q.create();
+    const p0={x:0,y:0,z:0},scale={x:1,y:1,z:1},matrix=A.create();
+    const pose=(i,x,y,z,q,w,h,d,glow)=>{
+      p0.x=x;p0.y=y;p0.z=z;scale.x=w;scale.y=h;scale.z=d;
+      A.fromTQS(matrix,p0,q,scale);
+      data.set(matrix,i*20);data[i*20+16]=glow;
+      Q.copy(slots[i].rotation,q);
+    };
+    const rest=i=>{
+      const b=slots[i];
+      pose(i,b.x,b.y,b.z,b.q,b.size,b.size,b.size,1);
+    };
+    let cycle=chain.cycle,forming=false,filled=0,settled=0,target=0,drain=0,started=false;
+    let overflow=0,bankTarget=0,bankStep=0;
+    const source=new Float32Array(capacity*4),angles=Array.from({length:capacity},()=>Q.create());
+    const order=new Uint32Array(capacity),distance=new Float32Array(capacity),scratch=BL.math.sortScratch(capacity);
+    const vacancies=new Uint32Array(CELLS),gaps=new Array(CELLS),donor=new Int32Array(capacity);
+    const take=()=>{
+      // Select by actual distance to the press, including arrivals still
+      // tumbling in. The layout's insertion order only describes support.
+      for(let i=0;i<filled;i++){
+        const k=i*4,j=i*20,x=data[j+12],y=data[j+13],z=data[j+14];
+        source[k]=x;source[k+1]=y;source[k+2]=z;
+        source[k+3]=Math.hypot(data[j],data[j+1],data[j+2]);
+        Q.copy(angles[i],slots[i].rotation);
+        distance[i]=x*x+(y-depthY)**2+(z-pressZ)**2;
+        order[i]=i;
+      }
+      BL.math.sortByKey(order,0,filled,distance,1,0,scratch);
+      // Assign the entire batch left to right before deciding its depth.
+      // Sorting each row independently let neighbours trade lanes.
+      BL.math.sortByKey(order,0,CELLS,source,4,0,scratch);
+      for(let i=0;i<CELLS;i+=9)BL.math.sortByKey(order,i,i+9,source,4,2,scratch);
+
+      // Follow each hole back through its own strip. A gap may stay open
+      // for the stream when there is no nearby cube behind or above it.
+      BL.math.sortByKey(order,CELLS,filled,source,4,2,scratch);
+      donor.fill(-1,0,filled);
+      for(let i=0;i<CELLS;i++)vacancies[i]=order[i];
+      for(let i=CELLS;i<filled;i++){
+        const id=order[i],k=id*4;
+        let best=Infinity,at=-1;
+        if(id<settled)for(let j=0;j<CELLS;j++){
+          const to=vacancies[j];
+          if(to>=settled)continue;
+          const b=slots[to],dx=Math.abs(b.x-source[k]),drop=source[k+1]-b.y,forward=source[k+2]-b.z;
+          if(forward<0 || forward>.74 || drop<-.065 || drop>.42)continue;
+          // At most a small cube's width sideways, even on a long roll.
+          if(dx>.14 || dx>.035+.38*forward+.18*Math.max(0,drop))continue;
+          const cost=dx*dx*7+drop*drop+forward*forward+(b.size-source[k+3])**2*3;
+          if(cost<best){best=cost;at=j;}
+        }
+        if(at<0)donor[id]=id;
+        else{donor[vacancies[at]]=id;vacancies[at]=id;}
+      }
+      // Compact the draw list, not the pile. Reuse the actual vacant
+      // pockets for incoming chunks instead of pulling in a distant donor.
+      let next=0,empty=0,resting=0;
+      for(let i=0;i<filled;i++){
+        const b=slots[i],id=donor[i];
+        if(id<0){gaps[empty++]=b;continue;}
+        const k=id*4,size=source[k+3];
+        if(i<settled){
+          resting++;
+          b.delay=2.35+1.86*(b.z-lip)/(WELL.near-lip)+.13*(b.y+WELL.depth);
+          b.fall=id===i?1:0;
+        }
+        slots[next]=b;donor[next]=id;
+        pose(next++,source[k],source[k+1],source[k+2],angles[id],size,size,size,1);
+      }
+      for(let i=0;i<CELLS;i++)slots[next++]=gaps[i];
+      settled=resting;
+    };
+    const refill=age=>{
+      for(let i=0;i<settled;i++){
+        const b=slots[i];
+        if(age<=b.delay || b.fall===1)continue;
+        const id=donor[i],k=id*4;
+        const dx=b.x-source[k],dy=b.y-source[k+1],dz=b.z-source[k+2],run=Math.hypot(dx,dz);
+        const t=b.fall=Math.min(1,(age-b.delay)/(.45+Math.min(.42,run*.31)));
+        if(t===1){rest(i);continue;}
+        const g=ease(t),s=source[k+3]+(b.size-source[k+3])*g;
+        const lift=Math.min(.095,Math.max(0,-Math.max(b.y,source[k+1])-s*.82));
+        const y=source[k+1]+dy*(dy<0?t*t:g)+lift*4*t*(1-t);
+        Q.slerpTo(Q.copy(rotation,angles[id]),b.q,g);
+        if(run>.01){
+          const turn=run>2*source[k+3]?2*Math.PI*g:Math.min(1.25,run/source[k+3])*Math.sin(Math.PI*g);
+          Q.fromAxisAngle(spin,dz/run,0,-dx/run,turn);
+          Q.multiply(rotation,spin,rotation);
+        }
+        pose(i,source[k]+dx*g,y,source[k+2]+dz*g,rotation,s,s,s,1);
+      }
+    };
+    const pack=t=>{
+      // Far edge first. Each tier lands before the next one above it.
+      // Roll about the axis across the path and pitch over the last edge
+      // into a gravity-driven drop, then rock briefly on contact.
+      const age=t*freezeAt;
+      for(let i=0;i<CELLS;i++){
+        const id=order[i],k=4*id,col=Math.floor(i/9),row=Math.floor(i%9/3),level=i%3;
+        const dx=(col-1)*grid.x-source[k],dz=pressZ+(row-1)*grid.z-source[k+2];
+        const reach=-dz,base=depthY+(level-1)*grid.y;
+        const hit=1.36+.21*row+.71*level+.068*((col+row)%3);
+        const fallTime=Math.sqrt(2*(-.205-base)/9.81),edgeTime=hit-fallTime;
+        const run=Math.min(edgeTime,.46+.28*reach);
+        const a=Math.min(1,Math.max(0,(age-edgeTime+run)/run));
+        const fall=Math.min(1,Math.max(0,1+(age-hit)/fallTime));
+        const rebound=Math.min(1,Math.max(0,(age-hit)/.192));
+        const bounce=4*rebound*(1-rebound);
+        const roll=a*a*(1.62-.62*a),lead=Math.min(.49,.34/reach);
+        const along=roll*(1-lead)+lead*fall*(2-fall);
+        const turns=Math.max(1,Math.round(reach/1.04)),angle=(turns*2-.5)*Math.PI*roll;
+        const rim=ease(a*3.4),size=source[k+3]+(.21-source[k+3])*rim;
+        const hop=.21*(Math.abs(Math.cos(angle))+Math.abs(Math.sin(angle))-1)*.42;
+        const y=source[k+1]+(-.205-source[k+1])*rim+hop*rim+(base+.205)*fall*fall+.033*bounce;
+        Q.slerpTo(Q.copy(rotation,angles[id]),upright,roll);
+        Q.fromAxisAngle(spin,-1,0,0,angle+Math.PI*.5*fall-.105*bounce);
+        Q.multiply(rotation,spin,rotation);
+        const fit=ease((fall-.49)/.51);
+        // Converge gently on the die as the cube tips into its lane.
+        const align=along*ease(along/.84);
+        pose(filled-CELLS+i,source[k]+dx*align,y,source[k+2]+dz*along,rotation,
+          size+(grid.w-size)*fit,size+(grid.h-size)*fit,size+(grid.d-size)*fit,1);
+      }
+    };
+    const publish=()=>{
+      pile.instanceCount=forming && !chain.onPad?filled-CELLS:filled;
+      pile.instanceVersion++;
+    };
+    const reset=()=>{
+      filled=settled=target;overflow=bankTarget;
+      banks.node.instanceCount=overflow;
+      for(let i=0;i<filled;i++)rest(i);
+      publish();
+    };
+    const arrive=(x,y,size)=>{
+      const b=slots[filled++];
+      b.fall=0;b.fromX=x;b.fromY=y;b.fromSize=size;
+      pose(filled-1,x,y,mouth,upright,size,size,size,1);
+    };
+    return {
+      sample(vsize){
+        target=Math.min(capacity,chunks(vsize));
+        const extra=Math.max(0,vsize-HYDRO.OVERFLOW_VB);
+        bankTarget=Math.ceil(banks.capacity*Math.min(backupVB,extra)/backupVB);
+        if(!started && !forming){started=true;reset();}
+      },
+      accept(p){
+        if(!forming && filled<target)arrive(p.n.position.x,p.n.position.y,p.size);
+      },
+      update(dt,calm){
+        let dirty=false;
+        if(cycle!==chain.cycle){
+          cycle=chain.cycle;forming=chain.onPad;
+          if(forming){
+            // With fewer than 27 visible chunks, split them as they roll.
+            // An empty replay forms at the lip without inventing a backlog.
+            for(let i=filled;i<CELLS;i++){
+              const j=filled?i%filled*20:0;
+              pose(i,filled?data[j+12]:(i%3-1)*grid.x,filled?data[j+13]:depthY,
+                filled?data[j+14]:lip,upright,.001,.001,.001,1);
+            }
+            filled=Math.max(CELLS,filled);
+            take();
+          }
+        }
+        if(forming && (calm || chain.deliveryTime>=freezeAt+1.8)){
+          refill(Infinity);
+          forming=false;filled-=CELLS;settled=filled;dirty=true;
+        }
+        if(calm){
+          if(dirty || filled!==target || settled!==filled || overflow!==bankTarget)reset();
+          return;
+        }
+        if(forming){
+          if(chain.onPad)pack(chain.assembly);
+          refill(chain.deliveryTime);
+          dirty=true;
+        }else if(filled!==target){
+          // Ordinary arrivals refill small gaps. Catch up to a large change
+          // over the lake's easing interval without speeding up the stream.
+          const gap=target-filled;
+          drain+=dt*Math.max(gap<0?4:0,Math.abs(gap)/HYDRO.EASE);
+          const n=Math.min(Math.abs(gap),Math.floor(drain));drain-=n;
+          if(gap<0){filled-=n;settled=Math.min(settled,filled);}
+          else for(let i=0;i<n;i++)arrive(slots[filled].x*.1,TRACK_Y+.18,.22);
+          if(n)dirty=true;
+        }else drain=0;
+        if(overflow!==bankTarget){
+          bankStep+=dt*Math.max(banks.perRow,Math.abs(overflow-bankTarget)/HYDRO.EASE);
+          const n=Math.min(Math.floor(bankStep),Math.abs(bankTarget-overflow));bankStep-=n;
+          overflow+=Math.sign(bankTarget-overflow)*n;
+          banks.node.instanceCount=overflow;
+        }else bankStep=0;
+        // The stream spills over the lip. Chunks slow across the mound and
+        // drop the last few centimetres under gravity with a small rebound.
+        const end=forming?filled-CELLS:filled;
+        for(let i=settled;i<end;i++){
+          const b=slots[i],t=b.fall=Math.min(1,b.fall+dt*.69);
+          if(t===1){rest(i);settled=i+1;}
+          else{
+            const g=ease(t/.87),up=ease(t/.19),fall=Math.max(0,(t-.62)/.38);
+            const bounce=fall<.8?1-(fall/.8)**2:.06*Math.sin((fall-.8)*Math.PI*5);
+            const size=b.fromSize+(b.size-b.fromSize)*ease(fall/.8);
+            const y=b.fromY+(Math.min(-.228,-.87*size-.04)-b.fromY)*up;
+            Q.slerpTo(Q.copy(rotation,upright),b.q,g);
+            Q.fromAxisAngle(spin,-1,0,0,2*Math.PI*g+.15*bounce*fall);
+            Q.multiply(rotation,spin,rotation);
+            pose(i,b.fromX+(b.x-b.fromX)*g,b.y+(y-b.y)*bounce,mouth+(b.z-mouth)*g,
+              rotation,size,size,size,1);
+          }
+          dirty=true;
+        }
+        if(dirty)publish();
+      },
+      get front(){return WELL.near+Math.ceil(overflow/banks.perRow)*banks.step;},
+      get full(){return forming || filled>=target;}
+    };
+  };
+  const meterZ=(WELL.near+lip)/2,meterW=1.76,meterD=.634,meterDrop=.009;
+  const queueMeter=root=>{
+    // The screen sits just inside the brass rim under the unbroken pane.
+    const canvas=document.createElement("canvas");canvas.width=800;canvas.height=288;
+    const ink=canvas.getContext("2d"),g=M.panel({w:meterW,h:meterD,tilesX:1,tilesY:1,color:"#ffffff",emissive:.84});
+    const face=g.imageSurface={canvas,version:0,smooth:true,rect:[-meterW/2,-meterD/2,meterW,meterD]};
+    g.castShadow=false;
+    child(root,g,0,PANE_Y-meterDrop,meterZ).rotation.x=-Math.PI/2;
+    let last=-2,rate=-1,wasLive=false,waiting=-1;
+    return (vsize,fee,count,live)=>{
+      const depth=vsize<0?-1:Math.round(vsize/10000)/100;
+      if(last===depth && rate===fee && wasLive===live && waiting===count)return;
+      last=depth;rate=fee;wasLive=live;waiting=count;
+      ink.fillStyle="#0a2033";ink.fillRect(0,0,800,288);
+      ink.strokeStyle="#35627b";ink.lineWidth=3;ink.strokeRect(6,6,788,276);
+      ink.textAlign="left";ink.fillStyle="#ffd685";ink.font="bold 63px monospace";
+      ink.fillText("MEMPOOL",42,103);
+      ink.textAlign="right";ink.fillStyle="#edfbff";ink.font="bold 66px monospace";
+      ink.fillText(depth<0?"—":depth.toFixed(2)+" MvB",758,103,400);
+      ink.fillStyle="#31526b";ink.fillRect(42,137,716,23);
+      const load=Math.max(0,Math.min(1,vsize/HYDRO.FULL_VB));
+      ink.fillStyle="#87e6ef";ink.fillRect(42,137,716*load,23);
+      ink.font="bold 36px monospace";ink.fillStyle="#a5d9ec";
+      if(depth>=0)ink.fillText(count.toLocaleString("en-US")+" TXS",758,230,348);
+      ink.textAlign="left";ink.fillStyle="#e5f9ff";
+      ink.fillText(depth<0?"WAITING FOR DATA":!live?"LAST READING":fee>0?"NEXT ~"+fee+" sat/vB":"BACKLOG",42,230,336);
+      face.version++;
+    };
   };
   const ease = t => { t=Math.max(0,Math.min(1,t)); return t*t*(3-2*t); };
-  // The chained blocks pass through this curtain at the vault threshold.
-  const INTAKE_Z = WELL.far + .36;
   const ICE_INK=["#164867","#20668b","#2f89af","#55b9dd","#a5efff"], ICE_BACK="#071825";
   const codeRain = (columns,rows,period,seed,rect,background,tones,gpu=false) => {
     // Paint a repeating strip per column once. Scrolling windows into those strips
@@ -343,50 +748,7 @@
     };
     return {surface,scroll,ctx};
   };
-  const intakeWall = (root, lite) => {
-    const width=WELL.half*2, height=WELL.depth+PANE_Y, g=M.geometry();
-    const cols=lite?10:1, rows=lite?4:1;
-    for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
-      const x=width*i/cols-WELL.half, y=height*j/rows, dx=width/cols, dy=height/rows;
-      M.face(g,[[x,y],[x+dx,y],[x+dx,y+dy],[x,y+dy]].map(([u,v])=>M.pushVert(g,u,v,0)),
-        [242,252,255],{emissive:1});
-    }
-    g.castShadow=false;
-    child(root,g,0,0,INTAKE_Z-LOCK_Z);
-    if(typeof CanvasRenderingContext2D==="undefined")return ()=>{};
-    const rain=codeRain(48,Math.round(288*height/width),384,9137,[-WELL.half,0,width,height],
-      ICE_BACK,ICE_INK,!lite);
-    const {ctx,surface}=rain, canvas=ctx.canvas;
-    g.imageSurface=surface;
-    const glow=document.createElement("canvas");glow.width=glow.height=48;
-    const brush=glow.getContext("2d"), light=brush.createRadialGradient(24,24,0,24,24,24);
-    light.addColorStop(0,"rgba(121,232,255,.78)");light.addColorStop(.45,"rgba(33,166,240,.36)");
-    light.addColorStop(1,"rgba(17,113,205,0)");brush.fillStyle=light;brush.fillRect(0,0,48,48);
-    return (time,calm,links)=>{
-      if(!rain.scroll(time,calm))return;
-      const contacts=surface.rain?.contacts;
-      if(contacts)contacts.fill(0);
-      if(!calm)for(const {node:n} of links){
-        if(!n.visible)continue;
-        const p=n.position, size=n.scale.x*.73, reach=n.scale.z*.36+.16;
-        const contact=1-Math.abs(p.z-INTAKE_Z)/reach;
-        if(contact<=0)continue;
-        const x=(p.x+WELL.half)*canvas.width/width, y=(PANE_Y-p.y)*canvas.height/height;
-        const radius=(size*.5+.10)*canvas.width/width;
-        if(contacts){
-          if(ease(contact)>contacts[3]){
-            contacts[0]=x;contacts[1]=y;contacts[2]=radius;contacts[3]=ease(contact);
-          }
-          continue;
-        }
-        ctx.globalAlpha=ease(contact);
-        ctx.drawImage(glow,x-radius,y-radius,radius*2,radius*2);
-      }
-      ctx.globalAlpha=1;
-    };
-  };
-  // The brass of the door continues across the threshold and down the
-  // two sides of the block display. All the inlay rides the fixed frame.
+  // Brass follows the sides of the glass without crossing the track.
   const vaultInlay = (frame,far,near,cap,lite) => {
     const g=M.geometry(),ink="#142630",steel="#344956",gold="#edc681",glacier="#a9edff";
     const strip=(x,z,w,d,y,color,emissive=.48)=>{
@@ -395,119 +757,125 @@
         BL.math.hexToRgb(color),{emissive});
     };
     const pin=(x,y,z,r)=>frame.push(M.moved(turn([[r,y],[r*.72,y+.005],[0,y+.005]],gold,6,.61),x,0,z));
-    const y=cap+.034,z=far-.72,n=lite?24:48;
-    // The outer rings sit in the tread plate. Alternate the cuts on the
-    // rim like the knurling of a coin, with the mark facing the hall.
-    const rim=(a,b,h,color)=>frame.push(M.moved(turn([[a,y+h],[b,y+h]],color,n,.65),0,0,z));
-    rim(.47,.438,.001,BRASS);
-    rim(.438,.355,.001,ink);
-    rim(.355,.328,.002,gold);
-    rim(.328,0,.001,"#213946");
-    frame.push(M.moved(M.turnedX(BL.factoryModels.smoothBitcoin(.41,.006,gold,.83),-Math.PI/2),0,y+.004,z));
-    const polar=(t,d)=>M.pushVert(g,Math.sin(t)*d,y+.003,z+Math.cos(t)*d);
-    for(let i=0;i<n;i++){
-      const a=2*Math.PI*i/n,major=i%(n/8)===0,r=major ? .36 : .389;
-      M.face(g,[polar(a-.025,r),polar(a-.025,.427),polar(a+.025,.427),polar(a+.025,r)],
-        BL.math.hexToRgb(major?glacier:BRASS),{emissive:.74});
-    }
     for(const side of [-1,1]){
-      strip(0,z+side*.57,2.22,.05,y,gold);
-      strip(0,z+side*.51,2.22,.018,y,BRASS);
-      strip(side*1.04,z,.038,1,y,BRASS);
-      for(const dz of [-.41,.41])pin(side*.935,y,z+dz,.044);
-      for(let j=-3;j<=3;j++){
-        const start=Math.sqrt(.54*.54-(j*.12)**2),end=Math.abs(j)===3 ? .82 : .96;
-        strip(side*(start+end)/2,z+j*.12,end-start,.064,y,steel);
-        strip(side*(start+end)/2,z+j*.12-.038,end-start,.012,y,BRASS);
-      }
-      // Keep the trim on the marble outside the glass, below its gloss plane.
-      const edge=WELL.half,centre=(near+far)/2,length=near-far;
-      strip(side*(edge+.14),centre,.28,length,cap-.011,ink);
-      for(const dx of [.025,.254])strip(side*(edge+dx),centre,.038,length,cap-.008,BRASS);
-      for(let i=0;i<8;i++){
-        const at=far+(i+.5)*length/8;
-        strip(side*(edge+.14),at,.184,length/8-.036,cap-.008,steel);
-        pin(side*(edge+.14),cap-.007,at,.052);
-        if(!lite)for(const dz of [-.29,.29])strip(side*(edge+.14),at+dz,.038,.25,cap-.004,glacier,.8);
+      // The outer gold line stops at the tile edge. The blue inlay follows the glass.
+      const edge=streamHalf,centre=(near+far)/2,length=near-far;
+      // Inlay the bands edge to edge. No two top faces cover the same area.
+      const band=(left,right,z,d,color,light)=>strip(side*(edge+(left+right)/2),z,right-left,d,cap-.006,color,light);
+      band(0,.044,centre,length,BRASS);
+      band(.236,.28,centre,length,BRASS);
+      const count=Math.round(length/1.375),step=length/count;
+      for(let i=0;i<count;i++){
+        const start=far+i*step,at=start+.5*step;
+        band(.044,.236,start+.018,.036,ink);
+        for(const dx of [.044,.167])band(dx,dx+.069,at+.018,step-.036,steel);
+        let from=start+.036;
+        if(!lite)for(const dz of [-.29,.29]){
+          const to=at+dz-.125;
+          band(.113,.167,(from+to)/2,to-from,steel);
+          band(.113,.167,at+dz,.25,glacier,.8);
+          from=to+.25;
+        }
+        band(.113,.167,(from+start+step)/2,start+step-from,steel);
+        pin(side*(edge+.14),cap-.006,at,.052);
       }
     }
     frame.push(g);
   };
   const glacierLock = lite => {
     // Build in local coordinates, looking into the lock along -z. Keep the runner itself as the floor.
-    const iron = "#304552", frame = [];
-    const pane=M.geometry(), near=WELL.near-LOCK_Z, far=WELL.far-LOCK_Z, cap=WELL.depth+PANE_Y;
-    const railY=WELL.depth+TRACK_Y;
+    const frame = [];
+    const pane=M.geometry(), near=WELL.near-LOCK_Z, far=hatchNear-LOCK_Z, cap=WELL.depth+PANE_Y;
     const glass=(x0,z0,x1,z1)=>{
       const ids=[[x0,z0],[x0,z1],[x1,z1],[x1,z0]].map(([x,z])=>M.pushVert(pane,x,cap,z));
       M.face(pane,ids,BL.math.hexToRgb("#a7ced9"),{emissive:.47});
     };
-    glass(-WELL.half,far,WELL.half,near);
-    const end=far-1.4, length=far-end, center=(far+end)/2;
-    frame.push(box(0,railY-.09,center,WELL.half*2,.08,length,iron),
-      box(0,cap/2,end,WELL.half*2,cap,.08,iron),
-      box(0,cap,center,WELL.half*2,.06,length,iron));
+    glass(-streamHalf,far,streamHalf,WELL.far-LOCK_Z);
+    glass(-streamHalf,WELL.far-LOCK_Z,streamHalf,near);
+    // Stack the bezel, steel housing and brass foot into the existing
+    // frame batch. Even the lower lip clears the highest packed pocket.
+    const seat=cap-meterDrop,centre=meterZ-LOCK_Z;
+    const layer=(drop,w,h,d,bevel,color,emissive)=>frame.push(M.bevelBox({
+      w:meterW+w,h,d:meterD+d,bevel,color,emissive,offset:{x:0,y:seat-drop,z:centre}}));
+    layer(.011,.052,.016,.052,.006,"#132b3f",.48);
+    layer(.023,.102,.019,.102,.008,"#dc9846",.58);
+    layer(.043,.092,.031,.092,.009,"#1b344b",.4);
+    layer(.062,.072,.014,.072,.006,"#a96934",.46);
+    for(const x of [-1,1])for(const z of [-1,1]){
+      const u=x*(meterW/2-.043),v=centre+z*(meterD/2+.047);
+      frame.push(box(u,seat-.043,v,.057,.029,.006,LIGHT,.55));
+    }
+    // Opaque bed in the cutout. The moving glyphs stay beside the rollers.
+    frame.push(box(0,-.045,(lip+hatchFar)/2-LOCK_Z,bedHalf*2,.06,lip-hatchFar,"#132839",.29));
     vaultInlay(frame,far,near,cap,lite);
     for (const side of [-1,1]) {
-      const x=side*(WELL.half-.025);
-      frame.push(box(x,cap/2,center,.05,cap,length,iron));
+      const x=side*(streamHalf-.025);
       frame.push(box(x,cap-.024,(near+far)/2,.05,.045,near-far,LIGHT,.32),
-        box(side*1.958,.19,(near+far)/2,.018,.022,near-far,"#8cced7",.75));
+        box(side*(streamHalf-.042),.19,(near+far)/2,.018,.022,near-far,"#8cced7",.75));
     }
     pane.glassOpacity=.065; pane.glassGrazing=.32; pane.castShadow=false;
     return { frame:M.merge(...frame), pane };
   };
   const packetMesh = () => {
-    const g = M.bevelBox({ w:1, h:1, d:1, bevel:.075, color:ORANGE });
+    const g=BL.pokerIceChain.crystal(),gold=BL.math.hexToRgb(ORANGE),lit=BL.math.hexToRgb("#ffc263");
     // Leave shadow on the side faces so even a small packet reads as a solid cube.
     for (const f of g.faces) {
       const a = f.i[0]*3, b = f.i[1]*3, c = f.i[2]*3, v = g.verts;
       const ny = (v[b+2]-v[a+2])*(v[c]-v[a]) - (v[b]-v[a])*(v[c+2]-v[a+2]);
-      if (ny > .5) f.color = BL.math.hexToRgb("#ffc263");
+      f.color = ny > .5 ? lit : gold;
       f.emissive = ny > .5 ? .52 : .18;
     }
     g.castShadow = false;
     return g;
   };
 
-  // The code and its blocks turn from amber to ice over the whole split: round the
-  // bull here, and round the refrigerator on the gallery's ceiling below.
-  const FROST_START = FORK, FROZEN = -FORK;
+  // Blend the glyphs across both straights, centred on the bull. The
+  // cubes only start freezing at the fork and finish just before the pile.
+  const FROST_START = FORK + 3*CODE_LENGTH, FROZEN = -FROST_START;
+  const packetFrost = 1/(FORK-(WELL.near+2));
+  // A few metres of incandescent crust after surfacing, then a clear
+  // stretch of solid gold before the first ice takes hold around the bull.
+  const goldZ=FORK+7,cooling=1/(BIRTH-5-goldZ);
   // Canvas paints flat faces. Each facet has a fixed nucleation depth; feather its colour
   // continuously as the packet travels. WebGL resolves the crystal front per fragment.
-  const canvasPacket = (warm, turn) => {
+  const canvasPacket = (warm, coldMesh, turn) => {
     const g = M.geometry(), facets = [], v = warm.verts;
     g.verts = v.slice();
-    const add = (ids, f) => {
+    const add = (ids, f, cold) => {
       let x=0,y=0,z=0;
       for (const i of ids) { x+=g.verts[3*i]; y+=g.verts[3*i+1]; z+=g.verts[3*i+2]; }
       x/=ids.length; y/=ids.length; z/=ids.length;
       const grain = Math.sin(8*x+5*z+turn)*Math.sin(7*y-3*z);
       const depth = .48 + .42*y + .15*x + .12*z + .12*grain;
-      const cold = BL.math.hexToRgb(y>.42 ? "#c7e8ef" : "#83b8cd");
-      if(Math.abs(y)<.18 && Math.abs(x+.51*z)<.42){
-        cold[0]=Math.min(255,cold[0]+39); cold[2]-=23;
-      }
       const color = f.color.slice();
       M.face(g,ids,color,{emissive:f.emissive});
-      facets.push({ color, warm:f.color, cold, depth });
+      const rim=ids.length===4,hot=BL.math.hexToRgb(rim?"#ff781a":grain>.25?"#ff3b09":grain<-.27?"#761407":"#cb1e07");
+      const molten=BL.math.hexToRgb(rim?"#fff3ab":grain>.25?"#ffbb32":grain<-.27?"#9e1506":"#ff4709");
+      facets.push({color,warm:f,cold,hot,molten,depth:Math.max(.18,Math.min(.82,depth)),face:g.faces.at(-1)});
     };
-    for (const f of warm.faces) {
+    for (let j=0;j<warm.faces.length;j++) {
+      const f=warm.faces[j],cold=coldMesh.faces[j];
       if (f.i.length===4 && [0,1,2].some(k=>f.i.every(i=>v[3*i+k]===v[3*f.i[0]+k]))) {
         const mid = [0,0,0];
         for (const i of f.i) for (let k=0;k<3;k++) mid[k]+=v[i*3+k]*.25;
         const center=M.pushVert(g,...mid);
-        for (let i=0;i<4;i++) add([center,f.i[i],f.i[(i+1)%4]],f);
-      } else add(f.i,f);
+        for (let i=0;i<4;i++) add([center,f.i[i],f.i[(i+1)%4]],f,cold);
+      } else add(f.i,f,cold);
     }
     g.castShadow=false;
-    let last=-1;
-    return {geometry:g, update(frost) {
-      if (frost===last) return;
-      last=frost;
+    let last=-1,heat=-1;
+    return {geometry:g, update(z) {
+      const frost=Math.max(0,Math.min(1,(FORK-z)*packetFrost)),temperature=Math.max(0,(z-goldZ)*cooling);
+      const hot=ease(temperature),core=ease((temperature-.57)/.65);
+      if (frost===last && heat===temperature) return;
+      last=frost;heat=temperature;
       for (const f of facets) {
-        const t=Math.max(0,Math.min(1,(frost-f.depth+.18)/.36)), u=t*t*(3-2*t);
-        for (let k=0;k<3;k++) f.color[k]=Math.round(f.warm[k]+u*(f.cold[k]-f.warm[k]));
+        const u=hot || ease((frost-f.depth+.18)/.36);
+        for(let k=0;k<3;k++){
+          const tint=hot?f.hot[k]+core*(f.molten[k]-f.hot[k]):f.cold.color[k];
+          f.color[k]=Math.round(f.warm.color[k]+u*(tint-f.warm.color[k]));
+        }
+        f.face.emissive=f.warm.emissive+u*((hot?.92:f.cold.emissive)-f.warm.emissive);
       }
     }};
   };
@@ -621,33 +989,9 @@
     base.tintedMetal=.37;
     const compass=dial(lite);
     const block = packetMesh();
-    block.frostZ = [FROST_START, 1/(FROST_START-FROZEN)];
     const g = { base, bronze, compass, block, safe:BL.pokerIce.door(lite),
-      channel:channelMesh(lite), pool:entrancePool(lite), cover:poolCover(lite), lock:glacierLock(lite), sill:BL.pokerIce.intakeRime(lite,WELL.half) };
+      channel:channelMesh(lite), pool:entrancePool(lite), cover:poolCover(lite), lock:glacierLock(lite) };
     cache.set(key, g); return g;
-  };
-  // Stationary amber over the scrolling glyphs. Its winding shallows lose depth in
-  // streaks as the water drains out of the lake, across both banks and the bed.
-  const WASH_START=22, WASH_END=WASH_START+2*CODE_LENGTH;
-  const outletWash = (width,rows) => {
-    const canvas=document.createElement("canvas");canvas.width=width;canvas.height=rows;
-    const ctx=canvas.getContext("2d"), image=ctx.createImageData(width,rows);
-    for(let y=0;y<rows;y++){
-      const z=WASH_END-(y+.5)*(WASH_END-WASH_START)/rows;
-      const distance=POOL.z-POOL.ro-z;
-      for(let x=0;x<width;x++){
-        const across=((x+.5)/width-.5)*CODE_WIDTH;
-        const currents=Math.sin(7*across+.85*distance)+.46*Math.sin(13*across-1.3*distance);
-        const wet=ease(1.13-distance/3.05+.17*currents);
-        const glint=.5+.5*Math.sin(11*across+.9*distance+.75*currents);
-        const at=4*(y*width+x);
-        image.data[at]=79+wet*(62+8*glint);
-        image.data[at+1]=37+wet*(43+6*glint);
-        image.data[at+2]=17+wet*(15+3*glint);
-        image.data[at+3]=Math.round(255*wet);
-      }
-    }
-    ctx.putImageData(image,0,0);return canvas;
   };
   const amberRain=(columns,rows,rect,lite)=>codeRain(columns,rows,rows,1749,rect,
     "#191311",["#653318","#8e4619","#b95d1d","#e48430","#ffb656"],!lite);
@@ -684,36 +1028,23 @@
   const lineChannel = (root,panels,lite) => {
     const rect=[-CODE_WIDTH*DIAGONAL/2,0,CODE_WIDTH*DIAGONAL,CODE_LENGTH];
     // The two palettes have identical glyphs and scroll phases, so only their ink changes.
-    const stream=(back,ink)=>codeRain(72,192,192,1749,rect,back,ink,!lite);
-    const warm=typeof CanvasRenderingContext2D==="undefined"?null:
-      amberRain(72,192,rect,lite);
-    const cold=warm && stream(ICE_BACK,ICE_INK);
-    const skins=new Map(), blends=[], outflows=[], lining=[];
-    const wash=warm && outletWash(warm.surface.canvas.width,2*warm.ctx.canvas.height);
+    const warm=typeof CanvasRenderingContext2D==="undefined"?null:amberRain(72,192,rect,lite);
+    const cold=warm && codeRain(72,192,192,1749,rect,ICE_BACK,ICE_INK,!lite);
+    const skins=new Map(), blends=[], lining=[];
     if(warm && !lite){
-      // Stack matching warm and cold pigment bands; the shader reads the same scrolling texel from both.
       const period=warm.surface.rain.period, atlas=document.createElement("canvas");
-      atlas.width=wash.width;atlas.height=2*period+wash.height;
+      atlas.width=warm.surface.canvas.width;atlas.height=2*period;
       const ink=atlas.getContext("2d");
       ink.drawImage(warm.surface.canvas,0,0,atlas.width,period,0,0,atlas.width,period);
       ink.drawImage(cold.surface.canvas,0,0,atlas.width,period,0,period,atlas.width,period);
-      ink.drawImage(wash,0,2*period);
       warm.surface.canvas=atlas;
-      warm.surface.rain.washStart=WASH_START;
-      warm.surface.rain.washScale=1/(WASH_END-WASH_START);
       warm.surface.rain.frost=1/(FROST_START-FROZEN);
       warm.surface.rain.start=FROST_START;
     }
     for(const {mesh,start,foldY} of panels){
       const endWall=foldY!==undefined;
       let skin=mesh;
-      if(lite && warm && start>=WASH_START){
-        const canvas=document.createElement("canvas"), source=warm.surface.canvas;
-        canvas.width=source.width;canvas.height=source.height;
-        const surface={...warm.surface,canvas,version:0};
-        outflows.push({ctx:canvas.getContext("2d"),surface,row:(WASH_END-start-CODE_LENGTH)*canvas.height/CODE_LENGTH});
-        skin={...mesh,imageSurface:surface};
-      }else if(warm && (!lite || start>=FROST_START)){
+      if(warm && (!lite || start>=FROST_START)){
         if(!skins.has(mesh))skins.set(mesh,{...mesh,imageSurface:warm.surface});
         skin=skins.get(mesh);
         if(!lite && !warm.surface.owner)warm.surface.owner=skin;
@@ -747,12 +1078,6 @@
     }
     const paint=(time,calm)=>{
       if(!warm || !warm.scroll(time,calm) || !lite)return;
-      for(const {ctx,surface,row} of outflows){
-        const {width,height}=surface.canvas;
-        ctx.drawImage(warm.surface.canvas,0,0);
-        ctx.drawImage(wash,0,row,width,height,0,0,width,height);
-        surface.version++;
-      }
       cold.scroll(time,calm);
       for(const {ctx,surface} of blends){
         ctx.globalCompositeOperation="copy";
@@ -769,27 +1094,27 @@
   // The bull's resting yaw, and its carousel turn: one revolution a minute.
   const BULL_YAW = -0.72, BULL_PERIOD = 60000;
   const build = lite => {
-    const g = gallery(lite), root = S.createNode(), packets = [], backlog=[];
-    const count=CAPACITY+(lite?16:40);
+    const g = gallery(lite), root = S.createNode(), packets = [];
+    // Resting chunks live in the heap. Keep the hall's circulating pool.
+    const count=lite?16:40;
     const pedestal=child(root,g.base), compass=child(pedestal,g.compass);
     child(root,g.channel.frame); child(root,g.channel.pane);
-        const waves={data:new Float32Array(BL.poolWater.WAVE_CAP*4),count:0,
-      surface:new Float32Array([POOL.x,POOL.z,POOL.ro-EDGE,0]),suction:new Float32Array(4),
-      basin:new Float32Array([.20,.075,HEADROOM])};
+    const waves={data:new Float32Array(BL.poolWater.WAVE_CAP*4),count:0,
+      surface:new Float32Array([POOL.x,POOL.z,POOL.ro-.4,0]),suction:new Float32Array(4),
+      basin:new Float32Array([.3,.16,.32])};
     const channel={...lineChannel(root,g.channel.lining,lite),block:g.block,packets,travel:0,
       frame:g.channel.frame,pane:g.channel.pane,pool:g.pool,cover:g.cover,waves,clear:[LANE_SPLIT-.22,1.03,.22]};
-    child(root,{...g.pool,lakeWaves:waves,lakeClear:new Float32Array([0,...channel.clear])},POOL.x,0,POOL.z);
+    child(root,{...g.pool,lakeWaves:waves},POOL.x,0,POOL.z);
     child(root,g.cover,POOL.x,0,POOL.z);
     const wave=(x,z,r,amplitude)=>{
       if(waves.count===BL.poolWater.WAVE_CAP)return;
       const i=waves.count++*4;
       waves.data[i]=x;waves.data[i+1]=z;waves.data[i+2]=r;waves.data[i+3]=amplitude;
     };
+    const volcano=eruptions(root,lite,wave);
     const lock = child(root,null,0,-WELL.depth,LOCK_Z);
     child(lock,g.lock.frame); child(lock,g.lock.pane);
-    const paintIntake=intakeWall(lock,lite);
-    child(root,g.sill,0,PANE_Y,INTAKE_Z);
-    const iceChain = BL.pokerIceChain.build(root,lite,INTAKE_Z);
+    const iceChain = BL.pokerIceChain.build(root,lite);
     const halving = BL.pokerHalving.build(root,lite);
     const clock = BL.pokerHourglass.build(lite, quoteGlyph);
     S.addChild(root, clock.root);
@@ -827,22 +1152,17 @@
     const mechanism=BL.pokerVaultDoor.create(vaultDoor,g.safe,lite,iceChain);
     const aquarium = BL.pokerAquarium.build(lite);
     const random = BL.math.mulberry32(210000);
-    const seeded=CELLS+6;
+    const heap=buildHeap(root,lite,iceChain),meter=queueMeter(root);
+    // Only the gallery freezes. The bridge keeps the warm source mesh.
+    const stream=lite?BL.pokerIceChain.crystal():BL.pokerIceChain.finish({...g.block},false);
+    if(!lite)stream.frostZ=[FORK,packetFrost,goldZ,cooling];
     for(let i=0;i<count;i++){
       const lane=(i&1?1:-1)*(.27+random()*.26), size=.19+random()*.12;
-      const turn=(i%4)*Math.PI/2, ice=lite?canvasPacket(g.block,turn):null;
-      const n=child(root,ice?ice.geometry:g.block);
-      const p={n,lane,turn,ice,size,drift:(random()-.5)*.96,phase:random()*2*Math.PI,
-        looseZ:BIRTH,x:0,y:0,z:0,packed:i<seeded,fusing:false,fromX:0,fromY:0,fromZ:0};
-      if(p.packed){
-        dock(p,i);backlog.push(p);
-        n.position.x=p.x;n.position.y=p.y;n.position.z=p.z;
-        n.scale.x=n.scale.y=n.scale.z=CELL;
-      }else{
-        const start=slotZ(seeded)+1.5;
-        p.looseZ=start+(BIRTH-start)*(i-seeded)/(count-seeded);
-        n.scale.x=n.scale.y=n.scale.z=size;
-      }
+      const turn=(i%4)*Math.PI/2, ice=lite?canvasPacket(g.block,stream,turn):null;
+      const n=child(root,ice?ice.geometry:stream);
+      const p={n,lane,turn,ice,size,nextSize:size,diving:false,drift:(random()-.5)*.96,phase:random()*2*Math.PI,
+        looseZ:mouth+(BIRTH-mouth)*(i+.5)/count};
+      n.scale.x=n.scale.y=n.scale.z=size;
       n.rotation.y=turn;
       packets.push(p);
     }
@@ -861,20 +1181,23 @@
         s.position.x=(seed%57)-28;s.position.z=(Math.floor(seed/57)%75)-37;
         s.position.y=21+(seed%11);s.rotation.z=-.32;s.visible=true;
         const p=packets[seed%count], size=.12+Math.min(.32,.037*Math.log1p(tx.value/1e5));
-        p.size=size;
+        // Queue the newest sample for this slot's next trip. The visible
+        // packet keeps the size it had when it broke the surface.
+        p.nextSize=size;
         aquarium.visit(tx.value);
       }
     };
-    let cycle=iceChain.cycle;
-    const releaseBatch=()=>{
-      const taken=Math.min(CELLS,backlog.length);
-      for(let i=0;i<taken;i++){
-        const p=backlog[i], pos=p.n.position;
-        p.fusing=true;p.packed=false;p.fromX=pos.x;p.fromY=pos.y;p.fromZ=pos.z;
-        p.looseZ=BIRTH+i*.55;
-      }
-      backlog.copyWithin(0,taken);backlog.length-=taken;
-      for(let i=0;i<backlog.length;i++)dock(backlog[i],i);
+    let sampleAt=0,stamp=-1,backlog=-1,waiting=0;
+    // The lake and the well read the same virtual bytes. Hold a stale or
+    // restored reading and distinguish a measured zero from no data.
+    const readQueue=(chain,now)=>{
+      stamp=chain.backlogAt;
+      if(stamp>0 || chain.vsize>0){backlog=chain.vsize;waiting=chain.count;}
+      const live=stamp>0 && now-stamp<HYDRO.FRESH_MS;
+      const feed=BL.mempool.state,fee=feed.connected && now-feed.lastAt<90000?feed.projected?.[0]?.medianFee:0;
+      if(backlog>=0)heap.sample(backlog);
+      meter(backlog,Number.isFinite(fee)?Math.round(fee):0,waiting,live);
+      sampleAt=now+5000;
     };
     const update = (dt, time, calm=false, floorVisible=true, camera=null) => {
       aquarium.update(dt,time,calm,camera);
@@ -885,96 +1208,75 @@
       const chain = BL.chain.snapshot;
       const now = Date.now();
       const fresh = chain.socketAt > 0 && now - chain.socketAt < 90000;
-      if(cycle!==iceChain.cycle){cycle=iceChain.cycle;releaseBatch();}
-      const step=dt*(fresh?1+chain.gale*2:.65), assembly=iceChain.assembly;
+      if(now>=sampleAt || stamp!==chain.backlogAt)readQueue(chain,now);
+      heap.update(dt,calm);
+      const step=dt*(fresh?1+chain.gale*2:.65);
       if(!calm)channel.travel+=step;
-      const settle=1-Math.exp(-dt*5);
       // The plinth, inlay and bronze turn together, a turn a minute on the room's clock, so every live player sees it
       // (and anyone riding it) at the same angle; reduced motion holds it where it stands.
       if(!calm)bullTurn=(BL.net.serverNow()%BULL_PERIOD)/BULL_PERIOD*2*Math.PI;
       pedestal.rotation.y=BL.pokerBull.pose.yaw=BULL_YAW+bullTurn;
       if(floorVisible)quote(chain,now,camera,pedestal.rotation.y);
       waves.count=0;
-      waves.surface[3]=time*.75;
-      waves.basin[1]=calm?0:.075;
-      for (const p of packets) {
-        if(p.fusing && assembly>=1)p.fusing=false;
-        if(p.fusing){
-          // Keep all three axes of the grid intact until the labelled block encloses it.
-          const t=ease(assembly/.80), seal=ease((assembly-.72)/.28);
-          const size=CELL*(1-seal);
-          p.n.visible=size>.001;p.n.scale.x=p.n.scale.y=p.n.scale.z=size;
-          p.n.position.x=p.fromX+(p.x-p.fromX)*t;
-          p.n.position.y=p.fromY+(-.68+p.y-GRID_CENTER_Y-p.fromY)*t;
-          p.n.position.z=p.fromZ+(iceChain.socket.position.z+p.z-FRONT_CENTER_Z-p.fromZ)*t;
-          continue;
+      if(!calm)waves.surface[3]=time*.75;
+      waves.basin[1]=calm?0:.16;
+      let launch=LAUNCH;
+      const front=heap.front;
+      for (let i=0;i<packets.length;i++) {
+        const p=packets[i];
+        p.looseZ-=step;
+        const gap=p.looseZ-mouth;
+        if(gap<=0){
+          if(!p.diving)heap.accept(p);
+          p.diving=false;
+          p.size=p.nextSize;
+          p.n.scale.x=p.n.scale.y=p.n.scale.z=p.size;
+          p.looseZ=BIRTH+gap;
         }
-        if(!p.packed){
-          p.looseZ-=step;
-          // Keep a circulating pool even after both visible cubes fill. Additional
-          // arrivals merge into the upstream face, never crossing the vault threshold.
-          const full=backlog.length===CAPACITY;
-          const mouth=full?BACK_FACE:slotZ(backlog.length);
-          if(!full && p.looseZ<=mouth+.82){
-            dock(p,backlog.length);backlog.push(p);p.packed=true;
-          }else if(full && p.looseZ<mouth){
-            p.looseZ=BIRTH-(mouth-p.looseZ);
-          }
-        }
-        p.n.visible=p.packed || p.looseZ<=BIRTH;
-        if(!p.n.visible)continue;
-        if(p.packed){
-          const n=p.n, pos=n.position;
-          pos.x+=(p.x-pos.x)*settle;pos.z+=(p.z-pos.z)*settle;
-          pos.y+=(p.y-pos.y)*settle;
-          n.rotation.y+=(p.turn-n.rotation.y)*settle;
-          n.scale.x=n.scale.y=n.scale.z=n.scale.x+(CELL-n.scale.x)*settle;
-          if(p.ice)p.ice.update(Math.max(0,Math.min(1,(FROST_START-pos.z)/(FROST_START-FROZEN))));
-          continue;
-        }
-        p.n.scale.x=p.n.scale.y=p.n.scale.z=p.size;
-        const z=p.looseZ, distance=BIRTH-z, side=Math.sign(p.lane), fan=fanAt(z);
-        // Once past the bull the two tributaries spill across the whole channel.
+        const z=p.looseZ,distance=BIRTH-z,side=Math.sign(p.lane),fan=fanAt(z);
         const spread=ease((-FORK-z)/3);
-        p.n.position.x=side*bankAt(z)+p.lane*fan*(1-spread)
-          +(p.drift+.09*Math.sin(z*.81+p.phase))*spread;
-        p.n.rotation.z=0;
-        p.n.position.z = z;
-        if (p.ice) p.ice.update(Math.max(0,Math.min(1,(FROST_START-z)/(FROST_START-FROZEN))));
-        const size=p.n.scale.y;
+        // Funnel the loose flow between the banks without moving the
+        // centreline of either tributary through the bull's plinth.
+        const squeeze=front>WELL.near?1-.74*ease((front+1.2-z)/1.1):1;
+        p.n.position.x=side*bankAt(z)+squeeze*(p.lane*fan*(1-spread)
+          +(p.drift+.09*Math.sin(z*.81+p.phase))*spread);
+        p.n.position.z=z;
+        if(p.ice)p.ice.update(z);
+        const size=p.size;
         p.n.position.y=TRACK_Y+.05+size*.5;
-        if(backlog.length===CAPACITY){
-          const gap=z-BACK_FACE;
-          if(gap<1){
-            const align=ease(1-gap);
-            p.n.position.x+=(0-p.n.position.x)*align;
-            p.n.position.y+=(GRID_CENTER_Y-p.n.position.y)*align;
-            p.n.scale.x=p.n.scale.y=p.n.scale.z=size*ease(gap/.32);
-          }
+        // A full well takes the cube beneath the mound. Commit to the
+        // descent even if another pocket opens while the cube is falling.
+        if(z-mouth<.82 && heap.full)p.diving=true;
+        if(p.diving){
+          const drop=ease(1-(z-mouth)/.82);
+          p.n.position.x+=p.drift*drop;
+          p.n.position.z-=.92*drop;
+          p.n.position.y-=(p.n.position.y+WELL.depth+size*.5+.04)*drop*drop;
         }
-        // Release the submerged block’s mound into a travelling crest and a smaller trailing wave.
-        if(!calm && distance<.44+3.66/.70){
-          const sourceZ=BIRTH-Math.min(distance,.44), amplitude=.11+size*.42;
-          const age=distance-.44, r=Math.max(0,age)*.70;
-          const strength=ease(distance/.43)*(1-ease((r-2.82)/.84))/(1+.64*r);
-          wave(0,sourceZ,r,amplitude*strength);
-          if(age>.32){
-            const tail=(age-.32)*.66;
-            wave(0,sourceZ,tail,.34*amplitude*ease((age-.32)/.24)*(1-ease((tail-2.72)/.53))/(1+.8*tail));
-          }
+        // Emerge from below the molten surface, clear the lid, then
+        // land on the existing lane without changing the packet's size.
+        p.n.rotation.x=p.n.rotation.z=0;
+        if(distance<LAUNCH){
+          launch=distance;
+          const t=distance/LAUNCH,peak=-.065-.76*size;
+          const h=t<.6?LAVA_Y-size*.57:p.n.position.y;
+          const q=(t-.6)/(t<.6?.6:.4);
+          p.n.position.y=peak+(h-peak)*q*q;
+          p.n.rotation.x=.51*Math.sin(t*Math.PI);
+          p.n.rotation.z=side*.33*Math.sin(t*Math.PI);
         }
         const u = Math.max(0,1-z*z/(FORK*FORK));
         const f = Math.max(0,Math.min(1,(LANE_SPLIT-z)/2.6));
         const dx = -6*side*BANK*z*u*u/(FORK*FORK) - p.lane*6*f*(1-f)/2.6;
         p.n.rotation.y = p.turn+Math.atan(dx);
       }
+      volcano.update(waves.surface[3],launch,calm);
       if(!floorVisible)return;
       channel.paint(time,calm);
-      paintIntake(time,calm,iceChain.links);
     };
     update(0, 0);
     const dispose = () => { mechanism.dispose(); while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, channel, clock, pedestal, compass, vaultDoor, mechanism, iceChain, halving, aquarium, observe, blockRibbon, update, dispose };
   };
-  BL.pokerHall = Object.freeze({ CODE_LENGTH, codeRotation, bridgeChannel, bridgeEnd, build, floatingQuote, hangMoon, lunarSurface });
+  BL.pokerHall = Object.freeze({ CODE_LENGTH, CODE_WALL, CODE_FOOT, CODE_EDGE, codeRotation, bridgeChannel, bridgeEnd, build, floatingQuote, hangMoon, lunarSurface });
 })();

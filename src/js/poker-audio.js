@@ -73,7 +73,7 @@
     // Its frozen coin: the ice block cracking apart, then the bolt's long rush as the coin carries the Ooga away.
     ice: [4300, 4, 0.04, 0.05, 0.34, 0.002], bolt: [900, 1, 0, 1.4, 0.26, 0.5] });
   // Which pool each cue plays on.
-  const CUE_KINDS = Object.freeze({ gate:"noise", snap:"noise", motor:"sine", arrival:"sine",
+  const CUE_KINDS = Object.freeze({ origin:"sine", song:"sine", creak:"sine", gate:"noise", snap:"noise", motor:"sine", arrival:"sine",
     ratchet:"noise", breath:"noise", dial:"noise", wood: "noise", chip: "noise", heel: "noise", glass: "sine", seal: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise", roar: "noise", murmur: "noise", laugh: "noise", clink: "sine", tube: "noise", ice: "noise", bolt: "noise" });
   // The room's own cues: a chip at a random table every `CHIP_MIN` to `CHIP_MAX` seconds, a glass at a random bar wing
   // every `GLASS_MIN` to `GLASS_MAX`.
@@ -960,6 +960,13 @@
         v.osc.frequency.setValueAtTime(2217,now);
         v.osc.frequency.setValueAtTime(2637,now+.075);
         taps(v,2,.075,.055,.07,now);
+      } else if (name==="origin" || name==="song" || name==="creak") {
+        const song=name==="song",deep=name==="origin",duration=deep?3.6:song?4.2:1.7;
+        v.osc.frequency.setValueAtTime(deep?82.41:song?122:370,now);
+        v.osc.frequency.exponentialRampToValueAtTime(deep?73.42:song?202:208,now+duration*.42);
+        v.osc.frequency.exponentialRampToValueAtTime(deep?73.42:song?88:170,now+duration);
+        v.filter.frequency.setValueAtTime(750,now);
+        taps(v,1,0,deep?.17:song?.083:.049,duration,now,song?.66:deep?.31:.055);
       } else if (name === "seal") {
         v.osc.frequency.setValueAtTime(330,now);
         v.osc.frequency.exponentialRampToValueAtTime(294,now+.62);

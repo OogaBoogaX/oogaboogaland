@@ -307,17 +307,27 @@
     const pane=(x,z,w,d,y,h)=>panes.push(box(x,y+h/2,z,w,h,d,"#71b9b3"));
     for(const side of [-1,1]){
       const at=q=>side<0?-12-q:q,mid=at((edge+far)/2),depth=front-rear,cz=(rear+front)/2;
-      const rail=(u,v,a,b)=>{
-        const count=Math.ceil(Math.hypot(u-a,v-b)/1.7);
+      const span=(u,v,a,b)=>{
         for(const h of [.14,.89,1.06])parts.push(beam(u,h,v,a,h,b,h===1.06?.11:.057,gilt,.66));
         pane((u+a)/2,(v+b)/2,Math.max(.035,Math.abs(u-a)),Math.max(.035,Math.abs(v-b)),.14,.75);
+      };
+      const rail=(u,v,a,b,returning=false)=>{
+        const count=Math.ceil(Math.hypot(u-a,v-b)/1.7);
+        span(u,v,a,b);
         for(let i=0;i<=count;i++){
           const x=u+(a-u)*i/count,z=v+(b-v)*i/count;
           parts.push(beam(x,.04,z,x,1.06,z,.094,brass,.63),box(x,.13,z,.18,.17,.18,bronze));
-          if(!(i%3) || i===count)parts.push(BL.pokerTerrace.terraceLamp(x,1.08,z));
+          if(i===count || !(i%3) && !returning)parts.push(BL.pokerTerrace.terraceLamp(x,1.08,z));
         }
       };
-      rail(at(28.05),rear,at(edge),rear);
+      // Turn the same glass rail around the short step in the marble.
+      // Leave room for the last lamp before the rail meets the ice.
+      const rim=BL.pokerGlazing.RAIL,corner=at(rim.x),wall=at(BL.pokerTreasuryLayout.bounds.x1);
+      const post=at(BL.pokerTreasuryLayout.bounds.x1+.46);
+      rail(corner,rear,at(edge),rear);
+      span(corner,rear,corner,-rim.z);
+      rail(corner,-rim.z,post,-rim.z,true);
+      span(post,-rim.z,wall,-rim.z);
       rail(at(far),rear,at(far),front);
       rail(at(side<0?28.05:36.4),front,at(far),front);
       pane(at(far),cz, .05,depth,lower,-lower);
@@ -515,7 +525,8 @@
     spot.x=west?-12-centre(0):centre(0);spot.y=upper;spot.z=-37;
     spot.yaw=Math.PI+(west?-1:1)*Math.PI/2;
   };
-  const create=(root,dialog,pilot,avatar,hud,canvas,audio,lite)=>{
+  const create=(parent,dialog,pilot,avatar,hud,canvas,audio,lite)=>{
+    const root=S.createNode();S.addChild(parent,root);
     const cars=build(root,lite),buttons=dialog.querySelectorAll("[data-stop]"),p=avatar.root.position;
     let ride=null,focus=null,from=0,car=null,parked=-1,closing=null,closed=0;
     const share=visual=>{
@@ -704,7 +715,7 @@
       dialog.removeEventListener("click",choose);dialog.removeEventListener("close",close);
       if(dialog.open)dialog.close();
     };
-    return {near,use,update,clampCamera,peer,share,dispose,get tracking(){return ride && ride.age>=ride.depart-60;},get moving(){return !!ride;},get open(){return dialog.open;},
+    return {root,near,use,update,clampCamera,peer,share,dispose,get tracking(){return ride && ride.age>=ride.depart-60;},get moving(){return !!ride;},get open(){return dialog.open;},
       get title(){return ride?ride.title:"Aquarium lift";}};
   };
   BL.pokerGalleryLifts=Object.freeze({upper,lower,soffit,edge,front,rear,shells,inBank,heightAt,ceilingAt,

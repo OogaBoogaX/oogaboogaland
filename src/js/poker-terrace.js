@@ -1261,13 +1261,13 @@
       S.addChild(root,body.root);
       const guest={p,role,phase,x,z}; parties.push(guest);return guest;
     };
+    for(let j=0;j<(lite?1:2);j++){
+      const x=6.9+j*6.05,z=-31.67+j*.18,beat=j*2.3+1.6;
+      const first=person(x-.65,z,1.72,cast[(j+2)%cast.length],"talk",beat);
+      const second=person(x+.65,z-.13,-1.78,guests[(j+2)%guests.length],"talk",beat+Math.PI);
+      couples.push([first,second]);
+    }
     for(const side of [-1,1]){
-      for(let j=0;j<(lite?1:2);j++){
-        const x=side<0?-18+j*2.9:6.9+j*6.05, z=side<0?-60.6:-31.67+j*.18, beat=j*2.3+(side+1)*.8;
-        const first=person(x-.65,z,1.72,cast[(j+(side+1))%cast.length],"talk",beat);
-        const second=person(x+.65,z-.13,-1.78,guests[(j+(side+1))%guests.length],"talk",beat+Math.PI);
-        couples.push([first,second]);
-      }
       for(let j=0;j<(lite?2:4);j++){
         const z=side*((side>0?7.7:5.3)+j*3.9);
         person(outer(z)-.97-(j%2)*.36,z,Math.PI/2+side*(.16+j*.055),

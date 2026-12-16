@@ -256,6 +256,7 @@
   };
   const buildSteps=function* (add,lite,slice,{west,east,rear,front}) {
     const rand=BL.math.mulberry32(36704),cx=(west+east)/2,cz=(rear+front)/2;
+    const lids=[];
     const a=(east-west)/2,b=(front-rear)/2,blue=water();
     // Carry the 168 m square out to 224 m across, keeping the folded lid
     // joined to the walls and the volcano clear of both side panels.
@@ -272,6 +273,7 @@
       // Canvas sorts on the average depth of a tile. Keep the large water
       // tiles behind the small ceiling panels and the suspended copper.
       if(lite)lid.depthBias=10;
+      lids.push(lid);
     }
     yield* BL.buildTasks.pause(slice);
     const gardens=[],shoals=[],animals=[],rays=manta();
@@ -366,7 +368,9 @@
       const r=j===0?2.25:.63+.64*rand();
       bells.push(add(jelly(),east+4+j%4*1.4,0,j?j*2.24-12:2,0,r,r));
     }
-    const update=(time,calm,scatter,sharks)=>{
+    const update=(time,calm,scatter,sharks,above=false)=>{
+      // The underside of the water is a backdrop only for eyes below it.
+      for(let i=0;i<lids.length;i++)lids[i].visible=!above;
       const t=calm?0:time;
       for(let i=0;i<bells.length;i++){
         const bell=bells[i],u=t*.52+i*2.4;

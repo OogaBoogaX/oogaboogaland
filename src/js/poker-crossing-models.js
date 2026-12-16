@@ -160,10 +160,11 @@
     strip(-T.out-wing,-sill.outer-wing,G.BRIDGE_CUT,T.endOut,.75);
     strip(sill.outer,T.out,-T.endOut,-BL.pokerTerrace.halfSpan,.75);
     strip(sill.outer,T.out,BL.pokerTerrace.halfSpan,T.endOut,.75);
-    for(const side of [-1,1]){
-      const a=side*T.endOut,b=side*sill.endOuter;
-      strip(-sill.outer-wing,sill.outer,Math.min(a,b),Math.max(a,b),.75);
-    }
+    // Match the rear terrace cutout so its reflection stops at the vault walls.
+    const vault=BL.pokerTreasuryLayout.bounds;
+    strip(-sill.outer-wing,vault.x0,-T.endOut,-sill.endOuter,.75);
+    strip(vault.x1,sill.outer,-T.endOut,-sill.endOuter,.75);
+    strip(-sill.outer-wing,sill.outer,sill.endOuter,T.endOut,.75);
     for(let k=0;k<SEGMENTS;k++){
       const z1=k?C.HEAD_Z-k*SPAN:START,z0=C.HEAD_Z-(k+1)*SPAN;
       const clear=smooth((z0+z1)/2,SPLIT-12,SPLIT+18);
@@ -179,9 +180,8 @@
   const runner=(root,far,lite,channel)=>{
     if(!channel?.surface)return null;
     const hall=BL.pokerHall,length=hall.CODE_LENGTH,surface=channel.surface;
-    // The bridge runs out level with the bull, where the hall's blocks turn to
-    // ice. Set that change out of reach so the ones here stay amber.
-    const block={...channel.block,frostZ:[-1e6,channel.block.frostZ[1]]};
+    // The hall shares its solid gold mesh. Cooling belongs to the lake outlet.
+    const block=channel.block;
     const full=hall.bridgeChannel(lite,surface,length,RUNNER),bias=lite?-LITE_BIAS-.32:0;
     const put=(parent,z,tile)=>{
       for(const geometry of [tile.lining,tile.pane,tile.frame]){
@@ -214,20 +214,22 @@
       const p=channel.packets[i%channel.packets.length];
       const n=S.createNode({geometry:block,sightHidden:true});
       n.rotation.y=p.turn;n.depthBias=bias;n.glow=1;S.addChild(root,n);
-      blocks.push({n,p,offset:i*run/count});
+      blocks.push({n,p,offset:i*run/count,last:0,size:p.size});
     }
     return (time,calm)=>{
       channel.paint(time,calm);
-      for(const {n,p,offset} of blocks){
-        const d=(offset+channel.travel)%run,z=START-d;
+      for(const b of blocks){
+        const {n,p,offset}=b,d=(offset+channel.travel)%run,z=START-d;
+        if(d<b.last)b.size=p.nextSize;
+        b.last=d;
         n.visible=z>=SPLIT || far.visible;
         if(!n.visible)continue;
         const clearance=Math.min(d-RETURN,run-d);
         if(clearance<=0){n.visible=false;continue;}
-        const size=p.size*smooth(clearance,0,p.size);
+        const size=b.size,submerged=1-smooth(clearance,0,size);
         n.scale.x=n.scale.y=n.scale.z=size;
         n.position.x=C.X+p.lane;n.position.z=z;
-        n.position.y=C.DECK_Y+BL.pokerFloor.gallery.TRACK_Y+.05+size*.5;
+        n.position.y=C.DECK_Y+BL.pokerFloor.gallery.TRACK_Y+.05+size*.5-submerged*(size+.12);
       }
     };
   };

@@ -2,7 +2,7 @@
 // diamonds, gold lines, two inlaid medallions, the central runner with paired Bitcoin marks,
 // dark marble and four-fold rosettes in the side aisles (no red or maroon
 // anywhere on the floor), all flat and laid side by side (no layer stacked on another where it can be cut instead, for
-// the Canvas 2D sort), and on WebGL a gloss sheet over the whole polished floor but the sculpture’s plinth.
+// the Canvas 2D sort), and on WebGL a gloss sheet over the polished bays outside the plinth and vault approach.
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene, K = BL.pokerMarble, hexToRgb = BL.math.hexToRgb;
@@ -28,7 +28,7 @@
   const CELL = 4, RUNNER_HALF = 3.65, END = 0.08, RUNS = [[6, 26], [-26, -6]];
   const AISLE_X = 5 * CELL, AISLE_FRAME = 0.55, AISLE_HALF = TILE / 2 + AISLE_FRAME;
   const AISLE = { x0: AISLE_X - AISLE_HALF, x1: AISLE_X + AISLE_HALF, z0: -26, z1: 26 };
-  const LOCK_WELL = Object.freeze({ half:2, near:-26, far:-35.8, depth:1.46 });
+  const LOCK_WELL = Object.freeze({ half:2, trim:.28, near:-26, far:BL.pokerTreasuryLayout.bounds.z1, depth:1.17 });
   const MEDALLIONS = Object.freeze([
     { x: 0, z: 0, r: 2.6, block: [-6, -6, 6, 6], points: 16, rIn: 1.45, ro: 2.34, tips: [2.34, 1.8, 2.1, 1.8], rings: [[2.34, 2.38, GOLD], [2.38, 2.55, NERO], [2.55, 2.6, GOLD]], seed: 81 },
     { x: 0, z: 29, r: 2.8, bedY: -.85, block: [-6, 26, 6, 34], points: 8, rIn: 0.32, ro: 2.3, tips: [2.3, 1.45], rings: [[2.3, 2.38, GOLD], [2.38, 2.68, NERO], [2.68, 2.8, GOLD]], seed: 82 }
@@ -119,7 +119,7 @@
     geo.faces=output;
     return geo;
   };
-  // The runner's dark stone, as rectangles [x0, z0, x1, z1] (polished: under the gloss sheet).
+  // The runner's dark stone, as rectangles [x0, z0, x1, z1].
   const STRIP = Object.freeze(RUNS.map(([a, b]) => Object.freeze([-STRIP_HALF, a + END, STRIP_HALF, b - END])));
   // The side aisles, as rectangles [x0, z0, x1, z1] (polished, under the gloss sheet; the gold seam
   // lines stop at them). There is no cloth on the floor.
@@ -136,14 +136,20 @@
   };
   const rect = (geo, x0, z0, x1, z1, y, hex) => flat(geo, [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], y, hex);
   // Four upright faces round a rectangle from y1 down to y0, facing out, closing the gap to a bevelled neighbour.
-  const skirt = (geo, x0, z0, x1, z1, y1, y0, hex) => {
+  const skirt = (geo, x0, z0, x1, z1, y1, y0, hex, endGap = 0) => {
     const c = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
-    for (let i = 0; i < 4; i++) {
-      const a = c[i], b = c[(i + 1) % 4], ids = [M.pushVert(geo, a[0], y1, a[1]), M.pushVert(geo, b[0], y1, b[1]), M.pushVert(geo, b[0], y0, b[1]), M.pushVert(geo, a[0], y0, a[1])];
+    const side = (a, b) => {
+      const ids = [M.pushVert(geo, a[0], y1, a[1]), M.pushVert(geo, b[0], y1, b[1]), M.pushVert(geo, b[0], y0, b[1]), M.pushVert(geo, a[0], y0, a[1])];
       // Wind it to face away from the rectangle's middle: its normal is (b - a) x (down), checked against the way out.
       const ex = b[0] - a[0], ez = b[1] - a[1], dy = y0 - y1, nx = -ez * dy, nz = ex * dy;
       const ox = (a[0] + b[0]) / 2 - (x0 + x1) / 2, oz = (a[1] + b[1]) / 2 - (z0 + z1) / 2;
       M.face(geo, nx * ox + nz * oz < 0 ? ids.reverse() : ids, rgb(hex));
+    };
+    for (let i = 0; i < 4; i++) {
+      if (i === 2 && endGap) {
+        side(c[2], [endGap, z1]);
+        side([-endGap, z1], c[3]);
+      } else side(c[i], c[(i + 1) % 4]);
     }
   };
   const diamond = (geo, cx, cz, a, y, hex) => flat(geo, [[cx, cz - a], [cx + a, cz], [cx, cz + a], [cx - a, cz]], y, hex);
@@ -257,7 +263,9 @@
       rect(geo, -STRIP_HALF, a, STRIP_HALF, b, TOP, NERO);
       veins(geo, rand, 0, (a + b) / 2, STRIP_HALF - 0.05, (b - a) / 2 - 0.05, TOP + LIFT, lite ? 2 : 9, lite ? DARK_VEINS.slice(0, 1) : DARK_VEINS, null, lite ? BOLD : FINE);
     }
-    skirt(geo, -RUNNER_HALF, za, RUNNER_HALF, zb, TOP, SKIRT, GOLD);
+    // This piece is turned half a revolution for the vault. Leave the
+    // whole widened opening to its glyph wall, including both shoulders.
+    skirt(geo, -RUNNER_HALF, za, RUNNER_HALF, zb, TOP, SKIRT, GOLD, LOCK_WELL.half - LOCK_WELL.trim);
     geo.castShadow = false;
     return geo;
   };
@@ -410,29 +418,36 @@
       emit(pts);
     }
   };
-  // The lake's sloping bed. The gallery ceiling hangs the same one upside down.
+  // Broken basalt shelves descend from the flush brass rim to the vent.
+  // The last sector at the outlet shares the track's exact cross-section.
   const poolBed = (geo, m, N) => {
-    const at = (r, a) => [m.x + r * Math.sin(a), m.z + r * Math.cos(a)];
-    // Water and brass share their outer vertices. Equal radial bands stay concentric
-    // from every viewpoint, and no compass faces can sort in front of the water.
-    const shades = ["#a55b23", "#ae6224", "#b76b28", "#c4762c", "#ce8033", "#d88938"];
-    for (let j=0;j<shades.length;j++) {
-      const inner=m.ro*j/shades.length, outer=m.ro*(j+1)/shades.length;
-      for (let i=0;i<N;i++) {
-        const a=i*2*Math.PI/N, b=(i+1)*2*Math.PI/N;
-        const face=[at(outer,a),at(outer,b),at(inner,b)];
-        if (j) face.push(at(inner,a));
-        flat(geo,face,TOP,shades[j]);
-        const bed=geo.faces[geo.faces.length-1];
-        bed.emissive=.36;bed.poolBed=true;
-        // Slope the shallows into the brass so a vertical wall never silhouettes a second rim.
-        for(const vertex of bed.i){
-          const v=vertex*3, r=Math.hypot(geo.verts[v]-m.x,geo.verts[v+2]-m.z)/m.ro;
-          const bank=Math.max(0,Math.min(1,(1-r)/.4));
-          const rim=geo.verts[v+2]<m.z && r>0?outletBed((geo.verts[v]-m.x)/r):TOP;
-          geo.verts[v+1]=rim+(m.bedY-.39*Math.max(0,1-r**4)-rim)*bank*bank*(3-2*bank);
-        }
+    const random=BL.math.mulberry32(m.seed), center=M.pushVert(geo,m.x,m.bedY-.39,m.z);
+    const basalt=["#211c22","#302529","#49312d","#372327","#1c1920"];
+    const scorch=["#75271a","#a53613","#501e18","#d74912","#65251a"];
+    const add=(ids,hex,emissive)=>{
+      M.face(geo,ids,rgb(hex),{emissive});
+      geo.faces[geo.faces.length-1].poolBed=true;
+    };
+    let inner;
+    for(let j=0;j<5;j++){
+      const outer=[];
+      for(let i=0;i<N;i++){
+        const a=i*2*Math.PI/N,x=Math.sin(a),z=Math.cos(a);
+        const rim=z<0?outletBed(x*m.ro):TOP;
+        const cut=1-(TOP-rim)/(TOP-CODE_BED);
+        const r=m.ro-(j===4?0:(4-j)*.127+random()*.089);
+        const h=j===4?rim:rim-((4-j)*.055+cut*(.034+random()*.105+(3-j)*.16));
+        outer.push(M.pushVert(geo,m.x+x*r,h,m.z+z*r));
       }
+      for(let i=0;i<N;i++){
+        const k=(i+1)%N;
+        if(!inner){add([outer[i],outer[k],center],"#48160d",.4);continue;}
+        const palette=j===1?scorch:basalt;
+        const hot=j===1 && random()<.23;
+        add([outer[i],outer[k],inner[k]],palette[Math.floor(random()*5)],j===1?.86:.42);
+        add([outer[i],inner[k],inner[i]],hot?"#ff5611":palette[Math.floor(random()*5)],hot?1:j===1?.92:.58);
+      }
+      inner=outer;
     }
     return geo;
   };
@@ -532,7 +547,7 @@
     geo.castShadow = false;
     return geo;
   });
-  // The gloss sheet: the hall's floor inside its walls less the sculpture’s plinth, in its node's xy plane
+  // The gloss sheet covers polished bays in its node's xy plane
   // facing +z (the node lays it face up, so its y runs along the room's -z).
   const glossGeometry = () => once("gloss", () => {
     const {lift,bounds}=BL.pokerTreasuryLayout;
@@ -547,11 +562,13 @@
       geo.faces.push({ i: ids, color: [0, 0, 0], emissive: 0, glossScale });
     };
     const G=BL.pokerGlazing;
-    const xs = new Set([-24.25 - WEST_EXTENSION, G.westDoor.sillInner, lift.x-lift.carHalf,lift.x+lift.carHalf, 24.25, -6, 6,-LOCK_WELL.half,LOCK_WELL.half]);
-    const zs = new Set([-36.4, lift.z+lift.half, 36.4, -6, 6, -G.OPEN, G.OPEN, 26,34,LOCK_WELL.near,LOCK_WELL.far]);
+    const xs = new Set([-24.25 - WEST_EXTENSION, G.westDoor.sillInner, lift.x-lift.carHalf,lift.x+lift.carHalf, 24.25, -6, 6]);
+    const zs = new Set([-36.4, lift.z+lift.half, 36.4, -6, 6, -G.OPEN, G.OPEN, 26,34]);
     const X = [...xs].sort((a, b) => a - b), Z = [...zs].sort((a, b) => a - b);
     const bare = (x, z) => (Math.abs(x) < 6 && (Math.abs(z) < 6 || (z>26 && z<34))) ||
-      (Math.abs(x)<LOCK_WELL.half && z>LOCK_WELL.far && z<LOCK_WELL.near) ||
+      // Leave the north runner and the whole receiving apron matte. The
+      // glass has its own grazing tint independent of the mirror pass.
+      (z< -6 && Math.abs(x)<6) ||
       (Math.abs(x-lift.x)<lift.carHalf && z<lift.z+lift.half) ||
       (x<G.westDoor.sillInner && Math.abs(z)<G.OPEN);
     for (let k = 0; k + 1 < Z.length; k++) {
@@ -576,8 +593,6 @@
     const lake=MEDALLIONS[1], n=lakeSectors(false);
     const rim=i=>[lake.x+lake.ro*Math.sin(i*2*Math.PI/n),lake.z+lake.ro*Math.cos(i*2*Math.PI/n)];
     for(let i=0;i<n;i++)add([[lake.x,lake.z],rim(i),rim(i+1)],PANE_GLOSS*.72);
-    const {half,near,far}=LOCK_WELL;
-    add([[-half,far],[-half,near],[half,near],[half,far]],PANE_GLOSS);
     return geo;
   });
   // Every geometry for one set (lite: Canvas 2D's, with fewer veins in one colour, coarser medallions, no corner decals
@@ -621,7 +636,7 @@
     for (let row = 0; row < 19; row++) for (let col = 0; col < 13; col++) {
       const x = (col - 6) * CELL, z = (row - 9) * CELL, kind = kindOf(col, row), turn = ((row * 5 + col * 3) & 3) * Math.PI / 2;
       if (kind === "field") put(p.field[(row * 7 + col * 3) % p.field.length], x, TILE_Y, z, turn);
-      else if (row === 0) vaultTile(x, col === 6 ? LOCK_WELL.far : z + CELL / 2, 21 + (col & 1));
+      else if (row === 0) { if (col !== 6) vaultTile(x, z + CELL / 2, 21 + (col & 1)); }
       else if (kind === "border") put(p.border[(row + col) & 1], x, TILE_Y, z, turn);
       else if (kind === "band" && col !== 6 && runnerRow(row)) put(p.band[(row + col) % 3], Math.sign(x) * (RUNNER_HALF + (6 - RUNNER_HALF) / 2), TILE_Y, z, (row & 1) * Math.PI);
       else if (kind === "aisle") {

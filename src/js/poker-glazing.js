@@ -283,7 +283,7 @@
     }
     section(left,sign*-35.9,edge,false);section(sign*-35.9,right,edge,false);section(right,T.endOut,T.out,true);
     const rail=(a,b)=>run(parts,lite,true,RAIL.x,sign*a,sign*b,Math.max(1,Math.round(RAIL.sideSegments*(b-a)/(2*RAIL.z))),true);
-    rail(-RAIL.z,rear);
+    // The lift lobby rail returns to the vault on both sides.
     if(east){rail(BL.pokerTerrace.halfSpan,RAIL.z);}
     else {rail(front,-BRIDGE_HALF);rail(BRIDGE_HALF,RAIL.z);}
     return noShadow(moonlit(M.merge(...parts)));
@@ -293,14 +293,16 @@
     const T=TERRACE,under=rear?BL.pokerGalleryLifts.soffit:T.under, d=T.endOut-SILL.endOuter, pd=T.podiumEnd-(SILL.endInner-.1), parts=[];
     // This mesh faces +z and turns through pi at the rear of the hall.
     const vault=BL.pokerTreasury.bounds;
-    const sections=rear?[[-RAIL.x,-vault.x1],[-vault.x0,RAIL.x]]:[[-RAIL.x,RAIL.x]];
+    // In this frame the west extension is at positive x. Only the two
+    // narrow shoulders between the ice and the side slabs remain here.
+    const wing=rear?extension:0;
+    const sections=rear?[[-RAIL.x,-vault.x1],[-vault.x0,RAIL.x+wing]]:[[-RAIL.x,RAIL.x]];
     for(const [a,b] of sections){
-      const railBays=Math.max(1,Math.round(RAIL.endSegments*(b-a)/(2*RAIL.x)));
-      run(parts,lite,false,RAIL.z,a,b,railBays,false);
-      const slabA=Math.max(-SILL.outer,a),slabB=Math.min(SILL.outer,b);
+      if(!rear)run(parts,lite,false,RAIL.z,a,b,RAIL.endSegments,false);
+      const slabA=Math.max(-SILL.outer,a),slabB=Math.min(SILL.outer+wing,b);
       if(slabB>slabA)parts.push(M.merge(K.slab({w:slabB-slabA,h:T.top-under,d,seed:62,veins:10,on:"top",
         offset:{x:(slabA+slabB)/2,y:(T.top+under)/2,z:(SILL.endOuter+T.endOut)/2}})));
-      const trimA=a===-RAIL.x?-T.out-.07:a,trimB=b===RAIL.x?T.out+.07:b;
+      const trimA=a===-RAIL.x?-T.out-.07:a,trimB=b===RAIL.x+wing?T.out+wing+.07:b;
       parts.push(box(trimB-trimA,.1,.05,GOLD,(trimA+trimB)/2,T.top-.05,T.endOut+.02));
       const pa=Math.max(-T.podiumIn,a),pb=Math.min(T.podiumIn,b);
       if(!rear && pb>pa)parts.push(box(pb-pa,T.under-T.podium,pd,SHADE,(pa+pb)/2,(T.under+T.podium)/2,T.podiumEnd-pd/2),
@@ -406,11 +408,12 @@
       // Tuck the vault-side header under the ice sill and roof where they cross the end wall.
       const top=s<0?V.FOOT-.025:V.FOOT;
       frame.push(box(extension, top - HEAD, .22, WHITE, centre, (top + HEAD) / 2, z));
-      const depth = TERRACE.endOut - SILL.endOuter, under = s < 0 ? BL.pokerGalleryLifts.soffit : TERRACE.podium;
-      apron.push(box(extension, TERRACE.top - under, depth, WHITE, -SILL.outer - extension / 2,
-        (TERRACE.top + under) / 2, s * (SILL.endOuter + depth / 2)));
-      run(apron, lite, false, s * RAIL.z, -RAIL.x - extension, -RAIL.x, 3, false);
     }
+    // Only the front needs the full extension. The rear ends at the ice in terraceEnd.
+    const depth = TERRACE.endOut - SILL.endOuter, under = TERRACE.podium;
+    apron.push(box(extension, TERRACE.top - under, depth, WHITE, -SILL.outer - extension / 2,
+      (TERRACE.top + under) / 2, SILL.endOuter + depth / 2));
+    run(apron, lite, false, RAIL.z, -RAIL.x - extension, -RAIL.x, 3, false);
     return { westFrame: noShadow(M.merge(...frame)), westApron: noShadow(moonlit(M.merge(...apron))) };
   });
   // Every geometry of one set, for the room's record and the checks.

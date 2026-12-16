@@ -1491,6 +1491,7 @@
       };
       const paintBoard = () => {
         boardShown = board.version;
+        if (board.reader) return;
         const src = board.canvas, screen = el.boardScreen;
         if (screen.width !== src.width || screen.height !== src.height) {
           screen.width = src.width;
@@ -1546,7 +1547,15 @@
         finishScreenPointer(true); finishBoardPointer();
         board?.onClose?.(); suppressScreenPick = false;
         if (el.board.open && !!board?.floating !== !!next.floating) el.board.close();
+        // Text-heavy exhibits provide their own responsive reader while
+        // sharing the board dialog, keyboard paging and dismissal lifecycle.
+        board?.reader?.remove();
         board = next;
+        el.board.classList.toggle("board-reader", !!board.reader);
+        if (board.reader) {
+          board.reader.classList.add("board-content");
+          el.boardScreen.after(board.reader);
+        }
         boardDots = -1;
         letterSign(el.boardTitle, board.title);
         el.board.classList.toggle("board-wide", !!board.wide);
@@ -1603,6 +1612,7 @@
         const closing = board;
         board = null;
         closing?.onClose?.();
+        closing?.reader?.remove();
         if (el.board.open) el.board.close();
         if (floatingId) {
           if (lastBoard === controller) { lastBoardWidth = boardWindow.width; lastBoard = null; }
@@ -1747,6 +1757,7 @@
       // Bound bitmap/DOM memory while still opening a fresh window on every click.
       if (floatingBoards.length === MAX_FLOATING_BOARDS) floatingBoards[0].close();
       const node = el.board.cloneNode(true);
+      node.querySelector(".board-content")?.remove();
       node.removeAttribute("open");
       const popup = createBoardWindow(node, ++boardWindowId, saved);
       el.board.parentElement.append(node);

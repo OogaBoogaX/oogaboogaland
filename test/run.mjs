@@ -8203,7 +8203,7 @@ const chainSnapshotChecks = async () => {
     const h=(height,n,parent)=>({height,id:n.toString(16).padStart(64,"0"),previousblockhash:parent.toString(16).padStart(64,"0"),timestamp:1700000000+height,tx_count:1});
     const batch=Array.from({length:7},(_,i)=>h(106-i,16-i,15-i));
     chain.noteHeaders(batch,"baseline");
-    const initial=s.headers, quiet=!s.headerArrival && initial.length===5;
+    const initial=s.headers, quiet=!s.headerArrival && initial.length===batch.length;
     chain.noteHeaders([h(107,17,16)],"socket");
     const joined=s.headerArrival && s.headers[1].id===initial[0].id, fresh=s.headers;
     chain.readBlocks(batch,initial);
@@ -8213,7 +8213,10 @@ const chainSnapshotChecks = async () => {
     chain.noteHeaders([h(107,18,16)],"socket");
     const fork=!s.headerArrival && s.headers[0].id===h(107,18,16).id;
     chain.noteHeaders([h(109,20,19)],"socket");
-    record("chain: the Genesis display seeds quietly, joins its parent once and reconciles gaps and replacement tips",quiet && joined && raced && duplicate && fork && !s.headerArrival && s.headers.length===1);
+    const gap=!s.headerArrival && s.headers.length===1;
+    for(let j=1;j<=154;j++)chain.noteHeaders([h(109+j,20+j,19+j)],"socket");
+    record("chain: the Genesis display seeds quietly, joins its parent once, reconciles gaps and replacement tips and bounds its archive",
+      quiet && joined && raced && duplicate && fork && gap && s.headers.length===153 && s.headers.at(-1).height===111);
   }
   // `/mempool` comes back byte-identical from mempool.space and from Esplora, so one reader serves both.
   const backlog = { count: 82783, vsize: 41199227, total_fee: 9242709, fee_histogram: [[6.042857, 50420], [4.227918, 53978], [2.0204725, 60149], [1.0109185, 57072], [0.3063063, 51000]] };
@@ -12071,13 +12074,13 @@ const gameRulesChecks = async () => {
     store.clear();
   }
   {
-    // rule: the frozen coin's hash is the SHA-256 of the word carved on the Satoshi plinth, so the word opens it.
-    // poker-ice.js needs the room's atlas to load, so its two constants are read from the source.
+    // The shortcut must accept the actual word printed to the left of Block 0.
     const src = readFileSync(new URL("../src/js/poker-ice.js", import.meta.url), "utf8");
-    const word = /PREIMAGE = "([^"]+)"/.exec(src)?.[1], hash = /HASH = "([0-9a-f]{64})"/.exec(src)?.[1];
-    const carved = /satoshiAlcove = [^]{0,200}?small\(PREIMAGE,/.test(src), shipped = /HTLC = Object\.freeze\(\{ hash: HASH,/.test(src);
-    record("cold storage coin: the lock's hash is the SHA-256 of the preimage carved on the Satoshi plinth",
-      !!word && !!hash && carved && shipped && createHash("sha256").update(word).digest("hex") === hash, JSON.stringify({ word, hash, carved, shipped }));
+    const mural = readFileSync(new URL("../src/js/poker-glacier.js", import.meta.url), "utf8");
+    const word = /c\.fillText\("([A-Z]+)",248,202,414\)/.exec(mural)?.[1], hash = /HASH = "([0-9a-f]{64})"/.exec(src)?.[1];
+    const shipped = /HTLC = Object\.freeze\(\{ hash: HASH,/.test(src);
+    record("cold storage coin: the lock's hash is the SHA-256 of the preimage printed on Block 0",
+      !!word && !!hash && shipped && createHash("sha256").update(word).digest("hex") === hash, JSON.stringify({ word, hash, shipped }));
   }
 };
 // Ooga Raid's save rules, through the game module as a page loads it (the record, the loop flag, the cap, and
@@ -23340,7 +23343,7 @@ const secretUnder = `(() => { const B = __ooga, q = B.secretPortal.site, c = B.c
     return { ooga: a.traits.name, jet: !!a.jet, open: B.game.coldStorageOpen() }; })()`;
 const secretArrive = `(async () => { const B = __ooga, t0 = performance.now(); while ((B.transitioning || B.scene !== "poker") && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30);
     if (B.scene !== "poker") return { scene: B.scene };
-    const S = BL.scenes.poker, a = S.debug.pilot.player, p = a.root.position, r = BL.pokerSalons.ROOMS[1], t = BL.pokerSalons.TUBE, cx = r.x - p.x, cz = r.z - p.z, fx = Math.sin(a.root.rotation.y), fz = Math.cos(a.root.rotation.y);
+    const S = BL.scenes.poker, a = S.debug.pilot.player, p = a.root.position, r = BL.pokerSalons.ROOMS[1], t = BL.pokerSalons.TUBE, cx = -p.x, cz = -69.65 - p.z, fx = Math.sin(a.root.rotation.y), fz = Math.cos(a.root.rotation.y);
     return { scene: B.scene, ooga: a.traits.name, salon: S.debug.poker.salon, rise: S.debug.poker.tubeRise, fromTube: +Math.hypot(p.x - r.x - t.x, p.z - r.z - t.z).toFixed(2),
       facing: +Math.abs(Math.atan2(fx * cz - fz * cx, fx * cx + fz * cz)).toFixed(3), intro: [...document.querySelectorAll("[data-intro]")].some(n => !n.hidden) }; })()`;
 // On a hosted page the poker room's code is a download. Space held, the Ooga is caught at the ring and held while it
@@ -23403,7 +23406,7 @@ const secretColdStorageHosted = { name: "secret cold storage hosted", refuse: "/
   try { opened = await b.evaluate(secretHold); } finally { await space(false); }
   const there = await b.evaluate(secretArrive);
   record("secret cold storage hosted: with the code allowed, the Ooga is held at the ring while it downloads, then arrives as the same Ooga at the tube in Cold Storage, facing the room",
-    again.open && again.jet && opened.end === "left" && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === 1 && there.fromTube <= 0.5 && there.facing <= 0.3,
+    again.open && again.jet && opened.end === "left" && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === -1 && there.fromTube <= 0.5 && there.facing <= 0.3,
     JSON.stringify({ again, opened, there, asked: asked() }));
 } };
 for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", hostedShield("factory"), "/"], ["bifrost", hostedShield("bifrost"), "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
@@ -31102,7 +31105,7 @@ const secretColdStorage = { name: "secret cold storage way", why: "rule: the por
     visits.push({ at, flight, there: await b.evaluate(arrive) });
   }
   record("secret cold storage way: once open, flying into the ring takes the same Ooga into Cold Storage, standing at the tube and facing the room, and does it again after a trip back to the island",
-    visits.every(({ at, flight, there }) => at.open && at.ooga === "portlandhodl" && flight.steps < 150 && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === 1
+    visits.every(({ at, flight, there }) => at.open && at.ooga === "portlandhodl" && flight.steps < 150 && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === -1
       && there.fromTube <= 0.5 && there.facing <= 0.3 && !there.intro), JSON.stringify(visits));
 } };
 const arcadeWalking ={ name: "arcade walking", why: "rule: W A S D walk the visitor's Ooga their way on screen in Ooga Arcade, as they do on the island", run: async (b) => {
@@ -40581,7 +40584,7 @@ for (const mobile of [false, true]) {
   scene("poker", { label: name, query: "character=portlandhodl", opts: mobile ? PHONE_SIZE : {}, steps: [{
     name, why: "regression: the replay prompt and action must follow the visible assembly pad when it moves", run: async b => {
       const atPad = await b.evaluate(`(() => {
-        const D=BL.scenes.poker.debug, chain=D.poker.room.hall.iceChain, pad=chain.socket.position;
+        const D=BL.scenes.poker.debug, chain=D.poker.room.hall.iceChain, pad={x:0,z:BL.pokerGlacier.pressZ};
         D.pilot.navigate({position:{x:pad.x,y:0,z:pad.z},yaw:0,pitch:.25,dist:4});
         __ooga.advance(.2,1/30);
         const act=document.getElementById("act"), rect=act.getBoundingClientRect();
@@ -41376,11 +41379,11 @@ const coldStorageSeat = { name: "cold storage held seat", why: "regression: a ho
     T.land = async () => { const B = __ooga; T.hooks = null; T.accounts.length = 0; B.go("poker", "cold-storage"); const t0 = performance.now();
       while ((B.scene !== "poker" || !BL.scenes.poker.debug?.poker.session.live || !T.hooks) && performance.now() - t0 < 20000) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); }
       T.seat(false); };
-    T.coin = () => { const B = __ooga, D = BL.scenes.poker.debug, r = BL.pokerSalons.ROOMS[1]; B.advance(1, 1 / 30); D.pilot.navigate({ position: { x: r.x + 3.6, y: r.y, z: r.z + 2.2 }, yaw: 0, pitch: 0.17, dist: 3 }); B.advance(0.2, 1 / 30); };
+    T.coin = () => { const B = __ooga, D = BL.scenes.poker.debug, r = BL.pokerSalons.ROOMS[1]; B.advance(1, 1 / 30); D.pilot.navigate({ position: { x: r.x - 2.3, y: r.y, z: r.z - 64.9 }, yaw: 0, pitch: 0.17, dist: 3 }); B.advance(0.2, 1 / 30); };
     T.read = () => { const B = __ooga; if (B.scene !== "poker") return { scene: B.scene };
       const D = BL.scenes.poker.debug, P = D.poker, a = D.pilot.player || D.cavemen.get("portlandhodl"), p = a.root.position, t = BL.pokerModels.TABLES[T.table], dialogs = ["htlc-lock", "htlc-pay"].filter(id => document.getElementById(id)?.open);
-      return { scene: B.scene, salon: P.salon, rise: +P.tubeRise.toFixed(2), rooms: [P.room.root, P.terrace.root, P.cosmos.root].every(n => n.visible), vaultDoor: P.salons.targets[1].visible,
-        chair: P.seated.heroChair, hud: P.seated.ui.shown, seated: document.body.dataset.pokerSeated === "true", near: Math.hypot(p.x - t.x, p.z - t.z) < 6, dialogs, glow: +P.salons.frozen.coin.glow.toFixed(2) }; }; })()`);
+      return { scene: B.scene, salon: P.salon, rise: +P.tubeRise.toFixed(2), rooms: [P.room.root, P.terrace.root, P.cosmos.root].every(n => n.visible), inVault: BL.pokerTreasury.inside(p.x,p.z), vaultDoor: P.room.hall.mechanism.body.visible,
+        chair: P.seated.heroChair, hud: P.seated.ui.shown, seated: document.body.dataset.pokerSeated === "true", near: Math.hypot(p.x - t.x, p.z - t.z) < 6, dialogs, glow: +P.glacier.seal.glow.toFixed(2) }; }; })()`);
   const key = down => b.send("Input.dispatchKeyEvent", down ? { type: "keyDown", key: "w", code: "KeyW", windowsVirtualKeyCode: 87, text: "w" } : { type: "keyUp", key: "w", code: "KeyW", windowsVirtualKeyCode: 87 });
   const walk = async () => {
     if (await b.evaluate(`__ooga.scene !== "poker"`)) return 0;
@@ -41395,7 +41398,7 @@ const coldStorageSeat = { name: "cold storage held seat", why: "regression: a ho
     walked: await walk() });
   const table = r => r.scene === "poker" && r.salon === -1 && r.rise === 0 && r.rooms && r.vaultDoor && r.dialogs.length === 0 && r.glow === 1 && r.near;
   const held = r => table(r.sat) && r.sat.seated && r.sat.hud && r.sat.chair >= 0 && table(r.later) && r.later.seated && r.later.hud && table(r.stood) && !r.stood.seated && !r.stood.hud && r.walked > 0.3;
-  const cold = r => r.scene === "poker" && r.salon === 1 && !r.seated && !r.rooms;
+  const cold = r => r.scene === "poker" && r.salon === -1 && !r.seated && r.inVault && r.rooms;
   try {
     const rise = await b.evaluate(`__seat.land().then(() => __seat.read())`);
     const riseHeld = await restore();
@@ -42248,8 +42251,7 @@ scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandho
   record("poker Canvas: the chapel seen through its open door stays within its texture draw budget",
     result.open && result.peak>0 && result.peak<50000,JSON.stringify(result));
 } }] });
-// Cold Storage's frozen coin, shared by the salons' exit check and the phone's: the room unlocked and entered by its
-// place, then the driven Ooga stood at (`x`, `z`) from the room's middle, within reach of the coin in its alcove.
+// Enter through the unlocked tube and stand in front of the Genesis stamp.
 const coldStorageAt = (x, z, enter = true) => `(async () => { const B = __ooga; if (!B.game.coldStorageOpen()) B.game.recordDen("pass"); ${enter ? 'B.go("poker", "cold-storage");' : ""} const t0 = performance.now();
     while ((B.transitioning || B.scene !== "poker" || !BL.scenes.poker.debug?.poker) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); }
     const D = BL.scenes.poker.debug, r = BL.pokerSalons.ROOMS[1];
@@ -42257,12 +42259,12 @@ const coldStorageAt = (x, z, enter = true) => `(async () => { const B = __ooga; 
     return { scene: B.scene, salon: D.poker.salon, ooga: D.pilot.player?.traits.name || null, solved: D.poker.htlc.solved }; })()`;
 const coldStorageDialogs = `(() => { const l = document.getElementById("htlc-lock"), c = document.getElementById("htlc-pay"), w = l.querySelector("[data-htlc=wrong]");
     return { lock: l.open, pay: c.open, wrong: w.hidden ? null : w.textContent, tablet: c.querySelector("[data-sign]").getAttribute("aria-label"), note: c.querySelector("#htlc-pay-note").textContent,
-      button: c.querySelector("[data-htlc=pay]").textContent, solved: BL.scenes.poker.debug.poker.htlc.solved, ice: BL.scenes.poker.debug.poker.salons.frozen.coinIce.visible }; })()`;
+      button: c.querySelector("[data-htlc=pay]").textContent, solved: BL.scenes.poker.debug.poker.htlc.solved, seal: BL.scenes.poker.debug.poker.glacier.seal.visible }; })()`;
 const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the frozen coin opens only for the right preimage, the payment is pretend and sends nothing, and the same Ooga arrives on the Lightning Factory floor", run: async b => {
-  const at = await b.evaluate(coldStorageAt(2.45, .65));
+  const at = await b.evaluate(coldStorageAt(0, -64.9));
   const hint = () => b.evaluate('document.querySelector("#hint").textContent');
-  const signerHint = await hint();
-  await b.evaluate(coldStorageAt(3.2, 1.2, false));
+  const blockHint = await hint();
+  await b.evaluate(coldStorageAt(-2.3, -64.9, false));
   const coinHint = await hint();
   const key = (k, code, vk, down) => b.send("Input.dispatchKeyEvent", down ? { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, text: k.length === 1 ? k : undefined } : { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk });
   const press = async (k, code, vk) => { await key(k, code, vk, true); await key(k, code, vk, false); };
@@ -42282,8 +42284,8 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
   try {
     await press(" ", "Space", 32);
     await until(`document.getElementById("htlc-lock").open`);
-    record("cold storage: the signer names its inspection and the overlapping coin prompt opens the padlock",
-      signerHint==="Offline signer · Space: inspect" && coinHint==="Frozen coin · Space: try the padlock",JSON.stringify({signerHint,coinHint}));
+    record("cold storage: the centre inspects Block 0 and its left stamp opens the Lightning shortcut",
+      blockHint==="Genesis Block 0 · Space: inspect" && coinHint==="Lightning shortcut · Space: use shortcut",JSON.stringify({blockHint,coinHint}));
     // Escape clears .open before the browser dispatches close. The close handler
     // restores pilot input, which the next Space needs even on a slow frame.
     await b.evaluate(`document.getElementById("htlc-lock").addEventListener("close", () => { window.__lockClosed = true; }, { once: true })`);
@@ -42291,7 +42293,7 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
     const released = await until('window.__lockClosed && !document.getElementById("htlc-lock").open');
     record("cold storage: the padlock dispatches close before the next interaction", released);
     // The movement check below needs clear floor between the chair and the front of the room.
-    await b.evaluate(coldStorageAt(3.6, 2.2, false));
+    await b.evaluate(coldStorageAt(-2.3, -64.9, false));
     await press(" ", "Space", 32);
     await until('document.getElementById("htlc-lock").open');
     await unlock("satoshi");
@@ -42313,7 +42315,7 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
       const along = r.right * er + r.fwd * ef;
       moves[k] = { ok: along > 0.5 && along > 0.8 * Math.hypot(r.right, r.fwd), right: +r.right.toFixed(2), fwd: +r.fwd.toFixed(2) };
     }
-    await b.evaluate(coldStorageAt(4.6, 1, false));
+    await b.evaluate(coldStorageAt(-2.3, -64.9, false));
     await press(" ", "Space", 32);
     await until(`document.getElementById("htlc-pay").open`);
     again = await b.evaluate(coldStorageDialogs);
@@ -42325,9 +42327,9 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
         floor: F.supportAt(p.x, p.z, feet), clear: F.clearAt(p.x, p.z, feet, a.bodyRadius), landed: a.hop === 0 && a.hopV === 0 }; })()`);
   } finally { b.on("Network.requestWillBeSent", null); b.on("Network.webSocketCreated", null); await b.send("Network.disable"); }
   const network = sent.filter(u => /^(https?|wss?):/.test(u));
-  record("cold storage lightning exit: a wrong preimage leaves the padlock shut and says so, and the right one, typed in any case, shatters the ice and shows the pretend card",
-    at.salon === 1 && wrong.lock && !wrong.pay && wrong.wrong === "Wrong preimage · look at Satoshi's plinth" && !wrong.solved && wrong.ice
-      && !right.lock && right.pay && right.solved && !right.ice && right.tablet === "PAY 1 SAT" && right.note === "Pretend payment · nothing is sent" && right.button === "Pay 1 pretend sat", JSON.stringify({ at, wrong, right }));
+  record("cold storage lightning exit: a wrong preimage leaves the padlock shut and says so, and the right one, typed in any case, keeps the seal visible and shows the pretend card",
+    at.salon === -1 && wrong.lock && !wrong.pay && wrong.wrong === "Try the word to the left of the zero." && !wrong.solved && wrong.seal
+      && !right.lock && right.pay && right.solved && right.seal && right.tablet === "PAY 1 SAT" && right.note === "Pretend payment · nothing is sent" && right.button === "Pay 1 pretend sat", JSON.stringify({ at, wrong, right }));
   record("cold storage lightning exit: closing the card hands the Ooga back, and W A S D walk it their way on screen",
     !closed.lock && !closed.pay && Object.values(moves).every(m => m.ok), JSON.stringify({ closed, moves }));
   record("cold storage lightning exit: paying the pretend sat carries the same Ooga to the Lightning Factory, standing on clear floor at Channel C's conduit, with no network request on the way",
@@ -42608,7 +42610,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
       __ooga.advance(0.1, 1 / 30);
       route.push(P.salon);
     };
-    use(1);
+    route.push(P.salon);
     const C=BL.pokerCrossing, RO=BL.scenes.poker.renderOpts, feet=D.pilot.player.root.position, walker=D.pilot.player;
     const exterior=[P.room.glazing.walkway,P.terrace.root];
     // Drawn: the group and every parent up to the scene's root shown.
@@ -42779,16 +42781,15 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     // Back in the hall, the fixed lamps from slot 13 on are the hall's again, not the lounge's shrine lights.
     const M=BL.pokerModels,fixed=[...M.CLUB_LIGHTS,...M.COLONNADE,...M.LOUNGE_LIGHTS,...M.GAME_LIGHTS],L=BL.scenes.poker.renderOpts.lights;
     const hallLamps=P.salon===-1 && fixed.every((v,i)=>Math.abs(L[M.HALL_SLOTS*8+i]-v)<1e-4);
-    // \`use\` presses action in the same tick as its navigate onto the floor, before the scene's update has seen the Ooga leave
-    // the walkway; while \`promenade\` still holds, no door is available (\`doorAvailable\`) and the press opens none. A walker never
-    // leaves the walkway between updates, so stand it on the floor for a frame first.
-    D.pilot.navigate({position:{x:0,y:0,z:-30},yaw:0,pitch:.17,dist:3});__ooga.advance(.2,1/30);
-    use(1);
-    const glyph = P.salons.glyph, before = glyph.rotation.y, core = BL.bifrostModels.coreGlyph().verts;
-    const same = glyph.geometry.verts.length === core.length && core.every((v,i) => Math.abs(v * 2.48 / 1.9 - glyph.geometry.verts[i]) < 1e-6);
-    __ooga.advance(0.5, 1/30);
-    const icyCore = P.salon === 1 && glyph.parent.visible && glyph.geometry.chrome > 0 && same && Math.abs(glyph.rotation.y - before - 0.3) < 1e-5;
-    [4, 2].forEach(use);
+    D.pilot.navigate({position:{x:0,y:0,z:-64.9},yaw:0,pitch:.17,dist:3});
+    __ooga.advance(.5,1/30);
+    const genesis = shown(P.glacier.seal) && BL.pokerGlacier.near(feet.x,feet.z)==="genesis" && shown(P.glacier.submerged);
+    route.push(P.salon);
+    D.pilot.navigate({position:{x:0,y:0,z:-30},yaw:0,pitch:.17,dist:3});
+    __ooga.advance(.5,1/30);
+    const hidden = !shown(P.glacier.submerged);
+    route.push(P.salon);
+    use(2);
     const game = __ooga.game;
     for (let i = game.state.emberDen.visits; i < 21; i++) game.recordDen("visit");
     use(2);
@@ -42837,7 +42838,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const sky=wide && donor && hole.radius===41.6 && hole.planetRadius===hole.radius/100 && accretion.time>beforeFlow;
     lens.querySelector('[aria-label="Leave telescope"]').click();
     return { fog, route, rides, deckWalks, visitsLocked, railsDrawn, railsOutside, hallLamps, sky, reached, zoneAtHead, zoneMid, tMid, tm, zoneLanded, salonOnForecourt, salonInside, denRecorded,
-      lapClosed, lapMinY, camLap, salonBack, lightCountBack, hallLightCount, fogBack, hallFog, airborneSeatRefused, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, icyCore, hidden: !glyph.parent.visible, scope:roofClear && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
+      lapClosed, lapMinY, camLap, salonBack, lightCountBack, hallLightCount, fogBack, hallFog, airborneSeatRefused, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, genesis, hidden, scope:roofClear && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
   })()`);
   {
     // rule: the chapel is never seen until the fog has closed, and the hall is never seen after
@@ -42866,12 +42867,12 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   record("the bar end is whole glass where the ice arch was, and it stops a walker", furniture.gone && furniture.noControl && furniture.stopped && furniture.beside && furniture.glass, JSON.stringify(furniture));
   record("poker sky: the 83.2 m shadow and 1:100 donor advance on the scene clock and center in the eyepiece", route.sky);
   record("poker terrace: use the telescope, aim, magnify, reacquire the moon and leave the eyepiece", route.scope);
-  record("poker rooms: the icy ₿IFRÖST core turns on its pedestal in Cold Storage and leaves the view on exit", route.icyCore && route.hidden);
+  record("poker rooms: Block 0 and the deep columns share the public floor and the underwater view closes on exit", route.genesis && route.hidden);
   record("poker roof: both sides of the casino-facing ice strip and both directions across the lift bridge support a walking player at deck height",
     route.deckWalks.every(Boolean),JSON.stringify(route.deckWalks));
   record("poker lift: the visitor can walk across the moving cabin in both directions of travel",route.rides.length===2 && route.rides.every(Boolean),JSON.stringify(route.rides));
   record("poker rooms: whitepaper, founder's pass, vault and lift lead to their rooms, 21 visits alone cannot grant entry, and all routes return",
-    route.reached && route.sitting && route.stood && route.collected && route.route.join() === "-1,-1,0,0,-1,1,-1,-1,2,-1" && route.visitsLocked && route.saved.visits === 21 && route.saved.lounge && route.saved.pass && !route.saved.bigWin, JSON.stringify(route));
+    route.reached && route.sitting && route.stood && route.collected && route.route.join() === "-1,-1,0,0,-1,-1,-1,-1,2,-1" && route.visitsLocked && route.saved.visits === 21 && route.saved.lounge && route.saved.pass && !route.saved.bigWin, JSON.stringify(route));
   const portrait=await b.evaluate(`(async()=>{
     const D=BL.scenes.poker.debug, booth=BL.pokerClub.booth;
     D.pilot.navigate({position:{x:booth.x-.85,y:0,z:booth.cameraZ-.2},yaw:Math.PI,pitch:.17,dist:3});
@@ -43019,24 +43020,32 @@ scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace 
     asked.open && asked.stay && asked.room && [escaped, stayed, outside, confirmed].every(s => !s.open && s.room && s.back),
     JSON.stringify({ asked, escaped, stayed, outside, confirmed }));
 } }] });
-scene("poker",{label:"public treasury",steps:[{name:"Walk into the public Genesis treasury",why:"playthrough: a fresh visitor reaches the seaward wall and all eight machines from the gaming floor",run:async b=>{
+scene("poker",{label:"public treasury",steps:[{name:"Walk into the public Genesis treasury",why:"playthrough: a fresh visitor walks into the vault and inspects Block 0 and the current epoch with Action",run:async b=>{
   const state=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,v=BL.pokerTreasury;
     d.pilot.navigate({position:{x:0,y:0,z:-31},yaw:0,pitch:.15,dist:3});
     window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW"}));
     for(let i=0;i<300 && p.z>-66;i++)__ooga.advance(.05,.05);
     window.dispatchEvent(new KeyboardEvent("keyup",{key:"w",code:"KeyW"}));
-    const rear=[p.x,p.y-a.baseY,p.z],stations=[];
-    for(let i=0;i<v.stations.length;i++){
-      const s=v.stations[i],z=s[2]+s[4]/2+.65;
-      d.pilot.navigate({position:{x:s[1],y:0,z},yaw:0,pitch:.15,dist:3});
-      __ooga.advance(.12,.04);d.pilot.action();__ooga.advance(.12,.04);
-      stations.push({i:v.near(p.x,p.z),floor:p.y-a.baseY,free:v.clear(p.x,p.z,p.x,p.z,a.bodyRadius)});
-    }
-    return {rear,stations};
+    const rear=[p.x,p.y-a.baseY,p.z],modal=document.getElementById("board-modal");
+    const inspect=selector=>{
+      const free=v.clear(p.x,p.z,p.x,p.z,a.bodyRadius) && Math.abs(p.y-a.baseY)<.06;
+      d.pilot.action();__ooga.advance(.12,.04);
+      const text=modal.open ? modal.querySelector(selector)?.textContent : null;
+      d.hud.closeBoard();__ooga.advance(.12,.04);
+      return {free,text,closed:!modal.open};
+    };
+    const origin=inspect(".vault-reader .vr-body");
+    d.pilot.navigate({position:{x:4.06,y:0,z:-46},yaw:Math.PI,pitch:.15,dist:3});
+    __ooga.advance(.12,.04);
+    const epoch=inspect(".vr-archive .vr-identity");
+    return {rear,origin,epoch};
   })()`);
   record("Genesis treasury: a fresh visitor walks from the foyer along the unobstructed central aisle",state.rear[2]<-65.9 && Math.abs(state.rear[1])<.06,JSON.stringify(state.rear));
-  record("Genesis treasury: all eight mechanisms have a distinct public action at a clear standing position",state.stations.every((s,i)=>s.i===i && Math.abs(s.floor)<.06 && s.free),JSON.stringify(state.stations));
+  const {origin,epoch}=state;
+  record("Genesis Vault: Action opens and closes Block 0 and the current epoch at clear standing positions",
+    origin.free && origin.closed && origin.text?.includes("The first block") &&
+    epoch.free && epoch.closed && /^Epoch [0-9,]+(Snapshot|Current)$/.test(epoch.text),JSON.stringify(state));
 }}]});
 scene("poker", {label:"west terrace rails",opts:{initScript:pokerSavedSpot({x:-38.4,y:.04,z:-21})},steps:[{
   name:"West terrace to the island crossing and back",why:"playthrough: both former side exits stop a walker and the straight bridge remains open",run:async b=>{
@@ -44750,7 +44759,7 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
   // A seat held from the table steps before beats Cold Storage's place: stand up first, the seat freed once its hand ends.
   const stood = await b.evaluate(`(async () => { const P = BL.scenes.poker.debug.poker, held = () => P.session.tables.some(t => t.snapshot().seats.some(s => s?.id === "local-player"));
     if (held()) P.action("stand"); for (let i = 0; i < 1800 && held(); i++) { __ooga.advance(1 / 30, 1 / 30); if (i % 60 === 59) await new Promise(r => setTimeout(r, 0)); } return !held(); })()`);
-  const at = await b.evaluate(coldStorageAt(3.6, 2.2));
+  const at = await b.evaluate(coldStorageAt(-2.3, -64.9));
   // A popup and its controls inside the screen, each control's middle its own topmost element, and nothing wider than the popup.
   const fit = sel => `(() => { const d = document.querySelector("${sel}"), inside = r => r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
     const uncovered = n => { const r = n.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === n || n.contains(hit)); };
@@ -44762,7 +44771,7 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
   await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   record("cold storage popups: the padlock and the pretend card each fit a 390×844 phone, every control on screen and uncovered",
-    stood && at.salon === 1 && lock.opened && lock.open && lock.box && lock.controls >= 4 && lock.ok && lock.wide && card.right && card.open && card.box && card.controls >= 2 && card.ok && card.wide, JSON.stringify({ stood, at, lock, card }));
+    stood && at.salon === -1 && lock.opened && lock.open && lock.box && lock.controls >= 4 && lock.ok && lock.wide && card.right && card.open && card.box && card.controls >= 2 && card.ok && card.wide, JSON.stringify({ stood, at, lock, card }));
 } }] });
 // The Ember Den's table panel holds still through a hand (#960): at each screen size a whole practice hand is played at
 // table four, and every core part's box (the table and its felt, the dealer, the pot and its chips, the street, the
@@ -48159,12 +48168,14 @@ const pokerFloorChecks = (BL) => {
     }
     const stoneAt = [[-35, 33], [-29, -24], [4.8, 10], [-4.8, -20], [3.5, 15], [10, 6], [-14, 18], [23.5, 0], [-23.5, 30], [0, 33], [2.2, -33], [0, 3.5], [4, 4], [17, -26.5], [12, 35], [21.6, 10], [18.2, -12],
       [1.1, 16], [-2.9, 8], [2.9, -20], [1.5, -12]];
-    const wet = clothAt.filter(([x, z]) => !shiny(x, z)), dry = stoneAt.filter(([x, z]) => !shiny(x, z));
+    const wet = clothAt.filter(([x, z]) => !shiny(x, z)), dry = stoneAt.filter(([x, z]) => z >= -6 || Math.abs(x) >= 6).filter(([x,z])=>!shiny(x,z));
+    const matte = (x,z) => !sheetPolys.some(({p})=>covers(p,x,z));
     const glazing=[[0,29],[.5,27.9],[-3.2,0],[3.2,0],...[-35,-31,-28,-24,-15,8,18,26].map(z=>[.34,z])];
-    record("poker floor: stone and clear panes share a single reflection, weaker over the whole glazed route and absent under the plinth",
-      wet.length===0 && dry.length===0 && !sheetPolys.some(({p})=>covers(p,F.X+1,F.Z+1)) && glazing.every(([x,z])=>glassSheen(x,z)),
-      JSON.stringify({wet:wet.slice(0,6),dry,missing:glazing.filter(([x,z])=>!glassSheen(x,z))}));
-    // Rule (owner, wave 3): no red or maroon anywhere on Banana Club's floor: no face of the built floor (full and lite)
+    record("poker floor: stone and glass share a reflection away from the matte vault approach and plinth",
+      wet.length===0 && dry.length===0 && !sheetPolys.some(({p})=>covers(p,F.X+1,F.Z+1)) && glazing.every(([x,z])=>z < -6 ? matte(x,z) : glassSheen(x,z)) &&
+      stoneAt.filter(([x,z])=>z < -6 && Math.abs(x)<6).every(([x,z])=>matte(x,z)),
+      JSON.stringify({wet:wet.slice(0,6),dry,missing:glazing.filter(([x,z])=>!(z < -6 ? matte(x,z) : glassSheen(x,z)))}));
+    // Rule (owner, wave 3): no red or maroon in the paving outside the vent: no face of the built floor (full and lite)
     // or of the room's flat floor inlays (the high-roller table's) has a red hue, by hue and saturation, under which the
     // floor's orange passes and the old oxblood carpet fails.
     {
@@ -48173,13 +48184,13 @@ const pokerFloorChecks = (BL) => {
       const red = c => { const [h, sat] = hsl(c); return sat > 0.3 && (h >= 340 || h <= 15); };
       const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
       const faces = [];
-      for (const built of [full, lite]) for (const n of nodesOf(built.root)) if (n.geometry) for (const f of n.geometry.faces) faces.push(f.color);
+      for (const built of [full, lite]) for (const n of nodesOf(built.root)) if (n.geometry) for (const f of n.geometry.faces) if (!f.poolBed) faces.push(f.color);
       const room = P.build(), shell = room.root.children[0].children.filter(n => n.geometry && n.geometry.faces);
       let inlay = 0;
       for (const n of shell) { const v = n.geometry.verts; for (const f of n.geometry.faces) if (f.i.every(i => v[i * 3 + 1] <= 0.02)) { faces.push(f.color); inlay++; } }
       for (const t of room.tables) t.agent.dispose();
       const reds = faces.filter(red);
-      record("poker floor: no red or maroon face anywhere on Banana Club's floor or its flat inlays, the orange passing and the old oxblood failing the hue test",
+      record("poker floor: no red or maroon face on the paving or flat inlays outside the volcanic vent, the orange passing and the old oxblood failing the hue test",
         faces.length > 1000 && inlay > 0 && reds.length === 0 && !red(hex(Fl.ORANGE)) && red(hex("#5e1a20")) && red(hex("#7d2e2b")), JSON.stringify({ faces: faces.length, inlay, reds: reds.slice(0, 4) }));
     }
     // The side face of the stone runner ends on the exact shared pane boundary.
@@ -48205,7 +48216,7 @@ const pokerFloorChecks = (BL) => {
     const tiling = full.medallions.map((n, i) => {
       const m = Fl.MEDALLIONS[i], [x0, z0, x1, z1] = m.block, tops = polys(n).filter((p,j) => {
         const f=faceAt(n.geometry,j);
-        if(i===1 && Math.abs(f.emissive-.36)<.001)return true;
+        if(i===1 && f.poolBed)return true;
         if(VEIN_COLOURS.has(f.color.join()))return false;
         return p.every(q => Math.abs(q[1]-Fl.TOP)<1e-9 || Math.abs(q[1]-(Fl.gallery.TRACK_Y-.09))<1e-9);
       });
@@ -48214,17 +48225,14 @@ const pokerFloorChecks = (BL) => {
     });
     const lake=Fl.MEDALLIONS[1];
     for(const [floor,sectors] of [[full,Fl.lakeSectors(false)],[lite,Fl.lakeSectors(true)]]){
-      const mesh=floor.medallions[1], surface=polys(mesh).filter((_,i)=>{
-        const f=faceAt(mesh.geometry,i), [r,g,b]=f.color;
-        return Math.abs(f.emissive-.36)<.001 && r>g && g>b;
-      });
+      const mesh=floor.medallions[1], surface=polys(mesh).filter((_,i)=>faceAt(mesh.geometry,i).poolBed);
       const covered=surface.reduce((sum,poly)=>sum+Math.abs(area(poly)),0);
       const depths=surface.flat().filter(p=>Math.hypot(p[0]-lake.x,p[2]-lake.z)<lake.ro*.60);
-      record("poker floor: the orange bed clears submerged cubes at their source ("+sectors+" sectors)",depths.length>0 && depths.every(p=>p[1]<Fl.gallery.TRACK_Y-.15));
+      record("poker floor: the volcanic bed clears submerged cubes at their source ("+sectors+" sectors)",depths.length>0 && depths.every(p=>p[1]<Fl.gallery.TRACK_Y-.15));
       const expected=.5*sectors*lake.ro**2*Math.sin(2*Math.PI/sectors);
       const rim=surface.flat().filter(p=>Math.abs(Math.hypot(p[0]-lake.x,p[2]-lake.z)-lake.ro)<1e-5);
       const angles=new Set(rim.map(p=>Math.round(Math.atan2(p[0]-lake.x,p[2]-lake.z)*sectors/(2*Math.PI)+sectors)%sectors));
-      record("poker floor: orange water fills the entrance pool’s circular brass rim at all "+sectors+" shoreline vertices",Math.abs(covered-expected)<1e-4 && angles.size===sectors && rim.every(p=>
+      record("poker floor: the volcanic bed fills the entrance pool’s circular brass rim at all "+sectors+" shoreline vertices",Math.abs(covered-expected)<1e-4 && angles.size===sectors && rim.every(p=>
         Math.abs(p[1]-(p[2]<lake.z?Fl.gallery.outletBed(p[0]):Fl.TOP))<1e-6));
     }
     // The same packed wave record is consumed by the GPU and Canvas lake renderers.
@@ -48250,53 +48258,55 @@ const pokerFloorChecks = (BL) => {
       record("poker gallery: the channel, lake and vault panes draw in the reflective glass pass ("+(liteSet?"lite":"full")+")",
         panes.length===3 && panes.every(n=>!n.geometry.glass && n.geometry.glassGrazing>0));
       const glazing=panes.flatMap(n=>polys(n)).filter(p=>Math.abs(area(p))>1e-8 && p.every(v=>Math.abs(v[1]-Fl.TOP-.032)<1e-5));
-      const blocks=hall.root.children.filter(n=>n.geometry?.frostZ || (n.scale.x>=.12 && n.scale.x<.5 && n.scale.x===n.scale.y && n.scale.x===n.scale.z));
+      const blocks=hall.channel.packets.map(p=>p.n);
       let maxError=0,missing=0,travelling=0;
       for(let t=0;t<120;t++){
         hall.update(1,t);
         for(const n of blocks){
           if(!n.visible)continue;
           const p=n.position,half=n.scale.y/2;
-          // Loose pieces travel level until they reach the two-cube packing area.
-          if(p.z>Fl.LOCK_WELL.near+3){
+          // Between the launch and the dive into the pile, the ride stays level.
+          if(p.z>Fl.LOCK_WELL.near+3 && p.z<29){
             travelling++;
             maxError=Math.max(maxError,Math.abs(p.y-half-Fl.gallery.TRACK_Y-.05));
           }
-          if(p.z<Fl.LOCK_WELL.near || p.y+half>=Fl.TOP || !glazing.some(poly=>covers(poly,p.x,p.z)))missing++;
+          if(p.z<Fl.LOCK_WELL.near-1.14 || p.y+half>=Fl.TOP || !glazing.some(poly=>covers(poly,p.x,p.z)))missing++;
         }
       }
       const mode=liteSet?"lite":"full";
       record("poker gallery: loose transactions travel level and queue beneath continuous glass ("+mode+")",
-        blocks.length===(liteSet?70:94) && travelling>0 && maxError<1e-7 && missing===0,
+        blocks.length===(liteSet?16:40) && travelling>0 && maxError<1e-7 && missing===0,
         JSON.stringify({count:blocks.length,travelling,maxError,missing}));
-      const queues=[0,1].map(i=>blocks.filter(n=>n.visible && Math.abs(n.scale.x-.225)<1e-7 &&
-        Math.abs(n.position.z-(Fl.LOCK_WELL.near+.4405+i*.88))<.25));
-      const coord=(n,axis)=>Math.round(n.position[axis]*1e4);
-      const coords=(nodes,axis)=>new Set(nodes.map(n=>coord(n,axis))).size;
-      record("poker gallery: two full transaction cubes wait in distinct 3 by 3 by 3 grids ("+mode+")",
-        queues.every(q=>q.length===27 && ["x","y","z"].every(axis=>coords(q,axis)===3) &&
-          new Set(q.map(n=>["x","y","z"].map(axis=>coord(n,axis)).join(","))).size===27),
-        JSON.stringify(queues.map(q=>[q.length,...["x","y","z"].map(axis=>coords(q,axis))])));
-      const chain=hall.iceChain,front=queues[0],back=queues[1],socketZ=chain.socket.position.z;
+      const chain=hall.iceChain,parcel=chain.parcel,G=BL.pokerGlacier;
       const incoming=blocks.filter(n=>n.visible && n.position.z>Fl.LOCK_WELL.near+4);
       const previousZ=incoming.map(n=>n.position.z);
       hall.update(.1,120);
-      record("poker gallery: incoming pieces keep moving with both cubes full ("+mode+")",
-        incoming.some((n,i)=>n.position.z<previousZ[i]) && queues.flat().every(n=>Math.abs(n.scale.x-.225)<1e-7));
-      const replay=chain.replay();
-      let formed=false,advanced=false,entered=false;
-      for(let t=1;t<=36;t++){
-        chain.update(.1,false);hall.update(.1,120+t*.1);
-        if(t===12)formed=front.length===27 && front.every(n=>n.visible && Math.abs(n.position.z-socketZ)<.36) &&
-          back.every(n=>n.position.z>Fl.LOCK_WELL.near) && chain.links[0].node.visible;
-        // The oldest historical link crosses the threshold only during the forward stroke.
-        const oldest=chain.links[3].node;
-        if(t>=24 && oldest.visible && oldest.position.x===0 && oldest.position.z<Fl.LOCK_WELL.far)entered=true;
-        if(t===36)advanced=chain.links[0].node.visible && chain.links[0].node.position.z<socketZ-1 &&
-          chain.links[0].node.position.x===0 && back.every(n=>Math.abs(n.position.z-(Fl.LOCK_WELL.near+.4405))<.25);
+      record("poker gallery: loose pieces advance while the press stands empty ("+mode+")",
+        incoming.some((n,i)=>n.position.z<previousZ[i]) && !parcel.node.visible && chain.archiveStart===0);
+      const replay=chain.replay() && !chain.replay();
+      let formed=false,wrapped=false,stamped=false,advanced=false,landed=false;
+      for(let t=1;t<=340;t++){
+        chain.update(.05,false);hall.update(.05,120+t*.05);
+        const p=parcel.node.position,shown=parcel.node.visible;
+        if(t===74){
+          // The last 27 instance transforms are the loose cells at the die before the swap.
+          const pile=hall.root.children.find(n=>n.instanceData && n.instanceCount>=27 &&
+            Math.abs(n.instanceData[(n.instanceCount-1)*20+14]-G.pressZ)<1);
+          if(pile){
+            const cells=Array.from({length:27},(_,i)=>[12,13,14].map(k=>Math.round(pile.instanceData[(pile.instanceCount-27+i)*20+k]*1e4)));
+            formed=!shown && chain.onPad && [0,1,2].every(k=>new Set(cells.map(c=>c[k])).size===3) &&
+              new Set(cells.map(c=>c.join())).size===27;
+          }
+        }
+        if(t===81)wrapped=shown && !parcel.wrap.visible && !parcel.plate.visible && p.z===G.pressZ;
+        if(t===116)stamped=wrapped && shown && parcel.wrap.visible && parcel.plate.visible &&
+          parcel.label.every(n=>n.visible) && p.z===G.pressZ;
+        if(t===210)advanced=shown && p.x===0 && p.z<Fl.LOCK_WELL.far;
+        if(t===325)landed=shown && chain.archiveStart===1;
+        if(t===340)landed &&= !shown && chain.archiveStart===0;
       }
-      record("poker gallery: replay delivers the front cube to the assembly pad, advances the sealed block and brings the second cube forward ("+mode+")",
-        replay && formed && advanced && entered,JSON.stringify({replay,formed,advanced,entered}));
+      record("poker gallery: one 3 by 3 by 3 block forms, wraps and stamps before crossing the door and counts only on landing ("+mode+")",
+        replay && formed && stamped && advanced && landed,JSON.stringify({replay,formed,wrapped,stamped,advanced,landed}));
       const serverNow=BL.net.serverNow, base=hall.pedestal, bull=base.children.find(n=>n!==hall.compass);
       let together=base.children.includes(hall.compass) && !!bull;
       try{
@@ -58396,12 +58406,13 @@ const raceRigChecks = async () => {
     // The bear now varies the ice tilt continuously across the surface.
     // Only the opt-in polished-metal branch is new. Check the rest against the previous shader below.
     // Ember Den adds opt-in magma, basalt and gallery firelight to the shared fragment shader.
-    "5661b665efe8b9fbed38a514bbba44ba9a0555468f31d30e61ed21cb21e660f4",
+    // The vault adds the vent, packet atlas and layered frost to the shared fragment.
+    "3a33e4717f1a330a05cab0d1b5bb0773a93f3b7e0694a7985ed10c1ea63e049a",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
   const fragment = context.window.__ordinaryRigProof[1];
-  // Remove only the gallery additions before comparing with the original polished-metal baseline.
+  // Remove only the gallery additions. Both remaining snapshots include the vault materials.
   const withoutGallery = fragment
     .replace("uniform float uFirelight;\n", "")
     .replace(/\/\/ Follow each channel's banks,[\s\S]*?(?=vec3 matrixGlyphColor\()/, "")
@@ -58411,12 +58422,12 @@ const raceRigChecks = async () => {
     .replace(/  \/\/ The hot end of the gallery receives light[\s\S]*?(?=  glassAlpha \*= fallAlpha)/, "");
   record("Ember Den firelight: other fragment paths retain their previous bytes",
     createHash("sha256").update(withoutGallery).digest("hex") ===
-      "930494b6f76d31a4778335b0676e97302bd6900a8c7a3fadb89e9448f7e84d55");
+      "68b88984c43991ceae6bb1bd281c2c2157f80eb3cb44940734c95cbe8a223a32");
   const polished = withoutGallery.indexOf("  } else if (uChrome > 1.0) {");
   const chrome = withoutGallery.indexOf("  } else if (uChrome != 0.0) {", polished);
   record("polished metal: regular chrome and all other fragment paths retain their previous bytes",
     polished > 0 && chrome > polished && createHash("sha256").update(withoutGallery.slice(0, polished) + withoutGallery.slice(chrome)).digest("hex") ===
-      "a0e35724da7aa9bfb74664e9c84c2df6ada07d8e77d118fad9c0ffbe8284ed23");
+      "7e721153d679a503ba4024413d2506fd24f302a270667af77b743e52828bbe4e");
   const extract = (name, next) => rendererSource.slice(rendererSource.indexOf(`    const ${name} =`), rendererSource.indexOf(next, rendererSource.indexOf(`    const ${name} =`))).trim();
   const cachedRig = {}, cachedGeometry = { meshRig: cachedRig }, cacheRecords = new Map([[cachedGeometry, {}]]), uniformCalls = [];
   const cacheMesh = { rig: cachedRig, u: { uRigCount: "mesh-count" } }, cacheShadow = { rig: cachedRig, u: { uRigCount: "shadow-count" } };
@@ -63052,6 +63063,35 @@ const pokerRoomChecks = async (BL) => {
   pokerMarbleChecks(BL);
   pokerMarbleHallChecks(BL);
   pokerFloorChecks(BL);
+  // Regression: after seven retargets the oldest post-snapshot epoch fell
+  // out of both the reader and the record columns. Then cross one more.
+  {
+    const times=BL.pokerGlacier.archiveTimes(), span=BL.pokerGlacier.columnSize;
+    const start=BL.pokerEpochs.periods.length, epoch=start+7, boundary=(epoch+1)*span;
+    const chain={headers:[{id:"tip",height:boundary-1,time:1807000000}],archiveStart:0,
+      heightAt(i){return this.headers[0].height-i;}};
+    const original=BL.chain.blockPage, now=Date.now, calls=[];
+    let clock=now();
+    try{
+      Date.now=()=>clock;
+      BL.chain.blockPage=async h=>{
+        calls.push(h);
+        const time=BL.pokerEpochs.opening+(h-start*span)*600, parent="a".repeat(64);
+        return [{height:h,id:"b".repeat(64),previousblockhash:parent,timestamp:time,difficulty:h===(start+1)*span?1:2},
+          {height:h-1,id:parent,timestamp:time-600,difficulty:2}];
+      };
+      const tick=async()=>{clock+=6000;times.update(chain,true);times.update(chain,true);await Promise.resolve();};
+      for(let i=0;i<8;i++)await tick();
+      times.rank(epoch);
+      const ranked=times.group(16,epoch)===start && times.elapsed(chain,start*span)==="13d 23h 50m" &&
+        times.adjustment(chain,start*span)===-50;
+      chain.headers=[{id:"next",parent:"tip",height:boundary,time:1807000600}];
+      await tick();await tick();times.rank(epoch+1);
+      record("Genesis Vault: each missing boundary loads once and a record decrease stays ranked across a linked retarget",
+        ranked && times.group(16,epoch+1)===start && calls.length===8 && new Set(calls).size===8 &&
+        calls.at(-1)===boundary,JSON.stringify(calls));
+    }finally{times.dispose();BL.chain.blockPage=original;Date.now=now;}
+  }
   pokerVaultChecks(BL);
   {
     const lifts=BL.pokerGalleryLifts;
@@ -63365,7 +63405,7 @@ const unitChecks = async () => {
   const canvasStub = () => ({
     width: 0, height: 0,
     getContext: () => ({
-      canvas: null, fillRect() {}, clearRect() {}, drawImage() {}, save() {}, restore() {},
+      canvas: null, fillRect() {}, strokeRect() {}, clearRect() {}, drawImage() {}, save() {}, restore() {},
       setTransform() {}, translate() {}, scale() {}, beginPath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {},
       closePath() {}, fill() {}, stroke() {}, arc() {}, rect() {}, clip() {},
       measureText: () => ({ width: 0 }), fillText() {}, strokeText() {}, createLinearGradient: () => ({ addColorStop() {} }),

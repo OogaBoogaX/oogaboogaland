@@ -1,15 +1,11 @@
-// The Genesis Vault's four-link exhibit. Only a parent-linked header advances the display.
-// The first four mainnet blocks also provide an inspectable historical exhibit without a feed.
+// The Genesis Vault's continuous intake and delivery queue. Only a parent-linked header advances the display.
+// The last packaged snapshot keeps the same epoch layout while the live feed connects.
 (() => {
   "use strict";
   const BL=window.BL, M=BL.models, S=BL.scene;
-  const ARCHIVE=[
-    {"id":"0000000082b5015589a3fdf2d4baff403e6f0be035a5d9742c1cae6295464449","height":3,"parent":"000000006a625f06636b8bb6ac7b960a8d03705d1ace08b1a19da3fdcc99ddbd","time":1231470173,"txCount":1},
-    {"id":"000000006a625f06636b8bb6ac7b960a8d03705d1ace08b1a19da3fdcc99ddbd","height":2,"parent":"00000000839a8e6886ab5951d76f411475428afc90947ee320161bbf18eb6048","time":1231469744,"txCount":1},
-    {"id":"00000000839a8e6886ab5951d76f411475428afc90947ee320161bbf18eb6048","height":1,"parent":"000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f","time":1231469665,"txCount":1},
-    {"id":"000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f","height":0,"parent":null,"time":1231006505,"txCount":1}
-  ];
-  const BLUE="#7ab5c6", GOLD="#efba60", INK="#20383d", RIME="#d4f5f4";
+  const ARCHIVE=BL.pokerEpochs.tip;
+  const genesis={"id":"000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f","height":0,"parent":null,"time":1231006505,"txCount":1};
+  const GOLD="#efba60";
   const add=(root,geometry,x=0,y=0,z=0)=>{
     const n=S.createNode({geometry,position:{x,y,z}}); S.addChild(root,n); return n;
   };
@@ -20,177 +16,320 @@
     for(let i=2;i<g.verts.length;i+=3)g.verts[i]*=.10;
     return g;
   };
-  const etch=(root,text,cell,x,y,z,color)=>{
-    const n=add(root,cut(text,cell,color),x,y,z); n.rotation.x=-Math.PI/2; return n;
-  };
-  const body=M.cached(()=>bevel(.73,.46,.72,.065,BLUE,.55));
-  const frozen=M.cached(()=>{
-    const kit=BL.pokerIce,lattice=kit.hexLattice(.57,.32,.091),pieces=[body()];
-    for(let i=0;i<4;i++)pieces.push(M.turnedY(M.moved(M.merge(lattice),0,0,i%2?.37:.365),i*Math.PI/2));
-    return BL.pokerMarble.staticMesh(kit.frosted(kit.material(M.merge(...pieces),false)));
-  });
-  const linkTrim=M.cached(()=>{
-    const pieces=[M.moved(box(.033,.012,.68,GOLD,.88),-.269,.232,0),
-      M.moved(bevel(.56,.011,.19,.005,INK,.35),.025,.232,0)];
-    // Carry the packed cube's divisions onto the sealed block, below its inscriptions.
-    const seam="#456e7b";
-    for(const sign of [-1,1]){
-      const x=sign*.73/6, y=sign*.46/6, z=sign*.72/6;
-      pieces.push(M.moved(box(.008,.002,.59,seam,.38),x,.231,0),
-        M.moved(box(.60,.002,.008,seam,.38),0,.231,z));
-      for(const face of [-1,1]){
-        pieces.push(M.moved(box(.008,.33,.002,seam,.38),x,0,face*.361),
-          M.moved(box(.60,.006,.002,seam,.38),0,y,face*.361),
-          M.moved(box(.002,.33,.008,seam,.38),face*.366,0,z),
-          M.moved(box(.002,.006,.59,seam,.38),face*.366,y,0));
-      }
-    }
-    return M.merge(...pieces);
-  });
-  const glass=M.cached(()=>{
-    const g=bevel(.39,.32,.29,.036,"#a0d3d8",.45);
-    g.glassOpacity=.18; g.glassGrazing=.26; g.castShadow=false; return g;
-  });
-  // Four resting positions and one assembly socket share the vault's centre line.
-  const PITCH=1.85, WIDTH=1.52, DEPTH=1.80, BLOCK_Y=-.67;
-  const zAt=k=>BL.pokerFloor.LOCK_WELL.near-2.70-(k+1)*PITCH;
+  const {route,slots,pressZ,depthY:BLOCK_Y,freezeAt,departTime,lowerTime,landTime,resetTime}=BL.pokerGlacier;
+  // The press draws loose packets into the sealed block's 3 by 3 by 3 grid.
+  // The copper skids touch the next lid at a pitch of 61 cm.
+  const grid={x:.5,y:.19,z:.594,w:.49,h:.18,d:.584};
+  const arrival=freezeAt+.36,sealed=arrival+1.46;
+  const tier=.61;
   const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
-  const pose=(n,k)=>{
-    n.position.x=0; n.position.z=zAt(k);
-  };
   const suffix=hash=>hash.slice(-6).toUpperCase();
-  const link=(root,block,trim,clip)=>{
-    const node=add(root,block,0,BLOCK_Y);
-    // Copper vein and dark inset put the lettering above the mineral facets.
-    add(node,trim);
-    const height=add(node,null,.025,.241), own=add(node,null,0,.236,.25), parent=add(node,null,0,.236,-.25);
-    for(const n of [height,own,parent])n.rotation.x=-Math.PI/2;
-    return {node,own,parent,header:null,set(b){
-      node.visible=!!b;
-      if(!b || this.header?.id===b.id)return;
-      this.header=b;
-      height.geometry=cut(String(b.height),.0145,RIME);
-      own.geometry=cut(suffix(b.id),.012,INK);
-      parent.geometry=b.parent ? cut(suffix(b.parent),.012,INK) : null;
-      if(clip)for(const mark of [height,own,parent])if(mark.geometry)mark.geometry.clipPlane=clip;
-    }};
-  };
-  const build=(root,lite,intakeZ)=>{
-    const rail=add(root,null);
-    // The assembly pad remains the pick surface for replay.
-    const socket=add(rail,bevel(WIDTH+.13,.085,PITCH,.032,"#273e44",.30),0,-1.008,zAt(-1));
-    // Canvas sorts faces by depth. Clip the outgoing block and its inscriptions at the intake.
-    const clip=lite?[0,0,-1,intakeZ]:null;
-    const block=clip?{...body(),clipPlane:clip}:frozen(), trim=clip?{...linkTrim(),clipPlane:clip}:linkTrim();
-    const links=Array.from({length:5},()=>link(rail,block,trim,clip));
-    const crystals=[bevel(.67,.018,.075,.007,RIME,.76),
-      M.moved(bevel(.22,.09,.22,.025,GOLD,.56),0,-.058,0)];
-    for(let i=0;i<9;i++){
-      const x=-.29+i*.072,sgn=i%2?1:-1;
-      const dz=sgn*(.049+.014*(i%3));
-      crystals.push(M.beam(x,0,0,x+.045,.002,dz,.009,RIME),M.beam(x+.019,0,dz*.45,x+.050,0,dz*.51,.006,RIME));
+  const pack=BL.pokerMarble.staticMesh;
+  // One cut and one mineral finish from the end of the fork through
+  // the stack. Compress the unit cube to the die, bevels included.
+  const faceIce="#56c6f9";
+  const crystal=()=>bevel(1,1,1,.048,faceIce,.49);
+  const finish=(g,lite,packed=false)=>{
+    BL.pokerIce.material(g,lite);
+    if(g.imageSurface){
+      const x=grid.x/(packed?2:2*grid.w),y=grid.y/(packed?2:2*grid.h),z=grid.z/(packed?2:2*grid.d);
+      g.imageSurface.atlasCells=3;
+      g.imageSurface.atlasMin=[-x,-y,-z];g.imageSurface.atlasMax=[x,y,z];
+      g.frostSkin=1;
     }
-    const joint=M.merge(...crystals);
-    const seams=Array.from({length:4},()=>add(rail,joint,0,BLOCK_Y+.312));
-    const marks=[-1,1].map(()=>add(rail,box(.67,.009,.036,GOLD,.95)));
-    const streak=add(rail,box(.063,.012,1.56,GOLD,1.0));
-    const stateLabel=etch(rail,"REPLAY",.026,0,-.951,zAt(-1),GOLD);
-    const replayMark=cut("REPLAY",.021,GOLD), liveMark=cut("NEW BLOCK",.021,GOLD);
-    const status=add(rail,null,1.32,-.82,zAt(-1));status.rotation.x=-Math.PI/2;
-    let headers=ARCHIVE, source=null, mode="archive", age=Infinity, sounded=false, cycle=0;
-    const bind=()=>links.forEach((l,i)=>l.set(headers[i]));
-    const start=kind=>{mode=kind;age=0;sounded=false;cycle++;};
-    const replay=()=>{if(age<3.4)return false;start("replay");return true;};
-    const update=(dt,calm,cue)=>{
-      const rows=BL.chain.snapshot.headers;
-      if(rows?.length && rows!==source){
-        const old=headers[0], changed=rows[0].id!==old.id;
-        const join=source && changed && BL.chain.snapshot.headerArrival && rows[0].parent===old.id &&
-          Date.now()-BL.chain.snapshot.headerSeenAt<15000 && !document.hidden;
-        source=rows;headers=rows;bind();
-        if(join)start("live");
-        else if(changed){age=Infinity;mode="tip";}
-      }
-      age+=dt;
-      const active=age<3.4, form=smooth((age-.55)/1.05), advance=smooth((age-2.40)/1.0);
-      for(let i=0;i<links.length;i++){
-        const l=links[i], n=l.node, scale=active && i===0 ? form : 1;
-        const k=active ? i-1+advance : i;
-        pose(n,k);
-        n.visible=!!headers[i] && scale>0 && n.position.z+DEPTH/2>intakeZ;
-        n.scale.x=WIDTH/.73*scale;n.scale.y=1.32*scale;n.scale.z=DEPTH/.72*scale;
-        n.position.y=BLOCK_Y-.30*(1-scale);
-        l.own.glow=l.parent.glow=1;
-      }
-      for(let i=0;i<seams.length;i++){
-        const seam=seams[i], joined=headers[i+1] && headers[i].parent===headers[i+1].id;
-        pose(seam,(active?i-1+advance:i)+.5);
-        seam.visible=!!joined && seam.position.z>intakeZ && (!active || i!==0 || age>=1.60);
-        seam.scale.x=2*(active && !calm && i===0 ? .05+.95*smooth((age-1.60)/.70) : 1);
-      }
-      const joining=active && headers[1] && headers[0].parent===headers[1].id;
-      if(joining)links[1].own.glow=links[0].parent.glow=1+.9*form;
-      for(let i=0;i<2;i++){
-        const mark=marks[i],n=links[i].node;
-        mark.visible=!!joining && age>1.60 && age<2.95;
-        if(mark.visible){mark.position.z=n.position.z+(i===0?-.49:.49);
-          mark.position.y=BLOCK_Y+.331;mark.scale.x=smooth((age-1.60)/.50);}
-      }
-      streak.visible=!!joining && age>=1.75;
-      if(streak.visible){pose(streak,-1+advance);streak.position.x=-.56;streak.position.y=BLOCK_Y+.331;streak.scale.z=smooth((age-1.75)/.64);}
-      stateLabel.visible=!active;
-      status.visible=active;status.geometry=mode==="live"?liveMark:replayMark;
-      if(age>=1.75 && !sounded && mode!=="tip" && mode!=="archive"){sounded=true;if(cue)cue();}
-      if(!active)mode=source?"tip":"archive";
-    };
-    bind();update(0,true);
-    return {links,socket,replay,update,get headers(){return headers;},get mode(){return mode;},
-      get cycle(){return cycle;},get assembly(){return Math.min(1,age/1.60);},
-      get historical(){return !source;}};
+    g.castShadow=false;
+    return g;
   };
-  // The arrival faces the specimen and its separate offline signing case. Both respond to inspection.
-  const exhibit=(room,solids,lite)=>{
-    const station=add(room,null,1.75,0,1.30);
-    add(station,bevel(1.84,.75,.83,.055,INK,.31),0,.377);
-    solids.push({x:1.75,z:1.30,w:.92,d:.415});
-    const specimen=add(station,lite?body():frozen(),-.45,.983);
-    const stamp=add(specimen,null,0,.237);stamp.rotation.x=-Math.PI/2;
-    add(station,M.beam(-.45,.02,.42,-.45,.02,1.56,.022,GOLD));
-    add(station,M.beam(-.45,.02,1.56,-1.75,.02,3.73,.022,GOLD));
-    add(station,box(.025,.744,.021,GOLD,.83),-.45,.379,.422);
-    // The conductor stops at the specimen. A dry gap separates the signing-only device.
-    add(station,box(.036,.012,.80,GOLD,.83),-.45,.757);
-    const device=add(station,bevel(.35,.12,.245,.03,"#344956",.36),.48,.84);
-    add(device,box(.16,.012,.072,"#b1dec5",.7),-.037,.066,-.022);
-    add(device,box(.032,.014,.032,GOLD,.55),.104,.067,.042);
-    const signer=add(station,glass(),.48,.90);
-    etch(station,"OFFLINE",.012,.48,.758,.257,RIME);
-    let last="";
-    return {specimen,signer,update(b){
-      if(last===b.id)return;
-      last=b.id;stamp.geometry=cut(String(b.height),.017,INK);
+  // The renderer keys a batch by geometry. The heap and the overflow
+  // shoulders share the atlas but need distinct instance buffers.
+  const chunk=lite=>finish(lite?box(1,1,1,faceIce,.49):crystal(),lite);
+  const cells=lite=>{
+    const pieces=[];
+    for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++){
+      const g=lite?box(grid.w,grid.h,grid.d,faceIce,.49):crystal();
+      if(!lite)for(let i=0;i<g.verts.length;i+=3){
+        g.verts[i]*=grid.w;g.verts[i+1]*=grid.h;g.verts[i+2]*=grid.d;
+      }
+      pieces.push(M.moved(g,x*grid.x,y*grid.y,z*grid.z));
+    }
+    return pack(finish(M.merge(...pieces),lite,true));
+  };
+  const cargo=M.cached(()=>cells(false)),simpleCargo=M.cached(()=>cells(true));
+  const copper="#9e5125",amber="#e89037",enamel="#071d30";
+  // Sweep a single faceted ribbon around each corner. The trim and gold
+  // share edges, never overlapping faces. Stop cross straps at each seam.
+  const makeStraps=(open=false)=>{
+    const skin=M.geometry(),pieces=[skin],x=.588,z=.69,half=.048;
+    const profile=[[-half,0],[-.039,.72],[-.021,1],[.025,1],[.041,.72],[half,0]];
+    const colors=[copper,"#ffdf91",GOLD,amber,"#a85626"].map(BL.math.hexToRgb);
+    const light=[.47,.82,.71,.64,.48];
+    const ribbon=(a,b)=>{
+      let u,v;
+      for(let i=0;i<profile.length;i++){
+        const [offset,t]=profile[i];
+        const left=M.pushVert(skin,...a(offset,t)),right=M.pushVert(skin,...b(offset,t));
+        if(i)M.face(skin,[u,v,right,left],colors[i-1],{emissive:light[i-1]});
+        u=left;v=right;
+      }
+    };
+    // The top and feet share the 61 cm pitch of a stacked package.
+    const lid=t=>.283+.022*t;
+    for(const s of [-1,1]){
+      const top=(k,d,t)=>[s*x+d,lid(t),k*(.889+.014*t)];
+      if(!open)ribbon((d,t)=>top(-1,d,t),(d,t)=>top(1,d,t));
+      for(const k of [-1,1]){
+        const lower=(d,t)=>[s*x+d,-lid(t),k*(.889+.014*t)];
+        const upper=(d,t)=>top(k,d,t);
+        ribbon(k>0?upper:lower,k>0?lower:upper);
+        // The small inset diamond fits inside the clearance between parcels.
+        pieces.push(M.moved(bevel(.137,.139,.018,.013,"#562d1c",.45),s*x,0,.906*k),
+          M.moved(M.turnedZ(box(.081,.081,.009,GOLD,.84),Math.PI/4),s*x,0,.916*k),
+          M.moved(M.turnedZ(box(.042,.042,.005,"#ff942d",.81),Math.PI/4),s*x,0,.922*k));
+      }
+      ribbon((d,t)=>[s*x+d,-lid(t),.889+.014*t],(d,t)=>[s*x+d,-lid(t),-.889-.014*t]);
+      // On the lid, run from right to left with the ribbon width along Z.
+      const cross=(u,d,t)=>[u,.282+.018*t,s*z+d*.82];
+      const end=(k,d,t)=>cross(k*(.747+.017*t),d,t);
+      if(!open)ribbon((d,t)=>cross(x-half,d,t),(d,t)=>cross(-x+half,d,t));
+      for(const k of [-1,1]){
+        const edge=(d,t)=>cross(k*(x+half),d,t),fold=(d,t)=>end(k,d,t);
+        const foot=(d,t)=>[k*(.747+.017*t),-.296,s*z+d*.82];
+        if(!open)ribbon(k>0?fold:edge,k>0?edge:fold);
+        ribbon(k>0?foot:fold,k>0?fold:foot);
+      }
+    }
+    const g=M.merge(...pieces);g.castShadow=false;
+    return pack(g);
+  };
+  const straps=M.cached(()=>makeStraps());
+  const makePlaques=wide=>{
+    const pieces=[];
+    // Nest a chamfered enamel insert inside a thin stepped brass lip.
+    const badge=M.geometry();
+    const rim=(x,y,z,r)=>[[-x+r,-y],[x-r,-y],[x,-y+r],[x,y-r],[x-r,y],[-x+r,y],[-x,y-r],[-x,-y+r]]
+      .map(([u,v])=>M.pushVert(badge,u,v,z));
+    let outer=rim(.538,.166,-.011,.049);
+    for(const [x,y,z,r,c] of [[.532,.16,.008,.046,copper],[.517,.145,.016,.04,GOLD],[.507,.135,.012,.036,"#7e431c"]]){
+      const inner=rim(x,y,z,r);
+      for(let j=0;j<8;j++){
+        const k=(j+1)%8;
+        M.face(badge,[outer[j],outer[k],inner[k],inner[j]],BL.math.hexToRgb(c),{emissive:.68});
+      }
+      outer=inner;
+    }
+    M.face(badge,outer,BL.math.hexToRgb(enamel),{emissive:.42});
+    for(const s of [-1,1]){
+      const mark=[[0,.031],[-.018,0],[0,-.031],[.018,0]];
+      M.face(badge,mark.map(([x,y])=>M.pushVert(badge,.46*s+x,y,.016)),BL.math.hexToRgb(GOLD),{emissive:.72});
+    }
+    pieces.push(M.moved(M.turnedX(M.merge(badge),-Math.PI/2),0,.282,0));
+    for(let i=0;i<4;i++){
+      const face=M.moved(M.merge(badge),0,0,(i+Number(wide))%2?.751:.891);
+      pieces.push(M.turnedY(face,i*Math.PI/2));
+    }
+    const g=M.merge(...pieces);g.castShadow=false;
+    return pack(g);
+  };
+  const plaques=M.cached(()=>makePlaques(false));
+  // Use the serial's 5-by-7 alphabet for the small stamps as well, so
+  // the V in PREV retains its point when the lid is viewed up close.
+  const glyph=(g,ch,center,cell,height,ink)=>{
+    const rows=BL.jumbotronFont.FONT[ch];
+    for(let j=0;j<7;j++)for(let i=0;i<5;){
+      if(!(rows[j]&(16>>i))){i++;continue;}
+      const left=i++;
+      while(i<5 && (rows[j]&(16>>i)))i++;
+      const x=center+(left-2.5)*cell,r=x+(i-left)*cell,y=(3.5-j)*height;
+      M.face(g,[[x,y],[x,y-height],[r,y-height],[r,y]].map(([a,b])=>M.pushVert(g,a,b,0)),ink,{emissive:.89});
+    }
+  };
+  // All five impressions of each digit share one mesh per place. Changing
+  // the tip reuses those meshes, with no texture or draw call per serial.
+  const digits=M.scopedMap();
+  const digit=(value,place,wide=false)=>{
+    const key=wide?"genesis":place*10+value;
+    if(digits.has(key))return digits.get(key);
+    const cell=Math.abs(place)%2?.023:.0205;
+    const g=M.geometry();
+    glyph(g,value,place*3*cell,cell,.027,BL.math.hexToRgb("#ddfbff"));
+    const faces=[M.moved(M.turnedX(M.merge(g),-Math.PI/2),0,.301,0)];
+    for(let j=0;j<4;j++)faces.push(M.turnedY(M.moved(M.merge(g),0,0,(j+Number(wide))%2?.77:.91),j*Math.PI/2));
+    const mesh=M.merge(...faces);mesh.castShadow=false;
+    const result=pack(mesh);digits.set(key,result);return result;
+  };
+  // Opposite edges of adjacent lids carry the same six-character excerpt.
+  // Keep the inlay below the skids so it also fits between stored packages.
+  const stampZ=.439,stampY=.29,stampX=.115,cell=.0225;
+  const bezel=caption=>{
+    const letters=M.geometry(),ink=BL.math.hexToRgb(GOLD);
+    for(let i=0;i<caption.length;i++)glyph(letters,caption[i],(i-1.5)*.057,.0095,.011,ink);
+    const g=M.merge(bevel(.924,.189,.018,.008,"#3b7582",.49),
+      M.moved(bevel(.898,.167,.012,.005,enamel,.39),0,0,.006),
+      M.moved(letters,-.293,0,.013),
+      M.moved(box(.009,.108,.005,"#568da5",.62),-.148,0,.013),
+      M.moved(M.turnedZ(box(.036,.036,.008,GOLD,.67),Math.PI/4),.414,0,.011));
+    g.castShadow=false;
+    return pack(g);
+  };
+  const hashPlate=M.cached(()=>bezel("HASH")),prevPlate=M.cached(()=>bezel("PREV"));
+  const inscription=(plate,z)=>{
+    const base=add(plate,z>0?hashPlate():prevPlate(),0,stampY,z);
+    base.rotation.x=-Math.PI/2;
+    base.visible=false;
+    return add(base,null,stampX,0,.013);
+  };
+  const engrave=(node,hash)=>{
+    node.parent.visible=!!hash;
+    node.geometry=hash?cut(suffix(hash),cell,"#78deec"):null;
+  };
+  // Only the assembly pad needs moving letters. All sixteen hex characters
+  // share the scene's cache, regardless of how many blocks arrive.
+  const hex=M.scopedMap();
+  const impression=ch=>{
+    if(!hex.has(ch)){
+      const g=M.merge(bevel(.087,.151,.015,.006,"#21cfee",.94),
+        M.moved(box(.078,.14,.01,"#07445d",.55),0,0,.006),
+        M.moved(cut(ch,cell,"#e0ffff"),0,0,.012));
+      g.castShadow=false;hex.set(ch,pack(g));
+    }
+    return hex.get(ch);
+  };
+  const shipment=(root,lite,wide=false)=>{
+    const node=add(root,lite?simpleCargo():cargo(),0,BLOCK_Y);
+    const wrap=add(node,straps()),plate=add(node,wide?makePlaques(true):plaques());
+    const label=Array.from({length:7},()=>add(plate,null));
+    const own=inscription(plate,stampZ),parent=inscription(plate,-stampZ);
+    return {node,own,parent,wrap,plate,label,stamp(chain,i){
+      const h=chain.heightAt(i),b=chain.headers[i] || BL.pokerEpochs.headers.get(h);
+      if(this.number!==h){
+        this.number=h;
+        const text=h<0?"":String(h);
+        for(let j=0;j<label.length;j++)label[j].geometry=j<text.length?digit(+text[j],2*j+1-text.length):null;
+      }
+      if(this.header===b)return;
+      this.header=b;
+      engrave(own,b?.id);
+      engrave(parent,b?.parent);
     }};
   };
-  const record=(headers,historical,signer)=>{
-    const canvas=document.createElement("canvas");canvas.width=800;canvas.height=360;
-    const c=canvas.getContext("2d");
-    const print=(s,y,size,color)=>{c.fillStyle=color;c.font=size+"px monospace";c.fillText(s,28,y);};
-    const board={title:signer?"Cold Storage signer":"Genesis Vault record",count:signer?1:Math.min(4,headers.length),
-      index:0,version:0,canvas,
-      get caption(){return signer?"Signing-only wallet":(historical?"Historical mainnet block ":"Mainnet block ")+headers[this.index].height;},
-      get note(){return signer?"Signing keys stay offline.":headers[this.index].id;},
-      go(i){
-        this.index=Math.max(0,Math.min(this.count-1,Math.round(i)));
-        const b=headers[this.index];
-        c.fillStyle="#17292e";c.fillRect(0,0,800,360);
-        print(signer?"OFFLINE SIGNER":"BLOCK "+b.height,58,34,"#eabe78");
-        const date=new Date(b.time*1000).toISOString().replace("T"," ").slice(0,19)+" UTC";
-        const lines=signer ? ["Private keys stay on the offline device.","An unsigned transaction can cross the air gap.","Its signature can return for broadcast.","Receiving and confirming a payment need no signature","from the receiving wallet."] :
-          [date,b.txCount.toLocaleString("en-US")+" transaction"+(b.txCount===1?"":"s"),"BLOCK HASH",b.id.slice(0,32),b.id.slice(32)];
-        lines.forEach((s,j)=>print(s,106+j*43,21,j===2&&!signer?"#eabe78":"#d9eeef"));
-        this.version++;
-      }};
-    board.go(0);return board;
+  const build=(root,lite)=>{
+    const rail=add(root,null);
+    const parcel=shipment(rail,lite);
+    // The two pairs of loose ends close over the lid before the finished
+    // single-piece straps take over. No overlapping lid faces stay behind.
+    const sides=add(parcel.node,makeStraps(true)),bands=[];
+    const longBand=bevel(.096,.022,.903,.008,GOLD,.77),shortBand=bevel(.764,.017,.078,.006,GOLD,.77);
+    for(const s of [-1,1])for(const k of [-1,1]){
+      const length=add(parcel.node,longBand,k*.588,.294);
+      const cross=add(parcel.node,shortBand,0,.291,k*.69);
+      bands.push({s,length,cross});
+    }
+    const convey=BL.pokerGlacier.conveyor(rail,lite,BLOCK_Y-tier/2);
+    // Strike the parent and block hash excerpts into their own bezels.
+    // The fitted type replaces the last moving character on contact.
+    const letters=Array.from({length:12},(_,i)=>{
+      const n=add(rail,null,stampX+(i%6-2.5)*4*cell,0,pressZ+(i<6?-stampZ:stampZ));
+      n.rotation.x=-Math.PI/2;n.visible=false;
+      return n;
+    });
+    const stagger=.067,flight=.39,settled=11*stagger+flight;
+    const strike=age=>{
+      const t=age-sealed;
+      parcel.parent.visible=t>=5*stagger+flight;
+      parcel.own.visible=t>=settled;
+      for(let i=0;i<letters.length;i++){
+        const n=letters[i],u=smooth((t-i*stagger)/flight);
+        n.visible=!!n.geometry && t>=i*stagger && t<(i<6?5*stagger:11*stagger)+flight;
+        if(!n.visible)continue;
+        n.position.y=BLOCK_Y+stampY+.023+.29*(1-u);
+        n.glow=1+1.36*u*(1-u);
+      }
+    };
+    let headers=ARCHIVE, source=null, mode="archive", age=Infinity, sounded=false, cycle=0,resting=false,pending=false;
+    const bind=()=>{
+      parcel.stamp(display,0);
+      const b=headers[0];
+      for(let i=0;i<letters.length;i++){
+        const hash=i<6?b.parent:b.id;
+        letters[i].geometry=hash?impression(hash[hash.length-6+i%6].toUpperCase()):null;
+      }
+    };
+    const start=kind=>{mode=kind;age=0;sounded=false;cycle++;};
+    const replay=()=>{if(age<resetTime)return false;start("replay");return true;};
+    const update=(dt,calm,cue,walker)=>{
+      const rows=BL.chain.snapshot.headers;
+      if(resting && age===Infinity && (!rows?.length || rows===source))return;
+      if(rows?.length && rows!==source){
+        const old=headers[0],changed=rows[0].id!==old.id;
+        // Finish the current delivery before accepting another linked tip.
+        // The existing bounded header history doubles as the arrival queue.
+        let next=-1;
+        if(changed && source && !calm && !document.hidden && BL.chain.snapshot.headerArrival &&
+          (age<resetTime || Date.now()-BL.chain.snapshot.headerSeenAt<15000 || pending)){
+          for(let i=0;i<rows.length;i++)if(rows[i].parent===old.id && rows[i].height===old.height+1){
+            next=i;break;
+          }
+        }
+        pending=next>=0 && (age<resetTime || next>0);
+        if(next<0 || age===Infinity){
+          source=next>0?rows.slice(next):rows;headers=source;bind();
+          if(next>=0)start("live");
+          else if(changed){age=Infinity;mode="tip";}
+        }
+      }
+      // An Ooga already crossing gets right of way. Hold the parcel at the
+      // stop until the glass is clear, without advancing the lift or the count.
+      if(age<=lowerTime && age+dt>=lowerTime && walker && BL.pokerGlacier.onHatch(walker))age=lowerTime;
+      else age+=dt;
+      if(calm || age>=resetTime)age=Infinity;
+      resting=age===Infinity;
+      const form=smooth((age-arrival)/.84);
+      // Hold the settled cells until the ribbons start. The sealed mesh
+      // replaces them in one frame without a second shell over the top.
+      parcel.node.visible=age>=arrival && age<landTime;
+      if(parcel.node.visible)route(parcel.node,-1+slots*smooth((age-departTime)/(lowerTime-departTime)));
+      parcel.wrap.visible=form===1;
+      sides.visible=form>0 && form<1;
+      const rise=smooth(form/.52);
+      sides.scale.y=rise;
+      sides.position.y=(rise-1)*tier/2;
+      const along=smooth((form-.41)/.54),across=smooth((form-.51)/.49);
+      for(let i=0;i<bands.length;i++){
+        const {s,length,cross}=bands[i];
+        length.visible=along>0 && form<1;
+        length.scale.z=along;length.position.z=s*.903*(1-along/2);
+        cross.visible=across>0 && form<1;
+        cross.scale.x=across;cross.position.x=s*.764*(1-across/2);
+      }
+      parcel.plate.visible=age>=sealed-.59;
+      for(let i=0;i<parcel.label.length;i++)parcel.label[i].visible=age>=sealed-.52+.075*i;
+      strike(age);
+      convey(parcel.node,age);
+      if(age>=sealed+settled && !sounded && mode!=="tip" && mode!=="archive"){sounded=true;if(cue)cue();}
+      if(resting)mode=source?"tip":"archive";
+    };
+    // The mempool is never part of the numbered inventory. Only the
+    // current tip is withheld, and only until its feet touch the rack.
+    const display={parcel,replay,update,get deliveryTime(){return age;},
+      heightAt(i){return headers[0].height-i;},
+      get archiveStart(){return age<landTime?1:0;},get headers(){return headers;},get mode(){return mode;},
+      get cycle(){return cycle;},get assembly(){return Math.min(1,age/freezeAt);},get onPad(){return age<arrival;},
+      get historical(){return !source;}};
+    bind();update(0,true);return display;
   };
-  BL.pokerIceChain=Object.freeze({build,exhibit,record});
+  // Present the lid upright. Keep both die surrounds but leave room for
+  // the full header fields in place of the usual six-character excerpts.
+  const origin=(root,lite)=>{
+    const parcel=shipment(root,lite,true);
+    parcel.label[0].geometry=digit(0,0,true);
+    parcel.own.parent.visible=parcel.parent.parent.visible=true;
+    // Long edge along the pedestal, lid toward the aisle. Counterturn
+    // the inlays so the header and serial remain upright.
+    parcel.node.rotation.z=parcel.node.rotation.y=Math.PI/2;
+    parcel.plate.rotation.y=-Math.PI/2;
+    parcel.own.parent.position.z=.385;
+    parcel.parent.parent.position.z=-.385;
+    return parcel;
+  };
+  BL.pokerIceChain=Object.freeze({build,shipment,grid,tier,origin,genesis,chunk,crystal,finish});
 })();
