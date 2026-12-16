@@ -276,6 +276,7 @@
       lids.push(lid);
     }
     yield* BL.buildTasks.pause(slice);
+    const glacier=yield* BL.pokerEmberGlacier.buildSteps(add,lite,slice,cx);
     const gardens=[],shoals=[],animals=[],rays=manta();
     for(let j=0;j<8;j++){
       gardens.push(garden(j%4,lite || j>=4,rand,j>=4));
@@ -296,7 +297,10 @@
           const height=row?-12-rand()*16:-20-rand()*8;
           if(!row && (Math.abs(along)<4 || side%2 && Math.abs(z)<13) || side===0 && (row || Math.abs(along)<14))continue;
           const size=row?1.4+rand()*.76:.93+rand()*.43;
-          const node=add(gardens[4*row+(side+j+row)%4],x,height,z,rand()*tau,size,size);
+          // Preserve the seeded placement of the other reefs and their schools.
+          const yaw=rand()*tau;
+          if(side===2)continue;
+          const node=add(gardens[4*row+(side+j+row)%4],x,height,z,yaw,size,size);
           node.scale.y=size;
         }
       }
@@ -372,6 +376,7 @@
       // The underside of the water is a backdrop only for eyes below it.
       for(let i=0;i<lids.length;i++)lids[i].visible=!above;
       const t=calm?0:time;
+      glacier(t,scatter);
       for(let i=0;i<bells.length;i++){
         const bell=bells[i],u=t*.52+i*2.4;
         bell.position.y=-7.1+2.3*Math.sin(u*.48);
@@ -402,6 +407,8 @@
           // Clear the outside wall before turning behind the shaft.
           const back=Math.min(1,Math.max(0,(rear+13-p.z)/13));
           p.z-=Math.max(0,24-r)*back*back*(3-2*back);
+          // Pass behind the suspended block and the lift-side ice shelves.
+          if(p.z<rear-20)p.z-=7*Math.max(0,1-((p.x-cx)/32)**2)**2;
         }
         // Split schools above and below the nearest hammerhead. Evaluate
         // from the undisturbed lane so the two streams rejoin without drift.

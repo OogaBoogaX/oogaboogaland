@@ -46,7 +46,7 @@
     g.castShadow=false;
     return BL.pokerMarble.staticMesh(g);
   };
-  const buildSteps=function* (add,lite,slice,cx,top,lower,upper,rx,rz,light){
+  const buildSteps=function* (add,lite,slice,cx,top,lower,light){
     const rotor=add(null,cx,top),pulses=[],segments=lite?28:80;
     const mount=(geometry,angle=0)=>{
       const n=S.createNode({geometry});
@@ -149,9 +149,8 @@
     const shades=["#376478","#69faff","#ff9c3c"].map((c,i)=>pack(box(0,0,6.03,.312,.014,.16,c,i?1:.55)));
     const lamps=[];
     for(let i=0;i<100;i++)lamps.push(add(shades[0],cx,lower+.018,0,Math.PI+i*tau/100));
-    // Act is also available looking down through the rail or standing below the chip.
-    const near=(x,y,z)=>Math.abs(y-lower)<.65 ? Math.hypot(x-cx,z)<=8.9 :
-      Math.abs(y-upper)<.65 && Math.hypot((x-cx)/rx,z/rz)<1.24;
+    // Keep Act free for jumping over the upper rail. Inspect at the lamps below.
+    const near=(x,y,z)=>Math.abs(y-lower)<.65 && Math.hypot(x-cx,z)<=8.9;
     const panel=document.getElementById("den-quantum"),find=s=>panel.querySelector(s);
     const gates=panel.querySelectorAll("[data-gates]"),zeros=find("[data-zeros]"),ones=find("[data-ones]"),note=find("[data-result]");
     let pilot=null,n=1,pulse=-1;

@@ -36,186 +36,6 @@
     return {g,pane,stroke,radial,ring,gem};
   };
 
-  const whale=({pane,stroke,ring,gem})=>{
-    const spine=[[-6.67,5.74,.16],[-6.48,5.93,.5],[-5.84,5.91,.78],[-4.87,5.78,1.07],
-      [-3.48,5.51,1.32],[-2.12,5.22,1.44],[-.4,4.88,1.31],[1.12,4.69,1.02],
-      [2.44,4.68,.72],[3.65,4.97,.46],[4.45,5.46,.25],[4.91,6.02,.13]];
-    const pt=(i,t)=>[spine[i][0],spine[i][1]+t*spine[i][2]];
-    pane(.037,"#244d77",.8,[-3,5],[-3.58,2.04],[-2.59,2.96],[-1.56,4.62]);
-    pane(.037,ink,.78,[.78,5.62],[2.17,6.23],[1.97,5.84],[2.61,5.29]);
-    for(let i=1;i<spine.length;i++){
-      for(const [a,b,c,d] of [[1,.71,"#457fb0","#2a5687"],[.71,.29,"#153b6c","#1b3862"],
-        [.29,-.18,"#0e2342","#132949"],[-.18,-.46,"#3d7991","#245372"],[-.46,-1,"#9cc8c5","#edf0c8"]]){
-        pane(.044,c,.83,pt(i-1,a),pt(i,a),pt(i-1,b));
-        pane(.044,d,.82,pt(i,a),pt(i,b),pt(i-1,b));
-      }
-      for(const t of [1,-1])stroke(pt(i-1,t),pt(i,t),.049,.051,t>0?opal:cream);
-      for(const t of [-.19,-.61,-.81])stroke(pt(i-1,t),pt(i,t),.024,.051,ink);
-      if(i<9)gem(...pt(i,.85),.068,.037,.054,cream);
-    }
-    for(const [x,y] of [[2.94,7.89],[7.05,6.55]]){
-      pane(.053,"#255980",.85,[4.56,5.48],[4.8,6.39],[x,y]);
-      pane(.054,ink,.78,[4.79,6.38],[x,y],[4.61,6.98]);
-      stroke([4.61,6.98],[x,y],.048,.058,opal);
-    }
-    const fin=[[-2.88,4.93],[-1.31,4.65],[1.39,2.16],[.31,2.25],[-1.36,3.02]];
-    for(let i=0;i<fin.length;i++){
-      const a=fin[i],b=fin[(i+1)%fin.length];
-      pane(.06,i%2?"#408eaa":"#193865",.84,a,b,[-.71,3.42]);
-      stroke(a,b,.042,.066,i<2?opal:cream);
-    }
-    ring(-4.8,5.7,.145,.145,.061,cream,1,12);
-    ring(-4.82,5.71,.081,.081,.066,ink,.85,10);
-    for(let i=0;i<12;i++)gem(-5.93+.22*i,6.06+.18*Math.sin(i*1.4),.039,.044,.06,opal);
-  };
-
-  // Silk streamers and a scalloped opaline bell. Three
-  // medusae hang at different depths against the same moonlit water.
-  const medusae=({pane,stroke,gem,radial},lite)=>{
-    for(const [x,y,r] of [[-.67,5.52,2.72],[4.79,4.46,1.37],[-5.62,3.66,.93]]){
-      const n=lite?10:24;
-      for(let j=-5;j<=5;j++){
-        const p=t=>[x+r*(j*.138+t*(.71*Math.sin(6*t+j*.43)+j*.112)),y-r*(.06+t*(1.37+.24*Math.cos(j*2)))];
-        for(let i=0;i<n;i++){
-          const t=i/n,a=p(t),b=p((i+1)/n);
-          stroke(a,b,(1.12-t)*r*(j%2?.017:.055),.044,j%2?opal:j%4?"#f5898b":"#ffbb74",.94);
-          if(!lite && i%5===2)gem(...a,.018*r,.026*r,.049,cream);
-        }
-      }
-      const dome=(a,k)=>radial(x,y,r*k,r*.88*k,a);
-      for(let i=0;i<n;i++){
-        const a=i*pi/n,b=(i+1)*pi/n;
-        for(const [k,l,c,d] of [[1,.84,opal,"#52cfde"],[.84,.56,"#467dba","#8c95e2"],[.56,.018,"#f08089","#ffbf8c"]]){
-          pane(.055,i%2?c:d,.93,dome(a,k),dome(b,k),dome(b,l),dome(a,l));
-        }
-        stroke(dome(a,1),dome(b,1),.047,.06,cream,1);
-        if(i%2===0)stroke(dome(a,.07),dome(a,1),.03,.061,night);
-      }
-      for(let j=-5;j<=5;j++){
-        const a=x+j*r*.18;
-        pane(.058,j%2?"#ffd690":"#ff947d",.99,[a-.09*r,y],[a+.09*r,y],[a,y-.14*r]);
-      }
-    }
-  };
-
-  // The companion windows face the opposite way across the atrium.
-  // Taut rigging and curved courses on a three-masted clipper.
-  const clipper=({pane,stroke,gem})=>{
-    for(const [x,h,w] of [[-3.29,7.26,1.14],[-.32,8.77,1.44],[2.92,7.91,1.24]]){
-      for(const s of [-1,1])stroke([x,h],[x+s*2.51,2.67],.04,.038,night);
-      stroke([x,2.2],[x,h+.48],.11,.042,bronze);
-      pane(.045,"#e56247",.86,[x,h+.52],[x-1.41,h+.22],[x,h-.01]);
-      for(let j=0;j<3;j++){
-        const y=h-(h-3.24)*j/3,tip=y-(h-3.24)/3+.103,d=w*(.63+j*.184);
-        stroke([x-d-.16,y],[x+d+.16,y],.083,.047,gold);
-        for(let i=-3;i<3;i++){
-          const p=(k,low)=>[x+k*d/3*(low?1.14:1),low?tip+.19*(1-k*k/9):y];
-          pane(.05,["#ce7546","#ecaa66","#ffe1a0","#fde5b9","#ffd07f","#da9456"][3+i],.81,
-            p(i,0),p(i+1,0),p(i+1,1),p(i,1));
-          stroke(p(i,1),p(i+1,1),.032,.056,ink);
-        }
-      }
-    }
-    stroke([3.66,2.62],[6.97,3.7],.112,.057,bronze);
-    pane(.054,cream,.85,[3.94,5.98],[4.45,3.5],[6.27,3.72]);
-    pane(.061,ink,.91,[-5.19,3.31],[5.66,3.03],[4.42,1.81],[-4.03,1.44]);
-    stroke([-5.19,3.27],[5.66,3.05],.12,.065,gold);
-    stroke([-4.67,2.36],[4.82,2.12],.062,.066,gold);
-    for(let j=-7;j<=7;j++)gem(j*.596,2.71-.013*j,.108,.098,.068,cream);
-    for(const [x,y] of [[-6.33,7.35],[-5.44,6.68],[5.74,8.02],[6.64,7.23]])
-      for(const s of [-1,1])stroke([x,y],[x+s*.38,y+.25],.056,.06,opal);
-  };
-  const angelfish=({pane,stroke,gem,ring},lite)=>{
-    for(const [x,y,r,k] of [[-1.56,5.42,2.49,1],[4.93,4.12,1.49,-1],[5.96,7.39,.78,-1]]){
-      const p=(a,b)=>[x+k*r*a,y+r*b],n=lite?10:20;
-      const fin=(s,t)=>p(-.86+1.69*t,s*(.05+.74*Math.sin(pi*t)));
-      for(const s of [-1,1]){
-        pane(.038,"#f98452",.85,p(-.6,0),p(-1.82,.79*s),p(-1.55,0));
-        pane(.041,"#dc4e56",.85,p(.41,0),p(-1.28,s*1.33),p(-.72,0));
-        for(let j=0;j<7;j++){
-          stroke(p(-.6,0),p(-1.55-.27*j/6,s*j*.13),.032,.042,cream);
-          stroke(p(-.52,0),p(-.8-.08*j,s*(.38+j*.156)),.035,.043,gold);
-        }
-        for(let j=0;j<n;j++){
-          const a=j/n,b=(j+1)/n;
-          const band=a<.11 || a>.23 && a<.36 || a>.56 && a<.69;
-          pane(.049,band?ink:s>0?"#ffbf52":"#dc5847",.83,p(-.86+1.69*a,0),p(-.86+1.69*b,0),fin(s,b),fin(s,a));
-          stroke(fin(s,a),fin(s,b),.048,.055,cream);
-        }
-        stroke(p(.34,-.22),p(-.53+s*.16,-1.25),.048,.061,cream);
-      }
-      pane(.062,"#ffeda8",.82,p(.03,.02),p(-.5,-.36),p(-.37,-.06));
-      ring(...p(.51,.116),r*.157,r*.157,.063,night,.9,18);
-      ring(...p(.54,.14),r*.06,r*.06,.067,opal,.97,12);
-      for(let j=0;j<5;j++)gem(...p(.79+j*.104,.29+j*.181),.058,.072,.068,opal);
-    }
-  };
-
-  const seascape=(deep,companion,lite)=>{
-    const p=panel(),{g,pane,stroke,gem,ring}=p;
-    const random=BL.math.mulberry32(deep?144:89);
-    const sky=deep?["#0c173a","#102451","#1f366a","#254971","#15557a"]:["#192f54","#13617b","#298b94","#80c9b2","#edab5f"];
-    // Sunburst, capped by the three matching fanlights above the frame.
-    const origin=[deep?-1.62:1.83,3.4],n=lite?5:10;
-    for(let j=0;j<4;j++){
-      const corner=[[-8.6,.44],[8.6,.44],[8.6,10.03],[-8.6,10.03],[-8.6,.44]];
-      const ray=(i,t)=>{
-        const a=corner[j],b=corner[j+1];
-        return [origin[0]+t*(a[0]+(b[0]-a[0])*i/n-origin[0]),origin[1]+t*(a[1]+(b[1]-a[1])*i/n-origin[1])];
-      };
-      for(let i=0;i<n;i++){
-        for(let k=0;k<4;k++){
-          const t=1-k/4,u=t-.25;
-          const pts=[ray(i,t),ray(i+1,t),ray(i+1,u)];
-          if(u)pts.push(ray(i,u));
-          pane(0,sky[k+(i%2)],.74,...pts);
-          stroke(ray(i,t),ray(i+1,t),.034,.006,night);
-        }
-        stroke(origin,ray(i,1),.034,.007,ink);
-      }
-    }
-    const x=origin[0],y=5.52;
-    for(const [r,w,c] of [[3.74,.066,gold],[3.52,.025,cream],[2.98,.089,bronze],[2.81,2.81,deep?"#174675":"#d0502e"],
-      [2.6,2.6,deep?"#216186":"#ef873d"],[2.29,2.29,deep?"#16305c":"#f7aa52"]])
-      ring(x,y,r,w,.008+(4-r)*.01,c,.71,lite?24:56);
-    for(let j=0;j<36;j++){
-      const a=j*tau/36;
-      gem(x+3.31*Math.cos(a),y+3.31*Math.sin(a),.061,.086,.033,cream);
-    }
-    for(let j=0;j<(lite?35:92);j++){
-      const x=random()*16-8,y=2+random()*7.35,r=.022+.06*random();
-      if(!lite && j%7===0)ring(x,y,2*r,r*.5,.035,opal,.92,10);
-      else gem(x,y,r,r*1.57,.035,j%3?opal:cream);
-    }
-    if(deep){
-      if(companion)angelfish(p,lite);else medusae(p,lite);
-    }else if(companion)clipper(p);else whale(p);
-    // Layers of breaking waves disappear into the bronze sill.
-    for(let j=0;j<3;j++){
-      const wave=a=>[a,1.64-.41*j+.21*Math.sin(a*1.63+j*2)+.017*a*a];
-      const n=lite?21:56;
-      for(let i=0;i<n;i++){
-        const a=wave((i/n-.5)*17.2),b=wave(((i+1)/n-.5)*17.2);
-        pane(.07+.009*j,["#29878c","#165172","#102740"][j],.72,a,b,[b[0],.44],[a[0],.44]);
-        stroke(a,b,j===1?.039:.056,.074+.009*j,j===1?gold:opal);
-      }
-    }
-    // A shoal traced in amber foil.
-    if(!companion)for(let j=0;j<22;j++){
-      const x=(j%2?1:-1)*(4.1+random()*3.83),y=2.44+random()*1.35+(deep?3.53:0),r=.075+random()*.14;
-      gem(x,y,r,.4*r,.097,cream);
-      pane(.097,gold,.92,[x+r*.72,y],[x+1.62*r,y+r*.56],[x+1.62*r,y-r*.56]);
-    }
-    for(const s of [-1,1]){
-      for(let j=0;j<4;j++){
-        const a=[s*(8.36-.59*j),.56],b=[s*8.45,4.12-.69*j];
-        stroke(a,b,.09,.1,gold);
-      }
-      for(const y of [.61,9.85])stroke([0,y],[s*8.49,y],.074,.1,cream);
-    }
-    return pack(g);
-  };
-
   // High relief is confined to the jambs. The lights are ribbed opal
   // tubes set inside double bronze collars, all above shoulder level.
   const brass="#d79e54",oak="#532634";
@@ -344,54 +164,6 @@
       }
     };
     return {update,joints};
-  };
-
-  // Sawn cross section of a nautilus. A logarithmic spiral ties the
-  // chambers together, with the last chamber opening into the crossing.
-  const pavement=(deep,lite)=>{
-    const p=panel(),{g,ring,stroke,gem,pane}=p;
-    const colors=deep?["#31528a","#4366ae","#63b5c9","#b27757"]:["#12726d","#2e9283","#75cebb","#dfb77a"];
-    const n=lite?36:72;
-    for(const [r,w,h,c] of [[4.52,4.52,.006,ink],[4.5,.11,.01,gold],[4.19,.06,.012,cream],
-      [3.72,.055,.012,bronze],[3.59,.11,.012,colors[0]]])ring(0,0,r,w,h,c,.67,n);
-    for(let j=0;j<36;j++){
-      const a=j*tau/36;
-      gem(3.95*Math.cos(a),3.95*Math.sin(a),.13,.13,.015,j%3?colors[2]:cream);
-    }
-    const coil=(u,k)=>{
-      const t=(u-1)*tau*2.07-.36, r=3.26*Math.exp((u-1)*2.7)*k;
-      return [r*Math.cos(t)-.38,r*Math.sin(t)+.46];
-    };
-    for(let i=0;i<n;i++){
-      const u=i/n,v=(i+1)/n;
-      const a=coil(u,1),b=coil(v,1),c=coil(v,.28),d=coil(u,.28);
-      const j=Math.floor(i/(n/18));
-      pane(.016,colors[j%3],.75,a,b,c,d);
-      stroke(a,b,.031+u*.056,.021,cream);
-      if(i%(n/18)===0)stroke(a,d,.05,.02,gold);
-      if(i>n*.54){
-        stroke(coil(u,.83),coil(v,.83),.029,.022,ink);
-        stroke(coil(u,.92),coil(v,.92),.026,.022,gold);
-      }
-    }
-    ring(-.38,.46,.26,.26,.024,cream,.9,16);
-    for(let j=0;j<9;j++){
-      const x=-1.4+j*.32,y=-1.91-.54*Math.sin(j*.35);
-      gem(x,y,.068,.135,.023,gold);
-    }
-    for(const s of [-1,1]){
-      for(const [w,h,c] of [[1.58,.002,bronze],[1.47,.004,cream],[1.38,.006,night],[1.16,.008,colors[0]],[1.06,.01,ink]]){
-        const end=s*11.82,start=s*4.54;
-        pane(h,c,.56,[start,-w],[start,w],[end,w],[end,-w]);
-      }
-      for(let j=0;j<6;j++){
-        const x=s*(5.17+j*1.2);
-        gem(x,0,.6,.96,.014,colors[1],.61);
-        gem(x,0,.42,.69,.016,night,.67);
-        gem(x,0,.15,.31,.018,cream,.79);
-      }
-    }
-    return pack(M.turnedX(g,-pi/2));
   };
 
   const gate=lite=>{
@@ -568,9 +340,9 @@
     return pack(g);
   };
 
-  // Four copper engravings face the volcano. Decode once per page and
-  // retain just the four caption-free panels.
-  const builders=M.cached(()=>{
+  // Each gallery decodes one atlas per page. Crop inside each quadrant
+  // so filtering never draws the neighbouring panel into a frame.
+  const muralSet=source=>{
     const image=new Image();
     const works=Array.from({length:4},()=>{
       const g=M.moved(M.panel({w:17.2,h:9.59,tilesX:12,tilesY:6,color:"#ffffff",emissive:.82}),0,5.235,0);
@@ -587,9 +359,11 @@
         surface.version++;
       }
     };
-    image.src=BL.pokerBuildersArt;
+    image.src=source;
     return works;
-  });
+  };
+  const builders=M.cached(()=>muralSet(BL.pokerBuildersArt));
+  const glaciers=M.cached(()=>muralSet(BL.pokerGlacierArt));
   const seal=()=>{
     const {g,ring}=panel(),coin=M.geometry();
     ring(0,0,.79,.79,.04,"#170d0b",.38);
@@ -599,26 +373,21 @@
     return pack(M.merge(g,M.moved(M.turnedX(coin,pi/2),0,0,.08)),.28);
   };
   const buildSteps=function* (add,lite,slice,cx,levels,clearance){
-    const [frame,lamps,copper]=surround(lite),prints=builders(),mark=seal(),jamb=gate(lite),dial=orrery(lite);
+    const [frame,lamps,copper]=surround(lite),prints=builders(),ice=glaciers(),mark=seal(),jamb=gate(lite),dial=orrery(lite);
     yield* BL.buildTasks.pause(slice);
     for(const y of levels){
-      const deep=y===levels[1],glass=seascape(deep,false,lite);
-      yield* BL.buildTasks.pause(slice);
-      const partner=seascape(deep,true,lite);
-      yield* BL.buildTasks.pause(slice);
-      const floor=pavement(deep,lite);
+      const row=y===levels[1]?2:0;
       for(const s of [-1,1]){
         const x=cx+s*20.9;
         for(const dir of [-1,1]){
           const yaw=dir<0?pi:0;
-          const art=dir>0?prints[(deep?2:0)+(s>0?1:0)]:dir===s?partner:glass;
+          const art=(dir>0?prints:ice)[row+(s>0?1:0)];
           add(art,x,y,dir*12.18,yaw);
           if(dir>0)add(mark,x,y+10.94,12.42);
           add(dial,cx+s*12.17,y+3.085,dir*6.4,-s*pi/2);
           add(dir>0?copper:frame,x,y,dir*12.183,yaw);
           add(lamps,x,y,dir*12.183,yaw);
         }
-        add(floor,cx+s*14.3,y,-22,s<0?pi:0);
         add(jamb,cx+s*12.23,y,0,-s*pi/2);
       }
       yield* BL.buildTasks.pause(slice);

@@ -89,11 +89,12 @@
   // Keep the whole pressure window walkable. Conversation groups face each other
   // across the window bays, clear of the central vista and the glass itself.
   const lounges=[cx-19,cx+19],seatZ=38.5,span=(east-west)/10,windowSpan=(east-west)/9;
-  const rearPier=j=>west+j*span+(j===1?.86:j===9?-.86:0);
-  for(const y of [upper,lower])for(let j=1;j<10;j++){
+  // Seven bays between the lift jambs keep the ice block on the centreline.
+  const rearPier=j=>cx+(j-4.5)*(8*span-1.72)/7;
+  for(const y of [upper,lower])for(let j=1;j<9;j++){
     const x=rearPier(j),u=west+j*windowSpan;
     solids.push(rect(x-.31,x+.31,rear,rear+.57,y));
-    if(j<9)solids.push(rect(u-.31,u+.31,front-.59,front,y));
+    solids.push(rect(u-.31,u+.31,front-.59,front,y));
   }
   for(const y of [upper,lower])for(const x of lounges){
     for(const side of [-1,1]){
@@ -151,6 +152,8 @@
     const level=levelAt(y);
     return level===upper && inside(x,z) ? lower : level;
   };
+  // Include a short running approach on the upper deck.
+  const atRail=(x,z,feet)=>Math.abs(feet-upper)<.05 && floorAt(x,z,feet)===upper && rimDepth(x,z)>=-5;
   // The architectural ceiling is measured independently of the fitted lights.
   const ceilingAt=(x,z,feet)=>{
     const floor=floorAt(x,z,feet);
@@ -212,12 +215,12 @@
     for(const f of solids)if(f!==occupied && Math.abs(f.y-y)<.4 && BL.pokerModels.crosses(ax,az,bx,bz,r,f))return false;
     return true;
   };
-  // The Hangar's wrapping field, with two currents straddling the atrium.
+  // The Hangar's wrapping field. Ash, sparks and ice share the same breeze.
   // Each spark carries its own soft halo in the same draw as its hot core.
-  const fleck=(ice,lite)=>{
+  const fleck=(ice,lite,ash)=>{
     if(lite){
       // Canvas sorts the faces of each instance, but paints picture transforms later.
-      const g=M.geometry(),ink=BL.math.hexToRgb(ice?"#9be8ff":"#ffc457");
+      const g=M.geometry(),ink=BL.math.hexToRgb(ash?"#675b5c":ice?"#9be8ff":"#ffc457");
       for(let j=0;j<(ice?3:1);j++){
         const a=j*tau/3,c=Math.cos(a),s=Math.sin(a);
         const point=(x,y)=>M.pushVert(g,x*c-y*s,x*s+y*c,0);
@@ -229,6 +232,17 @@
     const map=document.createElement("canvas"),c=map.getContext("2d");
     map.width=map.height=128;
     c.translate(64,64);
+    if(ash){
+      // Soot darkens the ice, but the torn rim still catches the firelight.
+      const g=M.panel({w:1,h:1,tilesX:1,tilesY:1,color:"#ffffff",emissive:1});
+      c.fillStyle="#1a161dda";c.beginPath();c.moveTo(-13,-3);c.lineTo(9,-15);
+      c.lineTo(6,-4);c.lineTo(16,2);c.lineTo(-5,12);c.fill();
+      c.fillStyle="#dc9572c4";c.beginPath();c.moveTo(-5,12);c.lineTo(16,2);c.lineTo(1,6);c.fill();
+      c.fillStyle="#75656b9e";c.fillRect(-23,5,4,6);c.fillRect(9,16,3,4);
+      g.castShadow=false;
+      g.imageSurface={rect:[-.5,-.5,1,1],fallback:()=>map,soft:true,cutout:true,blend:"alpha",bright:0};
+      return g;
+    }
     const glow=c.createRadialGradient(0,0,0,0,0,63);
     glow.addColorStop(0,ice?"#faffff":"#fff7a7");
     glow.addColorStop(.09,ice?"#83efffe6":"#ff9d2bef");
@@ -253,11 +267,11 @@
     g.imageSurface={rect:[-.5,-.5,1,1],fallback:()=>map,soft:true,cutout:true,blend:"add",bright:.68};
     return g;
   };
-  const airCurrent=(root,ice,lite)=>{
-    const rand=BL.math.mulberry32(ice?911:2121),count=lite?120:740,span=38;
+  const airCurrent=(root,ice,lite,ash=false)=>{
+    const rand=BL.math.mulberry32(ash?3047:ice?911:2121),count=ash?(lite?44:320):lite?120:740,span=38;
     const seed=new Float32Array(count*5),data=new Float32Array((count+2)*20);
     for(let i=0;i<seed.length;i++)seed[i]=rand();
-    const node=S.createNode({geometry:fleck(ice,lite),instanceData:data,instanceCount:count+2,
+    const node=S.createNode({geometry:fleck(ice,lite,ash),instanceData:data,instanceCount:count+2,
       drawInstanceCount:0,instanceVersion:0,fixedInstanceCapacity:true,sightHidden:true});
     S.addChild(root,node);
     const wrap=(x,c)=>x-span*Math.floor((x-c)/span+.5);
@@ -276,30 +290,38 @@
     // They cast onto the stone without a lamp for every particle.
     const update=(camera,t,lights,offset,floor)=>{
       const eye=camera.position;
-      node.visible=ice?eye.z<30:eye.z> -28;
+      node.visible=ice?eye.z<42:eye.z> -42;
       if(!node.visible)return offset;
       BL.math.mat4.lookAt(view,eye,camera.target,camera.up || up);
       used=0;
+      const breeze=.28*t;
       for(let i=0;i<count;i++){
         const k=5*i,p=tau*seed[k],a=p+t*(.52+seed[k+1]*.72);
-        const z=wrap(seed[k+2]*span+.65*Math.cos(.73*a),eye.z);
-        const weight=Math.min(1,(ice?11-z:z+9)/20);
-        if(weight<=0 || z<=rear+.6 || z>=front-.55)continue;
-        const u=seed[k+3]+t*(ice?-.027:.043)*(.61+seed[k+1]);
-        const age=u-Math.floor(u);
-        const lift=ice?1-age:age;
-        const x=wrap(seed[k+4]*span+.7*Math.sin(a)+.33*Math.sin(.52*z+.61*t),eye.x);
+        const u=seed[k+3]+t*(ash?-.036:ice?-.027:.043)*(.61+seed[k+1]);
+        const age=u-Math.floor(u),lift=ice || ash?1-age:age;
+        const z=wrap(seed[k+2]*span+1.22*Math.cos(.73*a)+(ice?breeze:ash?-breeze:0),eye.z);
+        if(z<=rear+.6 || z>=front-.55)continue;
+        const x=wrap(seed[k+4]*span+.87*Math.sin(a)+.68*Math.sin(.38*z+.61*t),eye.x);
         if(x<=west+.4 || x>=east-.4 || Math.abs(z)<12.3 && Math.abs(x-cx)>11.8)continue;
-        const y=floor+.25+10.95*age+.16*Math.sin(a*1.31);
+        // Eddies push ash into the glacier and frost out beyond the falls.
+        // Fade at each particle's position so turning never switches sides.
+        const frontZ=z+3.6*Math.sin((x-cx)*.37+breeze+age*4);
+        const mix=Math.max(0,Math.min(1,.5+(ice?-frontZ:frontZ)/38));
+        if(!mix)continue;
+        const weight=mix*(2-mix);
+        const y=floor+.25+(ash?6.1:10.95)*age+.16*Math.sin(a*1.31);
         const dx=x-eye.x,dy=y-eye.y,dz=z-eye.z,d2=dx*dx+dy*dy+dz*dz;
         const fade=Math.min(1,(d2-.8)*.38,(360-d2)*.008,lift*11,(1-lift)*6);
         if(fade<=0)continue;
         const flash=.5+.5*Math.cos(2.38*a+p),size=((ice?.22:.15)+.36*seed[k+1]**3)*(.84+.35*flash);
-        put(x,y,z,size,ice?a*.52:.56*Math.sin(a)+.31*Math.cos(2*a),weight*fade*(.49+.51*flash));
+        if(ash)put(x,y,z,.12+.23*seed[k+1],a*1.15,weight*fade*(.53+.31*flash));
+        else put(x,y,z,size,ice?a*.52:.56*Math.sin(a)+.31*Math.cos(2*a),weight*fade*(.49+.51*flash));
       }
-      for(let j=0;j<2;j++){
-        const a=t*.65+j*3.8,x=cx+(j?1:-1)*(2.8+1.07*Math.cos(a));
-        const y=floor+1.27+.72*Math.sin(a*1.4),z=(ice?-17:20)+(ice?-9:15)*j+2*Math.sin(a*.7);
+      for(let j=0;!ash && j<2;j++){
+        const a=t*.65+j*3.8;
+        const x=cx+(j?2.8:ice?-8.3:8.3)+1.07*Math.cos(a);
+        const z=j?(ice?-26:35)+2*Math.sin(a*.7):(ice?-4:4)+6*Math.sin(a*.44);
+        const y=floor+1.27+.72*Math.sin(a*1.4);
         const glow=.79+.19*Math.sin(2.3*a);
         const d2=(eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2;
         if(d2>=400)continue;
@@ -350,39 +372,16 @@
       if(frozen)wings.push(g);
       else parts.push(g);
     };
-    // Cut the corners off each flag and set a contrasting lozenge in the joint.
-    // Reuse the two wings and end fields across floors, including the ceiling below.
-    const field=(w,d,cols,rows,south)=>{
-      const floor=M.geometry(),u=w/cols,v=d/rows,t=.24;
-      for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
-        const x=i*u,z=j*v,X=x+u,Z=z+v;
-        const color=south?((i+j)%2?"#17151a":"#221d20"):(i+j)%2?"#25404e":"#324e5a";
-        if(lite){
-          face(floor,[[x,0,z],[x,0,Z],[X,0,Z],[X,0,z]],color);
-          continue;
-        }
-        face(floor,[[x+t,0,z],[x,0,z+t],[x,0,Z-t],[x+t,0,Z],[X-t,0,Z],[X,0,Z-t],[X,0,z+t],[X-t,0,z]],color);
-        for(const [a,b] of [[x,z],[X,Z],[x,Z],[X,z]]){
-          const left=a===x?t:-t,down=b===z?t:-t;
-          const p=[[a,0,b],[a,0,b+down],[a+left,0,b]];
-          if(left*down<0)p.reverse();
-          face(floor,p,(i+j)%2?bronze:gold,.48);
-        }
-      }
-      floor.polishedStone=true;
-      return mesh(floor);
-    };
-    const slab=(x0,x1,z0,z1,cols,rows)=>{
-      const tiles=field(x1-x0,z1-z0,cols,rows,z0===14);
+    // The relief sits above a continuous backing on each deck.
+    const slab=(x0,x1,z0,z1)=>{
       for(const y of [lower,upper]){
         if(lite)ceiling(x0,x1,z0,z1,y-.6);
-        else if(y===upper && z0!==14)box(x0,x1,SLAB,y-.012,z0,z1,glacier,wings);
-        else box(x0,x1,y-.6,y-.012,z0,z1,z0===14?"#261b21":marble);
-        add(tiles,x0,y,z0);
+        else if(y===upper && z0!==14)box(x0,x1,SLAB,y-.24,z0,z1,glacier,wings);
+        else box(x0,x1,y-.6,y-.24,z0,z1,z0===14?"#261b21":marble);
       }
     };
-    slab(west,east,rear,-14,24,8);slab(west,east,14,front,24,13);
-    slab(west,cx-10,-14,14,8,12);slab(cx+10,east,-14,14,8,12);
+    slab(west,east,rear,-14);slab(west,east,14,front);
+    slab(west,cx-10,-14,14);slab(cx+10,east,-14,14);
     // A pressure window fills the entire lower atrium. Collision stays flat.
     box(cx-10,cx+10,lower-.08,lower-.014,-14,14,"#207799",windows);
     // The slab opens for the transaction channel and the lake at its head. A thin
@@ -400,7 +399,6 @@
     for(let i=0;i<rim.length;i++){
       const p=rim[i],q=rim[(i+1)%rim.length];
       const at=(p,h)=>[p.x,upper+h,p.z],out=(p,h)=>[p.outerX,upper+h,p.outerZ];
-      face(deck,[at(p,0),at(q,0),out(q,0),out(p,0)],i%2?"#456669":"#3a565f");
       face(lip,[at(q,-.6),at(p,-.6),out(p,-.6),out(q,-.6)],glacier);
       for(const [h,k,c,e] of [[-.60,-.49,glacier,.4],[-.49,-.43,honey,.92],[-.43,-.16,i%2?"#166875":"#389498",.56],
         [-.16,-.10,honey,.92],[-.10,0,glacier,.42]])face(c===glacier?lip:deck,[at(p,h),at(q,h),at(q,k),at(p,k)],c,e);
@@ -414,28 +412,12 @@
     add(mesh(deck));
     add(framework(M.merge(...rail)));
     yield* BL.buildTasks.pause(slice);
-    // Inlaid brass runners tie the atrium to the lift and whale galleries.
-    // Each tip ends in a split lozenge, leaving the threshold itself flat.
-    if(!lite){
-      const runner=M.geometry();
-      for(const side of [-1,1]){
-        const x=side*2.14;
-        for(const [a,b,c] of [[-.32,.32,marble],[-.26,-.20,gold],[.20,.26,gold]]){
-          const h=c===gold?.011:.006;
-          face(runner,[[x+a,h,-4],[x+a,h,4],[x+b,h,4],[x+b,h,-4]],c,.43);
-        }
-        for(let j=-3;j<=3;j++){
-          const z=j*1.1;
-          face(runner,[[x,.012,z-.32],[x-.135,.012,z],[x,.012,z+.32],[x+.135,.012,z]],j%2?gold:pearl,.46);
-        }
-      }
-      const strip=mesh(runner);
-      for(const y of [lower,upper])for(const z of [-26,-18])add(strip,cx,y,z);
-    }
+    yield* BL.pokerEmberGlacier.floorSteps(add,lite,slice,cx,lower,upper,rim,east-cx,rear,front,clearance);
+    yield* BL.buildTasks.pause(slice);
     // The two south inlays follow the same centres as the north runners.
     // A single molten surface under each pane. Canvas splits it into dark
     // crust and an irregular incandescent seam down the middle.
-    const cracks=M.geometry(),pane=M.geometry(),falls=M.geometry(),noise=BL.math.mulberry32(20091),count=48;
+    const cracks=M.geometry(),pane=M.geometry(),falls=M.geometry(),noise=BL.math.mulberry32(20091),count=lite?48:216;
     // The lower channels meet the edge of the pressure window at z=14.
     // A flat lip curls over into a narrower stream outside the shaft rings.
     const spill=(x,r,side)=>{
@@ -465,22 +447,31 @@
       for(let i=0;i<=count;i++){
         const t=i/count,z=14+31.84*t,x=side*(2.14+.79*t*t),r=.435+.24*t*t;
         if(!i)spill(x,r,side);
-        const cuts=[-r-.115,-r-.055,-r];
+        // The crust buckles against the current and sinks into the ash.
+        // Ease out the lateral breaks at the fall so the lips still meet.
+        const rough=Math.min(1,t*22),bend=rough*(.051*Math.sin(1.9*z+side)+.04*Math.sin(z*4.1));
+        const left=bend-r+rough*.19*(noise()-.46),right=bend+r+rough*.19*(noise()-.54);
+        const cuts=[left-.37-.39*noise(),left-.08-.2*noise(),left];
         if(lite){
           const vein=.13*Math.sin(z*1.89+side)+.058*Math.sin(4*z)+.1*(noise()-.5);
           const width=(.024+.11*t)*(.31+noise());
           cuts.push(vein-width,vein,vein+width);
         }
-        cuts.push(r,r+.055,r+.115);
-        const row=cuts.map(u=>M.pushVert(cracks,x+u,.012,z));
+        cuts.push(right,right+.08+.2*noise(),right+.37+.39*noise());
+        const row=cuts.map((u,k)=>{
+          const band=Math.min(k,cuts.length-1-k);
+          const h=band===0?-.06:band===1?.014+rough*.15*noise():.012;
+          return M.pushVert(cracks,x+u,h,z);
+        });
         if(last)for(let k=0;k<row.length-1;k++){
           const band=Math.min(k,row.length-2-k),hot=band===3,melt=!lite && band===2;
-          const c=band===0?bronze:band===1?gold:hot?(noise()<.37?"#ffe273":"#ff570c"):"#331614";
+          const c=band===0?(noise()<.5?"#100d12":"#2a1e20"):
+            band===1?(noise()<.17?"#c33b0c":"#49170d"):hot?(noise()<.37?"#ffe273":"#ff570c"):"#331614";
           M.face(cracks,[last[k],row[k],row[k+1],last[k+1]],BL.math.hexToRgb(c),{emissive:hot || melt?1:.45});
           if(melt)cracks.faces[cracks.faces.length-1].water="magma";
         }
-        if(!lite && i%3===0){
-          const edge=[[x-r-.055,.016,z],[x+r+.055,.016,z]];
+        if(!lite){
+          const edge=[[x+left,.016,z],[x+right,.016,z]];
           if(lip)face(pane,[lip[0],edge[0],edge[1],lip[1]],"#e4955a",.2);
           lip=edge;
         }
@@ -655,14 +646,14 @@
     copper.tintedMetal=.49;
     const hotPier=mesh(copper);
     for(const y of [upper,lower]){
-      for(let j=0;j<10;j++){
-        if(j<9)add(warm,west+(j+.5)*windowSpan,y,front-.19,Math.PI,windowSpan/span);
-        if(j>0 && j<9)add(open,(rearPier(j)+rearPier(j+1))/2,y,rear+.21,0,(rearPier(j+1)-rearPier(j))/span);
+      for(let j=0;j<9;j++){
+        add(warm,west+(j+.5)*windowSpan,y,front-.19,Math.PI,windowSpan/span);
+        if(j>0 && j<8)add(open,(rearPier(j)+rearPier(j+1))/2,y,rear+.21,0,(rearPier(j+1)-rearPier(j))/span);
       }
-      for(let j=1;j<10;j++){
+      for(let j=1;j<9;j++){
         const x=rearPier(j);
         add(pier,x,y,rear+.26);
-        if(j<9)add(hotPier,west+j*windowSpan,y,front-.28);
+        add(hotPier,west+j*windowSpan,y,front-.28);
       }
       for(const side of [-1,1]){
         const x=side<0?west+.23:east-.23;
@@ -728,7 +719,7 @@
     const rug=BL.pokerMarble.staticMesh(cloth);
     root.lattice=yield* BL.pokerGalleryArt.latticeSteps(add,lite,slice);
     for(const f of fixtures)root.lattice.mount(f.x,f.y+clearance,f.z,f.scale);
-    root.quantum=yield* BL.pokerQuantum.buildSteps(add,lite,slice,cx,top,lower,upper,rx,rz,root.lattice.light);
+    root.quantum=yield* BL.pokerQuantum.buildSteps(add,lite,slice,cx,top,lower,root.lattice.light);
     // The lift can face the reef with both gallery interiors behind it.
     // Give the ocean its own visibility without moving the deck fittings.
     root.exterior=S.createNode();
@@ -808,8 +799,10 @@
     add(BL.pokerMarble.staticMesh(M.merge(...parts)));
     const glass=M.merge(...windows);glass.glassOpacity=.038;glass.glassGrazing=.09;glass.castShadow=false;add(BL.pokerMarble.staticMesh(glass));
     const embers=airCurrent(root,false,lite),iceDust=airCurrent(root,true,lite);
+    const ash=airCurrent(root,false,lite,true);
     root.air=(camera,elapsed,calm,lights,offset)=>{
       const t=calm?0:elapsed,level=camera.position.y<upper?lower:upper;
+      ash(camera,t,lights,offset,level);
       return iceDust(camera,t,lights,embers(camera,t,lights,offset,level),level);
     };
     // Upload each distinct mesh during the scene transition, including the hidden suites.
@@ -825,5 +818,5 @@
     }
     return root;
   };
-  BL.pokerBasement=Object.freeze({suites,wireY,worldY,floorAt,ceilingAt,overheadAt,headroomAt,areaAt,clear,clampQuantumView,lighting,buildSteps});
+  BL.pokerBasement=Object.freeze({suites,wireY,worldY,floorAt,atRail,ceilingAt,overheadAt,headroomAt,areaAt,clear,clampQuantumView,lighting,buildSteps});
 })();

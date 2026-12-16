@@ -4763,6 +4763,13 @@
       if (heroChair < 0 || !gestureKind[heroChair]) seatHead(avatar);
       return true;
     } };
+    // A pack normally halves tap height. Keep a full jump at the atrium rail
+    // so a single press clears it without needing sustained thrust.
+    shared.onJump = cave => {
+      if (salon >= 0 || !cave.jet) return;
+      const p = cave.root.position;
+      if (BL.pokerBasement.atRail(p.x, p.z, p.y - cave.baseY)) cave.hopV = BL.crew.JUMP_SPEED;
+    };
     people = shared.crew = BL.crew.create(shared);
     for (const cave of people.cavemen.values()) {
       cave.weapon.primaryOwned = cave.weapon.secondaryOwned = false;
