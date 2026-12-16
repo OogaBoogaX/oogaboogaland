@@ -521,10 +521,11 @@
     };
     // Keep the glacier off the window arches and their columns.
     root.ceiling=yield* BL.pokerCeiling.buildSteps(add,lite,slice,cx,top,rear+.68,front-.68);
-    const liftSign=mesh(M.merge(...[-1,1].flatMap(k=>[
-      beam([k*.25,-.27,0],[k*.25,.27,0],.05,honey,.9),
-      beam([k*.08,k*.09,0],[k*.25,k*.27,0],.05,honey,.9),
-      beam([k*.42,k*.09,0],[k*.25,k*.27,0],.05,honey,.9)])));
+    // Keep the up and down arrows on either side of the gallery return label.
+    const arrows=mesh(M.merge(...[-1,1].flatMap(k=>[
+      beam([k*1.34,-.17,.18],[k*1.34,.17,.18],.05,honey,.9),
+      beam([k*1.20,k*.03,.18],[k*1.34,k*.17,.18],.05,honey,.9),
+      beam([k*1.48,k*.03,.18],[k*1.34,k*.17,.18],.05,honey,.9)])));
     for(const y of [upper,lower]){
       yield* BL.buildTasks.pause(slice);
       const lid=y+clearance;
@@ -548,7 +549,9 @@
       }
       for(const x of [west+.4,east-6.4])box(x,x+6,y+3.2,lid,rear,rear+.18,walnut);
       for(const x of [west+3.4,east-3.4]){
-        add(liftSign,x,y+3.7,rear+.23);
+        const liftSign=BL.pokerTerrace.entranceSign("LIFTS");
+        liftSign.position.x=x;liftSign.position.y=y+3.7;liftSign.position.z=rear+.30;
+        BL.pokerTerrace.signRelief(liftSign,arrows);S.addChild(root,liftSign);
         for(const side of [-1,1]){
           const u=x+side*3.09;
           box(u-.08,u+.08,y+4.18,lid,rear+.18,rear+.29,gold);

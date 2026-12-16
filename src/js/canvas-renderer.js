@@ -692,6 +692,10 @@
       if (node.mirrorRippleOnly && !node.mirrorRipples?.active && !node.mirrorBody?.contacts && !node.mirrorBody?.active) return;
       const { verts, faces, lines } = node.geometry;
       let w = node.world;
+      // Raised sign details belong to the local +Z side of their board, including the edges of the relief.
+      const decal = node.canvasDecal;
+      if (decal && perspectiveWeight * (w[8] * (eye.x - w[12]) + w[9] * (eye.y - w[13]) + w[10] * (eye.z - w[14])) +
+          orthographicDepth * (w[8] * view[2] + w[9] * view[6] + w[10] * view[10]) <= 0) return;
       if (node.matrixCloud && cutawayCloudMix > 0) {
         cutawayCloudWorld.set(w);
         cutawayCloudWorld[13] += Math.min(0, cutawayCloudY - w[13]) * cutawayCloudMix;
@@ -1031,7 +1035,11 @@
                 minY = Math.min(minY, rec.pts[k*2+1]); maxY = Math.max(maxY, rec.pts[k*2+1]);
               }
               rec.n = clipped;
-              rec.depth = (face.layer === undefined ? zsum / clipped : layerDepth + (layerBase + face.layer) * LAYER_DEPTH) - (node.depthBias || 0);
+              const faceDepth = zsum / clipped;
+              // Keep depth order within the relief, but fit it wholly into the layer just above the backing.
+              const delta = decal ? faceDepth - layerDepth : 0;
+              rec.depth = (decal ? layerDepth + (1 + .49 * delta / (1 + Math.abs(delta))) * LAYER_DEPTH :
+                face.layer === undefined ? faceDepth : layerDepth + (layerBase + face.layer) * LAYER_DEPTH) - (node.depthBias || 0);
               rec.depthOffset = !!node.geometry.depthOffset;
               rec.line = false;
               rec.smokeOpacity = faceOpacity;
