@@ -1017,17 +1017,34 @@
     return Object.assign(table, lite ? LITE_PROPS : tellProps(table, geo));
   };
   const build = date => {
+    const steps = roomSteps(date, null);
+    let step;
+    do { step = steps.next(); } while (!step.done);
+    return step.value;
+  };
+  const roomSteps = function* (date, slice) {
     const trees = BL.pokerHoliday.treesFor(date instanceof Date ? date : undefined);
     if (trees !== holidayTrees) { holidayTrees = trees; spotList = null; }
     const geo = geometry(), root = S.createNode(), environment = S.createNode(), tables = [], wallSeats = [];
     const fixtures = S.createNode();
     S.addChild(root, environment, fixtures);
-    for (let i = 0; i < TABLES.length; i++) tables.push(buildTable(root, TABLES[i], i, geo, geo.eras[i]));
+    for (let i = 0; i < TABLES.length; i++) {
+      if (slice) yield* BL.buildTasks.pause(slice);
+      tables.push(buildTable(root, TABLES[i], i, geo, geo.eras[i]));
+    }
     const updateInstruments = BL.pokerEraTables.instruments(tables,geo.instruments);
     const sparkle = [], rays = [];
     // The fountain, statues, patterned marble floor, glass vault and glass walls, built once a room on the set `setLite`
     // chose; the hall animates only while its scene is active.
-    const hall = BL.pokerHall.build(lite), statues = BL.pokerStatues.build(lite, trees.length > 0), floor = BL.pokerFloor.build(lite), vault = BL.pokerVault.build(lite);
+    if (slice) yield* BL.buildTasks.pause(slice);
+    const hall = BL.pokerHall.build(lite);
+    if (slice) yield* BL.buildTasks.pause(slice);
+    const statues = BL.pokerStatues.build(lite, trees.length > 0);
+    if (slice) yield* BL.buildTasks.pause(slice);
+    const floor = BL.pokerFloor.build(lite);
+    if (slice) yield* BL.buildTasks.pause(slice);
+    const vault = BL.pokerVault.build(lite);
+    if (slice) yield* BL.buildTasks.pause(slice);
     const glazing = BL.pokerGlazing.build(lite);
     const satoshiBay=node(geo.satoshiBay,BL.pokerGlazing.WEST_X+.34,0,21.25);
     satoshiBay.glow=1;
@@ -1036,8 +1053,10 @@
     for (const p of [...TABLES, ...GAMES]) S.addChild(fixtures, node(geo.shade, p.x, 0, p.z));
     S.addChild(fixtures, node(geo.rods));
     S.addChild(environment, floor.root, vault.root, glazing.root);
+    if (slice) yield* BL.buildTasks.pause(slice);
     if (trees.length) S.addChild(environment, BL.pokerHoliday.build(trees, lite, date instanceof Date ? date : undefined));
     // The Arizona Bitcoiners' western tree stands with the December display, in the west corner by the Bifröst entrance.
+    if (slice) yield* BL.buildTasks.pause(slice);
     const westernTree = trees.length ? BL.pokerWesternTree.build() : null;
     if (westernTree) S.addChild(environment, westernTree.root);
     // A colonnade of round columns before the glass.
@@ -1096,8 +1115,10 @@
     }
     S.addChild(environment, hall.root, statues.root);
     // The gaming tables and their staff, on the set this room is built on.
+    if (slice) yield* BL.buildTasks.pause(slice);
     const games = BL.pokerGames.build(GAMES, { lite, dress: { jacket: geo.jacket, sleeve: geo.sleeve, cuff: geo.cuff }, scale: DEALER_SCALE });
     S.addChild(environment, games.root);
+    if (slice) yield* BL.buildTasks.pause(slice);
     const blackjack = BL.blackjackFloor.build(BLACKJACK, geo, lite);
     const waterfrontSign = BL.blackjackFloor.wayfinder(lite);
     S.addChild(environment, waterfrontSign);
@@ -1476,6 +1497,6 @@
   const CHANDELIER_SLOT = TABLES.length, HALL_SLOTS = TABLES.length + 3;
   BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, CHANDELIER_SLOT, HALL_SLOTS, TABLE_K, CARD_K, CARD_W, CARD_L, CHIP_R, BOARD_GAP, BOARD_PITCH, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, EDGE_A, EDGE_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS,
     PLAQUE_HW, PLAQUE_HD, CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, BLACKJACK, ROW_GAP, GAMES, SEATS,
-    SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, geometrySteps, card, CARD_LIFT, cardRise, riseCards, build, buildTable, dealerAgent, holidays, walkable, planWalkable, crosses, setLite, nearestClear, setClimber, surfaceAt,
+    SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, geometrySteps, card, CARD_LIFT, cardRise, riseCards, build, roomSteps, buildTable, dealerAgent, holidays, walkable, planWalkable, crosses, setLite, nearestClear, setClimber, surfaceAt,
     chairOut, seatChair, stepChairs, chairHip, seatFwd, tableSitY, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, spectatorLegs, sitPose, standPose };
 })();

@@ -155,6 +155,12 @@
   };
   const origin = i => i < 0 ? { x: 0, y: 0, z: 0 } : ROOMS[i];
   const build = (lite, furnishings, den, onLoungeReady, prepare) => {
+    const steps = buildSteps(lite, furnishings, den, onLoungeReady, prepare, null);
+    let step;
+    do { step = steps.next(); } while (!step.done);
+    return step.value;
+  };
+  const buildSteps = function* (lite, furnishings, den, onLoungeReady, prepare, slice) {
     let tube, hearth, heirlooms, entry, wind, landscapes, exterior, gardens, gardenLife;
     const glasswork={};
     const chairs=[],roofSeats=[],windowLight=S.createNode({visible:false});
@@ -248,6 +254,7 @@
     const lounge=BL.doorReady.create({code:"poker",scope:"poker",steps:buildLounge});
     const high=BL.highRollers.build(root,lite,prepare);
     roofSeats.push(...high.concert.visitors);
+    if (slice) yield* BL.buildTasks.pause(slice);
     ROOMS.forEach((r, i) => {
       if(i===2){rooms.push(high.deck);solids.push(high.solids);return;}
       if(i===0){
@@ -261,9 +268,11 @@
         tube.visible = false;
       }
     });
+    if (slice) yield* BL.buildTasks.pause(slice);
     const {car,rugHeight,liftPose,plantFeet,guardDoor,callButton,porters,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,lite);
     // The chapel's own door is no control of the hall's, so it keeps an empty place among the targets as the way back
     // to the bar does.
+    if (slice) yield* BL.buildTasks.pause(slice);
     const facade=BL.pokerTimelineGlass.facade(root,lite);
     DOORS.forEach(([from, to, x, z, , , label], i) => {
       if (i === 0 || i === 3) { targets.push(S.createNode()); return; }
@@ -380,5 +389,5 @@
     return clear(salons.solids[0],r,az>front?ax+slope*(front-az):ax,Math.min(front,az),
       bz>front?ax+slope*(front-az):bx,Math.min(front,bz),radius);
   };
-  BL.pokerSalons = Object.freeze({ ROOMS, DOORS, HEARTH_LIGHT, TUBE, build, clear, loungeWalk, roofHeight, onDeck, onBridge, inShaft });
+  BL.pokerSalons = Object.freeze({ ROOMS, DOORS, HEARTH_LIGHT, TUBE, build, buildSteps, clear, loungeWalk, roofHeight, onDeck, onBridge, inShaft });
 })();

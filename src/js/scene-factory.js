@@ -108,6 +108,7 @@
     galleries: view(4, 17, -16, 0, 0.14, 17)
   };
   const RENDER_OPTS = {
+    singlePassLighting: true,
     clear: [0.07, 0.05, 0.04], sky: [0.42, 0.3, 0.2], ground: [0.16, 0.11, 0.08],
     direct: [0.6, 0.45, 0.32], directStrength: 0.35, ambientFloor: 0.34,
     sun: { x: 0.25, y: 0.9, z: 0.3 }, shadowCenter: { x: 0, y: 6, z: -4 }, shadowExtent: 30,
@@ -1337,7 +1338,7 @@
   // An on-chain payment seen before its block: true when the kiosk holding its invoice shows it.
   const onSeen = (id, sats, due, left, pricing) => !!(scene.booth.flow && scene.booth.flow.seen(id, sats, due, left, pricing));
 
-  const build = () => {
+  const build = function* (slice) {
     const L = LAYOUT, s = {
       bays: [], gallery: [], tunnels: [], placeOf: new Map(), crew: [], sats: null,
       forgeHeat: 0, switchBusy: 0, spin: 0, hopper: 0, glow: 0, overflowFlash: 0, beam: 0, dirty: true, refreshAt: 0, peers: null,
@@ -1390,6 +1391,7 @@
       part.rotation.y=j*Math.PI/3;
       addChild(s.crown,part);
     }
+    yield* BL.buildTasks.pause(slice);
     const peer = FM.peerPipes();
     addChild(root, createNode({ geometry: peer.pipe }), createNode({ geometry: peer.glow, sightHidden: true }));
     // Banners of the bolt hung either side of the core from the high lines' decks, as the concept hangs them.
@@ -1418,6 +1420,7 @@
     s.coreLabel = labelNode(root, L.core.x, L.core.chamber[1] + 1.1, L.core.z + 3.3);
     setBoard(labelNode(root, L.forge.x, 4.5, L.ring.z + L.ring.outer + 0.8), "ON-CHAIN FORGE", "(Open / Close)", true);
     // Featured bays: frame, two capacitors and a label on a group at the deck's centre.
+    yield* BL.buildTasks.pause(slice);
     const caps = FM.capacitor();
     L.bays.forEach((b, index) => {
       const node = createNode({ position: { x: FM.stationX(b), y: b.y, z: FM.stationZ(b) } });
@@ -1435,6 +1438,7 @@
       s.bays.push({ bay: true, index, letter: b.letter, node, frame, capL, capR, status, label: lbl, line: null, state: "empty", build: 0, flashL: 0, sputter: 0, gorilla: null });
     });
     // Peer tunnels, each behind its line.
+    yield* BL.buildTasks.pause(slice);
     const tunnels = FM.tunnels();
     L.tunnels.forEach((t, i) => {
       const node = createNode({ position: { x: t.x, y: t.y, z: t.z }, rotation: { x: 0, y: t.turn, z: 0 } });
@@ -1475,11 +1479,13 @@
       // Through the shield, the hangar as it stands, from its own stand-in (`hangar-window.js`; WebGL only, the glimpse
       // staying behind it and in its place on Canvas 2D).
       if (renderer.kind !== "canvas2d" && BL.hangarWindow) {
+        yield* BL.buildTasks.pause(slice);
         const HD = BL.hangarModels.LAYOUT.door;
         s.hangar.window = BL.hangarWindow.create({ group: node, pieces: BL.hangarModels.doorWindow(), beyond: BL.hangarWindow.across(HD.x, HD.y, HD.z, HD.turn, D.plane), plane: D.plane });
       }
     }
     // Gallery stands along the top decks.
+    yield* BL.buildTasks.pause(slice);
     const gcaps = FM.galleryCaps();
     for (const g of L.galleries) {
       for (let i = 0; i < g.stations; i++) {
@@ -1513,6 +1519,7 @@
     moveNode.back.geometry = move.back;
     // The treasury: the gold under the glass, the crate the belt fills, a cart and a crate of gold, and the belt's
     // nuggets, each hidden until a fee sets it off.
+    yield* BL.buildTasks.pause(slice);
     const TRE = FM.TRE, trGeo = FM.treasuryBody(), trNode = createNode({ position: { x: tr.x, y: tr.y, z: tr.z } });
     s.pile = createNode({ position: { x: 0, y: TRE.top, z: TRE.vz }, geometry: FM.goldPile() });
     s.fill = createNode({ position: { x: TRE.crate[0], y: 0.1, z: TRE.crate[1] }, geometry: FM.hopperFill() });
@@ -1532,6 +1539,7 @@
     // The cooker: a chest that squashes as it gulps and chews, holding its jaw on the hinge, the porthole, the gears and
     // the heap of caught sats; the stack, chute and sign stand still round it, and the board of donations hangs under
     // the sign.
+    yield* BL.buildTasks.pause(slice);
     const ck = L.cooker, COOK = FM.COOK, ckGeo = FM.cookerBody(), fix = FM.cookerFixtures(), ckNode = createNode({ position: { x: ck.x, y: ck.y, z: ck.z } });
     s.chest = createNode();
     const ckBody = createNode({ geometry: ckGeo.body });
@@ -1581,6 +1589,7 @@
     const lkNode = createNode({ position: { x: lk.x, y: lk.y, z: lk.z } });
     s.lamp = createNode({ position: { x: 0, y: lk.tower + 1, z: 0 }, rotation: { x: 0, y: 0, z: FM.LOOKOUT_BEAM.pitch }, geometry: FM.lookoutLamp().on });
     s.beam = createNode({ geometry: FM.lookoutBeam(), sightHidden: true });
+    yield* BL.buildTasks.pause(slice);
     const optics = FM.lookoutOptics();
     addChild(s.lamp, createNode({ geometry: optics.frame }), createNode({ geometry: optics.lens }), s.beam);
     const lkBody = createNode({ geometry: FM.lookoutTower() });
@@ -1588,6 +1597,7 @@
     s.lookoutLabel = labelNode(lkNode, 0, 2.6, 2.3);
     // The study hall in the right wall, facing into the hall: locked for now.
     const stNode = createNode({ position: { x: st.x, y: st.y, z: st.z }, rotation: { x: 0, y: -Math.PI / 2, z: 0 } });
+    yield* BL.buildTasks.pause(slice);
     const hallGeo = FM.studyHall();
     const stBody = createNode({ geometry: hallGeo.stone });
     addChild(stNode, stBody, createNode({ geometry: hallGeo.glow }));
@@ -1610,6 +1620,7 @@
     s.fruit = { t: new Float32Array(FRUIT_CAP).fill(-1), jx: new Float32Array(FRUIT_CAP), jy: new Float32Array(FRUIT_CAP), spin: new Float32Array(FRUIT_CAP) };
     // The throws: from the chamber's side facing the cooker, and in through the way out, into the mouth; from the
     // chute's lip straight up into the ceiling intake.
+    yield* BL.buildTasks.pause(slice);
     const core = L.core, mx = ck.x + COOK.mouth[0], my = ck.y + COOK.mouth[1], mz = ck.z + COOK.mouth[2], bearing = Math.atan2(mz - core.z, mx - core.x), shieldZ = HALL.front - 0.6;
     s.tossCore = toss(core.x + Math.cos(bearing) * 2.9, 9, core.z + Math.sin(bearing) * 2.9, mx, my, mz, 11.2);
     s.tossGate = toss(0, LAYOUT.entrance.y + 1.6, shieldZ - 0.2, mx, my, mz, 9);
@@ -1658,6 +1669,7 @@
     // with, and the shield hangs across it at the balcony's back edge, the lab's phase plane humming as the one
     // outside does. Past the rim hangs the picture of the island the hub took on the way in, or with no visit
     // from the hub, the island drawn simply.
+    yield* BL.buildTasks.pause(slice);
     const e = LAYOUT.entrance, tunnel = FM.exitTunnel(), view = world.factoryView;
     const mouth = createNode({ position: { x: 0, y: e.y, z: FM.EXIT_Z } }), exit = createNode({ geometry: tunnel.timber });
     addChild(root, mouth);
@@ -1847,7 +1859,10 @@
     return false;
   };
 
-  const enter = (ctx) => {
+  const enter = (ctx) => { const steps = enterSteps(ctx); while (!steps.next().done); };
+  const enterSteps = function* (ctx) {
+    const slice = { until: performance.now() + 20, budget: 20, work: 0 };
+    if (BL.clankerBody?.on) yield* BL.clankerModel.prepareSteps("ape", slice, true);
     ({ renderer, game, world, go, agentPlay } = ctx);
     camera = createCamera({ fov: 55, near: 0.3, far: 150 });
     root = createNode();
@@ -1954,16 +1969,19 @@
     fx = fxMod.create({ root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 14, z: -4 } });
     dust = BL.dressing.motes({ count: 240, span: 22, low: 0.5, high: 16 });
     addChild(root, dust.node);
+    yield* BL.buildTasks.pause(slice);
     const dressed = dressing(), lit = lighting();
     addChild(root, ...BL.dressing.nodes(dressed, { glow: 1 }), createNode({ geometry: lit.frame }), createNode({ geometry: lit.glass, sightHidden: true }));
-    scene = build();
+    scene = yield* build(slice);
     scene.blockSky = ctx.pulse;
     scene.donationLink = donationRequest.url;
     showMode(scene);
+    yield* BL.buildTasks.pause(slice);
     hireCrew(scene);
     // Whoever walked in stays themselves: their Ooga stands on the balcony facing the core, under the visitor's
     // control. A page that opens here takes `character=` instead, as the island does, and otherwise the visitor's own
     // or assigned Ooga (`preferredCharacter`): there is no view without one.
+    yield* BL.buildTasks.pause(slice);
     const asked = ctx.from === null ? new URLSearchParams(location.search).get("character")?.trim().toLowerCase() : null;
     // Walked in through the island's shield, or the hangar door's from the hangar, the hall comes on under the last
     // frame of the place left, which dissolves away.
@@ -2025,6 +2043,7 @@
       for (const t of scene.tunnels) t.body.track(avatar.root, avatar.traits.height * 2, Math.max(avatar.headOpen.verts.length, avatar.headClosed.verts.length));
       if (scene.hangar) scene.hangar.phase.body.track(avatar.root, avatar.traits.height * 2, Math.max(avatar.headOpen.verts.length, avatar.headClosed.verts.length));
     }
+    yield* BL.buildTasks.pause(slice);
     unsubscribeAccount = BL.net.subscribe(accountChanged);
     // Other signed-in players in the hall, as the Oogas they drive.
     remotes = BL.remotePlayers.create({ root, crew: people, fx, unarmed: true });
@@ -2051,6 +2070,7 @@
     refreshBoards(scene);
     leaving = exitHeld = toHangar = hangarHeld = false;
     actPrompt = false;
+    yield* BL.buildTasks.pause(slice);
     greeter = BL.factoryGreeter.create({ parent: root, input, fx, feed,
       visitor: () => people && people.player === avatar ? avatar : null,
       demoRunning: () => feed.reading.contract === "obl.factory.demo.v1" || feed.reading.contract === null && !!shared.mock, coarse: COARSE, camera, quality: () => renderer.quality,
@@ -2058,6 +2078,7 @@
     // When Kortik shouts for Tess, she answers back if she is at work; where the hall has the Lightning Jet Hangar's
     // door, he shouts at his sister through it now and then, and she answers from behind it.
     // His board's sounds come from where he sits.
+    yield* BL.buildTasks.pause(slice);
     kortik = BL.kortik.create({ fx, onShout: () => greeter && greeter.retort(), onSound: (name, n) => hearAt(name, SPOTS.board, 1, n), onSis: FM.hangarEntry() ? sisAnswers : null });
     addChild(root, kortik.node);
     // Kortik himself takes pokes; his board frames itself and says what it is, as the stations do.
@@ -2660,7 +2681,7 @@
     // Voice zone: the Factory group, which its tunnel on the island shares (`factory`).
     voiceZone: "factory.hall",
     micKey: true,
-    id: "factory", prepare, buildSteps: () => FM.buildSteps(), warmSteps, enter, update, overlay, onDonation, onSeen, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry, allGeometry, hallGeometry,
+    id: "factory", prepare, buildSteps: () => FM.buildSteps(), warmSteps, enter, enterSteps, update, overlay, onDonation, onSeen, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry, allGeometry, hallGeometry,
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,
     // Diagnostics observe the existing detached owner without reading model caches.
     get retainedGeometry() { return world ? world.factoryKeep : null; },

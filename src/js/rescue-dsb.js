@@ -65,7 +65,13 @@
   // DSB Land's stray homes are the same on every visit: laid out on the first and kept for the page's life.
   let homes=null;
   // `groundAt`, `walkable` and `flyable` are the scene's own queries.
-  const attach=({root,crew,input,hud,fx,pilot,interiors,vacancies,land,groundAt,walkable,flyable,camera,renderer,world})=>{
+  const attach=options=>{
+    const steps=attachSteps(options,null);
+    let step;
+    do { step=steps.next(); } while(!step.done);
+    return step.value;
+  };
+  const attachSteps=function* ({root,crew,input,hud,fx,pilot,interiors,vacancies,land,groundAt,walkable,flyable,camera,renderer,world},slice){
     let reviewed=false;
     const store=load(),DOG={bodyRadius:.3},LEVEL=BL.dsbCoast.LEVEL;
     const dry=(x,z)=>!!interiors.active||land.groundAt(x,z)>LEVEL+.05;
@@ -74,7 +80,7 @@
     const standable=(x,y,z)=>dry(x,z)&&(!!interiors.active||y-land.groundAt(x,z)<.9)&&walkable(x,z,x,z,y,.6,DOG);
     const flyClear=(ax,az,bx,bz,y)=>(y>LEVEL+.25||land.groundAt(bx,bz)>LEVEL)&&flyable(ax,az,bx,bz,y,.6,DOG);
     const rescueDoor=vacancies.resolve(1).approach;
-    homes||=D.homesAcross({lanes:land.lanes,groundAt:(x,z)=>groundAt(x,z),clearAt:(x,y,z)=>land.groundAt(x,z)>LEVEL+.4&&clear(x-.5,z,x+.5,z,y)&&clear(x,z-.5,x,z+.5,y),count:D.STRAY_CAP,lane:96,radius:120,seed:5281,near:[rescueDoor.x,rescueDoor.z]});
+    if(!homes)homes=yield* D.homeSteps({lanes:land.lanes,groundAt:(x,z)=>groundAt(x,z),clearAt:(x,y,z)=>land.groundAt(x,z)>LEVEL+.4&&clear(x-.5,z,x+.5,z,y)&&clear(x,z-.5,x,z+.5,y),count:D.STRAY_CAP,lane:96,radius:120,seed:5281,near:[rescueDoor.x,rescueDoor.z]},slice);
     const room=()=>interiors.active?.room.id==="puppy-rescue"?interiors.active.room:null;
     // Debug alone lends a signed-out visitor the driven Ooga; signed-in ownership still takes precedence.
     const login=()=>{const me=BL.net.state.me;return me?accountKey(me):DEBUG?DEBUG_LOGIN:null;};
@@ -261,5 +267,5 @@
       // An adoption as the dialog's Adopt makes it, under the same rules.
       adopt:(breed=0,name="Rex")=>adopted({breed,name,stray:-1})}};
   };
-  BL.rescueDsb={attach,load,save,retireLegacyPoop,accountKey,KEY,SHARED_KEY,LOGINS,SIGN_IN};
+  BL.rescueDsb={attach,attachSteps,load,save,retireLegacyPoop,accountKey,KEY,SHARED_KEY,LOGINS,SIGN_IN};
 })();

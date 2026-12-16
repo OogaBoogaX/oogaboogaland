@@ -7,7 +7,7 @@ import { createContext, runInContext } from 'node:vm';
 
 const root = new URL('../', import.meta.url);
 const target = new URL('worker/src/rescue-routes.js', root);
-const modules = ['math', 'scene', 'compact-geometry', 'terrain', 'models', 'sign-glyphs', 'hub-models', 'dressing', 'dressing-mediterranean',
+const modules = ['math', 'scene', 'build-tasks', 'compact-geometry', 'terrain', 'models', 'sign-glyphs', 'hub-models', 'dressing', 'dressing-mediterranean',
   'dressing-chora', 'dressing-coastal', 'convex', 'solid-props', 'ooga-portal-models',
   'dsb-coast', 'dsb-geography', 'dsb-models', 'dsb-nature', 'dsb-exterior', 'dsb-enrichment',
   'dsb-town', 'dsb-atmosphere', 'dsb-olympus', 'farmer-models', 'dsb-vacancies', 'dsb-noderunner', 'dsb-collision'];
@@ -31,7 +31,7 @@ export async function routeSources() {
     lamps: section(scene, '  const LAMP_SPOTS=', '\n'),
     lampBuild: section(scene, '    const lampGeometry=', '    sampleDaylight();'),
     portara: section(scene, '    const portara=S.createNode', '    panel=document.getElementById'),
-    exterior: section(scene, '    nature=BL.dsbNature.create', '    waterInteraction=BL.dsbWaterInteraction.create'),
+    exterior: section(scene, '    nature=yield* BL.dsbNature.createSteps', '    waterInteraction=BL.dsbWaterInteraction.create'),
     collision: section(scene, '    collision=BL.dsbCollision.create', '\n'),
     ground: section(scene, '    const groundAt=', '    pilot=BL.pilot.create'),
     walk: section(scene, '    const walkable=', '    const flyable='),
@@ -51,7 +51,9 @@ export async function buildRescueTerrain(input = null) {
   const { sources, parts, fingerprint } = input || await routeSources();
   const context = createContext({ window: { location: { search: '' } }, URLSearchParams });
   for (const [name, source] of sources) runInContext(source, context, { filename: `${name}.js` });
-  const world = runInContext(`(() => {
+  // Run the scene's own resumable builders to completion with no scheduling deadline.
+  const steps = runInContext(`(function* () {
+    const slice=null;
     const BL=window.BL,S=BL.scene,root=S.createNode(),exterior=root;
     const land=BL.dsbGeography.build();S.addChild(root,land.root);S.removeChild(land.root,land.sea);
     const renderer={kind:"webgl2",quality:"high"},camera=S.createCamera(),ctx={renderer};
@@ -70,7 +72,7 @@ export async function buildRescueTerrain(input = null) {
     ${parts.walk}
     ${parts.homes}
     ${parts.capacity}
-    const D={homesAcross,STRAY_CAP};let homes=null;
+    const D={homeSteps,STRAY_CAP};let homes=null;
     ${parts.dog}
     ${parts.clear}
     ${parts.seed}
@@ -78,6 +80,9 @@ export async function buildRescueTerrain(input = null) {
       dispose:()=>{collision.dispose();vacancies.dispose();olympus.dispose();town.dispose();
         enrichment.dispose();detail.dispose();nature.dispose();noderunner.dispose();}};
   })()`, context, { filename: 'rescue-route-terrain.js' });
+  let step;
+  do { step = steps.next(); } while (!step.done);
+  const world = step.value;
   if (world.homes.length !== 900) throw Error('rescue routes: actual DSB homes did not fill 300 slots');
   return { ...world, fingerprint };
 }

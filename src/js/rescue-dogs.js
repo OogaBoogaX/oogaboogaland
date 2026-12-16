@@ -158,7 +158,13 @@
   // so the first n of them, the homes a tier fills, spread over the whole island, except that the NEAR_HOMES nearest
   // `near` (the rescue's doorstep) lead, so even the lowest tier's strays roam the rescue's quarter.
   const HOME_GAP = 3, NEAR_HOMES = 4;
-  const homesAcross = ({ lanes, groundAt, clearAt, count, lane, radius, seed, near }) => {
+  const homesAcross = options => {
+    const steps = homeSteps(options, null);
+    let step;
+    do { step = steps.next(); } while (!step.done);
+    return step.value;
+  };
+  const homeSteps = function* ({ lanes, groundAt, clearAt, count, lane, radius, seed, near }, slice) {
     const rand = BL.math.mulberry32(seed), out = new Float32Array(count * 3);
     let n = 0;
     const settle = (x, z) => {
@@ -179,10 +185,12 @@
       }
       const side = (rand() - 0.5) * 3;
       settle(x + nx * side, z + nz * side);
+      if (slice) yield* BL.buildTasks.pause(slice);
     }
     for (let tries = 0; n < count && tries < count * 200; tries++) {
       const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * radius;
       settle(Math.cos(a) * r, Math.sin(a) * r);
+      if (slice) yield* BL.buildTasks.pause(slice);
     }
     const order = Array.from({ length: n }, (_, i) => i);
     for (let i = n - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)), t = order[i]; order[i] = order[j]; order[j] = t; }
@@ -1499,5 +1507,5 @@
       sharedPile: owner => !disposed && sharedMode && owner?.kind === "poop" && owner.sharedPile > 0 ? owner.sharedPile : null,
       get shared() { return sharedMode; }, get sharedSource() { return sharedReceiver; }, get own() { return own >= 0 ? entries[own] : null; }, get changes() { return changes; } };
   };
-  BL.rescueDogs = { create, homesAcross, DOG_CAP, DRAWN_CAP, COMPANION_CAP, SHADOW_CAP, SHADOW_NEAR, POOP_CAP, FLY_PILES, FLY_SIDE, FLY_UP, STRAY_CAP, STRAY_TIER, DRAW, DRAWN, POOP_DRAW, POOPS_DRAWN, HOME_GAP, NEAR_HOMES, HUNGER_SECONDS, HUNGRY, STARVE_SECONDS, BREEDS, FACES, FACE_INK, CHORA, YARD, ROOM, hungerAfter, breedFor, nameFor, validateCompanions };
+  BL.rescueDogs = { create, homesAcross, homeSteps, DOG_CAP, DRAWN_CAP, COMPANION_CAP, SHADOW_CAP, SHADOW_NEAR, POOP_CAP, FLY_PILES, FLY_SIDE, FLY_UP, STRAY_CAP, STRAY_TIER, DRAW, DRAWN, POOP_DRAW, POOPS_DRAWN, HOME_GAP, NEAR_HOMES, HUNGER_SECONDS, HUNGRY, STARVE_SECONDS, BREEDS, FACES, FACE_INK, CHORA, YARD, ROOM, hungerAfter, breedFor, nameFor, validateCompanions };
 })();

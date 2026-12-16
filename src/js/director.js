@@ -40,7 +40,7 @@
   const HUB_CACHE = params.get("hubcache") || "auto";
   const MEMORY_REPORTED = Number.isFinite(DEVICE_MEMORY) && DEVICE_MEMORY > 0;
   const KEEP_HUB = HUB_CACHE === "keep" || HUB_CACHE !== "release" && (MEMORY_REPORTED ? DEVICE_MEMORY >= 8 : !COARSE);
-  // The island cache follows the same rule: a miss's fill runs a second island build in a Worker beside the page's, and
+  // The cache follows the same rule. A Worker and the page can both hold an island during construction, and
   // the cache is read only at boot, never for a released hub's rebuild. `?terrainworker=1` forces it, `=0` stops it.
   const TERRAIN_CACHE = params.get("terrainworker") === "1" || params.get("terrainworker") !== "0" && KEEP_HUB;
   const mark = (name) => performance.mark(`ooga:${name}`);
@@ -517,7 +517,7 @@
   // visit) enters in slices instead: the departed scene is gone, nothing updates, draws or takes a key, and the screen
   // holds black until the last slice, when `done` carries the transition on.
   // A first slice that finishes the enter (a kept hub resuming) completes in the same frame, as `enter` would.
-  const swapScenes = (next, place, done) => {
+  const swapScenes = (next, place, done, handoff = false) => {
     const leaving = active;
     wakeAudio();
     agentPlay.stop(true);
@@ -530,7 +530,7 @@
     if (DEBUG && left.targets) throw new Error(`${leaving.id}.leave left ${left.targets} input targets`);
     clearTweens();
     if (DEBUG && tweenCount()) throw new Error(`${tweenCount()} tweens survived clearTweens`);
-    if (!next.enterSteps) {
+    if (handoff || !next.enterSteps) {
       const t = transition;
       try { enter(next, place); }
       catch (error) { entryFailed(t, error); return false; }
@@ -564,8 +564,8 @@
   };
   const swap = (next, place, done) => {
     // Physical games keep their player and voice in the hall through both sides of the scene handoff.
-    const arcade = !next.enterSteps && active.voiceZone === "arcade.hall" && next.voiceZone === "arcade.hall";
-    return arcade ? window.BL.net.handoffBody(() => swapScenes(next, place, done)) : swapScenes(next, place, done);
+    const arcade = active.voiceZone === "arcade.hall" && next.voiceZone === "arcade.hall";
+    return arcade ? window.BL.net.handoffBody(() => swapScenes(next, place, done, true)) : swapScenes(next, place, done);
   };
   // Where a settled transition lands: its own scene, or where its preparation redirected it.
   const landing = (t) => t.redirect ? { next: scenes[t.redirect.scene], place: t.redirect.place ?? null } : { next: t.next, place: t.place };
@@ -1174,13 +1174,20 @@
     const constructionCPU = window.BL.buildTasks.cpu;
     let first = Object.hasOwn(scenes, sceneId) ? scenes[sceneId] : scenes[Object.keys(scenes)[0]], place = routed && routed.place;
     if (!DEBUG && BL.arcadeCabinets.get(first.id)) { place = `cabinet:${first.id}`; first = scenes.arcade; }
+    let terrainFill = null, terrainOptions;
     if (terrainController && ISLAND_FIRST) {
       try {
         const ready = window.BL.deferred.load("terrain-cache"); if (ready) await ready;
         const factory = first.id === "hub" && window.BL.caves.slots.find(slot => slot.status === "open" && slot.scene === "factory");
         const roofHole = factory ? { id: factory.id, ...window.BL.factoryModels.ROOF_TUBE } : null;
         const nook = first.id === "hub" ? first.libraryNook || null : null;
-        await window.BL.terrainCache.prepare({ seed: 1, roofHole, nook }, first.id, terrainController.signal);
+        terrainOptions = { seed: 1, roofHole, nook };
+        await BL.terrainCache.prepare(terrainOptions, first.id, terrainController.signal);
+        // On a cold hub visit the Worker can build the ground while this
+        // thread prepares the other islands, collision trees and costumes.
+        if (first === scenes.hub && ctx.renderer.kind === "webgl2" && BL.terrainCache.stats.lastSource === "miss") {
+          terrainFill = BL.terrainCache.fill(terrainController.signal)?.then(() => true, () => false);
+        }
       } catch { /* A rejected opt-in build uses the ordinary path unless this page was destroyed. */ }
       if (destroyed) { models.release(first.id, []); return; }
     }
@@ -1188,7 +1195,7 @@
     if (first === scenes.hub && first.landscapeSteps) {
       try {
         mark("landscape-start");
-        await BL.buildTasks.run(first.landscapeSteps(ctx), first.id, bootBuildController.signal);
+        await BL.buildTasks.run(first.landscapeSteps(ctx, !!terrainFill), first.id, bootBuildController.signal);
         mark("landscape-ready");
         builtLandscape = true;
       } catch (error) {
@@ -1221,6 +1228,19 @@
       try {
         const steps = window.BL.buildTasks.measure(() => models.withScope(first.id, () => first.buildSteps({ ...ctx, place, builtLandscape, signal: bootBuildController.signal })));
         await window.BL.buildTasks.run(steps, first.id, bootBuildController.signal);
+        if (terrainFill && first === scenes.hub) {
+          // Slow storage or a stalled Worker must not hold the curtain.
+          // A late fill is useful next time but cannot replace the live map.
+          let timer;
+          const stored = await Promise.race([terrainFill, new Promise(resolve => {
+            timer = setTimeout(() => resolve(false), 1100);
+          })]);
+          clearTimeout(timer);
+          if (stored && !destroyed) await BL.terrainCache.prepare(terrainOptions, first.id, terrainController.signal);
+          if (!BL.terrain.hasIsland(terrainOptions)) {
+            await BL.buildTasks.run(BL.terrain.islandSteps(terrainOptions), first.id, bootBuildController.signal);
+          }
+        }
       } catch (error) {
         models.release(first.id, []);
         if (destroyed) return;

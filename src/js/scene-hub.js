@@ -82,6 +82,7 @@
   const FINISH_FILL = [1, 0.86, 0.66];
   const DAY_STASH = { directStrength: 0, ambientFloor: 0, diffuseFloor: 0, torch: 0, lampFactor: 0, clear: new Float32Array(3), horizon: new Float32Array(3), zenith: new Float32Array(3), sky: new Float32Array(3), ground: new Float32Array(3), direct: new Float32Array(3) };
   const RENDER_OPTS = {
+    singlePassLighting: true,
     tightStaticBounds: true, trimPassInstances: true,
     clear: new Float32Array(3), horizon: new Float32Array(3), zenith: new Float32Array(3), sky: new Float32Array(3), ground: new Float32Array(3), sun: new Float32Array(3), direct: new Float32Array(3),
     light: { x: 0.55, y: 0.78, z: -0.25 }, sunDirection: { x: 0, y: 1, z: 0 }, moon: { x: 0, y: 1, z: 0 }, moonSun: { x: 0, y: -1, z: 0 }, celestialPole: { x: 0, y: Math.sin(20 * DEG), z: -Math.cos(20 * DEG) }, starMatrix: new Float32Array(9),
@@ -12100,11 +12101,11 @@
   // builds run here in slices behind the fade, not in the swap frame (seconds on a phone): the island, the Mempool
   // island's meshes, the rock guides' walls (BL.rockGuides.prepareSteps) and every Ooga's rig. What is left for enter
   // is placing the props, the crew and the outline registry. A kept hub skips it; boot takes the same sliced path.
-  const landscapeSteps = function* (ctx) {
+  const landscapeSteps = function* (ctx, buildingTerrain = false) {
     const factory = caves.slots.find(slot => slot.status === "open" && slot.scene === "factory");
     const options = { seed: SEED, roofHole: factory ? { id: factory.id, ...BL.factoryModels.ROOF_TUBE } : null, nook: LIBRARY };
     const slice = { until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 };
-    if (!terrain.hasIsland(options)) yield* terrain.islandSteps(options, slice);
+    if (!buildingTerrain && !terrain.hasIsland(options)) yield* terrain.islandSteps(options, slice);
     yield* poolModels.prepareSteps();
     // A WebGL2 boot leaves the walls for after its first paint (see ensureRockGuides).
     if (ctx.from || ctx.renderer.kind !== "webgl2") yield* BL.rockGuides.prepareSteps(terrain.island(options), slice);
@@ -12114,13 +12115,16 @@
       BL.solidProps.prepare(geometry);
     }
     if (BL.scenes.bifrost) yield* BL.bifrostIsle.prepareSteps();
-    // The gorillas' new body (clanker-body.js): its parts and first torso weld, a slice at a time, so making the companions
-    // builds only nodes; the other welds and the glyph form follow once the island is playable.
-    // (and the code form's parts and first weld too, whose single steps run longer than a frame: built here, behind the
-    // curtain, the rest of both forms' welds then make ready in idle time in short slices)
-    if (BL.clankerBody && BL.clankerBody.on) { yield* BL.clankerModel.prepareSteps("ape", slice, true); yield* BL.clankerModel.prepareSteps("code", slice, true);
-      // (and the lab's and B.C.A.'s outfit pieces, fitted as gorillas cross their veils: each longer than a frame)
-      if (BL.clankerDress) yield* BL.clankerDress.prepareSteps(slice); }
+    // The ordinary body and lab outfits can appear on frame one. Leave
+    // the alternate glyph form to clankerBody's existing idle builder on
+    // cold WebGL visits. A direct request still constructs it on demand.
+    if (BL.clankerBody && BL.clankerBody.on) {
+      yield* BL.clankerModel.prepareSteps("ape", slice, true);
+      if (ctx.from || ctx.renderer.kind !== "webgl2" || typeof requestIdleCallback !== "function") {
+        yield* BL.clankerModel.prepareSteps("code", slice, true);
+      }
+      if (BL.clankerDress) yield* BL.clankerDress.prepareSteps(slice);
+    }
     // Repo Island's rock, then its walked shells' collision trees, a task each.
     yield* BL.repoIslandModels.rockSteps.steps(slice);
     for (const geometry of [BL.repoIslandModels.rockSteps().soil, BL.repoIslandModels.bridge().stone]) {

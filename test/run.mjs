@@ -46058,15 +46058,19 @@ scene("raid", { query: "pos=0", opts: PHONE_SIZE, steps: [raidPhoneSecrets, phon
 
 // Focused component fixtures enter DSB directly with the selected Ooga.
 // The Bifrost entrance playthrough separately exercises the real travel windows.
+// A DSB re-entry can now span multiple construction tasks, including on an instant crossing.
+const dsbArrived = async b => {
+  if (!await untilPage(b, 'B.scene === "dsb" && !B.transitioning', 20000)) throw new Error("DSB arrival timed out");
+};
 const dsbEnter = async (b) => {
   await b.evaluate(`(() => {
-    const B = __ooga, scene = BL.scenes.dsb, enter = scene.enter, name = B.pilot.player?.traits.name;
-    scene.enter = (ctx) => { scene.enter = enter; ctx.world.pilot = name || null; enter(ctx); };
+    const B = __ooga, scene = BL.scenes.dsb, enter = scene.enterSteps, name = B.pilot.player?.traits.name;
+    scene.enterSteps = function* (ctx) { scene.enterSteps = enter; ctx.world.pilot = name || null; return yield* enter(ctx); };
     // Keep the selected actor controlled until the transition owns it. Letting
     // its hub AI run during the fade could fire or reload and mutate the
     // persistent ammunition that DSB is required to leave untouched.
-    B.go("dsb"); B.advance(0.6);
   })()`);
+  await tourGo(b, "dsb");
 };
 const dsbApproach = async (b, name) => {
   if (name !== "tv") throw Error("No current DSB landmark: " + name);
@@ -59627,6 +59631,9 @@ const terrainCacheChecks = async () => {
   await filling;
   const sent = miss.workers[0]?.sent, once = miss.cache.fill() === null;
   records.set(key, { key, build, cpu: 1200, used: 1, snapshot: {} });
+  const parallel = await miss.cache.prepare(options, "hub");
+  record("terrain cache: the same boot can restore a completed fill exactly once without another Worker",
+    parallel && miss.restored() === 1 && miss.cache.stats.credit === 1100 && miss.workers.length === 1 && miss.cache.fill() === null, JSON.stringify(miss.cache.stats));
   const hit = boot(records), restored = await hit.cache.prepare(options, "hub");
   const none = boot(new Map(), false), unavailable = await none.cache.prepare(options, "hub");
   const result = { missed, started, sent, stored: miss.cache.stats.stored, once, restored, credit: hit.cache.stats.credit, hitWorkers: hit.workers.length,
@@ -64677,6 +64684,7 @@ scene("dsb",{label:"SVRN checkpoint",query:"&view=svrn-door&weather=storm&time=1
   }
   const after=await snapshot();record("SVRN browser: three real door round trips preserve VAC 7 and bounded room/input/menu/audio resources",roundtrip&&JSON.stringify(base)===JSON.stringify(after),JSON.stringify({base,after}));
   await b.evaluate('__ooga.dsb.svrnMenu.open();window.__oldSvrn=__ooga.dsb.svrnMenu;window.__oldSvrnI=__ooga.dsb.interiors;__ooga.go("dsb",null,true);__ooga.advance(.05)');
+  await dsbArrived(b);
   record("SVRN browser: scene departure removes kiosk/menu handlers, cached room and audio context",await b.evaluate('__oldSvrn.stats.disposed&&!document.querySelector(".svrn-menu")&&__oldSvrnI.rooms.size===0&&__oldSvrnI.audio.stats.contexts===0&&BL.dsbMenuShell.count===0'));
 }}]});
 // Free Puppies Rescue at VAC 1, played with real keys and clicks: kept short so a session stays well inside its two minutes.
@@ -64728,6 +64736,7 @@ scene("dsb",{label:"rescue checkpoint",query:"&view=rescue-door&weather=clear&ti
   const after=await snapshot();
   record("Rescue browser: two more real door round trips keep the dog at its Ooga's side and the nodes, targets, rooms, dialog and dogs bounded",trips&&JSON.stringify(base)===JSON.stringify(after),JSON.stringify({base,after}));
   await b.evaluate('window.__oldRescue=__ooga.dsb.rescue.menu;__ooga.go("dsb",null,true);__ooga.advance(.05)');
+  await dsbArrived(b);
   record("Rescue browser: leaving DSB removes the adoption dialog and its handlers, and the next visit builds none until it is opened",await b.evaluate('__oldRescue.stats.disposed&&!document.querySelector(".rescue-menu")&&BL.dsbMenuShell.count===0'));
 }}]});
 // The care of a dog already adopted: a hungry one fed from the pile with a click, its poop scooped with another.
@@ -64895,6 +64904,7 @@ scene("dsb",{label:"wallets",query:"&view=wallets-door&weather=clear&time=1200",
     record(`Wallets browser: in ${room==="dsb-studio"?"the Studio":"Maxis"} a carried device goes along to a seat, rests on the lap without forcing the raised arms, and its blast soots the seated Ooga without a hop out of the seat`,sat===room&&lap.seated&&lap.state==="carried"&&lap.arms<1&&lap.lap&&blast.seated&&blast.hop<=0&&blast.soot&&blast.left===0,JSON.stringify({sat,lap,blast}));
   }
   await b.evaluate('window.__oldWallets=__ooga.dsb.walletsMenu;__ooga.go("dsb",null,true);__ooga.advance(.05)');
+  await dsbArrived(b);
   record("Wallets browser: leaving DSB removes the machine's dialog, its handlers and the old carry line, and leaves no device",await b.evaluate('__oldWallets.stats.disposed&&!document.querySelector(".wallets-menu")&&document.querySelectorAll(".wallet-carry").length===1&&BL.dsbMenuShell.count===0&&__ooga.dsb.wallets.stats().wallets===0'));
 }}]});
 // On a phone, in one session: the machine's two pictures and Take, then the carry line with its Throw button beside the sticks.
@@ -65011,10 +65021,12 @@ scene("dsb",{label:"shoreline checkpoint reentry",query:"&view=water-dry&weather
   const before=await b.evaluate('({nodes:__ooga.dsb.waterInteraction.group.children.length,records:__ooga.renderer.stats.records})');
   const visits=[];
   for(let i=0;i<2;i++){
-    const tunnel=await b.evaluate(`(()=>{window.__oldWater=__ooga.dsb.waterInteraction;window.__oldEntrance=__ooga.dsb.entrance;
+    const bifrost=await b.evaluate(`(()=>{window.__oldWater=__ooga.dsb.waterInteraction;window.__oldEntrance=__ooga.dsb.entrance;
       __ooga.go("bifrost",null,true);__shoreline.until(()=>__ooga.scene==="bifrost"&&!__ooga.transitioning,2);
-      const bifrost=__ooga.scene;__ooga.go("dsb",null,true);__shoreline.until(()=>__ooga.scene==="dsb"&&!__ooga.transitioning,2);
-      const D=__ooga.dsb;return {bifrost,phase:D.entrance?.phase,progress:D.entrance?.progress,exterior:D.exterior.visible,textures:__ooga.renderer.stats.waterTextures};})()`);
+      const from=__ooga.scene;__ooga.go("dsb",null,true);return from;})()`);
+    await dsbArrived(b);
+    const tunnel=await b.evaluate(`(()=>{const D=__ooga.dsb;return {phase:D.entrance?.phase,progress:D.entrance?.progress,exterior:D.exterior.visible,textures:__ooga.renderer.stats.waterTextures};})()`);
+    tunnel.bifrost=bifrost;
     await b.send("Input.dispatchKeyEvent",{type:"keyDown",key:"w",code:"KeyW"});
     // Walk the preserved tunnel with real input. Reduced-motion browsers use its normal direct
     // arrival; other browsers also wait through the flight. Never call entrance.skip().
@@ -65226,7 +65238,8 @@ const dsbRadioTvCorrection = { name:"dsb radio TV correction", why:"regression: 
   record("DSB radio correction: recovery returns to one live stream",await b.evaluate('__correction.audio.stats.mode==="live"&&__correction.audio.stats.fallbackLevel===0'));
   await b.evaluate('__ooga.go("bifrost",null,true);__ooga.advance(.05)');
   record("DSB radio correction: scene disposal stops stream, fallback and TV timers",await b.evaluate('__correction.audio.stats.disposed&&__correction.audio.stats.sources===0&&__correction.audio.stats.timers===0&&__correction.audio.stats.fallbackSources===0&&__correction.tv.stats.disposed&&__correction.tv.stats.timers===0&&__correction.tv.stats.requests===0'));
-  await b.evaluate('__ooga.go("dsb",null,true);__ooga.advance(.05)');await step();
+  await b.evaluate('__ooga.go("dsb",null,true);__ooga.advance(.05)');
+  await dsbArrived(b);await step();
   record("DSB radio correction: re-entry creates one fresh station",await b.evaluate('__ooga.dsb.noderunner.audio.stats.starts===1&&__ooga.dsb.noderunner.audio.stats.sources===1'));
   record("DSB radio correction: console remains clean",b.logs.length===0,b.logs.join(" | "));
 }};
@@ -65284,6 +65297,7 @@ const dsbHarborCheckpoint = { name:"dsb harbor checkpoint", why:"rule: normal wa
     await b.evaluate('__harborTest.old=__ooga.dsb.noderunner;__ooga.go("bifrost",null,true);__ooga.advance(.05)');
     const released=await b.evaluate('({disposed:__harborTest.old.audio.stats.disposed,sources:__harborTest.old.audio.stats.sources,attached:!!__harborTest.old.group.parent,solids:__harborTest.old.solids.stats.nodes})');
     await b.evaluate('__ooga.go("dsb",null,true);__ooga.advance(.05)');
+    await dsbArrived(b);
     await step();
     const fresh=await b.evaluate('({sources:__ooga.dsb.noderunner.audio?.stats.sources,starts:__ooga.dsb.noderunner.audio?.stats.starts})');
     record("DSB harbor: scene round trip "+(visit+1)+" stops the old station and creates only one new source",released.disposed&&released.sources===0&&!released.attached&&released.solids===0&&fresh.sources===1&&fresh.starts===1,JSON.stringify({released,fresh}));
@@ -65435,6 +65449,7 @@ const dsbInteriorCheckpoint = { name: "dsb interior checkpoint", why: "rule: a r
   const bounded=Object.keys(base).every(key=>key==="records"?end[key]<=base[key]:end[key]===base[key])&&listeners===listenersEnd;
   record("DSB interior: ten complete door cycles retain bounded nodes, geometry, handlers and audio sources",bounded,JSON.stringify({cycles,base,end,listeners,listenersEnd,...(bounded?{}:{geometry:gpuGeometryDelta(initial.geometry,final.geometry)})}));
   await b.evaluate('window.__interiorCheck.old=__ooga.dsb.interiors;__ooga.go("dsb",null,true);__ooga.advance(.05)');
+  await dsbArrived(b);
   const clean=await b.evaluate('({rooms:__interiorCheck.old.rooms.size,audio:__interiorCheck.old.audio.stats.contexts,fresh:__ooga.dsb.interiors.rooms.size,visible:__ooga.dsb.exterior.visible})');
   record("DSB interior: scene departure releases the room and its AudioContext",clean.rooms===0&&clean.audio===0&&clean.fresh===0&&clean.visible,JSON.stringify(clean));
   await b.evaluate('delete window.__interiorCheck');
@@ -65558,6 +65573,7 @@ const dsbNatureCheckpoint = { name: "dsb nature checkpoint", why: "rule: terrain
   record("DSB nature: low tier retains trees, reduces detail and shares storm wind",r.tiers.high.visible>r.tiers.medium.visible&&r.tiers.medium.visible>r.tiers.low.visible&&r.tiers.low.trees>40&&r.tiers.low.gulls===0&&r.windy,JSON.stringify(r));
   for(let visit=0;visit<2;visit++) {
     await b.evaluate('__ooga.go("dsb",null,true);__ooga.advance(.05)');
+    await dsbArrived(b);
     const state=await b.evaluate(`(()=>{const p=window.__natureCheck,n=__ooga.dsb.nature;return {same:(v=>{const m=new Set();return JSON.stringify(v,(k,x)=>x&&typeof x==="object"?m.has(x)?"[cycle]":(m.add(x),x):x)})(n.placements)===p.signature,cleared:p.oldRoot.children.length===0&&p.old.group.children.length===0,fields:n.group.children.length,total:n.stats.total,textures:__ooga.renderer.stats.waterTextures};})()`);
     record(`DSB nature: visit ${visit+2} preserves seeded layout and releases old scene`,state.same&&state.cleared&&state.fields===11&&state.total>1000&&state.textures===2,JSON.stringify(state));
     const detail=await b.evaluate('({same:(v=>{const m=new Set();return JSON.stringify(v,(k,x)=>x&&typeof x==="object"?m.has(x)?"[cycle]":(m.add(x),x):x)})(__ooga.dsb.detail.placements)===__exteriorCheck.signature,cleared:__exteriorCheck.old.group.children.length===0})');
@@ -65625,6 +65641,7 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
   record("Studio: repeated cycles retain one listener set",await listeners()===startListeners);
   const seats=await b.evaluate(`(()=>{const B=__ooga,R=B.dsb.interiors.rooms.get("dsb-studio");return R.seats.every(s=>!s.sitter);})()`);record("Studio: every seat releases occupancy",seats);
   await b.evaluate('__ooga.go("bifrost",null,true);__ooga.advance(.05);__ooga.go("dsb",null,true);__ooga.advance(.05)');
+  await dsbArrived(b);
   const fresh=await b.evaluate('({rooms:__ooga.dsb.interiors.rooms.size,seat:!!__ooga.dsb.avatar.camp.seat})');
   record("Studio: leaving DSB and reentering starts with no room built and no seat held",fresh.rooms===0&&!fresh.seat,JSON.stringify(fresh));
 }};
@@ -65768,6 +65785,7 @@ const dsbIntegrationCheckpoint={name:"dsb integration checkpoint",why:"contract:
   const returned=await resumeCanvas();
   record("DSB integration: the same canvas focus handoff restores WASD after returning to Bifrost",returned.focused&&returned.keys==='[[0,1],[-1,0],[0,-1],[1,0]]',JSON.stringify(returned));
   await b.evaluate('__ooga.go("dsb");__ooga.advance(.6,.3)');
+  await dsbArrived(b);
   record("DSB integration: outbound Bifrost journey uses special tunnel without island voice",await b.evaluate('__ooga.dsb.entrance.phase==="tunnel"&&BL.net.state.zone==="dsb-transit"&&document.getElementById("sheet").dataset.open==="true"&&BL.outdoorScope.state.scope===null&&BL.outdoorScope.state.reason==="transit"'));
   await b.evaluate('__ooga.dsb.entrance.skip();__ooga.advance(.1,.1)');
   record("DSB integration: arrival restores exterior and rectangular membrane",await b.evaluate('BL.net.state.zone==="dsb-outside"&&__ooga.dsb.gate.horizon.geometry.portalRect&&BL.outdoorScope.state.scope==="dsb"'));

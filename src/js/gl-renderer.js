@@ -6508,7 +6508,14 @@ void main() {
       pictureFog = !!fog && opts.pictureFog === true; pictureFogColor = fogColor; pictureFogA = fogA; pictureFogB = fogB;
       if (fogVeil > 0) for (let i = 0; i < 3; i++) veiledClear[i] = clearOpt[i] + (fog[i] - clearOpt[i]) * fogVeil;
       const clear = fogVeil > 0 ? veiledClear : clearOpt;
-      if(projection || opts.tiledLighting)programs=projectedPrograms(programs,rigMode);
+      // A scene with many overlapping painted layers can opt in even on
+      // tile GPUs. Preserve the debug override and rig exclusions.
+      const prepass = depthPrepassEnabled(settings, tileBased, prepassOverride, rigMode, opts.heavyOverdraw);
+      // The fast opaque shader has its own vertex path. Leave the hub and
+      // Factory on matching vertex programs wherever depth is drawn first.
+      const useTiles = opts.tiledLighting === true || (opts.singlePassLighting === true &&
+        !prepass && !rigMode && !opts.viewRoots && !(matrix && matrix.active > 0));
+      if (projection || useTiles) programs = projectedPrograms(programs, rigMode);
       // `windTime` holds the sway where it stands (seconds; a scene's GAME MODE); otherwise the wind runs on the clock.
       const windTime = Number.isFinite(opts.windTime) ? opts.windTime : performance.now() * 0.001 % 3600;
       gl.useProgram(programs.plain.prog);
@@ -6597,7 +6604,7 @@ void main() {
       shadowFrame++;
       crowdEnabled = opts.crowdBatches === true && !rigMode;
       stableCasters=opts.stableShadowCasters===true;
-      tiledLighting = opts.tiledLighting === true && programs.projectionReady;
+      tiledLighting = useTiles && programs.projectionReady;
       tightStaticBounds=opts.tightStaticBounds===true;
       trimPassInstances = opts.trimPassInstances === true;
       fogCull = opts.fogCull === true && fog && fogFar > fogNear && !projection ? fogFar : Infinity;
@@ -7100,9 +7107,6 @@ void main() {
       // Depth first, then the opaque pass shades under EQUAL with depth writes off: the same vertex shader, invariant,
       // so the depths match, and with no write a shader that may discard keeps the early depth test (written, the
       // driver tests late and shades every hidden fragment). Each pixel is shaded once. Rigs keep their own programs.
-      // A scene with many overlapping painted layers can opt in even on
-      // tile GPUs. Preserve the debug override and rig exclusions.
-      const prepass = depthPrepassEnabled(settings, tileBased, prepassOverride, rigMode, opts.heavyOverdraw);
       if (prepass) {
         // A projected or tiled room shades its plain faces with its own vertex shader (roomVS, and the joined crowd
         // path), so the pre-pass draws those faces with it as well (plainDepth) and the rest as before.
@@ -7357,6 +7361,21 @@ void main() {
       records.delete(geometry);
       if (!records.size) destroyInstanceStream();
     };
+    const prepareGeometrySteps = function* (geometry, slice, crowd = crowdEnabled) {
+      if (lost || !pollPrograms() || records.has(geometry)) return;
+      let upload = null;
+      if (slice && !geometry.dynamic && !geometry.meshRig && geometry.faces.length >= 1024) {
+        upload = yield* meshSteps(geometry, null, false, slice);
+        yield* BL.buildTasks.pause(slice);
+        if (lost || !pollPrograms()) return;
+      }
+      // The previous frame may belong to another scene. Change the batch
+      // setting only for the synchronous upload, never across a yield.
+      const previous = crowdEnabled;
+      crowdEnabled = crowd;
+      try { recordFor(geometry, upload); }
+      finally { crowdEnabled = previous; }
+    };
     init();
     return {
       kind: "webgl2",
@@ -7383,20 +7402,13 @@ void main() {
         }
         return true;
       },
-      prepareGeometrySteps: function* (geometry, slice) {
-        if (lost || !pollPrograms() || records.has(geometry)) return;
-        if (!slice || geometry.dynamic || geometry.meshRig || geometry.faces.length < 1024) {
-          recordFor(geometry);
-          return;
-        }
-        const upload = yield* meshSteps(geometry, null, false, slice);
-        yield* BL.buildTasks.pause(slice);
-        if (!lost && pollPrograms()) recordFor(geometry, upload);
-      },
+      prepareGeometrySteps,
       // A scene entering in slices (a released hub's return) builds here, a slice at a time, the meshes its first frame
       // would otherwise build all at once: every shown node's own mesh (with each of a foliage mesh's levels of detail,
       // since its frame picks one by distance) and, as the frame does, a rig's parts when rigs are drawn and its rig when not.
       prepareSteps: function* (root, rigs, slice, crowd = false) {
+        // Share the deadline with the face loops of large static meshes.
+        slice.budget = BL.buildTasks.SLICE_MS / 2;
         const stack = [root];
         while (stack.length) {
           const node = stack.pop();
@@ -7408,23 +7420,13 @@ void main() {
           const small = g.smallDetail?.owner === g ? g.smallDetail.small : null;
           if (records.has(g) && (!small || records.has(small)) && (!lods || records.has(lods.medium) && records.has(lods.far))) continue;
           if (lost || !pollPrograms()) return;
-          // Preparation precedes the first render, so the last frame's crowd
-          // setting can still belong to a different scene.
-          const previous = crowdEnabled;
-          crowdEnabled = crowd && !rigs;
-          try {
-            recordFor(g);
-            if (small) recordFor(small);
-          } finally { crowdEnabled = previous; }
+          yield* prepareGeometrySteps(g, slice, crowd && !rigs);
+          if (small) yield* prepareGeometrySteps(small, slice, crowd && !rigs);
           if (lods) {
-            // A large canopy and its two variants can each exhaust a slice.
-            if (performance.now() >= slice.until) { yield; slice.until = performance.now() + BL.buildTasks.SLICE_MS / 2; }
-            recordFor(lods.medium);
-            if (performance.now() >= slice.until) { yield; slice.until = performance.now() + BL.buildTasks.SLICE_MS / 2; }
-            recordFor(lods.far);
+            yield* prepareGeometrySteps(lods.medium, slice, crowd && !rigs);
+            yield* prepareGeometrySteps(lods.far, slice, crowd && !rigs);
           }
-          // Half a construction slice: one large mesh can take as long again.
-          if (performance.now() >= slice.until) { yield; slice.until = performance.now() + BL.buildTasks.SLICE_MS / 2; }
+          yield* BL.buildTasks.pause(slice);
         }
       },
       createRig: createRendererRig,
