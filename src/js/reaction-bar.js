@@ -380,13 +380,21 @@
           b.type = "button"; b.className = "reaction-choice"; b.dataset.e = emoji; b.title = name; b.setAttribute("aria-label", name);
           P.show(b, emoji);
           set.append(b);
-          const item = { b, emoji, words: ` ${name.toLowerCase()} ${P.custom(emoji) ? `ooga ${emoji.slice(5)}` : keywords[emoji] || ""}`.replace(/[^a-z0-9#*]+/g, " ") };
+          const item = { b, emoji, name: name.toLowerCase(), words: ` ${name.toLowerCase()} ${P.custom(emoji) ? `ooga ${emoji.slice(5)}` : keywords[emoji] || ""}`.replace(/[^a-z0-9#*]+/g, " ") };
           all.push(item); items.push(item);
           if (light) toneable.push(item);
         }
         grid.append(heading, set);
         sections.push({ heading, set, items, jump });
       });
+      if (!BL.emojiKeywords && BL.deferred) {
+        BL.deferred.load("emoji-keywords")?.then(() => {
+          const kw = BL.emojiKeywords;
+          if (!kw) return;
+          for (const item of all) item.words = ` ${item.name} ${P.custom(item.emoji) ? `ooga ${item.emoji.slice(5)}` : kw[item.emoji] || ""}`.replace(/[^a-z0-9#*]+/g, " ");
+          if (search.value) search.dispatchEvent(new Event("input"));
+        }, () => {});
+      }
       foot.className = "reaction-picker-foot";
       reset.type = "button"; reset.className = "link reaction-picker-reset"; reset.textContent = "Reset to defaults";
       foot.append(reset);

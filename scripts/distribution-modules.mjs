@@ -13,7 +13,7 @@ import { basename, join } from "node:path";
 import { stageHuntTrack } from "./distribution-audio.mjs";
 
 const hash = (text, encoding) => createHash("sha256").update(text, "utf8").digest(encoding);
-export function externalizeModules(html, out, deferred, block, terrainWorker = null, transform = (src, text) => text, inline = [], micFilter = null, keepGeometry = null, hiddenClock = null, pack = (text) => text) {
+export function externalizeModules(html, out, deferred, block, terrainWorker = null, transform = (src, text) => text, inline = [], micFilter = null, keepGeometry = null, hiddenClock = null, pack = (text) => text, deferredStyles = null) {
   const script = html.match(/<script>([\s\S]*?)<\/script>/);
   if (!script) throw new Error("distribution: no inline script");
   const oldPolicy = `script-src 'sha256-${hash(script[1], "base64")}'`;
@@ -71,12 +71,37 @@ export function externalizeModules(html, out, deferred, block, terrainWorker = n
     if (body.split(text).length !== 2) throw new Error(`distribution: ${src} is not in the page exactly once`);
     body = body.split(text).join(transform(src, text));
   }
+  const namedStyles = {};
+  if (deferredStyles && deferredStyles.size) {
+    const style = html.match(/<style>([\s\S]*?)<\/style>/);
+    if (!style) throw new Error("distribution: no inline style");
+    const oldStylePolicy = `style-src 'sha256-${hash(style[1], "base64")}'`;
+    if (html.split(oldStylePolicy).length !== 2) throw new Error("distribution: style hash not found");
+    let cssBody = style[1];
+    mkdirSync(join(out, "css"), { recursive: true });
+    for (const [group, paths] of deferredStyles) {
+      const chunks = [];
+      for (const p of paths) {
+        const startMark = `/* ---- ${p} ---- */\n`, endMark = `\n/* ---- /${p} ---- */`;
+        const s = cssBody.indexOf(startMark), e = s >= 0 ? cssBody.indexOf(endMark, s + startMark.length) : -1;
+        if (s < 0 || e < 0) throw new Error(`distribution: stylesheet ${p} not found in page`);
+        chunks.push(cssBody.slice(s + startMark.length, e));
+        cssBody = cssBody.slice(0, s) + cssBody.slice(e + endMark.length);
+      }
+      const packedCss = pack(chunks.join("\n\n"), "css"), cssName = `${group}-${hash(packedCss, "hex").slice(0, 16)}.css`;
+      writeFileSync(join(out, "css", cssName), packedCss);
+      namedStyles[group] = `/css/${cssName}`;
+    }
+    html = html.replace(style[0], () => `<style>${cssBody}</style>`)
+      .replace(oldStylePolicy, `style-src 'self' 'sha256-${hash(cssBody, "base64")}'`);
+  }
   const worker = terrainWorker ? `window.BL.terrainWorker = ${JSON.stringify(terrainWorker)};\n` : "";
   const filter = micFilter ? `window.BL.micFilter = ${JSON.stringify(micFilter)};\n` : "";
   // Valhodl's baked geometry (scripts/distribution-keep.mjs), which src/js/keep-snapshot.js fetches as the land is entered.
   const keep = keepGeometry ? `window.BL.keepGeometry = ${JSON.stringify(keepGeometry)};\n` : "";
   const clock = hiddenClock ? `window.BL.hiddenClock = ${JSON.stringify(hiddenClock)};\n` : "";
-  const updated = `\nwindow.BL = window.BL || {};\nwindow.BL.deferredScripts = ${JSON.stringify(named)};\n${worker}${filter}${keep}${clock}${body.replace(/^\n/, "")}`;
+  const stylesVar = Object.keys(namedStyles).length ? `window.BL.deferredStyles = ${JSON.stringify(namedStyles)};\n` : "";
+  const updated = `\nwindow.BL = window.BL || {};\nwindow.BL.deferredScripts = ${JSON.stringify(named)};\n${stylesVar}${worker}${filter}${keep}${clock}${body.replace(/^\n/, "")}`;
   return html.replace(script[0], () => `<script>${updated}</script>`)
     .replace(oldPolicy, `script-src 'self' 'sha256-${hash(updated, "base64")}'`);
 }
@@ -93,7 +118,8 @@ export function externalizeModules(html, out, deferred, block, terrainWorker = n
 export function externalizePage(html, out, block, data = [], pack = (text) => text) {
   const script = html.match(/<script>([\s\S]*?)<\/script>/), style = html.match(/<style>([\s\S]*?)<\/style>/);
   if (!script || !style) throw new Error("distribution: expected one inline script and one inline style");
-  const scriptHash = ` 'sha256-${hash(script[1], "base64")}'`, stylePolicy = `style-src 'sha256-${hash(style[1], "base64")}'`;
+  const scriptHash = ` 'sha256-${hash(script[1], "base64")}'`, styleHash = ` 'sha256-${hash(style[1], "base64")}'`;
+  const stylePolicy = html.includes(`style-src 'self'${styleHash}`) ? `style-src 'self'${styleHash}` : `style-src${styleHash}`;
   if (html.split(scriptHash).length !== 2 || !html.includes(`script-src 'self'${scriptHash}`) || html.split(stylePolicy).length !== 2) throw new Error("distribution: page hashes not found");
   // A deferred script runs after the whole page is parsed, so a script after this one would run before it.
   if (html.slice(script.index + script[0].length).includes("<script")) throw new Error("distribution: a script follows the page's own");
@@ -108,7 +134,24 @@ export function externalizePage(html, out, block, data = [], pack = (text) => te
     const text = block(src);
     if (body.split(text).length !== 2) throw new Error(`distribution: ${src} is not in the page exactly once`);
     body = body.split(text).join("");
-    return `<script defer src="${write("js", basename(src, ".js"), `${text}\n`)}"></script>`;
+    let outText = `${text}\n`;
+    if (src === "js/jumbotron-data.js") {
+      const m = outText.match(/BL\.jumbotronData\s*=\s*(\{[\s\S]*\});/);
+      if (m) {
+        try {
+          const parsed = JSON.parse(m[1]);
+          if (Array.isArray(parsed.recent) && parsed.recent.length > 0) {
+            const recentJson = JSON.stringify(parsed.recent);
+            mkdirSync(join(out, "art"), { recursive: true });
+            const recentFile = `jumbotron-recent-${hash(recentJson, "hex").slice(0, 16)}.json`;
+            writeFileSync(join(out, "art", recentFile), recentJson);
+            parsed.recent = [];
+            outText = outText.replace(m[0], () => `BL.jumbotronData = ${JSON.stringify(parsed)};\n  BL.jumbotronRecentUrl = ${JSON.stringify(`/art/${recentFile}`)};`);
+          }
+        } catch { /* Keep inline if fixture is non-JSON. */ }
+      }
+    }
+    return `<script defer src="${write("js", basename(src, ".js"), outText)}"></script>`;
   });
   tags.push(`<script defer src="${write("js", "main", body)}"></script>`);
   const sheet = write("css", "style", style[1]);
@@ -140,4 +183,17 @@ export function externalizePictures(src, text, out) {
   });
   if (!count) throw new Error(`distribution: ${src} carries no pictures`);
   return updated;
+}
+
+export function externalizeBakedCharacters(text, out) {
+  mkdirSync(join(out, "art"), { recursive: true });
+  return text.replace(/window\.BL\.characters\.publish\(window\.BL\.characterBaked\.entry\((\{[\s\S]*?\}), "([a-f0-9]{64})"\)\);/g, (whole, json, digest) => {
+    let parsed;
+    try { parsed = JSON.parse(json); } catch { return whole; }
+    const handle = parsed?.character?.handle;
+    if (!handle || !/^[A-Za-z0-9-]+$/.test(handle)) return whole;
+    const file = `baked-${handle}-${digest.slice(0, 16)}.json`;
+    writeFileSync(join(out, "art", file), json);
+    return `window.BL.characterBaked.publishDeferred(${JSON.stringify(handle)}, ${JSON.stringify(`/art/${file}`)}, ${JSON.stringify(digest)});`;
+  });
 }

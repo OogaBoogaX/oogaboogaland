@@ -51,9 +51,11 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     `/api/characters/published/<digest>` path stays for tabs that were already open. The room's
     `charactersPublished` tells every live page of a change.
 - `src/js/character-live.js`: a page whose Worker reads repositories reads the list once and the room's notices after,
-  fetches a revision it lacks by digest, checks it with the same validator and puts it in the registry. The page's
-  built copy carries its digest, so a page built from the published file fetches nothing. The visitor's own Ooga and
-  every other player's are rebuilt in place on their next equipment pass when the new build has the same shape (new
+  fetches a revision it lacks by digest, checks it with the same validator and puts it in the registry. A portable
+  single-file build embeds its baked looks. A hosted build starts with the coded look and loads the baked copy from
+  its own `/art/` directory; its digest is recorded only when applied. An already shown Ooga takes the new look even
+  if no live service has started. The visitor's own Ooga and every other player's are rebuilt in place on their next
+  equipment pass when the new build has the same shape (new
   meshes, colours or proportions, including an existing pet's mesh even while it follows its Ooga separately);
   a revision that adds or removes parts (a hat drawn on, a pet) is built anew where
   each body stands, the visitor's own Ooga, its NPC copies and other players' copies alike, in the same frame and with

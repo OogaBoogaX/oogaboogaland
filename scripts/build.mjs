@@ -38,10 +38,15 @@ if (!touchTag.test(html)) throw new Error("index.html: apple-touch-icon link not
 html = html.replace(touchTag, () => `<link rel="apple-touch-icon" sizes="180x180" href="data:image/png;base64,${readFileSync(join(root, "src", "apple-touch-icon.png")).toString("base64")}">`);
 
 // The stylesheets join in link order (native.css, the look the Ooga Chat app shares, then style.css) into one block.
-const cssTag = /^[ \t]*<link rel="stylesheet" href="([^"]+)">\r?\n/gm;
-const sheets = [...html.matchAll(cssTag)].map((m) => m[1]);
-if (!sheets.length) throw new Error("index.html: stylesheet link not found");
-const styles = sheets.map((path) => read(path).trim().replace(/\r\n/g, "\n")).join("\n\n");
+const cssTag = /^[ \t]*<link rel="stylesheet" href="([^"]+)"(?: data-defer="([a-z-]+)")?>\r?\n/gm;
+const sheetTags = [...html.matchAll(cssTag)];
+if (!sheetTags.length) throw new Error("index.html: stylesheet link not found");
+export const deferredStyles = new Map();
+for (const [, href, group] of sheetTags) if (group) deferredStyles.set(group, [...(deferredStyles.get(group) || []), href]);
+const styles = sheetTags.map(([, path, group]) => {
+  const text = read(path).trim().replace(/\r\n/g, "\n");
+  return group ? `/* ---- ${path} ---- */\n${text}\n/* ---- /${path} ---- */` : text;
+}).join("\n\n");
 const css = standalone ? pack(styles, "css") : styles;
 let firstSheet = true;
 html = html.replace(cssTag, (tag) => {

@@ -7,7 +7,7 @@
   const { JET_SPEED, JET_RISE, JET_FUEL_SECONDS, JET_MOVE_SECONDS } = crewMod;
   const { DROP_HEIGHT } = pileMod;
   const params = new URLSearchParams(location.search);
-  const LAZY_BEDDING = params.get("lazyhub") === "1";
+  const LAZY_BEDDING = params.get("lazyhub") !== "0";
   const SEED = 1;
   const DEG = Math.PI / 180;
   const COARSE = window.matchMedia("(pointer: coarse)").matches;
@@ -83,6 +83,7 @@
   const DAY_STASH = { directStrength: 0, ambientFloor: 0, diffuseFloor: 0, torch: 0, lampFactor: 0, clear: new Float32Array(3), horizon: new Float32Array(3), zenith: new Float32Array(3), sky: new Float32Array(3), ground: new Float32Array(3), direct: new Float32Array(3) };
   const RENDER_OPTS = {
     singlePassLighting: true,
+    crowdBatches: true,
     tightStaticBounds: true, trimPassInstances: true,
     clear: new Float32Array(3), horizon: new Float32Array(3), zenith: new Float32Array(3), sky: new Float32Array(3), ground: new Float32Array(3), sun: new Float32Array(3), direct: new Float32Array(3),
     light: { x: 0.55, y: 0.78, z: -0.25 }, sunDirection: { x: 0, y: 1, z: 0 }, moon: { x: 0, y: 1, z: 0 }, moonSun: { x: 0, y: -1, z: 0 }, celestialPole: { x: 0, y: Math.sin(20 * DEG), z: -Math.cos(20 * DEG) }, starMatrix: new Float32Array(9),
@@ -4358,8 +4359,20 @@
     // A passive NPC Clanker is never a step: players and Oogas pass through it.
     return !entry.nonInteractive && entry.active && entry.root.position.y <= y + STEP_MAX + 1e-7;
   };
+  const hasInteractiveClanker = () => {
+    if (typeof clankers === "undefined" || !clankers) return true;
+    if (clankers.player && !clankers.player.nonInteractive) return true;
+    for (let i = 0; i < clankers.list.length; i++) {
+      const entry = clankers.list[i];
+      if (!entry.nonInteractive && entry.active && entry.root.visible) return true;
+    }
+    return false;
+  };
+  const syncClankerMeshes = () => {
+    if (clankerMeshes && clankers && hasInteractiveClanker()) clankerMeshes.sync();
+  };
   const characterClankerSupportAt = (x, z, y, rise, actor) => {
-    if (!clankerMeshes || actor?.nonInteractive) return -Infinity;
+    if (!clankerMeshes || actor?.nonInteractive || !hasInteractiveClanker()) return -Infinity;
     // Grounded Oogas walk over the live mesh without a body/side barrier.
     // Airborne Oogas still land only on surfaces below their world feet.
     const step = actor && actor.hop === 0 && actor.hopV <= 0 && !actor.ladder?.plane
@@ -8771,6 +8784,7 @@
   const updateLazyBedding = () => {
     if (!LAZY_BEDDING || lazyBedJob || !headquarters) return;
     const p = pilot.player ? pilot.player.root.position : camera.position;
+    if (p.y > -0.5 && camera.position.y > -0.5) return;
     let selected = null, distance = 18 * 18;
     for (const item of headquarters.lazyBeds) {
       if (item.ready || item.failed) continue;
@@ -9022,7 +9036,7 @@
     if (debugSelectedGorilla && (!debugSelectedGorilla.active || !debugSelectedGorilla.root.visible || !DEBUG_GORILLA_RAGE && pilot.player || clankerPlay.active
       || DEBUG_GORILLA_RAGE && !debugSelectedGorilla.rage.debug)) selectDebugGorilla(null);
     updateLabEquipment(dt);
-    clankerMeshes.sync();
+    syncClankerMeshes();
     if (gameMode) updateClankerEffects(dt);
     if (timechainIsland && !copyOn) {
       if (!gameMode) timechainIsland.site.turn((elapsed % TIMECHAIN_OUTER_PERIOD) * Math.PI * 2 / TIMECHAIN_OUTER_PERIOD);
@@ -11788,17 +11802,24 @@
     }
     if (player) {
       const p = player.root.position, aspect = renderer.size.width / Math.max(1, renderer.size.height);
-      const objects = uiGuideObjects || collectViewObjects();
       exteriorRamp = !closeWanted && closeMix < 1 && exteriorRampGuides(player);
       const viewEligible = !closeWanted && closeMix < 1;
-      // On the Mempool island only the walker's own rim is drawn through its rock: the whole island is one owner
-      // in the outline registry, crowns and all, and the full pass over it is not paid for there.
-      // Nor is a rim drawn from an eye inside this rock, which sees the walker through its own undrawn back faces.
-      const actorVisible = viewEligible && (cutawayPool ? mempoolIsland.solidAt(camera.position.x, camera.position.y, camera.position.z) || objectGuides.actorVisible(player, poolSeam())
-        : objectGuides.actorVisible(player, guideSegmentClear));
+      const bananaEnabled = bananaCover.state.cameraInPile;
+      let objects = uiGuideObjects || null, actorVisible;
+      if (!objects && viewEligible && !cutawayPool && !touchesRock && !exteriorRamp && !bananaEnabled
+        && sightGuides.state.retainedCount === 0 && objectGuides.quickActorVisible(player, camera, aspect, guideSegmentClear)) {
+        actorVisible = true;
+        objects = objectGuides.result;
+      } else {
+        if (!objects) objects = collectViewObjects();
+        // On the Mempool island only the walker's own rim is drawn through its rock: the whole island is one owner
+        // in the outline registry, crowns and all, and the full pass over it is not paid for there.
+        // Nor is a rim drawn from an eye inside this rock, which sees the walker through its own undrawn back faces.
+        actorVisible = viewEligible && (cutawayPool ? mempoolIsland.solidAt(camera.position.x, camera.position.y, camera.position.z) || objectGuides.actorVisible(player, poolSeam())
+          : objectGuides.actorVisible(player, guideSegmentClear));
+      }
       const rockSection = viewEligible && !cutawayPool && touchesRock && actorVisible && !exteriorRamp;
       const objectsEnabled = viewEligible && !cutawayPool && (exteriorRamp || rockSection || !actorVisible);
-      const bananaEnabled = bananaCover.state.cameraInPile;
       if (objects.idleBake && viewEligible && !cutawayPool && !objectsEnabled && !bananaEnabled && !outlineIdle && typeof requestIdleCallback === "function") {
         outlineIdle = requestIdleCallback(warmOutline);
       }
@@ -12078,7 +12099,7 @@
     else if (returningCharacter) navigate(routedPlace || (ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" ? ctx.from : ctx.from === "timechain" ? "timechain" : ctx.from === "cleanroom" ? "lab" : "pile"), false, false);
     else navigate(routedPlace || (ctx.from === "bifrost" ? "bifrost" : "pile"), false, false);
     if (donate) hud.openFeed();
-    clankers.sync(); clankerMeshes.sync();
+    clankers.sync(); syncClankerMeshes();
     for (let i = 0; i < crew.list.length; i++) crew.refreshRosterRow(crew.list[i]);
     hud.setStats(game.state); pile.syncPile(true);
     stateTimer = window.setInterval(() => { crew.refreshStates(); fx.trimPool(); }, 6e4);
@@ -13218,7 +13239,7 @@
       grantJetpack(pilot.player, preloadedJetpackWear);
     }
     clankers.sync();
-    clankerMeshes.sync();
+    syncClankerMeshes();
     stateTimer = window.setInterval(() => {
       crew.refreshStates();
       fx.trimPool();

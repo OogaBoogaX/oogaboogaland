@@ -59,7 +59,7 @@
     atmosphere?.lights(renderOpts);
   };
   // DSB Land's code is deferred on a hosted page and arrives before the visit is built, while the screen holds dark.
-  const scene={id:"dsb",renderOpts,prepare:()=>{const loading=BL.deferred.load("dsb");return loading?loading.then(()=>null):null;}};
+  const scene=BL.deferred.scene("dsb",{id:"dsb",renderOpts,prepare:()=>null},false,"dsb");
   let atmosphere=null,town=null,entrance=null,olympus=null,vacancies=null,collision=null;
   let root,camera,land,pilot,crew,avatar,hud,input,fx,gate,game,world,go,overlayCanvas,panel,context,leaving=false,held=false;
   // `held`: the entrance holds the avatar until it arrives. Otherwise the visitor always drives it; a view of a place is
@@ -701,5 +701,4 @@
   };
   scene.controlsHelpHold = on => { if (on) { walletWalk.on = false; crew.steer(0, 0, 0, 0, 0); } pilot.controls.reset(); pilot.setMenuOpen(on, false); };
   Object.defineProperty(scene,"navigationReady",{get:()=>!leaving&&!gate?.isOpen&&!interiors?.transitioning&&!menuOpen()&&(!entrance||entrance.phase==="done")});
-  BL.scenes.dsb=scene;
 })();

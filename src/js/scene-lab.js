@@ -536,7 +536,7 @@
     const all = (n) => 1 + n.children.reduce((sum, c) => sum + all(c), 0);
     return { visibleNodes: nodes, allNodes: all(root), tweens: tweenCount(), targets: input.targetCount, ...fx.stats(), ...crew.stats(), ...pile.stats(), ...(remotes ? remotes.stats() : {}) };
   };
-  const labScene = {
+  const labScene = BL.deferred.scene("lab", {
     // Voice zone: the EntropyLab group, which its cave on the island shares (`lab`).
     voiceZone: "lab.hall",
     micKey: true,
@@ -546,7 +546,7 @@
     get inMotion() {
       return pile.inMotion || fx.inMotion;
     }
-  };
+  });
   BL.scenes = BL.scenes || {};
   labScene.controlsHelp = touch => {
     const H = BL.controlsHelp, help = pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon"]), player = pilot.player;
@@ -557,5 +557,4 @@
     help.title = "Lab · " + help.title; return help;
   };
   labScene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
-  BL.scenes.lab = labScene;
 })();

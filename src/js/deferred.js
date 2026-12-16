@@ -33,12 +33,14 @@
     ...Object.fromEntries([..."abcdefghijklmn"].map((k, i) => [`lecture-btc-${k}`, () => !!(BL.lectures && BL.lectures.get(`btc-${String(i + 1).padStart(2, "0")}`))])),
     // HALLOWEEN: the arcade's ghost hunt, and each track of its playlist.
     halloween: () => !!BL.halloween, "chats-fixture": () => !!BL.oogaChatFixtures, ...Object.fromEntries(["boss", "colt", "martial", "nightmare", "synthed", "nr"].map((k) => [`halloween-track-${k}`, () => !!(BL.ghostMusic && BL.ghostMusic[k])])),
-    "poker-foley": () => !!BL.pokerFoleyData };
+    "poker-foley": () => !!BL.pokerFoleyData, "emoji-keywords": () => !!BL.emojiKeywords };
   // The arcade and Block Frenzy share a base. The Timechain rooms depend on the Block Party's radio, which
   // the keypad outside loads alone to start it early; no base group depends on a scene shell. The Lightning Jet
   // Hangar, walked into from the Factory and left back into it, builds on the Factory's scene group.
   const SCENE_BASE = { arcade: "block", "block-scene": "block", "poker-scene": "poker", "arcade-scene": "arcade", "carnival-scene": "arcade", "raid-scene": "arcade", "drop-scene": "drop", "race-scene": "race", "mine-scene": "mine", "orbit-scene": "orbit", "hangar-scene": "factory-scene", timechain: "party-radio", "timechain-genesis": "timechain" };
-  const loading = new Map(), attempts = new Map();
+  const loading = new Map(), attempts = new Map(), loadedStyles = new Set();
+  const styleReady = (group) => !(BL.deferredStyles && BL.deferredStyles[group]) || loadedStyles.has(group);
+  const present = (group) => PRESENT[group]() && styleReady(group);
   let stale = false, staleHandler = null, checkedAt = -Infinity, checking = false;
   const gone = () => { if (!stale) { stale = true; if (staleHandler) staleHandler(); } };
   // A file that answers 404 is gone for good: the site was deployed since this page loaded.
@@ -67,13 +69,18 @@
       .finally(() => { checking = false; });
   };
   const load = (group) => {
-    if (PRESENT[group]()) return null;
+    if (present(group)) return null;
     if (loading.has(group)) return loading.get(group);
+    const needScript = !PRESENT[group]();
+    const cssFile = BL.deferredStyles && BL.deferredStyles[group];
+    const needStyle = !!(cssFile && !loadedStyles.has(group));
     const file = BL.deferredScripts && BL.deferredScripts[group];
-    if (!file) return Promise.reject(new Error(`No ${group} code on this page`));
+    if (needScript && !file) return Promise.reject(new Error(`No ${group} code on this page`));
     // A retry after an error asks under its own address, so a failed response the page still holds (a refused preload)
     // is never reused. A timeout keeps the address: its copy may still arrive and run, and must not download twice.
-    const tries = attempts.get(group) || 0, src = tries ? `${file}${file.includes("?") ? "&" : "?"}r=${tries}` : file;
+    const tries = attempts.get(group) || 0;
+    const versioned = (path) => tries ? `${path}${path.includes("?") ? "&" : "?"}r=${tries}` : path;
+    const src = file ? versioned(file) : null;
     // The six hunt tracks arrive as compressed audio. Share in-flight requests with
     // the next-track prefetch. Only publish complete bytes and let a failed load retry.
     if (group.startsWith("halloween-track-") && file.endsWith(".mp3")) {
@@ -101,40 +108,82 @@
     const base = SCENE_BASE[group], prerequisite = base && typeof PRESENT[base] === "function" ? load(base) : null;
     // The scene's chunk downloads beside its base's and still runs after it.
     let preload = null;
-    if (prerequisite) {
+    if (prerequisite && needScript) {
       preload = document.createElement("link");
       preload.rel = "preload"; preload.as = "script"; preload.href = src;
       document.head.appendChild(preload);
     }
-    const start = () => new Promise((resolve, reject) => {
-      const script = document.createElement("script");
+    const loadStyle = (styleFile, ownLoading) => new Promise((resolve, reject) => {
+      const link = document.createElement("link");
       const finish = (error, fetched = true) => {
         if (error) error.timeout = !fetched;
         clearTimeout(timer);
-        preload?.remove();
-        script.onload = script.onerror = null;
-        if (!error && !PRESENT[group]()) error = new Error(`The ${group} code did not start`);
+        link.onload = link.onerror = null;
         if (error) {
-          loading.delete(group);
-          // A timed-out script stays until it settles, then goes; if it runs late its group is simply present.
-          if (fetched) script.remove();
-          else script.onload = script.onerror = () => { script.onload = script.onerror = null; script.remove(); };
-          if (fetched) attempts.set(group, tries + 1);
+          if (ownLoading) loading.delete(group);
+          link.remove();
+          if (ownLoading) attempts.set(group, tries + 1);
           reject(error);
-        } else resolve(null);
+        } else {
+          loadedStyles.add(group);
+          if (ownLoading) loading.delete(group);
+          resolve(null);
+        }
       };
-      const timer = setTimeout(() => finish(new Error(`The ${group} code took too long`), false), TIMEOUT_MS);
-      script.onload = () => finish(null);
-      script.onerror = () => {
+      const timer = setTimeout(() => finish(new Error(`The ${group} stylesheet took too long`), false), TIMEOUT_MS);
+      link.rel = "stylesheet";
+      link.onload = () => finish(null);
+      link.onerror = () => {
         clearTimeout(timer);
-        script.onload = script.onerror = null;
-        probe(file, new Error(`The ${group} code could not be fetched`)).catch((error) => finish(error));
+        link.onload = link.onerror = null;
+        probe(styleFile, new Error(`The ${group} stylesheet could not be fetched`)).catch((error) => finish(error));
       };
-      script.src = src;
-      document.head.appendChild(script);
+      link.href = versioned(styleFile);
+      document.head.appendChild(link);
     });
+    const start = () => {
+      if (!needScript) return loadStyle(cssFile, true);
+      const scriptPromise = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        const finish = (error, fetched = true) => {
+          if (error) error.timeout = !fetched;
+          clearTimeout(timer);
+          preload?.remove();
+          script.onload = script.onerror = null;
+          if (!error && !PRESENT[group]()) error = new Error(`The ${group} code did not start`);
+          if (error) {
+            if (!needStyle) loading.delete(group);
+            // A timed-out script stays until it settles, then goes; if it runs late its group is simply present.
+            if (fetched) script.remove();
+            else script.onload = script.onerror = () => { script.onload = script.onerror = null; script.remove(); };
+            if (!needStyle && fetched) attempts.set(group, tries + 1);
+            reject(error);
+          } else {
+            if (!needStyle) loading.delete(group);
+            resolve(null);
+          }
+        };
+        const timer = setTimeout(() => finish(new Error(`The ${group} code took too long`), false), TIMEOUT_MS);
+        script.onload = () => finish(null);
+        script.onerror = () => {
+          clearTimeout(timer);
+          script.onload = script.onerror = null;
+          probe(file, new Error(`The ${group} code could not be fetched`)).catch((error) => finish(error));
+        };
+        script.src = src;
+        document.head.appendChild(script);
+      });
+      if (!needStyle) return scriptPromise;
+      return Promise.allSettled([scriptPromise, loadStyle(cssFile, false)]).then(([script, style]) => {
+        loading.delete(group);
+        if (style.status === "rejected" || (script.status === "rejected" && !script.reason.timeout)) attempts.set(group, tries + 1);
+        if (script.status === "rejected") throw script.reason;
+        if (style.status === "rejected") throw style.reason;
+        return null;
+      });
+    };
     const promise = prerequisite ? prerequisite.then(start, (error) => {
-      preload.remove(); loading.delete(group);
+      preload?.remove(); loading.delete(group);
       if (!error.timeout) attempts.set(group, tries + 1);
       throw error;
     }) : start();
@@ -145,7 +194,7 @@
   // Hover/proximity can recur every frame. Attach just one completion handler, and back off optional failures;
   // a deliberate prepare still retries immediately through load().
   const prefetch = (group) => {
-    if (typeof PRESENT[group] !== "function" || globalThis.navigator?.connection?.saveData || document.hidden || PRESENT[group]() || prefetching.has(group) || Date.now() < (retryAt.get(group) || 0)) return;
+    if (typeof PRESENT[group] !== "function" || globalThis.navigator?.connection?.saveData || document.hidden || present(group) || prefetching.has(group) || Date.now() < (retryAt.get(group) || 0)) return;
     prefetching.add(group);
     const loading = load(group);
     if (loading) loading.then(() => { prefetching.delete(group); retryAt.delete(group); }, () => {
@@ -184,6 +233,6 @@
     }
     return target;
   };
-  BL.deferred = { load, scene, prefetch, prefetchScene, check, present: (group) => PRESENT[group](),
+  BL.deferred = { load, scene, prefetch, prefetchScene, check, present,
     get stale() { return stale; }, onStale: (handler) => { staleHandler = handler; if (stale) handler(); }, get pending() { return loading.size; } };
 })();

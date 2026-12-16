@@ -31,7 +31,7 @@ import vm from "node:vm";
 import { externalizeAudio, externalizeClipBundle, externalizePokerFoley, stageQuartet, stageJazz } from "./distribution-audio.mjs";
 import { stageIcons } from "./distribution-icons.mjs";
 import { MAP_ENTRY, stageMap } from "./distribution-map.mjs";
-import { PICTURE_MODULES, externalizeModules, externalizePage, externalizePictures } from "./distribution-modules.mjs";
+import { PICTURE_MODULES, externalizeBakedCharacters, externalizeModules, externalizePage, externalizePictures } from "./distribution-modules.mjs";
 import { writeTerrainWorker } from "./distribution-terrain.mjs";
 import { writeMicFilter } from "./distribution-mic.mjs";
 import { bakeKeepGeometry, writeKeepGeometry } from "./distribution-keep.mjs";
@@ -42,7 +42,7 @@ import { pack } from "./distribution-minify.mjs";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(root, process.argv[2] || "untracked/site");
 const keepGeometry = bakeKeepGeometry(root);
-const { deferred, block } = await import("./build.mjs");
+const { deferred, deferredStyles, block } = await import("./build.mjs");
 
 const context = { window: {} };
 vm.runInNewContext(readFileSync(join(root, "src", "js", "routes.js"), "utf8"), context);
@@ -90,16 +90,17 @@ const audio = shared || process.argv.includes("--audio-assets");
 if (audio) shell = externalizeAudio(shell, root, out);
 const pictures = shared || process.argv.includes("--image-assets");
 // A picture module outside every data-defer group stays in the page's own script and is rewritten there.
-const inlinePictures = pictures ? PICTURE_MODULES.filter((src) => ![...deferred.values()].some((sources) => sources.includes(src))) : [];
+const inlinePictures = pictures ? [...PICTURE_MODULES.filter((src) => ![...deferred.values()].some((sources) => sources.includes(src))), "js/characters.gen.js"] : [];
 const hostedModule = (src, text) => {
   if (audio && src === "js/poker-foley-data.js") return externalizePokerFoley(text, out);
   if (audio && src === "js/keep-audio-data.js") return externalizeClipBundle(text, out, "keepAudioData", "keep");
   if (audio && src === "js/ghost-audio-data.js") return externalizeClipBundle(text, out, "ghostAudioData", "ghost");
   if (audio && src === "js/poker-music-space.js") return text + stageQuartet(root, out);
   if (src === "js/lounge-portable.js") return stageJazz(text, out);
+  if (pictures && src === "js/characters.gen.js") return externalizeBakedCharacters(text, out);
   return pictures && PICTURE_MODULES.includes(src) ? externalizePictures(src, text, out) : text;
 };
-shell = externalizeModules(shell, out, deferred, block, writeTerrainWorker(root, out), hostedModule, inlinePictures, writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out), pack);
+shell = externalizeModules(shell, out, deferred, block, writeTerrainWorker(root, out), hostedModule, inlinePictures, writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out), pack, deferredStyles);
 if (shared || process.argv.includes("--page-assets")) shell = externalizePage(shell, out, block, ["js/jumbotron-data.js"], pack);
 if (shell.split("</title>").length !== 2 || shell.split("</head>").length !== 2) throw new Error("oogaboogaland.html: expected one <title> and one </head>");
 

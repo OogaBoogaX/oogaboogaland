@@ -445,10 +445,12 @@
     };
     // A face in a ring: the player's Ooga, or a dot while its face is still to be drawn.
     const avatar = (g, x, y, r, face, ring, glow) => {
-      g.save();
-      if (glow) { g.shadowColor = ring; g.shadowBlur = glow; }
+      if (glow) {
+        g.save(); g.globalAlpha = 0.28;
+        g.beginPath(); g.arc(x, y, r * 1.22 + glow * 0.45, 0, TAU); g.fillStyle = ring; g.fill();
+        g.restore();
+      }
       g.beginPath(); g.arc(x, y, r * 1.22, 0, TAU); g.fillStyle = ring; g.fill();
-      g.restore();
       g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = "#13262a"; g.fill();
       if (face) {
         g.save(); g.beginPath(); g.arc(x, y, r, 0, TAU); g.clip();
@@ -473,7 +475,9 @@
       const pulse = quiet ? 0.5 : 0.5 + 0.5 * Math.sin(t * 5);
       if (inside || !v.round) {
         g.save(); g.translate(tx, ty);
-        g.shadowColor = ink; g.shadowBlur = (6 + pulse * 8) * k;
+        g.globalAlpha = 0.25 + pulse * 0.15;
+        g.beginPath(); g.arc(0, 0, (8 + pulse * 4) * k, 0, TAU); g.fillStyle = ink; g.fill();
+        g.globalAlpha = 1;
         if (diamond) { g.rotate(Math.PI / 4); g.fillStyle = ink; g.fillRect(-4.5 * k, -4.5 * k, 9 * k, 9 * k); }
         else { const s = k * (v.round ? 0.7 : 1.1); g.translate(-12 * s, -22 * s); g.scale(s, s); g.fillStyle = ink; g.fill(pinIcon); }
         g.restore();
@@ -576,9 +580,10 @@
         if (selected.kind === "self") { g.beginPath(); g.arc(x, y, 24 * k, 0, TAU); g.lineWidth = 2 * k; g.strokeStyle = INK.select; g.stroke(); }
         return;
       }
-      g.shadowColor = INK.meGlow; g.shadowBlur = 10 * k;
+      g.save(); g.globalAlpha = 0.28;
+      g.beginPath(); g.arc(x, y, 11 * k, 0, TAU); g.fillStyle = INK.meGlow; g.fill();
+      g.restore();
       arrow(g, x, y, heading, 8 * k, INK.me);
-      g.shadowBlur = 0;
     };
     const drawMarks = (v, t) => {
       const guided = BL.destinationMap.guiding?.(way) || "";
@@ -625,6 +630,7 @@
       }
     };
     let wayMetres = -1, wayText = "";
+    let lastRadarX = NaN, lastRadarZ = NaN, lastRadarYaw = NaN, lastRadarAt = 0;
     const drawRadar = t => {
       const v = radar, g = v.g, k = v.k, inner = v.mx - 4 * k;
       v.cx = at.x; v.cz = at.z; v.cos = Math.cos(yaw); v.sin = Math.sin(yaw);
@@ -1136,7 +1142,8 @@
         // The floor plan is taken again once the visitor has walked or climbed far enough from where it was taken.
         // Outdoors it is taken too, for the detail laid over the terrain.
         const open = !!map && !under;
-        if (scene.root && (!survey || sOpen !== open) && (surveyScene !== scene || sOpen !== open || Math.hypot(at.x - sX, at.z - sZ) > RESURVEY_MOVE || Math.abs(at.y - sY) > RESURVEY_RISE)) startSurvey(scene, at, open);
+        const riseLimit = open ? 8 : RESURVEY_RISE;
+        if (scene.root && (!survey || sOpen !== open) && (surveyScene !== scene || sOpen !== open || Math.hypot(at.x - sX, at.z - sZ) > RESURVEY_MOVE || Math.abs(at.y - sY) > riseLimit)) startSurvey(scene, at, open);
       }
       const next = map && !under ? "terrain" : scene.root && (surveyScene === scene) ? "floor" : "";
       if (next !== mode) { mode = next; selected.kind = ""; }
@@ -1161,6 +1168,9 @@
       }
       show(true);
       if (!radar.w) return;
+      const moved = Math.abs(at.x - lastRadarX) > 1e-3 || Math.abs(at.z - lastRadarZ) > 1e-3 || Math.abs(yaw - lastRadarYaw) > 1e-3 || Math.abs(range - RANGES[zoomIndex]) > 0.01 || painted < TERRAIN || !!survey;
+      if (!moved && now - lastRadarAt < 50) return;
+      lastRadarX = at.x; lastRadarZ = at.z; lastRadarYaw = yaw; lastRadarAt = now;
       drawRadar(t);
     };
     const setOn = next => {

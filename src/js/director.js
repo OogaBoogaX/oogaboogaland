@@ -1186,7 +1186,7 @@
         // On a cold hub visit the Worker can build the ground while this
         // thread prepares the other islands, collision trees and costumes.
         if (first === scenes.hub && ctx.renderer.kind === "webgl2" && BL.terrainCache.stats.lastSource === "miss") {
-          terrainFill = BL.terrainCache.fill(terrainController.signal)?.then(() => true, () => false);
+          terrainFill = BL.terrainCache.fill(terrainController.signal, true)?.then(() => true, () => false);
         }
       } catch { /* A rejected opt-in build uses the ordinary path unless this page was destroyed. */ }
       if (destroyed) { models.release(first.id, []); return; }
@@ -1199,6 +1199,7 @@
         mark("landscape-ready");
         builtLandscape = true;
       } catch (error) {
+        BL.terrainCache?.discard?.();
         models.release(first.id, []);
         if (!destroyed) { failBootDonations(); entryFailed(null, error); openCurtain(); }
         return;
@@ -1237,11 +1238,13 @@
           })]);
           clearTimeout(timer);
           if (stored && !destroyed) await BL.terrainCache.prepare(terrainOptions, first.id, terrainController.signal);
+          BL.terrainCache.discard?.();
           if (!BL.terrain.hasIsland(terrainOptions)) {
             await BL.buildTasks.run(BL.terrain.islandSteps(terrainOptions), first.id, bootBuildController.signal);
           }
         }
       } catch (error) {
+        BL.terrainCache?.discard?.();
         models.release(first.id, []);
         if (destroyed) return;
         if (first.id === Object.keys(scenes)[0]) { bootFailed(error); return; }
@@ -1331,7 +1334,7 @@
     const schedule = () => (idle ? window.requestIdleCallback(start, { timeout: 2000 }) : window.setTimeout(start, 1000));
     schedule();
   };
-  window.requestAnimationFrame(() => window.setTimeout(boot, 0));
+  window.requestAnimationFrame(() => window.setTimeout(() => boot().finally(() => BL.terrainCache?.discard?.()), 0));
   if (DEBUG) {
     const ooga = {
       game,

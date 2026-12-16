@@ -17,7 +17,7 @@
   // the temporary numeric arguments in Chrome's variadic hypot hot path.
   const length3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z);
   const create = ({ roots, crew, actorRoots = [], bodies: initialBodies = [], exclude = [], providers = [], propsBlockActor = true, perceptionThrough = null }) => {
-    const excluded = new Set(exclude), geometries = new Map(), registered = [], seen = new Set(), entries = new Map(), ownerEntries = new Map(), ownerGroups = [];
+    const excluded = new Set(exclude), geometries = new Map(), registered = [], sightSolidEntries = [], seen = new Set(), entries = new Map(), ownerEntries = new Map(), ownerGroups = [];
     const aliases = new Map(), providerOwners = new Map(), descriptorUsers = new Map();
     for (const provider of providers) {
       providerOwners.set(provider.owner, provider);
@@ -382,8 +382,9 @@
           let entry = entries.get(node);
           if (!entry) {
             const group = groupOf(owner);
-            entry = { node, owner, group, character, geometry, hitTriangle: -1, capacity: 0, source: shapeOf(node), inverse: BL.math.mat4.create(), world: new Float64Array(16), visible: false, shown: false, clipMinY: -Infinity, worldMinY: -Infinity, worldMaxY: Infinity, x: 0, y: 0, z: 0, radius: 0, hx: 0, hy: 0, hz: 0, scaleX: 0, scaleY: 0, scaleZ: 0, centerY: 0, halfY: 0, boundsGeometry: null, coarseStamp: -1, coarseBounds: new Float64Array(4), boundaryStamp: -1, boundaryBounds: new Float64Array(4), boundaryTriangles: new Float64Array(0), boundaryBoxes: new Float64Array(0), boundaryNodes: new Float64Array(0), boundaryRay: new Float64Array(12), boundaryHits: new Int32Array([-1, -1]), boundaryGrid: null, boundaryReserve: 0, boundaryNodeReserve: 0 };
+            entry = { node, owner, group, character, geometry, hitTriangle: -1, capacity: 0, source: shapeOf(node), inverse: BL.math.mat4.create(), inverseDirty: true, world: new Float64Array(16), visible: false, shown: false, clipMinY: -Infinity, worldMinY: -Infinity, worldMaxY: Infinity, x: 0, y: 0, z: 0, radius: 0, hx: 0, hy: 0, hz: 0, scaleX: 0, scaleY: 0, scaleZ: 0, centerY: 0, halfY: 0, boundsGeometry: null, coarseStamp: -1, coarseBounds: new Float64Array(4), boundaryStamp: -1, boundaryBounds: new Float64Array(4), boundaryTriangles: new Float64Array(0), boundaryBoxes: new Float64Array(0), boundaryNodes: new Float64Array(0), boundaryRay: new Float64Array(12), boundaryHits: new Int32Array([-1, -1]), boundaryGrid: null, boundaryReserve: 0, boundaryNodeReserve: 0 };
             registered.push(entry); entries.set(node, entry); group.push(entry);
+            if (node.sightSolid) sightSolidEntries.push(entry);
             descriptorUsers.get(geometry)?.add(entry);
           }
           if (entry.geometry !== geometry) {
@@ -567,11 +568,15 @@
       while (owners.length < capacity) owners.push(null);
       result.capacity = capacity;
     };
+    const inverseOf = (e) => {
+      if (e.inverseDirty) { BL.math.mat4.invert(e.inverse, e.world); e.inverseDirty = false; }
+      return e.inverse;
+    };
     const appendLine = (entry, ax, ay, az, bx, by, bz) => {
       edgeLo = 0; edgeHi = 1;
       if ((entry.worldMinY !== -Infinity || entry.worldMaxY !== Infinity) && !clipSpan(ay, by, entry.worldMinY, entry.worldMaxY)) return;
       if (entry.clipMinY !== -Infinity) {
-        const m = entry.inverse;
+        const m = inverseOf(entry);
         if (!clipSpan(m[1] * ax + m[5] * ay + m[9] * az + m[13], m[1] * bx + m[5] * by + m[9] * bz + m[13], entry.clipMinY, Infinity)) return;
       }
       const dx = bx - ax, dy = by - ay, dz = bz - az, length = Math.hypot(dx, dy, dz) * (edgeHi - edgeLo);
@@ -622,7 +627,7 @@
     const emitContours = () => {
       lineUsed = 0; linesChanged = false;
       for (let n = 0; n < candidateCount; n++) {
-        const entry = candidates[n], geometry = entry.geometry, v = geometry.lines, w = entry.node.world, inverse = entry.inverse;
+        const entry = candidates[n], geometry = entry.geometry, v = geometry.lines, w = entry.node.world, inverse = inverseOf(entry);
         const eyeX = inverse[0] * cameraX + inverse[4] * cameraY + inverse[8] * cameraZ + inverse[12], eyeY = inverse[1] * cameraX + inverse[5] * cameraY + inverse[9] * cameraZ + inverse[13], eyeZ = inverse[2] * cameraX + inverse[6] * cameraY + inverse[10] * cameraZ + inverse[14];
         for (let j = 0; j < v.length; j += 6) {
           const start = geometry.edgeStarts[j / 6], end = geometry.edgeStarts[j / 6 + 1], normals = geometry.edgeNormals;
@@ -760,7 +765,7 @@
           if (active || wasActive) { occlusionChanged = true; if (entry.character < 0) perceptionChanged = true; }
           if (shown || wasShown) entry.group.revision++;
           if (shown) {
-            BL.math.mat4.invert(entry.inverse, w);
+            entry.inverseDirty = true;
             const b = geometry.sphere, p = b.center;
             entry.x = w[0] * p[0] + w[4] * p[1] + w[8] * p[2] + w[12];
             entry.y = w[1] * p[0] + w[5] * p[1] + w[9] * p[2] + w[13];
@@ -869,7 +874,7 @@
       const t = length ? Math.max(0, Math.min(1, ((e.x - ax) * vx + (e.y - ay) * vy + (e.z - az) * vz) / length)) : 0;
       const sx = ax + vx * t - e.x, sy = ay + vy * t - e.y, sz = az + vz * t - e.z;
       if (sx * sx + sy * sy + sz * sz > (e.radius + EPS) ** 2) return true;
-      const m = e.inverse, g = e.geometry;
+      const m = inverseOf(e), g = e.geometry;
       const x = m[0] * ax + m[4] * ay + m[8] * az + m[12], y = m[1] * ax + m[5] * ay + m[9] * az + m[13], z = m[2] * ax + m[6] * ay + m[10] * az + m[14];
       const dx = m[0] * vx + m[4] * vy + m[8] * vz, dy = m[1] * vx + m[5] * vy + m[9] * vz, dz = m[2] * vx + m[6] * vy + m[10] * vz;
       // Adjacent silhouette rays often hit the same triangle: re-test that exact face with the current transform
@@ -1057,7 +1062,7 @@
         }
         // The fallback is the actor-eye contour in every direction, never the orbit camera's contour or frustum, so
         // its witness set is unchanged when the visitor turns, zooms or looks elsewhere.
-        const v = geometry.lines, m = entry.inverse;
+        const v = geometry.lines, m = inverseOf(entry);
         const ex = m[0] * eyeX + m[4] * eyeY + m[8] * eyeZ + m[12], ey = m[1] * eyeX + m[5] * eyeY + m[9] * eyeZ + m[13], ez = m[2] * eyeX + m[6] * eyeY + m[10] * eyeZ + m[14];
         for (let j = 0; j < v.length; j += 6) {
           const start = geometry.edgeStarts[j / 6], end = geometry.edgeStarts[j / 6 + 1], normals = geometry.edgeNormals;
@@ -1184,7 +1189,7 @@
         if (blocked && hidden) continue;
         // Retain thin-slit witnesses on camera contours; recognition uses its separate actor-eye samples and never
         // depends on these camera edges.
-        const v = geometry.lines, m = entry.inverse;
+        const v = geometry.lines, m = inverseOf(entry);
         const ex = m[0] * cameraX + m[4] * cameraY + m[8] * cameraZ + m[12], ey = m[1] * cameraX + m[5] * cameraY + m[9] * cameraZ + m[13], ez = m[2] * cameraX + m[6] * cameraY + m[10] * cameraZ + m[14];
         for (let j = 0; j < v.length; j += 6) {
           const start = geometry.edgeStarts[j / 6], end = geometry.edgeStarts[j / 6 + 1], normals = geometry.edgeNormals;
@@ -1364,7 +1369,7 @@
       if (cached) {
         wx = cameraPropPlanes[0]; wy = cameraPropPlanes[1]; wz = cameraPropPlanes[2]; front = cameraPropPlanes[3]; retreat = cameraPropPlanes[4];
       } else {
-        v = g.verts; m = e.inverse; face = readFace(g, e.geometry.coverFaces[faceIndex]);
+        v = g.verts; m = inverseOf(e); face = readFace(g, e.geometry.coverFaces[faceIndex]);
         const a = face.i[0] * 3, b = face.i[1] * 3, c = face.i[2] * 3;
         const ux = v[b] - v[a], uy = v[b + 1] - v[a + 1], uz = v[b + 2] - v[a + 2], vx = v[c] - v[a], vy = v[c + 1] - v[a + 1], vz = v[c + 2] - v[a + 2];
         nx = uy * vz - uz * vy; ny = uz * vx - ux * vz; nz = ux * vy - uy * vx;
@@ -1441,7 +1446,7 @@
         // A face covering the whole box must also block its center ray: reject clear candidates before scanning every
         // convex face; the cached face above stays the first exact check.
         if (n >= 0 && entryClear(e, cameraX, cameraY, cameraZ, dx, dy, dz, length)) continue;
-        const m = e.inverse;
+        const m = inverseOf(e);
         // Reflected transforms reverse rendered winding: leave these rare cases uncertain instead of certifying with
         // a back-facing polygon.
         if (m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]) <= 0) continue;
@@ -1548,7 +1553,7 @@
       // All owner-union rays share this eye and camera basis. Cache the
       // Moller-Trumbore numerators, retaining its exact barycentric and clip
       // tests while avoiding repeated transforms/cross products per sample.
-      const inverse = entry.inverse, ray = entry.boundaryRay, view = cameraView;
+      const inverse = inverseOf(entry), ray = entry.boundaryRay, view = cameraView;
       ray[0] = inverse[0] * cameraX + inverse[4] * cameraY + inverse[8] * cameraZ + inverse[12];
       ray[1] = inverse[1] * cameraX + inverse[5] * cameraY + inverse[9] * cameraZ + inverse[13];
       ray[2] = inverse[2] * cameraX + inverse[6] * cameraY + inverse[10] * cameraZ + inverse[14];
@@ -1859,9 +1864,9 @@
       for (const node of seen) if (!live.has(node)) seen.delete(node);
       aliases.clear();
       for (const provider of providers) for (const node of provider.roots) aliases.set(node, provider.owner);
-      ownerEntries.clear(); ownerGroups.length = 0;
+      ownerEntries.clear(); ownerGroups.length = sightSolidEntries.length = 0;
       for (const provider of providers) groupOf(provider.owner);
-      for (const entry of registered) { const group = groupOf(entry.owner); entry.group = group; group.push(entry); }
+      for (const entry of registered) { const group = groupOf(entry.owner); entry.group = group; group.push(entry); if (entry.node.sightSolid) sightSolidEntries.push(entry); }
       for (const cave of crew.cavemen.values()) {
         if (cave.sleepWeapons) registerNode(cave.sleepWeapons, cave.root, characterRoots.get(cave.root));
         registerNode(cave.root, cave.root, characterRoots.get(cave.root));
@@ -1886,7 +1891,7 @@
       contoursPending = false; contourActor = contourRetained = null; contourRetainedCount = 0;
       for (const users of descriptorUsers.values()) users.clear();
       descriptorUsers.clear();
-      registered.length = ownerGroups.length = 0; seen.clear(); entries.clear(); ownerEntries.clear(); aliases.clear(); providerOwners.clear(); geometries.clear(); characterRoots.clear(); bodies.clear();
+      registered.length = ownerGroups.length = sightSolidEntries.length = 0; seen.clear(); entries.clear(); ownerEntries.clear(); aliases.clear(); providerOwners.clear(); geometries.clear(); characterRoots.clear(); bodies.clear();
       cameraCoverEntry = cameraCoverSource = null; cameraCoverFace = -1;
       cameraPropEntry = cameraPropSource = null; cameraPropFace = cameraPropStamp = -1; cameraPropCount = 0;
       ignoredPerceptionOwner = null;
@@ -1897,7 +1902,69 @@
       stats.geometries = stats.registered = stats.candidates = stats.occluders = stats.cameraOccluders = stats.triangles = stats.triangleBytes = stats.samples = stats.owners = stats.nearOwners = 0;
       stats.boundaryGridBytes = stats.boundaryGridReferences = 0;
     };
-    return { collect, clear, perceptionClear, cameraClear, cameraBoundsState, perceived, concealed, distance, inView, getProvider, ownerClear, actorVisible, actorFullyVisible, ownerBoundaryAt, register, body, refresh, dispose, stats, result };
+    const quickRefreshEntry = (entry, actorRoot) => {
+      const node = entry.node, shape = shapeOf(node), geometry = geometries.get(shape), w = node.world;
+      if (!entry.shown && entry.source === shape && entry.boundsGeometry === geometry && !visible(node)) return false;
+      let worldChanged = false;
+      for (let i = 0; i < 16; i++) if (entry.world[i] !== w[i]) { worldChanged = true; entry.world[i] = w[i]; }
+      if (worldChanged) { entry.scaleX = length3(w[0], w[1], w[2]); entry.scaleY = length3(w[4], w[5], w[6]); entry.scaleZ = length3(w[8], w[9], w[10]); }
+      if (worldChanged || entry.boundsGeometry !== geometry) {
+        const b = geometry && geometry.sphere, p = b && b.center;
+        entry.centerY = b ? w[1] * p[0] + w[5] * p[1] + w[9] * p[2] + w[13] : 0;
+        entry.halfY = b ? (Math.abs(w[1]) * (b.max[0] - b.min[0]) + Math.abs(w[5]) * (b.max[1] - b.min[1]) + Math.abs(w[9]) * (b.max[2] - b.min[2])) / 2 : 0;
+        setEntryGeometry(entry, "boundsGeometry", geometry);
+      }
+      const scaleX = entry.scaleX, scaleY = entry.scaleY, scaleZ = entry.scaleZ, centerY = entry.centerY, halfY = entry.halfY;
+      const reveal = node.mirror ? Math.max(0, Math.min(1, node.mirrorReveal || 0)) : 0;
+      const clipMinY = reveal && geometry ? geometry.sphere.min[1] + (geometry.sphere.max[1] - geometry.sphere.min[1]) * reveal : -Infinity;
+      const worldMinY = node.geometry?.clipMinY ?? -Infinity, worldMaxY = node.geometry?.clipMaxY ?? Infinity;
+      const shown = !!geometry && centerY + halfY >= worldMinY && centerY - halfY <= worldMaxY && worldMinY <= worldMaxY && !node.mirrorPortal && reveal < 1 && scaleX * scaleY * scaleZ > 1e-12 && visible(node) && (!entry.group.provider || !entry.group.provider.includes || entry.group.provider.includes(node));
+      const active = shown && entry.owner !== actorRoot;
+      const wasActive = entry.visible, wasShown = entry.shown;
+      const moved = worldChanged || wasShown !== shown || entry.source !== shape || entry.clipMinY !== clipMinY || entry.worldMinY !== worldMinY || entry.worldMaxY !== worldMaxY;
+      if (node.sightSolid && (moved || active !== wasActive) && (active || wasActive)) result.structuralVersion++;
+      entry.visible = active; entry.shown = shown; entry.source = shape; entry.clipMinY = clipMinY; entry.worldMinY = worldMinY; entry.worldMaxY = worldMaxY;
+      if (geometry && entry.geometry !== geometry) { setEntryGeometry(entry, "geometry", geometry); entry.hitTriangle = -1; entry.boundaryHits.fill(-1); }
+      if (moved) {
+        if (shown || wasShown) entry.group.revision++;
+        if (shown) {
+          entry.inverseDirty = true;
+          const b = geometry.sphere, p = b.center;
+          entry.x = w[0] * p[0] + w[4] * p[1] + w[8] * p[2] + w[12];
+          entry.y = w[1] * p[0] + w[5] * p[1] + w[9] * p[2] + w[13];
+          entry.z = w[2] * p[0] + w[6] * p[1] + w[10] * p[2] + w[14];
+          entry.radius = b.radius * Math.max(scaleX, scaleY, scaleZ);
+          const hx = (b.max[0] - b.min[0]) * 0.5, hy = (b.max[1] - b.min[1]) * 0.5, hz = (b.max[2] - b.min[2]) * 0.5;
+          entry.hx = Math.abs(w[0]) * hx + Math.abs(w[4]) * hy + Math.abs(w[8]) * hz;
+          entry.hy = Math.abs(w[1]) * hx + Math.abs(w[5]) * hy + Math.abs(w[9]) * hz;
+          entry.hz = Math.abs(w[2]) * hx + Math.abs(w[6]) * hy + Math.abs(w[10]) * hz;
+          if (worldMinY !== -Infinity || worldMaxY !== Infinity) {
+            const low = Math.max(entry.y - entry.hy, worldMinY), high = Math.min(entry.y + entry.hy, worldMaxY);
+            entry.y = (low + high) / 2; entry.hy = (high - low) / 2; entry.radius = length3(entry.hx, entry.hy, entry.hz);
+          }
+        }
+      }
+      return active;
+    };
+    const quickActorVisible = (actor, camera, aspect, segmentClear) => {
+      if (propsBlockActor || !camera || !actor) return false;
+      const group = ownerEntries.get(actor.root);
+      if (!group) return false;
+      collectStamp++;
+      hasCamera = true; activeCamera = camera;
+      cameraX = camera.position.x; cameraY = camera.position.y; cameraZ = camera.position.z;
+      BL.math.mat4.lookAt(cameraView, camera.position, camera.target, camera.up || worldUp);
+      near = camera.near; far = camera.far; tanY = Math.tan(camera.fov / 2); tanX = tanY * aspect;
+      planeX = Math.sqrt(1 + tanX * tanX); planeY = Math.sqrt(1 + tanY * tanY);
+      for (let n = 0; n < group.length; n++) quickRefreshEntry(group[n], actor.root);
+      cameraOccluderCount = 0;
+      for (let n = 0; n < sightSolidEntries.length; n++) {
+        const entry = sightSolidEntries[n];
+        if (quickRefreshEntry(entry, actor.root) && cameraIncludes(entry.x, entry.y, entry.z, entry.radius)) cameraOccluders[cameraOccluderCount++] = entry;
+      }
+      return actorVisible(actor, segmentClear);
+    };
+    return { collect, clear, quickActorVisible, perceptionClear, cameraClear, cameraBoundsState, perceived, concealed, distance, inView, getProvider, ownerClear, actorVisible, actorFullyVisible, ownerBoundaryAt, register, body, refresh, dispose, stats, result };
   };
   BL.objectGuides = { create };
 })();

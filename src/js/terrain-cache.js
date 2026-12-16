@@ -1,7 +1,8 @@
 // On where `npm run site` packaged the Worker and the director's `TERRAIN_CACHE` (the hub's keep rule) allows. A boot
 // restores the island from IndexedDB. On a miss the director schedules a single fill, during a WebGL hub boot or
-// at idle for other entries. The same-origin Worker stores the snapshot directly without posting it to the page.
-// The cache is read only at boot, bounded to two snapshots of this build, and skipped when
+// at idle for other entries. The same-origin Worker stores the snapshot in IndexedDB and posts it back only when a
+// cold WebGL hub boot is actively waiting for it (otherwise it posts only a few bytes); once boot stops waiting, any
+// held snapshot is dropped. The cache is read only at boot, bounded to two snapshots of this build, and skipped when
 // storage is missing or throws. The Worker loads this file too, for `write`.
 (() => {
   "use strict";
@@ -10,7 +11,13 @@
   // `credit` is what the boot-quality probe adds for a restored island: the build CPU the Worker measured when it
   // stored the snapshot, less the restore's own, so a cached boot is judged on the same work as a direct one.
   const stats = { attempts: 0, hits: 0, misses: 0, workers: 0, stored: 0, failures: 0, cacheFailures: 0, lastSource: "", credit: 0 };
-  let pending = null;
+  let pending = null, delivered = null, waiting = false;
+  let cancelDelivery = null;
+  const discard = () => {
+    waiting = false;
+    delivered = null;
+    cancelDelivery?.();
+  };
   const aborted = signal => { if (signal?.aborted) throw signal.reason || new DOMException("Terrain cancelled", "AbortError"); };
   const normalizeNook = (nook) => {
     if (!nook) return null;
@@ -86,18 +93,21 @@
       cursor.continue();
     };
   });
-  const construct = (descriptor, key, options, signal) => new Promise((resolve, reject) => {
+  const construct = (descriptor, key, options, signal, deliver = false) => new Promise((resolve, reject) => {
     aborted(signal);
     const url = new URL(descriptor.url, location.origin);
     if (url.origin !== location.origin || !/^\/js\/terrain-worker-[0-9a-f]{16}\.js$/.test(url.pathname) || url.search || url.hash) throw new Error("Invalid terrain worker");
     const worker = new Worker(url), timer = setTimeout(() => finish(new Error("Terrain build timed out")), FILL_TIMEOUT);
     stats.workers++;
+    const cancel = () => { worker.postMessage({ cancelDelivery: key }); };
+    if (deliver) cancelDelivery = cancel;
     let finished = false;
     const onAbort = () => finish(signal.reason || new DOMException("Terrain cancelled", "AbortError"));
     const finish = (error, value) => {
       if (finished) return;
       finished = true; clearTimeout(timer); signal?.removeEventListener("abort", onAbort);
       worker.onmessage = worker.onerror = worker.onmessageerror = null;
+      if (cancelDelivery === cancel) cancelDelivery = null;
       worker.terminate();
       if (error) reject(error); else resolve(value);
     };
@@ -105,13 +115,14 @@
       const message = event.data;
       if (message?.key !== key) return;
       if (message.type !== "stored") { finish(new Error("Terrain worker failed")); return; }
+      if (deliver && waiting && message.snapshot && Number.isFinite(message.cpu)) delivered = { key, build: descriptor.build, cpu: message.cpu, snapshot: message.snapshot };
       finish(null, true);
     };
     worker.onerror = event => { event.preventDefault(); finish(new Error("Terrain worker unavailable")); };
     worker.onmessageerror = () => finish(new Error("Terrain worker unavailable"));
     signal?.addEventListener("abort", onAbort, { once: true });
     if (signal?.aborted) onAbort();
-    else { try { worker.postMessage({ key, build: descriptor.build, options }); } catch (error) { finish(error); } }
+    else { try { worker.postMessage({ key, build: descriptor.build, options, deliver: !!deliver }); } catch (error) { finish(error); } }
   });
   // Boot only. True when the island is in place; a miss leaves the director a pending fill.
   const prepare = async (options, scope, signal = null) => {
@@ -126,7 +137,12 @@
       }
       const key = `${descriptor.build}:${JSON.stringify(options)}`;
       let cached;
-      try { cached = await read(key); } catch { stats.cacheFailures++; stats.lastSource = "unavailable"; return false; }
+      if (delivered && delivered.key === key && delivered.build === descriptor.build) {
+        cached = delivered; discard();
+      } else {
+        discard();
+        try { cached = await read(key); } catch { stats.cacheFailures++; stats.lastSource = "unavailable"; return false; }
+      }
       aborted(signal);
       if (cached?.build === descriptor.build && Number.isFinite(cached.cpu) && cached.cpu > 0 && cached.cpu < 60000) {
         const cpu = BL.buildTasks.cpu;
@@ -144,14 +160,17 @@
     }
   };
   // After a boot miss, once: the Worker builds and stores the snapshot. Null when there is nothing to fill.
-  const fill = (signal = null) => {
+  const fill = (signal = null, deliver = false) => {
     if (!pending) return null;
     const { descriptor, key, options } = pending;
     pending = null;
-    return construct(descriptor, key, options, signal).then(() => { stats.stored++; stats.lastSource = "stored"; }, error => {
+    waiting = !!deliver;
+    if (!waiting) delivered = null;
+    return construct(descriptor, key, options, signal, waiting).then(() => { stats.stored++; stats.lastSource = "stored"; }, error => {
+      if (waiting) discard();
       if (!signal?.aborted) stats.failures++;
       throw error;
     });
   };
-  BL.terrainCache = { prepare, fill, normalize, write, stats };
+  BL.terrainCache = { prepare, fill, discard, normalize, write, stats };
 })();

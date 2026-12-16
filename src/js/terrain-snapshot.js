@@ -46,11 +46,21 @@
         const buffer = value instanceof ArrayBuffer ? value : value.buffer;
         if (!buffers.has(buffer)) { buffers.add(buffer); bytes += buffer.byteLength; } continue;
       }
-      if (Array.isArray(value) && value.length > 2000000) throw new Error("Oversized terrain array");
+      if (Array.isArray(value)) {
+        if (value.length > 2000000) throw new Error("Oversized terrain array");
+        for (let i = 0; i < value.length; i++) {
+          const item = value[i];
+          if (typeof item === "function" || typeof item === "symbol") throw new Error("Executable terrain snapshot");
+          if (item && typeof item === "object") pending.push(item);
+        }
+        continue;
+      }
       for (const key of Object.keys(value)) {
         const descriptor = Object.getOwnPropertyDescriptor(value, key);
         if (!descriptor || descriptor.get || descriptor.set) throw new Error("Terrain accessor");
-        pending.push(descriptor.value);
+        const v = descriptor.value;
+        if (typeof v === "function" || typeof v === "symbol") throw new Error("Executable terrain snapshot");
+        if (v && typeof v === "object") pending.push(v);
       }
     }
     if (bytes > 64 * 1024 * 1024) throw new Error("Oversized terrain buffers");

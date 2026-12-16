@@ -4,7 +4,16 @@
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window;
   const BL = scope.BL = scope.BL || {};
-  const CAPACITY = 4096, SPACING = 0.25, LOOK_AHEAD = 0.45, LANE_OFFSET = 0.35;
+  const CAPACITY = 4096, INITIAL_ROUTE = 256, SPACING = 0.25, LOOK_AHEAD = 0.45, LANE_OFFSET = 0.35;
+  const ensureLane = (state, need) => {
+    if (state.laneX && state.laneX.length >= need) return;
+    let cap = state.laneX ? state.laneX.length : INITIAL_ROUTE;
+    while (cap < need) cap = Math.min(CAPACITY, cap * 2);
+    const nextRoute = new Int32Array(cap), nextX = new Float64Array(cap), nextZ = new Float64Array(cap);
+    if (state.route && state.count) nextRoute.set(state.route.subarray(0, state.count));
+    if (state.laneX && state.count) { nextX.set(state.laneX.subarray(0, state.count)); nextZ.set(state.laneZ.subarray(0, state.count)); }
+    state.route = nextRoute; state.laneX = nextX; state.laneZ = nextZ;
+  };
   const create = ({ island, walkable, surfaceAt = island.surfaceAt, pointAllowed = null }) => {
     const path = island.path, size = CAPACITY;
     const xs = new Float64Array(size), zs = new Float64Array(size), groups = new Int16Array(size), heads = new Int32Array(size);
@@ -14,7 +23,7 @@
     const centerX = new Float64Array(size), centerZ = new Float64Array(size);
     const xAt = (i) => xs[i], zAt = (i) => zs[i];
     const createState = () => ({ tx: NaN, tz: NaN, version: -1, count: 0, index: 0, plans: 0,
-      targetX: 0, targetZ: 0, route: new Int32Array(size), laneX: new Float64Array(size), laneZ: new Float64Array(size) });
+      targetX: 0, targetZ: 0, route: null, laneX: null, laneZ: null });
     const node = (x, z, group) => {
       if (count === size) throw new Error("NPC path node capacity exceeded");
       xs[count] = x; zs[count] = z; groups[count] = group; heads[count] = -1;
@@ -143,6 +152,7 @@
       // Keep a connected trail even when a bend makes it longer than the
       // direct line. Work traffic should not shortcut across the lawn.
       for (let i = start; ; i = parents[i]) {
+        if (state.laneX !== undefined) ensureLane(state, state.count + 1);
         state.route[state.count++] = i;
         if (i === end) break;
       }
@@ -308,6 +318,7 @@
     };
     const append = (s, x, z) => {
       if (s.count && Math.hypot(s.laneX[s.count - 1] - x, s.laneZ[s.count - 1] - z) < 0.01) return;
+      ensureLane(s, s.count + 1);
       if (s.count === s.laneX.length) throw new Error("authored mainland route capacity");
       s.laneX[s.count] = x; s.laneZ[s.count++] = z;
     };

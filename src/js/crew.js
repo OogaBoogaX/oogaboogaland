@@ -3205,7 +3205,7 @@
           navigation: {
             mode: 0, x: 0, z: 0, count: 0, index: 0, searches: 0, expansions: 0,
             jumpCandidate: 0, jumps: 0, jumpX: 0, jumpZ: 0, clearance: 0, double: false, boosted: false, moving: false,
-            costs: new Float32Array(NAV_SIZE), parents: new Int16Array(NAV_SIZE), heights: new Float32Array(NAV_SIZE), closed: new Uint8Array(NAV_SIZE), path: new Int16Array(NAV_SIZE)
+            costs: null, parents: null, heights: null, closed: null, path: null
           }
         },
         hop: 0,
@@ -6426,6 +6426,12 @@
       else a.stalled += dt;
       if (!nav.mode && a.stalled > 0.75 && distance > 0.15) {
         // A small fixed local search escapes a cul-de-sac; spread over frames, unobstructed walking never searches.
+        // Allocate each Ooga's grid on its first search so concurrent multi-frame searches never overwrite each other.
+        if (!nav.costs) {
+          nav.costs = new Float32Array(NAV_SIZE); nav.parents = new Int16Array(NAV_SIZE);
+          nav.heights = new Float32Array(NAV_SIZE); nav.closed = new Uint8Array(NAV_SIZE);
+          nav.path = new Int16Array(NAV_SIZE);
+        }
         nav.mode = 1; nav.x = p.x; nav.z = p.z; nav.count = nav.index = 0; nav.searches++;
         nav.costs.fill(Infinity); nav.parents.fill(-1); nav.closed.fill(0);
         nav.costs[NAV_CENTER] = 0; nav.heights[NAV_CENTER] = p.y - cave.baseY;
