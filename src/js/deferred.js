@@ -6,8 +6,7 @@
 // the hall but a stage cabinet (`carnival-scene`, on that base); Ooga Raid, behind the hall's back door (`raid-scene`,
 // on the same base, whose chip its music plays on); Block Frenzy's scene, trivia and sound (its rules,
 // models and live game load once for the arcade hall or Block Frenzy, whichever opens first); the poker room (all but its
-// one preset, poker-themes.js, which tints the island's ₿IFRÖST window), loaded by the room and ₿IFRÖST, and each track of its lounge playlist, a group
-// of its own fetched only as it comes up; and Ooga Drop's diver and sound (not its
+// one preset, poker-themes.js, which tints the island's ₿IFRÖST window), loaded by the room and ₿IFRÖST; and Ooga Drop's diver and sound (not its
 // models, whose canopy Ooga Orbit's capsule lands under). Rally's tracks, racers, items, HUD and sound, Mine's HUD, sound
 // and crew, and Orbit's models, HUD and sound load as bases before their scene implementations; their shared model,
 // flight and save modules stay inline. `npm run site` moves each group's modules out of the page into
@@ -34,9 +33,7 @@
     ...Object.fromEntries([..."abcdefghijklmn"].map((k, i) => [`lecture-btc-${k}`, () => !!(BL.lectures && BL.lectures.get(`btc-${String(i + 1).padStart(2, "0")}`))])),
     // HALLOWEEN: the arcade's ghost hunt, and each track of its playlist.
     halloween: () => !!BL.halloween, "chats-fixture": () => !!BL.oogaChatFixtures, ...Object.fromEntries(["boss", "colt", "martial", "nightmare", "synthed", "nr"].map((k) => [`halloween-track-${k}`, () => !!(BL.ghostMusic && BL.ghostMusic[k])])),
-    "poker-foley": () => !!BL.pokerFoleyData,
-    // The Ember Den's lounge playlist, a group a track (poker-audio.js fetches each as it comes up).
-    ...Object.fromEntries(["lobby", "cool", "venus", "bossa"].map((k) => [`lounge-track-${k}`, () => !!(BL.loungeMusic && BL.loungeMusic[k])])) };
+    "poker-foley": () => !!BL.pokerFoleyData };
   // The arcade and Block Frenzy share a base. The Timechain rooms depend on the Block Party's radio, which
   // the keypad outside loads alone to start it early; no base group depends on a scene shell. The Lightning Jet
   // Hangar, walked into from the Factory and left back into it, builds on the Factory's scene group.

@@ -940,7 +940,6 @@
     return u*u*(3-2*u);
   };
   const valveOpens=5.5, valveSeconds=4.2;
-  const ventLevel=age=>pressureRamp((age-valveOpens)/.45)*(1-pressureRamp((age-valveOpens-valveSeconds+.8)/.8));
   const miningShelf=(parent,add,lite)=>{
     const iron="#233239", steel="#758886", bronze="#966435", gold="#d7a75e", soot="#181d23";
     const pack=g=>{g.fogPierce=.83;g.castShadow=false;return K.staticMesh(g);};
@@ -1004,7 +1003,7 @@
       }
       return steamImage;
     }};
-    const vapour=pack(steam),engines=[],sources=[];
+    const vapour=pack(steam),engines=[];
     for(let j=0;j<5;j++){
       const x=(j-2)*6.3,z=(j%2)*.78,foot=-1.69,h=2.48+(j%3)*.45,roof=foot+h;
       const wall=z+1.34,axisY=foot+1.08,axisX=x-.41,stackX=x+1.74,stackZ=z-.34;
@@ -1088,10 +1087,7 @@
       const link=add(bank,rod,0,0,wall+.53),slide=add(bank,slipper,0,axisY,wall+.47);
       const gauge=add(bank,needle,dialX,dialY,wall+.20),puffs=[];
       for(let k=0;k<(lite?4:8);k++)puffs.push(add(bank,vapour));
-      const yaw=bank.rotation.y;
-      sources.push({x:bank.position.x+axisX*Math.cos(yaw)+wall*Math.sin(yaw),
-        z:bank.position.z-axisX*Math.sin(yaw)+wall*Math.cos(yaw),speed:2.9+j*.19,phase:j*1.62});
-      engines.push({axisX,axisY,stackX,stackZ,mouthY,driven,fans,link,slide,gauge,puffs});
+      engines.push({speed:2.9+j*.19,phase:j*1.62,axisX,axisY,stackX,stackZ,mouthY,driven,fans,link,slide,gauge,puffs});
     }
     const release=Array.from({length:lite?10:21},()=>{const n=add(bank,vapour);n.visible=false;return n;});
     const update=(time,calm,age)=>{
@@ -1101,7 +1097,7 @@
       meniscus.position.y=glassY+liquid.scale.y;
       for(let j=0;j<engines.length;j++){
         const surge=age<12?Math.max(0,Math.min(5,age-3,12-age)):0;
-        const e=engines[j],t=calm?0:time+surge*.54,a=t*sources[j].speed+sources[j].phase;
+        const e=engines[j],t=calm?0:time+surge*.54,a=t*e.speed+e.phase;
         e.driven.rotation.z=a;e.fans[0].rotation.z=-a*2.3;e.fans[1].rotation.z=a*2.7+.81;
         const dx=.42*Math.cos(a),dy=.42*Math.sin(a),run=Math.sqrt(1.27**2-dy**2);
         e.slide.position.x=e.axisX+dx-run;
@@ -1136,7 +1132,7 @@
         n.smokeOpacity=pressureRamp(u*16)*(1-u*u)*.95;
       }
     };
-    return {update,sources,ventLevel,vapour};
+    return {update,vapour};
   };
   const booths=[], pitRadius=1.04;
   const fixtures=[{x:station.x,z:station.z,r:.55}];

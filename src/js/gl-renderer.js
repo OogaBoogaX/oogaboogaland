@@ -3052,6 +3052,9 @@ void main() {
     let relitGain = 1, relitCount = 0;
     const relitA = new Float32Array(RELIT_MAX * 4), relitTop = new Float32Array(RELIT_MAX);
     const canvasSurfaces = new WeakMap();
+    // Mineral slabs project different bounds from the same canvas. Only the first drawn record
+    // owns its texture, including the small placeholder before the photograph arrives.
+    let atlasRecords = new WeakMap();
     let pictureDim = 1, pictureEye = null, pictureTime = 0;
     // The frame's fog over pictures (`pictureFog`, only with `fog`): its colour and range, which pictures otherwise do
     // without. Each picture takes it as a mesh does, less its fogPierce (`fogKeep` and the veil as `uFogPierce` has them).
@@ -3629,6 +3632,8 @@ void main() {
         gl.deleteBuffer(rec.line.vbo);
       }
       gl.deleteBuffer(rec.ibo);
+      const surface = rec.geometry.imageSurface;
+      if (surface?.sharedAtlas && atlasRecords.get(surface.canvas) === rec) atlasRecords.delete(surface.canvas);
       if (rec.imageTexture) { gl.deleteTexture(rec.imageTexture); imageTextures--; rec.imageTexture = null; }
       if (rec.glazingTexture) { gl.deleteTexture(rec.glazingTexture); imageTextures--; }
       rec.imageElement = null; rec.imageBlocked = null;
@@ -4978,6 +4983,7 @@ void main() {
       lost = true;
       lostFrames = 0;
       destroyInstanceStream();
+      atlasRecords = new WeakMap();
       imageTextures = rippleBodyTextures = 0;
       for (const rec of records.values()) { rec.imageTexture = rec.rippleBodyTexture = rec.rippleBodyState = null; rec.imageElement = null; }
       forgetMirror();
@@ -5263,7 +5269,11 @@ void main() {
         if(!rain.frost)gl.uniform4fv(program.u.uRainContact,rain.contacts);
         program.rainId=identity;program.rainRevision=rain.revision;
       }
-      if(surface.owner)rec=recordFor(surface.owner);
+      if (surface.sharedAtlas) {
+        const owner = atlasRecords.get(canvas);
+        if (owner) rec = owner;
+        else atlasRecords.set(canvas, rec);
+      } else if (surface.owner) rec = recordFor(surface.owner);
       gl.activeTexture(gl.TEXTURE6);
       if (feedReady) { gl.bindTexture(gl.TEXTURE_2D, feedTarget.tex); gl.activeTexture(gl.TEXTURE0); return; }
       // Tile UVs are independent, but the fallback and live textures belong to the feed alone.
@@ -7113,7 +7123,8 @@ void main() {
       }
       if(strength){
         gl.activeTexture(gl.TEXTURE3);
-        gl.bindTexture(gl.TEXTURE_2D,recordFor(ice.grain).imageTexture || res.matrixTexture);
+        const grain = atlasRecords.get(ice.grain.imageSurface?.canvas) || recordFor(ice.grain);
+        gl.bindTexture(gl.TEXTURE_2D,grain.imageTexture || res.matrixTexture);
         gl.uniform1i(pg.composite.u.uIceGrain,3);
         mat4.invert(invViewProj,viewProj);
         gl.uniformMatrix4fv(pg.composite.u.uIceInverse,false,invViewProj);

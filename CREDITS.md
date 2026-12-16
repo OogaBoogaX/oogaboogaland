@@ -4,7 +4,7 @@ Ooga Booga Land is public domain under [The Ooga Booga License](LICENSE). Third-
 
 ## Poker foley
 
-The approved table sounds and casino room bed (`src/js/poker-foley-data.js`) use recordings published under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/):
+The approved table sounds (`src/js/poker-foley-data.js`) use recordings published under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/):
 
 - Kenney Vleugels / Kenney.nl, [Casino Audio 1.1](https://kenney.nl/assets/casino-audio): cards and chips, from the author's original OGG archive.
 - Magnesus recorded [Using playing cards](https://freesound.org/people/Magnesus/sounds/749323/), the table wash.
@@ -17,10 +17,8 @@ The approved table sounds and casino room bed (`src/js/poker-foley-data.js`) use
 - thatkellytrna recorded the [attention knocks](https://freesound.org/people/thatkellytrna/sounds/425780/).
 - blukotek, [ticking of the clock 01.wav](https://freesound.org/people/blukotek/sounds/412751/): low-time and time-bank ticks.
 - tonmayster, [desk bell center.mp3](https://freesound.org/people/tonmayster/sounds/685111/): expiration bell.
-- craigsmith, [G16-05-Casino Ambience.wav](https://freesound.org/people/craigsmith/sounds/438129/): vintage casino room bed.
-- Breviceps, [Busy Room Ambience / People talking in background #2](https://freesound.org/people/Breviceps/sounds/465699/): distant crowd texture.
 
-Freesound inputs are the publicly available HQ MP3 previews. Edits include trims, filtering, level matching, fades, panning, sequencing and ambience layering. The approved mixes are encoded as 160 kbps stereo MP3. See the [poker sound mapping](docs/poker-sounds.md) for the selected takes.
+Freesound inputs are the publicly available HQ MP3 previews. Edits include trims, filtering, level matching, fades, panning and sequencing. The approved mixes are encoded as 160 kbps stereo MP3. See the [poker sound mapping](docs/poker-sounds.md) for the selected takes.
 
 ## Music
 
@@ -54,21 +52,6 @@ Four recordings by **Otomusu** remain subject to [Otomusu’s terms](https://www
 - [Rain at the Detective Agency](https://www.otomusu.com/en/music/探偵事務所の雨音/)
 - [Late Night Swing Lounge](https://www.otomusu.com/en/music/深夜のスウィング・ラウンジ/)
 - [Fireside Jazz on a Snowy Night](https://www.otomusu.com/en/music/雪の夜の暖炉ジャズ/)
-
-The earlier Ember Den lounge recordings (`src/js/lounge-track-*.js`), retained for pages that supply the older playlist format. Each track was re-encoded from the published MP3 to AAC (M4A) at 96 kbps stereo; nothing was cut or mixed.
-
-- "Lobby Time" Kevin MacLeod (incompetech.com)
-  Licensed under Creative Commons: By Attribution 4.0
-  https://creativecommons.org/licenses/by/4.0/
-- "Cool Vibes" Kevin MacLeod (incompetech.com)
-  Licensed under Creative Commons: By Attribution 4.0
-  https://creativecommons.org/licenses/by/4.0/
-- "Vibing Over Venus" Kevin MacLeod (incompetech.com)
-  Licensed under Creative Commons: By Attribution 4.0
-  https://creativecommons.org/licenses/by/4.0/
-- "Bossa Antigua" Kevin MacLeod (incompetech.com)
-  Licensed under Creative Commons: By Attribution 4.0
-  https://creativecommons.org/licenses/by/4.0/
 
 ## Genesis Museum voices
 

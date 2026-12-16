@@ -14,7 +14,7 @@ const files = {
   riffle: "01-riffle", card: "03-card", chip: "07-chip", chipb: "08-chipb", bet: "09-bet", betb: "10-betb", betc: "11-betc",
   check: "06-check", fold: "fold-3",
   turn: "your-turn", alert: "low-time", bank: "time-bank", expired: "turn-bell-short", allin: "12-allin",
-  win: "win", pot: "13-pot", wash: "wash", room: "casino-room"
+  win: "win", pot: "13-pot", wash: "wash"
 };
 const clips = {}, sources = {};
 const scratch = mkdtempSync(join(tmpdir(), "poker-foley-"));

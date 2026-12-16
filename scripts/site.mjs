@@ -28,7 +28,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { externalizeAudio, externalizeLoungeTrack, externalizePokerFoley, stageQuartet, stageJazz } from "./distribution-audio.mjs";
+import { externalizeAudio, externalizePokerFoley, stageQuartet, stageJazz } from "./distribution-audio.mjs";
 import { stageIcons } from "./distribution-icons.mjs";
 import { MAP_ENTRY, stageMap } from "./distribution-map.mjs";
 import { PICTURE_MODULES, externalizeModules, externalizePage, externalizePictures } from "./distribution-modules.mjs";
@@ -91,24 +91,13 @@ if (audio) shell = externalizeAudio(shell, root, out);
 const pictures = shared || process.argv.includes("--image-assets");
 // A picture module outside every data-defer group stays in the page's own script and is rewritten there.
 const inlinePictures = pictures ? PICTURE_MODULES.filter((src) => ![...deferred.values()].some((sources) => sources.includes(src))) : [];
-// With external audio each lounge group would be a script that only sets one URL. Put the four
-// URLs in the room's existing script. The recordings themselves still load one at a time.
-const groups = new Map(deferred);
-let lounge = "";
-if (audio) {
-  for (const [group, sources] of groups) if (group.startsWith("lounge-track-")) {
-    for (const src of sources) lounge += externalizeLoungeTrack(src, block(src), out);
-    groups.delete(group);
-  }
-}
 const hostedModule = (src, text) => {
   if (audio && src === "js/poker-foley-data.js") return externalizePokerFoley(text, out);
-  if (src === "js/poker-audio.js") return lounge + text;
   if (audio && src === "js/poker-music-space.js") return text + stageQuartet(root, out);
   if (src === "js/lounge-portable.js") return stageJazz(text, out);
   return pictures && PICTURE_MODULES.includes(src) ? externalizePictures(src, text, out) : text;
 };
-shell = externalizeModules(shell, out, groups, block, writeTerrainWorker(root, out), hostedModule, inlinePictures, writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out), pack);
+shell = externalizeModules(shell, out, deferred, block, writeTerrainWorker(root, out), hostedModule, inlinePictures, writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out), pack);
 if (shared || process.argv.includes("--page-assets")) shell = externalizePage(shell, out, block, ["js/jumbotron-data.js"], pack);
 if (shell.split("</title>").length !== 2 || shell.split("</head>").length !== 2) throw new Error("oogaboogaland.html: expected one <title> and one </head>");
 
