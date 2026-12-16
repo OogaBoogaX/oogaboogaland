@@ -33,8 +33,11 @@
   const CLIPS = ["wave", "kaboom", "screech", "freeze", "apples", "double", "banana", "ooga", "landing", "network", "fiatRush", "tessZap", "tessScream", "monkeyGet", "choir", "gameOver1", "gameOver2", "gameOver3", "gameOver4", "gameOverLast"];
   const DOWN_CLIPS = ["gameOver1", "gameOver2", "gameOver3", "gameOver4"];
 
-  const decode = (ctx, base64) => {
-    const raw = atob(base64), bytes = new Uint8Array(raw.length);
+  const decode = (ctx, data) => {
+    // Web Audio detaches its input. Keep the compressed recording for repeat plays.
+    if (data instanceof ArrayBuffer) return ctx.decodeAudioData(data.slice(0));
+    if (Uint8Array.fromBase64) return ctx.decodeAudioData(Uint8Array.fromBase64(data).buffer);
+    const raw = atob(data), bytes = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
     return ctx.decodeAudioData(bytes.buffer);
   };
@@ -53,7 +56,7 @@
     // The playlist's order, where in it we are, the one decoded track it holds at a time (a decoded track is tens of
     // megabytes) and whether the visitor wants music at all (this browser's choice, the mini player's toggle).
     const order = TRACKS.map((_, i) => i);
-    let place = 0, loaded = -1, loading = -1, song = null, musicOn = true;
+    let place = 0, loaded = -1, loading = null, retryAt = 0, song = null, musicOn = true;
     try {
       musicOn = localStorage.getItem(MUSIC_KEY) !== "off";
     } catch {
@@ -462,12 +465,31 @@
       if (disposed || music || !ctx || !musicWanted || !musicOn) return;
       const k = current();
       if (loaded !== k) {
+        if (loading) return;
         const bytes = bytesOf(k);
-        if (!bytes) { const fetching = fetchTrack(k); if (fetching) fetching.then(startMusic, () => {}); return; }
-        if (loading === k) return;
-        loading = k;
+        if (!bytes) {
+          // setMusic is called every frame. Subscribe just once until this track arrives.
+          if (Date.now() < retryAt) return;
+          const fetching = fetchTrack(k);
+          if (fetching) {
+            loading = fetching;
+            fetching.then(() => {
+              if (loading !== fetching) return;
+              loading = null;
+              startMusic();
+            }, () => { if (loading === fetching) { loading = null; retryAt = Date.now() + 5000; } });
+          }
+          return;
+        }
         song = null; loaded = -1;
-        decode(ctx, bytes).then((b) => { if (disposed || loading !== k) return; song = b; loaded = k; loading = -1; startMusic(); }, () => { loading = -1; place++; });
+        // A skip can return to the same track before its previous decode settles.
+        const decoding = decode(ctx, bytes);
+        loading = decoding;
+        decoding.then((b) => {
+          if (disposed || loading !== decoding) return;
+          song = b; loaded = k; loading = null;
+          startMusic();
+        }, () => { if (loading === decoding) { loading = null; advance(); } });
         return;
       }
       if (!musicGain) { musicGain = ctx.createGain(); musicGain.gain.value = 0.7; musicGain.connect(musicChannel.node(ctx, master)); }
@@ -496,20 +518,21 @@
         musicWanted = on;
         if (!on) { stopMusic(); return; }
       }
-      if (!on || music || loading >= 0 || !musicOn || muted || !live()) return;
+      if (!on || music || loading || !musicOn || muted || !live()) return;
       startMusic();
     };
     /** The mini player's skip: on to the next track now (there is always a next with more than one). */
     const skip = () => {
       if (order.length < 2) return;
       stopMusic();
-      loading = -1;
+      loading = null; retryAt = 0;
       advance();
       if (musicWanted && musicOn && !muted && live()) startMusic();
     };
     /** A hunt begins: the playlist in a new random order, from its top. */
     const newPlaylist = () => {
       stopMusic();
+      loading = null; retryAt = 0;
       shuffle();
     };
     /** The visitor's music switch (remembered in this browser): off stops it now, on plays from the track's top. */

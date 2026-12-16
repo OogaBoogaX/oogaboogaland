@@ -28,6 +28,20 @@ export function externalizeAudio(html, root, out) {
     .replace(oldPolicy, `script-src 'sha256-${hash(updated, "base64")}'`);
 }
 
+// A hunt track is the only module in its group. Give the deferred loader the MP3
+// itself so it can fetch the current and next tracks without parsing megabytes of JS.
+export function stageHuntTrack(group, parts, out) {
+  const key = group.slice("halloween-track-".length), context = { window: {} };
+  if (parts.length !== 1 || !/^[a-z]+$/.test(key)) throw new Error("Invalid hunt group: " + group);
+  vm.runInNewContext(parts[0], context);
+  const encoded = context.window.BL.ghostMusic[key], bytes = Buffer.from(encoded, "base64");
+  if (bytes.toString("ascii", 0, 3) !== "ID3" || bytes.toString("base64") !== encoded) throw new Error("Invalid hunt recording: " + key);
+  const name = `${group}-${hash(bytes, "hex").slice(0, 16)}.mp3`;
+  mkdirSync(join(out, "audio"), { recursive: true });
+  writeFileSync(join(out, "audio", name), bytes);
+  return "/audio/" + name;
+}
+
 // Keep the deferred playlist descriptors small. The hosted recording is byte-identical to its reviewed AAC source.
 export function externalizeLoungeTrack(src, text, out) {
   const key = /^js\/lounge-track-([a-z]+)\.js$/.exec(src)[1];

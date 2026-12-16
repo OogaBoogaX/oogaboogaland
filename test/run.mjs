@@ -5195,6 +5195,32 @@ const deferredLoadingChecks = async () => {
     return { BL, shell, scripts, links, base, baseGroup, baseFile, timeout, timers, probes, context };
   };
   const rejected = promise => promise.then(() => false, () => true);
+  // A hunt track uses the same group and retry rules as a script, but delivers MP3 bytes.
+  {
+    const f = fixture(), group = "halloween-track-boss", calls = [];
+    f.BL.deferredScripts[group] = "/audio/boss.mp3";
+    let receiveBody, retrySignal;
+    f.context.fetch = async (url, { signal }) => {
+      calls.push(url);
+      if (calls.length === 1) return new Response("", { status: 503 });
+      retrySignal = signal;
+      return { status: 200, arrayBuffer: () => new Promise(resolve => { receiveBody = resolve; }) };
+    };
+    const first = f.BL.deferred.load(group), shared = first === f.BL.deferred.load(group);
+    const missed = await rejected(first) && !f.BL.deferred.present(group) && !f.BL.deferred.stale && !f.timers.size;
+    const slow = f.BL.deferred.load(group);
+    const boundedHeaders = f.timers.size === 1;
+    await Promise.resolve();
+    const sharedBody = !!receiveBody && !f.timers.size && !retrySignal.aborted && slow === f.BL.deferred.load(group);
+    // Advance any remaining deadline while the response body is still downloading.
+    if (f.timers.size) f.timeout();
+    receiveBody(Uint8Array.of(73, 68, 51, 1).buffer);
+    await slow;
+    rows.push({ path: "hunt recording retries a failed request but never restarts a slow body", ok: shared && missed
+      && boundedHeaders && sharedBody && !retrySignal.aborted
+      && f.BL.deferred.load(group) === null && !f.scripts().length && !f.BL.deferred.pending
+      && new Uint8Array(f.BL.ghostMusic.boss)[3] === 1 && calls.join() === "/audio/boss.mp3,/audio/boss.mp3?r=1" });
+  }
   {
     const f = fixture();
     f.context.navigator = { connection: { saveData: true } };
@@ -23208,6 +23234,7 @@ const hostedSite = async ({ page, out }) => {
   const server = createServer((req, res) => {
     const path = req.url.split("?")[0];
     if (path.startsWith("/css/")) { res.setHeader("content-type", "text/css"); return res.end(readFileSync(join(out, path))); }
+    if (/^\/audio\/halloween-track-[a-z]+-[0-9a-f]{16}\.mp3$/.test(path)) { res.setHeader("content-type", "audio/mpeg"); return res.end(readFileSync(join(out, path))); }
     if (!path.startsWith("/js/")) { res.setHeader("content-type", "text/html; charset=utf-8"); return res.end(page); }
     // The loader's HEAD probe after a failure is not a download; refusal counts read `fetched` alone.
     (req.method === "HEAD" ? probed : fetched).push(path);
@@ -58014,6 +58041,27 @@ const worldMapChecks = async () => {
   }
 };
 
+// The keep snapshot must reproduce every vertex, face winding and material, including
+// jumps beyond a signed byte in either direction. An older or broken bake must fail closed.
+const keepSnapshotChecks = () => {
+  const context = { TextEncoder, TextDecoder };
+  runInNewContext(readFileSync(join(root, "src/js/keep-snapshot.js"), "utf8"), context);
+  const S = context.BL.keepSnapshot;
+  const verts = [-32768, 0, 0, 32767, 127, -127, 32767, -1, 1, -32768, 0, 0];
+  const geo = { verts, faces: [{ i: [0, 3, 2, 1], emissive: 0.5 }], lines: [], voxel: [1, 0, 0, 0] };
+  const buffer = S.pack({ wall: geo }, "test"), snap = S.open(buffer, "test");
+  const restored = S.unpack(snap, "wall").next().value;
+  const part = snap.header.items.wall.parts[""];
+  record("keep snapshot: signed grid extremes, byte boundaries and winding round-trip exactly",
+    restored.verts.every((v, n) => v === verts[n]) && restored.verts.length === verts.length
+      && JSON.stringify(restored.faces) === JSON.stringify(geo.faces) && !S.open(buffer, "wrong key")
+      && !S.packer().add("off grid", { ...geo, verts: [0.5, ...verts.slice(1)] }));
+  snap.header.spans[part.grid][1]--;
+  let rejected = false;
+  try { S.unpack(snap, "wall").next(); } catch { rejected = true; }
+  record("keep snapshot: a truncated coordinate stream is refused", rejected);
+};
+
 const distributionAudioChecks = async () => {
   const out = mkdtempSync(join(tmpdir(), "ooga-audio-"));
   try {
@@ -58031,6 +58079,17 @@ const distributionAudioChecks = async () => {
     record("distribution audio: exact MP3 assets replace embedded text and the final script retains its literal bytes and strict CSP hash",
       descriptor.external && urls.length === 5 && urls.every((url, i) => /^\/audio\/dsb-[a-f0-9]{64}\.mp3$/.test(url) && readFileSync(join(out, url)).equals(Buffer.from(encoded[i], "base64")))
       && staged.includes(`script-src 'sha256-${hash(updated)}'`) && updated.endsWith(script.slice(script.indexOf("const literal"))) && !updated.includes(encoded[0]), "staged recording/CSP mismatch");
+    const track = "js/ghost-boss-audio-data.js", group = "halloween-track-boss";
+    const module = `// ---- ${track} ----\n${readFileSync(join(root, "src", track), "utf8").trim()}`;
+    const player = { window: {} }, music = `\n${module}\n`;
+    runInNewContext(music, player);
+    const fixture = `<meta content="script-src 'sha256-${hash(music)}'"><script>${music}</script>`;
+    const pageWithTrack = externalizeModules(fixture, out, new Map([[group, [track]]]), () => module);
+    const url = JSON.parse(pageWithTrack.match(/deferredScripts = (\{[^}]*\})/)[1])[group];
+    const recording = Buffer.from(player.window.BL.ghostMusic.boss, "base64");
+    record("distribution audio: the hosted hunt track is exactly the portable MP3, under its own content hash",
+      url === `/audio/${group}-${createHash("sha256").update(recording).digest("hex").slice(0, 16)}.mp3`
+      && readFileSync(join(out, url)).equals(recording) && !pageWithTrack.includes(player.window.BL.ghostMusic.boss));
     // The DSB rooms' pictures leave the deferred dsb bundle as same-origin files of the same bytes; the bundle still evaluates.
     const blocks = new Map(PICTURE_MODULES.map(src => [src, `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}`]));
     const pictures = [...blocks.values()].flatMap(text => [...text.matchAll(/data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)/g)]);
@@ -63398,6 +63457,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   const separateBodies = await separateBodyRegistryProof();
   record("visibility separate bodies (#501): a driven Ooga or gorilla body is a registry character from before the registry exists, reads in sight in the open and covered behind a blocker, keeps both head states through refreshes with its sightHidden effects left out, and is forgotten before it is detached with nothing left take after take",
     Object.values(separateBodies).every(Boolean), JSON.stringify(separateBodies));
+  keepSnapshotChecks();
   await distributionAudioChecks();
   distributionMinifyChecks();
   await worldMapChecks();

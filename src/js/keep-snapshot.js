@@ -2,7 +2,7 @@
 // voxel carving and meshing every visit (keep-models.js `buildSteps`), and come out the same every time. This keeps
 // them as one binary snapshot and hands them back to the builders that ask (`wrap`), from, in turn:
 //   - the file `npm run site` baked (`BL.keepGeometry`, scripts/distribution-keep.mjs), fetched from this origin
-//     (about 4.5 MB gzipped, opened here);
+//     (about 1.5 MB gzipped, opened here);
 //   - IndexedDB, where a page that had to build stored its own at idle (`finish`), under this build's key, the hashed
 //     address of the keep-scene bundle, so any change to the land's code leaves the stored one unread;
 //   - nothing, and the builders build as they always have.
@@ -13,25 +13,36 @@
 //
 // The format (`pack`, `unpack`, pure, loadable in Node): a header of JSON and, for each geometry, its faces as the
 // greedy mesher makes them (terrain.js `gridGeometrySteps`): quads of four vertices of their own on the grid, so a
-// vertex is three Int16 grid coordinates from the geometry's own `voxel` origin and unit, a face is its four in a row
+// vertex is three exact grid coordinates from the geometry's own `voxel` origin and unit, a face is its four in a row
 // with one bit for which way round, and everything else a face carries (colour, emissive, water, the mesher's fields)
 // is one of a few `kinds`, an index a face. A geometry that is not of that shape is refused by `pack` (null), and its
 // builder is simply not in the snapshot.
 (() => {
   "use strict";
   const BL = typeof window !== "undefined" ? window.BL = window.BL || {} : globalThis.BL = globalThis.BL || {};
-  const VERSION = 1, MAGIC = 0x4b535031, DB = "ooga-keep-v1", STORE = "snapshots", ENTRY = "geometry", DB_TIMEOUT = 1500, FETCH_TIMEOUT = 8000;
+  const VERSION = 2, MAGIC = 0x4b535031, DB = "ooga-keep-v1", STORE = "snapshots", ENTRY = "geometry", DB_TIMEOUT = 1500, FETCH_TIMEOUT = 8000;
   const CORE = "i";
 
   // One geometry into `out` (a list of typed arrays) and its description; null when it is not grid quads.
   const packGeometry = (geo, out) => {
     const faces = geo.faces, verts = geo.verts, count = faces.length, voxel = geo.voxel;
     if (!voxel || voxel.length !== 4 || geo.lines && geo.lines.length || verts.length !== count * 12) return null;
-    const unit = voxel[0], ox = voxel[1], oy = voxel[2], oz = voxel[3], grid = new Int16Array(count * 12);
-    for (let n = 0; n < verts.length; n += 3) {
-      const x = Math.round((verts[n] - ox) / unit), y = Math.round((verts[n + 1] - oy) / unit), z = Math.round((verts[n + 2] - oz) / unit);
-      if (x < -32768 || x > 32767 || y < -32768 || y > 32767 || z < -32768 || z > 32767 || ox + x * unit !== verts[n] || oy + y * unit !== verts[n + 1] || oz + z * unit !== verts[n + 2]) return null;
-      grid[n] = x; grid[n + 1] = y; grid[n + 2] = z;
+    // Consecutive vertices usually change by only a cell or two. Store each axis together
+    // for gzip. A -128 escape carries an absolute signed 16-bit value, even for a jump
+    // between the two extremes. The snapshot never rounds an off-grid coordinate.
+    const unit = voxel[0], grid = new Int8Array(verts.length * 3);
+    let used = 0;
+    for (let axis = 0; axis < 3; axis++) {
+      const origin = voxel[axis + 1];
+      let last = 0;
+      for (let n = axis; n < verts.length; n += 3) {
+        const cell = Math.round((verts[n] - origin) / unit);
+        if (cell < -32768 || cell > 32767 || origin + cell * unit !== verts[n]) return null;
+        const delta = cell - last;
+        if (delta >= -127 && delta <= 127) grid[used++] = delta;
+        else { grid[used++] = -128; grid[used++] = cell; grid[used++] = cell >> 8; }
+        last = cell;
+      }
     }
     const kinds = [], ids = new Map(), codes = new Map(), kind = new Uint16Array(count), flip = new Uint8Array(count);
     let nextCode = 1;
@@ -73,7 +84,7 @@
       extra[k] = v;
     }
     const d = { count, voxel: Array.from(voxel), kinds, extra, grid: out.length, kind: out.length + 1, flip: out.length + 2 };
-    out.push(grid, kind, flip);
+    out.push(grid.slice(0, used), kind, flip);
     return d;
   };
   /** A snapshot being made: `add(name, value)` a geometry or `{ part: geometry }` (false when it cannot be packed), then `done()`, an ArrayBuffer. */
@@ -118,18 +129,29 @@
     } catch { return null; }
   };
   const unpackGeometry = function* (snap, d, pause) {
-    const { buffer, base, header } = snap, count = d.count, [unit, ox, oy, oz] = d.voxel;
+    const { buffer, base, header } = snap, count = d.count, unit = d.voxel[0];
     const span = (n, Type, length) => {
       const s = header.spans[n];
       if (!s || s[1] !== length || base + s[0] + length * Type.BYTES_PER_ELEMENT > buffer.byteLength) throw new Error("keep snapshot: bad span");
       return new Type(buffer, base + s[0], length);
     };
-    const grid = span(d.grid, Int16Array, count * 12), kind = span(d.kind, Uint16Array, count), flip = span(d.flip, Uint8Array, count);
+    const length = header.spans[d.grid][1];
+    if (length < count * 12 || length > count * 36) throw new Error("keep snapshot: bad grid length");
+    const grid = span(d.grid, Int8Array, length), kind = span(d.kind, Uint16Array, count), flip = span(d.flip, Uint8Array, count);
     const verts = new Array(count * 12), faces = new Array(count);
-    for (let n = 0; n < verts.length; n += 3) {
-      if (pause && n % 180000 === 0) yield* pause();
-      verts[n] = ox + grid[n] * unit; verts[n + 1] = oy + grid[n + 1] * unit; verts[n + 2] = oz + grid[n + 2] * unit;
+    let at = 0;
+    for (let axis = 0; axis < 3; axis++) {
+      const origin = d.voxel[axis + 1];
+      let cell = 0;
+      for (let n = axis; n < verts.length; n += 3) {
+        if (pause && (n - axis) % 180000 === 0) yield* pause();
+        const delta = grid[at++];
+        cell = delta === -128 ? (grid[at++] & 255) | (grid[at++] << 8) : cell + delta;
+        if (cell < -32768 || cell > 32767) throw new Error("keep snapshot: off grid");
+        verts[n] = origin + cell * unit;
+      }
     }
+    if (at !== length) throw new Error("keep snapshot: bad grid data");
     // A kind's fields, laid after `i` in their own order, the same object shape for every face of that kind.
     const makers = d.kinds.map((entries) => {
       const keys = entries.map((e) => e[0]), vals = entries.map((e) => e.length > 1 ? e[1] : undefined);

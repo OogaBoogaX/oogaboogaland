@@ -2,7 +2,7 @@
 // untracked/site. Search engines and link crawlers judge a page by the HTML at its exact address, so every
 // route in src/js/routes.js gets a real page of its own: oogarally.html answers /oogarally with a 200, its own
 // title, description, canonical address and preview card, and the router opens the rally from the path.
-// Each is the whole built page with its own head. 404.html sends a miscased or slash-ended route
+// Each has its own head and shares the game files. 404.html sends a miscased or slash-ended route
 // (/OogaRally/) to its address and anything else home; map.html is the World Map, a page of its own
 // (scripts/distribution-map.mjs); sitemap.xml and robots.txt list the routes and the map, llms.txt
 // points to a plain-text copy of docs/make-your-ooga.md, and cards/ holds the card images from
@@ -12,10 +12,10 @@
 // page's clock as js/hidden-clock-<hash>.js (scripts/distribution-clock.mjs).
 // The Genesis Museum shows' read-aloud clips (src/media/genesis-voice/) are staged as they stand under media/genesis-voice/.
 // `--audio-assets` and `--image-assets` write the DSB entrance recordings and the pictures in PICTURE_MODULES (the DSB
-// rooms', Cloud Hopper's art, the herald's views) as same-origin files under audio/ and art/; `npm run build:site` and `npm run serve` pass both, and the portable page stays whole.
+// rooms', Cloud Hopper's art, the herald's views) as same-origin files under audio/ and art/; the portable page stays whole.
 // `--page-assets`, last, moves the page's own script and stylesheet out of every route page into js/main-<hash>.js and
 // css/style-<hash>.css, with the jumbotron's snapshot, which every deploy rebakes, in its own
-// js/jumbotron-data-<hash>.js before the code (`externalizePage`, both `defer`), so the 24 pages share one cached copy.
+// js/jumbotron-data-<hash>.js before the code (`externalizePage`, both `defer`), so all routes share one cached copy.
 // Every staged js/<group>-<hash>.js, main, the snapshot and the two stylesheets (the game's and the map's) go out
 // minified (scripts/distribution-minify.mjs: comments and whitespace only), and every route page preconnects to the
 // live feeds' origins. The favicons go out as files too (favicon-32.png,
@@ -83,29 +83,33 @@ if (process.argv.includes("--worker-page")) {
   if (!shell.includes(tag)) throw new Error("oogaboogaland.html: expected <html lang=\"en\">");
   shell = shell.replace(tag, `<html lang="en" data-worker-page="1"${catalogPageAttributes(process.env)}>`);
 }
-if (process.argv.includes("--audio-assets")) shell = externalizeAudio(shell, root, out);
-const pictures = process.argv.includes("--image-assets");
+// Default site and preview builds share assets across routes just like the Worker.
+// Keep explicit combinations available for tools that exercise individual transforms.
+const shared = !process.argv.slice(3).some(arg => ["--audio-assets", "--image-assets", "--page-assets"].includes(arg));
+const audio = shared || process.argv.includes("--audio-assets");
+if (audio) shell = externalizeAudio(shell, root, out);
+const pictures = shared || process.argv.includes("--image-assets");
 // A picture module outside every data-defer group stays in the page's own script and is rewritten there.
 const inlinePictures = pictures ? PICTURE_MODULES.filter((src) => ![...deferred.values()].some((sources) => sources.includes(src))) : [];
 // With external audio each lounge group would be a script that only sets one URL. Put the four
 // URLs in the room's existing script. The recordings themselves still load one at a time.
 const groups = new Map(deferred);
 let lounge = "";
-if (process.argv.includes("--audio-assets")) {
+if (audio) {
   for (const [group, sources] of groups) if (group.startsWith("lounge-track-")) {
     for (const src of sources) lounge += externalizeLoungeTrack(src, block(src), out);
     groups.delete(group);
   }
 }
 const hostedModule = (src, text) => {
-  if (process.argv.includes("--audio-assets") && src === "js/poker-foley-data.js") return externalizePokerFoley(text, out);
+  if (audio && src === "js/poker-foley-data.js") return externalizePokerFoley(text, out);
   if (src === "js/poker-audio.js") return lounge + text;
-  if (process.argv.includes("--audio-assets") && src === "js/poker-music-space.js") return text + stageQuartet(root, out);
+  if (audio && src === "js/poker-music-space.js") return text + stageQuartet(root, out);
   if (src === "js/lounge-portable.js") return stageJazz(text, out);
   return pictures && PICTURE_MODULES.includes(src) ? externalizePictures(src, text, out) : text;
 };
 shell = externalizeModules(shell, out, groups, block, writeTerrainWorker(root, out), hostedModule, inlinePictures, writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out), pack);
-if (process.argv.includes("--page-assets")) shell = externalizePage(shell, out, block, ["js/jumbotron-data.js"], pack);
+if (shared || process.argv.includes("--page-assets")) shell = externalizePage(shell, out, block, ["js/jumbotron-data.js"], pack);
 if (shell.split("</title>").length !== 2 || shell.split("</head>").length !== 2) throw new Error("oogaboogaland.html: expected one <title> and one </head>");
 
 const esc = (text) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
