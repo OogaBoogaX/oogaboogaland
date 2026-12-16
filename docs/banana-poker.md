@@ -683,12 +683,12 @@ it still runs its cycle with its croupier alone.
   shooter's place (or to himself, with nobody there); the shooter shakes and
   throws; the dice fly down the table, hit the far wall and tumble to rest;
   the crowd leans in and cheers a 7 or 11 on the come-out, groans at 2, 3 or 12
-  or a seven-out, and murmurs at a point (marked by the white puck on its
+  or a seven-out, and leans in at a point (marked by the white puck on its
   number); the stickman rakes the dice back.
 
 Now and then a guest says something ("Red again!", "Seven!", "Come on..."),
-inside the crowd's two-bubble cap. The ball's rattle and drop, the dice on the
-felt and the crowd's roar or murmur come from the room's own pooled voices,
+inside the crowd's two-bubble cap. The ball's rattle and drop, and the dice
+on the felt come from the room's own pooled voices,
 placed by distance and side, well under the music, and not at all from a table
 further than 18 m from the view.
 

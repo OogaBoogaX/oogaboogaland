@@ -1652,8 +1652,8 @@
       if(age<resetTime){
         const phase=age<lowerTime?0:age<gripTime?1:age<shiftTime?2:age<landTime?3:4;
         if(phase>beat){
-          beat=phase;audio.cue(phase===4?"wood":phase===1?"snap":"ratchet",hoist.position.x,z);
-          if(phase===4){audio.cue("seal",dockX,z);fx.burst(dockX,drop+.31,z,7,shards(),.52);}
+          beat=phase;if(phase===1)audio.cue("snap",hoist.position.x,z);
+          if(phase===4){audio.cue("wood",hoist.position.x,z);audio.cue("seal",dockX,z);fx.burst(dockX,drop+.31,z,7,shards(),.52);}
         }
       }
     };

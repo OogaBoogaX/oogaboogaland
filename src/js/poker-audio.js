@@ -1,13 +1,13 @@
 // The Ember Den's sound: lounge music and the room round it. Synthesized and pooled on the Factory's pattern
 // (factory-audio.js): one AudioContext opened from a gesture the browser has already activated, pre-started voices
-// gated by gain. Two noise loops and finite chapel reflections are built once on the first crossing.
+// gated by gain. The bridge's wind and finite chapel reflections are built once on the first crossing.
 //
 // Two channels, both held from `create` to `dispose`: the shared `music` (the page-wide Music row) carries the
 // music (the tone voices and the brush kit's own noise voices, through the music bus) and `room`, the place's own
-// row, the shore and every one-shot. Only standalone consumers without poker-foley use the synthesized bed.
-// The one-shots are placed where they happen, quieter with distance and panned
-// from the visitor's facing, and the room makes its own: a chip at a table now and then, a glass at the bar. A cue
-// only takes a voice of its own pool that is free now; with none free it is dropped. The music is a swing sequencer
+// row, the bridge's wind and every one-shot. Only standalone consumers without poker-foley use the synthesized bed
+// and the odd chip at a table. The one-shots are placed where they happen, quieter with distance and panned
+// from the visitor's facing. A cue only takes a voice of its own pool that is free now; with none free it is dropped.
+// The music is a swing sequencer
 // on the context's clock: each frame schedules the steps due in the next moment from the tune's `origin`, skipping
 // any whose time has passed, and while the tab is hidden one background tick schedules further ahead instead.
 // `update(dt, ear)` runs once a frame with where the visitor hears from (`ear`: `x`, `y`, `z` and the unit facing `fx`,
@@ -19,20 +19,9 @@
 // debugging to inspect. It honours the page-wide mute, opens no context while muted, and `dispose` closes it.
 //
 // The live floor uses the room-clock jazz program through its entrance filter and elevator gain.
-// For older distributions without that descriptor, the original playlist uses four recordings by Kevin MacLeod (CC BY 4.0, CREDITS.md), each its own deferred group,
-// `lounge-track-<key>` (lounge-track-*.js; each key listed in deferred.js's `PRESENT` too, or its fetch throws), the one
-// exception here to synthesized sound. Hosted descriptors point to same-origin streaming media. Lobby Time opens the visit, then the other three play shuffled; a new round never opens on
-// the track just heard (ghost-audio.js's `advance` and `shuffle`). The portable path holds at most one decoded track (a decoded
-// track is 68 to 158 MB), so there is no crossfade between two recordings: a track fades in over `XFADE`, fades out
-// over its own reverb tail (`tail` plus `TAIL_PAD`) to its last sample, and is released; only then is the next decoded,
-// and it fades in. The synthesized music above is the fallback and fills every gap: it plays from the first gesture
-// until a track is ready, fades down as one comes in and up as one goes out, all on the context's clock, and carries
-// on for the visit when a track fails to decode (the browser cannot play the format) or every track fails to load (a
-// track that fails to load is skipped). The first track's group is
-// fetched at `create` (the room is entered), the next one's `PREFETCH` seconds before the current track ends; nothing
-// is decoded before the context opens. Each track plays through its own gain (its loudness `trim`) into the music bus,
-// so the ducks, the mute and the shared Music channel apply to it as to the synth. `nowPlaying` names the track
-// playing (null while the synth plays alone), `credits` holds the four attribution lines, `stats.playlist` the state.
+// The synthesized music above is the fallback: it plays until the program's first segment is ready and carries on when the
+// program is missing or fails. `nowPlaying` names the recording playing (null while the synth plays alone), `credits`
+// holds the attribution lines and `stats.playlist` the state.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -51,6 +40,8 @@
   const BED_HZ = 420, BED_Q = 0.7, BED_LEVEL = 0.1, BED_DEPTH = 0.03, BED_WOBBLE = 0.13;
   // The brush kit's own noise voices, on the music bus.
   const BRUSHES = 4;
+  // The hummingbird's wings at the ear: about as loud as the lift's motor, under the music.
+  const WING_LEVEL = 0.26;
   // The bed's level: `BED_FLOOR` plus `BED_NEAR` times how near the nearer bar wing or the nearest table is (half at
   // `BED_REF` metres), set every `BED_EVERY` seconds and eased to within 5% over `BED_EASE`.
   const BED_FLOOR = 0.35, BED_NEAR = 0.65, BED_REF = 8, BED_EVERY = 0.1, BED_EASE = 0.4;
@@ -58,26 +49,16 @@
   const CUE_REF = 6, CUE_PAN = 0.7, CUE_FAR = 30, FLOOR_GAP = 4;
   // The cues' recipes: the band or pitch, the length, the level, and the gap between a pair's taps.
   const CHIP_HZ = 5200, CHIP_DUR = 0.03, CHIP_GAP = 0.05, CHIP_LEVEL = 0.5;
-  const GLASS_HZ = 2100, GLASS_TO = 1900, GLASS_DUR = 0.4, GLASS_CUT = 6000, GLASS_LEVEL = 0.22;
-  const HEEL_HZ = 1800, HEEL_DUR = 0.035, HEEL_LEVEL = 0.4;
   // The gaming tables' cues (poker-games.js), on the same noise voices: the ball's rattle round the wheel and its drop
-  // into a pocket, the dice on the felt, and the crowd's roar and murmur round a table, each `[band Hz, taps, gap, length,
+  // into a pocket and the dice on the felt, with the lift's gate and rope latch, each `[band Hz, taps, gap, length,
   // level, attack]`, all well under the chips' level, so they sit low under the music.
   const GAME_CUES = Object.freeze({ wood: [1050, 1, 0, 0.055, 0.34, 0.002], rattle: [3400, 3, 0.07, 0.025, 0.2, 0.002], drop: [2600, 2, 0.05, 0.03, 0.28, 0.002], dice: [1500, 2, 0.04, 0.04, 0.28, 0.002],
-    roar: [750, 1, 0, 0.7, 0.12, 0.08], murmur: [480, 1, 0, 0.8, 0.07, 0.15],
-    ratchet: [470,6,.132,.046,.23,.002], breath: [1900,1,0,.43,.09,.064], dial: [4100,1,0,.032,.12,.002],
-    gate: [1350,5,.095,.072,.12,.004], snap: [4800,2,.038,.029,.26,.002],
-    laugh: [830, 3, .158, .148, .078, .036],
-    // Cold Storage's tube: a low whoosh as an Ooga comes up through the floor.
-    tube: [240, 1, 0, 0.35, 0.3, 0.06],
-    // Its frozen coin: the ice block cracking apart, then the bolt's long rush as the coin carries the Ooga away.
-    ice: [4300, 4, 0.04, 0.05, 0.34, 0.002], bolt: [900, 1, 0, 1.4, 0.26, 0.5] });
+    gate: [1350,5,.095,.072,.12,.004], snap: [4800,2,.038,.029,.26,.002] });
   // Which pool each cue plays on.
   const CUE_KINDS = Object.freeze({ origin:"sine", song:"sine", creak:"sine", gate:"noise", snap:"noise", motor:"sine", arrival:"sine",
-    ratchet:"noise", breath:"noise", dial:"noise", wood: "noise", chip: "noise", heel: "noise", glass: "sine", seal: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise", roar: "noise", murmur: "noise", laugh: "noise", clink: "sine", tube: "noise", ice: "noise", bolt: "noise" });
-  // The room's own cues: a chip at a random table every `CHIP_MIN` to `CHIP_MAX` seconds, a glass at a random bar wing
-  // every `GLASS_MIN` to `GLASS_MAX`.
-  const CHIP_MIN = 1.5, CHIP_MAX = 4, GLASS_MIN = 6, GLASS_MAX = 14;
+    wood: "noise", chip: "noise", seal: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise" });
+  // The room's own cue, without the recording player: a chip at a random table every `CHIP_MIN` to `CHIP_MAX` seconds.
+  const CHIP_MIN = 1.5, CHIP_MAX = 4;
   // A voice taken while it still holds a note fades over `STEAL_FADE` (a time constant) and starts `STEAL_GAP` later.
   const STEAL_FADE = 0.004, STEAL_GAP = 0.012;
 
@@ -115,46 +96,12 @@
   const PIANO_HZ = 1800, PIANO_DUR = 0.55, PIANO_LEVEL = 0.35, PIANO_UPPER = 0.25;
   const SWISH_HZ = 2400, SWISH_DUR = 0.22, SWISH_LEVEL = 0.1, TAP_HZ = 4200, TAP_DUR = 0.05, TAP_LEVEL = 0.16;
 
-  // The playlist. Each track's `trim` brings it to about -23 dBFS RMS (measured, a starting point for the ear) and its
-  // `tail` is its closing reverb in seconds. `TRACK_LEVEL` scales every trim against the synth under the one bus. A
-  // track starts `TRACK_LEAD` after it is ready, fades in over `XFADE` as the synth fades down over the same, and fades
-  // out over `tail + TAIL_PAD` to its end as the synth comes back up. The next group is fetched `PREFETCH` before the end.
-  const TRACK_LEVEL = 1.85, TRACK_LEAD = 0.1, XFADE = 3, TAIL_PAD = 1, PREFETCH = 20;
-  const MACLEOD = "Kevin MacLeod (incompetech.com)", LICENCE = "CC BY 4.0", LICENCE_URL = "https://creativecommons.org/licenses/by/4.0/";
-  const track = (key, title, trim, tail) => Object.freeze({ key, title, by: MACLEOD, licence: LICENCE, url: LICENCE_URL, trim, tail });
-  const TRACKS = Object.freeze([
-    track("lobby", "Lobby Time", 0.575, 3.6),
-    track("cool", "Cool Vibes", 2.38, 4.9),
-    track("venus", "Vibing Over Venus", 0.955, 2.4),
-    track("bossa", "Bossa Antigua", 1.03, 2.0),
-  ]);
-  // What `nowPlaying` returns, one frozen record a track.
-  const NOW = Object.freeze(TRACKS.map(t => Object.freeze({ key: t.key, title: t.title, by: t.by, licence: t.licence, url: t.url })));
-  // The attribution lines, as CREDITS.md and each track file's header give them.
-  const CREDITS = Object.freeze(TRACKS.map(t => `"${t.title}" ${t.by}\nLicensed under Creative Commons: By Attribution 4.0\n${t.url}`));
-  // The playlist's states: waiting for a track's bytes or the context, decoding it, playing it (fade-out included).
-  const WAIT = 0, DECODE = 1, PLAY = 2;
-  const bytesOf = (k) => BL.loungeMusic && BL.loungeMusic[TRACKS[k].key];
-  // ghost-audio.js's decode: the base64 into bytes, then the context's decoder, which sniffs the container.
-  const decode = (ctx, base64) => {
-    if (Uint8Array.fromBase64) return ctx.decodeAudioData(Uint8Array.fromBase64(base64).buffer);
-    const raw = atob(base64), bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-    return ctx.decodeAudioData(bytes.buffer);
-  };
+  // The jazz program's level against the synth under the one bus.
+  const TRACK_LEVEL = 1.85;
 
-  const create = (engineBank = null) => {
-    let ctx = null, buffer = null, music = null, synth = null, fade = null, room = null, roomFoley = null, ready = false, muted = BL.sound.muted, disposed = false;
-    // The playlist: the order and where in it the next track stands (`slot`), the tracks failed this visit, the state,
-    // the track being fetched or played (-1 for none) and the one heard last, the one decoded buffer held and
-    // its source, the decode in flight (`token`), and the playing track's times on the context's clock. `trims` are
-    // the tracks' own gains, built at init.
-    const order = TRACKS.map((_, i) => i), failed = new Uint8Array(TRACKS.length), trims = [];
-    let slot = 0, state = WAIT, fetching = -1, playing = -1, heard = -1, held = null, source = null, token = 0;
-    let media = null, nextMedia = null, mediaFetch = null;
-    let fadeAt = 0, endAt = 0, prefetchAt = 0, prefetched = false;
-    // `off`: a decode failed, so this browser cannot play the tracks' format and the playlist stops for the visit.
-    const playlist = { loaded: [], decoding: null, playing: null, failed: [], fallback: true, held: 0, played: 0, off: false };
+  const create = () => {
+    let ctx = null, buffer = null, music = null, synth = null, fade = null, room = null, ready = false, muted = BL.sound.muted, disposed = false;
+    const playlist = { playing: null, fallback: true };
     let doorGain, doorFilter, doorPan, lastDistance = -1, lastPan = -2, bellPass = 1;
     const musicChannel = BL.sound.channel("music"), roomChannel = BL.sound.channel("room");
     // Keep exact endpoints (silence, full volume and centred pan), and coalesce small movements.
@@ -167,7 +114,7 @@
     let stream = null, quartetPlaying = false;
     const program = BL.pokerMusicSpace?.recordings;
     const concert = BL.pokerMusicStream, jazz = BL.pokerJazzProgram;
-    const loungeTracks = jazz ? BL.pokerMusicSpace.jazz : NOW;
+    const loungeTracks = jazz ? BL.pokerMusicSpace.jazz : [];
     let jazzStream = null, jazzStarted = false, jazzAudible = false;
     function jazzTitle() {
       const time = jazzStream.playhead(), i = BL.pokerMusicSpace.jazzSlot(time);
@@ -251,10 +198,8 @@
         source.start(start, start - at);
       }
     }
-    const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], clacks = [], bed = {};
-    let roomLoaded = false, roomStarted = false, quietRoom = false;
-    const motors = [];
-    let exhaust = null, hearthWait = 0;
+    const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], bed = {};
+    let quietRoom = false, hearthWait = 0;
     let wingBuffer=null,flutter=null,nextFlutter=0;
     const stopFlutter=()=>{
       if(!flutter)return;
@@ -292,47 +237,7 @@
       }
       flutter.src.playbackRate.setTargetAtTime(bird.wingHz/47,now,.035);
       flutter.pan.pan.setTargetAtTime(AT.pan,now,.05);
-      flutter.volume.gain.setTargetAtTime(.82*(1-distance/3.4)**2,now,.045);
-    };
-    // A two-second crank revolution shared by all five motors. The slow beat carries
-    // indoors. A dry bearing knock on each dead centre and steam after the stroke
-    // emerge as the listener approaches. Harmonics meet at the loop boundary.
-    const startEngines = time => {
-      const length = Math.round(ctx.sampleRate * 2), loop = ctx.createBuffer(1, length, ctx.sampleRate);
-      const samples = loop.getChannelData(0), noise = buffer.getChannelData(0);
-      for (let i = 0; i < length; i++) {
-        const f = i / length, turn = f * Math.PI * 2, stroke = (f * 2) % 1;
-        const ring = Math.exp(-stroke * 37), valve = Math.max(0, Math.sin(Math.PI * (stroke - .13) / .42));
-        const knock = ring * (Math.sin(137 * turn) + .42 * Math.sin(369 * turn));
-        const steam = stroke < .55 ? noise[i % noise.length] * valve * valve : 0;
-        samples[i] = .25 * Math.sin(109 * turn) * (.65 + .35 * Math.cos(2 * turn))
-          + .13 * Math.sin(218 * turn) + .38 * knock + .32 * steam;
-      }
-      for (const source of engineBank.sources) {
-        const pan = panner(room), volume = gain(0, pan), tone = filter("lowpass", 400, .7, volume);
-        const src = ctx.createBufferSource();
-        src.buffer = loop; src.loop = true;
-        src.playbackRate.value = source.speed / Math.PI;
-        src.connect(tone);
-        src.start(ctx.currentTime, ((source.speed * time + source.phase) / Math.PI) % 2);
-        motors.push({ source, pan, volume, tone, src });
-      }
-      const finalMotor = motors[motors.length - 1];
-      exhaust = gain(0, finalMotor.tone);
-      hissOf(filter("bandpass", 1380, .68, exhaust));
-    };
-    const spatialEngines = (time, age, ear) => {
-      if (!motors.length) startEngines(time);
-      const outside = Math.max(0, Math.min(1, (ear.x - 24) / 7));
-      const now = ctx.currentTime;
-      for (const motor of motors) {
-        const distance = place(motor.source.x, motor.source.z);
-        const near = 1 / (1 + (distance / 38) ** 2);
-        motor.pan.pan.setTargetAtTime(AT.pan, now, .06);
-        motor.volume.gain.setTargetAtTime((.085 + .63 * outside) * near, now, .08);
-        motor.tone.frequency.setTargetAtTime(180 + (180 + outside * 6100) * near, now, .08);
-      }
-      exhaust.gain.setTargetAtTime(engineBank.ventLevel(age) * 1.6, now, .07);
+      flutter.volume.gain.setTargetAtTime(WING_LEVEL*(1-distance/3.4)**2,now,.045);
     };
     let roomSineNext = 0;
     // Whether the visitor is in a table's panel, and the context time a win's dip ends.
@@ -349,7 +254,7 @@
     const EAR = { x: 0, y: 0, z: 0, fx: 0, fz: 1 }, AT = { x: 0, y: 0, z: 0, level: 0, pan: 0, tone: 1 };
     const tables = BL.pokerModels.TABLES, wings = BL.pokerModels.FURNITURE.filter(f => f.kind === "bar");
     const between = (lo, hi) => lo + Math.random() * (hi - lo);
-    let bedWait = 0, chipWait = between(CHIP_MIN, CHIP_MAX), glassWait = between(GLASS_MIN, GLASS_MAX);
+    let bedWait = 0, chipWait = between(CHIP_MIN, CHIP_MAX);
 
     const gain = (value, to) => {
       const g = ctx.createGain();
@@ -493,7 +398,7 @@
       timer = 0;
       if (!ready || muted || !document.hidden || ctx.state !== "running") return;
       sequence();
-      step(); stepJazz(); stepConcert();
+      stepJazz(); stepConcert();
       timer = setTimeout(hiddenTick, HIDDEN_TICK_MS);
     };
 
@@ -510,10 +415,9 @@
         stringGain = gain(0, stringFilter);
         stringBus = gain(musicLevel(0), stringGain);
       }
-      // The synth's level under the bus (1, or 0 while a track plays) and the playlist's fade, each track's trim into it.
+      // The synth's level under the bus (1, or 0 while the program plays) and the program's fade.
       synth = gain(1, music);
       fade = gain(0, music);
-      for (let i = 0; i < TRACKS.length; i++) trims.push(gain(TRACKS[i].trim * TRACK_LEVEL, fade));
       room = gain(muted ? 0 : ROOM, roomChannel.node(ctx));
       buffer = ctx.createBuffer(1, ctx.sampleRate * NOISE_SECONDS, ctx.sampleRate);
       const data = buffer.getChannelData(0);
@@ -530,19 +434,13 @@
         const pan = panner(room), g = gain(0, pan), f = filter("bandpass", 1000, 1, g);
         noises.push({ src: hissOf(f), filter: f, gain: g, pan, until: 0, x: 0, y: 0, z: 0, side: 0 });
       }
-      for (let i=0;i<4;i++) {
-        const pan=panner(room), g=gain(0,pan), f=filter("bandpass",2100,12,g);
-        noises[i].src.connect(f);
-        clacks.push({filter:f,gain:g,pan,until:0,x:0,y:0,z:0,side:0});
-      }
       for (let i = 0; i < BRUSHES; i++) {
         const pan = panner(synth), g = gain(0, pan), f = filter("bandpass", SWISH_HZ, 1, g);
         brushes.push({ src: hissOf(f), filter: f, gain: g, pan, until: 0 });
       }
       bed.level = gain(BED_FLOOR, room);
       if (BL.pokerFoley) {
-        // The recorded room hum is off (the maintainer's word, 2026-12-02), and nothing stands in for it: no
-        // synthesized bed, no synthetic chips (`quietRoom`). Its player and clip are kept (poker-foley.js `ambience`).
+        // The room has no hum (the maintainer's word, 2026-12-02): no synthesized bed, no synthetic chips.
         quietRoom = true;
       } else {
         // Standalone music consumers without the recording player retain the original quiet bed.
@@ -557,204 +455,6 @@
       stats.brushes = brushes.length;
       startSong(0, ctx.currentTime + LEAD);
       stats.open = ready = true;
-      want();
-    };
-
-    // On to the next track, a new order once the list has been through, never opening on the one heard last.
-    const advance = () => {
-      if (++slot === order.length) shuffle(heard);
-    };
-    const shuffle = (last) => {
-      for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)), t = order[i]; order[i] = order[j]; order[j] = t; }
-      if (order.length > 1 && order[0] === last) { const t = order[0]; order[0] = order[1]; order[1] = t; }
-      slot = 0;
-    };
-    // The next track not failed this visit, moving `slot` past failed ones (`nextTrack`), or -1 when all have failed.
-    const nextTrack = () => {
-      for (let i = 0; i < 2 * order.length; i++) {
-        const k = order[slot];
-        if (!failed[k]) return k;
-        advance();
-      }
-      return -1;
-    };
-    const fail = (k) => {
-      if (failed[k]) return;
-      failed[k] = 1;
-      playlist.failed.push(TRACKS[k].key);
-    };
-    const prebuffer = k => {
-      const url = bytesOf(k);
-      if (nextMedia || !url || !url.startsWith("/audio/")) return;
-      nextMedia = new Audio(); nextMedia.preload = "auto"; nextMedia.src = url;
-    };
-    // A track's group has answered: its bytes are here, or the track has failed.
-    const arrived = (k) => {
-      if (!bytesOf(k)) fail(k);
-      else if (!playlist.loaded.includes(TRACKS[k].key)) playlist.loaded.push(TRACKS[k].key);
-      if (state === PLAY && k === nextTrack()) prebuffer(k);
-      want();
-    };
-    // Asks for a track's group once (same-origin, or present already: the portable page answers null at once). A
-    // failed fetch (a network error) skips only that track for the visit.
-    const fetchTrack = (k) => {
-      if (fetching === k) return;
-      fetching = k;
-      const loading = BL.deferred.load(`lounge-track-${TRACKS[k].key}`);
-      if (loading === null) { fetching = -1; arrived(k); return; }
-      loading.then(() => { if (fetching === k) fetching = -1; if (!disposed) arrived(k); },
-        () => { if (fetching === k) fetching = -1; if (!disposed) { fail(k); want(); } });
-    };
-    // A full recording stays in the browser's media pipeline. The element uses the same trim, fade and ducking
-    // bus as the portable buffer. Its playback clock stops during buffering and its ended event advances the order.
-    const clearMedia = () => {
-      if (!media) return;
-      media.onended = media.onerror = media.onwaiting = media.onplaying = null;
-      media.pause(); media.removeAttribute("src"); media.load();
-      media = null;
-      source?.disconnect(); source = null;
-    };
-    const mixStream = (k, stalled) => {
-      if (!media || !Number.isFinite(media.duration)) return;
-      const now = ctx.currentTime, left = media.duration - media.currentTime;
-      const tail = TRACKS[k].tail + TAIL_PAD;
-      const level = stalled ? 0 : Math.min(1, media.currentTime / XFADE, Math.max(0,left / tail));
-      fade.gain.cancelScheduledValues(now); synth.gain.cancelScheduledValues(now);
-      fade.gain.setTargetAtTime(level, now, .04); synth.gain.setTargetAtTime(1-level, now, .04);
-      if (!stalled && left > 0) {
-        const rise = Math.max(0, XFADE - media.currentTime);
-        if (left > tail) {
-          fade.gain.linearRampToValueAtTime(1, now + rise + .05);
-          synth.gain.linearRampToValueAtTime(0, now + rise + .05);
-          fade.gain.setValueAtTime(1, now + left - tail); synth.gain.setValueAtTime(0, now + left - tail);
-        }
-        fade.gain.linearRampToValueAtTime(0, now + left); synth.gain.linearRampToValueAtTime(1, now + left);
-      }
-    };
-    const playStream = (k, url, mine) => {
-      const player = media = nextMedia || new Audio();
-      nextMedia = null;
-      const current = () => !disposed && mine === token && media === player;
-      const failedStream = () => {
-        if (!current()) return;
-        clearMedia(); playlist.decoding = playlist.playing = null; playlist.fallback = true;
-        fade.gain.cancelScheduledValues(ctx.currentTime); synth.gain.cancelScheduledValues(ctx.currentTime);
-        synth.gain.setTargetAtTime(1, ctx.currentTime, .05);
-        state = WAIT; playing = -1; fail(k); want();
-      };
-      try {
-        source = ctx.createMediaElementSource(player); source.connect(trims[k]);
-        player.onerror = failedStream;
-        player.onwaiting = () => { if (current()) mixStream(k,true); };
-        player.onplaying = () => {
-          if (!current()) return;
-          if (state === DECODE) {
-            playlist.decoding = null; playing = heard = k; playlist.playing = TRACKS[k].key;
-            state = PLAY; playlist.played++; playlist.fallback = false; prefetched = false; advance();
-          }
-          mixStream(k,false);
-        };
-        player.onended = () => { if (current()) release(); };
-        if (player.getAttribute("src") !== url) player.src = url;
-        player.play().catch(async error => {
-          if (!current()) return;
-          if (error.name !== "NotAllowedError") { failedStream(); return; }
-          // Some gesture policies allow the already-unlocked context but refuse a new media element.
-          // Recover through the same decoded-buffer path as the portable page on those devices.
-          player.onerror = player.onplaying = player.onwaiting = player.onended = null;
-          mediaFetch = new AbortController();
-          try {
-            const response = await fetch(url, { signal: mediaFetch.signal });
-            if (!response.ok) throw new Error("Recording unavailable");
-            const decoded = await ctx.decodeAudioData(await response.arrayBuffer());
-            if (!current()) return;
-            clearMedia(); held = decoded; playlist.held = 1; playlist.decoding = null; begin(k);
-          } catch { failedStream(); }
-          finally { if (mine === token) mediaFetch = null; }
-        });
-      } catch { failedStream(); }
-    };
-    // Hosted descriptors start a media stream. Portable recordings are decoded after the context opens.
-    const want = () => {
-      if (jazz || disposed || playlist.off || state !== WAIT) return;
-      const k = nextTrack();
-      if (k < 0) return;
-      if (!bytesOf(k)) { fetchTrack(k); return; }
-      if (!ready) return;
-      state = DECODE;
-      playlist.decoding = TRACKS[k].key;
-      const mine = ++token;
-      if (bytesOf(k).startsWith("/audio/")) { playStream(k, bytesOf(k), mine); return; }
-      // A decode that throws or rejects means this browser cannot play the format every track shares (no AAC): the
-      // playlist stops quietly for the visit, fetching nothing more, and the synth plays on. One that lands after
-      // `dispose`, or after another took its place, is dropped.
-      Promise.resolve(ctx).then(c => decode(c, bytesOf(k))).then((b) => {
-        if (disposed || mine !== token) return;
-        playlist.decoding = null;
-        held = b;
-        playlist.held = 1;
-        begin(k);
-      }, () => {
-        if (disposed || mine !== token) return;
-        playlist.decoding = null;
-        state = WAIT;
-        fail(k);
-        playlist.off = true;
-      });
-    };
-    // A gain's path for a track: `from` at `t0`, to `to` over XFADE, held to `fadeAt`, back to `from` at `end`.
-    const ramp = (p, now, from, to, t0, end) => {
-      p.cancelScheduledValues(now);
-      p.setValueAtTime(from, t0);
-      p.linearRampToValueAtTime(to, t0 + XFADE);
-      p.setValueAtTime(to, fadeAt);
-      p.linearRampToValueAtTime(from, end);
-    };
-    // The decoded track `k` plays from its top: up as the synth goes down, down over its tail as the synth comes back.
-    const begin = (k) => {
-      const now = ctx.currentTime, t0 = now + TRACK_LEAD, t = TRACKS[k];
-      endAt = t0 + held.duration;
-      fadeAt = Math.max(t0 + XFADE, endAt - t.tail - TAIL_PAD);
-      prefetchAt = endAt - PREFETCH;
-      prefetched = false;
-      source = ctx.createBufferSource();
-      source.buffer = held;
-      source.connect(trims[k]);
-      source.start(t0);
-      ramp(fade.gain, now, 0, 1, t0, endAt);
-      ramp(synth.gain, now, 1, 0, t0, endAt);
-      state = PLAY;
-      playing = heard = k;
-      playlist.playing = t.key;
-      playlist.played++;
-      playlist.fallback = false;
-      advance();
-    };
-    // The track has played out: its source and buffer let go, then the next is asked for.
-    const release = () => {
-      clearMedia();
-      if (source) {
-        try { source.stop(); } catch { /* already ended */ }
-        source.disconnect();
-      }
-      source = held = null;
-      playlist.held = 0;
-      playing = -1;
-      playlist.playing = null;
-      playlist.fallback = true;
-      state = WAIT;
-      want();
-    };
-    // Once a frame (and on the hidden tick): the next group fetched near the end, the track let go at its end.
-    const step = () => {
-      if (state !== PLAY) return;
-      const now = ctx.currentTime;
-      if (!prefetched && !playlist.off && (media ? media.duration - media.currentTime <= PREFETCH : now >= prefetchAt)) {
-        prefetched = true;
-        const k = nextTrack();
-        if (k >= 0) { if (!bytesOf(k)) fetchTrack(k); else prebuffer(k); }
-      }
-      if (!media && now >= endAt) release();
     };
 
     // Only from a gesture the browser has already counted, so nothing warns in the console; a gesture also wakes a
@@ -786,10 +486,7 @@
     };
     const onVisibility = () => {
       if (ready && !document.hidden) { wake(); bedWait = 0; }
-      if (ready && document.hidden) {
-        stopFlutter();
-        for (const motor of motors) motor.volume.gain.setTargetAtTime(0, ctx.currentTime, .05);
-      }
+      if (ready && document.hidden) stopFlutter();
       rearm();
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -867,7 +564,7 @@
       v.pan.pan.setValueAtTime(v.side = AT.pan, ctx.currentTime);
       v.until = now + (count - 1) * gap + dur + 0.02;
     };
-    // While a chime, cheer or whistle rings, keep it on the side of the room it came from.
+    // While a chime or whistle rings, keep it on the side of the room it came from.
     const follow = (pool, now) => {
       for (let i = 0; i < pool.length; i++) {
         const v = pool[i];
@@ -955,11 +652,6 @@
         v.osc.frequency.setValueAtTime(880,now);
         v.osc.frequency.setValueAtTime(659,now+.28);
         taps(v,2,.28,.12,.27,now,.006);
-      } else if (name === "clink") {
-        v.filter.frequency.setValueAtTime(5200,now);
-        v.osc.frequency.setValueAtTime(2217,now);
-        v.osc.frequency.setValueAtTime(2637,now+.075);
-        taps(v,2,.075,.055,.07,now);
       } else if (name==="origin" || name==="song" || name==="creak") {
         const song=name==="song",deep=name==="origin",duration=deep?3.6:song?4.2:1.7;
         v.osc.frequency.setValueAtTime(deep?82.41:song?122:370,now);
@@ -983,27 +675,10 @@
           v.osc.frequency.exponentialRampToValueAtTime(pitch*(i?.80:1.13),t+dur);
         }
         taps(v,count,gap,.19,dur,now,.012);
-      } else if (kind === "noise") {
-        const chip = name === "chip";
-        v.filter.frequency.setValueAtTime((chip ? CHIP_HZ : HEEL_HZ)*AT.tone, now);
-        taps(v, chip ? 2 : 1, CHIP_GAP, chip ? CHIP_LEVEL : HEEL_LEVEL, chip ? CHIP_DUR : HEEL_DUR, now);
       } else {
-        v.osc.frequency.setValueAtTime(GLASS_HZ, now);
-        v.osc.frequency.exponentialRampToValueAtTime(GLASS_TO, now + GLASS_DUR);
-        v.filter.frequency.setValueAtTime(GLASS_CUT * AT.tone, now);
-        taps(v, 1, 0, GLASS_LEVEL, GLASS_DUR, now);
+        v.filter.frequency.setValueAtTime(CHIP_HZ*AT.tone, now);
+        taps(v, 2, CHIP_GAP, CHIP_LEVEL, CHIP_DUR, now);
       }
-    };
-
-    // A narrow band of the room's noise rings at a repeatable pitch for each bolt.
-    const clack=(i,x,z)=>{
-      if(!ready || muted || place(x,z)>CUE_FAR)return;
-      const now=ctx.currentTime,v=free(clacks,i%4,now);
-      if(!v){stats.busy++;return;}
-      const hz=1900+(Math.imul(i+1,0x9e3779b1)>>>22);
-      v.filter.frequency.setValueAtTime(hz*AT.tone,now);
-      v.filter.frequency.exponentialRampToValueAtTime(hz*.52,now+.05);
-      taps(v,1,0,.32,.088,now,.001);
     };
 
     // A bell strike takes the two existing room oscillators. Its fundamental carries across the hall
@@ -1057,13 +732,11 @@
       }
     };
     // Reuse the noise buffer and Room output. Visitors who stay at the
-    // tables pay for neither shore voices nor chapel reflections.
+    // tables pay for neither the wind's voice nor chapel reflections.
     let shore = null;
     const openShore = () => {
-      const wash = panner(room), breeze = panner(room);
-      const water = gain(0, wash), wind = gain(0, breeze);
-      const lap = filter("bandpass", 760, .62, water), air = filter("lowpass", 290, .55, wind);
-      const surf = hissOf(lap), gust = hissOf(air);
+      const breeze = panner(room), wind = gain(0, breeze);
+      const air = filter("lowpass", 290, .55, wind), gust = hissOf(air);
       // Early reflections of room effects only. No feedback, music or voice.
       const wet = gain(0, room), stone = filter("lowpass", 2900, .68, null);
       for (const v of noises) v.pan.connect(stone);
@@ -1079,8 +752,7 @@
         pan.pan.value = side;
         (seconds > .13 ? vault : stone).connect(delay); delay.connect(gain(level, pan));
       }
-      const call = gain(0,wash), singer = osc("sine",92,call);
-      return { water, wind, wash, breeze, lap, air, surf, gust, call, singer, wet, vault, inside: 0, outside: false };
+      return { wind, breeze, air, gust, wet, vault, inside: 0, outside: false };
     };
     const crossingSound = (time, chapel, transmission) => {
       if (!shore && (!chapel || muted || document.hidden)) return;
@@ -1097,26 +769,11 @@
       const fade = Math.min(1, chapel * 12);
       const open = Math.sin(fade * Math.PI / 2) * transmission;
       if (!open && !s.outside) return;
-      // Convert the listener's world position to island radii. Surf grows
-      // louder again at every parapet, following the fourth-power rim.
-      const isle = BL.pokerCrossing.ISLE;
-      const x = (EAR.x - isle.cz) / isle.b, z = (EAR.z + isle.cx) / isle.a;
-      const shoreLevel = Math.min(1, x*x*x*x + z*z*z*z);
-      const swell = .5 + .32*Math.sin(time*.86) + .18*Math.sin(time*1.53);
       const rustle = .5 + .5*Math.sin(time*.37 + 1.7);
-      s.water.gain.setTargetAtTime(open * shoreLevel * (.095 + .17*swell), at, .22);
       s.wind.gain.setTargetAtTime(open * (.10 + .15*rustle), at, .34);
-      // One quiet descending call and its answer near the lookout, on the Room bus.
-      const distance=Math.abs(EAR.x-BL.pokerCrossing.LOOKOUT.z), beat=time%54;
-      const phrase=Math.min(1,(beat<6?beat:beat-6)/4);
-      s.call.gain.setTargetAtTime(open*Math.max(0,1-distance/28)*.035*Math.sin(Math.PI*phrase)**2,at,.24);
-      if(distance<28 && beat<11)s.singer.frequency.setTargetAtTime((beat<6?115:163)-46*phrase+4*rustle,at,.18);
       s.outside = open > 0;
       if (!open) return;
-      s.lap.frequency.setTargetAtTime(570 + 790*swell, at, .24);
       s.air.frequency.setTargetAtTime(235 + 165*rustle, at, .31);
-      const pan = (-x*EAR.fz + z*EAR.fx) / Math.max(1, Math.hypot(x,z));
-      s.wash.pan.setTargetAtTime(.53*pan + .21*Math.sin(time*.42), at, .18);
       s.breeze.pan.setTargetAtTime(-.47*EAR.fz, at, .28);
     };
     // A low wash from the black hole beyond the terrace. Share the Room bus and its noise buffer.
@@ -1134,22 +791,20 @@
       const now=ctx.currentTime,whale=sea.life.leviathan.body;
       const kind=beat?1:whale.visible && tideNote%2?2:3+tideNote%3;
       if(!beat){tideNote++;nextTide=time+3.2+1.2*Math.cos(time*.29);}
-      const noise=kind===4 || beat && phase===1;
-      const v=noise?free(noises,noiseNext=(noiseNext+1)%NOISES,now):
-        free(roomSines,roomSineNext=(roomSineNext+1)%ROOM_TONES,now);
+      // A rest where the rushing water was, so the other voices keep their pace.
+      if(kind===4 || beat && phase===1)return;
+      const v=free(roomSines,roomSineNext=(roomSineNext+1)%ROOM_TONES,now);
       if(!v)return;
       const hum=kind===3,call=kind===2,sonar=kind===5;
       const x=hum?-6:call?Math.max(-29,Math.min(17,whale.position.x)):ear.x+4*Math.sin(time);
       place(x,hum?0:call?46:ear.z+2,hum?-22:ear.y);
-      const dur=call?2.6:sonar?1.03:noise?.83:2.14;
+      const dur=call?2.6:sonar?1.03:2.14;
       const hz=call?162:sonar?554:hum?85:phase<2?57:phase===2?87:phase===3?164:329;
-      if(!noise){
-        v.osc.frequency.cancelScheduledValues(now);
-        v.osc.frequency.setValueAtTime(hz,now);
-        v.osc.frequency.exponentialRampToValueAtTime(hz*(call?.43:beat?.66:.97),now+dur);
-      }
-      v.filter.frequency.setValueAtTime(noise?320:1800,now);
-      taps(v,1,0,noise?.093:call?.24:sonar?.072:.12,dur,now,beat?.054:.23);
+      v.osc.frequency.cancelScheduledValues(now);
+      v.osc.frequency.setValueAtTime(hz,now);
+      v.osc.frequency.exponentialRampToValueAtTime(hz*(call?.43:beat?.66:.97),now+dur);
+      v.filter.frequency.setValueAtTime(1800,now);
+      taps(v,1,0,call?.24:sonar?.072:.12,dur,now,beat?.054:.23);
       sea.cues++;
     };
     const terraceSound = (ear, time) => {
@@ -1189,7 +844,7 @@
       }
     };
 
-    const update = (dt, ear, time = 0, pressureAge = Infinity, chapel = 0, transmission = 1) => {
+    const update = (dt, ear, time = 0, chapel = 0, transmission = 1) => {
       EAR.x = ear.x; EAR.y = ear.y || 0; EAR.z = ear.z; EAR.fx = ear.fx; EAR.fz = ear.fz;
       activate();
       if (transmission !== bellPass) {
@@ -1200,9 +855,7 @@
         }
       }
       if (!ready) return;
-      if (roomLoaded && !roomStarted) roomStarted = roomFoley.play("room");
       sequence();
-      step();
       if ((bedWait -= dt) <= 0) {
         bedWait = BED_EVERY;
         follow(roomSines, ctx.currentTime);
@@ -1211,7 +864,6 @@
         crossingSound(time, chapel, transmission);
         terraceSound(ear, time);
         oceanSound(ear, time);
-        if (engineBank && !document.hidden) spatialEngines(time, pressureAge, ear);
         if (!ear.place) {
           // Flat listeners only have the original east bay and no deck height.
           const dx = 24.42 - ear.x, dz = -ear.z, dist = Math.hypot(dx, dz);
@@ -1262,15 +914,10 @@
           taps(voice,1,0,between(.12,.4),between(.028,.18),now);
         }
       }
-      if (!roomFoley && !quietRoom && (chipWait -= dt) <= 0) {
+      if (!quietRoom && (chipWait -= dt) <= 0) {
         chipWait = between(CHIP_MIN, CHIP_MAX);
         const t = tables[Math.random() * tables.length | 0];
         cue("chip", t.x, t.z);
-      }
-      if ((glassWait -= dt) <= 0) {
-        glassWait = between(GLASS_MIN, GLASS_MAX);
-        const w = wings[Math.random() * wings.length | 0];
-        cue("glass", w.x + (Math.random() * 2 - 1) * w.hx, w.z);
       }
     };
     // The music bus's level at context time `at`: none while muted, else its level under the duck holding then.
@@ -1319,38 +966,20 @@
     const dispose = () => {
       offSound(); musicChannel.release(); roomChannel.release();
       disposed = true;
-      roomFoley?.dispose(); roomFoley = null;
       window.removeEventListener("pointerdown", activate, true);
       window.removeEventListener("pointerup", activate, true);
       window.removeEventListener("keydown", activate, true);
       document.removeEventListener("visibilitychange", onVisibility);
       if (timer) clearTimeout(timer);
       timer = 0;
-      // The playlist stops: its source and buffer let go, a decode or fetch still in flight dropped when it lands.
-      token++;
-      mediaFetch?.abort(); mediaFetch = null;
-      if (nextMedia) { nextMedia.removeAttribute("src"); nextMedia.load(); nextMedia = null; }
-      clearMedia();
-      if (source) {
-        try { source.stop(); } catch { /* already ended */ }
-        source.disconnect();
-      }
-      source = held = null;
-      trims.length = 0;
-      state = WAIT;
-      playing = fetching = -1;
-      playlist.held = 0;
-      playlist.decoding = playlist.playing = null;
+      playlist.playing = null;
       playlist.fallback = true;
-      for (const motor of motors) { motor.src.stop(); motor.src.disconnect(); }
       stopFlutter();wingBuffer=null;
       if (rumble) { rumble.source.stop(); rumble.source.disconnect(); rumble = null; }
       if (shore) {
-        shore.surf.stop(); shore.gust.stop(); shore.singer.stop(); shore.singer.disconnect();
-        shore.surf.disconnect(); shore.gust.disconnect();
+        shore.gust.stop(); shore.gust.disconnect();
         shore = null;
       }
-      motors.length = 0; exhaust = null;
       jazzStream?.dispose(); jazzStream = null;
       stream?.dispose(); stream = null; quartetPlaying = false;
       tuningFetch?.abort(); tuningFetch = null;
@@ -1360,25 +989,18 @@
       if (ctx) ctx.close().catch(() => {});
       ctx = buffer = music = synth = fade = room = null;
       stats.open = ready = false;
-      triangles.length = sines.length = noises.length = brushes.length = roomSines.length = clacks.length = 0;
+      triangles.length = sines.length = noises.length = brushes.length = roomSines.length = 0;
       for (const key of Object.keys(bed)) bed[key] = null;
     };
 
     // `pools`, the voice pools by name, live, for tests and debugging to inspect.
-    const pools = Object.freeze({ triangles, sines, noises, brushes, roomSines, clacks });
-    // Lobby Time opens each visit. Keep the other three in a fresh order, and shuffle whole rounds thereafter.
-    if (!jazz) {
-      shuffle(-1);
-      const lobby = order.indexOf(0);
-      [order[0], order[lobby]] = [order[lobby], order[0]];
-      want();
-    }
+    const pools = Object.freeze({ triangles, sines, noises, brushes, roomSines });
     // Walking through the portal used a gesture in the previous scene. The room is built after that event;
     // waiting solely for a new keydown left returning or stationary visitors listening to silence.
     if (navigator.userActivation?.hasBeenActive) activate();
-    return { update, cue, clack, rail, quietRail, wingbeats, blockChime, fanfare, flourish, setSeated, win, dispose, stats, pools,
+    return { update, cue, rail, quietRail, wingbeats, blockChime, fanfare, flourish, setSeated, win, dispose, stats, pools,
       loungeTracks,
-      credits: BL.pokerMusicSpace ? (jazz ? loungeTracks.map(t => `"${t.title}" ${t.by}\n${t.licence} · Level-matched AAC\n${t.url}`) : CREDITS).concat(...(BL.pokerMusicSpace.recordings ? BL.pokerMusicSpace.quartet.map(t => t.title + " · " + t.by + "\nPublic-domain recording\nMusopen collection, 2012") : [])) : CREDITS,
+      credits: loungeTracks.map(t => `"${t.title}" ${t.by}\n${t.licence} · Level-matched AAC\n${t.url}`).concat(...(program ? BL.pokerMusicSpace.quartet.map(t => t.title + " · " + t.by + "\nPublic-domain recording\nMusopen collection, 2012") : [])),
       get jazzTime() {
         // Join silently on the room clock before audio activation. Rest during a failed or pending decode.
         if (!jazz || disposed) return null;
@@ -1391,16 +1013,13 @@
       get loudest() { return mix.strings > mix.jazz ? "classical" : "jazz"; },
       get nowPlaying() {
         if (mix.strings > mix.jazz) return quartetPlaying ? BL.pokerMusicSpace.quartet[concert.slot(stream.playhead())] : null;
-        if (jazz) {
-          if (!jazzAudible || !mix.jazz) return null;
-          // Keep the closing credit through the break. Only the pill and its credits
-          // page look a second ahead, including the longer break at the loop.
-          const time = (jazzStream.playhead() + 1) % jazz.duration;
-          return loungeTracks[BL.pokerMusicSpace.jazzSlot(time)];
-        }
-        return playing < 0 || !mix.jazz ? null : NOW[playing];
+        if (!jazzAudible || !mix.jazz) return null;
+        // Keep the closing credit through the break. Only the pill and its credits
+        // page look a second ahead, including the longer break at the loop.
+        const time = (jazzStream.playhead() + 1) % jazz.duration;
+        return loungeTracks[BL.pokerMusicSpace.jazzSlot(time)];
       } };
   };
 
-  BL.pokerAudio = { create, SONGS, CHORDS, TONES, BASS_TONES, ROOM_TONES, NOISES, BRUSHES, TRACKS, CREDITS, TRACK_LEVEL, XFADE, TAIL_PAD, PREFETCH };
+  BL.pokerAudio = { create, SONGS, CHORDS, TONES, BASS_TONES, ROOM_TONES, NOISES, BRUSHES };
 })();

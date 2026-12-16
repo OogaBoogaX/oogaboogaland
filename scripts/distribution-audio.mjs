@@ -42,18 +42,6 @@ export function stageHuntTrack(group, parts, out) {
   return "/audio/" + name;
 }
 
-// Keep the deferred playlist descriptors small. The hosted recording is byte-identical to its reviewed AAC source.
-export function externalizeLoungeTrack(src, text, out) {
-  const key = /^js\/lounge-track-([a-z]+)\.js$/.exec(src)[1];
-  const context = { window: {} };
-  vm.runInNewContext(text, context);
-  const bytes = Buffer.from(context.window.BL.loungeMusic[key], "base64");
-  if (bytes.toString("ascii", 4, 8) !== "ftyp") throw new Error("Invalid lounge recording: " + key);
-  const name = `lounge-${key}-${hash(bytes, "hex").slice(0, 16)}.m4a`;
-  writeFileSync(join(out, "audio", name), bytes);
-  return `(window.BL.loungeMusic ||= {}).${key} = "/audio/${name}";`;
-}
-
 // Split an ADTS program without re-encoding it.
 export function splitMusic(audio) {
   const packets = 282, preroll = 4, secondsPerPacket = 1024 / 48000;
@@ -125,7 +113,7 @@ export function stageJazz(text, out) {
   }) + ";";
 }
 
-// The table pack has a tiny deferred descriptor; only the enabled table/room player fetches its recordings.
+// The table pack has a tiny deferred descriptor; only the enabled table player fetches its recordings.
 export function externalizePokerFoley(text, out) {
   const context = { window: {} };
   vm.runInNewContext(text, context);

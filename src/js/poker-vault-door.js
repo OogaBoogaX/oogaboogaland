@@ -73,7 +73,7 @@
       return d<=1.6 && dx*Math.sin(yaw)+dz*Math.cos(yaw)>.55*d;
     };
 
-    let height=0,from=0,age=Infinity,manual=false,clacks=0;
+    let height=0,from=0,age=Infinity,manual=false;
     const place=i=>i===0?1000:i===dials-1?1:i===1?100:10;
     const dial=(i,t)=>{
       const p=place(i),a=Math.floor(from/p)%10,b=Math.floor(height/p)%10;
@@ -91,40 +91,35 @@
       for(let i=0;i<dials;i++)dial(i,1);
       age=Infinity;
     };
-    const start=(calm,fx,audio)=>{
+    const start=(calm,fx)=>{
       if(calm){rest();return;}
-      age=clacks=0;
+      age=0;
       const p=root.position;
-      audio.cue("ratchet",p.x,p.z);
-      audio.cue("breath",p.x,p.z);
       for(let i=0;i<10;i++){
         const k=4*Math.floor(i*count/10),x=stops[k],y=stops[k+1];
         fx.puff(p.x+.38,p.y+1.08*y,p.z+1.08*x,.32,.43+y*.16,.18*x,.76,true);
       }
     };
-    const tip=(value,quiet,fx,audio)=>{
+    const tip=(value,quiet,fx)=>{
       from=height;height=value;manual=false;
-      start(quiet,fx,audio);
+      start(quiet,fx);
     };
-    const replay=(calm,fx,audio)=>{
+    const replay=(calm,fx)=>{
       from=Math.max(0,height-1);manual=false;
-      start(calm,fx,audio);
+      start(calm,fx);
     };
-    const turn=(calm,fx,audio)=>{
+    const turn=(calm,fx)=>{
       if(age<1.2)return;
       from=height;manual=true;
-      start(calm,fx,audio);
+      start(calm,fx);
     };
-    const update=(dt,calm,audio)=>{
+    const update=(dt,calm)=>{
       if(age===Infinity)return;
       if(calm || document.hidden){rest();return;}
-      const previous=age,p=root.position;
+      const previous=age;
       age+=dt;
       // The final bolt starts at 760 ms and is home at 900 ms.
       const stroke=.9-(count-1)*.04;
-      while(clacks<count && age>=clacks*.04+stroke){
-        audio.clack(clacks++,p.x,p.z);
-      }
       if(previous<.9){
         for(let i=0;i<count;i++){
           const t=(age-i*.04)/stroke;
@@ -137,11 +132,7 @@
       }
       const u=Math.min(1,age/1.2),t=u*u*(3-2*u);
       wheel.rotation.z=(manual?height%6:height%6-1)*spoke+t*(manual?TAU:spoke);
-      if(!manual)for(let i=0;i<dials;i++){
-        const before=Math.round(rollers[i].rotation.y/digit+4.5)%10;
-        dial(i,t);
-        if(before!==Math.round(rollers[i].rotation.y/digit+4.5)%10)audio.cue("dial",p.x,p.z);
-      }
+      if(!manual)for(let i=0;i<dials;i++)dial(i,t);
       if(u===1)rest();
     };
     const dispose=()=>{

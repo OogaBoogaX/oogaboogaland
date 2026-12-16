@@ -495,7 +495,7 @@
         // The marker on the winning number; one or two of the guests cheer and the rest groan or shrug.
         const m = t.marker;
         m.position.x = CELL[t.number * 2]; m.position.z = CELL[t.number * 2 + 1]; m.position.y = ROULETTE.TOP + 0.005; m.visible = true;
-        if (crowdCue(t, GAME.SPLIT, 0) > 0) { stat.reactions++; sound(t, "roar", 0.3, 0.9); say(t, t.number === 0 ? LINES.zero : IS_RED[t.number] ? LINES.red : LINES.black, true); }
+        if (crowdCue(t, GAME.SPLIT, 0) > 0) { stat.reactions++; say(t, t.number === 0 ? LINES.zero : IS_RED[t.number] ? LINES.red : LINES.black, true); }
       }
       if (crossed(prev, now, RT.SPIN + RT.SPIN_T)) { t.s = RT.SPIN_T; poseSpin(t); }
       if (now >= RT.CLEAR && now < RT.CLEARED) {
@@ -672,7 +672,6 @@
           placePuck(t);
           if (crowdCue(t, o > 0 ? GAME.CHEER : o < 0 ? GAME.GROAN : GAME.LEAN, o === 0 ? 2.5 : 0) > 0) {
             stat.reactions++;
-            sound(t, o === 0 ? "murmur" : "roar", 0, 0.9);
             say(t, was === 0 ? (t.total === 7 ? LINES.seven : t.total === 11 ? LINES.eleven : o < 0 ? LINES.craps : LINES.point) : o > 0 ? LINES.made : o < 0 ? LINES.out : LINES.roll, o > 0);
           }
         }

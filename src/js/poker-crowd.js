@@ -268,7 +268,7 @@
   // `hand`, `winner` and `allIn`, nothing else. The lounges' seats (`lounge` spots) hold residents, outside the cap:
   // one a seat (on the lite set the sofas' seats only), seated for good, sipping and watching the room. The smokers
   // among the members (`traits.outfit.cigar`) each carry a `smoke` batch.
-  const create = ({ root, fx, walkable, spots, publicState, others, day, cap, barService = null, onStep = null, visitor = null, arrival = false, crossing = false, lite = false }) => {
+  const create = ({ root, fx, walkable, spots, publicState, others, day, cap, barService = null, visitor = null, arrival = false, crossing = false, lite = false }) => {
     const C = BL.pokerCrowdModels, Cr = BL.crew, GAIT = Cr.GAIT, TYPES = C.TYPES, LINES = C.LINES, Mth = BL.math;
     const TABLE_N = BL.pokerModels.TABLES.length, doorZ = BL.pokerModels.EXIT_Z;
     const paths = router(walkable), cast = C.castFor(day, Infinity);
@@ -277,7 +277,7 @@
       return {
         id: c.id, type: c.type, rig: c.rig, traits: c.traits, index, rank: TYPES.indexOf(c.type), rand,
         root: null, parts: null, agent: null, x: 0, z: 0, yaw: 0, want: 0, speed: SPEED[c.type] || BL.agent.GAITS.upright.speed,
-        state: "parked", on: false, away: false, clock: 0, phase: 0, step: 0, cycle: 0, route: new Float32Array(48), n: 0, i: 0,
+        state: "parked", on: false, away: false, clock: 0, phase: 0, cycle: 0, route: new Float32Array(48), n: 0, i: 0,
         spot: null, tx: 0, tz: 0, pending: false, reached: false, stuck: 0, armRZ: 0, armLZ: 0, baseY: 0, bodyRadius: 0.4,
         rest: new Float32Array(8), sway: 0, backX: 0, backZ: 0, trailing: false, smoke: null, gesture: rand() * TAU,
         heed: 0, look: 0, lookX: 0, lookZ: 0, looking: false,
@@ -762,7 +762,6 @@
       if (!m.serving) {
         if (!glass.visible || m.clock < 3.2) return;
         m.serving = glass;
-        if (onStep && withinEarshot(m)) onStep("clink",m.x,m.z);
         m.slotX = glass.position.x; m.slotY = glass.position.y; m.slotZ = glass.position.z;
         g.want = Math.atan2(m.x-g.x,m.z-g.z);
       }
@@ -888,10 +887,6 @@
       else if (s.kind === "glass") settle(m, s.yaw, "watch", 8 + 12 * m.rand());
       else if (s.kind === "group" || s.kind === "bar") {
         m.social = true;
-        if (onStep && withinEarshot(m) && chatter <= 0) {
-          onStep((m.index+m.visits)%3 ? "murmur" : "laugh",m.x,m.z);
-          chatter = 3;
-        }
         settle(m, s.yaw, "chat", s.kind === "group" ? 10 + 15 * m.rand() : 6 + 10 * m.rand());
       }
       else idle(m, 2 + m.rand() * 4);
@@ -1011,7 +1006,6 @@
       if (!lines || m.met >= lines.length) return speak(m);
       if (!sayLine(m, lines[m.met])) return false;
       m.met++;
-      if (onStep) onStep("murmur",m.x,m.z);
       return true;
     };
     // The rail has its own reaction. Up to three nearby bystanders join in.
@@ -1208,13 +1202,6 @@
       if (p.skirt) p.skirt.rotation.x = SKIRT_SIT * k;
     };
     const faceTo = (m, dt) => { m.yaw += Math.max(-TURN * dt, Math.min(TURN * dt, turnTo(m.yaw, m.want))); m.root.rotation.y = m.yaw; };
-    // A footfall: the ladies' heels each step.
-    const stepped = m => {
-      const k = Math.floor(m.phase / Math.PI);
-      if (k === m.step) return;
-      m.step = k;
-      if (onStep && m.type === "lady") onStep("heel", m.x, m.z);
-    };
 
     // ---- walking ----
     const walkCaveman = (m, dt, poseDue) => {
@@ -1233,9 +1220,8 @@
       m.x = nx; m.z = nz; m.i = i;
       m.yaw += Math.max(-TURN * dt, Math.min(TURN * dt, turnTo(m.yaw, Math.atan2(ux, uz))));
       m.phase += dt * v * STRIDE;
-      if (m.phase > 2 * TAU) { m.phase -= 2 * TAU; m.step -= 4; }
+      if (m.phase > 2 * TAU) m.phase -= 2 * TAU;
       if (poseDue) { Cr.poseGait(m, GAIT.walk, m.phase); style(m, true); }
-      stepped(m);
       // The drunk weaves across his route, never into anything.
       let ox = 0, oz = 0;
       if (m.type === "drunk") {
@@ -1292,7 +1278,7 @@
       const way = m.state === "out" ? 1 : -1;
       if (blocked(m, 0, way)) { stand(m); return; }
       m.z += way * m.speed * dt; m.want = way > 0 ? 0 : Math.PI;
-      m.phase = (m.phase + dt * m.speed * STRIDE) % TAU; m.step = 0;
+      m.phase = (m.phase + dt * m.speed * STRIDE) % TAU;
       faceTo(m, dt); m.root.position.x = m.x; m.root.position.z = m.z;
       Cr.poseGait(m, GAIT.walk, m.phase); style(m, true);
       if (way > 0 && m.z >= doorZ + DOOR_OUT) {
@@ -1370,9 +1356,7 @@
       if (!quiet && r.looking) p.head.rotation.x -= .11*(1-up);
     };
 
-    let chatter = 0;
     const update = (dt, elapsed = 0, eye = null, compact = false, calm = false) => {
-      chatter -= dt;
       let collecting = null;
       listener=eye?.position || eye;
       conversation = elapsed * 1.13; quiet = calm;

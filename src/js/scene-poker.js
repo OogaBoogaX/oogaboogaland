@@ -176,7 +176,6 @@
         evening.celebrate(i,royal);
         crowd.celebrate(i,royal);
         if (royal) { audio.flourish(p.x,p.z); hud.toast("Royal flush · Table "+(i+1)); }
-        audio.cue("roar",p.x,p.z);
         encore = 9;
       }
       // The high rollers' tables are passed on their deck as the hall's are on its floor (`heardAt` hears one level only).
@@ -315,7 +314,7 @@
     const sky=renderOpts.blockSky;
     const epoch=sky.height===height && !sky.rehearsal && Number.isFinite(sky.epoch) ? sky.epoch : Math.ceil(now/4000)*4000;
     basement.ocean.block(height,now/1000);
-    room.hall.mechanism.tip(height,calm,fx,audio);
+    room.hall.mechanism.tip(height,calm,fx);
     const socket=BL.mempool.state,chain=BL.chain.snapshot;
     const hash=(socket.height===height && socket.tipHash) || (chain.height===height && chain.tipHash) || "";
     lightBlock(now,height,hash,epoch,true);
@@ -325,7 +324,7 @@
     const door = BL.pokerSalons.DOORS[0];
     audio.blockChime(salon===0 ? door[3] : x, salon===0 ? -door[2] : z);
   };
-  const EAR = { x: 0, z: 0, fx: 0, fz: 1, nave: 0 }, onStep = (name, x, z) => audio.cue(name, x, z);
+  const EAR = { x: 0, z: 0, fx: 0, fz: 1, nave: 0 };
   // The crowd walking the floor (poker-crowd.js), as many as the renderer's tier carries, giving way to the bodies in
   // `crowdBodies`: the visitor's Ooga and the other players here, rewritten in place each frame.
   let crowd = null, renderer = null, crowdTimer = 0;
@@ -567,7 +566,7 @@
     const display=room.hall.iceChain;
     if(display.deliveryTime<BL.pokerGlacier.resetTime){hud.toast("Delivery in progress");return;}
     if(display.replay()){
-      room.hall.mechanism.replay(calm,fx,audio);
+      room.hall.mechanism.replay(calm,fx);
       hud.toast((display.historical?"Historical replay":"Replay")+" · Block "+display.heightAt(0)+" to storage");
     }
   };
@@ -581,7 +580,7 @@
     return exhibit==="genesis" && p.x< -1.3 && game.coldStorageOpen()?"shortcut":exhibit;
   };
   const useIce=kind=>{
-    if(kind==="turn")room.hall.mechanism.turn(calm,fx,audio);
+    if(kind==="turn")room.hall.mechanism.turn(calm,fx);
     else if(kind==="lock")hud.openBoard(room.hall.mechanism.board());
     else if(kind==="replay")replayIce();
     else if(kind==="shortcut")openHtlc();
@@ -618,7 +617,6 @@
     world.htlc.solved = true;
     const p=treasury.glacier.seal.position;
     fx.burst(p.x,p.y,p.z,calm ? 8 : 26,iceShards(),1.6);
-    audio.cue("ice",p.x,p.z,p.y);
     htlcHud.openPay();
     return true;
   };
@@ -627,8 +625,6 @@
     htlcHud.hold(); pilot.controls.reset(); pilot.setActive(false); hud.tooltip.hide();
     for (let i = 0; i < STREAKS; i++) { const a = Math.random() * Math.PI * 2; STREAK[i * 4] = Math.cos(a); STREAK[i * 4 + 1] = Math.sin(a); STREAK[i * 4 + 2] = 0.9 + Math.random() * 0.9; STREAK[i * 4 + 3] = Math.random(); }
     bolt = 0; factoryReady.commit();
-    const p=treasury.glacier.seal.position;
-    audio.cue("bolt",p.x,p.z,p.y);
     return true;
   };
   const boltFailed = () => {
@@ -4279,7 +4275,6 @@
         flyer.shattered = true;
         CROSS.x = f.cx; CROSS.y = f.cy; CROSS.z = f.cz; DIR.x = f.vx; DIR.y = f.vy; DIR.z = f.vz;
         room.glazing.shatter(flyer.id, CROSS, DIR, flyer.seed);
-        audio.cue("glass", f.cx, f.cz);
       }
       if (f.done) finishFlyer();
     }
@@ -4912,7 +4907,7 @@
     // The driven Ooga's own footsteps, heard by this page alone (footsteps.js).
     footsteps = BL.footsteps.create(EAR);
     engineBlockAge = Infinity; blockLightStart = -Infinity;
-    audio = BL.pokerAudio.create(terrace.engines); cheers = false;
+    audio = BL.pokerAudio.create(); cheers = false;
     journey=BL.pokerJourney.create(terrace.root,terrace.engines.vapour,renderer.kind==="canvas2d" || renderer.quality==="low",avatar,pilot,people,hud,audio,()=>remotes.actors(),root,renderer.prepareGeometry);
     sunrise=0;
     market=BL.pokerMarket.create(()=>{
@@ -4981,7 +4976,7 @@
     gameCtx = { crowd: null, cue: (name, x, z) => { if (audio) audio.cue(name, x, z); } };
     crowd = BL.pokerCrowd.create({ root: room.occupants, fx, barService: terrace.barService, walkable: BL.pokerModels.walkable, spots: BL.pokerModels.spots(), publicState,
       others: () => crowdBodies, visitor: () => crowdBodies[0] === ownBody ? ownBody : null,
-      day: Math.floor(Date.now() / 86400000), arrival: entranceView && seatTable<0, crossing: true, cap: crowdCap(), onStep, lite: renderer.kind === "canvas2d" });
+      day: Math.floor(Date.now() / 86400000), arrival: entranceView && seatTable<0, crossing: true, cap: crowdCap(), lite: renderer.kind === "canvas2d" });
     crowd.makeRoom(playersHere(), camera);
     gameCtx.crowd = crowd;
     seatSmokes = Array.from({ length: SEAT_SMOKES }, (_, i) => BL.pokerCrowd.smoke({ root: room.occupants, lite: renderer.kind === "canvas2d", seed: 7919 * (i + 1) }));
@@ -5411,7 +5406,7 @@
     // The hourglass also accepts quiet first sightings and corrections. Offline the pad shows block 3.
     const mechanism=room.hall.mechanism, tip=room.hall.clock.height || room.hall.iceChain.headers[0].height;
     if(tip!==mechanism.height)mechanism.tip(tip,true);
-    mechanism.update(dt,calm,audio);
+    mechanism.update(dt,calm);
     const blockAge = Math.max(0, now - blockLightStart);
     room.hall.blockRibbon(blockAge < RIBBON_MS ? blockAge / RIBBON_MS : -1, calm);
     // The chapel's sound comes up along the bridge (0.6 of it by the landing) and whole across the doorway; the hall's
@@ -5428,12 +5423,11 @@
     EAR.nave = Math.max(0, (chapel-.6)*2.5) * (1-.28*doorPass);
     footsteps.update(drivenHere);
     EAR.ocean=salon<0 && EAR.y< -5.3 || inGalleries(EAR.x,EAR.y,EAR.z)?basement.ocean:null;
-    audio.update(dt, EAR, elapsed, engineBlockAge, chapel, doorPass);
+    audio.update(dt, EAR, elapsed, chapel, doorPass);
     if(tubeFx){
       tubeFx=false;
       const r=BL.pokerSalons.ROOMS[1],t=BL.pokerSalons.TUBE,x=r.x+t.x,z=r.z+t.z;
       for(let i=0;i<10;i++){const a=i*Math.PI/5,c=Math.cos(a),s=Math.sin(a);fx.puff(x+.5*c,r.y+.08,z+.5*s,.9*c,.6,.9*s,.9);}
-      audio.cue("tube",x,z,r.y);
     }
     audio.wingbeats(salon===0?salons.heirlooms.hummingbird:null,currentSalon(),heard.y+1.1);
     // The dominant track follows the elevator mix, including when the listener mutes music.

@@ -4521,7 +4521,7 @@ const LANES = Number(process.env.LANES) || (availableParallelism() >= 12 ? 3 : 2
 // can reach every scene and asks for `full`. `changed --list` prints the choice and why, and runs nothing.
 const CARNIVAL = ["skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride"], RETRO = ["invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
 const DEFER_SCENES = [
-  [/^poker|^lounge-track/, ["poker"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
+  [/^poker/, ["poker"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
   [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
@@ -53515,6 +53515,7 @@ const pokerPresenceChecks = () => {
 // it, so a cancel that deletes a note already scheduled is counted (`lost`), and every oscillator type set is counted.
 // Listeners are kept by target, type, function and capture flag, as the browser keeps them.
 const pokerAudioChecks = (BL) => {
+  const RETIRED = ["roar", "murmur", "laugh", "heel", "clink", "glass", "ratchet", "breath", "dial", "tube", "ice", "bolt"];
   const ctxs = [], entries = [], held = [], timers = new Map();
   let nodes = 0, closed = 0, released = 0, toDestination = 0, soundFn = null, log = null, watch = null, timerId = 0, lost = 0, typeSets = 0;
   // `kind` and `of` (the node the param belongs to) tag a param for `watch`, which lists every call on it, cancels included.
@@ -53561,7 +53562,7 @@ const pokerAudioChecks = (BL) => {
   const window = { BL: { sound, pokerModels: BL.pokerModels, pokerCrossing: BL.pokerCrossing, pokerSalons: BL.pokerSalons, deferred: { load: () => null } }, ...target("window") };
   const document = { hidden: false, ...target("document") };
   const setHidden = on => { document.hidden = on; fire("document", "visibilitychange"); };
-  // The room's own chips and glasses draw from Math.random; here it is mulberry32 from a fixed seed, so every run hears the same room.
+  // The room's own chips draw from Math.random; here it is mulberry32 from a fixed seed, so every run hears the same room.
   let seed = 0x5eed;
   const seeded = Object.assign(Object.create(Math), { random: () => {
     seed = seed + 1831565813 | 0;
@@ -53589,17 +53590,17 @@ const pokerAudioChecks = (BL) => {
     const crossing = BL.pokerCrossing, start = ctx.gains.length;
     const walk = (x, chapel, door) => {
       ctx.currentTime += .2;
-      A.update(.2, { ...ear, x }, ctx.currentTime, Infinity, chapel, door);
+      A.update(.2, { ...ear, x }, ctx.currentTime, chapel, door);
     };
     walk(crossing.LAND_Z, .6, 1);
-    const coastNodes = nodes, [water, wind, wet] = ctx.gains.slice(start);
-    const onBridge = water?.gain.last > 0 && wind?.gain.last > 0 && wet?.gain.last === 0;
+    const coastNodes = nodes, [wind, wet] = ctx.gains.slice(start);
+    const onBridge = wind?.gain.last > 0 && wet?.gain.last === 0;
     walk(crossing.CHAPEL_Z, 1, 0);
-    const indoors = water?.gain.last === 0 && wind?.gain.last === 0 && wet?.gain.last > 0;
+    const indoors = wind?.gain.last === 0 && wet?.gain.last > 0;
     walk(crossing.LAND_Z, .6, 1);
     walk(0, 0, 1);
-    record("poker audio: shore and chapel fades share one set of voices across the return trip",
-      onBridge && indoors && coastNodes === nodes && [water, wind, wet].every(g => g.gain.last === 0));
+    record("poker audio: wind and chapel fades share one set of voices across the return trip",
+      onBridge && indoors && coastNodes === nodes && [wind, wet].every(g => g.gain.last === 0));
   }
   A.dispose();
   const leftListening = entries.length, panelAfter = realSound.channels().length;
@@ -53615,6 +53616,9 @@ const pokerAudioChecks = (BL) => {
     panel === "room" && panelAfter === 0 &&
     leftListening === 0 && mutedAtCreate === 0 && entries.length === 0 && toDestination === 0,
     JSON.stringify({ before, mutedFirst, after, closed, held, released, panel, panelAfter, leftListening, mutedAtCreate, toDestination, open: A.stats.open, tones: window.BL.pokerAudio.TONES, noises: window.BL.pokerAudio.NOISES }));
+  const E = window.BL.pokerAudio.create(), entered = E.stats.open;
+  E.dispose();
+  record("poker audio: entering after a gesture opens the sound without a second gesture", entered);
   record("poker audio: a minute of playing builds no node after init", nodesAfterInit > 0 && nodesAfterInit === nodesAfterMinute, JSON.stringify({ nodesAfterInit, nodesAfterMinute }));
 
   // The lounge's tunes. A fresh instance plays from the first tune's top; `frames(I, seconds)` plays it at 60 frames
@@ -53713,11 +53717,11 @@ const pokerAudioChecks = (BL) => {
     return { voices: new Set(gains.map(e => e.p)).size, level: Math.max(0, ...gains.filter(e => e.m === "exponentialRampToValueAtTime").map(e => e.v)), pan: pans.length ? pans[pans.length - 1].v : null };
   };
   placed.I.update(0, ear);
-  const near = heard("heel", 0, 2), far = heard("heel", 0, 20), left = heard("heel", 5, 0), right = heard("heel", -5, 0), beyond = heard("heel", 0, 31);
+  const near = heard("wood", 0, 2), far = heard("wood", 0, 20), left = heard("wood", 5, 0), right = heard("wood", -5, 0), beyond = heard("wood", 0, 31);
   const stats = { ...placed.I.stats };
-  const recipes = ["chip", "glass"].map(name => heard(name, 0, 3).voices);
-  // The old people's footfalls are gone with them: a cane's or a walking frame's cue is no cue at all.
-  const gone = ["cane", "walker"].filter(name => { try { placed.I.cue(name, 0, 3); return false; } catch { return true; } });
+  const recipes = ["chip", "seal"].map(name => heard(name, 0, 3).voices);
+  // A retired sound's cue is no cue at all: the old people's footfalls, the crowd, the vault door and the ice.
+  const gone = ["cane", "walker", ...RETIRED].filter(name => { try { placed.I.cue(name, 0, 3); return false; } catch { return true; } });
   placed.I.dispose();
   // A ringing bell stays in the room when the listener turns. A local card-room sound cannot
   // play through the slab. Cold Storage can still play a sound on its own floor.
@@ -53727,9 +53731,9 @@ const pokerAudioChecks = (BL) => {
   ring.ctx.currentTime += .15; ring.I.update(.15, { ...ear, fz: -1 });
   const turnedSide = bellPan.last;
   ring.I.update(.15, { ...ear, y: -23 });
-  const blocked = heard("heel", 1, 0, ring);
+  const blocked = heard("wood", 1, 0, ring);
   const busyBefore = ring.I.stats.busy;
-  ring.I.cue("ice", 1, 0, -23);
+  ring.I.cue("wood", 1, 0, -23);
   record("poker room sound: turning moves a ringing bell, and floor cues stay on their own level",
     initialSide < 0 && turnedSide > 0 && blocked.voices === 0 && ring.I.stats.dropped === 1 && ring.I.stats.busy === busyBefore,
     JSON.stringify({ initialSide, turnedSide, blocked, dropped: ring.I.stats.dropped }));
@@ -53761,34 +53765,34 @@ const pokerAudioChecks = (BL) => {
   bedRun.I.update(0.2, { x: 0, z: 34, fx: 0, fz: 1 });
   const bedAtMirror = bedStage.gain.last;
   frames(bedRun, 30, barEar);
-  const clubBed = bedStage.gain.last, clubGlass = bedRun.I.pools.roomSines.some(v => v.until > 0);
+  const clubBed = bedStage.gain.last;
   bedRun.I.dispose();
-  // A minute of play near the bar with the room's own chips and glasses sounding: no voice stolen, the music's
+  // A minute of play near the bar with the room's own chips sounding: no voice stolen, the music's
   // scheduled notes all kept, no node built and no oscillator retyped.
   const busy = fresh(), nodesBefore = nodes, lostAtStart = lost, typesAtStart = typeSets;
   frames(busy, 60, { x: 0, z: -12, fx: 0, fz: -1 });
   const minute = { steals: busy.I.stats.steals, cues: busy.I.stats.cues, dropped: busy.I.stats.dropped, busy: busy.I.stats.busy, scheduled: busy.I.stats.scheduled, lost: lost - lostAtStart, nodes: nodes - nodesBefore, retyped: typeSets - typesAtStart };
   busy.I.dispose();
-  // Every tone one-shot on the room bus: what a glass schedules (gains, pans, pitches) leads through the connect graph
+  // Every tone one-shot on the room bus: what a seal schedules (gains, pans, pitches) leads through the connect graph
   // to the room channel, never the music's, and the music's tone pools are left as they were.
   const busOf = n => { while (n && n.to && !n.to.channel) n = n.to; return n && n.to ? n.to.channel : null; };
   const routed = fresh();
   routed.I.update(0, ear);
   const musicUntil = () => [...routed.I.pools.triangles, ...routed.I.pools.sines].map(v => v.until).join();
   const untilBefore = musicUntil();
-  watch = []; routed.I.cue("glass", 0, 3);
+  watch = []; routed.I.cue("seal", 0, 3);
   const rw = watch; watch = null;
   const routes = { gated: new Set(rw.filter(e => e.kind === "gain").map(e => e.p)).size, buses: [...new Set(rw.map(e => busOf(e.of)))],
     musicKept: musicUntil() === untilBefore, roomTones: routed.I.stats.roomTones, exported: window.BL.pokerAudio.ROOM_TONES };
   routed.I.dispose();
-  // A full pool drops the next cue instead of taking a voice: two glasses fill the room's two sines and five heels the
-  // five noise voices, at one instant; a third glass and a sixth heel gate nothing, cut nothing and count as busy.
+  // A full pool drops the next cue instead of taking a voice: two seals fill the room's two sines and five knocks the
+  // five noise voices, at one instant; a third seal and a sixth knock gate nothing, cut nothing and count as busy.
   const full = fresh();
   full.I.update(0, ear);
-  for (let i = 0; i < 2; i++) full.I.cue("glass", 0, 3);
-  for (let i = 0; i < 5; i++) full.I.cue("heel", 0, 3);
-  const lostAtFull = lost, extraGlass = heard("glass", 0, 3, full), extraHeel = heard("heel", 0, 3, full);
-  const crowded = { glass: extraGlass.voices, heel: extraHeel.voices, busy: full.I.stats.busy, dropped: full.I.stats.dropped, lost: lost - lostAtFull };
+  for (let i = 0; i < 2; i++) full.I.cue("seal", 0, 3);
+  for (let i = 0; i < 5; i++) full.I.cue("wood", 0, 3);
+  const lostAtFull = lost, extraSeal = heard("seal", 0, 3, full), extraKnock = heard("wood", 0, 3, full);
+  const crowded = { seal: extraSeal.voices, knock: extraKnock.voices, busy: full.I.stats.busy, dropped: full.I.stats.dropped, lost: lost - lostAtFull };
   full.I.dispose();
   // A steal on the music's own pool: every bass voice made to look busy for ten seconds, then a second of play. The
   // next bass note takes one anyway, holds and eases its gain down before the new attack, cancels its pitch from the
@@ -53873,27 +53877,27 @@ const pokerAudioChecks = (BL) => {
       && sitEase.v === seated && same(sitEase.over, 0.6) && winReturn.v === seated && same(winReturn.t, wonAt + 1.5) && same(winReturn.over, 0.6)
       && overlap.during === won && overlap.after === free && overlap.back.v === free && same(overlap.back.t, overlapAt + 1.5) && same(overlap.back.over, 0.6),
     JSON.stringify({ free, seated, won, afterWin, mutedSeated, afterMute, stoodUp, sitEase, wonAt, winReturn, overlapAt, overlap }));
-  record("poker room sound: a glass sounds on the room's own tone voices through the room bus, never the music's, and no cane or walking frame is heard",
-    routes.gated === 1 && routes.buses.join() === "room" && routes.musicKept && routes.roomTones === 2 && routes.exported === 2 && gone.join() === "cane,walker", JSON.stringify({ ...routes, gone }));
+  record("poker room sound: a seal sounds on the room's own tone voices through the room bus, never the music's, and no retired cue is left",
+    routes.gated === 1 && routes.buses.join() === "room" && routes.musicKept && routes.roomTones === 2 && routes.exported === 2 && gone.length === 2 + RETIRED.length, JSON.stringify({ ...routes, gone }));
   record("poker room sound: a cue finding its pool full is dropped as busy, gating no voice and cutting no envelope",
-    crowded.glass === 0 && crowded.heel === 0 && crowded.busy === 2 && crowded.dropped === 0 && crowded.lost === 0, JSON.stringify(crowded));
+    crowded.seal === 0 && crowded.knock === 0 && crowded.busy === 2 && crowded.dropped === 0 && crowded.lost === 0, JSON.stringify(crowded));
   record("poker music: a stolen voice is held and eased down before the new note's attack, its pitch cancelled from then, and the steal counted",
     steal.steals === 1 && steal.fadeAt > 0 && steal.holdAt === steal.fadeFrom && steal.attackAfter >= 0.012 && steal.pitchCancelledAt === steal.fadeFrom && steal.pitchSetAfter === true,
     JSON.stringify(steal));
   record("poker room sound: a cue is louder near and to its own side, and silent past thirty metres",
     near.level > far.level && left.pan < 0 && right.pan > 0 && beyond.voices === 0 && stats.cues === 5 && recipes.every(v => v === 1),
     JSON.stringify({ near, far, left, right, beyond, cues: stats.cues, recipes }));
-  record("poker room sound: the bar swells the bed and plays glass cues",
-    bedAtBar > bedAtMirror && clubBed === bedAtBar && clubGlass,
-    JSON.stringify({ bedAtBar, bedAtMirror, clubBed, clubGlass }));
-  record("poker room sound: a minute of play with the room's own chips and glasses steals no voice from the music, cuts no scheduled note, builds no node and retypes no oscillator",
+  record("poker room sound: the bar swells the bed",
+    bedAtBar > bedAtMirror && clubBed === bedAtBar,
+    JSON.stringify({ bedAtBar, bedAtMirror, clubBed }));
+  record("poker room sound: a minute of play with the room's own chips steals no voice from the music, cuts no scheduled note, builds no node and retypes no oscillator",
     minute.steals === 0 && minute.lost === 0 && minute.nodes === 0 && minute.retyped === 0 && minute.cues > minute.dropped && minute.busy === 0 && minute.scheduled > 0, JSON.stringify(minute));
 };
 // The recorded poker player: bounded voices, priority alerts, lazy decoding and release during a pending decode.
 const pokerFoleyChecks = async () => {
   const source = readFileSync(join(root, "src/js/poker-foley.js"), "utf8");
-  const keys = ["riffle", "card", "chip", "chipb", "bet", "betb", "betc", "check", "fold", "turn", "alert", "bank", "expired", "allin", "win", "pot", "wash", "room"];
-  const fresh = (room = false, hold = false, fetcher = null) => {
+  const keys = ["riffle", "card", "chip", "chipb", "bet", "betb", "betc", "check", "fold", "turn", "alert", "bank", "expired", "allin", "win", "pot", "wash"];
+  const fresh = (hold = false, fetcher = null) => {
     const nodes = [], sources = [], pending = [], decoded = [];
     let loads = 0;
     const node = () => { const n = { outputs: [], connect(to) { this.outputs.push(to); }, disconnect() { this.disconnected = true; } }; nodes.push(n); return n; };
@@ -53911,7 +53915,7 @@ const pokerFoleyChecks = async () => {
     const window = { BL: { deferred: { load() { loads++; return null; } },
       pokerFoleyData: { external: !!fetcher, clips: Object.fromEntries(keys.map(key => [key, fetcher ? `/audio/poker-${key}.mp3` : "AA=="])) } } };
     runInNewContext(source, { window, atob, Uint8Array, setTimeout, clearTimeout, AbortController, fetch: fetcher });
-    return { player: window.BL.pokerFoley.create(ctx, {}, room), nodes, sources, pending, decoded, get loads() { return loads; } };
+    return { player: window.BL.pokerFoley.create(ctx, {}), nodes, sources, pending, decoded, get loads() { return loads; } };
   };
   const run = fresh(), p = run.player;
   const early = p.play("card"), a = p.prepare(), b = p.prepare();
@@ -53952,24 +53956,19 @@ const pokerFoleyChecks = async () => {
   record("poker foley: loads once without replaying missed cues, alternates a sound's takes, caps physical voices, reserves clock/all-in, preserves expiration through auto-action and releases every node",
     !early && ready && alternates && full && reserved && bellKept && bellPriority && bellStopped && nextTurn && reused && !p.play("card") && run.nodes.every(n => n.disconnected),
     JSON.stringify({ early, ready, alternates, full, reserved, bellKept, bellPriority, bellStopped, nextTurn, reused, nodes: run.nodes.length }));
-  const room = fresh(true);
-  await room.player.prepare();
-  room.player.play("room");
-  const loop = room.decoded.length === 1 && room.sources.length === 1 && room.sources[0].loop && !room.player.play("room");
-  room.player.dispose();
-  const late = fresh(true, true), waiting = late.player.prepare();
-  // Let the module request its one decoder, then leave before decoding finishes.
+  const late = fresh(true), waiting = late.player.prepare();
+  // Let the module request its decoders, then leave before decoding finishes.
   for (let i = 0; i < 5; i++) await Promise.resolve();
   late.player.dispose();
   for (const resolve of late.pending) resolve({});
   const result = await waiting;
-  record("poker foley: ambience decodes only its loop; leaving during decode cannot start audio or retain nodes",
-    loop && room.nodes.every(n => n.disconnected) && late.pending.length === 1 && !result && !late.player.play("room") && late.sources.length === 0 && late.nodes.every(n => n.disconnected),
-    JSON.stringify({ loop, pending: late.pending.length, result, sources: late.sources.length }));
+  record("poker foley: leaving during decode cannot start audio or retain nodes",
+    late.pending.length === 17 && !result && !late.player.play("card") && late.sources.length === 0 && late.nodes.every(n => n.disconnected),
+    JSON.stringify({ pending: late.pending.length, result, sources: late.sources.length }));
   // Fail one download twice while another download and the other decoders remain pending. Retrying the batch
   // must reuse both kinds of unfinished work. Join the wash mid-stroke, change pace and lift before the next deal.
   const requests = new Map(), downloads = new Map();
-  const retry = fresh(false, true, url => {
+  const retry = fresh(true, url => {
     const key = /poker-([a-z]+)\.mp3$/.exec(url)[1];
     const count = (requests.get(key) || 0) + 1; requests.set(key, count);
     if (key === "riffle" && count <= 2) return Promise.resolve({ ok: false });
@@ -53997,455 +53996,11 @@ const pokerFoleyChecks = async () => {
     failures === 2 && bounded && recovered && following && wash.stopped && playable && retry.nodes.every(n => n.disconnected),
     JSON.stringify({ failures, bounded, recovered, following, playable, requests: [...requests], decoded: retry.decoded.length }));
 };
-// The Ember Den's lounge playlist (poker-audio.js) on a fake context in Node, and its deferred groups (deferred.js).
-// A world is a fresh copy of poker-audio.js in its own context with a fake AudioContext whose params keep their
-// automation (so a gain's value can be read at any moment on the context's clock), a stubbed `BL.deferred.load` that
-// answers each `lounge-track-<key>` group by setting its bytes (the key itself, in base64), and a stubbed decoder that
-// answers a track with a buffer of its real length, rejects, holds the answer for the check to give, or throws.
-// Every check measures the module through its own controls (`create`, a gesture, `update`, `setSeated`, `win`,
-// `dispose`) and reads only `stats.playlist`, `nowPlaying`, `credits` and the graph the fake context saw built.
-const pokerPlaylistChecks = async (BL) => {
-  const KEYS = ["lobby", "cool", "venus", "bossa"], LENGTH = { lobby: 193.125, cool: 218.313, venus: 411.064, bossa: 283.286 };
-  const TRIM = { lobby: 0.575, cool: 2.38, venus: 0.955, bossa: 1.03 };
-  const seededRandom = (start) => {
-    let s = start | 0;
-    return () => {
-      s = s + 1831565813 | 0;
-      let t = Math.imul(s ^ s >>> 15, 1 | s);
-      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
-  };
-  const mathSource = readFileSync(join(root, "src/js/math.js"), "utf8"), audioSource = readFileSync(join(root, "src/js/poker-audio.js"), "utf8");
-  // A param that keeps its automation, in time order, and answers its value at a moment; `quiet` keeps nothing.
-  const noop = () => {};
-  const param = (quiet) => {
-    if (quiet) return { value: 0, setValueAtTime: noop, exponentialRampToValueAtTime: noop, linearRampToValueAtTime: noop, setTargetAtTime: noop, cancelScheduledValues: noop, cancelAndHoldAtTime: noop };
-    const p = { value: 0, events: [] };
-    const add = (m) => (v, t, c) => {
-      if (m === "cancelScheduledValues" || m === "cancelAndHoldAtTime") { p.events = p.events.filter(e => e.t < v); return; }
-      let i = p.events.length;
-      while (i > 0 && p.events[i - 1].t > t) i--;
-      p.events.splice(i, 0, { m, v, t, c });
-    };
-    for (const m of ["setValueAtTime", "exponentialRampToValueAtTime", "linearRampToValueAtTime", "setTargetAtTime", "cancelScheduledValues", "cancelAndHoldAtTime"]) p[m] = add(m);
-    p.at = (T) => {
-      let v = p.value, t = 0;
-      const ev = p.events;
-      for (let i = 0; i < ev.length; i++) {
-        const e = ev[i];
-        if (e.m === "linearRampToValueAtTime" || e.m === "exponentialRampToValueAtTime") {
-          if (e.t <= T) { v = e.v; t = e.t; continue; }
-          return e.m === "linearRampToValueAtTime" ? v + (e.v - v) * (T - t) / (e.t - t) : v * Math.pow(e.v / v, (T - t) / (e.t - t));
-        }
-        if (e.t > T) break;
-        if (e.m === "setValueAtTime") { v = e.v; t = e.t; }
-        else if (e.m === "setTargetAtTime") { const next = ev[i + 1], until = Math.min(T, next ? next.t : Infinity); v = e.v + (v - e.v) * Math.exp(-(until - e.t) / e.c); t = until; }
-      }
-      return v;
-    };
-    return p;
-  };
-  // A world. `answer(key)` says how the decoder answers a track ("ok", "reject", "throw" or "hold"); `fetch(key)` how
-  // its group's load answers ("ok", "reject" or "present", which answers null with the bytes already there).
-  const world = ({ seed = 7, quiet = false, keep = true, entered = false, answer = () => "ok", fetch = () => "ok", length = (k) => LENGTH[k] } = {}) => {
-    // `sources` keeps every source made, or with `keep` false only WeakRefs to them (`sourceRefs`), so the check
-    // holds nothing the module let go of; `trackStarts` counts the sources started on a track's buffer.
-    const loads = [], decodes = [], sources = [], sourceRefs = [], said = [], held = [];
-    let trackStarts = 0;
-    const node = (extra) => Object.assign({ to: null, connect(to) { this.to = to; }, disconnect() { this.to = null; this.disconnected = true; } }, extra);
-    class Ctx {
-      constructor() { this.currentTime = 0; this.state = "running"; this.sampleRate = 800; this.destination = { destination: true }; this.gains = []; W.ctx = this; }
-      createGain() { const g = node({}); g.gain = param(quiet); this.gains.push(g); return g; }
-      createOscillator() { const o = node({ type: "sine", detune: param(quiet), start() {}, stop() {} }); o.frequency = param(quiet); return o; }
-      createBiquadFilter() { const f = node({ Q: param(quiet), gain: param(quiet), type: "lowpass" }); f.frequency = param(quiet); return f; }
-      createStereoPanner() { const p = node({}); p.pan = param(quiet); return p; }
-      createBuffer(c, n) { return { getChannelData: () => new Float32Array(n) }; }
-      createBufferSource() {
-        const s = node({ buffer: null, loop: false, startedAt: null, stopped: false, start(t) { this.startedAt = t === undefined ? W.ctx.currentTime : t; if (this.buffer && this.buffer.key) trackStarts++; }, stop() { this.stopped = true; } });
-        if (keep) sources.push(s); else sourceRefs.push(new WeakRef(s));
-        return s;
-      }
-      decodeAudioData(bytes) {
-        const key = String.fromCharCode(...new Uint8Array(bytes)), how = answer(key), at = this.currentTime;
-        decodes.push({ key, at, how });
-        if (how === "throw") throw new Error("no decoder");
-        if (how === "reject") return Promise.reject(new Error("EncodingError"));
-        const buffer = { key, duration: length(key) };
-        held.push(new WeakRef(buffer));
-        if (how === "hold") return new Promise((resolve) => { W.give = () => resolve(buffer); });
-        return Promise.resolve(buffer);
-      }
-      resume() { return Promise.resolve(); }
-      close() { this.state = "closed"; return Promise.resolve(); }
-    }
-    const channelNodes = {};
-    let soundFn = null;
-    const sound = { muted: false, subscribe: fn => { soundFn = fn; return () => { soundFn = null; }; },
-      channel: id => ({ id, gain: 1, level: 1, node: () => channelNodes[id] || (channelNodes[id] = { channel: id }), subscribe: () => () => {}, show() {}, release() {} }) };
-    const music = {};
-    const deferred = { load: (group) => {
-      const key = group.replace("lounge-track-", "");
-      loads.push({ group, at: W.ctx ? W.ctx.currentTime : null });
-      if (!KEYS.includes(key) || !group.startsWith("lounge-track-")) throw new Error("not a lounge group: " + group);
-      const how = fetch(key);
-      if (how === "present") { music[key] = Buffer.from(key).toString("base64"); return null; }
-      if (how === "reject") return Promise.reject(new Error(`The ${group} code could not be fetched`));
-      return Promise.resolve().then(() => { music[key] = Buffer.from(key).toString("base64"); return null; });
-    } };
-    const listeners = [];
-    const target = { addEventListener: (k, fn) => listeners.push({ k, fn }), removeEventListener: (k, fn) => { const i = listeners.findIndex(e => e.k === k && e.fn === fn); if (i >= 0) listeners.splice(i, 1); } };
-    const pokerModels = { TABLES: [{ x: 0, z: -10 }], FURNITURE: [{ kind: "bar", x: 10, z: -33, hx: 4, hz: 1 }] };
-    const window = { BL: { sound, pokerModels, deferred, loungeMusic: music }, ...target };
-    const document = { hidden: false, ...target };
-    const quietConsole = { log: (...a) => said.push(a), warn: (...a) => said.push(a), error: (...a) => said.push(a), info: (...a) => said.push(a), debug: (...a) => said.push(a) };
-    const activation = { hasBeenActive: entered };
-    const context = { window, document, navigator: { userActivation: activation }, AudioContext: Ctx, Math: Object.assign(Object.create(Math), { random: seededRandom(seed) }),
-      Float32Array, Uint8Array, Promise, atob: (s) => Buffer.from(s, "base64").toString("latin1"), console: quietConsole, setTimeout: () => 0, clearTimeout: () => {} };
-    runInNewContext(mathSource, context);
-    runInNewContext(audioSource, context);
-    const W = { ctx: null, give: null, loads, decodes, sources, sourceRefs, said, held, channelNodes, music, BL: window.BL, get trackStarts() { return trackStarts; } };
-    W.loadsAtLoad = loads.length;
-    W.A = window.BL.pokerAudio.create();
-    // A gesture the browser has counted: a frame before it opens nothing.
-    W.gesture = () => { activation.hasBeenActive = true; for (const e of listeners.slice()) if (e.k === "pointerdown") e.fn(); };
-    W.flush = () => new Promise((resolve) => setImmediate(resolve));
-    W.ear = { x: 0, z: 400, fx: 0, fz: 1 };
-    // `seconds` of frames `dt` apart on the context's clock, the promises let run after each; `each` sees every frame.
-    W.frames = async (seconds, dt = 0.25, each = null) => {
-      for (let i = 0, n = Math.round(seconds / dt); i < n; i++) {
-        if (W.ctx) W.ctx.currentTime += dt;
-        W.A.update(dt, W.ear);
-        await W.flush();
-        if (each) each();
-      }
-    };
-    // The graph: the synth's gain (where every music voice's panner leads), the playlist's fade, the music bus.
-    W.graph = () => {
-      const synth = W.A.pools.triangles[0].pan.to, bus = synth.to;
-      const fade = W.ctx.gains.find(g => g.to === bus && g !== synth);
-      return { synth, fade, bus };
-    };
-    W.mute = (on) => { sound.muted = on; soundFn(on); };
-    return W;
-  };
-  const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
-
-  {
-    const W = world({ entered: true });
-    await W.flush();
-    record("poker music: entering after a gesture starts Lobby Time without a second gesture", W.A.stats.open && W.A.nowPlaying?.key === "lobby");
-    W.A.dispose();
-  }
-  // Nothing is fetched before `create` or decoded before the context opens: the module's load asks for nothing, `create`
-  // asks for the first track's group alone, a minute without a gesture decodes nothing, and the gesture's frame decodes it.
-  {
-    const W = world({ answer: () => "hold" });
-    const atLoad = W.loadsAtLoad, atCreate = W.loads.map(l => l.group);
-    // No gesture yet: the context never opens.
-    const ungestured = { ctx: null, decodes: 0 };
-    await W.flush();
-    // `frames` with no context only runs update.
-    for (let i = 0; i < 240; i++) { W.A.update(0.25, W.ear); await W.flush(); }
-    ungestured.decodes = W.decodes.length;
-    ungestured.loads = W.loads.length;
-    ungestured.loaded = W.A.stats.playlist.loaded.join();
-    W.gesture();
-    await W.flush();
-    const gestured = { decodes: W.decodes.length, decoding: W.A.stats.playlist.decoding, fallback: W.A.stats.playlist.fallback, nowPlaying: W.A.nowPlaying };
-    W.A.dispose();
-    record("poker playlist: nothing is fetched before the room is entered and nothing decoded before the gesture opens the context; the first track's group is asked for once at create",
-      atLoad === 0 && atCreate.length === 1 && atCreate[0] === "lounge-track-lobby" && ungestured.decodes === 0 && ungestured.loads === 1 && ungestured.loaded === atCreate[0].slice(13) &&
-      gestured.decodes === 1 && gestured.decoding === atCreate[0].slice(13) && gestured.fallback === true && gestured.nowPlaying === null,
-      JSON.stringify({ atLoad, atCreate, ungestured, gestured }));
-  }
-
-  // Shuffled with no repeat until all four have played and never opening a round on the track just heard: five seeds,
-  // a hundred rounds each, every track 40 s long so a round passes quickly.
-  {
-    const runs = [];
-    for (const seed of [1, 2, 3, 0x5eed, 99]) {
-      const W = world({ seed, length: () => 40 }), heard = [];
-      let last = null;
-      W.gesture();
-      await W.flush();
-      await W.frames(104 * 4 * 40, 1, () => { const now = W.A.nowPlaying; if (now && now !== last) heard.push(now.key); last = now; });
-      W.A.dispose();
-      const rounds = [], boundaries = [];
-      for (let i = 0; i + 4 <= heard.length; i += 4) rounds.push(new Set(heard.slice(i, i + 4)).size === 4);
-      for (let i = 4; i < heard.length; i += 4) boundaries.push(heard[i] !== heard[i - 1]);
-      runs.push({ seed, tracks: heard.length, rounds: rounds.length, whole: rounds.every(Boolean), fresh: boundaries.every(Boolean), first: heard.slice(0, 8).join() });
-    }
-    record("poker playlist: every round of four plays each track once and no round opens on the track just heard (five seeds, a hundred rounds each)",
-      runs.every(r => r.rounds >= 100 && r.whole && r.fresh) && new Set(runs.map(r => r.first)).size > 1, JSON.stringify(runs));
-  }
-
-  // An hour of playback at the tracks' real lengths: one decoded buffer at most, ever. At each decode the buffers decoded
-  // before it are counted alive (decoded and not yet let go of by the graph) and, after a full collection, still
-  // reachable at all; the next track's group is asked for within the last 20 s of the one playing, never earlier.
-  {
-    setFlagsFromString("--expose-gc");
-    const fullGc = runInNewContext("gc");
-    const W = world({ seed: 11, keep: false }), atDecode = [];
-    const trackSources = () => W.sourceRefs.map(r => r.deref()).filter(s => s && s.buffer && s.buffer.key);
-    let maxHeld = 0, ends = [], last = null;
-    const decodeWas = W.ctx;
-    W.gesture();
-    const proto = Object.getPrototypeOf(W.ctx), real = proto.decodeAudioData;
-    W.ctx.decodeAudioData = function (bytes) {
-      // Alive in the graph: a source on a track's buffer that was never disconnected.
-      atDecode.push({ at: +this.currentTime.toFixed(2), alive: trackSources().filter(s => !s.disconnected).length });
-      return real.call(this, bytes);
-    };
-    // Each track's end on the context's clock, and every load since, to place the prefetch.
-    await W.frames(3600, 0.25, () => {
-      maxHeld = Math.max(maxHeld, W.A.stats.playlist.held + (W.A.stats.playlist.decoding ? 1 : 0));
-      const now = W.A.nowPlaying;
-      if (now !== last && now) { const list = trackSources(), s = list[list.length - 1]; ends.push({ key: now.key, start: s.startedAt, end: s.startedAt + LENGTH[now.key] }); }
-      last = now;
-    });
-    // After the hour, a few tasks later and a full collection: of every buffer decoded, only the one playing is reachable.
-    for (let i = 0; i < 3; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-    fullGc();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    fullGc();
-    const reachable = W.held.filter(r => r.deref() !== undefined).length, decoded = W.held.length;
-    const loads = W.loads.slice(1).map(l => l.at), played = ends.length;
-    // A load for the track after `ends[i]` lands in [end - 20 - dt, end).
-    const prefetch = ends.slice(0, -1).map((e, i) => ({ key: e.key, lead: loads[i] === undefined ? null : +(e.end - loads[i]).toFixed(2) }));
-    W.A.dispose();
-    record("poker playlist: an hour of playback holds at most one decoded track: each decode starts with the last one let go, every earlier one is collectable, and the next group is fetched about 20 s before the end",
-      decodeWas === null && played >= 14 && maxHeld === 1 && atDecode.length >= played && atDecode.length <= played + 1 && atDecode.every(d => d.alive === 0) &&
-      decoded === atDecode.length && reachable === 1 &&
-      prefetch.slice(0, 3).every(p => p.lead !== null && p.lead > 0 && p.lead <= 20.25),
-      JSON.stringify({ played, maxHeld, decoded, reachable, atDecode: atDecode.slice(0, 6), decodes: atDecode.length, prefetch: prefetch.slice(0, 6) }));
-  }
-
-  // The synth fills every gap and is silent while a track plays: before the first track (decode held), during it, in the
-  // gap after it while the next decodes (held again), and after a failed track. The two never sum past one, and a
-  // track's own gain is its trim.
-  {
-    let n = 0;
-    const W = world({ seed: 5, answer: () => "hold", fetch: () => (n++ === 1 ? "reject" : "ok") });
-    W.gesture();
-    await W.flush();
-    const { synth, fade, bus } = W.graph(), at = (p) => p.gain.at(W.ctx.currentTime);
-    await W.frames(10);
-    const before = { synth: at(synth), fade: at(fade), now: W.A.nowPlaying };
-    W.give(); await W.flush();
-    const first = W.A.nowPlaying, src = W.sources[W.sources.length - 1], length = LENGTH[first.key];
-    const start = src.startedAt, end = start + length;
-    // Sampled every half second through the track: synth and fade sum to one (never doubled, never silent).
-    let worst = 0;
-    for (let t = start - 1; t < end + 1; t += 0.5) worst = Math.max(worst, Math.abs(synth.gain.at(t) + fade.gain.at(t) - 1));
-    await W.frames(60);
-    const during = { synth: at(synth), fade: at(fade), trim: src.to.gain.value, trimWanted: TRIM[first.key] * W.BL.pokerAudio.TRACK_LEVEL, bus: src.to.to === fade && fade.to === bus,
-      fadeOut: +(end - [...fade.gain.events].reverse().find(e => e.m === "setValueAtTime").t).toFixed(3), tail: W.BL.pokerAudio.TRACKS.find(t => t.key === first.key).tail + W.BL.pokerAudio.TAIL_PAD };
-    await W.frames(length - 60 + 1);
-    // The second track's group fails to load and is skipped: the third is decoding, held, and the synth is up.
-    const gap = { synth: at(synth), fade: at(fade), now: W.A.nowPlaying, failed: W.A.stats.playlist.failed.slice(), decoding: W.A.stats.playlist.decoding, held: W.A.stats.playlist.held, said: W.said.length };
-    W.give(); await W.flush();
-    await W.frames(10);
-    const second = { now: W.A.nowPlaying && W.A.nowPlaying.key, synth: at(synth), fade: at(fade), trim: W.sources[W.sources.length - 1].to.gain.value };
-    W.A.dispose();
-    record("poker playlist: the synth plays before the first track, in the gap after it and after a failed track, and is silent while a track plays; the two never sum past one",
-      before.synth === 1 && before.fade === 0 && before.now === null && during.synth === 0 && during.fade === 1 && worst < 1e-9 &&
-      gap.synth === 1 && gap.fade === 0 && gap.now === null && gap.failed.length === 1 && gap.decoding !== null && gap.held === 0 && gap.said === 0 &&
-      second.now === gap.decoding && second.synth === 0 && second.fade === 1 && near(during.fadeOut, during.tail),
-      JSON.stringify({ before, during, worst, gap, second }));
-    record("poker playlist: each track plays through its own gain, its loudness trim, into the playlist's fade on the music bus",
-      during.bus && near(during.trim, during.trimWanted) && near(second.trim, TRIM[second.now] * W.BL.pokerAudio.TRACK_LEVEL) && W.BL.pokerAudio.TRACKS.every(t => near(t.trim, TRIM[t.key])),
-      JSON.stringify({ during, second }));
-  }
-
-  // A track, a brush and a tone share the ducking bus, then the terrace gain, filter and pan on the way to Music.
-  {
-    const W = world({ seed: 8 });
-    W.gesture();
-    await W.flush();
-    await W.frames(30);
-    const { synth, fade, bus } = W.graph(), src = W.sources[W.sources.length - 1];
-    const path = (n) => { const out = []; while (n && n.to) { out.push(n); if (n.to.channel) { out.push(n.to.channel); break; } n = n.to; } return out; };
-    const voice = path(W.A.pools.triangles[0].pan), brush = path(W.A.pools.brushes[0].pan), track = path(src);
-    const sharedPath = [bus, bus.to, bus.to.to, bus.to.to.to, "music"];
-    const throughMusic = p => sharedPath.every((node,i) => p[p.length - sharedPath.length + i] === node);
-    const levelAt = () => bus.gain.at(W.ctx.currentTime + 2);
-    const free = levelAt();
-    W.A.setSeated(true);
-    const seated = levelAt();
-    W.A.win();
-    const won = bus.gain.at(W.ctx.currentTime + 0.5);
-    await W.frames(3);
-    W.mute(true);
-    const muted = levelAt();
-    W.mute(false);
-    W.A.setSeated(false);
-    const back = levelAt();
-    const playing = W.A.nowPlaying !== null;
-    W.A.dispose();
-    record("poker playlist: sitting, a win and the mute scale a playing track exactly as the synth, through the one music bus both play into",
-      playing && throughMusic(voice) && throughMusic(brush) && throughMusic(track) && voice.includes(synth) && track.includes(fade) &&
-      near(free, 0.21) && near(seated, 0.21 * 0.45, 1e-4) && near(won, 0.21 * 0.25, 1e-3) && near(muted, 0, 1e-9) && near(back, 0.21, 1e-4),
-      JSON.stringify({ playing, free, seated, won, muted, back, voice: voice.length, track: track.length }));
-  }
-
-  // A decode that lands after `dispose` is dropped, and `dispose` mid-track stops and lets go of the source and buffer.
-  {
-    const W = world({ answer: () => "hold" });
-    W.gesture();
-    await W.flush();
-    W.A.dispose();
-    W.give(); await W.flush(); await W.flush();
-    const late = { sources: W.trackStarts, held: W.A.stats.playlist.held, now: W.A.nowPlaying, decoding: W.A.stats.playlist.decoding };
-    const P = world();
-    P.gesture();
-    await P.flush();
-    await P.frames(20);
-    const src = P.sources[P.sources.length - 1], playingBefore = P.A.nowPlaying !== null;
-    P.A.dispose();
-    await P.frames(1);
-    const mid = { playingBefore, stopped: src.stopped, disconnected: !!src.disconnected, held: P.A.stats.playlist.held, now: P.A.nowPlaying, loadsAfter: P.loads.length };
-    await P.frames(400);
-    mid.sourcesAfter = P.trackStarts;
-    mid.loadsLater = P.loads.length;
-    record("poker playlist: a decode landing after dispose is dropped, and dispose mid-track stops the source and holds no buffer or source",
-      late.sources === 0 && late.held === 0 && late.now === null && late.decoding === null &&
-      mid.playingBefore && mid.stopped && mid.disconnected && mid.held === 0 && mid.now === null && mid.sourcesAfter === 1 && mid.loadsLater === mid.loadsAfter,
-      JSON.stringify({ late, mid }));
-  }
-
-  // A decode that rejects or throws means this browser cannot play the format every track shares: the first one turns
-  // the playlist off for the visit, so for the rest of an hour no further group is loaded and no further decode tried,
-  // and the synth plays on at full level. A fetch that fails skips only its own track and the next is tried. Neither
-  // writes to the console or leaves a rejection unhandled.
-  {
-    const rejections = [];
-    const onRejection = (e) => rejections.push(String(e && e.message));
-    process.on("unhandledRejection", onRejection);
-    const offs = [];
-    for (const how of ["reject", "throw"]) {
-      const W = world({ answer: () => how });
-      W.gesture();
-      await W.flush();
-      await W.frames(30);
-      const loadsThen = W.loads.length, decodesThen = W.decodes.length;
-      await W.frames(3600, 1);
-      const { synth } = W.graph(), st = W.A.stats.playlist;
-      offs.push({ how, loadsThen, loads: W.loads.length, decodes: W.decodes.length, decodesThen, off: st.off, failed: st.failed.join(), fallback: st.fallback,
-        synth: synth.gain.at(W.ctx.currentTime), now: W.A.nowPlaying, sources: W.trackStarts, said: W.said.length });
-      W.A.dispose();
-    }
-    const fetchFails = world({ fetch: (k) => (k === "lobby" || k === "venus" ? "reject" : "ok"), length: () => 40 });
-    fetchFails.gesture();
-    await fetchFails.flush();
-    await fetchFails.frames(170);
-    const skipped = { failed: fetchFails.A.stats.playlist.failed.slice().sort().join(), off: fetchFails.A.stats.playlist.off, now: fetchFails.A.nowPlaying && fetchFails.A.nowPlaying.key, played: fetchFails.A.stats.playlist.played, said: fetchFails.said.length };
-    fetchFails.A.dispose();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    process.off("unhandledRejection", onRejection);
-    record("poker playlist: a decode that rejects or throws turns the playlist off for the visit (no further load or decode in an hour, the synth on at full); a fetch that fails skips only its track; nothing on the console",
-      offs.every(o => o.decodes === 1 && o.decodesThen === 1 && o.loads === 1 && o.loadsThen === 1 && o.off === true && o.failed.split(",").length === 1 && o.fallback &&
-        o.synth === 1 && o.now === null && o.sources === 0 && o.said === 0) &&
-      skipped.failed === "lobby,venus" && skipped.off === false && ["cool", "bossa"].includes(skipped.now) && skipped.played >= 2 && skipped.said === 0 && rejections.length === 0,
-      JSON.stringify({ offs, skipped, rejections }));
-  }
-
-  // The four groups in deferred.js's PRESENT: each false until its own track file has run, then true; asking for one
-  // on a page with no chunk for it rejects instead of throwing (a group with no PRESENT entry throws).
-  {
-    const page = { window: { BL: {} }, document: { createElement: () => ({}), head: { appendChild() {} } }, setTimeout, clearTimeout };
-    page.window.window = page.window;
-    runInNewContext(readFileSync(join(root, "src/js/deferred.js"), "utf8"), page);
-    const D = page.window.BL.deferred, groups = KEYS.map(k => `lounge-track-${k}`), before = groups.map(g => D.present(g));
-    let refused = 0;
-    await Promise.all(groups.map(g => D.load(g).catch(() => { refused++; })));
-    runInNewContext(readFileSync(join(root, "src/js/lounge-track-lobby.js"), "utf8"), page);
-    const afterLobby = groups.map(g => D.present(g)), bytes = typeof page.window.BL.loungeMusic.lobby === "string" && page.window.BL.loungeMusic.lobby.startsWith("AAAA");
-    let unknown = false;
-    try { D.present("lounge-track-nope"); } catch { unknown = true; }
-    record("poker playlist: deferred.js knows the four lounge-track groups, each absent until its own file runs",
-      before.every(p => p === false) && refused === 4 && afterLobby.join() === "true,false,false,false" && bytes && unknown,
-      JSON.stringify({ before, refused, afterLobby, bytes, unknown }));
-  }
-
-  // `nowPlaying` and `credits`: the record of the track playing and the four attribution lines, as CREDITS.md gives them.
-  {
-    const W = world({ fetch: () => "present" });
-    const credits = W.A.credits, file = readFileSync(join(root, "CREDITS.md"), "utf8");
-    const inFile = credits.every(c => file.includes(c.split("\n").map((l, i) => (i ? "  " : "- ") + l).join("\n")));
-    W.gesture(); await W.flush(); await W.frames(5);
-    const now = W.A.nowPlaying, shape = now && Object.keys(now).join();
-    W.A.dispose();
-    record("poker playlist: nowPlaying names the track playing ({ key, title, by, licence, url }) and credits holds the four attribution lines from CREDITS.md",
-      credits.length === 4 && inFile && shape === "key,title,by,licence,url" && now.by === "Kevin MacLeod (incompetech.com)" && now.licence === "CC BY 4.0" && now.url === "https://creativecommons.org/licenses/by/4.0/" &&
-      W.loads.length >= 1 && W.loads.every(l => l.group.startsWith("lounge-track-")),
-      JSON.stringify({ credits, inFile, now }));
-  }
-
-  // `update` allocates nothing for the playlist: as the smoke's check measures it, the least of three pairs of
-  // 100,000-frame windows grows the heap by less than a byte a frame over its driver's own and runs no collection. The
-  // driver here is `update` on a page whose decode failed, the playlist off (the synth and the room alone, which box a few bytes
-  // of their own a frame, as they always have), the framed run `update` mid-track on another; the params keep nothing.
-  {
-    const W = world({ quiet: true, length: () => 1e7 }), F = world({ quiet: true, answer: () => "reject" });
-    for (const w of [W, F]) { w.gesture(); for (let i = 0; i < 6; i++) { await w.flush(); w.A.update(0, w.ear); } }
-    const playing = W.A.nowPlaying !== null, fallback = F.A.stats.playlist.off && F.A.nowPlaying === null, dt = 1 / 60;
-    const driver = (w) => { const ctx = w.ctx, A = w.A, ear = w.ear; return (n) => { for (let i = 0; i < n; i++) { ctx.currentTime += dt; A.update(dt, ear); } }; };
-    const drive = driver(W), still = driver(F);
-    setFlagsFromString("--expose-gc");
-    const fullGc = runInNewContext("gc");
-    // A collection counts only when it starts inside a window's frames: the driver's own boxed numbers (16 bytes a frame)
-    // can fill the young generation past the share at which V8 posts a scavenge task, which then runs in the wait after
-    // the window, where it is no frame's doing.
-    let gcs = 0, from = Infinity, to = -Infinity;
-    const watch = new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (entry.startTime >= from && entry.startTime <= to) gcs++; });
-    watch.observe({ entryTypes: ["gc"] });
-    const ring = new Array(64);
-    const measure = async (run) => {
-      fullGc();
-      for (let at = getHeapStatistics().used_heap_size, n = 0; n < 100000; n++) {
-        for (let i = 0; i < 256; i++) ring[i & 63] = [n, i];
-        const now = getHeapStatistics().used_heap_size;
-        if (now < at) break;
-        at = now;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      const g0 = gcs, h0 = getHeapStatistics().used_heap_size;
-      from = performance.now();
-      run(100000);
-      to = performance.now();
-      const grew = getHeapStatistics().used_heap_size - h0;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      return { grew, gcs: gcs - g0 };
-    };
-    fullGc();
-    still(200000); drive(200000);
-    await measure(still); await measure(drive);
-    const pairs = [];
-    for (let k = 0; k < 3; k++) { const base = await measure(still), framed = await measure(drive); pairs.push({ base: base.grew, framed: framed.grew, gcs: base.gcs + framed.gcs }); }
-    watch.disconnect();
-    const stillPlaying = W.A.nowPlaying !== null, made = W.trackStarts;
-    W.A.dispose(); F.A.dispose();
-    const grew = Math.min(...pairs.map((p) => p.framed - p.base));
-    record("poker playlist: update allocates nothing for a playing track: 100,000-frame windows mid-track grow the heap by less than a byte a frame over the synth's own and run no collection",
-      playing && fallback && stillPlaying && made === 1 && pairs.every((p) => p.gcs === 0) && grew < 100000, JSON.stringify({ playing, fallback, stillPlaying, made, pairs, perFrame: +(grew / 100000).toFixed(3) }));
-  }
-};
-// The portable single file leaves the lounge recordings out (scripts/distribution-modules.mjs `hostedOnly`, which
-// scripts/build.mjs follows) while the hosted pages stage each as its own file from the source: exactly the four
-// lounge-track groups are hosted only, and staging a page without such a group writes its bundle from the source,
-// leaves the page as it was for it, and refuses a page that carries it.
+// The hosted staging of the room's recorded music, as the pages and players read it.
 const pokerPortableChecks = async () => {
-  const { hostedOnly, externalizeModules } = await import("../scripts/distribution-modules.mjs");
-  const { createHash } = await import("node:crypto");
   const { mkdtempSync, readdirSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
-  const groups = [...new Set([...readFileSync(join(root, "src/index.html"), "utf8").matchAll(/data-defer="([a-z-]+)"/g)].map(m => m[1]))];
-  const left = groups.filter(hostedOnly).sort();
-  const block = src => `// ---- ${src} ----\nvoid 0;`, deferred = new Map([["lounge-track-x", ["js/x.js"]], ["plain", ["js/p.js"]]]);
-  const page = body => `<meta content="default-src 'none'; script-src 'sha256-${createHash("sha256").update(body, "utf8").digest("base64")}'"><script>${body}</script>`;
   const out = mkdtempSync(join(tmpdir(), "ooga-portable-"));
-  let staged = null, refused = false;
   try {
     // A late listener must be able to fetch the middle of any movement from a
     // plain static server. The published segments must reconstruct the entire AAC.
@@ -54688,13 +54243,7 @@ const pokerPortableChecks = async () => {
       siteJazz.starts.every((n,i)=>n<siteJazz.duration && (!i || n>siteJazz.starts[i-1])) &&
       siteJazz.duration===portableJazz.duration && siteJazz.count===portableJazz.parts.length &&
       portableJazz.parts.every((s,i)=>readFileSync(join(out,siteJazz.url,i+".aac")).equals(Buffer.from(s,"base64"))));
-    const html = externalizeModules(page(`\n${block("js/p.js")}\n`), out, deferred, block), files = readdirSync(join(out, "js"));
-    const lounge = files.find(f => f.startsWith("lounge-track-x-"));
-    staged = { files, carried: !!lounge && readFileSync(join(out, "js", lounge), "utf8").includes(block("js/x.js")), inPage: html.includes("js/x.js ----") };
-    try { externalizeModules(page(`\n${block("js/x.js")}\n${block("js/p.js")}\n`), out, deferred, block); } catch { refused = true; }
   } finally { rmSync(out, { recursive: true, force: true }); }
-  record("poker playlist: the portable page leaves the four lounge recordings out and the hosted pages stage each from the source",
-    JSON.stringify(left) === JSON.stringify(["lounge-track-bossa", "lounge-track-cool", "lounge-track-lobby", "lounge-track-venus"]) && staged.carried && !staged.inPage && refused, JSON.stringify({ left, staged, refused }));
 };
 const exteriorEnrichmentChecks = BL => {
   const S=BL.scene,root=S.createNode(),land=BL.dsbGeography.build(),renderer={kind:"webgl2",quality:"high"},camera=S.createCamera();camera.position.y=110;
@@ -63273,7 +62822,6 @@ const pokerPlayChecks = async (BL) => {
   pokerSeatedChecks();
   pokerAudioChecks(BL);
   await pokerFoleyChecks();
-  await pokerPlaylistChecks(BL);
   await pokerPortableChecks();
 };
 const pokerUnitChecks = async (BL) => { await pokerRoomChecks(BL); await pokerPlayChecks(BL); };
