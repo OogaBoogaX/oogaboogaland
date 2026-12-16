@@ -285,23 +285,14 @@
       deck: middle(0.3, -FELT_B + ZONE_EDGE + 0.2, 0.2, 0.2), burn: middle(-0.2, -FELT_B + ZONE_EDGE + 0.2, 0.23, 0.2),
       line, styles: STYLES, edge: ZONE_EDGE, gap: ZONE_GAP, own: ZONE_OWN });
   })();
-  // Two banks at x +-11 of four rows ROW_GAP apart about the room's middle: 15 m, so each cross aisle between rows is
-  // 15 m less two TABLE_HZ (8.5 m) wide, and holds a gaming table with 2.3 m and more each side.
-  const {pokerX,rowGap:ROW_GAP}=BL.pokerTreasuryLayout.deck;
-  const TABLES = Array.from({ length: BL.pokerRules.TABLES }, (_, i) => ({ x: i % 2 ? pokerX : -pokerX, z: (BL.pokerRules.TABLES / 2 - 1) / 2 * ROW_GAP - Math.floor(i / 2) * ROW_GAP }));
-  // The gaming floor's set dressing (poker-games.js): two roulette and two craps tables, one in each bank's outer cross
-  // aisles, midway between the first two rows and between the last two, on the bank's line, the kinds alternating corner
-  // to corner. The middle aisle (z 0) is left to the fountain and the walk round it, and a straight walk across the room
-  // stays open between each outer aisle's gaming tables and the row beyond them (z +-18). Each roulette wheel and each
-  // craps table's far wall faces the promenade; the shooter's end is toward the side aisle.
+  // Two banks of four, each table centred in one of the floor's SQUARE m squares between its gold lines (poker-floor.js):
+  // x +-12, z 24, 12, 0 and -12, which leaves 3.5 m between neighbouring rows. The two northmost squares (z -24), before
+  // the vault and the bar, stay open.
+  const SQUARE = BL.pokerFloor.SQUARE;
+  const TABLES = [2, 1, 0, -1].flatMap(row => [-SQUARE, SQUARE].map(x => ({ x, z: row * SQUARE })));
   const BLACKJACK = BL.blackjackFloor.layout();
-  const GAMES = Object.freeze([[0, 2, "roulette"], [1, 3, "craps"], [4, 6, "craps"], [5, 7, "roulette"]].map(([a, b, kind]) => {
-    const x = TABLES[a].x, inward = x < 0;
-    const yaw = (kind === "roulette") === inward ? Math.PI : 0;
-    const kit = BL.pokerGames, extra = -kit.STAFF[kind].z + kit.STAFF_DEPTH - kit.FOOT[kind].hz;
-    // Centre the felt and the dealer together in the aisle between poker rows.
-    return Object.freeze({ kind, x, z: (TABLES[a].z + TABLES[b].z + Math.cos(yaw)*extra) / 2, yaw });
-  }));
+  // The roulette and craps tables' places, `{ kind, x, z, yaw }` (poker-games.js). None stand on the floor for now.
+  const GAMES = Object.freeze([]);
   // Each table's sign stands at its dealer-side corner beyond the chairs (SIGN_X, SIGN_Z, turned SIGN_YAW), and beside it,
   // STAND_OFF along the sign's line, the small side table its theme piece stands on (the era's object, off the felt):
   // both clear of every chair drawn out and of the walk block, and inside the table's band of the room (the unit tier
@@ -1119,9 +1110,9 @@
   };
   // Banana Club's fittings as axis-aligned boxes (centre, half-extents) in room coordinates; the geometry is built from
   // the same table. `solid` ones stop walkers, while the high-roller corner is only a mark round the high-roller table.
-  // Beside the tables on the side aisles' side (x 17) and the promenade's (x 5.5), clear of the chairs, the cross aisles'
-  // gaming tables, the fountain's ring and the high-roller's ropes.
-  const CONVERSATION_SPOTS = [...[-17, 17].flatMap(x => [22.5, 7.5, 0, -7.5].map(z => [x, z])), ...[-5.5, 5.5].flatMap(x => [22.5, 7.5, -7.5].map(z => [x, z])), [-5.5, -22.5]];
+  // Beside the tables on the side aisles' side (x 18) and the promenade's (x 5.5), clear of the chairs, the fountain's
+  // ring and the high-roller's ropes.
+  const CONVERSATION_SPOTS = [...[-18, 18].flatMap(x => [24, 12, 0, -12].map(z => [x, z])), ...[-5.5, 5.5].flatMap(x => [24, 12, -24].map(z => [x, z])), [-5.5, -12]];
   // The high-roller table (MT. GOX, gold pinstripe) at the east bank's back row.
   const HIGH_ROLLER = 7;
   // Flank the Bifrost marble. The sill's foot projects 2 cm and the booth's rear trim projects 3 cm.
@@ -1483,7 +1474,7 @@
   // (from CHANDELIER_SLOT); the fixed lamps follow from HALL_SLOTS.
   const CHANDELIER_SLOT = TABLES.length, HALL_SLOTS = TABLES.length + 3;
   BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, CHANDELIER_SLOT, HALL_SLOTS, TABLE_K, CARD_K, CARD_W, CARD_L, CHIP_R, BOARD_GAP, BOARD_PITCH, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, EDGE_A, EDGE_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS,
-    PLAQUE_HW, PLAQUE_HD, CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, BLACKJACK, ROW_GAP, GAMES, SEATS,
+    PLAQUE_HW, PLAQUE_HD, CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, BLACKJACK, GAMES, SEATS,
     SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, geometrySteps, card, CARD_LIFT, cardRise, riseCards, build, roomSteps, buildTable, dealerAgent, holidays, walkable, planWalkable, crosses, setLite, nearestClear, setClimber, surfaceAt,
     chairOut, seatChair, stepChairs, chairHip, seatFwd, tableSitY, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, spectatorLegs, sitPose, standPose };
 })();

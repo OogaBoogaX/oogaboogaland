@@ -58,7 +58,7 @@
       M.face(g,area>0?ids.reverse():ids,color,{emissive:.34});
     };
     const rect=(a,b,c,d,tone)=>poly([[a,b],[c,b],[c,d],[a,d]],tone);
-    // Outline diamonds at the same half-cell offsets as the nero corner stones below.
+    // Outline diamonds at the same half-cell offsets as the white corner stones below.
     const firstRow=Math.ceil(z0/r)*r,lastRow=Math.floor(z1/r)*r;
     const diamond=(a,b)=>{
       const sx=a%(2*r)===0?-1:1,sz=b%(2*r)===0?-1:1,x=sx<0?a+r:a,z=sz<0?b+r:b;

@@ -979,7 +979,11 @@
       else if (m.job === "boss") { m.table = s.table; turnIn(m, s.yaw, "watch", Infinity); }
       else if (m.job === "escorted" || SEAT_Y[s.kind] !== undefined) sitDown(m, s, m.job === "escorted" ? ESCORT_SIT : 15 + 25 * m.rand());
       else if (s.kind === "game") { m.table = -1; m.game = s.game; settle(m, s.yaw, "watch", 18 + 24 * m.rand()); }
-      else if (s.kind === "rail" || s.kind === "cage" || s.kind === "rope") { m.table = s.table; settle(m, s.yaw, "watch", s.kind === "cage" ? 5 + 4 * m.rand() : 6 + 14 * m.rand()); }
+      else if (s.kind === "rail" || s.kind === "cage" || s.kind === "rope") {
+        // With no gaming table to bet at, a poker rail watched counts as the guest's outing, so it still goes home.
+        if (s.kind === "rail" && !gameRails.length) m.wagered = true;
+        m.table = s.table; settle(m, s.yaw, "watch", s.kind === "cage" ? 5 + 4 * m.rand() : 6 + 14 * m.rand());
+      }
       else if (s.kind === "glass") settle(m, s.yaw, "watch", 8 + 12 * m.rand());
       else if (s.kind === "group" || s.kind === "bar") {
         m.social = true;

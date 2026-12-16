@@ -390,7 +390,7 @@ The furniture, the fountain and the statues' plinths collide with walkers. The l
 still spends its eight point lights on the eight tables; the room's three lights
 follow, then the bar's two and the cage's, and the fountain's soft warm light;
 the statues' eight lights come last, then the lounges' two lamps, used on the
-top WebGL tier only with the four gaming tables' after them (29 lights there, 15 on every other tier), so no tier lights some statues and
+top WebGL tier only (26 lights there, 16 on every other tier), so no tier lights some statues and
 not their neighbours.
 
 ### The fountain
@@ -636,7 +636,18 @@ about 9 ms a frame (8.85 ms measured; 48 walking measured 9.6 ms).
 
 ## The gaming floor
 
-Between the poker tables stand two roulette tables and two craps tables, for
+The eight poker tables stand centred in the 12 m squares the floor's gold lines
+mark out, at x ±12, z 24, 12, 0 and -12, with 3.5 m between neighbouring rows. The two
+northmost squares, before the vault and the bar, stay open. A
+compass rose with a Bitcoin mark lies on each black diamond down the middle of
+either bank that no table or the high-roller inlay covers. The checker is nero tiles with white diamonds where
+their corners meet, so the tables stand over a dark diamond.
+
+The roulette and craps tables below are off the floor for now:
+`pokerModels.GAMES`, which places them, is empty. The rest of this section
+describes them as they last stood.
+
+Between the poker tables stood two roulette tables and two craps tables, for
 watching. They are set dressing: nobody can bet at them, they take no chips,
 pay nothing, keep no score, save nothing and send nothing anywhere, and nothing
 about them reaches the poker tables or anything a player can win or lose.

@@ -40236,18 +40236,14 @@ const pokerTrip = (() => {
       const paused = P.session.paused;
       if (!paused) P.action("pause");
       if (!P.session.paused) throw new Error("Poker round trip could not pause the local session");
-      window.__pokerGames = P.games;
       return { paused, versions: P.session.tables.map(t => t.version), title: document.querySelector('[data-poker="title"]').textContent, contexts: (window.__pokerContexts || []).length, tellsRunning };
     })()`);
     try {
       await check.run(b);
       const after = await b.evaluate(`(() => {
         const P = BL.scenes.poker.debug.poker;
-        const old = window.__pokerGames; window.__pokerGames = null;
-        return { paused: P.session.paused, local: !P.session.live, versions: P.session.tables.map(t => t.version), title: document.querySelector('[data-poker="title"]').textContent, board: document.getElementById("board-modal").open,
-          gamesGone: !!old && old.tables.length === 0 && !old.root.parent && P.games !== old && P.games.tables.length === 4 };
+        return { paused: P.session.paused, local: !P.session.live, versions: P.session.tables.map(t => t.version), title: document.querySelector('[data-poker="title"]').textContent, board: document.getElementById("board-modal").open };
       })()`);
-      record("poker games: leaving disposes the visit's gaming tables and staff, and the visit come back to builds its own four", after.gamesGone, JSON.stringify({ gamesGone: after.gamesGone }));
       record("poker round trip: both visits compare the same paused local hand and table, and no placard is left open", after.local && after.paused && !after.board && after.title === before.title && JSON.stringify(after.versions) === JSON.stringify(before.versions), JSON.stringify({ before, after }));
       // The first visit's sound once it has gone, and the music of the visit the trip came back to: the visitor seated
       // at table two with its table view open, the table showing the hand that ended before the trip, and no hand marked.
@@ -41354,23 +41350,8 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   // the count is 25 there and 17 on every other tier; the tables still lead and own their felts. Re-pinned (wave 3): the
   // lounges' two lamp lights follow the colonnade on the top tier, 27 there. Re-pinned (the gaming floor): the four
   // gaming tables' lamp lights follow the lounges' on the top tier, 31 there of its 32; every other tier keeps 17.
-  // The furnished eight-table hall uses 30 lights on high and 16 on the other tiers.
-  record("poker light: the lowest tier's first eight lights are the eight tables, with the room's three and Banana Club's four after them (and its colonnade's eight on the top tier alone), each table's lamp the nearest light over its felt and the one reaching farthest past it", r.tableLights === 8 && r.lightCount === (r.kind === "webgl2" && r.quality === "high" ? 30 : 16) && r.lampsLead, JSON.stringify({ tableLights: r.tableLights, lightCount: r.lightCount, quality: r.quality, lampsLead: r.lampsLead }));
-  // Rule (owner): the gaming floor runs in the room: its four tables on the graph under the room, and with a guest held
-  // at each table's first place and each table's clock set just before its spin or its shake, 7.5 s of frames bring
-  // each wheel's spin to its drop and each craps throw to rest, the guests reacting.
-  const gaming = await b.evaluate(`(() => {
-    const P = BL.scenes.poker.debug.poker, G = P.games, C = P.crowd, env = P.room.root.children[0], before = G.stats(), spins = before.spins, throws = before.throws, reactions = before.reactions;
-    const onGraph = G.tables.length === 4 && G.root.parent === env && G.tables.every(t => t.root.parent === G.root);
-    const places = BL.pokerModels.spots().filter(s => s.kind === "game" && s.slot === 0), free = C.members.filter(m => m.on && m.root && !m.agent && !m.job && !m.partner);
-    places.forEach((s, k) => { const m = free[k]; m.pending = false; m.n = 0; m.slide.seat = 0; m.x = s.x; m.z = s.z; m.yaw = m.want = s.yaw; m.root.position.x = s.x; m.root.position.z = s.z; m.root.position.y = m.baseY; m.state = "watch"; m.clock = 1e9; m.spot = s; m.game = s.game; m.table = -1; });
-    for (const t of G.tables) t.clock = t.kind === "roulette" ? BL.pokerGames.RT.SPIN - 0.05 : BL.pokerGames.CT.SHAKE - 0.05;
-    __ooga.advance(7.5, 1 / 15);
-    const after = G.stats();
-    return { onGraph, kinds: G.tables.map(t => t.kind).join(), spins: after.spins - spins, throws: after.throws - throws, reactions: after.reactions - reactions, held: G.tables.map(t => C.gameCount(t.index)) };
-  })()`);
-  record("poker games: the room's two roulette and two craps tables are on its graph, and over advanced frames each wheel spins and each craps table throws with its guests reacting",
-    gaming.onGraph && gaming.spins === 2 && gaming.throws === 2 && gaming.reactions === 4, JSON.stringify(gaming));
+  // The furnished eight-table hall, its gaming tables taken out, uses 26 lights on high and 16 on the other tiers.
+  record("poker light: the lowest tier's first eight lights are the eight tables, with the room's three and Banana Club's four after them (and its colonnade's eight on the top tier alone), each table's lamp the nearest light over its felt and the one reaching farthest past it", r.tableLights === 8 && r.lightCount === (r.kind === "webgl2" && r.quality === "high" ? 26 : 16) && r.lampsLead, JSON.stringify({ tableLights: r.tableLights, lightCount: r.lightCount, quality: r.quality, lampsLead: r.lampsLead }));
   if (process.env.POKER_SHOTS) {
     await b.evaluate(`(() => { const P = BL.scenes.poker.debug.pilot; P.release(true); P.goPreset("entrance"); __ooga.advance(2); })()`);
     await b.screenshot(join(process.env.POKER_SHOTS, "poker-floor.png"));
@@ -43718,7 +43699,7 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
       return rect && Math.abs(rect[2]-(isPoker?13.68:11.4))<1e-6 && Math.abs(rect[3]-(isPoker?10.53:8.775))<1e-6;
     });
     const furnished=centered && lamps && fitted && high.seats.length===50 && high.blackjack.length===2 &&
-      tables.filter(q=>q.kind==="poker").length===4 && new Set(high.seats).size===50 && tables.filter(q=>q.kind==="poker").every((q,i)=>q.x===BL.pokerModels.TABLES[i].x && !q.yaw) && tables.filter(q=>q.kind==="blackjack").every(q=>q.yaw===Math.PI/2 && q.x===BL.pokerModels.BLACKJACK[0].x);
+      tables.filter(q=>q.kind==="poker").length===4 && new Set(high.seats).size===50 && tables.filter(q=>q.kind==="poker").every((q,i)=>q.x===(i%2?1:-1)*BL.pokerTreasuryLayout.deck.pokerX && !q.yaw) && tables.filter(q=>q.kind==="blackjack").every(q=>q.yaw===Math.PI/2 && q.x===BL.pokerModels.BLACKJACK[0].x);
     const mount=high.bear.pedestal.children.at(-1),skin=mount.children[0].geometry.verts,soles=[Infinity,Infinity];
     let crown=-Infinity,px=0,pz=0;
     for(let i=0;i<skin.length;i+=3){
@@ -47661,32 +47642,20 @@ const pokerMarbleHallChecks = (BL) => {
             JSON.stringify({ count: rows.length, failing: failing.slice(0, 6), shortest: shortest.handle, tallest: by("height").handle, widest: by("width").handle, tube, underside: under }));
         }
 
-        // The gaming floor (poker-games.js): two roulette and two craps tables as set dressing, run by gorillas for the
-        // crowd. One room built for these checks, its staff disposed after.
+        // The gaming tables (poker-games.js), two roulette and two craps run by gorillas for the crowd. The room places none
+        // for now, so these checks stand four of their own, their staff disposed after.
         {
-          const Gm = BL.pokerGames, gg = Gm.geometry(), groom = P.build(), games = groom.games, T = games.tables;
+          const Gm = BL.pokerGames, gg = Gm.geometry(), groom = { root: S.createNode() };
+          const LAYOUT = ["roulette", "craps", "craps", "roulette"].map((kind, i) => ({ kind, x: i % 2 ? 12 : -12, z: i < 2 ? 6 : -6, yaw: 0 }));
+          const games = Gm.build(LAYOUT, { scale: P.DEALER_SCALE }), T = games.tables;
+          S.addChild(groom.root, games.root);
           try {
             const kinds = T.map(t => t.kind), byKind = k => T.filter(t => t.kind === k);
             const shared = ["roulette", "craps"].every(k => new Set(byKind(k).map(t => t.body.geometry)).size === 1) && byKind("roulette").every(t => t.rotor.geometry === gg.rotor && t.ball.geometry === gg.ball) &&
               byKind("craps").every(t => t.dice.every(d => d.geometry === gg.die) && t.stick.geometry === gg.stick) && T.every(t => t.body.geometry === (t.kind === "roulette" ? gg.rouletteBody : gg.crapsBody));
-            // Each where the room says, from its own tables: on a bank's line, midway between two neighbouring rows, its walk block in FURNITURE.
-            const blocks = P.FURNITURE.filter(f => f.kind === "game");
-            const placed = T.every((t, i) => { const L = P.GAMES[i], f = blocks[i], kit = Gm.STAFF[L.kind];
-              const centre = L.z + Math.cos(L.yaw)*(kit.z-Gm.STAFF_DEPTH+f.hz)/2;
-              return t.root.position.x === L.x && t.root.position.z === L.z && t.root.rotation.y === L.yaw && P.TABLES.some(p => p.x === L.x) &&
-              P.TABLES.filter(p => p.x === L.x && Math.abs(Math.abs(p.z - centre)-P.ROW_GAP/2) < 1e-6).length === 2 && f.x === L.x && f.z === L.z && f.solid && f.hx === Gm.FOOT[L.kind].hx && f.hz === Gm.FOOT[L.kind].hz && !P.walkable(L.x, L.z, L.x, L.z, 0, 2, { bodyRadius: 0.3 }); });
-            const onGraph = games.root.parent === groom.root.children[0] && T.every(t => t.root.parent === games.root);
-            // Rule (owner): two of each kind, the two of a kind on one set of meshes, each a walk block where the room places it.
-            record("poker games: two roulette and two craps tables stand in the room, the two of a kind on shared meshes, each a walk block on a bank's line midway between two rows",
-              kinds.filter(k => k === "roulette").length === 2 && kinds.filter(k => k === "craps").length === 2 && shared && placed && onGraph && blocks.length === 4, JSON.stringify({ kinds, shared, placed, onGraph }));
-            // Rule (owner): nothing on the floor's medallions or orange stone. Each table's walk block, and each of its
-            // guests' places with a body's reach (0.45 m) round it, clear of every medallion's outer ring, the runner and
-            // the orange aisles and panels.
-            const F = BL.pokerFloor, rects = [...F.STRIP, ...F.INLAYS];
-            const clearOf = (x0, z0, x1, z1) => F.MEDALLIONS.every(m => Math.hypot(Math.max(x0 - m.x, 0, m.x - x1), Math.max(z0 - m.z, 0, m.z - z1)) > m.r) && rects.every(([a, b, c, d]) => x1 <= a || x0 >= c || z1 <= b || z0 >= d);
-            const places = P.spots().filter(s => s.kind === "game");
-            const offFloorArt = blocks.every(f => clearOf(f.x - f.hx, f.z - f.hz, f.x + f.hx, f.z + f.hz)) && places.length === 28 && places.every(s => clearOf(s.x - 0.45, s.z - 0.45, s.x + 0.45, s.z + 0.45));
-            record("poker games: no gaming table or guest's place covers a floor medallion, the orange runner or an orange aisle", offFloorArt, JSON.stringify({ places: places.length }));
+            // Rule (owner): two of each kind, the two of a kind on one set of meshes.
+            record("poker games: two roulette and two craps tables build with the two of a kind on shared meshes",
+              kinds.filter(k => k === "roulette").length === 2 && kinds.filter(k => k === "craps").length === 2 && shared, JSON.stringify({ kinds, shared }));
             // Regression guard (the owner's two walks of the room, which found the poker furniture at giant scale): the
             // roulette table's rail top and the craps table's outer rail 0.5 to 0.62 of a middle-height Ooga's standing
             // height, as the poker tables' rail is, measured from their built meshes (the roulette rail away from the wheel's
@@ -47801,7 +47770,7 @@ const pokerMarbleHallChecks = (BL) => {
                   return { root, hips, chest, parts: { torso: S.createNode(), armR, armL }, poseManaged() {}, liveGeometry() {}, dispose() {} }; } };
               })()`, fresh);
               runInNewContext(read("poker-games.js"), fresh);
-              const FRAMES = 54000, own = fresh.window.BL.pokerGames.build(P.GAMES, {});
+              const FRAMES = 54000, own = fresh.window.BL.pokerGames.build(LAYOUT, {});
               const quietCtx = runInNewContext("({ crowd: { gameCue: () => 1, gameSay: () => false, gameShooter: () => null, gameAt: () => false, gameCount: () => 1 }, cue() {} })", fresh), view = runInNewContext("({ x: 0, z: 0 })", fresh);
               const newSpace = () => { for (const sp of v8.getHeapSpaceStatistics()) if (sp.space_name === "new_space") return sp.space_used_size; return NaN; };
               for (let f = 0; f < 300000; f++) own.update(DT, view, quietCtx);
@@ -47829,7 +47798,7 @@ const pokerMarbleHallChecks = (BL) => {
             games.dispose();
             record("poker games: disposing them takes the gaming tables and their staff off the graph and leaves nothing in the handle",
               !root.parent && root.children.length === 0 && games.tables.length === 0 && agents.every(a => !a.root.parent), "");
-          } finally { for (const tb of groom.tables) tb.agent.dispose(); if (games.tables.length) games.dispose(); }
+          } finally { if (games.tables.length) games.dispose(); }
         }
 
         // Rule: the seating rule (poker-presence.js) still reads every roster Ooga seated as the room seats it, and only
@@ -48228,12 +48197,11 @@ const pokerFloorChecks = (BL) => {
     }
     const stoneAt = [[-35, 33], [-29, -24], [4.8, 10], [-4.8, -20], [3.5, 15], [10, 6], [-14, 18], [23.5, 0], [-23.5, 30], [0, 33], [2.2, -33], [0, 3.5], [4, 4], [17, -26.5], [12, 35], [21.6, 10], [18.2, -12],
       [1.1, 16], [-2.9, 8], [2.9, -20], [1.5, -12]];
-    const wet = clothAt.filter(([x, z]) => !shiny(x, z)), dry = stoneAt.filter(([x, z]) => z >= -6 || Math.abs(x) >= 6).filter(([x,z])=>!shiny(x,z));
+    const wet = clothAt.filter(([x, z]) => !shiny(x, z)), dry = stoneAt.filter(([x,z])=>!shiny(x,z));
     const matte = (x,z) => !sheetPolys.some(({p})=>covers(p,x,z));
     const glazing=[[0,29],[.5,27.9],[-3.2,0],[3.2,0],...[-35,-31,-28,-24,-15,8,18,26].map(z=>[.34,z])];
-    record("poker floor: stone and glass share a reflection away from the matte vault approach and plinth",
-      wet.length===0 && dry.length===0 && !sheetPolys.some(({p})=>covers(p,F.X+1,F.Z+1)) && glazing.every(([x,z])=>z < -6 ? matte(x,z) : glassSheen(x,z)) &&
-      stoneAt.filter(([x,z])=>z < -6 && Math.abs(x)<6).every(([x,z])=>matte(x,z)),
+    record("poker floor: stone and glass share a reflection away from the matte north channel and plinth",
+      wet.length===0 && dry.length===0 && !sheetPolys.some(({p})=>covers(p,F.X+1,F.Z+1)) && glazing.every(([x,z])=>z < -6 ? matte(x,z) : glassSheen(x,z)),
       JSON.stringify({wet:wet.slice(0,6),dry,missing:glazing.filter(([x,z])=>!(z < -6 ? matte(x,z) : glassSheen(x,z)))}));
     // Rule (owner, wave 3): no red or maroon in the paving outside the vent: no face of the built floor (full and lite)
     // or of the room's flat floor inlays (the high-roller table's) has a red hue, by hue and saturation, under which the
@@ -48391,11 +48359,11 @@ const pokerFloorChecks = (BL) => {
       hall.dispose();
     }
     const vaultTiles = (floor, lite) => {
-      const field = Fl.tiles(lite).field;
+      const dark = Fl.tiles(lite).dark;
       return [-4,0,4].every(x => [-32,-28].every(z => floor.root.children.some(n =>
-        n.position.x===x && n.position.z===z && field.includes(n.geometry)) === (x!==0)));
+        n.position.x===x && n.position.z===z && dark.includes(n.geometry)) === (x!==0)));
     };
-    record("poker floor: the two medallions tile the bull and pool bays and four field tiles flank the glacier lock",
+    record("poker floor: the two medallions tile the bull and pool bays and four checker tiles flank the glacier lock",
       vaultTiles(full,false) && vaultTiles(lite,true) && Fl.MEDALLIONS.length === 2 && Fl.MEDALLIONS.every((m, i) => m.x === want[i][0] && m.z === want[i][1]) && Fl.MEDALLIONS[0].r > F.RADIUS && Fl.MEDALLIONS[0].r < 2.84 &&
       blocked.length === 0 && tiling.every(t => Math.abs(t.sum - t.block) < 1e-3 && t.down === 0), JSON.stringify({ blocked: blocked.slice(0, 6), tiling }));
     // Rule: the floor is flat: nothing it holds stands above the cloth's top or sinks below the slabs, so it blocks no walk.
@@ -48935,8 +48903,6 @@ const pokerGlazingChecks = (BL) => {
       // glass, and every sconce flame and cup glows with no light of its own.
       const kit = new Set(nodesOf(full.root).map(n => n.geometry).filter(Boolean)), vaultKit = nodesOf(room.vault.root).some(n => kit.has(n.geometry) && n.geometry !== undefined);
       // Re-pinned (wave 3, Task A): the lounges' eight armchairs are furniture of their own, not the glazing's; the rest stay 24.
-      // Re-pinned (the gaming floor): the four roulette and craps tables are the gaming floor's walk blocks, not the
-      // glazing's; the rest stay 24.
       const stages = P.FURNITURE.filter(f => f.kind === "bandstand"), stage = stages[0];
       record("poker jazz: the only bandstand blocks its footprint between the lift and the vault",
         stages.length === 1 && stage === BL.pokerJazz.stand && stage.solid &&
@@ -48956,10 +48922,10 @@ const pokerGlazingChecks = (BL) => {
       const winter = BL.pokerHoliday, trees = winter.treesFor(new Date("2026-12-31T23:59:59Z"));
       const january = winter.treesFor(new Date("2027-01-01T00:00:00Z"));
       const western = BL.pokerWesternTree.FOOT;
-      record("poker holidays: both trees sit at the centres of the first white diamonds at Bifrost",
+      record("poker holidays: both trees sit at the centres of the first tiles at Bifrost",
         trees[0].x === 20 && trees[0].z === 32 && western.x === -trees[0].x && western.z === trees[0].z &&
         [trees[0], western].every(t => room.floor.root.children.some(n =>
-          n.position.x === t.x && n.position.z === t.z && g.tiles.field.includes(n.geometry))));
+          n.position.x === t.x && n.position.z === t.z && g.tiles.dark.includes(n.geometry))));
       record("poker holidays: one December tree footprint and no seasonal mesh or blocker in January",
         trees.length === 1 && january.length === 0 && winter.build(january,false).children.length === 0);
       for (const lowDetail of [false,true]) {
@@ -48998,7 +48964,7 @@ const pokerGlazingChecks = (BL) => {
       const pots=P.FURNITURE.filter(f=>f.kind==="chapelEntryPlanter");
       const planterBlocks=pots.length===2 && G.entryPlanters.every(bed=>pots.some(f=>f.x===bed.x && f.z===bed.z &&
         f.hx===bed.radius && f.hz===bed.radius && f.solid && !P.walkable(f.x,f.z,f.x,f.z,0,2,{bodyRadius:.4})));
-      const quiet = planterBlocks && westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "bandstand" && f.kind !== "chapelEntryPlanter" && f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 40 &&
+      const quiet = planterBlocks && westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "bandstand" && f.kind !== "chapelEntryPlanter" && f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === P.GAMES.length && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 40 &&
         P.walkable(22.5, 0, 23.5, 0, 0, 2, { bodyRadius: 0.4 }) && !P.walkable(0, 35, 0, 37, 0, 2, { bodyRadius: 0.4 }) && room.glazing.root.parent === env;
       const sconces = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).flame), cups = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).cup);
       const pier = cols.find(n=>n.position.x<0 && n.position.z===G.COLUMN_Z[5]);
@@ -49544,8 +49510,8 @@ const pokerEveningChecks = (BL) => {
     record("Ember Den: returning from galleries with two extra lights leaves the fixed bar lamp intact",
       galleryBank && renderOpts.lights === hallLights && P.CLUB_LIGHTS.every((v, i) => hallLights[bar + i] === v));
   }
-  // Rule: the floor's field is the diamond checker the owner chose, with real weight in the dark: its corner diamonds
-  // cover between a third and a half of each field tile, on the full set as decals over the tiles and on Canvas 2D cut
+  // Rule: the floor's field is the diamond checker the owner chose, with real weight in the dark: the nero
+  // shows on between a third and a half of each tile, its white corner diamonds on the full set as decals over the tiles and on Canvas 2D cut
   // into the tile's own top side by side (its dark and light pieces sum to the tile, none laid over another).
   {
     const Fl = BL.pokerFloor, faces = g => BL.compactGeometry?.storageOf(g)?.count ?? g.faces.length;
@@ -49561,11 +49527,11 @@ const pokerEveningChecks = (BL) => {
       return { dark, all };
     };
     const isDark = f => f.color[0] + f.color[1] + f.color[2] < 160;
-    const liteTile = Fl.tiles(true).field[0], top = topArea(liteTile, 0.175, isDark), liteShare = top.dark / (3.98 * 3.98);
-    // The full set's share, measured from the built floor: the dark faces flat over the tiles' tops (the corner decals),
+    const liteTile = Fl.tiles(true).dark[0], top = topArea(liteTile, 0.175, isDark), liteShare = top.dark / (3.98 * 3.98);
+    // The full set's share, measured from the built floor: the white faces flat over the dark tiles' tops (the corner decals),
     // against the field tiles laid (each 4 m cell).
-    const full = Fl.build(false), field = new Set(Fl.tiles(false).field);
-    let cells = 0, dark = 0;
+    const full = Fl.build(false), field = new Set(Fl.tiles(false).dark);
+    let cells = 0, white = 0;
     try {
       const st = [full.root];
       while (st.length) {
@@ -49573,10 +49539,10 @@ const pokerEveningChecks = (BL) => {
         if (!n.geometry) continue;
         if (field.has(n.geometry)) { cells++; continue; }
         if (n.geometry.reflector) continue;
-        dark += topArea(n.geometry, Fl.TOP + 0.007, isDark).dark;
+        white += topArea(n.geometry, Fl.TOP + 0.007, f => !isDark(f)).dark;
       }
     } finally { full.dispose(); }
-    const fullShare = dark / (cells * 16);
+    const fullShare = 1 - white / (cells * 16);
     record("poker floor: the field is a diamond checker, its dark diamonds covering a third to a half of each tile, on Canvas 2D cut into the tile's own top",
       cells > 0 && fullShare >= 1 / 3 && fullShare <= 0.5 + 1e-6 && Math.abs(top.all - 3.98 * 3.98) < 1e-6 && liteShare >= 1 / 3 - 0.01 && liteShare <= 0.5 + 1e-9,
       JSON.stringify({ cells, fullShare: +fullShare.toFixed(3), liteShare: +liteShare.toFixed(3), liteTop: +top.all.toFixed(3) }));
@@ -50192,26 +50158,15 @@ const pokerChecks = (BL) => {
     const westTable = P.FURNITURE.find(f => f.kind === "lowTable" && f.x < 0);
     const club = !walk(0, 34, 0, -34, 0, 2, a) && round(1) && round(-1) && walk(-20.4, 18, 20.4, 18, 0, 2, a) && walk(-20.4, -18, 20.4, -18, 0, 2, a) && !walk(-21, 18, 21, 18, 0, 2, a) &&
       !walk(10, -33, 10, -34.8, 0, 2, a) && [-8.5, 8.5].every(x => walk(x, 32, x, 34, 0, 2, a) && !walk(x, 34, x, 34.5, 0, 2, a)) && !walk(westTable.x+2, westTable.z, westTable.x, westTable.z, 0, 2, a) &&
-      walk(3.9, -30, 3.9, -18, 0, 2, a) && !walk(5.6, high.z - 2.1, 7.0, high.z - 2.1, 0, 2, { bodyRadius: 0.4 }) && walk(5.6, high.z, 7.2, high.z, 0, 2, { bodyRadius: .4 });
+      walk(3.9, -30, 3.9, -18, 0, 2, a) && !walk(high.x - 5.4, high.z - 2.1, high.x - 4, high.z - 2.1, 0, 2, { bodyRadius: 0.4 }) && walk(high.x - 5.4, high.z, high.x - 3.8, high.z, 0, 2, { bodyRadius: .4 });
     const moved = P.nearestClear(10, -35.3, a, out), kept = P.nearestClear(0, 29, a, { x: 0, z: 0 });
     const clear = Math.hypot(moved.x - 10, moved.z + 35.3) <= 4 && walk(moved.x, moved.z, moved.x, moved.z, 0, 2, a) && kept.x === 0 && kept.z === 29;
     // Every walkway beside the fountain and each statue is at least 2.3 m: a body 2.3 m across (radius 1.15) circles the
     // pool against its rim, and passes each statue's walk block along the side aisle.
     const across = { bodyRadius: 1.15 }, ring = F => Array.from({ length: 32 }, (_, k) => { const t = k / 32 * Math.PI * 2, d = F.RADIUS + 1.16; return walk(F.X + Math.sin(t) * d, F.Z + Math.cos(t) * d, F.X + Math.sin(t) * d, F.Z + Math.cos(t) * d, 0, 2, across); }).every(Boolean);
     const aisles = P.FURNITURE.filter(f => f.kind === "plinth").every(f => { const x = f.x - Math.sign(f.x) * (f.hx + 1.16); return walk(x, f.z - 3, x, f.z + 3, 0, 2, across); });
-    // The gaming tables (poker-games.js) too: the same 2.3 m body passes along each of a table's long sides from end to
-    // end and past each of its ends, beside its walk block, between it and the poker tables' chairs.
-    const games = P.FURNITURE.filter(f => f.kind === "game");
-    const gaming = games.length === 4 && games.every(f => [-1, 1].every(q => {
-      const g=P.GAMES[f.game], staff=BL.pokerGames.STAFF[g.kind], c=Math.cos(g.yaw);
-      const staffX=f.x+staff.x*c, staffZ=f.z+staff.z*c;
-      if(walk(staffX,staffZ,staffX,staffZ,0,2,a)) return false;
-      const extent=Math.max(f.hz,q*(staffZ-f.z)+BL.pokerGames.STAFF_DEPTH);
-      const z = f.z + q * (extent + 1.16), x = f.x + q * (f.hx + 1.16);
-      return walk(f.x - f.hx - 0.6, z, f.x + f.hx + 0.6, z, 0, 2, across) && walk(x, f.z - f.hz - 0.6, x, f.z + f.hz + 0.6, 0, 2, across);
-    }));
-    const wide = ring(BL.pokerFountain) && aisles && gaming;
-    record("poker furniture: Banana Club's fittings, fountain, statues and gaming tables collide, and its walkways keep 2.3 m and more", club && clear && wide, JSON.stringify({ club, clear, wide, gaming }));
+    const wide = ring(BL.pokerFountain) && aisles;
+    record("poker furniture: Banana Club's fittings, fountain and statues collide, and its walkways keep 2.3 m and more", club && clear && wide, JSON.stringify({ club, clear, wide }));
     record("poker furniture: a saved spot inside the bar no longer holds", !BL.visitSpot.holds({ x: 10, y: 0, z: -34.2, yaw: 0 }, P.walkable, a));
   }
   {
@@ -50606,7 +50561,7 @@ const pokerChecks = (BL) => {
     const fx = { say(m) { said.push(now); if (m.cheer > 0 || m.gasp > 0) reactLines++; }, sayAt() { said.push(now); }, hush() {} };
     const crowd = BL.pokerCrowd.create({ root, fx, walkable: P.walkable, spots: P.spots(), publicState: (t, out) => { const v = tables[t]; out.pot = v.pot; out.phase = v.phase; out.hand = v.hand; out.winner = v.winner; out.allIn = v.allIn; },
       others: () => others, visitor: () => body, day: 20000, cap: 48 });
-    let sawStool = false, sawGroup = false, sawGlass = false, sawRail = false, maxBubbles = 0, insideWhileWalking = 0, counted = true;
+    let sawStool = false, sawGroup = false, sawGlass = false, sawRail = false, returned = 0, maxBubbles = 0, insideWhileWalking = 0, counted = true;
     const seen = new Set();
     let bossWatched = false;
     try {
@@ -50635,9 +50590,10 @@ const pokerChecks = (BL) => {
         maxBubbles = Math.max(maxBubbles, up);
         counted &&= crowd.stats().crowdBubbles === crowd.members.filter(m => m.talk > 0).length;
       }
+      returned = crowd.members.reduce((n, m) => n + m.visits, 0);
     } finally { crowd.dispose(); }
-    record("poker crowd behaviour: within five minutes guests sit at the bar, talk in groups, look out through the glass, watch tables, and never hold more than two bubbles",
-      sawStool && sawGroup && sawGlass && sawRail && maxBubbles <= 2 && insideWhileWalking === 0, JSON.stringify({ sawStool, sawGroup, sawGlass, sawRail, maxBubbles, insideWhileWalking, said: said.length, counted, seen: [...seen].sort() }));
+    record("poker crowd behaviour: within five minutes guests sit at the bar, talk in groups, look out through the glass, watch tables, leave through the mirror and come back, and never hold more than two bubbles",
+      sawStool && sawGroup && sawGlass && sawRail && returned > 0 && maxBubbles <= 2 && insideWhileWalking === 0, JSON.stringify({ sawStool, sawGroup, sawGlass, sawRail, returned, maxBubbles, insideWhileWalking, said: said.length, counted, seen: [...seen].sort() }));
     record("poker crowd speech: the crowd counts its own bubbles as they show", counted && said.length > 0);
     // The tables' feed reached the crowd: the pit boss went to a big pot and a watcher spoke up at a reaction.
     record("poker crowd behaviour: the five minutes' tables are read, bringing the pit boss to a big pot and a watcher's line at a reaction",
@@ -62665,7 +62621,7 @@ const pokerDealChecks = (BL) => {
       for (const reg of ["torso", "head", "legR", "legL"]) for (const n of ag.body ? ag.body.region(reg) : []) { const v = n.geometry && vertsOf(n.geometry); if (!v || !n.visible) continue; const m = n.world; for (let i = 0; i < v.length; i += 3) { const y = m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13], z = m[2] * v[i] + m[6] * v[i + 1] + m[10] * v[i + 2] + m[14] - base.z; low = Math.min(low, y); if (y > 0.7 && y < P.RAIL_TOP) belly = Math.max(belly, z); } }
       const dk = t3.deal.deck, zd = P.ZONES.deck, c = Math.abs(Math.cos(dk.rotation.y)), sn = Math.abs(Math.sin(dk.rotation.y));
       const deckIn = dk.visible && Math.abs(dk.position.x - zd.x) + c * P.CARD_W / 2 + sn * P.CARD_L / 2 <= zd.hw + 1e-9 && Math.abs(dk.position.z - zd.z) + sn * P.CARD_W / 2 + c * P.CARD_L / 2 <= zd.hd + 1e-9 && dk.position.y > P.FELT_Y + 0.1;
-      const full = ag.hips.parent.scale.x === 1 && room.games.tables.every(t => t.agent.hips.parent.scale.x === 1) && P.DEALER_SCALE === 1;
+      const full = ag.hips.parent.scale.x === 1 && P.DEALER_SCALE === 1;
       record("poker deal (#955): the full-sized dealer leans over its rail clear of it, the deck held out over its zone of the felt in its left fist and its right fist resting on the rail",
         !!ag.body && full && left < 0.01 && right < 0.01 && belly < -P.EDGE_B && Math.abs(low) < 0.03 && deckIn && D.GRIP.z < dk.position.z - P.CARD_W / 2,
         JSON.stringify({ full, left: +left.toFixed(4), right: +right.toFixed(4), belly: +belly.toFixed(3), edge: -P.EDGE_B, low: +low.toFixed(3), deckIn }));
