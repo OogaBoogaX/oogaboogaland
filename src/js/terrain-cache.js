@@ -1,7 +1,7 @@
 // On where `npm run site` packaged the Worker and the director's `TERRAIN_CACHE` (the hub's keep rule) allows. A boot
-// restores the island from IndexedDB when this build stored it; a miss builds it on the main thread as usual and, once
-// the page is ready, `fill` has a same-origin Worker build the same snapshot and store it itself, so the ~28 MB never
-// crosses to this thread. The cache is read only at boot, bounded to two snapshots of this build, and skipped when
+// restores the island from IndexedDB. On a miss the director schedules a single fill, during a WebGL hub boot or
+// at idle for other entries. The same-origin Worker stores the snapshot directly without posting it to the page.
+// The cache is read only at boot, bounded to two snapshots of this build, and skipped when
 // storage is missing or throws. The Worker loads this file too, for `write`.
 (() => {
   "use strict";
@@ -113,8 +113,7 @@
     if (signal?.aborted) onAbort();
     else { try { worker.postMessage({ key, build: descriptor.build, options }); } catch (error) { finish(error); } }
   });
-  // Boot only. True when the island is in place; false sends the caller to the ordinary build, after which a miss
-  // leaves `fill` its job.
+  // Boot only. True when the island is in place; a miss leaves the director a pending fill.
   const prepare = async (options, scope, signal = null) => {
     const descriptor = BL.terrainWorker;
     stats.credit = 0; pending = null;

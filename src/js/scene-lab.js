@@ -344,6 +344,16 @@
     }
   };
 
+  // Only pure models belong to the preparation phase. The live crew keeps ownership of its rig.
+  const prepared = models.scopedMap();
+  const buildSteps = function* () {
+    const slice = { until: 0, budget: 20, work: 0 };
+    prepared.clear();
+    for (const contributor of contributors.activeRoster.slice()) {
+      prepared.set(contributor.name, models.caveman(contributors.traitsFor(contributor.name)));
+      yield* BL.buildTasks.pause(slice);
+    }
+  };
   const enter = (ctx) => {
     ({ renderer, game, world, go, agentPlay } = ctx);
     camera = createCamera({ fov: 48, near: 0.25, far: 60 });
@@ -386,7 +396,9 @@
     // As in the hub: where accounts exist, driving shows online only for a signed-in visitor.
     shared.outsideActors = () => remotes ? remotes.actors() : NO_ACTORS;
     shared.outsideActorHeight = BL.remotePlayers.BODY_HEIGHT;
+    shared.characterModel = name => prepared.get(name) || models.caveman(contributors.traitsFor(name));
     crew = shared.crew = crewMod.create(shared);
+    prepared.clear();
     // Other signed-in players in the lab, as the Oogas they drive (the crew's own copy steps away meanwhile).
     remotes = BL.remotePlayers.create({ root, crew, fx });
     // The driven Ooga's own footsteps, heard by this page alone (footsteps.js).
@@ -522,7 +534,7 @@
     // Voice zone: the EntropyLab group, which its cave on the island shares (`lab`).
     voiceZone: "lab.hall",
     micKey: true,
-    id: "lab", enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, leave, stats, liveGeometry,
+    id: "lab", buildSteps, enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, leave, stats, liveGeometry,
     ownKey: e => BL.crew.signatureMatch(e, crew?.player),
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null, summonAgent: null,
     get inMotion() {
