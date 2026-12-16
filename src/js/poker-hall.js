@@ -886,7 +886,7 @@
   // Each lit pixel of the 5x7 font is a block `QUOTE_DEPTH` deep (in letter heights): its face lit in the ink, and its
   // sides, where no lit neighbour covers them, in a darker shade of it, so the letters read as solid from any side.
   const QUOTE_DEPTH = .26;
-  const quoteGlyphs = new Map();
+  const quoteGlyphs = M.scopedMap();
   const quoteGlyph = (ink, ch) => {
     const key = ink + ch;
     if (quoteGlyphs.has(key)) return quoteGlyphs.get(key);

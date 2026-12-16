@@ -41,14 +41,14 @@
           let i = 0;
           const cut = () => {
             // The decoded strip (some 80 MB of pixels) is let go with the canvas once the last page is cut.
-            if (i >= D.count) { c.width = c.height = 0; img.src = ""; resolve(D); return; }
+            if (i >= D.count) { c.width = c.height = 0; img.onerror = null; img.src = ""; resolve(D); return; }
             ctx.drawImage(img, 0, i * (D.page + D.gap), D.width, D.page, 0, 0, D.width, D.page);
             D.pages[i++] = c.toDataURL("image/jpeg", 0.88);
             requestAnimationFrame(cut);
           };
           cut();
         };
-        img.onerror = () => resolve(D);
+        img.onerror = () => { D.ready = null; resolve(D); };
         img.src = D.strip;
       });
       return D.ready;

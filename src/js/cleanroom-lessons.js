@@ -274,7 +274,7 @@
 
   // One canvas for every lesson, painted for the page shown; made the first time a board opens.
   let canvas = null;
-  const boards = new Map();
+  const boards = BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   const board = (id) => {
     let made = boards.get(id);
     if (made) return made;

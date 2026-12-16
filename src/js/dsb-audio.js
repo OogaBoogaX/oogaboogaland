@@ -4,7 +4,7 @@
   const BL = window.BL = window.BL || {};
   // Five compressed recordings at most, shared across visits. Decode receives a copy because
   // decodeAudioData detaches its input. Failed requests are evicted so a later visit can retry.
-  const recordings = new Map();
+  const recordings = BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   const recording = (url, held) => {
     let entry = recordings.get(url);
     if (!entry) {

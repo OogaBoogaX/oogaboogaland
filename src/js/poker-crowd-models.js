@@ -23,7 +23,7 @@
 
   // The items in hand, built at the Ooga's height in the club's frame: the grip at the origin, +y up the arm, so with a
   // rest of nothing they hang along a hanging arm, a glass upright.
-  const items = new Map();
+  const items = M.scopedMap();
   const item = (kind, h, color) => {
     const key = kind + "/" + h + "/" + color;
     let geo = items.get(key);
@@ -54,7 +54,7 @@
   // The rest are built at a height of one and scaled by the Ooga's on their node. The root stands at the hip, the
   // `models.BODY.hip` of a height over the soles. A cocktail dress's skirt flares from the waist to above the knee.
   const HIP = M.BODY.hip, HEM = -0.19;
-  const skirts = new Map();
+  const skirts = M.scopedMap();
   const skirt = (color) => {
     let geo = skirts.get(color);
     if (!geo) skirts.set(color, geo = M.lathe({ segments: 12, profile: [[0, HEM], [0.3, HEM], [0.31, HEM + 0.025], [0.27, 0], [0.22, 0.09], [0, 0.09]], color }));
@@ -333,7 +333,7 @@
     wire(96 + turns * 16, (t) => (t < HOOK ? hook(t / HOOK) : coil((t - HOOK) / (1 - HOOK))));
     return (watcherHead = M.merge(...parts));
   };
-  const staffDresses = new Map();
+  const staffDresses = M.scopedMap();
   // The tray and both glasses share a level frame at the waiter's right fist.
   const TRAY_ARM = -1.2, HAND = 0.83;
   const staffDress = (type) => {
@@ -394,7 +394,7 @@
   // A table's seats: each seat probes on from its hash to the next opponent no earlier seat at that table holds, so
   // no table seats one twice; with nine seats and twelve opponents every seat has one. The same at every page and
   // every day; one opponent may sit at several tables.
-  const seatCache = new Map();
+  const seatCache = M.scopedMap();
   const seatTraits = (table, seat) => {
     let seats = seatCache.get(table);
     if (!seats) {

@@ -1605,7 +1605,7 @@
   const METER = { SEGS: 10, GREEN: 7, AMBER: 2 };
   const PADS = ["#ff3d6e", "#ff9b2e", "#ffe14d", "#4dff88", "#3dd9ff", "#4d7aff", "#b44dff", "#ff4de1"];
   // Geometries shared by every copy (a meter's segments, the players' rings), made once.
-  const gearParts = new Map();
+  const gearParts = BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   const gearPart = (key, build) => {
     if (!gearParts.has(key)) { const g = RM.solo(build); g.castShadow = false; gearParts.set(key, g); }
     return gearParts.get(key);
@@ -2112,7 +2112,7 @@
   };
   // The door's and the speakers' lights in a palette's colours, made once a room and palette: the neon, EXIT and the
   // woofers' rings in its second colour, the bulbs and the speakers' strips in its first.
-  const lightLooks = new Map();
+  const lightLooks = BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   const lightsIn = (L, i) => {
     const key = `${L.id}|${i}`;
     if (!lightLooks.has(key)) {

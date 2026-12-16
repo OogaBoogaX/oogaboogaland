@@ -153,7 +153,8 @@
   // outfit, region)` answers for a point in that region's frame (the chest's, the belly piece's, or the belly's own,
   // "abdomen") how far to move it, in that frame, to stand JACKET_OUT outside the jacket straight out from the middle,
   // writing it into `out`, or false where it already does or no jacket is there. Made once each.
-  const JACKET_OUT = 0.004, jacketFits = new Map();
+  const scopedMap = () => BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
+  const JACKET_OUT = 0.004, jacketFits = scopedMap();
   const jacketFit = (form, outfit, region) => { const key = form + "/" + outfit + "/" + region; if (jacketFits.has(key)) return jacketFits.get(key);
     const r = ref(form), A = r.abdomen.world, sc = [0, 1, 2].map((m) => A[m * 4] ** 2 + A[m * 4 + 1] ** 2 + A[m * 4 + 2] ** 2);
     const inv = (x, y, z) => { const d = [x - A[12], y - A[13], z - A[14]]; return [0, 1, 2].map((m) => (A[m * 4] * d[0] + A[m * 4 + 1] * d[1] + A[m * 4 + 2] * d[2]) / sc[m]); };
@@ -288,7 +289,7 @@
   // A belt of one height round the hips (in the belly's frame), from `y` under the belly in front to `back` over the top
   // of the seat behind, standing `off` out from the body and the tops of the thighs, `h` tall, with a buckle in front
   // unless `buckle` is false. Cached by form and options.
-  const belts = new Map();
+  const belts = scopedMap();
   const belt = (form, opts = {}) => { const key = form + JSON.stringify(opts); if (belts.has(key)) return belts.get(key);
     const W = surface(form), yf = opts.y == null ? WAIST : opts.y, yb = opts.back == null ? WAIST_BACK : opts.back, h = opts.h || 0.045, off = opts.off || 0.012, n = 64, s = W.slice(yf), col = hex(opts.color || "#1f1a17");
     const yAt = (a) => yf + (yb - yf) * (1 - Math.cos(a)) / 2, verts = [], faces = [], push = (p) => { verts.push(...p); return verts.length / 3 - 1; };
@@ -311,7 +312,7 @@
   // The band wears the dealers' cut and cloth with a different shirt and
   // ties. Reuse the fitted skirt, trousers and sleeve ends down to each lean.
   const suitCloth = k => k === "jazz" ? "poker" : k;
-  const skirts = new Map();
+  const skirts = scopedMap();
   // (`lean`, a leaning stance: fitted to the body leant so, and turned about its top TUCK of the lean's own angle back
   // toward the legs, as the rail a dealer leans on presses its front in. Hanging plumb would swing the front out into the
   // rail: the turn is the lean's, the other way, so the skirt hangs about twice the lean back from plumb, held off the
@@ -379,7 +380,7 @@
   // pinch and the calf rather than following them. Their sections are the leg's own, read from its mesh. Cached by
   // form, bone and suit.
   const TROUSER = { top: -0.2, knee: -0.47, shin: [0.06, -0.315], ease: 0.014, n: 20 };
-  const trousers = new Map();
+  const trousers = scopedMap();
   const trouser = (form, bone, k) => { const key = form + "/" + bone + "/" + suitCloth(k); if (trousers.has(key)) return trousers.get(key);
     const R = ref(form), col = hex(palette(k)[4]), T = TROUSER, verts = [], faces = [], push = (p) => { verts.push(...p); return verts.length / 3 - 1; };
     const section = (geo, y, d = 0.03) => { const V = geo.verts; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < V.length; i += 3) if (Math.abs(V[i + 1] - y) < d) { x0 = Math.min(x0, V[i]); x1 = Math.max(x1, V[i]); z0 = Math.min(z0, V[i + 2]); z1 = Math.max(z1, V[i + 2]); }
@@ -404,7 +405,7 @@
   // A suit's sleeve end, in the forearm's frame: standing a little proud of the arm over the shirt's cuff, its edge a
   // shade darker. Cached by form, bone and suit.
   const SLEEVE_END = { top: -0.4, end: -0.452, out: 0.01 };
-  const sleeves = new Map();
+  const sleeves = scopedMap();
   const sleeve = (form, bone, k) => { const key = form + "/" + bone + "/" + suitCloth(k); if (sleeves.has(key)) return sleeves.get(key);
     const R = ref(form), P = palette(k), geo = R[bone].geometry, V = geo.verts, verts = [], faces = [], push = (p) => { verts.push(...p); return verts.length / 3 - 1; };
     // the mesh's reach from (cx, cz) toward angle a, among points near one height

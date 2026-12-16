@@ -442,7 +442,7 @@
   };
 
   // One screen's geometries, cached by stage and screen.
-  const sectors = new Map();
+  const sectors = BL.models.scopedMap();
   const sector = (stage, screen) => {
     const key = stage.id + ":" + screen;
     let list = sectors.get(key);

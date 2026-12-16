@@ -1533,7 +1533,7 @@
     el.dataset.level = String(purse.level(w.id));
   };
   const levelText = (w) => w.levels ? ` · level ${purse.level(w.id)}` : "";
-  const PICTURES = new Map();
+  const PICTURES = BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   // A weapon's picture `px` across, drawn once a size and copied onto each canvas that shows it: laid across the
   // frame on its diagonal and turned a little to show its side, then fitted by its own outline as the view sees it so
   // it fills `PICTURE_FILL` of the frame whatever its shape, and centred.

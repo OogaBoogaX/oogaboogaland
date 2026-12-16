@@ -1308,7 +1308,7 @@
   };
   // A monitor's face of a kind at a size, made once each and shared.
   const MONITOR_PAINT = { chart: paintChart, radar: paintRadar, blueprint: paintBlueprint, bars: paintBars, jet: paintJetScreen, cams: (g, W, H) => paintHangarCameras(g, W, H) };
-  const monitorPictures = new Map();
+  const monitorPictures = BL.models.scopedMap();
   const monitorPicture = (kind, w, h) => {
     const key = `${kind}:${w}:${h}`;
     if (!monitorPictures.has(key)) monitorPictures.set(key, screenPicture(w, h, 300, MONITOR_PAINT[kind], 0.85));
@@ -3232,7 +3232,7 @@
     }
     throw new Error(`no fire picture ${key}`);
   };
-  const firePictures = new Map(), FIRE_PX = 420;
+  const firePictures = BL.models.scopedMap(), FIRE_PX = 420;
   const firePicture = (key) => {
     let geo = firePictures.get(key);
     if (geo) return geo;

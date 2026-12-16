@@ -261,7 +261,7 @@
     }
   };
   // Every page's frames, painted the first time a terminal wants them, kept for the page life.
-  const pages = new Map();
+  const pages = BL.models.scopedMap();
   const page = (name, frame) => {
     const key = `${name}:${frame}`;
     let geo = pages.get(key);
@@ -704,7 +704,7 @@
   const SHINE = { leader: 0.65, title: 0.25, card: 0.25, picture: 0.75, end: 0.25 };
   // The film's frames, painted a frame or two before they are wanted and kept for the page life, a reading's new ones
   // added beside the old.
-  const frames = new Map();
+  const frames = BL.models.scopedMap();
   const frameOf = (e, w, h) => {
     let geo = frames.get(e.key);
     if (geo) return geo;

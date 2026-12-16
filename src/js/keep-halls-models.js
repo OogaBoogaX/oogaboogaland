@@ -749,7 +749,7 @@
     parts.push(bevelBox({ w: widest + 0.3, h: 0.14, d: 0.24, color: S.post, offset: { x: 0, y: S.top + 0.25, z: 0.02 } }));
     return merge(...parts);
   };
-  const PROP_GEOMETRY = new Map();
+  const PROP_GEOMETRY = BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   /** A piece of furniture's geometry, built once for its kind and whatever of its own sizes it carries. */
   const prop = (p) => {
     // Only beams are laid out about where they stand; every other piece of a kind and size shares one geometry.

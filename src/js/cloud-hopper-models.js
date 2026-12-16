@@ -66,7 +66,7 @@
   };
   // The goggles worn over an Ooga's eyes on its face anchor (fractions of its height), the lenses just in front of its
   // face and the strap round the back of its head, one geometry for each size of head.
-  const wornGeometry = new Map();
+  const wornGeometry = BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   const wornGoggles = (cave) => {
     const h = cave.parts.face.scale.x, b = boundsOf(cave.parts.head.geometry);
     const z = b.max[2] / h + 0.03, side = Math.max(-b.min[0], b.max[0]) / h + 0.02, back = z - b.min[2] / h + 0.02, key = side.toFixed(3) + ":" + back.toFixed(3);

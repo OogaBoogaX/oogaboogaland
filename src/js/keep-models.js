@@ -744,7 +744,8 @@
     }
     return merge(...geos);
   };
-  const WORD_SIGNS = new Map();
+  const map = () => BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
+  const WORD_SIGNS = map();
   const wordSign = (text, scale) => {
     const key = `${text}|${scale}`;
     let geo = WORD_SIGNS.get(key);
@@ -2305,7 +2306,7 @@
   // `sword`, Midy-Machete's sword (her character file's `swordGeometry`) in orange and black and its blade half
   // again as long, a black grip and guard, its blade orange with a black fuller; `axe`, a long dark haft with a black
   // wrapped grip, an iron socket and spike, and a bearded black head stepping out to an orange edge.
-  const KEEP_ARMS = new Map();
+  const KEEP_ARMS = map();
   // The wand, from the maintainer's art, in black and orange voxels a quarter of a sixteenth of the Ooga's height
   // across (`ARM_CELL`), the grip at the origin and its point up +y, built from three pieces: a round shaft wound in
   // an orange spiral (`shaft`), orange collars round it (`collar`), and a flat plate for its pommel (`plate`).
@@ -3994,7 +3995,7 @@
     barrels: [["barrel", -0.95, 0, 0, 0], ["barrel", 0, 0, 0, 1], ["barrel", 0.95, 0, 0, 2]],
     keg: [["barrel", 0, 0, 0, 3]]
   };
-  const kits = new Map();
+  const kits = map();
   const kit = (kind) => {
     const spec = KIT_CLUSTERS[kind];
     if (!spec) return null;
@@ -4185,7 +4186,7 @@
   };
   // Where the furnace's fire burns in its firebox, in its own frame.
   const FURNACE = { fire: { y: 0.46, z: 0.42 } };
-  const yardProps = new Map();
+  const yardProps = map();
   const yardProp = (kind) => {
     if (!YARD_PROPS[kind]) return null;
     if (!yardProps.has(kind)) yardProps.set(kind, YARD_PROPS[kind]());

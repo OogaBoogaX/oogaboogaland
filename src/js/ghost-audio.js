@@ -36,6 +36,7 @@
   const decode = (ctx, data) => {
     // Web Audio detaches its input. Keep the compressed recording for repeat plays.
     if (data instanceof ArrayBuffer) return ctx.decodeAudioData(data.slice(0));
+    if (typeof data === "string" && data.startsWith("/")) return fetch(data).then((res) => res.ok ? res.arrayBuffer() : Promise.reject(new Error("audio"))).then((bytes) => ctx.decodeAudioData(bytes));
     if (Uint8Array.fromBase64) return ctx.decodeAudioData(Uint8Array.fromBase64(data).buffer);
     const raw = atob(data), bytes = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);

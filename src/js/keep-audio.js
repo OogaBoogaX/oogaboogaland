@@ -85,8 +85,13 @@
     const decode = (name, from = BL.keepAudioData) => {
       if (recorded.has(name) || !from || !from[name]) return;
       recorded.set(name, null);
-      // A track of the land's music is a file's name (keep-music-data.js), fetched the first time it is wanted.
-      if (from === BL.keepMusicData) { fetchTrack(from[name]).then((bytes) => ctx.decodeAudioData(bytes)).then((buffer) => { if (ctx) recorded.set(name, buffer); }, () => { setTimeout(() => { if (recorded.get(name) === null) recorded.delete(name); }, TRACK_RETRY); }); return; }
+      // A track of the land's music is a file's name (keep-music-data.js), fetched the first time it is wanted;
+      // hosted sound effects (keep-audio-data.js) are staged as same-origin MP3 files under /audio/keep-<hash>/.
+      if (from === BL.keepMusicData || from[name].startsWith("/")) {
+        const pending = from === BL.keepMusicData ? fetchTrack(from[name]) : fetch(from[name]).then((res) => res.ok ? res.arrayBuffer() : Promise.reject(new Error("audio")));
+        pending.then((bytes) => ctx ? ctx.decodeAudioData(bytes) : Promise.reject(new Error("closed"))).then((buffer) => { if (ctx) recorded.set(name, buffer); }, () => { setTimeout(() => { if (recorded.get(name) === null) recorded.delete(name); }, TRACK_RETRY); });
+        return;
+      }
       const raw = atob(from[name]), bytes = new Uint8Array(raw.length);
       for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
       ctx.decodeAudioData(bytes.buffer).then((buffer) => { if (ctx) recorded.set(name, buffer); }, () => {});

@@ -42,6 +42,8 @@
   // the lanes picked round a part's columns: never two side by side
   const rainPick = (prefix, n, keep) => { const set = new Set(); for (let j = 0; j < n; j++) { if (set.has(j - 1) || (j === n - 1 && set.has(0))) continue; if (rmix(rstr(prefix + j), 1) < keep) set.add(j); } return set; };
   // (rainSrcOf and GLOWN are only asked about a mesh, so neither keeps a disposed rig's own meshes)
+  const scopedMap = () => BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
+  // Extents stay with the mesh splits, which are reused across scene visits.
   const RAINEXT = new Map(), rainSrcOf = new WeakMap(), GLOWN = new WeakSet();
   // a mesh split into its main faces and its rain cells (kept once per mesh; the cells' extents pooled per lane, so a
   // lane split over several meshes, the belly's and the chest's, falls as one)
@@ -65,7 +67,7 @@
     // (one of a looping set: a look painted over it, the NPC ghost's, is kept while it may come round again)
     g.characterPart = true; g.cycles = true; return src.frames[f] = g; };
   // All 41 poses start from the same two cross sections per form. Trace and shade them once.
-  const shellSections = new Map();
+  const shellSections = scopedMap();
   const traceRows = (P, pal, id) => {
     const has = new Map(); let y0 = 1e9, y1 = -1e9;
     for (const [x, y, z, k] of P.cells) { has.set(x + "," + y + "," + z, k); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
@@ -433,12 +435,13 @@
     return geo;
   };
   const torsoShell = (P, form, pal, o, id, bellyTop, join) => drain(torsoShellSteps(P, form, pal, o, id, bellyTop, join, null));
-  const JOINS = new Map();
+  const JOINS = scopedMap();
   // b106: the chest and belly as one shell on all fours. The renderer has no skinning, so one mesh cannot bend across two
   // bones; but on all fours the waist's bend is fixed, so a single mesh is built for that pose in the belly's frame: the
   // belly (its all-fours shape) up to WELDGAP blocks short of the waist, the chest from WELDGAP past it, both in place,
   // and a sleeve between their open ends, each point running on a cubic curve that leaves each end along its own spine,
   // so the surface turns the bend in one piece. pose() shows it while t <= MERGET and the separate pieces otherwise.
+  // Weld zero owns the colours every later weld uses; keep them together for the page.
   const MERGED = new Map();
   const buildMergedSteps = function* (r, form, tk, slice = null) {
     // b110 (WELDSTEADY, on): every weld of the stand-up the same back and stomach: one belly shape (the all-fours one,

@@ -28,7 +28,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { externalizeAudio, externalizePokerFoley, stageQuartet, stageJazz } from "./distribution-audio.mjs";
+import { externalizeAudio, externalizeClipBundle, externalizePokerFoley, stageQuartet, stageJazz } from "./distribution-audio.mjs";
 import { stageIcons } from "./distribution-icons.mjs";
 import { MAP_ENTRY, stageMap } from "./distribution-map.mjs";
 import { PICTURE_MODULES, externalizeModules, externalizePage, externalizePictures } from "./distribution-modules.mjs";
@@ -93,6 +93,8 @@ const pictures = shared || process.argv.includes("--image-assets");
 const inlinePictures = pictures ? PICTURE_MODULES.filter((src) => ![...deferred.values()].some((sources) => sources.includes(src))) : [];
 const hostedModule = (src, text) => {
   if (audio && src === "js/poker-foley-data.js") return externalizePokerFoley(text, out);
+  if (audio && src === "js/keep-audio-data.js") return externalizeClipBundle(text, out, "keepAudioData", "keep");
+  if (audio && src === "js/ghost-audio-data.js") return externalizeClipBundle(text, out, "ghostAudioData", "ghost");
   if (audio && src === "js/poker-music-space.js") return text + stageQuartet(root, out);
   if (src === "js/lounge-portable.js") return stageJazz(text, out);
   return pictures && PICTURE_MODULES.includes(src) ? externalizePictures(src, text, out) : text;
@@ -185,7 +187,7 @@ Keep design rounds local. With permission, publish the finished design to the pl
 `);
 const headers = process.argv.indexOf("--headers");
 if (headers > 0) {
-  const files = ["js", "css", "audio"].flatMap((dir) => existsSync(join(out, dir)) ? readdirSync(join(out, dir)).sort().map((file) => `/${dir}/${file}${dir === "audio" && /^(?:quartet|jazz)-/.test(file) ? "/*" : ""}`) : []);
+  const files = ["js", "css", "audio"].flatMap((dir) => existsSync(join(out, dir)) ? readdirSync(join(out, dir)).sort().map((file) => `/${dir}/${file}${dir === "audio" && /^(?:quartet|jazz|keep|ghost)-/.test(file) ? "/*" : ""}`) : []);
   // Cloudflare reads at most 100 rules from _headers.
   const rules = readFileSync(resolve(root, process.argv[headers + 1]), "utf8").trimEnd();
   if (files.length + rules.split("\n").filter((line) => line.startsWith("/")).length > 100) throw new Error("_headers: more than 100 rules");

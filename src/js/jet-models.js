@@ -139,7 +139,7 @@
   const STAGE = 4;
 
   // One part's cells, shaped once a page.
-  const cells = new Map();
+  const cells = BL.models.scopedMap();
   const partCells = (name) => {
     let out = cells.get(name);
     if (out) return out;

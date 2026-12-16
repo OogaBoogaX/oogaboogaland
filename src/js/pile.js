@@ -44,7 +44,7 @@
   };
   const heightGrowthFor = (count) => footprintFor(count, 1) * PACKING_HEIGHT;
   // The mound core never changes shape, only its node scale: one geometry per page per size.
-  const coreGeometries = new Map();
+  const coreGeometries = BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   const setVec = (v, x, y, z) => {
     v.x = x;
     v.y = y;

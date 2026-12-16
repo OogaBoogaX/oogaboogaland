@@ -13,18 +13,22 @@
     let cached = geometries.get(geometry);
     if (cached) return cached;
     const vertices = geometry.verts, triangles = [], bounds = [], order = [], gorillaStep = [], supportOnly = [], ragePass = [];
-    for (const face of geometry.faces) for (let i = 1; i + 1 < face.i.length; i++) {
-      const a = face.i[0] * 3, b = face.i[i] * 3, c = face.i[i + 1] * 3;
-      const ux = vertices[b] - vertices[a], uy = vertices[b + 1] - vertices[a + 1], uz = vertices[b + 2] - vertices[a + 2];
-      const vx = vertices[c] - vertices[a], vy = vertices[c + 1] - vertices[a + 1], vz = vertices[c + 2] - vertices[a + 2];
-      if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < 1e-12) continue;
-      order.push(order.length);
-      gorillaStep.push(face.gorillaStep ? 1 : 0);
-      supportOnly.push(face.supportOnly ? 1 : 0);
-      ragePass.push(face.ragePass ? 1 : 0);
-      triangles.push(a, b, c);
-      bounds.push(Math.min(vertices[a], vertices[b], vertices[c]), Math.min(vertices[a + 1], vertices[b + 1], vertices[c + 1]), Math.min(vertices[a + 2], vertices[b + 2], vertices[c + 2]),
-        Math.max(vertices[a], vertices[b], vertices[c]), Math.max(vertices[a + 1], vertices[b + 1], vertices[c + 1]), Math.max(vertices[a + 2], vertices[b + 2], vertices[c + 2]));
+    const cursor = BL.compactGeometry?.storageOf(geometry) ? BL.compactGeometry.createCursor(geometry) : null;
+    for (let index = 0; index < geometry.faces.length; index++) {
+      const face = cursor ? BL.compactGeometry.readFace(geometry, index, cursor) : geometry.faces[index];
+      for (let i = 1; i + 1 < face.i.length; i++) {
+        const a = face.i[0] * 3, b = face.i[i] * 3, c = face.i[i + 1] * 3;
+        const ux = vertices[b] - vertices[a], uy = vertices[b + 1] - vertices[a + 1], uz = vertices[b + 2] - vertices[a + 2];
+        const vx = vertices[c] - vertices[a], vy = vertices[c + 1] - vertices[a + 1], vz = vertices[c + 2] - vertices[a + 2];
+        if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < 1e-12) continue;
+        order.push(order.length);
+        gorillaStep.push(face.gorillaStep ? 1 : 0);
+        supportOnly.push(face.supportOnly ? 1 : 0);
+        ragePass.push(face.ragePass ? 1 : 0);
+        triangles.push(a, b, c);
+        bounds.push(Math.min(vertices[a], vertices[b], vertices[c]), Math.min(vertices[a + 1], vertices[b + 1], vertices[c + 1]), Math.min(vertices[a + 2], vertices[b + 2], vertices[c + 2]),
+          Math.max(vertices[a], vertices[b], vertices[c]), Math.max(vertices[a + 1], vertices[b + 1], vertices[c + 1]), Math.max(vertices[a + 2], vertices[b + 2], vertices[c + 2]));
+      }
     }
     // All levels of this tree sort the same triangle centres. Form their keys once,
     // and share the stable sort workspace down the two disjoint branches.

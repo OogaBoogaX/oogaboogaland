@@ -34,10 +34,13 @@
   let preparing = null;
   /** Decodes the embedded pictures once; sprites are built as their picture becomes ready. */
   const prepare = () => preparing || (preparing = Promise.all(Object.keys(BL.ghostArtData).map((name) => {
+    if (sources[name]) return Promise.resolve(true);
     const image = new Image();
     image.src = BL.ghostArtData[name];
-    return image.decode().then(() => { sources[name] = image; }, () => {});
-  })));
+    return image.decode().then(() => { sources[name] = image; return true; }, () => false);
+  })).then((results) => {
+    if (results.includes(false)) preparing = null;
+  }));
   const ready = (name) => !!sources[name];
   const canvasOf = (w, h) => {
     const canvas = document.createElement("canvas");

@@ -128,3 +128,30 @@ export function externalizePokerFoley(text, out) {
   }
   return `window.BL.pokerFoleyData ||= ${JSON.stringify({ external: true, clips })};`;
 }
+
+// Stage a flat map of base64 MP3 clips into one content-hashed folder under audio/<prefix>-<hash>/ so
+// Cloudflare's _headers needs only one wildcard rule for the entire bundle.
+export function externalizeClipBundle(text, out, prop, prefix) {
+  const context = { window: {} };
+  vm.runInNewContext(text, context);
+  const data = context.window.BL?.[prop];
+  if (!data || typeof data !== "object") throw new Error(`distribution: missing BL.${prop}`);
+  const entries = Object.entries(data).sort(([a], [b]) => a.localeCompare(b));
+  const digest = createHash("sha256");
+  const files = [];
+  for (const [key, encoded] of entries) {
+    if (!/^[A-Za-z0-9]+$/.test(key) || typeof encoded !== "string") throw new Error(`Invalid ${prefix} clip: ${key}`);
+    const bytes = Buffer.from(encoded, "base64");
+    digest.update(key).update("\0").update(bytes);
+    files.push([key, bytes]);
+  }
+  const folder = `${prefix}-${digest.digest("hex").slice(0, 16)}`;
+  const dir = join(out, "audio", folder);
+  mkdirSync(dir, { recursive: true });
+  const clips = {};
+  for (const [key, bytes] of files) {
+    writeFileSync(join(dir, `${key}.mp3`), bytes);
+    clips[key] = `/audio/${folder}/${key}.mp3`;
+  }
+  return `window.BL = window.BL || {}; window.BL.${prop} = ${JSON.stringify(clips)};`;
+}

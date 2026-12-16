@@ -588,7 +588,7 @@
   const doorway = (L) => ({ Z: L.doorZ, W: DOOR.halfW, D: DOOR.height, F: DOOR.frame, B: DOOR.bay, H: DOOR.casing, head: DOOR.height + DOOR.frame + EXIT_HEADER.h, button: L.exitButton });
   // A string of bulbs round the frame, up one side, across over the header and down the other, each a node of its own
   // (`doorBulb0`, …) for a kind to light in turn; how many it hung.
-  const bulbGeos = new Map();
+  const bulbGeos = BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   const doorBulbs = (K, L, color, step = 0.42, r = 0.045) => {
     const d = doorway(L), x = d.W + d.F + 0.1, top = d.head + 0.1, z = d.Z - 0.15, key = `${color}|${r}`;
     if (!bulbGeos.has(key)) bulbGeos.set(key, noShadow(ballGeo(r, color, 8, 1)));

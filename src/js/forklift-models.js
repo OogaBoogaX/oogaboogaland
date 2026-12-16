@@ -486,7 +486,7 @@
   // ---- the decals, pictures painted once a page ----
 
   const PX = 700, SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';
-  const pictures = new Map();
+  const pictures = BL.models.scopedMap();
   const bolt = (g, x, y, s, fill) => {
     g.beginPath();
     BOLT.forEach(([u, v], n) => (n ? g.lineTo(x + u * s * 0.5, y - v * s * 0.5) : g.moveTo(x + u * s * 0.5, y - v * s * 0.5)));

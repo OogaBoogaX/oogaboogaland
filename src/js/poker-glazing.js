@@ -351,7 +351,7 @@
   });
   // One tessellation per detail level. Clip each seed's region at the perpendicular bisectors of
   // its neighbours. The resulting convex pieces tile the opening exactly in pane coordinates.
-  const fractureSets = new Map();
+  const fractureSets = M.scopedMap();
   const fractureSet = lite => {
     if (fractureSets.has(lite)) return fractureSets.get(lite);
     const cols = lite ? 3 : 7, rows = lite ? 4 : 9, random = BL.math.mulberry32(8103);
@@ -428,7 +428,7 @@
   // (`members`, `memberHalf` each; none on the lite set), and what lies outside: the balustrade's line from the glass
   // and its top over the floor (`rail`), and the glass's head (`ceiling`). `x`, `z`, `ry` and `len` place its node.
   const TIERS = [[SILL_TOP, TRANSOM_Y], [TRANSOM_Y, HEAD]], COLUMN_BASE = 0.55, RAIL_TOP = TERRACE.top + RAIL.h + 0.28;
-  const layouts = new Map();
+  const layouts = M.scopedMap();
   const layout = lite => {
     if (layouts.has(lite)) return layouts.get(lite);
     const list = [];

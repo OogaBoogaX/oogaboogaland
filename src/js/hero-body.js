@@ -460,7 +460,7 @@
     B.foot = B.foot.map(r => capBack(r, -1.5));
     B.skirtAt = B.torso[0][0];
   };
-  const shapedBuilds = new Map();
+  const shapedBuilds = BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   // A factor along the trunk's height: half the belly's at the hips (or a shape's own `hipW`), the belly's round the middle, the chest's under the
   // shoulders, eased linearly between, and the neck's over the shoulders.
   const along = (y, belly, chest, top, neck, hip = 1 + (belly - 1) * 0.45) => {
@@ -474,7 +474,7 @@
   // between the thighs, so the outsides of the thighs meet the trunk's sides (`THIGH_IN` inside them) and nothing
   // overhangs under the waist. The feet keep their length and narrow only as far as they must not to meet
   // (`FEET_GAP` between them).
-  const THIGH_IN = 0.08, FEET_GAP = 0.1, tuckedBuilds = new Map();
+  const THIGH_IN = 0.08, FEET_GAP = 0.1, tuckedBuilds = BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   const buildOf = (slim, shape) => {
     const key = (slim ? "slim:" : "regular:") + (shape || "");
     if (tuckedBuilds.has(key)) return tuckedBuilds.get(key);

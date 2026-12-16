@@ -2121,6 +2121,7 @@
   };
   const orbitScene = BL.deferred.scene("orbit", {
     id: "orbit", padContext: "orbit", renderOpts: RENDER_OPTS, root: null, camera: null, input: null, debug: null, agent: null, agentControls: null,
+    buildSteps: () => terrain.islandSteps({ seed: SEED }),
     enter, update, overlay, onDonation, onKey, leave, stats, liveGeometry,
     get inMotion() {
       return (phase !== "build" && phase !== "results") || fx.inMotion || smoke.count > 0;

@@ -356,7 +356,7 @@
   // swelling look's `swell(k)` for each of its SWELLS; LOB's looks by attr. A look's set-back piece rides with its slot:
   // its `screw()` (a ram's screw, a press's stem, at the depth its `zByAttr[attr]` gives the look too), or for a boss
   // main with a `pick` and a variant for each of its names the stage's `boss.neck[name]` by the name picked. `all` holds every geometry, for the GPU.
-  const lookTables = new Map();
+  const lookTables = BL.models.scopedMap();
   const looksFor = (art) => {
     let table = lookTables.get(art);
     if (table) return table;
