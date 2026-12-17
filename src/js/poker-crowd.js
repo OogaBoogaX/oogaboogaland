@@ -1576,7 +1576,7 @@
           // The loaded wrist remains level through the entire gesture.
           if (!calm && m.state === "serve" && m.clock > SERVE - 1.45) {
             const reach = Math.sin(Math.PI * (SERVE - m.clock) / 1.45);
-            m.parts.armL.rotation.x -= .77 * reach * reach;
+            m.parts.armL.rotation.x = -chest.rotation.x - .77 * reach * reach;
             m.parts.head.rotation.x += .19 * reach;
           }
           m.parts.armR.rotation.x = C.TRAY_ARM - chest.rotation.x;

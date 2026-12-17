@@ -3690,7 +3690,8 @@
     countNet();
     const full = session.live?.full || 0;
     if (full) { if (fullWas && full > fullWas) hud.toast(`You've had ${full.toLocaleString("en-US")} chips! From now on you can top up to ${full.toLocaleString("en-US")} for free.`); fullWas = full; }
-    const n = chipRest < 0 ? -1 : chipRest + chipSeat;
+    // A seated player's slot balance follows the reveal on the glass.
+    const n = slots?.balance ?? (chipRest < 0 ? -1 : chipRest + chipSeat);
     // (in a private room the button is its game's: the visitor's chips there, opening its standings; none with no game)
     if (suiteAt >= 0) {
       const game = roomScores(), mine = roomChips(), key = "room:" + mine + JSON.stringify(game);
@@ -5119,6 +5120,7 @@
         BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown &&
         (Math.abs(rec.x-BL.pokerRailway.cab)<5 && rec.z>=-BL.pokerRailway.pitch/2 && rec.z<=BL.pokerRailway.tailZ+BL.pokerRailway.pitch/2)===!!journey?.aboard,
       posed: (cave, feetY, rec, dt) => {
+      if(cave.slotPress)slots.release(cave);
       cave.parts.club.visible = cave.parts.gun.visible = false;
       const trip=rollerState?.trip;
       if(trip)for(const rider of trip.riders)if(rider.id===rec.id){
@@ -5149,6 +5151,7 @@
       if (seat && (Math.abs(seatY - cushionY - BL.pokerModels.SIT_HIP * cave.traits.height) < .07 ||
           Math.abs(seatY - cushionY - .08 * cave.traits.height) < .07)) {
         BL.pokerModels.sitPose(cave, true);
+        if(seat.slot)slots.pose(cave,seat.slot);
         // Two people can press Sit before either pose arrives. Both pages give the cushion to the same person.
         if (avatar.camp.seat?.place === seat && rec.id < BL.net.state.selfId) people.standPlayer(avatar);
         return;
@@ -5216,9 +5219,8 @@
     seatedUi = BL.pokerSeated.create({ act: action, emote, shuffle: toggleShuffle, setView: setSeatView, seat: on => den?.seated(on), peek: () => {}, stand: () => panel.requestWalk(), tools: (host, kind) => host ? panel.dockTools(host, kind) : panel.undockTools(), canvas: ctx.canvas, hud, places: pokerPlaces, faceFor, personAt });
     lineTimer = timerNode(seatedUi.paintTimer().canvas); S.addChild(hallSide, lineTimer);
     galleryLifts=BL.pokerGalleryLifts.create(terrace.root,document.querySelector('[data-poker="gallery-lift"]'),pilot,avatar,hud,ctx.canvas,audio,ctx.renderer.kind==="canvas2d",input);
-    slots=BL.pokerSlotPlay.create(basement.slots,audio,pilot,avatar,people,renderer,savedChips,setChips,()=>{
-      if(session.live)session.live.refreshBank?.();else showChipTotal();
-    });
+    slots=BL.pokerSlotPlay.create(basement.slots,audio,pilot,avatar,people,renderer,savedChips,setChips,
+      ()=>session.live?.refreshBank?.(),showChipTotal);
     slotGuests=BL.pokerSlotGuests.create(basement,galleryLifts,seat=>slots.reserved(seat.slot) || visitorSeatTaken(seat),rollerBeam,terrace.barService.aquarium);
     S.addChild(galleryLifts.root,basement.iceDeck);
     roomLeave = document.querySelector('[data-poker="room-leave"]'); roomCanvas = ctx.canvas;
@@ -5289,7 +5291,7 @@
     seatSmokes = Array.from({ length: SEAT_SMOKES }, (_, i) => BL.pokerCrowd.smoke({ root: room.occupants, lite: renderer.kind === "canvas2d", seed: 7919 * (i + 1) }));
     stepRoof(0,0,salon<0 && avatar.root.position.y-avatar.baseY< -2.3);
     scene.root = root; scene.camera = camera; scene.input = input;
-    scene.debug = { camera, pilot, hud, crew: people, cavemen: people.cavemen, controls: pilot.controls, poker: { glacier:treasury.glacier, receiveRollers, useCashier, session, room, salons, terrace, journey, blackjack, accountChanged, get completed() { return completed; }, get played() { return played; }, get salon() { return salon; }, get tubeRise() { return tubeRise; },
+    scene.debug = { camera, pilot, hud, crew: people, cavemen: people.cavemen, controls: pilot.controls, poker: { slotGuests, glacier:treasury.glacier, receiveRollers, useCashier, session, room, salons, terrace, journey, blackjack, accountChanged, get completed() { return completed; }, get played() { return played; }, get salon() { return salon; }, get tubeRise() { return tubeRise; },
       // Where the visitor's Ooga stands on the crossing: its zone (poker-crossing.js `ZONE`) and how far along the bridge.
       get crossing() { return { zone: crossing, t: BL.pokerCrossing.progress(avatar.root.position.x) }; },
       // The crossing's fog this frame (`pokerCrossing.veil`'s fields), the bank and the bridge, and whether the chapel is
@@ -5637,8 +5639,8 @@
     blackjack.step(dt, !onTrain() && (seatTable < 0 || holding()) && claim < 0 && !pendingStand && pilot.player === avatar && (salon < 0 || roofLevel() && rollerState?.admitted) && !promenade &&
       !panel.focused && !watching && !leaving && carry.phase === IDLE && !liftRide && !photo.active && !telescope.active && Math.abs(avatar.root.position.y - avatar.baseY - (roofLevel()?BL.rollerMotion.height:0)) < .18, elapsed, compactFloor.matches);
     if (blackjack.active) blackjack.view(dt);
-    slotGuests.update(dt,liftNow*.001,calm,avatar.camp.seat?.place);
-    slots.update(camera,calm,elapsed);
+    slotGuests.update(dt,liftNow,calm,avatar.camp.seat?.place);
+    slots.update(camera,calm,elapsed,liftNow);
     if (carry.phase === HOLD) aimStep();
     // A guest thrown out or walked out comes back in through the mirror a while later.
     for (let k = 0; k < RETURN_SLOTS; k++) if (elapsed >= returns[k]) { returns[k] = Infinity; crowd.returnGuest(0, BL.pokerModels.EXIT_Z - 1.8, Math.PI, camera.position); }

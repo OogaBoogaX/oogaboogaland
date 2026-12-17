@@ -57,7 +57,7 @@ const host = async ({ enabled = true, rows = [], name = "island" } = {}) => {
     storage: { get: async (key) => structuredClone(stored.get(key)), put: async (key, value) => { writes.push(key); stored.set(key, structuredClone(value)); },
       delete: async (key) => stored.delete(key), getAlarm: async () => null, setAlarm: async () => {} },
   };
-  const h = { state, stored, writes, sockets, ctx, env, socket };
+  const h = { state, stored, writes, sockets, ctx, env, socket, timers };
   h.wake = async () => { h.room = new context.Room(ctx, env); await ready; return h.room; };
   h.join = async (id = 1, login = "owner", resume = null) => {
     const count = sockets.length;
@@ -406,4 +406,40 @@ test("walking into an unlocked suite and out again never reaches its table, and 
   await h.send(a, { t: "suite", op: "enter", index: 2, generation: 1 });
   assert.ok(!a.sent.some((m) => m.t === "suite" && m.error));
   assert.ok(h.stored.get("suiteViews")[2].members.includes(1));
+});
+
+test("contract: B2 starts one floor clock for live players, skips taken stools and stops on departure", async () => {
+  const rows = [{ handle: "owner" }, { handle: "guest" }];
+  const h = await host({ enabled: false, rows, name: "emberden-aquarium" });
+  const F = protocol.pokerSlotFloor, calls = [];
+  h.env.GAMES = { idFromName: name => name, get: name => ({ guestPull: async beat => calls.push([name, beat]) }) };
+  let beat = Math.floor(START / F.beatMs) + 1;
+  while (F.pull(beat) < 0 || F.pull(beat + 1) < 0 || F.pull(beat + 2) < 0 || F.pull(beat + 3) < 0) beat++;
+  h.state.now = beat * F.beatMs - 100;
+  const a = (await h.join()).ws, b = (await h.join(2, "guest")).ws;
+  const pose = (ws, y, { x, z } = { x: 0, z: 0 }) => h.send(ws, { t: "pose", x, y, z, yaw: 0 });
+  const fire = () => {
+    h.state.now = beat++ * F.beatMs;
+    h.timers.get(h.room.slotTimer)();
+  };
+  await h.send(a, { t: "body", name: "owner" });
+  await pose(a, -14.4);
+  assert.ok(!h.room.slotTimer, "B1 alone");
+  await pose(a, -27.6);
+  const timer = h.room.slotTimer;
+  await h.send(b, { t: "body", name: "guest" });
+  await pose(b, -27.6);
+  assert.ok(timer && h.room.slotTimer === timer);
+  fire();
+  assert.deepEqual(calls, [[F.host, beat - 1]]);
+  await pose(a, -27.6, F.seats[F.pull(beat)].chair);
+  fire();
+  assert.equal(calls.length, 1, "the player took this stool");
+  await pose(a, -14.4);
+  fire();
+  assert.equal(calls.length, 2, "one remaining visitor");
+  await h.room.webSocketClose(b, 1006, "", false);
+  fire();
+  assert.equal(calls.length, 2, "a disconnected body cannot keep the clock running");
+  assert.ok(!h.room.slotTimer);
 });

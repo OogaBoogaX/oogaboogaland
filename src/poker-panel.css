@@ -630,69 +630,145 @@ body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not
 
 /* Seated controls only. The aquarium and the curved game surface stay in 3D. */
 #den-news {
+  --trim:#72e5ff;--deck:#152239;--key:#ffce61;--gap:clamp(5px,1.5vw,10px);
   color:#ffeda8;background:transparent;border:0;padding:0;overflow:hidden;
   width:100vw;height:100dvh;max-height:none;max-width:none;margin:0;
-  font:700 16px system-ui;box-sizing:border-box;touch-action:none;
+  font:700 16px system-ui;box-sizing:border-box;touch-action:none
 }
+#den-news[data-kind=orbit] {--trim:#f3a4ff;--deck:#421969;--key:#ffb8ee}
+#den-news[data-kind=rail] {--trim:#ffc663;--deck:#2e251b;--key:#ffd15b}
+#den-news[data-kind=dial] {--trim:#60f6cb;--deck:#063e3c;--key:#7effc6}
+#den-news[data-kind=pick] {--trim:#ffe099;--deck:#3d1c42;--key:#ffd993}
+#den-news[data-kind=diner] {--trim:#ffaca2;--deck:#4d1c1d;--key:#fff2be}
 #den-news[open] {display:flex;align-items:center;justify-content:flex-end;flex-direction:column}
 #den-news::backdrop {background:transparent}
-body:has(#den-news[open][data-spinning]) #chips-hud .chips-count {display:none}
-body:has(#den-news[open][data-spinning]) #chips-hud::after {content:"•••"}
-body:has(#den-news[open]) :is(#minimap,#position-debug,#poker) {visibility:hidden}
+body:has(#den-news[open]) :is(#minimap,#position-debug,#poker,.sheet) {visibility:hidden}
+
+/* A compact console below the glass on portrait phones and squarer screens.
+   Keep the action and utility keys in place when a free round hides choices. */
 #den-news footer {
-  box-sizing:border-box;width:min(100%,740px);padding:7px 16px max(12px,env(safe-area-inset-bottom));
-  background:linear-gradient(#152239f5,#02041afa 65%,#1d2331);border:2px solid #50ebff;
-  border-bottom:0;border-radius:22px 22px 0 0;box-shadow:0 -3px 15px #09153092
+  flex:none;display:grid;box-sizing:border-box;width:min(100%,760px);gap:var(--gap);
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr);
+  padding:8px max(8px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+  border:2px solid var(--trim);border-bottom:0;border-radius:20px 20px 0 0;
+  background:linear-gradient(170deg,var(--deck),#090b1afa 70%);box-shadow:0 -6px 24px #03050a8c,inset 0 3px #ffffff21
 }
-#den-news .news-ledger,#den-news .news-keys {display:flex;align-items:center;justify-content:space-between;gap:6px}
-#den-news .news-ledger {font-variant-numeric:tabular-nums;color:#ffdd83;font-size:clamp(12px,2.2vh,20px);margin:0 2px 8px}
-#den-news output {color:#a4f3ff;text-align:right}
-#den-news button {min-height:44px;min-width:44px;padding:6px 2%;border-radius:10px;border:2px solid #76cfff;color:white;background:linear-gradient(#22588a,#0a1229 60%);box-shadow:0 3px 0 #a26930;font:900 clamp(13px,2.4vh,21px) system-ui;text-transform:uppercase;cursor:pointer}
-#den-news button:focus-visible {outline:3px solid white;outline-offset:3px}
-#den-news button:disabled {opacity:.57;cursor:default}
+#den-news .news-ledger {
+  display:flex;grid-column:1/-1;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;
+  color:var(--trim);background:#020618dc;border-radius:10px;font:750 clamp(11px,2.85vw,16px)/1.2 system-ui;
+  font-variant-numeric:tabular-nums;box-sizing:border-box
+}
+#den-news .news-ledger b {display:block;font-size:.85em;text-transform:uppercase;letter-spacing:.08em}
+#den-news .news-ledger small {white-space:nowrap;font-size:1em;color:white}
+#den-news output {color:#fff3cd;text-align:right;overflow-wrap:anywhere}
+#den-news .news-keys {display:contents}
+#den-news .news-paths:not([hidden]),#den-news .news-keys div {
+  grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:var(--gap)
+}
+#den-news .news-keys div {order:-1}
+#den-news .news-ledger {order:-3}
+#den-news .news-paths {order:-2}
+#den-news .news-keys > button:last-child {grid-column:2}
+#den-news .news-keys > button[autofocus] {grid-column:3;order:1}
+#den-news button {
+  box-sizing:border-box;min-height:44px;min-width:0;padding:5px 3px;border-radius:11px;border:2px solid #ffffff52;
+  background:linear-gradient(#ffffff17,#020718ad 65%),#10142af7;box-shadow:inset 0 2px #ffffff26,0 3px #030415;
+  color:#fff9e8;font:900 clamp(12px,3.1vw,17px)/1.1 system-ui;text-transform:uppercase;cursor:pointer
+}
+#den-news .news-keys div button,#den-news .news-paths button,#den-news h2 {
+  font-family:var(--slot-type,system-ui);font-style:var(--slot-slant,normal);font-weight:900
+}
+#den-news button:focus-visible {outline:3px solid white;outline-offset:2px}
+#den-news button:disabled {opacity:.66;cursor:default}
 #den-news button:enabled:active {transform:translateY(2px)}
-#den-news button[autofocus] {background:linear-gradient(#fff079,#ffa000 70%);border-color:#fff4b0;color:#3a1502;border-radius:50px;flex:.48;font-size:clamp(18px,3.5vh,32px);box-shadow:0 3px #99440b,0 0 15px #ee7a19a6}
-#den-news section {box-sizing:border-box;margin:auto;max-width:min(95vw,550px);border:2px solid #ffbd41;border-radius:16px;touch-action:pan-y;padding:16px;overflow:auto;background:linear-gradient(135deg,#112e57,#070921);font-weight:500;color:#fff;font-size:clamp(14px,2.05vh,20px)}
-#den-news h2,#den-news dd {color:#ffcc4e;font-weight:900}
+#den-news button:enabled:hover {border-color:var(--trim)}
+#den-news:is([data-board=wheel],[data-board=draw]) .news-paths button:first-child {--chip:#ff75a2}
+#den-news:is([data-board=wheel],[data-board=draw]) .news-paths button:nth-child(2) {--chip:#48e5ff}
+#den-news:is([data-board=wheel],[data-board=draw]) .news-paths button:last-child {--chip:#ffd666}
+#den-news .news-paths button {border-color:var(--chip,#ffffff60)}
+#den-news button[aria-pressed=true] {
+  background:linear-gradient(#ffffffba,transparent 55%),var(--chip,var(--trim));color:#090e21;
+  border-color:white;box-shadow:inset 0 -4px #0002,0 2px 6px #030415
+}
+#den-news button[aria-pressed=true]:disabled {opacity:.92}
+#den-news .news-keys div button {display:flex;justify-content:center;align-items:center;gap:5px;font-size:clamp(16px,4.6vw,24px)}
+#den-news .news-keys div button::after,#den-news button[data-cost]::after {
+  content:attr(data-unit);font:800 clamp(10px,2.5vw,13px)/1.1 system-ui;letter-spacing:.035em
+}
+#den-news[data-lines] .news-keys div button {display:grid;grid-template-columns:auto auto;gap:2px 4px;font-size:clamp(11px,2.85vw,16px)}
+#den-news[data-lines] .news-keys div button::after {grid-column:2}
+#den-news .news-keys canvas {grid-row:1/3;width:clamp(29px,9vw,56px);background:#090821;border-radius:4px}
+#den-news button[autofocus] {
+  background:linear-gradient(#fff8c7,var(--key) 43%,#ff9b1b 88%,#ffcc6b);border-color:#fff3bb;color:#301500;
+  box-shadow:0 3px #934117,0 0 12px #ffab326e;border-radius:19px;
+  font:var(--slot-slant,normal) 900 clamp(15px,4vw,23px)/1.05 var(--slot-type,system-ui);min-height:52px
+}
+#den-news button[data-cost]::after {content:attr(data-cost);display:block;margin-top:3px}
+@media(prefers-reduced-motion:no-preference) {
+  #den-news:not([data-spinning]) button[autofocus]:enabled {animation:den-ready 2.8s ease-in-out infinite}
+  @keyframes den-ready {50% {box-shadow:0 3px #934117,0 0 14px var(--key),inset 0 2px 6px #fff9}}
+}
+@media(max-width:360px){
+  #den-news[data-lines] .news-keys div button {grid-template-columns:1fr;justify-items:center}
+  #den-news[data-lines] .news-keys div button::after {grid-column:1}
+  #den-news .news-keys canvas {grid-row:auto}
+  #den-news button {font-size:10px}
+}
+
+/* Side controls. The playfield stays open to taps, dragging and the lever.
+   Footer dimensions also define the clear space for the first-person view. */
+@media(min-aspect-ratio:7/5) and (min-width:560px), (orientation:landscape) and (max-height:560px) {
+  body:has(#den-news[open]) {
+    --wing:clamp(104px,20vw,224px);
+    --edge:max(10px,env(safe-area-inset-left),env(safe-area-inset-right),min(3vw,3dvh),50vw - 80dvh - var(--wing));
+    --gutter:clamp(5px,1.8dvh,14px)
+  }
+  body:has(#den-news[open]) #rail {right:var(--edge);top:max(var(--gutter),env(safe-area-inset-top));width:var(--wing);justify-content:center}
+  body:has(#den-news[open]) #rail > :not(#chips-hud) {display:none}
+  body:has(#den-news[open]) #chips-hud {width:var(--wing);box-sizing:border-box;padding:0 5px;gap:4px;justify-content:center;font-size:clamp(12px,2vw,18px)}
+  #den-news footer {
+    position:absolute;inset:max(var(--gutter),env(safe-area-inset-top)) var(--edge) max(var(--gutter),env(safe-area-inset-bottom));
+    grid-template-columns:var(--wing) 1fr var(--wing);grid-template-rows:auto 1fr repeat(2,clamp(44px,12dvh,60px));
+    gap:var(--gutter) 0;width:auto;padding:0;border:0;pointer-events:none;background:none;box-shadow:none
+  }
+  #den-news .news-ledger {
+    grid-area:1/1;flex-direction:column;justify-content:center;gap:4px;min-height:max(44px,3.42em + 18px);text-align:center;
+    padding:6px;border:1px solid #ffffff42;background:linear-gradient(165deg,var(--deck),#040515f5);font-size:clamp(11px,1.7vw,17px)
+  }
+  body:has(#rail:not([hidden]) #chips-hud:not([hidden])) #den-news .news-ledger small {display:none}
+  #den-news output {text-align:center}
+  #den-news .news-paths:not([hidden]),#den-news .news-keys div {
+    grid-auto-flow:row;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(44px,1fr);
+    gap:var(--gutter);align-self:center;width:100%;height:100%;max-height:clamp(198px,44dvh,284px)
+  }
+  #den-news .news-paths:not([hidden]) {grid-area:2/1;max-height:clamp(184px,40dvh,252px)}
+  #den-news .news-keys div {grid-area:2/3}
+  #den-news .news-keys > button:first-child {grid-area:3/1}
+  #den-news .news-keys > button:last-child {grid-area:4/1}
+  #den-news footer button {pointer-events:auto;font-size:clamp(11px,1.9vw,18px);border-radius:12px}
+  #den-news .news-keys div button {font-size:clamp(16px,2.8vw,27px)}
+  #den-news[data-lines] .news-keys div button {font-size:clamp(12px,1.9vw,18px);column-gap:7px}
+  #den-news .news-keys canvas {width:clamp(30px,6.7vw,65px)}
+  #den-news .news-keys div button::after {font-size:clamp(10px,1.5vw,14px)}
+  #den-news .news-keys > button[autofocus] {grid-area:3/3/5;border-radius:26px;font-size:clamp(16px,3.1vw,30px)}
+  #den-news button[data-cost]::after {margin-top:5px;font-size:clamp(11px,1.7vw,17px)}
+}
+@media(orientation:landscape) and (max-height:350px) {
+  body:has(#den-news[open]) {--gutter:4px}
+  #den-news .news-ledger {min-height:46px;gap:2px;padding:2px 4px;font-size:11px}
+}
+#den-news:has(section:not([hidden])) {background:#030518bd}
+#den-news:has(section:not([hidden])) footer {visibility:hidden}
+#den-news section {
+  box-sizing:border-box;position:absolute;inset:0;margin:auto;width:min(94vw,560px);height:fit-content;max-height:90dvh;
+  border:2px solid var(--trim);border-radius:16px;touch-action:pan-y;overflow:auto;overscroll-behavior:contain;
+  background:#090e25;color:white;font:500 clamp(14px,2vh,18px)/1.5 system-ui
+}
+#den-news header {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;position:sticky;top:0;background:var(--deck);border-bottom:1px solid var(--trim)}
+#den-news header button {padding:4px 12px;font-size:13px}
+#den-news article {padding:14px 18px}
+#den-news h2 {margin:0;line-height:1.1;font-size:clamp(18px,4vw,26px)}
+#den-news :is(h2,dd,strong) {color:var(--trim);font-weight:900}
 #den-news dl {display:grid;grid-template-columns:1fr auto;line-height:1.65}
 #den-news dd {text-align:right;margin-inline-start:10px}
-#den-news dt small {display:inline-block;color:var(--trim);font-variant-numeric:tabular-nums;font-weight:700}
-/* Keep the chip selectors in the same order across all six control decks. */
-#den-news {--trim:#72e5ff;--deck:#152239;--key:#ffce61;--corner:12px}
-#den-news[data-kind=orbit] {--trim:#f3a4ff;--deck:#421969;--key:#ffb8ee;--corner:32px}
-#den-news[data-kind=rail] {--trim:#ffc663;--deck:#2e251b;--key:#ffd15b;--corner:3px}
-#den-news[data-kind=dial] {--trim:#60f6cb;--deck:#063e3c;--key:#7effc6;--corner:22px}
-#den-news[data-kind=pick] {--trim:#ffe099;--deck:#3d1c42;--key:#ffd993;--corner:7px}
-#den-news[data-kind=diner] {--trim:#ffaca2;--deck:#691925;--key:#fff2be;--corner:30px}
-#den-news footer,#den-news section {border-color:var(--trim);background:linear-gradient(var(--deck),#07091afc);border-radius:var(--corner) var(--corner) 0 0}
-#den-news .news-keys {display:grid;grid-template-columns:1fr 1.7fr 1.35fr .85fr}
-#den-news .news-keys div,#den-news .news-paths:not([hidden]) {display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
-#den-news .news-paths {margin-bottom:5px}
-#den-news button {min-width:0;padding:4px;border-radius:var(--corner);background:#050a18ca;border-color:var(--trim);box-shadow:0 2px #000;font-size:clamp(12px,2.1vh,18px)}
-#den-news button[aria-pressed=false] {border-color:#ffffff54}
-#den-news button[aria-pressed=true] {color:#061129;background:var(--trim);border-color:white;box-shadow:inset 0 -4px #0002}
-#den-news button[autofocus] {background:linear-gradient(white,var(--key) 65%);border-color:var(--key);border-radius:var(--corner);font-size:clamp(14px,2.5vh,22px);box-shadow:0 3px #76521d}
-#den-news[data-kind=rail] :is(button,.news-ledger) {font-family:monospace}
-#den-news[data-kind=diner] button[autofocus] {font-style:italic}
-#den-news output {color:var(--trim)}
-#den-news[data-kind=pick] footer {display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:3px 10px}
-#den-news[data-kind=pick] .news-ledger {display:grid;gap:0;font-size:clamp(12px,2vh,16px)}
-#den-news[data-kind=pick] output {text-align:left}
-#den-news[data-kind=pick] .news-keys {grid-column:1/-1}
-#den-news .news-paths button {font-size:clamp(12px,1.9vh,16px)}
-@media(max-width:620px){
-  #den-news footer {padding-inline:6px}
-  #den-news button {padding:4px;font-size:11px}
-  #den-news .news-keys {gap:3px;font-size:12px}
-  #den-news button[autofocus] {font-size:clamp(10px,3vw,14px)}
-  #den-news .news-keys {grid-template-columns:1fr 1.85fr 1.28fr .8fr}
-  #den-news button {padding:2px;font-size:clamp(9px,2.9vw,12px)}
-  #den-news[data-kind=pick] footer {display:block}
-  #den-news[data-kind=pick] .news-ledger {display:flex;gap:4px}
-  #den-news[data-kind=pick] output {text-align:right}
-  #den-news .news-keys div {gap:2px}
-}
-@media(max-height:500px){
-  #den-news footer {padding:2px 2% 5px}
-  #den-news .news-ledger {margin:0 0 2px}
-}
+#den-news dt small {display:inline-block;color:#a4f3ff;font-variant-numeric:tabular-nums;font-weight:700}

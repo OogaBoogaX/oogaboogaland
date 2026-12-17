@@ -167,6 +167,37 @@ test("B2 spectators see the same reels while a pull changes only its meter and t
   await h.send(b, { ...spin, id: "moon", bet: 5 });
   assert.deepEqual(last(rail).rounds.obituary, result);
   assert.equal(last(rail).rounds.moon.serial, 1);
+  // Three seals unlock a free finish. Only the owner can start it
+  // early. No extra debit or interruption from the rail.
+  h.run(6000);
+  let ticket = true;
+  globalThis.crypto.getRandomValues = a => {
+    a.fill(ticket ? 810000 : 1);
+    ticket = false;
+    return a;
+  };
+  const prior = last(b).chips;
+  await h.send(b, { ...spin, id:"gas", pick:2, win:999 });
+  const bonus = last(rail).rounds.gas;
+  assert.deepEqual(bonus, last(b).rounds.gas);
+  assert.ok(bonus.offer);
+  assert.equal(bonus.finale, undefined);
+  assert.equal(last(b).chips, prior-10);
+  const nitro = {t:"advance", id:"gas", serial:1};
+  await h.send(b, nitro);
+  h.run(9400);
+  await h.send(a, nitro);
+  await h.send(rail, nitro);
+  assert.deepEqual(last(rail).rounds.gas, bonus);
+  await h.send(b, nitro);
+  const race = last(rail).rounds.gas;
+  assert.equal(race.route, 1);
+  assert.equal(race.finale.count, 4);
+  assert.equal(race.win, 420);
+  assert.equal(last(b).chips, prior+410);
+  assert.equal(bonus.pool, race.pool);
+  assert.deepEqual(last(b).rounds.gas, race);
+  assert.deepEqual(bank.wallets.get(2).play, {});
   const reload = harness({ stored: h.stored, now: h.clock.now + 60000, bank });
   const again = (await reload.player(1, name)).ws;
   await reload.settle();
@@ -240,6 +271,259 @@ test("each B2 price tier returns 91% in ordinary prizes, 3% in seeds and funds t
     }
   }
 });
+test("rule: B2 board choices have the published return and cannot alter the jackpot draw", () => {
+  const R = globalThis.BL.pokerSlotRules;
+  assert.equal(new Set(R.machines.map(g => g.board.kind)).size, 10);
+  for (const g of R.machines) {
+    const b = g.board;
+    assert.ok(b.choices >= 1 && b.choices <= 3);
+    const bet = g.bets[0], spin = { t:"spin", id:g.id, serial:0, bet };
+    for (const pick of [-1, 1.5, 4096, "0", null]) assert.ok(!slots.parse({ ...spin, pick }));
+    assert.ok(slots.parse({ ...spin, pick:b.start }));
+    for (let pick = 0; pick < 4096; pick++) {
+      assert.equal(!!slots.parse({ ...spin, pick }), pick < b.choices);
+      if (pick >= b.choices) continue;
+      const play = ticket => R.play(g, g.seed, bet, 1, 0, pick, n => n === 1000000 ? ticket : 0);
+      const star = play(910000);
+      assert.equal(star.symbol, 8);
+      assert.equal(star.win, g.seed/100 + Math.floor(bet*2/100));
+      const miss = play(910000 + g.tickets*bet);
+      assert.equal(miss.win, 0);
+      assert.ok(R.length(miss) > 1500);
+      if (!b.strips) assert.ok(miss.value >= 0 && (b.steps || miss.value < b.size));
+      if (b.steps) {
+        const split = Math.ceil(b.steps.length/2), first = pick ? split : 0;
+        const count = pick ? b.steps.length-split : split;
+        assert.ok(count >= 2);
+        assert.equal(miss.level >= split, !pick);
+        for (let i = 0; i < count; i++) {
+          const factor = b.steps.slice(0,first+i+1).reduce((x,y)=>x*y,1);
+          let sum = 0;
+          for (let j = 0; j < factor; j++) {
+            const draws = [809999,0,i,j,0];
+            const r = R.play(g,g.seed,bet,1,0,pick,n=>draws.shift()%n);
+            assert.ok(!r.offer);
+            assert.equal(r.level >= split, j ? !pick : !!pick);
+            if (!j) assert.equal(r.level,first+i);
+            sum += r.win;
+          }
+          assert.equal(sum, factor*bet);
+        }
+      } else if (b.strips) {
+        // Read the actual paying lines off every stop, including the
+        // second and third grids. A wild in the middle cannot pay twice.
+        const n = g.line.length;
+        const payout = (cells,mask=R.lineMask(b,pick,1)) => {
+          let sum = 0;
+          for (let j = 0; j < 3; j++) {
+            if (!(mask>>j&1)) continue;
+            const k = cells[j*n];
+            let matched = k < 8;
+            for (let i = 1; i < n; i++) {
+              const v = cells[R.cell(n, pick, j, i)];
+              if (v !== k && v !== R.WILD) matched = false;
+            }
+            if (matched) sum += R.pay[k]*bet;
+          }
+          return sum;
+        };
+        const extra = b.kind === "free" ? 2 : b.kind === "cascade" ? 1 : 0;
+        let fixed = 0, first = b.kind === "free" ? 125000*8 : 0;
+        for (const [k, weight] of g.lineWeights.entries()) {
+          const end = first + weight*(8-extra);
+          for (const stop of [first, end-1]) {
+            let base = true;
+            const r = R.play(g, g.seed, bet, 1, 0, pick, n => {
+              if (n === 1000000 && base) { base = false; return Math.floor(stop/8); }
+              return n === 8 ? stop%8 : 0;
+            });
+            assert.equal(r.symbol, k);
+            let total = payout(r.cells);
+            if (r.feature && b.kind === "cascade") total += payout(r.next,1);
+            else if (r.feature) total = payout(r.next);
+            assert.equal(total, r.win);
+          }
+          fixed += weight*R.pay[k];
+          first = end;
+        }
+        assert.equal(fixed, 810000);
+        const start = play(0);
+        if (b.kind === "free") {
+          assert.equal(start.cells.filter(k => k === R.BONUS).length, 3);
+          assert.equal(start.win, payout(start.next)+payout(start.last));
+        } else if (b.kind === "cascade") {
+          assert.deepEqual(start.next.slice(n), start.cells.slice(0, 2*n));
+        } else if (b.kind !== "news") {
+          assert.equal(start.cells.filter(k => k === R.WILD).length, 1);
+          assert.equal(start.next.filter(k => k === R.WILD).length, b.kind === "sticky" ? 1 : 3);
+        }
+        assert.equal(payout(miss.cells), 0);
+        assert.ok(!slots.parse({...spin,pick,bet:bet*5}));
+        let previous = 0;
+        for (const lines of [1,2,3]) {
+          const cost = lines*bet, mask = R.lineMask(b,pick,lines);
+          assert.equal(R.count(mask),lines);
+          assert.equal(mask & previous,previous);
+          previous = mask;
+          assert.ok(slots.parse({...spin,pick,bet:cost}));
+          const roll = ticket => R.play(g,g.seed,cost,1,0,pick,n=>n===1000000?ticket:0);
+          const r = roll(0);
+          assert.equal(r.lines,lines);
+          assert.equal(r.pool,g.seed+2*cost);
+          const cascade = b.kind === "cascade", free = b.kind === "free";
+          const final = r.feature && !cascade ? r.next : r.cells;
+          assert.equal(free ? r.nextWins : r.wins, mask);
+          const extraPay = cascade ? payout(r.next,1) : free ? payout(r.last,mask) : 0;
+          assert.equal(r.win,payout(final,mask)+extraPay);
+          assert.equal(r.win,cost+(cascade?bet:free?cost:0));
+          const jackpot = roll(910000+g.tickets*cost-1);
+          assert.equal(jackpot.win,Math.floor((g.seed+2*cost)/100));
+          assert.equal(R.count(jackpot.wins),1);
+          assert.equal(roll(910000+g.tickets*cost).win,0);
+          // All-zero marks match every adjacent pair on the two pairing games.
+          const multiplier = g.id==="rug" ? 20 : g.id==="quantum" ? 26 : 2;
+          assert.equal(roll(810000).win,multiplier*cost);
+        }
+      } else {
+        let total = 0, wins = 0;
+        for (let v = 0; v < b.size; v++) {
+          const r = R.play(g, g.seed, bet, 1, 0, pick, n => n === 1000000 ? 809999 : n === b.size ? v : 0);
+          assert.equal(r.pool, g.seed + 2*bet);
+          assert.equal(r.value, v);
+          assert.equal(r.win, bet*R.award(b, pick, v));
+          if (r.win) wins++;
+          total += r.win;
+        }
+        assert.ok(wins > 1 && wins < b.size);
+        assert.equal(total, b.size*bet, g.id + " " + pick);
+        assert.ok(R.award(b, pick, star.value));
+        assert.equal(R.award(b, pick, miss.value), 0);
+      }
+      assert.ok(!play(809999).baseMs && !play(830000).baseMs);
+      for (const edge of [810000,829999]) {
+        const r = play(edge);
+        assert.equal(r.seals, 7);
+        assert.equal(r.pool, g.seed+2*bet);
+        assert.ok(r.win >= 2*bet);
+        if (globalThis.BL.pokerSlotFeatures.stories[g.id].quick) {
+          assert.equal(r.offer,0);
+          assert.equal(r.win,bet*(2+6*r.opening.award));
+        } else {
+          assert.equal(r.offer,R.length(r)+3500);
+          const final = R.advance(g,r,r.offer-1,()=>0);
+          assert.equal(final.route, Number(r.opening.award>0));
+          assert.equal(final.offer, 0);
+          assert.equal(final.pool, r.pool);
+          assert.equal(final.win, r.win+2*bet*final.finale.award);
+          assert.ok(R.length(final)>2000);
+        }
+      }
+    }
+  }
+});
+
+// Exhaust the draws through the shared feature implementation. Collapse
+// exchangeable misses for independent collections to keep the tree small.
+test("rule: B2 openings and both free routes have the published value even after an upgrade", () => {
+  const F = globalThis.BL.pokerSlotFeatures;
+  const expected = (plan, opening, boost) => {
+    const values = [], need = {};
+    let at, sides;
+    const random = n => {
+      if (at === values.length) { sides = n; throw need; }
+      return values[at++];
+    };
+    const visit = () => {
+      at = 0;
+      try { return F.draw(plan, opening, boost, random, {}).award; }
+      catch (e) { if (e !== need) throw e; }
+      const n = sides;
+      let sum = 0;
+      for (let j = 0; j < (plan.type === "collect" ? 2 : n); j++) {
+        values.push(j);
+        sum += visit()*(plan.type === "collect" && !j ? n-1 : 1);
+        values.pop();
+      }
+      return sum/n;
+    };
+    return visit();
+  };
+  for (const [id, story] of Object.entries(F.stories)) {
+    assert.ok(Math.abs(expected(story.first,true,false)-.5)<1e-10, id);
+    for (const route of [story.left,story.right]) for (const boost of [true,false])
+      assert.ok(Math.abs(expected(route,false,boost)-1)<1e-10, id+" "+route.name);
+  }
+});
+
+test("contract: B2 free round belongs to one seat and pays once across a restart and timeout", async () => {
+  const name = gameName("slots", "aquarium"), bank = rich(1, 2), h = harness({ bank });
+  const a = (await h.player(1, name)).ws, b = (await h.player(2, name)).ws, rail = (await h.watcher(name)).ws;
+  await h.settle();
+  let ticket = true;
+  globalThis.crypto.getRandomValues = a => {
+    a.fill(ticket ? 810000 : 0);
+    ticket = false;
+    return a;
+  };
+  const spin = { t:"spin", id:"moon", serial:0, bet:5, pick:0 };
+  await h.send(a, spin);
+  const first = last(a).rounds.moon, advance = { t:"advance", id:"moon", serial:1 };
+  assert.equal(first.win, 10);
+  assert.equal(last(a).choice, "moon");
+  assert.equal(last(rail).choice, undefined);
+  await h.send(a, advance);
+  h.run(first.duration+100);
+  await h.send(b, advance);
+  await h.send(b, { ...spin, serial:1 });
+  await h.send(a, { ...spin, id:"gas", bet:10 });
+  assert.deepEqual(last(rail).rounds, {moon:first});
+  assert.equal(bank.wallets.get(1).chips, 99995);
+  const restart = harness({ stored:h.stored, now:h.clock.now, bank });
+  const again = (await restart.player(1, name)).ws;
+  await restart.settle();
+  assert.equal(last(again).choice, "moon");
+  restart.run(6000);
+  await restart.settle();
+  const finish = last(again).rounds.moon;
+  assert.equal(finish.serial,2);
+  assert.equal(finish.route,0);
+  assert.equal(finish.pool,first.pool);
+  assert.equal(last(again).chips,100005);
+  await restart.send(again, advance);
+  await restart.send(again, { ...advance, serial:2 });
+  assert.equal(bank.wallets.get(1).chips, 100005);
+  assert.deepEqual(bank.wallets.get(1).play, {});
+
+  // This time the last page closes during the opening, and a restart
+  // discards all timers. Only the storage alarm can return the chips.
+  restart.run(finish.duration);
+  // The harness runs storage alarms separately from the connected ticks.
+  await restart.alarms(0);
+  ticket = true;
+  await restart.send(again, { ...spin, serial:2 });
+  const held = last(again).rounds.moon;
+  assert.ok(held.offer);
+  restart.host.webSocketClose(again, 1000, "", true);
+  assert.equal(restart.alarm.at, held.offer);
+  const empty = harness({ stored:h.stored, now:restart.clock.now, bank });
+  await empty.ready();
+  assert.equal(empty.timers.length, 0);
+  await empty.alarms(held.offer - empty.clock.now - 1);
+  assert.equal(bank.wallets.get(1).chips, 100000);
+  await empty.alarms(1);
+  assert.equal(bank.wallets.get(1).chips, 100010);
+  assert.deepEqual(bank.wallets.get(1).play, {});
+
+  // Rejoin the paid animation after another restart, before the reveal.
+  const replay = harness({ stored:h.stored, now:empty.clock.now+100, bank });
+  const owner = (await replay.player(1, name)).ws;
+  await replay.settle();
+  assert.equal(last(owner).choice, undefined);
+  assert.equal(last(owner).mine, "moon");
+  assert.ok(last(owner).until > replay.clock.now);
+  assert.equal(last(owner).chips, 100010);
+});
+
 // Plays a seat's turn the moment its page hears it is up: calls, or checks.
 const autoplay = (h, sockets) => () => {
   for (const ws of sockets) {
@@ -2919,4 +3203,64 @@ test("nobody buys in to a private room before its rules are chosen, and saving t
   const startAt = g.stateFor(a).setup.tourney.startAt;
   now += 500; g.message(a, { ...rules, private: true }, now);
   assert.deepEqual([g.stateFor(a).setup.private, g.stateFor(a).setup.tourney.startAt], [true, startAt]);
+});
+
+test("rule: B2 regulars change banks, pause in transit and never hit a jackpot", () => {
+  const F = protocol.pokerSlotFloor, R = globalThis.BL.pokerSlotRules;
+  const visited = new Set(), banks = Array.from({ length: F.count }, () => new Set());
+  for (let turn = 0; turn < F.cycle; turn++) {
+    const walk = F.move(turn), guest = turn % F.count;
+    assert.equal(walk.from, F.move(turn - F.count).to);
+    assert.ok(walk.seconds > 10 && walk.seconds * 1000 < F.interval);
+    for (let j = 1; j <= F.count; j++) assert.notEqual(walk.to >> 1, F.move(turn - j).to >> 1, "a free pair, even at wrap");
+    visited.add(walk.to);
+    banks[guest].add(walk.to >> 1);
+    const first = turn * F.interval / F.beatMs + guest;
+    assert.equal(F.pull(first), -1);
+    assert.equal(F.pull(first + 6 * F.count), walk.to);
+  }
+  assert.equal(visited.size, R.machines.length);
+  for (const stops of banks) assert.equal(stops.size, 9, "each guest visits every pair");
+  for (const game of R.machines) {
+    const jackpot = n => 910000 % n;
+    const guest = R.play(game, game.seed, game.bets[0], 1, 0, game.board.start, jackpot, { demo: true });
+    assert.notEqual(guest.symbol, 8);
+    assert.equal(guest.pool, game.seed);
+    assert.equal(R.play(game, game.seed, game.bets[0], 1, 0, game.board.start, jackpot).symbol, 8);
+  }
+});
+
+test("contract: B2 regulars grow only their cabinet once per pull across a restart and the next player can win it", async () => {
+  const F = protocol.pokerSlotFloor, R = globalThis.BL.pokerSlotRules, bank = rich(1);
+  assert.equal(F.host, gameName("slots", "aquarium"));
+  let beat = Math.floor(1.7e12 / F.beatMs);
+  while (F.pull(beat) < 0 || F.pull(beat + F.count) !== F.pull(beat)) beat++;
+  const game = R.machines[F.pull(beat)], id = game.id, bet = game.bets[0];
+  const h = harness({ bank, now: beat * F.beatMs + 1 });
+  const player = (await h.player(1, F.host)).ws, rail = (await h.watcher(F.host)).ws;
+  await h.settle();
+  assert.equal(slots.parse({ t: "guestPull", beat }), null);
+  assert.equal(await h.host.guestPull(beat + 1), false);
+  assert.equal(await h.host.guestPull(beat - 1), false);
+  assert.equal(await h.host.guestPull(beat), true);
+  assert.deepEqual(last(rail).meters, { [id]: game.seed + 2 * bet });
+  assert.deepEqual(last(player).meters, last(rail).meters);
+  assert.deepEqual(last(player).rounds, {});
+  assert.equal(last(player).chips, 100000);
+  const wake = harness({ bank, stored: h.stored, now: h.clock.now });
+  const seat = (await wake.player(1, F.host)).ws;
+  await wake.settle();
+  assert.equal(await wake.host.guestPull(beat), false);
+  wake.run(F.count * F.beatMs);
+  assert.equal(await wake.host.guestPull(beat + F.count), true);
+  assert.equal(last(seat).meters[id], game.seed + 4 * bet);
+  globalThis.crypto.getRandomValues = a => a.fill(910000);
+  await wake.send(seat, { t: "spin", id, bet, serial: 0, pick: game.board.start });
+  const paid = last(seat).rounds[id];
+  assert.equal(paid.before, game.seed + 4 * bet);
+  assert.equal(paid.symbol, 8);
+  assert.equal(paid.win, Math.floor((game.seed + 6 * bet) / 100));
+  assert.equal(paid.pool, game.seed + 6 * bet % 100);
+  assert.equal(last(seat).meters[id], undefined);
+  assert.equal(bank.wallets.get(1).chips, 100000 - bet + paid.win);
 });

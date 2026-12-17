@@ -9,6 +9,8 @@ export const CABINETS = globalThis.BL.arcadeCabinets;
 export { hockey } from "./hockey.js";
 import "../../src/js/poker-service.js";
 export const pokerService=globalThis.BL.pokerService;
+import "../../src/js/poker-slot-floor.js";
+export const pokerSlotFloor=globalThis.BL.pokerSlotFloor;
 import "../../src/js/poker-treasury-layout.js";
 export const TREASURY=globalThis.BL.pokerTreasuryLayout;
 import "../../src/js/hockey-wire.js";

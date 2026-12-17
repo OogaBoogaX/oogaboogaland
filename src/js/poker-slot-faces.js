@@ -25,16 +25,33 @@
     bubble:["orbit","Pop","Inflating","MARKET MANIA",[0,6,4]],
     deep:["pick","Dive","Diving","SALVAGE CREW",[10,2,5],["Trench","Ascent","Reef"]]
   };
+  // Native families only. Resolve all weights and sizes at construction,
+  // including the numerals used on the meter, the game and the win strip.
+  const fonts={
+    moon:'"Arial Black",Impact,system-ui',exit:'"Courier New",monospace',
+    obituary:'Impact,"Arial Black",system-ui',ban:'"Times New Roman",serif',
+    stable:'"Trebuchet MS",system-ui',trust:'"Arial Black",system-ui',
+    rug:'Palatino,Georgia,serif',dev:'Menlo,monospace',
+    farm:'"Rockwell",Georgia,serif',steak:'Georgia,serif',
+    vote:'"Baskerville",Georgia,serif',hq:'"Courier New",monospace',
+    gas:'Impact,"Arial Black",system-ui',toll:'"Andale Mono",monospace',
+    boil:'"Bodoni 72",Georgia,serif',quantum:'"Avenir Next",system-ui',
+    bubble:'"Arial Rounded MT Bold",ui-rounded,system-ui',deep:'"Hoefler Text",Georgia,serif'
+  };
   const meter=new Intl.NumberFormat("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
   const money=new Intl.NumberFormat("en-US"),tau=2*Math.PI;
   const ink="#060920",white="#fff9df",gold="#ffcb52";
-  const mono="900 32px monospace",small="900 26px system-ui",bold="900 40px system-ui";
+  const mono=32,small=26,bold=40;
   const create=({game,theme},art,tile,themes)=>{
     const {id,index,title,line,bets}=game,n=line.length;
     const [base,accent,first,token,extra,tag]=theme;
     const [kind,action,progress,kicker,deck,paths]=designs[id];
     const news=kind==="news",orbit=kind==="orbit",rail=kind==="rail",pick=kind==="pick",
       dial=kind==="dial",diner=kind==="diner",paper=id==="ban" || id==="vote";
+    const family=fonts[id],slant=orbit || diner || dial || news?"italic":"normal";
+    const type=new Map();
+    for(const px of [25,26,30,31,32,34,38,40,42,48,54,69,78,84,85,89,90,91,92,104,106,112,152,156])
+      type.set(px,slant+" 900 "+px+"px "+family);
     const labels=["Falling chart",token,"Gravestone","Newspaper","Bitcoin","Beacon","Banana","Gorilla","Star"];
     const symbols=[-1,index,-1,-1,-1,-1,-1,-1,-1];
     if(deck){
@@ -47,7 +64,7 @@
     const surface={canvas,version:0,rect:[-.608,1.1,1.216,2.1],smooth:true,tessellated:true};
     const rect=(x,y,w,h,color)=>{c.fillStyle=color;c.fillRect(x,y,w,h);};
     const text=(s,x,y,font,color,width=732)=>{
-      c.font=font;c.fillStyle=color;c.textAlign="center";c.fillText(s,x,y,width);
+      c.font=type.get(font);c.fillStyle=color;c.textAlign="center";c.fillText(s,x,y,width);
     };
     const ring=(x,y,r,color,weight=0)=>{
       c.beginPath();c.arc(x,y,r,0,tau);
@@ -65,15 +82,15 @@
     };
     const symbol=(k,x,y,size)=>{
       const left=x-size/2,top=y-size/2;
-      if(!news && (k===7 || symbols[k]>=0)){
-        if(tile(c,art,k===7?index:symbols[k],k!==7,left,top,size))return;
-      }else if(art.ready && art.icons.naturalWidth){
+      if(!news && symbols[k]>=0){
+        if(tile(c,art,symbols[k],true,left,top,size))return;
+      }else if(art.ready && art.icons.width){
         c.drawImage(art.icons,k%3*300,Math.floor(k/3)*300,300,300,left,top,size,size);return;
       }
       text(labels[k],x,y+10,small,white,size);
     };
     const name=title.toUpperCase(),part=first.toUpperCase(),rest=name.slice(first.length+1);
-    const stakes="BET   "+bets.join("   /   ")+"   CHIPS",replay=extra+"   •   RE-SPIN";
+    const stakes=game.board.strips?bets[0]+" CHIPS PER LINE":"BET   "+bets.join("   /   ")+"   CHIPS",replay=extra+"   •   RE-SPIN";
     const routes=paths?.map(p=>p.toUpperCase()+"   /   MATCH "+n);
     const matches=R.pay.map(f=>"MATCH    •    "+f+"×");
     const active=progress.toUpperCase()+"…";
@@ -88,8 +105,8 @@
         tile(c,art,index,false,488,0,280);
         box(22,22,426,46,5,accent);
         text(kicker,235,56,mono,ink,400);
-        text(part,246,161,"900 84px monospace",white,450);
-        text(rest,246,248,"900 85px monospace",accent,450);
+        text(part,246,161,84,white,450);
+        text(rest,246,248,85,accent,450);
       }else if(orbit){
         const sky=c.createRadialGradient(225,30,15,220,60,590);
         sky.addColorStop(0,base);sky.addColorStop(.82,ink);
@@ -97,15 +114,15 @@
         for(let i=0;i<88;i++)ring(i*131%768,i*i*71%319,1+i%3,white);
         portrait(610,157,268);
         text(kicker,235,62,mono,accent,412);
-        text(part,235,164,"italic 1000 106px system-ui",white,446);
-        text(rest,235,268,"italic 1000 112px system-ui",accent,440);
+        text(part,235,164,106,white,446);
+        text(rest,235,268,112,accent,440);
       }else if(diner){
         for(let x=0;x<768;x+=64)rect(x,0,32,306,"#ffffff24");
         box(22,24,724,255,66,"#ddcaa4",gold,8);
         portrait(162,151,210);
         text(kicker,497,87,small,base,400);
-        text(part,497,162,"italic 900 78px Georgia,serif",ink,420);
-        text(rest,497,244,"italic 900 92px Georgia,serif",base,410);
+        text(part,497,162,78,ink,420);
+        text(rest,497,244,92,base,410);
         for(let j=0;j<25;j++)ring(24+30*j,306,7,white);
       }else if(pick){
         rect(0,0,768,312,paper?"#e1c490":ink);
@@ -113,38 +130,44 @@
         tile(c,art,index,false,17,22,278);
         const fg=paper?ink:white;
         text(kicker,524,73,small,paper?base:accent,420);
-        text(part,524,166,"900 91px Georgia,serif",fg,421);
-        text(rest,524,251,"900 89px Georgia,serif",paper?base:gold,420);
+        text(part,524,166,91,fg,421);
+        text(rest,524,251,89,paper?base:gold,420);
         rect(318,273,411,5,base);
       }else{
         rect(0,0,768,302,ink);
         for(let i=0;i<6;i++)ring(384,155,180+i*34,base,3);
         portrait(384,126,205);
         box(26,217,716,86,36,ink,accent,4);
-        text(name,384,281,"italic 1000 69px system-ui",white,661);
+        text(name,384,281,69,white,661);
         text(kicker,139,122,small,accent,240);
         text("✦  B2  ✦",627,122,mono,accent,222);
       }
     };
-    // The orbit and departure boards put the prize below the action.
-    const bottom=orbit || rail,cap=news?383:rail?284:320;
-    const boardY=cap+56+(bottom?0:222),boardH=1184-cap-56-222;
-    const prizeY=bottom?962:cap+56;
+    // All glass shares a fixed title, progressive meter, game and result strip.
+    const cap=news?383:rail?284:320,prizeY=cap+56,boardY=prizeY+222,boardH=1184-boardY;
     const marquee=(round,amount,scale)=>{
       header();
       rect(0,cap,768,56,base);rect(0,cap,768,56,"#05041d73");
-      text(news?"BREAKING NEWS   •   OBITUARY #"+(477+(round?.demo?0:round?.serial||0)):tag,384,cap+40,"900 32px system-ui","#fff");
+      text(news?"BREAKING NEWS   •   OBITUARY #"+(477+(round?.demo?0:round?.serial||0)):tag,384,cap+40,32,"#fff");
       rect(0,prizeY,768,222,news?"#14072f":ink);
       rect(0,prizeY+218,768,4,accent);
       text(rail?"◆   JACKPOT   /   CHIPS   ◆":"✦    P R O G R E S S I V E    J A C K P O T    ✦",384,prizeY+46,mono,rail?accent:gold);
-      const gradient=c.createLinearGradient(0,prizeY+66,0,prizeY+202);
+      const gradient=c.createLinearGradient(0,-68,0,68);
       gradient.addColorStop(0,white);gradient.addColorStop(.48,rail || dial?accent:"#ffef80");
       gradient.addColorStop(.55,rail || dial?accent:"#ffad11");gradient.addColorStop(1,white);
       c.shadowBlur=5*scale;c.shadowColor=rail || dial?base:"#ff6500";
       const amountText=meter.format(amount/100);
-      c.font=rail?"900 152px monospace":"900 156px system-ui";
-      c.strokeStyle="#0b081d";c.lineWidth=9;c.strokeText(amountText,384,prizeY+187,732);
-      text(amountText,384,prizeY+187,c.font,gradient);
+      c.font=type.get(rail?152:156);c.textAlign="center";
+      // Themed numerals can hang well below the baseline. Centre the
+      // painted digits between the label and rule, including the outline.
+      const metrics=c.measureText(amountText);
+      const up=metrics.actualBoundingBoxAscent,down=metrics.actualBoundingBoxDescent;
+      const fit=Math.min(1,136/(up+down));
+      c.save();c.translate(384,prizeY+133);c.scale(1,fit);
+      const baseline=(up-down)/2;
+      c.strokeStyle="#0b081d";c.lineWidth=9;c.strokeText(amountText,0,baseline,724);
+      c.fillStyle=gradient;c.fillText(amountText,0,baseline,724);
+      c.restore();
       c.shadowBlur=0;
       // Keep the bright cabinet trim out of the sign's tonal range.
       rect(0,0,768,cap+56,"#06062329");
@@ -197,7 +220,7 @@
           ring(0,0,radius-9,base,5);ring(0,0,radius-16,accent,2);
           ring(radius*Math.cos(angle+i),radius*Math.sin(angle+i),11,white);
         }
-        if(left && calm)text("?",0,27,"900 90px system-ui",white);
+        if(left && calm)text("?",0,27,90,white);
         else{
           if(left)c.rotate(angle);
           symbol(left?(Math.ceil(left/78)+i*3+round.serial)%9:cells[line[i]],0,0,radius*(dial?1.17:1.31));
@@ -244,14 +267,14 @@
           box(-w/2+7,-h/2+7,w-14,h-14,paper?3:19,hide?base:ink,edge,chosen?8:3);
           if(hide){
             box(-w/2+17,-h/2+17,w-34,h-34,8,null,accent,2);
-            text(chosen?"?":"◆",0,16,"900 54px Georgia,serif",white);
+            text(chosen?"?":"◆",0,16,54,white);
           }else symbol(cells[k],0,0,Math.min(w,h)-34);
           if(!chosen)rect(-w/2+9,-h/2+9,w-18,h-18,"#03061d77");
           c.restore();
         }
       }
     };
-    const reels=(round,age,calm,cells,won)=>{
+    const reels=(round,age,calm,cells,won,activeLines,wins)=>{
       const w=744/n,h=(boardH-24)/3;
       for(let i=0;i<n;i++){
         const x=12+w*i,left=round?remaining(round,i,age):0;
@@ -264,66 +287,108 @@
           const pos=reverse?2-row-steps:row+steps;
           const y=12+h/2+(reverse?(2-row)*h+offset:row*h-offset);
           const k=pos>=0 && pos<3?cells[pos*n+i]:(Math.abs(pos)*7+i*4+round.serial)%9;
+          if(activeLines && (!(activeLines>>row&1) || wins && !(wins>>row&1)))c.globalAlpha=.42;
           if(left && calm)text("—",x+w/2,y+11,bold,white);
           else symbol(k,x+w/2,y,Math.min(w-22,h-10));
+          c.globalAlpha=1;
         }
         c.restore();
         const y=12+Math.floor(line[i]/n)*h;
-        box(x+6,y,w-12,h,diner?24:0,null,won?gold:white,won?10:5);
+        if(activeLines){
+          for(let j=0;j<3;j++)if(activeLines>>j&1){
+            const hit=wins>>j&1;
+            box(x+6,12+j*h,w-12,h,0,null,hit?gold:j===0?"#ff709e":j===1?"#50defe":"#ffdd64",hit?10:5);
+          }
+        }else box(x+6,y,w-12,h,diner?24:0,null,won?gold:white,won?10:5);
         if(diner){
           for(let j=0;j<12;j++)ring(x+5,30+j*(boardH-60)/11,4,white);
           ring(x+7,y+h/2,11,gold);ring(x+w-7,y+h/2,11,gold);
         }
       }
     };
-    let last=-1,shown=null,serial=-1,ready=false,result="",previousPath=-1,wasRolling=false;
-    const paint=(round,age,calm,near,selection=-1)=>{
+    const board=BL.pokerSlotBoards.create(game,c,boardH,base,accent,rect,box,text,ring,symbol);
+    const cut=BL.pokerSlotBonuses.create(game,c,boardH,base,accent,rect,box,text,ring,symbol);
+    const countUp=new Array(25);
+    const rollingLabel=board?board.progress.toUpperCase()+"…":active;
+    let last=-1,shown=null,serial=-1,route=-1,ready=false,result="",previousPath=-1,previousLines=0,wasRolling=false,lastPool=-1;
+    const paint=(round,age,calm,near,selection=-1,lineCount=0,pool=game.seed)=>{
       const duration=round?R.length(round):0,rolling=age<duration;
       // A changed route previews a fresh board, never a different verdict on the last spin.
-      const actual=round?.path??0,path=rolling || selection<0?actual:selection;
-      const preview=path!==actual;
+      const modern=board && (!round || round.pick!==undefined || (!rolling && selection>=0));
+      const actual=modern?round?.pick??game.board.start:round?.path??0;
+      const path=rolling || selection<0?actual:selection;
+      const lines=rolling || round?.offer || !lineCount?round?.lines??1:lineCount;
+      const preview=path!==actual || modern && round && (round.pick===undefined || round.lines && round.lines!==lines);
       const won=!preview && round && !rolling && round.win;
-      const celebrate=won && !calm && round.win>round.bet && age<duration+1100;
-      const frame=rolling?(calm?-2:Math.floor(age/33)):celebrate?-3-Math.floor(age/50):-1;
+      const bonus=modern && !preview && round?.seals===7 && age>=round.baseMs;
+      const ending=round && !preview && !rolling && !calm && age-duration<(won?2050:1550);
+      const celebrate=ending && won && round.win>round.bet && !round.offer;
+      const frame=rolling?(calm && !bonus?-2:Math.floor(age/33)):ending?-3-Math.floor((age-duration)/40):-1;
       const scale=near?1:.25,resize=canvas.width!==768*scale;
-      if(!resize && ready===art.ready && shown===round && serial===round?.serial && last===frame && previousPath===path)return;
+      const amount=rolling?round.before:pool;
+      if(amount===lastPool && !resize && ready===art.ready && shown===round && serial===round?.serial && route===round?.route && last===frame && previousPath===path && previousLines===lines)return;
       if(resize){canvas.width=768*scale;canvas.height=1300*scale;c.scale(scale,scale);}
-      if(resize || ready!==art.ready || shown!==round || rolling!==wasRolling){
-        ready=art.ready;
-        marquee(round,rolling?round.before:round?.pool??game.seed,scale);
+      if(amount!==lastPool || resize || ready!==art.ready || shown!==round || rolling!==wasRolling){
+        ready=art.ready;lastPool=amount;
+        marquee(round,amount,scale);
       }
-      if(round && !round.demo && shown!==round)result=round.symbol===8?"JACKPOT  "+money.format(round.win):
-        round.win===round.bet?"STAKE RETURNED":round.win?"WIN  "+money.format(round.win):"NO WIN";
-      shown=round;serial=round?.serial;last=frame;previousPath=path;wasRolling=rolling;
+      if(round && (shown!==round || serial!==round.serial || route!==round.route)){
+        const prefix=round.symbol===8?"JACKPOT  ":round.seals===7?"BONUS WIN  ":"WIN  ";
+        result=round.win===round.bet?"STAKE RETURNED":round.win?prefix+money.format(round.win):"NO WIN";
+        if(!round.demo && round.win>round.bet && !round.offer){
+          const held=round.seals===7?2*round.bet*(1+(round.route<0?0:round.opening.award)):0;
+          for(let j=0;j<=24;j++)countUp[j]=prefix+money.format(held+Math.floor((round.win-held)*(1-(1-j/24)**3)));
+        }
+      }
+      shown=round;serial=round?.serial;route=round?.route;last=frame;previousPath=path;previousLines=lines;wasRolling=rolling;
       const cells=!round || preview?idle:round.cells;
       c.save();c.translate(0,boardY);c.beginPath();c.rect(0,0,768,boardH);c.clip();
       rect(0,0,768,boardH,diner?base:ink);
       const playing=rolling?round:null;
-      if(orbit || dial)instruments(playing,age,calm,cells,won);
+      if(bonus){
+        c.restore();c.save();c.translate(0,boardY);
+        cut.render(round,age,calm);
+      }else if(modern && !news)board.paint(preview?null:round,age,calm,path,lines);
+      else if(orbit || dial)instruments(playing,age,calm,cells,won);
       else if(rail)tapes(playing,age,calm,cells,won);
       else if(pick)cards(playing,age,calm,cells,won,path);
-      else reels(playing,age,calm,cells,won);
+      else reels(playing,age,calm,cells,won,modern?R.lineMask(game.board,path,lines):0,won?round.wins:0);
+      if(ending && modern && !bonus)board.finish(round,age-duration);
       if(celebrate){
-        const phase=(age-duration)/1100;
+        const phase=(age-duration)/2050;
         c.globalAlpha=1-phase;
         for(let j=0;j<32;j++){
-          const a=j*2.4,r=(80+(j%6)*18)*phase,x=384+Math.sin(a)*r*2,y=boardH/2+Math.cos(a)*r*1.7;
-          if(orbit)ring(x,y,6+8*phase,j%2?accent:gold,3);
-          else rect(x,y,7,rail?20:8,j%2?accent:gold);
+          // Send sparks up the sides, clear of the winning stops and labels.
+          const u=(phase+j*.31)%1,side=22+(1+Math.sin(j*2.4+phase*tau))*21;
+          const x=j%2?side:768-side,y=boardH-43-u*(boardH-133);
+          if(orbit)ring(x,y,5+5*phase,j%3?accent:gold,3);
+          else rect(x-3,y,6,rail?16:8,j%3?accent:gold);
         }
       }
       c.restore();
+      if(bonus && (rolling || round.offer)){surface.version++;return;}
       rect(0,1184,768,116,ink);
-      if(round?.demo)text(rolling?active:won?matches[round.symbol]:stakes,384,1251,bold,won?gold:white);
-      else if(!round || preview)text(stakes,384,1251,bold,white);
+      if(modern && (rolling || preview || !round))board.sealBar(preview?null:round,age);
+      else if(round?.demo && !modern)text(rolling?active:won?matches[round.symbol]:stakes,384,1251,bold,won?gold:white);
+      else if(!round || preview){
+        if(board)text(board.caption,384,1231,bold,white);
+        text(stakes,384,board?1268:1251,board?small:bold,accent);
+      }
       else{
-        text(rolling?(round.correction && age>duration-1200?replay:active):result,384,1231,bold,won?gold:white);
+        const ms=age-duration,banner=celebrate && !round.demo?countUp[Math.min(24,Math.floor(ms/50))]:result;
+        c.save();c.translate(384,1231);
+        if(ending){
+          const u=Math.min(1,ms/420),k=.84+.16*u+.24*Math.sin(Math.PI*u);
+          c.scale(k,k);
+        }
+        text(rolling?(round.correction && age>(round.baseMs || duration)-1200?replay:rollingLabel):banner,0,0,bold,won?gold:white,630);
+        c.restore();
         text(stakes,384,1268,small,accent);
       }
       surface.version++;
     };
     paint(null,0,false,false);
-    return {surface,paint,kind,labels,paths,action,progress};
+    return {surface,paint,kind,family,slant,labels,boardY,boardH,tap:board?.tap,action:board?.action??action,progress:board?.progress??progress};
   };
   BL.pokerSlotFaces={create};
 })();

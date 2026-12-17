@@ -38,7 +38,7 @@
 // handed back (`ran(job, result, now)`) and the game saved before the next. One that fails is run again, at the next message
 // or RETRY_MS on; an account's record of work left undone is offered back to the game by the alarm (`owes`).
 import { DurableObject } from "cloudflare:workers";
-import { CLOSE_KICK, CLOSE_PROTOCOL, pokerSuites, inspectReporter, playerFromHeaders, takeToken } from "./protocol.js";
+import { CLOSE_KICK, CLOSE_PROTOCOL, pokerSuites, pokerSlotFloor, inspectReporter, playerFromHeaders, takeToken } from "./protocol.js";
 import { kindOf } from "./games.js";
 import { mayHost } from "./poker-hosting.js";
 import "../../src/js/game-wire.js";
@@ -544,6 +544,16 @@ export class GameHost extends DurableObject {
     const view=this.suiteView();
     this.tellSuite();
     return {ok,...view};
+  }
+
+  // Only the aquarium Room calls this. Never accept a meter amount or
+  // cabinet from a page. Checkpoint before telling players and the rail.
+  async guestPull(beat) {
+    const now=Date.now();
+    if(!this.bind(pokerSlotFloor.host) || !this.game.guestPull(beat,now))return false;
+    if(!await this.save(now))return false;
+    this.broadcastState(Date.now());
+    return true;
   }
 
   // Called by the Worker for the lobby (game-summaries.js): the game's short public summary, or null.

@@ -3,7 +3,7 @@
 (()=>{
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene,L=BL.pokerGalleryLifts;
-  const schedule=BL.pokerService,floor=L.lower,pi=Math.PI,trip=schedule.period*.001;
+  const F=BL.pokerSlotFloor,schedule=BL.pokerService,floor=L.lower,pi=Math.PI,trip=schedule.period*.001;
   const up=schedule.up*.001,transfer=16,ramp=.65;
   const mix=(a,b,k)=>a+(b-a)*k;
   const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
@@ -36,18 +36,26 @@
     }
     return M.merge(...bits);
   };
-  // Each guest has two favourite stools, with the walking aid parked
-  // between them. The drinks come from the other side of the chair.
+  // Park the aid on the inside of a pair. Drinks arrive from outside.
   const cast=[
-    [8,"Pearl","#8647a0","#f3efe6","#b58057",true],
-    [1,"Roy","#294366","#c0c6cc","#db9966",false],
-    [2,"Mabel","#007d77","#ded5c0","#8a563d",false],
-    [3,"Hal","#7d3836","#d3d4d7","#bc8352",true],
-    [5,"Vera","#a33960","#f6dfca","#e8b889",true],
-    [4,"Sol","#376653","#b2b4ba","#70442f",false]
+    ["Pearl","#8647a0","#f3efe6","#b58057",true],
+    ["Roy","#294366","#c0c6cc","#db9966",false],
+    ["Mabel","#007d77","#ded5c0","#8a563d",false],
+    ["Hal","#7d3836","#d3d4d7","#bc8352",true],
+    ["Vera","#a33960","#f6dfca","#e8b889",true],
+    ["Sol","#376653","#b2b4ba","#70442f",false]
   ];
-  const makeGuest=(basement,index)=>{
-    const [bank,name,color,hair,skin,walker]=cast[index],lady=index%2===0;
+  const makeChair=(m,i)=>{
+    const side=i%2?1:-1,cells=new Uint8Array(3*m.game.line.length);
+    const approach=m.place.point(side*1.55,4.75);
+    const aisle=m.place.cs>.9?{x:approach.x,z:-22}:{x:m.place.sn>0?-23.4:11.4,z:approach.z};
+    return {m,seat:m.seat,park:m.place.point(-side*.86,1.55),
+      back:m.seat.node.position.z,rest:m.place.stool.z,approach,aisle,
+      stop:m.place.point(side*1.55,1.96),
+      demo:{cells,next:new Uint8Array(cells.length),last:new Uint8Array(cells.length),opening:{},finale:{},delay:0,serial:-1,age:0,bet:1,win:0,symbol:-1,demo:true}};
+  };
+  const makeGuest=(basement,index,chairs)=>{
+    const [name,color,hair,skin,walker]=cast[index],lady=index%2===0;
     const outfit=lady?{style:"dress",main:color,shoes:rubber,pearls:true,hair:index===2?"down":"up",shine:"#c58494"}:
       {style:"suit",main:color,low:"#343246",tie:brass,lapel:"#525364"};
     const traits=BL.pokerCrowdModels.cavemanTraits("slot-"+index,name,outfit,
@@ -65,15 +73,7 @@
         v.fill(-1,7,6,7,-1,6,k.color(color));v.fill(-1,7,6,6,7,8,rim);
       }
     };
-    const chairs=[0,1].map(i=>{
-      const m=basement.slots[2*bank+i],side=i?1:-1;
-      const cells=new Uint8Array(3*m.game.line.length);
-      return {m,seat:m.seat,park:m.place.point(-side*(walker?.88:.56),1.55),
-        back:m.seat.node.position.z,rest:m.place.stool.z,
-        stop:m.place.point(side*1.55,1.96),approach:m.place.point(side*1.78,5.1),
-        demo:{cells,serial:-1,age:0,bet:1,win:0,symbol:-1,demo:true}};
-    });
-    const g=BL.pokerCrowd.barGuest(basement,chairs[0].seat,traits);
+    const g=BL.pokerCrowd.barGuest(basement,chairs[F.move(index).to].seat,traits);
     let seed=0;
     g.seed=spin=>{seed=Math.imul(spin+47,2654435761)^Math.imul(index+3,1597334677);};
     g.draw=n=>{
@@ -98,40 +98,42 @@
     chair.m.place.stool.z=chair.rest-delta;
     return delta;
   };
-  // Stagger the changes of seat until the last glass is back on the tray.
-  const chairIndex=(idx,round)=>(round+idx-Math.floor(idx/2))&1;
-  const poseGuest=(g,seconds,calm,own,taken)=>{
+  // Walk out beside the stool, round the end of the pair and through
+  // the clear inner aisles. Walk time follows distance, including turns.
+  const poseGuest=(g,seconds,calm,own,taken,walks,ms)=>{
     const idx=g.index,p=g.parts,root=g.root;
-    const tick=seconds+trip-118-(idx%2)*10,round=Math.floor(tick/trip);
-    const walk=tick-round*trip,b=chairIndex(idx,round);
-    const to=g.chairs[b],from=g.chairs[1-b],walking=walk<7 && !calm;
-    from.m.demo=to.m.demo=null;
-    const busy=own===to.seat || taken(to.seat);
-    const show=!busy && !(walking && (own===from.seat || taken(from.seat)));
+    const move=F.moveOf(Math.floor(ms/F.interval),idx),plan=F.move(move);
+    const walk=Math.max(0,seconds-move*F.interval*.001),remaining=plan.seconds-walk;
+    const to=g.chairs[plan.to],from=g.chairs[plan.from],walking=remaining>0;
+    const spin=Math.floor((ms/F.beatMs-idx)/F.count)*F.count+idx;
+    const age=(ms-spin*F.beatMs)*.001;
+    const show=!(remaining<1.8 && (own===to.seat || taken(to.seat)) ||
+      walk<1.8 && (own===from.seat || taken(from.seat)));
     root.visible=g.aid.visible=show;
     g.spot=to.seat;
-    if(!show){scoot(from,0);scoot(to,0);return;}
-    const a=from.seat,d=to.seat;
-    const k=walking?ease((walk-.65)/5.7):1;
-    const stand=walking?ease(walk/.85)-ease((walk-6.15)/.85):0;
-    const step=stand*Math.sin(7.3*walk),sit=stand<.48;
+    if(!show){g.skipSpin=spin;return;}
+    const stand=ease(walk/1.1)*ease(remaining/1.1);
+    const sit=stand<.48,leg=walks[(move%F.cycle+F.cycle)%F.cycle];
+    if(walking)follow(leg,Math.max(leg.start,walk));
+    const step=walking && !calm?stride.speed*Math.sin(4.9*(walk-1.1)):0;
     if(g.sitting!==sit){BL.pokerModels.spectatorLegs(p,sit);g.sitting=sit;}
     if(!sit){p.legR.rotation.x=.28*step;p.legL.rotation.x=-.28*step;}
     if(p.skirt)p.skirt.rotation.x=-.8*(1-stand);
-    const yaw=turn(turn(a.yaw,d.yaw,k),Math.atan2(d.x-a.x,d.z-a.z),stand);
-    const exit=scoot(from,walking?1-ease(walk/.68):0);
-    const enter=scoot(to,walking?ease((walk-6.32)/.68):1);
-    const x=mix(a.x,d.x,k)-exit*from.m.place.sn-enter*to.m.place.sn;
-    const z=mix(a.z,d.z,k)-exit*from.m.place.cs-enter*to.m.place.cs;
+    const yaw=walking?stride.face:to.seat.yaw;
+    const exit=walk<.9?scoot(from,1-ease(walk/.9)):0;
+    const enter=remaining<.9?scoot(to,1-ease(remaining/.9)):0;
+    const x=(walking?stride.x:to.seat.x)-exit*from.m.place.sn-enter*to.m.place.sn;
+    const z=(walking?stride.z:to.seat.z)-exit*from.m.place.cs-enter*to.m.place.cs;
+    const park=walk<plan.seconds*.5?from.park:to.park;
     root.position.x=x;root.position.z=z;root.rotation.y=yaw;
     root.position.y=floor+mix(g.seatedY,g.baseY,stand)+.024*Math.abs(step);
     const aid=g.aid,side=g.walker?0:-.31,reach=g.walker?.52:.32;
-    aid.position.x=mix(mix(from.park.x,to.park.x,k),x+Math.cos(yaw)*side+Math.sin(yaw)*reach,stand);
-    aid.position.z=mix(mix(from.park.z,to.park.z,k),z-Math.sin(yaw)*side+Math.cos(yaw)*reach,stand);
+    aid.position.x=mix(park.x,x+Math.cos(yaw)*side+Math.sin(yaw)*reach,stand);
+    aid.position.z=mix(park.z,z-Math.sin(yaw)*side+Math.cos(yaw)*reach,stand);
     aid.position.y=floor+(g.walker?0:.046*Math.max(0,step));
     aid.rotation.y=yaw;aid.rotation.x=g.walker?0:.11*step;
-    const period=8+idx,clock=seconds+idx*3.7,spin=Math.floor(clock/period),age=clock-spin*period;
-    const tap=calm || walking?0:Math.max(0,1-Math.min(age,period-age)*3);
+    const playing=remaining<.25 && g.skipSpin!==spin && F.pull(spin)===plan.to;
+    const tap=playing && !calm?Math.max(0,1-age*3):0;
     p.head.rotation.z=0;
     p.head.rotation.x=-.22+.36*stand+.11*tap;
     p.head.rotation.y=calm?0:.11*Math.sin(seconds*.88+idx);
@@ -139,19 +141,23 @@
     p.armL.rotation.x=mix(-1.49+.27*tap,g.walker?-1.07:-.23+.21*step,stand);
     p.armR.rotation.x=mix(-.62,-1.07,stand);
     g.remote.visible=!walking;
-    if(!walking && walk>7+age){
+    if(playing){
       const demo=to.demo,game=to.m.game,R=BL.pokerSlotRules;
       if(demo.serial!==spin){
         g.seed(spin);
-        demo.serial=spin;
-        demo.path=g.draw(game.paths.length);
-        demo.symbol=R.demo(game,demo.path,g.draw,demo.cells);
-        demo.win=demo.symbol<0?0:R.pay[demo.symbol];
-        demo.correction=g.draw(8)===0;
+        R.play(game,game.seed,game.bets[0],spin,0,game.board.start,g.draw,demo);
+        demo.offer=demo.delay=0;
       }
-      demo.age=age*1000;to.m.demo=demo;
+      // Give the longest two-part animation time to finish and cheer
+      // before the next 15-second start, without adding a second pull.
+      demo.age=age*(demo.seals===7?1650:1000)-demo.delay;
+      if(demo.seals===7 && !BL.pokerSlotFeatures.stories[game.id].quick && demo.route<0 && demo.age>=demo.duration){
+        demo.delay=demo.duration;demo.age-=demo.delay;
+        BL.pokerSlotFeatures.advance(game,demo,0,g.draw,demo);
+      }
+      to.m.demo=demo;
       // Lift both fists clear of the head. A held drink overrides the right arm below.
-      const beat=age-BL.pokerSlotRules.length(demo)*.001;
+      const beat=demo.age*.001-BL.pokerSlotRules.length(demo)*.001;
       if(!calm && demo.win>demo.bet && beat>0 && beat<2.15){
         const cheer=ease(beat/.28)*(1-ease((beat-1.54)/.61));
         const wave=Math.sin(beat*(idx%2?10:7));
@@ -201,19 +207,29 @@
   // Approach from behind on the side opposite the walker, stop beside
   // the stool, then walk the same swept path back for the empties.
   const route=(guests,round)=>{
-    // North then one side wall. Two visits per side cover both chair layouts.
-    const east=round<2,lane=east?11.4:-23.4;
-    const patrons=(east?[1,0,2,3]:[1,0,4,5]).map(i=>guests[i]);
-    const chairs=patrons.map(g=>g.chairs[chairIndex(g.index,round)]);
-    const aisle=chairs.map((q,i)=>i<2?{x:q.approach.x,z:-22}:{x:lane,z:q.approach.z});
-    const paths=[],legs=[],take=[],give=[];
+    // Two patrons may change seats during a service trip. Visit the
+    // other four and retrace the same path to collect their glasses.
+    const patrons=[],chairs=[],aisle=[],paths=[],legs=[],take=[],give=[];
     let distance=0;
-    for(let i=0;i<chairs.length;i++){
-      const prev=chairs[i-1],q=chairs[i];
-      const points=prev?[prev.stop,prev.approach,aisle[i-1]]:
-        [fork,{x:21,z:-22}];
-      if(i===2)points.push({x:lane,z:-22});
-      const path=curve([...points,aisle[i],q.approach,q.stop]);
+    for(let j=2;j<6;j++){
+      const g=guests[(2*round+j)%F.count];
+      patrons.push(g);
+    }
+    const entry={x:21,z:-22},corner={x:11.4,z:-22};
+    for(let i=0;i<4;i++){
+      const prev=chairs[i-1],origin=prev?prev.aisle:corner;
+      let nearest=i,best=Infinity;
+      for(let j=i;j<4;j++){
+        const g=patrons[j],q=g.chairs[F.move(F.moveOf(2*round,g.index)).to];
+        const d=Math.hypot(origin.x-q.aisle.x,origin.z-q.aisle.z);
+        if(d<best){nearest=j;best=d;}
+      }
+      const g=patrons[nearest];
+      patrons[nearest]=patrons[i];patrons[i]=g;
+      const q=g.chairs[F.move(F.moveOf(2*round,g.index)).to];
+      chairs.push(q);aisle.push(q.aisle);
+      const points=prev?[prev.stop,prev.approach,prev.aisle]:[fork,entry,corner];
+      const path=curve([...points,q.aisle,q.approach,q.stop]);
       paths.push(path);distance+=path.length;
     }
     const last=chairs[3],rest=curve([last.stop,last.approach,aisle[3]]);
@@ -349,7 +365,12 @@
     return t<5?a:b;
   };
   const create=(basement,lifts,taken,beam,aquarium)=>{
-    const landing=lifts.root,guests=cast.map((_,i)=>makeGuest(basement,i));
+    const landing=lifts.root,chairs=basement.slots.map(makeChair);
+    const guests=cast.map((_,i)=>makeGuest(basement,i,chairs));
+    const walks=Array.from({length:F.cycle},(_,i)=>{
+      const plan=F.move(i);
+      return leg(curve(plan.path),1.1,plan.seconds-2.2,chairs[plan.from].seat.yaw,chairs[plan.to].seat.yaw);
+    });
     const server=BL.agent.create({groundAt:()=>0,x:fork.x,z:fork.z,managed:true,form:"ape",scale:1});
     const waiter={agent:server,root:server.root,parts:server.parts,type:"waiter"};
     BL.pokerCrowd.dressStaff(waiter,true);
@@ -359,22 +380,27 @@
       S.addChild(landing,glass);return glass;
     });
     aquarium.glasses=glasses;
-    const trips=Array.from({length:4},(_,i)=>route(guests,i));
+    const trips=Array.from({length:F.cycle/2},(_,i)=>route(guests,i));
     const down=[crossing(0,false),crossing(1,false)],back=[crossing(0,true),crossing(1,true)];
     const bar=BL.pokerModels.FURNITURE.find(f=>f.kind==="bar"),paths=barRoutes(bar);
     const lip=BL.pokerTerrace.counterZ(bar.z)+mat.offset,arrive=up+transfer+27,leave=trip-27;
     const collect=leg(paths.incoming,up+transfer,27,0,pi),deliver=leg(paths.outgoing,leave,27,pi,pi,true);
     let clock=-1;
-    const update=(dt,seconds,calm,own)=>{
+    const update=(dt,ms,calm,own)=>{
+      const seconds=ms*.001;
       // Absorb small network clock corrections without reversing the
       // stride. A resumed tab rejoins the route at the current stop.
       clock=Math.abs(seconds-clock)>1?seconds:clock+dt+Math.max(-.12*dt,Math.min(.12*dt,seconds-clock-dt));
       const round=Math.floor(clock/trip),t=clock-round*trip,run=trips[round%trips.length];
+      for(let i=0;i<chairs.length;i++){
+        chairs[i].m.demo=null;
+        scoot(chairs[i],0);
+      }
       for(let i=0;i<guests.length;i++){
         const g=guests[i];
         g.parts.armR.quaternion=null;
         g.parts.forearmR.rotation.x=0;
-        poseGuest(g,seconds,calm,own,taken);
+        poseGuest(g,clock,calm,own,taken,walks,ms);
       }
       aquarium.time=t-arrive;
       const serving=t>=transfer && t<up,loading=t>=arrive && t<leave;
@@ -403,7 +429,9 @@
       for(let i=0;i<glasses.length;i++){
         const glass=waiter.drinks[i],take=run.take[i],give=run.give[i];
         if(serving){
-          handoff(run.patrons[i],glass,glasses[i],t,take,give,round,calm);
+          const guest=run.patrons[i];
+          handoff(guest,glass,glasses[i],t,take,give,round,calm);
+          if(guest.skip===round)continue;
           reach=Math.max(reach,ease(1-Math.min(Math.abs(t-take-1),Math.abs(t-give-1))));
         }else if(loading){
           reach=Math.max(reach,atBar(glass,glasses[i],i,t-arrive,lip));
@@ -412,9 +440,11 @@
           BL.pokerTerrace.fillGlass(glass,t<transfer || t>=leave?1:0);
         }
       }
-      if(!calm)parts.armL.rotation.x-=1.15*reach;
+      // The gait eases from the last frame's pose. Set the reach
+      // relative to the chest so it can't build up above the tray.
+      if(!calm && reach>0)parts.armL.rotation.x=-server.chest.rotation.x-1.15*reach;
     };
-    return {update,liveGeometry:set=>server.liveGeometry(set),dispose:()=>server.dispose()};
+    return {update,server,liveGeometry:set=>server.liveGeometry(set),dispose:()=>server.dispose()};
   };
   BL.pokerSlotGuests={create};
 })();

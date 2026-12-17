@@ -32,7 +32,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import {
-  rollers, pokerSuites, pokerService, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
+  rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
   NPC_FRAME_MAX, NPC_HZ, PROP_MAGIC, PROP_FEATURE, PROP_FRAME_MAX, PROP_HZ, POSE_SAVE_MS, OUTSIDE, HP_HZ, VOICE_TRACK, CHAT_HZ, CHAT_BURST, CHAT_BUCKET_KEEP, CHAT_RETRY_KEEP, CHAT_FEATURE,
   DOOR_ZONE, DOOR_ROOM, DOOR_GRANT_MS, DOOR_TRANSIT_MS, DOOR_PASS_MS, DOOR_HZ, DOOR_BURST, ROOM_LOCK_FEATURE, PIN_PASS_MS, PIN_TRIES, PIN_WAIT_MS, CONTROL_FRAMES, CONTROL_HZ, CONTROL_BURST, SHOT_HZ, SHOT_BURST, SWING_HZ, SWING_BURST, REACT_FEATURE, HAND_EMOJI_FEATURE, REACT_HZ, REACT_BURST,
   GHOST_MAGIC, inGhostArena, watchesGhost, DANCE_FEATURE,
@@ -294,6 +294,7 @@ export class Room extends DurableObject {
     this.hostId = electHost(this.players.values(), 0, (p) => this.npcEligible(p));
     this.followers = npcFollowers(this.players.values(), this.hostId, (p) => this.npcEligible(p));
     this.inspect.woke(this.players.size);
+    if(this.aquarium)this.scheduleSlotPull();
   }
 
   record(ws, a) {
@@ -441,6 +442,31 @@ export class Room extends DurableObject {
   denOccupied() {
     for (const p of this.players.values()) if (p.zone === "emberden" || p.zone === "emberden-aquarium" || p.zone === "ember-den" || typeof p.zone === "string" && p.zone.startsWith("emberden.")) return true;
     return false;
+  }
+
+  // Only this Room sees the live B2 bodies. One shared timer while
+  // occupied, no player ids, coordinates or client pull messages sent.
+  scheduleSlotPull(beat) {
+    if(this.slotTimer || !this.env.GAMES)return;
+    const now=Date.now(),F=pokerSlotFloor;
+    const index=beat===undefined?-1:F.pull(beat);
+    const seat=index<0?null:F.seats[index].chair;
+    let live=false,blocked=false;
+    for(const p of this.players.values()){
+      if(!p.body || p.held || p.suite || p.zone!=="emberden-aquarium" || !F.downstairs(p.y))continue;
+      live=true;
+      if(seat && Math.abs(p.y+27.6)<1 && (p.x-seat.x)**2+(p.z-seat.z)**2<.45**2)blocked=true;
+    }
+    if(!live)return;
+    const next=Math.floor(now/F.beatMs)+1;
+    this.slotTimer=setTimeout(()=>{
+      this.slotTimer=0;
+      this.scheduleSlotPull(next);
+    },next*F.beatMs-now);
+    if(seat && !blocked && beat===next-1){
+      const games=this.env.GAMES;
+      this.background(games.get(games.idFromName(F.host)).guestPull(beat));
+    }
   }
 
   deckGuest(id) {
@@ -1364,6 +1390,7 @@ export class Room extends DurableObject {
     this.sockets.set(server, p);
     if (this.inspect.on) this.inspect.event("resume", p, { away });
     this.welcome(p, true);
+    if(this.aquarium)this.scheduleSlotPull();
     if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.changed(this, p);
     if (!this.copy) {
       this.rearrive(p);
@@ -1511,6 +1538,7 @@ export class Room extends DurableObject {
     } else if (msg.t === "pose") {
       if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)) return;
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
+      if(this.aquarium && !this.slotTimer && pokerSlotFloor.downstairs(p.y))this.scheduleSlotPull();
       if(p.exhibit && !this.exhibitInReach(p,p.exhibit.index)) this.finishExhibit(p);
       if (msg.g && p.body && p.body.startsWith("gorilla:")) { p.g = msg.g; p.gx = msg.gx || null; }
       // Only an Ooga wears a jetpack or holds a weapon; a pose without one says it has none.
@@ -1728,6 +1756,7 @@ export class Room extends DurableObject {
       if (!p.body) this.leaveStudio(p);
       const body={ t: "body", id: p.id, name: p.body };
       if(this.aquarium){
+        this.scheduleSlotPull();
         for(const q of this.players.values())if(pokerSuites.together(p,q))this.send(q.ws,body);
       }else this.broadcast(body);
       if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.changed(this, p);

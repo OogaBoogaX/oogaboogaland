@@ -43652,23 +43652,215 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
   })()`);
   record("Ember Den: both whale windows offer chairs and sofas with a clear view and a return to the same deck",
     seats.every((s,i)=>s.seat===(i<2?"Ocean chair":"Whale gallery sofa") && s.deck && s.range>.05 && s.stood),JSON.stringify(seats));
+  // Regression: the result strip cut through Deep Liquidity's last stop.
+  // Measure the actual drawing commands, including transformed wheels and dice.
+  const stops=await b.evaluate(`(()=>{
+    const slots=BL.scenes.poker.debug.poker.terrace.root.children.find(n=>n.quantum).slots;
+    const c=document.createElement("canvas").getContext("2d"),skip=()=>{},outside=[];
+    const R=BL.pokerSlotRules,F=BL.pokerSlotFeatures;
+    let checked=0,stages=0;
+    for(const {game,display} of slots){
+      const {board}=game,H=display.boardH;
+      // Sweep both routes of the actual seal bonus. Follow the corners of
+      // moving artwork through rotation and the cabinet's vertical scale.
+      const symbol=(k,x,y,size)=>{
+        const m=c.getTransform(),p=m.transformPoint({x,y});
+        const dx=size*(Math.abs(m.a)+Math.abs(m.c))/2,dy=size*(Math.abs(m.b)+Math.abs(m.d))/2;
+        if(p.x-dx<11 || p.x+dx>757 || p.y-dy<65*H/592 || p.y+dy>512*H/592)
+          outside.push([game.id,k,p.x,p.y,dx,dy]);
+      };
+      const bonus=BL.pokerSlotBonuses.create(game,c,H,"black","white",skip,skip,skip,skip,symbol);
+      const sweep=r=>{
+        const beat=F.beat(game.id);
+        for(let ms=r.baseMs;ms<r.duration;ms+=beat/8)bonus.render(r,ms,false);
+        bonus.render(r,r.duration,true);
+        stages++;
+      };
+      for(const hit of [0,1]){
+        let first=true;
+        const opening=R.play(game,game.seed,game.bets[2],1,0,board.start,()=>{
+          if(first){first=false;return 810000;}
+          return hit;
+        });
+        sweep(opening);
+        if(opening.offer)sweep(R.advance(game,opening,opening.offer,()=>1));
+      }
+      if(board.strips)continue;
+      const ring=(x,y,r,color,stroke=0)=>{
+        const transform=c.getTransform(),p=transform.transformPoint({x,y});
+        const radius=(r+stroke/2)*Math.hypot(transform.a,transform.b);
+        if(p.x<radius || p.x+radius>768 || p.y<radius || p.y+radius>H)outside.push([game.id,p.x,p.y,radius]);
+        checked++;
+      };
+      // The pair pulse once stayed upright while the dice tilted. Compare
+      // each result outline to the inner rim drawn on that die at rest.
+      const rims=[];
+      const box=(x,y,w,h,r,fill)=>{
+        if(board.kind==="dice" && !fill)rims.push(c.getTransform().toString());
+      };
+      const face=BL.pokerSlotBoards.create(game,c,H,"black","white",skip,box,skip,ring,skip);
+      for(const last of [false,true]){
+        const round=BL.pokerSlotRules.play(game,game.seed,game.bets[0],1,0,board.start,()=>0);
+        if(board.steps)round.level=last?board.steps.length-1:0;
+        else round.value=last?board.size-1:0;
+        if(board.kind==="dice" && last)round.pick=2;
+        for(const t of [0,.5,1]){
+          rims.length=0;
+          face.paint(round,t*round.duration,false,round.pick,1);
+        }
+        face.finish(round,775);
+        if(board.kind==="dice" && round.pick===2 &&
+            (rims.length!==4 || rims[0]!==rims[2] || rims[1]!==rims[3]))outside.push([game.id,rims]);
+      }
+    }
+    return {checked,stages,outside};
+  })()`);
+  record("Ember Den: bonus artwork, moving markers and result outlines stay on the glass",
+    stops.checked>0 && stops.stages===60 && !stops.outside.length,JSON.stringify(stops));
+  // Regression: adding the reach to the last frame's arm swing sent the
+  // waiter's fist over his head. Follow the drawn hand through a whole run.
+  const service=await b.evaluate(`(()=>{
+    const {slotGuests,terrace}=BL.scenes.poker.debug.poker,agent=slotGuests.server;
+    const glasses=terrace.barService.aquarium.glasses,hand=[];
+    let highest=-Infinity,served=0,returned=0,previous=0;
+    try{
+      for(let frame=16*30;frame<124*30;frame++){
+        slotGuests.update(1/30,frame*1000/30,false,null);
+        BL.scene.updateWorld(agent.root,agent.root.parent.world);
+        agent.grip("armL",hand);
+        highest=Math.max(highest,hand[1]-agent.drawn("armL").world[13]);
+        const count=glasses.filter(g=>g.visible).length;
+        if(count>previous)served++;
+        if(count<previous)returned++;
+        previous=count;
+      }
+      return {highest,served,returned};
+    }finally{slotGuests.update(0,BL.net.serverNow(),false,null);}
+  })()`);
+  record("Ember Den: the waiter's free hand stays below his shoulder serving four drinks and gathering the empties",
+    service.served===4 && service.returned===4 && service.highest<0,JSON.stringify(service));
   // Regression: after a regular yielded a side stool, its back covered the
   // visitor's approach and both sideways exits. Leave must reach clear floor.
   const stool=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,a=d.pilot.player;
     const m=BL.pokerSlotMachine.places.filter(m=>Math.abs(m.sn)>.9).reduce((a,b)=>a.stool.z<b.stool.z?a:b);
     const start=m.point(0,2.49),tucked=m.stool.z;
+    const key="ooga-poker-total",saved=localStorage.getItem(key),balance=d.poker.session.chips;
+    d.poker.session.chips=100000;
     d.pilot.navigate({position:start,yaw:m.yaw,pitch:0,dist:3});
     __ooga.advance(.16,.04);
     d.pilot.action();__ooga.advance(.2,.04);
     const dialog=document.getElementById("den-news"),sat=dialog.open && a.camp.seat?.place?.slot===m.game,moved=m.stool.z>tucked;
-    dialog.querySelector(".news-keys > button:last-child").click();
-    __ooga.advance(.2,.04);
-    const {x,z}=a.root.position;
-    return {sat,moved,stood:!dialog.open && !a.camp.seat,clear:BL.pokerBasement.clear(x,z,x,z,start.y,a.bodyRadius)};
+    // Let a remote take this exact seat while the accepted play is on
+    // the glass. Both arms must press on the same beat, then release.
+    const seat=a.camp.seat.place,old=Date.now,now=old(),calm=d.poker.calm;
+    const peer={id:9907,login:"slot-peer",display:"Slot peer",body:a.traits.name==="w-s-bitcoin"?"NickDaGreek":"w-s-bitcoin",
+      zone:BL.net.state.zone,poseZone:BL.net.state.zone,x:seat.x,z:seat.z,y:seat.floor,yaw:seat.yaw,jet:0,weapon:0,rest:0};
+    try{
+      d.poker.calm=false;
+      Date.now=()=>now;
+      dialog.querySelector(".news-keys button[autofocus]").click();
+      Date.now=()=>now+430;
+      __ooga.advance(.08,.04);
+      const spun=dialog.hasAttribute("data-spinning");
+      const local=spun && !!a.slotPress && !!a.parts.armR.quaternion;
+      dialog.querySelector(".news-keys > button:last-child").click();
+      __ooga.advance(.2,.04);
+      const {x,z}=a.root.position;
+      BL.net.remotes.set(peer.id,peer);__ooga.advance(.12,.04);
+      const other=BL.remotePlayers.body(peer.id);
+      peer.y=seat.floor+seat.top+(other.parts.shinR?.08:BL.pokerModels.SIT_HIP)*other.traits.height-other.baseY;
+      __ooga.advance(.32,.04);
+      const remote=other.root.visible && !!other.slotPress && !!other.parts.armR.quaternion;
+      Date.now=()=>now+1200;__ooga.advance(.08,.04);
+      return {sat,moved,stood:!dialog.open && !a.camp.seat,clear:BL.pokerBasement.clear(x,z,x,z,start.y,a.bodyRadius),
+        spun,local,remote,released:!a.slotPress && !other.slotPress && !other.parts.armR.quaternion};
+    }finally{
+      Date.now=old;d.poker.calm=calm;BL.net.remotes.delete(peer.id);
+      d.poker.session.chips=balance;
+      if(saved===null)localStorage.removeItem(key);else localStorage.setItem(key,saved);
+    }
   })()`);
   record("Ember Den: leave a regular's stool after taking it from close behind",
     stool.sat && stool.moved && stool.stood && stool.clear,JSON.stringify(stool));
+  record("Ember Den: a spin moves the seated hand for the player and the observer, then releases both",
+    stool.local && stool.remote && stool.released,JSON.stringify(stool));
+  // Exercise a real pointer drag on the visible knob. A short tug
+  // springs back without spending, a complete stroke buys all three lines.
+  const grip=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.quantum);
+    const m=root.slots.find(t=>t.game.id==="obituary"),dialog=document.getElementById("den-news");
+    const now=Date.now,clock=now()+30000;
+    window.__gripSave={now,balance:d.poker.session.chips,saved:localStorage.getItem("ooga-poker-total")};
+    Date.now=()=>clock;
+    d.poker.session.chips=100000;
+    d.pilot.navigate({position:m.place.point(0,2.49),yaw:m.place.yaw,pitch:0,dist:3});
+    __ooga.advance(.3,.04);d.pilot.action();__ooga.advance(.3,.04);
+    dialog.querySelector(".news-keys div button:last-child").click();
+    const w=m.lever.world,h=BL.pokerSlotMachine.grip;
+    const p=__ooga.project(w[12]+h*w[4],w[13]+h*w[5],w[14]+h*w[6],{});
+    return {x:p.x,y:p.y,pull:innerHeight*.17,price:dialog.querySelector("button[autofocus]").ariaLabel};
+  })()`);
+  const tug=async dy=>{
+    await b.mouse("mousePressed",grip.x,grip.y,{button:"left",buttons:1});
+    await b.mouse("mouseMoved",grip.x,grip.y+dy,{button:"left",buttons:1});
+    await b.mouse("mouseReleased",grip.x,grip.y+dy,{button:"left",buttons:0});
+  };
+  try{
+    await tug(15);
+    const idle=await b.evaluate('!document.querySelector("#den-news[data-spinning]")');
+    await tug(grip.pull);
+    const pull=await b.evaluate(`(()=>{
+      const dialog=document.getElementById("den-news"),count=document.getElementById("chips-count");
+      const spun=dialog.hasAttribute("data-spinning"),balance=dialog.querySelector(".news-ledger span").textContent;
+      const debit=count.textContent,visible=count.offsetWidth>0;
+      // Return to our own stool before the reveal. Its three lines
+      // must stay selected when the animation gives way to the result.
+      dialog.querySelector(".news-keys > button:last-child").click();
+      __ooga.advance(.1,.05);BL.scenes.poker.debug.pilot.action();__ooga.advance(.1,.05);
+      const end=Date.now()+60000;
+      Date.now=()=>end;__ooga.advance(.1,.05);
+      return {spun,balance,debit,visible,finished:!dialog.hasAttribute("data-spinning"),
+        rejoined:dialog.open && dialog.querySelector(".news-keys div button:last-child").getAttribute("aria-pressed")==="true",
+        result:count.textContent,saved:BL.scenes.poker.debug.poker.session.chips.toLocaleString("en-US")};
+    })()`);
+    record("Ember Den: a full lever stroke buys the three displayed lines once and a short drag costs nothing",
+      idle && grip.price==="Spin for 30 chips" && pull.spun && pull.balance.includes("99,970") && pull.visible &&
+      pull.debit==="99,970" && pull.rejoined && pull.finished && pull.result===pull.saved,JSON.stringify({grip,idle,pull}));
+    // Regression: a practice bonus used to leave the cashier reading
+    // the post-wager display, overwriting a larger saved win upstairs.
+    const away=await b.evaluate(`(()=>{
+      const d=BL.scenes.poker.debug,P=d.poker,dialog=document.getElementById("den-news");
+      const m=P.terrace.root.children.find(n=>n.quantum).slots.find(t=>t.game.id==="obituary");
+      const leave=dialog.querySelector(".news-keys > button:last-child"),spin=dialog.querySelector("button[autofocus]");
+      leave.click();__ooga.advance(.1,.05);
+      P.session.chips=1000;
+      d.pilot.action();__ooga.advance(.1,.05);
+      let first=true;
+      crypto.getRandomValues=a=>{a.fill(first?810000:0);first=false;return a;};
+      try{spin.click();}finally{delete crypto.getRandomValues;}
+      const saved=P.session.chips;
+      leave.click();
+      d.pilot.navigate({position:{x:8.5,y:0,z:34},yaw:0,pitch:0,dist:3});
+      __ooga.advance(.2,.05);P.useCashier();
+      const kept=P.session.chips,end=Date.now()+60000;
+      Date.now=()=>end;__ooga.advance(.2,.05);
+      const count=document.getElementById("chips-count").textContent;
+      d.pilot.navigate({position:m.place.point(0,2.49),yaw:m.place.yaw,pitch:0,dist:3});
+      __ooga.advance(.2,.05);d.pilot.action();__ooga.advance(.1,.05);
+      return {saved,kept,count,ready:dialog.open && !spin.disabled && spin.textContent==="Spin"};
+    })()`);
+    record("Ember Den: leaving B2 during a free round protects the award at the cashier and releases the cabinet",
+      away.saved>1000 && away.kept===away.saved && away.count===away.saved.toLocaleString("en-US") && away.ready,JSON.stringify(away));
+  }finally{
+    await b.evaluate(`(()=>{
+      const {now,balance,saved}=window.__gripSave;
+      Date.now=now;delete window.__gripSave;
+      document.querySelector("#den-news .news-keys > button:last-child").click();
+      BL.scenes.poker.debug.poker.session.chips=balance;
+      if(saved===null)localStorage.removeItem("ooga-poker-total");else localStorage.setItem("ooga-poker-total",saved);
+    })()`);
+  }
   const sea=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.ocean),o=root.ocean;
     const {life,models,schools}=o,whale=life.leviathan.body;

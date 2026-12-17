@@ -3,17 +3,8 @@
 (()=>{
   "use strict";
   const BL=window.BL,S=BL.scene,M=BL.models,R=BL.pokerSlotRules,floor=BL.pokerGalleryLifts.lower;
-  const width=2.15,seatZ=2.09;
-  // Bank centres follow shallow arcs about the atrium axis at x=-6.
-  // Each wall bows toward the aisle, with both cabinets in each pair fanning out.
-  // Keep the bank order tied to the existing cabinet ids and jackpots.
-  // The two cross aisles under the B1 doors run through the gaps at
-  // z = ±12. Let the end pairs span those aisles and clear the cut glass.
-  const sideBank=(side,row)=>({x:-6+side*(24+.25*row*row),z:12*row,
-    yaw:side*(-Math.PI/2+.02*row),spread:row?3.2:2.8});
-  const northBank=col=>({x:-6+13.4*col,z:-30-1.5*col*col,yaw:.22*col,spread:2.15});
-  const banks=[northBank(-1),northBank(1),sideBank(1,-1),sideBank(1,1),
-    sideBank(-1,1),sideBank(-1,-1),sideBank(1,0),sideBank(-1,0),northBank(0)];
+  const width=2.15,seatZ=BL.pokerSlotFloor.seatZ;
+  const pad={x:.455,y:.945,reach:.41,travel:.038};
   // Fascia, line lights, marquee break, signature symbol and the free last-reel cue.
   const themes=[
     ["#7123ba","#ec9bff","Wen","Rocket","LAUNCH DELAYED","NEXT STOP   •   LOW EARTH ORBIT"],
@@ -36,9 +27,7 @@
     ["#005274","#4cffe4","Deep","Treasure chest","RESURFACE","LIQUIDITY LOCKED   •   ON THE SEABED"]
   ];
   const places=R.machines.map(game=>{
-    const i=game.index,bank=banks[i>>1],side=i%2?1:-1,shift=side*bank.spread;
-    const x=bank.x+shift*Math.cos(bank.yaw),z=bank.z-shift*Math.sin(bank.yaw);
-    const yaw=bank.yaw+side*.16,sn=Math.sin(yaw),cs=Math.cos(yaw);
+    const i=game.index,{x,z,yaw,sn,cs}=BL.pokerSlotFloor.seats[i];
     const point=(u,v)=>({x:x+cs*u+sn*v,y:floor,z:z-sn*u+cs*v});
     return {game,x,z,yaw,sn,cs,point,stool:{x:0,z:seatZ,hx:.36,hz:.37},rise:1.43+.06*((i*3)%4),theme:themes[i]};
   });
@@ -67,16 +56,41 @@
   const format=new Intl.NumberFormat("en-US");
   const money=n=>format.format(n);
   const depth=y=>.08+.228*(y-2.15)**2;
+  // Intersect the same 24 strips as the curved glass. Work in the
+  // cabinet's unstretched frame so panning and portrait FOV need no offsets.
+  const onGlass=(m,ray,out)=>{
+    const {sn,cs,x,z,rise}=m.place,ox=ray.ox-x,oz=ray.oz-z;
+    const v=sn*ox+cs*oz,dv=sn*ray.dx+cs*ray.dz;
+    const y=1.1+(ray.oy-floor-1.1)/rise,dy=ray.dy/rise,h=2.1/24;
+    for(let i=0;i<24;i++){
+      const base=1.1+i*h,a=depth(base),slope=(depth(base+h)-a)/h;
+      const t=(a-v+slope*(y-base))/(dv-slope*dy),at=y+t*dy;
+      if(!(t>0 && at>=base && at<base+h))continue;
+      const u=(cs*(ox+t*ray.dx)-sn*(oz+t*ray.dz))/width;
+      if(Math.abs(u)>.608)continue;
+      out.x=768*(.5+u/1.216);out.y=1300*(3.2-at)/2.1-m.display.boardY;
+      return true;
+    }
+    return false;
+  };
   // The first 16 portraits and tokens have separate 4×4 sheets. The north
   // pair shares a 2×2 sheet with portraits above the corresponding tokens.
   const tile=(c,art,index,token,x,y,size,pad=3)=>{
     const pair=index>=16,cols=pair?2:4;
     const sheet=pair?art.north:token?art.tokens:art.cast;
-    if(!art.ready || !sheet.naturalWidth)return false;
-    const k=pair?index-16+(token?2:0):index,d=sheet.naturalWidth/cols;
+    if(!art.ready || !sheet.width)return false;
+    const k=pair?index-16+(token?2:0):index,d=sheet.width/cols;
     c.drawImage(sheet,k%cols*d+pad,Math.floor(k/cols)*d+pad,d-2*pad,d-2*pad,x,y,size,size);
     return true;
   };
+  // Eight interleaved circuits follow the curved bezel. The same eight
+  // meshes and switch caps are instanced across all eighteen towers.
+  // Outside edges leave the gap between the paired screens clear.
+  const handles={obituary:"#fb2247",moon:"#ee50ff",stable:"#12e2cc",rug:"#ff2873",
+    steak:"#e82318",gas:"#ff710a",boil:"#f82437"};
+  const grip=.89;
+  let switchCap;
+  const circuits=[];
   const build=(place,art)=>{
     const {game,x,z,yaw,point,rise,theme}=place,[base,blue]=theme;
     const root=S.createNode({position:{x,y:floor,z},rotation:{x:0,y:yaw,z:0}});
@@ -92,6 +106,24 @@
     const disc=(x,y,z,r,h,color,emissive=.4)=>parts.push(M.moved(M.lathe({segments:28,color,emissive,
       profile:[[0,0],[r*.94,0],[r,h*.25],[r,h*.8],[r*.93,h],[0,h]]}),x,y,z));
     const beam=(u,y,v,a,b,d,size,color,e)=>parts.push(M.beam(u,y,v,a,b,d,size,color,e));
+    let lever=null;
+    if(handles[game.id]){
+      const side=game.index%2?1:-1,pivot=1.695*side;
+      // Steel shaft, brass collars, a lit equator and a polished ball.
+      disc(0,0,0,.062,.82,"#c7dcf1",.76);
+      for(const h of [.08,.2,.67,.728])disc(0,h,0,.085,.042,gold,1);
+      disc(0,.266,0,.067,.352,gun,.6);
+      for(let j=0;j<6;j++)disc(0,.294+j*.055,0,.071,.014,bronze);
+      parts.push(M.lathe({segments:28,color:handles[game.id],emissive:.87,
+        profile:[[0,.728],[.095,.746],[.143,.789],[.169,.844],[.177,grip],[.169,.936],
+          [.143,.991],[.095,1.035],[.04,1.056],[0,1.06]]}));
+      disc(0,.88,0,.179,.022,white,1.28);
+      box(-side*.06,.983,.122,.046,.039,.038,white,1.23);
+      lever=mount(M.merge(...parts),pivot,1.32,.185);parts.length=0;
+      box(side*.728,1.24,.175,.162,.293,.335,gun,.55,.042);
+      box(side*.769,1.255,.185,.105,.232,.35,bronze,.7,.033);
+      box(side*.769,1.255,.366,.095,.09,.026,blue,1.24);
+    }
     // Plinth, cash door and projecting wrist rail.
     box(0,.08,-.28,1.44,.16,1.85,black,.45,.05);
     box(0,.118,-.28,1.45,.031,1.86,gold,1.4);
@@ -114,7 +146,7 @@
       box(u,1.088,.475,.175,.022,.113,blue,1.4);
       box(u,1.105,.475,.154,.02,.092,black);
     }
-    disc(.377,1.05,.534,.161,.044,bronze);disc(.377,1.094,.534,.147,.02,white,1.4);disc(.377,1.106,.534,.131,.022,gold,1.2);
+    disc(.377,1.05,.534,.161,.044,bronze);
     // Extend the housing 56 cm behind the glass within the walk block.
     // The rear hatch and illuminated side rails face the perimeter aisle.
     box(0,2.135,-.61,1.26,2.24,1.165,black,.42,.07);
@@ -140,41 +172,61 @@
         box(s*.659,(y+Y)/2,(v+V)/4-.12,.118,.095,.28+(v+V)/2,gun,.48,.006);
         beam(s*.629,y,v+.035,s*.629,Y,V+.035,.031,blue,1.24);
         beam(s*.697,y,v+.032,s*.697,Y,V+.032,.032,bronze,.85);
-        for(let j=0;j<2;j++){
-          const a=(j+.5)/2;
-          box(s*.667,y+(Y-y)*a,v+(V-v)*a+.037,.021,.017,.022,i%5===0?white:gold,1.45,.002);
-        }
       }
     }
+    if(!circuits.length)for(let j=0;j<8;j++){
+      const lamps=[];
+      for(let k=j;k<48;k+=8){
+        const y=1.1+(k+.5)*2.1/48;
+        for(const sign of [-1,1])lamps.push(M.box({w:.023,h:.021,d:.023,
+          color:k%5===0?white:gold,emissive:1.23,offset:{x:sign*.667,y,z:depth(y)+.037}}));
+      }
+      circuits.push(M.merge(...lamps));
+    }
+    const bulbs=circuits.map(g=>{
+      const lamp=mount(g,0,1.1*(1-rise),0);
+      lamp.scale.x=width;lamp.scale.y=rise;
+      return lamp;
+    });
     for(const y of [1.076,3.215])box(0,y,depth(y)-.045,1.34,.038,.12,blue,1.38);
     for(let i=0;i<3;i++)box(0,3.26+i*.07,-.375,1.39-i*.18,.075,1.45-i*.12,i===1?blue:black,i===1?1.25:.5);
-    disc(0,3.435,0,.32,.07,bronze);disc(0,3.505,0,.305,.035,white,1.2);
-    let beacon=null;
-    if(game.id==="obituary"){
-      disc(0,3.54,0,.265,.367,"#ff184a",.93);disc(0,3.907,0,.242,.063,"#ff184a",1.24);
-      disc(0,3.97,0,.194,.03,"#ff7997",1);
-      beacon=mount(M.box({w:.115,h:.32,d:.543,color:"#ffebc6",emissive:1.65}),0,1.1+(3.73-1.1)*rise,0);
-      beacon.scale.y=rise;beacon.scale.x=width;
-    }else{
-      // A backlit enamel medallion carries this machine's high-paying symbol.
-      const badge=M.panel({w:.70,h:.70,tilesX:1,tilesY:1,color:"#ffffff",emissive:.74});
-      const canvas=document.createElement("canvas");canvas.width=canvas.height=192;
-      badge.imageSurface={canvas,version:0,rect:[-.35,-.35,.70,.70],smooth:true};
-      art.badge(badge.imageSurface,game.index);
-      mount(badge,0,1.1+2.62*rise,.12);
-      box(0,3.72,.035,.38,.52,.12,blue,1.2);
-      for(const sign of [-1,1]){
-        const bars=2+game.index%4;
-        for(let j=0;j<bars;j++){
-          const h=.12+.30*(game.index%2?(j+1)/bars:1-j/bars);
-          box(sign*(.25+j*.085),3.44+h*.5,0,.062,h,.16,base,.8);
-          box(sign*(.25+j*.085),3.45+h,.015,.063,.029,.17,blue,1.42);
-        }
+    // The nameplate is recessed in a metal headpiece bolted to the
+    // stepped roof. Keep its fascia and the glass on the same local scale.
+    const arch=display.kind==="orbit" || display.kind==="diner",rail=display.kind==="rail";
+    box(0,3.62,-.15,1.16,.43,.54,gun,.52,.042);
+    box(0,3.62,.12,1.13,.39,.09,bronze,.76,.03);
+    box(0,3.62,.164,1.09,.345,.036,blue,1.04);
+    box(0,3.62,.184,1.061,.309,.026,black,.54);
+    for(const side of [-1,1]){
+      for(let j=0;j<3;j++){
+        const h=rail?.12:.39-j*.085,u=side*(.585+j*.046);
+        box(u,3.43+h/2,-.096,.041,h,.40,bronze,.8);
+        box(u,3.43+h/2,.109,.019,h-.035,.03,j===1?gold:blue,1.13);
+      }
+      if(arch){
+        beam(.016*side,3.965,-.02,.546*side,3.81,-.02,.049,bronze,.88);
+        beam(.016*side,3.948,.019,.51*side,3.804,.019,.02,blue,1.07);
       }
     }
-    for(const s of [-1,1])for(let i=0;i<3;i++){
-      const a=.45*(i-1);beam(.35*s,3.72+.36*a,0,.56*s,3.72+.57*a,0,.024,blue,1.5);
+    if(arch)box(0,3.88,-.02,.065,.19,.12,gold,1);
+    else{
+      const tiers=rail?1:3;
+      for(let j=0;j<tiers;j++)box(0,3.843+j*.04,-.105,1.06-j*.22,.039,.27,
+        j===1?blue:bronze,j===1?1.05:.77);
     }
+    const sign=M.panel({w:1.035,h:.28,tilesX:1,tilesY:1,color:"#ffffff",emissive:.83});
+    const canvas=document.createElement("canvas");canvas.width=576;canvas.height=112;
+    const c=canvas.getContext("2d"),name=game.title.toUpperCase();
+    const enamel=c.createLinearGradient(0,0,0,112);
+    enamel.addColorStop(0,base);enamel.addColorStop(.42,"#120f25");enamel.addColorStop(1,"#060919");
+    c.fillStyle=enamel;c.fillRect(0,0,576,112);
+    c.font=display.slant+" 900 66px "+display.family;c.textAlign="center";
+    const metrics=c.measureText(name);
+    c.fillStyle="#fff4cd";c.fillText(name,288,56+(metrics.actualBoundingBoxAscent-metrics.actualBoundingBoxDescent)/2,532);
+    c.fillStyle=blue;c.fillRect(36,5,504,3);c.fillRect(36,104,504,3);
+    sign.imageSurface={canvas,version:1,rect:[-.5175,-.14,1.035,.28],smooth:true};
+    const plaque=mount(sign,0,1.1+2.52*rise,.2);
+    plaque.scale.x=width;plaque.scale.y=rise;
     const frame=mount(M.merge(...parts));parts.length=0;
     // Widen the deck and stretch the tower above it, keeping the controls at hand height.
     frame.scale.x=face.scale.x=width;
@@ -193,32 +245,68 @@
     box(0,.83,1.612,.678,.57,.104,bronze,.69,.043);
     box(0,.85,1.61,.653,.54,.132,black,.49,.053);
     for(let i=-2;i<=2;i++)box(i*.119,.88,1.543,.109,.397,.067,base,.49,.029);
+    // A second spin switch on the stool. The broad deck button is well
+    // beyond arm's reach from the normal first-person camera position.
+    const keyZ=1.31-pad.reach;
+    box(.386,.69,1.31,.11,.33,.13,bronze);
+    box(pad.x,.855,1.14,.298,.09,.82,black,.6,.035);
+    box(pad.x,.887,1.14,.303,.023,.814,blue,1.12,.009);
+    disc(pad.x,.90,keyZ,.147,.045,bronze);
     const node=mount(M.merge(...parts),0,0,seatZ-1.31),seat={...point(0,seatZ),floor,top:.63,yaw:yaw+Math.PI,node,label:game.title,slot:game};
     // A regular pulls the stool forward. Leave behind its fully extended
     // back even if the player walked into the gap before taking the seat.
     seat.walkAt=point(0,seatZ+1.2);
-    return {root,face,frame,seat,beacon,display,place,game};
+    if(!switchCap){
+      parts.length=0;
+      disc(0,0,0,.131,.043,white,1.24);
+      disc(0,.043,0,.125,.023,gold,1.12);
+      switchCap=M.merge(...parts);
+      switchCap.skipFirelight=true;
+    }
+    const button=S.createNode({geometry:switchCap,position:{x:pad.x,y:pad.y,z:keyZ}});
+    S.addChild(node,button);
+    const deck=mount(switchCap,.377*width,1.094,.534);
+    deck.scale.x=width*1.12;deck.scale.z=1.12;deck.scale.y=.54;
+    return {root,face,frame,seat,lever,display,place,game,button,bulbs,deck};
+  };
+  // The WebP symbols sit on a navy matte. Key it out once on decode,
+  // including the holes in the scales and atom. Despill the antialiased
+  // edge before compositing over light reels. Keep the north portraits.
+  const cutouts=(img,north)=>{
+    const w=img.naturalWidth,h=img.naturalHeight,top=north?h/2:0;
+    const canvas=document.createElement("canvas");
+    canvas.width=w;canvas.height=h;
+    const c=canvas.getContext("2d");
+    c.drawImage(img,0,0);
+    const pixels=c.getImageData(0,top,w,h-top),d=pixels.data;
+    const navy=north?40:22;
+    for(let i=0;i<d.length;i+=4){
+      const r=d[i],g=d[i+1],b=d[i+2];
+      if(b<r || b<g || b<10)continue;
+      const diff=Math.max(r,g,Math.abs(b-navy));
+      if(diff>=44)continue;
+      const alpha=Math.max(0,(diff-11)/33);
+      d[i+3]=255*alpha;
+      if(!alpha)continue;
+      d[i]=r/alpha;d[i+1]=g/alpha;d[i+2]=(b-navy*(1-alpha))/alpha;
+    }
+    c.putImageData(pixels,0,top);
+    return canvas;
   };
   const artwork=()=>{
-    const badges=[],art={ready:false};
-    art.badge=(surface,index)=>{
-      if(!art.ready){badges.push({surface,index});return;}
-      tile(surface.canvas.getContext("2d"),art,index,true,0,0,192,2);
-      surface.version++;
-    };
+    const art={ready:false};
     const sheets=["news","icons","cast","tokens","north"];
     let pending=sheets.length;
-    const loaded=()=>{
-      if(--pending)return;
-      art.ready=true;
-      for(const {surface,index} of badges)art.badge(surface,index);
-      badges.length=0;
-    };
+    const loaded=()=>{if(--pending===0)art.ready=true;};
     for(const k of sheets){
       const img=art[k]=new Image();
-      img.onload=img.onerror=loaded;img.src=BL.pokerSlotArt[k];
+      img.onload=()=>{
+        if(k==="tokens" || k==="icons" || k==="north")art[k]=cutouts(img,k==="north");
+        loaded();
+      };
+      img.onerror=loaded;img.src=BL.pokerSlotArt[k];
     }
     return art;
   };
-  BL.pokerSlotMachine=Object.freeze({build,artwork,places,clear,walkHeight,floor,money});
+  BL.pokerSlotMachine=Object.freeze({build,artwork,places,clear,walkHeight,floor,money,pad,grip,onGlass});
 })();
