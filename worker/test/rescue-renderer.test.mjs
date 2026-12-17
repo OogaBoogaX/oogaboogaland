@@ -275,6 +275,7 @@ test('actual DSB scene waits for shared adoption/release acknowledgements and ne
   const r = rig(), B = r.B, noop = r.noop;
   const cave = { root: B.scene.createNode(), baseY: 0, traits: { name: 'owner', display: 'Owner' } };
   r.options.crew.cavemen.set('owner', cave);
+  B.characters = { seedOf: (name) => name };
   B.accountIdentities = { accountForId: () => null, accountForHandle: () => null };
   B.dsbCoast = { LEVEL: -1 }; B.net = { state: { me: { id: 1, login: 'owner' }, room: 'live', connectionToken: 'fixture-connection', zone: 'dsb-outside' },
     ownCharacter: () => ({ handle: 'owner' }), mayDrive: () => false };

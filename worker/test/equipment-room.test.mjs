@@ -212,10 +212,10 @@ test("equipment Room: a creator update offers acceptance and a declined version 
 });
 
 test("equipment Room: canonical ownership governs minimums and corrected legacy fits reach admission, peers and wake", async t => {
-  const h = await host(t, true, [{ handle: "W-S-Bitcoin", github_login: "owner1" }, { handle: "owner2" }, { handle: "Bitcoin-Bill" }]);
+  const h = await host(t, true, [{ handle: "W-S-Bitcoin", github_login: "owner1" }, { handle: "owner2" }, { handle: "Bitclank-Bill" }]);
   const resolver = (login, id) => h.room.equipmentCharacter(login, id);
   assert.equal(resolver("OWNER1", 1), "w-s-bitcoin", "the account login is not the rendered character handle");
-  assert.equal(resolver("a-renamed-account", 185141343), "bitcoin-bill", "verified numeric ownership survives a renamed login");
+  assert.equal(resolver("a-renamed-account", 185141343), "bitclank-bill", "verified numeric ownership survives a renamed login");
   const renamed = await equipmentAccount(h.db, 185141343);
   const renamedSaved = await writeEquipment(h.db, 185141343, renamed.session.token_hash,
     { revision: 0, selection: helmet(), size: 80 }, resolver);

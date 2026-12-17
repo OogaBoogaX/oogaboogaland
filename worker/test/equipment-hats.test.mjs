@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { authorEquipmentHats, checkEquipmentHatSources, extractHat, hatHash, HAT_SOURCES, writeEquipmentHats } from "../../scripts/equipment-hats.mjs";
+import { renameSource } from "../../scripts/character-rename.mjs";
 import { equipmentHats as hatContract } from "../src/equipment-hats.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -42,13 +43,19 @@ const LEGACY_VERSIONS = [
 ];
 const legacyItems = HAT_SOURCES.map(([id, label, creator], i) => ({ id, label, creator,
   current: LEGACY_VERSIONS[i], versions: [LEGACY_VERSIONS[i]] }));
+// A live source by its owner, whose file may still carry the Ooga's former handle until the rename of it has merged.
+const liveSource = (handle) => {
+  const files = readdirSync(join(root, "src/characters"));
+  if (files.includes(`${handle}.js`)) return read(`src/characters/${handle}.js`);
+  return renameSource(read(`src/characters/${globalThis.BL.contributorIdentities.formerOf(handle)}.js`), handle);
+};
 const fixture = (options = {}) => {
   const context = vm.createContext({ URLSearchParams, location: { search: "" }, crypto: webcrypto, TextDecoder, TextEncoder,
     AbortController, setTimeout, clearTimeout, fetch: options.fetch || (() => { throw new Error("unexpected fetch"); }) });
   vm.runInContext("window = globalThis", context);
   const script = (name) => vm.runInContext(read(`src/js/${name}.js`), context);
   for (const name of ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "characters", "character-baked"]) script(name);
-  for (const [, , handle] of HAT_SOURCES) vm.runInContext(options.reviewedHeads ? reviewedHeads.sources[handle] : read(`src/characters/${handle}.js`), context);
+  for (const [, , handle] of HAT_SOURCES) vm.runInContext(options.reviewedHeads ? reviewedHeads.sources[handle] : liveSource(handle), context);
   // A character moved to its owner's repository (docs/character-repos.md) comes baked, from src/characters-baked/.
   for (const handle of ["natalievarty", "MrHodlX", "RandyMcMillan", "moonsettler", "mononaut", "w-s-bitcoin"]) {
     let source;
@@ -137,11 +144,11 @@ const lowerFace = (geometry, unit) => {
 };
 // Captured with headGolden from untouched fa2a62e sources, before separating the nine headwear hooks.
 const ORIGINAL_HEADS = {
-  "Bitcoin-Bill": "51a59b324335063da9b6a71bc3897cc0029b4a1fe547904270b8d87757b4fa62",
+  "Bitclank-Bill": "51a59b324335063da9b6a71bc3897cc0029b4a1fe547904270b8d87757b4fa62",
   "Global-DSB": "eebf7d9e2cf1c44cd191f3660a76af854196ee9525b71739228db786df66343b",
-  bc1gui: "769e9d43dc5e41b45136eb73305ad2a2cacf3a3a3c71db603e71880a0b9194fb",
+  ottoz0r: "769e9d43dc5e41b45136eb73305ad2a2cacf3a3a3c71db603e71880a0b9194fb",
   hotpixelgroup: "859fb2a20e0eb0225817849bdf8f71a8c3c59026765517e2804177bfdc16ab9d",
-  itsLiran: "53c831a5c9e8c2b32e5e66d27c9bc1c440ae747b9fe916225b817482019a3a8b",
+  LiranCohen: "53c831a5c9e8c2b32e5e66d27c9bc1c440ae747b9fe916225b817482019a3a8b",
   johnstackton21m: "7704dddb2bca9aba561ba3632bee5b3f917ca5d1701bd6a7f8a373431d0128ef",
   "midy-machete": "5a113dc6b5ed8d8bc66712e273ba5c234a23c07044e7ed3b3ce71ee24c2a4610",
   "rules-without-rulers": "a5464a70476af841be342d59153f3d167303cb2aa7bbb286eabe3ae5579e0974",
@@ -395,7 +402,7 @@ test("a hood keeps every head's hair inside it and gives the same head back when
 test("hat sizing preserves its fitting point and proportions without replacing nodes or accumulating drift", () => {
   const f = fixture(), render = f.BL.characterEquipment, M = f.BL.math.mat4;
   for (const [name, crown, depth] of [["Normal", 7, 0], ["Slim", 7, 0], ["w-s-bitcoin", 8, -0.5],
-    ["Bitcoin-Bill", 9, 0], ["midy-machete", 5.8, 0], ["johnstackton21m", 7, 0]]) {
+    ["Bitclank-Bill", 9, 0], ["midy-machete", 5.8, 0], ["johnstackton21m", 7, 0]]) {
     const cave = f.cave(name), head = cave.parts.head, rootNode = cave.root, unit = cave.traits.height / 16;
     rootNode.position.x = 4; rootNode.rotation.y = 1; head.rotation.x = 0.2;
     head.geometry = cave.headClosed;
@@ -444,7 +451,7 @@ test("the apple space helmet keeps its reviewed minimum for legacy sizes without
     for (const item of catalog.items) assert.equal(hats.minimumSize(name, item.id), item === row || hats.get(item.id, item.current).profile === "hood" ? 100 : 80);
     assert.equal(hats.minimumSize(name, "none"), 80);
   }
-  for (const name of ["Normal", "Slim", "Bitcoin-Bill", "midy-machete", "johnstackton21m", "w-s-bitcoin-other"])
+  for (const name of ["Normal", "Slim", "Bitclank-Bill", "midy-machete", "johnstackton21m", "w-s-bitcoin-other"])
     assert.equal(hats.minimumSize(name, row.id), 80, name + " keeps the full personal-size range");
   const cave = f.cave("w-s-bitcoin"), open = cave.headOpen;
   assert.equal(render.minimumSize(cave, selected), 100); assert.equal(render.minimumSize(cave, null), 80);
@@ -508,8 +515,8 @@ test("invalid sizes cannot change worn equipment and removing a resized hat rest
 
 test("the straw hat seats on the recipient crown while its original taller-haired owner keeps its authored height", () => {
   const f = fixture(), render = f.BL.characterEquipment, row = catalog.items[0], selected = { item: row.id, version: row.current };
-  const donor = fixture({ reviewedHeads: true }).cave("Bitcoin-Bill"), native = donor.parts.nativeHat[0];
-  for (const [name, height] of [["Normal", 7], ["Slim", 7], ["w-s-bitcoin", 8], ["Bitcoin-Bill", 9]]) {
+  const donor = fixture({ reviewedHeads: true }).cave("Bitclank-Bill"), native = donor.parts.nativeHat[0];
+  for (const [name, height] of [["Normal", 7], ["Slim", 7], ["w-s-bitcoin", 8], ["Bitclank-Bill", 9]]) {
     const cave = f.cave(name); assert.equal(render.apply(cave, selected), true);
     // The archived hat's shell begins nine cells above the donor's head pivot. Its seat must touch this crown.
     const node = cave.equipmentHatNode, shell = node.position.y + 9 / 16 * node.scale.y;
@@ -534,7 +541,7 @@ test("Bill's hat-riding pet follows no hat, immutable replacements and size chan
     S.addChild(rootNode, cave.root); cave.baseY = 0; cave.jet = { power: 0, thrust: false }; cave.jetFuel = 1;
     pets.attach(cave); pets.update(cave, 0); return cave.pet.ride;
   };
-  const cave = f.cave("Bitcoin-Bill"), ride = attach(cave), dog = cave.parts.dog, quaternion = ride.q;
+  const cave = f.cave("Bitclank-Bill"), ride = attach(cave), dog = cave.parts.dog, quaternion = ride.q;
   const originalHead = cave.headOpen, originalSeat = ride.seat, inverse = M.create(), point = [];
   const path = () => {
     const points = [];
@@ -566,11 +573,11 @@ test("Bill's hat-riding pet follows no hat, immutable replacements and size chan
   const smallPath = change(selected, 80), smallSeat = ride.seat, largePath = change(selected, 120), largeSeat = ride.seat;
   assert.notDeepEqual(largePath, smallPath); assert.ok(Math.min(...largeSeat.y) > Math.min(...smallSeat.y), "the pet follows the enlarged hat's higher support");
   assert.deepEqual(change(selected, 100), fittedPath); assert.equal(ride.seat, fittedSeat, "returning to a size reuses its measured seat");
-  const other = f.cave("Bitcoin-Bill");
+  const other = f.cave("Bitclank-Bill");
   assert.equal(render.apply(other, selected, 80), true);
   assert.equal(attach(other).seat, smallSeat, "a pet attached after equipment receives the same cached size-specific seat");
   assert.equal(ride.seat, fittedSeat, "another body cannot replace this pet's seat");
-  const blinking = f.cave("Bitcoin-Bill");
+  const blinking = f.cave("Bitclank-Bill");
   blinking.parts.head.geometry = blinking.headClosed;
   assert.equal(render.apply(blinking, selected, 113), true);
   const closedDescriptor = Object.getOwnPropertyDescriptor(blinking.headClosed, "verts");
@@ -753,14 +760,14 @@ test("normal archive builds allow one-file character edits; explicit authoring r
   const folder = mkdtempSync(join(tmpdir(), "ooga-hat-archives-"));
   try {
     mkdirSync(join(folder, "src/js"), { recursive: true }); mkdirSync(join(folder, "worker/src"), { recursive: true });
-    for (const name of ["math", "scene", "models", "characters", "equipment-hats"]) cpSync(join(root, "src/js", name + ".js"), join(folder, "src/js", name + ".js"));
+    for (const name of ["math", "scene", "models", "contributor-identities", "characters", "equipment-hats"]) cpSync(join(root, "src/js", name + ".js"), join(folder, "src/js", name + ".js"));
     // Isolate provenance and version history from live contributor edits and later catalog publications.
     mkdirSync(join(folder, "src/characters"), { recursive: true });
     for (const [, , handle] of HAT_SOURCES) writeFileSync(join(folder, "src/characters", handle + ".js"), reviewedHeads.sources[handle]);
     authorEquipmentHats(folder);
     const indexFile = join(folder, "src/equipment/hats/catalog.json"), index = readFileSync(indexFile, "utf8"), baseline = JSON.parse(index);
     const first = baseline.items[0], oldFile = join(folder, "src/equipment/hats", first.current + ".json"), bytes = readFileSync(oldFile, "utf8");
-    const sourceFile = join(folder, "src/characters/Bitcoin-Bill.js"), source = readFileSync(sourceFile, "utf8");
+    const sourceFile = join(folder, "src/characters/Bitclank-Bill.js"), source = readFileSync(sourceFile, "utf8");
     const outputs = ["src/js/equipment-hats.gen.js", "src/js/equipment-hat-data.gen.js", "worker/src/equipment-hat-data.gen.json"];
     writeEquipmentHats(folder);
     const generated = outputs.map(file => readFileSync(join(folder, file), "utf8"));
@@ -804,7 +811,7 @@ test("authoring keeps legacy pins, reuses full content and preserves a variant's
   try {
     mkdirSync(join(folder, "src/js"), { recursive: true }); mkdirSync(join(folder, "worker/src"), { recursive: true });
     mkdirSync(join(folder, "src/characters"), { recursive: true });
-    for (const name of ["math", "scene", "models", "characters", "equipment-hats"])
+    for (const name of ["math", "scene", "models", "contributor-identities", "characters", "equipment-hats"])
       cpSync(join(root, "src/js", name + ".js"), join(folder, "src/js", name + ".js"));
     for (const [, , handle] of HAT_SOURCES) writeFileSync(join(folder, "src/characters", handle + ".js"), reviewedHeads.sources[handle]);
     const directory = join(folder, "src/equipment/hats"); mkdirSync(directory, { recursive: true });
@@ -845,7 +852,7 @@ test("authoring keeps legacy pins, reuses full content and preserves a variant's
     assert.equal(workerObjects[reuseManifest.content], shared, "the public immutable archive map retains the complete shared blob");
     assert.equal(workerObjects[reuse.current], hatContract.encode(reuseManifest));
     writeFileSync(join(folder, "src/characters/VariantMaker.js"), variantSource.replace("#ee1122", "#1111ee"));
-    const originalSource = join(folder, "src/characters/Bitcoin-Bill.js");
+    const originalSource = join(folder, "src/characters/Bitclank-Bill.js");
     writeFileSync(originalSource, readFileSync(originalSource, "utf8").replace('"#d8c08a"', '"#d9c08a"'));
     authorEquipmentHats(folder);
     const updated = JSON.parse(readFileSync(indexFile, "utf8")), nextVariant = updated.items.find(row => row.id === variant.id);

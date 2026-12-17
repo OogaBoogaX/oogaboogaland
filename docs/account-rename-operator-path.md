@@ -1,5 +1,36 @@
 # Verified account rename: operator PR and database execution
 
+## Renaming an Ooga with its owner's account
+
+Since 2026-12 an Ooga's handle is its owner's GitHub login, so an account rename renames the Ooga:
+
+```sh
+npm run character:rename -- <handle> <new login>
+```
+
+It asks GitHub that the new login is a person's account, and refuses when the old login now belongs to somebody else.
+It renames and edits the character file, keeps the first handle in `FORMER` (`contributor-identities.js`) so the hashed
+looks stay as they were and the file's hash from before the rename in `SOURCES`, so looks baked from it can still be
+changed in the studio, moves the credits of hats and wardrobe pieces, and writes the migration for the handles D1
+keeps. Nothing is committed.
+
+It lands as two PRs, since only a [maintainer override](character-bundles.md#maintainer-override-prs) may rename a
+character file and it may hold nothing else. First the rest: `FORMER`, the credits and the migration, which work while
+the file still has its old name. Then a `character-override/` PR with the file alone. Deploy production after both.
+Staging deploys on each merge; between the two, and after them, the Worker moves a published revision to the name the
+cast has at the owner's next visit.
+
+Check the account number it prints against `players.id` for that Ooga's owner before
+merging: a new login is no proof of ownership by itself. Then look for other mentions with `git grep`, build, and run
+the Worker tests. Until production is deployed the owner, under their new
+login, is not yet matched to their Ooga. The owner's own repository may go on naming the first handle, whatever login its
+file gives; the studio's Save puts the new one in. Only the first handle is remembered, so after a second rename they
+save again in the studio.
+
+The rest of this page is the earlier path for a pinned account, which changed only the `github` line. Its database
+runbook still holds where Oogatron's records have to move; its character PR cannot pass for a handle that would then
+differ from the login.
+
 This path changes a pinned character's GitHub login after the account owner has renamed the same numeric GitHub account. It does not transfer a character to another person, rename the account, run SQL or deploy anything automatically. The ordinary ownership policy remains unchanged.
 
 ## Separate operator PR

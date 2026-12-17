@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { declaredIdentity } from "./character-identity.mjs";
+import { checkHandle, declaredIdentity } from "./character-identity.mjs";
 import { BOT, isOperator } from "./character-operators.mjs";
 import { CharacterRejection, characterPath, touchesCharacters, scanCharacter, checkOwner, safeCharacterSource, isGitHubDisplayRename } from "./character-safety.mjs";
 
@@ -112,10 +112,11 @@ export const readManifest = (source, lane) => {
   return state;
 };
 
-// One identity per path; no handle or GitHub owner may appear in two files.
+// One identity per path, named by its owner's login; no handle or GitHub owner may appear in two files.
 export const checkIdentities = (rows) => {
   const owners = new Map();
   if (rows.size > 128) reject("Character capacity exceeded.");
+  for (const row of rows.values()) try { checkHandle(row); } catch (error) { reject(error.message); }
   for (const [path, row] of rows) for (const name of new Set([row.handle, row.github].filter(Boolean).map((key) => key.toLowerCase()))) {
     if (owners.has(name)) reject("A handle or GitHub owner already has a different character file.");
     owners.set(name, path);

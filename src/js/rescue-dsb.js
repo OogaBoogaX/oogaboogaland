@@ -104,7 +104,7 @@
       if(!who||!cave){menu.setLine(SIGN_IN);return menu.open({signIn:true});}
       const existing=client?sharedOwn:store.dogs[who];
       if(existing){hud.toast(`${existing.name} is already with you.`);return true;}
-      lastLine=null;line();return menu.open({breed:breed>=0?breed:D.breedFor(cave.traits.name),ooga:cave.traits.display,suggest:D.nameFor(cave.traits.name),stray});
+      lastLine=null;line();return menu.open({breed:breed>=0?breed:D.breedFor(BL.characters.seedOf(cave.traits.name)),ooga:cave.traits.display,suggest:D.nameFor(BL.characters.seedOf(cave.traits.name)),stray});
     };
     const sharedSend=input=>{
       if(!client||client.state!=="live"||!ready){hud.toast("Shared rescue is reconnecting.");return false;}

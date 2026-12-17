@@ -430,11 +430,11 @@ test("a wallet event is a device number, its fuse and, where it lies or flies, a
 
 
 test("numeric owner retains the same Ooga and gorilla while a reused login cannot drive either", () => {
-  const index = castIndex([{ handle: "Bitcoin-Bill", github_login: "Bitcoin-Bill" }]);
+  const index = castIndex([{ handle: "Bitclank-Bill", github_login: "Bitclank-Bill" }]);
   for (const login of ["Bitcoin-Bill", "Bitclank-Bill"])
-    for (const body of ["Bitcoin-Bill", "gorilla:Bitcoin-Bill"])
+    for (const body of ["Bitclank-Bill", "gorilla:Bitclank-Bill"])
       assert.equal(claimRefusal(index, login, body, [], true, 185141343), null);
-  for (const body of ["Bitcoin-Bill", "gorilla:Bitcoin-Bill"])
+  for (const body of ["Bitclank-Bill", "gorilla:Bitclank-Bill"])
     assert.equal(claimRefusal(index, "Bitcoin-Bill", body, [], true, 99), "not-yours");
 });
 

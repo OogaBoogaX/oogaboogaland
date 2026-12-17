@@ -3,7 +3,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import "../../src/js/contributor-identities.js";
+import { authorWardrobe } from "../../scripts/equipment-wardrobe.mjs";
 import { equipmentHats } from "../src/equipment-hats.js";
 import { equipmentWardrobe } from "../src/equipment-wardrobe.js";
 import { equipmentCommand, equipmentRecord } from "../src/equipment-model.js";
@@ -30,6 +35,18 @@ test("wardrobe: every slot but the hat lists pieces, each immutable data matchin
   }
   const files = readdirSync(dir).filter((f) => /^[a-f0-9]{64}\.json$/.test(f)).map((f) => f.slice(0, 64)).sort();
   assert.deepEqual(files, equipmentWardrobe.items.map((r) => r.version).sort(), "every piece on disk is in the catalog");
+});
+
+test("regression: authoring keeps a renamed owner's credit and reviewed names, whichever name their file still has", (t) => {
+  const base = mkdtempSync(join(tmpdir(), "wardrobe-")); t.after(() => rmSync(base, { recursive: true, force: true }));
+  cpSync(fileURLToPath(new URL("../../src", import.meta.url)), join(base, "src"), { recursive: true });
+  const { FORMER } = globalThis.BL.contributorIdentities, owners = new Set(Object.keys(FORMER));
+  const credits = () => Object.fromEntries(JSON.parse(readFileSync(join(base, "src/equipment/wardrobe/catalog.json"), "utf8")).items
+    .filter((row) => owners.has(row.creators[0].toLowerCase())).map((row) => [row.id, row.label + " / " + row.creators[0]]));
+  const before = credits();
+  assert.ok(Object.keys(before).length >= owners.size);
+  authorWardrobe(base);
+  assert.deepEqual(credits(), before);
 });
 
 test("wardrobe: a save names only known pieces of their own slot, none where a slot allows it, and sizes only the mask", () => {

@@ -9,11 +9,11 @@ import vm from "node:vm";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 // Legacy fixture/bootstrap defaults. Reviewed registrations beyond these live in sources.json.
 export const HAT_SOURCES = Object.freeze([
-  ["bitcoin-bill-straw", "Straw hat", "Bitcoin-Bill"],
+  ["bitcoin-bill-straw", "Straw hat", "Bitclank-Bill"],
   ["global-dsb-spiked-helmet", "Spiked helmet", "Global-DSB"],
-  ["bc1gui-green-beanie", "Green Bitcoin beanie", "bc1gui"],
+  ["bc1gui-green-beanie", "Green Bitcoin beanie", "ottoz0r"],
   ["hotpixelgroup-flame-crown", "Green flame crown", "hotpixelgroup"],
-  ["itsliran-taproot-cap", "Taproot cap", "itsLiran"],
+  ["itsliran-taproot-cap", "Taproot cap", "LiranCohen"],
   ["johnstackton21m-helmet", "Gold space helmet", "johnstackton21m"],
   ["midy-machete-crown", "Ruby crown", "midy-machete"],
   ["rules-without-rulers-top-hat", "Orange-band top hat", "rules-without-rulers"],
@@ -32,7 +32,7 @@ const directoryFor = (base) => join(base, "src/equipment/hats");
 const contextFor = (base, models = false) => {
   const context = vm.createContext({ URLSearchParams, location: { search: "" } });
   vm.runInContext("window = globalThis", context);
-  for (const name of [...(models ? ["math", "scene", "models", "characters"] : []), "equipment-hats"])
+  for (const name of [...(models ? ["math", "scene", "models", "contributor-identities", "characters"] : []), "equipment-hats"])
     vm.runInContext(read(join(base, "src/js", name + ".js")), context, { timeout: 2000, filename: name + ".js" });
   return context;
 };
@@ -134,7 +134,9 @@ const extractDefinition = (base, definition, previous = null) => {
     content = archive.format === 1 ? checked(context, archive, "BL.equipmentHats.contentOf(JSON.parse(valueText))") : saved.contents[archive.content];
     source = hatHash(encoded(context, definition.source));
   } else {
-    const handle = definition.source.handle, text = read(join(base, "src/characters", handle + ".js"));
+    // (A creator's file keeps its former name until the rename of it lands: docs/account-rename-operator-path.md.)
+    const named = definition.source.handle, former = vm.runInContext(`BL.contributorIdentities.formerOf(${JSON.stringify(named)})`, context);
+    const handle = former && !existsSync(join(base, "src/characters", named + ".js")) ? former : named, text = read(join(base, "src/characters", handle + ".js"));
     if (Buffer.byteLength(text) > 1024 * 1024) throw new Error("Character source is too large");
     source = hatHash(text);
     vm.runInContext(text, context, { timeout: 2000, filename: handle + ".js" });
@@ -143,7 +145,7 @@ const extractDefinition = (base, definition, previous = null) => {
       const B=BL, M=B.models, S=B.scene, c=B.characters.get(${JSON.stringify(handle)});
       if (!c?.dress || !(c.dress.hat || c.dress.hatNodes)) throw new Error('Approved character has no hat hook');
       const palette=[], color=(hex)=>{const rgb=B.math.hexToRgb(hex), key=rgb.join(',');let n=palette.findIndex(p=>p.join(',')===key);if(n<0){n=palette.length;palette.push(rgb);}return n;};
-      const rand=B.math.mulberry32(B.math.fnv1a(c.handle+'/hat-v1')), head=S.createNode(), u=1/16;
+      const rand=B.math.mulberry32(B.math.fnv1a(B.characters.seedOf(c.handle)+'/hat-v1')), head=S.createNode(), u=1/16;
       const kit={h:1,u,traits:c.look||{},P:{},color,rand,parts:{head},root:head,
         jit:(a,b,chance)=>()=>rand()<chance?b:a, vg:(v,origin)=>M.voxelGeometry(v,{unit:u,palette,origin})};
       const v=M.makeVox(); if(c.dress.hat)c.dress.hat(kit,v);

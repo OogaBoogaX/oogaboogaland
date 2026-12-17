@@ -542,7 +542,7 @@
       "slot": "eyes",
       "label": "Brown eyes",
       "creators": [
-        "NickDaGreek"
+        "nickdagreek1"
       ],
       "version": "ba4641d902a0109af130db7ed67184e292e733aed9dd563d9a28ebb4b7bcf798"
     },
@@ -616,7 +616,7 @@
       "slot": "glasses",
       "label": "Dark glasses",
       "creators": [
-        "NickDaGreek"
+        "nickdagreek1"
       ],
       "version": "bdc859d93a8e48e77d1f09fd9148b80de68f852b828dfd4641eae2f56d32ddbb"
     },
@@ -625,7 +625,7 @@
       "slot": "glasses",
       "label": "Teal glasses",
       "creators": [
-        "bc1gui"
+        "ottoz0r"
       ],
       "version": "22d49b065e5deb4b132b0fa85924a6190ab0909ee15937e5258af04faa5b0a47"
     },
@@ -698,7 +698,7 @@
       "slot": "mask",
       "label": "Joe Carlasare's mask",
       "creators": [
-        "joecarlasare"
+        "jcarlasare2186"
       ],
       "version": "2bdd74c63b7f627670dfc4b1920b0ccd843242fb1633e637103fc05ab0dbbdd1"
     },
@@ -772,7 +772,7 @@
       "label": "Smirk",
       "creators": [
         "csuwildcat",
-        "bc1gui",
+        "ottoz0r",
         "RandyMcMillan"
       ],
       "version": "bc753e9ef320b800be70c66c8f9c407389e4cf5f6dfaed5842ea36a1327f386e"
@@ -834,7 +834,7 @@
       "slot": "beard",
       "label": "Brown beard (Liran)",
       "creators": [
-        "itsLiran"
+        "LiranCohen"
       ],
       "version": "0358bc071f9f5ecd43c85e1926788c7b8089d12e0ffbca1aca1a7aded6c88ea1"
     },
@@ -892,7 +892,7 @@
       "slot": "beard",
       "label": "Grey beard",
       "creators": [
-        "NickDaGreek"
+        "nickdagreek1"
       ],
       "version": "0a87a739cfc8e770f7a72547e4ab1c8ba97b9696c7173be040fbcde2d2225fe2"
     },
@@ -1006,7 +1006,7 @@
       "slot": "shirt",
       "label": "Liran's shirt",
       "creators": [
-        "itsLiran"
+        "LiranCohen"
       ],
       "version": "923fd87e771aa14d4064d79089935a869abec8ca101fab3148460abb6a578ac4"
     },
@@ -1192,7 +1192,7 @@
       "slot": "belt",
       "label": "Liran's belt",
       "creators": [
-        "itsLiran"
+        "LiranCohen"
       ],
       "version": "0721f775d26a6ede38181a95098f5f702a7fe869a1deb6b388d2c44f75e7126c"
     },
@@ -1293,7 +1293,7 @@
       "slot": "pants",
       "label": "Liran's pants",
       "creators": [
-        "itsLiran"
+        "LiranCohen"
       ],
       "version": "812ee67939b0936c0cd4a25c2af88315fc44b0f904c1c22fb94ed55430172014"
     },
@@ -1423,7 +1423,7 @@
       "slot": "shoes",
       "label": "Liran's shoes",
       "creators": [
-        "itsLiran"
+        "LiranCohen"
       ],
       "version": "f01954dfe007758308a62467e006c39fd8bcb594770a65aa4f530ae90b995de7"
     },
@@ -1505,7 +1505,7 @@
       "slot": "weapon",
       "label": "Acoustic guitar",
       "creators": [
-        "Bitcoin-Bill"
+        "Bitclank-Bill"
       ],
       "version": "f5cdd21ab4c0de8c4e8c3eb7102c84b4dbf9daa8fafd69b1eb2be2ceb65dcabf",
       "retired": true
@@ -1515,7 +1515,7 @@
       "slot": "weapon",
       "label": "Acoustic guitar (Bitclank-Bill)",
       "creators": [
-        "Bitcoin-Bill"
+        "Bitclank-Bill"
       ],
       "version": "c0cbe0659e6a5f18f88cba90003ea65e1937573314a99814fd1c852120bd695b",
       "retired": true
@@ -1570,7 +1570,7 @@
       "slot": "weapon",
       "label": "Energy rod",
       "creators": [
-        "itsLiran"
+        "LiranCohen"
       ],
       "version": "883c86410d1d4ee617ae7564d1e123dd8b2ed7dcab6bbfca236ad21171134de0"
     },
@@ -1652,7 +1652,7 @@
       "slot": "weapon",
       "label": "Joe Carlasare's weapon",
       "creators": [
-        "joecarlasare"
+        "jcarlasare2186"
       ],
       "version": "68369ae210645cf7808927c55dbd6e62703334a5c2ec3d8d3be0e36c27d90679"
     },
@@ -1661,7 +1661,7 @@
       "slot": "weapon",
       "label": "Longsword",
       "creators": [
-        "Bitcoin-Bill"
+        "Bitclank-Bill"
       ],
       "version": "db5114ba69096bcf191dd3cb2111cac94f56cf45e3197b962ac2d6bd9b84057f"
     },

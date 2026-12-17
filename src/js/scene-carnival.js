@@ -875,7 +875,7 @@
       rival = cave;
     }
     // The visitor rides the played beast: on the game's rocker, astride its saddle (`RIDE_SEATS`), at the seat's scale,
-    // empty-handed as the hall's Oogas walk and with nothing on its back (bc1gui's board would poke through the monkey's
+    // empty-handed as the hall's Oogas walk and with nothing on its back (ottoz0r's board would poke through the monkey's
     // shell). `poseRider` reads its right shoulder (`ax`, `ay`, `az`; the left mirrors it) and `reach`, shoulder to
     // fist, in its own units.
     rider = null;

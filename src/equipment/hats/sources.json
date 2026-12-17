@@ -4,23 +4,23 @@
     {
       "id": "bc1gui-green-beanie",
       "label": "Green Bitcoin beanie",
-      "creator": "bc1gui",
+      "creator": "ottoz0r",
       "profile": "closed-cap",
       "parent": null,
       "source": {
         "kind": "character",
-        "handle": "bc1gui"
+        "handle": "ottoz0r"
       }
     },
     {
       "id": "itsliran-taproot-cap",
       "label": "Taproot cap",
-      "creator": "itsLiran",
+      "creator": "LiranCohen",
       "profile": "closed-cap",
       "parent": null,
       "source": {
         "kind": "character",
-        "handle": "itsLiran"
+        "handle": "LiranCohen"
       }
     },
     {
@@ -103,12 +103,12 @@
     {
       "id": "joecarlasare-red-trapper",
       "label": "Red plaid trapper hat",
-      "creator": "joecarlasare",
+      "creator": "jcarlasare2186",
       "profile": "closed-cap",
       "parent": null,
       "source": {
         "kind": "character",
-        "handle": "joecarlasare"
+        "handle": "jcarlasare2186"
       }
     },
     {
@@ -147,12 +147,12 @@
     {
       "id": "bitcoin-bill-mail-helm",
       "label": "Mail helm",
-      "creator": "Bitcoin-Bill",
+      "creator": "Bitclank-Bill",
       "profile": "hood",
       "parent": null,
       "source": {
         "kind": "character",
-        "handle": "Bitcoin-Bill"
+        "handle": "Bitclank-Bill"
       }
     }
   ]

@@ -81,10 +81,13 @@ with Maintain/Admin permission, enforced by the trusted-base PR check.
 
 ## Identity ownership and aliases
 
-The established convention is unchanged: `handle` is the character's name,
-`github` is the optional owning GitHub login, and `display` is cosmetic. With no
-`github`, the owner is `handle`. For example, `bc1gui.js` declares `handle:
-"bc1gui"` and `github: "ottoz0r"`.
+`handle` is the owner's GitHub login, in the file's name too, and `display` is the
+name shown, which may be anything and may match another's. `github` is no longer
+needed: where a file gives it, it must be the same login, whatever its case. The
+build, the intake and maintainer overrides refuse any other (`checkHandle`), so a
+new player's login can never be another Ooga's name. When an owner renames their
+GitHub account, a maintainer renames the Ooga with it
+([account-rename-operator-path.md](account-rename-operator-path.md)).
 
 The **Character identity ownership** check runs on every PR targeting `rock`,
 using the checker from the trusted base SHA. It fetches PR character sources as

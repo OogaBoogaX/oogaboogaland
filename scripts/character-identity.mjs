@@ -1,6 +1,7 @@
 // Read identity declarations as data. In particular, never execute PR JavaScript
 // in the pull_request_target job, even in a Node vm (which is not a sandbox).
 import { LOGIN } from "../worker/src/contributor-policy.js";
+import "../src/js/contributor-identities.js";
 
 export const declaredIdentity = (source) => {
   if (typeof source !== "string" || source.length > 1024 * 1024) throw new Error("Character source is too large");
@@ -58,6 +59,12 @@ export const declaredIdentity = (source) => {
   return { handle: literal("handle"), github: literal("github") };
 };
 
+// An Ooga's handle is its owner's GitHub login, so no player's login can ever be another Ooga's name. The five handles
+// from before the rule pass only with the owner each had, until their files are renamed.
+export const checkHandle = ({ handle, github }) => {
+  if (!github || github.toLowerCase() === handle.toLowerCase() || globalThis.BL.contributorIdentities.formerOf(github) === handle) return;
+  throw new Error(`${handle} must be named by its owner's GitHub login, ${github} (docs/contributor-onboarding.md, Identity ownership)`);
+};
 export const mayAuthorIdentity = (author, character, previous, maintainer) => {
   if (maintainer) return true;
   const me = author.toLowerCase(), owner = (character.github || character.handle).toLowerCase();

@@ -112,12 +112,40 @@
   // cannot mark itself invited.
   const INVITED = Object.freeze(new Set(["callebtc", "jcarlasare2186", "mononaut", "moonsettler", "reardencode", "rot13maxi"]));
   const invited = (login) => typeof login === "string" && INVITED.has(login.toLowerCase());
-  BL.contributorIdentities = { OWNERS, ownerOf, normalizeStats, INVITED, invited };
-  // Verified with GitHub /user/185141343 on 2026-11-04. Keep the authored handle;
-  // no proposed login is authorized here. Only an authenticated numeric ID matches.
-  const ACCOUNTS = Object.freeze([Object.freeze({ id: 185141343, handle: "Bitcoin-Bill", legacyLogin: "bitcoin-bill" })]);
+  // An Ooga's handle is its owner's GitHub login (scripts/character-identity.mjs `checkHandle`). These had another handle
+  // once, by the login that owns them now: what was hashed from it keeps its look (characters.js `seedOf`), and the
+  // owner's own repository may still name it (worker/src/character-repos.js). Never an alias: somebody else on GitHub
+  // may hold the old name, so it counts only together with the owner's login. `npm run character:rename` adds one.
+  const FORMER = Object.freeze({
+    "bitclank-bill": "Bitcoin-Bill",
+    "jcarlasare2186": "joecarlasare",
+    "lirancohen": "itsLiran",
+    "nickdagreek1": "NickDaGreek",
+    "ottoz0r": "bc1gui"
+  });
+  const formerOf = (login) => { const key = String(login).toLowerCase(); return Object.hasOwn(FORMER, key) ? FORMER[key] : null; };
+  // The SHA-256 of a character file as it was renamed, and of the same file before (scripts/character-bake.mjs
+  // `sourceOf`): only its identity lines differ, so a look baked from the one is made again from the other. A later edit
+  // of the file changes its hash, and the row stops counting. `npm run character:rename` adds one.
+  const SOURCES = Object.freeze({
+    "5b04a8089b3a3f632782c960ce56086cd1c26e7d766aacf842d9faf930514248": Object.freeze(["cd1af50a4082acd5763cca301098975d7c5b46bf64405d8ac4dfd411639fcbd7"]),
+    "6341f8335ac6f0845f0b09c7e3d2848046cca207ecdb0e2177796a6b85902b33": Object.freeze(["80c7206e30ef902714a090e11d5e434b16fc6556a8339530672f32896f73c9e1"]),
+    "c10c21ff0ba9b97f7d62a4d0ac6a10b409f98f3e729af69bca03f3001077939d": Object.freeze(["0bfb272497a3359b35431394ed56bca96bda4c03446782668c30a8a2018ef734"]),
+    "e0ffde30c7f470ef100072825b511450063ad5b3f913a6427a5bca47c7c85168": Object.freeze(["9c21e1729e26e8469289c544e30de73034478c39bc2a58d4971076b860dc187f"]),
+    "fbbb87a6dcca0b9c78afa7a543d40deceeb8c8cd42775856a7ecf2480a1d7a87": Object.freeze(["d41902f52fcaac00d9147d216ad63f9d450087cd8f40e4811ae17bb5f9b6e15d"])
+  });
+  const sameSource = (now, before) => Object.hasOwn(SOURCES, now) && SOURCES[now].includes(before);
+  BL.contributorIdentities = { OWNERS, ownerOf, normalizeStats, INVITED, invited, FORMER, formerOf, SOURCES, sameSource };
+  // Verified with GitHub /user/185141343 on 2026-11-04. `handle` is the account's login now; only an authenticated
+  // numeric ID matches. `legacyLogin` is the one before, whose local saves are this account's and nobody else's.
+  const ACCOUNTS = Object.freeze([
+    Object.freeze({ id: 185141343, handle: "Bitclank-Bill", legacyLogin: "bitcoin-bill" })
+  ]);
   const accountForId = id => ACCOUNTS.find(row => row.id === id) || null;
-  const accountForHandle = handle => ACCOUNTS.find(row => row.handle.toLowerCase() === String(handle).toLowerCase()) || null;
+  const accountForHandle = handle => {
+    const name = String(handle).toLowerCase();
+    return ACCOUNTS.find(row => row.handle.toLowerCase() === name || row.legacyLogin === name) || null;
+  };
   BL.accountIdentities = { accountForId, accountForHandle };
 
 })();

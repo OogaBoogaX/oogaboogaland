@@ -162,7 +162,7 @@ Use its personality to guide the expression, ears, tail and any collar or
 accessories. Let the player change the pet without changing the Ooga.
 
 Show examples in the studio. Try `timechainb` for a lion cub that follows on
-foot, flies with a jetpack and rests beside the hammock. Try `Bitcoin-Bill`
+foot, flies with a jetpack and rests beside the hammock. Try `Bitclank-Bill`
 for a pet that rides on the Ooga's head in flight and rests on its stomach
 in the hammock. Explain which existing movements fit their idea. A custom pet
 is baked with the Ooga in their repository. New behaviours need a game change
@@ -203,8 +203,7 @@ comments you need kept (the bundle rewrites the file from its data).
 })();
 ```
 
-- `handle` is the GitHub login, `github` the owning login where the handle differs from it,
-  `display` a name of at most 39 characters.
+- `handle` is the owner's GitHub login, always, and the file's name; `display` a name of at most 39 characters.
 - `joined` and `lastCommit` are Unix seconds, never in the future. `joined` orders the
   roster. For a new Ooga set both to now, the number `date +%s` prints: the numbers in the
   example above are only placeholders, and `npm run test:unit` fails a new player's file

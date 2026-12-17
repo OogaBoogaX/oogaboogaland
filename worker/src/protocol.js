@@ -736,10 +736,10 @@ export const castIndex = (cast) => {
 export const ownedBody = (index, login, contributor = false, id) => {
   if (typeof login !== "string") return null;
   const account = globalThis.BL.accountIdentities.accountForId(id);
-  if (account) return index.owners.has(account.handle.toLowerCase()) ? account.handle.toLowerCase() : null;
+  if (account) return index.handleOf.get(account.handle.toLowerCase()) || null;
   const me = login.toLowerCase();
   const own = index.handleOf.get(me);
-  if (own && globalThis.BL.accountIdentities.accountForHandle(own)) return null;
+  if (own && globalThis.BL.accountIdentities.accountForHandle(me)) return null;
   // Only the Worker can vouch for this fallback. Never shadow a curated alias,
   // never grant another visitor an unbundled body, and never mutate the shared cast.
   return own || (contributor && !index.owners.has(me) ? me : null);

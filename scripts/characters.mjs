@@ -15,6 +15,7 @@ import { runInNewContext } from "node:vm";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBaked, sourceOf } from "./character-bake.mjs";
+import { checkHandle, declaredIdentity } from "./character-identity.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -28,8 +29,9 @@ export const writeCharacters = () => {
   const baked = existsSync(bakedDir) ? readdirSync(bakedDir).filter((f) => f.endsWith(".json") && f !== "sources.json").sort() : [];
   const coded = new Set(files.map((f) => f.slice(0, -3).toLowerCase()));
   const bakedBody = baked.map((f) => {
-    const text = readFileSync(join(bakedDir, f), "utf8"), problem = checkBaked(text), handle = JSON.parse(text).character?.handle;
+    const text = readFileSync(join(bakedDir, f), "utf8"), problem = checkBaked(text), character = JSON.parse(text).character, handle = character?.handle;
     if (problem) throw new Error(`characters-baked/${f}: ${problem}`);
+    checkHandle(character);
     if (handle !== f.slice(0, -5)) throw new Error(`characters-baked/${f}: names ${handle}`);
     // Its digest is the one the Worker publishes it under (worker/src/character-repos.js), so a page knows it has it.
     const json = JSON.stringify(JSON.parse(text)), digest = createHash("sha256").update(json).digest("hex");
@@ -39,6 +41,7 @@ export const writeCharacters = () => {
   // Each code file's source, by the hash a bake made from it records (character-bake.mjs `sourceOf`).
   const coding = files.map((f) => {
     const source = readFileSync(join(dir, f), "utf8");
+    checkHandle(declaredIdentity(source));
     return `// ---- characters/${f} ----\n${source.trim().replace(/\r\n/g, "\n")}\nwindow.BL.characters.setSource(${JSON.stringify(f.slice(0, -3))}, "${sourceOf(source)}");`;
   });
   const body = [...coding, ...bakedBody].join("\n\n");

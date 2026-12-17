@@ -224,6 +224,43 @@ test("character repos: only the owner's own characters, from a repository that i
   assert.match((await syncRepository(env, me, { force: true })).error, /ooga\.json must be/);
 });
 
+test("character repos: an owner's repository that still names their Ooga's former handle publishes it under the new one", async (t) => {
+  const { DB, env, gh, told, me } = setup(t), data = JSON.parse(BAKED);
+  const text = JSON.stringify({ ...data, character: { ...data.character, handle: "Bitcoin-Bill", github: "Bitclank-Bill" } });
+  let served = text;
+  DB.raw.prepare("UPDATE players SET login = 'Bitclank-Bill' WHERE id = 100").run();
+  me.login = gh.login = "Bitclank-Bill";
+  gh.manifest = '{"standard":1,"characters":["Bitcoin-Bill"]}';
+  const through = globalThis.fetch;
+  globalThis.fetch = async (url, init) => String(url).endsWith("/characters/Bitcoin-Bill/character.json") ? new Response(served)
+    : through(String(url).replace("/repos/Bitclank-Bill/", "/repos/w-s-bitcoin/"), init);
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  const cast = JSON.parse(readFileSync(new URL("../src/characters.gen.json", import.meta.url), "utf8")), bill = cast.find((c) => c.github_login === "Bitclank-Bill").handle;
+  assert.equal(DB.raw.prepare("SELECT handle FROM character_published").get().handle, bill);
+  assert.equal(told[0].changes[0].handle, bill);
+  // A file from before the owner's account was renamed, with no `github` line or the login they had then.
+  for (const github of [undefined, "Bitcoin-Bill"]) {
+    const { github: _, ...character } = JSON.parse(text).character;
+    served = JSON.stringify({ ...data, character: { ...character, ...(github ? { github } : {}) } });
+    assert.equal((await syncRepository(env, me, { force: true })).error, null);
+    assert.equal(DB.raw.prepare("SELECT digest FROM character_published").get().digest, createHash("sha256").update(served).digest("hex"));
+  }
+  // Published under the name the cast does not have, either side of the file's own rename: moved with nothing pushed.
+  const digest = DB.raw.prepare("SELECT digest FROM character_published").get().digest;
+  for (const name of ["Bitcoin-Bill", "Bitclank-Bill"]) {
+    DB.raw.prepare("UPDATE character_published SET handle = ?").run(name);
+    told.length = 0;
+    await syncRepository(env, me);
+    assert.deepEqual(DB.raw.prepare("SELECT handle, digest FROM character_published").all().map((r) => [r.handle, r.digest]), [[bill, digest]]);
+    assert.deepEqual(told, name === bill ? [] : ["island", "emberden-aquarium"].map((room) => ({ name: room, changes: [{ handle: bill, digest }] })));
+  }
+  served = text;
+  // The former handle is that owner's alone: somebody else whose login it is has no claim on the Ooga.
+  DB.raw.prepare("DELETE FROM character_published").run();
+  gh.login = me.login = "bc1gui"; gh.manifest = '{"standard":1,"characters":["Bitcoin-Bill"]}';
+  assert.match((await syncRepository(env, me, { force: true })).error, /belongs to Bitclank-Bill, not bc1gui/);
+});
+
 test("character repos: a character the manifest stops naming is withdrawn", async (t) => {
   const { DB, env, gh, told, me } = setup(t);
   await syncRepository(env, me, { force: true });
@@ -410,6 +447,34 @@ test("character repos: the studio's Save commits through the island's App, as th
   assert.deepEqual(gh.tokens, [{ repository_ids: [555], permissions: { contents: "write" } }]);
   // Too soon for another save.
   assert.equal((await saving(env, me, { handle: "w-s-bitcoin", base: digest, character: next })).status, 429);
+});
+
+test("regression: a repository naming an Ooga by its former handle and its own publishes its own, and Save drops the former one", async (t) => {
+  const s = setup(t), { DB, env, gh, told, me } = s, identities = globalThis.BL.contributorIdentities, formerOf = identities.formerOf;
+  identities.formerOf = (login) => login === "w-s-bitcoin" ? "old-name" : formerOf(login);
+  t.after(() => { identities.formerOf = formerOf; });
+  withApp(t, s);
+  const before = JSON.stringify({ ...JSON.parse(CANONICAL), character: { ...JSON.parse(CANONICAL).character, handle: "old-name", display: "Before" } });
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (url, init) => String(url).endsWith("/characters/old-name/character.json") ? new Response(before) : inner(url, init);
+  t.after(() => { globalThis.fetch = inner; });
+  for (const order of [["w-s-bitcoin", "old-name"], ["old-name", "w-s-bitcoin"]]) {
+    gh.manifest = JSON.stringify({ standard: 1, characters: order });
+    assert.equal((await syncRepository(env, me, { force: true })).error, null);
+    assert.equal(DB.raw.prepare("SELECT digest FROM character_published").get().digest, DIGEST, order.join());
+  }
+  assert.equal(told.length, 2, "published once, to both rooms");
+  const next = JSON.parse(CANONICAL); next.character.display = "Dressed";
+  const reply = await saving(env, me, { handle: "w-s-bitcoin", base: DIGEST, character: next }), body = await reply.json();
+  assert.equal(reply.status, 200, body.error);
+  assert.deepEqual(JSON.parse(gh.manifest), { standard: 1, characters: ["w-s-bitcoin"] });
+  assert.deepEqual(body.characters.map((c) => c.digest), [body.saved]);
+});
+
+test("rule: a look baked from a character's file before it was renamed can still be made again from it, until the file changes", () => {
+  const { reproducible } = globalThis.BL.characterBaked, [now, [before]] = Object.entries(globalThis.BL.contributorIdentities.SOURCES)[0];
+  const of = (source, made) => reproducible({ source, baked: { made: { source: made, worn: {} } } });
+  assert.deepEqual([of(now, now), of(now, before), of(before, now), of("0".repeat(64), before)], [true, true, false, false]);
 });
 
 test("character repos: Save refuses a stale base, a push the island has not read, a file not the player's, and a repository without the App", async (t) => {

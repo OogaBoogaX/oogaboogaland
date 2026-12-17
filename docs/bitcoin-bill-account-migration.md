@@ -1,5 +1,7 @@
 # Bitcoin-Bill → Bitclank-Bill: safeguards and controlled activation
 
+History: the account was renamed in 2026-11, and in 2026-12 the Ooga took the new login as its handle too ([auth-and-presence.md](auth-and-presence.md), Who drives which Ooga).
+
 This PR prepares the transition; it does not rename the account or activate a new displayed owner. Bill's original planning commits remain in the PR history. Implementation and operator preparation are being handled at the maintainer's request.
 
 Current operator decision: BananaPayServer #29 is closed without merge. Leave that service unchanged for this cutover and exclude the generator's BananaPayServer statement group; no absence of pending invoices is inferred. The historical three-service steps below apply only to OBL and Oogatron for this case. The [verified account migration path](account-rename-operator-path.md) supplies the separate same-ID character PR, required checks during a generation pause, and per-database atomic file-execution procedure. An ordinary maintainer PR or the cosmetic display-name lane alone does not authorize changing `github`.

@@ -2386,7 +2386,7 @@
       if (e === debugShuttle) { debugShuttleAt = elapsed + 4; debugShuttleUntil = 0; }
     };
     const makeEntry = (owner, i) => {
-      const seed = fnv1a(`office/${owner.traits.name || i}`);
+      const seed = fnv1a(`office/${owner.traits.name ? BL.characters.seedOf(owner.traits.name) : i}`);
       const gorilla = BL.agent.create({ managed: true, groundAt, groundPlaneAt: ctx.groundPlaneAt, torsoClearAt: ctx.climbTorsoClear, scale: SCALE, coatClip,
         suitClip, suitColor: seed % BL.agent.SUIT_COLORS });
       gorilla.poseManaged(0.6, 0, 0, 0, i * 2.39996323, 0, false, false);
@@ -5726,7 +5726,7 @@
     };
     const createRemote = (name, rec) => {
       const rig = BL.agent.create({ managed: true, groundAt: () => rec.y, scale: SCALE,
-        coatClip, suitClip, suitColor: fnv1a(`office/${name}`) % BL.agent.SUIT_COLORS });
+        coatClip, suitClip, suitColor: fnv1a(`office/${BL.characters.seedOf(name)}`) % BL.agent.SUIT_COLORS });
       rig.root.matrixNative = false;
       rig.root.matrixLiving = true;
       return rig;

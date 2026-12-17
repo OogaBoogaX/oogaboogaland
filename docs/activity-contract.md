@@ -123,8 +123,8 @@ to that owner. This is contribution attribution, not an OAuth identity alias;
 see [Contributor onboarding](contributor-onboarding.md#confirmed-contribution-attribution).
 
 GitHub handles match without case;
-the public aliases `ottoz0r` and `drneski` map to the `bc1gui` and `DrNeski`
-characters (each declared as `github` in its character file). Unknown handles
+a character's handle is its owner's login, so `ottoz0r` and `drneski` map to the
+`ottoz0r` and `DrNeski` characters. Unknown handles
 do not create new characters through the activity adapter. Merge reconciliation
 and the server-verified sign-in fallback handle onboarding separately; see
 [Contributor onboarding](contributor-onboarding.md). Each character stores at most 64 repositories.

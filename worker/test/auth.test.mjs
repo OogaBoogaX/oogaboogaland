@@ -262,7 +262,7 @@ test("formerly eligible visitors can clear their own sessions or delete their ac
 
 
 test("OAuth and existing sessions use the verified account ID across the rename", async () => {
-  const cast = [{ ...CAST[0], handle: "Bitcoin-Bill", github_login: "Bitcoin-Bill" }];
+  const cast = [{ ...CAST[0], handle: "Bitclank-Bill", github_login: "Bitclank-Bill" }];
   for (const login of ["Bitcoin-Bill", "Bitclank-Bill"]) {
     const routes = routeFixture({ cast, fetcher: github(login,185141343) });
     const DB = database(login,185141343), env = { SITE_ORIGIN: SITE, DB };
@@ -270,7 +270,7 @@ test("OAuth and existing sessions use the verified account ID across the rename"
     assert.equal((await routes.handleAuth(request,env,new URL(request.url))).status,302);
     const me = await (await routes.worker.fetch(requestFor("/api/me"),env)).json();
     assert.equal(me.player.id,185141343);
-    assert.equal(me.character.handle,"Bitcoin-Bill");
+    assert.equal(me.character.handle,"Bitclank-Bill");
   }
   const routes = routeFixture({ cast, fetcher: github("Bitcoin-Bill",99) });
   const request = callbackFor(), DB = database("Bitcoin-Bill",99);

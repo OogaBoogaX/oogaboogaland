@@ -219,7 +219,7 @@ let regionOf = null;
 const NOUNS = { hair: "hair", eyes: "eyes", glasses: "glasses", mask: "mask", mouth: "mouth", beard: "beard", shirt: "shirt", gloves: "gloves",
   belt: "belt", pants: "pants", shoes: "shoes", back: "back piece", weapon: "weapon" };
 const labelOf = (slot, content, design, stock, reviewed) => {
-  if (Object.hasOwn(reviewed, slot + ":" + design.name)) return reviewed[slot + ":" + design.name];
+  if (Object.hasOwn(reviewed, slot + ":" + design.owner)) return reviewed[slot + ":" + design.owner];
   if (slot === "beard") return cap(nameOf(content.color)) + " beard";
   if (slot === "eyes") {
     const t = content.traits, words = [];
@@ -241,7 +241,7 @@ const labelOf = (slot, content, design, stock, reviewed) => {
       weapon: design.slim ? "Slim wooden club" : "Wooden club" }[slot] || "Stock " + NOUNS[slot];
   }
   if (slot === "hair" && !design.custom) return cap(nameOf(content.color)) + (design.slim ? " long hair" : " cap of hair");
-  return (design.display || design.name) + "'s " + NOUNS[slot];
+  return (design.display || design.owner) + "'s " + NOUNS[slot];
 };
 
 export const authorWardrobe = (base = root) => {
@@ -251,6 +251,9 @@ export const authorWardrobe = (base = root) => {
   const regions = new Map(), slow = regionOf;
   regionOf = (part, x, y, z) => { const key = part + x + "," + y + "," + z; let r = regions.get(key); if (r === undefined) regions.set(key, r = slow(part, x, y, z)); return r; };
   const displays = JSON.parse(vm.runInContext("JSON.stringify(Object.fromEntries(BL.characters.all().map((c) => [c.handle, c.display || c.handle])))", context));
+  // Whose a piece is: the owner's login, which a file not yet renamed still gives beside its former handle.
+  const owners = JSON.parse(vm.runInContext("JSON.stringify(Object.fromEntries(BL.characters.all().map((c) => [c.handle, c.github && c.github.toLowerCase() !== c.handle.toLowerCase() ? c.github : c.handle])))", context));
+  for (const [handle, owner] of Object.entries(owners)) displays[owner] = displays[handle];
   const reviewedFile = join(directory, "labels.json"), reviewed = existsSync(reviewedFile) ? JSON.parse(read(reviewedFile)) : {};
   const stockPieces = new Map();
   for (const design of designs.filter((d) => d.name === "zz-wardrobe-stock")) for (const _ of [design.stock = true]) for (const [slot, content] of Object.entries(piecesOf(design)))
@@ -260,13 +263,14 @@ export const authorWardrobe = (base = root) => {
   for (const design of designs) {
     const stock = design.stock = design.name === "zz-wardrobe-stock";
     design.display = displays[design.name];
+    design.owner = owners[design.name] || design.name;
     design.custom = design.head && !design.head.stock;
     for (const [slot, content] of Object.entries(piecesOf(design))) {
       const text = check(content), version = sha(text), stockText = stockPieces.get(slot + ":" + design.slim);
       const isStock = stock || !!stockText && check(stockText) === text;
       let entry = found.get(version);
       if (!entry) found.set(version, entry = { slot, version, text, label: labelOf(slot, content, design, isStock, reviewed), creators: [], stock: isStock });
-      const creator = isStock ? STOCK : design.name;
+      const creator = isStock ? STOCK : design.owner;
       if (!entry.creators.includes(creator)) entry.creators.push(creator);
     }
   }

@@ -113,11 +113,10 @@ export const createOwnedCharacterLookup = (cast, lookup = createContributorLooku
     if (typeof login !== "string" || !LOGIN.test(login) || login.includes("--")) return null;
     const account = globalThis.BL.accountIdentities.accountForId(id);
     if (account) {
-      for (const row of owners.values()) if (row.handle.toLowerCase() === account.handle.toLowerCase()) return row;
-      return null;
+      return owners.get(account.handle.toLowerCase()) || null;
     }
     const key = login.toLowerCase(), own = owners.get(key);
-    if (own) return globalThis.BL.accountIdentities.accountForHandle(own.handle) ? null : own;
+    if (own) return globalThis.BL.accountIdentities.accountForHandle(key) ? null : own;
     if (handles.has(key)) return null;
     return lookup(login, via);
   };

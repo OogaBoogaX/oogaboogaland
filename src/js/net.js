@@ -1981,7 +1981,7 @@
     const account = BL.accountIdentities.accountForId(id);
     if (account) return BL.characters.get(account.handle);
     const character = BL.characters.get(login);
-    if (id !== undefined && character && BL.accountIdentities.accountForHandle(character.handle)) return null;
+    if (id !== undefined && character && BL.accountIdentities.accountForHandle(loginOf(character))) return null;
     return character && loginOf(character) === String(login).toLowerCase() ? character : null;
   };
   const ownCharacter = () => state.me && characterOf(state.me.login, state.me.id);

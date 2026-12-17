@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { authorWardrobe, writeWardrobe } from "./equipment-wardrobe.mjs";
 import { checkEquipmentHatSources } from "./equipment-hats.mjs";
+import "../src/js/contributor-identities.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const wardrobe = join(root, "src/equipment/wardrobe");
@@ -30,10 +31,12 @@ const checkLabels = (value) => {
   return value;
 };
 
-// Characters whose file has a hat hook no reviewed hat definition names.
+// Characters whose file has a hat hook no reviewed hat definition names. A file not yet renamed is listed by its owner's
+// login, as the definitions are.
 const unlistedHats = () => {
   const listed = new Set(JSON.parse(read(join(root, "src/equipment/hats/sources.json"))).items
-    .filter((row) => row.source.kind === "character").map((row) => row.source.handle.toLowerCase()));
+    .filter((row) => row.source.kind === "character").flatMap((row) => [row.source.handle, globalThis.BL.contributorIdentities.formerOf(row.source.handle)])
+    .filter(Boolean).map((handle) => handle.toLowerCase()));
   return readdirSync(join(root, "src/characters")).filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3))
     .filter((handle) => /\b(hat|hatNodes)\s*(\(\s*k\b|:)/.test(read(join(root, "src/characters", handle + ".js"))) && !listed.has(handle.toLowerCase()));
 };

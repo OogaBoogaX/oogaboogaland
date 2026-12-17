@@ -984,7 +984,9 @@
     // True once committed or when there was nothing to commit.
     const commit = async (worn) => {
       const wardrobeApi = BL.characterWardrobe, look = wardrobeApi.split(worn, false), kept = wardrobeApi.split(savedWorn(), false);
-      if (W.key(look) === W.key(kept) && BL.characters.get(state.name)?.baked) return true;
+      // (A look baked under the Ooga's former handle is saved again, under its own, while the page can make it.)
+      const shown = BL.characters.get(state.name), renamed = !!shown?.baked && shown.baked.character.handle !== shown.handle && BL.characterBaked.reproducible(cave.traits);
+      if (W.key(look) === W.key(kept) && shown?.baked && !renamed) return true;
       view.committing = true; view.repoError = ""; view.install.hidden = true; changed();
       try {
         if (look && !equipment.wardrobeReady(look)) await equipment.loadWardrobe();

@@ -260,10 +260,10 @@ test("release priority yields before work and resumes only deferred checks for c
 });
 
 const accountRenameFixture = () => {
-  const rock = "a".repeat(40), head = "b".repeat(40), path = "src/characters/Bitcoin-Bill.js", repo = "example/land";
+  const rock = "a".repeat(40), head = "b".repeat(40), path = "src/characters/Bitclank-Bill.js", repo = "example/land";
   // Historical fixture: the deployed character can already have its new login.
   const base = `BL.characters.add({
-    handle: "Bitcoin-Bill",
+    handle: "Bitclank-Bill",
     github: "Bitcoin-Bill",
     display: "Bitclank Bill",
     joined: 1,
@@ -464,6 +464,17 @@ test("GitHub lists read a full last page to its end and refuse only rows past th
   assert.deepEqual(sweep.pages, [1, 2]);
 });
 
+test("rule: an Ooga is named by its owner's GitHub login, and the rename command writes one that is", async () => {
+  const { checkHandle } = await import("../../scripts/character-identity.mjs"), { renameSource: named, renameSql } = await import("../../scripts/character-rename.mjs");
+  for (const row of [{ handle: "owner" }, { handle: "Owner", github: "owner" }, { handle: "bc1gui", github: "ottoz0r" }]) assert.doesNotThrow(() => checkHandle(row));
+  for (const row of [{ handle: "cave-name", github: "owner" }, { handle: "bc1gui", github: "owner" }]) assert.throws(() => checkHandle(row), /must be named by its owner's GitHub login/);
+  const source = '(() => {\n  BL.characters.add({\n    handle: "cave-name",\n    github: "owner",\n    joined: 1, lastCommit: 2,\n    voice: { poke: "cave-name" }\n  });\n})();\n';
+  assert.equal(named(source, "Owner"), source.replace('handle: "cave-name"', 'handle: "Owner"').replace('    github: "owner",\n', ""));
+  // The five renamed at once: what the migration does is what the command writes.
+  const five = [["Bitcoin-Bill", "Bitclank-Bill"], ["joecarlasare", "jcarlasare2186"], ["itsLiran", "LiranCohen"], ["NickDaGreek", "nickdagreek1"], ["bc1gui", "ottoz0r"]];
+  assert.ok(readFileSync(new URL("../migrations/0029_match_ooga_names.sql", import.meta.url), "utf8").includes(renameSql(five)));
+});
+
 test("verified account rename refuses competing queued work and another character's login", async () => {
   const f = accountRenameFixture(), bot = "private-app[bot]", queueHead = "d".repeat(40);
   const bundle = { number: 9, state: "open", user: { login: bot }, base: { ref: "rock", repo: { full_name: f.repo } },
@@ -478,7 +489,7 @@ test("verified account rename refuses competing queued work and another characte
   const coordinator = createCoordinator(f.gh, bot);
   await assert.rejects(() => coordinator.accountRename(7), /competing queued/);
   f.gh.list = list; f.gh.file = async (ref, path) => path === "src/characters/other.js"
-    ? { source: 'BL.characters.add({handle:"other",github:"Bitclank-Bill"});' } : file(ref, path);
+    ? { source: 'BL.characters.add({handle:"Bitclank-Bill"});' } : file(ref, path);
   f.gh.tree = async () => new Map([[f.path, {}], ["src/characters/other.js", {}]]);
   await assert.rejects(() => coordinator.accountRename(7), /different character file/);
   assert.ok(f.calls.filter((call) => call.method && call.method !== "GET").every((call) => call.url.startsWith("statuses/")));
@@ -681,7 +692,7 @@ const renameBase = `(() => {
   "use strict";
   const BL = window.BL;
   BL.characters.add({
-    handle: "cave-name",
+    handle: "owner",
     github: "owner",
     joined: 1,
     lastCommit: 2,
@@ -689,13 +700,13 @@ const renameBase = `(() => {
   });
 })();
 `;
-const renameSource = renameBase.replace('    handle: "cave-name",\n', '    handle: "cave-name",\n    display: "owner",\n');
+const renameSource = renameBase.replace('    handle: "owner",\n', '    handle: "owner",\n    display: "owner",\n');
 
 test("independent GitHub display renames preserve every non-display byte and literal identity", () => {
   assert.equal(isGitHubDisplayRename(renameBase, renameSource), true);
   assert.equal(isGitHubDisplayRename(renameSource.replace('display: "owner"', 'display: "Old Name"'), renameSource), true);
   for (const source of [renameBase, renameSource + "\n", renameSource.replace('github: "owner"', 'github: "other"'),
-    renameSource.replace('handle: "cave-name"', 'handle: "other"'), renameSource.replace('lastCommit: 2', 'lastCommit: 3'),
+    renameSource.replace('handle: "owner"', 'handle: "other"'), renameSource.replace('lastCommit: 2', 'lastCommit: 3'),
     renameSource.replace('k.P.black', 'k.P.white'), renameSource.replace('display: "owner"', 'display: "someone-else"'),
     renameSource.replace('display: "owner"', 'display: ("owner")'), renameSource.replace('display: "owner"', 'display: "owner", display: "owner"'),
     renameSource.replace('    display:', '  display:'), renameSource.replace('display: "owner"', 'display: `owner`'),
@@ -703,11 +714,11 @@ test("independent GitHub display renames preserve every non-display byte and lit
     renameSource.replace('dress:', '/* BL.characters.add({ */ dress:')]) assert.equal(isGitHubDisplayRename(renameBase, source), false);
   assert.equal(isGitHubDisplayRename(renameSource, renameBase), false);
   assert.equal(isGitHubDisplayRename(null, renameSource), false);
-  assert.equal(isGitHubDisplayRename(renameBase.replace('    github: "owner",\n', ''), renameSource.replace('    github: "owner",\n', '').replace('display: "owner"', 'display: "cave-name"')), true);
+  assert.equal(isGitHubDisplayRename(renameBase.replace('    github: "owner",\n', ''), renameSource.replace('    github: "owner",\n', '').replace('display: "owner"', 'display: "owner"')), true);
 });
 
 test("rename intake requires immutable operator authority and cosmetic-only history", async () => {
-  const rock = "a".repeat(40), head = "b".repeat(40), old = "c".repeat(40), path = "src/characters/cave-name.js";
+  const rock = "a".repeat(40), head = "b".repeat(40), old = "c".repeat(40), path = "src/characters/owner.js";
   let user = { ...OPERATORS[0], type: "User" }, permission = "admin", earlier = false;
   const gh = {
     list: async () => [...(earlier ? [{ sha: old }] : []), { sha: head }],
@@ -733,7 +744,7 @@ test("rename intake requires immutable operator authority and cosmetic-only hist
 
 test("rename migration preserves held custom submissions, revalidates provenance and requires fresh approval", async () => {
   const repo = "example/land", bot = "private-app[bot]", rock = "a".repeat(40), sourceHead = "b".repeat(40);
-  const user = { ...OPERATORS[0], type: "User" }, path = "src/characters/cave-name.js", heldPath = "src/characters/held.js";
+  const user = { ...OPERATORS[0], type: "User" }, path = "src/characters/owner.js", heldPath = "src/characters/held.js";
   const heldSource = safeCharacterSource({ handle: "held", joined: 1, lastCommit: 2 });
   const held = { pr: 9, head: "c".repeat(40), author: "held", path: heldPath, base: null, hash: digest(heldSource), lane: "manual" };
   const old = { pr: 6, head: "d".repeat(40), author: user.login, path, base: rock, hash: digest(renameSource), lane: "manual" };
@@ -806,8 +817,8 @@ test("rename migration preserves held custom submissions, revalidates provenance
 // One owner's custom character queued from PR 6, and a newer version arriving in PR 7.
 const pacingFixture = ({ author = "owner", versions = { day: "2026-10-04", count: 1 }, queuedAt = "2026-10-04T08:00:00.000Z", queued = () => ({}), lane = "manual", records = () => ({}), none = false, merged = null } = {}) => {
   const repo = "example/land", bot = "private-app[bot]", rock = "a".repeat(40), sourceHead = "b".repeat(40), oldHead = "d".repeat(40);
-  const path = "src/characters/cave-name.js", owner = { login: "owner", id: 42, type: "User" };
-  const base = lane === "daily" ? safeCharacterSource({ handle: "cave-name", github: "owner", joined: 1, lastCommit: 2 }) : renameBase;
+  const path = "src/characters/owner.js", owner = { login: "owner", id: 42, type: "User" };
+  const base = lane === "daily" ? safeCharacterSource({ handle: "owner", github: "owner", joined: 1, lastCommit: 2 }) : renameBase;
   const v1 = base.replace("lastCommit: 2", "lastCommit: 3"), v2 = base.replace("lastCommit: 2", "lastCommit: 4");
   const old = { pr: 6, head: oldHead, author, path, base: rock, hash: digest(v1), lane, queuedAt, versions, ...queued({ v2 }) };
   const files = new Map([[rock, new Map([[path, { source: base, sha: rock }]])], [sourceHead, new Map([[path, { source: v2, sha: sourceHead }]])]]);
@@ -1337,12 +1348,12 @@ test("the browser accepts one matching temporary identity without reordering the
 
 
 test("verified numeric owner keeps the custom character across renames; old-login claimants fail closed", async () => {
-  const lookup = createOwnedCharacterLookup([{ handle: "Bitcoin-Bill", github_login: "Bitcoin-Bill",
+  const lookup = createOwnedCharacterLookup([{ handle: "Bitclank-Bill", github_login: "Bitclank-Bill",
     joined_at: "2026-09-01T00:00:00Z", last_commit_at: "2026-10-04T11:00:00Z" }], async () => { throw new Error("Pinned identity must not consult fallback"); });
   for (const login of ["Bitcoin-Bill", "Bitclank-Bill", "BITCLANK-BILL"])
-    assert.equal((await lookup(login, 185141343)).handle, "Bitcoin-Bill");
-  assert.equal(await lookup("Bitcoin-Bill", 99), null);
-  assert.equal(await lookup("Bitcoin-Bill"), null);
+    assert.equal((await lookup(login, 185141343)).handle, "Bitclank-Bill");
+  assert.equal(await lookup("Bitclank-Bill", 99), null);
+  assert.equal(await lookup("Bitclank-Bill"), null);
 });
 
 test("cutover preparation emits nothing until both GitHub lookups verify the renamed numeric account", async () => {

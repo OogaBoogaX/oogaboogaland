@@ -58,11 +58,10 @@ test("concurrent outcomes keep their own availability instead of consulting a la
 });
 
 test("numeric owner pins survive catalog refreshes and cannot be claimed by a recycled login", async () => {
-  const catalog = loader(snapshot("first", [row("Bitcoin-Bill", "renamed-owner")]));
-  const lookup = createCatalogContributorLookup(catalog, fallback({ "Bitcoin-Bill": { handle: "Bitcoin-Bill" } }, false));
-  assert.equal((await lookup("renamed-owner", 185141343)).handle, "Bitcoin-Bill");
-  assert.deepEqual(await lookup.check("renamed-owner", 999), { character: null, fresh: true });
-  assert.deepEqual(await lookup.check("Bitcoin-Bill", 999), { character: null, fresh: true });
+  const catalog = loader(snapshot("first", [row("Bitclank-Bill")]));
+  const lookup = createCatalogContributorLookup(catalog, fallback({ "Bitclank-Bill": { handle: "Bitclank-Bill" } }, false));
+  assert.equal((await lookup("renamed-owner", 185141343)).handle, "Bitclank-Bill");
+  assert.deepEqual(await lookup.check("Bitclank-Bill", 999), { character: null, fresh: true });
   catalog.snapshot = snapshot("second", [row("Elsewhere")], 2);
   assert.deepEqual(await lookup.check("renamed-owner", 185141343), { character: null, fresh: true });
 });

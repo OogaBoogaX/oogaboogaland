@@ -89,6 +89,10 @@
     list.splice(0, list.length, ...next);
     catalogApplied = true;
   };
+  // The GitHub login an Ooga belongs to, in lower case: what code that singles out one Ooga compares.
+  const ownerOf = (name) => { const c = get(name); return (c ? c.github || c.handle : String(name)).toLowerCase(); };
+  // The name an Ooga's hashed looks come from: its first handle, so a renamed one looks as it did.
+  const seedOf = (name) => BL.contributorIdentities.formerOf(ownerOf(name)) || name;
   // The one in-game name for a handle or login; unknown names pass through.
   const displayOf = (name) => { const c = get(name); return (c && (c.display || c.handle)) || String(name); };
   // An Ooga's traits, hashed from its name over the look its character file gives: the island's roster (contributors.js)
@@ -99,10 +103,10 @@
   // A character's look overrides the hashed skin, hair and fur and carries its
   // flags into the traits; its dress hooks go to models.buildCaveman.
   const traitsFor = (name, display = "") => {
-    const { fnv1a, mulberry32 } = BL.math, character = get(name);
+    const { fnv1a, mulberry32 } = BL.math, character = get(name), seed = seedOf(name);
     const look = character?.look || {};
     const slim = look.build === "slim";
-    const rand = mulberry32(fnv1a(name));
+    const rand = mulberry32(fnv1a(seed));
     const skin = SKINS[Math.floor(rand() * SKINS.length)];
     // Either build's hashed hair is one of the same browns.
     const hashedHair = HAIRS[Math.floor(rand() * HAIRS.length)];
@@ -116,7 +120,7 @@
       fur: look.fur || FURS[Math.floor(rand() * FURS.length)],
       height: 0.92 + rand() * 0.24,
       belly: (0.9 + rand() * 0.35) * (slim ? 0.8 : 1),
-      rand: mulberry32(fnv1a(name + "/body")),
+      rand: mulberry32(fnv1a(seed + "/body")),
       dress: character?.dress,
       // A baked character (character-baked.js) is shown from its data; its hooks are names only.
       baked: character?.baked,
@@ -128,5 +132,5 @@
     if (look.height) traits.height = look.height;
     return traits;
   };
-  BL.characters = { add, replace, setSource, publish, get, ownedBy, all, displayOf, displayOfLogin, applyCatalog, traitsFor };
+  BL.characters = { add, replace, setSource, publish, get, ownedBy, all, displayOf, displayOfLogin, ownerOf, seedOf, applyCatalog, traitsFor };
 })();
