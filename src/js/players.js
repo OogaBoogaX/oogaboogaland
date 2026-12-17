@@ -54,7 +54,7 @@
   const RANGE_STEP = Number(range.step);
   range.min = String(V.RADIUS_MIN);
   range.max = String(V.RADIUS_MAX + RANGE_STEP);
-  const ROOM_WORDS = { off: "Not connected.", connecting: "Joining the island…", paused: "Paused while the tab was hidden.", replaced: "Open in another tab.", full: "The island is full.", revoked: "Your account access was revoked." };
+  const ROOM_WORDS = { off: "Not connected.", connecting: "Joining the island…", paused: "Paused while the tab was hidden.", replaced: "Open in another tab.", full: "The island is full. You'll join as soon as there's room.", revoked: "Your account access was revoked." };
   const LOOK = { player: "Look at player", cloud: "Look at their cloud", known: "Look at last known position", door: "Look toward entrance", nowhere: "Location unavailable", route: "Route unavailable" };
   // A player is turned toward at about their middle; a door at the height the scene gives.
   const BODY_Y = 1;

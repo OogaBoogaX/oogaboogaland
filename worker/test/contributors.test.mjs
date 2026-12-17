@@ -686,6 +686,11 @@ test("the scanner checks earlier character revisions and extracts only character
   current = null;
   author = "attacker";
   await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), CharacterRejection);
+  // Once anyone joins by signing in, a new character is sent there instead; a change to one in the cast still lands.
+  author = "owner";
+  process.env.CHARACTER_OPEN_JOINING = "true";
+  try { await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), /don't need a pull request to join/); }
+  finally { delete process.env.CHARACTER_OPEN_JOINING; }
 });
 
 const renameBase = `(() => {
@@ -1344,6 +1349,20 @@ test("the browser accepts one matching temporary identity without reordering the
   assert.equal(c.roster.length, 2);
   assert.equal(c.activeRoster[1].temporary, true);
   assert.equal(BL.characters.get("new-ooga").temporary, true);
+  assert.notEqual(c.activeRoster[1].local, true, "a contributor not in the bundle yet is crew");
+});
+
+test("somebody who only joined is a player on their own page, never a contributor asleep or at work", () => {
+  const context = { window: {}, URLSearchParams, location: { search: "" } };
+  for (const name of ["math", "characters", "contributor-identities", "activity-repos", "roster-panel"]) runInNewContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  runInNewContext(readFileSync(new URL("../../src/js/contributors.js", import.meta.url), "utf8"), context);
+  const c = context.window.BL.contributors;
+  assert.equal(c.addTemporary({ handle: "new-ooga", joined: 1, lastCommit: 2, player: true }, "new-ooga"), true);
+  const entry = c.roster.at(-1);
+  // `local` keeps it their avatar alone (crew.js), `invited` out of the Contributing Oogas list (hud.js).
+  assert.equal(entry.local && entry.invited, true);
+  assert.equal(entry.lastContributionAt, 0);
+  assert.equal(c.stateFor(entry), "chilling");
 });
 
 

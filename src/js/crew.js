@@ -2035,12 +2035,15 @@
     return cave.slingRoll = Math.max(roll, -SLING_TURN);
   };
   // Points along every edge of a mesh, no further apart than `step`: enough to find where it would lie in something.
+  // Null past EDGE_POINTS of them: a published weapon may be any shape, and the cast's take under 7,000.
+  const EDGE_POINTS = 20000, LEAN_TESTS = 16e6;
   const edgePoints = (g, step) => {
     const v = g.verts, out = [], cursor = g.compactGeometry ? BL.compactGeometry.createCursor(g) : null;
     for (let f = 0; f < g.faces.length; f++) {
       const ids = (cursor ? BL.compactGeometry.readFace(g, f, cursor) : g.faces[f]).i;
       for (let k = 0; k < ids.length; k++) {
         const a = ids[k] * 3, b = ids[(k + 1) % ids.length] * 3, n = Math.max(1, Math.ceil(Math.hypot(v[b] - v[a], v[b + 1] - v[a + 1], v[b + 2] - v[a + 2]) / step));
+        if (!(out.length / 3 + n <= EDGE_POINTS)) return null;
         for (let i = 0; i < n; i++) out.push(lerp(v[a], v[b], i / n), lerp(v[a + 1], v[b + 1], i / n), lerp(v[a + 2], v[b + 2], i / n));
       }
     }
@@ -2090,6 +2093,8 @@
     const h = cave.traits.height, tris = headTriangles(cave), y = 0.24 * h, slack = SLING_SLACK * h;
     const scale = cave.parts.gun.scale.x;
     const points = cave.gunPoints || (cave.gunPoints = edgePoints(cave.parts.gunBody.geometry, 0.03 * h));
+    // Too much to try each lean (the cast's is half of it at the most): it takes the furthest.
+    if (!points || points.length / 3 * (tris.length / 9) > LEAN_TESTS) return cave[key] = GUN_LEAN_MOST;
     let clear = 0;
     for (let lean = from; lean <= GUN_LEAN_MOST + 1e-9 && !clear; lean += 0.05) {
       math.quat.fromEuler(GUN_ARM, 0, 0, -lean);
@@ -2110,6 +2115,7 @@
   const besideLean = (cave, x, z, middle) => {
     if (cave.clubLeanPacked !== undefined) return cave.clubLeanPacked;
     const h = cave.traits.height, tris = headTriangles(cave), y = BACK_MIDDLE * h, slack = SLING_SLACK * h, points = edgePoints(cave.parts.club.geometry, 0.08 * h);
+    if (!points || points.length / 3 * (tris.length / 9) > LEAN_TESTS) return cave.clubLeanPacked = 0;
     let clear = 0;
     for (let lean = 0.05; lean <= GUN_LEAN_EASY + 1e-9 && !clear; lean += 0.05) {
       const sin = Math.sin(lean), cos = Math.cos(lean);

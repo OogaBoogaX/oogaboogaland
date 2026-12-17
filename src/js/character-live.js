@@ -35,7 +35,9 @@
     BL.characters.replace(character);
     BL.models.forgetBaked(character.handle);
     // Its build made now, outside the frame, so a body renewed from it on the next one is a clone (models.js caches it).
-    try { BL.models.templateFor((BL.contributors || BL.characters).traitsFor(character.handle)); } catch { /* Built when first shown. */ }
+    // A revision that cannot be built is never shown: whoever it belongs to keeps the Ooga they had.
+    try { BL.models.templateFor((BL.contributors || BL.characters).traitsFor(character.handle)); }
+    catch { if (character.baked) { BL.characters.replace(current); BL.models.forgetBaked(character.handle); return; } }
     for (const fn of listeners) fn(character.handle);
   };
 
@@ -72,7 +74,7 @@
     const publish = (next) => {
       const reset = follow && changedPet(current, next.baked);
       show(current.handle, next);
-      if (reset) return follow();
+      if (reset && BL.characters.get(key) === next) return follow();
     };
     if (own && own.digest === digest) return publish(own);
     let data;
@@ -97,6 +99,43 @@
         if (row && typeof row.handle === "string" && !wanted.has(row.handle.toLowerCase())) want(row.handle, row.digest);
       }
     } catch { /* The page keeps what it was built with. */ }
+  };
+
+  // The players met who are not in the cast, however many the island has: each is asked for by name as its body is built
+  // (remote-players.js), those of one moment in one request, and the room tells of changes after. Past MET_KEEP, the ones
+  // no longer here are forgotten, with what they published.
+  const ASK_MS = 50, ASK_MAX = 40, MET_KEEP = 96;
+  const met = new Set(), asking = new Set();
+  const flush = async () => {
+    const handles = [...asking].slice(0, ASK_MAX);
+    for (const h of handles) asking.delete(h);
+    if (asking.size) setTimeout(flush, ASK_MS);
+    const before = handles.map((h) => wanted.get(h));
+    try {
+      const list = JSON.parse(await fetchText(`${LIST}?handles=${handles.map(encodeURIComponent).join(",")}`, 64 * 1024));
+      const rows = new Map(list.characters.map((row) => [row.handle.toLowerCase(), row.digest]));
+      // A room notice that came meanwhile is newer than this answer.
+      handles.forEach((h, i) => { if (wanted.get(h) === before[i]) want(h, rows.get(h) || null); });
+    } catch { /* Their default Ooga stands; asked again when next met. */ }
+  };
+  const ask = (handle) => {
+    if (!asking.size) setTimeout(flush, ASK_MS);
+    asking.add(handle.toLowerCase());
+  };
+  const meet = (handle) => {
+    if (!started) return;
+    const key = String(handle).toLowerCase();
+    if (BL.characters.meet(handle)) met.add(key);
+    else if (!met.has(key)) return;
+    ask(key);
+    if (met.size <= MET_KEEP) return;
+    const here = new Set([key]);
+    for (const rec of BL.net.remotes.values()) if (rec.bodyName) here.add(rec.bodyName.toLowerCase());
+    for (const gone of met) if (!here.has(gone)) {
+      BL.models.forgetCharacter(BL.characters.get(gone).handle);
+      BL.characters.unmeet(gone);
+      met.delete(gone); wanted.delete(gone); original.delete(gone);
+    }
   };
 
   // A shown body whose character has changed since it was built: rebuilt in place from the new revision, whatever it
@@ -184,6 +223,8 @@
     if (started) return;
     started = true;
     read();
+    const own = BL.net.ownCharacter();
+    if (own && own.temporary) ask(own.handle);
     BL.net.subscribeCharacters((list) => {
       for (const row of list.slice(0, 8)) if (row && typeof row.handle === "string") {
         if (row.handle === BL.net.ownCharacter()?.handle) check++;
@@ -198,7 +239,12 @@
   BL.net?.subscribe((net) => {
     if (net.characterRepos) start();
     if (connected && net.room !== "live") observed = null;
-    if (started && !connected && net.room === "live" && BL.equipment) observePet(BL.equipment.state);
+    if (started && !connected && net.room === "live") {
+      // What a newcomer published while the room was out of reach was told to nobody.
+      const own = BL.net.ownCharacter();
+      if (own && own.temporary) ask(own.handle);
+      if (BL.equipment) observePet(BL.equipment.state);
+    }
     connected = net.room === "live";
   });
   // `subscribe(fn)` hears each handle whose revision this page shows anew (the studio redraws its Ooga).
@@ -213,5 +259,5 @@
     // No publication notice yet: check the list, don't let a stale build's digest outrank it.
     if (!wanted.has(key)) return read();
   };
-  BL.characterLive = { start, refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
+  BL.characterLive = { start, meet, refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
 })();

@@ -128,6 +128,10 @@
     if (mapFrom === undefined || mapTo === undefined) return false;
     const dog = cave.parts.dog, nextDog = target.parts.dog;
     if (livePet) {
+      // A revision may put its parts in other places of the same tree: the body is then built anew.
+      const mapped = (node, next) => Array.isArray(node) ? Array.isArray(next) && node.length === next.length && node.every((n, i) => at(mapTo, n) === next[i]) : at(mapTo, node) === next;
+      const keys = Object.keys(base.parts);
+      if (mapTo && (keys.length !== Object.keys(target.parts).length || !keys.every((k) => target.parts[k] && mapped(base.parts[k], target.parts[k])))) return false;
       // The python's live sections are cut from its baked skin. Rebuild them with the published mesh.
       if (cave.pet && (cave.pet.python || nextDog?.skins?.neck)) return false;
       const mapsTo = (node, next) => node ? at(mapTo, BL.models.templateNode(node)) === next : !next;

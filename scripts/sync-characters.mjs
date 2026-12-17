@@ -95,7 +95,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const existing = readCharacters(), missing = missingCharacters(contributorRows(stats), existing, pending);
   const retired = retiredCharacters(existing, sourceFor);
   for (const row of queuedDefaults(pending, sourceFor)) if (!retired.some((old) => old.file === row.file)) retired.push(row);
-  if (existing.length - retired.length + missing.length > MAX_CHARACTERS) throw new Error(`Character capacity ${MAX_CHARACTERS} exceeded; review crew and NPC frame budgets before increasing it`);
+  // The cast is the crew that lives on the island, bounded by its frame and NPC budgets. A contributor past it, the
+  // newest first, needs no file: they sign in with a default Ooga of their own all the same (worker/src/open-joining.js).
+  const room = Math.max(0, MAX_CHARACTERS - (existing.length - retired.length));
+  if (missing.length > room) {
+    console.log(`characters: the cast is full at ${MAX_CHARACTERS}; ${missing.length - room} newer contributors stay out of it`);
+    missing.sort((a, b) => a.joined - b.joined).length = room;
+  }
   for (const row of missing) {
     // Exclusive creation is a second guard: never overwrite even an unregistered file.
     writeFileSync(join(root, "src", "characters", `${row.handle}.js`), characterSource(row), { flag: "wx" });

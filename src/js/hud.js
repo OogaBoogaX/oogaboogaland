@@ -2312,9 +2312,15 @@
   const bellTop = () => bellTopNode || (bellTopNode = $("notification-bell"));
   // Add an Ooga, with its note when a sign-in was refused for want of an Ooga: a scene's HUD opens it, and the director
   // with no HUD at hand.
+  const REFUSALS = Object.freeze({
+    "contributor-required": "Signing in needs an Ooga of your own, and the island has none for this GitHub account yet. A new Ooga arrives once it is merged and the island next deploys. Here is how to make one.",
+    "name-taken": "Your GitHub username can't be used on the island as it is, usually because another Ooga already goes by it, so this account can't sign in yet. Ask a maintainer on GitHub and they will sort it out with you.",
+    "joining-paused": "New players can't join just now. Nothing is wrong with your account: please try again a little later. You can make your Ooga while you wait."
+  });
   const showRecipe = (refused) => {
-    const recipe = $("recipe");
-    $("recipe-note").hidden = !refused;
+    const recipe = $("recipe"), note = $("recipe-note");
+    note.hidden = !refused;
+    if (refused) note.textContent = REFUSALS[refused] || REFUSALS["contributor-required"];
     if (!recipe.open) recipe.showModal();
   };
   const showAccount = (state) => {
@@ -2326,7 +2332,7 @@
     // The name carries no count of who is online (the Online Oogas tab's title says it): only the room's own trouble.
     const { backend, me, room } = state;
     const live = !!me && room === "live", words = live ? "" : ROOM_WORDS[room] || "";
-    const top = accountTop(), topTip = me ? `Signed in as ${me.display} · Sign out` : "Sign in with GitHub · needs your own Ooga";
+    const top = accountTop(), topTip = me ? `Signed in as ${me.display} · Sign out` : state.openJoining ? "Sign in with GitHub" : "Sign in with GitHub · needs your own Ooga";
     if (top.hidden !== !backend) top.hidden = !backend;
     if (top.title !== topTip) {
       top.title = topTip;
@@ -2670,5 +2676,5 @@
     const clear = () => { for (const r of pool) r.li.remove(); pool.length = 0; };
     return { set, clear };
   };
-  BL.hud = { tooltipFloor: 0, toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showMicButton, placeMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
+  BL.hud = { REFUSALS, tooltipFloor: 0, toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showMicButton, placeMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
 })();

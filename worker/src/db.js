@@ -109,7 +109,9 @@ export const deleteAllSessions = (db, playerId) =>
   db.prepare("DELETE FROM sessions WHERE player_id = ?1").bind(playerId).run();
 
 /** Sessions go first: D1 enforces the foreign key, but the explicit order keeps the delete obvious. */
-export const deletePlayer = (db, id) => db.batch([
+// `first` runs in the same transaction, before the account's rows go.
+export const deletePlayer = (db, id, first = []) => db.batch([
+  ...first,
   db.prepare("DELETE FROM sessions WHERE player_id = ?1").bind(id),
   db.prepare("DELETE FROM players WHERE id = ?1").bind(id),
 ]);

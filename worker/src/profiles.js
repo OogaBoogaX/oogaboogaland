@@ -103,17 +103,21 @@ export const saveProfile = async (env, { id, login, character }, value) => {
   return { status: 200, profile: await readProfile(env, character) };
 };
 
-/** Every saved list of sayings by the handle of the Ooga its account owns now (the cast's, else its login). */
+/** Every saved list of sayings by the handle of the Ooga its account owns now. The cast's alone: those are the Oogas
+ *  that speak by themselves, and the list must not grow with the players. */
 export const readSayings = async (env) => {
-  const { results } = await env.DB.prepare(`SELECT pr.body, p.login FROM player_profiles pr JOIN players p ON p.id = pr.player_id
-    WHERE p.banned_at IS NULL AND json_extract(pr.body, '$.sayings') IS NOT NULL ORDER BY p.last_login_at`).all();
   let snapshot = null;
   try { snapshot = await catalogFor(env).read(); } catch { snapshot = null; }
   const handles = new Map((snapshot ? snapshot.rows : []).map((r) => [(r.github_login || r.handle).toLowerCase(), r.handle.toLowerCase()]));
+  if (!handles.size) return {};
+  // One bound list, as the cast can outgrow the parameters a query may have.
+  const { results } = await env.DB.prepare(`SELECT pr.body, p.login FROM player_profiles pr JOIN players p ON p.id = pr.player_id
+    WHERE lower(p.login) IN (SELECT value FROM json_each(?)) AND p.banned_at IS NULL AND json_extract(pr.body, '$.sayings') IS NOT NULL
+    ORDER BY p.last_login_at`).bind(JSON.stringify([...handles.keys()])).all();
   const sayings = {};
   for (const row of results || []) {
     const login = row.login.toLowerCase(), list = parse(row.body).sayings;
-    if (Array.isArray(list)) sayings[handles.get(login) || login] = list;
+    if (Array.isArray(list) && handles.has(login)) sayings[handles.get(login)] = list;
   }
   return sayings;
 };

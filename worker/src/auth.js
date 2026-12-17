@@ -4,12 +4,11 @@
 
 import { cookieNames, isSecureOrigin, parseCookies, serializeCookie } from "./cookies.js";
 import { randomToken, sameString } from "./crypto.js";
-import { characterReposEnabled } from "./character-repos.js";
-import { createSession, deleteAllSessions, deleteSession, SESSION_SECONDS, upsertPlayerFromGitHub } from "./db.js";
+import { characterReposEnabled, dropRenamed } from "./character-repos.js";
+import { createSession, deleteAllSessions, deleteSession, getPlayer, SESSION_SECONDS, upsertPlayerFromGitHub } from "./db.js";
 import { allowed, clientIp, fromSite, getSessionForRemoval, redirect, safeNext, text } from "./http.js";
 import { revokeChats } from "./chat-revoke.js";
-import { contributorDecision, contributorForEnv } from "./contributor-access.js";
-import { oogatron } from "./contributor-policy.js";
+import { accountDecision, openJoining, paused } from "./open-joining.js";
 
 const STATE_SECONDS = 600;
 const GITHUB_AUTHORIZE = "https://github.com/login/oauth/authorize";
@@ -82,13 +81,16 @@ const callback = async (request, env, url) => {
   if (!Number.isSafeInteger(profile.id) || typeof profile.login !== "string" || profile.type !== "User") {
     return text("GitHub sent an unexpected profile.", 502, { "set-cookie": clearState });
   }
-  const decision = await contributorDecision(contributorForEnv(env), profile.login, profile.id, oogatron(env));
+  const decision = await accountDecision(env, { id: profile.id, login: profile.login });
   if (!decision.character && !decision.fresh) return text("Character sign-in is temporarily unavailable. Try again shortly.", 503, { "set-cookie": clearState, "retry-after": "60" });
-  if (!decision.character) {
+  const refuse = (reason) => {
     const destination = new URL(next, env.SITE_ORIGIN);
-    destination.searchParams.set("signin", "contributor-required");
+    destination.searchParams.set("signin", reason);
     return redirect(destination.pathname + destination.search + destination.hash, [clearState]);
-  }
+  };
+  if (!decision.character) return refuse(openJoining(env) ? "name-taken" : "contributor-required");
+  // While joining is paused an account that has signed in before still may; only a new one waits.
+  if (decision.joined && await paused(env, "joining") && !(await getPlayer(env.DB, profile.id))?.last_login_at) return refuse("joining-paused");
 
   let player;
   try {
@@ -100,6 +102,7 @@ const callback = async (request, env, url) => {
   if (player.banned_at) return text("This account cannot sign in.", 403, { "set-cookie": clearState });
   const session = await createSession(env.DB, player.id, request.headers.get("user-agent"));
   // A fresh sign-in looks for the player's character repository on the page's first /api/me (character-repos.js).
+  if (characterReposEnabled(env)) await dropRenamed(env, player);
   if (characterReposEnabled(env)) await env.DB.prepare("UPDATE character_repos SET checked_at = 0 WHERE player_id = ?").bind(player.id).run();
   return redirect(next, [clearState, serializeCookie(names.session, session, { maxAge: SESSION_SECONDS, secure })]);
 };

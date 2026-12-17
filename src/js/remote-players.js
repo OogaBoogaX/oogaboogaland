@@ -286,6 +286,7 @@
     const canonical = (name) => { const c = BL.characters.get(name); return c ? c.handle : name; };
     // An Ooga's body for a remote player, built from its character as this page has it now, placed under the pool.
     const oogaBody = (name, x, y, z) => {
+      BL.characterLive?.meet(name);
       const cave = BL.models.caveman(BL.contributors.traitsFor(name));
       BL.crew.preparePresentation(cave);
       const parts = cave.parts;

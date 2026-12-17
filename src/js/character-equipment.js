@@ -111,6 +111,9 @@
   hats.loaded = loaded;
   // Hats are authored to fit the block head: 9 cells across and 8 from back to face over it, its crown at 7.
   const CROWN = 7, ACROSS = 9, DEEP = 8, MIDDLE = 0.5, HALF = 0.5, GRID = 0.5, DOWN = 2, FIT_MIN = 0.85, FIT_MAX = 1.25;
+  // What a head may cost to measure, in map cells and in cells tested under its faces: a published head may be any shape,
+  // and one past this takes no hat. The cast's are under 700 and 5,000.
+  const CELLS_MAX = 20000, TESTS_MAX = 500000;
   const measures = new WeakMap();
   // Every mesh on the head the hat must go over: the head itself, and what its `headgear` hook stood on it (a helmet,
   // horns, a visor), which stays on under a shared hat. Each as its corners in the head's own space.
@@ -155,7 +158,10 @@
       // A hat rests on the head's crown as a whole, not on a bump, a spike or an antenna standing up from it, nor down
       // on a ledge the crown overhangs: the head seen from above as a map of its top surface, GRID cells to a cell, and
       // the height half of that map stands at or over. Anything higher goes up into the hat.
-      const nx = Math.ceil((gx1 - gx0) / GRID) + 1, nz = Math.ceil((gz1 - gz0) / GRID) + 1, map = new Float64Array(nx * nz).fill(-Infinity);
+      const nx = Math.ceil((gx1 - gx0) / GRID) + 1, nz = Math.ceil((gz1 - gz0) / GRID) + 1;
+      if (!(nx * nz <= CELLS_MAX)) { if (plain) measures.set(geometry, null); return null; }
+      const map = new Float64Array(nx * nz).fill(-Infinity);
+      let tests = 0;
       const px = [], pz = [];
       for (const { geometry: g, v } of meshes) {
         const cursor = C ? C.createCursor(g) : null, faces = g.faces;
@@ -171,6 +177,8 @@
             fx0 = Math.min(fx0, x); fx1 = Math.max(fx1, x); fz0 = Math.min(fz0, z); fz1 = Math.max(fz1, z);
           }
           if (!(ny > 0)) continue;
+          tests += ((fx1 - fx0) / GRID + 1) * ((fz1 - fz0) / GRID + 1);
+          if (!(tests <= TESTS_MAX)) { if (plain) measures.set(geometry, null); return null; }
           const y = cy / n / u;
           for (let i = Math.ceil((fx0 - gx0) / GRID - 0.5); i * GRID + gx0 + GRID / 2 <= fx1 && i < nx; i++) {
             const cx = gx0 + (i + 0.5) * GRID;

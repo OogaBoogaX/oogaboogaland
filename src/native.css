@@ -654,6 +654,9 @@ select {
 .profile-voice-mute:hover:not(:disabled), .profile-voice-mute:focus-visible { background: var(--pf-face-hover); border-color: var(--pf-gold-bright); outline: none; }
 .profile-voice-mute[aria-pressed="true"] { border-color: var(--danger); color: #ffb4a8; }
 .profile-voice-mute:disabled, .profile-voice-range:disabled { opacity: 0.5; cursor: default; }
+.profile-care { margin-top: 12px; }
+.profile-care .profile-voice-row { display: flex; flex-wrap: wrap; }
+.profile-care-why { flex: 1 1 140px; min-height: 30px; padding: 0 8px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 12px; }
 .profile-voice-label { color: var(--pf-muted); font-size: 12px; }
 .profile-voice-range { width: 100%; min-width: 0; height: 32px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .profile-voice-value { justify-self: end; font-size: 12px; font-variant-numeric: tabular-nums; }

@@ -55,6 +55,7 @@ Start with the file's header comment. Read the relevant reference when you need 
 - [docs/testing.md](docs/testing.md): which scenes to run for which files, what each scene proves, lanes, failures.
 - [docs/pull-requests.md](docs/pull-requests.md): from issue to production: reviews, the watch command, the merge queue, deploys.
 - [docs/debug.md](docs/debug.md): `__ooga`, URL flags and fixtures; combat and the mirror.
+- [docs/open-joining.md](docs/open-joining.md): how players join without a pull request, its limits, moderation and pauses.
 - [docs/privacy.md](docs/privacy.md): everything the game and the Worker keep, about whom, and for how long.
 
 A change that alters what one of those says updates it in the same commit. Before a PR is ready, and after each round of fixes, run `npm run docs:stale` and read every line it lists against the new code ([Docs go with the code](docs/pull-requests.md#docs-go-with-the-code)). Write what a part is for and what must hold; leave out sizes, counts and export lists that the code already states.

@@ -156,6 +156,8 @@
   // A shown tab nobody has touched this long leaves the room too (`idle`), checked every IDLE_CHECK_MS.
   const IDLE_PAUSE_MS = 10 * 60000, IDLE_CHECK_MS = 30000, HERE_MS = 4 * 60000;
   const BACKOFF_MS = 500, BACKOFF_MAX_MS = 15000;
+  // How often a page turned away by a full island asks again (±25%), well under the Worker's reconnect limit.
+  const FULL_MS = 20000;
   // The room's own limits (worker/src/protocol.js): characters in a line, lines it holds.
   const CHAT_MAX = BL.chatPolicy.MAX, CHAT_KEEP = 100;
   const GORILLA_PREFIX = "gorilla:";
@@ -327,7 +329,7 @@
   };
   const remotes = new Map();
   // room: "off" (signed out or no backend), "connecting", "live", "paused" (hidden a while), or a kick that
-// stopped it ("replaced", "full").
+// stopped it ("replaced"), or "full", which asks again every FULL_MS until there is a place.
   const offline = new URLSearchParams(location.search);
   const state = { roomLocks: false, dance: false, lockedRooms: new Uint8Array(10), roomPin: "", roomPinRoom: -1, backend: false, games: [], me: null, donations: false, tess: false, voiceTurn: false, tessShared: false, tessGuide: null, highscores: false, highscoreSnapshots: false, reviews: false, logoutEpoch: 0, started: false,
     resolved: offline.has("nosim") || offline.get("net") === "0" || location.protocol !== "http:" && location.protocol !== "https:",
@@ -1206,7 +1208,15 @@
       if (target && msg.reason !== "stale" && msg.reason !== "replaced" && msg.reason !== "full" && msg.reason !== "revoked" && msg.reason !== "flood") { leaveCopy(msg.reason); return; }
       // Revoked access stops reconnecting; the operator may later restore access.
       if (msg.reason === "revoked") { state.me = null; state.hand = false; }
-      // replaced and full stop here; stale reconnects like any drop, and so does a page that sent too much, which the
+      // A full island is asked again until somebody leaves; the state stays "full" meanwhile (`connect`), said once.
+      if (msg.reason === "full") {
+        if (state.room !== "full") BL.hud.toast("The island is full right now. Have a look around: you'll join the others when there's room.");
+        close("full", "kicked");
+        window.clearTimeout(retryTimer);
+        retryTimer = window.setTimeout(connect, FULL_MS * (0.75 + Math.random() * 0.5));
+        return;
+      }
+      // replaced stops here; stale reconnects like any drop, and so does a page that sent too much, which the
       // room lets back in after a wait.
       const again = msg.reason === "stale" || msg.reason === "flood";
       if (!again) stopped = true;
@@ -1274,7 +1284,7 @@
   const connect = () => {
     retryTimer = 0;
     if (stopped || ws || !state.me || new URLSearchParams(location.search).get("scene") === "studio") return;
-    setRoom("connecting");
+    if (state.room !== "full") setRoom("connecting");
     observedMessage = observedPong = -1;
     if (diagnostic) diagnostic.lastMessage = diagnostic.lastPong = -1;
     traceConnection("connect");
@@ -1367,6 +1377,8 @@
       state.reviews = data.reviews === true;
       state.equipment = data.equipment === true;
       state.characterRepos = data.characterRepos === true;
+      state.openJoining = data.openJoining === true;
+      state.moderator = data.moderator === true;
       state.xLink = data.xLink === true;
       // The games the Worker hosts itself (worker/src/games.js), each followed over its own socket (game-net.js).
       state.games = Array.isArray(data.games) ? data.games.filter((g) => typeof g === "string").slice(0, 8) : [];
@@ -1627,12 +1639,15 @@
     if (voice && (voice.enabled || voice.joining)) return;
     if (new URLSearchParams(location.search).get("scene") === "studio") return;
     setIdle(true);
-    if (stopped || !state.me || !ws) return;
+    // Waiting for a place on a full island counts as being in it: nobody here, so it stops asking.
+    const waiting = state.room === "full";
+    if (stopped || !state.me || !ws && !waiting) return;
     stopped = true;
     state.pauseReason = "idle";
     window.clearTimeout(retryTimer);
     close("paused", "paused");
-    if (BL.hud && BL.hud.toast) BL.hud.toast("Away for a while, so you've stepped out of the island's room. Move or click to come back.", "idle");
+    if (BL.hud && BL.hud.toast) BL.hud.toast(waiting ? "Away for a while, so you've stopped waiting for a place on the island. Move or click to ask again."
+      : "Away for a while, so you've stepped out of the island's room. Move or click to come back.", "idle");
   };
   const IDLE_EVENTS = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"];
   const IDLE_OPTIONS = { capture: true, passive: true };

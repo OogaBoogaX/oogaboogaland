@@ -4,7 +4,8 @@ Status: the baked format, its validator, the repository reader, the Worker's sid
 built, and one character has moved: w-s-bitcoin's Ooga is read from
 [w-s-bitcoin/ooga-characters](https://github.com/w-s-bitcoin/ooga-characters). The Worker's side is on in staging and
 production (`CHARACTER_REPOS`), each with its own GitHub App for saving from the studio (Saving from the island,
-below). New players start here: their Ooga goes to their repository and one joining file to the cast. Still to do: a
+below). New players start here: their Ooga goes to their repository, with no pull request where open joining is on
+([open-joining.md](open-joining.md)) and one joining file to the cast where it is not yet. Still to do: a
 "Check now" button in the page, the studio changing a joined Ooga's body and colours (its code is not in the cast,
 so its hat, mask, pet species and pet size can change there), and the body version
 rules (Body versions and lands, agreed and not yet built). How a contributor's
@@ -40,12 +41,12 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     it and whether it is public is checked again when that moves and at least daily. An account with no such
     repository is looked for again on sign-in or once a day, one request. An unchanged
     repository costs one conditional request (a 304). Each character must pass the validator, belong to the owner's
-    login, already be in the island's cast as that login's (a new Ooga joins with one small plain-data pull request,
-    a joining file, section 8 of make-your-ooga.md), and not be published by another account. A file that fails keeps its last good revision and the reason
+    login, be in the island's cast as that login's or, with open joining, be named by that login (otherwise a new Ooga
+    joins with one small plain-data pull request, a joining file, section 8 of make-your-ooga.md), and not be published by another account. A file that fails keeps its last good revision and the reason
     is shown in `error`; a character the manifest stops naming is withdrawn.
-  - Storage: the canonical JSON gzipped in D1 by its SHA-256, not R2 (Bitclank-Bill is 271 KB gzipped, well inside a
-    row). Deleting the account deletes the link and everything it published.
-  - Public: `GET /api/characters/published` (the list, at the edge for 30 s) and
+  - Storage: the canonical JSON gzipped by its SHA-256 in R2 (`CHARACTERS`), its row in D1; without the bucket, and
+    for a revision from before it, the bytes are in the row. Deleting the account deletes the link and everything it published.
+  - Public: `GET /api/characters/published` (the cast's, at the edge for 30 s; `?handles=` answers for the players a page names) and
     `/api/characters/published/json/<digest>` (the immutable JSON that current clients fetch). The Worker decompresses
     the gzip stored in D1 and sends plain JSON, leaving transport compression to the edge. The older
     `/api/characters/published/<digest>` path stays for tabs that were already open. The room's
@@ -161,6 +162,7 @@ characters/<handle>/
   account id, so a rename keeps it and a transfer cannot hand a character to someone else.
 - **One character.** An account publishes exactly one character, its own Ooga, under the
   handle the island's cast keys to its login (Body versions and lands, rule 1).
+  An empty `characters` list takes it off the island at the next read; naming it again brings it back.
 - **Public and pinned.** The island reads the repository at an exact commit SHA. A
   published revision is that commit's `character.json`, stored by its digest.
 
@@ -364,13 +366,8 @@ This is the rule every character and every land follows. It is agreed; the parts
 
 - **GitHub.** One request a day for each signed-in account without a repository; one conditional request per read for one with it, a few more on a
   change, through the Worker's existing token.
-- **Storage.** One D1 row per published character, its file gzipped (tens to a few hundred KB).
+- **Storage.** One D1 row per published character and its file in R2, gzipped (tens to a few hundred KB).
 - **Room.** One digest per body record, sent only on a change.
 - **Not covered:** a genuinely new kind of behaviour or movement still needs a game
   change from us. Looks, gear, colours, voice and existing behaviours never need a
   maintainer again.
-
-## Open questions
-
-- Does a contributor's own Ooga still need to be a contributor (a merged PR), or is
-  linking a repository enough?

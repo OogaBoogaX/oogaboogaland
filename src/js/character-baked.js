@@ -8,7 +8,7 @@
   const BL = scope.BL = scope.BL || {};
   const STANDARD = 1, BODY = "hero-1";
   const LIMITS = Object.freeze({ bytes: 2 * 1024 * 1024, nodes: 96, geometries: 96, verts: 120000, faces: 80000, faceVerts: 64,
-    reach: 6, scale: 50, number: 1e4, text: 200, idle: 24, look: 64, object: 24, depth: 3 });
+    reach: 6, extent: 12, measure: 3, drop: 0.5, scale: 50, number: 1e4, text: 200, idle: 24, look: 64, object: 24, depth: 3 });
   const HANDLE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, KEY = /^[A-Za-z][A-Za-z0-9]{0,31}$/;
   const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
   // The builder's hooks a character may have been baked from: kept by name only, so the equipment and the wardrobe
@@ -59,6 +59,8 @@
   // A small object of numbers and flags, nested a little (a ride's rest, a fist's measures).
   const measures = (v, depth = 0) => plain(v) && depth < LIMITS.depth && Object.keys(v).length <= LIMITS.object
     && Object.entries(v).every(([k, x]) => KEY.test(k) && (finite(x) || typeof x === "boolean" || (Array.isArray(x) && x.length <= 64 && x.every(finite)) || measures(x, depth + 1)));
+  // Whether every number in a file's own measures, nested or not, is one the page may place a part by.
+  const near = (v) => typeof v === "number" ? Math.abs(v) <= LIMITS.measure : !v || typeof v !== "object" || Object.values(v).every(near);
   const only = (v, allowed) => Object.keys(v).every((k) => allowed.includes(k));
 
   // What a bake was made from, where the island can make it again (`reproducible`): `source`, the SHA-256 of the
@@ -75,7 +77,105 @@
   const reproducible = (traits) => !!(traits && traits.baked && traits.baked.made && traits.source
     && (traits.baked.made.source === traits.source || BL.contributorIdentities.sameSource(traits.source, traits.baked.made.source)));
 
-  const validate = (data) => {
+  // The rig every page poses and draws each frame without asking again what it holds, as the builder makes it
+  // (models.js `buildCaveman`): each part's parent by name (null the root), and whether it has a mesh of its own.
+  const RIG = Object.freeze({ head: [null, true], torso: [null, true], legR: [null, true], legL: [null, true], armR: [null, true], armL: [null, true],
+    forearmR: ["armR", true], forearmL: ["armL", true], fingersR: ["forearmR", true], fingersL: ["forearmL", true], club: ["armR", true], snack: ["armL", true],
+    gun: [null, false], gunBody: ["gun", true], face: ["head", false] });
+  // Parts only some have: one node, with its parent where the page counts on it, or a list of nodes.
+  const EXTRA = Object.freeze({ dog: [null, true], jetpack: [null, false], jetFlame: ["jetpack", true], board: [null, true], shield: ["forearmL", true], chuk: ["club", true] });
+  const SINGLE = Object.freeze(["sigil", "shinR", "shinL", "footR", "footL", "toesR", "toesL", "fringeR", "fringeL", "fringeBack", "loin"]);
+  const LISTS = Object.freeze(["gunBananas", "nativeHat", "nativeHeadgear", "chukTrail", "boardWheels", "hangers", "torch", "sigilVeil", "kneeR", "kneeL"]);
+  // The parts whose rotation the page writes as a quaternion in place, where any other node is given one when it needs it.
+  const TURNED = Object.freeze(["gun", "fingersR", "fingersL"]);
+  // The smallest a part may be drawn: the page divides by a part's scale (a pet's stride, what an arm holds). The cast's
+  // are 0.08 at the least.
+  const PART_SCALE = 0.02;
+  const has = (v, keys) => plain(v) && keys.every((k) => finite(v[k]));
+  // Whether `P` names a rig the page can pose, or the first part that is wrong.
+  const rigProblem = (P, N, look) => {
+    // Each part is a node of its own and never the root: the page moves some to another parent as they are used.
+    const used = new Set([0]);
+    for (const [k, v] of Object.entries(P)) {
+      for (const id of Array.isArray(v) ? v : [v]) {
+        if (used.has(id) || !N[id].scale.every((s) => s >= PART_SCALE && s <= 1 / PART_SCALE)) return k;
+        used.add(id);
+      }
+      const at = RIG[k] || EXTRA[k];
+      if (LISTS.includes(k) ? !Array.isArray(v) : Array.isArray(v) || !at && !SINGLE.includes(k)) return k;
+      if (at && (N[v].parent !== (at[0] === null ? 0 : P[at[0]]) || at[1] && N[v].geometry === undefined)) return k;
+    }
+    for (const k of [...Object.keys(RIG), "gunBananas"]) if (P[k] === undefined) return k;
+    for (const k of TURNED) if (N[P[k]].quaternion === undefined) return k;
+    // What one part, or a trait read beside it, needs of another.
+    if ((P.jetpack === undefined) !== (P.jetFlame === undefined) || look.footRockets && P.jetpack === undefined) return "jetFlame";
+    if (look.nunchaku && P.chuk === undefined || (P.chuk === undefined) !== (P.chukTrail === undefined) || P.chukTrail && !(P.chukTrail.length && P.chukTrail.every((id) => N[id].parent === P.armR))) return "chukTrail";
+    if (P.hangers && !P.hangers.every((id) => N[id].hang > 0 && N.some((n) => n.parent === id))) return "hangers";
+    for (const k of ["legR", "legL"]) if (N[P[k]].skins && !["stand", "seated", "ground"].every((pose) => N[P[k]].skins[pose] !== undefined)) return k;
+    return null;
+  };
+
+  // What an Ooga may cost everyone who meets it when its account is not in the island's cast (open joining): about four
+  // times a median Ooga, so a full island of them stays drawable. `validate`'s second argument; the cast keeps LIMITS.
+  const JOIN_LIMITS = Object.freeze({ bytes: 1024 * 1024, verts: 40000, faces: 30000 });
+  // Whether a checked file stays within reach and budget however the page shows it. The page changes the meshes a node
+  // draws (its poses' skins, a colourway's twins, the heads, the weapons' own) and the scales of some parts, so each
+  // node is measured as the heaviest and largest it can become, never only as the file has it.
+  // How far the stock jetpack and its flame reach from the pack's middle (hub-models.js `jetpack`, `jetFlame`), and the size
+  // a large reptile's is drawn at least.
+  const PACK_REACH = 0.6, PACK_LARGE = 1.5;
+  // The most a player may enlarge their pet (equipment-wardrobe.js `PET`), and how far the stock rifle the page puts on
+  // a body baked without its own (models.js, the `gear` hook) reaches from its origin, of the body's height (0.4 drawn).
+  const PET_MOST = 1.5, STOCK_RIFLE = 0.7;
+  const drawnProblem = (data, budget, radius, corners, detail) => {
+    const { geometries: G, nodes: N, parts: P, build: b } = data, kin = G.map((_, g) => g);
+    const of = (g) => { while (kin[g] !== g) g = kin[g]; return g; };
+    const join = (g, other) => { if (other !== undefined) kin[of(g)] = of(other); };
+    // Meshes the page swaps for one another, by any number of steps, count as one: the worst of them.
+    for (const [g, twin] of b.tint || []) join(g, twin);
+    G.forEach((x, g) => { join(g, x.pointing); join(g, x.tinted); });
+    for (let g = 0; g < G.length; g++) {
+      const k = of(g);
+      radius[k] = Math.max(radius[k], radius[g]); corners[k] = Math.max(corners[k], corners[g]); detail[k] = Math.max(detail[k], detail[g]);
+    }
+    const worn = new Map([[P.head, [b.headOpen, b.headClosed, b.portraitHead, ...Object.values(data.bare || {})]],
+      [P.club, Object.values(b.skins.club)], [P.gunBody, Object.values(b.skins.gun)]]);
+    // The scale the page may give each part whatever the file's: its own size, the body's height for a jetpack, and for
+    // the weapon the arm's scale taken back out. A weapon and its trail go to either hand, or the back.
+    const least = new Map(Object.values(P).flat().map((id) => [id, 1])), held = new Set([P.club, ...P.chukTrail || []]);
+    if (P.jetpack !== undefined) least.set(P.jetpack, 2);
+    least.set(P.club, Math.max(1, 1 / b.armScale));
+    // How far each node may be from the Ooga's root, and how large it is drawn there, its parents' scales in it: the most
+    // either can be however the parts are turned. (The cast's reach 3.2 at the most.)
+    const away = new Float64Array(N.length), size = new Float64Array(N.length), late = [];
+    let verts = 0, faces = 0;
+    const place = (n) => {
+      const x = N[n], from = held.has(n) ? [0, P.armR, P.armL] : n ? [x.parent] : [];
+      const scale = Math.max(1 * !n, ...from.map((id) => size[id]));
+      size[n] = scale * Math.max(least.get(n) || 0, ...x.scale.map(Math.abs)) * (n === P.dog ? PET_MOST : 1);
+      away[n] = n ? Math.max(...from.map((id) => away[id])) + scale * Math.hypot(...x.position) : 0;
+      let far = 0, most = 0, heavy = 0;
+      for (const g of [x.geometry, ...Object.values(x.skins || {}), ...worn.get(n) || []]) if (g !== undefined) {
+        const k = of(g);
+        far = Math.max(far, radius[k]); most = Math.max(most, corners[k]); heavy = Math.max(heavy, detail[k]);
+      }
+      if (n === P.gunBody && !data.hooks.includes("gear")) far = Math.max(far, STOCK_RIFLE * b.height);
+      verts += most; faces += heavy;
+      // A pet wears the page's own jetpack in its frame, where `packAt` puts it or on its back, as large as `packAt.scale`
+      // (a large reptile's at least PACK_LARGE), its middle moved back by up to as much again (crew.js `fitPetPack`).
+      if (n === P.dog) {
+        const at = x.packAt, pack = Math.max(at ? at.scale : 0.25, x.reptile ? PACK_LARGE : 0);
+        if (away[n] + size[n] * ((at ? Math.hypot(at.y, at.z) : far) + 2 * pack * PACK_REACH) > LIMITS.extent) return false;
+      }
+      return away[n] + size[n] * far <= LIMITS.extent;
+    };
+    // Both arms before what either may hold, wherever the file lists them.
+    const waits = (n) => held.has(n) || n > 0 && late.includes(N[n].parent);
+    for (let n = 0; n < N.length; n++) if (waits(n)) late.push(n); else if (!place(n)) return "character: node " + n + " reaches too far";
+    for (const n of late) if (!place(n)) return "character: node " + n + " reaches too far";
+    return verts > budget.verts || faces > budget.faces ? "character: too detailed" : null;
+  };
+  const validate = (data, budget = LIMITS) => {
     const fail = (where) => "character: " + where;
     if (!plain(data) || !only(data, ["standard", "body", "character", "hooks", "geometries", "nodes", "parts", "build", "bare", "made"])) return fail("fields");
     if (data.standard !== STANDARD) return fail("standard");
@@ -88,6 +188,10 @@
     if (!finite(c.joined / 1e6) || !finite(c.lastCommit / 1e6)) return fail("dates");
     if (!plain(c.look) || Object.keys(c.look).length > LIMITS.look) return fail("look");
     for (const [k, v] of Object.entries(c.look)) if (!KEY.test(k) || !(finite(v) || typeof v === "boolean" || text(v, 64) || measures(v))) return fail("look." + k);
+    // The look the page reads as a size, a colour or a pair of corners, whatever the build beside it says.
+    if (c.look.height !== undefined && !(finite(c.look.height) && c.look.height > 0.5 && c.look.height < 2)) return fail("look.height");
+    for (const k of ["skin", "hair", "fur", "eyeColor"]) if (c.look[k] !== undefined && !(typeof c.look[k] === "string" && /^#[0-9a-f]{6}$/i.test(c.look[k]))) return fail("look." + k);
+    if (c.look.portrait !== undefined && !(plain(c.look.portrait) && ["min", "max"].every((k) => numbers(c.look.portrait[k], 3)))) return fail("look.portrait");
     if (c.voice !== undefined) {
       const v = c.voice;
       if (!plain(v) || !only(v, ["poke", "idle"]) || (v.poke !== undefined && !text(v.poke)) || (v.idle !== undefined
@@ -97,6 +201,8 @@
     const G = data.geometries, N = data.nodes;
     if (!Array.isArray(G) || G.length > LIMITS.geometries || !Array.isArray(N) || N.length < 1 || N.length > LIMITS.nodes) return fail("counts");
     const geo = (i) => Number.isInteger(i) && i >= 0 && i < G.length, node = (i) => Number.isInteger(i) && i >= 0 && i < N.length;
+    // Each mesh's furthest corner from its own origin.
+    const radius = new Float64Array(G.length), corners = new Uint32Array(G.length), detail = new Uint32Array(G.length);
     let verts = 0, faces = 0;
     for (let g = 0; g < G.length; g++) {
       const x = G[g], where = "geometry " + g;
@@ -104,6 +210,7 @@
       const v = fromBase64(x.verts, Float32Array), sizes = fromBase64(x.sizes, Uint8Array), index = fromBase64(x.index, Uint32Array), colors = fromBase64(x.colors, Uint8Array);
       if (!v || v.length % 3 || !sizes || !index || !colors || colors.length !== sizes.length * 3) return fail(where + " arrays");
       for (let i = 0; i < v.length; i++) if (!(Math.abs(v[i]) <= LIMITS.reach)) return fail(where + " reaches too far");
+      for (let i = 0; i < v.length; i += 3) radius[g] = Math.max(radius[g], Math.hypot(v[i], v[i + 1], v[i + 2]));
       let at = 0;
       for (let f = 0; f < sizes.length; f++) {
         if (sizes[f] < 3 || sizes[f] > LIMITS.faceVerts) return fail(where + " face size");
@@ -120,18 +227,18 @@
       for (const k of ["pointing", "tinted"]) if (x[k] !== undefined && (!geo(x[k]) || x[k] === g)) return fail(where + " " + k);
       for (const k of GEO_NUMBERS) if (x[k] !== undefined && !finite(x[k])) return fail(where + " " + k);
       for (const k of GEO_FLAGS) if (x[k] !== undefined && typeof x[k] !== "boolean") return fail(where + " " + k);
-      verts += v.length / 3; faces += sizes.length;
+      verts += v.length / 3; faces += sizes.length; corners[g] = v.length / 3; detail[g] = sizes.length;
     }
-    if (verts > LIMITS.verts || faces > LIMITS.faces) return fail("too detailed");
+    if (verts > budget.verts || faces > budget.faces) return fail("too detailed");
     for (let n = 0; n < N.length; n++) {
       const x = N[n], where = "node " + n;
       if (!plain(x) || !only(x, ["parent", "position", "rotation", "scale", "quaternion", "geometry", "legs", "tail", "spine", "skins", ...NODE_NUMBERS, ...NODE_FLAGS, ...NODE_OBJECTS])) return fail(where + " fields");
       if (n === 0 ? x.parent !== -1 : !(Number.isInteger(x.parent) && x.parent >= 0 && x.parent < n)) return fail(where + " parent");
       if (!numbers(x.position, 3) || !numbers(x.rotation, 3) || !numbers(x.scale, 3)) return fail(where + " transform");
       if (!x.position.every((p) => Math.abs(p) <= LIMITS.reach) || !x.scale.every((s) => Math.abs(s) <= LIMITS.scale)) return fail(where + " transform range");
-      if (x.quaternion !== undefined && !numbers(x.quaternion, 4)) return fail(where + " quaternion");
+      if (x.quaternion !== undefined && !(numbers(x.quaternion, 4) && Math.abs(Math.hypot(...x.quaternion) - 1) < 0.01)) return fail(where + " quaternion");
       if (x.geometry !== undefined && !geo(x.geometry)) return fail(where + " geometry");
-      if (x.legs !== undefined && (!Array.isArray(x.legs) || x.legs.length > 8 || !x.legs.every(node))) return fail(where + " legs");
+      if (x.legs !== undefined && (!Array.isArray(x.legs) || x.legs.length !== 4 || !x.legs.every(node))) return fail(where + " legs");
       if (x.spine !== undefined && (!x.reptile || !Array.isArray(x.spine) || x.spine.length !== 3 ||
         !x.spine.every(node) || new Set(x.spine).size !== 3)) return fail(where + " spine");
       if (x.tail !== undefined && !node(x.tail)) return fail(where + " tail");
@@ -139,10 +246,15 @@
       for (const k of NODE_NUMBERS) if (x[k] !== undefined && !finite(x[k])) return fail(where + " " + k);
       for (const k of NODE_FLAGS) if (x[k] !== undefined && typeof x[k] !== "boolean") return fail(where + " " + k);
       for (const k of NODE_OBJECTS) if (x[k] !== undefined && !measures(x[k])) return fail(where + " " + k);
+      if (x.ride !== undefined && !(has(x.ride, ["deck", "under", "wheel"]) && x.ride.wheel > 0 && has(x.ride.rest, ["x", "y", "z", "turn"])) || x.packAt !== undefined && !has(x.packAt, ["y", "z", "scale"]) || x.packAt !== undefined && !(x.packAt.scale > 0)) return fail(where + " measures");
+      // A hanging piece laid flat drops by `flatDrop` over the little it is squeezed to (crew.js HANG_LAID).
+      if (![x.hang, x.ride, x.packAt].every(near) || Math.abs(x.flatDrop || 0) > LIMITS.drop) return fail(where + " measures");
     }
     const P = data.parts;
     if (!plain(P) || Object.keys(P).length > 64) return fail("parts");
     for (const [k, v] of Object.entries(P)) if (!KEY.test(k) || !(node(v) || (Array.isArray(v) && v.length <= 32 && v.every(node)))) return fail("parts." + k);
+    const wrong = rigProblem(P, N, c.look);
+    if (wrong) return fail("parts." + wrong);
     // The animated frame is opt-in. Never enter its pose code with partial or aliased joints.
     if (P.shinR !== undefined || P.shinL !== undefined || c.look.frame === 2) {
       const used = new Set();
@@ -188,15 +300,20 @@
     const b = data.build;
     if (!plain(b) || !only(b, ["modelled", "elbow", "back", "armScale", "fist", "hip", "headOffset", "headOpen", "headClosed", "portraitHead", "skins", "clubRest", "clubCarry", "tint", "gunHeadBounds", "height", "slim"])) return fail("build fields");
     if (typeof b.modelled !== "boolean" || !finite(b.hip) || !finite(b.headOffset)) return fail("build numbers");
-    if ((b.height !== undefined && !(finite(b.height) && b.height > 0.5 && b.height < 2)) || (b.slim !== undefined && typeof b.slim !== "boolean")) return fail("build height");
-    for (const k of ["back", "armScale"]) if (b[k] !== undefined && !finite(b[k])) return fail("build." + k);
+    if (!(finite(b.height) && b.height > 0.5 && b.height < 2) || typeof b.slim !== "boolean") return fail("build height");
+    if (!finite(b.back) || !(finite(b.armScale) && b.armScale > 0.1 && b.armScale < 10)) return fail("build.back or armScale");
     for (const k of ["elbow", "fist", "clubRest", "clubCarry", "gunHeadBounds"]) if (b[k] !== undefined && b[k] !== null && !measures(b[k])) return fail("build." + k);
+    if (!has(b.elbow, ["y", "z", "length", "rest", "clear", "deltoid"])) return fail("build.elbow");
+    if (!has(b.fist, ["palm", "span"]) || !numbers(b.fist.tip, 14)) return fail("build.fist");
+    for (const k of ["clubRest", "clubCarry"]) if (!has(b[k], ["x", "z"]) || b[k].y !== undefined && !finite(b[k].y)) return fail("build." + k);
     if (!geo(b.headOpen) || !geo(b.headClosed) || !geo(b.portraitHead)) return fail("build heads");
+    if (![b.hip, b.headOffset, b.back, b.elbow, b.fist, b.clubRest, b.clubCarry].every(near)) return fail("build measures");
     if (!plain(b.skins) || !only(b.skins, ["club", "gun"])) return fail("build.skins");
     for (const s of Object.values(b.skins)) if (!plain(s) || Object.keys(s).length > 16 || !Object.entries(s).every(([k, g]) => KEY.test(k) && geo(g))) return fail("build.skins");
+    if (!geo(b.skins.club?.default) || !geo(b.skins.gun?.default)) return fail("build.skins");
     if (b.tint !== null && (!Array.isArray(b.tint) || b.tint.length > G.length || !b.tint.every((p) => Array.isArray(p) && p.length === 2 && geo(p[0]) && geo(p[1])))) return fail("build.tint");
-    if (data.bare !== null && (!plain(data.bare) || !only(data.bare, ["headOpen", "headClosed", "portraitHead"]) || !Object.values(data.bare).every(geo))) return fail("bare heads");
-    return null;
+    if (data.bare !== null && (!plain(data.bare) || !only(data.bare, ["headOpen", "headClosed", "portraitHead"]) || !["headOpen", "headClosed", "portraitHead"].every((k) => geo(data.bare[k])))) return fail("bare heads");
+    return drawnProblem(data, budget, radius, corners, detail);
   };
 
   // ---- baking (page only) ----
@@ -300,7 +417,8 @@
     const N = data.nodes.map((x) => {
       const n = createNode({ position: { x: x.position[0], y: x.position[1], z: x.position[2] }, rotation: { x: x.rotation[0], y: x.rotation[1], z: x.rotation[2] },
         scale: { x: x.scale[0], y: x.scale[1], z: x.scale[2] }, geometry: x.geometry === undefined ? null : G[x.geometry] });
-      if (x.quaternion) n.quaternion = Float32Array.from(x.quaternion);
+      // Checked to be near unit length; made exactly so, since a longer one would stretch what it turns.
+      if (x.quaternion) { const l = Math.hypot(...x.quaternion); n.quaternion = Float32Array.from(x.quaternion, (q) => q / l); }
       for (const k of [...NODE_NUMBERS, ...NODE_FLAGS]) if (x[k] !== undefined) n[k] = x[k];
       for (const k of NODE_OBJECTS) if (x[k] !== undefined) n[k] = JSON.parse(JSON.stringify(x[k]));
       if (x.skins) n.skins = Object.fromEntries(Object.entries(x.skins).map(([k, g]) => [k, G[g]]));
@@ -358,5 +476,5 @@
       .catch(retry);
   };
 
-  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, HOOKS, validate, bake, restore, entry, reproducible, publishDeferred });
+  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, entry, reproducible, publishDeferred });
 })();

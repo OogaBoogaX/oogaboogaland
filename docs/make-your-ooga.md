@@ -471,6 +471,20 @@ repository too, so it is kept there, in the player's own hands, from now on.
 Give them a link to their repository after the push. Ask "Would you like me
 to submit your Ooga to the game for review?"
 
+**Is joining open?** Ask the live island:
+
+```bash
+curl -s https://oogabooga.land/api/me
+```
+
+With `"openJoining":true` in the answer there is **no joining PR**. The player signs in on
+the island with GitHub and has an Ooga at once. Their repository's Ooga shows on it within about a
+minute of their signing in. Skip the rest of this section and go to section 9. In their character
+file the handle must be their login in lower case, with no `display` (they set their name
+on the island), and it may have at most 40,000 vertices and 30,000 faces.
+
+Without it, they join the older way:
+
 **2. The joining PR.** The island reads a repository only for a handle already in its cast,
 and signs in only an account whose Ooga it has. One small file puts them there. On the
 player's branch in the island's clone, replace `src/characters/<login>.js` with exactly
@@ -527,6 +541,10 @@ file and the plan from section 2, sorted as section 3 sorts it, as the PR's desc
 
 ## 9. Tell them what happens next
 
+Where joining is open (section 8), tell them to sign in at
+[oogabooga.land](https://oogabooga.land) and look at their Ooga; what the island read is at
+`/api/characters/repo`. The rest of this section is for a joining PR.
+
 Give the player the PR link. Explain what happens next and verify the live
 site before saying their Ooga is playable.
 
@@ -559,7 +577,7 @@ its name, reads it when they sign in, checks it, and shows the new look to every
 them. The whole design is in [character-repos.md](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-repos.md); this section is what
 you do.
 
-**The joining file first.** The island reads a repository only for a handle already in its
+**The joining file first**, unless joining is open (section 8). The island reads a repository only for a handle already in its
 cast under the same GitHub login. A new player's joining PR (section 8) puts it there; until
 it is merged and deployed, the island refuses the repository, naming the reason under
 `error` in `/api/characters/repo`, and nothing is lost: it reads it again on their first

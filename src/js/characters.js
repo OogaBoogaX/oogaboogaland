@@ -32,9 +32,20 @@
       throw new Error(`characters: ${character.handle} cannot replace another character`);
     character.joined = old.joined; character.lastCommit = old.lastCommit;
     for (const [key, value] of byHandle) if (value === old) byHandle.set(key, character);
-    list[list.indexOf(old)] = character;
+    const at = list.indexOf(old);
+    if (at >= 0) list[at] = character;
+    if (old.temporary) character.temporary = true;
+    if (old.met) character.met = true;
     return old;
   };
+  // A player this page has met whose Ooga its cast does not have (open joining, character-live.js): known by name, so a
+  // character they published can take its place, and kept out of the roster. `unmeet` forgets one that has gone.
+  const meet = (handle) => {
+    if (get(handle) || !/^[A-Za-z0-9-]{1,39}$/.test(handle)) return false;
+    byHandle.set(handle.toLowerCase(), { handle, joined: 1, lastCommit: 1, temporary: true, met: true });
+    return true;
+  };
+  const unmeet = (handle) => { const c = get(handle); return !!(c && c.met) && byHandle.delete(String(handle).toLowerCase()); };
   // A character file's source hash (scripts/characters.mjs), which a bake made from it records: the island can make that
   // bake again from this file (character-baked.js `reproducible`) and dress it anew.
   const setSource = (handle, source) => { const c = get(handle); if (c && c.handle.toLowerCase() === String(handle).toLowerCase()) c.source = source; };
@@ -132,5 +143,5 @@
     if (look.height) traits.height = look.height;
     return traits;
   };
-  BL.characters = { add, replace, setSource, publish, get, ownedBy, all, displayOf, displayOfLogin, ownerOf, seedOf, applyCatalog, traitsFor };
+  BL.characters = { add, replace, meet, unmeet, setSource, publish, get, ownedBy, all, displayOf, displayOfLogin, ownerOf, seedOf, applyCatalog, traitsFor };
 })();

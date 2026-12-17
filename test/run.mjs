@@ -55001,6 +55001,36 @@ const frameV2Checks = BL => {
   const baked = BL.characterBaked.bake(template, null, { handle: name, joined: 1, lastCommit: 1 }, {});
   const id = baked.nodes[baked.parts.gunBody].geometry;
   baked.geometries[id] = baked.geometries[baked.nodes[baked.parts.club].geometry];
+  // Two publications with the same tree, the club and a node with no mesh having traded places in it.
+  const before = JSON.parse(JSON.stringify(baked)), club = before.nodes[before.parts.club], bare = { parent: before.parts.armR, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
+  before.nodes.push(bare);
+  const after = JSON.parse(JSON.stringify(before));
+  after.nodes[after.parts.club] = bare; after.nodes[after.nodes.length - 1] = club; after.parts.club = after.nodes.length - 1;
+  const build = (data) => BL.characterBaked.restore(data, traits), old = build(before), held = BL.models.caveman({ ...traits, baked: before }), mesh = held.parts.club.geometry;
+  record("rule: a revision whose parts sit elsewhere in the same tree is built anew, never swapped onto the shown body",
+    !BL.characterBaked.validate(before) && !BL.characterBaked.validate(after) && BL.characterWardrobe.rebuild(held, held.template, build(after)) === false
+      && held.parts.club.geometry === mesh && BL.characterWardrobe.rebuild(held, held.template, old) === true);
+  // A published head of many wide faces: the first is past the map's size, the second past the work under its faces.
+  const slab = (r) => ({ verts: [-r, 0, -r, 0, 0, r, r, 0, -r], faces: new Array(30000).fill({ i: [0, 1, 2], color: [9, 9, 9] }), lines: [] });
+  const sized = (head) => BL.characterEquipment.supports({ parts: { head: {} }, traits: { dress: { skull: () => {} }, height: 0.55 }, headOpen: head, headClosed: head, bareHead() {} });
+  const measured = performance.now(), small = sized({ ...slab(0.2), faces: slab(0.2).faces.slice(0, 20) }), wide = sized(slab(6)), stacked = sized(slab(1.1));
+  record("rule: a head too costly to measure for a hat takes none, at once", small && !wide && !stacked && performance.now() - measured < 2000, JSON.stringify({ small, wide, stacked }));
+  // A turn a little longer than one, as a file may give it, is restored as exactly one: nested, it would stretch.
+  const stretched = JSON.parse(JSON.stringify(baked));
+  stretched.nodes[stretched.parts.gun].quaternion = [1.009, 0, 0, 0];
+  const unit = BL.characterBaked.restore(stretched, traits).parts.gun.quaternion;
+  record("rule: a published turn is restored at unit length", !BL.characterBaked.validate(stretched) && Math.abs(Math.hypot(...unit) - 1) < 1e-6, JSON.stringify(Array.from(unit)));
+  // A published rifle or weapon of many long edges, slung behind the head: leaning it clear of the head is not tried.
+  const slung = BL.models.caveman({ ...traits, baked }), leant = performance.now();
+  slung.parts.gunBody.geometry = { ...slab(6), characterPart: true };
+  BL.crew.preparePresentation(slung);
+  Object.assign(slung.weapon, { secondaryOwned: true, equipped: false, primaryEquipped: false });
+  BL.crew.poseEquipment(slung, true, 1);
+  record("rule: a slung rifle too costly to lean clear of the head takes the furthest lean, at once",
+    slung.gunPoints === null && slung.gunLean > 0 && performance.now() - leant < 2000, JSON.stringify({ points: slung.gunPoints, lean: slung.gunLean, modelled: slung.modelled }));
+  const python = { verts: new Array((84 * 16 + 445) * 3).fill(0), faces: [], lines: [] };
+  record("rule: a python whose rings are not joined is drawn as any other pet",
+    BL.pythonPet.create({ pet: { node: { geometry: python, skins: { neck: python } }, side: 0, lift: 0, back: 0 } }) === null);
   const first = BL.models.caveman({ ...traits, baked }), second = BL.models.caveman({ ...traits, baked });
   const current = first.parts.gunBody.geometry;
   BL.models.forgetBaked(name);
@@ -56148,7 +56178,7 @@ const netFixture=(BL,response,step=200,cookie="")=>{
   const location={protocol:"https:",host:"fixture.invalid",pathname:"/",search:"",assign:url=>navigations.push(url)},pilot={saveLoginView(){savedViews++;}};
   const context={window:{BL:{characters:BL.characters,accountIdentities:BL.accountIdentities,contributors:BL.contributors,donations:BL.donations,chatPolicy:BL.chatPolicy,profilePolicy:BL.profilePolicy,reactionPolicy:BL.reactionPolicy,arcadeCabinets:BL.arcadeCabinets,chalkBoard:BL.chalkBoard,voiceBlend:BL.voiceBlend,audience:BL.audience,voice,pilot},setTimeout:(fn,ms)=>{timers.push({fn,ms});return 1;},clearTimeout(){},setInterval:(fn,ms)=>{intervals.push({fn,ms});return 1;},clearInterval(){},addEventListener(){},removeEventListener(){}},navigator:{},document:{hidden:false,cookie,addEventListener:(k,v)=>events.set(k,v),removeEventListener:k=>events.delete(k)},location,fetch:async(...args)=>{calls++;return response(...args);},AbortSignal,WebSocket:Socket,performance:{now:()=>tick+=step},Date,ArrayBuffer,URLSearchParams};
   runInNewContext(source,context);
-  return {net:context.window.BL.net,document:context.document,voice,sockets,sent,events,location,navigations,timers,intervals,advance(ms){tick+=ms;},get calls(){return calls;},get savedViews(){return savedViews;}};
+  return {net:context.window.BL.net,BL:context.window.BL,document:context.document,voice,sockets,sent,events,location,navigations,timers,intervals,advance(ms){tick+=ms;},get calls(){return calls;},get savedViews(){return savedViews;}};
 };
 const connectionReportChecks = async () => {
   const source = readFileSync(join(root, "src/js/connection-reports.js"), "utf8");
@@ -56412,6 +56442,33 @@ const roomSocketChecks = async BL => {
   run(hidden, [270000, 15000]);
   record("room socket: a tab opened hidden leaves the room after its five minutes like any other", hidden.sockets[0].readyState === 3 && hidden.net.state.room === "paused", JSON.stringify({ room: hidden.net.state.room, delays: delays() }));
   record("hidden tab: the warnings come at 4:30 and 4:45 and the hang-up at five minutes", delays().join() === "270000,15000,15000" && hidden.voice.warnings.join() === "0,1" && hidden.voice.hangUps === 1, JSON.stringify({ delays: delays(), warnings: hidden.voice.warnings, hangUps: hidden.voice.hangUps }));
+  {
+    // A full island (the 33rd player): told once, asked again under the Worker's 20 a minute, and joined when there is a place.
+    const waiting = netFixture(BL, reply), told = [];
+    waiting.BL.hud = { toast: (text) => told.push(text) };
+    await waiting.net.start();
+    const turnAway = () => { const ws = waiting.sockets.at(-1); ws.onopen(); ws.onmessage({ data: JSON.stringify({ t: "kick", reason: "full" }) }); return waiting.timers.at(-1); };
+    const firstWait = turnAway(); firstWait.fn();
+    const asking = waiting.net.state.room, secondWait = turnAway(); secondWait.fn();
+    const tries = waiting.sockets.length;
+    waiting.sockets.at(-1).onmessage({ data: JSON.stringify({ t: "welcome", you: { id: 71 }, players: [], now: Date.now() }) });
+    record("rule: a page turned away by a full island keeps asking, says so once, and joins when a place opens",
+      tries === 3 && asking === "full" && told.length === 1 && [firstWait, secondWait].every(t => t.ms >= 15000 && t.ms <= 25000) && waiting.net.state.room === "live",
+      JSON.stringify({ tries, asking, told: told.length, waits: [firstWait.ms, secondWait.ms], room: waiting.net.state.room }));
+    waiting.net.dispose();
+    // Nobody at the page while it waits: it stops asking, and the next input asks again.
+    const left = netFixture(BL, reply), now = Date.now;
+    left.BL.hud = { toast() {} };
+    await left.net.start();
+    const ws = left.sockets.at(-1); ws.onopen(); ws.onmessage({ data: JSON.stringify({ t: "kick", reason: "full" }) });
+    const check = left.timers[0];
+    try { Date.now = () => now() + 86400000; check.fn(); } finally { Date.now = now; }
+    const idled = [left.net.state.room, left.sockets.length];
+    left.net.wake();
+    record("rule: a page waiting on a full island stops asking once nobody is at it, and asks again at the next input",
+      idled.join() === "paused,1" && left.sockets.length === 2, JSON.stringify({ idled, after: left.sockets.length }));
+    left.net.dispose();
+  }
   // In voice the hang-up plays out first, and leaves the room only when it is over.
   const speaking = netFixture(BL, reply);
   speaking.voice.playing = 700;

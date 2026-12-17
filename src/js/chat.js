@@ -23,7 +23,7 @@
   const BL = window.BL = window.BL || {};
   const net = BL.net;
   const { CHAT_KEEP } = net;
-  const ROOM_WORDS = { off: "Not connected.", connecting: "Joining the island…", paused: "Paused while the tab was hidden.", replaced: "Open in another tab.", full: "The island is full.", revoked: "Your account access was revoked. Sign in again if access is restored." };
+  const ROOM_WORDS = { off: "Not connected.", connecting: "Joining the island…", paused: "Paused while the tab was hidden.", replaced: "Open in another tab.", full: "The island is full. You'll join as soon as there's room.", revoked: "Your account access was revoked. Sign in again if access is restored." };
   const $ = (id) => document.getElementById(id);
   const sheet = $("sheet"), panel = $("chat-panel"), log = $("chat-log");
   const input = $("chat-input"), roomChip = $("chat-room");

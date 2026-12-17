@@ -785,8 +785,8 @@
       firstDraw = true;
       mark("drawn");
       openCurtain();
-      if (params.get("signin") === "contributor-required") {
-        window.BL.hud.openRecipe(true);
+      if (window.BL.hud.REFUSALS[params.get("signin")]) {
+        window.BL.hud.openRecipe(params.get("signin"));
         params.delete("signin");
         const back = new URL(location.href); back.searchParams.delete("signin");
         history.replaceState(history.state, "", back.pathname + back.search + back.hash);

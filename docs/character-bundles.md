@@ -16,6 +16,9 @@ cannot open a PR with an identical tree. Valid empty bundles pass identity
 validation but keep their merge gates pending; the automatic merger also refuses them. The first
 submission to a reused data placeholder starts its UTC hour (the lane keeps its `daily` id and branch names).
 
+Where the repository variable `CHARACTER_OPEN_JOINING` is `true`, a PR that adds a new character is refused with
+how to join instead: players join by signing in ([open-joining.md](open-joining.md)). Maintainers may still add one.
+
 ## Intake and ownership
 
 Open human- and AI-authored source PRs as **drafts** once the work has its first

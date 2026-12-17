@@ -65,8 +65,8 @@ test("Worker routes catalogs and reports authority outages as retryable during s
   let catalogCalls = 0;
   // The session lookup as http.js runs it, over a session whose character the catalog cannot tell now.
   const http = load("http", { parseCookies: () => new Map([["session", "token"]]), cookieNames: () => ({ session: "session" }),
-    getSession: async () => ({ player: { id: 1, login: "ooga" }, session: {} }), contributorForEnv: () => null,
-    contributorDecision: async () => ({ character: null, fresh: false }), oogatron: () => null }, "{ serviceSession, asPlayer, text }");
+    getSession: async () => ({ player: { id: 1, login: "ooga" }, session: {} }),
+    accountDecision: async () => ({ character: null, fresh: false }) }, "{ serviceSession, asPlayer, text }");
   const worker = load("index", {
     handleCharacterCatalog: async () => { catalogCalls++; return new Response("catalog"); },
     ...http,

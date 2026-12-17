@@ -5,22 +5,27 @@
 // most every READ_EVERY_S, one conditional request when nothing was pushed; an account with none looked for again at
 // most every LOOK_EVERY_S), on Check now, from the island room's minute sweep while its owner is connected, and at once on
 // a push its webhook reports (POST /api/characters/push, a nudge only). Each character the manifest names passes `character-baked.js`'s validator,
-// the one the page and the bake tool run, and the ownership rule (its GitHub login is the repository owner's, and today
-// it must already be in the island's cast as that login's), then is kept gzipped in D1 by the SHA-256 of its JSON.
+// the one the page and the bake tool run, and the ownership rule (its GitHub login is the repository owner's, and it is
+// in the island's cast as that login's or, with open joining, is named by that login), then is kept gzipped by the
+// SHA-256 of its JSON: in the CHARACTERS bucket where there is one, else in D1. An account publishes at most
+// PUBLISH_PER_DAY revisions a UTC day, and none while a moderator pauses publishing or blocks it (open-joining.js).
 // Nothing in a repository is run. A repository that goes away, turns private or changes hands withdraws everything it
-// published. GET /api/characters/published lists what is published, GET /api/characters/published/<digest> serves one
+// published. GET /api/characters/published lists what the cast's Oogas published, with ?handles=a,b the ones a page
+// names (the players it meets: the whole list would grow with them), GET /api/characters/published/<digest> serves one
 // (immutable), and the island room tells every live page of a change, which swaps that Ooga in place (character-live.js).
 
 import { characterNotice, pushNoticeToRoom, retainNoticeStatements } from "./review-notices.js";
 import "../../src/js/character-baked.js";
 import CAST_ROWS from "./characters.gen.json" with { type: "json" };
-import { fromSite, getSessionFromRequest, json, readBody } from "./http.js";
+import { allowed, clientIp, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
+import { openJoining, paused, publishingBlocked } from "./open-joining.js";
 import { appConfigured, branchOf, installUrl, readFile, repositoryToken, writeFile } from "./character-app.js";
 
 const baked = globalThis.BL.characterBaked;
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, SHA = /^[a-f0-9]{40}$/, DIGEST = /^[a-f0-9]{64}$/;
 export const REPO_NAME = "ooga-characters", MANIFEST_BYTES = 4096, CHARACTERS_PER_REPO = 4, READ_EVERY_S = 300, LOOK_EVERY_S = 86400, CHECK_EVERY_S = 15,
-  SWEEP_EVERY_S = 55, SWEEP_MAX = 4, SWEEP_BUDGET_MS = 20000, NUDGE_GAP_S = 10, VERIFY_EVERY_S = 86400, PUSH_BYTES = 1024 * 1024, FETCH_MS = 8000, SAVE_EVERY_S = 10;
+  SWEEP_EVERY_S = 55, SWEEP_MAX = 4, SWEEP_BUDGET_MS = 20000, NUDGE_GAP_S = 10, VERIFY_EVERY_S = 86400, PUSH_BYTES = 1024 * 1024, FETCH_MS = 8000, SAVE_EVERY_S = 10,
+  PUBLISH_PER_DAY = 20, ASK_MAX = 40;
 const LIST_KEY = "https://characters.invalid/published", LIST_S = 30;
 const CAST = new Map(CAST_ROWS.map((row) => [row.handle.toLowerCase(), row]));
 
@@ -28,10 +33,42 @@ export const characterReposEnabled = (env) => !!env.DB && env.CHARACTER_REPOS ==
 
 const refusal = (message) => Object.assign(new Error(message), { refusal: true });
 
+// GitHub's limit on the island's one token is everyone's: once it says so, no read asks again until it lifts.
+let quietUntil = 0;
+const ask = async (url, init) => {
+  if (Date.now() < quietUntil) throw new Error("GitHub asked for quiet");
+  const reply = await fetch(url, init);
+  if (reply.status === 429 || reply.status === 403 && (reply.headers.get("retry-after") || reply.headers.get("x-ratelimit-remaining") === "0")) {
+    const wait = Number(reply.headers.get("retry-after")) * 1000 || Number(reply.headers.get("x-ratelimit-reset")) * 1000 - Date.now() || 60000;
+    quietUntil = Date.now() + Math.min(3600000, Math.max(1000, wait));
+  }
+  return reply;
+};
+
+// Where a published file's bytes are: the bucket by digest, or the row itself (an older row, or no bucket bound).
+const fileKey = (digest) => `published/${digest}.json.gz`, EMPTY = new Uint8Array(0);
+const deleteFiles = async (env, digests) => {
+  if (env.CHARACTERS && digests.length) await env.CHARACTERS.delete(digests.map(fileKey));
+};
+// One left behind by a replacement or a withdrawal is never served again, so a failure there is let be.
+export const dropFiles = (env, digests) => deleteFiles(env, digests).catch(() => {});
+// One put for a row that was then not written (a block, an account deleted meanwhile), unless a row names it after all.
+const dropUnnamed = async (env, digest) => {
+  if (!await env.DB.prepare("SELECT 1 FROM character_published WHERE digest = ?").bind(digest).first()) await dropFiles(env, [digest]);
+};
+/** The statement that lists an account's files' digests. */
+export const publishedDigests = (env, playerId) => env.DB.prepare("SELECT digest FROM character_published WHERE player_id = ?").bind(playerId);
+/** An account's files, before its rows go with it (api.js): the rows are all that names them, so a failure throws and
+ *  the account stays to be deleted again. */
+export const forgetFiles = async (env, playerId) => {
+  const { results } = await publishedDigests(env, playerId).all();
+  await deleteFiles(env, results.map((r) => r.digest));
+};
+
 const github = async (env, path) => {
   const headers = { accept: "application/vnd.github+json", "user-agent": "oogaboogaland-character-repos", "x-github-api-version": "2022-11-28" };
   if (env.GITHUB_TOKEN) headers.authorization = `Bearer ${env.GITHUB_TOKEN}`;
-  const reply = await fetch(`https://api.github.com/${path}`, { headers, redirect: "manual", signal: AbortSignal.timeout(FETCH_MS) });
+  const reply = await ask(`https://api.github.com/${path}`, { headers, redirect: "manual", signal: AbortSignal.timeout(FETCH_MS) });
   if (reply.status === 404) return { missing: true };
   if (!reply.ok) throw new Error(`GitHub answered ${reply.status}`);
   return { body: await reply.json() };
@@ -51,14 +88,15 @@ const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).pa
 export const digestOf = async (text) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
 const gzip = async (text) => new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
 
+// The handles `ooga.json` names. None is how an owner takes their only character off the island.
 export const parseManifest = (text) => {
   let manifest;
   try { manifest = JSON.parse(text); } catch { manifest = null; }
-  if (!manifest || manifest.standard !== 1 || !Array.isArray(manifest.characters) || !manifest.characters.length
+  if (!manifest || manifest.standard !== 1 || !Array.isArray(manifest.characters)
     || manifest.characters.length > CHARACTERS_PER_REPO || Object.keys(manifest).some((k) => k !== "standard" && k !== "characters")
     || !manifest.characters.every((h) => typeof h === "string" && NAME.test(h))
     || new Set(manifest.characters.map((h) => h.toLowerCase())).size !== manifest.characters.length)
-    throw refusal(`ooga.json must be { "standard": 1, "characters": [one to ${CHARACTERS_PER_REPO} handles] }`);
+    throw refusal(`ooga.json must be { "standard": 1, "characters": [up to ${CHARACTERS_PER_REPO} handles] }`);
   return manifest.characters;
 };
 
@@ -86,18 +124,26 @@ const moveToCast = async (env, player) => {
 };
 
 // One character's file, checked: the validator, then whose it is. Returns the canonical JSON or throws a refusal.
-export const checkCharacter = (text, handle, login) => {
+// `open` (open joining) lets in an Ooga the cast does not have, under its owner's own login.
+export const checkCharacter = (text, handle, login, open = false) => {
   if (new TextEncoder().encode(text).length > baked.LIMITS.bytes) throw refusal(`${handle}: larger than ${baked.LIMITS.bytes} bytes`);
   let data;
   try { data = JSON.parse(text); } catch { throw refusal(`${handle}: not JSON`); }
-  const problem = baked.validate(data);
+  const name = castName(handle, login), row = CAST.get(name.toLowerCase()), budget = row || !open ? baked.LIMITS : baked.JOIN_LIMITS;
+  const problem = baked.validate(data, budget);
   if (problem) throw refusal(`${handle}: ${problem}`);
   const c = data.character;
   if (c.handle !== handle) throw refusal(`${handle}: its file names ${c.handle}`);
   // A file under the Ooga's former handle, in its owner's own repository, may name the login they had then or none.
   if (handle !== globalThis.BL.contributorIdentities.formerOf(login) && (c.github || c.handle).toLowerCase() !== login.toLowerCase())
     throw refusal(`${handle}: belongs to ${c.github || c.handle}, not ${login}`);
-  const name = castName(handle, login), row = CAST.get(name.toLowerCase());
+  if (!row && open) {
+    if (handle !== login.toLowerCase()) throw refusal(`${handle}: name it ${login.toLowerCase()}, your GitHub login in lower case`);
+    if (new TextEncoder().encode(text).length > budget.bytes) throw refusal(`${handle}: larger than ${budget.bytes} bytes`);
+    // Its name on the island is the account's, which the island's own rule checks, never the file's.
+    if (c.display !== undefined && c.display.toLowerCase() !== handle) throw refusal(`${handle}: leave "display" out; set your display name on the island`);
+    return { text: JSON.stringify(data), body: data.body };
+  }
   if (!row) throw refusal(`${handle}: not in the island's cast yet; a new Ooga joins with its joining pull request (docs/make-your-ooga.md, section 8)`);
   if (row.handle !== name || (row.github_login || row.handle).toLowerCase() !== login.toLowerCase()) throw refusal(`${handle}: the island's cast has it as someone else's`);
   return { text: JSON.stringify(data), body: data.body };
@@ -109,10 +155,39 @@ const tellRoom = (env, changes) => {
 };
 
 // Every published character of an account back to the island's own copy (a repository gone, private or no longer theirs).
-const withdrawAll = async (env, playerId) => {
-  const { results } = await env.DB.prepare("SELECT handle FROM character_published WHERE player_id = ?").bind(playerId).all();
+export const withdrawAll = async (env, playerId) => {
+  const { results } = await env.DB.prepare("SELECT handle, digest FROM character_published WHERE player_id = ?").bind(playerId).all();
   if (results.length) await env.DB.prepare("DELETE FROM character_published WHERE player_id = ?").bind(playerId).run();
+  await dropFiles(env, results.map((r) => r.digest));
   return results.map(({ handle }) => ({ handle, digest: null }));
+};
+
+/** A signed-in account's characters under a login it no longer holds, withdrawn (auth.js): the cast's handles are kept
+ *  through a rename, but any other was its old login, which someone else may take. */
+export const dropRenamed = async (env, player) => {
+  const { results } = await env.DB.prepare("SELECT handle, digest FROM character_published WHERE player_id = ?").bind(player.id).all();
+  const gone = results.filter((r) => !CAST.has(r.handle.toLowerCase()) && r.handle.toLowerCase() !== player.login.toLowerCase());
+  for (const { handle } of gone) await env.DB.prepare("DELETE FROM character_published WHERE handle = ? AND player_id = ?").bind(handle, player.id).run();
+  await dropFiles(env, gone.map((r) => r.digest));
+  await announce(env, gone.map(({ handle }) => ({ handle, digest: null })));
+};
+
+/** Tells the edge's list and the rooms of changes made outside a read. */
+export const announce = async (env, changes) => {
+  if (!changes.length) return;
+  await caches.default.delete(LIST_KEY).catch(() => false);
+  await tellRoom(env, changes);
+};
+
+// Why an account may publish nothing now, or null. Asked only when there is something new to read.
+const today = () => Math.floor(Date.now() / 86400000), BLOCKED = "A moderator has stopped this account publishing characters";
+const heldBack = async (env, playerId) => {
+  if (await publishingBlocked(env, playerId)) return BLOCKED;
+  if (await paused(env, "publishing")) return "Publishing is paused on the island for now; your newest is read once it resumes";
+  const row = await env.DB.prepare("SELECT publish_day, publish_count FROM character_repos WHERE player_id = ?").bind(playerId).first();
+  if (row && row.publish_day === today() && row.publish_count >= PUBLISH_PER_DAY)
+    return `Published ${PUBLISH_PER_DAY} times today, the most a day; your newest is read after midnight UTC`;
+  return null;
 };
 
 // A repository's head commit by its id: one request, and with `head` a conditional one that GitHub answers 304 (not
@@ -121,7 +196,7 @@ const headOf = async (env, repoId, head) => {
   const headers = { accept: "application/vnd.github.sha", "user-agent": "oogaboogaland-character-repos", "x-github-api-version": "2022-11-28" };
   if (env.GITHUB_TOKEN) headers.authorization = `Bearer ${env.GITHUB_TOKEN}`;
   if (head) headers["if-none-match"] = `"${head}"`;
-  const reply = await fetch(`https://api.github.com/repositories/${repoId}/commits/HEAD`, { headers, redirect: "manual", signal: AbortSignal.timeout(FETCH_MS) });
+  const reply = await ask(`https://api.github.com/repositories/${repoId}/commits/HEAD`, { headers, redirect: "manual", signal: AbortSignal.timeout(FETCH_MS) });
   if (reply.status === 304) return { unchanged: true };
   if (reply.status === 404) return { missing: true };
   if (reply.status === 409) throw refusal("The repository has no commits yet");
@@ -165,35 +240,52 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
         if (!sha) sha = (await headOf(env, info.id, null)).sha;
         if (!sha) throw refusal("The repository has no commits yet");
         if (force || sha !== head) {
+          // Held back, nothing new is published and the old head is kept, so the same commit is read once it may be. What
+          // its owner took out of the manifest still goes: a limit on publishing never keeps a character up.
+          let held = await heldBack(env, playerId);
           const handles = parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
           const problems = [], kept = new Set();
           for (const named of handles) {
             const handle = castName(named, info.owner.login);
             // Named by its former handle and its own: its own is the one that counts.
             if (handle !== named && handles.some((h) => h.toLowerCase() === handle.toLowerCase())) continue;
+            if (held) { kept.add(handle.toLowerCase()); continue; }
             try {
-              const { text, body } = checkCharacter(await file(info.full_name, sha, `characters/${named}/character.json`, baked.LIMITS.bytes), named, info.owner.login);
+              const { text, body } = checkCharacter(await file(info.full_name, sha, `characters/${named}/character.json`, baked.LIMITS.bytes), named, info.owner.login, openJoining(env));
               const digest = await digestOf(text);
               const old = await env.DB.prepare("SELECT player_id, digest FROM character_published WHERE handle = ?").bind(handle).first();
               if (old && old.player_id !== playerId) throw refusal(`${handle}: published by another account`);
               kept.add(handle.toLowerCase());
               if (old?.digest === digest) continue;
               // Record a receipt in the same transaction as the actual publication, not for a webhook or an
-              // unchanged file. Recheck the row inside the write to handle a push and a sweep racing.
+              // unchanged file. Recheck the row inside the write to handle a push and a sweep racing, and the block, which
+              // a moderator may have set since `heldBack`.
+              const packed = await gzip(text);
+              if (env.CHARACTERS) await env.CHARACTERS.put(fileKey(digest), packed);
               const url = `https://github.com/${repo.split("/").map(encodeURIComponent).join("/")}/commit/${sha}`;
               const result = await env.DB.batch([
                 env.DB.prepare(`INSERT OR IGNORE INTO character_update_notices (player_id, created_at, handle, commit_sha, digest, url)
                   SELECT ?1, ?2, ?3, ?4, ?5, ?6
                   WHERE EXISTS (SELECT 1 FROM players WHERE id = ?1 AND last_login_at > 0 AND banned_at IS NULL)
-                    AND NOT EXISTS (SELECT 1 FROM character_published WHERE handle = ?3 AND (player_id <> ?1 OR digest = ?5))`)
+                    AND NOT EXISTS (SELECT 1 FROM character_published WHERE handle = ?3 AND (player_id <> ?1 OR digest = ?5))
+                    AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1)`)
                   .bind(playerId, now, handle, sha, digest, url),
-                env.DB.prepare(`INSERT INTO character_published (handle, player_id, digest, body, commit_sha, data, published_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+                env.DB.prepare(`INSERT INTO character_published (handle, player_id, digest, body, commit_sha, data, published_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+                  WHERE EXISTS (SELECT 1 FROM players WHERE id = ?2) AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)
                   ON CONFLICT(handle) DO UPDATE SET digest = excluded.digest, body = excluded.body, commit_sha = excluded.commit_sha, data = excluded.data, published_at = excluded.published_at
                   WHERE character_published.player_id = excluded.player_id AND character_published.digest <> excluded.digest`)
-                  .bind(handle, playerId, digest, body, sha, await gzip(text), now),
+                  .bind(handle, playerId, digest, body, sha, env.CHARACTERS ? EMPTY : packed, now),
                 ...retainNoticeStatements(env.DB, playerId, now),
-              ]);
-              if (result[1].meta.changes) changes.push({ handle, digest });
+              ]).catch(async (e) => { await dropUnnamed(env, digest).catch(() => {}); throw e; });
+              if (result[1].meta.changes) {
+                changes.push({ handle, digest });
+                await env.DB.prepare(`INSERT INTO character_repos (player_id, publish_day, publish_count) VALUES (?1, ?2, 1) ON CONFLICT(player_id) DO UPDATE
+                  SET publish_count = CASE WHEN publish_day = ?2 THEN publish_count + 1 ELSE 1 END, publish_day = ?2`).bind(playerId, today()).run();
+                if (old) await dropFiles(env, [old.digest]);
+              } else {
+                await dropUnnamed(env, digest);
+                if (await publishingBlocked(env, playerId)) held = BLOCKED;
+              }
               if (result[0].meta.changes) {
                 const row = await env.DB.prepare(`SELECT id, handle, url, created_at FROM character_update_notices
                   WHERE player_id = ? AND handle = ? AND commit_sha = ? AND digest = ?`).bind(playerId, handle, sha, digest).first();
@@ -208,13 +300,14 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
             }
           }
           // A character the manifest no longer names goes back to the island's own copy.
-          const { results } = await env.DB.prepare("SELECT handle FROM character_published WHERE player_id = ?").bind(playerId).all();
-          for (const { handle } of results) if (!kept.has(handle.toLowerCase())) {
+          const { results } = await env.DB.prepare("SELECT handle, digest FROM character_published WHERE player_id = ?").bind(playerId).all();
+          for (const { handle, digest } of results) if (!kept.has(handle.toLowerCase())) {
             await env.DB.prepare("DELETE FROM character_published WHERE handle = ? AND player_id = ?").bind(handle, playerId).run();
+            await dropFiles(env, [digest]);
             changes.push({ handle, digest: null });
           }
-          head = sha;
-          error = problems.length ? problems.join("; ").slice(0, 500) : null;
+          if (!held) head = sha;
+          error = held || (problems.length ? problems.join("; ").slice(0, 500) : null);
         }
       }
     }
@@ -222,7 +315,8 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
     error = e.refusal ? e.message.slice(0, 500) : "GitHub could not be read just now; trying again later";
   }
   await env.DB.prepare(`INSERT INTO character_repos (player_id, repo_id, repo, head, verified_at, checked_at, error) VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(player_id) DO UPDATE SET repo_id = excluded.repo_id, repo = excluded.repo, head = excluded.head, verified_at = excluded.verified_at,
+    ON CONFLICT(player_id) DO UPDATE SET repo_id = excluded.repo_id, repo = excluded.repo,
+    head = CASE WHEN EXISTS (SELECT 1 FROM character_blocks b WHERE b.player_id = excluded.player_id) THEN NULL ELSE excluded.head END, verified_at = excluded.verified_at,
     checked_at = excluded.checked_at, error = excluded.error`).bind(playerId, repoId, repo, head, verified, now, error).run();
   if (changes.length) await caches.default.delete(LIST_KEY).catch(() => false);
   await tell(env, changes);
@@ -326,9 +420,11 @@ export const saveCharacter = async (request, env, player) => {
   if (!body || typeof body.handle !== "string" || !NAME.test(body.handle) || !(body.base === null || DIGEST.test(body.base || "")) || !body.character)
     return json({ error: "Send { handle, base, character }" }, 400);
   let checked;
-  try { checked = checkCharacter(JSON.stringify(body.character), body.handle, player.login); }
+  try { checked = checkCharacter(JSON.stringify(body.character), body.handle, player.login, openJoining(env)); }
   catch (e) { if (e.refusal) return json({ error: e.message }, 422); throw e; }
-  const handle = body.handle;
+  const handle = body.handle, held = await heldBack(env, player.id);
+  // Said before anything is committed to their repository.
+  if (held) return json({ error: held }, 429, { "retry-after": "3600" });
   let link = await env.DB.prepare("SELECT repo_id, repo, head FROM character_repos WHERE player_id = ?").bind(player.id).first();
   if (!link?.repo_id) { await syncRepository(env, player, { force: true }); link = await env.DB.prepare("SELECT repo_id, repo, head FROM character_repos WHERE player_id = ?").bind(player.id).first(); }
   if (!link?.repo_id) return json({ error: `Make ${player.login}/${REPO_NAME} first (public, on your own account)`, repository: null }, 409);
@@ -397,10 +493,20 @@ const handleRepo = async (request, env, url) => {
 const handlePublished = async (request, env, url, ctx) => {
   if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method not allowed" }, 405, { allow: "GET, HEAD" });
   const digest = url.pathname.slice("/api/characters/published/".length).replace(/^json\//, "");
+  // Only what the edge does not hold costs a read here, and an address gets so many a minute.
+  const spend = () => allowed(env.CHARACTER_READ_LIMITER, clientIp(request));
+  if (url.pathname === "/api/characters/published" && url.searchParams.has("handles")) {
+    const handles = [...new Set(url.searchParams.get("handles").toLowerCase().split(","))];
+    if (handles.length > ASK_MAX || !handles.every((h) => NAME.test(h))) return json({ error: "bad handles" }, 400);
+    if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+    const { results } = await env.DB.prepare(`SELECT handle, digest, body FROM character_published WHERE handle IN (${handles.map(() => "?").join(",")})`).bind(...handles).all();
+    return json({ standard: baked.STANDARD, characters: results }, 200, { "cache-control": "no-store" });
+  }
   if (url.pathname === "/api/characters/published") {
     const hit = await caches.default.match(LIST_KEY);
     if (hit) return hit;
-    const { results } = await env.DB.prepare("SELECT handle, digest, body FROM character_published ORDER BY handle").all();
+    const { results } = await env.DB.prepare(`SELECT handle, digest, body FROM character_published
+      WHERE handle IN (SELECT value FROM json_each(?)) ORDER BY handle`).bind(JSON.stringify(CAST_ROWS.map((row) => row.handle))).all();
     const reply = json({ standard: baked.STANDARD, characters: results }, 200, { "cache-control": `public, max-age=${LIST_S}` });
     ctx?.waitUntil(caches.default.put(LIST_KEY, reply.clone()).catch(() => {}));
     return reply;
@@ -409,13 +515,23 @@ const handlePublished = async (request, env, url, ctx) => {
   const cache = new Request(`https://characters.invalid/published/json/${digest}`);
   const hit = await caches.default.match(cache);
   if (hit) return hit;
+  if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
   const row = await env.DB.prepare("SELECT data FROM character_published WHERE digest = ? LIMIT 1").bind(digest).first();
   if (!row) return json({ error: "not found" }, 404);
-  // D1 is compressed at rest; serve JSON bytes and let the edge negotiate transport compression once.
-  const jsonBody = new Blob([new Uint8Array(row.data)]).stream().pipeThrough(new DecompressionStream("gzip"));
+  let data = new Uint8Array(row.data);
+  if (!data.length) {
+    const kept = env.CHARACTERS ? await env.CHARACTERS.get(fileKey(digest)) : null;
+    if (!kept) return json({ error: "not found" }, 404);
+    data = new Uint8Array(await kept.arrayBuffer());
+  }
+  // Compressed at rest; serve JSON bytes and let the edge negotiate transport compression once.
+  const jsonBody = new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip"));
   const reply = new Response(jsonBody, { headers: { "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
-  ctx?.waitUntil(caches.default.put(cache, reply.clone()).catch(() => {}));
+  // A day at the edge, not for good, so one a moderator took off the island is soon nowhere on it.
+  const held = new Response(reply.clone().body, reply);
+  held.headers.set("cache-control", "public, max-age=86400");
+  ctx?.waitUntil(caches.default.put(cache, held).catch(() => {}));
   return reply;
 };
 

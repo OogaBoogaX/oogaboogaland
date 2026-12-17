@@ -79,6 +79,10 @@ export const inspectSubmission = async (gh, submission, rock) => {
     const base = await gh.file(comparison.merge_base_commit.sha, file.filename);
     checkOwner(scanned.row, base ? declaredIdentity(base.source) : null, author, maintainer);
     const current = await gh.file(rock, file.filename);
+    // Nobody joins by pull request once the island takes anyone who signs in (docs/open-joining.md): the repository
+    // variable CHARACTER_OPEN_JOINING, set when production's OPEN_JOINING is. One already queued still lands.
+    if (process.env.CHARACTER_OPEN_JOINING === "true" && !base && !current && !maintainer && !submission.archived)
+      reject("You don't need a pull request to join any more. Sign in with GitHub at https://oogabooga.land and your Ooga is there. To give it your own look, publish it from your own ooga-characters repository (docs/make-your-ooga.md, section 8); the island shows it within about a minute.");
     const lane = operator && !notRename.has(file.filename) && base && isGitHubDisplayRename(base.source, original.source)
       ? "rename" : lanes.get(file.filename) || scanned.lane;
     // Manual code must already declare its alias; never rewrite unparsed code.

@@ -36,6 +36,8 @@
   characters.forEach((c, i) => { if (c.github) byName.set(c.github.toLowerCase(), roster[i]); });
   // One server-vouched-for default per page, installed before the first scene.
   // Append rather than reorder: the bundled crew keeps its indices and NPC signature.
+  // `row.player` (open joining) is somebody who has contributed nothing yet: their Ooga is their avatar, as an invited
+  // guest's is (`addInvited`), in no Contributing Oogas list and never clanking, chilling or asleep by itself.
   let temporary = null;
   const addTemporary = (row, login) => {
     if (temporary || !row || typeof row.handle !== "string" || typeof login !== "string"
@@ -46,6 +48,7 @@
     BL.characters.add({ handle: row.handle, joined: row.joined, lastCommit: row.lastCommit, temporary: true });
     temporary = { name: row.handle, display: row.handle, lastCommitAt: row.lastCommit * 1000,
       lastContributionAt: row.lastCommit * 1000, activity: new Map(), maintainer: false, temporary: true };
+    if (row.player === true) Object.assign(temporary, { lastCommitAt: 0, lastContributionAt: 0, local: true, invited: true });
     roster.push(temporary);
     if (solo && character === row.handle) activeRoster.push(temporary);
     byName.set(row.handle, temporary);

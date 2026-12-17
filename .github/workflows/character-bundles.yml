@@ -85,6 +85,7 @@ jobs:
           CHARACTER_APP_SLUG: ${{ steps.app.outputs.app-slug }}
           CHARACTER_BOT_LOGIN: ${{ vars.CHARACTER_BOT_LOGIN || 'github-actions[bot]' }}
           CHARACTER_ACCOUNT_RENAMES_ONLY: ${{ vars.CHARACTER_BUNDLES_ENABLED != 'true' && vars.CHARACTER_ACCOUNT_RENAMES_ENABLED == 'true' }}
+          CHARACTER_OPEN_JOINING: ${{ vars.CHARACTER_OPEN_JOINING }}
       - name: Inspect release priority
         if: steps.route.outputs.write == 'true' && github.event_name != 'workflow_dispatch'
         id: priority
@@ -157,3 +158,4 @@ jobs:
           CHARACTER_APP_SLUG: ${{ steps.app.outputs.app-slug }}
           CHARACTER_BOT_LOGIN: ${{ vars.CHARACTER_BOT_LOGIN || 'github-actions[bot]' }}
           CHARACTER_ACCOUNT_RENAMES_ONLY: ${{ vars.CHARACTER_BUNDLES_ENABLED != 'true' && vars.CHARACTER_ACCOUNT_RENAMES_ENABLED == 'true' }}
+          CHARACTER_OPEN_JOINING: ${{ vars.CHARACTER_OPEN_JOINING }}

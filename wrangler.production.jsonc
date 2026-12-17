@@ -28,6 +28,8 @@
     "EQUIPMENT_ENABLED": "1",
     // Characters read from contributors' own repositories (worker/src/character-repos.js, docs/character-repos.md).
     "CHARACTER_REPOS": "1",
+    // Anyone with a GitHub account may join, no pull request (docs/open-joining.md); "0" keeps it to contributors.
+    "OPEN_JOINING": "0",
     // The island's GitHub App for saving from the studio (worker/src/character-app.js), github.com/apps/obl-characters;
     // its private key is the CHARACTER_APP_KEY secret.
     "CHARACTER_APP_ID": "6122782",
@@ -77,7 +79,9 @@
   "r2_buckets": [
     { "binding": "CLOUD_HOPPER_REPLAYS", "bucket_name": "oogaboogaland-production-replays" },
     { "binding": "LECTURE_AUDIO", "bucket_name": "oogaboogaland-production-lectures" },
-    { "binding": "KEEP_MUSIC", "bucket_name": "oogaboogaland-production-keep-music" }
+    { "binding": "KEEP_MUSIC", "bucket_name": "oogaboogaland-production-keep-music" },
+    // Published characters by digest. Make the bucket before the first deploy that names it (docs/open-joining.md).
+    { "binding": "CHARACTERS", "bucket_name": "oogaboogaland-production-characters" }
   ],
   "d1_databases": [
     {
@@ -116,6 +120,8 @@
     // Character repository push nudges per address (worker/src/character-repos.js); GitHub's own deliveries are far fewer.
     { "name": "MERCHANT_LIMITER", "namespace_id": "1021", "simple": { "limit": 30, "period": 60 } },
     { "name": "CHARACTER_PUSH_LIMITER", "namespace_id": "1020", "simple": { "limit": 60, "period": 60 } },
+    // Public reads of published characters the edge does not hold, per IP.
+    { "name": "CHARACTER_READ_LIMITER", "namespace_id": "1022", "simple": { "limit": 120, "period": 60 } },
     // Opt-in dropout reports per signed-in account, with additional D1 retention and volume caps.
     { "name": "CONNECTION_REPORT_LIMITER", "namespace_id": "1008", "simple": { "limit": 6, "period": 60 } },
     // Poker API and worker delivery per signed-in account.

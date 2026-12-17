@@ -20,7 +20,9 @@ export const createCatalogContributorLookup = (catalog, contributions = createCo
     }
     const lookup = owned, definitive = reserved.has(login.toLowerCase()) || !!globalThis.BL.accountIdentities.accountForId(id);
     const character = await lookup(login, id, via);
-    return { character, fresh: !!character || definitive || typeof contributions.fresh !== "function" || contributions.fresh() };
+    // `open`: a login no Ooga on the island goes by, which open joining (open-joining.js) may give one of its own.
+    return { character, fresh: !!character || definitive || typeof contributions.fresh !== "function" || contributions.fresh(),
+      ...(character || definitive ? {} : { open: true }) };
   };
   const lookup = async (login, id, via) => (await check(login, id, via)).character;
   lookup.check = check;

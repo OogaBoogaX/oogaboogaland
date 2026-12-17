@@ -13,6 +13,7 @@ import { handleConnectionReports, pruneConnectionReports } from "./connection-re
 import { handleGithubWebhook, handleReviews, pruneReviewNotices } from "./review-notices.js";
 import { handleApi } from "./api.js";
 import { handleCharacterRepos } from "./character-repos.js";
+import { handleCharacterModeration, pruneCharacterReports } from "./character-moderation.js";
 import { handleChats } from "./chats.js";
 import { handleEquipment, handleEquipmentCatalog, handleEquipmentHat, handleWardrobeCatalog } from "./equipment.js";
 import { handleKeepProgress } from "./keep-progress.js";
@@ -151,6 +152,7 @@ export default {
     if (url.pathname.startsWith("/api/equipment/hats/")) return handleEquipmentHat(request, env, url);
     if (url.pathname === "/api/characters/catalog") return handleCharacterCatalog(request, env);
     if (url.pathname.startsWith("/api/characters/portraits/")) return handleCharacterPortrait(request, env);
+    if (url.pathname === "/api/characters/report" || url.pathname === "/api/characters/moderation") return handleCharacterModeration(request, env, url);
     if (url.pathname.startsWith("/api/characters/repo") || url.pathname.startsWith("/api/characters/published") || url.pathname === "/api/characters/push") return handleCharacterRepos(request, env, url, ctx);
     if (url.pathname === "/api/world") return handleWorld(request, env, ctx);
     if (url.pathname === "/api/world/live") return handleWorldLive(request, env);
@@ -175,5 +177,6 @@ export default {
     ctx.waitUntil(pruneCloudHopperReplays(env));
     ctx.waitUntil(pruneConnectionReports(env.DB));
     ctx.waitUntil(pruneReviewNotices(env.DB));
+    ctx.waitUntil(pruneCharacterReports(env.DB));
   },
 };

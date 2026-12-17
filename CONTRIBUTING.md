@@ -54,7 +54,8 @@ No permission needed. Open a draft PR.
 
 - **Your own Ooga.** [docs/make-your-ooga.md](docs/make-your-ooga.md) is the
   whole path: your Ooga lives in a repository of your own, and the one small
-  file that joins you to the cast merges automatically.
+  file that joins you to the cast merges automatically. Where joining is open
+  ([docs/open-joining.md](docs/open-joining.md)) there is no file: sign in and play.
 - **Bug fixes**, with what was wrong and how to see it.
 - **Performance and accessibility fixes** that leave behaviour as it was.
 - **Corrections to docs.**

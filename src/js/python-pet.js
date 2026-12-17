@@ -58,6 +58,7 @@
       }
       tongue = BL.models.characterGeometry({ verts, faces: forkFaces.map(f => ({ ...f, i: f.i.map(i => i-fork) })), lines: [] });
     }
+    let whole = true;
     const sections = stops.map((lo, n) => {
       const hi = stops[n+1], start = lo*sides, verts = [];
       const end = hi === undefined ? (flick ? fork : v.length/3) : (hi+1)*sides;
@@ -77,12 +78,15 @@
         for (let j = 0; j < sides; j++) {
           const k = (j+1)%sides;
           const edge = edgeFaces.find(f => f.i.includes(rim+j) && f.i.includes(rim+k));
+          if (!edge) whole = false;
           faces.push({ ...edge, i: [rim+j, rim+k, rim+sides+k, rim+sides+j] });
         }
         faces.push({ ...edgeFaces[0], i: circle.map((_,j) => rim+sides+j) });
       }
       return { geometry: BL.models.characterGeometry({ verts, faces, lines: [] }), ring: lo };
     });
+    // A published mesh of the same size whose rings are not joined cannot bend: it is drawn as any other pet.
+    if (!whole) return null;
     let routes;
     return { line, sections, tongue, length, width, span, lead, routes: () => routes || (routes = travel(mesh,
       line.map(p => p.map((v,k) => v+offset[k])), wrap, width, length, offset, circle)) };
@@ -264,7 +268,8 @@
     // Both bakes use 84 spine rings followed by 445 rigid head and detail vertices.
     if (!dog.geometry || dog.geometry.verts.length !== ((skull+1)*sides+445)*3 || wrapped.verts.length !== dog.geometry.verts.length) return null;
     let bank = cache.get(dog.geometry);
-    if (!bank) cache.set(dog.geometry, bank = buildMotion(dog.geometry, wrapped.verts, [pet.side, pet.lift, -pet.back]));
+    if (bank === undefined) cache.set(dog.geometry, bank = buildMotion(dog.geometry, wrapped.verts, [pet.side, pet.lift, -pet.back]));
+    if (!bank) return null;
     const track = groundTrack(bank, dog), coil = BL.scene.createNode({ visible: false });
     BL.scene.addChild(cave.parts.torso, coil);
     let heading = dog.rotation.y, sniff = 0, scale = dog.scale.x;

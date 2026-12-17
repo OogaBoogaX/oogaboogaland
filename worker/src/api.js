@@ -18,7 +18,9 @@ import { equipmentEnabled } from "./equipment-model.js";
 import { revokeChats } from "./chat-revoke.js";
 import { announceRename } from "./renames.js";
 import { forgetGameAccounts } from "./game-summaries.js";
-import { characterReposEnabled, syncOnVisit } from "./character-repos.js";
+import { characterReposEnabled, dropFiles, forgetFiles, publishedDigests, syncOnVisit } from "./character-repos.js";
+import { openJoining } from "./open-joining.js";
+import { teamMember } from "./poker-hosting.js";
 
 const BODY_MAX = 1024;
 
@@ -31,6 +33,8 @@ const me = async (request, env, ctx) => {
   if (request.method === "GET") return json({ player: found ? publicPlayer(found.player) : null,
     character: found ? found.character : null, donations: !!env.DONATIONS, tess: !!env.ANTHROPIC_API_KEY, highscores: !!env.DB, highscoreSnapshots: !!env.DB, arcadePlays: !!env.DB, connectionReports: !!env.DB && !!env.CONNECTION_REPORT_LIMITER, reviews: !!env.DB,
     games: env.GAMES ? [...GAME_KINDS.values()].filter(k => !k.enabled || k.enabled(env)).map(k => k.id) : [], equipment: equipmentEnabled(env), characterRepos: characterReposEnabled(env),
+    ...(openJoining(env) ? { openJoining: true } : {}),
+    ...(found && teamMember(env, found.player.id) ? { moderator: true } : {}),
     ...(found && env.DB && env.X_CLIENT_ID && env.X_CLIENT_SECRET ? { xLink: true } : {}),
     ...(found && turnConfigured(env) ? { voiceTurn: true } : {}) });
   if (!fromSite(request, env.SITE_ORIGIN)) return json({ error: "forbidden" }, 403);
@@ -59,9 +63,13 @@ const me = async (request, env, ctx) => {
     try {
       if (env.GAMES) await env.DB.prepare("UPDATE players SET rescue_deleting = 1 WHERE id = ?1").bind(found.player.id).run();
       await forgetGameAccounts(env, found.player.id, undefined, true);
+      // Its published characters' files are found by its rows alone, so they go first or the deletion waits.
+      if (characterReposEnabled(env)) await forgetFiles(env, found.player.id);
     }
     catch { return json({ error: "account cleanup unavailable" }, 503, { "retry-after": "5" }); }
-    await deletePlayer(env.DB, found.player.id);
+    // What a read under way published since is named by the rows still, which are read as they go.
+    const repos = characterReposEnabled(env), [published] = await deletePlayer(env.DB, found.player.id, repos ? [publishedDigests(env, found.player.id)] : []);
+    if (repos) await dropFiles(env, published.results.map((r) => r.digest));
     // The room's voice links are by account; one that cannot be reached now must not undo the deletion.
     await Promise.allSettled(["island", "emberden-aquarium"].map(async name => env.ROOM.getByName(name).forgetVoiceLinks(found.player.id)));
     // Its hosted chat sockets from the island close; one that cannot be reached now must not undo the deletion.

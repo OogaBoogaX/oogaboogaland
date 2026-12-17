@@ -135,6 +135,10 @@ Renewal fetches new credentials while the old connections are still active, then
 
 Capture `BL.voice.inspect().relayRenewals` before closing the page. It holds the last eight renewals: credential-fetch time, rebuild time, first replacement receive-track event, peer count, mute state and outcome. `firstTrackMs` is measured from the start of rebuilding and stays null when no remote track arrives. A track event and successful signalling do **not** prove audible sound or RTP continuity: measure audible gaps separately on both staging clients and compare with these timings. No credentials, candidates/IP addresses, conversation content, storage or network telemetry are added.
 
+## Published characters (R2)
+
+Players' published characters are kept by digest in the private `CHARACTERS` bucket. Each is made once, before the first deploy that binds it: see [open-joining.md](open-joining.md), Turning it on.
+
 ## Valhodl's music (R2)
 
 Valhodl's music is not in git or the staged site: `src/js/keep-music-data.js` names each track (`<name>-<hash>.mp3`), the page fetches `/media/keep/<file>`, and the Worker answers it from the private `KEEP_MUSIC` bucket (`worker/src/lecture-audio.js`), as it answers lecture recordings from theirs.
