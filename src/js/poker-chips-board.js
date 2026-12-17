@@ -5,6 +5,8 @@
 // marked as saving (and read every SAVING_MS) until the server's list has it.
 // Settling up, in the footer: a player on their feet pays back the free chips they were given, as many as they hold, after
 // a confirmation that says what their chips become. Their score never moves: chips and borrowed chips fall together.
+// In a private room with a game (`open`'s `room`) it is that game's own standings instead, as the table's page has them:
+// nothing is read from the Worker, and there is nothing to settle.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -19,7 +21,8 @@
     const list = dialog.querySelector("ol"), status = dialog.querySelector('[role="status"]');
     const total = dialog.querySelector("footer > output"), note = dialog.querySelector("footer > small"), debt = dialog.querySelector('[data-poker="settle"]');
     let request = null, presented = null, frame = 0, timer = 0, shown = "", own = null, heard = null, saving = false, agreed = 0;
-    let aim = false, asking = false, debtShown = "";
+    let aim = false, asking = false, debtShown = "", local = null;
+    const title = dialog.querySelector("#poker-chips-title"), detail = dialog.querySelector("#poker-chips-detail"), TITLE = title.textContent, DETAIL = detail.textContent;
     const cell = (tag, text, kind = "") => { const n = document.createElement(tag); n.textContent = text; n.className = kind; return n; };
     // One face a frame, as its row comes into view, so a long list is up at once.
     const due = [];
@@ -56,7 +59,7 @@
         .sort((a, b) => b.balance - a.balance);
     };
     const refresh = () => {
-      const leaders = withOwn(heard), key = JSON.stringify(leaders);
+      const leaders = local ? heard : withOwn(heard), key = JSON.stringify(leaders);
       if (key !== shown) { show(leaders); shown = key; }
     };
     const show = (leaders) => {
@@ -67,14 +70,14 @@
         let face = faces.get(name);
         if (!face) { face = document.createElement("canvas"); face.setAttribute("aria-hidden", "true"); face.dataset.name = name; faces.set(name, face); }
         if (!face.dataset.drawn) seen.observe(face);
-        const net = cell("strong", (n > 0 ? "+" : "") + say(n), n > 0 ? "up" : n < 0 ? "down" : "");
+        const net = p.words !== undefined ? cell("strong", p.words) : cell("strong", (n > 0 ? "+" : "") + say(n), n > 0 ? "up" : n < 0 ? "down" : "");
         if (p.saving) { const mark = cell("i", ""); mark.title = "Saving"; mark.setAttribute("role", "img"); mark.setAttribute("aria-label", "Saving"); net.prepend(mark); }
         row.append(cell("span", String(i + 1)), face, cell("b", p.name), net);
         return row;
       }));
       const names = new Set(leaders.map((p) => nameOf(p.login)));
       for (const [name, face] of faces) if (!names.has(name)) { seen.unobserve(face); faces.delete(name); }
-      status.textContent = leaders.length ? "" : "Nobody has played yet.";
+      status.textContent = leaders.length ? "" : local ? "Nobody has bought in yet." : "Nobody has played yet.";
       aimAt();
     };
     const fail = (words) => { list.replaceChildren(); shown = ""; heard = null; saving = false; status.textContent = words; };
@@ -108,6 +111,7 @@
     // A hidden page asks for nothing until it shows again.
     const again = (mine) => { clearTimeout(timer); timer = setTimeout(() => { showOwn(); if (document.hidden) again(mine); else read(mine); }, saving ? SAVING_MS : REFRESH_MS); };
     const read = async (mine) => {
+      if (local) { heard = local().leaders; refresh(); return; }
       if (!BL.net.state.backend) return fail("The leaderboard isn't available here.");
       try {
         const r = await fetch("/api/poker-chips", { signal: mine.signal });
@@ -136,11 +140,15 @@
     hud.dismissOutside(dialog, close);
     return {
       // `chips` answers the visitor's own chips, a line about them ("" for none), the result to show before the server's (null
-      // none) and how settling up stands (`showDebt`). It opens with its list in it, unless that is slow.
-      async open(chips) {
+      // none) and how settling up stands (`showDebt`). It opens with its list in it, unless that is slow. `room` answers a
+      // private game's standings instead, `{ title, detail, leaders }` (a leader's `words` in place of their balance), null once it is left.
+      async open(chips, room = null) {
         if (dialog.open) return;
         stop();
         const mine = request = new AbortController();
+        local = room; const at = local && local();
+        title.textContent = at ? at.title : TITLE; detail.textContent = at ? at.detail : DETAIL;
+        if (at) { list.replaceChildren(); status.textContent = ""; }
         own = chips; asking = false; aim = true; debtShown = ""; showOwn(); shown = ""; heard = null;
         if (!list.children.length) status.textContent = "Counting chips…";
         await Promise.race([read(mine), new Promise((done) => setTimeout(done, WAIT_MS))]);
@@ -149,6 +157,7 @@
       // The visitor's chips have changed: shown at once.
       changed() {
         if (!request || !dialog.open) return;
+        if (local) { const at = local(); if (!at) { close(); return; } title.textContent = at.title; detail.textContent = at.detail; heard = at.leaders; showOwn(); refresh(); return; }
         showOwn();
         if (heard) { refresh(); again(request); }
       },

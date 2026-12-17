@@ -847,8 +847,10 @@ test("suite grants permit a doorway crossing, never a direct jump, another guest
     room.players.set(id,p);room.sockets.set(ws,p);return p;
   };
   const host=add(1),visitor=add(2);
-  const view={index:2,revision:2,generation:1,available:false,opened:123,host:1,members:[1]};
+  const view={index:2,revision:2,generation:1,locked:true,opened:123,host:1,guests:[1],members:[1]};
   await room.suiteChanged(view);
+  assert.equal(host.messages[0].guest,true);
+  assert.deepEqual([visitor.messages[0].guest,visitor.messages[0].guests],[false,undefined]);
   assert.equal(visitor.messages[0].admitted,false);
   assert.equal(visitor.messages[0].members,undefined);
   assert.equal(visitor.messages[0].host,false);

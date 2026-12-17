@@ -33,7 +33,7 @@
   const BL = scope.BL = scope.BL || {};
   // TABLES is the one count of the Ember Den's poker tables: the room lays out that many (poker-models.js), the live
   // floor keeps that many snapshots (poker-live.js) and every host serves that many (server/poker, poker-match.js).
-  const TABLES = 8, SEATS = 9, SUITE_SEATS = 8, BUY_IN = 1000, SMALL = 5, BIG = 10;
+  const TABLES = 8, SEATS = 9, SUITE_SEATS = 9, BUY_IN = 1000, SMALL = 5, BIG = 10;
   // The blinds a hosted table's first player may choose (`setBlinds`, worker/src/games/poker.js); every other table
   // plays SMALL/BIG, the first of them.
   const BLINDS = Object.freeze([[5, 10], [10, 20], [25, 50], [50, 100]].map(b => Object.freeze(b)));
@@ -42,7 +42,11 @@
   const STACKS = Object.freeze([1000, 2500, 5000, 10000]);
   const HIGH_MULTIPLIER = 50;
   const HIGH_BLINDS = Object.freeze(BLINDS.map(pair => Object.freeze(pair.map(n => n * HIGH_MULTIPLIER))));
-  const ALL_BLINDS = [...BLINDS, ...HIGH_BLINDS];
+  // A tournament's blinds, level by level: it starts at the one of BLINDS its host chose and goes up a level every
+  // LEVEL_MINUTES the host chose (worker/src/games/poker.js).
+  const LEVELS = Object.freeze([...BLINDS, ...[[100, 200], [200, 400], [500, 1000], [1000, 2000], [2500, 5000], [5000, 10000], [10000, 20000]].map(b => Object.freeze(b))]);
+  const LEVEL_MINUTES = Object.freeze([5, 10, 15, 20]);
+  const ALL_BLINDS = [...LEVELS, ...HIGH_BLINDS];
   const HIGH_STACKS = Object.freeze([50000, 100000, 250000, 500000]);
   // The times between hands a table's host may choose, seconds from a hand's end to the next deal: about what the dealer
   // takes to show the result, collect and shuffle, or longer.
@@ -859,6 +863,6 @@
     return passive;
   };
   const botAction = (table, id) => { const d = botDecide(table, id); if (d) table.act(id, d.action, d.amount); };
-  BL.pokerRules = { TABLES, SEATS, SUITE_SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, HIGH_FELT_MAX, SMALL, BIG, BLINDS, STACKS, HIGH_MULTIPLIER, HIGH_BLINDS, HIGH_STACKS, PACES, buyRange, unitOf, chipOf, snapBet, STYLES, STYLE_STACKS, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle, won,
+  BL.pokerRules = { TABLES, SEATS, SUITE_SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, HIGH_FELT_MAX, SMALL, BIG, BLINDS, LEVELS, LEVEL_MINUTES, STACKS, HIGH_MULTIPLIER, HIGH_BLINDS, HIGH_STACKS, PACES, buyRange, unitOf, chipOf, snapBet, STYLES, STYLE_STACKS, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle, won,
     create: ({ racks = false, draw = false } = {}) => create(false, null, racks, draw), createSealed: initial => create(true, initial), botDecide, botAction, botStyle: styleOf, cardName, chen, equity, strength };
 })();

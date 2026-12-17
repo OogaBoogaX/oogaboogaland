@@ -985,9 +985,10 @@
     if (era.art) S.addChild(base,node(era.art));
     S.addChild(group,label,stand);
     // The dealer, a full-sized gorilla (DEALER_SCALE), its deck and every card it deals poker-deal.js's (`table.deal`).
+    // (`deferDealer`: true for a table whose dealer comes later, "players" for one its players deal themselves)
     const agent = deferDealer ? null : dealerAgent(group, geo, DEALER_Z);
     S.addChild(root, group);
-    const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, allIns, missed, label, plate:label, stand, piece, agent, deal: null,
+    const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, allIns, missed, label, plate:label, stand, piece, agent, players: deferDealer === "players", deal: null,
       chairAt: new Float64Array(SEATS.length).fill(CHAIR_TUCK), chairHold: new Float64Array(SEATS.length), chairTaken: new Uint8Array(SEATS.length),
       beads: SEATS.map(() => null), toss: null, rise: 1, actors: new Array(SEATS.length).fill(null), version: -1 };
     chairOut.fill(CHAIR_TUCK, i * SEATS.length, (i + 1) * SEATS.length);
@@ -1248,7 +1249,7 @@
     const r = actor?.bodyRadius || 0.4;
     // Leave room to reach the glass, but never continue through the wall behind it.
     const rear = Math.abs(bx) < BL.bifrostModels.WINDOW.halfW - r ? REAR_WALL_Z - 0.01 : 35.5 - r;
-    if (bx < -23 - BL.pokerFloor.WEST_EXTENSION + r || !BL.pokerTerrace.clear(ax, az, bx, bz, r, y) || bz < -35.5 + r || bz > rear) return false;
+    if (bx < -23 - BL.pokerFloor.WEST_EXTENSION + r || !BL.pokerTerrace.clear(ax, az, bx, bz, r, y, climbing) || bz < -35.5 + r || bz > rear) return false;
     const vx = bx - ax, vz = bz - az, dd = vx * vx + vz * vz, chairRadius2 = (r + CHAIR_RADIUS) ** 2;
     const rx = WALK_A + r, rz = WALK_B + r, dx = vx / rx, dz = vz / rz, d = dx * dx + dz * dz;
     const left = Math.min(ax, bx) - r - TABLE_HX, right = Math.max(ax, bx) + r + TABLE_HX;

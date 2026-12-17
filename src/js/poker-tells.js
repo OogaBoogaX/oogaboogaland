@@ -285,6 +285,33 @@
     BL.crew.reachArm(cave, A, p.forearmL, r.l, A.position.x, ay + k * (hy * c - hz * sn), az + k * (hy * sn + hz * c), 0, POLE_Y, POLE_Z);
     reachOne(cave, R, p.forearmR, r.r, r.foreR, e, x, y, z, -1);
   };
+  // Both fists of a sitter dealing (a table its players deal), the left at `l` and the right at `r` (x y z in the
+  // figure's own frame) by `e`, the body leaning in only as far as either arm is too short.
+  const DEAL_LEAN = 0.6, DEAL_BOW = 0.2;
+  const deal = (cave, e, lx, ly, lz, rx, ry, rz) => {
+    const p = cave.parts, R = p.armR, A = p.armL;
+    if (!cave.modelled || !A || !R || !p.forearmL || !p.forearmR) {
+      if (A) { A.rotation.x = SIT_ARMS - 0.5 * e; A.rotation.y = -0.3 * e; }
+      if (R) { R.rotation.x = SIT_ARMS - 0.5 * e; R.rotation.y = 0.3 * e; }
+      return;
+    }
+    leanIn(cave, 0);
+    const E = cave.elbow, reach = 0.98 * cave.armScale * (Math.hypot(E.y, E.z) + E.length);
+    let a = 0;
+    for (; a < DEAL_LEAN; a += 0.01) {
+      const c = Math.cos(a), sn = Math.sin(a);
+      const ay = ly - (A.position.y * c - A.position.z * sn), az = lz - (A.position.y * sn + A.position.z * c), ax = lx - A.position.x;
+      const by = ry - (R.position.y * c - R.position.z * sn), bz = rz - (R.position.y * sn + R.position.z * c), bx = rx - R.position.x;
+      if (Math.max(ax * ax + ay * ay + az * az, bx * bx + by * by + bz * bz) <= reach * reach) break;
+    }
+    leanIn(cave, a * e);
+    if (p.head) p.head.rotation.x = DEAL_BOW * e;
+    let r = cave.peekReach;
+    if (!r) r = cave.peekReach = { l: new Float32Array(4), r: new Float32Array(4), foreL: 0, foreR: 0, on: false };
+    if (!r.on) { r.on = true; r.foreL = p.forearmL.rotation.x; r.foreR = p.forearmR.rotation.x; }
+    reachOne(cave, A, p.forearmL, r.l, r.foreL, e, lx, ly, lz, 1);
+    reachOne(cave, R, p.forearmR, r.r, r.foreR, e, rx, ry, rz, -1);
+  };
   // A look leans the upper body over the pair, turned about the hip (the root's origin) so the legs stay in the chair:
   // the torso, the shoulders and the head go forward and down by `a`, from where they sat (kept in `peekLean` the
   // first time), so the fists reach either side of the pair. Whatever is in hand (a guest's clutch or glass, on the
@@ -385,7 +412,7 @@
   };
   BL.pokerTells = Object.freeze({
     TELL, RAPS, FIDGET, SWEAT_AT, SWEAT_MORE, BIG_BET, GULP_TIME, TOSS_TIME, PUSH_TIME, CHEER_TIME, SLUMP_TIME, KNOCK_TIME, FIDGET_TIME,
-    FIDGET_GAP_MIN, FIDGET_GAP_MAX, PEEK_TIME, PEEK_IN, PEEK_OUT, PEEK_FIRST, PEEK_AGAIN, BOT_HOLD, makeView, view, create, step, pose, settle, botHold, reset, forget, peek, handle, peekLift,
+    FIDGET_GAP_MIN, FIDGET_GAP_MAX, PEEK_TIME, PEEK_IN, PEEK_OUT, PEEK_FIRST, PEEK_AGAIN, BOT_HOLD, makeView, view, create, step, pose, settle, botHold, reset, forget, peek, handle, deal, peekLift,
     unreach, THINK, THINK_RANGE, TANK_CHANCE, TANK_MIN, TANK_MAX, DIP_MAX, THINK_MARGIN, tempo, thinkKind, think
   });
 })();

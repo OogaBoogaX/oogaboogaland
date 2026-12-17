@@ -3,6 +3,9 @@
 (() => {
   "use strict";
   const BL=window.BL, M=BL.models, S=BL.scene, pi=Math.PI, edge=BL.pokerTerrace.outer(0), cab=210;
+  // The station is laid out about its own origin, four metres north of the arch. The coaches' interior, off at `cab`, is not
+  // moved with it: `shift` is what a world z has over the railway's own at x.
+  const origin=BL.pokerTerrace.pier-4, shift=x=>x<cab-40?origin:0;
   const iron="#171c22", blue="#173436", copper="#905537", gold="#c89a58", wood="#412526",
     red="#56212a", glass="#7dbdb4", fire="#f79b49", cream="#f4dcab";
   const engines=["Block header","Proof of work","Difficulty","Halving","Full node"];
@@ -23,6 +26,7 @@
     }
   }
   const seatedAt=(x,z,aboard)=>{
+    if(!aboard)z-=origin;
     if(!aboard && (x<edge+3 || x>edge+13 || z<8 || z>24))return false;
     const i=aboard?Math.round(z/10):0,list=aboard?seats[i]:stationSeats;
     if(!list)return false;
@@ -1177,7 +1181,7 @@
           const glint=reflections[i-1];
           glint.position.z=z;glint.position.x=trackX(z)-2.2;
           // Shorten each broken reflection as it crosses the weir.
-          const lip=z+BL.pokerGlazing.END_Z;
+          const lip=z+origin+BL.pokerGlazing.END_Z;
           glint.position.y=(lip>0?BL.pokerAquarium.BAY:BL.pokerFloor.TOP)+.034;
           glint.scale.z=Math.min(.93+.12*Math.sin(t*3+i),Math.abs(lip)/4.4);
           glint.glow=.61+.19*Math.cos(t*4+i)+wave*1.84;
@@ -1793,12 +1797,12 @@
     return {tick:vault.tick,shuttle,move,gate,runner,allAboard,reading,update,dial,mark,stars,engrave,dispatch};
   };
   const build=function* (parent,lite,vapour){
-    const root=add(parent,null,edge);root.visible=false;
+    const root=add(parent,null,edge,0,origin);root.visible=false;
     const {hands,drive}=yield* gallery(root,lite);
     yield* landscape(root,lite);
     const train=yield* rollingStock(root,lite,vapour);
     const station=yield* pier(root,lite,vapour);
     return {root,train,station,hands,drive(t){drive(t);station.tick(t,hands);}};
   };
-  BL.pokerRailway={build,vignette,alpine,dock,edge,cab,engines,cars,hallBays,stationSeats,seats,seatedAt,bench,readingTable,seatShade,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
+  BL.pokerRailway={build,vignette,alpine,dock,edge,cab,origin,shift,engines,cars,hallBays,stationSeats,seats,seatedAt,bench,readingTable,seatShade,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
 })();

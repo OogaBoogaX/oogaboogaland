@@ -13436,6 +13436,7 @@ li[aria-current] .poker-music-n .poker-music-eq { display: inline-flex; }
 #poker:has(.poker-seated > .poker-seated-own[data-rail]) { --poker-left-w: min(300px, 46vw); }
 .poker-seated-own { --own-foot: calc(12px + var(--safe-bottom, 0px)); left: max(12px, var(--safe-left)); bottom: var(--own-foot); display: grid; gap: 8px; width: var(--poker-left-w); }
 #poker .poker-seated > .poker-seated-own { padding: 12px 14px; }
+.poker-seated-tourney { margin: 0; font-size: 12px; font-weight: 650; line-height: 1.4; color: var(--pk-text); font-variant-numeric: tabular-nums; }
 .poker-seated-own .poker-seated-card { width: 64px; }
 .poker-seated-mine dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
 .poker-seated-mine dt { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--pk-muted); white-space: nowrap; }
@@ -17790,6 +17791,8 @@ dialog.poker-rules .poker-rules-bots { align-items:center; flex-wrap:nowrap; }
 #poker .poker-rules-bots button { flex:0 0 44px; font-size:20px; }
 .poker-rules-bots output { min-width:2.5ch; text-align:center; font-size:20px; font-weight:650; }
 dialog.poker-rules .poker-rules-note { margin:8px 0 0; min-height:1.5em; font-size:13px; line-height:1.4; color:#c9c5bc; }
+#poker dialog.poker-rules input[type="time"] { box-sizing:border-box; width:100%; min-height:44px; padding:8px 12px; font:700 14px var(--ui-font); color:#ece9e2; color-scheme:dark; background:#ffffff0d; border:1px solid #ffffff26; border-radius:var(--ui-r-btn); }
+#poker dialog.poker-rules input[type="time"]:focus-visible { outline:2px solid #fff; outline-offset:2px; }
 dialog.poker-rules .poker-rules-foot { padding-bottom:20px; }
 /* The chip leaderboard (poker-chips-board.js), in the table rules' clothes. */
 #poker dialog.poker-chips { width:min(380px,calc(100% - 24px)); outline:none; }
@@ -17843,12 +17846,15 @@ dialog.poker-chips > p:empty { display:none; }
 #den-quantum [data-zeros] { color:#76efff; }
 #den-quantum [data-ones] { color:#ffb568; }
 #den-quantum [data-result] { min-height:4.4em; }
-#poker #den-suite { --pk-surface:#193b30; --pk-deep:#142821; --pk-accent:#d7b46b; --pk-bright:#fff2d6; max-height:86dvh; overflow:auto; }
-#poker #den-suite input { text-transform:none; letter-spacing:normal; }
-#poker #den-suite [data-suite-body] span { flex:1 1 42%; overflow-wrap:anywhere; }
-#den-suite [data-suite-body] { display:grid; gap:10px; margin-top:12px; }
-#den-suite [data-suite-body] p { margin:0; }
-#den-suite [data-suite-body] div { margin:0; }
+/* A private room's table, invitations and locked door, in the rules dialog's own dress. */
+#den-suite > section { display:grid; gap:14px; margin:14px 20px; }
+#den-suite > :is(:empty, [hidden]) { display:none; }
+#den-suite > section p { margin:0; font-size:13.5px; line-height:1.45; color:#c9c5bc; }
+#den-suite fieldset { display:grid; gap:8px; margin:0; }
+#den-suite > p { color:var(--pick); }
+#poker #den-suite input { box-sizing:border-box; width:100%; min-height:44px; padding:8px 12px; font:600 14px var(--ui-font); color:#ece9e2; background:#ffffff0d; border:1px solid #ffffff26; border-radius:var(--ui-r-btn); }
+#poker #den-suite input::placeholder { color:#c9c5bc; opacity:1; }
+#poker #den-suite div > input { flex:1; width:0; }
 .htlc-card h3 { margin:0; font:500 24px Georgia,serif; color:var(--pk-bright); }
 .htlc-card p { margin:10px 0 0; line-height:1.45; }
 .htlc-hash { padding:8px 10px; font:600 13px/1.5 ui-monospace,monospace; letter-spacing:.04em; color:var(--pk-bright); background:#0b1820; border:1px solid var(--pk-line); border-radius:var(--ui-r-in); overflow-wrap:anywhere; }

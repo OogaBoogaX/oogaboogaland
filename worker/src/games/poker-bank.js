@@ -4,6 +4,9 @@
 // chips: free ones, up to the player's `full` in all, and only for a player with no chips at another table, so nobody at it or
 // over is given any. `full` is FREE until they have held BIG in all, on and off the tables, and BIG from then on (`unlocked`).
 //
+// A private room's chips are its own (`house`): drawn as they are asked for and gone with the seat, no wallet touched. Only
+// a sitting there from when its chips were the player's is paid back, what it held then.
+//
 // A wallet is `{ chips, play }`: the chips off the tables, and for each table (`venue`) the sitting that drew some, `{ sid,
 // chips, op, got }`: the sitting's own id, what it held when it last drew, its last draw's number and what that gave. Each
 // change can be asked for again safely (a table that restarts asks again): a draw already made answers what it gave, and
@@ -20,6 +23,8 @@ const MAX = 1000000000, TRIES = 8;
 // The chips in play anywhere but this sitting, as last known.
 const outside = (play, op) => Object.entries(play).reduce((n, [venue, at]) => venue === op.venue && at.sid === op.sid ? n : n + at.chips, 0);
 const fullOf = (w) => w.unlocked ? BIG : FREE;
+// What a private room answers: as many of its own chips as were asked for, and the most any of its tables starts with to come.
+const houseOf = (op) => ({ got: op.t === "buy" ? op.want : 0, chips: BIG, away: false, out: 0, full: 0, given: 0 });
 const others = (play, venue) => Object.keys(play).some((v) => v !== venue);
 /** The free chips a player could have now, holding `hold` at `venue` and `chips` off the tables. */
 const freeFor = (w, venue, hold) => others(w.play, venue) ? 0 : Math.max(0, fullOf(w) - w.chips - hold);
@@ -59,6 +64,7 @@ const judge = (w, op, was, now) => {
  * whether the player holds any at another table, how many are in play but for this sitting, their `full`, and every free chip
  * they were ever given. */
 export const apply = (w, op, now = Date.now()) => {
+  if (op.house && op.t !== "cash") return houseOf(op);
   const was = { chips: w.chips, play: JSON.parse(JSON.stringify(w.play)) }, got = change(w, op);
   if (!w.unlocked) judge(w, op, was, now);
   return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op), full: fullOf(w), given: w.free };
@@ -70,7 +76,7 @@ const change = (w, op) => {
   if (op.t === "cash") {
     if (at && at.sid === op.sid) {
       // (a draw the table never heard of is still the player's: `op.op` is the last one it did)
-      w.chips = Math.min(MAX, w.chips + op.stack + (at.op > op.op ? at.got : 0));
+      w.chips = Math.min(MAX, w.chips + (op.house ? Math.min(op.stack, at.chips) : op.stack) + (at.op > op.op ? at.got : 0));
       delete w.play[op.venue];
     }
     return got;
@@ -109,6 +115,7 @@ const change = (w, op) => {
 const blank = () => ({ chips: 0, play: {}, free: 0, unlocked: 0 });
 /** Runs a table's change on the player's row; null for an account that is gone. Throws when the database does not answer. */
 export const run = async (db, op, now = Date.now()) => {
+  if (op.house && op.t !== "cash") return houseOf(op);
   for (let i = 0; i < TRIES; i++) {
     const row = await db.prepare("SELECT chips, play, free, unlocked, line, revision FROM poker_chips WHERE player_id = ?1").bind(op.id).first();
     const w = row ? { chips: row.chips, play: JSON.parse(row.play), free: row.free, unlocked: row.unlocked, ...(row.line ? { line: JSON.parse(row.line) } : null) } : blank(), before = JSON.stringify(w);

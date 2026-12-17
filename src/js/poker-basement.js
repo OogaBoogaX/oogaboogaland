@@ -803,6 +803,7 @@
       yield* BL.pokerOcean.buildSteps(outside,root.exterior,lite,slice,root.ocean,outlets);
     };
     root.suiteDoors=[];
+    // The chairs of each bay, west then east, in the table's seat order (the three rooms of a bay share them).
     root.iceAt=galleryMedium(BL.pokerGlacier.galleryWalls(lite).walls,roof,root.suiteDoors);
     root.suiteLight=q=>floorLamps[0].set(q.theme.lamp,q.sign<0?12:20);
     const roomSteps=function* (){
@@ -871,11 +872,12 @@
           place(art.crown,x,y+BL.pokerSuiteArt.lid);
           place(art.inlay,x,y);
         }
-        place(art.halo,x,y);
+        const halo=place(art.halo,x,y);
         place(art.rug,x,y+(theme.dz===1?.009:.031),0,0,4.92,3.72);
-        place(art.table,x,y);
-        for(const seat of BL.pokerSuiteArt.seats)place(art.chair,x+seat.x,y,seat.z,seat.yaw);
-        root.suiteDoors.push({portal,iceWall,room,leaves,signs,travel:0});
+        const table=place(art.table,x,y);
+        // (the live table, in the room the visitor stands in, has chairs of its own: `chairs` hide there)
+        const chairs=BL.pokerSuiteArt.seats.map(seat=>place(art.chair,x+seat.x,y,seat.z,seat.yaw));
+        root.suiteDoors.push({portal,iceWall,room,leaves,signs,travel:0,table,halo,chairs,chair:art.chair});
       }
       add(framework(M.merge(...frames)));
       add(BL.pokerMarble.staticMesh(M.merge(...parts)));

@@ -136,6 +136,20 @@
     const find = sel => el.querySelector(sel) || (tab && tab.querySelector(sel));
     const findAll = sel => [...el.querySelectorAll(sel), ...(tab ? tab.querySelectorAll(sel) : [])];
     const by = name => find(`[data-seated="${name}"]`);
+    // A private room's tournament in a line over the visitor's hand: its level, the time to the next, who is left and the pool.
+    el.querySelector('[data-seated="tourney"]')?.remove();
+    const tourneyEl = document.createElement("p"); tourneyEl.className = "poker-seated-tourney"; tourneyEl.dataset.seated = "tourney"; tourneyEl.hidden = true;
+    el.querySelector(".poker-seated-own").prepend(tourneyEl);
+    let event = null, eventNow = null, eventShown = -2;
+    const tourneyLine = () => {
+      const at = event.started ? event.nextAt : event.startAt, left = at ? Math.max(0, Math.ceil(at / 1000 - eventNow())) : -1;
+      if (left === eventShown) return;
+      eventShown = left;
+      const time = left >= 3600 ? Math.floor(left / 3600) + ":" + String(Math.floor(left / 60) % 60).padStart(2, "0") + ":" + String(left % 60).padStart(2, "0") : Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+      tourneyEl.textContent = (!event.started ? left ? "Tournament starts in " + time : "Tournament starts with two players in" :
+        "Level " + event.level + (left < 0 ? " · last level" : " · " + chips(event.next[0]) + "/" + chips(event.next[1]) + (left ? " in " + time : " next hand"))) +
+        " · " + event.left + (event.started ? " left" : " in") + " · pool " + chips(event.pool);
+    };
     const clockEl = by("clock"), clockBar = by("clock-bar"), clockNum = by("clock-num"), handName = by("hand-name");
     clockEl.hidden = false; clockEl.setAttribute("data-off", "");
     // The same clock, wide across the top of the betting buttons, on the visitor's own turn.
@@ -1068,6 +1082,9 @@
       // chosen ahead, as while another acts, and is taken once they are down)
       const me = seat >= 0 ? s.seats[seat] : null, l = s.legal, mine = !!me && s.turn === seat && !!l && !opts.dealing;
       write(table, "table", BL.pokerTableHud.tables[index][0]);
+      event = opts.tourney && opts.now ? opts.tourney : null; eventNow = opts.now; eventShown = -2;
+      tourneyEl.hidden = !event; if (event) tourneyLine();
+      const buys = opts.buys !== false;
       write(street, "street", STREET[s.phase] || s.phase);
       const b = s.blinds || [BL.pokerRules.SMALL, BL.pokerRules.BIG];
       write(blinds, "blinds", "Blinds " + chips(b[0]) + " / " + chips(b[1]));
@@ -1141,13 +1158,13 @@
         // Sitting out: the blinds it has missed (the rules' `owe`, posted on coming back) and, at a live table, the wish
         // for the next deal and the time left before the seat is let go (`releaseAt`, counted down in `frame`).
         const owe = me.owe || 0, owed = owe === 3 ? "BB + SB" : owe & 2 ? "BB" : owe ? "SB" : "";
-        outNote = looking ? "Watching" : state === "sittingOut" ? opts.sitWish === 2 ? "Back next hand" : "Sitting out" + (owed ? " · missed " + owed : "") : "";
+        outNote = looking ? opts.choosing ? opts.hosted ? "The host is choosing the rules" : "Waiting for a host" : "Watching" : state === "sittingOut" ? opts.sitWish === 2 ? "Back next hand" : "Sitting out" + (owed ? " · missed " + owed : "") : "";
         releaseAt = state === "sittingOut" && opts.sitWish !== 2 && opts.releaseAt > 0 && opts.now ? opts.releaseAt : 0; releaseNow = opts.now; releaseShown = -1;
-        planText = (broke ? me.rack ? "Out of chips: refill from your rack" : opts.live ? "Out of chips" : "Out of chips: refill free" : looking ? outNote : state === "sittingOut" ? outNote : state === "waiting" ? "Joining after this hand" : state === "postBB" ? owe ? "Posting missed " + owed + " next hand" : "Posting BB next hand" : planning ? "Waiting for the BB" : "");
+        planText = (broke && !buys ? event ? "Out of chips · you can stay and watch" : "Out of chips · one buy-in each at this table" : broke ? me.rack ? "Out of chips: refill from your rack" : opts.live ? "Out of chips" : "Out of chips: refill free" : looking ? outNote : state === "sittingOut" ? outNote : state === "waiting" ? "Joining after this hand" : state === "postBB" ? owe ? "Posting missed " + owed + " next hand" : "Posting BB next hand" : planning ? "Waiting for the BB" : "");
         write(planNote, "plan", planText || peekHint());
-        postB.hidden = waitB.hidden = !planning || broke || !!owe; backB.hidden = state !== "sittingOut" || broke || looking; refillB.hidden = !broke;
+        postB.hidden = waitB.hidden = !planning || broke || !!owe; backB.hidden = state !== "sittingOut" || broke || looking; refillB.hidden = !broke || !buys;
         // Top up (not shown while Auto top up does it) keeps its place through the hand, pressed between hands with fewer chips than the table's starting stack.
-        topB.hidden = broke || looking || !!opts.autoTopUp; topB.disabled = !opts.topTo || !!opts.buying || !!opts.held;
+        topB.hidden = broke || looking || !!opts.autoTopUp || !!event || !buys; topB.disabled = !opts.topTo || !!opts.buying || !!opts.held;
         topB.title = opts.topTo ? "Top up to " + chips(opts.topTo) : "Between hands, when you're below the table's starting stack";
         // Pressed mid-hand at a live table, Sit is a wish for the next deal; pressed again it is taken back, so it says so.
         backB.setAttribute("aria-pressed", "false");
@@ -1158,22 +1175,25 @@
         for (const b of [foldB, callB, raiseB]) if (b.hidden !== (broke || looking)) b.hidden = broke || looking;
         // (with fewer than two playing the next hand starts the game again and nobody posts: one way in)
         let playing = 0; for (const p of s.seats) if (p && p.stack > 0 && p.state === "playing") playing++;
-        enterPost.hidden = !looking; enterWait.hidden = !looking || playing < 2; enterPost.toggleAttribute("data-alone", playing < 2);
+        enterPost.hidden = !looking; enterWait.hidden = !looking || playing < 2; enterPost.toggleAttribute("data-alone", playing < 2 || !!event);
         // Asked how many of their chips to sit down with: up to the table's starting stack, free ones only up to a buy-in.
-        // (the first host is asked for the table's rules instead, and their chips come with those)
-        const purse = opts.purse, choosing = looking && !opts.hostChooses;
+        // (the first host is asked for the table's rules instead, and their chips come with those; in a private room
+        // everyone else is asked once they are chosen)
+        const purse = opts.purse, choosing = looking && !opts.hostChooses && !opts.choosing;
         if (!choosing) enterPost.hidden = enterWait.hidden = true;
         setAsking(choosing);
         if (choosing) {
-          const range = BL.pokerRules.buyRange(opts.stack, b[1]);
-          noPost = playing < 2; pulling = !!opts.buying; step = 50; hi = Math.min(range[1], Math.max(0, purse)); lo = Math.min(range[0], hi);
-          const off = hi <= 0 || pulling;
+          // (a tournament has the one buy-in, paid whole)
+          const range = event ? [opts.stack, opts.stack] : BL.pokerRules.buyRange(opts.stack, b[1]), short = !!event && purse >= 0 && purse < opts.stack;
+          noPost = playing < 2 || !!event; pulling = !!opts.buying; step = 50; hi = Math.min(range[1], Math.max(0, purse)); lo = Math.min(range[0], hi);
+          const off = hi <= 0 || pulling || !!event;
           slider.disabled = amount.disabled = off; for (const b of sizeBs) b.disabled = off;
-          enterPost.disabled = enterWait.disabled = purse < 0 || pulling;
+          enterPost.disabled = enterWait.disabled = purse < 0 || pulling || short;
+          if (event) enterWait.hidden = true;
           slider.min = String(lo); slider.max = String(hi); slider.step = "1";
           const facing = "sit:" + index + ":" + hi;
           if (facing !== sizedFor) { sizedFor = facing; slider.value = String(hi); }
-          write(askNote, "askNote", purse < 0 ? "Counting your chips\u2026" : !purse ? "Your chips are still at another table. Try again in a moment." : "You have " + chips(purse) + (opts.free ? " (" + chips(opts.free) + " free)" : ""));
+          write(askNote, "askNote", opts.room ? "The room’s own chips, apart from your casino balance." : purse < 0 ? "Counting your chips\u2026" : short ? "The buy-in is " + chips(opts.stack) + ". You have " + chips(purse) + " chips." : !purse ? "Your chips are still at another table. Try again in a moment." : "You have " + chips(purse) + (opts.free ? " (" + chips(opts.free) + " free)" : ""));
           if (hi > 0) setAmount(Number(slider.value)); else enterLabels();
         }
         refillB.disabled = !!opts.refillNext || !!opts.buying;
@@ -1186,7 +1206,7 @@
       // the shuffle, at either): Sit out takes it back (the rules' `sitOut`, at once, the blinds still owed) until the
       // next deal posts them.
       const unback = !!me && state === "postBB" && !!me.owe && !me.inHand;
-      sitB.setAttribute("aria-pressed", String(!!me && (!!me.sitNext || opts.sitWish === 1))); sitB.hidden = !me || planning && !unback || broke || state === "sittingOut";
+      sitB.setAttribute("aria-pressed", String(!!me && (!!me.sitNext || opts.sitWish === 1))); sitB.hidden = !me || planning && !unback || broke || state === "sittingOut" || !!event;
       write(sitB, "sitB", unback ? "Stay out" : "Sit out");
       if (botsEl) {
         // (a hosted table's host changes its count at any time, hand or no hand: it holds from the next hand)
@@ -1264,6 +1284,7 @@
       if (hint !== hintOn) { hintOn = hint; if (!planText && !releaseAt) write(planNote, "plan", peekHint()); }
       mark.on = on; mark.x = x; mark.y = y; mark.z = z; mark.seconds = seconds; mark.bank = bank; mark.fraction = fraction;
       if (!watched) showClock(on ? seconds : -1, bank, fraction);
+      if (event) tourneyLine();
       if (releaseAt > 0 && !broke) {
         const left = Math.max(0, Math.ceil(releaseAt - releaseNow()));
         if (left !== releaseShown) { releaseShown = left; write(planNote, "plan", outNote + " · seat kept " + ((left / 60) | 0) + ":" + String(left % 60).padStart(2, "0")); }

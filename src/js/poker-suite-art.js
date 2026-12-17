@@ -525,26 +525,11 @@
     }
     return pack(M.merge(...parts),ember?.16:.47);
   };
-  // Space places by travel along the oval, starting at the far end.
-  // The same normals face the upholstery, the rail markers and the walk blocks.
-  const aRail=3.04,bRail=2.07;
-  const seats=(()=>{
-    const n=512,arc=new Float64Array(n+1),out=[];
-    for(let j=1;j<=n;j++){
-      const a=(j-.5)*tau/n;
-      arc[j]=arc[j-1]+Math.hypot(aRail*cos(a),bRail*sin(a));
-    }
-    for(let i=0,j=1;i<BL.pokerRules.SUITE_SEATS;i++){
-      const d=arc[n]*i/BL.pokerRules.SUITE_SEATS;
-      while(arc[j]<d)j++;
-      const a=(j-1+(d-arc[j-1])/(arc[j]-arc[j-1]))*tau/n;
-      const x=aRail*sin(a),z=-bRail*cos(a),yaw=Math.atan2(-x/(aRail*aRail),-z/(bRail*bRail));
-      out.push({x:x-.47*sin(yaw),z:z-.47*cos(yaw),yaw,railX:x,railZ:z});
-    }
-    return out;
-  })();
-  // The crest is woven into the centre of the cloth and repeated in
-  // miniature on the back of every chair.
+  // The rooms seat players as the public tables do (pokerModels.SEATS), on a table of the same plan, so the same cards,
+  // chips and chairs fit it. The chairs stand pushed in. The table is drawn on its own oval and scaled to that plan.
+  const aRail=BL.pokerModels.RAIL_A,bRail=BL.pokerModels.RAIL_B,drawn=2.117;
+  const seats=BL.pokerModels.SEATS.map(q=>({x:q.tuckX,z:q.tuckZ,yaw:q.yaw,railX:q.edgeX,railZ:q.edgeZ}));
+  // The room's crest, on the back of every chair.
   const crest=(t,r)=>{
     const p=BL.pokerGalleryArt.panel(),c=t.trim;
     const line=(x,y,u,v)=>p.stroke([r*x,r*y],[r*u,r*v],.075*r,.002,c,.74);
@@ -584,7 +569,7 @@
     oval([[1.3,.027],[1.3,.085],[1.24,.13],[.96,.14],[.83,.23],[1.08,.52],[1.48,.59]],t.wall,.38,sides);
     for(const [r,y] of [[1.31,.072],[.98,.136],[1.11,.51]])oval([[r,y],[r,y+.033]],t.trim,.61,sides);
     oval([[.864,.222],[.897,.26]],band,.92,sides);
-    oval([[.94,.53],[1.93,.56],[2.06,.625],[2.06,.74],[1.88,.77],[0,.77]],black);
+    oval([[.94,.53],[1.93,.56],[2.06,.625],[2.06,.74],[1.88,.765],[0,.765]],black);
     strip(2.067,.64,.023,t.trim,.63);
     strip(2.07,.698,.024,band,.91);
     oval([[1.92,.743],[2.077,.743],[2.113,.784],[2.113,.86],[2.082,.912],
@@ -592,15 +577,17 @@
     strip(2.117,.807,.014,t.trim,.72);
     // Stitch a fine line around the inside edge of the leather.
     oval([[2.002,.915],[1.989,.915]],t.trim,.61);
-    oval([[1.93,.783],[0,.783]],t.silk,.54);
-    for(const [r,w] of [[1.47,.014],[1.51,.006],[1.84,.009]])oval([[r,.788],[r-w,.788]],t.trim,.67);
+    oval([[1.93,.77],[0,.77]],t.silk,.54);
+    // (the cloth is otherwise left to the public tables' gold markings: the line the chips stand behind and the board's five places)
+    oval([[1.84,.774],[1.831,.774]],t.trim,.67);
     for(const s of seats){
-      const x=s.railX,z=s.railZ;
+      const k=2.03/Math.hypot(s.railX*bRail/aRail,s.railZ),x=s.railX*k,z=s.railZ*k;
       parts.push(M.moved(M.turnedY(trim(0,0,0,.194,.014,.092,t.trim,.68),s.yaw),x,.914,z),
         M.moved(M.turnedY(box(0,0,0,.12,.008,.034,band,.96),s.yaw),x,.925,z));
     }
-    parts.push(M.moved(M.turnedX(crest(t,.42),-PI/2),0,.79,0));
-    return pack(M.merge(...parts));
+    const g=M.merge(...parts);
+    for(let i=0;i<g.verts.length;i+=3){g.verts[i]*=bRail/drawn;g.verts[i+2]*=bRail/drawn;}
+    return pack(g);
   };
   const chair=t=>{
     const ice=t.dz>0,ember=t.dz<0,parts=[];

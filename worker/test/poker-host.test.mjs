@@ -15,6 +15,7 @@ import { ghostHunt } from "../src/games/ghost-hunt.js";
 import { addPile as addTestPile } from "../src/rescue-world.js";
 import { rescue } from "../src/games/dsb-rescue.js";
 import { gameName } from "../src/games.js";
+import { mayHost, teamMember } from "../src/poker-hosting.js";
 import { createGameSummaries, forgetGameAccounts } from "../src/game-summaries.js";
 import { equipmentAccount, equipmentDatabase } from "./equipment-fixture.mjs";
 import { memoryBank, run } from "../src/games/poker-bank.js";
@@ -74,7 +75,7 @@ const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now 
   const source = readFileSync(new URL("../src/game-host.js", import.meta.url), "utf8")
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "").replace(/import\s+"[^"]+";/g, "")
     .replace("export class GameHost", "class GameHost") + "\nglobalThis.GameHost = GameHost;";
-  const context = { ...protocol, kindOf, BL: globalThis.BL, WebSocketPair, Response, WebSocketRequestResponsePair: class {}, Date: Clock,
+  const context = { ...protocol, kindOf, mayHost, BL: globalThis.BL, WebSocketPair, Response, WebSocketRequestResponsePair: class {}, Date: Clock,
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     Map, Set, Object, JSON, Promise, ArrayBuffer, DataView, Math, String, Number,
     setTimeout: (fn, ms) => { timers.push({ fn, at: clock.now + ms }); return timers.length; }, clearTimeout: () => {} };
@@ -93,7 +94,7 @@ const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now 
   const aborts = [];
   const ctx = { abort: (reason) => aborts.push(reason), setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => (ready = fn()), acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed && ws.store), storage };
-  const host = new context.GameHost(ctx, { DB: db, ROOM: { getByName: name => ({ denOccupied: () => name === "emberden-aquarium" ? den.downstairs : den.on }) } });
+  const host = new context.GameHost(ctx, { DB: db, TEAM_IDS: "1, 4", ROOM: { getByName: name => ({ denOccupied: () => name === "emberden-aquarium" ? den.downstairs : den.on }) } });
   const connect = async (headers) => {
     await ready;
     const before = accepted.length;
@@ -2255,18 +2256,26 @@ test("a player who sits out to walk keeps their chair its whole ten minutes thou
 });
 
 test("a walk during a hand at a table that is not kept, by the last page there, holds the seat its ten minutes", () => {
-  const g = create(1.7e12, {}, "poker:suite-p1:v1"), rules = g.debug.rules, b = { id: 2, login: "b", display: "B" };
+  const g = create(1.7e12, {}, "poker:suite-p1:v1"), rules = g.debug.rules;
+  const b = { id: 2, login: "b", display: "B", mayHost: true }, guest = { id: 3, login: "c", display: "C" };
   let now = 1.7e12;
-  g.join(b, now);
+  g.join(b, now); g.join(guest, now);
   assert.ok(rules.snapshot(null).seats.every(s => !s), "private tables open empty");
-  const sit = seat => g.message(b, { t: "sit", seat, plan: "post", style: -1 }, now);
-  assert.equal(sit(8), false, "no ninth chair in a suite");
+  const sit = (seat, p = b) => g.message(p, { t: "sit", seat, plan: "post", style: -1 }, now);
+  assert.equal(sit(9), false, "nine chairs, as at the public tables");
+  sit(0, guest);
+  assert.equal(g.stateFor(guest).you.seat, -1, "only someone who may host opens the game");
+  assert.deepEqual([g.stateFor(guest).you.mayHost, g.stateFor(b).you.mayHost], [false, true]);
   sit(7);
-  // Request an opponent explicitly so there is a hand to walk away from.
-  g.message(b, { ...keepRules(g.stateFor(b).setup), bots: 1 }, now);
+  // Computer opponents asked for anyway are never seated: only the live guest gives a hand to walk away from.
+  g.message(b, { ...keepRules(g.stateFor(b).setup), bots: 5 }, now);
+  assert.equal(g.stateFor(b).setup.bots, 0);
+  assert.ok(rules.snapshot(null).seats.every(s => !s?.bot), "live players only");
+  sit(0, guest);
   for (let guard = 0; guard < 4000 && !g.stateFor(b).game.legal; guard++) { now += 250; g.step(now); }
   assert.ok(g.stateFor(b).game.legal, "in the hand, on turn");
   const chair = g.stateFor(b).you.seat;
+  g.leave(guest, now);
   g.message(b, poker.parse({ t: "walk" }), now); g.leave(b, now);
   const start = now;
   for (; now < start + 9 * 60000; now += 1000) g.step(now);
@@ -2425,53 +2434,74 @@ test("legacy adoption imports once, and the host creates a single pile for a com
   assert.equal(h.stored.get("account:1").dog.id,dog.id);
 });
 
-test("private suite claims serialize, grants bind once, and a revoked watch ends before another hand", async () => {
-  const h=harness(),name=gameName("poker","suite-p1");
+test("an unlocked suite admits anyone, a private game locks it to its guest list, and it unlocks as the game ends", async () => {
+  const h=harness({bank:rich(1,2,3,4,5)}),name=gameName("poker","suite-p1"),views=[];
   await h.ready();
+  h.host.env.ROOM={getByName:()=>({suitePresent:()=>true,suiteChanged:v=>views.push(v)})};
   const command=(id,op,arg,generation=1)=>h.host.changeSuite(name,id,generation,op,arg);
-  const [first,second]=await Promise.all([command(1,"claim",null,0),command(2,"claim",null,0)]);
-  assert.equal(first.ok,true);assert.equal(second.ok,false);
   assert.equal((await h.watcher(name)).res.status,403);
-  assert.equal((await h.player(2,name)).res.status,403);
-  const token="c".repeat(64);
+  assert.equal((await h.player(2,name)).res.status,403,"no table without walking in");
+  // Two walk in on the view of the empty room: both join the one session.
+  const [first,second]=await Promise.all([command(2,"enter",null,0),command(1,"enter",null,0)]);
+  assert.ok(first.ok && second.ok);
+  assert.deepEqual([second.generation,second.locked,second.host],[1,false,0]);
+  assert.equal((await command(2,"invite","c".repeat(64))).ok,false,"nobody administers an unhosted room");
+  const a=(await h.player(1,name)).ws,b=(await h.player(2,name)).ws;
+  await h.send(b,{t:"sit",seat:0,plan:"look"});
+  assert.equal(last(b).you.seat,-1);assert.equal(last(b).you.mayHost,false);
+  await h.send(a,{t:"sit",seat:1,plan:"look"});
+  assert.ok(last(a).you.host && last(a).setup.awaiting && last(a).you.mayHost);
+  await h.send(b,{t:"sit",seat:0,plan:"look"});
+  assert.equal(last(b).you.seat,0,"anyone sits once a host has");
+  await h.send(a,{...keepRules(last(a).setup),private:true});
+  await h.settle();
+  assert.equal(last(b).setup.private,true);
+  assert.deepEqual([views.at(-1).locked,views.at(-1).host],[true,1]);
+  assert.equal((await command(3,"enter")).ok,false,"invite only");
+  assert.ok((await command(2,"leave")).ok);
+  assert.ok((await command(2,"enter")).ok,"whoever was in the room as it locked may come back");
+  const token="d".repeat(64);
+  assert.equal((await command(2,"invite",token)).ok,false);
   assert.equal((await command(1,"invite",token)).ok,true);
-  assert.equal((await command(2,"redeem",token)).ok,true);
-  assert.equal((await command(3,"redeem",token)).ok,false);
-  assert.equal((await h.player(2,name)).res.status,403);
-  assert.equal((await command(2,"enter")).ok,true);
-  let crossed=false;
-  h.host.env.ROOM={getByName:()=>({suitePresent:(id,index,generation)=>crossed && id===2 && index===0 && generation===1})};
-  assert.equal((await h.player(2,name)).res.status,403);
-  crossed=true;
-  const {ws}=await h.player(2,name);
-  assert.ok(ws && states(ws).length);
+  assert.equal((await command(3,"redeem",token)).ok,true);
+  assert.equal((await command(5,"redeem",token)).ok,false,"an invitation is one account's");
+  assert.ok((await command(3,"enter")).ok);
+  const c=(await h.player(3,name)).ws;
+  assert.equal((await command(1,"revoke",token)).ok,true);
+  assert.equal(c.closed.reason,"suite closed");
+  assert.equal((await command(3,"enter")).ok,false);
   assert.equal(await h.host.summary(name),null);
   assert.equal(h.host.inspectState().game,undefined);
-  assert.equal((await command(1,"revoke",token)).ok,true);
-  assert.equal(ws.closed.reason,"suite closed");
-  assert.equal((await h.player(2,name)).res.status,403);
-  assert.equal((await command(1,"leave")).available,true);
-  assert.equal((await command(3,"claim")).generation,2);
-  assert.equal((await command(2,"redeem",token)).ok,false);
-  assert.equal((await command(2,"enter",null,2)).ok,false);
+  const left=await command(1,"leave");
+  assert.deepEqual([left.locked,left.host],[false,0],"its only player gone, the room unlocks");
+  assert.deepEqual(h.stored.get("privateSuite").state.invites,[]);
+  assert.ok((await command(5,"enter",null,0)).ok);
 });
 
-test("suite host transfer waits for the original lease through restart and preserves the longest admitted guest", async () => {
-  const h=harness(),name=gameName("poker","suite-p3");
+test("the choice of a suite's rules passes only to someone who may host, and a game under way to whoever sat longest", async () => {
+  const bank=rich(1,2,4),h=harness({bank}),name=gameName("poker","suite-p3");
   await h.ready();
-  await h.host.changeSuite(name,1,0,"claim");
-  for(const guest of [3,2]){
-    await h.host.changeSuite(name,1,1,"allow",guest);
-    await h.host.changeSuite(name,guest,1,"enter");h.run(1);
-  }
-  await h.host.changeSuite(name,1,1,"disconnect");
-  const resumed=harness({stored:h.stored,now:h.clock.now+59999});
+  h.host.env.ROOM={getByName:()=>({suitePresent:()=>true,suiteChanged:()=>{}})};
+  const ws={};
+  for(const id of [1,2,4]){await h.host.changeSuite(name,id,1,"enter");ws[id]=(await h.player(id,name)).ws;}
+  for(const id of [1,2,4])await h.send(ws[id],{t:"sit",seat:id,plan:"look"});
+  await h.send(ws[1],{t:"stand"});
+  assert.equal(last(ws[4]).you.host,true);assert.equal(last(ws[2]).you.host,false);
+  await h.send(ws[4],{...keepRules(last(ws[4]).setup),private:true});
+  await h.send(ws[4],{t:"stand"});
+  await h.settle();
+  assert.equal(last(ws[2]).you.host,true);
+  assert.deepEqual([h.host.suite.host,h.host.suite.locked],[2,true]);
+  const resumed=harness({stored:h.stored,now:h.clock.now});
   await resumed.ready();
-  const s=resumed.host.suite;
-  protocol.pokerSuites.reconcile(s,resumed.clock.now,true);assert.equal(s.host,1);
-  protocol.pokerSuites.reconcile(s,resumed.clock.now+1,true);assert.equal(s.host,3);
-  assert.equal(protocol.pokerSuites.suiteAdmin(s,1),false);
-  assert.deepEqual(Object.keys(protocol.pokerSuites.summary(s,2)).sort(),["available","generation","index","opened","revision"]);
+  assert.equal(protocol.pokerSuites.suiteAdmin(resumed.host.suite,2),true);
+  assert.equal(protocol.pokerSuites.suiteAdmin(resumed.host.suite,1),false);
+  assert.deepEqual(Object.keys(protocol.pokerSuites.summary(h.host.suite,2)).sort(),["generation","index","locked","opened","revision"]);
+});
+
+test("the team is the accounts TEAM_IDS names, and nobody without it",()=>{
+  assert.ok(teamMember({TEAM_IDS:"7, 12"},12) && mayHost({TEAM_IDS:"7, 12"},7));
+  for(const [env,id] of [[{},7],[{TEAM_IDS:""},0],[{TEAM_IDS:"7,12"},1],[{TEAM_IDS:"7,,"},0]])assert.equal(mayHost(env,id),false);
 });
 
 test("private voice stays inside an admitted generation, even for linked accounts", () => {
@@ -2500,17 +2530,16 @@ test("six High Rollers venues require the current visit for admission and again 
   for(const venue of ["hr-b3","hr-b4"])assert.equal(gameName("blackjack",venue),"");
 });
 
-test("a private hand uses the shared wallet, hides hole cards from admitted spectators and settles a revoked seat",async()=>{
+test("a private hand plays with the room's own chips, hides hole cards from admitted spectators and settles a revoked seat",async()=>{
   const bank=rich(1,2,3),h=harness({bank}),name=gameName("poker","suite-p4");
   await h.ready();
   const views=[];
   h.host.env.ROOM={getByName:()=>({suitePresent:()=>true,suiteChanged:v=>views.push(v)})};
-  const change=(id,op,arg)=>h.host.changeSuite(name,id,op==="claim"?0:1,op,arg);
-  await change(1,"claim");
-  for(const id of [2,3]){await change(1,"allow",id);await change(id,"enter");}
+  const change=(id,op,arg)=>h.host.changeSuite(name,id,1,op,arg);
+  for(const id of [1,2,3])await change(id,"enter");
   const a=(await h.player(1,name)).ws,b=(await h.player(2,name)).ws,c=(await h.player(3,name)).ws;
   await h.send(a,{t:"sit",plan:"post"});
-  await h.send(a,{t:"setup",blinds:0,act:30,bots:0,stack:1000});
+  await h.send(a,{t:"setup",blinds:0,act:30,bots:0,stack:1000,private:true});
   await h.send(b,{t:"sit",plan:"post"});
   h.run(25000,()=>last(a).game.phase==="preflop");
   const spectated=last(c).game;
@@ -2523,25 +2552,27 @@ test("a private hand uses the shared wallet, hides hole cards from admitted spec
   await change(1,"leave");await change(3,"leave");
   await h.alarms(180000);
   await h.settle();
-  assert.equal(views.at(-1).available,true);
+  assert.equal(views.at(-1).locked,false);assert.deepEqual(views.at(-1).members,[]);
   const wallets=[...bank.wallets.values()];
-  assert.equal(wallets.reduce((n,w)=>n+w.chips,0),300000);
-  assert.ok(wallets.every(w=>!Object.keys(w.play).length));
+  assert.ok(wallets.every(w=>w.chips===100000 && !Object.keys(w.play).length),"no player's total is drawn on or paid");
 });
 
-test("forgetAccount erases suite grants and redeemed invitations and publishes the successor",async()=>{
-  const h=harness(),name=gameName("poker","suite-p2"),views=[];
+test("forgetAccount erases suite grants and redeemed invitations, and publishes the next host",async()=>{
+  const h=harness({bank:rich(1,2,3)}),name=gameName("poker","suite-p2"),views=[];
   await h.ready();
-  h.host.env.ROOM={getByName:()=>({suiteChanged:view=>views.push(view)})};
-  const change=(id,op,arg)=>h.host.changeSuite(name,id,op==="claim"?0:1,op,arg);
+  h.host.env.ROOM={getByName:()=>({suitePresent:()=>true,suiteChanged:view=>views.push(view)})};
+  const change=(id,op,arg)=>h.host.changeSuite(name,id,1,op,arg);
   const digest="a".repeat(64);
-  await change(1,"claim");
-  await change(1,"allow",2);await change(1,"allow",3);
+  await change(1,"enter");await change(3,"enter");
+  const a=(await h.player(1,name)).ws,c=(await h.player(3,name)).ws;
+  await h.send(a,{t:"sit",seat:0,plan:"look"});
+  await h.send(a,{...keepRules(last(a).setup),private:true});
+  await h.send(c,{t:"sit",seat:1,plan:"look"});
   await change(1,"invite",digest);await change(2,"redeem",digest);
-  await change(2,"enter");await change(3,"enter");
+  await change(1,"allow",2);await change(2,"enter");
   assert.equal(await h.host.forgetAccount(name,2),true);
   const saved=h.stored.get("privateSuite").state;
-  assert.deepEqual(saved.whitelist,[3]);
+  assert.deepEqual(saved.whitelist,[1,3]);
   assert.deepEqual(saved.invites,[]);
   assert.deepEqual(views.at(-1).members,[1,3]);
   assert.equal((await change(2,"enter")).ok,false);
@@ -2550,7 +2581,7 @@ test("forgetAccount erases suite grants and redeemed invitations and publishes t
   assert.deepEqual(views.at(-1).members,[3]);
   assert.equal(h.stored.get("privateSuite").state.host,3);
   assert.equal(await h.host.forgetAccount(name,3),true);
-  assert.equal(views.at(-1).available,true);
+  assert.deepEqual([views.at(-1).locked,views.at(-1).host,views.at(-1).members.length],[false,0,0]);
 });
 
 test("a high roller table's NPCs play from its own memory, which goes into its record and comes back after a restart; other tables keep none", () => {
@@ -2604,4 +2635,71 @@ test("a high roller table's mind keeps a person in its record only while they si
   assert.ok(!JSON.stringify(mind.dump()).includes('"u1"'), "a deleted account dealt into the hand under way leaves no trace in the mind");
   const record = g.save();
   assert.ok(!record || !JSON.stringify(record.mind).includes('"u1"'), "nor in the record");
+});
+
+test("a private room's chips are its own, and a sitting from before they were is paid back only what it held", () => {
+  const bank = memoryBank(), op = { id: 1, venue: "suite-p1", sid: "s", house: true };
+  assert.equal(bank.run({ ...op, t: "buy", op: 1, want: 10000, hold: 0 }).got, 10000, "nobody needs chips to play");
+  bank.run({ ...op, t: "cash", op: 1, hold: 0, stack: 25000 });
+  assert.deepEqual([bank.wallets.get(1).chips, bank.wallets.get(1).free], [0, 0], "nothing won there leaves it");
+  bank.wallets.set(2, { chips: 0, play: { "suite-p1": { sid: "old", chips: 700, op: 1, got: 1000 } }, free: 1000, unlocked: 0 });
+  bank.run({ ...op, id: 2, sid: "old", t: "cash", op: 1, hold: 0, stack: 5000 });
+  assert.deepEqual([bank.wallets.get(2).chips, bank.wallets.get(2).play], [700, {}]);
+});
+
+test("a private tournament waits for its start, raises its blinds on time, and its last player takes every chip", () => {
+  const g = create(1.7e12, {}, "poker:suite-p1:v1"), a = { id: 1, login: "a", display: "A", mayHost: true }, b = { id: 2, login: "b", display: "B" }, c = { id: 3, login: "c", display: "C" };
+  let now = 1.7e12;
+  const start = now + 120000, to = (end) => { for (; now < end; now += 250) g.step(now); }, setup = () => g.stateFor(a).setup;
+  for (const p of [a, b, c]) g.join(p, now);
+  g.message(a, { t: "sit", seat: 0, plan: "look", style: -1 }, now);
+  g.message(a, { t: "setup", blinds: 0, act: 10, bots: 0, stack: 1000, pace: 0, private: true, rebuys: false, start: 120000, every: 5 }, now);
+  g.message(b, { t: "sit", seat: 4, plan: "post", style: -1 }, now);
+  to(start - 1000);
+  assert.deepEqual([setup().tourney.started, setup().tourney.pool, g.stateFor(a).game.phase], [false, 2000, "waiting"], "nobody is dealt in early");
+  to(start + 20000);
+  assert.equal(setup().tourney.started, true);
+  assert.notEqual(g.stateFor(a).game.hand, 0, "the first hand is dealt");
+  g.message(c, { t: "sit", seat: 2, plan: "post", style: -1 }, now);
+  assert.equal(g.stateFor(c).you.seat, -1, "nobody joins it late");
+  const first = [...g.stateFor(a).game.blinds];
+  to(start + 5 * 60000 + 90000);
+  assert.equal(setup().tourney.level, 2);
+  assert.ok(g.stateFor(a).game.blinds[1] > first[1], "the blinds went up");
+  // Everyone all in until one has it all: without rebuys that ends it.
+  for (const end = now + 60 * 60000; now < end && !setup().last; now += 250) {
+    g.step(now);
+    for (const p of [a, b]) {
+      const legal = g.stateFor(p).game.legal;
+      if (!legal) continue;
+      const s = g.stateFor(p);
+      g.message(p, { t: "act", a: legal.max > s.game.currentBet ? "raise" : "call", n: legal.max, h: s.game.hand, v: s.game.version }, now);
+    }
+  }
+  assert.equal(setup().last?.chips, 2000);
+  const scores = setup().scores;
+  assert.deepEqual(scores.map((x) => [x.name, x.in, x.out]).sort((x, y) => y[2] - x[2]).map((x) => x.slice(1)), [[1000, 2000], [1000, 0]], "its final standings");
+  assert.deepEqual(g.stateFor(c).setup.scores, [], "for those who played in it");
+});
+
+test("nobody buys in to a private room before its rules are chosen, and saving them again keeps a tournament's start", () => {
+  const g = create(1.7e12, {}, "poker:suite-p1:v1"), a = { id: 1, login: "a", display: "A", mayHost: true }, b = { id: 2, login: "b", display: "B" };
+  let now = 1.7e12;
+  const stacks = () => g.stateFor(a).game.seats.filter(Boolean).map((s) => s.stack);
+  const rules = { t: "setup", blinds: 0, act: 10, bots: 0, stack: 5000, pace: 0, private: false, rebuys: true };
+  for (const p of [a, b]) g.join(p, now);
+  g.message(a, { t: "sit", seat: 0, plan: "post", style: -1 }, now);
+  g.message(b, { t: "sit", seat: 4, plan: "post", style: -1 }, now);
+  g.message(b, { t: "plan", plan: "post", chips: 400 }, now); g.message(b, { t: "refill" }, now); g.step(now);
+  assert.deepEqual([stacks(), g.stateFor(b).you.buys], [[0, 0], false]);
+  // Nor once the host who was choosing has stood up, until another has chosen.
+  g.message(a, { t: "stand" }, now); g.message(b, { t: "plan", plan: "post", chips: 400 }, now); g.step(now);
+  assert.deepEqual([stacks(), g.stateFor(b).setup.hosted, g.stateFor(b).you.buys], [[0], false, false]);
+  g.message(a, { t: "sit", seat: 0, plan: "look", style: -1 }, now);
+  g.message(a, { ...rules, start: 0, every: 5 }, now); g.step(now);
+  g.message(b, { t: "plan", plan: "post" }, now); g.step(now);
+  assert.deepEqual(stacks(), [5000, 5000], "everyone starts with the one buy-in");
+  const startAt = g.stateFor(a).setup.tourney.startAt;
+  now += 500; g.message(a, { ...rules, private: true }, now);
+  assert.deepEqual([g.stateFor(a).setup.private, g.stateFor(a).setup.tourney.startAt], [true, startAt]);
 });

@@ -12,9 +12,13 @@
   const far=inner+(10*formerArea-throatArea+.25*(halfSpan-flatSpan)**2)/(2*halfSpan);
   const outer=z=>far-.25*Math.max(0,Math.abs(z)-flatSpan);
   const contains=(x,z)=>x>=inner && Math.abs(z)<=halfSpan && x<=outer(z);
-  const station=Object.freeze({x:far-2.5,y:1.62,z:-.6});
+  // The way out to Station 21 runs straight on from the middle of the casino's door. The telescope stands north of it.
+  const pier=0;
+  const station=Object.freeze({x:far-2.5,y:1.62,z:pier-7.2});
   const box = (x,y,z,w,h,d,color,emissive=0) => M.box({ w,h,d,color,emissive,offset:{x,y,z} });
   const turned = (x,y,z,profile,color,n=10,emissive=0) => M.moved(M.lathe({profile,color,segments:n,emissive}),x,y,z);
+  // The fire lounges' upholstery.
+  const CLOTH={seat:"#7d3439",back:"#6c2b32",flutes:["#58242a","#6c2b32"],welt:"#e0bd86",throw:"#e9dcc2",pillows:["#d8a24c","#2f6a66","#eadfc8"]};
   const beam = M.beam, tau = 2*Math.PI;
   // Height, radius and shoulder are independent so the short decanters stay broad.
   // Each shoulder starts at the top of the straight wall and ends at the neck.
@@ -1135,20 +1139,49 @@
     };
     return {update,vapour};
   };
+  // The floor's checks: the first and last rows continue the lift grid, the rest share the remaining depth evenly.
+  const rows=Math.round(2*halfSpan/tileWidth), rowStep=2*(halfSpan-tileWidth)/(rows-2);
+  // Four fire lounges registered to the checks, two either side of the walk from the door to Station 21, each a couch of
+  // five deep seats bent round the back of its fire. In metres and radians about the fire: the hips at `seat`, `pitch` a
+  // seat, the arms `arm` wide past the last seat, the cushions' tops at `top`. `RISE` is the couch's height from front to
+  // back, the seat, the back and the drinks ledge behind it, each a step the player can take, so it is walked over either way.
+  const COUCH=Object.freeze({seat:2.56,pitch:.5,arm:.17,armTop:.58,top:.5,back:.98,ledge:.56,out:3.5,seats:5});
+  const RISE=[[1.92,0],[2.06,COUCH.top],[2.76,COUCH.top],[2.92,COUCH.back],[3.1,COUCH.back],[3.2,COUCH.ledge],[3.45,COUCH.ledge],[3.55,0]];
+  const couchHalf=COUCH.seats*COUCH.pitch/2, couchEnd=couchHalf+COUCH.arm;
+  const LAMP_TABLE=Object.freeze({r:2.78,angle:couchEnd+.2,top:.5});
   const booths=[], pitRadius=1.04;
   // Each fixture blocks up to its drawn `top`, so a fall from the casino roof or a flight passes over it.
   const fixtures=[{x:station.x,z:station.z,r:.55,top:2.06}];
-  for(const side of [-1,1]) for(const [x,offset] of [[30.6,9],[40,17.8],[far-5.7,8.4]]){
-    const z=side*offset, planterX=x-2.65, planterZ=z+side*2.65, seats=[];
-    const pit={x,z:z-side*1.8,r:pitRadius,top:1.34};
-    booths.push({x,z,side,planterX,planterZ,seats,pit});
-    fixtures.push(pit,{x:planterX,z:planterZ,r:.50,top:2.12});
-    for(let i=0;i<7;i++){
-      const a=.12+i*(Math.PI-.24)/6, dx=Math.cos(a),dz=side*Math.sin(a);
-      const seat={x:x+2.2*dx,z:z+2.2*dz,ry:Math.atan2(-dx,-dz),r:.64,top:1.38,pit};
-      seats.push(seat);fixtures.push(seat);
+  // `yaw` is the way the middle seat faces: in to the deck's middle, across the walk from the door to Station 21.
+  for(const side of [-1,1]) for(const column of [2,5]){
+    const x=inner+column*tileWidth,z=side*3*rowStep,yaw=side>0?Math.PI:0,seats=[];
+    const pit={x,z,r:pitRadius,top:1.34};
+    const at=(r,a,size,top,couch=false)=>fixtures.push({x:x-r*Math.sin(yaw+a),z:z-r*Math.cos(yaw+a),r:size,top,couch});
+    booths.push({x,z,side,yaw,seats,pit});
+    fixtures.push(pit);
+    for(let i=0;i<COUCH.seats;i++){
+      const ry=yaw+(i-(COUCH.seats-1)/2)*COUCH.pitch;
+      seats.push({x:x-COUCH.seat*Math.sin(ry),z:z-COUCH.seat*Math.cos(ry),ry,pit});
     }
+    for(let i=-5;i<=5;i++)at(2.76,i*(couchEnd-.2)/5,.79,COUCH.back,true);
+    for(const s of [-1,1])at(LAMP_TABLE.r,s*LAMP_TABLE.angle,.29,.92);
   }
+  // The couch's height under a point of the terrace, 0 beside it.
+  const couchTop=(x,z)=>{
+    for(const b of booths){
+      const dx=b.x-x,dz=b.z-z,r=Math.hypot(dx,dz);
+      if(r<=RISE[0][0] || r>=RISE[RISE.length-1][0])continue;
+      let i=1;
+      while(RISE[i][0]<r)i++;
+      const [r0,y0]=RISE[i-1],[r1,y1]=RISE[i],h=y0+(y1-y0)*(r-r0)/(r1-r0);
+      const turn=Math.atan2(dx,dz)-b.yaw,past=(Math.abs(Math.atan2(Math.sin(turn),Math.cos(turn)))-couchHalf)*r;
+      if(past<=0)return h;
+      // Down onto the arm, then off its end.
+      return Math.max(0,Math.min(h,COUCH.back+(COUCH.armTop-COUCH.back)*Math.min(1,past/.12),
+        COUCH.armTop*(1-(past-COUCH.arm*r)/.12)));
+    }
+    return 0;
+  };
   // Revolve the bowl, its lining and both brass bands about the same axis as the walking boundary.
   const firepitBowl=lite=>{
     const segments=lite?16:32;
@@ -1171,8 +1204,83 @@
     }
     return K.staticMesh(M.merge(...parts));
   };
+  // A cushion bent round the fire: the closed outline [radius, height] swept from angle `a` to `b`, its ends drawn in so
+  // it reads as stuffed. `out` is the radius the piece's own origin stands at. Outlines are convex.
+  const bent=(outline,a,b,n,color,emissive,{out=0,ends=.035,loft=0}={})=>{
+    const g=M.geometry(),m=outline.length,mr=outline.reduce((t,p)=>t+p[0],0)/m,my=outline.reduce((t,p)=>t+p[1],0)/m;
+    const half=Math.min(...[0,1].map(k=>(Math.max(...outline.map(p=>p[k]))-Math.min(...outline.map(p=>p[k])))/2));
+    const tones=(Array.isArray(color)?color:[color]).map(BL.math.hexToRgb),slices=[];
+    const cut=(angle,draw,rise)=>slices.push({angle,ids:outline.map(([r,y])=>{
+      const k=1-draw/half,u=mr+(r-mr)*k,v=my+(y-my)*k+(y>my?rise:0);
+      return M.pushVert(g,u*Math.sin(angle),v,u*Math.cos(angle)-out);
+    })});
+    const lip=ends/mr;
+    if(ends){cut(a,ends,0);cut(a+lip*.45,ends*.28,0);}
+    for(let i=0;i<=n;i++){const t=i/n;cut(a+(ends?lip*1.4:0)+(b-a-(ends?lip*2.8:0))*t,0,loft*Math.sin(Math.PI*t));}
+    if(ends){cut(b-lip*.45,ends*.28,0);cut(b,ends,0);}
+    // Wind every face away from the middle of the cushion beside it.
+    const add=(ids,angle,tone)=>{
+      const v=g.verts,p=ids.map(i=>[v[3*i],v[3*i+1],v[3*i+2]]),c=[mr*Math.sin(angle),my,mr*Math.cos(angle)-out];
+      const [ux,uy,uz]=[0,1,2].map(k=>p[2][k]-p[0][k]),[wx,wy,wz]=[0,1,2].map(k=>p[p.length-1][k]-p[1][k]);
+      const normal=[uy*wz-uz*wy,uz*wx-ux*wz,ux*wy-uy*wx],mid=[0,1,2].map(k=>p.reduce((t,q)=>t+q[k],0)/p.length-c[k]);
+      M.face(g,normal[0]*mid[0]+normal[1]*mid[1]+normal[2]*mid[2]<0?ids.reverse():ids,tones[tone%tones.length],{emissive});
+    };
+    for(let j=1;j<slices.length;j++)for(let k=0;k<m;k++){
+      const l=(k+1)%m,s=slices[j-1],t=slices[j];
+      add([s.ids[k],s.ids[l],t.ids[l],t.ids[k]],(s.angle+t.angle)/2,j);
+    }
+    add(slices[0].ids.slice(),a+lip,0);add(slices[slices.length-1].ids.slice(),b-lip,0);
+    return g;
+  };
+  const softened=(r0,r1,y0,y1,b)=>[[r0+b,y0],[r1-b,y0],[r1,y0+b],[r1,y1-b],[r1-.3*b,y1-.3*b],[r1-b,y1],[r0+b,y1],[r0+.3*b,y1-.3*b],[r0,y1-b],[r0,y0+b]];
+  // One seat's cushions, about its hips with the fire toward -z: a deep seat and a back leaning away from it.
+  const loungeSeat=lite=>{
+    const h=COUCH.pitch/2-.004,n=lite?2:4,out=COUCH.seat,T=COUCH.top,B=COUCH.back;
+    return K.staticMesh(M.merge(
+      bent(softened(2,2.9,.2,T-.012,.07),-h,h,n,CLOTH.seat,.3,{out,loft:.02}),
+      bent([[1.995,.315],[2.02,.3],[2.02,.345],[1.995,.33]],-h+.02,h-.02,n,CLOTH.welt,.34,{out,ends:0}),
+      bent([[2.74,T-.02],[3.0,T-.02],[3.1,B-.09],[3.07,B-.02],[2.99,B],[2.91,B-.015],[2.86,B-.07],[2.75,T+.12]],-h,h,n,CLOTH.back,.31,{out,ends:.05}),
+      ...[-.5,.5].map(k=>turned(2.8*Math.sin(h*k),.74,2.8*Math.cos(h*k)-out,[[0,-.018],[.02,0],[0,.018]],edge,6,.4))));
+  };
+  // All that stands still round a fire, about the fire with the couch's middle toward +z: the couch's base with its
+  // drinks ledge and arms, throw pillows and a blanket, and a lantern table at each end.
+  const loungeSet=lite=>{
+    const n=lite?14:28,H=couchHalf,E=couchEnd,p=[];
+    const band=(outline,color,glow,a=E,opts={ends:0})=>p.push(bent(outline,-a,a,n,color,glow,opts));
+    const flat=(r0,r1,y0,y1)=>[[r0,y0],[r1,y0],[r1,y1],[r0,y1]];
+    band(flat(2.14,3.36,.02,.1),"#1d1513",.2);
+    band(flat(2.03,3.44,.1,.21),"#3b241d",.26);band(flat(2.015,2.04,.13,.165),brass,.42);
+    band(softened(3.04,3.2,.2,COUCH.back-.06,.03),"#3b241d",.26,H);
+    band(flat(3.18,3.4,.2,.505),CLOTH.flutes,.27);
+    band(softened(3.14,COUCH.out,.5,COUCH.ledge,.018),"#5a3626",.31);band(flat(COUCH.out-.012,COUCH.out+.006,.517,.541),brass,.46);
+    for(const s of [-1,1]){
+      const a=s>0?H+.004:-E,b=s>0?E:-H-.004;
+      p.push(bent(softened(2,3.15,.2,COUCH.armTop,.075),a,b,2,CLOTH.back,.31,{ends:.05}));
+    }
+    // Square pillows lean on the back between two seats, so nobody sits on one.
+    [[-2,0,.3],[1,2,.22]].forEach(([seam,tone,roll])=>{
+      const a=(seam-Math.sign(seam)*.5)*COUCH.pitch,w=.43;
+      const pillow=M.merge(M.bevelBox({w,h:w,d:.15,color:CLOTH.pillows[tone],bevel:.06,emissive:.33}),
+        box(0,0,-.0765,.2,.2,.004,CLOTH.pillows[(tone+1)%3],.34));
+      p.push(M.turnedY(M.moved(M.turnedX(M.turnedZ(pillow,roll),.3),0,.735,2.7),a));
+    });
+    const drape=M.geometry(),fall=[[2.42,.535],[2.69,.545],[2.725,.64],[2.83,.93],[2.9,1.0],[2.99,1.015],[3.1,.995],[3.225,.93],[3.235,.585]];
+    const stripes=[CLOTH.throw,CLOTH.throw,CLOTH.welt,CLOTH.throw,CLOTH.pillows[0],CLOTH.throw].map(BL.math.hexToRgb),wide=.3;
+    for(let i=0;i<fall.length-1;i++)for(let j=0;j<stripes.length;j++){
+      const q=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]].map(([u,v])=>{const a=.72+wide*v/stripes.length;return M.pushVert(drape,fall[u][0]*Math.sin(a),fall[u][1],fall[u][0]*Math.cos(a));});
+      M.face(drape,q,stripes[j],{emissive:.32});M.face(drape,q.slice().reverse(),stripes[j],{emissive:.32});
+    }
+    p.push(drape);
+    for(const s of [-1,1]){
+      const {r,angle,top}=LAMP_TABLE,x=s*r*Math.sin(angle),z=r*Math.cos(angle);
+      p.push(turned(x,0,z,[[0,.02],[.2,.02],[.2,.045],[.05,.07],[.04,.4],[.12,top-.05],[.27,top-.04],[.28,top-.02],[.28,top-.008],[.26,top],[0,top]],
+        t=>t<.65?brass:t<.85?edge:"#3b241d",lite?10:20,.36),terraceLamp(x-s*.06,top,z+.04));
+    }
+    return K.staticMesh(M.merge(...p));
+  };
   // `y` is the height of the feet. A body in the air that came down onto a fixture may still steer out of it.
-  const fixturesClear = (ax,az,bx,bz,r,y=0) => {
+  // `climbs`: the walker steps up onto the couches (`couchTop`) where everyone else walks round them.
+  const fixturesClear = (ax,az,bx,bz,r,y=0,climbs=false) => {
     const dx=bx-ax,dz=bz-az,dd=dx*dx+dz*dz,falling=y>.18 && dd>0;
     for(const f of BL.pokerClub.fixtures){
       if(y>=f.top || !BL.pokerModels.crosses(ax,az,bx,bz,r,f)) continue;
@@ -1180,7 +1288,7 @@
       if(!falling || Math.abs(x)>=f.hx+r || Math.abs(z)>=f.hz+r || x*dx+z*dz<=0) return false;
     }
     for(const f of fixtures){
-      if(y>=f.top) continue;
+      if(y>=f.top || climbs && f.couch) continue;
       const x=ax-f.x,z=az-f.z;
       if(falling && x*x+z*z<(f.r+r)**2 && x*dx+z*dz>0) continue;
       const u=dd?Math.max(0,Math.min(1,((f.x-ax)*dx+(f.z-az)*dz)/dd)):0;
@@ -1189,7 +1297,7 @@
     return true;
   };
   // Reject a sweep through the wall beside the opening, including diagonal steps from the terrace.
-  const clear = (ax,az,bx,bz,r,y) => {
+  const clear = (ax,az,bx,bz,r,y,climbs) => {
     if(Math.max(ax,bx)<=23-r) return true;
     const opening=BL.pokerGlazing.OPEN-r;
     if(bx>outer(bz)-r || (bx>23-r && Math.abs(bz)>(bx<inner+r?opening:halfSpan-r))) return false;
@@ -1197,21 +1305,21 @@
       const x=i?inner+r:23-r;
       if((ax-x)*(bx-x)<0 && Math.abs(az+(bz-az)*(x-ax)/(bx-ax))>opening) return false;
     }
-    return fixturesClear(ax,az,bx,bz,r,y);
+    return fixturesClear(ax,az,bx,bz,r,y,climbs);
   };
   const {SILL,RAIL}=BL.pokerGlazing;
   const wing=BL.pokerFloor.WEST_EXTENSION;
   const hall={x:-wing/2,z:0,hx:SILL.outer+wing/2,hz:SILL.endOuter};
   // The promenade joins the loggia inside both end posts. Keep a swept body between the sill and rail.
-  const promenadeClear=(ax,az,bx,bz,r,y)=>{
+  const promenadeClear=(ax,az,bx,bz,r,y,climbs)=>{
     if(Math.min(ax,bx)>=inner+r && Math.max(ax,bx)<=liftGate-r &&
       Math.min(az,bz)>=BL.pokerGalleryLifts.front-r-.3 && Math.max(az,bz)<-halfSpan+2)
-      return fixturesClear(ax,az,bx,bz,r,y);
+      return fixturesClear(ax,az,bx,bz,r,y,climbs);
     const limit=RAIL.x-.10-r;
     if(Math.min(ax,bx)<-limit-wing || Math.max(ax,bx)>limit || Math.max(Math.abs(az),Math.abs(bz))>RAIL.z-.10-r)return false;
     if(BL.pokerModels.crosses(ax,az,bx,bz,r,hall))return false;
     // Only the loggia has furniture. All other stretches are clear between the sill and the rail.
-    return Math.max(ax,bx)<inner || Math.min(az,bz)>halfSpan || Math.max(az,bz)<-halfSpan || fixturesClear(ax,az,bx,bz,r,y);
+    return Math.max(ax,bx)<inner || Math.min(az,bz)>halfSpan || Math.max(az,bz)<-halfSpan || fixturesClear(ax,az,bx,bz,r,y,climbs);
   };
   // Seated guests and roaming waiters use the crowd graph. These parties stay at their rail or bar.
   const company=(root,lite)=>{
@@ -1290,13 +1398,10 @@
       const g=K.staticMesh(M.merge(...p));g.castShadow=false;add(root,g);p.length=0;
     };
     const floor=BL.pokerFloor.tiles(lite);
-    // Continue the lift grid through the first and last rows. Spread
-    // the remaining depth evenly inside the terrace, away from the join.
-    const rows=Math.round(2*halfSpan/tileWidth), step=2*(halfSpan-tileWidth)/(rows-2);
     const columns=Math.ceil((outer(halfSpan)-inner)/tileWidth);
     for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
-      const dz=row===0 || row===rows-1?tileWidth:step;
-      const z0=row===0?front:front+tileWidth+(row-1)*step,z=z0+dz/2,x0=inner+col*tileWidth;
+      const dz=row===0 || row===rows-1?tileWidth:rowStep;
+      const z0=row===0?front:front+tileWidth+(row-1)*rowStep,z=z0+dz/2,x0=inner+col*tileWidth;
       const set=(row+col)%2?floor.border:floor.field, tile=set[(row*3+col)%set.length];
       if(col===columns-1){
         const g=M.merge(tile),v=g.verts;
@@ -1332,9 +1437,9 @@
     }
     points.push(perimeter[perimeter.length-1]);
     // Leave the full four metres between the platform portal posts clear.
-    const gate=points.findIndex(([x,z])=>x===far && z>=2);
-    while(points[gate][1]<6)points.splice(gate,1);
-    points.splice(gate,0,[far,2],[far,6]);
+    const gate=points.findIndex(([x,z])=>x===far && z>=pier-2);
+    while(points[gate][1]<pier+2)points.splice(gate,1);
+    points.splice(gate,0,[far,pier-2],[far,pier+2]);
     points.forEach(([x,z],i)=>{
       p.push(turned(x,.06,z,[[0,0],[.14,0],[.095,.10],[.055,.16],[.055,1.05],[.11,1.08],[.07,1.16],[0,1.18]],brass,lite?5:8,.3));
       if(i%2===1) p.push(terraceLamp(x,1.23,z));
@@ -1354,19 +1459,9 @@
     }
     install();
     const seatNodes=[],firepits=[],fire=BL.pokerHearth.fire(true),bowl=firepitBowl(lite);
-    const padded=(w,h,d,y,z,color)=>M.bevelBox({w,h,d,color,bevel:.075,offset:{x:0,y,z}});
-    const cushion=K.staticMesh(M.merge(box(0,.29,0,1.11,.38,1.08,dark),box(0,.235,0,1.13,.036,1.10,edge),
-      padded(1.12,.22,1.05,.50,0,leather),padded(1.09,.83,.25,.91,.44,leather),
-      box(0,1.34,.44,1.04,.032,.21,brass),box(0,.95,.302,.034,.048,.018,brass)));
-    for(const {x,z,side,planterX:px,planterZ:pz,seats,pit} of booths){
-      // A continuous leather rail and brass piping join the individual cushions into a banquette.
-      for(let j=1;j<=14;j++){
-        const a=.12+(j-1)*(Math.PI-.24)/14,b=.12+j*(Math.PI-.24)/14;
-        for(const [radius,y,width,color] of [[2.63,1.23,.16,leather],[2.64,1.33,.045,edge]]){
-          p.push(beam(x+radius*Math.cos(a),y,z+side*radius*Math.sin(a),
-            x+radius*Math.cos(b),y,z+side*radius*Math.sin(b),width,color));
-        }
-      }
+    const cushion=loungeSeat(lite),set=loungeSet(lite);
+    for(const {x,z,yaw,seats,pit} of booths){
+      add(root,set,x,0,z).rotation.y=yaw+Math.PI;
       for(const seat of seats){
         const node=add(root,cushion,seat.x,0,seat.z);
         node.rotation.y=seat.ry+Math.PI;
@@ -1380,15 +1475,6 @@
         flame.rotation.y=a;
         Object.assign(flame.scale,{x:plume.rx*.55,y:plume.scaleY*.45,z:plume.rz*.65});
       }
-      p.push(turned(px,0,pz,[[0,.06],[.31,.06],[.45,.49],[.48,.53],[.47,.60],[0,.60]],copper));
-      for(let i=0;i<(lite?8:17);i++){
-        const a=i*2.40,len=.72+(i%4)*.15,h=.9+(i%3)*.24,leaf=M.merge();
-        const pts=[[0,.58,0],[.32,.62+h,-.12],[len,.62+h*.72,0],[.32,.65+h,.12],[.34,.73+h,0]];
-        const v=pts.map(q=>M.pushVert(leaf,...q));
-        for(let j=0;j<4;j++)M.face(leaf,[v[4],v[j],v[(j+1)%4]],BL.math.hexToRgb(j%2?"#345545":"#587057"),{emissive:.22,doubleSided:true});
-        p.push(M.moved(M.turnedY(leaf,a),px,0,pz));
-      }
-      install();
     }
     p.push(beam(24.4,4.26,-4.6,24.4,4.26,4.6,.22,brass));
     const sign=entranceSign("TERRACE","CASINO");
@@ -1425,5 +1511,5 @@
     for(const y of [-.43,-.13,.23,.60]){const r=y>.2?.165:.134;const band=turned(0,0,0,[[r,y],[r+.007,y+.016],[r,y+.044]],dark,16);S.addChild(pitch,S.createNode({geometry:M.turnedX(band,Math.PI/2)}));}
     const target=add(pitch,M.turnedX(tube,Math.PI/2));return {root,yaw,pitch,target,station};
   };
-  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,makeCocktail,bartender,minuetStock,minuetService,fillGlass,counterZ,bar,mount,terraceLamp,entranceSign,signBacking,signRelief,build});
+  BL.pokerTerrace=Object.freeze({westBar,station,pier,booths,COUCH,couchTop,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,makeCocktail,bartender,minuetStock,minuetService,fillGlass,counterZ,bar,mount,terraceLamp,entranceSign,signBacking,signRelief,build});
 })();

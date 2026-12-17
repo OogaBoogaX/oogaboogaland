@@ -11,8 +11,14 @@
     ["The Halving", "solar", "#efb383"],
     ["Twenty One Million", "assay", "#e5c58b"],
     ["Mt. Gox", "slate", "#d9b888"],
-    ...[1,2,3,4].map(n=>["High Rollers "+n,"slate","#d6ebe7"])
+    ...[1,2,3,4].map(n=>["High Rollers "+n,"slate","#d6ebe7"]),
+    // The private room the visitor is in (`dress`).
+    ["Private room","slate","#d9b888"]
   ];
+  const ROOM = tables.length - 1;
+  let dressed = 0;
+  const dress = (name, color) => { tables[ROOM][0] = name; tables[ROOM][2] = color; dressed++; };
+  const titleOf = i => i === ROOM ? tables[i][0] : "Table " + (i + 1) + " \u00b7 " + tables[i][0];
   const TAU = 2 * Math.PI;
   function paintCrest(canvas, index) {
     const c = canvas.getContext("2d");
@@ -59,13 +65,13 @@
   }
   function create(el) {
     const art = el.querySelector(".poker-felt"), crests = el.querySelectorAll(".poker-crest"), named = el.querySelectorAll("[data-poker-table-name]");
-    let index = -1;
+    let index = -1, worn = 0;
     function update(next, focused) {
-      if (index !== next) {
-        index = next;
+      if (index !== next || next === ROOM && worn !== dressed) {
+        index = next; worn = dressed;
         el.dataset.pokerEra = tables[index][1];
         for (const crest of crests) paintCrest(crest, index);
-        for (const n of named) n.textContent = "Table " + (index + 1) + " · " + tables[index][0];
+        for (const n of named) n.textContent = titleOf(index);
       }
       if (focused && art.dataset.index !== String(index)) {
         art.src = BL.pokerTableArt[index] || BL.pokerTableArt[7];
@@ -74,5 +80,5 @@
     }
     return { update };
   }
-  BL.pokerTableHud = { tables, create, paintCrest };
+  BL.pokerTableHud = { tables, ROOM, dress, titleOf, create, paintCrest };
 })();

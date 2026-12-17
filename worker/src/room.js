@@ -605,8 +605,8 @@ export class Room extends DurableObject {
   }
 
   sendSuite(p,view) {
-    const {index,generation,revision,available,opened}=view;
-    this.send(p.ws,{t:"suite",index,generation,revision,available,opened,host:view.host===p.id,
+    const {index,generation,revision,locked,opened}=view;
+    this.send(p.ws,{t:"suite",index,generation,revision,locked,opened,host:view.host===p.id,guest:!!view.guests?.includes(p.id),
       admitted:view.members.includes(p.id)});
   }
 
@@ -641,7 +641,7 @@ export class Room extends DurableObject {
     const internal=op==="disconnect" || op==="leave";
     if(!this.env.GAMES || this.copy)return;
     if(!internal && (p.zone!=="emberden-aquarium" || !p.body || p.held || p.cabinet))return;
-    const crossing=op==="claim" || op==="enter";
+    const crossing=op==="enter";
     if(crossing && (p.suiteEntry && p.suiteEntry.index!==index || p.suite && p.suite.index!==index || !pokerSuites.atDoor(p,index) || p.pokerVoice!=null)){
       this.send(p.ws,{t:"suite",error:"Stand at the suite entrance with a free Ooga."});return;
     }
@@ -662,7 +662,7 @@ export class Room extends DurableObject {
       if(crossing && ok && !p.suite){p.suiteEntry={index,generation:view.generation};this.saveAttachment(p);}
       await this.suiteChanged(view);
       if(internal || p.connectionToken!==token || p.held || this.players.get(p.id)!==p)return;
-      if(!ok)this.send(p.ws,{t:"suite",error:"Suite access was declined or the session changed."});
+      if(!ok)this.send(p.ws,{t:"suite",error:op==="enter"?"This game is private. Ask its host for an invitation.":"Suite access was declined or the session changed."});
       else if(op==="invite")this.send(p.ws,{t:"suite",index,generation,link});
       else if(!crossing)this.send(p.ws,{t:"suite",confirmed:op,index,generation});
     } catch(error){
@@ -710,7 +710,7 @@ export class Room extends DurableObject {
     if(p.zone!=="emberden-aquarium")return true;
     const index=pokerSuites.atSuite(msg,p.suite || p.suiteEntry), view=this.suiteViews?.[index];
     if(p.suiteEntry && index!==p.suiteEntry.index && !pokerSuites.atDoor(msg,p.suiteEntry.index))this.releaseSuite(p,"leave");
-    if(index>=0 && (!view || view.available || !view.members.includes(p.id) || p.suite && p.suite.generation!==view.generation))return false;
+    if(index>=0 && (!view || !view.members.includes(p.id) || p.suite && p.suite.generation!==view.generation))return false;
     // A player may have walked through the exit during the socket hold.
     // Only the first outside pose on resume can skip the door check.
     const leftOffline=p.suiteResumed && index<0;
@@ -719,7 +719,7 @@ export class Room extends DurableObject {
       if(!leftOffline && !pokerSuites.atDoor(msg,p.suite.index))return false;
       this.releaseSuite(p,"leave");
     }
-    if(index>=0 && view && !view.available && !p.suite){
+    if(index>=0 && !p.suite){
       if(!pokerSuites.atDoor(p,index) || !pokerSuites.atDoor(msg,index) || p.suiteEntry?.generation!==view.generation || p.suiteEntry.index!==index || msg.j)return false;
       p.suiteEntry=null;this.switchSuite(p,{index,generation:view.generation});
       this.saveAttachment(p);
