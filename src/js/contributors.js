@@ -29,6 +29,8 @@
   const requestedStatus = params.has("debug") ? params.get("status") : null;
   const debugState = requestedStatus === "clankin" ? "working" : requestedStatus === "chillin" ? "chilling" : requestedStatus === "sleepin" ? "sleeping" : null;
   const character = params.get("character")?.trim().toLowerCase().replace(/^(?:gorilla|clanker)-/, "");
+  // Bundled Oogas whose owners have only made a character: the hub keeps their places (its `CAST_SIZE`).
+  const players = solo ? 0 : BL.characters.all().filter((c) => BL.contributorIdentities.PLAYERS.has((c.github || c.handle).toLowerCase())).length;
   const activeRoster = solo ? roster.filter((entry) => entry.name.toLowerCase() === character) : roster;
   const byName = new Map(roster.map((contributor) => [contributor.name.toLowerCase(), contributor]));
   characters.forEach((c, i) => { if (c.github) byName.set(c.github.toLowerCase(), roster[i]); });
@@ -253,5 +255,5 @@
   // The look an Ooga is built from (characters.js `traitsFor`, which Ooga Chat's 3D view shares), named here as the
   // roster names it.
   const traitsFor = (name) => BL.characters.traitsFor(name, byName.get(name.toLowerCase())?.display);
-  BL.contributors = { roster, activeRoster, solo, debugState, debugRoster, addTemporary, addLocal, addInvited, stateFor, ageLabel, contributionStateFor, contributionAgeLabel, traitsFor, voiceFor, hasRecentActivity, applyActivity, applySnapshot, subscribe, seedDebugActivity };
+  BL.contributors = { roster, activeRoster, players, solo, debugState, debugRoster, addTemporary, addLocal, addInvited, stateFor, ageLabel, contributionStateFor, contributionAgeLabel, traitsFor, voiceFor, hasRecentActivity, applyActivity, applySnapshot, subscribe, seedDebugActivity };
 })();

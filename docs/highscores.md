@@ -287,7 +287,7 @@ and is not touched. A later level needs its own migration.
 Order:
 
 1. The migration lands with the Worker and page changes that name `cloud-hopper-l5`, in the same PR.
-2. Each merge to `rock` runs **Deploy OBL staging**, which applies D1 migrations (`0015`) and only then
+2. **Deploy OBL staging**, run by hand after the merge, applies D1 migrations (`0015`) and only then
    deploys the Worker, so the schema is ready before any Worker accepts a Level 5 score or replay. Verify there:
    Levels 1–4 boards and replays read as before, and once the level itself is merged a signed-in Level 5 finish
    is saved and read back and its replay publishes where replays are bound.

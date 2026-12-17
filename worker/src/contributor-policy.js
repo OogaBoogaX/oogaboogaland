@@ -19,8 +19,8 @@ export const contributorRows = (stats, now = Date.now()) => {
   const rows = new Map();
   for (const row of stats.contributors) {
     if (!row || typeof row.login !== "string" || !LOGIN.test(row.login) || row.login.includes("--")) continue;
-    if (!Number.isSafeInteger(row.counts?.commits) || row.counts.commits < 1) continue;
     const handle = row.login.toLowerCase();
+    if (!(Number.isSafeInteger(row.counts?.commits) && row.counts.commits >= 1) && !globalThis.BL.contributorIdentities.CREDITED.has(handle)) continue;
     if (EXCLUDED.has(handle) || row.is_bot === true || row.isBot === true
       || row.type !== undefined && row.type !== "User") continue;
     const first = time(row.first_seen_at), last = time(row.last_seen_at);
@@ -31,6 +31,11 @@ export const contributorRows = (stats, now = Date.now()) => {
       previous.joined = Math.min(previous.joined, joined);
       previous.lastCommit = Math.max(previous.lastCommit, lastCommit);
     } else rows.set(handle, { handle, joined, lastCommit });
+  }
+  // Somebody credited by hand may have done nothing in public (a private security report): the day of it stands in.
+  for (const [handle, day] of globalThis.BL.contributorIdentities.CREDITED) {
+    const credited = time(day + "T00:00:00Z") / 1000;
+    if (!rows.has(handle) && credited * 1000 <= now) rows.set(handle, { handle, joined: credited, lastCommit: credited });
   }
   return [...rows.values()].sort((a, b) => a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0);
 };

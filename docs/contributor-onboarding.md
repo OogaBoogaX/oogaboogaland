@@ -1,12 +1,19 @@
 # Contributor onboarding
 
-Oogatron's raw org-wide `/v2/stats` snapshot is the single contributor source.
-OBL does not crawl repositories or infer GitHub logins from commit author names,
+Who is a contributor is written for people in [CONTRIBUTING.md](../CONTRIBUTING.md#who-is-a-contributor).
+Oogatron's raw org-wide `/v2/stats` snapshot is the source for commits; what it cannot
+see is in three short lists in `src/js/contributor-identities.js`: `PLAYERS` and `INVITED`,
+who have an Ooga and have not contributed, and `CREDITED`, who contributed without a
+commit. After each merge into `rock`, `scripts/contributor-players.mjs` asks GitHub for
+the issues merged pull requests closed in the last week and for recent commits by anyone
+on the first two lists, and updates them. OBL does not otherwise crawl repositories, or infer GitHub logins from commit author names,
 display names, or email addresses. The raw snapshot and the baked jumbotron
 payload both carry `first_seen_at`; the roster's stats strips show it as each
 contributor's first contribution, but the bake is never an onboarding source.
 Automatic files and temporary sign-in characters require an integer
-`counts.commits >= 1`; issues, comments, reviews and PR activity alone do not qualify.
+`counts.commits >= 1` or a line in `CREDITED`. An issue qualifies once a merged pull
+request closes it, whoever wrote the fix; comments, reviews, other issues and PRs not
+merged do not.
 This threshold does not remove or rewrite existing custom profiles.
 
 ## Files after an OBL merge
@@ -127,7 +134,7 @@ that checker from a base branch where it does not yet exist.
 GitHub OAuth supplies the authenticated identity; only a `User` profile with an
 owned Ooga can sign in. The Worker first matches the bundled character's owning
 GitHub login, independent of the live feed. Otherwise the filtered Oogatron
-snapshot must verify at least one commit for a temporary character; a login that
+snapshot must verify at least one commit, or `CREDITED` name them, for a temporary character; a login that
 collides with somebody else's character handle is refused. The callback checks
 this before writing a player or session. Ordinary session reads recheck the same
 rule for `/api/me`, `/room`, voice and signed-in donation attribution, so historical

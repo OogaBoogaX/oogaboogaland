@@ -15,6 +15,39 @@ A good test for an idea: what does a visitor understand, or get to do, that they
 could not before? If the honest answer is "they see my project", it belongs
 somewhere else.
 
+## Who is a contributor
+
+Anyone can make an Ooga and play. You become a **contributor** when something
+you did makes one of the [OogaBoogaX](https://github.com/OogaBoogaX) projects
+better. Any one of these is enough, in any of its repositories, EntropyLab and
+the rest as much as this one:
+
+| Way in | When it counts | How you are added |
+| --- | --- | --- |
+| **Change something**: code, a fix, docs, a test, art or sound | Your pull request is merged | Automatically |
+| **Report something** that gets fixed or built | A merged pull request closes your issue, whoever wrote it | Automatically, when GitHub links the two (`Fixes #123`) |
+| **Design something** | A maintainer approves your proposal for building, in writing on its issue | By a maintainer |
+| **Work with somebody** on their pull request | It is merged with you credited as co-author | By a maintainer |
+| **Report a security problem** privately ([SECURITY.md](SECURITY.md)) | It leads to a fix and you ask for credit; otherwise it stays private | By a maintainer |
+
+You do not need to write code: a clear bug report is one of the quickest ways in.
+Already counted once? You stay a contributor.
+
+**What does not count on its own:** making your Ooga or changing its look, even
+in a merged pull request; a pull request that is open or was closed unmerged; an
+issue nobody acted on; comments, reviews and donations. None of it is wasted.
+An open pull request counts the day it merges.
+
+**What contributors get.** Your Ooga is listed under Contributing Oogas and
+lives on the island when you are away: clanking within an hour of your last
+activity, chilling within a day, asleep after that, and away after 30 days
+without any. Everyone else keeps their Ooga and can play, and is on the island
+while they do.
+
+New contributors appear after the next merge to this repository and the deploy
+that follows it. If you think you should be listed and are not, open an issue
+here with a link to the work.
+
 ## Go ahead
 
 No permission needed. Open a draft PR.
@@ -110,6 +143,10 @@ or likeness without their permission.
 - **You answer for your PR.** Most code here is written with AI agents, and
   that is welcome. Read your own diff, run the change, and answer review
   yourself. "The agent did it" is not an explanation.
+- **Your agent stays with the PR.** It watches for the review and fixes what it
+  finds without being asked, until the PR merges.
+  [docs/pull-requests.md](docs/pull-requests.md) is the whole path, from issue
+  to production.
 - **Maintainers decide and merge.** A maintainer plays every change before it
   merges, so custom work can take days and rounds of notes. Automated reviews
   (they sign themselves Watchtower) point things out; they are not approval,

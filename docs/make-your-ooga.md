@@ -11,6 +11,9 @@ You choose how your Ooga looks, what it says and whether it has a pet. You can
 use photos or just describe what you want. You'll see the result in the character
 studio on your computer and can change it before deciding whether to share it.
 
+Making an Ooga lets you play. To be listed as a contributor too, see
+[who is a contributor](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/CONTRIBUTING.md#who-is-a-contributor).
+
 **For the assistant.** This is the official guide for that request, including
 "add me to the game" and "make my Ooga". Start at section 1 and follow it in order.
 Build the character and pet together in `src/characters/<handle>.js` in a local copy of

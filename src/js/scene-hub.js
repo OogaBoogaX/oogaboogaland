@@ -1239,8 +1239,9 @@
   const WORK_CLEAR_ROWS = 2;
   // The bundled cast the island is laid out for (contributors.js `roster` without the guest, server-vouched or invited
   // likenesses a page adds for its own visitor), so the meadow's props, seats and spots, and the routine tables baked
-  // from them (`routineLayout`), are the same on every page and on the Worker, whoever is visiting.
-  const CAST_SIZE = contributors.activeRoster.filter((entry) => !entry.temporary).length;
+  // from them (`routineLayout`), are the same on every page and on the Worker, whoever is visiting. Players count
+  // (contributor-identities.js `PLAYERS`), so nothing moves when one becomes a contributor.
+  const CAST_SIZE = contributors.activeRoster.filter((entry) => !entry.temporary).length + contributors.players;
   const workSceneryClear = (x, z, radius) => {
     const row = Math.max(0, Math.min(WORK_CLEAR_ROWS, Math.ceil(CAST_SIZE / 4)) - 1);
     const front = 4.8 + row * 1.35 + 4.15 * 0.32, margin = radius + PLAYER_RADIUS;

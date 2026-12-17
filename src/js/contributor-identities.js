@@ -109,9 +109,55 @@
   // character files are bundled like anyone's, so the Worker lets them sign in as the owner of that Ooga, but the page
   // keeps them off the contributor roster: their Ooga joins only as its owner's own avatar (contributors.js
   // `addInvited`), with no NPC copy, bed or work of its own. Only the maintainer adds a login here; a character file
-  // cannot mark itself invited.
-  const INVITED = Object.freeze(new Set(["callebtc", "jcarlasare2186", "mononaut", "moonsettler", "reardencode", "rot13maxi"]));
-  const invited = (login) => typeof login === "string" && INVITED.has(login.toLowerCase());
+  // cannot mark itself invited. Work of theirs takes their line out just as it does a player's (next).
+  const INVITED = Object.freeze(new Set([
+    "callebtc",
+    "jcarlasare2186",
+    "mononaut",
+    "moonsettler",
+    "reardencode",
+    "rot13maxi"
+  ]));
+  // Players: owners of a bundled Ooga with nothing else of theirs landed in the organization. Drawing one or changing its
+  // look is playing, not contributing, so they are kept off the roster as a guest is, and keep their Ooga and sign-in.
+  // Work of theirs merged in any OogaBoogaX repository takes their line out (scripts/contributor-players.mjs, after each
+  // merge into rock), as does an issue of theirs that a merged pull request closed, and a maintainer does by hand for a
+  // design approved for building. Any other issue, or a pull request not merged, does not. One lower-case login a line.
+  const PLAYERS = Object.freeze(new Set([
+    "amlozano1",
+    "dickwhitmanbtc",
+    "getfoxy",
+    "global-dsb",
+    "hashbooga",
+    "homerhodl",
+    "ibrihamturay-coder",
+    "kitsboy",
+    "korg1970",
+    "l0n0",
+    "laptopsplural",
+    "lirancohen",
+    "max-radin",
+    "miguelmedeiros",
+    "mikeinspace",
+    "natalievarty",
+    "needcreations",
+    "nickdagreek1",
+    "satsmason",
+    "shitnobi",
+    "svrnsociety",
+    "unclejim7",
+    "yuri-svb"
+  ]));
+  // Credited: contributors with no commit of their own. The same script adds somebody whose issue a merged pull request
+  // closed; a maintainer adds the rest by hand (an approved design, a co-author, a private security reporter who asked
+  // for credit, never one who did not: CONTRIBUTING.md, Who is a contributor). Each with the day they were credited
+  // (UTC), which dates their Ooga when Oogatron has never seen them. worker/src/contributor-policy.js counts them as it counts anyone with a commit.
+  const CREDITED = Object.freeze(new Map([
+    ["100megasats", "2026-12-17"],
+    ["bitcoinubuntu", "2026-12-17"]
+  ]));
+  // In the cast as a character alone, a guest or a player, not as a contributor.
+  const invited = (login) => typeof login === "string" && (INVITED.has(login.toLowerCase()) || PLAYERS.has(login.toLowerCase()));
   // An Ooga's handle is its owner's GitHub login (scripts/character-identity.mjs `checkHandle`). These had another handle
   // once, by the login that owns them now: what was hashed from it keeps its look (characters.js `seedOf`), and the
   // owner's own repository may still name it (worker/src/character-repos.js). Never an alias: somebody else on GitHub
@@ -135,7 +181,7 @@
     "fbbb87a6dcca0b9c78afa7a543d40deceeb8c8cd42775856a7ecf2480a1d7a87": Object.freeze(["d41902f52fcaac00d9147d216ad63f9d450087cd8f40e4811ae17bb5f9b6e15d"])
   });
   const sameSource = (now, before) => Object.hasOwn(SOURCES, now) && SOURCES[now].includes(before);
-  BL.contributorIdentities = { OWNERS, ownerOf, normalizeStats, INVITED, invited, FORMER, formerOf, SOURCES, sameSource };
+  BL.contributorIdentities = { OWNERS, ownerOf, normalizeStats, INVITED, PLAYERS, CREDITED, invited, FORMER, formerOf, SOURCES, sameSource };
   // Verified with GitHub /user/185141343 on 2026-11-04. `handle` is the account's login now; only an authenticated
   // numeric ID matches. `legacyLogin` is the one before, whose local saves are this account's and nobody else's.
   const ACCOUNTS = Object.freeze([

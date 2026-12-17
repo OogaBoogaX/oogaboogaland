@@ -4784,7 +4784,8 @@ const contributorActivityChecks = async () => {
   // baked lastCommit and sleeps in the HQ forever (the DrNeski/itsneski bug).
   // Characters younger than the committed bake are exempt: their login cannot
   // be in it yet, and CI regenerates the bake after each merge. So are invited
-  // guests (contributor-identities.js): no contributor, and never an NPC that sleeps.
+  // guests (contributor-identities.js): no contributor, and never an NPC that sleeps. Somebody credited by hand may
+  // have nothing public for Oogatron to see.
   const bakedLogins = new Set([
     ...live.jumbotronData.contributors.map((c) => c.login),
     ...Object.values(live.jumbotronData.leaderboards).flat().map((c) => c.login),
@@ -4792,7 +4793,8 @@ const contributorActivityChecks = async () => {
     ...live.jumbotronData.recent.map((c) => c.login)
   ].map((login) => login.toLowerCase()));
   const unjoined = live.characters.all()
-    .filter((c) => c.joined * 1e3 <= generatedAt && !bakedLogins.has((c.github || c.handle).toLowerCase()) && !live.contributorIdentities.invited(c.github || c.handle))
+    .filter((c) => c.joined * 1e3 <= generatedAt && !bakedLogins.has((c.github || c.handle).toLowerCase()) && !live.contributorIdentities.invited(c.github || c.handle)
+      && !live.contributorIdentities.CREDITED.has((c.github || c.handle).toLowerCase()))
     .map((c) => ({ handle: c.handle, joinKey: (c.github || c.handle).toLowerCase() }));
   record("characters: every join key (github || handle) matches a login in the baked Oogatron snapshot, so no Ooga sleeps forever on a mismatch", unjoined.length === 0,
     unjoined.length ? `fix the handle, add github: "<login>" to the character file, or regenerate src/js/jumbotron-data.js: ${JSON.stringify(unjoined)}` : "");
@@ -35204,9 +35206,9 @@ const roomGo = (room) => `(() => { const B = window.__ooga; B.go("timechain", "$
 const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out arrival gets a solo copy of its room with first-person, shoulder and orbit views, without weapons or a jetpack, its screens painted, and touches no network under nosim", run: async (b) => {
   const painted = await untilPage(b, 'B.scene === "timechain" && B.timechain.slots.every(s => s.shown)', 20000);
   const activity = await b.evaluate(`(() => {
-    const B = __ooga, C = BL.contributors, entry = C.roster.find(c => c.name === "${NICK}");
+    const B = __ooga, C = BL.contributors, entry = C.roster.find(c => c.name === "mhodl");
     const saved = { lastCommitAt: entry.lastCommitAt, lastContributionAt: entry.lastContributionAt, activity: new Map(entry.activity) };
-    const row = document.querySelector('#roster [data-name="${NICK}"]'), state = row.querySelector(".roster-state"), age = row.querySelector(".roster-age");
+    const row = document.querySelector('#roster [data-name="mhodl"]'), state = row.querySelector(".roster-state"), age = row.querySelector(".roster-age");
     try {
       entry.lastCommitAt = entry.lastContributionAt = Date.now() - 40 * 86400000;
       B.hud.setRosterRow(entry.name);
@@ -35215,7 +35217,7 @@ const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out 
       const character = BL.characters.get(entry.name), login = character.github || character.handle;
       C.applySnapshot({ meta: { org: "OogaBoogaX", schema_version: 3 }, contributors: [{ login, last_seen_at: new Date(now).toISOString() }] }, now);
       return { away, fresh: !row.hidden && state.dataset.state === "working" && age.textContent === "0m ago",
-        same: document.querySelector('#roster [data-name="${NICK}"]') === node, scene: B.scene, player: B.pilot.player.traits.name };
+        same: document.querySelector('#roster [data-name="mhodl"]') === node, scene: B.scene, player: B.pilot.player.traits.name };
     } finally { Object.assign(entry, saved); B.hud.setRosterRow(entry.name); }
   })()`);
   record("timechain roster: fresh contribution data unfolds and updates an Ooga absent from the room without recreating its row or changing the driven Ooga",
@@ -56649,46 +56651,46 @@ const rememberedCharacterChecks = async BL => {
     && localBL.contributors.activeRoster.includes(row) && localBL.contributors.stateFor(row) === "chilling" && localBL.contributors.traitsFor(row.name).display === "Ooga"
     && localBL.contributors.roster.length === count && !localBL.characters.get("Ooga") && !fresh.net.ownCharacter() && !fresh.sockets.length);
   record("arrival identity: guests cannot borrow other Oogas or companions and game pickers hold their local Ooga", fresh.net.mayDrive("Ooga") === null
-    && fresh.net.mayDrive(NICK) !== null && fresh.net.mayDrive("fixture-missing") !== null && fresh.net.mayDriveGorilla(NICK) !== null
+    && fresh.net.mayDrive(BILL) !== null && fresh.net.mayDrive("fixture-missing") !== null && fresh.net.mayDriveGorilla(BILL) !== null
     && fresh.net.ownAmong(localBL.contributors.roster) === "Ooga");
   fresh.net.state.backend = false;
   record("arrival identity: static hosting keeps the same assigned-character restriction", fresh.net.mayDrive("Ooga") === null && fresh.net.mayDrive("YellowBrokeIt") !== null);
-  const signed = netFixture(localBL, () => reply({ id: 71, login: "nickdagreek1", display: "Nick" }));
+  const signed = netFixture(localBL, () => reply({ id: 185141343, login: "Bitclank-Bill", display: "Bill" }));
   await signed.net.start();
   const cookie = signed.document.cookie;
-  record("arrival identity: a successful login remembers the canonical GitHub username with bounded same-origin cookie settings", cookie.startsWith("ooga-last-github=nickdagreek1;")
+  record("arrival identity: a successful login remembers the canonical GitHub username with bounded same-origin cookie settings", cookie.startsWith("ooga-last-github=bitclank-bill;")
     && cookie.includes("Path=/") && cookie.includes("Max-Age=31536000") && cookie.includes("SameSite=Lax") && cookie.includes("Secure"));
   const returning = netFixture(localBL, () => reply(null), 200, cookie.split(";")[0]);
   await returning.net.start();
   const preferred = returning.net.prepareLocalCharacter();
   returning.net.setBody(preferred.handle); returning.net.sendPose(1, 0, 1, 0);
-  record("arrival identity: remembered login aliases select the right local character without authenticating or sending presence", preferred.handle === NICK
-    && returning.net.preferredCharacter() === preferred && !returning.net.ownCharacter() && returning.net.ownAmong(localBL.contributors.roster) === NICK && !returning.sockets.length && !returning.sent.length);
-  record("arrival identity: remembered visitors can drive only their assigned Ooga and companion", returning.net.mayDrive(NICK) === null
-    && returning.net.mayDriveGorilla(NICK) === null && returning.net.mayDrive("YellowBrokeIt") !== null && returning.net.mayDriveGorilla("YellowBrokeIt") !== null);
-  returning.net.remotes.set(72, { login: "nickdagreek1", body: NICK });
-  record("arrival identity: a remembered preference cannot take the online owner's Ooga", returning.net.mayDrive(NICK) !== null && returning.net.prepareLocalCharacter().handle === "Ooga");
+  record("arrival identity: remembered login aliases select the right local character without authenticating or sending presence", preferred.handle === BILL
+    && returning.net.preferredCharacter() === preferred && !returning.net.ownCharacter() && returning.net.ownAmong(localBL.contributors.roster) === BILL && !returning.sockets.length && !returning.sent.length);
+  record("arrival identity: remembered visitors can drive only their assigned Ooga and companion", returning.net.mayDrive(BILL) === null
+    && returning.net.mayDriveGorilla(BILL) === null && returning.net.mayDrive("YellowBrokeIt") !== null && returning.net.mayDriveGorilla("YellowBrokeIt") !== null);
+  returning.net.remotes.set(72, { login: "Bitclank-Bill", body: BILL });
+  record("arrival identity: a remembered preference cannot take the online owner's Ooga", returning.net.mayDrive(BILL) !== null && returning.net.prepareLocalCharacter().handle === "Ooga");
   const unknown = netFixture(localBL, () => reply(null), 200, "ooga-last-github=returning-visitor");
   await unknown.net.start();
   const unbundled = unknown.net.prepareLocalCharacter();
-  const lookalike = netFixture(localBL, () => reply(null), 200, "ooga-last-github=nickdagreek");
+  const lookalike = netFixture(localBL, () => reply(null), 200, "ooga-last-github=bitcoin-bill");
   await lookalike.net.start();
   record("arrival identity: an unbundled remembered login gets a local likeness without a contributor claim, never another's Ooga", unbundled.handle === "returning-visitor"
     && !localBL.characters.get(unbundled.handle) && !unknown.net.ownCharacter() && !unknown.sockets.length
-    && lookalike.net.prepareLocalCharacter().handle === (NICK === "nickdagreek1" ? "nickdagreek" : "Ooga") && lookalike.net.mayDrive(NICK) !== null);
+    && lookalike.net.prepareLocalCharacter().handle === (BILL === "Bitclank-Bill" ? "bitcoin-bill" : "Ooga") && lookalike.net.mayDrive(BILL) !== null);
   lookalike.net.dispose();
-  const forged = netFixture(localBL, () => reply({ id: 72, login: "YellowBrokeIt", display: "Yellow" }), 200, "ooga-last-github=nickdagreek1");
+  const forged = netFixture(localBL, () => reply({ id: 72, login: "YellowBrokeIt", display: "Yellow" }), 200, "ooga-last-github=bitclank-bill");
   await forged.net.start();
-  record("arrival identity: authenticated identity wins over a changed preference cookie", forged.net.prepareLocalCharacter().handle === "YellowBrokeIt" && forged.net.mayDrive(NICK) !== null);
+  record("arrival identity: authenticated identity wins over a changed preference cookie", forged.net.prepareLocalCharacter().handle === "YellowBrokeIt" && forged.net.mayDrive(BILL) !== null);
   const invalid = netFixture(localBL, () => reply(null), 200, "ooga-last-github=%3Cscript%3E");
   await invalid.net.start();
   const bad = invalid.net.prepareLocalCharacter().handle === "Ooga";
   Object.defineProperty(invalid.document, "cookie", { get() { throw new Error("blocked"); }, set() { throw new Error("blocked"); } });
   const blocked = invalid.net.prepareLocalCharacter().handle === "Ooga";
-  const denied = netFixture(localBL, () => reply({ id: 71, login: "nickdagreek1", display: "Nick" }));
+  const denied = netFixture(localBL, () => reply({ id: 185141343, login: "Bitclank-Bill", display: "Bill" }));
   Object.defineProperty(denied.document, "cookie", { get() { throw new Error("blocked"); }, set() { throw new Error("blocked"); } });
   await denied.net.start();
-  record("arrival identity: malformed or denied cookies fall back safely and cannot break sign-in", bad && blocked && denied.net.ownCharacter()?.handle === NICK);
+  record("arrival identity: malformed or denied cookies fall back safely and cannot break sign-in", bad && blocked && denied.net.ownCharacter()?.handle === BILL);
   for (const f of [fresh, signed, returning, unknown, forged, invalid, denied]) f.net.dispose();
 };
 // Private conversations' pads (#188), as one-time-pad.js keeps them: run in Node over a store and lock that behave
@@ -57816,32 +57818,32 @@ const integrationChecks = async BL => {
   // Rule: a companion keeps its authenticated owner and real pose when a visitor switches bodies.
   const temporary={handle:"fixture-visitor",temporary:true};
   const registry={get:name=>String(name).toLowerCase()===temporary.handle?temporary:BL.characters.get(name)};
-  const g=netFixture({...BL,characters:registry},()=>({ok:true,headers:{get:()=>"application/json"},json:async()=>({player:{id:71,login:"nickdagreek1",display:"Nick"}})}),0);
+  const g=netFixture({...BL,characters:registry},()=>({ok:true,headers:{get:()=>"application/json"},json:async()=>({player:{id:185141343,login:"Bitclank-Bill",display:"Bill"}})}),0);
   await g.net.start();let gw=g.sockets[0];const gm=v=>gw.onmessage({data:JSON.stringify(v)});
   gm({t:"welcome",you:{id:71},players:[],now:Date.now()});
-  const gorilla=g.net.gorillaBody(NICK),account=g.net.state.me;
-  let permission=gorilla===`gorilla:${NICK}`&&g.net.mayDriveGorilla(NICK)===null&&g.net.mayDriveGorilla("YellowBrokeIt")!==null
-    &&g.net.mayDrive(NICK,true)===null&&g.net.mayDrive("YellowBrokeIt",false)!==null;
-  g.net.state.me={id:73,login:temporary.handle};permission&&=g.net.mayDriveGorilla(temporary.handle)===null&&g.net.mayDriveGorilla(NICK)!==null
-    &&g.net.mayDrive(temporary.handle,true)===null&&g.net.mayDrive(NICK,false)!==null;
+  const gorilla=g.net.gorillaBody(BILL),account=g.net.state.me;
+  let permission=gorilla===`gorilla:${BILL}`&&g.net.mayDriveGorilla(BILL)===null&&g.net.mayDriveGorilla("YellowBrokeIt")!==null
+    &&g.net.mayDrive(BILL,true)===null&&g.net.mayDrive("YellowBrokeIt",false)!==null;
+  g.net.state.me={id:73,login:temporary.handle};permission&&=g.net.mayDriveGorilla(temporary.handle)===null&&g.net.mayDriveGorilla(BILL)!==null
+    &&g.net.mayDrive(temporary.handle,true)===null&&g.net.mayDrive(BILL,false)!==null;
   g.net.state.me={id:74,login:"fixture-no-owner"};
-  const noOwner=!g.net.ownCharacter()&&g.net.mayDrive(NICK,false)!==null&&g.net.mayDrive(NICK,true)!==null
-    &&g.net.mayDrive("fixture-missing",false)!==null&&g.net.mayDriveGorilla(NICK)!==null&&g.net.mayDriveGorilla("fixture-missing")!==null;
+  const noOwner=!g.net.ownCharacter()&&g.net.mayDrive(BILL,false)!==null&&g.net.mayDrive(BILL,true)!==null
+    &&g.net.mayDrive("fixture-missing",false)!==null&&g.net.mayDriveGorilla(BILL)!==null&&g.net.mayDriveGorilla("fixture-missing")!==null;
   g.net.state.backend=false;
-  const local=g.net.mayDrive(NICK,true)!==null&&g.net.mayDriveGorilla(NICK)!==null;
+  const local=g.net.mayDrive(BILL,true)!==null&&g.net.mayDriveGorilla(BILL)!==null;
   g.net.state.backend=true;g.net.state.me=null;
-  permission&&=g.net.mayDriveGorilla(temporary.handle)!==null&&g.net.mayDriveGorilla(NICK)===null
-    &&g.net.mayDrive(temporary.handle,false)!==null&&g.net.mayDrive(NICK,false)===null&&g.net.mayDrive(NICK,true)===null;
+  permission&&=g.net.mayDriveGorilla(temporary.handle)!==null&&g.net.mayDriveGorilla(BILL)===null
+    &&g.net.mayDrive(temporary.handle,false)!==null&&g.net.mayDrive(BILL,false)===null&&g.net.mayDrive(BILL,true)===null;
   g.net.state.me=account;
   record("integration actor identity: signed-in accounts can drive only their own pair, including login aliases and temporary owners; accounts without an own character cannot borrow, while remembered signed-out control stays with the same pair and backend failure never grants another account access",permission&&noOwner&&local,JSON.stringify({permission,noOwner,local}));
   const motion=new Float64Array([4,1.5,2,.5,-.25,0]),poses=()=>g.sent.filter(m=>m.t==="pose");
-  g.net.setBody(NICK);g.net.sendPose(2,3,4,.5);
+  g.net.setBody(BILL);g.net.sendPose(2,3,4,.5);
   g.net.setBody(gorilla);g.net.sendPose(2,3,4,.5,motion);
-  const switched=poses().length===2&&g.net.state.bodyKind==="gorilla"&&g.net.state.bodyName===NICK&&poses().at(-1).g.join()===motion.join();
+  const switched=poses().length===2&&g.net.state.bodyKind==="gorilla"&&g.net.state.bodyName===BILL&&poses().at(-1).g.join()===motion.join();
   motion[0]=8;motion[2]=3;g.net.sendPose(2,3,4,.5,motion);const throttled=poses().length===2;
   g.advance(101);g.net.sendPose(2,3,4,.5,motion);const changed=poses().length===3&&poses().at(-1).g[0]===8&&poses()[1].g[0]===4;
   g.advance(101);g.net.sendPose(2,3,4,.5,motion);const quiet=poses().length===3;
-  g.net.setBody(NICK);g.net.sendPose(2,3,4,.5,motion);
+  g.net.setBody(BILL);g.net.sendPose(2,3,4,.5,motion);
   const plain=poses().length===4&&!Object.hasOwn(poses().at(-1),"g")&&g.net.state.bodyKind==="ooga";
   record("integration gorilla poses: switching at identical coordinates publishes the new body; stationary locomotion changes obey the throttle, unchanged frames stay quiet, and Ooga poses omit gorilla state",switched&&throttled&&changed&&quiet&&plain,JSON.stringify({switched,throttled,changed,quiet,plain,poses:poses()}));
   g.net.setBody(gorilla);
@@ -57879,7 +57881,7 @@ const integrationChecks = async BL => {
   record("integration gorilla reconnect: rejoining restores body and unchanged locomotion, including another player's airborne late-join pose",g.sockets.length===2&&g.sent.some(m=>m.t==="body"&&m.name===gorilla)&&poses().length===beforeRejoin+1&&poses().at(-1).g[0]===8&&g.net.remotes.get(72).g[0]===1);
   // An Ooga's jetpack rides its pose as `j`, on a change only and never for a gorilla; remotes keep it as `jet`.
   const jetBefore=poses().length;
-  g.net.setBody(NICK);g.advance(101);g.net.sendPose(7,3,4,.5,null,5);
+  g.net.setBody(BILL);g.advance(101);g.net.sendPose(7,3,4,.5,null,5);
   const jetOn=poses().length===jetBefore+1&&poses().at(-1).j===5;
   g.advance(101);g.net.sendPose(7,3,4,.5,null,5);const jetQuiet=poses().length===jetBefore+1;
   g.advance(101);g.net.sendPose(7,3,4,.5,null,1);const jetChanged=poses().length===jetBefore+2&&poses().at(-1).j===1;
@@ -57896,7 +57898,7 @@ const integrationChecks = async BL => {
     JSON.stringify({jetOn,jetQuiet,jetChanged,jetOff,gorillaBare,joinJet,streamed,absent,invalid,bodyCleared}));
   // Weapons ride the pose the same way as `w`; shots and strikes go to the room as their own small messages.
   const sentOf=t=>g.sent.filter(m=>m.t===t),armedBefore=poses().length;
-  g.net.setBody(NICK);g.advance(101);g.net.sendPose(8,3,4,.5,null,0,2|4|12<<3);
+  g.net.setBody(BILL);g.advance(101);g.net.sendPose(8,3,4,.5,null,0,2|4|12<<3);
   const armed=poses().length===armedBefore+1&&poses().at(-1).w===(2|4|12<<3);
   g.advance(101);g.net.sendPose(8,3,4,.5,null,0,1);const swapped=poses().length===armedBefore+2&&poses().at(-1).w===1;
   const shotSent=g.net.sendShot(1,2,3,4,5,6)&&sentOf("shot").at(-1)?.a?.join()==="1,2,3,4,5,6",swingSent=g.net.sendSwing()&&sentOf("swing").length===1;
@@ -57912,11 +57914,11 @@ const integrationChecks = async BL => {
     JSON.stringify({armed,swapped,shotSent,swingSent,gorillaQuiet,heardShot,unsubscribed,streamedWeapon,weaponAbsent}));
   // Regression: looking while stationary and interrupting/rejoining during an action must reconcile state.
   const visual=[-80,-60,12,7,0,0,0,0,0,0,0,0,1300,0,0,0,0];
-  g.net.setBody(NICK);g.advance(101);g.net.sendPose(8,3,4,.5,null,0,1,visual);
+  g.net.setBody(BILL);g.advance(101);g.net.sendPose(8,3,4,.5,null,0,1,visual);
   const lookSent=poses().at(-1).v?.[0]===-80,lookBefore=poses().length;
   g.advance(101);g.net.sendPose(8,3,4,.5,null,0,1,visual);const lookQuiet=poses().length===lookBefore;
   visual[0]=65;g.advance(101);g.net.sendPose(8,3,4,.5,null,0,1,visual);const idleLook=poses().length===lookBefore+1&&poses().at(-1).v[0]===65;
-  gm({t:"join",p:{id:74,login:"look",body:NICK,zone:"outside",v:visual,va:Date.now()}});
+  gm({t:"join",p:{id:74,login:"look",body:BILL,zone:"outside",v:visual,va:Date.now()}});
   const looked=g.net.remotes.get(74),lookStore=looked.visual;
   gm({t:"state",ps:[74,0,0,0,0],vs:[[74,Date.now(),...visual]]});const lookReused=looked.visual===lookStore&&looked.visual[0]===65;
   gm({t:"state",ps:[74,0,0,0,0]});const lookCleared=looked.visual===null;
@@ -57933,7 +57935,7 @@ const integrationChecks = async BL => {
   const boundedRest=rawPose.length<=256&&poses().at(-1).r?.join()===rest.join(),restBefore=poses().length;
   g.advance(101);g.net.sendPose(-159.999,-129.999,-159.999,-3.142,null,7,255,maxVisual,rest);
   const restingQuiet=poses().length===restBefore;
-  gm({t:"join",p:{id:75,login:"rest",body:NICK,zone:"outside",v:maxVisual,va:Date.now(),r:rest}});
+  gm({t:"join",p:{id:75,login:"rest",body:BILL,zone:"outside",v:maxVisual,va:Date.now(),r:rest}});
   const resting=g.net.remotes.get(75),restStore=resting.rest;
   gm({t:"state",ps:[75,0,0,0,0],rs:[[75,...rest]]});const restReused=resting.rest===restStore&&resting.rest[1]===1;
   gm({t:"state",ps:[75,0,0,0,0],rs:[[75,0]]});const explicitStand=resting.rest===0;
@@ -58027,7 +58029,7 @@ const integrationChecks = async BL => {
   const gripRows=[],noopPose=()=>{};
   const sameVector=(a,b)=>Math.abs(a.x-b.x)<.025&&Math.abs(a.y-b.y)<.025&&Math.abs(a.z-b.z)<.025;
   const sameTurn=(a,b)=>!!a===!!b&&(!a||Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3])>.999);
-  for(const name of [NICK,"MrHodlX","w-s-bitcoin"]){
+  for(const name of [BILL,"MrHodlX","w-s-bitcoin"]){
     const local=BL.crew.create({root:BL.scene.createNode(),world:{level:100},playerName:name,input:{add:noopPose,remove:noopPose},hud:{setRosterRow:noopPose},
       game:{state:{assignments:{},inventory:[]}},viewYaw:0,groundAt:()=>0,walkable:()=>true,fx:{say:noopPose,zzzAt:noopPose,burst:noopPose,puff:noopPose,spawnParticle:noopPose,damageNumber:noopPose}});
     const actor=local.cavemen.get(name);actor.override="chilling";local.refreshStates(true);local.control(actor);

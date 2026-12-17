@@ -1,11 +1,9 @@
 name: Deploy OBL staging
 
-# Every push to rock deploys staging: each merge, but not the artifact job's [skip ci] commit, and while rock's merge
-# queue is still merging, only the last of the burst (settle). Ooga Chat's staging follows each deploy that ran
-# (ooga-chat-staging.yml). By hand on any branch as before, until the next merge replaces it.
+# By hand only, on any branch, so what someone put on staging to test stays there until the next person deploys.
+# Merging deploys nothing. Ooga Chat's staging is a deploy of its own (ooga-chat-staging.yml), after this one when the
+# bridge between them changed.
 on:
-  push:
-    branches: [rock]
   workflow_dispatch:
     inputs:
       catalog_preview:
@@ -30,45 +28,8 @@ concurrency:
   queue: max
 
 jobs:
-  # The merge queue merges PRs one after another, each merge a push here. While the queue still holds PRs this run
-  # waits; it gives way as soon as rock moves on (the next merge's run deploys, so a burst deploys once, at its end),
-  # and deploys once the queue is empty with this commit still rock's last bar [skip ci] commits, which start no run.
-  # A PR the queue turns away therefore still leaves the merge before it deployed. Any failure to read GitHub deploys.
-  settle:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      deploy: ${{ steps.wait.outputs.deploy }}
-    steps:
-      - name: Wait for the merge queue to empty
-        id: wait
-        run: |
-          # About 35 minutes at most, well inside the job's timeout, so a long queue still ends in a deploy.
-          for _ in $(seq 1 70); do
-            moved=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...rock" \
-              --jq '[.commits[].commit.message | select(test("\\[skip ci\\]") | not)] | length') || moved=0
-            if [ "$moved" != 0 ]; then
-              echo "::notice::rock moved on past this commit; the next merge's run deploys."
-              echo deploy=false >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            queued=$(gh api graphql -f owner="${GITHUB_REPOSITORY%/*}" -f name="${GITHUB_REPOSITORY#*/}" \
-              -f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: "rock") { entries(first: 1) { totalCount } } } }' \
-              --jq '.data.repository.mergeQueue.entries.totalCount // 0') || queued=0
-            [ "$queued" = 0 ] && break
-            sleep 30
-          done
-          echo deploy=true >> "$GITHUB_OUTPUT"
-        env:
-          GH_TOKEN: ${{ github.token }}
   catalog:
-    needs: settle
     if: >-
-      always() && (github.event_name != 'push' || needs.settle.outputs.deploy == 'true') &&
       (vars.CHARACTER_CATALOG_STAGING_RUNTIME_ENABLED == 'true' || inputs.catalog_preview || inputs.catalog_resume_sha != '' || inputs.catalog_replace_held_sha != '')
     uses: ./.github/workflows/cloudflare-catalog-release.yml
     with:
@@ -78,9 +39,7 @@ jobs:
       replace_held_target: ${{ inputs.catalog_replace_held_sha }}
     secrets: inherit
   deploy:
-    needs: settle
     if: >-
-      always() && (github.event_name != 'push' || needs.settle.outputs.deploy == 'true') &&
       vars.CHARACTER_CATALOG_STAGING_RUNTIME_ENABLED != 'true' && !inputs.catalog_preview && inputs.catalog_resume_sha == '' && inputs.catalog_replace_held_sha == ''
     runs-on: ubuntu-latest
     timeout-minutes: 15

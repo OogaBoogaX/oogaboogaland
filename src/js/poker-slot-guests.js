@@ -4,7 +4,7 @@
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene,L=BL.pokerGalleryLifts;
   const F=BL.pokerSlotFloor,schedule=BL.pokerService,floor=L.lower,pi=Math.PI,trip=schedule.period*.001;
-  const up=schedule.up*.001,transfer=16,ramp=.65;
+  const up=schedule.up*.001,transfer=16,ramp=.65,serviceTime=2.6;
   const mix=(a,b,k)=>a+(b-a)*k;
   const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
   const turn=(a,b,k)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*k;
@@ -38,7 +38,6 @@
     }
     return M.merge(...bits);
   };
-  // Park the aid on the inside of a pair. Drinks arrive from outside.
   const cast=[
     ["Pearl","#8647a0","#f3efe6","#b58057",true],
     ["Roy","#294366","#c0c6cc","#db9966",false],
@@ -47,13 +46,17 @@
     ["Vera","#a33960","#f6dfca","#e8b889",true],
     ["Sol","#376653","#b2b4ba","#70442f",false]
   ];
-  const makeChair=(m,i)=>{
-    const side=i%2?1:-1,cells=new Uint8Array(3*m.game.line.length);
-    const approach=m.place.point(side*1.55,4.75);
+  const makeChair=m=>{
+    const cells=new Uint8Array(3*m.game.line.length);
+    // Guests face the cabinet, so its +X is their right (the drinking
+    // hand) on every wall. Keep the walker or cane on their left.
+    const right=1.61,approach=m.place.point(right,4.75);
     const aisle=m.place.cs>.9?{x:approach.x,z:-22}:{x:m.place.sn>0?-23.4:11.4,z:approach.z};
-    return {m,seat:m.seat,park:m.place.point(-side*.86,1.55),
+    return {m,seat:m.seat,park:m.place.point(-.86,1.55),
       back:m.seat.node.position.z,rest:m.place.stool.z,approach,aisle,
-      stop:m.place.point(side*1.55,1.96),
+      // Present the left shoulder to the guest with the tray tucked
+      // to the other side, clear of the guest's head.
+      stop:m.place.point(right,2.03),serveYaw:m.place.yaw-2.61,
       demo:{cells,next:new Uint8Array(cells.length),last:new Uint8Array(cells.length),opening:{},finale:{},delay:0,serial:-1,age:0,bet:1,win:0,symbol:-1,demo:true}};
   };
   const makeGuest=(basement,index,chairs)=>{
@@ -225,13 +228,20 @@
     sample(b.x,b.z,b.x-a.x,b.z-a.z);
     return {x,z,dx,dz,at,length};
   };
-  // Stay in the inner aisles until level with the outside of a pair.
-  // Approach from behind on the side opposite the walker, stop beside
-  // the stool, then walk the same swept path back for the empties.
+  // Sweep round the centre of the ice lens with the empty tray. Rotate
+  // the loop to meet whichever aisle the last delivery came from.
+  const centreLap=chair=>{
+    const {stop,approach,aisle}=chair,x=aisle.x+6,z=aisle.z,d=Math.hypot(x,z);
+    const point=(out,across)=>({x:-6+(x*out-z*across)/d,z:(z*out+x*across)/d});
+    return curve([stop,approach,aisle,point(2,5),point(-5,4.5),
+      point(-5,-4.5),point(2,-5),aisle,approach,stop]);
+  };
+  // Turn out of the aisle in line with the guest's right shoulder,
+  // then skate the same swept path back for the empties.
   const route=(guests,round)=>{
     // Two patrons may change seats during a service trip. Visit the
     // other four and retrace the same path to collect their glasses.
-    const patrons=[],chairs=[],aisle=[],paths=[],legs=[],take=[],give=[];
+    const patrons=[],chairs=[],paths=[],legs=[],take=[],give=[];
     let distance=0;
     for(let j=2;j<6;j++){
       const g=guests[(2*round+j)%F.count];
@@ -249,36 +259,34 @@
       const g=patrons[nearest];
       patrons[nearest]=patrons[i];patrons[i]=g;
       const q=g.chairs[F.move(F.moveOf(2*round,g.index)).to];
-      chairs.push(q);aisle.push(q.aisle);
+      chairs.push(q);
       const points=prev?[prev.stop,prev.approach,prev.aisle]:[fork,entry,corner];
       const path=curve([...points,q.aisle,q.approach,q.stop]);
       paths.push(path);distance+=path.length;
     }
-    const last=chairs[3],rest=curve([last.stop,last.approach,aisle[3]]);
-    // Arrive at the fork in time to take either car or the shaft.
-    const hold=2.2,pause=12;
-    const speed=2*(distance+rest.length)/(up-transfer-10*ramp-8*hold-pause);
+    const last=chairs[3],lap=centreLap(last),lapTime=lap.length/4.6+2;
+    // Split the remaining time evenly between deliveries and pickups.
+    // The return still meets the car or the shaft at the scheduled time.
+    const speed=2*distance/(up-transfer-8*ramp-8*serviceTime-lapTime);
     let end=transfer,heading=aisleYaw;
-    const walk=(path,reverse,target,wait)=>{
-      const yaw=target?Math.atan2(target.seat.x-target.stop.x,target.seat.z-target.stop.z):aisleYaw+pi;
-      const time=path.length/speed+ramp;
-      legs.push({path,reverse,yaw,heading,start:end,time});
+    const skate=(path,reverse,target,wait)=>{
+      const yaw=target?target.serveYaw:aisleYaw+pi;
+      const time=path===lap?lapTime:path.length/speed+ramp;
+      const leg=glide(path,end,time,heading,yaw,reverse,!!wait);
+      leg.lap=path===lap;
+      leg.diagonal=path===paths[0];
+      legs.push(leg);
       heading=yaw;end+=time+wait;
       return end-wait;
     };
-    for(let i=0;i<chairs.length;i++)take[i]=walk(paths[i],false,chairs[i],hold);
-    walk(rest,false,{seat:last.stop,stop:aisle[3]},pause);
-    for(let i=chairs.length-1;i>=0;i--)give[i]=walk(paths[i+1] || rest,true,chairs[i],hold);
-    walk(paths[0],true,null,0);
+    for(let i=0;i<chairs.length;i++)take[i]=skate(paths[i],false,chairs[i],serviceTime);
+    give[3]=skate(lap,false,last,serviceTime);
+    for(let i=2;i>=0;i--)give[i]=skate(paths[i+1],true,chairs[i],serviceTime);
+    skate(paths[0],true,null,0);
     return {legs,patrons,take,give};
   };
-  const stride={x:0,z:0,face:0,moving:false,speed:0};
-  const walkRoute=(run,t)=>{
-    const legs=run.legs;
-    let j=legs.length-1;
-    while(j && t<legs[j].start)j--;
-    follow(legs[j],t);
-  };
+  const stride={x:0,z:0,face:0,moving:false,speed:0,phase:0,bank:0,push:0,brake:0,edge:0,
+    travel:0,spin:0,spiral:0,tuck:0,air:0,dip:0};
   const follow=(leg,t)=>{
     const length=leg.path.length,age=Math.min(leg.time,t-leg.start);
     // Smooth acceleration and braking without slowing the middle of a long crossing.
@@ -290,66 +298,485 @@
     const tangent=stride.face+(leg.reverse?pi:0);
     stride.face=turn(turn(leg.heading,tangent,ease(age/.85)),leg.yaw,ease(1-(leg.time-age)/.85));
   };
-  const trayPoint=new Float64Array(3);
-  const handoff=(g,slot,glass,t,take,give,round,calm)=>{
-    if(!g.root.visible && t>=take && t<give+2)g.skip=round;
+  // Bake a speed limit through each bend (v² / radius), then a forward
+  // push and backward braking pass. Scale the resulting clock to the
+  // scheduled handoff so a late arrival sees the same glide and stop.
+  const glide=(path,start,time,heading,yaw,reverse=false,stop=false)=>{
+    const n=Math.ceil(path.length/.24),ds=path.length/n;
+    const v=new Float32Array(n+1),at=new Float32Array(n+1);
+    let last=0;
+    for(let i=0;i<=n;i++){
+      BL.rollerMotion.along(path,reverse?path.length-i*ds:i*ds,stride);
+      const angle=stride.face+(reverse?pi:0);
+      if(i){
+        const bend=Math.abs(turn(last,angle,1)-last)/ds;
+        v[i]=Math.sqrt(Math.min(4.5*4.5,5/Math.max(.01,bend),v[i-1]*v[i-1]+2*3.6*ds));
+      }
+      last=angle;
+    }
+    v[n]=0;
+    for(let i=n-1;i>0;i--)v[i]=Math.min(v[i],Math.sqrt(v[i+1]*v[i+1]+2*6.5*ds));
+    for(let i=1;i<=n;i++)at[i]=at[i-1]+2*ds/(v[i-1]+v[i]);
+    const side=Math.sin(yaw-last)<0?-1:1;
+    return {path,start,time,heading,yaw,reverse,stop,side,ds,v,at,rate:at[n]/time};
+  };
+  const ahead={x:0,z:0,face:0,moving:false};
+  const onIce=(leg,t,calm)=>{
+    const {path,reverse,ds,at,v,rate,side}=leg;
+    const age=t-leg.start,left=leg.time-age;
+    // Gather over one blade on the open diagonal, once each way.
+    const twirl=calm || !leg.diagonal?0:reverse?4.03-left:age-1.65;
+    const spin=stride.spin=ease(twirl/.38)*ease((2.38-twirl)/.4);
+    // A spiral around the far edge of the lap, then a single jump
+    // on the way out. Load the knees before takeoff and on landing.
+    const mid=leg.lap && !calm?age-leg.time*.5:-10;
+    const spiral=stride.spiral=ease((mid+2.6)/.88)*ease((1.26-mid)/.88);
+    const jump=mid-2.22,flight=.68;
+    stride.air=Math.max(0,4.905*jump*(flight-jump));
+    stride.tuck=ease((jump+.09)/.24)*ease((flight+.12-jump)/.27);
+    stride.dip=ease((jump+.5)/.31)*ease(-jump/.19)+ease((jump-flight)/.16)*ease((flight+.54-jump)/.38);
+    const phase=age*pi/.69,drive=calm?0:ease(age/.48)*ease((left-.52)/.48)*
+      (1-spin-spiral)*(1-ease((jump+.6)/.3)*ease((flight+.68-jump)/.34));
+    // A short surge as the pushing leg straightens, then coast on the
+    // other edge. The ripple runs out before the blades turn broadside.
+    const seconds=Math.min(age-.015*drive*Math.sin(2*phase),leg.time)*rate;
+    let i=0,j=at.length-1;
+    while(j-i>1){const m=(i+j)>>1;if(at[m]>seconds)j=m;else i=m;}
+    const dt=seconds-at[i],speed=mix(v[i],v[j],dt/(at[j]-at[i]));
+    const d=i*ds+.5*dt*(v[i]+speed),s=reverse?-1:1,u=reverse?path.length-d:d;
+    BL.rollerMotion.along(path,u,stride);
+    BL.rollerMotion.along(path,u+s*.85,ahead);
+    const tangent=stride.face+(reverse?pi:0),bend=turn(stride.face,ahead.face,1)-stride.face;
+    stride.speed=Math.max(0,speed*rate*(1-.03*pi/.69*drive*Math.cos(2*phase)));
+    const pressure=calm?0:Math.min(1,stride.speed/3);
+    stride.bank=Math.atan(bend*stride.speed*stride.speed/(.85*9.81))*.48*pressure*(1-stride.tuck);
+    stride.phase=phase;
+    stride.push=drive*pressure;
+    const pivot=leg.stop && !calm?ease((.81-left)/.44):0;
+    stride.brake=pivot*ease((left+.32)/.32);
+    stride.edge=side*stride.brake;
+    stride.travel=tangent;
+    const facing=turn(leg.heading,tangent,ease(age/.55));
+    // Keep travelling down the aisle as the body pivots. Settle toward
+    // the patron only after the skid, before the glass leaves the tray.
+    stride.face=leg.stop && !calm?
+      turn(facing+side*1.42*pivot,leg.yaw,ease(-left/.32)):
+      turn(facing,leg.yaw,ease(1-left/.65));
+    stride.face+=2*pi*(s*ease((twirl-.21)/1.92)+ease((jump+.06)/(flight+.12)));
+  };
+  // A broadside blade shaves ice in the direction of travel. Keep the
+  // launch point and velocity so the chips fly free of the turning feet.
+  const shavings=parent=>{
+    const limit=144,g=box(0,0,0,1,1,1,"#ccf7ff",.91);
+    const data=new Float32Array(20*limit),chips=new Float32Array(6*limit);
+    g.castShadow=false;
+    const node=S.createNode({geometry:g,instanceData:data,instanceCount:0,instanceVersion:0,
+      fixedInstanceCapacity:true,sightHidden:true,visible:false});
+    S.addChild(parent,node);
+    let carry=0,serial=0;
+    const update=(boots,dt,active)=>{
+      if(!active || dt<0 || dt>.25){node.instanceCount=carry=0;node.visible=false;return;}
+      let count=node.instanceCount;
+      const slip=stride.speed*stride.brake;
+      if(slip>.15){
+        const s=Math.sin(stride.travel),c=Math.cos(stride.travel);
+        const rate=slip*186;
+        carry+=dt*rate;
+        while(carry>=1){
+          carry--;
+          if(count===limit)continue;
+          const b=boots[serial++%2],a=serial*2.4;
+          const spread=2.1*Math.sin(a),forward=.6+slip*(.63+.38*Math.cos(3*a));
+          const j=6*count++;
+          chips[j]=b.x+c*spread*.1;chips[j+1]=b.z-s*spread*.1;
+          chips[j+2]=s*forward+c*spread;chips[j+3]=c*forward-s*spread;
+          chips[j+4]=1.05+Math.min(2.6,slip)*(.65+.39*Math.sin(5*a));
+          chips[j+5]=carry/rate-dt;
+        }
+      }else carry=0;
+      let n=0;
+      for(let i=0;i<count;i++){
+        const j=i*6,v=chips[j+4],age=chips[j+5]+dt;
+        chips[j+5]=age;
+        const y=age*(v-5*age);
+        if(y<0)continue;
+        if(n!==i)chips.copyWithin(6*n,j,j+6);
+        const o=20*n++,size=.01+.007*Math.abs(chips[j+2]+chips[j+3]);
+        data[o]=data[o+10]=size;data[o+5]=size*1.33;
+        data[o+4]=chips[j+2]*.009;data[o+6]=chips[j+3]*.009;
+        data[o+12]=chips[j]+chips[j+2]*age;data[o+13]=floor+.025+y;
+        data[o+14]=chips[j+1]+chips[j+3]*age;
+        data[o+15]=data[o+16]=1;data[o+18]=-1-ease((v-5*age)*1.6);
+      }
+      node.instanceCount=n;node.visible=n>0;
+      if(n)node.instanceVersion++;
+    };
+    return {update,geometry:g,dispose:()=>S.removeChild(parent,node)};
+  };
+  // Each runner cuts a blue groove with two raised white edges. Widen
+  // the cut across the blade at a stop. One bounded batch for both feet.
+  const cuts=parent=>{
+    const spray=shavings(parent),g=M.geometry(),limit=384,data=new Float32Array(20*limit),born=new Float64Array(limit);
+    const strip=(a,b,color)=>{
+      const n=g.verts.length/3;
+      g.verts.push(a,0,-.5,a,0,.5,b,0,.5,b,0,-.5);
+      M.face(g,[n,n+1,n+2,n+3],BL.math.hexToRgb(color),{emissive:.8});
+    };
+    strip(-.5,-.25,"#abecff");strip(-.25,.13,"#32779b");strip(.13,.5,"#efffff");
+    g.castShadow=false;
+    const node=S.createNode({geometry:g,instanceData:data,instanceCount:0,instanceVersion:0,
+      fixedInstanceCapacity:true,sightHidden:true,visible:false});
+    S.addChild(parent,node);
+    let last=-1;
+    const mark=(boot,clock)=>{
+      const p=boot.position,s=Math.sin(stride.face),c=Math.cos(stride.face);
+      const x=stride.x+p.x*c+p.z*s,z=stride.z-p.x*s+p.z*c;
+      if(p.y>.006 || z<L.rear || stride.speed<.12){boot.down=false;return;}
+      if(boot.down){
+        const dx=x-boot.x,dz=z-boot.z,len=Math.hypot(dx,dz);
+        if(len<.12)return;
+        if(len<.8){
+          const i=node.instanceCount++,o=i*20,w=(.046+.19*stride.brake)/len,k=1+.018/len;
+          data[o]=dz*w;data[o+2]=-dx*w;data[o+5]=1;
+          data[o+8]=dx*k;data[o+10]=dz*k;
+          data[o+12]=x-dx*.5;data[o+13]=floor+.009;data[o+14]=z-dz*.5;
+          data[o+15]=data[o+16]=1;data[o+18]=-2;born[i]=clock;
+        }
+      }
+      boot.x=x;boot.z=z;boot.down=true;
+    };
+    const update=(boots,clock,active)=>{
+      let n=node.instanceCount,first=0;
+      if(clock<last || clock-last>.25){
+        n=0;boots[0].down=boots[1].down=false;
+      }
+      const dt=clock-last;
+      last=clock;
+      // Leave space for both fresh contacts even on the fastest crossing.
+      first=Math.max(0,n+2-limit);
+      while(first<n && clock-born[first]>=5)first++;
+      if(first){data.copyWithin(0,20*first,20*n);born.copyWithin(0,first,n);}
+      node.instanceCount=n-first;
+      if(active){mark(boots[0],clock);mark(boots[1],clock);}
+      else boots[0].down=boots[1].down=false;
+      spray.update(boots,dt,active);
+      node.visible=node.instanceCount>0;
+      if(!node.visible)return;
+      for(let i=0;i<node.instanceCount;i++)data[i*20+18]=-1-.9*ease((5-clock+born[i])/4);
+      node.instanceVersion++;
+    };
+    return {update,geometry:g,spray:spray.geometry,dispose:()=>{spray.dispose();S.removeChild(parent,node);}};
+  };
+  const ankle=.24;
+  const skateCuff=M.cached(()=>M.lathe({segments:16,
+    profile:[[.09,-.06],[.151,-.018],[.171,.119],[.171,.141],[.161,.156],[.12,.156]],
+    color:t=>t<.4?"#1b2c48":t<.6?brass:rubber,emissive:.28}));
+  const skateBoot=M.cached(()=>{
+    const leather="#1b2c48",lace="#fff5db",steel="#aed4e6",boot=M.geometry();
+    // Fit the heel around the ankle pivot. The toe slopes back under
+    // the laces, leaving the cuff free to pivot with the shin.
+    const ring=(y,w,back,toe,color)=>{
+      const n=boot.verts.length/3,r=w*.63;
+      boot.verts.push(w,y,back+.045,w,y,toe-.06,r,y,toe,-r,y,toe,
+        -w,y,toe-.06,-w,y,back+.045,-r,y,back,r,y,back);
+      if(!n)return;
+      const rgb=BL.math.hexToRgb(color);
+      for(let i=0;i<8;i++){
+        const a=n+i,b=n+(i+1)%8;
+        M.face(boot,[a-8,a,b,b-8],rgb,{emissive:.27});
+      }
+    };
+    ring(.107,.134,-.152,.394,rubber);
+    ring(.134,.151,-.162,.406,silver);
+    ring(.158,.15,-.16,.402,rubber);
+    ring(.232,.149,-.151,.383,leather);
+    ring(.268,.145,-.147,.313,leather);
+    ring(.305,.129,-.131,.169,leather);
+    M.face(boot,[0,1,2,3,4,5,6,7],BL.math.hexToRgb(rubber));
+    M.face(boot,[47,46,45,44,43,42,41,40],BL.math.hexToRgb(rubber));
+    const pieces=[boot,box(0,.021,.102,.025,.042,.514,steel,.45),
+      M.beam(0,.021,.35,0,.077,.415,.031,steel,.46),
+      M.beam(0,.021,-.15,0,.054,-.187,.031,steel,.46)];
+    for(const z of [-.079,.263])pieces.push(box(0,.073,z,.057,.082,.079,silver,.36));
+    for(const side of [-1,1]){
+      pieces.push(M.beam(side*.149,.188,-.093,side*.146,.259,.154,.021,brass));
+      for(let i=0;i<3;i++){
+        const y=.273+i*.011,z=.313-i*.043;
+        pieces.push(M.beam(.074*side,y,z,-.074*side,y+.01,z-.039,.014,lace,.43));
+      }
+    }
+    return M.merge(...pieces);
+  });
+  // The two bones run down local -Y. Bend the knee forward in the
+  // plane through the ankle and hip, leaving the runner flat on the ice.
+  const q=BL.math.quat,roll=q.create(),pitch=q.create();
+  const plant=(leg,shin,foot,cuff,height,shift)=>{
+    const p=cuff.position,k=BL.clankerBody.K,a=-shin.position.y*k,b=-foot.position.y*k;
+    const x=p.x-shift-leg.position.x*k,y=height+leg.position.y*k-p.y,z=p.z-leg.position.z*k;
+    const drop=Math.hypot(x,y),reach=Math.hypot(drop,z);
+    const knee=Math.acos(Math.min(1,Math.max(-1,(reach*reach-a*a-b*b)/(2*a*b))));
+    const thigh=-Math.atan2(z,drop)-Math.atan2(b*Math.sin(knee),a+b*Math.cos(knee));
+    q.fromAxisAngle(roll,0,0,1,Math.atan2(x,y));
+    q.fromAxisAngle(pitch,1,0,0,thigh);
+    q.copy(leg.quaternion,q.multiply(roll,roll,pitch));
+    q.fromAxisAngle(shin.quaternion,1,0,0,knee);
+    // The boot replaces the shoe and the bottom of the trouser leg.
+    // The ordinary pose restores both visibility and scale off the ice.
+    shin.scale.x=shin.scale.z=.87;shin.scale.y=.69;
+    q.multiply(cuff.quaternion,leg.quaternion,shin.quaternion);
+    foot.visible=false;
+  };
+  const skater=(server,tray,landing)=>{
+    const boots=[put(server.root,skateBoot()),put(server.root,skateBoot())],tracks=cuts(landing);
+    const cuffs=[put(server.root,skateCuff()),put(server.root,skateCuff())];
+    for(const cuff of cuffs){cuff.quaternion=q.create();cuff.visible=false;}
+    const sync=server.root.beforeWorld;
+    let height=0,shift=0,lean=0,lift=0;
+    for(const boot of boots)boot.visible=boot.down=false;
+    // Keep the override on this waiter alone. The dresser levels the
+    // tray before the bank, so counter-roll it by the same angle.
+    if(server.body)server.root.beforeWorld=parent=>{
+      server.body.rig.abdomen.poseLean=0;
+      sync(parent);
+      if(!boots[0].visible)return;
+      const r=server.body.rig,k=BL.clankerBody.K;
+      r.abdomen.poseLean=lean;
+      lift=height-k*(r.root.position.y+r.hips.position.y);
+      r.root.position.y=height/k-r.hips.position.y;
+      r.root.position.x=shift/k;
+      plant(r.legR,r.shinR,r.shinRFoot,cuffs[0],height,shift);
+      plant(r.legL,r.shinL,r.shinLFoot,cuffs[1],height,shift);
+    };
+    const pose=(active,clock,calm)=>{
+      const p=server.parts;
+      if(!active && !boots[0].visible){tracks.update(boots,clock,false);return;}
+      const push=active?stride.push:0,brake=active?stride.brake:0,edge=active?stride.edge:0;
+      const moving=active && !calm?Math.min(1,stride.speed/2):0;
+      const wave=Math.sin(stride.phase)*push,bank=active?stride.bank:0,spin=active?stride.spin:0;
+      const spiral=active?stride.spiral:0,tuck=active?stride.tuck:0,dip=active?stride.dip:0;
+      const balance=spin+spiral;
+      shift=.08*edge-.05*wave+.1*bank-.09*balance;
+      height=.92-.062*moving-.033*Math.abs(wave)-.073*brake+.041*balance-.15*dip-.07*tuck;
+      lean=.085*wave-bank-.16*edge;
+      // poseLean rolls the whole local transform, including the offset
+      // about the tray centre, after the service hand has turned it.
+      if(server.body)tray.poseLean=-lean;
+      if(active){
+        const sway=-.105*wave;
+        stride.x+=Math.cos(stride.face)*sway;stride.z-=Math.sin(stride.face)*sway;
+        server.root.position.x=stride.x;server.root.position.z=stride.z;
+        server.root.position.y+=stride.air;
+        server.chest.rotation.x=.14+.17*moving+.055*brake-.23*spin+.43*spiral+.18*dip-.16*tuck;
+        p.armL.rotation.z=.38*moving+.21*brake+.89*balance-.61*tuck;
+        p.armL.rotation.x=-server.chest.rotation.x+.36*wave-.81*tuck+.41*spiral;
+        p.head.rotation.y=-.46*edge+.65*bank+.32*spiral;
+      }
+      for(let i=0;i<2;i++){
+        const boot=boots[i],side=i?1:-1,b=boot.position;
+        const cuff=cuffs[i];
+        boot.visible=cuff.visible=active;
+        const extension=Math.max(0,side*wave);
+        // Recover the trailing skate in the air. The loaded skate keeps
+        // carving while the other passes back underneath the body.
+        const recovery=extension*Math.max(0,-side*Math.cos(stride.phase))*2;
+        b.x=side*(.27+.18*extension+.065*brake-.105*tuck)+(i?.08:.2)*balance;
+        b.z=-.055-.21*extension+.12*side*edge+.12*side*tuck-(i?.36*spin+.59*spiral:0);
+        b.y=.135*recovery+(i?.23*spin+.51*spiral+.09*tuck:0);
+        cuff.position.x=b.x;cuff.position.y=b.y+ankle;cuff.position.z=b.z;
+        boot.rotation.y=side*(.055*(1-brake)+.43*extension)+.14*edge+(i?.38*spin:0);
+        // Point the free toe down about the ankle during the spiral.
+        const toe=boot.rotation.x=i?.64*spiral:0;
+        b.z+=ankle*Math.sin(toe);b.y+=ankle*(1-Math.cos(toe));
+        if(!server.body){
+          const leg=i?p.legL:p.legR;
+          leg.rotation.z=active?side*.28*extension:0;
+          leg.rotation.x=active?.32*extension:0;
+          leg.position.y=b.y;
+        }
+      }
+      if(active && !server.body)server.hips.position.y=.83;
+      tracks.update(boots,clock,active && !calm && !stride.air);
+    };
+    const liveGeometry=set=>{
+      server.liveGeometry(set);set.add(boots[0].geometry);set.add(cuffs[0].geometry);
+      set.add(tracks.geometry);set.add(tracks.spray);
+    };
+    const dispose=()=>{server.root.beforeWorld=sync;tracks.dispose();server.dispose();};
+    return {pose,liveGeometry,dispose,get lift(){return boots[0].visible?lift:0;}};
+  };
+  // Grip height, distance from fist to glass axis, rim height and
+  // radius. The wine stem sits between the fingers.
+  const grips=[
+    [.091,.101,.235,.111],[.086,.105,.214,.108],[.096,.009,.437,.09],[.143,.088,.403,.101]
+  ];
+  const trayPoint=new Float64Array(3),fore=BL.math.mat4.create();
+  // The slot, the waiter's left fist and the guest's right fist own the
+  // glass in turn. Run the same poses backwards to collect the empty.
+  const pickup=.77,pass=1.48;
+  const serviceHands=(server,tray,skating)=>{
+    const target=new Float64Array(3),grip=new Float64Array(3);
+    const right=server.parts.armR,left=server.parts.armL;
+    let carried=null,ox=0,oy=0,oz=0;
+    const reset=()=>{
+      if(carried)carried.beforeWorld=null;
+      carried=null;
+      right.scale.y=left.scale.y=1;
+      tray.rotation.y=tray.position.x=tray.position.z=0;
+    };
+    const aim=(side,x,y,z,k)=>{
+      const arm=server.parts[side],r=arm.rotation,rx=r.x,rz=r.z;
+      target[0]=x;target[1]=y-skating.lift;target[2]=z;
+      BL.pokerGames.aim(server,side,target,0);
+      if(!server.body){
+        // The original block arm has no elbow. Match its length to the grip.
+        const p=server.root.position,h=server.root.rotation.y,cp=Math.cos(server.chest.rotation.x);
+        const a=arm.position,b=a.y*Math.sin(server.chest.rotation.x)+a.z*cp;
+        const u=x-p.x-a.x*Math.cos(h)-b*Math.sin(h),v=y-p.y-server.hips.position.y-a.y*cp+a.z*Math.sin(server.chest.rotation.x);
+        const w=z-p.z+a.x*Math.sin(h)-b*Math.cos(h);
+        arm.scale.y=Math.hypot(u,v,w)/(-S.boundsOf(arm.geometry).min[1]-.08);
+      }
+      r.x=turn(rx,r.x,k);r.z=mix(rz,r.z,k);
+      arm.scale.y=mix(1,arm.scale.y,k);
+    };
+    const present=(angle,x,y,z,k)=>{
+      tray.rotation.y=angle;
+      tray.position.x=-.22*Math.sin(angle);tray.position.z=.22*(1-Math.cos(angle));
+      aim("armR",x,y,z,k);
+    };
+    const carry=(glass,x,y,z,dx,dz,close,held)=>{
+      ox=dx;oy=grips[glass.kind][0]+.026;oz=dz;
+      aim("armL",x+ox,y+oy,z+oz,close);
+      if(held){
+        carried=glass;
+        glass.beforeWorld=followHand;
+      }
+    };
+    const move=(slot,glass,age)=>{
+      const tuck=ease((age+1)/1.1)*ease((serviceTime+.85-age)/.85);
+      if(!tuck)return;
+      const p=server.root.position,yaw=server.root.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
+      // Turn the next glass to the open edge about the centre of the
+      // level tray. The other three slots stay out of the wrist's way.
+      const a=slot.position;
+      if(server.body){
+        const angle=Math.atan2(a.z-.22,a.x)*tuck;
+        present(angle,p.x-.26*c+.61*s,floor+1.08,p.z+.26*s+.61*c,tuck);
+      }
+      const close=ease((age-.13)/.58)*ease((2.36-age)/.76);
+      if(!close)return;
+      BL.math.mat4.transformPoint(trayPoint,tray.world,a.x,a.y,a.z);
+      const travel=ease((age-pickup)/(pass-pickup)),pos=glass.position;
+      const gap=.086+grips[glass.kind][1];
+      const x=mix(trayPoint[0],pos.x,travel),z=mix(trayPoint[2],pos.z,travel);
+      const y=mix(trayPoint[1],pos.y,travel)+.13*Math.sin(pi*travel);
+      carry(glass,x,y,z,gap*c-.036*s,-gap*s-.036*c,close,age>=pickup && age<pass);
+    };
+    // Reverse the four placements after the last pour. Between placements
+    // the empty hand returns to the same edge as the next slot turns in.
+    const atBar=(slots,glasses,age,full,lip)=>{
+      const beat=1.15,lift=.39,down=.99,last=slots.length-1;
+      const tuck=ease((age+ramp)/ramp),p=server.root.position,h=server.root.rotation.y,c=Math.cos(h),s=Math.sin(h);
+      const x=p.x-.38*c+.53*s,z=p.z+.38*s+.53*c;
+      let angle=0;
+      for(let i=0;i<slots.length;i++){
+        const slot=slots[i],a=slot.position,glass=glasses[i],u=age-i*beat;
+        slot.visible=u<lift;
+        glass.visible=!slot.visible;
+        if(slot.visible)BL.pokerTerrace.fillGlass(slot,full?1:0);
+        else{
+          // A resumed visit can land after the bartender has left the mat.
+          if(full && age<5.1)BL.pokerTerrace.fillGlass(glass,1);
+          glass.position.x=mat.x+(i-1.5)*mat.spacing;
+          glass.position.y=mat.y;glass.position.z=lip;
+          glass.rotation.x=glass.rotation.y=0;
+        }
+        angle=turn(angle,Math.atan2(a.z-.22,a.x),i?ease((u+.48)/.74):tuck);
+      }
+      if(server.body)present(angle,x,1.12,z,tuck);
+      const close=ease(age/lift)*ease((5.1-age)/.64);
+      if(!close)return;
+      const i=Math.min(last,Math.max(0,Math.floor((age-lift)/beat))),u=age-i*beat;
+      const slot=slots[i],a=slot.position,glass=glasses[i];
+      const returning=i===last?0:ease((u-down)/(beat+lift-down));
+      const travel=ease((u-lift)/(down-lift))-returning;
+      // Aim at the presented slot even on the first frame after a clock jump.
+      if(server.body){
+        const k=BL.clankerBody.K,edge=Math.hypot(a.x,a.z-.22)*k;
+        trayPoint[0]=x+edge*c+.22*k*s;trayPoint[1]=1.12+a.y*k;trayPoint[2]=z-edge*s+.22*k*c;
+      }else BL.math.mat4.transformPoint(trayPoint,tray.world,a.x,a.y,a.z);
+      const across=mix(trayPoint[0],mat.x+(i-1.5)*mat.spacing,travel);
+      const arc=Math.sin(pi*travel),height=mix(trayPoint[1],mat.y,travel)+.20*arc;
+      const gap=.086+mix(grips[glass.kind][1],grips[glasses[Math.min(last,i+1)].kind][1],returning);
+      carry(glass,across,height,mix(trayPoint[2],lip,travel)+.14*arc,
+        mix(gap*c-.036*s,-.45*gap,travel),mix(-gap*s-.036*c,.9*gap,travel),close,u>=lift && u<down);
+    };
+    // The server precedes the glasses under the landing. Follow the
+    // drawn knuckles in this frame, including the bend of the elbow.
+    const followHand=()=>{
+      server.grip("armL",grip);
+      const p=carried.position;
+      p.x=grip[0]-ox;p.y=grip[1]-oy;p.z=grip[2]-oz;
+    };
+    return {reset,move,atBar};
+  };
+  const handoff=(g,slot,glass,t,take,give,round,calm,hands)=>{
+    if(!g.root.visible && t>=take && t<give+serviceTime)g.skip=round;
     const served=g.skip!==round;
-    const held=served?ease((t-take-.35)/1.3)-ease((t-give-.35)/1.3):0;
-    slot.visible=!held;
-    glass.visible=held>0;
+    const age=served?Math.min(t-take,give+serviceTime-t):-1;
+    const held=ease((age-pass-.09)/.92);
+    slot.visible=age<pickup;
+    glass.visible=!slot.visible;
     const amount=served?1-.5*ease((t-take-5)/1.2)-.5*ease((t-give+5)/1.2):1;
     BL.pokerTerrace.fillGlass(slot,amount);
-    if(!held)return;
+    if(age<=.13){hands.move(slot,glass,age);return;}
     BL.pokerTerrace.fillGlass(glass,amount);
     const p=g.parts,root=g.root.position,h=g.traits.height,yaw=g.spot.yaw,c=Math.cos(yaw),s=Math.sin(yaw);
     const sip=calm?0:ease(t-take-4)-ease(t-take-6)+ease(t-give+6)-ease(t-give+4);
-    const pos=glass.position,at=slot.position;
-    BL.math.mat4.transformPoint(trayPoint,slot.parent.world,at.x,at.y,at.z);
-    const dx=mix(-.33,-.056,sip)*h,dz=mix(.44,.35,sip)*h;
-    pos.x=mix(trayPoint[0],root.x+c*dx+s*dz,held);
-    pos.z=mix(trayPoint[2],root.z-s*dx+c*dz,held);
-    pos.y=mix(trayPoint[1],root.y+mix(.23,glass.kind>=2?.35:.5,sip)*h,held)+.1*Math.sin(pi*held);
-    glass.rotation.x=-.59*sip;glass.rotation.y=yaw;
-    const x=pos.x-root.x,z=pos.z-root.z;
-    BL.crew.reachArm(g,p.armR,p.forearmR,g.hand,c*x-s*z,pos.y-root.y+.102,s*x+c*z,-.72,-1,-.2);
-    p.head.rotation.x+=.29*held-.2*sip;
+    const pos=glass.position,grip=grips[glass.kind];
+    const rise=grip[0],gap=grip[1],rim=grip[2],radius=grip[3],tilt=-.55*sip;
+    const up=Math.cos(tilt),forward=Math.sin(tilt);
+    // Meet just forward of the right shoulder. The guest reaches for
+    // this point, never for the far edge of the tray behind the arm.
+    // Bring the near edge of the tilted rim to the lips. The beard
+    // extends two voxels beyond a clean-shaven mouth.
+    const lips=(g.traits.cleanShaven?.203:.321)*h;
+    const dx=mix(-.69,mix(-.31,-.035,sip),held)*h;
+    const dz=mix(.13*h,mix(.404*h,lips+radius*up-rim*forward,sip),held);
+    const dy=mix(floor+1.29-root.y,mix(.264*h,.635*h+radius*forward-rim*up,sip),held);
+    const reach=ease((age-.68)/.74);
+    hold(g,p.armR,p.forearmR,g.hand,dx-gap,dy+rise*up,dz+rise*forward,-1,reach);
+    // Turn the thumb toward the rim. Read the solved fist in the
+    // guest's frame so even a short arm never leaves the glass behind.
+    S.updateLocal(p.armR);S.updateLocal(p.forearmR);
+    BL.math.mat4.multiply(fore,p.armR.local,p.forearmR.local);
+    const twist=Math.atan2(up*fore[9]+forward*fore[10],-up*fore[1]-forward*fore[2]);
+    const wrist=turn(pi/2,twist,reach);
+    q.fromAxisAngle(p.fingersR.quaternion,0,1,0,wrist);
+    const length=p.fingersR.position.y;
+    const x=reach<1?dx:fore[12]+fore[4]*length+gap;
+    const y=reach<1?dy:fore[13]+fore[5]*length-rise*up;
+    const z=reach<1?dz:fore[14]+fore[6]*length-rise*forward;
+    pos.x=root.x+c*x+s*z;pos.z=root.z-s*x+c*z;pos.y=root.y+y;
+    glass.rotation.x=tilt;glass.rotation.y=yaw;
+    hands.move(slot,glass,age);
+    if(!calm)p.head.rotation.y=mix(p.head.rotation.y-.53*reach*(1-held),-.12,sip);
+    p.head.rotation.x=mix(p.head.rotation.x+.29*held,-.14,sip);
   };
   // Sweep around the two banks of terrace seats and through the open
   // door in one curve. Stay between the east plinths and the table signs.
   // Separate approaches let the loaded tray turn out past the last stool
   // without the waiter having to reverse in place.
-  const barRoutes=bar=>{
+  const barRoutes=lip=>{
     // Pass midway between the new fire lounges on terrace columns two and five.
     const lane=L.inner+3.5*L.tile;
     const aisle=[fork,{x:35,z:-27},{x:lane,z:-19},{x:lane,z:-8},
       {x:35,z:-2.1},{x:28,z:-.8},{x:19.2,z:-1.7},
       {x:18.75,z:-8},{x:19.4,z:-15},{x:18.7,z:-21.5}];
-    const stop={x:mat.x,z:bar.z+bar.hz+1.49};
+    const stop={x:mat.x+.13,z:lip+1.09};
     return {
       incoming:curve([...aisle,{x:mat.x,z:-26.8},stop]),
       outgoing:curve([...aisle,{x:17.95,z:-26.8},{x:17.95,z:-30.9},stop])
     };
-  };
-  // The same four glasses move between the tray and the service end.
-  // The bartender controls the liquid while the glasses are off the tray.
-  const atBar=(slot,glass,i,t,lip)=>{
-    // Fill the back row of the tray first on the return trip.
-    const unload=ease((t-i*1.15)/1.05),load=ease((t-11-(3-i)*1.15)/1.05);
-    const k=unload-load;
-    slot.visible=k===0;glass.visible=k>0;
-    if(!k)BL.pokerTerrace.fillGlass(slot,load);
-    else{
-      if(load>0)BL.pokerTerrace.fillGlass(glass,1);
-      const p=glass.position,a=slot.position;
-      BL.math.mat4.transformPoint(trayPoint,slot.parent.world,a.x,a.y,a.z);
-      // Lift vertically before crossing other glasses, then set down.
-      const across=ease((k-.18)/.64),lift=ease(Math.min(k,1-k)/.26);
-      p.x=mix(trayPoint[0],mat.x+(i-1.5)*mat.spacing,across);
-      p.y=mix(trayPoint[1],mat.y,across)+.43*lift;
-      p.z=mix(trayPoint[2],lip,across);
-      glass.rotation.x=glass.rotation.y=0;
-    }
-    return Math.sin(pi*k);
   };
   const leg=(path,start,time,heading,yaw,reverse=false)=>({path,start,time,heading,yaw,reverse});
   // All three alternatives share the same fork on each landing. A
@@ -360,16 +787,17 @@
     const ground=curve([fork,{x:L.wellEdge-1.4,z:-32.5},{x:L.wellEdge-1.4,z:-28.5}]);
     const lower=curve([fork,{x:L.wellEdge+2.6,z:-34.3},{x:L.wellEdge+2.6,z:-28.5}]);
     const from=returning?aisleYaw+pi:pi,to=returning?0:aisleYaw;
+    const enter=returning?glide:leg,exit=returning?leg:glide;
     return {
-      enter:leg(approach,0,5,from,pi),exit:leg(approach,11,5,0,to,true),
-      launch:leg(returning?lower:ground,0,5,from,pi/2),
-      land:leg(returning?ground:lower,11,5,-pi/2,to,true)
+      enter:enter(approach,0,5,from,pi),exit:exit(approach,11,5,0,to,true),
+      launch:enter(returning?lower:ground,0,5,from,pi/2),
+      land:exit(returning?ground:lower,11,5,-pi/2,to,true)
     };
   };
-  const cross=(paths,car,t,returning)=>{
+  const cross=(paths,car,t,returning,calm)=>{
     const path=paths[car?car.number:0],a=returning?floor:.04,b=returning?.04:floor;
-    if(t<5)follow(car?path.enter:path.launch,t);
-    else if(t>=11)follow(car?path.exit:path.land,t);
+    if(t<5)(returning?onIce:follow)(car?path.enter:path.launch,t,calm);
+    else if(t>=11)(returning?follow:onIce)(car?path.exit:path.land,t,calm);
     else{
       stride.speed=0;
       if(car){
@@ -397,6 +825,8 @@
     const waiter={agent:server,root:server.root,parts:server.parts,type:"waiter"};
     BL.pokerCrowd.dressStaff(waiter,true);
     S.addChild(landing,server.root);
+    const skating=skater(server,waiter.drinks[0].parent,landing);
+    const hands=serviceHands(server,waiter.drinks[0].parent,skating);
     const glasses=waiter.drinks.map((_,i)=>{
       const glass=BL.pokerTerrace.makeCocktail(i,{x:0,y:0,z:0});
       S.addChild(landing,glass);return glass;
@@ -404,9 +834,10 @@
     aquarium.glasses=glasses;
     const trips=Array.from({length:F.cycle/2},(_,i)=>route(guests,i));
     const down=[crossing(0,false),crossing(1,false)],back=[crossing(0,true),crossing(1,true)];
-    const bar=BL.pokerModels.FURNITURE.find(f=>f.kind==="bar"),paths=barRoutes(bar);
+    const bar=BL.pokerModels.FURNITURE.find(f=>f.kind==="bar");
     const lip=BL.pokerTerrace.counterZ(bar.z)+mat.offset,arrive=up+transfer+27,leave=trip-27;
-    const collect=leg(paths.incoming,up+transfer,27,0,pi),deliver=leg(paths.outgoing,leave,27,pi,pi,true);
+    const paths=barRoutes(lip),facing=pi-.33;
+    const collect=leg(paths.incoming,up+transfer,27,0,facing),deliver=leg(paths.outgoing,leave,27,facing,pi,true);
     let clock=-1;
     const update=(dt,ms,calm,own)=>{
       const seconds=ms*.001;
@@ -423,51 +854,56 @@
         g.parts.armR.quaternion=g.parts.armL.quaternion=null;
         g.parts.forearmR.rotation.x=0;
         g.parts.forearmL.rotation.x=g.restL;
+        q.fromAxisAngle(g.parts.fingersR.quaternion,0,1,0,pi/2);
         poseGuest(g,clock,calm,own,taken,walks,ms);
       }
       aquarium.time=t-arrive;
       const serving=t>=transfer && t<up,loading=t>=arrive && t<leave;
-      let y=.04,flight=-1;
+      let y=.04,flight=-1,skates=serving;
       if(serving){
-        walkRoute(run,t);y=floor;
+        const legs=run.legs;
+        let j=legs.length-1;
+        while(j && t<legs[j].start)j--;
+        onIce(legs[j],t,calm);y=floor;
       }else if(t<transfer || t>=up && t<up+transfer){
         const returning=t>=up,age=returning?t-up:t;
         const car=lifts.waiterCar(round*schedule.period+(returning?schedule.up:0));
-        y=cross(returning?back:down,car,age,returning);
+        y=cross(returning?back:down,car,age,returning,calm);
         if(!car && !calm && beam && !beam.still && age>=4.35 && age<11.65)flight=age-4.35;
+        skates=(returning?age<5:age>=11) && flight<0 && (!car || stride.z>=L.rear);
       }else if(loading){
         follow(collect,arrive);
       }else follow(t<arrive?collect:deliver,t);
       const code=flight>=0;
       if(code!==(server.form==="code"))server.setForm(code?"code":"ape");
-      server.poseManaged(dt,stride.x,y,stride.z,stride.face,calm?0:stride.speed,false,true);
+      hands.reset();
+      server.poseManaged(dt,stride.x,y,stride.z,stride.face,calm || skates?0:stride.speed,false,true);
       const parts=server.parts;
       server.chest.rotation.x=Math.min(.31,server.chest.rotation.x);
+      skating.pose(skates,clock,calm);
       parts.armR.rotation.x=BL.pokerCrowdModels.TRAY_ARM-server.chest.rotation.x;
       if(beam){
         if(code && (flight<1 || flight>6.3))beam.show(3,stride.x,y,stride.z,stride.face,flight<1?flight:flight-6.3,flight>6.3,server.root);
         else beam.hide(3);
       }
-      let reach=0;
+      // Draw the tray in on the last step, clear of the decanter.
+      const barAge=Math.min(t-arrive,leave-t);
+      if(barAge> -ramp){
+        hands.atBar(waiter.drinks,glasses,barAge,t-arrive>leave-t,lip);
+        return;
+      }
       for(let i=0;i<glasses.length;i++){
         const glass=waiter.drinks[i],take=run.take[i],give=run.give[i];
         if(serving){
           const guest=run.patrons[i];
-          handoff(guest,glass,glasses[i],t,take,give,round,calm);
-          if(guest.skip===round)continue;
-          reach=Math.max(reach,ease(1-Math.min(Math.abs(t-take-1),Math.abs(t-give-1))));
-        }else if(loading){
-          reach=Math.max(reach,atBar(glass,glasses[i],i,t-arrive,lip));
+          handoff(guest,glass,glasses[i],t,take,give,round,calm,hands);
         }else{
           glasses[i].visible=false;glass.visible=true;
           BL.pokerTerrace.fillGlass(glass,t<transfer || t>=leave?1:0);
         }
       }
-      // The gait eases from the last frame's pose. Set the reach
-      // relative to the chest so it can't build up above the tray.
-      if(!calm && reach>0)parts.armL.rotation.x=-server.chest.rotation.x-1.15*reach;
     };
-    return {update,server,guests,liveGeometry:set=>server.liveGeometry(set),dispose:()=>server.dispose()};
+    return {update,server,guests,liveGeometry:skating.liveGeometry,dispose:skating.dispose};
   };
   BL.pokerSlotGuests={create};
 })();

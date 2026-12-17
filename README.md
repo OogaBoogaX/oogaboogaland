@@ -185,7 +185,7 @@ Writes `oogaboogaland.html`, one self-contained page with the content policy pin
 
 For a smaller offline download, `npm run build:offline` also writes `untracked/offline/oogaboogaland-core.html` and `untracked/offline/lounge.roompack`. The core runs on its own. To visit the lounge across the bridge behind the casino bar, choose the matching pack at the plaque on the closed gate at the bridge head once per session. The regular `oogaboogaland.html` includes the same artwork and needs no pack.
 
-Two Cloudflare Workers serve the same site with GitHub sign-in, the shared island and voice: https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev and https://oogabooga.land (production) deploy through GitHub Actions, staging on every merge to `rock` and production by hand; `docs/cloudflare-setup.md` covers the setup and local development with `wrangler dev`, and `docs/auth-and-presence.md` the sign-in flow.
+Two Cloudflare Workers serve the same site with GitHub sign-in, the shared island and voice: https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev and https://oogabooga.land (production) deploy through GitHub Actions, both by hand; `docs/cloudflare-setup.md` covers the setup and local development with `wrangler dev`, and `docs/auth-and-presence.md` the sign-in flow.
 
 ### Deploying to Cloudflare
 
@@ -193,8 +193,8 @@ Deploy only through GitHub Actions, and keep Cloudflare's Git connection (Worker
 
 | Environment | URL | Deploys |
 |---|---|---|
-| Staging | https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev | on every merge to `rock`, then Ooga Chat's staging from the same commit; by hand on any branch: **Actions → Deploy OBL staging → Run workflow**, until the next merge replaces it |
-| Production | https://oogabooga.land | by hand once staging looks right: **Actions → Deploy OBL production → Run workflow** on `rock` |
+| Staging | https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev | by hand on any branch, to try a change before production: **Actions → Deploy OBL staging → Run workflow**. It stays until the next staging deploy. Ooga Chat's staging is a deploy of its own: **Deploy OC staging** |
+| Production | https://oogabooga.land | by hand when a maintainer decides, and after staging only for a change that needs trying there ([which ones](docs/pull-requests.md#after-the-merge)): **Actions → Deploy OBL production → Run workflow** on `rock` |
 
 Each workflow builds the site (`npm run build:site`), runs the Worker's checks, applies D1 migrations and deploys with `wrangler.<env>.jsonc`. A deploy drops live connections for a moment, and players reconnect on their own.
 
@@ -204,7 +204,7 @@ Don't:
 - run a plain `wrangler deploy` without `--config wrangler.<env>.jsonc`.
 
 After each deploy, from `worker/`:
-1. `npx wrangler deployments list --config ../wrangler.<env>.jsonc` shows one new deploy for the push.
+1. `npx wrangler deployments list --config ../wrangler.<env>.jsonc` shows one new deploy for the run.
 2. `npx wrangler secret list --config ../wrangler.<env>.jsonc` lists `GITHUB_CLIENT_SECRET` and `REALTIME_SECRET`.
 3. `curl -s https://<host>/api/me` returns `{"player":null}`, not HTML.
 4. Two players, one of them in a second browser or a private window, sign in with GitHub, see each other move, and hear each other after **Join voice**.
@@ -248,6 +248,8 @@ Public domain under [The Ooga Booga License](LICENSE), a caveman-speak dedicatio
 Third-party music and code keep their own licences: see [CREDITS.md](CREDITS.md).
 
 ## Contributing
+
+**Want to become a contributor?** A merged change, a bug report that gets fixed or an approved design all count, in any OogaBoogaX repository: see [who is a contributor](CONTRIBUTING.md#who-is-a-contributor).
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md): what the project is for, what needs no permission, what needs a maintainer's yes before you build it, and what is not wanted.
 

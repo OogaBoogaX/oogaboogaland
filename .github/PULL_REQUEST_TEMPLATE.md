@@ -39,5 +39,7 @@ agents read it to see what you are working on.
 ## Before asking for review
 
 - [ ] I have read my own diff and run the change.
+- [ ] I ran `npm run docs:stale` and dealt with what it listed, and everything said above is true of the diff.
+- [ ] My agent is watching for the review and will deal with it (docs/pull-requests.md).
 - [ ] "Allow edits by maintainers" is on, if this comes from a fork.
 - [ ] I have the rights to everything in it, and nothing in it promotes a product, project or service.

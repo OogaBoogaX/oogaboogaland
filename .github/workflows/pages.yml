@@ -32,6 +32,11 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
+      - name: Count who has contributed since
+        if: github.event_name == 'push' || inputs.merge_sha != ''
+        run: node scripts/contributor-players.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - name: Reconcile contributor files on OBL merges
         if: github.event_name == 'push' || inputs.merge_sha != ''
         run: node scripts/sync-characters.mjs --merge
@@ -52,6 +57,7 @@ jobs:
           path: |
             oogaboogaland.html
             src/js/jumbotron-data.js
+            untracked/contributor-lists.json
             untracked/new-characters/
 
   artifact:
@@ -95,13 +101,17 @@ jobs:
           name: oogaboogaland-page
       - name: Commit contributors and the activity snapshot
         run: |
+          # Logins only, checked here: what the build wrote never replaces a file this job runs.
+          if [ -f untracked/contributor-lists.json ]; then
+            node scripts/contributor-players.mjs --lists untracked/contributor-lists.json
+          fi
           if [ -d untracked/new-characters ]; then
             find untracked/new-characters -name '*.js' -exec cp {} src/characters/ \;
           fi
           node scripts/sync-characters.mjs --retired-artifact
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/characters src/js/jumbotron-data.js
+          git add src/characters src/js/jumbotron-data.js src/js/contributor-identities.js
           if git diff --cached --quiet; then
             echo "Nothing to commit."
             exit 0

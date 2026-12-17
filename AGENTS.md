@@ -34,6 +34,17 @@ Many people's agents work on this repository at once. Before editing anything fo
 
 Watchtower comments on any open PR, draft or ready, that shares files with another open PR, listing them; a PR's own agent reads that comment and coordinates as in step 4.
 
+## After you open a PR: stay with it
+
+A PR is yours until it merges, and nobody should have to ask you to check on it. Read [docs/pull-requests.md](docs/pull-requests.md) before you open one; it has the watch command and covers issues, reviews, the merge queue and deploys. In short:
+
+- Watchtower reviews a PR once it is **ready**, usually within 10 minutes, and again after each push. Start the watch when you mark it ready and after every push, without being asked.
+- Check each finding against the code, fix all that hold in one push, and watch again. Work authorized to go up as a PR covers these fixes. Ask the person only about a change to what they asked for.
+- A maintainer's PR merges by itself minutes after a clean review. Keep it a draft while anything must happen before it merges.
+- The merge queue brings a PR up to date. Do not push a merge of `rock` unless there is a conflict or you need something from it.
+- Merging deploys nothing. Staging is deployed by hand for a change worth trying there first (always one with a D1 migration), and production only when a maintainer asks for it, each time.
+- If your session must end while something is pending, say what it is and how to resume.
+
 ## Where the details live
 
 Start with the file's header comment. Read the relevant reference when you need more detail.
@@ -42,10 +53,11 @@ Start with the file's header comment. Read the relevant reference when you need 
 - [docs/architecture.md](docs/architecture.md): load-order constraints, the visibility stack, the renderer surface, the scene contract and the director, sound exceptions.
 - [docs/adding-things.md](docs/adding-things.md): a contributor, a prop, a scene, a zone, a HUD element, a pop-up, a game's title card.
 - [docs/testing.md](docs/testing.md): which scenes to run for which files, what each scene proves, lanes, failures.
+- [docs/pull-requests.md](docs/pull-requests.md): from issue to production: reviews, the watch command, the merge queue, deploys.
 - [docs/debug.md](docs/debug.md): `__ooga`, URL flags and fixtures; combat and the mirror.
 - [docs/privacy.md](docs/privacy.md): everything the game and the Worker keep, about whom, and for how long.
 
-A change that alters what one of those says updates it in the same PR.
+A change that alters what one of those says updates it in the same commit. Before a PR is ready, and after each round of fixes, run `npm run docs:stale` and read every line it lists against the new code ([Docs go with the code](docs/pull-requests.md#docs-go-with-the-code)). Write what a part is for and what must hold; leave out sizes, counts and export lists that the code already states.
 
 ## Testing
 
