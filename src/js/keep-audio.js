@@ -416,13 +416,13 @@
       holdSrc.stop(t + 0.1);
       holdSrc = holdGain = null;
     };
-    const spellHold = (x, y, z) => {
+    const spellHold = (x, y, z, least = 0.5) => {
       if (!live()) return;
       const buffer = recorded.get("spellHold");
       if (!buffer) return;
       spellHoldStop();
       holdSrc = ctx.createBufferSource(); holdGain = ctx.createGain();
-      holdSrc.buffer = buffer; holdGain.gain.value = 0.7 * Math.max(0.5, near(x, y, z));
+      holdSrc.buffer = buffer; holdGain.gain.value = 0.7 * Math.max(least, near(x, y, z));
       holdSrc.connect(holdGain); holdGain.connect(master);
       holdSrc.start();
     };
@@ -438,13 +438,13 @@
       rainSrc.stop(t + 0.3);
       rainSrc = rainGain = null;
     };
-    const wandRain = (x, y, z) => {
+    const wandRain = (x, y, z, least = 0.6) => {
       if (!live()) return;
       const buffer = recorded.get("wandRain");
       if (!buffer) return;
       wandRainStop();
       rainSrc = ctx.createBufferSource(); rainGain = ctx.createGain();
-      rainSrc.buffer = buffer; rainGain.gain.value = 1 * Math.max(0.6, near(x, y, z));
+      rainSrc.buffer = buffer; rainGain.gain.value = 1 * Math.max(least, near(x, y, z));
       rainSrc.connect(rainGain); rainGain.connect(master);
       rainSrc.start();
       playAt("wandStart", x, y, z, 1, 0.6);

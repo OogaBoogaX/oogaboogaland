@@ -704,7 +704,7 @@
     }
     unsubscribeAccount = BL.net.subscribe(accountChanged);
     // Other players hold their Keep weapons here as in the yard, and their attacks play for the look alone.
-    remotes = BL.remotePlayers.create({ root, crew: people, fx, visible: (rec) => ZM.keepPlace(rec.zone) === "byzantine-keep.halls", posed: (cave, feet, rec, dt) => BL.keepRemoteArms.pose(cave, rec, dt, people) });
+    remotes = BL.remotePlayers.create({ root, crew: people, fx, visible: (rec) => ZM.keepPlace(rec.zone) === "byzantine-keep.halls", posed: (cave, feet, rec, dt) => { BL.keepRemoteArms.pose(cave, rec, dt, people); if (scene && scene.foes) { scene.foes.burnOther(cave, dt); scene.foes.liftOther(cave); } } });
     unRelay = BL.keepLink.onRelay((id, m) => { if (m.t !== "atk" || !remotes || !scene || !scene.foes) return; const body = remotes.body(id); if (!body) return; BL.keepRemoteArms.strike(body, m); scene.foes.echo(body, m); });
     footsteps = BL.footsteps.create();
     // The ogre in the dungeon (scene-keep.js `BL.keepFoes`), after whoever comes down to it, and back by its post when

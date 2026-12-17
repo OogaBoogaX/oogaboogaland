@@ -46,8 +46,8 @@
   const strikeTime = () => MELEE_STRIKE;
   /** The swing of step `step` of `cave`'s weapon as its own page swings it, for another page to play it on its body
    *  (scene-keep.js's other players): its kind (a chain's step), how long its strike lasts and its whole time. */
-  const strikeOf = (cave, step) => {
-    const kind = cave.wandChain ? cave.chain[Math.max(0, Math.min(cave.chain.length - 1, step))] : cave.clubSwing;
+  const strikeOf = (cave, step, as) => {
+    const kind = as || (cave.wandChain ? cave.chain[Math.max(0, Math.min(cave.chain.length - 1, step))] : cave.clubSwing);
     const strike = kind === "combo" ? COMBO[Math.max(0, Math.min(3, step))].strike : kind === "cast" ? CAST.strike : kind === "charge" ? CHARGE.time : MELEE_STRIKE;
     return { kind, strike, total: strike + MELEE_RECOVER };
   };

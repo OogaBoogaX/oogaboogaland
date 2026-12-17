@@ -1788,31 +1788,58 @@
   // (`armSpec`), and each attack they made (`strike`, from its `atk`) swung through with its own timings (crew.js
   // `strikeOf`), since the room's pose carries too short a swing for the Keep's cuts and casts.
   const remoteArms = BL.keepRemoteArms = (() => {
-    const playing = new Map();
+    const playing = new Map(), holds = new Map();
+    // Back to the first move of its weapon's chain, as it stands between strikes.
+    const settle = (cave) => { cave.weapon.loadCast = false; if (cave.placeClub) cave.clubSwing = cave.wandChain ? cave.chain[0] : cave.placeClub.swing; };
+    const HOLD_MAX = 60;
     return {
       pose(cave, rec, dt, crew) {
         const a = BL.keepLink.armOf(rec.id), key = a && a.id ? `${a.id}:${a.level}` : "";
         // The crew's own Oogas carry the shoulder's turn the Keep's cuts read; another player's body is given one.
         if (!cave.shoulder) cave.shoulder = { yaw: 0 };
-        if (cave.keepArm !== key && crew) { crew.setClub(cave, key ? armSpec(a.id, a.level, cave.traits.height) : null); cave.keepArm = key; }
+        if (cave.keepArm !== key && crew) { crew.setClub(cave, key ? armSpec(a.id, a.level, cave.traits.height) : null); cave.keepArm = key; cave.keepSkin = key ? skinAt(a.id, a.level) : null; cave.keepLevel = key ? a.level : 1; }
+        // Their strike held drawn up, from its `hold` until it is let go.
+        const h = holds.get(cave);
+        if (h) {
+          h.t += dt;
+          const w = cave.weapon;
+          if (!key || h.t > HOLD_MAX) { holds.delete(cave); settle(cave); return; }
+          const s = BL.crew.strikeOf(cave, 0, "cast");
+          cave.clubSwing = "cast"; w.primaryEquipped = true; w.loadCast = true; w.loadHeld = h.t;
+          w.meleeHeld = true; w.meleeHeldTime = Math.min(1.24, h.t); w.meleeCharge = 0; w.meleeStrikeTime = s.strike; w.meleeTime = s.total;
+          BL.crew.poseEquipment(cave, true, performance.now() / 1000);
+          return;
+        }
         const p = playing.get(cave);
         if (!p) return;
         p.t += dt;
         const w = cave.weapon;
-        if (p.t >= p.total || !key) { playing.delete(cave); if (cave.wandChain) cave.clubSwing = cave.chain[0]; return; }
+        if (p.t >= p.total || !key) { playing.delete(cave); settle(cave); return; }
         w.primaryEquipped = true;
-        if (cave.wandChain) cave.clubSwing = p.kind;
+        cave.clubSwing = p.kind;
         if (p.kind === "combo") w.comboStep = Math.max(0, Math.min(3, p.step));
         w.meleeHeld = false; w.meleeHeldTime = 0; w.meleeCharge = p.charge; w.meleeStrikeTime = p.strike; w.meleeTime = Math.max(1e-4, p.total - p.t);
         BL.crew.poseEquipment(cave, true, performance.now() / 1000);
       },
-      /** An attack another player made (`atk`'s cut or cast), swung on their Ooga from now. */
+      /** An attack another player made (`atk`), swung on their Ooga from now: a cut or a cast, the fourth step raised
+       *  (`charge`) or cut short, and a strike held drawn up, let go as a cast unless it is the maul's, whose slam is
+       *  told as the cut it is. */
       strike(cave, m) {
-        if (!cave || (m.k !== "cut" && m.k !== "cast") || !cave.keepArm) return;
-        const s = BL.crew.strikeOf(cave, m.step);
-        playing.set(cave, { t: 0, kind: s.kind, strike: s.strike, total: s.total, step: m.step, charge: m.charge || 0 });
+        if (!cave || !cave.keepArm) return;
+        if (m.k === "hold") { playing.delete(cave); holds.set(cave, { t: 0 }); return; }
+        if (m.k === "blast") return;
+        const p = playing.get(cave);
+        // The ball a held strike throws is told as it leaves the hand, its throw already on its way since `unhold`.
+        if (m.k === "cast" && p && p.loosed) { p.loosed = false; return; }
+        holds.delete(cave); settle(cave);
+        if (m.k === "cancel") { playing.delete(cave); return; }
+        if (m.k === "unhold" && (m.w === "axe" || p)) return;
+        // Thrown from where it was held (the top sword's, from over the head).
+        cave.weapon.loadCast = m.k === "unhold";
+        const s = BL.crew.strikeOf(cave, m.step, m.k === "cast" || m.k === "unhold" ? "cast" : undefined);
+        playing.set(cave, { t: 0, kind: s.kind, strike: s.strike, total: s.total, step: m.step, charge: m.charge || 0, loosed: m.k === "unhold" });
       },
-      clear() { playing.clear(); }
+      clear() { playing.clear(); holds.clear(); }
     };
   })();
   // The weapon's attacks out of combat too (carry: the orbit, the shoulder or first person), with the mouse. A click that
@@ -2529,7 +2556,7 @@
   // Where its shared enemies' rows come from and its blows on them go: the land's own (`BL.keepLink`'s), or the
   // scene's (`env.link`: `live`, `row(f)`, `age`, `hit(fields)`; a FUD Island run's enemies).
   const link = env.link || { get live() { return BL.keepLink.land; }, row: (f) => BL.keepLink.landRow(f), get age() { return BL.keepLink.landAge; }, hit: (fields) => BL.keepLink.fhit(fields) };
-  const st = { rumble: 0, foes: [], tame: [], stunLater: 0, stunCave: null, stunWait: 0, hurt: 0, hurtOn: null, smoke: null, smokeGrey: null, smokeT: -1, pulses: null, beam: null, beamCave: null, beamT: 0, beamBurst: -1, beamFeet: 0, eyeX: 0, eyeY: 0, eyeZ: 0, swooshes: null, rings: null, quake: 0, quakeAmp: 1, blows: [{ t: 0, charge: 0, cave: null, cut: null, loaded: false }, { t: 0, charge: 0, cave: null, cut: null, loaded: false }, { t: 0, charge: 0, cave: null, cut: null, loaded: false }], flights: null, bolts: null, shots: null, pickT: 0, spellCave: null, spellT: -1, spellLead: 2, spellMote: 0, dark: 0, flash: 0, orb: null, beamWide: 7, lines: null, lineAt: 0, heldFor: 0, pressFor: 0, pressLast: 0, holdHeard: false, heldLast: 0, sky: null, skyLevel: 0, ball: null };
+  const st = { rumble: 0, foes: [], tame: [], stunLater: 0, stunCave: null, stunWait: 0, hurt: 0, hurtOn: null, smoke: null, smokeGrey: null, smokeT: -1, pulses: null, beam: null, beamCave: null, beamT: 0, beamBurst: -1, beamFeet: 0, eyeX: 0, eyeY: 0, eyeZ: 0, swooshes: null, rings: null, quake: 0, quakeAmp: 1, blows: [{ t: 0, charge: 0, cave: null, cut: null, loaded: false }, { t: 0, charge: 0, cave: null, cut: null, loaded: false }, { t: 0, charge: 0, cave: null, cut: null, loaded: false }], flights: null, bolts: null, shots: null, pickT: 0, dark: 0, flash: 0, orb: null, beamWide: 7 };
   const BONES_LIE = 2.2, BONES_SINK = 1.6;
   const FLASH = 0.45;
   // A rig on four legs (a spec's `quad`, the wolf): the body over the root, the neck, head and jaw off it, a tail in two
@@ -2775,7 +2802,7 @@
     const x = p.x + Math.sin(yaw) * 0.6, z = p.z + Math.cos(yaw) * 0.6, y = env.ground(x, z, p.y - cave.baseY + 1);
     env.audio().slam(x, y, z);
     // The maul's slam lets its pulse go from where it lands (`pulseStart`), red for its loadup's.
-    if (activeId() === "axe" && !b.echo) pulseStart(cave, !!b.loaded);
+    if (activeId() === "axe") { const C = b.echo ? casterFor(cave, wield.id, wield.lv) : own; if (C) pulseStart(C, cave, !!b.loaded); }
     // The orb explodes outward from where the Ooga landed.
     if (st.beamCave === cave) { st.beamBurst = 0; st.beamFeet = y; }
     // A ring of thick smoke pushed out over the ground from where the Ooga landed.
@@ -2943,12 +2970,16 @@
       env.fx.spawnParticle(SWEEP_BITS[(Math.random() * SWEEP_BITS.length) | 0], P.x + SWEEP_AT[0], P.y + SWEEP_AT[1], P.z + SWEEP_AT[2], ux * sp, uy * sp + SWEEP.rise * Math.random(), uz * sp, SWEEP.life0 + Math.random() * SWEEP.life1, 9, -1.5, -1e3);
     }
   };
-  // The frost blade in the visitor's hand burns: small flames stand off both its edges, flickering, each a node on
-  // the blade itself (`KM.FROST.flames`), and embers lift off it into the air from the scene's particles. Only while
-  // it is drawn.
+  // The frost blade in an Ooga's hand, the visitor's or another player's, burns: small flames stand off both its edges,
+  // flickering, each a node on the blade itself (`KM.FROST.flames`), and embers lift off it into the air from the
+  // scene's particles. Only while it is drawn. Each Ooga keeps its own (`cave.keepBurn`): the club node its flames hang
+  // on, hung afresh on a new one (a body built anew), when its next ember is due, and whether it was drawn last frame.
   const BLADE = { ember: 0.06, rise: 0.9, drift: 0.35, life: 0.45 };
   const BLADE_BITS = [["#ff7a1a", 0.05], ["#ffb347", 0.04], ["#ffe9a0", 0.03]].map(([color, w]) => BL.models.particleGeometry(color, w, 1));
-  const blade = { cave: null, flames: [], due: 0 };
+  // Other players' embers come out of the same particles as the fight's: only within `near` m of the visitor, and no
+  // more than `rate` a second between them all.
+  const OTHERS = { near: 30, rate: 40, most: 4 };
+  let othersRoom = 0, burnClock = 0;
   const bladeWide = KM.FROST.wide;
   // Where along each the embers lift off it, as shares of its length up from the grip, and how far either side.
   // The wand carries it at every level, the maul (`axe`, its head) from level 2 (`LEVEL2`); the sword
@@ -2957,44 +2988,61 @@
   const LEVEL2 = { axe: true };
   // From level 2 the wand's gem glows brighter: the club node's `glow`, which scales its faces' own light.
   const GEM_GLOW = { wand: 1.8 };
-  const dustOff = (dt, cave, club, D) => {
-    blade.due -= dt;
-    if (blade.due > 0) return;
-    blade.due = BLADE.ember * (0.6 + Math.random() * 0.8);
+  // Whether an ember of `cave`'s is due. None on the first frame it is drawn, when its place in the world is stale.
+  const emberDue = (cave, B, dt, mine) => {
+    if (!B.lit) { B.lit = true; return false; }
+    if ((B.due -= dt) > 0) return false;
+    B.due = BLADE.ember * (0.6 + Math.random() * 0.8);
+    if (mine) return true;
+    const people = env.crew(), me = people && people.player, p = cave.root.position, q = me && me.root.position;
+    if (othersRoom < 1 || !q || Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) > OTHERS.near) return false;
+    othersRoom--;
+    return true;
+  };
+  const dustOff = (cave, club, D) => {
     const top = BL.scene.boundsOf(club.geometry).max[1], y = top * (D[0] + Math.random() * (D[1] - D[0])), side = cave.traits.height * D[2] * (Math.random() * 2 - 1);
     BL.math.mat4.transformPoint(SWEEP_AT, club.world, 0, y, side);
     env.fx.spawnParticle(BLADE_BITS[(Math.random() * BLADE_BITS.length) | 0], SWEEP_AT[0], SWEEP_AT[1], SWEEP_AT[2], (Math.random() - 0.5) * BLADE.drift, BLADE.rise * (0.6 + Math.random() * 0.8), (Math.random() - 0.5) * BLADE.drift, BLADE.life * (0.6 + Math.random() * 0.8), 8, -0.6, -1e3);
   };
-  const bladeUpdate = (dt, elapsed) => {
-    const people = env.crew(), cave = people && people.player, club = cave && cave.parts.club;
-    const skin = arms.skin(), drawn = !!club && cave.weapon.primaryEquipped && cave.root.visible !== false, at = arms.active ? purse.level(arms.active) : 1;
-    if (club) club.glow = GEM_GLOW[skin] && at >= 2 ? GEM_GLOW[skin] : 1;
-    // The wand, and the maul from level 2, carry the same dust of embers off them, without the blade's flames.
-    if (drawn && DUSTED[skin] && (!LEVEL2[skin] || at >= 2)) { for (let i = 0; i < blade.flames.length; i++) blade.flames[i].visible = false; dustOff(dt, cave, club, DUSTED[skin]); return; }
-    const on = drawn && skin === "sword4";
-    if (!on) { for (let i = 0; i < blade.flames.length; i++) blade.flames[i].visible = false; return; }
-    const F = KM.FROST, [held, up] = KM.HELD.sword4, u = cave.traits.height / 16 * F.cell * held, lift = cave.traits.height / 16 * up, Y0 = F.blade[0], span = F.blade[1] - Y0;
-    if (blade.cave !== cave) {
-      // Another Ooga's blade (a new visit): the flames go onto its club; the last one's went with it.
-      blade.cave = cave; blade.flames.length = 0;
-      for (let i = 0; i < F.flames.length; i++) { const n = createNode({ geometry: KM.bladeFlame(), sightHidden: true }); addChild(club, n); blade.flames.push(n); }
+  // `cave`'s weapon in the look `skin` at level `at`, or null for none of the land's in its hand.
+  const burn = (cave, skin, at, dt, mine) => {
+    if (!skin && !cave.keepBurn) return;
+    const club = cave.parts.club, B = cave.keepBurn || (cave.keepBurn = { club: null, flames: [], due: 0, lit: false });
+    const drawn = !!skin && cave.weapon.primaryEquipped && club.visible !== false && cave.root.visible !== false, on = drawn && skin === "sword4";
+    club.glow = GEM_GLOW[skin] && at >= 2 ? GEM_GLOW[skin] : 1;
+    if (!on) for (let i = 0; i < B.flames.length; i++) B.flames[i].visible = false;
+    if (!drawn) { B.lit = false; return; }
+    if (!on) {
+      // The wand, and the maul from level 2, carry the same dust of embers off them, without the blade's flames.
+      if (DUSTED[skin] && (!LEVEL2[skin] || at >= 2) && emberDue(cave, B, dt, mine)) dustOff(cave, club, DUSTED[skin]);
+      return;
     }
-    for (let i = 0; i < blade.flames.length; i++) {
-      const n = blade.flames[i], [f, edge, big] = F.flames[i], lick = 0.75 + 0.3 * Math.sin(elapsed * (11 + i * 1.7) + i * 2.1) + 0.12 * Math.sin(elapsed * 23 + i);
+    const F = KM.FROST, HELD = KM.HELD.sword4, u = cave.traits.height / 16 * F.cell * HELD[0], lift = cave.traits.height / 16 * HELD[1], Y0 = F.blade[0], span = F.blade[1] - Y0;
+    if (B.club !== club) {
+      B.club = club; B.flames.length = 0;
+      for (let i = 0; i < F.flames.length; i++) { const n = createNode({ geometry: KM.bladeFlame(), sightHidden: true }); addChild(club, n); B.flames.push(n); }
+    }
+    for (let i = 0; i < B.flames.length; i++) {
+      const n = B.flames[i], [f, edge, big] = F.flames[i], lick = 0.75 + 0.3 * Math.sin(burnClock * (11 + i * 1.7) + i * 2.1) + 0.12 * Math.sin(burnClock * 23 + i);
       n.visible = true;
       n.position.x = 0; n.position.y = (Y0 + f * span) * u + lift; n.position.z = edge * bladeWide(f) * u;
       // Leaning out from its edge and a little up the blade.
-      n.rotation.x = Math.sign(edge) * (0.95 + 0.2 * Math.sin(elapsed * 7 + i * 1.3));
+      n.rotation.x = Math.sign(edge) * (0.95 + 0.2 * Math.sin(burnClock * 7 + i * 1.3));
       const size = big * cave.traits.height * 0.75;
       n.scale.x = n.scale.z = size * (0.85 + 0.15 * lick); n.scale.y = size * lick;
     }
-    blade.due -= dt;
-    if (blade.due > 0) return;
-    blade.due = BLADE.ember * (0.6 + Math.random() * 0.8);
+    if (!emberDue(cave, B, dt, mine)) return;
     const f = Math.random(), z = (Math.random() * 2 - 1) * bladeWide(f) * u;
     BL.math.mat4.transformPoint(SWEEP_AT, club.world, 0, (Y0 + f * span) * u + lift, z);
     env.fx.spawnParticle(BLADE_BITS[(Math.random() * BLADE_BITS.length) | 0], SWEEP_AT[0], SWEEP_AT[1], SWEEP_AT[2], (Math.random() - 0.5) * BLADE.drift, BLADE.rise * (0.6 + Math.random() * 0.8), (Math.random() - 0.5) * BLADE.drift, BLADE.life * (0.6 + Math.random() * 0.8), 8, -0.6, -1e3);
   };
+  const bladeUpdate = (dt, elapsed) => {
+    const people = env.crew(), cave = people && people.player;
+    burnClock = elapsed; othersRoom = Math.min(OTHERS.most, othersRoom + OTHERS.rate * dt);
+    if (cave) burn(cave, arms.skin(), arms.active ? purse.level(arms.active) : 1, dt, true);
+  };
+  /** Another player's weapon burning as the visitor's does (`BL.keepRemoteArms`' `pose` put it in their hand). */
+  const burnOther = (cave, dt) => burn(cave, cave.keepSkin || null, cave.keepLevel || 1, dt, false);
   const swooshUpdate = (dt) => {
     if (!st.swooshes) return;
     for (let i = 0; i < st.swooshes.length; i++) {
@@ -3078,14 +3126,14 @@
     dx = tx; dy = ty; dz = tz;
     if (level) { const l = Math.hypot(dx, dz) || 1; dx /= l; dy = 0; dz /= l; }
     // The wand's cast held drawn up rains instead (`RAIN`).
-    if (st.heldLast >= RAIN.at) { st.heldLast = 0; return; }
+    if (own.heldLast >= RAIN.at) { own.heldLast = 0; return; }
     const list = bolts();
     let b = list[0];
     for (let i = 0; i < list.length; i++) { if (!list[i].live) { b = list[i]; break; } if (list[i].gone > b.gone) b = list[i]; }
     b.live = true; b.x = x; b.y = y; b.z = z; b.vx = dx * BOLT.speed; b.vy = dy * BOLT.speed; b.vz = dz * BOLT.speed; b.gone = 0; b.trail = 0; b.sp = 0; b.g = 0;
     b.damage = damageOf(w) * (1 + charge); b.star = false;
     // One let go without being held drawn up bursts at `tap` of the size and loudness of one that was.
-    b.burst = (st.heldLast >= DRAW_IN.heard ? 1 : BOLT.tap) * BOLT.level; st.heldLast = 0;
+    b.burst = (own.heldLast >= DRAW_IN.heard ? 1 : BOLT.tap) * BOLT.level; own.heldLast = 0;
     b.struck = null; b.echo = false; b.n.geometry = KM.fireball();
     b.green = false;
     // The wand from level 2: its third cast lobbed in an arc.
@@ -3198,7 +3246,7 @@
       if (A.on) A.t += dt; else if (A.out > 0) A.out = Math.max(0, A.out - dt);
       const level = Math.min(1, A.t / look.grow) * (A.on ? 1 : A.out / look.fade);
       if (level <= 0 || !cave) { A.disc.visible = A.glow.visible = A.beam.visible = false; for (const b of A.beams) b.n.visible = false; for (const o of A.orbs) o.n.visible = false; for (const f of A.fence) f.n.visible = false; if (!A.on) A.cave = null; return; }
-      const p = cave.root.position, feet = p.y - cave.baseY - (lev.cave === cave ? lev.y : 0), t = A.t, D = 2 * look.r, up = Math.min(1, t / look.grow);
+      const p = cave.root.position, feet = p.y - cave.baseY - liftOf(cave), t = A.t, D = 2 * look.r, up = Math.min(1, t / look.grow);
       for (const [n, size, op] of [[A.disc, D * (0.6 + 0.4 * BL.math.ease.outQuad(up)), level], [A.glow, D * (0.62 + 0.42 * BL.math.ease.outQuad(up)), level * (0.55 + 0.25 * Math.sin(t * 7))]]) {
         n.visible = true; n.position.x = p.x; n.position.y = feet + (n === A.glow ? 0.07 : 0.05); n.position.z = p.z;
         n.rotation.z = A.spin + t * RUNE.spin * 3; n.scale.x = n.scale.y = size; n.smokeOpacity = op;
@@ -3252,20 +3300,18 @@
     };
     return { start, stop, update, get on() { return A.on; } };
   };
-  const rainAura = auraOf({ r: 3, disc: [0, 1], beam: KM.whiteBeam, beamWide: 0.825, pulse: 2.5, sky: 40, beams: 8, curtain: (i) => KM.auroraBeam(1 + (i % 2)), tall: [3.5, 7], wide: [0.6, 1.1], dust: 60, bits: RAIN_DUST, lift: 1, grow: 0.35, fade: 0.6,
+  const rainAuraOf = (dust) => auraOf({ r: 3, disc: [0, 1], beam: KM.whiteBeam, beamWide: 0.825, pulse: 2.5, sky: 40, beams: 8, curtain: (i) => KM.auroraBeam(1 + (i % 2)), tall: [3.5, 7], wide: [0.6, 1.1], dust: 60 * dust, bits: RAIN_DUST, lift: 1, grow: 0.35, fade: 0.6,
     orbs: 5, orb: KM.lightOrb, ring: { count: 18, curtain: () => KM.auroraBeam(3), tall: 1.4, wide: 0.45 } });
-  // `fired`: let go after `LOAD_FULL` s, bringing down its star (`STAR`), over `STAR.after` s after the last.
-  const rain = { on: false, t: 0, next: 0, cave: null, fired: false, star: -1, end: 0 };
-  const rainStart = (cave) => {
-    rain.on = true; rain.t = 0; rain.next = 0; rain.cave = cave; rain.fired = false; rain.star = -1;
-    rainAura.start(cave);
+  const rainStart = (C, cave) => {
+    C.rain.on = true; C.rain.t = 0; C.rain.next = 0; C.rain.cave = cave; C.rain.fired = false; C.rain.star = -1;
+    C.rainAura.start(cave);
     const p = cave.root.position;
-    env.audio().spellHoldStop(); env.audio().wandRain(p.x, p.y, p.z);
+    if (take(C, "sounding", p)) env.audio().wandRain(p.x, p.y, p.z, C.mine ? undefined : 0);
   };
-  const rainStop = () => {
-    if (!rain.on) return;
-    rain.on = false; rainAura.stop();
-    env.audio().wandRainStop();
+  const rainStop = (C) => {
+    if (!C.rain.on) return;
+    C.rain.on = false; C.rainAura.stop();
+    if (C.sounding) { C.sounding = false; env.audio().wandRainStop(); }
   };
   // A loadup let go after `LOAD_FULL` s (the wand's, the top sword's): `count` fireballs, `every` s apart, coming down
   // fast from the sky (`high` m, at `speed` m/s) on the points of a star `r` m round centred `ahead` m before the Ooga,
@@ -3277,32 +3323,33 @@
   // `half` m either side of its heading.
   const STAR = { count: 5, every: 0.12, ahead: 11, r: 3.5, high: 18, speed: 36, splash: 3.5, hard: 1, after: 1.4, burst: 0.5, bolt: 0.3, order: [0, 2, 4, 1, 3] };
   const ROWS = { from: 7, step: 2.5, half: 2 };
-  const starDrop = (cave, i) => {
-    const w = arms.ware(arms.active);
+  const starDrop = (C, cave, i) => {
+    const id = C.id, w = arms.ware(id);
     if (!w) return;
     const p = cave.root.position, yaw = cave.root.rotation.y, feet = p.y - cave.baseY, fx = Math.sin(yaw), fz = Math.cos(yaw);
     let tx, tz;
-    if (arms.active === "sword") { const d = ROWS.from + i * ROWS.step, side = (i % 2 ? 1 : -1) * ROWS.half; tx = p.x + fx * d - fz * side; tz = p.z + fz * d + fx * side; }
+    if (id === "sword") { const d = ROWS.from + i * ROWS.step, side = (i % 2 ? 1 : -1) * ROWS.half; tx = p.x + fx * d - fz * side; tz = p.z + fz * d + fx * side; }
     else { const a = yaw + STAR.order[i] * Math.PI * 2 / 5; tx = p.x + fx * STAR.ahead + Math.sin(a) * STAR.r; tz = p.z + fz * STAR.ahead + Math.cos(a) * STAR.r; }
     const ty = env.ground(tx, tz, feet + 3);
-    if (arms.active === "wand" && purse.level("wand") >= LEVELS.max) { strikeAt(tx, ty > feet - 30 ? ty : feet, tz, i === 0); return; }
+    if (id === "wand" && C.level >= LEVELS.max) { strikeAt(C, tx, ty > feet - 30 ? ty : feet, tz, i === 0); return; }
     const sky = !!env.impact, x = tx - fx * 3, y = (ty > feet - 30 ? ty : feet) + (sky ? STAR.high : RAIN.low), z = tz - fz * 3;
     const list = bolts();
     let b = list[0];
     for (let j = 0; j < list.length; j++) { if (!list[j].live) { b = list[j]; break; } if (list[j].gone > b.gone) b = list[j]; }
     const gy = ty > feet - 30 ? ty : feet, l = Math.hypot(tx - x, gy - y, tz - z);
     b.live = true; b.x = x; b.y = y; b.z = z; b.sp = STAR.speed; b.vx = (tx - x) / l * b.sp; b.vy = (gy - y) / l * b.sp; b.vz = (tz - z) / l * b.sp; b.gone = 0; b.trail = 0; b.g = 0;
-    b.damage = damageOf(w) * STAR.hard; b.burst = STAR.burst; b.struck = null; b.star = true; b.echo = false; b.green = false; b.n.geometry = KM.fireball();
+    b.damage = C.mine ? damageOf(w) * STAR.hard : 0; b.burst = STAR.burst; b.struck = null; b.star = C.mine; b.echo = !C.mine; b.green = false; b.n.geometry = KM.fireball();
     b.n.visible = true; b.n.position.x = x; b.n.position.y = y; b.n.position.z = z; b.n.scale.x = b.n.scale.y = b.n.scale.z = BOLT.size;
     env.audio().fireball(x, y, z, BOLT.level);
   };
-  const rainUpdate = (dt) => {
-    rainAura.update(dt);
-    if (!rain.on) return;
-    const cave = rain.cave;
-    rain.t += dt;
-    if (rain.star >= 0 && rain.star < STAR.count && (rain.next -= dt) <= 0) { rain.next += STAR.every; starDrop(cave, rain.star++); }
-    if (rain.star >= STAR.count && rain.t >= rain.end) { rainStop(); return; }
+  const rainUpdate = (C, dt) => {
+    C.rainAura.update(dt);
+    if (!C.rain.on) return;
+    const cave = C.rain.cave;
+    C.rain.t += dt;
+    if (C.rain.star >= 0 && C.rain.star < STAR.count && (C.rain.next -= dt) <= 0) { C.rain.next += STAR.every; starDrop(C, cave, C.rain.star++); }
+    if (C.rain.star >= STAR.count && C.rain.t >= C.rain.end) { rainStop(C); return; }
+    if (!C.mine) return;
     // Every enemy near held where it stands (not one in the air, which comes down first).
     const p = cave.root.position;
     for (let i = 0; i < st.foes.length; i++) {
@@ -3357,20 +3404,19 @@
   const RIPPLE = { from: 0.6, length: 20, time: 1.6, cone: 0.5, waist: 0.35, every: 0.05, across: 3, rocks: 1, sparks: 1, dust: 1, hard: 2, throw: 3.5, quake: 1, flames: 120, burst: 3, beams: 16, beamEvery: 2, beamTall: [3, 6], beamWide: [0.8, 1.4], tall: [0.8, 1.3], wide: [1.1, 1.6], pool: [1.5, 2.3], burn: [2.7, 3.1], fade: 0.8, cool: 1.2, embers: 0.8, smoke: 0.5 };
   const LAVA_BITS = [["#ffcf5a", 0.05], ["#ff8a1a", 0.06], ["#ff5a10", 0.05]].map(([color, w]) => BL.models.box({ w, h: w, d: w, color, emissive: 1 }));
   const LAVA_SMOKE = ["#2b2420", "#3b322c"].map((c) => BL.models.particleGeometry(c, 0.18, 0));
-  const FLAMES = [];
-  const flamePool = () => {
-    if (!FLAMES.length || FLAMES[0].n.parent !== env.root) {
-      FLAMES.length = 0;
+  const flamePool = (C) => {
+    if (!C.flames.length || C.flames[0].n.parent !== env.root) {
+      C.flames.length = 0;
       for (let i = 0; i < RIPPLE.flames; i++) {
         const n = createNode({ geometry: KM.lavaFlame(i % 3), visible: false, sightHidden: true }), pool = createNode({ geometry: KM.lavaPool(), visible: false, sightHidden: true, rotation: { x: -Math.PI / 2, y: 0, z: 0 } });
         addChild(env.root, pool); addChild(env.root, n);
-        FLAMES.push({ n, pool, t: 0, life: 1, size: 1, wide: 1, spread: 1, x: 0, y: 0, z: 0, phase: 0, ember: 0, smoke: 0 });
+        C.flames.push({ n, pool, t: 0, life: 1, size: 1, wide: 1, spread: 1, x: 0, y: 0, z: 0, phase: 0, ember: 0, smoke: 0 });
       }
     }
-    return FLAMES;
+    return C.flames;
   };
-  const flameUp = (x, y, z) => {
-    const list = flamePool();
+  const flameUp = (C, x, y, z) => {
+    const list = flamePool(C);
     let f = list[0];
     for (let i = 0; i < list.length; i++) { if (list[i].t <= 0) { f = list[i]; break; } if (list[i].t < f.t) f = list[i]; }
     f.life = f.t = RIPPLE.burn[0] + Math.random() * (RIPPLE.burn[1] - RIPPLE.burn[0]);
@@ -3380,9 +3426,9 @@
     f.n.position.x = x; f.n.position.y = y; f.n.position.z = z; f.n.rotation.y = Math.random() * 6; f.n.visible = true; f.n.glow = 1;
     f.pool.position.x = x; f.pool.position.y = y + 0.03 + Math.random() * 0.02; f.pool.position.z = z; f.pool.rotation.z = Math.random() * 6; f.pool.visible = true;
   };
-  const flamesUpdate = (dt, elapsed) => {
-    for (let i = 0; i < FLAMES.length; i++) {
-      const f = FLAMES[i];
+  const flamesUpdate = (C, dt, elapsed) => {
+    for (let i = 0; i < C.flames.length; i++) {
+      const f = C.flames[i];
       if (f.t <= 0) continue;
       f.t -= dt;
       if (f.t <= 0) { f.n.visible = false; f.pool.visible = false; continue; }
@@ -3407,22 +3453,20 @@
       }
     }
   };
-  const ripple = { on: false, t: 0, x: 0, z: 0, fx: 0, fz: 0, feet: 0, at: 0, id: 0, step: 0, burst: -1 };
-  const FIRE_BEAMS = [];
-  const fireBeamUp = (x, y, z) => {
-    if (!FIRE_BEAMS.length || FIRE_BEAMS[0].n.parent !== env.root) {
-      FIRE_BEAMS.length = 0;
-      for (let i = 0; i < RIPPLE.beams; i++) { const n = createNode({ geometry: KM.auroraBeam(1 + (i % 2)), visible: false, sightHidden: true }); addChild(env.root, n); FIRE_BEAMS.push({ n, t: 0, life: 1, tall: 1, wide: 1, phase: 0, x: 0, z: 0 }); }
+  const fireBeamUp = (C, x, y, z) => {
+    if (!C.fireBeams.length || C.fireBeams[0].n.parent !== env.root) {
+      C.fireBeams.length = 0;
+      for (let i = 0; i < RIPPLE.beams; i++) { const n = createNode({ geometry: KM.auroraBeam(1 + (i % 2)), visible: false, sightHidden: true }); addChild(env.root, n); C.fireBeams.push({ n, t: 0, life: 1, tall: 1, wide: 1, phase: 0, x: 0, z: 0 }); }
     }
-    let b = FIRE_BEAMS[0];
-    for (let i = 0; i < FIRE_BEAMS.length; i++) { if (FIRE_BEAMS[i].t <= 0) { b = FIRE_BEAMS[i]; break; } if (FIRE_BEAMS[i].t < b.t) b = FIRE_BEAMS[i]; }
+    let b = C.fireBeams[0];
+    for (let i = 0; i < C.fireBeams.length; i++) { if (C.fireBeams[i].t <= 0) { b = C.fireBeams[i]; break; } if (C.fireBeams[i].t < b.t) b = C.fireBeams[i]; }
     b.life = b.t = RIPPLE.burn[0] + Math.random() * (RIPPLE.burn[1] - RIPPLE.burn[0]);
     b.tall = RIPPLE.beamTall[0] + Math.random() * (RIPPLE.beamTall[1] - RIPPLE.beamTall[0]); b.wide = RIPPLE.beamWide[0] + Math.random() * (RIPPLE.beamWide[1] - RIPPLE.beamWide[0]);
     b.phase = Math.random() * 10; b.x = x; b.z = z; b.n.position.y = y;
   };
-  const fireBeamsUpdate = (dt, elapsed) => {
-    for (let i = 0; i < FIRE_BEAMS.length; i++) {
-      const b = FIRE_BEAMS[i], n = b.n;
+  const fireBeamsUpdate = (C, dt, elapsed) => {
+    for (let i = 0; i < C.fireBeams.length; i++) {
+      const b = C.fireBeams[i], n = b.n;
       if (b.t <= 0) continue;
       b.t -= dt;
       if (b.t <= 0) { n.visible = false; continue; }
@@ -3433,84 +3477,83 @@
       n.smokeOpacity = fade * (0.55 + 0.45 * Math.sin(q * 4) ** 2);
     }
   };
-  const rippleStart = (cave) => {
-    const p = cave.root.position, yaw = cave.root.rotation.y + (cave.weapon.aiming ? cave.weapon.aimYaw : 0);
-    ripple.on = true; ripple.t = 0; ripple.at = 0; ripple.id++;
-    ripple.x = p.x; ripple.z = p.z; ripple.fx = Math.sin(yaw); ripple.fz = Math.cos(yaw); ripple.feet = p.y - cave.baseY;
-    env.audio().fireHit(p.x + ripple.fx, ripple.feet + 1, p.z + ripple.fz);
-    st.quake = SLAM.settle; st.quakeAmp = RIPPLE.quake;
+  const rippleStart = (C, cave, yaw) => {
+    const p = cave.root.position;
+    C.ripple.on = true; C.ripple.t = 0; C.ripple.at = 0; C.ripple.id++;
+    C.ripple.x = p.x; C.ripple.z = p.z; C.ripple.fx = Math.sin(yaw); C.ripple.fz = Math.cos(yaw); C.ripple.feet = p.y - cave.baseY - liftOf(cave);
+    env.audio().fireHit(p.x + C.ripple.fx, C.ripple.feet + 1, p.z + C.ripple.fz);
+    jolt(C, p, RIPPLE.quake);
   };
-  const rippleUpdate = (dt, elapsed) => {
-    flamesUpdate(dt, elapsed); fireBeamsUpdate(dt, elapsed);
-    if (!ripple.on) return;
-    ripple.t += dt;
-    const k = Math.min(1, ripple.t / RIPPLE.time), front = RIPPLE.from + (RIPPLE.length - RIPPLE.from) * (1 - (1 - k) * (1 - k)), spread = Math.tan(RIPPLE.cone);
-    const fx = ripple.fx, fz = ripple.fz, G = KM.smash();
+  const rippleUpdate = (C, dt, elapsed) => {
+    flamesUpdate(C, dt, elapsed); fireBeamsUpdate(C, dt, elapsed);
+    if (!C.ripple.on) return;
+    C.ripple.t += dt;
+    const k = Math.min(1, C.ripple.t / RIPPLE.time), front = RIPPLE.from + (RIPPLE.length - RIPPLE.from) * (1 - (1 - k) * (1 - k)), spread = Math.tan(RIPPLE.cone);
+    const fx = C.ripple.fx, fz = C.ripple.fz, G = KM.smash();
     // The ground torn up across the front's width as it goes.
-    if ((ripple.at -= dt) <= 0) {
-      ripple.at = RIPPLE.every; ripple.step++;
+    if ((C.ripple.at -= dt) <= 0) {
+      C.ripple.at = RIPPLE.every; C.ripple.step++;
       const half = RIPPLE.waist + front * spread;
       for (let j = 0; j < RIPPLE.across; j++) {
-        const side = ((j + Math.random()) / RIPPLE.across * 2 - 1) * half, x = ripple.x + fx * front - fz * side, z = ripple.z + fz * front + fx * side;
-        const y = env.ground(x, z, ripple.feet + 1.5);
-        if (y < ripple.feet - 3 || y > ripple.feet + 3) continue;
+        const side = ((j + Math.random()) / RIPPLE.across * 2 - 1) * half, x = C.ripple.x + fx * front - fz * side, z = C.ripple.z + fz * front + fx * side;
+        const y = env.ground(x, z, C.ripple.feet + 1.5);
+        if (y < C.ripple.feet - 3 || y > C.ripple.feet + 3 || Math.random() > C.dust) continue;
         for (let i = 0; i < RIPPLE.rocks; i++) env.fx.spawnParticle(SLAM_ROCKS[(Math.random() * SLAM_ROCKS.length) | 0], x, y + 0.1, z, fx * 1.5 + (Math.random() - 0.5) * 2, 5 + Math.random() * 5, fz * 1.5 + (Math.random() - 0.5) * 2, 1 + Math.random() * 0.5, 12, 16, y + 0.05);
         for (let i = 0; i < RIPPLE.sparks; i++) env.fx.spawnParticle(BOLT_BITS[(Math.random() * BOLT_BITS.length) | 0], x, y + 0.2, z, fx * 2.5 + (Math.random() - 0.5) * 2.5, 2 + Math.random() * 4.5, fz * 2.5 + (Math.random() - 0.5) * 2.5, 0.45 + Math.random() * 0.35, 8, 3, y);
         for (let i = 0; i < RIPPLE.dust; i++) { const d = env.fx.spawnParticle(G.dust[(Math.random() * G.dust.length) | 0], x, y + 0.25, z, fx * 1.2, 0.5 + Math.random() * 0.8, fz * 1.2, 0.7 + Math.random() * 0.4, 1.2); if (d) d.smoke = true; }
       }
     }
     // Fire rising out of the ground the front has just passed over.
-    if (ripple.burst !== ripple.step) {
-      ripple.burst = ripple.step;
+    if (C.ripple.burst !== C.ripple.step) {
+      C.ripple.burst = C.ripple.step;
       const half = RIPPLE.waist + front * spread;
       for (let j = 0; j < RIPPLE.burst; j++) {
-        const back = Math.random() * 0.8, side = (Math.random() * 2 - 1) * half, d = Math.max(RIPPLE.from, front - back), x = ripple.x + fx * d - fz * side, z = ripple.z + fz * d + fx * side;
-        const y = env.ground(x, z, ripple.feet + 1.5);
-        if (y > ripple.feet - 3 && y < ripple.feet + 3) { flameUp(x, y, z); if (j === 0 && ripple.step % RIPPLE.beamEvery === 0) fireBeamUp(x, y, z); }
+        const back = Math.random() * 0.8, side = (Math.random() * 2 - 1) * half, d = Math.max(RIPPLE.from, front - back), x = C.ripple.x + fx * d - fz * side, z = C.ripple.z + fz * d + fx * side;
+        const y = env.ground(x, z, C.ripple.feet + 1.5);
+        if (y > C.ripple.feet - 3 && y < C.ripple.feet + 3) { flameUp(C, x, y, z); if (j === 0 && C.ripple.step % RIPPLE.beamEvery === 0) fireBeamUp(C, x, y, z); }
       }
     }
     // Every enemy the front has reached inside the cone, struck once.
-    const w = arms.ware(arms.active);
+    const w = C.mine ? arms.ware(arms.active) : null;
     if (w) for (let i = 0; i < st.foes.length; i++) {
       const e = st.foes[i];
-      if (e.dead >= 0 || e.rippled === ripple.id || ripple.feet < e.y - 1.5 || ripple.feet > e.y + e.S.tall) continue;
-      const dx = e.x - ripple.x, dz = e.z - ripple.z, along = dx * fx + dz * fz, across = Math.abs(dx * fz - dz * fx);
+      if (e.dead >= 0 || e.rippled === C.ripple.id || C.ripple.feet < e.y - 1.5 || C.ripple.feet > e.y + e.S.tall) continue;
+      const dx = e.x - C.ripple.x, dz = e.z - C.ripple.z, along = dx * fx + dz * fz, across = Math.abs(dx * fz - dz * fx);
       if (along < -e.S.r || along - e.S.r > front || across - e.S.r > RIPPLE.waist + Math.max(0, along) * spread) continue;
-      e.rippled = ripple.id;
+      e.rippled = C.ripple.id;
       foeHurt(e, damageOf(w) * RIPPLE.hard, fx, fz, 0, false, true);
       // Thrown on along it at the front's touch, one it kills charring to ash as it goes (`ASH`).
       thrown(e, fx, fz, RIPPLE.throw, 0);
     }
-    if (k >= 1) ripple.on = false;
+    if (k >= 1) C.ripple.on = false;
   };
   // The level 3 wand's loadup (`strikeAt`, one bolt a point of its star): bolts of lightning out of the sky, up to `count` at once,
   // each standing `life` s and flickering between its variants, the ground under it bursting in sparks and fire (the
   // scene's `impact`, as a cannon ball's burst) and the enemy struck `hard` times the wand's damage, heard (keep-audio.js
   // `lightningHit`), one it kills charred to ash and one that lives standing frozen in place, glowing white, for `freeze` s.
-  const strikes = [];
   // The bolts' fixed pool, made the first time one is wanted in this scene.
-  const strikePool = () => {
-    if (!strikes.length || strikes[0].n.parent !== env.root) {
-      strikes.length = 0;
-      for (let i = 0; i < LIGHTNING.count; i++) { const n = createNode({ geometry: KM.lightning(i % LIGHTNING.variants), visible: false, sightHidden: true }); addChild(env.root, n); strikes.push({ n, foe: null, pt: { x: 0, y: 0, z: 0, dead: 0, point: true, heard: true }, wait: 0, t: 0, flick: 0 }); }
+  const strikePool = (C) => {
+    if (!C.strikes.length || C.strikes[0].n.parent !== env.root) {
+      C.strikes.length = 0;
+      for (let i = 0; i < LIGHTNING.count; i++) { const n = createNode({ geometry: KM.lightning(i % LIGHTNING.variants), visible: false, sightHidden: true }); addChild(env.root, n); C.strikes.push({ n, foe: null, pt: { x: 0, y: 0, z: 0, dead: 0, point: true, heard: true }, wait: 0, t: 0, flick: 0 }); }
     }
   };
   // One bolt sent down on the ground at x, y, z (the top wand's loadup let go, a point of its star): every enemy within
   // `STAR.splash` m of it struck, as an enemy a bolt lands on is; false with every bolt still standing. Only the
   // first of a star is heard (`heard`), so its five come down as one strike of thunder.
-  const strikeAt = (x, y, z, heard) => {
-    strikePool();
-    for (let i = 0; i < strikes.length; i++) { const s = strikes[i]; if (s.foe) continue; s.pt.x = x; s.pt.y = y; s.pt.z = z; s.pt.heard = heard; s.foe = s.pt; s.wait = 0; s.t = 0; return true; }
+  const strikeAt = (C, x, y, z, heard) => {
+    strikePool(C);
+    for (let i = 0; i < C.strikes.length; i++) { const s = C.strikes[i]; if (s.foe) continue; s.pt.x = x; s.pt.y = y; s.pt.z = z; s.pt.heard = heard; s.foe = s.pt; s.wait = 0; s.t = 0; return true; }
     return false;
   };
-  const lightningUpdate = (dt) => {
-    for (let i = 0; i < strikes.length; i++) {
-      const s = strikes[i], e = s.foe;
+  const lightningUpdate = (C, dt) => {
+    for (let i = 0; i < C.strikes.length; i++) {
+      const s = C.strikes[i], e = s.foe;
       if (!e) continue;
       if (s.wait > 0) { s.wait -= dt; continue; }
       if (s.t === 0) {
         // It lands: the enemy struck where it stands now, the ground burst under it.
-        const w = arms.ware(arms.active), dx = e.x - (env.crew().player ? env.crew().player.root.position.x : e.x), dz = e.z - (env.crew().player ? env.crew().player.root.position.z : e.z);
+        const w = C.mine ? arms.ware(arms.active) : null, dx = e.x - (env.crew().player ? env.crew().player.root.position.x : e.x), dz = e.z - (env.crew().player ? env.crew().player.root.position.z : e.z);
         if (w && e.dead < 0) {
           // Struck where it stands, not knocked back; one that lives through it stands frozen and white (`freeze`).
           foeHurt(e, damageOf(w) * LIGHTNING.hard, dx, dz, 0, false, true);
@@ -3523,7 +3566,7 @@
           foeHurt(k, damageOf(w) * LIGHTNING.hard, k.x - e.x, k.z - e.z, 0, false, true);
           if (k.dead < 0) k.frozen = LIGHTNING.freeze;
         }
-        if (!e.point || e.heard) env.audio().lightningHit(e.x, e.y + 1, e.z);
+        if ((!e.point || e.heard) && heard(C, e)) env.audio().lightningHit(e.x, e.y + 1, e.z);
         const y = env.ground(e.x, e.z, e.y + 1.5), at = y > e.y - 3 && y < e.y + 3 ? y : e.y;
         // The ground's burst is seen, not heard: the strike's own thunder is its sound.
         if (env.impact) env.impact(e.x, at, e.z, e.point ? STAR.bolt : LIGHTNING.burst, true);
@@ -3547,68 +3590,66 @@
   // over its last `fade`.
   const RUNE = { ahead: 10, r: 10, life: 4.6, grow: 0.35, fade: 0.9, spin: 0.08, beams: 16, tall: [8, 17], wide: [1.4, 2.6], hard: 2, pulse: 1, pulses: [1, 2, 3], shake: 4, amp: 0.22, dust: 140 };
   const RUNE_DUST = [["#ffffff", 0.08], ["#dff6ff", 0.07], ["#b8ffe0", 0.06], ["#d8c8ff", 0.06]].map(([color, w]) => BL.models.particleGeometry(color, w, 1));
-  const rune = { on: false, t: 0, x: 0, y: 0, z: 0, hit: 0, dust: 0, disc: null, glow: null, beams: [] };
-  const runeStart = (cave) => {
-    if (!rune.disc || rune.disc.parent !== env.root) {
+  const runeStart = (C, cave, yaw) => {
+    if (!C.rune.disc || C.rune.disc.parent !== env.root) {
       const flat = (geometry) => { const n = createNode({ geometry, visible: false, sightHidden: true, rotation: { x: -Math.PI / 2, y: 0, z: 0 } }); addChild(env.root, n); return n; };
-      rune.disc = flat(KM.runeCircle(0)); rune.glow = flat(KM.runeCircle(1));
-      rune.beams = [];
-      for (let i = 0; i < RUNE.beams; i++) { const n = createNode({ geometry: KM.auroraBeam(), visible: false, sightHidden: true }); addChild(env.root, n); rune.beams.push({ n, x: 0, z: 0, tall: 1, wide: 1, delay: 0, phase: 0 }); }
+      C.rune.disc = flat(KM.runeCircle(0)); C.rune.glow = flat(KM.runeCircle(1));
+      C.rune.beams = [];
+      for (let i = 0; i < RUNE.beams; i++) { const n = createNode({ geometry: KM.auroraBeam(), visible: false, sightHidden: true }); addChild(env.root, n); C.rune.beams.push({ n, x: 0, z: 0, tall: 1, wide: 1, delay: 0, phase: 0 }); }
     }
-    const p = cave.root.position, yaw = cave.root.rotation.y + (cave.weapon.aiming ? cave.weapon.aimYaw : 0), feet = p.y - cave.baseY;
-    rune.x = p.x + Math.sin(yaw) * RUNE.ahead; rune.z = p.z + Math.cos(yaw) * RUNE.ahead;
-    const g = env.ground(rune.x, rune.z, feet + 2);
-    rune.y = g > feet - 4 && g < feet + 4 ? g : feet;
-    rune.on = true; rune.t = 0; rune.hit = 0; rune.dust = 0; rune.spin = Math.random() * Math.PI * 2;
-    for (let i = 0; i < rune.beams.length; i++) {
-      const b = rune.beams[i], a = Math.random() * Math.PI * 2, d = i < RUNE.beams * 0.7 ? RUNE.r * (0.78 + Math.random() * 0.2) : RUNE.r * Math.random() * 0.6;
-      b.x = rune.x + Math.cos(a) * d; b.z = rune.z + Math.sin(a) * d; b.tall = RUNE.tall[0] + Math.random() * (RUNE.tall[1] - RUNE.tall[0]); b.wide = RUNE.wide[0] + Math.random() * (RUNE.wide[1] - RUNE.wide[0]);
+    const p = cave.root.position, feet = p.y - cave.baseY - liftOf(cave);
+    C.rune.x = p.x + Math.sin(yaw) * RUNE.ahead; C.rune.z = p.z + Math.cos(yaw) * RUNE.ahead;
+    const g = env.ground(C.rune.x, C.rune.z, feet + 2);
+    C.rune.y = g > feet - 4 && g < feet + 4 ? g : feet;
+    C.rune.on = true; C.rune.t = 0; C.rune.hit = 0; C.rune.dust = 0; C.rune.spin = Math.random() * Math.PI * 2;
+    for (let i = 0; i < C.rune.beams.length; i++) {
+      const b = C.rune.beams[i], a = Math.random() * Math.PI * 2, d = i < RUNE.beams * 0.7 ? RUNE.r * (0.78 + Math.random() * 0.2) : RUNE.r * Math.random() * 0.6;
+      b.x = C.rune.x + Math.cos(a) * d; b.z = C.rune.z + Math.sin(a) * d; b.tall = RUNE.tall[0] + Math.random() * (RUNE.tall[1] - RUNE.tall[0]); b.wide = RUNE.wide[0] + Math.random() * (RUNE.wide[1] - RUNE.wide[0]);
       b.delay = Math.random() * 0.6; b.phase = Math.random() * 10;
     }
-    st.rumble = RUNE.shake;
-    // Nothing hurts the visitor while it stands.
-    health.ward(RUNE.life);
-    runeStrike(RUNE.hard);
+    // Nothing hurts the visitor while their own stands.
+    if (C.mine) { st.rumble = RUNE.shake; health.ward(RUNE.life); } else jolt(C, C.rune, 1);
+    runeStrike(C, RUNE.hard);
   };
-  const runeStrike = (hard) => {
-    const w = arms.ware(arms.active);
+  const runeStrike = (C, hard) => {
+    const w = C.mine ? arms.ware(arms.active) : null;
     if (!w) return;
     for (let i = 0; i < st.foes.length; i++) {
       const e = st.foes[i];
-      if (e.dead >= 0 || Math.abs(e.y - rune.y) > 4) continue;
-      const dx = e.x - rune.x, dz = e.z - rune.z;
+      if (e.dead >= 0 || Math.abs(e.y - C.rune.y) > 4) continue;
+      const dx = e.x - C.rune.x, dz = e.z - C.rune.z;
       if (Math.hypot(dx, dz) - e.S.r > RUNE.r) continue;
       foeHurt(e, damageOf(w) * hard, dx, dz, 0.4);
     }
   };
-  const runeUpdate = (dt) => {
-    if (!rune.on) return;
-    rune.t += dt;
-    const t = rune.t, life = RUNE.life;
-    if (t >= life) { rune.on = false; rune.disc.visible = rune.glow.visible = false; for (const b of rune.beams) b.n.visible = false; return; }
+  const runeUpdate = (C, dt) => {
+    if (!C.rune.on) return;
+    C.rune.t += dt;
+    const t = C.rune.t, life = RUNE.life;
+    if (t >= life) { C.rune.on = false; C.rune.disc.visible = C.rune.glow.visible = false; for (const b of C.rune.beams) b.n.visible = false; return; }
     // Each pulse strikes again whoever stands in it.
-    while (rune.hit < RUNE.pulses.length && t >= RUNE.pulses[rune.hit]) { rune.hit++; runeStrike(RUNE.pulse); }
+    while (C.rune.hit < RUNE.pulses.length && t >= RUNE.pulses[C.rune.hit]) { C.rune.hit++; runeStrike(C, RUNE.pulse); }
     const up = Math.min(1, t / RUNE.grow), fade = Math.min(1, (life - t) / RUNE.fade), level = up * fade, D = 2 * RUNE.r;
-    for (const [n, size, op] of [[rune.disc, D * (0.6 + 0.4 * BL.math.ease.outQuad(up)), level], [rune.glow, D * (0.62 + 0.42 * BL.math.ease.outQuad(up)), level * (0.55 + 0.25 * Math.sin(t * 7))]]) {
-      n.visible = true; n.position.x = rune.x; n.position.y = rune.y + (n === rune.glow ? 0.07 : 0.05); n.position.z = rune.z;
-      n.rotation.z = rune.spin + t * RUNE.spin; n.scale.x = n.scale.y = size; n.smokeOpacity = op;
+    for (const [n, size, op] of [[C.rune.disc, D * (0.6 + 0.4 * BL.math.ease.outQuad(up)), level], [C.rune.glow, D * (0.62 + 0.42 * BL.math.ease.outQuad(up)), level * (0.55 + 0.25 * Math.sin(t * 7))]]) {
+      n.visible = true; n.position.x = C.rune.x; n.position.y = C.rune.y + (n === C.rune.glow ? 0.07 : 0.05); n.position.z = C.rune.z;
+      n.rotation.z = C.rune.spin + t * RUNE.spin; n.scale.x = n.scale.y = size; n.smokeOpacity = op;
     }
-    for (let i = 0; i < rune.beams.length; i++) {
-      const b = rune.beams[i], n = b.n, k = Math.max(0, Math.min(1, (t - b.delay) / 0.5));
+    for (let i = 0; i < C.rune.beams.length; i++) {
+      const b = C.rune.beams[i], n = b.n, k = Math.max(0, Math.min(1, (t - b.delay) / 0.5));
       n.visible = k > 0;
       if (!n.visible) continue;
       const sway = Math.sin(t * 1.7 + b.phase) * 0.35;
-      n.position.x = b.x + sway; n.position.y = rune.y; n.position.z = b.z;
+      n.position.x = b.x + sway; n.position.y = C.rune.y; n.position.z = b.z;
       n.rotation.y = Math.atan2(st.eyeX - b.x, st.eyeZ - b.z);
       n.scale.x = b.wide * (0.8 + 0.25 * Math.sin(t * 2.3 + b.phase)); n.scale.y = b.tall * BL.math.ease.outQuad(k) * (0.9 + 0.1 * Math.sin(t * 3.1 + b.phase)); n.scale.z = 1;
       n.smokeOpacity = fade * (0.55 + 0.45 * Math.sin(t * 4 + b.phase * 2) ** 2);
     }
     // Fairy dust shooting up from all over it.
-    rune.dust += RUNE.dust * fade * dt;
-    while (rune.dust >= 1) {
-      rune.dust -= 1;
+    C.rune.dust += RUNE.dust * C.dust * fade * dt;
+    while (C.rune.dust >= 1) {
+      C.rune.dust -= 1;
       const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * RUNE.r;
-      env.fx.spawnParticle(RUNE_DUST[(Math.random() * RUNE_DUST.length) | 0], rune.x + Math.cos(a) * d, rune.y + 0.1, rune.z + Math.sin(a) * d, (Math.random() - 0.5) * 0.6, 4 + Math.random() * 7, (Math.random() - 0.5) * 0.6, 0.7 + Math.random() * 0.8, 6, -1.5, -1e3);
+      env.fx.spawnParticle(RUNE_DUST[(Math.random() * RUNE_DUST.length) | 0], C.rune.x + Math.cos(a) * d, C.rune.y + 0.1, C.rune.z + Math.sin(a) * d, (Math.random() - 0.5) * 0.6, 4 + Math.random() * 7, (Math.random() - 0.5) * 0.6, 0.7 + Math.random() * 0.8, 6, -1.5, -1e3);
     }
   };
   // The maul's slam (its fourth strike, and its loadup's): a thick white pulse bursting out from where it lands over
@@ -3617,7 +3658,6 @@
   // struck `hard` times the maul's damage and thrown `throw` m out, the view jolted; its sound (keep-audio.js
   // `pulseBoom`) heard as the slam sets out (`swung`).
   const PULSE = { r: 10, time: 0.7, life: 1.1, hard: 1, throw: 6, fling: 6, rings: 3, every: 0.12, orb: 0.5, quake: 0.7 };
-  const pulse = { on: false, t: 0, x: 0, y: 0, z: 0, count: 0, id: 0, disc: null, orb: null, rings: [] };
   // The top wand's or maul's first strike held drawn up lifts the Ooga off the ground (`LEVITATE`): it rises `rise` m
   // over `in` s, bobbing `bob` m up and down `rate` times a second, its head tipped back `look` to the sky, until it
   // is let go, then settles back down over `out` s. Laid over the
@@ -3626,70 +3666,76 @@
   const LEVITATE = { rise: 0.9, in: 0.7, out: 0.45, bob: 0.12, rate: 0.75, look: 0.7 };
   // How long a weapon's strike must be held down to be a loadup, which holds the Ooga still (`loading`).
   const LOADUP = { after: 0.25 };
-  const lev = { k: 0, t: 0, cave: null, y: 0, head: 0 };
-  const unlevitate = () => {
-    const c = lev.cave;
+  const unlevitate = (C) => {
+    const c = C.lev.cave;
     if (!c) return;
-    c.root.position.y -= lev.y; if (c.parts.head) c.parts.head.rotation.x += lev.head;
-    lev.cave = null; lev.y = lev.head = 0;
+    c.root.position.y -= C.lev.y; if (c.parts.head) c.parts.head.rotation.x += C.lev.head;
+    C.lev.cave = null; C.lev.y = C.lev.head = 0;
   };
-  const levitateUpdate = (dt, me, on) => {
-    lev.k = on ? Math.min(1, lev.k + dt / LEVITATE.in) : Math.max(0, lev.k - dt / LEVITATE.out);
-    lev.t = lev.k > 0 ? lev.t + dt : 0;
-    if (!me || lev.k <= 0) return;
-    const e = lev.k * lev.k * (3 - 2 * lev.k);
-    lev.cave = me; lev.y = LEVITATE.rise * e + LEVITATE.bob * Math.sin(lev.t * LEVITATE.rate * Math.PI * 2) * e; lev.head = LEVITATE.look * e;
-    me.root.position.y += lev.y; if (me.parts.head) me.parts.head.rotation.x -= lev.head;
+  const levitateUpdate = (C, dt, me, on) => {
+    C.lev.k = on ? Math.min(1, C.lev.k + dt / LEVITATE.in) : Math.max(0, C.lev.k - dt / LEVITATE.out);
+    C.lev.t = C.lev.k > 0 ? C.lev.t + dt : 0;
+    if (!me || C.lev.k <= 0) return;
+    const e = C.lev.k * C.lev.k * (3 - 2 * C.lev.k);
+    C.lev.up = LEVITATE.rise * e + LEVITATE.bob * Math.sin(C.lev.t * LEVITATE.rate * Math.PI * 2) * e; C.lev.tip = LEVITATE.look * e;
+    if (C.mine) lift(C, me);
   };
+  const lift = (C, cave) => {
+    C.lev.cave = cave; C.lev.y = C.lev.up; C.lev.head = C.lev.tip;
+    cave.root.position.y += C.lev.y; if (cave.parts.head) cave.parts.head.rotation.x -= C.lev.head;
+  };
+  /** Another player's Ooga lifted by their loadup, once the remote pool has stood it where the room says. */
+  const liftOther = (cave) => { for (let i = 0; i < others.length; i++) if (others[i].cave === cave && others[i].lev.k > 0) lift(others[i], cave); };
   // `red`: the top maul's loadup let go, its coloured waves and disc red; else orange.
-  const pulseStart = (cave, red = false) => {
-    if (!pulse.disc || pulse.disc.parent !== env.root) {
+  const pulseStart = (C, cave, red = false) => {
+    if (!C.pulse.disc || C.pulse.disc.parent !== env.root) {
       const flat = (geometry) => { const n = createNode({ geometry, visible: false, sightHidden: true, rotation: { x: -Math.PI / 2, y: 0, z: 0 } }); addChild(env.root, n); return n; };
-      pulse.disc = flat(KM.pulseDisc(1)); pulse.rings = [];
-      for (let i = 0; i < PULSE.rings + 1; i++) pulse.rings.push(flat(KM.pulseWave(0)));
-      pulse.orb = createNode({ geometry: KM.whiteOrb(), visible: false, sightHidden: true }); addChild(env.root, pulse.orb);
+      C.pulse.disc = flat(KM.pulseDisc(1)); C.pulse.rings = [];
+      for (let i = 0; i < PULSE.rings + 1; i++) C.pulse.rings.push(flat(KM.pulseWave(0)));
+      C.pulse.orb = createNode({ geometry: KM.whiteOrb(), visible: false, sightHidden: true }); addChild(env.root, C.pulse.orb);
     }
     const p = cave.root.position;
-    pulse.on = true; pulse.t = 0; pulse.id++; pulse.x = p.x; pulse.z = p.z; pulse.y = p.y - cave.baseY - (lev.cave === cave ? lev.y : 0);
-    pulse.count = PULSE.rings + 1;
-    pulse.disc.geometry = KM.pulseDisc(red ? 2 : 1);
-    for (let i = 0; i < pulse.rings.length; i++) { pulse.rings[i].geometry = KM.pulseWave(i ? (red ? 3 : 2) : 0); pulse.rings[i].visible = false; }
-    st.quake = SLAM.settle; st.quakeAmp = PULSE.quake;
+    C.pulse.on = true; C.pulse.t = 0; C.pulse.id++; C.pulse.x = p.x; C.pulse.z = p.z; C.pulse.y = p.y - cave.baseY - liftOf(cave);
+    C.pulse.count = PULSE.rings + 1;
+    C.pulse.disc.geometry = KM.pulseDisc(red ? 2 : 1);
+    for (let i = 0; i < C.pulse.rings.length; i++) { C.pulse.rings[i].geometry = KM.pulseWave(i ? (red ? 3 : 2) : 0); C.pulse.rings[i].visible = false; }
+    if (C.mine) jolt(C, p, PULSE.quake);
   };
-  const pulseUpdate = (dt) => {
-    if (!pulse.on) return;
-    pulse.t += dt;
-    const t = pulse.t;
-    if (t >= PULSE.life) { pulse.on = false; pulse.disc.visible = pulse.orb.visible = false; for (const r of pulse.rings) r.visible = false; return; }
+  const pulseUpdate = (C, dt) => {
+    if (!C.pulse.on) return;
+    C.pulse.t += dt;
+    const t = C.pulse.t;
+    if (t >= PULSE.life) { C.pulse.on = false; C.pulse.disc.visible = C.pulse.orb.visible = false; for (const r of C.pulse.rings) r.visible = false; return; }
     const k = Math.min(1, t / PULSE.time), front = PULSE.r * BL.math.ease.outQuad(k), fade = 1 - Math.max(0, (t - PULSE.time * 0.5) / (PULSE.life - PULSE.time * 0.5));
-    const d = pulse.disc;
-    d.visible = true; d.position.x = pulse.x; d.position.y = pulse.y + 0.06; d.position.z = pulse.z; d.scale.x = d.scale.y = 2 * front + 0.5; d.smokeOpacity = 0.8 * fade;
-    for (let i = 0; i < pulse.count; i++) {
-      const r = pulse.rings[i], ki = Math.max(0, Math.min(1, (t - i * PULSE.every) / PULSE.time));
+    const d = C.pulse.disc;
+    d.visible = true; d.position.x = C.pulse.x; d.position.y = C.pulse.y + 0.06; d.position.z = C.pulse.z; d.scale.x = d.scale.y = 2 * front + 0.5; d.smokeOpacity = 0.8 * fade;
+    for (let i = 0; i < C.pulse.count; i++) {
+      const r = C.pulse.rings[i], ki = Math.max(0, Math.min(1, (t - i * PULSE.every) / PULSE.time));
       r.visible = ki > 0; if (!r.visible) continue;
-      r.position.x = pulse.x; r.position.y = pulse.y + 0.08 + i * 0.01; r.position.z = pulse.z;
+      r.position.x = C.pulse.x; r.position.y = C.pulse.y + 0.08 + i * 0.01; r.position.z = C.pulse.z;
       r.scale.x = r.scale.y = 2 * PULSE.r * BL.math.ease.outQuad(ki) + 0.5; r.smokeOpacity = (1 - ki * 0.6) * fade;
     }
     // A white ball swelling out from the Ooga with the front, its whole size, fading as it grows.
-    const o = pulse.orb, os = 2 * Math.max(0.6, front), oy = pulse.y + 1, ox = st.eyeX - pulse.x, oz = st.eyeZ - pulse.z;
-    o.visible = true; o.position.x = pulse.x; o.position.y = oy; o.position.z = pulse.z; o.scale.x = o.scale.y = o.scale.z = os;
+    const o = C.pulse.orb, os = 2 * Math.max(0.6, front), oy = C.pulse.y + 1, ox = st.eyeX - C.pulse.x, oz = st.eyeZ - C.pulse.z;
+    o.visible = true; o.position.x = C.pulse.x; o.position.y = oy; o.position.z = C.pulse.z; o.scale.x = o.scale.y = o.scale.z = os;
     o.rotation.y = Math.atan2(ox, oz); o.rotation.x = -Math.atan2(st.eyeY - oy, Math.hypot(ox, oz)); o.smokeOpacity = PULSE.orb * (1 - k) * (1 - k) * fade;
     // Each enemy the front reaches, struck and thrown out, once.
+    if (!C.mine) return;
     const w = arms.ware(arms.active);
     for (let i = 0; i < st.foes.length; i++) {
       const e = st.foes[i];
-      if (e.dead >= 0 || e.pulsed === pulse.id || Math.abs(e.y - pulse.y) > 5) continue;
-      const dx = e.x - pulse.x, dz = e.z - pulse.z;
+      if (e.dead >= 0 || e.pulsed === C.pulse.id || Math.abs(e.y - C.pulse.y) > 5) continue;
+      const dx = e.x - C.pulse.x, dz = e.z - C.pulse.z;
       if (Math.hypot(dx, dz) - e.S.r > front) continue;
-      e.pulsed = pulse.id;
+      e.pulsed = C.pulse.id;
       if (w) foeHurt(e, damageOf(w) * PULSE.hard, dx, dz, 0.6);
       thrown(e, dx, dz, PULSE.throw, PULSE.fling);
     }
   };
   // While the wand is raised for its rune, sparks drawn in to its tip as they are to the wand's gem.
-  const frostMotes = (dt, cave, k) => {
-    if ((st.spellMote -= dt) > 0) return;
-    st.spellMote = SPELL.motes * (1.6 - k);
+  const frostMotes = (C, dt, cave, k) => {
+    if ((C.spellMote -= dt) > 0) return;
+    C.spellMote = SPELL.motes * (1.6 - k);
     const t = wandTip(cave), a = Math.random() * Math.PI * 2, e = (Math.random() - 0.3) * 1.2, r = SPELL.from * (0.7 + Math.random() * 0.6), life = 0.35 + Math.random() * 0.15;
     const ox = Math.cos(a) * Math.cos(e) * r, oy = Math.sin(e) * r, oz = Math.sin(a) * Math.cos(e) * r;
     env.fx.spawnParticle(BOLT_BITS[(Math.random() * BOLT_BITS.length) | 0], t.x + ox, t.y + oy, t.z + oz, -ox / life, -oy / life, -oz / life, life, 6, 0, -1e3);
@@ -3701,32 +3747,40 @@
     TIP.x = m[12] + m[4] * up; TIP.y = m[13] + m[5] * up; TIP.z = m[14] + m[6] * up;
     return TIP;
   };
+  // The level 3 wand pulls lightning out of the sky and lays its rune on the ground before the Ooga (`runeStart`);
+  // the frost blade's charge is thrust to cast fire along the ground (`rippleStart`).
+  const castCharge = (C, cave, lead) => {
+    const rune = C.id === "wand", p = cave.root.position;
+    C.spellCave = cave; C.spellT = 0; C.spellLead = lead; C.spellMote = 0; C.spellFrost = rune; C.spellRune = rune;
+    if (!heard(C, p)) return;
+    if (rune) env.audio().runeCall(p.x, p.y, p.z); else env.audio().spellCharge(p.x, p.y, p.z);
+  };
+  const castBlast = (C, cave, yaw) => { if (C.id === "wand") runeStart(C, cave, yaw); else rippleStart(C, cave, yaw); if (C.mine) st.flash = SPELL.flashFor; };
   const spell = (cave, phase, lead) => {
     const people = env.crew();
     if (!people || cave !== people.player) return;
-    // The level 3 wand pulls lightning out of the sky and lays its rune on the ground before the Ooga (`runeStart`);
-    // the frost blade's charge is thrust to cast fire along the ground (`rippleStart`).
-    const rune = arms.active === "wand";
-    if (phase === "charge") { st.spellCave = cave; st.spellT = 0; st.spellLead = lead; st.spellMote = 0; st.spellFrost = rune; st.spellRune = rune; const p = cave.root.position; if (rune) env.audio().runeCall(p.x, p.y, p.z); else env.audio().spellCharge(p.x, p.y, p.z); return; }
-    const was = st.spellCave;
-    st.spellCave = null; st.spellT = -1;
-    if (phase === "blast" && was === cave) { if (rune) runeStart(cave); else rippleStart(cave); st.flash = SPELL.flashFor; }
+    const turn = cave.root.rotation.y + (cave.weapon.aiming ? cave.weapon.aimYaw : 0), yaw = Math.atan2(Math.sin(turn), Math.cos(turn));
+    if (phase === "charge") { castCharge(own, cave, lead); tellAttack(cave, "charge", { step: 3, held: lead }); return; }
+    const was = own.spellCave;
+    own.spellCave = null; own.spellT = -1;
+    if (phase === "blast" && was === cave) castBlast(own, cave, yaw);
+    tellAttack(cave, phase, { step: 3, yaw });
   };
   // While the top maul's cast is held drawn up (crew.js `CAST`'s `wind`, `loadCast`), balls of white light are drawn
   // in to the Ooga from round about, as the wand's loadup's circling ones: a fixed pool of `orbs`, each setting out
   // `from` m off at its own height and going `turn` round the Ooga as it flies in to the chest over `life` s, `size` m
   // across and shrinking as it arrives, a new one every `every` s; heard (keep-audio.js `spellHold`) from `heard` s.
   const DRAW_IN = { heard: 0.18, orbs: 18, from: [1.6, 2.6], life: [0.28, 0.42], every: 0.03, chest: 0.62, rise: [-0.35, 0.75], size: 0.26, turn: Math.PI * 1.5 };
-  const drawOrbs = () => {
-    if (!st.lines) {
-      st.lines = [];
+  const drawOrbs = (C) => {
+    if (!C.lines) {
+      C.lines = [];
       for (let i = 0; i < DRAW_IN.orbs; i++) {
         const n = createNode({ geometry: KM.lightOrb(), visible: false, sightHidden: true });
         addChild(env.root, n);
-        st.lines.push({ n, t: 0, life: 1, a: 0, r: 0, y: 0 });
+        C.lines.push({ n, t: 0, life: 1, a: 0, r: 0, y: 0 });
       }
     }
-    return st.lines;
+    return C.lines;
   };
   // And on the maul's head a ball of streaks swirling round it, each on an orbit of its own about a tilted axis, the
   // ball growing to `size` m across over `grow` s of the hold and gone the moment it is let go: crescents of light
@@ -3734,9 +3788,9 @@
   const BALL = { streaks: 14, size: 1, grow: 1.1, start: 0.12, speed: [7, 13] };
   const MAUL_SWOOSH = [3, 0, 7];
   const BQ = BL.math.quat.create();
-  const ballPool = () => {
-    if (!st.ball) {
-      st.ball = [];
+  const ballPool = (C) => {
+    if (!C.ball) {
+      C.ball = [];
       for (let i = 0; i < BALL.streaks; i++) {
         const look = KM.swooshTint(MAUL_SWOOSH[i % 3]);
         const n = createNode({ geometry: look, visible: false, sightHidden: true }); n.quaternion = BL.math.quat.create(); addChild(env.root, n);
@@ -3744,32 +3798,32 @@
         // The orbit's plane: the picture's own turned about a random axis.
         const ax = Math.random() * 2 - 1, ay = Math.random() * 2 - 1, az = Math.random() * 2 - 1, al = Math.hypot(ax, ay, az) || 1, plane = BL.math.quat.create();
         BL.math.quat.fromAxisAngle(plane, ax / al, ay / al, az / al, Math.random() * Math.PI * 2);
-        st.ball.push({ n, back, plane, a: Math.random() * Math.PI * 2, w: (Math.random() < 0.5 ? -1 : 1) * (BALL.speed[0] + Math.random() * (BALL.speed[1] - BALL.speed[0])), r: 0.75 + Math.random() * 0.25 });
+        C.ball.push({ n, back, plane, a: Math.random() * Math.PI * 2, w: (Math.random() < 0.5 ? -1 : 1) * (BALL.speed[0] + Math.random() * (BALL.speed[1] - BALL.speed[0])), r: 0.75 + Math.random() * 0.25 });
       }
     }
-    return st.ball;
+    return C.ball;
   };
   // The wand's draws no ball: tiny white and yellow orbs are pulled down into its tip from above (`MOTES`, `rate` a
   // second, each let go `from` m over it within `spread` of straight up and taking `life` s to arrive) until its rain
   // is over.
   const MOTES = { rate: 45, from: [1.4, 2.8], spread: 0.7, life: [0.35, 0.6] };
   const MOTE_LOOK = [["#ffffff", 0.03], ["#fff6c8", 0.026], ["#ffe14a", 0.03], ["#ffd21a", 0.024]].map(([color, w]) => BL.models.particleGeometry(color, w, 1));
-  const motesUpdate = (dt, me) => {
-    st.moteAt = (st.moteAt || 0) + MOTES.rate * dt;
+  const motesUpdate = (C, dt, me) => {
+    C.moteAt = (C.moteAt || 0) + MOTES.rate * C.dust * dt;
     const t = wandTip(me);
-    while (st.moteAt >= 1) {
-      st.moteAt -= 1;
+    while (C.moteAt >= 1) {
+      C.moteAt -= 1;
       const a = Math.random() * Math.PI * 2, tip = Math.random() * MOTES.spread, r = MOTES.from[0] + Math.random() * (MOTES.from[1] - MOTES.from[0]), life = MOTES.life[0] + Math.random() * (MOTES.life[1] - MOTES.life[0]);
       const ox = Math.cos(a) * Math.sin(tip) * r, oy = Math.cos(tip) * r, oz = Math.sin(a) * Math.sin(tip) * r;
       env.fx.spawnParticle(MOTE_LOOK[(Math.random() * MOTE_LOOK.length) | 0], t.x + ox, t.y + oy, t.z + oz, -ox / life, -oy / life, -oz / life, life, 0, 0, -1e3);
     }
   };
-  const ballUpdate = (dt, wand, maul, me) => {
-    if (wand && (rain.on || st.heldFor < RAIN.at)) motesUpdate(dt, me);
-    if (!maul && !st.ball) return;
-    const list = ballPool(), on = maul && st.heldFor > BALL.start;
+  const ballUpdate = (C, dt, wand, maul, me) => {
+    if (wand && (C.rain.on || C.heldFor < RAIN.at)) motesUpdate(C, dt, me);
+    if (!maul && !C.ball) return;
+    const list = ballPool(C), on = maul && C.heldFor > BALL.start;
     if (!on) { for (let i = 0; i < list.length; i++) list[i].n.visible = false; return; }
-    const t = wandTip(me), k = Math.min(1, (st.heldFor - BALL.start) / BALL.grow), R = BALL.size / 2 * (0.15 + 0.85 * BL.math.ease.outQuad(k));
+    const t = wandTip(me), k = Math.min(1, (C.heldFor - BALL.start) / BALL.grow), R = BALL.size / 2 * (0.15 + 0.85 * BL.math.ease.outQuad(k));
     for (let i = 0; i < list.length; i++) {
       const s = list[i], n = s.n;
       s.a += s.w * dt;
@@ -3780,42 +3834,44 @@
       n.smokeOpacity = s.back.smokeOpacity = Math.min(1, 0.4 + k);
     }
   };
-  const drawInUpdate = (dt) => {
-    const people = env.crew(), me = people && people.player;
+  const drawInUpdate = (C, dt) => {
+    const people = env.crew(), me = C.mine ? people && people.player : C.cave, id = C.id;
     // How long the strike was held when it was let go (`pressLast`): a loadup held `LOAD_FULL` s fires at full power.
-    if (me && me.weapon.meleeHeld) st.pressFor += dt; else if (st.pressFor > 0) { st.pressLast = st.pressFor; st.pressFor = 0; }
+    if (!C.mine) { /* Told as it was let go (`unhold`). */ } else if (me && me.weapon.meleeHeld) C.pressFor += dt; else if (C.pressFor > 0) { C.pressLast = C.pressFor; C.pressFor = 0; }
     // The wand's cast held drawn up, or the top sword's or maul's first strike gone over to the cast (crew.js
     // `loadCast`): the sword's as the wand's, the maul's its own.
-    const cast = !!me && me.weapon.meleeHeld && me.clubSwing === "cast";
-    const wand = cast && (arms.active === "wand" || arms.active === "sword"), maul = cast && arms.active === "axe", holding = wand || maul;
+    const cast = C.mine ? !!me && me.weapon.meleeHeld && me.clubSwing === "cast" : C.hold;
+    const wand = cast && (id === "wand" || id === "sword"), maul = cast && id === "axe", holding = wand || maul;
     // Any weapon's strike held down past a tap is a loadup: the Ooga stands where it is until it is let go (the strike
     // fired) or cut short (`loading`, `cancelLoad`; each scene holds its walking and jumping meanwhile, `holdMove`,
     // but not its jetpack's flight).
-    st.loadup = !!me && !!me.weapon.meleeHeld && me.weapon.meleeHeldTime >= LOADUP.after;
+    C.loadup = C.mine && !!me && !!me.weapon.meleeHeld && me.weapon.meleeHeldTime >= LOADUP.after;
     // The wand's held that long rains fire from the sky until it is let go (`RAIN`).
-    if (wand && !rain.on && st.heldFor + dt >= RAIN.at && st.heldFor < RAIN.at) rainStart(me);
+    if (wand && !C.rain.on && C.heldFor + dt >= RAIN.at && C.heldFor < RAIN.at) rainStart(C, me);
     // Let go after `LOAD_FULL` s, its star comes down (`STAR`); sooner, it is over.
-    if (!holding && rain.on && !rain.fired) {
-      if (st.pressLast >= LOAD_FULL) { rain.fired = true; rain.star = 0; rain.next = 0; rain.end = rain.t + STAR.count * STAR.every + STAR.after; }
-      else rainStop();
+    if (!holding && C.rain.on && !C.rain.fired) {
+      if (C.pressLast >= LOAD_FULL) { C.rain.fired = true; C.rain.star = 0; C.rain.next = 0; C.rain.end = C.rain.t + STAR.count * STAR.every + STAR.after; }
+      else rainStop(C);
     }
-    levitateUpdate(dt, me, holding && purse.level(arms.active) >= LEVELS.max);
+    levitateUpdate(C, dt, me, holding && C.level >= LEVELS.max);
     // The top maul's held lays the wand's loadup on the ground under the Ooga too (the rune, its fence of short beams,
     // the orbs rising round the Ooga, the dust; `rainAura`), without the wand's rain of fire or its sound, from the
     // same moment the wand's comes (`RAIN.at`) until it is let go.
-    const maulLoad = maul && st.heldFor + dt >= RAIN.at;
-    if (maulLoad && !rain.on && !st.maulAura) { st.maulAura = true; rainAura.start(me); }
-    else if (!maulLoad && st.maulAura) { st.maulAura = false; if (!rain.on) rainAura.stop(); }
-    ballUpdate(dt, wand, maul, me);
-    if (!holding && st.heldFor > 0) st.heldLast = st.heldFor;
-    st.heldFor = holding ? st.heldFor + dt : 0;
+    const maulLoad = maul && C.heldFor + dt >= RAIN.at;
+    if (maulLoad && !C.rain.on && !C.maulAura) { C.maulAura = true; C.rainAura.start(me); }
+    else if (!maulLoad && C.maulAura) { C.maulAura = false; if (!C.rain.on) C.rainAura.stop(); }
+    ballUpdate(C, dt, wand, maul, me);
+    if (!holding && C.heldFor > 0) C.heldLast = C.heldFor;
+    C.heldFor = holding ? C.heldFor + dt : 0;
+    // Told to the other players once it is past a tap, and as it is let go, with how long it was held.
+    if (C.mine && me && C.told !== (C.heldFor >= DRAW_IN.heard)) { C.told = !C.told; tellAttack(me, C.told ? "hold" : "unhold", { held: C.told ? 0 : Math.min(30, C.pressLast) }); }
     // The maul's held past a tap is heard (`spellHold`) until it is let go.
-    if (maul && st.heldFor >= DRAW_IN.heard && !st.holdHeard) { st.holdHeard = true; const p = me.root.position; env.audio().spellHold(p.x, p.y, p.z); }
-    else if (!maul && st.holdHeard) { st.holdHeard = false; env.audio().spellHoldStop(); }
-    if (!maul && !st.lines) return;
-    const list = drawOrbs();
-    if (maul && (st.lineAt -= dt) <= 0) {
-      st.lineAt = DRAW_IN.every;
+    if (maul && C.heldFor >= DRAW_IN.heard && !C.holdHeard) { C.holdHeard = true; const p = me.root.position; if (take(C, "holding", p)) env.audio().spellHold(p.x, p.y, p.z, C.mine ? undefined : 0); }
+    else if (!maul && C.holdHeard) { C.holdHeard = false; if (C.holding) { C.holding = false; env.audio().spellHoldStop(); } }
+    if (!maul && !C.lines) return;
+    const list = drawOrbs(C);
+    if (maul && (C.lineAt -= dt) <= 0) {
+      C.lineAt = DRAW_IN.every;
       for (let i = 0; i < list.length; i++) {
         const l = list[i];
         if (l.t > 0) continue;
@@ -3844,37 +3900,37 @@
   // The frost blade's beam is a thin bolt of white lightning from its tip into the sky (keep-models.js
   // `lightning`), its path flickering between its variants every `flicker` s.
   const SKY_BOLT = { flicker: 0.055, wide: [0.6, 0.9] };
-  const skyBeamUpdate = (dt, cave, k) => {
-    if (!st.sky) {
-      st.sky = [0, 1].map(() => { const n = createNode({ geometry: KM.whiteBeam(), visible: false, sightHidden: true }); addChild(env.root, n); return n; });
-      st.skyLevel = 0;
-      st.skyBolt = createNode({ geometry: KM.lightning(0), visible: false, sightHidden: true }); addChild(env.root, st.skyBolt); st.skyFlick = 0;
+  const skyBeamUpdate = (C, dt, cave, k) => {
+    if (!C.sky) {
+      C.sky = [0, 1].map(() => { const n = createNode({ geometry: KM.whiteBeam(), visible: false, sightHidden: true }); addChild(env.root, n); return n; });
+      C.skyLevel = 0;
+      C.skyBolt = createNode({ geometry: KM.lightning(0), visible: false, sightHidden: true }); addChild(env.root, C.skyBolt); C.skyFlick = 0;
     }
-    if (st.spellFrost) {
-      st.sky[0].visible = st.sky[1].visible = false;
-      const raised = !!cave && st.spellT >= 0 && st.spellT < st.spellLead, b = st.skyBolt;
-      st.skyLevel = raised ? Math.min(1, st.spellT / SKY_BEAM.grow) : Math.max(0, st.skyLevel - dt / SKY_BEAM.gone);
-      b.visible = st.skyLevel > 0 && !!cave;
+    if (C.spellFrost) {
+      C.sky[0].visible = C.sky[1].visible = false;
+      const raised = !!cave && C.spellT >= 0 && C.spellT < C.spellLead, b = C.skyBolt;
+      C.skyLevel = raised ? Math.min(1, C.spellT / SKY_BEAM.grow) : Math.max(0, C.skyLevel - dt / SKY_BEAM.gone);
+      b.visible = C.skyLevel > 0 && !!cave;
       if (!b.visible) return;
-      if ((st.skyFlick -= dt) <= 0) { st.skyFlick = SKY_BOLT.flicker; b.geometry = KM.lightning((Math.random() * LIGHTNING.variants) | 0); b.rotation.y = Math.random() * Math.PI * 2; }
+      if ((C.skyFlick -= dt) <= 0) { C.skyFlick = SKY_BOLT.flicker; b.geometry = KM.lightning((Math.random() * LIGHTNING.variants) | 0); b.rotation.y = Math.random() * Math.PI * 2; }
       const t = wandTip(cave), w = SKY_BOLT.wide[0] + Math.random() * (SKY_BOLT.wide[1] - SKY_BOLT.wide[0]);
       b.position.x = t.x; b.position.y = t.y; b.position.z = t.z;
-      b.scale.x = b.scale.z = w * (0.6 + 0.4 * k); b.scale.y = BL.math.ease.outQuad(st.skyLevel);
+      b.scale.x = b.scale.z = w * (0.6 + 0.4 * k); b.scale.y = BL.math.ease.outQuad(C.skyLevel);
       return;
     }
-    if (st.skyBolt) st.skyBolt.visible = false;
-    const raised = !!cave && st.spellT >= 0 && st.spellT < st.spellLead;
-    st.skyLevel = raised ? Math.min(1, st.spellT / SKY_BEAM.grow) : Math.max(0, st.skyLevel - dt / SKY_BEAM.gone);
-    const on = st.skyLevel > 0 && !!cave;
-    st.sky[0].visible = st.sky[1].visible = on;
+    if (C.skyBolt) C.skyBolt.visible = false;
+    const raised = !!cave && C.spellT >= 0 && C.spellT < C.spellLead;
+    C.skyLevel = raised ? Math.min(1, C.spellT / SKY_BEAM.grow) : Math.max(0, C.skyLevel - dt / SKY_BEAM.gone);
+    const on = C.skyLevel > 0 && !!cave;
+    C.sky[0].visible = C.sky[1].visible = on;
     if (!on) return;
-    const t = wandTip(cave), reach = BL.math.ease.outQuad(st.skyLevel), flicker = 0.9 + 0.1 * Math.sin(st.spellT * 41);
+    const t = wandTip(cave), reach = BL.math.ease.outQuad(C.skyLevel), flicker = 0.9 + 0.1 * Math.sin(C.spellT * 41);
     for (let i = 0; i < 2; i++) {
-      const n = st.sky[i];
+      const n = C.sky[i];
       n.position.x = t.x; n.position.y = t.y; n.position.z = t.z;
-      n.rotation.y = st.spellT * SKY_BEAM.spin + i * Math.PI / 2;
+      n.rotation.y = C.spellT * SKY_BEAM.spin + i * Math.PI / 2;
       n.scale.x = SKY_BEAM.wide * (0.5 + 0.5 * k) * flicker; n.scale.y = SKY_BEAM.tall * reach; n.scale.z = 1;
-      n.smokeOpacity = st.skyLevel;
+      n.smokeOpacity = C.skyLevel;
     }
   };
   // The ball of fire a charge gathers at the tip (the wand's gem, the frost blade's point): three of the swirling
@@ -3882,16 +3938,16 @@
   // flames swirl, the last a hot glow laid over them; it grows from a spark to `SWIRL.size` m across as the charge
   // builds, breathing as it does.
   const SWIRL = { size: 1.25, spin: [2.2, -3.1, 1.4], scale: [1, 0.86, 0.6], opacity: [1, 0.65, 0.4] };
-  const swirlUpdate = (cave, k) => {
-    if (!st.swirl) st.swirl = [0, 1, 2].map((i) => { const n = createNode({ geometry: KM.fireSwirl(i), visible: false, sightHidden: true }); addChild(env.root, n); return n; });
+  const swirlUpdate = (C, cave, k) => {
+    if (!C.swirl) C.swirl = [0, 1, 2].map((i) => { const n = createNode({ geometry: KM.fireSwirl(i), visible: false, sightHidden: true }); addChild(env.root, n); return n; });
     // The wand's raise pulls the lightning down alone, with no fire gathering.
-    const on = !!st.spellCave && !!cave && !st.spellRune && !st.spellFrost;
-    for (let i = 0; i < 3; i++) st.swirl[i].visible = on;
+    const on = !!C.spellCave && !!cave && !C.spellRune && !C.spellFrost;
+    for (let i = 0; i < 3; i++) C.swirl[i].visible = on;
     if (!on) return;
-    const t = wandTip(cave), T = st.spellT, grow = BL.math.ease.outQuad(Math.min(1, k)), s = SWIRL.size * (0.12 + 0.88 * grow) * (1 + 0.06 * Math.sin(T * 9) + 0.03 * Math.sin(T * 23));
+    const t = wandTip(cave), T = C.spellT, grow = BL.math.ease.outQuad(Math.min(1, k)), s = SWIRL.size * (0.12 + 0.88 * grow) * (1 + 0.06 * Math.sin(T * 9) + 0.03 * Math.sin(T * 23));
     const dx = st.eyeX - t.x, dy = st.eyeY - t.y, dz = st.eyeZ - t.z, yaw = Math.atan2(dx, dz), pitch = -Math.atan2(dy, Math.hypot(dx, dz));
     for (let i = 0; i < 3; i++) {
-      const n = st.swirl[i], size = s * SWIRL.scale[i];
+      const n = C.swirl[i], size = s * SWIRL.scale[i];
       n.position.x = t.x; n.position.y = t.y; n.position.z = t.z;
       n.rotation.y = yaw; n.rotation.x = pitch; n.rotation.z = T * SWIRL.spin[i];
       // The middle one mirrored, so its flames turn against the first's.
@@ -3899,34 +3955,96 @@
       n.smokeOpacity = SWIRL.opacity[i] * Math.min(1, T * 6);
     }
   };
-  const spellUpdate = (dt, elapsed) => {
-    drawInUpdate(dt);
-    rippleUpdate(dt, elapsed);
-    lightningUpdate(dt);
-    runeUpdate(dt);
-    pulseUpdate(dt);
-    rainUpdate(dt);
-    const cave = st.spellCave;
-    if (st.flash > 0) st.flash = Math.max(0, st.flash - dt);
-    if (cave && st.spellT >= 0) {
-      st.spellT += dt;
-      if (st.spellT > st.spellLead + SPELL.late) { st.spellCave = null; st.spellT = -1; }
+  const spellUpdate = (C, dt, elapsed) => {
+    drawInUpdate(C, dt);
+    rippleUpdate(C, dt, elapsed);
+    lightningUpdate(C, dt);
+    runeUpdate(C, dt);
+    pulseUpdate(C, dt);
+    rainUpdate(C, dt);
+    const cave = C.spellCave;
+    if (C.mine && st.flash > 0) st.flash = Math.max(0, st.flash - dt);
+    if (cave && C.spellT >= 0) {
+      C.spellT += dt;
+      if (C.spellT > C.spellLead + SPELL.late) { C.spellCave = null; C.spellT = -1; }
     }
-    const k = st.spellT >= 0 ? Math.min(1, st.spellT / st.spellLead) : 0;
+    const k = C.spellT >= 0 ? Math.min(1, C.spellT / C.spellLead) : 0;
     // The wand's rain held: the land half as dark as under the charge (`dark`) for its first `darkFor` s, eased in over `darkIn` s and lifting as it does.
-    st.dark = st.spellT >= 0 ? SPELL.dark * k * k : rain.on && rain.t < RAIN.darkFor ? Math.min(RAIN.dark, st.dark + dt * RAIN.dark / RAIN.darkIn) : Math.max(0, st.dark - dt * SPELL.dark / SPELL.lift);
-    skyBeamUpdate(dt, cave, k);
-    swirlUpdate(cave, k);
-    if (st.spellCave && st.spellFrost) { frostMotes(dt, cave, k); return; }
-    const o = st.swirl[0];
+    if (C.mine) st.dark = C.spellT >= 0 ? SPELL.dark * k * k : C.rain.on && C.rain.t < RAIN.darkFor ? Math.min(RAIN.dark, st.dark + dt * RAIN.dark / RAIN.darkIn) : Math.max(0, st.dark - dt * SPELL.dark / SPELL.lift);
+    skyBeamUpdate(C, dt, cave, k);
+    swirlUpdate(C, cave, k);
+    if (C.spellCave && C.spellFrost) { frostMotes(C, dt, cave, k); return; }
+    const o = C.swirl[0];
     if (!o.visible) return;
     const t = wandTip(cave);
     // Sparks drawn in to the gem from round about, quicker as the charge builds.
-    if ((st.spellMote -= dt) <= 0) {
-      st.spellMote = SPELL.motes * (1.6 - k);
+    if ((C.spellMote -= dt) <= 0) {
+      C.spellMote = SPELL.motes * (1.6 - k);
       const a = Math.random() * Math.PI * 2, e = (Math.random() - 0.3) * 1.2, r = SPELL.from * (0.7 + Math.random() * 0.6), life = 0.35 + Math.random() * 0.15;
       const ox = Math.cos(a) * Math.cos(e) * r, oy = Math.sin(e) * r, oz = Math.sin(a) * Math.cos(e) * r;
       env.fx.spawnParticle(BOLT_BITS[(Math.random() * BOLT_BITS.length) | 0], t.x + ox, t.y + oy, t.z + oz, -ox / life, -oy / life, -oz / life, life, 6, 0, -1e3);
+    }
+  };
+  // Whoever casts: the visitor (`own`), and up to `CASTERS.others` other players at once, each with the whole of its
+  // spells' state, so two casting together never take each other's. Another player's (`mine` false) is fed by what their
+  // page tells (`echoAttack`) and plays for the look and the sound alone: nothing struck, held, warded or darkened, the
+  // view shaken only near, and their dust thinner (`dust`), since all of it comes out of the same particles. One is free
+  // for another player `CASTERS.quiet` s after it last heard from its own, when the last of its effects is over.
+  const CASTERS = { others: 3, quiet: 6, hold: 60, dust: 0.4, near: 20, ear: 60 };
+  const casterOf = (mine) => ({
+    mine, cave: null, dust: mine ? 1 : CASTERS.dust, quiet: 0, hold: false, told: false, sounding: false, holding: false, wields: null, lv: 1,
+    get id() { return mine ? arms.active : this.wields; }, get level() { return mine ? purse.level(arms.active) : this.lv; },
+    rainAura: rainAuraOf(mine ? 1 : CASTERS.dust),
+    // `fired`: let go after `LOAD_FULL` s, bringing down its star (`STAR`), over `STAR.after` s after the last.
+    rain: { on: false, t: 0, next: 0, cave: null, fired: false, star: -1, end: 0 },
+    ripple: { on: false, t: 0, x: 0, z: 0, fx: 0, fz: 0, feet: 0, at: 0, id: 0, step: 0, burst: -1 }, flames: [], fireBeams: [], strikes: [],
+    rune: { on: false, t: 0, x: 0, y: 0, z: 0, hit: 0, dust: 0, disc: null, glow: null, beams: [] },
+    pulse: { on: false, t: 0, x: 0, y: 0, z: 0, count: 0, id: 0, disc: null, orb: null, rings: [] },
+    lev: { k: 0, t: 0, cave: null, y: 0, head: 0, up: 0, tip: 0 },
+    spellCave: null, spellT: -1, spellLead: 2, spellMote: 0, spellFrost: false, spellRune: false, lines: null, lineAt: 0, heldFor: 0, pressFor: 0, pressLast: 0,
+    holdHeard: false, heldLast: 0, sky: null, skyLevel: 0, skyBolt: null, skyFlick: 0, ball: null, swirl: null, moteAt: 0, maulAura: false, loadup: false
+  });
+  const own = casterOf(true), others = [];
+  // How far off the ground `cave` is lifted just now by a loadup of its own.
+  const liftOf = (cave) => {
+    if (own.lev.cave === cave) return own.lev.y;
+    for (let i = 0; i < others.length; i++) if (others[i].lev.cave === cave) return others[i].lev.y;
+    return 0;
+  };
+  // How far the visitor is from `p`.
+  const farOf = (p) => { const people = env.crew(), me = people && people.player; return me ? Math.hypot(me.root.position.x - p.x, me.root.position.z - p.z) : Infinity; };
+  const heard = (C, p) => C.mine || farOf(p) < CASTERS.ear;
+  // The held rain's recording (`sounding`) and the maul's hold's (`holding`) each play once at a time: the visitor's own
+  // takes it from whoever has it, another player's only when it is free and they are near. Whether `C` has it now.
+  const take = (C, what, p) => {
+    if (!C.mine) { if (own[what] || !heard(C, p)) return false; for (let i = 0; i < others.length; i++) if (others[i][what]) return false; }
+    else for (let i = 0; i < others.length; i++) others[i][what] = false;
+    return C[what] = true;
+  };
+  const jolt = (C, p, amp) => {
+    if (C.mine) { st.quake = SLAM.settle; st.quakeAmp = amp; return; }
+    const far = farOf(p);
+    if (far < CASTERS.near) { st.quakeAmp = Math.max(st.quake > 0 ? st.quakeAmp : 0, Math.max(0.2, 0.5 - far / 40) * amp); st.quake = Math.max(st.quake, SLAM.settle * 0.5); }
+  };
+  /** The caster for another player's Ooga, with weapon `id` at level `lv`; null with all of them busy. */
+  const casterFor = (cave, id, lv) => {
+    let C = null;
+    for (let i = 0; i < others.length; i++) if (others[i].cave === cave) { C = others[i]; break; }
+    if (!C) for (let i = 0; i < others.length; i++) if (!others[i].cave) { C = others[i]; break; }
+    if (!C && others.length < CASTERS.others) others.push(C = casterOf(false));
+    if (C) { C.cave = cave; C.wields = id; C.lv = lv; C.quiet = 0; }
+    return C;
+  };
+  const castersUpdate = (dt, elapsed) => {
+    spellUpdate(own, dt, elapsed);
+    for (let i = 0; i < others.length; i++) {
+      const C = others[i];
+      if (!C.cave) continue;
+      // Gone, out of sight or held on past all reason (its letting go never heard): let go of for them, for nothing.
+      if (C.hold && (C.heldFor > CASTERS.hold || !C.cave.keepArm || !C.cave.root.parent || C.cave.root.visible === false)) { C.hold = false; C.pressLast = 0; }
+      spellUpdate(C, dt, elapsed);
+      if (C.hold) C.quiet = 0;
+      else if ((C.quiet += dt) > CASTERS.quiet) C.cave = null;
     }
   };
   // The land's light taken down while the charge builds (and up for the pulse's flash): put on once the scene has set
@@ -3961,7 +4079,8 @@
     }
   };
   const undarken = (R) => {
-    unlevitate();
+    unlevitate(own);
+    for (let i = 0; i < others.length; i++) unlevitate(others[i]);
     if (!DARK.on) return;
     let j = 0;
     for (let i = 0; i < DARK.arrays.length; i++) { const a = R[DARK.arrays[i]]; if (!a) continue; for (let c = 0; c < 3; c++) a[c] = DARK.saved[j++]; }
@@ -3979,21 +4098,33 @@
   // the sound alone: no enemy hurt, no experience, the view shaken only a little. `wield` stands for their weapon while
   // its effects are worked out (`fxOf`, `activeId`), so they burst in its own fire or white. Their cuts go through the
   // blows' queue, marked `echo`, which `blowLands` lands as swooshes and slams with no harm; their casts throw the ball
-  // the way their page aimed it, `echo` too, which bursts where it meets something and harms nothing. The rest of
-  // their spells (the charge, the rain, the rune, the ripple, the lightning) are not played here yet.
+  // the way their page aimed it, `echo` too, which bursts where it meets something and harms nothing. Their spells
+  // run on a caster of their own (`casterFor`): a strike held drawn up from `hold` to `unhold` (`held`, how long it was:
+  // past `LOAD_FULL` its star comes down), and the fourth step's `charge` (`held`, its lead) to its `blast` or `cancel`.
   const echoAttack = (cave, m) => {
-    if (!cave || !m.w) return;
+    if (!cave || !m.w || cave.root.visible === false) return;
     const lv = m.lv || 1, skin = skinAt(m.w, lv);
+    if (m.k === "hold" || m.k === "unhold" || m.k === "charge" || m.k === "blast" || m.k === "cancel") {
+      const C = casterFor(cave, m.w, lv);
+      if (!C) return;
+      if (m.k === "hold") { C.hold = true; C.heldFor = DRAW_IN.heard; C.pressLast = 0; }
+      else if (m.k === "unhold") { C.hold = false; C.pressLast = m.held; }
+      else if (m.k === "charge") castCharge(C, cave, m.held || 0.82);
+      else { C.spellCave = null; C.spellT = -1; if (m.k === "blast") castBlast(C, cave, m.yaw); }
+      return;
+    }
     const wv = { id: m.w, skin, lv }, p = cave.root.position;
     if (m.k === "cut") {
       const cut = CUTS[Math.max(0, Math.min(CUTS.length - 1, m.step))];
       if (m.w === "axe") env.audio().maul(p.x, p.y + 1, p.z);
       else if (!cut.slam) env.audio().sword(p.x, p.y + 1, p.z);
-      else { beamOn(cave); if (m.w === "axe") env.audio().pulseBoom(p.x, p.y, p.z, MAUL_BOOM); }
+      // The slam's orb, the only one, never taken from one under way; the maul's boom within earshot.
+      if (cut.slam && !st.beamCave) beamOn(cave);
+      if (cut.slam && m.w === "axe" && farOf(p) < CASTERS.ear) env.audio().pulseBoom(p.x, p.y, p.z, MAUL_BOOM);
       for (let i = 0; i < st.blows.length; i++) {
         const b = st.blows[i];
         if (b.t > 0) continue;
-        b.cut = cut; b.t = cut.after; b.charge = m.charge; b.cave = cave; b.echo = wv; b.loaded = false;
+        b.cut = cut; b.t = cut.after; b.charge = m.charge; b.cave = cave; b.echo = wv; b.loaded = m.held > 0;
         if (cut.lead && !swooshless(wv.id, wv.lv)) { wield = wv; swooshOut(cave, cut, env.crew().meleeReach(cave) + 0.45 + cut.reach + SWOOSH.reach + (REACH_PLUS[m.w] || 0)); wield = null; }
         return;
       }
@@ -4022,8 +4153,8 @@
   };
   // This visitor's own attack, told to the land for the other players to see (`echoAttack` on their pages).
   const tellAttack = (cave, k, fields) => {
-    const p = cave.root.position, id = arms.active;
-    BL.keepLink.send("atk", { k, x: p.x, y: p.y - cave.baseY, z: p.z, yaw: cave.root.rotation.y, w: id, lv: id ? purse.level(id) : 1, ...fields });
+    const p = cave.root.position, id = arms.active, turn = cave.root.rotation.y;
+    BL.keepLink.send("atk", { k, x: p.x, y: p.y - cave.baseY - liftOf(cave), z: p.z, yaw: Math.atan2(Math.sin(turn), Math.cos(turn)), w: id, lv: id ? purse.level(id) : 1, ...fields });
   };
   const swung = (cave, charge, step) => {
     if (charge < 0 || !arms.active) return;
@@ -4045,7 +4176,7 @@
       b.cut = step === undefined ? BLOW : CUTS[step]; b.t = b.cut.after; b.charge = charge; b.cave = cave; b.echo = null;
       // The top maul's loadup let go as its slam (crew.js `loadSlammed`): its pulse red.
       b.loaded = step !== undefined && cave.weapon.loadSlammed;
-      if (step !== undefined) tellAttack(cave, "cut", { step, charge });
+      if (step !== undefined) tellAttack(cave, "cut", { step, charge, held: b.loaded ? 1 : 0 });
       // A spinning cut's swoosh sets out with the spin, not as the blow lands.
       if (b.cut.lead && !swooshless(arms.active, purse.level(arms.active))) swooshOut(cave, b.cut, env.crew().meleeReach(cave) + 0.45 + b.cut.reach + SWOOSH.reach + (REACH_PLUS[arms.active] || 0));
       return;
@@ -4063,7 +4194,7 @@
       const reach = people.meleeReach(cave) + 0.45 + cut.reach + (cut === BLOW ? 0 : SWOOSH.reach) + (REACH_PLUS[wv.id] || 0);
       if (cut !== BLOW && !cut.lead && wv.id === "wand") wandSwoosh(cave, cut === CUTS[1] ? 2 : 1);
       else if (cut !== BLOW && !cut.lead && !swooshless(wv.id, wv.lv)) swooshOut(cave, cut, reach);
-      if (cut.slam) slamDown(cave, { cut, charge: b.charge, echo: true });
+      if (cut.slam) slamDown(cave, { cut, charge: b.charge, echo: true, loaded: b.loaded });
       wield = null;
       return;
     }
@@ -4344,7 +4475,7 @@
     bladeUpdate(dt, elapsed);
     boltUpdate(dt);
     shotsUpdate(dt);
-    spellUpdate(dt, elapsed);
+    castersUpdate(dt, elapsed);
     slamUpdate(dt);
     beamUpdate(dt);
     pulsesUpdate(dt);
@@ -4976,14 +5107,14 @@
   // letting it go.
   const cancelLoad = () => {
     const people = env.crew(), me = people && people.player;
-    if (!st.loadup || !me) return false;
-    st.loadup = false;
+    if (!own.loadup || !me) return false;
+    own.loadup = false;
     // Never let go: no pulse, rain or ball for having been drawn up.
-    st.heldFor = 0;
+    own.heldFor = 0;
     people.releaseSwing(me, true);
     return true;
   };
-  return { add, update, swung, cast, spell, land: landEvent, darken, undarken, drawFlights, levelBeams, get loading() { return !!st.loadup; }, cancelLoad, get strikes() { return strikes; }, get bolts() { return st.bolts; }, get rain() { return rain; },
+  return { add, update, swung, cast, spell, land: landEvent, darken, undarken, drawFlights, levelBeams, burnOther, liftOther, get loading() { return own.loadup; }, cancelLoad, get strikes() { return own.strikes; }, get bolts() { return st.bolts; }, get rain() { return own.rain; },
     // The ground shaken from outside (the volcano), `amp` of a slam's; and a blow from something that is no enemy
     // (`k`: `{ S: { blow, name } }`), with everything a blow does.
     echo: echoAttack,
@@ -10300,7 +10431,7 @@
       pilot.navigate({ position: { x: at.x, y: at.y || 0, z: at.z }, yaw: at.yaw - Math.PI, pitch: at.pitch ?? 0.2, dist: at.dist ?? 5.5 });
     }
     unsubscribeAccount = BL.net.subscribe(accountChanged);
-    remotes = BL.remotePlayers.create({ root, crew: people, fx, visible: (rec) => yardZone(rec.zone), posed: (cave, feet, rec, dt) => { seatRemote(cave, rec); remoteArms.pose(cave, rec, dt, people); } });
+    remotes = BL.remotePlayers.create({ root, crew: people, fx, visible: (rec) => yardZone(rec.zone), posed: (cave, feet, rec, dt) => { seatRemote(cave, rec); remoteArms.pose(cave, rec, dt, people); if (scene) { scene.foes.burnOther(cave, dt); scene.foes.liftOther(cave); } } });
     // Another player's attack: their Ooga swings it, and its effects play here for the look alone.
     BL.keepLink.onSea = seaEvent;
     BL.keepLink.onLand = (e) => { if (scene && scene.foes) scene.foes.land(e); };
