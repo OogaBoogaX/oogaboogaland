@@ -5867,6 +5867,11 @@ void main() {
             mesh.frostSkin = frostSkin;
             mesh.frostLayers = layers;
           }
+          // Independently lit fixtures keep their own colours in the volcanic gallery.
+          if (mesh.firelight && mesh.skipFirelight !== !!g.skipFirelight) {
+            mesh.skipFirelight = !!g.skipFirelight;
+            gl.uniform1f(mesh.u.uFirelight, mesh.skipFirelight ? 0 : mesh.firelight);
+          }
           const polishedStone = !!g.polishedStone;
           if (polishedStone !== mesh.polishedStone) {
             gl.uniform1i(mesh.u.uPolishedStone, polishedStone ? 1 : 0);
@@ -6124,6 +6129,7 @@ void main() {
         gl.uniform4fv(mp.u.uSpotLight, spotUniform(spotLight));
         gl.uniform3fv(mp.u.uFog, fog);
         gl.uniform2f(mp.u.uFogRange, fogNear, fogFar);
+        mp.firelight = 0;
         gl.uniform1f(mp.u.uFirelight, 0);
         gl.uniform4f(mp.u.uBlacklight, blacklight ? blacklight[0] : 0, blacklight ? blacklight[1] : 0, blacklight ? blacklight[2] : 0, blacklight ? blacklight[3] : 0);
       }
@@ -7194,7 +7200,9 @@ void main() {
         gl.uniform4fv(mp.u.uSpotLight, spotUniform(spotLight));
         gl.uniform3fv(mp.u.uFog, fogColor);
         gl.uniform2f(mp.u.uFogRange, fogA, fogB);
-        gl.uniform1f(mp.u.uFirelight, opts.firelight || 0);
+        mp.firelight = opts.firelight || 0;
+        mp.skipFirelight = false;
+        gl.uniform1f(mp.u.uFirelight, mp.firelight);
         if (opts.summitZ) gl.uniform1f(mp.u.uSummitZ, opts.summitZ);
         gl.uniform4f(mp.u.uBlacklight, blacklight ? blacklight[0] : 0, blacklight ? blacklight[1] : 0, blacklight ? blacklight[2] : 0, blacklight ? blacklight[3] : 0);
         // With no matrix running these resolve to the same constants — its readers stay unreachable behind

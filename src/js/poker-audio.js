@@ -54,6 +54,28 @@
   // level, attack]`, all well under the chips' level, so they sit low under the music.
   const GAME_CUES = Object.freeze({ wood: [1050, 1, 0, 0.055, 0.34, 0.002], rattle: [3400, 3, 0.07, 0.025, 0.2, 0.002], drop: [2600, 2, 0.05, 0.03, 0.28, 0.002], dice: [1500, 2, 0.04, 0.04, 0.28, 0.002],
     gate: [1350,5,.095,.072,.12,.004], snap: [4800,2,.038,.029,.26,.002] });
+  // Cabinet voices. Root in Hz, stops in semitones, attack glide, decay,
+  // percussion band and taps. The win phrase resolves the cabinet's own motif.
+  const SLOT_SCORES={
+    moon:[330,[0,7,12],.46,.21,1400,1],
+    exit:[262,[0,7,5,4,0],1.02,.15,3100,2],
+    obituary:[392,[0,5,2,7],.97,.13,1950,3],
+    ban:[196,[7,3,0],1.6,.09,900,1],
+    stable:[440,[1,-1,0],1.08,.16,3800,2],
+    trust:[294,[0,4,7,11],.98,.11,2850,3],
+    rug:[247,[0,1,5,4,7],1.18,.18,1200,2],
+    dev:[523,[7,4,0,-5],1,.076,4400,2],
+    farm:[294,[0,2,4,7,9],.79,.17,2300,1],
+    steak:[349,[0,4,7],1.12,.12,5300,4],
+    vote:[415,[0,0,7,5],1.04,.085,2700,1],
+    hq:[220,[7,0,7,0,12],1.32,.079,2550,4],
+    gas:[147,[0,5,10],.53,.22,710,3],
+    toll:[370,[7,4,7,4,12],1,.14,3300,1],
+    boil:[494,[0,3,8],.67,.2,4800,3],
+    quantum:[311,[0,11,2,9],1.47,.16,2150,2],
+    bubble:[587,[0,4,9],.36,.098,3600,1],
+    deep:[196,[12,7,4,2,0],1.03,.235,810,2]
+  };
   // Which pool each cue plays on.
   const CUE_KINDS = Object.freeze({ origin:"sine", song:"sine", creak:"sine", gate:"noise", snap:"noise", motor:"sine", arrival:"sine",
     wood: "noise", chip: "noise", seal: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise" });
@@ -198,7 +220,7 @@
         source.start(start, start - at);
       }
     }
-    const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], seaSines = [], bed = {};
+    const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], seaSines = [], slotTones = [], slotClicks = [], bed = {};
     let quietRoom = false, hearthWait = 0;
     let wingBuffer=null,flutter=null,nextFlutter=0;
     const stopFlutter=()=>{
@@ -432,6 +454,16 @@
         const pan = panner(i < ROOM_TONES ? room : ocean), gate = gain(1,pan), g = gain(0,gate), f = filter("lowpass", 4000, 0.7, g);
         (i < ROOM_TONES ? roomSines : seaSines).push({ osc: osc("sine", 220, f), filter: f, gain: g, pan, gate, bell: false, until: 0, x: 0, y: 0, z: 0, side: 0 });
       }
+      // Reserve the first pair for the seated listener. Nearby spectators
+      // hear at most two more machines together, independent of the sea voices.
+      for(let i=0;i<3;i++){
+        for(const pool of [slotTones,slotClicks]){
+          const noise=pool===slotClicks,pan=panner(ocean),gate=gain(0,pan),g=gain(0,gate);
+          const f=filter(noise?"bandpass":"lowpass",2000,.86,g);
+          pool.push({osc:noise?hissOf(f):osc("sine",220,f),filter:f,gate,gain:g,pan,
+            until:0,x:0,y:0,z:0,side:0,level:0});
+        }
+      }
       for (let i = 0; i < NOISES; i++) {
         const pan = panner(room), g = gain(0, pan), f = filter("bandpass", 1000, 1, g);
         noises.push({ src: hissOf(f), filter: f, gain: g, pan, until: 0, x: 0, y: 0, z: 0, side: 0 });
@@ -566,12 +598,52 @@
       v.pan.pan.setValueAtTime(v.side = AT.pan, ctx.currentTime);
       v.until = now + (count - 1) * gap + dur + 0.02;
     };
+    // Full level at the stool, a quarter at five metres and silent at
+    // eight. The nearest lounge cushion is over twelve metres away.
+    const slotLevel=d=>Math.max(0,Math.min(1,(8-d)/5.65))**2;
+    const slot=(placeAt,step,own,demo)=>{
+      if(!ready || !submerged || muted || document.hidden)return;
+      const floor=BL.pokerGalleryLifts.lower;
+      const level=slotLevel(place(placeAt.x,placeAt.z,floor));
+      if(!level || Math.abs(EAR.y-floor)>3)return;
+      const now=ctx.currentTime;
+      const index=own?0:slotTones[1].until<=now?1:2;
+      const v=slotTones[index];
+      if(v.until>now)return;
+      const [root,notes,glide,decay,band,hits]=SLOT_SCORES[placeAt.game.id];
+      const win=step<0,start=step===0,repeat=step>notes.length;
+      const count=win?(step===-2?6:4):start?2:1,gap=win?.115:.088,dur=win?.112:start?.084:decay;
+      // Distance lives on a second gain so walking out cuts a ringing chord too.
+      AT.level=demo?.16:own?1:.48;
+      v.gate.gain.setValueAtTime(v.level=level,now);
+      v.filter.frequency.setValueAtTime(3200*AT.tone,now);
+      const freq=v.osc.frequency;
+      for(let i=0;i<count;i++){
+        const offset=win?(i===count-1?12:notes[i%notes.length]):start?i*7-12:repeat?12:notes[step-1];
+        const pitch=root*2**(offset/12),at=now+gap*i;
+        freq.setValueAtTime(pitch*(win?1:glide),at);
+        freq.exponentialRampToValueAtTime(pitch,at+dur*.54);
+      }
+      taps(v,count,gap,win?.146:start?.094:.107,dur,now,.007);
+      v.gain.gain.setValueAtTime(0,v.until-.01);
+      const click=slotClicks[index];
+      if(!win && click.until<=now){
+        click.gate.gain.setValueAtTime(click.level=level,now);
+        click.filter.frequency.setValueAtTime(band*AT.tone,now);
+        taps(click,start?hits:1,.04,.116,.033,now);
+        click.gain.gain.setValueAtTime(0,click.until-.01);
+      }
+    };
     // While a chime or whistle rings, keep it on the side of the room it came from.
     const follow = (pool, now) => {
       for (let i = 0; i < pool.length; i++) {
         const v = pool[i];
         if (v.until <= now) continue;
-        place(v.x, v.z, v.y);
+        const d=place(v.x,v.z,v.y);
+        if(pool===slotTones || pool===slotClicks){
+          const level=Math.abs(EAR.y-v.y)>3?0:slotLevel(d);
+          if(level!==v.level)v.gate.gain.setTargetAtTime(v.level=level,now,.021);
+        }
         if (mixChanged(v.side, AT.pan, .01)) v.pan.pan.setTargetAtTime(v.side = AT.pan, now, .035);
       }
     };
@@ -867,6 +939,8 @@
         follow(noises, ctx.currentTime);
         if (submerged) {
           follow(seaSines, ctx.currentTime);
+          follow(slotTones,ctx.currentTime);
+          follow(slotClicks,ctx.currentTime);
         }
         bedLevel(chapel);
         crossingSound(time, chapel, transmission);
@@ -1002,7 +1076,7 @@
       if (ctx) ctx.close().catch(() => {});
       ctx = buffer = music = synth = fade = room = ocean = null;
       stats.open = ready = false;
-      triangles.length = sines.length = noises.length = brushes.length = roomSines.length = seaSines.length = 0;
+      triangles.length = sines.length = noises.length = brushes.length = roomSines.length = seaSines.length = slotTones.length = slotClicks.length = 0;
       for (const key of Object.keys(bed)) bed[key] = null;
     };
 
@@ -1011,7 +1085,7 @@
     // Walking through the portal used a gesture in the previous scene. The room is built after that event;
     // waiting solely for a new keydown left returning or stationary visitors listening to silence.
     if (navigator.userActivation?.hasBeenActive) activate();
-    return { update, cue, rail, quietRail, wingbeats, blockChime, fanfare, flourish, setSeated, win, dispose, stats, pools,
+    return { update, cue, slot, rail, quietRail, wingbeats, blockChime, fanfare, flourish, setSeated, win, dispose, stats, pools,
       loungeTracks,
       credits: loungeTracks.map(t => `"${t.title}" ${t.by}\n${t.licence} · Level-matched AAC\n${t.url}`).concat(...(program ? BL.pokerMusicSpace.quartet.map(t => t.title + " · " + t.by + "\nPublic-domain recording\nMusopen collection, 2012") : [])),
       get jazzTime() {

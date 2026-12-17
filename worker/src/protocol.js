@@ -7,6 +7,8 @@ export {rollers};
 import "../../src/js/arcade-cabinets.js";
 export const CABINETS = globalThis.BL.arcadeCabinets;
 export { hockey } from "./hockey.js";
+import "../../src/js/poker-service.js";
+export const pokerService=globalThis.BL.pokerService;
 import "../../src/js/poker-treasury-layout.js";
 export const TREASURY=globalThis.BL.pokerTreasuryLayout;
 import "../../src/js/hockey-wire.js";
@@ -506,8 +508,9 @@ export const parseClientMessage = (text) => {
   }
   if (msg.t === "gallery-lift") {
     const { car, to, start } = msg;
-    if (car === undefined && to === undefined && start === undefined) return { t: msg.t };
+    if (car === undefined && to === undefined && start === undefined) return msg.service === true ? { t: msg.t, service: true } : { t: msg.t };
     if ((car !== 0 && car !== 1) || (to !== 0 && to !== 1 && to !== 2) || !Number.isSafeInteger(start) || start < 0) return null;
+    if (msg.service === true) return null;
     return { t: msg.t, car, to, start };
   }
   if(msg.t==="lift"){

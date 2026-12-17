@@ -191,6 +191,8 @@
   };
   // Keep the rims, stems and bevels crisp. All clear crystal shares one glass pass.
   const fluteX=4.23, fluteGap=.128;
+  // Between the last two stools, inside the whisky tray's brass handle.
+  const aquariumMat=Object.freeze({x:15.75,offset:.165,y:1.034,spacing:.30});
   const barSettings = (p,cx,z,lite,compactSpan=0) => {
     const glass=[], n=lite?8:14, crystal="#c8e4e4", darkGreen="#112727";
     for(const side of [-1,1]){
@@ -206,6 +208,12 @@
       }
       for(const outer of [false,true]){
         if(compactSpan && outer!==(side>0))continue;
+        if(!compactSpan && side>0 && !outer){
+          const x=aquariumMat.x,lip=z+aquariumMat.offset;
+          p.push(box(x,1.026,lip,1.22,.012,.46,brass,.28),
+            box(x,1.033,lip,1.18,.002,.425,"#192322"));
+          continue;
+        }
         const x=cx+side*(compactSpan || (outer?5.59:fluteX)), r=outer?.455:.41;
         p.push(turned(x,1.02,z,[[0,0],[r-.04,0],[r,.039],[r,.061],[r-.02,.061],[r-.04,.035],[0,.035]],brass,n+4,.33),
           turned(x,1.02,z,[[r-.043,.036],[0,.036]],darkGreen,n+4,.14));
@@ -592,7 +600,7 @@
   const setupTime=1.6, passTime=2.94;
   // All work positions are metres from the centre of the bartender's station,
   // with z=0 through the two glasses. The rig bends its elbows to the driver hands.
-  const barMotion=(station,add,agent,lipZ,glasses,serviceX)=>{
+  const barMotion=(station,add,agent,lipZ,glasses,serviceX,aquarium)=>{
     const silver="#bcc8cc", nickel="#637682", gold="#dbb271";
     const metal=(profile,color)=>turned(0,0,0,profile,color,20,.37);
     const tin=M.merge(
@@ -700,6 +708,82 @@
         mix(side<0?1.167:1.164,pos.y,grip)+.07*Math.sin(grip*Math.PI),mix(side<0?-.48:-.485,pos.z-.115,grip));
       return pos.y+ay*lip;
     };
+    const jet=(kind,x,z,surface,lip,flow,clock)=>{
+      stream.visible=ripple.visible=flow>0;
+      if(!stream.visible)return;
+      stream.geometry=streams[kind];
+      ripple.position.x=stream.position.x=x;
+      ripple.position.z=stream.position.z=z;
+      ripple.position.y=surface+.002;
+      ripple.scale.x=ripple.scale.z=flow*(.76+.23*Math.sin(clock*19));
+      stream.position.y=surface;
+      stream.scale.x=stream.scale.z=flow*(1+.045*Math.sin(clock*24));
+      stream.scale.y=lip-surface;
+    };
+    if(aquarium){
+      // A second set in the well under the pickup mat shares the bar's
+      // models and labels. Alternate hands so one can put a bottle back
+      // while the other reaches for the next. The lager goes on the tray first.
+      const tools=[{node:shaker,lip:.285},whiskey,wine,beer].map(source=>{
+        const model=source.node,node=add(station,model.geometry),tool={node,lip:source.lip};
+        for(const child of model.children){
+          const p=child.position,part=add(node,child.geometry,p.x,p.y,p.z);
+          if(child===source.neck)tool.neck=part;
+          if(child===source.label)tool.label=part;
+        }
+        node.visible=false;
+        return tool;
+      });
+      const starts=[2.85,7.15,5,9.3];
+      const span=aquariumMat.x-serviceX;
+      aquarium.pour=(dt,calm)=>{
+        const t=aquarium.time,walk=ease(t,0,1.6)-ease(t,11.9,13.5);
+        const direction=t<2?1:-1,step=4*walk*(1-walk);
+        agent.poseManaged(dt,serviceX+span*walk,0,lipZ-1.22-.16*step,
+          direction*1.38*step,calm?0:2.05*step,false,true);
+        agent.chest.rotation.x=.16+.14*(ease(t,1.7,2.35)-ease(t,10.9,11.45));
+        p.head.rotation.x=.12;p.head.rotation.y=0;
+        if(step>0){
+          p.armR.rotation.y=p.armL.rotation.y=0;
+          p.armR.scale.y=p.armL.scale.y=1;
+          aquarium.clear();
+          for(let i=0;i<tools.length;i++)fillGlass(aquarium.glasses[i],t<2?0:1);
+          return;
+        }
+        armTo(p.armR,-.47,1.167,-.48);
+        armTo(p.armL,.565,1.164,-.485);
+        for(let i=0;i<tools.length;i++){
+          const glass=aquarium.glasses[i],tool=tools[i],node=tool.node,u=t-starts[i];
+          // Only a tilted vessel over a stationary glass feeds the stream.
+          const surface=fillGlass(glass,ease(u,0,1.05));
+          node.visible=u> -1.15 && u<2.15;
+          if(!node.visible)continue;
+          const side=i<2?-1:1,arm=i<2?p.armR:p.armL;
+          const grip=ease(u,-1.15,-.86)-ease(u,1.86,2.15);
+          const lift=ease(u,-.86,-.31)-ease(u,1.4,1.86);
+          const tip=ease(u,-.48,-.03)-ease(u,1.08,1.53);
+          const pitch=2.2*tip,roll=side*.82*tip,lip=tool.lip;
+          const ax=-Math.sin(roll),ay=Math.cos(roll)*Math.cos(pitch),az=Math.cos(roll)*Math.sin(pitch);
+          const pos=node.position,x=(i-1.5)*aquariumMat.spacing;
+          const aim=ease(u,-.47,-.03)-ease(u,1.08,1.48);
+          pos.x=span+mix(side*.55,x,aim)-ax*lip;
+          pos.z=mix(-.87,.015,aim)-az*lip;
+          pos.y=.43+1.34*lift+.09*(ease(u,0,.45)-ease(u,.65,1.05));
+          node.rotation.x=pitch;node.rotation.z=roll;
+          if(tool.neck){
+            tool.label.rotation.y=side*2.32*tip;
+            tool.neck.scale.y=ease(tip,.46,.86);
+            tool.neck.visible=tip>.46;
+          }
+          p.head.rotation.y+=x*.68*grip;
+          armTo(arm,mix(side<0?-.47:.565,pos.x-span+side*.06,grip),
+            mix(1.16,pos.y,grip),mix(-.48,pos.z-.1,grip));
+          if(u>=0 && u<=1.05)jet(i,pos.x+ax*lip,pos.z+az*lip,surface,pos.y+ay*lip,
+            ease(u,0,.12)-ease(u,.91,1.05),calm?0:t);
+        }
+      };
+      aquarium.clear=()=>{for(let i=0;i<tools.length;i++)tools[i].node.visible=false;};
+    }
     return (t,calm,waiter,h,bottled,returns=null)=>{
       // The bottled round skips the shake and the stir.
       const clock=t, first=t-(bottled?1.78:6.78), second=first-4.84;
@@ -752,17 +836,7 @@
       const firstY=fillGlass(glasses[0],ease(first,0,2.15));
       const secondY=fillGlass(glasses[1],ease(second,0,2.15));
       const next=second>=0, u=next?second:first, flow=ease(u,0,.23)-ease(u,1.84,2.15);
-      stream.visible=ripple.visible=flow>0;
-      if(stream.visible){
-        const surface=next?secondY:firstY;
-        stream.geometry=streams[glasses[next?1:0].kind];
-        ripple.position.x=stream.position.x=next?.155:-.30;
-        ripple.position.y=surface+.002;
-        ripple.scale.x=ripple.scale.z=flow*(.76+.23*Math.sin(clock*19));
-        stream.position.y=surface;stream.position.z=.028;
-        stream.scale.x=stream.scale.z=flow*(1+.045*Math.sin(clock*24));
-        stream.scale.y=(next?secondLip:firstLip)-surface;
-      }
+      jet(glasses[next?1:0].kind,next?.155:-.30,.028,next?secondY:firstY,next?secondLip:firstLip,flow,clock);
       if(clock<0){
         // Bring the next pair forward from behind the bar under the bartender's hands.
         const reach=ease(clock,-setupTime,-1.12)-ease(clock,-.49,0), slide=ease(clock,-1.12,-.49);
@@ -783,7 +857,7 @@
     };
   };
   // Both bars use the same apron, driver arms, tools and pour positions.
-  const bartender=(root,add,serviceX,lipZ,mirrorX=null)=>{
+  const bartender=(root,add,serviceX,lipZ,mirrorX=null,aquarium=null)=>{
     const z=lipZ-1.22, agent=BL.agent.create({groundAt:()=>0,x:serviceX,z,managed:true,scale:.96});
     agent.poseManaged(1,serviceX,0,z,0,0,false,true);
     const p=agent.parts, d=BL.pokerCrowdModels.staffDress("waiter");
@@ -794,7 +868,7 @@
     else { add(p.torso,d.torso); add(p.torso,apron); add(p.armL,d.sleeve); add(p.armR,d.sleeve); }
     BL.pokerHoliday.santa(agent);
     S.addChild(root,agent.root);
-    const glasses=[], animate=barMotion(add(root,null,serviceX,0,lipZ),add,agent,lipZ,glasses,serviceX);
+    const glasses=[], animate=barMotion(add(root,null,serviceX,0,lipZ),add,agent,lipZ,glasses,serviceX,aquarium);
     // Only the long casino bar mirrors the working pair at the other end of the runner.
     const counter=[], signs=[], models=[0,1,2,3].map(kind=>cocktail(kind));
     const captions=["PIZZA DAY NEGRONI","HODL OLD FASHIONED","PINOT NOIR","FROST LAGER"].map(name=>{
@@ -867,8 +941,7 @@
     };
     return {agent,ready:readyAt(false)+setupTime,exchange:2*passTime,sample};
   };
-  // Three staggered streams share one mesh per tray. A bright sliver moves
-  // along the outside of each bowl as the bubbles climb inside the glass.
+  // Only the west tray still holds champagne.
   const champagne=(root,add,x,z)=>{
     const parts=[], streams=[], glints=[];
     for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap]){
@@ -880,12 +953,10 @@
     const fizz=M.merge(...parts);fizz.castShadow=false;
     const flash=beam(-.032,0,.087,-.022,.079,.081,.009,"#fffded",.97);
     flash.castShadow=false;
-    for(const side of [-1,1]){
-      const mid=x+side*fluteX;
-      for(let k=0;k<3;k++)streams.push(add(root,fizz,mid,1.31,z));
-      for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap])
-        glints.push(add(root,flash,mid+dx,1.33,z+dz));
-    }
+    const mid=x-fluteX;
+    for(let k=0;k<3;k++)streams.push(add(root,fizz,mid,1.31,z));
+    for(const dx of [-fluteGap,fluteGap])for(const dz of [-fluteGap,fluteGap])
+      glints.push(add(root,flash,mid+dx,1.33,z+dz));
     return (t,calm,eye)=>{
       const near=!calm && eye && (eye.x-x)**2+(eye.z-z)**2<13**2;
       for(let i=0;i<streams.length;i++){
@@ -904,21 +975,34 @@
   const service=(root,add,lite)=>{
     const bar=BL.pokerModels.FURNITURE.find(f=>f.kind==="bar"), lipZ=counterZ(bar.z)+.165;
     const fizz=lite?null:champagne(root,add,bar.x,counterZ(bar.z));
-    const {glasses,animate,reset,order}=bartender(root,add,serviceX,lipZ,2*bar.x-serviceX);
+    const aquarium={time:-Infinity,glasses:null};
+    const {agent,glasses,animate,reset,order}=bartender(root,add,serviceX,lipZ,2*bar.x-serviceX,aquarium);
     // A finished round waits on the counter. Exchange the actual glasses for the
     // tray's empty slots once both glasses have landed.
-    let t=0, handoff=0, bottled=false;
+    let t=0, handoff=0, bottled=false, atMat=false;
     const update=(dt,calm,waiter)=>{
-      t=Math.min(readyAt(bottled),t+dt);
-      if(handoff && !waiter){
+      const age=aquarium.time,ready=readyAt(bottled),busy=age>=0 && age<14;
+      // Finish the current order before stepping away. Leave the next
+      // pair empty if there isn't time for its whole recipe.
+      if(atMat && !busy){
+        aquarium.clear();
+        agent.poseManaged(1,serviceX,0,lipZ-1.22,0,0,false,true);
+      }
+      atMat=busy;
+      if(t<=0 && age>=-ready && age<14)t=Math.min(0,t+dt);
+      else t=Math.min(ready,t+dt);
+      // A suspended tab may land in the middle of the aquarium round.
+      if(busy && t>0)t=ready;
+      if(handoff && (!waiter || busy)){
         for(let i=0;i<2;i++)reset(glasses[i],i);
         handoff=0;
       }
       if(t>=0 && !handoff)for(let i=0;i<2;i++){
         glasses[i].visible=true;reset(glasses[i],i);
       }
-      if(waiter && t>=readyAt(bottled))handoff+=dt;
+      if(waiter && t>=ready && (handoff || age< -passTime || age>=14))handoff+=dt;
       animate(t,calm,handoff?waiter:null,handoff,bottled);
+      if(busy)aquarium.pour(dt,calm);
       if(handoff<passTime)return;
       bottled=!bottled;
       for(let i=0;i<2;i++){
@@ -936,7 +1020,9 @@
     };
     update(0,true,null);
     // Leave the sightline to both pours open until the last bottle is going down.
-    return {update,fizz,get callWaiter(){return t>=(bottled?8.77:16.8);}};
+    return {update,fizz,aquarium,get callWaiter(){
+      return (aquarium.time< -passTime || aquarium.time>=14) && t>=(bottled?8.77:16.8);
+    }};
   };
   // Five steam-driven mining engines share castings. The rotor, eccentric and slider of
   // each engine follow one crank angle. The same exhaust strokes feed its stack.
@@ -1511,5 +1597,5 @@
     for(const y of [-.43,-.13,.23,.60]){const r=y>.2?.165:.134;const band=turned(0,0,0,[[r,y],[r+.007,y+.016],[r,y+.044]],dark,16);S.addChild(pitch,S.createNode({geometry:M.turnedX(band,Math.PI/2)}));}
     const target=add(pitch,M.turnedX(tube,Math.PI/2));return {root,yaw,pitch,target,station};
   };
-  BL.pokerTerrace=Object.freeze({westBar,station,pier,booths,COUCH,couchTop,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,makeCocktail,bartender,minuetStock,minuetService,fillGlass,counterZ,bar,mount,terraceLamp,entranceSign,signBacking,signRelief,build});
+  BL.pokerTerrace=Object.freeze({westBar,station,pier,booths,COUCH,couchTop,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,aquariumMat,cocktail,makeCocktail,bartender,minuetStock,minuetService,fillGlass,counterZ,bar,mount,terraceLamp,entranceSign,signBacking,signRelief,build});
 })();

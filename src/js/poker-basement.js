@@ -156,6 +156,7 @@
     }
   }
   const walkHeight=(x,z,y)=>{
+    if(y===lower && z<24)return BL.pokerSlotMachine.walkHeight(x,z);
     if(Math.abs(z-seatZ)>radius+1.35)return y;
     let h=0;
     for(const f of furniture){
@@ -304,6 +305,7 @@
       const d=Math.min(f.span,r+Math.abs(f.hx>f.hz?bx-f.x:bz-f.z));
       if(feet+head>f.top-f.span+Math.sqrt(f.span*f.span-d*d))return false;
     }
+    if(y===lower && !BL.pokerSlotMachine.clear(ax,az,bx,bz,feet,r))return false;
     if(!clearRim(ax,az,bx,bz,feet,y,r))return false;
     if(feet+head>y+clearance-2.23 && feet+head>lightCeiling(bx,bz,y,r))return false;
     if(feet+head>top-22.04){
@@ -556,31 +558,71 @@
     // Draw the ice with the shaft walls while the rooms are culled.
     root.iceDeck=S.createNode();
     const deck=addTo(root.iceDeck);
-    // Cut the two floors from the same profile. Each strip ends on
-    // the actual wall, including the bends beside the poker suites.
-    const strip=(a,b,c,d)=>{
-      const point=(p,y)=>[p[0],y,p[1]];
-      for(const y of [lower,upper]){
-        const loop=[a,b,c,d].filter((p,i,row)=>p[0]!==row[(i+1)%4][0] || p[1]!==row[(i+1)%4][1]);
-        // Replace only the south face of B2 with the carved bed below.
-        if(y!==lower || a[1]<14)face(lip,loop.map(p=>point(p,y)),glacier);
-        face(lip,loop.reverse().map(p=>point(p,y-.6)),glacier);
+    // Leave the light mounts clear. The first pair overlooks the north
+    // cabinets, the second the side aisles, the last the two lava streams.
+    // Within a row the cuts run west to east, like the Vault floor.
+    const pair=(offset,w,z,Z)=>[-1,1].map(side=>[cx+side*offset-w,cx+side*offset+w,z,Z]);
+    const back=-32.5;
+    const panes=[...pair(13.4,6.1,back,lift.front),...pair(15,5.5,14.5,25.8),[cx-8,cx+8,29.3,40.5]];
+    const glass=M.geometry(),rimIce=M.geometry(),bevel=M.geometry();
+    for(const pane of panes)BL.pokerGlacier.viewingPane(glass,rimIce,bevel,pane,lite,(SLAB-upper)/2);
+    // Keep the two faces of the glass separate for the Vault's directional
+    // opacity. Only the opaque bevel can share one mesh across the slab.
+    const mountPane=ice=>{
+      if(ice.imageSurface){
+        ice.imageSurface.atlasMin=[-60,-29-upper,-81];
+        ice.imageSurface.atlasMax=[55,1-upper,46];
+      }
+      deck(ice,0,upper);
+    };
+    const bothSides=(g,part)=>{
+      const underside=M.merge(g);
+      for(let i=1;i<underside.verts.length;i+=3)underside.verts[i]=SLAB-upper-underside.verts[i];
+      for(const f of underside.faces)f.i.reverse();
+      const {paneIce}=BL.pokerGlacier;
+      if(part==="bevel")mountPane(paneIce(M.merge(g,underside),lite,part));
+      else{
+        mountPane(paneIce(g,lite,part));
+        mountPane(paneIce(underside,lite,part,true));
       }
     };
-    for(const [path,z] of [[north,lift.front],[south,41]]){
-      for(let i=1;i<path.length;i++){
-        const a=path[i-1],b=path[i];
-        strip(a,[a[0],z],[b[0],z],b);
+    bothSides(bevel,"bevel");
+    bothSides(rimIce,"rim");
+    bothSides(glass,"glass");
+    // Cut both faces of B1 without changing the walkable plane or the
+    // headroom below it. Only the atrium remains open to flight.
+    const strip=(a,b,c,d,y)=>{
+      const loop=[a,b,c,d].filter((p,i,row)=>p[0]!==row[(i+1)%4][0] || p[1]!==row[(i+1)%4][1]);
+      // Replace only the south face of B2 with the carved bed below.
+      if(y!==lower || a[1]<14)face(lip,loop.map(([x,z])=>[x,y,z]),glacier);
+      face(lip,loop.reverse().map(([x,z])=>[x,y-.6,z]),glacier);
+    };
+    for(const y of [lower,upper]){
+      const end=y===upper?back:lift.front;
+      for(const [path,z] of [[north,end],[south,41]]){
+        for(let i=1;i<path.length;i++){
+          const a=path[i-1],b=path[i];
+          strip(a,[a[0],z],[b[0],z],b,y);
+        }
       }
-    }
-    const rows=[...new Set([-14,14,...port.map(p=>p[1]),...starboard.map(p=>p[1])])].sort((a,b)=>a-b);
-    for(let i=1;i<rows.length;i++){
-      const z=rows[i-1],Z=rows[i];
-      const a=[bound(port,z,1),z],b=[bound(port,Z,1),Z],c=[bound(starboard,Z,1),Z],d=[bound(starboard,z,1),z];
-      if(Z<=-14 || z>=14)strip(a,b,c,d);
-      else{
-        strip(a,b,[cx-10,Z],[cx-10,z]);
-        strip([cx+10,z],[cx+10,Z],c,d);
+      const cuts=y===upper?panes:[];
+      const rows=[...new Set([-14,14,...port.map(p=>p[1]),...starboard.map(p=>p[1]),
+        ...cuts.flatMap(p=>p.slice(2))])].sort((a,b)=>a-b);
+      for(let i=1;i<rows.length;i++){
+        const z=rows[i-1],Z=rows[i],landing=Z<=lift.front;
+        let a=[landing?west:bound(port,z,1),z],b=[landing?west:bound(port,Z,1),Z];
+        const c=[landing?east:bound(starboard,Z,1),Z],d=[landing?east:bound(starboard,z,1),z];
+        if(z>=-14 && Z<=14){
+          strip(a,b,[cx-10,Z],[cx-10,z],y);
+          strip([cx+10,z],[cx+10,Z],c,d,y);
+          continue;
+        }
+        for(const [left,right,start,stop] of cuts){
+          if(z<start || Z>stop)continue;
+          strip(a,b,[left,Z],[left,z],y);
+          a=[right,z];b=[right,Z];
+        }
+        strip(a,b,c,d,y);
       }
     }
     // Return the thick ice to a thin, walkable lens beneath the processor.
@@ -894,7 +936,14 @@
         return iceDust(camera,t,lights,embers(camera,t,lights,offset,level),level);
       };
     };
-    root.balconySeats=[];root.loungeSeats=[];
+    root.balconySeats=[];root.loungeSeats=[];root.slots=[];
+    const slotArt=BL.pokerSlotMachine.artwork();
+    for(const place of BL.pokerSlotMachine.places){
+      const tower=BL.pokerSlotMachine.build(place,slotArt);
+      root.slots.push(tower);root.loungeSeats.push(tower.seat);
+      S.addChild(root,tower.root);
+      yield* BL.buildTasks.pause(slice);
+    }
     root.seatsAt=y=>y<(upper+lower)/2?root.loungeSeats:root.balconySeats;
     const {upholstery,tray}=BL.pokerGalleryArt;
     const lounge={sofa:upholstery(true,lite),armchair:upholstery(false,lite),lowTable:tray()};

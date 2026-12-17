@@ -232,7 +232,7 @@
   const suites=[],rollerListeners=new Set();
   let rollerState=null, galleryState=null;
   const galleryListeners=new Set();
-  const galleryOrder=(car,to,start)=>send(JSON.stringify({t:"gallery-lift",car,to,start}));
+  const galleryOrder=(car,to,start,service)=>send(JSON.stringify({t:"gallery-lift",car,to,start,service}));
   const subscribeGallery=fn=>{
     galleryListeners.add(fn);
     if(galleryState)fn(galleryState);

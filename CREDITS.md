@@ -2,6 +2,10 @@
 
 Ooga Booga Land is public domain under [The Ooga Booga License](LICENSE). Third-party works retain their own licences or public-domain dedications, listed below; their notices travel with the files that carry them.
 
+## Aquarium Lounge slots
+
+The original gorilla portraits, studio artwork and slot symbols in `src/js/poker-slot-art.js` were generated with OpenAI image generation for Ooga Booga Land.
+
 ## Poker foley
 
 The approved table sounds (`src/js/poker-foley-data.js`) use recordings published under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/):

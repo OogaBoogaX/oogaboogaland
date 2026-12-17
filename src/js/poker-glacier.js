@@ -661,58 +661,66 @@
   // Leave room for the broken ice lip behind the pickup and along both rails.
   const recessHalf=well.half+1.24;
   const lowerCuts=[...panes,[axis-recessHalf,axis+recessHalf,hatchFar-1.18,BL.pokerGalleryLifts.rear]];
+  // The Vault and B1 use the same fractured cut. Each caller sets the
+  // thickness of its slab and batches the clear ice separately from the rim.
+  const viewingPane=(p,rimIce,channels,[a,b,z,q],lite,base)=>{
+    const x=(a+b)/2,v=(z+q)/2,w=(b-a)/2,d=(q-z)/2;
+    const centre=ice(p,x,0,v),steps=lite?32:64;
+    // The glass ends exactly at the inner lip. A broken blue bevel
+    // flares out to meet the rectangular floor cut on all four sides.
+    let last;
+    for(let i=0;i<=steps;i++){
+      const t=(i%steps)*tau/steps,c=cos(t),s=sin(t);
+      const outer=1/Math.max(abs(c),abs(s)),r=(.84+.023*sin(7*t+x)+.029*cos(4*t+v))/
+        Math.pow(c**4+s**4,.25);
+      const point=(g,k,y)=>ice(g,x+w*c*k,y,v+d*s*k);
+      const ring=[point(channels,r,0),point(channels,r+.035,.016),
+        point(channels,r+.092,.008),point(channels,outer,0)];
+      const thin=r-.092-.036*sin(t*9+v)-.024*cos(t*6+x);
+      const glass=point(p,thin,0),lip=point(rimIce,thin,0),edge=point(rimIce,r,0);
+      const bottom=point(channels,r,base);
+      if(last){
+        M.face(p,[centre,glass,last.glass],blues[3],{emissive:.35});
+        M.face(rimIce,[last.lip,lip,edge,last.edge],blues[5],{emissive:.57});
+        const prev=last.ring;
+        for(let j=1;j<4;j++)M.face(channels,[prev[j-1],ring[j-1],ring[j],prev[j]],
+          blues[j===1?5:j===2?3:2],{emissive:.48});
+        M.face(channels,[ring[0],prev[0],last.bottom,bottom],blues[3],{emissive:.42});
+      }
+      last={ring,glass,lip,edge,bottom};
+    }
+  };
+  // Both floors have a frosty walking surface and a clearer view up.
+  const paneIce=(g,lite,part,below=false)=>{
+    if(part==="bevel")return layered(g,lite,true);
+    const rim=part==="rim";
+    g.glassOpacity=below?(rim?.77:.23):(rim?.97:.9);
+    g.glassGrazing=below?.18:.14;
+    return layered(g,lite);
+  };
   const floor=(root,lite,rng,underside)=>{
     const channels=M.geometry();
     // Keep the solid backing behind the scrolling face at hatchFar.
     add(root,box(pickX,-well.depth/2,hatchFar-.04,streamHalf*2,well.depth,.06,"#143058"));
     // Turn the same fractured lips and translucent centres over for
     // the view from the aquarium, with a clearer view into the vault.
-    const below=(source,opacity)=>{
+    const below=(source,part)=>{
       const g=M.merge(source);
       // Extend the cut walls up through the full thickness of the ice.
       for(let i=1;i<g.verts.length;i+=3)g.verts[i]=g.verts[i]<0?-footY:-g.verts[i];
       for(const f of g.faces)f.i.reverse();
-      if(opacity){g.glassOpacity=opacity;g.glassGrazing=.18;}
-      add(underside,layered(g,lite,!opacity),0,footY);
+      add(underside,paneIce(g,lite,part,true),0,footY);
     };
-    // The thin centre and the thicker perimeter share a single grain.
-    const glaze=(p,opacity)=>{
-      p.glassOpacity=opacity;p.glassGrazing=.14;
-      add(root,layered(p,lite));
-    };
-    const glassColor=blues[3],rimIce=M.geometry();
-    for(const [a,b,z,q] of panes){
-      const x=(a+b)/2,v=(z+q)/2,w=(b-a)/2,d=(q-z)/2;
-      const p=M.geometry(),centre=ice(p,x,0,v),steps=lite?32:64;
-      // The glass ends exactly at the inner lip. A broken blue bevel
-      // flares out to meet the rectangular floor cut on all four sides.
-      let last;
-      for(let i=0;i<=steps;i++){
-        const t=(i%steps)*tau/steps,c=cos(t),s=sin(t);
-        const outer=1/Math.max(abs(c),abs(s)),r=(.84+.023*sin(7*t+x)+.029*cos(4*t+v))/
-          Math.pow(c**4+s**4,.25);
-        const point=(g,k,y)=>ice(g,x+w*c*k,y,v+d*s*k);
-        const ring=[point(channels,r,0),point(channels,r+.035,.016),
-          point(channels,r+.092,.008),point(channels,outer,0)];
-        const thin=r-.092-.036*sin(t*9+v)-.024*cos(t*6+x);
-        const glass=point(p,thin,0),lip=point(rimIce,thin,0),edge=point(rimIce,r,0);
-        const bottom=point(channels,r,BL.pokerGalleryLifts.soffit);
-        if(last){
-          M.face(p,[centre,glass,last.glass],glassColor,{emissive:.35});
-          M.face(rimIce,[last.lip,lip,edge,last.edge],blues[5],{emissive:.57});
-          const prev=last.ring;
-          for(let j=1;j<4;j++)M.face(channels,[prev[j-1],ring[j-1],ring[j],prev[j]],
-            blues[j===1?5:j===2?3:2],{emissive:.48});
-          M.face(channels,[ring[0],prev[0],last.bottom,bottom],blues[3],{emissive:.42});
-        }
-        last={ring,glass,lip,edge,bottom};
-      }
-      below(p,.23);
-      glaze(p,.9);
+    const rimIce=M.geometry();
+    for(const pane of panes){
+      const p=M.geometry();
+      viewingPane(p,rimIce,channels,pane,lite,BL.pokerGalleryLifts.soffit);
+      below(p,"glass");
+      add(root,paneIce(p,lite,"glass"));
     }
-    below(rimIce,.77);below(channels,0);
-    glaze(rimIce,.97);
-    add(root,layered(channels,lite,true));
+    below(rimIce,"rim");below(channels,"bevel");
+    add(root,paneIce(rimIce,lite,"rim"));
+    add(root,paneIce(channels,lite,"bevel"));
     // Hairline fractures and the broken amber glint on the last few metres.
     const shimmer=painted(19,16,1024,1024,(c,w,h)=>{
       c.strokeStyle="#8cecff70";c.lineWidth=1.3;
@@ -2073,5 +2081,5 @@
       },
       get deliveryTime(){return hoist.deliveryTime;}};
   }
-  BL.pokerGlacier=Object.freeze({build,archiveTimes,layered,galleryIce,galleryWalls,galleryRoof,windows,baseWindows,panes,lowerCuts,footY,windowZ,streamHalf,hatchNear,hatchFar,onHatch,route,conveyor,lowerPress,pressZ,slots,columnSize,pitch,depthY,freezeAt,departTime,lowerTime,gripTime,landTime,resetTime,solids,crossesBank,light,near});
+  BL.pokerGlacier=Object.freeze({build,archiveTimes,layered,viewingPane,paneIce,galleryIce,galleryWalls,galleryRoof,windows,baseWindows,panes,lowerCuts,footY,windowZ,streamHalf,hatchNear,hatchFar,onHatch,route,conveyor,lowerPress,pressZ,slots,columnSize,pitch,depthY,freezeAt,departTime,lowerTime,gripTime,landTime,resetTime,solids,crossesBank,light,near});
 })();

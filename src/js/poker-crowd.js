@@ -278,8 +278,8 @@
       return glass;
     });
   };
-  const dressStaff = m => {
-    const C = BL.pokerCrowdModels, d = C.staffDress(m.type), p = m.parts, W = m.agent.wear;
+  const dressStaff = (m, largeTray = false) => {
+    const C = BL.pokerCrowdModels, d = C.staffDress(m.type, largeTray), p = m.parts, W = m.agent.wear;
     // The new body (clanker-dress.js): the jacket and sleeves painted on, the head's piece from the old face to the new
     // one, the waiter's tray held level in the right fist with its drinks on it.
     if (W.fitted) {
@@ -471,13 +471,15 @@
       if (pickup && barService) {
         // Leave just enough room for the outstretched tray at the counter lip.
         serviceSpot = Object.freeze({ ...pickup, z: pickup.z + .54 });
-        byKind.bar = byKind.bar.filter(s => s !== pickup);
+        // Keep the aquarium mat and its approach free for the four-drink tray.
+        byKind.bar = byKind.bar.filter(s => s !== pickup && Math.abs(s.x - BL.pokerTerrace.aquariumMat.x) > .75);
         let n = 0;
         for (const m of waiters) {
-          const offset = (++n % 2 ? -1 : 1) * Math.ceil(n / 2) * 1.65;
-          // Fan out the waiting places so the farther servers can approach
-          // without walking through the two nearest ones.
-          const depth = n <= 2 ? WAIT_OUT + .55 : .68;
+          // The fourth waiter queues behind the middle of the line,
+          // leaving the lane at the east end of the counter open.
+          n++;
+          const offset = n === 4 ? 0 : (n % 2 ? -1 : 1) * Math.ceil(n / 2) * 1.65;
+          const depth = n === 4 ? 3.8 : n <= 2 ? WAIT_OUT + .55 : .68;
           m.barWait = Object.freeze({ ...barWait, ...findApproach({ x: pickup.x + offset, z: serviceSpot.z + depth }) });
         }
       }

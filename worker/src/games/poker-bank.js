@@ -1,6 +1,7 @@
 // A signed-in player's poker chips, one total kept between sessions and across the Ember Den's tables (D1 `poker_chips`).
-// A table draws chips out as a player sits down or tops up (`buy`) and pays back what they leave with (`cash`); nothing
-// else changes a total, and no page ever names one. Between the two it says what each seat holds (`hold`). Only `buy`, and the cashier's `top` for a player at no table, make
+// Tables draw chips on sitting or topping up (`buy`) and return stacks on leaving (`cash`). Slots reserve the exact
+// wager (`stake`) and return the award through `cash`. No page names a total. Between draws a table reports each
+// seat's chips (`hold`). Only `buy`, and the cashier's `top` for a player at no table, make
 // chips: free ones, up to the player's `full` in all, and only for a player with no chips at another table, so nobody at it or
 // over is given any. `full` is FREE until they have held BIG in all, on and off the tables, and BIG from then on (`unlocked`).
 //
@@ -103,7 +104,10 @@ const change = (w, op) => {
   if (at && at.sid !== op.sid) { w.chips = Math.min(MAX, w.chips + at.chips); delete w.play[op.venue]; }
   if (at && at.sid === op.sid && at.op === op.op) got = at.got;
   else {
-    const free = freeFor(w, op.venue, op.hold), own = Math.min(op.want, w.chips);
+    // A slot pull draws its exact stake from chips off the tables. No
+    // partial bets or free top-ups. A retry above still gets its receipt.
+    if (op.t === "stake" && w.chips < op.want) return 0;
+    const free = op.t === "stake" ? 0 : freeFor(w, op.venue, op.hold), own = Math.min(op.want, w.chips);
     got = own + Math.min(op.want - own, free);
     w.chips -= own;
     if (got > own) w.free += got - own;

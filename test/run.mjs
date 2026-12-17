@@ -43616,6 +43616,23 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
   })()`);
   record("Ember Den: both whale windows offer chairs and sofas with a clear view and a return to the same deck",
     seats.every((s,i)=>s.seat===(i<2?"Ocean chair":"Whale gallery sofa") && s.deck && s.range>.05 && s.stood),JSON.stringify(seats));
+  // Regression: after a regular yielded a side stool, its back covered the
+  // visitor's approach and both sideways exits. Leave must reach clear floor.
+  const stool=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,a=d.pilot.player;
+    const m=BL.pokerSlotMachine.places.filter(m=>Math.abs(m.sn)>.9).reduce((a,b)=>a.stool.z<b.stool.z?a:b);
+    const start=m.point(0,2.49),tucked=m.stool.z;
+    d.pilot.navigate({position:start,yaw:m.yaw,pitch:0,dist:3});
+    __ooga.advance(.16,.04);
+    d.pilot.action();__ooga.advance(.2,.04);
+    const dialog=document.getElementById("den-news"),sat=dialog.open && a.camp.seat?.place?.slot===m.game,moved=m.stool.z>tucked;
+    dialog.querySelector(".news-keys > button:last-child").click();
+    __ooga.advance(.2,.04);
+    const {x,z}=a.root.position;
+    return {sat,moved,stood:!dialog.open && !a.camp.seat,clear:BL.pokerBasement.clear(x,z,x,z,start.y,a.bodyRadius)};
+  })()`);
+  record("Ember Den: leave a regular's stool after taking it from close behind",
+    stool.sat && stool.moved && stool.stood && stool.clear,JSON.stringify(stool));
   const sea=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.ocean),o=root.ocean;
     const {life,models,schools}=o,whale=life.leviathan.body;

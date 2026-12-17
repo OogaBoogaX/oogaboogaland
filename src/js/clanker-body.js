@@ -77,7 +77,7 @@
   // the hands work on the rock (0 hanging still to 1 a full stroke), in quarters. And one of the driver's moves: its kind,
   // its variant (sub: bit 0 the right hand, the rest the desk's or bench's work), and its amount u, on a grid of AS
   // steps; a periodic move (`periodic`) takes the phase grid in place of the gait's, the gait standing still.
-  const IN = { t: 0, phase: 0, k: 0, run: 0, uprightRun: false, air: 0, land: 0, climb: 0, climbPhase: 0, sit: 0, lay: 0, layPose: 0, layTop: 0, hold: 0, move: 0, kind: 0, sub: 0, u: 0, periodic: false };
+  const IN = { t: 0, phase: 0, k: 0, run: 0, air: 0, land: 0, climb: 0, climbPhase: 0, sit: 0, lay: 0, layPose: 0, layTop: 0, hold: 0, move: 0, kind: 0, sub: 0, u: 0, periodic: false };
   const q4 = (v) => Math.max(0, Math.min(4, Math.round(v * 4)));
   // The moves, and the rig's act fields each is sampled with (u its amount, ph its phase in radians). A smash runs one
   // path through u: the fists rising overhead to a third of the way, struck down onto the ground to two thirds, and the
@@ -103,9 +103,7 @@
     return act; };
   const sample = (s, ti, pi, ui) => { const ki = q4(IN.k), ri = q4(IN.run), ai = q4(IN.air), li = q4(IN.land), ci = q4(IN.climb), si = q4(IN.sit), yi = q4(IN.lay), ly = yi ? IN.layPose * 2 + IN.layTop : 0, kind = IN.kind, sub = kind ? IN.sub : 0, periodic = kind > 0 && IN.periodic;
     const climbing = ci > 0 && IN.hold > 0, mi = ci > 0 ? q4(climbing ? IN.move : 0) : 0, moving = ki > 0 && ai === 0 && !climbing && si === 0 && yi === 0, p = moving || climbing || periodic ? pi % PHASES : 0;
-    // The driver uses the same gait for walking and running upright. Keep their samples distinct.
-    const walk = moving && !ri && !IN.uprightRun && !kind && !ci && !li;
-    const key = ((((((((((((((ti * PHASES + p) * 5 + ki) * 5 + ri) * 5 + ai) * 5 + li) * 5 + ci) * 5 + si) * 5 + yi) * 5 + mi) * 2 + (climbing ? 1 : 0)) * KINDS + kind) * SUBS + sub) * (AS + 1) + (kind ? ui : 0)) * 2 + (periodic ? 1 : 0)) * 64 + ly + (walk ? 32 : 0);
+    const key = ((((((((((((((ti * PHASES + p) * 5 + ki) * 5 + ri) * 5 + ai) * 5 + li) * 5 + ci) * 5 + si) * 5 + yi) * 5 + mi) * 2 + (climbing ? 1 : 0)) * KINDS + kind) * SUBS + sub) * (AS + 1) + (kind ? ui : 0)) * 2 + (periodic ? 1 : 0)) * 32 + ly;
     // (a sample posed while its torso weld was still being made shows the nearest made (poseSoon), and is posed again
     // into the same record once its own is made)
     let out = s.cache.get(key);
@@ -113,7 +111,8 @@
     // full: the older half goes (a Map keeps its keys in the order they came)
     else if (s.cache.size >= LIMIT) { let n = LIMIT >> 1; for (const old of s.cache.keys()) { s.cache.delete(old); s.short.delete(old); if (--n <= 0) break; } }
     const ph = p / PHASES * Math.PI * 2, k = ki / 4;
-    const gait = moving ? { phase: ph, amp: 24 * k, lift: 28 * k, sway: 3 * k, run: ri / 4, walk } : null;
+    // Use the steady stride. The rig’s walk variant adds chest roll and vertical bounce.
+    const gait = moving ? { phase: ph, amp: 24 * k, lift: 28 * k, sway: 3 * k, run: ri / 4, walk: false } : null;
     const act = { air: ai / 4, land: li / 4, climb: ci / 4, climbPhase: climbing ? ph : 0, climbMove: mi / 4, sit: si / 4, lay: yi / 4, layPose: IN.layPose, layTop: IN.layTop ? "L" : "R" };
     if (kind) fill(act, kind, sub, ui / AS, periodic ? ph : 0);
     BL.clankerModel.poseSoon(s.r, ti / TS, gait, act);
@@ -229,7 +228,7 @@
     const socket = (name) => { let s = sockets[name]; if (!s) { s = sockets[name] = createNode(); s.quaternion = [0, 0, 0, 1]; addChild(root, s); } return s; };
     // One rig a form, made as the form is first shown.
     const rigs = {};
-    let rig = null, form = null, pose = null, nodes = null, sleeveAt = 0, retargetK = 0, fistLift = 0, leanK = 0;
+    let rig = null, form = null, pose = null, nodes = null, sleeveAt = 0, retargetK = 0, legsK = 0, fistLift = 0, leanK = 0;
     let onRig = null;
     // A change of move eases from the pose last shown (`from`) over a fifth of a second.
     let move = -1, fade = 1;
@@ -248,7 +247,9 @@
     // (and the time the driver has posed through since the last sync, which the body's own easing follows)
     let supportY = 0, posedDt = 0, posedSince = true, synced = null, unposed = 0;
     const notePosed = (dt) => { posedDt += dt || 0; posedSince = true; supportY = tilt.position.y = managed ? (state.supportOffset || 0) / (droot.scale.y || 1) : 0; let k = 0; for (const name of SOCKETS) { const p = dparts[name]; posed[k++] = p ? p.rotation.x : 0; posed[k++] = p ? p.rotation.y : 0; posed[k++] = p ? p.rotation.z : 0; } };
-    const overridden = () => { let k = 0; for (const name of SOCKETS) { const p = dparts[name]; if (p && (Math.abs(posed[k] - p.rotation.x) > 1e-6 || Math.abs(posed[k + 1] - p.rotation.y) > 1e-6 || Math.abs(posed[k + 2] - p.rotation.z) > 1e-6)) return true; k += 3; } return false; };
+    const turned = (p, k) => Math.abs(posed[k] - p.rotation.x) > 1e-6 || Math.abs(posed[k + 1] - p.rotation.y) > 1e-6 || Math.abs(posed[k + 2] - p.rotation.z) > 1e-6;
+    const overridden = () => { let k = 0; for (const name of SOCKETS) { const p = dparts[name]; if (p && turned(p, k)) return true; k += 3; } return false; };
+    const rightLeg = SOCKETS.indexOf("legR") * 3, leftLeg = SOCKETS.indexOf("legL") * 3;
     // What the driver is doing that the new rig has no pose for.
     const acting = () => managed && (state.lounge === "lean-left" || state.lounge === "lean-right" || state.lounge === "lean-back");
     // The driver's move, read off its state into IN's kind, sub, u and periodic (and IN.phase, for a periodic one), in
@@ -334,7 +335,7 @@
       // (the driver's chest as it stands, which is its pitch unless a scene has leant it itself)
       IN.t = stance(d.chest.rotation.x);
       const pace = state.gait === "gallop" ? 1 : 0, still = state.air || lounge || (managed && state.climbBlend > 0.05);
-      IN.k = still ? 0 : Math.max(0, Math.min(1, state.speed / 1.2)); IN.run = still ? 0 : pace; IN.uprightRun = state.uprightRun;
+      IN.k = still ? 0 : Math.max(0, Math.min(1, state.speed / 1.2)); IN.run = still ? 0 : pace;
       IN.phase = (state.phase || 0) * Math.PI * 2;
       IN.air = state.air ? 1 : 0; IN.land = managed ? Math.min(1, state.crouch || 0) : 0;
       IN.climb = managed ? Math.min(1, state.climbBlend || 0) : 0; IN.climbPhase = managed ? (state.climbStride || 0) / 1.2 * Math.PI * 2 : 0;
@@ -422,15 +423,23 @@
       // scene turns itself, eases by the sync's own step instead; the hub re-poses its farthest gorillas several times a
       // second, well inside that)
       const want = acting() || overridden() ? 1 : 0;
-      retargetK += (want - retargetK) * Math.min(1, (unposed > 0.5 ? dtSync : dt) * 10);
+      // A tray or a wave changes the arms alone. Keep the native knee
+      // and ankle pair together unless the scene also posed a leg.
+      const step = Math.min(1, (unposed > 0.5 ? dtSync : dt) * 10);
+      const walking = !lounge && !IN.kind && !IN.air && !IN.climb && !hauling && !pace;
+      const ownLegs = walking && !(want && (turned(dparts.legR, rightLeg) || turned(dparts.legL, leftLeg)));
+      retargetK += (want - retargetK) * step;
+      legsK += ((ownLegs ? 0 : want) - legsK) * step;
       if (retargetK > 0.002) { const rest = restOf(rig.s);
         for (const [dn, nn, lower, lowerLocal] of LIMBS) { const dpart = dparts[dn], bone = r[nn]; if (!dpart || !bone || leanK && (nn === "legR" || nn === "legL")) continue;
+          const amount = nn === "legR" || nn === "legL" ? legsK : retargetK;
+          if (amount < .002) continue;
           // the driver bone's turn in the body (relative to its hips) over the new bone's rest in the rig
           qinv(qh, dq.hips); qmul(qa, qh, dq[dn]); qmul(qb, qa, rest[nn]);
           // as a local turn under the new bone's parent, from the rig's root down
           worldOf(bone.parent, r, qp); qinv(qc, qp); qmul(qa, qc, qb);
-          qlerp(bone.quaternion, bone.quaternion, qa, retargetK);
-          if (lower && r[lower]) qlerp(r[lower].quaternion, r[lower].quaternion, rest[lowerLocal], retargetK); }
+          qlerp(bone.quaternion, bone.quaternion, qa, amount);
+          if (lower && r[lower]) qlerp(r[lower].quaternion, r[lower].quaternion, rest[lowerLocal], amount); }
         if (leanK) { for (const side of LEGS) swing(r[side], r, LEAN_BACK * leanK); swing(r.head, r, LEAN_BACK * leanK);
           // let down (or up) until the seat and legs rest on the ground, before the arms reach
           updateWorld(tilt, IDENT); const low = lowestOf(rig); if (low < Infinity) tilt.position.y -= low - supportY; }
@@ -439,6 +448,16 @@
         updateWorld(tilt, IDENT);
         reach(r.armR, r.foreR, dparts.armR, retargetK, lounge === "lean-left" || lounge === "lean-back" ? supportY : NaN);
         reach(r.armL, r.foreL, dparts.armL, retargetK, lounge === "lean-right" || lounge === "lean-back" ? supportY : NaN); }
+      // Cancel the final shin turn in the rig frame. The slope lives
+      // above this frame, so planted soles still follow inclined ground.
+      // Blend out toward all fours to retain the hind foot's toe-off.
+      if (ownLegs && IN.t > .5) {
+        const k = ease((IN.t - .5) * 3) * (1 - legsK) * fade;
+        qinv(qa, worldOf(r.shinR, r, qp));
+        qlerp(r.shinRFoot.quaternion, r.shinRFoot.quaternion, qa, k);
+        qinv(qa, worldOf(r.shinL, r, qp));
+        qlerp(r.shinLFoot.quaternion, r.shinLFoot.quaternion, qa, k);
+      }
       // What it wears (clanker-dress.js): the elbows a held thing bends, the outfit's side of a veil in the same pose, and
       // each worn piece where it goes.
       if (dress) dress.after(rig, rigs, dtSync, pose[nodes.length * FIELDS] > 0.5, pose[nodes.length * FIELDS + 1] | 0);

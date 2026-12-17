@@ -3,6 +3,34 @@
 Implemented against OogaBoogaX/oogaboogaland `rock`, inspected source snapshot
 `e1c69776153a05794b3fc6da6af9b584a7820ebf`.
 
+## Aquarium Lounge slots
+
+Take the east lift to B2. The west, north and east walls each have three pairs of towers. All three rows bow toward the aisle, and the cabinets in each pair fan outward. Bubble Trouble and Deep Liquidity share the middle of the north wall. Approach a free chair, then press **Space** or tap the cabinet. Drag or use the arrow keys to look around in first person. Double-tap the room or press **Home** to face forward. Choose a chip amount, then press the cabinet’s action button or **Space** to play. **Leave** stands up. **Paytable** gives the odds and the payout in chips at the selected bet. Tap outside the paytable to close it. Each cabinet has its own musical cues, which fade to silence at eight metres.
+
+Six regulars change stools between drink rounds. They yield to visitors. Their spins show regular matches and celebrations without spending chips or affecting the progressive. They cannot win the jackpot. A clanker rounds the terrace seats and walks through the east entrance to the casino bar. He sets the empties on the brass-edged mat between the last two stools. The bartender steps over to pour a Pizza Day Negroni, Pinot Noir, HODL Old Fashioned and Frost Lager. The clanker loads all four onto his tray and takes a free aquarium lift. When both are unavailable he beams through the east jetpack shaft. He serves the north wall and one side wall, then collects the empties in reverse order before returning upstairs. Every two trips he switches sides so he catches both seating arrangements. Visitors can call the car while he is on the floor.
+
+| Display | Cabinets | What pays |
+|---|---|---|
+| Broadcast | Bitcoin Is Dead Again | Match the outlined row. |
+| Orbital | Wen Moon?, Quantum Panic, Bubble Trouble | Match all the orbs. |
+| Combination dials | Mostly Stable, Trust Me Bro, Out of Gas | Match every dial. |
+| Horizontal reels | Exit Liquidity, Dev Left the Chat, Decentralized HQ, Toll Chain | Match the center column from top to bottom. |
+| Hidden cards | Ban It Again, Persian Rug Protocol, Infinite APY, One Whale, One Vote, Deep Liquidity | Choose one of three routes before playing. Match the outlined cards on that route. Each route has the same odds. |
+| Mechanical reels | Proof of Steak, Boil the Oceans | Match the illuminated stops. |
+
+One pull in eight repeats its last stop at no extra cost. The final line decides the prize.
+
+| Bets in chips | Starting jackpot | Cabinets |
+|---|---:|---|
+| 5, 10, 25 | 750 | Wen Moon?, Ban It Again, Mostly Stable, Proof of Steak |
+| 10, 20, 50 | 1,500 | Bitcoin Is Dead Again, Trust Me Bro, Dev Left the Chat, Out of Gas, Bubble Trouble |
+| 25, 50, 125 | 5,000 | Infinite APY, One Whale, One Vote, Toll Chain, Boil the Oceans, Deep Liquidity |
+| 50, 100, 250 | 15,000 | Exit Liquidity, Persian Rug Protocol, Decentralized HQ, Quantum Panic |
+
+Spend available poker chips. Visit the casino cashier if you need more. Bets never draw chips held at another table. Each cabinet adds 2% of the stake to its meter. A line of stars pays all whole chips in that meter, including the current contribution. Fractional chips carry into the next jackpot. Other wins leave the pot growing. Three reels pay smaller prizes more often than five. All tiers have a theoretical long-run return of 96% including jackpots. A larger pot changes the prize while the odds for a given stake stay fixed.
+
+On the hosted floor, sign in to play. Spectators can watch the same reels and results. The standalone page uses the browser's saved practice poker chips. Practice meters last for the visit. Chips have no cash value.
+
 ## Status
 
 This build includes local practice and an **experimental encrypted-deck
@@ -52,6 +80,8 @@ At the east Aquarium Lifts, click the square with both arrows on the left column
 Walk straight from either aquarium floor onto the ice landings along the north windows. The west landing has a jetpack shaft three tiles wide and five deep. The east shaft is two tiles wide and three deep, with the lifts just to the north. Follow the floor arrows into the open shaft. Hold Jump to rise, release to descend and steer onto your floor.
 
 Follow the stream overhead to the widened channel. Cubes pile up on the glass. Watch them form a package on the nine tiles of the press before it rolls toward the vault. Look north to see the Genesis Vault dipping into the water. Its three clear sections let you look up through the ice into the cavern. The numbered columns descending from the ice are the same difficulty epochs displayed upstairs. The dark ice wraps around both floors and the lift shafts. Look through the thinner ice in the viewing bays to see the reef and the uneven underside of the outdoor walks.
+
+Five windows of clear ice are set into the Upper Gallery floor. Walk onto the two along the north wall to watch the slot players below. Two more beyond the south suite doors overlook the side aisles. Between the sofa groups, the widest window looks down on the lava streams. You can cross all five on foot. To fly between floors, use the central opening around the quantum computer.
 
 The Upper Gallery has six independent poker suites for live players only. In each bay, the north crystal arch leads to Frost Crown (P1 west, P2 east). The coils facing the quantum computer lead into Quantum Relay (P3 west, P4 east). The south lava arch leads to Ember Forge (P5 west, P6 east). Once inside, the other two doorways in that bay become solid ice, even when you zoom out. Walk out the way you came in. The number above the padlock matches the suite in the invitation. An open shackle marks an unlocked room. Each session has its own table, guests, voice and room chat. The Aquarium Lounge below is open from the west windows to the east windows. Sign in and walk into any unlocked suite. Press **Space** at a chair to sit. Only Ooga Booga team members (and, once there are any, premium members) can open a game: the first of them to sit gets the public tables' rules dialog, without computer opponents and with **Who can join**. A public game leaves the door open, and anyone in the room can take a chair. The host also chooses a cash game, with the largest buy-in and whether players may buy in again, or a tournament, with one buy-in, a start time, rebuys or none, and the minutes between blind levels. A tournament waits for its start and for two players, raises the blinds level by level, allows rebuys (if any) during the first three levels, and ends when one player has every chip. The rooms play with chips of their own: nothing is drawn from or paid to a casino balance, and anyone can play whatever they hold upstairs. While a room has a game, the chips button shows the visitor's chips in it and opens that game's own leaderboard: net winnings in a cash game, chips held in a tournament. With no game it is hidden. There is no house dealer: the player with the dealer button shuffles and deals. **Private · invite only** locks it: whoever is in the room stays on the guest list, and the host can issue a single-use invitation, allow a guest by account or online login, or remove one from the table's dialog. The host can change this later in **Table rules**. A guest redeems the link at the matching door. The door opens by itself for the host and guests. The suite unlocks and forgets its guest list once the table empties. If the host leaves a game under way, whoever has sat longest hosts it. The lifts, gallery and lounge are public. Your jetpack works on both floors: jump or fly over the Upper Gallery's balcony and pass down any side of the hanging quantum computer to reach the lounge, or fly back up the same way. A closed suite door still stops a flyer. The pack comes off inside a lift and at a private suite doorway. You can use it again on the landing or inside the suite.
 

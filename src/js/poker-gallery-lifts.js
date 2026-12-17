@@ -355,7 +355,7 @@
         const x=at(centre(i)),body=add(root,deck,x,levels[0],carZ),doors=[];
         const panel=[];
         add(body,walls,0,0,0);
-        const car={x,body,doors,panel,digits,number:i,calls:[],
+        const car={x,body,doors,panel,digits,number:i,calls:[],waiter:0,
           at:0,to:0,open:1,age:0,travel:0,path:{from:0,to:0},start:0,stamp:-1,pending:0,flash:0};
         cars.push(car);
         add(body,plate(),0,1.65,-2.83);
@@ -580,7 +580,9 @@
         if(stamp===c.stamp){clearRequest(c);continue;}
         c.pending=c.flash=0;
         c.stamp=stamp;
-        const age=Math.max(0,now-stamp);
+        c.start=stamp;
+        c.waiter=trip?.waiter??0;
+        const age=now-stamp;
         // A reconnect can miss the whole ride, or even the next departure.
         // If the deck left without us, step out at our own landing.
         const moving=trip && age<trip.travel+2*door;
@@ -602,8 +604,34 @@
       }
     };
     const unsubscribe=BL.net.subscribeGallery(receive);
+    const service=BL.pokerService;
+    let lastHint=0;
+    const waiterTrip=(now,live)=>{
+      const slot=service.windowAt(now);
+      if(!slot || slot===lastHint || BL.net.state.room==="connecting")return;
+      if(live){
+        if(cars[0].stamp<0 || cars[1].stamp<0)return;
+        lastHint=slot;
+        BL.net.galleryOrder(undefined,undefined,undefined,true);
+        return;
+      }
+      lastHint=slot;
+      let free=0;
+      for(let i=0;i<cars.length;i++){
+        const c=cars[i];
+        if(c.at===c.to && !c.pending && !c.flash && now-c.start>=12000 &&
+          !(Math.abs(p.x-c.x)<4.1 && p.z<rear+4.5) && !(dialog.open && selected===c))free|=1<<i;
+      }
+      const plan=service.choose(slot,free,cars[0].at,cars[1].at);
+      if(!plan)return;
+      const c=cars[plan.car];
+      c.waiter=slot;
+      start(c,c.at,plan.to,plan.start,now-plan.start,2200+85*Math.abs(levels[plan.to]-levels[c.at]));
+    };
+    const waiterCar=at=>cars[1].waiter===at?cars[1]:cars[0].waiter===at?cars[0]:null;
     const update=(dt,now,calm)=>{
       const live=shared();
+      waiterTrip(now,live);
       for(let i=0;i<cars.length;i++){
         const c=cars[i];
         if(c.flash>0){
@@ -617,7 +645,8 @@
         if(c.at===c.to)continue;
         const prev=c.age,dock=door+c.travel;
         // A shared cabin keeps the room clock even while changing sockets.
-        c.age=c.stamp>0?rideAge(prev,dt*1000,now-c.start):calm?dock+door:prev+dt*1000;
+        c.age=c.waiter>0 && c.start===c.waiter+service.board?now-c.start:
+          c.stamp>0?rideAge(prev,dt*1000,now-c.start):calm?dock+door:prev+dt*1000;
         pose(c,c.at,c.to,c.age-door,c.travel,1-ease(c.age/door)+ease((c.age-dock)/door));
         if(c===ride)p.y=c.body.position.y+avatar.baseY+avatar.hop;
         if(prev<dock && c.age>=dock)audio.cue("arrival",c.x,carZ,levels[c.to]);
@@ -643,7 +672,7 @@
       if(dialog.open)dialog.close();
       close();
     };
-    return {root,near,use,press,update,peer,dispose,
+    return {root,near,use,press,update,peer,dispose,waiterCar,
       heightAt:(x,z,y)=>heightAt(x,z,y,cars),
       clear:(ax,az,bx,bz,y,r,feet,h)=>{
         // Never board a provisional G car while the first snapshot is in flight.
@@ -657,6 +686,6 @@
       cabinClear:(x,z,r)=>Math.abs(x-ride.x)<=3.31-r && z>=carZ-2.92+r && z<=rear-r-.12,
       get moving(){return !!ride;},get open(){return dialog.open;}};
   };
-  BL.pokerGalleryLifts=Object.freeze({upper,lower,top,slab,soffit,hall,edge,front,rear,back,inner,iceTrim,tile,tileY,far,shells,wellEdge:eastBank.wellX,onLanding,inBank,inWell,deckAt,heightAt,ceilingAt,
+  BL.pokerGalleryLifts=Object.freeze({centre,upper,lower,top,slab,soffit,hall,edge,front,rear,back,inner,iceTrim,tile,tileY,far,shells,wellEdge:eastBank.wellX,onLanding,inBank,inWell,deckAt,heightAt,ceilingAt,
     clear,restoreLanding,rideAge,create});
 })();

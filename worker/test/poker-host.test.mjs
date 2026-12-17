@@ -13,6 +13,7 @@ import { poker, VENUES, TABLE_COUNT, ACTION_MS, BANK_MS, HAND_GAP_MS, FIRST_DEAL
 import { blackjack } from "../src/games/blackjack.js";
 import { ghostHunt } from "../src/games/ghost-hunt.js";
 import { addPile as addTestPile } from "../src/rescue-world.js";
+import { slots } from "../src/games/slots.js";
 import { rescue } from "../src/games/dsb-rescue.js";
 import { gameName } from "../src/games.js";
 import { mayHost, teamMember } from "../src/poker-hosting.js";
@@ -50,7 +51,7 @@ const create = (now, env, name, bank = memoryBank()) => {
   }
   return g;
 };
-const KINDS = new Map([[poker.id, poker], [blackjack.id, blackjack], [ghostHunt.id, ghostHunt], [rescue.id,rescue]]);
+const KINDS = new Map([[poker.id, poker], [blackjack.id, blackjack], [ghostHunt.id, ghostHunt], [rescue.id,rescue], [slots.id,slots]]);
 const TABLE = "poker:table-1:v1";
 
 // The host in a context of its own, as game-host.test.mjs builds it, with storage, timers and sockets stood in for.
@@ -134,6 +135,111 @@ const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now 
 };
 const states = (ws) => ws.sent.filter((m) => m.t === "state").map((m) => m.s);
 const last = (ws) => states(ws).at(-1);
+
+test("B2 spectators see the same reels while a pull changes only its meter and the player's poker chips", async () => {
+  const name = gameName("slots", "aquarium"), bank = rich(1, 2), h = harness({ bank });
+  const a = (await h.player(1, name)).ws, b = (await h.player(2, name)).ws, rail = (await h.watcher(name)).ws;
+  const spin = { t: "spin", id: "obituary", bet: 10, serial: 0 };
+  const broke = (await h.player(3, name)).ws;
+  await h.settle();
+  await h.send(broke, spin);
+  await h.send(broke, { t: "refill" });
+  assert.equal(last(broke).chips, 0, "no free buy-in");
+  await h.send(rail, spin);
+  await h.send(b, { ...spin, bet: 2 });
+  assert.deepEqual(last(a).rounds, {});
+  await h.send(a, { ...spin, win: 999999, pool: 1 });
+  const result = last(a).rounds.obituary;
+  assert.equal(result.serial, 1);
+  assert.deepEqual(last(rail).rounds.obituary, result);
+  assert.equal(last(rail).chips, undefined);
+  assert.equal(last(b).chips, 100000);
+  assert.equal(last(a).chips, 99990 + result.win);
+  assert.equal(bank.wallets.get(1).chips, last(a).chips);
+  assert.deepEqual(bank.wallets.get(1).play, {});
+  assert.ok(h.puts.some(keys => keys.includes("game") && keys.includes("account:1")));
+  await h.send(b, { ...spin, serial: 1 });
+  assert.equal(last(b).rounds.obituary.serial, 1);
+  await h.send(b, { ...spin, id: "moon", bet: 5, path: 1 });
+  await h.send(b, { ...spin, id: "deep", bet: 25, path: "1" });
+  assert.equal(last(b).rounds.moon, undefined);
+  assert.equal(last(b).rounds.deep, undefined);
+  await h.send(b, { ...spin, id: "moon", bet: 5 });
+  assert.deepEqual(last(rail).rounds.obituary, result);
+  assert.equal(last(rail).rounds.moon.serial, 1);
+  const reload = harness({ stored: h.stored, now: h.clock.now + 60000, bank });
+  const again = (await reload.player(1, name)).ws;
+  await reload.settle();
+  assert.deepEqual(last(again).rounds, last(rail).rounds);
+  assert.equal(last(again).chips, last(a).chips);
+  await reload.send(again, spin);
+  assert.equal(last(again).rounds.obituary.serial, 1, "a delayed duplicate cannot spend twice");
+  await reload.send(again, { ...spin, serial: 1 });
+  assert.equal(last(again).rounds.obituary.serial, 2);
+  assert.equal(await reload.host.forgetAccount(name, 1), true);
+  assert.ok(!h.stored.has("account:1") && h.stored.has("game"));
+});
+
+test("B2 restarts after a debit or payout reuse the same poker-bank receipt", () => {
+  const bank = rich(1), p = { id: 1 }, name = gameName("slots", "aquarium");
+  const open = (saved) => {
+    const g = slots.create(0, {}, name);
+    if (saved) g.restore(structuredClone(saved));
+    g.join(p, 0);
+    return g;
+  };
+  let g = open();
+  const [read] = g.jobs();
+  assert.equal(read.t, "read");
+  const spin = { t: "spin", id: "deep", path: 2, bet: 25, serial: 0 };
+  assert.ok(g.message(p, spin, 1), "the first pull on wake can queue behind the join read");
+  assert.equal(g.message(p, spin, 1), false, "only one debit may wait behind the read");
+  g.ran(read, bank.run(read), 1);
+  assert.equal(g.stateFor(p).pending, "stake");
+  for (const type of ["stake", "cash"]) {
+    const saved = g.save(), [job] = g.jobs();
+    assert.equal(job.t, type);
+    bank.run(job);
+    g = open(saved);
+    const [retry] = g.jobs();
+    g.ran(retry, bank.run(retry), 2);
+  }
+  const state = g.stateFor(p);
+  assert.equal(state.rounds.deep.path, 2);
+  assert.equal(bank.wallets.get(1).chips, 99975 + state.rounds.deep.win);
+  assert.equal(state.pending, undefined);
+});
+
+test("each B2 price tier returns 91% in ordinary prizes, 3% in seeds and funds the progressive with 2%", () => {
+  const R = globalThis.BL.pokerSlotRules;
+  assert.equal(R.byId.size, 18);
+  for (const g of R.machines) {
+    for (const [path, line] of g.paths.entries()) for (const bet of g.bets) {
+      // Check both sides of every published prize boundary, including the jackpot reset.
+      let first = 0, fixed = 0;
+      const tickets = [...g.weights, g.tickets * bet];
+      for (let k = 0; k <= tickets.length; k++) {
+        const count = tickets[k] ?? 1000000 - first;
+        for (const pick of [first, first + count - 1]) {
+          const draw = n => n === 1000000 ? pick : 0;
+          const r = R.spin(g, g.seed + 1000, bet, 1, 0, draw, path);
+          const cells = new Uint8Array(3 * line.length);
+          assert.equal(R.demo(g, path, draw, cells), k < 8 ? k : -1, "regulars match ordinary prizes only");
+          assert.equal(line.every(i => cells[i] === cells[line[0]]), k < 8);
+          assert.equal(r.symbol, k === 9 ? -1 : k);
+          assert.equal(line.every(i => r.cells[i] === r.cells[line[0]]), k < 9);
+          assert.equal(r.pool, k === 8 ? g.seed + (2 * bet) % 100 : g.seed + 1000 + 2 * bet);
+          if (k === 8) assert.equal(r.win, Math.floor((g.seed + 1000 + 2 * bet) / 100));
+          if (k === 9) assert.equal(r.win, 0);
+          if (pick === first && k < 8) fixed += count * r.win;
+        }
+        first += count;
+      }
+      assert.equal(fixed, 910000 * bet);
+      assert.equal(tickets[8] * g.seed, 30000 * bet * 100);
+    }
+  }
+});
 // Plays a seat's turn the moment its page hears it is up: calls, or checks.
 const autoplay = (h, sockets) => () => {
   for (const ws of sockets) {
@@ -417,7 +523,7 @@ test("a table that fails to let go of an account on deletion is asked again", as
     if (id.name === TABLE && n === 1) throw new Error("overloaded");
     return true;
   } }) };
-  assert.equal(await forgetGameAccounts({ GAMES }, 123, [0]), poker.venues.length + blackjack.venues.length + blackjack.retiredVenues.length + rescue.venues.length, "every table confirmed in the end");
+  assert.equal(await forgetGameAccounts({ GAMES }, 123, [0]), poker.venues.length + blackjack.venues.length + blackjack.retiredVenues.length + rescue.venues.length + slots.venues.length, "every table confirmed in the end");
   assert.equal(tries.get(TABLE), 2);
   assert.equal(tries.get("poker:table-2:v1"), 1);
 });
@@ -549,14 +655,14 @@ test("the lobby reads every table's public summary once, then serves it from the
 test("deleting an account reaches every table that keeps chips", async () => {
   const forgotten = [];
   const GAMES = { idFromName: (name) => ({ name }), get: (id) => ({ forgetAccount: async (name, who) => { assert.equal(name, id.name); forgotten.push([name, who]); return true; } }) };
-  assert.equal(await forgetGameAccounts({ GAMES }, 123), poker.venues.length + blackjack.venues.length + blackjack.retiredVenues.length + rescue.venues.length);
-  assert.deepEqual(forgotten.map(([name]) => name), [...poker.venues.map(v => gameName("poker", v)), ...blackjack.venues.map(v => gameName("blackjack", v)), "blackjack:hr-b3:v1", "blackjack:hr-b4:v1", gameName(rescue.id, "dsb")]);
+  assert.equal(await forgetGameAccounts({ GAMES }, 123), poker.venues.length + blackjack.venues.length + blackjack.retiredVenues.length + rescue.venues.length + slots.venues.length);
+  assert.deepEqual(forgotten.map(([name]) => name), [...poker.venues.map(v => gameName("poker", v)), ...blackjack.venues.map(v => gameName("blackjack", v)), "blackjack:hr-b3:v1", "blackjack:hr-b4:v1", gameName(rescue.id, "dsb"), gameName(slots.id, "aquarium")]);
   assert.ok(forgotten.every(([, who]) => who === 123));
   const { worker } = routeFixture({ cast: CAST });
   forgotten.length = 0;
   const response = await worker.fetch(new Request(`${SITE}/api/me`, { method: "DELETE", headers: { origin: SITE, cookie: "__Host-obl_session=held" } }), { SITE_ORIGIN: SITE, DB: database("new-ooga"), GAMES });
   assert.equal(response.status, 204);
-  assert.equal(forgotten.length, poker.venues.length + blackjack.venues.length + blackjack.retiredVenues.length + rescue.venues.length, "DELETE /api/me asked every table");
+  assert.equal(forgotten.length, poker.venues.length + blackjack.venues.length + blackjack.retiredVenues.length + rescue.venues.length + slots.venues.length, "DELETE /api/me asked every table");
 });
 
 // ---------- review findings (#967) ----------

@@ -32,7 +32,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import {
-  rollers, pokerSuites, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
+  rollers, pokerSuites, pokerService, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
   NPC_FRAME_MAX, NPC_HZ, PROP_MAGIC, PROP_FEATURE, PROP_FRAME_MAX, PROP_HZ, POSE_SAVE_MS, OUTSIDE, HP_HZ, VOICE_TRACK, CHAT_HZ, CHAT_BURST, CHAT_BUCKET_KEEP, CHAT_RETRY_KEEP, CHAT_FEATURE,
   DOOR_ZONE, DOOR_ROOM, DOOR_GRANT_MS, DOOR_TRANSIT_MS, DOOR_PASS_MS, DOOR_HZ, DOOR_BURST, ROOM_LOCK_FEATURE, PIN_PASS_MS, PIN_TRIES, PIN_WAIT_MS, CONTROL_FRAMES, CONTROL_HZ, CONTROL_BURST, SHOT_HZ, SHOT_BURST, SWING_HZ, SWING_BURST, REACT_FEATURE, HAND_EMOJI_FEATURE, REACT_HZ, REACT_BURST,
   GHOST_MAGIC, inGhostArena, watchesGhost, DANCE_FEATURE,
@@ -452,15 +452,46 @@ export class Room extends DurableObject {
   // The aquarium serializes both cars. One timestamp covers the closing doors,
   // travel and reopening, so a parked car needs neither a timer nor a driver.
   // Only the two trip records cross the room boundary, never the passengers.
+  galleryFree() {
+    const zone = this.aquarium ? "emberden-aquarium" : "emberden";
+    let free = 3;
+    for (const p of this.players.values()) {
+      if (p.zone !== zone || !p.body || p.z >= -35.5) continue;
+      if (Math.abs(p.x - 34.15) < 4.1) free &= ~1;
+      if (Math.abs(p.x - 41.65) < 4.1) free &= ~2;
+    }
+    return free;
+  }
   async galleryCars(order) {
-    if (!order) return { trips: this.galleryTrips };
-    const { car, to, start, aboard, floor } = order;
-    const previous = this.galleryTrips[car], from = previous?.to ?? 0, now = Date.now();
-    if ((previous?.start ?? 0) !== start || from === to || (aboard && from !== floor) ||
-        (previous && now < previous.start + previous.travel + 1300)) return { trips: this.galleryTrips };
+    const snapshot = () => ({ trips: this.galleryTrips });
+    if (!order) return snapshot();
+    const { aboard, floor } = order, now = Date.now();
+    let { car, to } = order, start = now;
+    if (order.service) {
+      const slot = pokerService.windowAt(now);
+      if (!slot || this.galleryHint === slot) return snapshot();
+      this.galleryHint = slot;
+      // Ask the island about the other ends of the same two cars. Read the
+      // trips again afterwards so any passenger call in flight wins.
+      let free = await this.env.ROOM.getByName("island").galleryFree() & this.galleryFree();
+      if (pokerService.windowAt(Date.now()) !== slot) return snapshot();
+      for (let i = 0; i < 2; i++) {
+        const last = this.galleryTrips[i];
+        if (last?.waiter === slot) return snapshot();
+        if (last && now < last.start + 12000) free &= ~(1 << i);
+      }
+      const plan = pokerService.choose(slot, free, this.galleryTrips[0]?.to ?? 0, this.galleryTrips[1]?.to ?? 0);
+      if (!plan) return snapshot();
+      ({ car, to, start } = plan);
+    }
+    const previous = this.galleryTrips[car], from = previous?.to ?? 0;
+    if ((!order.service && (previous?.start ?? 0) !== order.start) || from === to || (aboard && from !== floor) ||
+        (previous && now < previous.start + previous.travel + 1300)) return snapshot();
     const heights = [.04, -14.4, -27.6];
     const trips = this.galleryTrips.slice();
-    trips[car] = { from, to, start: now, travel: 2200 + 85 * Math.abs(heights[to] - heights[from]) };
+    trips[car] = { from, to, start, travel: 2200 + 85 * Math.abs(heights[to] - heights[from]) };
+    if (order.service) trips[car].waiter = this.galleryHint;
+    else if (previous?.waiter > now - 16000) trips[car].waiter = previous.waiter;
     this.galleryTrips = trips;
     await this.ctx.storage.put("galleryTrips", trips);
     this.galleryChanged(trips);
@@ -477,7 +508,10 @@ export class Room extends DurableObject {
   async galleryCommand(p, msg) {
     if (this.copy || p.held || p.zone !== (this.aquarium ? "emberden-aquarium" : "emberden")) return;
     let order = null;
-    if (msg.car !== undefined) {
+    if (msg.service) {
+      if (!p.body || p.suite || p.cabinet) return;
+      order = { ...msg, floor: this.aquarium ? 2 : 0 };
+    } else if (msg.car !== undefined) {
       // Upper Gallery feet still use the P1/P2 door elevation on the wire.
       const floor = this.aquarium ? (p.y < -15 ? 2 : 1) : 0, aboard = p.z < -40;
       const dx = Math.abs(p.x - (34.15 + msg.car * 7.5));
@@ -493,9 +527,9 @@ export class Room extends DurableObject {
       const { trips, changed } = await owner.galleryCars(order);
       if (changed) {
         if (!this.aquarium) this.galleryChanged(trips);
-      } else if (p.ws === ws) this.send(ws, { t: "gallery-lifts", trips, reply: msg.car });
+      } else if (!msg.service && p.ws === ws) this.send(ws, { t: "gallery-lifts", trips, reply: msg.car });
     } catch {
-      if (p.ws === ws) this.send(ws, { t: "gallery-lifts", refused: msg.car });
+      if (!msg.service && p.ws === ws) this.send(ws, { t: "gallery-lifts", refused: msg.car });
     }
   }
 

@@ -334,22 +334,26 @@
     return (watcherHead = M.merge(...parts));
   };
   const staffDresses = M.scopedMap();
-  // The tray and both glasses share a level frame at the waiter's right fist.
+  // The tray and its glasses share a level frame at the waiter's right fist.
   const TRAY_ARM = -1.2, HAND = 0.83;
-  const staffDress = (type) => {
-    let dress = staffDresses.get(type);
+  const staffDress = (type, largeTray = false) => {
+    const key = largeTray ? "aquarium-waiter" : type;
+    let dress = staffDresses.get(key);
     if (dress) return dress;
     if (type === "waiter") {
-      const lip = M.lathe({ segments: 24, profile: [[0, 0], [.27, 0], [.303, .029], [.303, .049], [.293, .052], [.28, .027], [0, .027]], color: "#c89c59", emissive: .34 });
-      const liner = M.lathe({ segments: 24, profile: [[.279, .027], [.279, .03], [0, .03]], color: "#193b38", emissive: .19 });
+      // The aquarium round carries four glasses, the taller two nearest the wrist.
+      const r = largeTray ? .46 : .303, z = largeTray ? .22 : .12;
+      const lip = M.lathe({ segments: 24, profile: [[0, 0], [r-.033, 0], [r, .029], [r, .049], [r-.01, .052], [r-.023, .027], [0, .027]], color: "#c89c59", emissive: .34 });
+      const liner = M.lathe({ segments: 24, profile: [[r-.024, .027], [r-.024, .03], [0, .03]], color: "#193b38", emissive: .19 });
       dress = {
         head: null,
         // A white mess jacket with gold buttons over a black bow tie.
         torso: M.merge(box(0.9, 0.66, 0.64, "#1d1a1c", 0, 0.58), box(0.3, 0.52, 0.08, SHIRT, 0, 0.68, 0.34),
           box(0.06, 0.06, 0.04, "#d8b45a", 0, 0.38, 0.34), box(0.06, 0.06, 0.04, "#d8b45a", 0, 0.26, 0.34),
           box(0.24, 0.09, 0.08, BLACK, 0, 0.88, 0.4), box(0.08, 0.1, 0.1, BLACK, 0, 0.88, 0.42)),
-        arm: M.moved(M.merge(lip, liner), 0, .17, .12),
-        drinks: [-.127, .127].map(x => ({ x, y: .2, z: .12 })),
+        arm: M.moved(M.merge(lip, liner), 0, .17, z),
+        drinks: largeTray ? [.16, -.16].flatMap(dz => [-.16, .16].map(x => ({ x, y: .2, z: z+dz }))) :
+          [-.127, .127].map(x => ({ x, y: .2, z })),
         sleeve: M.merge(box(0.4, 0.62, 0.43, SHIRT, 0, -0.29, 0.025), box(0.41, 0.1, 0.44, "#dcd6c4", 0, -0.62, 0.025))
       };
     } else if (type === "pitBoss") {
@@ -365,7 +369,7 @@
         sleeve: M.merge(box(0.4, 0.78, 0.43, "#0d0d10", 0, -0.29, 0.025), box(0.41, 0.12, 0.44, SHIRT, 0, -0.73, 0.025))
       };
     } else throw new Error(`No staff dress for ${type}`);
-    staffDresses.set(type, dress);
+    staffDresses.set(key, dress);
     return dress;
   };
 
@@ -435,5 +439,5 @@
       if(watch)rig.wear.piece("head",watcher(),BL.clankerDress.FACE,"head");}
     BL.scene.addChild(parent,rig.root);return rig;
   };
-  BL.pokerCrowdModels = { houseAgent, watcher, CAST, TYPES, LOUNGE, SMOKERS, CIGAR_TIP, HIP, castFor, staffFor, seatTraits, seatFigure, staffDress, TRAY_ARM, TRAY_HAND: HAND, LINES };
+  BL.pokerCrowdModels = { houseAgent, watcher, cavemanTraits, CAST, TYPES, LOUNGE, SMOKERS, CIGAR_TIP, HIP, castFor, staffFor, seatTraits, seatFigure, staffDress, TRAY_ARM, TRAY_HAND: HAND, LINES };
 })();
