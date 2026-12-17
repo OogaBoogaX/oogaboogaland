@@ -1136,15 +1136,16 @@
     return {update,vapour};
   };
   const booths=[], pitRadius=1.04;
-  const fixtures=[{x:station.x,z:station.z,r:.55}];
+  // Each fixture blocks up to its drawn `top`, so a fall from the casino roof or a flight passes over it.
+  const fixtures=[{x:station.x,z:station.z,r:.55,top:2.06}];
   for(const side of [-1,1]) for(const [x,offset] of [[30.6,9],[40,17.8],[far-5.7,8.4]]){
     const z=side*offset, planterX=x-2.65, planterZ=z+side*2.65, seats=[];
-    const pit={x,z:z-side*1.8,r:pitRadius};
+    const pit={x,z:z-side*1.8,r:pitRadius,top:1.34};
     booths.push({x,z,side,planterX,planterZ,seats,pit});
-    fixtures.push(pit,{x:planterX,z:planterZ,r:.50});
+    fixtures.push(pit,{x:planterX,z:planterZ,r:.50,top:2.12});
     for(let i=0;i<7;i++){
       const a=.12+i*(Math.PI-.24)/6, dx=Math.cos(a),dz=side*Math.sin(a);
-      const seat={x:x+2.2*dx,z:z+2.2*dz,ry:Math.atan2(-dx,-dz),r:.64,pit};
+      const seat={x:x+2.2*dx,z:z+2.2*dz,ry:Math.atan2(-dx,-dz),r:.64,top:1.38,pit};
       seats.push(seat);fixtures.push(seat);
     }
   }
@@ -1170,17 +1171,25 @@
     }
     return K.staticMesh(M.merge(...parts));
   };
-  const fixturesClear = (ax,az,bx,bz,r) => {
-    for(const f of BL.pokerClub.fixtures) if(BL.pokerModels.crosses(ax,az,bx,bz,r,f)) return false;
-    const dx=bx-ax,dz=bz-az,dd=dx*dx+dz*dz;
+  // `y` is the height of the feet. A body in the air that came down onto a fixture may still steer out of it.
+  const fixturesClear = (ax,az,bx,bz,r,y=0) => {
+    const dx=bx-ax,dz=bz-az,dd=dx*dx+dz*dz,falling=y>.18 && dd>0;
+    for(const f of BL.pokerClub.fixtures){
+      if(y>=f.top || !BL.pokerModels.crosses(ax,az,bx,bz,r,f)) continue;
+      const x=ax-f.x,z=az-f.z;
+      if(!falling || Math.abs(x)>=f.hx+r || Math.abs(z)>=f.hz+r || x*dx+z*dz<=0) return false;
+    }
     for(const f of fixtures){
+      if(y>=f.top) continue;
+      const x=ax-f.x,z=az-f.z;
+      if(falling && x*x+z*z<(f.r+r)**2 && x*dx+z*dz>0) continue;
       const u=dd?Math.max(0,Math.min(1,((f.x-ax)*dx+(f.z-az)*dz)/dd)):0;
       if((ax+dx*u-f.x)**2+(az+dz*u-f.z)**2<(f.r+r)**2) return false;
     }
     return true;
   };
   // Reject a sweep through the wall beside the opening, including diagonal steps from the terrace.
-  const clear = (ax,az,bx,bz,r) => {
+  const clear = (ax,az,bx,bz,r,y) => {
     if(Math.max(ax,bx)<=23-r) return true;
     const opening=BL.pokerGlazing.OPEN-r;
     if(bx>outer(bz)-r || (bx>23-r && Math.abs(bz)>(bx<inner+r?opening:halfSpan-r))) return false;
@@ -1188,21 +1197,21 @@
       const x=i?inner+r:23-r;
       if((ax-x)*(bx-x)<0 && Math.abs(az+(bz-az)*(x-ax)/(bx-ax))>opening) return false;
     }
-    return fixturesClear(ax,az,bx,bz,r);
+    return fixturesClear(ax,az,bx,bz,r,y);
   };
   const {SILL,RAIL}=BL.pokerGlazing;
   const wing=BL.pokerFloor.WEST_EXTENSION;
   const hall={x:-wing/2,z:0,hx:SILL.outer+wing/2,hz:SILL.endOuter};
   // The promenade joins the loggia inside both end posts. Keep a swept body between the sill and rail.
-  const promenadeClear=(ax,az,bx,bz,r)=>{
+  const promenadeClear=(ax,az,bx,bz,r,y)=>{
     if(Math.min(ax,bx)>=inner+r && Math.max(ax,bx)<=liftGate-r &&
       Math.min(az,bz)>=BL.pokerGalleryLifts.front-r-.3 && Math.max(az,bz)<-halfSpan+2)
-      return fixturesClear(ax,az,bx,bz,r);
+      return fixturesClear(ax,az,bx,bz,r,y);
     const limit=RAIL.x-.10-r;
     if(Math.min(ax,bx)<-limit-wing || Math.max(ax,bx)>limit || Math.max(Math.abs(az),Math.abs(bz))>RAIL.z-.10-r)return false;
     if(BL.pokerModels.crosses(ax,az,bx,bz,r,hall))return false;
     // Only the loggia has furniture. All other stretches are clear between the sill and the rail.
-    return Math.max(ax,bx)<inner || Math.min(az,bz)>halfSpan || Math.max(az,bz)<-halfSpan || fixturesClear(ax,az,bx,bz,r);
+    return Math.max(ax,bx)<inner || Math.min(az,bz)>halfSpan || Math.max(az,bz)<-halfSpan || fixturesClear(ax,az,bx,bz,r,y);
   };
   // Seated guests and roaming waiters use the crowd graph. These parties stay at their rail or bar.
   const company=(root,lite)=>{
@@ -1262,8 +1271,8 @@
         }
       }
     };
-    const clear=(ax,az,bx,bz,r)=>{
-      if(Math.max(ax,bx)<far-5 && Math.min(az,bz)>-30)return true;
+    const clear=(ax,az,bx,bz,r,y)=>{
+      if(y>=2.2 || Math.max(ax,bx)<far-5 && Math.min(az,bz)>-30)return true;
       const dx=bx-ax,dz=bz-az,dd=dx*dx+dz*dz,rr=(r+.29)**2;
       for(const g of parties){
         const x=ax-g.x,z=az-g.z,t=dd?Math.max(0,Math.min(1,-(x*dx+z*dz)/dd)):0;

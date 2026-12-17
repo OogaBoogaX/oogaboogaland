@@ -1248,7 +1248,7 @@
     const r = actor?.bodyRadius || 0.4;
     // Leave room to reach the glass, but never continue through the wall behind it.
     const rear = Math.abs(bx) < BL.bifrostModels.WINDOW.halfW - r ? REAR_WALL_Z - 0.01 : 35.5 - r;
-    if (bx < -23 - BL.pokerFloor.WEST_EXTENSION + r || !BL.pokerTerrace.clear(ax, az, bx, bz, r) || bz < -35.5 + r || bz > rear) return false;
+    if (bx < -23 - BL.pokerFloor.WEST_EXTENSION + r || !BL.pokerTerrace.clear(ax, az, bx, bz, r, y) || bz < -35.5 + r || bz > rear) return false;
     const vx = bx - ax, vz = bz - az, dd = vx * vx + vz * vz, chairRadius2 = (r + CHAIR_RADIUS) ** 2;
     const rx = WALK_A + r, rz = WALK_B + r, dx = vx / rx, dz = vz / rz, d = dx * dx + dz * dz;
     const left = Math.min(ax, bx) - r - TABLE_HX, right = Math.max(ax, bx) + r + TABLE_HX;

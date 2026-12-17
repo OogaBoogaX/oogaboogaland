@@ -135,7 +135,8 @@
       breath.position.x=bx+dx*u*.67;breath.position.z=bz+dz*u*.67;breath.position.y=by+u*.21;
     };
   };
-  const fixtures=[{x:booth.x,z:booth.z,hx:2.06,hz:.32},{x:booth.x,z:booth.cameraZ,hx:.45,hz:.47},
-    {x:wall.x,z:wall.z,hx:.29,hz:2.74}];
+  // `top` is the height a body in the air passes over.
+  const fixtures=[{x:booth.x,z:booth.z,hx:2.06,hz:.32,top:3.75},{x:booth.x,z:booth.cameraZ,hx:.45,hz:.47,top:1.7},
+    {x:wall.x,z:wall.z,hx:.29,hz:2.74,top:3.82}];
   BL.pokerClub=Object.freeze({booth,wall,fixtures,portraitCourt,fameWall,weather});
 })();

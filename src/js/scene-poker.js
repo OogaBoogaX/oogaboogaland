@@ -977,7 +977,7 @@
       }
       // A flyer can follow the walkway round the hall just as a walker can. The open terrace
       // still leads up onto the roof and its ground-level opening still leads into the casino.
-      if(y>.18 && onTerrace(ax,az) && !onTerrace(bx,bz) && BL.pokerTerrace.promenadeClear(ax,az,bx,bz,actor.bodyRadius))return true;
+      if(y>.18 && onTerrace(ax,az) && !onTerrace(bx,bz) && BL.pokerTerrace.promenadeClear(ax,az,bx,bz,actor.bodyRadius,y))return true;
       if(roofLevel() || highTerrace(ax,y,az)){
         const V=BL.pokerVault,R=BL.pokerSalons,c=R.ROOMS[2],r=actor.bodyRadius,shaft=V.LIFT;
         const deck=R.onDeck(bx,bz),bridge=R.onBridge(bx,bz);
@@ -1039,7 +1039,7 @@
         }
       }
       if(y>.18 && onTerrace(ax,az) && !onTerrace(bx,bz))return false;
-      if(salon<0 && terraceScope && !terraceScope.guestsClear(ax,az,bx,bz,actor.bodyRadius))return false;
+      if(salon<0 && terraceScope && !terraceScope.guestsClear(ax,az,bx,bz,actor.bodyRadius,y))return false;
       if(salon<=0){
         // Out on the crossing the bridge and the island are the crossing's to judge, the chapel the lounge's; the
         // walkway's gap at the bridge head lets a body through only within the deck's width.
@@ -1061,7 +1061,7 @@
         }
       }
       if(salon<0 && (promenade || onTerrace(ax,az))){
-        if(BL.pokerTerrace.promenadeClear(ax,az,bx,bz,actor.bodyRadius))return true;
+        if(BL.pokerTerrace.promenadeClear(ax,az,bx,bz,actor.bodyRadius,y))return true;
         if(promenade && !onTerrace(ax,az))return false;
       }
       if(salon>0) return BL.pokerSalons.clear(salons.solids[salon],currentSalon(),ax,az,bx,bz,actor.bodyRadius);
