@@ -41919,7 +41919,17 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       press("Dining car · 10");press("Collect the hot bowl");press("Back to Coal");press("Tell him what the crew owes");
       press("Close");advance(.1);
       const fed=j.ticket.supper===7 && !!(j.ticket.badges&16384) && a.root.visible;
-      act();press("Night ledger · 0/11");press("1  Treasury");press("Punch ticket");
+      act();press("Compare rate shocks");
+      const adjust=(i,value)=>{
+        const s=ticket().querySelectorAll("input")[i];s.value=value;s.dispatchEvent(new Event("input"));
+      };
+      const fixed=ticket().textContent.includes("Treasury ($) 100") && ticket().textContent.includes("Mortgage ($) 0") &&
+        ticket().textContent.includes("Treasury pays $4 more") && ticket().textContent.includes("Homeowner pays $0 more");
+      adjust(0,25);adjust(1,100);
+      const flipped=ticket().textContent.includes("Treasury pays $1 more") && ticket().textContent.includes("Homeowner pays $4 more");
+      press("Back to car");
+      const timing=fixed && flipped && ticket().textContent.includes("Renewing $100");
+      press("Night ledger · 0/11");press("1  U.S. Treasury");press("Punch ticket");
       const refused=j.ticket.seals===0;
       const actions=[
         ["Meals +2","Meals +2","Meals +2","Rails +2","Rails +2","Rails +2","Rails +2"],
@@ -41933,13 +41943,16 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         if(j.ticket.seals!==(1<<i)-1)throw Error("Early punch in car "+(i+1));
         for(const label of actions[i])press(label);
         if(i===7){
-          const rails=ticket().querySelectorAll("input");
-          for(let k=0;k<2;k++){rails[k].value=10*(k+1);rails[k].dispatchEvent(new Event("input"));}
+          adjust(0,10);adjust(1,20);
+          if(!reading().includes("Gain $20") || !reading().includes("Tax $4"))throw Error("Tax must apply to the realized gain");
         }
-        press("Punch ticket");press(i===10?"Last car":"Next car");advance(.1);
+        press("Punch ticket");
+        if(i===5 && !reading().includes("No new cash went to Treasury"))throw Error("Fed purchase confused with deficit financing");
+        press(i===10?"Last car":"Next car");advance(.1);
       }
-      const solved=j.ticket.seals===2047 && !!(j.ticket.badges&4096) && Math.abs(p.z-R.tailZ)<.1;
-      act();press("Open suitcase 6102");press("1933");advance(.1);
+      const solved=j.ticket.seals===2047 && !!(j.ticket.badges&4096) && Math.abs(p.z-R.tailZ)<.1 &&
+        ticket().querySelector("h3").textContent==="Bitcoin";
+      press("Open suitcase 6102");press("1933");advance(.1);
       const locked=j.open && !(j.ticket.badges&128);
       press("2009");advance(.1);act();press("Inspect Genesis computer");advance(.1);press("Close");
       const unlocked=!!(j.ticket.badges&128) && a.root.visible;
@@ -41959,6 +41972,10 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const retry=ticket().lastElementChild.hidden;
       press("No, nodes would reject the block");
       const remembered=reading().includes("meal allowance") && !ticket().lastElementChild.hidden;
+      press("Test the Bitcoin thesis");press("Yes, scarcity guarantees a gain");
+      const priceRetry=reading().includes("no exchange rate") && ticket().lastElementChild.hidden;
+      press("No, the dollar price can fall");
+      const priceRisk=priceRetry && reading().includes("liquidity") && !ticket().lastElementChild.hidden;
       press("One last question");press("A fresh subsidy");
       const noSubsidy=reading().includes("subsidy is zero") && !ticket().textContent.includes("Return to Station 21");
       press("Senders’ existing bitcoin");
@@ -42021,7 +42038,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
           peer.x=R.cab;j.step(.2,at+6000,false,true,false);
         }
       }finally{peers.delete("rail-observer");}
-      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,timing,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }

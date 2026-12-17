@@ -4,7 +4,7 @@
   "use strict";
   const BL=window.BL, M=BL.models, pi=Math.PI;
   const {cars,cab,pitch,tailZ,add,panel,board,mesh,clerk,beam,box,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream}=BL.pokerRailway;
-  const chapters=["1870s · Gold Mountain","1971 · The gold window closes","The great expansion","3 January 2009 · Genesis","Around 2140 · A fee market"];
+  const chapters=["1870s · The American West","1971 · The U.S. gold window","Washington borrows","3 January 2009 · Genesis","Around 2140 · A fee market"];
 
   // Carpet, upholstery and the pair of pictures seen when entering
   // each car. Each painting is recessed into both faces of one bulkhead.
@@ -937,7 +937,7 @@
     // dip into the headroom above the cab passage.
     let firstSign;
     const clock=chapter=>firstSign("1  ·  "+cars[1].toUpperCase(),chapter);
-    const echo=board(root,0,2.81,tailZ+6.69,pi,2.36,.34,"THE LAST CAR","210 000 BLOCKS PER ERA");
+    const echo=board(root,0,2.81,tailZ+6.69,pi,2.36,.34,"12  ·  BITCOIN","210 000 BLOCKS PER ERA");
     yield;
     const archiveRoom=add(root,null);
     const accountant=yield* clerk(archiveRoom,1.07,0,tailZ+3.46,pi+.24,12,.64),keeper=accountant.root;yield;

@@ -10,8 +10,8 @@
     red="#56212a", glass="#7dbdb4", fire="#f79b49", cream="#f4dcab";
   const engines=["Block header","Proof of work","Difficulty","Halving","Full node"];
   const prompts=["CHANGE A NUMBER","BEAT THE TARGET","ADJUST THE ODDS","HALVE NEW BTC","CHECK THE REWARD"];
-  const cars=["The Sovereign","Treasury","Interest","Entitlements","Healthcare","Defense","Federal Reserve",
-    "Bond market","Tax office","Parliament","Dining car","Observation","The last car"];
+  const cars=["The Sovereign","U.S. Treasury","Debt service","Social Security","Medicare","U.S. Navy","Federal Reserve",
+    "Treasury bills","Capital gains","Congress","Dining car","Block time","Bitcoin"];
   // Each window has one berth. Reserve the instrument bays, staff posts
   // and luggage desk. The seats are also the room's pose landmarks.
   // Dimensions shared by the rolling stock, walking, camera and remote poses.
@@ -303,51 +303,41 @@
   const signCell=(words,w,h)=>Math.min(h/5,(w*.92)/BL.poolModels.carveCells(words));
   const carving=(words,cell,color)=>{
     const ins=BL.poolModels.carve(words,{joined:true,cell,color,emissive:.88});
-    // Shallow relief even on the small letters of the platform credit.
+    // Shallow relief even on the small letters of the timetable.
     const v=ins.geometry.verts;
     for(let i=2;i<v.length;i+=3)v[i]=(v[i]-.12)*.35;
     return M.moved(ins.geometry,cell-ins.width/2,2*cell,.045);
   };
-  const stationSign=(root,x,y,z,yaw,w,h,title,line,depthBias=0)=>{
+  const stationSign=(root,x,y,z,yaw,w,h,title,line)=>{
     const board=add(root,mesh(...stationBlank(w,h)),x,y,z,yaw);board.canvasSign=true;
-    board.depthBias=depthBias;
-    const parts=[M.moved(carving(title,signCell(title,w,h*(line?.4:.62)),"#ffdfa0"),0,line?h*.161:0,0)];
-    if(line){
-      const cell=signCell(line,w*.90,h*.225),ink="#efbd72",dot=line.indexOf("•");
-      parts.push(M.moved(carving(line,cell,ink),0,-h*.226,0));
-      if(dot>=0){
-        const column=BL.poolModels.carveCells(line.slice(0,dot))+2-BL.poolModels.carveCells(line)/2;
-        parts.push(box(column*cell,-h*.226,.059,cell,cell,.028,ink,.88));
-      }
-    }
+    const parts=[M.moved(carving(title,signCell(title,w,h*.4),"#ffdfa0"),0,line?h*.161:0,0)];
+    if(line)parts.push(M.moved(carving(line,signCell(line,w*.90,h*.225),"#efbd72"),0,-h*.226,0));
     BL.pokerTerrace.signRelief(board,mesh(...parts));
   };
-  // Only the departure sign turns over. Reuse its two rows of letters for the countdown and block number.
+  // Keep the platform number in sight even as the lower flap turns over.
   const departureBoard=(root,x,y,z,w,h)=>{
     const face=add(root,mesh(...stationBlank(w,h)),x,y,z);face.canvasSign=true;
-    const row=(count,y,height,color)=>{
-      const letters=Object.create(null);
-      const glyph=ch=>letters[ch] || (letters[ch]=mesh(carving(ch,1,color)));
-      const slots=Array.from({length:count},()=>{
-        const n=add(face,null,0,y);n.canvasDecal=true;n.layerAnchor=face;return n;
-      });
-      return words=>{
-        const cell=signCell(words,w,height);
-        let cursor=-BL.poolModels.carveCells(words)/2,k=0;
-        for(let i=0;i<words.length;i++){
-          if(words[i]===" "){cursor+=2.4;continue;}
-          const n=slots[k++];
-          n.visible=true;n.geometry=glyph(words[i]);
-          n.position.x=(cursor+2)*cell;n.scale.x=n.scale.y=cell;
-          cursor+=4;
-        }
-        for(;k<count;k++)slots[k].visible=false;
-      };
+    const title="PLATFORM 21";
+    BL.pokerTerrace.signRelief(face,mesh(M.moved(carving(title,signCell(title,w,h*.33),"#ffdfa0"),0,h*.161,0)));
+    const flap=add(face,null,0,-h*.226),letters=Object.create(null);
+    // BLOCK plus the digits of a safe integer. Reuse glyphs across ticks.
+    const slots=Array.from({length:21},()=>{
+      const n=add(flap,null);n.canvasDecal=true;n.layerAnchor=face;return n;
+    });
+    const write=words=>{
+      const cell=signCell(words,w*.9,h*.207);
+      let cursor=-BL.poolModels.carveCells(words)/2,k=0;
+      for(let i=0;i<words.length;i++){
+        const ch=words[i];
+        if(ch===" "){cursor+=2.4;continue;}
+        const n=slots[k++];
+        n.visible=true;n.geometry=letters[ch] || (letters[ch]=mesh(carving(ch,1,"#efbd72")));
+        n.position.x=(cursor+2)*cell;n.scale.x=n.scale.y=cell;
+        cursor+=4;
+      }
+      for(;k<slots.length;k++)slots[k].visible=false;
     };
-    // Allow for BLOCK plus a safe integer, and the full witness message.
-    const title=row(21,h*.161,h*.4,"#ffdfa0"),line=row(20,-h*.226,h*.225,"#efbd72");
-    const write=(a,b)=>{title(a);line(b);};
-    write.face=face;write("NIGHT EXPRESS","BOARD NOW");return write;
+    write.flap=flap;write("THE SOVEREIGN");return write;
   };
   // Painted on enamel. Reuse the same canvas and texture for changing drum readings.
   const board=(root,x,y,z,yaw,w,h,title,line="",color=cream)=>{
@@ -1751,7 +1741,7 @@
     }
     p.push(drum(8.51,1.068,-4.88,.13,.071,iron),drum(8.51,1.14,-4.88,.099,.11,gold),
       drum(8.51,1.25,-4.88,.033,.072,cream),box(7.64,1.079,-4.9,.47,.052,.29,cream));
-    stationSign(root,8,.58,-4.61,0,2.25,.53,"STATION 21");
+    stationSign(root,8,2.99,-4.978,0,3.19,.79,"TICKETS");
     flush();yield;
     // Five inspection rails. Readings are local to the visitor. The
     // signed-in room and the live block register never see a test result.
@@ -1763,7 +1753,13 @@
     const indicators=[],leaves=[],values=[-1,-1,-1,-1,-1];
     const port=mesh(box(0,0,0,.117,.129,.055,"#7dfbdd",1)),bar=mesh(
       box(0,0,0,1.03,.132,.061,"#a8321f",.85),box(0,.072,0,1.06,.025,.07,gold));
-    const bays=[],departure=departureBoard(root,11.8,3.31,-6.53,3.23,.79);
+    // Project the board past the booth's sightline on the way in from the terrace.
+    const bays=[],departure=departureBoard(root,11.8,3.36,-5.47,2.7,.74);
+    p.push(box(11.8,3.36,-5.58,2.78,.82,.14,iron));
+    for(const x of [10.73,12.87]){
+      p.push(box(x,3.71,-6.16,.074,.088,1.19,copper),box(x,3.51,-5.68,.074,.47,.077,gold),
+        beam(x,3.34,-6.71,x,3.71,-5.74,.062,gold),box(x,3.54,-6.65,.17,.59,.085,copper));
+    }
     // Keep the complete front page inside the central column, even when
     // the platform fills a portrait view at the first OPEN prompt.
     const edition=panel(1.92,1.26,960,630,c=>{
@@ -1805,13 +1801,6 @@
     stationSign(root,.215,3.58,4,pi/2,4.16,1.02,"EMBER  DEN","EAST TERRACE");
     stationSign(root,-.215,3.58,4,-pi/2,4.16,1.02,"STATION  21","SOVEREIGN / FOUNDRY");
 
-    yield;
-    // Only the overhead platform board needs to clear the scrollwork on Canvas.
-    stationSign(root,10,4.36,-6.55,0,6.82,1.04,"NOTHING STOPS THIS TRAIN","FISCAL DOMINANCE • INSPIRED BY LYN ALDEN",-.8);
-    stationSign(root,8,2.99,-4.978,0,3.19,.79,"TICKET OFFICE","SOVEREIGN / PLATFORM 21");
-    for(const z of [-3.53,-.47])p.push(box(13.94,.81,z,.112,1.62,.112,copper),
-      box(13.94,.1,z,.26,.2,.26,iron),box(13.94,.24,z,.19,.08,.19,gold));
-    stationSign(root,13.87,1.68,-2,-pi/2,3.7,.81,"PLATFORM 21","BOARD THE SOVEREIGN");
     flush();yield;
     for(let j=0;j<5;j++){
       const z=3.4+j*6.3;
@@ -2016,19 +2005,19 @@
     const runner=yield* rugPull(root);yield;
     const miner=yield* clerk(root,36.76,0,30.48,-pi/2,-2);
     const allAboard=()=>{
-      departure("PLATFORM 21","ALL ABOARD");departure.face.scale.y=1;remaining=-1;
+      departure("ALL ABOARD");departure.flap.scale.y=1;remaining=-1;
     };
     const dispatch=(front,t,calm,speaker,block,age)=>{
-      departure.face.scale.y=calm || age<17 || age>19?1:Math.max(.024,Math.abs(Math.cos((age-17)*pi*.5)));
+      departure.flap.scale.y=calm || age<17 || age>19?1:Math.max(.024,Math.abs(Math.cos((age-17)*pi*.5)));
       miner.pose(t,calm,speaker===-2);
       if(block){
-        if(remaining!==-block)departure("BLOCK  "+block,"WITNESSED AT STATION 21");
+        if(remaining!==-block)departure("BLOCK  "+block);
         remaining=-block;
       }
       const next=calm?0:Math.ceil(((lengthAt(front)-4+circuit)%circuit)*period/circuit);
       if(!block && next!==remaining){
         remaining=next;
-        departure("PLATFORM 21",next?"NEXT PASS   /   "+next+" S":"AT THE VIADUCT");
+        departure(next?"NEXT PASS   /   "+next+" S":"AT THE VIADUCT");
       }
       cashier.pose(t,calm,speaker===-1,calm?0:Math.max(0,1-Math.abs(front-4)*.09));
     };

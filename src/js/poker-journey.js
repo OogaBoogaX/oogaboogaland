@@ -11,19 +11,19 @@
   const labels=["All aboard","Nothing stops this train","Proof of work","Running hot","Six confirmations",
     "The accountant","Time traveller","Genesis passenger","Hard cap","Balanced books","6102","Block clock","Night service","Chief engineer","Night supper","The last sat"];
   const stories=[
-    "Try to stop a train powered by debt. Pull the brake and watch interest add another car. Open the Night ledger to see how the bills pile up.",
-    "Fiscal year 2024. US federal receipts were $4,919 billion and spending was $6,752 billion. Can you close the gap?",
-    "As debt rolls over at new rates, interest costs can rise even if program spending stays flat.",
-    "Three retirees are waiting for their pensions. Work out how much the treasury must add to this month’s contributions.",
-    "Health costs depend on prices, enrolment and care. Savings can carry a cost in access.",
-    "Long contracts can outlast the officials who signed them. How much of next year’s budget is already spoken for?",
-    "The central bank sets monetary policy. Treasury issues debt. High interest costs can complicate both jobs.",
-    "A bond is an IOU. For the same future payments, a lower auction price means a higher yield.",
-    "Tax receipts rise and fall with wages, profits and capital gains. A boom can temporarily narrow the gap.",
-    "Two parties disagree on almost everything. Each has spending it will defend. Try the Treasury controls in car 1.",
-    "Cantillon Express · First class bought lunch for 2 tokens. By the time the new money reaches the tail, the same menu costs 3. Who bought before prices changed?",
-    "Three clocks disagree. Only one advances when a new block arrives.",
-    "Could a miner create extra bitcoin to pay the train’s debts? Wind the clock to see how the limit changes as blocks accumulate."
+    "Follow a U.S. Treasury bill from Washington to a saver. Pull the brake to see who pays more when rates rise.",
+    "In fiscal 2024 the U.S. collected $4,919 billion and spent $6,752 billion. That year’s $1,833 billion gap was the deficit. Debt is what remains owed over time.",
+    "An old fixed-rate Treasury note keeps its coupon. Only the debt refinanced at higher yields gets more expensive in this model.",
+    "Payroll taxes help fund Social Security. With fewer workers per beneficiary, current income can fall short.",
+    "Medicare helps pay for care. Alden sees high U.S. costs per patient as a persistent budget pressure.",
+    "Alden links overseas military commitments to U.S. borrowing. A Navy order today can require payments over several budgets. Taxes or cuts elsewhere could offset them.",
+    "The Fed sets monetary policy. Treasury borrows at market yields. The Fed does not automatically buy the deficit.",
+    "Treasury sells bills at auction. Here a dealer resells one to you. Treasury still owes its face value at maturity.",
+    "Alden argues that U.S. tax receipts depend partly on asset markets. Fewer profitable stock sales can hurt revenue even with steady wages.",
+    "Alden argues that political divisions make a lasting U.S. budget deal difficult. The programs someone wants to cut often have defenders in Congress.",
+    "A U.S. saver gets $102 back on $100. A $100 grocery basket now costs $105. The saver earned interest but is $3 short.",
+    "Washington can change a borrowing plan. Bitcoin blocks arrive at unpredictable intervals. Follow the supply rules into car 12.",
+    "If prices outpace interest, a U.S. saver loses buying power. Alden sees bitcoin as a long-term alternative because its supply is limited and holders can send it directly. Its dollar price can still fall."
   ];
   const lessons=[
     ["Change the fingerprint","Change the nonce in Bitcoin’s first block header. The lamps show the last 12 bits of its fingerprint, the hash."],
@@ -33,11 +33,11 @@
     ["Check a miner’s claim","Both proofs are valid. The limit is 3.125 new BTC plus 0.1 BTC in fees. Which payout must a node reject?"]
   ];
   const history=[
-    "Ore is scarce. New supply requires exploration, labour and energy.",
-    "The US stops exchanging dollars for gold for foreign official holders.",
-    "When spending exceeds revenue, borrowing can cover the gap. The lender expects repayment.",
-    "Bitcoin’s first block starts the subsidy schedule. Look for the orange terminal.",
-    "A possible future. Once the subsidy reaches zero, transaction fees remain available to miners."
+    "Western mines supply gold. New output takes labor, capital and energy.",
+    "The U.S. suspends dollar redemption in gold for foreign official holders.",
+    "The U.S. Treasury sells securities to fund deficits and refinance maturing debt.",
+    "Bitcoin begins a supply schedule independent of U.S. fiscal policy.",
+    "Under current Bitcoin rules the subsidy ends. Senders can still pay fees."
   ];
   const ticket=()=>{
     const t={first:0,rides:0,brakes:0,shifts:0,last:0,run:0,badges:0,seals:0,best:0,halvings:0,hash:"",wear:0,supper:0,witnesses:[]};
@@ -117,7 +117,7 @@
         coach.genesis.visible=deskWasOpen;coach.keeper.visible=keeperWasHere;finale=false;
       }
       if(dialog.dataset.page==="halving"){
-        if(t.seals===E.sealMask)coach.reveal();else coach.echo("THE LAST CAR","210 000 BLOCKS PER ERA");
+        if(t.seals===E.sealMask)coach.reveal();else coach.echo("12  ·  BITCOIN","210 000 BLOCKS PER ERA");
         coach.regulator.set(-1);coach.genesis.visible=deskWasOpen;coach.keeper.visible=keeperWasHere;
       }
       leaveBay();restoreBody();speaker=null;dialog.close();pilot.controls.reset();pilot.setActive(true);
@@ -272,7 +272,7 @@
       close();hud.foldPanels();dialog.classList.add("rail-transit");pilot.setActive(false);transfer=0;elapsed=0;chapter=-1;seen=0;loops=0;
       if(coach){
         coach.keeper.visible=coach.genesis.visible=false;
-        if(t.seals===E.sealMask)coach.reveal();else coach.echo("THE LAST CAR","210 000 BLOCKS PER ERA");
+        if(t.seals===E.sealMask)coach.reveal();else coach.echo("12  ·  BITCOIN","210 000 BLOCKS PER ERA");
       }
       rail(6,p.x,p.z,0);
     };
@@ -382,13 +382,13 @@
     const slide=(title,values,i,min,max,step,update)=>{
       const line=write("label",""),name=write("span",title,line),el=write("input","",line);
       el.type="range";el.min=min;el.max=max;el.step=step;el.value=values[i];el.setAttribute("aria-label",title);
-      const change=()=>{values[i]=+el.value;name.textContent=title+"  "+values[i];update();};
+      const change=()=>{values[i]=+el.value;name.textContent=title+" "+values[i];update();};
       el.addEventListener("input",change);return change;
     };
     const fiscal=()=>{
       start("budget","Balance the budget");
-      write("p",stories[1]+" Change the amounts below in billions. Support and growth are game assumptions.");
-      write("p","Friends standing in Treasury and Tax can each boost public support by 5. Nearby roles count at the vote.");
+      write("p",stories[1]+" Changes are in billions of dollars.");
+      write("p","Game rules · Growth and support are assumptions. Friends in cars 1 and 8 can each add 5 support at the vote.");
       const v=[0,0,0,0],out=write("output",""),train=write("div","");train.className="rail-wagons";
       const update=()=>{
         const b=D.budget(v);
@@ -397,14 +397,14 @@
         write("b","▰".repeat(Math.ceil(Math.max(0,b.gap)/100)),train);
       };
       slide("Tax change",v,0,-500,1800,50,update)();
-      slide("Program spending",v,1,-2000,500,50,update)();
-      slide("Interest change",v,2,-300,400,25,update)();
+      slide("Program change",v,1,-2000,500,50,update)();
+      slide("Interest scenario",v,2,-300,400,25,update)();
       slide("Tax base growth %",v,3,-5,5,1,update)();
       const result=write("p","Close the gap with at least 35 support. Each wagon is about $100bn.");
       button("Call the vote",()=>{
         const b=D.budget(v),partners=D.staff(actors(),true),votes=b.support+5*((partners&1)+(partners>>1));
         const win=b.gap<=0 && votes>=35;
-        result.textContent=win?"Passed. Balanced for one year. Existing debt still needs servicing.":b.gap>0?"Still borrowing. Try another mix.":"The motion failed with "+votes+" support.";
+        result.textContent=win?"One year without a deficit. Outstanding debt still needs servicing.":b.gap>0?"Still borrowing. Try another mix.":"The motion failed with "+votes+" support.";
         if(win)award(9);
       });done();
     };
@@ -578,9 +578,9 @@
     const settle=()=>{
       start("settle","Who pays the extra $"+billCars+"?");
       chapterTitle(2,"THE GROWING BILL");
-      write("p","The railway owes $100. Its annual interest rose from $2 to $"+(billCars+2)+". You have $"+billCars+" left for the night crew’s meals.");
+      write("p","In our U.S. Treasury model, $100 is still owed. Annual interest rose from $2 to $"+(billCars+2)+". You have $"+billCars+" left for the night crew’s meals.");
       const pass=write("div","");pass.className="rail-pass";
-      write("small","ONE YEAR   /   RAILWAY SIMULATION",pass);
+      write("small","ONE YEAR   /   TWO POSSIBLE CHOICES",pass);
       const total=write("strong","Debt $100",pass),meals=write("span","Choose how to cover the increase.",pass);
       const choose=loan=>{
         funding=loan?"You borrowed $"+billCars+" for interest. The night crew ate. Debt rose to $"+(100+billCars)+".":
@@ -605,8 +605,8 @@
       const link=write("a","Why Nothing Stops This Fiscal Train ↗",paper);
       link.href="https://www.lynalden.com/september-2024-newsletter/";
       link.target="_blank";link.rel="noopener noreferrer";
-      write("span","Alden argues that when governments renew debt at higher rates, rising interest costs can keep deficits high.",paper);
-      write("p","Railway simulation · You owe $100 at 2%. Choose how much to refinance at 6%.");
+      write("span","Alden argues that large U.S. deficits can sustain demand even as the Fed tries to slow borrowing. One reason is that higher yields on new debt pay holders more interest.",paper);
+      write("p","U.S. Treasury model · Choose how much of $100 rolls from 2% to 6%. The rest stays at 2%.");
       const dial=write("div","");dial.className="rail-dial";
       dial.setAttribute("role","group");dial.setAttribute("aria-label","Amount to refinance");
       const print=write("canvas","");print.width=960;print.height=176;
@@ -628,6 +628,16 @@
         renewal=choice;billCars=0;funding="";
         if(aboard)carriage();else board();
       }).className="poker-primary";
+      const sources=write("div","",fold("Read the evidence"));sources.className="rail-pass";
+      for(const [title,url] of [
+        ["Alden · Six pressures on the U.S. deficit","https://www.lynalden.com/august-2025-newsletter/"],
+        ["Treasury · Fiscal 2024 results","https://home.treasury.gov/news/press-releases/jy2657"],
+        ["Alden · Bitcoin, payments and liquidity","https://www.lynalden.com/bitcoin-network-health/"],
+        ["Alden · Bitcoin volatility","https://www.lynalden.com/december-2024-newsletter/"]
+      ]){
+        const a=write("a",title+" ↗",sources);
+        a.href=url;a.target="_blank";a.rel="noopener noreferrer";
+      }
       button("Back",()=>aboard?carriage():station());
       done();
     };
@@ -653,7 +663,7 @@
     const station=()=>{
       start("station","Nothing stops this train");
       chapterTitle(1,"THE BRAKE");
-      write("p","Ada hands you the keys. “You’re tonight’s engineer. Pull the red brake. If the train gets longer, find out who’s paying for it.”");
+      write("p","Ada hands you the keys. “This train carries the U.S. federal budget. Pull the brake. If interest adds cars, who gets paid?”");
       const pass=write("div","");pass.className="rail-pass";
       write("small","PLATFORM 21    /    NIGHT SERVICE",pass);
       write("strong","The Sovereign",pass);
@@ -706,23 +716,28 @@
     };
     const ledger=()=>{
       start("ledger","The night ledger");
-      write("p",sealCount()+" of 11 punches · Each machine lights one jewel on the halving clock in car 12.");
+      write("p","U.S. fiscal dominance · Lyn Alden argues that large federal deficits can outweigh the Fed’s brake. Explore the pressures that keep the gap open.");
+      write("small",sealCount()+" / 11 PUNCHES   ·   EACH LIGHTS ONE JEWEL IN CAR 12");
       const openClock=()=>{travel(12);wind();};
       const list=write("div","");list.className="rail-index";
       for(let j=1;j<=12;j++){
-        const punched=!!(t.seals&(1<<(j-1))),n=button((punched?"◆ ":j+"  ")+cars[j],()=>{travel(j);if(j<12)operate();});
+        const punched=!!(t.seals&(1<<(j-1))),n=button((punched?"◆ ":j+"  ")+cars[j],()=>{travel(j);if(j<12)operate();else carriage();});
         if(punched)n.className="punched";
         list.append(n);
       }
-      button("Wind the halving clock",openClock);done();
+      button("Wind the halving clock",openClock);
+      const guide=fold("Why might the deficit persist?");
+      write("p","Alden points to six pressures. Find interest costs in car 2, Social Security in 3, health costs in 4 and defense commitments in 5. Cars 8 and 9 show why market-sensitive tax receipts and political divisions make the gap hard to close.",guide);
+      write("p","Stronger receipts, cheaper refinancing or spending cuts could narrow the deficit. Try balancing a year in car 1.",guide);
+      done();
     };
     const operate=()=>{
       const i=car,d=E.cases[i],device=coach.exhibits[i];
       start("machine",d[0]);device.reset(device.stamped);
       dialog.querySelector("small").textContent="CAR "+i+"   /   "+cars[i].toUpperCase()+"   ·   MODEL";
       if(i===1 || i===2)chapterTitle(2,cars[i].toUpperCase()+" MODEL");
-      if(i===6)chapterTitle(3,"BANK MODEL");
-      write("p",d[1]);
+      if(i===6)chapterTitle(3,"FED MODEL");
+      const task=write("p",d[1]);
       const strip=write("div","");strip.className="rail-dial";strip.setAttribute("role","group");strip.setAttribute("aria-label",d[0]);
       const status=write("output","");status.setAttribute("aria-live","polite");
       let ok=false,hint="",current="",started=false;
@@ -746,21 +761,17 @@
           else save(t);
           sound(3,5);
         }
+        task.textContent=stories[i];
         status.textContent=sealCount()+"/11 punched · "+d[2];
         status.className="rail-success";next.className="poker-primary";
         if(t.seals===E.sealMask && fresh && i!==11)button("See the clock",()=>{travel(12);wind();});
         punch.hidden=true;strip.remove();
-        if(i===2 || i===6){
-          const follow=button(i===2?"Visit the bank":"Test Bitcoin’s rules",()=>{
-            if(i===2){travel(6);operate();}
-            else{land(32,3.4);experiment(0);}
-          });
-          next.className="";follow.className="poker-primary";
-          actions.before(follow);follow.focus({preventScroll:true});
-        }else next.focus({preventScroll:true});
+        if(i===2 || i===6)actions.before(button("Compare rate shocks",compareRates));
+        if(i===1)actions.before(button("Balance the budget",fiscal));
+        next.focus({preventScroll:true});
       });
       setup();
-      const next=button(i===11?"Last car":"Next car",()=>{travel(i+1);if(i<11)operate();});
+      const next=button(i===11?"Last car":"Next car",()=>{travel(i+1);if(i<11)operate();else carriage();});
       const back=button("Ledger",ledger);
       const actions=write("div","");actions.className="rail-actions";
       actions.append(punch,next,back);
@@ -768,11 +779,11 @@
     };
     // Two tokens at the head of the train. The same bowl costs three at
     // the tail. The player decides who carries the missing token.
-    const names={"-2":"Flint · Miner","-1":"Ada · Stationmaster",0:"Coal · Engineer",7:"Gil · Bond clerk",9:"Rose · Delegate",10:"Fig · Night cook",12:"The accountant"};
+    const names={"-2":"Flint · Miner","-1":"Ada · Stationmaster",0:"Coal · Engineer",7:"Gil · Bond clerk",9:"Rose · U.S. Representative",10:"Fig · Night cook",12:"The accountant"};
     const route=["","Take two tokens to Fig in Dining, car 10.","Find Gil in car 7 or Rose in car 9.",
       "Bring Gil’s loan to Dining, car 10.","Bring Rose’s token to Dining, car 10.",
       "Deliver the bowl to Coal in the cab.","Deliver the bowl to Coal in the cab.",
-      "Coal ate. The next crew owes two tokens.","Coal ate. Parliament gave up dessert."];
+      "Coal ate. The next crew owes two tokens.","Coal ate. Rose gave up dessert."];
     const talk=i=>{
       start("portrait",names[i]);speaker=i;
       const say=line=>write("p",line);
@@ -802,7 +813,7 @@
           visit(n===7?7:10,n===7?"Meet Gil at sunrise":"Check Rose’s order");
           advance("Try another shift",1);
         }else{
-          say(n===2?"Short a token? The bond clerk can lend against tomorrow. Or ask the delegate what she can spare.":"Mind the soup on the bends. The cook’s in car ten.");
+          say(n===2?"Short a token? The bond clerk can lend against tomorrow. Or ask Rose what she can spare.":"Mind the soup on the bends. The cook’s in car ten.");
         }
       }else if(i===10){
         if(n===1){
@@ -822,7 +833,7 @@
         if(n===2)advance("Borrow one · repay two",3);
       }else if(i===9){
         if(n===4 || n===6 || n===8)say("I’ve crossed pudding off the order. We can still have tea.");
-        else say(n===2?"There’s one token left in our supper allowance. I promised pudding. I can strike that line and send the token to Coal.":"Everyone voted for the sleeper car. Nobody voted to give up the dining car.");
+        else say(n===2?"There’s one token left in our supper allowance. I promised pudding. I can strike that line and send the token to Coal.":"Back in the House, we disagree on what to cut. Here on the train, everyone wants a sleeper and nobody wants to lose dinner.");
         if(n===2)advance("Trade dessert for a token",4);
       }else{
         say(coach.genesis.visible?"That machine keeps a different book. Its first page is dated 3 January 2009.":"I put a door at the end of the accounts. Every time I open it, another promise falls out. Look inside 6102.");
@@ -893,13 +904,54 @@
       });
       finishRide.className="poker-primary";refresh();done();
     };
+    // Compare timing only. The borrower and Treasury are separate $100 examples.
+    // Opening this page never changes the brake setting or the passenger’s bill.
+    const compareRates=()=>{
+      start("rates","Who feels higher rates first?");
+      dialog.querySelector("small").textContent="U.S. MODEL   /   ONE YEAR";
+      write("p","Each owes $100 at 2%. Choose how many dollars each refinances at 6%.");
+      const amounts=[renewal,0],pass=write("div","");pass.className="rail-pass";
+      write("small","EXTRA INTEREST THIS YEAR",pass);
+      const treasury=write("strong","",pass),home=write("strong","",pass);
+      const update=()=>{
+        const federal=amounts[0]/25,privateBill=amounts[1]/25;
+        treasury.textContent="Treasury pays $"+federal+" more to holders";
+        home.textContent="Homeowner pays $"+privateBill+" more";
+        result.textContent=federal>privateBill?"Treasury pays more as short bills mature. A fixed mortgage can stay cheap.":
+          federal<privateBill?"More of the mortgage resets. The homeowner feels the bigger squeeze.":
+          federal?"Both bills rise equally. The timing advantage disappears.":"Neither loan resets this year. Higher market rates alone leave these payments unchanged.";
+      };
+      const treasurySlider=slide("Treasury ($)",amounts,0,0,100,25,update);
+      const mortgageSlider=slide("Mortgage ($)",amounts,1,0,100,25,update);
+      const result=write("output","");result.setAttribute("aria-live","polite");
+      treasurySlider();mortgageSlider();
+      write("p","Alden thinks interest income can offset some of the slowdown. Holders may save it. New loans still cost more.");
+      button("Back to car",carriage);done();
+    };
+    const saver=(back,label="Back to car")=>{
+      start("arrival","Can a saver count on the price?");
+      dialog.querySelector("small").textContent="U.S. SAVER   /   BITCOIN";
+      write("p","A U.S. saver holds her own keys. The federal deficit grows, yet her bitcoin buys fewer dollars. Has Bitcoin broken a rule?");
+      const reply=write("output","");reply.setAttribute("aria-live","polite");
+      button("Yes, scarcity guarantees a gain",()=>{
+        reply.className="";reply.textContent="The protocol limits new coins. It sets no exchange rate. What happens if buyers pull back?";
+        next.hidden=true;
+      });
+      button("No, the dollar price can fall",()=>{
+        reply.className="rail-success";
+        reply.textContent="Alden values scarcity and direct payments. Demand and liquidity still matter. Falling prices can mean losses, and lost keys can lock a saver out.";
+        next.hidden=false;
+      });
+      const next=button(label,back);
+      next.hidden=true;next.className="poker-primary";done();
+    };
     const recall=n=>{
       if(n<2){
         start("arrival",n?"Same loan, bigger bill?":"Why did the train grow?");
         chapterTitle(5,"ARRIVAL");
-        write("p",n?"Gil renews a 50-coin loan. The yearly bill rises from one coin to three. What changed?":"Coal pulled the brake. What did each extra red carriage stand for?");
+        write("p",n?"U.S. Treasury replaces $50 of debt. Annual interest on that $50 rises from $1 to $3. What changed?":"Coal pulled the brake. What did each extra red carriage stand for?");
         const feedback=write("output","");feedback.setAttribute("aria-live","polite");
-        const wrong=()=>{feedback.textContent=n?"The principal stayed at 50. Compare the two rates.":"The train owed the same $100 before and after the pull.";};
+        const wrong=()=>{feedback.textContent=n?"The principal stayed at 50 dollars. Compare the two rates.":"Treasury owed the same $100 before and after the pull.";};
         const right=()=>recall(n+1);
         button(n?"The rate rose from 2% to 6%":"Another dollar borrowed",n?right:wrong);
         button(n?"The loan tripled":"Another dollar of yearly interest",n?wrong:right);
@@ -907,7 +959,7 @@
       }
       start("arrival","What kept moving?");
       chapterTitle(5,"ARRIVAL");
-      write("p","Coal asks, “Could a miner claim extra bitcoin to pay our interest bill if they did enough work?”");
+      write("p","Coal asks, “Could a miner claim extra bitcoin to cover a U.S. deficit by doing more work?”");
       const response=write("output","");response.setAttribute("aria-live","polite");
       button("Yes, with more work",()=>{finish.hidden=true;response.className="";response.textContent="The hash met the target. The payout must also pass a separate check. Try again.";});
       button("No, nodes would reject the block",()=>{
@@ -915,7 +967,7 @@
         response.textContent="Exactly. Refinancing can change a bill. It can’t change Bitcoin’s subsidy."+(funding?"\n"+funding:"");
         finish.hidden=false;
       });
-      const finish=button("One last question",()=>{
+      const finish=button("Test the Bitcoin thesis",()=>saver(()=>{
         start("arrival","Who pays the miner now?");
         chapterTitle(5,"FEES ONLY");
         write("p","After new issuance ends, a miner finds a valid block containing transactions that pay fees. Where does the reward come from?");
@@ -926,11 +978,11 @@
         button("Senders’ existing bitcoin",()=>{
           start("portrait","The accountant");speaker=12;finale=true;
           coach.keeper.visible=true;coach.genesis.visible=false;
-          write("p","“The miner can still collect fees from senders. The train can keep making promises. This machine has finished making new money.”");
+          write("p","“Miners can still collect fees from senders. Congress can change U.S. spending. It cannot vote more bitcoin into a valid block.”");
           button("Return to Station 21",()=>land(10,2));done();
         });
         done();
-      });
+      },"One last question"));
       finish.hidden=true;finish.className="poker-primary";
       done();
     };
@@ -943,27 +995,29 @@
       const result=!car && billCars>0;
       if(!car)chapterTitle(1,"THE BRAKE");
       if(result){
-        write("p","“We still owe $100,” Coal says. “Renewing $"+renewal+" at the higher rate raised our yearly interest from $2 to $"+(2+billCars)+". Where will the extra $"+billCars+" come from?”");
+        write("p","“Treasury still owes $100,” Coal says. “Renewing $"+renewal+" at the higher rate raised our yearly interest from $2 to $"+(2+billCars)+". Where will the extra $"+billCars+" come from?”");
         button("Trace the bill to Treasury",settle);
       }else if(!car){
-        write("p","Coal points to the red handle. “Try to stop her. Watch what couples on behind us.”");
+        write("p","“The Fed raises rates to cool borrowing,” Coal says. “Suppose Treasury yields also rise. Pull the brake and watch the tail.”");
         const bill=write("div","");bill.className="rail-pass";
-        write("small","RAILWAY SIMULATION   /   $100 OWED",bill);
+        write("small","U.S. TREASURY MODEL   /   $100 OWED",bill);
         write("strong","$2 a year in interest",bill);
         write("span","$"+renewal+" comes due. We renew it at 6% instead of 2%. Each red car means $1 more per year.",bill);
       }else write("p",stories[car]);
-      if(E.cases[car])button("Try "+E.cases[car][0].toLowerCase(),operate);
+      if(E.cases[car])button("Try the model",operate);
       if(!car){
         if(!result)button("Pull emergency brake",pull).className="rail-danger";
         button("Change the interest bill",edition);
         if(result)button("Visit foundry · test a miner’s payout",()=>{land(32,28.6);experiment(4);});
       }
       if(car===12)button("Wind the halving clock",wind);
+      if(car===11 || car===12)button("Test the Bitcoin thesis",()=>saver(carriage));
       const explore=!car && !result?fold("Free ride · explore without the brake"):null;
       if(car!==12)button("Night ledger · "+sealCount()+"/11",ledger);
       if(names[car] && (car!==12 || coach.keeper.visible))button(car===12?"Talk to the accountant":"Talk to "+names[car].split(" · ")[0],()=>talk(car));
       if(t.supper && t.supper<7)write("p","Night supper · "+route[t.supper]);
-      if(car===1 || car===8)button("Balance the budget",fiscal);
+      if(car===1 || car===8 || car===9)button("Balance the budget",fiscal);
+      if(!car || car===2 || car===6 || car===7)button("Compare rate shocks",compareRates);
       if(car===11){
         write("p","Block register · "+(height()||"waiting")+"\nFind the old suitcase in the next car.");award(11);
       }
@@ -1491,7 +1545,7 @@
       if(aboard)return cars.map((name,i)=>({
         group:"The Sovereign",name:"coach-"+i,label:i?i+"  ·  "+name:"Engine cab",x:cab,z:i*pitch,marker:true,
         level:i===car?"Here":i && i<12 && t.seals&(1<<(i-1))?"Punched":"",
-        about:!i?"Pull the emergency brake to test the interest bill.":i===12?"Wind the halving clock or open suitcase 6102.":stories[i]
+        about:stories[i]
       }));
       return [
         {name:"platform-21",label:"Platform 21",x:edge+11.8,z:-5+shift(edge+11.8),about:"Board The Sovereign beside the ticket office."},

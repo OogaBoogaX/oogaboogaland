@@ -374,7 +374,7 @@
   };
   // The ticket kiosk and the newspaper lift share a lintel. Leave the
   // boarding opening clear up to the timetable, including its camera path.
-  const ticketFront=function* (root,lite){
+  const ticketFront=function* (root,lite,hands){
     const frame=[],trim=[],wall=add(root,null,8,0,-6.78);
     frame.push(box(0,4.83,0,11.42,1.83,.16,patina),
       box(3.8,3.44,0,3.41,.98,.19,iron));
@@ -398,7 +398,28 @@
       frame.push(box(s*1.53,1.43,.94,.119,2.86,1.51,R.wood),
         box(s*1.52,.61,1.57,.144,1.14,1.05,brass));
       trim.push(scroll(s*1.27,3.55,1.61,.27,.213,s));
+      // Fine brass rules on the transom, with the same lozenge as the frieze.
+      frame.push(box(s*1.138,2.99,1.865,.32,.019,.028,gold),
+        M.moved(M.turnedZ(box(0,0,0,.096,.096,.031,edge),pi/4),s*1.39,2.99,1.865));
+      for(const y of [4.38,4.57])frame.push(box(s*2.92,y,.11,4.58,.027,.045,brass));
+      for(const x of [.64,5.22])trim.push(pin(s*x,4.475,.11,.056,gold));
     }
+    // Winged wheel cast into the counter's inset panel.
+    trim.push(flange(0,.58,2.155,.205,.022,gold,24),pin(0,.58,2.18,.061,brass));
+    for(let j=0;j<8;j++){
+      const a=j*pi/4;
+      frame.push(beam(0,.58,2.155,.19*Math.cos(a),.58+.19*Math.sin(a),2.155,.021,brass));
+    }
+    for(const s of [-1,1])for(let j=0;j<3;j++){
+      const y=.49+j*.068;
+      frame.push(beam(s*.225,y,2.155,s*(.66+j*.185),y+.082,2.155,.041,j===2?edge:gold));
+    }
+    // The booking clock reads the same time as the large dial opposite.
+    trim.push(flange(0,4.475,.19,.487,.044,brass),pin(0,4.475,.25,.04,edge));
+    add(wall,R.medal(.954,true),0,4.475,.2).glow=.78;
+    const clock=add(wall,null,0,4.475,.2);
+    clock.scale.x=clock.scale.y=clock.scale.z=.954/3.59;
+    const pointers=hands.map((hand,i)=>add(clock,hand.geometry,0,0,.041+i*.044));
     frame.push(box(0,3.39,.91,3.32,.094,1.83,brass),box(0,3.47,.93,3.19,.071,1.78,patina));
     add(wall,casting(trim,frame,.47));yield;
     const bezel=[],x=-3.72,y=2.27;
@@ -418,6 +439,7 @@
     };
     image.src=BL.pokerRailwayArt;
     add(wall,picture,x,y,.174);
+    return pointers;
   };
   // The clockmaker’s railway runs along the viaduct in the mosaic.
   // Each carriage passes behind the tunnel cheeks before wrapping.
@@ -687,7 +709,7 @@
       pair.push(add(wall,gear,s*3.53,4.34,.26));
     }
     yield;
-    yield* ticketFront(root,lite);
+    const pointers=yield* ticketFront(root,lite,hands);
     const seats=R.bench(),tables=R.readingTable(),shade=R.seatShade();
     for(const seat of R.stationSeats){
       const x=seat.x+seat.side*.12;
@@ -701,7 +723,7 @@
     const compass=R.medal(4.21,false,false);
     R.floorPanel(root,compass,8,.052,4);
     return (t,clock)=>{
-      for(let i=0;i<3;i++)hands[i].rotation.z=clock[i].rotation.z;
+      for(let i=0;i<3;i++)pointers[i].rotation.z=hands[i].rotation.z=clock[i].rotation.z;
       traverse(t);
       pair[0].rotation.z=t*.083;pair[1].rotation.z=-t*.083;
     };

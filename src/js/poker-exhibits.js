@@ -6,17 +6,17 @@
   const {mesh,box,beam,ring,drum,add,panel,board,gold,copper,iron,cream,glass,red,wood}=R;
   const ink="#10161e",walnut="#412127",brass="#c99049",porcelain="#f5e7c8",jade="#18796b",amber="#ffae47";
   const cases=[null,
-    ["The Treasury chutes","Send 6 coins to meals and 8 to rail repairs. Only 10 are in the vault. Gil lends the rest.","Four borrowed coins covered the gap. The Treasury owes them back."],
-    ["The escapement","Your 100-coin loan renews at 6%. Turn the rate wheel until one year’s interest fills the six slots.","Six coins a year, up from two. You still owe 100."],
-    ["The pension office","Retire one worker. Each worker pays in 1 coin. Each retiree gets 4. Fill the gap.","Seven workers paid in seven. Five more coins came from the Treasury."],
-    ["The night ward","Three nurses can each cover three beds in one ward. Light every bed.","Two nurses cover five in East. One covers three in West."],
-    ["The dry dock","Two rescue boats, four plates each. Order the missing plates and launch one boat each year.","The second boat was already promised when next year’s budget opened."],
-    ["The press","The central bank buys a bond worth 4 from your bank. Move the bond, then credit the seller’s reserves.","The central bank gained an asset and owes four more in reserves. The seller traded one asset for another."],
-    ["The auction","A bond pays 100 in a year. Wait for a 25% return, then bid before the other Oogas.","You paid 80 to get back 100 if paid in full. That’s a gain of 20 on 80."],
-    ["The till","A worker earns 30. Exempt the first 10 and tax the rest at 20%.","Four coins go to the Treasury. The worker keeps 26."],
-    ["The division bell","Win five of nine votes. Spend at most two coins. Tap a promise again to withdraw it.","Five votes carry the bill. The two new promises go in next year’s budget."],
-    ["The supper service","Six tokens bought three meals up front. Take your purse to the tail and feed as many guests as possible.","Each plate now costs three. The same purse buys one fewer meal."],
-    ["The observatory","Which hand waits for a block? Advance one minute, then add a simulated block.","The middle hand counts blocks. Real blocks arrive at unpredictable intervals."]
+    ["The Treasury chutes","Spend $6 on meals and $8 on rails. You have $10 in receipts. Gil lends the rest.","Treasury borrowed $4. This year’s $4 deficit adds $4 to debt in this model."],
+    ["The rollover","All $100 in this example comes due. Turn the rate wheel from 2% to the new 6% yield.","Interest rose from $2 to $6. Holders earn $4 more per year. Treasury still owes $100."],
+    ["The trust fund","Retire one worker. Each worker pays $1 and each retiree gets $4. Use reserves to fill the gap.","Seven workers paid $7 toward $12 in benefits. Redeeming $5 in Treasuries closes this gap but draws down reserves."],
+    ["Hospital costs","Cover five East beds and three West beds. Each team covers up to three in one ward. Medicare pays $2 per occupied bed here.","Eight beds cost $16. At $3 per bed the same care costs $24. More spending need not buy more care."],
+    ["Navy contracts","Two U.S. Navy ships need four plates each at $1 per plate. Three plates are paid for. Launch one ship per year.","You spent $1 this year and $4 next year. One defense order committed funds across both years."],
+    ["Fed reserves","Move a $4 Treasury bond from a bank to the Fed. Credit the bank’s reserves. Each light is $1.","The Fed holds the bond and owes the bank $4 more in reserves. No new cash went to Treasury."],
+    ["The bill market","A dealer offers a U.S. bill paying $100 in a year. Wait for a 25% return and bid before Gil. Prices are fictional.","You earn $20 on $80 if paid in full. Lower prices raise yields. That can make new U.S. borrowing costlier."],
+    ["Stock sale","A U.S. saver sells stock for $30. Set the original cost to $10 and the model tax rate to 20%.","The $20 gain brings in $4. Selling for $10 instead leaves no gain to tax. A slump can hit receipts."],
+    ["House committee","Win five of nine votes on a U.S. spending bill. Promise at most $2. Tap again to withdraw an offer.","Two promises won the vote. Both chambers must still agree before the bill goes to the president."],
+    ["Supper prices","At $2 a meal, $6 bought three plates. Walk to the tail and spend the same $6 at the new price.","At $3 each you served two. Your $6 bought one fewer meal. A menu alone cannot measure U.S. inflation."],
+    ["The block clock","A minute passes in Washington. Which hand waits for proof of work? Advance a minute, then add a simulated block.","The middle hand counts blocks. Bitcoin’s subsidy halves every 210,000 blocks regardless of U.S. debt."]
   ];
   // The cabinet animates from the same balances the visitor can spend.
   const controls=(i,root,button,change)=>{
@@ -38,7 +38,7 @@
       paint=()=>{
         a.disabled=meals===6;b.disabled=rails===8;
         const left=10-meals-rails;
-        change(meals+rails,meals+" / "+rails,"Meals "+meals+"/6 · Rails "+rails+"/8 · "+(left>=0?"Vault "+left:"Loan "+-left),left===-4,"Fill both chutes.",meals);
+        change(meals+rails,meals+" / "+rails,"Meals "+meals+"/6 · Rails "+rails+"/8 · "+(left>=0?"Cash $"+left:"Loan $"+-left),left===-4,"Fill both chutes.",meals);
       };
     }else if(i===2){
       let rate=2;
@@ -47,14 +47,14 @@
       paint=()=>{
         wheel.value=rate;down.disabled=!rate;up.disabled=rate===10;
         wheel.setAttribute("aria-valuetext",rate+" percent");
-        change(rate,rate+"%","Rate "+rate+"% · "+rate+" coins a year · "+(rate<6?6-rate+" short":rate>6?rate-6+" over":"All paid"),rate===6,"Match the lender’s 6% rate.");
+        change(rate,rate+"%","Rate "+rate+"% · $"+rate+" a year · "+(rate<6?6-rate+" short":rate>6?rate-6+" over":"All paid"),rate===6,"Match the new 6% yield.");
       };
     }else if(i===3){
       let retired=0,fund=0;
       const retire=key("Retire",()=>retired=1),pay=key("Add 1",()=>fund++);
       paint=()=>{
         retire.disabled=!!retired;pay.disabled=!retired || fund===5;
-        change(8-retired+fund,8-retired+fund+" PAID",8-retired+" workers · "+(2+retired)+" pensions · "+(8-retired+fund)+"/"+(8+4*retired)+" paid",fund===5,retired?"Add "+(5-fund)+" from Treasury.":"Move a worker into retirement.",retired);
+        change(8-retired+fund,8-retired+fund+" PAID",8-retired+" workers · "+(2+retired)+" retirees · $"+(8-retired+fund)+" of $"+(8+4*retired)+" paid",fund===5,retired?"Redeem $"+(5-fund)+" more from reserves.":"Move a worker into retirement.",retired);
       };
     }else if(i===4){
       let east=0,west=0;
@@ -63,21 +63,21 @@
       paint=()=>{
         a.disabled=b.disabled=east+west===3;
         const x=Math.min(5,east*3),y=Math.min(3,west*3);
-        change(x+y,x+y+" BEDS","East "+x+"/5 · West "+y+"/3 · "+(3-east-west)+" nurses free",x+y===8,"Recall and send two east and one west.",x);
+        change(x+y,x+y+" BEDS","East "+x+"/5 · West "+y+"/3 · "+(3-east-west)+" teams free · $"+2*(x+y),x+y===8,"Recall and send two east and one west.",x);
       };
     }else if(i===5){
       let plates=3,boats=0;
       const order=key("Order plate",()=>plates++),launch=key("Launch",()=>boats++);
       paint=()=>{
         launch.disabled=boats===2 || plates<(boats+1)*4;order.disabled=plates===(boats+1)*4 || boats===2;
-        change(boats,boats+" AT SEA","Year "+Math.min(2,boats+1)+" · "+(plates-4*boats)+" plates ready · "+boats+"/2 launched",boats===2,launch.disabled?"Order up to four plates.":"Launch the boat.");
+        change(boats,boats+" AT SEA","Year "+Math.min(2,boats+1)+" · "+(plates-4*boats)+" plates · $"+(plates-3)+" spent · "+boats+"/2 launched",boats===2,launch.disabled?"Order up to four plates.":"Launch the boat.");
       };
     }else if(i===6){
       let step=0;
       const bond=key("Buy bond",()=>step=1),credit=key("Credit 4",()=>step=2);
       paint=()=>{
         bond.disabled=step>0;credit.disabled=step!==1;
-        change(step,step===1?"BOND IN":step?"10 UNITS":"6 UNITS","Bonds bought +"+(step?4:0)+" · Seller’s reserves "+(step===2?10:6),step===2,step?"Credit the selling bank.":"Move the bond first.");
+        change(step,step===1?"BOND IN":step?"$10":"$6","Fed bonds +$"+(step?4:0)+" · Bank reserves $"+(step===2?10:6),step===2,step?"Credit the selling bank.":"Move the bond first.");
       };
     }else if(i===7){
       let price=95,sold="";
@@ -86,20 +86,20 @@
       key("Relist",()=>{price=95;sold="";});
       paint=()=>{
         wait.disabled=bid.disabled=!!sold;
-        change(price,sold||price+" ASK",(sold?sold+" won":"Gil & Fig waiting")+" · "+price+" coins · "+(price===95?"5.3":price===90?"11.1":"25")+"%",sold==="You" && price===80,sold?"Relist and bid at 80.":"Wait for 80, then bid.",sold==="You"?1:sold?2:0);
+        change(price,sold||price+" ASK",(sold?sold+" won":"Gil & Fig waiting")+" · $"+price+" · "+(price===95?"5.3":price===90?"11.1":"25")+"%",sold==="You" && price===80,sold?"Relist and bid at 80.":"Wait for 80, then bid.",sold==="You"?1:sold?2:0);
       };
     }else if(i===8){
-      let exempt=0,rate=0;
-      const income=slide("Exempt coins",0,20,5,0,n=>exempt=n);
-      const taxRate=slide("Tax rate",0,40,10,0,n=>rate=n);
+      let basis=0,rate=0;
+      const cost=slide("Original cost in dollars",0,20,5,0,n=>basis=n);
+      const taxRate=slide("Model tax rate",0,40,10,0,n=>rate=n);
       root.classList.add("rail-tax");
-      for(const input of [income,taxRate]){
+      for(const input of [cost,taxRate]){
         const name=document.createElement("span");
-        name.textContent=input===income?"Exempt":"Tax rate";input.before(name);
+        name.textContent=input===cost?"Cost":"Tax rate";input.before(name);
       }
       paint=()=>{
-        const tax=(30-exempt)*rate/100;
-        change(tax,tax+" TAX","Exempt "+exempt+" · Rate "+rate+"% · Tax "+tax+" · Home "+(30-tax),exempt===10 && rate===20,"Top rail sets the exemption. Bottom sets the rate.",exempt);
+        const gain=30-basis,tax=gain*rate/100;
+        change(tax,"$"+tax+" TAX","Cost $"+basis+" · Gain $"+gain+" · Rate "+rate+"% · Tax $"+tax,basis===10 && rate===20,"Set the upper slider to 10 and the lower to 20.",basis);
       };
     }else if(i===9){
       let deal=0;
@@ -107,14 +107,14 @@
       paint=()=>{
         const votes=3+(deal&1)+(deal>>1&1)+(deal>>2),cost=votes-3+(deal&1);
         for(let j=0;j<3;j++)offers[j].setAttribute("aria-pressed",String(!!(deal&1<<j)));
-        change(votes,votes+" YES",votes+" yes · "+(9-votes)+" no · "+cost+"/2 coins promised",votes===5 && cost===2,"Rail alone uses both coins. Try two smaller promises.");
+        change(votes,votes+" YES",votes+" yes · "+(9-votes)+" no · $"+cost+" of $2 promised",votes===5 && cost===2,"Rail alone uses $2. Try two smaller promises.");
       };
     }else if(i===10){
       let price=2,n=0;
       const tail=key("Walk to tail",()=>price=3),serve=key("Buy plate",()=>n++);
       paint=()=>{
         tail.disabled=price===3;serve.disabled=price===2 || n===2;
-        change(n,n+" SERVED",price+" per plate · "+(6-price*n)+" tokens left · "+n+" served",n===2,price===2?"Visit the tail first.":"Buy another meal.");
+        change(n,n+" SERVED","$"+price+" per plate · $"+(6-price*n)+" left · "+n+" served",n===2,price===2?"Visit the tail first.":"Buy another meal.");
       };
     }else{
       let minutes=0,blocks=0;
@@ -285,15 +285,25 @@
       }
       animate=(v,t)=>{for(let j=0;j<2;j++){parts[j].position.y=1.46+.33*BL.math.clamp(v-j,0,1)+.051*Math.sin(t*1.4+j);parts[j].rotation.z=.05*Math.sin(t+j);}};
     }else if(i===6){
-      for(const s of [-1,1])p.push(drum(s*.82,1,0,.125,1.62,brass),drum(s*.82,1,0,.2,.15,copper));
-      p.push(box(0,2.55,0,2.27,.19,.68,copper),box(0,1.18,0,2.32,.33,.74,iron),box(0,1.38,0,2.26,.07,.78,gold));
-      for(const x of [-.82,.82]){
-        for(let j=0;j<9;j++)p.push(drum(x,1.556+j*.101,0,.136,.033,gold));
-        p.push(drum(x,2.4,0,.194,.134,brass),plate(x,2.55,.33,.064,.052,gold));
+      // A purchased Treasury moves from the bank to the Fed. The ten lamps
+      // show the bank’s dollar balance in its Fed account.
+      for(const side of [-1,1]){
+        const x=side*.76;
+        p.push(box(x,2.1,-.12,1.33,1.23,.15,walnut),box(x,2.1,-.03,1.24,1.14,.06,ink));
+        board(stage,x,2.56,.052,0,1.14,.235,side<0?"FED":"BANK");
+        for(const d of [-1,1])p.push(drum(x+d*.632,1.46,.055,.036,1.28,brass));
       }
-      piece(mesh(drum(0,0,0,.154,.57,gold),box(0,0,0,1.35,.21,.61,jade),box(0,-.13,0,1.41,.046,.64,gold)),0,2,0);
-      for(let j=0;j<5;j++)piece(mesh(box(0,0,0,1.02,.063,.54,porcelain),box(0,0,.276,.26,.07,.02,jade)),0,1.46+j*.066,0);
-      animate=(v,t)=>{parts[0].position.y=1.79+.203*v+.15*Math.cos(t*2);for(let j=1;j<=5;j++)parts[j].visible=j<=2+v*1.5;};
+      p.push(box(0,1.5,.084,2.98,.066,.14,gold),box(0,2.734,.084,2.98,.081,.14,copper));
+      const paper=[box(0,0,0,.99,.6,.045,gold),box(0,0,.034,.93,.54,.027,porcelain),
+        plate(-.324,0,.06,.093,.023,jade),ring(-.324,0,.083,.075,.012,brass)];
+      for(let j=0;j<4;j++)paper.push(box(.115,.124-.082*j,.061,.465,.022,.02,wood));
+      const note=piece(mesh(...paper),.76,2,.145);
+      const lamp=mesh(plate(0,0,0,.082,.042,glass),ring(0,0,.045,.087,.011,brass));
+      for(let j=0;j<10;j++)piece(lamp,(j-4.5)*.272,1.24,.16);
+      animate=v=>{
+        note.position.x=.76-1.52*Math.min(1,v);
+        for(let j=1;j<=10;j++)parts[j].glow=j<=6+Math.round(4*Math.max(0,v-1))?1.5:.045;
+      };
     }else if(i===7){
       for(let j=0;j<3;j++){
         const x=j-1;
