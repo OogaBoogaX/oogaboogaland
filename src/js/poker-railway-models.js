@@ -67,7 +67,7 @@
     // Hard silhouette writes depth before the clock face is composited.
     delete glazing.imageSurface.blend;
     add(base,glazing,0,5.216,-.052);
-    const transom=add(base.parent,glazing,8,8.51,-6.71);
+    const transom=add(base.parent,glazing,8,8.51+R.clerestory,-6.71);
     transom.scale.x=transom.scale.y=2.49;
     yield;
     const crown=wheel(.934,48,brass,lite);yield;
@@ -98,9 +98,9 @@
     for(const s of [-1,1]){
       round.push(lathe(s*2.09,3.34,0,[[.32,0],[.31,.21],[.184,.32],[.153,.67],[.224,.75],[.19,.81],[.089,.93],[.14,1.08],[0,1.32]],brass,14),
         scroll(s*1.764,2.685,.02,.309,.275,s),scroll(s*1.184,2.82,.02,.281,.157,-s));
-      for(let k=0;k<4;k++)round.push(lathe(s*2.09,.37+k*.817,0,[[.25,0],[.265,.032],[.265,.083],[.249,.115]],brass,18));
+      round.push(lathe(s*2.09,2.81,0,[[.21,0],[.265,.06],[.265,.13],[.21,.17]],brass,18));
       for(const y of [3.061,4.094])for(let j=0;j<9;j++)round.push(pin(s*(.124+j*.258),y,.217,.024));
-      flat.push(beam(s*2.085,2.14,0,s*1.29,2.995,0,.078,brass,.28));
+      flat.push(beam(s*2.085,2.54,0,s*1.29,2.995,0,.078,brass,.28));
     }
     // The raised archivolt stands proud of the glass, clear of the gears.
     for(let j=0;j<32;j++){
@@ -567,9 +567,11 @@
     const bead=R.mesh(box(0,3.033,0,5.67,.069,.129,brass),box(0,2.969,0,5.56,.036,.108,cream,.91));
     yield;
     for(const s of [-1,1]){
-      for(const z of R.waiting){
-        add(root,stars,8+s*(R.hallWidth(z)-.035),4.214,z,-s*pi/2);
-        add(root,bead,8+s*(R.hallWidth(z)-.035),0,z,-s*pi/2);
+      for(const z of [-3,4,...R.waiting]){
+        if(s<0 && z===4)continue; // The entrance clock fills this arch.
+        const x=8+s*(R.hallWidth(z)-.035),width=z===-3?8/6:1;
+        add(root,stars,x,4.214+R.clerestory,z,-s*pi/2).scale.x=width;
+        add(root,bead,x,R.clerestory,z,-s*pi/2).scale.x=width;
       }
       for(const z of [7.61,13,19,25,31,37])add(root,plant,8+s*(R.hallWidth(z)-.89),0,z).rotation.y=z*s;
     }
@@ -609,11 +611,39 @@
   // vertical loads come down at the perimeter, leaving a column-free floor.
   const span=(root,z)=>{
     const scale=R.hallWidth(z)/5.74;
-    const arch=add(root,null,8,5.72*(1-scale),z);
+    const arch=add(root,null,8,R.clerestory+5.72*(1-scale),z);
     arch.scale.x=arch.scale.y=scale;return arch;
   };
+  // One clear span in front of the ticket hall and another at the seats.
+  // The short upper posts carry the original fanlights off the box girder.
+  const viewingSpan=length=>{
+    const frame=[],ornaments=[],half=length/2,y=R.clerestory+2.78;
+    frame.push(box(0,y,0,length,.43,.37,patina),box(0,y-.25,0,length,.11,.54,iron),
+      box(0,y+.22,0,length,.094,.54,brass),box(0,y-.32,0,length,.047,.46,edge,.82));
+    for(const side of [-1,1]){
+      for(const front of [-1,1])for(const dy of [-.15,.143])
+        frame.push(box(0,y+dy,front*.193,length,.033,.039,gold));
+      // Rolled iron knees and a brass return at the spring of each arch.
+      const point=(j,r)=>[side*(half-3.72+3.72*r*Math.sin(j*pi/24)),y-3.18+2.9*r*Math.cos(j*pi/24)];
+      for(let i=0;i<12;i++){
+        for(const scale of [1,.92]){
+          const [x,a]=point(i,scale),[u,b]=point(i+1,scale);
+          frame.push(beam(x,a,0,u,b,0,scale===1?.19:.073,scale===1?patina:gold));
+        }
+      }
+      for(let i=0;i<3;i++){
+        const r=.68-.21*i;
+        ornaments.push(scroll(side*(half-.87-i*.87),y-.45-r,0,r,r,side));
+      }
+      for(let i=0;i<length;i++){
+        const x=side*(.25+i*.5);
+        for(const front of [-1,1])frame.push(box(x,y,front*.199,.064,.067,.044,i%4?brass:cream,i%4?.44:1));
+      }
+    }
+    return casting(ornaments,frame);
+  };
   const concourse=function* (root,lite){
-    const piers=BL.pokerMarble.column({h:5.72,r:.326}),web=[],curl=[];
+    const piers=BL.pokerMarble.column({h:5.72+R.clerestory,r:.38}),web=[],curl=[];
     for(let j=0;j<24;j++){
       const a=j*pi/24,b=a+pi/24;
       for(const r of [5.11,5.66]){
@@ -644,29 +674,48 @@
     for(const y of [5.61,5.83])arcade.push(box(0,y,0,6,.108,.35,gold),box(0,y-.1,0,6,.125,.29,iron));
     const lintel=casting(scrolls,arcade),light=R.mesh(BL.pokerTerrace.terraceLamp(0,0,0));
     const glow=R.spill(2.17,2.8),pool=R.spill(7,7);glow.imageSurface.blend="add";
+    const stanchion=R.mesh(box(0,4.31,0,.23,2.78,.23,patina),box(0,4.31,0,.29,2.74,.072,brass),
+      box(0,3.13,0,.38,.16,.36,edge),box(0,5.53,0,.43,.21,.41,brass));
+    for(const [a,b] of [[-7,19],[19,43]]){
+      const girder=viewingSpan(b-a),w=R.hallWidth(a);
+      for(const s of [-1,1])add(root,girder,8+s*w,0,(a+b)/2,pi/2);
+      // Open transoms tie the ends of the hall back to the higher spring line.
+      const end=a<0?a:b,braces=[],high=5.72+R.clerestory;
+      for(const y of [5.72,high])braces.push(box(0,y,0,2*w,.16,.35,patina),box(0,y-.11,0,2*w,.055,.39,gold));
+      for(let i=-3;i<=3;i++){
+        const x=w*i/3;
+        braces.push(box(x,(high+5.72)/2,0,.117,R.clerestory,.16,brass));
+        if(i<3)braces.push(beam(x,i%2?5.72:high,0,x+w/3,i%2?high:5.72,0,.078,patina));
+      }
+      add(root,R.mesh(...braces),8,0,end);
+      yield;
+    }
     for(let i=0;i<R.hallBays.length;i++){
       const z=R.hallBays[i],next=R.hallBays[i+1];
       add(span(root,z),truss);
       // Support both sets of arches where the waiting hall opens out.
       if(z===19){
-        add(root,truss,8,0,z);
+        add(root,truss,8,R.clerestory,z);
         for(const s of [-1,1]){
           add(root,piers,8+s*5.74,0,z);
-          add(root,R.mesh(box(0,5.72,0,2,.34,.42,iron)),8+s*6.7,0,z);
+          add(root,R.mesh(box(0,5.72+R.clerestory,0,2,.34,.42,iron)),8+s*6.7,0,z);
         }
       }
       for(const s of [-1,1]){
-        add(root,piers,8+s*R.hallWidth(z),0,z);
-        add(root,light,8+s*(R.hallWidth(z)-.48),2.52,z);
-        if(!lite)add(root,glow,8+s*(R.hallWidth(z)-.71),2.82,z,-s*pi/2);
-        if(next)add(root,lintel,8+s*R.hallWidth(z),0,(z+next)/2,pi/2).scale.x=(next-z)/6;
+        const x=8+s*R.hallWidth(z);
+        if(z===-7 || z===19 || z===43){
+          add(root,piers,x,0,z);
+          add(root,light,x-s*.48,2.52,z);
+          if(!lite)add(root,glow,x-s*.71,2.82,z,-s*pi/2);
+        }else add(root,stanchion,x,R.clerestory,z);
+        if(next)add(root,lintel,x,R.clerestory,(z+next)/2,pi/2).scale.x=(next-z)/6;
       }
     }
     yield;
     yield* galleryLights(root,lite);yield;
     const crown=yield* gasolier(lite);
     for(const z of [-3,4,13,25,37]){
-      const lift=z>=19?1.92:0;
+      const lift=R.clerestory+(z>=19?1.92:0);
       for(const g of crown)add(root,g,8,6.92+lift,z);
       if(!lite){
         R.floorPanel(root,pool,8,.059,z);
@@ -677,7 +726,7 @@
     // wheels sit out from the sunburst, so they have parallax from the door.
     const wall=add(root,null,8,0,42.85,pi),rays=[],rim=[];
     const backdrop=fanlight();
-    const fan=add(wall,backdrop,0,9.44,.028);
+    const fan=add(wall,backdrop,0,9.44+R.clerestory,.028);
     fan.scale.x=fan.scale.y=3.32;
     rays.push(box(0,2.86,0,15.3,5.72,.19,"#102c30"));
     // Matching brass pilasters flank the moving mosaic in the wide bay.
@@ -807,7 +856,7 @@
     }
     // The station roof springs from the capitals, well above the track.
     for(let i=1;i<R.hallBays.length;i++){
-      const z=R.hallBays[i-1],bay=add(root,null,8,5.72-h*R.hallWidth(z)/r,z);
+      const z=R.hallBays[i-1],bay=add(root,null,8,R.clerestory+5.72-h*R.hallWidth(z)/r,z);
       bay.scale.x=bay.scale.y=R.hallWidth(z)/r;bay.scale.z=(R.hallBays[i]-z)/d;
       add(bay,frame);if(!lite)add(bay,panes);
     }

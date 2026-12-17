@@ -587,10 +587,10 @@
     for(const [radius,width,color] of [[1.548,.032,"#635545"],[1.57,.072,white],[1.68,.048,shade]]){
       add(roseFrame,M.turnedX(M.torus(radius,width,color,.42,64,8),Math.PI/2),0,roseY,rear+1.04);
     }
-    // The room's local origin is the midpoint of both pairs of walls. Set
-    // the glass just above the turf where its rim covers the edge of the lawn.
-    const inlayY=BL.pokerFloor.Y-.0035;
-    const city=cityView(windowLight,r,add,inlayY);
+    // Keep the opaque survey just above the turf at the rim. The leaded
+    // panes need depth clearance over it even from a long camera boom.
+    const inlayY=BL.pokerFloor.Y+.006;
+    const city=cityView(windowLight,r,add,inlayY-.014);
     yield* BL.buildTasks.pause(slice);
     const rays=logoRays(windowLight,add,inlayY+.003);
     yield* BL.buildTasks.pause(slice);
@@ -600,13 +600,13 @@
     };
     const floorGlass=studioGlass();
     yield* BL.pokerGlassMaterial.fitSteps(floorGlass.imageSurface,"floor",slice);
-    const med=add(windowLight,floorGlass,0,inlayY+.0008,0);med.rotation.x=-Math.PI/2;
+    const med=add(windowLight,floorGlass,0,inlayY,0);med.rotation.x=-Math.PI/2;
     const flash=circle(studioRadius,512,(c,w)=>{
       c.translate(w/2,w/2);
       for(const radius of [83,222,250])ring(c,radius,"#d8ffe4",1.6);
     },.9);
     if(flash.imageSurface)Object.assign(flash.imageSurface,{blend:"add",soft:true,cutout:true});
-    const pulse=add(windowLight,flash,0,inlayY+.001,0);pulse.rotation.x=-Math.PI/2;pulse.visible=false;
+    const pulse=add(windowLight,flash,0,inlayY+.002,0);pulse.rotation.x=-Math.PI/2;pulse.visible=false;
     let last=Math.max(BL.mempool.state.height||0,BL.chain?.snapshot?.height||0),age=10,time=0,lastTier="";
     const block=(value,animate)=>{if(value>last){last=value;age=animate?0:10;}};
     if(!lite){

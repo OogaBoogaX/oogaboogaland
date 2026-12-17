@@ -176,6 +176,32 @@
     parts.push(M.moved(M.turnedY(board,.25),-.75,.032,-.23));
     return M.merge(...parts);
   });
+  const tentX=-2.45,tentZ=r=>seatZ(r)-2.99,tentRadius=.38;
+  const catTeepee=M.cached(()=>{
+    const cream="#e8dcc6",wood="#b58657",hem="#d7c6ab",base=.035,top=.68,neck=.064;
+    const radiusAt=y=>tentRadius+(neck-tentRadius)*(y-base)/(top-base);
+    const shell=M.lathe({segments:36,color:t=>t<.5?cream:"#b8a589",
+      profile:[[tentRadius,base],[neck,top],[neck-.007,top],[tentRadius-.007,base]]});
+    // Bore through the front canvas only. The far panel and the cushion are visible inside the hem.
+    const eyeY=.237,eyeR=.169;
+    M.turnedX(shell,-Math.PI/2);
+    M.cutCylinder(shell,0,-eyeY,eyeR,.04,32);
+    M.turnedX(shell,Math.PI/2);
+    const parts=[shell,M.turn([[0,0],[tentRadius-.009,0],[tentRadius+.002,.012],[tentRadius,.031],[0,.031]],36,wood),
+      M.turn([[0,.032],[.348,.032],[.351,.053],[.308,.084],[.21,.081],[.105,.060],[0,.058]],32,"#eee3d0"),
+      M.moved(M.torus(tentRadius-.004,.006,hem,0,36,6),0,base+.005,0)];
+    parts.push(M.tube({rings:32,segments:6,radius:()=>.0065,colorFn:()=>hem,path:t=>{
+      const a=t*2*Math.PI,x=eyeR*Math.cos(a),y=eyeY+eyeR*Math.sin(a),r=radiusAt(y);
+      return {x,y,z:Math.sqrt(r*r-x*x)};
+    }}));
+    for(let i=0;i<3;i++){
+      const a=Math.PI+i*2*Math.PI/3,c=Math.sin(a),s=Math.cos(a);
+      parts.push(BL.hubModels.log(.34*c,.033,.34*s,-.078*c,.93+i*.025,-.078*s,.015,wood));
+    }
+    parts.push(BL.hubModels.lashing(0,.79,0,.12,1,-.08,.031,"#ede2cb"));
+    const tag=M.box({w:.052,h:.025,d:.006,color:"#9b6740",offset:{x:.014,y:.071,z:radiusAt(.071)+.003}});
+    return M.shaded(parts,[tag]);
+  });
   const rugWidth=modules*seatWidth+1.8,rugDepth=5.1,rugZ=r=>seatZ(r)-1.22;
   const rug=M.cached(()=>{
     const w=rugWidth,d=rugDepth,g=M.panel({w,h:d,tilesX:1,tilesY:1,color:"#fcfaf5"});
@@ -216,6 +242,7 @@
     }
     solid(0,tableZ(r),2*tableRadius,2*tableRadius);
     solid(toyX,toyZ(r),2*trayRadius,2*trayRadius);
+    solid(tentX,tentZ(r),2*tentRadius,2*tentRadius);
     const garden=BL.pokerLoungeFamily;
     solid(garden.gardenX,garden.gardenZ(seatZ(r)),.88,.88);
   };
@@ -231,7 +258,8 @@
     const table=S.createNode({geometry:coffeeTable(),position:{x:0,y:.036,z:tableZ(r)}});
     S.addChild(room,table);
     const toys=S.createNode({geometry:playCorner(),position:{x:toyX,y:.036,z:toyZ(r)}});
-    S.addChild(room,toys);return {table,toys,blanket};
+    const tent=S.createNode({geometry:catTeepee(),position:{x:tentX,y:.036,z:tentZ(r)},rotation:{x:0,y:.42,z:0}});
+    S.addChild(room,toys,tent);return {table,toys,tent,blanket};
   };
   const {bayCount,bayWidth,bayCenter}=BL.pokerCathedral;
   const arch=t=>1-.48*t-.52*t*t;

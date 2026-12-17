@@ -378,16 +378,17 @@
     for(let y=0,i=0;y<h;y++){
       const z=((y+.5)/h-.5)*depth;
       for(let x=0;x<w;x++,i+=4){
-        const east=((x+.5)/w-.5)*width,onGlass=east*east+z*z<=glass;
+        const east=((x+.5)/w-.5)*width,radius2=east*east+z*z,onGlass=radius2<=glass;
         const high=Math.max(p[i],p[i+1],p[i+2]),low=Math.min(p[i],p[i+1],p[i+2]);
         const peak=Math.max(1,high),chroma=(high-low)/peak;
         for(let j=0;j<3;j++){
           const reflectance=onGlass?1:.57+.49*leaf[i+j]/160;
           p[i+j]=255*reflectance*Math.pow(p[i+j]/peak,onGlass?1.5:1.16);
         }
-        // Lift the dim transmitted colours on the turf, leaving the central glass clear.
+        // Keep the meadow luminous. The transparent inlay catches a faint
+        // tint at its rim, falling away over the opal flame in the middle.
         const energy=high/255;
-        p[i+3]*=onGlass?energy*(.37+.60*chroma):Math.sqrt(energy)*(.50+.64*chroma);
+        p[i+3]*=onGlass?energy*(.04+.19*radius2/glass):Math.sqrt(energy)*(.50+.64*chroma);
       }
     }
     ctx.putImageData(pixels,0,0);
@@ -466,6 +467,17 @@
         c.globalAlpha=.83*(1-.73*t)*fade;
         c.drawImage(strip,x,row,w,1);
       }
+      // Thin the airborne light over the inlay too. Map the floor circle
+      // into this sloping sheet once, so it stays put as the eye moves.
+      const radius=BL.pokerCathedral.studioRadius*1.85;
+      c.globalCompositeOperation="destination-out";c.globalAlpha=1;
+      c.translate((-center-lo)*pixels,-p.x*haze.height/(dx*drop));
+      c.scale(pixels,haze.height/Math.abs(dx*drop));
+      const clear=c.createRadialGradient(0,0,0,0,0,radius);
+      clear.addColorStop(0,"rgba(0,0,0,.82)");
+      clear.addColorStop(.49,"rgba(0,0,0,.57)");
+      clear.addColorStop(1,"transparent");
+      c.fillStyle=clear;c.fillRect(-radius,-radius,radius*2,radius*2);
       const g=hazePanel(span,reach);
       const shaft=receive(group,g,{x:p.x+dx*drop/2,y:top-drop/2,z:p.z+side*(lo+hi)/2},
         {x:Math.atan(side*dx),y:-side*Math.PI/2,z:0},[-span/2,-reach/2,span,reach],haze);
@@ -566,7 +578,7 @@
           intensity*colour[0]*.84,intensity*colour[1]*.94,intensity*colour[2],0],o);
       }
       const ground=M.panel({w:width,h:depth,tilesX:1,tilesY:1,color:"#ffffff"});
-      group.spill=receive(group,ground,{x:0,y:floorY-.002,z:0},{x:-Math.PI/2,y:0,z:0},[-width/2,-depth/2,width,depth],maps.floor,"alpha");
+      group.spill=receive(group,ground,{x:0,y:floorY+.010,z:0},{x:-Math.PI/2,y:0,z:0},[-width/2,-depth/2,width,depth],maps.floor,"alpha");
       const g=doorwayWall(width,height,0,0);
       receive(group,g,{x:0,y:0,z:front},{x:0,y:Math.PI,z:0},[-width/2,0,width,height],maps.wall);
       if(!lite)group.dust=dust(group,windows,rect);

@@ -18,6 +18,8 @@
   const pitch=15,tailZ=(cars.length-1)*pitch,seatX=1.22,aisle=.84;
   const hallBays=[-7,1,7,13,19,25,31,37,43],waiting=[10,16,22,28,34,40],stationSeats=[],seats=[];
   const hallWidth=z=>z>=19?7.66:5.74;
+  // The raised glass and clock share the line of the viewing galleries.
+  const clerestory=3.88,entrance=8-hallWidth(4);
   for(const side of [-1,1])for(const z of waiting)for(const d of [-1.14,1.14])
     stationSeats.push({side,x:8+side*(hallWidth(z)-.97),z:z+d});
   for(let i=0;i<cars.length;i++){
@@ -227,11 +229,11 @@
   };
   const gallery=function* (root,lite){
     const K=BL.pokerMarble,lamp=mesh(BL.pokerTerrace.terraceLamp(0,0,0)),glow=spill(2.2,2.2),wash=spill(3.8,3.8);
-    const stone=K.column({h:3.38,r:.247}),inlay=K.slab({w:1.98,h:.19,d:1.98,seed:21,veins:4});
+    const inlay=K.slab({w:1.98,h:.19,d:1.98,seed:21,veins:4});
     yield;
-    const base=add(root,null,0,0,4,-pi/2),trim=[];
+    const base=add(root,null,entrance,clerestory,4,-pi/2),trim=[];
     for(const s of [-1,1]){
-      add(base,stone,s*2.09,0,0);
+      trim.push(box(s*2.09,3.14,0,.18,.62,.31,copper));
       for(const r of [2.17,2.37]){
         for(let j=0;j<8;j++){
           const a=j*pi/16,b=a+pi/16;
@@ -978,10 +980,11 @@
     for(let z=-portalZ-1;z<portalZ;z+=10){
       const p=[],x=trackX(z),u=trackX(z+10),sill=z===0?3.05:2.35;
       for(const s of [-1,1]){
-        const a=x+s*2.28,b=u+s*2.28;
+        // Low amber markers on the casino side leave the passing names clear.
+        const a=x+s*2.28,b=u+s*2.28,signal=s<0?4.22:5.1;
         p.push(beam(a,3.62,z,b,3.62,z+10,.34,iron),beam(a,sill,z,b,sill,z+10,.23,copper),
           box(a,-5.2,z,.64,17.5,.65,blue),
-          box(a,4.37,z,.1,1.36,.1,copper),box(a,5.1,z,.22,.36,.22,s<0?fire:red,1));
+          box(a,(3.69+signal)/2,z,.1,signal-3.69,.1,copper),box(a,signal,z,.22,.36,.22,s<0?fire:red,1));
         for(let v=z;v<z+10;v+=2)p.push(beam(railX(v,s),4.025,v,railX(v+2,s),4.025,v+2,.15,gold));
         // The concourse crosses underneath this span. Tie it below the deck.
         const top=z===0?-.74:2.4;
@@ -1088,6 +1091,33 @@
       }
     }
     const g=mesh(...p);g.tintedMetal=.46;return g;
+  };
+  // Painted once per coach, shared by both sides. Compensate for the
+  // lengthwise scale of the body so the brass number disc stays round.
+  const bands=["#853841","#1d5951","#3b485d","#703d28"];
+  const coachPlate=(i,last)=>{
+    const w=last?4.89:6.43,h=last?1.12:1.37;
+    const g=panel(w,h,last?672:864,124,(c,W,H)=>{
+      const enamel=c.createLinearGradient(0,0,0,H);
+      enamel.addColorStop(0,"#295354");enamel.addColorStop(.32,"#0b282e");enamel.addColorStop(1,"#05151c");
+      c.fillStyle=enamel;c.fillRect(0,0,W,H);
+      c.fillStyle="#d3a35e";
+      for(const y of [0,H-4])c.fillRect(0,y,W,4);
+      for(const x of [0,W-4])c.fillRect(x,0,4,H);
+      c.fillStyle="#ecc078";c.beginPath();c.arc(59,62,42,0,2*pi);c.fill();
+      c.fillStyle=bands[(i-1)%bands.length];c.beginPath();c.arc(59,62,37,0,2*pi);c.fill();
+      c.textAlign="center";c.textBaseline="middle";
+      c.fillStyle="#ffdd94";c.font="bold 43px Georgia,serif";c.fillText(String(i).padStart(2,"0"),59,64);
+      const name=cars[i].toUpperCase();
+      c.font="900 116px Arial,sans-serif";c.fillStyle="#fff2bf";
+      const m=c.measureText(name);
+      c.fillText(name,(W+96)/2,(H+m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2,W-136);
+      for(const x of [13,W-13])for(const y of [13,H-13]){
+        c.fillStyle=gold;c.beginPath();c.arc(x,y,3,0,2*pi);c.fill();
+      }
+    });
+    g.fogPierce=1;
+    return g;
   };
   const rollingStock=function* (root,lite,plume){
     const loco=add(root,null),p=[box(0,1,0,2.39,.41,9,iron),box(0,1.25,0,2.39,.12,9,gold),
@@ -1244,20 +1274,15 @@
       if(j%2===0)coach.push(drum(0,4.48,j*1.332,.239,.121,iron,.51,8),drum(0,4.598,j*1.332,.271,.04,gold,.59,8));
     }
     yield;
-    // Recessed enamel lower panels and a continuous gilded rain gutter.
-    // These stay clear of the red overlays when the loan rolls over.
-    const fillets=[];
+    // Gilded rain gutter and brass diamonds set into the enamel doors.
     for(const s of [-1,1]){
       coach.push(box(s*1.831,3.86,0,.063,.074,9.5,copper),box(s*1.863,3.91,0,.054,.032,9.48,gold));
       for(const side of [-1,1]){
-        const z=side*2.967;
-        fillets.push(box(s*1.741,1.56,z,.034,.83,.606,blue));
+        const z=side*3.85,x=s*1.828;
         for(let j=0;j<3;j++){
-          const x=s*1.778,u=.256-j*.065;
-          fillets.push(beam(x,1.164+.062*j,z,x,1.56,z+u,.026,gold),
-            beam(x,1.56,z+u,x,1.96-.062*j,z,.026,gold),
-            beam(x,1.164+.062*j,z,x,1.56,z-u,.026,gold),
-            beam(x,1.56,z-u,x,1.96-.062*j,z,.026,gold));
+          const u=.21-j*.055,v=.34-j*.063;
+          for(const d of [-1,1])coach.push(beam(x,1.66-v,z,x,1.66,z+d*u,.026,gold),
+            beam(x,1.66,z+d*u,x,1.66+v,z,.026,gold));
         }
       }
       for(let k=0;k<4;k++){
@@ -1272,7 +1297,6 @@
         }
       }
     }
-    const inlay=mesh(...fillets);inlay.tintedMetal=.49;
     const body=mesh(...underframe,...coach),train=[loco],links=[],windows=[],flares=[];
     const hitch=coupling(false,lite),gangway=coupling(true,lite);yield;
     const cladding=[];
@@ -1335,8 +1359,6 @@
     const saloon=mesh(...observation),dial=medal(1.28,true),bitcoin=medal(.78);
     saloon.tintedMetal=.42;
     yield;
-    const bands=["#853841","#1d5951","#3b485d","#703d28"];
-    const liveries=bands.map(col=>mesh(...[-1,1].map(s=>box(s*1.743,1.55,0,.012,.86,5.52,col,.44))));
     for(let i=1;i<maxCars;i++){
       links.push(add(root,i===1?hitch:gangway));
       const last=i===cars.length-1,interest=i>=cars.length;
@@ -1346,8 +1368,6 @@
         clockHands.push(add(face,mesh(box(0,.141,0,.052,.35,.04,wood)),0,0,.025),
           add(face,mesh(box(0,.196,0,.03,.449,.028,iron),ring(0,0,0,.049,.027,gold)),0,0,.052));
         for(const s of [-1,1])add(n,bitcoin,s*1.79,1.54,2.95,s*pi/2).scale.x=10/pitch;
-      }else if(!interest){
-        add(n,inlay);add(n,liveries[(i-1)%bands.length]);
       }
       for(const s of [-1,1]){
         const pane=add(n,panes[(i+(s>0?1:0))%2],s*1.614,last?2.56:2.86,last?-.39:0,s*pi/2);
@@ -1358,9 +1378,13 @@
       if(interest){
         add(n,crimson);flares.push(add(n,spark,-1.8,1.08,-4.91,-pi/2));
       }
-      const label=board(n,-1.81,1.55,0,-pi/2,4.92,.73,interest?"+ $1  /  YEAR":i+"  ·  "+cars[i].toUpperCase(),
-        interest?"INTEREST  "+(i-cars.length+1):"",interest?"#ffb258":cream);
-      add(n,label.face.geometry,1.81,1.55,0,pi/2);
+      if(interest){
+        const label=board(n,-1.81,1.55,0,-pi/2,6.42,1.34,"+ $1  /  YEAR","INTEREST  "+(i-cars.length+1),"#ffb258");
+        add(n,label.face.geometry,1.81,1.55,0,pi/2);
+      }else{
+        const plate=coachPlate(i,last);
+        for(const s of [-1,1])add(n,plate,s*1.81,last?1.47:1.56,0,s*pi/2).glow=1.17;
+      }
     }
     // Shattered amber glints on the basin, clipped by its walkable piers.
     const glints=[],reflections=[],vents=[],embers=[];
@@ -1798,8 +1822,8 @@
     for(const x of [10.25,13.51])p.push(box(x,1.72,-6.62,.105,3.44,.11,copper),
       box(x,.16,-6.62,.21,.32,.21,iron),box(x,.34,-6.62,.22,.06,.22,gold));
     let remaining=-1;
-    stationSign(root,.215,3.58,4,pi/2,4.16,1.02,"EMBER  DEN","EAST TERRACE");
-    stationSign(root,-.215,3.58,4,-pi/2,4.16,1.02,"STATION  21","SOVEREIGN / FOUNDRY");
+    stationSign(root,entrance+.215,clerestory+3.58,4,pi/2,4.16,1.02,"EMBER  DEN","EAST TERRACE");
+    stationSign(root,entrance-.215,clerestory+3.58,4,-pi/2,4.16,1.02,"STATION  21","SOVEREIGN / FOUNDRY");
 
     flush();yield;
     for(let j=0;j<5;j++){
@@ -2039,5 +2063,5 @@
       for(let i=0;i<2;i++)stock.clockHands[i].rotation.z=hands[i].rotation.z;
     }};
   };
-  BL.pokerRailway={build,vignette,alpine,dock,edge,cab,origin,shift,engines,cars,pitch,tailZ,aisle,circuit,period,speed,trackZ,fir,hallBays,hallWidth,waiting,stationSeats,seats,seatedAt,bench,readingTable,seatShade,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
+  BL.pokerRailway={build,vignette,alpine,dock,edge,cab,origin,shift,engines,cars,pitch,tailZ,aisle,circuit,period,speed,trackZ,fir,hallBays,hallWidth,clerestory,waiting,stationSeats,seats,seatedAt,bench,readingTable,seatShade,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
 })();

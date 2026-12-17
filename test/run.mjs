@@ -40740,11 +40740,14 @@ scene("poker", { label: "floor crowd", query: "character=portlandhodl", steps: [
     room.busy === room.full - 6 && room.after === room.full && room.busyStaff === room.hands && room.seen === 0, JSON.stringify(room));
   const tables = await b.evaluate(`(() => {
     const P = BL.scenes.poker.debug.poker, C = BL.pokerCarry;
-    const bots = t => P.session.tables[t].snapshot().seats.filter(p => p?.bot).length;
-    const untouched = P.session.tables[P.session.tables.length - 2].snapshot();
-    return { counts: P.session.tables.map((t, i) => bots(i)), hand: untouched.hand, ok: P.session.tables.every((t, i) => bots(i) >= 2 && bots(i) <= C.NPC_MAX) && untouched.hand >= 1 };
+    // The last slot represents the current live-only suite. Only the public floor and roof deal practice hands.
+    const practice = BL.pokerModels.TABLES.length + BL.highRollers.places.filter(p => p.kind === "poker").length;
+    const games = P.session.tables.map(t => t.snapshot()), counts = games.map(s => s.seats.filter(p => p?.bot).length);
+    const hand = games[practice - 1].hand, suite = games[practice];
+    const seated = counts.slice(0, practice).every((n, i) => n >= 2 && n <= C.NPC_MAX && n === C.NPC_COUNTS[i % C.NPC_COUNTS.length]);
+    return { counts, hand, ok: games.length === practice + 1 && seated && hand >= 1 && suite.hand === 0 && !suite.seats.some(Boolean) };
   })()`);
-  record("rule: every table plays among its own computer opponents, two to five a table, and one the visitor never touched has dealt hands", tables.ok, JSON.stringify(tables));
+  record("rule: every public table has its practice opponents, an untouched table has dealt hands and the live-only suite stays empty", tables.ok, JSON.stringify(tables));
 } }] });
 scene("poker", { label: "floor carry", query: "character=portlandhodl", steps: [{ name: "poker floor and play carry", why: "playthrough: walk, lift a guest, throw, put down and leave mid-carry", run: async b => {
   await watchPokerAudio(b);
@@ -41539,12 +41542,15 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       const j = t.snapshot().turn, state = () => { const game = t.snapshot(null); game.hand += later; game.seats[0].id = "seat-0"; hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: -1, standing: false, pending }, clock: null } }); };
       // Far from every table, then walking up to this one, never pressing Watch.
       p.x = 0; p.z = M.EXIT_Z - 1.5; B.advance(0.1, 1 / 30); const far = voice();
-      // The aisle hears this table alone. At the chair the next row is in earshot too.
-      p.x = T.x + 6; p.z = T.z; B.advance(0.1, 1 / 30); const near = voice();
+      // At 9 m across the aisle the adjacent rows are 15 m away, outside the 14 m entry radius.
+      // Approach the chair from there so the 16 m retention radius does not keep the far row.
+      p.x = T.x + 9; p.z = T.z; B.advance(0.1, 1 / 30); const near = voice();
       const c = M.SEATS[j], d = cave.bodyRadius + 0.45;
       const stand = () => { p.x = T.x + c.x + c.nx * d; p.z = T.z + c.z + c.nz * d; p.y = cave.baseY; cave.root.rotation.y = c.yaw; B.advance(1 / 30, 1 / 30); };
       const button = document.querySelector('#poker [data-poker-action="sit-chair"]'), offer = () => button.hidden ? "" : button.firstChild.data + "|" + document.getElementById("poker-approach-title").textContent;
       stand(); B.advance(0.1, 1 / 30); const atChair = voice();
+      // Move back toward the table centreline. Both adjacent rows are now within 14 m.
+      p.x = T.x + 6; p.z = T.z; B.advance(0.1, 1 / 30); const overlap = voice();
       state(); stand(); const active = offer();
       t.act(t.snapshot().seats[j].id, "fold"); state(); stand();
       const playing = t.playing, idle = offer(), actor = P.room.tables[i].actors[j];
@@ -41579,11 +41585,11 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       told(false); bea(); await new Promise(r => setTimeout(r, 1700)); const joining = bea();
       told(true); const leaving = bea();
       told(false, true); const dropped = bea();
-      return { flat, sawHand, early, listens, at, j, far, near, atChair, active, playing, idle, sat, up, ask, waited, atTable, theirs: [owners(true), owners(false)], joining, leaving, dropped };
+      return { flat, sawHand, early, listens, at, j, far, near, atChair, overlap, active, playing, idle, sat, up, ask, waited, atTable, theirs: [owners(true), owners(false)], joining, leaving, dropped };
     } finally { BL.net.setPokerVoice = was.voice; BL.voice.overhearTable = was.hear; N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
   })()`);
   record("poker join live table: walking up to a live table is enough to hear its players; the chair of an NPC playing its hand can be claimed, and one out of it gets up as the visitor sits down in its chair, at once, on every page; a seated player not in the room is shown as their own Ooga, joining or leaving",
-    r.flat === "Take this seat" && r.sawHand && !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && r.atChair === ",0,2" && /^Claim seat\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
+    r.flat === "Take this seat" && r.sawHand && !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && r.atChair === ",0,2" && r.overlap === ",0,2,4" && /^Claim seat\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
       && r.joining.join("|") === "tiffanyvarty|Bea is joining\u2026" && r.leaving.join("|") === "tiffanyvarty|Bea is leaving\u2026" && r.dropped.join("|") === "tiffanyvarty|Bea is reconnecting\u2026", JSON.stringify(r));
 } };
 // An NPC's chair at a live table claimed while it plays its hand (the link faked, as above): the visitor watches from it, and
@@ -42283,12 +42289,19 @@ const pokerWatchStep = { name: "poker watch", why: "playthrough: Watch at a tabl
 scene("poker", { label: "watch", query: "character=portlandhodl", steps: [pokerWatchStep] });
 scene("poker", { label: "den tab", query: "character=portlandhodl", steps: [pokerDenStep] });
 // A reload's saved spot handed to the first arrival in the Ember Den: out on the bridge's deck over space, in the fog
-// bank at its thickest, midway between the crossing's ENTER (the hall gone) and SWAP (the chapel's set). As the arrival's `enter` returns (before any frame), the fog it set up and whether the hall's room is
-// shown are noted in `__fogFirst`.
+// bank at its thickest, midway between the crossing's ENTER (the hall gone) and SWAP (the chapel's set).
+// Entry yields between builders. Observe the first draw of the room, when the renderer receives its visibility and fog.
 const POKER_FOG_SPOT = `(() => { window.BL = window.BL || {}; let spot = null;
   Object.defineProperty(window.BL, "visitSpot", { configurable: true, get: () => spot, set: v => { let held = true;
     spot = { ...v, take: (scene, place) => { if (!held || scene !== "poker") return v.take(scene, place); held = false;
-      queueMicrotask(() => { const P = window.BL.scenes.poker; window.__fogFirst = { veil: P.renderOpts.fogVeil, hall: P.debug.poker.room.root.visible }; });
+      const P = window.BL.scenes.poker, R = window.__ooga.renderer, render = R.render;
+      R.render = function (...args) {
+        if (args[0] === P.root) {
+          R.render = render;
+          window.__fogFirst = { veil: args[2].fogVeil, hall: P.debug.poker.room.root.visible };
+        }
+        return render.apply(this, args);
+      };
       const C = window.BL.pokerCrossing; return { scene, place: "", x: C.HEAD_Z - (C.ENTER + C.SWAP) / 2 * C.LENGTH, y: C.DECK_Y, z: -C.X, yaw: Math.PI/2, view: null }; } }; } }); })()`;
 // Hold just the entrance portrait. Other artwork and the normal scene loader run as usual.
 function chapelPortraitFixture(failed){
@@ -43392,7 +43405,7 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
       // The underside is a rotated panel. One side may be hidden from the current camera.
       BL.scene.updateLocal(node);
       const p=[],mesh=node.geometry,v=mesh.verts;
-      let cross=0,beside=false;
+      let cross=0,beside=false,west=false,east=false;
       for(const face of mesh.faces){
         let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
         for(const k of face.i){
@@ -43401,13 +43414,19 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
         }
         if(dry.some(h=>Math.min(x1,h.x1)-Math.max(x0,h.x0)>.001 && Math.min(z1,h.z1)-Math.max(z0,h.z0)>.001))cross++;
         if(x0<=wet && x1>=wet && z0<=sampleZ && z1>=sampleZ)beside=true;
+        // The curved vault leaves wet crescents immediately beyond both landings.
+        const lip=BL.pokerGalleryLifts.rear-.05;
+        if(z0<=lip && z1>=lip){
+          if(x0<=-39 && x1>=-39)west=true;
+          if(x0<=27 && x1>=27)east=true;
+        }
       }
-      return {surface:true,cross,beside};
+      return {surface:true,cross,beside,west,east};
     };
     return [inspect(surface),inspect(lid)];
   })()`);
   record("Whale Watch: the water reaches the jetpack landing and leaves both dry cores clear from above and below",
-    water.every(w=>w.surface && !w.cross && w.beside),JSON.stringify(water));
+    water.every(w=>w.surface && !w.cross && w.beside && w.west && w.east),JSON.stringify(water));
   await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position;
     const dialog=document.querySelector(".gallery-lift");
@@ -43910,7 +43929,12 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
     const T=BL.pokerTerrace,r=player.bodyRadius,{booth,wall}=BL.pokerClub;
     const portrait=booth.x===32 && booth.z===19 && booth.cameraZ<booth.z &&
       T.clear(32,17,32,18,r) && !T.clear(32,18,32,19,r) && !T.clear(32,14,32,booth.cameraZ,r);
-    const liftApproach=T.clear(33,-14,33,-21,r);
+    // The old straight line at x=33 starts in a couch. Take the aisle between the two north firepits,
+    // turn behind the couch and walk through the landing to the first lift.
+    const L=BL.pokerGalleryLifts,aisle=(T.booths[0].x+T.booths[1].x)/2,lift=L.centre(0);
+    const liftApproach=!T.clear(33,-14,33,-21,r) && T.clear(aisle,-6,aisle,-18,r) &&
+      T.clear(aisle,-18,lift,-18,r) && T.clear(lift,-18,lift,-21,r) &&
+      L.clear(lift,-21,lift,-37,G.TERRACE.top,r);
     const wallApproach=T.clear(wall.x+3,wall.z,wall.x+1,wall.z,r) &&
       !T.clear(wall.x+1,wall.z,wall.x,wall.z,r);
     return {portrait,liftApproach,wallApproach,east,north,atVault,viewAtVault,west,alongWater,viewAtWater,front,pastMirror,back,steady,seamJump:jump.toFixed(2),hall,
@@ -44799,7 +44823,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
         window.fetch=(url,...args)=>String(url).startsWith("/api/games/blackjack") ? Promise.resolve(Response.json({venues:{}})) : fetch0(url,...args);
         // The floor reuses its nearby list. Save each call as the network does.
         BL.net.setPokerVoice=(t,near=null)=>{heard.push([t,Array.isArray(near)?near.slice():near,false]);}; BL.voice.overhearTable=(on,watched)=>{heard.at(-1)[2]=!!on;};
-        // Only this table is in earshot on the west side. Standing up on the east side adds two neighbours.
+        // Only blackjack 10 is in earshot on the west side. Its east exit adds poker 6 and blackjack 11.
         const t=BL.pokerModels.BLACKJACK[2]; at.x=t.x-5; at.z=t.z+3.5; out.beside=tick();
         net.me={id:824,login:"guest"}; net.games=["blackjack"]; transport.open=(_,__,opts)=>{receive=opts.state;return link;};
         game.join(3,"Guest",false,100); game.join(4,"Cedar",false,100);
@@ -44814,7 +44838,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
     })()`);
     record("blackjack: the side panel stays up, and the table's voices are heard from beside it, watching and seated, each with its mark",
       seen.sheet && seen.beside[0]===null && seen.beside[1]===10 && String(seen.watching)===",10,true" && String(seen.seated)==="10,,true" &&
-      seen.left[0]===null && String(seen.left)===",4,10,11,false" && seen.mark && seen.muted, JSON.stringify(seen));
+      seen.left[0]===null && String(seen.left)===",6,10,11,false" && seen.mark && seen.muted, JSON.stringify(seen));
   }
 }, {
   name: "blackjack side bets never block a bet", why: "regression: side bets chosen with a larger stack disabled Bet and both side-bet buttons once the stack fell", run: async b => {

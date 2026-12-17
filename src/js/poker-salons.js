@@ -229,12 +229,12 @@
       }
       yield* BL.buildTasks.pause(slice);
       hearth=fireplace(room,r,lite);
-      const {table,toys,blanket}=BL.pokerLoungeStone.firesideTable(room,r);
+      const {table,toys,tent,blanket}=BL.pokerLoungeStone.firesideTable(room,r);
       yield* BL.buildTasks.pause(slice);
       heirlooms=yield* BL.pokerLoungeHeirlooms.createSteps(room,r,lite,g.solids,blanket,slice,windowLight);
       gardens=S.createNode({position:{x:r.x,y:r.y,z:r.z}});
       gardenLife=yield* BL.pokerLoungeExterior.gardenSteps(gardens,r,lite,slice);
-      const occluders=chairs.concat(table,toys,heirlooms.treeOccluders,heirlooms.items.filter(prop=>prop.footprint).map(prop=>prop.node));
+      const occluders=chairs.concat(table,toys,tent,heirlooms.treeOccluders,heirlooms.items.filter(prop=>prop.footprint).map(prop=>prop.node));
       landscapes=BL.pokerTimelineGlass.install(room,r,windowLight,windows,rect,occluders,lite,g.lawn.ground,lighting.signal,glasswork);
       // The chapel's outside and its island stand in the world with the nave, seen from the hall and the bridge.
       // Built after the glass install: it hangs copies of the finished glasswork (windows, end murals, vault) and the entry's leaves.

@@ -131,13 +131,40 @@
       // with the same swell until the rock returns, two rim edges per quad.
       if(!(i&1))face(cover,[[C.ISLE.cz,TOP,-C.ISLE.cx],a,b,isleRim[(i+2)%isleRim.length]],[29,91,103],.50);
     }
+    // Both the exposed crescents and the submerged channel meet the lift
+    // enclosures. Clip the sloping facets at their actual water height.
+    const liftCuts=lift.shells.map(h=>[h.x0,h.x1,h.z0,h.z1]);
+    const channelCuts=[...liftCuts,...BL.pokerGlacier.baseWindows];
+    const wet=(g,poly,holes,k=0)=>{
+      if(poly.length<3)return;
+      if(k===holes.length){face(g,poly,[29,91,103],.50);return;}
+      const [left,right,back,front]=holes[k];
+      if(poly.every(p=>p[0]<=left) || poly.every(p=>p[0]>=right) || poly.every(p=>p[2]<=back) || poly.every(p=>p[2]>=front)){
+        wet(g,poly,holes,k+1);
+        return;
+      }
+      for(const [axis,line,sign] of [[0,left,1],[0,right,-1],[2,back,1],[2,front,-1]]){
+        if(!poly.length)return;
+        const inside=[],outside=[];
+        let last=poly.at(-1),d=sign*(last[axis]-line);
+        for(const point of poly){
+          const e=sign*(point[axis]-line);
+          if((d<0)!==(e<0)){
+            const t=d/(d-e),cut=[last[0]+(point[0]-last[0])*t,last[1],last[2]+(point[2]-last[2])*t];
+            inside.push(cut);outside.push(cut);
+          }
+          (e<0?outside:inside).push(point);last=point;d=e;
+        }
+        wet(g,outside,holes,k+1);poly=inside;
+      }
+    };
     // Fill the two crescents between the rectangular basin cut and the
     // ice. Follow each actual facet right up to the waterline.
     for(let i=1;i<rim.length;i++){
       const [x,z]=rim[i-1],[u,v]=rim[i];
       if(Math.abs(v-z)<1e-8)continue;
       const edge=v<z?vault.x0:vault.x1;
-      face(surface,[[edge,TOP,v],[edge,TOP,z],[x,TOP,z],[u,TOP,v]],[29,91,103],.50);
+      wet(surface,[[edge,TOP,v],[edge,TOP,z],[x,TOP,z],[u,TOP,v]],liftCuts);
       // Each side runs monotonically from the casino to the central apex.
       // End the lower water at that same facet so it never doubles up
       // with the exposed surface outside the curved wall.
@@ -149,26 +176,7 @@
         if(Math.abs(u)<1e-8)row.splice(2,1);
         // At this depth the channel passes under the whole door sill.
         // Cut to the outer wall, including the short reach below the arch.
-        const wet=(poly,k)=>{
-          if(poly.length<3)return;
-          if(k===BL.pokerGlacier.baseWindows.length){face(insets,poly,[29,91,103],.50);return;}
-          const [left,right,back,front]=BL.pokerGlacier.baseWindows[k];
-          for(const [axis,line,sign] of [[0,left,1],[0,right,-1],[2,back,1],[2,front,-1]]){
-            if(!poly.length)return;
-            const inside=[],outside=[];
-            let last=poly.at(-1),d=sign*(last[axis]-line);
-            for(const point of poly){
-              const e=sign*(point[axis]-line);
-              if((d<0)!==(e<0)){
-                const t=d/(d-e),cut=[last[0]+(point[0]-last[0])*t,-.52,last[2]+(point[2]-last[2])*t];
-                inside.push(cut);outside.push(cut);
-              }
-              (e<0?outside:inside).push(point);last=point;d=e;
-            }
-            wet(outside,k+1);poly=inside;
-          }
-        };
-        wet(row,0);
+        wet(insets,row,channelCuts);
       }
     }
     // The bed continues beneath the entire basin.
