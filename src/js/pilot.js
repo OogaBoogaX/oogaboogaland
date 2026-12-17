@@ -247,6 +247,7 @@
     const followTarget = { x: 0, y: 0, z: 0 };
     let frameLift = 0, frameLiftWanted = 0;
     const view = presets[ctx.landing];
+    hud.setMapViews?.(presets);
     const orbit = { ...view, tYaw: view.yaw, tPitch: view.pitch, tDist: view.dist, tx: view.target.x, ty: view.target.y, tz: view.target.z };
     let panStrafe = 0, panForward = 0, panClimb = 0, panYaw = view.yaw;
     let closeWanted = false, shoulderView = false, closeMix = 0, closeVelocity = 0, closeRate = CLOSE_RATE, distanceVelocity = 0, closeExitScale = 1, closeCave = null, hiddenHead = null, viewPitch = orbit.pitch;

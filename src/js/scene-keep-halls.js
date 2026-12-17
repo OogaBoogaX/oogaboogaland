@@ -959,6 +959,35 @@
   };
 
   const hallsScene = BL.deferred.scene("keephalls", {
+    navigationLevel: () => here?.cave || here === L.ROOM.dungeon ? here : null,
+    navigationFloor(level) {
+      const points = [];
+      const add = (name, label, x, z, icon, about) => points.push({ name, label, x, z, icon, about, group: "Explore", marker: true });
+      if (level === L.ROOM.dungeon) {
+        const stair = L.STAIR, a = stair.start + stair.landing * stair.turn, r = (stair.r0 + L.R) / 2;
+        add("stair", "Up to Great Lounge", L.KC.x + Math.cos(a) * r, L.KC.z + Math.sin(a) * r, "up", "Follow the stairs along the wall.");
+        const table = L.PROPS.find(p => p.k === "jailTable");
+        add("table", "Jailer’s table", table.x, table.z, "bca", "The table beside the foot of the stairs.");
+        for (const [i, cell] of L.CELLS.entries()) add("cell-" + i, "Cell " + (i + 1), cell.x, cell.z, "gate", "Behind the bars along the dungeon wall.");
+      } else if (level.fud) {
+        const room = level.fud.stage || level, door = room.door || room.exit;
+        add("door", "Exit door", level.x + door.x, -room.room.d / 2, "exit", "The passage at the far end of the room.");
+        if (level.fud.lobby) add("dock", "Dock", level.x, level.dock.z1, "terrace", "Boats in the harbour.");
+      } else {
+        const cave = L.SHARDS_CAVE.caves.includes(level) ? L.SHARDS_CAVE : level;
+        add("exit", "Cave entrance", cave.x, cave.z, "exit", "Follow the entrance tunnel back outside.");
+        const x = cave.x + cave.chamber.at;
+        if (cave === L.SHARDS_CAVE) {
+          const r = cave.chamber.r + cave.tunnel.len + cave.room.r - 1;
+          for (const [i, a] of cave.tunnels.entries()) {
+            const room = cave.caves[i];
+            add(room.id, room.name, x + Math.cos(a) * r, cave.z + Math.sin(a) * r, "core", "At the end of the tunnel from the central chamber.");
+          }
+        } else if (cave.fire) add("fire", "Hearth", cave.fire.x, cave.fire.z, "forge", "The fire in the ice cave.");
+        else add("lava", "Lava pool", cave.x + cave.lava.at, cave.z + cave.lava.z, "forge", "Keep clear of the lava in the chamber.");
+      }
+      return points;
+    },
     wipOf: "keep",
     // The yard's scene keeps these builders warm, and these the yard's, so walking in and out builds nothing again.
     keeps: ["keep"],

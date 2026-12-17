@@ -447,7 +447,8 @@
         walletSpace=interiors.active?.definition.parent?BL.dsbInteriors.definitions.length+1:interiors.active?1+BL.dsbInteriors.definitions.findIndex(d=>d.id===interiors.active.room.id):0;walletWalk.on=false;
         if(interiors.active)tv?.close();
         scene.renderOpts=lighting||renderOpts;hud.setAreaLabel(interiors.active?label:"CHORA");
-        hud.setDestinations(interiors.active?["outside"]:Object.keys(VIEW_NAMES),interiors.active?{outside:"Return outside to CHORA"}:VIEW_NAMES);
+        hud.setMapViews(interiors.active?{outside:{target:interiors.active.room.exit}}:navigationViews);
+        hud.setDestinations(interiors.active?["outside"]:Object.keys(VIEW_NAMES),interiors.active?{outside:"Exit to Chora"}:VIEW_NAMES);
         hud.el.modeDestination.disabled=interiors.transitioning;
         hud.el.modeDestination.title=interiors.active?"Return outside to CHORA":"DSB island · choose a viewpoint";
         hud.el.modeDestinationLabel.textContent=interiors.active?"Map. Return outside to CHORA":"DSB island. Open Map to choose a viewpoint";

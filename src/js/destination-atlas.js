@@ -4,6 +4,8 @@
   const BL = window.BL, W = 720, H = 600, NS = "http://www.w3.org/2000/svg";
   // Each landmark's mark, a 24-unit path; the minimap (minimap.js) draws the same ones.
   const ICONS = {
+    up: "M12 21V3M4 11L12 3L20 11", down: "M12 3V21M4 13L12 21L20 13",
+    bunk: "M3 3V21M21 3V21M3 6H18V10H3M3 14H18V18H3M18 10H21M18 18H21",
     pile: "M5 14Q12 3 19 14Q12 22 5 14", lab: "M9 3h6M10 3v6L5 19h14L14 9V3M8 14h8",
     mirror: "M6 3h12v18H6zM9 15l6-6", underground: "M3 10l9-7 9 7M5 9v12h14V9M10 21v-7h4v7",
     basement: "M3 5h5v5h5v5h5v5h4", mempool: "M3 8q4-5 9 0t9 0M3 15q4-5 9 0t9 0",
@@ -11,8 +13,38 @@
     bca: "M5 4h14v17H5zM8 8h8M8 12h2M14 12h2M8 16h2M14 16h2",
     gate: "M4 21V8q8-10 16 0v13M8 21V9q4-5 8 0v12", bifrost: "M3 20Q12-11 21 20M7 20Q12 0 17 20",
     repos: "M5 3h14v18H5zM8 7h8M8 12h8M8 17h8",
-    timechain: "M12 2a10 10 0 1 0 .01 0M12 6v6l4 3"
+    timechain: "M12 2a10 10 0 1 0 .01 0M12 6v6l4 3",
+    gaming: "M12 2Q-3 15 6 17L12 14L18 17Q27 15 12 2ZM12 14L10 21H14Z",
+    blackjack: "M7 6H20V21H7ZM4 17L2 4L15 2M13 9L10 16H16Z",
+    terrace: "M2 11Q12-5 22 11ZM12 11V21M6 21H18", lookout: "M2 12Q12-2 22 12Q12 26 2 12ZM12 9a3 3 0 1 0 .01 0",
+    chapel: "M3 21V12L9 8V6L12 2L15 6V8L21 12V21ZM10 21V15Q12 12 14 15V21",
+    exit: "M11 3H4V21H11M9 12H22L17 7M22 12L17 17",
+    core: "M12 2L21 7V17L12 22L3 17V7ZM3 7L12 12L21 7M12 12V22",
+    lines: "M3 6H21M3 12H21M3 18H21", forge: "M12 2Q20 10 20 15A8 8 0 0 1 4 15L6 8L9 12Z",
+    switchboard: "M3 7H14M19 7H21M3 17H5M10 17H21M14 4V10H19V4ZM5 14V20H10V14Z",
+    rebalancer: "M3 8H21L16 3M21 16H3L8 21", treasury: "M3 4H21V20H3ZM12 8a4 4 0 1 0 .01 0M12 12L16 16",
+    cooker: "M5 10H19V19H5ZM2 11H5M19 11H22M6 6H18M10 3H14",
+    study: "M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20",
+    jet: "M12 2L15 10L22 15L14 14L15 21H9L10 14L2 15L9 10Z",
+    racks: "M4 4H20V20H4ZM4 12H20M8 8H9M8 16H9", bunks: "M3 5V20M21 20V10H3M3 16H21M6 7H10",
+    race: "M5 21V3Q10 0 14 4L21 3V14Q16 16 12 13L5 14",
+    drop: "M2 11a10 9 0 0 1 20 0ZM2 11L12 22L22 11M12 11V22",
+    orbit: "M12 5a7 7 0 1 0 .01 0M5 12C-9 31 31 5 19 9",
+    mine: "M3 21L17 7M7 3Q19 3 21 17L14 10Z",
+    "cloud-hopper": "M6 18a4 4 0 0 1 0-8a6 6 0 0 1 12 0a4 4 0 0 1 0 8Z",
+    hoops: "M3 6H21L17 20H7ZM6 6L16 20M18 6L8 20", snacks: "M5 8H19L17 21H7ZM12 8L15 3H20",
+    "coastal-harbor": "M12 8a3 3 0 1 0-.01 0V21M7 11H17M3 14Q12 28 21 14",
+    "coastal-ruins": "M2 8L12 3L22 8ZM6 8V20M12 8V20M18 8V20M3 20H21",
+    "vac-windmills": "M8 21L12 10L16 21ZM12 10L4 6L8 2ZM12 10L20 14L16 18ZM12 10L16 2L20 6ZM12 10L4 14L8 18Z"
   };
+  for (const [name, icon] of Object.entries({
+    entrance: "lookout", overview: "lookout", sky: "orbit", door: "exit", airlock: "gate", center: "timechain",
+    lineA: "factory", lineB: "factory", lineC: "factory", lineD: "factory", kortik: "racks", galleries: "repos",
+    hangar: "jet", boards: "repos", runway: "lines", deck: "lookout", poker: "gaming", dsb: "mempool",
+    portara: "gate", "water-pool": "mempool", "water-falls": "mempool", "coastal-beach": "terrace",
+    "coastal-chora": "underground", "vac-central": "underground", "vac-upper": "underground", "vac-lower": "underground",
+    castle: "underground", stairs: "basement", ferry: "coastal-harbor", dungeon: "basement", alchemy: "lab"
+  })) ICONS[name] = ICONS[icon];
   const create = (canvas, overlay, pins) => {
     const ctx = canvas.getContext("2d"), markers = [];
     let data = null, bounds = null, picked = "", origin = null, layer = "all";

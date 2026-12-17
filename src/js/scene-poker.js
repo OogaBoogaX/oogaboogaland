@@ -4,7 +4,8 @@
   // in the page, since the island's BIFROST window is tinted by it.
   const BL = window.BL, S = BL.scene, Themes = BL.pokerThemes;
   const presets = { entrance: { yaw: 0, pitch: 0.48, dist: 18, target: { x: 0, y: 1, z: 17 } } };
-  const VIEW_NAMES = { entrance: "Overview" };
+  const MAP_NAMES = { gaming: "Poker", blackjack: "Blackjack", lifts: "Casino lifts", terrace: "Terrace", mirror: "₿IFRÖST", lookout: "Lookout", chapel: "Chapel" };
+  const VIEW_NAMES = { entrance: "Overview", ...MAP_NAMES };
   // Looking at a poker table from overhead (`lookAt`); the wheel or a pinch brings the eye in and out between
   // TABLE_NEAR and TABLE_FAR of the view's own distance, `tableZoom` easing to the one asked for.
   const TABLE_NEAR = 0.4, TABLE_FAR = 1.3;
@@ -858,8 +859,7 @@
     if (!pilot.player) { select(index); return; }
     // Seated, a click on a table is play, not a request for a seat: nothing to say.
     if (seated) return;
-    // Beside it, a click looks at the table from overhead, as Map's table view does; any movement gives the Ooga back.
-    // (a seat held elsewhere, or at this table, keeps the view on the Ooga, as Map's table view does: nothing to say)
+    // Beside it, a click looks at the table from overhead. Movement gives the Ooga back.
     if (nearbyTable() === index) { if (pokerCloseUp(index)) lookAt(`table-${index + 1}`); return; }
     hud.toast("Walk up to this table to sit down, watch or see it up close.");
   };
@@ -4783,12 +4783,10 @@
         }
         if (hit?.owner.kind === "blackjack") { if (!pilot.player || besideBlackjack(hit.owner.index)) blackjack.open(hit.owner.index, hit.owner.seat ?? -1); else hud.toast("Walk up to this table to see it up close."); return; } if(liftRide || bolt>=0)return; if(hit?.owner.kind==="loungePack"){if(BL.offlineLoungePack)chooseLoungePack();return;} if(hit?.owner.kind==="chapelDoor"){hud.toast("The cathedral doors · walk up to them to go back out to the bridge");return;} if(hit?.owner.kind==="vaultIce"){useIce(hit.owner.action);return;} if(hit?.owner.kind==="western-tree"){readGreeting();return;} if(hit?.owner.kind==="spectatorSeat")tapFurniture(hit.node); else if(hit?.owner.kind==="booth" && salon<0)sitAtBooth(hit.owner.seat); else if(hit?.owner.kind==="landscape" && salon===0) salons.heirlooms.open(hit.owner.prop,pilot); else if(hit?.owner.kind==="heirloom") useHeirloom(hit.owner.prop); else if(hit?.owner.kind==="loungeChair") sitLounge(hit.owner.chair); else if(hit?.owner.kind === "portrait") usePhoto(); else if (hit?.owner.kind === "telescope") useScope(); else if (hit?.owner.kind === "salon") { const i=hit.owner.index; if(i===2 || i===5 || i===6)useDoor(i); else hud.toast("Walk up to the door and use Action."); } else if (hit?.owner.kind === "poker" && onGamingFloor(hit.owner.index)) pickFloorTable(hit.owner.index); else if (salon >= 0) return; else if (hit?.owner.kind === "placard") openPlacard(hit.owner.index); else if (hit?.owner.kind === "music") openCredits(); else if (hit?.owner.kind === "poker-exit") exitHint(); else if (hit?.owner.kind === "game") hud.toast(BL.pokerGames.WATCH_ONLY); else if (hit?.owner.kind === "cashier") { if (nearCashier() === hit.owner.cashier) useCashier(); else hud.toast("Cashier · walk up to the window."); } }
     });
-    hud.setDestinations(Object.keys(VIEW_NAMES), VIEW_NAMES);
+    hud.setDestinations(Object.keys(MAP_NAMES), VIEW_NAMES);
     basementArea="";hud.setAreaLabel("Ember Den");
-    hud.el.modeDestination.title = "Ember Den · choose a table";
-    hud.el.modeDestinationLabel.textContent = "Ember Den views. Open Map to choose a table";
     const presetView = name => {
-      if (liftRide || salon >= 0 && !roofLevel() || leaving || panel.focused || seatTable >= 0 && !pendingStand || !VIEW_NAMES[name]) return false;
+      if (liftRide || salon >= 0 && !roofLevel() || leaving || panel.focused || seatTable >= 0 && !pendingStand || !VIEW_NAMES[name] || !presets[name]) return false;
       lookAt(name);
       return true;
     };
@@ -6442,6 +6440,61 @@
       H.row([], "Free banana chips: no money, purchases or rake"),
       H.row([], "Practice against computer opponents, or play live when the poker service is connected"));
     help.title = "The Ember Den · " + help.title; return help;
+  };
+  // The suite doors on B1 share two footprints. Mark each door, not the table behind it.
+  const upperLevel = { name: "Upper Poker Gallery" }, lowerLevel = { name: "Aquarium Lounge" };
+  const liftLandmark = () => {
+    const lift = BL.pokerGalleryLifts;
+    return { name: "lifts", label: "Casino lifts", icon: "up", group: "Explore", marker: true,
+      x: (lift.centre(0) + lift.centre(1)) / 2, z: lift.rear, about: "Ride between the casino, the upper gallery and the aquarium lounge." };
+  };
+  scene.navigationLevel = () => {
+    if (!avatar || salon >= 0 || journey?.floorName) return null;
+    const p = avatar.root.position, y = p.y - avatar.baseY, lift = BL.pokerGalleryLifts;
+    if (y >= -2.3) return null;
+    // A flyer over the atrium or a shaft has only the lounge beneath them.
+    const floor = lift.inWell(p.x, p.z) ? lift.lower : lift.inBank(p.x, p.z) || lift.onLanding(p.x, p.z)
+      ? lift.deckAt(y) : BL.pokerBasement.floorAt(p.x, p.z, y);
+    return floor === lift.lower ? lowerLevel : floor === lift.upper ? upperLevel : null;
+  };
+  scene.navigationFloor = level => {
+    const points = [liftLandmark()];
+    const add = (name, label, x, z, icon, about) => points.push({ name, label, x, z, icon, about, group: "Explore", marker: true });
+    if (level === upperLevel) {
+      for (const suite of BL.pokerBasement.suites) add(suite.place, suite.name, suite.px, suite.pz, "gaming", suite.label);
+    } else {
+      add("lounge", "Aquarium Lounge", -6, 0, "mempool", "The open lounge beneath the balcony.");
+    }
+    add("whales", "Whale Gallery", -6, 35, "lookout", "The windows at the front of the gallery.");
+    return points;
+  };
+  // Survey the playable shore, not the surrounding water. The crossing's local z runs along world x.
+  let chart = null;
+  scene.navigationMap = () => {
+    if (chart) return chart;
+    const C = BL.pokerCrossing, T = BL.pokerTerrace, G = BL.pokerGlazing.TERRACE, P = BL.pokerModels;
+    // The vault and High Rollers share the same curved footprint, including the stage past the rear wall.
+    const vault = BL.pokerTreasuryLayout.outline.extents, lift = BL.pokerGalleryLifts;
+    const side = Math.max(G.endOut, C.ISLE.a);
+    chart = {
+      title: "Ember Den", floor: true,
+      bounds: { minX: Math.min(C.ISLAND.z0, vault.x0, lift.shells[0].x0), maxX: Math.max(T.outer(0), vault.x1, lift.far),
+        minZ: Math.min(-side, vault.z0, lift.back), maxZ: side },
+      surfaceAt: (x, z) => (x >= C.HEAD_Z && x <= G.out && Math.abs(z) <= G.endOut ||
+        T.contains(x, z) || lift.onLanding(x, z) || lift.inBank(x, z) || underVault(x, z) ||
+        BL.pokerSalons.onBridge(x, z) || C.worldZone(x, z) !== C.ZONE.HALL) ? 0 : NaN,
+      isPath: (x, z) => x < C.HEAD_Z && (x >= C.LAND_Z || C.worldZone(x, z) === C.ZONE.CHAPEL),
+      points: [
+        { name: "gaming", x: 0, z: 0, marker: true, about: "Walk up to a poker table to watch or take a seat." },
+        { name: "blackjack", x: P.BLACKJACK[0].x, z: 0, marker: true, about: "Blackjack along the west side of the hall." },
+        liftLandmark(),
+        { name: "terrace", x: T.station.x, z: T.station.z, marker: true, about: "The open terrace on the east side of the hall." },
+        { name: "mirror", x: 0, z: P.EXIT_Z, marker: true, about: "Walk through the mirror to return to ₿IFRÖST." },
+        { name: "lookout", x: C.LOOKOUT.z, z: -C.X, marker: true, about: "Halfway across the bridge to the chapel." },
+        { name: "chapel", x: C.CHAPEL_Z, z: -C.X, marker: true, about: "Cross the bridge west of the casino." }
+      ]
+    };
+    return chart;
   };
   scene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
 })();

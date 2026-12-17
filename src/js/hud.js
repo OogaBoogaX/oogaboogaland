@@ -698,7 +698,7 @@
     };
     let actionHandler = null;
     const DETACHED_NAMES = { pile: "Pile", lab: "Lab", mirror: "Mirror", underground: "HQ", basement: "Basement", mempool: "Mempool", factory: "LN Factory", arcade: "Ooga Arcade", bca: "B.C.A.", gate: "North gate", bifrost: "₿IFRÖST", timechain: "TC Sphere", repos: "Merge Rock" };
-    let destinationLabels = DETACHED_NAMES;
+    let destinationLabels = DETACHED_NAMES, mapViews = null;
     let destinationNames = [];
     let detachedPreset = "pile", detachedNameShown = false, detachedSelectionShown = false, areaLabel = "";
     el.modeDestination.disabled = false;
@@ -711,6 +711,7 @@
       el.modeDestination.hidden = !modeVisible || !destinationNames.length;
     };
     const mapProvider = {
+      target: name => mapViews?.[name]?.target,
       names: () => destinationNames, label: name => destinationLabels[name], selected: () => detachedPreset,
       controlled: () => document.body.dataset.activeScene === "hub" && !!(modeActor || gorillaEntry),
       directionsOnly: () => !!gorillaEntry,
@@ -718,6 +719,7 @@
       position: () => (gorillaEntry || modeActor)?.root.position || null,
       travel: name => actionHandler ? actionHandler("mode-preset", name) : false
     };
+    const setMapViews = views => { mapViews = views; };
     BL.destinationMap.connect(mapProvider);
     let destinationAnchored = false, destinationX = 0, destinationY = 0, destinationZ = 0;
     let destinationLabelTimer = 0;
@@ -2267,7 +2269,7 @@
         Object.defineProperties(this, Object.getOwnPropertyDescriptors(next));
         return this;
       },
-      el, genesis, showGenesisPortal, openReader, closeReader, openFeed, openRecipe, closeRecipe, dismissOutside, openBoard, closeBoard, updateBoard, restoreBoards, setPanelsHidden, foldPanels, setRosterRow, setStats, setAct, setMode, setWeaponSkin, setDestinations, setGorilla, setGorillaSmashPower, setDetachedView, fadeDetachedName, setAreaLabel, setPrimary, setWeapon, setMagazine, setJetpack, setSubtitle, onAction, toast, toastShown, chat: chatLine, tooltip, hint, hideHint, letterSign, selectTab, onPreset, setPileValueVisible, dispose };
+      el, genesis, showGenesisPortal, openReader, closeReader, openFeed, openRecipe, closeRecipe, dismissOutside, openBoard, closeBoard, updateBoard, restoreBoards, setPanelsHidden, foldPanels, setRosterRow, setStats, setAct, setMode, setWeaponSkin, setDestinations, setMapViews, setGorilla, setGorillaSmashPower, setDetachedView, fadeDetachedName, setAreaLabel, setPrimary, setWeapon, setMagazine, setJetpack, setSubtitle, onAction, toast, toastShown, chat: chatLine, tooltip, hint, hideHint, letterSign, selectTab, onPreset, setPileValueVisible, dispose };
   };
   // Detached panels can be visible together. Each has a view of the same account and voice state.
   const ROOM_WORDS = { replaced: "open in another tab", full: "island full" };

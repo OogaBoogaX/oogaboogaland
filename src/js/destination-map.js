@@ -13,13 +13,101 @@
     mirror: ["Explore", "The mirror cave."],
     gate: ["Explore", "The north pass and its arch."],
     bifrost: ["Explore", "Walk through the gateway to other worlds."],
-    mempool: ["Learn", "The chamber beneath the rainforest lake · Bitcoin's waiting transactions."],
+    mempool: ["Learn", "See how many Bitcoin transactions are waiting for a block."],
     factory: ["Learn", "A Lightning node at work · enter through its shield."],
     lab: ["Learn", "EntropyLab's contributors at work."],
     bca: ["Learn", "Banana Certified Accounting."],
     repos: ["Learn", "Explore open-source Bitcoin projects · cross the stone bridge past the Oogatron."],
-    timechain: ["Learn", "Live Bitcoin charts · choose a room at the keypad."]
+    timechain: ["Learn", "Choose a room for live Bitcoin charts, museums, films and more."]
   };
+  // A general camera view has no physical destination. Keep it out of the pins and distance column.
+  const CHANNEL = ["Learn", "A Lightning channel to a peer. Blue flashes show payments passing through and orange flashes show failures."];
+  const AREAS = {
+    hub: PLACES,
+    lab: {
+      pile: ["Explore", "The banana pile feeds the contributors in the cave."],
+      racks: ["Learn", "See the equipment at the back of the lab."],
+      bunks: ["Explore", "Sleeping quarters for the lab crew."],
+      bench: ["Learn", "The workbench beside the banana pile."]
+    },
+    cleanroom: {
+      lobby: ["Explore", "Look down the hall from the entrance."],
+      airlock: ["Explore", "Suit up here before entering the lab."],
+      floor: ["Learn", "Visit the stations to try EntropyLab’s Bitcoin tools."],
+      deck: ["Explore", "Follow the glass walkway around the lab floor."]
+    },
+    factory: {
+      entrance: ["Views", "Look across the node from the entrance balcony."],
+      lines: ["Views", "See the four featured Lightning channels together.", "Channel overview"],
+      core: ["Learn", "The core lights up while the Lightning node is running."],
+      lineA: CHANNEL, lineB: CHANNEL, lineC: CHANNEL, lineD: CHANNEL,
+      forge: ["Learn", "The forge fires when a channel opens or closes on the Bitcoin network."],
+      switchboard: ["Learn", "Watch the routing console light up as the node forwards payments."],
+      kortik: ["Learn", "Meet the operator at the manual switchboard."],
+      rebalancer: ["Learn", "See how the node moves sats between channels."],
+      treasury: ["Learn", "The gold under the glass represents the node’s public capacity."],
+      cooker: ["Learn", "Watch the cooker turn tips into bananas for the island."],
+      lookout: ["Explore", "The watchtower beam shows when the factory is receiving updates."],
+      study: ["Explore", "You can look inside, but the study hall is locked.", "Study hall", "Locked"],
+      hangar: ["Explore", "Follow the left walkway to the door of the Lightning Jet Hangar."],
+      galleries: ["Learn", "See the channels beyond the four featured on the main floor."]
+    },
+    hangar: {
+      entrance: ["Views", "Look down the runway from the landing.", "Overview"],
+      jet: ["Explore", "Climb the stairs beside the docked Lightning Jet."],
+      boards: ["Learn", "Open a board to read about the Lightning Jet project.", "Project boards"],
+      runway: ["Explore", "The runway leads to the sealed launch tunnel."],
+      door: ["Explore", "Walk through the shield to return to the Lightning Factory.", "Factory door"]
+    },
+    arcade: {
+      entrance: ["Views", "Look across the arcade from the entrance."],
+      cabinets: ["Views", "See the row of games in the hall.", "Cabinet overview"],
+      hoops: ["Play", "Shoot baskets at the Hoop Shot machine."],
+      skee: ["Play", "Roll balls up the ramp and aim for the scoring rings."],
+      shy: ["Play", "Knock coconuts off their stands."],
+      snacks: ["Explore", "Find the snack counter beside the games."],
+      race: ["Play", "The Rally cabinet is under repair. You can still view it.", null, "Under repair"]
+    },
+    bifrost: {
+      entrance: ["Views", "See all the windows from the chamber entrance."],
+      sky: ["Views", "Look through the open dome above the chamber."],
+      core: ["Explore", "The central mechanism stands beneath the dome."],
+      dsb: ["Other lands", "Walk through the DSB Land window to reach Chora.", "DSB Land"],
+      poker: ["Other lands", "Walk through the Ember Den window to reach the casino."]
+    },
+    dsb: {
+      overview: ["Views", "See the town and the coastline together."],
+      portara: ["Explore", "The gateway between DSB Land and ₿IFRÖST."],
+      "coastal-chora": ["Explore", "Explore the streets and shops of Chora."],
+      "coastal-harbor": ["Explore", "Follow the waterfront to the docks."],
+      "coastal-beach": ["Explore", "The sandy shore below town."],
+      "coastal-ruins": ["Explore", "Explore the ruins near the coast."],
+      "coastal-trail": ["Explore", "Follow the footpath across the island."],
+      "water-falls": ["Explore", "Follow the water downhill toward the pool."],
+      "water-pool": ["Explore", "The pool below the waterfalls."],
+      "vac-windmills": ["Explore", "The windmills on the hillside above town."],
+      "vac-lower": ["Explore", "The streets of Chora closest to the beach."],
+      "vac-central": ["Explore", "The middle of Chora, between the hillside and the beach."],
+      "vac-upper": ["Explore", "The upper streets on the hillside."],
+      outside: ["Exit", "Face the door and use it to return to Chora."]
+    },
+    keep: {
+      arrival: ["Explore", "The arch on the islet leads back to ₿IFRÖST."],
+      ferry: ["Explore", "Take the rowboat between the islet and the castle quay."],
+      stairs: ["Explore", "Climb from the quay to the castle court."],
+      court: ["Explore", "Two stone knights guard the approach to the drawbridge."],
+      castle: ["Explore", "Cross the drawbridge and the yard to enter the Keep."]
+    },
+    keephalls: {
+      dungeon: ["Explore", "Take the stairs below the Great Lounge.", null, "Below ground"],
+      lounge: ["Explore", "The entrance hall at the foot of the upper stairs.", null, "Ground floor"],
+      armory: ["Explore", "See the knights’ armor one floor above the lounge.", null, "First floor"],
+      alchemy: ["Explore", "The brewing room above the armory.", null, "Second floor"],
+      roof: ["Explore", "Climb to the top of the Keep to reach Founders Hall.", null, "Roof"]
+    }
+  };
+  const groupFor = (id, name) => AREAS[id]?.[name]?.[0] ||
+    (id === "arcade" || id === "poker" && (name === "gaming" || name === "blackjack") ? "Play" : name === "exit" ? "Exit" : "Explore");
   // An island place's source repository (caves.js: a cave's `repo`, or `link` for its sign's), for its preview.
   const repoOf = name => {
     const slot = BL.caves.slots.find(s => s.place === name || s.scene === name || s.status === "mirror" && name === "mirror");
@@ -296,25 +384,47 @@
         return provider ? provider.label(waypointName) : "";
       },
       // The full-screen minimap offers the same walking directions and camera views as Map.
-      label: name => provider?.names().includes(name) ? provider.label(name) : "",
+      label: name => provider?.names().includes(name) ? AREAS[current().id]?.[name]?.[2] || provider.label(name) : "",
       directionsOnly: () => !!provider?.directionsOnly(),
       guide: guideTo,
-      // The places and lands the full minimap lists beside its map, read once as it opens.
-      groupOf: name => current()?.id === "hub" && PLACES[name] ? PLACES[name][0] : "",
+      // The corner map caches the places once the scene is ready. The panel reads them again on opening.
+      canOpen,
+      groupOf: name => groupFor(current()?.id, name),
       places() {
         if (!canOpen()) return [];
         const scene = current(), data = scene.navigationMap?.() || null, hub = scene.id === "hub", directions = provider.directionsOnly(), last = provider.selected();
-        return provider.names().map(name => {
-          const info = hub ? PLACES[name] : null, outside = scene.id === "dsb" && name === "outside";
-          const point = data?.points.find(p => p.name === name) || null;
+        const names = scene.id === "keephalls" ? BL.keepHallsLayout.ROOMS.map(room => room.id) : provider.names();
+        const places = names.map(name => {
+          const info = AREAS[scene.id]?.[name], group = groupFor(scene.id, name), label = info?.[2] || provider.label(name);
+          const point = group !== "Views" && (data ? data.points.find(p => p.name === name) : provider.target?.(name));
+          const marker = !!point?.marker || group === "Exit";
           return {
-            name, label: provider.label(name), group: info ? info[0] : outside ? "Leave" : "Explore",
-            about: outside ? "Walk up to the exit and use the door." : info ? info[1] : directions ? "" : "Look around this part of the land.",
+            name, label, group, marker, status: info?.[3] || "",
+            about: info?.[1] || point?.about || (scene.id === "arcade" ? `Walk up to the ${label} cabinet to play.` : ""),
             level: point?.level || "", layer: point?.layer || "", x: point ? point.x : NaN, z: point ? point.z : NaN,
-            view: !outside && !directions, guide: !!scene.navigationWaypoint?.(name, probe),
-            refusal: scene.navigationStatus?.(name) || "", repo: hub ? repoOf(name) : "", selected: name === last
+            storey: scene.id === "keephalls" ? point.y : undefined,
+            view: !marker && !directions, guide: !!scene.navigationWaypoint?.(name, probe),
+            refusal: scene.navigationStatus?.(name) || "", repo: hub ? repoOf(name) : "", selected: !marker && name === last
           };
         });
+        if (scene.id === "arcade" && BL.net.state.zone.startsWith("ghost-arena")) {
+          const arena = BL.arcadeModels.HAUNT.arena;
+          places.unshift({ name: "arena", label: "Ghost Hunter’s Arena", group: "Play", marker: true, x: arena.x, z: arena.z,
+            about: "Meet the ghost at the center of the arena to join a hunt." });
+        }
+        // Match each walkable world to its actual window, whether or not it also has a camera preset.
+        if (scene.id === "bifrost") {
+          const hall = BL.bifrostModels;
+          for (let i = 0; i < hall.WINDOWS.length; i++) {
+            const w = hall.WINDOWS[i];
+            if (w.kind !== "travel" || !BL.scenes[w.scene]) continue;
+            const point = hall.frameOf(i), place = places.find(p => p.name === w.id);
+            if (place) { place.x = point.x; place.z = point.z; }
+            else places.unshift({ name: w.id, label: w.name, group: "Other lands", x: point.x, z: point.z,
+              about: `Walk through the ${w.name} window in the chamber.` });
+          }
+        }
+        return places;
       },
       lands: () => canOpen() ? current().navigationLands?.() || [] : [],
       // The full minimap's `open` and `close` (minimap.js), and its word that it closed: the Map button it opened from

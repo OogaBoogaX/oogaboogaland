@@ -18279,20 +18279,6 @@ dialog.poker-chips > p:empty { display:none; }
   }
 }
 
-.minimap-full-help {
-  position: absolute;
-  left: 50%;
-  bottom: calc(14px + var(--safe-bottom, 0px));
-  transform: translateX(-50%);
-  margin: 0;
-  color: var(--accent-text);
-  font-size: 11px;
-  font-weight: 700;
-  white-space: nowrap;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8), 0 0 6px rgba(0, 0, 0, 0.7);
-  pointer-events: none;
-}
-
 .minimap-full-scale {
   position: absolute;
   left: calc(18px + var(--safe-left, 0px));
@@ -18384,10 +18370,6 @@ dialog.poker-chips > p:empty { display:none; }
   }
 }
 
-@media (pointer: coarse), (max-width: 800px) {
-  .minimap-full-help { display: none; }
-}
-
 .controls-help-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -18433,14 +18415,14 @@ body[data-ui="next"] .minimap {
 }
 body[data-ui="next"] .minimap-canvas { background: var(--ui-glass); box-shadow: 0 0 0 1px var(--ui-edge), 0 6px 18px #0006; }
 body[data-ui="next"] .minimap-canvas:hover { box-shadow: 0 0 0 1px var(--ui-gold-bright), 0 6px 18px #0006; }
-body[data-ui="next"] :is(.minimap-zoom, .minimap-caption, .minimap-card, .minimap-full-help) {
+body[data-ui="next"] :is(.minimap-zoom, .minimap-caption, .minimap-card) {
   background: var(--ui-glass);
   border: 1px solid var(--ui-edge);
   border-radius: var(--ui-r);
   box-shadow: 0 6px 18px #0006;
 }
 body[data-ui="next"] .minimap-zoom { right: -36px; gap: var(--ui-gap); padding: 4px; }
-body[data-ui="next"] :is(.minimap-caption, .minimap-full-help) {
+body[data-ui="next"] .minimap-caption {
   width: fit-content;
   padding: 4px 10px;
   color: var(--ui-text);
@@ -18517,12 +18499,11 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
 }
 
 /* The full map's panel (minimap.js): places by group, players, the chosen one's card and the corner minimap's switch.
-   Beside the map on a wide screen, under it on a narrow one; the map's canvas, toolbar, scale and help keep to the rest. */
+   Beside the map on a wide screen, under it on a narrow one; the map's canvas, toolbar and scale keep to the rest. */
 .minimap-full { --panel-w: min(380px, 38vw); --panel-h: 0px; }
 .minimap-full-bar { right: var(--panel-w); }
 /* A canvas keeps its own 300 by 150 unless it is given a size, so it takes one rather than insets. */
 .minimap-full-canvas { inset: 0 auto auto 0; width: calc(100% - var(--panel-w)); height: calc(100% - var(--panel-h)); }
-.minimap-full-help { left: calc((100% - var(--panel-w)) / 2); bottom: calc(14px + var(--panel-h) + var(--safe-bottom, 0px)); }
 .minimap-full-scale { bottom: calc(14px + var(--panel-h) + var(--safe-bottom, 0px)); }
 .minimap-panel {
   position: absolute; top: 0; right: 0; bottom: 0; width: var(--panel-w);
@@ -18592,16 +18573,6 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
 #minimap-switch[aria-checked="true"] { background: #2f9d5c; border-color: #4cc47a; }
 #minimap-switch[aria-checked="true"] span { left: 25px; }
 #minimap-switch:focus-visible, .minimap-tabs button:focus-visible, .minimap-list button:focus-visible, .minimap-layers button:focus-visible { outline: 2px solid #f4dda2; outline-offset: 2px; }
-.minimap-range { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; color: #a9a59c; font-size: 12px; }
-.minimap-range output { color: #ece9e2; }
-.minimap-range input { width: 100%; accent-color: #4cc47a; }
-.minimap-range input:disabled { opacity: 0.45; }
-.minimap-keys { margin: 8px 0 0; color: #a9a59c; font-size: 12px; }
-.minimap-keys kbd {
-  display: inline-block; min-width: 1.4em; padding: 0 4px; border: 1px solid #ffffff33; border-radius: 4px;
-  color: #ece9e2; font-family: inherit; font-size: 11px; font-weight: 600; line-height: 1.5; text-align: center;
-}
-@media (pointer: coarse) { .minimap-keys { display: none; } }
 @media (max-width: 800px) {
   .minimap-full { --panel-w: 0px; --panel-h: min(48dvh, 420px); }
   .minimap-panel {
@@ -18613,7 +18584,6 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
   .minimap-panel .minimap-card { margin-top: 6px; padding: 10px; }
   .minimap-panel .minimap-card h3 { font-size: 16px; }
   .minimap-settings { margin-top: 4px; padding-top: 8px; }
-  .minimap-range { display: none; }
   /* A phone's fingers: every control in the sheet is at least 44 px tall. */
   .minimap-panel :is(.minimap-list button, .minimap-card .actions button, .minimap-layers button, .minimap-tabs button) { min-height: 44px; }
 }

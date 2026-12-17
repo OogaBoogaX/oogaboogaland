@@ -2970,7 +2970,15 @@
     // The hearth is the only shared HQ point light.
     // Windows and ramp torches stay physical/emissive; no camera-proximity light spills into an unclaimed room.
     const sources = [hearth];
-    return { node: room, denSite, entrances, mattresses, roomSigns, rampMarkers, lazyBeds, benches, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
+    // One destination per landing, shared by the walking view and both maps.
+    // The sampled routes run on across the flat floor after the slope ends.
+    const landings = [], foot = ramp => ramp.samples.find(p => p.y === ramp.samples.at(-1).y);
+    for (const ramp of island.headquarters.ramps) landings.push({ at: foot(ramp), y: floor, label: "Up to surface", icon: "up" });
+    for (const ramp of basement.ramps) {
+      landings.push({ at: ramp.entrance, y: floor, label: "Down to basement", icon: "down" });
+      landings.push({ at: foot(ramp), y: basement.floor, label: "Up to HQ", icon: "up" });
+    }
+    return { node: room, denSite, entrances, mattresses, roomSigns, rampMarkers, landings, lazyBeds, benches, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
   };
   // A poked animal cries out from the shared bubble pool and startles: its own brain decides what that means
   // (the jaguar bolts, the monkey makes for a tree, the toucan takes off, a sleeper wakes).
@@ -9736,8 +9744,27 @@
   };
   // Signed-in players are shown wherever they are in the main world, whether this one is driving or looking round free.
   const remoteShown = (rec) => !cloudPlaying() && BL.remotePlayers.onIsland(rec.zone);
+  const drawRampLabels = (ctx, project) => {
+    const actor = controlledGuideActor();
+    if (!actor || pilot.looking || RENDER_OPTS.birdsEyeCutaway) return;
+    const p = actor.root.position, feet = p.y - (clankerPlay.active ? 0 : actor.baseY);
+    if (feet > island.headquarters.floor + 2) return;
+    for (const landing of headquarters.landings) {
+      const { x, z } = landing.at;
+      if (Math.abs(feet - landing.y) > 2 || Math.hypot(p.x - x, p.z - z) > 24) continue;
+      const point = project(x, landing.y + 2.4, z);
+      const eye = camera.position;
+      if (!point || !island.sightClearAt(eye.x, eye.y, eye.z, x, landing.y + 2.4, z)) continue;
+      ctx.save();
+      ctx.font = "bold 14px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.lineJoin = "round"; ctx.lineWidth = 4; ctx.strokeStyle = "#17130f"; ctx.fillStyle = "#ffdf94";
+      ctx.strokeText(landing.label, point.x, point.y); ctx.fillText(landing.label, point.x, point.y);
+      ctx.restore();
+    }
+  };
   const drawExtra = (ctx2d, project) => {
     if (cloudPlaying()) return;
+    drawRampLabels(ctx2d, project);
     crew.drawDrops(ctx2d, project);
     remotes.drawNames(ctx2d, project, gameMode);
     duels.draw(ctx2d, project);
@@ -13838,7 +13865,46 @@
     }
     if (!gorilla) help.title = (architectCave?.active ? "Observatory · " : "Island · ") + help.title; return help;
   };
-  // The map reads this visit's real terrain and door coordinates; it never builds another island.
+  // Floor plans share the actual doors, signs and ramp landings with the rooms they show.
+  hubScene.navigationLevel = zone => zone === "hq" || zone === "hq-basement" || zone === "rainforest-under" || zone === "mirror" ? zone : null;
+  hubScene.navigationFloor = zone => {
+    const points = [];
+    const add = (name, label, p, group, icon, about) => {
+      points.push({ name, label, x: p.x, z: p.z, group, icon, about, marker: true });
+    };
+    if (zone === "rainforest-under") {
+      const M = mempoolIsland, ramp = M.layout.RAMP, a = ramp.start + ramp.sweep;
+      const world = (x, z) => ({ x: M.worldX(x, z), z: M.worldZ(x, z) });
+      add("ascent", "Up to rainforest", world(Math.sin(a) * ramp.r, Math.cos(a) * ramp.r), "Ramps", "up", "Follow the tunnel uphill to the rainforest.");
+      for (const stop of M.paintings.stops) add("painting-" + stop.index, stop.board.title, world(stop.x, stop.z), "Paintings", "lines", stop.board.note);
+    } else if (zone === "mirror") {
+      add("chair", "Viewing chair", architectCave.seat, "Explore", "lookout", "Sit here to watch the island cameras.");
+      add("return", "Return mirror", { x: 0, z: BL.architectCave.RADIUS }, "Exit", "mirror", "Step through the mirror to return to the island.");
+    } else if (zone === "hq" || zone === "hq-basement") {
+      const hq = island.headquarters, lower = zone === "hq-basement", level = lower ? hq.basement : hq;
+      for (const { at, y, label, icon } of headquarters.landings) {
+        if (y !== level.floor) continue;
+        const side = at.x < 0 ? "West" : "East";
+        add(icon + "-" + side, label + " · " + side, at, "Ramps", icon, "Follow the ramp on the " + side.toLowerCase() + " side of the hall.");
+        points[points.length - 1].mapLabel = label;
+      }
+      if (lower) {
+        add("shaft", "Open shaft", level.hole, "Landmarks", "core", "Keep clear of the opening in the middle of the basement.");
+      } else {
+        add("hearth", "Hearth", headquarters.hearth, "Landmarks", "forge", "The fire and benches in the middle of HQ.");
+        add("gallery", "Window gallery", { x: 0, z: -(hq.room.radius + hq.gallery.radius) / 2 }, "Landmarks", "lookout", "The curved windows between the two ramps to the surface.");
+      }
+      for (const sign of headquarters.roomSigns) {
+        if (sign.basement !== lower) continue;
+        const code = sign.node.geometry.roomLifehashSign.lines[0];
+        if (sign.room === headquarters.denSite.room) add("den", "The Den", sign.room, "Landmarks", "underground", "Door sign " + code);
+        else add("bunk-" + code, code, sign.room, "Bunk rooms", "bunk", "Look for " + code + " on the sign above the doorway.");
+      }
+      for (const p of points) p.layer = lower ? "basement" : "hq";
+    }
+    return points;
+  };
+  // Mark islands at their centres and caves at their mouths. Walking directions use the entrances below.
   hubScene.navigationMap = () => {
     if (!island || !mempoolIsland) return null;
     const M = mempoolIsland, T = timechainIsland, B = bifrostIsle, R = repoIsland, source = island.cutawaySource;
@@ -13850,20 +13916,20 @@
     if (R) include(R.spot.x, R.spot.z, BL.repoIslandModels.ISLE.R);
     const points = [{ name: "pile", x: 0, z: 0 }, { name: "gate", x: island.gate.x, z: island.gate.z },
       { name: "underground", layer: "hq", x: 0, z: 6, level: "HQ · below ground" }, { name: "basement", layer: "basement", x: 0, z: 6, level: "Basement · lower floor" },
-      { name: "mempool", x: M.worldX(0, 7.4), z: M.worldZ(0, 7.4), level: "Chamber · beneath the lake" }];
+      { name: "mempool", x: M.place.x, z: M.place.z, level: "Chamber · beneath the lake" }];
     for (const [id, name] of Object.entries(CAVE_ZONES)) {
       const mouth = island.mouths.find(m => m.id === id);
       if (mouth) points.push({ name, x: mouth.x, z: mouth.z, level: "Cave entrance" });
     }
-    if (T) points.push({ name: "timechain", x: T.worldX(0.4, 12.7), z: T.worldZ(0.4, 12.7), level: "Doorway · choose a room at the keypad" });
-    if (B) points.push({ name: "bifrost", x: B.site.portal.x, z: B.site.portal.z });
-    if (R) points.push({ name: "repos", x: R.arrival.x, z: R.arrival.z, level: "Open-source Bitcoin projects" });
+    if (T) points.push({ name: "timechain", x: T.place.x, z: T.place.z, level: "Doorway · choose a room at the keypad" });
+    if (B) points.push({ name: "bifrost", x: B.site.cloud.x, z: B.site.cloud.z });
+    if (R) points.push({ name: "repos", x: R.spot.x, z: R.spot.z, level: "Open-source Bitcoin projects" });
     const repoBridge = (x, z) => !!R && Math.abs(x - R.spot.x) <= BL.repoIslandModels.BRIDGE.width / 2 && z >= R.bridgeEnds.from.z && z <= R.bridgeEnds.to.z;
     const poolBridge = (x, z) => {
       const across = M.localX(x, z), along = M.localZ(x, z) - M.place.bridgeLocalZ, S = poolModels.SITE;
       return Math.abs(across) <= S.width / 2 && along >= S.deckStart && along <= S.span ? along : -Infinity;
     };
-    return { title: "The Island of Caves", bounds, points, origin: { x: pilot.orbit.target.x, z: pilot.orbit.target.z },
+    return { title: "The Island of Caves", bounds, points, islandRadius: island.radius, origin: { x: pilot.orbit.target.x, z: pilot.orbit.target.z },
       surfaceAt: (x, z) => {
         if (!island || !mempoolIsland) return NaN;
         if (R && (Math.hypot(x - R.spot.x, z - R.spot.z) <= BL.repoIslandModels.ISLE.R || repoBridge(x, z))) return R.spot.y;
@@ -13899,7 +13965,12 @@
       return true;
     }
     if (to === "hq") {
-      if (BL.zoneMap.routeFrom(from) === "hq") { out.x = p.x; out.y = p.y; out.z = p.z; out.note = name === "basement" ? "Inside HQ · follow the stairs down to the basement" : "You are inside HQ"; return true; }
+      if (BL.zoneMap.routeFrom(from) === "hq") {
+        const lower = from === "hq-basement";
+        out.x = p.x; out.y = p.y; out.z = p.z;
+        out.note = lower === (name === "basement") ? lower ? "You are in the basement" : "You are inside HQ" : lower ? "Follow a ramp up to HQ" : "Follow a ramp down to the basement";
+        return true;
+      }
       return mouthDoor("hq", out, p.x, p.z);
     }
     if (["lab", "mirror", "bca"].includes(name)) return mouthDoor(to, out, p.x, p.z);

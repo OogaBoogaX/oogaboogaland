@@ -565,6 +565,11 @@
       primaryAction: (pressed, e) => pressed && roomTap(e ? e.clientX : window.innerWidth / 2, e ? e.clientY : window.innerHeight / 2, !e || !quizPressFree),
       close: { eyeHeight: 1.1, eyeRatio: 0.95, eyeForward: 0.16, pitch: [-1.35, 1.35], trailingDist: 4, orbitDist: 5, maxStep: 0.6, groundAt }
     });
+    hud.setMapViews({
+      center: { target: { x: 0, z: 0, marker: true, about: room.tag } },
+      exit: { target: { x: L.exitButton.x, z: L.exitButton.z, marker: true, about: "Use the button beside the door to leave." } }
+    });
+    hud.setDestinations(["center", "exit"], { center: room.name, exit: "Exit" });
     const fx = fxMod.create({ root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 4, z: 0 } });
     const targets = [];
     const target = (node, owner, radius = 0) => { input.add(node, owner, { radius }); targets.push(node); return owner; };
