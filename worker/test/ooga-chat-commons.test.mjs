@@ -138,6 +138,14 @@ test("presence relays without positions; a member sends nothing but lines; the i
   assert.equal(app.closed.code, 4400);
 });
 
+test("regression: a member's long frames spend its allowance by their size", async () => {
+  const h = await harness(), { ws: app } = await h.member(3, "cy");
+  const long = JSON.stringify({ t: "chat", text: "x".repeat(protocol.FLOOD_BYTES * 20) });
+  let sent = 0;
+  while (!app.closed && sent < 100) { await h.room.webSocketMessage(app, long); sent++; }
+  assert.deepEqual([app.closed.code, sent], [4429, 15]);
+});
+
 test("a voice link shows and holds in both apps: a member sees its account's links, asks from Ooga Chat, and hears asks made on the island", async () => {
   const h = await harness();
   const isle = await h.player(1, "amy"), mine = await h.player(2, "ottoz0r");

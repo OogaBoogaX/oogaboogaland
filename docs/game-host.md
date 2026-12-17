@@ -68,7 +68,8 @@ A kind, in `games.js`:
 - **One per account.** A newer socket kicks the older with `replaced`; past `limits.sockets` a socket is kicked
   `full`.
 - **Messages.** A page sends JSON text of at most `limits.chars`. Anything else, or anything `parse` refuses, closes
-  the socket with 4400. Each message type spends its own bucket (protocol.js `takeToken`).
+  the socket with 4400. Each message type spends its own bucket (protocol.js `takeToken`). A socket
+  sending far more than a page does is kicked with `flood`, and its account refused for a minute (`flooding`).
 - **The tick.** A setTimeout chain runs only while the game says it runs, at most four of its fixed steps a call. An
   idle instance has no timer and hibernates, billed only while awake. It comes every `tickMs`, unless the game asks
   for its next one (`nextTickIn`): the island's world does, so each frame goes out just as its world finishes a step;

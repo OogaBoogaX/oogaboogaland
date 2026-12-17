@@ -55,7 +55,9 @@ import "../../src/js/reaction-policy.js";
 //                                                `near` is the table stood by or watched, whose players are heard, or a
 //                                                list of up to POKER_NEAR_MAX such tables (the page fades each by distance)
 //                 { t: "blend", to, k }          crossing toward voice group `to`, k of BLEND.STEPS along (null, 0: none)
-//                 { t: "hub", on, props? }       this page shows the island and is visible (host candidates); `props`: it reads prop frames
+//                 { t: "hub", on, props?, crew? } this page shows the island and is visible (host candidates); `props`: it reads prop
+//                                                frames; `crew`: it follows the host's crew (`?islandworld=0`), and gets the NPC frames
+//                 { t: "here" }                  this page means to stay, though it may have nothing else to say (IDLE_MS)
 //                 { t: "prop", k, a }            a follower's round, blow or poke at a loose prop, for the host
 //                 { t: "visible", on }           this page is visible (Block Frenzy's host candidates, block.js)
 //                 { t: "mute", on }              this page muted its own microphone, for everyone's roster
@@ -113,7 +115,8 @@ import "../../src/js/reaction-policy.js";
 //                                            one page challenged { from, exp, hit? }, challenging { to, exp }, refused { to, reason },
 //                                            declined { from }, withdrawn { from }, and end { id: 0, reason: "lost" }
 //                 release { name, reason }   the Ooga this socket claimed is not, or no longer, its to drive
-//                 host { id, followers }     who runs the NPCs now (0 for nobody) and how many pages follow
+//                 host { id, followers, crew } who runs the loose props now (0 for nobody), how many pages follow, and how
+//                                            many of them follow its crew too: with none, it sends no NPC frames
 //                                            them (a host with none sends nothing); binary NPC frames from them
 //                 call { id, on }            a player went into or out of a hosted chat's voice (call-v1); welcome and
 //                                            join carry `call: true` on a player who is in one
@@ -208,6 +211,9 @@ export const MESSAGE_MAX = 256;
 // room, so it runs once a minute; three missed 10 s pings make a socket stale.
 export const STALE_MS = 90000;
 export const SWEEP_MS = 60000;
+// A page says it means to stay (`here`, net.js) every few minutes while its own idle rules keep it in the room. One that
+// has said nothing at all for this long is put out as stale at the sweep: pings alone never hold one of the room's places.
+export const IDLE_MS = 15 * 60000;
 // With only Ooga Chat's Commons members connected (no island players), whose sweep checks only a dead socket, a ban and
 // the hourly re-authentication, it runs every four minutes: one idle chat tab no longer wakes the room every minute.
 // Kept under the Inspector's STALE_MS and RECENT_MS (five minutes), since the room's report rides its sweep.
@@ -229,7 +235,7 @@ export const HP_HZ = 4;
 // Voice across a crossing (#392, src/js/voice-blend.js): a page sends its step along one a few times a second at most.
 export const BLEND = globalThis.BL.voiceBlend;
 export const BLEND_HZ = 8;
-// Close codes: 4000 follows a `kick` (replaced, stale, full); 4400 is a message the room cannot read; 1011 is a message
+// Close codes: 4000 follows a `kick` (replaced, stale, full, flood); 4400 is a message the room cannot read; 1011 is a message
 // whose handling threw, which ends that socket alone and leaves the page free to reconnect.
 export const CLOSE_KICK = 4000;
 export const CLOSE_ERROR = 1011;
@@ -504,9 +510,10 @@ export const parseClientMessage = (text) => {
     if (msg.name === null) return { t: "body", name: null };
     return typeof msg.name === "string" && BODY_NAME.test(msg.name) ? { t: "body", name: msg.name } : null;
   }
+  if (msg.t === "here") return { t: "here" };
   if (msg.t === "hub") {
     if (typeof msg.on !== "boolean" || msg.roster !== undefined && (typeof msg.roster !== "string" || !/^[a-f0-9]{64}$/.test(msg.roster))) return null;
-    return { t: "hub", on: msg.on, ...(msg.props === true ? { props: true } : {}), ...(msg.roster !== undefined ? { roster: msg.roster } : {}) };
+    return { t: "hub", on: msg.on, ...(msg.props === true ? { props: true } : {}), ...(msg.crew === true ? { crew: true } : {}), ...(msg.roster !== undefined ? { roster: msg.roster } : {}) };
   }
   if (msg.t === "gallery-lift") {
     const { car, to, start } = msg;
@@ -637,6 +644,44 @@ export const takeToken = (bucket, rate, now, burst = rate) => {
   if (bucket.tokens < 1) return false;
   bucket.tokens -= 1;
   return true;
+};
+
+// A flood. Every kind of message has a rate of its own, and one over it is dropped; a socket sending far more than any
+// page does in all is closed, since each message still costs the object its time. A message costs one, and one more for
+// each FLOOD_BYTES of it (the crew host's frames are the only long ones). A page sends well under 100 a second at its
+// busiest, and FLOOD_BURST holds what a browser queued over a stalled connection. The account may connect to that object
+// again after FLOOD_WAIT_MS. One following a game signed out has nothing to say, and gets a tenth.
+export const FLOOD_HZ = 150;
+export const FLOOD_BURST = 1500;
+export const FLOOD_BYTES = 8192;
+export const FLOOD_WAIT_MS = 60000;
+const FLOODS_KEPT = 256;
+/** Whether this message takes `p` past what a page may send. `share`: the part of the allowance `p` has. */
+export const flooding = (p, message, now, share = 1) => {
+  const burst = FLOOD_BURST * share, b = p.flood || (p.flood = { tokens: burst, at: now });
+  b.tokens = Math.min(burst, b.tokens + Math.max(0, now - b.at) * FLOOD_HZ * share / 1000) - 1
+    - Math.floor((typeof message === "string" ? message.length : message.byteLength || 0) / FLOOD_BYTES);
+  b.at = now;
+  return b.tokens < 0;
+};
+/** Accounts put out for flooding and when each may come back, kept while the object is awake. */
+export const floodList = () => {
+  const until = new Map();
+  // Oldest first, so the ones whose wait is over are all at the front: forgotten at the next look, whoever it is for.
+  const forget = (now) => { for (const [id, at] of until) { if (at > now) return; until.delete(id); } };
+  return {
+    add(id, now) {
+      forget(now);
+      until.delete(id);
+      if (until.size >= FLOODS_KEPT) until.delete(until.keys().next().value);
+      until.set(id, now + FLOOD_WAIT_MS);
+    },
+    has(id, now) {
+      forget(now);
+      return until.has(id);
+    },
+    get size() { return until.size; }
+  };
 };
 
 /** The chat's last `keep` lines in a fixed ring: `push` is constant time, `list` copies them out oldest first. */

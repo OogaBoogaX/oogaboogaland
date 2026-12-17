@@ -95,13 +95,13 @@ Each Ooga is then handled according to its row:
 - **Gorillas.** Each working Ooga's gorilla is told the cave it goes ahead to, whenever that changes.
 
 While the world runs, a page never follows the room's crew host (`npc-sync.js`), since the world places its
-Oogas. While it is the host itself, it goes on sending the crew as the world moves it, so pages without the world
-see the same crew. The props still sync through the room's host (`prop-sync.js`).
+Oogas. The room sends it none of the host's crew frames. While it is the host itself, it sends the crew as the
+world moves it only while a page opened with `?islandworld=0` follows (`crew` in the room's `host`), so that page sees the same crew. The props still sync through the room's host (`prop-sync.js`).
 
 ### Left to do
 
-- **Retiring the host's Oogas.** A host page still sends its crew as the world moves it, for tabs opened before this
-  change. Once those are gone, `npc-sync.js` can stop carrying the Oogas.
+- **Retiring the host's Oogas.** Only `?islandworld=0` still uses them. Once that flag goes, `npc-sync.js` can stop
+  carrying the Oogas.
 
 ## Cost
 

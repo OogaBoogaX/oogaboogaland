@@ -506,3 +506,15 @@ test("the island's pile comes from bananapayserver: one short socket for its pil
   assert.equal(sockets.length, 2, "and again after them");
   assert.equal(bananasAt({ bananas: 10, at, eatPerHour: 60 }, at + 3600e3), 0, "never below none");
 });
+
+test("regression: a socket flooding an instance is put out and its account waits; the others play on", async () => {
+  const h = harness();
+  const a = (await h.join(1)).ws, b = (await h.join(2)).ws;
+  for (let i = 0; i <= protocol.FLOOD_BURST; i++) if (!a.closed) await h.send(a, { t: "nope" });
+  assert.deepEqual(a.sent.at(-1), { t: "kick", reason: "flood" });
+  assert.equal(a.closed.code, protocol.CLOSE_KICK);
+  assert.equal(b.closed, null);
+  assert.equal((await h.join(1)).res.status, 429);
+  h.clock.now += protocol.FLOOD_WAIT_MS;
+  assert.equal((await h.join(1)).res.status, 101);
+});

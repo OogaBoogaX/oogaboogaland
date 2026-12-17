@@ -184,8 +184,8 @@ test("catalog NPC hosting excludes legacy/mismatched pages and cosmetic updates 
   const roster = h.room.catalog.roster();
   h.send(legacy, { t: "hub", on: true, props: true });
   assert.equal(h.room.hostId, 0, "a pre-catalog tab cannot host");
-  h.send(second, { t: "hub", on: true, props: true, roster });
-  h.send(third, { t: "hub", on: true, props: true, roster });
+  h.send(second, { t: "hub", on: true, props: true, crew: true, roster });
+  h.send(third, { t: "hub", on: true, props: true, crew: true, roster });
   assert.equal(h.room.hostId, 2); assert.equal(h.room.followers, 1);
   const frame = new Uint32Array([3, 10, 0, 0]).buffer;
   h.room.webSocketMessage(second, frame);
@@ -202,11 +202,11 @@ test("catalog NPC hosting excludes legacy/mismatched pages and cosmetic updates 
   assert.equal(third.sent.length, count, "an old host cannot publish after a roster change");
   assert.equal(h.room.players.size, 3); assert.equal(second.closed, null, "presence and voice sockets remain connected");
   assert.equal(third.sent.findLast((msg) => msg.t === "catalog").catalog.generation, 4);
-  h.send(third, { t: "hub", on: true, props: true, roster: h.room.catalog.roster() });
+  h.send(third, { t: "hub", on: true, props: true, crew: true, roster: h.room.catalog.roster() });
   assert.equal(h.room.hostId, 3, "a matching report can join without toggling the hub off and on");
   const resume = h.room.players.get(3).resumeKey, resumed = (await h.join(3, "three", resume)).ws;
   assert.equal(h.room.hostId, 0, "a resumed connection must report its pinned roster again");
-  h.send(resumed, { t: "hub", on: true, props: true, roster: h.room.catalog.roster() });
+  h.send(resumed, { t: "hub", on: true, props: true, crew: true, roster: h.room.catalog.roster() });
   assert.equal(h.room.hostId, 3);
   await h.wake();
   assert.equal(h.room.hostId, 3, "a hibernation wake keeps the validated socket report");

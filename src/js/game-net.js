@@ -78,6 +78,8 @@
       } else if (msg.t === "r") {
         if (onRelay && Number.isSafeInteger(msg.id) && msg.m && typeof msg.m === "object") onRelay(msg.id, msg.m);
       } else if (msg.t === "kick") {
+        // Put out for sending too much: back in a while, as after any lost socket, which the server may refuse till then.
+        if (msg.reason === "flood") { teardown("connecting"); schedule(); return; }
         link.refused = typeof msg.reason === "string" ? msg.reason : "closed";
         stopped = true;
         teardown("refused");

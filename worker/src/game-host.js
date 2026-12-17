@@ -38,7 +38,7 @@
 // handed back (`ran(job, result, now)`) and the game saved before the next. One that fails is run again, at the next message
 // or RETRY_MS on; an account's record of work left undone is offered back to the game by the alarm (`owes`).
 import { DurableObject } from "cloudflare:workers";
-import { CLOSE_KICK, CLOSE_PROTOCOL, pokerSuites, pokerSlotFloor, inspectReporter, playerFromHeaders, takeToken } from "./protocol.js";
+import { CLOSE_KICK, CLOSE_PROTOCOL, pokerSuites, pokerSlotFloor, inspectReporter, playerFromHeaders, flooding, floodList, takeToken } from "./protocol.js";
 import { kindOf } from "./games.js";
 import { mayHost } from "./poker-hosting.js";
 import "../../src/js/game-wire.js";
@@ -54,6 +54,7 @@ export class GameHost extends DurableObject {
     this.tickDue = 0;
     // Account id → { ws, id, login, display, debug, buckets }.
     this.sockets = new Map();
+    this.floods = floodList();
     this.kind = null;
     // A private suite's session (poker-suites.js), whole only while its private game keeps it here: an unlocked suite's
     // is the aquarium Room's, and this holds only what that Room was last told. `due`: what it is still to hear ("open" who
@@ -216,6 +217,8 @@ export class GameHost extends DurableObject {
     const who = playerFromHeaders(request.headers), name = request.headers.get("x-game-name") || "";
     const watching = !who && request.headers.get("x-game-watcher") === "1";
     if (who ? !who.contributor : !watching) return new Response("Contributors with an Ooga only", { status: 403 });
+    // Put out for flooding (protocol.js): back once it has waited.
+    if (who && this.floods.has(who.id, Date.now())) return new Response("Too many messages", { status: 429 });
     if (!this.bind(name)) return new Response("No such game", { status: 404 });
     if (watching && !this.kind.watchers) return new Response("Sign in first", { status: 403 });
     if(this.suite && (!who || this.suite.locked && !pokerSuites.insideSuite(this.suite,who.id)))return new Response("Private suite",{status:403});
@@ -280,6 +283,11 @@ export class GameHost extends DurableObject {
     const p = this.byWs(ws);
     if (!p) return;
     this.inspect.count("in");
+    if (flooding(p, message, Date.now(), p.watcher ? 0.1 : 1)) {
+      if (!p.watcher) this.floods.add(p.id, Date.now());
+      this.evict(p, "flood");
+      return;
+    }
     if (typeof message !== "string" || message.length > this.kind.limits.chars) { this.close(p, "unreadable message"); return; }
     let raw;
     try { raw = JSON.parse(message); } catch { this.close(p, "unreadable message"); return; }

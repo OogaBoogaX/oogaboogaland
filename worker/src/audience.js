@@ -25,6 +25,7 @@ import { decideCapability } from "./chat-capability.js";
 import { contributorForEnv } from "./contributor-access.js";
 import { oogatron, readContributorSnapshot } from "./contributor-policy.js";
 import { bridgeFeatures } from "./chat-bridge-protocol.js";
+import { flooding, floodList } from "./protocol.js";
 import { COPY_REVISION, freeCopySeat, SEAT_REVISION } from "./cloud-seats.js";
 import "../../src/js/equipment-wardrobe.js";
 import "../../src/js/emoji-data.js";
@@ -181,6 +182,7 @@ export class Audience extends DurableObject {
     this.sockets = new Map();
     this.replies = new Map();
     this.buckets = new Map();
+    this.floods = floodList();
     // When each connection last sent a frame (pings the runtime answers are read from it, `heardOf`); memory only.
     this.heard = new Map();
     this.watching = new Set();
@@ -742,9 +744,11 @@ export class Audience extends DurableObject {
     if (!who) { this.inspect.count("refusePrincipal"); return new Response("Forbidden", { status: 403 }); }
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
-    // A chat that has ended, or someone its hosts removed, gets a socket that says so and closes.
+    // A chat that has ended, or someone its hosts removed or who was put out for flooding and has not waited, gets a
+    // socket that says so and closes.
     const shut = !this.chat && url.searchParams.get("chat") ? [CLOSE.ended, "ended"] : this.roles && this.roles.ended ? [CLOSE.ended, "ended"]
-      : this.roles && this.roles.isRemoved(who.id) ? [CLOSE.removed, "removed"] : null;
+      : this.roles && this.roles.isRemoved(who.id) ? [CLOSE.removed, "removed"]
+      : this.floods.has(who.id, Date.now()) ? [CLOSE.full, "flood"] : null;
     if (shut) { server.accept(); server.close(shut[0], shut[1]); return new Response(null, { status: 101, webSocket: client }); }
     const connId = crypto.randomUUID();
     this.ctx.acceptWebSocket(server, [connId, who.id]);
@@ -795,15 +799,17 @@ export class Audience extends DurableObject {
     const a = ws.deserializeAttachment();
     const c = a && a.conn && this.model.conns.get(a.conn.connId);
     if (!c || this.sockets.get(c.connId) !== ws) return;
-    this.heard.set(c.connId, Date.now());
+    const now = Date.now();
+    this.heard.set(c.connId, now);
+    let bucket = this.buckets.get(c.connId);
+    if (!bucket) this.buckets.set(c.connId, bucket = { tokens: MSG_BURST, at: now });
+    // Whatever it sent, read or not: one that keeps on far past its allowance is put out, and waits (protocol.js).
+    if (flooding(bucket, message, now, 0.2)) { this.floods.add(c.id, now); this.close(c.connId, CLOSE.full, "flood"); return; }
     if (typeof message !== "string" || message.length > FRAME_MAX) { this.close(c.connId, CLOSE.bad, "unreadable"); return; }
     let msg;
     try { msg = JSON.parse(message); } catch { this.close(c.connId, CLOSE.bad, "unreadable"); return; }
     if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return;
-    const now = Date.now();
     if (c.authUntil <= now) { this.close(c.connId, CLOSE.auth, "auth_required"); return; }
-    let bucket = this.buckets.get(c.connId);
-    if (!bucket) this.buckets.set(c.connId, bucket = { tokens: MSG_BURST, at: now });
     this.inspect.tick();
     if (!take(bucket, now)) { this.inspect.count("rateLimited"); if (msg.requestId !== undefined) this.result(c.connId, msg.requestId, { ok: false, code: "rate_limited", retryable: true }); return; }
     if (msg.type === "join") return this.onJoin(c, msg);

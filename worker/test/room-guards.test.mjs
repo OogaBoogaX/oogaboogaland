@@ -67,7 +67,7 @@ const host = ({ stored: seed = {}, unreadable = [], failReads = {}, unwritable =
   };
   const counters = () => reports.reduce((sum, r) => { for (const [k, n] of Object.entries(r.counters)) sum[k] = (sum[k] || 0) + n; return sum; }, {});
   const events = () => reports.flatMap((r) => r.events);
-  return { room, join, stored, deleted, reads, logged, counters, events, restored: () => blocked, advance: (ms) => { now += ms; } };
+  return { room, join, stored, deleted, reads, logged, counters, events, restored: () => blocked, now: () => now, advance: (ms) => { now += ms; } };
 };
 
 test("a handler that throws closes only the socket that sent it, counts it and logs it once", async () => {
@@ -318,4 +318,61 @@ test("the loose props' frames go from the host alone to the pages that read them
   r.webSocketMessage(a, frame());
   assert.equal(binary(b).length, heard);
   assert.equal(r.players.get(1).props, false, "and it no longer reads them");
+});
+
+test("regression: a socket sending far more than any page is put out, its account waits, and the others stay", async () => {
+  const h = host(), r = h.room();
+  await h.restored();
+  const a = await h.join(r, 1, "a"), b = await h.join(r, 2, "b");
+  // Ten seconds of a busy page, a pose and a prop frame's worth at a time, is nothing like a flood.
+  for (let i = 0; i < 1000; i++) { h.advance(10); r.webSocketMessage(a, "{}"); }
+  assert.equal(a.closed, null);
+  for (let i = 0; i <= protocol.FLOOD_BURST; i++) if (!a.closed) r.webSocketMessage(a, "{}");
+  assert.equal(a.closed.code, protocol.CLOSE_KICK);
+  assert.deepEqual(a.sent.at(-1), { t: "kick", reason: "flood" });
+  assert.ok(!r.players.has(1) && r.players.has(2));
+  assert.equal(b.closed, null);
+  assert.equal(await h.join(r, 1, "a"), undefined, "refused while it waits");
+  h.advance(protocol.FLOOD_WAIT_MS);
+  assert.ok(await h.join(r, 1, "a"), "and back after");
+  // Long frames spend it faster.
+  for (let i = 0; i < 70; i++) if (!b.closed) r.webSocketMessage(b, new ArrayBuffer(188416));
+  assert.equal(b.closed?.code, protocol.CLOSE_KICK);
+});
+
+test("rule: an account put out for flooding is forgotten once its minute is up, whoever connects next", () => {
+  const floods = protocol.floodList();
+  floods.add(1, 0); floods.add(2, 1000);
+  assert.ok(floods.has(1, protocol.FLOOD_WAIT_MS - 1) && floods.has(2, protocol.FLOOD_WAIT_MS));
+  assert.equal(floods.size, 1, "the first went as the second was asked about");
+  assert.ok(!floods.has(3, protocol.FLOOD_WAIT_MS + 1000) && floods.size === 0);
+});
+
+test("regression: pings alone never hold a place; `here` does, through a wake too", async () => {
+  const h = host(), r = h.room();
+  await h.restored();
+  const a = await h.join(r, 1, "a"), b = await h.join(r, 2, "b");
+  r.heardAt = () => h.now();
+  h.advance(protocol.IDLE_MS - 1000);
+  r.webSocketMessage(b, '{"t":"here"}');
+  h.advance(2000);
+  assert.ok(h.now() - b.store.hereAt < 60000, "kept with the socket");
+  await r.alarm();
+  assert.deepEqual(a.sent.at(-1), { t: "kick", reason: "stale" });
+  assert.ok(!r.players.has(1) && r.players.has(2));
+});
+
+test("rule: a host's crew frames reach only the pages that asked for its crew", async () => {
+  const h = host(), r = h.room();
+  await h.restored();
+  const pages = [await h.join(r, 1, "a"), await h.join(r, 2, "b")];
+  const hub = (i, crew) => r.webSocketMessage(pages[i], JSON.stringify({ t: "hub", on: true, props: true, ...(crew ? { crew } : {}) }));
+  const got = (i) => pages[i].sent.filter((m) => m instanceof ArrayBuffer).length;
+  hub(0); hub(1);
+  r.webSocketMessage(pages[0], new ArrayBuffer(1000));
+  assert.deepEqual([r.hostId, r.followers, r.crewFollowers, got(1)], [1, 1, 0, 0]);
+  assert.equal(r.lastNpc, null, "and none is kept for one who arrives");
+  hub(1, true);
+  r.webSocketMessage(pages[0], new ArrayBuffer(1000));
+  assert.deepEqual([r.crewFollowers, got(1)], [1, 1]);
 });

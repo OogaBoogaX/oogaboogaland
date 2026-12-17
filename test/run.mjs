@@ -32448,7 +32448,7 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
   const animation = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, H = BL.scenes.hub.debug, a = B.cavemen.get("portlandhodl"), e = B.clankers.list.find(entry => entry.owner === a);
     ${DRIVEN_OF}
-    const net = BL.net, st = net.state, saved = { room: st.room, hostId: st.hostId, selfId: st.selfId, followers: st.followers };
+    const net = BL.net, st = net.state, saved = { room: st.room, hostId: st.hostId, selfId: st.selfId, followers: st.followers, crewFollowers: st.crewFollowers };
     const send = net.sendNpc, override = a.override, out = {}; let sent = 0, current = true;
     const view = (p) => { P.navigate({ position: { x: p.x, y: p.y + 3, z: p.z + 4 }, target: p, yaw: 0, pitch: 0.2, dist: 5 }); B.advance(0.2, 1 / 60); };
     const far = () => view({ x: 500, y: 300, z: 500 });
@@ -32484,7 +32484,7 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
         }
         return true;
       };
-      Object.assign(st, { room: "live", hostId: 71, selfId: 71, followers: 1 }); far(); out.host = sample();
+      Object.assign(st, { room: "live", hostId: 71, selfId: 71, followers: 1, crewFollowers: 1 }); far(); out.host = sample();
       out.network = sent >= 3 && current && B.npcSync.role === "host";
       Object.assign(st, saved); B.advance(1 / 60, 1 / 60);
       // The controlled actor is the driven body (a separate one in the hub), whose own poses must stay full rate far off.
@@ -60517,7 +60517,7 @@ const npcActivityRefreshProof = (BL) => {
     for (const [host, local] of [["working", "chilling"], ["chilling", "working"], ["sleeping", "working"], ["working", "sleeping"], ["working", "away"]]) {
       for (const settle of [false, true]) {
         stamp("away"); crew.refreshStates(); stamp(host); crew.refreshStates(true);
-        BL.net = { state: { room: "live", hostId: "host", selfId: "host", followers: 1, npcVersion: 1 },
+        BL.net = { state: { room: "live", hostId: "host", selfId: "host", followers: 1, crewFollowers: 1, npcVersion: 1 },
           sendNpc(bytes) { this.npcFrame = bytes.slice().buffer; } };
         sync = BL.npcSync.create({ crew, fx: {}, onPlan: noop, onHit: noop, onModelChange: noop });
         sync.update(0.3); BL.net.state.selfId = "follower"; sync.update(0.3);
@@ -64524,7 +64524,7 @@ const unitChecks = async () => {
       const savedNet = BL.net, savedSites = crew.workSites;
       let sync, sharedGear = false;
       try {
-        BL.net = { state: { room: "live", hostId: "host", selfId: "host", followers: 1, npcVersion: 1 }, sendNpc(bytes) { this.npcFrame = bytes.slice().buffer; } };
+        BL.net = { state: { room: "live", hostId: "host", selfId: "host", followers: 1, crewFollowers: 1, npcVersion: 1 }, sendNpc(bytes) { this.npcFrame = bytes.slice().buffer; } };
         sync = BL.npcSync.create({ crew, fx: {}, onPlan: noop, onHit: noop, onModelChange: noop });
         sync.update(0.3);
         BL.net.state.selfId = "follower";

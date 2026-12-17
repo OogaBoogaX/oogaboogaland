@@ -40,7 +40,7 @@ import {
   WALLET_CAP, WALLET_HZ, WALLET_BURST,
   PM_FEATURE, PM_HZ, PM_BURST, PM_INVITE_HZ, PM_INVITE_BURST, PM_CONTROL_HZ, PM_CONTROL_BURST, PM_INVITES, PM_BLOCKS, PM_ACCOUNT_KEEP,
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
-  chatLog, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
+  chatLog, flooding, floodList, IDLE_MS, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
   BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, roomCatalog, equipmentRoom, sessionGone, cleanupPass,
   copyRoom, COPY_FEATURE, TRAVEL_FEATURE,
 } from "./protocol.js";
@@ -122,6 +122,8 @@ export class Room extends DurableObject {
     this.hostId = 0;
     this.followers = 0;
     this.lastNpc = null;
+    this.crewFollowers = 0;
+    this.floods = floodList();
     this.catalogRevision = null;
     this.catalogGeneration = 0;
     this.catalogRoster = null;
@@ -293,13 +295,14 @@ export class Room extends DurableObject {
     this.restoreDoor();
     this.hostId = electHost(this.players.values(), 0, (p) => this.npcEligible(p));
     this.followers = npcFollowers(this.players.values(), this.hostId, (p) => this.npcEligible(p));
+    this.crewFollowers = npcFollowers(this.players.values(), this.hostId, (p) => this.npcEligible(p) && p.crew);
     this.inspect.woke(this.players.size);
     if(this.aquarium)this.scheduleSlotPull();
   }
 
   record(ws, a) {
     if (this.env?.EQUIPMENT_ENABLED === "1") a = { ...a, equipment: equipmentRoom.saved(this, a.equipment, a.login, a.id), equipmentReady: !!a.equipment };
-    return { ws, voice: { pub: null, sub: null, track: null, gen: 0, mids: {}, pubMid: null }, muted: false, hand: false, handTone: 0, handEmoji: "", hp: 100, ko: false, g: null, gx: null, j: 0, w: 0, v: null, va: 0, sent: null, zone: this.aquarium ? "emberden-aquarium" : OUTSIDE, pokerVoice: null, pokerNear: null, inHub: false, visible: true, joinedAt: Date.now(), door: null, passes: [], roomLock: null, blendTo: null, blendK: 0, pm: { inv: [], open: 0, blocked: [] }, savedAt: 0, posePending: false, ...a, bucket: { tokens: MOVE_HZ, at: Date.now() }, npcBucket: { tokens: NPC_HZ, at: Date.now() }, hpBucket: { tokens: HP_HZ, at: Date.now() }, blendBucket: { tokens: BLEND_HZ, at: Date.now() }, doorBucket: { tokens: DOOR_BURST, at: Date.now() }, chatBucket: this.chatBucketFor(a.id, Date.now()), seenAt: a.joinedAt || Date.now() };
+    return { ws, voice: { pub: null, sub: null, track: null, gen: 0, mids: {}, pubMid: null }, muted: false, hand: false, handTone: 0, handEmoji: "", hp: 100, ko: false, g: null, gx: null, j: 0, w: 0, v: null, va: 0, sent: null, zone: this.aquarium ? "emberden-aquarium" : OUTSIDE, pokerVoice: null, pokerNear: null, inHub: false, visible: true, joinedAt: Date.now(), door: null, passes: [], roomLock: null, blendTo: null, blendK: 0, pm: { inv: [], open: 0, blocked: [] }, savedAt: 0, posePending: false, hereAt: Date.now(), ...a, bucket: { tokens: MOVE_HZ, at: Date.now() }, npcBucket: { tokens: NPC_HZ, at: Date.now() }, hpBucket: { tokens: HP_HZ, at: Date.now() }, blendBucket: { tokens: BLEND_HZ, at: Date.now() }, doorBucket: { tokens: DOOR_BURST, at: Date.now() }, chatBucket: this.chatBucketFor(a.id, Date.now()), seenAt: a.joinedAt || Date.now() };
   }
 
   // Read once, then restore that snapshot. Only a value rejected by explicit validation is deleted; a failed write or an
@@ -357,7 +360,7 @@ export class Room extends DurableObject {
 
   attachment(p) {
     const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null } : {};
-    return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
+    return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
   }
 
   playerStatus(p) {
@@ -1203,6 +1206,8 @@ export class Room extends DurableObject {
   }
 
   async acceptPlayer(request, who) {
+    // Put out for flooding (protocol.js): back once it has waited.
+    if (this.floods.has(who.id, Date.now())) return new Response("Too many messages", { status: 429 });
     if (this.aquarium && this.env.ROOM) await this.refreshCommons();
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
@@ -1300,7 +1305,7 @@ export class Room extends DurableObject {
     const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.catalog.enabled ? ["character-catalog-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : [])];
     // A copy offers exactly these; a check pins them, so an island feature never reaches a copy by default.
     const copied = this.copy && [...callFeatures(this.env), REACT_FEATURE, HAND_EMOJI_FEATURE, DANCE_FEATURE, ...copyRoom.cloudFeatures(this), ...shared, COPY_FEATURE];
-    this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, locks: this.lockedRooms(),
+    this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
       ...(this.aquarium ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
         : copied ? { features: copied } : { features: [PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...(copyRoom.copies(this.env) ? [TRAVEL_FEATURE] : []), ...shared] }),
       // The account speaks from Ooga Chat on another device: this page's own voice waits for the visitor's word.
@@ -1378,7 +1383,7 @@ export class Room extends DurableObject {
     if (this.env.EQUIPMENT_ENABLED === "1") p.equipmentSession = who.equipmentSession;
     p.connectionToken = this.connectionToken();
     p.resumeKey = crypto.randomUUID();
-    p.seenAt = Date.now();
+    p.seenAt = p.hereAt = Date.now();
     // Its voice list is sent again whatever it was; its outdoor grants went with the hold, and it asks again as a new
     // connection does.
     p.sent = null;
@@ -1460,16 +1465,26 @@ export class Room extends DurableObject {
     try { ws.close(CLOSE_ERROR, "server error"); } catch { /* already closed */ }
   }
 
+  // A socket sending far more than a page does (protocol.js `flooding`) is put out, and its account waits to come back.
+  flooded(p, message) {
+    const now = Date.now();
+    if (!flooding(p, message, now)) return false;
+    this.floods.add(p.id, now);
+    this.evict(p, "flood");
+    return true;
+  }
+
   handleMessage(ws, message) {
     const p = this.byWs(ws);
     if (!p) {
       const a = ws.deserializeAttachment();
-      if (a && a.community) { this.countLoad(LOAD_CHAT, true); return commonsRoom.message(this, ws, parseClientMessage(typeof message === "string" ? message : ""), Date.now()); }
+      if (a && a.community) { this.countLoad(LOAD_CHAT, true); return commonsRoom.message(this, ws, parseClientMessage(typeof message === "string" ? message : ""), Date.now(), message); }
       return;
     }
     this.countLoad(pokerSuites.zoneOf(p), true);
     this.inspect.count("in");
     this.inspect.count("inBytes", typeof message === "string" ? message.length : message.byteLength);
+    if (this.flooded(p, message)) return;
     if (this.catalog.enabled && this.catalogRoster !== this.catalog.roster()) this.catalogChanged();
     const cast = this.catalog.current();
     if (cast && !ownedBody(cast, p.login, p.contributor, p.id)) { this.evict(p, "revoked"); return; }
@@ -1488,8 +1503,10 @@ export class Room extends DurableObject {
       ws.close(CLOSE_PROTOCOL, "unreadable message");
       return;
     }
-    p.seenAt = Date.now();
+    p.seenAt = p.hereAt = Date.now();
     if (!msg) return;
+    // Kept now, so a room that sleeps until its next sweep still knows it.
+    if (msg.t === "here") { ws.serializeAttachment(this.attachment(p)); return; }
     // Crossing sea level requires a new socket. A zone message cannot move a player between objects.
     if (this.aquarium && !AQUARIUM_MESSAGES.has(msg.t)) return;
     if (msg.t === "zone" && /^emberden-(?:aquarium|p[1-6])$/.test(msg.name)) return;
@@ -1571,15 +1588,17 @@ export class Room extends DurableObject {
       this.send(host.ws, JSON.stringify({ t: "prop", k: msg.k, a: msg.a }));
       return;
     } else if (msg.t === "hub") {
+      const crew = msg.on && msg.crew === true, sameCrew = crew === !!p.crew;
       p.props = msg.on && msg.props === true;
+      p.crew = crew;
       const roster = msg.on ? msg.roster || null : null;
-      if (msg.on === p.inHub && roster === p.catalogRoster) return;
+      if (msg.on === p.inHub && sameCrew && roster === p.catalogRoster) return;
       p.catalogRoster = roster;
       p.inHub = msg.on;
       tessQueue.presence(this, p);
       this.electHost();
       // A page arriving on the island catches up with the NPCs at once rather than at the next frame.
-      if (this.npcEligible(p) && p.id !== this.hostId && this.lastNpc && this.send(p.ws, this.lastNpc)) { this.inspect.count("npcOut"); this.inspect.count("npcBytes", this.lastNpc.byteLength); }
+      if (this.npcEligible(p) && p.crew && p.id !== this.hostId && this.lastNpc && this.send(p.ws, this.lastNpc)) { this.inspect.count("npcOut"); this.inspect.count("npcBytes", this.lastNpc.byteLength); }
     } else if (msg.t === "visible") {
       // A page hidden in a Block Frenzy match hands its hosting on; shown again, it comes back a guest (block.js).
       if (msg.on === p.visible) return;
@@ -2429,13 +2448,14 @@ export class Room extends DurableObject {
     const here = [...this.players.values()];
     const eligible = (p) => this.npcEligible(p);
     const id = electHost(here, this.hostId, eligible);
-    const followers = npcFollowers(here, id, eligible);
-    if (id === this.hostId && followers === this.followers) return;
+    const followers = npcFollowers(here, id, eligible), crew = npcFollowers(here, id, (p) => eligible(p) && p.crew);
+    if (id === this.hostId && followers === this.followers && crew === this.crewFollowers) return;
     if (this.inspect.on && id !== this.hostId) this.inspect.event("host", null, { login: id ? this.players.get(id).login : "", followers });
     if (id !== this.hostId) this.lastNpc = null;
     this.hostId = id;
     this.followers = followers;
-    this.broadcast({ t: "host", id, followers });
+    this.crewFollowers = crew;
+    this.broadcast({ t: "host", id, followers, crew });
   }
 
   // The host's frame of the island's loose props that move (src/js/prop-sync.js): taken only from the current host,
@@ -2450,9 +2470,10 @@ export class Room extends DurableObject {
   }
 
   // A binary frame is the NPC host's poses: taken only from the current host, capped in size and rate,
-  // and relayed unchanged to every other page showing the island.
+  // and relayed unchanged to the pages that asked for its crew (`hub`'s `crew`): the others follow the server's island
+  // world, or their own, so no visitor's page has a say in what they see the Oogas do.
   npcFrame(p, data) {
-    if (p.id !== this.hostId || !this.npcEligible(p)) return;
+    if (p.id !== this.hostId || !this.crewFollowers || !this.npcEligible(p)) return;
     if (!(data instanceof ArrayBuffer) || data.byteLength > NPC_FRAME_MAX) return;
     if (!takeToken(p.npcBucket, NPC_HZ, Date.now())) return;
     p.seenAt = Date.now();
@@ -2460,7 +2481,7 @@ export class Room extends DurableObject {
     // The largest outbound stream at a full room, so its frames and bytes are also counted on their own.
     this.inspect.count("npc");
     let relayed = 0;
-    for (const q of this.players.values()) if (q !== p && this.npcEligible(q) && this.send(q.ws, data)) relayed++;
+    for (const q of this.players.values()) if (q !== p && q.crew && this.npcEligible(q) && this.send(q.ws, data)) relayed++;
     this.inspect.count("npcOut", relayed);
     this.inspect.count("npcBytes", relayed * data.byteLength);
   }
@@ -3360,7 +3381,9 @@ export class Room extends DurableObject {
           if (player !== undefined && (!player || player.banned_at)) { this.evict(p, "revoked"); continue; }
         }
         // A held player has no socket to go stale: its hold ends it.
-        if (!p.held && now - this.heardAt(p) > STALE_MS) this.evict(p, "stale");
+        if (p.held) continue;
+        // Silent, or only ever pinging (protocol.js IDLE_MS). A page reconnects after either.
+        if (now - this.heardAt(p) > STALE_MS || now - p.hereAt > IDLE_MS) this.evict(p, "stale");
       }
       await commonsRoom.sweep(this, now, (login, id) => !cast || !!ownedBody(cast, login, true, id), STALE_MS);
       // A copy asks its chat who may still walk it; the island lets kept seats go past their time.

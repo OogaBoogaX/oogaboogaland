@@ -3,10 +3,10 @@
   "main": "worker/src/index.js",
   "compatibility_date": "2026-10-02",
   "account_id": "1e5c1e8f7c343bf6cabced151b1ae2c6",
-  "workers_dev": true,
+  "workers_dev": false,
   "preview_urls": false,
   // oogabooga.land is the site. www is a proxied DNS record that a Redirect Rule in the zone sends to the
-  // apex, so it never reaches the Worker. Sign-in works only on SITE_ORIGIN; workers.dev serves the page signed out.
+  // apex, so it never reaches the Worker. No workers.dev copy: that address would pass by the zone's firewall and rate rules.
   "routes": [{ "pattern": "oogabooga.land", "custom_domain": true }],
   // Invocation logs off: they would keep every request's URL, a sign-in callback's GitHub code and state among them. The
   // Worker's own console lines stay in Workers Logs; request counts, errors and CPU stay in the Worker's metrics.

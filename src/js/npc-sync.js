@@ -16,7 +16,8 @@
 // page's gorillas react to the host's crew. A host from before the jetpack's burn rode the record still sends
 // its sparks as events, which a follower replays.
 // Pages built from a different cast, work-site order (signature) or format hold their NPCs without running another simulation.
-// Cost: the host sends only while the room reports followers (`net.state.followers`), and a frame whose
+// Cost: the host sends only while the room reports pages that follow its crew (`net.state.crewFollowers`, those opened
+// with `?islandworld=0`: the rest follow island-world.js and are sent none of this), and a frame whose
 // records match the last one sent, with no events, waits up to KEEP_S before it goes again.
 // One sync per hub visit: `create` after the crew, `update` after crew.update each frame, `dispose` in leave.
 //
@@ -589,7 +590,7 @@
       const st = net.state;
       if (role === "host") {
         // Nobody follows: nothing to send, and nothing saved up for later.
-        if (!st.followers) {
+        if (!st.crewFollowers) {
           sendIn = 0;
           sentFloats = -1;
           resetEvents();

@@ -3497,7 +3497,7 @@
   const animationInterval = (actor) => {
     const net = BL.net.state;
     if (gameMode || actor.controlled || actor.remoteControlled || actor === crew?.player
-      || net.room === "live" && net.hostId === net.selfId && net.followers > 0) return 0;
+      || net.room === "live" && net.hostId === net.selfId && net.crewFollowers > 0) return 0;
     const p = actor.root.position, eye = camera.position, target = camera.target;
     let distance2 = Math.min((p.x - eye.x) ** 2 + (p.y - eye.y) ** 2 + (p.z - eye.z) ** 2,
       (p.x - target.x) ** 2 + (p.y - target.y) ** 2 + (p.z - target.z) ** 2);
@@ -12050,7 +12050,7 @@
     unsubscribeMempool = mempool.subscribe(onMempool);
     oogatronUnsub = oogatronLive.subscribe(onOogatron);
     if (repoIsland) repoIsland.start();
-    BL.net.setHub(true);
+    BL.net.setHub(true, !BL.islandWorld.enabled());
     crew.refreshStates(true);
     restoreCloudYard(ctx);
     const handsBack = ctx.from === "dsb" || ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" || ctx.from === "lab" || ctx.from === "cleanroom" || ctx.from === "timechain" || !!world.arcadeYard;
@@ -12932,7 +12932,7 @@
       if (hammock && !gameMode && cave === pilot.player && hammock.crosses(from.x, from.y, from.z, to.x, to.y, to.z)) hammock.hit(from.x, from.z, to.x, to.z);
     };
     listenHammockShots();
-    BL.net.setHub(true);
+    BL.net.setHub(true, !BL.islandWorld.enabled());
     for (const cave of crew.list) crew.setJetpackOwnership(cave, true, hubModels.jetpack(), hubModels.jetFlame());
     mirrorCave.body = BL.mirrorBody.create(mirrorCave.node, new Map());
     pile.core.geometry.cameraFeedKeep = true;

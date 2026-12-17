@@ -191,7 +191,7 @@ test("the room counts every message it sends, NPC frames on counters of their ow
   const a = await join(1, "a"), b = await join(2, "b");
   const send = (ws, msg) => room.webSocketMessage(ws, JSON.stringify(msg));
   send(a, { t: "body", name: "a" }); send(b, { t: "body", name: "b" });
-  send(a, { t: "hub", on: true }); send(b, { t: "hub", on: true });
+  send(a, { t: "hub", on: true, crew: true }); send(b, { t: "hub", on: true, crew: true });
   const host = room.hostId === 1 ? a : b, follower = host === a ? b : a;
   // An NPC frame relayed, a reaction and a shot to the zone, a hockey table told to the hall, and a chat line.
   room.webSocketMessage(host, new ArrayBuffer(1000));
