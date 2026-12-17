@@ -229,8 +229,7 @@
   const HEAD_PALETTE = ["#d99a74", "#1b1816", "#0e0c0b", "#2b2522", ORANGE, "#3f3732", "#857c72", "#c9c3b9", "#b9b2a7"];
   const [SKIN, HAIR, HAIR_DARK, PLAIT, TIE, BEARD_DARK, BEARD_MID, BEARD, BEARD_SHADE] = HEAD_PALETTE.map((_, i) => i);
   BL.characters.add({
-    handle: "Bitcoin-Bill",
-    github: "Bitclank-Bill",
+    handle: "Bitclank-Bill",
     display: "Bitclank-Bill",
     joined: 1792943472,
     lastCommit: 1792943472,

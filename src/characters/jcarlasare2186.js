@@ -158,8 +158,7 @@
   };
   const { createNode, addChild } = BL.scene;
   BL.characters.add({
-    handle: "joecarlasare",
-    github: "jcarlasare2186",
+    handle: "jcarlasare2186",
     display: "Joe Carlasare",
     joined: 1796141611,
     lastCommit: 1796141611,

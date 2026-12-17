@@ -2,9 +2,8 @@
   "use strict";
   const BL = window.BL;
   BL.characters.add({
-    handle: "NickDaGreek",
+    handle: "nickdagreek1",
     display: "NickDaGreek",
-    github: "nickdagreek1",
     joined: 1791435201,
     lastCommit: 1791435201,
     look: {

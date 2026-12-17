@@ -31,8 +31,7 @@
     }
   };
   BL.characters.add({
-    handle: "itsLiran",
-    github: "LiranCohen",
+    handle: "LiranCohen",
     display: "Liran",
     joined: 1792641623,
     lastCommit: 1792641623,

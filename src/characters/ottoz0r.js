@@ -29,9 +29,8 @@
     lathe({ profile: [[0, -0.0165 * h], [0.008 * h, -0.0165 * h], [0.008 * h, 0.0165 * h], [0, 0.0165 * h]], segments: 6, color: "#f7931a" })
   ), Math.PI / 2);
   BL.characters.add({
-    handle: "bc1gui",
+    handle: "ottoz0r",
     display: "ottoz0r",
-    github: "ottoz0r",
     joined: 1788800918,
     lastCommit: 1788190400,
     look: { portrait: { min: [-3, -2, -1], max: [7, 13, 8] }, skater: true, hairless: true, noBrow: true, face: "smirk", skin: "#f2a33c", hair: "#e4561f", fur: "#8f4f17" },
