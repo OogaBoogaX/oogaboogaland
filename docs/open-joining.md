@@ -4,7 +4,7 @@ Anyone with a GitHub account can play: they sign in and have an Ooga at once, wi
 wait. A custom look comes from a repository of their own ([character-repos.md](character-repos.md)), with no pull
 request either. This page is the design, its limits, and how it is turned on.
 
-Status: built behind `OPEN_JOINING` (Wrangler config), `"1"` on staging and `"0"` in production. The island holds 32
+Status: on behind `OPEN_JOINING` (Wrangler config), `"1"` on staging and in production since 2026-12-17. The island holds 32
 players at once for now ([A full island](#a-full-island)).
 
 ## Who is who

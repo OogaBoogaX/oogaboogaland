@@ -19,9 +19,10 @@ Making an Ooga lets you play. To be listed as a contributor too, see
 Build the character and pet together in `src/characters/<handle>.js` in a local copy of
 [OogaBoogaX/oogaboogaland](https://github.com/OogaBoogaX/oogaboogaland).
 The player keeps the finished design in their public `<login>/ooga-characters`
-repository. Only a small joining file goes to the island (section 8). After
-it merges and the site deploys, the player can sign in. Later changes go
-straight to their repository (section 10).
+repository. While joining is open (check it in section 1) nothing goes to the island: the
+player signs in with GitHub and the island wears the Ooga from their repository. Otherwise a
+small joining file goes to the island (section 8), and the player signs in once it merges and
+the site deploys. Later changes go straight to their repository (section 10).
 
 Read the [build rules](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/AGENTS.md)
 under **A contributor**, the [contribution rules](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/CONTRIBUTING.md),
@@ -78,8 +79,24 @@ gh api user --jq .login
 ```
 
 That answer is the handle. Use it, never a login typed in the chat, and show it to them to
-check it is the account they mean: the intake takes the PR's author as the character's
-owner, and refuses a file named for anyone else.
+check it is the account they mean: the island takes the signed-in account (or the PR's
+author) as the character's owner, and refuses a file named for anyone else.
+
+**Is joining open?** Ask the live island before you build anything:
+
+```bash
+curl -s https://oogabooga.land/api/me
+```
+
+With `"openJoining":true` in the answer the player joins by signing in, with no joining PR,
+and a newcomer's file has three rules from the start (a player already in the island's cast
+keeps their own name and the cast's limits):
+
+- The handle, and the file's name, is their login **in lower case**: `Brand-New` builds
+  `src/characters/brand-new.js` with `handle: "brand-new"`. The island refuses any other
+  spelling, even where local checks pass it.
+- No `display`: they set the name shown above them on the island.
+- At most 40,000 vertices and 30,000 faces drawn, and 1 MiB baked (`characterBaked.JOIN_LIMITS`).
 
 **The tools.** Check Git, Node 22 or newer and Chrome for the preview pictures.
 Install what's missing with their OK (Node from [nodejs.org](https://nodejs.org),
@@ -89,8 +106,10 @@ or `brew install node`). There is no `npm install`.
 account (a fork), download it and prepare a branch for their Ooga. Get permission
 for this setup first. It doesn't publish their design. Reuse an existing fork or
 local copy when possible. Check for work in progress before syncing or switching
-branches. For a new copy, use the commands below. Substitute the verified login
-for `<login>` or `<handle>` throughout.
+branches. For a new copy, use the commands below. Substitute the verified login, as
+GitHub spells it, for `<login>` (the account: its repositories and branches), and the
+handle for `<handle>` (the Ooga: its files, its name and its repository's folder). The
+handle is the same login, in lower case while joining is open (above).
 
 ```bash
 gh repo fork OogaBoogaX/oogaboogaland --clone --default-branch-only -- --depth 1
@@ -121,7 +140,7 @@ and run the character checks in section 7. With their OK, leave the studio
 running in the background for the session.
 
 ```bash
-npm run character:studio -- <login>
+npm run character:studio -- <handle>
 ```
 
 With no file yet it shows the default Ooga for their login. Save a first preview
@@ -142,7 +161,7 @@ inside joke. Offer a recommendation when they're unsure and accept "you decide".
 
 - **Build.** A male or a female Ooga? (`build: "normal"` or `build: "slim"`.) The studio's
   **Female** button shows a file-less Ooga in the other build, and
-  `npm run character:preview -- <login> <login>:slim` draws both as a still.
+  `npm run character:preview -- <handle> <handle>:slim` draws both as a still.
 - **Body.** Skin, hair and fur colours; taller or shorter; a beard, a smirk, a plain nose or
   no face feature; bald or not; eye colour, and whether the eyes glow.
 - **Outfit.** What they wear on the chest, hips, legs and feet.
@@ -207,6 +226,7 @@ comments you need kept (the bundle rewrites the file from its data).
 ```
 
 - `handle` is the owner's GitHub login, always, and the file's name; `display` a name of at most 39 characters.
+  While joining is open, a newcomer's handle is the login in lower case and `display` is left out (section 1).
 - `joined` and `lastCommit` are Unix seconds, never in the future. `joined` orders the
   roster. For a new Ooga set both to now, the number `date +%s` prints: the numbers in the
   example above are only placeholders, and `npm run test:unit` fails a new player's file
@@ -471,17 +491,9 @@ repository too, so it is kept there, in the player's own hands, from now on.
 Give them a link to their repository after the push. Ask "Would you like me
 to submit your Ooga to the game for review?"
 
-**Is joining open?** Ask the live island:
-
-```bash
-curl -s https://oogabooga.land/api/me
-```
-
-With `"openJoining":true` in the answer there is **no joining PR**. The player signs in on
-the island with GitHub and has an Ooga at once. Their repository's Ooga shows on it within about a
-minute of their signing in. Skip the rest of this section and go to section 9. In their character
-file the handle must be their login in lower case, with no `display` (they set their name
-on the island), and it may have at most 40,000 vertices and 30,000 faces.
+**Is joining open?** You checked in section 1. If it is, there is **no joining PR**. The player
+signs in on the island with GitHub and has an Ooga at once. Their repository's Ooga shows on it
+within about a minute of their signing in. Skip the rest of this section and go to section 9.
 
 Without it, they join the older way:
 
@@ -614,15 +626,15 @@ the name: it is how the island found it, and how it finds it again if it is ever
 
 ```
 ooga.json                             which characters it holds
-characters/<login>/character.json     the baked character: the only file the island reads
-characters/<login>/src/<login>.js     what it is baked from (optional, for people)
+characters/<handle>/character.json    the baked character: the only file the island reads
+characters/<handle>/src/<handle>.js   what it is baked from (optional, for people)
 README.md                             optional
 ```
 
-`ooga.json` is exactly this, with the player's login:
+`ooga.json` is exactly this, with the player's handle:
 
 ```json
-{ "standard": 1, "characters": ["<login>"] }
+{ "standard": 1, "characters": ["<handle>"] }
 ```
 
 No other fields, and exactly one handle: an account has one character, its own Ooga. Pets,
@@ -647,8 +659,8 @@ gh repo create ooga-characters --public --description "My Oogas for Ooga Booga L
 cd ooga-characters
 git config user.name "$(gh api user --jq .login)"
 git config user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
-mkdir -p characters/<login>/src
-printf '{ "standard": 1, "characters": ["%s"] }\n' "<login>" > ooga.json
+mkdir -p characters/<handle>/src
+printf '{ "standard": 1, "characters": ["%s"] }\n' "<handle>" > ooga.json
 cd ..
 ```
 
@@ -688,17 +700,17 @@ from the studio itself (**Save from the studio**). Bake and push by hand for any
 a change to the character file's own code.
 
 1. Edit the Ooga in the island's clone as sections 4 to 7 describe, in
-   `src/characters/<login>.js`, and show it in the studio. If the island's clone holds only
+   `src/characters/<handle>.js`, and show it in the studio. If the island's clone holds only
    the joining file (section 8), or none, put the player's source there from their
    repository's `src/`. A
-   `src/characters-baked/<login>.json` beside it is the revision the island last published,
+   `src/characters-baked/<handle>.json` beside it is the revision the island last published,
    and may stay. Do not commit either change to the island's clone.
 2. Bake it straight into their repository:
 
    ```bash
    npm run build
-   npm run character:bake -- <login> ../ooga-characters/characters/<login>/character.json
-   cp src/characters/<login>.js ../ooga-characters/characters/<login>/src/
+   npm run character:bake -- <handle> ../ooga-characters/characters/<handle>/character.json
+   cp src/characters/<handle>.js ../ooga-characters/characters/<handle>/src/
    ```
 
    The bake prints the file's size and `passes the check`. A failure names what is wrong;
@@ -715,7 +727,7 @@ a change to the character file's own code.
 
    ```bash
    cd ../ooga-characters
-   git add ooga.json characters/<login>/character.json characters/<login>/src/<login>.js
+   git add ooga.json characters/<handle>/character.json characters/<handle>/src/<handle>.js
    git commit -m "Update <login>'s Ooga"
    git push
    ```

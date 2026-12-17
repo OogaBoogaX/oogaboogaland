@@ -29,7 +29,7 @@
     // Characters read from contributors' own repositories (worker/src/character-repos.js, docs/character-repos.md).
     "CHARACTER_REPOS": "1",
     // Anyone with a GitHub account may join, no pull request (docs/open-joining.md); "0" keeps it to contributors.
-    "OPEN_JOINING": "0",
+    "OPEN_JOINING": "1",
     // The island's GitHub App for saving from the studio (worker/src/character-app.js), github.com/apps/obl-characters;
     // its private key is the CHARACTER_APP_KEY secret.
     "CHARACTER_APP_ID": "6122782",
