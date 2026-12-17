@@ -792,20 +792,20 @@
       const now=ctx.currentTime,whale=sea.life.leviathan.body;
       const kind=beat?1:whale.visible && tideNote%2?2:3+tideNote%3;
       if(!beat){tideNote++;nextTide=time+3.2+1.2*Math.cos(time*.29);}
-      // A rest where the rushing water was, so the other voices keep their pace.
-      if(kind===4 || beat && phase===1)return;
+      // Rests where the rushing water and the sonar ping were, so the other voices keep their pace.
+      if(kind>3 || beat && phase===1)return;
       const v=free(seaSines,0,now);
       if(!v)return;
-      const hum=kind===3,call=kind===2,sonar=kind===5;
+      const hum=kind===3,call=kind===2;
       const x=hum?-6:call?Math.max(-29,Math.min(17,whale.position.x)):ear.x+4*Math.sin(time);
       place(x,hum?0:call?46:ear.z+2,hum?-22:ear.y);
-      const dur=call?2.6:sonar?1.03:2.14;
-      const hz=call?162:sonar?554:hum?85:phase<2?57:phase===2?87:phase===3?164:329;
+      const dur=call?2.6:2.14;
+      const hz=call?162:hum?85:phase<2?57:phase===2?87:phase===3?164:329;
       v.osc.frequency.cancelScheduledValues(now);
       v.osc.frequency.setValueAtTime(hz,now);
       v.osc.frequency.exponentialRampToValueAtTime(hz*(call?.43:beat?.66:.97),now+dur);
       v.filter.frequency.setValueAtTime(1800,now);
-      taps(v,1,0,call?.24:sonar?.072:.12,dur,now,beat?.054:.23);
+      taps(v,1,0,call?.24:.12,dur,now,beat?.054:.23);
       sea.cues++;
     };
     const terraceSound = (ear, time) => {
