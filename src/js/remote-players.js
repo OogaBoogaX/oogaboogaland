@@ -797,6 +797,11 @@
             const pet = entry.cave.pet;
             if (pet.remote && !rec.pet) pet.node.rotation.x = pet.restPitch;
             pet.remote = rec.pet;
+            // Reported from its area's own middle, as its Ooga is.
+            if (rec.pet && (o.x || o.z)) {
+              const at = pet.remote = entry.petAt || (entry.petAt = new Float64Array(5));
+              at.set(rec.pet); at[0] += o.x; at[2] += o.z;
+            }
             pets.update(entry.cave, dt, !!entry.cave.hammockRest && (!rec.rest || rec.rest[1] === 2));
           }
         }

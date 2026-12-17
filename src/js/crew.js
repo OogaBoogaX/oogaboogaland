@@ -489,6 +489,39 @@
     // away, and are never stood or walked onto it. `reach` is half the pet's width, as it waits side on.
     const PET_KEEP_MOVE = 1.5, KEEP = { x: 0, z: 0, yaw: 0 };
     const keptOff = (pet, x, z, feet) => !!ctx.petKeepOff && ctx.petKeepOff(x, z, feet, pet.reach, KEEP);
+    // A scene with moving decks (`ctx.deckAt(x, z, feet)`: the ship under a body, its `x`, `z` and `yaw`, or null): a pet
+    // aboard is carried by the ship's own move and turn since the last frame (`DECK`) before it follows, so it walks only
+    // as its Ooga moves about the deck. While its Ooga stands, it keeps one place on the deck until that Ooga is
+    // PET_BERTH away from where it was, so a remote Ooga's sampled position sliding over the deck never sets it walking.
+    const PET_BERTH = 2;
+    const DECK = { x: 0, z: 0, toX: 0, toZ: 0, turn: 0, sin: 0, cos: 1,
+      // The place in `o`'s fields `kx` and `kz`, carried with the deck; `slide` turns a direction alone.
+      move(o, kx, kz) {
+        const dx = o[kx] - DECK.x, dz = o[kz] - DECK.z;
+        o[kx] = DECK.toX + dx * DECK.cos + dz * DECK.sin; o[kz] = DECK.toZ - dx * DECK.sin + dz * DECK.cos;
+      },
+      slide(o, kx, kz) { const x = o[kx], z = o[kz]; o[kx] = x * DECK.cos + z * DECK.sin; o[kz] = z * DECK.cos - x * DECK.sin; } };
+    const carryPet = (cave) => {
+      const pet = cave.pet, g = pet.deck, node = pet.node, ride = pet.ride;
+      if (!g || !pet.warm) return;
+      const turn = wrapAngle(g.yaw - pet.deckYaw);
+      if (g.x === pet.deckX && g.z === pet.deckZ && !turn) return;
+      // Put somewhere else altogether (her rig taken for another ship): she carries nobody there.
+      if (Math.hypot(g.x - pet.deckX, g.z - pet.deckZ) > PET_SNAP) { pet.deck = null; return; }
+      DECK.x = pet.deckX; DECK.z = pet.deckZ; DECK.toX = g.x; DECK.toZ = g.z; DECK.turn = turn; DECK.sin = Math.sin(turn); DECK.cos = Math.cos(turn);
+      DECK.move(pet, "x", "z"); DECK.move(pet, "ownX", "ownZ"); DECK.move(pet, "berthX", "berthZ"); DECK.move(pet, "askX", "askZ");
+      DECK.move(node.position, "x", "z");
+      pet.heading += turn; pet.course += turn; pet.yaw += turn; pet.berthYaw += turn; node.rotation.y += turn;
+      if (ride) { DECK.move(ride, "sx", "sz"); DECK.move(ride, "ex", "ez"); }
+      if (pet.drive) { DECK.move(pet.drive, 0, 2); pet.drive[3] = wrapAngle(pet.drive[3] + turn); }
+      if (pet.reptile) BL.reptileGait.carry(pet.reptile, DECK);
+      if (pet.python) pet.python.carry(DECK);
+    };
+    const boardPet = (cave) => {
+      const pet = cave.pet, p = pet.node.position, hat = pet.mode > 2;
+      const g = pet.deck = pet.warm ? ctx.deckAt(hat ? p.x : pet.x, hat ? p.z : pet.z, hat ? p.y - cave.baseY - pet.lift : pet.feet) : null;
+      if (g) { pet.deckX = g.x; pet.deckZ = g.z; pet.deckYaw = g.yaw; }
+    };
     const RUN = { height: 0.64, length: 0.52, walk: 8.2, sprint: 14.4, start: 2.6, stop: 1.0, settle: 0.5,
       blocked: 0.85, beyond: 3, walkStride: 4.6, stride: 2.8, bob: 0.095 };
     // A pet whose file sets `hop` (a frog, a rabbit) hops after its Ooga instead of walking: crouched between hops, it
@@ -556,7 +589,10 @@
         // when the way there stays blocked.
         hold: null, held: null,
         // Its Ooga's facing, eased: an Ooga at work snaps its aim about, and the spot a step behind it would swing with it.
-        yaw: NaN, realign: false, course: 0, reach: 0.3, halfWidth: 0, keeping: false, keepX: 0, keepZ: 0, keepYaw: 0 };
+        yaw: NaN, realign: false, course: 0, reach: 0.3, halfWidth: 0, keeping: false, keepX: 0, keepZ: 0, keepYaw: 0,
+        // The ship it is aboard and how she lay last frame (`carryPet`), and the place on her deck it keeps beside a
+        // standing Ooga (`berth`), chosen for the spot asked for then (`ask`).
+        deck: null, deckX: 0, deckZ: 0, deckYaw: 0, berthed: false, berthX: 0, berthZ: 0, berthYaw: 0, askX: 0, askZ: 0 };
       pet.restPitch = node.rotation.x;
       const bounds = node.geometry && BL.scene.boundsOf(node.geometry);
       pet.eye = bounds ? { x: bounds.center[0], y: bounds.max[1] * 0.84, z: bounds.max[2] * 0.82 } : { x: 0, y: 0.18, z: 0 };
@@ -645,11 +681,13 @@
     };
     const updatePet = (cave, dt, resting = undefined) => {
       const pet = cave.pet;
+      if (ctx.deckAt) carryPet(cave);
       if ((pet.drive || pet.remote) && cave.root.visible) {
         pet.node.visible = true;
         BL.petControl.update(cave, dt, groundAt, walkable);
       } else followPet(cave, dt, resting);
       if (pet.python) pet.python.update(dt);
+      if (ctx.deckAt) boardPet(cave);
     };
     const followPet = (cave, dt, resting) => {
       const seat = cave.camp?.seat;
@@ -664,7 +702,11 @@
       }
       const F = COMPANION_FOLLOW;
       // Its Ooga's move since last frame; a jump further than a frame's walk is a relocation, which leads nothing.
-      const mx = r.position.x - pet.ownX, my = r.position.y - pet.ownY, mz = r.position.z - pet.ownZ, relocated = !(Math.abs(mx) + Math.abs(mz) <= F.moved);
+      let mx = r.position.x - pet.ownX, mz = r.position.z - pet.ownZ;
+      const my = r.position.y - pet.ownY, relocated = !(Math.abs(mx) + Math.abs(mz) <= F.moved);
+      // Standing or sat aboard a ship, its Ooga goes nowhere but with her.
+      const aboard = !!pet.deck && !relocated && (!!seat || cave.gait === GAIT.stand);
+      if (aboard) mx = mz = 0;
       pet.ownX = r.position.x; pet.ownY = r.position.y; pet.ownZ = r.position.z;
       // A fall sets the landing direction while the body rolls. The roll isn't a walk or a turn in place.
       if (relocated || seat?.fall || !pet.warm || !(pet.yaw === pet.yaw)) { pet.yaw = r.rotation.y; pet.realign = false; }
@@ -688,8 +730,15 @@
       // A legged companion keeps off the bed its Ooga is in: its spot is the ground beside the bed.
       const beside = node.legs && !pet.ride && ctx.petLanding && (resting || seat?.kind === "hammock") ? ctx.petLanding(r.position.x, r.position.z, true) : null;
       if (beside) { tx = beside.x; tz = beside.z; }
+      if (aboard) {
+        const facing = pet.reptile || cave.jet ? h : r.rotation.y;
+        if (!pet.berthed || Math.hypot(tx - pet.askX, tz - pet.askZ) > PET_BERTH) { pet.berthX = pet.askX = tx; pet.berthZ = pet.askZ = tz; pet.berthYaw = facing; }
+        else if (Math.abs(wrapAngle(facing - pet.berthYaw)) > PET_REALIGN) pet.berthYaw = facing;
+        tx = pet.berthX; tz = pet.berthZ;
+      }
+      pet.berthed = aboard;
       const hold = pet.hold, rehold = hold !== pet.held && !(hold || pet.held).walk;
-      let face = hold ? hold.yaw : pet.reptile || cave.jet ? h : r.rotation.y;
+      let face = hold ? hold.yaw : aboard ? pet.berthYaw : pet.reptile || cave.jet ? h : r.rotation.y;
       pet.held = hold;
       if (hold) { tx = hold.x; tz = hold.z; }
       pet.reach = Math.max(0.3, pet.halfWidth * node.scale.x);
@@ -858,6 +907,8 @@
         if (blocked) {
           // A running companion gets longer to recover before using the checked placement by its owner.
           if (pet.hop) { pet.hop.v = 0; pet.hop.blocked = true; }
+          // Her rail or her mast in the way of its place on the deck: it stays where it got to.
+          if (aboard && !hold && Math.hypot(r.position.x - pet.x, r.position.z - pet.z) <= F.behind) { pet.berthX = pet.x; pet.berthZ = pet.z; }
           if ((pet.stuck += dt) > (canRun ? RUN.blocked : F.stuck)
             && (hold?.walk || Math.hypot(r.position.x - pet.x, r.position.z - pet.z) > F.behind)
             && placePet(cave, tx, tz, level, face, spots)) {

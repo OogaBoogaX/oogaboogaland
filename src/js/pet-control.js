@@ -6,6 +6,7 @@
   "use strict";
   const BL = window.BL, { clamp } = BL.math;
   const angle = a => Math.atan2(Math.sin(a), Math.cos(a));
+  const DECK_SLACK = 0.6;
   let driven = null;
   const sample = visual => driven && driven.visualData === visual ? driven.pet?.drive : null;
   const available = c => c?.pet?.warm && c.pet.node.visible && !c.pet.mode && !c.pet.wrapping
@@ -89,18 +90,21 @@
     const dx = a[0] - p.x, dz = a[2] - p.z, distance = Math.hypot(dx, dz);
     let moved = 0;
     if (p.drive) {
+      // The room's bounds on a position, taken from the middle of the area its Ooga is in (net.js `sendPose`).
+      const o = BL.zoneMap.offsetOf(BL.net.state.zone);
       const floor = groundAt(a[0], a[2], p.feet + .45, p.feet + .45, cave);
       if (distance && Number.isFinite(floor) && Math.abs(floor - p.feet) <= .45
-        && Math.abs(a[0]) <= 360 && Math.abs(a[2]) <= 360 && floor >= -130 && floor <= 100
+        && Math.abs(a[0] - o.x) <= 360 && Math.abs(a[2] - o.z) <= 360 && floor >= -130 && floor <= 100
         && walkable(p.x, p.z, a[0], a[2], p.feet, .5, cave) && walkable(a[0], a[2], a[0], a[2], floor, .5, cave)) {
         p.x = a[0]; p.z = a[2]; p.feet = floor; moved = distance;
       }
       a[0] = p.x; a[1] = p.feet; a[2] = p.z;
       p.heading = a[3];
     } else {
-      const mix = !p.warm || distance > 4 ? 1 : 1 - Math.exp(-18 * dt);
-      p.x += dx * mix; p.z += dz * mix; p.feet += (a[1] - p.feet) * mix;
-      p.heading += angle(a[3] - p.heading) * mix;
+      // Aboard a moving ship its sampled place slides over the deck it is carried with: it walks only past that slack.
+      const mix = (!p.warm || distance > 4 ? 1 : 1 - Math.exp(-18 * dt)) * (p.deck && distance < 4 ? Math.max(0, 1 - DECK_SLACK / (distance || 1)) : 1);
+      p.x += dx * mix; p.z += dz * mix; p.feet += (a[1] - p.feet) * (p.deck ? 1 - Math.exp(-18 * dt) : mix);
+      p.heading += angle(a[3] - p.heading) * (p.deck ? 1 - Math.exp(-18 * dt) : mix);
       moved = distance * mix;
     }
     p.mode = 0; p.warm = true; p.speed = dt > 0 ? moved / dt : 0;

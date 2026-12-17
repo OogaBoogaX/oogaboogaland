@@ -250,7 +250,14 @@
       pet.eye.y = head.position.y+.02*Math.cos(look)+.166*Math.sin(look);
       pet.eye.z = head.position.z+forward*Math.cos(head.rotation.y);
     };
-    return { reset, advance, pose };
+    // The ground under the track moved (a ship's deck, crew.js `DECK`): the whole track goes with it, in body lengths.
+    const at = { x: 0, z: 0 };
+    const move = (deck, scale, x, z) => { at.x = x*scale; at.z = z*scale; deck.move(at, "x", "z"); at.x /= scale; at.z /= scale; };
+    const carry = (deck, scale) => {
+      for (let i = 0; i < count; i++) { move(deck, scale, xs[i], zs[i]); xs[i] = at.x; zs[i] = at.z; }
+      move(deck, scale, tipX, tipZ); tipX = at.x; tipZ = at.z;
+    };
+    return { reset, advance, carry, pose };
   };
   const create = cave => {
     const pet = cave.pet, dog = pet.node, wrapped = dog.skins.neck;
@@ -282,6 +289,7 @@
       coil.position.x = (dx * c - dz * s - pet.side * cos + pet.back * sin) * weight;
       coil.position.z = (dx * s + dz * c + pet.side * sin + pet.back * cos) * weight;
     };
+    const spot = { x: 0, z: 0 };
     const update = dt => {
       const root = cave.root, p = dog.position;
       coil.visible = false;
@@ -345,7 +353,14 @@
       p.y = cave.baseY + pet.feet + pet.lift;
       dog.rotation.z = 0;
     };
-    return { update };
+    const carry = deck => {
+      heading += deck.turn;
+      if (!Number.isFinite(x)) return;
+      track.carry(deck, scale);
+      spot.x = x*scale; spot.z = z*scale; deck.move(spot, "x", "z");
+      x = spot.x/scale; z = spot.z/scale;
+    };
+    return { update, carry };
   };
   BL.pythonPet = { create };
 })();

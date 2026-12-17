@@ -657,13 +657,31 @@
         }
       }
     };
+    const carAt=(x,z)=>{
+      if(z>=rear || !inBank(x,z))return null;
+      const c=atCar(cars,x);
+      return inCar(c,x,z)?c:null;
+    };
+    const movingCar=(x,z)=>{
+      const c=carAt(x,z);
+      return c && c.at!==c.to?c:null;
+    };
+    const roomIn=(c,x,z,r)=>Math.abs(x-c.x)<=3.31-r && z>=carZ-2.92+r && z<=rear-r-.12;
     // Keep remote riders on the moving deck between pose packets.
     const peer=(body,rec)=>{
-      if(rec.z>=rear || !inBank(rec.x,rec.z))return false;
-      const c=atCar(cars,rec.x);
-      if(c.at===c.to || !inCar(c,rec.x,rec.z))return false;
+      const c=movingCar(rec.x,rec.z);
+      if(!c)return false;
       body.root.position.y=c.body.position.y+body.baseY;
       return true;
+    };
+    // A pet standing in a car goes up or down with it. Its follower finds a floor only as it steps.
+    const carry=pet=>{
+      if(!pet.warm || pet.mode || pet.drive || pet.remote)return;
+      const c=carAt(pet.x,pet.z);
+      if(!c)return;
+      const y=c.at===c.to?levels[c.at]:c.body.position.y,rise=y-pet.feet;
+      if(!rise || Math.abs(rise)>(c.at===c.to?.45:3))return;
+      pet.feet=y;pet.node.position.y+=rise;
     };
     const dispose=()=>{
       unsubscribe();
@@ -672,7 +690,10 @@
       if(dialog.open)dialog.close();
       close();
     };
-    return {root,near,use,press,update,peer,dispose,waiterCar,
+    return {root,near,use,press,update,peer,carry,dispose,waiterCar,
+      // The deck of a car under way at (x, z), or -Infinity, and a step that keeps inside it.
+      rideFloor:(x,z)=>{const c=movingCar(x,z);return c?c.body.position.y:-Infinity;},
+      rideClear:(ax,az,bx,bz,r)=>{const c=movingCar(bx,bz);return !!c && c===movingCar(ax,az) && roomIn(c,bx,bz,r);},
       heightAt:(x,z,y)=>heightAt(x,z,y,cars),
       clear:(ax,az,bx,bz,y,r,feet,h)=>{
         // Never board a provisional G car while the first snapshot is in flight.
@@ -683,7 +704,7 @@
       get inShaft(){return inWell(p.x,p.z);},
       // The moving deck carries only height. Walking and jumping use the ordinary crew step.
       get deckY(){return ride.body.position.y;},
-      cabinClear:(x,z,r)=>Math.abs(x-ride.x)<=3.31-r && z>=carZ-2.92+r && z<=rear-r-.12,
+      cabinClear:(x,z,r)=>roomIn(ride,x,z,r),
       get moving(){return !!ride;},get open(){return dialog.open;}};
   };
   BL.pokerGalleryLifts=Object.freeze({centre,upper,lower,top,slab,soffit,hall,edge,front,rear,back,inner,iceTrim,tile,tileY,far,shells,wellEdge:eastBank.wellX,onLanding,inBank,inWell,deckAt,heightAt,ceilingAt,

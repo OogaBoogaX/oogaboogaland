@@ -459,7 +459,7 @@
     for (let i = 0; i < v.length; i++) if (!Number.isInteger(v[i]) || v[i] < VISUAL_LOWS[i] || v[i] > VISUAL_LIMITS[i]) return false;
     return true;
   };
-  const petSent = new Float64Array(5);
+  const petSent = new Float64Array(5), petNow = new Float64Array(5);
   let petActive = false;
   const readPet = (rec, a, offset = 0) => {
     rec.pet = null;
@@ -1858,7 +1858,13 @@
     dance = state.dance && state.bodyKind !== "gorilla" ? danceOf(dance) : -1;
     const signature = visual ? signatureOf(visual.signature) : 0;
     const fuel = jet && Number.isFinite(visual?.jetFuel) ? Math.max(0, Math.min(100, Math.round(100 * visual.jetFuel))) : 100;
-    const pet = !rest && visual && state.bodyKind === "ooga" ? BL.petControl?.sample(visual) : null;
+    let pet = !rest && visual && state.bodyKind === "ooga" ? BL.petControl?.sample(visual) : null;
+    if (pet) {
+      // From its area's own middle, as its Ooga's position is (zone-map.js `offsetOf`); other pages add it back.
+      const o = BL.zoneMap.offsetOf(zone);
+      petNow.set(pet); petNow[0] -= o.x; petNow[2] -= o.z;
+      pet = petNow;
+    }
     let changed = !!pet !== petActive || fuel !== fuelSent || !!g && !gKnown || jet !== jetSent || weapon !== weaponSent || signature !== signatureSent || !!visual !== visualKnown || dance !== danceSent
       || state.bodyKind !== "gorilla" && (!restKnown || !!rest !== restActive);
     if (pet && !changed) for (let i = 0; i < 5; i++) if (Math.abs(pet[i] - petSent[i]) >= .001) { changed = true; break; }

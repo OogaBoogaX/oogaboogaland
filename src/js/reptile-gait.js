@@ -105,6 +105,15 @@
     for (const l of rig.legs) l.settle = -1;
     rig.warm = rig.rested = false;
   };
+  // The ground under it moved (a ship's deck, crew.js `DECK`): every planted or stepping foot goes with it.
+  const carry = (rig, deck) => {
+    if (!rig.warm) return;
+    rig.heading += deck.turn;
+    for (const l of rig.legs) {
+      deck.move(l, "x", "z"); deck.move(l, "fx", "fz"); deck.move(l, "tx", "tz"); deck.slide(l, "sx", "sz");
+      l.yaw += deck.turn; l.fyaw += deck.turn;
+    }
+  };
   const pose = (cave, distance, dt) => {
     const pet = cave.pet, rig = pet.reptile, node = pet.node, scale = node.scale;
     const run = pet.runMix, large = node.petSize === "large", h = pet.heading;
@@ -223,5 +232,5 @@
     }
     rig.heading = h; rig.warm = true;
   };
-  BL.reptileGait = { sizeOf, create, measure, release, pose };
+  BL.reptileGait = { sizeOf, create, measure, release, carry, pose };
 })();

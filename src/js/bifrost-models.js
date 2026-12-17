@@ -1052,19 +1052,25 @@
 
   // ---- where the walkers go ----------------------------------------------------------------------------
 
-  // The floor is flat but for the dais's two steps; past the wall's line there is floor only in the tunnel and in a
-  // window's opening.
+  // The floor is flat but for the dais's two steps and the benches, low enough to step up onto and walk
+  // over; past the wall's line there is floor only in the tunnel and in a window's opening.
   const [[STEP_R0, STEP_Y0], [STEP_R1, STEP_Y1]] = CORE.steps;
+  // A bench's top, and half its seat each way with a little over, so feet rise before they reach the timber.
+  const BENCH_TOP = 0.55, BENCH_HALF_W = 1.05, BENCH_HALF_D = 0.37;
+  const BENCH_SIN = BENCHES.map((a) => Math.sin(a)), BENCH_COS = BENCHES.map((a) => Math.cos(a));
   const supportAt = (x, z) => {
     const r = Math.hypot(x, z);
+    if (Math.abs(r - BENCH_R) < 1) for (let i = 0; i < BENCHES.length; i++) {
+      const s = BENCH_SIN[i], c = BENCH_COS[i];
+      if (Math.abs(x * c - z * s) <= BENCH_HALF_W && Math.abs(x * s + z * c - BENCH_R) <= BENCH_HALF_D) return BENCH_TOP;
+    }
     return r < STEP_R1 ? STEP_Y1 : r < STEP_R0 ? STEP_Y0 : 0;
   };
-  // Obstacles as circles [x, z, radius]: the lantern posts, the court's posts, the benches (two circles each), the
-  // planters, the fronts of the windows' frames either side, and the dressing.
+  // Obstacles as circles [x, z, radius]: the lantern posts, the court's posts, the planters, the
+  // fronts of the windows' frames either side, and the dressing.
   const BLOCKS = new Float32Array([
     ...PILLARS.flatMap((b) => [Math.sin(b) * POST_R, Math.cos(b) * POST_R, 0.25]),
     ...COURT.flatMap((a) => [Math.sin(a) * COURT_R, Math.cos(a) * COURT_R, 0.22]),
-    ...BENCHES.flatMap((a) => [-0.55, 0.55].flatMap((t) => [Math.sin(a) * BENCH_R + Math.cos(a) * t, Math.cos(a) * BENCH_R - Math.sin(a) * t, 0.5])),
     ...PLANTERS.flatMap((a) => [Math.sin(a) * PLANTER_R, Math.cos(a) * PLANTER_R, 0.72]),
     ...SLOTS.flatMap((b) => [-1, 1].flatMap((s) => {
       const r = HALL.r - FRAME.front + 0.3, x = WINDOW.halfW + FRAME.band / 2;
