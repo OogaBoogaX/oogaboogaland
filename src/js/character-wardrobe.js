@@ -188,6 +188,16 @@
       for (const child of node.children) visit(child, petBranch);
     };
     visit(cave.root);
+    // While a place's weapon is in the hand (crew.js `setClub`), the character's own club is put by: the new build's goes
+    // there, for when it comes back, and the weapon in the hand keeps its own hold.
+    const own = cave.ownClub;
+    if (own) {
+      for (const node of cave.clubHung) visit(node);
+      const source = BL.models.templateNode(cave.parts.club), a = source && at(mapFrom, source), b = source && at(mapTo, source);
+      if (a && b && own.geometry === a.geometry) own.geometry = b.geometry;
+      else if (a && b && from.tint && from.tint.get(a.geometry) === own.geometry) own.geometry = target.tint?.get(b.geometry) || b.geometry;
+      own.rest = target.clubRest; own.carry = target.clubCarry;
+    } else { cave.clubRest = target.clubRest; cave.clubCarry = target.clubCarry; }
     if (livePet && dog) {
       visit(dog, true);
       dog.packAt = nextDog.packAt ? { ...nextDog.packAt } : undefined;
@@ -211,7 +221,6 @@
     }
     cave.tint = target.tint; cave.gunHeadBounds = target.gunHeadBounds;
     if (cave.skins.club.default === from.skins.club.default) cave.skins.club.default = target.skins.club.default;
-    cave.clubRest = target.clubRest; cave.clubCarry = target.clubCarry;
     cave.modelled = target.modelled; cave.elbow = target.elbow; cave.back = target.back; cave.armScale = target.armScale; cave.fist = target.fist;
     // Where the crew puts the arms and head back after a pose (crew.js `sleepParts`): the new build's own places.
     const shownOf = (key) => { const node = cave.parts[key], source = node && BL.models.templateNode(node); return source ? at(mapTo, source) : null; };
@@ -221,8 +230,8 @@
       rest.headX = head.position.x; rest.headY = head.position.y; rest.headZ = head.position.z;
     }
     // What the character's own hooks hung on its club shows only on its own club (models.js hides it off a worn weapon).
-    const club = cave.parts.club, clubSource = club && BL.models.templateNode(club), clubShown = clubSource && at(mapTo, clubSource);
-    if (clubShown) for (let i = 0; i < club.children.length; i++) club.children[i].visible = clubShown.children[i].visible;
+    const club = cave.parts.club, clubSource = club && BL.models.templateNode(club), clubShown = clubSource && at(mapTo, clubSource), hung = cave.clubHung || club?.children;
+    if (clubShown) for (let i = 0; i < hung.length; i++) hung[i].visible = clubShown.children[i].visible;
     if (weaponChanged) for (const key of ["club", "forearmR"]) {
       const node = cave.parts[key], source = node && BL.models.templateNode(node), shown = source && at(mapTo, source);
       if (!shown) continue;

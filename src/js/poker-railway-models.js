@@ -545,11 +545,11 @@
     const bead=R.mesh(box(0,3.033,0,5.67,.069,.129,brass),box(0,2.969,0,5.56,.036,.108,cream,.91));
     yield;
     for(const s of [-1,1]){
-      for(const z of [10,16,22]){
-        add(root,stars,8+s*5.705,4.214,z,-s*pi/2);
-        add(root,bead,8+s*5.705,0,z,-s*pi/2);
+      for(const z of R.waiting){
+        add(root,stars,8+s*(R.hallWidth(z)-.035),4.214,z,-s*pi/2);
+        add(root,bead,8+s*(R.hallWidth(z)-.035),0,z,-s*pi/2);
       }
-      for(const z of [7.61,13,19])add(root,plant,8+s*4.85,0,z).rotation.y=z*s;
+      for(const z of [7.61,13,19,25,31,37])add(root,plant,8+s*(R.hallWidth(z)-.89),0,z).rotation.y=z*s;
     }
     // The interior sky is lined with sapphire and turquoise leadwork
     // between the ribs. Keep the centre transparent to the moving heavens.
@@ -578,12 +578,18 @@
     const necklace=R.mesh(...lamps);
     for(let i=0;i<R.hallBays.length;i++){
       const z=R.hallBays[i],next=R.hallBays[i+1];
-      if(next)add(root,facets,8,0,(z+next)*.5).scale.z=(next-z)/6;
-      if(!lite)add(root,necklace,8,0,z).glow=1.4;
+      const arch=span(root,z);
+      if(next)add(arch,facets,0,0,(next-z)*.5).scale.z=(next-z)/6;
+      if(!lite)add(arch,necklace).glow=1.4;
     }
   };
   // A lattice girder in two planes, with a gilded inner chord. All the
   // vertical loads come down at the perimeter, leaving a column-free floor.
+  const span=(root,z)=>{
+    const scale=R.hallWidth(z)/5.74;
+    const arch=add(root,null,8,5.72*(1-scale),z);
+    arch.scale.x=arch.scale.y=scale;return arch;
+  };
   const concourse=function* (root,lite){
     const piers=BL.pokerMarble.column({h:5.72,r:.326}),web=[],curl=[];
     for(let j=0;j<24;j++){
@@ -618,31 +624,51 @@
     const glow=R.spill(2.17,2.8),pool=R.spill(7,7);glow.imageSurface.blend="add";
     for(let i=0;i<R.hallBays.length;i++){
       const z=R.hallBays[i],next=R.hallBays[i+1];
-      add(root,truss,8,0,z);
+      add(span(root,z),truss);
+      // Support both sets of arches where the waiting hall opens out.
+      if(z===19){
+        add(root,truss,8,0,z);
+        for(const s of [-1,1]){
+          add(root,piers,8+s*5.74,0,z);
+          add(root,R.mesh(box(0,5.72,0,2,.34,.42,iron)),8+s*6.7,0,z);
+        }
+      }
       for(const s of [-1,1]){
-        add(root,piers,8+s*5.74,0,z);
-        add(root,light,8+s*5.26,2.52,z);
-        if(!lite)add(root,glow,8+s*5.03,2.82,z,-s*pi/2);
-        if(next)add(root,lintel,8+s*5.74,0,(z+next)/2,pi/2).scale.x=(next-z)/6;
+        add(root,piers,8+s*R.hallWidth(z),0,z);
+        add(root,light,8+s*(R.hallWidth(z)-.48),2.52,z);
+        if(!lite)add(root,glow,8+s*(R.hallWidth(z)-.71),2.82,z,-s*pi/2);
+        if(next)add(root,lintel,8+s*R.hallWidth(z),0,(z+next)/2,pi/2).scale.x=(next-z)/6;
       }
     }
     yield;
     yield* galleryLights(root,lite);yield;
     const crown=yield* gasolier(lite);
-    for(const z of [-3,4,13]){
-      for(const g of crown)add(root,g,8,6.92,z);
+    for(const z of [-3,4,13,25,37]){
+      const lift=z>=19?1.92:0;
+      for(const g of crown)add(root,g,8,6.92+lift,z);
       if(!lite){
         R.floorPanel(root,pool,8,.059,z);
-        for(const s of [-1,1])add(root,glow,8,6.53,z+s*.72,s>0?0:pi).scale.x=1.56;
+        for(const s of [-1,1])add(root,glow,8,6.53+lift,z+s*.72,s>0?0:pi).scale.x=1.56;
       }
     }
     // A terminal clock facing the waiting room. The rings and toothed
     // wheels sit out from the sunburst, so they have parallax from the door.
-    const wall=add(root,null,8,0,24.85,pi),rays=[],rim=[];
+    const wall=add(root,null,8,0,42.85,pi),rays=[],rim=[];
     const backdrop=fanlight();
-    const fan=add(wall,backdrop,0,8.51,.028);
-    fan.scale.x=fan.scale.y=2.49;
-    rays.push(box(0,2.86,0,11.42,5.72,.19,"#102c30"));
+    const fan=add(wall,backdrop,0,9.44,.028);
+    fan.scale.x=fan.scale.y=3.32;
+    rays.push(box(0,2.86,0,15.3,5.72,.19,"#102c30"));
+    // Matching brass pilasters flank the moving mosaic in the wide bay.
+    for(const s of [-1,1]){
+      const x=s*6.54;
+      rays.push(box(x,2.88,.141,1.56,5.53,.087,patina));
+      for(const offset of [-.77,-.66,.66,.77])rays.push(box(x+offset,2.88,.213,.041,5.51,.101,brass));
+      for(let j=0;j<4;j++){
+        const y=.84+1.33*j;
+        for(const u of [-1,1])for(const v of [-1,1])rays.push(beam(x+.58*u,y,.227,x,y+v*.64,.227,.052,gold));
+        rim.push(flange(x,y,.254,.29,.031,edge),pin(x,y,.242,.13));
+      }
+    }
     const traverse=yield* automaton(wall,lite);
     for(let j=0;j<48;j++){
       const a=j*pi/24,x=Math.cos(a),y=Math.sin(a),r=j%2?2.44:2.64;
@@ -668,10 +694,10 @@
       add(root,seats,x,0,seat.z,seat.side>0?0:pi);
       if(!lite)R.floorPanel(root,shade,x,.022,seat.z);
     }
-    for(const side of [-1,1])for(const z of [10,16,22])
-      add(root,tables,8+side*4.83,0,z,side>0?0:pi);
+    for(const side of [-1,1])for(const z of R.waiting)
+      add(root,tables,8+side*(R.hallWidth(z)-.91),0,z,side>0?0:pi);
     const rug=R.carpet(3.48,6);
-    for(const z of [10,16,22])R.floorPanel(root,rug,8,.033,z);
+    for(const z of R.waiting)R.floorPanel(root,rug,8,.033,z);
     const compass=R.medal(4.21,false,false);
     R.floorPanel(root,compass,8,.052,4);
     return (t,clock)=>{
@@ -759,8 +785,8 @@
     }
     // The station roof springs from the capitals, well above the track.
     for(let i=1;i<R.hallBays.length;i++){
-      const z=R.hallBays[i-1],bay=add(root,null,8,5.72-h*5.74/r,z);
-      bay.scale.x=bay.scale.y=5.74/r;bay.scale.z=(R.hallBays[i]-z)/d;
+      const z=R.hallBays[i-1],bay=add(root,null,8,5.72-h*R.hallWidth(z)/r,z);
+      bay.scale.x=bay.scale.y=R.hallWidth(z)/r;bay.scale.z=(R.hallBays[i]-z)/d;
       add(bay,frame);if(!lite)add(bay,panes);
     }
     const tick=yield* concourse(root,lite);
@@ -850,7 +876,8 @@
   // rail underneath records the visitor's ledger punches, in coach order.
   const sweep=i=>(i/33-.5)*pi*1.62;
   const regulator=function* (root,lite,stamps){
-    const end=add(root,null,0,1.62,124.74,pi);
+    const end=add(root,null,0,1.53,R.tailZ+7.11,pi);
+    end.scale.x=end.scale.y=end.scale.z=.54;
     const backing=panel(5.78,3.72,1024,656,(c,w,h)=>{
       const rand=BL.math.mulberry32(210000);
       c.translate(w/2,h/2);

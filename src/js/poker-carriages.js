@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   const BL=window.BL, M=BL.models, pi=Math.PI;
-  const {cars,cab,add,panel,board,mesh,clerk,beam,box,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream}=BL.pokerRailway;
+  const {cars,cab,pitch,tailZ,add,panel,board,mesh,clerk,beam,box,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream}=BL.pokerRailway;
   const chapters=["1870s · Gold Mountain","1971 · The gold window closes","The great expansion","3 January 2009 · Genesis","Around 2140 · A fee market"];
 
   // Carpet, upholstery and the pair of pictures seen when entering
@@ -18,7 +18,7 @@
     [1,2,0],[0,3,4],[2,1,3],[0,4,1],[1,0,2],[2,5,1]];
   const marquetry=lite=>{
     const sheets=[],w=lite?192:336,h=w*1.5;
-    for(let i=0;i<6;i++)sheets.push(panel(1.94,3.04,w,h,(c,W,H)=>{
+    for(let i=0;i<6;i++)sheets.push(panel(1.94,3.54,w,h,(c,W,H)=>{
       c.fillStyle="#462423";c.fillRect(0,0,W,H);
       c.strokeStyle=gold;c.strokeRect(8,8,W-16,H-16);
     }));
@@ -70,7 +70,7 @@
   });
   // Cloisonné spandrels. The feathers are painted once. The projecting
   // cornice and recessed nameplate throw separate highlights on the brass.
-  const frieze=()=>panel(9.43,1.49,1536,242,(c,w,h)=>{
+  const frieze=()=>panel(9.43,1.05,1536,242,(c,w,h)=>{
     const rand=BL.math.mulberry32(1869);
     c.fillStyle="#101317";c.fillRect(0,0,w,h);
     c.translate(w/2,h/2);
@@ -108,9 +108,9 @@
     const trim=[],cloth=[],dome=[],stuff=[];
     for(const s of [-1,1]){
       const x=s*2.76;
-      trim.push(box(x,1.54,0,.088,3.08,.38,brass),box(x*1.03,1.54,0,.044,3.08,.36,cream));
+      trim.push(box(x,1.79,0,.088,3.58,.38,brass),box(x*1.03,1.79,0,.044,3.58,.36,cream));
       for(const y of [.15,.34,2.41,2.78])trim.push(box(x,y,0,.21,.083,.43,gold));
-      for(const h of [3.09,4.57])trim.push(box(0,h,s*.12,9.5,.054,.18,gold));
+      for(const h of [3.59,4.57])trim.push(box(0,h,s*.12,9.5,.054,.18,gold));
       for(let j=0;j<8;j++){
         const h=.53+j*.05;
         trim.push(beam(s*(4.68-h),4.57,.215,s*4.68,4.57-h,.215,.043,j%2?copper:gold));
@@ -153,13 +153,13 @@
     return {pendant,dress:(car,i,fan,leaves,side,overhead)=>{
       for(const s of [-1,1]){
         if(i!==12)overhead(add(car,fan,0,4.805,2.45*s),4.79,2.41).rotation.x=pi/2;
-        add(car,leaves[s>0?1:0],s*3.787,1.54,-4.835);
-        if(i)add(car,leaves[s>0?1:0],s*3.787,1.54,-5.02,pi);
-        if(i===12)add(car,leaves[s>0?1:0],s*3.787,1.54,4.81,pi);
+        add(car,leaves[s>0?1:0],s*3.787,1.79,-4.835);
+        if(i)add(car,leaves[s>0?1:0],s*3.787,1.79,-5.02,pi);
+        if(i===12)add(car,leaves[s>0?1:0],s*3.787,1.79,4.81,pi);
         if(i!==12)for(const z of [-2.39,2.39])side(add(car,curtain,s*4.343,.991,z,-s*pi/2),s*4.08,.45);
       }
       if(i)add(car,post,0,0,-4.93);
-      if(i && i<10)side(add(car,cases,4.25,2.43,3.58),3.84,1.2);
+      if(i && i<9 && i!==7)side(add(car,cases,4.25,3.03,3.58),3.84,1.2);
     }};
   };
 
@@ -208,7 +208,7 @@
     // cut through it, silhouetted against the valley light.
     const mist=c.createLinearGradient(0,134,0,249);
     mist.addColorStop(0,colors[2]+"00");mist.addColorStop(1,colors[2]+"68");
-    c.drawImage(massif,0,0,1280,256);
+    c.drawImage(massif,0,-78,1280,334);
     c.fillStyle=mist;c.fillRect(0,134,1280,115);
     for(let k=0;k<3;k++){
       const stone=c.createLinearGradient(0,164,0,257);
@@ -290,6 +290,17 @@
       c.fillStyle=j%4?"#ffc27266":"#ffe6adba";
       c.fillRect(x,264+y,rand()*7+.5,.31+rand()*.61);
     }
+  });
+  // The end walls meet the same vertical slices as the long windows.
+  // Fade their inner edges into the pass without repeating the sun.
+  const endSky=sky=>panel(62.04,43,sky.width*.5,sky.height,(c,w,h)=>{
+    c.translate(w,0);c.scale(-1,1);
+    c.drawImage(sky,0,0,sky.width*.33,h,0,0,w*.59,h);
+    const fade=c.createLinearGradient(w*.41,0,w*.59,0);
+    fade.addColorStop(0,"#fff");fade.addColorStop(1,"#fff0");
+    c.globalCompositeOperation="destination-in";c.fillStyle=fade;c.fillRect(0,0,w,h);
+    c.globalCompositeOperation="destination-over";
+    c.drawImage(sky,sky.width*.67,0,sky.width*.33,h,w*.41,0,w*.59,h);
   });
   const waterlight=()=>panel(105,28,1024,256,(c,W,H)=>{
     const rand=BL.math.mulberry32(983),deep=c.createLinearGradient(0,0,0,H);
@@ -375,11 +386,13 @@
       add(parent,wall);add(parent,ribs);add(parent,halo,0,0,.52);
     };
   };
-  const shoreline=function* (root,lite,scenery){
+  const shoreline=function* (root,lite,scenery,vapour){
+    const caps=[],ends=[],chimneys=[];
     const rand=BL.math.mulberry32(2109),banks=[],buildings=[],shadows=[],posts=[],distant=[],ripples=[],isles=[],skies=[],landmarks=[];
     const massif=yield* R.alpine(lite);
     for(let i=0;i<5;i++){
       skies.push(panelSky(i,massif.width,massif));yield;
+      caps.push(endSky(skies[i].imageSurface.canvas));yield;
       const p=[box(0,-.59,0,3.64,.46,6.78,iron),box(0,-.38,0,3.79,.11,6.89,wood)];
       // Common quay. Both faces are visible from the opposite rows of seats.
       for(const side of [-1,1]){
@@ -489,20 +502,71 @@
       }
       const pier=mesh(...p);pier.tintedMetal=.39;landmarks.push(pier);yield;
     }
-    const hamlet=[];
-    for(let i=0;i<5;i++){
-      const z=1.51*i,h=.74+rand()*.92;
-      hamlet.push(box(0,h*.5-.31,z,.98,h,1.28,i%2?wood:iron),
-        box(0,h-.33,z,1.21,.078,1.48,iron),box(.29,h,z+.39,.121,.87,.157,iron),
-        box(0,h*.44-.11,z-.24,1.01,.178,.18,cream,.89),box(0,h*.44-.11,z+.24,1.01,.178,.18,amberSky,.88));
-      for(const side of [-1,1]){
-        hamlet.push(M.moved(M.turnedX(box(0,0,0,1.26,.073,.84,iron),side*.558),0,h-.086,z+side*.352),
-          box(side*.53,h*.39-.07,z,.036,.617,.047,iron));
-        for(let k=-1;k<=1;k++)hamlet.push(box(side*.522,h*.44-.11,z+.139*k,.064,.243,.029,wood));
+    // The quay faces the windows along -X. Two deep cottages share a
+    // cobbled landing, with a stone waterline and timber balconies.
+    const hamlet=[box(0,-1.11,3,7.9,1.68,18.6,"#42404a"),box(0,-.32,3,8.1,.18,18.85,"#726459")];
+    for(let i=0;i<2;i++){
+      const z=i?7.35:-1.35,h=i?5.06:2.66,rise=i?1.92:2.14,paint=i?"#7d4431":"#426161";
+      hamlet.push(box(0,h/2-.23,z,5.1,h,6.2,paint),box(-.05,.05,z,5.24,.56,6.31,"#66554d"),
+        box(-2.59,.73,z,.16,1.92,.98,wood),box(-2.69,.98,z,.06,.52,.57,"#fcba65",.93),
+        box(1,h+1,z+1.62,.65,3.44,.63,"#754e40"),box(1,h+2.7,z+1.62,.82,.18,.78,iron));
+      hamlet.push(M.moved(M.turnedY(M.prism([[-3.1,0],[3.1,0],[0,rise]],5.1,paint,.6),pi/2),0,h-.23,z));
+      for(const s of [-1,1]){
+        const slope=Math.atan2(rise,3.1),y=h-.23+rise*.426;
+        for(const [dy,col] of [[0,iron],[.12,"#bdcad6"]])
+          hamlet.push(M.moved(M.turnedX(box(0,0,0,6.02,.14,3.64/Math.cos(slope),col,.62),s*slope),0,y+dy,z+s*1.78));
+        hamlet.push(box(-2.58,h/2-.23,z+s*3,.17,h,.17,wood));
+        hamlet.push(beam(-2.67,h-.23,z+3.14*s,-2.67,h+rise-.23,z,.14,wood),
+          beam(-2.65,h-.26,z+2.94*s,-2.65,h-1.08,z+2.25*s,.13,wood));
+        for(let level=0;level<=i;level++){
+          const v=1.08+level*2.43,u=z+s*1.83;
+          hamlet.push(box(-2.58,v,u,.12,1.34,1.29,wood),box(-2.66,v,u,.053,1.12,1.08,"#ffc47c",.95),
+            box(-2.71,v,u,.06,1.14,.069,wood),box(-2.71,v,u,.06,.068,1.13,wood),
+            box(-2.73,v-.65,u,.44,.12,1.51,copper));
+          for(const d of [-1,1])hamlet.push(box(-2.64,v,u+d*.78,.09,1.2,.25,i?"#30534b":"#85392d"));
+          if(!lite)hamlet.push(box(-2.76,v-.57,u,.32,.062,1.48,"#afbdca"));
+        }
       }
+      hamlet.push(box(-2.66,h-.25,z,.22,.18,6.4,wood),box(-2.6,h+rise*.32-.22,z,.09,.58,.58,wood),
+        box(-2.66,h+rise*.32-.22,z,.08,.39,.39,cream,.93),box(-2.71,.49,z+.33,.12,.11,.11,gold),
+        box(-2.76,-.17,z,.81,.14,1.49,"#958372"));
+      if(i){
+        hamlet.push(box(-2.61,3.23,z,.14,1.94,1,wood),box(-2.71,3.58,z,.06,.82,.64,cream,.81));
+        hamlet.push(box(-3.05,2.22,z,1.18,.2,6.48,wood),box(-3.56,3.14,z,.11,.13,6.41,copper));
+        for(let j=-7;j<=7;j++)hamlet.push(box(-3.56,2.69,z+j*.45,.074,.92,.074,wood));
+      }
+      for(let j=-3;j<=3;j++)hamlet.push(box(-3.94,-.82,z+j*1.26,.16,1.72,.19,iron));
     }
-    hamlet.push(box(0,-.89,3,2,1.21,8.3,iron),box(0,-.361,3,2.26,.134,8.52,copper));
-    for(let j=0;j<9;j++)for(const s of [-1,1])hamlet.push(drum(s*1.092,-1.53,j-1,.061,1.4,wood,.32,7));
+    // The landing runs the length of both houses. Leave breaks in the
+    // ironwork at the steps down to the mooring and light each doorway.
+    for(let j=-5;j<=11;j++){
+      if(j===-2 || j===7)continue;
+      hamlet.push(box(-3.96,.22,j,.075,.93,.077,iron),box(-3.96,.68,j,.12,.067,.12,copper));
+      if(j!==-3 && j!==6 && j<11)hamlet.push(box(-3.96,.615,j+.5,.061,.073,1,wood));
+    }
+    for(const z of [-1.35,7.35]){
+      hamlet.push(box(-4.82,-.54,z,1.84,.29,1.51,wood),box(-4.22,-.32,z,.66,.17,1.51,"#958372"),
+        box(-2.96,1.85,z,.86,.074,.064,iron),box(-3.3,1.73,z,.08,.27,.08,copper),
+        box(-3.3,1.48,z,.19,.26,.19,cream,1),box(-3.3,1.34,z,.23,.062,.23,iron));
+      for(const s of [-1,1])hamlet.push(drum(-5.54,-1.63,z+s*.7,.118,1.51,wood,.39,7),
+        drum(-5.54,-.18,z+s*.7,.13,.09,copper,.6,7));
+      if(!lite)for(let k=0;k<8;k++)hamlet.push(box(-4.54-k*.15,-.39,z,.14,.044,1.48,k%2?"#59392e":"#674334"));
+    }
+    // A distant passenger waiting with a lamp. Bake the silhouette
+    // into the quay so it shares the shore's draw and reflection.
+    const x=-3.42,z=-3.36;
+    for(const s of [-1,1])hamlet.push(box(x,.02,z+s*.119,.24,.5,.185,wood),
+      box(x,.56,z+s*.287,.185,.49,.14,red));
+    hamlet.push(box(x,.58,z,.36,.68,.49,blue),box(x,1.04,z,.42,.39,.44,"#be794c"),
+      box(x,1.23,z,.45,.17,.49,red),box(x,.86,z,.43,.117,.51,gold),
+      box(x-.18,.28,z-.32,.18,.22,.17,fire,1),box(x-.18,.42,z-.32,.21,.062,.22,iron));
+    const needles=BL.math.mulberry32(785);
+    for(const [x,z,h] of [[-.47,2.83,7.7],[1.1,2.21,6.2],[.33,11.45,8.6],[-.4,-5.64,5.3]]){
+      const tree=M.geometry();
+      R.fir(tree,0,0,0,h,needles);
+      hamlet.push(M.moved(M.turnedY(tree,-pi/2),x,-.18,z));
+    }
+    yield;
     // Low lights along the viaduct leave the horizon clear from a seated position.
     const town=mesh(...hamlet),beacon=[M.lathe({profile:[[.19,-1.76],[.19,-.56],[.11,-.36],[.073,.24],
       [.17,.31],[.17,.36],[.115,.41],[0,.41]],segments:10,color:iron,emissive:.29}),
@@ -570,15 +634,23 @@
     const wave=[],surface=waterlight(),shade=reflectedLights(),waterRows=[];yield;
     for(let j=0;j<58;j++)wave.push(box(rand()*11,-1.41+rand()*.13,rand()*21,.032,.008,.071+rand()*.53,j%5?"#708796":"#ca8e61",.48));
     const glints=mesh(...wave);
-    const water=mesh(box(0,-1.62,0,65,.15,232,"#0e253c",.77));add(root,water,0,0,60);
+    const water=add(root,mesh(box(0,-1.62,0,65,.15,114,"#0e253c",.77)));
+    const roof=add(root,panel(62.1,108.1,256,512,(c,w,h)=>{
+      c.fillStyle="#0b1528";c.fillRect(0,0,w,h);c.fillStyle="#b1bccf";
+      const stars=BL.math.mulberry32(211);
+      for(let j=0;j<354;j++)c.fillRect(stars()*w,stars()*h,.56,.56);
+    }),0,23.49);
+    roof.rotation.x=pi/2;
     yield;
     for(const s of [-1,1]){
       const sheet=add(root,null,s*17,-1.526,0,-s*pi/2);
       add(sheet,surface).rotation.x=-pi/2;waterRows.push(sheet);
+      ends.push(add(root,caps[0],0,2,0,s>0?pi:0));
       distant.push(add(root,skies[0],s*31,2,0,-s*pi/2));
       for(let j=0;j<4;j++){
-        const bank=add(root,null,s*22,0,0,s<0?pi:0);
+        const bank=add(root,null,s*24,0,0,s<0?pi:0);
         banks.push(bank);buildings.push(add(bank,town));
+        if(j%2)for(let k=0;k<(lite?2:4);k++)chimneys.push(add(bank,vapour,1));
         const reflection=add(bank,null,-4.95,-1.505,3,-pi/2);
         add(reflection,shade).rotation.x=-pi/2;shadows.push(reflection);
         ripples.push(add(root,glints,s*7,0,0,s<0?pi:0));
@@ -591,7 +663,7 @@
         lenses.push(add(island,lamp,-1.26,2.16,-.28,-pi/2));
         reflections.push(add(island,path,-2,-1.476,0));
       }
-      for(let j=0;j<6;j++)posts.push(add(root,pole,s*6.23,0,0));
+      for(let j=0;j<8;j++)posts.push(add(root,pole,s*6.23,0,0));
     }
     // Both sides pass the same lamps as the landscape changes behind them.
     const cutting=add(root,null),bay=cuttingBay();
@@ -600,21 +672,31 @@
     yield;
     // Include every chapter in preparation and the director's live set.
     // Otherwise its minute sweep evicts the skies between tunnel changes.
-    scenery.push(...skies,...landmarks,town,mill,towers);
+    scenery.push(...skies,...caps,...landmarks,town,mill,towers);
     // Wrap each row outside both panes. Relative speeds convey distance.
     const pass=(nodes,spacing,offset,p,distance)=>{
       const span=nodes.length*spacing*.5;
-      for(let j=0;j<nodes.length;j++)nodes[j].position.z=p.z-span*.5+((distance-p.z+span*4+j*spacing)%span)+offset;
+      for(let j=0;j<nodes.length;j++)nodes[j].position.z=p.z-span*.5+(((distance-p.z+j*spacing)%span+span)%span)+offset;
     };
     return (p,distance,chapter,elapsed,calm)=>{
       const offset=(elapsed+21)%42-21;
       cutting.visible=!calm && elapsed>21 && Math.abs(offset)<4;
-      if(cutting.visible)cutting.position.z=p.z+offset*5.33;
+      if(cutting.visible)cutting.position.z=p.z+offset*R.speed;
+      // Keep the painted ends outside the whole carriage shell, not
+      // just outside the current view. Span the sides between those ends.
+      const eyeZone=p.z+2*Math.sin(distance*.012);
+      const front=Math.min(eyeZone-53.99,-pitch/2-1);
+      const back=Math.max(eyeZone+53.99,tailZ+pitch/2+1);
+      const centre=(front+back)/2,span=back-front;
+      roof.position.z=water.position.z=centre;
+      roof.scale.y=span/108.1;water.scale.z=Math.max(1,span/114);
       for(let j=0;j<2;j++){
-        distant[j].geometry=skies[chapter];
-        waterRows[j].position.z=distant[j].position.z=p.z+2*Math.sin(distance*.012);
+        ends[j].geometry=caps[chapter];ends[j].position.z=j?back:front;
+        distant[j].geometry=skies[chapter];distant[j].scale.x=span/108;
+        distant[j].position.z=centre;
+        waterRows[j].position.z=eyeZone;
       }
-      pass(banks,28,-4,p,distance*.38);
+      pass(banks,28,-3,p,distance*.38);
       for(let j=0;j<banks.length;j++){
         banks[j].visible=chapter!==3;
         const city=chapter===2 || chapter===4 || chapter===1 && j%2;
@@ -624,8 +706,17 @@
         building.scale.y=city && !calm && chapter!==4?.37+.63*BL.math.clamp((banks[j].position.z-p.z+22)/24,0,1):1;
         building.position.y=(building.scale.y-1)*1.53;
         reflection.position.z=city?6.34:3;
-        reflection.scale.x=city?1.68:1;
+        reflection.scale.x=city?1.68:building.geometry===town?2.22:1;
         reflection.scale.z=1+.07*Math.sin(distance*.51+j);
+      }
+      for(let j=0;j<chimneys.length;j++){
+        const n=chimneys[j],bank=1+2*Math.floor(j/(lite?2:4));
+        n.visible=!calm && banks[bank].visible && buildings[bank].geometry===town;
+        if(!n.visible)continue;
+        const u=(elapsed*.34+j*.281)%1;
+        n.position.y=(j%2?7.88:5.48)+u*1.96;
+        n.position.z=(j%2?8.97:.27)+u*u*1.6;
+        n.scale.x=n.scale.y=.16+.51*u;n.rotation.y=-pi/2;n.smokeOpacity=.47*(1-u);
       }
       // Centre a landmark in a still window. Align the first workshop
       // with the end of the cutting, independent of the chosen seat.
@@ -662,7 +753,8 @@
   };
   // A brass-edged travelling desk. Its hinges are on the window side.
   const archive=function* (root,glow){
-    const trunk=add(root,null,-4.02,1.37,120,pi/2);
+    const trunk=add(root,null,-1.22,1.06,tailZ,pi/2);
+    trunk.scale.x=trunk.scale.y=trunk.scale.z=.76;
     const base=[box(0,-.73,0,1.31,1.26,.84,wood),box(0,-.071,0,1.47,.113,.95,gold),
       box(0,.156,0,1.14,.316,.73,"#803521"),box(0,.315,0,1.16,.028,.749,gold),
       box(0,.332,0,1.04,.018,.63,red),box(0,.11,.427,.38,.046,.068,wood)];
@@ -691,8 +783,8 @@
     yield;
     // Front is +Z in the desk frame. Amber phosphor, stacked in-tray,
     // a green glass banker's shade, coiled cable and individually keyed rows.
-    const desk=add(root,null,0,0,123.26,pi),bakelite="#b5a487",bone="#e5cda4";
-    desk.visible=false;
+    const desk=add(root,null,0,0,tailZ+4.89,pi),bakelite="#b5a487",bone="#e5cda4";
+    desk.visible=false;desk.scale.x=desk.scale.y=desk.scale.z=.74;
     const d=[box(0,.94,0,2.72,.106,1.25,wood),box(0,.881,0,2.72,.028,1.26,gold),
       box(0,.995,0,2.61,.013,1.15,"#194039"),box(0,1.087,-.187,1.34,.16,.73,bakelite),
       box(0,1.21,-.223,.74,.127,.54,iron),box(0,1.681,-.231,1.187,.876,.682,bakelite),
@@ -791,6 +883,7 @@
     const root=add(parent,null,cab),joinery=marquetry(lite),exhibits=[],guests=[];
     root.visible=false;
     const {carpet,spill,medal,floorPanel}=BL.pokerRailway;
+    const across=.35,up=.7,along=pitch/10;
     const glow=spill(2.2,2.2),halo=spill(3.2,2.3);
     const needles=[],dial=panel(.73,.73,192,192,c=>{
       c.translate(96,96);
@@ -823,6 +916,7 @@
     yield;
     const cabDetail=add(root,null),stoke=firebox(cabDetail,glow,lite);yield;
     yield* BL.pokerRailwayModels.cab(cabDetail);
+    cabDetail.scale.x=.65;
     const exhaust=[];
     for(const s of [-1,1])for(let j=0;j<(lite?3:6);j++)exhaust.push(add(cabDetail,vapour,s*1.37,1.96,-3.981));
     const grip=M.turnedZ(M.turn([[0,-.35],[.081,-.35],[.089,-.31],[.061,-.272],[.061,.272],[.089,.31],[.081,.35],[0,.35]],20,"#641c19",.31),pi/2);
@@ -836,14 +930,17 @@
     }
     const brake=add(root,mesh(...handle),0,1.082,-3.13);
     brake.geometry.tintedMetal=.37;
-    const gauge=board(root,0,2.619,-4.17,0,3.021,.77,"EMERGENCY BRAKE","PULL TO STOP THE TRAIN");
+    const gauge=board(root,0,2.54,-4.17,0,2.67,.59,"EMERGENCY BRAKE","PULL TO STOP THE TRAIN");
     yield;
-    const driver=yield* clerk(root,-1.96,0,-3.71,.49,0);yield;
-    const clock=board(root,0,3.61,4.79,pi,4.68,.62,chapters[0]);
-    const echo=board(root,0,3.34,124.39,pi,4.2,.63,"THE LAST CAR","210 000 BLOCKS PER ERA");
+    const driver=yield* clerk(root,-1.08,0,-2.13,.49,0,.64);yield;
+    // The era shares the first lintel. A second hanging board would
+    // dip into the headroom above the cab passage.
+    let firstSign;
+    const clock=chapter=>firstSign("1  ·  "+cars[1].toUpperCase(),chapter);
+    const echo=board(root,0,2.81,tailZ+6.69,pi,2.36,.34,"THE LAST CAR","210 000 BLOCKS PER ERA");
     yield;
     const archiveRoom=add(root,null);
-    const accountant=yield* clerk(archiveRoom,1.99,0,123.49,pi+.24,12),keeper=accountant.root;yield;
+    const accountant=yield* clerk(archiveRoom,1.07,0,tailZ+3.46,pi+.24,12,.64),keeper=accountant.root;yield;
     const vault=yield* archive(archiveRoom,glow),genesis=vault.desk;
     keeper.visible=false;
     const fabrics=[];
@@ -863,8 +960,8 @@
         lining.push(M.moved(M.turnedZ(slat,Math.atan2(v-y,u-x)),(x+u)/2,(y+v)/2,0),
           box(x,y-.069,0,.047,.057,10,j===4?cream:gold,j===4?.98:.36));
         ribs.push(beam(x,y-.147,0,u,v-.147,0,.145,wood),beam(x,y-.218,0,u,v-.218,0,.046,gold));
-        curves.push(beam(s*(2.71+.77*(1-Math.cos(a))),2.22+.86*Math.sin(a),-4.76,
-          s*(2.71+.77*(1-Math.cos(b))),2.22+.86*Math.sin(b),-4.76,.087,gold));
+        curves.push(beam(s*(2.71+.77*(1-Math.cos(a))),2.72+.86*Math.sin(a),-4.76,
+          s*(2.71+.77*(1-Math.cos(b))),2.72+.86*Math.sin(b),-4.76,.087,gold));
       }
       fixtures.push(box(s*4.5,3.17,0,.34,.21,10,wood),box(s*4.38,3.047,0,.085,.055,10,gold),
         box(s*4.36,3.29,0,.127,.063,10,cream,.93));
@@ -902,14 +999,14 @@
       for(const s of [-1,1])jambs.push(box(post+s*.091,2.09,0,.016,.476,.175,copper));
       for(let k=0;k<4;k++){
         const x=side*(2.78+k*.109);
-        moulding.push(beam(x,2.3,0,side*2.35,3.06,0,.039,k%2?copper:gold));
+        moulding.push(beam(x,2.8,0,side*2.35,3.56,0,.039,k%2?copper:gold));
       }
       for(const z of [-.15,.15]){
-        moulding.push(box(side*2.297,3.61,z,.066,.92,.06,gold),
-          M.moved(M.turnedZ(box(0,0,0,.18,.18,.078,cream,.87),pi/4),side*2.297,3.61,z));
+        moulding.push(box(side*2.297,4.05,z,.066,.79,.06,gold),
+          M.moved(M.turnedZ(box(0,0,0,.18,.18,.078,cream,.87),pi/4),side*2.297,4.05,z));
       }
     }
-    for(const y of [3.062,3.133,4.351])moulding.push(box(0,y,0,9.41,.051,.394,gold));
+    for(const y of [3.562,3.633,4.477])moulding.push(box(0,y,0,9.41,.051,.394,gold));
     const columns=mesh(...jambs),posts=mesh(...outer),cornice=mesh(...moulding);
     columns.tintedMetal=posts.tintedMetal=.71;cornice.tintedMetal=.54;yield;
     const meshHanger=mesh(box(0,.34,0,.05,.77,.05,gold));
@@ -933,22 +1030,30 @@
       ring(0,0,0,.122,.024,gold),M.turnedZ(box(0,0,0,.148,.148,.055,glass,1),pi/4))};
     yield;
     for(let i=0;i<cars.length;i++){
-      const z=i*10,car=add(root,null,0,0,z),accent=E.palette[i],p=[];
+      const z=i*pitch,car=add(root,null,0,0,z),accent=E.palette[i],p=[];
+      // The ornate ribs and panels share a ten-bay drawing grid. Fit that
+      // shell to the body. Furniture and people use passenger dimensions.
+      car.scale.x=across;car.scale.y=up;car.scale.z=along;
+      const furnish=(node,w,h,d)=>{
+        node.scale.x=w/across;node.scale.y=h/up;node.scale.z=d/along;
+        return node;
+      };
       const [fabric,left,right]=decor[i],{bench,runner,fan}=fabrics[fabric],leaves=[joinery[left],joinery[right]];
       // Cache the last wall before each fitting in either direction.
       // The opening is slightly oversized so grazing views stay intact.
       const fit=(node,half,x,y=0,pair=false)=>{
-        const at=node.position.z+(node.parent===car?z:0);
-        const first=5.07,last=first+10*(cars.length-2);
-        const front=Math.min(last,first+10*Math.floor((at-half-first-.01)/10));
-        const back=Math.max(first,first+10*Math.ceil((at+half-first+.01)/10));
+        const at=node.parent===car?z+node.position.z*along:node.position.z;
+        half*=along;
+        const first=5.07*along,last=first+pitch*(cars.length-2);
+        const front=Math.min(last,first+pitch*Math.floor((at-half-first-.01)/pitch));
+        const back=Math.max(first,first+pitch*Math.ceil((at+half-first+.01)/pitch));
         fittings.push({node,front,back,near:at-half,far:at+half,x,y,pair});
         return node;
       };
       const side=(node,x,half)=>fit(node,half,x);
       const overhead=(node,y,half)=>fit(node,half,0,y);
       const pillars=at=>{
-        add(car,columns,0,0,at);
+        add(car,columns,0,0,at).scale.y=1.18;
         fit(add(car,posts,0,0,at),.16,4.44,0,true);
       };
       dress(car,i,fan,leaves,side,overhead);
@@ -991,14 +1096,14 @@
       }
       pillars(-4.788);
       add(car,cornice,0,0,-4.93);
-      overhead(add(car,enamel,0,3.858,-4.841),3.11,0);
+      overhead(add(car,enamel,0,4.123,-4.841),3.59,0);
       if(i){
-        overhead(add(car,enamel,0,3.858,-5.019,pi),3.11,0);
+        overhead(add(car,enamel,0,4.123,-5.019,pi),3.59,0);
         pillars(-5.072);
         add(car,arches);
       }
       if(i===12){
-        add(car,enamel,0,3.858,4.827,pi);
+        add(car,enamel,0,4.123,4.827,pi);
         pillars(4.742);
       }
       for(const z of [-2.5,2.5]){
@@ -1007,7 +1112,7 @@
         const mount=i===12?5.01:4.49;
         const hanger=add(car,meshHanger,x,mount-.57,z);
         if(i!==12)overhead(hanger,mount-.63,.03);
-        lamps.push(add(car,pendant,x,mount-1.23,z));
+        lamps.push(furnish(add(car,pendant,x,mount-1.23,z),.72,.7,.72));
         if(!lite){
           add(car,glow,x,mount-1.09,z+.35);add(car,glow,x,mount-1.09,z-.35,pi);
           floorPanel(car,halo,0,.044,z);
@@ -1018,39 +1123,44 @@
       for(const s of [-1,1]){
         p.push(box(2.38*s,.029,0,.05,.01,10,gold),box(s*4.72,.47,0,.16,.94,10,accent),
           box(s*4.72,i===12?2.97:3.43,0,.16,i===12?.18:.84,10,accent),box(s*4.63,.95,0,.26,.09,10,gold),
-          box(s*3.78,1.54,-4.93,2.02,3.08,.14,wood),box(s*2.75,1.54,-4.82,.1,3.08,.11,gold));
+          box(s*3.78,1.79,-4.93,2.02,3.58,.14,wood),box(s*2.75,1.79,-4.82,.1,3.58,.11,gold));
         for(let j=-2;j<=2;j++)if(s>0 || j)p.push(box(s*4.69,2,j*2.39,.19,2,.12,copper));
       }
-      p.push(box(0,3.99,-4.93,9.6,1.8,.14,wood));
+      // Keep 2.47 m clear under the brass edging for tall hoods in motion.
+      p.push(box(0,4.24,-4.93,9.6,1.3,.14,wood));
       if(!i || i===12)p.push(box(0,2.44,i?4.94:-4.94,9.6,4.88,.15,blue));
       if(i){
-        overhead(board(root,0,3.61,z-4.665,0,3.65,.69,i===1?"ENGINE CAB":(i-1)+"  ·  "+cars[i-1].toUpperCase()).face,3.26,0);
-        overhead(board(root,0,3.61,z-5.205,pi,3.65,.69,i+"  ·  "+cars[i].toUpperCase()).face,3.26,0);
+        overhead(board(root,0,4.05*up,z-4.665*along,0,3.65,.4,i===1?"ENGINE CAB":(i-1)+"  ·  "+cars[i-1].toUpperCase()).face,3.72,0).scale.x=.56;
+        const sign=board(root,0,4.05*up,z-5.205*along,pi,3.65,.4,i+"  ·  "+cars[i].toUpperCase());
+        overhead(sign.face,3.72,0).scale.x=.56;
+        if(i===1){firstSign=sign;clock(chapters[0]);}
       }
       for(const seat of R.seats[i]){
-        const x=seat.x+seat.side*.12;
-        side(add(car,bench,x,0,seat.z,seat.side>0?0:pi),seat.side*3.6,1);
-        if(!lite)floorPanel(car,shade,x,.019,seat.z);
+        const x=(seat.x+seat.side*.025)/across,at=seat.z/along;
+        side(furnish(add(car,bench,x,0,at,seat.side>0?0:pi),.76,.84,1.18),seat.side*2.51,1);
+        if(!lite)floorPanel(car,shade,x,.019,at);
       }
-      side(add(car,tables,4,0,0),3.56,.2);
-      if(i===10 || i===11)side(add(car,tables,4,0,-2.39),3.56,.2);
-      if(i===11)side(add(car,tables,4,0,2.39),3.56,.2);
+      const table=at=>side(furnish(add(car,tables,3.58,0,at),.77,.87,.88),2.6,.32);
+      table(0);
+      if(i===10 || i===11)table(-2.39);
+      if(i===11)table(2.39);
       if(!i){
-        p.push(box(0,.47,-3.57,2.43,.94,1.39,iron),box(0,1.15,-4.24,2.3,.44,.2,copper));
-        const whistle=add(car,null,-4.49,0,0,pi/2);
+        add(root,mesh(box(0,.47,-3.57,2.43,.94,1.39,iron),box(0,1.15,-4.24,2.3,.44,.2,copper)));
+        const whistle=add(root,null,-1.55,0,0,pi/2);
         board(whistle,0,2.384,0,0,.796,.227,"WHISTLE");
         add(whistle,mesh(drum(0,1.34,0,.014,.924,gold,.44,8),ring(0,1.217,0,.119,.023,copper),
           box(0,1.097,0,.293,.041,.048,wood),box(0,2.214,0,.054,.114,.081,gold)));
 
       }else{
         if(i<12){
-          const bay=add(car,null);
-          side(bay,-3.45,2.1);
+          // The instrument fronts remain square and recessed into the window bay.
+          const bay=furnish(add(car,null,(-1.23+4.09*.61)/across),.61,.61,.61);
+          side(bay,-2.48,1.1);
           const exhibit=exhibits[i]=E.fit(bay,i,kit),punched=!!(stamps&(1<<(i-1)));
           exhibit.reset(punched);
           if(i===9 || i===7 || i===10){
             yield;
-            guests[i]=yield* clerk(car,4.04,0,3.14,-pi/2,i);
+            guests[i]=yield* clerk(root,1.16,0,z+4.71,-pi/2,i,.65);
           }
           yield;
         }
@@ -1062,7 +1172,7 @@
     // Test the last intervening wall, on either side of the eye. Leave
     // the aisle, portals and end walls intact, including the view back.
     const sight=eye=>{
-      const x=eye.x-cab,inside=Math.abs(x)<2.7 && eye.y>0 && eye.y<3.08;
+      const x=(eye.x-cab)/across,y=eye.y/up,inside=Math.abs(x)<2.7 && y>0 && y<3.56;
       for(let i=0;i<fittings.length;i++){
         const part=fittings[i],forward=eye.z<part.near;
         const reach=forward?part.front-eye.z:eye.z-part.back;
@@ -1073,10 +1183,12 @@
         // can also show along the sides even when its crown is hidden.
         const offset=part.pair?-Math.abs(x):part.x<0?-x:x;
         part.node.cutawayWholeHidden=(!part.x || (Math.abs(part.x)-2.78)*reach>(2.78-offset)*beyond) &&
-          (!part.y || (part.y-3.1)*reach>(3.1-eye.y)*beyond);
+          (!part.y || (part.y-3.6)*reach>(3.6-y)*beyond);
       }
     };
-    const vista=yield* shoreline(root,lite,scenery);
+    // Moving scenery has no walkable floor in the passenger compartment.
+    const coast=add(root,null);coast.omitFloorPlan=true;
+    const vista=yield* shoreline(coast,lite,scenery,vapour);
     const regulator=yield* BL.pokerRailwayModels.regulator(archiveRoom,lite,stamps);
     const reveal=()=>echo("NIGHT SERVICE","ELEVEN PUNCHES");
     if(stamps===E.sealMask)reveal();
@@ -1087,7 +1199,7 @@
       for(let j=0;j<cars.length;j++){
         const flash=calm?0:Math.max(0,1-Math.abs(age-16-j*.49)*1.4);
         lamps[2*j].glow=lamps[2*j+1].glow=1+flash*1.8;
-        if(guests[j])guests[j].pose(elapsed,calm,speaker===j,0,Math.atan((p.z-j*10-3.14)*.21)*.48);
+        if(guests[j])guests[j].pose(elapsed,calm,speaker===j,0,Math.atan((p.z-j*pitch-4.71)*.21)*.48);
         if(exhibits[j])exhibits[j].update(dt,distance*.24,height,calm);
       }
       vista(p,distance,chapter,elapsed,calm);

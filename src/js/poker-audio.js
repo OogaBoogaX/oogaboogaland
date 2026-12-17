@@ -599,8 +599,8 @@
         // Two soft wheel knocks per joint. Let existing effects keep their voices.
         const v=free(noises,noiseNext=(noiseNext+1)%NOISES,now);
         if(v){
-          v.filter.frequency.setValueAtTime(316,now);
-          taps(v,2,.138,.085,.105,now,.005);
+          v.filter.frequency.setValueAtTime(pitch?238:316,now);
+          taps(v,2,1.74/BL.pokerRailway.speed,pitch?.11:.085,pitch?.23:.105,now,.005);
         }
         return;
       }

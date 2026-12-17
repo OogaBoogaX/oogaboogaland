@@ -1,7 +1,7 @@
 // Station 21. Pure exhibit arithmetic. No money, background mining or writes to the room.
 (() => {
   "use strict";
-  const BL=window.BL, {edge,cab,origin}=BL.pokerRailway;
+  const BL=window.BL, {edge,cab,pitch,tailZ,aisle,origin}=BL.pokerRailway;
   const subsidy=h=>Math.floor(5e9/2**Math.floor(h/210000));
   // Rebuild Bitcoin's first 80-byte header from the Genesis room fields.
   // One candidate per click. Display the digest in block explorer byte order.
@@ -48,8 +48,8 @@
     for(const a of actors){
       if(Math.abs(a.y)>.7)continue;
       if(train){
-        if(Math.abs(a.x-cab)<1.26 && Math.abs(a.z-10)<1.5)mask|=1;
-        if(Math.abs(a.x-cab)<1.26 && Math.abs(a.z-80)<1.5)mask|=2;
+        if(Math.abs(a.x-cab)<1.26 && Math.abs(a.z-pitch)<1.5)mask|=1;
+        if(Math.abs(a.x-cab)<1.26 && Math.abs(a.z-8*pitch)<1.5)mask|=2;
       }else{
         const z=a.z-origin,j=Math.round((z-3.4)/6.3);
         if(j>=0 && j<5 && Math.abs(z-3.4-j*6.3)<1.1 && Math.abs(a.x-edge-35.45)<1)mask|=1<<j;
@@ -63,22 +63,23 @@
   const clear=(ax,az,bx,bz,r)=>{
     if(ax>cab-5){
       // The vestibule includes the full depth of the cast jamb and sill.
-      if(Math.abs(bx-cab)>3.31-r || bz< -2.74+r || bz>122.45-r)return false;
+      if(Math.abs(bx-cab)>aisle-r || bz< -2.74+r || bz>tailZ+2.45-r)return false;
       const pad=r+.32,lo=Math.min(az,bz)-pad,hi=Math.max(az,bz)+pad;
-      const seam=5+10*Math.ceil((lo-5)/10);
-      return seam>hi || Math.max(Math.abs(ax-cab),Math.abs(bx-cab))<=2.61-r;
+      const seam=pitch*(.5+Math.ceil(lo/pitch-.5));
+      return seam>hi || Math.max(Math.abs(ax-cab),Math.abs(bx-cab))<=.78-r;
     }
     const a=ax-edge,b=bx-edge;
     az-=origin;bz-=origin;
-    if(b>36.2-r || bz>41.86-r || bz< -6.25+r)return false;
+    if(b>36.2-r || bz>(b<16?42.46:41.86)-r || bz< -6.25+r)return false;
     // The long waiting bays are recessed outside the through lane.
-    const hall=b>=2.74+r && b<=13.26-r && bz<=24.46-r &&
-      (b>=9.7+r || bz>=-4.54+r) && (bz<7.17-r || b>=3.92+r && b<=12.08-r);
+    const wide=Math.min(az,bz)>19.62+r;
+    const hall=b>=(wide?2.04:2.74)+r && b<=(wide?13.96:13.26)-r && bz<=42.46-r &&
+      (b>=9.7+r || bz>=-4.54+r) && (bz<7.17-r || b>=(wide?2.04:3.92)+r && b<=(wide?13.96:12.08)-r);
     const bridge=b>=2.74+r && bz>=1.58+r && bz<=6.42-r;
     if(!hall && !bridge && !(b>=27.58+r && bz>=.14+r) && !(bz>=2.38+r && bz<=5.62-r))return false;
     for(let i=0;i<gates.length;i++){
       const x=gates[i],half=i<2?1.62:2.42;
-      if(Math.min(a,b)>x+r || Math.max(a,b)<x-r)continue;
+      if(i===2 && wide || Math.min(a,b)>x+r || Math.max(a,b)<x-r)continue;
       const z=a===b?bz:az+(bz-az)*BL.math.clamp((x-a)/(b-a),0,1);
       if(Math.abs(z-4)>half-r)return false;
     }

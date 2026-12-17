@@ -710,6 +710,7 @@
     // The ogre in the dungeon (scene-keep.js `BL.keepFoes`), after whoever comes down to it, and back by its post when
     // they go up again. Struck down to no health, the visitor wakes on the islet.
     audio = BL.keepAudio.create();
+    BL.keepNow.show();
     const foeEnv = {
       root, input, targets, fx, renderer, audio: () => audio, crew: () => people, leaving: () => leaving, step: L.STEP,
       walk: (ax, az, bx, bz, feet, r, tall) => {
@@ -750,6 +751,7 @@
     const s = scene;
     // The walls' music, carried on from the yard (keep-audio.js `music`), all through the keep.
     if (!leaving) BL.keepAudio.music.play(here && here.cave ? null : "land");
+    BL.keepNow.play(BL.keepAudio.music.song);
     if (s.foes) s.foes.unshake(camera);
     if (s.foes) s.foes.undarken(RENDER_OPTS);
     BL.keepLink.here(dt);
@@ -912,6 +914,7 @@
     unsubscribeAccount();
     unsubscribeAccount = null;
     BL.keepAudio.music.leave();
+    BL.keepNow.hide();
     BL.net.setBody(null);
     if (unRelay) unRelay();
     unRelay = null;

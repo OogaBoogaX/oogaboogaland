@@ -1403,7 +1403,10 @@
   // The local and remote third-person equipment use one pose path. Only the local crew supplies
   // hooks for its inventory models, work targets and camera presentation.
   const backPack = (cave) => !!cave.jet && !cave.parts.jetpack;
-  const carryingAxe = (cave, controlled) => cave.weapon.primaryOwned && cave.traits.stoneAxe && cave.root.visible && cave.state !== "sleeping"
+  // Whether the primary is held, planted and slung as an axe: the character's own is, by its `stoneAxe` trait; a place's
+  // weapon in its stead (`setClub`) never is, and is carried as on any other Ooga.
+  const heldAsAxe = (cave) => cave.traits.stoneAxe && !cave.ownClub;
+  const carryingAxe = (cave, controlled) => cave.weapon.primaryOwned && heldAsAxe(cave) && cave.root.visible && cave.state !== "sleeping"
     && (controlled ? !cave.weapon.equipped : cave.state === "chilling")
     && !cave.weapon.aiming && cave.weapon.meleeTime <= 0 && !cave.weapon.reloading && !cave.weapon.reloadHandoff
     && !cave.build && !cave.bedTravel.mode && !cave.camp.seat
@@ -2260,7 +2263,7 @@
     // before possession and when moving in the initial navigation view.
     const primaryCarry = !slungClub && carryingAxe(cave, controlled);
     // A pack takes the centre of the back, and the nunchaku rides the hip either way.
-    const sideSling = slungClub && (cave.traits.nunchaku || cave.traits.stoneAxe && backPack(cave) && !cave.modelled);
+    const sideSling = slungClub && (cave.traits.nunchaku || heldAsAxe(cave) && backPack(cave) && !cave.modelled);
     const twirling = !slungClub && !primaryReady && cave.traits.nunchaku && meleePresented(cave, controlled, elapsed);
     const clubParent = slungClub ? cave.root : twirling && cave.twirlHand ? parts.armL : parts.armR;
     if (parts.club.parent !== clubParent) {
@@ -2386,7 +2389,7 @@
       setVec(parts.club.rotation, Math.PI / 2, spin, 0);
       for (let i = 0; i < parts.chukTrail.length; i++) {
         const ghost = parts.chukTrail[i];
-        ghost.visible = true;
+        ghost.visible = !cave.ownClub;
         setVec(ghost.position, out, -0.62 * h, 0.08 * h);
         setVec(ghost.rotation, Math.PI / 2, spin + side * (i + 1) * CHUK_TRAIL, 0);
       }
@@ -2396,7 +2399,7 @@
       setVec(parts.club.position, slungClub ? slingX * h : 0,
         (slungClub ? slingY : raisedPrimary ? -0.625 : -0.62) * h,
         (slungClub ? -0.3 : raisedPrimary ? 0.15 : 0.08) * h);
-      setVec(parts.club.rotation, slungClub ? cave.traits.stoneAxe ? 0 : CLUB_SLING_TILT : raisedPrimary ? 0 : cave.clubCarry.x,
+      setVec(parts.club.rotation, slungClub ? heldAsAxe(cave) ? 0 : CLUB_SLING_TILT : raisedPrimary ? 0 : cave.clubCarry.x,
         slungClub || raisedPrimary ? 0 : cave.clubCarry.y || 0, slungClub ? CLUB_SLING_ANGLE : raisedPrimary ? Math.PI / 2 : cave.clubCarry.z);
       if (cave.modelled && !slungClub && !raisedPrimary && clubParent === parts.armR) {
         // A modelled arm bends at the elbow until the forearm is square to what the hand carries, and the grip goes
@@ -2407,7 +2410,7 @@
         parts.forearmR.rotation.x = -flex;
         parts.club.rotation.x = Math.min(lean, Math.PI / 2 - flex);
         // An axe, or any stick held as one, keeps its head ahead in the hand, never across.
-        if (cave.traits.stoneAxe || carry.y) setVec(parts.club.rotation, 0, Math.PI / 2, parts.club.rotation.x);
+        if (heldAsAxe(cave) || carry.y) setVec(parts.club.rotation, 0, Math.PI / 2, parts.club.rotation.x);
         setVec(parts.club.position, 0, elbow.y - elbow.length * Math.cos(flex), elbow.z + elbow.length * Math.sin(flex));
       }
     }
@@ -2429,7 +2432,7 @@
         const depth = (quarter ? profile[k + 1] - profile[k] : profile[k + 5] - profile[k + 4]) / 2, packed = backPack(cave) && cave.jet.side;
         // With a pack on, it hangs beside the pack against the back, leaning out past the head; a long one (an axe,
         // or a stick held as one) at the same lean and turn on every body, its head in toward the body and angled back.
-        const long = cave.traits.stoneAxe, besideX = packed ? cave.jet.side + GUN_BESIDE * h : 0;
+        const long = heldAsAxe(cave), besideX = packed ? cave.jet.side + GUN_BESIDE * h : 0;
         const beside = packed ? long ? CLUB_LEAN_PACKED : besideLean(cave, besideX, -cave.back - depth, middle) : 0;
         // A weapon slung hilt up (`slingHiltUp`) lies the other way up along the same slant, mirrored, so its grip
         // comes up over the drawing hand's shoulder.
@@ -3283,6 +3286,10 @@
       // swap, and the fresh build's go down there again after it.
       const atBed = cave.parts.gun.parent === cave.sleepWeapons;
       if (atBed) takeBedWeapons(cave);
+      // A place's weapon is put by for the swap too, and goes into the fresh build's hand after it.
+      const placeClub = cave.placeClub;
+      if (placeClub) setClub(cave, null);
+      cave.clubHung = null;
       const fresh = !cave.npc && ctx.characterModel ? ctx.characterModel(cave.contributor.name) : models.caveman(contributors.traitsFor(cave.contributor.name));
       const old = cave.parts, root = cave.root, flash = old.gunFlash, lift = fresh.root.position.y - cave.template.root.position.y;
       for (const node of cave.hitNodes) input.remove(node);
@@ -3310,6 +3317,7 @@
       if (parts.dog) { attachPet(cave); pets.resume(cave.pet, oldPet); cave.pet.node.visible = root.visible; }
       refreshBody(cave);
       registerHits(cave);
+      if (placeClub) setClub(cave, placeClub);
       if (atBed && cave.bedroll) putBedWeapons(cave);
     };
     // Characters the page shows anew while the crew runs (character-live.js `subscribe`), whose bodies are renewed at
@@ -4134,7 +4142,8 @@
       math.mat4.transformPoint(MUZZLE, node.world, 0, melee ? 0 : GUN_MUZZLE_Y * h, melee ? 0 : GUN_MUZZLE_Z * h);
       return setVec(out, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
     };
-    const meleeReach = (cave = player) => Math.hypot(0.625, 0.15) * cave.traits.height + BL.scene.boundsOf(cave.parts.club.geometry).max[1];
+    // A weapon drawn smaller than it strikes gives its own `reach` (keep-models.js `heldWeapon`).
+    const meleeReach = (cave = player) => Math.hypot(0.625, 0.15) * cave.traits.height + (cave.parts.club.geometry.reach || BL.scene.boundsOf(cave.parts.club.geometry).max[1]);
     const findMeleeTarget = (cave) => {
       const hit = cave.weapon.meleeTarget;
       if (!weaponContactsEnabled() || !ctx.meleeTarget || !ctx.meleeTarget(hit, cave) || !weaponContactAllowed(hit)) hit.node = hit.owner = null;
@@ -4518,12 +4527,19 @@
     };
     // A place's own weapon in the primary's place (the Byzantine Keep's sword and axe): `club` is its geometry and the
     // angles it rests and is carried at, and `swing: "back"` for a cut drawn back over the shoulder and driven forward;
-    // null puts the character's own back. Slung and drawn as any club is.
+    // null puts the character's own back, with all that hangs on it. Slung and drawn as any club is.
     const setClub = (cave, club) => {
       const parts = cave.parts;
       if (!club && !cave.ownClub) return;
-      if (!cave.ownClub) cave.ownClub = { geometry: parts.club.geometry, rest: cave.clubRest, carry: cave.clubCarry };
+      if (!cave.ownClub) {
+        cave.ownClub = { geometry: parts.club.geometry, rest: cave.clubRest, carry: cave.clubCarry };
+        // What hangs on the character's own club (a torch's flames, a nunchaku's free stick) comes off with it. Listed
+        // once, the first time, so nothing a place hangs on its weapon is ever taken for the character's.
+        if (!cave.clubHung) cave.clubHung = parts.club.children.slice();
+        for (const node of cave.clubHung) removeChild(parts.club, node);
+      }
       const use = club || cave.ownClub;
+      cave.placeClub = club;
       parts.club.geometry = use.geometry; cave.clubRest = use.rest; cave.clubCarry = use.carry || use.rest; cave.clubSwing = club ? club.swing : undefined;
       // A `spell` chains its steps (`SPELL`), each swung as its own kind; it starts on the cast.
       cave.wandChain = cave.clubSwing === "spell" || cave.clubSwing === "frost" || cave.clubSwing === "volley";
@@ -4548,7 +4564,10 @@
       was.spellStep = cave.chain.length - 1; was.spellAge = COMBO_WINDOW; was.spellBuffer = was.chargeArmed = false; was.spellTwist = 0;
       cave.comboTwist = cave.comboSpin = cave.comboStroke = 0; cave.comboProgress = 1; cave.weapon.comboHop = cave.weapon.comboCoiled = cave.weapon.comboChained = false; cave.weapon.comboStep = 0; cave.weapon.comboAge = COMBO_WINDOW; cave.weapon.comboBuffer = false; cave.weapon.comboYaw = 0;
       cave.clubSlingProfile = clubSlingProfile(use.geometry); cave.slingRoll = undefined; cave.clubLeanPacked = undefined;
-      if (!club) cave.ownClub = null;
+      if (!club) {
+        cave.ownClub = null;
+        for (const node of cave.clubHung) addChild(parts.club, node);
+      }
       poseWeapon(cave);
     };
     // A combo's cut on its way: the chain's clock started again, the first two cuts' leap forward off the ground and the

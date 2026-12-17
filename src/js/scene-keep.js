@@ -1520,7 +1520,7 @@
    *  (`arm`) and another player's (`remoteArms`) alike. */
   const armSpec = (id, level, h) => {
     const skin = skinAt(id, level);
-    return { geometry: KM.keepWeapon(skin, h), rest: HOLD.rest, carry: HOLD.carry, swing: skin === "sword4" ? "frost" : id === "wand" && level >= 2 ? "volley" : SWINGS[id] || HOLD.swing,
+    return { geometry: KM.heldWeapon(skin, h), rest: HOLD.rest, carry: HOLD.carry, swing: skin === "sword4" ? "frost" : id === "wand" && level >= 2 ? "volley" : SWINGS[id] || HOLD.swing,
       steps: stepsAt(id, level), pause: MOVES[id] && level === 1 ? LEVEL1_PAUSE : 0, loadCast: (id === "axe" || id === "sword") && level >= LEVELS.max, loadSlam: id === "axe" && level >= LEVELS.max ? MAUL_SLAM_AT : 0, loadSky: id === "sword" && level >= LEVELS.max, skin };
   };
   /** The damage a blow of ware `w` does at the level it stands at. */
@@ -2973,7 +2973,7 @@
     if (drawn && DUSTED[skin] && (!LEVEL2[skin] || at >= 2)) { for (let i = 0; i < blade.flames.length; i++) blade.flames[i].visible = false; dustOff(dt, cave, club, DUSTED[skin]); return; }
     const on = drawn && skin === "sword4";
     if (!on) { for (let i = 0; i < blade.flames.length; i++) blade.flames[i].visible = false; return; }
-    const F = KM.FROST, u = cave.traits.height / 16 * F.cell, Y0 = F.blade[0], span = F.blade[1] - Y0;
+    const F = KM.FROST, [held, up] = KM.HELD.sword4, u = cave.traits.height / 16 * F.cell * held, lift = cave.traits.height / 16 * up, Y0 = F.blade[0], span = F.blade[1] - Y0;
     if (blade.cave !== cave) {
       // Another Ooga's blade (a new visit): the flames go onto its club; the last one's went with it.
       blade.cave = cave; blade.flames.length = 0;
@@ -2982,7 +2982,7 @@
     for (let i = 0; i < blade.flames.length; i++) {
       const n = blade.flames[i], [f, edge, big] = F.flames[i], lick = 0.75 + 0.3 * Math.sin(elapsed * (11 + i * 1.7) + i * 2.1) + 0.12 * Math.sin(elapsed * 23 + i);
       n.visible = true;
-      n.position.x = 0; n.position.y = (Y0 + f * span) * u; n.position.z = edge * bladeWide(f) * u;
+      n.position.x = 0; n.position.y = (Y0 + f * span) * u + lift; n.position.z = edge * bladeWide(f) * u;
       // Leaning out from its edge and a little up the blade.
       n.rotation.x = Math.sign(edge) * (0.95 + 0.2 * Math.sin(elapsed * 7 + i * 1.3));
       const size = big * cave.traits.height * 0.75;
@@ -2992,7 +2992,7 @@
     if (blade.due > 0) return;
     blade.due = BLADE.ember * (0.6 + Math.random() * 0.8);
     const f = Math.random(), z = (Math.random() * 2 - 1) * bladeWide(f) * u;
-    BL.math.mat4.transformPoint(SWEEP_AT, club.world, 0, (Y0 + f * span) * u, z);
+    BL.math.mat4.transformPoint(SWEEP_AT, club.world, 0, (Y0 + f * span) * u + lift, z);
     env.fx.spawnParticle(BLADE_BITS[(Math.random() * BLADE_BITS.length) | 0], SWEEP_AT[0], SWEEP_AT[1], SWEEP_AT[2], (Math.random() - 0.5) * BLADE.drift, BLADE.rise * (0.6 + Math.random() * 0.8), (Math.random() - 0.5) * BLADE.drift, BLADE.life * (0.6 + Math.random() * 0.8), 8, -0.6, -1e3);
   };
   const swooshUpdate = (dt) => {
@@ -10312,6 +10312,7 @@
     });
     footsteps = BL.footsteps.create();
     audio = BL.keepAudio.create();
+    BL.keepNow.show();
     clock = 0;
     // The land's own object, joined only now.
     BL.keepLink.open(null);
@@ -10694,6 +10695,7 @@
     // The land's playlist wherever the visitor goes on foot, none while they row or sail (the sailing music has it);
     // held as it is while they leave (the halls carry it on).
     if (!leaving) BL.keepAudio.music.play(s.ferry.state === "paddling" || s.sail ? null : "land");
+    BL.keepNow.play(audio.song || BL.keepAudio.music.song);
     if (s.nameAt >= 0 && elapsed >= s.nameAt) { s.nameAt = -1; banner("Welcome to", "Valhodl", true); }
     if (s.runAt >= 0 && elapsed >= s.runAt) { s.runAt = -1; banner("", "Run to the boat!"); }
     lightUp(s, dt, elapsed, who.x, who.z, drivenHere ? who.y - drivenHere.baseY : who.y);
@@ -10942,6 +10944,7 @@
     footsteps = null;
     audio.dispose();
     BL.keepAudio.music.leave();
+    BL.keepNow.hide();
     audio = null;
     cannonLeave().hidden = true;
     arms.release();

@@ -5004,7 +5004,7 @@
       shortlist: BL.pokerPresence.nearby(BL.remotePlayers.MAX, () => pilot.player ? avatar.root.position : camera.position, camera, BL.pokerBasement.worldY),
       visible: rec => BL.remotePlayers.sameZone(rec) && (rec.zone==="emberden" || rec.poseZone===rec.zone) &&
         BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown &&
-        (Math.abs(rec.x-BL.pokerRailway.cab)<5 && rec.z>=-5 && rec.z<=125)===!!journey?.aboard,
+        (Math.abs(rec.x-BL.pokerRailway.cab)<5 && rec.z>=-BL.pokerRailway.pitch/2 && rec.z<=BL.pokerRailway.tailZ+BL.pokerRailway.pitch/2)===!!journey?.aboard,
       posed: (cave, feetY, rec, dt) => {
       cave.parts.club.visible = cave.parts.gun.visible = false;
       const trip=rollerState?.trip;
@@ -5136,6 +5136,12 @@
     if (room.floor.gloss && renderer.kind === "webgl2") S.addChild(hallSide, room.floor.gloss);
     // The walkway and bridge polish lies a few centimetres over the floor's plane, so it draws the floor's capture
     // whenever both are on screen rather than taking the second capture slot for a second redraw of the hall.
+    // The promenade is fixed marble too. Use the same short at-rest
+    // reflection cache as the adjoining floor. A turn refreshes it at once.
+    if (crossingBridge.polish) {
+      crossingBridge.polish.geometry.restGloss = true;
+      crossingBridge.polish.restGloss = false;
+    }
     if (room.floor.gloss && crossingBridge.polish) crossingBridge.polish.geometry.reflectionShare = room.floor.gloss.geometry;
     plaqueShine = null;
     if (renderer.kind === "webgl2") {
@@ -5516,7 +5522,7 @@
     }
     // Inside the moving panorama, keep the full train in range but cull
     // the casino beyond the west windows. Exterior shots need the valley.
-    camera.far=journey.insideCoach?135:FAR;
+    camera.far=journey.insideCoach?BL.pokerRailway.tailZ+BL.pokerRailway.pitch*1.5:FAR;
     stepSeated(dt, elapsed);
     blackjack.step(dt, !onTrain() && (seatTable < 0 || holding()) && claim < 0 && !pendingStand && pilot.player === avatar && (salon < 0 || roofLevel() && rollerState?.admitted) && !promenade &&
       !panel.focused && !watching && !leaving && carry.phase === IDLE && !liftRide && !photo.active && !telescope.active && Math.abs(avatar.root.position.y - avatar.baseY - (roofLevel()?BL.rollerMotion.height:0)) < .18, elapsed, compactFloor.matches);
@@ -5755,10 +5761,20 @@
     // depth pass cheaper than shading the covered pixels on desktop.
     const interiorView = salon===0 || salon<0 && crossing===BL.pokerCrossing.ZONE.HALL && !cabin && room.root.visible &&
       Math.abs(camera.position.x)<35 && Math.abs(camera.position.z)<35 && camera.position.y>0;
-    renderOpts.tiledLighting = interiorView;
-    renderOpts.roomDepth = interiorView && salon<0;
-    renderOpts.heavyOverdraw = !compactFloor.matches && pilot.player===avatar && (interiorView ||
-      salon<0 && (cabin || avatar.root.position.x>BL.pokerRailway.edge-9 && camera.target.x>=camera.position.x-.2*Math.abs(camera.target.z-camera.position.z)));
+    // Use the hall's light masks and batched opaque shader on the railway too.
+    // Keep every lamp and caster. Trim only instances outside the pass frustum,
+    // and submit moving costume parts once against the depth of the scenery.
+    const railwayView = salon<0 && pilot.player===avatar && (cabin || avatar.root.position.x>BL.pokerRailway.edge-9);
+    renderOpts.tiledLighting = interiorView || railwayView;
+    renderOpts.roomDepth = renderOpts.tiledLighting && salon<0;
+    renderOpts.trimPassInstances = railwayView;
+    // Cover the length of the waiting room. The casino beyond it still
+    // writes depth in colour, without submitting its entire vault twice.
+    renderOpts.depthReach = railwayView && !cabin ? 40 : 0;
+    if (crossingBridge.polish) crossingBridge.polish.restGloss = railwayView;
+    // From the bridge even a westward view stacks the train, station and
+    // casino. Establish depth before shading those layers in either direction.
+    renderOpts.heavyOverdraw = railwayView || !compactFloor.matches && pilot.player===avatar && interiorView;
     renderOpts.firelight=inLowerCore ? (calm?1:.98+.065*Math.sin(elapsed*1.31)+.038*Math.cos(elapsed*2.57)) : 0;
     // The ice windows and the lower galleries look into one ocean. Keep
     // the dry rooms, suite triggers and passenger lifts on their own floor.
@@ -5864,7 +5880,7 @@
       for(let i=0;i<lamps.length;i+=8){
         galleryLights[i+4]*=dim;galleryLights[i+5]*=dim;galleryLights[i+6]*=dim;
       }
-      renderOpts.ambientFloor=Math.max(renderOpts.ambientFloor,.35);
+      renderOpts.ambientFloor=Math.max(renderOpts.ambientFloor,BL.pokerBasement.fillAt(lampFeet));
     }
     renderOpts.characterProjection=salon===0?salons.projector:null;
     // The veil's light set: the hall's until the fog has closed, none in the thickest fog, then the chapel's, which holds
@@ -6227,7 +6243,9 @@
     const count = input.targetCount; input.dispose();
     document.body.removeAttribute("data-poker-seated");
     document.body.removeAttribute("data-poker-table-view");
-    renderOpts.lights=hallLights;renderOpts.heavyOverdraw=false;renderOpts.tiledLighting=renderOpts.roomDepth=false;
+    renderOpts.lights=hallLights;renderOpts.heavyOverdraw=false;
+    renderOpts.tiledLighting=renderOpts.roomDepth=renderOpts.trimPassInstances=false;
+    renderOpts.depthReach=0;
     scene.input = scene.debug = null;
     hallSide = farTables = null; hallHidden = false;
     hud = panel = pilot = fx = people = avatar = room = mirror = input = session = game = world = go = cosmos = snow = null;
@@ -6264,6 +6282,10 @@
   };
   // Voice zone: the Ember Den, a portal of its own off the Bifrost chamber.
   const scene = BL.deferred.scene("poker", { id: "poker", padContext: "poker", voiceZone: "emberden", micKey: true, repeatKey: e => e.key.length === 1 && "-_=+".includes(e.key), ownKey: () => !!blackjack?.active, buildSteps, enter, enterSteps, update, stay, overlay: dt => { photo.afterDraw(); fx.drawOverlay(dt, extra); }, onKey, leave, liveGeometry, stats, renderOpts, wayOut, menuItems,
+    get floorName() { return journey?.floorName; },
+    floorPlaces() { return journey?.floorPlaces(); },
+    floorBase(g) { journey?.floorBase(g); },
+    floorGuide(view,project) { journey?.floorGuide(view,project); },
     // Hold a linked suite address while a guest uses its public lock.
     get routeZone() { return suiteVisit?.arrival?.zone; },
     onDonation(donation, counted = null) {

@@ -2426,7 +2426,7 @@
     if (stack.style.getPropertyValue("--duel-top") !== top) stack.style.setProperty("--duel-top", top);
   };
   const placeMic = () => {
-    const note = $("mic-note"), music = $("poker-now");
+    const note = $("mic-note"), den = $("poker-now"), music = den && !den.hidden ? den : $("keep-now");
     const playing = music && !music.hidden;
     if (!micRow || document.body.dataset.ui !== "next") return;
     const noted = note.offsetWidth > 0;

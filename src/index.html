@@ -2921,6 +2921,17 @@
         <button type="button" class="keep-quests-reset" id="keep-quests-reset" hidden>Reset quests</button>
       </div>
     </dialog>
+    <div class="poker-now" id="keep-now" role="group" aria-label="Now playing" hidden>
+      <div class="poker-track" id="keep-now-track"><span class="poker-credit"><span id="keep-now-title"></span><span id="keep-now-by"></span></span></div>
+      <input type="range" id="keep-now-volume" min="0" max="100" aria-label="Music volume">
+      <button type="button" class="poker-mute" id="keep-now-mute" aria-label="Mute music">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 9h4l5-4v14l-5-4H3z"/>
+          <path class="poker-waves" d="M16 9q3 3 0 6m3-9q6 6 0 12"/>
+          <path class="poker-silent" d="m16 9 6 6m0-6-6 6"/>
+        </svg>
+      </button>
+    </div>
     <div class="keep-hurt" id="keep-hurt" aria-hidden="true" hidden></div>
     <div class="keep-area" id="keep-area" role="status" aria-live="polite" hidden></div>
     <div class="keep-shipwars" id="keep-shipwars" role="status" aria-live="polite" hidden></div>
@@ -3751,6 +3762,7 @@
   <script src="js/keep-audio-data.js" data-defer="keep-scene"></script>
   <script src="js/keep-music-data.js" data-defer="keep-scene"></script>
   <script src="js/keep-audio.js" data-defer="keep-scene"></script>
+  <script src="js/keep-now.js" data-defer="keep-scene"></script>
   <script src="js/keep-icon-data.js" data-defer="keep-scene"></script>
   <script src="js/scene-keep.js" data-defer="keep-scene"></script>
   <script src="js/keep-fud-run.js" data-defer="keep-scene"></script>

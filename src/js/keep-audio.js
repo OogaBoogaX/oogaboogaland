@@ -15,6 +15,7 @@
 // on the music channel, each from its beginning faded in as they come there, looping while they stay and faded out as
 // they leave; `handoff()` as one Keep scene goes to the other, so the music carries on across the switch; `leave()`
 // in each scene's `leave`, which fades it out and closes it unless a handoff is under way.
+// `song`, on a scene's sound (the sailing music) and on `music`, is the name of the track playing, else null.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -548,7 +549,7 @@
       wakeLevel = 0;
       tones.length = noises.length = 0;
     };
-    return { maul, wandRain, wandRainStop, pulseBoom, runeCall, swordRaise, lightningHit, crash, ram, quest, item, wash, wake, rowing, loose, flight, strike, swish, cut, growl, yelp, howl, smash, bones, pling, click, sword, slam, ogreDie, ogreFall, cannon, plunge, blast, rumble, erupt, hull, hammer, fireCast, fireball, spellHold, spellHoldStop, spellCharge, fireHit, burn, listen, setMuted, dispose, get open() { return !!ctx; } };
+    return { maul, wandRain, wandRainStop, pulseBoom, runeCall, swordRaise, lightningHit, crash, ram, quest, item, wash, wake, rowing, loose, flight, strike, swish, cut, growl, yelp, howl, smash, bones, pling, click, sword, slam, ogreDie, ogreFall, cannon, plunge, blast, rumble, erupt, hull, hammer, fireCast, fireball, spellHold, spellHoldStop, spellCharge, fireHit, burn, listen, setMuted, dispose, get open() { return !!ctx; }, get song() { return rowSrc ? rowOrder[rowTurn] : null; } };
   };
 
   // ---------- the places' music ----------
@@ -631,7 +632,7 @@
       on = null;
       clearTimeout(timer); timer = setTimeout(close, (PLACE_OUT + 0.2) * 1000);
     };
-    return { play, handoff, leave, get playing() { return on; } };
+    return { play, handoff, leave, get playing() { return on; }, get song() { return on && src[on] ? song(on) : null; } };
   })();
 
   BL.keepAudio = { create, music };

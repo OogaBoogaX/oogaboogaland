@@ -202,27 +202,32 @@
     cx,y+4.3,-22,16,1.14,1.9,2.35,0,
     // Only the lounge has floor channels. B1 catches the glow of the
     // overhead pool, with cool spill from the ice on either side.
+    // The lounge's lamps over the lava are near white at head height: the lava
+    // glows by itself, and a red lamp turns every Ooga beside it one flat red.
     ...(y===upper?[
       cx,top-1.2,29,8,4.38,.89,.13,0,
       cx-6,y+4,25,13,.63,1.1,1.55,0,
       cx+6,y+4,25,13,.63,1.1,1.55,0
     ]:[
-      cx,y+.65,17,12,3.17,.69,.13,0,
-      cx-4.5,y+.46,29,13,4.38,.89,.13,0,
-      cx+5.9,y+.46,29,13,4.38,.89,.13,0
+      cx,y+3,17,18,2.6,3,3.2,0,
+      cx-4.5,y+3,29,18,2.6,3,3.2,0,
+      cx+5.9,y+3,29,18,2.6,3,3.2,0
     ]),
-    cx,y+2.4,45.6,24,4.8,1.02,.16,0,
+    cx,y+2.4,45.6,24,...(y===upper?[4.8,1.02,.16]:[2.5,2.5,2.4]),0,
     west+7,y+4,-24,14,1.2,1.44,1.56,0,
     east-7,y+4,-24,14,1.2,1.44,1.56,0
   ]));
   // Between the floors a flyer's lamps ease from one set to the other.
   const airLamps=new Float32Array(floorLamps[0].length);
+  const between=feet=>(feet-lower-5)/(upper-lower-7);
   const lighting=feet=>{
-    const t=(feet-lower-5)/(upper-lower-7);
+    const t=between(feet);
     if(t<=0 || t>=1)return floorLamps[t<=0?1:0];
     for(let i=0;i<airLamps.length;i++)airLamps[i]=floorLamps[1][i]+(floorLamps[0][i]-floorLamps[1][i])*t;
     return airLamps;
   };
+  // The least light on any side of an Ooga. The lounge's is higher, so one seen from its shaded side stays clear.
+  const fillAt=feet=>.5-.15*Math.max(0,Math.min(1,between(feet)));
   // Select the supporting slab throughout the air above it. The center opens to the lower lounge.
   const levelAt=y=>y<lower-.40 || y>=top ? -Infinity : y<upper-.40 ? lower : upper;
   const floorAt=(x,z,y)=>{
@@ -455,9 +460,11 @@
         const fade=Math.min(1,(400-d2)*.008);
         if(d2>1)put(x,y,z,.73,a,glow*fade*Math.min(1,d2-1));
         lights[offset]=x;lights[offset+1]=y;lights[offset+2]=z;lights[offset+3]=4.5;
-        lights[offset+4]=glow*fade*(ice?.43:4.9);
-        lights[offset+5]=glow*fade*(ice?2.17:1.22);
-        lights[offset+6]=glow*fade*(ice?3.1:.15);
+        // Like the lamps over the lava, an ember in the lounge casts no red.
+        const pale=floor===lower;
+        lights[offset+4]=glow*fade*(ice?.43:pale?2.4:4.9);
+        lights[offset+5]=glow*fade*(ice?2.17:pale?2.04:1.22);
+        lights[offset+6]=glow*fade*(ice?3.1:pale?1.63:.15);
         offset+=8;
       }
       node.drawInstanceCount=used;node.instanceVersion++;
@@ -966,5 +973,5 @@
     };
     return root;
   };
-  BL.pokerBasement=Object.freeze({suites,shore,volcanicEdge,walkHeight,wireY,worldY,floorAt,ceilingAt,overheadAt,headroomAt,areaAt,clear,galleryView,lighting,buildSteps});
+  BL.pokerBasement=Object.freeze({suites,shore,volcanicEdge,walkHeight,wireY,worldY,floorAt,ceilingAt,overheadAt,headroomAt,areaAt,clear,galleryView,lighting,fillAt,buildSteps});
 })();

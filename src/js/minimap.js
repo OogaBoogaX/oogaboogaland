@@ -260,7 +260,7 @@
       while (stack.length) {
         const node = stack.pop();
         if ((++work & 63) === 0) yield;
-        if (!node || !node.visible || node.sightHidden && !sOpen || node.matrixCloud) continue;
+        if (!node || !node.visible || node.sightHidden && !sOpen || node.matrixCloud || node.omitFloorPlan) continue;
         for (let i = 0; i < node.children.length; i++) stack.push(node.children[i]);
         const g = node.geometry;
         if (!g || node.instanceData || !g.verts || !g.faces || skipped(g)) continue;
@@ -498,7 +498,10 @@
           g.imageSmoothingEnabled = false; g.drawImage(plan, planMinX, planMinZ, SURVEY_SPAN, SURVEY_SPAN);
           g.imageSmoothingEnabled = true; g.drawImage(trail, minX, minZ, span, span);
         }
-      } else if (planReady && !planOpen) g.drawImage(plan, planMinX, planMinZ, SURVEY_SPAN, SURVEY_SPAN);
+      } else {
+        current()?.floorBase?.(g);
+        if (planReady && !planOpen) g.drawImage(plan, planMinX, planMinZ, SURVEY_SPAN, SURVEY_SPAN);
+      }
       if (!floor && painted < TERRAIN) {
         const y = minZ + painted / TERRAIN * span;
         g.fillStyle = INK.scan;
@@ -531,6 +534,7 @@
       g.fillStyle = v.cone; g.fill(); g.restore();
     };
     const drawLandmarks = (v, labels) => {
+      if (mode === "floor") current()?.floorGuide?.(v, project);
       if (mode !== "terrain") return;
       const g = v.g, k = v.k, r0 = (labels ? 13 : 7) * k;
       for (let i = 0; i < map.points.length; i++) {
@@ -725,7 +729,8 @@
         cardTitle.textContent = info.label;
         cardText.textContent = [info.level, info.about, info.refusal].filter(Boolean).join(" · ");
         cardA.textContent = "Guide me there"; cardB.textContent = "View";
-        cardA.hidden = !info.guide; cardB.hidden = !info.view;
+        if (info.marker) cardA.textContent = "Mark this spot";
+        cardA.hidden = !info.guide && !info.marker; cardB.hidden = !info.view;
         cardB.disabled = !!info.refusal;
         if (info.repo) { cardSource.hidden = false; cardSource.href = `https://github.com/${info.repo}`; }
       } else if (kind === "land") {
@@ -762,7 +767,9 @@
       const kind = selected.kind;
       if (kind === "player") { const p = playerById(selected.id); if (p) turnTo(p.x, p.y + 1, p.z); }
       else if (kind === "poi") {
-        if (BL.destinationMap.guide?.(selected.id)) { closeFull(true); BL.hud.toast("Guide me · follow the orange line on the minimap"); }
+        const info = placeInfo.get(selected.id);
+        if (info?.marker) { pin.on = true; pin.x = info.x; pin.z = info.z; select("pin", "", pin.x, pin.z); }
+        else if (BL.destinationMap.guide?.(selected.id)) { closeFull(true); BL.hud.toast("Guide me · follow the orange line on the minimap"); }
         else cardText.textContent = "There is no way to guide you there from here.";
       } else if (kind === "land") {
         const land = landInfo.get(selected.id);
@@ -928,6 +935,12 @@
         const d = Math.hypot(out.x - px, out.y - py);
         if (d < best) { best = d; kind = "poi"; id = p.name; }
       }
+      if (mode === "floor") for (const p of places) {
+        if (!p.marker) continue;
+        project(v, p.x, p.z, 0);
+        const d = Math.hypot(out.x - px, out.y - py);
+        if (d < best) { best = d; kind = "poi"; id = p.name; }
+      }
       project(v, at.x, at.z, 0);
       if (Math.hypot(out.x - px, out.y - py) < best) { kind = "self"; id = ""; }
       if (kind === "pin") select("pin", "", pin.x, pin.z);
@@ -1034,7 +1047,7 @@
       const scene = current();
       if (fullOpen || !mode || !scene || blockedIn(scene)) return false;
       owner = current();
-      places = BL.destinationMap.places?.() || []; lands = BL.destinationMap.lands?.() || [];
+      places = scene.floorPlaces?.() || BL.destinationMap.places?.() || []; lands = BL.destinationMap.lands?.() || [];
       buildPlaces(); setTab("places"); showSettings();
       for (const key of down) swallowed.add(key);
       BL.controls.resetAll(); owner?.controlsHelpHold?.(true);
@@ -1074,6 +1087,8 @@
     };
     // The floor plan's title: the place's own name, as the tab says it (router.js), else the banner's line for the zone.
     const placeName = () => {
+      const floor = current()?.floorName;
+      if (floor) return floor;
       const site = BL.routes?.name || "", tab = document.title || "", tail = site ? ` · ${site}` : "";
       if (tail && tab.endsWith(tail) && !tab.startsWith(site)) return tab.slice(0, -tail.length);
       const zone = BL.net?.state.zone;

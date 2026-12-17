@@ -4346,10 +4346,20 @@ void main() {
       }
       return changed || baked !== shadowBakedCount;
     };
+    let tightStaticBounds = false, trimPassInstances = false;
+    let roomDepth = false, tiledLighting = false, depthReach = 0;
+    // A partial prepass only seeds depth. Distant scenery still draws at full
+    // detail and writes its own depth under LEQUAL in the colour pass.
+    const nearDepth = rec => {
+      const s = rec.spheres;
+      for (let i = 0; i < rec.drawCount * 4; i += 4) {
+        const x = s[i] - fogEye[0], y = s[i+1] - fogEye[1], z = s[i+2] - fogEye[2], r = s[i+3] + depthReach;
+        if (x*x + y*y + z*z <= r*r) return true;
+      }
+      return false;
+    };
     // A long wall, flat floor or rail has a loose enclosing sphere. Project its three
     // transformed half-axes onto each capture plane to bound the rigid mesh exactly.
-    let tightStaticBounds = false, trimPassInstances = false;
-    let roomDepth = false, tiledLighting = false;
     const boxInView = (rec, index, planes) => {
       let w, hx, hy, hz;
       const o = index * 4, x = rec.spheres[o], y = rec.spheres[o+1], z = rec.spheres[o+2];
@@ -5742,6 +5752,7 @@ void main() {
           if (!count) continue;
         }
         if (cull && rec.offscreen) continue;
+        if (roomDepth && depthReach > 0 && !rec.batch && !nearDepth(rec)) continue;
         if (kind === "mesh" && useProgram === "shadow" && g.castShadow === false) continue;
         if (useProgram === "shadow" ? !rec.lightVisible || shadowSubset && rec.shadowStatic !== (shadowSubset === 1) : !cull && !rec.mirrorVisible) continue;
         // Only the camera pass (the culled one) shows the authored face; a capture never sees the mirror itself.
@@ -6998,7 +7009,7 @@ void main() {
           // Cap the hold by wall time too, so slow frames never prolong a stale reflection.
           // Offset a still floor refresh only when the very next frame can capture it.
           const stagger = settings.mirrorCadence === 1 && stableCasters && shadowsOn && !reuseShadow;
-          if (t.stillView && t.valid && t.area > 0 && glossClock - t.at < (qualityName === "high" ? 5 : 7) + (stagger ? 1 : 0) &&
+          if (t.stillView && node.restGloss !== false && t.valid && t.area > 0 && glossClock - t.at < (qualityName === "high" ? 5 : 7) + (stagger ? 1 : 0) &&
               performance.now() - t.stillAt < (stagger ? 125 : 105) &&
               !node.geometry.reflectEveryFrame && node.reflectionRevision === t.revision) {
             let j = 0;
@@ -7222,6 +7233,7 @@ void main() {
         // Hundreds of small costume meshes cost more to submit twice than
         // they hide. Let them write depth in the colour pass against the room.
         roomDepth = opts.roomDepth === true;
+        depthReach = opts.depthReach || 0;
         if (exact) {
           // The same split as the colour pass below: plain spans, then the rest.
           gl.useProgram(pg.plainDepth.prog);
