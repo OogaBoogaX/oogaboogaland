@@ -418,11 +418,11 @@
         const box = el.stage.getBoundingClientRect(), stageWidth = el.stage.offsetWidth;
         stage.left = box.left; stage.top = box.top; stage.k = stageWidth ? box.width / stageWidth : 1;
         // The edges keep the same gap as the rail does (style.css `--ui-gap`).
-        // On a wider screen the equipment stands as tall as the rail's buttons; a phone's, a little shorter, as it was.
+        // The equipment stands as tall as the rail's buttons, on every screen.
         const railNode = $("rail"), phone = window.innerWidth <= 720;
         let rail = inStage(railNode), count = 0, buttonHeight = 0, firstTwo = 0;
         for (const button of el.equipmentRow.children) if (!button.hidden && getComputedStyle(button).display !== "none") { count++; buttonHeight = Math.max(buttonHeight, button.offsetHeight); if (count <= 2) firstTwo += button.offsetWidth; }
-        const scale = phone || !buttonHeight ? 0.8 : Math.min(0.9, (rail.bottom - rail.top) / buttonHeight);
+        const scale = !buttonHeight ? 0.8 : Math.min(0.9, (rail.bottom - rail.top) / buttonHeight);
         // The rail's buttons and the equipment's stand equally far apart on screen, by whole pixels, since a part of one is
         // drawn wider between some buttons than others. Measured again after, so everything placed from the rail's edge sees it.
         const apart = phone ? 6 : 8;

@@ -67,7 +67,7 @@ body {
 .oc-back { padding: 0 14px 0 10px; }
 .oc-back span { font-size: 20px; line-height: 1; }
 .oc-face { margin-left: auto; }
-/* The face centred in its button, as the island rail's face is (style.css `.rail > #mode-hud`). */
+/* The face centred in its button, as the island's face button is (style.css `#mode-hud`). */
 .oc-face { width: 44px; }
 .oc-face canvas { display: block; width: 34px; height: 34px; image-rendering: pixelated; }
 .oc-face[hidden] + .oc-menu-button { margin-left: auto; }
