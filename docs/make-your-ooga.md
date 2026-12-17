@@ -615,6 +615,10 @@ validator the bake tool runs.
 
 ### Make it
 
+A player whose Ooga is already on the island needs none of this: the bell there has **Move your Ooga to your own GitHub**.
+Its button downloads their baked Ooga and copies a message for you that says where to push it. What follows is for a new
+repository made by hand.
+
 From the folder that holds the player's `oogaboogaland` clone (section 1), with `gh` signed
 in as the player and their OK, since it puts the repository on GitHub in public:
 

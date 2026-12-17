@@ -13,6 +13,30 @@ holds two kinds:
 
 The panels' own bells are gone. A closed tab still shows its own count.
 
+## Moving your Ooga (`src/js/character-move.js`)
+
+A player whose Ooga is still in the island's own code gets a notice that stays until it lives in their own
+`ooga-characters` repository ([character-repos.md](character-repos.md)). It is pinned first in the bell's list and counts
+on the bell. On a desktop it is also a card under the rail, which × puts away for that visit; on a phone one toast points
+at the bell. **Clear all** leaves it. The island knows from `GET /api/characters/repo`, asked once an account a page, so
+nobody is asked whose Ooga is already published.
+
+**Copy message for my clanker** is the whole of it. It copies a message that asks the player's own agent to do the job
+(`promptOf`), and downloads `<handle>-ooga.json`: their Ooga baked in the page from the cast's own code, in the look
+saved with their account (`bakeOwn`), checked by the same validator. The agent makes the public repository and pushes
+that file and `ooga.json`. It needs `gh`, and no build, clone or GitHub App. While the tab shows, the page then asks
+`POST /api/characters/repo/sync` every 20 s for up to 20 minutes, passes on anything the island refused, and drops the
+notice once the Ooga is published. The browser remembers for two days that this account copied the message
+(localStorage `oogaboogaland.move-asked.<id>`, gone once the Ooga has moved), so a page loaded meanwhile looks too.
+
+Folded under it, for a player with no agent, where the Worker can save to repositories:
+
+1. **Make your repository** opens GitHub's new repository page with the name, description and public already filled in.
+   The player turns on **Add README**, since the island cannot save to an empty one, and creates it.
+2. **Let the island save to it** opens the GitHub App's install page, for that one repository.
+3. **Move my Ooga** looks for the repository at once, says what is missing if it cannot be used yet, and otherwise
+   opens the studio on their Ooga, where **Save my look** bakes it and writes it there.
+
 ## The bell (`src/js/notification-bell.js`)
 
 - **When it shows.** The bell shows in every scene but the character studio, signed in or out. Its badge is the number of
@@ -63,6 +87,7 @@ The panels' own bells are gone. A closed tab still shows its own count.
   Sign out button stays hidden while the bell shows; Sign out is still in Contributing Oogas. Signed out there, the classic banner's Sign in
   button stays and the bell steps aside, since it would only offer the same.
 - **Controller.** A pad drives the list through `pad-focus.js` (`#notifications` is one of its layers).
+- **Moving your Ooga.** See below; `&move=1` beside the fixture shows it.
 - **Fixture.** `?debug=1&reviews=fixture` shows five samples (four reviews and a merge), signed in or not, and reads none.
 
 ## The Worker (`worker/src/review-notices.js`)
