@@ -54,6 +54,9 @@
     "SITE_ORIGIN": "https://oogabooga.land",
     // The production GitHub OAuth App (callback <SITE_ORIGIN>/auth/callback).
     "GITHUB_CLIENT_ID": "Ov23livdIME2GaBaPdAg",
+    // Ooga Chat's X app (callback <SITE_ORIGIN>/auth/x/callback), for linking X to a profile (worker/src/x-link.js). Off
+    // until the X_CLIENT_SECRET secret is set too.
+    "X_CLIENT_ID": "SkNWYXRycmFpLWt4Z1hHSUl6RzM6MTpjaQ",
     // The production Realtime SFU app, for voice. Without it voice says unavailable.
     "REALTIME_APP_ID": "c7ad1d5bf43116572f082ebe18011061",
     // Where a hosted game's instance (GAMES, worker/src/game-host.js) is made: eastern North America. Only an object's

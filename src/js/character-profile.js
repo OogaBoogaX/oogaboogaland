@@ -6,14 +6,17 @@
 // tipping detail copied by a press on it, with a QR button (a pop-up of the code a wallet scans, the code and the
 // address there copied the same way); nothing here pays. The owner sees the editor in its place from the start, beside the
 // viewer on a wide screen and under it on a narrow one: the display name (the island's own, which the world and Ooga Chat show), a short bio, the sayings (added,
-// changed and removed, and fed to the Ooga's idle lines), X, Nostr and other links, and an LNURL or
+// changed and removed, and fed to the Ooga's idle lines), Nostr and other links, the X account (connected by signing in
+// with X, never typed), and an LNURL or
 // Lightning Address, an on-chain address and a Silent Payments address. Every field is optional and checked as it is
 // typed, each tip with a QR button that wakes once the field holds a valid address. Showing the editor changes nothing: an Ooga with no sayings of its own starts from its file's lines, which
 // stay its lines unless the owner changes them, and the name is saved only when it was changed.
 // `create(host)` takes what only the page knows: `load(handle)` (a promise of the public profile, `{ handle, display,
 // revision, equipment, … }`), `save(body)` (a promise of `{ status, profile?, errors? }`), `mine()` (the handle the
 // visitor owns, or null), `lines(handle)` (its file's own sayings), `preview()` (a promise, true once the 3D code is
-// here), optional `saved(profile)` and optional `qr()` (a promise, settled once `BL.qr` is here, for a page that
+// here), optional `saved(profile)`, optional `x()` (how X is connected from this page: `{ connect, disconnect }`,
+// `connect(ready)` a promise of an error's words, or of nothing, the page leaving for X only if `ready()` still says so once X's address is here, and `disconnect` a promise of the
+// profile without it, or null; `{ href }`, the page where it is; or null, where it can't be) and optional `qr()` (a promise, settled once `BL.qr` is here, for a page that
 // fetches it later). `open`'s `aside`, a node the page builds, shows under the profile while it
 // is open, the island's controls for a player's voice (profile-island.js), even when the profile can't load. Returns `{ open(handle), refresh(handle, equipment), close(), node }`: `refresh`
 // draws an open profile's Ooga again from the cast as it is now (a revision published since, a pet among it), in the
@@ -328,6 +331,45 @@
       else row.hidden = true;
       return row;
     };
+    // The X account in the editor: the one signed in with, as a link, and the buttons that connect and remove it at once,
+    // apart from Save. Connecting leaves the page, so unsaved changes are settled first.
+    const xRow = (p) => {
+      const row = make("div", "profile-field"), way = host.x ? host.x() : null;
+      if (!p.x && !way) { row.hidden = true; return row; }
+      const error = make("p", "profile-error");
+      error.setAttribute("role", "alert");
+      row.append(make("div", "profile-field-top", make("span", "profile-field-label", "X")));
+      if (p.x) row.append(make("p", "profile-fixed", outLink(`https://x.com/${p.x}`, `@${p.x}`)));
+      if (way && way.href) row.append(make("p", "profile-help", p.x ? "To change it, open your profile on " : "To show your X account, connect it in your profile on ", outLink(way.href, "Ooga Booga Land"), "."));
+      else if (way && p.x) {
+        const remove = button("profile-add", "Disconnect X");
+        remove.addEventListener("click", async () => {
+          remove.disabled = true; error.textContent = "";
+          const next = await way.disconnect();
+          if (!fields || !row.isConnected) return;
+          if (!next) { remove.disabled = false; error.textContent = "Couldn't disconnect X. Try again."; return; }
+          profile = { ...profile }; delete profile.x;
+          // Back from connecting it, the note over the profile says so.
+          showNote(null); pageNote = false;
+          fields.x = xRow(profile); row.replaceWith(fields.x);
+          fields.x.querySelector("button")?.focus();
+        });
+        row.append(remove);
+      } else if (way) {
+        const connect = button("profile-add", "Connect X");
+        connect.addEventListener("click", async () => {
+          if (dirty()) { error.textContent = "Save or discard your changes first."; return; }
+          connect.disabled = true; error.textContent = "";
+          // Asked again as the page is about to leave: the form may have been edited, or closed, meanwhile.
+          const words = await way.connect(() => row.isConnected && !dirty());
+          connect.disabled = false;
+          error.textContent = words || (row.isConnected && dirty() ? "Save or discard your changes first." : "");
+        });
+        row.append(make("p", "profile-help", "Sign in with X to show your account here. Nothing is ever posted."), connect);
+      }
+      row.append(error);
+      return row;
+    };
     const openEditor = () => {
       const p = profile, defaults = host.lines(p.handle) || [];
       const display = field("display", "Display name", p.display, { max: P.DISPLAY_MAX, help: "The name other players see on the island and in Ooga Chat. Your GitHub login doesn't change." });
@@ -338,7 +380,7 @@
       reset.hidden = !defaults.length;
       const sayingsHelp = make("p", "profile-help", "Your Ooga says these now and then on the island.");
       const sayingsError = make("p", "profile-error");
-      const x = field("x", "X", p.x ? `@${p.x}` : "", { placeholder: "@username" });
+      const x = xRow(p);
       const npub = field("npub", "Nostr", p.npub, { placeholder: "npub1…" });
       const links = make("ul", "profile-link-list");
       for (const row of p.links || []) links.append(linkRow(row));
@@ -361,7 +403,7 @@
       ui.form.replaceChildren(
         group("Name", display.wrap, bio.wrap),
         group("Sayings", sayingsHelp, sayings, make("div", "profile-add-row", addSaying, reset), sayingsError),
-        group("Links", github, x.wrap, npub.wrap, links, addLink),
+        group("Links", github, x, npub.wrap, links, addLink),
         group("Bitcoin tips", make("p", "profile-help", "Shown with a QR code, and copied with a tap. Mainnet only."), ...tips.map((f) => f.wrap)),
         error, make("div", "profile-actions", saved, discard, save));
       fields = { display, bio, github, sayings, addSaying, reset, sayingsError, x, npub, links, addLink, tips, error, save, discard, saved, defaults, own: Array.isArray(p.sayings) };
@@ -374,7 +416,7 @@
         if (links.children.length >= P.LINKS_MAX) return;
         const li = linkRow({}); links.append(li); li.querySelector("input").focus(); check();
       });
-      for (const f of [display, bio, x, npub, ...tips]) f.input.addEventListener("input", check);
+      for (const f of [display, bio, npub, ...tips]) f.input.addEventListener("input", check);
       discard.addEventListener("click", () => { if (dirty()) { openEditor(); fields.discard.focus(); } });
       ui.form.onsubmit = (event) => { event.preventDefault(); submit(); };
       ui.body.hidden = true; ui.status.textContent = ""; ui.form.hidden = false;
@@ -391,7 +433,7 @@
       out.bio = f.bio.input.value;
       const lines = [...f.sayings.querySelectorAll("input")].map((i) => i.value);
       if (f.own || !same(lines, f.defaults)) out.sayings = lines;
-      out.x = f.x.input.value; out.npub = f.npub.input.value;
+      out.npub = f.npub.input.value;
       out.links = [...f.links.children].map((li) => { const [label, url] = li.querySelectorAll("input"); return { label: label.value, url: url.value }; });
       for (const t of f.tips) out[t.input.name] = t.input.value;
       return out;
@@ -420,7 +462,7 @@
       say(f.sayingsError, null, all.sayings || "");
       f.addSaying.disabled = f.sayings.children.length >= P.SAYINGS_MAX;
       f.reset.disabled = same([...f.sayings.querySelectorAll("input")].map((i) => i.value), f.defaults) && !f.own;
-      say(f.x.error, f.x.input, all.x); say(f.npub.error, f.npub.input, all.npub);
+      say(f.npub.error, f.npub.input, all.npub);
       [...f.links.children].forEach((li, i) => say(li.querySelector(".profile-error"), li.querySelector("input:last-of-type"), all[`links.${i}`]));
       f.addLink.disabled = f.links.children.length >= P.LINKS_MAX;
       for (const t of f.tips) { say(t.error, t.input, all[t.input.name]); t.qr.disabled = !!all[t.input.name] || !t.input.value.trim(); }
@@ -500,7 +542,7 @@
         });
         steps.append(make("li", "", make("p", "profile-note-text", step.text), ...(acts.length ? [make("div", "profile-note-acts", ...acts)] : [])));
       }
-      parts.push(steps);
+      if (steps.children.length) parts.push(steps);
       ui.note.replaceChildren(...parts);
     };
 

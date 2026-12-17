@@ -34,6 +34,7 @@ import { handleRepoTotems } from "./repo-totems.js";
 import { GAME_KINDS, gameName } from "./games.js";
 import { handleGameSummaries } from "./game-summaries.js";
 import { handleProfiles } from "./profiles.js";
+import { handleXLink } from "./x-link.js";
 import { handleInspect } from "./inspect.js";
 import { handleKeepMusic, handleLectureAudio } from "./lecture-audio.js";
 import { handleArt } from "./art-assets.js";
@@ -127,6 +128,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/poker/")) return handlePoker(request, env);
+    if (url.pathname.startsWith("/auth/x/")) return handleXLink(request, env, url, ctx);
     if (url.pathname.startsWith("/auth/")) return handleAuth(request, env, url);
     if (url.pathname.startsWith("/api/totems/")) return handleTotems(request, url, env, ctx);
     if (url.pathname === "/api/repo-totems") return handleRepoTotems(request, url, env, ctx);

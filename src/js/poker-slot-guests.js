@@ -14,24 +14,26 @@
   };
   const box=(x,y,z,w,h,d,color,emissive=.32)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
   const brass="#e2ac5c",silver="#c9dee5",rubber="#202234";
+  // Handle centres in the aid's frame. The rollator has a matching pair.
+  const bars={x:.28,y:.825,z:-.15},cane={x:0,y:.785,z:-.045};
   const aid=(walker,color)=>{
     const bits=[];
     if(walker){
       // Rollator with rubber tyres, hand brakes, a sling and a striped bag.
       for(const s of [-1,1]){
-        const x=.28*s;
+        const x=bars.x*s;
         for(const z of [-.16,.26]){
           bits.push(M.beam(x,.09,z,x,.82,-.12,.041,silver,.47),
             box(x,.077,z,.062,.145,.14,rubber),box(x,.077,z,.074,.066,.069,brass));
         }
-        bits.push(box(x,.825,-.15,.066,.063,.24,rubber),box(x,.753,-.18,.035,.023,.15,brass),
+        bits.push(box(x,bars.y,bars.z,.066,.063,.24,rubber),box(x,.753,-.18,.035,.023,.15,brass),
           box(x,.27,.06,.045,.045,.46,color),box(x,.49,.06,.055,.051,.41,silver));
       }
       bits.push(box(0,.48,.06,.54,.057,.32,rubber),box(0,.385,.17,.46,.21,.19,color),
         box(0,.42,.27,.45,.035,.017,brass),box(0,.635,.07,.59,.04,.045,silver));
     }else{
       bits.push(M.beam(0,.04,0,0,.76,0,.052,color,.55),box(0,.045,0,.076,.09,.076,rubber),
-        box(0,.72,0,.067,.05,.067,brass),box(0,.785,-.045,.081,.068,.2,brass),
+        box(0,.72,0,.067,.05,.067,brass),box(cane.x,cane.y,cane.z,.081,.068,.2,brass),
         box(0,.75,-.14,.07,.11,.065,brass),box(0,.69,-.12,.063,.038,.07,brass));
     }
     return M.merge(...bits);
@@ -83,7 +85,9 @@
     g.seatedY=g.root.position.y;
     g.aid=put(basement,aid(walker,walker?color:"#70402b"));
     g.chairs=chairs;g.index=index;g.walker=walker;g.sitting=true;
-    g.hand=BL.math.quat.create();g.skip=-1;
+    g.grip=walker?bars:cane;
+    g.hand=BL.math.quat.create();g.leftHand=walker?BL.math.quat.create():null;
+    g.restL=g.parts.forearmL.rotation.x;g.skip=-1;
     // A thumb button on the chair saves reaching across the full deck.
     const remote=put(g.root,M.merge(box(0,0,0,.15,.061,.21,rubber),
       box(0,.035,.01,.106,.026,.106,"#ffc24a",.95)),.29,.17,.38);
@@ -97,6 +101,18 @@
     chair.m.seat.node.position.z=chair.back-delta;
     chair.m.place.stool.z=chair.rest-delta;
     return delta;
+  };
+  // Both roots face the same way. Pitch the grip about the cane tip and
+  // subtract the hip height each frame so the step never lifts a hand off it.
+  const seatedArm=BL.math.quat.create();
+  const hold=(g,arm,forearm,q,x,y,z,side,stand)=>{
+    const rest=forearm.rotation.x;
+    BL.crew.reachArm(g,arm,forearm,q,x,y,z,.72*side,-1,-.2);
+    if(stand<1){
+      BL.math.quat.fromEuler(seatedArm,arm.rotation.x,0,arm.rotation.z);
+      BL.math.quat.slerpTo(q,seatedArm,1-stand);
+      forearm.rotation.x=mix(rest,forearm.rotation.x,stand);
+    }
   };
   // Walk out beside the stool, round the end of the pair and through
   // the clear inner aisles. Walk time follows distance, including turns.
@@ -138,8 +154,14 @@
     p.head.rotation.x=-.22+.36*stand+.11*tap;
     p.head.rotation.y=calm?0:.11*Math.sin(seconds*.88+idx);
     p.armL.rotation.z=g.armLZ;p.armR.rotation.z=g.armRZ;
-    p.armL.rotation.x=mix(-1.49+.27*tap,g.walker?-1.07:-.23+.21*step,stand);
-    p.armR.rotation.x=mix(-.62,-1.07,stand);
+    p.armL.rotation.x=g.walker?-1.49+.27*tap:mix(-1.49+.27*tap,-.23+.21*step,stand);
+    p.armR.rotation.x=-.62;
+    if(stand>0){
+      const h=g.grip,c=Math.cos(aid.rotation.x),s=Math.sin(aid.rotation.x);
+      const y=aid.position.y-root.position.y+h.y*c-h.z*s,z=reach+h.y*s+h.z*c;
+      hold(g,p.armR,p.forearmR,g.hand,side-h.x,y,z,-1,stand);
+      if(g.walker)hold(g,p.armL,p.forearmL,g.leftHand,h.x,y,z,1,stand);
+    }
     g.remote.visible=!walking;
     if(playing){
       const demo=to.demo,game=to.m.game,R=BL.pokerSlotRules;
@@ -398,8 +420,9 @@
       }
       for(let i=0;i<guests.length;i++){
         const g=guests[i];
-        g.parts.armR.quaternion=null;
+        g.parts.armR.quaternion=g.parts.armL.quaternion=null;
         g.parts.forearmR.rotation.x=0;
+        g.parts.forearmL.rotation.x=g.restL;
         poseGuest(g,clock,calm,own,taken,walks,ms);
       }
       aquarium.time=t-arrive;
@@ -444,7 +467,7 @@
       // relative to the chest so it can't build up above the tray.
       if(!calm && reach>0)parts.armL.rotation.x=-server.chest.rotation.x-1.15*reach;
     };
-    return {update,server,liveGeometry:set=>server.liveGeometry(set),dispose:()=>server.dispose()};
+    return {update,server,guests,liveGeometry:set=>server.liveGeometry(set),dispose:()=>server.dispose()};
   };
   BL.pokerSlotGuests={create};
 })();

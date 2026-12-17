@@ -632,7 +632,9 @@ body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not
 #den-news {
   --trim:#72e5ff;--deck:#152239;--key:#ffce61;--gap:clamp(5px,1.5vw,10px);
   color:#ffeda8;background:transparent;border:0;padding:0;overflow:hidden;
-  width:100vw;height:100dvh;max-height:none;max-width:none;margin:0;
+  position:fixed;inset:var(--banner-controls-bottom,calc(64px + var(--safe-top))) 0 0;
+  display:flex;align-items:center;justify-content:flex-end;flex-direction:column;outline:none;
+  padding-inline:var(--safe-left) var(--safe-right);
   font:700 16px system-ui;box-sizing:border-box;touch-action:none
 }
 #den-news[data-kind=orbit] {--trim:#f3a4ff;--deck:#421969;--key:#ffb8ee}
@@ -640,16 +642,43 @@ body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not
 #den-news[data-kind=dial] {--trim:#60f6cb;--deck:#063e3c;--key:#7effc6}
 #den-news[data-kind=pick] {--trim:#ffe099;--deck:#3d1c42;--key:#ffd993}
 #den-news[data-kind=diner] {--trim:#ffaca2;--deck:#4d1c1d;--key:#fff2be}
-#den-news[open] {display:flex;align-items:center;justify-content:flex-end;flex-direction:column}
-#den-news::backdrop {background:transparent}
-body:has(#den-news[open]) :is(#minimap,#position-debug,#poker,.sheet) {visibility:hidden}
+/* The seated player drags the glass to look around. Keep the banner, panels,
+   notices and map in their normal stacking order above the cabinet. */
+#den-news:not([hidden]) ~ .joysticks,#den-news:not([hidden]) ~ .bottom-hud > #act {display:none}
+#den-news:not([hidden]) ~ .sheet[data-dock=right][data-sized=false] {
+  max-height:calc(100% - 72px - var(--safe-top) - var(--slot-clear))
+}
+#den-news:not([hidden]) ~ #position-debug {top:auto;bottom:var(--slot-clear)}
+@media(pointer:fine) {
+  #den-news:not([hidden]) ~ #minimap {
+    bottom:var(--slot-clear);width:clamp(100px,26dvh,200px)
+  }
+  #den-news:not([hidden]) ~ #minimap .minimap-canvas {width:100%;height:auto;aspect-ratio:1}
+  #den-news:not([hidden]) ~ #minimap:not([hidden]) ~ #position-debug {
+    bottom:calc(var(--slot-clear) + clamp(100px,26dvh,200px) + 28px)
+  }
+}
+/* A narrow screen has room above the cabinet, but none beside it.
+   Keep zoom and the map in a single strip below the banner. */
+@media(max-aspect-ratio:1/1), (orientation:landscape) and (max-height:500px) {
+  #den-news:not([hidden]) ~ #minimap {
+    top:var(--banner-controls-bottom,calc(64px + var(--safe-top)));bottom:auto;
+    left:calc(8px + var(--safe-left));right:auto;width:68px
+  }
+  #den-news:not([hidden]) ~ #minimap .minimap-canvas {width:68px;height:68px}
+  #den-news:not([hidden]) ~ #minimap .minimap-caption {display:none}
+  #den-news:not([hidden]) ~ #minimap .minimap-zoom {left:72px;right:auto;flex-direction:row}
+}
+body[data-ui=classic]:has(.sheet[data-dock=bottom]:not([hidden])) #den-news {bottom:42px}
+body[data-ui=classic]:has(.sheet[data-dock=right]:not([hidden])) #den-news {padding-right:calc(46px + var(--safe-right))}
+body[data-ui=classic]:has(.sheet[data-dock=left]:not([hidden])) #den-news {padding-left:calc(46px + var(--safe-left))}
 
-/* A compact console below the glass on portrait phones and squarer screens.
+/* A compact console below the glass.
    Keep the action and utility keys in place when a free round hides choices. */
 #den-news footer {
   flex:none;display:grid;box-sizing:border-box;width:min(100%,760px);gap:var(--gap);
   grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr);
-  padding:8px max(8px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+  padding:8px 8px max(12px,var(--safe-bottom));
   border:2px solid var(--trim);border-bottom:0;border-radius:20px 20px 0 0;
   background:linear-gradient(170deg,var(--deck),#090b1afa 70%);box-shadow:0 -6px 24px #03050a8c,inset 0 3px #ffffff21
 }
@@ -660,7 +689,30 @@ body:has(#den-news[open]) :is(#minimap,#position-debug,#poker,.sheet) {visibilit
 }
 #den-news .news-ledger b {display:block;font-size:.85em;text-transform:uppercase;letter-spacing:.08em}
 #den-news .news-ledger small {white-space:nowrap;font-size:1em;color:white}
-#den-news output {color:#fff3cd;text-align:right;overflow-wrap:anywhere}
+#den-news output {flex:1;color:#fff3cd;text-align:center;overflow-wrap:anywhere}
+#den-news .news-ledger button {
+  display:flex;align-items:center;justify-content:center;gap:5px;
+  border-radius:8px;border:1px solid #ffffff49;padding:4px 10px;min-height:32px;
+  font:800 12px/1 system-ui;letter-spacing:.04em;box-shadow:none
+}
+#den-news .news-ledger svg {width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#den-news .news-ledger button[aria-pressed=true] {border-color:white;color:#070c17;background:var(--trim)}
+#den-news ol {list-style:none;margin:0;padding:0}
+#den-news li {display:grid;grid-template-columns:1fr auto;gap:4px;padding:12px 0;font-weight:800}
+#den-news li + li {border-top:1px solid #ffffff36}
+#den-news li small {grid-column:1/-1;color:var(--trim);font-weight:650}
+@media(max-width:699px) {
+  #den-news .news-ledger {flex-wrap:wrap;padding:0;background:transparent}
+  #den-news .news-ledger span {margin-right:auto}
+  #den-news .news-ledger button {min-height:38px;font-size:10px;padding:4px 7px}
+  #den-news output {order:1;flex-basis:100%;padding:3px;background:#020618dc;border-radius:6px}
+}
+@media(orientation:landscape) and (max-height:500px) {
+  #den-news .news-ledger {flex-wrap:nowrap}
+  #den-news .news-ledger button {min-height:28px;font-size:10px;padding:3px}
+  #den-news .news-ledger svg {display:none}
+  #den-news output {order:0;flex:1}
+}
 #den-news .news-keys {display:contents}
 #den-news .news-paths:not([hidden]),#den-news .news-keys div {
   grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:var(--gap)
@@ -715,54 +767,90 @@ body:has(#den-news[open]) :is(#minimap,#position-debug,#poker,.sheet) {visibilit
   #den-news button {font-size:10px}
 }
 
-/* Side controls. The playfield stays open to taps, dragging and the lever.
-   Footer dimensions also define the clear space for the first-person view. */
-@media(min-aspect-ratio:7/5) and (min-width:560px), (orientation:landscape) and (max-height:560px) {
-  body:has(#den-news[open]) {
-    --wing:clamp(104px,20vw,224px);
-    --edge:max(10px,env(safe-area-inset-left),env(safe-area-inset-right),min(3vw,3dvh),50vw - 80dvh - var(--wing));
-    --gutter:clamp(5px,1.8dvh,14px)
-  }
-  body:has(#den-news[open]) #rail {right:var(--edge);top:max(var(--gutter),env(safe-area-inset-top));width:var(--wing);justify-content:center}
-  body:has(#den-news[open]) #rail > :not(#chips-hud) {display:none}
-  body:has(#den-news[open]) #chips-hud {width:var(--wing);box-sizing:border-box;padding:0 5px;gap:4px;justify-content:center;font-size:clamp(12px,2vw,18px)}
+/* On tablets, flank the two rows of choices with the utility and play keys.
+   A free round can drop the choice row without moving the play key. */
+@media(min-width:540px), (orientation:landscape) and (max-height:500px) {
+  #den-news {--gap:clamp(5px,1dvh,9px)}
   #den-news footer {
-    position:absolute;inset:max(var(--gutter),env(safe-area-inset-top)) var(--edge) max(var(--gutter),env(safe-area-inset-bottom));
-    grid-template-columns:var(--wing) 1fr var(--wing);grid-template-rows:auto 1fr repeat(2,clamp(44px,12dvh,60px));
-    gap:var(--gutter) 0;width:auto;padding:0;border:0;pointer-events:none;background:none;box-shadow:none
+    width:min(96%,800px);margin-bottom:max(8px,var(--safe-bottom));padding:10px;
+    grid-template-columns:minmax(80px,1fr) minmax(0,4fr) minmax(98px,1.4fr);
+    grid-template-rows:auto repeat(2,minmax(44px,auto));
+    border:1px solid var(--trim);border-radius:18px
   }
-  #den-news .news-ledger {
-    grid-area:1/1;flex-direction:column;justify-content:center;gap:4px;min-height:max(44px,3.42em + 18px);text-align:center;
-    padding:6px;border:1px solid #ffffff42;background:linear-gradient(165deg,var(--deck),#040515f5);font-size:clamp(11px,1.7vw,17px)
-  }
-  body:has(#rail:not([hidden]) #chips-hud:not([hidden])) #den-news .news-ledger small {display:none}
-  #den-news output {text-align:center}
-  #den-news .news-paths:not([hidden]),#den-news .news-keys div {
-    grid-auto-flow:row;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(44px,1fr);
-    gap:var(--gutter);align-self:center;width:100%;height:100%;max-height:clamp(198px,44dvh,284px)
-  }
-  #den-news .news-paths:not([hidden]) {grid-area:2/1;max-height:clamp(184px,40dvh,252px)}
-  #den-news .news-keys div {grid-area:2/3}
-  #den-news .news-keys > button:first-child {grid-area:3/1}
-  #den-news .news-keys > button:last-child {grid-area:4/1}
-  #den-news footer button {pointer-events:auto;font-size:clamp(11px,1.9vw,18px);border-radius:12px}
-  #den-news .news-keys div button {font-size:clamp(16px,2.8vw,27px)}
-  #den-news[data-lines] .news-keys div button {font-size:clamp(12px,1.9vw,18px);column-gap:7px}
-  #den-news .news-keys canvas {width:clamp(30px,6.7vw,65px)}
-  #den-news .news-keys div button::after {font-size:clamp(10px,1.5vw,14px)}
-  #den-news .news-keys > button[autofocus] {grid-area:3/3/5;border-radius:26px;font-size:clamp(16px,3.1vw,30px)}
-  #den-news button[data-cost]::after {margin-top:5px;font-size:clamp(11px,1.7vw,17px)}
+  #den-news .news-ledger {grid-area:1/1/2/-1;padding:2px 6px 2px 10px;font-size:clamp(12px,1.6vw,15px)}
+  #den-news .news-ledger b {display:inline;margin-right:10px}
+  #den-news .news-paths:not([hidden]) {grid-area:2/2}
+  #den-news .news-keys div {grid-area:3/2}
+  #den-news .news-paths[hidden] + .news-keys div {grid-row:2/4}
+  #den-news .news-keys > button:first-child {grid-area:2/1}
+  #den-news .news-keys > button:last-child {grid-area:3/1}
+  #den-news .news-keys > button[autofocus] {grid-area:2/3/4;font-size:clamp(17px,2.1vw,24px)}
+  #den-news button {font-size:clamp(12px,1.7vw,16px)}
+  #den-news .news-keys div button {font-size:clamp(16px,2.6vw,22px)}
+  #den-news[data-lines] .news-keys div button {font-size:clamp(11px,1.5vw,15px)}
+  #den-news .news-keys div button::after {font-size:clamp(10px,1.3vw,12px)}
+  #den-news .news-keys canvas {width:clamp(26px,5vw,52px)}
 }
-@media(orientation:landscape) and (max-height:350px) {
-  body:has(#den-news[open]) {--gutter:4px}
-  #den-news .news-ledger {min-height:46px;gap:2px;padding:2px 4px;font-size:11px}
+@media(min-width:1000px) {
+  #den-news footer {
+    width:min(96%,1160px);grid-template-columns:1fr .85fr 3fr 3.7fr 1.5fr;
+    grid-template-rows:auto clamp(58px,7dvh,70px)
+  }
+  #den-news .news-keys > button:first-child {font-size:clamp(12px,1.3vw,15px)}
+  #den-news .news-keys canvas {width:clamp(30px,3vw,42px)}
+  #den-news .news-keys > button:last-child {grid-area:2/2}
+  #den-news .news-paths:not([hidden]) {grid-area:2/3}
+  #den-news .news-keys div {grid-area:2/4}
+  #den-news .news-paths[hidden] + .news-keys div {grid-area:2/3/3/5}
+  #den-news .news-keys > button[autofocus] {grid-area:2/5}
+}
+@media(orientation:landscape) and (max-height:500px) {
+  #den-news footer {padding:4px;gap:4px;margin-bottom:max(4px,var(--safe-bottom))}
+  #den-news .news-ledger {font-size:11px;padding:2px 6px}
+  #den-news .news-ledger b {display:inline;margin-right:6px}
+  #den-news button {padding:2px;font-size:11px}
+  #den-news .news-keys div button {gap:2px;font-size:15px}
+  #den-news[data-lines] .news-keys div button {font-size:11px}
+  #den-news .news-keys canvas {width:26px}
+  #den-news .news-keys div button::after {font-size:10px}
+}
+/* A seated bonus replaces the wager controls in the same deck. */
+#den-news .news-action[hidden],#den-news .news-ledger button[hidden],
+#den-news[data-challenge] :is(.news-paths,.news-keys div,.news-keys > button[autofocus]) {display:none}
+#den-news .news-action {
+  grid-column:1/-1;order:-1;border-color:var(--trim);min-height:52px;font-size:clamp(14px,3vw,22px);
+  font-variant-numeric:tabular-nums;text-transform:none;background:linear-gradient(#ffffff19,#0003),var(--deck)
+}
+#den-news .news-action::before {
+  content:"Space";display:block;margin-bottom:3px;color:var(--trim);
+  font:800 12px/1 system-ui;text-transform:uppercase;letter-spacing:.08em
+}
+#den-news .news-action:is([data-hit],[data-miss]) {
+  color:#061124;opacity:1;background:#63fac2;border-color:white
+}
+#den-news .news-action[data-miss] {background:#ff7a8f}
+#den-news .news-action:is([data-hit],[data-miss])::before {color:inherit}
+@media(max-width:539px) and (min-height:501px), (max-width:539px) and (orientation:portrait) {
+  #den-news[data-challenge] .news-keys > button:last-child {grid-column:2/4}
+}
+@media(min-width:540px), (orientation:landscape) and (max-height:500px) {
+  #den-news .news-action {grid-area:2/2/4/-1}
+}
+@media(min-width:1000px) {
+  #den-news .news-action {grid-area:2/3/3/-1}
 }
 #den-news:has(section:not([hidden])) {background:#030518bd}
 #den-news:has(section:not([hidden])) footer {visibility:hidden}
 #den-news section {
-  box-sizing:border-box;position:absolute;inset:0;margin:auto;width:min(94vw,560px);height:fit-content;max-height:90dvh;
+  box-sizing:border-box;position:absolute;inset:0;margin:auto;width:min(94%,560px);height:fit-content;max-height:96%;
   border:2px solid var(--trim);border-radius:16px;touch-action:pan-y;overflow:auto;overscroll-behavior:contain;
   background:#090e25;color:white;font:500 clamp(14px,2vh,18px)/1.5 system-ui
+}
+/* Leave the close button clear of the default 380px Ember Den panel and its tabs. */
+@media(min-width:1140px) {
+  #den-news:has(~ .sheet[data-dock=right][data-open=true][data-sized=false]:not([hidden])) section {
+    left:auto;right:max(430px,50% - 280px);max-width:calc(100% - 670px)
+  }
 }
 #den-news header {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;position:sticky;top:0;background:var(--deck);border-bottom:1px solid var(--trim)}
 #den-news header button {padding:4px 12px;font-size:13px}

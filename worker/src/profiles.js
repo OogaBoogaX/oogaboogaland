@@ -3,11 +3,13 @@
 //   GET /api/profile/<handle>   the profile of the Ooga with that handle: its display name (the island's own, `players`),
 //                               bio, sayings, links and tipping details, and the outfit its owner wears now (for the
 //                               preview). No account id. An Ooga whose owner saved nothing answers its name alone.
-//   PUT /api/profile            the signed-in owner's own Ooga: `{ revision, display?, bio?, sayings?, x?, npub?, links?,
+//   PUT /api/profile            the signed-in owner's own Ooga: `{ revision, display?, bio?, sayings?, npub?, links?,
 //                               lnurl?, onchain?, silent? }`. `revision` is the one read (0 for none yet), so a save from
 //                               a stale editor is refused (409, with the current profile) rather than overwriting.
 //                               A display name sent and changed is saved exactly as `PATCH /api/me` saves it.
 //   GET /api/profiles/sayings   every Ooga's own sayings, `{ sayings: { <handle>: [...] } }`, for the island's idle lines.
+// The profile's `x` is the X account its owner signed in with (x-link.js, `player_x_links`), never a typed handle: a
+// save carries none and leaves it be.
 // Ooga Chat reaches the same through the bridge (`profile`, `profileSave`, chat-bridge.js), its principal checked by the
 // island's contributor rule as the Commons name is (chat-display.js). The account's GitHub login, the character's
 // ownership and its contributions are never changed here.
@@ -23,7 +25,7 @@ import { announceRename } from "./renames.js";
 
 const P = globalThis.BL.profilePolicy;
 const HANDLE = /^[A-Za-z0-9-]{1,39}$/, BODY_MAX = 8192;
-const KEYS = ["bio", "sayings", "x", "npub", "links", "lnurl", "onchain", "silent"];
+const KEYS = ["bio", "sayings", "npub", "links", "lnurl", "onchain", "silent"];
 
 const parse = (text) => { try { const v = JSON.parse(text); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
 const outfit = (row) => {
@@ -57,8 +59,8 @@ const refreshLogin = async (env, principal) => {
   try { await env.DB.prepare("UPDATE players SET login = ?2 WHERE id = ?1 AND login <> ?2").bind(account.id, account.login).run(); } catch { /* identity collision */ }
 };
 
-const accountOf = (env, login) => env.DB.prepare(`SELECT ${COLUMNS}, pr.body, pr.revision AS profile_revision
-  FROM players p ${EQUIPMENT} LEFT JOIN player_profiles pr ON pr.player_id = p.id
+const accountOf = (env, login) => env.DB.prepare(`SELECT ${COLUMNS}, pr.body, pr.revision AS profile_revision, x.username AS x_username
+  FROM players p ${EQUIPMENT} LEFT JOIN player_profiles pr ON pr.player_id = p.id LEFT JOIN player_x_links x ON x.player_id = p.id
   WHERE lower(p.login) = lower(?1) AND p.banned_at IS NULL ORDER BY p.last_login_at DESC LIMIT 1`).bind(login).first();
 
 /** The public profile of the Ooga with `handle` (or whose owner's login it is), or null when there is no such Ooga. */
@@ -72,6 +74,7 @@ export const readProfile = async (env, handle) => {
   if (!row) return owner ? { handle: owner.handle, display: owner.display, revision: 0, equipment: null } : null;
   const profile = { handle: owner ? owner.handle : row.login, display: row.display || (owner && owner.display) || row.login, revision: row.profile_revision || 0 };
   if (row.body) { const body = parse(row.body); for (const key of KEYS) if (body[key] !== undefined) profile[key] = body[key]; }
+  if (row.x_username) profile.x = row.x_username;
   return { ...profile, equipment: outfit(row) };
 };
 

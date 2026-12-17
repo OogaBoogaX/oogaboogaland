@@ -43,9 +43,9 @@
   const ink="#060920",white="#fff9df",gold="#ffcb52";
   const mono=32,small=26,bold=40;
   const create=({game,theme},art,tile,themes)=>{
-    const {id,index,title,line,bets}=game,n=line.length;
-    const [base,accent,first,token,extra,tag]=theme;
-    const [kind,action,progress,kicker,deck,paths]=designs[id];
+    const {id,index,line,bets}=game,n=line.length;
+    const [base,accent,,token,extra,tag]=theme;
+    const [kind,action,progress,,deck,paths]=designs[id];
     const news=kind==="news",orbit=kind==="orbit",rail=kind==="rail",pick=kind==="pick",
       dial=kind==="dial",diner=kind==="diner",paper=id==="ban" || id==="vote";
     const family=fonts[id],slant=orbit || diner || dial || news?"italic":"normal";
@@ -89,89 +89,30 @@
       }
       text(labels[k],x,y+10,small,white,size);
     };
-    const name=title.toUpperCase(),part=first.toUpperCase(),rest=name.slice(first.length+1);
     const stakes=game.board.strips?bets[0]+" CHIPS PER LINE":"BET   "+bets.join("   /   ")+"   CHIPS",replay=extra+"   •   RE-SPIN";
     const routes=paths?.map(p=>p.toUpperCase()+"   /   MATCH "+n);
     const matches=R.pay.map(f=>"MATCH    •    "+f+"×");
     const active=progress.toUpperCase()+"…";
-    const header=()=>{
-      if(news && art.ready && art.news.naturalWidth){
-        c.drawImage(art.news,0,0,768,383);return;
-      }
-      rect(0,0,768,390,base);
-      if(rail){
-        rect(0,0,768,288,ink);
-        for(let y=0;y<288;y+=18)rect(0,y,768,2,base);
-        tile(c,art,index,false,488,0,280);
-        box(22,22,426,46,5,accent);
-        text(kicker,235,56,mono,ink,400);
-        text(part,246,161,84,white,450);
-        text(rest,246,248,85,accent,450);
-      }else if(orbit){
-        const sky=c.createRadialGradient(225,30,15,220,60,590);
-        sky.addColorStop(0,base);sky.addColorStop(.82,ink);
-        rect(0,0,768,330,sky);rect(0,0,768,330,"#05032191");
-        for(let i=0;i<88;i++)ring(i*131%768,i*i*71%319,1+i%3,white);
-        portrait(610,157,268);
-        text(kicker,235,62,mono,accent,412);
-        text(part,235,164,106,white,446);
-        text(rest,235,268,112,accent,440);
-      }else if(diner){
-        for(let x=0;x<768;x+=64)rect(x,0,32,306,"#ffffff24");
-        box(22,24,724,255,66,"#ddcaa4",gold,8);
-        portrait(162,151,210);
-        text(kicker,497,87,small,base,400);
-        text(part,497,162,78,ink,420);
-        text(rest,497,244,92,base,410);
-        for(let j=0;j<25;j++)ring(24+30*j,306,7,white);
-      }else if(pick){
-        rect(0,0,768,312,paper?"#e1c490":ink);
-        for(let j=0;j<24;j++)rect(j*32,4,20,10,base);
-        tile(c,art,index,false,17,22,278);
-        const fg=paper?ink:white;
-        text(kicker,524,73,small,paper?base:accent,420);
-        text(part,524,166,91,fg,421);
-        text(rest,524,251,89,paper?base:gold,420);
-        rect(318,273,411,5,base);
-      }else{
-        rect(0,0,768,302,ink);
-        for(let i=0;i<6;i++)ring(384,155,180+i*34,base,3);
-        portrait(384,126,205);
-        box(26,217,716,86,36,ink,accent,4);
-        text(name,384,281,69,white,661);
-        text(kicker,139,122,small,accent,240);
-        text("✦  B2  ✦",627,122,mono,accent,222);
-      }
-    };
-    // All glass shares a fixed title, progressive meter, game and result strip.
-    const cap=news?383:rail?284:320,prizeY=cap+56,boardY=prizeY+222,boardH=1184-boardY;
-    const marquee=(round,amount,scale)=>{
-      header();
-      rect(0,cap,768,56,base);rect(0,cap,768,56,"#05041d73");
-      text(news?"BREAKING NEWS   •   OBITUARY #"+(477+(round?.demo?0:round?.serial||0)):tag,384,cap+40,32,"#fff");
-      rect(0,prizeY,768,222,news?"#14072f":ink);
-      rect(0,prizeY+218,768,4,accent);
-      text(rail?"◆   JACKPOT   /   CHIPS   ◆":"✦    P R O G R E S S I V E    J A C K P O T    ✦",384,prizeY+46,mono,rail?accent:gold);
-      const gradient=c.createLinearGradient(0,-68,0,68);
-      gradient.addColorStop(0,white);gradient.addColorStop(.48,rail || dial?accent:"#ffef80");
-      gradient.addColorStop(.55,rail || dial?accent:"#ffad11");gradient.addColorStop(1,white);
-      c.shadowBlur=5*scale;c.shadowColor=rail || dial?base:"#ff6500";
-      const amountText=meter.format(amount/100);
-      c.font=type.get(rail?152:156);c.textAlign="center";
-      // Themed numerals can hang well below the baseline. Centre the
-      // painted digits between the label and rule, including the outline.
-      const metrics=c.measureText(amountText);
-      const up=metrics.actualBoundingBoxAscent,down=metrics.actualBoundingBoxDescent;
-      const fit=Math.min(1,136/(up+down));
-      c.save();c.translate(384,prizeY+133);c.scale(1,fit);
-      const baseline=(up-down)/2;
-      c.strokeStyle="#0b081d";c.lineWidth=9;c.strokeText(amountText,0,baseline,724);
-      c.fillStyle=gradient;c.fillText(amountText,0,baseline,724);
-      c.restore();
-      c.shadowBlur=0;
-      // Keep the bright cabinet trim out of the sign's tonal range.
-      rect(0,0,768,cap+56,"#06062329");
-      rect(0,prizeY,768,222,"#09092924");
+    // The crown carries the title. The glass keeps the portrait and jackpot.
+    const boardY=284,boardH=1184-boardY;
+    const marquee=(round,amount)=>{
+      rect(0,0,768,boardY,ink);
+      const glow=c.createLinearGradient(0,0,570,244);
+      glow.addColorStop(0,base);glow.addColorStop(1,"#070921");
+      rect(0,0,768,226,glow);
+      for(let i=0;i<5;i++)rect(0,8+i*47,768,2,"#ffffff12");
+      for(let i=0;i<3;i++)ring(113,112,95+i*7,accent,2);
+      portrait(113,112,177);
+      box(239,17,510,191,22,ink,accent,4);
+      text("✦   PROGRESSIVE JACKPOT   ✦",494,67,32,gold,457);
+      const digits=c.createLinearGradient(0,83,0,181);
+      digits.addColorStop(0,white);digits.addColorStop(.6,gold);digits.addColorStop(1,"#ff993b");
+      text(meter.format(amount/100),494,175,112,digits,461);
+      rect(0,226,768,58,base);
+      rect(0,226,768,58,"#05041d59");
+      const label=news?"BREAKING NEWS   •   OBITUARY #"+(477+(round?.demo?0:round?.serial||0)):tag;
+      text(label,384,266,32,white,709);
+      rect(0,280,768,4,accent);
     };
     // All motion uses the same host timestamp. A free last stop waits for
     // the second pass before it can show its settled symbol.
@@ -306,38 +247,45 @@
         }
       }
     };
-    const board=BL.pokerSlotBoards.create(game,c,boardH,base,accent,rect,box,text,ring,symbol);
+    const fixed=game.board.kind==="wheel" || game.board.kind==="dice";
+    const board=BL.pokerSlotBoards.create(game,c,fixed?592:boardH,base,accent,rect,box,text,ring,symbol);
     const cut=BL.pokerSlotBonuses.create(game,c,boardH,base,accent,rect,box,text,ring,symbol);
-    const countUp=new Array(25);
+    const countUp=new Array(25),winMs=2050;
     const rollingLabel=board?board.progress.toUpperCase()+"…":active;
     let last=-1,shown=null,serial=-1,route=-1,ready=false,result="",previousPath=-1,previousLines=0,wasRolling=false,lastPool=-1;
-    const paint=(round,age,calm,near,selection=-1,lineCount=0,pool=game.seed)=>{
+    const paint=(round,age,calm,near,selection=-1,lineCount=0,pool=game.seed,wait=0,player=null)=>{
       const duration=round?R.length(round):0,rolling=age<duration;
       // A changed route previews a fresh board, never a different verdict on the last spin.
       const modern=board && (!round || round.pick!==undefined || (!rolling && selection>=0));
       const actual=modern?round?.pick??game.board.start:round?.path??0;
       const path=rolling || selection<0?actual:selection;
       const lines=rolling || round?.offer || !lineCount?round?.lines??1:lineCount;
+      // Once the final payout has shown, paint the idle board with the
+      // same selections. Keep the bonus on screen while free play is due.
+      if(round?.seals===7 && !round.offer && age-duration>=winMs)round=null;
       const preview=path!==actual || modern && round && (round.pick===undefined || round.lines && round.lines!==lines);
       const won=!preview && round && !rolling && round.win;
       const bonus=modern && !preview && round?.seals===7 && age>=round.baseMs;
-      const ending=round && !preview && !rolling && !calm && age-duration<(won?2050:1550);
+      const ending=round && !preview && !rolling && !calm && age-duration<(won?winMs:1550);
       const celebrate=ending && won && round.win>round.bet && !round.offer;
-      const frame=rolling?(calm && !bonus?-2:Math.floor(age/33)):ending?-3-Math.floor((age-duration)/40):-1;
+      const waiting=bonus && round.offer && !rolling;
+      const moving=player && (player.release || player.type==="aim" || player.deadline && !player.calm);
+      const frame=player?(moving?-2100-Math.floor(performance.now()/33):-2000-player.turn*10-player.taps-Number(player.ready)):
+        waiting?-1000-Math.ceil(wait/(calm?1000:100)):
+        rolling?(calm && !bonus?-2:Math.floor(age/33)):ending?-3-Math.floor((age-duration)/40):-1;
       const scale=near?1:.25,resize=canvas.width!==768*scale;
       const amount=rolling?round.before:pool;
       if(amount===lastPool && !resize && ready===art.ready && shown===round && serial===round?.serial && route===round?.route && last===frame && previousPath===path && previousLines===lines)return;
       if(resize){canvas.width=768*scale;canvas.height=1300*scale;c.scale(scale,scale);}
       if(amount!==lastPool || resize || ready!==art.ready || shown!==round || rolling!==wasRolling){
         ready=art.ready;lastPool=amount;
-        marquee(round,amount,scale);
+        marquee(round,amount);
       }
-      if(round && (shown!==round || serial!==round.serial || route!==round.route)){
-        const prefix=round.symbol===8?"JACKPOT  ":round.seals===7?"BONUS WIN  ":"WIN  ";
+      if(round && round.seals!==7 && (shown!==round || serial!==round.serial || route!==round.route)){
+        const prefix=round.symbol===8?"JACKPOT  ":"WIN  ";
         result=round.win===round.bet?"STAKE RETURNED":round.win?prefix+money.format(round.win):"NO WIN";
-        if(!round.demo && round.win>round.bet && !round.offer){
-          const held=round.seals===7?2*round.bet*(1+(round.route<0?0:round.opening.award)):0;
-          for(let j=0;j<=24;j++)countUp[j]=prefix+money.format(held+Math.floor((round.win-held)*(1-(1-j/24)**3)));
+        if(!round.demo && round.win>round.bet){
+          for(let j=0;j<=24;j++)countUp[j]=prefix+money.format(Math.floor(round.win*(1-(1-j/24)**3)));
         }
       }
       shown=round;serial=round?.serial;route=round?.route;last=frame;previousPath=path;previousLines=lines;wasRolling=rolling;
@@ -345,9 +293,10 @@
       c.save();c.translate(0,boardY);c.beginPath();c.rect(0,0,768,boardH);c.clip();
       rect(0,0,768,boardH,diner?base:ink);
       const playing=rolling?round:null;
+      if(modern && !bonus && fixed)c.scale(1,boardH/592);
       if(bonus){
         c.restore();c.save();c.translate(0,boardY);
-        cut.render(round,age,calm);
+        cut.render(round,age,calm,wait,player);
       }else if(modern && !news)board.paint(preview?null:round,age,calm,path,lines);
       else if(orbit || dial)instruments(playing,age,calm,cells,won);
       else if(rail)tapes(playing,age,calm,cells,won);
@@ -355,20 +304,20 @@
       else reels(playing,age,calm,cells,won,modern?R.lineMask(game.board,path,lines):0,won?round.wins:0);
       if(ending && modern && !bonus)board.finish(round,age-duration);
       if(celebrate){
-        const phase=(age-duration)/2050;
+        const phase=(age-duration)/winMs;
         c.globalAlpha=1-phase;
         for(let j=0;j<32;j++){
           // Send sparks up the sides, clear of the winning stops and labels.
           const u=(phase+j*.31)%1,side=22+(1+Math.sin(j*2.4+phase*tau))*21;
-          const x=j%2?side:768-side,y=boardH-43-u*(boardH-133);
+          const h=fixed && !bonus?592:boardH,x=j%2?side:768-side,y=h-43-u*(h-133);
           if(orbit)ring(x,y,5+5*phase,j%3?accent:gold,3);
           else rect(x-3,y,6,rail?16:8,j%3?accent:gold);
         }
       }
       c.restore();
-      if(bonus && (rolling || round.offer)){surface.version++;return;}
+      if(bonus){surface.version++;return;}
       rect(0,1184,768,116,ink);
-      if(modern && (rolling || preview || !round))board.sealBar(preview?null:round,age);
+      if(modern && (rolling || preview || !round))board.sealBar(preview?null:round,age,calm);
       else if(round?.demo && !modern)text(rolling?active:won?matches[round.symbol]:stakes,384,1251,bold,won?gold:white);
       else if(!round || preview){
         if(board)text(board.caption,384,1231,bold,white);
@@ -376,19 +325,21 @@
       }
       else{
         const ms=age-duration,banner=celebrate && !round.demo?countUp[Math.min(24,Math.floor(ms/50))]:result;
-        c.save();c.translate(384,1231);
+        if(modern)board.sealBar(round,age,calm,true);
+        const center=modern?497:384;
+        c.save();c.translate(center,1231);
         if(ending){
           const u=Math.min(1,ms/420),k=.84+.16*u+.24*Math.sin(Math.PI*u);
           c.scale(k,k);
         }
-        text(rolling?(round.correction && age>(round.baseMs || duration)-1200?replay:rollingLabel):banner,0,0,bold,won?gold:white,630);
+        text(rolling?(round.correction && age>(round.baseMs || duration)-1200?replay:rollingLabel):banner,0,0,bold,won?gold:white,modern?439:630);
         c.restore();
-        text(stakes,384,1268,small,accent);
+        text(stakes,center,1268,small,accent,modern?460:715);
       }
       surface.version++;
     };
     paint(null,0,false,false);
-    return {surface,paint,kind,family,slant,labels,boardY,boardH,tap:board?.tap,action:board?.action??action,progress:board?.progress??progress};
+    return {surface,paint,kind,family,slant,labels,boardY,boardH,tap:fixed?(x,y,path)=>board.tap(x,y*592/boardH,path):board.tap,action:board?.action??action,progress:board?.progress??progress};
   };
   BL.pokerSlotFaces={create};
 })();

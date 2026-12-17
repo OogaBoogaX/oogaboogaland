@@ -601,7 +601,7 @@
     // Full level at the stool, a quarter at five metres and silent at
     // eight. The nearest lounge cushion is over twelve metres away.
     const slotLevel=d=>Math.max(0,Math.min(1,(8-d)/5.65))**2;
-    const slot=(placeAt,step,own,demo)=>{
+    const slot=(placeAt,step,own,demo,bonus=false)=>{
       if(!ready || !submerged || muted || document.hidden)return;
       const floor=BL.pokerGalleryLifts.lower;
       const level=slotLevel(place(placeAt.x,placeAt.z,floor));
@@ -612,7 +612,10 @@
       if(v.until>now)return;
       const [root,notes,glide,decay,band,hits]=SLOT_SCORES[placeAt.game.id];
       const win=step<0,start=step===0,repeat=step>notes.length;
-      const count=win?(step===-2?6:4):start?2:1,gap=win?.115:.088,dur=win?.112:start?.084:decay;
+      const engine=placeAt.game.id==="gas" && !win;
+      const bounce=placeAt.game.board.kind==="pegs" && !bonus && !start && !win;
+      const count=win?(step===-2?6:bonus?5:4):start?2:bonus?2:1;
+      const gap=win?.115:bonus?.099:.088,dur=win?.112:start?.084:bounce || bonus?.072:decay;
       // Distance lives on a second gain so walking out cuts a ringing chord too.
       AT.level=demo?.16:own?1:.48;
       v.gate.gain.setValueAtTime(v.level=level,now);
@@ -620,9 +623,10 @@
       const freq=v.osc.frequency;
       for(let i=0;i<count;i++){
         const offset=win?(i===count-1?12:notes[i%notes.length]):start?i*7-12:repeat?12:notes[step-1];
-        const pitch=root*2**(offset/12),at=now+gap*i;
+        const lift=bonus?i*3:0;
+        const pitch=root*2**((offset+lift)/12),at=now+gap*i;
         freq.setValueAtTime(pitch*(win?1:glide),at);
-        freq.exponentialRampToValueAtTime(pitch,at+dur*.54);
+        freq.exponentialRampToValueAtTime(pitch,at+dur*(engine?.92:.54));
       }
       taps(v,count,gap,win?.146:start?.094:.107,dur,now,.007);
       v.gain.gain.setValueAtTime(0,v.until-.01);
@@ -630,7 +634,8 @@
       if(!win && click.until<=now){
         click.gate.gain.setValueAtTime(click.level=level,now);
         click.filter.frequency.setValueAtTime(band*AT.tone,now);
-        taps(click,start?hits:1,.04,.116,.033,now);
+        if(engine)click.filter.frequency.exponentialRampToValueAtTime(band*2.6,now+.14);
+        taps(click,engine?5:start?hits:1,engine?.031:.04,bounce?.15:.116,engine?.029:.033,now);
         click.gain.gain.setValueAtTime(0,click.until-.01);
       }
     };

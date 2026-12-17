@@ -9,6 +9,10 @@ SITE_ORIGIN=http://localhost:8787
 GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
 
+# Linking X to a profile: an X app's OAuth 2.0 client (callback http://localhost:8787/auth/x/callback). Without them it is off.
+X_CLIENT_ID=
+X_CLIENT_SECRET=
+
 # Voice: a Realtime SFU app's App ID and App token. Without them voice says unavailable.
 REALTIME_APP_ID=
 REALTIME_SECRET=

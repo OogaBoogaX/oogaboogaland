@@ -8,6 +8,8 @@
 // profile carries their voice for this visitor: Mute, a volume slider (voice.js `muteLocal`, `setVolume`, kept per
 // listener as the roster's were) and, while the island can hold one, a duel (duel.js). They follow the player while the
 // profile shows them and grey out once the player has left the room.
+// The owner connects an X account by signing in with it (worker/src/x-link.js): the page leaves for X and comes back with
+// `?xlink=<result>`, which `xReturned` (the director's, at the first drawn frame) says over their open profile.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -45,6 +47,19 @@
       return data && data.profile ? data.profile : local(handle);
     } catch { return local(handle); }
   };
+  const askX = (method) => fetch("/auth/x/link", { method, credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } });
+  const X = {
+    connect: async (ready) => {
+      try {
+        const res = await askX("POST"), data = await res.json().catch(() => ({}));
+        if (res.ok && typeof data.url === "string" && data.url.startsWith("https://x.com/")) { if (ready()) location.assign(data.url); return ""; }
+        return res.status === 401 ? "Sign in again to connect X." : res.status === 429 ? "Too many tries. Wait a minute and try again." : "Couldn't reach X. Try again.";
+      } catch { return "Couldn't reach X. Try again."; }
+    },
+    disconnect: async () => {
+      try { const res = await askX("DELETE"); return res.ok ? (await res.json()).profile || null : null; } catch { return null; }
+    }
+  };
   const dialog = BL.characterProfile.create({
     load,
     save: async (body) => {
@@ -59,6 +74,7 @@
     lines: (handle) => BL.characters.get(handle)?.voice?.idle || null,
     preview: async () => !!BL.characterPreview,
     saved: () => { readSayings(); },
+    x: () => net.state.xLink ? X : null,
   });
   // Signed out, the face button's own Ooga (net.js `preferredCharacter`): a returning visitor whose account has an Ooga
   // sees its profile as everyone does, with a way back in to edit it; anyone else (a first visit's default Ooga, or a
@@ -147,5 +163,21 @@
     const p = await load(own);
     if (p && outfitRevision === revision) dialog.refresh(own, p.equipment || null);
   });
-  BL.profileIsland = { dialog, readSayings };
+  const X_WORDS = { linked: "Your X account is connected.", denied: "X wasn't connected.", failed: "Couldn't connect X. Try again.",
+    unavailable: "X isn't answering right now. Try again later.", "rate-limited": "X is busy right now. Try again in a few minutes." };
+  // Back from X: the owner's profile with how it went over it, once the account has answered.
+  const xReturned = (result) => {
+    const lead = X_WORDS[result];
+    let stop = null, shown = false;
+    const show = () => {
+      const own = mine();
+      if (!lead || shown || !own) return;
+      shown = true;
+      if (stop) stop();
+      BL.profileOpen(own, { note: { lead } });
+    };
+    show();
+    if (lead && !shown && !net.state.resolved) stop = net.subscribe(show);
+  };
+  BL.profileIsland = { dialog, readSayings, xReturned };
 })();

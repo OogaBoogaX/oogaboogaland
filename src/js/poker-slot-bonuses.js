@@ -1,5 +1,5 @@
 // A bonus owns the whole playing field but never covers the title or
-// meter. Both sides of the glass replay the same stops on the host clock.
+// meter. Seated play and the spectator clock reveal the same stops.
 (()=>{
   "use strict";
   const BL=window.BL,F=BL.pokerSlotFeatures;
@@ -9,6 +9,95 @@
   const digits=Array.from({length:80},(_,i)=>String(i));
   const issues=["POWER PANIC","DEAD AGAIN","BAN IMMINENT","LAST BLOCK","NO DEMAND"];
   const logs=["wallet.js","node.js","relay.js","fees.js","test.js"];
+  // The bank has already drawn the stops. A player's three moves control
+  // their reveal and earn stars locally. No skill input goes to the host.
+  // Each cabinet has one action per stage, in opening / ordinary / upgraded
+  // order. Every stage plays with Space or the same tap on the glass.
+  const aim=verb=>({verb,type:"aim"}),cue=verb=>({verb,type:"cue"}),burst=verb=>({verb,type:"burst"});
+  const tasks={
+    obituary:[cue("Stamp"),aim("Check"),burst("Broadcast")],
+    moon:[burst("Fuel"),aim("Orbit"),cue("Boost")],
+    exit:[burst("Load"),cue("Stop"),aim("Accelerate")],
+    ban:[cue("Stamp"),burst("Rally"),aim("Overturn")],
+    stable:[aim("Balance")],
+    trust:[aim("Unlock"),burst("Drill"),cue("Crack")],
+    rug:[aim("Weave")],
+    dev:[cue("Patch"),burst("Debug"),aim("Deploy")],
+    farm:[burst("Water")],
+    steak:[aim("Flip"),burst("Serve"),cue("Sear")],
+    vote:[burst("Vote"),aim("Rally"),cue("Bid")],
+    hq:[cue("Scan"),burst("Climb"),aim("Stop")],
+    gas:[aim("Shift"),cue("Launch"),burst("Boost")],
+    toll:[cue("Open"),aim("Collect"),burst("Pass")],
+    boil:[burst("Heat")],
+    quantum:[aim("Link")],
+    bubble:[burst("Pop")],
+    deep:[cue("Ping"),burst("Haul"),aim("Dive")]
+  };
+  const revealMs=850,burstMs=2000;
+  const challenge=(game,round,calm,previous)=>{
+    const task=tasks[game.id][round.route+1];
+    const type=calm && task.type==="aim"?"cue":task.type;
+    const base=previous?previous.score:0;
+    const a={round,type,verb:task.verb,calm,turn:0,hits:0,score:base,base,max:previous?6:3,
+      prompt:"",feedback:"",ready:false,success:false,start:0,target:0,marker:0,
+      taps:0,goal:0,deadline:0,release:0,auto:false,active:true,ended:0};
+    const prompt=t=>{
+      a.start=t;a.release=0;a.ready=false;a.feedback="";
+      a.taps=0;a.deadline=0;a.marker=0;
+      if(type==="burst"){
+        a.goal=3+a.turn;
+        a.prompt="Tap "+a.goal+" times in 2 seconds";
+      }else if(type==="aim"){
+        a.target=.24+.26*BL.math.randomInt(3);
+        a.prompt="Press in the gold zone";
+      }else{
+        a.target=900+BL.math.randomInt(900);
+        a.prompt="Wait for GO";
+      }
+    };
+    const finish=(hit,t)=>{
+      a.success=hit;
+      if(hit){a.score++;a.hits|=1<<a.turn;}
+      a.feedback=hit?"★ Nice!":type==="burst"?"Time up":type==="cue"?"Missed the cue":"Outside the zone";
+      a.turn++;
+      a.release=t+revealMs;
+    };
+    a.press=t=>{
+      if(a.release)return;
+      if(type==="burst"){
+        if(!a.taps)a.deadline=t+burstMs;
+        if(t>=a.deadline){finish(false,t);return;}
+        a.taps++;
+        if(a.taps===a.goal)finish(true,t);
+        else a.prompt=a.taps+" / "+a.goal+" · Keep tapping";
+      }else{
+        // Judge the visible cue, including on slow frames.
+        finish(a.ready,t);
+      }
+    };
+    a.age=t=>{
+      const remaining=a.release?Math.max(0,(a.release-t)/revealMs):0;
+      const span=round.duration-round.baseMs-F.intro-F.rest;
+      return round.baseMs+F.intro+span*(a.turn-remaining)/3;
+    };
+    a.tick=t=>{
+      if(a.release){
+        if(t<a.release)return;
+        if(a.turn===3){a.active=false;a.ended=t;return;}
+        prompt(t);
+      }
+      if(type==="burst"){
+        if(a.deadline && t>=a.deadline)finish(false,t);
+      }else if(type==="cue"){
+        // Missing the window without pressing simply gives another cue.
+        const windowMs=calm?1200:850-100*a.turn;
+        a.ready=(t-a.start)%(a.target+windowMs)>=a.target;
+      }
+    };
+    prompt(performance.now());
+    return a;
+  };
   const rules=(plan,first,boost,quick=false)=>{
     const {type,n}=plan,m=n+Number(boost),unit=quick?6:2;
     switch(type){
@@ -24,8 +113,10 @@
   const details=game=>{
     const s=F.stories[game.id];
     const intro="<h3>"+s.name+"</h3><p>Three seals on 2% of starts pay 2× and unlock "+s.first.name+". "+rules(s.first,true,false,s.quick)+".</p>";
-    if(s.quick)return intro;
-    return intro+"<p>An opening payout unlocks "+s.right.name+". Otherwise "+s.left.name+
+    const how="<p>Use Space or tap the action button. Press in the gold zone, wait for GO or tap the count shown in two seconds. The first tap starts the timer. "+
+      "Stars measure skill only. Your moves do not change the chip draw or free finish. Watch skips the remaining challenges.</p>";
+    if(s.quick)return intro+how;
+    return intro+how+"<p>An opening payout unlocks "+s.right.name+". Otherwise "+s.left.name+
       " plays. Use the action button for the free round or let it run automatically. All wins add up.</p><p>"+
       s.left.name+" · "+rules(s.left,false,false)+"</p><p>"+s.right.name+" · "+rules(s.right,false,true)+"</p>";
   };
@@ -33,8 +124,22 @@
   const create=(game,c,H,base,accent,rect,box,text,ring,symbol)=>{
     const story=F.stories[game.id],plans=[story.first,story.left,story.right];
     const beat=F.beat(game.id),title=story.name.toUpperCase(),actions=plans.map(p=>p.name.toUpperCase());
-    const info=plans.map((p,i)=>[rules(p,!i,false,story.quick),rules(p,!i,true,story.quick)]);
-    const amounts=game.bets.map(b=>digits.map(k=>"HELD  "+Number(k)*b+" CHIPS"));
+    const countdown=["STARTING…","AUTO IN 1s","AUTO IN 2s","AUTO IN 3s","AUTO IN 4s"];
+    const objectives=plans.map(p=>{
+      switch(p.type){
+        case "collect":return story.quick?"Each hit adds 6×":"Each hit adds 2×";
+        case "vote":return "Win "+Math.ceil(p.n/2)+" votes";
+        case "race":return "First to "+p.n;
+        case "chain":return "Link every target";
+        case "streak":return "Keep the streak";
+        case "square":return "Align both signals";
+        case "pairs":return "Match neighbors";
+      }
+    });
+    const amounts=game.bets.map(b=>digits.map(k=>Number(k)*b+" CHIPS"));
+    const wins=digits.map(k=>k+"×   TOTAL");
+    const ribbon=c.createLinearGradient(0,0,768,0);
+    ribbon.addColorStop(0,"#271835");ribbon.addColorStop(.54,"#64341b");ribbon.addColorStop(1,"#251021");
     const paint=c.createLinearGradient(0,20,0,575);
     paint.addColorStop(0,base);paint.addColorStop(.48,ink);paint.addColorStop(1,"#101536");
     const pipe=(x,y,u,v,w,color)=>{
@@ -306,11 +411,16 @@
         const y=202+j*188;
         rect(0,y-83,768,166,"#292843");
         for(let i=0;i<14;i++)rect(5+i*57-time*.15%57,y,31,6,white);
-        const x=98+518*(j?phase===1?done-hits:done:hits)/total;
+        const moving=done<part.count && !!(part.bits>>done&1);
+        const advance=travel*travel*(3-2*travel);
+        const stride=hits+(moving?advance:0);
+        const x=98+518*(j?phase===1?step-stride:step:stride)/total;
         const color=j?red:green;
+        for(let k=0;k<3;k++)pipe(x-73,y-19+14*k,x-93-travel*48,y-19+14*k,5,k===1?gold:red);
         box(x-67,y-35,134,61,16,color,ink,5);
         box(x-39,y-57,74,38,12,ink,color,6);
         for(let k=-1;k<=1;k+=2){ring(x+43*k,y+23,21,ink);ring(x+43*k,y+23,11,white);}
+        rect(x+48,y-23,17,11,white);
         if(!j)symbol(1,x,y-19,65);
       }
       for(let j=0;j<12;j++)for(let i=0;i<2;i++)rect(689+i*23,107+j*31,23,31,(i+j)%2?white:ink);
@@ -401,7 +511,32 @@
       dev:code,farm:harvest,steak:grill,vote:votes,hq:tower,gas:drag,toll:highway,boil:steam,
       quantum:particles,bubble:bubbles,deep:dive};
     const scene=scenes[game.id];
-    const render=(r,age,calm)=>{
+    // The gauge, signal and tap counter all feed the same action pad.
+    const controls=a=>{
+      const t=performance.now();
+      if(a.type==="aim" && !a.release){
+        a.marker=1-Math.abs(1-((t-a.start)/(1500-120*a.turn))%2);
+        a.ready=Math.abs(a.marker-a.target)<=.14;
+      }
+      const color=a.release?a.success?green:red:a.ready?gold:base;
+      rect(11,287,746,225,ink);
+      text(a.release?a.feedback:a.ready?"GO!":a.prompt,384,329,38,a.release?color:a.ready?gold:white,702);
+      if(a.type==="aim"){
+        box(54,348,660,39,10,"#354261");
+        box(54+(a.target-.14)*660,348,.28*660,39,8,gold);
+        box(43+a.marker*660,338,22,59,7,white,ink,4);
+      }else if(a.type==="burst"){
+        const w=660/a.goal;
+        for(let i=0;i<a.goal;i++)box(59+i*w,346,w-10,30,8,i<a.taps?green:"#354261");
+        const remaining=a.release?a.success?1:0:a.deadline && !a.calm?unit((a.deadline-t)/burstMs):1;
+        rect(59,384,650*remaining,7,gold);
+      }else{
+        for(let i=-1;i<=1;i++)ring(384+100*i,368,22,a.ready?gold:"#354261");
+      }
+      box(51,405,666,88,18,color,a.ready || a.release?white:accent,5);
+      text(a.verb,384,463,large,a.ready || a.release?ink:white,610);
+    };
+    const render=(r,age,calm,wait=0,player=null)=>{
       phase=r.route+1;plan=plans[phase];part=phase?r.finale:r.opening;
       const upgrade=phase && r.opening.award?1:0;
       total=plan.type==="square"?2*plan.n:plan.n+((plan.type==="chain" || plan.type==="streak")?upgrade:0);
@@ -410,6 +545,7 @@
       step=Math.max(0,Math.min(part.count,(ms-F.intro)/beat));
       done=Math.floor(step);travel=calm?0:step-done;
       const end=done===part.count,waiting=r.offer && age>=r.duration;
+      const finished=!r.offer && age>=r.duration;
       index=end?total:done;
       if(calm)step=done;
       hits=BL.pokerSlotRules.count(part.bits&((1<<done)-1));
@@ -418,9 +554,28 @@
       c.save();c.scale(1,H/592);
       rect(0,0,768,592,paint);
       box(8,63,752,453,19,null,accent,4);
-      text(title,384,43,38,white,657);
+      rect(0,0,768,59,ribbon);
+      rect(0,0,768,3,gold);
+      for(let i=0;i<3;i++){
+        const x=39+51*i;
+        ring(x,31,23,gold);ring(x,31,19,"#8d3911");
+        text("₿",x,41,small,white);
+      }
+      text(title,381,43,38,white,410);
+      box(602,8,151,43,10,gold);
+      text(finished?"TOTAL":story.quick?"BONUS":phase?"2 / 2":"1 / 2",677,39,mono,ink,135);
       c.save();c.beginPath();c.rect(11,65,746,447);c.clip();
-      scene();
+      if(player){
+        // Keep the original artwork proportional between two seal rails.
+        for(let j=0;j<3;j++){
+          const color=j<player.turn?player.hits>>j&1?green:red:gold;
+          for(let side=-1;side<=1;side+=2)disc(384+side*305,106+70*j,27,color,digits[j+1]);
+        }
+        c.save();c.translate(192,32.5);c.scale(.5,.5);
+        c.beginPath();c.rect(11,65,746,447);c.clip();
+        scene();c.restore();
+        controls(player);
+      }else scene();
       if(plan.type==="square"){
         // Two targets sweep the same lanes. Keep the first stop visible
         // while the second travels so the alignment is easy to read.
@@ -444,18 +599,59 @@
       c.restore();
       if(ms<F.intro && !calm){
         const t=unit(ms/F.intro);
+        const k=.82+.18*unit(t*4)+.06*Math.sin(Math.PI*unit(t*3));
+        c.save();c.translate(384,281);c.scale(k,k);c.translate(-384,-281);
         c.globalAlpha=1-unit((t-.76)/.24);
-        box(24,179,720,204,20,ink,gold,6);
-        text(phase?upgrade && (plan.type==="chain" || plan.type==="streak")?"EXTENDED RUN":"FREE FINISH":"THREE SEALS",384,248,bold,gold);
-        text(actions[phase],384,331,large,white,659);c.globalAlpha=1;
+        box(50,169,668,220,24,ink,gold,6);
+        text(game.id==="dev" && !phase?"SYSTEM CRASH":phase?"FREE FINISH":"3 SEALS   •   2× SECURED",384,229,bold,gold);
+        text(actions[phase],384,303,large,white,610);
+        text(objectives[phase],384,357,mono,green,550);
+        c.restore();
       }
-      text(waiting?actions[r.opening.award?2:1]:actions[phase],384,565,bold,gold,690);
+      // A race can finish early. Show the two scores, never the sealed
+      // draw length or a future outcome. Other games mark each revealed hit.
+      if(waiting || finished){
+        text(waiting?"NEXT UP":wins[earned],142,563,bold,gold,227);
+        text(waiting?actions[r.opening.award?2:1]:"BONUS COMPLETE",501,563,38,white,456);
+      }else{
+        text(actions[phase],189,565,bold,white,331);
+        if(plan.type==="race"){
+          text(digits[hits],468,568,large,green);
+          text("vs",552,561,mono,white);
+          text(digits[done-hits],634,568,large,red);
+        }else{
+          const w=354/total;
+          for(let i=0;i<total;i++){
+            const x=379+(i+.5)*w;
+            box(x-w*.43,531,w*.86,46,9,i<done?tint(i):ink,i===index?gold:"#766e92",3);
+            text(i<done?flag(i):digits[i+1],x,564,30,i<done?ink:i===index?gold:white,w*.68);
+          }
+        }
+      }
       c.restore();
-      rect(0,H,768,116,ink);
-      text(r.demo?title:amounts[game.bets.indexOf(r.bet)][earned],384,H+47,40,gold);
-      text(waiting?"FREE ROUND   •   PRESS OR WAIT":info[phase][upgrade],384,H+92,mono,white,721);
+      rect(0,H,768,116,finished?ribbon:ink);
+      rect(0,H,768,4,gold);
+      const amount=r.demo?title:amounts[game.bets.indexOf(r.bet)][earned];
+      if(finished){
+        const pulse=calm?0:Math.sin(Math.PI*unit((age-r.duration)/500));
+        text(r.demo?"BONUS":"BONUS WIN",180,H+74,40,gold,304);
+        c.save();c.translate(531,H+76);c.scale(1+.09*pulse,1+.09*pulse);
+        text(amount,0,0,54,white,373);c.restore();
+      }else{
+        text("HELD",174,H+40,small,gold);
+        text(amount,174,H+87,42,white,296);
+        rect(343,H+21,3,77,accent);
+        if(waiting){
+          text(countdown[Math.ceil(wait/1000)],550,H+66,40,green,354);
+          rect(377,H+84,344,7,"#383350");
+          rect(377,H+84,344*unit(wait/(r.offer-r.at-r.duration/(r.speed || 1))),7,green);
+        }else if(player){
+          text("SKILL   /   NO CHIP EFFECT",550,H+40,small,white,365);
+          for(let j=0;j<3;j++)text("★",454+96*j,H+94,large,j<player.score-player.base?gold:"#566380");
+        }else text(objectives[phase],550,H+72,34,green,363);
+      }
     };
     return {render};
   };
-  BL.pokerSlotBonuses={create,details};
+  BL.pokerSlotBonuses={create,details,challenge};
 })();

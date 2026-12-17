@@ -791,6 +791,12 @@
         const back = new URL(location.href); back.searchParams.delete("signin");
         history.replaceState(history.state, "", back.pathname + back.search + back.hash);
       }
+      if (params.has("xlink")) {
+        window.BL.profileIsland.xReturned(params.get("xlink"));
+        params.delete("xlink");
+        const back = new URL(location.href); back.searchParams.delete("xlink");
+        history.replaceState(history.state, "", back.pathname + back.search + back.hash);
+      }
     }
     if (!drawn && renderer.failure && !params.has("canvas2d")) {
       console.warn("WebGL2 programs failed, reloading with the Canvas 2D fallback", renderer.failure);

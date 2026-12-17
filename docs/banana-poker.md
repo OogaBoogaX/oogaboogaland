@@ -5,13 +5,15 @@ Implemented against OogaBoogaX/oogaboogaland `rock`, inspected source snapshot
 
 ## Aquarium Lounge slots
 
-Take the east lift to B2. The west, north and east walls each have three pairs of towers. All three rows bow toward the aisle, and the cabinets in each pair fan outward. Fixed, illuminated nameplates identify the games from across the floor. Bubble Trouble and Deep Liquidity share the middle of the north wall. Approach a free chair, then press **Space** or tap the cabinet. Drag or use the arrow keys to look around in first person. Double-tap the room or press **Home** to face forward. Wide screens put the game choices on the left and wagers on the right. Phones in portrait and squarer screens keep the controls below the glass. Set your lines or choose a group and stake. The action button shows the total cost in chips. Tap it or press **Space** to play. The chips button shows your balance after the wager and adds any winnings when the result appears. **Leave** stands up. **Paytable** gives the odds and the payout in chips at the selected bet. Tap outside the paytable to close it. Each cabinet has its own musical cues, which fade to silence at eight metres.
+Take the east lift to B2. The west, north and east walls each have three pairs of towers. All three rows bow toward the aisle, and the cabinets in each pair fan outward. Fixed, illuminated nameplates identify the games from across the floor. Bubble Trouble and Deep Liquidity share the middle of the north wall. Approach a free chair, then press **Space** or tap the cabinet. Drag or use the arrow keys to look around in first person. Double-tap the room or press **Home** to face forward. The controls sit below the glass. On wide screens the choices and wagers sit side by side. On smaller screens they stack. You can open the menu, check notifications or use a panel without leaving your seat. Set your lines or choose a group and stake. The action button shows the total cost in chips. Tap it or press **Space** to play. The chips button shows your balance after the wager and adds any winnings when the result appears. **Leave** stands up. **Paytable** gives the odds and the payout in chips at the selected bet. Tap outside the paytable to close it. Each cabinet has its own musical cues, which fade to silence at eight metres.
+
+The strip above the controls previews the payout for your choice and explains the result after play. **Recent** shows your last five completed plays for this visit, with the original cost and net result. A free finish counts as part of the same play. Switch **Turbo** on before a spin for double-speed practice. On a shared machine it speeds up your animation while the host keeps the same deadline for everyone.
 
 Six regulars take turns walking slowly to a different pair of machines, sometimes across the room. Each changes seats about every ten minutes and yields to visitors. While at least one live player is on B2, each seated regular adds 2% of that machine’s minimum bet to its jackpot every time they play, about once every 15 seconds. That adds 0.10, 0.20, 0.50 or 1 chip per pull. Extra onlookers don’t multiply the amount. Regulars celebrate ordinary wins, never draw from a chip account and can’t win a jackpot.
 
 A clanker rounds the terrace seats and walks through the east entrance to the casino bar. He sets the empties on the brass-edged mat between the last two stools. The bartender steps over to pour a Pizza Day Negroni, Pinot Noir, HODL Old Fashioned and Frost Lager. The clanker loads all four onto his tray and takes a free aquarium lift. When both are unavailable he beams through the east jetpack shaft. He serves the four regulars staying seated through this trip, then collects the empties in reverse order before returning upstairs. Visitors can call the car while he is on the floor.
 
-Bitcoin Is Dead Again, Wen Moon?, Mostly Stable, Persian Rug Protocol, Proof of Steak, Out of Gas and Boil the Oceans have a side lever. Tap the knob or drag it down and release. A short tug cancels. Each lever moves in time with the shared spin. The lighted armrest button moves under the player's hand on an accepted play. Other visitors see the same press and action from the shared cabinet clock. Every tower has a playable default. Change the whole group with the buttons below the glass. Tapping a color, a star or a payout rail on the glass also selects its group. A drag still looks around. The paytable follows your group and stake.
+Bitcoin Is Dead Again, Wen Moon?, Mostly Stable, Persian Rug Protocol, Proof of Steak, Out of Gas and Boil the Oceans have a side lever. Tap the knob or drag it down and release. A short tug cancels. Each lever moves in time with the shared spin. The lighted armrest button moves under the player's hand on an accepted play. Other visitors see the same press and action from the shared cabinet clock. Every tower has a playable default. Change the whole group with the buttons below the glass. Tapping a color, a star, a route stop, a low or high dice total or a payout rail on the glass also selects its group. A drag still looks around. The paytable follows your group and stake.
 
 | Game | Cabinets | How to play |
 |---|---|---|
@@ -28,28 +30,34 @@ Bitcoin Is Dead Again, Wen Moon?, Mostly Stable, Persian Rug Protocol, Proof of 
 
 On the seven reel towers, choose **1, 2 or 3 lines**. Each line costs the same. The keys show which paths you buy and Spin shows the total in chips. Straight adds the center, top and bottom rows in order. The carpet starts at the bottom and adds rows upward. Where available, Zigzag covers alternating outside rows first and adds the middle last. Each active line can pay on the same pull. A complete match pays the listed multiplier times the line price, and all line wins add up. Wilds replace ordinary symbols. The winning paths light from left to right. Each tower keeps the jackpot directly under the title throughout play.
 
-**Three gold seals** appear on 2% of paid starts. They secure twice the total bet and open the cabinet's bonus. Six towers finish in a single sequence. On the other twelve, an opening payout unlocks the second finish listed below. Otherwise the first finish plays. Press the same action button, Space or the lever to start the free finish, or wait 3.5 seconds. Leaving the seat lets it finish automatically. No further stake or decision is needed.
+**Three gold seals** appear on 2% of paid starts. They secure twice the total bet and open the cabinet's bonus. Six towers finish in a single sequence. On the other twelve, an opening payout unlocks the second finish listed below. Otherwise the first finish plays. Each stage gives you three moves. Use **Space** for every move, or tap the single action button on the cabinet.
 
-| Tower | Bonus | What happens |
-|---|---|---|
-| Bitcoin Is Dead Again | The correction desk | Fact check individual stories or keep every transmitter live. |
-| Wen Moon? | Escape velocity | Collect satellites on an orbital run or clear the entire slingshot. |
-| Exit Liquidity | Midnight express | Pick up fares at local stops or race the express. |
-| Ban It Again | Appeals court | Win a majority at jury trial or overturn every veto. |
-| Mostly Stable | Reserve audit | A majority of five reserve checks pays an extra 6×. |
-| Trust Me Bro | The reserve vault | Drill separate locks or crack the entire safe. |
-| Persian Rug Protocol | The great unravelling | Each adjacent match across four threads pays an extra 6×. |
-| Dev Left the Chat | Fork the repo | Clear bugs in a streak or pass every deployment check. |
-| Infinite APY | Harvest season | Each of six seeds that sprouts pays an extra 6×. |
-| Proof of Steak | Rush hour | Beat the cold plates to three or keep the flambé going. |
-| One Whale, One Vote | Hostile takeover | Race for an alliance or buy every seat. |
-| Decentralized HQ | Executive elevator | Collect office floors until stopped or reach the penthouse. |
-| Out of Gas | Mempool drag race | Race the other car or fire every nitro boost. |
-| Toll Chain | The bypass | Collect individual fees or get a convoy through the barriers. |
-| Boil the Oceans | Pressure cooker | A majority of five heating checks pays an extra 6×. |
-| Quantum Panic | Entanglement | Each adjacent match across five atoms pays an extra 6×. |
-| Bubble Trouble | Pop the market | Each of six successful inflations pays an extra 6×. |
-| Deep Liquidity | Lost city of sats | Recover individual wrecks or clear the trench dive. |
+- **Gold zone** — press when the needle crosses the gold band.
+- **GO** — wait for GO, then press once. The cue repeats if you wait. Reduced motion uses this cue in place of the moving needle.
+- **Rapid taps** — press three, four or five times in two seconds. The first press starts the clock. Holding the key counts once.
+
+Each correct move earns a star and each move reveals part of the chip draw. Stars measure skill and appear in **Recent** for this visit. Your moves never change the chip draw, odds or free finish. **Watch** lets the bonus finish on its own. You can also leave safely. The host settles the draw even if you take longer to play. If a free finish is ready when you complete the opening, play continues immediately. Otherwise **Play free** starts the finish during its countdown. The main board returns after the total appears with your selections intact.
+
+| Tower | Bonus | Opening · first finish · second finish | Chip draw |
+|---|---|---|---|
+| Bitcoin Is Dead Again | The correction desk | Stamp (GO) · Check (gold zone) · Broadcast (rapid taps) | Fact check individual stories or keep every transmitter live. |
+| Wen Moon? | Escape velocity | Fuel (rapid taps) · Orbit (gold zone) · Boost (GO) | Collect satellites on an orbital run or clear the entire slingshot. |
+| Exit Liquidity | Midnight express | Load (rapid taps) · Stop (GO) · Accelerate (gold zone) | Pick up fares at local stops or race the express. |
+| Ban It Again | Appeals court | Stamp (GO) · Rally (rapid taps) · Overturn (gold zone) | Win a majority at jury trial or overturn every veto. |
+| Mostly Stable | Reserve audit | Balance (gold zone) | A majority of five reserve checks pays an extra 6×. |
+| Trust Me Bro | The reserve vault | Unlock (gold zone) · Drill (rapid taps) · Crack (GO) | Drill separate locks or crack the entire safe. |
+| Persian Rug Protocol | The great unravelling | Weave (gold zone) | Each adjacent match across four threads pays an extra 6×. |
+| Dev Left the Chat | Fork the repo | Patch (GO) · Debug (rapid taps) · Deploy (gold zone) | Clear bugs in a streak or pass every deployment check. |
+| Infinite APY | Harvest season | Water (rapid taps) | Each of six seeds that sprouts pays an extra 6×. |
+| Proof of Steak | Rush hour | Flip (gold zone) · Serve (rapid taps) · Sear (GO) | Beat the cold plates to three or keep the flambé going. |
+| One Whale, One Vote | Hostile takeover | Vote (rapid taps) · Rally (gold zone) · Bid (GO) | Race for an alliance or buy every seat. |
+| Decentralized HQ | Executive elevator | Scan (GO) · Climb (rapid taps) · Stop (gold zone) | Collect office floors until stopped or reach the penthouse. |
+| Out of Gas | Mempool drag race | Shift (gold zone) · Launch (GO) · Boost (rapid taps) | Race the other car or fire every nitro boost. |
+| Toll Chain | The bypass | Open (GO) · Collect (gold zone) · Pass (rapid taps) | Collect individual fees or get a convoy through the barriers. |
+| Boil the Oceans | Pressure cooker | Heat (rapid taps) | A majority of five heating checks pays an extra 6×. |
+| Quantum Panic | Entanglement | Link (gold zone) | Each adjacent match across five atoms pays an extra 6×. |
+| Bubble Trouble | Pop the market | Pop (rapid taps) | Each of six successful inflations pays an extra 6×. |
+| Deep Liquidity | Lost city of sats | Ping (GO) · Haul (rapid taps) · Dive (gold zone) | Recover individual wrecks or clear the trench dive. |
 
 Stops are weighted. Each paid start plays out. Ordinary prizes including reel features return 81% of stakes in expectation. A seal bonus returns five times the total bet on average, contributing another 10% across paid starts. Each pull draws once for the jackpot at the total price. A disconnect leaves any free finish running, including across a Worker restart.
 
@@ -65,7 +73,7 @@ Stops are weighted. Each paid start plays out. Ordinary prizes including reel fe
 
 Spend available poker chips. Visit the casino cashier if you need more. Bets never draw chips held at another table. Each cabinet adds 2% of the stake to its meter. A jackpot pays all whole chips in that meter, including the current contribution. Fractional chips carry into the next jackpot. Other wins leave the pot growing. All tiers have a theoretical long-run return of 96% including the player-funded jackpot. Contributions from regulars add to that amount. A larger pot changes the prize while the odds for a given stake stay fixed.
 
-On the hosted floor, sign in to play. Spectators can watch the same board, group, bonus stages and results. The standalone page uses the browser's saved practice poker chips. Practice meters last for the visit. Chips have no cash value.
+On the hosted floor, sign in to play. Spectators see the board, group, bonus stages and results on the host clock. Your skill controls and stars are private. The standalone page uses the browser's saved practice poker chips. Practice meters last for the visit. Chips have no cash value.
 
 ## Status
 

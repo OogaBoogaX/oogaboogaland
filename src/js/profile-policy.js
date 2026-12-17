@@ -3,7 +3,7 @@
 // data, never HTML or a script; links are https only; tipping details are checked to be well formed (checksums
 // included) and are only ever shown and copied, never paid. Mainnet Bitcoin only.
 // `clean(value)` answers `{ profile, errors }`: the normal form, and per field a short reason it was refused (an
-// empty `errors` is a profile to keep). `sayingError(text)` and the field readers (`xHandle`, `npub`, `link`, `lnurl`,
+// empty `errors` is a profile to keep). `sayingError(text)` and the field readers (`npub`, `link`, `lnurl`,
 // `onchain`, `silentPayment`, `display`) answer one value each, for the editor to say what is wrong as it is typed.
 (() => {
   "use strict";
@@ -146,13 +146,6 @@
   };
 
   // The field readers: each the normal form, or null.
-  const xHandle = (value) => {
-    let s = String(value ?? "").trim();
-    const url = /^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/(@?[A-Za-z0-9_]{1,15})\/?(?:[?#].*)?$/i.exec(s);
-    if (url) s = url[1];
-    s = s.replace(/^@/, "");
-    return /^[A-Za-z0-9_]{1,15}$/.test(s) ? s : null;
-  };
   const npub = (value) => {
     const s = String(value ?? "").trim().replace(/^nostr:/i, "").toLowerCase();
     const d = bech32(s);
@@ -205,7 +198,11 @@
   };
 
   const plain = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-  const FIELD = { x: [xHandle, "An X username, like @satoshi."], npub: [npub, "Not a valid Nostr public key (npub1…)."],
+  // An X account is shown only by signing in with it (worker/src/x-link.js), so of X's own addresses a link takes a post's
+  // alone.
+  const X_HOST = /(?:^|\.)(?:x|twitter)\.com\.?$/, X_POST = /^\/(?:\w{1,15}|i\/web)\/status\/\d+(?:\/(?:photo|video)\/\d+)?\/?$/;
+  const otherX = (href) => { const { hostname, pathname } = new URL(href); return X_HOST.test(hostname) && !X_POST.test(pathname); };
+  const FIELD = { npub: [npub, "Not a valid Nostr public key (npub1…)."],
     lnurl: [lnurl, "An LNURL (lnurl1…) or a Lightning Address (name@domain)."],
     onchain: [onchain, "Not a valid mainnet Bitcoin address (bc1…, 1… or 3…)."], silent: [silentPayment, "Not a valid mainnet Silent Payments address (sp1q…)."] };
 
@@ -248,6 +245,7 @@
           const url = typeof row.url === "string" ? link(row.url) : null;
           const labelError = textError(label, LABEL_MAX);
           if (!url) errors[`links.${i}`] = "An https:// address.";
+          else if (otherX(url)) errors[`links.${i}`] = "Connect X to show your X account. Only links to posts work here.";
           else if (labelError) errors[`links.${i}`] = `Label: ${labelError}`;
           else links.push(label ? { label, url } : { url });
         });
@@ -260,5 +258,5 @@
   const linkText = (row) => row.label || row.url.replace(/^https:\/\//, "").replace(/\/$/, "");
 
   BL.profilePolicy = Object.freeze({ SAYINGS_MAX, SAYING_MAX, BIO_MAX, LINKS_MAX, LABEL_MAX, URL_MAX, DISPLAY_MIN, DISPLAY_MAX,
-    DISPLAY_RULE, clean, display, displayLoose, sayingError, xHandle, npub, link, lnurl, onchain, silentPayment, linkText, sha256, FIELD_HELP: Object.freeze(Object.fromEntries(Object.entries(FIELD).map(([k, v]) => [k, v[1]]))) });
+    DISPLAY_RULE, clean, display, displayLoose, sayingError, npub, link, lnurl, onchain, silentPayment, linkText, sha256, FIELD_HELP: Object.freeze(Object.fromEntries(Object.entries(FIELD).map(([k, v]) => [k, v[1]]))) });
 })();
