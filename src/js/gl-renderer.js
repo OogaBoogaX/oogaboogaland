@@ -2967,13 +2967,14 @@ void main() {
   // of every opaque draw: on an M1 Pro, skipping it raised every tier 10-20% (low 64 to 77 fps, medium 55 to 62, high
   // 45 to 51 at the landing view). Only a named Apple silicon GPU counts: Chrome's "ANGLE (Apple, ANGLE Metal Renderer:
   // Apple M1 Pro, ...)", Firefox's "Apple M1, or similar". Safari answers "Apple GPU" whatever the hardware, and
-  // Chrome's Metal backend on an Intel or AMD Mac also says "ANGLE (Apple, ...)", so those keep the prepass.
+  // Chrome's Metal backend on an Intel or AMD Mac also says "ANGLE (Apple, ...)", so those keep the prepass. A
+  // touchscreen settles Safari's answer: no Mac has one, and every iPhone and iPad GPU is tile-based.
   const APPLE_SILICON = /\bApple M\d+\b/;
-  const tileBasedGpu = (renderer, unmasked) => {
-    const named = String(renderer);
-    if (named !== "WebKit WebGL") return APPLE_SILICON.test(named);
+  const tileBasedGpu = (renderer, unmasked, touch = false) => {
+    const named = String(renderer), tiled = name => APPLE_SILICON.test(name) || touch && name === "Apple GPU";
+    if (named !== "WebKit WebGL") return tiled(named);
     const real = unmasked();
-    return real != null && APPLE_SILICON.test(String(real));
+    return real != null && tiled(String(real));
   };
   // A scene can opt back in for measured high-overdraw views such as Station 21.
   const depthPrepassEnabled = (settings, tileBased, override, rigMode, heavyOverdraw = false) => !rigMode
@@ -3003,7 +3004,7 @@ void main() {
     const tileBased = tileBasedGpu(gl.getParameter(gl.RENDERER), () => {
       const info = gl.getExtension("WEBGL_debug_renderer_info");
       return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : null;
-    });
+    }, navigator.maxTouchPoints > 1);
     // `scale` is a scene's own share of the tier's pixel density (`setScale`), never under the 0.75 floor.
     let width = 0, height = 0, dpr = 1, pw = 0, ph = 0, scale = 1;
     const LOST_FRAMES = 900;
@@ -4506,6 +4507,23 @@ void main() {
       if (level !== previous) states.set(node, level);
       return level === 0 ? g : level === 1 ? lods.medium : lods.far;
     };
+    // A scene's `viewGroups` (`poker-view-groups.js`): a box in world space, a radius about its first node, or `hidden`
+    // where the scene already knows.
+    const skippedNodes = [];
+    const skipGroup = (group) => {
+      const b = group.box, w = group.nodes[0].world;
+      if (group.hidden) {
+        // Left out whichever way the camera looks.
+      } else if (b) {
+        let seen = true;
+        for (let i = 0; seen && i < 24; i += 4) {
+          const x = FRUSTUM[i], y = FRUSTUM[i + 1], z = FRUSTUM[i + 2];
+          seen = x * b[x > 0 ? 3 : 0] + y * b[y > 0 ? 4 : 1] + z * b[z > 0 ? 5 : 2] + FRUSTUM[i + 3] >= 0;
+        }
+        if (seen) return;
+      } else if (sphereInFrustum(w[12], w[13], w[14], group.radius)) return;
+      for (const node of group.nodes) if (node.visible) { node.visible = false; skippedNodes.push(node); }
+    };
     const collect = (node) => {
       if (!node.geometry || !rigMode && node.geometry.meshRig || hiddenFromCutaway(node) || cutawayFade === 1 && node.geometry.cutawayHide) return;
       if (collectingCapture && viewNodes.get(node) === shadowFrame) return;
@@ -5448,9 +5466,13 @@ void main() {
       drawPart(rec.mesh, 0, rec.mesh.count, count);
       gl.useProgram(resume.prog);
     };
+    // A picture its owner can paint again (`dropPicture`) is let go once its texture is up; `fallback` repaints it for a
+    // texture made anew.
+    const DROPPED = { width: 1, height: 1 };
     const drawImageSurface = (rec, count, cameraPass, resume) => {
       if (rec.geometry.imageSurface.accretion) { drawAccretion(rec, count, cameraPass, resume); return; }
-      const surface = rec.geometry.imageSurface, image = surface.canvas || (surface.asset ? surface.asset.load() : surface.fallback());
+      const surface = rec.geometry.imageSurface, image = surface.dropPicture && rec.imageTexture ? DROPPED
+        : surface.canvas || (surface.asset ? surface.asset.load() : surface.fallback());
       let p = programs.image;
       if (surface.glazing) {
         if (!res.programs.glazingImage) {
@@ -5500,6 +5522,7 @@ void main() {
           } else {
             // Mipmapped, so lettering seen from across a hall stays legible instead of sparkling.
             gl.generateMipmap(gl.TEXTURE_2D);
+            surface.dropPicture?.();
           }
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, dynamic ? gl.LINEAR : gl.LINEAR_MIPMAP_LINEAR);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -6315,6 +6338,8 @@ void main() {
     };
     // Each reflector facing the eye draws its own last capture, through the matrix it was captured with, and its
     // ripples in its crest tint.
+    // A looking-glass pane (not a floor's gloss) was drawn last frame: its capture reuses what the main pass collected.
+    let reflectorShown = false;
     const drawReflectors = (camera) => {
       if (!reflectorNodes.length || !mirror.programReady) return;
       const pg = mirror.program;
@@ -6348,6 +6373,7 @@ void main() {
         const polish=node.geometry.polishRegion;
         if (polish) gl.uniform4fv(pg.u.uPolishRegion, polish);
         else gl.uniform4f(pg.u.uPolishRegion, 0, 0, 0, 0);
+        if (!gloss) reflectorShown = true;
         if (gloss) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, polish ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE); gl.depthMask(false); }
         gl.uniform2f(pg.u.uReflectionScale, t.renderWidth / t.size, t.renderHeight / t.size);
         const tint = node.rippleTint, ripples = node.mirrorRipples, body = node.mirrorBody;
@@ -6701,6 +6727,8 @@ void main() {
       }
       activeCount = 0;
       reflectorNodes.length = 0;
+      const mirrorShown = mirrorDebug.surfaceDrawn || reflectorShown;
+      reflectorShown = false;
       mirror.node = mirror.record = null;
       mirror.portal = mirror.frontFacing = mirror.walkThrough = false;
       mirror.reveal = 0;
@@ -6726,6 +6754,15 @@ void main() {
           updateWorld(node, node.parent?.world || null);
           traverseVisible(node, collectForRender);
         }
+      } else if (opts.viewGroups && !mirrorShown) {
+        // Whole groups out of view are stepped over in one test each, their world matrices too when they stand still.
+        const groups = opts.viewGroups;
+        for (let i = 0; i < groups.length; i++) if (groups[i].still && groups[i].placed) skipGroup(groups[i]);
+        updateWorld(root, null);
+        for (let i = 0; i < groups.length; i++) if (!groups[i].still || !groups[i].placed) { skipGroup(groups[i]); groups[i].placed = true; }
+        traverseVisible(root, collectForRender);
+        for (let i = 0; i < skippedNodes.length; i++) skippedNodes[i].visible = true;
+        skippedNodes.length = 0;
       } else { updateWorld(root, null); traverseVisible(root, collectForRender); }
       for (let i = 0; i < activeCount; i++) activeRecords[i].viewCount = activeRecords[i].count;
       // Decide the one capture before collecting observer graphs. Every other camera keeps its texture

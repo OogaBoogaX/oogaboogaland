@@ -33,7 +33,7 @@
   // Draw the jacquard in a round loom space. Mapping that circle onto the carpet
   // follows the oval through every border, including the small counterturned vines.
   const rugWeave=(green,lite,lounge)=>{
-    const canvas=document.createElement("canvas"),size=lite?512:1024;
+    const canvas=document.createElement("canvas"),size=lite || BL.pokerMarble.compact()?512:1024;
     canvas.width=canvas.height=size;
     const c=canvas.getContext("2d"),tau=Math.PI*2,rand=BL.math.mulberry32(green?191:392);
     const ground=green?"#214b3d":"#692c42",ink=green?"#132e29":"#342033";
@@ -168,7 +168,7 @@
   // proportions so the binding has the same width on both turns.
   const cabinRug=M.variants(lite=>{
     const {cabinEdge,corner,carHalf:a}=BL.pokerVault.LIFT,b=cabinEdge[0][1],loom=164;
-    const canvas=document.createElement("canvas"),size=lite?512:1024,c=canvas.getContext("2d");
+    const canvas=document.createElement("canvas"),size=lite || BL.pokerMarble.compact()?512:1024,c=canvas.getContext("2d");
     canvas.width=canvas.height=size;c.translate(size/2,size/2);c.scale(size/(2*a*loom),size/(2*b*loom));
     const claret="#792f3d",navy="#2b3740",silk="#bea074",ochre="#9d7453",sage="#72867b";
     const rim=new Path2D();

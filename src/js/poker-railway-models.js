@@ -434,8 +434,8 @@
     });
     const image=new Image(),surface=picture.imageSurface;
     image.onload=()=>{
-      const canvas=surface.canvas;
-      canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);surface.version++;
+      const canvas=surface.canvas,c=canvas.getContext("2d");
+      c.resetTransform();c.drawImage(image,0,0,canvas.width,canvas.height);surface.version++;
     };
     image.src=BL.pokerRailwayArt;
     add(wall,picture,x,y,.174);
@@ -450,7 +450,7 @@
     const image=new Image(),surface=field.imageSurface;
     image.onload=()=>{
       const c=surface.canvas.getContext("2d");
-      c.drawImage(image,0,0,c.canvas.width,c.canvas.height);
+      c.resetTransform();c.drawImage(image,0,0,c.canvas.width,c.canvas.height);
       surface.version++;
     };
     image.src=BL.pokerViaductArt;

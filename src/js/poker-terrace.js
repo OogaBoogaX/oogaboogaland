@@ -41,7 +41,8 @@
     const g=M.geometry(), textured=printable && typeof CanvasRenderingContext2D!=="undefined";
     let c;
     if(textured){
-      const canvas=document.createElement("canvas"), scale=Math.min(lite?180:416,(lite?1024:2048)/width);
+      const canvas=document.createElement("canvas"), small=BL.pokerMarble.compact(),
+        scale=Math.min(lite?180:small?208:416,(lite || small?1024:2048)/width);
       canvas.width=Math.ceil(width*scale);canvas.height=Math.ceil(height*scale);
       c=canvas.getContext("2d");
       c.scale(canvas.width/width,canvas.height/height);

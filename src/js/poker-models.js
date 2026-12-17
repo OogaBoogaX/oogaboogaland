@@ -1033,7 +1033,7 @@
     S.addChild(fixtures, node(geo.rods));
     S.addChild(environment, floor.root, vault.root, glazing.root);
     if (slice) yield* BL.buildTasks.pause(slice);
-    if (trees.length) S.addChild(environment, BL.pokerHoliday.build(trees, lite, date instanceof Date ? date : undefined));
+    if (trees.length) S.addChild(environment, BL.pokerHoliday.build(trees, lite || BL.pokerMarble.compact(), date instanceof Date ? date : undefined));
     // The Arizona Bitcoiners' western tree stands with the December display, in the west corner by the Bifröst entrance.
     if (slice) yield* BL.buildTasks.pause(slice);
     const westernTree = trees.length ? BL.pokerWesternTree.build() : null;

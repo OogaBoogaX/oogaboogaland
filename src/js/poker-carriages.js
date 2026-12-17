@@ -290,7 +290,7 @@
       c.fillStyle=j%4?"#ffc27266":"#ffe6adba";
       c.fillRect(x,264+y,rand()*7+.5,.31+rand()*.61);
     }
-  });
+  },false,1);
   // The end walls meet the same vertical slices as the long windows.
   // Fade their inner edges into the pass without repeating the sun.
   const endSky=sky=>panel(62.04,43,sky.width*.5,sky.height,(c,w,h)=>{
@@ -301,7 +301,7 @@
     c.globalCompositeOperation="destination-in";c.fillStyle=fade;c.fillRect(0,0,w,h);
     c.globalCompositeOperation="destination-over";
     c.drawImage(sky,sky.width*.67,0,sky.width*.33,h,w*.41,0,w*.59,h);
-  });
+  },false,1);
   const waterlight=()=>panel(105,28,1024,256,(c,W,H)=>{
     const rand=BL.math.mulberry32(983),deep=c.createLinearGradient(0,0,0,H);
     deep.addColorStop(0,"#142435");deep.addColorStop(.45,"#192c3d");deep.addColorStop(1,"#0c1623");

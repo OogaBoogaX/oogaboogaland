@@ -391,7 +391,7 @@
       }
     }
     const {wall,windows}=BL.pokerGlacier.galleryWalls(lite);
-    add(root,wall,0,0,0);add(root,windows,0,0,0);
+    root.ice=S.createNode();S.addChild(root,root.ice);add(root.ice,wall,0,0,0);add(root.ice,windows,0,0,0);
     add(root,BL.pokerGlacier.galleryIce(M.merge(...ceilings),lite),0,0,0);
     add(root,mesh(parts),0,0,0);add(root,mesh(panes,true),0,0,0);
     return cars;

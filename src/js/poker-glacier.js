@@ -264,9 +264,9 @@
         -.28-random()*.79,.22,.12*sin(x),4);
     }
   };
-  const painted=(w,h,width,height,paint,blend=null,emissive=.84)=>{
+  const painted=(w,h,width,height,paint,blend=null,emissive=.84,share=.5)=>{
     const g=M.panel({w,h,tilesX:1,tilesY:1,color:"#ffffff",emissive});
-    const canvas=document.createElement("canvas");canvas.width=width;canvas.height=height;
+    const canvas=BL.pokerMarble.picture(width,height,share);
     paint(canvas.getContext("2d"),width,height);
     g.castShadow=false;
     g.imageSurface={canvas,version:1,smooth:true,rect:[-w/2,-h/2,w,h]};
@@ -325,28 +325,32 @@
     }
   };
   const muralPicture=(radius,pixels,segments,paint,extent=512)=>{
-    const canvas=document.createElement("canvas");
-    canvas.width=canvas.height=pixels;
-    const c=canvas.getContext("2d"),g=M.geometry(),rim=[];
-    const scale=pixels/(2*extent);
-    c.translate(pixels/2,pixels/2);c.scale(scale,scale);
-    c.lineJoin="round";
-    const shard=(color,...xy)=>{
-      c.fillStyle=color;c.beginPath();c.moveTo(xy[0],xy[1]);
-      for(let i=2;i<xy.length;i+=2)c.lineTo(xy[i],xy[i+1]);
-      c.closePath();c.fill();
+    const g=M.geometry(),rim=[],scale=pixels/(2*extent);
+    const draw=()=>{
+      const canvas=document.createElement("canvas");
+      canvas.width=canvas.height=pixels;
+      const c=canvas.getContext("2d");
+      c.translate(pixels/2,pixels/2);c.scale(scale,scale);
+      c.lineJoin="round";
+      const shard=(color,...xy)=>{
+        c.fillStyle=color;c.beginPath();c.moveTo(xy[0],xy[1]);
+        for(let i=2;i<xy.length;i+=2)c.lineTo(xy[i],xy[i+1]);
+        c.closePath();c.fill();
+      };
+      const ring=(r,color,w)=>{
+        c.beginPath();c.arc(0,0,r,0,tau);c.lineWidth=w;c.strokeStyle=color;c.stroke();
+      };
+      paint(c,shard,ring);
+      c.setTransform(pixels/1024,0,0,pixels/1024,0,0);
+      frost(c,BL.math.mulberry32(2109),1024,1024,1250,"#b4efff0c","#01182c0e");
+      return canvas;
     };
-    const ring=(r,color,w)=>{
-      c.beginPath();c.arc(0,0,r,0,tau);c.lineWidth=w;c.strokeStyle=color;c.stroke();
-    };
-    paint(c,shard,ring);
-    c.setTransform(pixels/1024,0,0,pixels/1024,0,0);
-    frost(c,BL.math.mulberry32(2109),1024,1024,1250,"#b4efff0c","#01182c0e");
+    let canvas=draw();
     const hub=ice(g,0,0,0);
     for(let i=0;i<segments;i++)rim.push(ice(g,radius*cos(i*tau/segments),radius*sin(i*tau/segments),0));
     for(let i=0;i<segments;i++)M.face(g,[hub,rim[i],rim[(i+1)%segments]],[255,255,255],{emissive:1});
     // Static pictures use the mipmapped image pass, including at grazing angles.
-    g.imageSurface={rect:[-radius,-radius,2*radius,2*radius],fallback:()=>canvas};
+    g.imageSurface={rect:[-radius,-radius,2*radius,2*radius],fallback:()=>canvas ||= draw(),dropPicture:()=>{canvas=null;}};
     g.castShadow=false;return g;
   };
   const bitcoinSun=(c,shard,ring)=>{
@@ -497,14 +501,14 @@
     ring(384,"#9de9f6",2);
   };
   const mural=(root,lite,collision)=>{
-    const segments=lite?56:112,outer=muralRadius,hub=sealRadius*2;
+    const small=lite || BL.pokerMarble.compact(),segments=lite?56:112,outer=muralRadius,hub=sealRadius*2;
     const mount=add(root,null,0,muralY,muralZ);
     const wheel=add(mount,null),blocks=add(mount,null);
     const tiles=[];
-    add(wheel,muralPicture(outer,lite?1024:2048,segments,(c,shard,ring)=>epochWheel(c,shard,ring,tiles))).rotation.x=PI/2;
-    add(blocks,muralPicture(outer*394/512,lite?768:1536,segments,epochBlocks,394),0,-.014).rotation.x=PI/2;
-    add(wheel,muralPicture(hub,lite?512:1024,segments,bitcoinSun),0,-.085).rotation.x=PI/2;
-    add(mount,muralPicture(hub/2,lite?512:1024,segments,bitcoinSeal,256),0,-.1).rotation.x=PI/2;
+    add(wheel,muralPicture(outer,small?1024:2048,segments,(c,shard,ring)=>{tiles.length=0;epochWheel(c,shard,ring,tiles);})).rotation.x=PI/2;
+    add(blocks,muralPicture(outer*394/512,small?768:1536,segments,epochBlocks,394),0,-.014).rotation.x=PI/2;
+    add(wheel,muralPicture(hub,small?512:1024,segments,bitcoinSun),0,-.085).rotation.x=PI/2;
+    add(mount,muralPicture(hub/2,small?512:1024,segments,bitcoinSeal,256),0,-.1).rotation.x=PI/2;
     const mark=raisedBitcoin(hub*.37);
     collision.add(S.createNode({geometry:mark,position:{x:0,y:muralY,z:muralZ}}));
     // The flat stops follow each face. The irregular edges use the roof mesh.
@@ -1516,7 +1520,7 @@
     const row=47;
     const resize=n=>{
       count=n;
-      const canvas=document.createElement("canvas");canvas.width=120;canvas.height=row*n;
+      const canvas=BL.pokerMarble.picture(120,row*n,2/3);
       const g=M.geometry(),h=tier*n;
       for(let i=0;i<n;i++){
         let left,right;

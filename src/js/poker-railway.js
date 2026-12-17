@@ -52,9 +52,10 @@
   };
   // The east gallery shares the casino's marble and the west crossing's lanterns.
   // Aisles use one repeating woven panel and one painted medallion per design.
-  const panel=(w,h,width,height,paint,alpha=false)=>{
+  // `share`: what a touch device paints of it (pokerMarble.picture), 1 for a view that fills its screen.
+  const panel=(w,h,width,height,paint,alpha=false,share=.5)=>{
     const g=M.panel({w,h,tilesX:1,tilesY:1,color:"#ffffff",emissive:.85});
-    const canvas=document.createElement("canvas");canvas.width=width;canvas.height=height;
+    const canvas=BL.pokerMarble.picture(width,height,share);
     paint(canvas.getContext("2d"),width,height);
     g.imageSurface={canvas,rect:[-w/2,-h/2,w,h],smooth:true,version:1};
     if(alpha){g.imageSurface.blend="alpha";g.imageSurface.cutout=true;g.imageSurface.fallback=()=>canvas;}
@@ -170,7 +171,8 @@
   // At lantern scale the glass petals would leave only a few pixels for the mark.
   const coin=M.cached(()=>panel(1,1,256,256,c=>{
     c.beginPath();c.arc(128,128,127,0,2*pi);c.clip();
-    c.drawImage(rose().canvas,123,123,266,266,0,0,256,256);
+    const flower=rose().canvas,k=flower.width/512;
+    c.drawImage(flower,123*k,123*k,266*k,266*k,0,0,256,256);
   },true).imageSurface);
   const medal=(size,clock=false,compact=size<2.2)=>{
     const g=M.panel({w:size,h:size,tilesX:1,tilesY:1,color:"#ffffff",emissive:.85});

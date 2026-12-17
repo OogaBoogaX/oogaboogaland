@@ -58435,8 +58435,11 @@ const tileGpuChecks = async () => {
     ["AMD Radeon Pro 5500M, or similar", unmasked("unasked"), false],
     // Safari's constant answer names no hardware, and a missing debug extension names nothing.
     ["WebKit WebGL", unmasked("Apple GPU"), false],
-    ["WebKit WebGL", unmasked(null), false]
-  ].map(([renderer, info, expected]) => ({ renderer, expected, got: tileBasedGpu(renderer, info) }));
+    ["WebKit WebGL", unmasked(null), false],
+    // With a touchscreen that answer is an iPhone or iPad; touch on any other GPU says nothing.
+    ["WebKit WebGL", unmasked("Apple GPU"), true, true],
+    ["WebKit WebGL", unmasked("ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)"), false, true]
+  ].map(([renderer, info, expected, touch]) => ({ renderer, expected, got: tileBasedGpu(renderer, info, touch) }));
   const enabled = new Function(`${helper}; return depthPrepassEnabled;`)();
   const policy = [
     [false, false, null, false, false], [false, true, null, false, false],
@@ -58448,7 +58451,7 @@ const tileGpuChecks = async () => {
     [true, true, null, true, false, true], [false, true, null, false, false, true]
   ].map(([prepass, tile, override, rig, expected, heavy]) => ({ prepass, tile, override, rig, expected, heavy, got: enabled({ prepass }, tile, override, rig, heavy) }));
   record("tile-based GPU: named Apple silicon skips the prepass by default on every tier, heavy overdraw can opt in, explicit overrides apply and rigs retain their own path",
-    rows.every(row => row.got === row.expected) && asked === 7 && policy.every(row => row.got === row.expected), JSON.stringify({ classification: rows.filter(row => row.got !== row.expected), policy }));
+    rows.every(row => row.got === row.expected) && asked === 9 && policy.every(row => row.got === row.expected), JSON.stringify({ classification: rows.filter(row => row.got !== row.expected), policy }));
 
   // A lamp can illuminate both sides of a tile edge or surround the eye.
   // Reuse the same storage for a reflected view and then an empty pass.
