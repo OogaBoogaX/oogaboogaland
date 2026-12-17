@@ -62,7 +62,7 @@ const removeProfile = (profile, attempt = 0) => {
 const internals = new WeakMap();
 const live = new Set();
 const idle = [];
-const keyOf = ({ w = 1440, h = 900, mobile = false, perf = false, motion = false } = {}) => `${w}x${h}:${mobile ? "mobile" : "desktop"}:${perf ? "perf" : "fast"}:${motion ? "motion" : "still"}`;
+const keyOf = ({ w = 1440, h = 900, mobile = false, perf = false, motion = false, heapSnapshots = false } = {}) => `${w}x${h}:${mobile ? "mobile" : "desktop"}:${perf ? "perf" : "fast"}:${motion ? "motion" : "still"}${heapSnapshots ? ":heap" : ""}`;
 
 // Starting several fresh profiles together competes with each other's renderer/GPU startup.
 // Queue just that work; running sessions still share the runner's lanes and keep their absolute deadline.
@@ -84,19 +84,22 @@ export const launch = (opts = {}) => new Promise((resolve, reject) => {
   startup = next.then(() => {}, () => {});
   next.then(resolve, reject);
 });
-const startChrome = async ({ w = 1440, h = 900, mobile = false, perf = false, motion = false, startupMs = SETUP_MS } = {}) => {
+const startChrome = async ({ w = 1440, h = 900, mobile = false, perf = false, motion = false, heapSnapshots = false, startupMs = SETUP_MS } = {}) => {
   // Fresh profile per launch, so storage never leaks between runs.
   const profile = mkdtempSync(join(tmpdir(), "ooga-test-"));
   // Chrome picks a free port and writes it into the profile, so concurrent launches never collide.
   const args = [
     ...BASE_FLAGS,
+    // Freezing the page for a heap snapshot backgrounds the renderer. Keep the inspector at
+    // foreground priority through collection and resume, without altering ordinary sessions.
+    ...(heapSnapshots ? ["--disable-renderer-backgrounding", "--disable-background-timer-throttling"] : []),
     `--window-size=${w},${h}`,
     "--remote-debugging-port=0",
     `--user-data-dir=${profile}`,
     ...(perf ? [] : SPEED_FLAGS),
     "about:blank"
   ];
-  const state = { alive: true, pooled: false, released: false, destroyed: false, key: keyOf({ w, h, mobile, perf, motion }) };
+  const state = { alive: true, pooled: false, released: false, destroyed: false, key: keyOf({ w, h, mobile, perf, motion, heapSnapshots }) };
   let startupError = null, stopTransport = null, entry = null, stderr = "", exit = "", discoveryStage = "before publishing a DevTools port";
   let stopped;
   const closed = new Promise(resolve => { stopped = resolve; });
