@@ -2540,13 +2540,120 @@ test("legacy adoption imports once, and the host creates a single pile for a com
   assert.equal(h.stored.get("account:1").dog.id,dog.id);
 });
 
-test("an unlocked suite admits anyone, a private game locks it to its guest list, and it unlocks as the game ends", async () => {
-  const h=harness({bank:rich(1,2,3,4,5)}),name=gameName("poker","suite-p1"),views=[];
+// The aquarium Room's own suite methods over a table's harness, in place of the object they run in: `cross` is a crossing
+// or an invitation as that Room makes it, `calls` what reached the table's object for one, `views` each view it took.
+const suiteRoom = (h) => {
+  const source = readFileSync(new URL("../src/room.js", import.meta.url), "utf8").replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "").replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
+  const context = { ...protocol, DurableObject: class {}, CAST_ROWS: [], Date: class extends Date { static now() { return h.clock.now; } }, Map, Set, Promise, setTimeout, clearTimeout, console };
+  runInNewContext(source, context);
+  const room = Object.create(context.Room.prototype), calls = [], views = [], down = { on: false };
+  const table = { changeSuite: async (...a) => { calls.push(["change", a[3], a[1]]); return structuredClone(await h.host.changeSuite(...a)); }, suiteLeft: async (...a) => { calls.push(["left", a[2], a[1]]); return h.host.suiteLeft(...a); } };
+  Object.assign(room, { suiteViews: [], players: new Map(), updateVoice() {}, scheduleAlarm: async () => {}, env: { TEAM_IDS: "1, 4", GAMES: { idFromName: (n) => n, get: () => table } },
+    ctx: { waitUntil() {}, storage: { put: async () => {} } } });
+  const rpc = (method) => async (...a) => { if (down.on) throw new Error("unreachable"); return structuredClone(await room[method](...structuredClone(a))); };
+  const told = rpc("suiteChanged");
+  h.host.env.ROOM = { getByName: () => ({ suitePresent: async (id, index) => { const o = room.suiteViews[index]?.occupants?.find((q) => q.id === id); if (o) o.table = true; return true; },
+    suiteChanged: async (v) => { await told(v); views.push(structuredClone(v)); }, suiteGoverned: rpc("suiteGoverned") }) };
+  return { room, calls, views, down, cross: (index, id, op, arg = null, generation = 1) => room.changeSuite(index, id, generation, op, arg) };
+};
+
+test("an unlocked suite stays the aquarium room's: its table is untouched until someone opens a game, and takes the door only as a private game locks it", async () => {
+  const h = harness({ bank: rich(1, 2, 3) }), name = gameName("poker", "suite-p1");
   await h.ready();
-  h.host.env.ROOM={getByName:()=>({suitePresent:()=>true,suiteChanged:v=>views.push(v)})};
-  const command=(id,op,arg,generation=1)=>h.host.changeSuite(name,id,generation,op,arg);
+  const r = suiteRoom(h), view = () => r.room.suiteViews[0];
+  for (const id of [1, 2, 3]) assert.ok((await r.cross(0, id, "enter", null, 0)).ok);
+  assert.ok((await r.cross(0, 3, "leave")).ok);
+  assert.deepEqual([r.calls, h.stored.size, h.host.name], [[], 0, ""], "walking in and out wakes no other object");
+  assert.deepEqual([view().members, view().locked, view().played], [[1, 2], false, false]);
+  const a = (await h.player(1, name)).ws, b = (await h.player(2, name)).ws;
+  await h.send(a, { t: "sit", seat: 1, plan: "look" });
+  await h.settle();
+  assert.deepEqual([view().host, view().locked, view().played], [1, false, true], "a game being set up is the room's to know, its door still its own");
+  assert.deepEqual(h.stored.get("privateSuite").state.occupants, []);
+  assert.ok((await r.cross(0, 3, "enter")).ok);
+  assert.ok((await r.cross(0, 2, "leave")).ok);
+  await h.settle();
+  assert.deepEqual(r.calls, [["left", "leave", 2]], "only someone who was at the table is told to it");
+  assert.equal(b.closed.reason, "suite closed");
+  // The lock: the session moves over whole, and from then on the table answers for the door.
+  await h.send(a, { ...keepRules(last(a).setup), private: true });
+  await h.settle();
+  assert.deepEqual([view().locked, view().guests, h.host.suite.locked], [true, [1, 3], true]);
+  assert.equal((await r.cross(0, 2, "enter")).ok, false);
+  assert.deepEqual(r.calls.at(-1), ["change", "enter", 2]);
+  // And back, once the game is over.
+  await r.room.suiteChanged(await r.cross(0, 3, "leave"));
+  await r.room.suiteChanged(await r.cross(0, 1, "leave"));
+  await h.settle();
+  assert.deepEqual([view().locked, view().host, view().members], [false, 0, []]);
+  const before = r.calls.length;
+  assert.ok((await r.cross(0, 2, "enter", null, 0)).ok);
+  assert.deepEqual([r.calls.length, view().generation], [before, 2]);
+});
+
+test("regression: a guest who came in through a locked door still gives up their seat by walking out once the room is public again", async () => {
+  const h = harness({ bank: rich(1, 2) }), name = gameName("poker", "suite-p6");
+  await h.ready();
+  const r = suiteRoom(h), cross = async (id, op, arg, generation) => { const said = await r.cross(5, id, op, arg, generation); await r.room.suiteChanged(said); return said; };
+  await cross(1, "enter", null, 0);
+  const a = (await h.player(1, name)).ws;
+  await h.send(a, { t: "sit", seat: 1, plan: "look" });
+  await h.send(a, { ...keepRules(last(a).setup), private: true });
+  await h.settle();
+  await cross(1, "allow", 2);
+  assert.ok((await cross(2, "enter")).ok);
+  const b = (await h.player(2, name)).ws;
+  await h.send(b, { t: "sit", seat: 0, plan: "look" });
+  assert.equal(last(b).you.seat, 0);
+  await h.send(a, { ...keepRules(last(a).setup), private: false });
+  await h.settle();
+  assert.deepEqual([r.room.suiteViews[5].locked, r.room.suiteViews[5].occupants.map((o) => !!o.table)], [false, [true, true]]);
+  await cross(2, "leave");
+  await h.settle();
+  assert.deepEqual(r.calls.at(-1), ["left", "leave", 2]);
+  assert.equal(b.closed.reason, "suite closed");
+  assert.equal(last(a).game.seats[0], null, "and the others are told at once");
+});
+
+test("a suite's lock that cannot reach the aquarium room is asked for again, and lets nobody past meanwhile", async () => {
+  const h = harness({ bank: rich(1, 2) }), name = gameName("poker", "suite-p5");
+  await h.ready();
+  const r = suiteRoom(h);
+  for (const id of [1, 2]) await r.cross(4, id, "enter", null, 0);
+  const a = (await h.player(1, name)).ws;
+  await h.send(a, { t: "sit", seat: 1, plan: "look" });
+  await h.settle();
+  r.down.on = true;
+  await h.send(a, { ...keepRules(last(a).setup), private: true });
+  await h.settle();
+  assert.deepEqual([r.room.suiteViews[4].locked, h.host.suite.locked, h.host.suite.due], [false, false, "open"]);
+  r.down.on = false;
+  // The room took the lock but its answer was lost: the table asks again and is handed the same session.
+  await r.room.suiteGoverned(4, 1, true);
+  h.clock.now += 6000;
+  assert.equal((await r.cross(4, 3, "enter")).ok, false);
+  await h.settle();
+  assert.deepEqual([h.host.suite.locked, h.host.suite.due, h.host.suite.whitelist.slice().sort()], [true, "", [1, 2]]);
+});
+
+test("whoever drops out of an unlocked suite keeps their place a minute, then is forgotten", () => {
+  const S = protocol.pokerSuites, at = 1e6;
+  let v = S.openDoor(undefined, 2, 7, 0, "enter", at).view;
+  v = S.openDoor(v, 2, 7, 1, "disconnect", at + 10).view;
+  assert.deepEqual([v.members, v.occupants.length, S.openDeadline(v)], [[], 1, at + 10 + S.HOST_GRACE]);
+  assert.deepEqual(S.expireOpen(v, 2, S.openDeadline(v)).occupants, []);
+  assert.equal(S.openDoor(v, 2, 7, 1, "allow", at).ok, false, "nobody administers an unlocked room");
+});
+
+test("an unlocked suite admits anyone, a private game locks it to its guest list, and it unlocks as the game ends", async () => {
+  const h=harness({bank:rich(1,2,3,4,5)}),name=gameName("poker","suite-p1");
+  await h.ready();
+  const r=suiteRoom(h),present=h.host.env.ROOM;
+  const command=async(id,op,arg,generation=1)=>{const said=await r.cross(0,id,op,arg,generation);await r.room.suiteChanged(said);return said;};
   assert.equal((await h.watcher(name)).res.status,403);
+  h.host.env.ROOM={getByName:()=>({suitePresent:async()=>false})};
   assert.equal((await h.player(2,name)).res.status,403,"no table without walking in");
+  h.host.env.ROOM=present;
   // Two walk in on the view of the empty room: both join the one session.
   const [first,second]=await Promise.all([command(2,"enter",null,0),command(1,"enter",null,0)]);
   assert.ok(first.ok && second.ok);
@@ -2562,7 +2669,7 @@ test("an unlocked suite admits anyone, a private game locks it to its guest list
   await h.send(a,{...keepRules(last(a).setup),private:true});
   await h.settle();
   assert.equal(last(b).setup.private,true);
-  assert.deepEqual([views.at(-1).locked,views.at(-1).host],[true,1]);
+  assert.deepEqual([r.room.suiteViews[0].locked,r.room.suiteViews[0].host],[true,1]);
   assert.equal((await command(3,"enter")).ok,false,"invite only");
   assert.ok((await command(2,"leave")).ok);
   assert.ok((await command(2,"enter")).ok,"whoever was in the room as it locked may come back");
@@ -2587,9 +2694,9 @@ test("an unlocked suite admits anyone, a private game locks it to its guest list
 test("the choice of a suite's rules passes only to someone who may host, and a game under way to whoever sat longest", async () => {
   const bank=rich(1,2,4),h=harness({bank}),name=gameName("poker","suite-p3");
   await h.ready();
-  h.host.env.ROOM={getByName:()=>({suitePresent:()=>true,suiteChanged:()=>{}})};
+  const r=suiteRoom(h);
   const ws={};
-  for(const id of [1,2,4]){await h.host.changeSuite(name,id,1,"enter");ws[id]=(await h.player(id,name)).ws;}
+  for(const id of [1,2,4]){await r.cross(2,id,"enter");ws[id]=(await h.player(id,name)).ws;}
   for(const id of [1,2,4])await h.send(ws[id],{t:"sit",seat:id,plan:"look"});
   await h.send(ws[1],{t:"stand"});
   assert.equal(last(ws[4]).you.host,true);assert.equal(last(ws[2]).you.host,false);
@@ -2610,12 +2717,15 @@ test("the team is the accounts TEAM_IDS names, and nobody without it",()=>{
   for(const [env,id] of [[{},7],[{TEAM_IDS:""},0],[{TEAM_IDS:"7,12"},1],[{TEAM_IDS:"7,,"},0]])assert.equal(mayHost(env,id),false);
 });
 
-test("private voice stays inside an admitted generation, even for linked accounts", () => {
+test("private voice stays inside an admitted generation, but for voice links, which pass its door both ways", () => {
   const players=[1,2,3,4].map(id=>({id,body:"p"+id,zone:"emberden-aquarium",voice:{track:"mic",sub:"sub"},
     suite:id===4?null:{index:0,generation:id===3?2:1}}));
   const links=new Map([[1,new Set([4])],[4,new Set([1])]]);
-  const peers=protocol.voicePeers(players,null,links);
-  assert.deepEqual(peers.get(1),[2]);assert.deepEqual(peers.get(2),[1]);assert.deepEqual(peers.get(3),[]);assert.deepEqual(peers.get(4),[]);
+  const apart=protocol.voicePeers(players),peers=protocol.voicePeers(players,null,links);
+  assert.deepEqual([1,2,3,4].map(id=>apart.get(id)),[[2],[1],[],[]]);
+  assert.deepEqual([1,2,3,4].map(id=>peers.get(id)),[[2,4],[1],[],[1]],"linked, 1 and 4 hear each other; nobody else gains either");
+  links.get(4).delete(1);
+  assert.deepEqual(protocol.voicePeers(players,null,links).get(1),[2],"one ask is no link");
 });
 
 test("six High Rollers venues require the current visit for admission and again when taking a seat",async()=>{
@@ -2639,13 +2749,13 @@ test("six High Rollers venues require the current visit for admission and again 
 test("a private hand plays with the room's own chips, hides hole cards from admitted spectators and settles a revoked seat",async()=>{
   const bank=rich(1,2,3),h=harness({bank}),name=gameName("poker","suite-p4");
   await h.ready();
-  const views=[];
-  h.host.env.ROOM={getByName:()=>({suitePresent:()=>true,suiteChanged:v=>views.push(v)})};
-  const change=(id,op,arg)=>h.host.changeSuite(name,id,1,op,arg);
+  const r=suiteRoom(h),views=r.views;
+  const change=async(id,op,arg)=>{const said=await r.cross(3,id,op,arg);await r.room.suiteChanged(said);return said;};
   for(const id of [1,2,3])await change(id,"enter");
   const a=(await h.player(1,name)).ws,b=(await h.player(2,name)).ws,c=(await h.player(3,name)).ws;
   await h.send(a,{t:"sit",plan:"post"});
   await h.send(a,{t:"setup",blinds:0,act:30,bots:0,stack:1000,private:true});
+  await h.settle();
   await h.send(b,{t:"sit",plan:"post"});
   h.run(25000,()=>last(a).game.phase==="preflop");
   const spectated=last(c).game;
@@ -2664,15 +2774,16 @@ test("a private hand plays with the room's own chips, hides hole cards from admi
 });
 
 test("forgetAccount erases suite grants and redeemed invitations, and publishes the next host",async()=>{
-  const h=harness({bank:rich(1,2,3)}),name=gameName("poker","suite-p2"),views=[];
+  const h=harness({bank:rich(1,2,3)}),name=gameName("poker","suite-p2");
   await h.ready();
-  h.host.env.ROOM={getByName:()=>({suitePresent:()=>true,suiteChanged:view=>views.push(view)})};
-  const change=(id,op,arg)=>h.host.changeSuite(name,id,1,op,arg);
+  const r=suiteRoom(h),views=r.views;
+  const change=async(id,op,arg)=>{const said=await r.cross(1,id,op,arg);await r.room.suiteChanged(said);return said;};
   const digest="a".repeat(64);
   await change(1,"enter");await change(3,"enter");
   const a=(await h.player(1,name)).ws,c=(await h.player(3,name)).ws;
   await h.send(a,{t:"sit",seat:0,plan:"look"});
   await h.send(a,{...keepRules(last(a).setup),private:true});
+  await h.settle();
   await h.send(c,{t:"sit",seat:1,plan:"look"});
   await change(1,"invite",digest);await change(2,"redeem",digest);
   await change(1,"allow",2);await change(2,"enter");

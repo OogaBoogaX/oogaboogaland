@@ -2,12 +2,16 @@
 // The caller supplies its authenticated account id and the server clock in milliseconds.
 // A suite stands unlocked: anyone signed in may walk in. The table decides who hosts and whether the game is private
 // (`govern`). A private game locks the door to all but its guest list, which starts as everyone in the room.
+// One object keeps a suite's session at a time. While it is unlocked that is the aquarium Room, in the suite's view
+// (`openDoor`, `governOpen`), so nobody walking in or out wakes another object. A private game's lock hands the session
+// to its table's GameHost, which keeps it until the room unlocks and then hands it back (`suiteView`'s `occupants`).
+export {mayHost} from "./poker-hosting.js";
 export const SUITE_COUNT=6, HOST_GRACE=60000, DOOR_HOLD=1800;
 const LIMIT=32;
 const member=(s,id)=>s.occupants.find(p=>p.id===id);
 const granted=(s,id)=>!s.locked || s.host===id || s.whitelist.includes(id) || s.invites.some(i=>i.account===id);
 const cross=(s,now)=>{s.opened=now;s.revision++;};
-export const emptySuite=()=>({generation:0,revision:0,host:0,locked:false,opened:0,occupants:[],whitelist:[],invites:[]});
+export const emptySuite=()=>({generation:0,revision:0,host:0,locked:false,opened:0,played:false,occupants:[],whitelist:[],invites:[]});
 export const createSuites=()=>Array.from({length:SUITE_COUNT},emptySuite);
 export const summary=(s,index)=>({index,generation:s.generation,revision:s.revision,locked:!!s.locked,opened:s.opened});
 // Who a private game's door opens to.
@@ -19,7 +23,7 @@ export const suiteAdmin=(s,id)=>!!s.locked && id===s.host && insideSuite(s,id);
 export function enter(s,id,now) {
   if(!granted(s,id))return false;
   const p=member(s,id);
-  if(!s.host && !s.occupants.length)s.generation++;
+  if(!s.host && !s.occupants.length){s.generation++;s.played=false;}
   if(p?.present){if(now-s.opened>=1200)cross(s,now);return true;}
   if(!p && s.occupants.length>=LIMIT)return false;
   if(p){p.present=true;p.until=0;}
@@ -49,8 +53,44 @@ export function govern(s,host,locked) {
   if(s.host===host && !!s.locked===locked)return false;
   if(locked && !s.locked)s.whitelist=s.occupants.map(p=>p.id);
   else if(!locked){s.whitelist=[];s.invites=[];}
+  // (`played`: its table has had a game, or the makings of one, this session)
+  if(host)s.played=true;
   s.host=host;s.locked=locked;s.revision++;
   return true;
+}
+
+// A suite as the Room keeps it. `open`: with its occupants, for the object the session is handed to.
+export const viewOf=(s,index,open)=>({...summary(s,index),host:s.host,played:!!s.played,guests:guests(s),
+  members:s.occupants.filter(p=>p.present).map(p=>p.id),...(open?{occupants:s.occupants}:{})});
+const sessionOf=view=>({...emptySuite(),...(view?{generation:view.generation,revision:view.revision,host:view.host,locked:!!view.locked,
+  opened:view.opened,played:!!view.played || !!view.host,
+  // (a view from before the Room kept these sessions names only who is inside)
+  occupants:(view.occupants || view.members.map(id=>({id,since:view.opened,present:true,until:0,table:!!view.host}))).map(p=>({...p})),
+  whitelist:view.locked?view.guests.slice():[]}:{})});
+// One crossing of an unlocked door, over the Room's view of it: `{ ok, view, table }`, `table` whether whoever left
+// has been at the table, which then has to hear of it. Another view is made, never this one changed.
+export function openDoor(view,index,id,generation,op,now) {
+  const s=sessionOf(view),table=!!member(s,id)?.table;
+  reconcile(s,now,false);
+  const ok=(op==="enter" || op==="leave" || op==="disconnect") && apply(s,id,generation,op,null,now);
+  return {ok,view:viewOf(s,index,true),table:ok && op!=="enter" && table};
+}
+// Occupants whose connection has been gone past HOST_GRACE leave an unlocked suite's view.
+export function expireOpen(view,index,now) {
+  const s=sessionOf(view);
+  if(!reconcile(s,now,false))return null;
+  s.revision++;
+  return viewOf(s,index,true);
+}
+export const openDeadline=view=>view && !view.locked && view.occupants?Math.min(...view.occupants.map(p=>p.present?Infinity:p.until)):Infinity;
+// What the table says of its suite, over the Room's view: the view, and the session itself for a table whose game has
+// just locked the door. Null for a session the Room has already handed over whole.
+export function governOpen(view,index,host,locked,now) {
+  if(view?.locked && !view.occupants)return null;
+  const s=sessionOf(view);
+  if(!s.locked)reconcile(s,now,false);
+  govern(s,host,locked);
+  return {view:viewOf(s,index,true),session:s};
 }
 
 // The room gives the host the unguessable link once. Only its SHA-256 digest is kept here.

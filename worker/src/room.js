@@ -632,21 +632,70 @@ export class Room extends DurableObject {
     this.advanceRollers();
   }
 
+  // Asked by a suite's table for someone connecting to it: whether they are in the room, in session `generation` (null:
+  // an unlocked room's, whichever it is).
   suitePresent(id,index,generation) {
     const p=this.players.get(id);
-    return !!p && !!p.body && !p.held && p.zone==="emberden-aquarium" && p.suite?.index===index &&
-      p.suite.generation===generation && pokerSuites.atSuite(p,p.suite)===index;
+    if(!(p && p.body && !p.held && p.zone==="emberden-aquarium" && p.suite?.index===index &&
+      (generation===null || p.suite.generation===generation) && pokerSuites.atSuite(p,p.suite)===index))return false;
+    // An unlocked suite's table hears nothing of its door, only of someone it has seen leaving (`changeSuite`).
+    const view=this.suiteViews?.[index],o=view && !view.locked && view.occupants?.find(q=>q.id===id);
+    if(o && !o.table){o.table=true;this.background(this.ctx.storage.put("suiteViews",this.suiteViews));}
+    return true;
   }
 
   sendSuite(p,view) {
     const {index,generation,revision,locked,opened}=view;
     this.send(p.ws,{t:"suite",index,generation,revision,locked,opened,host:view.host===p.id,guest:!!view.guests?.includes(p.id),
-      admitted:view.members.includes(p.id)});
+      admitted:view.members.includes(p.id),table:!!(view.host || view.played),mayHost:pokerSuites.mayHost(this.env,p.id)});
   }
 
   showSuites(p) {
     if(p.zone!=="emberden-aquarium")return;
     for(const view of this.suiteViews || [])if(view)this.sendSuite(p,view);
+  }
+
+  // A suite's door, changed where its session is kept (poker-suites.js): here while it is unlocked, at its table's object
+  // while a private game has it locked. The table's `{ moved }` is a session it has just handed back, whole, so the
+  // crossing is made here after all.
+  async changeSuite(index,id,generation,op,arg) {
+    const name="poker:"+pokerSuites.privateVenues[index]+":v1", table=()=>this.env.GAMES.get(this.env.GAMES.idFromName(name));
+    for(let asked=false;;asked=true){
+      const view=this.suiteViews[index];
+      if(!view?.locked){
+        const done=pokerSuites.openDoor(view,index,id,generation,op,Date.now());
+        // (taken at once, so the next crossing starts from it; `suiteChanged` runs to its storage write without a wait)
+        this.background(this.suiteChanged(done.view));
+        // Whoever was at the table leaves it too. One out of reach finds their socket closed by their own page.
+        if(done.table)this.background(Promise.resolve(table().suiteLeft(name,id,op)).catch(()=>{}));
+        return {ok:done.ok,...done.view};
+      }
+      if(asked)throw new Error("The suite is changing hands");
+      const result=await table().changeSuite(name,id,generation,op,arg);
+      if(!result?.moved)return result;
+    }
+  }
+
+  // The table's word on its suite while the Room keeps the session: who hosts, and whether a private game locks the
+  // door. Locking answers with the session, which is the table's from then on.
+  async suiteGoverned(index,host,locked) {
+    const said=pokerSuites.governOpen(this.suiteViews[index],index,host,locked,Date.now());
+    if(!said)return null;
+    await this.suiteChanged(said.view);
+    return said.session;
+  }
+
+  expireSuites(now) {
+    for(const view of this.suiteViews || [])if(pokerSuites.openDeadline(view)<=now){
+      const next=pokerSuites.expireOpen(view,view.index,now);
+      if(next)this.background(this.suiteChanged(next));
+    }
+  }
+
+  // An account deleted: the unlocked suites forget it (a private game's table forgets its own, game-host.js).
+  forgetSuites(id) {
+    for(const view of this.suiteViews || [])if(view && !view.locked && view.occupants?.some(p=>p.id===id))
+      this.background(this.suiteChanged({...view,revision:view.revision+1,members:view.members.filter(m=>m!==id),occupants:view.occupants.filter(p=>p.id!==id)}));
   }
 
   async suiteChanged(view) {
@@ -668,6 +717,7 @@ export class Room extends DurableObject {
     }
     if(changed){this.updateVoice();this.dirty=true;this.scheduleFlush();}
     await this.ctx.storage.put("suiteViews",this.suiteViews);
+    if(Number.isFinite(pokerSuites.openDeadline(view)))await this.scheduleAlarm();
   }
 
   async suiteCommand(p,msg) {
@@ -683,13 +733,11 @@ export class Room extends DurableObject {
     try{
       const link=op==="invite"?randomToken():typeof msg.arg==="string"?msg.arg:null;
       const arg=link?await sha256Hex(link):msg.arg;
-      const name="poker:"+pokerSuites.privateVenues[index]+":v1";
-      const host=this.env.GAMES.get(this.env.GAMES.idFromName(name));
-      const result=await host.changeSuite(name,p.id,generation,op,arg);
+      const result=await this.changeSuite(index,p.id,generation,op,arg);
       if(!result)return;
       const {ok,...view}=result;
       if(crossing && ok && (this.players.get(p.id)!==p || p.held || !p.body || p.connectionToken!==token || p.zone!=="emberden-aquarium" || !pokerSuites.atDoor(p,index))){
-        const cancelled=await host.changeSuite(name,p.id,view.generation,"disconnect");
+        const cancelled=await this.changeSuite(index,p.id,view.generation,"disconnect");
         if(cancelled)await this.suiteChanged(cancelled);
         return;
       }
@@ -2302,6 +2350,7 @@ export class Room extends DurableObject {
 
   // An account deleted (`DELETE /api/me`, through the Worker's binding alone): its asks, and every ask of it, go.
   async forgetVoiceLinks(id) {
+    this.forgetSuites(id);
     const told = [];
     let changed = this.links.delete(id);
     for (const [other, wants] of this.links) {
@@ -3211,12 +3260,12 @@ export class Room extends DurableObject {
 
   // The earliest wake the room needs: the next sweep and door expiry while anyone is here, and the next
   // retry of pending media cleanup, which still runs after the last player left, but only with an SFU to run
-  // it and for at most CLEANUP_MS. null: nothing to wake for.
+  // it and for at most CLEANUP_MS. An unlocked suite forgets whoever dropped out of it on time too. null: nothing to wake for.
   nextAlarm(now = Date.now()) {
     const here = this.players.size > 0 || commonsRoom.size(this) > 0;
     const cleanup = this.sfu && this.cleanupJobs && this.cleanupJobs.length ? (this.cleanupAt || now + SWEEP_MS) : Infinity;
     const next = Math.min(here ? this.sweepAt || now + SWEEP_MS : Infinity, here ? this.nextDoorExpiry() : Infinity, cleanup, tessQueue.deadline(this),
-      audienceRoom.retryDue(this));
+      audienceRoom.retryDue(this), ...(this.suiteViews || []).map(pokerSuites.openDeadline));
     return Number.isFinite(next) ? next : null;
   }
 
@@ -3261,6 +3310,7 @@ export class Room extends DurableObject {
     const now = Date.now();
     const sweepDue = !this.sweepAt || now >= this.sweepAt;
     this.expireDoors(now);
+    this.expireSuites(now);
     // A cancelled lease can leave its earlier alarm in place. Before the recorded sweep deadline that wake only
     // expires door state and reschedules; it must not turn account reads and stale checks into a high-frequency poll.
     if (sweepDue) {

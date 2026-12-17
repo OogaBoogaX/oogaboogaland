@@ -29745,7 +29745,7 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
     // transform itself to arrive at open (no offset left).
     await b.evaluate(`document.getElementById("sheet-toggle").click()`);
     for (let i = 0; i < 200 && !(await b.evaluate(`(() => { const s = document.getElementById("sheet"), t = getComputedStyle(s).transform; return s.dataset.open === "true" && (t === "none" || new DOMMatrix(t).m42 === 0); })()`)); i++) await b.sleep(50);
-    seen.sheet = await b.evaluate(PHONE(["#sheet-toggle", "#sheet-bananas", "#joy-move", "#joy-look"]));
+    seen.sheet = await b.evaluate(PHONE(["#sheet-toggle", "#sheet-bananas", "#joy-move", "#act"]));
     // The name exception is narrow: other titled row text cut short with an ellipsis is still caught.
     seen.planted = await b.evaluate(`(() => { __ooga.hud.selectTab("roster"); const row = document.querySelector("#roster > li[data-name]"); if (!row) return ["no roster row"];
       const plant = document.createElement("button"); plant.className = "planted-ellipsis"; plant.textContent = plant.title = "A titled row button far too long to fit in its narrow row";
@@ -45054,7 +45054,7 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
   record("poker HUD: pressing the backdrop dismisses table tools and cancels departure while keeping the seat",toolsClosed && leaving && stayed,JSON.stringify({toolsClosed,leaving,stayed}));
 } };
 scene("poker", { opts: PHONE_SIZE, steps: [pokerEraHudStep] });
-scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-move", "#joy-look"] }), { name: "poker phone actions", why: "rule: seated touch players can read private cards and access legal actions without horizontal overflow", run: async b => {
+scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-move", "#act"] }), { name: "poker phone actions", why: "rule: seated touch players can read private cards and access legal actions without horizontal overflow", run: async b => {
   const gallery = await b.evaluate(`(() => {
     const floor = BL.scenes.poker.debug.poker.terrace.root.children.find(n => n.quantum);
     const resident = new Set(__ooga.renderer.geometryRecords());
@@ -45068,15 +45068,15 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
     await b.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
     await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
     const pad=await b.evaluate(`(() => {
-      const j=document.querySelector("#joy-look").getBoundingClientRect();
+      const j=document.querySelector("#joy-move").getBoundingClientRect();
       const clear=!document.querySelector('#poker-panel:not([hidden]), [data-fold="poker-panel"], [data-poker="tables"]');
       return {clear,x:j.x+j.width/2,y:j.y+j.height/2};
     })()`);
     await b.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:pad.x,y:pad.y}]});
     await b.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:pad.x+18,y:pad.y-8}]});
-    const looking=await b.evaluate('document.getElementById("joy-look").classList.contains("live")');
+    const walking=await b.evaluate('document.getElementById("joy-move").classList.contains("live")');
     await b.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-    record("poker floor: entry has no table list and the look stick is draggable at "+width+"×"+height,pad.clear && looking,JSON.stringify({pad,looking}));
+    record("poker floor: entry has no table list and the move stick is draggable at "+width+"×"+height,pad.clear && walking,JSON.stringify({pad,walking}));
   }
   const r = await b.evaluate(`(() => {
     const P = BL.scenes.poker.debug.poker, t = P.session.tables[0], HERO = "local-player";
@@ -46158,7 +46158,7 @@ const hubTourTouch = { name: "hub tour touch", why: "regression: the touch stick
       && resized.layout.sticks === "true" && resized.layout.stick.bottom <= resized.layout.sheet.top && resized.layout.panel.bottom <= resized.layout.stick.top, JSON.stringify(rows));
 } };
 scene("hub", { label: "live nameplates phone", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", opts: PHONE_SIZE, steps: [hubNameplates] });
-scene("hub", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#joy-look", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
+scene("hub", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
   const meta = await b.evaluate(`(() => {
     const title = document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content;
     const capable = document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content;
@@ -46170,7 +46170,7 @@ scene("hub", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("hub", { required
   const staged = readFileSync(join(root, "scripts/site.mjs"), "utf8").includes('rel="manifest" href="manifest.webmanifest"');
   record("hub home screen: the installed name is OogaBoogaLand, with a same-origin icon; the manifest link is added only for the hosted site", meta.title === "OogaBoogaLand" && meta.capable === "yes" && meta.icon === "apple-touch-icon.png" && !meta.manifestLink && meta.manifestSrc && manifest.short_name === "OogaBoogaLand" && manifest.display === "standalone" && staged, JSON.stringify({ meta, short: manifest.short_name, staged }));
 } }] });
-scene("lab", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("lab", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
+scene("lab", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("lab", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 // On a phone the move stick (controls.js, the same in every scene with the sticks) lets go however a press ends, not
 // only on a clean lift: iOS Safari hands a touch to a system gesture or to the toolbar under the sticks with a cancel,
 // a hidden or cached page never hears the lift, and two thumbs (walk and look, or walk and JUMP!) end in either order.
@@ -46191,7 +46191,7 @@ const touchRelease = { name: "touch release", why: "regression: on iPhone Safari
   const at = await b.evaluate(`(() => { document.getElementById("joy-move").addEventListener("pointerdown", (e) => { window.__stickPointer = e.pointerId; });
     const B = __ooga, a = B.cavemen.get("${STUDIO_OOGA}"); ${DRIVEN_OF} if (!drivenOf(B, a)) B.pilot.possess(a); B.advance(0.3, 1 / 60);
     const c = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, h: r.height, shown: r.width > 0 }; };
-    return { move: c("#joy-move"), look: c("#joy-look"), act: c("#act"), bottom: innerHeight - 2 }; })()`);
+    return { move: c("#joy-move"), look: { x: innerWidth / 2, y: innerHeight * 0.35, shown: document.elementFromPoint(innerWidth / 2, innerHeight * 0.35)?.id === "scene" }, act: c("#act"), bottom: innerHeight - 2 }; })()`);
   // How far the Ooga walks in a quarter second, on the ground plane; `live` is the move stick's own engaged look.
   const walk = () => b.evaluate(`(() => { const B = __ooga, r = B.pilot.player.root.position, x = r.x, z = r.z; B.advance(0.25, 1 / 60);
     return { d: +Math.hypot(r.x - x, r.z - z).toFixed(3), live: document.getElementById("joy-move").classList.contains("live") }; })()`);
@@ -46225,10 +46225,13 @@ const touchRelease = { name: "touch release", why: "regression: on iPhone Safari
     // A touchEnd naming one finger lifts that finger alone.
     if (order === "walk first") {
       await touch("touchEnd", [push()]);
-      row.afterWalk = { ...await walk(), look: await b.evaluate(`document.getElementById("joy-look").classList.contains("live")`) };
+      // The other thumb, on the view, still turns it.
+      const yaw = await b.evaluate("__ooga.pilot.orbit.tYaw");
+      await touch("touchMove", [{ ...other, x: other.x + 40 }]);
+      row.afterWalk = { ...await walk(), look: Math.abs(await b.evaluate("__ooga.pilot.orbit.tYaw") - yaw) > 0.01 };
     } else if (order === "cancel both") {
       await touch("touchCancel");
-      row.afterWalk = { ...await walk(), look: await b.evaluate(`document.getElementById("joy-look").classList.contains("live")`) };
+      row.afterWalk = await walk();
     } else {
       await touch("touchEnd", [{ ...other, x: other.x + 6 }]);
       row.afterOther = await walk();
@@ -46262,12 +46265,12 @@ const touchRelease = { name: "touch release", why: "regression: on iPhone Safari
     at.move.shown && at.look.shown && rows.length === 7 && rows.every(r => r.walking.d > 0.3 && r.walking.live && stopped(r.after)) && unheard.d > 0.3 && unheard.live, JSON.stringify({ rows, unheard }));
   record("touch release: with two thumbs down (walk and look, or walk and JUMP!), lifting the other keeps walking, lifting the walk thumb stops it in either order, and a cancel stops both",
     at.act.shown && thumbs.length === 4 && thumbs.every(t => t.both.d > 0.3 && t.both.live && stopped(t.afterWalk) && (!t.afterOther || t.afterOther.d > 0.3 && t.afterOther.live))
-      && thumbs[0].afterWalk.look && !thumbs[2].afterWalk.look, JSON.stringify(thumbs));
+      && thumbs[0].afterWalk.look, JSON.stringify(thumbs));
 } };
-scene("studio", { query: `pos=0&character=${STUDIO_OOGA}`, opts: !ONLY || onlyMatches(touchRelease.name) ? { ...PHONE_SIZE, initScript: `(${touchEndEater.toString()})()` } : PHONE_SIZE, steps: [phone("studio", { required: ["#joy-move", "#joy-look", "#act"] }), touchRelease] });
+scene("studio", { query: `pos=0&character=${STUDIO_OOGA}`, opts: !ONLY || onlyMatches(touchRelease.name) ? { ...PHONE_SIZE, initScript: `(${touchEndEater.toString()})()` } : PHONE_SIZE, steps: [phone("studio", { required: ["#joy-move", "#act"] }), touchRelease] });
 scene("race", { query: "pos=0&rain=0&draw=0", opts: PHONE_SIZE, steps: [phone("race", { card: '[data-intro="race"]', play: "window.__ooga.race.startRace()", required: ["#joy-move", "#act", "#item-btn", "#race-garage-btn", PHONE_LEAVE] })] });
 scene("drop", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("drop", { card: '[data-intro="drop"]', play: "window.__ooga.drop.start()", required: ["#joy-move", "#joy-look", "#act", PHONE_LEAVE] })] });
-scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", { card: '[data-intro="block"]', play: "__ooga.block.start()", required: ["#joy-move", "#joy-look", "#act", "#block-paint", "#block-tools [data-tool=paint]"] }), {
+scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", { card: '[data-intro="block"]', play: "__ooga.block.start()", required: ["#joy-move", "#act", "#block-paint", "#block-tools [data-tool=paint]"] }), {
   name: "block phone actions and results", why: "regression: Throw overlapped Jump and the sticks, and small results cards clipped names and action labels", run: async b => {
     if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
     const rows = [];
@@ -46277,7 +46280,7 @@ scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", 
       await b.evaluate(`__ooga.block.showBoard();document.querySelector('#block-board [data-map="${map}"]').click();new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
       rows.push({ map, width, phase: "board", bad: await b.evaluate(PHONE(['#block-board [data-action="block-start"]'])) });
       await b.evaluate(`(() => { const D=__ooga.block;D.start(604);D.sim.prep=0;Object.assign(D.sim.actors[0],{flight:0,grounded:true,x:-7,z:4,y:0,vy:0,guard:30}); })()`);
-      rows.push({ map, width, phase: "play", bad: await b.evaluate(PHONE(["#joy-move", "#joy-look", "#act", "#block-paint", "#block-tools [data-tool=paint]"])) });
+      rows.push({ map, width, phase: "play", bad: await b.evaluate(PHONE(["#joy-move", "#act", "#block-paint", "#block-tools [data-tool=paint]"])) });
       // Hold simulation time while the native touch crosses CDP: a short shot cooldown can expire between calls.
       const at = await b.evaluate(`(() => { const scene=BL.scenes.block;window.__blockPhoneUpdate=scene.update;scene.update=()=>{};const r=document.getElementById("block-paint").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
       let fired;
@@ -46307,12 +46310,12 @@ scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", 
   }
 }, blockThrowScore, blockMirage] });
 scene("orbit", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("orbit", { card: '[data-intro="orbit"]', play: "window.__ooga.orbit.launch()", required: ["#joy-move", "#act", PHONE_LEAVE] })] });
-scene("mine", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("mine", { card: "#mine-intro", required: ["#joy-move", "#joy-look", "#act", "#mine-view-btn", "#mine-pause-btn", "#environment-sound", PHONE_LEAVE] })] });
-scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] }), factoryGreeter] });
-scene("hangar", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("hangar", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
-scene("cleanroom", { query: `pos=0&${CLEAN_QUERY}`, opts: PHONE_SIZE, steps: [phone("cleanroom", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
-scene("bifrost", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("bifrost", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
-scene("timechain", { url: roomPage(0), opts: PHONE_SIZE, steps: [phone("timechain", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
+scene("mine", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("mine", { card: "#mine-intro", required: ["#joy-move", "#act", "#mine-view-btn", "#mine-pause-btn", "#environment-sound", PHONE_LEAVE] })] });
+scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#act", PHONE_LEAVE] }), factoryGreeter] });
+scene("hangar", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("hangar", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
+scene("cleanroom", { query: `pos=0&${CLEAN_QUERY}`, opts: PHONE_SIZE, steps: [phone("cleanroom", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
+scene("bifrost", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("bifrost", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
+scene("timechain", { url: roomPage(0), opts: PHONE_SIZE, steps: [phone("timechain", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 // The keypad's controls are its physical keys: from the first person a phone shows, each is on screen with nothing of
 // the page's over it (the hint over the view takes no pointer, so it is checked as text, not as a control).
 const sphereKeypadPhone = phone("hub", { play: `(() => { const B = __ooga, ${sphereLocal}; ${sphereStand("0.7", "13.8")} T.gate.engage(); B.advance(0.6, 1 / 60); })()`, required: [] });
@@ -46375,7 +46378,7 @@ scene("hub", { label: "sphere keypad", query: "solo=1&character=portlandhodl&vie
       return { key: k.key, x: Math.round(out.x), y: Math.round(out.y), on: out.x > 0 && out.x < innerWidth && out.y > 0 && out.y < innerHeight, free: !!hit && hit.id === "scene" }; }); })()`);
   record("timechain keypad phone: in first person every physical key, 1–9, 0, Back, Enter and Directory, is on screen with nothing over it", keys.length === 13 && keys.every((k) => k.on && k.free), JSON.stringify(keys));
 } }] });
-scene("arcade", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("arcade", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
+scene("arcade", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("arcade", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 // pos=0 hides the debug position readout, which otherwise stands over the nav's Pause.
 scene("raid", { query: "pos=0", opts: PHONE_SIZE, steps: [raidPhoneSecrets, phone("raid", { card: '[data-intro="raid"]', required: ["#joy-move", "#act", "#raid-fire", "#raid-pause-btn", PHONE_LEAVE] })] });
 
@@ -65282,7 +65285,7 @@ scene("dsb",{label:"wallets door",query:"&interior=free-wallets&weather=clear&ti
 }}]});
 const walletsPhoneCarrying={name:"wallets phone carrying",why:"rule: every scene is readable and playable on a phone, nothing clipped and every control under a thumb",run:async b=>{
   await b.evaluate('(()=>{const D=__ooga.dsb;D.walletsMenu.close();D.takeWallet(1);__ooga.advance(1,1/60);})()');
-  const bad=await b.evaluate(PHONE(["#joy-move","#joy-look",".wallet-carry .wallet-throw"]));
+  const bad=await b.evaluate(PHONE(["#joy-move","#act",".wallet-carry .wallet-throw"]));
   await walletsClick(b,".wallet-carry .wallet-throw");const thrown=await b.evaluate('__ooga.dsb.wallets.list().some(d=>d.state==="flying")');
   record("wallets phone carrying: the carry line and its Throw button sit on screen under a thumb beside the sticks, nothing clipped, and a tap on Throw throws",bad.length===0&&thrown,JSON.stringify({bad,thrown}));
 }};

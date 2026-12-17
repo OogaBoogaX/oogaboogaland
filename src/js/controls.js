@@ -18,6 +18,7 @@
   const resetAll = () => { for (const reset of resets) reset(); };
   const KNOB = 18;
   const TOUCH_EVENTS = ["touchstart", "touchmove", "touchend", "touchcancel"];
+  const THUMB_EVENTS = ["pointerdown", "pointerup", "pointercancel"];
   // How long after a press's pointer lifts its own click may still arrive (a phone sends it a beat later).
   const CLICK_GRACE = 1000;
   const SHIFT_KEYS = ["ShiftLeft", "ShiftRight", "Shift"];
@@ -126,7 +127,9 @@
   }, true);
   window.addEventListener("keyup", (e) => physical.delete(e.code || e.key), true);
   window.addEventListener("blur", () => physical.clear());
-  const create = ({ move = null, look = null, boost = null, chord = null, onAction = null, pressActions = false, tabNavigation = false, shooter = () => false, canDescend = () => true } = {}) => {
+  // `thumbs`: on a touch screen a drag looks, so the look stick steps aside and the action and attack buttons stand in its
+  // place (style.css, `body[data-thumbs]`) for as long as these controls listen.
+  const create = ({ move = null, look = null, boost = null, chord = null, onAction = null, pressActions = false, tabNavigation = false, thumbs = false, shooter = () => false, canDescend = () => true } = {}) => {
     const held = { forward: 0, back: 0, left: 0, right: 0, yawLeft: 0, yawRight: 0, pitchDown: 0, pitchUp: 0, up: 0, space: 0, down: 0, boost: 0, chord: 0, sprint: 0, peek: 0 };
     const axes = { x: 0, y: 0, up: 0, yaw: 0, pitch: 0, keyPitch: 0, orbitYaw: 0, sprint: 0, peek: 0, shiftTap: 0 };
     // `moveTap`: a movement key pressed since the last `read`, so a tap between frames still counts for `moving`.
@@ -332,11 +335,28 @@
         if (name === "forward" || name === "back" || name === "left" || name === "right" || name === "sprint") held[name] = 1;
       }
     };
+    // Their pressed look is set here, since a touch does not reliably match `:active`. A touch's later events keep the
+    // button it began on as their target; one whose end went missing (`joystick`) lets go with the page's focus.
+    const pressThumb = (e) => {
+      const button = e.target instanceof Element && e.target.closest(".act");
+      if (button) button.toggleAttribute("data-pressed", e.type === "pointerdown");
+    };
+    const releaseThumbs = () => { for (const button of document.querySelectorAll(".act[data-pressed]")) button.removeAttribute("data-pressed"); };
+    const setThumbs = (on) => {
+      if (!thumbs) return;
+      document.body.toggleAttribute("data-thumbs", on);
+      const method = on ? "addEventListener" : "removeEventListener";
+      for (const type of THUMB_EVENTS) window[method](type, pressThumb, true);
+      window[method]("blur", releaseThumbs);
+      if (!on) releaseThumbs();
+    };
+    setThumbs(true);
     let listening = true;
     const dispose = () => {
       resets.delete(reset);
       if (!listening) return;
       listening = false;
+      setThumbs(false);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
@@ -377,6 +397,7 @@
       if (listening) return;
       reset();
       listening = true;
+      setThumbs(true);
       window.addEventListener("keydown", onKeyDown);
       window.addEventListener("keyup", onKeyUp);
       window.addEventListener("blur", onBlur);

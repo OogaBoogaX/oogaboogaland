@@ -896,7 +896,7 @@ test("suite grants permit a doorway crossing, never a direct jump, another guest
     assert.equal(zones[zone].length,1);
     assert.equal(room.view(p).zone,zone);
     assert.ok(host.messages.some(m=>m.t==="zone" && m.id===p.id && m.name===zone));
-    assert.deepEqual(linked.get(p.id),[]);
+    assert.deepEqual(linked.get(p.id),guests.filter(q=>q!==p).map(q=>q.id),"a voice link passes every door");
     const state=p.messages.at(-1);
     assert.equal(state.t,"state");
     assert.deepEqual(state.ps,[p.id,p.x,p.y,p.z,p.yaw]);

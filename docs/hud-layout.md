@@ -80,11 +80,13 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   leaves the rail its corner.
 - **DSB Land's arrival card** stands in the middle under the rail's row, as wide as its lines, and the menu opens over
   it.
-- **The bottom** keeps only what is pressed: the Space action, and on a phone the sticks. On a phone on its side the
-  Space action (JUMP and the rest) stands over the right stick and Shoot! or Hit! under it, the weapon in hand held to
-  fire or charge (the club taken out when nothing is in hand; Cloud Hopper's hook first while it holds one), shown only
-  where the weapon buttons are; both rise with the sticks over an open drawer. Upright, and in the classic layout, the
-  Space action stays in the middle and there is no Shoot! button.
+- **The bottom** keeps only what is pressed: the Space action, and on a touch screen the move stick. A drag
+  looks, so where an Ooga is driven there is no look stick: the Space action (JUMP and the rest) stands centred in its
+  place under the right thumb. In combat Shoot! or Hit! stands under it, the pair centred on the same middle (dark
+  glass, jump edged in amber and an attack in red, filled while pressed), the weapon in hand held to fire or charge (the
+  club taken out when nothing is in hand; Cloud Hopper's hook first while it holds one), shown only where the weapon
+  buttons are; both rise with the stick over an open drawer. The classic layout has no Shoot! button. Ooga Orbit and
+  Ooga Drop keep the right stick, which flies them.
 
 ## The look
 

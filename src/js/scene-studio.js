@@ -425,7 +425,7 @@
       pilot.setButtonsHeld(true);
       freeMode = !!cave.weapon.aiming;
       hud.setAct("UP");
-      say(COARSE ? "Free camera · the left stick flies it, the right stick turns it, UP lifts it" : "Free camera · W A S D fly it, Space up, X down, drag to turn, wheel in and out");
+      say(COARSE ? "Free camera · the left stick flies it, a drag turns it, UP lifts it" : "Free camera · W A S D fly it, Space up, X down, drag to turn, wheel in and out");
     } else {
       pilot.setButtonsHeld(false);
       pilot.setExternalControl(false);

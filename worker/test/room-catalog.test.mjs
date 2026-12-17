@@ -383,3 +383,27 @@ test("lost and reclaimed sockets keep private suite poses and voice until a real
   assert.equal(back.sent.at(-1).t,"chat-rejected");
   assert.ok(!back.sent.some(m=>m.t==="chat"));
 });
+
+test("walking into an unlocked suite and out again never reaches its table, and keeps a voice link with someone outside", async () => {
+  const h = await host({ enabled: false, rows: [{ handle: "owner" }, { handle: "friend" }], name: "emberden-aquarium" });
+  h.env.GAMES = { idFromName: (name) => name, get: () => { throw new Error("a table was woken"); } };
+  const a = (await h.join()).ws, b = (await h.join(2, "friend")).ws, room = h.room, p = room.players.get(1), q = room.players.get(2);
+  // Outside P3's door, west: its threshold is at x -18.
+  for (const [who, body, x] of [[p, "owner", -17.5], [q, "friend", -10]]) Object.assign(who, { body, x, y: -7.8, z: 0, voice: { pub: "p", sub: "s", track: "mic", gen: 1, mids: {}, pubMid: null } });
+  room.sfu = {};
+  room.links = new Map([[1, new Set([2])], [2, new Set([1])]]);
+  await h.send(a, { t: "suite", op: "enter", index: 2, generation: 0 });
+  assert.equal(a.sent.findLast((m) => m.t === "suite").admitted, true);
+  await h.send(a, { t: "pose", x: -18.6, y: -7.8, z: 0, yaw: 0 });
+  assert.deepEqual(plain(p.suite), { index: 2, generation: 1 });
+  const heard = () => [1, 2].map((id) => plain(room.voicePlan().get(id)));
+  assert.deepEqual(heard(), [[2], [1]], "linked, they hear each other through the door");
+  room.links = new Map();
+  assert.deepEqual(heard(), [[], []], "unlinked, the room is its own place");
+  h.state.now += 1000;
+  await h.send(a, { t: "pose", x: -17.5, y: -7.8, z: 0, yaw: 0 });
+  assert.equal(p.suite, null);
+  await h.send(a, { t: "suite", op: "enter", index: 2, generation: 1 });
+  assert.ok(!a.sent.some((m) => m.t === "suite" && m.error));
+  assert.ok(h.stored.get("suiteViews")[2].members.includes(1));
+});

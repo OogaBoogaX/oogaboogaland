@@ -9,6 +9,7 @@
   const create=(basement,hud,returnToDoor,place,closed)=>{
     const rooms=BL.pokerBasement.suites,net=BL.net,dialog=document.getElementById("den-suite");
     const title=dialog.querySelector("h3"),named=dialog.querySelector("[data-suite-name]"),foot=dialog.querySelector(".poker-rules-foot"),body=dialog.querySelector("[data-suite-body]"),hosting=dialog.querySelector("[data-suite-host]"),status=dialog.querySelector("[role=status]");
+    const NOWHERE=Object.freeze({table:false,mayHost:false});
     const views=rooms.map(()=>({locked:false,revision:0,generation:0})),close=dialog.querySelector("[data-suite-close]");
     const linkPattern=/#suite=(\d+)-(\d+)-([A-Za-z0-9_-]{43})$/;
     let invitation=linkPattern.exec(location.hash);
@@ -222,6 +223,9 @@
       // The room the visitor is in by the server's word, whose table they may follow and play, or -1. The server must have
       // heard them cross the sill before it lets them follow, so it counts a moment after the step in.
       get admitted(){return inside>=0 && performance.now()>=settled && net.state.room==="live" && views[inside].admitted?inside:-1;},
+      // That room as the server tells it: whether its table has or had a game this session (`table`), and whether this
+      // visitor may open one (`mayHost`).
+      get view(){return inside>=0?views[inside]:NOWHERE;},
       // The host's invitations: opened now, or once the door of the game just set up has locked.
       invite(){if(inside<0)return;if(views[inside].host && views[inside].locked){inviting=true;open(inside);}else hud.toast("Make the game private in Table rules to invite players.");},
       inviteNext(){inviteDue=true;},

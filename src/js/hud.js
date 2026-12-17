@@ -803,7 +803,7 @@
           el.modeHealth.setAttribute("aria-valuenow", String(Math.ceil(health)));
         }
       }
-      if (stateChanged) { modeCombat = combat; modeView = view; modeCombatEnabled = combatEnabled; }
+      if (stateChanged) { modeCombat = combat; modeView = view; modeCombatEnabled = combatEnabled; syncAttack(); }
       if (identityChanged || stateChanged) {
         el.mode.dataset.shooter = String(selected && combat && combatEnabled);
         el.mode.dataset.combat = String(selected && combat);
@@ -848,9 +848,9 @@
       if (el.weapon.hasPointerCapture(pointer)) el.weapon.releasePointerCapture(pointer);
       if (actionHandler) actionHandler(cancel ? "weapon-secondary-cancel" : "weapon-secondary-up");
     };
-    // The attack button's press (`#attack-hud`, under the right stick on a phone on its side), held as the weapon
+    // The attack button's press (`#attack-hud`, under the jump button on a touch screen), held as the weapon
     // button it stands for is: the AK in hand fires while it is held, the club charges its swing (pilot.js
-    // `weapon-attack-down`). Shown while either weapon button is, and named for what it does.
+    // `weapon-attack-down`). Shown in combat while either weapon button is, and named for what it does.
     let attackPointer = -1, attackLabel = "";
     const finishAttack = (cancel) => {
       if (attackPointer < 0) return;
@@ -860,7 +860,7 @@
       if (actionHandler) actionHandler(cancel ? "weapon-attack-cancel" : "weapon-attack-up");
     };
     const syncAttack = () => {
-      const shown = !el.primary.hidden || !el.weapon.hidden;
+      const shown = modeCombat && (!el.primary.hidden || !el.weapon.hidden);
       if (el.attack.hidden === shown) el.attack.hidden = !shown;
       if (!shown) finishAttack(true);
       const label = weaponEquipped || el.primary.hidden ? "Shoot!" : "Hit!";

@@ -1508,12 +1508,9 @@
         BL.voice.restart();
       }
     } else if (wasBelow && below) {
-      // No voice link follows a player across a private threshold.
+      // Only linked voices follow a player across a private threshold.
       if (waitingVoice?.zone === name) hearVoice(waitingVoice);
-      else {
-        peersHeard = []; gensHeard = [];
-        BL.voice.setPeers(peersHeard, gensHeard);
-      }
+      else keepLinkedVoices();
       waitingVoice = null;
       placed();
     } else {

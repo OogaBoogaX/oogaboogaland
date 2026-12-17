@@ -3688,6 +3688,7 @@
     quickWait = -1; unclaim = false;
     if (session.live && session.live.connection === "failed") connectLive(true).catch(error => panel?.notice(error.message));
     else if (live && live.table !== i) live.action("watch", i);
+    else if (live && i === suiteIndex) live.openRoom(true);
     selected = i; claim = k; claimSent = false; claimAt = performance.now() / 1000;
     claimTold = false;
     // (an NPC still playing its hand plays on, unseen from its own chair; to everyone else it sits there and the visitor is
@@ -3802,6 +3803,7 @@
     if (suiteAt < 0) return;
     basement.suiteDoors[suiteAt].halo.visible = !(tableView || panel.focused);
     if (!session.live) { ensureLive(); return; }
+    if (session.live.table === suiteIndex) session.live.openRoom();
     if (seatTable < 0 && claim < 0 && !leavingSeat() && session.live.table !== suiteIndex) {
       try { session.live.action("watch", suiteIndex); selected = suiteIndex; refresh(true); } catch { /* not up yet: asked again next frame */ }
     }
@@ -3869,7 +3871,7 @@
       if (!panel || session?.live !== live) return;
       forgetTable(i); snapshots[i] = null; holeDealing[i] = 0; nextHand[i] = 5; completed[i] = 0;
       if (live.local(i)) warmTableHand(i);
-    }, () => roofLevel() && !!rollerState?.admitted, () => suiteAt);
+    }, () => roofLevel() && !!rollerState?.admitted, () => suiteAt, () => suiteVisit.view);
     pendingLive = live;
     try {
       await live.connect(selected);
@@ -4042,6 +4044,12 @@
         if (name === "verify" || name === "export" || name === "verify-file") { session.live.action(name === "verify-file" ? "verify" : name, name === "verify-file" ? value : null); return; }
         // An NPC's seat from its card: sat down in and claimed as at its chair.
         if (name === "seat" && BL.pokerLive.hosted() && seatTable < 0 && snapshots[selected].seats[value]?.bot) { claimSeat(selected * 9 + value); return; }
+        // An empty private room's table has no link yet: the first to sit down there brings it up, as at a chair.
+        if ((name === "seat" || name === "join" || name === "quick") && selected === suiteIndex && seatTable < 0 && !session.live.setup?.hosted) {
+          const j = openChair(selected);
+          if (j < 0) hud.toast("No game is open here yet."); else claimSeat(selected * 9 + (name === "seat" ? value : j));
+          return;
+        }
         const nickname = document.querySelector('[data-poker="nickname"]').value.trim() || "Ooga";
         // A seat asked for afresh is meant: an earlier claim let go no longer stands it up.
         if (name === "seat" || name === "join" || name === "quick") unclaim = false;
@@ -4627,7 +4635,7 @@
     carry = { phase: IDLE, table: -1, seat: -1, npc: null, npcH: 0, seed: 0, t: 0, time: 0, walk: 0, elapsed: 0,
       route: new Float32Array(48), n: 0, i: 0, seatX: 0, seatY: 0, seatZ: 0, fromX: 0, fromZ: 0, qSeat: BL.math.quat.create(), q: BL.math.quat.create(),
       pose: C.createPose(), spot: C.createCarried(), aim: C.createAim(), rel: C.createAim(), point: { x: 0, y: 0, z: 0 }, pane: null, paneId: -1,
-      ready: false, hint: "", keys: matchMedia("(pointer: coarse)").matches ? "Aim with the right stick. Throw, or Put down to let go." : "Aim with the camera · Space or Throw throws · Esc puts down" };
+      ready: false, hint: "", keys: matchMedia("(pointer: coarse)").matches ? "Drag to aim. Throw, or Put down to let go." : "Aim with the camera · Space or Throw throws · Esc puts down" };
     flyer = { npc: null, flight: C.createFlight(), id: -1, seed: 0, shattered: false };
     walker = { npc: null, route: new Float32Array(48), n: 0, i: 0, phase: 0, rise: 0, back: false, fromX: 0, fromY: 0, fromZ: 0, toX: 0, toY: 0, toZ: 0 };
     returns = new Float64Array(RETURN_SLOTS).fill(Infinity); cleared = new Uint8Array(CHAIRS); shownTrack = null; shownMusic = "jazz";

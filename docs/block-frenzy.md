@@ -371,7 +371,7 @@ page-wide mute (`sound.js`: the banner speaker and M). Keys only Block Frenzy ne
 
 R fires the grappling hook at the crosshair (or lets it go), when you have one; the Ooga AK reloads itself when its magazine runs dry, and no other tool reloads.
 
-Touch: the left stick moves, the right stick turns, Jump and Throw! buttons, a tool bar (its Ride button uses a
+Touch: the left stick moves, a drag turns, Jump and Throw! buttons, a tool bar (its Ride button uses a
 zipline or catapult) and a View button; a tap on your tally under the map shows everyone's; Main menu goes back to the board. A gamepad drives the sticks and
 A jumps, through the shared controls.
 
@@ -410,7 +410,7 @@ grip, zipline bar and raised trophy against regular, slim and wide Oogas' actual
 bar. Both teams' Ride controls and warning lamps are checked with their own block home and away; the trap event
 also crosses the binary wire into an opposing client's actor numbering. The phone session checks the board,
 play and results at portrait, landscape and narrow sizes, including a real touch event that fires Throw and the
-shared controls reference. Throw sits above the sticks and Jump, with the weapons bar above it.
+shared controls reference. Jump and Throw sit together under the right thumb, with the weapons bar above them.
 
 ## The trophy screen
 

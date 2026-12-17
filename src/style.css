@@ -15,6 +15,24 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 
+/* On a touch screen a held or doubled press is play, never a text selection: nothing on the page highlights, flashes
+   under a tap or opens the phone's text menu, but the fields typed in and the few texts meant to be copied. */
+@media (pointer: coarse) {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  input,
+  textarea,
+  [contenteditable] {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+
 /* An installed web app on iOS can lay out smaller than the screen under height: 100%; 100vh fills it. */
 @media (display-mode: standalone) {
   html,
@@ -712,7 +730,7 @@ body[data-active-scene="block"] .view-hud {
   .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~.joysticks,
   .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~.bottom-hud>.act { display: block; }
 
-  .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~:is(.joysticks, #poker) { --stick-bottom: var(--drawer-lift); }
+  .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~:is(.joysticks, .bottom-hud, #block, #poker, .keep-cannon-leave, .rulers-tools) { --stick-bottom: var(--drawer-lift); }
   .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~.bottom-hud>.act {
     bottom: calc(var(--drawer-lift) + var(--act-inset) - var(--stick-inset));
   }
@@ -2910,6 +2928,7 @@ body[data-active-scene="block"] .view-hud {
   text-align: left;
   white-space: pre;
   cursor: copy;
+  -webkit-user-select: text;
   user-select: text;
   overflow-x: auto;
 }
@@ -2940,6 +2959,7 @@ body[data-active-scene="block"] .view-hud {
   font-family: var(--mono);
   font-size: 10px;
   line-height: 1.45;
+  -webkit-user-select: text;
   user-select: text;
 }
 
@@ -6736,7 +6756,7 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   display: none;
 }
 
-.joysticks, #poker {
+.joysticks, .bottom-hud, #block, #poker, .keep-cannon-leave, .rulers-tools {
   --stick-bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom));
 }
 
@@ -6940,7 +6960,7 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   border-color: var(--accent);
 }
 
-/* On a touch screen the panel keeps to the room between the two sticks, the keyboard's send key asks, and the box
+/* On a touch screen the panel stays narrow, the keyboard's send key asks, and the box
    is 16px, under which a phone zooms into it. */
 @media (pointer: coarse) {
   .greeter-menu {
@@ -6987,12 +7007,6 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   opacity: 0.5;
   cursor: default;
   pointer-events: none;
-}
-
-/* While her tour holds the view the look stick does nothing and steps aside; the move stick stays, since moving ends
-   the tour and walks the Ooga. */
-body.tess-touring #joy-look {
-  visibility: hidden;
 }
 
 /* Each stop's view puts its landmark in the middle of the screen, and on a touch screen the sticks and an open drawer
@@ -10628,7 +10642,6 @@ body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: de
 #dsb-feed { white-space: pre-line; font-size: 11px; color: #57e1dc; }
 .dsb-intro, .dsb-stop { display: none; }
 .dsb-panel[data-phase="boat"] .dsb-stop, .dsb-panel[data-phase="coaster"] .dsb-stop { display: inline-block; }
-.dsb-entry #joy-look { visibility: hidden; }
 .dsb-entry .dsb-panel { background: transparent; border: 0; box-shadow: none; right: 50%; transform: translateX(50%); top: auto; bottom: 20px; width: min(460px, 75vw); text-align: center; max-height: 44%; }
 .dsb-entry .dsb-intro { display: block; }
 .dsb-entry .dsb-world { display: none; }
@@ -14965,7 +14978,7 @@ body.dsb-menu-open :is(.bottom-hud,.top-hud,#joy-move,#joy-look,#act,.weapon-hud
 .wallet-throw { min-height: 36px; padding: 0 14px; color: #2a1d17; background: linear-gradient(#ffcf6b,#e2a04a); border: 2px solid #8a5a32; border-radius: 6px; font: 600 12px system-ui; letter-spacing: .06em; cursor: pointer; }
 .wallet-throw:hover { background: linear-gradient(#ffd98a,#f0b05a); }
 /* On touch screens the top holds the scene's buttons: the line sits over the act button, between the sticks. */
-@media (pointer: coarse) { .wallet-carry { top: auto; bottom: calc(172px + var(--safe-bottom)); max-width: min(420px, calc(100vw - 32px)); } }
+@media (pointer: coarse) { .wallet-carry { top: auto; bottom: calc(198px + var(--safe-bottom)); max-width: min(420px, calc(100vw - 32px)); } }
 
 .studio-session { width:min(42rem,calc(100vw - 2rem)); max-height:85vh; overflow:auto; background:#211b25; color:var(--fg); border:1px solid #aa8054; border-radius:.75rem; padding:1.2rem; }
 .studio-session::backdrop { background:rgba(0,0,0,.65); }
@@ -15406,9 +15419,8 @@ body.dsb-menu-open :is(.bottom-hud,.top-hud,#joy-move,#joy-look,#act,.weapon-hud
 
 }
 
-/* Keep Throw above both sticks and Jump; the weapons bar starts above Throw. */
+/* The weapons bar starts above the move stick and the Jump and Throw pair. */
 @media (pointer: coarse) and (max-width: 720px) {
-  .block-paint { bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--stick-size) + 8px + var(--safe-bottom)); }
   .block-tools { bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--stick-size) + 60px + var(--safe-bottom)); }
 }
 
@@ -18475,7 +18487,7 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
   body[data-ui="next"] .minimap-card { bottom: calc(36px + var(--safe-bottom)); }
   body[data-ui="next"] .minimap:not([hidden]) ~ .message-log { max-width: calc(100vw - 210px - var(--safe-left) - var(--safe-right)); }
 }
-/* On short screens the right stick and its action button need the entire right edge. */
+/* On short screens the jump and attack buttons need the entire right edge. */
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
   body[data-ui="next"] .minimap { right: calc(var(--safe-right) + var(--stick-size) + 88px); }
   body[data-ui="next"] .minimap:not([hidden]) ~ .message-log { max-width: calc(100vw - 230px - var(--stick-size) - var(--safe-left) - var(--safe-right)); }
@@ -18840,45 +18852,45 @@ body[data-ui="next"] .sheet .sheet-edge:is(:active, :focus-visible)::after { opa
   body[data-ui="next"] .poker-seated[data-seated="root"][data-watch][data-folded] .poker-edge { display: none; }
 }
 @media (min-width: 561px) and (min-height: 521px) and (pointer: coarse) { body[data-ui="next"] .poker-seated[data-seated="root"][data-watch] .poker-edge { display: none; } }
-/* A phone on its side: the jump button (`#act`) stands over the right stick and the attack button (`#attack-hud`,
-   hud.js `syncAttack`: shoot with the AK in hand, hit with the club) under it, each centred on it, both riding up
-   with the sticks over an open drawer. The bottom stack stays centred without a transform, so the jump button, which
-   leaves it, is placed against the screen. */
+/* Where an Ooga is driven by touch (controls.js `thumbs`) a drag looks, so there is no look stick: the jump button
+   (`#act`) stands centred where it was. In combat the attack button (`#attack-hud`, hud.js `syncAttack`: shoot with the
+   AK in hand, hit with the club), or Block Frenzy's Throw, stands under it, the pair centred on the same middle; both
+   ride up with the move stick over an open drawer. A long label wraps onto a second line, the button growing away from
+   the other. The bottom stack stays centred without a transform, so the jump button is placed against the screen. */
 .attack-hud { display: none; }
-@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
-  body[data-ui="next"] .bottom-hud { transform: none; left: 0; right: 0; margin-inline: auto; }
-  body[data-ui="next"] :is(.bottom-hud > .act, .joysticks > .attack-hud) {
-    position: fixed; left: auto; right: calc(20px + var(--stick-size) / 2 + var(--safe-right));
-    min-width: var(--stick-size); min-height: 44px; padding: 0 12px; transform: translateX(50%); white-space: nowrap; touch-action: none;
+@media (pointer: coarse) {
+  body[data-thumbs] #joy-look { display: none; }
+  body[data-thumbs] .bottom-hud { transform: none; left: 0; right: 0; margin-inline: auto; }
+  body[data-thumbs] :is(.bottom-hud > .act, .joysticks > .attack-hud, .block-paint) {
+    --thumb-y: calc(var(--stick-bottom) + var(--stick-size) / 2);
+    position: fixed; left: auto; right: calc(20px + var(--stick-size) / 2 + var(--safe-right)); transform: translateX(50%);
+    min-width: var(--stick-size); max-width: calc(var(--stick-size) + 28px); min-height: 52px; padding: 0 8px;
+    white-space: normal; overflow-wrap: anywhere; line-height: 1.2; touch-action: none;
+    /* Dark glass, so the view shows through: jump's edge and label are amber, an attack's red, and a press fills it. */
+    --thumb-edge: rgba(226, 160, 74, 0.9); --thumb-fill: rgba(216, 137, 43, 0.75);
+    background: rgba(18, 18, 20, 0.45); border-color: var(--thumb-edge); color: #ffd9a0; box-shadow: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
   }
-  body[data-ui="next"] .bottom-hud > .act { bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom) + var(--stick-size) + 10px); }
-  body[data-ui="next"] .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .bottom-hud > .act { bottom: calc(var(--drawer-lift) + var(--stick-size) + 10px); }
-  body[data-ui="next"] .joysticks > .attack-hud { display: block; position: absolute; bottom: calc(var(--stick-bottom) - 52px); }
-  /* (lifted over a drawer, a little shorter, to fit the strip between the stick and the drawer's top) */
-  body[data-ui="next"] .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .joysticks > .attack-hud { min-height: 40px; bottom: calc(var(--stick-bottom) - 46px); }
+  body[data-thumbs] :is(.joysticks > .attack-hud, .block-paint) { --thumb-edge: rgba(229, 83, 61, 0.95); --thumb-fill: rgba(229, 83, 61, 0.75); color: #ffb4a6; }
+  body[data-thumbs] :is(.bottom-hud > .act, .joysticks > .attack-hud, .block-paint)[data-pressed] { background: var(--thumb-fill); color: #fff; }
+  body[data-thumbs] .bottom-hud > .act,
+  body[data-thumbs] .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .bottom-hud > .act { bottom: calc(var(--thumb-y) - 26px); }
+  body[data-thumbs]:has(.block-paint:not([hidden])) .bottom-hud > .act,
+  body[data-ui="next"][data-thumbs]:has(.attack-hud:not([hidden])) .bottom-hud > .act,
+  body[data-ui="next"][data-thumbs]:has(.attack-hud:not([hidden])) .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .bottom-hud > .act { bottom: calc(var(--thumb-y) + 4px); }
+  body[data-thumbs] .block-paint { bottom: calc(var(--thumb-y) - 56px); }
+  body[data-ui="next"][data-thumbs] .joysticks > .attack-hud { display: block; bottom: calc(var(--thumb-y) - 56px); }
 }
-/* A phone upright: with the club or the gun to use, the attack button stands under the jump button, the two as wide as
-   a stick, 8px apart and together centred between the sticks on their middle line; over an open drawer they ride up
-   with the sticks. Neither is ever wider than the gap between the sticks, less 8px a side (`--pair-room`), so no part
-   of a stick is under a button on the narrowest phones; their padding is slight so SHOOT! still fits that gap at 320px,
-   and a longer label (RELOAD +6, DROP & ROLL!) wraps onto a second line there, the button growing up from its foot. */
+/* What else stood in that corner keeps clear of the pair: a manned cannon's way off and the Without Rulers shop's tools go
+   above it, and the Observatory's curve panel beside it on a wide tablet. */
+@media (pointer: coarse) {
+  body[data-thumbs] :is(.keep-cannon-leave, .rulers-tools) { bottom: calc(var(--stick-bottom) + var(--stick-size) / 2 + 66px); }
+}
+@media (pointer: coarse) and (min-width: 1040px) and (min-height: 520px) {
+  body[data-thumbs] #stage:has(#act:not([hidden])) > #curve-projector { right: calc(var(--stick-size) + 48px + var(--safe-right)); }
+}
+/* Upright, the greeter's choices are wider than the gap between the stick and the buttons, so they stand above both. */
 @media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) {
-  body[data-ui="next"] { --pair-room: calc(100vw - 2 * (20px + var(--stick-size)) - var(--safe-left) - var(--safe-right) - 16px); }
-  body[data-ui="next"] .joysticks > .attack-hud,
-  body[data-ui="next"]:has(.joysticks > .attack-hud:not([hidden])) .bottom-hud > .act {
-    min-width: min(var(--stick-size), var(--pair-room)); max-width: var(--pair-room); padding: 0 4px;
-    white-space: normal; overflow-wrap: anywhere; line-height: 1.2;
-  }
-  body[data-ui="next"] .joysticks > .attack-hud {
-    display: block; touch-action: none;
-    bottom: calc(var(--stick-bottom) + var(--stick-size) / 2 - 48px);
-  }
-  body[data-ui="next"]:has(.joysticks > .attack-hud:not([hidden])) .bottom-hud > .act {
-    bottom: calc(max(48px, var(--act-inset) - var(--home-chrome)) + var(--safe-bottom) + 26px);
-  }
-  body[data-ui="next"]:has(.joysticks > .attack-hud:not([hidden])) .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .bottom-hud > .act {
-    bottom: calc(var(--drawer-lift) + var(--act-inset) - var(--stick-inset) + 26px);
-  }
+  body[data-thumbs] .greeter-menu:not(.greeter-tour) { bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom) + var(--stick-size) + 18px); }
 }
 
 /* Each panel's title carries an × that closes its window, in place of the drawer's lower button; the panels open from
@@ -19166,7 +19178,7 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
   #stage > #curve-projector #curve-focus { flex-grow: 2; }
 }
 @media (pointer: coarse) and (orientation: portrait) {
-  #stage > #curve-projector, #stage:has(#act:not([hidden])) > #curve-projector { bottom: calc(184px + var(--safe-bottom)); }
+  #stage > #curve-projector, #stage:has(#act:not([hidden])) > #curve-projector { bottom: calc(198px + var(--safe-bottom)); }
 }
 @media (max-height: 519px) {
   #stage > #curve-projector, #stage:has(#act:not([hidden])) > #curve-projector {
@@ -19308,6 +19320,7 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
   overflow-wrap: anywhere;
   font: 14px/1.5 var(--mono);
   color: #a6ebff;
+  -webkit-user-select: text;
   user-select: text;
 }
 #curve-lab .curve-check {

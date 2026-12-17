@@ -2049,7 +2049,7 @@
       return buttonTarget;
     };
     const weaponAction = (action, held = false) => {
-      // The touch attack button (hud.js `#attack-hud`, under the right stick on a phone on its side) is the weapon in
+      // The touch attack button (hud.js `#attack-hud`, under the jump button in combat) is the weapon in
       // hand's own button, held as that one is: the AK fires full auto, the club charges its swing; with neither in hand
       // it takes the club out and swings (the AK with no club). A scene's own primary action (Cloud Hopper's hook) takes
       // it first, as it does the pad's trigger.
@@ -2606,7 +2606,7 @@
       return player() ? crew.playerAction() : !!ctx.onFreeAction && ctx.onFreeAction();
     };
     // Held it climbs, clicked it acts; both mouse buttons on the canvas walk
-    const controls = createControls({ move: document.getElementById("joy-move"), look: document.getElementById("joy-look"), boost: hud.el.act, chord: canvas, onAction: action, pressActions: true, tabNavigation: true, shooter: () => petView?.active ? false : externalCombat ? externalCombat() : armed(), canDescend: () => !!fly });
+    const controls = createControls({ move: document.getElementById("joy-move"), boost: hud.el.act, chord: canvas, onAction: action, pressActions: true, tabNavigation: true, thumbs: true, shooter: () => petView?.active ? false : externalCombat ? externalCombat() : armed(), canDescend: () => !!fly });
     window.addEventListener("keydown", aimKey, true);
     // Shoulder is a stop for the whole gesture, including momentum. Input's
     // wheel/pinch id is authoritative; callers without one use a quiet gap or reversal.
@@ -4237,7 +4237,7 @@
       if (cave?.pet && !touch) rows.push(H.row(BL.controls.shortcutKeys("pet"), "Drive pet / return · Q/E turn · R/F look"));
       const add = (action, text, gesture) => rows.push(H.row(touch ? [] : BL.controls.shortcutKeys(action), text, touch ? gesture : ""));
       if (touch) {
-        rows.push(H.row([], "Walk", "Left stick"), H.row([], "Look around", "Right stick / drag"), H.row([], "Change camera distance", "Pinch"));
+        rows.push(H.row([], "Walk", "Left stick"), H.row([], "Look around", "Drag"), H.row([], "Change camera distance", "Pinch"));
       } else {
         rows.push(H.movement("Walk"));
         rows.push(H.row(BL.controls.keysFor("yawLeft", "yawRight"), "Turn the view"));

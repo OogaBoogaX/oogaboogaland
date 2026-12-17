@@ -34,15 +34,20 @@
   // table (`local`, the rules object scene-poker.js steps as it steps practice), until someone sits there. `tables[i]` is
   // whichever of the two table i is now (`local(i)`); a change calls `swapped(i)` first, and a local hand under way is
   // called off as the server's table takes over, so it never comes back half played.
-  const createHosted = (changed, notice, local = null, swapped = () => {}, venue = null, onRoof = () => false, suiteAt = null) => {
+  const createHosted = (changed, notice, local = null, swapped = () => {}, venue = null, onRoof = () => false, suiteAt = null, suiteTable = null) => {
     const publicCount=BL.pokerCarry.npcSeats.length;
     const count = venue ? 1 : local?.length || publicCount;
     const snapshots = Array.from({ length: count }, () => ({ ...blank(), fairPhase: "idle" })), revisions = new Array(count).fill(0);
     const remote = snapshots.map((_, i) => ({ snapshot: () => snapshots[i], get version() { return revisions[i]; }, get playing() { return !["waiting", "showdown"].includes(snapshots[i].phase); } }));
     // The last table is the private room the visitor stands in (`suiteAt`, 0 to 5, -1 for none): always the server's, and
     // never among the lobby's summaries. `room` is the one followed.
+    // Its table is followed only once there is something at it (`suiteTable().table`, the room's word) or this visitor sits
+    // down at it (`openRoom`): until then it reads as `EMPTY`, up and unhosted, with no socket to wake its server object.
     const suite = suiteAt ? count - 1 : -1;
+    const EMPTY = Object.freeze({ blinds: 0, act: BL.pokerRules.ACT_TIME, bots: 0, stack: BL.pokerRules.BUY_IN, pace: 0, hosted: false, kept: false, private: false, rebuys: true,
+      last: null, tourney: null, scores: Object.freeze([]), awaiting: false, waiting: false, hostSeat: -1 });
     let room = -1;
+    const resting = () => room >= 0 && !link;
     // Whether the server's table i has anyone seated (its host, or anyone in a chair): from the followed table's state,
     // else from the lobby's summaries. Unknown counts as nobody, so the page plays the NPCs until it hears otherwise.
     const served = new Uint8Array(count);
@@ -63,11 +68,16 @@
     };
     const follow = i => {
       if (link) link.close();
+      link = null;
       // (a room left keeps nothing of its game on this page)
       if (suite >= 0 && selected === suite) { snapshots[suite] = { ...blank(), fairPhase: "idle" }; revisions[suite]++; }
       selected = i; last = null; pending = -1;
       room = i === suite ? suiteAt() : -1;
       if (room >= 0) { snapshots[i] = { ...blank(), fairPhase: "idle" }; revisions[i]++; }
+      if (room < 0 || suiteTable().table) openLink(i);
+      changed();
+    };
+    const openLink = i => {
       const at = venue ? venue.index : room >= 0 ? BL.pokerRules.TABLES + room + (room >= 4 ? 4 : 0) : i < publicCount ? i : i + 4;
       link = BL.gameNet.open("poker", venue?.name || (room >= 0 ? `suite-p${room + 1}` : i<publicCount?`table-${i + 1}`:`hr-p${i-publicCount+1}`), { keep: playing, state: msg => {
         const s = msg.s;
@@ -81,7 +91,6 @@
         last = s; snapshots[i] = { ...s.game, clock: c ? { seat: c.seat, actEnd: c.actionAt / 1000, bankEnd: c.bankAt / 1000, bankLeft: (c.bankAt - c.actionAt) / 1000,
           span: s.setup ? s.setup.act : BL.pokerRules.ACT_TIME } : null, fairPhase: fairOf(s.game.phase), ...(s.cut ? { cut: true } : null) }; revisions[i]++; changed();
       } });
-      changed();
     };
     let listedRoof = false;
     const readSummaries = async () => {
@@ -90,7 +99,7 @@
       let r = await fetch("/api/games/poker?seating="+(roof ? "high-rollers" : "1")).catch(() => null);
       if ((!r || !r.ok) && !roof) r = await fetch("/api/games/poker").catch(() => null);
       const body = r && r.ok ? await r.json().catch(() => null) : null;
-      if (!body || !body.venues || !link || roof !== onRoof()) return;
+      if (!body || !body.venues || !link && !resting() || roof !== onRoof()) return;
       for (let i = roof ? publicCount : 0; i < (roof ? suite < 0 ? count : suite : Math.min(count,publicCount)); i++) if (i !== selected) {
         const v = body.venues[roof ? "hr-p"+(i-publicCount+1) : "table-"+(i+1)];
         snapshots[i] = fromSummary(v, i); revisions[i]++;
@@ -110,6 +119,8 @@
     };
     return { tables,
       directoryChanged() { if (!venue && link && onRoof() !== listedRoof) readSummaries(); },
+      // The private room's table followed from now on: by `sitting` down at it, or once the room says it has a game.
+      openRoom(sitting = false) { if (resting() && !failed && (sitting || suiteTable().table)) { openLink(selected); changed(); } },
       refreshBank: () => link?.send({ t: "balance" }),
       local: i => tables[i] !== remote[i],
       async connect(table) {
@@ -150,7 +161,7 @@
         else if (name === "raise") act("raise", expectedVersion, value);
         else throw new Error("The server deals at these tables; there is nothing to " + name);
       },
-      get identity() { return link && link.id > 0 ? `u${link.id}` : ""; },
+      get identity() { return link && link.id > 0 ? `u${link.id}` : resting() && account ? `u${account}` : ""; },
       get table() { return selected; }, get account() { return account; },
       // A wish to sit out (1) or come back (2) at the next deal, and when a seat sitting out is let go (s on the server's
       // clock, 0 for none), worker/src/games/poker.js.
@@ -183,13 +194,13 @@
       get departing() { return !!(last && last.you && last.you.seat >= 0 && last.you.standing); },
       get playing() { return playing(); },
       // The followed table's rules (`{ blinds, act, bots, hosted }`, worker/src/games/poker.js) and whether the visitor hosts it.
-      get setup() { return last && last.setup || null; }, get host() { return !!(last && last.you && last.you.host); },
+      get setup() { return resting() ? EMPTY : last && last.setup || null; }, get host() { return !!(last && last.you && last.you.host); },
       /** Whether the visitor may bring chips to their seat in a private room now: again only where its host allows it. */
       get buys() { return !(last && last.you && last.you.buys === false); },
       // Whether the visitor may open a game in this private room (worker/src/poker-hosting.js).
-      get mayHost() { return !!(last && last.you && last.you.mayHost); },
+      get mayHost() { return resting() ? !!suiteTable().mayHost : !!(last && last.you && last.you.mayHost); },
       get fairness() { return { phase: last ? fairOf(last.game.phase) : "idle" }; },
-      get connection() { return failed || link && link.state === "refused" ? "failed" : link && link.state === "live" ? "live" : "connecting"; },
+      get connection() { return !failed && resting() ? "live" : failed || link && link.state === "refused" ? "failed" : link && link.state === "live" ? "live" : "connecting"; },
       // A move in flight; a dropped link lets it go, since the state after the reconnect answers for the table.
       get busy() { if (pending >= 0 && (!link || link.state !== "live")) pending = -1; return pending >= 0; },
       get deadline() { return last && last.clock ? last.clock.bankAt : null; },
@@ -197,11 +208,11 @@
       get clock() { return last ? last.clock : null; }, get play() { return last ? last.play || [] : []; },
       // The server's clock, s, the snapshots' `clock` is kept in.
       now: () => link ? link.serverNow() / 1000 : 0,
-      get connected() { return !!link && link.state === "live" && !failed; },
+      get connected() { return (resting() || !!link && link.state === "live") && !failed; },
       // A seat may post or wait for the big blind here (the external tables take no such choice).
       plans: true, serverDeals: true,
       disconnect(message) { failed = true; if (link) link.close(); changed(); notice(message); },
-      dispose() { clearInterval(summaryTimer); if (link) link.close(); link = null; } };
+      dispose() { clearInterval(summaryTimer); if (link) link.close(); link = null; room = -1; } };
   };
   const external = (changed, notice, local) => {
     let worker = null, identity = "", revision = 0, fairness = null, connected = false, failed = false;
@@ -264,6 +275,6 @@
       disconnect(message) { worker?.terminate(); connected = false; failed = true; connection = "failed"; fairness = { ...fairness, phase: "failed" }; changed(); notice(message); },
       dispose() { lifetime.abort(); worker?.terminate(); worker = null; connected = false; } };
   };
-  const create = (changed, notice, local, swapped, onRoof, suiteAt) => hosted() ? createHosted(changed, notice, local, swapped, null, onRoof, suiteAt) : external(changed, notice, local);
+  const create = (changed, notice, local, swapped, onRoof, suiteAt, suiteTable) => hosted() ? createHosted(changed, notice, local, swapped, null, onRoof, suiteAt, suiteTable) : external(changed, notice, local);
   BL.pokerLive = { create, createHosted, hosted };
 })();

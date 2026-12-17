@@ -186,7 +186,7 @@ import "../../src/js/reaction-policy.js";
 // policy-valid emoji, or "" for the original hand. Old pages omit it and still see the hand; old rooms never receive it.
 // Voice links: a room that keeps them lists LINK_FEATURE in welcome's `features`. Each player holds a set of asks by
 // account id. Mutual asks outlive a move between rooms. `voicePeers` can carry a link only within one presence
-// room and never across private suite sessions. An ask is told only to the one who made it, so the player asked
+// room, through the doors of the private suites in it too, locked or not. An ask is told only to the one who made it, so the player asked
 // sees nothing until they ask too; breaking a link takes back only the breaker's ask, so the other's still stands, and
 // they can cancel it. `link-all` answers every ask waiting on the sender from a player in the room or, with none
 // waiting, takes back all of the sender's asks. The asks go to the room's storage (`voiceLinks`, one value, LINK_WANTS an account and
@@ -824,7 +824,7 @@ export const voicePeers = (players, studio = null, links = null) => {
       for (const q of players) {
         if (q === p || !q.voice || !q.voice.track) continue;
         if(p.suite || q.suite){
-          if(p.suite && q.suite && p.suite.index===q.suite.index && p.suite.generation===q.suite.generation && p.body && q.body && p.zone==="emberden-aquarium" && q.zone==="emberden-aquarium")ids.push(q.id);
+          if(voiceLinked(links,p.id,q.id) || p.suite && q.suite && p.suite.index===q.suite.index && p.suite.generation===q.suite.generation && p.body && q.body && p.zone==="emberden-aquarium" && q.zone==="emberden-aquarium")ids.push(q.id);
           continue;
         }
         if (voiceLinked(links, p.id, q.id) || listens && voiceAudible(q, studio) && voiceTogether(p, q) || passive && voiceAudible(q, studio) && tableHeard(p, q)) ids.push(q.id);
