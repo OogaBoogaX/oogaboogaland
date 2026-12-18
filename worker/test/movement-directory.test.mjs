@@ -393,6 +393,32 @@ test("contract: one hub host serves both socket homes, fences old frames on wake
   assert.equal(a.hostId, 1);
 });
 
+test("rule: one durable write covers a full input batch and a cold owner keeps only live poses", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1" };
+  const ctx = { storage: storage(), id: { name: "outside-owner-1" } };
+  const wake = () => new MovementOwner(ctx, env);
+  const moves = [];
+  for (let id = 1; id <= 32; id++) {
+    const q = { ...admit(id), owner: 1, generation: id, expiresAt: now + 45000, sequence: 0 };
+    assert.ok(await wake().install(q));
+    moves.push({ ...q, ...final.motion, x: id + .625, sequence: 1 });
+  }
+  const writes = () => ctx.storage.db.prepare("select total_changes() as n").get().n;
+  const before = writes();
+  assert.equal(wake().input(1, moves).accepted.length, 32);
+  assert.equal(wake().input(1, moves).accepted.length, 0);
+  assert.equal(writes() - before, 1);
+  assert.deepEqual(wake().baseline(1).accepted.map(p => p.x), moves.map(p => p.x));
+  wake().retire(moves[0]);
+  assert.equal(wake().baseline(1).accepted.length, 31);
+  now += 45001;
+  await wake().alarm();
+  assert.deepEqual(wake().baseline(1).accepted, []);
+  assert.equal(ctx.storage.sql.exec("select poses from motion_frame").one().poses, "{}");
+});
+
 test("contract: two private owners transfer the last accepted pose, fence stale input and survive restart", async () => {
   const { service, send } = pilot();
   const a = move(await send(admit(1)));

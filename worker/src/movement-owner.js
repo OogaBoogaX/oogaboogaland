@@ -10,12 +10,43 @@ const position = p => Number.isFinite(p.x) && Math.abs(p.x) <= 360 && Number.isF
   Number.isFinite(p.y) && p.y >= -130 && p.y <= 100 && Number.isFinite(p.yaw);
 const snapshot = p => ({ sequence: p.sequence, motion: { x: p.x, y: p.y, z: p.z, yaw: p.yaw } });
 
+// Generations are unique across the directory. A frame has no identity,
+// session, lease or authority of its own. The pose table supplies those and
+// the starting checkpoint for a new arrival or a pre-frame installation.
+function latest(p, frame) {
+  const row = frame[p.generation];
+  if (row && row[0] > p.sequence) [p.sequence, p.x, p.y, p.z, p.yaw] = row;
+  return p;
+}
+
 export class MovementOwner extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     ctx.storage.sql.exec(`create table if not exists pose (
       id integer primary key, session text not null, generation integer not null, until integer not null,
       live integer not null, sequence integer not null, x real, y real, z real, yaw real)`);
+    ctx.storage.sql.exec("create table if not exists motion_frame (k integer primary key, poses text not null)");
+  }
+
+  #frame() {
+    const value = this.ctx.storage.sql.exec("select poses from motion_frame where k=1").toArray()[0];
+    return value ? JSON.parse(value.poses) : {};
+  }
+
+  #save(frame) {
+    this.ctx.storage.sql.exec("insert into motion_frame values(1,?) on conflict(k) do update set poses=excluded.poses",
+      JSON.stringify(frame));
+  }
+
+  #forget(retired) {
+    if (!retired.length) return;
+    const frame = this.#frame();
+    let changed = false;
+    for (const p of retired) if (frame[p.generation]) {
+      delete frame[p.generation];
+      changed = true;
+    }
+    if (changed) this.#save(frame);
   }
 
   #allowed(owner) {
@@ -27,7 +58,7 @@ export class MovementOwner extends DurableObject {
   async install(q) {
     if (!this.#allowed(q.owner) || q.expiresAt <= Date.now()) return false;
     const { sql } = this.ctx.storage;
-    sql.exec("delete from pose where until<=?", Date.now());
+    this.#forget(sql.exec("delete from pose where until<=? returning generation", Date.now()).toArray());
     const p = sql.exec("select * from pose where id=?", q.id).toArray()[0];
     if (p && (p.generation > q.generation || p.generation === q.generation && p.session !== q.session)) return false;
     if (same(p, q)) {
@@ -35,6 +66,7 @@ export class MovementOwner extends DurableObject {
     } else {
       const m = q.motion;
       if (m && !position(m)) return false;
+      if (p) this.#forget([p]);
       sql.exec("insert or replace into pose values (?,?,?,?,?,?,?,?,?,?)", q.id, q.session, q.generation, q.expiresAt,
         q.awaiting ? 0 : 1, q.sequence, m?.x ?? null, m?.y ?? null, m?.z ?? null, m?.yaw ?? null);
     }
@@ -48,12 +80,14 @@ export class MovementOwner extends DurableObject {
     const p = sql.exec("select * from pose where id=? and until>?", q.id, Date.now()).toArray()[0];
     if (!same(p, q)) return null;
     sql.exec("update pose set live=0 where id=?", q.id);
+    latest(p, this.#frame());
     return p.x === null ? null : snapshot(p);
   }
 
   retire(q) {
-    if (this.#allowed(q.owner)) this.ctx.storage.sql.exec("delete from pose where id=? and session=? and generation=?",
-      q.id, q.session, q.generation);
+    if (this.#allowed(q.owner)) this.#forget(this.ctx.storage.sql.exec(
+      "delete from pose where id=? and session=? and generation=? returning generation",
+      q.id, q.session, q.generation).toArray());
   }
 
   extend(owner, members, until) {
@@ -75,15 +109,18 @@ export class MovementOwner extends DurableObject {
     if (!this.#allowed(owner) || !Array.isArray(moves) || moves.length > SEATS) return { ok: false, code: "batch" };
     const sql = this.ctx.storage.sql, now = Date.now();
     return this.ctx.storage.transactionSync(() => {
-      const accepted = new Map();
+      const accepted = new Map(), frame = this.#frame();
       for (const q of moves) {
         if (!q || q.owner !== owner || q.zone !== "outside" || !Number.isSafeInteger(q.id) || !Number.isSafeInteger(q.generation) ||
             typeof q.session !== "string" || !Number.isSafeInteger(q.sequence) || !position(q)) continue;
-        const p = sql.exec(`update pose set x=?,y=?,z=?,yaw=?,sequence=? where id=? and generation=? and session=?
-          and live=1 and until>? and sequence<? returning *`,
-          q.x, q.y, q.z, q.yaw, q.sequence, q.id, q.generation, q.session, now, q.sequence).toArray()[0];
-        if (p) accepted.set(p.id, this.#row(p, owner));
+        const p = sql.exec(`select sequence from pose where id=? and generation=? and session=?
+          and live=1 and until>?`, q.id, q.generation, q.session, now).toArray()[0];
+        if (!p || q.sequence <= Math.max(p.sequence, frame[q.generation]?.[0] ?? 0)) continue;
+        frame[q.generation] = [q.sequence, q.x, q.y, q.z, q.yaw];
+        accepted.set(q.id, this.#row(q, owner));
       }
+      // One durable write regardless of how many coalesced samples arrived.
+      if (accepted.size) this.#save(frame);
       return { ok: true, accepted: [...accepted.values()] };
     });
   }
@@ -96,13 +133,16 @@ export class MovementOwner extends DurableObject {
   // Seed a new delivery epoch even if a transferred player has stopped moving.
   baseline(owner) {
     if (!this.#allowed(owner)) return { ok: false, code: "disabled" };
-    const poses = this.ctx.storage.sql.exec("select * from pose where live=1 and until>? and x is not null order by id limit ?",
+    const frame = this.#frame();
+    const poses = this.ctx.storage.sql.exec("select * from pose where live=1 and until>? order by id limit ?",
       Date.now(), SEATS).toArray();
-    return { ok: true, accepted: poses.map(p => this.#row(p, owner)) };
+    const accepted = [];
+    for (const p of poses) if (latest(p, frame).x !== null) accepted.push(this.#row(p, owner));
+    return { ok: true, accepted };
   }
 
   async alarm() {
-    this.ctx.storage.sql.exec("delete from pose where until<=?", Date.now());
+    this.#forget(this.ctx.storage.sql.exec("delete from pose where until<=? returning generation", Date.now()).toArray());
     await this.#schedule();
   }
 

@@ -167,7 +167,11 @@ Use a new random transfer ID for each attempt. Keep all grant fields between tru
 With the private `MOVEMENT_OWNERS` binding, use `MovementControl.command` for admission and lifecycle requests.
 The directory serializes these changes while `input(owner, moves)` goes directly to the assigned object. Its
 batch of up to 32 validated outside inputs returns only the most recent accepted pose for each changed account.
-Sequence numbers start above zero. The current prototype persists each accepted pose to exercise cold recovery.
+Sequence numbers start above zero. One SQLite row per owner holds the latest accepted
+poses by generation. A nonempty input batch writes that row once. Stale batches write
+nothing. Lease rows still govern admission, freeze and expiry. A cold baseline overlays
+the current frame on the transfer checkpoints. Expiry, replacement and retirement remove
+the matching entries. Drain before reverting to code that only reads checkpoints.
 Measure write cost and batching before any live use. Do not forward private session fields to the page.
 
 Send `move` with the source identity, a fresh transfer ID and destination. The directory performs the table above,
