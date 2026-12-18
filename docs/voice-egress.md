@@ -1,10 +1,25 @@
 # Voice delivery experiment
 
-[Issue #1489](https://github.com/OogaBoogaX/oogaboogaland/issues/1489) explores whether a listener can save traffic on voices they explicitly silenced. The Worker module runs privately with synthetic preferences and counters. No browser, codec or production behavior changes.
+[Issue #1489](https://github.com/OogaBoogaX/oogaboogaland/issues/1489) explores whether a listener can save traffic on voices they explicitly silenced. The browser can participate on staging. The pilot is disabled by default.
 
 The separate island admission hook requires staging, `VOICE_VERIFY_ROOM=1`, #1484 island leases and the private `VOICE_RECEIVER` binding. All switches remain off by default. For active outside participants the island verifies listener and source grants before a provider pull and again before releasing its result. The island retains sole control of media. Only the current assignment keys and publication generations accompany the lookup. A failed lookup rejects the request, and an in-flight grant change sends newly allocated tracks through the existing retry queue. The island's consent checks remain authoritative across all venues and links. Passive sessions, Ooga Chat and other venues stay on the existing path. No player preferences enter this check.
 
 Run `node scripts/voice-egress-demo.mjs` for the deterministic comparison and `node --test worker/test/voice-egress.test.mjs worker/test/voice-demand.test.mjs` for the contracts. Neither command requires a network or credentials.
+
+## Explicit listener silence on staging
+
+Set `VOICE_SUPPRESS=1` only for an authorized staging trial. An active outside receiver gets
+`suppress:true` on its normal voice plan. The browser keeps the entire authorized peer list for
+microphone gating. Its existing local mute, per-speaker volume zero and all-players volume zero
+take effect immediately. The same serialized receiver queue then closes those tracks. Undoing
+silence requests every newly audible source on the next pass. A low positive level, distance,
+publisher silence, duel state or movement owner never removes a subscription. Passive receivers
+and other venues keep the default delivery policy.
+
+Use `VOICE_SUPPRESS=drain` or switch off and reconnect to restore full subscriptions. A Room
+wake reissues the plan to surviving pilot sockets even with no change of speakers. Playback still
+honors the local controls. A withdrawn subscription has no live speaking meter. Unmute may need
+an extra negotiation before speech resumes. Verify both with real devices before enabling.
 
 ## Large island receivers
 

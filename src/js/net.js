@@ -724,7 +724,7 @@
     peersHeard = msg.peers; gensHeard = Array.isArray(msg.gens) ? msg.gens : null;
     // Linked partners who only listen hold the microphone open as the Studio's audience does there.
     const ears = Number.isSafeInteger(msg.ears) && msg.ears > 0 ? msg.peers.length + msg.ears : undefined;
-    BL.voice.setPeers(msg.peers, gensHeard, state.zone === "dsb-studio" ? msg.listeners : ears);
+    BL.voice.setPeers(msg.peers, gensHeard, state.zone === "dsb-studio" ? msg.listeners : ears, msg.suppress === true);
   };
 
   const onMessage = (e) => {

@@ -10,8 +10,8 @@
 // `setMuted` changes mute state without acquiring a microphone, including while joining or only listening.
 // Who is speaking is measured here, for the roster: an analyser on the microphone and on each voice
 // received, read every SPEAK_MS while voice is on (`stats.speaking` for this page, `speaking(id)` for
-// others). A player muted for this listener alone (`muteLocal`, by stable player id) is still pulled and measured,
-// only not played. Mute and volume are saved locally under this listener's account id; old browser-wide login
+// others). Local mute stops playback immediately. On the explicit staging pilot it also releases the
+// subscription. Mute and volume are saved locally under this listener's account id; old browser-wide login
 // mutes are not imported, since they may belong to another account on a shared browser.
 // The room's lists carry each voice's publication count, so a microphone published again (its owner
 // reconnected or restarted) is pulled again rather than left on a dead track; a connection that fails or stays
@@ -136,6 +136,7 @@
   // Independent of saved per-player mutes: the panel feeds room duel events even while its tab is closed.
   stats.muteDuels = false;
   let preferenceOwner = 0;
+  let suppress = false;
   let mic = null, pubPc = null, subPc = null, desired = [], queue = Promise.resolve();
   let listenerCount = null;
   const LISTENERS_MAX = 2304;
@@ -177,6 +178,7 @@
     const me = BL.net.state.me, owner = me && validId(me.id) ? me.id : 0;
     if (owner === preferenceOwner) return;
     preferenceOwner = owner; preferences.clear(); duels.clear(); stats.muteDuels = false;
+    suppress = false;
     if (owner) try {
       stats.muteDuels = localStorage.getItem(PREF_KEY + owner + ".duels") === "true";
       const raw = localStorage.getItem(PREF_KEY + owner);
@@ -741,6 +743,7 @@
     // Retire connections before close callbacks or UI notifications can observe them.
     const oldPub = pubPc, oldSub = subPc;
     pubPc = subPc = null;
+    suppress = false;
     stats.enabled = false;
     passive = stats.passive = false;
     if (oldPub) oldPub.close();
@@ -962,13 +965,15 @@
   const setPlayersLevel = (value) => {
     const level = Math.max(0, Math.min(1, Number(value) || 0));
     if (level === stats.playersLevel) return;
+    const changedDemand = !level !== !stats.playersLevel;
     stats.playersLevel = level;
     try {
       localStorage.setItem(PLAYERS_KEY, String(level));
     } catch {
       // Storage off: the level lasts this page.
     }
-    for (const s of subs.values()) setLevel(s);
+    for (const s of subs.values()) setLevel(s, level === 0);
+    if (suppress && changedDemand && up()) schedule();
     emit();
   };
   // This visitor's hearing range, for this browser on every visit; apply its cutoff immediately.
@@ -1462,8 +1467,9 @@
   };
 
   // Whom the room wants heard, and each one's publication count (`gens`; none from an older room).
-  const setPeers = (ids, gens = null, listeners = null) => {
+  const setPeers = (ids, gens = null, listeners = null, allowSuppression = false) => {
     syncPreferences();
+    suppress = allowSuppression === true && !!preferenceOwner;
     desired = ids.slice();
     // Linked partners in Ooga Chat add to the room's own players, up to its 64 links, so the bound is the two together.
     listenerCount = Number.isSafeInteger(listeners) && listeners >= 0 && listeners <= LISTENERS_MAX ? listeners : null;
@@ -1509,6 +1515,13 @@
   // Close whom the room no longer wants heard, and anyone whose microphone was published again; pull whom it
   // newly wants; renegotiate when the SFU asks. A wanted voice the pull did not deliver fails the change, so
   // it is retried rather than left silent.
+  // Keep eligibility and microphone gating independent of delivery. A remote mute, range,
+  // silence, duel or small positive gain must never remove an otherwise eligible speaker.
+  const requested = id => {
+    if (!suppress || passive) return true;
+    const pref = preferences.get(id);
+    return stats.playersLevel > 0 && !pref?.muted && pref?.volume !== 0;
+  };
   const apply = async (token) => {
     current(token);
     if (!up()) return;
@@ -1519,7 +1532,7 @@
     const want = new Set(desired);
     const mids = [];
     for (const [id, s] of subs) {
-      if (want.has(id) && s.gen === wantedGen.get(id)) continue;
+      if (want.has(id) && s.gen === wantedGen.get(id) && requested(id)) continue;
       silence(s);
       const tx = pc.getTransceivers().find((t) => t.mid === s.mid);
       try {
@@ -1535,9 +1548,9 @@
     }
     // One offer at a time. Membership changes during negotiation queue another pass, and
     // withdrawals before a later batch must never ask the provider to allocate that track.
-    const pending = desired.filter(id => !subs.has(id));
+    const pending = desired.filter(id => !subs.has(id) && requested(id));
     for (let i = 0; i < pending.length; i += 64) {
-      const add = pending.slice(i, i + 64).filter(id => wantedGen.has(id) && !subs.has(id));
+      const add = pending.slice(i, i + 64).filter(id => wantedGen.has(id) && !subs.has(id) && requested(id));
       if (!add.length) continue;
       stats.receiveState = pc.connectionState === "connected" ? "connected" : "connecting"; emit();
       const generations = new Map(add.map(id => [id, wantedGen.get(id)]));
@@ -1559,7 +1572,7 @@
         await api("renegotiate", { sdp: pc.localDescription.sdp }, token); valid();
       }
       // Against the list as it stands now: someone who left while this pull was out is no failure, and must not cost the listener every other voice.
-      for (const id of add) if (!subs.has(id) && desired.includes(id)) throw new Error("voice pull incomplete");
+      for (const id of add) if (!subs.has(id) && desired.includes(id) && requested(id)) throw new Error("voice pull incomplete");
     }
     if (!subs.size && pc.connectionState === "new") stats.receiveState = "idle";
     if (stats.peers !== subs.size) {
@@ -1595,6 +1608,7 @@
     if (!preferenceOwner || !id || id === preferenceOwner) return;
     const previous = preferences.get(id), nextMuted = muted ?? previous?.muted ?? false, nextVolume = volume ?? previous?.volume ?? 1;
     if (nextMuted === (previous?.muted ?? false) && nextVolume === (previous?.volume ?? 1)) return;
+    const before = requested(id);
     if (!nextMuted && nextVolume === 1) preferences.delete(id);
     else {
       if (!previous && preferences.size >= PREF_MAX) return;
@@ -1602,7 +1616,8 @@
     }
     savePreferences();
     const sub = subs.get(id);
-    if (sub) { hear(sub, heard(id)); setLevel(sub); }
+    if (sub) { hear(sub, heard(id)); setLevel(sub, nextVolume === 0); }
+    if (up() && wantedGen.has(id) && before !== requested(id)) schedule();
     emit();
   };
   const muteLocal = (player, on) => setPreference(player, !!on, null);

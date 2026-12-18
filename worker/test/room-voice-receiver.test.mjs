@@ -105,6 +105,30 @@ test("contract: 199 authorized publications fit one staged receiver across wake,
   assert.equal(saved.size, 0);
 });
 
+test("rule: the outside receiver must be explicitly enabled and drain reaches a quiet peer list", () => {
+  const { room, p, q } = fixture(), sent = [];
+  q.ws = { serializeAttachment() {} };
+  room.send = (ws, msg) => { if (ws === p.ws) sent.push(msg); };
+  room.env.VOICE_SUPPRESS = "1";
+  room.updateVoice();
+  assert.equal(sent.at(-1).suppress, true);
+  room.env.VOICE_SUPPRESS = "drain";
+  room.updateVoice();
+  assert.equal(sent.length, 2);
+  assert.equal(sent.at(-1).suppress, undefined);
+  assert.deepEqual(sent[1].peers, sent[0].peers);
+  room.env.VOICE_SUPPRESS = "1";
+  for (const [environment, zone, passive] of [["production", "outside", false], ["staging", "outside", true],
+    ["staging", "emberden", false]]) {
+    room.env.ENVIRONMENT = environment;
+    p.zone = zone;
+    p.voice.passive = passive;
+    p.sent = null;
+    room.updateVoice();
+    assert.equal(sent.at(-1).suppress, undefined);
+  }
+});
+
 test("contract: outside pulls verify both sides without sharing provider data", async () => {
   const f = fixture();
   const res = await f.pull();
