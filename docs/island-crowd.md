@@ -197,7 +197,13 @@ login, identity or run grant. Every private binding is created inside this proce
 
 Each result is a version 1 offline settlement. The full check adds `network` counters and
 a `lifecycle` summary for #1490 and #1491. The owner-only result omits network counters and
-reports zero observers. `actual.bytes` measures serialized fixture inputs and
+reports zero observers. The paired sockets independently count delivered physical data
+and reply messages. Compare these counts to service meters. When a relay packs multiple
+updates, `transport.batches` and `receivedBatches` count the logical work. `transport.messages`,
+`receivedMessages` and `transport.replies` count physical envelopes for billing. Older
+single-message transports omit both new counts. The drill also verifies every retired
+motion node reports no active plan or links when that private read is available.
+`actual.bytes` measures serialized fixture inputs and
 `network.transport.bytes` counts the encoded inter-owner traffic. Private identifiers stay
 inside the harness. The clock, retries and run ID vary by run. This short exercise measures
 logical pose delivery and local recovery. It cannot establish sustained capacity, device

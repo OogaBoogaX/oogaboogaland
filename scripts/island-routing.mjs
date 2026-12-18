@@ -21,6 +21,7 @@ const motion = values.combined || values.motion ? await load(values.motion || ".
 
 const stores = new Map(), nodes = new Map(), sockets = new Set();
 const incoming = new Uint8Array(33), outgoing = new Uint8Array(33);
+const delivered = { messages: 0, replies: 0 };
 let peakLinks = 0, maxIncoming = 0, maxOutgoing = 0, loseFreeze = false;
 function context(name) {
   if (stores.has(name)) return stores.get(name);
@@ -105,6 +106,10 @@ async function connect(owners) {
       if (reply.status !== 101) return reply;
       const socket = reply.webSocket;
       socket.source = source;
+      // Count physical deliveries on both socket endpoints independently of
+      // the logical motion decoder. Multiple origins may share one message.
+      socket.peer.addEventListener("message", () => { delivered.messages++; });
+      socket.addEventListener("message", () => { delivered.replies++; });
       sockets.add(socket);
       peakLinks = Math.max(peakLinks, sockets.size);
       maxIncoming = Math.max(maxIncoming, ++incoming[owner]);
@@ -129,14 +134,25 @@ const until = async test => {
 };
 function counters() {
   const transport = { opens: 0, messages: 0, bytes: 0, replies: 0, failures: 0, baselines: 0, reconnects: 0 };
-  let receivedBatches = 0;
+  let receivedBatches = 0, receivedMessages = 0, batches = 0, measured = 0;
   for (const node of nodes.values()) {
     const stats = node.stats();
     assert.ok(stats.ok);
     for (const key of Object.keys(transport)) transport[key] += stats.transport[key];
     receivedBatches += stats.receivedBatches;
+    if (stats.receivedMessages !== undefined || stats.transport.batches !== undefined) {
+      assert.ok(Number.isSafeInteger(stats.receivedMessages) && Number.isSafeInteger(stats.transport.batches));
+      measured++;
+      receivedMessages += stats.receivedMessages;
+      batches += stats.transport.batches;
+    }
   }
-  return { transport, receivedBatches, fallbackRpc: 0 };
+  if (!measured) return { transport, receivedBatches, fallbackRpc: 0 };
+  assert.equal(measured, nodes.size);
+  assert.ok(transport.messages <= batches && batches <= 8 * transport.messages);
+  assert.ok(receivedMessages <= receivedBatches && receivedBatches <= 8 * receivedMessages);
+  transport.batches = batches;
+  return { transport, receivedBatches, receivedMessages, fallbackRpc: 0 };
 }
 
 let epoch;
@@ -239,13 +255,23 @@ async function exercise() {
   const { balancing } = await counts();
   assert.equal(balancing.repairs, 0);
   const network = relay && counters();
+  if (network) {
+    assert.equal(network.receivedMessages ?? network.receivedBatches, delivered.messages);
+    assert.equal(network.transport.replies, delivered.replies);
+  }
   assert.ok(maxIncoming <= 8 && maxOutgoing <= 8);
   let remaining = players - 1;
   for (const p of members) if (p.id !== victim.id) {
     assert.ok((await command({ ...p, op: "release" })).ok);
     assert.ok(local.occupancy(--remaining));
   }
-  if (relay) assert.ok((await relay.sync(null, owners)).ok);
+  if (relay) {
+    assert.ok((await relay.sync(null, owners)).ok);
+    if (relay.drained) for (const owner of owners) {
+      const state = await relay.drained(owner);
+      assert.deepEqual(state, { ok: true, active: false, incoming: 0, outgoing: 0 });
+    }
+  }
   const seatsLeft = (await counts()).owners.reduce((n, p) => n + p.seats, 0);
   assert.equal(seatsLeft, 0);
   assert.equal(sockets.size, 0);
