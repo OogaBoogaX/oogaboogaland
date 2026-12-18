@@ -1,6 +1,7 @@
 // Bridge a committed #1485 snapshot to #1483 and #1484 in one synchronous swap. The trusted host
 // supplies verified display, join time, voice opt-in and publication permission for the exact session.
 // Membership by itself never grants audio. The roster is one logical outside source across owners.
+import { OWNERS } from "./partition-policy.js";
 const positive = n => Number.isSafeInteger(n) && n > 0;
 
 export function outsideMembership(identity, now = Date.now) {
@@ -14,7 +15,7 @@ export function outsideMembership(identity, now = Date.now) {
     for (const group of [snapshot.members, snapshot.held]) {
       const held = group === snapshot.held;
       for (const p of group) {
-        if (!positive(p?.id) || !positive(p.owner) || p.owner > 32 || !positive(p.generation) ||
+        if (!positive(p?.id) || !positive(p.owner) || p.owner > OWNERS || !positive(p.generation) ||
             !positive(p.expiresAt) || p.expiresAt <= at || p.zone !== "outside" || p.awaiting !== false ||
             p.state !== (held ? "held" : "active") || next.has(p.id) || typeof p.session !== "string" ||
             !/^[A-Za-z0-9_-]{16,64}$/.test(p.session)) return null;

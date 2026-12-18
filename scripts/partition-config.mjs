@@ -19,6 +19,9 @@ function config(name) {
 }
 
 const island = config("island"), movement = config("movement"), motion = config("motion");
+const limit = process.env.MOVEMENT_OWNER_LIMIT ?? "48";
+if (!/^(?:3[2-9]|[45]\d|6[0-4])$/.test(limit)) throw new Error("Expected MOVEMENT_OWNER_LIMIT between 32 and 64");
+island.vars.MOVEMENT_OWNER_LIMIT = movement.vars.MOVEMENT_OWNER_LIMIT = limit;
 if (+capacity > 32) {
   for (const file of ["worker/src/venue-motion.js", "src/js/remote-crowd.js"]) {
     if (!existsSync(new URL("../" + file, import.meta.url))) throw new Error("Missing combined module " + file);

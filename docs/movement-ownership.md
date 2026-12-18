@@ -309,7 +309,7 @@ Exactly-once grabs, damage and other shared actions still need the authorities i
 
 ## Automatic density balancing
 
-With both staging switches enabled, the directory can use up to 32 owners in the same
+With both switches enabled, the directory uses a configurable pool of movement owners in the same
 outside coordinate frame. It reserves at most 1,000 seats including holds, returns and pending
 arrivals when evaluating new admissions. Each owner keeps its own hard limit of 32. Start with
 two owners. When all eligible open owners reach 28 seats, place the next arrival on an unused
@@ -318,6 +318,19 @@ remaining hard seats when no spare owners exist. These are trial limits, with no
 capacity guarantee. Disabling only `DENSITY_BALANCE` keeps existing assignments beyond owner
 two readable and renewable while draining. New placements and transfer destinations then
 use the original two owners.
+
+The combined profile sets `MOVEMENT_OWNER_LIMIT=48`. To choose a value from
+32 to 64, set this environment variable for all invocations of the renderer
+and keep it unchanged during the corresponding drain. An omitted binding on an
+older deployment retains 32 owners. The socket layer stays at 32 homes. At
+1,000 accounts, ordinary packed admission opens 36 movement owners, leaving
+12 idle slots for density splits with the combined default. Each slot creates
+an object only on use. Saturation, cooldown and telemetry can still limit
+transfers. Expansion requires the companion motion transport first.
+
+Lowering the limit stops new placements and transfers to the retired range.
+The directory keeps any existing higher owner through its final departure,
+including in-flight arrivals. Drain before downgrading the transport.
 
 The pressure helper expects measured CPU, tick lateness, ingress, egress, transfer backlog and snapshot age as
 fractions of their respective budgets. It rejects missing, stale or out-of-order samples. A gap over five seconds

@@ -1,5 +1,6 @@
 import { tessQueue } from "./tess-queue.js";
 export { tessQueue };
+export { multiplayerRuntime } from "./multiplayer-runtime.js";
 import * as pokerSuites from "./poker-suites.js";
 export {pokerSuites};
 import * as rollers from "./high-rollers.js";

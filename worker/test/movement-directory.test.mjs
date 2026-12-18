@@ -249,6 +249,7 @@ function pilot(auto = false) {
   const service = new MovementControl({}, env);
   if (auto) env.DENSITY_BALANCE = "1";
   return { service, send: q => service.command(q), drop(op) { lose = op; },
+    configure(limit) { env.MOVEMENT_OWNER_LIMIT = limit; },
     book: () => new MovementBook(ctx("outside-v1").storage),
     pilotEnabled(on) { env.MOVEMENT_PILOT = on ? "1" : "0"; },
     alarm: () => env.MOVEMENT.getByName("outside-v1").alarm(), disable() { env.DENSITY_BALANCE = "0"; } };
@@ -624,6 +625,35 @@ test("contract: real owner heartbeats trigger a safe split only after sustained 
   assert.equal((await service.baseline(3)).accepted[0].sequence, 1);
   assert.equal((await send({ op: "counts" })).balancing.moves, 1);
   assert.equal((await send({ ...first, op: "release" })).code, "stale");
+});
+
+test("contract: a full thousand-account island still splits and a reduced pool preserves existing writers", async t => {
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const { service, send, configure } = pilot(true);
+  configure("48");
+  const members = [];
+  for (let id = 1; id <= 1000; id++) {
+    const q = admit(id), a = await send(q);
+    assert.ok(a.ok);
+    if (a.owner === 1) members.push({ ...a, session: q.session });
+  }
+  const { owners, balancing } = await send({ op: "counts" });
+  assert.equal(balancing.limit, 48);
+  assert.equal(owners.filter(p => p.seats).length, 36);
+  assert.ok(owners.every(p => p.seats <= 28));
+  assert.equal((await send(admit(1001))).code, "full");
+  members[0].movable = true;
+  await service.input(1, [{ ...members[0], sequence: 1, ...final.motion }]);
+  const renew = () => send({ op: "renew", owner: 1, members, occupancy: true });
+  for (let i = 0; i < 4; i++, now += 3000) assert.equal((await renew()).moved, undefined);
+  const { moved } = await renew();
+  assert.equal(moved.owner, 37);
+  configure("32");
+  const key = { ...moved, session: members[0].session };
+  assert.deepEqual((await send({ op: "renew", owner: 37, members: [key] })).accepted, [key.id]);
+  assert.equal((await send({ op: "counts" })).owners[36].active, 1);
+  assert.equal((await send({ ...key, op: "move", destination: 36, transfer: crypto.randomUUID() })).code, "destination");
 });
 
 test("rule: co-located admissions add capacity, and switching balancing off drains without losing owners", async () => {

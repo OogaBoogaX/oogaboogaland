@@ -43,15 +43,15 @@ export class MovementDirectory extends DurableObject {
     this.#seats = new SocketSeats(storage);
     // The composed encounter service also needs its expiry alarm while draining.
     this.#effects = this.constructor.interactions?.(storage, this.#book, this.env);
-    if (this.env.DENSITY_BALANCE === "1" && this.env.MOVEMENT_OWNERS) {
-      this.#book.count = OWNERS;
-      this.#book.balance = new Balance(sql);
-    } else {
-      // Disabling automatic placement drains the old owners without forgetting active leases.
-      const high = sql.exec("select max(max(owner,coalesce(destination,0))) as n from member").one().n;
-      this.#book.count = Math.max(2, high || 0);
-      this.#book.drainAbove = 2;
-    }
+    // Configuration changes may retire an owner while it still has writers
+    // or prepared transfers. Keep serving them without placing new arrivals.
+    const auto = this.env.DENSITY_BALANCE === "1" && this.env.MOVEMENT_OWNERS;
+    const limit = this.env.MOVEMENT_OWNER_LIMIT ?? "32";
+    const target = !auto ? 2 : /^\d{2}$/.test(limit) && +limit >= 32 && +limit <= OWNERS ? +limit : 32;
+    const high = sql.exec("select max(max(owner,coalesce(destination,0))) as n from member").one().n;
+    this.#book.count = Math.max(target, high || 0);
+    this.#book.drainAbove = target;
+    if (auto) this.#book.balance = new Balance(sql, target, this.#book.count);
   }
 
   // Persist intent before asking another object to freeze or install. The alarm can reconstruct

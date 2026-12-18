@@ -1,7 +1,7 @@
 // Private placement ledger. The socket's home is stable across movement-owner changes.
 // Every socket including a spectator or a returning traveller occupies one admission seat.
 // A disappearing edge cannot pin a seat permanently. Never expose the lease key to a page.
-import { OWNERS, SEATS, SOFT, place } from "./partition-policy.js";
+import { HOMES, SEATS, SOFT, place } from "./partition-policy.js";
 import { homeName, venueName } from "./socket-home.js";
 
 const LIFE = 45000, OPEN = 15000;
@@ -39,7 +39,7 @@ export class SocketSeats {
   // obtain or extend the host lease. Peers cannot renew an absent host.
   hub(q, now) {
     const sql = this.storage.sql;
-    if (!valid(q.home) || q.home > OWNERS) return no("home");
+    if (!valid(q.home) || q.home > HOMES) return no("home");
     if (!q.id) {
       sql.exec("delete from hub_home where home=?", q.home);
       return { ok: true, id: 0 };
@@ -145,7 +145,7 @@ export class SocketSeats {
         if (q.drain || !book.balance) return no("drain");
       } else if (q.op !== "socketCounts") return no("operation");
 
-      const pool = Array.from({ length: OWNERS }, (_, i) => ({ owner: i + 1, seats: 0 }));
+      const pool = Array.from({ length: HOMES }, (_, i) => ({ owner: i + 1, seats: 0 }));
       let total = 0;
       for (const r of sql.exec("select home,count(*) as n from socket_home group by home")) {
         pool[r.home - 1].seats = r.n;

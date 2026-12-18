@@ -1,6 +1,8 @@
 // Staging placement policy (#1485). Only the directory chooses an owner. Seats include held players,
 // returning travellers and pending arrivals. These trial thresholds are for offline comparison until calibrated.
-export const SEATS = 32, OWNERS = 32;
+// Socket homes are permanent for the connection. Movement owners may split
+// independently up to the transport's two-hop limit of 8 × 8.
+export const SEATS = 32, HOMES = 32, OWNERS = 64;
 export const SOFT = 28;
 const MAX_AGE = 5000, SUSTAIN = 10000, COOL = 30000, MERGE = 180000;
 const VALID = ["cpu", "tickLate", "incoming", "outgoing", "backlog", "snapshotAge"];
