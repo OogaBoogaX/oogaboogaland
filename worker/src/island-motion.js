@@ -30,7 +30,8 @@ export function islandMotion(room) {
   const entries = new Map(), retired = new Set();
   let plan = null, refresh = false, running = null, pending = false, retry = 0, renew = 0;
   let revision = 0, backoff = 500, resyncs = 0;
-  const stats = { admissions: 0, renewals: 0, moves: 0, routed: 0, served: 0, failures: 0 };
+  const stats = { admissions: 0, renewals: 0, moves: 0, routed: 0, served: 0, failures: 0,
+    inputBatches: 0, frameWrites: 0 };
   const current = e => matches(e, room.players.get(e.id)) && !e.player.held &&
     (!peers || e.player.seat?.until > Date.now());
   const active = e => current(e) && e.lease?.state === "active" && !e.lease.awaiting && e.lease.expiresAt > Date.now();
@@ -170,6 +171,10 @@ export function islandMotion(room) {
       }
       if (updates.length) {
         const result = await bounded(streams.input(owner, plan.epoch, updates));
+        // Count the durable receipt even if the relay needs a new epoch.
+        // An RPC with no reply contributes to failures, never an inferred write.
+        if (result.inputBatches === 1) stats.inputBatches++;
+        if (result.frameWrites === 1) stats.frameWrites++;
         if (peers && result.code === "resync") { replaceGraph = true; return; }
         if (!result.ok || result.accepted !== updates.length) throw new Error("Lost pose");
         for (const [e, seq] of sent) e.sent = seq;

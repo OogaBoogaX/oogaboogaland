@@ -171,7 +171,11 @@ Sequence numbers start above zero. One SQLite row per owner holds the latest acc
 poses by generation. A nonempty input batch writes that row once. Stale batches write
 nothing. Lease rows still govern admission, freeze and expiry. A cold baseline overlays
 the current frame on the transfer checkpoints. Expiry, replacement and retirement remove
-the matching entries. Drain before reverting to code that only reads checkpoints.
+the matching entries. The private home counters `inputBatches` and `frameWrites`
+count acknowledged nonempty batches and their SQLite frame writes, even on a
+relay resync. They reset on wake and omit lost receipts, lease writes and
+cleanup. Compare them with provider totals before estimating spend.
+Drain before reverting to code that only reads checkpoints.
 Measure write cost and batching before any live use. Do not forward private session fields to the page.
 
 Send `move` with the source identity, a fresh transfer ID and destination. The directory performs the table above,

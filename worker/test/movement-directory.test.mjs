@@ -407,8 +407,11 @@ test("rule: one durable write covers a full input batch and a cold owner keeps o
   }
   const writes = () => ctx.storage.db.prepare("select total_changes() as n").get().n;
   const before = writes();
-  assert.equal(wake().input(1, moves).accepted.length, 32);
-  assert.equal(wake().input(1, moves).accepted.length, 0);
+  const full = wake().input(1, moves), stale = wake().input(1, moves);
+  assert.equal(full.accepted.length, 32);
+  assert.equal(full.frameWrites, 1);
+  assert.equal(stale.accepted.length, 0);
+  assert.equal(stale.frameWrites, 0);
   assert.equal(writes() - before, 1);
   assert.deepEqual(wake().baseline(1).accepted.map(p => p.x), moves.map(p => p.x));
   wake().retire(moves[0]);
