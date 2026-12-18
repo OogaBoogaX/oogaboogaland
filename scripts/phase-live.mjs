@@ -197,10 +197,13 @@ export function liveHost(link, input, review, warn) {
         overloadErrors: a.failures + a.repairs, ordinaryAudioRestarts: Number(devices.failed()),
         leftoverResources: Number(!rows.length && !!(a.players || b.sessions || b.tracks))
       };
-      if (holding) check(streaming && a.moving > 0 && a.moving === a.outside &&
+      // Players walk from their actual spawn under collision authority.
+      // Never count that approach as time spent in the requested layout.
+      const ready = streaming && a.players === spec.players && a.moving > 0 && a.moving === a.outside &&
         (spec.layout === "cross" || a.outside === spec.players) &&
-        (spec.radius === 14 ? a.outer > a.inner : a.inner > a.outer), "Unobserved layout");
-      return { readings, end, hazards, placement: { ...a, at: p.at, run, layout: spec.layout } };
+        (spec.radius === 14 ? a.outer > a.inner : a.inner > a.outer);
+      if (holding) check(ready, "Unobserved layout");
+      return { readings, end, hazards, placement: { ...a, at: p.at, run, ready, layout: ready ? spec.layout : null } };
     }
   };
 }

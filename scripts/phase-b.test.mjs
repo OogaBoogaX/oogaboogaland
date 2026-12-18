@@ -76,6 +76,9 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   assert.equal((await sample()).hazards.duplicateOwners, 1);
   observed.inner = 2;
   observed.outer = 14;
+  const approach = await host.window(protocol, start, now - 5, [{ opened: 16, frames: 12 }], false);
+  assert.equal(approach.placement.ready, false);
+  assert.equal(approach.placement.layout, null);
   await assert.rejects(sample(), /layout/);
   delete inventory.sessions;
   await assert.rejects(sample(), /counters/);

@@ -119,12 +119,17 @@ export async function runCase(id, file, host) {
     const hold = async () => {
       requireProof(await audio("begin", m.config) === true, "Media admission");
       await audio("rotate");
-      let until, crossed = false, returned = false;
+      const approach = Date.now() + 30000;
+      let until, crossed = false, returned = false, reached = false;
       do {
         const due = at + 2000;
-        const placement = await monitor(samples > 0);
-        if (samples > 0 && !until) until = Date.now() + duration;
-        if (samples > 0 && phase === "cross") {
+        const placement = await monitor(reached);
+        if (reached && !until) until = Date.now() + duration;
+        if (!reached) {
+          requireProof(Date.now() < approach, "Layout never reached");
+          reached = placement?.ready === true || !budget.prepaid && samples > 0;
+        }
+        if (until && phase === "cross") {
           if (placement.outside < spec.players) crossed = true;
           else if (crossed && placement.outside === spec.players) returned = true;
         }
