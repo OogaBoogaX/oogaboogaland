@@ -46,9 +46,9 @@ import {
   copyRoom, COPY_FEATURE, TRAVEL_FEATURE,
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
-import * as hunts from "./hunt-matches.js";
 import { getPlayer } from "./db.js";
 import { venueRoster } from "./venue-roster.js";
+import * as hunts from "./hunt-matches.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
@@ -1038,6 +1038,7 @@ export class Room extends DurableObject {
 
   // A pass is spent on walking in; the new occupant holds the lock with everyone else inside.
   roomZoneChanged(p, from) {
+    if (p.huntSeat) hunts.leave(this, p, false);
     const entered = this.roomOf(p.zone), left = this.roomOf(from), lock = entered >= 0 ? this.roomLocks.get(entered) : null;
     if (lock) {
       lock.passes.delete(p.id); p.roomLock = { room: entered, pin: lock.pin };
@@ -1958,7 +1959,6 @@ export class Room extends DurableObject {
       this.releaseSuite(p,"leave");this.exitRollers(p,false);
       p.pet = undefined;
       p.zone = msg.name;
-      if (p.huntSeat) hunts.leave(this, p, false);
       this.showExhibits(p);
       this.showSuites(p);this.showRollers(p);
       duel.check(this, p);
