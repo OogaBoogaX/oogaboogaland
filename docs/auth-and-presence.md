@@ -378,7 +378,9 @@ The banana pile level, donations, crates and what shots do to the world (the mir
 
 ## The loose props in step
 
-Signed-in players on the island see the same dice, abacuses and other loose pieces (`physics.js`) tumble and come to rest in the same places (`src/js/prop-sync.js`), on the room's elected host page. The server's island world does not run them.
+Signed-in players on the island see the same dice, abacuses and other loose pieces (`physics.js`) tumble and come to rest in the same places (`src/js/prop-sync.js`). In the combined staging profile, `server-props-v1` makes every page follow the server. The numbered Rooms reject player-supplied physics frames and resets. See [the staging writer](movement-ownership.md#shared-loose-pieces) for its bounds and recovery behavior.
+
+The default build still uses the elected host page.
 
 - **The host simulates.** The page the room elected runs the props as every page used to. It already sees the other players as walkers, so their pushes land there.
 - **It sends only what moves.** While a page follows, at most 15 times a second, one binary frame under its own magic word: a 10-byte header (the magic, a signature of the bodies, a FULL flag, a count) and 14 bytes for each body that is awake or whose state changed since the last frame (home, moving, at rest out of place): its index, its centre from where it rests in 1/256 m, and its turn as the smallest three of a quaternion. Props at rest cost nothing. A FULL frame lists everything out of place: on election, whenever the room's followers change (so an arriving page catches up, and the room keeps no frame), and every 3 s while anything is out.

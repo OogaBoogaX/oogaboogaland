@@ -128,11 +128,40 @@ still cause splits or diversion.
 Each active island socket home nominates one eligible hub page. The directory
 leases the incumbent for nine seconds and returns follower totals and eligible
 homes on each three-second renewal. It never receives simulation frames.
-The elected page's Room relays NPC and loose prop frames directly to subscribed
+The elected page's Room relays NPC and legacy loose prop frames directly to subscribed
 homes, retaining at most one newer frame per kind per busy link. Prop inputs
 take the reverse route. A different catalog, lost lease, replacement or wake
 invalidates the old stream. This preserves the page-hosted simulation's trust
 model and best-effort updates. It cannot certify hits or award items.
+
+### Shared loose pieces
+
+The generated combined staging profile sets `SERVER_PROPS=1`. With the
+#1487 terrain installed, a private Room named `island-props` owns all ten
+loose pieces. No browser connects to it. The NPC election is independent.
+The server runs the same fixed-step solver and binary encoder as the page.
+After a hub layout change, build and run `node scripts/prop-catalog.mjs`
+to capture the ordered boxes. Use `--check` to compare a fresh offline
+capture and the solver signature with the committed catalog.
+
+Numbered homes coalesce inputs over 35 ms. A current movement assignment
+and socket seat are required to affect a piece. A batch holds at most 32
+actions and 32 nearby walkers. The writer checks the piece, distance,
+cooldown and static clearance for a poke. It selects the force and tests
+the first ray intersection for a shot. A blow uses the reported heading
+and ordinary strength. The server ignores browser resets and physics
+frames. At most 48 nearby walkers enter each solver pass, rotating under
+contention. These are transient physical effects. Position and aim still
+originate at the page and neither proves a hit, a score or an entitlement.
+
+Each interested home renews a nine-second subscription with the hub
+report. The writer keeps one pending absolute frame per slow home. An
+arrival, failed delivery or restart gets a new baseline. A restart of
+the writer returns the pieces to their starting points. Lost impulses
+are never retried. With no further inputs the pieces return after 15
+seconds and the solver stops. Full terrain voxels and permanent cave
+masonry are available. Moving scenery and partial surfaces are omitted.
+Disable the experiment only after drain so pages agree on one writer.
 
 The live World Map registers all numbered homes on the first watch. Polls
 use the occupied list. A login in two transfer samples counts once, while

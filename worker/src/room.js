@@ -51,6 +51,7 @@ import { sfuClient, turnCredentials } from "./sfu.js";
 import { islandMotion } from "./island-motion.js";
 import { socketHome, splitIsland, venueName } from "./socket-home.js";
 import { hubRelay } from "./hub-relay.js";
+import { propWorld, propHome, PROP_ROOM } from "./prop-world.js";
 import { occupiedRooms } from "./world-homes.js";
 import { publicCommons } from "./public-commons.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
@@ -111,6 +112,7 @@ export class Room extends DurableObject {
         this.islandName = ctx.id.name;
         this.motion = islandMotion(this);
         if (env.ROOM) this.hubRelay = hubRelay(this);
+        if (env.ROOM && env.SERVER_PROPS === "1" && this.constructor.propSurface) this.serverProps = propHome(this);
       }
       if (this.islandName || venueName(ctx.id.name)) this.socketHome = socketHome(this);
     }
@@ -1355,6 +1357,7 @@ export class Room extends DurableObject {
         {id:o.id,login:o.login,display:o.display,zone:pokerSuites.zoneOf(o),body:null});
     }
     const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.catalog.enabled ? ["character-catalog-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : [])];
+    if (this.serverProps) shared.push("server-props-v1");
     // A copy offers exactly these; a check pins them, so an island feature never reaches a copy by default.
     const copied = this.copy && [...callFeatures(this.env), REACT_FEATURE, HAND_EMOJI_FEATURE, DANCE_FEATURE, ...copyRoom.cloudFeatures(this), ...shared, COPY_FEATURE];
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
@@ -1630,6 +1633,7 @@ export class Room extends DurableObject {
       p.d = ooga ? msg.d : undefined;
       if (p.duelRec) duel.pose(this, p);
       p.poseSeq = (p.poseSeq || 0) + 1;
+      this.serverProps?.walk(p);
       const seatLost = Number.isInteger(p.studioSeat) && !studioSeatAllowed(p, p.studioSeat, this.players.values());
       if (seatLost) { delete p.studioSeat; this.removeStudioSpeaker(p.id); this.studio.revision++; this.persistStudio(); this.enforceStudio(); }
       if (this.chalkEditor && this.chalkEditor.id === p.id && this.chalkRefusal(p)) this.chalkLetGo(p);
@@ -1640,6 +1644,11 @@ export class Room extends DurableObject {
       // Nothing else a pose changes is in the attachment unless it took away a Studio seat, which is saved at once.
       if (!seatLost && p.seenAt - p.savedAt < POSE_SAVE_MS) { this.saveLater(p); return; }
     } else if (msg.t === "prop") {
+      if (this.serverProps) {
+        if (takeToken(p.propInBucket || (p.propInBucket = { tokens: SHOT_BURST, at: p.seenAt }), SHOT_HZ, p.seenAt, SHOT_BURST))
+          this.serverProps.input(p, msg);
+        return;
+      }
       // A follower's own round, blow or poke at a loose prop, for the island's host alone, which simulates the props
       // (src/js/prop-sync.js); nothing says who sent it and nothing is kept.
       const host = this.players.get(this.hostId);
@@ -2553,6 +2562,7 @@ export class Room extends DurableObject {
   // capped in size and rate, and relayed unchanged to the other pages showing the island that read them. Nothing is
   // kept: the host says where everything is whenever its followers change.
   propFrame(p, data) {
+    if (this.serverProps) return;
     if (this.hubRelay && !this.hubRelay.leader(p)) return;
     if (p.id !== this.hostId || !this.npcEligible(p) || data.byteLength > PROP_FRAME_MAX) return;
     const now = Date.now();
@@ -3389,6 +3399,12 @@ export class Room extends DurableObject {
   }
 
   hubFrame(frame) { return this.hubRelay?.receive(frame) ?? false; }
+  propsFrame(token, seq, data) { return this.serverProps?.receive(token, seq, data) ?? false; }
+  propsUpdate(q) {
+    if (this.ctx.id.name !== PROP_ROOM || !splitIsland(this.env) || this.env.SERVER_PROPS !== "1" ||
+        !this.constructor.propSurface) return false;
+    return (this.pieces ??= propWorld(this, this.constructor.propSurface)).update(q);
+  }
   hubProp(input) { return this.hubRelay?.input(input) ?? false; }
 
   attachmentSession(p, data) {

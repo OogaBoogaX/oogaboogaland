@@ -8,7 +8,7 @@
 // fixed at `create`; nothing allocates a frame.
 (() => {
   "use strict";
-  const BL = window.BL;
+  const BL = globalThis.BL = globalThis.BL || {};
   const MAX_BODIES = 64, MAX_CONTACTS = 1536, MAX_ACTORS = 48;
   const STEP = 1 / 120, MAX_SUBSTEPS = 6, ITERATIONS = 10;
   const GRAVITY = -9.81, LINEAR_DAMP = 0.04, ANGULAR_DAMP = 0.12, MAX_SPEED = 30, MAX_SPIN = 40;

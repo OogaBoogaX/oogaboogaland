@@ -1,4 +1,4 @@
-// One elected island page still runs loose props and optional NPC frames.
+// One elected island page runs optional NPC frames and legacy loose props.
 // The directory coordinates elections only. Binary updates go directly to
 // subscribed socket homes and never through a legacy island or user socket.
 import { electHost, NPC_FRAME_MAX, PROP_FRAME_MAX } from "./protocol.js";
@@ -47,6 +47,7 @@ export function hubRelay(room) {
         queued = false;
         const before = version, catalog = roster();
         const players = [...room.players.values()].filter(eligible);
+        if (room.serverProps && players.some(p => p.props)) room.serverProps.renew(players);
         const id = electHost(players, room.hostId, eligible);
         const p = room.players.get(id);
         if (p && !terms.has(p)) terms.set(p, crypto.randomUUID());
@@ -105,7 +106,7 @@ export function hubRelay(room) {
         lastCrew = seq;
         room.lastNpc = data;
       } else if (kind === "props") {
-        if (data.byteLength > PROP_FRAME_MAX || seq <= lastProps) return false;
+        if (room.serverProps || data.byteLength > PROP_FRAME_MAX || seq <= lastProps) return false;
         lastProps = seq;
       } else return false;
       let n = 0;
@@ -122,6 +123,7 @@ export function hubRelay(room) {
       room.background(remote(plan.home).hubProp(input).catch(() => {}));
     },
     input({ epoch, home: from, k, a }) {
+      if (room.serverProps) return false;
       if (!leader(hostPlayer) || epoch !== plan.epoch || !hostPlayer.props ||
           !plan.homes.some(h => h.home === from && h.props)) return false;
       return room.send(hostPlayer.ws, JSON.stringify({ t: "prop", k, a }));

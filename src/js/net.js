@@ -910,6 +910,7 @@
       state.crewFollowers = Number.isSafeInteger(msg.crew) ? msg.crew : 0;
       state.hostEpoch++;
       state.props = Array.isArray(msg.features) && msg.features.includes(PROP_FEATURE);
+      state.serverProps = state.props && msg.features.includes("server-props-v1");
       state.selfId = msg.you.id;
       state.connectionToken = typeof msg.connectionToken === "string" ? msg.connectionToken : "";
       resumeKey = typeof msg.resume === "string" && msg.resume.length <= 64 ? msg.resume : "";
@@ -1280,6 +1281,7 @@
     state.hostId = 0;
     state.followers = state.crewFollowers = 0;
     state.props = false;
+    state.serverProps = false;
     // Any request for the doorway went with the socket.
     if (state.doorway) doorHeard({ t: "door", op: "lost" });
     state.roomLocks = false;

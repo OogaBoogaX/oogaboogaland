@@ -71,6 +71,11 @@ catalog fingerprint, counts of interested pages, random election term and
 deadline for up to nine seconds after a report. Only a matching catalog
 receives the host's binary NPC or prop frames. Prop inputs carry no sender
 identity to the elected page. Frames and inputs are never stored on disk.
+With the staging server physics switch, numbered Rooms instead send
+nearby positions, velocities and prop actions to a private Room without
+account names or IDs. It keeps the current props in memory and receives
+home numbers and random delivery keys for nine-second subscriptions.
+Walker contacts expire after 160 ms. No prop data goes to disk.
 
 The staging Commons relay shares the existing last 100 public lines
 with numbered island Rooms and public venues in memory. A retry or a gap
