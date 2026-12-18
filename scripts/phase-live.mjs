@@ -32,11 +32,17 @@ async function observationEnd(target, start) {
 // Count attempted ingress before dispatch, including failures. Keep
 // capacity for two stops, browser exits and both cleanup challenges.
 export function requestBudget() {
-  let calls = 0, limit = 0;
+  let calls = 0, limit = 0, remaining = 0;
   return {
-    set(n) {
-      check(!limit && valid(n) && n > calls + 256, "Bad request ceiling");
+    set(n, pulses = 0) {
+      check(!limit && valid(n) && valid(pulses) && n > calls + 256, "Bad request ceiling");
       limit = n;
+      remaining = pulses;
+    },
+    // Charge every machine before a grouped call, including lost replies.
+    pulse(n) {
+      check(valid(n) && n > 0 && n <= remaining, "Generator pulse ceiling");
+      remaining -= n;
     },
     take(final = false) {
       check(!limit || calls < limit - (final ? 0 : 256), "Private request ceiling");
@@ -110,10 +116,12 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
   const p = links(protocol), m = links(media);
   p.generator = { start: config => invoke(protocol, "generator", config), pulse: (run, machine) => {
     check(run === protocol, "Generator scope");
+    requests.pulse(1);
     return invoke(run, "pulse", { machine });
   } };
   p.generator.tick = (run, machines) => {
     check(run === protocol && valid(machines) && machines > 0 && machines <= 7, "Generator scope");
+    requests.pulse(machines);
     return invoke(run, "tick", { machines });
   };
   m.browser = { step: (run, action, config) => {
@@ -320,7 +328,7 @@ export function liveHost(link, input, review, warn) {
         !!review?.reviewer && !!profile.operator && review.reviewer !== profile.operator &&
         !!evidence.priorReceipt && !!evidence.reviewedReserve &&
         review.digest === reviewDigest(target, profile, file), "Unreviewed job or ledger");
-      link.setLimit(budget.maximum.workerRequests);
+      link.setLimit(budget.maximum.workerRequests, budget.pulses);
       const seat = await link.probe();
       check(seat.controlKey && seat.authenticatedMachines === media.plan.machines, "Unarmed pair");
       await awaitAdmission(link, profile);

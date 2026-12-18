@@ -39,7 +39,12 @@ test("regression: media and generators share startup time without extending the 
 test("rule: failed calls use credit and a full ingress lane still permits bounded cleanup", () => {
   const count = requestBudget();
   count.take();
-  count.set(258);
+  assert.throws(() => count.pulse(1), /pulse ceiling/);
+  count.set(258, 8);
+  count.pulse(7);
+  assert.throws(() => count.pulse(2), /pulse ceiling/);
+  count.pulse(1);
+  assert.throws(() => count.pulse(1), /pulse ceiling/);
   count.take();
   assert.throws(() => count.take(), /ceiling/);
   assert.throws(() => count.set(512), /ceiling/);
