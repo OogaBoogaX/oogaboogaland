@@ -93,6 +93,10 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
     check(run === protocol, "Generator scope");
     return invoke(run, "pulse", { machine });
   } };
+  p.generator.tick = (run, machines) => {
+    check(run === protocol && valid(machines) && machines > 0 && machines <= 7, "Generator scope");
+    return invoke(run, "tick", { machines });
+  };
   m.browser = { step: (run, action, config) => {
     check(run === media, "Media scope");
     return invoke(run, "audio", { action, config });
@@ -181,7 +185,8 @@ export async function awaitAdmission(link, profile) {
       }
     }
     if (status.every(s => s === "ready") && Date.now() < deadline) return;
-    await wait(750);
+    // Avoid continually waking an object on its previous grant binding.
+    await wait(Math.min(deadline - Date.now(), status.includes("absent") ? 15000 : 750));
   }
   throw new Error("Grant visibility timeout (" + status.join(", ") + ")");
 }
@@ -207,15 +212,18 @@ export function authorizeCase(series, review, spec, ledger, opens) {
     review.through <= 19 && series.rows.length === 19 && valid(opens) &&
     opens >= series.from && valid(series.until), "Series not approved");
   const runs = new Set();
-  let expected = JSON.stringify({ kind: "setup", usage: series.setup }) + "\n";
+  const policy = series.policy, extended = policy === "reviewed48";
+  check(policy === undefined || extended, "Unknown campaign policy");
+  let expected = JSON.stringify({ kind: "setup", usage: series.setup, policy }) + "\n";
   for (let i = 0; i < review.through; i++) {
     const row = series.rows[i], profile = structuredClone(row.profile);
     const { protocol: p, media: m } = profile;
     check(profile.operator === series.operator && profile.tree === series.tree &&
-      valid(row.before) && row.before < 20000000 && valid(row.peak) && row.peak < 22000000 &&
+      profile.budget.policy === policy && valid(row.before) && row.before < (extended ? 40000000 : 20000000) &&
+      valid(row.peak) && row.peak < (extended ? 44000000 : 22000000) &&
       (i === 0 || series.rows[i - 1].peak === row.before), "Campaign threshold");
     for (const { plan } of [p, m]) {
-      check(id(plan.run) && !runs.has(plan.run) && plan.opens === 0 &&
+      check((!extended || plan.limit?.micros === 48000000) && id(plan.run) && !runs.has(plan.run) && plan.opens === 0 &&
         valid(plan.startBefore) && plan.startBefore <= 45000 &&
         plan.deadline === row.spec.minutes * 60000 + 120000, "Wrong private plan");
       runs.add(plan.run);
@@ -291,6 +299,10 @@ export function liveHost(link, input, review, warn) {
     async window(run, start, requested, rows, holding) {
       check(spec && run === link.protocol && requested > start, "Unverified window");
       const [p, m] = await Promise.all([link.p.inspect(), link.m.inspect()]);
+      // Keep the unmodified remote timestamps. Allow the operator clock to
+      // reach them before closing a window, without extending its 5 s limit.
+      const lead = Math.max(p.at, m.at) - Date.now();
+      if (lead > 0 && lead <= 250) await wait(lead);
       const end = Date.now();
       const a = current(p, run, start, end), b = current(m, link.media, start, end);
       check(p.at >= requested && m.at >= requested && end - start <= 5000 &&

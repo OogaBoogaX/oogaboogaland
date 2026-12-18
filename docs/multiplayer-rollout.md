@@ -726,3 +726,15 @@ the start window. An installed secret alone cannot confirm admission.
 After a failed attempt preserve the ledger and lock, remove the grants
 and read the same private state again after expiry. No diagnostic read
 authorizes a retry or releases a reservation.
+
+Install both grants with future opening times while the private bridge
+is disconnected. Leave the controllers and guards idle during propagation.
+Open a fresh bridge and wait for the reviewed start time before verifying
+the plan. Repeated subsecond reads can keep returning the prior bindings.
+A missing grant gets a quiet interval. Never treat a delay as proof.
+
+Use the same named policy on the reviewed series, every budget and the
+single ledger. The optional `reviewed48` policy requires $48 controller
+caps and grouped generator ticks. One private tick advances up to seven
+generators in parallel and returns each response in machine order. Partial
+batches stop the run. Keep the original tick cadence and per-machine limits.

@@ -24,9 +24,10 @@ export function preflight(spec, evidence) {
 
 export async function runCase(id, file, host) {
   const { phaseCase } = await import("./phase-cases.mjs");
-  const { reserveJob, meter, prepaidMeter, limits } = await import("./phase-budget.mjs");
+  const { reserveJob, meter, prepaidMeter, campaignLimits } = await import("./phase-budget.mjs");
   const spec = phaseCase(id);
   const { protocol: p, media: m, budget, evidence } = host;
+  const limits = campaignLimits(budget.policy);
   const blockers = preflight(spec, evidence);
   requireProof(!blockers.length, blockers.join(", "));
   const run = p.plan.run, media = m.plan.run, duration = spec.minutes * 60000;
@@ -41,8 +42,9 @@ export async function runCase(id, file, host) {
   if (budget.prepaid) {
     requireProof(host.reviewed === true && typeof host.verify === "function", "Missing reserve verification");
     await host.verify(spec, file);
+    requireProof(budget.policy === undefined || typeof p.generator.tick === "function", "Missing grouped pulse");
   }
-  const job = reserveJob(file, run, budget.maximum);
+  const job = reserveJob(file, run, budget.maximum, budget.policy);
   const commands = action => pair.map(h => Promise.resolve().then(() => h.controller.command(h.plan.run, action)));
   const machines = fn => all(spec.machines, fn);
   const audio = async (action, config) => {
@@ -56,8 +58,9 @@ export async function runCase(id, file, host) {
   async function drive() {
     while (!stopping) {
       const at = Date.now();
-      rows = await machines(i => p.generator.pulse(run, i));
-      requireProof(rows.every(r => r?.run === run && !r.stopped && !r.saturated && !r.ended), "Generator lost");
+      rows = p.generator.tick ? await p.generator.tick(run, spec.machines) :
+        await machines(i => p.generator.pulse(run, i));
+      requireProof(Array.isArray(rows) && rows.length === spec.machines && rows.every((r, i) => r?.machine === i && r?.run === run && !r.stopped && !r.saturated && !r.ended), "Generator lost");
       await wait(Math.max(0, 100 - (Date.now() - at)));
     }
   }

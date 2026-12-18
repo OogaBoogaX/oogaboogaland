@@ -42,10 +42,10 @@ test("contract: only the correct private key can operate its assigned lane", asy
   const env = { ...config.vars, P_CONTROL: { getByName: () => ({
     command(run, op) { calls.push(op); return { run }; }
   }) } };
-  async function request(key, op, run = protocol) {
+  async function request(key, op, run = protocol, data) {
     const req = new Request("https://private.invalid/protocol", { method: "POST",
       headers: { authorization: "Bearer " + key, "content-type": "application/json" },
-      body: JSON.stringify({ run, op }) });
+      body: JSON.stringify({ run, op, data }) });
     return (await controls.fetch(req, env)).status;
   }
   assert.equal(await request(reader, "status"), 200);
@@ -54,6 +54,12 @@ test("contract: only the correct private key can operate its assigned lane", asy
   assert.equal(await request(reader, "start"), 404);
   assert.equal(await request(operator, "start", media), 404);
   assert.equal(await request(operator, "start"), 200);
+  const ticks = [];
+  env.GENERATORS = { pulse(run, i) { assert.equal(run, protocol); ticks.push(i); return { machine: i }; } };
+  assert.equal(await request(reader, "tick", protocol, { machines: 2 }), 404);
+  assert.equal(await request(operator, "tick", protocol, { machines: 8 }), 503);
+  assert.equal(await request(operator, "tick", protocol, { machines: 2 }), 200);
+  assert.deepEqual(ticks, [0, 1]);
   env.ENVIRONMENT = "production";
   assert.equal(await request(operator, "start"), 404);
   assert.deepEqual(calls, ["status", "start"]);
@@ -146,4 +152,13 @@ test("contract: a series review binds the ordered ledger, case expiry and permit
   assert.throws(() => get(2), /prefix/);
   rows[1].peak++;
   assert.throws(() => get(1), /approved/);
+  series.policy = "reviewed48";
+  rows[0].before = 25000000;
+  rows[0].peak = 26000000;
+  rows[0].profile.budget.policy = series.policy;
+  for (const side of ["protocol", "media"]) rows[0].profile[side].plan.limit = { micros: 48000000 };
+  review.digest = seriesDigest(series);
+  assert.throws(() => get(0), /ledger/);
+  writeFileSync(ledger, JSON.stringify({ kind: "setup", usage: {}, policy: series.policy }) + "\n");
+  assert.equal(get(0).profile.budget.policy, series.policy);
 });

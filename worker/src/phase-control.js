@@ -78,6 +78,8 @@ async function operate(env, side, run, op, data) {
   if (op === "observe" && data.run === run) return controller.observe(data);
   if (op === "generator" && side === "P" && data.plan?.run === run && data.plan.players <= 100)
     return env.GENERATORS.start(data);
+  if (op === "tick" && side === "P" && count(data.machines) && data.machines > 0 && data.machines <= 7)
+    return Promise.all(Array.from({ length: data.machines }, (_, i) => env.GENERATORS.pulse(run, i)));
   if (op === "pulse" && side === "P" && count(data.machine) && data.machine < 7)
     return env.GENERATORS.pulse(run, data.machine);
   if (op === "audio" && side === "M" && steps.has(data.action))
