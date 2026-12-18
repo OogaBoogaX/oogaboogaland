@@ -77,10 +77,6 @@ const AQUARIUM_LOCAL = new Set(["hand", "hp", "vstate", "call", "body"]);
 const AQUARIUM_MESSAGES = new Set(["gallery-lift", "back", "body", "pose", "hp", "visible", "suite", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all"]);
 
 export class Room extends DurableObject {
-  // Read before any socket attachment is restored. Only the private
-  // synthetic subclass substitutes a different embedded catalog.
-  static initialCast() { return CAST_ROWS; }
-
   constructor(ctx, env) {
     super(ctx, env);
     // A hosted chat's copy of its zone (room-copy.js), `chat:<id>`, or null for the island itself.
@@ -303,6 +299,10 @@ export class Room extends DurableObject {
     this.inspect.woke(this.players.size);
     if(this.aquarium)this.scheduleSlotPull();
   }
+
+  // Read before any socket attachment is restored. Only the private
+  // synthetic subclass substitutes a different embedded catalog.
+  static initialCast() { return CAST_ROWS; }
 
   record(ws, a) {
     if (this.env?.EQUIPMENT_ENABLED === "1") a = { ...a, equipment: equipmentRoom.saved(this, a.equipment, a.login, a.id), equipmentReady: !!a.equipment };
