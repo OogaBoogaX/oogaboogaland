@@ -150,7 +150,8 @@ storage, deployment, client flag, identity or private data stream is enabled.
 Local checks use `npm run build:worker-data` followed by
 `node --test worker/test/{motion-batches,outside-motion,motion-transport}.test.mjs`.
 They exercise an in-process stream and paired socket endpoints.
-Live connection lifecycle, device quality, billing and throughput remain open.
+The combined profile exercises the connection lifecycle locally. Device
+quality, live failure recovery, billing and deployed throughput remain open.
 
 ### Local comparison
 
@@ -300,9 +301,12 @@ npm run build
 node scripts/partition-flow.mjs --combined
 node scripts/island-routing.mjs --combined --players 1000
 node scripts/island-supervision.mjs .
-node --test scripts/island-crowd.test.mjs scripts/island-costs.test.mjs scripts/multiplayer-rollout.test.mjs worker/test/*.test.mjs
+node --test --test-concurrency=3 scripts/island-crowd.test.mjs scripts/island-costs.test.mjs scripts/multiplayer-rollout.test.mjs worker/test/*.test.mjs
 ```
 
+With the existing Worker dependencies available in the export, run
+`node scripts/partition-journey.mjs` for local workerd handoffs, session
+continuity and match isolation. See `docs/destination-ownership.md`.
 The source tree includes the staging profile renderer and the operator guide
 in `docs/multiplayer-rollout.md`. Keep the generated profiles separate from the
 default configs. Local checks provide no provider accounting, real microphone,
