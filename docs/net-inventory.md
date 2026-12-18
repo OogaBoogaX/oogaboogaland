@@ -80,3 +80,47 @@ An `HTMLAudioElement` looping `audio/campfire.wav` (from `scripts/fetch-audio.sh
 - Local possession goes through `pilot.possess` → `crew.control`, which refuses unless the Ooga is working, chilling or sleeping and built in the active roster (`crew.js` ~4734); a non-contributor needs its own body from the pool.
 - The hub has no sound gate; only `weather.js` checks `navigator.userActivation`. The pile loop and voice need an "Enable sound" control.
 - `net.js` is started by `director.js` behind `nosim` and `net=0`, as the other feeds are, so the suite stays offline.
+
+## Cross-owner motion prototype (#1486)
+
+`worker/src/motion-batches.js` and `worker/src/motion-interest.js` are isolated
+Worker modules. The island still uses its current JSON snapshots. No new connection,
+storage, deployment, client flag, identity or private data stream is enabled.
+
+- A trusted control snapshot gives an authorized destination group a unique positive
+  safe-integer epoch and at most 1,000 grants. Each actor has a positive safe-integer
+  ID and generation, owner 1–32, private session string, zone, frame, explicit suite
+  (null for public) and admission decision. Group only listeners with identical
+  access and seat filters. Intersect those grants with `seenTogether`, matching
+  frames and `pokerSuites.together` **before** assigning slots in ascending ID order.
+  A different frame needs an explicit coordinate transform before admission.
+- Close each old publisher and view, discard cached poses and rotate the epoch before
+  changing ownership, session, audience, zone, frame, suite, seat or grant. Rebuild on
+  wake or restart. Session strings stay private to the owner. The receiver can resolve
+  aliases from the approved ID and generation map alone. Authenticate both directions
+  and bind the epoch and owner out of band. Never reuse an epoch for a different map.
+- Version 1 is little endian. Its 16-byte header holds version and owner (one byte each),
+  row count (two), epoch (eight, exact integer in binary64) and serial (four, high bit
+  marks a full baseline). Each 21-byte row holds slot (two), nonnegative sequence
+  (eight, binary64), signed x/y/z millimetres (three each) and heading (signed two,
+  ±32767 for ±π). Maximum error is 0.5 mm per axis and π/65534 radians. Reject wrong
+  versions, invalid bounds, duplicate slots and stale revisions before committing rows.
+- Queue only the newest pose per slot. Flush on the caller's schedule, test 50–100 ms
+  first. The first batch and the first change after two seconds without a baseline
+  carry all available poses. On a gap request a baseline. Return cumulative
+  acknowledgements. Schedule `repairAt` even when motion stops so a lost last step
+  recovers. Three unacknowledged repairs at 250 ms intervals close the publisher on
+  the next timeout. Reauthorize with backoff on reconnect. Close idle transports.
+- Call `pick` for listener or movement changes and at the returned view's `due` tick.
+  The 30 Hz timebase expresses 15/10/5/2/1 Hz for the first 12, next 20, 40, 60
+  and remaining bodies across **all** owners. Prioritize eligible targets and active
+  table peers, slightly favor existing tiers, and preserve the Room's held chair
+  filter and distant walker reduction. Serialize the borrowed rows immediately.
+  A quiet stream has no repair or pending movement after acknowledgement and delivery.
+- Keep admission, handoff, appearance, equipment, seats, grabs, damage, rest and other
+  reliable actions on an ordered control path. No such action is carried by a
+  supersedable motion row. Unsupported versions stay on the established transport.
+
+Local checks use `npm run build:worker-data` followed by
+`node --test worker/test/motion-batches.test.mjs`. They exercise an in-process stream.
+Live connection lifecycle, device quality, billing and throughput remain open.
