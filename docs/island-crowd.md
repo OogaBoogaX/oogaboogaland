@@ -199,6 +199,17 @@ stop machines. Verify those five remaining counts independently. Return the same
 controller's private terminal result exposes only attempt count and confirmation time.
 The adapter must be dedicated and capable of cleanup after the run grant is gone.
 
+The private `CrowdCleanup` entry in `worker/src/crowd-cleanup.js` confirms the alarm's
+persisted claim with `CROWD_GUARD` before any action. The guard prevents replay and
+renewal, and cannot attest zero leases before the final expiry. Four lanes fence and
+inspect the 32 isolated `CROWD_ROOMS`. In parallel `CROWD_MACHINES` and `CROWD_MEDIA`
+must implement `fence(run)` and read-only `status(run)`. Require each service to bind
+its response to that run and permanent fence. Machine inventory supplies `machines`,
+media inventory supplies `sessions` and `tracks`. Obtain these from independent
+authoritative inventories. Local worker shutdown alone cannot verify remote deletion.
+Manual verification repeats every read without sending a shutdown. Missing providers,
+an unknown lease count or an occupied Room cannot complete the cleanup.
+
 The alarm persists its attempt before calling the adapter and retries after 1, 2, 4, 8
 and 16 seconds. A hung release gets at most three seconds, bounded by the next retry.
 Ignore late replies. After six unsuccessful attempts block further runs until verified
@@ -300,7 +311,13 @@ of two passes checks both seat books, outstanding repairs, the 32 physical Rooms
 32 motion nodes. It requires no remaining sockets, held or travelling seats, arrivals,
 releases, cleanup tasks, active peers or links. There are at most six concurrent reads,
 a four-second deadline per pass and a one-second pause. Budget for waking empty objects
-and 132 direct calls plus any forwarding. A null result blocks the transition.
+and 132 direct calls, two more for every enabled venue, plus any forwarding.
+Keep the admission and venue flags enabled throughout both passes. The receipt names
+the aquarium when admission is enabled, plus casino, sphere, studio and arcade when
+enabled. Compare it with the pre-drain inventory. For a selective drain, leave
+`MOVEMENT_HOST=partitioned`, set `DESTINATION_DRAIN` to the comma-separated Room names
+and call `venueDrain(env, runId)`. This reads just those enabled venues and returns
+zero homes. Never use that receipt for an island transition. A null result blocks the transition.
 Reconcile actual providers and operator records separately. A receipt describes two
 observations during an already fenced window and grants no right to redeploy or admit.
 No island binding is available to the generator controller. No adapter is deployed.

@@ -6,14 +6,30 @@ const roomWork = ["sockets", "connected", "held", "reserved", "pending", "joinin
 const ownership = ["active", "held", "returning", "pending", "seats"];
 const zero = (row, keys) => keys.every(k => row?.[k] === 0);
 
-async function scan(env) {
+const flags = { CASINO: "emberden-casino", SPHERE: "timechain-sphere", STUDIO: "dsb-studio", ARCADE: "arcade" };
+function enabled(env) {
+  if (env.DESTINATION_ADMISSION !== "1") return [];
+  const venues = ["emberden-aquarium"];
+  for (const flag in flags) if (env["DESTINATION_" + flag] === "1") venues.push(flags[flag]);
+  return venues;
+}
+
+async function scan(env, venues, whole) {
   const start = Date.now();
-  let next = 1, cancelled = false, timer;
+  let next = whole ? 1 : N + 1, cancelled = false, timer;
   // At most three Room and three Motion reads in flight. A stuck peer cannot start
   // the second pass or clear a previous failure after the deadline.
   async function lane() {
-    while (next <= N && !cancelled) {
+    while (next <= N + venues.length && !cancelled) {
       const home = next++;
+      if (home > N) {
+        const name = venues[home - N - 1];
+        const room = await env.ROOM.getByName(name).islandOperations();
+        if (room?.ok !== true || room.home !== 0 || room.venue !== name || room.draining !== true ||
+            !Number.isSafeInteger(room.at) || room.at < start || room.at > Date.now() ||
+            !zero(room, roomWork)) throw new Error();
+        continue;
+      }
       const [room, node] = await Promise.all([
         env.ROOM.getByName("island:" + home).islandOperations(),
         env.MOTION_CONTROL.drained(home)
@@ -24,7 +40,7 @@ async function scan(env) {
           node.incoming !== 0 || node.outgoing !== 0) throw new Error();
     }
   }
-  async function check() {
+  async function books() {
     // Read both authoritative books before probing even an apparently empty shard.
     const [seats, movement] = await Promise.all(["socketCounts", "counts"].map(op =>
       env.MOVEMENT_CONTROL.command({ op })));
@@ -36,6 +52,10 @@ async function scan(env) {
       if (seats.homes[i]?.home !== i + 1 || seats.homes[i].seats !== 0 ||
           movement.owners[i]?.owner !== i + 1 || !zero(movement.owners[i], ownership)) return false;
     }
+    return true;
+  }
+  async function check() {
+    if (whole && !await books()) return false;
     await Promise.all([lane(), lane(), lane()]);
     return !cancelled;
   }
@@ -47,14 +67,24 @@ async function scan(env) {
 
 // Run only after admissions have been fenced and generators stopped. Two independent
 // empty scans separated by a pause, never a claim that a future admission is impossible.
-export async function islandDrain(env, runId) {
-  if (env?.ENVIRONMENT !== "staging" || env.MOVEMENT_HOST !== "drain" ||
+export const islandDrain = (env, runId) => confirm(env, runId, true);
+export const venueDrain = (env, runId) => confirm(env, runId, false);
+
+async function confirm(env, runId, whole) {
+  if (env?.ENVIRONMENT !== "staging" || env.MOVEMENT_HOST !== (whole ? "drain" : "partitioned") ||
       typeof runId !== "string" || !/^[a-f0-9]{32}$/.test(runId)) return null;
+  const names = enabled(env);
+  let venues = names;
+  if (!whole) {
+    if (typeof env.DESTINATION_DRAIN !== "string" || env.DESTINATION_DRAIN.length > 160) return null;
+    venues = env.DESTINATION_DRAIN.split(",").map(name => name.trim());
+    if (venues.some(name => !names.includes(name)) || new Set(venues).size !== venues.length) return null;
+  }
   const firstMs = Date.now();
-  if (!await scan(env)) return null;
+  if (!await scan(env, venues, whole)) return null;
   await new Promise(resolve => setTimeout(resolve, 1000));
-  if (!await scan(env)) return null;
+  if (!await scan(env, venues, whole)) return null;
   const confirmedMs = Date.now();
   if (confirmedMs - firstMs < 1000 || confirmedMs - firstMs > 10000) return null;
-  return { runId, firstMs, confirmedMs, homes: N, passes: 2 };
+  return { runId, firstMs, confirmedMs, homes: whole ? N : 0, venues, passes: 2 };
 }

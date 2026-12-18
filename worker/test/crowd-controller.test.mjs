@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import "./cloudflare-host.mjs";
 import { sha256Hex } from "../src/crypto.js";
 import { meter, watchLease } from "../src/crowd-budget.js";
-import { islandDrain } from "../src/island-drain.js";
+import { islandDrain, venueDrain } from "../src/island-drain.js";
+const { CrowdCleanup } = await import("../src/crowd-cleanup.js");
 const { default: edge, CrowdController, CrowdGuard } = await import("../src/crowd-controller.js");
 
 const origin = "https://oogaboogaland-crowd-staging.wickedsmartbitcoin.workers.dev";
@@ -502,6 +503,61 @@ test("rule: provider overrun and counter reset each stop the campaign", async t 
     });
 });
 
+test("contract: guard coordinates independent cleanup after campaign loss and checks all providers again", async t => {
+  const h = host(t);
+  const calls = new Set(), run = plan.run;
+  let tracks = 1, machines = 2, leaked = true, reads = 0;
+  const env = { SITE_ORIGIN: origin, ENVIRONMENT: "crowd-staging", CROWD_GUARD: h.env.CROWD_GUARD,
+    CROWD_MACHINES: {
+      fence(id) { assert.equal(id, run); machines = 0; return this.status(id); },
+      status(id) { return { run: id, fenced: true, machines }; }
+    },
+    CROWD_MEDIA: {
+      fence() { throw new Error("provider unavailable"); },
+      status(id) { return { run: id, fenced: true, sessions: 0, tracks }; }
+    },
+    CROWD_ROOMS: { getByName(name) { return {
+      stopFixtures(id) { calls.add(name); return this.fixtureCounts(id); },
+      fixtureCounts(id) { reads++; return { run: id, fenced: true, players: 0,
+        sockets: leaked && name.endsWith(":32") ? 1 : 0 }; }
+    }; } }
+  };
+  const cleanup = h.env.CROWD_CLEANUP = new CrowdCleanup({}, env);
+  await h.post("start");
+  assert.ok(await h.reserve(ask(1)));
+  assert.equal(await cleanup.release(run), null);
+  assert.equal(calls.size, 0);
+  await h.post("stop");
+  h.loseCampaign();
+  await h.cleanup();
+  assert.equal(machines, 0);
+  assert.equal(calls.size, 32);
+  assert.ok(calls.has("fixtures:" + run + ":32"));
+  assert.equal(h.guardState().confirmedMs, null);
+  env.CROWD_MEDIA.fence = env.CROWD_MEDIA.status;
+  leaked = false;
+  assert.equal(await cleanup.release(run), null, "lease is still outstanding");
+  h.advance(10000);
+  leaked = true;
+  assert.equal(await cleanup.release(run), null, "one Room has a socket");
+  leaked = false;
+  await h.cleanup();
+  assert.equal(h.guardState().confirmedMs, null, "one track remains");
+  tracks = 0;
+  h.advance(2000);
+  await h.cleanup();
+  assert.equal(h.guardState().confirmedMs, Date.now());
+  calls.clear();
+  reads = 0;
+  const challenge = crypto.randomUUID();
+  assert.equal((await cleanup.verify(run, challenge)).challenge, challenge);
+  assert.equal(calls.size, 0);
+  assert.equal(reads, 32);
+  assert.equal(await cleanup.release("b".repeat(32)), null);
+  env.ROOM = {};
+  assert.equal(await cleanup.release(run), null);
+});
+
 test("contract: only a fenced, empty directory and two complete physical and motion scans confirm drain", async () => {
   const homes = Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: 0 }));
   const owners = homes.map(({ home }) => ({ owner: home, seats: 0, active: 0, held: 0, pending: 0, returning: 0 }));
@@ -513,6 +569,8 @@ test("contract: only a fenced, empty directory and two complete physical and mot
       { ok: true, owners, balancing: { enabled: true, repairs: 0 } } },
     ROOM: { getByName: name => ({ islandOperations() {
       reads++;
+      if (!name.startsWith("island:")) return { ...empty, ok: true, at: Date.now(),
+        home: 0, venue: name, draining: true, pending: leak };
       const home = Number(name.slice(7));
       return { ok: true, at: Date.now(), home, draining: true, ...empty, held: home === 32 ? leak : 0 };
     } }) },
@@ -533,6 +591,19 @@ test("contract: only a fenced, empty directory and two complete physical and mot
   assert.equal(result.homes, 32);
   assert.equal(result.runId, plan.run);
   assert.ok(result.confirmedMs >= result.firstMs + 1000);
+  const all = { ...env, DESTINATION_ADMISSION: "1", DESTINATION_SPHERE: "1", DESTINATION_STUDIO: "1" };
+  const some = { ...all, MOVEMENT_HOST: "partitioned", DESTINATION_DRAIN: "dsb-studio, timechain-sphere" };
+  for (const invalid of ["arcade", "dsb-studio,dsb-studio", "", "island:3"])
+    assert.equal(await venueDrain({ ...some, DESTINATION_DRAIN: invalid }, plan.run), null);
+  leak = 1;
+  assert.equal(await venueDrain(some, plan.run), null);
+  leak = 0;
+  reads = 0;
+  const [global, selective] = await Promise.all([islandDrain(all, plan.run), venueDrain(some, plan.run)]);
+  assert.equal(reads, 74);
+  assert.deepEqual(global.venues, ["emberden-aquarium", "timechain-sphere", "dsb-studio"]);
+  assert.equal(selective.homes, 0);
+  assert.deepEqual(selective.venues, ["dsb-studio", "timechain-sphere"]);
 });
 
 // Exercise the real Worker Room and protocol. The host only supplies Worker

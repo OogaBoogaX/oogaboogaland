@@ -89,6 +89,18 @@ export class CrowdGuard extends DurableObject {
     });
   }
 
+  // A persisted cleanup attempt prevents new grants or renewals. The first
+  // attempt starts at heartbeat expiry or after a terminal campaign write.
+  // Every prior lease is bounded by that heartbeat, or by the recorded last
+  // lease expiry on an early stop. Never guess how many are still active.
+  cleanupAuthority(run) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const s = await this.ctx.storage.get(WATCH);
+      if (!isolated(this.env) || this.ctx.id.name !== WATCH || !s || s.run !== run || !s.attempts) return null;
+      return { run, fenced: true, grants: 0, leases: Date.now() >= s.releaseAt ? 0 : null };
+    });
+  }
+
   cost(run, at, spent, tail) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const storage = this.ctx.storage, s = await storage.get(WATCH), now = Date.now();
