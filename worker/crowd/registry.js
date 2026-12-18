@@ -205,9 +205,12 @@ export class CrowdMediaRegistry extends DurableObject {
     if (this.#closed()) {
       this.ctx.waitUntil(this.env.CROWD_MACHINES.fence(this.#run).catch(() => {}));
     }
-    const pending = this.#sql("SELECT id FROM peer WHERE state='closing' AND attempts<8 ORDER BY attempts LIMIT 40").toArray();
+    const pending = this.#sql("SELECT id,attempts FROM peer WHERE state='closing' AND attempts<8 ORDER BY attempts LIMIT 40").toArray();
     if (!pending.length) return;
-    const retry = this.#closed() && pending.length < 40 ? 5000 : 500;
+    // A delayed provider can still report a closed browser's session at
+    // 35 seconds. Save the final two reads for a later observation. Never
+    // retire a peer by elapsed time or increase the eight-attempt budget.
+    const retry = this.#closed() && pending.length < 40 ? (pending[0].attempts >= 5 ? 30000 : 5000) : 500;
     await this.ctx.storage.setAlarm(Date.now() + retry);
     let i = 0;
     const limit = Date.now() + 1500;

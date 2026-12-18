@@ -209,7 +209,8 @@ export class CrowdGuard extends DurableObject {
       // Leave one verification pass after the longest socket seat can expire
       // (45 seconds after a final renewal on a ten-second generator lease)
       // or the registry can finish its eight provider readbacks.
-      s.until = now + ((s.protocolMachines || s.media) && s.attempts === MAX_ATTEMPTS - 2 ? 60000 : 1000 * 2 ** s.attempts);
+      const pause = s.media ? 95000 : s.protocolMachines ? 60000 : 0;
+      s.until = now + (pause && s.attempts === MAX_ATTEMPTS - 2 ? pause : 1000 * 2 ** s.attempts);
       s.attempts++;
       if (s.attempts < MAX_ATTEMPTS) await storage.setAlarm(s.until);
       await storage.put(WATCH, s);

@@ -732,5 +732,8 @@ including renewals and cleanup, still need their own allowances.
 The private Worker configurations set a 30 ms CPU limit per invocation.
 Continuous synthetic senders request 32 kbps. This encoder setting cannot
 bound all SFU egress. Include network overhead and cleanup in the independent
-review. Media and protocol guards leave a minute between their last two
-automatic passes to allow provider checks and expiring seats to finish.
+review. The protocol guard leaves a minute between its last two automatic
+passes for expiring seats. The media guard waits 95 seconds between those
+passes. For a fenced cohort below 40 pending sessions, the last two of
+eight lookup attempts use 30-second intervals. This leaves time for delayed
+provider responses before the last guard scan. Only terminal lookups count.

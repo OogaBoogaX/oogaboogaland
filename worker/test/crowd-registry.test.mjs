@@ -98,7 +98,13 @@ test("regression: after eight retries only a terminal provider GET retires an ex
   assert.equal(await h.wake().recheck(run), null);
   await p.fence(run);
   assert.equal((await h.wake().recheck(run)).checked, 0);
-  for (let i = 0; i < 8; i++) await h.wake().alarm();
+  const first = h.alarm();
+  for (let i = 0; i < 8; i++) {
+    h.advance(h.alarm() - Date.now());
+    await h.wake().alarm();
+    assert.equal(await p.status(run), null);
+  }
+  assert.equal(Date.now() - first, 85000);
   assert.equal(await h.wake().recheck("wrong"), null);
   h.active.delete("s1");
   const timeout = AbortSignal.timeout;

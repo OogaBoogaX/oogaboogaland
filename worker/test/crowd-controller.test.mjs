@@ -365,9 +365,12 @@ test("contract: a late media closure can still be verified by the last guard pas
     h.advance(delay);
     await h.cleanup();
   }
-  assert.equal(h.guardDue(), plan.opens + 75000);
+  assert.equal(h.guardDue(), plan.opens + 110000);
   h.wake();
   h.advance(60000);
+  await h.cleanup();
+  assert.equal(h.guardState().attempts, 5);
+  h.advance(35000);
   h.remaining.sessions = 0;
   await h.cleanup();
   assert.equal((await h.alerts(plan.run)).confirmedMs, Date.now());
