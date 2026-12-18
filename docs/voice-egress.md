@@ -151,3 +151,9 @@ either case. None of this code runs in a player's page.
 ## Release gates
 
 Run the independent #1482 and #669 matrices with real encoded synthetic signals before activation. Verify first intelligible audio after unmute, low-volume starts, double talk, interruptions, speaking marks, levels, per-player controls, stage and table boundaries, repeated setup and teardown, and publication replacement on weak links. Include Safari, Chrome, phones, Bluetooth, device switches and battery and thermal measurements. Preserve continuous subscriptions if restoration or speaker indicators regress. Publisher suspension, distance-based prefetch, codec changes and a new transport are outside this experiment.
+
+## Phase B browser subset
+
+The private `phase-b` scenario accepts 2, 4, 8, 16, 32, 48, 64, 80 or 100 independently leased browsers. Exactly two publish distinguishable synthetic sources. Rotate the active source every three seconds, allow the decoder to settle, then sample every receiver including the silent publisher. Include a quiet interval for unwanted audio. Missing, unexpected and wrong sources stop the drill. Renew the underlying leases separately. A deadline or a lost renewal closes peers, and the private inventory must independently confirm cleanup.
+
+Allow up to 31 minutes for the long crossing drill. The six original scenarios still require 200 receivers and their original ten-minute limit. A virtual browser verifies routing and decoded synthetic audio. Microphone quality, physical devices, human intelligibility and public zone permissions need separate evidence.

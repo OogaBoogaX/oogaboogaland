@@ -39,3 +39,38 @@ test("contract: approved linked groups share a publication barrier and stop on i
   session.stop();
   assert.deepEqual([stopped, fenced, closed], [1, 1, 200]);
 });
+
+test("rule: Phase B rotates two sources and stops on a missing subscribed signal", async t => {
+  let now = 1000, stopped = 0, missing = false;
+  t.mock.method(Date, "now", () => now);
+  const plan = { run: "b".repeat(32), players: 16, publishers: 2, machines: 3, deadline: 2000000 };
+  const config = { ...plan, environment: "crowd-staging", scenario: "phase-b",
+    controller: { command(name, op) {
+      if (op === "stop") stopped++;
+      return { plan, monitor: { samples: 1 }, mediaScenario: "phase-b" };
+    } }, inventory: { fence() {} } };
+  assert.throws(() => voiceRun({ ...config, players: 200 }));
+  const s = voiceRun(config);
+  const active = new Set();
+  assert.ok(await s.begin((machine, slot) => {
+    assert.ok(slot >= Math.floor(machine * 16 / 3) && slot < Math.floor((machine + 1) * 16 / 3));
+    return { close() {}, subscribe: () => true, rtpBytes: () => now, speak(on) {
+      if (on) active.add(slot); else active.delete(slot);
+      return true;
+    }, sample(ids) {
+      assert.deepEqual(ids, [...active].filter(n => n !== slot));
+      return { expected: ids.length, matching: missing ? 0 : ids.length, missing: missing ? ids.length : 0,
+        received: slot < 2 ? 1 : 2, wrong: 0, unexpected: 0, mutedOrAbsent: 0 };
+    } };
+  }));
+  await s.change();
+  assert.equal((await s.sample()).matching, 15);
+  now += 903000;
+  await s.change();
+  assert.ok(active.has(1));
+  assert.equal((await s.sample()).receivers, 16);
+  now += 100;
+  missing = true;
+  await assert.rejects(s.sample());
+  assert.equal(stopped, 1);
+});
