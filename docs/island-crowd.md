@@ -700,3 +700,5 @@ The private controller binds each one-use ticket to its run, machine, lease, slo
 The dedicated media deployment accepts the continuous `phase-b` profile with two publishers and a bounded receiver count. Use a different run ID and private grant from the protocol generator. Both consume the same campaign budget. A media slot is an independent synthetic identity. Its evidence does not prove that a public player's voice link follows a destination transfer.
 
 Pass `--two-homes` or `--two-owners` after the checkout path and before optional `--inspect` and `--bootstrap` flags to select the corresponding private movement entrypoint. Use a fresh namespace for each. The unconstrained pool must still follow the normal soft threshold.
+
+Chrome may count inbound RTP while delivering zero decoded samples. The private receiver keeps one muted media element per peer batch to drive the decoder, releases it on close and still requires each track's expected tone. No microphone, audible output or recording is used.

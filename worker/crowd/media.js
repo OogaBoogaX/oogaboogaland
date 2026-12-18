@@ -1,5 +1,5 @@
 // Isolated generator only. Synthetic tones exercise WebRTC without microphone,
-// playback, recording or a public signaling endpoint. The private broker must
+// audible playback, recording or a public signaling endpoint. The private broker must
 // independently enforce the lease, publisher and listener roster and run fence.
 import { syllables } from "./syllables.js";
 import { BATCH } from "./matrix.js";
@@ -17,7 +17,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
   const { run, machine } = lease;
   let { serial, until } = lease, { signal } = meter;
   const key = { run, machine, serial, slot, ...(matrix ? { until } : {}) }, wanted = listen.slice(), receivers = new Map();
-  const peers = [];
+  const peers = [], sinks = [];
   let audio, source, gain, output, track, phrase, sent = false, stopped = false, cancel;
   let rotation, prepared = false;
   const ended = new Promise(resolve => { cancel = resolve; });
@@ -32,6 +32,11 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       peer.ontrack = peer.onconnectionstatechange = peer.onicegatheringstatechange = null;
       peer.close();
     }
+    for (const sink of sinks) {
+      sink.pause();
+      sink.srcObject = null;
+    }
+    sinks.length = 0;
     track?.stop();
     phrase?.stop();
     source?.disconnect();
@@ -101,6 +106,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     return pc;
   }
   function listenFor(pc, lookup) {
+    let sink;
     pc.ontrack = event => {
       const entry = lookup(event.transceiver);
       if (!live() || !entry || entry.track || event.track.kind !== "audio") {
@@ -109,7 +115,18 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
         return;
       }
       entry.track = event.track;
-      entry.node = audio.createMediaStreamSource(new MediaStream([event.track]));
+      const stream = new MediaStream([event.track]);
+      // Chrome can count packets without decoding any samples until a
+      // media element pulls the peer's audio. One silent sink per batch,
+      // independent of the per-track frequency analysers.
+      if (!sink) {
+        sink = new Audio();
+        sinks.push(sink);
+        sink.muted = true;
+        sink.srcObject = new MediaStream([event.track]);
+        sink.play().catch(close);
+      } else sink.srcObject.addTrack(event.track);
+      entry.node = audio.createMediaStreamSource(stream);
       entry.analyser = audio.createAnalyser();
       entry.analyser.fftSize = 8192;
       entry.analyser.smoothingTimeConstant = 0;

@@ -667,6 +667,10 @@ test("contract: leased synthetic WebRTC uses no microphone, charges before negot
   const wires = [], track = () => ({ kind: "audio", readyState: "live", stop() { this.readyState = "ended"; } });
   const node = () => ({ connect(n) { return n; }, disconnect() {} });
   const browser = {
+    Audio: class {
+      async play() { assert.ok(this.srcObject && this.muted); }
+      pause() { assert.ok(this.muted); }
+    },
     MediaStream: class {},
     AudioContext: class {
       sampleRate = 48000;
@@ -921,7 +925,11 @@ function fakeMedia(t, h) {
   const track = slot => ({ kind: "audio", slot, readyState: "live", stop() { this.readyState = "ended"; },
     get muted() { return muted.has(slot); } });
   const browser = {
-    MediaStream: class { constructor([input]) { this.input = input; } },
+    Audio: class {
+      async play() { assert.ok(this.srcObject && this.muted); }
+      pause() { assert.ok(this.muted); }
+    },
+    MediaStream: class { constructor([input]) { this.input = input; } addTrack(track) { assert.ok(track); } },
     AudioContext: class {
       sampleRate = 48000;
       currentTime = 0;
