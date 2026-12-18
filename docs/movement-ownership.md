@@ -65,7 +65,15 @@ This cancels a pending reservation, or reinstalls the committed owner after an u
 an unverified destination. If the source has yet to send a pose, the move returns `no-pose` in place.
 
 The private `snapshot` operation returns an epoch and active, confirmed assignments for the #1486 relay.
-Held assignments appear separately in `held`. `outsideMembership(identity)` projects one private committed
+Held assignments appear separately in `held`. A successful `read` and a `snapshot` both include the
+directory's positive numeric `revision`. Bind each delivery plan to that revision. Reject the plan
+and refresh the snapshot when a current read fails or the revision differs. The revision advances
+atomically on membership changes, including stop intent before a remote freeze, a generation
+change, confirmation and expiry. Successive snapshots allocate separate epochs but leave the
+revision unchanged. A lease extension alone keeps the revision stable. Still enforce the original
+subscription deadline and independent voice and visibility policy checks.
+
+`outsideMembership(identity)` projects one private committed
 lookup for voice and a session-free roster view for the aggregate outside source. Feed it a trusted lookup
 by account and connection. Use a stable join time for that connection. On a newer snapshot, `replace`
 returns the IDs to notify via voice `changed`. Invalidate the roster source once per swap. Null means the

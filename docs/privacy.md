@@ -28,6 +28,10 @@ The two underwater floors share a separate room. Its player positions and voice 
 
 A room, game instance or Ooga Chat that puts an account out for sending far too many messages keeps its id, in memory only, to refuse it for a minute. The id goes at the next connection there after that minute, or when the instance sleeps, whichever is first.
 
+## Farmer Bill’s Provisions
+
+In connected mode the Worker sends Shopify the buyer IP for Storefront requests, including catalog refreshes and cart creation, and sends variant IDs and quantities for a cart. The merchant API does not forward OBL identities, game activity or browser cookies. OBL does not store orders or checkout links in D1. Demo mode makes no Shopify calls and collects no customer, address or payment information. The fictional delivery selection and receipt stay in memory.
+
 ## Movement ownership pilot
 
 The disabled [staging pilot](movement-ownership.md) has no island connection. If enabled, its private directory
@@ -38,7 +42,7 @@ An unconfirmed handoff cannot renew its 45-second lease. Release removes the acc
 expired rows, including held and returning seats. The directory stores pending repairs by account
 ID, due time and attempt count, with the operation and generation for a pending hold, travel or release.
 A completed repair or lease expiry removes that job. Disabling the pilot keeps a pending revocation
-fenced until expiry. After account rows expire, the numeric generation counter can persist alongside
+fenced until expiry. After account rows expire, the numeric generation and membership revision counters can persist alongside
 the latest per-owner pressure summary and cooldown time (up to 32 entries) and aggregate automatic
 move and overflow counts. These summaries have no account, connection or character fields.
 
@@ -47,7 +51,3 @@ in separate SQLite databases alongside the account ID, opaque session, generatio
 Release, hold and completed transfers retire the source pose. A missed cleanup leaves it frozen until lease expiry.
 Only trusted services may read the outside membership snapshot, which includes session identifiers for fencing.
 Never pass these identifiers to clients, Inspector or logs.
-
-## Farmer Bill’s Provisions
-
-In connected mode the Worker sends Shopify the buyer IP for Storefront requests, including catalog refreshes and cart creation, and sends variant IDs and quantities for a cart. The merchant API does not forward OBL identities, game activity or browser cookies. OBL does not store orders or checkout links in D1. Demo mode makes no Shopify calls and collects no customer, address or payment information. The fictional delivery selection and receipt stay in memory.

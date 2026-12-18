@@ -50,10 +50,13 @@ export class MovementDirectory extends DurableObject {
   // Persist intent before asking another object to freeze or install. The alarm can reconstruct
   // the authoritative side even when the coordinator or original caller never returns.
   async #arm(id, stop = null, generation = null) {
-    const sql = this.ctx.storage.sql;
-    sql.exec(`insert into repair values (?,?,0,?,?) on conflict(id) do update set
-      stop=excluded.stop,generation=excluded.generation where excluded.stop is not null`,
-      id, Date.now() + 1000, stop, generation);
+    this.ctx.storage.transactionSync(() => {
+      const rows = this.ctx.storage.sql.exec(`insert into repair values (?,?,0,?,?) on conflict(id) do update set
+        stop=excluded.stop,generation=excluded.generation where excluded.stop is not null and
+        (stop is not excluded.stop or generation is not excluded.generation) returning id`,
+        id, Date.now() + 1000, stop, generation);
+      if (rows.toArray().length && stop) this.#book.changed();
+    });
     await this.#schedule();
   }
 
@@ -184,7 +187,7 @@ export class MovementDirectory extends DurableObject {
     const run = async () => {
       this.#scheduled = 0;
       const now = Date.now(), sql = this.ctx.storage.sql;
-      this.#book.sweep(now);
+      this.ctx.storage.transactionSync(() => this.#book.sweep(now));
       sql.exec("delete from repair where id not in (select id from member)");
       if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS) {
         // Retain revocation fences through lease expiry, including disable/re-enable.

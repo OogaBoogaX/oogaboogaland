@@ -30,7 +30,7 @@ export class MovementBook {
     this.storage = storage;
     const sql = storage.sql;
     sql.exec("create table if not exists revision (k integer primary key, value integer not null)");
-    sql.exec("insert or ignore into revision values (1,0)");
+    sql.exec("insert or ignore into revision values (1,0),(2,1)");
     sql.exec(`create table if not exists member (
       id integer primary key, session text not null, body text not null, claim text unique not null,
       owner integer not null, generation integer not null, state text not null, until integer not null,
@@ -64,11 +64,18 @@ export class MovementBook {
   }
   next() { return this.storage.sql.exec("update revision set value=value+1 where k=1 returning value").one().value; }
 
+  // k=1 allocates unique generations and snapshot epochs. k=2 fences delivery plans
+  // across membership changes. Advance it in the same transaction as the change.
+  revision() { return this.storage.sql.exec("select value from revision where k=2").one().value; }
+  changed() {
+    this.storage.sql.exec("update revision set value=value+1 where k=2 and value<9007199254740991 returning value").one();
+  }
+
   // The alarm bounds physical retention. Every command also checks deadlines so a delayed alarm grants nothing.
   sweep(now) {
     const sql = this.storage.sql;
     sql.exec("delete from repair where id in (select id from member where until<=?)", now);
-    sql.exec("delete from member where until<=?", now);
+    if (sql.exec("delete from member where until<=? returning id", now).toArray().length) this.changed();
     sql.exec("update member set destination=null,transfer=null,ticket=null,deadline=null,ready=null where deadline<=?", now);
   }
 
@@ -97,7 +104,7 @@ export class MovementBook {
           and not exists (select 1 from repair where id=member.id and generation=member.generation and stop is not null)
           order by id`))
           (p.state === "held" ? held : members).push({ ...assignment(p), session: p.session });
-        return { ok: true, epoch: this.next(), members, held };
+        return { ok: true, epoch: this.next(), revision: this.revision(), members, held };
       }
       if (q?.op === "renew") return this.renew(q, now);
       if (!positive(q?.id) || !token(q.session)) return fail("identity");
@@ -106,23 +113,26 @@ export class MovementBook {
       if (q.op === "admit") return this.admit(q, p, now);
       if (!p || q.session !== p.session) return fail("stale");
       // Recovery is scoped to the original authenticated connection. A lost commit reply returns the same receipt.
-      if (q.op === "read") return this.read(p);
+      if (q.op === "read") return { ...this.read(p), revision: this.revision() };
       if (q.op === "commit" && p.state === "active" && p.receipt && p.receipt === q.transfer && p.prior === q.generation &&
           p.previous_owner === q.owner && p.owner === q.destination) return this.read(p);
       if (!same(p, q)) return fail("stale");
       const sql = this.storage.sql;
       if (q.op === "release") {
         sql.exec("delete from member where id=?", p.id);
+        this.changed();
         return { ok: true };
       }
       if (q.op === "resume" && p.state !== "active") {
         sql.exec("update member set state='active',prior=null,generation=?,until=? where id=?", this.next(), now + LIVE, p.id);
+        this.changed();
         return this.read(this.row(p.id));
       }
       if (p.state !== "active") return fail("inactive");
       if (q.op === "confirm") {
         if (!p.receipt || p.receipt !== q.transfer) return fail("receipt");
         sql.exec("update member set checkpoint=null where id=?", p.id);
+        if (p.checkpoint) this.changed();
         return assignment(this.row(p.id));
       }
       if (p.checkpoint) return fail("confirm-first");
@@ -130,6 +140,8 @@ export class MovementBook {
         const away = q.op === "travel";
         sql.exec(`update member set state=?,until=?,destination=null,transfer=null,ticket=null,
           deadline=null,ready=null where id=?`, away ? "returning" : "held", now + (away ? TRAVEL : HOLD), p.id);
+        sql.exec("delete from repair where id=? and generation=?", p.id, p.generation);
+        this.changed();
         return assignment(this.row(p.id));
       }
       if (q.op === "reserve") return this.reserve(q, p, now);
@@ -152,6 +164,7 @@ export class MovementBook {
       sql.exec(`update member set prior=generation,previous_owner=owner,receipt=transfer,owner=destination,generation=?,until=?,
         sequence=?,action=?,checkpoint=?,destination=null,transfer=null,ticket=null,deadline=null,ready=null
         where id=? and generation=?`, this.next(), now + LIVE, q.sequence, q.action, motion, p.id, p.generation);
+      this.changed();
       return this.read(this.row(p.id));
     });
   }
@@ -178,6 +191,7 @@ export class MovementBook {
     if (!owner) return fail("full");
     sql.exec(`insert or replace into member (id,session,body,claim,owner,generation,state,until)
       values(?,?,?,?,?,?,'active',?)`, q.id, q.session, q.body, claim, owner, this.next(), now + LIVE);
+    this.changed();
     return assignment(this.row(q.id));
   }
 
