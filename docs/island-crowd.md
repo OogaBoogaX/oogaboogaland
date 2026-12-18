@@ -400,6 +400,11 @@ A timeout on session creation is ambiguous. The
 recover an unknown session by creation label. Unknown allocations remain on
 hold even after machine shutdown. A disposable app needs independent operator
 reconciliation before retirement. Never clear the registry to pass a gate.
+After fencing and confirming browser shutdown, a private operator binding can
+call `recheck(run)` for up to 40 known handles that exhausted all eight retries.
+Each handle gets one final GET, even across concurrent calls or a cold wake.
+Only a 404 or 410 retires it. A live session with no tracks, an error or a
+missing handle still blocks cleanup. Recheck returns aggregate counts only.
 Only synthetic slot numbers, lease metadata and provider handles are retained
 for cleanup. No audio, SDP, real account or payment data enters the registry.
 The run stores at most 6,400 outstanding rows, with at most 1,600 renewed

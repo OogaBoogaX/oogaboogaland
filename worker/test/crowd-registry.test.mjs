@@ -89,12 +89,34 @@ test("contract: isolated SFU ownership survives wake, atomically renews the enti
   assert.equal(await p.arm({ ...key(0), until: 31000 }), false);
 });
 
+test("regression: after eight retries only a terminal provider GET retires an exhausted fenced handle", async t => {
+  const h = local(t), p = h.provider;
+  for (let i = 0; i < 2; i++) {
+    assert.ok(await p.arm(key(i)));
+    assert.ok(await p.client.newSession(key(i)));
+  }
+  assert.equal(await h.wake().recheck(run), null);
+  await p.fence(run);
+  assert.equal((await h.wake().recheck(run)).checked, 0);
+  for (let i = 0; i < 8; i++) await h.wake().alarm();
+  assert.equal(await h.wake().recheck("wrong"), null);
+  h.active.delete("s1");
+  const owner = h.wake();
+  const reports = await Promise.all([owner.recheck(run), owner.recheck(run)]);
+  assert.equal(reports[0].checked + reports[1].checked, 2);
+  assert.equal(reports[0].gone + reports[1].gone, 1);
+  assert.equal(reports[0].present + reports[1].present, 1);
+  assert.equal((await h.wake().recheck(run)).checked, 0);
+  assert.equal(await p.status(run), null);
+});
+
 test("rule: an allocation with no session response blocks zero cleanup even after a cold wake", async t => {
   const h = local(t), p = h.provider;
   assert.ok(await p.arm(key(0)));
   h.lose();
   await assert.rejects(p.client.newSession(key(0)), /ambiguous/);
   assert.equal(await p.fence(run), null);
+  assert.equal((await h.wake().recheck(run)).unknown, 1);
   await h.wake().alarm();
   assert.equal(await p.status(run), null);
 });

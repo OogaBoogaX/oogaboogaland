@@ -166,6 +166,33 @@ export class CrowdMediaRegistry extends DurableObject {
     return { run, fenced: true, sessions: 0, tracks: 0 };
   }
 
+  // One final GET per exhausted handle after the machines are down. A missing
+  // response, a live peer (even with zero tracks) or an unknown open stays dirty.
+  async recheck(run) {
+    if (run !== this.#run || !this.#closed()) return null;
+    const pending = this.#sql("SELECT id FROM peer WHERE state='closing' AND attempts=8 AND id IS NOT NULL LIMIT 40").toArray();
+    const report = { checked: 0, gone: 0, present: 0, failed: 0 };
+    let i = 0;
+    const lane = async () => {
+      while (i < pending.length) {
+        const id = pending[i++].id;
+        if (!this.#sql("UPDATE peer SET attempts=9 WHERE id=? AND attempts=8 RETURNING id", id).toArray().length) continue;
+        report.checked++;
+        try {
+          await this.#client.getSession(id);
+          report.present++;
+        } catch (e) {
+          if (!sessionGone(e)) { report.failed++; continue; }
+          this.#sql("DELETE FROM peer WHERE id=? AND attempts=9", id);
+          report.gone++;
+        }
+      }
+    };
+    await Promise.all([lane(), lane(), lane(), lane()]);
+    const rows = this.#sql("SELECT count(*) AS remaining, coalesce(sum(id IS NULL),0) AS unknown FROM peer").one();
+    return { ...report, ...rows };
+  }
+
   async alarm() {
     if (!this.#closed() && this.#sql("SELECT 1 FROM peer WHERE deadline<=? AND state!='closing' LIMIT 1",
       Date.now()).toArray().length) await this.fence(this.#run);
