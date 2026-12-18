@@ -133,6 +133,15 @@ score changes reach occupied homes and the public floors. A score notification
 stays pending if a Room RPC fails. Private review receipts and active wardrobe
 saves target the current physical Room. A wardrobe-only visit reserves no socket.
 
+The composed staging profile sets `SITE_COMMONS=1` to keep one public chat
+ring across numbered homes and ordinary venues. The original Commons
+authority accepts public text, deduplicates client retries and batches
+lines for occupied Rooms. A Room catches up from the last 100 lines on
+first use or a delivery gap. Private suites and hosted copies keep their
+existing boundaries. A full ring or a prolonged outage can lose lines.
+This replaces the outside pilot's direct chat delivery only. Reactions,
+combat and movement do not depend on the Commons writer.
+
 ## Admission and liveness
 
 * `admit` takes the verified `id`, `session`, `body`, `zone` and `replace` (zero for a new arrival, exact prior generation

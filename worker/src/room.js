@@ -52,6 +52,7 @@ import { islandMotion } from "./island-motion.js";
 import { socketHome, splitIsland, venueName } from "./socket-home.js";
 import { hubRelay } from "./hub-relay.js";
 import { occupiedRooms } from "./world-homes.js";
+import { publicCommons } from "./public-commons.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
 import { sweepRepositories } from "./character-repos.js";
@@ -103,6 +104,8 @@ export class Room extends DurableObject {
     // Each player socket to its record, so a message finds its sender without reading the socket's attachment. Rebuilt
     // from the sockets on every wake, as `players` is; a record leaves both together (`drop`).
     this.sockets = new Map();
+    if (!this.copy && env?.SITE_COMMONS === "1" && env.ROOM && splitIsland(env))
+      this.publicChat = publicCommons(this);
     if (!this.copy && env?.MOVEMENT_CONTROL && env.MOTION_CONTROL && ctx.id?.name !== "island" && splitIsland(env)) {
       if (/^island:([1-9]|[12][0-9]|3[0-2])$/.test(ctx.id.name)) {
         this.islandName = ctx.id.name;
@@ -317,6 +320,7 @@ export class Room extends DurableObject {
       else this.socketHome.changed(p);
     }
     if (this.hubRelay && this.players.size) this.hubRelay.changed();
+    if (this.publicChat && !this.publicChat.central && this.players.size) this.background(this.publicChat.seed(true));
     if(this.aquarium)this.scheduleSlotPull();
   }
 
@@ -371,7 +375,7 @@ export class Room extends DurableObject {
       if (!this.players.has(account) && !commonsRoom.has(this, account) && bucket.tokens + (now - bucket.at) * CHAT_HZ / 1000 >= CHAT_BURST) this.chatBuckets.delete(account);
     }
     let bucket = this.chatBuckets.get(id);
-    if (!bucket && this.chatBuckets.size < CHAT_BUCKET_KEEP) {
+    if (!bucket && this.chatBuckets.size < (this.publicChat?.central ? 1000 + CHAT_BUCKET_KEEP : CHAT_BUCKET_KEEP)) {
       bucket = { tokens: CHAT_BURST, at: now };
       this.chatBuckets.set(id, bucket);
     }
@@ -450,6 +454,11 @@ export class Room extends DurableObject {
       if (p.ws !== except && (!source || pokerSuites.together(source, p))) this.send(p.ws, text);
     }
     if (source) return;
+    if (msg.t === "chat" && this.publicChat?.central) {
+      commonsRoom.relay(this, msg);
+      this.publicChat.changed();
+      return;
+    }
     // The Commons and Online Oogas for Ooga Chat's contributors, without positions (room-commons.js).
     commonsRoom.relay(this, msg);
     if (msg.t === "chat" && !this.copy && !this.aquarium && this.env?.ROOM) {
@@ -1210,6 +1219,7 @@ export class Room extends DurableObject {
     const who = playerFromHeaders(request.headers);
     if (!who || !ownedBody(cast, who.login, who.contributor, who.id)) return new Response("Contributors with an Ooga only", { status: 403 });
     if (this.socketHome && !await this.socketHome.verify(who, request.headers)) return new Response("Admission expired", { status: 503 });
+    if (this.publicChat && !this.publicChat.central) await this.publicChat.seed();
     if (this.env.EQUIPMENT_ENABLED === "1") {
       const session = request.headers.get("x-player-equipment-session");
       if (!/^[a-f0-9]{64}$/.test(session || "")) return new Response("Session required", { status: 403 });
@@ -2139,14 +2149,18 @@ export class Room extends DurableObject {
   // The island owns the public ring, its retry ids and rate buckets. An
   // aquarium wake or new arrival catches up before the ordinary welcome.
   commonsSnapshot() { return { lines: this.chat.list(), links: storedLinks(this.links) }; }
+  publicHistory() { return this.publicChat?.central ? this.chat.list() : []; }
+  commonsLines(prior, lines) { return this.publicChat?.receive(prior, lines); }
 
   async refreshCommons() {
     const revision = ++this.linkRead;
     const snapshot = await this.env.ROOM.getByName("island").commonsSnapshot();
     const { lines, links } = snapshot;
     snapshot[Symbol.dispose]?.();
-    this.chat = chatLog();
-    for (const line of lines) this.chat.push(line);
+    if (!this.publicChat) {
+      this.chat = chatLog();
+      for (const line of lines) this.chat.push(line);
+    }
     if (revision !== this.linkRead) return;
     this.links = restoreLinks(links);
     this.enforceStudio();
@@ -2159,7 +2173,7 @@ export class Room extends DurableObject {
   }
 
   publicLine(message) {
-    for (const p of this.players.values()) if (this.inCommons(p)) this.send(p.ws, message);
+    for (const p of this.players.values()) if (!p.suiteEntry && this.inCommons(p)) this.send(p.ws, message);
   }
 
   retryLine(key, fingerprint, clientId) {
@@ -2218,6 +2232,11 @@ export class Room extends DurableObject {
     if(p.suite!==audience){
       this.send(p.ws,{t:"chat-rejected",clientId,reason:"conflict"});
       return;
+    }
+    if (this.publicChat && !this.publicChat.central && this.inCommons(p)) {
+      if (p.suiteEntry || p.held || p.travel || !(p.seat?.until > Date.now()))
+        return this.send(p.ws, { t: "chat-rejected", clientId, reason: "conflict" });
+      return this.publicChat.say(p, text, clientId, key, fingerprint);
     }
     if (key && this.chatAccepted.has(key)) {
       this.send(p.ws, this.retryLine(key, fingerprint, clientId));

@@ -71,3 +71,8 @@ catalog fingerprint, counts of interested pages, random election term and
 deadline for up to nine seconds after a report. Only a matching catalog
 receives the host's binary NPC or prop frames. Prop inputs carry no sender
 identity to the elected page. Frames and inputs are never stored on disk.
+
+The staging Commons relay shares the existing last 100 public lines
+with numbered island Rooms and public venues in memory. A retry or a gap
+uses the same ring. Private suites, hosted chat copies and sealed messages
+do not enter the public ring. No new chat history goes to disk.
