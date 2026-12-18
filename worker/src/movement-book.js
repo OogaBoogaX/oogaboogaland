@@ -83,10 +83,10 @@ export class MovementBook {
       this.sweep(now);
       if (q?.op === "counts") return { ok: true, owners: this.pool() };
       if (q?.op === "snapshot") {
-        const members = [];
-        for (const p of this.storage.sql.exec("select * from member where state='active' and checkpoint is null order by id"))
-          members.push({ ...assignment(p), session: p.session });
-        return { ok: true, epoch: this.next(), members };
+        const members = [], held = [];
+        for (const p of this.storage.sql.exec("select * from member where state in ('active','held') and checkpoint is null order by id"))
+          (p.state === "held" ? held : members).push({ ...assignment(p), session: p.session });
+        return { ok: true, epoch: this.next(), members, held };
       }
       if (q?.op === "renew") return this.renew(q, now);
       if (!positive(q?.id) || !token(q.session)) return fail("identity");

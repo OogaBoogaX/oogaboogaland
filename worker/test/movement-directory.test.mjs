@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readJsonc } from "./cloudflare-host.mjs";
 import { MovementBook } from "../src/movement-book.js";
+import { outsideMembership } from "../src/outside-membership.js";
 const { DatabaseSync } = await import("node:sqlite");
 const { default: worker, MovementControl, MovementDirectory, MovementOwner } = await import("../src/movement-directory.js");
 
@@ -255,4 +256,28 @@ test("rule: uncertain source or destination RPC blocks both writers until recove
     assert.equal((await service.input(current.owner, [next])).accepted.length, 1);
     assert.equal((await send({ op: "counts" })).owners.reduce((n, p) => n + p.seats, 0), 1);
   }
+});
+
+test("contract: outside roster and voice follow one epoch while a hold retains only the public row", async () => {
+  const { send } = pilot();
+  let now = Date.now(), optIn = false;
+  const view = outsideMembership((id, session) => session === admit(id).session &&
+    { display: "fixture", since: 1, eligible: optIn, canPublish: true }, () => now);
+  const member = move(await send(admit(1)));
+  const first = await send({ op: "snapshot" });
+  assert.deepEqual(view.replace(first), [1]);
+  assert.equal(view.committed(1).canPublish, false);
+  optIn = true;
+  assert.deepEqual(view.replace(await send({ op: "snapshot" })), [1]);
+  assert.equal(view.committed(1).eligible, true);
+  const hold = await send({ ...member, op: "hold" });
+  const held = await send({ op: "snapshot" });
+  assert.equal(held.members.length, 0);
+  assert.deepEqual(view.replace(held), [1]);
+  assert.equal(view.replace(first), null);
+  assert.equal(view.committed(1), null);
+  assert.deepEqual(view.rosterView().rows, [{ id: 1, display: "fixture", zone: "outside", since: 1, held: true }]);
+  assert.equal(view.replace({ ...held, epoch: held.epoch + 1, held: [{ ...held.held[0], zone: "private" }] }), null);
+  now = hold.expiresAt;
+  assert.deepEqual(view.rosterView().rows, []);
 });
