@@ -233,6 +233,14 @@ test("rule: unfinished repairs, shadow writes and late recovery demand reversion
 });
 
 test("rule: dense canaries require a complete bounded outside view and stale connection drill per layout", () => {
+  const expanded = canary();
+  for (const row of expanded[4].accounting.rows)
+    Object.assign(row.network.lifecycle, { owners: 48, observers: 48, restoredObservers: 47 });
+  assert.equal(assess(expanded).decision, "advance");
+  for (const limit of [32, 47, 65]) {
+    expanded[4].movementOwnerLimit = limit;
+    assert.equal(assess(expanded).decision, "hold");
+  }
   for (const key of ["owners", "outside", "minOthers", "observers", "restoredObservers", "resumes",
     "replacements", "staleRejected", "repaired", "peakLinks", "maxIncoming", "maxOutgoing"]) {
     const chain = canary();

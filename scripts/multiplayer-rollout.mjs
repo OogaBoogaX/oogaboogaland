@@ -45,7 +45,7 @@ export const template = gate => {
   return {
     version: 3, gate, accounting: null, environment: null, previousReview: null, startedAt: null, finishedAt: null, seed: null,
     clientBuild: null, workerBuild: null, regions: [], topology: null, ownerCap: gate === 2 ? 32 : null,
-    destinationCapacity: 32, drainVenues: null, updateStrategy: null, rollbackOwner: null, stopConditions: null, flags: fields(SWITCHES, blank),
+    movementOwnerLimit: 48, destinationCapacity: 32, drainVenues: null, updateStrategy: null, rollbackOwner: null, stopConditions: null, flags: fields(SWITCHES, blank),
     approvals: fields(approvals(gate), () => ({ at: null, ref: null })),
     // Candidate thresholds from #1491. Blank local limits require a pre-run decision.
     limits: { tickLateMs: 50, mirrorMs: 400, joinMs: 2000, linkResetMs: 30000, voiceResetMs: 90000,
@@ -109,7 +109,7 @@ function checkLifecycle(row, c, r, path, require, breach) {
     require(false, path + "counters");
     return;
   }
-  require(l.owners >= (dense ? 10 : 2) && l.owners <= 32 && l.outside >= l.owners
+  require(l.owners >= (dense ? 10 : 2) && l.owners <= r.movementOwnerLimit && l.outside >= l.owners
     && l.outside <= c?.actual?.signedIn && l.outside <= l.owners * Math.min(32, r.ownerCap)
     && l.observers === l.owners && l.minOthers === l.outside - 1, path + "coverage");
   const degree = Math.min(l.owners - 1, 8);
@@ -510,6 +510,8 @@ export const assess = (records, now = Date.now()) => {
     require(count(r.seed) && r.seed <= 0xffffffff, path + "seed");
     require(Array.isArray(r.regions) && r.regions.length && r.regions.every(label), path + "regions");
     require(count(r.ownerCap) && r.ownerCap > 0 && (i !== 2 || r.ownerCap === 32), path + "ownerCap");
+    require(count(r.movementOwnerLimit) && r.movementOwnerLimit >= 32 && r.movementOwnerLimit <= 64,
+      path + "movementOwnerLimit");
     for (const k of SWITCHES) require(["off", "current", "shadow", "canary"].includes(r.flags?.[k]), path + "flags." + k);
     for (const k of approvals(i)) {
       const approval = r.approvals?.[k];

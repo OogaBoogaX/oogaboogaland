@@ -37,15 +37,78 @@ run from that source directory. Extra drills use the same tree.
 | `node scripts/partition-journey.mjs 200` | Actual local WebSockets, first density moves, complete observer sets, rejected teleport, lost final pose and cleanup. Optional 500 and 1000 sizes grow from 200. |
 | `node scripts/island-supervision.mjs .` | Local budget trip, automatic drain and cleanup. The release decision stays on hold. |
 
-The current policy has 32 owners with 32 seats each and a 1,000-account
-ceiling. At 28 seats per owner the normal placement threshold is already
-reached across 896 seats. A burst directly to 1,000 can leave zero eligible
-targets for a balancing transfer. Test transfers while there is headroom,
-and record saturation separately. A roster of N people costs at least N
+The combined profile defaults to 48 movement owners and accepts 32 through
+64. Each has 32 seats. There are still 32 socket homes and a 1,000-account
+ceiling. At 28 seats per owner a 32-owner configuration reaches its normal
+placement threshold at 896. Leave spare owners for transfers and record
+saturation separately. A roster of N people costs at least N
 identities per fresh observer. N simultaneous microphones audible to all
 others still require N × (N − 1) delivered audio streams in this SFU model.
 
+### Release profiles
+
+The manual Cloudflare workflows consume a reviewed repository variable
+`MULTIPLAYER_STAGING_PROFILE` or `MULTIPLAYER_PRODUCTION_PROFILE`. An unset
+variable leaves the original workflow unchanged. The catalog workflow uses
+the approved baseline and its prepared bucket bindings. The profile changes
+only game switches, the roster migration and private service wiring. Keep
+the variable set on all later releases once the migration has landed.
+Do not run the single-Worker package deploy scripts on an active split site.
+
+| Profile example | Expected result |
+|---|---|
+| `{"mode":"roster"}` | Current island and aquarium with cross-room public presence, messaging and eligible voice. No private placement services. |
+| `{"mode":"partitioned","owners":48}` | Install placement, then motion, then the island with all public routes. Destination capacity stays 32. |
+| `{"mode":"partitioned","owners":48,"capacity":200,"suppress":true}` | Use only after the lower gate. Larger public rooms and the optional explicit silence optimization. |
+| `{"mode":"partitioned","owners":48,"capacity":200,"drainVenues":["arcade"]}` | Keep the Arcade route for returns while blocking entry. |
+| `{"mode":"drain","owners":48,"capacity":200}` | Retain private services. Stop new admissions and new voice handoffs. Preserve existing routes while they empty. |
+| `{"mode":"legacy"}` | After verified drain, disable the split while retaining v7 and its binding. |
+
+Use the same owner count, capacity and enabled venues when draining.
+The optional `venues` list selects among `casino`, `arcade`, `studio` and
+`sphere`. The aquarium retains its original presence boundary. Never shrink
+the pool or withdraw a route with live, held or returning accounts. To turn
+off the handoff optimization alone set `transfer` to false. To return to
+local voice set `voice` to false with suppression and transfer off.
+The alternate voice provider, synthetic campaign and separate Hunt pilot
+remain outside the production profile.
+
+Run these checks from a combined tree. The production rehearsal uses
+temporary local bindings, synthetic sessions and disabled outbound traffic.
+
+```sh
+node --test scripts/multiplayer-release.test.mjs scripts/multiplayer-rollout.test.mjs
+node scripts/partition-journey.mjs --production-profile
+node scripts/partition-journey.mjs --production-profile 200
+MULTIPLAYER_PROFILE='{"mode":"partitioned","owners":48}' node scripts/multiplayer-release.mjs staging island
+```
+
 ### Staging handoff
+
+For an unmerged rehearsal use the manual staging workflow at
+`codex/1491-rollout` with `multiplayer_tree` set to the exact `tree` from
+the reviewed `heads.json`. The runner combines the eleven remote refs
+on the current `rock` and refuses a different tree or conflict before
+building. It changes only its ephemeral checkout. Leave `sha` out of the
+staging variable for this rehearsal. The preview is incompatible with an
+active character catalog handoff. For a catalog release use a reviewed
+combined Git commit through the existing catalog workflow instead.
+Production has no unmerged preview path.
+
+For every production profile include `sha` with the full approved commit
+of the release checkout (the baseline when using the catalog workflow).
+Only the manual production workflow on `rock` may prepare it. Confirm
+the decision in #1480 before setting the profile. The renderer uses the
+target environment throughout and sets `MULTIPLAYER_RELEASE=partitioned-v1`
+only on the opted-in production game services. No production activation
+or provider permissions follow from a local pass.
+
+The three Worker publishes are sequential. Inspect the previous private
+versions and keep them compatible with the running island. A failure before
+island publication can leave a private service updated. Restore that service
+to its recorded compatible revision or resume the same reviewed release.
+The drain profile only updates the island. Verify zero seats, sessions,
+pending repairs and private links before switching to legacy.
 
 Use `node scripts/partition-config.mjs island partitioned` and the corresponding
 `movement` and `motion` commands to **inspect** the three service definitions.
@@ -169,7 +232,8 @@ It cannot supply a cleanup receipt or populate staged network measurements. Insp
 latency or prove a monthly rate, device performance, voice behavior or an admission limit.
 
 For combined placement and transport canaries in gates 4 and 5, include a separate
-10–32 owner drill in each layout's approved window. Supply `network.lifecycle` in the
+10–64 owner drill within the configured `movementOwnerLimit` in each layout's
+approved window. Supply `network.lifecycle` in the
 matching cost report. When included earlier the same checks apply from two owners.
 Capture the window from fresh link establishment through teardown.
 
