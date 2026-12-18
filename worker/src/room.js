@@ -366,9 +366,14 @@ export class Room extends DurableObject {
   }
 
   attachment(p) {
+    const data = this.playerAttachment(p);
+    this.attachmentSession?.(p, data);
+    this.attachmentReceiver?.(p, data);
+    return data;
+  }
+
+  playerAttachment(p) {
     const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null } : {};
-    // Late fields override the live voice map and peer signature. Neither fits a busy socket.
-    if (this.wideReceiver() || p.voice?.wide) wideAttachment(this, p, equipment);
     return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
   }
 
@@ -2708,6 +2713,11 @@ export class Room extends DurableObject {
   }
 
   wideReceiver() { return this.env?.ENVIRONMENT === "staging" && this.env.VOICE_WIDE === "1"; }
+
+  attachmentReceiver(p, data) {
+    // Neither the complete live MID map nor the peer signature fits a busy socket.
+    if (this.wideReceiver() || p.voice?.wide) wideAttachment(this, p, data);
+  }
 
   receiverChanged(p) {
     if (p.voice.wide) p.voice.wideRevision = (p.voice.wideRevision || 0) + 1;
