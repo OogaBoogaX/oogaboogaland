@@ -43,7 +43,7 @@ export function receivePlan(eligible, subscriptions, preferences, suppress = fal
 // Read preferences and the rollback switch anew after every await. The signalling hook answers an
 // offer or maps a confirmed MID, never enables playback. Playback must still obey local controls.
 // Failed or stale operations return control to the host for bounded backoff, never loop on provider errors.
-export function voiceDelivery(authority, { preferences, suppress, signal }) {
+export function voiceDelivery(authority, { preferences, suppress, signal, mapped }) {
   let running = false;
   return async function sync(key) {
     if (running) return { status: "busy" };
@@ -52,11 +52,17 @@ export function voiceDelivery(authority, { preferences, suppress, signal }) {
     const result = status => ({ status, pulls, closes, answers });
     try {
       for (;;) {
-        const state = authority.delivery(key);
+        const state = await authority.delivery(key);
         if (!state) return result("stale");
         if (state.pending) return result("busy");
         if (state.closing) return result("cleanup");
         const plan = receivePlan(state.eligible, state.subscriptions, preferences(), suppress());
+        if (mapped) {
+          // A remote pull can succeed even when its reply is lost. Rebuild only unmapped slots.
+          const active = publications(state.subscriptions);
+          for (const [id, gen] of mapped) if (active.get(id)?.gen !== gen) mapped.delete(id);
+          for (const id of plan.keep) if (mapped.get(id) !== active.get(id).gen) plan.close.push(id);
+        }
         const summary = { eligible: plan.eligible, demand: plan.demand, withheld: plan.withheld,
           allEligibleExceedLimit: plan.allEligibleExceedLimit };
         // A stale grant or generation closes before any replacement. Never partially populate an
@@ -69,6 +75,7 @@ export function voiceDelivery(authority, { preferences, suppress, signal }) {
           const id = plan.close[0], row = state.subscriptions.find(s => s.id === id);
           closes++;
           if (!await authority.drop(key, id, row.gen)) return result("retry");
+          mapped?.delete(id);
           continue;
         }
         const id = plan.pull[0], row = state.eligible.find(s => s.id === id);
@@ -90,6 +97,7 @@ export function voiceDelivery(authority, { preferences, suppress, signal }) {
           answers++;
           if (!await authority.answer(key, track.offer.ticket, sdp)) return result("retry");
         }
+        mapped?.set(id, row.gen);
       }
     } catch {
       // Never copy provider errors, assignment keys, SDP or per-listener preferences to reports.
