@@ -182,10 +182,14 @@ function canary() {
   const chain = records(4), r = chain[4];
   r.flags.transport = r.flags.placement = "canary";
   r.limits.placementMs = 1000;
+  r.limits.repairMs = 1200;
   for (const c of Object.values(r.cases)) c.recovery = { ref: ref(c.runId + "-recovery"), linkMs: 900, placementMs: 1000 };
   for (const row of r.accounting.rows) row.network = {
-    transport: { opens: 2, messages: 100, bytes: 4000, replies: 101, failures: 1, baselines: 2, reconnects: 1 },
-    balancing: { repairs: 0, moves: 3, overflows: 0 }, receivedBatches: 98, fallbackRpc: 1
+    lifecycle: { outside: 500, owners: 18, observers: 18, minOthers: 499, peakLinks: 84,
+      maxIncoming: 5, maxOutgoing: 5, restoredObservers: 17, linkRecoveryMs: 900, linksLeft: 0,
+      seatsLeft: 0, resumes: 1, replacements: 1, staleRejected: 2, repaired: 1, repairMs: 1200 },
+    transport: { opens: 85, messages: 324, bytes: 40000, replies: 324, failures: 1, baselines: 307, reconnects: 1 },
+    balancing: { repairs: 0, moves: 3, overflows: 0 }, receivedBatches: 324, fallbackRpc: 1
   };
   return chain;
 }
@@ -216,4 +220,45 @@ test("rule: unfinished repairs, shadow writes and late recovery demand reversion
     change(chain[4]);
     assert.equal(assess(chain).decision, "revert", String(change));
   }
+});
+
+test("rule: dense canaries require a complete bounded outside view and stale connection drill per layout", () => {
+  for (const key of ["owners", "outside", "minOthers", "observers", "restoredObservers", "resumes",
+    "replacements", "staleRejected", "repaired", "peakLinks", "maxIncoming", "maxOutgoing"]) {
+    const chain = canary();
+    chain[4].accounting.rows[1].network.lifecycle[key] = key.startsWith("max") ? 9 : 0;
+    assert.equal(assess(chain).decision, "hold", key);
+  }
+  const missing = canary();
+  delete missing[4].accounting.rows[0].network.lifecycle;
+  assert.equal(assess(missing).decision, "hold");
+  for (const key of ["linksLeft", "seatsLeft", "linkRecoveryMs", "repairMs"]) {
+    const chain = canary(), r = chain[4];
+    r.accounting.rows[0].network.lifecycle[key] = 30001;
+    r.accounting.rows[0].cleanup = null;
+    assert.equal(assess(chain).decision, "revert", key);
+  }
+});
+
+test("contract: lifecycle import binds the offline rehearsal to one run and keeps staging counters separate", () => {
+  const row = canary()[4].accounting.rows[0], lifecycle = { ...row.network.lifecycle, session: "discard-me" };
+  const report = { version: 2, source: "offline", runUsd: 0, monthlyUsd: 1, projection: { usd: 1 },
+    cases: [{ ...row, network: null, cleanup: null }], offlineRouting: { runId: row.runId, lifecycle },
+    exceedsCap: false, reports: [{ runId: row.runId, startMs: row.startMs, endMs: row.endMs,
+      expected: { usd: 0 }, actual: { usd: 0, units: { playerHours: 1 / 60 } } }] };
+  const read = () => importCosts(0, JSON.stringify(report));
+  const draft = read();
+  assert.equal(draft.rehearsal.observers, 18);
+  assert.equal(draft.accounting.rows[0].network, null);
+  assert.ok(!JSON.stringify(draft).includes("discard-me"));
+  assert.equal(assess([draft]).decision, "hold");
+  report.offlineRouting.runId = "0".repeat(32);
+  assert.throws(read, /rehearsal/);
+  report.offlineRouting.runId = row.runId;
+  report.source = "crowd-staging";
+  report.cases = [row];
+  assert.throws(read, /rehearsal/);
+  delete report.offlineRouting;
+  row.network.lifecycle = lifecycle;
+  assert.deepEqual(read().accounting.rows[0].network.lifecycle, draft.rehearsal);
 });

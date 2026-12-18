@@ -88,6 +88,46 @@ populate achieved concurrency, listening results, hardware performance or approv
   Unused features on the current proven path can retain zero counters. They receive no
   credit for a successful canary.
 
+### Check the island connection lifecycle
+
+With the routing and ownership drafts available, run a separate offline rehearsal. Use
+280, 500 or 1,000 fixtures. Gate 0 here is a single-case file format check only.
+
+```sh
+node scripts/island-routing.mjs --combined --players 1000 > "$records/dense.json"
+node scripts/island-costs.mjs --settle "$records/dense.json" > "$records/dense-cost.json"
+node scripts/multiplayer-rollout.mjs --import 0 "$records/dense-cost.json" > "$records/held.json"
+node scripts/multiplayer-rollout.mjs "$records/held.json"
+```
+
+Expect exit 1 and a hold. The import keeps selected counts in `rehearsal` for inspection.
+It cannot supply a cleanup receipt or populate staged network measurements. Inspect the
+#1490 sensitivity table independently. A local simulated failure does not measure provider
+latency or prove a monthly rate, device performance, voice behavior or an admission limit.
+
+For combined placement and transport canaries in gates 4 and 5, include a separate
+10–32 owner drill in each layout's approved window. Supply `network.lifecycle` in the
+matching cost report. When included earlier the same checks apply from two owners.
+Capture the window from fresh link establishment through teardown.
+
+- Place a known, mutually authorized outside group (`outside`) together. Check one
+  observer on each active owner. Record distinct observer owners (`observers`), the
+  smallest number of other group members delivered (`minOthers`) and the owner count
+  (`owners`). Each observer must receive all other eligible poses. Keep private, distant
+  and filtered visitors out of this comparison. Preserve the sampled group and actual
+  peak region as separate evidence.
+- Record `peakLinks` across the graph and per-owner `maxIncoming` and `maxOutgoing`.
+  The current two-hop implementation allows at most eight each way. Break a link, send
+  new motion and check every other owner received it (`restoredObservers`). Include
+  `linkRecoveryMs` in the worst per-case `recovery.linkMs`.
+- Resume a held connection and replace a tab. Count `resumes`, `replacements` and both
+  old generation refusals (`staleRejected`). Lose a release, cold-wake the directory
+  and count completed repairs (`repaired`). Set `limits.repairMs` before the run.
+  Measure `repairMs` from failed delivery until successful cleanup, including retries.
+- A remaining seat or link (`seatsLeft`, `linksLeft`) or exceeded recovery budget calls
+  for reversion even if a separate receipt is missing. Check the failure timeline for
+  ordering and unauthorized deliveries. Aggregate counts cannot prove either.
+
 ## Before any traffic
 
 1. Identify the exact page and Worker revisions, staging region list, topology, per-owner seat cap,

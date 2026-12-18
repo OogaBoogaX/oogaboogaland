@@ -49,7 +49,7 @@ export const template = gate => {
     approvals: fields(approvals(gate), () => ({ at: null, ref: null })),
     // Candidate thresholds from #1491. Blank local limits require a pre-run decision.
     limits: { tickLateMs: 50, mirrorMs: 400, joinMs: 2000, linkResetMs: 30000, voiceResetMs: 90000,
-      placementMs: null, inputMs: null, audioGapMs: null, frameMs: null, runUsd: null, monthlyUsd: null },
+      placementMs: null, repairMs: null, inputMs: null, audioGapMs: null, frameMs: null, runUsd: null, monthlyUsd: null },
     joinOffered: null, cases: fields(Object.keys(phase.cases), scenario),
     hazards: fields(HAZARDS, blank), drills: fields(drills(phase), () => ({ passed: null, ref: null })),
     evidence: fields(EVIDENCE, blank), runUsd: null, monthlyUsd: null,
@@ -85,6 +85,41 @@ const validRow = row => typeof row?.runId === "string" && /^[0-9a-f]{32}$/.test(
 
 const linkFields = ["opens", "messages", "bytes", "replies", "failures", "baselines", "reconnects"];
 const balancingFields = ["repairs", "moves", "overflows"];
+const lifecycleFields = ["outside", "owners", "observers", "minOthers", "peakLinks", "maxIncoming",
+  "maxOutgoing", "restoredObservers", "linkRecoveryMs", "linksLeft", "seatsLeft", "resumes", "replacements",
+  "staleRejected", "repaired", "repairMs"];
+function lifecycleSummary(data) {
+  if (!lifecycleFields.every(k => count(data?.[k]))) throw new Error("Incomplete lifecycle evidence");
+  return fields(lifecycleFields, k => data[k]);
+}
+
+// Compare observers in one authorized outside cohort only. Never require private visitors
+// to appear or infer that a device drew everyone from a successful backend delivery.
+function checkLifecycle(row, c, r, path, require, breach) {
+  const l = row.network?.lifecycle, limits = r.limits;
+  const dense = r.gate >= 4 && r.flags?.transport === "canary" && r.flags?.placement === "canary";
+  if (l == null && !dense) return;
+  breach(l?.linksLeft > 0 || l?.seatsLeft > 0, path + "drain");
+  for (const [elapsed, limit] of [["linkRecoveryMs", "linkResetMs"], ["repairMs", "repairMs"]]) {
+    require(finite(limits?.[limit]) && limits[limit] > 0 && count(l?.[elapsed])
+      && l[elapsed] <= row.endMs - row.startMs, path + elapsed);
+    breach(finite(limits?.[limit]) && l?.[elapsed] > limits[limit], path + elapsed);
+  }
+  if (!lifecycleFields.every(k => count(l?.[k]))) {
+    require(false, path + "counters");
+    return;
+  }
+  require(l.owners >= (dense ? 10 : 2) && l.owners <= 32 && l.outside >= l.owners
+    && l.outside <= c?.actual?.signedIn && l.outside <= l.owners * Math.min(32, r.ownerCap)
+    && l.observers === l.owners && l.minOthers === l.outside - 1, path + "coverage");
+  const degree = Math.min(l.owners - 1, 8);
+  require(l.maxIncoming > 0 && l.maxOutgoing > 0 && l.maxIncoming <= degree && l.maxOutgoing <= degree
+    && l.peakLinks >= l.owners && l.peakLinks <= l.owners * Math.min(l.maxIncoming, l.maxOutgoing)
+    && l.peakLinks <= row.network.transport?.opens, path + "links");
+  require(l.restoredObservers === l.owners - 1 && l.linkRecoveryMs <= c?.recovery?.linkMs
+    && l.repaired > 0 && l.resumes > 0 && l.replacements > 0 && l.staleRejected >= 2, path + "recovery");
+}
+
 function validRecovery(row) {
   const { cleanup, network } = row;
   const t = network?.transport, b = network?.balancing;
@@ -150,10 +185,16 @@ export const importCosts = (gate, json) => {
     }
     if (!validRecovery(row)) throw new Error("Incomplete network or cleanup evidence");
     return { ...summary, cleanup: { attempts: row.cleanup.attempts, confirmedMs: row.cleanup.confirmedMs },
-      network: { transport: fields(linkFields, k => row.network.transport[k]),
+      network: { lifecycle: row.network.lifecycle == null ? null : lifecycleSummary(row.network.lifecycle),
+        transport: fields(linkFields, k => row.network.transport[k]),
         balancing: fields(balancingFields, k => row.network.balancing[k]),
         receivedBatches: row.network.receivedBatches, fallbackRpc: row.network.fallbackRpc } };
   });
+  if (costs.offlineRouting != null) {
+    if (costs.source !== "offline" || rows.length !== 1 || costs.offlineRouting.runId !== rows[0].runId)
+      throw new Error("Mismatched rehearsal");
+    r.rehearsal = lifecycleSummary(costs.offlineRouting.lifecycle);
+  }
   const digest = "sha256:" + createHash("sha256").update(json).digest("hex");
   r.evidence.rawUnits = digest;
   r.evidence.monthlyProjection = digest;
@@ -166,6 +207,7 @@ export const importCosts = (gate, json) => {
 
 function checkCosts(r, names, started, finished, path, require, breach) {
   const a = r.accounting;
+  require(r.rehearsal == null, path + "rehearsal");
   require(a?.source === "crowd-staging", path + "source");
   require(a?.monthlyUsd === r.monthlyUsd, path + "monthlyUsd");
   require(typeof a?.exceedsCap === "boolean", path + "exceedsCap");
@@ -177,8 +219,10 @@ function checkCosts(r, names, started, finished, path, require, breach) {
   let total = 0, previous = started;
   for (const [i, name] of names.entries()) {
     const row = a.rows[i], c = r.cases?.[name];
-    if (a.source === "crowd-staging" && row)
+    if (a.source === "crowd-staging" && row) {
+      checkLifecycle(row, c, r, path + name + ".lifecycle.", require, breach);
       checkRecovery(row, c, r.flags, r.limits, path + name + ".", require, breach);
+    }
     if (!validRow(row)) {
       require(false, path + name);
       continue;
