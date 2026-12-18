@@ -73,6 +73,32 @@ Hosted copies and deployments without the pilot keep their current behavior.
 This retries admission at the chosen destination. It cannot guarantee a seat
 after a crash with no surviving socket, or automatically restore the old scene.
 No seat here grants a suite invitation, a game chair, a body or voice access.
+
+### Separate public casino on staging
+
+With the admission pilot and `DESTINATION_CASINO=1`, a welcome advertises
+`splitCasino`. The browser connects to `/room?room=emberden-casino` for the
+public floor, to the existing aquarium endpoint below it and to the normal
+island endpoint on exit. Each is a signed-in presence socket. A zone message
+cannot enter or leave the casino. A suite still needs the aquarium's check.
+The casino accepts the public venue messages only. The aquarium runs the two
+gallery lifts and relays changes to the casino. Table sockets, seat leases
+and game host names are unchanged. The island still owns public chat and links.
+
+The combined #1485 Worker routes `casino:` signaling to its issuing Room.
+In partitioned or drain mode the source island name comes only from the edge
+seat verified on the incoming request. A missing, invalid or expired seat
+blocks admission. The island forwards both trusted headers intact. A
+destination asks both other candidates for an offer, refuses a stale key or
+conflicting ownership and only then releases a single previous seat. A full
+destination requests no releases. This keeps the old Room's private grants
+and the new seat separate. The maximum remains 32 per Room.
+
+Keep both flags off until the combined edge route, roster, chat and voice
+pilots have passed acceptance. Drain casino connections before reverting
+the flag. Rollback with an occupied casino, rejoining a live hand and
+physical-device crossings still require validation. The local checks fake
+the verified home and run the page connection logic without browser media.
 To turn the pilot off, stop new transfers, let pending upgrades finish and
 remove the admission switch from both peers.
 

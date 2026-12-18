@@ -84,6 +84,86 @@ const browser = () => {
   return { sockets, net: BL.net, timers, fire };
 };
 
+test("contract: browser travels island, casino, aquarium, casino, island and the aquarium keeps both lifts", async () => {
+  const { island, aquarium, dial, start } = await host({ DESTINATION_CASINO: "1" });
+  const casino = await start("emberden-casino"), { net, sockets } = browser();
+  const enter = async (room, tokenPrefix, zone) => {
+    if (zone) net.setZone(zone);
+    const socket = sockets.at(-1);
+    const server = (await dial(6, socket.url)).webSocket.peer;
+    const welcome = server.sent.find(m => m.t === "welcome");
+    assert.ok(welcome.connectionToken.startsWith(tokenPrefix));
+    assert.equal(welcome.splitCasino, true);
+    assert.equal(room.players.get(6).ws, server);
+    assert.equal(island.players.size + aquarium.players.size + casino.players.size, 1);
+    socket.receive(welcome);
+    return server;
+  };
+  const initial = await enter(island, "");
+  island.handleMessage(initial, JSON.stringify({ t: "zone", name: "emberden" }));
+  assert.equal(island.players.get(6).zone, "outside");
+  const upper = await enter(casino, "casino:", "emberden");
+  assert.equal(new URL(sockets[1].url).searchParams.get("room"), "emberden-casino");
+  for (const name of ["outside", "emberden-p1", "emberden-aquarium"]) {
+    casino.handleMessage(upper, JSON.stringify({ t: "zone", name }));
+    assert.equal(casino.players.get(6).zone, "emberden");
+  }
+  for (const car of [0, 1]) {
+    const result = await aquarium.galleryCars({ car, floor: 1, to: 1, start: 0 });
+    assert.equal(result.trips[car].to, 1);
+    assert.ok(upper.sent.some(m => m.t === "gallery-lifts" && m.trips[car]?.to === 1));
+  }
+  await enter(aquarium, "aquarium:", "emberden-aquarium");
+  net.setZone("emberden-p1");
+  assert.equal(sockets.length, 3);
+  assert.equal(aquarium.players.get(6).suite, undefined);
+  await enter(casino, "casino:", "emberden");
+  await enter(island, "", "outside");
+  assert.equal(sockets.length, 5);
+});
+
+test("rule: the verified home fences the island source through a drain and rejects a stale casino key", async () => {
+  const { island, aquarium, start } = await host({ DESTINATION_CASINO: "1" });
+  const shard = await start("island:9"), casino = await start("emberden-casino");
+  shard.islandName = "island:9";
+  // Simulate the verified account returned by the private edge lease check.
+  const player = { id: 6, login: "player-6", contributor: true };
+  const verified = { ...player, seat: { id: 6, home: 9, until: Date.now() + 60000 } };
+  const visit = (room, who, key = "") => room.acceptPlayer({
+    url: "https://island.invalid/room?home=1" + (key ? "&arrival=" + key : "")
+  }, who);
+  island.env.MOVEMENT_HOST = "partitioned";
+  assert.equal((await visit(casino, player)).status, 503);
+  assert.equal((await visit(island, verified)).status, 409);
+  await visit(shard, verified);
+  const key = shard.players.get(6).nextArrival;
+  await visit(casino, verified, key);
+  assert.equal(shard.players.size, 0);
+  assert.ok(casino.players.has(6));
+  await visit(aquarium, verified, casino.players.get(6).nextArrival);
+  assert.equal(casino.players.size, 0);
+  const returning = aquarium.players.get(6).nextArrival;
+  assert.equal((await visit(shard, verified, key)).webSocket.peer.closed.reason, "replaced");
+  assert.ok(aquarium.players.has(6));
+  island.env.MOVEMENT_HOST = "drain";
+  assert.equal((await visit(shard, verified, returning)).status, 101);
+  assert.equal(aquarium.players.size, 0);
+  assert.ok(shard.players.has(6));
+});
+
+test("rule: the casino pilot rejects conflicting routes and retains a full floor's refused source", async () => {
+  const { dial, island, aquarium, start } = await host({ DESTINATION_CASINO: "1" });
+  await start("emberden-casino");
+  const address = "https://island.invalid/room?room=emberden-casino";
+  assert.equal((await dial(6, address + "&zone=emberden-aquarium")).status, 400);
+  await dial(6, "https://island.invalid/room?zone=emberden-aquarium");
+  for (let i = 1; i <= MAX_PLAYERS; i++) await dial(6 + i, address);
+  const key = aquarium.players.get(6).nextArrival;
+  assert.equal((await dial(6, address + "&arrival=" + key)).webSocket.peer.closed.reason, "full");
+  assert.ok(aquarium.players.has(6));
+  assert.equal(island.players.size, 0);
+});
+
 test("contract: the browser recovers a lost aquarium welcome after a wake even when pongs keep arriving", async () => {
   const { island, dial, start } = await host();
   const { net, sockets, fire, timers } = browser();

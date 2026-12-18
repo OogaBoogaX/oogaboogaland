@@ -385,6 +385,7 @@
   // Staging crossing only. The source offers a fresh destination key, independent
   // of its own resume key. Keep it through socket retries until the first welcome.
   let nextArrival = "", arrival = "", arrivalTimer = 0;
+  let splitCasino = false;
   // Opt-in local evidence for a brief disappearance; never retain payloads, names, tokens or raw close reasons.
   // No timers or network traffic. Only lifecycle events enter the bounded history, not pose snapshots.
   const DIAGNOSTIC_KEEP = 64;
@@ -877,6 +878,13 @@
       arrivalTimer = 0;
       arrival = "";
       nextArrival = !target && typeof msg.nextArrival === "string" && /^[a-f0-9-]{36}$/.test(msg.nextArrival) ? msg.nextArrival : "";
+      if (!target) splitCasino = !!nextArrival && msg.splitCasino === true;
+      // A deep link or a zone change while connecting may predate the first capability.
+      if (!target && splitCasino && (zone === "emberden") !== (msg.you?.zone === "emberden")) {
+        resumeKey = "";
+        switchRoom(nextArrival);
+        return;
+      }
       readCatalog(msg.catalog, Array.isArray(msg.features) && msg.features.includes("character-catalog-v1"));
       retry = 0;
       inspectOn = Array.isArray(msg.features) && msg.features.includes("inspect-v1");
@@ -1303,9 +1311,11 @@
     if (document.hidden && !hiddenTimer) armHidden();
     openingAt = performance.now();
     const aquarium = !target && aquariumZone(zone);
-    const path = target ? `/api/chats/${encodeURIComponent(target.chat)}/world` : aquarium ? "/room?zone=emberden-aquarium" : "/room";
+    const casino = !target && splitCasino && zone === "emberden";
+    const path = target ? `/api/chats/${encodeURIComponent(target.chat)}/world` :
+      aquarium ? "/room?zone=emberden-aquarium" : casino ? "/room?room=emberden-casino" : "/room";
     const query = arrival ? "arrival=" + arrival : resumeKey ? "resume=" + encodeURIComponent(resumeKey) : "";
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${query ? (aquarium ? "&" : "?") + query : ""}`);
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${query ? (aquarium || casino ? "&" : "?") + query : ""}`);
     if (arrival) {
       const opening = ws;
       // Auto-pongs prove the transport is open even when the welcome was lost.
@@ -1537,7 +1547,7 @@
       state.blendT = back ? 1 - state.blendT : 0;
     }
     const wasBelow = aquariumZone(zone), below = aquariumZone(name);
-    const transfer = !target && below !== wasBelow;
+    const transfer = !target && (below !== wasBelow || splitCasino && (name === "emberden" || zone === "emberden"));
     zone = state.zone = name;
     pokerVoice = state.pokerVoice = pokerNear = null;
     poseAt = 0; px = NaN;
