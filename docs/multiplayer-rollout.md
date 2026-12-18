@@ -288,6 +288,27 @@ receipt must name exactly those venues on every required pass. A selective
 receipt cannot substitute for the 32-home drain. Keep venue flags enabled
 until both observations finish.
 
+## Verify a high-occupancy venue
+
+Keep `destinationCapacity` at 32 unless the private staging placement explicitly
+enables a larger value. All five named venues retain one physical authority each.
+Numbered island homes remain at 32. For each elevated gate declare a concentration
+in at least one case's `venue`. Record the exact Room `name`, `targetConnected`
+above 32, an approved count budget `maxDeferred`, and evidence references
+`gameplay` and `lastSeatRace`. Demonstrate contested actions at the single
+game or door owner and simultaneous admissions from different island homes.
+Measure outside routing and venue concentration in distinct phases of the run.
+Keep the site population within its approved limit.
+
+Pass the same `venue` limits with `capacity` to the private supervisor. Include
+each new #1494 venue receipt alongside that interval's provider reading. A replay,
+missing sample, capacity violation, unexpected reset or motion failure stops the
+run. For settlement import the final receipt via #1490 and match the Room to its
+full island drain. Empty counters or insufficient actual population leave the
+gate on hold. Crossing occupancy or deferral limits or losing motion requires
+reversion. The largest measured peak remains a separate fact from the configured
+limit and requires independent approval before any capacity claim.
+
 ## Record the decision
 
 Link the largest passing and first failing workloads, failure timeline and any untested boundaries.

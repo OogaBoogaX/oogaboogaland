@@ -34,7 +34,7 @@ const drills = phase => [...DRILLS, ...phase.drills];
 const approvals = gate => ["operator", "spend", "data", "thresholds", ...(gate === 5 ? ["thousandRun"] : [])];
 const scenario = () => ({
   recovery: { ref: null, linkMs: null, placementMs: null },
-  runId: null, evidence: null, target: fields(COUNTS, blank), actual: fields(COUNTS, blank),
+  venue: null, runId: null, evidence: null, target: fields(COUNTS, blank), actual: fields(COUNTS, blank),
   tickLateMs: tails(), mirrorMs: tails(), joinMs: null, inputMs: tails(), audioGapMs: tails(),
   phones: [{ model: null, frameMs: tails() }], resetMs: { linkA: null, linkB: null, voice: null }
 });
@@ -45,7 +45,7 @@ export const template = gate => {
   return {
     version: 3, gate, accounting: null, environment: null, previousReview: null, startedAt: null, finishedAt: null, seed: null,
     clientBuild: null, workerBuild: null, regions: [], topology: null, ownerCap: gate === 2 ? 32 : null,
-    drainVenues: null, updateStrategy: null, rollbackOwner: null, stopConditions: null, flags: fields(SWITCHES, blank),
+    destinationCapacity: 32, drainVenues: null, updateStrategy: null, rollbackOwner: null, stopConditions: null, flags: fields(SWITCHES, blank),
     approvals: fields(approvals(gate), () => ({ at: null, ref: null })),
     // Candidate thresholds from #1491. Blank local limits require a pre-run decision.
     limits: { tickLateMs: 50, mirrorMs: 400, joinMs: 2000, linkResetMs: 30000, voiceResetMs: 90000,
@@ -135,10 +135,13 @@ function validMonitor(row) {
 // Optional trusted observer, never instantiated by the CLI. It can reduce
 // authority only. Call after recording each private provider window. Keep
 // independent controller, generator and guard deadlines even if this process dies.
-export function superviseRun(controller, guard, { environment, runId, capMicros, drainMicros }) {
+export function superviseRun(controller, guard, { environment, runId, capMicros, drainMicros, venue }) {
   if (environment !== "crowd-staging" || typeof runId !== "string" || !/^[0-9a-f]{32}$/.test(runId) ||
       !count(capMicros) || !count(drainMicros) || !drainMicros || drainMicros > capMicros)
     throw new Error("Dedicated run and approved thresholds required");
+  if (venue != null && (!venueNames.has(venue.name) || !count(venue.capacity) || venue.capacity <= 32 ||
+      venue.capacity > 1000 || !count(venue.maxDeferred))) throw new Error("Approved venue limits required");
+  let venueStart, priorVenue;
   let last = 0, peak = 0, action = "watch", reason = null, busy = false;
   async function read(fn) {
     let timer;
@@ -148,6 +151,19 @@ export function superviseRun(controller, guard, { environment, runId, capMicros,
     finally { clearTimeout(timer); }
   }
   function stop(why) { action = "stop"; reason = why; }
+
+  function acceptVenue(sample) {
+    const v = sample.venue;
+    if (v?.name !== venue.name || v.runId !== runId || v.capacity !== venue.capacity ||
+        !venueFields.every(k => count(v[k])) || v.failures || v.peakConnected > v.peakOccupied ||
+        v.peakOccupied > venue.capacity || v.deferred > venue.maxDeferred || v.maxGapMs >= 15000 ||
+        v.startMs > v.endMs || v.endMs > sample.at || sample.at - v.endMs >= 15000 || !v.samples ||
+        priorVenue && (v.startMs !== venueStart || v.samples <= priorVenue.samples || v.endMs <= priorVenue.endMs ||
+          venueFields.some(k => v[k] < priorVenue[k]))) return false;
+    venueStart = v.startMs;
+    priorVenue = fields(venueFields, k => v[k]);
+    return true;
+  }
 
   return async sample => {
     if (busy) throw new Error("Observation already pending");
@@ -159,6 +175,7 @@ export function superviseRun(controller, guard, { environment, runId, capMicros,
         if (sample?.runId !== runId || !count(sample.at) || sample.at <= last || sample.at > now || now - sample.at >= 15000 ||
             last && sample.at - last >= 15000 || !HAZARDS.every(k => count(sample.hazards?.[k]))) stop("missing-evidence");
         else if (HAZARDS.some(k => sample.hazards[k])) stop("hazard");
+        else if (venue && !acceptVenue(sample)) stop("venue");
         else if (a?.run !== runId || s?.plan?.run !== runId || s.plan.limit?.micros !== capMicros ||
             a.capMicros !== capMicros || a.attempts !== 0 || !count(a.until) || a.until <= now ||
             a.cleanupPending !== false || s.reason !== null || !count(m?.samples) || m.samples === 0 ||
@@ -193,6 +210,30 @@ export function superviseRun(controller, guard, { environment, runId, capMicros,
 const venueNames = new Set(["emberden-aquarium", "emberden-casino", "timechain-sphere", "dsb-studio", "arcade"]);
 const inventory = names => Array.isArray(names) && names.length <= venueNames.size &&
   names.every(name => venueNames.has(name)) && new Set(names).size === names.length;
+
+const venueFields = ["capacity", "startMs", "endMs", "samples", "maxGapMs", "peakConnected", "peakOccupied",
+  "peakDoors", "peakLocks", "ticks", "receivers", "rows", "deferred", "bytes", "failures"];
+
+function validVenue(v, row) {
+  return venueNames.has(v?.name) && v.runId === row.runId && validDrain(row) && row.islandDrain.venues.includes(v.name)
+    && venueFields.every(k => count(v[k])) && v.capacity > 32 && v.capacity <= 1000
+    && v.startMs >= row.startMs && v.endMs <= row.endMs && v.samples >= 2 && v.maxGapMs > 0 && v.maxGapMs < 15000
+    && v.endMs - v.startMs >= v.samples - 1 && v.endMs - v.startMs >= v.maxGapMs
+    && v.endMs - v.startMs <= (v.samples - 1) * v.maxGapMs
+    && v.peakConnected <= row.players && v.peakConnected <= v.peakOccupied && v.peakOccupied <= 1000;
+}
+
+function checkVenue(row, plan, capacity, path, require, breach) {
+  const v = row.venue;
+  if (plan == null && v == null) return;
+  require(validVenue(v, row) && v.capacity === capacity && v.name === plan?.name, path + "authority");
+  require(evidence(plan?.gameplay) && evidence(plan?.lastSeatRace) && count(plan?.maxDeferred), path + "evidence");
+  require(count(plan?.targetConnected) && plan.targetConnected > 32 && plan.targetConnected <= capacity &&
+    v?.peakConnected >= plan.targetConnected, path + "population");
+  require(v?.ticks > 0 && v?.receivers > 0 && v?.rows > 0 && v?.bytes > 0, path + "motion");
+  breach(v?.peakOccupied > capacity || v?.failures > 0 ||
+    count(plan?.maxDeferred) && v?.deferred > plan.maxDeferred, path + "limits");
+}
 
 function validDrain(row) {
   const d = row.islandDrain;
@@ -285,7 +326,7 @@ export const importCosts = (gate, json) => {
     r.cases[names[i]].runId = row.runId;
     const summary = fields(["runId", ...meterFields, ...priceFields], k => row[k]);
     if (costs.source === "offline") {
-      if (row.network !== null || row.cleanup !== null || row.monitor != null || row.islandDrain != null) throw new Error("Unexpected live evidence");
+      if (row.network !== null || row.cleanup !== null || row.monitor != null || row.islandDrain != null || row.venue != null) throw new Error("Unexpected live evidence");
       return { ...summary, network: null, cleanup: null };
     }
     if (!validRecovery(row)) throw new Error("Incomplete network or cleanup evidence");
@@ -294,7 +335,9 @@ export const importCosts = (gate, json) => {
     const monitor = { ...fields(monitorKeys, k => row.monitor[k]), mode: row.monitor.mode };
     const islandDrain = row.islandDrain == null ? null :
       { runId: row.runId, venues: [...row.islandDrain.venues], ...fields(drainKeys, k => row.islandDrain[k]) };
-    return { ...summary, monitor, islandDrain, cleanup: { attempts: row.cleanup.attempts, confirmedMs: row.cleanup.confirmedMs },
+    if (row.venue != null && !validVenue(row.venue, row)) throw new Error("Invalid venue evidence");
+    const venue = row.venue == null ? null : { runId: row.runId, name: row.venue.name, ...fields(venueFields, k => row.venue[k]) };
+    return { ...summary, monitor, islandDrain, venue, cleanup: { attempts: row.cleanup.attempts, confirmedMs: row.cleanup.confirmedMs },
       network: { lifecycle: row.network.lifecycle == null ? null : lifecycleSummary(row.network.lifecycle),
         transport: fields(row.network.transport.batches === undefined ? linkFields : [...linkFields, "batches"],
           k => row.network.transport[k]),
@@ -328,11 +371,15 @@ function checkCosts(r, names, started, finished, path, require, breach) {
     require(false, path + "rows");
     return;
   }
+  const capacity = r.destinationCapacity;
+  require(count(capacity) && capacity >= 32 && capacity <= 1000, path + "destinationCapacity");
+  if (capacity > 32) require(names.some(name => r.cases?.[name]?.venue != null), path + "venue");
   let total = 0, previous = started;
   for (const [i, name] of names.entries()) {
     const row = a.rows[i], c = r.cases?.[name];
     if (a.source === "crowd-staging" && row) {
       checkOperations(row, r, path + name + ".", require, breach);
+      checkVenue(row, c?.venue, capacity, path + name + ".venue.", require, breach);
       checkLifecycle(row, c, r, path + name + ".lifecycle.", require, breach);
       checkRecovery(row, c, r.flags, r.limits, path + name + ".", require, breach);
     }

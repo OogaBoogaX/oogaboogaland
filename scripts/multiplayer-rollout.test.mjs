@@ -305,6 +305,41 @@ test("contract: on-call observer can only watch, drain or latch an emergency sto
     { runId, action: "stop", reason: "unconfirmed-drain", confirmed: true });
   assert.equal((await use()({ runId, at: at - 15000, hazards })).reason, "missing-evidence");
   assert.equal((await use()({ runId, at, hazards: {} })).reason, "missing-evidence");
+  const scoped = superviseRun(controller, guard, { ...settings,
+    venue: { name: "dsb-studio", capacity: 500, maxDeferred: 10 } });
+  peak = 20;
+  const venue = { name: "dsb-studio", capacity: 500, runId, startMs: at, endMs: at, samples: 1, maxGapMs: 0,
+    peakConnected: 0, peakOccupied: 0, peakDoors: 0, peakLocks: 0, ticks: 0, receivers: 0, rows: 0,
+    deferred: 0, failures: 0, bytes: 0 };
+  assert.equal((await scoped({ runId, at, hazards, venue })).action, "watch");
+  at += 1000;
+  assert.equal((await scoped({ runId, at, hazards, venue })).reason, "venue", "replayed baseline");
+  assert.equal(calls.at(-1), "stop");
+});
+
+test("rule: elevated venue capacity needs measured movement, gameplay and exclusive last-seat evidence", () => {
+  const chain = canary(), r = chain[4], row = r.accounting.rows[0];
+  r.destinationCapacity = 200;
+  assert.equal(assess(chain).decision, "hold");
+  r.cases.distributed.venue = { name: "arcade", targetConnected: 150, maxDeferred: 30,
+    gameplay: ref("arcade-load"), lastSeatRace: ref("two-home-admission") };
+  row.venue = { name: "arcade", runId: row.runId, startMs: row.startMs, endMs: row.endMs,
+    capacity: 200, peakConnected: 150, peakOccupied: 160, samples: 7, maxGapMs: 10000,
+    ticks: 500, receivers: 6000, rows: 30000, bytes: 1200000, deferred: 30, failures: 0, peakDoors: 0, peakLocks: 0 };
+  assert.equal(assess(chain).decision, "advance");
+  for (const update of [{ name: "dsb-studio" }, { peakConnected: 149 }, { runId: "other" }, { rows: 0 },
+    { capacity: 199 }, { samples: 2 }, { maxGapMs: 15000 }]) {
+    const copy = structuredClone(chain);
+    Object.assign(copy[4].accounting.rows[0].venue, update);
+    assert.equal(assess(copy).decision, "hold", JSON.stringify(update));
+  }
+  for (const update of [{ peakOccupied: 201 }, { failures: 1 }, { deferred: 31 }]) {
+    const copy = structuredClone(chain);
+    Object.assign(copy[4].accounting.rows[0].venue, update);
+    assert.equal(assess(copy).decision, "revert", JSON.stringify(update));
+  }
+  delete r.cases.distributed.venue.gameplay;
+  assert.equal(assess(chain).decision, "hold");
 });
 
 test("rule: each combined canary verifies a separate complete island drain before its successor", () => {
