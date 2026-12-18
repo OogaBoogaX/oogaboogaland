@@ -1,0 +1,12 @@
+{
+  // Bind only to an isolated movement pilot. No public routes.
+  "name": "oogaboogaland-motion-staging",
+  "main": "worker/motion/transport.js",
+  "compatibility_date": "2026-10-02",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "ENVIRONMENT": "staging", "MOTION_STREAMS": "0" },
+  "services": [{ "binding": "MOVEMENT_CONTROL", "service": "oogaboogaland-movement-staging", "entrypoint": "MovementControl" }],
+  "durable_objects": { "bindings": [{ "name": "MOTION", "class_name": "MotionNode" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MotionNode"] }]
+}

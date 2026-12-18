@@ -14,6 +14,18 @@ No analytics, no personal data in the page, and no external requests beyond the 
 
 Three lists in `src/js/contributor-identities.js` are public, in the source and on the page: `PLAYERS` and `INVITED`, GitHub logins that have an Ooga and have not contributed, and `CREDITED`, logins that contributed without a commit, each with the day they were credited. A login joins `CREDITED` when a merged pull request closes their public issue, or when a maintainer adds it for a design approved in public or a merged co-author. Somebody who reported a security problem privately is added only when they ask for credit (`SECURITY.md`): the line would otherwise tell everyone who reported it.
 
+## Private outside movement streams
+
+The disabled staging [motion service](net-inventory.md#trusted-outside-delivery)
+stores a short-lived plan per participating owner. It includes numeric account IDs,
+generations, owner numbers, the outside zone, local session IDs, server-generated
+link grants and lease deadlines. The service deletes the plan on retirement or abort
+and schedules deletion at the earliest included deadline (at most 45 seconds).
+Expired plans cannot be used. Only the last numeric epoch survives cleanup.
+Pose caches and delivery counters live in memory. Private WebSockets carry
+slot numbers, sequences, coordinates, headings and acknowledgement metadata.
+No movement plan or link grant goes to the browser.
+
 ## Moving an Ooga to its own repository
 
 After **Copy message for my clanker**, this browser keeps the time it was copied under the account's id (localStorage `oogaboogaland.move-asked.<id>`), only to look for the repository when the page is next loaded. It is removed once the Ooga has moved and ignored after two days. It is never sent.

@@ -134,6 +134,9 @@ export const receiver = ({ epoch, owners }, owner) => {
   let last = 0, gap = false, closed = false;
   return {
     rows,
+    // A replacement authenticated socket starts at a full baseline. Preserve the last
+    // accepted pose sequence in each slot even if the remote sender lost its batch serial.
+    restart() { last = 0; gap = true; },
     close() { closed = true; rows.length = scratch.length = 0; },
     receive(buffer) {
       if (closed || !(buffer instanceof ArrayBuffer) || buffer.byteLength < HEADER) return null;

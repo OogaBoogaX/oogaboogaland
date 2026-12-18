@@ -122,7 +122,8 @@ storage, deployment, client flag, identity or private data stream is enabled.
   supersedable motion row. Unsupported versions stay on the established transport.
 
 Local checks use `npm run build:worker-data` followed by
-`node --test worker/test/motion-batches.test.mjs`. They exercise an in-process stream.
+`node --test worker/test/{motion-batches,outside-motion,motion-transport}.test.mjs`.
+They exercise an in-process stream and paired socket endpoints.
 Live connection lifecycle, device quality, billing and throughput remain open.
 
 ### Local comparison
@@ -162,5 +163,38 @@ Pump `tick(now)` with server milliseconds. Only a synchronous `enqueue(bytes)` r
 with bounded backoff. Deliver acknowledgements separately to `reply`. After two quiet
 seconds the next tick closes the link. The next update starts from a full baseline.
 On repair exhaustion rebuild from a new directory snapshot and the latest source positions.
-A transport adapter still needs authenticated network bindings, scheduling, disconnect
-notification and load validation before live use.
+
+### Private WebSockets
+
+`wrangler.motion.staging.jsonc` leaves `MOTION_STREAMS` disabled. The public handler
+returns 404. Only a trusted staging service can use the named `MotionControl` entrypoint
+with the #1485 movement pilot. No island or client route is connected.
+
+1. Call `sync()` after a batch of admissions. The automatic outside graph permits
+   up to nine occupied owners, eight neighbours in each direction. For a narrower
+   authorized graph use `sync([[source, destination], ...], retiredOwners)`.
+   Supply vacated owners for immediate retirement. Oversized graphs fail explicitly.
+   Do not use sparse edges to hide a member of the same crowd.
+2. Install the returned epoch only after success. Every directed edge gets a fresh
+   random grant. Partial installation aborts that epoch without closing newer ones.
+   Seeding from the owner baselines schedules delivery asynchronously. A successful
+   sync does not imply the first remote frame has arrived.
+3. Submit authenticated poses via `input(owner, epoch, moves)`. Only movement owner
+   acceptances feed the private links. Each source pumps at 50 ms while active.
+   Four failed upgrades exhaust a link. A replacement socket needs a full frame
+   and cannot roll back a slot sequence. On wake each node rebuilds quiet poses from
+   private owner baselines. `stats(owner)` gives per-epoch, in-memory link counts.
+4. Use `pickMany(epoch, [{key, position}, ...])` for up to 32 distinct listeners
+   on one owner. One directory revision read fences the group. Check each session
+   and generation against the installed plan before advancing any cursor.
+5. The dense pilot's `renew(heartbeat)` calls the balancer. A confirmed move also
+   builds a new graph, even for stationary players. Retain the committed assignment
+   on a network failure. Stop the old epoch, recover uncertain membership via the
+   directory, then retry sync. Never repeat a committed move to repair transport.
+   On release, replacement or other membership changes sync again. Refresh before
+   `expiresAt` even when heartbeats have extended the underlying leases.
+
+The host still owns those calls, authenticated connection lifetimes and client delivery.
+Keep the pilot off until admission, recovery and capacity are verified end to end.
+The RPCs for input, view reads, cold baselines and control still count separately
+from the socket traffic. No deployed performance or price follows from local counts.
