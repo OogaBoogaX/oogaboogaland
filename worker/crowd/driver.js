@@ -11,7 +11,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
   const { run, machine, first, end } = firstLease;
   const peers = new Map(), media = new Set();
   const continuing = new Map();
-  let meter, lease, busy = false, ended = false;
+  let failure, stage, meter, lease, busy = false, ended = false;
   let hereAt = firstLease.issued + 20000, group = 0;
   let opened = 0, closed = 0, frames = 0, bytes = 0, welcomes = 0;
 
@@ -21,6 +21,11 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
     peers.delete(slot);
     closed++;
     try { ws.close(1000, "fixture done"); } catch { /* Already closed. */ }
+  }
+
+  function fail(reason) {
+    if (!ended) failure = reason;
+    stop();
   }
 
   function stop() {
@@ -35,6 +40,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
   // Bound all RPC waits to the current slice. If a late upgrade succeeds
   // after cancellation its Room also fences the socket at the lease deadline.
   async function attach(next, replace) {
+    stage = "lease";
     if (ended || next?.run !== run || next.machine !== machine || next.first !== first || next.end !== end ||
         next.issued > Date.now() || next.first < 0 || next.end > 1000 || next.end <= next.first || next.serial <= (lease?.serial || 0))
       throw new Error("Invalid lease");
@@ -48,6 +54,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
       const home = Math.floor(i / 32) + 1, items = [];
       while (i < Math.min(end, home * 32)) items.push({ slot: i++ });
       const room = rooms.getByName("fixtures:" + run + ":" + home);
+      stage = "issue";
       const batch = await controller.issueFixtures({ run, machine, serial: lease.serial, items });
       if (!batch || ended) throw new Error("Ticket unavailable");
       const keep = [], pending = [];
@@ -63,6 +70,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
       // Route and upgrade independent tickets in bounded lanes. Keep the
       // original home batch and lease, and close late arrivals on any failure.
       if (pending.length) {
+        stage = "upgrade";
         let index = 0;
         async function lane() {
           try {
@@ -76,29 +84,35 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
               if (ended) { ws.close(1000, "expired"); throw new Error("Expired lease"); }
               peers.set(slot, ws);
               opened++;
-              ws.addEventListener("close", () => { if (peers.get(slot) === ws) stop(); });
-              ws.addEventListener("error", () => { if (peers.get(slot) === ws) stop(); });
+              ws.addEventListener("close", () => { if (peers.get(slot) === ws) fail("socket-close"); });
+              ws.addEventListener("error", () => { if (peers.get(slot) === ws) fail("socket-error"); });
               ws.addEventListener("message", event => {
                 if (typeof event.data !== "string") return;
                 const message = JSON.parse(event.data);
                 if (message.t === "welcome") welcomes++;
                 rooms.observeFixture?.(slot, message);
-                if (message.t === "kick" || message.t === "refused") stop();
+                if (message.t === "kick" || message.t === "refused") fail("socket-refused");
               });
               ws.accept();
               if (!meter.occupancy(peers.size)) throw new Error("Expired lease");
             }
-          } catch (e) { stop(); throw e; }
+          } catch (e) { fail("upgrade"); throw e; }
         }
         await Promise.all(Array.from({ length: Math.min(4, pending.length) }, lane));
         if (ended) throw new Error("Expired lease");
       }
-      if (keep.length && !await room.renew({ ...batch, items: keep })) throw new Error("Renewal refused");
+      stage = "room-rpc";
+      if (keep.length && !await room.renew({ ...batch, items: keep })) {
+        fail("room-refused");
+        throw new Error("Renewal refused");
+      }
     }
+    stage = "occupancy";
     if (ended || !meter.occupancy(peers.size)) throw new Error("Generator stopped");
     // A lease is not a socket heartbeat. Silent listeners need the same
     // "here" as the page. Split the cohort across slices to bound the burst.
     if (Date.now() >= hereAt) {
+      stage = "presence";
       const text = '{"t":"here"}';
       for (const [slot, ws] of peers) if ((slot & 1) === group) {
         if (!meter.take(slot, false, { frames: 1, bytes: text.length, micros })) throw new Error("Heartbeat refused");
@@ -110,6 +124,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
       hereAt = Date.now() + 20000;
     }
     if (continuing.size) {
+      stage = "media";
       const renewals = [];
       for (const [slot, call] of continuing) {
         media.add(slot);
@@ -129,16 +144,21 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
       });
       let next = firstLease;
       if (meter) {
+        stage = "prepare";
         const ready = await Promise.race([Promise.all(Array.from(continuing.values(), call => call.prepare())), deadline]);
         if (!ready.every(v => v === true)) throw new Error("Media not ready");
         meter.signal.removeEventListener("abort", stop);
         const request = { ...meter.retire(), want, lagMs };
+        stage = "reserve";
         next = await Promise.race([controller.reserve(request), deadline]);
-        if (!next) { stop(); return false; }
+        if (!next) { fail("reserve-refused"); return false; }
       }
       await Promise.race([attach(next, replace), deadline]);
       return true;
-    } catch { stop(); return false; }
+    } catch (e) {
+      fail(e?.overloaded ? "overloaded" : e?.disconnected ? "disconnected" : stage);
+      return false;
+    }
     finally { clearTimeout(timeout); busy = false; }
   }
 
@@ -165,12 +185,12 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
     send(slot, text) {
       if (ended || busy || typeof text !== "string" || text.length > 16384 || !peers.has(slot)) return false;
       const n = encoder.encode(text).byteLength;
-      if (!meter.take(slot, false, { frames: 1, bytes: n, micros })) { stop(); return false; }
-      try { peers.get(slot).send(text); } catch { stop(); return false; }
+      if (!meter.take(slot, false, { frames: 1, bytes: n, micros })) { fail("frame-budget"); return false; }
+      try { peers.get(slot).send(text); } catch { fail("send"); return false; }
       frames++;
       bytes += n;
       return true;
     },
-    stats() { return { opened, closed, frames, bytes, welcomes, online: peers.size, ended }; }
+    stats() { return { opened, closed, frames, bytes, welcomes, online: peers.size, ended, ...(failure ? { failure } : {}) }; }
   };
 }

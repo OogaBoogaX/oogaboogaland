@@ -37,7 +37,13 @@ export class GeneratorMachine extends DurableObject {
   async pulse(run) {
     if (this.#stopped || run !== this.env.CROWD_RUN || !this.#generator) return null;
     try { return await this.#generator.pulse(); }
-    catch { await this.fence(run); return null; }
+    catch {
+      // Send only a fixed stage code. A failed pulse still fences the
+      // machine and can never count toward the active cohort.
+      const failure = this.#generator?.stats().failure || "pulse";
+      await this.fence(run);
+      return { run, stopped: true, failure };
+    }
   }
   async alarm() { await this.fence(this.env.CROWD_RUN); }
   async fence(run) {

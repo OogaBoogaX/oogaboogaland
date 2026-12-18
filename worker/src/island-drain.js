@@ -149,7 +149,14 @@ async function confirm(env, runId, whole) {
   }
   const firstMs = Date.now();
   if (!await scan(env, venues, whole)) return null;
+  // A timer may return before the wall clock has advanced a full second.
+  // Recheck once before beginning the independent second scan.
+  const due = Date.now() + 1000;
   await new Promise(resolve => setTimeout(resolve, 1000));
+  const left = due - Date.now();
+  if (left > 1000) return null;
+  if (left > 0) await new Promise(resolve => setTimeout(resolve, left + 1));
+  if (Date.now() < due) return null;
   if (!await scan(env, venues, whole)) return null;
   const confirmedMs = Date.now();
   if (confirmedMs - firstMs < 1000 || confirmedMs - firstMs > 10000) return null;

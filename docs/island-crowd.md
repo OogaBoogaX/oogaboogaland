@@ -257,7 +257,9 @@ sockets renew in one group per home without reopening. The driver sends the
 ordinary metered `here` frame to keep quiet participants present, alternating
 even and odd slots at the first renewal after each 20-second interval.
 The private Room counts the last saved activity after a wake. It still
-removes silent sockets and expires missing leases.
+removes silent sockets and expires missing leases. A failed generator
+pulse fences the machine and returns a fixed failure code distinguishing
+a refused renewal, lost socket or failed RPC without logging ticket contents.
 An abandoned response requires waiting for the next slice. Drain, loss of
 authorization, serial replacement or expiry blocks redemption.
 

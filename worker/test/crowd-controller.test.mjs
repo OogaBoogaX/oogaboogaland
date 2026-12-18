@@ -916,6 +916,7 @@ test("contract: private generator sockets use real Room admission, body claims, 
   await room.alarm();
   assert.equal(room.players.size, 0);
   assert.equal(driver.stats().online, 0);
+  assert.equal(driver.stats().failure, "socket-refused");
   assert.equal((await room.stopFixtures(plan.run)).sockets, 0);
   await wake();
   assert.ok(room.fixtureCounts(plan.run).fenced);
