@@ -607,7 +607,7 @@ test("contract: only a fenced, empty directory and two complete physical and mot
 });
 
 test("contract: leased synthetic WebRTC uses no microphone, charges before negotiation and closes on retirement", async t => {
-  const { fixtureMedia } = await import("../src/crowd-media.js");
+  const { fixtureMedia } = await import("../crowd/media.js");
   const h = host(t);
   await h.post("start");
   const first = await h.reserve(ask(0)), meter = watchLease(first);
@@ -693,7 +693,7 @@ test("contract: private generator sockets use real Room admission, body claims, 
     }`;
   register("data:text/javascript," + encodeURIComponent(loader));
   const { CrowdRoom } = await import("../src/crowd-room.js");
-  const { fixtureDriver } = await import("../src/crowd-driver.js");
+  const { fixtureDriver } = await import("../crowd/driver.js");
   const globals = { Response, WebSocketPair: globalThis.WebSocketPair,
     WebSocketRequestResponsePair: globalThis.WebSocketRequestResponsePair };
   t.after(() => Object.assign(globalThis, globals));

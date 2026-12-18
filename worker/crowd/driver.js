@@ -1,8 +1,8 @@
 // Trusted generator loop adapter. Only private Room stubs can open sockets.
 // No public URL, login, identity or ticket leaves the isolated bindings.
-import { watchLease } from "./crowd-budget.js";
-import { fixtureMedia } from "./crowd-media.js";
-import { CROWD_ORIGIN } from "./crowd-fixtures.js";
+import { watchLease } from "../src/crowd-budget.js";
+import { fixtureMedia } from "./media.js";
+import { CROWD_ORIGIN } from "../src/crowd-fixtures.js";
 
 const encoder = new TextEncoder();
 export function fixtureDriver(controller, rooms, firstLease, micros) {

@@ -135,7 +135,8 @@ An abandoned response requires waiting for the next slice. Drain, loss of
 authorization, serial replacement or expiry blocks redemption.
 
 The private `CrowdRoom` namespace and trusted `fixtureDriver` are separate, unbound
-adapters. Neither island entry imports them. Keep them out of every public route.
+adapters. The client driver and browser media adapter live in `worker/crowd/`.
+Neither island entry imports them. Keep them out of every public route.
 The Room requires the dedicated crowd origin, `ENVIRONMENT=crowd-staging`,
 `CROWD_ROOM_MODE=isolated` and only the private controller binding. It refuses any
 additional binding, including the island database or media credentials.
