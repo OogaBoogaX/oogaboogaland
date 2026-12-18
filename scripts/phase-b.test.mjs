@@ -74,13 +74,33 @@ test("rule: live observations require paired guards, a reviewed ledger and measu
   const link = { protocol, media, setLimit: n => assert.equal(n, 1000), requests: () => 8, p: { inspect: () => p },
     m: { inspect: () => m, browser: { step: (_, action) => ({ result: action === "begin" ||
       { ...inventory, rtpBytes: 654 } }) } }, probe: () => ({ authenticatedMachines: 2, controlKey: true }) };
-  const profile = { budget: { maximum: { workerRequests: 1000, mediaBytes: 800 } }, protocol: { plan: { run: protocol }, config: { x: 0, z: 0, arrivalMs: 0 } },
-    media: { plan: { run: media, machines: 2 } }, tree: "e".repeat(40), operator: "fixture",
+  const profile = { budget: { maximum: { workerRequests: 1000, mediaBytes: 800 } }, protocol: { plan: { run: protocol, machines: 1,
+    startBefore: now + 10000 }, config: { x: 0, z: 0, arrivalMs: 0 } },
+    media: { plan: { run: media, players: 4, machines: 2, startBefore: now + 10000 }, config: { media: { scenario: "phase-b" } } }, tree: "e".repeat(40), operator: "fixture",
     evidence: { isolated: true, shadowWriteBindings: 0, priorReceipt: "offline", reviewedReserve: "test" } };
   const review = { reviewer: "fixture2", digest: reviewDigest(spec, profile, new URL(import.meta.url)) };
   const host = liveHost(link, profile, review, () => {});
   await assert.rejects(host.verify(spec, new URL("./phase-live.mjs", import.meta.url)), /Unreviewed/);
-  await host.verify(spec, new URL(import.meta.url));
+  let alarm = 42, idle = true, wrong = false;
+  for (const [peer, lane] of [[link.p, profile.protocol], [link.m, profile.media]]) {
+    peer.admission = (machines, challenge) => {
+      assert.equal(machines, lane.plan.machines);
+      const get = name => ({ name, challenge, run: lane.plan.run, at: now, empty: true,
+        alarm: name === "guard" ? alarm : null, state: "ready", media: lane.config.media && { ...lane.config.media, players: 4 },
+        plan: wrong && peer === link.m ? { ...lane.plan, machines: 1 } : lane.plan });
+      return { campaign: get("campaign"), watch: get("guard"), idle };
+    };
+  }
+  const verify = () => host.verify(spec, new URL(import.meta.url));
+  await assert.rejects(verify(), /Unverified admission/);
+  alarm = null;
+  idle = false;
+  await assert.rejects(verify(), /Previous machine/);
+  idle = true;
+  wrong = true;
+  await assert.rejects(verify(), /Wrong deployed/);
+  wrong = false;
+  await verify();
   await host.media.browser.step(media, "begin");
   await host.media.browser.step(media, "sample");
   const sample = () => host.window(protocol, start, now - 5, [{ opened: 16, frames: 12 }], true);

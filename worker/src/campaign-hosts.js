@@ -62,6 +62,12 @@ export class CampaignHosts extends DurableObject {
     });
   }
 
+  async unused(run) {
+    return run === this.#run && !this.#locked && (await this.ctx.storage.getAlarm()) === null &&
+      !(await this.ctx.storage.list({ prefix: "machine:", limit: 1 })).size &&
+      !(await this.ctx.storage.list({ prefix: "slot:", limit: 1 })).size;
+  }
+
   async #authority(machine, count) {
     if (this.#locked || !Number.isInteger(machine) || machine < 0 || machine >= count ||
         count !== this.env.HOST_DIGESTS.split(",").length) return null;

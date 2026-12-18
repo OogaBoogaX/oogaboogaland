@@ -9,7 +9,7 @@ const valid = x => Number.isSafeInteger(x) && x >= 0;
 const check = (ok, reason) => { if (!ok) throw new Error(reason); };
 const credential = x => typeof x === "string" && /^[A-Za-z0-9_-]{43}$/.test(x);
 const id = x => typeof x === "string" && /^[a-f0-9]{32}$/.test(x);
-const read = new Set(["status", "alerts", "inspect", "result", "verify"]);
+const read = new Set(["status", "alerts", "inspect", "result", "verify", "admission"]);
 
 // Count attempted ingress before dispatch, including failures. Keep
 // capacity for two stops, browser exits and both cleanup challenges.
@@ -69,6 +69,15 @@ export function connect({ port, protocol, media, reader, operator, machines }) {
       controller: { command, observe: row => command(row.run, "observe", row) },
       guard: { alerts: key => command(key, "alerts") },
       inspect: () => command(run, "inspect"),
+      async admission(machines, challenge) {
+        const result = await command(run, "admission", { machines, challenge });
+        for (const entry of [result?.campaign, result?.watch]) {
+          if (entry?.state !== "ready") continue;
+          const hash = value => createHash("sha256").update(value).digest("hex");
+          check(operator && entry.proof === hash(challenge + hash(operator)), "Wrong operator scope");
+        }
+        return result;
+      },
       async cleanup() {
         const challenge = randomUUID(), before = Date.now();
         const receipt = await command(run, "verify", { challenge });
@@ -141,6 +150,40 @@ export async function reconcile(link) {
     await wait(2000);
   }
   throw new Error("Unconfirmed cleanup");
+}
+
+// Deployment metadata alone cannot prove that each live object sees
+// the new plan. Poll the four authorities before reserving or starting.
+export async function awaitAdmission(link, profile) {
+  const sides = [[link.p, profile.protocol], [link.m, profile.media]];
+  const deadline = Math.min(...sides.map(([, h]) => h.plan.startBefore)) - 3000;
+  const match = (a, b) => !!a && !!b && Object.keys(a).length === Object.keys(b).length &&
+    Object.keys(b).every(k => b[k] && typeof b[k] === "object" ?
+    match(a[k], b[k]) : a[k] === b[k]);
+  let status = [];
+  while (Date.now() < deadline) {
+    const challenge = randomUUID(), before = Date.now();
+    const results = await Promise.all(sides.map(([side, h]) => side.admission(h.plan.machines, challenge)));
+    status = [];
+    for (const [i, result] of results.entries()) {
+      const { plan, config } = sides[i][1];
+      check(result?.idle === true, "Previous machine activity");
+      for (const [name, receipt] of [["campaign", result.campaign], ["guard", result.watch]]) {
+        check(receipt?.name === name && receipt.challenge === challenge && receipt.run === plan.run &&
+          receipt.empty === true && receipt.alarm === null && valid(receipt.at) &&
+          receipt.at >= before - 1000 && receipt.at <= Date.now() + 1000, "Unverified admission state");
+        status.push(receipt.state);
+        if (receipt.state === "ready") {
+          check(match(receipt.plan, plan) && (i ? match(receipt.media, { ...config.media, players: plan.players }) : !receipt.media),
+            "Wrong deployed grant");
+        } else check(receipt.state === "absent" || receipt.state === "early",
+          "Grant refused by " + (i ? "media " : "protocol ") + name + " (" + receipt.state + ")");
+      }
+    }
+    if (status.every(s => s === "ready") && Date.now() < deadline) return;
+    await wait(750);
+  }
+  throw new Error("Grant visibility timeout (" + status.join(", ") + ")");
 }
 
 // The trusted operator obtains the reviewed digest from the independent
@@ -241,6 +284,7 @@ export function liveHost(link, input, review, warn) {
       link.setLimit(budget.maximum.workerRequests);
       const seat = await link.probe();
       check(seat.controlKey && seat.authenticatedMachines === media.plan.machines, "Unarmed pair");
+      await awaitAdmission(link, profile);
       check(review.digest === reviewDigest(target, profile, file), "Ledger changed during preflight");
       spec = target;
     },

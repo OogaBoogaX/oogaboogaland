@@ -717,3 +717,12 @@ authority. Stop at the first unapproved case, configuration mismatch,
 budget gate or uncertain cleanup. One ingress counter now covers control
 requests, all browser machine calls and attempted tunnels. The last 256
 requests are held for shutdown and readback.
+
+Before any reservation, the operator challenges both controllers and both
+guards. Each must see the reviewed grant, prove its operator scope and
+report no saved state or alarm. The generator and browser registries must
+also be unused. Only a missing or early grant can be polled again within
+the start window. An installed secret alone cannot confirm admission.
+After a failed attempt preserve the ledger and lock, remove the grants
+and read the same private state again after expiry. No diagnostic read
+authorizes a retry or releases a reservation.

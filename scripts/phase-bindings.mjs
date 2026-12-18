@@ -16,6 +16,7 @@ export function phaseBindings(protocol, media, reader, operator) {
     vars: { ENVIRONMENT: "crowd-staging", PROTOCOL_RUN: protocol, MEDIA_RUN: media,
       READER_HASH: reader, ...(operator && { OPERATOR_HASH: operator }) },
     durable_objects: { bindings: [...control("P", player("controller")), ...control("M", audio("controller")),
+      ns("MACHINES", player("generator"), "GeneratorMachine"), ns("HOSTS", audio("hosts"), "CampaignHosts"),
       ns("ROOMS", player("room"), "CrowdRoom"), ns("REGISTRY", audio("registry"), "CrowdMediaRegistry")] },
     services: [service("P_CLEANUP", player("cleanup"), "CrowdCleanup"),
       service("M_CLEANUP", audio("cleanup"), "CrowdCleanup"), service("MOVE", player("movement"), "MovementControl"),

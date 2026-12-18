@@ -8,10 +8,10 @@ const count = value => Number.isSafeInteger(value) && value >= 0;
 const deny = () => new Response(null, { status: 404 });
 const commands = new Set(["start", "heartbeat", "hold", "cross", "drain", "stop"]);
 const steps = new Set(["begin", "renew", "rotate", "quiet", "sample", "drain"]);
-const reads = new Set(["status", "alerts", "result", "inspect", "verify"]);
+const reads = new Set(["status", "alerts", "result", "inspect", "verify", "admission"]);
 const bindings = new Set(["ENVIRONMENT", "PROTOCOL_RUN", "MEDIA_RUN", "READER_HASH", "OPERATOR_HASH",
   "P_CONTROL", "P_GUARD", "P_CLEANUP", "M_CONTROL", "M_GUARD", "M_CLEANUP", "ROOMS", "MOVE",
-  "GENERATORS", "BROWSERS", "REGISTRY"]);
+  "GENERATORS", "BROWSERS", "REGISTRY", "MACHINES", "HOSTS"]);
 
 // Only inspect occupied homes. No handles, session IDs, coordinates or
 // per-player observations leave the private service.
@@ -60,6 +60,17 @@ async function placement(env, run) {
 
 async function operate(env, side, run, op, data) {
   const controller = env[side + "_CONTROL"].getByName("campaign");
+  if (op === "admission") {
+    if (!count(data?.machines) || !data.machines || data.machines > 7) throw new Error("Wrong inventory");
+    const guard = env[side + "_GUARD"].getByName("guard");
+    const [campaign, watch, idle] = await Promise.all([
+      controller.admission(run, data.challenge), guard.admission(run, data.challenge),
+      side === "M" ? env.HOSTS.getByName(run).unused(run) :
+        Promise.all(Array.from({ length: data.machines }, (_, i) =>
+          env.MACHINES.getByName("generator:" + i).unused(run, data.machines))).then(rows => rows.every(v => v === true))
+    ]);
+    return { campaign, watch, idle };
+  }
   if (op === "status" || commands.has(op)) return controller.command(run, op);
   if (op === "alerts") return env[side + "_GUARD"].getByName("guard").alerts(run);
   if (op === "result") return controller.result(run);
