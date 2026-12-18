@@ -10,7 +10,8 @@ export function mediaGrant(plan, media) {
       !units.every(k => Number.isSafeInteger(media.unit?.[k]) && media.unit[k] > 0 &&
         media.unit[k] <= plan.limit[k])) return null;
   const { frames, bytes, micros } = media.unit;
-  return { scenario: media.scenario, unit: { frames, bytes, micros } };
+  return { scenario: media.scenario, unit: { frames, bytes, micros },
+    ...(media.continuous === true ? { continuous: true } : {}) };
 }
 
 export function mediaPlan(media, slot) {
@@ -23,7 +24,7 @@ export function mediaPlan(media, slot) {
   const peers = Number(publish) + Math.ceil(listen.length / BATCH);
   const reserve = {};
   for (const k of units) reserve[k] = media.unit[k] * peers;
-  return { publish, listen, reserve };
+  return { publish, listen, reserve, ...(media.continuous === true ? { continuous: true } : {}) };
 }
 
 // Private controller RPC. Burn the right to open this set of peers once per
@@ -54,5 +55,20 @@ export function mediaAuthority(state, request, claim, now) {
     const other = slots[Math.ceil((id + 1) * plan.machines / plan.players) - 1];
     if (!other?.audio?.[id] || other.serial !== source.serial || now >= other.until) return null;
   }
+  return true;
+}
+
+// A complete, unchanged matrix means every permitted source is in the same
+// renewal. Charge all 200 slots in one controller operation or none at all.
+export function renewMatrix(state, request, now) {
+  if (!state.media?.continuous || !Array.isArray(request.keys) || request.keys.length !== 200 ||
+      state.slots.some(s => !s)) return null;
+  const slots = state.slots.map(s => ({ ...s, audio: { ...s.audio }, mediaCost: s.mediaCost && { ...s.mediaCost } }));
+  const next = { ...state, slots };
+  for (let i = 0; i < 200; i++) {
+    const key = request.keys[i];
+    if (key?.slot !== i || !mediaAuthority(next, { ...key, sources: [] }, !request.verify, now)) return null;
+  }
+  if (!request.verify) state.slots = slots;
   return true;
 }

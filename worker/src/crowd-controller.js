@@ -1,7 +1,7 @@
 // #1482. Separate, deliberately unbound Worker entry. Never imported by the island or Ooga Chat.
 // The public surface controls a single pre-approved run. Only a private namespace stub can request
 // a generator lease or synthetic slot ticket. No island bindings, microphone sessions or deployment config.
-import { mediaGrant, mediaAuthority } from "../crowd/matrix.js";
+import { mediaGrant, mediaAuthority, renewMatrix } from "../crowd/matrix.js";
 import { DurableObject } from "cloudflare:workers";
 import { fixtureBatch, CROWD_ORIGIN as ORIGIN } from "./crowd-fixtures.js";
 import { sameString, sha256Hex } from "./crypto.js";
@@ -257,6 +257,10 @@ export class CrowdController extends DurableObject {
     return this.#change(request?.run, "checkMedia", request);
   }
 
+  renewMedia(request) {
+    return this.#change(request?.run, "renewMedia", request);
+  }
+
   alarm() {
     return this.#change(null, null, null);
   }
@@ -304,6 +308,7 @@ export class CrowdController extends DurableObject {
           reply = record(s);
         } else if (s && action !== "start") {
           if (action === "result") reply = settlement(s, "crowd-staging");
+          else if (action === "renewMedia") reply = renewMatrix(s, request, now);
           else if (action === "claimMedia" || action === "checkMedia") {
             if (g.media) reply = mediaAuthority(s, request, action === "claimMedia", now);
           }

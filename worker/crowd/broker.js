@@ -53,6 +53,7 @@ export function mediaBroker({ environment, origin, run, controller, provider }) 
 
   function close(m) {
     if (members.get(m.key.slot) !== m) return;
+    if (round) { abortRound(); return; }
     members.delete(m.key.slot);
     clearTimeout(m.timer);
     for (const s of m.sessions) if (!s.closed) void release(s);
@@ -73,6 +74,7 @@ export function mediaBroker({ environment, origin, run, controller, provider }) 
     m.sessions.push(s);
     await authorized(m, s);
     const key = { ...m.key, batch: s.batch, until: Math.min(m.key.until, ...s.sources.map(p => p.key.until)) };
+    s.arm = key;
     if (await provider.arm(key) !== true) throw new Error();
     await authorized(m, s);
     const result = await client.newSession();
@@ -98,6 +100,45 @@ export function mediaBroker({ environment, origin, run, controller, provider }) 
     return { ...m.key, sdp, mids: ordered };
   }
 
+  // Only the coordinator sees the complete session inventory. Keep the
+  // original hard deadlines until a compare-and-swap covering every session
+  // succeeds. A lost acknowledgement or a missing participant fences the run.
+  let round;
+  function abortRound() {
+    const current = round;
+    round = null;
+    for (const row of current.rows) row?.resolve(false);
+    void inventory(run, true);
+  }
+
+  async function commitRound(current) {
+    const rows = current.rows, keys = rows.map(r => r.next);
+    const valid = () => round === current && rows.every(r => live(r.m));
+    pending++;
+    try {
+      if (await controller.renewMedia({ run, keys }) !== true || !valid()) throw new Error();
+      const changes = [], sessions = [];
+      for (const { m, next } of rows) for (const s of m.sessions) {
+        const until = Math.min(next.until, ...s.sources.map(p => keys[p.key.slot].until));
+        if (s.closed || !s.accepted || s.arm.until <= Date.now() || until <= s.arm.until) throw new Error();
+        changes.push({ id: s.id, previous: s.arm, next: { ...next, batch: s.batch, until } });
+        sessions.push(s);
+      }
+      if (await provider.renew(run, changes) !== true || !valid() ||
+          await controller.renewMedia({ run, keys, verify: true }) !== true || !valid()) throw new Error();
+      for (let i = 0; i < sessions.length; i++) sessions[i].arm = changes[i].next;
+      for (const { m, next, resolve } of rows) {
+        clearTimeout(m.timer);
+        Object.assign(m.key, next);
+        m.timer = setTimeout(() => close(m), next.until - Date.now());
+        resolve(true);
+      }
+      round = null;
+    } catch {
+      if (round === current) abortRound();
+    } finally { pending--; }
+  }
+
   function bind(lease, slot) {
     if (fenced || queue.length >= 1600 || lease?.run !== run || !Number.isInteger(slot) || slot < 0 || slot >= 200 ||
         slot < lease.first || slot >= lease.end || !Number.isSafeInteger(lease.until) ||
@@ -106,7 +147,7 @@ export function mediaBroker({ environment, origin, run, controller, provider }) 
     const m = { key, sessions: [], batches: new Map(), ready: false };
     let used = false;
     async function invoke(q, fn, session) {
-      if (!same(q, key) || !live(m)) return null;
+      if (round || !same(q, key) || !live(m)) return null;
       pending++;
       try { return await fn(); }
       catch {
@@ -127,6 +168,7 @@ export function mediaBroker({ environment, origin, run, controller, provider }) 
         return invoke(q, async () => {
           const config = await controller.claimMedia(key);
           if (!live(m) || !config || config.publish !== q.publish || !Array.isArray(q.listen) ||
+              !!config.continuous !== !!q.continuous || config.continuous && typeof provider.renew !== "function" ||
               q.listen.length !== config.listen.length || config.listen.some((n, i) => n !== q.listen[i]) ||
               !["frames", "bytes", "micros"].every(k => q.reserve?.[k] === config.reserve[k])) throw new Error();
           m.config = config;
@@ -146,7 +188,7 @@ export function mediaBroker({ environment, origin, run, controller, provider }) 
         return invoke(q, async () => {
           if (!m.sender?.offered || m.ready) throw new Error();
           await authorized(m, m.sender);
-          m.ready = true;
+          m.ready = m.sender.accepted = true;
           return true;
         });
       },
@@ -173,7 +215,21 @@ export function mediaBroker({ environment, origin, run, controller, provider }) 
           await authorized(m, s);
           await client.renegotiate(s.id, q.sdp);
           await authorized(m, s);
+          s.accepted = true;
           return true;
+        });
+      },
+      renew(q, next) {
+        if (!live(m) || !same(q, key) || pending || members.size !== 200 || !m.config?.continuous ||
+            m.sessions.length !== Number(m.config.publish) + Math.ceil(m.config.listen.length / BATCH) ||
+            round?.rows[slot] || typeof provider.renew !== "function" || typeof controller.renewMedia !== "function" ||
+            next?.run !== run || next.slot !== slot || next.machine !== key.machine ||
+            !Number.isSafeInteger(next.serial) || next.serial <= key.serial ||
+            !Number.isSafeInteger(next.until) || next.until <= key.until || next.until > Date.now() + 10000) return false;
+        round ??= { rows: Array(200), size: 0 };
+        return new Promise(resolve => {
+          round.rows[slot] = { m, next: { run, machine: key.machine, slot, serial: next.serial, until: next.until }, resolve };
+          if (++round.size === 200) void commitRound(round);
         });
       },
       close(q) { if (same(q, key)) { used = true; close(m); } }
@@ -183,6 +239,10 @@ export function mediaBroker({ environment, origin, run, controller, provider }) 
   async function inventory(name, stop) {
     if (name !== run || !stop && !fenced) return null;
     if (stop) {
+      if (round) {
+        for (const row of round.rows) row?.resolve(false);
+        round = null;
+      }
       fenced = true;
       for (const m of members.values()) close(m);
     }

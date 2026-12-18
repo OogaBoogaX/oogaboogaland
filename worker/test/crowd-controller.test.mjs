@@ -861,15 +861,16 @@ test("contract: private generator sockets use real Room admission, body claims, 
 
 // No service, browser, network or credentials. The real controller and
 // broker negotiate through deliberately reordered provider responses.
-async function voiceHost(t, scenario = "all", publishers = 200) {
+async function voiceHost(t, scenario = "all", publishers = 200, continuous = false) {
   const { mediaBroker } = await import("../crowd/broker.js");
   const { mediaPlan } = await import("../crowd/matrix.js");
   const config = { ...plan, players: 200, publishers, machines: 1 };
-  const media = { scenario, unit: { frames: 2, bytes: 100, micros: 8 } };
+  const media = { scenario, continuous, unit: { frames: 2, bytes: 100, micros: 8 } };
   const h = host(t, config), controller = h.env.CROWD_CONTROLLER.getByName("campaign");
   h.env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: config, fixtures: true, media });
   assert.equal((await h.post("start")).status, 200);
-  const lease = await h.reserve({ ...ask(0), want: config.limit });
+  // Continuous runs must leave headroom for the next provider observation.
+  const lease = await h.reserve({ ...ask(0), want: continuous ? want : config.limit });
   const key = (slot, l = lease) => ({ slot, run: config.run, machine: l.machine, serial: l.serial, until: l.until });
   const redeem = async (l, ids) => {
     for (let i = 0; i < ids.length; i += 32) {
@@ -908,12 +909,7 @@ async function voiceHost(t, scenario = "all", publishers = 200) {
   return { ...h, broker, controller, lease, key, redeem, provider, offers, counts, options: n => mediaPlan(media, n), args };
 }
 
-test("contract: two concurrent 199-source listeners detect suppression, recovery and wrong tones across seven peers each", async t => {
-  const { fixtureMedia } = await import("../crowd/media.js");
-  const h = await voiceHost(t), ids = Array.from({ length: 200 }, (_, n) => n);
-  await h.redeem(h.lease, ids);
-  const meter = watchLease(h.lease);
-  t.after(() => meter.cancel());
+function fakeMedia(t, h) {
   const speaking = new Set(), wrong = new Set(), muted = new Set();
   let peers = 0;
   const tones = [];
@@ -958,12 +954,22 @@ test("contract: two concurrent 199-source listeners detect suppression, recovery
     globalThis[key] = stub;
     t.after(() => { if (prior) Object.defineProperty(globalThis, key, prior); else delete globalThis[key]; });
   }
+  return { speaking, wrong, muted, peers: () => peers };
+}
+
+test("contract: two concurrent 199-source listeners detect suppression, recovery and wrong tones across seven peers each", async t => {
+  const { fixtureMedia } = await import("../crowd/media.js");
+  const h = await voiceHost(t), ids = Array.from({ length: 200 }, (_, n) => n);
+  await h.redeem(h.lease, ids);
+  const meter = watchLease(h.lease);
+  t.after(() => meter.cancel());
+  const { speaking, wrong, muted, peers } = fakeMedia(t, h);
   const calls = await Promise.all(ids.map(n => fixtureMedia(h.lease, meter, n,
     { ...h.options(n), broker: h.broker.bind(h.lease, n) })));
   assert.ok(calls.every(Boolean));
   assert.deepEqual(await Promise.all([calls[0].subscribe(), calls[199].subscribe()]), [true, true]);
   assert.equal(await calls[0].subscribe(), false);
-  assert.equal(peers, 214);
+  assert.equal(peers(), 214);
   assert.equal(h.counts.answers, 14);
   assert.equal(calls[0].sample([]).unexpected, 0);
   for (const n of ids) { assert.ok(calls[n].speak(true)); speaking.add(n); }
@@ -982,17 +988,74 @@ test("contract: two concurrent 199-source listeners detect suppression, recovery
   assert.equal(calls[0].sample([0]), null);
   const report = meter.retire();
   assert.deepEqual(report.used, h.stored().slots[0].mediaCost);
-  assert.equal(peers, 0);
+  assert.equal(peers(), 0);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.counts.closed, 214);
   assert.deepEqual(await h.broker.fence(plan.run), { run: plan.run, fenced: true, sessions: 0, tracks: 0 });
   assert.equal(h.broker.bind(h.lease, 0), null);
 });
 
+test("contract: ten simulated minutes renew a 200-slot announcement in place until the independent fence refuses", async t => {
+  const { fixtureDriver } = await import("../crowd/driver.js");
+  const h = await voiceHost(t, "announcement", 1, true), { controller, lease } = h;
+  const { speaking, peers } = fakeMedia(t, h);
+  const room = {
+    async fetch(req) {
+      const get = k => req.headers.get("x-" + k);
+      if (!await controller.redeemFixtures({ run: get("run"), serial: +get("serial"), machine: +get("machine"),
+        items: [{ slot: +get("slot"), ticket: get("ticket") }] })) return { status: 403 };
+      return { status: 101, webSocket: { addEventListener() {}, accept() {}, close() {} } };
+    },
+    renew: q => controller.redeemFixtures(q)
+  };
+  let rotations = 0;
+  h.provider.renew = (run, rows) => {
+    assert.equal(run, lease.run);
+    assert.equal(rows.length, 200);
+    assert.equal(new Set(rows.map(r => r.id)).size, 200);
+    for (const { previous, next } of rows) {
+      assert.equal(previous.serial, rotations + 1);
+      assert.equal(next.serial, previous.serial + 1);
+      assert.equal(next.until, previous.until + 6000);
+      assert.equal(next.slot, previous.slot);
+    }
+    return ++rotations <= 100;
+  };
+  const driver = fixtureDriver(controller, { getByName: () => room }, lease, 1);
+  t.after(driver.stop);
+  assert.ok(await driver.advance());
+  const calls = await Promise.all(Array.from({ length: 200 }, (_, n) =>
+    driver.matrixAudio(n, { ...h.options(n), continuous: true }, h.broker)));
+  assert.ok((await Promise.all(calls.map(c => c.subscribe()))).every(Boolean));
+  assert.ok(calls[0].speak(true));
+  speaking.add(0);
+  for (let i = 0; i <= 100; i++) {
+    h.advance(6000);
+    assert.ok(await h.observe());
+    assert.equal((await h.post("heartbeat")).status, 200);
+    assert.equal(await driver.advance(want, 0), i < 100);
+    if (i < 100) {
+      assert.equal(peers(), 200);
+      assert.equal(h.counts.opened, 200);
+      assert.equal(h.counts.closed, 0);
+      assert.equal(calls[199].sample([0]).matching, 1);
+      assert.equal(h.stored().slots[0].mediaCost.frames, 400);
+    }
+  }
+  assert.equal(rotations, 101);
+  assert.equal(peers(), 0);
+  assert.equal(calls[0].speak(true), false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.counts.closed, 200);
+  assert.equal((await h.broker.status(lease.run)).sessions, 0);
+});
+
 test("rule: media burns only redeemed slots, checks linked sources, reopens on renewal and rejects understated usage", async t => {
   const { mediaBroker } = await import("../crowd/broker.js");
   const h = await voiceHost(t, "linked", 100), { controller, lease, key, broker } = h;
   assert.equal((await h.post("claimMedia")).status, 404);
+  assert.equal((await h.post("renewMedia")).status, 404);
+  assert.equal(await controller.renewMedia({ run: lease.run, keys: Array.from({ length: 200 }, (_, i) => key(i)) }), null);
   assert.equal(mediaBroker({ ...h.args, environment: "production" }), null);
   assert.equal(mediaBroker({ ...h.args, provider: { ...h.provider, fence: null } }), null);
   assert.equal(await controller.claimMedia(key(0)), null);

@@ -41,7 +41,10 @@ test("contract: generated speech preserves a quiet interval, a restart and an in
   assert.equal(nodes[0].closed, 1);
   assert.equal(nodes[0].until, 0);
   assert.equal(nodes[1].until, 6);
+  assert.ok(second.extend(12));
+  assert.equal(nodes[1].until, 12);
   nodes[1].onended();
+  assert.equal(second.extend(20), false);
   second.stop();
   assert.equal(nodes[1].closed, 1);
 });

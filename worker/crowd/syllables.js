@@ -40,7 +40,11 @@ export function syllables(audio, gain, slot, seconds) {
   const now = audio.currentTime;
   node.start(now);
   node.stop(now + seconds);
-  return { stop() {
+  return { extend(end) {
+    if (!live || !Number.isFinite(end) || end <= audio.currentTime) return false;
+    node.stop(end);
+    return true;
+  }, stop() {
     if (!live) return;
     live = false;
     node.onended = null;

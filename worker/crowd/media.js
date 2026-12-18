@@ -5,23 +5,27 @@ import { syllables } from "./syllables.js";
 import { BATCH } from "./matrix.js";
 const hz = slot => 300 + slot * 20;
 
-export async function fixtureMedia(lease, meter, slot, { publish, listen, reserve, broker, speech = false }) {
+export async function fixtureMedia(lease, meter, slot, { publish, listen, reserve, broker, speech = false, continuous = false }) {
   const matrix = broker?.protocol === "isolated-sfu-v1";
-  if (typeof speech !== "boolean" || typeof publish !== "boolean" || !Number.isInteger(slot) || !Array.isArray(listen) ||
+  if (typeof continuous !== "boolean" || continuous && !matrix ||
+      typeof speech !== "boolean" || typeof publish !== "boolean" || !Number.isInteger(slot) || !Array.isArray(listen) ||
       listen.length > (matrix ? 199 : 64) || !publish && !listen.length || new Set(listen).size !== listen.length ||
       listen.some(n => !Number.isInteger(n) || n < 0 || n >= 200 || n === slot) ||
       broker?.environment !== "crowd-staging" || (matrix ? typeof broker.begin !== "function" : typeof broker.answer !== "function") ||
       typeof broker.close !== "function" || !Number.isSafeInteger(reserve?.micros) || reserve.micros <= 0 ||
       !meter.take(slot, publish, reserve)) return null;
-  const { run, machine, serial, until } = lease, { signal } = meter;
+  const { run, machine } = lease;
+  let { serial, until } = lease, { signal } = meter;
   const key = { run, machine, serial, slot, ...(matrix ? { until } : {}) }, wanted = listen.slice(), receivers = new Map();
   const peers = [];
   let audio, source, gain, output, track, phrase, sent = false, stopped = false, cancel;
+  let rotation, prepared = false;
   const ended = new Promise(resolve => { cancel = resolve; });
 
   function close() {
     if (stopped) return;
     stopped = true;
+    clearTimeout(rotation);
     signal.removeEventListener("abort", close);
     cancel(null);
     for (const peer of peers) {
@@ -46,7 +50,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
   }
 
   function live() {
-    if (stopped || signal.aborted || Date.now() >= until) { close(); return false; }
+    if (stopped || !prepared && signal.aborted || Date.now() >= until) { close(); return false; }
     return true;
   }
   function sample(speaking) {
@@ -132,21 +136,58 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
     const sdp = await local(pc, await pc.createAnswer());
     if (await broker.accept({ ...key, batch, type: "answer", sdp }) !== true || !live()) throw new Error();
   }
-  let subscribed = false;
+  let subscribed = false, complete = false;
   async function subscribe() {
     if (!live() || subscribed) return false;
     subscribed = true;
     try {
       const calls = Array.from({ length: Math.ceil(wanted.length / BATCH) }, (_, i) => receive(i));
-      return !!await Promise.race([Promise.all(calls), ended]) && live();
+      complete = !!await Promise.race([Promise.all(calls), ended]) && live();
+      return complete;
     } catch { close(); return false; }
+  }
+
+  // The driver hands off its meter during exchange. Enforce the old
+  // deadline independently while the new Room tickets and peer grants settle.
+  function prepare() {
+    if (!complete || !live() || prepared || typeof broker.renew !== "function") return false;
+    prepared = true;
+    rotation = setTimeout(close, until - Date.now());
+    signal.removeEventListener("abort", close);
+    return true;
+  }
+  async function renew(next, budget) {
+    if (!prepared || !live()) return false;
+    prepared = false;
+    signal = budget.signal;
+    signal.addEventListener("abort", close, { once: true });
+    const fresh = { run, slot, machine, serial: next.serial, until: next.until };
+    try {
+      if (!live() || next.run !== run || next.machine !== machine || next.serial <= serial || next.until <= until ||
+          !budget.take(slot, publish, reserve) ||
+          await Promise.race([broker.renew(key, fresh), ended]) !== true || !live()) throw new Error();
+      clearTimeout(rotation);
+      Object.assign(key, fresh);
+      serial = fresh.serial;
+      until = fresh.until;
+      if (source) {
+        const end = audio.currentTime + (until - Date.now()) / 1000;
+        source.stop(end);
+        if (phrase && !phrase.extend(end)) throw new Error();
+      }
+      return true;
+    } catch {
+      close();
+      Promise.resolve().then(() => broker.close(fresh)).catch(() => {});
+      return false;
+    }
   }
 
   async function connect() {
     if (!live()) return null;
     if (matrix) {
       sent = true;
-      if (await broker.begin({ ...key, publish, listen: wanted, reserve }) !== true || !live()) throw new Error();
+      if (await broker.begin({ ...key, publish, listen: wanted, reserve, continuous }) !== true || !live()) throw new Error();
     }
     audio = new AudioContext({ sampleRate: 48000 });
     await audio.resume();
@@ -181,7 +222,7 @@ export async function fixtureMedia(lease, meter, slot, { publish, listen, reserv
       if (!live()) return null;
       if (matrix && (await broker.ready(key) !== true || !live())) throw new Error();
     }
-    return { close, sample, ...(matrix ? { subscribe } : {}), speak(on) {
+    return { close, sample, ...(matrix ? { subscribe } : {}), ...(continuous ? { prepare, renew } : {}), speak(on) {
       if (!live() || !track || typeof on !== "boolean") return false;
       track.enabled = on;
       return true;

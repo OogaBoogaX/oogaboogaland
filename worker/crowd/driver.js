@@ -10,6 +10,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
     throw new Error("Invalid generator configuration");
   const { run, machine, first, end } = firstLease;
   const peers = new Map(), media = new Set();
+  const continuing = new Map();
   let meter, lease, busy = false, ended = false;
   let opened = 0, closed = 0, frames = 0, bytes = 0, welcomes = 0;
 
@@ -24,6 +25,8 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
   function stop() {
     if (ended) return;
     ended = true;
+    for (const call of continuing.values()) call.close();
+    continuing.clear();
     for (const slot of peers.keys()) remove(slot);
     meter?.cancel();
   }
@@ -49,7 +52,10 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
       const keep = [];
       for (const { slot, ticket } of batch.items) {
         if (ended) throw new Error("Expired lease");
-        if (replace?.(slot, next)) remove(slot);
+        if (replace?.(slot, next)) {
+          if (continuing.has(slot)) throw new Error("Cannot replace a continuous media fixture");
+          remove(slot);
+        }
         if (peers.has(slot)) { keep.push({ slot, ticket }); continue; }
         const response = await room.fetch(new Request(CROWD_ORIGIN + "/fixture", { headers: {
           Upgrade: "websocket", "x-run": run, "x-machine": String(machine), "x-slot": String(slot),
@@ -74,6 +80,14 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
       if (keep.length && !await room.renew({ ...batch, items: keep })) throw new Error("Renewal refused");
     }
     if (ended || !meter.occupancy(peers.size)) throw new Error("Generator stopped");
+    if (continuing.size) {
+      const renewals = [];
+      for (const [slot, call] of continuing) {
+        media.add(slot);
+        renewals.push(call.renew(next, meter));
+      }
+      if (!(await Promise.all(renewals)).every(Boolean)) throw new Error("Media renewal failed");
+    }
   }
 
   async function advance(want, lagMs, replace) {
@@ -86,6 +100,7 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
       });
       let next = firstLease;
       if (meter) {
+        for (const call of continuing.values()) if (!call.prepare()) throw new Error("Media not ready");
         meter.signal.removeEventListener("abort", stop);
         const request = { ...meter.retire(), want, lagMs };
         next = await Promise.race([controller.reserve(request), deadline]);
@@ -101,13 +116,15 @@ export function fixtureDriver(controller, rooms, firstLease, micros) {
     advance, stop,
     window() { return { issued: lease.issued, until: lease.until, phase: lease.phase }; },
     // The coordinator binds an endpoint to this exact lease. Give the
-    // browser the slot capability alone. Retirement aborts it before renewal.
+    // browser the slot capability alone. Retirement normally aborts the peer.
     async matrixAudio(slot, options, coordinator) {
       if (ended || busy || !peers.has(slot) || media.has(slot) || !options) return null;
       const broker = coordinator.bind(lease, slot);
       if (!broker) return null;
       media.add(slot);
-      return fixtureMedia(lease, meter, slot, { ...options, broker });
+      const call = await fixtureMedia(lease, meter, slot, { ...options, broker });
+      if (call && options.continuous === true) continuing.set(slot, call);
+      return call;
     },
     async audio(slot, options) {
       if (ended || busy || !peers.has(slot) || media.has(slot) || !options) return null;

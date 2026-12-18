@@ -319,13 +319,31 @@ them, creates a credential, contacts a service or enables public signaling.
    onset, mixed audio, intelligibility, gaps and denied-source leakage separately.
    These fixtures do not exercise game permission changes, TURN, public Room
    routing, browser autoplay policy or physical device quality.
-7. Close every handle before rotating. Each independent provider deadline is
-   fixed to the earliest source or listener expiry, at most ten seconds.
-   Retirement aborts the browser graph. Exchange the lease, redeem fresh slots,
-   bind fresh handles and repeat the publication barrier. For a ten-minute
-   campaign record each restart, actual receiving time, gaps and repeated setup
-   costs. No peer carries over a deadline. A continuous ten-minute call still
-   needs separate authorization and a provider supporting fenced renewal.
+7. By default close every handle before rotating. Each provider deadline is
+   the earliest source or listener expiry, at most ten seconds. Exchange the
+   lease, redeem fresh slots, bind fresh handles and repeat the publication
+   barrier. Report each restart, receiving time, gaps and repeated setup costs.
+
+For a separately approved continuous matrix set `media.continuous` to true
+in the immutable grant and pass the resulting `mediaPlan` to every driver.
+Call all machines' `advance` concurrently with headroom before the earliest
+expiry. Keep cost observations and operator heartbeats ahead of renewals.
+Do not combine a replacement socket drill with this continuity measurement.
+All 200 participants must finish subscribing before the first exchange.
+Each renewal redeems fresh Room tickets and charges the full peer allowance
+again. The broker waits for every slot and the controller validates the new
+serials and reservations together before any deadline changes.
+
+This mode requires a trusted provider implementing `renew(run, changes)`.
+Atomically compare the exact active inventory against each session's
+`{id, previous}` and replace the stored arm with `next` only if every old arm
+is current, unexpired and unfenced. Return true only after durable success.
+The broker rechecks authority before acknowledging a new deadline to the
+browsers. Any refusal, lost participant or late acknowledgement stops the
+round. The existing deadlines protect against lost requests and the independent
+provider must honor fences even if a renewal reply goes missing. A fake clock
+and provider cover a ten-minute announcement with 199 listeners locally.
+Real audio continuity still needs provider, network and device measurements.
 
 The provider must implement the `worker/src/sfu.js` client interface for a
 dedicated app, declare its matching `environment` and `run`, and independently
