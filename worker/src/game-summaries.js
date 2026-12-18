@@ -6,6 +6,7 @@
 // while a page follows it). It is cached at the edge for SUMMARY_MAX_AGE seconds, so however many pages poll it, each
 // table is woken at most once in that time per data centre: every wake is billed, so pages poll it once a minute too.
 import { GAME_KINDS, gameName } from "./games.js";
+import { floorRoom } from "./high-rollers.js";
 import { allowed, getSessionFromRequest, json } from "./http.js";
 
 export const SUMMARY_MAX_AGE = 60;
@@ -29,7 +30,7 @@ export const createGameSummaries = (cacheOf = () => globalThis.caches && globalT
       const found = await session(request, env, true);
       if (!found) return json({ error: "sign in" }, 401);
       if (!await allowed(env.GAME_LIMITER, "seating:" + found.player.id)) return json({ error: "too many requests" }, 429);
-      if (roof && !await env.ROOM.getByName("island").deckGuest(found.player.id)) return json({ error: "High Rollers guests only" }, 403);
+      if (roof && !await env.ROOM.getByName(floorRoom(env)).deckGuest(found.player.id)) return json({ error: "High Rollers guests only" }, 403);
     } catch { return json({ error: "unavailable" }, 503); }
   }
   // The authenticated directory is identical for all signed-in players. Its edge key is not a lobby route.

@@ -38,7 +38,7 @@
 // handed back (`ran(job, result, now)`) and the game saved before the next. One that fails is run again, at the next message
 // or RETRY_MS on; an account's record of work left undone is offered back to the game by the alarm (`owes`).
 import { DurableObject } from "cloudflare:workers";
-import { CLOSE_KICK, CLOSE_PROTOCOL, pokerSuites, pokerSlotFloor, inspectReporter, playerFromHeaders, flooding, floodList, takeToken } from "./protocol.js";
+import { CLOSE_KICK, CLOSE_PROTOCOL, pokerSuites, pokerSlotFloor, rollers, inspectReporter, playerFromHeaders, flooding, floodList, takeToken } from "./protocol.js";
 import { kindOf } from "./games.js";
 import { mayHost } from "./poker-hosting.js";
 import "../../src/js/game-wire.js";
@@ -125,7 +125,7 @@ export class GameHost extends DurableObject {
       if (this.game.kept && this.game.kept()) {
         let there = true;
         try {
-          const occupied = await Promise.all(["island", "emberden-aquarium"].map(name => this.env.ROOM.getByName(name).denOccupied()));
+          const occupied = await Promise.all([rollers.floorRoom(this.env), "emberden-aquarium"].map(name => this.env.ROOM.getByName(name).denOccupied()));
           there = occupied.some(Boolean);
         } catch { /* the room unreachable: play on, and ask again next time */ }
         if (this.game.den(there, now) && !await this.save(now)) throw new Error("The game's record was not saved");
@@ -222,7 +222,7 @@ export class GameHost extends DurableObject {
     if (!this.bind(name)) return new Response("No such game", { status: 404 });
     if (watching && !this.kind.watchers) return new Response("Sign in first", { status: 403 });
     if(this.suite && (!who || this.suite.locked && !pokerSuites.insideSuite(this.suite,who.id)))return new Response("Private suite",{status:403});
-    if(this.highRoller && (!who || !await this.env.ROOM.getByName("island").deckGuest(who.id)))return new Response("High Rollers guests only",{status:403});
+    if(this.highRoller && (!who || !await this.env.ROOM.getByName(rollers.floorRoom(this.env)).deckGuest(who.id)))return new Response("High Rollers guests only",{status:403});
     // (a session on its way between this object and the Room settles first, so one of them marks who is at the table)
     if(this.suite && (this.suiteWork || this.suite.due))try { await this.publishSuite(); } catch { return new Response("Retry connection",{status:503}); }
     const generation = this.forgetGeneration, suiteLefts=this.suiteLefts, suiteGeneration=this.suite?.locked?this.suite.generation:null;
@@ -298,7 +298,7 @@ export class GameHost extends DurableObject {
     const bucket = p.buckets[name] || (p.buckets[name] = { tokens: b.burst, at: now });
     if (!takeToken(bucket, b.rate, now, b.burst)) return;
     if(this.highRoller && msg.t==="sit"){
-      return this.env.ROOM.getByName("island").deckGuest(p.id).then(ok=>{
+      return this.env.ROOM.getByName(rollers.floorRoom(this.env)).deckGuest(p.id).then(ok=>{
         if(this.byWs(ws)!==p)return;
         if(ok)return this.applyMessage(p,msg,Date.now());
         else this.evict(p,"visit ended");

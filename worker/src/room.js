@@ -146,7 +146,7 @@ export class Room extends DurableObject {
     // Staging pilot only. One pending seat per incoming account, scoped to the
     // upgrade itself. A hosted copy has its own membership and admission rules.
     this.arrivals = !this.copy && env.ROOM && env.ENVIRONMENT === "staging" && env.DESTINATION_ADMISSION === "1" ? new Set() : null;
-    this.splitCasino = !!this.arrivals && env.DESTINATION_CASINO === "1";
+    this.splitCasino = !!this.arrivals && rollers.floorRoom(env) === "emberden-casino";
     this.departures = this.arrivals ? new Map() : null;
     this.crossings = this.arrivals ? { attempts: 0, recovered: 0, reconciled: 0, conflicts: 0, failed: 0 } : null;
     this.chat = chatLog();

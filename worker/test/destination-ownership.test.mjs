@@ -104,6 +104,23 @@ test("contract: zone labels do not allocate Rooms and delayed voice cleanup foll
   }
 });
 
+test("rule: only the current casino authority can admit a signed-in rooftop summary", async () => {
+  const { calls, send, env } = edge();
+  Object.assign(env, { ENVIRONMENT: "staging", DESTINATION_ADMISSION: "1", DESTINATION_CASINO: "1" });
+  for (const kind of ["poker", "blackjack"]) {
+    const path = "/api/games/" + kind + "?seating=high-rollers";
+    env.ROOM.getByName = name => ({ deckGuest: async () => name === "island" });
+    assert.equal((await send(path, { upgrade: false })).status, 403);
+    assert.equal(calls.length, 0);
+    env.ROOM.getByName = name => ({ deckGuest: async id => name === "emberden-casino" && id === 73 });
+    assert.equal((await send(path, { upgrade: false })).status, 200);
+    calls.length = 0;
+    env.ENVIRONMENT = "production";
+    assert.equal((await send(path, { upgrade: false })).status, 403);
+    env.ENVIRONMENT = "staging";
+  }
+});
+
 test("rule: public, named and rooftop summaries query distinct approved lists and never a suite", async () => {
   const { calls, send, env } = edge();
   for (const [kind, publicVenues, guests] of [["poker", floor, roof], ["blackjack", blackjack, roofBlackjack]]) {

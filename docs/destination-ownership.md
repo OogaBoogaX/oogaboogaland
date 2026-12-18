@@ -84,6 +84,11 @@ cannot enter or leave the casino. A suite still needs the aquarium's check.
 The casino accepts the public venue messages only. The aquarium runs the two
 gallery lifts and relays changes to the casino. Table sockets, seat leases
 and game host names are unchanged. The island still owns public chat and links.
+The lobby and GameHost ask that same public floor for High Rollers access,
+including a fresh check on each attempt to sit. A sleeping public table
+checks both casino and aquarium presence. A private suite's check stays
+with the aquarium. Use the casino pilot alongside partitioned island routing
+before admitting casino visitors on that staging configuration.
 
 The combined #1485 Worker routes `casino:` signaling to its issuing Room.
 In partitioned or drain mode the source island name comes only from the edge
