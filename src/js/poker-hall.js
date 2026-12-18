@@ -959,7 +959,7 @@
   const marbleChannel=(channel,lite)=>{
     const rect=[-CODE_WIDTH*DIAGONAL/2,0,CODE_WIDTH*DIAGONAL,CODE_LENGTH];
     // WebGL cuts the ground away and shows the marble bed below. Canvas paints it in the stone's colour.
-    const rain=ink=>codeRain(72,192,192,1749,rect,lite?BL.pokerMarble.WHITE:"#ffffff",ink,!lite);
+    const rain=ink=>BL.hubModels.codeRain(72,192,192,1749,rect,lite?BL.pokerMarble.WHITE:"#ffffff",ink,!lite);
     const bridge=rain(BRIDGE_INK), garden=rain(GARDEN_INK);
     if(!lite)bridge.surface.rain.cutout=garden.surface.rain.cutout=true;
     return {surface:bridge.surface,garden:garden.surface,block:marbleBlock(lite),
