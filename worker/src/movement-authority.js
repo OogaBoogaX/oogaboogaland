@@ -8,6 +8,11 @@ const clamp = (v, max) => Math.max(-max, Math.min(v, max));
 const TURN = Math.PI * 4;
 const STEP = .6; // pilot.js WALK.step
 const THRUST = 7; // crew.js JET_RISE
+const RADIUS = .3; // scene-hub.js PLAYER_RADIUS
+const GRAVITY = 9.8; // pilot.js WALK.gravity
+// Two ordinary 4.8 m/s jumps, allowing a second launch near the end
+// of the first descent plus two network samples.
+const COAST_MS = 2200;
 
 function turn(a, target, now) {
   const elapsed = Math.max(0, now - (a.turned ?? a.at)) / 1000;
@@ -26,7 +31,9 @@ export function movementAuthority(room, surface) {
   function anchor(p, spawn) {
     if (p.outsideAnchor) return p.outsideAnchor;
     const { x, y = 0, z, yaw } = spawn || spawnPoint(p.id % 8);
-    return p.outsideAnchor = { x, y, z, yaw, pitch: 0, at: Date.now(), aimed: 0,
+    const now = Date.now();
+    return p.outsideAnchor = { x, y, z, yaw, pitch: 0, at: now, aimed: 0,
+      airUntil: y ? now + COAST_MS : 0, airTop: y,
       walk: 1, rise: 1, fall: 1, turn: Math.PI / 2, revision: 0, fuel: 1, ceiling: y + 3 };
   }
   function restore(p) {
@@ -44,7 +51,7 @@ export function movementAuthority(room, surface) {
   function arrive(p, a, name, now) {
     if (p.sharedFight || p.duelRec || p.cabinet || p.travel || p.suite || p.held ||
         p.ko || now < a.nextTravel || !(p.seat?.until > now)) return false;
-    const point = surface.arrival?.(name);
+    const point = surface.arrival?.(name, a);
     if (!point) return false;
     a.x = point.x; a.y = point.y; a.z = point.z; a.yaw = point.yaw;
     a.at = a.turned = now;
@@ -52,21 +59,66 @@ export function movementAuthority(room, surface) {
     a.armed = now + 500;
     a.ceiling = point.y + 3;
     a.burn = 0;
+    a.airUntil = 0;
     a.walk = a.rise = a.fall = 1;
     restore(p);
     correction(p, a, true);
     return true;
   }
-  function clear(a, p, floor) {
-    if (surface.sweep(a.x, a.y, a.z, p.x, p.y, p.z, .26, 1.55)) return true;
+  function supported(x, y, z) {
+    // A heel may still be on the higher tread after the centre steps off.
+    return Math.abs(surface.ground(x, z, y) - y) <= .08 ||
+      !surface.sweep(x, y, z, x, y - .08, z, RADIUS, 1.55);
+  }
+  function clear(a, p, grounded) {
+    if (surface.sweep(a.x, a.y, a.z, p.x, p.y, p.z, RADIUS, 1.55)) return true;
     // A straight chord through a stair riser is not a walking path. Only
     // grounded steps may try the lift, traverse and settle sequence.
-    if (Math.abs(p.y - a.y) > STEP || Math.abs(floor - a.y) > .08 ||
-        Math.abs(surface.ground(p.x, p.z, p.y) - p.y) > .08) return false;
+    if (Math.abs(p.y - a.y) > STEP || !grounded || !supported(p.x, p.y, p.z)) return false;
     const top = Math.max(a.y, p.y);
-    return surface.sweep(a.x, a.y, a.z, a.x, top, a.z, .26, 1.55) &&
-      surface.sweep(a.x, top, a.z, p.x, top, p.z, .26, 1.55) &&
-      surface.sweep(p.x, top, p.z, p.x, p.y, p.z, .26, 1.55);
+    return surface.sweep(a.x, a.y, a.z, a.x, top, a.z, RADIUS, 1.55) &&
+      surface.sweep(a.x, top, a.z, p.x, top, p.z, RADIUS, 1.55) &&
+      surface.sweep(p.x, top, p.z, p.x, p.y, p.z, RADIUS, 1.55);
+  }
+  // Movement publication and renewal call this even for an idle client.
+  // No separate timer. Sweep down to the first support, including feet
+  // partly over a lip. Never go through a roof to the floor beneath it.
+  function settle(p, now) {
+    const a = p.outsideAnchor;
+    if (!a?.airUntil || now <= a.airUntil || !current(p) || p.held || !p.body || p.cabinet) return false;
+    const seconds = (now - a.airUntil) / 1000;
+    const floor = surface.ground(a.x, a.z, a.y);
+    const end = Math.max(floor, a.airTop - GRAVITY * seconds * seconds / 2, a.y - 9);
+    if (end >= a.y - .005) {
+      if (floor >= a.y - .005) a.airUntil = 0;
+      return false;
+    }
+    let safe = a.y, low = end;
+    if (surface.sweep(a.x, a.y, a.z, a.x, end, a.z, RADIUS, 1.55)) safe = end;
+    else for (let i = 0; i < 12; i++) {
+      const mid = (safe + low) / 2;
+      if (surface.sweep(a.x, a.y, a.z, a.x, mid, a.z, RADIUS, 1.55)) safe = mid;
+      else low = mid;
+    }
+    if (safe >= a.y - .005) { a.airUntil = 0; return false; }
+    const abyss = safe <= -60; // scene-hub.js ABYSS_RESPAWN_Y
+    if (abyss) {
+      const spawn = spawnPoint(p.id % 8);
+      a.x = spawn.x; a.y = 0; a.z = spawn.z; a.yaw = spawn.yaw;
+      a.airUntil = a.burn = 0;
+      a.armed = now + 500;
+    } else {
+      a.y = safe;
+      if (supported(a.x, safe, a.z)) a.airUntil = 0;
+    }
+    a.ceiling = a.y;
+    restore(p);
+    correction(p, a, abyss);
+    p.poseSeq = (p.poseSeq || 0) + 1;
+    room.dirty = true;
+    room.scheduleFlush();
+    room.saveLater(p);
+    return true;
   }
   // Called synchronously as decoded fields land, before any observer can
   // read them. Keep the accepted yaw in the movement codec's signed range.
@@ -81,8 +133,7 @@ export function movementAuthority(room, surface) {
     a.walk = Math.min(2.4, a.walk + 12 * dt);
     a.rise = Math.min(2.4, a.rise + THRUST * dt);
     a.fall = Math.min(9, (a.fall ?? 1) + 64 * dt);
-    const floor = surface.ground(a.x, a.z, a.y);
-    const grounded = Math.abs(floor - a.y) <= .08;
+    const grounded = supported(a.x, a.y, a.z);
     // Jet power is a control request, never an accepted tank reading.
     // Use the standard pack envelope (8 s of thrust, 4 s to recharge).
     const gorilla = p.body.startsWith("gorilla:");
@@ -96,17 +147,32 @@ export function movementAuthority(room, surface) {
     // Reserve the ballistic apex of a double jump or released thrust.
     // Without fresh power the reserve cannot compound on successive poses.
     if (powered) a.ceiling = Math.min(a.y + 3, a.ceiling + powered * THRUST);
-    if (gorilla && (input?.g?.[0] & 4)) a.ceiling = a.y + 3;
+    // A request to climb requires something beside the torso within
+    // clankers.js WALL_APPROACH. The pose flag alone cannot create a wall.
+    const climbing = gorilla && (input?.g?.[0] & 4) &&
+      !surface.sweep(a.x, a.y + .45, a.z, a.x, a.y + .45, a.z, 1.2, 1.55);
+    if (climbing) a.ceiling = a.y + 3;
     const dx = p.x - a.x, dz = p.z - a.z, dy = p.y - a.y;
     const distance = Math.hypot(dx, dz);
     const moved = distance || dy;
     const blocked = moved && (distance > a.walk || dy > a.rise || -dy > a.fall || p.y > a.ceiling ||
-      !clear(a, p, floor));
+      !clear(a, p, grounded));
     if (!blocked) {
       a.walk -= distance;
       if (dy > 0) a.rise -= dy;
       else a.fall += dy;
       a.x = p.x; a.y = p.y; a.z = p.z;
+    }
+    if (moved && !blocked ? supported(a.x, a.y, a.z) : grounded) a.airUntil = 0;
+    else {
+      if (!a.airUntil || climbing) {
+        a.airUntil = now + COAST_MS;
+        a.airTop = a.y;
+      }
+      // Thrust accelerates at 20 m/s² against 9.8 m/s² of gravity.
+      // Pulsing the control cannot grant another full jump for free.
+      if (powered) a.airUntil = Math.min(now + COAST_MS, a.airUntil + powered * 2000);
+      a.airTop = Math.max(a.airTop, a.y);
     }
     restore(p);
     if (blocked || limited || input?.landmark) correction(p, a);
@@ -114,6 +180,7 @@ export function movementAuthority(room, surface) {
   function weapon(p, msg) {
     if (!current(p) || !room.motion.assignment(p) || p.travel || p.ko || p.cabinet || !(p.seat?.until > Date.now()) ||
         Date.now() < p.outsideAnchor.armed) return false;
+    if (settle(p, Date.now())) return false;
     if (msg.t === "shot") {
       // The current client sends only requested yaw and pitch. For older
       // clients use elevation only, ignoring their origin and endpoint.
@@ -162,5 +229,5 @@ export function movementAuthority(room, surface) {
     const result = await seatCommand(room.env, { ...p.seat, op: "socketAnchor", anchor: [x, y, z, yaw] });
     return result.ok === true;
   }
-  return { anchor, restore, pose, current, weapon, depart };
+  return { anchor, restore, pose, current, weapon, depart, settle };
 }

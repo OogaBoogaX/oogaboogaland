@@ -8092,7 +8092,7 @@
     if (!travel) pilot.navigate(destination);
     // A detached camera look returned above. Only a successful relocation
     // can request a public stop. Server coordinates replace the local guess.
-    if (player && /^(pile|gate|lab|mirror|factory|arcade|bca)$/.test(name)) {
+    if (player && /^(pile|gate|lab|mirror|factory|arcade|bca|leave-(sphere|rainforest|bifrost|repos|hq))$/.test(name)) {
       BL.net.state.outsideCorrection = null;
       BL.net.state.landmark = { name, body: gorilla ? gorilla.netBody : ooga.traits.name, until: performance.now() + 5000 };
     }

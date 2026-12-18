@@ -13,10 +13,12 @@ function fixture(t) {
   const p = { id: 1, ws: {}, x: 0, y: 0, z: 0, yaw: 0, body: "fixture", props: true, seat: { until: 9000 }, zone: "outside" };
   const room = { islandName: "island:1", players: new Map([[1, p]]), npcEligible: () => true,
     send(ws, msg) { assert.equal(ws, p.ws); sent.push(msg); },
+    scheduleFlush() { this.flush = true; }, saveLater(player) { this.saved = player; },
     motion: { assignment: () => lease }, env: { ROOM: { getByName: () => ({ propsUpdate: q => updates.push(q) }) } } };
   const authority = room.authority = movementAuthority(room, {
     ground: () => 0,
-    arrival: name => name === "gate" ? { x: 1, y: 0, z: -15, yaw: 0 } : null,
+    arrival: (name, prior) => name === "gate" ? { x: 1, y: 0, z: -15, yaw: 0 } :
+      name === "leave-hq" ? { x: prior.x, y: 0, z: 8, yaw: 0 } : null,
     sweep: (x, y, z, tx) => tx < 1.5, ray: (x, y, z, tx, ty, tz) => tz < 4
   });
   room.serverProps = propHome(room);
@@ -93,6 +95,29 @@ test("rule: a rising jump cannot compound without powered time and a jet cannot 
   assert.equal(p.y, height - 6);
 });
 
+test("rule: unsupported hover expires on the server clock, across wake, idle and forged climbing", t => {
+  const { p, authority, room, sent } = fixture(t);
+  p.body = "gorilla:fixture";
+  for (let i = 0; i < 10; i++) {
+    t.mock.timers.tick(100);
+    p.y += .5;
+    authority.pose(p, { g: [4] });
+  }
+  assert.ok(p.y <= 3 && sent.length > 0);
+  p.outsideAnchor = structuredClone(p.outsideAnchor);
+  p.body = "fixture";
+  assert.equal(authority.settle(p, Date.now()), false);
+  t.mock.timers.tick(3000);
+  assert.equal(authority.weapon(p, { t: "swing" }), false);
+  assert.equal(p.y, 0);
+  assert.equal(p.poseSeq, 1);
+  assert.equal(room.saved, p);
+  assert.equal(room.flush, true);
+  assert.equal(sent.at(-1).y, 0);
+  assert.equal(authority.settle(p, Date.now()), false);
+  assert.equal(authority.weapon(p, { t: "swing" }), true);
+});
+
 test("contract: a scripted command selects a server landmark, blocks immediate firing and accepts only bounded aim", t => {
   const { p, authority, sent } = fixture(t);
   const command = parseClientMessage('{"t":"pose","x":300,"y":80,"z":250,"yaw":-1,"landmark":"gate"}');
@@ -113,6 +138,13 @@ test("contract: a scripted command selects a server landmark, blocks immediate f
   assert.deepEqual(shot.a.slice(0, 3), [1, 1, -15]);
   assert.equal(p.yaw, Math.PI / 2);
   assert.ok(shot.a[3] > 100 && Math.abs(shot.a[5] + 15) < .001);
+  t.mock.timers.tick(1000);
+  const leave = parseClientMessage('{"t":"pose","x":90,"y":20,"z":-15,"yaw":0,"landmark":"leave-hq"}');
+  Object.assign(p, leave);
+  authority.pose(p, leave);
+  assert.deepEqual([p.x, p.y, p.z], [1, 0, 8]);
+  assert.equal(sent.at(-1).landing, true);
+  assert.equal(parseClientMessage('{"t":"pose","x":1,"y":0,"z":4,"yaw":0,"landmark":"leave-suite"}').landmark, undefined);
 });
 
 test("rule: speed credit survives body change and wake, solid cover and venue poses cannot relocate the anchor", t => {

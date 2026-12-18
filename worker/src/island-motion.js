@@ -163,7 +163,9 @@ export function islandMotion(room) {
     const batches = await Promise.allSettled([...byOwner].map(async ([owner, group]) => {
       const updates = [], sent = [];
       for (const e of group) {
-        const p = e.player, seq = p.poseSeq || 0;
+        const p = e.player;
+        room.authority?.settle(p, Date.now());
+        const seq = p.poseSeq || 0;
         if (seq === e.sent) continue;
         e.sequence = Math.max(Date.now(), e.sequence + 1);
         updates.push({ ...key(e), zone: "outside", sequence: e.sequence, ...position(p) });

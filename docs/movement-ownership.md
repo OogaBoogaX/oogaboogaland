@@ -11,17 +11,23 @@ requires #1487's collision surface and attack hooks. The numbered Room starts fr
 and keeps a private outside anchor across body changes, hibernation and venue visits. A pose requests
 a move and turn. Allowances refill by server time at 12 m/s horizontally, 7 m/s climbing, 64 m/s
 falling and two turns per second. At most 2.4 m, 2.4 m, 9 m and a quarter turn can be saved.
-The swept body checks static cover. Only a grounded step of at most 60 cm can try a second route
+The 30 cm radius swept body checks static cover. A downward sweep finds support at a heel on the
+edge of a tread. Only a grounded step of at most 60 cm can try a second route
 over a riser, with separate clearance for lift, traverse and settling.
 
 The outside pose's jet bits request thrust and steering. The server ignores client-reported fuel.
 The standard pack permits eight seconds of sustained thrust or sixteen seconds of steering,
 spending both together. It recharges on solid ground over four seconds. A three-metre reserve
 allows a double jump or upward coast. Releasing and immediately requesting thrust cannot compound
-that reserve. Gorilla climb controls use the same rise bound. This is an upper envelope, without
-simulating gravity, individual tank sizes, gear acquisition or the actual climb contacts.
+that reserve. A gorilla needs solid geometry within the 1.2 m wall approach to keep climbing.
+After a 2.2 s allowance for a double jump, the movement pass lowers the maximum unsupported
+height under gravity, sweeping down to the first floor. Powered time extends the allowance.
+A weapon request triggers the same check before firing. A silent client gets the correction on
+the existing renewal pass. This bounds movement without simulating the exact rig, moving supports,
+individual tank sizes or gear acquisition.
 
-Successful hub navigation can name the pile, gate or one of five public cave approaches in a pose.
+Successful hub navigation can name the pile, gate, five cave approaches or the main island
+return from HQ, Merge Rock, the Sphere, ₿IFRÖST or the rainforest in a pose.
 The surface chooses the landing. A camera look, a remembered personal coordinate, a locked door
 or an active duel never grants that move. After travel there is a 500 ms weapon delay and 1.5 s
 between landmarks. Non-public transfers keep their own admission rules.
@@ -201,7 +207,8 @@ arrival, failed delivery or restart gets a new baseline. A restart of
 the writer returns the pieces to their starting points. Lost impulses
 are never retried. With no further inputs the pieces return after 15
 seconds and the solver stops. Full terrain voxels and permanent cave
-masonry are available. Moving scenery and partial surfaces are omitted.
+masonry are available, including the baked window and ramp fragments in #1498.
+The hub's loose pieces are excluded from weapon cover. Shots still give them an impulse.
 Disable the experiment only after drain so pages agree on one writer.
 
 The live World Map registers all numbered homes on the first watch. Polls

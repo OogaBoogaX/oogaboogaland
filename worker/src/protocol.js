@@ -455,7 +455,7 @@ export const parseClientMessage = (text) => {
     if (!finite(x) || !finite(y) || !finite(z) || !finite(yaw)) return null;
     if (Math.abs(x) > BOUND_XZ || Math.abs(z) > BOUND_XZ || y < BOUND_Y_MIN || y > BOUND_Y_MAX) return null;
     const pose = { t: "pose", x: round(x), y: round(y), z: round(z), yaw: round(Math.atan2(Math.sin(yaw), Math.cos(yaw))) };
-    if (typeof msg.landmark === "string" && /^[a-z]{3,10}$/.test(msg.landmark)) pose.landmark = msg.landmark;
+    if (typeof msg.landmark === "string" && /^(?:[a-z]{3,10}|leave-(?:sphere|rainforest|bifrost|repos|hq))$/.test(msg.landmark)) pose.landmark = msg.landmark;
     // Presentation only. The player's feet still govern every interaction.
     if (msg.pet !== undefined) {
       const a = msg.pet;
