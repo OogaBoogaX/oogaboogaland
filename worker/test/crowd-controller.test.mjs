@@ -847,14 +847,15 @@ test("contract: private generator sockets use real Room admission, body claims, 
       async put(k, value) { stored.set(k, structuredClone(value)); }, async delete(k) { stored.delete(k); },
       async setAlarm(at) { alarm = at; }, async getAlarm() { return alarm ?? null; }
     } };
+  // The media Worker binds its own private namespace alongside the controller.
+  const rooms = { getByName(name) { assert.equal(name, ctx.id.name); return room; } };
   const env = { ENVIRONMENT: "crowd-staging", SITE_ORIGIN: origin, CROWD_ROOM_MODE: "isolated",
-    CROWD_CONTROLLER: h.env.CROWD_CONTROLLER };
+    CROWD_CONTROLLER: h.env.CROWD_CONTROLLER, CROWD_ROOMS: rooms };
   for (const change of [{ ENVIRONMENT: "staging" }, { ENVIRONMENT: "production" }, { SITE_ORIGIN: "" },
     { DB: {} }, { ROOM: {} }, { REALTIME_SECRET: "x" }, { CROWD_ROOM_MODE: "enabled" }])
     assert.throws(() => new CrowdRoom(ctx, { ...env, ...change }), /Isolated/);
   const wake = async () => { room = new CrowdRoom(ctx, env); await queue; };
   await wake();
-  const rooms = { getByName(name) { assert.equal(name, ctx.id.name); return room; } };
   assert.equal((await room.fetch(new Request(origin + "/fixture", {
     headers: { Upgrade: "websocket", "x-player-id": "1", "x-player-login": "someone" } }))).status, 404);
   const lease = await h.reserve(ask(0)), driver = fixtureDriver(controller, rooms, lease, 1);

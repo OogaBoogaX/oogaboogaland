@@ -6,8 +6,8 @@ import { Inspector } from "./inspector.js";
 import { MAX_PLAYERS, parseClientMessage } from "./protocol.js";
 import { CROWD_ORIGIN } from "./crowd-fixtures.js";
 
-const allowed = new Set(["ENVIRONMENT", "SITE_ORIGIN", "CROWD_ROOM_MODE", "CROWD_CONTROLLER"]);
-const partitioned = new Set([...allowed, "CROWD_ROOMS", "CROWD_RUN", "CROWD_MOTION_LIMITS", "CROWD_INSPECTOR", "MOVEMENT_CONTROL", "MOTION_CONTROL", "MOVEMENT_OWNER_LIMIT"]);
+const allowed = new Set(["ENVIRONMENT", "SITE_ORIGIN", "CROWD_ROOM_MODE", "CROWD_CONTROLLER", "CROWD_ROOMS"]);
+const partitioned = new Set([...allowed, "CROWD_RUN", "CROWD_MOTION_LIMITS", "CROWD_INSPECTOR", "MOVEMENT_CONTROL", "MOTION_CONTROL", "MOVEMENT_OWNER_LIMIT"]);
 const refused = () => new Response(null, { status: 404 });
 const idOf = slot => 2 ** 40 + slot;
 const slotOf = n => n - 2 ** 40;
