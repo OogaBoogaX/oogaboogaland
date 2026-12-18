@@ -248,8 +248,7 @@ export function movementAuthority(room, surface) {
       path[0] = x; path[1] = y; path[2] = z;
       path[3] = x + vx * distance; path[4] = y + vy * distance; path[5] = z + vz * distance;
     }
-    room.serverProps?.weapon(p, msg);
-    return true;
+    return room.serverProps?.weapon(p, msg) !== false;
   }
   // Leave the original socket intact until the directory acknowledges the
   // snapshot. A retry after a lost upgrade can recover the same landing.

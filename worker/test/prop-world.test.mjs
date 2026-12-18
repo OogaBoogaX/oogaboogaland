@@ -70,6 +70,36 @@ test("contract: the server drives the same die on two homes including the NPC ho
   sync.dispose();
 });
 
+test("contract: loose cover clips the duel segment and only the matching writer body receives an impulse", async t => {
+  const { frames, send, step } = writer(t);
+  const requests = [], lease = {};
+  const p = { ...poke, id: 4, body: "fixture", props: true, seat: { until: 5000 }, zone: "outside", sharedFight: {} };
+  const h = propHome({ islandName: "island:2", players: new Map([[4, p]]), npcEligible: () => true,
+    motion: { assignment: () => lease }, authority: { current: () => true }, send(ws, data) { assert.equal(data, frames[0].data); },
+    env: { ROOM: { getByName: () => ({ propsUpdate: q => requests.push(q) }) } } });
+  const shot = { t: "shot", a: [p.x, .25, p.z, p.x + 2, .25, p.z] };
+  assert.equal(h.weapon(p, shot), false);
+  h.refreshCover();
+  t.mock.timers.tick(40);
+  await Promise.resolve();
+  assert.ok(requests[0].refresh);
+  assert.ok(send(2, 1));
+  assert.ok(h.receive(requests[0].token, 1, frames[0].data));
+  await Promise.resolve();
+  assert.ok(h.weapon(p, shot));
+  assert.ok(shot.a[3] > p.x && shot.a[3] < die.x);
+  t.mock.timers.tick(40);
+  const [action] = requests[1].actions;
+  assert.equal(action.piece, 0);
+  assert.equal(action.a[3], p.x + 2);
+  assert.ok(send(2, 2, [{ ...action, piece: 1 }]));
+  await step();
+  assert.equal(frames.length, 1);
+  assert.ok(send(2, 3, [action]));
+  await step();
+  assert.ok(frames[1].data.byteLength > 10);
+});
+
 test("rule: a far poke, client reset, forged shot origin and invalid home cannot move a piece", async t => {
   const { send, frames, step } = writer(t);
   assert.equal(send(33, 1), false);

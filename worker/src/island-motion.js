@@ -126,6 +126,7 @@ export function islandMotion(room) {
     }
     if (pending && refresh) return;
     if (now >= renew) {
+      if (entries.size && room.authority) room.serverProps?.refreshCover();
       for (const [owner, group] of groups()) {
         const sample = room.motionPressure?.(owner);
         const occupancy = room.env.MOVEMENT_HOST === "partitioned";

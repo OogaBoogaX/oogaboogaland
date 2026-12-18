@@ -48,7 +48,8 @@ The weapon bucket admits each action once. The new browser sends `{ t: "shot", a
 with angles only. Yaw shares the body's turn budget. Pitch is limited to ±1.4 radians and two turns
 per second. An older client's absolute segment supplies only an elevation request.
 The server supplies the muzzle one metre above the anchor, azimuth,
-range and first static obstruction. Direct prop shot and blow messages cannot bypass that path.
+range and first static obstruction. The last complete physics frame then clips the segment
+to the first loose piece. Direct prop shot and blow messages cannot bypass that path.
 Moving scenery, personal browser saves and scripted transfers outside the public landmark list may
 still disagree with the server. Check those, body takeovers and predicted camera/weapon alignment
 before considering deployment.
@@ -200,11 +201,10 @@ Numbered homes coalesce inputs over 35 ms. A current movement assignment
 and socket seat are required to affect a piece. A batch holds at most 32
 actions and 32 nearby walkers. The writer checks the piece, distance,
 cooldown and static clearance for a poke. It selects the force and tests
-the first ray intersection for a shot. A blow uses the reported heading
+the first ray intersection for a shot. A blow uses the accepted heading
 and ordinary strength. The server ignores browser resets and physics
 frames. At most 48 nearby walkers enter each solver pass, rotating under
-contention. These are transient physical effects. Position and aim still
-originate at the page and neither proves a hit, a score or an entitlement.
+contention. These transient physical effects cannot grant a score or an entitlement.
 
 Each interested home renews a nine-second subscription with the hub
 report. The writer keeps one pending absolute frame per slow home. An
@@ -213,7 +213,11 @@ the writer returns the pieces to their starting points. Lost impulses
 are never retried. With no further inputs the pieces return after 15
 seconds and the solver stops. Full terrain voxels and permanent cave
 masonry are available, including the baked window and ramp fragments in #1498.
-The hub's loose pieces are excluded from weapon cover. Shots still give them an impulse.
+As in the browser's projectile hook, the first loose body stops the shot. The home
+offers the writer the original segment and the struck body index. If the writer's
+current ray no longer hits that piece first, the impulse is discarded. Movement
+renewals refresh the frame even without a prop subscriber. A missing or expired
+physics frame prevents a duel shot until a baseline returns.
 Disable the experiment only after drain so pages agree on one writer.
 
 The live World Map registers all numbered homes on the first watch. Polls

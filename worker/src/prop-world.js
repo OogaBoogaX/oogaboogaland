@@ -91,7 +91,7 @@ export function propWorld(room, surface) {
     last = Date.now();
     timer = setTimeout(tick, SEND_S * 1000);
   }
-  function apply({ x, y, z, yaw, k, a }, now) {
+  function apply({ x, y, z, yaw, k, a, piece }, now) {
     if (k === "k") {
       const i = a[0];
       if (!Number.isInteger(i) || i < 0 || i >= world.count || cooldown[i] > now) return;
@@ -108,6 +108,7 @@ export function propWorld(room, surface) {
       const dx = tx - ox, dy = ty - oy, dz = tz - oz, length = Math.hypot(dx, dy, dz);
       if (Math.hypot(ox - x, oy - (y + 1.3), oz - z) > 2 || length < .001 || length > 160 ||
           !world.raycast(ox, oy, oz, dx / length, dy / length, dz / length, length, at) ||
+          piece !== undefined && piece !== at.body ||
           !surface.clear(ox, oy, oz, at.x, at.y, at.z, 0, .01)) return;
       world.shot({ x: ox, y: oy, z: oz }, { x: tx, y: ty, z: tz });
     } else return;
@@ -153,6 +154,7 @@ export function propHome(room) {
   // Reuse the browser's compressed-quaternion decoder and exact oriented
   // support ray. This local copy only plays complete authoritative frames.
   let mirror, follow, decode, validUntil = 0;
+  const impact = {};
   function apply(data) {
     if (!mirror) {
       mirror = piecesWorld({});
@@ -169,11 +171,11 @@ export function propHome(room) {
     room.players.get(p.id) === p && room.npcEligible(p);
   const actor = p => eligible(p) && p.body && p.zone === "outside" && Number.isFinite(p.x) &&
     (!room.authority || room.authority.current(p)) && room.motion.assignment(p);
-  function enqueue(p, k, a) {
+  function enqueue(p, k, a, piece) {
     const assignment = actor(p);
     if (!assignment || actions.length >= 32) return;
     const { x, y, z, yaw } = p;
-    actions.push({ p, assignment, until: Date.now() + 250, input: { x, y, z, yaw, k, a } });
+    actions.push({ p, assignment, until: Date.now() + 250, input: { x, y, z, yaw, k, a, piece } });
     schedule();
   }
   function schedule() {
@@ -202,6 +204,12 @@ export function propHome(room) {
     support(x, z, feet) {
       return Date.now() < validUntil ? mirror.supportAt(x, z, feet, .08) : -Infinity;
     },
+    // A duelist cannot opt out of cover by unsubscribing from prop visuals.
+    refreshCover() {
+      if (validUntil > Date.now() + 5000) return;
+      refresh = true;
+      schedule();
+    },
     renew(players) {
       if (room.authority && validUntil <= Date.now() + 5000) refresh = true;
       for (const p of players) if (p.props && !listeners.has(p.ws)) {
@@ -218,7 +226,22 @@ export function propHome(room) {
       else if (!room.authority && msg.k !== "r") enqueue(p, msg.k, msg.a);
     },
     weapon(p, msg) {
-      enqueue(p, msg.t === "shot" ? "s" : "b", msg.a);
+      if (msg.t !== "shot") { enqueue(p, "b", msg.a); return true; }
+      const a = msg.a;
+      if (Date.now() >= validUntil) {
+        if (p.sharedFight) return false;
+        enqueue(p, "s", a);
+        return true;
+      }
+      // As in prop-sync.shot, the solver needs the full original segment.
+      // A moved piece can lose its impulse but cannot redirect it onto a
+      // different body. The duel and cosmetic effect get the clipped ray.
+      const dx = a[3] - a[0], dy = a[4] - a[1], dz = a[5] - a[2], len = Math.hypot(dx, dy, dz);
+      if (len && mirror.raycast(a[0], a[1], a[2], dx / len, dy / len, dz / len, len, impact)) {
+        enqueue(p, "s", a.slice(), impact.body);
+        a[3] = impact.x; a[4] = impact.y; a[5] = impact.z;
+      }
+      return true;
     },
     walk(p) {
       const assignment = actor(p);
