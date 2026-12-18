@@ -1,0 +1,244 @@
+// Staging Room adapter. Only authenticated, already claimed outside bodies enter the pilot.
+// One coalesced pass at a time. Holds, releases and entry changes invalidate local consumers
+// synchronously, even when a private RPC is still in flight. Room remains the fallback.
+const eligible = p => p?.body && p.zone === "outside" && !p.suite && !p.pokerVoice && !p.travel;
+const matches = (entry, p) => entry.player === p && eligible(p) && entry.body === p.body &&
+  entry.session === p.motionSession;
+const key = e => ({ id: e.id, session: e.session, generation: e.lease.generation, owner: e.lease.owner });
+const position = p => ({ x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+const RENEW = 5000;
+
+// A slow private service cannot hold the island pass open forever. Late writes
+// are reconciled by session and generation, and old epoch installs cannot win.
+async function bounded(call) {
+  let timer;
+  try {
+    return await Promise.race([call, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Movement service timeout")), 2000);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+export function islandMotion(room) {
+  const command = q => bounded(room.env.MOVEMENT_CONTROL.command(q));
+  const streams = room.env.MOTION_CONTROL;
+  const entries = new Map(), retired = new Set();
+  let plan = null, refresh = false, running = null, pending = false, retry = 0, renew = 0;
+  let revision = 0, backoff = 500;
+  const stats = { admissions: 0, renewals: 0, moves: 0, routed: 0, served: 0, failures: 0 };
+  const current = e => matches(e, room.players.get(e.id)) && !e.player.held;
+  const active = e => current(e) && e.lease?.state === "active" && !e.lease.awaiting && e.lease.expiresAt > Date.now();
+  function invalidate() {
+    revision++;
+    refresh = true;
+    for (const e of entries.values()) e.rows.clear();
+  }
+  function notify(e, lease) {
+    if (!lease && !e.notified) return;
+    e.notified = !!lease;
+    room.voiceMovement?.(e.player, lease);
+    room.actionMovement?.(e.player, lease);
+  }
+  function install(e, lease) {
+    if (e.lease?.generation !== lease.generation || e.lease?.state !== lease.state) {
+      if (e.lease) retired.add(e.lease.owner);
+      invalidate();
+      e.sent = -1;
+    }
+    e.lease = { ...lease, session: e.session };
+    e.sequence = Math.max(e.sequence, lease.sequence || 0);
+    notify(e, active(e) ? e.lease : null);
+  }
+  function changed(p) {
+    if (!eligible(p) || room.players.get(p.id) !== p) p.motionSession = null;
+    else if (!p.motionSession) {
+      p.motionSession = crypto.randomUUID();
+      if (!p.held) room.saveAttachment(p);
+    }
+    const e = entries.get(p.id);
+    if (e && !current(e)) notify(e, null);
+    invalidate();
+    kick();
+  }
+
+  // A missing reply is not a failed operation. Re-read the same opaque connection
+  // before reissuing a stop or trying to install its replacement.
+  async function reconcile(e) {
+    const p = room.players.get(e.id);
+    const keep = matches(e, p), hold = keep && p.held;
+    const request = { id: e.id, session: e.session };
+    if (e.uncertain || e.lease && e.lease.expiresAt <= Date.now()) {
+      let a = await command({ ...request, op: "read" });
+      if (a.ok && a.state === "active" && keep && !hold) a = await command({ ...request, op: "recover" });
+      if (!a.ok && a.code !== "stale") throw new Error("Pending recovery");
+      if (a.ok) install(e, a);
+      else e.lease = null;
+      e.uncertain = false;
+    }
+    if (!keep || hold) {
+      if (e.lease && (!hold || e.lease.state !== "held")) {
+        e.uncertain = true;
+        const a = await command({ ...key(e), op: hold ? "hold" : "release" });
+        if (!a.ok) throw new Error("Unconfirmed departure");
+        e.uncertain = false;
+        retired.add(e.lease.owner);
+        invalidate();
+        if (hold) install(e, a);
+      }
+      if (!keep) entries.delete(e.id);
+      return;
+    }
+    if (!current(e) || active(e)) return;
+    e.uncertain = true;
+    let a = await command({ ...request, op: "admit", replace: 0, zone: "outside", body: e.body });
+    if (a.ok && a.state === "held") a = await command({ ...request, op: "resume", owner: a.owner, generation: a.generation });
+    if (!a.ok || a.state !== "active" || a.awaiting) throw new Error("Admission unavailable");
+    e.uncertain = false;
+    stats.admissions++;
+    install(e, a);
+  }
+
+  function groups() {
+    const byOwner = new Map();
+    for (const e of entries.values()) if (active(e)) {
+      const owner = e.lease.owner;
+      if (!byOwner.has(owner)) byOwner.set(owner, []);
+      byOwner.get(owner).push(e);
+    }
+    return byOwner;
+  }
+
+  async function pass() {
+    const now = Date.now();
+    for (const e of entries.values()) if (e.uncertain || !active(e)) await reconcile(e);
+    for (const p of room.players.values()) if (!entries.has(p.id) && eligible(p) && !p.held && p.motionSession) {
+      const e = { player: p, id: p.id, session: p.motionSession, body: p.body, sent: -1, sequence: 0, rows: new Map() };
+      entries.set(p.id, e);
+      await reconcile(e);
+    }
+    if (pending && refresh) return;
+    if (now >= renew) {
+      for (const [owner, group] of groups()) {
+        const sample = room.motionPressure?.(owner);
+        const members = group.map(e => ({ ...key(e), movable: !!sample && !e.player.duelRec &&
+          !e.player.cabinet && !e.player.door && !e.player.blendTo && !e.player.ko }));
+        for (const e of group) e.uncertain = true;
+        const a = await command({ op: "renew", owner, members, sample });
+        if (!a.ok || a.recover) throw new Error("Lost membership");
+        for (const e of group) {
+          const moved = a.moved?.id === e.id;
+          if (!moved && !a.accepted.includes(e.id)) throw new Error("Missing renewal");
+          e.uncertain = false;
+          install(e, moved ? a.moved : { ...e.lease, expiresAt: a.expiresAt });
+        }
+        stats.renewals++;
+      }
+      renew = now + RENEW;
+    }
+    if (refresh || plan && plan.expiresAt <= now + RENEW) {
+      const before = revision;
+      const result = await bounded(streams.sync(null, [...retired]));
+      if (!result.ok) throw new Error("Topology unavailable");
+      if (revision !== before) return;
+      retired.clear();
+      plan = result;
+      refresh = false;
+      for (const e of entries.values()) e.rows.clear();
+    }
+    if (!plan || refresh) return;
+    const before = revision;
+    const batches = await Promise.allSettled([...groups()].map(async ([owner, group]) => {
+      const updates = [], sent = [];
+      for (const e of group) {
+        const p = e.player, seq = p.poseSeq || 0;
+        if (seq === e.sent) continue;
+        e.sequence = Math.max(Date.now(), e.sequence + 1);
+        updates.push({ ...key(e), zone: "outside", sequence: e.sequence, ...position(p) });
+        sent.push([e, seq]);
+      }
+      if (updates.length) {
+        const result = await bounded(streams.input(owner, plan.epoch, updates));
+        if (!result.ok || result.accepted !== updates.length) throw new Error("Lost pose");
+        for (const [e, seq] of sent) e.sent = seq;
+        stats.moves += updates.length;
+      }
+      if (before !== revision) return;
+      const listeners = group.map(e => ({ key: key(e), position: position(e.player) }));
+      const result = await bounded(streams.pickMany(plan.epoch, listeners));
+      if (before !== revision) return;
+      if (!result.ok) throw new Error("Lost view");
+      for (const view of result.views) {
+        const receiver = entries.get(view.id);
+        if (!receiver || !active(receiver)) continue;
+        for (const row of view.rows) {
+          const actor = entries.get(row.id);
+          if (actor && active(actor) && row.generation === actor.lease.generation && row.owner === actor.lease.owner) {
+            receiver.rows.set(row.id, row);
+            stats.routed++;
+          }
+        }
+      }
+    }));
+    if (batches.some(r => r.status === "rejected")) throw new Error("Incomplete view");
+  }
+
+  function kick() {
+    pending = true;
+    if (running || retry > Date.now()) return;
+    running = Promise.resolve().then(async () => {
+      pending = false;
+      const prior = renew;
+      try {
+        await pass();
+        backoff = 500;
+        retry = 0;
+      } catch {
+        stats.failures++;
+        invalidate();
+        for (const e of entries.values()) {
+          notify(e, null);
+          e.uncertain = true;
+          e.sent = -1;
+        }
+        retry = Date.now() + backoff;
+        backoff = Math.min(5000, backoff * 2);
+      } finally {
+        running = null;
+        if (pending && !retry) kick();
+        else if (retry || renew !== prior) await room.scheduleAlarm();
+      }
+    });
+    room.background(running);
+  }
+
+  return {
+    changed,
+    tick() { if (entries.size || refresh || retry) kick(); },
+    deadline() { return running ? Date.now() + RENEW : retry || (entries.size ? renew || Date.now() + RENEW : Infinity); },
+    assignment(p) {
+      const e = entries.get(p.id);
+      return e && e.player === p && active(e) && e.notified ? e.lease : null;
+    },
+    // Keep the ordinary state format, cosmetics and audience rules. A delayed sample
+    // can never move a listener backwards. Fall through to the Room for fresher poses.
+    deliver(all) {
+      if (room.env.MOVEMENT_HOST !== "live" || refresh || !plan || all.length < 2 ||
+          !all.every(p => this.assignment(p))) return false;
+      const state = room.stateOf(all);
+      for (const p of all) {
+        const e = entries.get(p.id), ps = state.ps.slice();
+        for (let i = 0; i < all.length; i++) {
+          const actor = entries.get(all[i].id), row = e.rows.get(actor.id);
+          if (!row || row.sequence !== actor.sequence || actor.sent !== (actor.player.poseSeq || 0)) continue;
+          const at = 5 * i;
+          ps[at + 1] = row.x; ps[at + 2] = row.y; ps[at + 3] = row.z; ps[at + 4] = row.yaw;
+          stats.served++;
+        }
+        room.send(p.ws, { ...state, ps });
+      }
+      return true;
+    },
+    stats: () => ({ ...stats, tracked: entries.size }),
+    async settled() { while (running) await running; }
+  };
+}

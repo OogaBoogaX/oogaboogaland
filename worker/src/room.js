@@ -48,6 +48,7 @@ import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
+import { islandMotion } from "./island-motion.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
 import { sweepRepositories } from "./character-repos.js";
@@ -99,6 +100,8 @@ export class Room extends DurableObject {
     // Each player socket to its record, so a message finds its sender without reading the socket's attachment. Rebuilt
     // from the sockets on every wake, as `players` is; a record leaves both together (`drop`).
     this.sockets = new Map();
+    if (ctx.id?.name === "island" && env.ENVIRONMENT === "staging" && env.MOVEMENT_CONTROL && env.MOTION_CONTROL &&
+        (env.MOVEMENT_HOST === "shadow" || env.MOVEMENT_HOST === "live")) this.motion = islandMotion(this);
     this.poseTimer = 0;
     this.highscoreRevisions = new Map();
     this.studio = studioState();
@@ -297,6 +300,7 @@ export class Room extends DurableObject {
     this.followers = npcFollowers(this.players.values(), this.hostId, (p) => this.npcEligible(p));
     this.crewFollowers = npcFollowers(this.players.values(), this.hostId, (p) => this.npcEligible(p) && p.crew);
     this.inspect.woke(this.players.size);
+    if (this.motion) for (const p of this.players.values()) this.motion.changed(p);
     if(this.aquarium)this.scheduleSlotPull();
   }
 
@@ -359,6 +363,12 @@ export class Room extends DurableObject {
   }
 
   attachment(p) {
+    const data = this.playerAttachment(p);
+    if (this.motion && p.motionSession) data.motionSession = p.motionSession;
+    return data;
+  }
+
+  playerAttachment(p) {
     const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null } : {};
     return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
   }
@@ -1349,6 +1359,7 @@ export class Room extends DurableObject {
     p.held = { at: Date.now(), detail, timer: setTimeout(() => this.expire(p), HOLD_MS) };
     if (this.inspect.on) step("inspect", () => this.inspect.event("hold", p, { ...detail, zone: p.zone, on: Date.now() - p.joinedAt, voice: inVoice(p) }));
     step("cabinet", () => this.releaseCabinet(p));
+    step("motion", () => this.motion?.changed(p));
     step("hockey", () => hockey.leave(this, p.id));
     step("block", () => block.leave(this, p.id));
     step("duel", () => duel.leave(this, p));
@@ -1395,6 +1406,7 @@ export class Room extends DurableObject {
     this.sockets.set(server, p);
     if (this.inspect.on) this.inspect.event("resume", p, { away });
     this.welcome(p, true);
+    this.motion?.changed(p);
     if(this.aquarium)this.scheduleSlotPull();
     if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.changed(this, p);
     if (!this.copy) {
@@ -1458,6 +1470,7 @@ export class Room extends DurableObject {
       try { this.drop(p, "failed", { code: CLOSE_ERROR }); } catch (again) {
         this.failed("message", p, again, { t: "drop" });
         if (this.players.get(p.id) === p) this.players.delete(p.id);
+        this.motion?.changed(p);
         this.sockets.delete(ws);
       }
     }
@@ -1782,6 +1795,10 @@ export class Room extends DurableObject {
       this.enforceStudio(); this.updateVoice();
     }
     // A zone, body or crossing that no longer matches an open outdoor grant takes it back (#667).
+    if (this.motion && (msg.t === "body" || msg.t === "zone")) {
+      if (msg.t === "body") p.motionSession = null;
+      this.motion.changed(p);
+    }
     audienceRoom.check(this, p);
     ws.serializeAttachment(this.attachment(p));
     p.savedAt = p.seenAt;
@@ -1898,6 +1915,7 @@ export class Room extends DurableObject {
     step("voice", () => this.background(this.clearVoice(p)));
     step("pm", () => this.privateLeave(p));
     this.players.delete(p.id);
+    this.motion?.changed(p);
     this.sockets.delete(p.ws);
     if (this.env?.EQUIPMENT_ENABLED === "1") step("equipment", () => equipmentRoom.left(this, p));
     // The chat hears who walks its copy now; a traveller from the island keeps its seat.
@@ -1937,6 +1955,7 @@ export class Room extends DurableObject {
     this.clearPasses(p);
     this.send(p.ws, { t: "release", name: p.body, reason });
     p.body = null;
+    this.motion?.changed(p);
     p.g = p.gx = null;
     p.j = p.w = p.sg = 0; p.pet = p.f = undefined; p.v = null; p.va = 0; p.r = undefined; p.d = undefined;
     this.leaveStudio(p);
@@ -1979,6 +1998,7 @@ export class Room extends DurableObject {
     if (!this.dirty) return;
     this.dirty = false;
     this.inspect.count("snapshots");
+    this.motion?.tick();
     const all = [...this.players.values()];
     if(this.aquarium && all.some(p=>p.suite)){
       // One encoding per occupied table (plus the public gallery). Never
@@ -1997,7 +2017,9 @@ export class Room extends DurableObject {
     }
     let tiered = false;
     for (const r of all) if (TIERED_GROUPS.has(BLEND.group(r.zone))) { tiered = true; break; }
-    if (!tiered) this.broadcast(this.stateOf(all));
+    if (!tiered) {
+      if (!this.motion?.deliver(all)) this.broadcast(this.stateOf(all));
+    }
     else this.tieredSnapshot(all);
     // The chat's island view hears where its walkers stand and, when it changes, how they look (room-copy.js).
     if (this.copy) { copyRoom.walked(this); copyRoom.looked(this); }
@@ -3315,6 +3337,7 @@ export class Room extends DurableObject {
     const here = this.players.size > 0 || commonsRoom.size(this) > 0;
     const cleanup = this.sfu && this.cleanupJobs && this.cleanupJobs.length ? (this.cleanupAt || now + SWEEP_MS) : Infinity;
     const next = Math.min(here ? this.sweepAt || now + SWEEP_MS : Infinity, here ? this.nextDoorExpiry() : Infinity, cleanup, tessQueue.deadline(this),
+      this.motion?.deadline() ?? Infinity,
       audienceRoom.retryDue(this), ...(this.suiteViews || []).map(pokerSuites.openDeadline));
     return Number.isFinite(next) ? next : null;
   }
@@ -3349,6 +3372,7 @@ export class Room extends DurableObject {
   // Sockets silent past STALE_MS, auto-answered pings included, are evicted as stale.
   async alarm() {
     this.alarmStarted = Date.now();
+    if (this.motion && this.motion.deadline() <= this.alarmStarted) this.motion.tick();
     hockey.sweep(this);
     block.sweep(this);
     duel.sweep(this);

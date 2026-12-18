@@ -11,12 +11,50 @@ returns 404. Only the named `MovementControl` service entrypoint can forward tru
 `outside-v1` through its private binding. The entrypoint and object both require staging and `MOVEMENT_PILOT=1`.
 The checked-in values for this and `DENSITY_BALANCE` are both zero. The island has no binding to this service. A setting alone cannot route players.
 
-The future caller must verify the authenticated account, character ownership, current sign-in and access to the
+The island caller must verify the authenticated account, character ownership, current sign-in and access to the
 place before admission and again before commit. Never pass a player-supplied command to this service. The
 `session` field is an opaque server-assigned connection ID of 16–64 URL-safe characters. It cannot be a cookie,
 resume key, provider credential or login token. Names of objects and the pool size come from server configuration.
 The directory accepts only the public outside zone. Private venues, games, locked rooms and chat copies keep
 their existing admission paths. A directory row grants no voice, pose visibility or permission to enter a venue.
+
+## Island socket lifecycle
+
+The staging Room has an optional adapter in `worker/src/island-motion.js`. Keep
+`MOVEMENT_HOST` off for normal play. Only the named island Room can opt in. The
+private service bindings must be present alongside the pilot switches above.
+
+| Island binding | Staging service | Entrypoint |
+| --- | --- | --- |
+| `MOVEMENT_CONTROL` | `oogaboogaland-movement-staging` | `MovementControl` |
+| `MOTION_CONTROL` | `oogaboogaland-motion-staging` | `MotionControl` |
+
+With #1496 streams enabled, `shadow` follows real claims, validated movement,
+zone changes, close, resume, replacement and wake. A spectator has no assignment.
+Keep an opaque movement session in the attachment through a socket hold.
+A replacement record or new claim gets a different session. Never expose the
+session to the page or use its connection token for this purpose.
+
+The existing Room alarm renews active groups every five seconds. One background
+pass coalesces concurrent changes, sends at most one pose per changed member
+per owner and reads ranked views in groups. New topology, transfer and expiry
+require a fresh graph. An uncertain reply invalidates the cached views. Read
+the original session, recover the committed owner, rebuild the graph and send
+current poses again with increasing sequences. Individual private calls have a
+two-second deadline. Retry delays range from half a second to five seconds.
+Hold, exit and revocation invalidate the voice and action adapters immediately.
+The optional interaction subclass can supply a receipt service and its expiry
+deadline to the same directory. Disabling commands preserves drain alarms.
+
+The `live` setting additionally permits the existing state frame to take
+coordinates from the recipient's authorized stream cache. Only a wholly
+admitted outside audience qualifies. Superseded samples fall back to the
+Room's current coordinates. The original frame shape, admission ceiling,
+special effects, private audiences and Room authority remain unchanged.
+This is a staged integration path. It still pays for the Room, directory
+control, view reads and duplicate pose work. Capacity-based admission works
+without telemetry. Live pressure moves require a trusted calibrated
+`motionPressure(owner)` source. No budget samples are fabricated.
 
 ## Admission and liveness
 
@@ -139,7 +177,7 @@ local input lease usable until the retry or its 45-second deadline. Stop forward
 invalidate stale subscriptions and revoke local voice permissions immediately when sign-out
 or access loss is known. Never infer membership from an owner baseline alone.
 
-Before any live use, integrate the source freeze and destination recovery with real movement sockets. Validate
+Before wider use, validate the source freeze and destination recovery under sustained movement. Validate
 roster continuity, voice grants and cross-owner interactions. A drain must refuse new placements, move or expire
 remaining assignments, and verify every seat and pending slot released before restoring ordinary routing.
 Never start a second authority to recover a failed directory.

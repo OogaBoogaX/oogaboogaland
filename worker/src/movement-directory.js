@@ -30,12 +30,15 @@ export class MovementControl extends WorkerEntrypoint {
 
 export class MovementDirectory extends DurableObject {
   #book;
+  #effects;
   #scheduled = 0;
 
   #init() {
     if (this.#book) return;
     const storage = this.ctx.storage, sql = storage.sql;
     this.#book = new MovementBook(storage);
+    // The composed encounter service also needs its expiry alarm while draining.
+    this.#effects = this.constructor.interactions?.(storage, this.#book, this.env);
     if (this.env.DENSITY_BALANCE === "1" && this.env.MOVEMENT_OWNERS) {
       this.#book.count = OWNERS;
       this.#book.balance = new Balance(sql);
@@ -96,6 +99,8 @@ export class MovementDirectory extends DurableObject {
   }
 
   async #route(q) {
+    if (q?.op === "interaction") return this.env.INTERACTION_PILOT === "1" && this.#effects ?
+      this.#effects.command(q) : disabled();
     const issue = request => this.#book.command(request, Date.now());
     if (q?.op === "counts" && this.#book.balance) {
       const result = issue(q);
@@ -188,6 +193,7 @@ export class MovementDirectory extends DurableObject {
       this.#scheduled = 0;
       const now = Date.now(), sql = this.ctx.storage.sql;
       this.ctx.storage.transactionSync(() => this.#book.sweep(now));
+      this.#effects?.sweep(now);
       sql.exec("delete from repair where id not in (select id from member)");
       if (!enabled(this.env) || !this.env.MOVEMENT_OWNERS) {
         // Retain revocation fences through lease expiry, including disable/re-enable.
@@ -210,10 +216,11 @@ export class MovementDirectory extends DurableObject {
 
   async #schedule() {
     const storage = this.ctx.storage;
-    const due = storage.sql.exec(`select min(t) as due from
+    const lease = storage.sql.exec(`select min(t) as due from
       (select min(until) as t from member union all select min(deadline) as t from member
         union all select min(due) as t from repair)`).one().due;
-    if (!due || this.#scheduled && this.#scheduled <= due) return;
+    const due = Math.min(lease ?? Infinity, this.#effects?.deadline() ?? Infinity);
+    if (!Number.isFinite(due) || this.#scheduled && this.#scheduled <= due) return;
     this.#scheduled = due;
     try { await storage.setAlarm(due); }
     catch (error) { this.#scheduled = 0; throw error; }

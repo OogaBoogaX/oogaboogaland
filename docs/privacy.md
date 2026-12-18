@@ -34,7 +34,11 @@ In connected mode the Worker sends Shopify the buyer IP for Storefront requests,
 
 ## Movement ownership pilot
 
-The disabled [staging pilot](movement-ownership.md) has no island connection. If enabled, its private directory
+The [staging pilot](movement-ownership.md) is off. If explicitly enabled, the island Room keeps a
+random private movement session in its socket attachment during an outside claim and in memory
+through a short reconnect hold. It sends authorized IDs, body, session and absolute poses to the
+private services. The Room discards listener caches on membership changes or failure.
+The private directory
 keeps the account ID, opaque connection ID, claimed character, owner, generation, lease status, transfer receipts
 and input and action watermarks in SQLite. A reservation keeps a one-use ticket or readiness value for at most
 five seconds. A committed handoff keeps its last outside position and heading until confirmation or lease expiry.
