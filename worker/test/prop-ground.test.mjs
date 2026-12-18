@@ -7,12 +7,19 @@ import { ground, clear, arrival } from "../src/prop-ground.js";
 import { rockClear, sweep } from "../src/duel-sight.js";
 
 test("rule: only public scripted approaches land at verified outside stops", () => {
-  for (const stop of ["pile", "gate", "lab", "factory", "arcade", "bca", "mirror"]) {
+  for (const stop of ["pile", "gate", "lab", "factory", "arcade", "bca", "mirror",
+    "leave-sphere", "leave-repos", "leave-bifrost", "leave-rainforest"]) {
     const point = arrival(stop);
     assert.ok(point, stop);
     assert.equal(ground(point.x, point.z, point.y), point.y);
     assert.ok(Math.hypot(point.x, point.z) < 30);
   }
+  for (const side of [-1, 1]) {
+    const point = arrival("leave-hq", { x: side * 20, z: 15 });
+    assert.equal(Math.sign(point.x), side);
+    assert.ok(sweep(point.x, point.y, point.z, point.x, point.y, point.z, .3, 1.55));
+  }
+  assert.equal(arrival("leave-hq"), null);
   for (const privateStop of ["suite-p2", "timechain-sphere", "spot", "constructor", "island:2"]) assert.equal(arrival(privateStop), null);
 });
 

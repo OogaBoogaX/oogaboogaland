@@ -164,8 +164,11 @@ bake packs the game's clipped window fragments and both sloping ramp layers
 into a shared plane table. The check compares sampled solid and open rays
 against the browser terrain query. Rays clip to each convex piece. Body
 clearance conservatively expands its planes, so a grazing corner may block
-movement. Dynamic scenery, loose prop cover, other islands and exact rig
-picking still need separate handling.
+movement. The hub sets loose pieces to `weaponType: "none"` and never
+registers them with the solid cover query. A shot applies an impulse to
+the first loose body independently of its path to a duelist. Adding those
+pieces to the cover query would change that rule. Dynamic gates, changing
+scenery, other islands and exact rig picking are outside this terrain bake.
 
 The shared rigid body solver can use `Room.propSurface` on the composed
 Worker. Its `ground(x, z, y)` uses a 30 cm step allowance and selects the
@@ -177,8 +180,11 @@ An overlapping prop can move out. A ray cannot use that exception. The
 server movement pilot also uses `sweep` to check the complete body cylinder
 against each intersected solid span and doorway, including vertical travel,
 and `ray` to trim the shared projectile path against static cover. Only
-public landmarks get `arrival(name)` coordinates. Its result must pass a
-stationary body sweep. A scene name, private room, arbitrary coordinates or
+public landmarks get `arrival(name, previous)` coordinates. Leave from
+the four bridged lands uses the main island ends of the same bridges.
+HQ uses the mouth nearest the previous trusted anchor. The hub's bounded
+navigation rows resolve stairs and the result must pass a stationary
+30 cm radius sweep. A scene name, private room, arbitrary coordinates or
 browser-saved location cannot select a position. Run
 `node --test worker/test/prop-ground.test.mjs` for fixed-step contacts and
 clearance. This adapter does not start a simulation or change the elected
