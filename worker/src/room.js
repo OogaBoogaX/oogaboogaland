@@ -2762,6 +2762,7 @@ export class Room extends DurableObject {
     const current = () => {
       const authority = this.catalog.current();
       return this.players.get(p.id) === p && p.voice === voice && (voice.version || 0) === generation
+        && (cleanup || !this.socketHome || p.seat?.until > Date.now() && p.seat.source === this.ctx.id.name)
         && (cleanup || authority && !!ownedBody(authority, p.login, p.contributor, p.id));
     };
     if (this.studio && this.studio.hostId && !studioHostAllowed(this.env, this.studio.hostId)) this.suspendStudio();

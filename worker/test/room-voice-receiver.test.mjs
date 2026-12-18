@@ -147,7 +147,7 @@ test("contract: remote outside publications must carry current movement proofs t
 
 test("contract: answers are single-use, specific to the live offer and revalidated after a delayed provider reply", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  for (const outcome of ["ok", "withdrawn", "late", "timeout"]) {
+  for (const outcome of ["ok", "withdrawn", "late", "timeout", "expired"]) {
     const f = fixture(), { room, p } = f;
     room.updateVoice = room.saveAttachment = () => {};
     const send = room.sfu.newTracks;
@@ -158,6 +158,10 @@ test("contract: answers are single-use, specific to the live offer and revalidat
       assert.equal(sdp, "private answer");
       answers++;
       if (outcome === "late") room.voicePlan = () => new Map();
+      if (outcome === "expired") {
+        room.socketHome = {};
+        p.seat = { until: Date.now() };
+      }
     };
     const answer = offer => room.voiceOperation("renegotiate", {
       headers: new Headers({ "x-player-id": "1" }), json: async () => ({ offer, sdp: "private answer" })
@@ -170,7 +174,7 @@ test("contract: answers are single-use, specific to the live offer and revalidat
     if (outcome === "timeout") t.mock.timers.tick(15001);
     const reply = await answer(offer);
     assert.equal(reply.status, outcome === "ok" ? 200 : outcome === "timeout" ? 400 : 409);
-    assert.equal(answers, outcome === "ok" || outcome === "late" ? 1 : 0);
+    assert.equal(answers, ["ok", "late", "expired"].includes(outcome) ? 1 : 0);
     assert.equal(p.receiverOffer, null);
     assert.equal(f.closed.length, outcome === "ok" ? 0 : 1);
     assert.ok((await answer(offer)).status >= 400);
