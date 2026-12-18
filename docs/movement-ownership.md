@@ -82,8 +82,14 @@ before changing between numbered and single Room operation.
 
 Enable density placement and the shared motion graph together. Bind
 `ISLAND_ROOMS` on the motion service to the island's Room class for prompt
-change notifications. Enable destination admission and split casino together
-for venue travel. Use the site directory and Room voice bridge for social features.
+change notifications. The combined profile includes destination admission,
+the casino, Sphere, Studio and Arcade switches and site private messaging.
+The numbered home serializes travel. The directory holds the current physical
+Room and one revision per seat. A successful transfer compares the seat key,
+source and revision and advances the revision even for a replacement in place.
+The next admission reads the committed Room after a lost reply. A previous
+revision cannot renew or admit a new outside body. Voice cleanup requests use
+the issuing Room prefix and still require a full matching token.
 The composed profile enables participant duels on both sides of the private
 binding. Group action recovery for the duration of one movement pass so
 renewal of a crowded home can share a single directory command.
@@ -91,7 +97,9 @@ The socket home remains stable while movement ownership changes. A remote
 state delta carries only public membership changes and eligible outside
 poses. Local players win over delayed remote membership. A missing graph
 clears the remote view. Repeated resync requests back off. A new generation
-replaces the previous interpolation history.
+replaces the previous interpolation history. The home acknowledges a listener
+cursor after queuing each state change on the page socket. A failed send
+clears that listener's membership and requests the latest poses again.
 
 The directory coordinates leases and snapshot revisions. It never receives
 each pose. This does not distribute all legacy Room features. In particular
@@ -112,8 +120,8 @@ The live World Map registers all numbered homes on the first watch. Polls
 use the occupied list. A login in two transfer samples counts once, while
 Inspector keeps the original Room's physical count separate. Character and
 score changes reach occupied homes and the public floors. A score notification
-stays pending if a Room RPC fails. Private review receipts target the account's
-home and floors only. A wardrobe-only visit reserves no socket.
+stays pending if a Room RPC fails. Private review receipts and active wardrobe
+saves target the current physical Room. A wardrobe-only visit reserves no socket.
 
 ## Admission and liveness
 

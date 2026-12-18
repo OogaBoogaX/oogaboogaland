@@ -3,15 +3,18 @@
 // through graph refreshes and clear them on a zone change or an ambiguous lease.
 export function outsidePeers(room) {
   const profiles = new Map(), seen = new Map();
+  const delivered = new WeakMap();
   const send = (p, reset, add, remove, ps) => {
-    if (p.held || room.players.get(p.id) !== p) return;
-    room.send(p.ws, { t: "state", now: Date.now(), outside: { reset, add, remove }, ps });
+    if (p.held || room.players.get(p.id) !== p) return false;
+    return room.send(p.ws, { t: "state", now: Date.now(), outside: { reset, add, remove }, ps });
   };
   function clear(p) {
+    delivered.delete(p);
     if (seen.delete(p)) send(p, true, [], [], []);
   }
   return {
     clear,
+    cursor(p) { return delivered.get(p) || 0; },
     sees(p, id, generation) {
       return !!generation && profiles.get(id)?.generation === generation &&
         seen.get(p)?.get(id)?.generation === generation && !room.players.has(id);
@@ -21,7 +24,7 @@ export function outsidePeers(room) {
       profiles.clear();
       for (const p of plan.profiles) if ("island:" + p.home !== room.islandName) profiles.set(p.id, p);
     },
-    receive(p, rows) {
+    receive(p, rows, cursor) {
       let known = seen.get(p);
       const reset = !known;
       if (reset) seen.set(p, known = new Map());
@@ -44,7 +47,14 @@ export function outsidePeers(room) {
         }
         ps.push(id, row.x, row.y, row.z, row.yaw);
       }
-      if (reset || add.length || remove.length || ps.length) send(p, reset, add, remove, ps);
+      if ((reset || add.length || remove.length || ps.length) && !send(p, reset, add, remove, ps)) {
+        // The page did not get the membership delta either. Rebuild both
+        // identity and pose on the next successful home read.
+        delivered.delete(p);
+        seen.delete(p);
+        return 0;
+      }
+      delivered.set(p, cursor);
       return ps.length / 5;
     }
   };

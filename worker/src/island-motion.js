@@ -185,7 +185,7 @@ export function islandMotion(room) {
         const receiver = entries.get(view.id);
         if (!receiver || !active(receiver)) continue;
         if (peers) {
-          const count = peers.receive(receiver.player, view.rows);
+          const count = peers.receive(receiver.player, view.rows, view.cursor);
           stats.routed += count;
           stats.served += count;
           continue;
@@ -199,7 +199,14 @@ export function islandMotion(room) {
         }
       }
     };
-    const listener = e => ({ key: key(e), position: position(e.player) });
+    const listener = e => {
+      const item = { key: key(e), position: position(e.player) };
+      if (peers) {
+        item.ack = peers.cursor(e.player);
+        if (e.player.sharedFight?.other) item.target = e.player.sharedFight.other;
+      }
+      return item;
+    };
     if (peers && byOwner.size && !replaceGraph) {
       const listeners = [];
       for (const group of byOwner.values()) for (const e of group) listeners.push(listener(e));

@@ -7,6 +7,7 @@ import { routeUpgrade, socketHome, accountRoom, voiceVenue } from "../src/socket
 import { asPlayer } from "../src/http.js";
 import { hubRelay } from "../src/hub-relay.js";
 import { outsideMembership } from "../src/outside-membership.js";
+import { outsidePeers } from "../src/outside-peers.js";
 const { DatabaseSync } = await import("node:sqlite");
 const { default: worker, MovementControl, MovementDirectory, MovementOwner } = await import("../src/movement-directory.js");
 
@@ -248,6 +249,27 @@ test("contract: split admission reserves one trusted home per account across ret
   assert.notEqual(fresh.headers["x-player-home-key"], who.seat.key);
   now += 15001;
   assert.equal((await send({ op: "socketCounts" })).total, 0);
+});
+
+test("regression: a failed page send cannot acknowledge remote membership or a final position", () => {
+  const p = { id: 1 }, frames = [];
+  let writable = true;
+  const peers = outsidePeers({ players: new Map([[1, p]]), islandName: "island:1",
+    send(_, frame) { if (writable) frames.push(frame); return writable; } });
+  const q = { id: 2, home: 2, generation: 5, owner: 3, body: "two", display: "two", login: "two" };
+  peers.install({ profiles: [q] });
+  assert.equal(peers.receive(p, [q], 1), 1);
+  assert.equal(peers.cursor(p), 1);
+  writable = false;
+  assert.equal(peers.receive(p, [q], 2), 0);
+  assert.equal(peers.cursor(p), 0);
+  assert.equal(peers.sees(p, 2, 5), false);
+  writable = true;
+  assert.equal(peers.receive(p, [q], 3), 1);
+  assert.ok(frames.at(-1).outside.reset);
+  assert.equal(frames.at(-1).outside.add[0].id, 2);
+  peers.clear(p);
+  assert.equal(peers.cursor(p), 0);
 });
 
 test("contract: one travel revision wins and the next home can recover after a lost welcome", async () => {
