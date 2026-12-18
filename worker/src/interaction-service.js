@@ -2,6 +2,9 @@
 // No caller-supplied simulation, clock, positions, health change or accepted duel.
 import { InteractionBook } from "./interaction-book.js";
 import { duelArena } from "./duel-arena.js";
+import { rockClear } from "./duel-sight.js";
+
+const canReach = (actor, prop) => rockClear(actor.x, actor.y + 1, actor.z, prop.x, prop.y + .2, prop.z);
 
 export function interactionService(storage, movement, env) {
   const book = new InteractionBook(storage, movement), sql = storage.sql;
@@ -37,13 +40,14 @@ export function interactionService(storage, movement, env) {
         });
         return { ok: true, states, stage };
       }
-      // A non-economic marker in an empty test circle. The Room copies its accepted feet,
-      // never coordinates supplied with a grab. This is not collision authority for live items.
+      // The Room supplies accepted feet. An outdated home cannot provide
+      // the proof needed by the combined movement-authority profile.
       if (q.mode === "practice" && (q.intent === "grab" || q.intent === "release")) {
+        if (env.MOVEMENT_AUTHORITY === "1" && q.admitted !== true) return { ok: false, code: "authority" };
         const p = movement.current(q.id);
         if (!p || q.action > p.action + 1 || ![q.x, q.y, q.z].every(Number.isFinite)) return { ok: false, code: "practice" };
         const actor = { ...p, x: q.x, y: q.y, z: q.z };
-        const frame = { step: q.step, at: q.at, actors: new Map([[p.id, actor]]), clear: () => true,
+        const frame = { step: q.step, at: q.at, actors: new Map([[p.id, actor]]), clear: canReach,
           props: new Map([[0, { x: 0, y: 0, z: 0, version: q.version }]]) };
         return book.command({ ...q, op: q.intent, slot: 0 }, null, frame, now);
       }

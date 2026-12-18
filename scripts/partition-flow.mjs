@@ -4,6 +4,9 @@ import "../worker/test/cloudflare-host.mjs";
 import { InteractionBook } from "../worker/src/interaction-book.js";
 import { withInteractions } from "../worker/src/interaction-service.js";
 import { recoverInteractions, interactionMessage } from "../worker/src/interaction-recovery.js";
+import { admitDuelShot, duelPose, duelDelivery, routeDuel, rememberDuelPose, restoreDuel } from "../worker/src/outside-duels.js";
+import { ground, arrival } from "../worker/src/prop-ground.js";
+import { rockClear, sweep } from "../worker/src/duel-sight.js";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
@@ -204,4 +207,100 @@ await env.MOVEMENT.getByName("outside-v1").alarm();
 await checks?.drain(await command({ op: "snapshot" }));
 assert.equal(encounters.prop(0, Date.now()).holder, null);
 assert.ok((await command({ op: "counts" })).owners.every(p => p.seats === 0));
-console.log("Passed two-owner delivery, contested grab, stationary handoff, stale rejection, receipt recovery and drain.");
+
+// Exercise the real authority and duel adapters. Rebuild every Durable
+// Object on each request over its SQLite database, including when the hit
+// reply and then the movement handoff reply disappear.
+async function combat() {
+  const { movementAuthority } = await source(owners, "movement-authority.js");
+  const { parseClientMessage } = await source(owners, "protocol.js");
+  let clock = Date.now(), lostHit;
+  const original = Date.now;
+  Date.now = () => clock;
+  try {
+    env.MOVEMENT_AUTHORITY = env.DUEL_PILOT = "1";
+    const homes = new Map(), leases = new Map(), jobs = [];
+    const network = { ...env, ROOM: { getByName: name => homes.get(name) },
+      MOVEMENT_CONTROL: { async command(q) {
+        const r = await command(q);
+        if (q.frame?.op === "hit" && !lostHit) {
+          lostHit = structuredClone(q);
+          throw new Error("The hit reply was lost");
+        }
+        return r;
+      } } };
+    async function join(id, x) {
+      const user = { id, session: "synthetic-player-" + id, body: "test-" + id, zone: "outside" };
+      assert.ok((await command({ ...user, op: "admit", replace: 0 })).ok);
+      const lease = (await command({ op: "snapshot" })).members.find(m => m.id === id);
+      leases.set(id, { ...lease, home: id });
+      const p = { ...user, ws: [], seat: { until: clock + 30000 }, pm: { blocked: [] }, x, y: 0, z: 0, yaw: 0 };
+      const home = { env: network, islandName: "island:" + id, players: new Map([[id, p]]),
+        motion: { outsideProfiles: () => [...leases.values()], assignment: player => leases.get(player.id),
+          sees: (viewer, peer, generation) => leases.get(peer)?.generation === generation },
+        send(ws, frame) { ws.push(structuredClone(frame)); }, background(job) { jobs.push(job); },
+        duelDelivery(...args) { duelDelivery(this, ...args); }, duelPose(...args) { return duelPose(this, ...args); } };
+      home.authority = movementAuthority(home, { ground, arrival, sweep, ray: rockClear });
+      home.authority.anchor(p, p);
+      homes.set(home.islandName, home);
+      return { home, p };
+    }
+    async function flush() { while (jobs.length) await jobs.shift(); clock++; }
+    async function walk({ home, p }, x, sequence) {
+      const input = parseClientMessage(JSON.stringify({ t: "pose", x, y: 0, z: 0, yaw: 0 }));
+      p.x = input.x;
+      home.authority.pose(p, input);
+      assert.equal(p.x, x);
+      if (p.sharedFight) rememberDuelPose(home, p);
+      const lease = leases.get(p.id);
+      const batch = await service.input(lease.owner, [{ ...lease, x: p.x, y: p.y, z: p.z, yaw: p.yaw, sequence }]);
+      assert.equal(batch.accepted.length, 1);
+    }
+    const attacker = await join(3, 1), defender = await join(4, 2);
+    const { home, p } = attacker, prior = leases.get(p.id), other = leases.get(defender.p.id);
+    assert.notEqual(prior.owner, other.owner);
+    await walk(attacker, 1.2, 1);
+    await walk(defender, 2.1, 1);
+    routeDuel(home, p, { op: "challenge", to: other.id });
+    await flush();
+    routeDuel(defender.home, defender.p, { op: "accept", to: p.id });
+    await flush();
+    assert.ok(p.sharedFight);
+    clock += 3100;
+    await walk(defender, 2.2, 2);
+    clock += 100;
+    await walk(defender, 2.4, 3);
+    const shot = parseClientMessage('{"t":"shot","aim":[1.5708,0]}');
+    assert.ok(home.authority.weapon(p, shot));
+    assert.deepEqual(shot.a.slice(0, 3), [1.2, 1, 0]);
+    admitDuelShot(home, p, shot.a);
+    await flush();
+    assert.equal((await command(lostHit)).code, "duplicate");
+    assert.equal(p.ws.at(-1).op, "start");
+    const transfer = { ...prior, op: "move", destination: other.owner, transfer: crypto.randomUUID() };
+    await command(transfer);
+    const committed = await command(transfer);
+    assert.ok(committed.ok && committed.generation > prior.generation);
+    const next = (await command({ op: "snapshot" })).members.find(m => m.id === p.id);
+    assert.equal(next.generation, committed.generation);
+    leases.set(p.id, { ...next, home: p.id });
+    for (let i = 0; i < 2; i++) assert.equal((await command(lostHit)).code, "owner");
+    assert.equal((await service.input(prior.owner, [{ ...prior, ...pose, sequence: 2 }])).accepted.length, 0);
+    const wake = await command({ op: "interaction", mode: "resumeBatch", assignments: [next, other] });
+    for (const [i, target] of [attacker, defender].entries()) {
+      restoreDuel(target.home, target.p, wake.states[i].state.duel, wake.stage);
+      assert.deepEqual(target.p.ws.at(-1).hp, [100, 96]);
+    }
+    await walk(attacker, 1.4, 2);
+    const baseline = await service.baseline(next.owner);
+    assert.ok(baseline.accepted.some(row => row.id === next.id && row.sequence === 2 && row.x === 1.4));
+    routeDuel(home, p, { op: "forfeit" });
+    await flush();
+    for (const member of [next, other]) assert.ok((await command({ ...member, op: "release" })).ok);
+    assert.equal((await command({ op: "snapshot" })).members.length, 0);
+  } finally {
+    Date.now = original;
+  }
+}
+await combat();
+console.log("Passed delivery, contested grab, authority combat, moving and stationary handoffs, stale rejection, receipt recovery and drain.");

@@ -6,7 +6,14 @@ This is the offline interaction pilot for [#1487](https://github.com/OogaBoogaX/
 
 Run `npm run build:worker-data` in the delivery checkout, then `node scripts/partition-flow.mjs <movement-checkout> <delivery-checkout>` here. Supply trusted local roots of drafts #1495 and #1496. In a combined checkout omit both paths. This instantiates the actual private entrypoint, singleton directory and two movement owners with separate SQLite stores. The encounter book shares the directory's store. The local link passes packed bytes and the real acknowledgement between movement publisher and destination.
 
-Two actors race for one prop. The winner changes owner while stationary. The old input is refused, the new owner restores the last accepted pose and the same action recovers the original receipt. Both actors leave and cleanup verifies that the seat and prop are free. Real sockets, collision feeds, provider latency, distributed concurrency and live deployment remain outside this check.
+Two actors race for one prop. The winner changes owner while stationary. The old input is refused, the new owner restores the last accepted pose and the same action recovers the original receipt. Both actors leave and cleanup verifies that the seat and prop are free.
+
+A second pair on different owners accepts a duel. The test uses the real movement envelope, aim-only parser,
+terrain and duel Room adapters. It drops the hit reply after commit, discards the first transfer reply, then
+replays the stale hit twice. Both sides recover the same single health change. A subsequent walk reaches
+only the new movement owner. The fixture recreates the objects over in-memory SQLite, with direct calls
+between simulated Rooms. Physical phones, live sockets, provider latency, concurrent failures and production
+resource limits remain outside this check.
 
 With the drafts combined, run `node scripts/partition-flow.mjs --combined` from the checkout root. This also uses #1492's roster directory, #1493's Inspector reader, #1497's voice coordinator and #1499's delivery planner. It requires an unchanged public roster revision through the same-zone transfer, matching aggregate occupancy, rejection of old voice credentials, and a single fake media pull across the transfer. Muting the speaker must then close that pull. This fixture supplies synthetic profiles and authorization, an in-memory roster relay and a fake media provider. It cannot establish real audio quality or authorize live routing.
 
@@ -75,14 +82,15 @@ replacement on renewal. No action increments HP or prop state on the client.
 For local exercises only, `BL.net.practiceProp("grab")` and `BL.net.practiceProp("release")` request
 slot zero, an invisible non-economic practice marker in an empty test circle within two metres of
 the origin. Each batch allows one intent. The Room limits requests to four per second and supplies
-the accepted pose and step, current version and next action. The marker assumes open sight and the
-normal client-reported pose. It cannot authorize real prop collisions, shots, grabs or wallet changes.
+the accepted pose and step, current version and next action. The combined authority profile checks
+the socket's current anchor and seat. The writer checks static sight and distance. This isolated
+marker cannot authorize changes to the real props, inventory or a wallet.
 The browser cannot choose a participant, owner, version, position, damage or target in the request.
 
 A transfer or loss invalidates the previous read immediately. Renewals repair lost replies. No hit
 is applied twice because the shadow replaces its state with the current authoritative HP. The
 directory alarm sweeps due leases, receipts and encounters even when new commands are disabled.
-Existing island damage and prop simulation remain separate pending the authoritative server feed.
+The staging marker remains distinct from combat HP and loose prop simulation.
 
 ## Outside public events
 

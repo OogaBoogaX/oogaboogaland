@@ -698,7 +698,7 @@ test("contract: browser replaces committed state before acknowledgement and send
   const { b, frame, act, storage, directory, book } = integrated();
   t.mock.method(Date, "now", () => frame.at);
   const control = interactionService(storage, directory, { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1",
-    MOVEMENT_OWNERS: {}, INTERACTION_PILOT: "1" });
+    MOVEMENT_OWNERS: {}, INTERACTION_PILOT: "1", MOVEMENT_AUTHORITY: "1" });
   act(1);
   const replies = [], jobs = [], frames = [];
   class Socket {
@@ -743,6 +743,13 @@ test("contract: browser replaces committed state before acknowledgement and send
   const parsed = parseClientMessage(JSON.stringify({ ...raw, x: 999, id: 555, damage: 500, slot: 20 }));
   assert.deepEqual(parsed, raw);
   assert.equal(parseClientMessage(JSON.stringify({ ...raw, op: "shot" })), null);
+  room.authority = { current: p => p.x === p.outsideAnchor.x };
+  b.outsideAnchor = { x: 1 };
+  b.seat = { until: frame.at + 5000 };
+  b.x = 0;
+  interactionMessage(room, b, parsed);
+  assert.equal(jobs.length, 0);
+  b.x = 1;
   interactionMessage(room, b, parsed);
   interactionMessage(room, b, parsed);
   await drain();

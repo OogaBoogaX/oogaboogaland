@@ -118,6 +118,8 @@ export function interactionMessage(room, p, msg) {
   }
   const at = Date.now();
   if (e.busy || e.used || p.cabinet || !p.poseSeq || p.zone !== "outside" || at < (p.practiceAfter || 0)) return;
+  if (room.authority && (!room.authority.current(p) || p.travel || p.suite || p.ko ||
+      !(p.seat?.until > at) || at < p.outsideAnchor.armed)) return;
   e.used = true;
   p.actionPending = null; // A concurrent pre-action read cannot replace the post-action snapshot.
   e.busy = true;
@@ -126,7 +128,7 @@ export function interactionMessage(room, p, msg) {
   room.background((async () => {
     try {
       await command({ mode: "practice", intent: msg.op, version: e.state.practice.version,
-        at, action: e.state.action + 1, step: p.poseSeq, x: p.x, y: p.y, z: p.z });
+        at, action: e.state.action + 1, step: p.poseSeq, x: p.x, y: p.y, z: p.z, admitted: !!room.authority });
     } catch { /* The writer may already have committed. Read, never blindly repeat. */ }
     finally {
       e.busy = false;
