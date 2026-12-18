@@ -62,7 +62,7 @@ const host = (t, config = plan, feed = true) => {
     if (feed && args[0] === "start" && response.ok) await observe();
     return response;
   };
-  return { post, observe, wake, calls, remaining, env, loseCampaign() { stored = undefined; }, guardDue: () => guardDue,
+  return { post, observe, alerts: run => guard.alerts(run), wake, calls, remaining, env, loseCampaign() { stored = undefined; }, guardDue: () => guardDue,
     guardState: () => guardState, cleanup: () => guard.alarm(), result: () => controller.result(config.run), configure(p) { env.CROWD_GRANT = JSON.stringify({ operatorSha256, plan: p }); }, advance(ms) { now += ms; }, alarm: () => controller.alarm(), due: () => alarmAt,
     stored: () => stored, reserve: req => controller.reserve(req) };
 };
@@ -259,6 +259,7 @@ test("rule: the independent alarm survives campaign loss, blocks replay and clea
   await h.cleanup();
   assert.deepEqual(h.calls, [plan.run]);
   assert.equal(h.guardState().confirmedMs, plan.opens + 42000);
+  assert.equal((await h.alerts(plan.run)).cause, "controller-expired");
   h.advance(25 * 3600000);
   await h.cleanup();
   assert.equal(h.guardState(), undefined);
@@ -293,6 +294,7 @@ test("rule: a stale run receipt never frees a namespace and cleanup retries are 
   service.release = async run => ({ ...await release(run), run: "b".repeat(32) });
   for (let i = 0; i < 8; i++) { await h.cleanup(); h.advance(32000); }
   assert.equal(h.calls.length, 6);
+  assert.equal((await h.alerts(plan.run)).cleanupBlocked, true);
   assert.equal(h.guardState().confirmedMs, null);
   h.configure({ ...plan, run: "b".repeat(32), opens: Date.now(), startBefore: Date.now() + 10000 });
   assert.equal((await h.post("start")).status, 404);
@@ -315,6 +317,42 @@ test("rule: a private cumulative observation fences leases, late packets and los
   assert.equal(await h.observe({}), false);
   assert.equal(await h.reserve(ask(1)), null);
   assert.ok(h.stored().reason);
+});
+
+test("contract: budget alerts are guard-owned and persist after controller and grant loss", async t => {
+  const h = host(t, { ...plan, limit: { ...plan.limit, micros: 30000000 } });
+  await h.post("start");
+  assert.equal((await h.post("alerts")).status, 404);
+  assert.equal(await h.alerts("0".repeat(32)), null);
+  h.advance(1);
+  assert.ok(await h.observe({ spentMicros: 10000000, tailMicros: 15000000 }));
+  h.advance(1);
+  assert.ok(await h.observe({ spentMicros: 11000000, tailMicros: 0 }));
+  h.loseCampaign();
+  h.wake();
+  delete h.env.CROWD_GRANT;
+  const alert = await h.alerts(plan.run);
+  assert.equal(alert.forecastExceeded, true);
+  assert.equal(alert.review25, true);
+  assert.equal(alert.peakMicros, 25000000);
+  assert.equal(alert.cleanupPending, false);
+  h.advance(30000);
+  assert.equal((await h.alerts(plan.run)).cleanupPending, true);
+  await h.cleanup();
+  assert.equal((await h.alerts(plan.run)).cleanupPending, false);
+});
+
+test("rule: losing the guard receipt while recording a reading ends future spend authority", async t => {
+  const h = host(t);
+  await h.post("start");
+  const guard = h.env.CROWD_GUARD.getByName("guard"), cost = guard.cost.bind(guard);
+  guard.cost = async (...args) => { await cost(...args); throw new Error("lost receipt"); };
+  h.advance(10);
+  assert.equal(await h.observe({ spentMicros: 1 }), false);
+  h.wake();
+  assert.equal(await h.reserve(ask(0)), null);
+  assert.equal(h.stored().reason, "emergency");
+  assert.equal((await h.alerts(plan.run)).cause, "stopped");
 });
 
 test("rule: independent cost alarm survives wake while operator heartbeat continues", async t => {

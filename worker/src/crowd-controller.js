@@ -53,18 +53,48 @@ export class CrowdGuard extends DurableObject {
             !old.confirmedMs || now < old.startBefore || now < old.releaseAt))) return false;
         await storage.setAlarm(until);
         await storage.put(WATCH, { run, until, deadline: g.plan.deadline, startBefore: g.plan.startBefore,
-          releaseAt: 0, attempts: 0, confirmedMs: null });
+          releaseAt: 0, attempts: 0, confirmedMs: null, cause: null,
+          forecastMicros: g.plan.forecastMicros, capMicros: g.plan.limit.micros, lastCostMs: 0, peakMicros: 0 });
       }
       return true;
     });
   }
 
-  close(run, releaseAt) {
+  // Independent, bounded alert state. A private operations consumer can still
+  // read this after controller loss, credential expiry or a provider outage.
+  alerts(run) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const s = await this.ctx.storage.get(WATCH);
+      if (!isolated(this.env) || this.ctx.id.name !== WATCH || !s || s.run !== run) return null;
+      const { until, lastCostMs, peakMicros, forecastMicros, capMicros, cause, attempts, confirmedMs } = s;
+      return { run, until, lastCostMs, peakMicros, forecastMicros, capMicros, cause, attempts, confirmedMs,
+        forecastExceeded: peakMicros > forecastMicros, review25: peakMicros >= 25000000,
+        cleanupPending: !confirmedMs && (attempts > 0 || Date.now() >= until),
+        cleanupBlocked: !confirmedMs && attempts >= MAX_ATTEMPTS && Date.now() >= until };
+    });
+  }
+
+  cost(run, at, spent, tail) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const storage = this.ctx.storage, s = await storage.get(WATCH), now = Date.now();
+      if (!isolated(this.env) || this.ctx.id.name !== WATCH || !s || s.run !== run || s.attempts ||
+          now >= s.until || !Number.isSafeInteger(at) || at > now || at <= s.lastCostMs ||
+          !Number.isSafeInteger(spent) || spent < 0 || !Number.isSafeInteger(tail) || tail < 0) return false;
+      s.lastCostMs = at;
+      s.peakMicros = Math.max(s.peakMicros, Math.min(Number.MAX_SAFE_INTEGER, spent + tail));
+      await storage.put(WATCH, s);
+      return true;
+    });
+  }
+
+  close(run, releaseAt, reason, mode) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const storage = this.ctx.storage, s = await storage.get(WATCH);
       if (this.ctx.id.name !== WATCH || s?.run !== run || !Number.isSafeInteger(releaseAt)) return null;
       if (!s.attempts) {
         s.releaseAt = Math.max(s.releaseAt, releaseAt);
+        s.cause ??= reason === "drained" ? mode === "cost" ? "cost-drain" : "drained" :
+          ["provider-budget", "meter-lost", "budget-micros", "invalid-spend"].includes(reason) ? reason : "stopped";
         s.until = Math.min(Date.now(), s.until);
         await storage.setAlarm(s.until);
         await storage.put(WATCH, s);
@@ -88,6 +118,7 @@ export class CrowdGuard extends DurableObject {
       }
       if (now < s.until) { await storage.setAlarm(s.until); return; }
       if (s.attempts >= MAX_ATTEMPTS) return;
+      s.cause ??= "controller-expired";
       s.until = now + 1000 * 2 ** s.attempts;
       s.attempts++;
       if (s.attempts < MAX_ATTEMPTS) await storage.setAlarm(s.until);
@@ -168,7 +199,7 @@ export class CrowdController extends DurableObject {
       if (s?.reason && action === "start" && g && run === g.plan.run && run !== s.plan.run
           && now >= g.plan.opens && now < g.plan.startBefore && now >= s.plan.startBefore && now >= s.releaseAt) {
         await storage.put(KEY, s);
-        await guard.close(s.plan.run, s.releaseAt);
+        await guard.close(s.plan.run, s.releaseAt, s.reason, s.monitor?.mode);
         s = null;
       }
       const authorized = g && run === g.plan.run && now >= g.plan.opens &&
@@ -183,7 +214,19 @@ export class CrowdController extends DurableObject {
           reply = record(s);
         } else if (s && action !== "start") {
           if (action === "result") reply = settlement(s, "crowd-staging");
-          else if (action === "observe") reply = observe(s, request, now);
+          else if (action === "observe") {
+            reply = observe(s, request, now);
+            const m = s.monitor;
+            if (reply) {
+              let recorded = false;
+              try { recorded = await guard.cost(run, m.at, m.spentMicros, m.tailMicros); }
+              catch { /* A lost receipt cannot establish that supervision is still active. */ }
+              if (!recorded) {
+                control(s, "stop", now);
+                reply = false;
+              }
+            }
+          }
           else if (action) {
             control(s, action, now);
             if (!s.reason && action === "heartbeat" && !await guard.arm(run, s.heartbeatUntil, true))
@@ -198,7 +241,7 @@ export class CrowdController extends DurableObject {
         await storage.setAlarm(wakeAt(s));
         await storage.put(KEY, s);
         if (s.reason && guard) {
-          const cleanup = await guard.close(s.plan.run, s.releaseAt);
+          const cleanup = await guard.close(s.plan.run, s.releaseAt, s.reason, s.monitor?.mode);
           if (action === "result" && reply) reply.cleanup = cleanup;
         }
       }

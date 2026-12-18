@@ -231,6 +231,17 @@ provider billing delay or an inaccurate reserve. A private terminal settlement c
 the last totals, sample count, longest interval and drain cause. A truncated workload
 is not evidence of a successful capacity run.
 
+Each accepted observation also updates the independent guard before the controller
+confirms it. A private operations consumer can read `alerts(run)` from the guard stub
+even after grant removal or campaign loss. It reports the peak observed spend plus
+unbilled reserve, whether that peak exceeded the forecast or reached the $25 review
+point, the last reading time, terminal cause and cleanup status. A failed cleanup
+stays pending, and after the final retry interval it is also marked blocked. A delayed
+successful receipt can still confirm it. The alert state follows the guard's retention
+and expires on successful replacement or collection. Read it before replacing the grant.
+There is no public alert route or delivery integration. A future authorized deployment
+must supply the independent alert reader and budget for its polling and cost updates.
+
 The separate `worker/src/island-drain.js` adapter belongs on the staging island side only.
 After the operator fences admissions, stops generators, verifies cleanup and puts all
 island shards in `MOVEMENT_HOST=drain`, call `islandDrain(env, runId)` privately. Each
