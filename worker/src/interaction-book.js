@@ -8,6 +8,9 @@ const R = globalThis.BL.duelRules;
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const serial = n => Number.isSafeInteger(n) && n >= 0;
 const slot = n => serial(n) && n < 64;
+const DELIVERY_WINDOW = 32, DELIVERY_MS = 30000, DELIVERY_MAX = 1024 * DELIVERY_WINDOW;
+const identity = q => positive(q?.id) && positive(q.owner) && positive(q.generation) &&
+  typeof q.session === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(q.session);
 const fail = code => ({ ok: false, code });
 const active = (p, q, now) => p && p.state === "active" && !p.awaiting && p.zone === "outside" && p.expiresAt > now &&
   p.id === q.id && p.session === q.session && p.owner === q.owner && p.generation === q.generation;
@@ -66,9 +69,50 @@ export class InteractionBook {
       slot integer primary key, version integer not null, holder integer unique, session text, until integer)`);
     sql.exec(`create table if not exists last_action (
       id integer primary key, session text not null, action integer not null, request text not null, result text not null)`);
+    // Never recycle a delivery number, even if the whole window was acknowledged before a wake.
+    sql.exec(`create table if not exists action_delivery (
+      delivery integer primary key autoincrement, id integer not null, session text not null,
+      actor integer not null, action integer not null, result text not null, until integer not null)`);
+    sql.exec("create index if not exists delivery_recipient on action_delivery(id,session,delivery)");
+    sql.exec("create index if not exists delivery_due on action_delivery(until)");
     sql.exec(`create table if not exists encounter (
       id integer primary key, until integer not null, state text not null)`);
     sql.exec("create index if not exists encounter_due on encounter(until)");
+  }
+
+  // Internal owner reads only. A new owner of the same session can catch up
+  // without re-running the simulation or learning the previous owner's credentials.
+  pending(q, now) {
+    if (!this.movement || !identity(q) || !serial(now)) return fail("identity");
+    return this.storage.transactionSync(() => {
+      if (!active(this.movement.current(q.id), q, now)) return fail("owner");
+      const rows = this.storage.sql.exec(`select delivery,actor,action,result from action_delivery
+        where id=? and session=? and until>? order by delivery limit ?`, q.id, q.session, now, DELIVERY_WINDOW).toArray();
+      return { ok: true, results: rows.map(row => ({
+        delivery: row.delivery, by: row.actor, action: row.action, result: JSON.parse(row.result)
+      })) };
+    });
+  }
+
+  // A late or repeated acknowledgement can never skip another result.
+  ack(q, delivery, now) {
+    if (!this.movement || !identity(q) || !positive(delivery) || !serial(now)) return fail("identity");
+    return this.storage.transactionSync(() => {
+      if (!active(this.movement.current(q.id), q, now)) return fail("owner");
+      const rows = this.storage.sql.exec(`delete from action_delivery
+        where delivery=? and id=? and session=? and until>? returning delivery`, delivery, q.id, q.session, now).toArray();
+      return { ok: true, removed: rows.length === 1 };
+    });
+  }
+
+  #capacity(sender, target, now) {
+    const sql = this.storage.sql;
+    sql.exec("delete from action_delivery where until<=?", now);
+    const count = sql.exec("select count(*) as n from action_delivery").toArray()[0].n;
+    if (count + (target ? 2 : 1) > DELIVERY_MAX) return false;
+    const room = p => sql.exec("select count(*) as n from action_delivery where id=? and session=?",
+      p.id, p.session).toArray()[0].n < DELIVERY_WINDOW;
+    return room(sender) && (!target || room(target));
   }
 
   // Trusted accepted duel, never received from a player. Preserve the consent boundary across
@@ -118,7 +162,9 @@ export class InteractionBook {
       const sql = this.storage.sql;
       sql.exec("delete from encounter where until<=?", now);
       sql.exec("update prop set holder=null,session=null,until=null,version=version+1 where until<=?", now);
-      const people = sql.exec("select id,session from last_action union select holder,session from prop where holder is not null").toArray();
+      sql.exec("delete from action_delivery where until<=?", now);
+      const people = sql.exec(`select id,session from last_action union select holder,session from prop where holder is not null
+        union select id,session from action_delivery`).toArray();
       for (const p of people) {
         const live = this.movement.current(p.id);
         if (!live || live.session !== p.session || live.expiresAt <= now) this.#retire(p.id, p.session);
@@ -134,6 +180,7 @@ export class InteractionBook {
   #retire(id, session) {
     const sql = this.storage.sql;
     sql.exec("delete from last_action where id=? and session=?", id, session);
+    sql.exec("delete from action_delivery where id=? and session=?", id, session);
     sql.exec("update prop set holder=null,session=null,until=null,version=version+1 where holder=? and session=?", id, session);
   }
 
@@ -148,8 +195,7 @@ export class InteractionBook {
 
   command(q, current, frame, now) {
     if (this.movement) current = id => this.movement.current(id);
-    if (!positive(q?.id) || !positive(q.owner) || !positive(q.generation) || !positive(q.action) || !serial(q.step) ||
-        !serial(now) || typeof q.session !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(q.session)) return fail("identity");
+    if (!identity(q) || !positive(q.action) || !serial(q.step) || !serial(now)) return fail("identity");
     const firing = q.op === "shot";
     if (firing ? !positive(q.duel) || !positive(q.target) || q.target === q.id :
         (q.op !== "grab" && q.op !== "release") || !slot(q.slot) || !serial(q.version)) return fail("request");
@@ -170,14 +216,24 @@ export class InteractionBook {
       if (!last && sql.exec("select count(*) as n from last_action").toArray()[0].n >= 1024) return fail("busy");
       const actor = frame?.actors.get(q.id);
       if (!matches(p, actor) || frame.step !== q.step || !serial(frame.at) || now < frame.at || now - frame.at > 250) return fail("step");
-      let result = firing ? shot(q, p, actor, current, frame, now) : this.changeProp(q, actor, frame, now);
+      let result = firing ? shot(q, p, actor, current, frame, now) : null;
       // No matching authoritative projectile yet. Leave the same request retryable.
-      if (result.code === "projectile") return result;
+      if (result?.code === "projectile") return result;
+      const target = result?.ok && this.movement ? current(q.target) : null;
+      if (this.movement && !this.#capacity(p, target, now)) return fail("delivery-full");
+      if (!firing) result = this.changeProp(q, actor, frame, now);
       if (this.movement) {
         if (firing && result.ok) result = this.#hit(result, frame, now);
         this.movement.advance(q);
       }
-      sql.exec("insert or replace into last_action values (?,?,?,?,?)", q.id, q.session, q.action, request, JSON.stringify(result));
+      const encoded = JSON.stringify(result);
+      sql.exec("insert or replace into last_action values (?,?,?,?,?)", q.id, q.session, q.action, request, encoded);
+      if (this.movement) {
+        const enqueue = recipient => sql.exec(`insert into action_delivery(id,session,actor,action,result,until)
+          values (?,?,?,?,?,?)`, recipient.id, recipient.session, p.id, q.action, encoded, now + DELIVERY_MS);
+        enqueue(p);
+        if (target && result.ok) enqueue(target);
+      }
       return result;
     });
   }

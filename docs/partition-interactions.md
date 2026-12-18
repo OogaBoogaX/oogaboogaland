@@ -32,6 +32,30 @@ Stable regional ownership works for a stationary pile. A duel can cross a region
 6. With a movement book on the same storage, the resolver records a verified shot, its damage, the current HP revision and the movement action watermark in one transaction. Injecting a failed receipt write must roll back all four. Only the trusted duel owner may call `start` with an accepted duel. This pilot assumes a fresh unique duel ID, an active consent list per frame and an initial full health bar. It binds each side to its session, uses the existing shot damage and burst limits, and blocks later hits after defeat. The fallback without a movement book retains the original contact-only behavior. Never mirror these writes into the live Room.
 7. The host calls `sweep` on directory cleanup. It clears expired holds, checks receipt and holder sessions against current movement assignments, and removes expired encounters. The 512-entry encounter cap fails closed. Keep the pilot isolated until trusted frame generation, cancellation, forfeit, alarms and recovery across actual service failures are proven.
 
+## Recovering committed results
+
+With the movement directory on the same SQLite storage, the transaction also records a delivery for the
+actor for every committed command. A successful duel hit records a separate copy for the target. Failure
+to write either rolls back damage, the prop change if any, the retry receipt and the action watermark.
+An exact retry returns the latest receipt without creating another delivery. The contact-only fixture
+without the movement book has no delivery service.
+
+The trusted host reads `pending(assignment, now)` after reconnect or transfer. The assignment includes
+the authenticated account, session, owner and generation. The directory must still consider it active
+and have confirmed its checkpoint. Results are ordered by delivery number and contain only that number,
+the actor ID, action number and outcome. Neither side receives the other session. Apply only newer
+prop versions or encounter revisions, then call `ack(assignment, delivery, now)` for that specific result.
+A lost acknowledgement can cause redelivery. It cannot repeat the underlying effect or discard another
+result. Each recipient acknowledges independently. A held connection retains its window until expiry
+but cannot use it while held. A replacement session cannot inherit it.
+
+The pilot allows 32 outstanding results per recipient session and 32,768 overall. Before any new
+effect, lack of space returns `delivery-full` without advancing the action number. Drain and retry
+against a fresh authoritative step. Results expire after 30 seconds. Cleanup also removes permanently
+retired sessions, including targets that never sent a command. Expiry leaves the action watermark
+in place. After a longer outage the host needs current authoritative state, including an encounter
+snapshot before restoring a duel. Only synthetic accounts participate in this offline pilot.
+
 ## Remaining evidence
 
 The rendering review must account for the 32 remote bodies in `remote-players.js`, the 48 actors in `physics.js`, label placement, picking, pets, effects, ghost restoration and visibility across the whole crowd. Preserve near interaction priority across owners. Measure visible, simplified, missing and interactive bodies independently on desktop and a physical phone. The local tests establish neither a 200-player rendering budget nor real distributed timing. Repeat with the #1482 crowd, the #645 driver and crew recovery cases, late spectators and actual transfers before considering rollout.

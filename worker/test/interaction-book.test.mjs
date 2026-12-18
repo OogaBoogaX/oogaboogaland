@@ -231,3 +231,79 @@ test("rule: a duel cannot outlive consent, rate limits or defeat, and abandoned 
   f.b.session = f.target.session = f.target.before.session = "replacement-tab-2";
   assert.equal(f.act(1).code, "duel");
 });
+
+test("contract: both participants recover committed hits after a wake, independently and in order", () => {
+  const { a, b, frame, directory, storage, act } = integrated();
+  const first = act(1), second = act(2);
+  assert.equal(act(2).replay, true);
+  const awake = new InteractionBook(storage, directory), now = frame.at;
+  const sender = awake.pending(a, now).results, target = awake.pending(b, now).results;
+  assert.deepEqual(sender.map(row => row.result), [first, second]);
+  assert.deepEqual(target.map(row => row.result), [first, second]);
+  assert.doesNotMatch(JSON.stringify(target), /session|generation|owner|test-connection/);
+  assert.equal(awake.ack(a, target[0].delivery, now).removed, false);
+  assert.equal(awake.ack(a, sender[1].delivery, now).removed, true);
+  assert.equal(awake.ack(a, sender[1].delivery, now).removed, false);
+  assert.deepEqual(awake.pending(a, now).results, [sender[0]]);
+  assert.deepEqual(awake.pending(b, now).results, target);
+  const stale = { ...b };
+  Object.assign(b, { owner: 1, generation: 3, awaiting: true });
+  assert.equal(awake.pending(stale, now).code, "owner");
+  assert.equal(awake.pending(b, now).code, "owner");
+  assert.equal(awake.ack(stale, target[0].delivery, now).code, "owner");
+  b.awaiting = false;
+  assert.deepEqual(awake.pending(b, now).results, target);
+  assert.equal(awake.ack(b, target[0].delivery, now).removed, true);
+  assert.deepEqual(awake.pending(b, now).results, [target[1]]);
+});
+
+test("contract: a failed target delivery insert rolls back both recipients, damage, receipt and watermark", () => {
+  const { act, a, b, db, directory, book, frame } = integrated();
+  db.exec("create trigger fault before insert on action_delivery when new.id=2 begin select raise(abort, 'target'); end");
+  assert.throws(() => act(1), /target/);
+  assert.equal(directory.current(a.id).action, 0);
+  assert.equal(db.prepare("select count(*) as n from last_action").get().n, 0);
+  for (const p of [a, b]) assert.deepEqual(book.pending(p, frame.at).results, []);
+  db.exec("drop trigger fault");
+  assert.deepEqual(act(1).hp, [100, 96]);
+  assert.equal(book.pending(b, frame.at).results[0].result.revision, 1);
+});
+
+test("rule: a full recipient window blocks effects before commit while replay and draining stay available", () => {
+  const { a, b, act, grab, book, frame, directory } = integrated();
+  const staleProp = { ...grab(b), version: 99 };
+  for (let i = 1; i <= 32; i++) assert.equal(act(i, staleProp).code, "version");
+  assert.equal(act(32, staleProp).replay, true);
+  assert.equal(act(33, grab(b)).code, "delivery-full");
+  assert.equal(book.prop(0, frame.at).version, 0);
+  assert.equal(act(1).code, "delivery-full");
+  assert.equal(directory.current(a.id).action, 0);
+  const rows = book.pending(b, frame.at).results;
+  assert.equal(rows.length, 32);
+  assert.ok(book.ack(b, rows[0].delivery, frame.at).removed);
+  assert.equal(act(1).revision, 1);
+  const latest = book.pending(b, frame.at).results.at(-1);
+  assert.equal(latest.by, a.id);
+  assert.equal(latest.result.hp[1], 96);
+  assert.ok(latest.delivery > rows.at(-1).delivery);
+});
+
+test("rule: holds retain pending results, a new session cannot read them and expired results leave no backlog", () => {
+  const { a, b, frame, book, act, db, directory } = integrated();
+  act(1);
+  b.state = "held";
+  book.sweep(frame.at);
+  assert.equal(book.pending(b, frame.at).code, "owner");
+  b.state = "active";
+  assert.equal(book.pending(b, frame.at).results.length, 1);
+  b.session = "replacement-tab-2";
+  assert.deepEqual(book.pending(b, frame.at).results, []);
+  book.sweep(frame.at);
+  assert.equal(db.prepare("select count(*) as n from action_delivery").get().n, 1);
+  const deadline = frame.at + 30000;
+  assert.deepEqual(book.pending(a, deadline).results, []);
+  book.sweep(deadline);
+  assert.equal(db.prepare("select count(*) as n from action_delivery").get().n, 0);
+  assert.equal(directory.current(a.id).action, 1);
+  assert.equal(act(1).replay, true);
+});
