@@ -100,12 +100,12 @@ test("contract: one mixed-owner pass resumes 32 individual seats and retries a f
   assert.deepEqual(invalid.states.map(r => r.state.code || r.id), ["identity", "owner", 2]);
 });
 
-function arenaHost(t) {
+function arenaHost(t, authority = false) {
   const { a, b, storage, people, db } = fixture();
   let now = 10000, host, latest, lose;
   t.mock.method(Date, "now", () => now);
   const directory = { storage, current: id => people.get(id) };
-  const env = { ENVIRONMENT: "staging", MOVEMENT_PILOT: "1", MOVEMENT_OWNERS: {},
+  const env = { ENVIRONMENT: "staging", MOVEMENT_AUTHORITY: authority ? "1" : "0", MOVEMENT_PILOT: "1", MOVEMENT_OWNERS: {},
     INTERACTION_PILOT: "1", DUEL_PILOT: "1", MOVEMENT_CONTROL: { command(q) {
       latest = q;
       const result = host.command(q);
@@ -123,6 +123,7 @@ function arenaHost(t) {
     const islandName = "island:" + p.home;
     rooms.set(islandName, {
       env, islandName, players: new Map([[p.id, p]]),
+      authority: authority ? { current: () => true } : undefined,
       background(work) { jobs.push(work); },
       motion: { outsideProfiles: () => [a, b], assignment: s => people.get(s.id),
         sees: (s, id, generation) => people.get(id)?.generation === generation },
@@ -135,9 +136,9 @@ function arenaHost(t) {
     now++;
     const room = rooms.get("island:" + p.home);
     if (frame?.op === "ack") interactionMessage(room, p, frame);
-    else if (frame?.t === "swing") admitDuelSwing(room, p);
+    else if (frame?.t === "swing") admitDuelSwing(room, p, frame.bash);
     else if (frame?.t === "shot") {
-      if (p.duelShotIntent) admitDuelShot(room, p, frame.a);
+      if (authority || p.duelShotIntent) admitDuelShot(room, p, frame.a);
     } else if (frame?.t === "pose") {
       p.x = frame.x; p.z = frame.z;
       rememberDuelPose(room, p);
@@ -149,6 +150,30 @@ function arenaHost(t) {
   return { a, b, c, db, env, wake, invoke, advance(ms) { now += ms; }, lose() { lose = true; },
     replay: () => host.command(latest), sweep: () => host.sweep(now) };
 }
+
+test("contract: outside authority ignores all hit claims and resolves the admitted attack, aim and head height once", async t => {
+  const f = arenaHost(t, true), { a, b, invoke } = f;
+  await invoke(a, { op: "challenge", to: b.id });
+  await invoke(b, { op: "accept", to: a.id });
+  f.advance(3000);
+  a.yaw = -Math.PI / 2;
+  await invoke(a, { op: "hit", kind: "head" });
+  await invoke(a, { op: "hit", kind: "bash" });
+  await invoke(a, { t: "swing" });
+  await invoke(a, { t: "shot", a: [1, 1, 0, 3, 1, 0] });
+  assert.equal(b.ws.at(-1).op, "start");
+  a.yaw = Math.PI / 2;
+  await invoke(a, { t: "shot", a: [1.1, 1, 0, 3, 1, 0] });
+  assert.equal(b.ws.at(-1).op, "start");
+  await invoke(a, { t: "shot", a: [1, 1, 0, 3, 1.5, 0] });
+  assert.equal(f.replay().code, "duplicate");
+  f.advance(500);
+  const swing = invoke(a, { t: "swing" });
+  a.yaw = -Math.PI / 2;
+  await swing;
+  await invoke(a, { op: "hit", kind: "charged" });
+  assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 90], [100, 80]]);
+});
 
 test("contract: only a fresh matched shot crosses a moving opponent once across socket homes", async t => {
   const f = arenaHost(t), { a, b, invoke } = f;

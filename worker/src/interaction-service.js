@@ -5,7 +5,7 @@ import { duelArena } from "./duel-arena.js";
 
 export function interactionService(storage, movement, env) {
   const book = new InteractionBook(storage, movement), sql = storage.sql;
-  const arena = duelArena(storage, movement);
+  const arena = duelArena(storage, movement, env.MOVEMENT_AUTHORITY === "1");
   return {
     command(q) {
       if (env.ENVIRONMENT !== "staging" || env.INTERACTION_PILOT !== "1" ||

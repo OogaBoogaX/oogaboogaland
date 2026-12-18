@@ -4793,6 +4793,7 @@
       w.meleeTarget.node = w.meleeTarget.owner = null;
       findMeleeTarget(cave);
       w.bashTime = GUN_BASH_TIME;
+      if (BL.net?.state.movementAuthority && BL.net.state.zone === "outside") BL.net.sendSwing(true);
       if (ctx.onSwing) ctx.onSwing(cave, -1);
       return true;
     };

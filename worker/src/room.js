@@ -50,6 +50,7 @@ import { actionBatch, recoverInteractions, interactionMessage } from "./interact
 import { shareOutside, receiveOutside } from "./outside-events.js";
 import { routeDuel, duelPose, duelDelivery, rememberDuelPose, admitDuelShot, admitDuelSwing } from "./outside-duels.js";
 import { ground, clear } from "./prop-ground.js";
+import { sweep, rockClear } from "./duel-sight.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
@@ -81,7 +82,7 @@ const AQUARIUM_LOCAL = new Set(["hand", "hp", "vstate", "call", "body"]);
 const AQUARIUM_MESSAGES = new Set(["gallery-lift", "back", "body", "pose", "hp", "visible", "suite", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all"]);
 
 export class Room extends DurableObject {
-  static get propSurface() { return { ground, clear }; }
+  static get propSurface() { return { ground, clear, sweep, ray: rockClear }; }
 
   constructor(ctx, env) {
     super(ctx, env);
@@ -1754,7 +1755,8 @@ export class Room extends DurableObject {
       // Nothing in the attachment changes: a room that sleeps forgets the wallets, which end within a minute anyway.
       return this.walletMessage(p, msg);
     } else if (msg.t === "shot" || msg.t === "swing") {
-      // A driven Ooga's own shot or strike, for the players in its zone to draw; nothing is hit and nothing is kept.
+      // Cosmetic by default. In the staging pilot the same rate-admitted
+      // attack drives physics, duel resolution and the relayed visual.
       if (!p.body || p.body.startsWith("gorilla:")) return;
       const shot = msg.t === "shot", burst = shot ? SHOT_BURST : SWING_BURST;
       const bucket = shot ? p.shotBucket || (p.shotBucket = { tokens: burst, at: p.seenAt })
@@ -1764,8 +1766,9 @@ export class Room extends DurableObject {
         else p.duelSwing = p.duelWind = null;
         return;
       }
-      if (shot && p.duelShotIntent) admitDuelShot(this, p, msg.a);
-      if (!shot && p.sharedFight) admitDuelSwing(this, p);
+      if (this.authority && p.zone === "outside" && !this.authority.weapon(p, msg)) return;
+      if (shot && (p.duelShotIntent || this.authority && p.sharedFight)) admitDuelShot(this, p, msg.a);
+      if (!shot && p.sharedFight) admitDuelSwing(this, p, msg.bash);
       if (this.islandName && this.env.INTERACTION_PILOT === "1") shareOutside(this, p, msg);
       const out = JSON.stringify(shot ? { t: "shot", id: p.id, a: msg.a } : { t: "swing", id: p.id });
       // HALLOWEEN (#422): one fired in the ghost arena also reaches its hallway's spectators (`watchesGhost`), who see and

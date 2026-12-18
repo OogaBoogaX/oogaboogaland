@@ -4,7 +4,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { ground, clear } from "../src/prop-ground.js";
-import { rockClear } from "../src/duel-sight.js";
+import { rockClear, sweep } from "../src/duel-sight.js";
+
+test("rule: body sweeps catch a glancing shoulder, a vertical floor crossing and the far cave wall", () => {
+  assert.ok(sweep(0, 0, 0, 1, 0, 0, .26, 1.55));
+  assert.ok(sweep(21, 0, 0, 22, 0, 0, .26, 1.55));
+  assert.ok(rockClear(21, 1, 2.3, 21.8, 1, 2.3));
+  assert.equal(sweep(21, 0, 2.3, 21.8, 0, 2.3, .3, 1.55), false);
+  assert.equal(sweep(25, 1, 0, 25, -2, 0, .26, 1.55), false);
+  assert.equal(sweep(28.5, 0, 0, 30.5, 0, 0, .26, 1.55), false);
+});
 
 test("rule: loose props keep their own cave floor, cliff and void, with passage through the opening only", () => {
   assert.equal(ground(0, 0, 1), 0);

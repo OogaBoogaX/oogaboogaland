@@ -37,7 +37,7 @@ export function rememberDuelPose(room, p) {
 export function duelPose(room, id, actor, generation) {
   if (!enabled(room)) return null;
   const p = room.players.get(id), lease = eligible(room, p);
-  if (!lease || !sees(room, p, actor, generation)) return null;
+  if (!lease || !sees(room, p, actor, generation) || room.authority && !room.authority.current(p)) return null;
   const sample = p.fightSample, at = Date.now();
   const canHit = !!sample && sample.duel === p.sharedFight?.id && sample.left + (at - sample.next) * .016 >= 0;
   const before = canHit && sample.generation === lease.generation &&
@@ -45,7 +45,7 @@ export function duelPose(room, id, actor, generation) {
     Math.hypot(p.x - sample.x, p.y - sample.y, p.z - sample.z) <= 5 ?
       { x: sample.x, y: sample.y, z: sample.z, at: sample.at } : null;
   return { id, session: lease.session, generation: lease.generation, owner: lease.owner, body: p.body,
-    x: p.x, y: p.y, z: p.z, at, before, canHit };
+    x: p.x, y: p.y, z: p.z, yaw: p.yaw, at, before, canHit };
 }
 
 function finish(p) {
@@ -127,19 +127,22 @@ export function restoreDuel(room, p, state, stage) {
   room.send(p.ws, { t: "duel", op: "hp", id: d.id, hp: d.hp });
 }
 
-async function route(room, p, msg, at, ws, lease, fight, shot, swing) {
+async function route(room, p, msg, at, ws, lease, fight, shot, swing, admitted) {
   const id = msg.to || (msg.op === "cancel" ? p.challenging : fight?.other);
   const profile = room.players.has(id) ? eligible(room, room.players.get(id)) :
     room.motion.outsideProfiles().find(row => row.id === id);
   if (!profile || !sees(room, p, id, profile.generation)) return "offline";
   const peer = room.players.has(id) ? room : room.env.ROOM.getByName("island:" + profile.home);
   const other = await peer.duelPose(id, p.id, lease.generation);
-  const actor = duelPose(room, p.id, id, profile.generation);
-  if (!other || other.generation !== profile.generation || !actor || actor.session !== lease.session ||
-      actor.generation !== lease.generation || p.ws !== ws) return "offline";
+  const current = duelPose(room, p.id, id, profile.generation);
+  if (!other || other.generation !== profile.generation || !current || current.session !== lease.session ||
+      current.generation !== lease.generation || p.ws !== ws) return "offline";
+  const actor = admitted || current;
+  if (admitted && (actor.body !== current.body || actor.session !== current.session ||
+      actor.generation !== current.generation || p.sharedFight?.id !== fight.id)) return "offline";
   actor.at = at;
   const result = await room.env.MOVEMENT_CONTROL.command({ op: "interaction", mode: "duel", frame: msg,
-    actor, peer: other, duel: fight?.id, shot, swing });
+    actor, peer: other, duel: fight?.id, shot, swing, admitted: !!admitted });
   if (!result?.ok) return result?.code || "offline";
   const [own, theirs] = result.frames;
   if (own.length) duelDelivery(room, actor, other, result.rev, own);
@@ -148,9 +151,13 @@ async function route(room, p, msg, at, ws, lease, fight, shot, swing) {
   return "";
 }
 
-// crew.js reports the picked target immediately before sending the shot.
-// Only Room's next rate-admitted shot can consume the claim, exactly once.
+// The combined profile resolves each server-computed segment, including
+// misses. The earlier pilot pairs one cosmetic segment with one claim.
 export function admitDuelShot(room, p, path) {
+  if (room.authority) {
+    if (p.sharedFight) routeDuel(room, p, { op: "hit", kind: "shot" }, { claimed: Date.now(), path }, true);
+    return;
+  }
   const intent = p.duelShotIntent, lease = eligible(room, p);
   p.duelShotIntent = null;
   if (!lease || intent.ws !== p.ws || intent.generation !== lease.generation || intent.session !== lease.session ||
@@ -165,16 +172,18 @@ function sameFight(p, lease, proof) {
 
 // The client sends the cosmetic swing before its hit. Bind exactly one
 // accepted strike and the preceding hold, if any, to this socket and fight.
-export function admitDuelSwing(room, p) {
+export function admitDuelSwing(room, p, bash = false) {
   const lease = eligible(room, p), wind = p.duelWind;
   p.duelWind = p.duelSwing = null;
   if (!lease || !p.sharedFight) return;
   p.duelSwing = { at: Date.now(), ws: p.ws, session: lease.session,
     generation: lease.generation, duel: p.sharedFight.id, wind: sameFight(p, lease, wind) ? wind.at : 0 };
+  if (room.authority) routeDuel(room, p, { op: "hit", kind: bash ? "bash" : "charged" }, undefined, true);
 }
 
-export function routeDuel(room, p, msg, shot) {
+export function routeDuel(room, p, msg, shot, automatic = false) {
   if (!enabled(room)) return false;
+  if (msg.op === "hit" && room.authority && !automatic) return true;
   const lease = eligible(room, p), ws = p.ws, now = Date.now(), fight = p.sharedFight;
   const refuse = reason => {
     if (p.ws === ws && room.players.get(p.id) === p && msg.to)
@@ -187,11 +196,20 @@ export function routeDuel(room, p, msg, shot) {
       generation: lease.generation, duel: fight.id } : null;
     return true;
   }
-  let swing;
+  let swing, admitted;
   if (msg.op === "hit") {
+    // Snapshot at admission. A turn while a prior attack waits for the
+    // peer must never redirect a strike, nor may a stale lease land one.
+    if (automatic) {
+      if (!fight) return true;
+      const id = fight.other;
+      const other = room.players.has(id) ? eligible(room, room.players.get(id)) :
+        room.motion.outsideProfiles().find(row => row.id === id);
+      if (!other || !(admitted = duelPose(room, p.id, id, other.generation))) return true;
+    }
     const strike = p.duelSwing;
     p.duelSwing = p.duelWind = null;
-    if (msg.kind === "swing" || msg.kind === "charged") {
+    if (msg.kind === "swing" || msg.kind === "charged" || automatic && msg.kind === "bash") {
       if (!sameFight(p, lease, strike) || now - strike.at > 250) return true;
       swing = { at: strike.at, wind: strike.wind };
     }
@@ -215,7 +233,7 @@ export function routeDuel(room, p, msg, shot) {
     let timer;
     try {
       if (Date.now() - now > 500) return;
-      const result = await Promise.race([route(room, p, msg, now, ws, lease, fight, shot, swing),
+      const result = await Promise.race([route(room, p, msg, now, ws, lease, fight, shot, swing, admitted),
         new Promise(resolve => { timer = setTimeout(resolve, 1000, "offline"); })]);
       if (result) refuse(result);
     } catch { refuse("offline"); }

@@ -115,7 +115,18 @@ remote work under its lock. It validates both movement leases and both samples
 executes the existing `duel.js` consent, range, countdown, hit, HP and forfeit
 rules in one transaction. A repeated delivery cannot deal damage again.
 
-The client sends its projectile hit claim just before the cosmetic shot. The
+With #1495 and `MOVEMENT_AUTHORITY=1` on both staging services, the numbered
+Room ignores client damage claims. After weapon rate admission the server
+constructs the shot from its accepted anchor, turning and elevation limits
+and the first solid obstacle. The same path drives duel contact, prop impulses
+and effects. Strikes use one admitted swing or bash. A snapshot at admission
+fixes the attacker's position and heading even if the peer read waits. The
+Room rechecks both leases and visibility after that read. The writer checks
+muzzle, azimuth, pitch envelope, forward strike arc, contact height and
+cover. It calculates head damage from contact itself. The client can still
+challenge another player by attacking. Consent remains mandatory.
+
+Without that setting, the client sends a projectile claim before the cosmetic shot. The
 socket pairs it once with the next rate-admitted segment within 250 ms on the
 same lease and duel. The writer requires a muzzle within three metres and
 intersection with the opponent's standing cylinder. It sweeps between the
@@ -150,7 +161,10 @@ supporting run in a stacked cave, with no floor beyond land. Inside rock
 the enclosing run's top exposes a cliff to the clearance check. The
 `clear(x, feet, z, toX, toY, toZ, radius, height)` callback checks displacement
 against terrain height and the swept cylinder against permanent masonry.
-An overlapping prop can move out. A ray cannot use that exception. Run
+An overlapping prop can move out. A ray cannot use that exception. The
+server movement pilot also uses `sweep` to check the complete body cylinder
+against each intersected solid span and doorway, including vertical travel,
+and `ray` to trim the shared projectile path against static cover. Run
 `node --test worker/test/prop-ground.test.mjs` for fixed-step contacts and
 clearance. This adapter does not start a simulation or change the elected
 host by itself.

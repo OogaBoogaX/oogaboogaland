@@ -438,6 +438,7 @@
     // The driven Ooga's banana from `from` to `to`: through the opponent's body, a hit (on the head, a harder one);
     // through another player's with no duel under way, a challenge.
     const shot = (cave, from, to) => {
+      if (mine && net.state.movementAuthority && net.state.zone === "outside") return;
       if (cave !== pilot.player || (mine ? !fighting() : !mayProvoke())) return;
       const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, len = Math.hypot(dx, dy, dz);
       if (len < 1e-3 || !remotes.pick(HIT, from.x, from.y, from.z, dx / len, dy / len, dz / len, len + 0.3, clear)) return;
@@ -470,6 +471,7 @@
         if (best) provoke(best);
         return;
       }
+      if (net.state.movementAuthority && net.state.zone === "outside") return;
       if (!fighting() || within(cave, remotes.body(opponent())) === Infinity) return;
       net.sendDuel("hit", 0, charge < 0 ? "bash" : charge >= 0.5 ? "charged" : "swing");
     };

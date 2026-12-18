@@ -56,6 +56,32 @@ export function masonryClear(x, y, z, tx, ty, tz, radius, height, escape) {
   return true;
 }
 
+// Numbered homes bound displacement before calling. Exact cylinder tests
+// catch a glancing shoulder, thin floors crossed vertically and lintels
+// that a single height sample or centre-line check would miss.
+export function sweep(x, y, z, tx, ty, tz, radius, height) {
+  if (!masonryClear(x, y, z, tx, ty, tz, radius, height, false)) return false;
+  if (!columns) index();
+  const left = Math.max(0, Math.floor((Math.min(x, tx) - radius - origin.x) / unit));
+  const right = Math.min(sx - 1, Math.floor((Math.max(x, tx) + radius - origin.x) / unit));
+  const back = Math.max(0, Math.floor((Math.min(z, tz) - radius - origin.z) / unit));
+  const front = Math.min(sz - 1, Math.floor((Math.max(z, tz) + radius - origin.z) / unit));
+  const bottom = Math.min(y, ty), top = Math.max(y, ty) + height;
+  for (let gx = left; gx <= right; gx++) for (let gz = back; gz <= front; gz++) {
+    const at = columns[gx * sz + gz], length = spans.charCodeAt(at);
+    for (let i = 1; i <= length; i += 2) {
+      const floor = origin.y + spans.charCodeAt(at + i) * unit;
+      if (floor >= top) break;
+      const ceiling = origin.y + spans.charCodeAt(at + i + 1) * unit;
+      if (ceiling <= bottom) continue;
+      const u = origin.x + gx * unit, v = origin.z + gz * unit;
+      if (!segmentBoxClear(x, y, z, tx - x, ty - y, tz - z, radius, height,
+        u, floor, v, u + unit, ceiling, v + unit)) return false;
+    }
+  }
+  return true;
+}
+
 // Walk only the crossed ground columns. Intersect each solid vertical
 // interval with the shot's height during its stay in that column.
 export function rockClear(x, y, z, tx, ty, tz) {

@@ -11,7 +11,7 @@ const active = (m, p, now) => m && m.id === p.id && m.session === p.session && m
   m.zone === "outside" && m.body === p.body && !m.body.startsWith("gorilla:") &&
   [p.x, p.y, p.z].every(Number.isFinite) && Number.isSafeInteger(p.at) && p.at <= now && now - p.at <= 500;
 
-export function duelArena(storage, movement) {
+export function duelArena(storage, movement, authority = false) {
   const sql = storage.sql;
   sql.exec(`create table if not exists arena (
     id integer primary key, session text not null, peer integer not null, other text not null,
@@ -85,6 +85,7 @@ export function duelArena(storage, movement) {
     if (message.op === "accept" && br?.data.duelInvite?.exp - R.INVITE_MS > a.at) return fail("withdrawn");
     if (ar && ar.data.last >= a.at) return fail("duplicate");
     if (message.op === "hit" && !a.canHit) return fail("motion");
+    if (message.op === "hit" && authority && (q.admitted !== true || !Number.isFinite(a.yaw))) return fail("authority");
     let melee = ar?.data.melee || 0;
     if (message.op === "hit" && (message.kind === "head" || message.kind === "shot")) {
       const path = q.shot?.path, claimed = q.shot?.claimed;
@@ -92,6 +93,13 @@ export function duelArena(storage, movement) {
           !Number.isSafeInteger(claimed) || claimed < fighting.at || claimed > a.at || a.at - claimed > 250)
         return fail("projectile");
       const from = { x: path[0], y: path[1], z: path[2] }, to = { x: path[3], y: path[4], z: path[5] };
+      if (authority) {
+        const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+        const horizontal = Math.hypot(dx, dz);
+        if (from.x !== a.x || from.y !== a.y + 1 || from.z !== a.z || horizontal < .001 ||
+            Math.hypot(horizontal, dy) > 120.000001 || Math.abs(Math.atan2(dy, horizontal)) > 1.400001 ||
+            dx * Math.sin(a.yaw) + dz * Math.cos(a.yaw) < horizontal * .999999) return fail("aim");
+      }
       if (Math.hypot(from.x - a.x, from.y - a.y, from.z - a.z) > 3) return fail("muzzle");
       const before = b.before || b, t = contact(from, to, before, b);
       if (t === null) return fail("miss");
@@ -100,13 +108,15 @@ export function duelArena(storage, movement) {
           !rockClear(from.x, from.y, from.z, from.x + (to.x - from.x) * t,
             from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t)) return fail("rock");
       const height = from.y + (to.y - from.y) * t - (before.y + (b.y - before.y) * t);
-      if (message.kind === "head" && height <= 1.4 * .78) message.kind = "shot";
+      if (authority) message.kind = height > 1.4 * .78 ? "head" : "shot";
+      else if (message.kind === "head" && height <= 1.4 * .78) message.kind = "shot";
     } else if (message.op === "hit") {
       if (Math.hypot(a.x - b.x, a.z - b.z) > 3.2 || Math.abs(a.y - b.y) > 1.8 ||
           !rockClear(a.x, a.y + 1, a.z, b.x, b.y + 1, b.z)) return fail("reach");
       const bash = message.kind === "bash";
+      if (authority && (b.x - a.x) * Math.sin(a.yaw) + (b.z - a.z) * Math.cos(a.yaw) <= 0) return fail("aim");
       if (a.at - melee < (bash ? 280 : 140)) return fail("recovery");
-      if (!bash) {
+      if (!bash || authority) {
         const { at, wind } = q.swing || {};
         if (!Number.isSafeInteger(at) || at < fighting.at || at > a.at || a.at - at > 250) return fail("swing");
         // crew.js reaches half charge after the 240 ms delay + 500 ms.

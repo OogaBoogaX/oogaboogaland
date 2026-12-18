@@ -29,7 +29,9 @@ samples and block lists are not written to the duel record. Each socket can keep
 the last two poses, a distance allowance and a pending projectile claim or
 melee windup in memory for the fight. Prior poses, shot claims and released
 swings are usable for contact for up to 250 ms. Shot paths and strike timings
-travel privately to the resolver, which keeps the last melee recovery time
+travel privately to the resolver along with the attacker's current heading.
+With the movement pilot's authority enabled the Room ignores hit claims and
+supplies its own shot path. The resolver keeps the last melee recovery time
 with the duel's rate counters and discards the paths.
 
 On numbered island homes the staging pilot can relay approved public chat, emoji and cosmetic
