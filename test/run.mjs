@@ -4946,7 +4946,8 @@ const propSyncChecks = async () => {
     bus.tell = () => { bus.epoch++; for (const p of pages) { p.net.state.hostId = bus.host; p.net.state.followers = bus.host ? pages.length - 1 : 0; p.net.state.hostEpoch = bus.epoch; } };
     bus.elect = (id) => { bus.host = id; bus.tell(); };
     bus.join = (id, dice = 6) => {
-      const context = { window: { BL: {} }, Math, Float64Array, Float32Array, Uint8Array, Int16Array, Int32Array, ArrayBuffer, DataView, Array, Number, Error, Infinity, NaN };
+      const context = { BL: {}, Math, Float64Array, Float32Array, Uint8Array, Int16Array, Int32Array, ArrayBuffer, DataView, Array, Number, Error, Infinity, NaN };
+      context.window = context;
       for (const source of sources) runInNewContext(source, context);
       const BL = context.window.BL, subscribers = new Set();
       const world = BL.physics.create({ ground: () => 0, clear: () => true });
