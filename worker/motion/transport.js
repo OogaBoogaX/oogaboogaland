@@ -20,6 +20,14 @@ const refuse = code => ({ ok: false, code });
 const no = () => new Response("Not found", { status: 404 });
 export default { fetch: no };
 
+// These RPCs carry value records exclusively. Release the result wrapper
+// before retaining or forwarding the data. Never use this for a WebSocket.
+async function record(call) {
+  const result = await call;
+  result?.[Symbol.dispose]?.();
+  return result;
+}
+
 async function installGraph(env, snapshot, edges, retired, rotation) {
   const { epoch, revision, members } = snapshot;
   if (!Number.isSafeInteger(revision) || revision < 1) return refuse("directory");
@@ -56,7 +64,7 @@ async function installGraph(env, snapshot, edges, retired, rotation) {
   };
   if (installed.some(r => r.status !== "fulfilled" || r.value !== true)) return abort();
   const seeded = await Promise.allSettled([...routes.keys()].map(async owner =>
-    peer(env, owner).publish(epoch, await env.MOVEMENT_CONTROL.baseline(owner))));
+    record(peer(env, owner).publish(epoch, await record(env.MOVEMENT_CONTROL.baseline(owner))))));
   if (seeded.some(r => r.status !== "fulfilled" || !r.value.ok)) return abort();
   return { ok: true, epoch, owners: [...routes.keys()],
     expiresAt: members.length ? Math.min(...members.map(p => p.expiresAt)) : null };
@@ -85,12 +93,15 @@ export class MotionTopology extends DurableObject {
   }
 
   async #refresh(failed, retired) {
-    const snapshot = await this.env.MOVEMENT_CONTROL.command({ op: "snapshot" });
+    // Coalesce joins and exits spanning several socket homes before minting
+    // another epoch. No previous graph can pass a mismatched revision.
+    await new Promise(resolve => setTimeout(resolve, 80));
+    const snapshot = await record(this.env.MOVEMENT_CONTROL.command({ op: "snapshot" }));
     if (!snapshot.ok || !Array.isArray(snapshot.members)) return refuse("directory");
     const prior = this.#current;
     if (prior && prior.epoch !== failed && prior.revision === snapshot.revision &&
         prior.expiresAt > Date.now() + 5000) return prior;
-    if (prior && prior.epoch === failed) this.#rotation++;
+    if (prior && prior.epoch === failed && prior.revision === snapshot.revision) this.#rotation++;
     const previous = await this.ctx.storage.get("owners") || [];
     const result = await installGraph(this.env, snapshot, null, [...previous, ...retired], this.#rotation);
     if (!result.ok) { this.#current = null; return result; }
@@ -113,12 +124,12 @@ export class MotionControl extends WorkerEntrypoint {
     if (!active(this.env) || !this.env.MOTION_TOPOLOGY) return refuse("disabled");
     if (!Number.isSafeInteger(failed) || failed < 0 || !Array.isArray(retired) ||
         retired.length > 32 || !retired.every(valid)) return refuse("routes");
-    return this.env.MOTION_TOPOLOGY.getByName("outside").shared(failed, retired);
+    return record(this.env.MOTION_TOPOLOGY.getByName("outside").shared(failed, retired));
   }
 
   drained(owner) {
     if (!active(this.env) || !valid(owner)) return refuse("disabled");
-    return peer(this.env, owner).drained();
+    return record(peer(this.env, owner).drained());
   }
 
   // Authorize directed links on the trusted control path. Supply retiring owners so they
@@ -127,7 +138,7 @@ export class MotionControl extends WorkerEntrypoint {
     if (!active(this.env) || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
     if (edges !== null && (!Array.isArray(edges) || edges.length > 256) || !Array.isArray(retired) ||
         retired.length > 32 || !retired.every(valid)) return refuse("routes");
-    const snapshot = await this.env.MOVEMENT_CONTROL.command({ op: "snapshot" });
+    const snapshot = await record(this.env.MOVEMENT_CONTROL.command({ op: "snapshot" }));
     if (!snapshot.ok || !Array.isArray(snapshot.members)) return refuse("directory");
     return installGraph(this.env, snapshot, edges, retired, 0);
   }
@@ -136,7 +147,7 @@ export class MotionControl extends WorkerEntrypoint {
   // caller retries sync, never the move, and stops using the previous epoch.
   async renew(heartbeat) {
     if (!active(this.env) || !this.env.MOVEMENT_CONTROL || !valid(heartbeat?.owner)) return refuse("disabled");
-    const result = await this.env.MOVEMENT_CONTROL.command({ ...heartbeat, op: "renew" });
+    const result = await record(this.env.MOVEMENT_CONTROL.command({ ...heartbeat, op: "renew" }));
     if (result.recover) return { ...result, streams: refuse("recover") };
     if (!result.moved) return result;
     const streams = await this.sync(null, [heartbeat.owner]).catch(() => refuse("resync"));
@@ -145,9 +156,9 @@ export class MotionControl extends WorkerEntrypoint {
 
   async input(owner, epoch, moves) {
     if (!active(this.env) || !valid(owner) || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
-    const batch = await this.env.MOVEMENT_CONTROL.input(owner, moves);
+    const batch = await record(this.env.MOVEMENT_CONTROL.input(owner, moves));
     if (!batch.ok) return refuse("input");
-    return peer(this.env, owner).publish(epoch, batch);
+    return record(peer(this.env, owner).publish(epoch, batch));
   }
 
   async pick(epoch, key, position) {
@@ -161,10 +172,10 @@ export class MotionControl extends WorkerEntrypoint {
     if (!Array.isArray(listeners) || !listeners.length || listeners.length > 32) return refuse("listeners");
     const key = listeners[0]?.key;
     if (!active(this.env) || !valid(key?.owner) || !this.env.MOVEMENT_CONTROL) return refuse("disabled");
-    const a = await this.env.MOVEMENT_CONTROL.command({ op: "read", id: key.id, session: key.session });
+    const a = await record(this.env.MOVEMENT_CONTROL.command({ op: "read", id: key.id, session: key.session }));
     if (!a.ok || a.owner !== key.owner || a.generation !== key.generation || a.state !== "active" || a.awaiting)
       return refuse("stale");
-    return peer(this.env, key.owner).pickMany(epoch, listeners, a.revision);
+    return record(peer(this.env, key.owner).pickMany(epoch, listeners, a.revision));
   }
 
   // A socket home may now contain listeners from every movement owner. Read
@@ -181,17 +192,17 @@ export class MotionControl extends WorkerEntrypoint {
       if (!groups.has(key.owner)) groups.set(key.owner, []);
       groups.get(key.owner).push(item);
     }
-    const r = await this.env.MOVEMENT_CONTROL.command({ op: "revision" });
+    const r = await record(this.env.MOVEMENT_CONTROL.command({ op: "revision" }));
     if (!r.ok || !Number.isSafeInteger(r.revision) || r.revision < 1) return refuse("directory");
     const parts = await Promise.all([...groups].map(([owner, group]) =>
-      peer(this.env, owner).pickMany(epoch, group, r.revision)));
+      record(peer(this.env, owner).pickMany(epoch, group, r.revision))));
     const failed = parts.find(p => !p.ok);
     return failed || { ok: true, views: parts.flatMap(p => p.views) };
   }
 
   stats(owner) {
     if (!active(this.env) || !valid(owner)) return refuse("disabled");
-    return peer(this.env, owner).stats();
+    return record(peer(this.env, owner).stats());
   }
 }
 
@@ -231,7 +242,7 @@ export class MotionNode extends DurableObject {
         try {
           const origins = grants(saved);
           await Promise.all([saved.owner, ...origins.keys()].map(async owner => {
-            const batch = await env.MOVEMENT_CONTROL.baseline(owner);
+            const batch = await record(env.MOVEMENT_CONTROL.baseline(owner));
             if (!batch.ok || !this.#live(saved.epoch)) throw new Error("Missing baseline");
             if (owner === saved.owner) {
               if (!this.publish(saved.epoch, batch).ok) throw new Error("Stale local owner");
