@@ -742,6 +742,8 @@ A missing grant gets a quiet interval. Never treat a delay as proof.
 
 Use the same named policy on the reviewed series, every budget and the
 single ledger. The optional `reviewed48` policy requires $48 controller
-caps and grouped generator ticks. One private tick advances up to seven
+caps and grouped generator ticks. A new independent review can authorize
+`reviewed60` with $60 caps for the final duration block. Both require
+starting below $40. A change of policy invalidates approval. One private tick advances up to seven
 generators in parallel and returns each response in machine order. Partial
 batches stop the run. Keep the original tick cadence and per-machine limits.

@@ -231,7 +231,8 @@ export function authorizeCase(series, review, spec, ledger, opens) {
     review.through <= 19 && series.rows.length === 19 && valid(opens) &&
     opens >= series.from && valid(series.until), "Series not approved");
   const runs = new Set();
-  const policy = series.policy, extended = policy === "reviewed48";
+  const policy = series.policy, longer = policy === "reviewed60";
+  const extended = longer || policy === "reviewed48";
   check(policy === undefined || extended, "Unknown campaign policy");
   let expected = JSON.stringify({ kind: "setup", usage: series.setup, policy }) + "\n";
   for (let i = 0; i < review.through; i++) {
@@ -239,10 +240,10 @@ export function authorizeCase(series, review, spec, ledger, opens) {
     const { protocol: p, media: m } = profile;
     check(profile.operator === series.operator && profile.tree === series.tree &&
       profile.budget.policy === policy && valid(row.before) && row.before < (extended ? 40000000 : 20000000) &&
-      valid(row.peak) && row.peak < (extended ? 44000000 : 22000000) &&
+      valid(row.peak) && row.peak < (longer ? 56000000 : extended ? 44000000 : 22000000) &&
       (i === 0 || series.rows[i - 1].peak === row.before), "Campaign threshold");
     for (const { plan } of [p, m]) {
-      check((!extended || plan.limit?.micros === 48000000) && id(plan.run) && !runs.has(plan.run) && plan.opens === 0 &&
+      check((!extended || plan.limit?.micros === (longer ? 60000000 : 48000000)) && id(plan.run) && !runs.has(plan.run) && plan.opens === 0 &&
         valid(plan.startBefore) && plan.startBefore <= 45000 &&
         plan.deadline === row.spec.minutes * 60000 + 120000, "Wrong private plan");
       runs.add(plan.run);
