@@ -28,6 +28,44 @@ function storage() {
   };
 }
 const admit = id => ({ op: "admit", id, session: "test-connection-" + id, body: "fixture-" + id, replace: 0, zone: "outside" });
+
+test("rule: renew a thousand travellers in bounded batches and ignore stale seat replies", async t => {
+  let now = 1000, running = 0, high = 0;
+  t.mock.method(Date, "now", () => now);
+  const calls = [], evictions = [], players = new Map(), saved = new Set();
+  const home = socketHome({ players, saveAttachment(p) { saved.add(p.id); }, evict(p) { evictions.push(p.id); },
+    env: { MOVEMENT_CONTROL: { async command({ seats }) {
+      calls.push(seats.length);
+      high = Math.max(high, ++running);
+      await Promise.resolve();
+      running--;
+      if (seats[0].id === 33 && now === 1000) return { ok: false };
+      return { ok: true, accepted: seats.map(s => s.id).filter(id => id !== 65), expiresAt: now + 45000 };
+    } } } });
+  for (let id = 1; id <= 1000; id++) {
+    const p = { id, seat: { id, until: now + 25000 } };
+    players.set(id, p);
+    home.changed(p);
+  }
+  const pending = home.tick();
+  players.get(1).seat = { id: 1, until: now + 40000 };
+  home.changed(players.get(1));
+  players.get(2).held = true;
+  await pending;
+  assert.equal(players.get(1).seat.until, 41000);
+  assert.equal(saved.size, 965);
+  assert.deepEqual(evictions, [65]);
+  players.delete(65);
+  assert.equal(high, 4);
+  assert.equal(calls.length, 32);
+  assert.equal(Math.max(...calls), 32);
+  assert.equal(home.deadline(), 3000);
+  now = 3000;
+  await home.tick();
+  assert.equal(saved.size, 997);
+  assert.equal(calls.length, 33);
+  assert.equal(home.deadline(), 16000);
+});
 const move = p => ({ ...p, session: admit(p.id).session, transfer: crypto.randomUUID(), destination: p.owner === 1 ? 2 : 1 });
 const final = { sequence: 107, action: 23, motion: { x: 3, y: 1, z: 2, yaw: 0 } };
 const book = (count = 2) => {

@@ -55,4 +55,15 @@ test("contract: one public ring deduplicates a retry on another home and repairs
   const fresh = make("arcade");
   await fresh.publicChat.seed();
   assert.equal(fresh.chat.size, 3);
+  // Fill the unpublished ring in one turn, then retry the next line after delivery.
+  fresh.capacity = 200;
+  for (let id = 10; id <= 209; id++) assert.ok(fresh.chatBucketFor(id, Date.now()));
+  for (let id = 10; id < 110; id++)
+    assert.equal(writer.aquariumLine({ id }, "line", "a", id + ":a", "hash").t, "chat-ack");
+  assert.equal(writer.aquariumLine({ id: 110 }, "retry", "b", "110:b", "hash").t, "chat-rejected");
+  assert.equal(writer.chatAccepted.has("110:b"), false);
+  await Promise.all(jobs);
+  assert.equal(writer.aquariumLine({ id: 110 }, "retry", "b", "110:b", "hash").t, "chat-ack");
+  await Promise.all(jobs);
+  assert.equal(writer.chat.size, 100);
 });

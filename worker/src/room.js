@@ -371,11 +371,12 @@ export class Room extends DurableObject {
   // Retain account debt across socket records, only while awake. Reclaim fully replenished
   // inactive accounts on demand; at capacity refuse new debt rather than evict depleted buckets.
   chatBucketFor(id, now) {
-    for (const [account, bucket] of this.chatBuckets) {
+    const limit = this.publicChat?.central ? 1000 + CHAT_BUCKET_KEEP : Math.max(CHAT_BUCKET_KEEP, (this.capacity || 0) * 2);
+    if (this.chatBuckets.size >= limit) for (const [account, bucket] of this.chatBuckets) {
       if (!this.players.has(account) && !commonsRoom.has(this, account) && bucket.tokens + (now - bucket.at) * CHAT_HZ / 1000 >= CHAT_BURST) this.chatBuckets.delete(account);
     }
     let bucket = this.chatBuckets.get(id);
-    if (!bucket && this.chatBuckets.size < (this.publicChat?.central ? 1000 + CHAT_BUCKET_KEEP : CHAT_BUCKET_KEEP)) {
+    if (!bucket && this.chatBuckets.size < limit) {
       bucket = { tokens: CHAT_BURST, at: now };
       this.chatBuckets.set(id, bucket);
     }
@@ -2182,6 +2183,8 @@ export class Room extends DurableObject {
   }
 
   newLine(p, text) {
+    // Never acknowledge a public line that displaces an unpublished one.
+    if (this.publicChat?.backlogged()) return null;
     const now = p.seenAt ?? Date.now();
     if (!p.chatBucket) p.chatBucket = this.chatBucketFor(p.id, now);
     if (!p.chatBucket || !takeToken(p.chatBucket, CHAT_HZ, now, CHAT_BURST)) {
@@ -2195,7 +2198,8 @@ export class Room extends DurableObject {
 
   rememberLine(key, fingerprint) {
     this.chatAccepted.set(key, fingerprint);
-    if (this.chatAccepted.size > CHAT_RETRY_KEEP) this.chatAccepted.delete(this.chatAccepted.keys().next().value);
+    const accounts = this.publicChat?.central ? 1000 : this.capacity || MAX_PLAYERS;
+    if (this.chatAccepted.size > CHAT_RETRY_KEEP / MAX_PLAYERS * accounts) this.chatAccepted.delete(this.chatAccepted.keys().next().value);
   }
 
   // An authenticated public line from downstairs. No private conversation,

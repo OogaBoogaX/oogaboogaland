@@ -1,5 +1,7 @@
 // Private staging socket admission. The edge supplies authenticated account data. Query
 // parameters, resume keys, cookies and client headers never select a numbered Room.
+import { SEATS } from "./partition-policy.js";
+
 export const splitIsland = env => env?.ENVIRONMENT === "staging" &&
   (env.MOVEMENT_HOST === "partitioned" || env.MOVEMENT_HOST === "drain");
 const valid = home => Number.isInteger(home) && home >= 1 && home <= 32;
@@ -108,22 +110,39 @@ export function socketHome(room) {
     deadline() { return busy ? now() + 2500 : next; },
     async tick() {
       if (busy || now() < next) return;
-      const players = [...room.players.values()].filter(p => p.seat && !p.held);
       next = Infinity;
-      if (!players.length) return;
-      busy = true;
-      try {
-        const r = await seatCommand(room.env, { op: "socketRenew", seats: players.map(p => p.seat) });
-        for (const p of players) {
-          if (room.players.get(p.id) !== p || p.held) continue;
-          if (r.ok && r.accepted.includes(p.id)) {
-            p.seat.until = r.expiresAt;
-            changed(p);
-            room.saveAttachment(p);
-          } else if (r.ok || p.seat.until <= now()) room.evict(p, "replaced");
-          else next = Math.min(next, now() + 2000, p.seat.until);
+      const due = [], cutoff = now() + 27000;
+      for (const p of room.players.values()) {
+        if (!p.seat || p.held) continue;
+        if (p.seat.until > cutoff) changed(p);
+        else due.push({ p, seat: p.seat });
+      }
+      if (!due.length) return;
+      // A venue can contain 32 homes' worth of seats. At most four small
+      // renewals in flight, leaving time to retry even a full wave of timeouts.
+      let cursor = 0;
+      const current = ({ p, seat }) => room.players.get(p.id) === p && !p.held && p.seat === seat;
+      async function renew() {
+        while (cursor < due.length) {
+          const batch = due.slice(cursor, cursor + SEATS).filter(current);
+          cursor += SEATS;
+          if (!batch.length) continue;
+          const r = await seatCommand(room.env, { op: "socketRenew", seats: batch.map(row => row.seat) });
+          for (const row of batch) {
+            if (!current(row)) continue;
+            const { p, seat } = row;
+            if (r.ok && r.accepted.includes(p.id)) {
+              seat.until = r.expiresAt;
+              changed(p);
+              room.saveAttachment(p);
+            } else if (r.ok || seat.until <= now()) room.evict(p, "replaced");
+            else next = Math.min(next, now() + 2000, seat.until);
+          }
         }
-      } finally { busy = false; }
+      }
+      busy = true;
+      try { await Promise.all(Array.from({ length: Math.min(4, Math.ceil(due.length / SEATS)) }, renew)); }
+      finally { busy = false; }
     }
   };
 }

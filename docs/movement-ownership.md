@@ -77,7 +77,15 @@ With all companion drafts integrated, staging can select `partitioned`. The
 authenticated edge reserves a socket seat before upgrading. It strips caller
 headers and sends a private key to the selected Room. Two numbered Rooms
 initially share the load. Additional Rooms open at 28 seats per active Room.
-Admission stops at 32 per Room, 32 Rooms or 1,000 accounts. Reservations
+Admission stops at 32 per numbered home, 32 homes or 1,000 accounts.
+An optional third argument on the island command sets staging destination
+capacity, for example `node scripts/partition-config.mjs island partitioned 200`.
+Use the same capacity during drain. Omission keeps the 32-person default.
+This changes neither the global account budget nor game or table seat limits.
+Each venue renews due leases in batches of at most 32, four in flight. A
+failed batch retries independently. Moving or replacing a seat invalidates
+outstanding replies, even if the same player object remains connected.
+Reservations
 expire after 15 seconds. A confirmed account renews in a batch about every
 20 seconds, with a 45-second lease. An account holds one home through
 reconnects and travel, including its return seat while in a destination.

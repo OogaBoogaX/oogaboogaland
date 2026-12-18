@@ -66,6 +66,7 @@ export function publicCommons(room) {
 
   return {
     central,
+    backlogged: () => central && queued >= CHAT_KEEP,
     changed() {
       queued = Math.min(CHAT_KEEP, queued + 1);
       retry = false;

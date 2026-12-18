@@ -3,10 +3,11 @@
 import { existsSync } from "node:fs";
 import { readJsonc } from "../worker/test/cloudflare-host.mjs";
 
-const [service, mode, ...other] = process.argv.slice(2);
+const [service, mode, capacity, ...other] = process.argv.slice(2);
 const names = ["island", "movement", "motion"];
-if (other.length || !names.includes(service) || !["partitioned", "drain"].includes(mode))
-  throw new Error("Usage: node scripts/partition-config.mjs island|movement|motion partitioned|drain");
+if (other.length || !names.includes(service) || !["partitioned", "drain"].includes(mode) ||
+    capacity !== undefined && (service !== "island" || !/^[1-9]\d{1,3}$/.test(capacity) || +capacity < 32 || +capacity > 1000))
+  throw new Error("Usage: node scripts/partition-config.mjs island|movement|motion partitioned|drain [island capacity 32..1000]");
 
 function config(name) {
   const suffix = name === "island" ? "" : name + ".";
@@ -18,6 +19,12 @@ function config(name) {
 }
 
 const island = config("island"), movement = config("movement"), motion = config("motion");
+if (+capacity > 32) {
+  for (const file of ["worker/src/venue-motion.js", "src/js/remote-crowd.js"]) {
+    if (!existsSync(new URL("../" + file, import.meta.url))) throw new Error("Missing combined module " + file);
+  }
+  island.vars.DESTINATION_CAPACITY = capacity;
+}
 function requireBinding(c, name, className) {
   if (!c.durable_objects.bindings.some(b => b.name === name && b.class_name === className && !b.script_name))
     throw new Error("Missing " + name + " on " + c.name);
