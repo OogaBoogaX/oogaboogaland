@@ -433,5 +433,5 @@
     };
     return {update,lid};
   };
-  BL.pokerReef=Object.freeze({buildSteps});
+  BL.pokerReef=Object.freeze({buildSteps,makeCanopy});
 })();

@@ -1385,6 +1385,9 @@
   // The curved spare's lower cap sits 0.045 forward of its upper cap.
   // Align the cap centres vertically while the magazine hangs on the hip.
   const HIP_MAGAZINE_PITCH = Math.atan2(0.045, 0.214);
+  // Keep the wide gloves on the wood, clear of the receiver and rear sight.
+  // The same anchors start the swap and finish the reload.
+  const APPLE_STOCK = -0.368, APPLE_GUARD = 0.289;
   const appleMagazine = (holder, model, index, swapping) => {
     const parts = holder.parts, gun = parts.gun, w = holder.weapon, h = holder.traits.height;
     const node = model.node, q = model.handRotation;
@@ -1412,7 +1415,7 @@
     }
     // Trace the empty hand from the actual handguard through a low,
     // outboard arc. Never move the shoulder to make the last bit of reach.
-    math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.012 * k, 0.216 * k);
+    math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.012 * k, APPLE_GUARD * k);
     const sx = w.aiming ? 0.444 : gun.position.x + MUZZLE[0];
     const sy = w.aiming ? -0.105 : gun.position.y + MUZZLE[1];
     const sz = w.aiming ? 0.274 : gun.position.z + MUZZLE[2];
@@ -2304,9 +2307,9 @@
     }
     if (both && appleRig(cave)) {
       // The new gloves wrap around a shaft. Put each grip on the wood's axis.
-      math.quat.rotateVec(MUZZLE, g, 0, -0.02 * h, -0.29 * h);
+      math.quat.rotateVec(MUZZLE, g, 0, -0.02 * h, APPLE_STOCK * h);
       reachArm(cave, parts.armR, parts.forearmR, cave.reachR, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], -1, -1, 0);
-      math.quat.rotateVec(MUZZLE, g, 0, -0.012 * h, 0.216 * h);
+      math.quat.rotateVec(MUZZLE, g, 0, -0.012 * h, APPLE_GUARD * h);
       reachArm(cave, parts.armL, parts.forearmL, cave.reachL, p.x + MUZZLE[0], p.y + MUZZLE[1], p.z + MUZZLE[2], 1, -1, 0);
       return;
     }
@@ -2524,6 +2527,11 @@
     const w = cave.weapon, parts = cave.parts, gun = parts.gun, h = cave.traits.height;
     clearGunBashThrust(cave);
     clearMeleeThrust(cave);
+    if (cave.gunSightStretch) {
+      setVec(parts.armR.scale, cave.armScale, cave.armScale, cave.armScale);
+      setVec(parts.fingersR.scale, 1, 1, 1);
+      cave.gunSightStretch = false;
+    }
     const sightArmOffset = cave.gunSightArmOffset;
     parts.armR.position.x -= sightArmOffset.x; parts.armR.position.y -= sightArmOffset.y; parts.armR.position.z -= sightArmOffset.z;
     sightArmOffset.x = sightArmOffset.y = sightArmOffset.z = 0;
@@ -2992,11 +3000,11 @@
         const tuck = reloadHandoffBlend(w), k = h * size;
         math.quat.fromEuler(GUN_ARM, -0.69, 1.55, 0.21);
         math.quat.slerpTo(gun.quaternion, GUN_ARM, tuck);
-        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.02 * k, -0.29 * k);
+        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.02 * k, APPLE_STOCK * k);
         const p = gun.position;
         setVec(p, lerp(p.x, -0.388 - MUZZLE[0], tuck), lerp(p.y, 0.063 - MUZZLE[1], tuck), lerp(p.z, 0.358 - MUZZLE[2], tuck));
         gripRifle(cave, true);
-        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.012 * k, 0.216 * k);
+        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.012 * k, APPLE_GUARD * k);
         reachArm(cave, parts.armL, parts.forearmL, cave.reachL, lerp(p.x + MUZZLE[0], 0.414, tuck),
           lerp(p.y + MUZZLE[1], 0.064, tuck), lerp(p.z + MUZZLE[2], 0.422, tuck), 1, -1, 0);
       } else if (appleRig(cave) && !celebrating && (w.reloading || w.reloadHandoff)) {
@@ -3019,7 +3027,7 @@
         // A swap from carry keeps the support at the stock neck. A swap
         // from aim keeps the hand around the vertical pistol grip instead.
         const k = h * size;
-        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, (w.aiming ? -0.14 : -0.02) * k, (w.aiming ? -0.184 : -0.29) * k);
+        math.quat.rotateVec(MUZZLE, gun.quaternion, 0, (w.aiming ? -0.14 : -0.02) * k, (w.aiming ? -0.184 : APPLE_STOCK) * k);
         reachArm(cave, parts.armR, parts.forearmR, cave.reachR, x + MUZZLE[0], y + MUZZLE[1], z + MUZZLE[2], w.aiming ? -1 : lerp(-1, 0.06, blend), -1, 0);
       } else if (!celebrating && (w.swapTime > 0 || w.reloadHandoff)) {
         // Lower the right hand diagonally across the body, bringing the
@@ -3131,7 +3139,20 @@
       arm.quaternion = cave.gunHandRotation;
       math.quat.rotateVec(MUZZLE, arm.quaternion, 0, -0.625 * h, 0.15 * h);
       if (appleRig(cave)) {
-        reachArm(cave, arm, parts.forearmR, cave.reachR, arm.position.x + tx, arm.position.y + ty, arm.position.z + tz, -1, -1, 0);
+        // The centered sights put the grip beyond the apple's normal reach.
+        // Extend only in the eye pass, keeping the shoulder fixed, the glove
+        // at its usual size and a little elbow bend below the sight line.
+        const e = cave.elbow, length = (Math.hypot(e.y, e.z) + e.length) * cave.armScale;
+        const reach = length * lerp(0.9995, 0.94, sightMix);
+        const k = Math.min(1, reach / Math.hypot(tx, ty, tz));
+        if (k < 1) {
+          const scale = cave.armScale / k;
+          setVec(arm.scale, scale, scale, scale);
+          setVec(parts.fingersR.scale, k, k, k);
+          cave.gunSightStretch = true;
+        }
+        reachArm(cave, arm, parts.forearmR, cave.reachR, arm.position.x + k * tx, arm.position.y + k * ty,
+          arm.position.z + k * tz, -1, -1 - 3 * sightMix, 0);
       } else {
         sightArmOffset.x = tx - MUZZLE[0]; sightArmOffset.y = ty - MUZZLE[1]; sightArmOffset.z = tz - MUZZLE[2];
         arm.position.x += sightArmOffset.x; arm.position.y += sightArmOffset.y; arm.position.z += sightArmOffset.z;
@@ -3576,7 +3597,7 @@
         reachR: math.quat.create(), reachL: math.quat.create(), snackTurn: math.quat.create(), handTurnR: null, handTurnL: null,
         gunSightArmOffset: { x: 0, y: 0, z: 0 },
         gunSightCamera: null,
-        gunSightMix: 0,
+        gunSightMix: 0, gunSightStretch: false,
         magazineModels: [weapon.spareAmmo.length > 0 ? createMagazineModel() : null, weapon.spareAmmo.length > 1 ? createMagazineModel() : null],
         meleePoints: meleeExtremes(cave.parts.club.geometry),
         clubSlingProfile: clubSlingProfile(cave.parts.club.geometry),

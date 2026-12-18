@@ -380,19 +380,13 @@ each table lamp's cable from the purlin over its row on slim gold rods.
 
 Outside the glass is ₿IFRÖST's night sky, the same sky its chamber shows, and
 here it goes on below the horizon too, so every direction has stars:
-twinkling stars and the brightest in halos, glinting stars, the galaxy band's
-soft clouds crossing the vault and running on round under the hall, shooting
-stars, and the ₿ ship that sails out of the ringed giant to the glinting stars
-round it and back, with its exhaust. The band's clouds and the halos are drawn
-rounder here than in ₿IFRÖST's chamber. The sky is composed for this hall.
-Walking in from the mirror, the amber ringed giant hangs over the bar end, a
-little to the right, clear of the chandeliers, its rings well open. A world
-hangs low off each long side, so a seated player can look out at one: the red
-world, large, off the left side toward the bar, a small ice world off the left
-side toward the mirror, and the ice world, half lit, off the right side toward
-the bar. The planets hold still while the stars turn slowly behind them. On
-WebGL the renderer's own sky pass adds its deep blue gradient, its star field
-and the moon, full and lit from the front, high to the left over the bar end.
+twinkling stars, halos around the brightest ones, shooting stars and the ₿
+ship flying between the moon and the glinting stars. Walking in from the
+mirror, look above the wooded hills to the right of the bar for the moon
+and the large ice world. Through the left windows the red world hangs above
+the water toward the bar and a smaller ice world toward the mirror.
+The planets hold still while the stars turn slowly behind them. On WebGL
+the renderer's sky pass adds its deep blue gradient and star field.
 
 On WebGL the polished stone mirrors the room, the orange runner included: the
 chandeliers, lamps, tables, chairs, people and the bottle wall show upside down
@@ -400,7 +394,7 @@ in the floor, stronger at a glancing angle, while the carpets and rugs stay
 matte. The reflection is one gloss sheet over the stone, added only on WebGL and never on a touch device,
 sharing the frame's two reflection captures with the
 arrival mirror. The reflection now carries the roof too: the gold ribs as arcs
-across the runner, the stars as specks, the ringed giant's glow in the orange.
+across the runner, the stars as specks and the glow of the moon.
 The night is dark, so the reflected sky adds little light: the floor shows the
 sky where it is darkest, over the nero diamonds and the runner's frame. Canvas
 2D has no reflection.
@@ -413,7 +407,7 @@ than any other light. At the edges, where the marble walls' warm wash was, each
 statue stands lit warm from a light low before its plinth, glowing against the
 night, and that light catches the sill and the glass round it. The main light
 is the moon's: it comes cool through the glass from the moon's direction, high
-over the bar end to the left, as an accent beside the warm lamps; the columns,
+over the bar end to the right, as an accent beside the warm lamps. The columns,
 ribs and furniture cast its soft shadows, while the glass frames and the
 purlins cast none, so no grid lies over the floor. A thin warm haze deepens down the hall, thin enough
 that the bar reads from the mirror, and the crystals, lantern glass, candle
@@ -593,8 +587,8 @@ These are open until checked by eye in the built page:
 - whether the glass reads as glass to a player: face on it is nearly invisible,
   and it shows itself through its frames, the warm sheen low on the panes and
   a pale sheen far down a wall;
-- the ringed giant from the arrival and the promenade still has vault ribs and
-  purlins crossing it (a glass house's lattice); it is clear of the chandeliers;
+- the view of the moon and ice world above the railway ridge from the arrival
+  and the promenade, including where the vault ribs and chandeliers cross the view;
 - the hall's frame cost with the statues' eight lights and the softened sky: the measurements were taken while other programs loaded the
   machine and are noisy (see the Task C report);
 - the sky's composition from every seat (pictured from one side table and the

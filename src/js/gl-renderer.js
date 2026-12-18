@@ -1131,7 +1131,7 @@ vec3 moonlitWater(out vec3 bright) {
     float ripples=smoothstep(-.24,.41,roll+.84*crossSea+chop+.16*setWave);
     float pool=exp2(-.019*x*x-.006*reach*reach);
     float glints=exp2(-.042*x*x-.0028*reach*reach)*ripples;
-    light+=vec3(1.,.124,.012)*(.17*pool+glints*(.25+.79*ripples));
+    light+=vec3(1.,.235,.025)*(.115*pool+glints*(.14+.54*ripples));
   }
   // Only the nearest lamp along the bank contributes. Break its warm pool
   // into fragments with the same wave normals that catch the moon.
@@ -1205,25 +1205,25 @@ vec3 waterShade(vec3 lit, vec3 n, out vec3 bright) {
 }
 // The casino spillway frays along its rivulets. Sample the same type as the mirror
 // in world metres, so adjoining faces and the whale's moving surge agree.
-vec3 codefall(vec3 lit, vec3 n, out vec3 bright, out float alpha) {
+vec3 codefall(vec3 lit, vec3 n, float ice, out vec3 bright, out float alpha) {
   float depth = max(0.0, -vWorld.y);
-  float across = (vWorld.x + vWorld.z) / 1.05;
-  across += .15 * smoothstep(8.,45.,depth) * sin(across*.31+depth*.1-uWindTime*.27);
+  float across = (vWorld.x + vWorld.z) / 1.18;
+  across += .15 * smoothstep(1.,24.,depth) * sin(across*.31+depth*.1-uWindTime*.27);
   int col = int(floor(across));
   float seed = matrixHash(col), speed = mix(1.7, 3.6, matrixHash(col + 43));
-  float row = depth / 1.35 - uWindTime * speed + seed * 59.0;
+  float row = depth / 1.52 - uWindTime * speed + seed * 59.0;
   float channel = vnoise(vec2(across*.21, depth*.043));
-  float wet = 1.0 - smoothstep(5.0 + channel * 6.0, 28.0 + channel * 13.0, depth);
+  float wet = 1.0 - smoothstep(2.5 + channel * 5.0, 18.0 + channel * 12.0, depth);
   float end = 73.0 + 75.0 * matrixHash(col + 19);
-  float reach = 1.0 - smoothstep(28.0, end, depth);
-  float phase = mod(row, 18.0 + floor(seed * 14.0));
-  float train = smoothstep(1.0, 6.0, phase) * (1.0 - smoothstep(17.0, 19.5, phase));
+  float reach = 1.0 - smoothstep(36.0, end, depth);
+  float phase = mod(row, 20.0 + floor(seed * 9.0));
+  float train = smoothstep(0.0, 4.0, phase) * (1.0 - smoothstep(17.0, 19.5, phase));
   float tip = smoothstep(13.0, 18.0, phase);
   vec2 grid = vec2(fract(across) * 6.0, fract(row) * 8.0);
   int glyph = int(8.0 * matrixHash(col * 73 + int(floor(row)) * 151));
   // Filter across neighbouring ink pixels before the glyph becomes subpixel.
   // Keep the empty row between letters even when looking straight down the sheet.
-  vec2 footprint = max(fwidth(vec2(across, depth / 1.35))*vec2(6.,8.),vec2(.04));
+  vec2 footprint = max(fwidth(vec2(across, depth / 1.52))*vec2(6.,8.),vec2(.04));
   vec2 cell = floor(grid-.5), blend = clamp((fract(grid-.5)-.5)/min(footprint,vec2(1.0))+.5,0.,1.);
   ivec2 at = ivec2(glyph*6,0) + ivec2(0,6- int(cell.y));
   int x0=clamp(int(cell.x),0,5),x1=clamp(int(cell.x)+1,0,5);
@@ -1235,15 +1235,26 @@ vec3 codefall(vec3 lit, vec3 n, out vec3 bright, out float alpha) {
   float resolve = 1.0-smoothstep(1.6,5.0,max(footprint.x,footprint.y));
   float filament = .13*(1.0-smoothstep(.12,.46,abs(fract(across)-.5)));
   ink = mix(filament,ink,resolve);
-  float code = ink * train * reach * smoothstep(5.0, 24.0, depth);
-  vec3 glyphColor = mix(vec3(.15,.53,.65),vec3(.48,.88,.91),tip);
-  float sheet = wet * (.85 + .11 * channel);
+  // The white roll stays intact. Stagger the first letters down the
+  // rivulets, then let their light show through the translucent sheet.
+  float start = .35 + .85*seed;
+  float emerge = smoothstep(start, start+2.1+1.7*channel, depth) * (1.0-smoothstep(.4,.8,abs(n.y)));
+  // Cool the water behind each stream over the pale terrace ice. Leave
+  // the foam between streams and let the ordinary blue return below the rock.
+  float frost = ice * (1.0-smoothstep(18.,29.,depth));
+  train = mix(train, .22+.78*train, frost);
+  float stream = train * reach * emerge;
+  float code = ink * stream;
+  vec3 glyphColor = mix(vec3(.19,.79,.91),vec3(.83,1.,.96),tip);
+  float shade = frost * stream * (1.0-smoothstep(.10,.68,abs(fract(across)-.5)));
+  float sheet = mix(wet * (.85 + .11 * channel),1.,shade) * (1.0-(.82+.18*frost)*code);
   alpha = sheet + (1.0-sheet)*code;
   if (alpha < .004) discard;
   vec3 water=vec3(0.0);
   bright=vec3(0.0);
   if(sheet>.001) water=waterShade(lit,n,bright);
-  bright = (bright * sheet + glyphColor * code * .15) / max(alpha,.01);
+  water *= 1.0-.72*shade;
+  bright = (bright * sheet * (1.0-shade) + glyphColor * code * (.19+.17*tip+.19*frost)) / max(alpha,.01);
   return (water * sheet + glyphColor * code * (1.0-sheet)) / alpha;
 }
 ${BL.dsbWater.shader}
@@ -1378,11 +1389,16 @@ vec3 magmaShade(bool slope, out vec3 bright) {
   float bank = abs(crossFlow);
   float source = slope ? 1.-smoothstep(.02,.29,vColor.g) : 0.;
   float seed = slope ? floor(vColor.b*8.) : sign(vLocal.x);
+  // Above the sea the short, steep drops need folds measured in metres.
+  // Keep speed constant down a channel so its pattern never tears over time.
+  float cone = slope ? smoothstep(uSummitZ-22.,uSummitZ-12.,vWorld.z) : 0.;
+  along += cone * min(3.6,3.2-vWorld.y)*1.8;
   float speed = slope ? .82 : .76;
   // Two currents avoid accumulating shear over long visits. The faster core
   // pulls folds into the slower plates that gather at either side.
   float core = 1.-smoothstep(.06,.94,bank);
   vec2 p = vec2(crossFlow*(slope?2.84:1.72)+seed*9.,along);
+  p.x -= 1.48*crossFlow*cone;
   float pixel = length(fwidth(p));
   float fine = 1.-smoothstep(.09,.47,pixel);
   vec2 q = p - vec2(0.,t*speed+1.32*core);
@@ -1406,6 +1422,12 @@ vec3 magmaShade(bool slope, out vec3 bright) {
   heat += (.42+.16*core)*hot+.22*hair+.39*rim;
   heat -= .27*smoothstep(.115,.35,split)*(1.-.63*plunge);
   heat = mix(heat,.54+.24*surge+.11*core,smoothstep(.3,1.5,pixel));
+  // Dark rafts ride the current. Cool the slow outer banks first, with
+  // brief incandescent breaks as fresh melt pushes through at sea level.
+  float crust = smoothstep(.08,.27,split+.11*bank+.05*grain);
+  float quench = 1.-smoothstep(-.18,.32,vWorld.y+.14*(eddy-.5));
+  float liquid = .43+.34*core+.15*surge+.34*hot+.16*hair-.34*crust-.20*shear;
+  heat = mix(heat,liquid-.36*quench,cone);
   vec3 col = mix(vec3(.033,.012,.013),vec3(.38,.024,.006),smoothstep(.03,.41,heat));
   col = mix(col,vec3(1.04,.095,.004),smoothstep(.34,.64,heat));
   col = mix(col,vec3(1.2,.48,.023),smoothstep(.59,.94,heat));
@@ -1413,9 +1435,10 @@ vec3 magmaShade(bool slope, out vec3 bright) {
   float fade = 1.-smoothstep(16.,62.,drop);
   // Light from the submerged channels loses its reds with depth.
   if (slope) {
-    float deep=(1.-exp2(-.28*max(0.,-vWorld.y)))*smoothstep(0.,2.,uEye.y);
-    col=mix(col,vec3(.025,.083,.13),deep);
-    fade*=1.-.84*deep;
+    float deep=(1.-exp2(-mix(.28,3.6,cone)*max(0.,-vWorld.y)))*smoothstep(0.,1.,uEye.y);
+    // From above, cooled channels take on the same blue as adjacent basalt.
+    col=mix(col,vec3(.023,.071,.124),deep);
+    fade*=1.-.84*deep*(1.-smoothstep(48.,70.,vWorld.z));
   }
   bright = vec3(.5,.16,.008)*fade*smoothstep(.55,1.,heat);
   return col*fade*clamp(vParams.x,.9,1.1);
@@ -1719,7 +1742,7 @@ void main() {
 #else
   bool lake = nl > 30.0 && nl < 42.0;
   if (offshore) col = moonlitWater(surfaceBright);
-  else if (nl > 55.0 && nl < 58.0) col = codefall(col, n, surfaceBright, fallAlpha);
+  else if (nl > 55.0 && nl < 58.0) col = codefall(col, n, step(56.7,nl), surfaceBright, fallAlpha);
   else if (nl > 45.0 && nl < 55.0) col = dsbWaterShade(surfaceBright);
   else if (nl > 42.0 && nl < 45.0) col = basaltShade(surfaceBright);
   else if (lake) col = lakeShade(col, surfaceBright, lakeAlpha);
@@ -1938,11 +1961,16 @@ void main() {
       float across=abs(vWorld.x+6.)/mix(54.,27.,flank);
       float clear=(1.-smoothstep(.68,1.,across))*smoothstep(37.,43.,vWorld.z)
         *(1.-smoothstep(uSummitZ+4.,uSummitZ+20.,vWorld.z));
-      glassAlpha=mix(glassAlpha,.39,clear);
-      // Ease the distant water and spill into the open night sky.
-      float horizon=smoothstep(0.,1.,max((vWorld.z-uSummitZ-9.)/63.,(-vWorld.x-33.)/27.))
-        *smoothstep(58.,80.,vWorld.z)*(1.-smoothstep(56.,84.,abs(vWorld.x+6.)));
-      normalColor=mix(normalColor,vec3(.031,.026,.054),horizon);
+      // Keep the whale channel clear. Hide the submerged lava bed behind
+      // the rippling reflections at the base of the cone.
+      float shore=smoothstep(uSummitZ-30.,uSummitZ-10.,vWorld.z);
+      float grazing=1.-smoothstep(.025,.18,uEye.y/max(1.,length(reach)));
+      glassAlpha=mix(glassAlpha,mix(.39,.91,max(shore,grazing)),clear);
+    }
+    // Fade the open sea by distance from the eye, independent of the shape of the volcanic bay.
+    if (nl>62.) {
+      float horizon=smoothstep(160.,820.,length(reach))*min(1.,uFogPierce/.76);
+      normalColor=mix(normalColor,vec3(.038,.030,.046),horizon);
       normalBright*=1.-horizon;
     }
   }
@@ -4012,7 +4040,8 @@ void main() {
         // Water, lava, roads and transparent lake water: three, four, five and six times over.
         // The two molten surfaces flank ordinary lava at 120, 128 and 136 in the packed length byte.
         const surface = f.water === "basalt" ? 211/32 : f.water === "magma" ? 3.75 : f.water === "magmaFall" ? 4.25 :
-          f.water === "codefall" ? 7.5 : f.water === "undersea" ? 7.75 : f.water === "moonlit" ? 8 : f.water === "aegean" ? 7 : f.lake ? 6 : f.water === "lava" ? 4 : f.water ? 3 : f.road ? 5 : 0;
+          // Length bytes 240 and 242 share the spillway shader, with stronger contrast over ice.
+          f.water === "codefall" ? 7.5 : f.water === "icefall" ? 242/32 : f.water === "undersea" ? 7.75 : f.water === "moonlit" ? 8 : f.water === "aegean" ? 7 : f.lake ? 6 : f.water === "lava" ? 4 : f.water ? 3 : f.road ? 5 : 0;
         if (surface) {
           nx *= surface;
           ny *= surface;

@@ -4916,7 +4916,7 @@
     }
     basement.ceiling.bind(room.hall.channel);
     renderOpts.summitZ=BL.pokerAquarium.summitZ;
-    basement.updateCrater=basement.volcano.bind(basement.volcanoRoot,room.hall.channel);
+    basement.updateCrater=basement.volcano.bind(basement.volcanoRoot,room.hall.channel,camera);
     for(const {node,side,pickRay} of basement.quantum.pads){
       input.add(node,{kind:"quantumPad",side,priority:2,pickRay:ray=>{
         const p=avatar.root.position;

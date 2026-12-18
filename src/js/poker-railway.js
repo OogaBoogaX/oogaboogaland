@@ -17,6 +17,7 @@
   // Dimensions shared by the rolling stock, walking, camera and remote poses.
   const pitch=15,tailZ=(cars.length-1)*pitch,seatX=1.22,aisle=.84;
   const hallBays=[-7,1,7,13,19,25,31,37,43],waiting=[10,16,22,28,34,40],stationSeats=[],seats=[];
+  const stationBank=origin+hallBays[0],northBank=-BL.pokerGlazing.END_Z;
   const hallWidth=z=>z>=19?7.66:5.74;
   // The raised glass and clock share the line of the viewing galleries.
   const clerestory=3.88,entrance=8-hallWidth(4);
@@ -834,33 +835,26 @@
         }
         if(i%16===15)yield;
       }
-      if(mid===72)closeRidge(g,mid);
-      // A second divide beyond the wooded spurs. Keep the foot below
-      // water, with a different silhouette and cooler, paler rock in haze.
-      const far=M.geometry(),steps=lite?10:15,cols=n*2;
-      for(let i=0;i<=cols;i++){
-        const angle=mid-24+48*i/cols,r=(angle-mid)*pi/180;
-        const fade=BL.math.clamp(Math.min(angle+144,92-angle)/24,0,1);
-        const summit=fade*(192+76*noise(angle*.098)+26*noise(angle*.42)+11*noise(angle*1.12))-16;
-        for(let j=0;j<=steps;j++){
-          const t=j/steps,axis=angle+noise(angle*.15)*t*6;
-          const fold=noise(axis*.3+2*t)+.44*noise(axis*.84-t)+.23*noise(axis*2+t*3);
-          const radius=673-245*t+79*fold;
-          const h=summit*(1-t)-35*t+Math.sin(t*pi)*(41*fold+13*noise(axis*4.1+j));
-          const v=M.pushVert(far,radius*Math.sin(r),h,-radius*Math.cos(r));
-          if(!i || !j)continue;
-          const q=v-steps-1;
-          // Sunward shelves hold snow. The fluted cliffs stay dark
-          // even above the snow line, breaking up the band at altitude.
-          const slope=(far.verts[q*3+2]-far.verts[v*3+2])*.055;
-          const ice=BL.math.clamp((h-108)/41+.57*fold+.47*noise(axis*3.7+j),0,1);
-          const sun=BL.math.clamp(.56+slope,0,1);
-          const l=Math.round(34+sun*21+ice*(24+74*sun)+9*t);
-          M.face(far,[q-1,q,v],[l,l+18,l+40],{emissive:.88});
-          M.face(far,[q-1,v,v-1],[l+8,l+25,l+46],{emissive:.87});
+      // The rail cut exposes the foot of the eastern cliff. Carry its folds
+      // down behind the falling code, losing the cold skylight with depth.
+      if(mid===-24){
+        const bands=6;
+        for(let i=0;i<=n;i++){
+          const foot=i*(rows+1)+rows,x=g.verts[foot*3],y=g.verts[foot*3+1],z=g.verts[foot*3+2];
+          let above=foot;
+          for(let j=1;j<=bands;j++){
+            const u=j/bands,fold=noise(i*.43+j*.86);
+            const v=M.pushVert(g,x,y-146*u*u+2*fold,z-3*fold);
+            if(i){
+              const left=j===1?foot-rows-1:above-bands;
+              const k=Math.round((1-u)**2*(18+5*fold));
+              M.face(g,[left,v-bands,v,above],[7+k,7+1.5*k,12+2*k],{emissive:.84});
+            }
+            above=v;
+          }
         }
       }
-      add(root,mesh(far),24,0,0,-azimuth-pi/2);
+      if(mid===72)closeRidge(g,mid);
       add(root,mesh(g,trees),24,0,0,-azimuth-pi/2);
       yield;
     }
@@ -981,16 +975,22 @@
     const railX=(z,s)=>trackX(z)+s*1.33*Math.sqrt(1+.000036*z*z);
     for(let z=-portalZ-1;z<portalZ;z+=10){
       const p=[],x=trackX(z),u=trackX(z+10),sill=z===0?3.05:2.35;
+      const bankZ=z+origin,overFalls=bankZ<stationBank && bankZ+10>northBank;
       for(const s of [-1,1]){
         // Low amber markers on the casino side leave the passing names clear.
         const a=x+s*2.28,b=u+s*2.28,signal=s<0?4.22:5.1;
         p.push(beam(a,3.62,z,b,3.62,z+10,.34,iron),beam(a,sill,z,b,sill,z+10,.23,copper),
-          box(a,-5.2,z,.64,17.5,.65,blue),
+          bankZ>northBank && bankZ<stationBank?box(a,1.77,z,.51,3.56,.51,blue):box(a,-5.2,z,.64,17.5,.65,blue),
           box(a,(3.69+signal)/2,z,.1,signal-3.69,.1,copper),box(a,signal,z,.22,.36,.22,s<0?fire:red,1));
         for(let v=z;v<z+10;v+=2)p.push(beam(railX(v,s),4.025,v,railX(v+2,s),4.025,v+2,.15,gold));
         // The concourse crosses underneath this span. Tie it below the deck.
         const top=z===0?-.74:2.4;
-        p.push(beam(a,-7,z,b,top,z+10,.24,iron),beam(a,top,z,b,-7,z+10,.24,iron));
+        // A continuous lower chord carries the open span between the falls.
+        if(overFalls){
+          p.push(beam(a,.12,z,b,.12,z+10,.36,blue));
+          for(let j=0;j<4;j++)p.push(beam(a+(b-a)*j/4,j%2?top:.12,z+j*2.5,
+            a+(b-a)*(j+1)/4,j%2?.12:top,z+(j+1)*2.5,.23,copper));
+        }else p.push(beam(a,-7,z,b,top,z+10,.24,iron),beam(a,top,z,b,-7,z+10,.24,iron));
         for(let j=0;j<5;j++)p.push(beam(a+(b-a)*j/5,j%2?sill+.05:3.6,z+j*2,a+(b-a)*(j+1)/5,j%2?3.6:sill+.05,z+j*2+2,.13,gold));
       }
       for(let v=z;v<z+10;v++)p.push(M.moved(M.turnedY(box(0,0,0,4.6,.19,.48,wood),
@@ -1420,10 +1420,11 @@
           const wave=calm?0:Math.max(0,1-Math.abs(age-16-i*.49)*1.4);
           const glint=reflections[i-1];
           glint.position.z=z;glint.position.x=trackX(z)-2.2;
-          // Shorten each broken reflection as it crosses the weir.
-          const lip=z+origin+BL.pokerGlazing.END_Z;
-          glint.position.y=(lip>0?BL.pokerAquarium.BAY:BL.pokerFloor.TOP)+.034;
-          glint.scale.z=Math.min(.93+.12*Math.sin(t*3+i),Math.abs(lip)/4.4);
+          // Clip reflected windows to the nearer bank. There is no water between them.
+          const bankZ=z+origin,reach=Math.max(northBank-bankZ,bankZ-stationBank);
+          if(reach<=0)glint.visible=false;
+          glint.position.y=(bankZ>=stationBank?BL.pokerAquarium.BAY:BL.pokerFloor.TOP)+.034;
+          glint.scale.z=Math.min(.93+.12*Math.sin(t*3+i),Math.max(0,reach)/4.4);
           glint.glow=.61+.19*Math.cos(t*4+i)+wave*1.84;
           pulse[i-1].visible=wave>0;pulse[i-1].glow=wave*2.74;
           windows[2*i-2].glow=windows[2*i-1].glow=1+wave*2.6;
@@ -1934,8 +1935,12 @@
           beam(x+side,y-.135,z,a,h-.135,z+span/20,.189,iron));
       }
       p.push(box(x,y-.275,z,2.22,.119,.19,wood));
-      if(j%4===0)p.push(box(x,(y-5.34)/2,z,.39,y+4.66,.37,iron),
-        box(x,y-.43,z,2.11,.19,.24,copper));
+      if(j%4===0){
+        // Cantilever the incline from the viaduct instead of planting posts in the gap.
+        const girder=trackX(z)-2.28;
+        p.push(box(x,y-.43,z,2.11,.19,.24,copper),
+          beam(x,y-.48,z,girder,.12,z,.24,blue),beam(x,y-.48,z,girder,2.35,z,.17,copper));
+      }
     }
     flush();yield;
     const cage=[box(0,-.18,0,2.74,.29,3.25,iron),box(0,-.056,0,2.81,.067,3.27,gold),
@@ -2065,5 +2070,5 @@
       for(let i=0;i<2;i++)stock.clockHands[i].rotation.z=hands[i].rotation.z;
     }};
   };
-  BL.pokerRailway={build,vignette,alpine,dock,edge,cab,origin,shift,engines,cars,pitch,tailZ,aisle,circuit,period,speed,trackZ,fir,hallBays,hallWidth,clerestory,waiting,stationSeats,seats,seatedAt,bench,readingTable,seatShade,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
+  BL.pokerRailway={build,vignette,alpine,dock,edge,cab,origin,stationBank,shift,engines,cars,pitch,tailZ,aisle,circuit,period,speed,trackZ,fir,hallBays,hallWidth,clerestory,waiting,stationSeats,seats,seatedAt,bench,readingTable,seatShade,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
 })();

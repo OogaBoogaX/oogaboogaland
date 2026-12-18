@@ -635,7 +635,8 @@
           n.position.x=eye.x+(x-eye.x)*k; n.position.y=eye.y+(y-eye.y)*k;
           n.position.z=eye.z-gap*k; n.scale.x=n.scale.y=FIELD*t*k;
           const focus=t===1 ? .78*clarity : t===.98 ? .62-.28*clarity : .16*(1-t);
-          n.smokeOpacity=focus*power*smooth(gap,1.5,14);
+          // Let the mark resolve with the lamps as the player leaves the casino.
+          n.smokeOpacity=focus*power*direct*smooth(gap,1.5,14);
           n.visible=n.smokeOpacity>.002;
         }
       }
@@ -670,5 +671,5 @@
       if (polish.visible) polish.geometry.gloss = BL.pokerFloor.GLOSS * clear * clear;
     }
   };
-  BL.pokerCrossingModels = Object.freeze({ beyondHall, surfaceView, SPAN, RUNNER, APPROACH, SILL, EDGE, LANTERNS, PIERS, TRUSS_Y, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, SHAPES, SKIRT, COUNTS, bank, prepareSteps });
+  BL.pokerCrossingModels = Object.freeze({ beyondHall, surfaceView, makeNoise, SPAN, RUNNER, APPROACH, SILL, EDGE, LANTERNS, PIERS, TRUSS_Y, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, SHAPES, SKIRT, COUNTS, bank, prepareSteps });
 })();

@@ -43032,7 +43032,9 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const accretion=P.cosmos.parts.still.children.find(n=>n.geometry?.imageSurface?.accretion).geometry.imageSurface;
     const beforeFlow=accretion.time;
     __ooga.advance(.15,1/30);
-    const sky=wide && donor && hole.radius===41.6 && hole.planetRadius===hole.radius/100 && accretion.time>beforeFlow;
+    const distance=Math.hypot(hole.center.y,hole.center.z);
+    const aboveRidge=hole.center.z>235 && Math.atan2(hole.center.y,hole.center.z)-Math.asin(hole.radius/distance)>30*Math.PI/180;
+    const sky=wide && donor && aboveRidge && hole.radius===41.6 && hole.planetRadius===hole.radius/100 && accretion.time>beforeFlow;
     lens.querySelector('[aria-label="Leave telescope"]').click();
     return { fog, route, rides, deckWalks, visitsLocked, railsDrawn, railsOutside, hallLamps, sky, reached, zoneAtHead, zoneMid, tMid, tm, zoneLanded, salonOnForecourt, salonInside, denRecorded,
       lapClosed, lapMinY, camLap, salonBack, lightCountBack, hallLightCount, fogBack, hallFog, airborneSeatRefused, sitting, seatedPick, pickInfo, stood, leftChaise, rightChaise, leftByWalking, collected, saved: BL.game.create().state.emberDen, genesis, hidden, scope:roofClear && opened && moved && zoomed && centered && !lens.open && D.camera.fov>fov };
@@ -43403,7 +43405,7 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     Math.abs(restored.x-34.15)<.02 && Math.abs(restored.y+14.4)<.02 && Math.abs(restored.z+37)<.02,JSON.stringify(restored));
   const water=await b.evaluate(`(()=>{
     const poker=BL.scenes.poker.debug.poker,tank=poker.room.hall.aquarium.root;
-    const surface=tank.children.find(n=>n.geometry?.glass===.53 && n.geometry.verts[0]<-100);
+    const surface=tank.children.find(n=>n.geometry?.glass===.53 && n.geometry.verts[0]<-100 && Math.abs(n.geometry.verts[1]-BL.pokerFloor.TOP)<1e-5);
     const lid=poker.terrace.root.children.find(n=>n.ocean).reef.lid;
     const dry=BL.pokerGalleryLifts.shells,wet=dry[0].x0-1,sampleZ=-30;
     const inspect=node=>{
@@ -50060,14 +50062,12 @@ const pokerEveningChecks = (BL) => {
   // Rule: Banana Club passes its light's direction under the renderer's key (`light`, which both renderers read as a
   // direction), and hangs a warm, dark haze whose thickness at the far wall (the bar, 65 m from the arrival) is at most
   // half, so the bottle wall reads. On Canvas 2D (no reflection, bloom or glow) it keeps the direction, takes no haze
-  // and a brighter fill. Re-pinned for the glass vault (wave 2a): the light is the moon's, through the roof, raking
-  // between 35 and 65 degrees up (it stood near the zenith, 0.8 of its length up or more, under the solid ceiling), and
-  // `sun` is now the night's colour (the sky pass reads it as one), held by the sky check below.
+  // and a brighter fill. The light follows the moon above the railway peaks.
   {
     const o = clone(base); T.light(o, "webgl2");
     const c = clone(base); T.light(c, "canvas2d");
     const atBar = (65 - o.fogNear) / (o.fogFar - o.fogNear), up = o.light ? o.light.y / Math.hypot(o.light.x, o.light.y, o.light.z) : 0;
-    const hall = o.light && o.light.x === club.light.x && o.light.y === club.light.y && o.light.z === club.light.z && up >= Math.sin(19 * Math.PI / 180) && up <= Math.sin(25 * Math.PI / 180) &&
+    const hall = o.light && o.light.x === club.light.x && o.light.y === club.light.y && o.light.z === club.light.z && up >= Math.sin(31 * Math.PI / 180) && up <= Math.sin(35 * Math.PI / 180) &&
       Array.isArray(o.fog) && o.fog.length === 3 &&
       o.fog[0] > o.fog[1] && o.fog[1] > o.fog[2] && Math.max(...o.fog) <= 0.25 && o.fogNear >= 10 && o.fogNear < o.fogFar && atBar > 0 && atBar <= 0.5 &&
       o.ambientFloor === club.ambient && o.bloomStrength === club.bloom && o.directStrength === club.directStrength;
@@ -50095,15 +50095,16 @@ const pokerEveningChecks = (BL) => {
     const place = n.cosmos && n.cosmos.place, named = !!place && ["giant", "red", "ice"].every(k => place[k]) && Array.isArray(place.giant.dir);
     record("poker light: Banana Club's vault opens on a night sky through the sky pass (dark gradient, stars, the moon where its light comes from, lit from the front, its own star matrix, a dim night sun), and the gradient and moon on Canvas 2D",
       sky && kept && canvas && named, JSON.stringify({ sky, kept, canvas, named, horizon: o.horizon, zenith: o.zenith, sun: o.sun, moonSun: o.moonSun }));
-    // Rule (glass walls): a room seen out of on every side has sky in every direction: the rig hangs the sky under the
-    // horizon too (`below`) and softened; the ringed giant over the bar end, 5 to 25 degrees up; the red and ice worlds
-    // and a fourth (`extra`) each low (under 12 degrees, over -5) off a long side (more across the hall than along it),
-    // with a world off each long side; and `hang` builds it so, the grown worlds grown.
-    const el = d => Math.asin(d[1] / Math.hypot(...d)) * 180 / Math.PI, low = ["red", "ice", "extra"].map(k => Array.isArray(place[k]) ? place[k] : place[k].dir);
-    const composed = n.cosmos.below === true && n.cosmos.soft === true && place.giant.dir[2] < 0 && el(place.giant.dir) >= 5 && el(place.giant.dir) <= 25 &&
-      low.every(d => el(d) > -5 && el(d) < 12 && Math.abs(d[0]) > Math.abs(d[2])) && low.some(d => d[0] > 0) && low.some(d => d[0] < 0) && ["red", "ice"].includes(place.extra.kind);
-    record("poker light: Banana Club's sky fills every direction: the sky under the horizon, the giant over the bar end, and a world low off each long side",
-      composed, JSON.stringify({ giant: +el(place.giant.dir).toFixed(1), low: low.map(d => [+el(d).toFixed(1), d[0] > 0 ? "+x" : "-x"]) }));
+    // Regression: the eastern ridge swallowed the ice world and crossed the moon. The western worlds need
+    // room above the sea while staying in sight through the side glass.
+    const el = d => Math.asin(d[1] / Math.hypot(...d)) * 180 / Math.PI;
+    const moon = place.giant.dir, ice = place.ice, west = [place.red, place.extra.dir];
+    const aligned = (moon[0] * o.light.x + moon[1] * o.light.y + moon[2] * o.light.z) / Math.hypot(...moon);
+    const composed = n.cosmos.below === true && n.cosmos.soft === true && moon[2] < 0 && aligned > 0.99999 && el(moon) >= 31 && el(moon) <= 35 &&
+      ice[0] > Math.abs(ice[2]) && el(ice) >= 26 && el(ice) <= 30 && place.extra.kind === "ice" &&
+      west.every(d => -d[0] > Math.abs(d[2]) && el(d) >= 9 && el(d) < 12);
+    record("poker light: the moon and eastern ice world clear the railway ridge and the western worlds sit above the water",
+      composed, JSON.stringify({ moon: el(moon), aligned, ice: el(ice), west: west.map(el) }));
   }
   // Rule: the room's light array stays 17 (ten tables, the room's three, Banana Club's four), and re-pinned for the glass
   // walls (Task C): with Banana Club's eight colonnade lights after them, 25 on the top tier (the scene counts those
@@ -58712,8 +58713,9 @@ const raceRigChecks = async () => {
     // The bay follows the offshore summit and lights the shared Leviathan crossing.
     // The aquarium sees refracted light from below the waves and a softer horizon above.
     // The opt-in wax highlight on smooth heads changes the shared fragment shader.
-    // All three fragment snapshots include it. Vertex and shadow programs stay byte-identical.
-    "db1471c6ea24c5002cbfd4c7bca2988e41dd06b13e439d12aef31b31a995e612",
+    // The offshore haze follows eye distance and the exposed lava cools at the waterline.
+    // All three fragment snapshots include the wax highlight, the spillway glyphs and the higher contrast over ice.
+    "d847c0a631bb7cad631fba931c009a60721377c359194e775c6c9a76a138dc5d",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
@@ -58723,6 +58725,7 @@ const raceRigChecks = async () => {
     .replace(/  \/\/ Undersea view of the same waves\.[\s\S]*?(?=  \/\/ The garden rim is a superellipse\.)/, "")
     .replace(/  \/\/ Break the volcanic glow[^\n]*\n  if \(p\.y>38\.[\s\S]*?\n  \}\n/, "")
     .replace(/    \/\/ Let the near flank show through[^\n]*\n    \/\/ Keep the wave highlights[^\n]*\n    if \(vWorld\.z>37\.[\s\S]*?\n    \}\n/, "")
+    .replace(/    \/\/ Fade the open sea[^\n]*\n    if \(nl>62\.\) \{[\s\S]*?\n    \}\n/, "")
     .replace("uniform float uSummitZ;\n", "")
     .replace("uniform float uFirelight;\n", "")
     .replace(/\/\/ Follow each channel's banks,[\s\S]*?(?=vec3 matrixGlyphColor\()/, "")
@@ -58732,12 +58735,12 @@ const raceRigChecks = async () => {
     .replace(/  \/\/ The hot end of the gallery receives light[\s\S]*?(?=  glassAlpha \*= fallAlpha)/, "");
   record("Ember Den firelight: other fragment paths retain their previous bytes",
     createHash("sha256").update(withoutGallery).digest("hex") ===
-      "0f5c17547ebec19de482cd7df535e284cb33b09e81b84d8ac89fb48c3d3a46f8");
+      "ae8e2688b7619a409e27493f467c332a4712bb37c34250c4ae71dd3cc1ce3ee3");
   const polished = withoutGallery.indexOf("  } else if (uChrome > 1.0) {");
   const chrome = withoutGallery.indexOf("  } else if (uChrome != 0.0) {", polished);
   record("polished metal: regular chrome and all other fragment paths retain their previous bytes",
     polished > 0 && chrome > polished && createHash("sha256").update(withoutGallery.slice(0, polished) + withoutGallery.slice(chrome)).digest("hex") ===
-      "bd2d8dd10a0d42c2a0ec17a48f103471516cf74d7e818ab5a40a2104cedac69f");
+      "47015550b26fd3741d3d54614a9b1837b5e24b70a35e0b099b512dd2d0af18ec");
   const extract = (name, next) => rendererSource.slice(rendererSource.indexOf(`    const ${name} =`), rendererSource.indexOf(next, rendererSource.indexOf(`    const ${name} =`))).trim();
   const cachedRig = {}, cachedGeometry = { meshRig: cachedRig }, cacheRecords = new Map([[cachedGeometry, {}]]), uniformCalls = [];
   const cacheMesh = { rig: cachedRig, u: { uRigCount: "mesh-count" } }, cacheShadow = { rig: cachedRig, u: { uRigCount: "shadow-count" } };
@@ -62132,9 +62135,9 @@ const pokerAquariumChecks = BL => {
     const tank = BL.pokerAquarium.build(lite);
     const residents = tank.residents.map(w => w.body), {cloud, arcs, bolt, ring, school, crown, crest, spill} = tank.breach;
     const C=BL.pokerCrossing, I=C.ISLAND;
-    const cellsAt=y=>{
+    const cellsAt=(y,high=y)=>{
       const node=tank.root.children.find(n=>n.geometry && BL.scene.boundsOf(n.geometry).min[1]===y &&
-        BL.scene.boundsOf(n.geometry).max[1]===y);
+        BL.scene.boundsOf(n.geometry).max[1]===high);
       if(!node)return [];
       const v=node.geometry.verts;
       return node.geometry.faces.map(f=>{
@@ -62199,11 +62202,33 @@ const pokerAquariumChecks = BL => {
       wet(westWall-2,0) && wet(BL.pokerGlazing.SIDE_X+2,0) && wet(-6,42) && !wet(-6,30) &&
       wet(36,18) && wet(-47,50) && !wet(50,18) && !wet(-61,81) &&
       wet(-6,81) && wet(-6,119.99) && wet(-6,120.01) && wet(-6,179.99) && !wet(-6,180.01));
-    const bay=cellsAt(BL.pokerAquarium.BAY);
-    record("Station 21: lower water meets both weirs and extends past the platforms, viaduct and foundry",
+    const bay=cellsAt(BL.pokerAquarium.BAY,top), bank=BL.pokerRailway.stationBank;
+    // The terrace looks through the rail span into open sky, with a full drop on each bank.
+    const falls=tank.root.children.find(n=>n.geometry?.glass===.72).geometry;
+    const drops=(x,z,nx,nz,water="codefall")=>falls.faces.some(f=>f.water===(lite?true:water) &&
+      f.i.some(i=>{
+        const dx=falls.verts[3*i]-x,dz=falls.verts[3*i+2]-z,out=dx*nx+dz*nz;
+        return falls.verts[3*i+1]<(lite?-6:-140) && Math.abs(dx*nz-dz*nx)<3 && out>1 && out<2;
+      }));
+    record("Station 21: falling code flanks the open rail span and wraps around the terrace ice ("+(lite?"lite":"full")+")",
+      drops(70,rear,0,1) && drops(70,bank,0,-1) && drops(48,(rear+bank)/2,1,0,"icefall") && bank-rear>20 &&
+      [...cells,...bay].every(([x0,x1,z0,z1])=>x1<=48 || x0>=190 || z1<=rear || z0>=bank));
+    // Regression: the west corner beside the crater and the edge beyond the station exposed open sky.
+    const eastEdge=BL.pokerGlazing.SIDE_X+3*(82-BL.pokerGlazing.SIDE_X);
+    record("Station 21: lower water meets the sloping station edge and continues offshore without crossing under the upper basin",
       BL.pokerAquarium.BAY<top && BL.pokerAquarium.BAY>BL.pokerAquarium.BED &&
-      [48,51,63,72,88,190].every(x=>[rear,-32,0,18,42,90,135,180].every(z=>contains(bay,x,z))) &&
-      bay.every(([x0,,z0])=>x0>=48 && z0>=rear));
+      [48,51,63,72,88,190].every(x=>[bank,0,18,42,90,135,180].every(z=>contains(bay,x,z))) &&
+      bay.every(([x0,x1,z0,z1])=>x0>=eastEdge || z1<=rear-150 || x0>=48 && z0>=bank ||
+        x1<=C.BANK.z0-80 && z0>=-rear || x1<=-60 && z0>=80 || z0>=180) &&
+      [[-61,81],[-6,181],[48,193],[200,0],[-6,-200],[-900,65],[-900,900],[900,900],[-900,-900],[900,-900]]
+        .every(([x,z])=>contains(bay,x,z)));
+    // In the cut the whale belongs to the underwater view alone. Check its actual
+    // canopy (a panel rotated about X) as well as its absence from the span above.
+    const lid=BL.pokerReef.makeCanopy(lite,-BL.pokerFloor.WEST_EXTENSION/2,(BL.pokerGalleryLifts.rear+46)/2);
+    const channel=lid.faces.map(f=>{
+      const x=f.i.map(i=>lid.verts[3*i]),z=f.i.map(i=>-lid.verts[3*i+1]);
+      return [Math.min(...x),Math.max(...x),Math.min(...z),Math.max(...z)];
+    });
     let galleryHit=null,galleryClear=true,westPass=0,eastPass=0,frontPass=false;
     let sequence = true, previous = 0, liveFish = 0, fed = 0, splash = true;
     let pastWest = false, clear = true, firstContact = null, cloudX=cloud.position.x, cloudZ=cloud.position.z;
@@ -62330,7 +62355,9 @@ const pokerAquariumChecks = BL => {
             BL.math.mat4.transformPoint(point,n.world,x,y,z);
             const underDeck=point[1]<underY && contains(bridgeCells,point[0],point[2]);
             const inBay=point[1]<BL.pokerAquarium.BAY && contains(bay,point[0],point[2]);
-            if(point[1]>=top || point[1]<=top-26 || !(wet(point[0],point[2]) || inBay || underDeck || BL.pokerTreasuryLayout.outline.inside(point[0],point[2]) && point[2]<-40 && point[1]<-.5)){galleryClear=false;galleryHit??={time,xyz:Array.from(point)};}
+            const belowSpan=!w.body.visible && point[0]>=48 && point[2]>=rear && point[2]<=bank &&
+              point[1]<BL.pokerAquarium.BAY && contains(channel,point[0],point[2]);
+            if(point[1]>=top || point[1]<=top-26 || !(wet(point[0],point[2]) || inBay || belowSpan || underDeck || BL.pokerTreasuryLayout.outline.inside(point[0],point[2]) && point[2]<-40 && point[1]<-.5)){galleryClear=false;galleryHit??={time,xyz:Array.from(point)};}
           }
         }
       }
@@ -63768,7 +63795,7 @@ const unitChecks = async () => {
     width: 0, height: 0,
     getContext() { return {
       canvas: this, fillRect() {}, strokeRect() {}, clearRect() {}, drawImage() {}, save() {}, restore() {},
-      setTransform() {}, translate() {}, scale() {}, beginPath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {},
+      setTransform() {}, translate() {}, scale() {}, beginPath() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, bezierCurveTo() {},
       closePath() {}, fill() {}, stroke() {}, arc() {}, ellipse() {}, rect() {}, clip() {},
       measureText: () => ({ width: 0 }), fillText() {}, strokeText() {},
       createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }),

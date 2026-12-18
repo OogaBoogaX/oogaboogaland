@@ -1200,7 +1200,10 @@
                 const range=Math.hypot(eye.x-centerX,eye.z-centerZ);
                 const swell=(.5+.31*Math.sin(centerX*.24-centerZ*.17+waterTime*.54)
                   +.19*Math.sin(centerX*.11+centerZ*.31-waterTime*.32))/(1+range*.027);
-                red=13+18*swell; green=45+53*swell; blue=71+48*swell;
+                const haze=eye.y>centerY?smooth((range-160)/660):0;
+                red=lerp(13+18*swell,skyInts[0],haze);
+                green=lerp(45+53*swell,skyInts[1],haze);
+                blue=lerp(71+48*swell,skyInts[2],haze);
                 rec.smokeOpacity=Math.min(.98,opacity+.44*range/(range+8));
               } else if (face.lake && node.geometry.lakeWaves?.basin) {
                 BL.poolWater.sampleWaves(waterWave,centerX,centerZ,node.geometry.lakeWaves);

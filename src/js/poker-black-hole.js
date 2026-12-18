@@ -3,7 +3,8 @@
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
   const bounds = [-3.5,-1.65,6.8,3.3], donor = [-3.08,0.78], donorRadius = 1/100;
-  const height = 102, depth = 216, tilt = Math.atan2(height,depth);
+  // Lift the disk as it recedes, keeping it above the southern ridge and inside the 320 m star field.
+  const height = 194, depth = 242, tilt = Math.atan2(height,depth);
   const slope = -.087, cs = Math.cos(slope), sn = Math.sin(slope);
   // Continental shields, in longitude and latitude, shared by both renderers.
   // The narrow southern ends, broken isthmus, islands and ice caps survive a close look.
