@@ -9714,7 +9714,7 @@ const npcPaths = (backend) => [`NPC paths ${backend}`, async (b) => {
 // The games' rules and saves in Node, under the same localStorage the page uses: the mine's seeded sim,
 // every game's stored best, the tickets a machine spends and the jackpot wheel's odds.
 const GAME_SOURCES = ["math", "grapple", "contributor-identities", "donations", "rocket-parts", "mine-rigs", "mine-sim", "block-wire", "block-sim", "block-live", "highscore-rules", "format-large", "game", "cloud-hopper-levels"];
-const gameRulesChecks = async () => {
+const gameRulesChecks = async (pokerClub) => {
   const store = new Map();
   const context = { window: {}, URLSearchParams, location: { search: "" }, localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } };
   for (const name of GAME_SOURCES) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
@@ -12129,9 +12129,21 @@ const gameRulesChecks = async () => {
     const g = BL.game.create();
     const saved = g.recordDenWin("Third", 500, 10) && g.recordDenWin("Fourth", 600, 11);
     const rejected = !g.recordDenWin("Off the deck", 700, 12);
-    const wins = BL.game.create().state.emberDen.wins;
-    record("wins wall: both far rooftop poker tables survive a reload and an out-of-range table is refused",
-      saved && rejected && wins.length === 2 && wins[0].table === 11 && wins[1].table === 10, JSON.stringify(wins));
+    // rule: the two far rooftop tables and the public five survive a reload until the next club morning.
+    BL.pokerClub = pokerClub;
+    g.recordDenPoker(11, { board: [8, 9, 10, 11, 12], seats: [{ inHand: true, cards: [0, 1] }, { inHand: true, cards: [2, 3] }],
+      result: { revealed: true, pots: [{ amount: 120, winners: [0, 1] }] } });
+    const loaded = BL.game.create(), { wins, poker } = loaded.state.emberDen;
+    const raw = JSON.parse(store.get("oogaboogaland.v1"));
+    raw.emberDen.poker.best.cards[1] = 8;
+    store.set("oogaboogaland.v1", JSON.stringify(raw));
+    const damaged = BL.game.create().state.emberDen;
+    loaded.expireDenWins(Date.now() + 26 * 3600000);
+    record("wins wall: rooftop wins and public cards survive reload, reject a bad table or duplicate card and clear next morning",
+      saved && rejected && wins.length === 2 && wins[0].table === 11 && wins[1].table === 10 &&
+      poker?.best?.table === 11 && poker.best.cards.join() === "8,9,10,11,12" && poker.splits === 1 && !poker.beat &&
+      !damaged.poker?.best && damaged.wins.length === 2 && !loaded.state.emberDen.poker && !loaded.state.emberDen.wins.length,
+      JSON.stringify({ wins, poker, damaged }));
     store.clear();
   }
   {
@@ -50645,6 +50657,17 @@ const pokerChecks = (BL) => {
     const sidePots = BL.pokerHud.winningCards({ board, seats, result:{ ...paid, revealed:true } });
     record("poker winning five: flush uses one hole card, a board-only split uses none, side-pot winners contribute and unrevealed cards stay private",
       flush.board === 15 && flush.seats[0] === 1 && boardOnly.board === 31 && boardOnly.seats.every(n => n === 0) && hidden.board === 0 && sidePots.seats[0] !== 0 && sidePots.seats[1] !== 0 && sidePots.seats[2] !== 0 && sidePots.seats[3] === 0);
+    // rule: a side pot saves its winner from the toughest beat, a refund does not.
+    const night = BL.pokerClub.pokerNight;
+    const folds = night(null, 0, 0, { ...privateHand, result: stolen.result });
+    const sides = night(folds, 0, 1, { board, seats, result: { ...paid, revealed: true } });
+    const beat = night(sides, 0, 2, { board, seats, result: { ...refund, revealed: true } });
+    const river = cards("Ac Ad Kc Kd As"), duel = ["Ah Qh", "Kh Ks"].map(h => ({ cards: cards(h), totalBet: 50, inHand: true }));
+    const final = night(beat, 0, 3, { board: river, seats: duel, result: { ...R.settle(duel, river, 0), revealed: true } });
+    record("terrace: no cards for folds, no beat for side-pot winners, the strongest losing five and its winner outrank a bigger pot",
+      !folds.best && !folds.beat && folds.largest === 25 && !sides.beat && beat.beat?.cards.join() === cards("Qc Qd 7h 9s Jc").join() &&
+      final.hands === 4 && final.showdowns === 3 && final.largest === 550 && final.best?.cards.join() === cards("Ah Ac Ad Kc As").join() &&
+      final.beat?.river && final.beat.cards.join() === cards("Kh Ks Ac Kc Kd").join() && final.beat.against.join() === final.best.cards.join(), JSON.stringify(final));
   }
   const source = readFileSync(join(root, "src/js/poker-rules.js"), "utf8");
   let draws = 0;
@@ -63554,7 +63577,7 @@ const pokerUnitChecks = async (BL) => { await pokerRoomChecks(BL); await pokerPl
 // or several joined by "+", and unset runs the whole tier. "source" is what runs before the page's modules load, and
 // "rest" everything no other part holds.
 const UNIT_PARTS = {
-  games: () => gameRulesChecks(),
+  games: BL => gameRulesChecks(BL.pokerClub),
   hopper: (BL) => cloudHopperFailureChecks(BL),
   room: (BL) => pokerRoomChecks(BL),
   table: (BL) => pokerPlayChecks(BL),
