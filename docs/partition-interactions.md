@@ -131,7 +131,12 @@ and effects. Strikes use one admitted swing or bash. A snapshot at admission
 fixes the attacker's position and heading even if the peer read waits. The
 Room rechecks both leases and visibility after that read. The writer checks
 muzzle, azimuth, pitch envelope, forward strike arc, contact height and
-cover. It calculates head damage from contact itself. The client can still
+cover. The target home settles unsupported idle feet before answering.
+For a delayed read, the writer uses the two accepted target samples around
+attack admission, interpolating by server time. It uses the latest position
+when the target already crossed the ray before firing. Neither a transfer,
+physics correction nor a path through rock can bridge two poses. The writer
+calculates head damage from contact itself. The client can still
 challenge another player by attacking. Consent remains mandatory.
 
 Without that setting, the client sends a projectile claim before the cosmetic shot. The

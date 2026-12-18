@@ -123,7 +123,7 @@ function arenaHost(t, authority = false) {
     const islandName = "island:" + p.home;
     rooms.set(islandName, {
       env, islandName, players: new Map([[p.id, p]]),
-      authority: authority ? { current: () => true } : undefined,
+      authority: authority ? { current: () => true, settle: () => false } : undefined,
       background(work) { jobs.push(work); },
       motion: { outsideProfiles: () => [a, b], assignment: s => people.get(s.id),
         sees: (s, id, generation) => people.get(id)?.generation === generation },
@@ -173,6 +173,26 @@ test("contract: outside authority ignores all hit claims and resolves the admitt
   await swing;
   await invoke(a, { op: "hit", kind: "charged" });
   assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 90], [100, 80]]);
+});
+
+test("regression: a prior crossing is a miss but a crossing at server fire time survives a delayed peer read", async t => {
+  const f = arenaHost(t, true), { a, b, invoke } = f;
+  await invoke(a, { op: "challenge", to: b.id });
+  await invoke(b, { op: "accept", to: a.id });
+  f.advance(3000);
+  a.yaw = Math.PI / 2;
+  const shot = { t: "shot", a: [1, 1, 0, 3, 1, 0] };
+  await invoke(b, { t: "pose", x: 2, z: -.7 });
+  f.advance(100);
+  await invoke(b, { t: "pose", x: 2, z: .7 });
+  await invoke(a, shot);
+  assert.equal(b.ws.at(-1).op, "start");
+  f.advance(50);
+  const pending = invoke(a, shot);
+  f.advance(50);
+  await invoke(b, { t: "pose", x: 2, z: -.7 });
+  await pending;
+  assert.deepEqual(b.ws.filter(m => m.op === "hp").map(m => m.hp), [[100, 96]]);
 });
 
 test("contract: only a fresh matched shot crosses a moving opponent once across socket homes", async t => {

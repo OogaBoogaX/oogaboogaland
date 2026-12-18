@@ -11,6 +11,17 @@ const active = (m, p, now) => m && m.id === p.id && m.session === p.session && m
   m.zone === "outside" && m.body === p.body && !m.body.startsWith("gorilla:") &&
   [p.x, p.y, p.z].every(Number.isFinite) && Number.isSafeInteger(p.at) && p.at <= now && now - p.at <= 500;
 
+// Server shots are instantaneous. A peer lookup can finish after another
+// pose arrives. Interpolate only the overlap with the trusted sample pair,
+// never the distance along the ray or a path through solid cover.
+function targetAt(b, at) {
+  const prev = b.before;
+  if (!prev || !(prev.at < prev.end && prev.end <= b.at && at < prev.end) ||
+      !rockClear(prev.x, prev.y + 1, prev.z, b.x, b.y + 1, b.z)) return b;
+  const t = Math.max(0, (at - prev.at) / (prev.end - prev.at));
+  return { x: prev.x + (b.x - prev.x) * t, y: prev.y + (b.y - prev.y) * t, z: prev.z + (b.z - prev.z) * t };
+}
+
 export function duelArena(storage, movement, authority = false) {
   const sql = storage.sql;
   sql.exec(`create table if not exists arena (
@@ -101,20 +112,22 @@ export function duelArena(storage, movement, authority = false) {
             dx * Math.sin(a.yaw) + dz * Math.cos(a.yaw) < horizontal * .999999) return fail("aim");
       }
       if (Math.hypot(from.x - a.x, from.y - a.y, from.z - a.z) > 3) return fail("muzzle");
-      const before = b.before || b, t = contact(from, to, before, b);
+      const target = authority ? targetAt(b, claimed) : b;
+      const before = authority ? target : b.before || b, t = contact(from, to, before, target);
       if (t === null) return fail("miss");
       // Test up to first contact only. A wall beyond the target is harmless.
       if (!rockClear(a.x, a.y + 1, a.z, from.x, from.y, from.z) ||
           !rockClear(from.x, from.y, from.z, from.x + (to.x - from.x) * t,
             from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t)) return fail("rock");
-      const height = from.y + (to.y - from.y) * t - (before.y + (b.y - before.y) * t);
+      const height = from.y + (to.y - from.y) * t - (before.y + (target.y - before.y) * t);
       if (authority) message.kind = height > 1.4 * .78 ? "head" : "shot";
       else if (message.kind === "head" && height <= 1.4 * .78) message.kind = "shot";
     } else if (message.op === "hit") {
-      if (Math.hypot(a.x - b.x, a.z - b.z) > 3.2 || Math.abs(a.y - b.y) > 1.8 ||
-          !rockClear(a.x, a.y + 1, a.z, b.x, b.y + 1, b.z)) return fail("reach");
+      const target = authority ? targetAt(b, a.at) : b;
+      if (Math.hypot(a.x - target.x, a.z - target.z) > 3.2 || Math.abs(a.y - target.y) > 1.8 ||
+          !rockClear(a.x, a.y + 1, a.z, target.x, target.y + 1, target.z)) return fail("reach");
       const bash = message.kind === "bash";
-      if (authority && (b.x - a.x) * Math.sin(a.yaw) + (b.z - a.z) * Math.cos(a.yaw) <= 0) return fail("aim");
+      if (authority && (target.x - a.x) * Math.sin(a.yaw) + (target.z - a.z) * Math.cos(a.yaw) <= 0) return fail("aim");
       if (a.at - melee < (bash ? 280 : 140)) return fail("recovery");
       if (!bash || authority) {
         const { at, wind } = q.swing || {};

@@ -39,12 +39,23 @@ export function duelPose(room, id, actor, generation) {
   if (!enabled(room)) return null;
   const p = room.players.get(id), lease = eligible(room, p);
   if (!lease || !sees(room, p, actor, generation) || room.authority && !room.authority.current(p)) return null;
-  const sample = p.fightSample, at = Date.now();
-  const canHit = !!sample && sample.duel === p.sharedFight?.id && sample.left + (at - sample.next) * .016 >= 0;
-  const before = canHit && sample.generation === lease.generation &&
-    sample.session === lease.session && at - sample.at <= 250 &&
+  const at = Date.now();
+  // An idle target may have reached the ground since its last socket
+  // update. A correction breaks continuity with both historical poses.
+  const settled = room.authority?.settle(p, at);
+  // A transfer can complete between poses. Preserve the accumulated
+  // distance debt but start a fresh segment under the verified lease.
+  if (p.sharedFight && (settled || p.fightSample?.generation !== lease.generation || p.fightSample.session !== lease.session)) {
+    rememberDuelPose(room, p);
+    p.fightSample.at = undefined;
+  }
+  const sample = p.fightSample;
+  const current = sample && sample.duel === p.sharedFight?.id && sample.generation === lease.generation &&
+    sample.session === lease.session;
+  const canHit = !!current && sample.left + (at - sample.next) * .016 >= 0;
+  const before = canHit && at - sample.at <= 250 && sample.nextX === p.x && sample.nextY === p.y && sample.nextZ === p.z &&
     Math.hypot(p.x - sample.x, p.y - sample.y, p.z - sample.z) <= 5 ?
-      { x: sample.x, y: sample.y, z: sample.z, at: sample.at } : null;
+      { x: sample.x, y: sample.y, z: sample.z, at: sample.at, end: sample.next } : null;
   return { id, session: lease.session, generation: lease.generation, owner: lease.owner, body: p.body,
     x: p.x, y: p.y, z: p.z, yaw: p.yaw, at, before, canHit };
 }
